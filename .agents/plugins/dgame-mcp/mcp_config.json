@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "unity-cli-mcp": {
+      "command": "python",
+      "args": ["${PLUGIN_ROOT}/scripts/unity_mcp.py", "--no-log-proxy"],
+      "cwd": "${PLUGIN_ROOT}/../../..",
+      "env": {
+        "UNITY_NO_UPDATE_CHECK": "1"
+      }
+    },
+    "rider": {
+      "command": "python",
+      "args": ["-m", "mcp_proxy", "http://localhost:64342/sse"]
+    },
+    "luban": {
+      "command": "python",
+      "args": ["${PLUGIN_ROOT}/../../skills/luban-dev/scripts/luban_ai.py", "mcp"],
+      "cwd": "${PLUGIN_ROOT}/../../.."
+    }
+  }
+}

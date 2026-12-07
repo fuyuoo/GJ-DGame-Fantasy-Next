@@ -1,0 +1,31 @@
+using System;
+using Fantasy;
+using Fantasy.Network;
+using Fantasy.Tasks;
+using Fantasy.Helper;
+
+namespace Hotfix;
+
+[Message("Game")]
+public sealed class G2Game_CreateRoomRequestHandler : PeerRPC<Scene, G2Game_CreateRoomRequest, G2Game_CreateRoomResponse>
+{
+    protected override async FTask Run(Scene entity, G2Game_CreateRoomRequest request, G2Game_CreateRoomResponse response, Action reply)
+    {
+        if (request.PlayerCount <= 0 || request.RoleId <= 0)
+        {
+            response.ErrorCode = ErrorCode.ROOM_INVALID_PARAMETER;
+            return;
+        }
+
+        var roomComponent = await entity.CreateRoom(request.PlayerCount);
+        roomComponent.CaptainRoleId = request.RoleId;
+
+        var playerInfo = request.ToRoomPlayerInfo();
+        playerInfo.JoinTime = TimeHelper.Now;
+        roomComponent.AddOrUpdatePlayer(playerInfo);
+
+        response.ErrorCode = ErrorCode.SUCCESS;
+        response.Fill(roomComponent);
+        entity.BroadcastRoomPlayerInfos(roomComponent);
+    }
+}

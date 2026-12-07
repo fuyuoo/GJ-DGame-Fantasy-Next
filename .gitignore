@@ -1,0 +1,33 @@
+GenerateDatas/
+Ignore/
+Tools/LubanTools
+UnityPackage/*.unitypackage
+GameConfig/Tools/LubanTools/
+
+*.vs
+*.idea
+*.dotnet
+
+# Excel temporary files
+~$*.xlsx
+~$*.xlsm
+
+
+#Generate Tools
+Tools/Generate Tools/SourceGenerator/*/*bin
+Tools/Generate Tools/SourceGenerator/*/*obj
+Tools/Generate Tools/SourceGenerator/*.DotSettings.user
+
+path_define.bat
+path_define.sh
+
+Tools/BuildTools/Log/
+
+# Local Unity CLI deployment
+/GameUnity/Tools/unity.exe
+
+# Workflow reports and Python caches
+/.agents/runs/
+/.agents/**/__pycache__/
+/.agents/**/*.pyc
+/.luban_cache/
