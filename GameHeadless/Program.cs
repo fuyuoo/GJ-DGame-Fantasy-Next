@@ -42,7 +42,10 @@ static ReplayInput SampleInput()
     return new ReplayInput(
         "merge-once", MergeSample.InitialStateId, MergeSample.Width, MergeSample.Height,
         MergeSample.InitialCells.ToArray(), MergeSample.Seed,
-        [new ReplayOperation(100, 0, 1), new ReplayOperation(101, 0, 1)]);
+        [
+            new ReplayOperation(MergeSample.FirstLogicalTick, 0, 1),
+            new ReplayOperation(MergeSample.FirstLogicalTick + 1, 0, 1)
+        ]);
 }
 
 static ReplayReport SampleExpectation(ReplayReport actual)

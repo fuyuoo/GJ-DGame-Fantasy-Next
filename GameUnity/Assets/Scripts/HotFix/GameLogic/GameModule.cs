@@ -116,6 +116,11 @@ namespace GameLogic
         public static RedDotModule RedDotModule => m_redDotModule == null 
             ? m_redDotModule = RedDotModule.Instance : m_redDotModule;
 
+        private static IMergeBoardSession m_offlineMergeBoard;
+
+        public static IMergeBoardSession OfflineMergeBoard =>
+            m_offlineMergeBoard ??= new OfflineMergeBoardSession();
+
         #endregion
 
         /// <summary>
@@ -145,6 +150,7 @@ namespace GameLogic
             m_sensitiveWordModule = null;
             m_uiModule = null;
             m_redDotModule = null;
+            m_offlineMergeBoard = null;
 #if ENABLE_INPUT_SYSTEM
             m_input = null;
 #endif
