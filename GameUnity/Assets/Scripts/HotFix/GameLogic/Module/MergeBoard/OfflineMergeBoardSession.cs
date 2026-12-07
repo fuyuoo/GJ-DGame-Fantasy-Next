@@ -7,7 +7,7 @@ namespace GameLogic
     {
         IMergeBoardQuery Board { get; }
         event Action<MergeCompleted> ItemMerged;
-        MergeRejection Submit(MergeCommand command);
+        bool TrySubmit(MergeCommand command, out MergeRejection rejection);
     }
 
     internal sealed class OfflineMergeBoardSession : IMergeBoardSession
@@ -23,6 +23,10 @@ namespace GameLogic
             remove => m_game.ItemMerged -= value;
         }
 
-        public MergeRejection Submit(MergeCommand command) => m_game.Submit(command, m_nextTick++);
+        public bool TrySubmit(MergeCommand command, out MergeRejection rejection)
+        {
+            rejection = m_game.Submit(command, m_nextTick++);
+            return true;
+        }
     }
 }

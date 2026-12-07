@@ -8,10 +8,13 @@ namespace GameLogic
     {
         private RectTransform m_grid;
         private Text m_feedback;
+        private Button m_retry;
         private Image[] m_cells;
         private Text[] m_labels;
         private int m_columns;
         private int m_rows;
+        private int m_dragSource = -1;
+        private bool m_canDrag;
         private MergeBoardViewLogic m_viewLogic;
 
         protected override void OnCreate()
@@ -26,6 +29,8 @@ namespace GameLogic
             var fit = m_grid.gameObject.AddComponent<AspectRatioFitter>();
             fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             m_feedback = AddText(CreateRect("MergeFeedback", Content, 0.08f, 0.07f, 0.92f, 0.20f), "", 34);
+            m_retry = AddButton(CreateRect("RetryMergeSync", Content, 0.35f, 0.025f, 0.65f, 0.09f),
+                "重试", 28, Accent, () => m_viewLogic.Retry());
 
             m_viewLogic = new MergeBoardViewLogic((IMergeBoardSession)UserData, Render);
         }
@@ -38,7 +43,7 @@ namespace GameLogic
             base.OnDestroy();
         }
 
-        private void Render(int width, int height, string[] labels, string feedback)
+        private void Render(int width, int height, string[] labels, string feedback, bool canDrag, bool canRetry)
         {
             if (m_columns != width || m_rows != height)
                 CreateCells(width, height, labels.Length);
@@ -47,6 +52,8 @@ namespace GameLogic
                 m_labels[i].text = labels[i];
 
             m_feedback.text = feedback;
+            m_retry.gameObject.SetActive(canRetry);
+            m_canDrag = canDrag;
         }
 
         private void CreateCells(int width, int height, int count)
@@ -81,8 +88,11 @@ namespace GameLogic
                 var listener = UIDragListener.Get(rect.gameObject);
                 listener.AddOnBeginDragListener(pointer =>
                 {
-                    if (pointer.button == PointerEventData.InputButton.Left)
+                    if (m_canDrag && pointer.button == PointerEventData.InputButton.Left)
+                    {
+                        m_dragSource = index;
                         image.color = Accent;
+                    }
                 });
                 listener.AddOnEndDragListener(pointer => OnDrop(index, pointer));
             }
@@ -90,9 +100,10 @@ namespace GameLogic
 
         private void OnDrop(int source, PointerEventData pointer)
         {
-            if (pointer.button != PointerEventData.InputButton.Left)
+            if (pointer.button != PointerEventData.InputButton.Left || source != m_dragSource)
                 return;
 
+            m_dragSource = -1;
             m_cells[source].color = Panel;
             var hit = pointer.pointerCurrentRaycast.gameObject;
             int target = System.Array.FindIndex(m_cells, cell => cell.gameObject == hit);

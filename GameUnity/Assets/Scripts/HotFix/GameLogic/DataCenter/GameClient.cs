@@ -85,6 +85,8 @@ namespace GameLogic
         /// </summary>
         public bool IsStatusEnter => Status == GameClientStatus.StatusEnter;
 
+        internal event Action ConnectionClosed;
+
         /// <summary>
         /// 最后一次返回的网络错误码
         /// </summary>
@@ -273,6 +275,7 @@ namespace GameLogic
         /// </summary>
         public void Disconnect()
         {
+            bool wasInGame = IsStatusEnter;
             SetWatchReconnect(false);
             if (m_session != null)
             {
@@ -281,6 +284,8 @@ namespace GameLogic
                 m_session = null;
             }
             Status = GameClientStatus.StatusClose;
+            if (wasInGame)
+                ConnectionClosed?.Invoke();
         }
 
         /// <summary>
@@ -362,8 +367,11 @@ namespace GameLogic
                 GameModule.UIModule.ShowTipsUI(G.R("连接已断开"));
             }
 
+            bool wasInGame = IsStatusEnter;
             GameEvent.Get<ICommonUI>().FinishWaiting();
             Status = GameClientStatus.StatusClose;
+            if (wasInGame)
+                ConnectionClosed?.Invoke();
             DLogger.Info($"[GameClient] Disconnected to server, reason: {reason}");
         }
 

@@ -37,12 +37,12 @@ public sealed class OfflineMergeBoardTests
             Assert.That(session.Board.Cells, Is.EqualTo(new[] { MergeItem.A, MergeItem.A, MergeItem.A, MergeItem.A }));
             session.ItemMerged += record;
 
-            yield return DragFirstCellToSecond(mouse);
+            yield return Drag(mouse, 0, 1);
             AssertBoard("空", "B", "A", "A");
             Assert.That(Find("MergeFeedback").GetComponent<Text>().text, Is.EqualTo("已合成 B"));
             Assert.That(events, Is.EqualTo(new[] { "100:0->1:B" }));
 
-            yield return DragFirstCellToSecond(mouse);
+            yield return Drag(mouse, 0, 1);
             Assert.That(Find("MergeFeedback").GetComponent<Text>().text, Is.EqualTo("源格是空的"));
             AssertBoard("空", "B", "A", "A");
 
@@ -55,6 +55,7 @@ public sealed class OfflineMergeBoardTests
             Assert.That(session.Board.Cells, Is.EqualTo(new[] { MergeItem.Empty, MergeItem.B, MergeItem.A, MergeItem.A }));
             Assert.That(events, Is.EqualTo(new[] { "100:0->1:B" }));
             Debug.Log($"[OfflineMergeReplay] Board={string.Join(",", session.Board.Cells)}; Events={string.Join(",", events)}");
+            yield return Click(mouse, Find("CloseMergeBoard"));
         }
         finally
         {
@@ -64,13 +65,13 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
-    private static void AssertBoard(params string[] cells)
+    internal static void AssertBoard(params string[] cells)
     {
         for (int i = 0; i < cells.Length; i++)
             Assert.That(Find($"MergeCell{i}").GetComponentInChildren<Text>().text, Is.EqualTo(cells[i]));
     }
 
-    private static IEnumerator Click(Mouse mouse, GameObject target)
+    internal static IEnumerator Click(Mouse mouse, GameObject target)
     {
         var point = ScreenCenter(target);
         yield return SendMouse(mouse, point, false);
@@ -78,13 +79,14 @@ public sealed class OfflineMergeBoardTests
         yield return SendMouse(mouse, point, false);
     }
 
-    private static IEnumerator DragFirstCellToSecond(Mouse mouse)
+    internal static IEnumerator Drag(Mouse mouse, int sourceCell, int targetCell)
     {
-        var source = ScreenCenter(Find("MergeCell0"));
-        var target = ScreenCenter(Find("MergeCell1"));
+        var source = ScreenCenter(Find($"MergeCell{sourceCell}"));
+        var target = ScreenCenter(Find($"MergeCell{targetCell}"));
         yield return SendMouse(mouse, source, false);
         yield return SendMouse(mouse, source, true);
-        yield return SendMouse(mouse, Vector2.Lerp(source, target, 0.5f), true);
+        var waypoint = sourceCell == targetCell ? source + new Vector2(48, 0) : Vector2.Lerp(source, target, 0.5f);
+        yield return SendMouse(mouse, waypoint, true);
         yield return SendMouse(mouse, target, true);
         yield return SendMouse(mouse, target, false);
     }
@@ -104,7 +106,7 @@ public sealed class OfflineMergeBoardTests
         return RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center));
     }
 
-    private static GameObject Find(string name)
+    internal static GameObject Find(string name)
     {
         var target = GameObject.Find(name);
         Assert.That(target, Is.Not.Null, name);
