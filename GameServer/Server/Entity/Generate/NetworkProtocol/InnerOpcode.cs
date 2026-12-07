@@ -19,6 +19,10 @@ namespace Fantasy
 
         public const uint G2Game_LeaveRoomResponse = 2172659475;
 
+        public const uint G2Game_MergeRequest = 2164270870;
+
+        public const uint G2Game_MergeResponse = 2172659477;
+
         public const uint G2Game_StartBattleRequest = 2164270869;
 
         public const uint G2Game_StartBattleResponse = 2172659476;

@@ -1,0 +1,64 @@
+option (NetworkProtocol) = "Gate";
+
+enum MergePlayStatus
+{
+    Success = 0,
+    NotAuthenticated = 1,
+    VersionMismatch = 2,
+    BranchClosed = 3,
+    SequenceGap = 4,
+    InvalidSequence = 5,
+    SaveUnavailable = 6
+}
+
+message C2G_OpenMergeRequest // IRequest,G2C_OpenMergeResponse
+{
+    string PlayVersion = 1;
+    string PreviousBranch = 2; /// 恢复时传旧分支，普通开局留空
+}
+
+message G2C_OpenMergeResponse // IResponse
+{
+    MergePlayStatus Status = 1;
+    string PlayVersion = 2;
+    string Branch = 3;
+    CSMergeSnapshot Snapshot = 4;
+}
+
+message C2G_MergeCommandRequest // IRequest,G2C_MergeCommandResponse
+{
+    string PlayVersion = 1;
+    string Branch = 2;
+    long Sequence = 3;
+    int Source = 4;
+    int Target = 5;
+}
+
+message G2C_MergeCommandResponse // IResponse
+{
+    MergePlayStatus Status = 1;
+    long Sequence = 2;
+    long ExpectedSequence = 3;
+    int Rejection = 4; /// 共享规则 MergeRejection
+    CSMergeSnapshot Snapshot = 5;
+    repeated CSMergeEvent Events = 6;
+    string PlayVersion = 7;
+}
+
+message CSMergeSnapshot
+{
+    long ConfirmedSequence = 1;
+    int Width = 2;
+    int Height = 3;
+    int Seed = 4;
+    repeated int Cells = 5; /// 共享规则 MergeItem
+    string Digest = 6;
+}
+
+message CSMergeEvent
+{
+    long LogicalTick = 1;
+    int Source = 2;
+    int Target = 3;
+    int Item = 4; /// 共享规则 MergeItem
+}

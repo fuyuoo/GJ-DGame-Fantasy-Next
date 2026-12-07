@@ -9,6 +9,9 @@ namespace DGame.SharedGameplay
         public const int Width = 2;
         public const int Height = 2;
         public const int Seed = 12345;
+        public const long FirstLogicalTick = 100;
+
+        public static long LogicalTickForSequence(long sequence) => checked(sequence + (FirstLogicalTick - 1));
 
         public static MergeConfiguration Configuration { get; } = new MergeConfiguration("c1", MergeItem.A, MergeItem.B);
 

@@ -884,4 +884,214 @@ namespace Fantasy
         public int MoveSpeed { get; set; }
     }
 
+    [MemoryPackable]
+    [NetworkProtocol("Gate,Game")]
+    public sealed partial class G2Game_MergeRequest : IPeerRequest
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        [MemoryPackIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        [MemoryPackIgnore]
+        public G2Game_MergeResponse ResponseType { get; set; }
+
+        public static G2Game_MergeRequest Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<G2Game_MergeRequest>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return InnerOpcode.G2Game_MergeRequest;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ResponseType = default;
+            RoleId = default;
+            SessionPeerId = default;
+            Open = default;
+            PlayVersion = default;
+            Branch = default;
+            Sequence = default;
+            Source = default;
+            Target = default;
+            AutoReturn = true;
+            ObjectPool<G2Game_MergeRequest>.Return(this);
+        }
+
+        public long RoleId { get; set; }
+
+        public UInt128 SessionPeerId { get; set; }
+
+        public bool Open { get; set; }
+
+        public string PlayVersion { get; set; }
+
+        /// <summary>
+        /// 开局时为 PreviousBranch，提交时为当前分支
+        /// </summary>
+        public string Branch { get; set; }
+
+        public long Sequence { get; set; }
+
+        public int Source { get; set; }
+
+        public int Target { get; set; }
+    }
+
+    [MemoryPackable]
+    [NetworkProtocol("Gate,Game")]
+    public sealed partial class G2Game_MergeResponse : IPeerResponse
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        [MemoryPackIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        public static G2Game_MergeResponse Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<G2Game_MergeResponse>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return InnerOpcode.G2Game_MergeResponse;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ErrorCode = 0;
+            Status = default;
+            PlayVersion = default;
+            Branch = default;
+            Sequence = default;
+            ExpectedSequence = default;
+            Rejection = default;
+            Snapshot?.Dispose();
+            Snapshot = default;
+            if (Events != null)
+            {
+                foreach (var item in Events)
+                {
+                    item?.Dispose();
+                }
+                Events.Clear();
+            }
+            AutoReturn = true;
+            ObjectPool<G2Game_MergeResponse>.Return(this);
+        }
+
+        public uint ErrorCode { get; set; }
+
+        public int Status { get; set; }
+
+        public string PlayVersion { get; set; }
+
+        public string Branch { get; set; }
+
+        public long Sequence { get; set; }
+
+        public long ExpectedSequence { get; set; }
+
+        public int Rejection { get; set; }
+
+        public InnerMergeSnapshot Snapshot { get; set; }
+
+        public List<InnerMergeEvent> Events { get; set; } = new();
+    }
+
+    [MemoryPackable]
+    public sealed partial class InnerMergeSnapshot : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeSnapshot Create()
+        {
+            var message = ObjectPool<InnerMergeSnapshot>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ConfirmedSequence = default;
+            Width = default;
+            Height = default;
+            Seed = default;
+            Cells?.Clear();
+            Digest = default;
+            ObjectPool<InnerMergeSnapshot>.Return(this);
+        }
+
+        public long ConfirmedSequence { get; set; }
+
+        public int Width { get; set; }
+
+        public int Height { get; set; }
+
+        public int Seed { get; set; }
+
+        public List<int> Cells { get; set; } = new();
+
+        public string Digest { get; set; }
+    }
+
+    [MemoryPackable]
+    public sealed partial class InnerMergeEvent : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeEvent Create()
+        {
+            var message = ObjectPool<InnerMergeEvent>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            LogicalTick = default;
+            Source = default;
+            Target = default;
+            Item = default;
+            ObjectPool<InnerMergeEvent>.Return(this);
+        }
+
+        public long LogicalTick { get; set; }
+
+        public int Source { get; set; }
+
+        public int Target { get; set; }
+
+        public int Item { get; set; }
+    }
+
 }

@@ -176,5 +176,41 @@ namespace Fantasy
             return (G2C_LoginResponse)await session.Call(request);
         }
 
+        /// <param name="previousBranch">恢复时传旧分支，普通开局留空</param>
+        public static async FTask<G2C_OpenMergeResponse> C2G_OpenMergeRequest(this Session session, string playVersion, string previousBranch)
+        {
+            var request = global::Fantasy.C2G_OpenMergeRequest.Create();
+            request.PlayVersion = playVersion;
+            request.PreviousBranch = previousBranch;
+            return (G2C_OpenMergeResponse)await session.Call(request);
+        }
+
+        /// <summary>
+        /// 发送一个已经准备好的 C2G_OpenMergeRequest，返回它的响应。
+        /// </summary>
+        public static async FTask<G2C_OpenMergeResponse> C2G_OpenMergeRequest(this Session session, global::Fantasy.C2G_OpenMergeRequest request)
+        {
+            return (G2C_OpenMergeResponse)await session.Call(request);
+        }
+
+        public static async FTask<G2C_MergeCommandResponse> C2G_MergeCommandRequest(this Session session, string playVersion, string branch, long sequence, int source, int target)
+        {
+            var request = global::Fantasy.C2G_MergeCommandRequest.Create();
+            request.PlayVersion = playVersion;
+            request.Branch = branch;
+            request.Sequence = sequence;
+            request.Source = source;
+            request.Target = target;
+            return (G2C_MergeCommandResponse)await session.Call(request);
+        }
+
+        /// <summary>
+        /// 发送一个已经准备好的 C2G_MergeCommandRequest，返回它的响应。
+        /// </summary>
+        public static async FTask<G2C_MergeCommandResponse> C2G_MergeCommandRequest(this Session session, global::Fantasy.C2G_MergeCommandRequest request)
+        {
+            return (G2C_MergeCommandResponse)await session.Call(request);
+        }
+
     }
 }

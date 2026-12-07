@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
 
 namespace DGame.SharedGameplay
 {
@@ -50,6 +52,23 @@ namespace DGame.SharedGameplay
             Board = new BoardQuery(width, height, _cells);
             PlayVersion = $"merge-{RuleVersion}-{configuration.Version}-{CommandVersion}";
             Seed = seed;
+        }
+
+        public string ComputeStateDigest()
+        {
+            using var buffer = new MemoryStream();
+            using (var writer = new BinaryWriter(buffer, System.Text.Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write(PlayVersion);
+                writer.Write(Seed);
+                writer.Write(Board.Width);
+                writer.Write(Board.Height);
+                foreach (var item in _cells)
+                    writer.Write((int)item);
+            }
+
+            using var sha256 = SHA256.Create();
+            return BitConverter.ToString(sha256.ComputeHash(buffer.ToArray())).Replace("-", string.Empty);
         }
 
         public MergeRejection Submit(MergeCommand command, long logicalTick)

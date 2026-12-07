@@ -10,4 +10,15 @@ namespace Fantasy
         FRAME_CMD_PLAYER_MOVE = 1,
     }
 
+    public enum MergePlayStatus
+    {
+        Success = 0,
+        NotAuthenticated = 1,
+        VersionMismatch = 2,
+        BranchClosed = 3,
+        SequenceGap = 4,
+        InvalidSequence = 5,
+        SaveUnavailable = 6,
+    }
+
 }
