@@ -1,0 +1,5 @@
+{
+  "name": "DGame.SharedGameplay",
+  "rootNamespace": "DGame.SharedGameplay",
+  "noEngineReferences": true
+}
