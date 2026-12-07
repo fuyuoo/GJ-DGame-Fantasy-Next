@@ -16,9 +16,9 @@ namespace GameLogic
             base.OnCreate();
             AddText(CreateRect("Title", Content, 0.16f, 0.62f, 0.84f, 0.84f), "选择游戏模式", 56);
             m_offline = AddButton(CreateRect("OfflineMergeEntry", Content, 0.28f, 0.44f, 0.72f, 0.57f),
-                "离线棋盘", 38, Accent, () => GameModule.UIModule.ShowWindow<MergeBoardUI>(GameModule.OfflineMergeBoard));
+                "离线棋盘", 38, ACCENT, () => GameModule.UIModule.ShowWindow<MergeBoardUI>(GameModule.OfflineMergeBoard));
             m_online = AddButton(CreateRect("OnlineLoginEntry", Content, 0.28f, 0.27f, 0.72f, 0.40f),
-                "在线登录", 38, Panel, () => OpenOnline().Forget());
+                "在线登录", 38, PANEL, () => OpenOnline().Forget());
         }
 
         private async UniTaskVoid OpenOnline()

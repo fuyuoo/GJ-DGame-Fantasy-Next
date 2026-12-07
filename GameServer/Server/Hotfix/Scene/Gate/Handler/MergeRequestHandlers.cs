@@ -1,4 +1,5 @@
 using Fantasy;
+using Fantasy.Exceptions;
 using Fantasy.Network;
 using Fantasy.Tasks;
 
@@ -73,25 +74,33 @@ internal static class MergeGate
         if (game == null)
         {
             request.Dispose();
-            var unavailable = G2Game_MergeResponse.Create();
-            unavailable.Status = (int)MergePlayStatus.SaveUnavailable;
-            return unavailable;
+            return Unavailable();
         }
 
         request.RoleId = player.Id;
         request.SessionPeerId = session.PeerId;
 
-        var response = await session.Scene.PeerMessenger.Call(game.PeerId, request);
-        if (response is G2Game_MergeResponse merge)
-            return merge;
-
-        using (response)
+        try
         {
-            var failure = G2Game_MergeResponse.Create();
-            failure.ErrorCode = response.ErrorCode;
-            failure.Status = (int)MergePlayStatus.SaveUnavailable;
-            return failure;
+            var response = await session.Scene.PeerMessenger.Call(game.PeerId, request);
+            if (response.ErrorCode == 0 && response is G2Game_MergeResponse merge)
+                return merge;
+
+            using (response)
+                return Unavailable(response.ErrorCode);
         }
+        catch (Exception error) when (error is TimeoutException or PeerDisconnectedException)
+        {
+            return Unavailable();
+        }
+    }
+
+    private static G2Game_MergeResponse Unavailable(uint errorCode = 0)
+    {
+        var response = G2Game_MergeResponse.Create();
+        response.ErrorCode = errorCode;
+        response.Status = (int)MergePlayStatus.SaveUnavailable;
+        return response;
     }
 
     public static CSMergeSnapshot CopySnapshot(InnerMergeSnapshot source)

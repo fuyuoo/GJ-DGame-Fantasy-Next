@@ -1,38 +1,34 @@
-using System;
 using DGame.SharedGameplay;
 
 namespace GameLogic
 {
-    internal sealed class MergeBoardViewLogic : IDisposable
+    internal sealed class MergeBoardViewLogic
     {
+        public delegate void RenderBoard(int width, int height, string[] labels, string feedback,
+            bool canDrag, bool canRetry);
+
         private readonly IMergeBoardSession m_session;
         private readonly OnlineMergeBoardSession m_online;
-        private readonly Action<int, int, string[], string, bool, bool> m_render;
+        private readonly RenderBoard m_render;
         private string m_feedback = "拖动两个 A 合成 B";
 
-        public MergeBoardViewLogic(IMergeBoardSession session, Action<int, int, string[], string, bool, bool> render)
+        public MergeBoardViewLogic(IMergeBoardSession session, RenderBoard render)
         {
             m_session = session;
             m_online = session as OnlineMergeBoardSession;
             m_render = render;
-            m_session.ItemMerged += OnItemMerged;
-            if (m_online != null)
-            {
-                m_online.Changed += Refresh;
-                m_online.StateRestored += OnStateRestored;
-            }
         }
 
         public void Refresh()
         {
             var feedback = m_online?.Status switch
             {
-                OnlineMergeStatus.UpdateRequired => "玩法版本不匹配，请更新客户端",
-                OnlineMergeStatus.OpenFailed => "在线棋盘加载失败，请重试",
-                OnlineMergeStatus.AwaitingCommandRetry => "操作尚未确认，请重试",
-                OnlineMergeStatus.Recovering => "正在恢复服务器进度",
-                OnlineMergeStatus.RecoveryFailed => "恢复服务器进度失败，请重试",
-                OnlineMergeStatus.Idle or OnlineMergeStatus.Opening => "正在加载在线棋盘",
+                EOnlineMergeStatus.UpdateRequired => "玩法版本不匹配，请更新客户端",
+                EOnlineMergeStatus.OpenFailed => "在线棋盘加载失败，请重试",
+                EOnlineMergeStatus.AwaitingCommandRetry => "操作尚未确认，请重试",
+                EOnlineMergeStatus.Recovering => "正在恢复服务器进度",
+                EOnlineMergeStatus.RecoveryFailed => "恢复服务器进度失败，请重试",
+                EOnlineMergeStatus.Idle or EOnlineMergeStatus.Opening => "正在加载在线棋盘",
                 _ when m_online?.HasPending == true => $"{m_feedback}（待确认）",
                 _ => m_feedback
             };
@@ -45,8 +41,8 @@ namespace GameLogic
                 labels[i] = item == MergeItem.Empty ? "空" : item.ToString();
             }
 
-            m_render(board?.Width ?? 0, board?.Height ?? 0, labels, feedback,
-                m_online?.CanSubmit ?? true, m_online?.CanRetry ?? false);
+            m_render(width: board?.Width ?? 0, height: board?.Height ?? 0, labels: labels,
+                feedback: feedback, canDrag: m_online?.CanSubmit ?? true, canRetry: m_online?.CanRetry ?? false);
         }
 
         public void Retry() => m_online?.Retry();
@@ -67,26 +63,29 @@ namespace GameLogic
             }
         }
 
-        private void OnItemMerged(MergeCompleted change)
+        public void OnItemMerged(IMergeBoardSession session, MergeCompleted change)
         {
+            if (session != m_session)
+                return;
+
             m_feedback = $"已合成 {change.Item}";
             Refresh();
         }
 
-        private void OnStateRestored()
+        public void OnBoardChanged(IMergeBoardSession session)
         {
+            if (session == m_session)
+                Refresh();
+        }
+
+        public void OnStateRestored(IMergeBoardSession session)
+        {
+            if (session != m_session)
+                return;
+
             m_feedback = "已恢复服务器进度";
             Refresh();
         }
 
-        public void Dispose()
-        {
-            m_session.ItemMerged -= OnItemMerged;
-            if (m_online != null)
-            {
-                m_online.Changed -= Refresh;
-                m_online.StateRestored -= OnStateRestored;
-            }
-        }
     }
 }

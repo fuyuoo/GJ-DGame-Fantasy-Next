@@ -1,4 +1,4 @@
-using System;
+using DGame;
 using DGame.SharedGameplay;
 
 namespace GameLogic
@@ -6,7 +6,6 @@ namespace GameLogic
     public interface IMergeBoardSession
     {
         IMergeBoardQuery Board { get; }
-        event Action<MergeCompleted> ItemMerged;
         bool TrySubmit(MergeCommand command, out MergeRejection rejection);
     }
 
@@ -17,11 +16,10 @@ namespace GameLogic
 
         public IMergeBoardQuery Board => m_game.Board;
 
-        public event Action<MergeCompleted> ItemMerged
-        {
-            add => m_game.ItemMerged += value;
-            remove => m_game.ItemMerged -= value;
-        }
+        public OfflineMergeBoardSession() => m_game.ItemMerged += OnItemMerged;
+
+        private void OnItemMerged(MergeCompleted change) =>
+            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardItemMerged(this, change);
 
         public bool TrySubmit(MergeCommand command, out MergeRejection rejection)
         {

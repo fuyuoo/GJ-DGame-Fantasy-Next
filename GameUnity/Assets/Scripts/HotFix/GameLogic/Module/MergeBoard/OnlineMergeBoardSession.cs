@@ -1,14 +1,13 @@
 using System;
 using System.Collections.Generic;
-using System.Net.Sockets;
+using DGame;
 using DGame.SharedGameplay;
 using Fantasy;
-using Fantasy.Network;
 using Fantasy.Tasks;
 
 namespace GameLogic
 {
-    internal enum OnlineMergeStatus
+    internal enum EOnlineMergeStatus
     {
         Idle,
         Opening,
@@ -22,8 +21,7 @@ namespace GameLogic
 
     internal sealed class OnlineMergeBoardSession : IMergeBoardSession, IDisposable
     {
-        private const long MaxSequence = long.MaxValue - (MergeSample.FirstLogicalTick - 1);
-        private const long RpcTimeout = 8000;
+        private const long MAX_SEQUENCE = long.MaxValue - (MergeSample.FirstLogicalTick - 1);
 
         private readonly GameClient m_client;
         private readonly string m_playVersion = MergeSample.CreateGame().PlayVersion;
@@ -32,30 +30,29 @@ namespace GameLogic
         private MergeGame m_prediction;
         private string m_branch;
         private long m_confirmedSequence;
-        private int m_inFlight;
+        private bool m_commandTimedOut;
+        private bool m_openTimedOut;
+        private bool m_discardPending;
         private bool m_sending;
         private bool m_disposed;
 
         public OnlineMergeBoardSession(GameClient client)
         {
             m_client = client;
-            m_client.ConnectionClosed += OnConnectionClosed;
+            GameEventHelper.AddEvent.GameClientEvent.OnGameConnectionClosed(OnConnectionClosed);
         }
 
-        public OnlineMergeStatus Status { get; private set; }
+        public EOnlineMergeStatus Status { get; private set; }
         public bool HasPending => m_pending.Count > 0;
-        public bool CanSubmit => !m_disposed && Status == OnlineMergeStatus.Ready &&
-            m_client.IsStatusEnter && m_confirmedSequence < MaxSequence - m_pending.Count;
-        public bool CanRetry => Status is OnlineMergeStatus.OpenFailed or OnlineMergeStatus.RecoveryFailed
-            or OnlineMergeStatus.AwaitingCommandRetry;
+        public bool CanSubmit => !m_disposed && Status == EOnlineMergeStatus.Ready &&
+            m_client.IsStatusEnter && m_confirmedSequence < MAX_SEQUENCE - m_pending.Count;
+        public bool CanRetry => Status is EOnlineMergeStatus.OpenFailed or EOnlineMergeStatus.RecoveryFailed
+            or EOnlineMergeStatus.AwaitingCommandRetry;
         public IMergeBoardQuery Board => m_prediction?.Board;
-        public event Action<MergeCompleted> ItemMerged;
-        public event Action Changed;
-        public event Action StateRestored;
 
         public void Open()
         {
-            if (Status == OnlineMergeStatus.Idle)
+            if (Status == EOnlineMergeStatus.Idle)
                 OpenAsync().Coroutine();
         }
 
@@ -64,14 +61,21 @@ namespace GameLogic
             if (m_disposed || !CanRetry)
                 return;
 
-            if (Status == OnlineMergeStatus.AwaitingCommandRetry && m_client.IsStatusEnter)
+            if (Status == EOnlineMergeStatus.AwaitingCommandRetry && m_client.IsStatusEnter)
             {
-                SetStatus(OnlineMergeStatus.Ready);
+                SetStatus(EOnlineMergeStatus.Ready);
                 SendPending().Coroutine();
                 return;
             }
 
-            OpenAsync().Coroutine();
+            ResumeAsync().Coroutine();
+        }
+
+        private async FTask ResumeAsync()
+        {
+            await OpenAsync();
+            if (Status == EOnlineMergeStatus.Ready)
+                await SendPending();
         }
 
         public bool TrySubmit(MergeCommand command, out MergeRejection rejection)
@@ -95,7 +99,7 @@ namespace GameLogic
             m_sending = true;
             try
             {
-                while (!m_disposed && Status == OnlineMergeStatus.Ready && HasPending)
+                while (!m_disposed && Status == EOnlineMergeStatus.Ready && HasPending)
                 {
                     string branch = m_branch;
                     var (sequence, command) = m_pending.Peek();
@@ -105,19 +109,22 @@ namespace GameLogic
                     request.Sequence = sequence;
                     request.Source = command.Source;
                     request.Target = command.Target;
-                    using var message = await Call(request);
-                    if (m_disposed || Status != OnlineMergeStatus.Ready || branch != m_branch)
+                    var (result, timedOut) = await m_client.CallWithDeadlineAsync(request,
+                        disconnectOnTimeout: m_commandTimedOut);
+                    using var message = result;
+                    if (m_disposed || Status != EOnlineMergeStatus.Ready || branch != m_branch)
                         return;
 
+                    m_commandTimedOut = timedOut;
                     if (message is not G2C_MergeCommandResponse { ErrorCode: 0 } response)
                     {
-                        SetStatus(OnlineMergeStatus.AwaitingCommandRetry);
+                        SetStatus(EOnlineMergeStatus.AwaitingCommandRetry);
                         return;
                     }
 
                     if (response.Status == MergePlayStatus.VersionMismatch)
                     {
-                        SetStatus(OnlineMergeStatus.UpdateRequired);
+                        SetStatus(EOnlineMergeStatus.UpdateRequired);
                         return;
                     }
 
@@ -132,34 +139,36 @@ namespace GameLogic
                         (response.Status == MergePlayStatus.SequenceGap && response.ExpectedSequence != sequence))
                     {
                         await OpenAsync();
-                        return;
+                        continue;
                     }
 
                     if (response.Status != MergePlayStatus.Success || response.Sequence != sequence ||
                         response.Snapshot?.ConfirmedSequence != sequence)
                     {
-                        SetStatus(OnlineMergeStatus.AwaitingCommandRetry);
+                        SetStatus(EOnlineMergeStatus.AwaitingCommandRetry);
                         return;
                     }
 
                     if (response.PlayVersion != m_playVersion)
                     {
-                        SetStatus(OnlineMergeStatus.UpdateRequired);
+                        SetStatus(EOnlineMergeStatus.UpdateRequired);
                         return;
                     }
 
                     var confirmed = Copy(m_confirmed);
                     var rejection = confirmed.Submit(command, MergeSample.LogicalTickForSequence(sequence));
-                    if (response.Rejection != (int)rejection || response.Snapshot.Digest != confirmed.ComputeStateDigest())
+                    if (response.Rejection != (int)rejection ||
+                        response.Snapshot.Digest != confirmed.ComputeStateDigest(sequence))
                     {
+                        m_discardPending = true;
                         await OpenAsync();
-                        return;
+                        continue;
                     }
 
                     m_confirmed = confirmed;
                     m_confirmedSequence = sequence;
                     m_pending.Dequeue();
-                    Changed?.Invoke();
+                    GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
                 }
             }
             finally
@@ -171,12 +180,17 @@ namespace GameLogic
         private async FTask OpenAsync()
         {
             bool recovering = !string.IsNullOrEmpty(m_branch);
-            SetStatus(recovering ? OnlineMergeStatus.Recovering : OnlineMergeStatus.Opening);
-            OnlineMergeStatus failed = recovering ? OnlineMergeStatus.RecoveryFailed : OnlineMergeStatus.OpenFailed;
-            if (!m_client.IsStatusEnter && !await LoginNetMgr.Instance.AuthenticateGateAsync())
+            SetStatus(recovering ? EOnlineMergeStatus.Recovering : EOnlineMergeStatus.Opening);
+            EOnlineMergeStatus failed = recovering ? EOnlineMergeStatus.RecoveryFailed : EOnlineMergeStatus.OpenFailed;
+            if (!m_client.IsStatusEnter)
             {
-                SetStatus(failed);
-                return;
+                m_commandTimedOut = false;
+                m_openTimedOut = false;
+                if (!await LoginNetMgr.Instance.AuthenticateGateAsync())
+                {
+                    SetStatus(failed);
+                    return;
+                }
             }
 
             if (m_disposed)
@@ -185,10 +199,12 @@ namespace GameLogic
             using var request = C2G_OpenMergeRequest.Create(autoReturn: false);
             request.PlayVersion = m_playVersion;
             request.PreviousBranch = m_branch ?? string.Empty;
-            using var message = await Call(request);
+            var (result, timedOut) = await m_client.CallWithDeadlineAsync(request, disconnectOnTimeout: m_openTimedOut);
+            using var message = result;
             if (m_disposed)
                 return;
 
+            m_openTimedOut = timedOut;
             if (!m_client.IsStatusEnter || message is not G2C_OpenMergeResponse { ErrorCode: 0 } response)
             {
                 SetStatus(failed);
@@ -197,7 +213,7 @@ namespace GameLogic
 
             if (response.Status == MergePlayStatus.VersionMismatch)
             {
-                SetStatus(OnlineMergeStatus.UpdateRequired);
+                SetStatus(EOnlineMergeStatus.UpdateRequired);
                 return;
             }
 
@@ -208,23 +224,38 @@ namespace GameLogic
                 return;
             }
 
-            var prediction = Copy(confirmed);
-            prediction.ItemMerged += ForwardMerge;
-            if (m_prediction != null)
-                m_prediction.ItemMerged -= ForwardMerge;
-            m_confirmed = confirmed;
-            m_prediction = prediction;
-            m_confirmedSequence = response.Snapshot.ConfirmedSequence;
-            m_branch = response.Branch;
-            m_pending.Clear();
-            if (recovering)
+            long sequence = response.Snapshot.ConfirmedSequence;
+            if (m_discardPending || !MatchesPendingPrefix(sequence, response.Snapshot.Digest))
             {
-                Status = OnlineMergeStatus.Ready;
-                StateRestored?.Invoke();
+                m_pending.Clear();
             }
             else
             {
-                SetStatus(OnlineMergeStatus.Ready);
+                while (m_pending.Count > 0 && m_pending.Peek().Sequence <= sequence)
+                    m_pending.Dequeue();
+            }
+
+            var prediction = Copy(confirmed);
+            foreach (var pending in m_pending)
+                prediction.Submit(pending.Command, MergeSample.LogicalTickForSequence(pending.Sequence));
+
+            prediction.ItemMerged += OnItemMerged;
+            if (m_prediction != null)
+                m_prediction.ItemMerged -= OnItemMerged;
+            m_confirmed = confirmed;
+            m_prediction = prediction;
+            m_confirmedSequence = sequence;
+            m_branch = response.Branch;
+            m_discardPending = false;
+            m_commandTimedOut = false;
+            if (recovering)
+            {
+                Status = EOnlineMergeStatus.Ready;
+                GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
+            }
+            else
+            {
+                SetStatus(EOnlineMergeStatus.Ready);
             }
         }
 
@@ -233,7 +264,7 @@ namespace GameLogic
             game = null;
             var snapshot = response.Snapshot;
             if (response.PlayVersion != m_playVersion || snapshot?.Cells == null ||
-                snapshot.ConfirmedSequence < m_confirmedSequence || snapshot.ConfirmedSequence > MaxSequence ||
+                snapshot.ConfirmedSequence < m_confirmedSequence || snapshot.ConfirmedSequence > MAX_SEQUENCE ||
                 snapshot.Width <= 0 || snapshot.Height <= 0 ||
                 (long)snapshot.Width * snapshot.Height != snapshot.Cells.Count)
                 return false;
@@ -247,77 +278,53 @@ namespace GameLogic
             }
 
             game = new MergeGame(MergeSample.Configuration, snapshot.Width, snapshot.Height, cells, snapshot.Seed);
-            return game.ComputeStateDigest() == snapshot.Digest;
+            return game.ComputeStateDigest(snapshot.ConfirmedSequence) == snapshot.Digest;
         }
 
-        private async FTask<IResponse> Call<T>(T request) where T : IRequest
+        private bool MatchesPendingPrefix(long sequence, string digest)
         {
-            // KCP 心跳正常时，Session.Call 本身也可能一直等单条 RPC。
-            var timer = Client.TimerScheduler;
-            var completion = FTask<IResponse>.Create();
-            bool timedOut = false;
-            m_inFlight++;
-            long timerId = timer.OnceTimer(RpcTimeout, () =>
+            if (m_confirmed == null || sequence > m_confirmedSequence + m_pending.Count)
+                return false;
+
+            var replay = Copy(m_confirmed);
+            foreach (var pending in m_pending)
             {
-                timedOut = true;
-                // 保留一次原分支重发的机会。再次丢失时关闭连接并清理遗留 RPC。
-                if (!m_disposed && m_inFlight > 1)
-                    m_client.Disconnect();
-                completion.SetResult(null);
-            });
-            Receive().Coroutine();
-            return await completion;
+                if (pending.Sequence > sequence)
+                    break;
 
-            async FTask Receive()
-            {
-                IResponse response = null;
-                try
-                {
-                    response = await m_client.Call(request);
-                }
-                catch (Exception error) when (error is ObjectDisposedException or SocketException)
-                {
-                    // 连接在 RPC 期间关闭，由调用方保留操作并等待重试。
-                }
-
-                m_inFlight--;
-                if (timedOut)
-                {
-                    response?.Dispose();
-                    return;
-                }
-
-                timer.Remove(timerId);
-                completion.SetResult(response);
+                replay.Submit(pending.Command, MergeSample.LogicalTickForSequence(pending.Sequence));
             }
+
+            return replay.ComputeStateDigest(sequence) == digest;
         }
 
         private static MergeGame Copy(MergeGame game)
             => new MergeGame(MergeSample.Configuration, game.Board.Width, game.Board.Height, game.Board.Cells, game.Seed);
 
-        private void SetStatus(OnlineMergeStatus status)
+        private void SetStatus(EOnlineMergeStatus status)
         {
             if (m_disposed)
                 return;
 
             Status = status;
-            Changed?.Invoke();
+            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
         }
 
         private void OnConnectionClosed()
         {
-            if (Status is OnlineMergeStatus.Ready or OnlineMergeStatus.AwaitingCommandRetry)
-                SetStatus(OnlineMergeStatus.RecoveryFailed);
+            if (Status is EOnlineMergeStatus.Ready or EOnlineMergeStatus.AwaitingCommandRetry)
+                SetStatus(EOnlineMergeStatus.RecoveryFailed);
         }
 
-        private void ForwardMerge(MergeCompleted change) => ItemMerged?.Invoke(change);
+        private void OnItemMerged(MergeCompleted change) =>
+            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardItemMerged(this, change);
 
         public void Dispose()
         {
             m_disposed = true;
-            m_client.ConnectionClosed -= OnConnectionClosed;
+            GameEventHelper.RemoveEvent.GameClientEvent.OnGameConnectionClosed(OnConnectionClosed);
             if (m_prediction != null)
-                m_prediction.ItemMerged -= ForwardMerge;
+                m_prediction.ItemMerged -= OnItemMerged;
         }
     }
 }

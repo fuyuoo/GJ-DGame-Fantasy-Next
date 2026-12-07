@@ -54,12 +54,13 @@ namespace DGame.SharedGameplay
             Seed = seed;
         }
 
-        public string ComputeStateDigest()
+        public string ComputeStateDigest(long confirmedSequence)
         {
             using var buffer = new MemoryStream();
             using (var writer = new BinaryWriter(buffer, System.Text.Encoding.UTF8, leaveOpen: true))
             {
                 writer.Write(PlayVersion);
+                writer.Write(confirmedSequence);
                 writer.Write(Seed);
                 writer.Write(Board.Width);
                 writer.Write(Board.Height);

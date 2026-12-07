@@ -171,7 +171,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         snapshot.Height = game.Board.Height;
         snapshot.Seed = game.Seed;
         snapshot.Cells.AddRange(ReadCells(game));
-        snapshot.Digest = game.ComputeStateDigest();
+        snapshot.Digest = game.ComputeStateDigest(sequence);
         return snapshot;
     }
 

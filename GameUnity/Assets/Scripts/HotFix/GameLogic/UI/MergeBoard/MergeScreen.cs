@@ -7,9 +7,9 @@ namespace GameLogic
 {
     public abstract class MergeScreen : UIWindow
     {
-        private static readonly Color Background = new Color32(17, 37, 42, 255);
-        protected static readonly Color Panel = new Color32(44, 68, 74, 255);
-        protected static readonly Color Accent = new Color32(54, 122, 106, 255);
+        private static readonly Color BACKGROUND = new Color32(17, 37, 42, 255);
+        protected static readonly Color PANEL = new Color32(44, 68, 74, 255);
+        protected static readonly Color ACCENT = new Color32(54, 122, 106, 255);
         private Font m_font;
         protected RectTransform Content { get; private set; }
 
@@ -25,7 +25,7 @@ namespace GameLogic
             var rect = (RectTransform)root.transform;
             rect.SetParent(UIModule.UICanvas, false);
             Stretch(rect, 0, 0, 1, 1);
-            root.GetComponent<Image>().color = Background;
+            root.GetComponent<Image>().color = BACKGROUND;
             return UniTask.FromResult(root);
         }
 

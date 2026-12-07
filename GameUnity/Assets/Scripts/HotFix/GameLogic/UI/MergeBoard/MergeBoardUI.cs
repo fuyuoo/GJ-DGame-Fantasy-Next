@@ -1,3 +1,4 @@
+using DGame.SharedGameplay;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -22,7 +23,7 @@ namespace GameLogic
             base.OnCreate();
             AddText(CreateRect("Title", Content, 0.25f, 0.80f, 0.75f, 0.94f), "二合棋盘", 48);
             AddButton(CreateRect("CloseMergeBoard", Content, 0.05f, 0.81f, 0.22f, 0.92f),
-                "返回", 30, Panel, Close);
+                "返回", 30, PANEL, Close);
 
             var gridArea = CreateRect("GridArea", Content, 0.12f, 0.23f, 0.88f, 0.76f);
             m_grid = CreateRect("Board", gridArea, 0, 0, 1, 1);
@@ -30,17 +31,21 @@ namespace GameLogic
             fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             m_feedback = AddText(CreateRect("MergeFeedback", Content, 0.08f, 0.07f, 0.92f, 0.20f), "", 34);
             m_retry = AddButton(CreateRect("RetryMergeSync", Content, 0.35f, 0.025f, 0.65f, 0.09f),
-                "重试", 28, Accent, () => m_viewLogic.Retry());
+                "重试", 28, ACCENT, () => m_viewLogic.Retry());
 
             m_viewLogic = new MergeBoardViewLogic((IMergeBoardSession)UserData, Render);
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
 
-        protected override void OnDestroy()
+        protected override void RegisterEvent()
         {
-            m_viewLogic?.Dispose();
-            base.OnDestroy();
+            AddUIEvent<IMergeBoardSession, MergeCompleted>(IMergeBoardEvent_Event.OnMergeBoardItemMerged,
+                (session, change) => m_viewLogic.OnItemMerged(session, change));
+            AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged,
+                session => m_viewLogic.OnBoardChanged(session));
+            AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored,
+                session => m_viewLogic.OnStateRestored(session));
         }
 
         private void Render(int width, int height, string[] labels, string feedback, bool canDrag, bool canRetry)
@@ -72,16 +77,16 @@ namespace GameLogic
             m_grid.GetComponent<AspectRatioFitter>().aspectRatio = (float)width / height;
             m_cells = new Image[count];
             m_labels = new Text[count];
-            const float gap = 0.035f;
+            const float GAP = 0.035f;
             for (int i = 0; i < count; i++)
             {
                 int index = i;
                 int column = i % width;
                 int row = height - 1 - i / width;
-                var rect = CreateRect($"MergeCell{i}", m_grid, (column + gap) / width, (row + gap) / height,
-                    (column + 1 - gap) / width, (row + 1 - gap) / height);
+                var rect = CreateRect($"MergeCell{i}", m_grid, (column + GAP) / width, (row + GAP) / height,
+                    (column + 1 - GAP) / width, (row + 1 - GAP) / height);
                 var image = rect.gameObject.AddComponent<Image>();
-                image.color = Panel;
+                image.color = PANEL;
                 m_cells[i] = image;
                 m_labels[i] = AddText(CreateRect("Label", rect, 0, 0, 1, 1), "", 64);
 
@@ -91,7 +96,7 @@ namespace GameLogic
                     if (m_canDrag && pointer.button == PointerEventData.InputButton.Left)
                     {
                         m_dragSource = index;
-                        image.color = Accent;
+                        image.color = ACCENT;
                     }
                 });
                 listener.AddOnEndDragListener(pointer => OnDrop(index, pointer));
@@ -104,7 +109,7 @@ namespace GameLogic
                 return;
 
             m_dragSource = -1;
-            m_cells[source].color = Panel;
+            m_cells[source].color = PANEL;
             var hit = pointer.pointerCurrentRaycast.gameObject;
             int target = System.Array.FindIndex(m_cells, cell => cell.gameObject == hit);
             m_viewLogic.Drag(source, target);

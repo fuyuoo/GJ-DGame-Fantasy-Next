@@ -26,8 +26,11 @@ public sealed class OfflineMergeBoardTests
         var mouse = InputSystem.AddDevice<Mouse>();
         var events = new List<string>();
         IMergeBoardSession session = null;
-        Action<MergeCompleted> record = change =>
-            events.Add($"{change.LogicalTick}:{change.Command.Source}->{change.Command.Target}:{change.Item}");
+        void OnItemMerged(IMergeBoardSession source, MergeCompleted change)
+        {
+            if (source == session)
+                events.Add($"{change.LogicalTick}:{change.Command.Source}->{change.Command.Target}:{change.Item}");
+        }
         try
         {
             yield return Click(mouse, offline);
@@ -35,7 +38,7 @@ public sealed class OfflineMergeBoardTests
             Assert.That(GameClient.IsValid, Is.False);
             session = GameModule.OfflineMergeBoard;
             Assert.That(session.Board.Cells, Is.EqualTo(new[] { MergeItem.A, MergeItem.A, MergeItem.A, MergeItem.A }));
-            session.ItemMerged += record;
+            GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardItemMerged(OnItemMerged);
 
             yield return Drag(mouse, 0, 1);
             AssertBoard("空", "B", "A", "A");
@@ -60,7 +63,7 @@ public sealed class OfflineMergeBoardTests
         finally
         {
             if (session != null)
-                session.ItemMerged -= record;
+                GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardItemMerged(OnItemMerged);
             InputSystem.RemoveDevice(mouse);
         }
     }

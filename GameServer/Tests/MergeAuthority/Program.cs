@@ -187,7 +187,7 @@ static bool BoardMatches(CSMergeSnapshot? snapshot, ReplayInput input, MergeItem
         return false;
 
     var game = new MergeGame(MergeSample.Configuration, input.Width, input.Height, cells, input.Seed);
-    return snapshot.Digest == game.ComputeStateDigest();
+    return snapshot.Digest == game.ComputeStateDigest(sequence);
 }
 
 static bool Matches(CSMergeEvent actual, ReplayEvent expected)

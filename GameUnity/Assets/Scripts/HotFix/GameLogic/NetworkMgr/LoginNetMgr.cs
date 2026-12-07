@@ -1,4 +1,3 @@
-using System;
 using DGame;
 using Fantasy;
 using Fantasy.Network;
@@ -142,26 +141,20 @@ namespace GameLogic
             request.Token = quickAuthSaveData.Token;
             request.ServerID = curSveInfo.ServerID;
 
-            try
-            {
-                using var response = await GameClient.Instance.Call(request);
-                if (response is not G2C_LoginResponse login)
-                    return false;
+            var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: true);
+            using var response = result;
+            if (response is not G2C_LoginResponse login)
+                return false;
 
-                if (login.ErrorCode != 0)
-                {
-                    GameModule.UIModule.ShowTipsUI(login.ErrorCode);
-                    return false;
-                }
-
-                GameClient.Instance.Status = GameClientStatus.StatusEnter;
-                DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
-                return true;
-            }
-            catch (ObjectDisposedException)
+            if (login.ErrorCode != 0)
             {
+                GameModule.UIModule.ShowTipsUI(login.ErrorCode);
                 return false;
             }
+
+            GameClient.Instance.Status = GameClientStatus.StatusEnter;
+            DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
+            return true;
         }
 
         #endregion
