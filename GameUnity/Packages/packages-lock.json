@@ -31,6 +31,12 @@
       },
       "hash": "6b956b92e07c13416f741b215265c6f7c9a57998"
     },
+    "com.dgame.shared-gameplay": {
+      "version": "file:com.dgame.shared-gameplay",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
+    },
     "com.tuyoogame.yooasset": {
       "version": "2.3.18",
       "depth": 0,
