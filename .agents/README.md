@@ -49,6 +49,7 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 | 工程状态和查询 | `editor_status` 核对工程路径与状态，使用对应场景/对象/资源查询工具 |
 | Editor 编译 | CLI：`test status` → `script recompile` → `script recompile_status`；MCP：`test_status` → `script_recompile` → `script_recompile_status` |
 | 测试 | CLI：`test list` → `test status` → `test run` → `test status`；MCP：`test_list` → `test_status` → `test_run` → `test_status`。先选真实用例，再核对本次终态和数量 |
+| 玩家文案、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）；`BundleAssetTests` 检查收集范围内文件名唯一和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改 `GameLogic` 界面文案或增改 `BundleAssets` 资源后运行 |
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |
 
 直接 CLI 的路径、参数和授权示例见 [操作规程](skills/unity-cli/references/operations.md)。直接编译/测试和等待已有测试默认每阶段设 300 秒总体期限，成功查询不重置计时；到期记录结果未知并保留现场，不自动取消或重放。
@@ -70,9 +71,9 @@ python .agents/scripts/workflow.py luban test
 
 `luban test` 是隔离的 standard/lazyload 导表回归：每种模式导出两次并比较产物清单与哈希。
 
-Unity 编译和测试直接用上表的 MCP/CLI 命令，按任务影响选择模式和筛选器；本工程测试程序集为 `DGame.MergeBoard.PlayModeTests`。零用例、全跳过、失败、取消或结果身份与数量不符不能通过。
+Unity 编译和测试直接用上表的 MCP/CLI 命令，按任务影响选择模式和筛选器；本工程测试程序集为 `DGame.MergeBoard.PlayModeTests`（PlayMode）和 `DGame.Tooling.Editor.Tests`（Editor）。零用例、全跳过、失败、取消或结果身份与数量不符不能通过。
 
-新增 C# 或 asmdef 后需通过 Unity 导入并更新生成工程，旧解决方案构建成功不能证明新文件已编译。当前 Workflow 没有 DGame 专用资源校验阶段；场景、Prefab、序列化与视觉任务需另行取得实际证据。
+新增 C# 或 asmdef 后需通过 Unity 导入并更新生成工程，旧解决方案构建成功不能证明新文件已编译。Workflow 没有 DGame 专用资源校验阶段，资源地址与导入设置由上表的 Editor 测试检查；场景、Prefab、序列化与视觉任务需另行取得实际证据。
 
 Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编译、测试和写入前确认唯一目标且 ready，查询与轮询可观察 busy，不得同时启动另一条 Editor 操作。断开、目标不唯一或缺少能力时报告具体 blocked 原因，不使用其他工程代替验证。
 

@@ -26,7 +26,33 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 4. 触发重新导入后，通过真实 `ResourceModule` 加载一次检查运行时纹理与 Sprite；Inspector 显示的值不证明打包后的结果。
 5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。
 
+## 导入参数约定
+
+`UIRaw/Atlas` 与 `UIRaw/Raw` 下的图片统一按来源工程 `UIResource`、`ItemSprite` 的主流设置导入（1326 张中例外约 10 张）：
+
+| 参数 | 约定 |
+|---|---|
+| 纹理类型 | Sprite (2D and UI)，Sprite Mode 为 Single |
+| Pixels Per Unit | 100 |
+| sRGB | 开 |
+| Mipmap | 关 |
+| Read/Write | 关 |
+| 过滤 | Bilinear |
+| Non-Power of 2 | None |
+| 最大尺寸（默认平台） | 2048 |
+
+- 压缩不在约定内：`UIRaw/Atlas` 的源图由图集工具按 `ProjectSettings/AtlasConfig.asset` 统一处理，最终格式取图集的平台设置；`UIRaw/Raw` 的大图按来源工程同一资源的平台覆盖设置。
+- 来源工程里个别资源与上表不同（Point 过滤、PPU 80）。迁入这类资源前先确认是否有意为之；确需保留时在票里写明，并同步调整检查。
+
 ## 检查
 
-- 资源地址唯一、导入设置符合约定由 Editor 测试守护（随二合第 1 批界面还原补齐）；新增素材后运行该测试。
-- 静态检查不替代运行时加载和截图证据。
+Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下两项，新增或改名素材后运行：
+
+| 用例 | 检查内容 |
+|---|---|
+| `BundleAssetTests.CollectedAssetAddressesAreUnique` | 收集器均为 `AddressByFileName`；收集范围内不含扩展名的文件名唯一（不区分大小写），失败时列出重名的全部路径 |
+| `BundleAssetTests.UiRawTexturesFollowImportConvention` | `UIRaw/Atlas`、`UIRaw/Raw` 下图片符合上表，失败时列出路径、字段、应有值和实际值 |
+
+运行方式：MCP `test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`），或 CLI `test run --mode editor --filter DGame.Tooling.Editor.Tests --filter-type assembly`。约定值定义在 `BundleAssetRules.cs`，改约定时文档与代码一起改。
+
+静态检查不替代运行时加载和截图证据。

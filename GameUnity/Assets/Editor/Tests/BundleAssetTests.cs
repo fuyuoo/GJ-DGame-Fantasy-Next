@@ -1,0 +1,102 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+using YooAsset.Editor;
+
+namespace DGame.Tests
+{
+    public class BundleAssetTests
+    {
+        private static readonly string[] s_uiRawFolders = { "Assets/BundleAssets/UIRaw/Atlas", "Assets/BundleAssets/UIRaw/Raw" };
+
+        private static IEnumerable<string> FilesUnder(params string[] folders) =>
+            AssetDatabase.FindAssets("", folders).Distinct().Select(AssetDatabase.GUIDToAssetPath)
+                .Where(path => !AssetDatabase.IsValidFolder(path));
+
+        [Test]
+        public void CollectedAssetAddressesAreUnique()
+        {
+            foreach (var package in AssetBundleCollectorSettingData.Setting.Packages.Where(p => p.EnableAddressable))
+            {
+                var collectors = package.Groups.SelectMany(group => group.Collectors).ToList();
+                Assert.That(collectors, Is.Not.Empty, package.PackageName + " 没有收集器");
+                Assert.That(collectors.Where(c => c.AddressRuleName != nameof(AddressByFileName)).Select(c => c.CollectPath), Is.Empty,
+                    "收集器不再是 AddressByFileName，文件名唯一检查需要跟着调整");
+                var paths = FilesUnder(collectors.Select(c => c.CollectPath).ToArray())
+                    .Where(path => !DefaultIgnoreRule.IgnoreFileExtensions.Contains(Path.GetExtension(path))).ToList();
+                Assert.That(paths, Is.Not.Empty, package.PackageName + " 没有收集到资源");
+                var duplicates = BundleAssetRules.DuplicateAddresses(paths);
+                Assert.That(duplicates, Is.Empty, "资源地址就是文件名，重名资源请加功能前缀：\n" + string.Join("\n", duplicates));
+            }
+        }
+
+        [Test]
+        public void SameFileNameInTwoFoldersIsReportedWithBothPaths()
+        {
+            var duplicates = BundleAssetRules.DuplicateAddresses(new[]
+            {
+                "Assets/BundleAssets/UI/MainUI.prefab",
+                "Assets/BundleAssets/UIRaw/Atlas/Common/icon_gold.png",
+                "Assets/BundleAssets/UIRaw/Raw/Shop/icon_gold.jpg",
+                "Assets/BundleAssets/Audios/click.wav"
+            });
+            Assert.That(duplicates, Has.Count.EqualTo(1));
+            Assert.That(duplicates[0], Does.Contain("Assets/BundleAssets/UIRaw/Atlas/Common/icon_gold.png")
+                .And.Contain("Assets/BundleAssets/UIRaw/Raw/Shop/icon_gold.jpg"));
+        }
+
+        [Test]
+        public void UiRawTexturesFollowImportConvention()
+        {
+            var importers = FilesUnder(s_uiRawFolders).Select(AssetImporter.GetAtPath).OfType<TextureImporter>().ToList();
+            Assert.That(importers, Is.Not.Empty, "UIRaw 下没有检查到图片");
+            var violations = importers.SelectMany(BundleAssetRules.ImportViolations).ToList();
+            Assert.That(violations, Is.Empty, "导入设置约定见 asset-import.md：\n" + string.Join("\n", violations));
+        }
+
+        [Test]
+        public void TextureOffConventionIsReportedByField()
+        {
+            string path = "Assets/Editor/Tests/ImportFixture" + Guid.NewGuid().ToString("N") + ".png";
+            var texture = new Texture2D(4, 4);
+            try
+            {
+                File.WriteAllBytes(path, texture.EncodeToPNG());
+                AssetDatabase.ImportAsset(path);
+                var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spriteImportMode = SpriteImportMode.Single;
+                importer.spritePixelsPerUnit = 100;
+                importer.sRGBTexture = true;
+                importer.mipmapEnabled = false;
+                importer.isReadable = false;
+                importer.filterMode = FilterMode.Bilinear;
+                importer.npotScale = TextureImporterNPOTScale.None;
+                importer.maxTextureSize = 2048;
+                importer.SaveAndReimport();
+                Assert.That(BundleAssetRules.ImportViolations(importer), Is.Empty);
+
+                importer.mipmapEnabled = true;
+                importer.filterMode = FilterMode.Point;
+                importer.SaveAndReimport();
+                var violations = BundleAssetRules.ImportViolations(importer);
+                Assert.That(violations, Has.Count.EqualTo(2));
+                Assert.That(violations, Has.Some.Contains(path).And.Contains("mipmapEnabled"));
+                Assert.That(violations, Has.Some.Contains(path).And.Contains("filterMode"));
+
+                importer.textureType = TextureImporterType.Default;
+                importer.SaveAndReimport();
+                Assert.That(BundleAssetRules.ImportViolations(importer), Has.Some.Contains("textureType"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+    }
+}
