@@ -168,7 +168,7 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 # 先确认已发现匹配的测试且无其他运行，再按当前命令帮助调用 test run。
 ```
 
-`DGame.Fantasy.PlayModeTests` 是 Fantasy 回环测试的程序集筛选名。生成的旧 csproj 或 Library 的 DLL 不代表当前 checkout 实际有测试；检查 Editor 的 `test list`，零用例标为 blocked。服务端 build 只证明 Main / Entity / Hotfix 编译；有开发数据库时再按[启动手册](1-快速开始与编辑器工具.md)运行 `-m Develop`，再用测试账户验证真正的 KCP 登录。
+`DGame.MergeBoard.PlayModeTests` 是二合离线与联机 PlayMode 测试的程序集筛选名。生成的 csproj 或 Library 的 DLL 不代表当前 checkout 实际有测试；检查 Editor 的 `test list`，零用例标为 blocked。服务端 build 只证明 Main / Entity / Hotfix 编译；有开发数据库时再按[启动手册](1-快速开始与编辑器工具.md)运行 `-m Develop`，再用测试账户验证真正的 KCP 登录。
 
 <a id="luban"></a>
 

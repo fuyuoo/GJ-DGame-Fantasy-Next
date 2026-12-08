@@ -107,7 +107,7 @@ report 不执行缺失阶段，中断报告保持 blocked。CI 保留实际退�
 
 ## 客户端读取入口
 
-技能提供任务知识与原生命令用法；MCP 工具由客户端配置的 Unity CLI 服务独立暴露。Pipeline 注册命令的名称、描述和参数 Schema 同时供 CLI 与 MCP 使用，Workflow 的目录不参与 MCP 工具发现。技能的 `allow_implicit_invocation` 只允许自动选择技能，不注册 MCP 服务、不设置工具优先级。已有通用服务可用时核对目标工程后复用，不要求另建项目服务。
+技能提供任务知识与原生命令用法；MCP 工具由客户端配置的 Unity CLI 服务独立暴露。Pipeline 注册命令的名称、描述和参数 Schema 同时供 CLI 与 MCP 使用。技能的 `allow_implicit_invocation` 只允许自动选择技能，不注册 MCP 服务、不设置工具优先级。已有服务可用时核对目标工程后复用。
 
 Claude Code 原生会读取仓库级 `AGENTS.md`。Claude 的技能菜单自动发现仍由其自身的 `.claude/skills` 目录控制；在只保留 `.agents` 的布局下，应通过 `AGENTS.md` 的任务路由读取对应 `SKILL.md`。Codex 使用同一入口和 `.agents/skills` 内容。
 

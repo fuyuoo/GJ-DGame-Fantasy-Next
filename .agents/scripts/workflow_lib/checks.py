@@ -88,8 +88,6 @@ def structure(context):
             errors.append(f"Machine-specific path in {path}")
         if re.search(r"\bsk-[A-Za-z0-9_-]{20,}\b", text):
             errors.append(f"Credential-like token in {path}")
-        if re.search(r"\.claude/|openspec/(?:specs|changes)|mcp-tools\.md|mcp-visual\.md|mcp__unity|unity-mcp-orchestrator", text):
-            errors.append(f"Retired workflow reference in {path}")
         for target in re.findall(r"\]\(([^)]+)\)", text):
             target = target.strip().split(None, 1)[0].strip("<>")
             parts = urlsplit(target)

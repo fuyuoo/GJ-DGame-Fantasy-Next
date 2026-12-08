@@ -6,7 +6,7 @@
 
 使用客户端已加载的 Unity CLI 工具，调用 `editor_status` 确认 `projectPath` 是当前 DGame/GameUnity，再直接调用 `scene_list_open` 等工具。现有通用 MCP 服务可复用，服务名与是否写有 `--project-path` 不作为工程身份；没有路径信息、目标不唯一或返回其他工程时使用显式绑定本工程的 CLI，或报告 blocked。
 
-已加载工具的普通调用不需要先查客户端配置、检查项目 CLI 文件或运行 Workflow。任务需要 CLI 但项目副本缺失时，先按[安装与验收](#安装与验收)准备项目副本；仅安装、接入、版本或连接排障时核对服务使用的可执行文件和配置。域重载、重连或目标变化后重新核对工程路径。
+已加载工具直接调用。任务需要 CLI 但项目副本缺失时，先按[安装与验收](#安装与验收)准备项目副本；仅安装、接入、版本或连接排障时核对服务使用的可执行文件和配置。域重载、重连或目标变化后重新核对工程路径。
 
 ## Editor 身份记录
 
@@ -96,15 +96,15 @@ Player 使用明确工作目录，macOS 使用 `.app` 路径：
 
 ## MCP 接入
 
-用户要求接入 Codex 时，使用 CLI 的 `mcp` stdio 服务连接 Pipeline。先通过 `codex mcp list --json` 发现实际服务名，选择执行 `unity mcp` 的条目，再用 `codex mcp get <实际服务名> --json` 核对 CLI 路径、版本及参数；只保留非敏感字段。已有通用服务或项目服务可连接当前 DGame 时复用，不因名称不是 `unity-dgame` 或未指定工程参数而重复创建。
+用户要求接入 Codex 时，使用 CLI 的 `mcp` stdio 服务连接 Pipeline。先通过 `codex mcp list --json` 发现实际服务名，选择执行 `unity mcp` 的条目，再用 `codex mcp get <实际服务名> --json` 核对 CLI 路径、版本及参数；只保留非敏感字段。已有服务可连接当前 DGame 时直接复用。
 
 需要新增项目服务且用户已授权配置写入时，使用以下示例；服务名按现有配置选择，CLI 与工程使用绝对路径：
 
 ```powershell
 $taskCliPath = (Resolve-Path -LiteralPath 'GameUnity/Tools/unity.exe').Path
 $taskProjectPath = (Resolve-Path -LiteralPath 'GameUnity').Path
-codex mcp add unity-dgame -- $taskCliPath mcp --project-path $taskProjectPath --no-log-proxy
-codex mcp get unity-dgame --json
+codex mcp add unity-cli-mcp -- $taskCliPath mcp --project-path $taskProjectPath --no-log-proxy
+codex mcp get unity-cli-mcp --json
 ```
 
 该例写入用户级 Codex 设置并固定绑定 DGame，不是普通 Unity 操作的前置步骤。使用 PATH 中的 CLI 时，也写入其解析后的绝对路径。
