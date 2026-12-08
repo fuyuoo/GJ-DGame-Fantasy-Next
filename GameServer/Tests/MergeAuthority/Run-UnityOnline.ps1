@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string] $ProjectPath,
-    [Parameter(Mandatory)][string] $MongoExe
+    [Parameter(Mandatory)][string] $MongoExe,
+    [int] $TimeoutSeconds = 600
 )
 
 Set-StrictMode -Version Latest
@@ -12,12 +13,40 @@ $expectedProject = Join-Path $root 'GameUnity'
 if ($project -ne $expectedProject) {
     throw "Unity 工程必须属于本次服务端检出：$expectedProject"
 }
-$workflow = Join-Path $root '.agents/scripts/workflow.py'
+$cli = Join-Path $project 'Tools/unity.exe'
+if (-not (Test-Path -LiteralPath $cli)) { throw "缺少项目 Unity CLI：$cli，按 unity-cli 技能的安装与验收准备" }
 $fixture = Join-Path $project 'Library/DGame.MergeBoard.OnlineFixture'
+$statusFile = Join-Path $project 'Temp/pipeline_test_status.json'
 if (Test-Path -LiteralPath $fixture) { throw "已存在联机夹具：$fixture" }
 
-python $workflow --project $project unity query 'editor status'
-if ($LASTEXITCODE -ne 0) { throw 'Unity Editor 工程身份检查未通过，详见 Workflow 报告' }
+# 用闭包而非函数：Run-Isolated.ps1 会遮蔽 $project 等同名变量，函数体按调用方作用域取值。
+$invokeEditor = {
+    param([string[]] $Arguments)
+    $output = & $cli command --project-path $project @Arguments --format json --no-log-proxy
+    if ($LASTEXITCODE -ne 0) { throw "Unity CLI 失败：$($Arguments -join ' ')`n$output" }
+    if ($output) { return ($output | Out-String | ConvertFrom-Json) }
+}.GetNewClosure()
+
+$waitEditor = {
+    param([string[]] $Arguments, [string[]] $Running)
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ($true) {
+        $state = & $invokeEditor $Arguments
+        if ($state.status -notin $Running) { return $state }
+        if ((Get-Date) -gt $deadline) { throw "等待 $($Arguments -join ' ') 超时，最后状态：$($state.status)；保留现场，不自动取消" }
+        Start-Sleep -Seconds 2
+    }
+}.GetNewClosure()
+
+$editor = & $invokeEditor @('editor', 'status')
+if ($editor.projectPath -ne $project -or $editor.status -ne 'ready') {
+    throw "Unity Editor 工程身份或状态不符：$($editor.projectPath) / $($editor.status)"
+}
+if ((& $invokeEditor @('test', 'status')).status -eq 'running') { throw '已有测试在运行，等它结束后再执行' }
+
+& $invokeEditor @('script', 'recompile') | Out-Null
+$compile = & $waitEditor @('script', 'recompile_status') @('compiling', 'pending', 'running')
+if ($compile.compilationFailed -or $compile.failed -or $compile.errors.Count) { throw "Unity 编译未通过：$($compile | ConvertTo-Json -Depth 5 -Compress)" }
 
 $exercise = {
     param([int] $AuthPort, [int] $GatePort)
@@ -30,8 +59,21 @@ $exercise = {
             $file.Write($bytes, 0, $bytes.Length)
         } finally { $file.Dispose() }
 
-        python $workflow --project $project unity test --mode playmode --filter DGame.MergeBoard.PlayModeTests
-        if ($LASTEXITCODE -ne 0) { throw 'Unity 联机验收未通过，详见 Workflow 报告' }
+        $before = if (Test-Path -LiteralPath $statusFile) { (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc } else { [datetime]::MinValue }
+        & $invokeEditor @('test', 'run', '--mode', 'playmode', '--filter', 'DGame.MergeBoard.PlayModeTests',
+            '--filter-type', 'assembly', '--async-tests', 'true') | Out-Null
+        $result = & $waitEditor @('test', 'status') @('running', 'pending', 'starting')
+        $summary = $result.summary
+        # Pipeline 状态不带运行 ID；以状态文件更新时间排除上一次的旧结果。
+        if (-not (Test-Path -LiteralPath $statusFile) -or (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc -le $before) {
+            throw '未观察到本次测试写入的新状态，不能采信旧结果'
+        }
+        # 零用例、跳过、失败或未完成都不算通过。
+        if ($result.status -ne 'completed' -or -not $summary -or $summary.total -eq 0 -or
+            $summary.failed -or $summary.skipped -or $summary.inconclusive -or $summary.passed -ne $summary.total) {
+            throw "Unity 联机验收未通过：$($result | ConvertTo-Json -Depth 6 -Compress)"
+        }
+        Write-Output "Unity 联机验收通过：$($summary.passed)/$($summary.total)"
     } finally {
         Remove-Item -LiteralPath $fixture
     }

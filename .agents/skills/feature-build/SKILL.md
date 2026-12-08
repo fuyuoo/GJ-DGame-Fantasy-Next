@@ -1,0 +1,45 @@
+---
+name: feature-build
+description: 功能实现段编排：按已发布的 spec 串行实现全部 tickets，再做设计对齐，交给 repo-maintain 收尾。参数为 spec issue 号。
+disable-model-invocation: true
+---
+
+# 功能实现段
+
+输入是 spec issue 号，由 [feature-design](../feature-design/SKILL.md) 交接，在新对话中运行，只依赖 spec、tickets 和仓库文档。
+
+开始前读 [matt-workflow](../../../docs/agents/matt-workflow.md)：本技能按其中的「编排约定」运行，实现和验收的仓库约定也以它为准。
+
+**授权**：调用本技能即授权在集成分支上自动提交。本技能不推送，推送和 PR 由 [repo-maintain](../repo-maintain/SKILL.md) 完成。
+
+## 1. 实现
+
+按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行和 merger 步骤：
+
+- 从最新 `main` 在主 checkout 建集成分支 `feat/<spec号>-<短名>`，不建 worktree。
+- 票据调度留在主对话（子代理不能再派子代理）。每张票交给一个全新的实现子代理，正文按 matt-workflow「短委派」；上一个子代理提交并经复核后再派下一个。
+- 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket。
+
+有票 blocked 时停下，向用户报告原因和已完成范围，不进入后续步骤。
+
+完成条件：spec 下全部 tickets（含整局验收票）已按证据关闭，spec 全部必需验收已通过；Standards / Spec 双轴评审（`.agents/skills/mattpocock/code-review/SKILL.md`）已完成，问题已修复或记录在 spec。
+
+## 2. 设计对齐
+
+派一个全新的只读子代理，只给 spec 号和集成分支名，让它：
+
+1. 读 spec 的「影响与取代」，按“旧说法 → 新说法”逐行 `rg` 搜全库（`docs/`、`Books/`、`GLOSSARY.md`、技能文档、代码注释），列出命中位置。
+2. 对照实现与 spec，列出实现偏离 spec 的地方。
+
+偏差逐条交给用户：选择改实现的，派实现子代理修复后重跑本步；选择保留的，回写 spec 和 `docs/design/系统/<系统>/设计.md`。搜到的旧说法由一个实现子代理统一改掉，目录表状态改为“已验收”，单独提交，说明以“设计对齐”开头。
+
+完成条件：旧说法已无残留或已注明保留原因，偏差已由用户决定并落地，设计对齐提交已在集成分支上。
+
+## 3. 交接
+
+1. 在 spec issue 发交接评论，第一行固定为 `交接：feature-build #<spec号> <集成分支>`，其后写提交范围（`main..<分支>` 的首尾提交号）、“已实现并验收”的结论及未验证项，以及验证报告指针。
+2. 向用户汇报集成分支、提交范围和设计对齐摘要，然后输出一行可直接粘贴到新对话的命令：
+
+```text
+/repo-maintain #<spec号> <集成分支>
+```

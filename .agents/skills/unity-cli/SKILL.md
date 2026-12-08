@@ -7,11 +7,11 @@ description: 使用本项目 Unity CLI 查询和验证 Editor/Development Player
 
 ## 执行入口
 
-Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <name>` 调用。MCP 工具已暴露时直接使用其描述与参数，先以 `editor_status.projectPath` 核对当前工程；不要求服务名为 `unity-dgame`，也不要求每次读取客户端配置或运行本地 CLI。任务需要 CLI 且项目副本缺失时，先运行 `python .agents/scripts/workflow.py doctor` 完成准备和验收，再继续调用。未暴露对应工具时，直接 CLI 固定 `--project-path <GameUnity 绝对路径>`；Player 使用明确的 `--runtime-path`。
+Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <name>` 调用。MCP 工具已暴露时直接使用其描述与参数，先以 `editor_status.projectPath` 核对当前工程。任务需要 CLI 且项目副本缺失时，先按 [unity-cli 操作规程](references/operations.md#安装与验收) 准备 `GameUnity/Tools/unity.exe`，再继续调用。未暴露对应工具时，直接 CLI 固定 `--project-path <GameUnity 绝对路径>`；Player 使用明确的 `--runtime-path`。
 
 直接 CLI 使用 `GameUnity/Tools/unity.exe`，缺失时按 [版本配置](../../scripts/tool-versions.json) 准备项目副本。Pipeline 使用分组命令，例如 `unity command --project-path <绝对路径> editor status`；完整能力目录用 `pipeline list_commands --detail full`。CLI 不是 Unity Editor 的同名程序。
 
-MCP 工具由客户端配置的 `unity mcp` 服务提供，Pipeline 为原生命令提供描述和参数 Schema；技能不注册工具，Workflow 也不负责 MCP 发现。`agents/openai.yaml` 的自动调用策略用于技能选择，不设置工具优先级。普通原生命令不需要 Workflow 白名单、包装脚本或审批文件。
+MCP 工具由客户端配置的 `unity mcp` 服务提供，Pipeline 为原生命令提供描述和参数 Schema；技能不注册工具，Workflow 不封装 Unity 操作。`agents/openai.yaml` 的自动调用策略用于技能选择，不设置工具优先级。
 
 查询、验证、安装与 MCP 接入统一见 [操作规程](references/operations.md)，按任务读取对应章节。组合验证、CI 和报告按需使用 [项目 Workflow](../../README.md)，Luban 生产导表使用 [luban-dev](../luban-dev/SKILL.md)。
 
@@ -23,7 +23,7 @@ MCP 工具由客户端配置的 `unity mcp` 服务提供，Pipeline 为原生命
 
 ## 不变量
 
-- 只绑定当前 DGame 工程；导入、编译、测试与写入串行。新操作前核对唯一目标及状态，查询和轮询允许观察忙操作；直接 MCP/CLI 不经过 Workflow 工程锁。
+- 只绑定当前 DGame 工程；导入、编译、测试与写入串行。新操作前核对唯一目标及状态，查询和轮询允许观察忙操作。
 - 源码用代码编辑工具修改，对象、序列化与资产用已注册命令；不通过文本写入、任意 eval、菜单或 Scene/Prefab YAML 绕过编辑和授权规则。
 - 普通操作按用户任务及已有授权执行；先明确目标和影响范围，支持 `dry_run` 时直接预览，不支持时读取目标并说明变更。删除、覆盖、依赖、设置、平台和真实构建按仓库授权边界处理，`confirm` 不代替用户授权。
 - 按命令真实实现核对副作用、`dry_run`/`confirm` 与 Undo 能力，执行后回读目标。超时先检查状态，禁止换入口自动重放写入。

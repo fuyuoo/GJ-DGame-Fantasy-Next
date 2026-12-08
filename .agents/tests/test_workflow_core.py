@@ -6,20 +6,15 @@ import importlib.util
 import io
 import openpyxl
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from workflow_lib.core import Context, Run, WorkflowError
 from workflow_lib import core
 from workflow_lib import checks
 from workflow_lib import luban
-from workflow_lib.unity import decode_response, test_listing, validate_test_result
-from workflow import runtime_status
 
 
 class WorkflowCoreTests(unittest.TestCase):
@@ -116,94 +111,6 @@ class WorkflowCoreTests(unittest.TestCase):
             Context(Path(self.tmp.name) / "Other")
         self.assertEqual(raised.exception.status, "blocked")
 
-    def test_local_unity_cli_takes_precedence(self):
-        project = self.project()
-        local = project / "Tools" / "unity.exe"
-        local.parent.mkdir()
-        local.write_bytes(b"cli")
-        with patch.object(core.shutil, "which", return_value=str(Path(self.tmp.name) / "global-unity.exe")):
-            context = Context(project)
-        self.assertEqual(context.cli, local.resolve())
-
-    def test_unity_cli_does_not_fall_back_to_path(self):
-        project = self.project()
-        global_cli = Path(self.tmp.name) / "global-unity.exe"
-        global_cli.write_bytes(b"cli")
-        with patch.object(core.shutil, "which", return_value=str(global_cli)):
-            context = Context(project)
-        self.assertEqual(context.cli, (project / "Tools/unity.exe").resolve())
-
-    def test_missing_unity_cli_is_downloaded_to_project_tools(self):
-        project = self.project()
-        scripts = project.parent / ".agents/scripts"
-        scripts.mkdir(parents=True)
-        (scripts / "tool-versions.json").write_text('{"unityCli":"1.0.1"}', encoding="utf-8")
-
-        class Response:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def read(self, _size):
-                if hasattr(self, "done"):
-                    return b""
-                self.done = True
-                return b"cli"
-
-        windows_os = SimpleNamespace(name="nt", replace=core.os.replace)
-        with (patch.object(core, "os", windows_os),
-              patch.object(core.urllib_request, "urlopen", return_value=Response()) as open_url,
-              patch.object(core, "_validate_project_unity_cli") as validate):
-            path = core.ensure_project_unity_cli(project)
-        self.assertEqual(path, (project / "Tools/unity.exe").resolve())
-        self.assertTrue(path.is_file())
-        open_url.assert_called_once()
-        self.assertEqual(validate.call_count, 1)
-        self.assertEqual(validate.call_args.args[1], "1.0.1")
-        self.assertEqual(validate.call_args.args[0].parent, path.parent)
-
-    def test_doctor_enforces_cli_version_for_local_and_path_entries(self):
-        project = self.project()
-        package = project / "Packages/com.unity.pipeline/package.json"
-        package.parent.mkdir()
-        package.write_text('{"version":"1.0.1"}', encoding="utf-8")
-        (project / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: 2022.3.62f3", encoding="utf-8")
-        (project / "GameUnity.sln").write_text("solution", encoding="utf-8")
-        scripts = project.parent / ".agents/scripts"
-        scripts.mkdir(parents=True)
-        (scripts / "tool-versions.json").write_text('{"unityCli":"1.0.1"}', encoding="utf-8")
-        local_cli = project / "Tools/unity.exe"
-        local_cli.parent.mkdir()
-        local_cli.write_bytes(b"cli")
-        context = Context(project)
-        for actual_version in ("1.0.1", "1.0.0-beta.16", "1.0.0"):
-            with self.subTest(version=actual_version):
-                def execute(args, **kwargs):
-                    if args[0] == context.cli and args[1] == "--version":
-                        output = actual_version + "\n"
-                    elif args[0] == context.cli:
-                        output = "Commands:\n  status\n  command\n  pipeline\n  mcp\n"
-                    else:
-                        output = "10.0.101\n"
-                    return subprocess.CompletedProcess(args, 0, output, "")
-
-                run = Mock(context=context)
-                run.execute.side_effect = execute
-                with patch.object(checks.shutil, "which", return_value="tool"):
-                    if actual_version == "1.0.1":
-                        result = checks.doctor(run)
-                        self.assertEqual(result["cli"], result["cliExpectedVersion"])
-                        self.assertEqual(result["cliPath"], str(context.cli))
-                    else:
-                        with self.assertRaises(WorkflowError) as raised:
-                            checks.doctor(run)
-                        self.assertEqual(raised.exception.status, "blocked")
-                        self.assertIn(actual_version, str(raised.exception))
-                        self.assertIn(str(context.cli), str(raised.exception))
-                        self.assertEqual(run.execute.call_count, 1)
-
     def test_new_source_missing_from_solution_is_blocked(self):
         project = self.project()
         (project / "Assets/NewSource.cs").write_text("class NewSource {}", encoding="utf-8")
@@ -213,21 +120,6 @@ class WorkflowCoreTests(unittest.TestCase):
         with self.assertRaises(WorkflowError) as raised:
             checks.solution_inputs(Context(project))
         self.assertEqual(raised.exception.status, "blocked")
-
-    def test_zero_tests_are_blocked(self):
-        with self.assertRaises(WorkflowError) as raised:
-            test_listing({"tests": []}, "editor", "DGame", "assembly")
-        self.assertEqual(raised.exception.status, "blocked")
-
-    def test_stale_test_result_is_rejected(self):
-        value = {"status": "completed", "summary": {"total": 1, "passed": 1, "failed": 0,
-                 "skipped": 0, "inconclusive": 0}, "results": [{"fullName": "Old.Test"}]}
-        with self.assertRaises(WorkflowError):
-            validate_test_result(value, {"New.Test"})
-
-    def test_response_parser_rejects_non_json(self):
-        with self.assertRaises(WorkflowError):
-            decode_response("not json")
 
     def test_editor_identity_evidence_redacts_raw_process_arguments(self):
         sample = {"processId": 123, "projectPath": "/repo/GameUnity",
@@ -272,10 +164,43 @@ class WorkflowCoreTests(unittest.TestCase):
             checks.structure = lambda context: {"ok": True}
             checks.unit_tests = lambda run: {"tests": 1}
             checks.build = lambda run: {"built": True}
-            checks.verify(run, "code", "DGame", "assembly", 1)
+            checks.verify(run, "code")
         finally:
             checks.structure, checks.unit_tests, checks.build = original
         self.assertEqual(calls, ["workflow-structure", "workflow-unit-tests", "solution-build"])
+
+    def test_project_skills_are_discovered_without_auxiliary_or_nested_skills(self):
+        context = Context(self.project())
+        skills = context.scripts.parent / "skills"
+        for name in ("feature-build", "skill-creator", "mattpocock/tdd", "notes"):
+            (skills / name).mkdir(parents=True)
+        for name in ("feature-build", "skill-creator", "mattpocock/tdd"):
+            (skills / name / "SKILL.md").write_text("---\nname: x\n---\n", encoding="utf-8")
+        self.assertEqual(checks.project_skills(context), ("feature-build",))
+
+    def test_client_parity_reports_mcp_rule_and_invocation_drift(self):
+        context = Context(self.project())
+        repo = context.repo
+        (repo / "GameServer").mkdir()
+        for folder in ("", "GameUnity", "GameServer"):
+            (repo / folder / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+            (repo / folder / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        (repo / ".mcp.json").write_text('{"mcpServers": {"luban": {}, "rider": {}}}', encoding="utf-8")
+        (repo / ".codex").mkdir()
+        (repo / ".codex/config.toml").write_text("[mcp_servers.luban]\ncommand = 'python'\n", encoding="utf-8")
+        skill = context.scripts.parent / "skills/feature-build"
+        (skill / "agents").mkdir(parents=True)
+        (skill / "SKILL.md").write_text("---\nname: feature-build\ndisable-model-invocation: true\n---\n",
+                                        encoding="utf-8")
+        (skill / "agents/openai.yaml").write_text("policy:\n  allow_implicit_invocation: false\n", encoding="utf-8")
+        self.assertEqual(len(checks.client_parity(context, ("feature-build",))), 1)  # 只有 rider 不一致
+
+        (repo / "GameServer/CLAUDE.md").write_text("@AGENTS.md\n额外说明\n", encoding="utf-8")
+        (skill / "agents/openai.yaml").write_text("policy:\n  allow_implicit_invocation: true\n", encoding="utf-8")
+        errors = checks.client_parity(context, ("feature-build",))
+        self.assertEqual(len(errors), 3)
+        self.assertTrue(any("CLAUDE.md" in error for error in errors))
+        self.assertTrue(any("feature-build" in error for error in errors))
 
     def test_luban_manifest_requires_bridge_files_and_outputs(self):
         root = Path(self.tmp.name)
@@ -287,44 +212,6 @@ class WorkflowCoreTests(unittest.TestCase):
         with self.assertRaises(WorkflowError) as raised:
             luban._manifest(root)
         self.assertIn("ExternalTypeUtil.cs", str(raised.exception))
-
-    def test_runtime_status_uses_runtime_descriptor(self):
-        player = Path(self.tmp.name) / "Player"
-        player.mkdir()
-        (player / ".unity-pipeline-runtime-port").write_text(
-            json.dumps({"workingDirectory": str(Path(self.tmp.name) / "Launcher"),
-                        "port": 7900, "evalToken": "token"}), encoding="utf-8")
-
-        class RuntimeClient:
-            def raw(self, args):
-                self.args = args
-                return json.dumps({"IsPlaying": True, "UnityVersion": "2022.3", "Platform": "WindowsPlayer"})
-
-        client = RuntimeClient()
-        result = runtime_status(client, player)
-        self.assertEqual(Path(result["workingDirectory"]).resolve(), (Path(self.tmp.name) / "Launcher").resolve())
-        self.assertTrue(result["status"]["IsPlaying"])
-
-    def test_runtime_status_allows_different_process_working_directory(self):
-        player = Path(self.tmp.name) / "Player"
-        player.mkdir()
-        (player / ".unity-pipeline-runtime-port").write_text(
-            json.dumps({"workingDirectory": str(Path(self.tmp.name) / "Other"),
-                        "port": 7900, "evalToken": "token"}), encoding="utf-8")
-        class RuntimeClient:
-            def raw(self, args):
-                return json.dumps({"IsPlaying": True, "UnityVersion": "2022.3", "Platform": "WindowsPlayer"})
-        result = runtime_status(RuntimeClient(), player)
-        self.assertEqual(result["port"], 7900)
-
-    def test_runtime_status_rejects_incomplete_descriptor(self):
-        player = Path(self.tmp.name) / "Player"
-        player.mkdir()
-        (player / ".unity-pipeline-runtime-port").write_text(
-            json.dumps({"workingDirectory": str(player), "port": 7900}), encoding="utf-8")
-        with self.assertRaises(WorkflowError) as raised:
-            runtime_status(object(), player)
-        self.assertEqual(raised.exception.status, "blocked")
 
 
 if __name__ == "__main__":

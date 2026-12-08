@@ -61,22 +61,21 @@ def _inputs(context):
             and not any(part in ("__pycache__", ".luban_cache", ".luban-cache") for part in p.parts)]
 
 
-def luban_preview(run, mode, tests=None):
+def luban_preview(run, mode):
     inputs = _inputs(run.context)
     before = {str(p): file_hash(p) for p in inputs}
     validation = luban_validate(run, mode)
     if before != {str(p): file_hash(p) for p in _inputs(run.context)}:
         blocked("Luban inputs changed during preview; generate a fresh preview.")
     _, script, _, _ = luban._paths(run.context, mode)
-    tests = tests or {}
     manifest = validation.pop("_manifest")
     return make_plan(
-        run, "luban", "export", {"mode": mode, "tests": tests}, high_risk=True,
+        run, "luban", "export", {"mode": mode}, high_risk=True,
         inputs=inputs,
         preview={
             "script": str(script), "mode": mode, "validation": validation,
             "isolatedManifest": {"mode": mode, **validation["manifestValidation"], "manifest": manifest},
-            "postExport": {"solutionBuild": True, "editorCompilation": True, "tests": tests},
+            "postExport": {"solutionBuild": True},
             "writes": [
                 "GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig",
                 "GameUnity/Assets/Scripts/HotFix/GameProto/ConfigSystem.cs",

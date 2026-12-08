@@ -10,7 +10,7 @@ UI 通过网络模块 `XxxNetMgr` 发起请求，从数据模块 `XxxDataMgr` �
 ## 启动与连接
 
 - 框架源码在 `GameUnity/Assets/Scripts/HotFix/Fantasy-Next.Unity`，已接入，无需安装 OpenUPM 包。当前没有接入 Fantasy 的可选 Unity 实体包。
-- `GameProto` 和 `GameLogic` 的 `csc.rsp` 各含 `-define:FANTASY`。热更 DLL 加载后，`GameClient.InitAsync` 按生成器命名规则逐个查找并执行热更程序集中的 `*_AssemblyInitializer`，跳过 Fantasy 框架自身及无初始化器的程序集，最后启动客户端。Editor 列表为空时按 `UpdateSettings.HotUpdateAssemblies` 从当前域查找。新增需要注册的热更程序集只需纳入热更配置并启用生成器；本工程不依赖 `FantasySettings.asset`，无需再维护注册名称列表。
+- `GameProto` 和 `GameLogic` 的 `csc.rsp` 各含 `-define:FANTASY`。热更 DLL 加载后，`GameClient.InitAsync` 按生成器命名规则逐个查找并执行热更程序集中的 `*_AssemblyInitializer`，跳过 Fantasy 框架自身及无初始化器的程序集，最后启动客户端。Editor 列表为空时按 `UpdateSettings.HotUpdateAssemblies` 从当前域查找。新增需要注册的热更程序集只需纳入热更配置并启用生成器。
 - `GameStart` 在显示登录界面前调用 `DataCenterSys.Instance.Active()`，各网络模块在自己的 `OnInit` 中订阅推送。
 - 连接、断开和重连由 `GameClient` 在 Unity 主线程处理。登录先用 `ConnectAsync(address, port)` 连 Authentication，认证成功后再用选服地址、端口连 Gate；两者都是 KCP。业务不用自行创建 Session 或重挂心跳。WebGL 需要 WebSocket；当前 KCP 配置不会自动切换。
 
@@ -71,5 +71,5 @@ namespace GameLogic
 ## 验证
 
 1. 确认 Outer 代码导出到 `GameProto`，两端使用同一批协议，程序集已初始化，推送在首次连接前已注册。
-2. 在本工程编译，按改动运行 `DGame.Fantasy.PlayModeTests`；回环验证不能代替实际 KCP 服务端登录或 HybridCLR 真机验证。
+2. 在本工程编译，按改动运行 `DGame.MergeBoard.PlayModeTests`（联机用例见 [二合联机验收](../../../GameServer/Tests/MergeAuthority/README.md)）；回环验证不能代替实际 KCP 服务端登录或 HybridCLR 真机验证。
 3. 推送与原生 Handler 的收包日志应只触发一次；测试 RPC 时同时核对响应释放后快照仍然有效。

@@ -22,11 +22,10 @@ flowchart TD
     I -->|环境或用例阻塞| K["记录 blocked、原因与恢复条件"]
 ```
 
-Codex、Claude Code 与 Gemini（Antigravity）共用 [AGENTS.md](../AGENTS.md) 与 [.agents/skills](../.agents/skills)，不用维护多套技能。三个客户端从不同入口读取同一套规范：
+Codex 与 Claude Code 共用 [AGENTS.md](../AGENTS.md)、[.agents/skills](../.agents/skills) 和同一组 MCP，只维护一份内容。两个客户端从不同入口读取同一套规范，对照表见[客户端读取入口](../.agents/README.md#客户端读取入口)：
 
 - **Codex**：直接读取根目录的 `AGENTS.md`，从 `.agents/skills/` 发现技能。
-- **Claude Code**：读取根目录的 [CLAUDE.md](../CLAUDE.md)，通过 `@AGENTS.md` 导入仓库规范，再按任务读取 `.agents/skills/<技能名>/SKILL.md`。
-- **Gemini（Antigravity）**：自动读取根目录的 `AGENTS.md`，从 `.agents/rules/` 发现项目规则（若有），从 `.agents/skills/` 发现技能。
+- **Claude Code**：读取根目录的 [CLAUDE.md](../CLAUDE.md)，它只有一行 `@AGENTS.md`；技能通过接入脚本生成的 `.claude/skills/` 目录链接发现。
 
 根规则适用于整个仓库；涉及 `GameUnity/**` 时还要读[工程规则](../GameUnity/AGENTS.md)；涉及服务端读 [GameServer/AGENTS.md](../GameServer/AGENTS.md)，协议跨端时两份都读。冲突时以离目标文件更近的规则为准。同一会话已核实的事实可复用；当前源码和 reference 冲突时，报告双方位置并按源码执行。
 
@@ -53,17 +52,16 @@ Codex、Claude Code 与 Gemini（Antigravity）共用 [AGENTS.md](../AGENTS.md) 
 | L3 | 跨文件功能、新事件或资源 | 读完整相关技能，配置先读 Luban；说明各阶段如何验证。 |
 | L4 | 模块设计、重构、跨模块架构决定 | 读技能与参考资料，记录目标、授权、技术决策和剩余风险。 |
 
-跨模块、L4、配置导表、Unity 写入、构建与发布类任务使用[任务模板](../.agents/templates/task.md)。评审写清三点：1. 使用者能否完成目标；2. 后续开发者到哪里维护和验证；3. Agent 能否按明确的入口复现。不要回滚任务开始前已有的工作。
+功能开发走 `/feature-design` → `/feature-build` → `/repo-maintain` 三个入口，约定见 [matt-workflow](../docs/agents/matt-workflow.md)，记录写在 GitHub issue 与 PR；不走入口的跨模块、L4、配置导表、Unity 写入、构建与发布类任务使用[任务模板](../.agents/templates/task.md)。评审写清三点：1. 使用者能否完成目标；2. 后续开发者到哪里维护和验证；3. Agent 能否按明确的入口复现。不要回滚任务开始前已有的工作。
 
 普通源码、文档和只读检查可按任务执行。删除、覆盖已有配置或资源、变更依赖或 ProjectSettings、切平台、真实构建、生产导表、提交推送与发布必须明确目标和范围并获得相应授权。技术参数 `confirm` 和审批文件不等于用户授权；执行超时先查询实际状态，不自动重放。不要把鉴权材料写进文档、终端回显或报告。
 
-## 配置 AI 客户端：Codex / Claude Code / Gemini（Antigravity）
+## 配置 AI 客户端：Codex / Claude Code
 
 | 客户端 | 启动命令 / 形态 | 仓库规范入口 | 官方文档 |
 | --- | --- | --- | --- |
 | Codex CLI | `codex` | `AGENTS.md` | [Codex CLI 指南](https://developers.openai.com/codex/cli/) |
 | Claude Code | `claude` | `CLAUDE.md` → `AGENTS.md` | [Claude Code 官方文档](https://docs.anthropic.com/en/docs/claude-code/overview) |
-| Gemini（Antigravity） | Antigravity IDE / App，或 `agy` | `AGENTS.md`、`.agents/` | [Antigravity 入门](https://antigravity.google/docs/getting-started) |
 
 任选一个客户端，从 **DGame 根目录**开始。首次进入会话时，用同一个只读问题确认工作目录和读取权限：“请报告当前仓库根目录，并找出 Workflow 注册 `verify` 子命令的文件和行号，不修改文件。”结果应指向 [.agents/scripts/workflow.py](../.agents/scripts/workflow.py)。
 
@@ -94,31 +92,13 @@ claude --version
 claude
 ```
 
-首次启动按提示登录。会话通过 [CLAUDE.md](../CLAUDE.md) 导入 `AGENTS.md`；用上面的只读查询确认能读到本仓库的源码。
+首次启动前在根目录执行一次 `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1` 注册项目技能，再按提示登录。会话通过 [CLAUDE.md](../CLAUDE.md) 导入 `AGENTS.md`；用上面的只读查询确认能读到本仓库的源码。
 
-### 3. Gemini（Google Antigravity）
+### 3. 使用 cc-switch 统一管理配置（可选）
 
-**Antigravity IDE / Antigravity App**：在 IDE 中打开 **DGame 根目录**，或在 App 中将该目录添加为项目文件夹。客户端会[自动发现](https://antigravity.google/docs/customization-discovery/)根目录的 `AGENTS.md` 和 `.agents/` 下的规则与技能；处理 `GameUnity` 时仍要单独读取它的[工程规则](../GameUnity/AGENTS.md)。
+需要切换个人供应商时，从 [cc-switch 官方 Releases](https://github.com/farion1231/cc-switch/releases) 下载对应平台的发行包。在侧栏选择 **Codex** 或 **Claude Code**，点 **+** 选择预设或填写有权使用的配置，再点“启用”。
 
-**Antigravity CLI（`agy`）**：按 [Antigravity 官方入门文档](https://antigravity.google/docs/getting-started)选择本机的安装命令：
-
-- Windows PowerShell：`irm https://antigravity.google/cli/install.ps1 | iex`
-- macOS / Linux：`curl -fsSL https://antigravity.google/cli/install.sh | bash`
-
-安装后在 **DGame 根目录**验证版本并启动：
-
-```sh
-agy --version
-agy
-```
-
-`agy --help` 显示终端命令选项；首次启动 `agy` 时按提示完成认证，进入会话后用 `/help` 查看交互命令。个人 CLI 配置位于 `~/.gemini/antigravity-cli/settings.json`，各项含义见 [Antigravity CLI 文档](https://antigravity.google/docs/cli/reference)。
-
-### 4. 使用 cc-switch 统一管理配置（可选）
-
-需要切换个人供应商时，从 [cc-switch 官方 Releases](https://github.com/farion1231/cc-switch/releases) 下载对应平台的发行包。在侧栏选择 **Codex**、**Claude Code** 或 **Gemini CLI**，点 **+** 选择预设或填写有权使用的配置，再点“启用”。
-
-切换后，重启 Codex 或 Gemini CLI 使配置生效；Claude Code 无需重启。侧栏的 Gemini CLI（`gemini`）配置不适用于 Antigravity CLI（`agy`）。详见[上游中文说明](https://github.com/farion1231/cc-switch/blob/main/README_ZH.md)。
+切换后，重启 Codex 使配置生效；Claude Code 无需重启。详见[上游中文说明](https://github.com/farion1231/cc-switch/blob/main/README_ZH.md)。
 
 cc-switch 不是 DGame 的运行依赖。账号与密钥只留在本机，不写入仓库；项目工作流不会替用户安装、升级工具或改写个人配置。
 
@@ -141,22 +121,21 @@ $taskProject = (Resolve-Path 'GameUnity').Path
 
 ## Workflow：按影响选择验证
 
-[workflow.py](../.agents/scripts/workflow.py) 是项目级组合验证入口，非调用每个 Unity 命令的前置条件。从根目录执行，Workflow 依赖 Python 3.11+；.NET SDK、生成解决方案和 Editor 按 profile 准备。
+[workflow.py](../.agents/scripts/workflow.py) 是不依赖 Editor 的组合验证与 Luban 导表审批入口，不封装 Unity 操作。从根目录执行，依赖 Python 3.11+；.NET SDK 和生成解决方案按 profile 准备。
 
 ```powershell
-python .agents/scripts/workflow.py doctor
 python .agents/scripts/workflow.py check
 python .agents/scripts/workflow.py verify --profile docs
 python .agents/scripts/workflow.py verify --profile code
-python .agents/scripts/workflow.py verify --profile unity --test-filter GameLogic --filter-type assembly
-python .agents/scripts/workflow.py verify --profile full --test-filter GameLogic --filter-type assembly
+python .agents/scripts/workflow.py verify --profile pre-merge
+python .agents/scripts/workflow.py luban test
 ```
 
 | 入口 | 能证明什么 |
 | --- | --- |
-| `doctor` / `check` | 环境与工程预检 / 项目工作流结构和引用检查。doctor 可独立运行。 |
+| `check` | 项目工作流结构和引用检查。 |
 | `docs` / `code` | docs 检查项目技能并运行 Python 回归；code 再构建生成的完整解决方案。docs 不会全量核对 Books 的链接或图片。 |
-| `unity` / `full` | unity 检查当前 Editor 能力、编译和选中测试；full 叠加 docs、代码和隔离的 standard/lazyload 导表回归。上面的 GameLogic 是筛选示例，两种模式都应有可执行用例。 |
+| `pre-merge` / `luban test` | pre-merge 叠加 Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
 
 ### 双端验证按问题选择
 
@@ -169,7 +148,7 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 # 先确认已发现匹配的测试且无其他运行，再按当前命令帮助调用 test run。
 ```
 
-`DGame.Fantasy.PlayModeTests` 是 Fantasy 回环测试的程序集筛选名。生成的旧 csproj 或 Library 的 DLL 不代表当前 checkout 实际有测试；检查 Editor 的 `test list`，零用例标为 blocked。服务端 build 只证明 Main / Entity / Hotfix 编译；有开发数据库时再按[启动手册](1-快速开始与编辑器工具.md)运行 `-m Develop`，再用测试账户验证真正的 KCP 登录。
+`DGame.MergeBoard.PlayModeTests` 是二合离线与联机 PlayMode 测试的程序集筛选名。生成的 csproj 或 Library 的 DLL 不代表当前 checkout 实际有测试；检查 Editor 的 `test list`，零用例标为 blocked。服务端 build 只证明 Main / Entity / Hotfix 编译；有开发数据库时再按[启动手册](1-快速开始与编辑器工具.md)运行 `-m Develop`，再用测试账户验证真正的 KCP 登录。
 
 <a id="luban"></a>
 

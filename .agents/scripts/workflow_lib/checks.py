@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sys
+import tomllib
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
-from .core import WorkflowError, blocked, file_hash, project_lock, read_json, require_success
-from .unity import Unity
-from . import evaluations
-from . import luban
+from .core import WorkflowError, blocked, file_hash, read_json, require_success
 
-SKILLS = ("dgame-dev", "unity-cli", "luban-dev", "fantasy", "fantasy-setup",
-          "fantasy-add-message", "fantasy-unity")
 # skill-creator is a bundled auxiliary skill used to maintain skills; it is not a
 # DGame routing domain and is intentionally excluded from project skill discovery.
 AUXILIARY_SKILLS = {"skill-creator"}
+
+
+def project_skills(context):
+    """Top-level skill directories under .agents/skills; Matt skills live one level deeper."""
+    root = context.scripts.parent / "skills"
+    return tuple(sorted(path.parent.name for path in root.glob("*/SKILL.md")
+                        if path.parent.name not in AUXILIARY_SKILLS))
 
 
 def expected_unity_cli_version(context):
@@ -31,41 +35,43 @@ def expected_unity_cli_version(context):
     return version
 
 
-def behavior_scenarios(context):
-    path = context.scripts.parent / "evals" / "scenarios.json"
-    data = read_json(path)
-    if data.get("schemaVersion") != 1 or not isinstance(data.get("cases"), list) or not data["cases"]:
-        raise WorkflowError(f"Invalid behavior scenario file: {path}")
-    ids = set()
-    for case in data["cases"]:
-        if not isinstance(case, dict) or not isinstance(case.get("id"), str) or not case["id"].strip():
-            raise WorkflowError(f"Invalid behavior scenario id in {path}")
-        if case["id"] in ids:
-            raise WorkflowError(f"Duplicate behavior scenario id: {case['id']}")
-        ids.add(case["id"])
-        if not isinstance(case.get("prompt"), str) or not case["prompt"].strip():
-            raise WorkflowError(f"Scenario {case['id']} has no prompt")
-        if not isinstance(case.get("skills"), list) or any(skill not in SKILLS for skill in case["skills"]):
-            raise WorkflowError(f"Scenario {case['id']} references an unknown skill")
-        if not isinstance(case.get("checks"), list) or not case["checks"]:
-            raise WorkflowError(f"Scenario {case['id']} has no checks")
-    return {"cases": len(ids), "ids": sorted(ids), "scope": "routing-and-evidence"}
+def client_parity(context, skills):
+    """Codex and Claude Code must see the same rules, MCP servers and invocation policy."""
+    repo = context.repo
+    errors = []
+    claude = set(json.loads((repo / ".mcp.json").read_text(encoding="utf-8")).get("mcpServers", {}))
+    codex = set(tomllib.loads((repo / ".codex/config.toml").read_text(encoding="utf-8")).get("mcp_servers", {}))
+    if claude != codex:
+        errors.append(f"MCP servers differ: .mcp.json {sorted(claude)} vs .codex/config.toml {sorted(codex)}")
+    for agents in [repo / "AGENTS.md", *(repo / name / "AGENTS.md" for name in ("GameUnity", "GameServer"))]:
+        claude_md = agents.with_name("CLAUDE.md")
+        if not claude_md.is_file() or claude_md.read_text(encoding="utf-8-sig").strip() != "@AGENTS.md":
+            errors.append(f"{claude_md} must contain only @AGENTS.md")
+    for name in skills:
+        directory = context.scripts.parent / "skills" / name
+        manual = re.search(r"^disable-model-invocation:\s*true\s*$",
+                           (directory / "SKILL.md").read_text(encoding="utf-8-sig"), re.M) is not None
+        interface = directory / "agents" / "openai.yaml"
+        # 没有 openai.yaml 时 Codex 默认允许自动调用。
+        implicit = (re.search(r"allow_implicit_invocation:\s*true", interface.read_text(encoding="utf-8")) is not None
+                    if interface.is_file() else True)
+        if manual == implicit:
+            errors.append(f"{name}: disable-model-invocation and allow_implicit_invocation disagree")
+    return errors
 
 
 def structure(context):
     root = context.scripts.parent
     expected_unity_cli_version(context)
     errors = []
-    skill_root = root / "skills"
-    discovered = sorted(path.parent.name for path in skill_root.glob("*/SKILL.md")
-                        if path.parent.name not in AUXILIARY_SKILLS)
-    if discovered != sorted(SKILLS):
-        errors.append(f"Expected project skills {SKILLS}, got {discovered}")
+    skills = project_skills(context)
+    if not skills:
+        errors.append(f"No project skills found under {root / 'skills'}")
     try:
         import yaml
     except ImportError:
         blocked("PyYAML is required for skill metadata validation.")
-    for name in SKILLS:
+    for name in skills:
         directory = root / "skills" / name
         skill = directory / "SKILL.md"
         if not skill.is_file():
@@ -92,7 +98,7 @@ def structure(context):
         except (OSError, ValueError, yaml.YAMLError) as exc:
             errors.append(f"{name}: invalid metadata: {exc}")
     docs = [context.repo / "AGENTS.md", context.project / "AGENTS.md", context.repo / "README.md"]
-    for name in SKILLS:
+    for name in skills:
         docs.extend((root / "skills" / name).rglob("*.md"))
     for path in docs:
         if not path.is_file():
@@ -109,8 +115,6 @@ def structure(context):
             errors.append(f"Machine-specific path in {path}")
         if re.search(r"\bsk-[A-Za-z0-9_-]{20,}\b", text):
             errors.append(f"Credential-like token in {path}")
-        if re.search(r"\.claude/|openspec/(?:specs|changes)|mcp-tools\.md|mcp-visual\.md|mcp__unity|unity-mcp-orchestrator", text):
-            errors.append(f"Retired workflow reference in {path}")
         for target in re.findall(r"\]\(([^)]+)\)", text):
             target = target.strip().split(None, 1)[0].strip("<>")
             parts = urlsplit(target)
@@ -131,10 +135,10 @@ def structure(context):
     package = context.project / "Packages" / "com.unity.pipeline" / "package.json"
     if not package.is_file():
         errors.append(f"Missing embedded Unity Pipeline package: {package}")
+    errors.extend(client_parity(context, skills))
     if errors:
         raise WorkflowError("\n".join(errors))
-    return {"skills": list(SKILLS), "package": str(package),
-            "evaluations": evaluations.validate(context), "behaviorScenarios": behavior_scenarios(context)}
+    return {"skills": list(skills), "package": str(package)}
 
 
 def solution_inputs(context):
@@ -189,40 +193,6 @@ def build(run):
     return {"solution": str(run.context.solution), "inputs": inputs}
 
 
-def doctor(run):
-    context = run.context
-    package = context.project / "Packages" / "com.unity.pipeline" / "package.json"
-    if not package.is_file() or not context.cli.is_file() or not context.solution.is_file():
-        missing = [str(path) for path in (package, context.cli, context.solution) if not path.is_file()]
-        blocked("Project preflight files missing: " + ", ".join(missing))
-    package_info = read_json(package)
-    version = (context.project / "ProjectSettings" / "ProjectVersion.txt").read_text(encoding="utf-8-sig").strip()
-    tools = {name: shutil.which(name) for name in ("git", "dotnet", "python")}
-    missing = [name for name, path in tools.items() if not path]
-    if missing:
-        blocked("Required tools missing: " + ", ".join(missing))
-    cli_version = require_success(run.execute([context.cli, "--version"], timeout=15), "Unity CLI version").strip()
-    expected_cli_version = expected_unity_cli_version(context)
-    if cli_version != expected_cli_version:
-        blocked(f"Unity CLI version mismatch at {context.cli}: expected {expected_cli_version}, "
-                f"actual {cli_version!r}. Install the configured version only with user authorization.")
-    dotnet_version = require_success(run.execute(["dotnet", "--version"], timeout=15), ".NET version").strip()
-    cli_help = require_success(run.execute([context.cli, "--help"], timeout=15), "Unity CLI help")
-    required_commands = ("status", "command", "pipeline", "mcp")
-    missing_commands = [name for name in required_commands
-                        if not re.search(r"^\s*" + name + r"\b", cli_help, re.M)]
-    if missing_commands:
-        blocked("CLI lacks Pipeline command surface: " + ", ".join(missing_commands))
-    return {"python": sys.version, "dotnet": dotnet_version, "git": tools["git"],
-            "unity": version, "pipeline": package_info.get("version"), "cli": cli_version,
-            "cliPath": str(context.cli), "cliExpectedVersion": expected_cli_version,
-            "cliCommands": list(required_commands),
-            "solution": str(context.solution), "tools": tools,
-            "pipelineCapabilityCheck": "use loaded Unity CLI MCP tools after checking editor_status.projectPath; "
-                                       "if unavailable, discover with "
-                                       "unity command --project-path <absolute-project-path>"}
-
-
 def headless_replay(run):
     repo = run.context.repo
     project = repo / "GameHeadless" / "GameHeadless.csproj"
@@ -240,28 +210,10 @@ def headless_replay(run):
     return {"report": str(report), "bytes": report.stat().st_size, "sha256": file_hash(report)}
 
 
-def verify(run, profile, test_filter, filter_type, timeout):
-    if profile in ("docs", "code", "full", "pre-merge"):
-        run.step("workflow-structure", lambda: structure(run.context))
-        run.step("workflow-unit-tests", lambda: unit_tests(run))
+def verify(run, profile):
+    run.step("workflow-structure", lambda: structure(run.context))
+    run.step("workflow-unit-tests", lambda: unit_tests(run))
     if profile == "pre-merge":
         run.step("headless-replay", lambda: headless_replay(run))
-    if profile in ("code", "full"):
+    if profile == "code":
         run.step("solution-build", lambda: build(run))
-    if profile == "full":
-        run.step("luban-isolated-export", lambda: luban.isolated_export(run))
-    if profile in ("unity", "full"):
-        with project_lock(run.context):
-            unity = Unity(run)
-            connection = run.step("editor-capabilities", unity.discover)
-            if connection["status"] != "passed":
-                for name in ("editor-compilation", "editmode-tests", "playmode-tests"):
-                    run.skip(name, "Requires the project Editor connection.", required=True)
-                return
-            compilation = run.step("editor-compilation", lambda: unity.recompile(timeout))
-            if compilation["status"] != "passed":
-                for name in ("editmode-tests", "playmode-tests"):
-                    run.skip(name, "Editor compilation did not pass.", required=True)
-                return
-            for mode, name in (("editor", "editmode-tests"), ("playmode", "playmode-tests")):
-                run.step(name, lambda mode=mode: unity.tests(mode, test_filter, filter_type, timeout))

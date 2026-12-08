@@ -1,0 +1,6 @@
+interface:
+  display_name: "功能设计导航"
+  short_description: "从想法推进到已发布的 spec 与 tickets，逐步提示下一步"
+  default_prompt: "使用 $feature-design 从这个想法开始推进设计流程。"
+policy:
+  allow_implicit_invocation: false

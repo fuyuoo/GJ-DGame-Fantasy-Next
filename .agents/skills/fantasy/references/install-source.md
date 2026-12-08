@@ -78,7 +78,7 @@ Work/
 
 ## 3. Unity 项目
 
-DGame 已将 Unity 框架源码放在 `GameUnity/Assets/Scripts/HotFix/Fantasy-Next.Unity`。业务访问 `GameClient.Instance`，不再向 `manifest.json` 添加本地包。核对 `GameProto`、`GameLogic` 的 `csc.rsp` 和 `GameClient.FantasyAssemblyNames`，详见[DGame 启动链路](startup-unity.md)。
+DGame 已将 Unity 框架源码放在 `GameUnity/Assets/Scripts/HotFix/Fantasy-Next.Unity`。业务访问 `GameClient.Instance`。核对 `GameProto`、`GameLogic` 的 `csc.rsp` 和 `GameClient.FantasyAssemblyNames`，详见[DGame 启动链路](startup-unity.md)。
 
 ## 4. 升级
 
