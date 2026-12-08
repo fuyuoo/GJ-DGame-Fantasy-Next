@@ -437,6 +437,48 @@ namespace GameProto
                 m_TbServerStateConfig.ResolveRef(this);
             }
         }
+        /// <summary>
+        /// 二合棋盘配置
+        /// </summary>
+        private TbMergeBoardConfig m_TbMergeBoardConfig;
+        public TbMergeBoardConfig TbMergeBoardConfig 
+        {
+            get
+            {
+                if (m_TbMergeBoardConfig == null)
+                {
+                    m_TbMergeBoardConfig = new TbMergeBoardConfig(m_defaultLoader("tbmergeboardconfig"));
+                    m_TbMergeBoardConfig.ResolveRef(this);
+                }
+                return m_TbMergeBoardConfig;
+            }
+            set
+            {
+                m_TbMergeBoardConfig = value;
+                m_TbMergeBoardConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 二合配方
+        /// </summary>
+        private TbMergeRecipeConfig m_TbMergeRecipeConfig;
+        public TbMergeRecipeConfig TbMergeRecipeConfig 
+        {
+            get
+            {
+                if (m_TbMergeRecipeConfig == null)
+                {
+                    m_TbMergeRecipeConfig = new TbMergeRecipeConfig(m_defaultLoader("tbmergerecipeconfig"));
+                    m_TbMergeRecipeConfig.ResolveRef(this);
+                }
+                return m_TbMergeRecipeConfig;
+            }
+            set
+            {
+                m_TbMergeRecipeConfig = value;
+                m_TbMergeRecipeConfig.ResolveRef(this);
+            }
+        }
 
         #endregion
 
@@ -494,6 +536,10 @@ namespace GameProto
             m_TbGuideStepConfig = null;
             global::GameProto.TbServerStateConfig.ResetCache();
             m_TbServerStateConfig = null;
+            global::GameProto.TbMergeBoardConfig.ResetCache();
+            m_TbMergeBoardConfig = null;
+            global::GameProto.TbMergeRecipeConfig.ResetCache();
+            m_TbMergeRecipeConfig = null;
         }
 
         public void Init(){}

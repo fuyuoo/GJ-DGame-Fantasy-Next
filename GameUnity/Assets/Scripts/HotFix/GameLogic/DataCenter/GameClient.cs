@@ -63,7 +63,7 @@ namespace GameLogic
         /// <summary>
         /// 心跳间隔 3秒（小于服务器检测间隔 5 秒）
         /// </summary>
-        private const int HeartBeatInterval = 3000;
+        internal const int HeartBeatInterval = 3000;
 
         /// <summary>
         /// 心跳超时 3秒，实际超时 = 3000 + 3000 = 6000ms（6 秒），小于服务器的 8 秒
@@ -208,7 +208,7 @@ namespace GameLogic
         /// <param name="port">端口号</param>
         /// <param name="reconnect">是否重连</param>
         /// <returns>连接成功返回 true</returns>
-        public async FTask<bool> ConnectAsync(string address, int port, bool reconnect = false)
+        public async FTask<bool> ConnectAsync(string address, int port, bool reconnect = false, bool showProgress = true)
         {
             // 防止重复多次连接
             if (m_connecting)
@@ -229,11 +229,11 @@ namespace GameLogic
                 SetWatchReconnect(false);
             }
 
-            if (reconnect)
+            if (showProgress && reconnect)
             {
                 GameEvent.Get<ICommonUI>().ShowWaitingUI(WaitingUISeq.LOGINWORLD_SEQID, G.R("正在重连"));
             }
-            else
+            else if (showProgress)
             {
                 GameEvent.Get<ICommonUI>().ShowWaitingUI(WaitingUISeq.LOGINWORLD_SEQID, string.Empty);
             }
@@ -248,13 +248,13 @@ namespace GameLogic
                 var session = await Session.Connect($"{address}:{port}", ProtocolType, heartbeatInterval: HeartBeatInterval, heartbeatTimeout: HeartBeatInterval + HeartBeatTimeOut);
                 m_session = session;
                 session.Disconnected += OnConnectDisconnect;
-                OnConnectComplete();
+                OnConnectComplete(showProgress);
                 return true;
             }
             catch (Exception e)
             {
                 DLogger.Info($"[GameClient] Connected to server fail: {e.Message}");
-                OnConnectFail();
+                OnConnectFail(showProgress);
                 return false;
             }
             finally
@@ -324,9 +324,10 @@ namespace GameLogic
             m_clientConnectWatcher.Enabled = needWatch;
         }
 
-        private void OnConnectComplete()
+        private void OnConnectComplete(bool showProgress)
         {
-            GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
+            if (showProgress)
+                GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
             // 如果是重连，直接进入 Enter 状态
             if (Status == GameClientStatus.StatusReconnect)
             {
@@ -340,10 +341,13 @@ namespace GameLogic
             DLogger.Info("[GameClient] Connected to server success");
         }
 
-        private void OnConnectFail()
+        private void OnConnectFail(bool showProgress)
         {
-            GameModule.UIModule.ShowTipsUI(G.R("进入服务器失败，请重试"));
-            GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
+            if (showProgress)
+            {
+                GameModule.UIModule.ShowTipsUI(G.R("进入服务器失败，请重试"));
+                GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
+            }
             Status = GameClientStatus.StatusClose;
         }
 

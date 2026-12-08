@@ -81,7 +81,7 @@ Editor 操作绑定当前工程的绝对路径，MCP、CLI 与 Workflow 操作�
 
 ### 合并前检查与联机验收
 
-[Gitea Actions](../.gitea/workflows/pre-merge.yml) 在 Pull Request 上运行 `pre-merge`，也支持手动运行。Runner 需提供 `ubuntu-latest` 标签并能启动 Debian Bookworm 作业容器。作业内准备 Python 3.11 虚拟环境和 .NET 10。首次运行通过后，用实际返回的检查名称配置分支保护。
+需要时可在仓库根目录运行 `python .agents/scripts/workflow.py verify --profile pre-merge`。该检查使用 Python 3.11 和 .NET 10 SDK。
 
 联机玩法或协议有变更时，使用 [二合联机验收](../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode) 在已授权的 Windows 验收工作树运行。Workflow 的 `unity test --mode playmode --filter DGame.MergeBoard.PlayModeTests` 负责当前工程的编译和测试，要求选中的用例全部通过。验收工作树可常驻，切换提交前先退出其 Editor 并核对未提交改动。
 

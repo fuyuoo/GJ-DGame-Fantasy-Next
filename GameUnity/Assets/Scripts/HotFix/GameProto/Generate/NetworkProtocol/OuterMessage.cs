@@ -2199,6 +2199,14 @@ namespace Fantasy
             Sequence = default;
             Source = default;
             Target = default;
+            if (Commands != null)
+            {
+                foreach (var item in Commands)
+                {
+                    item?.Dispose();
+                }
+                Commands.Clear();
+            }
             AutoReturn = true;
             ObjectPool<C2G_MergeCommandRequest>.Return(this);
         }
@@ -2217,6 +2225,9 @@ namespace Fantasy
 
         [ProtoMember(5)]
         public int Target { get; set; }
+
+        [ProtoMember(6)]
+        public List<CSMergeOperation> Commands { get; set; } = new();
     }
 
     [ProtoContract]
@@ -2264,11 +2275,12 @@ namespace Fantasy
                 Events.Clear();
             }
             PlayVersion = default;
+            Rejections?.Clear();
             AutoReturn = true;
             ObjectPool<G2C_MergeCommandResponse>.Return(this);
         }
 
-        [ProtoMember(8)]
+        [ProtoMember(9)]
         public uint ErrorCode { get; set; }
 
         [ProtoMember(1)]
@@ -2294,6 +2306,44 @@ namespace Fantasy
 
         [ProtoMember(7)]
         public string PlayVersion { get; set; }
+
+        [ProtoMember(8)]
+        public List<int> Rejections { get; set; } = new();
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeOperation : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeOperation Create()
+        {
+            var message = ObjectPool<CSMergeOperation>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Sequence = default;
+            Source = default;
+            Target = default;
+            ObjectPool<CSMergeOperation>.Return(this);
+        }
+
+        [ProtoMember(1)]
+        public long Sequence { get; set; }
+
+        [ProtoMember(2)]
+        public int Source { get; set; }
+
+        [ProtoMember(3)]
+        public int Target { get; set; }
     }
 
     [ProtoContract]

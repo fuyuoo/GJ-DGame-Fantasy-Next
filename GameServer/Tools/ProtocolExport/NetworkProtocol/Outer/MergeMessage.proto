@@ -32,6 +32,7 @@ message C2G_MergeCommandRequest // IRequest,G2C_MergeCommandResponse
     long Sequence = 3;
     int Source = 4;
     int Target = 5;
+    repeated CSMergeOperation Commands = 6;
 }
 
 message G2C_MergeCommandResponse // IResponse
@@ -43,6 +44,14 @@ message G2C_MergeCommandResponse // IResponse
     CSMergeSnapshot Snapshot = 5;
     repeated CSMergeEvent Events = 6;
     string PlayVersion = 7;
+    repeated int Rejections = 8;
+}
+
+message CSMergeOperation
+{
+    long Sequence = 1;
+    int Source = 2;
+    int Target = 3;
 }
 
 message CSMergeSnapshot

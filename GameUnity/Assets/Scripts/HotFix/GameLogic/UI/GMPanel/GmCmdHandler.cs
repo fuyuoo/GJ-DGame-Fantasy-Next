@@ -8,6 +8,9 @@ namespace GameLogic
         public void Init()
         {
             RegisterGmCmd("gc", Gc);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            RegisterGmCmd("merge_offline", OpenMergeBoard);
+#endif
         }
 
         public void RegisterGmCmd(string cmd, HandleGM func)
@@ -26,5 +29,17 @@ namespace GameLogic
         {
             GameModule.ResourceModule.ForceUnloadUnusedAssets(true);
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private void OpenMergeBoard(List<string> parameters)
+        {
+            var ui = GameModule.UIModule;
+            if (ui.GetWindow<GmMergeBoardUI>() != null)
+                return;
+            var session = (OfflineMergeBoardSession)GameModule.OfflineMergeBoard;
+            session.Load();
+            ui.ShowWindow<GmMergeBoardUI>(session);
+        }
+#endif
     }
 }

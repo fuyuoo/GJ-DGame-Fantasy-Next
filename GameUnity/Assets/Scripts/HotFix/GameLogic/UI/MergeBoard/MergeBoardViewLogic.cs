@@ -10,7 +10,7 @@ namespace GameLogic
         private readonly IMergeBoardSession m_session;
         private readonly OnlineMergeBoardSession m_online;
         private readonly RenderBoard m_render;
-        private string m_feedback = "拖动两个 A 合成 B";
+        private string m_feedback = "拖动棋子合成";
 
         public MergeBoardViewLogic(IMergeBoardSession session, RenderBoard render)
         {
@@ -25,12 +25,13 @@ namespace GameLogic
             {
                 EOnlineMergeStatus.UpdateRequired => "玩法版本不匹配，请更新客户端",
                 EOnlineMergeStatus.OpenFailed => "在线棋盘加载失败，请重试",
+                EOnlineMergeStatus.Disconnected => $"断网续玩（待同步 {m_online.PendingCount}）",
                 EOnlineMergeStatus.AwaitingCommandRetry => "操作尚未确认，请重试",
                 EOnlineMergeStatus.Recovering => "正在恢复服务器进度",
-                EOnlineMergeStatus.RecoveryFailed => "恢复服务器进度失败，请重试",
+                EOnlineMergeStatus.RecoveryFailed => $"恢复服务器进度失败（待同步 {m_online.PendingCount}）",
                 EOnlineMergeStatus.Idle or EOnlineMergeStatus.Opening => "正在加载在线棋盘",
                 _ when m_online?.HasPending == true => $"{m_feedback}（待确认）",
-                _ => m_feedback
+                _ => (m_session as OfflineMergeBoardSession)?.Notice ?? m_feedback
             };
 
             var board = m_session.Board;
@@ -83,7 +84,7 @@ namespace GameLogic
             if (session != m_session)
                 return;
 
-            m_feedback = "已恢复服务器进度";
+            m_feedback = m_online.NeedsReplay ? "已恢复服务器进度，请重做未同步操作" : "已恢复服务器进度";
             Refresh();
         }
 

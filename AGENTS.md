@@ -2,13 +2,23 @@
 
 请使用中文写提案和回答。
 
-本文件是 DGame 仓库级规则。处理 `GameUnity/**` 下的文件时，还必须读取并遵守 [GameUnity/AGENTS.md](GameUnity/AGENTS.md)；处理 `GameServer/**` 下的文件时，还必须读取并遵守 [GameServer/AGENTS.md](GameServer/AGENTS.md)。子目录规则用于补充工程细节，和本文件冲突时以距离目标文件更近的规则为准。
+## 开发任务路由
+
+先按任务选入口，再按改动目录遵守对应的工程规则。跨端任务合并读取相关入口。子目录规则与本文件冲突时，以距离目标文件更近的规则为准。
+
+| 任务 | 从哪里开始 |
+| --- | --- |
+| 客户端开发 · `GameUnity/**` | 读 [客户端开发规则](GameUnity/AGENTS.md)。UI、场景表现、资源、断网续玩、GM 离线游玩、Unity 热更新与验证按该文件分流。 |
+| 服务端开发 · `GameServer/**` | 读 [服务端开发规则](GameServer/AGENTS.md)。认证、会话、Game Scene、持久化、服务端热更新与验证按该文件分流。 |
+| 共享玩法与 Headless | 读[二合游戏框架设计](Books/5-指令同步与客户端表现框架.md)第 2 节。从同一套 C# 指令处理器和只读查询入手，Headless 用固定输入验证状态与事件。接入某一端时叠加该端规则。 |
+| 双端联动 | 登录同步、断线补发、指令确认、快照恢复、跨端热更新同时读客户端和服务端规则，以及框架设计第 6 节。改动协议时再走下方「项目特有技能路由」。 |
+| 业务配置 · `GameConfig/**` | 玩法数值、初始状态、规则参数、业务开关和 GM 快捷项必须通过 Luban 配表。禁止在业务源码中硬编码这些配置及其兜底值。改表或接入消费前读 [luban-dev](.agents/skills/luban-dev/SKILL.md)，从 `GameConfig/` 的源表入手。 |
+
+框架设计描述新二合玩法的目标架构。实现前先核对当前工程已有入口与测试。
 
 ## 适用范围与规范源
 
 - 仓库级配置和工具位于 `GameConfig/`、`GameRelease/` 和 `Tools/`。
-- Unity 工程位于 `GameUnity/`，其工程级规则见 [GameUnity/AGENTS.md](GameUnity/AGENTS.md)。
-- Fantasy 服务端工程位于 `GameServer/`，其工程级规则见 [GameServer/AGENTS.md](GameServer/AGENTS.md)。
 - Claude Code 与 Codex 共用 `.agents/skills/` 下的 Agent Skills；技能和 Workflow 不再维护第二套入口。
 - 本项目特有的 Fantasy 服务端与 Unity 客户端开发、ECS、协议、Roaming、事件、数据库和分布式运行时规则位于 `.agents/skills/fantasy/`。
 - 不回滚用户已有改动，不删除与当前任务无关的文件。

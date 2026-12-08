@@ -23,7 +23,6 @@ using Obfuz;
 public partial class GameStart
 {
     private static List<Assembly> m_hotfixAssembly;
-    private static AsyncLazy m_onlineInitialization;
 
     public static void Entrance(object[] objects)
     {
@@ -97,13 +96,12 @@ public partial class GameStart
 
     private static void StartGame()
     {
-        m_onlineInitialization = UniTask.Lazy(InitializeOnline);
-        GameModule.UIModule.ShowWindow<PlayModeUI>((Func<UniTask>)OpenOnlineLogin);
+        OpenOnlineLogin().Forget();
     }
 
     private static async UniTask OpenOnlineLogin()
     {
-        await m_onlineInitialization.Task;
+        await InitializeOnline();
         await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>();
     }
 

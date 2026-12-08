@@ -40,6 +40,13 @@ namespace GameLogic
 			}
 
 			ShowAssetBundleVersion();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+			var gm = Object.Instantiate(m_btnNotify, m_btnNotify.transform.parent);
+			gm.name = "MergeGmEntry";
+			gm.GetComponentInChildren<Text>().text = "GM";
+			gm.onClick = new Button.ButtonClickedEvent();
+			gm.onClick.AddListener(() => GameModule.UIModule.ShowWindowAsync<GMPanel>());
+#endif
 		}
 
 		protected override void OnDestroy()

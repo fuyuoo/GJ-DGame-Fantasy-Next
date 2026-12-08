@@ -35,6 +35,14 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
         inner.Sequence = request.Sequence;
         inner.Source = request.Source;
         inner.Target = request.Target;
+        foreach (var command in request.Commands)
+        {
+            var item = InnerMergeOperation.Create();
+            item.Sequence = command.Sequence;
+            item.Source = command.Source;
+            item.Target = command.Target;
+            inner.Commands.Add(item);
+        }
         using var result = await MergeGate.Forward(session, inner);
         response.ErrorCode = result.ErrorCode;
         response.Status = (MergePlayStatus)result.Status;
@@ -42,6 +50,7 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
         response.Sequence = result.Sequence;
         response.ExpectedSequence = result.ExpectedSequence;
         response.Rejection = result.Rejection;
+        response.Rejections.AddRange(result.Rejections);
         if (result.Snapshot != null)
             response.Snapshot = MergeGate.CopySnapshot(result.Snapshot);
 

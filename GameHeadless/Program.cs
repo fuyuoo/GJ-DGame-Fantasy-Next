@@ -19,52 +19,56 @@ if (args.Length != 0 && (args.Length != 2 || args[0] != "--replay"))
 
 ReplayReport? expected;
 ReplayReport actual;
+MergeSample sample;
 try
 {
+    sample = MergeTableJson.Load();
     expected = args.Length == 0 ? null :
         JsonSerializer.Deserialize<ReplayReport>(File.ReadAllText(args[1]), json) ??
         throw new JsonException("报告为空");
-    actual = Run(expected?.Input ?? SampleInput());
+    actual = Run(expected?.Input ?? SampleInput(sample), sample.Configuration);
 }
-catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
 {
     Console.Error.WriteLine($"无法回放：{error.Message}");
     return 2;
 }
 
-var difference = FindDifference(expected ?? SampleExpectation(actual), actual);
+var difference = FindDifference(expected ?? SampleExpectation(actual, sample), actual);
 PrintSummary(actual, difference);
 Console.WriteLine(JsonSerializer.Serialize(actual with { FirstDifference = difference }, json));
 return difference == null ? 0 : 1;
 
-static ReplayInput SampleInput()
+static ReplayInput SampleInput(MergeSample sample)
 {
     return new ReplayInput(
-        "merge-once", MergeSample.InitialStateId, MergeSample.Width, MergeSample.Height,
-        MergeSample.InitialCells.ToArray(), MergeSample.Seed,
+        "merge-once", sample.InitialStateId, sample.Width, sample.Height,
+        sample.InitialCells.ToArray(), sample.Seed,
         [
-            new ReplayOperation(MergeSample.FirstLogicalTick, 0, 1),
-            new ReplayOperation(MergeSample.FirstLogicalTick + 1, 0, 1)
+            new ReplayOperation(sample.FirstLogicalTick, 0, 1),
+            new ReplayOperation(sample.FirstLogicalTick + 1, 0, 1)
         ]);
 }
 
-static ReplayReport SampleExpectation(ReplayReport actual)
+static ReplayReport SampleExpectation(ReplayReport actual, MergeSample sample)
 {
-    MergeItem[] board = [MergeItem.Empty, MergeItem.B, MergeItem.A, MergeItem.A];
+    var board = sample.InitialCells.ToArray();
+    board[0] = MergeItem.Empty;
+    board[1] = sample.Configuration.Result;
     return actual with
     {
         Steps =
         [
-            new ReplayStep(MergeRejection.None, board, [new ReplayEvent(100, 0, 1, MergeItem.B)]),
+            new ReplayStep(MergeRejection.None, board,
+                [new ReplayEvent(sample.FirstLogicalTick, 0, 1, sample.Configuration.Result)]),
             new ReplayStep(MergeRejection.EmptySource, board, [])
         ],
-        Metrics = new ReplayMetrics(2, 1, 1, 1, 1)
+        Metrics = new ReplayMetrics(2, 1, 1, 1, board.Count(item => item == MergeItem.Empty))
     };
 }
 
-static ReplayReport Run(ReplayInput input)
+static ReplayReport Run(ReplayInput input, MergeConfiguration configuration)
 {
-    var configuration = MergeSample.Configuration;
     var game = new MergeGame(configuration, input.Width, input.Height, input.InitialBoard, input.Seed);
     IMergeBoardQuery board = game.Board;
     var events = new List<ReplayEvent>();
