@@ -245,7 +245,6 @@ DGame-Fantasy-Next/
 项目内已接入 [Matt Pocock 技能](.agents/skills/mattpocock) 和 [GitHub 工单流程](docs/agents/issue-tracker.md)。
 
 ```powershell
-python .agents/scripts/workflow.py doctor
 python .agents/scripts/workflow.py check
 python .agents/scripts/workflow.py verify --profile docs
 ```

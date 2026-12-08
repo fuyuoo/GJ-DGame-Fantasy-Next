@@ -1,0 +1,20 @@
+# 设计文档
+
+功能设计从想法到交付的文档，由 [feature-design](../../.agents/skills/feature-design/SKILL.md) 和 [feature-build](../../.agents/skills/feature-build/SKILL.md) 维护，约定见 [matt-workflow](../agents/matt-workflow.md)。框架层教程在 `Books/`，不放在这里。
+
+## 结构
+
+| 位置 | 内容 |
+|---|---|
+| `想法/<名>.md` | 想法笔记。frontmatter 含 `status`（草稿 / 打磨中 / 已立项）和 `issue`（spec issue 号），grill 结论写在正文 |
+| `系统/<系统名>/设计.md` | 系统当前生效的设计。spec 发布后建立或更新，实现与 spec 不一致时由设计对齐回写 |
+
+spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
+
+## 目录
+
+状态：**规划**（spec 已发布）→ **开发中**（第一张票已提交）→ **已验收**（整局验收与设计对齐完成）；删减的功能记 **已删除** 并写明原因。
+
+| 系统 | 设计 | spec | 状态 |
+|---|---|---|---|
+| 二合玩法 | [设计](系统/二合玩法/设计.md) | 无（流程建立前） | 开发中 |

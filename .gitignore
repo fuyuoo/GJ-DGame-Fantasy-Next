@@ -31,3 +31,6 @@ Tools/BuildTools/Log/
 /.agents/**/__pycache__/
 /.agents/**/*.pyc
 /.luban_cache/
+
+# Claude Code 项目技能入口（本机 Junction，由 .agents/scripts/link_claude_skills.ps1 生成）
+/.claude/skills/

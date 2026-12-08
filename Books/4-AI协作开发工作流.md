@@ -53,7 +53,7 @@ Codex、Claude Code 与 Gemini（Antigravity）共用 [AGENTS.md](../AGENTS.md) 
 | L3 | 跨文件功能、新事件或资源 | 读完整相关技能，配置先读 Luban；说明各阶段如何验证。 |
 | L4 | 模块设计、重构、跨模块架构决定 | 读技能与参考资料，记录目标、授权、技术决策和剩余风险。 |
 
-跨模块、L4、配置导表、Unity 写入、构建与发布类任务使用[任务模板](../.agents/templates/task.md)。评审写清三点：1. 使用者能否完成目标；2. 后续开发者到哪里维护和验证；3. Agent 能否按明确的入口复现。不要回滚任务开始前已有的工作。
+功能开发走 `/feature-design` → `/feature-build` → `/repo-maintain` 三个入口，约定见 [matt-workflow](../docs/agents/matt-workflow.md)，记录写在 GitHub issue 与 PR；不走入口的跨模块、L4、配置导表、Unity 写入、构建与发布类任务使用[任务模板](../.agents/templates/task.md)。评审写清三点：1. 使用者能否完成目标；2. 后续开发者到哪里维护和验证；3. Agent 能否按明确的入口复现。不要回滚任务开始前已有的工作。
 
 普通源码、文档和只读检查可按任务执行。删除、覆盖已有配置或资源、变更依赖或 ProjectSettings、切平台、真实构建、生产导表、提交推送与发布必须明确目标和范围并获得相应授权。技术参数 `confirm` 和审批文件不等于用户授权；执行超时先查询实际状态，不自动重放。不要把鉴权材料写进文档、终端回显或报告。
 
@@ -141,22 +141,21 @@ $taskProject = (Resolve-Path 'GameUnity').Path
 
 ## Workflow：按影响选择验证
 
-[workflow.py](../.agents/scripts/workflow.py) 是项目级组合验证入口，非调用每个 Unity 命令的前置条件。从根目录执行，Workflow 依赖 Python 3.11+；.NET SDK、生成解决方案和 Editor 按 profile 准备。
+[workflow.py](../.agents/scripts/workflow.py) 是不依赖 Editor 的组合验证与 Luban 导表审批入口，不封装 Unity 操作。从根目录执行，依赖 Python 3.11+；.NET SDK 和生成解决方案按 profile 准备。
 
 ```powershell
-python .agents/scripts/workflow.py doctor
 python .agents/scripts/workflow.py check
 python .agents/scripts/workflow.py verify --profile docs
 python .agents/scripts/workflow.py verify --profile code
-python .agents/scripts/workflow.py verify --profile unity --test-filter GameLogic --filter-type assembly
-python .agents/scripts/workflow.py verify --profile full --test-filter GameLogic --filter-type assembly
+python .agents/scripts/workflow.py verify --profile pre-merge
+python .agents/scripts/workflow.py luban test
 ```
 
 | 入口 | 能证明什么 |
 | --- | --- |
-| `doctor` / `check` | 环境与工程预检 / 项目工作流结构和引用检查。doctor 可独立运行。 |
+| `check` | 项目工作流结构和引用检查。 |
 | `docs` / `code` | docs 检查项目技能并运行 Python 回归；code 再构建生成的完整解决方案。docs 不会全量核对 Books 的链接或图片。 |
-| `unity` / `full` | unity 检查当前 Editor 能力、编译和选中测试；full 叠加 docs、代码和隔离的 standard/lazyload 导表回归。上面的 GameLogic 是筛选示例，两种模式都应有可执行用例。 |
+| `pre-merge` / `luban test` | pre-merge 叠加 Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
 
 ### 双端验证按问题选择
 

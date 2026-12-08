@@ -1,0 +1,6 @@
+interface:
+  display_name: "功能实现"
+  short_description: "按 spec 串行实现全部 tickets 并做设计对齐，交给维护收尾"
+  default_prompt: "使用 $feature-build 实现 spec #<号>。"
+policy:
+  allow_implicit_invocation: false
