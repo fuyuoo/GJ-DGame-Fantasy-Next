@@ -64,16 +64,3 @@ public sealed class GateSceneLifecycle : SceneLifecycle
         await FTask.CompletedTask;
     }
 }
-
-/// <summary>
-/// Game 场景负责房间管理。
-/// </summary>
-[Collectible("Game")]
-public sealed class GameSceneLifecycle : SceneLifecycle
-{
-    protected override async FTask OnCreate(Scene scene)
-    {
-        scene.AddComponent<RoomManagerComponent>();
-        await FTask.CompletedTask;
-    }
-}

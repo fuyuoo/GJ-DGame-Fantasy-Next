@@ -40,17 +40,17 @@ public int NodeCount => m_nodeDict.Count;   // 公开属性：PascalCase
 | 热更业务模块接口 | `IXxxModule` | `ILocalizationModule`、`IInputModule` | 位于 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/` |
 | 热更业务模块实现 | `XxxModule` | `LocalizationModule`、`InputModule`、`UIModule` | 通过 `GameModule.XXX` 暴露访问入口 |
 | UIWindow 子类 | `XxxUI` / `XxxWindow` | `WaitingUI`、`TipsUI`、`MainWindow`、`GMPanel` | 新增窗口优先跟随所在目录现有命名 |
-| UIWidget 子类 | `XxxWidget` / `XxxItem` | `RedDotItem`、`UIFrameWidget`、`UILoopItemWidget` | 列表项、子组件、可复用 UI 单元 |
+| UIWidget 子类 | `XxxWidget` / `XxxItem` | `RedDotItem`、`UILoopItemWidget` | 列表项、子组件、可复用 UI 单元 |
 | UI 控制器 | `XxxUIController` | `CommonUIController` | 实现 `IUIController`，集中注册 UI 事件 |
 | 事件接口 | `IXxxUI` / `IXxx` + `[EventInterface]` | `ICommonUI`、`ILoginUI`、`ILocalization` | 放 `GameLogic/IEvent/`，由生成器生成 `Ixxx_Event`、`Ixxx_Gen`、`GameEventHelper` |
 | 启动流程状态 | `XxxProcedure` | `SplashProcedure`、`InitPackageProcedure`、`InitResourceProcedure`、`StartGameProcedure` | 位于 AOT Procedure，继承 `ProcedureBase` |
 | 普通 FSM 状态 | `XxxState` | `LoadingState`、`AnimState` | 继承 `BaseState<T>` 或实现 `IFsmState<T>` 时使用 |
-| 内存池对象 | `Xxx` / `XxxObject` / `XxxAgent` + `MemoryObject` 或 `IMemory` | `AudioData : MemoryObject`、`UIFrameAnimatorAgent : MemoryObject`、`BasePoolObject : IMemory` | 通过 `MemoryPool.Spawn<T>()` / `MemoryPool.Release(...)` 成对使用 |
-| Luban 表容器 | `TbXxxConfig` | `TbItemConfig`、`TbTextConfig`、`TbModelConfig` | 生成代码位于 `GameProto/LubanConfig/` |
-| 配置封装管理器 | `XxxConfigMgr` | `TextConfigMgr`、`ModelConfigMgr`、`SoundConfigMgr` | 热更层消费 Luban 的业务封装 |
+| 内存池对象 | `Xxx` / `XxxObject` / `XxxAgent` + `MemoryObject` 或 `IMemory` | `AudioData : MemoryObject`、`BasePoolObject : IMemory` | 通过 `MemoryPool.Spawn<T>()` / `MemoryPool.Release(...)` 成对使用 |
+| Luban 表容器 | `TbXxxConfig` | `TbItemConfig`、`TbTextConfig`、`TbSoundConfig` | 生成代码位于 `GameProto/LubanConfig/` |
+| 配置封装管理器 | `XxxConfigMgr` | `TextConfigMgr`、`CurrencyConfigMgr`、`SoundConfigMgr` | 热更层消费 Luban 的业务封装 |
 | 业务管理器 | `XxxMgr` | `ClientSaveDataMgr`、`SwitchPageMgr`、`FrameSpriteMgr` | 仅在现有模块模式需要时使用 |
 | Helper/工具封装 | `XxxHelper` | `DGameLocalizationHelper`、`SetUISafeFitHelper`、`ClientSaveDataHelper` | 静态工具或策略适配器 |
-| Define/常量定义 | `XxxDefine` | `InputDefine`、`FrameAnimParamDefine`、`RedDotPathDefine` | 生成或集中维护常量 |
+| Define/常量定义 | `XxxDefine` | `InputDefine`、`RedDotPathDefine` | 生成或集中维护常量 |
 | 枚举 | `E` + PascalCase | `EEventGroup`、`ELogLevel`、`EDeserializeError` | 现有 DGame 枚举使用 `E` 前缀 |
 | 单例系统/静态门面 | `XxxSystem` / `GameModule` | `SingletonSystem`、`ModuleSystem`、`GameModule` | 不新增散落全局入口，优先复用 `GameModule.XXX` |
 

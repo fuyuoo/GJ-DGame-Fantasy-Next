@@ -29,7 +29,6 @@ public sealed partial class FuncOpenConfig : Luban.BeanBase
         FuncLockIcon = _buf.ReadString();
         OpenLevel = _buf.ReadInt();
         CreateRoleDay = _buf.ReadInt();
-        OpenChapter = _buf.ReadInt();
         ParentFuncID = _buf.ReadInt();
         UseOpenTips = _buf.ReadBool();
         OpenTipsID = _buf.ReadInt();
@@ -74,10 +73,6 @@ public sealed partial class FuncOpenConfig : Luban.BeanBase
     /// </summary>
     public int CreateRoleDay;
     /// <summary>
-    /// 通关章节ID
-    /// </summary>
-    public int OpenChapter;
-    /// <summary>
     /// 所属父系统
     /// </summary>
     public int ParentFuncID;
@@ -111,7 +106,6 @@ public sealed partial class FuncOpenConfig : Luban.BeanBase
         other.FuncLockIcon = FuncLockIcon;
         other.OpenLevel = OpenLevel;
         other.CreateRoleDay = CreateRoleDay;
-        other.OpenChapter = OpenChapter;
         other.ParentFuncID = ParentFuncID;
         other.UseOpenTips = UseOpenTips;
         other.OpenTipsID = OpenTipsID;
@@ -151,7 +145,6 @@ public sealed partial class FuncOpenConfig : Luban.BeanBase
         + "FuncLockIcon:" + FuncLockIcon + ","
         + "OpenLevel:" + OpenLevel + ","
         + "CreateRoleDay:" + CreateRoleDay + ","
-        + "OpenChapter:" + OpenChapter + ","
         + "ParentFuncID:" + ParentFuncID + ","
         + "UseOpenTips:" + UseOpenTips + ","
         + "OpenTipsID:" + OpenTipsID + ","

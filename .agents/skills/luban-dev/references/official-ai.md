@@ -35,8 +35,8 @@ python .agents/skills/luban-dev/scripts/luban_ai.py validate
 
 ```powershell
 python .agents/skills/luban-dev/scripts/luban_ai.py list-tables
-python .agents/skills/luban-dev/scripts/luban_ai.py describe --name TbModelConfig
-python .agents/skills/luban-dev/scripts/luban_ai.py schema --name TbModelConfig
+python .agents/skills/luban-dev/scripts/luban_ai.py describe --name TbItemConfig
+python .agents/skills/luban-dev/scripts/luban_ai.py schema --name TbItemConfig
 python .agents/skills/luban-dev/scripts/luban_ai.py validate --target client
 ```
 

@@ -7,9 +7,6 @@
 //----------------------------------------------------------
 using UnityEngine;
 using UnityEngine.UI;
-using GameProto;
-using GameBattle;
-using DGame;
 
 namespace GameLogic
 {
@@ -19,44 +16,21 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectContainer;
-		private Button m_btnStart;
-		private InputField m_inputRoomId;
-		private Button m_btnJoin;
-		private Button m_btnCreate;
-		private Button m_btnLeave;
-		private Text m_textPlayer1;
-		private Text m_textPlayer2;
-		private Text m_textRoomId;
+		private Button m_btnOnlineMerge;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectContainer = m_bindComponent.GetComponent<RectTransform>(0);
-			m_btnStart = m_bindComponent.GetComponent<Button>(1);
-			m_inputRoomId = m_bindComponent.GetComponent<InputField>(2);
-			m_btnJoin = m_bindComponent.GetComponent<Button>(3);
-			m_btnCreate = m_bindComponent.GetComponent<Button>(4);
-			m_btnLeave = m_bindComponent.GetComponent<Button>(5);
-			m_textPlayer1 = m_bindComponent.GetComponent<Text>(6);
-			m_textPlayer2 = m_bindComponent.GetComponent<Text>(7);
-			m_textRoomId = m_bindComponent.GetComponent<Text>(8);
-			m_btnStart.onClick.AddListener(OnClickStartBtn);
-			m_btnJoin.onClick.AddListener(OnClickJoinBtn);
-			m_btnCreate.onClick.AddListener(OnClickCreateBtn);
-			m_btnLeave.onClick.AddListener(OnClickLeaveBtn);
+			m_btnOnlineMerge = m_bindComponent.GetComponent<Button>(1);
+			m_btnOnlineMerge.onClick.AddListener(OnClickOnlineMergeBtn);
 		}
 
 		#endregion
 
 		#region 事件
 
-		private partial void OnClickStartBtn();
-
-		private partial void OnClickJoinBtn();
-
-		private partial void OnClickCreateBtn();
-
-		private partial void OnClickLeaveBtn();
+		private partial void OnClickOnlineMergeBtn();
 
 		#endregion
 	}

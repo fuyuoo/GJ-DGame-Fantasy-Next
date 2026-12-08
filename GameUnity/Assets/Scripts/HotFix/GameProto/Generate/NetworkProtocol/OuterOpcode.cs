@@ -15,12 +15,6 @@ namespace Fantasy
 
         public const uint C2A_RegisterRequest = 16787218;
 
-        public const uint C2G_CreateRoomRequest = 16787219;
-
-        public const uint C2G_JoinRoomRequest = 16787220;
-
-        public const uint C2G_LeaveRoomRequest = 16787221;
-
         public const uint C2G_LoginRequest = 16787222;
 
         public const uint C2G_MergeCommandRequest = 16787226;
@@ -29,21 +23,7 @@ namespace Fantasy
 
         public const uint C2G_QueryFuncOpenListRequest = 16787223;
 
-        public const uint C2S_BattleLoadDoneRequest = 16787224;
-
-        public const uint C2S_StartBattleRequest = 16787225;
-
-        public const uint C2S_SyncFrameDataReq = 8398610;
-
-        public const uint CSChapterInfo = 8398611;
-
-        public const uint G2C_CreateRoomResponse = 25175827;
-
         public const uint G2C_FuncOpenNotify = 8398612;
-
-        public const uint G2C_JoinRoomResponse = 25175828;
-
-        public const uint G2C_LeaveRoomResponse = 25175829;
 
         public const uint G2C_LoginResponse = 25175830;
 
@@ -54,20 +34,6 @@ namespace Fantasy
         public const uint G2C_QueryFuncOpenListResponse = 25175831;
 
         public const uint G2C_RepeatLogin = 8398613;
-
-        public const uint G2C_RoomPlayerInfoChangedNotify = 8398614;
-
-        public const uint S2C_BattleFinClientDataReq = 8398615;
-
-        public const uint S2C_BattleLoadDoneResponse = 25175832;
-
-        public const uint S2C_BroadcastFrameData = 8398616;
-
-        public const uint S2C_NotifyBattleLoading = 8398617;
-
-        public const uint S2C_NotifyEnterBattle = 8398618;
-
-        public const uint S2C_StartBattleResponse = 25175833;
 
     }
 }

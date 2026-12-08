@@ -97,7 +97,7 @@ public Tables Tables
 
 ```csharp
 SoundConfigMgr.Instance.GetOrDefault(soundId);
-ModelConfigMgr.Instance.TryGetValue(modelID, out var cfg);
+CurrencyConfigMgr.Instance.TryGetValue(currencyType, out var cfg);
 TextConfigMgr.Instance.GetTextConfig(id);
 ```
 

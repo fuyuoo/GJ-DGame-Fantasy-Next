@@ -73,7 +73,6 @@ public sealed class C2G_LoginRequestHandler : MessageRPC<C2G_LoginRequest, G2C_L
 
                 var newPlayerDataFlagComponent = session.AddComponent<PlayerDataFlagComponent>();
                 newPlayerDataFlagComponent.SetPlayerData(playerData);
-                newPlayerDataFlagComponent.CopyRoomState(oldPlayerDataFlagComponent);
             }
             else
             {

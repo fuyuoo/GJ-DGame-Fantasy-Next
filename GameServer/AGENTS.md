@@ -27,7 +27,6 @@
 
 - 入口 `Server/Main/Program.cs` 依次初始化 `Entity`、`Hotfix`、`Main` 三个程序集，再调用 `Fantasy.Host.Run(args)`。
 - 框架以 NuGet 包引用，不在 `Server/` 目录下，不要额外添加框架项目或修改安装方式。
-- 房间是挂在 Game Scene 上的 `RoomComponent` 实体，不是子场景（当前框架没有子场景）。
 - Game 通知 Gate 时，内网消息发给 Gate Scene 本身（`Peer<Scene, T>`），由 Gate 再转发给各客户端会话。
 
 涉及 Luban 表结构、配置源、导表或生成配置时，同时读取 [luban-dev skill](../.agents/skills/luban-dev/SKILL.md)；运行时消费链路再按需要读取 `dgame-dev`。

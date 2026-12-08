@@ -48,7 +48,7 @@
 ## 三条全栈管线
 
 1. **协议与拓扑。** [Outer / Inner](GameServer/Tools/ProtocolExport/NetworkProtocol) 分别定义外网 ProtoBuf 和内网 MemoryPack。一次导出生成两端类型；客户端只经 KCP 连 Authentication 或 Gate，房间由 Gate 经内网交给 Game。[沿一次建房看协议](Books/3-8-Fantasy-Next服务端与双端协议.md#login)
-2. **定点物理与 ECS。** 确定性逻辑依赖固定步长和种子，Unity 只消费表现。房间加载屏障和进入推送已实现；输入合帧、权威广播与客户端步进仍待接入。[区分协议、实现与联调](Books/3-9-帧同步战斗与确定性物理.md)
+2. **定点物理与 ECS。** 确定性逻辑依赖固定步长和种子，Unity 只消费表现。
 3. **双端配置与客户端保护。** 策划从 [配置表导航](GameConfig/配置表导航.xlsx) 查表；Luban 按 client/server 分别产出代码与字节。客户端再按目标平台处理 HybridCLR、Obfuz 与 AB，服务端直接读自己的配置。[双端表消费](Books/3-6-配置表与数据存档.md) · [热更与混淆](Books/3-1-资源管理与热更新.md#build)
 
 ## ✨ 工程工具链
@@ -207,7 +207,6 @@ try { dotnet bin/Debug/net10.0/Main.dll -m Develop } finally { Pop-Location }
 | 商业化管线与专题 | [3-6 · 配置表与数据存档](Books/3-6-配置表与数据存档.md) | 追踪懒加载、角色 ID 回落与本地数据迁移。 |
 | 商业化管线与专题 | [3-7 · 实用模块与美术资产管线](Books/3-7-实用模块与美术资产管线.md) | 管理 FSM、计时器、池和输入；制作序列帧并查图集引用。 |
 | 双端专题 | [3-8 · Fantasy-Next 服务端与双端协议](Books/3-8-Fantasy-Next服务端与双端协议.md) | 追踪登录、选服、协议导出与建房。 |
-| 双端专题 | [3-9 · 帧同步战斗与确定性物理](Books/3-9-帧同步战斗与确定性物理.md) | 验证固定步长、加载屏障，识别未接线的帧广播。 |
 | AI 协作 | [4 · AI 协作开发工作流](Books/4-AI协作开发工作流.md) | 选技能、绑定 Editor、填写可复核的任务记录。 |
 
 ## 📁 项目目录结构

@@ -144,48 +144,6 @@ namespace GameProto
             }
         }
         /// <summary>
-        /// 模型配置表
-        /// </summary>
-        private TbModelConfig m_TbModelConfig;
-        public TbModelConfig TbModelConfig 
-        {
-            get
-            {
-                if (m_TbModelConfig == null)
-                {
-                    m_TbModelConfig = new TbModelConfig(m_defaultLoader("tbmodelconfig"));
-                    m_TbModelConfig.ResolveRef(this);
-                }
-                return m_TbModelConfig;
-            }
-            set
-            {
-                m_TbModelConfig = value;
-                m_TbModelConfig.ResolveRef(this);
-            }
-        }
-        /// <summary>
-        /// 武器模型配置表
-        /// </summary>
-        private TbWeaponModelConfig m_TbWeaponModelConfig;
-        public TbWeaponModelConfig TbWeaponModelConfig 
-        {
-            get
-            {
-                if (m_TbWeaponModelConfig == null)
-                {
-                    m_TbWeaponModelConfig = new TbWeaponModelConfig(m_defaultLoader("tbweaponmodelconfig"));
-                    m_TbWeaponModelConfig.ResolveRef(this);
-                }
-                return m_TbWeaponModelConfig;
-            }
-            set
-            {
-                m_TbWeaponModelConfig = value;
-                m_TbWeaponModelConfig.ResolveRef(this);
-            }
-        }
-        /// <summary>
         /// 特效配置表
         /// </summary>
         private TbEffectConfig m_TbEffectConfig;
@@ -267,111 +225,6 @@ namespace GameProto
             {
                 m_TbFuncParamConfig = value;
                 m_TbFuncParamConfig.ResolveRef(this);
-            }
-        }
-        /// <summary>
-        /// 章节配置表
-        /// </summary>
-        private TbChapterConfig m_TbChapterConfig;
-        public TbChapterConfig TbChapterConfig 
-        {
-            get
-            {
-                if (m_TbChapterConfig == null)
-                {
-                    m_TbChapterConfig = new TbChapterConfig(m_defaultLoader("tbchapterconfig"));
-                    m_TbChapterConfig.ResolveRef(this);
-                }
-                return m_TbChapterConfig;
-            }
-            set
-            {
-                m_TbChapterConfig = value;
-                m_TbChapterConfig.ResolveRef(this);
-            }
-        }
-        /// <summary>
-        /// 怪物配置表
-        /// </summary>
-        private TbMonsterConfig m_TbMonsterConfig;
-        public TbMonsterConfig TbMonsterConfig 
-        {
-            get
-            {
-                if (m_TbMonsterConfig == null)
-                {
-                    m_TbMonsterConfig = new TbMonsterConfig(m_defaultLoader("tbmonsterconfig"));
-                    m_TbMonsterConfig.ResolveRef(this);
-                }
-                return m_TbMonsterConfig;
-            }
-            set
-            {
-                m_TbMonsterConfig = value;
-                m_TbMonsterConfig.ResolveRef(this);
-            }
-        }
-        /// <summary>
-        /// 地图配置表
-        /// </summary>
-        private TbMapConfig m_TbMapConfig;
-        public TbMapConfig TbMapConfig 
-        {
-            get
-            {
-                if (m_TbMapConfig == null)
-                {
-                    m_TbMapConfig = new TbMapConfig(m_defaultLoader("tbmapconfig"));
-                    m_TbMapConfig.ResolveRef(this);
-                }
-                return m_TbMapConfig;
-            }
-            set
-            {
-                m_TbMapConfig = value;
-                m_TbMapConfig.ResolveRef(this);
-            }
-        }
-        /// <summary>
-        /// 路径点配置表
-        /// </summary>
-        private TbPathConfig m_TbPathConfig;
-        public TbPathConfig TbPathConfig 
-        {
-            get
-            {
-                if (m_TbPathConfig == null)
-                {
-                    m_TbPathConfig = new TbPathConfig(m_defaultLoader("tbpathconfig"));
-                    m_TbPathConfig.ResolveRef(this);
-                }
-                return m_TbPathConfig;
-            }
-            set
-            {
-                m_TbPathConfig = value;
-                m_TbPathConfig.ResolveRef(this);
-            }
-        }
-        /// <summary>
-        /// 角色模型配对表
-        /// </summary>
-        private TbPlayerModelPairConfig m_TbPlayerModelPairConfig;
-        public TbPlayerModelPairConfig TbPlayerModelPairConfig 
-        {
-            get
-            {
-                if (m_TbPlayerModelPairConfig == null)
-                {
-                    m_TbPlayerModelPairConfig = new TbPlayerModelPairConfig(m_defaultLoader("tbplayermodelpairconfig"));
-                    m_TbPlayerModelPairConfig.ResolveRef(this);
-                }
-                return m_TbPlayerModelPairConfig;
-            }
-            set
-            {
-                m_TbPlayerModelPairConfig = value;
-                m_TbPlayerModelPairConfig.ResolveRef(this);
             }
         }
         /// <summary>
@@ -508,10 +361,6 @@ namespace GameProto
             m_TbSoundConfig = null;
             global::GameProto.TbSoundRandomConfig.ResetCache();
             m_TbSoundRandomConfig = null;
-            global::GameProto.TbModelConfig.ResetCache();
-            m_TbModelConfig = null;
-            global::GameProto.TbWeaponModelConfig.ResetCache();
-            m_TbWeaponModelConfig = null;
             global::GameProto.TbEffectConfig.ResetCache();
             m_TbEffectConfig = null;
             global::GameProto.TbGmConfig.ResetCache();
@@ -520,16 +369,6 @@ namespace GameProto
             m_TbFuncOpenConfig = null;
             global::GameProto.TbFuncParamConfig.ResetCache();
             m_TbFuncParamConfig = null;
-            global::GameProto.TbChapterConfig.ResetCache();
-            m_TbChapterConfig = null;
-            global::GameProto.TbMonsterConfig.ResetCache();
-            m_TbMonsterConfig = null;
-            global::GameProto.TbMapConfig.ResetCache();
-            m_TbMapConfig = null;
-            global::GameProto.TbPathConfig.ResetCache();
-            m_TbPathConfig = null;
-            global::GameProto.TbPlayerModelPairConfig.ResetCache();
-            m_TbPlayerModelPairConfig = null;
             global::GameProto.TbGuideGroupConfig.ResetCache();
             m_TbGuideGroupConfig = null;
             global::GameProto.TbGuideStepConfig.ResetCache();
