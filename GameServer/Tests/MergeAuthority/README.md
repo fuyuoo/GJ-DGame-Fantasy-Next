@@ -21,7 +21,9 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 ## 客户端协议
 
 - 通过 Gate 登录后，`C2G_OpenMergeRequest` 发送实际加载的 `PlayVersion`。首次开局将 `PreviousBranch` 留空。恢复已有会话时，填入需关闭的旧分支。版本不匹配时响应含服务端目标 `PlayVersion`。成功响应含分支及完整快照。
-- 客户端在当前进程保留原始序号、源格和目标格。第一个序号是快照 `ConfirmedSequence + 1`，服务端按配表的起始时间与序号派生逻辑时间。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，回包按输入顺序返回每条拒绝码、合成事件和最终快照。
+- 成功的开局响应另带 `ServerTime`（服务器当前 Unix 秒），供客户端作逻辑时间锚点。
+- 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind` 和该类型对应的一个参数；回包按输入顺序返回每条拒绝码、合成事件和最终快照。服务端按指令携带的逻辑时间结算，暂不校验先后与容差。
+- 目前只有 `Drag` 有规则实现。其余类型返回 `UnsupportedCommand`，不确认序号、不改存档。
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。相同分支和序号重发会返回原确认，批次内已确认的前缀也可安全重发。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本、种子、棋盘尺寸和全部格子一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
 - Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，并在业务成功时读取快照。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，保留当前原始待确认指令以便重试。

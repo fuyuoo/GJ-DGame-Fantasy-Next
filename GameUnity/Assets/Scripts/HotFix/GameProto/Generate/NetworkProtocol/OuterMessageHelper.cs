@@ -102,14 +102,11 @@ namespace Fantasy
             return (G2C_OpenMergeResponse)await session.Call(request);
         }
 
-        public static async FTask<G2C_MergeCommandResponse> C2G_MergeCommandRequest(this Session session, string playVersion, string branch, long sequence, int source, int target, IEnumerable<CSMergeOperation> commands)
+        public static async FTask<G2C_MergeCommandResponse> C2G_MergeCommandRequest(this Session session, string playVersion, string branch, IEnumerable<CSMergeOperation> commands)
         {
             var request = global::Fantasy.C2G_MergeCommandRequest.Create();
             request.PlayVersion = playVersion;
             request.Branch = branch;
-            request.Sequence = sequence;
-            request.Source = source;
-            request.Target = target;
             if (commands != null)
             {
                 request.Commands.AddRange(commands);

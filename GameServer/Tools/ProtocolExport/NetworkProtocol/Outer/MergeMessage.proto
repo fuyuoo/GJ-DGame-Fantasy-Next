@@ -8,7 +8,27 @@ enum MergePlayStatus
     BranchClosed = 3,
     SequenceGap = 4,
     InvalidSequence = 5,
-    SaveUnavailable = 6
+    SaveUnavailable = 6,
+    UnsupportedCommand = 7
+}
+
+/// 批同步指令类型，决定读取 CSMergeOperation 的哪一个参数
+enum MergeCommandKind
+{
+    Unknown = 0,
+    Drag = 1,
+    TapEmitter = 2,
+    SkipCharge = 3,
+    ReleaseBubble = 4,
+    PopBubble = 5,
+    CollectResource = 6,
+    Sell = 7,
+    Delete = 8,
+    Undo = 9,
+    StoreToBag = 10,
+    TakeFromBag = 11,
+    ExpandBag = 12,
+    ClaimReward = 13
 }
 
 message C2G_OpenMergeRequest // IRequest,G2C_OpenMergeResponse
@@ -23,16 +43,14 @@ message G2C_OpenMergeResponse // IResponse
     string PlayVersion = 2;
     string Branch = 3;
     CSMergeSnapshot Snapshot = 4;
+    long ServerTime = 5; /// 服务器当前 Unix 秒，客户端逻辑时间的锚点
 }
 
 message C2G_MergeCommandRequest // IRequest,G2C_MergeCommandResponse
 {
     string PlayVersion = 1;
     string Branch = 2;
-    long Sequence = 3;
-    int Source = 4;
-    int Target = 5;
-    repeated CSMergeOperation Commands = 6;
+    repeated CSMergeOperation Commands = 3;
 }
 
 message G2C_MergeCommandResponse // IResponse
@@ -50,8 +68,34 @@ message G2C_MergeCommandResponse // IResponse
 message CSMergeOperation
 {
     long Sequence = 1;
-    int Source = 2;
-    int Target = 3;
+    long LogicalTime = 2; /// 逻辑时间，Unix 秒
+    MergeCommandKind Kind = 3; /// 决定读取下面哪个参数；Undo、ExpandBag 没有参数
+    CSMergeDrag Drag = 4; /// Drag
+    CSMergeCell Cell = 5; /// TapEmitter、SkipCharge、ReleaseBubble、PopBubble、CollectResource、Sell、Delete、StoreToBag
+    CSMergeTakeFromBag TakeFromBag = 6; /// TakeFromBag
+    CSMergeClaimReward ClaimReward = 7; /// ClaimReward
+}
+
+message CSMergeDrag
+{
+    int Source = 1;
+    int Target = 2;
+}
+
+message CSMergeCell
+{
+    int Cell = 1;
+}
+
+message CSMergeTakeFromBag
+{
+    int BagIndex = 1;
+    int Target = 2; /// 目标格；-1 为行优先第一个空格
+}
+
+message CSMergeClaimReward
+{
+    int PieceId = 1; /// 领取该棋子最后一次入仓的那条
 }
 
 message CSMergeSnapshot
@@ -60,7 +104,7 @@ message CSMergeSnapshot
     int Width = 2;
     int Height = 3;
     int Seed = 4;
-    repeated int Cells = 5; /// 共享规则 MergeItem
+    repeated int Cells = 5; /// 每格的棋子 ID，0 为没有棋子
     string Digest = 6;
 }
 
@@ -69,5 +113,5 @@ message CSMergeEvent
     long LogicalTick = 1;
     int Source = 2;
     int Target = 3;
-    int Item = 4; /// 共享规则 MergeItem
+    int Item = 4; /// 合成得到的棋子 ID
 }

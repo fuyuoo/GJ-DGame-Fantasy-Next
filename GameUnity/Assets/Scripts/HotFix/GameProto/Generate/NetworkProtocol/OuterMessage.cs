@@ -744,11 +744,12 @@ namespace Fantasy
             Branch = default;
             Snapshot?.Dispose();
             Snapshot = default;
+            ServerTime = default;
             AutoReturn = true;
             ObjectPool<G2C_OpenMergeResponse>.Return(this);
         }
 
-        [ProtoMember(5)]
+        [ProtoMember(6)]
         public uint ErrorCode { get; set; }
 
         [ProtoMember(1)]
@@ -762,6 +763,12 @@ namespace Fantasy
 
         [ProtoMember(4)]
         public CSMergeSnapshot Snapshot { get; set; }
+
+        /// <summary>
+        /// 服务器当前 Unix 秒，客户端逻辑时间的锚点
+        /// </summary>
+        [ProtoMember(5)]
+        public long ServerTime { get; set; }
     }
 
     [ProtoContract]
@@ -799,9 +806,6 @@ namespace Fantasy
             ResponseType = default;
             PlayVersion = default;
             Branch = default;
-            Sequence = default;
-            Source = default;
-            Target = default;
             if (Commands != null)
             {
                 foreach (var item in Commands)
@@ -821,15 +825,6 @@ namespace Fantasy
         public string Branch { get; set; }
 
         [ProtoMember(3)]
-        public long Sequence { get; set; }
-
-        [ProtoMember(4)]
-        public int Source { get; set; }
-
-        [ProtoMember(5)]
-        public int Target { get; set; }
-
-        [ProtoMember(6)]
         public List<CSMergeOperation> Commands { get; set; } = new();
     }
 
@@ -934,19 +929,179 @@ namespace Fantasy
             }
 
             Sequence = default;
-            Source = default;
-            Target = default;
+            LogicalTime = default;
+            Kind = default;
+            Drag?.Dispose();
+            Drag = default;
+            Cell?.Dispose();
+            Cell = default;
+            TakeFromBag?.Dispose();
+            TakeFromBag = default;
+            ClaimReward?.Dispose();
+            ClaimReward = default;
             ObjectPool<CSMergeOperation>.Return(this);
         }
 
         [ProtoMember(1)]
         public long Sequence { get; set; }
 
+        /// <summary>
+        /// 逻辑时间，Unix 秒
+        /// </summary>
         [ProtoMember(2)]
+        public long LogicalTime { get; set; }
+
+        /// <summary>
+        /// 决定读取下面哪个参数；Undo、ExpandBag 没有参数
+        /// </summary>
+        [ProtoMember(3)]
+        public MergeCommandKind Kind { get; set; }
+
+        /// <summary>
+        /// Drag
+        /// </summary>
+        [ProtoMember(4)]
+        public CSMergeDrag Drag { get; set; }
+
+        /// <summary>
+        /// TapEmitter、SkipCharge、ReleaseBubble、PopBubble、CollectResource、Sell、Delete、StoreToBag
+        /// </summary>
+        [ProtoMember(5)]
+        public CSMergeCell Cell { get; set; }
+
+        /// <summary>
+        /// TakeFromBag
+        /// </summary>
+        [ProtoMember(6)]
+        public CSMergeTakeFromBag TakeFromBag { get; set; }
+
+        /// <summary>
+        /// ClaimReward
+        /// </summary>
+        [ProtoMember(7)]
+        public CSMergeClaimReward ClaimReward { get; set; }
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeDrag : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeDrag Create()
+        {
+            var message = ObjectPool<CSMergeDrag>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Source = default;
+            Target = default;
+            ObjectPool<CSMergeDrag>.Return(this);
+        }
+
+        [ProtoMember(1)]
         public int Source { get; set; }
 
-        [ProtoMember(3)]
+        [ProtoMember(2)]
         public int Target { get; set; }
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeCell : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeCell Create()
+        {
+            var message = ObjectPool<CSMergeCell>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Cell = default;
+            ObjectPool<CSMergeCell>.Return(this);
+        }
+
+        [ProtoMember(1)]
+        public int Cell { get; set; }
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeTakeFromBag : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeTakeFromBag Create()
+        {
+            var message = ObjectPool<CSMergeTakeFromBag>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            BagIndex = default;
+            Target = default;
+            ObjectPool<CSMergeTakeFromBag>.Return(this);
+        }
+
+        [ProtoMember(1)]
+        public int BagIndex { get; set; }
+
+        /// <summary>
+        /// 目标格；-1 为行优先第一个空格
+        /// </summary>
+        [ProtoMember(2)]
+        public int Target { get; set; }
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeClaimReward : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeClaimReward Create()
+        {
+            var message = ObjectPool<CSMergeClaimReward>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            PieceId = default;
+            ObjectPool<CSMergeClaimReward>.Return(this);
+        }
+
+        /// <summary>
+        /// 领取该棋子最后一次入仓的那条
+        /// </summary>
+        [ProtoMember(1)]
+        public int PieceId { get; set; }
     }
 
     [ProtoContract]
@@ -990,7 +1145,7 @@ namespace Fantasy
         public int Seed { get; set; }
 
         /// <summary>
-        /// 共享规则 MergeItem
+        /// 每格的棋子 ID，0 为没有棋子
         /// </summary>
         [ProtoMember(5)]
         public List<int> Cells { get; set; } = new();
@@ -1035,7 +1190,7 @@ namespace Fantasy
         public int Target { get; set; }
 
         /// <summary>
-        /// 共享规则 MergeItem
+        /// 合成得到的棋子 ID
         /// </summary>
         [ProtoMember(4)]
         public int Item { get; set; }

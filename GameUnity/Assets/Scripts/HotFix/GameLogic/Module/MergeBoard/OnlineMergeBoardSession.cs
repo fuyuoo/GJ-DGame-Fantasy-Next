@@ -132,8 +132,11 @@ namespace GameLogic
                     {
                         var item = CSMergeOperation.Create();
                         item.Sequence = number;
-                        item.Source = command.Source;
-                        item.Target = command.Target;
+                        item.LogicalTime = m_sample.LogicalTickForSequence(number);
+                        item.Kind = MergeCommandKind.Drag;
+                        item.Drag = CSMergeDrag.Create();
+                        item.Drag.Source = command.Source;
+                        item.Drag.Target = command.Target;
                         request.Commands.Add(item);
                     }
                     var (result, timedOut) = await m_client.CallWithDeadlineAsync(request,

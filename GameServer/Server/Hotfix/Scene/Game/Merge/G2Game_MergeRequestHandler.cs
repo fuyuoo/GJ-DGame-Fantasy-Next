@@ -2,6 +2,7 @@ using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Database;
 using Fantasy.Entitas;
+using Fantasy.Helper;
 using Fantasy.Network;
 using Fantasy.Tasks;
 using GameProto;
@@ -94,6 +95,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         }
 
         response.Branch = save.Branch;
+        response.ServerTime = TimeHelper.Now / 1000; // TimeHelper.Now 为毫秒
         response.Snapshot = Snapshot(game, save.ConfirmedSequence);
     }
 
@@ -106,30 +108,25 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        if (request.Commands.Count > save.Cells.Length)
+        if (request.Commands.Count == 0 || request.Commands.Count > save.Cells.Length)
         {
             response.Status = (int)MergePlayStatus.InvalidSequence;
             return;
         }
 
-        if (request.Commands.Count == 0)
-        {
-            await ApplyCommand(database, save, request.Sequence, request.Source, request.Target, response);
-            return;
-        }
-
         foreach (var item in request.Commands)
         {
-            await ApplyCommand(database, save, item.Sequence, item.Source, item.Target, response);
+            await ApplyCommand(database, save, item, response);
             if (response.Status != (int)MergePlayStatus.Success)
                 return;
             response.Rejections.Add(response.Rejection);
         }
     }
 
-    private static async FTask ApplyCommand(IDatabase database, MergeSaveData save, long sequence,
-        int source, int target, G2Game_MergeResponse response)
+    private static async FTask ApplyCommand(IDatabase database, MergeSaveData save,
+        InnerMergeOperation operation, G2Game_MergeResponse response)
     {
+        long sequence = operation.Sequence;
         if (sequence <= 0 || sequence > Sample.MaxSequence)
         {
             response.Status = (int)MergePlayStatus.InvalidSequence;
@@ -157,6 +154,13 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
+        // 其余指令类型的规则未实现：不确认序号、不改存档。
+        if (operation.Kind != (int)MergeCommandKind.Drag || operation.Drag == null)
+        {
+            response.Status = (int)MergePlayStatus.UnsupportedCommand;
+            return;
+        }
+
         var game = ReadGame(save, save.Cells);
         var events = new List<MergeCommandEvent>();
         game.ItemMerged += item => events.Add(new MergeCommandEvent
@@ -166,7 +170,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             Target = item.Command.Target,
             Item = item.Item
         });
-        var rejection = game.Submit(new MergeCommand(source, target), Sample.LogicalTickForSequence(sequence));
+        var rejection = game.Submit(new MergeCommand(operation.Drag.Source, operation.Drag.Target), operation.LogicalTime);
         var confirmation = new MergeCommandReceipt
         {
             Cells = ReadCells(game),

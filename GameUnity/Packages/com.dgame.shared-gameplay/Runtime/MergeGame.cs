@@ -17,7 +17,7 @@ namespace DGame.SharedGameplay
     public sealed class MergeGame
     {
         public const string RuleVersion = "r1";
-        public const string CommandVersion = "p1";
+        public const string CommandVersion = "p2";
 
         private readonly MergeConfiguration _configuration;
         private readonly int[] _cells;

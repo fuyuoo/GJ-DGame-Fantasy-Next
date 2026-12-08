@@ -93,7 +93,7 @@ public sealed class OnlineMergeBoardTests
                     open.PlayVersion = "merge-fixture-version";
             }
             if (message is C2G_MergeCommandRequest command)
-                batches.Add((command.Branch, command.Commands.Select(item => (item.Sequence, item.Source, item.Target)).ToArray()));
+                batches.Add((command.Branch, command.Commands.Select(item => (item.Sequence, item.Drag.Source, item.Drag.Target)).ToArray()));
         }
 
         void OnReceive(Session session, IMessage message)

@@ -79,6 +79,7 @@ Client.Run(async () =>
     Require(opened.Status == MergePlayStatus.Success && opened.PlayVersion == version &&
         !string.IsNullOrEmpty(opened.Branch) && BoardMatches(opened.Snapshot, replay.Input, replay.Input.InitialBoard, 0),
         "匹配版本开局并取得权威初始棋盘与摘要");
+    Require(Math.Abs(opened.ServerTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) <= 60, "开局响应下发服务器当前 Unix 秒");
     string branch = opened.Branch;
     using (var retried = await Open(gate, version))
         Require(retried.Status == MergePlayStatus.Success && retried.Branch == branch, "重复握手保留当前分支");
@@ -86,6 +87,18 @@ Client.Run(async () =>
     using (var gap = await Submit(gate, version, branch, 2, second))
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
+
+    var undo = C2G_MergeCommandRequest.Create();
+    undo.PlayVersion = version;
+    undo.Branch = branch;
+    var undoCommand = CSMergeOperation.Create();
+    undoCommand.Sequence = 1;
+    undoCommand.LogicalTime = first.LogicalTick;
+    undoCommand.Kind = MergeCommandKind.Undo;
+    undo.Commands.Add(undoCommand);
+    using (var unsupported = await CallCommand(gate, undo))
+        Require(unsupported.Status == MergePlayStatus.UnsupportedCommand && unsupported.Snapshot == null,
+            "规则未实现的指令类型不确认序号");
 
     // 丢弃第一次回包，模拟客户端在处理确认前丢失响应。
     using (await Submit(gate, version, branch, 1, first))
@@ -161,10 +174,20 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
     var request = C2G_MergeCommandRequest.Create();
     request.PlayVersion = version;
     request.Branch = branch;
-    request.Sequence = sequence;
-    request.Source = operation.Source;
-    request.Target = operation.Target;
+    request.Commands.Add(Drag(sequence, operation));
     return await CallCommand(gate, request);
+}
+
+static CSMergeOperation Drag(long sequence, Operation operation)
+{
+    var command = CSMergeOperation.Create();
+    command.Sequence = sequence;
+    command.LogicalTime = operation.LogicalTick;
+    command.Kind = MergeCommandKind.Drag;
+    command.Drag = CSMergeDrag.Create();
+    command.Drag.Source = operation.Source;
+    command.Drag.Target = operation.Target;
+    return command;
 }
 
 static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,
@@ -174,13 +197,7 @@ static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string ve
     request.PlayVersion = version;
     request.Branch = branch;
     for (int index = 0; index < operations.Length; index++)
-    {
-        var command = CSMergeOperation.Create();
-        command.Sequence = index + 1;
-        command.Source = operations[index].Source;
-        command.Target = operations[index].Target;
-        request.Commands.Add(command);
-    }
+        request.Commands.Add(Drag(index + 1, operations[index]));
     return await CallCommand(gate, request);
 }
 

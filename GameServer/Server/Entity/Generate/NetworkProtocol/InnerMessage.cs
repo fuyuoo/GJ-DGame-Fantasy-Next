@@ -47,9 +47,6 @@ namespace Fantasy
             Open = default;
             PlayVersion = default;
             Branch = default;
-            Sequence = default;
-            Source = default;
-            Target = default;
             if (Commands != null)
             {
                 foreach (var item in Commands)
@@ -74,12 +71,6 @@ namespace Fantasy
         /// 开局时为 PreviousBranch，提交时为当前分支
         /// </summary>
         public string Branch { get; set; }
-
-        public long Sequence { get; set; }
-
-        public int Source { get; set; }
-
-        public int Target { get; set; }
 
         public List<InnerMergeOperation> Commands { get; set; } = new();
     }
@@ -131,6 +122,7 @@ namespace Fantasy
                 Events.Clear();
             }
             Rejections?.Clear();
+            ServerTime = default;
             AutoReturn = true;
             ObjectPool<G2Game_MergeResponse>.Return(this);
         }
@@ -154,6 +146,11 @@ namespace Fantasy
         public List<InnerMergeEvent> Events { get; set; } = new();
 
         public List<int> Rejections { get; set; } = new();
+
+        /// <summary>
+        /// 开局时下发的服务器当前 Unix 秒
+        /// </summary>
+        public long ServerTime { get; set; }
     }
 
     [MemoryPackable]
@@ -176,16 +173,148 @@ namespace Fantasy
             }
 
             Sequence = default;
-            Source = default;
-            Target = default;
+            LogicalTime = default;
+            Kind = default;
+            Drag?.Dispose();
+            Drag = default;
+            Cell?.Dispose();
+            Cell = default;
+            TakeFromBag?.Dispose();
+            TakeFromBag = default;
+            ClaimReward?.Dispose();
+            ClaimReward = default;
             ObjectPool<InnerMergeOperation>.Return(this);
         }
 
         public long Sequence { get; set; }
 
+        /// <summary>
+        /// 逻辑时间，Unix 秒
+        /// </summary>
+        public long LogicalTime { get; set; }
+
+        /// <summary>
+        /// Outer 的 MergeCommandKind
+        /// </summary>
+        public int Kind { get; set; }
+
+        public InnerMergeDrag Drag { get; set; }
+
+        public InnerMergeCell Cell { get; set; }
+
+        public InnerMergeTakeFromBag TakeFromBag { get; set; }
+
+        public InnerMergeClaimReward ClaimReward { get; set; }
+    }
+
+    [MemoryPackable]
+    public sealed partial class InnerMergeDrag : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeDrag Create()
+        {
+            var message = ObjectPool<InnerMergeDrag>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Source = default;
+            Target = default;
+            ObjectPool<InnerMergeDrag>.Return(this);
+        }
+
         public int Source { get; set; }
 
         public int Target { get; set; }
+    }
+
+    [MemoryPackable]
+    public sealed partial class InnerMergeCell : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeCell Create()
+        {
+            var message = ObjectPool<InnerMergeCell>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Cell = default;
+            ObjectPool<InnerMergeCell>.Return(this);
+        }
+
+        public int Cell { get; set; }
+    }
+
+    [MemoryPackable]
+    public sealed partial class InnerMergeTakeFromBag : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeTakeFromBag Create()
+        {
+            var message = ObjectPool<InnerMergeTakeFromBag>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            BagIndex = default;
+            Target = default;
+            ObjectPool<InnerMergeTakeFromBag>.Return(this);
+        }
+
+        public int BagIndex { get; set; }
+
+        public int Target { get; set; }
+    }
+
+    [MemoryPackable]
+    public sealed partial class InnerMergeClaimReward : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeClaimReward Create()
+        {
+            var message = ObjectPool<InnerMergeClaimReward>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            PieceId = default;
+            ObjectPool<InnerMergeClaimReward>.Return(this);
+        }
+
+        public int PieceId { get; set; }
     }
 
     [MemoryPackable]
