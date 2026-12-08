@@ -49,6 +49,12 @@
 9. **工程绑定**：Unity CLI、Editor、Player 和资源验证必须绑定当前 `DGame/GameUnity` 的规范化绝对路径，不使用其他 Unity 工程结果替代。
 10. **敏感信息**：Pipeline 实例描述文件和运行时响应中的鉴权信息不得写入日志、报告或提交内容。
 
+### 界面素材与动效
+
+- **素材先还原**：所有界面、图标和棋子图都使用来源工程 `D:\Games\Client\GameClient\Assets\GameResource` 的素材（归用户所有，可直接迁入）。做界面时第一步按来源工程的布局和素材还原，再按 spec 调整；不画新草图，不用占位图替代已有素材。素材随功能分批迁入本工程 YooAsset 资源分组。
+- **程序动效用 DOTween**：界面弹窗、按钮反馈、飞行、缩放、渐隐、数值滚动等能用补间表达的效果，优先用工程内 DOTween（`Assets/Plugins/Demigiant/DOTween`）实现，用 UniTask 等待完成；中断或跳到终态时 `DOKill(complete: true)`。不为这类效果新增动画库或 Animator 状态机。
+- **表演向过场**：开场、剧情、换天庆祝等表演向动画，参考来源工程已有的动画、Spine 和特效资源迁入后修改，不从零手写补间。
+
 ### Fantasy Unity 项目边界
 
 - Fantasy 客户端框架位于 `Assets/Scripts/HotFix/Fantasy-Next.Unity`，是上游包的热更源码副本。本地适配限于收发日志和客户端推送订阅；升级时按 `GameLogic/DataCenter/ReadMe.md` 合并带 `DGame 本地改动` 标记的代码。
