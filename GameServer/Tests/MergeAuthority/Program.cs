@@ -21,7 +21,7 @@ var userName = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_USER")
 var password = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_PASSWORD")
     ?? throw new InvalidOperationException("缺少隔离测试密码");
 var version = replay.Version.PlayVersion;
-var configuration = new MergeConfiguration(replay.Version.ConfigurationVersion, replay.Version.Ingredient, replay.Version.Result);
+var configuration = new MergeConfiguration(replay.Version.ConfigurationVersion, replay.MergeResults);
 Require(replay.FirstDifference == null, "Headless 固定用例报告无差异");
 
 Client.Run(async () =>
@@ -52,7 +52,7 @@ Client.Run(async () =>
     var account = (A2C_LoginResponse)loginResponse!;
     await LoginGate(gate, account);
 
-    MergeItem[] finalBoard = [MergeItem.Empty, MergeItem.B, MergeItem.Empty, MergeItem.B];
+    var finalBoard = replay.Steps[2].Board;
     if (!exercise)
     {
         using var reloaded = await Open(gate, version);
@@ -67,6 +67,7 @@ Client.Run(async () =>
 
     var first = replay.Input.Operations[0];
     var second = replay.Input.Operations[1];
+    var next = replay.Input.Operations[2];
     using (var command = await Submit(gate, "merge-old", "", 1, first))
         Require(command.Status == MergePlayStatus.VersionMismatch && command.PlayVersion == version &&
             command.Snapshot == null, "错误版本的首条指令被拦截");
@@ -96,12 +97,12 @@ Client.Run(async () =>
     using (var confirmed = await Submit(gate, version, branch, 2, second))
         Require(ConfirmationMatches(confirmed, replay, 2), "补齐后第二条指令拒绝，棋盘和零事件与 Headless 一致");
 
-    using (var late = await Submit(gate, version, branch, 1, new Operation(first.LogicalTick, 2, 3)))
+    using (var late = await Submit(gate, version, branch, 1, next))
         Require(ConfirmationMatches(late, replay, 1), "迟到重发返回原确认，其他操作参数无法改写该序号");
 
     using (var batch = await SubmitBatch(gate, version, branch, first, second))
         Require(batch.Status == MergePlayStatus.Success && batch.Sequence == 2 && batch.ExpectedSequence == 3 &&
-            batch.Rejections.SequenceEqual(replay.Steps.Select(step => (int)step.Rejection)) &&
+            batch.Rejections.SequenceEqual(replay.Steps.Take(2).Select(step => (int)step.Rejection)) &&
             batch.Events.Count == 1 && Matches(batch.Events[0], replay.Steps[0].Events[0]) &&
             BoardMatches(batch.Snapshot, replay.Input, replay.Steps[1].Board, 2),
             "重发整批返回每条原确认、唯一事件和最终快照");
@@ -113,7 +114,6 @@ Client.Run(async () =>
     Require(secondRecovery.Status == MergePlayStatus.Success && secondRecovery.Branch == firstRecovery.Branch &&
         BoardMatches(secondRecovery.Snapshot, replay.Input, replay.Steps[1].Board, 2), "丢弃恢复回包后可用同一旧分支重新下载");
 
-    var next = new Operation(102, 2, 3);
     using (var late = await Submit(gate, version, branch, 3, next))
         Require(late.Status == MergePlayStatus.BranchClosed, "旧分支迟到指令无法改写存档");
 
@@ -122,10 +122,7 @@ Client.Run(async () =>
     using var nextConfirmation = await nextCommand;
     using var nextRetry = await concurrentRetry;
     foreach (var confirmation in new[] { nextConfirmation, nextRetry })
-        Require(confirmation.Status == MergePlayStatus.Success && confirmation.Sequence == 3 &&
-            confirmation.Rejection == (int)MergeRejection.None && confirmation.Events.Count == 1 &&
-            Matches(confirmation.Events[0], new ReplayEvent(102, 2, 3, MergeItem.B)) &&
-            BoardMatches(confirmation.Snapshot, replay.Input, finalBoard, 3), "新分支从序号 3 继续，并发重发得到同一份确认");
+        Require(ConfirmationMatches(confirmation, replay, 3), "新分支从序号 3 继续，并发重发得到与 Headless 一致的同一份确认");
 
     var reconnected = await Session.Connect(args[1], NetworkProtocolType.KCP);
     await LoginGate(reconnected, account);
@@ -209,11 +206,11 @@ bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, i
         BoardMatches(confirmation.Snapshot, replay.Input, step.Board, sequence);
 }
 
-bool BoardMatches(CSMergeSnapshot? snapshot, ReplayInput input, MergeItem[] cells, long sequence)
+bool BoardMatches(CSMergeSnapshot? snapshot, ReplayInput input, int[] cells, long sequence)
 {
     if (snapshot == null || snapshot.Width != input.Width || snapshot.Height != input.Height ||
         snapshot.Seed != input.Seed || snapshot.ConfirmedSequence != sequence ||
-        !snapshot.Cells.SequenceEqual(cells.Select(item => (int)item)))
+        !snapshot.Cells.SequenceEqual(cells))
         return false;
 
     var game = new MergeGame(configuration, input.Width, input.Height, cells, input.Seed);
@@ -222,7 +219,7 @@ bool BoardMatches(CSMergeSnapshot? snapshot, ReplayInput input, MergeItem[] cell
 
 static bool Matches(CSMergeEvent actual, ReplayEvent expected)
     => actual.LogicalTick == expected.LogicalTick && actual.Source == expected.Source &&
-        actual.Target == expected.Target && actual.Item == (int)expected.Item;
+        actual.Target == expected.Target && actual.Item == expected.Item;
 
 static void Require(bool condition, string check)
 {
@@ -231,11 +228,12 @@ static void Require(bool condition, string check)
     Console.WriteLine($"PASS {check}");
 }
 
-sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayStep[] Steps, string? FirstDifference);
-sealed record ReplayVersion(string PlayVersion, string ConfigurationVersion, MergeItem Ingredient, MergeItem Result);
-sealed record ReplayInput(int Width, int Height, int Seed, MergeItem[] InitialBoard, Operation[] Operations);
-sealed record ReplayStep(MergeRejection Rejection, MergeItem[] Board, ReplayEvent[] Events);
-sealed record ReplayEvent(long LogicalTick, int Source, int Target, MergeItem Item);
+sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayStep[] Steps, Dictionary<int, int> MergeResults,
+    string? FirstDifference);
+sealed record ReplayVersion(string PlayVersion, string ConfigurationVersion);
+sealed record ReplayInput(int Width, int Height, int Seed, int[] InitialBoard, Operation[] Operations);
+sealed record ReplayStep(MergeRejection Rejection, int[] Board, ReplayEvent[] Events);
+sealed record ReplayEvent(long LogicalTick, int Source, int Target, int Item);
 readonly record struct Operation(long LogicalTick, int Source, int Target);
 
 [Message]

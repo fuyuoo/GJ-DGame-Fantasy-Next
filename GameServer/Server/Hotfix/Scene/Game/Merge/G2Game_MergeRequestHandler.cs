@@ -164,7 +164,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             LogicalTick = item.LogicalTick,
             Source = item.Command.Source,
             Target = item.Command.Target,
-            Item = (int)item.Item
+            Item = item.Item
         });
         var rejection = game.Submit(new MergeCommand(source, target), Sample.LogicalTickForSequence(sequence));
         var confirmation = new MergeCommandReceipt
@@ -185,9 +185,9 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         => save.AuthorityInstance == AuthorityInstance && save.SessionPeerId == request.SessionPeerId;
 
     private static MergeGame ReadGame(MergeSaveData save, int[] cells)
-        => new(Sample.Configuration, save.Width, save.Height, Array.ConvertAll(cells, item => (MergeItem)item), save.Seed);
+        => new(Sample.Configuration, save.Width, save.Height, cells, save.Seed);
 
-    private static int[] ReadCells(MergeGame game) => game.Board.Cells.Select(item => (int)item).ToArray();
+    private static int[] ReadCells(MergeGame game) => game.Board.Cells.ToArray();
 
     private static InnerMergeSnapshot Snapshot(MergeGame game, long sequence)
     {

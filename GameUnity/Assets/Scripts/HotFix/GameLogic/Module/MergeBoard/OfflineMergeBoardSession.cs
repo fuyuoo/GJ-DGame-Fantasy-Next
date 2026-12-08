@@ -41,7 +41,7 @@ namespace GameLogic
                         !long.TryParse(rows[1], NumberStyles.None, CultureInfo.InvariantCulture, out long tick) ||
                         tick < m_sample.FirstLogicalTick)
                         throw new InvalidDataException("GM 存档版本或内容无效");
-                    var cells = rows.Skip(2).Select(value => (MergeItem)int.Parse(value,
+                    var cells = rows.Skip(2).Select(value => int.Parse(value,
                         NumberStyles.None, CultureInfo.InvariantCulture)).ToArray();
                     SetBoard(new MergeGame(m_sample.Configuration, m_sample.Width, m_sample.Height, cells, m_sample.Seed), tick);
                 }
@@ -69,7 +69,7 @@ namespace GameLogic
                 try
                 {
                     File.WriteAllLines(temporary, new[] { m_sample.PlayVersion, m_nextTick.ToString(CultureInfo.InvariantCulture) }
-                        .Concat(Board.Cells.Select(cell => ((int)cell).ToString(CultureInfo.InvariantCulture))));
+                        .Concat(Board.Cells.Select(cell => cell.ToString(CultureInfo.InvariantCulture))));
                     if (File.Exists(m_path))
                         File.Replace(temporary, m_path, null);
                     else

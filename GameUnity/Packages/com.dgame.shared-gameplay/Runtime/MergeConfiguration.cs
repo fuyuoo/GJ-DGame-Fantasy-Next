@@ -1,25 +1,26 @@
 using System;
+using System.Collections.Generic;
 
 namespace DGame.SharedGameplay
 {
     public sealed class MergeConfiguration
     {
-        public string Version { get; }
-        public MergeItem Ingredient { get; }
-        public MergeItem Result { get; }
+        private readonly IReadOnlyDictionary<int, int> _mergeResults;
 
-        public MergeConfiguration(string version, MergeItem ingredient, MergeItem result)
+        public string Version { get; }
+
+        /// <param name="mergeResults">每个棋子 ID 对应两个同 ID 棋子合成的结果，0 为链顶。</param>
+        public MergeConfiguration(string version, IReadOnlyDictionary<int, int> mergeResults)
         {
             if (string.IsNullOrWhiteSpace(version))
                 throw new ArgumentException("A configuration version is required.", nameof(version));
-            if (ingredient <= MergeItem.Empty || ingredient > MergeItem.B)
-                throw new ArgumentOutOfRangeException(nameof(ingredient));
-            if (result <= MergeItem.Empty || result > MergeItem.B)
-                throw new ArgumentOutOfRangeException(nameof(result));
 
             Version = version;
-            Ingredient = ingredient;
-            Result = result;
+            _mergeResults = mergeResults ?? throw new ArgumentNullException(nameof(mergeResults));
         }
+
+        public bool IsPiece(int pieceId) => _mergeResults.ContainsKey(pieceId);
+
+        public int MergeResultOf(int pieceId) => _mergeResults.TryGetValue(pieceId, out int result) ? result : 0;
     }
 }

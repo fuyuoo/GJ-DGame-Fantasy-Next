@@ -54,20 +54,24 @@ public sealed class OfflineMergeBoardTests
             Assert.That(hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(gm.transform), Is.True,
                 $"GM 按钮不可交互：{string.Join(", ", hits.ConvertAll(hit => hit.gameObject.name))}");
             yield return OpenGmBoard(gm);
-            AssertBoard("A", "A", "A", "A");
+            var initial = InitialBoard();
+            var merge = MergeablePairs(initial)[0];
+            var merged = After(initial, merge);
+            string mergeEvent = $"{TbMergeBoardConfig.DataList[0].FirstLogicalTick}:{merge.Source}->{merge.Target}:{merge.Result}";
+            AssertBoard(initial);
             Assert.That(GameClient.Instance.IsStatusEnter, Is.False);
             session = GameModule.OfflineMergeBoard;
-            Assert.That(session.Board.Cells, Is.EqualTo(new[] { MergeItem.A, MergeItem.A, MergeItem.A, MergeItem.A }));
+            Assert.That(session.Board.Cells, Is.EqualTo(initial));
             GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardItemMerged(OnItemMerged);
 
-            yield return Drag(0, 1);
-            AssertBoard("空", "B", "A", "A");
-            Assert.That(Find("MergeFeedback").GetComponent<Text>().text, Is.EqualTo("已合成 B"));
-            Assert.That(events, Is.EqualTo(new[] { "100:0->1:B" }));
+            yield return Drag(merge.Source, merge.Target);
+            AssertBoard(merged);
+            Assert.That(Find("MergeFeedback").GetComponent<Text>().text, Is.EqualTo($"已合成 {merge.Result}"));
+            Assert.That(events, Is.EqualTo(new[] { mergeEvent }));
 
-            yield return Drag(0, 1);
+            yield return Drag(merge.Source, merge.Target);
             Assert.That(Find("MergeFeedback").GetComponent<Text>().text, Is.EqualTo("源格是空的"));
-            AssertBoard("空", "B", "A", "A");
+            AssertBoard(merged);
 
             yield return Click(Find("SaveGMBoard"));
             Assert.That(File.Exists(slot), Is.True);
@@ -78,15 +82,15 @@ public sealed class OfflineMergeBoardTests
             yield return OpenGmBoard(gm);
             session = GameModule.OfflineMergeBoard;
             Assert.That(Find("GmMergeBoardUI"), Is.Not.SameAs(page));
-            AssertBoard("空", "B", "A", "A");
-            Assert.That(session.Board.Cells, Is.EqualTo(new[] { MergeItem.Empty, MergeItem.B, MergeItem.A, MergeItem.A }));
-            Assert.That(events, Is.EqualTo(new[] { "100:0->1:B" }));
+            AssertBoard(merged);
+            Assert.That(session.Board.Cells, Is.EqualTo(merged));
+            Assert.That(events, Is.EqualTo(new[] { mergeEvent }));
             Debug.Log($"[OfflineMergeReplay] Board={string.Join(",", session.Board.Cells)}; Events={string.Join(",", events)}");
             yield return Click(Find("ClearGMBoard"));
             Assert.That(File.Exists(slot), Is.True);
             yield return Click(Find("ClearGMBoard"));
             Assert.That(File.Exists(slot), Is.False);
-            AssertBoard("A", "A", "A", "A");
+            AssertBoard(initial);
             yield return Click(Find("CloseMergeBoard"));
         }
         finally
@@ -125,10 +129,55 @@ public sealed class OfflineMergeBoardTests
             ExecuteEvents.pointerClickHandler);
     }
 
-    internal static void AssertBoard(params string[] cells)
+    /// <summary>按初始棋盘表摆出的每格棋子 ID，下标为 Y × 宽 + X。</summary>
+    internal static int[] InitialBoard()
+    {
+        var board = TbMergeBoardConfig.DataList[0];
+        var cells = new int[board.Width * board.Height];
+        foreach (var cell in TbMergeInitialBoardConfig.DataList)
+            cells[cell.Y * board.Width + cell.X] = cell.PieceId;
+        return cells;
+    }
+
+    /// <summary>按下标顺序取互不重叠、棋子表里有合成结果的同 ID 棋子对。</summary>
+    internal static (int Source, int Target, int Result)[] MergeablePairs(int[] cells)
+    {
+        var used = new HashSet<int>();
+        var pairs = new List<(int, int, int)>();
+        for (int source = 0; source < cells.Length; source++)
+        {
+            int result = cells[source] == 0 ? 0 : TbMergePieceConfig.DataMap[cells[source]].MergeResultId;
+            int target = Array.FindIndex(cells, source + 1, piece => piece == cells[source]);
+            while (target >= 0 && used.Contains(target))
+                target = Array.FindIndex(cells, target + 1, piece => piece == cells[source]);
+            if (result == 0 || target < 0 || !used.Add(source))
+                continue;
+            used.Add(target);
+            pairs.Add((source, target, result));
+        }
+
+        Assert.That(pairs, Has.Count.GreaterThanOrEqualTo(2), "初始棋盘上至少有两对可合成的棋子");
+        return pairs.ToArray();
+    }
+
+    internal static int[] After(int[] cells, params (int Source, int Target, int Result)[] merges)
+    {
+        var board = (int[])cells.Clone();
+        foreach (var (source, target, result) in merges)
+        {
+            board[source] = 0;
+            board[target] = result;
+        }
+        return board;
+    }
+
+    /// <summary>界面每格显示棋子 ID，没有棋子显示“空”。</summary>
+    internal static void AssertBoard(int[] cells)
     {
         for (int i = 0; i < cells.Length; i++)
-            Assert.That(Find($"MergeCell{i}").GetComponentInChildren<Text>().text, Is.EqualTo(cells[i]));
+            Assert.That(Find($"MergeCell{i}").GetComponentInChildren<Text>().text,
+                Is.EqualTo(cells[i] == 0 ? "空" : cells[i].ToString()), $"MergeCell{i}");
+        Assert.That(GameObject.Find($"MergeCell{cells.Length}"), Is.Null, "棋盘格数");
     }
 
     internal static IEnumerator Click(GameObject target)

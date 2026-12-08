@@ -164,13 +164,20 @@ public sealed class OnlineMergeBoardTests
             Assert.That(ConfirmedSequence(), Is.Zero);
             yield return Click(Find("m_btnOnlineMerge"));
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "读取权威初始棋盘");
-            AssertBoard("A", "A", "A", "A");
+            var initial = InitialBoard();
+            var pairs = MergeablePairs(initial);
+            var (first, second) = (pairs[0], pairs[1]);
+            var merged = After(initial, first, second);
+            long firstTick = TbMergeBoardConfig.DataList[0].FirstLogicalTick;
+            var firstEvent = (firstTick, first.Source, first.Target, first.Result);
+            var secondEvent = (firstTick + 1, second.Source, second.Target, second.Result);
+            AssertBoard(initial);
 
             if (repeatLogin)
             {
                 Assert.That(redacted, Is.EquivalentTo(new[] { nameof(C2A_RegisterRequest), nameof(C2A_LoginRequest),
                     nameof(A2C_LoginResponse), nameof(C2G_LoginRequest) }));
-                yield return Drag(0, 1);
+                yield return Drag(first.Source, first.Target);
                 yield return WaitFor(() => releaseFirstConfirmation != null, "旧会话还有一条待确认指令");
                 var oldSession = OnlineSession();
                 var hasPending = oldSession.GetType().GetProperty("HasPending");
@@ -192,43 +199,44 @@ public sealed class OnlineMergeBoardTests
                 auth.Token = "expired-fixture-token";
                 GameClient.Instance.Disconnect();
                 Assert.That(Feedback(), Does.Contain("断网续玩"));
-                yield return Drag(0, 1);
-                yield return Drag(2, 3);
-                AssertBoard("空", "B", "空", "B");
+                yield return Drag(first.Source, first.Target);
+                yield return Drag(second.Source, second.Target);
+                AssertBoard(merged);
                 Assert.That(Feedback(), Does.Contain("待同步 2"));
                 Assert.That(batches, Is.Empty);
                 yield return WaitFor(() => recoveries == 1 && Feedback().Contains("恢复服务器进度失败"),
                     "拒绝摘要损坏的快照");
-                AssertBoard("空", "B", "空", "B");
+                AssertBoard(merged);
                 Assert.That(batches, Is.Empty);
                 yield return WaitFor(() => ConfirmedSequence() == 2, "自动重连并批量补发两条指令");
                 Assert.That(recoveries, Is.EqualTo(2));
                 Assert.That(authentications, Is.EqualTo(2), "过期凭证触发静默重新认证");
                 Assert.That(batches, Has.Count.EqualTo(1));
                 Assert.That(batches[0].Branch, Is.Not.EqualTo(previousBranch));
-                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, 0, 1), (2L, 2, 3) }));
-                Assert.That(confirmedEvents, Is.EqualTo(new[] { (100L, 0, 1, 2), (101L, 2, 3, 2) }));
+                Assert.That(batches[0].Commands, Is.EqualTo(new[]
+                    { (1L, first.Source, first.Target), (2L, second.Source, second.Target) }));
+                Assert.That(confirmedEvents, Is.EqualTo(new[] { firstEvent, secondEvent }));
             }
             else
             {
-                yield return Drag(0, 0);
+                yield return Drag(first.Source, first.Source);
                 Assert.That(batches, Is.Empty, "本地拒绝之外无待同步指令");
-                yield return Drag(0, 1);
+                yield return Drag(first.Source, first.Target);
                 yield return WaitFor(() => releaseFirstConfirmation != null, "暂扣首条服务器确认");
-                yield return Drag(2, 3);
-                AssertBoard("空", "B", "空", "B");
+                yield return Drag(second.Source, second.Target);
+                AssertBoard(merged);
                 Assert.That(ConfirmedSequence(), Is.Zero);
                 yield return WaitFor(() => Feedback().Contains("操作尚未确认"), "确认超时后可以重试");
                 yield return Click(Find("RetryMergeSync"));
                 yield return WaitFor(() => ConfirmedSequence() == 2, "原序号重试成功");
                 Assert.That(batches[1].Branch, Is.EqualTo(batches[0].Branch));
-                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, 0, 1) }));
-                Assert.That(batches[1].Commands, Is.EqualTo(new[] { (1L, 0, 1), (2L, 2, 3) }));
-                Assert.That(confirmedEvents, Is.EqualTo(new[] { (100L, 0, 1, 2), (100L, 0, 1, 2), (101L, 2, 3, 2) }));
+                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, first.Source, first.Target) }));
+                Assert.That(batches[1].Commands, Is.EqualTo(new[]
+                    { (1L, first.Source, first.Target), (2L, second.Source, second.Target) }));
+                Assert.That(confirmedEvents, Is.EqualTo(new[] { firstEvent, firstEvent, secondEvent }));
             }
-            AssertBoard("空", "B", "空", "B");
-            Assert.That(ReadSessionGame("m_confirmed").Board.Cells,
-                Is.EqualTo(new[] { MergeItem.Empty, MergeItem.B, MergeItem.Empty, MergeItem.B }));
+            AssertBoard(merged);
+            Assert.That(ReadSessionGame("m_confirmed").Board.Cells, Is.EqualTo(merged));
             Assert.That(Feedback(), Does.Not.Contain("待确认"));
         }
         finally

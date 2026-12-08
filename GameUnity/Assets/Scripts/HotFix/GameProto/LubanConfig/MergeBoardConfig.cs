@@ -24,7 +24,6 @@ public sealed partial class MergeBoardConfig : Luban.BeanBase
         Id = _buf.ReadInt();
         Width = _buf.ReadInt();
         Height = _buf.ReadInt();
-        {int __n0 = _buf.ReadSize(); InitialPieces = new int[__n0];for(var __index0 = 0 ; __index0 < __n0 ; __index0++) { int __e0;__e0 = _buf.ReadInt(); InitialPieces[__index0] = __e0;}}
         StateId = _buf.ReadString();
         Version = _buf.ReadString();
         Seed = _buf.ReadInt();
@@ -48,10 +47,6 @@ public sealed partial class MergeBoardConfig : Luban.BeanBase
     /// 行数
     /// </summary>
     public int Height;
-    /// <summary>
-    /// 初始棋子 ID，0 为空格
-    /// </summary>
-    public int[] InitialPieces;
     /// <summary>
     /// 初始状态标识
     /// </summary>
@@ -81,7 +76,6 @@ public sealed partial class MergeBoardConfig : Luban.BeanBase
         other.Id = Id;
         other.Width = Width;
         other.Height = Height;
-        other.InitialPieces = InitialPieces == null ? null : ((int[])InitialPieces.Clone());
         other.StateId = StateId;
         other.Version = Version;
         other.Seed = Seed;
@@ -116,7 +110,6 @@ public sealed partial class MergeBoardConfig : Luban.BeanBase
         + "Id:" + Id + ","
         + "Width:" + Width + ","
         + "Height:" + Height + ","
-        + "InitialPieces:" + Luban.StringUtil.CollectionToString(InitialPieces) + ","
         + "StateId:" + StateId + ","
         + "Version:" + Version + ","
         + "Seed:" + Seed + ","

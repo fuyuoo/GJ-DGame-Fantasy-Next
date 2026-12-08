@@ -1,0 +1,21 @@
+[
+  {
+    "StaminaMax": 100,
+    "StaminaRecoverSeconds": 120,
+    "EmitterStaminaCost": 1,
+    "InitialStamina": 100,
+    "InitialGold": 100,
+    "InitialDiamond": 100,
+    "BubbleExpirePieceId": 32,
+    "BubbleReleasePrices": [
+      0
+    ],
+    "SkipChargePrices": [
+      0
+    ],
+    "SkipChargeMinPrice": 1,
+    "BackpackInitialSlots": 8,
+    "BackpackMaxSlots": 32,
+    "CommandTimeToleranceSeconds": 10
+  }
+]

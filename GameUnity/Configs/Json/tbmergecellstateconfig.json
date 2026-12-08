@@ -1,0 +1,70 @@
+[
+  {
+    "State": 1,
+    "CanMove": false,
+    "CanMerge": false,
+    "CanTap": true,
+    "CanDrag": false,
+    "CanTarget": true,
+    "CanSubmitOrder": false
+  },
+  {
+    "State": 2,
+    "CanMove": true,
+    "CanMerge": true,
+    "CanTap": true,
+    "CanDrag": true,
+    "CanTarget": true,
+    "CanSubmitOrder": true
+  },
+  {
+    "State": 3,
+    "CanMove": true,
+    "CanMerge": false,
+    "CanTap": true,
+    "CanDrag": true,
+    "CanTarget": false,
+    "CanSubmitOrder": false,
+    "NextState": 2
+  },
+  {
+    "State": 4,
+    "CanMove": false,
+    "CanMerge": true,
+    "CanTap": true,
+    "CanDrag": false,
+    "CanTarget": true,
+    "CanSubmitOrder": false,
+    "NextState": 2
+  },
+  {
+    "State": 5,
+    "CanMove": false,
+    "CanMerge": false,
+    "CanTap": true,
+    "CanDrag": false,
+    "CanTarget": false,
+    "CanSubmitOrder": false,
+    "NextState": 4
+  },
+  {
+    "State": 6,
+    "CanMove": false,
+    "CanMerge": false,
+    "CanTap": true,
+    "CanDrag": false,
+    "CanTarget": false,
+    "CanSubmitOrder": false,
+    "NextState": 4
+  },
+  {
+    "State": 7,
+    "CanMove": false,
+    "CanMerge": false,
+    "CanTap": true,
+    "CanDrag": false,
+    "CanTarget": false,
+    "CanSubmitOrder": false,
+    "NextState": 4
+  }
+]

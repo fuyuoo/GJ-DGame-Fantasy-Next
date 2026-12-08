@@ -1,12 +1,5 @@
 namespace DGame.SharedGameplay
 {
-    public enum MergeItem
-    {
-        Empty = 0,
-        A = 1,
-        B = 2
-    }
-
     public enum MergeRejection
     {
         None = 0,
@@ -31,10 +24,11 @@ namespace DGame.SharedGameplay
     public readonly struct MergeCompleted
     {
         public MergeCommand Command { get; }
-        public MergeItem Item { get; }
+        /// <summary>合成得到的棋子 ID。</summary>
+        public int Item { get; }
         public long LogicalTick { get; }
 
-        internal MergeCompleted(MergeCommand command, MergeItem item, long logicalTick)
+        internal MergeCompleted(MergeCommand command, int item, long logicalTick)
         {
             Command = command;
             Item = item;

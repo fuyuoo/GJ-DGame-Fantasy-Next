@@ -39,7 +39,7 @@ namespace GameLogic
             for (int i = 0; i < labels.Length; i++)
             {
                 var item = board.Cells[i];
-                labels[i] = item == MergeItem.Empty ? "空" : item.ToString();
+                labels[i] = item == 0 ? "空" : item.ToString();
             }
 
             m_render(width: board?.Width ?? 0, height: board?.Height ?? 0, labels: labels,

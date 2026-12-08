@@ -303,13 +303,9 @@ namespace GameLogic
                 (long)snapshot.Width * snapshot.Height != snapshot.Cells.Count)
                 return false;
 
-            var cells = new MergeItem[snapshot.Cells.Count];
-            for (int i = 0; i < cells.Length; i++)
-            {
-                cells[i] = (MergeItem)snapshot.Cells[i];
-                if (cells[i] < MergeItem.Empty || cells[i] > MergeItem.B)
-                    return false;
-            }
+            var cells = snapshot.Cells.ToArray();
+            if (cells.Any(cell => cell != 0 && !m_sample.Configuration.IsPiece(cell)))
+                return false;
 
             game = new MergeGame(m_sample.Configuration, snapshot.Width, snapshot.Height, cells, snapshot.Seed);
             return game.ComputeStateDigest(snapshot.ConfirmedSequence) == snapshot.Digest;

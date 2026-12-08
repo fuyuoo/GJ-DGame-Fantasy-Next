@@ -1,0 +1,309 @@
+"""从来源工程导入二合第 1 批配置（spec #4「配置」节），重写 GameConfig/Datas/二合/ 下的数据表。
+
+用法（仓库根目录）：
+    python GameConfig/Tools/import_merge_batch1.py <来源工程>/Assets/GameResource/Tables
+
+只写源表，不导表；表、Bean、枚举的登记在 Datas/Defines/ 手工维护。导入后走
+`python .agents/scripts/workflow.py luban preview` → 审批 → `apply`。
+
+过滤、映射和修正规则
+- 棋子表（来源 ItemData）
+  - 导入：ItemType1=1 普通产品；ItemType1=2 且 ItemType2=1 手动发射器；ItemType1=8 且有链 ID 的
+    1–3 级前置物；ItemType1=4 资源棋子。其余（资源道具 1–4、宝箱、特殊物品、自动与一次性发射器、
+    策略工具）不导入。
+  - 合成结果取 MergeGroup 首项；结果未导入时置空，该棋子暂为链顶（803、1204）。
+  - 处置方式：SellPrice >0 出售并保留售价，=0 删除，-1 或空 不可处置。
+  - 子类型：发射器 1=手动；资源棋子 1 体力 / 2 金币 / 3 钻石；其余填 0。
+  - 资源收取值只取资源棋子的 ItemValue 数量；气泡释放价取 Cost。
+  - 合成后掉落取 AfterMergeDrop，`[0, 权重]` 补成 `0,权重,0`；掉落袋取 DropItemPoint（DropItem 不用）。
+  - 掉落袋、每层次数、层数、充能秒数、跳过系数、耗尽物只取发射器行（403 等前置物上的同名数据不导入）。
+  - 名称与说明：文本 ID = 50000000 + 来源 ItemTipsTitle / ItemTipsDescription；中文取 LanguageCN，
+    缺失取 Language，英文取 LanguageEN。
+- 格子状态表（来源 ItemStatus）：导入 7 行的移动、合成、点击、拖拽、作为目标开关和下一状态；
+  普通格的交付订单开关修正为可交付；CanMatchOrder、CanUnlockMask_Level 不导入。
+- 初始棋盘表（来源 FirstBoard）：63 格全部导入；解锁天数只保留经营日遮罩格；奖励 `[ID, 图标, 数量, _]`
+  的 ID 1/2/3 映射为体力/金币/钻石，4（经验）不导入，其余 ID 视为棋子。
+- 背包扩容表（来源 ItemBackpackExpandConfig）：24 行全部导入，键为扩容后的格数。
+- GameConfig 杂项表：数值来自 spec #4，不取来源 GameConfig 旧模板。
+"""
+import struct
+import sys
+from pathlib import Path
+
+import openpyxl
+
+OUT = Path(__file__).resolve().parents[1] / "Datas" / "二合"
+TEXT_ID_BASE = 50000000
+KINDS = {1: "普通产品", 2: "发射器", 8: "前置物", 4: "资源棋子"}
+STATES = {1: "空格", 2: "普通格", 3: "气泡格", 4: "半遮罩格", 5: "经营日遮罩", 6: "普通遮罩", 7: "奖励遮罩"}
+RESOURCES = {1: "体力", 2: "金币", 3: "钻石"}
+DAY_MASK, NORMAL = 5, 2
+
+
+class Reader:
+    def __init__(self, path):
+        self.data = bytes(value ^ 0x9E for value in path.read_bytes())
+        self.at = 0
+
+    def take(self, fmt):
+        value = struct.unpack_from("<" + fmt, self.data, self.at)[0]
+        self.at += struct.calcsize(fmt)
+        return value
+
+    def i32(self):
+        return self.take("i")
+
+    def flag(self):
+        return self.take("B") != 0
+
+    def text(self):
+        size = shift = 0
+        while True:
+            byte = self.take("B")
+            size |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                break
+        value = self.data[self.at:self.at + size].decode("utf8")
+        self.at += size
+        return value
+
+    def ints(self):
+        return [self.i32() for _ in range(self.take("h"))]
+
+    def rows(self, read):
+        result = [read(self) for _ in range(self.i32())]
+        assert self.at == len(self.data), "来源表结构与读取顺序不一致"
+        return result
+
+
+def read_item(r):
+    row = {"ID": r.i32(), "Name": r.text(), "ResourceId": r.i32()}
+    for name in ("ItemType1", "ItemType2", "ItemType3", "ItemLevel", "ItemTypeID", "Rarity"):
+        row[name] = r.i32()
+    row["ItemValue"] = [r.ints() for _ in range(r.take("h"))]
+    row["Cost"] = r.i32()
+    row["MergeGroup"] = [r.ints() for _ in range(r.take("h"))]
+    row["SellPrice"] = r.i32()
+    for name in ("AfterMergeDrop", "DropItem", "DropItemPoint"):
+        row[name] = [r.ints() for _ in range(r.take("h"))]
+    for name in ("NumberDropPerStack", "MaxStack", "StackRecharge", "SpeedUpCost", "DropItemLastID", "BagType",
+                 "BagTypeBackup"):
+        row[name] = r.i32()
+    row["Toplevel"] = r.flag()
+    for name in ("BackpackUnlockLevel", "ItemInfo", "OriginItemTypeIDId", "ItemTipsTitle", "ItemTipsDescription",
+                 "LimitedTime"):
+        row[name] = r.i32()
+    row["VideoPath"] = r.text()
+    row["AchievementCategoryId"] = r.i32()
+    row["AchievementReward"] = r.ints()
+    row["AchievementSeriesReward"] = r.ints()
+    row["EnergyValue"] = r.i32()
+    row["SeriesName"] = r.i32()
+    return row
+
+
+def read_status(r):
+    row = {"ID": r.i32(), "CanMove": r.i32() != 0}
+    for name in ("CanMerge", "CanTap", "CanDrag", "CanTarget", "CanUnlockMask_Level", "CanMatchOrder",
+                 "CanSubmitOrder"):
+        row[name] = r.flag()
+    row["NextStatus"] = r.i32()
+    return row
+
+
+def read_board(r):
+    return {"ID": r.i32(), "Item_Id": r.i32(), "Type": r.i32(), "Mask_UnlockLevel": r.i32(),
+            "Rewards": r.ints(), "PositionXY": r.ints()}
+
+
+def read_language(r):
+    return r.i32(), r.text()
+
+
+def write(name, sheet, header, rows):
+    book = openpyxl.Workbook()
+    page = book.active
+    page.title = sheet
+    for index, tag in enumerate(("##var", "##type", "##group", "##")):
+        page.append([tag, *(column[index] for column in header)])
+    for row in rows:
+        page.append([None, *row])
+    book.save(OUT / name)
+    return len(rows)
+
+
+def write_text(rows):
+    """文本表的 Content 横跨 7 个语言列，表头合并方式与 通用/文本配置表.xlsx 一致。"""
+    book = openpyxl.Workbook()
+    page = book.active
+    page.title = "棋子文本"
+    page.append(["##var", "ID", "ArgNum", "##备注", "Content"])
+    page.append(["##type", "int", "int", None, "array,string"])
+    page.append(["##group"])
+    page.append(["##", "文本ID", "参数数量", None, "内容是 string 数组类型，数组索引对应 LocalizationType 枚举"])
+    page.append(["##", None, None, "棋子文本ID是5开头：50000000 + 来源文本 ID", "中国", "欧美"])
+    for line in range(1, 5):
+        page.merge_cells(start_row=line, start_column=5, end_row=line, end_column=11)
+    for text_id, note, chinese, english in rows:
+        page.append([None, text_id, None, note, chinese, english])
+    book.save(OUT / "棋子文本表.xlsx")
+    return len(rows)
+
+
+def write_game_config():
+    fields = [
+        ("StaminaMax", "int#range=[1,]", 100, "体力上限"),
+        ("StaminaRecoverSeconds", "int#range=[1,]", 120, "体力恢复 1 点的间隔（秒）"),
+        ("EmitterStaminaCost", "int#range=[0,]", 1, "手动发射器每次产出消耗的体力"),
+        ("InitialStamina", "int#range=[0,]", 100, "开局体力"),
+        ("InitialGold", "int#range=[0,]", 100, "开局金币"),
+        ("InitialDiamond", "int#range=[0,]", 100, "开局钻石"),
+        ("BubbleExpirePieceId", "int#ref=TbMergePieceConfig", 32, "气泡到期或戳破后变成的棋子"),
+        ("BubbleReleasePrices", "(array#sep=;),int", 0, "前 N 次释放气泡的钻石价格序列，用完后取棋子的气泡释放价"),
+        ("SkipChargePrices", "(array#sep=;),int", 0, "前 N 次跳过充能的钻石价格序列，用完后按剩余时间计算"),
+        ("SkipChargeMinPrice", "int#range=[0,]", 1, "跳过充能按剩余时间计算时的最低钻石价"),
+        ("BackpackInitialSlots", "int#range=[0,]", 8, "普通背包初始格数"),
+        ("BackpackMaxSlots", "int#range=[0,]", 32, "普通背包格数上限"),
+        ("CommandTimeToleranceSeconds", "int#range=[0,]", 10, "指令逻辑时间允许超前服务器收到时间的秒数"),
+    ]
+    book = openpyxl.Workbook()
+    page = book.active
+    page.title = "GameConfig杂项配置表"
+    page.append(["##column#var", "##type", None, "##group", "##"])
+    page.append([None, None, "具体参数", None, "描述"])
+    for name, kind, value, comment in fields:
+        page.append([name, kind, value, None, comment])
+    book.save(OUT / "GameConfig杂项配置表.xlsx")
+    return len(fields)
+
+
+def main(source):
+    def load(name, read):
+        return Reader(source / f"{name}.bytes").rows(read)
+
+    items = load("ItemData", read_item)
+    chinese = dict(load("Language", read_language)) | dict(load("LanguageCN", read_language))
+    english = dict(load("LanguageEN", read_language))
+
+    def imported(item):
+        kind = item["ItemType1"]
+        return (kind in (1, 4) or (kind == 2 and item["ItemType2"] == 1)
+                or (kind == 8 and item["ItemTypeID"] >= 5 and item["ItemLevel"] <= 3))
+
+    pieces = [item for item in items if imported(item)]
+    ids = {item["ID"] for item in pieces}
+
+    def known(piece_id, where):
+        if piece_id not in ids:
+            raise SystemExit(f"{where} 引用了未导入的棋子 {piece_id}")
+        return piece_id
+
+    piece_rows, text_rows, cut = [], [], []
+    for item in pieces:
+        piece_id, kind = item["ID"], item["ItemType1"]
+        emitter, resource = kind == 2, kind == 4
+        result = item["MergeGroup"][0][1] if item["MergeGroup"] else 0
+        if result and result not in ids:
+            cut.append(f"{piece_id}→{result}")
+            result = 0
+        if resource and item["ItemValue"][0][0] != item["ItemType2"]:
+            raise SystemExit(f"资源棋子 {piece_id} 的 ItemValue 类型与 ItemType2 不一致")
+        price = item["SellPrice"]
+        drops = [(known(drop[0], f"棋子 {piece_id} 合成后掉落") if drop[0] else 0, drop[1],
+                  drop[2] if len(drop) > 2 else 0) for drop in item["AfterMergeDrop"]]
+        bag = [(known(entry[0], f"棋子 {piece_id} 掉落袋"), entry[1]) for entry in item["DropItemPoint"]] if emitter else []
+        depleted = item["DropItemLastID"] if emitter else 0
+        texts = [TEXT_ID_BASE + item[key] for key in ("ItemTipsTitle", "ItemTipsDescription")]
+        piece_rows.append([
+            piece_id, KINDS[kind], item["ItemType2"] if emitter or resource else 0, item["ItemLevel"],
+            item["ItemTypeID"], result or None, item["ItemValue"][0][1] if resource else 0, item["Cost"],
+            "出售" if price > 0 else "删除" if price == 0 else "不可处置", max(price, 0),
+            ";".join(",".join(map(str, drop)) for drop in drops) or None,
+            ";".join(",".join(map(str, entry)) for entry in bag) or None,
+            item["NumberDropPerStack"] if emitter else 0, item["MaxStack"] if emitter else 0,
+            item["StackRecharge"] if emitter else 0, item["SpeedUpCost"] if emitter else 0,
+            known(depleted, f"棋子 {piece_id} 耗尽物") if depleted else None, *texts])
+        for text_id, note in zip(texts, ("名称", "说明")):
+            source_id = text_id - TEXT_ID_BASE
+            text_rows.append((text_id, f"棋子 {piece_id} {note}", chinese[source_id], english[source_id]))
+    text_rows = sorted(set(text_rows))
+
+    statuses = load("ItemStatus", read_status)
+    state_rows = [[STATES[row["ID"]], row["CanMove"], row["CanMerge"], row["CanTap"], row["CanDrag"],
+                   row["CanTarget"], row["CanSubmitOrder"] or row["ID"] == NORMAL,
+                   STATES[row["NextStatus"]] if row["NextStatus"] else None] for row in statuses]
+
+    board_rows = []
+    for cell in load("FirstBoard", read_board):
+        reward = cell["Rewards"]
+        if reward and reward[0] == 4:
+            reward = []
+        if reward:
+            kind = RESOURCES.get(reward[0])
+            reward = f"{kind},0,{reward[2]}" if kind else f"棋子,{known(reward[0], '初始棋盘奖励')},{reward[2]}"
+        board_rows.append([cell["ID"], *cell["PositionXY"], known(cell["Item_Id"], f"初始棋盘 {cell['ID']}"),
+                           STATES[cell["Type"]], cell["Mask_UnlockLevel"] if cell["Type"] == DAY_MASK else 0,
+                           reward or None])
+
+    expand_rows = load("ItemBackpackExpandConfig", lambda r: [r.i32(), r.i32()])
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    piece = "int#ref=TbMergePieceConfig?"
+    counts = {
+        "GameConfig 杂项表（字段数）": write_game_config(),
+        "棋子表": write("棋子配置表.xlsx", "棋子配置表", [
+            ("Id", "int", None, "棋子 ID"),
+            ("Kind", "MergePieceKind", None, "类型"),
+            ("SubType", "int", None, "子类型：发射器 1=手动；资源棋子 1 体力 / 2 金币 / 3 钻石；其余 0"),
+            ("Level", "int#range=[1,]", None, "等级"),
+            ("ChainId", "int#range=[1,]", None, "链 ID"),
+            ("MergeResultId", piece, None, "两个本棋子合成的结果，空为链顶"),
+            ("ResourceValue", "int#range=[0,]", None, "资源收取值，只对资源棋子有效"),
+            ("BubbleReleasePrice", "int#range=[0,]", None, "气泡释放价（钻石）"),
+            ("Disposal", "MergeDisposal", None, "处置方式"),
+            ("SellPrice", "int#range=[0,]", None, "售价（金币），只在出售时有效"),
+            ("AfterMergeDrops", "(list#sep=;),MergeDropWeight", None,
+             "合成出本棋子后的掉落：棋子,权重,气泡秒数；棋子 0 为不掉落"),
+            ("DropBag", "(list#sep=;),MergeBagEntry", None, "掉落袋：棋子,数量"),
+            ("UsesPerLayer", "int#range=[0,]", None, "每层次数"),
+            ("Layers", "int#range=[0,]", None, "层数"),
+            ("ChargeSeconds", "int#range=[0,]", None, "每层充能秒数"),
+            ("SkipChargeFactor", "int#range=[0,]", None, "跳过充能系数（钻石 / 一个充能周期）"),
+            ("DepletedPieceId", piece, None, "次数耗尽后变成的棋子，空为保留"),
+            ("NameTextId", "int#ref=TbTextConfig", None, "名称文本 ID"),
+            ("DescTextId", "int#ref=TbTextConfig", None, "说明文本 ID"),
+        ], piece_rows),
+        "棋子文本": write_text(text_rows),
+        "格子状态表": write("格子状态配置表.xlsx", "格子状态配置表", [
+            ("State", "MergeCellState", None, "格子状态"),
+            ("CanMove", "bool", None, "其中的棋子可被移动或交换"),
+            ("CanMerge", "bool", None, "可参与合成"),
+            ("CanTap", "bool", None, "可点击"),
+            ("CanDrag", "bool", None, "可拖起"),
+            ("CanTarget", "bool", None, "可作为拖拽目标"),
+            ("CanSubmitOrder", "bool", None, "其中的棋子可交付订单"),
+            ("NextState", "MergeCellState?", None, "解开或转化后的状态，空为不转化"),
+        ], state_rows),
+        "初始棋盘表": write("初始棋盘配置表.xlsx", "初始棋盘配置表", [
+            ("Id", "int", None, "格子序号"),
+            ("X", "int#range=[0,]", None, "列，从 0 起"),
+            ("Y", "int#range=[0,]", None, "行，从 0 起"),
+            ("PieceId", piece, None, "初始棋子，空为没有棋子"),
+            ("State", "MergeCellState", None, "初始状态"),
+            ("UnlockDay", "int#range=[0,]", None, "经营日遮罩解开的经营日，其余状态填 0"),
+            ("Rewards", "(list#sep=;),MergeReward", None, "奖励遮罩解开时的奖励：类型,棋子 ID,数量"),
+        ], board_rows),
+        "背包扩容表": write("背包扩容配置表.xlsx", "背包扩容配置表", [
+            ("Slots", "int", None, "扩容后的格数"),
+            ("DiamondPrice", "int#range=[0,]", None, "扩到该格数的钻石价"),
+        ], expand_rows),
+    }
+    print(f"来源棋子 {len(items)} 行，过滤掉 {len(items) - len(pieces)} 行")
+    for name, count in counts.items():
+        print(f"{name}：{count} 行")
+    print("置空的合成结果：" + "、".join(cut))
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

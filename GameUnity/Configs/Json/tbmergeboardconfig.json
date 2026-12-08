@@ -1,16 +1,10 @@
 [
   {
     "Id": 1,
-    "Width": 2,
-    "Height": 2,
-    "InitialPieces": [
-      1,
-      1,
-      1,
-      1
-    ],
-    "StateId": "merge-sample-v1",
-    "Version": "c1",
+    "Width": 7,
+    "Height": 9,
+    "StateId": "merge-board-v1",
+    "Version": "c2",
     "Seed": 12345,
     "FirstLogicalTick": 100
   }

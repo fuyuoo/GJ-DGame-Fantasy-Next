@@ -614,5 +614,2213 @@
     "ID": 4005,
     "ArgNum": 0,
     "Content": []
+  },
+  {
+    "ID": 51100005,
+    "ArgNum": 0,
+    "Content": [
+      "1级钻石",
+      "Lv. 1 Diamonds"
+    ]
+  },
+  {
+    "ID": 51100006,
+    "ArgNum": 0,
+    "Content": [
+      "2级钻石",
+      "Lv. 2 Diamonds"
+    ]
+  },
+  {
+    "ID": 51100007,
+    "ArgNum": 0,
+    "Content": [
+      "3级钻石",
+      "Lv. 3 Diamonds"
+    ]
+  },
+  {
+    "ID": 51100008,
+    "ArgNum": 0,
+    "Content": [
+      "4级钻石",
+      "Lv. 4 Diamonds"
+    ]
+  },
+  {
+    "ID": 51100009,
+    "ArgNum": 0,
+    "Content": [
+      "5级钻石",
+      "Lv. 5 Diamonds"
+    ]
+  },
+  {
+    "ID": 51100011,
+    "ArgNum": 0,
+    "Content": [
+      "1级体力",
+      "Lv. 1 Energy"
+    ]
+  },
+  {
+    "ID": 51100012,
+    "ArgNum": 0,
+    "Content": [
+      "2级体力",
+      "Lv. 2 Energy"
+    ]
+  },
+  {
+    "ID": 51100013,
+    "ArgNum": 0,
+    "Content": [
+      "3级体力",
+      "Lv. 3 Energy"
+    ]
+  },
+  {
+    "ID": 51100014,
+    "ArgNum": 0,
+    "Content": [
+      "4级体力",
+      "Lv. 4 Energy"
+    ]
+  },
+  {
+    "ID": 51100015,
+    "ArgNum": 0,
+    "Content": [
+      "5级体力",
+      "Lv. 5 Energy"
+    ]
+  },
+  {
+    "ID": 51100017,
+    "ArgNum": 0,
+    "Content": [
+      "1级金币",
+      "Lv. 1 Coins"
+    ]
+  },
+  {
+    "ID": 51100018,
+    "ArgNum": 0,
+    "Content": [
+      "2级金币",
+      "Lv. 2 Coins"
+    ]
+  },
+  {
+    "ID": 51100019,
+    "ArgNum": 0,
+    "Content": [
+      "3级金币",
+      "Lv. 3 Coins"
+    ]
+  },
+  {
+    "ID": 51100020,
+    "ArgNum": 0,
+    "Content": [
+      "4级金币",
+      "Lv. 4 Coins"
+    ]
+  },
+  {
+    "ID": 51100021,
+    "ArgNum": 0,
+    "Content": [
+      "5级金币",
+      "Lv. 5 Coins"
+    ]
+  },
+  {
+    "ID": 51100026,
+    "ArgNum": 0,
+    "Content": [
+      "1级巧克力",
+      "Lv. 1 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100027,
+    "ArgNum": 0,
+    "Content": [
+      "2级巧克力",
+      "Lv. 2 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100028,
+    "ArgNum": 0,
+    "Content": [
+      "3级巧克力",
+      "Lv. 3 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100029,
+    "ArgNum": 0,
+    "Content": [
+      "4级巧克力",
+      "Lv. 4 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100030,
+    "ArgNum": 0,
+    "Content": [
+      "5级巧克力",
+      "Lv. 5 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100031,
+    "ArgNum": 0,
+    "Content": [
+      "6级巧克力",
+      "Lv. 6 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100032,
+    "ArgNum": 0,
+    "Content": [
+      "7级巧克力",
+      "Lv. 7 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100033,
+    "ArgNum": 0,
+    "Content": [
+      "8级巧克力",
+      "Lv. 8 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100034,
+    "ArgNum": 0,
+    "Content": [
+      "9级巧克力",
+      "Lv. 9 Chocolate"
+    ]
+  },
+  {
+    "ID": 51100035,
+    "ArgNum": 0,
+    "Content": [
+      "1级椰子树",
+      "Lv. 1 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100036,
+    "ArgNum": 0,
+    "Content": [
+      "2级椰子树",
+      "Lv. 2 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100037,
+    "ArgNum": 0,
+    "Content": [
+      "3级椰子树",
+      "Lv. 3 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100038,
+    "ArgNum": 0,
+    "Content": [
+      "4级椰子树",
+      "Lv. 4 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100039,
+    "ArgNum": 0,
+    "Content": [
+      "5级椰子树",
+      "Lv. 5 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100040,
+    "ArgNum": 0,
+    "Content": [
+      "6级椰子树",
+      "Lv. 6 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100041,
+    "ArgNum": 0,
+    "Content": [
+      "7级椰子树",
+      "Lv. 7 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100042,
+    "ArgNum": 0,
+    "Content": [
+      "8级椰子树",
+      "Lv. 8 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100043,
+    "ArgNum": 0,
+    "Content": [
+      "9级椰子树",
+      "Lv. 9 Coconut Tree"
+    ]
+  },
+  {
+    "ID": 51100044,
+    "ArgNum": 0,
+    "Content": [
+      "1级果汁",
+      "Lv. 1 Juice"
+    ]
+  },
+  {
+    "ID": 51100045,
+    "ArgNum": 0,
+    "Content": [
+      "2级果汁",
+      "Lv. 2 Juice"
+    ]
+  },
+  {
+    "ID": 51100046,
+    "ArgNum": 0,
+    "Content": [
+      "3级果汁",
+      "Lv. 3 Juice"
+    ]
+  },
+  {
+    "ID": 51100047,
+    "ArgNum": 0,
+    "Content": [
+      "4级果汁",
+      "Lv. 4 Juice"
+    ]
+  },
+  {
+    "ID": 51100048,
+    "ArgNum": 0,
+    "Content": [
+      "5级果汁",
+      "Lv. 5 Juice"
+    ]
+  },
+  {
+    "ID": 51100049,
+    "ArgNum": 0,
+    "Content": [
+      "6级果汁",
+      "Lv. 6 Juice"
+    ]
+  },
+  {
+    "ID": 51100050,
+    "ArgNum": 0,
+    "Content": [
+      "7级果汁",
+      "Lv. 7 Juice"
+    ]
+  },
+  {
+    "ID": 51100051,
+    "ArgNum": 0,
+    "Content": [
+      "8级果汁",
+      "Lv. 8 Juice"
+    ]
+  },
+  {
+    "ID": 51100052,
+    "ArgNum": 0,
+    "Content": [
+      "9级果汁",
+      "Lv. 9 Juice"
+    ]
+  },
+  {
+    "ID": 51100053,
+    "ArgNum": 0,
+    "Content": [
+      "10级果汁",
+      "Lv. 10 Juice"
+    ]
+  },
+  {
+    "ID": 51100054,
+    "ArgNum": 0,
+    "Content": [
+      "11级果汁",
+      "Lv. 11 Juice"
+    ]
+  },
+  {
+    "ID": 51100055,
+    "ArgNum": 0,
+    "Content": [
+      "12级果汁",
+      "Lv. 12 Juice"
+    ]
+  },
+  {
+    "ID": 51100056,
+    "ArgNum": 0,
+    "Content": [
+      "13级果汁",
+      "Lv. 13 Juice"
+    ]
+  },
+  {
+    "ID": 51100057,
+    "ArgNum": 0,
+    "Content": [
+      "14级果汁",
+      "Lv. 14 Juice"
+    ]
+  },
+  {
+    "ID": 51100058,
+    "ArgNum": 0,
+    "Content": [
+      "15级果汁",
+      "Lv. 15 Juice"
+    ]
+  },
+  {
+    "ID": 51100059,
+    "ArgNum": 0,
+    "Content": [
+      "1级食品摊",
+      "Lv. 1 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100060,
+    "ArgNum": 0,
+    "Content": [
+      "2级食品摊",
+      "Lv. 2 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100061,
+    "ArgNum": 0,
+    "Content": [
+      "3级食品摊",
+      "Lv. 3 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100062,
+    "ArgNum": 0,
+    "Content": [
+      "4级食品摊",
+      "Lv. 4 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100063,
+    "ArgNum": 0,
+    "Content": [
+      "5级食品摊",
+      "Lv. 5 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100064,
+    "ArgNum": 0,
+    "Content": [
+      "6级食品摊",
+      "Lv. 6 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100065,
+    "ArgNum": 0,
+    "Content": [
+      "7级食品摊",
+      "Lv. 7 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100066,
+    "ArgNum": 0,
+    "Content": [
+      "8级食品摊",
+      "Lv. 8 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100067,
+    "ArgNum": 0,
+    "Content": [
+      "9级食品摊",
+      "Lv. 9 Food Stall"
+    ]
+  },
+  {
+    "ID": 51100068,
+    "ArgNum": 0,
+    "Content": [
+      "1级冰淇淋",
+      "Lv. 1 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100069,
+    "ArgNum": 0,
+    "Content": [
+      "2级冰淇淋",
+      "Lv. 2 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100070,
+    "ArgNum": 0,
+    "Content": [
+      "3级冰淇淋",
+      "Lv. 3 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100071,
+    "ArgNum": 0,
+    "Content": [
+      "4级冰淇淋",
+      "Lv. 4 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100072,
+    "ArgNum": 0,
+    "Content": [
+      "5级冰淇淋",
+      "Lv. 5 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100073,
+    "ArgNum": 0,
+    "Content": [
+      "6级冰淇淋",
+      "Lv. 6 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100074,
+    "ArgNum": 0,
+    "Content": [
+      "7级冰淇淋",
+      "Lv. 7 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100075,
+    "ArgNum": 0,
+    "Content": [
+      "8级冰淇淋",
+      "Lv. 8 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100076,
+    "ArgNum": 0,
+    "Content": [
+      "9级冰淇淋",
+      "Lv. 9 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100077,
+    "ArgNum": 0,
+    "Content": [
+      "10级冰淇淋",
+      "Lv. 10 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100078,
+    "ArgNum": 0,
+    "Content": [
+      "11级冰淇淋",
+      "Lv. 11 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100079,
+    "ArgNum": 0,
+    "Content": [
+      "12级冰淇淋",
+      "Lv. 12 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100080,
+    "ArgNum": 0,
+    "Content": [
+      "13级冰淇淋",
+      "Lv. 13 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100081,
+    "ArgNum": 0,
+    "Content": [
+      "14级冰淇淋",
+      "Lv. 14 Ice Cream"
+    ]
+  },
+  {
+    "ID": 51100082,
+    "ArgNum": 0,
+    "Content": [
+      "1级冰淇淋车",
+      "Lv. 1 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100083,
+    "ArgNum": 0,
+    "Content": [
+      "2级冰淇淋车",
+      "Lv. 2 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100084,
+    "ArgNum": 0,
+    "Content": [
+      "3级冰淇淋车",
+      "Lv. 3 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100085,
+    "ArgNum": 0,
+    "Content": [
+      "4级冰淇淋车",
+      "Lv. 4 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100086,
+    "ArgNum": 0,
+    "Content": [
+      "5级冰淇淋车",
+      "Lv. 5 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100087,
+    "ArgNum": 0,
+    "Content": [
+      "6级冰淇淋车",
+      "Lv. 6 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100088,
+    "ArgNum": 0,
+    "Content": [
+      "7级冰淇淋车",
+      "Lv. 7 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100089,
+    "ArgNum": 0,
+    "Content": [
+      "8级冰淇淋车",
+      "Lv. 8 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100090,
+    "ArgNum": 0,
+    "Content": [
+      "9级冰淇淋车",
+      "Lv. 9 Ice Cream Truck"
+    ]
+  },
+  {
+    "ID": 51100091,
+    "ArgNum": 0,
+    "Content": [
+      "1级珠宝",
+      "Lv. 1 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100092,
+    "ArgNum": 0,
+    "Content": [
+      "2级珠宝",
+      "Lv. 2 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100093,
+    "ArgNum": 0,
+    "Content": [
+      "3级珠宝",
+      "Lv. 3 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100094,
+    "ArgNum": 0,
+    "Content": [
+      "4级珠宝",
+      "Lv. 4 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100095,
+    "ArgNum": 0,
+    "Content": [
+      "5级珠宝",
+      "Lv. 5 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100096,
+    "ArgNum": 0,
+    "Content": [
+      "6级珠宝",
+      "Lv. 6 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100097,
+    "ArgNum": 0,
+    "Content": [
+      "7级珠宝",
+      "Lv. 7 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100098,
+    "ArgNum": 0,
+    "Content": [
+      "8级珠宝",
+      "Lv. 8 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100099,
+    "ArgNum": 0,
+    "Content": [
+      "9级珠宝",
+      "Lv. 9 Jewelry"
+    ]
+  },
+  {
+    "ID": 51100100,
+    "ArgNum": 0,
+    "Content": [
+      "1级珠宝盒",
+      "Lv. 1 Jewelry Box"
+    ]
+  },
+  {
+    "ID": 51100101,
+    "ArgNum": 0,
+    "Content": [
+      "2级珠宝盒",
+      "Lv. 2 Jewelry Box"
+    ]
+  },
+  {
+    "ID": 51100102,
+    "ArgNum": 0,
+    "Content": [
+      "3级珠宝盒",
+      "Lv. 3 Jewelry Box"
+    ]
+  },
+  {
+    "ID": 51100110,
+    "ArgNum": 0,
+    "Content": [
+      "1级海鲜",
+      "Lv. 1 Seafood"
+    ]
+  },
+  {
+    "ID": 51100111,
+    "ArgNum": 0,
+    "Content": [
+      "2级海鲜",
+      "Lv. 2 Seafood"
+    ]
+  },
+  {
+    "ID": 51100112,
+    "ArgNum": 0,
+    "Content": [
+      "3级海鲜",
+      "Lv. 3 Seafood"
+    ]
+  },
+  {
+    "ID": 51100113,
+    "ArgNum": 0,
+    "Content": [
+      "4级海鲜",
+      "Lv. 4 Seafood"
+    ]
+  },
+  {
+    "ID": 51100114,
+    "ArgNum": 0,
+    "Content": [
+      "5级海鲜",
+      "Lv. 5 Seafood"
+    ]
+  },
+  {
+    "ID": 51100115,
+    "ArgNum": 0,
+    "Content": [
+      "1级游泳圈",
+      "Lv. 1 Swim Ring"
+    ]
+  },
+  {
+    "ID": 51100116,
+    "ArgNum": 0,
+    "Content": [
+      "2级游泳圈",
+      "Lv. 2 Swim Ring"
+    ]
+  },
+  {
+    "ID": 51100117,
+    "ArgNum": 0,
+    "Content": [
+      "3级游泳圈",
+      "Lv. 3 Swim Ring"
+    ]
+  },
+  {
+    "ID": 51100118,
+    "ArgNum": 0,
+    "Content": [
+      "4级游泳圈",
+      "Lv. 4 Swim Ring"
+    ]
+  },
+  {
+    "ID": 51100119,
+    "ArgNum": 0,
+    "Content": [
+      "5级游泳圈",
+      "Lv. 5 Swim Ring"
+    ]
+  },
+  {
+    "ID": 51100120,
+    "ArgNum": 0,
+    "Content": [
+      "1级餐桌",
+      "Lv. 1 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100121,
+    "ArgNum": 0,
+    "Content": [
+      "2级餐桌",
+      "Lv. 2 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100122,
+    "ArgNum": 0,
+    "Content": [
+      "3级餐桌",
+      "Lv. 3 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100123,
+    "ArgNum": 0,
+    "Content": [
+      "4级餐桌",
+      "Lv. 4 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100124,
+    "ArgNum": 0,
+    "Content": [
+      "5级餐桌",
+      "Lv. 5 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100125,
+    "ArgNum": 0,
+    "Content": [
+      "6级餐桌",
+      "Lv. 6 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100126,
+    "ArgNum": 0,
+    "Content": [
+      "7级餐桌",
+      "Lv. 7 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100127,
+    "ArgNum": 0,
+    "Content": [
+      "8级餐桌",
+      "Lv. 8 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100128,
+    "ArgNum": 0,
+    "Content": [
+      "9级餐桌",
+      "Lv. 9 Dining Table"
+    ]
+  },
+  {
+    "ID": 51100129,
+    "ArgNum": 0,
+    "Content": [
+      "1级餐盘",
+      "Lv. 1 Plate"
+    ]
+  },
+  {
+    "ID": 51100130,
+    "ArgNum": 0,
+    "Content": [
+      "2级餐盘",
+      "Lv. 2 Plate"
+    ]
+  },
+  {
+    "ID": 51100131,
+    "ArgNum": 0,
+    "Content": [
+      "3级餐盘",
+      "Lv. 3 Plate"
+    ]
+  },
+  {
+    "ID": 51100132,
+    "ArgNum": 0,
+    "Content": [
+      "4级餐盘",
+      "Lv. 4 Plate"
+    ]
+  },
+  {
+    "ID": 51100134,
+    "ArgNum": 0,
+    "Content": [
+      "1级西式晚餐",
+      "Lv. 1 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100135,
+    "ArgNum": 0,
+    "Content": [
+      "2级西式晚餐",
+      "Lv. 2 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100136,
+    "ArgNum": 0,
+    "Content": [
+      "3级西式晚餐",
+      "Lv. 3 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100137,
+    "ArgNum": 0,
+    "Content": [
+      "4级西式晚餐",
+      "Lv. 4 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100138,
+    "ArgNum": 0,
+    "Content": [
+      "5级西式晚餐",
+      "Lv. 5 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100139,
+    "ArgNum": 0,
+    "Content": [
+      "6级西式晚餐",
+      "Lv. 6 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100140,
+    "ArgNum": 0,
+    "Content": [
+      "7级西式晚餐",
+      "Lv. 7 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100141,
+    "ArgNum": 0,
+    "Content": [
+      "8级西式晚餐",
+      "Lv. 8 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100142,
+    "ArgNum": 0,
+    "Content": [
+      "9级西式晚餐",
+      "Lv. 9 Western Dinner"
+    ]
+  },
+  {
+    "ID": 51100143,
+    "ArgNum": 0,
+    "Content": [
+      "1级椰子",
+      "Lv. 1 Coconut"
+    ]
+  },
+  {
+    "ID": 51100144,
+    "ArgNum": 0,
+    "Content": [
+      "2级椰子",
+      "Lv. 2 Coconut"
+    ]
+  },
+  {
+    "ID": 51100145,
+    "ArgNum": 0,
+    "Content": [
+      "3级椰子",
+      "Lv. 3 Coconut"
+    ]
+  },
+  {
+    "ID": 51100146,
+    "ArgNum": 0,
+    "Content": [
+      "4级椰子",
+      "Lv. 4 Coconut"
+    ]
+  },
+  {
+    "ID": 51100147,
+    "ArgNum": 0,
+    "Content": [
+      "5级椰子",
+      "Lv. 5 Coconut"
+    ]
+  },
+  {
+    "ID": 51100148,
+    "ArgNum": 0,
+    "Content": [
+      "6级椰子",
+      "Lv. 6 Coconut"
+    ]
+  },
+  {
+    "ID": 51100149,
+    "ArgNum": 0,
+    "Content": [
+      "7级椰子",
+      "Lv. 7 Coconut"
+    ]
+  },
+  {
+    "ID": 51100150,
+    "ArgNum": 0,
+    "Content": [
+      "8级椰子",
+      "Lv. 8 Coconut"
+    ]
+  },
+  {
+    "ID": 51100151,
+    "ArgNum": 0,
+    "Content": [
+      "1级椰子工具",
+      "Lv. 1 Coconut Tool"
+    ]
+  },
+  {
+    "ID": 51100152,
+    "ArgNum": 0,
+    "Content": [
+      "2级椰子工具",
+      "Lv. 2 Coconut Tool"
+    ]
+  },
+  {
+    "ID": 51100153,
+    "ArgNum": 0,
+    "Content": [
+      "3级椰子工具",
+      "Lv. 3 Coconut Tool"
+    ]
+  },
+  {
+    "ID": 51100154,
+    "ArgNum": 0,
+    "Content": [
+      "4级椰子工具",
+      "Lv. 4 Coconut Tool"
+    ]
+  },
+  {
+    "ID": 51100155,
+    "ArgNum": 0,
+    "Content": [
+      "5级椰子工具",
+      "Lv. 5 Coconut Tool"
+    ]
+  },
+  {
+    "ID": 51100156,
+    "ArgNum": 0,
+    "Content": [
+      "6级椰子工具",
+      "Lv. 6 Coconut Tool"
+    ]
+  },
+  {
+    "ID": 51200006,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+1"
+    ]
+  },
+  {
+    "ID": 51200007,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+2"
+    ]
+  },
+  {
+    "ID": 51200008,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+4"
+    ]
+  },
+  {
+    "ID": 51200009,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+8"
+    ]
+  },
+  {
+    "ID": 51200010,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品，已达最高等级",
+      "Max Level! Tap to Collect+16"
+    ]
+  },
+  {
+    "ID": 51200011,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+2"
+    ]
+  },
+  {
+    "ID": 51200012,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+5"
+    ]
+  },
+  {
+    "ID": 51200013,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+15"
+    ]
+  },
+  {
+    "ID": 51200014,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+40"
+    ]
+  },
+  {
+    "ID": 51200015,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品，已达最高等级",
+      "Max Level! Tap to Collect+100"
+    ]
+  },
+  {
+    "ID": 51200018,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+1"
+    ]
+  },
+  {
+    "ID": 51200019,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+3"
+    ]
+  },
+  {
+    "ID": 51200020,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+7"
+    ]
+  },
+  {
+    "ID": 51200021,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品",
+      "Tap to Collect+15"
+    ]
+  },
+  {
+    "ID": 51200022,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个消耗品，已达最高等级",
+      "Max Level! Tap to Collect+32"
+    ]
+  },
+  {
+    "ID": 51200026,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200027,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200028,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200029,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200030,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200031,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200032,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200033,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200034,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200035,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200036,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200037,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200038,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200039,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200040,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200041,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200042,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200043,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200044,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200045,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200046,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200047,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200048,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200049,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200050,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200051,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200052,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200053,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200054,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200055,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200056,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200057,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200058,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200059,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200060,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200061,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200062,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200063,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200064,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200065,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200066,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200067,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200068,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200069,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200070,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200071,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200072,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200073,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200074,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200075,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200076,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200077,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200078,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200079,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200080,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200081,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200082,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200083,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200084,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200085,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200086,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200087,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200088,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200089,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200090,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200091,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200092,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200093,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200094,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200095,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200096,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200097,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200098,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200099,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200100,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200101,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200102,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200110,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200111,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200112,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200113,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200114,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200115,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200116,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200117,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200118,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200119,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200120,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200121,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200122,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200123,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200124,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200125,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200126,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200127,
+    "ArgNum": 0,
+    "Content": [
+      "这是一个发射器，可合并升级",
+      "This is a generator and can be merged to upgrade."
+    ]
+  },
+  {
+    "ID": 51200128,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200129,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200130,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200131,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200132,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200134,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200135,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200136,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200137,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200138,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200139,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200140,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200141,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200142,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200143,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200144,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200145,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200146,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200147,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200148,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200149,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200150,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200151,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200152,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200153,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200154,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200155,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200156,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
+    ]
   }
 ]
