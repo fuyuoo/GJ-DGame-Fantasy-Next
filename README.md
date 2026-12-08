@@ -171,8 +171,8 @@ sequenceDiagram
 **1. 克隆本项目。**
 
 ```bash
-git clone http://10.22.20.230:13000/fuyulin/DGame-Fantasy-Next.git
-cd DGame-Fantasy-Next
+git clone https://github.com/fuyuoo/GJ-DGame-Fantasy-Next.git
+cd GJ-DGame-Fantasy-Next
 ```
 
 **2. 五分钟跑到登录页。** 用 Unity Hub 和 [2022.3.62f3](GameUnity/ProjectSettings/ProjectVersion.txt) 打开 `GameUnity`，等待导入与编译。打开 [GameStart.unity](GameUnity/Assets/Scenes/GameStart/GameStart.unity)，在 `GameEntry/ResourceModuleDriver` 确认 `EditorSimulateMode`，再点 Play。
@@ -242,7 +242,7 @@ DGame-Fantasy-Next/
 
 先读 [AGENTS.md](AGENTS.md)；客户端看 [GameUnity/AGENTS.md](GameUnity/AGENTS.md)，服务端看 [GameServer/AGENTS.md](GameServer/AGENTS.md)。源码、配置与 Editor 分别走对应的共享技能。
 [AI 协作手册](Books/4-AI协作开发工作流.md) 说明 Codex、Claude Code 与 Gemini（Antigravity）的接入方式，涵盖 MCP、CLI、授权及 CI；[验证矩阵](.agents/README.md) 定义每种 profile 的证据。
-项目内已接入 [Matt Pocock 技能](.agents/skills/mattpocock) 和 [Gitea 工单流程](docs/agents/issue-tracker.md)。
+项目内已接入 [Matt Pocock 技能](.agents/skills/mattpocock) 和 [GitHub 工单流程](docs/agents/issue-tracker.md)。
 
 ```powershell
 python .agents/scripts/workflow.py doctor

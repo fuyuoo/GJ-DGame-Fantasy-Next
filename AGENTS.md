@@ -64,7 +64,7 @@ Matt Pocock 的 27 个项目技能位于 [.agents/skills/mattpocock](.agents/ski
 
 ### Issue tracker
 
-规格和工单使用当前仓库的 Gitea Issues。见 [工作项跟踪器](docs/agents/issue-tracker.md)。
+规格和工单使用当前仓库的 GitHub Issues。见 [工作项跟踪器](docs/agents/issue-tracker.md)。
 
 ### Triage labels
 
