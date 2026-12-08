@@ -4,8 +4,7 @@ namespace GameLogic
 {
     internal sealed class MergeBoardViewLogic
     {
-        public delegate void RenderBoard(int width, int height, string[] labels, string feedback,
-            bool canDrag, bool canRetry);
+        public delegate void RenderBoard(int width, int[] pieces, string feedback, bool canDrag, bool canRetry);
 
         private readonly IMergeBoardSession m_session;
         private readonly OnlineMergeBoardSession m_online;
@@ -35,15 +34,11 @@ namespace GameLogic
             };
 
             var board = m_session.Board;
-            var labels = new string[board?.Cells.Count ?? 0];
-            for (int i = 0; i < labels.Length; i++)
-            {
-                var item = board.Cells[i];
-                labels[i] = item == 0 ? "空" : item.ToString();
-            }
+            var pieces = new int[board?.Cells.Count ?? 0];
+            for (int i = 0; i < pieces.Length; i++)
+                pieces[i] = board.Cells[i];
 
-            m_render(width: board?.Width ?? 0, height: board?.Height ?? 0, labels: labels,
-                feedback: feedback, canDrag: m_online?.CanSubmit ?? true, canRetry: m_online?.CanRetry ?? false);
+            m_render(width: board?.Width ?? 0, pieces: pieces, feedback: feedback, canDrag: m_online?.CanSubmit ?? true, canRetry: m_online?.CanRetry ?? false);
         }
 
         public void Retry() => m_online?.Retry();

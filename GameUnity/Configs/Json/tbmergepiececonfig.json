@@ -18,7 +18,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100005,
-    "DescTextId": 51200006
+    "DescTextId": 51200006,
+    "Icon": "i_s_diamond1"
   },
   {
     "Id": 13,
@@ -39,7 +40,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100006,
-    "DescTextId": 51200007
+    "DescTextId": 51200007,
+    "Icon": "i_s_diamond2"
   },
   {
     "Id": 14,
@@ -60,7 +62,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100007,
-    "DescTextId": 51200008
+    "DescTextId": 51200008,
+    "Icon": "i_s_diamond3"
   },
   {
     "Id": 15,
@@ -81,7 +84,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100008,
-    "DescTextId": 51200009
+    "DescTextId": 51200009,
+    "Icon": "i_s_diamond4"
   },
   {
     "Id": 16,
@@ -102,7 +106,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100009,
-    "DescTextId": 51200010
+    "DescTextId": 51200010,
+    "Icon": "i_s_diamond5"
   },
   {
     "Id": 21,
@@ -123,7 +128,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100011,
-    "DescTextId": 51200011
+    "DescTextId": 51200011,
+    "Icon": "i_s_energy1"
   },
   {
     "Id": 22,
@@ -144,7 +150,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100012,
-    "DescTextId": 51200012
+    "DescTextId": 51200012,
+    "Icon": "i_s_energy2"
   },
   {
     "Id": 23,
@@ -165,7 +172,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100013,
-    "DescTextId": 51200013
+    "DescTextId": 51200013,
+    "Icon": "i_s_energy3"
   },
   {
     "Id": 24,
@@ -186,7 +194,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100014,
-    "DescTextId": 51200014
+    "DescTextId": 51200014,
+    "Icon": "i_s_energy4"
   },
   {
     "Id": 25,
@@ -207,7 +216,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100015,
-    "DescTextId": 51200015
+    "DescTextId": 51200015,
+    "Icon": "i_s_energy5"
   },
   {
     "Id": 32,
@@ -228,7 +238,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100017,
-    "DescTextId": 51200018
+    "DescTextId": 51200018,
+    "Icon": "i_s_coin1"
   },
   {
     "Id": 33,
@@ -249,7 +260,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100018,
-    "DescTextId": 51200019
+    "DescTextId": 51200019,
+    "Icon": "i_s_coin2"
   },
   {
     "Id": 34,
@@ -270,7 +282,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100019,
-    "DescTextId": 51200020
+    "DescTextId": 51200020,
+    "Icon": "i_s_coin3"
   },
   {
     "Id": 35,
@@ -291,7 +304,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100020,
-    "DescTextId": 51200021
+    "DescTextId": 51200021,
+    "Icon": "i_s_coin4"
   },
   {
     "Id": 36,
@@ -312,7 +326,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100021,
-    "DescTextId": 51200022
+    "DescTextId": 51200022,
+    "Icon": "i_s_coin5"
   },
   {
     "Id": 101,
@@ -333,7 +348,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100026,
-    "DescTextId": 51200026
+    "DescTextId": 51200026,
+    "Icon": "i_s_chocolate1"
   },
   {
     "Id": 102,
@@ -354,7 +370,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100027,
-    "DescTextId": 51200027
+    "DescTextId": 51200027,
+    "Icon": "i_s_chocolate2"
   },
   {
     "Id": 103,
@@ -375,7 +392,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100028,
-    "DescTextId": 51200028
+    "DescTextId": 51200028,
+    "Icon": "i_s_chocolate3"
   },
   {
     "Id": 104,
@@ -396,7 +414,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100029,
-    "DescTextId": 51200029
+    "DescTextId": 51200029,
+    "Icon": "i_s_chocolate4"
   },
   {
     "Id": 105,
@@ -417,7 +436,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100030,
-    "DescTextId": 51200030
+    "DescTextId": 51200030,
+    "Icon": "i_s_chocolate5"
   },
   {
     "Id": 106,
@@ -454,7 +474,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100031,
-    "DescTextId": 51200031
+    "DescTextId": 51200031,
+    "Icon": "i_s_chocolate6"
   },
   {
     "Id": 107,
@@ -491,7 +512,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100032,
-    "DescTextId": 51200032
+    "DescTextId": 51200032,
+    "Icon": "i_s_chocolate7"
   },
   {
     "Id": 108,
@@ -528,7 +550,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100033,
-    "DescTextId": 51200033
+    "DescTextId": 51200033,
+    "Icon": "i_s_chocolate8"
   },
   {
     "Id": 109,
@@ -549,7 +572,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100034,
-    "DescTextId": 51200034
+    "DescTextId": 51200034,
+    "Icon": "i_s_chocolate9"
   },
   {
     "Id": 201,
@@ -570,7 +594,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100035,
-    "DescTextId": 51200035
+    "DescTextId": 51200035,
+    "Icon": "i_s_coconuttree1"
   },
   {
     "Id": 202,
@@ -591,7 +616,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100036,
-    "DescTextId": 51200036
+    "DescTextId": 51200036,
+    "Icon": "i_s_coconuttree2"
   },
   {
     "Id": 203,
@@ -612,7 +638,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100037,
-    "DescTextId": 51200037
+    "DescTextId": 51200037,
+    "Icon": "i_s_coconuttree3"
   },
   {
     "Id": 204,
@@ -642,7 +669,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100038,
-    "DescTextId": 51200038
+    "DescTextId": 51200038,
+    "Icon": "i_s_coconuttree4"
   },
   {
     "Id": 205,
@@ -676,7 +704,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100039,
-    "DescTextId": 51200039
+    "DescTextId": 51200039,
+    "Icon": "i_s_coconuttree5"
   },
   {
     "Id": 206,
@@ -710,7 +739,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100040,
-    "DescTextId": 51200040
+    "DescTextId": 51200040,
+    "Icon": "i_s_coconuttree6"
   },
   {
     "Id": 207,
@@ -752,7 +782,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100041,
-    "DescTextId": 51200041
+    "DescTextId": 51200041,
+    "Icon": "i_s_coconuttree7"
   },
   {
     "Id": 208,
@@ -798,7 +829,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100042,
-    "DescTextId": 51200042
+    "DescTextId": 51200042,
+    "Icon": "i_s_coconuttree8"
   },
   {
     "Id": 209,
@@ -844,7 +876,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100043,
-    "DescTextId": 51200043
+    "DescTextId": 51200043,
+    "Icon": "i_s_coconuttree9"
   },
   {
     "Id": 301,
@@ -865,7 +898,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100044,
-    "DescTextId": 51200044
+    "DescTextId": 51200044,
+    "Icon": "i_s_drinks1"
   },
   {
     "Id": 302,
@@ -886,7 +920,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100045,
-    "DescTextId": 51200045
+    "DescTextId": 51200045,
+    "Icon": "i_s_drinks2"
   },
   {
     "Id": 303,
@@ -907,7 +942,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100046,
-    "DescTextId": 51200046
+    "DescTextId": 51200046,
+    "Icon": "i_s_drinks3"
   },
   {
     "Id": 304,
@@ -928,7 +964,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100047,
-    "DescTextId": 51200047
+    "DescTextId": 51200047,
+    "Icon": "i_s_drinks4"
   },
   {
     "Id": 305,
@@ -949,7 +986,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100048,
-    "DescTextId": 51200048
+    "DescTextId": 51200048,
+    "Icon": "i_s_drinks5"
   },
   {
     "Id": 306,
@@ -970,7 +1008,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100049,
-    "DescTextId": 51200049
+    "DescTextId": 51200049,
+    "Icon": "i_s_drinks6"
   },
   {
     "Id": 307,
@@ -991,7 +1030,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100050,
-    "DescTextId": 51200050
+    "DescTextId": 51200050,
+    "Icon": "i_s_drinks7"
   },
   {
     "Id": 308,
@@ -1028,7 +1068,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100051,
-    "DescTextId": 51200051
+    "DescTextId": 51200051,
+    "Icon": "i_s_drinks8"
   },
   {
     "Id": 309,
@@ -1065,7 +1106,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100052,
-    "DescTextId": 51200052
+    "DescTextId": 51200052,
+    "Icon": "i_s_drinks9"
   },
   {
     "Id": 310,
@@ -1102,7 +1144,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100053,
-    "DescTextId": 51200053
+    "DescTextId": 51200053,
+    "Icon": "i_s_drinks10"
   },
   {
     "Id": 311,
@@ -1139,7 +1182,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100054,
-    "DescTextId": 51200054
+    "DescTextId": 51200054,
+    "Icon": "i_s_drinks11"
   },
   {
     "Id": 312,
@@ -1176,7 +1220,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100055,
-    "DescTextId": 51200055
+    "DescTextId": 51200055,
+    "Icon": "i_s_drinks12"
   },
   {
     "Id": 313,
@@ -1213,7 +1258,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100056,
-    "DescTextId": 51200056
+    "DescTextId": 51200056,
+    "Icon": "i_s_drinks13"
   },
   {
     "Id": 314,
@@ -1250,7 +1296,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100057,
-    "DescTextId": 51200057
+    "DescTextId": 51200057,
+    "Icon": "i_s_drinks14"
   },
   {
     "Id": 315,
@@ -1271,7 +1318,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100058,
-    "DescTextId": 51200058
+    "DescTextId": 51200058,
+    "Icon": "i_s_drinks15"
   },
   {
     "Id": 401,
@@ -1292,7 +1340,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100059,
-    "DescTextId": 51200059
+    "DescTextId": 51200059,
+    "Icon": "i_s_foodstall1"
   },
   {
     "Id": 402,
@@ -1313,7 +1362,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100060,
-    "DescTextId": 51200060
+    "DescTextId": 51200060,
+    "Icon": "i_s_foodstall2"
   },
   {
     "Id": 403,
@@ -1334,7 +1384,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100061,
-    "DescTextId": 51200061
+    "DescTextId": 51200061,
+    "Icon": "i_s_foodstall3"
   },
   {
     "Id": 404,
@@ -1364,7 +1415,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100062,
-    "DescTextId": 51200062
+    "DescTextId": 51200062,
+    "Icon": "i_s_foodstall4"
   },
   {
     "Id": 405,
@@ -1402,7 +1454,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100063,
-    "DescTextId": 51200063
+    "DescTextId": 51200063,
+    "Icon": "i_s_foodstall5"
   },
   {
     "Id": 406,
@@ -1444,7 +1497,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100064,
-    "DescTextId": 51200064
+    "DescTextId": 51200064,
+    "Icon": "i_s_foodstall6"
   },
   {
     "Id": 407,
@@ -1486,7 +1540,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100065,
-    "DescTextId": 51200065
+    "DescTextId": 51200065,
+    "Icon": "i_s_foodstall7"
   },
   {
     "Id": 408,
@@ -1532,7 +1587,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100066,
-    "DescTextId": 51200066
+    "DescTextId": 51200066,
+    "Icon": "i_s_foodstall8"
   },
   {
     "Id": 409,
@@ -1582,7 +1638,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100067,
-    "DescTextId": 51200067
+    "DescTextId": 51200067,
+    "Icon": "i_s_foodstall9"
   },
   {
     "Id": 501,
@@ -1603,7 +1660,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100068,
-    "DescTextId": 51200068
+    "DescTextId": 51200068,
+    "Icon": "i_s_icecream1"
   },
   {
     "Id": 502,
@@ -1624,7 +1682,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100069,
-    "DescTextId": 51200069
+    "DescTextId": 51200069,
+    "Icon": "i_s_icecream2"
   },
   {
     "Id": 503,
@@ -1645,7 +1704,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100070,
-    "DescTextId": 51200070
+    "DescTextId": 51200070,
+    "Icon": "i_s_icecream3"
   },
   {
     "Id": 504,
@@ -1666,7 +1726,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100071,
-    "DescTextId": 51200071
+    "DescTextId": 51200071,
+    "Icon": "i_s_icecream4"
   },
   {
     "Id": 505,
@@ -1687,7 +1748,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100072,
-    "DescTextId": 51200072
+    "DescTextId": 51200072,
+    "Icon": "i_s_icecream5"
   },
   {
     "Id": 506,
@@ -1708,7 +1770,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100073,
-    "DescTextId": 51200073
+    "DescTextId": 51200073,
+    "Icon": "i_s_icecream6"
   },
   {
     "Id": 507,
@@ -1745,7 +1808,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100074,
-    "DescTextId": 51200074
+    "DescTextId": 51200074,
+    "Icon": "i_s_icecream7"
   },
   {
     "Id": 508,
@@ -1782,7 +1846,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100075,
-    "DescTextId": 51200075
+    "DescTextId": 51200075,
+    "Icon": "i_s_icecream8"
   },
   {
     "Id": 509,
@@ -1819,7 +1884,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100076,
-    "DescTextId": 51200076
+    "DescTextId": 51200076,
+    "Icon": "i_s_icecream9"
   },
   {
     "Id": 510,
@@ -1856,7 +1922,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100077,
-    "DescTextId": 51200077
+    "DescTextId": 51200077,
+    "Icon": "i_s_icecream10"
   },
   {
     "Id": 511,
@@ -1893,7 +1960,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100078,
-    "DescTextId": 51200078
+    "DescTextId": 51200078,
+    "Icon": "i_s_icecream11"
   },
   {
     "Id": 512,
@@ -1930,7 +1998,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100079,
-    "DescTextId": 51200079
+    "DescTextId": 51200079,
+    "Icon": "i_s_icecream12"
   },
   {
     "Id": 513,
@@ -1967,7 +2036,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100080,
-    "DescTextId": 51200080
+    "DescTextId": 51200080,
+    "Icon": "i_s_icecream13"
   },
   {
     "Id": 514,
@@ -1988,7 +2058,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100081,
-    "DescTextId": 51200081
+    "DescTextId": 51200081,
+    "Icon": "i_s_icecream14"
   },
   {
     "Id": 601,
@@ -2009,7 +2080,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100082,
-    "DescTextId": 51200082
+    "DescTextId": 51200082,
+    "Icon": "i_s_icecreamvan1"
   },
   {
     "Id": 602,
@@ -2030,7 +2102,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100083,
-    "DescTextId": 51200083
+    "DescTextId": 51200083,
+    "Icon": "i_s_icecreamvan2"
   },
   {
     "Id": 603,
@@ -2051,7 +2124,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100084,
-    "DescTextId": 51200084
+    "DescTextId": 51200084,
+    "Icon": "i_s_icecreamvan3"
   },
   {
     "Id": 604,
@@ -2089,7 +2163,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100085,
-    "DescTextId": 51200085
+    "DescTextId": 51200085,
+    "Icon": "i_s_icecreamvan4"
   },
   {
     "Id": 605,
@@ -2127,7 +2202,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100086,
-    "DescTextId": 51200086
+    "DescTextId": 51200086,
+    "Icon": "i_s_icecreamvan5"
   },
   {
     "Id": 606,
@@ -2173,7 +2249,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100087,
-    "DescTextId": 51200087
+    "DescTextId": 51200087,
+    "Icon": "i_s_icecreamvan6"
   },
   {
     "Id": 607,
@@ -2219,7 +2296,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100088,
-    "DescTextId": 51200088
+    "DescTextId": 51200088,
+    "Icon": "i_s_icecreamvan7"
   },
   {
     "Id": 608,
@@ -2265,7 +2343,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100089,
-    "DescTextId": 51200089
+    "DescTextId": 51200089,
+    "Icon": "i_s_icecreamvan8"
   },
   {
     "Id": 609,
@@ -2323,7 +2402,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100090,
-    "DescTextId": 51200090
+    "DescTextId": 51200090,
+    "Icon": "i_s_icecreamvan9"
   },
   {
     "Id": 701,
@@ -2344,7 +2424,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100091,
-    "DescTextId": 51200091
+    "DescTextId": 51200091,
+    "Icon": "i_s_jewelry1"
   },
   {
     "Id": 702,
@@ -2365,7 +2446,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100092,
-    "DescTextId": 51200092
+    "DescTextId": 51200092,
+    "Icon": "i_s_jewelry2"
   },
   {
     "Id": 703,
@@ -2386,7 +2468,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100093,
-    "DescTextId": 51200093
+    "DescTextId": 51200093,
+    "Icon": "i_s_jewelry3"
   },
   {
     "Id": 704,
@@ -2407,7 +2490,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100094,
-    "DescTextId": 51200094
+    "DescTextId": 51200094,
+    "Icon": "i_s_jewelry4"
   },
   {
     "Id": 705,
@@ -2444,7 +2528,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100095,
-    "DescTextId": 51200095
+    "DescTextId": 51200095,
+    "Icon": "i_s_jewelry5"
   },
   {
     "Id": 706,
@@ -2481,7 +2566,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100096,
-    "DescTextId": 51200096
+    "DescTextId": 51200096,
+    "Icon": "i_s_jewelry6"
   },
   {
     "Id": 707,
@@ -2518,7 +2604,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100097,
-    "DescTextId": 51200097
+    "DescTextId": 51200097,
+    "Icon": "i_s_jewelry7"
   },
   {
     "Id": 708,
@@ -2555,7 +2642,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100098,
-    "DescTextId": 51200098
+    "DescTextId": 51200098,
+    "Icon": "i_s_jewelry8"
   },
   {
     "Id": 709,
@@ -2576,7 +2664,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100099,
-    "DescTextId": 51200099
+    "DescTextId": 51200099,
+    "Icon": "i_s_jewelry9"
   },
   {
     "Id": 801,
@@ -2597,7 +2686,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100100,
-    "DescTextId": 51200100
+    "DescTextId": 51200100,
+    "Icon": "i_s_jewelrybox1"
   },
   {
     "Id": 802,
@@ -2618,7 +2708,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100101,
-    "DescTextId": 51200101
+    "DescTextId": 51200101,
+    "Icon": "i_s_jewelrybox2"
   },
   {
     "Id": 803,
@@ -2639,7 +2730,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100102,
-    "DescTextId": 51200102
+    "DescTextId": 51200102,
+    "Icon": "i_s_jewelrybox3"
   },
   {
     "Id": 901,
@@ -2660,7 +2752,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100110,
-    "DescTextId": 51200110
+    "DescTextId": 51200110,
+    "Icon": "i_s_seafood1"
   },
   {
     "Id": 902,
@@ -2681,7 +2774,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100111,
-    "DescTextId": 51200111
+    "DescTextId": 51200111,
+    "Icon": "i_s_seafood2"
   },
   {
     "Id": 903,
@@ -2702,7 +2796,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100112,
-    "DescTextId": 51200112
+    "DescTextId": 51200112,
+    "Icon": "i_s_seafood3"
   },
   {
     "Id": 904,
@@ -2723,7 +2818,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100113,
-    "DescTextId": 51200113
+    "DescTextId": 51200113,
+    "Icon": "i_s_seafood4"
   },
   {
     "Id": 905,
@@ -2744,7 +2840,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100114,
-    "DescTextId": 51200114
+    "DescTextId": 51200114,
+    "Icon": "i_s_seafood5"
   },
   {
     "Id": 1001,
@@ -2765,7 +2862,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100115,
-    "DescTextId": 51200115
+    "DescTextId": 51200115,
+    "Icon": "i_s_swimring1"
   },
   {
     "Id": 1002,
@@ -2786,7 +2884,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100116,
-    "DescTextId": 51200116
+    "DescTextId": 51200116,
+    "Icon": "i_s_swimring2"
   },
   {
     "Id": 1003,
@@ -2823,7 +2922,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100117,
-    "DescTextId": 51200117
+    "DescTextId": 51200117,
+    "Icon": "i_s_swimring3"
   },
   {
     "Id": 1004,
@@ -2860,7 +2960,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100118,
-    "DescTextId": 51200118
+    "DescTextId": 51200118,
+    "Icon": "i_s_swimring4"
   },
   {
     "Id": 1005,
@@ -2881,7 +2982,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100119,
-    "DescTextId": 51200119
+    "DescTextId": 51200119,
+    "Icon": "i_s_swimring5"
   },
   {
     "Id": 1101,
@@ -2902,7 +3004,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100120,
-    "DescTextId": 51200120
+    "DescTextId": 51200120,
+    "Icon": "i_s_t_diningtable1"
   },
   {
     "Id": 1102,
@@ -2923,7 +3026,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100121,
-    "DescTextId": 51200121
+    "DescTextId": 51200121,
+    "Icon": "i_s_t_diningtable2"
   },
   {
     "Id": 1103,
@@ -2944,7 +3048,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100122,
-    "DescTextId": 51200122
+    "DescTextId": 51200122,
+    "Icon": "i_s_t_diningtable3"
   },
   {
     "Id": 1104,
@@ -2970,7 +3075,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100123,
-    "DescTextId": 51200123
+    "DescTextId": 51200123,
+    "Icon": "i_s_t_diningtable4"
   },
   {
     "Id": 1105,
@@ -3000,7 +3106,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100124,
-    "DescTextId": 51200124
+    "DescTextId": 51200124,
+    "Icon": "i_s_t_diningtable5"
   },
   {
     "Id": 1106,
@@ -3030,7 +3137,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100125,
-    "DescTextId": 51200125
+    "DescTextId": 51200125,
+    "Icon": "i_s_t_diningtable6"
   },
   {
     "Id": 1107,
@@ -3060,7 +3168,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100126,
-    "DescTextId": 51200126
+    "DescTextId": 51200126,
+    "Icon": "i_s_t_diningtable7"
   },
   {
     "Id": 1108,
@@ -3094,7 +3203,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100127,
-    "DescTextId": 51200127
+    "DescTextId": 51200127,
+    "Icon": "i_s_t_diningtable8"
   },
   {
     "Id": 1109,
@@ -3128,7 +3238,8 @@
     "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100128,
-    "DescTextId": 51200128
+    "DescTextId": 51200128,
+    "Icon": "i_s_t_diningtable9"
   },
   {
     "Id": 1201,
@@ -3149,7 +3260,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100129,
-    "DescTextId": 51200129
+    "DescTextId": 51200129,
+    "Icon": "i_s_t_dinnerplate1"
   },
   {
     "Id": 1202,
@@ -3170,7 +3282,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100130,
-    "DescTextId": 51200130
+    "DescTextId": 51200130,
+    "Icon": "i_s_t_dinnerplate2"
   },
   {
     "Id": 1203,
@@ -3207,7 +3320,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100131,
-    "DescTextId": 51200131
+    "DescTextId": 51200131,
+    "Icon": "i_s_t_dinnerplate3"
   },
   {
     "Id": 1204,
@@ -3244,7 +3358,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100132,
-    "DescTextId": 51200132
+    "DescTextId": 51200132,
+    "Icon": "i_s_t_dinnerplate4"
   },
   {
     "Id": 1301,
@@ -3265,7 +3380,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100134,
-    "DescTextId": 51200134
+    "DescTextId": 51200134,
+    "Icon": "i_s_t_westerndinner1"
   },
   {
     "Id": 1302,
@@ -3286,7 +3402,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100135,
-    "DescTextId": 51200135
+    "DescTextId": 51200135,
+    "Icon": "i_s_t_westerndinner2"
   },
   {
     "Id": 1303,
@@ -3307,7 +3424,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100136,
-    "DescTextId": 51200136
+    "DescTextId": 51200136,
+    "Icon": "i_s_t_westerndinner3"
   },
   {
     "Id": 1304,
@@ -3344,7 +3462,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100137,
-    "DescTextId": 51200137
+    "DescTextId": 51200137,
+    "Icon": "i_s_t_westerndinner4"
   },
   {
     "Id": 1305,
@@ -3381,7 +3500,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100138,
-    "DescTextId": 51200138
+    "DescTextId": 51200138,
+    "Icon": "i_s_t_westerndinner5"
   },
   {
     "Id": 1306,
@@ -3418,7 +3538,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100139,
-    "DescTextId": 51200139
+    "DescTextId": 51200139,
+    "Icon": "i_s_t_westerndinner6"
   },
   {
     "Id": 1307,
@@ -3455,7 +3576,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100140,
-    "DescTextId": 51200140
+    "DescTextId": 51200140,
+    "Icon": "i_s_t_westerndinner7"
   },
   {
     "Id": 1308,
@@ -3492,7 +3614,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100141,
-    "DescTextId": 51200141
+    "DescTextId": 51200141,
+    "Icon": "i_s_t_westerndinner8"
   },
   {
     "Id": 1309,
@@ -3513,7 +3636,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100142,
-    "DescTextId": 51200142
+    "DescTextId": 51200142,
+    "Icon": "i_s_t_westerndinner9"
   },
   {
     "Id": 1401,
@@ -3534,7 +3658,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100143,
-    "DescTextId": 51200143
+    "DescTextId": 51200143,
+    "Icon": "i_s_coconut1"
   },
   {
     "Id": 1402,
@@ -3555,7 +3680,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100144,
-    "DescTextId": 51200144
+    "DescTextId": 51200144,
+    "Icon": "i_s_coconut2"
   },
   {
     "Id": 1403,
@@ -3576,7 +3702,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100145,
-    "DescTextId": 51200145
+    "DescTextId": 51200145,
+    "Icon": "i_s_coconut3"
   },
   {
     "Id": 1404,
@@ -3597,7 +3724,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100146,
-    "DescTextId": 51200146
+    "DescTextId": 51200146,
+    "Icon": "i_s_coconut4"
   },
   {
     "Id": 1405,
@@ -3634,7 +3762,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100147,
-    "DescTextId": 51200147
+    "DescTextId": 51200147,
+    "Icon": "i_s_coconut5"
   },
   {
     "Id": 1406,
@@ -3671,7 +3800,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100148,
-    "DescTextId": 51200148
+    "DescTextId": 51200148,
+    "Icon": "i_s_coconut6"
   },
   {
     "Id": 1407,
@@ -3708,7 +3838,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100149,
-    "DescTextId": 51200149
+    "DescTextId": 51200149,
+    "Icon": "i_s_coconut7"
   },
   {
     "Id": 1408,
@@ -3729,7 +3860,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100150,
-    "DescTextId": 51200150
+    "DescTextId": 51200150,
+    "Icon": "i_s_coconut8"
   },
   {
     "Id": 1501,
@@ -3750,7 +3882,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100151,
-    "DescTextId": 51200151
+    "DescTextId": 51200151,
+    "Icon": "i_s_coconuttools1"
   },
   {
     "Id": 1502,
@@ -3771,7 +3904,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100152,
-    "DescTextId": 51200152
+    "DescTextId": 51200152,
+    "Icon": "i_s_coconuttools2"
   },
   {
     "Id": 1503,
@@ -3792,7 +3926,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100153,
-    "DescTextId": 51200153
+    "DescTextId": 51200153,
+    "Icon": "i_s_coconuttools3"
   },
   {
     "Id": 1504,
@@ -3829,7 +3964,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100154,
-    "DescTextId": 51200154
+    "DescTextId": 51200154,
+    "Icon": "i_s_coconuttools4"
   },
   {
     "Id": 1505,
@@ -3866,7 +4002,8 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100155,
-    "DescTextId": 51200155
+    "DescTextId": 51200155,
+    "Icon": "i_s_coconuttools5"
   },
   {
     "Id": 1506,
@@ -3887,6 +4024,7 @@
     "SkipChargeFactor": 0,
     "DepletedPieceId": 0,
     "NameTextId": 51100156,
-    "DescTextId": 51200156
+    "DescTextId": 51200156,
+    "Icon": "i_s_coconuttools6"
   }
 ]

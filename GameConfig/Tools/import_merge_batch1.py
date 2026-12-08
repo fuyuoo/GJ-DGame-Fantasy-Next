@@ -19,6 +19,8 @@
   - 掉落袋、每层次数、层数、充能秒数、跳过系数、耗尽物只取发射器行（403 等前置物上的同名数据不导入）。
   - 名称与说明：文本 ID = 50000000 + 来源 ItemTipsTitle / ItemTipsDescription；中文取 LanguageCN，
     缺失取 Language，英文取 LanguageEN。
+  - 图标：来源 ResourceId 在 ItemResource 中的资源名，即本工程 UIRaw/Atlas/MergePiece 下的资源地址。
+- 棋盘界面文本（界面文本表）：棋盘页、背包、奖励弹窗的固定文案，文本 ID 51000001 起，见 UI_TEXTS。
 - 格子状态表（来源 ItemStatus）：导入 7 行的移动、合成、点击、拖拽、作为目标开关和下一状态；
   普通格的交付订单开关修正为可交付；CanMatchOrder、CanUnlockMask_Level 不导入。
 - 初始棋盘表（来源 FirstBoard）：63 格全部导入；解锁天数只保留经营日遮罩格；奖励 `[ID, 图标, 数量, _]`
@@ -38,6 +40,19 @@ KINDS = {1: "普通产品", 2: "发射器", 8: "前置物", 4: "资源棋子"}
 STATES = {1: "空格", 2: "普通格", 3: "气泡格", 4: "半遮罩格", 5: "经营日遮罩", 6: "普通遮罩", 7: "奖励遮罩"}
 RESOURCES = {1: "体力", 2: "金币", 3: "钻石"}
 DAY_MASK, NORMAL = 5, 2
+UI_TEXTS = [  # (文本 ID, 备注, 中文, 英文)；预制体用 UITextIDBinder 引用，代码用 G.R(id)
+    (51000001, "背包标题", "背包", "Backpack"),
+    (51000002, "背包页签：工具", "工具", "Tools"),
+    (51000003, "奖励弹窗：领取按钮", "领取", "Claim"),
+    (51000004, "奖励弹窗：标题", "奖励", "Rewards"),
+    (51000005, "奖励弹窗：经营天数，数字叠在空白处", "您已成功经营       天", "Days in business:       "),
+    (51000006, "棋盘页：跳过充能按钮", "跳过", "Skip"),
+    (51000007, "棋盘页：戳破气泡按钮", "戳破", "Pop"),
+    (51000008, "GM 离线棋盘：保存", "保存", "Save"),
+    (51000009, "GM 离线棋盘：清空", "清空", "Clear"),
+    (51000010, "GM 离线棋盘：确认清空", "确认清空", "Confirm clear"),
+    (51000011, "在线棋盘：重试同步", "重试", "Retry"),
+]
 
 
 class Reader:
@@ -133,21 +148,21 @@ def write(name, sheet, header, rows):
     return len(rows)
 
 
-def write_text(rows):
+def write_text(rows, name="棋子文本表.xlsx", sheet="棋子文本", note="棋子文本ID是5开头：50000000 + 来源文本 ID"):
     """文本表的 Content 横跨 7 个语言列，表头合并方式与 通用/文本配置表.xlsx 一致。"""
     book = openpyxl.Workbook()
     page = book.active
-    page.title = "棋子文本"
+    page.title = sheet
     page.append(["##var", "ID", "ArgNum", "##备注", "Content"])
     page.append(["##type", "int", "int", None, "array,string"])
     page.append(["##group"])
     page.append(["##", "文本ID", "参数数量", None, "内容是 string 数组类型，数组索引对应 LocalizationType 枚举"])
-    page.append(["##", None, None, "棋子文本ID是5开头：50000000 + 来源文本 ID", "中国", "欧美"])
+    page.append(["##", None, None, note, "中国", "欧美"])
     for line in range(1, 5):
         page.merge_cells(start_row=line, start_column=5, end_row=line, end_column=11)
     for text_id, note, chinese, english in rows:
         page.append([None, text_id, None, note, chinese, english])
-    book.save(OUT / "棋子文本表.xlsx")
+    book.save(OUT / name)
     return len(rows)
 
 
@@ -183,6 +198,7 @@ def main(source):
         return Reader(source / f"{name}.bytes").rows(read)
 
     items = load("ItemData", read_item)
+    icons = dict(load("ItemResource", lambda r: (r.i32(), (r.text(), r.text())[0])))
     chinese = dict(load("Language", read_language)) | dict(load("LanguageCN", read_language))
     english = dict(load("LanguageEN", read_language))
 
@@ -223,7 +239,7 @@ def main(source):
             ";".join(",".join(map(str, entry)) for entry in bag) or None,
             item["NumberDropPerStack"] if emitter else 0, item["MaxStack"] if emitter else 0,
             item["StackRecharge"] if emitter else 0, item["SpeedUpCost"] if emitter else 0,
-            known(depleted, f"棋子 {piece_id} 耗尽物") if depleted else None, *texts])
+            known(depleted, f"棋子 {piece_id} 耗尽物") if depleted else None, *texts, icons[item["ResourceId"]]])
         for text_id, note in zip(texts, ("名称", "说明")):
             source_id = text_id - TEXT_ID_BASE
             text_rows.append((text_id, f"棋子 {piece_id} {note}", chinese[source_id], english[source_id]))
@@ -273,8 +289,10 @@ def main(source):
             ("DepletedPieceId", piece, None, "次数耗尽后变成的棋子，空为保留"),
             ("NameTextId", "int#ref=TbTextConfig", None, "名称文本 ID"),
             ("DescTextId", "int#ref=TbTextConfig", None, "说明文本 ID"),
+            ("Icon", "string", "c", "图标资源地址（UIRaw/Atlas/MergePiece 下的文件名）"),
         ], piece_rows),
         "棋子文本": write_text(text_rows),
+        "棋盘界面文本": write_text(UI_TEXTS, "界面文本表.xlsx", "界面文本", "棋盘界面文本ID：51000001 起"),
         "格子状态表": write("格子状态配置表.xlsx", "格子状态配置表", [
             ("State", "MergeCellState", None, "格子状态"),
             ("CanMove", "bool", None, "其中的棋子可被移动或交换"),

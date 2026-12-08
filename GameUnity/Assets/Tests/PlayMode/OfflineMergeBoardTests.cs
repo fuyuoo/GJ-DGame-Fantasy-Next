@@ -171,12 +171,15 @@ public sealed class OfflineMergeBoardTests
         return board;
     }
 
-    /// <summary>界面每格显示棋子 ID，没有棋子显示“空”。</summary>
+    /// <summary>界面每格显示棋子表配置的图标，没有棋子时不显示棋子节点。</summary>
     internal static void AssertBoard(int[] cells)
     {
         for (int i = 0; i < cells.Length; i++)
-            Assert.That(Find($"MergeCell{i}").GetComponentInChildren<Text>().text,
-                Is.EqualTo(cells[i] == 0 ? "空" : cells[i].ToString()), $"MergeCell{i}");
+        {
+            var icon = Find($"MergeCell{i}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>();
+            Assert.That(icon.gameObject.activeInHierarchy ? icon.sprite.name : null,
+                Is.EqualTo(cells[i] == 0 ? null : TbMergePieceConfig.DataMap[cells[i]].Icon), $"MergeCell{i}");
+        }
         Assert.That(GameObject.Find($"MergeCell{cells.Length}"), Is.Null, "棋盘格数");
     }
 

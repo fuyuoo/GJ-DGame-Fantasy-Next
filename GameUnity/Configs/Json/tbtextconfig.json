@@ -2822,5 +2822,93 @@
       "已达最高等级",
       "Max level reached."
     ]
+  },
+  {
+    "ID": 51000001,
+    "ArgNum": 0,
+    "Content": [
+      "背包",
+      "Backpack"
+    ]
+  },
+  {
+    "ID": 51000002,
+    "ArgNum": 0,
+    "Content": [
+      "工具",
+      "Tools"
+    ]
+  },
+  {
+    "ID": 51000003,
+    "ArgNum": 0,
+    "Content": [
+      "领取",
+      "Claim"
+    ]
+  },
+  {
+    "ID": 51000004,
+    "ArgNum": 0,
+    "Content": [
+      "奖励",
+      "Rewards"
+    ]
+  },
+  {
+    "ID": 51000005,
+    "ArgNum": 0,
+    "Content": [
+      "您已成功经营       天",
+      "Days in business:       "
+    ]
+  },
+  {
+    "ID": 51000006,
+    "ArgNum": 0,
+    "Content": [
+      "跳过",
+      "Skip"
+    ]
+  },
+  {
+    "ID": 51000007,
+    "ArgNum": 0,
+    "Content": [
+      "戳破",
+      "Pop"
+    ]
+  },
+  {
+    "ID": 51000008,
+    "ArgNum": 0,
+    "Content": [
+      "保存",
+      "Save"
+    ]
+  },
+  {
+    "ID": 51000009,
+    "ArgNum": 0,
+    "Content": [
+      "清空",
+      "Clear"
+    ]
+  },
+  {
+    "ID": 51000010,
+    "ArgNum": 0,
+    "Content": [
+      "确认清空",
+      "Confirm clear"
+    ]
+  },
+  {
+    "ID": 51000011,
+    "ArgNum": 0,
+    "Content": [
+      "重试",
+      "Retry"
+    ]
   }
 ]

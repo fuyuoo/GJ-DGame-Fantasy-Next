@@ -1,55 +1,103 @@
+using System.Collections.Generic;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace GameLogic
 {
-    public class MergeBoardUI : MergeScreen
+    /// <summary>棋盘页。布局与素材按来源工程 UI_ItemBoard、UI_TopBar 还原；顶栏、订单栏和临时奖励仓目前是静态界面。</summary>
+    public class MergeBoardUI : UIWindow
     {
-        private RectTransform m_grid;
-        private Text m_feedback;
-        private Button m_retry;
-        private Image[] m_cells;
-        private Text[] m_labels;
+        private const string INFO = "Design/BottomPart/InfoPart/InfoBg/";
+        private const int TEXT_CLEAR = 51000009;
+        private const int TEXT_CONFIRM_CLEAR = 51000010;
+        // 来源 CBoardSafeSize、CBoardReferenceSize 换算到 1220 宽设计稿的高度。
+        private const float SAFE_HEIGHT = 2169f;
+        private const float REFERENCE_HEIGHT = 2350f * 1220f / 1080f;
+
+        private GridLayoutGroup m_gridBoard;
+        private Transform m_tfChoose;
+        private Text m_textFeedback;
+        private Button m_btnClose;
+        private Button m_btnBag;
+        private Button m_btnRetry;
+        private Button m_btnSave;
+        private Button m_btnClear;
+        private readonly List<MergeBoardCell> m_cells = new();
+        private readonly Dictionary<string, Sprite> m_sprites = new();
+        private MergeInitialCell[] m_initialCells;
         private int m_columns;
-        private int m_rows;
         private int m_dragSource = -1;
         private bool m_canDrag;
         private MergeBoardViewLogic m_viewLogic;
         private bool m_confirmClear;
 
+        public override bool FullScreen => true;
+
+        protected override ModelType GetModelType() => ModelType.NoneType;
+
+        protected override void ScriptGenerator()
+        {
+            m_gridBoard = FindChildComponent<GridLayoutGroup>("Design/BoardPart/BoardGrid");
+            m_tfChoose = FindChild("Design/BoardPart/TempEffect");
+            m_textFeedback = FindChildComponent<Text>(INFO + "InfoParent/MergeFeedback");
+            m_btnClose = FindChildComponent<Button>("Design/BottomPart/MatePart/CloseMergeBoard");
+            m_btnBag = FindChildComponent<Button>("Design/BottomPart/BagPart/BtnBag");
+            m_btnRetry = FindChildComponent<Button>(INFO + "GmButtons/RetryMergeSync");
+            m_btnSave = FindChildComponent<Button>(INFO + "GmButtons/SaveGMBoard");
+            m_btnClear = FindChildComponent<Button>(INFO + "GmButtons/ClearGMBoard");
+            m_btnClose.onClick.AddListener(Close);
+            m_btnBag.onClick.AddListener(() => GameModule.UIModule.ShowWindow<MergeBackpackUI>());
+            m_btnRetry.onClick.AddListener(() => m_viewLogic.Retry());
+        }
+
         protected override void OnCreate()
         {
-            base.OnCreate();
-            AddText(CreateRect("Title", Content, 0.25f, 0.80f, 0.75f, 0.94f), "二合棋盘", 48);
-            AddButton(CreateRect("CloseMergeBoard", Content, 0.05f, 0.81f, 0.22f, 0.92f),
-                "返回", 30, PANEL, Close);
-
-            var gridArea = CreateRect("GridArea", Content, 0.12f, 0.23f, 0.88f, 0.76f);
-            m_grid = CreateRect("Board", gridArea, 0, 0, 1, 1);
-            var fit = m_grid.gameObject.AddComponent<AspectRatioFitter>();
-            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            m_feedback = AddText(CreateRect("MergeFeedback", Content, 0.08f, 0.07f, 0.92f, 0.20f), "", 34);
-            m_retry = AddButton(CreateRect("RetryMergeSync", Content, 0.35f, 0.025f, 0.65f, 0.09f),
-                "重试", 28, ACCENT, () => m_viewLogic.Retry());
-
+            MergeDesign.Fit(rectTransform);
+            FitBoard();
             var session = (IMergeBoardSession)UserData;
             if (session is OfflineMergeBoardSession offline)
             {
-                AddButton(CreateRect("SaveGMBoard", Content, 0.08f, 0.025f, 0.47f, 0.09f),
-                    "保存", 28, PANEL, offline.Save);
-                Button clear = null;
-                clear = AddButton(CreateRect("ClearGMBoard", Content, 0.53f, 0.025f, 0.92f, 0.09f),
-                    "清空", 28, PANEL, () =>
+                m_btnSave.gameObject.SetActive(true);
+                m_btnClear.gameObject.SetActive(true);
+                m_btnSave.onClick.AddListener(offline.Save);
+                m_btnClear.onClick.AddListener(() =>
                 {
                     if (m_confirmClear)
                         offline.Clear();
                     m_confirmClear = !m_confirmClear;
-                    clear.GetComponentInChildren<Text>().text = m_confirmClear ? G.R("确认清空") : G.R("清空");
+                    m_btnClear.GetComponentInChildren<UITextIDBinder>().TextID =
+                        m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR;
                 });
             }
             m_viewLogic = new MergeBoardViewLogic(session, Render);
+        }
+
+        /// <summary>
+        /// 来源 UI_ItemBoard.RefreshBoardScale 的简化移植：短屏时棋盘顶部贴近上标记，标准屏按来源版式，
+        /// 放不下才等比缩小；订单栏跟随棋盘顶部。窗景背景不随屏幕重排。
+        /// </summary>
+        private void FitBoard()
+        {
+            var board = (RectTransform)FindChild("Design/BoardPart");
+            var orders = (RectTransform)FindChild("Design/OrderPart");
+            var topMark = (RectTransform)FindChild("Design/BoardMark/Top");
+            var bottomMark = (RectTransform)FindChild("Design/BoardMark/Bottom");
+            float height = ((RectTransform)board.parent).rect.height;
+            float authoredTop = board.anchoredPosition.y + board.rect.yMax * board.localScale.y;
+            float shortInset = Mathf.Min(height, SAFE_HEIGHT) * (1 - topMark.anchorMin.y) -
+                               (topMark.anchoredPosition.y + topMark.rect.yMin);
+            float referenceInset = REFERENCE_HEIGHT * 0.5f - authoredTop;
+            float boardTop = height * 0.5f -
+                             Mathf.Lerp(shortInset, referenceInset, Mathf.InverseLerp(SAFE_HEIGHT, REFERENCE_HEIGHT, height)) -
+                             Mathf.Max(0, height - REFERENCE_HEIGHT) * 0.5f;
+            float bottom = -height * 0.5f + bottomMark.anchoredPosition.y + bottomMark.rect.yMax;
+            float scale = Mathf.Min(board.localScale.y, (boardTop - bottom) / board.rect.height);
+            board.localScale = new Vector3(scale, scale, 1);
+            board.anchoredPosition = new Vector2(board.anchoredPosition.x, boardTop - board.rect.yMax * scale);
+            orders.anchoredPosition += Vector2.up * (boardTop - authoredTop + (REFERENCE_HEIGHT - height) * 0.5f);
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
@@ -64,55 +112,66 @@ namespace GameLogic
                 session => m_viewLogic.OnStateRestored(session));
         }
 
-        private void Render(int width, int height, string[] labels, string feedback, bool canDrag, bool canRetry)
+        protected override void OnDestroy()
         {
-            if (m_columns != width || m_rows != height)
-                CreateCells(width, height, labels.Length);
+            foreach (var sprite in m_sprites.Values)
+                GameModule.ResourceModule.UnloadAsset(sprite);
+        }
 
-            for (int i = 0; i < labels.Length; i++)
-                m_labels[i].text = labels[i];
+        private void Render(int width, int[] pieces, string feedback, bool canDrag, bool canRetry)
+        {
+            if (m_columns != width || m_cells.Count != pieces.Length)
+                CreateCells(width, pieces.Length);
 
-            m_feedback.text = feedback;
-            m_retry.gameObject.SetActive(canRetry);
+            for (int i = 0; i < pieces.Length; i++)
+            {
+                // 格子状态暂按初始棋盘表显示；随指令变化的状态由 #10 接入。
+                var initial = m_initialCells[i];
+                bool hasReward = initial is { State: CellState.RewardMask } && initial.Rewards.Count > 0;
+                m_cells[i].Show(pieces[i] == 0 ? null : Icon(TbMergePieceConfig.DataMap[pieces[i]].Icon),
+                    initial?.State ?? CellState.Normal, initial?.UnlockDay ?? 0,
+                    hasReward ? Icon(RewardIcon(initial.Rewards[0])) : null, hasReward ? initial.Rewards[0].Count : 0);
+            }
+
+            m_textFeedback.text = feedback;
+            m_btnRetry.gameObject.SetActive(canRetry);
             m_canDrag = canDrag;
         }
 
-        private void CreateCells(int width, int height, int count)
+        private void CreateCells(int width, int count)
         {
-            if (m_cells != null)
+            foreach (var cell in m_cells)
             {
-                foreach (var cell in m_cells)
-                {
-                    cell.gameObject.SetActive(false);
-                    Object.Destroy(cell.gameObject);
-                }
+                cell.gameObject.SetActive(false);
+                cell.Destroy();
             }
 
+            m_cells.Clear();
             m_columns = width;
-            m_rows = height;
-            m_grid.GetComponent<AspectRatioFitter>().aspectRatio = (float)width / height;
-            m_cells = new Image[count];
-            m_labels = new Text[count];
-            const float GAP = 0.035f;
+            m_gridBoard.constraintCount = width;
+            m_initialCells = new MergeInitialCell[count];
+            foreach (var initial in MergeBoardTables.Rules.InitialBoard)
+            {
+                int index = initial.Y * width + initial.X;
+                if (initial.X < width && index < count)
+                    m_initialCells[index] = initial;
+            }
+
             for (int i = 0; i < count; i++)
             {
                 int index = i;
-                int column = i % width;
-                int row = height - 1 - i / width;
-                var rect = CreateRect($"MergeCell{i}", m_grid, (column + GAP) / width, (row + GAP) / height,
-                    (column + 1 - GAP) / width, (row + 1 - GAP) / height);
-                var image = rect.gameObject.AddComponent<Image>();
-                image.color = PANEL;
-                m_cells[i] = image;
-                m_labels[i] = AddText(CreateRect("Label", rect, 0, 0, 1, 1), "", 64);
+                var cell = CreateWidgetByPath<MergeBoardCell>(m_gridBoard.transform, nameof(MergeBoardCell));
+                cell.gameObject.name = $"MergeCell{i}";
+                m_cells.Add(cell);
 
-                var listener = UIDragListener.Get(rect.gameObject);
+                var listener = UIDragListener.Get(cell.gameObject);
                 listener.AddOnBeginDragListener(pointer =>
                 {
                     if (m_canDrag && pointer.button == PointerEventData.InputButton.Left)
                     {
                         m_dragSource = index;
-                        image.color = ACCENT;
+                        m_tfChoose.position = cell.rectTransform.position;
+                        m_tfChoose.gameObject.SetActive(true);
                     }
                 });
                 listener.AddOnEndDragListener(pointer => OnDrop(index, pointer));
@@ -125,14 +184,40 @@ namespace GameLogic
                 return;
 
             m_dragSource = -1;
-            m_cells[source].color = PANEL;
+            m_tfChoose.gameObject.SetActive(false);
             var hit = pointer.pointerCurrentRaycast.gameObject;
-            int target = System.Array.FindIndex(m_cells, cell => cell.gameObject == hit);
+            int target = hit == null ? -1 : m_cells.FindIndex(cell => hit.transform.IsChildOf(cell.rectTransform));
             m_viewLogic.Drag(source, target);
+        }
+
+        private static string RewardIcon(RewardEntry reward) => reward.Type switch
+        {
+            RewardType.Stamina => "ci_s_energy_big",
+            RewardType.Gold => "ci_s_coin_big",
+            RewardType.Diamond => "ci_s_diamond_big",
+            _ => TbMergePieceConfig.DataMap[reward.PieceId].Icon
+        };
+
+        private Sprite Icon(string location)
+        {
+            if (!m_sprites.TryGetValue(location, out var sprite))
+                m_sprites[location] = sprite = GameModule.ResourceModule.LoadAsset<Sprite>(location);
+            return sprite;
         }
     }
 
     public sealed class GmMergeBoardUI : MergeBoardUI
     {
+        public override string AssetLocation => nameof(MergeBoardUI);
+    }
+
+    internal static class MergeDesign
+    {
+        /// <summary>来源界面按 1220 宽设计，Design 节点整体缩放到本工程画布宽度，这里补齐高度。</summary>
+        public static void Fit(RectTransform window)
+        {
+            var design = (RectTransform)window.Find("Design");
+            design.sizeDelta = new Vector2(design.sizeDelta.x, window.rect.height / design.localScale.y);
+        }
     }
 }

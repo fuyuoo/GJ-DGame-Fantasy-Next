@@ -44,6 +44,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         NameTextId_Ref = null;
         DescTextId = _buf.ReadInt();
         DescTextId_Ref = null;
+        Icon = _buf.ReadString();
     }
 
     public static MergePieceConfig DeserializeMergePieceConfig(ByteBuf _buf)
@@ -131,6 +132,10 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// </summary>
     public int DescTextId;
     public TextConfig DescTextId_Ref;
+    /// <summary>
+    /// 图标资源地址（UIRaw/Atlas/MergePiece 下的文件名）
+    /// </summary>
+    public string Icon;
 
     public const int __ID__ = -1658354536;
     public override int GetTypeId() => __ID__;
@@ -166,6 +171,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         other.DepletedPieceId = DepletedPieceId;
         other.NameTextId = NameTextId;
         other.DescTextId = DescTextId;
+        other.Icon = Icon;
     }
 
 
@@ -212,6 +218,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         + "DepletedPieceId:" + DepletedPieceId + ","
         + "NameTextId:" + NameTextId + ","
         + "DescTextId:" + DescTextId + ","
+        + "Icon:" + Icon + ","
         + "}";
     }
 }

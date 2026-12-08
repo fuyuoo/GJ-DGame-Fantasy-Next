@@ -26,5 +26,3 @@ UI/Login/MainLoginUI.cs:请输入帐号和密码
 UI/Login/RecommendSvrItem.cs:</color>级
 UI/Login/SelectServerUI.cs:推荐服务器
 UI/Login/SelectServerUI.cs:所有服务器
-UI/MergeBoard/MergeBoardUI.cs:确认清空
-UI/MergeBoard/MergeBoardUI.cs:清空
