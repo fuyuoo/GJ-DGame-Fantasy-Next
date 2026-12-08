@@ -26,7 +26,15 @@
 
 **新增或删除热更程序集**要同步 4 处：`GameLogic.asmdef` 的引用、`ProjectSettings/HybridCLRSettings.asset` 的 `hotUpdateAssemblies`、`ProjectSettings/Obfuz.asset` 的 `assembliesToObfuscate`（当前含 `DGame.SharedGameplay`、`GameProto`、`GameBattle`、`GameLogic`）、`UpdateSettings.asset` 的 `HotUpdateAssemblies`，然后执行 `HybridCLR/Generate/All`。后三处属于设置修改，按仓库授权边界先说明变更并取得确认；有已注册的 Unity 命令就用命令，不直接改文本。
 
-**当前状态**：`DGame.SharedGameplay` 已登记在上述 4 处（[#6](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/6)），Editor 下 `LoadAssemblyProcedure` 会把它收进热更程序集列表。本机尚未通过 `HybridCLR/Installer` 安装 HybridCLR（`HybridCLRSettings.enable` 为 0），`HybridCLR/Generate/All` 会报 `You have not initialized HybridCLR`；`BundleAssets/DLL` 里也还没有 `DGame.SharedGameplay.dll.bytes`。出热更包前先安装 HybridCLR，执行 Generate/All 和 `Build Dll And CopyTo AssemblyTextAssetPath`。
+**当前状态**：`DGame.SharedGameplay` 已登记在上述 4 处（[#6](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/6)），Editor 下 `LoadAssemblyProcedure` 会把它收进热更程序集列表。HybridCLR 9.1.0 的安装产物在 `GameUnity/Library/HybridCLR`（不入库，换机器或清 `Library` 后要重新执行 `HybridCLR/Installer`）。`HybridCLR/Generate/All` 目前仍会失败，`BundleAssets/DLL` 里也还没有 `DGame.SharedGameplay.dll.bytes`，原因是工程尚未启用 HybridCLR：
+
+- 脚本后端是 Mono，`HybridCLRSettings.enable` 为 0。Generate/All 能编出热更 DLL（含 `DGame.SharedGameplay.dll`）和 `link.xml`，但内部的 BuildPlayer 不产出裁剪后的 AOT DLL，随后报 `no aot assembly found`。
+- 本机 Unity 2022.3.62f3 只装了 Windows Mono 构建模块，没有 IL2CPP 模块。
+- 没有 `ENABLE_HYBRIDCLR` 宏时，`Build Dll And CopyTo AssemblyTextAssetPath` 直接返回成功，不编译也不复制。
+
+出热更包前按顺序做：用 Unity Hub 安装目标平台的 IL2CPP 模块 → `DGame Tools/HybridCLR/启用HybridCLR`（会改 `HybridCLRSettings.enable` 和宏定义）并把脚本后端切到 IL2CPP → Generate/All → `Build Dll And CopyTo AssemblyTextAssetPath`。前两步是工具安装和设置修改，先取得授权。
+
+Generate/All 内部的 BuildPlayer 会触发 Obfuz，改写 `Assets/Obfuz/SymbolObfus/symbol-mapping.xml`；运行失败时还原这个文件，不提交失败运行的映射。
 
 ---
 
