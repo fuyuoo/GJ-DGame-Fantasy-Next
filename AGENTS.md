@@ -2,7 +2,7 @@
 
 请使用中文写提案和回答。
 
-本文件是仓库级规则。处理 `GameUnity/**` 时还必须读取并遵守 [GameUnity/AGENTS.md](GameUnity/AGENTS.md)，处理 `GameServer/**` 时还必须读取并遵守 [GameServer/AGENTS.md](GameServer/AGENTS.md)。子目录规则补充工程细节，和本文件冲突时以距离目标文件更近的规则为准。
+本文件是仓库级规则。处理 `GameUnity/**` 时还必须读取并遵守 [GameUnity/AGENTS.md](GameUnity/AGENTS.md)，处理 `GameServer/**` 时还必须读取并遵守 [GameServer/AGENTS.md](GameServer/AGENTS.md)，处理 `GameConfig/**` 或设计配置时还必须读取并遵守 [GameConfig/AGENTS.md](GameConfig/AGENTS.md)。子目录规则补充工程细节，和本文件冲突时以距离目标文件更近的规则为准。
 
 ## 适用范围与规范源
 
@@ -53,7 +53,7 @@ Claude Code 命中已注册技能时先用 Skill 工具加载，未注册时按�
 | 把 Fantasy 接入新的 .NET 项目或解决方案 | [fantasy-setup](.agents/skills/fantasy-setup/SKILL.md) |
 | 新增一条协议消息（定义、导出、两端处理器） | [fantasy-add-message](.agents/skills/fantasy-add-message/SKILL.md) |
 | Unity 客户端的连接、推送处理、程序集登记 | [fantasy-unity](.agents/skills/fantasy-unity/SKILL.md) |
-| 共享玩法与 Headless | 框架设计第 2 节：同一套 C# 指令处理器和只读查询，Headless 用固定输入验证状态与事件；接入某一端时叠加该端技能 |
+| 共享玩法与 Headless：`GameUnity/Packages/com.dgame.shared-gameplay`（Unity 内嵌包，服务端与 Headless 经 `GameShared/` 编译同一组文件）、`GameHeadless/` | 框架设计第 2 节与下方「共享玩法红线」：同一套 C# 指令处理器和只读查询，Headless 用固定输入验证状态与事件；接入某一端时叠加该端技能 |
 | 双端联动：登录同步、断线补发、指令确认、快照恢复、跨端热更新 | dgame-dev 与 fantasy 同时读取，加框架设计第 6 节；改协议再读 fantasy-add-message |
 | 配置表、Excel、导表脚本、`GameConfig/` 数据、ConfigSystem 排查 | [luban-dev](.agents/skills/luban-dev/SKILL.md)；运行时消费再读 dgame-dev |
 | 需要连接 Unity Editor / Player：场景、Prefab、组件、资源、编译、测试、构建预检 | [unity-cli](.agents/skills/unity-cli/SKILL.md)；纯源码或文档任务不连 Editor |
@@ -63,7 +63,17 @@ Claude Code 命中已注册技能时先用 Skill 工具加载，未注册时按�
 
 ### 游戏数据驱动
 
-玩法数值、初始状态、规则参数、业务开关和 GM 快捷项必须通过 Luban 配表，禁止在业务源码中硬编码这些配置及其兜底值。改表或接入消费前读 luban-dev，从 `GameConfig/` 的源表入手。
+玩法数值、初始状态、规则参数、业务开关和 GM 快捷项必须通过 Luban 配表，禁止在业务源码中硬编码这些配置及其兜底值。改表或接入消费前读 luban-dev 和 [GameConfig/AGENTS.md](GameConfig/AGENTS.md)，从 `GameConfig/` 的源表入手。
+
+### 共享玩法红线
+
+共享玩法核心由 Unity、Fantasy、Headless 三端执行同一份源码，任何一端结果不同都会触发快照恢复。修改共享核心时：
+
+- 不用 `float`、`double`、`decimal`，不引入定点数库。比例、概率用整数万分比（`10000` = 100%），中间值用 `long`，默认向下取整；需要向上取整时在 spec 写明。多个加成先相加再乘一次。
+- 时间只取指令携带的逻辑时间，随机只用存档种子与指令序号派生的整数 PRNG；不读系统时间、`Guid`、`System.Random` 或任何 Unity API（程序集 `noEngineReferences`）。
+- 遍历字典和集合先按确定键排序；事件按发生顺序发出；状态摘要覆盖全部玩法状态。
+- 规则配置使用共享核心自有的只读类型，由宿主从 Luban 生成表转换；共享核心不引用 Luban、Fantasy 或 UnityEngine。
+- 每条规则至少有一组成功和一组拒绝的 Headless 固定用例，进入 `verify --profile pre-merge` 回放比较。
 
 ### 任务等级
 
@@ -78,7 +88,7 @@ Claude Code 命中已注册技能时先用 Skill 工具加载，未注册时按�
 
 ## 设计与实现原则
 
-1. **精简界面**（适用于界面和交互任务）：删除多余的标语、说明文字和次要标签。删除后若界面难以理解，应先重新设计布局或信息结构，不用文字堆叠弥补结构问题。
+1. **精简界面**（适用于界面和交互任务）：删除多余的标语、说明文字和次要标签。删除后若界面难以理解，应先重新设计布局或信息结构，不用文字堆叠弥补结构问题。迁移来源工程的界面时先按[界面素材与动效](GameUnity/AGENTS.md#界面素材与动效)完整还原，精简改动交用户确认后再做。
 2. **兼顾三类体验**：每次修改都要检查以下三项，并在提案、任务记录或评审说明中用 1/2/3 编号呈现；按任务规模决定说明深度。除非任务明确要求，不得破坏当前需求和已有功能：
    1. 用户体验：信息清楚、操作顺畅、反馈及时。
    2. 开发体验：结构清晰、改动易维护、验证路径明确。
@@ -99,6 +109,7 @@ Claude Code 命中已注册技能时先用 Skill 工具加载，未注册时按�
 - 优先检查可复现的源码 API、路径、签名和文档冲突。
 - 重点检查资源与事件生命周期、Luban 模板与生成产物漂移、序列化兼容性以及程序集边界。
 - 构建、导表和测试必须报告实际命令、结果、阻塞原因和剩余风险；命令返回成功不等于业务验证通过。
+- 写测试和做 Standards 评审前读[编码与评审约定](docs/agents/coding-standards.md)。
 
 ## Agent skills
 

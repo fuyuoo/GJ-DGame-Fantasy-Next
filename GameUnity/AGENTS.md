@@ -9,7 +9,7 @@
 - 项目解决方案是 `GameUnity.sln`。
 - 项目级 Unity CLI 是工程目录的 `GameUnity/Tools/unity.exe`。
 - 配置源文件位于仓库根目录 `../GameConfig/`，不是 `GameUnity/Configs/`。
-- 业务配置通过 Luban 配表。二合棋盘初始状态、合成配方和 GM 菜单条目从生成的配置读取。联机棋盘须登录并同步，断网积压只留在当前进程，GM 离线棋盘独立保存和清空。
+- 业务配置通过 Luban 配表。二合玩法的初始状态、规则数据和 GM 菜单条目从 Luban 生成配置读取，由宿主转换成共享核心的规则配置。联机棋盘须登录并同步，断网积压只留在当前进程，GM 离线棋盘独立保存和清空。
 - Unity 版本取 `ProjectSettings/ProjectVersion.txt`；直接 CLI 路径和版本首次使用时核对。Pipeline 能力以本项目注册命令及包内 `Documentation~` 为准。
 - Unity 查询、对象操作、编译和测试使用原生工具；已加载 MCP 通过 `editor_status` 核对当前工程，CLI 使用显式工程路径。调用、版本核对和接入规则统一见 [unity-cli 技能](../.agents/skills/unity-cli/SKILL.md)。
 
@@ -22,6 +22,7 @@
 | 文件落位、程序集边界、启动流程 | `../.agents/skills/dgame-dev/references/architecture.md` |
 | UI 生命周期、窗口、Widget、IUIController | `../.agents/skills/dgame-dev/references/ui-lifecycle.md`、`../.agents/skills/dgame-dev/references/ui-patterns.md` |
 | 资源加载、释放、场景切换资源整理 | `../.agents/skills/dgame-dev/references/resource-api.md`、`../.agents/skills/dgame-dev/references/resource-patterns.md` |
+| 迁入来源素材、图片导入设置、图集 | `../.agents/skills/dgame-dev/references/asset-import.md` |
 | 热更资源包、YooAsset 下载链路 | `../.agents/skills/dgame-dev/references/hotpatch-workflow.md` |
 | 整包、AB、Jenkins、ReleaseTools | `../.agents/skills/dgame-dev/references/build-pipeline.md` |
 | 热更代码、HybridCLR、AOT 泛型 | `../.agents/skills/dgame-dev/references/hotfix-workflow.md` |
@@ -52,7 +53,12 @@
 ### 界面素材与动效
 
 - **素材先还原**：所有界面、图标和棋子图都使用来源工程 `D:\Games\Client\GameClient\Assets\GameResource` 的素材（归用户所有，可直接迁入）。做界面时第一步按来源工程的布局和素材还原，再按 spec 调整；不画新草图，不用占位图替代已有素材。素材随功能分批迁入本工程 YooAsset 资源分组。
-- **程序动效用 DOTween**：界面弹窗、按钮反馈、飞行、缩放、渐隐、数值滚动等能用补间表达的效果，优先用工程内 DOTween（`Assets/Plugins/Demigiant/DOTween`）实现，用 UniTask 等待完成；中断或跳到终态时 `DOKill(complete: true)`。不为这类效果新增动画库或 Animator 状态机。
+- **程序动效用 DOTween**：界面弹窗、按钮反馈、飞行、缩放、渐隐、数值滚动等能用补间表达的效果，优先用工程内 DOTween（`Assets/Plugins/Demigiant/DOTween`）实现，用 UniTask 等待完成。不为这类效果新增动画库或 Animator 状态机。写法：
+  - 补间和 Sequence 用 `SetLink(gameObject)` 绑定宿主对象，Sequence 加 `SetTarget`，对象销毁时自动回收。
+  - 同一对象重播前先 `DOTween.Kill(target)`；中断或跳到终态时 `DOKill(complete: true)`，窗口关闭时清理本窗口启动的补间。
+  - 等待补间的 UniTask 绑定窗口或会话的取消令牌，取消后不再推进表现。
+  - 补间只改显示，不调用玩法指令、不改逻辑状态。
+- **表现层延迟结算**：玩法逻辑在指令提交时立即结算，界面不直接显示最新逻辑值。每个逻辑结果生成表现任务，任务完成时才更新对应显示；花费立即扣减，收益落地兑现；播放中任务涉及的格子或订单卡锁定，其余操作不等待。关闭界面、切后台、重连恢复、服务器纠正时清空表现任务，按完整状态重建。动画时长和路径只在客户端，不进入共享逻辑。任务清单见对应 spec 和[框架设计](../Books/5-指令同步与客户端表现框架.md)第 3 节。
 - **表演向过场**：开场、剧情、换天庆祝等表演向动画，参考来源工程已有的动画、Spine 和特效资源迁入后修改，不从零手写补间。
 
 ### Fantasy Unity 项目边界

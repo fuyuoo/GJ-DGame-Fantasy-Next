@@ -33,6 +33,7 @@ DGame 使用 HybridCLR + YooAsset + UniTask + Luban 构建。
 | UI 开发 | [ui-lifecycle.md](references/ui-lifecycle.md) | [ui-patterns.md](references/ui-patterns.md) | P0 |
 | 事件系统 | [event-system.md](references/event-system.md) | [event-antipatterns.md](references/event-antipatterns.md) | P0 |
 | 资源加载 | [resource-api.md](references/resource-api.md) | [resource-patterns.md](references/resource-patterns.md) | P0 |
+| 素材迁入与导入 | [asset-import.md](references/asset-import.md) | [resource-api.md](references/resource-api.md) | P1 |
 | 热更资源包 | [hotpatch-workflow.md](references/hotpatch-workflow.md) | [resource-api.md](references/resource-api.md) | P0 |
 | 构建打包 | [build-pipeline.md](references/build-pipeline.md) | [hotfix-workflow.md](references/hotfix-workflow.md) | P1 |
 | 模块使用 | [modules.md](references/modules.md) | — | P0 |

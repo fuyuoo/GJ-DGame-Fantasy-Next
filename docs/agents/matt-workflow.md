@@ -45,7 +45,7 @@
 2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对。Editor 操作串行。
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
-5. **证据**：按改动内容取证。
+5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。
    - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含 Headless 固定用例与 JSON 回放比较）。
    - 服务端：`dotnet build GameServer/Server/Server.sln --nologo` 零错误；涉及合并权威时加跑 `GameServer/Tests/MergeAuthority`。
    - 客户端：Unity 编译通过，`DGame.MergeBoard.PlayModeTests` 零失败、零跳过；界面或表现改动加真实 Play 截图。作为证据的截图放到 `.agents/runs/<run-id>/`，关键图贴到 ticket。

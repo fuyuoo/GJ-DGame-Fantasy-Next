@@ -226,6 +226,9 @@ SetUINotFit(m_tfFixed as RectTransform);
 | 模态背景自己复制一套 Prefab | 复用 `GetModelType()` 和 `ModelSprite` |
 | 弹窗队列自己写全局队列 | 使用 `PushWindowToQueue` |
 | Widget 资源放到 `Assets/Scripts` | DGame 热更 UI 在 `Assets/Scripts/HotFix/GameLogic/UI`，资源在 `Assets/BundleAssets` |
+| 组件内部不需要绑定的节点也用 `m_` 前缀 | 只给需要绑定的节点加 UI 前缀；同一组件被用多次时，带前缀的内部节点会生成重名字段，编译报 CS0102 |
+| 窗口 prefab 嵌进其他 prefab | 窗口 prefab 单独存放、按地址加载；覆盖保存后内部 fileID 会变，嵌套覆盖会丢失 |
+| 窗口根节点缺 `Canvas`、`GraphicRaycaster` | 新建或重新同步窗口后核对根节点组件，缺少时点击无响应 |
 
 ---
 
