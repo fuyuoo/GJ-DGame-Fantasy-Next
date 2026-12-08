@@ -925,6 +925,14 @@ namespace Fantasy
             Sequence = default;
             Source = default;
             Target = default;
+            if (Commands != null)
+            {
+                foreach (var item in Commands)
+                {
+                    item?.Dispose();
+                }
+                Commands.Clear();
+            }
             AutoReturn = true;
             ObjectPool<G2Game_MergeRequest>.Return(this);
         }
@@ -947,6 +955,8 @@ namespace Fantasy
         public int Source { get; set; }
 
         public int Target { get; set; }
+
+        public List<InnerMergeOperation> Commands { get; set; } = new();
     }
 
     [MemoryPackable]
@@ -995,6 +1005,7 @@ namespace Fantasy
                 }
                 Events.Clear();
             }
+            Rejections?.Clear();
             AutoReturn = true;
             ObjectPool<G2Game_MergeResponse>.Return(this);
         }
@@ -1016,6 +1027,40 @@ namespace Fantasy
         public InnerMergeSnapshot Snapshot { get; set; }
 
         public List<InnerMergeEvent> Events { get; set; } = new();
+
+        public List<int> Rejections { get; set; } = new();
+    }
+
+    [MemoryPackable]
+    public sealed partial class InnerMergeOperation : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeOperation Create()
+        {
+            var message = ObjectPool<InnerMergeOperation>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Sequence = default;
+            Source = default;
+            Target = default;
+            ObjectPool<InnerMergeOperation>.Return(this);
+        }
+
+        public long Sequence { get; set; }
+
+        public int Source { get; set; }
+
+        public int Target { get; set; }
     }
 
     [MemoryPackable]

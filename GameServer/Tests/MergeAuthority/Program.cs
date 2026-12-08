@@ -20,7 +20,8 @@ var userName = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_USER")
     ?? throw new InvalidOperationException("缺少隔离测试账号");
 var password = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_PASSWORD")
     ?? throw new InvalidOperationException("缺少隔离测试密码");
-var version = MergeSample.CreateGame().PlayVersion;
+var sample = MergeTableJson.Load();
+var version = sample.PlayVersion;
 Require(replay.Version.PlayVersion == version && replay.FirstDifference == null, "Headless 验收版本和报告一致");
 
 Client.Run(async () =>
@@ -98,6 +99,13 @@ Client.Run(async () =>
     using (var late = await Submit(gate, version, branch, 1, new Operation(first.LogicalTick, 2, 3)))
         Require(ConfirmationMatches(late, replay, 1), "迟到重发返回原确认，其他操作参数无法改写该序号");
 
+    using (var batch = await SubmitBatch(gate, version, branch, first, second))
+        Require(batch.Status == MergePlayStatus.Success && batch.Sequence == 2 && batch.ExpectedSequence == 3 &&
+            batch.Rejections.SequenceEqual(replay.Steps.Select(step => (int)step.Rejection)) &&
+            batch.Events.Count == 1 && Matches(batch.Events[0], replay.Steps[0].Events[0]) &&
+            BoardMatches(batch.Snapshot, replay.Input, replay.Steps[1].Board, 2),
+            "重发整批返回每条原确认、唯一事件和最终快照");
+
     using var firstRecovery = await Open(gate, version, branch);
     Require(firstRecovery.Status == MergePlayStatus.Success && firstRecovery.Branch != branch &&
         BoardMatches(firstRecovery.Snapshot, replay.Input, replay.Steps[1].Board, 2), "恢复换支并下载已确认的完整快照");
@@ -159,6 +167,28 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
     request.Sequence = sequence;
     request.Source = operation.Source;
     request.Target = operation.Target;
+    return await CallCommand(gate, request);
+}
+
+static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,
+    params Operation[] operations)
+{
+    var request = C2G_MergeCommandRequest.Create();
+    request.PlayVersion = version;
+    request.Branch = branch;
+    for (int index = 0; index < operations.Length; index++)
+    {
+        var command = CSMergeOperation.Create();
+        command.Sequence = index + 1;
+        command.Source = operations[index].Source;
+        command.Target = operations[index].Target;
+        request.Commands.Add(command);
+    }
+    return await CallCommand(gate, request);
+}
+
+static async FTask<G2C_MergeCommandResponse> CallCommand(Session gate, C2G_MergeCommandRequest request)
+{
     var response = (G2C_MergeCommandResponse)await gate.Call(request);
     if (response.ErrorCode == 0)
         return response;
@@ -168,7 +198,7 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
     throw new InvalidOperationException($"指令 RPC 返回 {code}");
 }
 
-static bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, int sequence)
+bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, int sequence)
 {
     var step = replay.Steps[sequence - 1];
     return confirmation.ErrorCode == 0 && confirmation.Status == MergePlayStatus.Success &&
@@ -179,14 +209,14 @@ static bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay re
         BoardMatches(confirmation.Snapshot, replay.Input, step.Board, sequence);
 }
 
-static bool BoardMatches(CSMergeSnapshot? snapshot, ReplayInput input, MergeItem[] cells, long sequence)
+bool BoardMatches(CSMergeSnapshot? snapshot, ReplayInput input, MergeItem[] cells, long sequence)
 {
     if (snapshot == null || snapshot.Width != input.Width || snapshot.Height != input.Height ||
         snapshot.Seed != input.Seed || snapshot.ConfirmedSequence != sequence ||
         !snapshot.Cells.SequenceEqual(cells.Select(item => (int)item)))
         return false;
 
-    var game = new MergeGame(MergeSample.Configuration, input.Width, input.Height, cells, input.Seed);
+    var game = new MergeGame(sample.Configuration, input.Width, input.Height, cells, input.Seed);
     return snapshot.Digest == game.ComputeStateDigest(sequence);
 }
 

@@ -10,6 +10,7 @@ message G2Game_MergeRequest // IPeerRequest,G2Game_MergeResponse
     long Sequence = 6;
     int Source = 7;
     int Target = 8;
+    repeated InnerMergeOperation Commands = 9;
 }
 
 message G2Game_MergeResponse // IPeerResponse
@@ -22,6 +23,14 @@ message G2Game_MergeResponse // IPeerResponse
     int Rejection = 6;
     InnerMergeSnapshot Snapshot = 7;
     repeated InnerMergeEvent Events = 8;
+    repeated int Rejections = 9;
+}
+
+message InnerMergeOperation
+{
+    long Sequence = 1;
+    int Source = 2;
+    int Target = 3;
 }
 
 message InnerMergeSnapshot

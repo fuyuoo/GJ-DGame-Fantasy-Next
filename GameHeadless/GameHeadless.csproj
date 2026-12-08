@@ -8,5 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../GameShared/GameShared.csproj" />
+    <None Include="../GameServer/Configs/Json/tbmergeboardconfig.json;../GameServer/Configs/Json/tbmergerecipeconfig.json"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,7 @@ using Fantasy.Database;
 using Fantasy.Entitas;
 using Fantasy.Network;
 using Fantasy.Tasks;
+using GameProto;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -12,13 +13,20 @@ namespace Hotfix;
 [Message("Game")]
 public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequest, G2Game_MergeResponse>
 {
-    private static readonly string PlayVersion = MergeSample.CreateGame().PlayVersion;
+    private static readonly Lazy<MergeSample> ConfiguredSample = new(() =>
+    {
+        var board = TbMergeBoardConfig.DataList.Single();
+        var recipe = TbMergeRecipeConfig.DataList.Single();
+        return new MergeSample(board.StateId, board.Version, board.Width, board.Height, board.Seed,
+            board.FirstLogicalTick, board.InitialPieces, recipe.PieceId, recipe.ResultPieceId);
+    });
+    private static MergeSample Sample => ConfiguredSample.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {
-        response.PlayVersion = PlayVersion;
-        if (request.PlayVersion != PlayVersion)
+        response.PlayVersion = Sample.PlayVersion;
+        if (request.PlayVersion != Sample.PlayVersion)
         {
             response.Status = (int)MergePlayStatus.VersionMismatch;
             return;
@@ -38,7 +46,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             if (request.Open && persisted == null && string.IsNullOrEmpty(request.Branch))
             {
                 using var initial = Entity.Create<MergeSaveData>(scene, request.RoleId, isPool: false);
-                var game = MergeSample.CreateGame();
+                var game = Sample.CreateGame();
                 initial.PlayVersion = game.PlayVersion;
                 initial.Width = game.Board.Width;
                 initial.Height = game.Board.Height;
@@ -50,7 +58,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             {
                 response.Status = (int)MergePlayStatus.BranchClosed;
             }
-            else if (persisted.PlayVersion != PlayVersion)
+            else if (persisted.PlayVersion != Sample.PlayVersion)
             {
                 response.Status = (int)MergePlayStatus.SaveUnavailable;
             }
@@ -103,8 +111,31 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        long sequence = request.Sequence;
-        if (sequence <= 0 || sequence > long.MaxValue - (MergeSample.FirstLogicalTick - 1))
+        if (request.Commands.Count > save.Cells.Length)
+        {
+            response.Status = (int)MergePlayStatus.InvalidSequence;
+            return;
+        }
+
+        if (request.Commands.Count == 0)
+        {
+            await ApplyCommand(database, save, request.Sequence, request.Source, request.Target, response);
+            return;
+        }
+
+        foreach (var item in request.Commands)
+        {
+            await ApplyCommand(database, save, item.Sequence, item.Source, item.Target, response);
+            if (response.Status != (int)MergePlayStatus.Success)
+                return;
+            response.Rejections.Add(response.Rejection);
+        }
+    }
+
+    private static async FTask ApplyCommand(IDatabase database, MergeSaveData save, long sequence,
+        int source, int target, G2Game_MergeResponse response)
+    {
+        if (sequence <= 0 || sequence > Sample.MaxSequence)
         {
             response.Status = (int)MergePlayStatus.InvalidSequence;
             return;
@@ -140,7 +171,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             Target = item.Command.Target,
             Item = (int)item.Item
         });
-        var rejection = game.Submit(new MergeCommand(request.Source, request.Target), MergeSample.LogicalTickForSequence(sequence));
+        var rejection = game.Submit(new MergeCommand(source, target), Sample.LogicalTickForSequence(sequence));
         var confirmation = new MergeCommandReceipt
         {
             Cells = ReadCells(game),
@@ -159,7 +190,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         => save.AuthorityInstance == AuthorityInstance && save.SessionPeerId == request.SessionPeerId;
 
     private static MergeGame ReadGame(MergeSaveData save, int[] cells)
-        => new(MergeSample.Configuration, save.Width, save.Height, Array.ConvertAll(cells, item => (MergeItem)item), save.Seed);
+        => new(Sample.Configuration, save.Width, save.Height, Array.ConvertAll(cells, item => (MergeItem)item), save.Seed);
 
     private static int[] ReadCells(MergeGame game) => game.Board.Cells.Select(item => (int)item).ToArray();
 
@@ -180,6 +211,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         response.Sequence = sequence;
         response.ExpectedSequence = sequence + 1;
         response.Rejection = receipt.Rejection;
+        response.Snapshot?.Dispose();
         response.Snapshot = Snapshot(game, sequence);
         foreach (var recorded in receipt.Events)
         {

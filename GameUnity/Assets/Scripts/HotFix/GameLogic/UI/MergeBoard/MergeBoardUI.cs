@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 namespace GameLogic
 {
-    public sealed class MergeBoardUI : MergeScreen
+    public class MergeBoardUI : MergeScreen
     {
         private RectTransform m_grid;
         private Text m_feedback;
@@ -17,6 +17,7 @@ namespace GameLogic
         private int m_dragSource = -1;
         private bool m_canDrag;
         private MergeBoardViewLogic m_viewLogic;
+        private bool m_confirmClear;
 
         protected override void OnCreate()
         {
@@ -33,7 +34,22 @@ namespace GameLogic
             m_retry = AddButton(CreateRect("RetryMergeSync", Content, 0.35f, 0.025f, 0.65f, 0.09f),
                 "重试", 28, ACCENT, () => m_viewLogic.Retry());
 
-            m_viewLogic = new MergeBoardViewLogic((IMergeBoardSession)UserData, Render);
+            var session = (IMergeBoardSession)UserData;
+            if (session is OfflineMergeBoardSession offline)
+            {
+                AddButton(CreateRect("SaveGMBoard", Content, 0.08f, 0.025f, 0.47f, 0.09f),
+                    "保存", 28, PANEL, offline.Save);
+                Button clear = null;
+                clear = AddButton(CreateRect("ClearGMBoard", Content, 0.53f, 0.025f, 0.92f, 0.09f),
+                    "清空", 28, PANEL, () =>
+                {
+                    if (m_confirmClear)
+                        offline.Clear();
+                    m_confirmClear = !m_confirmClear;
+                    clear.GetComponentInChildren<Text>().text = m_confirmClear ? G.R("确认清空") : G.R("清空");
+                });
+            }
+            m_viewLogic = new MergeBoardViewLogic(session, Render);
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
@@ -114,5 +130,9 @@ namespace GameLogic
             int target = System.Array.FindIndex(m_cells, cell => cell.gameObject == hit);
             m_viewLogic.Drag(source, target);
         }
+    }
+
+    public sealed class GmMergeBoardUI : MergeBoardUI
+    {
     }
 }

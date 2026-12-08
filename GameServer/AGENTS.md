@@ -19,6 +19,8 @@
 
 ## 技能路由
 
+开发二合玩法时，先读[框架设计](../Books/5-指令同步与客户端表现框架.md)第 2、6 节。玩法规则归共享 C# 核心，Fantasy 宿主负责登录同步、重连会话校验、按玩家顺序执行并去重、持久化与确认。玩法版本匹配并下发服务器快照后开局，同一确认序号的数据不一致时按快照恢复。历史存档升级留待阶段结束后决定。服务端玩法热更新的目标与现有启动入口分别见设计第 6 节和下方工程说明。
+
 涉及 Fantasy 服务端、实体和组件、Scene 和 `SceneLifecycle`、FTask、消息处理器、事件、定时器、协程锁、服务器间通信、Roaming、`Fantasy.jsonc`、数据库、HTTP、Session 或协议导出时，必须读取 [fantasy skill](../.agents/skills/fantasy/SKILL.md) 及对应 reference；新增协议消息时同时读取 [fantasy-add-message](../.agents/skills/fantasy-add-message/SKILL.md)。涉及客户端连接、Session、消息处理器或 Unity 协议生成时，同时读取 [GameUnity/AGENTS.md](../GameUnity/AGENTS.md) 和 [fantasy-unity](../.agents/skills/fantasy-unity/SKILL.md)。
 
 新项目接入见 [fantasy-setup](../.agents/skills/fantasy-setup/SKILL.md)。本服务端的接入方式如下：

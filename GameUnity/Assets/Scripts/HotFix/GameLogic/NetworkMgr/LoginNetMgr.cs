@@ -8,6 +8,9 @@ namespace GameLogic
 {
     public class LoginNetMgr : DataCenterModule<LoginNetMgr>
     {
+        private bool m_loggingIntoGame;
+        private (string Username, string Password) m_authCredentials;
+
         public override void OnInit()
         {
             GameClient.Instance.RegisterMsgHandler<G2C_RepeatLogin>(OnRepeatLoginNotify);
@@ -76,10 +79,10 @@ namespace GameLogic
             request.UserName = username;
             request.Password = password;
             using var response = await GameClient.Instance.Call(request);
-            OnLoginAuthResponse(response);
+            OnLoginAuthResponse(response, username, password);
         }
 
-        private void OnLoginAuthResponse(IResponse message)
+        private void OnLoginAuthResponse(IResponse message, string username, string password)
         {
             if (message is not A2C_LoginResponse response)
             {
@@ -93,6 +96,7 @@ namespace GameLogic
                 return;
             }
 
+            m_authCredentials = (username, password);
             LoginDataMgr.Instance.UpdateServerInfos(response);
             GameEvent.Get<ILoginUI>().OnLoginAuthSuccess();
         }
@@ -103,15 +107,33 @@ namespace GameLogic
 
         public async FTask LoginGateRequest()
         {
-            if (await AuthenticateGateAsync())
+            if (m_loggingIntoGame)
+                return;
+            m_loggingIntoGame = true;
+            try
             {
+                if (!await AuthenticateGateAsync())
+                    return;
+
                 GameModule.ResetOnlineMergeBoard();
-                GameEvent.Get<ILoginUI>().OnLoginGateSuccess();
+                if (await GameModule.OnlineMergeBoard.OpenForLoginAsync())
+                    GameEvent.Get<ILoginUI>().OnLoginGateSuccess();
+                else
+                {
+                    GameModule.ResetOnlineMergeBoard();
+                    GameClient.Instance.Disconnect();
+                    GameModule.UIModule.ShowTipsUI(G.R("无法同步棋盘，请检查网络或玩法版本"));
+                }
+            }
+            finally
+            {
+                m_loggingIntoGame = false;
             }
         }
 
-        internal async FTask<bool> AuthenticateGateAsync()
+        internal async FTask<bool> AuthenticateGateAsync(bool reconnecting = false, bool quiet = false)
         {
+            quiet |= reconnecting;
             var quickAuthSaveData = QuickAuthSaveData.Get;
             if (quickAuthSaveData == null)
             {
@@ -120,18 +142,21 @@ namespace GameLogic
 
             if (quickAuthSaveData.Token == null)
             {
-                GameModule.UIModule.ShowTipsUI(G.R("登录异常，请重新登录"));
+                if (!quiet)
+                    GameModule.UIModule.ShowTipsUI(G.R("登录异常，请重新登录"));
                 return false;
             }
 
             var curSveInfo = LoginDataMgr.Instance.CurServerInfo;
             if (curSveInfo == null)
             {
-                GameModule.UIModule.ShowTipsUI(G.R("请先选择服务器"));
+                if (!quiet)
+                    GameModule.UIModule.ShowTipsUI(G.R("请先选择服务器"));
                 return false;
             }
 
-            if (!await GameClient.Instance.ConnectAsync(curSveInfo.Address, curSveInfo.Port))
+            if (!await GameClient.Instance.ConnectAsync(curSveInfo.Address, curSveInfo.Port,
+                    showProgress: !quiet))
             {
                 return false;
             }
@@ -143,17 +168,40 @@ namespace GameLogic
 
             var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: true);
             using var response = result;
-            if (response is not G2C_LoginResponse login)
-                return false;
-
-            if (login.ErrorCode != 0)
+            if (response is G2C_LoginResponse { ErrorCode: 0 } login)
             {
-                GameModule.UIModule.ShowTipsUI(login.ErrorCode);
+                GameClient.Instance.Status = GameClientStatus.StatusEnter;
+                DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
+                return true;
+            }
+
+            GameClient.Instance.Disconnect();
+            if (reconnecting && await RefreshAuthTokenAsync())
+                return await AuthenticateGateAsync(quiet: true);
+            if (!quiet && response is G2C_LoginResponse failure)
+                GameModule.UIModule.ShowTipsUI(failure.ErrorCode);
+            return false;
+        }
+
+        private async FTask<bool> RefreshAuthTokenAsync()
+        {
+            var (username, password) = m_authCredentials;
+            if (string.IsNullOrEmpty(username) || !await GameClient.Instance.ConnectAsync(
+                    TbFuncParamConfig.AuthenticationAddress, TbFuncParamConfig.AuthenticationPort, showProgress: false))
+            {
                 return false;
             }
 
-            GameClient.Instance.Status = GameClientStatus.StatusEnter;
-            DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
+            GameClient.Instance.Status = GameClientStatus.StatusLogin;
+            using var request = C2A_LoginRequest.Create(autoReturn: false);
+            request.UserName = username;
+            request.Password = password;
+            var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: true);
+            using var response = result;
+            GameClient.Instance.Disconnect();
+            if (response is not A2C_LoginResponse { ErrorCode: 0 } login)
+                return false;
+            QuickAuthSaveData.Get.Token = login.Token;
             return true;
         }
 
