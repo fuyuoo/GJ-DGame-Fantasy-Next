@@ -378,6 +378,7 @@ namespace GameLogic
         public void Dispose()
         {
             m_disposed = true;
+            m_pending.Clear();
             GameEventHelper.RemoveEvent.GameClientEvent.OnGameConnectionClosed(OnConnectionClosed);
             if (m_prediction != null)
                 m_prediction.ItemMerged -= OnItemMerged;

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Network;
@@ -25,7 +26,10 @@ public sealed class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator ReconnectResendsAnOfflineBatchAfterValidatingTheSnapshot() => PlayOnline(reconnect: true);
 
-    private static IEnumerator PlayOnline(bool reconnect)
+    [UnityTest]
+    public IEnumerator CancelledConnectAndRepeatLoginLeaveNoOldSession() => PlayOnline(reconnect: false, repeatLogin: true);
+
+    private static IEnumerator PlayOnline(bool reconnect, bool repeatLogin = false)
     {
         const string fixture = "Library/DGame.MergeBoard.OnlineFixture";
         if (!File.Exists(fixture))
@@ -54,7 +58,12 @@ public sealed class OnlineMergeBoardTests
         bool registered = false;
         bool authenticated = false;
         bool mismatch = false;
-        bool wrongVersion = !reconnect;
+        bool wrongVersion = !reconnect && !repeatLogin;
+        bool? cancelledConnect = null;
+        bool replacementLoggedIn = false;
+        Session replacement = null;
+        bool savedLogging = GameClient.Instance.EnableLogMessage;
+        var redacted = new HashSet<string>();
         Action releaseFirstConfirmation = null;
         int authentications = 0;
         int confirmations = 0;
@@ -62,6 +71,18 @@ public sealed class OnlineMergeBoardTests
         string previousBranch = "";
         var batches = new List<(string Branch, (long Sequence, int Source, int Target)[] Commands)>();
         var confirmedEvents = new List<(long Tick, int Source, int Target, int Item)>();
+
+        void OnLog(string text, string _, LogType __)
+        {
+            if (!text.Contains("[credentials redacted]"))
+                return;
+            foreach (string message in new[] { nameof(C2A_RegisterRequest), nameof(C2A_LoginRequest),
+                         nameof(A2C_LoginResponse), nameof(C2G_LoginRequest) })
+            {
+                if (text.Contains(message))
+                    redacted.Add(message);
+            }
+        }
 
         void OnSend(Session _, IMessage message)
         {
@@ -108,9 +129,20 @@ public sealed class OnlineMergeBoardTests
 
         MessageLogger.OnSendMessage += OnSend;
         MessageLogger.OnReceiveMessage += OnReceive;
+        Application.logMessageReceived += OnLog;
         try
         {
-            GameClient.Instance.EnableLogMessage = false;
+            GameClient.Instance.EnableLogMessage = repeatLogin;
+            if (repeatLogin)
+            {
+                ConnectAndObserve().Coroutine();
+                Assert.That(cancelledConnect, Is.Null, "等待中的连接尚未返回");
+                GameClient.Instance.Disconnect();
+                yield return WaitFor(() => cancelledConnect.HasValue, "已处理迟到的连接结果");
+                Assert.That(cancelledConnect, Is.False);
+                Assert.That(GameClient.Instance.Status, Is.EqualTo(GameClientStatus.StatusClose));
+            }
+
             string username = $"merge_{Guid.NewGuid():N}".Substring(0, 24);
             string password = Guid.NewGuid().ToString("N");
             LoginNetMgr.Instance.RegisterRequest(username, password).Coroutine();
@@ -133,6 +165,27 @@ public sealed class OnlineMergeBoardTests
             yield return Click(Find("OnlineMergeEntry"));
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "读取权威初始棋盘");
             AssertBoard("A", "A", "A", "A");
+
+            if (repeatLogin)
+            {
+                Assert.That(redacted, Is.EquivalentTo(new[] { nameof(C2A_RegisterRequest), nameof(C2A_LoginRequest),
+                    nameof(A2C_LoginResponse), nameof(C2G_LoginRequest) }));
+                yield return Drag(0, 1);
+                yield return WaitFor(() => releaseFirstConfirmation != null, "旧会话还有一条待确认指令");
+                var oldSession = OnlineSession();
+                var hasPending = oldSession.GetType().GetProperty("HasPending");
+                Assert.That(hasPending.GetValue(oldSession), Is.True);
+                LogAssert.Expect(LogType.Error, new Regex("账号在别处登录"));
+                LoginFromAnotherSession(auth.Token, login.CurServerInfo.ServerID).Coroutine();
+                yield return WaitFor(() => replacementLoggedIn && GameObject.Find("MergeGmEntry") != null,
+                    "另一会话登录后，旧会话返回登录页");
+                Assert.That(GameClient.Instance.Status, Is.EqualTo(GameClientStatus.StatusClose));
+                Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+                Assert.That(auth.Token, Is.Null);
+                Assert.That(login.CurServerInfo.ServerID, Is.Zero);
+                Assert.That(hasPending.GetValue(oldSession), Is.False);
+                yield break;
+            }
 
             if (reconnect)
             {
@@ -183,6 +236,9 @@ public sealed class OnlineMergeBoardTests
             Release(ref releaseFirstConfirmation);
             MessageLogger.OnSendMessage -= OnSend;
             MessageLogger.OnReceiveMessage -= OnReceive;
+            Application.logMessageReceived -= OnLog;
+            GameClient.Instance.EnableLogMessage = savedLogging;
+            replacement?.Dispose();
             config.AuthenticationAddress = savedAddress;
             config.AuthenticationPort = savedPort;
             auth.Token = savedToken;
@@ -195,6 +251,21 @@ public sealed class OnlineMergeBoardTests
             GameModule.UIModule.CloseWindow<GameMainUI>();
             GameModule.UIModule.CloseWindow<MainLoginUI>();
             GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+        }
+
+        async FTask ConnectAndObserve()
+        {
+            cancelledConnect = await GameClient.Instance.ConnectAsync("127.0.0.1", authPort, showProgress: false);
+        }
+
+        async FTask LoginFromAnotherSession(string token, int serverId)
+        {
+            replacement = await Session.Connect($"127.0.0.1:{gatePort}", NetworkProtocolType.KCP);
+            var request = C2G_LoginRequest.Create();
+            request.Token = token;
+            request.ServerID = serverId;
+            using var response = await replacement.Call(request);
+            replacementLoggedIn = response is G2C_LoginResponse { ErrorCode: 0 };
         }
     }
 
