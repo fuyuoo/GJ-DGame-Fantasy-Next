@@ -8,7 +8,7 @@ import sys
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
-from .core import WorkflowError, blocked, project_lock, read_json, require_success
+from .core import WorkflowError, blocked, file_hash, project_lock, read_json, require_success
 from .unity import Unity
 from . import evaluations
 from . import luban
@@ -223,10 +223,29 @@ def doctor(run):
                                        "unity command --project-path <absolute-project-path>"}
 
 
+def headless_replay(run):
+    repo = run.context.repo
+    project = repo / "GameHeadless" / "GameHeadless.csproj"
+    build_result = run.execute(["dotnet", "build", project, "--nologo"], cwd=repo, timeout=300)
+    require_success(build_result, "Headless build")
+    command = ["dotnet", "run", "--project", project, "--no-build"]
+    initial = run.execute(command, cwd=repo)
+    require_success(initial, "Headless fixed scenario")
+    report = run.path / "headless.json"
+    report.write_bytes(initial.stdout.encode("utf-8"))
+    replay = run.execute([*command, "--", "--replay", report], cwd=repo)
+    require_success(replay, "Headless replay")
+    if replay.stdout != initial.stdout:
+        raise WorkflowError("Headless replay report differs from the fixed scenario.")
+    return {"report": str(report), "bytes": report.stat().st_size, "sha256": file_hash(report)}
+
+
 def verify(run, profile, test_filter, filter_type, timeout):
-    if profile in ("docs", "code", "full"):
+    if profile in ("docs", "code", "full", "pre-merge"):
         run.step("workflow-structure", lambda: structure(run.context))
         run.step("workflow-unit-tests", lambda: unit_tests(run))
+    if profile == "pre-merge":
+        run.step("headless-replay", lambda: headless_replay(run))
     if profile in ("code", "full"):
         run.step("solution-build", lambda: build(run))
     if profile == "full":

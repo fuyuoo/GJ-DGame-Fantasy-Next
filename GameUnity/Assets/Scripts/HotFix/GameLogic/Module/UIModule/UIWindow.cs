@@ -404,6 +404,16 @@ namespace GameLogic
             }
         }
 
+        protected virtual async UniTask<GameObject> LoadWindowRoot(string location, bool isAsync)
+        {
+            if (FromResources)
+                return Object.Instantiate(Resources.Load<GameObject>(location), UIModule.UICanvas);
+
+            return isAsync
+                ? await UIModule.ResourceLoader.LoadGameObjectAsync(location, UIModule.UICanvas, LifetimeToken)
+                : UIModule.ResourceLoader.LoadGameObject(location, UIModule.UICanvas);
+        }
+
         internal async UniTask InternalLoad(string location, System.Action<UIWindow> prepareCallback, bool isAsync,
             System.Object[] userData)
         {
@@ -414,22 +424,7 @@ namespace GameLogic
 
             try
             {
-                if (!FromResources)
-                {
-                    if (isAsync)
-                    {
-                        uiInstance = await UIModule.ResourceLoader.LoadGameObjectAsync(location, UIModule.UICanvas,
-                            LifetimeToken);
-                    }
-                    else
-                    {
-                        uiInstance = UIModule.ResourceLoader.LoadGameObject(location, UIModule.UICanvas);
-                    }
-                }
-                else
-                {
-                    uiInstance = Object.Instantiate(Resources.Load<GameObject>(location), UIModule.UICanvas);
-                }
+                uiInstance = await LoadWindowRoot(location, isAsync);
             }
             catch (System.OperationCanceledException)
             {

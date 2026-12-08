@@ -103,55 +103,58 @@ namespace GameLogic
 
         public async FTask LoginGateRequest()
         {
+            if (await AuthenticateGateAsync())
+            {
+                GameModule.ResetOnlineMergeBoard();
+                GameEvent.Get<ILoginUI>().OnLoginGateSuccess();
+            }
+        }
+
+        internal async FTask<bool> AuthenticateGateAsync()
+        {
             var quickAuthSaveData = QuickAuthSaveData.Get;
             if (quickAuthSaveData == null)
             {
-                return;
+                return false;
             }
 
             if (quickAuthSaveData.Token == null)
             {
                 GameModule.UIModule.ShowTipsUI(G.R("登录异常，请重新登录"));
-                return;
+                return false;
             }
 
             var curSveInfo = LoginDataMgr.Instance.CurServerInfo;
             if (curSveInfo == null)
             {
                 GameModule.UIModule.ShowTipsUI(G.R("请先选择服务器"));
-                return;
+                return false;
             }
 
             if (!await GameClient.Instance.ConnectAsync(curSveInfo.Address, curSveInfo.Port))
             {
-                return;
+                return false;
             }
 
             GameClient.Instance.Status = GameClientStatus.StatusLogin;
-            var request = C2G_LoginRequest.Create();
+            using var request = C2G_LoginRequest.Create(autoReturn: false);
             request.Token = quickAuthSaveData.Token;
             request.ServerID = curSveInfo.ServerID;
-            using var response = await GameClient.Instance.Call(request);
-            OnLoginGateResponse(response);
-        }
 
-        private void OnLoginGateResponse(IResponse message)
-        {
-            if (message is not G2C_LoginResponse response)
-            {
-                return;
-            }
+            var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: true);
+            using var response = result;
+            if (response is not G2C_LoginResponse login)
+                return false;
 
-            if (response.ErrorCode != 0)
+            if (login.ErrorCode != 0)
             {
-                GameModule.UIModule.ShowTipsUI(response.ErrorCode);
-                return;
+                GameModule.UIModule.ShowTipsUI(login.ErrorCode);
+                return false;
             }
 
             GameClient.Instance.Status = GameClientStatus.StatusEnter;
-            // _ = BattleNetMgr.Instance;
-            DataCenterSys.Instance.SetCurPlayerData(response.PlayerData);
-            GameEvent.Get<ILoginUI>().OnLoginGateSuccess();
+            DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
+            return true;
         }
 
         #endregion

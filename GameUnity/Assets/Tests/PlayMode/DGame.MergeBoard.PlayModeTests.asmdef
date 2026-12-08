@@ -1,0 +1,5 @@
+{
+    "name": "DGame.MergeBoard.PlayModeTests",
+    "references": ["GameLogic", "GameProto", "Fantasy-Next.Unity", "DGame.SharedGameplay", "UnityEngine.UI", "Unity.InputSystem"],
+    "optionalUnityReferences": ["TestAssemblies"]
+}

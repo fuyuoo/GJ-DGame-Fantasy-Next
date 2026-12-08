@@ -22,7 +22,7 @@ def parser():
     evaluation = commands.add_parser("eval", help="Check recorded skill answers; does not generate model responses.")
     evaluation.add_argument("--responses", required=True, type=Path)
     verify = commands.add_parser("verify", help="Run a validation profile.")
-    verify.add_argument("--profile", choices=("docs", "code", "unity", "full"), required=True)
+    verify.add_argument("--profile", choices=("docs", "code", "unity", "full", "pre-merge"), required=True)
     verify.add_argument("--test-filter", default="DGame", help="Explicit test filter.")
     verify.add_argument("--filter-type", choices=("assembly", "testName", "category"), default="assembly")
     verify.add_argument("--timeout", type=int, default=300)
@@ -36,6 +36,11 @@ def parser():
     unity = commands.add_parser("unity", help="Audited project-bound Unity operations.")
     sub = unity.add_subparsers(dest="action", required=True)
     sub.add_parser("list")
+    test = sub.add_parser("test", help="Compile and run all discovered tests for one mode and filter.")
+    test.add_argument("--mode", choices=("editor", "playmode"), required=True)
+    test.add_argument("--filter", required=True)
+    test.add_argument("--filter-type", choices=("assembly", "testName", "category"), default="assembly")
+    test.add_argument("--timeout", type=int, default=300)
     describe = sub.add_parser("describe", help="Read a registered command's exact parameters and schema.")
     describe.add_argument("name")
     for action in ("query", "preview"):
@@ -82,6 +87,15 @@ def dispatch(run, args):
         with project_lock(run.context):
             if args.action == "list":
                 run.step("registered-commands", lambda: unity.discover(require_ready=False))
+            elif args.action == "test":
+                if args.timeout < 1 or not args.filter.strip():
+                    raise WorkflowError("Timeout and test filter must be nonempty/positive.")
+                compilation = run.step("editor-compilation", lambda: unity.recompile(args.timeout))
+                if compilation["status"] != "passed":
+                    run.skip(args.mode + "-tests", "Editor compilation did not pass.", required=True)
+                    return
+                run.step(args.mode + "-tests", lambda: unity.tests(
+                    args.mode, args.filter, args.filter_type, args.timeout, require_all=True))
             elif args.action == "describe":
                 run.step("command-schema", lambda: unity.describe(args.name))
             elif args.action == "runtime-status":

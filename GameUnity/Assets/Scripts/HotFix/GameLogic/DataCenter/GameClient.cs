@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
@@ -56,6 +57,7 @@ namespace GameLogic
 
     public sealed class GameClient : Singleton<GameClient>, IUpdate
     {
+        private const long RPC_TIMEOUT = 8000;
         private const NetworkProtocolType ProtocolType = NetworkProtocolType.KCP;
 
         /// <summary>
@@ -73,6 +75,7 @@ namespace GameLogic
         private int m_lastPort;
         private float m_lastLogDisconnectErrTime;
         private Session m_session;
+        private Session m_unansweredRpcSession;
         private bool m_connecting;
 
         /// <summary>
@@ -273,7 +276,9 @@ namespace GameLogic
         /// </summary>
         public void Disconnect()
         {
+            bool wasInGame = IsStatusEnter;
             SetWatchReconnect(false);
+            m_unansweredRpcSession = null;
             if (m_session != null)
             {
                 m_session.Disconnected -= OnConnectDisconnect;
@@ -281,6 +286,8 @@ namespace GameLogic
                 m_session = null;
             }
             Status = GameClientStatus.StatusClose;
+            if (wasInGame)
+                GameEvent.Get<IGameClientEvent>().OnGameConnectionClosed();
         }
 
         /// <summary>
@@ -351,6 +358,7 @@ namespace GameLogic
             if (ReferenceEquals(m_session, session))
             {
                 m_session = null;
+                m_unansweredRpcSession = null;
             }
 
             if (Status == GameClientStatus.StatusLogin && UIModule.IsValid)
@@ -362,8 +370,11 @@ namespace GameLogic
                 GameModule.UIModule.ShowTipsUI(G.R("连接已断开"));
             }
 
+            bool wasInGame = IsStatusEnter;
             GameEvent.Get<ICommonUI>().FinishWaiting();
             Status = GameClientStatus.StatusClose;
+            if (wasInGame)
+                GameEvent.Get<IGameClientEvent>().OnGameConnectionClosed();
             DLogger.Info($"[GameClient] Disconnected to server, reason: {reason}");
         }
 
@@ -443,6 +454,62 @@ namespace GameLogic
             }
 
             return null;
+        }
+
+        internal async FTask<(IResponse Response, bool TimedOut)> CallWithDeadlineAsync<T>(T request,
+            bool disconnectOnTimeout) where T : IRequest
+        {
+            var session = m_session;
+            var timer = Client.TimerScheduler;
+            var completion = FTask<IResponse>.Create();
+            bool timedOut = false;
+            long timerId = timer.OnceTimer(RPC_TIMEOUT, () =>
+            {
+                timedOut = true;
+                // 同一连接最多留下一个待回收的超时 RPC。
+                if (session != null && ReferenceEquals(m_session, session))
+                {
+                    if (disconnectOnTimeout || ReferenceEquals(m_unansweredRpcSession, session))
+                        Disconnect();
+                    else
+                        m_unansweredRpcSession = session;
+                }
+                completion.SetResult(null);
+            });
+
+            ReceiveAsync().Coroutine();
+            var response = await completion;
+            return (response, timedOut);
+
+            async FTask ReceiveAsync()
+            {
+                IResponse result = null;
+                try
+                {
+                    result = await Call(request);
+                }
+                catch (Exception error) when (error is ObjectDisposedException or SocketException)
+                {
+                    // 连接关闭后，由调用方决定是否重试。
+                }
+
+                if (timedOut)
+                {
+                    if (ReferenceEquals(m_unansweredRpcSession, session))
+                        m_unansweredRpcSession = null;
+                    result?.Dispose();
+                    return;
+                }
+
+                if (!ReferenceEquals(m_session, session))
+                {
+                    result?.Dispose();
+                    result = null;
+                }
+
+                timer.Remove(timerId);
+                completion.SetResult(result);
+            }
         }
 
         private bool CheckSessionIsValid()

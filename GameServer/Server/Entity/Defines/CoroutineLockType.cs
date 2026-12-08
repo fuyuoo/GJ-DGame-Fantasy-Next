@@ -1,4 +1,4 @@
-﻿namespace Fantasy;
+namespace Fantasy;
 
 /// <summary>
 /// 协程锁常量表
@@ -24,4 +24,7 @@ public static class CoroutineLockType
     /// 房间创建协程锁类型
     /// </summary>
     public const long RoomCreateLock = 4;
+
+    /// <summary>同一角色的二合开局、恢复与持久化确认。</summary>
+    public const long MergeCommandLock = 5;
 }

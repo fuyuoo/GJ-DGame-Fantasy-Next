@@ -60,6 +60,7 @@ Pipeline 使用分组命令，Workflow 的 `unity query/preview` 名称需整体
 ```powershell
 python .agents/scripts/workflow.py verify --profile docs
 python .agents/scripts/workflow.py verify --profile code
+python .agents/scripts/workflow.py verify --profile pre-merge
 python .agents/scripts/workflow.py verify --profile unity --test-filter GameLogic --filter-type assembly
 python .agents/scripts/workflow.py verify --profile full --test-filter GameLogic --filter-type assembly
 ```
@@ -68,6 +69,7 @@ python .agents/scripts/workflow.py verify --profile full --test-filter GameLogic
 |---|---|
 | docs | 七个项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
+| pre-merge | docs 阶段加 .NET Headless 固定用例和 JSON 回放比较 |
 | unity | 当前工程的能力发现、Editor 编译、指定筛选器的 EditMode 和 PlayMode 测试 |
 | full | docs、代码构建、Unity 阶段，加隔离的 standard/lazyload 导表回归；每种模式导出两次并比较产物清单与哈希 |
 
@@ -76,6 +78,12 @@ Workflow 默认测试筛选器是 `DGame`，不代表全部游戏测试；unity/
 新增 C# 或 asmdef 后需通过 Unity 导入并更新生成工程，旧解决方案构建成功不能证明新文件已编译。当前 Workflow 没有 DGame 专用资源校验阶段；场景、Prefab、序列化与视觉任务需另行取得实际证据。
 
 Editor 操作绑定当前工程的绝对路径，MCP、CLI 与 Workflow 操作串行；编译、测试和写入前确认唯一目标且 ready，查询与轮询可观察 busy。Workflow 内部使用工程锁，直接工具不经过该锁，不得同时启动另一条 Editor 操作。断开、目标不唯一或缺少能力时报告具体 blocked 原因，不使用其他工程代替验证。
+
+### 合并前检查与联机验收
+
+[Gitea Actions](../.gitea/workflows/pre-merge.yml) 在 Pull Request 上运行 `pre-merge`，也支持手动运行。Runner 需提供 `ubuntu-latest` 标签并能启动 Debian Bookworm 作业容器。作业内准备 Python 3.11 虚拟环境和 .NET 10。首次运行通过后，用实际返回的检查名称配置分支保护。
+
+联机玩法或协议有变更时，使用 [二合联机验收](../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode) 在已授权的 Windows 验收工作树运行。Workflow 的 `unity test --mode playmode --filter DGame.MergeBoard.PlayModeTests` 负责当前工程的编译和测试，要求选中的用例全部通过。验收工作树可常驻，切换提交前先退出其 Editor 并核对未提交改动。
 
 ## 写入与配置导表
 

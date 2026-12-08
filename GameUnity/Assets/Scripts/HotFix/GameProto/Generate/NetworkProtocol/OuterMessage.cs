@@ -2058,6 +2058,337 @@ namespace Fantasy
     }
 
     [ProtoContract]
+    [NetworkProtocol]
+    public sealed partial class C2G_OpenMergeRequest : IRequest
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        [ProtoIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        [ProtoIgnore]
+        public G2C_OpenMergeResponse ResponseType { get; set; }
+
+        public static C2G_OpenMergeRequest Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<C2G_OpenMergeRequest>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return OuterOpcode.C2G_OpenMergeRequest;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ResponseType = default;
+            PlayVersion = default;
+            PreviousBranch = default;
+            AutoReturn = true;
+            ObjectPool<C2G_OpenMergeRequest>.Return(this);
+        }
+
+        [ProtoMember(1)]
+        public string PlayVersion { get; set; }
+
+        /// <summary>
+        /// 恢复时传旧分支，普通开局留空
+        /// </summary>
+        [ProtoMember(2)]
+        public string PreviousBranch { get; set; }
+    }
+
+    [ProtoContract]
+    [NetworkProtocol]
+    public sealed partial class G2C_OpenMergeResponse : IResponse
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        [ProtoIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        public static G2C_OpenMergeResponse Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<G2C_OpenMergeResponse>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return OuterOpcode.G2C_OpenMergeResponse;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ErrorCode = 0;
+            Status = default;
+            PlayVersion = default;
+            Branch = default;
+            Snapshot?.Dispose();
+            Snapshot = default;
+            AutoReturn = true;
+            ObjectPool<G2C_OpenMergeResponse>.Return(this);
+        }
+
+        [ProtoMember(5)]
+        public uint ErrorCode { get; set; }
+
+        [ProtoMember(1)]
+        public MergePlayStatus Status { get; set; }
+
+        [ProtoMember(2)]
+        public string PlayVersion { get; set; }
+
+        [ProtoMember(3)]
+        public string Branch { get; set; }
+
+        [ProtoMember(4)]
+        public CSMergeSnapshot Snapshot { get; set; }
+    }
+
+    [ProtoContract]
+    [NetworkProtocol]
+    public sealed partial class C2G_MergeCommandRequest : IRequest
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        [ProtoIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        [ProtoIgnore]
+        public G2C_MergeCommandResponse ResponseType { get; set; }
+
+        public static C2G_MergeCommandRequest Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<C2G_MergeCommandRequest>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return OuterOpcode.C2G_MergeCommandRequest;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ResponseType = default;
+            PlayVersion = default;
+            Branch = default;
+            Sequence = default;
+            Source = default;
+            Target = default;
+            AutoReturn = true;
+            ObjectPool<C2G_MergeCommandRequest>.Return(this);
+        }
+
+        [ProtoMember(1)]
+        public string PlayVersion { get; set; }
+
+        [ProtoMember(2)]
+        public string Branch { get; set; }
+
+        [ProtoMember(3)]
+        public long Sequence { get; set; }
+
+        [ProtoMember(4)]
+        public int Source { get; set; }
+
+        [ProtoMember(5)]
+        public int Target { get; set; }
+    }
+
+    [ProtoContract]
+    [NetworkProtocol]
+    public sealed partial class G2C_MergeCommandResponse : IResponse
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        [ProtoIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        public static G2C_MergeCommandResponse Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<G2C_MergeCommandResponse>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return OuterOpcode.G2C_MergeCommandResponse;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ErrorCode = 0;
+            Status = default;
+            Sequence = default;
+            ExpectedSequence = default;
+            Rejection = default;
+            Snapshot?.Dispose();
+            Snapshot = default;
+            if (Events != null)
+            {
+                foreach (var item in Events)
+                {
+                    item?.Dispose();
+                }
+                Events.Clear();
+            }
+            PlayVersion = default;
+            AutoReturn = true;
+            ObjectPool<G2C_MergeCommandResponse>.Return(this);
+        }
+
+        [ProtoMember(8)]
+        public uint ErrorCode { get; set; }
+
+        [ProtoMember(1)]
+        public MergePlayStatus Status { get; set; }
+
+        [ProtoMember(2)]
+        public long Sequence { get; set; }
+
+        [ProtoMember(3)]
+        public long ExpectedSequence { get; set; }
+
+        /// <summary>
+        /// 共享规则 MergeRejection
+        /// </summary>
+        [ProtoMember(4)]
+        public int Rejection { get; set; }
+
+        [ProtoMember(5)]
+        public CSMergeSnapshot Snapshot { get; set; }
+
+        [ProtoMember(6)]
+        public List<CSMergeEvent> Events { get; set; } = new();
+
+        [ProtoMember(7)]
+        public string PlayVersion { get; set; }
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeSnapshot : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeSnapshot Create()
+        {
+            var message = ObjectPool<CSMergeSnapshot>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ConfirmedSequence = default;
+            Width = default;
+            Height = default;
+            Seed = default;
+            Cells?.Clear();
+            Digest = default;
+            ObjectPool<CSMergeSnapshot>.Return(this);
+        }
+
+        [ProtoMember(1)]
+        public long ConfirmedSequence { get; set; }
+
+        [ProtoMember(2)]
+        public int Width { get; set; }
+
+        [ProtoMember(3)]
+        public int Height { get; set; }
+
+        [ProtoMember(4)]
+        public int Seed { get; set; }
+
+        /// <summary>
+        /// 共享规则 MergeItem
+        /// </summary>
+        [ProtoMember(5)]
+        public List<int> Cells { get; set; } = new();
+
+        [ProtoMember(6)]
+        public string Digest { get; set; }
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeEvent : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeEvent Create()
+        {
+            var message = ObjectPool<CSMergeEvent>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            LogicalTick = default;
+            Source = default;
+            Target = default;
+            Item = default;
+            ObjectPool<CSMergeEvent>.Return(this);
+        }
+
+        [ProtoMember(1)]
+        public long LogicalTick { get; set; }
+
+        [ProtoMember(2)]
+        public int Source { get; set; }
+
+        [ProtoMember(3)]
+        public int Target { get; set; }
+
+        /// <summary>
+        /// 共享规则 MergeItem
+        /// </summary>
+        [ProtoMember(4)]
+        public int Item { get; set; }
+    }
+
+    [ProtoContract]
     public sealed partial class CSPlayerData : IDisposable, IObjectPool
     {
         [ProtoIgnore]

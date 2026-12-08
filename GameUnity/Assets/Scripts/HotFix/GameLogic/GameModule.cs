@@ -116,6 +116,22 @@ namespace GameLogic
         public static RedDotModule RedDotModule => m_redDotModule == null 
             ? m_redDotModule = RedDotModule.Instance : m_redDotModule;
 
+        private static IMergeBoardSession s_offlineMergeBoard;
+
+        public static IMergeBoardSession OfflineMergeBoard =>
+            s_offlineMergeBoard ??= new OfflineMergeBoardSession();
+
+        private static OnlineMergeBoardSession s_onlineMergeBoard;
+
+        internal static OnlineMergeBoardSession OnlineMergeBoard =>
+            s_onlineMergeBoard ??= new OnlineMergeBoardSession(GameClient.Instance);
+
+        internal static void ResetOnlineMergeBoard()
+        {
+            s_onlineMergeBoard?.Dispose();
+            s_onlineMergeBoard = null;
+        }
+
         #endregion
 
         /// <summary>
@@ -145,6 +161,8 @@ namespace GameLogic
             m_sensitiveWordModule = null;
             m_uiModule = null;
             m_redDotModule = null;
+            s_offlineMergeBoard = null;
+            ResetOnlineMergeBoard();
 #if ENABLE_INPUT_SYSTEM
             m_input = null;
 #endif

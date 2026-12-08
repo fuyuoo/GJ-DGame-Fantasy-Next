@@ -1,5 +1,7 @@
 using DGame;
 using Fantasy.Tasks;
+using UnityEngine;
+using UnityEngine.UI;
 
 namespace GameLogic
 {
@@ -10,6 +12,23 @@ namespace GameLogic
 		protected override void RegisterEvent()
 		{
 			AddUIEvent(IRoomLogicEvent_Event.OnRoomDataChange, RefreshRoomPlayerTexts);
+		}
+
+		protected override void OnCreate()
+		{
+			var button = Object.Instantiate(m_btnCreate, m_rectContainer);
+			button.name = "OnlineMergeEntry";
+			((RectTransform)button.transform).anchoredPosition = new Vector2(0, -270);
+			button.GetComponentInChildren<Text>().text = "在线棋盘";
+			button.onClick = new Button.ButtonClickedEvent();
+			button.onClick.AddListener(OpenOnlineMergeBoard);
+		}
+
+		private static void OpenOnlineMergeBoard()
+		{
+			var session = GameModule.OnlineMergeBoard;
+			GameModule.UIModule.ShowWindow<MergeBoardUI>(session);
+			session.Open();
 		}
 
 		protected override void OnRefresh()

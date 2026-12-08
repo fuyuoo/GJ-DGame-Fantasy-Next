@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -151,9 +152,11 @@ class WorkflowCoreTests(unittest.TestCase):
                 self.done = True
                 return b"cli"
 
-        with patch.object(core.urllib_request, "urlopen", return_value=Response()) as open_url:
-            with patch.object(core, "_validate_project_unity_cli") as validate:
-                path = core.ensure_project_unity_cli(project)
+        windows_os = SimpleNamespace(name="nt", replace=core.os.replace)
+        with (patch.object(core, "os", windows_os),
+              patch.object(core.urllib_request, "urlopen", return_value=Response()) as open_url,
+              patch.object(core, "_validate_project_unity_cli") as validate):
+            path = core.ensure_project_unity_cli(project)
         self.assertEqual(path, (project / "Tools/unity.exe").resolve())
         self.assertTrue(path.is_file())
         open_url.assert_called_once()
@@ -225,6 +228,16 @@ class WorkflowCoreTests(unittest.TestCase):
     def test_response_parser_rejects_non_json(self):
         with self.assertRaises(WorkflowError):
             decode_response("not json")
+
+    def test_editor_identity_evidence_redacts_raw_process_arguments(self):
+        sample = {"processId": 123, "projectPath": "/repo/GameUnity",
+                  "CommandLine": 'Unity.exe -projectPath "/repo/GameUnity" -credential example-only'}
+        self.assertEqual(core.redact(sample)["CommandLine"], "[REDACTED]")
+        records = json.dumps(sample) + "\n" + json.dumps(sample)
+        for line in core.redact(records).splitlines():
+            result = json.loads(line)
+            self.assertEqual(result["projectPath"], sample["projectPath"])
+            self.assertNotIn("example-only", result["CommandLine"])
 
     def test_timeout_is_blocked(self):
         run = Run(Context(self.project()), "timeout-test")

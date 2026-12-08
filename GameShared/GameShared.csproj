@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>DGame.SharedGameplay</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../GameUnity/Packages/com.dgame.shared-gameplay/Runtime/**/*.cs" />
+  </ItemGroup>
+</Project>

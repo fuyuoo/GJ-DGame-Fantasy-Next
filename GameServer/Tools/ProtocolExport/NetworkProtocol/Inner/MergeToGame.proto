@@ -1,0 +1,43 @@
+option (NetworkProtocol) = "Gate,Game";
+
+message G2Game_MergeRequest // IPeerRequest,G2Game_MergeResponse
+{
+    long RoleId = 1;
+    UInt128 SessionPeerId = 2;
+    bool Open = 3;
+    string PlayVersion = 4;
+    string Branch = 5; /// 开局时为 PreviousBranch，提交时为当前分支
+    long Sequence = 6;
+    int Source = 7;
+    int Target = 8;
+}
+
+message G2Game_MergeResponse // IPeerResponse
+{
+    int Status = 1;
+    string PlayVersion = 2;
+    string Branch = 3;
+    long Sequence = 4;
+    long ExpectedSequence = 5;
+    int Rejection = 6;
+    InnerMergeSnapshot Snapshot = 7;
+    repeated InnerMergeEvent Events = 8;
+}
+
+message InnerMergeSnapshot
+{
+    long ConfirmedSequence = 1;
+    int Width = 2;
+    int Height = 3;
+    int Seed = 4;
+    repeated int Cells = 5;
+    string Digest = 6;
+}
+
+message InnerMergeEvent
+{
+    long LogicalTick = 1;
+    int Source = 2;
+    int Target = 3;
+    int Item = 4;
+}

@@ -23,6 +23,7 @@ using Obfuz;
 public partial class GameStart
 {
     private static List<Assembly> m_hotfixAssembly;
+    private static AsyncLazy m_onlineInitialization;
 
     public static void Entrance(object[] objects)
     {
@@ -96,16 +97,21 @@ public partial class GameStart
 
     private static void StartGame()
     {
-        Init().Forget();
+        m_onlineInitialization = UniTask.Lazy(InitializeOnline);
+        GameModule.UIModule.ShowWindow<PlayModeUI>((Func<UniTask>)OpenOnlineLogin);
+    }
 
-        async UniTaskVoid Init()
-        {
-            // 初始化 Fantasy 网络模块
-            await GameClient.Instance.InitAsync(m_hotfixAssembly);
-            // 数据模块在 OnInit 订阅推送，首次连接之前就要准备好接收。
-            DataCenterSys.Instance.Active();
-            GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
-        }
+    private static async UniTask OpenOnlineLogin()
+    {
+        await m_onlineInitialization.Task;
+        await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>();
+    }
+
+    private static async UniTask InitializeOnline()
+    {
+        await GameClient.Instance.InitAsync(m_hotfixAssembly);
+        // 数据模块在 OnInit 订阅推送，首次连接之前就要准备好接收。
+        DataCenterSys.Instance.Active();
     }
 
     private static void OnDestroy()

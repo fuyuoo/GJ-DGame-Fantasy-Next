@@ -8,6 +8,10 @@
 
 已加载工具的普通调用不需要先查客户端配置、检查项目 CLI 文件或运行 Workflow。任务需要 CLI 但项目副本缺失时，先运行 `python .agents/scripts/workflow.py doctor`；仅安装、接入、版本或连接排障时核对服务使用的可执行文件和配置。域重载、重连或目标变化后重新核对工程路径。
 
+## Editor 身份记录
+
+优先核对 MCP 的 `editor_status.projectPath` 或显式绑定工程的 CLI `status --project-path`。留证据只选 PID、工程绝对路径、版本和状态。排查 Windows 进程时先在本地提取并校验 `-projectPath`，再输出这些字段。禁止输出完整 `CommandLine`、原始进程记录或实例描述文件。
+
 ## 直接 CLI
 
 项目副本存在时：
