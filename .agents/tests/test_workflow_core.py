@@ -178,6 +178,30 @@ class WorkflowCoreTests(unittest.TestCase):
             (skills / name / "SKILL.md").write_text("---\nname: x\n---\n", encoding="utf-8")
         self.assertEqual(checks.project_skills(context), ("feature-build",))
 
+    def test_client_parity_reports_mcp_rule_and_invocation_drift(self):
+        context = Context(self.project())
+        repo = context.repo
+        (repo / "GameServer").mkdir()
+        for folder in ("", "GameUnity", "GameServer"):
+            (repo / folder / "AGENTS.md").write_text("# rules\n", encoding="utf-8")
+            (repo / folder / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        (repo / ".mcp.json").write_text('{"mcpServers": {"luban": {}, "rider": {}}}', encoding="utf-8")
+        (repo / ".codex").mkdir()
+        (repo / ".codex/config.toml").write_text("[mcp_servers.luban]\ncommand = 'python'\n", encoding="utf-8")
+        skill = context.scripts.parent / "skills/feature-build"
+        (skill / "agents").mkdir(parents=True)
+        (skill / "SKILL.md").write_text("---\nname: feature-build\ndisable-model-invocation: true\n---\n",
+                                        encoding="utf-8")
+        (skill / "agents/openai.yaml").write_text("policy:\n  allow_implicit_invocation: false\n", encoding="utf-8")
+        self.assertEqual(len(checks.client_parity(context, ("feature-build",))), 1)  # 只有 rider 不一致
+
+        (repo / "GameServer/CLAUDE.md").write_text("@AGENTS.md\n额外说明\n", encoding="utf-8")
+        (skill / "agents/openai.yaml").write_text("policy:\n  allow_implicit_invocation: true\n", encoding="utf-8")
+        errors = checks.client_parity(context, ("feature-build",))
+        self.assertEqual(len(errors), 3)
+        self.assertTrue(any("CLAUDE.md" in error for error in errors))
+        self.assertTrue(any("feature-build" in error for error in errors))
+
     def test_luban_manifest_requires_bridge_files_and_outputs(self):
         root = Path(self.tmp.name)
         bridge = root / "GameUnity/Assets/Scripts/HotFix/GameProto"

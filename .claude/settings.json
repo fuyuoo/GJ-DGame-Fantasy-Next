@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "mcp__luban__generate",
+      "mcp__luban__search_docs"
+    ]
+  }
+}

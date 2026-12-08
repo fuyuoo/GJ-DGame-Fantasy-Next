@@ -103,17 +103,24 @@ Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/
 | blocked | 环境、授权、连接或必需阶段缺失 | 2 |
 | skipped | 未执行步骤并记录原因 | 必需步骤跳过且无失败时为 2 |
 
-report 不执行缺失阶段，中断报告保持 blocked。CI 保留实际退出码与所需运行报告，不用空测试集使检查通过。交付说明实际检查、未运行项、剩余风险及已有修改是否保留；Pipeline 鉴权信息不能写入报告或分享。
+报告不执行缺失阶段，中断报告保持 blocked。CI 保留实际退出码与所需运行报告，不用空测试集使检查通过。交付说明实际检查、未运行项、剩余风险及已有修改是否保留；Pipeline 鉴权信息不能写入报告或分享。
 
 ## 客户端读取入口
 
-技能提供任务知识与原生命令用法；MCP 工具由客户端配置的 Unity CLI 服务独立暴露。Pipeline 注册命令的名称、描述和参数 Schema 同时供 CLI 与 MCP 使用。技能的 `allow_implicit_invocation` 只允许自动选择技能，不注册 MCP 服务、不设置工具优先级。已有服务可用时核对目标工程后复用。
+Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份内容，两端只是入口不同：
 
-Claude Code 原生会读取仓库级 `AGENTS.md`。Claude 的技能菜单自动发现仍由其自身的 `.claude/skills` 目录控制；在只保留 `.agents` 的布局下，应通过 `AGENTS.md` 的任务路由读取对应 `SKILL.md`。Codex 使用同一入口和 `.agents/skills` 内容。
+| 内容 | 唯一来源 | Codex | Claude Code |
+|---|---|---|---|
+| 规则 | 各目录的 `AGENTS.md` | 原生读取 | 同目录 `CLAUDE.md` 只有一行 `@AGENTS.md` |
+| 项目技能 | `.agents/skills/<技能名>/` | 原生发现 | `.claude/skills/<技能名>` 目录链接，由接入脚本生成 |
+| Matt 技能 | 用户级 mattpocock-skills 插件；三个入口按路径读仓库内 `.agents/skills/mattpocock/` 副本 | 插件 | 插件 |
+| MCP | `unity-cli-mcp`、`luban`、`rider` | `.codex/config.toml` | `.mcp.json`，工具限制写在 `.claude/settings.json` |
 
-## 客户端读取入口
-
-规则正文在各目录的 `AGENTS.md`，同目录 `CLAUDE.md` 只导入 `AGENTS.md`。Codex 原生发现 `.agents/skills/`；Claude Code 通过 `.claude/skills/<技能名>` 的目录链接发现同一份技能，支持自动选择及 `/技能名` 调用。技能内相对引用和脚本以 `.agents/skills/<技能名>/` 为基准。
+- 改 MCP 时两个文件一起改，服务名保持一致；`workflow.py check` 会比对两边的服务名。
+- Luban 只开放查询工具：Codex 用 `enabled_tools`，Claude 用 `permissions.deny` 禁用 `generate`、`search_docs`。生产导表走 Workflow 审批。
+- `rider` 在 Codex 中经 `python -m mcp_proxy` 转接 SSE，需要本机安装 `mcp-proxy`；Claude 直接连 SSE。
+- 技能是否自动调用：SKILL.md 的 `disable-model-invocation` 与 `agents/openai.yaml` 的 `allow_implicit_invocation` 保持相反取值。
+- Codex 首次打开本仓库时需信任项目，否则不加载 `.codex/config.toml`。
 
 新克隆仓库后在根目录执行一次接入脚本，之后修改技能正文或 `git pull` 都不需要重跑；新增或改名技能目录时再执行：
 
@@ -121,4 +128,4 @@ Claude Code 原生会读取仓库级 `AGENTS.md`。Claude 的技能菜单自动�
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1
 ```
 
-脚本为 `.agents/skills/` 下每个含 `SKILL.md` 的目录创建链接（Windows 用无需管理员权限的 Junction），跳过辅助的 skill-creator，遇到已有的非链接目录时拒绝覆盖。`.claude/skills/` 中的本机链接不提交。Matt 技能不注册为项目技能，三个入口按路径读取 `.agents/skills/mattpocock/` 下的副本。
+脚本为 `.agents/skills/` 下每个含 `SKILL.md` 的目录创建链接（Windows 用无需管理员权限的 Junction），跳过辅助的 skill-creator，遇到已有的非链接目录时拒绝覆盖。`.claude/skills/` 中的本机链接不提交。

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sys
+import tomllib
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
@@ -31,6 +33,31 @@ def expected_unity_cli_version(context):
     if not isinstance(version, str) or not version.strip() or version != version.strip():
         raise WorkflowError(f"Invalid unityCli version in {path}")
     return version
+
+
+def client_parity(context, skills):
+    """Codex and Claude Code must see the same rules, MCP servers and invocation policy."""
+    repo = context.repo
+    errors = []
+    claude = set(json.loads((repo / ".mcp.json").read_text(encoding="utf-8")).get("mcpServers", {}))
+    codex = set(tomllib.loads((repo / ".codex/config.toml").read_text(encoding="utf-8")).get("mcp_servers", {}))
+    if claude != codex:
+        errors.append(f"MCP servers differ: .mcp.json {sorted(claude)} vs .codex/config.toml {sorted(codex)}")
+    for agents in [repo / "AGENTS.md", *(repo / name / "AGENTS.md" for name in ("GameUnity", "GameServer"))]:
+        claude_md = agents.with_name("CLAUDE.md")
+        if not claude_md.is_file() or claude_md.read_text(encoding="utf-8-sig").strip() != "@AGENTS.md":
+            errors.append(f"{claude_md} must contain only @AGENTS.md")
+    for name in skills:
+        directory = context.scripts.parent / "skills" / name
+        manual = re.search(r"^disable-model-invocation:\s*true\s*$",
+                           (directory / "SKILL.md").read_text(encoding="utf-8-sig"), re.M) is not None
+        interface = directory / "agents" / "openai.yaml"
+        # 没有 openai.yaml 时 Codex 默认允许自动调用。
+        implicit = (re.search(r"allow_implicit_invocation:\s*true", interface.read_text(encoding="utf-8")) is not None
+                    if interface.is_file() else True)
+        if manual == implicit:
+            errors.append(f"{name}: disable-model-invocation and allow_implicit_invocation disagree")
+    return errors
 
 
 def structure(context):
@@ -108,6 +135,7 @@ def structure(context):
     package = context.project / "Packages" / "com.unity.pipeline" / "package.json"
     if not package.is_file():
         errors.append(f"Missing embedded Unity Pipeline package: {package}")
+    errors.extend(client_parity(context, skills))
     if errors:
         raise WorkflowError("\n".join(errors))
     return {"skills": list(skills), "package": str(package)}
