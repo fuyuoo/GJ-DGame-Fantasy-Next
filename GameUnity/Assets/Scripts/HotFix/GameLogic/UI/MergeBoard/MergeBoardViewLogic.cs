@@ -9,7 +9,8 @@ namespace GameLogic
         private readonly IMergeBoardSession m_session;
         private readonly OnlineMergeBoardSession m_online;
         private readonly RenderBoard m_render;
-        private string m_feedback = "拖动棋子合成";
+        // 来源信息栏在没有选中时是空的，不放提示语。
+        private string m_feedback = "";
 
         public MergeBoardViewLogic(IMergeBoardSession session, RenderBoard render)
         {

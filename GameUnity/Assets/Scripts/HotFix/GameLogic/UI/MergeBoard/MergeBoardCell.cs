@@ -7,6 +7,8 @@ namespace GameLogic
     /// <summary>棋盘格：来源工程的 Slot 与放在 ItemRoot 下的 Item，按格子状态切换遮罩、半遮罩和气泡外观。</summary>
     public sealed class MergeBoardCell : UIWidget
     {
+        // 来源 ItemViewMono.SetStatus：半遮罩棋子压暗。
+        private static readonly Color s_halfMaskTint = new(0.666f, 0.666f, 0.666f, 1f);
         private GameObject m_goItem;
         private Image m_imgIcon;
         private GameObject m_goBubble;
@@ -39,6 +41,7 @@ namespace GameLogic
             m_imgIcon.sprite = icon;
             m_goBubble.SetActive(state == CellState.Bubble);
             m_goHalfMask.SetActive(state == CellState.HalfMask);
+            m_imgIcon.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
             m_goMask.SetActive(state is CellState.DayMask or CellState.NormalMask or CellState.RewardMask);
             m_goDayMask.SetActive(state == CellState.DayMask);
             m_textUnlockDay.text = unlockDay.ToString();

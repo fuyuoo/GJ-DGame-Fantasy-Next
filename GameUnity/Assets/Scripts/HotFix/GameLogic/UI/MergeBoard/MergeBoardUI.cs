@@ -13,9 +13,9 @@ namespace GameLogic
         private const string INFO = "Design/BottomPart/InfoPart/InfoBg/";
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
-        // 来源 CBoardSafeSize、CBoardReferenceSize 换算到 1220 宽设计稿的高度。
-        private const float SAFE_HEIGHT = 2169f;
-        private const float REFERENCE_HEIGHT = 2350f * 1220f / 1080f;
+        // 来源 UI_ItemBoard 的 CBoardSafeSize、CBoardReferenceSize。
+        private static readonly Vector2 s_safeSize = new(1220f, 2169f);
+        private static readonly Vector2 s_referenceSize = new(1080f, 2350f);
 
         private GridLayoutGroup m_gridBoard;
         private Transform m_tfChoose;
@@ -76,28 +76,63 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 来源 UI_ItemBoard.RefreshBoardScale 的简化移植：短屏时棋盘顶部贴近上标记，标准屏按来源版式，
-        /// 放不下才等比缩小；订单栏跟随棋盘顶部。窗景背景不随屏幕重排。
+        /// 来源 UI_ItemBoard.RefreshBoardScale 与 TryAlignBoardOrdersAndWindow 的移植：棋盘顶部在短屏标记和标准构图间过渡，
+        /// 放不下才等比缩小；订单卡底边贴棋盘上方，窗框和窗景跟随。信息栏标题对齐没有移植。
         /// </summary>
         private void FitBoard()
         {
             var board = (RectTransform)FindChild("Design/BoardPart");
+            var frame = (RectTransform)board.parent;
             var orders = (RectTransform)FindChild("Design/OrderPart");
+            var scroll = (RectTransform)orders.Find("ScrollView");
+            var cell = (RectTransform)orders.Find("TaskItem");
+            var card = (RectTransform)cell.Find("OrdeItem");
+            var scenery = (RectTransform)FindChild("Design/bg/Top");
+            var window = (RectTransform)scenery.Find("GameImage");
             var topMark = (RectTransform)FindChild("Design/BoardMark/Top");
             var bottomMark = (RectTransform)FindChild("Design/BoardMark/Bottom");
-            float height = ((RectTransform)board.parent).rect.height;
-            float authoredTop = board.anchoredPosition.y + board.rect.yMax * board.localScale.y;
-            float shortInset = Mathf.Min(height, SAFE_HEIGHT) * (1 - topMark.anchorMin.y) -
-                               (topMark.anchoredPosition.y + topMark.rect.yMin);
-            float referenceInset = REFERENCE_HEIGHT * 0.5f - authoredTop;
-            float boardTop = height * 0.5f -
-                             Mathf.Lerp(shortInset, referenceInset, Mathf.InverseLerp(SAFE_HEIGHT, REFERENCE_HEIGHT, height)) -
-                             Mathf.Max(0, height - REFERENCE_HEIGHT) * 0.5f;
-            float bottom = -height * 0.5f + bottomMark.anchoredPosition.y + bottomMark.rect.yMax;
-            float scale = Mathf.Min(board.localScale.y, (boardTop - bottom) / board.rect.height);
+
+            Rect rect = frame.rect;
+            float widthScale = rect.width / s_safeSize.x;
+            float safeHeight = s_safeSize.y * widthScale;
+            float referenceHeight = s_referenceSize.y * rect.width / s_referenceSize.x;
+            float shortInset = Mathf.Min(rect.height, safeHeight) * (1 - topMark.anchorMin.y) -
+                               (topMark.anchoredPosition.y + topMark.rect.yMin) * widthScale;
+            float referenceInset = referenceHeight * (1 - board.anchorMin.y) -
+                                   (board.anchoredPosition.y + board.rect.yMax * board.localScale.y) * widthScale;
+            float boardTop = rect.yMax -
+                             Mathf.Lerp(shortInset, referenceInset, Mathf.InverseLerp(safeHeight, referenceHeight, rect.height)) -
+                             Mathf.Max(0, rect.height - referenceHeight) * 0.5f;
+            float bottom = Mathf.Lerp(rect.yMin, rect.yMax, bottomMark.anchorMin.y) +
+                           (bottomMark.anchoredPosition.y + bottomMark.rect.yMax) * widthScale;
+            float scale = Mathf.Min(board.localScale.y * widthScale, (boardTop - bottom) / board.rect.height);
+
+            // 订单卡底边在订单栏内的位置：卡片单元贴滚动视口底边。
+            float cardBottomInOrders = scroll.anchoredPosition.y + scroll.rect.yMin + cell.rect.height * 0.5f +
+                                       card.anchoredPosition.y + card.rect.yMin;
+            float targetCardBottom = boardTop + topMark.rect.height * widthScale * Mathf.Min(1, rect.height / referenceHeight);
+            var windowY = VerticalRange(frame, window);
+            var sceneryY = VerticalRange(frame, scenery);
+            float windowTopBleed = windowY.y - rect.yMax;
+            float windowHeight = rect.yMax - targetCardBottom + windowTopBleed +
+                                 orders.localPosition.y + cardBottomInOrders - windowY.x;
+            float sceneryStart = (windowY.y - sceneryY.y) / (windowY.y - windowY.x) * windowHeight;
+            float sceneryHeight = (sceneryY.y - sceneryY.x) / (windowY.y - windowY.x) * windowHeight;
+
+            orders.anchoredPosition += Vector2.up *
+                                       (targetCardBottom - orders.localPosition.y - cardBottomInOrders * orders.localScale.y);
+            scenery.SetInsetAndSizeFromParentEdge(RectTransform.Edge.Top, sceneryStart - windowTopBleed, sceneryHeight);
+            window.SetInsetAndSizeFromParentEdge(RectTransform.Edge.Top, -sceneryStart, windowHeight);
             board.localScale = new Vector3(scale, scale, 1);
             board.anchoredPosition = new Vector2(board.anchoredPosition.x, boardTop - board.rect.yMax * scale);
-            orders.anchoredPosition += Vector2.up * (boardTop - authoredTop + (REFERENCE_HEIGHT - height) * 0.5f);
+        }
+
+        /// <summary>节点上下边在 frame 本地坐标中的 y（x 为下边，y 为上边）。</summary>
+        private static Vector2 VerticalRange(RectTransform frame, RectTransform target)
+        {
+            var corners = new Vector3[4];
+            target.GetWorldCorners(corners);
+            return new Vector2(frame.InverseTransformPoint(corners[0]).y, frame.InverseTransformPoint(corners[1]).y);
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
@@ -213,7 +248,7 @@ namespace GameLogic
 
     internal static class MergeDesign
     {
-        /// <summary>来源界面按 1220 宽设计，Design 节点整体缩放到本工程画布宽度，这里补齐高度。</summary>
+        /// <summary>来源界面运行时根节点宽 1080，Design 节点按此宽度整体缩放到本工程画布，这里补齐高度。</summary>
         public static void Fit(RectTransform window)
         {
             var design = (RectTransform)window.Find("Design");
