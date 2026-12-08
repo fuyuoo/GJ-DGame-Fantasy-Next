@@ -1,0 +1,17 @@
+# Unity 以 LF 写 YAML 资源；固定 LF，避免 core.autocrlf 让未改动的资源反复显示为已修改
+*.unity text eol=lf
+*.prefab text eol=lf
+*.asset text eol=lf
+*.meta text eol=lf
+*.mat text eol=lf
+*.anim text eol=lf
+*.controller text eol=lf
+*.overrideController text eol=lf
+*.physicMaterial text eol=lf
+*.mask text eol=lf
+*.playable text eol=lf
+*.signal text eol=lf
+*.spriteatlasv2 text eol=lf
+
+# Fantasy 构建时以 LF 重写
+GameServer/Server/Main/Fantasy.schema.json text eol=lf

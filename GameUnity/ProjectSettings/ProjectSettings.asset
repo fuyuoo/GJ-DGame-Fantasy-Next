@@ -664,11 +664,23 @@ PlayerSettings:
   webGLMemoryGeometricGrowthCap: 96
   webGLPowerPreference: 2
   scriptingDefineSymbols:
-    Android: ENABLE_DGAME_LOG
-    Standalone: ENABLE_DGAME_LOG
-    WebGL: ENABLE_DGAME_LOG
-    Windows Store Apps: ENABLE_DGAME_LOG
-    iPhone: ENABLE_DGAME_LOG
+    Android: ENABLE_DGAME_LOG;DOTWEEN
+    EmbeddedLinux: DOTWEEN
+    GameCoreScarlett: DOTWEEN
+    GameCoreXboxOne: DOTWEEN
+    LinuxHeadlessSimulation: DOTWEEN
+    Nintendo Switch: DOTWEEN
+    PS4: DOTWEEN
+    PS5: DOTWEEN
+    QNX: DOTWEEN
+    Stadia: DOTWEEN
+    Standalone: ENABLE_DGAME_LOG;DOTWEEN
+    VisionOS: DOTWEEN
+    WebGL: ENABLE_DGAME_LOG;DOTWEEN
+    Windows Store Apps: ENABLE_DGAME_LOG;DOTWEEN
+    XboxOne: DOTWEEN
+    iPhone: ENABLE_DGAME_LOG;DOTWEEN
+    tvOS: DOTWEEN
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend: {}
