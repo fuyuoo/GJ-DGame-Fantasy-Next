@@ -23,13 +23,12 @@ jobs:
         with:
           github-server-url: ${{ steps.checkout-address.outputs.server-url }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
       - name: Install workflow dependencies
         run: |
+          curl -fsSL https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -o /tmp/dgame-microsoft-packages.deb
+          dpkg -i /tmp/dgame-microsoft-packages.deb
           apt-get update
-          apt-get install -y --no-install-recommends python3-venv
+          apt-get install -y --no-install-recommends python3-venv dotnet-sdk-10.0
           python3 -m venv /tmp/dgame-python
           /tmp/dgame-python/bin/python -m pip install -r .agents/scripts/requirements.txt
       - name: Check workflow and replay the Headless scenario
