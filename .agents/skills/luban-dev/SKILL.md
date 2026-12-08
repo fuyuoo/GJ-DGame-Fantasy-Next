@@ -18,10 +18,10 @@ description: DGame Luban 配置开发与排错。用于 GameConfig 数据、表�
 
 ```powershell
 python .agents/skills/luban-dev/scripts/luban_ai.py list-tables
-python .agents/skills/luban-dev/scripts/luban_ai.py describe --name TbModelConfig
-python .agents/skills/luban-dev/scripts/luban_ai.py schema --name TbModelConfig
+python .agents/skills/luban-dev/scripts/luban_ai.py describe --name TbItemConfig
+python .agents/skills/luban-dev/scripts/luban_ai.py schema --name TbItemConfig
 python .agents/skills/luban-dev/scripts/luban_ai.py validate
-python .agents/skills/luban-dev/scripts/luban_helper.py table get TbModelConfig
+python .agents/skills/luban-dev/scripts/luban_helper.py table get TbItemConfig
 ```
 
 Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`。MCP 的 `list_tables`、`get_schema`、`describe`、`validate` 调用应传本工程 `GameConfig/luban.conf` 的绝对路径和目标 `client`。工具未暴露时直接用 CLI，不假定技能加载就代表 MCP 可用。

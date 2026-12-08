@@ -1,4 +1,5 @@
 using Fantasy;
+using Fantasy.ConfigTable;
 using Fantasy.Exceptions;
 using Fantasy.Network;
 using Fantasy.Tasks;
@@ -79,7 +80,7 @@ internal static class MergeGate
             return unauthorized;
         }
 
-        var game = session.Scene.GetGameSceneConfig();
+        var game = Config.Server.GetSceneBySceneType(session.Scene.SceneConfig.WorldConfigId, "Game").FirstOrDefault();
         if (game == null)
         {
             request.Dispose();

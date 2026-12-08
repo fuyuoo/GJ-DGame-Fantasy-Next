@@ -91,7 +91,7 @@ if (known && Client.TryGetPushHandlers(type, out var subscribers))
 GameClient.Instance.RegisterMsgHandler<G2C_FuncOpenNotify>(OnFuncOpenNotify);
 ```
 
-`GameStart` 在打开登录界面前调用 `DataCenterSys.Instance.Active()`，确保首次连接前完成订阅。四条尚未接入玩法的战斗推送在 `Assets/Scripts/HotFix/GameLogic/NetworkMgr/BattleNetMgr.cs` 中注册；实现玩法时替换对应的空回调即可。
+`GameStart` 在打开登录界面前调用 `DataCenterSys.Instance.Active()`，确保首次连接前完成订阅。
 
 ---
 

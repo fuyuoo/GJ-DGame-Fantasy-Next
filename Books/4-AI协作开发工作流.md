@@ -1,6 +1,6 @@
 # AI 协作开发工作流
 
-[← 3-9-帧同步战斗与确定性物理](3-9-帧同步战斗与确定性物理.md) · [手册目录](../README.md#books) · [返回首页 →](../README.md)
+[← 3-8 · Fantasy-Next 服务端与双端协议](3-8-Fantasy-Next服务端与双端协议.md) · [手册目录](../README.md#books) · [返回首页 →](../README.md)
 
 从仓库根目录开始。先核对 `git status --short`，再找一个真实调用点：例如要改窗口，先同时打开窗口手写分部类、生成绑定和对应 Prefab。这样能在提案前确定改动属于源码、资源还是生成输入，也能为验收选对入口。
 
@@ -203,4 +203,4 @@ public static class FirstScreenCheck
 
 ---
 
-[← 3-9-帧同步战斗与确定性物理](3-9-帧同步战斗与确定性物理.md) · [手册目录](../README.md#books) · [返回首页 →](../README.md)
+[← 3-8 · Fantasy-Next 服务端与双端协议](3-8-Fantasy-Next服务端与双端协议.md) · [手册目录](../README.md#books) · [返回首页 →](../README.md)

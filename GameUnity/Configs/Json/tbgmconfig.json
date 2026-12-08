@@ -1,0 +1,13 @@
+[
+  {
+    "GmID": 1,
+    "GmType": 1,
+    "GmDesc": "离线游玩",
+    "GmOrder": "merge_offline",
+    "OrderID": 0,
+    "Num": 0,
+    "ExecuteDirectly": true,
+    "ExecuteClose": true,
+    "AssConfig": 0
+  }
+]

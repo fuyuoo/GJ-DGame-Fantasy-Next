@@ -154,12 +154,6 @@ public static class PlayerFuncOpenComponentSystem
             }
         }
 
-        if (config.OpenChapter > 0)
-        {
-            // 当前 PlayerData 尚未承载章节进度字段，先保持保守策略。
-            return false;
-        }
-
         return true;
     }
 }

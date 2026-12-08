@@ -13,9 +13,4 @@
     <ProjectReference Include="..\..\..\GameShared\GameShared.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Scene\Game\FrameSync\Handler\" />
-    <Folder Include="Scene\Game\FrameSync\Helper\" />
-  </ItemGroup>
-
 </Project>

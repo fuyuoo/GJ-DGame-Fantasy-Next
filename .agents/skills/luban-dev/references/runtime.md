@@ -67,8 +67,8 @@ namespace GameProto
 ```csharp
 using GameLogic;
 
-var modelCfg = ModelConfigMgr.Instance.GetOrDefault(modelId);
-var hasModel = ModelConfigMgr.Instance.ContainsKey(modelId);
+var currencyCfg = CurrencyConfigMgr.Instance.GetOrDefault(currencyType);
+var hasCurrency = CurrencyConfigMgr.Instance.ContainsKey(currencyType);
 var ok = SoundConfigMgr.Instance.TryGetValue(soundId, out var soundCfg);
 ```
 
@@ -79,11 +79,11 @@ using GameProto;
 
 namespace GameLogic
 {
-    public class ModelConfigMgr : Singleton<ModelConfigMgr>
+    public class CurrencyConfigMgr : Singleton<CurrencyConfigMgr>
     {
-        public ModelConfig GetOrDefault(int modelID) => TbModelConfig.GetOrDefault(modelID);
-        public bool TryGetValue(int modelID, out ModelConfig cfg) => TbModelConfig.TryGetValue(modelID, out cfg);
-        public bool ContainsKey(int modelID) => TbModelConfig.ContainsKey(modelID);
+        public CurrencyConfig GetOrDefault(CurrencyType type) => TbCurrencyConfig.GetOrDefault(type);
+        public bool TryGetValue(CurrencyType type, out CurrencyConfig cfg) => TbCurrencyConfig.TryGetValue(type, out cfg);
+        public bool ContainsKey(CurrencyType type) => TbCurrencyConfig.ContainsKey(type);
     }
 }
 ```
