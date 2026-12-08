@@ -8,6 +8,7 @@ import openpyxl
 from pathlib import Path
 import sys
 import tempfile
+import types
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -168,6 +169,39 @@ class WorkflowCoreTests(unittest.TestCase):
         finally:
             checks.structure, checks.unit_tests, checks.build = original
         self.assertEqual(calls, ["workflow-structure", "workflow-unit-tests", "solution-build"])
+
+    def test_pre_merge_profile_scans_redlines_before_headless_replay(self):
+        steps = []
+        run = types.SimpleNamespace(step=lambda name, function, required=True: steps.append(name))
+        checks.verify(run, "pre-merge")
+        self.assertEqual(steps, ["workflow-structure", "workflow-unit-tests",
+                                 "shared-gameplay-redlines", "headless-replay"])
+
+    def test_shared_gameplay_redlines_report_code_lines_only(self):
+        context = Context(self.project())
+        runtime = context.project / "Packages/com.dgame.shared-gameplay/Runtime"
+        runtime.mkdir(parents=True)
+        (runtime / "Clean.cs").write_text(
+            "// float 和 DateTime.Now 只在注释里\n"
+            'class Clean { const string Note = "double UnityEngine 1.5"; char Quote = \'"\';\n'
+            "    long Scale(long value) => value * 2500 / 10000; }\n", encoding="utf-8")
+        self.assertEqual(checks.shared_gameplay_redlines(context), {"files": 1})
+
+        (runtime / "Dirty.cs").write_text(
+            "using UnityEngine;\n"
+            "class Dirty {\n"
+            "    float ratio;\n"
+            "    long Now() => System.DateTime.UtcNow.Ticks;\n"
+            "    int Roll() => new System.Random().Next();\n"
+            "    long Half(long value) => (long)(value * 0.5);\n"
+            "}\n", encoding="utf-8")
+        with self.assertRaises(WorkflowError) as raised:
+            checks.shared_gameplay_redlines(context)
+        message = str(raised.exception)
+        for line in (1, 3, 4, 5, 6):
+            self.assertIn(f"Dirty.cs:{line}:", message)
+        self.assertNotIn("Clean.cs", message)
+        self.assertNotIn("Dirty.cs:2:", message)
 
     def test_project_skills_are_discovered_without_auxiliary_or_nested_skills(self):
         context = Context(self.project())
