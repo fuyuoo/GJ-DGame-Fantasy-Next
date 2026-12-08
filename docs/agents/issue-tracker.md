@@ -7,7 +7,7 @@
 | 操作 | 命令 |
 | --- | --- |
 | 列出待分诊 Issue | `gh issue list -R fuyuoo/GJ-DGame-Fantasy-Next --state open --label <标签> --json number,title,labels,assignees` |
-| 读取 Issue 和评论 | `gh issue view -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --comments` |
+| 读取 Issue 和评论 | `gh issue view -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --json number,title,state,labels,body,comments`（非交互终端下 `--comments` 只输出评论，不含正文） |
 | 发布规格或工单 | `gh issue create -R fuyuoo/GJ-DGame-Fantasy-Next --title <标题> --body-file <Markdown文件>` |
 | 添加评论 | `gh issue comment -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --body <评论正文>` |
 | 添加标签 | `gh issue edit -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --add-label <新标签>` |

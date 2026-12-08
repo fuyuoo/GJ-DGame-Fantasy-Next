@@ -131,4 +131,4 @@ GitHub Issues on `fuyuoo/GJ-DGame-Fantasy-Next`（始终传 `-R fuyuoo/GJ-DGame-
 
 日常只用三个入口，各在新对话运行：`/feature-design` 从想法推进到已发布的 spec 与 tickets，`/feature-build #<spec>` 串行实现并做设计对齐，`/repo-maintain #<spec> <分支>` 复盘、架构优化、巡检后开 PR 合并到 `main`。入口只负责编排，不需要和用户对话的模块交给全新上下文的子代理执行。内部按原文执行 Matt 的 `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement-spec`，收尾执行 `/retro` 与 `/improve-codebase-architecture`，均读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)。
 
-- **授权**：调用 `/feature-build` 即授权在集成分支上自动提交，不授权推送；调用 `/repo-maintain` 即授权推送工作分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的工作分支。其他情况不自动提交或推送。
+- **授权**：在 `/feature-design` 中确认发布，即授权把设计文档提交并推送到 `main`，只限文档；调用 `/feature-build` 即授权在集成分支上自动提交，不授权推送；调用 `/repo-maintain` 即授权推送工作分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的工作分支。其他情况不自动提交或推送。

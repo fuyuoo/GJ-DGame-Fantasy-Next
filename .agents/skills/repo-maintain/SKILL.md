@@ -15,11 +15,13 @@ disable-model-invocation: true
 - **收尾**（`#<spec号> <集成分支>`，由 [feature-build](../feature-build/SKILL.md) 交接）：切到该集成分支；读 spec issue 上以 `交接：feature-build` 开头的评论，取提交范围和遗留项。缺少分支参数时，从这条评论读出分支。
 - **定期维护**（不带参数）：从最新 `main` 建 `maintain/<YYYYMMDD>` 分支。
 
+定位后问用户本轮跑第 1–3 步中的哪几步，默认全跑。
+
 ## 1. 复盘
 
 收尾时执行；定期维护时只在用户点名某个会话时执行。
 
-1. 派全新复盘子代理，按 `.agents/skills/mattpocock/retro/SKILL.md` 原文执行。对象是 spec 链路上的会话：用各交接评论的第一行原文，在本机会话日志里搜（Claude Code 为用户配置目录 `projects` 下本仓库对应目录的 `*.jsonl`，Codex 为 `~/.codex/sessions/`）。只产出建议，不动手。每条候选注明落点：自动检查（`workflow.py`）、技能正文、AGENTS.md 导航或工具。
+1. 派全新复盘子代理，按 `.agents/skills/mattpocock/retro/SKILL.md` 原文执行。对象是 spec 链路上的会话：用各交接评论的第一行原文，在本机会话日志里搜（Claude Code 为用户配置目录 `projects` 下本仓库对应目录的 `*.jsonl`，Codex 为 `~/.codex/sessions/`）。命中的会话里只取运行过三个入口之一的，其余只是读过该 issue；Claude Code 的子代理日志在同名目录 `<会话id>/subagents/agent-*.jsonl`，实现过程在那里，一并读。只产出建议，不动手。每条候选注明落点：自动检查（`workflow.py`）、技能正文、AGENTS.md 导航或工具。
 2. 候选按严重程度、收益与改动成本交给用户挑选。选中项派实现子代理落地，单独提交，说明以“复盘改进”开头；涉及授权规则、删除或改行为的，先取得用户授权。
 
 完成条件：候选已交给用户，选中项已提交或注明搁置原因。
@@ -31,7 +33,7 @@ disable-model-invocation: true
 3. 每个选中候选在主对话按原文第 3 段进入 grilling，同时维护 `GLOSSARY.md`。得出结论后按大小分流：
    - **就地做**：范围限于本分支涉及的模块，改动量与一张 ticket 相当。派实现子代理按 `tdd` 落地，要求**行为不变**，用等价性证据证明：
      - 重构前后各跑一次 `python .agents/scripts/workflow.py verify --profile pre-merge`，Headless 固定用例与回放比较都为 passed。
-     - 碰到客户端时，`DGame.MergeBoard.PlayModeTests` 零失败、零跳过；碰到服务端时，`Server.sln` 零错误。
+     - 碰到客户端时，按「合并门槛」第 3 项跑 Unity 测试；碰到服务端时，`Server.sln` 零错误。
      - 证据齐全才单独提交，说明以“架构优化”开头，附两次报告路径。任一项不一致即回退，改按“另立项”处理。
    - **另立项**：跨系统、改协议或配置结构，或等价性不成立的，交给 [feature-design](../feature-design/SKILL.md) 按“纯技术或重构”分流，不进本 PR。
    - 用户否决且理由需要长期保留的，按原文提议写 ADR。

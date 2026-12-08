@@ -67,7 +67,7 @@ python .agents/scripts/workflow.py luban test
 |---|---|
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
-| pre-merge | docs 阶段加 .NET Headless 固定用例和 JSON 回放比较 |
+| pre-merge | docs 阶段加共享玩法红线扫描（浮点与十进制、系统时间、系统随机与 Guid、Unity / Luban / Fantasy 引用）、.NET Headless 固定用例和 JSON 回放比较 |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：每种模式导出两次并比较产物清单与哈希。
 
@@ -81,7 +81,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 需要时可在仓库根目录运行 `python .agents/scripts/workflow.py verify --profile pre-merge`。该检查使用 Python 3.11 和 .NET 10 SDK。
 
-联机玩法或协议有变更时，使用 [二合联机验收](../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode) 在已授权的 Windows 验收工作树运行。当前工程的编译和 `DGame.MergeBoard.PlayModeTests` 用 MCP/CLI 直接执行，要求选中的用例全部通过。验收工作树可常驻，切换提交前先退出其 Editor 并核对未提交改动。
+联机玩法或协议有变更时，在主 checkout 按 [二合联机验收](../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode) 运行 `Run-UnityOnline.ps1`：它启动回环 Fantasy 与 MongoDB 夹具，编译 Editor 并执行 `DGame.MergeBoard.PlayModeTests`，要求用例全部通过。缺夹具时联机用例会被跳过，不能算通过。
 
 ## 写入与配置导表
 
