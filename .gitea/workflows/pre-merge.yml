@@ -6,8 +6,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # The runner URL can contain a service name outside the job network.
+      - name: Resolve the advertised Gitea checkout address
+        id: checkout-address
+        env:
+          REPOSITORY_URL: ${{ github.event.repository.html_url }}
+        run: |
+          suffix="/$GITHUB_REPOSITORY"
+          case "$REPOSITORY_URL" in
+            *"$suffix") printf 'server-url=%s\n' "${REPOSITORY_URL%"$suffix"}" >> "$GITHUB_OUTPUT" ;;
+            *) echo 'Repository URL does not match the Gitea event.' >&2; exit 1 ;;
+          esac
       - uses: actions/checkout@v4
         with:
+          github-server-url: ${{ steps.checkout-address.outputs.server-url }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
