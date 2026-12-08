@@ -20,9 +20,9 @@ var userName = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_USER")
     ?? throw new InvalidOperationException("缺少隔离测试账号");
 var password = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_PASSWORD")
     ?? throw new InvalidOperationException("缺少隔离测试密码");
-var sample = MergeTableJson.Load();
-var version = sample.PlayVersion;
-Require(replay.Version.PlayVersion == version && replay.FirstDifference == null, "Headless 验收版本和报告一致");
+var version = replay.Version.PlayVersion;
+var configuration = new MergeConfiguration(replay.Version.ConfigurationVersion, replay.Version.Ingredient, replay.Version.Result);
+Require(replay.FirstDifference == null, "Headless 固定用例报告无差异");
 
 Client.Run(async () =>
 {
@@ -216,7 +216,7 @@ bool BoardMatches(CSMergeSnapshot? snapshot, ReplayInput input, MergeItem[] cell
         !snapshot.Cells.SequenceEqual(cells.Select(item => (int)item)))
         return false;
 
-    var game = new MergeGame(sample.Configuration, input.Width, input.Height, cells, input.Seed);
+    var game = new MergeGame(configuration, input.Width, input.Height, cells, input.Seed);
     return snapshot.Digest == game.ComputeStateDigest(sequence);
 }
 
@@ -232,7 +232,7 @@ static void Require(bool condition, string check)
 }
 
 sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayStep[] Steps, string? FirstDifference);
-sealed record ReplayVersion(string PlayVersion);
+sealed record ReplayVersion(string PlayVersion, string ConfigurationVersion, MergeItem Ingredient, MergeItem Result);
 sealed record ReplayInput(int Width, int Height, int Seed, MergeItem[] InitialBoard, Operation[] Operations);
 sealed record ReplayStep(MergeRejection Rejection, MergeItem[] Board, ReplayEvent[] Events);
 sealed record ReplayEvent(long LogicalTick, int Source, int Target, MergeItem Item);

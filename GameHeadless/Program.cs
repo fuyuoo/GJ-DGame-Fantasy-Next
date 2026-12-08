@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DGame.SharedGameplay;
+using GameProto;
+using Hotfix;
+using Luban;
 
 var json = new JsonSerializerOptions
 {
@@ -19,16 +22,28 @@ if (args.Length != 0 && (args.Length != 2 || args[0] != "--replay"))
 
 ReplayReport? expected;
 ReplayReport actual;
-MergeSample sample;
+MergeRules sample;
+ConfigurationCase[] configurationCases;
 try
 {
-    sample = MergeTableJson.Load();
+    // 与服务端读取同一份 bin 产物。
+    var tableDirectory = Path.Combine(AppContext.BaseDirectory, "../../../../GameServer/Configs/Binary");
+    ByteBuf LoadTable(string file) => new(File.ReadAllBytes(Path.Combine(tableDirectory, file + ".bytes")));
+    sample = MergeRuleTables.Load(new Tables(LoadTable));
+    configurationCases = ConfigurationCases.Run(LoadTable);
     expected = args.Length == 0 ? null :
         JsonSerializer.Deserialize<ReplayReport>(File.ReadAllText(args[1]), json) ??
         throw new JsonException("报告为空");
-    actual = Run(expected?.Input ?? SampleInput(sample), sample.Configuration);
+    actual = Run(expected?.Input ?? SampleInput(sample), sample.Configuration) with { ConfigurationCases = configurationCases };
 }
-catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
+catch (MergeRulesException error)
+{
+    Console.Error.WriteLine("规则配置缺项，停止装配：");
+    foreach (var problem in error.Problems)
+        Console.Error.WriteLine($"  {problem}");
+    return 2;
+}
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or SerializationException)
 {
     Console.Error.WriteLine($"无法回放：{error.Message}");
     return 2;
@@ -39,7 +54,7 @@ PrintSummary(actual, difference);
 Console.WriteLine(JsonSerializer.Serialize(actual with { FirstDifference = difference }, json));
 return difference == null ? 0 : 1;
 
-static ReplayInput SampleInput(MergeSample sample)
+static ReplayInput SampleInput(MergeRules sample)
 {
     return new ReplayInput(
         "merge-once", sample.InitialStateId, sample.Width, sample.Height,
@@ -50,7 +65,7 @@ static ReplayInput SampleInput(MergeSample sample)
         ]);
 }
 
-static ReplayReport SampleExpectation(ReplayReport actual, MergeSample sample)
+static ReplayReport SampleExpectation(ReplayReport actual, MergeRules sample)
 {
     var board = sample.InitialCells.ToArray();
     board[0] = MergeItem.Empty;
@@ -89,11 +104,17 @@ static ReplayReport Run(ReplayInput input, MergeConfiguration configuration)
         steps.Sum(step => step.Events.Length), board.Cells.Count(item => item == MergeItem.Empty));
     var version = new ReplayVersion(game.PlayVersion, MergeGame.RuleVersion, configuration.Version,
         MergeGame.CommandVersion, configuration.Ingredient, configuration.Result);
-    return new ReplayReport(version, input, steps, metrics);
+    return new ReplayReport(version, input, steps, metrics, []);
 }
 
 static string? FindDifference(ReplayReport expected, ReplayReport actual)
 {
+    foreach (var item in actual.ConfigurationCases)
+    {
+        if (!item.Expected.SequenceEqual(item.Actual))
+            return $"配置用例 {item.Name} 不一致，预期 [{string.Join(", ", item.Expected)}]，实际 [{string.Join(", ", item.Actual)}]";
+    }
+
     if (expected.Version != actual.Version)
         return $"版本或配方不一致，预期 {expected.Version}，实际 {actual.Version}";
 
@@ -137,6 +158,8 @@ static void PrintSummary(ReplayReport report, string? difference)
     }
 
     Console.Error.WriteLine(MetricsText(report.Metrics));
+    foreach (var item in report.ConfigurationCases)
+        Console.Error.WriteLine($"  配置用例 {item.Name} · [{string.Join(", ", item.Actual)}]");
     if (difference != null)
         Console.Error.WriteLine($"首条差异 · {difference}");
 }
@@ -154,7 +177,7 @@ static string MetricsText(ReplayMetrics metrics)
 }
 
 sealed record ReplayReport(ReplayVersion Version, ReplayInput Input, ReplayStep[] Steps, ReplayMetrics Metrics,
-    string? FirstDifference = null);
+    ConfigurationCase[] ConfigurationCases, string? FirstDifference = null);
 
 sealed record ReplayVersion(string PlayVersion, string RuleVersion, string ConfigurationVersion, string CommandVersion,
     MergeItem Ingredient, MergeItem Result);

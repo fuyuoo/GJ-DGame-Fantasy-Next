@@ -8,9 +8,6 @@
   <ItemGroup>
     <PackageReference Include="Fantasy-Next.DotNet" Version="1.0.3" />
     <ProjectReference Include="../../../GameShared/GameShared.csproj" />
-    <Compile Include="../../../GameHeadless/MergeTableJson.cs" Link="MergeTableJson.cs" />
-    <None Include="../../Configs/Json/tbmergeboardconfig.json;../../Configs/Json/tbmergerecipeconfig.json"
-          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterEnum.cs" Link="Protocol/OuterEnum.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterMessage.cs" Link="Protocol/OuterMessage.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterOpcode.cs" Link="Protocol/OuterOpcode.cs" />

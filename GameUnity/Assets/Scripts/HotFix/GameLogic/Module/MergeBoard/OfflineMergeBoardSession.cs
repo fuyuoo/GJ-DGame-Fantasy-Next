@@ -16,7 +16,7 @@ namespace GameLogic
 
     internal sealed class OfflineMergeBoardSession : IMergeBoardSession
     {
-        private readonly MergeSample m_sample = MergeBoardTables.Sample;
+        private readonly MergeRules m_sample = MergeBoardTables.Rules;
         private readonly string m_path;
         private MergeGame m_game;
         private long m_nextTick;

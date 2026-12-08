@@ -19,6 +19,7 @@ MonoBehaviour:
   hotUpdateAssemblyDefinitions: []
   hotUpdateAssemblies:
   - Fantasy-Next.Unity
+  - DGame.SharedGameplay
   - GameProto
   - GameBattle
   - GameLogic

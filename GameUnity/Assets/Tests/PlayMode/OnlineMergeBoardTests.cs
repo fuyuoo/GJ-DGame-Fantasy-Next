@@ -42,7 +42,7 @@ public sealed class OnlineMergeBoardTests
         if (SceneManager.GetActiveScene().name != "GameStart")
             yield return SceneManager.LoadSceneAsync("GameStart");
         yield return WaitFor(() => GameObject.Find("MergeGmEntry") != null, "默认打开登录窗口");
-        Assert.That(GameObject.Find("OnlineMergeEntry"), Is.Null);
+        Assert.That(GameObject.Find("m_btnOnlineMerge"), Is.Null);
 
         var config = TbFuncParamConfig.Instance.Data;
         string savedAddress = config.AuthenticationAddress;
@@ -154,15 +154,15 @@ public sealed class OnlineMergeBoardTests
             if (wrongVersion)
             {
                 yield return WaitFor(() => mismatch && !GameClient.Instance.IsStatusEnter, "版本不匹配时退出 Gate");
-                Assert.That(GameObject.Find("OnlineMergeEntry"), Is.Null);
+                Assert.That(GameObject.Find("m_btnOnlineMerge"), Is.Null);
                 Assert.That(GameObject.Find("MergeGmEntry"), Is.Not.Null);
                 wrongVersion = false;
                 LoginNetMgr.Instance.LoginGateRequest().Coroutine();
             }
 
-            yield return WaitFor(() => GameObject.Find("OnlineMergeEntry") != null, "同步快照后进入主页");
+            yield return WaitFor(() => GameObject.Find("m_btnOnlineMerge") != null, "同步快照后进入主页");
             Assert.That(ConfirmedSequence(), Is.Zero);
-            yield return Click(Find("OnlineMergeEntry"));
+            yield return Click(Find("m_btnOnlineMerge"));
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "读取权威初始棋盘");
             AssertBoard("A", "A", "A", "A");
 

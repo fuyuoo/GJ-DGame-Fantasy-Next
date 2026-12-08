@@ -25,7 +25,7 @@ namespace GameLogic
     internal sealed class OnlineMergeBoardSession : IMergeBoardSession, IDisposable
     {
         private readonly GameClient m_client;
-        private readonly MergeSample m_sample = MergeBoardTables.Sample;
+        private readonly MergeRules m_sample = MergeBoardTables.Rules;
         private string PlayVersion => m_sample.PlayVersion;
         private readonly Queue<(long Sequence, MergeCommand Command)> m_pending = new();
         private MergeGame m_confirmed;

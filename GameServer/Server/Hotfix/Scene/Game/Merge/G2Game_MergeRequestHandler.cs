@@ -13,14 +13,9 @@ namespace Hotfix;
 [Message("Game")]
 public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequest, G2Game_MergeResponse>
 {
-    private static readonly Lazy<MergeSample> ConfiguredSample = new(() =>
-    {
-        var board = TbMergeBoardConfig.DataList.Single();
-        var recipe = TbMergeRecipeConfig.DataList.Single();
-        return new MergeSample(board.StateId, board.Version, board.Width, board.Height, board.Seed,
-            board.FirstLogicalTick, board.InitialPieces, recipe.PieceId, recipe.ResultPieceId);
-    });
-    private static MergeSample Sample => ConfiguredSample.Value;
+    private static readonly Lazy<MergeRules> ConfiguredSample =
+        new(() => MergeRuleTables.Load(ConfigSystem.Instance.Tables));
+    private static MergeRules Sample => ConfiguredSample.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
