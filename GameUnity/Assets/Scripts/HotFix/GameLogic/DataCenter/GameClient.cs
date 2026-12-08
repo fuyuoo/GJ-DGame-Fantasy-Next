@@ -77,6 +77,7 @@ namespace GameLogic
         private Session m_session;
         private Session m_unansweredRpcSession;
         private bool m_connecting;
+        private int m_connectionGeneration;
 
         /// <summary>
         /// 网络连接状态
@@ -109,7 +110,7 @@ namespace GameLogic
         {
             if (message != null && !IgnoreLogMessage())
             {
-                DLogger.Log($"[{DateTime.Now:HH:mm:ss}][c-s] Send {message.GetType().Name}\n{SafeToJson(message)}");
+                DLogger.Log($"[{DateTime.Now:HH:mm:ss}][c-s] Send {message.GetType().Name}\n{GetMessageLogContent(message)}");
             }
         }
 
@@ -117,7 +118,7 @@ namespace GameLogic
         {
             if (message != null && !IgnoreLogMessage())
             {
-                DLogger.Log($"[{DateTime.Now:HH:mm:ss}][s-c] Recv {message.GetType().Name}\n{SafeToJson(message)}");
+                DLogger.Log($"[{DateTime.Now:HH:mm:ss}][s-c] Recv {message.GetType().Name}\n{GetMessageLogContent(message)}");
             }
         }
 
@@ -127,11 +128,14 @@ namespace GameLogic
         private bool IgnoreLogMessage()
             => !UnityEngine.Debug.isDebugBuild || !EnableLogMessage;
 
-        private string SafeToJson(object obj)
+        private static string GetMessageLogContent(IMessage message)
         {
+            if (message is C2A_RegisterRequest or C2A_LoginRequest or C2G_LoginRequest or A2C_LoginResponse)
+                return "[credentials redacted]";
+
             try
             {
-                return DGame.Utility.JsonUtil.ToJson(obj);
+                return DGame.Utility.JsonUtil.ToJson(message);
             }
             catch (Exception e)
             {
@@ -207,6 +211,7 @@ namespace GameLogic
         /// <param name="address">ip地址</param>
         /// <param name="port">端口号</param>
         /// <param name="reconnect">是否重连</param>
+        /// <param name="showProgress">是否显示连接进度和失败提示</param>
         /// <returns>连接成功返回 true</returns>
         public async FTask<bool> ConnectAsync(string address, int port, bool reconnect = false, bool showProgress = true)
         {
@@ -242,10 +247,16 @@ namespace GameLogic
             m_lastPort = port;
             Status = reconnect ? GameClientStatus.StatusReconnect : GameClientStatus.StatusInit;
             m_connecting = true;
+            int generation = m_connectionGeneration;
             try
             {
                 // 连接失败或超时会抛出异常
                 var session = await Session.Connect($"{address}:{port}", ProtocolType, heartbeatInterval: HeartBeatInterval, heartbeatTimeout: HeartBeatInterval + HeartBeatTimeOut);
+                if (generation != m_connectionGeneration)
+                {
+                    session.Dispose();
+                    return false;
+                }
                 m_session = session;
                 session.Disconnected += OnConnectDisconnect;
                 OnConnectComplete(showProgress);
@@ -254,7 +265,8 @@ namespace GameLogic
             catch (Exception e)
             {
                 DLogger.Info($"[GameClient] Connected to server fail: {e.Message}");
-                OnConnectFail(showProgress);
+                if (generation == m_connectionGeneration)
+                    OnConnectFail(showProgress);
                 return false;
             }
             finally
@@ -276,6 +288,9 @@ namespace GameLogic
         /// </summary>
         public void Disconnect()
         {
+            m_connectionGeneration++;
+            if (m_connecting)
+                GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
             bool wasInGame = IsStatusEnter;
             SetWatchReconnect(false);
             m_unansweredRpcSession = null;
@@ -353,17 +368,13 @@ namespace GameLogic
 
         private void OnConnectDisconnect(Session session, SessionDisconnectReason reason)
         {
-            // 自己主动断开时不处理
-            if (reason == SessionDisconnectReason.Local)
+            if (reason == SessionDisconnectReason.Local || !ReferenceEquals(m_session, session))
             {
                 return;
             }
 
-            if (ReferenceEquals(m_session, session))
-            {
-                m_session = null;
-                m_unansweredRpcSession = null;
-            }
+            m_session = null;
+            m_unansweredRpcSession = null;
 
             if (Status == GameClientStatus.StatusLogin && UIModule.IsValid)
             {

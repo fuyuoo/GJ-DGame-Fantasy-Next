@@ -20,10 +20,22 @@ namespace GameLogic
 
         private void OnRepeatLoginNotify(G2C_RepeatLogin message)
         {
-            GameModule.UIModule.ShowErrorTipsUI(G.R("账号在别处登录"));
-            // GameClient.Instance.Disconnect();
-            GameModule.UIModule.CloseAllWindows();
-            GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+            m_authCredentials = default;
+            var auth = QuickAuthSaveData.Get;
+            if (auth != null)
+                auth.Token = null;
+
+            GameModule.ResetOnlineMergeBoard();
+            GameClient.Instance.Disconnect();
+
+            var data = DataCenterSys.Instance;
+            var ui = GameModule.UIModule;
+            if (data.CurPlayerData == null)
+                ui.CloseAllWindows();
+            data.ClearClientData();
+            LoginDataMgr.Instance.CurServerInfo = new CSServerInfo();
+            ui.ShowWindowAsync<MainLoginUI>();
+            ui.ShowErrorTipsUI(G.R("账号在别处登录"));
         }
 
         #endregion
