@@ -341,6 +341,16 @@ class TestExecutionTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(WorkflowError):
                 validate_test_result(value, {"Game.Tests.Inventory.Refresh"})
 
+    def test_strict_run_rejects_one_skipped_case(self):
+        value = results()
+        skipped = results(outcome="Skipped", name="Game.Tests.Online")
+        value["results"].extend(skipped["results"])
+        value["summary"].update(total=2, skipped=1)
+        expected = {"Game.Tests.Inventory.Refresh", "Game.Tests.Online"}
+        self.assertEqual(validate_test_result(value, expected)["passed"], 1)
+        with self.assertRaisesRegex(WorkflowError, "skipped tests"):
+            validate_test_result(value, expected, require_all=True)
+
     def test_aggregate_counts_must_match_individual_results(self):
         value = results()
         value["results"][0]["Status"] = "Failed"

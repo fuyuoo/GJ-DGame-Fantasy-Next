@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)]
-    [string] $MongoExe
+    [string] $MongoExe,
+    [scriptblock] $Exercise
 )
 
 Set-StrictMode -Version Latest
@@ -18,13 +19,16 @@ $dbDir = Join-Path $runDir 'database'
 New-Item -ItemType Directory -Path $dbDir -Force | Out-Null
 "隔离测试记录 $runDir"
 
-foreach ($project in @($mainProject, $headlessProject, $PSScriptRoot)) {
+$projects = if ($Exercise) { @($mainProject) } else { @($mainProject, $headlessProject, $PSScriptRoot) }
+foreach ($project in $projects) {
     dotnet build $project --nologo -clp:ErrorsOnly
     if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
 }
 $replay = Join-Path $runDir 'headless.json'
-dotnet $headlessPath > $replay
-if ($LASTEXITCODE -ne 0) { throw 'Headless 基线验证失败' }
+if (!$Exercise) {
+    dotnet $headlessPath > $replay
+    if ($LASTEXITCODE -ne 0) { throw 'Headless 基线验证失败' }
+}
 
 $portReservations = [System.Collections.Generic.HashSet[int]]::new()
 function Get-LoopbackPort([switch] $Udp) {
@@ -102,7 +106,8 @@ try {
     } until ($mongoReady -or [DateTime]::UtcNow -ge $deadline)
     if (!$mongoReady) { throw 'MongoDB 启动超时' }
 
-    foreach ($phase in @('exercise', 'reload')) {
+    $phases = if ($Exercise) { @('exercise') } else { @('exercise', 'reload') }
+    foreach ($phase in $phases) {
         $serverOut = Join-Path $runDir "server-$phase.out.log"
         $serverErr = Join-Path $runDir "server-$phase.err.log"
         $serverArgs = @(('"{0}"' -f $mainPath), '-m', 'Develop', '-c', ('"{0}"' -f $configPath))
@@ -129,17 +134,27 @@ try {
             }
             "PASS Fantasy Develop 已启动 ($($completed.Count)/$processCount 进程)"
 
-            & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $replay $phase |
-                Tee-Object -FilePath (Join-Path $runDir "client-$phase.log")
-            if ($LASTEXITCODE -ne 0) { throw "KCP 验收失败 ($LASTEXITCODE)" }
+            if ($Exercise) {
+                & $Exercise $authPort $gatePort
+            } else {
+                & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $replay $phase |
+                    Tee-Object -FilePath (Join-Path $runDir "client-$phase.log")
+                if ($LASTEXITCODE -ne 0) { throw "KCP 验收失败 ($LASTEXITCODE)" }
+            }
         } finally {
             if (!$server.HasExited) { Stop-Process -InputObject $server }
             $server.WaitForExit()
         }
     }
 } finally {
-    if ($null -ne $mongo -and !$mongo.HasExited) { Stop-Process -InputObject $mongo }
-    foreach ($name in $previousEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+    try {
+        if ($null -ne $mongo) {
+            if (!$mongo.HasExited) { Stop-Process -InputObject $mongo }
+            $mongo.WaitForExit()
+        }
+    } finally {
+        foreach ($name in $previousEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+        }
     }
 }

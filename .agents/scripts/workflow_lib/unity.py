@@ -225,7 +225,7 @@ def test_status_stamp(project):
     return stat.st_ino, stat.st_mtime_ns
 
 
-def validate_test_result(value, expected_names):
+def validate_test_result(value, expected_names, require_all=False):
     if not isinstance(value, dict) or value.get("status") != "completed":
         raise WorkflowError("Tests have not reached a completed state.")
     summary = value.get("summary", {})
@@ -234,6 +234,8 @@ def validate_test_result(value, expected_names):
         raise WorkflowError("Invalid test summary.")
     if summary["total"] == 0 or summary["passed"] == 0:
         raise WorkflowError("Zero executed/passed tests, or all tests skipped.")
+    if require_all and summary["skipped"]:
+        raise WorkflowError("The selected suite contains skipped tests.")
     if summary["failed"] or summary["inconclusive"]:
         raise WorkflowError("Tests failed or were inconclusive.")
     if summary["total"] != sum(summary[key] for key in fields[1:]):
@@ -394,7 +396,7 @@ class Unity:
         logs = self.call("console get")
         return {"compilation": value, "console": logs}
 
-    def tests(self, mode, query, filter_type, timeout):
+    def tests(self, mode, query, filter_type, timeout, require_all=False):
         self.ready()
         expected = test_listing(self.call("test list", {"mode": mode}), mode, query, filter_type)
         before = self.call("test status")
@@ -405,7 +407,7 @@ class Unity:
         started = self.call("test run", {"mode": mode, "filter": query, "filter-type": filter_type,
                                         "async-tests": True}, mutating=True)
         if isinstance(started, dict) and started.get("status") == "completed":
-            summary = validate_test_result(started, expected)
+            summary = validate_test_result(started, expected, require_all=require_all)
             return {"mode": mode, "filter": query, "summary": summary, "results": started["results"]}
         if started is not None and started != []:
             if not isinstance(started, dict) or started.get("result", started.get("Result")) != "running":
@@ -417,7 +419,7 @@ class Unity:
             stamp = test_status_stamp(self.context.project)
             if stamp is None or stamp == previous_stamp:
                 blocked("The async command returned no records and no fresh test status file was observed.")
-        summary = validate_test_result(value, expected)
+        summary = validate_test_result(value, expected, require_all=require_all)
         return {"mode": mode, "filter": query, "summary": summary, "results": value["results"]}
 
     def preview(self, command, parameters, inputs=()):

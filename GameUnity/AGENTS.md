@@ -60,21 +60,9 @@
 
 ## 验证入口
 
-日常验证使用内嵌 Pipeline 的分组命令：CLI 为 `editor status`、`script recompile` / `script recompile_status`、`test list`、`test run` / `test status`；MCP 对应 `editor_status`、`script_recompile` / `script_recompile_status`、`test_list`、`test_run` / `test_status`。具体参数见 [操作规程](../.agents/skills/unity-cli/references/operations.md)。源码与程序集变更取得当前 Editor 编译证据；测试按影响范围选择模式和筛选器。
+编译、测试与工程身份核对见 [Unity CLI 操作规程](../.agents/skills/unity-cli/references/operations.md)。离线检查、组合验证及联机回归见 [项目验证矩阵](../.agents/README.md#验证选择)。
 
-需要离线检查、组合验证或 CI 报告时，从仓库根目录执行以下可选入口：
-
-```powershell
-python .agents/scripts/workflow.py doctor
-python .agents/scripts/workflow.py check
-python .agents/scripts/workflow.py verify --profile docs
-python .agents/scripts/workflow.py verify --profile code
-python .agents/scripts/workflow.py verify --profile unity --test-filter GameLogic
-python .agents/scripts/workflow.py verify --profile full
-```
-
-MCP、直接 CLI 与 Workflow 的 Unity 操作串行执行；新操作前核对本工程状态，状态轮询允许观察忙操作。Workflow 内的 Editor 阶段使用工程锁，直接工具调用不经过该锁；不得并行启动另一条导入、编译、测试或写入。`docs/code` 离线检查和解决方案构建是否纳入锁范围，以 `.agents/scripts/workflow.py` 的实现为准。
-Editor 断开、目标不唯一、筛选器没有可运行用例或测试结果不完整时，必须保持 `blocked`/`failed`；Editor 忙时等待并查询对应状态，不重发起始命令，不能使用旧结果或其他工程结果替代。
+验证须绑定当前检出的 `GameUnity` 绝对路径。Editor 导入、编译、测试与写入串行执行。断开、目标不唯一、零用例或结果不完整时记录 `blocked` / `failed`。
 
 ## 冲突与文档维护
 

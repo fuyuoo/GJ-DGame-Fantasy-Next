@@ -59,11 +59,11 @@ def write_json(path, value):
     os.replace(temporary, path)
 
 
-SECRET_KEY = re.compile(r"(token|password|authorization|secret|api.?key|cookie)", re.I)
+SECRET_KEY = re.compile(r"(token|password|authorization|secret|api.?key|cookie|^command_?line$)", re.I)
 SECRET_TEXT = re.compile(
     r'(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+|'
-    r'(["\']?(?:evalToken|access_token|api_key|password|authorization|secret)["\']?\s*[:=]\s*)'
-    r'("[^"]*"|\'[^\']*\'|[^\s,}]+)'
+    r'(["\']?(?:evalToken|access_token|api_key|password|authorization|secret|command_?line)["\']?\s*[:=]\s*)'
+    r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s,}]+)'
 )
 
 
@@ -77,7 +77,12 @@ def redact(value):
             try:
                 parsed = json.loads(value)
             except ValueError:
-                pass
+                try:
+                    records = [json.loads(line) for line in value.splitlines() if line.strip()]
+                except ValueError:
+                    pass
+                else:
+                    return "\n".join(json.dumps(redact(record), ensure_ascii=False) for record in records)
             else:
                 return json.dumps(redact(parsed), ensure_ascii=False)
         return SECRET_TEXT.sub(lambda m: (m.group(1) or m.group(2)) + "[REDACTED]", value)

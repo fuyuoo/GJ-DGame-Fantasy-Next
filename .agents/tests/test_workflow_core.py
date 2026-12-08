@@ -226,6 +226,16 @@ class WorkflowCoreTests(unittest.TestCase):
         with self.assertRaises(WorkflowError):
             decode_response("not json")
 
+    def test_editor_identity_evidence_redacts_raw_process_arguments(self):
+        sample = {"processId": 123, "projectPath": "/repo/GameUnity",
+                  "CommandLine": 'Unity.exe -projectPath "/repo/GameUnity" -credential example-only'}
+        self.assertEqual(core.redact(sample)["CommandLine"], "[REDACTED]")
+        records = json.dumps(sample) + "\n" + json.dumps(sample)
+        for line in core.redact(records).splitlines():
+            result = json.loads(line)
+            self.assertEqual(result["projectPath"], sample["projectPath"])
+            self.assertNotIn("example-only", result["CommandLine"])
+
     def test_timeout_is_blocked(self):
         run = Run(Context(self.project()), "timeout-test")
         with self.assertRaises(WorkflowError) as raised:
