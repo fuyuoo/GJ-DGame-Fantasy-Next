@@ -216,11 +216,21 @@ def headless_replay(run):
     return {"report": str(report), "bytes": report.stat().st_size, "sha256": file_hash(report)}
 
 
+def merge_authority_build(run):
+    # MergeAuthority links client source files; building it outside Unity catches Unity-only references.
+    repo = run.context.repo
+    project = repo / "GameServer" / "Tests" / "MergeAuthority" / "MergeAuthority.csproj"
+    result = run.execute(["dotnet", "build", project, "--nologo", "-v:q", "-clp:ErrorsOnly"], cwd=repo, timeout=300)
+    require_success(result, "MergeAuthority build")
+    return {"project": str(project)}
+
+
 def verify(run, profile):
     run.step("workflow-structure", lambda: structure(run.context))
     run.step("workflow-unit-tests", lambda: unit_tests(run))
     if profile == "pre-merge":
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
         run.step("headless-replay", lambda: headless_replay(run))
+        run.step("merge-authority-build", lambda: merge_authority_build(run))
     if profile == "code":
         run.step("solution-build", lambda: build(run))

@@ -6,6 +6,7 @@ using Fantasy;
 using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
+using GameLogic;
 
 if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
     throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
@@ -61,6 +62,10 @@ Client.Run(async () =>
         long last = saved.Input.Operations[^1].Sequence;
         Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
             $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包、撤销记录、经营日和订单）、摘要和确认序号 {last}");
+        Require(saved.Steps[^1].State.RewardDepot.Length > 0,
+            "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
+        last = await GmRejected(gate, reloaded, saved, last);
+        await ReceiptWindow(gate, reloaded, saved, last);
         return;
     }
 
@@ -137,8 +142,7 @@ Client.Run(async () =>
     using (var batch = await SubmitBatch(gate, version, branch, first, second))
         Require(batch.Status == MergePlayStatus.Success && batch.Sequence == 2 && batch.ExpectedSequence == 3 &&
             batch.Rejections.SequenceEqual(replay.Steps.Take(2).Select(step => (int)step.Rejection)) &&
-            batch.Events.Count == replay.Steps[0].Events.Length &&
-            batch.Events.Zip(replay.Steps[0].Events).All(pair => Matches(pair.First, pair.Second)) &&
+            SameEvents(batch.Events, replay.Steps[0].Events.Select(FromReplay)) &&
             StateMatches(batch.Snapshot, replay.Steps[1].State, 2),
             "重复批次只结算一次：返回每条原确认、同一份事件，状态与首次确认相同");
 
@@ -226,8 +230,7 @@ Client.Run(async () =>
             predicted.Any(step => step.Rejection == MergeRejection.None) &&
             predicted.Any(step => step.Rejection != MergeRejection.None) &&
             resent.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
-            resent.Events.Count == predicted.Sum(step => step.Events.Length) &&
-            resent.Events.Zip(predicted.SelectMany(step => step.Events)).All(pair => Matches(pair.First, pair.Second)) &&
+            SameEvents(resent.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
             StateMatches(resent.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
             $"断网积压 {backlogSize} 条一批补发：每条的拒绝原因、全部事件和最终状态、摘要与客户端本地预测（Headless）一致");
 
@@ -239,11 +242,72 @@ Client.Run(async () =>
     using (var repeated = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
         Require(repeated.Status == MergePlayStatus.Success && repeated.Sequence == backlog[^1].Sequence &&
             repeated.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
-            repeated.Events.Count == predicted.Sum(step => step.Events.Length) &&
-            repeated.Events.Zip(predicted.SelectMany(step => step.Events)).All(pair => Matches(pair.First, pair.Second)) &&
+            SameEvents(repeated.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
             StateMatches(repeated.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
             "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态和摘要与首次确认相同");
 });
+
+// 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，
+// 被拒绝只因运行模式：照常确认序号，没有事件，状态字节不变。返回确认后的序号。
+async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
+{
+    var end = saved.Steps[^1].State;
+    int piece = end.RewardDepot[0];
+    using var rejected = await SubmitBatch(gate, version, reloaded.Branch,
+        new Operation(last + 1, end.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
+        new Operation(last + 2, end.LogicalTime, MergeCommandType.GmStoreReward, piece, 0));
+    Require(rejected.Status == MergePlayStatus.Success && rejected.Sequence == last + 2 &&
+        rejected.ExpectedSequence == last + 3 &&
+        rejected.Rejections.SequenceEqual([(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed]) &&
+        rejected.Events.Count == 0 && rejected.Snapshot is { } snapshot && snapshot.ConfirmedSequence == last + 2 &&
+        snapshot.State.AsSpan().SequenceEqual(reloaded.Snapshot.State),
+        $"GM-非开发模式拒绝：Release 下 GmPutPiece 与 GmStoreReward 一批提交，序号 {last + 2} 确认，" +
+        "两条均为 GmNotAllowed、零事件，快照字节与提交前相同");
+    return last + 2;
+}
+
+// 回执窗口：服务端只保留最近 MaxCommandsPerBatch 条确认。连续确认窗口加一条指令，
+// 窗口最早的序号是领取临时奖励仓棋子（被接受、有事件、改变状态），其余是被拒绝、零事件的领取日奖励，
+// 取错回执下标时拒绝码或事件对不上。再重发恰好早一个序号，应已滑出窗口。
+async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
+{
+    const int window = MergeGame.MaxCommandsPerBatch;
+    var end = saved.Steps[^1].State;
+    string branch = reloaded.Branch;
+    Operation Filler(long sequence) => new(sequence, end.LogicalTime, MergeCommandType.ClaimDayReward, 0, 0);
+    var claim = new Operation(last + 2, end.LogicalTime, MergeCommandType.ClaimReward, end.RewardDepot[0], 0);
+
+    using (var outside = await Submit(gate, version, branch, last + 1, Filler(last + 1)))
+        Require(outside.Status == MergePlayStatus.Success && outside.Rejections.SequenceEqual([(int)MergeRejection.DayRewardNotReady]) &&
+            outside.Events.Count == 0, "第 2 天未完成订单时领取日奖励被拒绝、零事件");
+    using var claimed = await Submit(gate, version, branch, claim.Sequence, claim);
+    Require(claimed.Status == MergePlayStatus.Success && claimed.Rejections.SequenceEqual([(int)MergeRejection.None]) &&
+        claimed.Events.Count > 0 && claimed.Snapshot is { State: not null } &&
+        !claimed.Snapshot.State.AsSpan().SequenceEqual(reloaded.Snapshot.State),
+        "领取临时奖励仓棋子被接受，有事件并改变状态");
+    var fillers = Enumerable.Range(0, window - 1).Select(offset => Filler(last + 3 + offset)).ToArray();
+    using var filled = await SubmitBatch(gate, version, branch, fillers);
+    long confirmed = last + 1 + window;
+    Require(filled.Status == MergePlayStatus.Success && filled.Sequence == confirmed &&
+        filled.Rejections.All(item => item == (int)MergeRejection.DayRewardNotReady) && filled.Events.Count == 0,
+        $"连续确认 {window + 1} 条指令，超过回执窗口 {window} 条");
+
+    using (var resent = await Submit(gate, version, branch, claim.Sequence, claim))
+        Require(resent.Status == MergePlayStatus.Success && resent.Sequence == claim.Sequence &&
+            resent.Rejections.SequenceEqual(claimed.Rejections) && SameEvents(resent.Events, claimed.Events.Select(FromWire)) &&
+            resent.Snapshot is { } snapshot && snapshot.ConfirmedSequence == claim.Sequence &&
+            snapshot.State.AsSpan().SequenceEqual(claimed.Snapshot.State) && snapshot.Digest == claimed.Snapshot.Digest,
+            $"回执-窗口内重发：最近 {window} 条里最早的序号 {claim.Sequence} 返回首次确认的拒绝码、事件、快照字节和摘要");
+    using (var expired = await Submit(gate, version, branch, last + 1, Filler(last + 1)))
+        Require(expired.Status == MergePlayStatus.BranchClosed && expired.Snapshot == null,
+            $"回执-窗口外重发：早一个序号 {last + 1} 返回 BranchClosed，没有快照");
+
+    using var recovered = await Open(gate, version, branch);
+    Require(recovered.Status == MergePlayStatus.Success && recovered.Branch != branch &&
+        recovered.Snapshot is { } recovery && recovery.ConfirmedSequence == confirmed &&
+        recovery.State.AsSpan().SequenceEqual(filled.Snapshot.State) && recovery.Digest == filled.Snapshot.Digest,
+        $"回执-截断后重启仍可恢复：握手换支，快照为最后确认的状态与序号 {confirmed}");
+}
 
 // 运行 Headless，返回它写到标准输出的报告；摘要在标准错误流，直接透传。
 Replay Headless(string[] arguments)
@@ -292,55 +356,10 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
     return await CallCommand(gate, request);
 }
 
-// 共享规则的指令类型取值与协议的 MergeCommandKind 相同；每种参数形状对应一个参数消息。
+// 与客户端发出的编码同源：项目文件链接客户端的 MergeCommandEncoder。
 static CSMergeOperation Command(long sequence, Operation operation)
-{
-    var command = CSMergeOperation.Create();
-    command.Sequence = sequence;
-    command.LogicalTime = operation.LogicalTime;
-    command.Kind = (MergeCommandKind)operation.Kind;
-    var shape = MergeCommand.ShapeOf(operation.Kind);
-    switch (shape)
-    {
-        case MergeCommandShape.None:
-            break;
-        case MergeCommandShape.Cell:
-            command.Cell = CSMergeCell.Create();
-            command.Cell.Cell = operation.A;
-            break;
-        case MergeCommandShape.Drag:
-            command.Drag = CSMergeDrag.Create();
-            command.Drag.Source = operation.A;
-            command.Drag.Target = operation.B;
-            break;
-        case MergeCommandShape.TakeFromBag:
-            command.TakeFromBag = CSMergeTakeFromBag.Create();
-            command.TakeFromBag.BagIndex = operation.A;
-            command.TakeFromBag.Target = operation.B;
-            break;
-        case MergeCommandShape.ClaimReward:
-            command.ClaimReward = CSMergeClaimReward.Create();
-            command.ClaimReward.PieceId = operation.A;
-            break;
-        case MergeCommandShape.GmPutPiece:
-            command.Gm = CSMergeGm.Create();
-            command.Gm.Cell = operation.A;
-            command.Gm.PieceId = operation.B;
-            command.Gm.BubbleSeconds = operation.C;
-            break;
-        case MergeCommandShape.GmStoreReward:
-            command.Gm = CSMergeGm.Create();
-            command.Gm.PieceId = operation.A;
-            break;
-        case MergeCommandShape.DeliverOrder:
-            command.DeliverOrder = CSMergeDeliverOrder.Create();
-            command.DeliverOrder.OrderId = operation.A;
-            break;
-        default:
-            throw new ArgumentOutOfRangeException(nameof(operation), shape, "未知的参数形状");
-    }
-    return command;
-}
+    => MergeCommandEncoder.Encode(sequence, operation.LogicalTime,
+        MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C));
 
 static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,
     params Operation[] operations)
@@ -372,8 +391,7 @@ bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, i
         confirmation.PlayVersion == replay.Version.PlayVersion && confirmation.Sequence == sequence &&
         confirmation.ExpectedSequence == sequence + 1 &&
         confirmation.Rejections.SequenceEqual([(int)step.Rejection]) &&
-        confirmation.Events.Count == step.Events.Length &&
-        confirmation.Events.Zip(step.Events).All(pair => Matches(pair.First, pair.Second)) &&
+        SameEvents(confirmation.Events, step.Events.Select(FromReplay)) &&
         StateMatches(confirmation.Snapshot, step.State, sequence);
 }
 
@@ -382,9 +400,15 @@ static bool StateMatches(CSMergeSnapshot? snapshot, ReplayState expected, long s
     => snapshot != null && snapshot.ConfirmedSequence == sequence && snapshot.State != null &&
         Convert.ToBase64String(snapshot.State) == expected.Saved && snapshot.Digest == expected.Digest;
 
-static bool Matches(CSMergeEvent actual, ReplayEvent expected)
-    => actual.Kind == (int)expected.Kind && actual.Source == expected.Source && actual.Target == expected.Target &&
-        actual.Piece == expected.Piece && actual.Value == expected.Value;
+// 事件统一转换成共享玩法的 MergeEvent（值相等）再按顺序比较，长度不同也判为不等。
+static bool SameEvents(IEnumerable<CSMergeEvent> actual, IEnumerable<MergeEvent> expected)
+    => actual.Select(FromWire).SequenceEqual(expected);
+
+static MergeEvent FromWire(CSMergeEvent item)
+    => new((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value);
+
+static MergeEvent FromReplay(ReplayEvent item)
+    => new(item.Kind, item.Source, item.Target, item.Piece, item.Value);
 
 static void Require(bool condition, string check)
 {
@@ -398,7 +422,7 @@ sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayState Initi
 sealed record ReplayVersion(string PlayVersion);
 sealed record ReplayInput(Operation[] Operations);
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
-sealed record ReplayState(long LogicalTime, int Stamina, string Saved, string Digest);
+sealed record ReplayState(long LogicalTime, int Stamina, int[] RewardDepot, string Saved, string Digest);
 sealed record ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
 readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C = 0);
 

@@ -6,6 +6,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# 统一为 UTF-8：脚本自身输出按它编码，dotnet 子进程继承控制台代码页也输出 UTF-8，重定向到文件时不再混入 GBK。
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $mongoPath = (Resolve-Path -LiteralPath $MongoExe).Path
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -50,7 +52,7 @@ function Get-LoopbackPort([switch] $Udp) {
 $mongoPort = Get-LoopbackPort
 $authPort = 0
 $gatePort = 0
-$processCount = 0
+$processIds = [System.Collections.Generic.List[int]]::new()
 $config = Get-Content -LiteralPath (Join-Path (Split-Path $mainPath) 'Fantasy.jsonc') -Raw |
     ConvertFrom-Json -AsHashtable
 foreach ($world in $config.worlds) {
@@ -63,7 +65,7 @@ foreach ($machine in $config.machines) {
     $machine.outerBindIP = '127.0.0.1'
     $machine.innerBindIP = '127.0.0.1'
     foreach ($process in $machine.processes) {
-        $processCount++
+        $processIds.Add($process.id)
         foreach ($scene in $process.scenes) {
             $scene.innerPort = Get-LoopbackPort
             if ($scene.Contains('outer')) {
@@ -107,33 +109,54 @@ try {
     } until ($mongoReady -or [DateTime]::UtcNow -ge $deadline)
     if (!$mongoReady) { throw 'MongoDB 启动超时' }
 
+    # 演练阶段（含 -Exercise 回调）用 Develop，一个系统进程启动配置里的全部进程；
+    # 重启阶段按正式部署方式用 Release，每个进程 id 各一个系统进程，GM 指令应被拒绝。
     $phases = if ($Exercise) { @('exercise') } else { @('exercise', 'reload') }
+    $startupSeconds = 40
     foreach ($phase in $phases) {
-        $serverOut = Join-Path $runDir "server-$phase.out.log"
-        $serverErr = Join-Path $runDir "server-$phase.err.log"
-        $serverArgs = @(('"{0}"' -f $mainPath), '-m', 'Develop', '-c', ('"{0}"' -f $configPath))
-        $start = @{
-            FilePath = $dotnetPath
-            ArgumentList = $serverArgs
-            WorkingDirectory = $mainProject
-            RedirectStandardOutput = $serverOut
-            RedirectStandardError = $serverErr
-            WindowStyle = 'Hidden'
-            PassThru = $true
-        }
-        $server = Start-Process @start
-        try {
-            $deadline = [DateTime]::UtcNow.AddSeconds(25)
-            do {
-                $server.Refresh()
-                if ($server.HasExited) { throw "Fantasy 已退出 ($($server.ExitCode))" }
-                Start-Sleep -Milliseconds 200
-                $completed = @(Select-String -LiteralPath $serverOut -Pattern 'Startup Complete')
-            } until ($completed.Count -ge $processCount -or [DateTime]::UtcNow -ge $deadline)
-            if ($completed.Count -lt $processCount) {
-                throw "Fantasy 部分进程未启动 ($($completed.Count)/$processCount)"
+        $mode = if ($phase -eq 'reload') { 'Release' } else { 'Develop' }
+        # 启动计划：每项一个系统进程及其日志，Expected 是该日志里应有的 Startup Complete 条数。
+        $plan = @(if ($mode -eq 'Release') {
+            foreach ($id in $processIds) {
+                [pscustomobject]@{ Name = "$mode 进程 $id"; Log = Join-Path $runDir "server-$phase-$id"
+                    ExtraArgs = @('-p', $id); Expected = 1; Started = 0; Process = $null }
             }
-            "PASS Fantasy Develop 已启动 ($($completed.Count)/$processCount 进程)"
+        } else {
+            [pscustomobject]@{ Name = "$mode 进程"; Log = Join-Path $runDir "server-$phase"
+                ExtraArgs = @(); Expected = $processIds.Count; Started = 0; Process = $null }
+        })
+        $total = ($plan | Measure-Object -Property Expected -Sum).Sum
+        try {
+            foreach ($server in $plan) {
+                $start = @{
+                    FilePath = $dotnetPath
+                    ArgumentList = @(('"{0}"' -f $mainPath), '-m', $mode, '-c', ('"{0}"' -f $configPath)) + $server.ExtraArgs
+                    WorkingDirectory = $mainProject
+                    RedirectStandardOutput = "$($server.Log).out.log"
+                    RedirectStandardError = "$($server.Log).err.log"
+                    WindowStyle = 'Hidden'
+                    PassThru = $true
+                }
+                $server.Process = Start-Process @start
+            }
+
+            $deadline = [DateTime]::UtcNow.AddSeconds($startupSeconds)
+            do {
+                Start-Sleep -Milliseconds 200
+                foreach ($server in $plan) {
+                    if ($server.Process.HasExited) {
+                        throw "Fantasy $($server.Name) 提前退出 ($($server.Process.ExitCode))，日志 $($server.Log).out.log / .err.log"
+                    }
+                    $server.Started = [Math]::Min($server.Expected,
+                        @(Select-String -LiteralPath "$($server.Log).out.log" -Pattern 'Startup Complete').Count)
+                }
+                $pending = @($plan | Where-Object { $_.Started -lt $_.Expected })
+            } until ($pending.Count -eq 0 -or [DateTime]::UtcNow -ge $deadline)
+            if ($pending.Count -gt 0) {
+                $started = ($plan | Measure-Object -Property Started -Sum).Sum
+                throw "Fantasy $startupSeconds 秒内未全部启动（已启动 $started/$total）：$(($pending | ForEach-Object Name) -join '、')，日志在 $runDir"
+            }
+            "PASS Fantasy $mode 已启动 ($total 个进程，$($plan.Count) 个系统进程)"
 
             if ($Exercise) {
                 & $Exercise $authPort $gatePort
@@ -143,8 +166,11 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "KCP 验收失败 ($LASTEXITCODE)" }
             }
         } finally {
-            if (!$server.HasExited) { Stop-Process -InputObject $server }
-            $server.WaitForExit()
+            foreach ($server in @($plan | Where-Object Process)) {
+                # 进程可能在检查与停止之间自行退出；忽略这次报错，继续停后面的进程。
+                if (!$server.Process.HasExited) { Stop-Process -InputObject $server.Process -ErrorAction SilentlyContinue }
+                $server.Process.WaitForExit()
+            }
         }
     }
 } finally {

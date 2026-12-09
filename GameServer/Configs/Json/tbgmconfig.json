@@ -1,7 +1,6 @@
 [
   {
     "GmID": 1,
-    "GmType": 1,
     "GmDesc": "离线游玩",
     "GmOrder": "merge_offline",
     "OrderID": 0,
@@ -12,7 +11,6 @@
   },
   {
     "GmID": 2,
-    "GmType": 1,
     "GmDesc": "二合：生成棋子",
     "GmOrder": "merge_put",
     "OrderID": 22,
@@ -23,7 +21,6 @@
   },
   {
     "GmID": 3,
-    "GmType": 1,
     "GmDesc": "二合：生成气泡",
     "GmOrder": "merge_put",
     "OrderID": 22,
@@ -34,7 +31,6 @@
   },
   {
     "GmID": 4,
-    "GmType": 1,
     "GmDesc": "二合：临时仓放棋子",
     "GmOrder": "merge_store",
     "OrderID": 301,

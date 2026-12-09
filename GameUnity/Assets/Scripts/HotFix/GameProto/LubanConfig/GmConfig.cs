@@ -22,7 +22,6 @@ public sealed partial class GmConfig : Luban.BeanBase
     public GmConfig(ByteBuf _buf) 
     {
         GmID = _buf.ReadInt();
-        GmType = _buf.ReadInt();
         GmDesc = _buf.ReadString();
         GmOrder = _buf.ReadString();
         OrderID = _buf.ReadInt();
@@ -41,10 +40,6 @@ public sealed partial class GmConfig : Luban.BeanBase
     /// GMID
     /// </summary>
     public int GmID;
-    /// <summary>
-    /// Gm类型（1:客户端，2:服务器）
-    /// </summary>
-    public int GmType;
     /// <summary>
     /// 描述（按钮名）
     /// </summary>
@@ -84,7 +79,6 @@ public sealed partial class GmConfig : Luban.BeanBase
     private void CopyToBase(GmConfig other)
     {
         other.GmID = GmID;
-        other.GmType = GmType;
         other.GmDesc = GmDesc;
         other.GmOrder = GmOrder;
         other.OrderID = OrderID;
@@ -120,7 +114,6 @@ public sealed partial class GmConfig : Luban.BeanBase
     {
         return "{ "
         + "GmID:" + GmID + ","
-        + "GmType:" + GmType + ","
         + "GmDesc:" + GmDesc + ","
         + "GmOrder:" + GmOrder + ","
         + "OrderID:" + OrderID + ","
