@@ -19,7 +19,7 @@ disable-model-invocation: true
 | 标记 | 说明走到了 |
 |---|---|
 | 只有想法或草稿笔记 | 起点 |
-| 带 `ready-for-human`、不是 spec 的 issue | 起点；issue 正文和评论就是想法的输入，spec 发布后在这些 issue 评论 spec 链接并关闭 |
+| 带 `needs-spec` 的 issue | 起点；issue 正文和评论就是想法的输入，spec 发布后在这些 issue 评论 spec 链接并关闭 |
 | 笔记 status 为“打磨中” | grill 已开始，读笔记里的结论继续 |
 | 笔记 status 为“已立项”且有 `issue` | spec 已发布；查 tickets 是否已发布 |
 
