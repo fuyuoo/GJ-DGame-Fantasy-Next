@@ -1,0 +1,109 @@
+"""pre-merge red-line scan. RULES is the only place that describes each rule; the docs link here.
+
+The rules are the mechanically checkable parts of the root AGENTS.md「共享玩法红线」 and the test rules in
+docs/agents/coding-standards.md; ordering, event order and digest coverage stay with review.
+"""
+
+from dataclasses import dataclass
+import re
+
+from .core import WorkflowError, blocked
+
+SHARED = "GameUnity/Packages/com.dgame.shared-gameplay/Runtime 下的 *.cs"
+TESTS = "Unity 测试程序集（asmdef 引用 TestAssemblies 或 UnityEngine.TestRunner）目录下的 *.cs"
+
+
+@dataclass(frozen=True)
+class Rule:
+    id: str
+    description: str
+    waivable: bool  # 能否在命中行尾用 `// redline-ok: <原因>` 豁免
+    scope: str
+    pattern: re.Pattern
+
+
+RULES = (
+    Rule("floating point or decimal",
+         "共享核心不用 float、double、decimal、MathF、小数或带 f/d/m 后缀的数字字面量；Math 只允许 Abs、Min、Max、"
+         "Clamp、Sign、DivRem、BigMul。比例和概率用整数万分比。",
+         False, SHARED, re.compile(
+             r"\b(?:float|double|decimal|MathF)\b|\b\d+\.\d+|\b\d+[fFdDmM]\b"
+             r"|\bMath\s*\.\s*(?!(?:Abs|Min|Max|Clamp|Sign|DivRem|BigMul)\b)\w+")),
+    Rule("system time",
+         "共享核心不读系统时间（DateTime/DateTimeOffset 的 Now、UtcNow、Today，Stopwatch，Environment.TickCount），"
+         "只用指令携带的逻辑时间。",
+         False, SHARED, re.compile(
+             r"\bDateTime(?:Offset)?\s*\.\s*(?:Now|UtcNow|Today)\b|\bStopwatch\b|\bEnvironment\s*\.\s*TickCount")),
+    Rule("system randomness or Guid",
+         "共享核心不用 System.Random、new Random、Random.Shared 或 Guid；随机只用存档种子与指令序号派生的整数 PRNG。",
+         False, SHARED, re.compile(
+             r"\bSystem\s*\.\s*Random\b|\bnew\s+Random\b|\bRandom\s*\.\s*Shared\b|\bGuid\b")),
+    Rule("Unity, Luban or Fantasy reference",
+         "共享核心不引用 UnityEngine、UnityEditor、Luban 或 Fantasy。",
+         False, SHARED, re.compile(r"\b(?:UnityEngine|UnityEditor|Luban|Fantasy)\b")),
+    Rule("rules hardcoded fallback",
+         "规则配置取值后不用硬编码兜底：`??` 左侧是以 Rules 开头的取值链（成员、索引、调用），右侧是字面量或可带命名空间的"
+         "枚举常量。",
+         True, SHARED, re.compile(
+             r"(?<![\w.])Rules(?:\s*\??\.\s*\w+|\s*\??\[[^\]\n]*\]|\s*\([^()\n]*\))*\s*\?\?\s*"
+             r"(?:[-+]?\d|(?:true|false|null|default)\b|[\"']"
+             r"|(?!Rules\b)[A-Z]\w*(?:\s*\.\s*[A-Z]\w*)+\b(?!\s*[.(\[]))")),
+    Rule("test reflection reads non-public field",
+         "测试不用反射读私有字段（注入等合理用途除外）：同一行出现 BindingFlags.NonPublic 与 GetField；GetProperty 等"
+         "其他写法和 GameHeadless/ 不扫，靠评审。",
+         True, TESTS, re.compile(r"(?=.*\bBindingFlags\s*\.\s*NonPublic\b)\S.*?\bGetField\b")),
+)
+
+# 豁免原因不能为空；只认 `//` 注释本身，字符串和块注释里的不算。
+WAIVER = re.compile(r"//\s*redline-ok:\s*\S")
+TEST_ASSEMBLY = re.compile(r'"(?:TestAssemblies|UnityEngine\.TestRunner)"')
+# C# 注释、字符串和字符字面量：扫描前换成空白，保留换行以便报告行号。
+CSHARP_NON_CODE = re.compile(
+    r'//[^\n]*|/\*.*?\*/|\$?@\$?"(?:[^"]|"")*"|\$?"(?:\\.|[^"\\\n])*"|' r"'(?:\\.|[^'\\\n])+'", re.S)
+
+
+def blank_non_code(match):
+    """Comments become spaces; literals keep their quotes so a string fallback stays visible."""
+    return re.sub(r"[^\n]" if match[0].startswith("/") else r"[^\n\"']", " ", match[0])
+
+
+def scan_csharp(context, sources, rules):
+    """'<path>:<line>: <rule id>: <match>' per hit; waivable rules skip lines ending in `// redline-ok: <reason>`."""
+    violations = []
+    for path in sources:
+        text = path.read_text(encoding="utf-8-sig")
+        waived = {text.count("\n", 0, found.start()) + 1 for found in CSHARP_NON_CODE.finditer(text)
+                  if WAIVER.match(found[0])}
+        code = CSHARP_NON_CODE.sub(blank_non_code, text)
+        for number, line in enumerate(code.split("\n"), 1):
+            for rule in rules:
+                found = None if rule.waivable and number in waived else rule.pattern.search(line)
+                if found:
+                    location = f"{path.relative_to(context.repo).as_posix()}:{number}"
+                    violations.append((rule, f"{location}: {rule.id}: {found[0]}"))
+    return violations
+
+
+def unity_test_sources(context):
+    """Sources of the Unity test assemblies under Assets (PlayMode, EditMode and Editor tests)."""
+    return sorted({source for asmdef in (context.project / "Assets").rglob("*.asmdef")
+                   if TEST_ASSEMBLY.search(asmdef.read_text(encoding="utf-8-sig"))
+                   for source in asmdef.parent.rglob("*.cs")})
+
+
+def scan(context):
+    root = context.project / "Packages" / "com.dgame.shared-gameplay" / "Runtime"
+    sources = {SHARED: sorted(root.rglob("*.cs")), TESTS: unity_test_sources(context)}
+    if not sources[SHARED]:
+        blocked(f"No shared gameplay sources under {root}")
+    violations = [violation for scope, files in sources.items()
+                  for violation in scan_csharp(context, files, [rule for rule in RULES if rule.scope == scope])]
+    if violations:
+        hit = {rule for rule, _ in violations}
+        notes = [f"- {rule.id}：{rule.description}"
+                 + ("可在行尾加 `// redline-ok: <原因>` 豁免。" if rule.waivable else "不可豁免。")
+                 for rule in RULES if rule in hit]
+        raise WorkflowError("Red lines in shared gameplay core and Unity tests "
+                            "(AGENTS.md, coding-standards.md):\n" + "\n".join(line for _, line in violations)
+                            + "\n\n规则说明：\n" + "\n".join(notes))
+    return {"sharedFiles": len(sources[SHARED]), "testFiles": len(sources[TESTS])}

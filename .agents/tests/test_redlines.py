@@ -4,7 +4,7 @@ import unittest
 
 from workflow_testing import TempProjectTestCase
 from workflow_lib.core import Context, WorkflowError
-from workflow_lib import checks
+from workflow_lib import redlines
 
 
 class RedlineTests(TempProjectTestCase):
@@ -21,7 +21,7 @@ class RedlineTests(TempProjectTestCase):
 
     def redline_report(self, context):
         with self.assertRaises(WorkflowError) as raised:
-            checks.scan_redlines(context)
+            redlines.scan(context)
         return str(raised.exception)
 
     def test_shared_gameplay_redlines_report_code_lines_only(self):
@@ -32,7 +32,7 @@ class RedlineTests(TempProjectTestCase):
             "// float 和 DateTime.Now 只在注释里\n"
             'class Clean { const string Note = "double UnityEngine 1.5"; char Quote = \'"\';\n'
             "    long Scale(long value) => value * 2500 / 10000; }\n", encoding="utf-8")
-        self.assertEqual(checks.scan_redlines(context), {"sharedFiles": 1, "testFiles": 0})
+        self.assertEqual(redlines.scan(context), {"sharedFiles": 1, "testFiles": 0})
 
         (runtime / "Dirty.cs").write_text(
             "using UnityEngine;\n"
@@ -111,6 +111,21 @@ class RedlineTests(TempProjectTestCase):
         for line in range(3, 11):
             self.assertIn(f"Core.cs:{line}:", message)
         self.assertIn("BoardTests.cs:3:", message)
+
+    def test_redline_report_explains_each_violated_rule_once(self):
+        context, _, _ = self.redline_project(
+            "class Core {\n"
+            "    float a;\n"
+            "    double b;\n"
+            "    int C() => Rules.Cap ?? 100;\n"
+            "}\n")
+        message = self.redline_report(context)
+        hit = {rule.id: rule for rule in redlines.RULES}
+        floating, fallback = hit["floating point or decimal"], hit["rules hardcoded fallback"]
+        self.assertEqual(message.count(floating.description), 1)
+        self.assertIn(f"- {floating.id}：{floating.description}不可豁免。", message)
+        self.assertIn(f"- {fallback.id}：{fallback.description}可在行尾加 `// redline-ok: <原因>` 豁免。", message)
+        self.assertNotIn(hit["system time"].description, message)
 
 
 if __name__ == "__main__":
