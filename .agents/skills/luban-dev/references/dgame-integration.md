@@ -41,21 +41,16 @@ GameUnity/Assets/Scripts/HotFix/GameLogic/ConfigMgr/  # 业务配置管理器
 cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_client_lazyload.bat"
 ```
 
-脚本行为：
+脚本：`gen_bin_{client,server,all}[_lazyload].{bat,sh}`，`_lazyload` 使用对应 LazyLoad 模板；`GameConfig/` 根目录的三个 `*转表工具_Bin.bat` 转调 lazyload 版本。
 
-1. 复制 `CustomTemplate\Client\Bin\ConfigSystem.cs` 和 `ExternalTypeUtil.cs` 到 `GameProto/`。
-2. 当前默认脚本中的 `Tools\split_sheets.py` 前置/后置调用已注释；需要使用 Sheet 级 `#xxx-xxx` 拆表时，先手动执行该脚本，导表后再执行清理。
-3. 调用 Luban：`-t client -c cs-bin -d bin -d json`。
-4. 使用 `CustomTemplate\Client\CustomTemplate_Client_LazyLoad`。
-5. 输出代码到 `GameProto/LubanConfig/`，输出数据到 `path_define.*` 指定的 Binary/Json 目录。
-6. 清理临时拆分文件。
+全部脚本共同行为：
 
-其他脚本：
-
-- `gen_bin_client.bat/.sh`：客户端非 LazyLoad。
-- `gen_bin_server.bat/.sh`：服务端。
-- `gen_bin_all.bat/.sh`：全量。
-- `*_lazyload.*`：对应 LazyLoad 模板。
+1. 用脚本所在目录的绝对路径调用 `path_define.*`，不依赖当前目录，设了 `NoDefaultCurrentDirectoryInExePath=1` 也可运行。`path_define.*` 不入库，从已跟踪的 `path_define_tmp.*` 复制得到；缺失时立即非零退出，不调用 Luban。
+2. 复制桥接文件：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 到 `GameProto/`，服务端 `ConfigSystem.cs` 到 `GameServer/Server/Entity/Generate/`，来源为 `CustomTemplate/{Client,Server}/Bin/`。
+3. 调用 Luban：`-t client|server -c cs-bin -d bin -d json -x code.lineEnding=lf`，输出目录取自 `path_define.*`。生成代码为 LF；JSON 没有行尾选项，Windows 下手工运行得到的仍是 CRLF。
+4. 退出码为 Luban 的退出码；`gen_bin_all*` 依次导两端，任一端失败即非零退出。
+5. 设置 `AUTO_CONTINUE` 时不暂停；`gen_bin_all*` 未设置时在两端结束后暂停一次。
+6. `Tools\split_sheets.py` 的前置拆表与后置清理已注释；需要 Sheet 级 `#xxx-xxx` 拆表时手动执行。
 
 ## 运行时加载
 

@@ -5,7 +5,10 @@ import contextlib
 import importlib.util
 import io
 import openpyxl
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -265,6 +268,42 @@ class WorkflowCoreTests(unittest.TestCase):
         with self.assertRaises(WorkflowError) as raised:
             luban._manifest(root)
         self.assertIn("ExternalTypeUtil.cs", str(raised.exception))
+
+    def isolated_server_script(self):
+        """复制 GameConfig 到临时根，路径定义取已跟踪模板，返回服务端 lazyload 脚本。"""
+        root = Path(self.tmp.name)
+        source = Path(__file__).resolve().parents[2] / "GameConfig"
+        config = root / "GameConfig"
+        shutil.copytree(source, config, ignore=shutil.ignore_patterns(".git", "__pycache__", ".luban-cache"))
+        scripts = config / "GenerateTool_Binary"
+        extension = ".bat" if os.name == "nt" else ".sh"
+        shutil.copy2(scripts / f"path_define_tmp{extension}", scripts / f"path_define{extension}")
+        # xcopy 复制到不存在的文件路径时会询问是文件还是目录；预置桥接文件只为避开交互。
+        bridge = root / "GameServer/Server/Entity/Generate"
+        bridge.mkdir(parents=True)
+        shutil.copy2(config / "CustomTemplate/Server/Bin/ConfigSystem.cs", bridge / "ConfigSystem.cs")
+        return root, scripts / f"gen_bin_server_lazyload{extension}"
+
+    def run_export_script(self, script, **extra_env):
+        args = ["cmd.exe", "/d", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]
+        env = {**os.environ, "AUTO_CONTINUE": "1", **extra_env}
+        return subprocess.run(args, cwd=self.tmp.name, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=600)
+
+    def test_export_script_fails_when_path_define_is_missing(self):
+        root, script = self.isolated_server_script()
+        (script.parent / ("path_define.bat" if os.name == "nt" else "path_define.sh")).unlink()
+        result = self.run_export_script(script)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((root / "GameServer/Server/Entity/Generate/Config").exists())
+
+    def test_export_script_runs_without_current_directory_exe_lookup(self):
+        root, script = self.isolated_server_script()
+        result = self.run_export_script(script, NoDefaultCurrentDirectoryInExePath="1")
+        output = (result.stdout + result.stderr).decode("utf-8", "replace")
+        self.assertEqual(result.returncode, 0, output)
+        self.assertTrue((root / "GameServer/Server/Entity/Generate/Config/Tables.cs").is_file(), output)
+        self.assertTrue(any((root / "GameServer/Configs/Binary").glob("*.bytes")), output)
 
 
 if __name__ == "__main__":

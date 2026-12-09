@@ -3,7 +3,12 @@ setlocal
 pushd "%~dp0"
 echo %CD%
 
-call path_define.bat
+if not exist "%~dp0path_define.bat" (
+    echo [ERROR] path_define.bat not found in %~dp0
+    popd
+    endlocal & exit /b 1
+)
+call "%~dp0path_define.bat"
 
 xcopy /s /e /i /y "%CONF_ROOT%\CustomTemplate\Client\Bin\ConfigSystem.cs" "%WORKSPACE%\GameUnity\Assets\Scripts\HotFix\GameProto\ConfigSystem.cs"
 xcopy /s /e /i /y "%CONF_ROOT%\CustomTemplate\Client\Bin\ExternalTypeUtil.cs" "%WORKSPACE%\GameUnity\Assets\Scripts\HotFix\GameProto\ExternalTypeUtil.cs"
@@ -19,7 +24,7 @@ dotnet %LUBAN_DLL% ^
     --conf %CONF_ROOT%\luban.conf ^
     --customTemplateDir %CONF_ROOT%\CustomTemplate\Client\CustomTemplate_Client_LazyLoad ^
     -x tableImporter.name=default ^
-    -x code.lineEnding=crlf ^
+    -x code.lineEnding=lf ^
     -x outputCodeDir=%CLIENT_CODE_OUTPATH% ^
     -x bin.outputDataDir=%CLIENT_BIN_DATA_OUTPATH% ^
     -x json.outputDataDir=%CLIENT_JSON_DATA_OUTPATH% ^
@@ -31,7 +36,7 @@ set "GEN_EXIT_CODE=%ERRORLEVEL%"
 
 :: 后置：清理本次生成的临时拆分文件，保持 Datas 干净
 :: python "%CONF_ROOT%\Tools\split_sheets.py" --datas "%CONF_ROOT%\Datas" --clean
-    
+
 if not defined AUTO_CONTINUE pause
 
 popd
