@@ -48,19 +48,25 @@ class RedlineTests(TempProjectTestCase):
         self.assertNotIn("Clean.cs", message)
         self.assertNotIn("Dirty.cs:2:", message)
 
-    def test_redline_test_reflection_flags_non_public_get_field_on_one_line(self):
+    def test_redline_test_reflection_flags_non_public_member_lookup_on_one_line(self):
         context, _, tests = self.redline_project()
         (tests / "BoardTests.cs").write_text(
             "class BoardTests {\n"
             '    static FieldInfo s = typeof(A).GetField("s_x", BindingFlags.Static | BindingFlags.NonPublic);\n'
+            '    static PropertyInfo q = typeof(A).GetProperty("Board", BindingFlags.Static | BindingFlags.NonPublic);\n'
             '    static MethodInfo m = typeof(A).GetMethod("Run", BindingFlags.Static | BindingFlags.NonPublic);\n'
             '    static FieldInfo p = typeof(A).GetField("Value", BindingFlags.Public | BindingFlags.Instance);\n'
-            "    // GetField(name, BindingFlags.NonPublic) 只在注释里\n"
-            '    const string Note = "GetField BindingFlags.NonPublic";\n'
+            '    static PropertyInfo r = typeof(A).GetProperty("Count", BindingFlags.Public | BindingFlags.Instance);\n'
+            '    static PropertyInfo t = typeof(A).GetProperty("HasPending");\n'
+            '    static MethodInfo u = typeof(A).GetMethod("Load");\n'
+            "    // GetProperty(name, BindingFlags.NonPublic) 和 GetMethod(name, BindingFlags.NonPublic) 只在注释里\n"
+            '    const string Note = "GetMethod GetProperty BindingFlags.NonPublic";\n'
             "}\n", encoding="utf-8")
         message = self.redline_report(context)
-        self.assertIn("GameUnity/Assets/Tests/PlayMode/BoardTests.cs:2: test reflection reads non-public field", message)
-        for line in (3, 4, 5, 6):
+        for line in (2, 3, 4):
+            self.assertIn(f"GameUnity/Assets/Tests/PlayMode/BoardTests.cs:{line}: test reflection reads non-public member",
+                          message)
+        for line in range(5, 11):
             self.assertNotIn(f"BoardTests.cs:{line}:", message)
 
     def test_redline_rules_fallback_flags_literal_or_enum_constant(self):
@@ -104,10 +110,15 @@ class RedlineTests(TempProjectTestCase):
             "// redline-ok: 注入替身\n"
             '    static FieldInfo b = typeof(A).GetField("s_x", BindingFlags.Static | BindingFlags.NonPublic); '
             "// redline-ok:\n"
+            '    static PropertyInfo c = typeof(A).GetProperty("Board", BindingFlags.Static | BindingFlags.NonPublic); '
+            "// redline-ok: 取得被测会话\n"
+            '    static MethodInfo d = typeof(A).GetMethod("Reset", BindingFlags.Static | BindingFlags.NonPublic); '
+            "// redline-ok: 重置夹具\n"
             "}\n", encoding="utf-8")
         message = self.redline_report(context)
         self.assertNotIn("Core.cs:2:", message)
-        self.assertNotIn("BoardTests.cs:2:", message)
+        for line in (2, 4, 5):
+            self.assertNotIn(f"BoardTests.cs:{line}:", message)
         for line in range(3, 11):
             self.assertIn(f"Core.cs:{line}:", message)
         self.assertIn("BoardTests.cs:3:", message)

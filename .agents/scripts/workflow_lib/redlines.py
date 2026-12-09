@@ -48,10 +48,10 @@ RULES = (
              r"(?<![\w.])Rules(?:\s*\??\.\s*\w+|\s*\??\[[^\]\n]*\]|\s*\([^()\n]*\))*\s*\?\?\s*"
              r"(?:[-+]?\d|(?:true|false|null|default)\b|[\"']"
              r"|(?!Rules\b)[A-Z]\w*(?:\s*\.\s*[A-Z]\w*)+\b(?!\s*[.(\[]))")),
-    Rule("test reflection reads non-public field",
-         "测试不用反射读私有字段（注入等合理用途除外）：同一行出现 BindingFlags.NonPublic 与 GetField；GetProperty 等"
-         "其他写法和 GameHeadless/ 不扫，靠评审。",
-         True, TESTS, re.compile(r"(?=.*\bBindingFlags\s*\.\s*NonPublic\b)\S.*?\bGetField\b")),
+    Rule("test reflection reads non-public member",
+         "测试不用反射读私有成员（取得被测对象、注入或重置夹具除外）：同一行出现 BindingFlags.NonPublic 与 GetField、"
+         "GetProperty、GetMethod 任一；只读公开成员的反射和 GameHeadless/ 不扫，靠评审。",
+         True, TESTS, re.compile(r"(?=.*\bBindingFlags\s*\.\s*NonPublic\b)\S.*?\bGet(?:Field|Property|Method)\b")),
 )
 
 # 豁免原因不能为空；只认 `//` 注释本身，字符串和块注释里的不算。

@@ -188,7 +188,7 @@ public sealed class OnlineMergeBoardTests
             Assert.That(openedSequence, Is.Zero, "新账号的权威快照从序号 0 开始");
             yield return Click(Find("m_btnOnlineMerge"));
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "读取权威初始棋盘");
-            var session = (IMergeBoardSession)OnlineSession();
+            var session = OnlineSession();
             var opening = session.State;
             Assert.That(opening.Cells, Is.EqualTo(InitialBoard()));
             Assert.That(Math.Abs(opening.LogicalTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Is.LessThan(120),
@@ -223,8 +223,7 @@ public sealed class OnlineMergeBoardTests
                 yield return DragFirst();
                 yield return WaitFor(() => releaseFirstConfirmation != null, "旧会话还有一条待确认指令");
                 var oldSession = OnlineSession();
-                var hasPending = oldSession.GetType().GetProperty("HasPending");
-                Assert.That(hasPending.GetValue(oldSession), Is.True);
+                Assert.That(oldSession.PendingCount, Is.EqualTo(1));
                 LogAssert.Expect(LogType.Error, new Regex("账号在别处登录"));
                 LoginFromAnotherSession(auth.Token, login.CurServerInfo.ServerID).Coroutine();
                 yield return WaitFor(() => replacementLoggedIn && GameObject.Find("MergeGmEntry") != null,
@@ -233,7 +232,7 @@ public sealed class OnlineMergeBoardTests
                 Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
                 Assert.That(auth.Token, Is.Null);
                 Assert.That(login.CurServerInfo.ServerID, Is.Zero);
-                Assert.That(hasPending.GetValue(oldSession), Is.False);
+                Assert.That(oldSession.PendingCount, Is.Zero);
                 yield break;
             }
 
@@ -545,7 +544,7 @@ public sealed class OnlineMergeBoardTests
             auth.Token = savedToken;
             login.OnRoleLogout();
             login.CurServerInfo = savedServer;
-            typeof(GameModule).GetMethod("ResetOnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+            typeof(GameModule).GetMethod("ResetOnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null); // redline-ok: 反射只用于重置联机会话夹具，不用于断言
             if (GameClient.IsValid)
                 GameClient.Instance.Disconnect();
             GameModule.UIModule.CloseWindow<MergeBoardUI>();
@@ -591,8 +590,8 @@ public sealed class OnlineMergeBoardTests
         release?.Invoke();
     }
 
-    private static object OnlineSession() => typeof(GameModule)
-        .GetProperty("OnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+    private static IMergeBoardSession OnlineSession() => (IMergeBoardSession)typeof(GameModule)
+        .GetProperty("OnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null); // redline-ok: 反射只用于取得被测联机会话，不用于断言
 
     /// <summary>
     /// 全部指令确认后，服务器回包里的快照和客户端的预测是同一个状态：逐项比较玩法状态查询能看到的全部内容。
