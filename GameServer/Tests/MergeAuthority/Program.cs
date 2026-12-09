@@ -142,8 +142,7 @@ Client.Run(async () =>
     using (var batch = await SubmitBatch(gate, version, branch, first, second))
         Require(batch.Status == MergePlayStatus.Success && batch.Sequence == 2 && batch.ExpectedSequence == 3 &&
             batch.Rejections.SequenceEqual(replay.Steps.Take(2).Select(step => (int)step.Rejection)) &&
-            batch.Events.Count == replay.Steps[0].Events.Length &&
-            batch.Events.Zip(replay.Steps[0].Events).All(pair => Matches(pair.First, pair.Second)) &&
+            SameEvents(batch.Events, replay.Steps[0].Events.Select(FromReplay)) &&
             StateMatches(batch.Snapshot, replay.Steps[1].State, 2),
             "重复批次只结算一次：返回每条原确认、同一份事件，状态与首次确认相同");
 
@@ -231,8 +230,7 @@ Client.Run(async () =>
             predicted.Any(step => step.Rejection == MergeRejection.None) &&
             predicted.Any(step => step.Rejection != MergeRejection.None) &&
             resent.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
-            resent.Events.Count == predicted.Sum(step => step.Events.Length) &&
-            resent.Events.Zip(predicted.SelectMany(step => step.Events)).All(pair => Matches(pair.First, pair.Second)) &&
+            SameEvents(resent.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
             StateMatches(resent.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
             $"断网积压 {backlogSize} 条一批补发：每条的拒绝原因、全部事件和最终状态、摘要与客户端本地预测（Headless）一致");
 
@@ -244,8 +242,7 @@ Client.Run(async () =>
     using (var repeated = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
         Require(repeated.Status == MergePlayStatus.Success && repeated.Sequence == backlog[^1].Sequence &&
             repeated.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
-            repeated.Events.Count == predicted.Sum(step => step.Events.Length) &&
-            repeated.Events.Zip(predicted.SelectMany(step => step.Events)).All(pair => Matches(pair.First, pair.Second)) &&
+            SameEvents(repeated.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
             StateMatches(repeated.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
             "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态和摘要与首次确认相同");
 });
@@ -297,10 +294,7 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
 
     using (var resent = await Submit(gate, version, branch, claim.Sequence, claim))
         Require(resent.Status == MergePlayStatus.Success && resent.Sequence == claim.Sequence &&
-            resent.Rejections.SequenceEqual(claimed.Rejections) && resent.Events.Count == claimed.Events.Count &&
-            resent.Events.Zip(claimed.Events).All(pair => pair.First.Kind == pair.Second.Kind &&
-                pair.First.Source == pair.Second.Source && pair.First.Target == pair.Second.Target &&
-                pair.First.Piece == pair.Second.Piece && pair.First.Value == pair.Second.Value) &&
+            resent.Rejections.SequenceEqual(claimed.Rejections) && SameEvents(resent.Events, claimed.Events.Select(FromWire)) &&
             resent.Snapshot is { } snapshot && snapshot.ConfirmedSequence == claim.Sequence &&
             snapshot.State.AsSpan().SequenceEqual(claimed.Snapshot.State) && snapshot.Digest == claimed.Snapshot.Digest,
             $"回执-窗口内重发：最近 {window} 条里最早的序号 {claim.Sequence} 返回首次确认的拒绝码、事件、快照字节和摘要");
@@ -397,8 +391,7 @@ bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, i
         confirmation.PlayVersion == replay.Version.PlayVersion && confirmation.Sequence == sequence &&
         confirmation.ExpectedSequence == sequence + 1 &&
         confirmation.Rejections.SequenceEqual([(int)step.Rejection]) &&
-        confirmation.Events.Count == step.Events.Length &&
-        confirmation.Events.Zip(step.Events).All(pair => Matches(pair.First, pair.Second)) &&
+        SameEvents(confirmation.Events, step.Events.Select(FromReplay)) &&
         StateMatches(confirmation.Snapshot, step.State, sequence);
 }
 
@@ -407,9 +400,15 @@ static bool StateMatches(CSMergeSnapshot? snapshot, ReplayState expected, long s
     => snapshot != null && snapshot.ConfirmedSequence == sequence && snapshot.State != null &&
         Convert.ToBase64String(snapshot.State) == expected.Saved && snapshot.Digest == expected.Digest;
 
-static bool Matches(CSMergeEvent actual, ReplayEvent expected)
-    => actual.Kind == (int)expected.Kind && actual.Source == expected.Source && actual.Target == expected.Target &&
-        actual.Piece == expected.Piece && actual.Value == expected.Value;
+// 事件统一转换成共享玩法的 MergeEvent（值相等）再按顺序比较，长度不同也判为不等。
+static bool SameEvents(IEnumerable<CSMergeEvent> actual, IEnumerable<MergeEvent> expected)
+    => actual.Select(FromWire).SequenceEqual(expected);
+
+static MergeEvent FromWire(CSMergeEvent item)
+    => new((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value);
+
+static MergeEvent FromReplay(ReplayEvent item)
+    => new(item.Kind, item.Source, item.Target, item.Piece, item.Value);
 
 static void Require(bool condition, string check)
 {

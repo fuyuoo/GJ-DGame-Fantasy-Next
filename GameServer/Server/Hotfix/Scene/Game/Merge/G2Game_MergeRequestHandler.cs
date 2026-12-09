@@ -92,6 +92,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             save.Branch = Guid.NewGuid().ToString("N");
             save.SessionPeerId = request.SessionPeerId;
             save.AuthorityInstance = AuthorityInstance;
+            // 清空后旧序号都落在窗口外。
             save.Receipts.Clear();
             await database.Save(save);
         }
@@ -144,14 +145,12 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
 
         if (sequence <= save.ConfirmedSequence)
         {
-            long index = save.Receipts.Count - (save.ConfirmedSequence - sequence) - 1;
-            if (index < 0)
+            if (FindReceipt(save, sequence) is not { } receipt)
             {
                 response.Status = (int)MergePlayStatus.BranchClosed;
                 return;
             }
 
-            var receipt = save.Receipts[(int)index];
             Confirm(response, sequence, receipt, MergeGame.Restore(Rules, receipt.State));
             return;
         }
@@ -185,12 +184,26 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         };
 
         save.State = confirmation.State;
-        save.ConfirmedSequence = sequence;
-        save.Receipts.Add(confirmation);
-        if (save.Receipts.Count > MergeGame.MaxCommandsPerBatch)
-            save.Receipts.RemoveRange(0, save.Receipts.Count - MergeGame.MaxCommandsPerBatch);
+        RecordReceipt(save, sequence, confirmation);
         await database.Save(save);
         Confirm(response, sequence, confirmation, game);
+    }
+
+    // 回执窗口前提：Receipts 按序号连续，末条序号等于 ConfirmedSequence，最多 MaxCommandsPerBatch 条。
+    // 下面两个函数是窗口的唯一读写入口。
+    private static void RecordReceipt(MergeSaveData save, long sequence, MergeCommandReceipt receipt)
+    {
+        save.ConfirmedSequence = sequence;
+        save.Receipts.Add(receipt);
+        if (save.Receipts.Count > MergeGame.MaxCommandsPerBatch)
+            save.Receipts.RemoveRange(0, save.Receipts.Count - MergeGame.MaxCommandsPerBatch);
+    }
+
+    /// <summary>取已确认序号的回执；已滑出窗口时返回 null。</summary>
+    private static MergeCommandReceipt? FindReceipt(MergeSaveData save, long sequence)
+    {
+        long index = save.Receipts.Count - (save.ConfirmedSequence - sequence) - 1;
+        return index < 0 ? null : save.Receipts[(int)index];
     }
 
     /// <summary>协议的指令类型取值与共享规则相同；类型未知或缺少该类型的参数消息时返回 null。</summary>
