@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
@@ -411,11 +410,7 @@ namespace GameLogic
         /// 领取入口是否显示：可领取已经落地，而且没有订单的表现还在播。
         /// 各单的表现并行播放，后交付的一单可能先播完，入口要等最慢的一单。
         /// </summary>
-        private bool ClaimShown => m_shown.Claim && !m_queue.PlaysOrder;
-
-        /// <summary>刚完成的经营日的日奖励，给奖励弹窗展示：图标资源地址和数量。</summary>
-        public List<(string Icon, int Count)> DayRewards(int day) =>
-            m_session.Rules.Days[day - 1].Rewards.Select(reward => (MergeIcons.Of(reward), reward.Count)).ToList();
+        private bool ClaimShown => m_shown.DayRewardReady && !m_queue.PlaysOrder;
 
         /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
         public void ClaimDayReward()
@@ -473,12 +468,12 @@ namespace GameLogic
         public void StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
 
         /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
-        public void TakeFromBag(int bagIndex) => SubmitFree(MergeCommand.TakeFromBag(bagIndex));
+        public void TakeFromBag(int bagIndex) => SubmitWithoutCell(MergeCommand.TakeFromBag(bagIndex));
 
-        public void ExpandBag() => SubmitFree(MergeCommand.ExpandBag());
+        public void ExpandBag() => SubmitWithoutCell(MergeCommand.ExpandBag());
 
         /// <summary>提交不针对某个棋盘格的指令。</summary>
-        private void SubmitFree(MergeCommand command)
+        private void SubmitWithoutCell(MergeCommand command)
         {
             if (CanInteract && m_session.TrySubmit(command, out var rejection))
                 ShowRejection(rejection);

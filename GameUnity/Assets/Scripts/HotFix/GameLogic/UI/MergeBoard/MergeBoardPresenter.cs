@@ -14,12 +14,10 @@ namespace GameLogic
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
     /// 飞行、合成飞行与弹跳、遮罩收起、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗；记住订单卡完成位置；等待补间；
     /// 飞行图标同步加载，<see cref="Dispose"/> 时卸载。
-    /// 拥有的节点：<c>Design/tempFly</c>（飞行层）和顶栏体力、金币、钻石图标（资源的飞行落点）。
-    /// 格子取自棋盘格模块，订单卡与临时奖励仓入口取自订单栏，背包按钮由窗口给出。
+    /// 飞行层、顶栏资源落点和背包按钮由窗口给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// </summary>
     internal sealed class MergeBoardPresenter : IDisposable
     {
-        private const string TOP = "Design/TopBar/";
         private const float MERGE_FLY_SECONDS = 0.18f;
         private const float MERGE_POP_SECONDS = 0.2f;
         private const float UNMASK_SECONDS = 0.25f;
@@ -32,39 +30,32 @@ namespace GameLogic
 
         private readonly GameObject m_host;
         private readonly Transform m_tfFly;
-        private readonly Dictionary<RewardType, Transform> m_flyTargets;
-        private readonly Func<int, MergeBoardCell> m_cell;
+        private readonly IReadOnlyDictionary<RewardType, Transform> m_flyTargets;
+        private readonly MergeBoardGrid m_grid;
         private readonly MergeOrderBar m_orderBar;
         private readonly Transform m_tfBag;
-        private readonly Func<int, List<(string Icon, int Count)>> m_dayRewards;
+        private readonly IMergeBoardSession m_session;
         private readonly List<Tween> m_playing = new();
         private readonly Dictionary<string, Sprite> m_sprites = new();
         // 订单完成时订单卡的位置，按订单 ID：卡片消失后，订单奖励还要从这里飞出。跳到终态时清空。
         private readonly Dictionary<int, Vector3> m_orderOrigins = new();
 
-        /// <param name="root">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
-        /// <param name="cell">按下标取棋盘格。</param>
+        /// <param name="host">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
+        /// <param name="flyLayer">飞行层：飞行图标画在棋盘上面。</param>
+        /// <param name="flyTargets">顶栏体力、金币、钻石图标：资源的飞行落点。</param>
         /// <param name="bag">背包按钮：从背包交付的棋子从这里飞出。</param>
-        /// <param name="dayRewards">某个经营日的日奖励（图标、数量），奖励弹窗展示。</param>
-        public MergeBoardPresenter(Transform root, Func<int, MergeBoardCell> cell, MergeOrderBar orderBar, Transform bag,
-            Func<int, List<(string Icon, int Count)>> dayRewards)
+        /// <param name="session">取刚完成的经营日的日奖励，奖励弹窗展示。</param>
+        public MergeBoardPresenter(GameObject host, Transform flyLayer, IReadOnlyDictionary<RewardType, Transform> flyTargets,
+            MergeBoardGrid grid, MergeOrderBar orderBar, Transform bag, IMergeBoardSession session)
         {
-            m_host = root.gameObject;
-            m_tfFly = root.Find("Design/tempFly");
-            m_flyTargets = new Dictionary<RewardType, Transform>
-            {
-                [RewardType.Stamina] = root.Find(TOP + "EnergyPart/EnergyImg"),
-                [RewardType.Gold] = root.Find(TOP + "CoinPart/CoinImg"),
-                [RewardType.Diamond] = root.Find(TOP + "DiamondPart/DiamondImg")
-            };
-            m_cell = cell;
+            m_host = host;
+            m_tfFly = flyLayer;
+            m_flyTargets = flyTargets;
+            m_grid = grid;
             m_orderBar = orderBar;
             m_tfBag = bag;
-            m_dayRewards = dayRewards;
+            m_session = session;
         }
-
-        /// <summary>飞行层：飞行图标和拖动中的棋子画在棋盘上面。</summary>
-        public Transform FlyLayer => m_tfFly;
 
         /// <inheritdoc cref="IMergeBoardView.Play"/>
         public async UniTask Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token)
@@ -74,7 +65,7 @@ namespace GameLogic
                 case MergeEventKind.PieceDelivered:
                 {
                     // 棋子离开格子（或背包按钮）飞向订单卡；格子在起飞时就空出来。
-                    var from = item.Source >= 0 ? m_cell(item.Source).rectTransform.position : m_tfBag.position;
+                    var from = item.Source >= 0 ? m_grid.Cell(item.Source).rectTransform.position : m_tfBag.position;
                     land();
                     var card = m_orderBar.CardOf(item.OrderId);
                     if (card != null)
@@ -99,7 +90,8 @@ namespace GameLogic
                     var closed = new UniTaskCompletionSource();
                     GameModule.UIModule.ShowWindow<MergeRewardPopupUI>(new MergeRewardPopupData
                     {
-                        Day = item.FinishedDay, Rewards = m_dayRewards(item.FinishedDay), Closed = () => closed.TrySetResult()
+                        Day = item.FinishedDay, Rewards = m_session.Rules.Days[item.FinishedDay - 1].Rewards,
+                        Closed = () => closed.TrySetResult()
                     });
                     using (token.Register(() => closed.TrySetResult()))
                         await closed.Task;
@@ -117,24 +109,24 @@ namespace GameLogic
                 case MergeEventKind.PiecesMerged:
                 {
                     // 源格棋子飞到目标格，落地后目标格弹一下。
-                    var moving = m_cell(item.Source).Item;
+                    var moving = m_grid.Cell(item.Source).Item;
                     DOTween.Kill(moving);
-                    await Wait(moving.DOMove(m_cell(item.Target).rectTransform.position, MERGE_FLY_SECONDS)
+                    await Wait(moving.DOMove(m_grid.Cell(item.Target).rectTransform.position, MERGE_FLY_SECONDS)
                         .SetEase(Ease.InQuad));
                     moving.localPosition = Vector3.zero;
                     if (token.IsCancellationRequested)
                         return;
                     land();
-                    var merged = m_cell(item.Target).Item;
+                    var merged = m_grid.Cell(item.Target).Item;
                     DOTween.Kill(merged);
                     await Wait(merged.DOPunchScale(Vector3.one * 0.25f, MERGE_POP_SECONDS, 1, 0f));
                     merged.localScale = Vector3.one;
                     break;
                 }
-                case MergeEventKind.CellStateChanged when m_cell(item.Target).Mask.gameObject.activeSelf:
+                case MergeEventKind.CellStateChanged when m_grid.Cell(item.Target).Mask.gameObject.activeSelf:
                 {
                     // 遮罩揭开：桌布收起后才露出半遮罩棋子。
-                    var mask = m_cell(item.Target).Mask;
+                    var mask = m_grid.Cell(item.Target).Mask;
                     DOTween.Kill(mask);
                     await Wait(mask.DOScale(0f, UNMASK_SECONDS).SetEase(Ease.InBack));
                     if (!token.IsCancellationRequested)
@@ -143,26 +135,26 @@ namespace GameLogic
                     break;
                 }
                 case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source >= 0:
-                    await Fly(MergeIcons.Resource(item.ResourceType).Icon, m_cell(item.Source).rectTransform.position,
+                    await Fly(MergeIcons.Resource(item.ResourceType).Icon, m_grid.Cell(item.Source).rectTransform.position,
                         m_flyTargets[item.ResourceType], REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source >= 0:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cell(item.Source).rectTransform.position,
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_grid.Cell(item.Source).rectTransform.position,
                         m_orderBar.Depot, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cell(item.Source).rectTransform.position,
-                        m_cell(item.Target).rectTransform, SPAWN_FLY_SECONDS, token);
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_grid.Cell(item.Source).rectTransform.position,
+                        m_grid.Cell(item.Target).rectTransform, SPAWN_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardClaimed:
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_orderBar.Depot.position,
-                        m_cell(item.Target).rectTransform, REWARD_FLY_SECONDS, token);
+                        m_grid.Cell(item.Target).rectTransform, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceDisposed:
                 {
                     // 出售、删除：棋子缩小消失；出售的金币随后从这一格飞到顶栏，落地入账。
-                    var disposed = m_cell(item.Source).Item;
+                    var disposed = m_grid.Cell(item.Source).Item;
                     DOTween.Kill(disposed);
                     await Wait(disposed.DOScale(0f, DISPOSE_SECONDS).SetEase(Ease.InBack));
                     if (!token.IsCancellationRequested)
@@ -174,7 +166,7 @@ namespace GameLogic
                 case MergeEventKind.BubbleEnded:
                 {
                     // 气泡破掉后才露出里面的棋子（释放）或替换棋子（戳破）。
-                    var bubble = m_cell(item.Target).Bubble;
+                    var bubble = m_grid.Cell(item.Target).Bubble;
                     DOTween.Kill(bubble);
                     await Wait(bubble.DOScale(1.3f, BUBBLE_POP_SECONDS).SetEase(Ease.OutQuad));
                     if (!token.IsCancellationRequested)

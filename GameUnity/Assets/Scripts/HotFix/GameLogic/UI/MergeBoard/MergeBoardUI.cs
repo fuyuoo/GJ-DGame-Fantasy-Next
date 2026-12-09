@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
@@ -10,7 +11,8 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页。布局与素材按来源工程 UI_ItemBoard、UI_TopBar 还原；显示内容全部来自 <see cref="MergeBoardViewLogic"/> 给的参数。
-    /// 窗口只做节点绑定、顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期。
+    /// 窗口只做节点绑定、顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；
+    /// 飞行层和顶栏资源落点由窗口绑定后交给棋盘格与表现播放。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
     /// 订单栏在 <see cref="MergeOrderBar"/>。
     /// </summary>
@@ -47,6 +49,10 @@ namespace GameLogic
         private Button m_btnSell;
         private Button m_btnDelete;
         private Button m_btnUndo;
+        private Transform m_tfFly;
+        private Transform m_tfEnergyImg;
+        private Transform m_tfCoinImg;
+        private Transform m_tfDiamondImg;
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
@@ -92,6 +98,10 @@ namespace GameLogic
             m_btnSell.onClick.AddListener(() => m_viewLogic.Sell());
             m_btnDelete.onClick.AddListener(() => m_viewLogic.Delete());
             m_btnUndo.onClick.AddListener(() => m_viewLogic.Undo());
+            m_tfFly = FindChild("Design/tempFly");
+            m_tfEnergyImg = FindChild(TOP + "EnergyPart/EnergyImg");
+            m_tfCoinImg = FindChild(TOP + "CoinPart/CoinImg");
+            m_tfDiamondImg = FindChild(TOP + "DiamondPart/DiamondImg");
         }
 
         protected override void OnCreate()
@@ -118,9 +128,13 @@ namespace GameLogic
                 (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"),
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.ClaimDayReward);
-            m_presenter = new MergeBoardPresenter(rectTransform, cell => m_grid.Cell(cell), m_orderBar, m_btnBag.transform,
-                m_viewLogic.DayRewards);
-            m_grid = new MergeBoardGrid(this, m_presenter.FlyLayer, m_btnBag.transform, m_viewLogic);
+            m_grid = new MergeBoardGrid(this, m_tfFly, m_btnBag.transform, m_viewLogic);
+            m_presenter = new MergeBoardPresenter(gameObject, m_tfFly, new Dictionary<RewardType, Transform>
+            {
+                [RewardType.Stamina] = m_tfEnergyImg,
+                [RewardType.Gold] = m_tfCoinImg,
+                [RewardType.Diamond] = m_tfDiamondImg
+            }, m_grid, m_orderBar, m_btnBag.transform, session);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 

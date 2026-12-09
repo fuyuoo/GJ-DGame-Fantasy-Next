@@ -19,7 +19,7 @@ namespace GameLogic
         /// <summary>当天各单是否已经显示为完成。</summary>
         public bool[] Done { get; private set; } = Array.Empty<bool>();
         /// <summary>“可领取日奖励”已经落地。</summary>
-        public bool Claim { get; private set; }
+        public bool DayRewardReady { get; private set; }
         /// <summary>领取日奖励后奖励弹窗还没关：整个棋盘不可操作。</summary>
         public bool Modal { get; set; }
         /// <summary>新一天的订单刚装入，下一次刷新播放入场。</summary>
@@ -46,7 +46,7 @@ namespace GameLogic
                 Selected = -1;
             Day = state.Day;
             Done = state.OrderDone.ToArray();
-            Claim = state.DayRewardReady;
+            DayRewardReady = state.DayRewardReady;
         }
 
         /// <summary>把事件改变的格子显示成该指令生效后的样子。</summary>
@@ -69,13 +69,13 @@ namespace GameLogic
             if (item.Kind == MergeEventKind.OrderDelivered)
                 Done[item.OrderIndex] = true;
             else if (item.Kind == MergeEventKind.DayRewardReady)
-                Claim = true;
+                DayRewardReady = true;
             else if (item.Kind == MergeEventKind.DayAdvanced)
             {
                 // 奖励弹窗已关闭：换到新一天的订单，棋盘恢复操作。
                 Day = item.Day;
                 Done = new bool[rules.Days[Day - 1].OrderIds.Count];
-                Claim = false;
+                DayRewardReady = false;
                 Modal = false;
                 OrdersEntering = true;
             }

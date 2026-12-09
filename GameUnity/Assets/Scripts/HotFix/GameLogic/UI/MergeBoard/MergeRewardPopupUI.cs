@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using DGame;
+using DGame.SharedGameplay;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -13,8 +14,8 @@ namespace GameLogic
     {
         /// <summary>日历和「您已成功经营 N 天」里的天数。</summary>
         public int Day;
-        /// <summary>图标资源地址和数量，资源与棋子都可以。</summary>
-        public List<(string Icon, int Count)> Rewards = new();
+        /// <summary>要展示的奖励，资源与棋子都可以。</summary>
+        public IReadOnlyList<RewardEntry> Rewards = Array.Empty<RewardEntry>();
         /// <summary>弹窗关掉之后调用一次：点了领取，或者被外部直接关闭。</summary>
         public Action Closed;
     }
@@ -72,12 +73,13 @@ namespace GameLogic
             m_data = (MergeRewardPopupData)UserData;
             m_textCalendarDay.text = m_textDay.text = m_data.Day.ToString();
             var destroyToken = gameObject.GetCancellationTokenOnDestroy();
-            foreach (var (icon, count) in m_data.Rewards)
+            foreach (var reward in m_data.Rewards)
             {
                 var item = UnityEngine.Object.Instantiate(m_goRewardTemplate, m_goRewardTemplate.transform.parent).transform;
                 item.name = "MergePopupReward";
-                item.Find("RewardIcon").GetComponent<Image>().SetSprite(icon, cancellationToken: destroyToken);
-                item.Find("RewardCount").GetComponent<Text>().text = count.ToString();
+                item.Find("RewardIcon").GetComponent<Image>()
+                    .SetSprite(MergeIcons.Of(reward), cancellationToken: destroyToken);
+                item.Find("RewardCount").GetComponent<Text>().text = reward.Count.ToString();
             }
             m_goRewardTemplate.SetActive(false);
             PlayOpen();

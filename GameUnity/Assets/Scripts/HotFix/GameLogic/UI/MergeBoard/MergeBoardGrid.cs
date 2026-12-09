@@ -12,7 +12,7 @@ namespace GameLogic
     /// <summary>
     /// 棋盘页的棋盘格：按棋盘宽高创建格子 Widget、按格显示、选中框移动与呼吸、拖拽与点按（结果转给界面逻辑）。
     /// 拥有的节点：<c>Design/BoardPart/BoardGrid</c> 及其格子、<c>Design/BoardPart/TempEffect</c> 与 <c>ChooseKuang</c>；
-    /// 拖动中的棋子临时挂到表现播放模块的飞行层。
+    /// 拖动中的棋子临时挂到窗口给出的飞行层。
     /// </summary>
     internal sealed class MergeBoardGrid : IDisposable
     {
