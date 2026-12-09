@@ -67,7 +67,7 @@ python .agents/scripts/workflow.py luban test
 |---|---|
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
-| pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较。红线扫描查共享玩法核心的浮点与十进制、系统时间、系统随机与 Guid、Unity / Luban / Fantasy 引用、规则配置硬编码兜底（`Rules.` 取值后 `??` 字面量或枚举常量），以及 Unity 测试源码的反射读私有字段（同一行 `BindingFlags.NonPublic` 与 `GetField`）；后两条可在命中行尾加 `// redline-ok: <原因>` 豁免，原因不能为空 |
+| pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较。红线扫描查共享玩法核心的浮点与十进制、系统时间、系统随机与 Guid、Unity / Luban / Fantasy 引用、规则配置硬编码兜底（以 `Rules` 开头的取值链直接 `??` 字面量或枚举常量，枚举可带命名空间），以及 Unity 测试程序集源码的反射读私有字段（只认同一行 `BindingFlags.NonPublic` 与 `GetField`，`GetProperty` 等其他写法和 `GameHeadless/` 不扫，靠评审）；后两条可在命中行尾加 `// redline-ok: <原因>` 豁免，原因不能为空 |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 
@@ -89,7 +89,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 Luban 生产导表继续使用 preview、approve、apply，审批记录只能来自真实用户确认。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
 
-Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)。validate、test、preview 的 `--target` 默认 `all`，客户端与服务端用同一份输入先后导出，两端产物都与隔离清单比对；`client` 或 `server` 只导一端，apply 的目标取自 plan。preview 记录隔离产物清单、按目标列出的写入目录和审批指纹（导表输入与本次目标生产输出的逐文件哈希，不含 `HEAD` 和仓库其他路径）；approve、apply 时指纹不一致即 blocked，并列出前 10 条变化路径及新增、删除、修改。apply 只导表并核对生产产物，通过即退出码 0；随后按输出的下一步提示，用 MCP/CLI 刷新并编译 Editor，再跑 `verify --profile code`。lazyload 与 standard 不自动互相回退。
+Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)；目标、隔离、审批指纹、逐端失败、退出码与下一步见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
 删除、覆盖、包依赖、ProjectSettings、平台切换、真实构建与发布的授权要求见仓库规则；完成验证不等于获得发布授权。
 

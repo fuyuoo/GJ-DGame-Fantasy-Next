@@ -22,6 +22,7 @@ dotnet "${LUBAN_DLL}" \
     --customTemplateDir "${CONF_ROOT}/CustomTemplate/Server/CustomTemplate_Server" \
     -x tableImporter.name=default \
     -x code.lineEnding=lf \
+    -x data.lineEnding=lf \
     -x outputCodeDir="${SERVER_CODE_OUTPATH}" \
     -x bin.outputDataDir="${SERVER_BIN_DATA_OUTPATH}" \
     -x json.outputDataDir="${SERVER_JSON_DATA_OUTPATH}" \

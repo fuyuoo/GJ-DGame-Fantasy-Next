@@ -59,9 +59,9 @@ python .agents/scripts/workflow.py luban test
 python .agents/scripts/workflow.py luban preview --mode lazyload
 ```
 
-`validate`、`test`、`preview` 的 `--target` 取 `all`（默认）、`client` 或 `server`；`apply` 的目标取自 plan。`validate` 和 `test` 使用隔离目录，两端共用同一份配置副本，各自核对清单；`test` 每种模式导两次并比较。`preview` 记录隔离产物清单、按目标列出的写入目录和审批指纹，生产写入按仓库授权执行 `approve` / `apply`。apply 按目标逐端导表并与隔离清单逐文件比对，任一端失败即停止，消息写明失败端和另一端是否已写入，不自动回滚或重试。指纹只覆盖导表输入（`GameConfig/`）和本次目标的生产输出（输出目录与桥接文件，不含 `.meta`），其他路径的写入和新提交不影响审批；不一致时 blocked 并列出变化路径，重新 preview。生成代码由脚本以 LF 输出；Luban 的 JSON 没有行尾选项，Workflow 在每次隔离导出和生产导出后把 JSON 输出目录按字节转成 LF，再生成清单。apply 只导表并核对产物，通过即退出码 0；随后按输出的下一步提示用 unity-cli 刷新并编译 Editor，再跑 `verify --profile code`。命令超时先核对真实状态，不自动重放。
+`--target` 取 `all`（默认）、`client` 或 `server`。`validate`、`test` 只写隔离目录；生产写入按仓库授权执行 `approve` / `apply`，apply 通过后按输出的下一步提示用 unity-cli 刷新并编译 Editor。隔离、审批指纹、逐端失败与退出码见 [Workflow 导表](references/dgame-integration.md#workflow-导表)。
 
-已明确授权直接运行脚本导表时，Windows 非交互调用必须设置 `AUTO_CONTINUE`；手工运行得到的 JSON 是 CRLF，会让 `git status` 出现只差行尾的修改，所以生产导表的规定入口是 Workflow。两端用 `gen_bin_all_lazyload.bat`，单端用 `gen_bin_{client,server}_lazyload.bat`：
+生产导表的规定入口是 Workflow。已明确授权直接运行脚本导表时，Windows 非交互调用必须设置 `AUTO_CONTINUE`；两端用 `gen_bin_all_lazyload.bat`，单端用 `gen_bin_{client,server}_lazyload.bat`：
 
 ```powershell
 cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_all_lazyload.bat"

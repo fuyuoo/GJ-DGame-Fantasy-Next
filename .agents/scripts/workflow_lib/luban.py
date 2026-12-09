@@ -86,18 +86,9 @@ def run_script(run, path, description, mutating=False):
     require_success(run.execute(args, cwd=path.parent, timeout=600, env=env, mutating=mutating), description)
 
 
-def json_to_lf(root, target):
-    """Luban 5.1.0 writes JSON with CRLF on Windows and has no option for it; rewrite line ends byte-wise."""
-    (side,) = sides(target)
-    for path in (root / side.json).rglob("*.json"):
-        data = path.read_bytes()
-        if b"\r\n" in data:
-            path.write_bytes(data.replace(b"\r\n", b"\n"))
-
-
-def manifest(root, target, config=None):
-    """One side's outputs as repository-relative path -> hash, after checking the export is complete."""
-    (side,) = sides(target)
+def manifest(root, side, config=None):
+    """One side's outputs as repository-relative path -> hash, after checking the export is complete.
+    With `config`, the bridge files must also equal their GameConfig templates."""
     label = f"Luban {side.name} export"
     missing = [path for path, _ in side.bridges if not (root / path).is_file()]
     if missing:
@@ -162,14 +153,16 @@ def isolated_export(run, target="all", modes=("standard", "lazyload"), repeats=2
                     (root / path).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(root / "GameConfig" / template, root / path)
                 isolated = root / "GameConfig" / scripts[side.name].relative_to(config)
+                # 路径定义取已跟踪的相对路径模板，本机 path_define.* 写了绝对路径也不会写到隔离目录之外。
+                shutil.copy2(isolated.with_name("path_define_tmp" + isolated.suffix),
+                             isolated.with_name("path_define" + isolated.suffix))
                 if os.name == "nt":
                     # The repository scripts use xcopy for interactive local use. Replace it in the
                     # isolated copy with file-only copy so missing file/directory prompts cannot pass.
                     text = isolated.read_text(encoding="utf-8-sig")
                     isolated.write_text(text.replace("xcopy /s /e /i /y", "copy /y"), encoding="utf-8")
                 run_script(run, isolated, f"Isolated DGame Luban {side.name} {mode} export {index}")
-                json_to_lf(root, side.name)
-                manifests[side.name] = manifest(root, side.name, root / "GameConfig")
+                manifests[side.name] = manifest(root, side, root / "GameConfig")
             runs.append(manifests)
         for manifests in runs[1:]:
             for name, files in manifests.items():

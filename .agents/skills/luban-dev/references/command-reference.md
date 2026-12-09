@@ -150,6 +150,7 @@ dotnet Luban.dll \
   --customTemplateDir GameConfig/CustomTemplate/Client/CustomTemplate_Client_LazyLoad \
   -x tableImporter.name=default \
   -x code.lineEnding=lf \
+  -x data.lineEnding=lf \
   -x outputCodeDir=GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig \
   -x bin.outputDataDir=GameUnity/Assets/BundleAssets/Configs/Binary \
   -x json.outputDataDir=GameUnity/Configs/Json

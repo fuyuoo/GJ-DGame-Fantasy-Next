@@ -20,4 +20,4 @@
 - 按「源表 → 生成代码与数据 → 运行时消费 → 可观察行为」全链路核对；只新增表或导表成功不算完成。
 - 测试覆盖不同配置下的实际行为、非法值和无效引用，错误能定位到表、行和字段；具体约束见[编码与评审约定](../docs/agents/coding-standards.md#测试约束)。
 - 生成产物不手改：客户端 `GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/`、`GameUnity/Assets/BundleAssets/Configs/`、`GameUnity/Configs/Json/`，服务端 `GameServer/Server/Entity/Generate/Config/`、`GameServer/Configs/`。
-- 生产导表走 `python .agents/scripts/workflow.py luban preview` → `approve` → `apply`，授权遵循[仓库授权边界](../AGENTS.md#授权边界)。默认客户端与服务端一起导出，两端产物都与隔离导出的清单比对；`--target client|server` 只导一端。
+- 生产导表走 `python .agents/scripts/workflow.py luban preview` → `approve` → `apply`，授权遵循[仓库授权边界](../AGENTS.md#授权边界)。默认客户端与服务端一起导出，行为见 [Workflow 导表](../.agents/skills/luban-dev/references/dgame-integration.md#workflow-导表)。

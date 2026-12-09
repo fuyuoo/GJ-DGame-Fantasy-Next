@@ -150,8 +150,10 @@ class Run:
         try:
             child_env = dict(os.environ if env is None else env)
             child_env["PYTHONUTF8"] = "1"
+            # 子进程不读父进程输入：xcopy、pause 等交互提示立即结束，而不是卡到超时。
             completed = subprocess.run(
-                args, cwd=cwd, env=child_env, capture_output=True, timeout=timeout, shell=False,
+                args, cwd=cwd, env=child_env, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                shell=False,
             )
             completed.stdout = decode_output(completed.stdout)
             completed.stderr = decode_output(completed.stderr)

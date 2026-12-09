@@ -6,6 +6,7 @@ import importlib.util
 import io
 import openpyxl
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -211,7 +212,7 @@ class WorkflowCoreTests(unittest.TestCase):
             "// float 和 DateTime.Now 只在注释里\n"
             'class Clean { const string Note = "double UnityEngine 1.5"; char Quote = \'"\';\n'
             "    long Scale(long value) => value * 2500 / 10000; }\n", encoding="utf-8")
-        self.assertEqual(checks.shared_gameplay_redlines(context), {"files": 1})
+        self.assertEqual(checks.scan_redlines(context), {"sharedFiles": 1, "testFiles": 0})
 
         (runtime / "Dirty.cs").write_text(
             "using UnityEngine;\n"
@@ -222,7 +223,7 @@ class WorkflowCoreTests(unittest.TestCase):
             "    long Half(long value) => (long)(value * 0.5);\n"
             "}\n", encoding="utf-8")
         with self.assertRaises(WorkflowError) as raised:
-            checks.shared_gameplay_redlines(context)
+            checks.scan_redlines(context)
         message = str(raised.exception)
         for line in (1, 3, 4, 5, 6):
             self.assertIn(f"Dirty.cs:{line}:", message)
@@ -242,7 +243,7 @@ class WorkflowCoreTests(unittest.TestCase):
 
     def redline_report(self, context):
         with self.assertRaises(WorkflowError) as raised:
-            checks.shared_gameplay_redlines(context)
+            checks.scan_redlines(context)
         return str(raised.exception)
 
     def test_redline_test_reflection_flags_non_public_get_field_on_one_line(self):
@@ -270,12 +271,16 @@ class WorkflowCoreTests(unittest.TestCase):
             "    CellState E(Config c) => c.States[0].Next ?? CellState.Locked;\n"
             "    bool F() => Rules.Enabled?.Value ?? true;\n"
             '    string G() => Rules.Title ?? "无";\n'
+            "    int H(int? cap) => Foo(Rules.Cap, cap ?? 0);\n"
+            "    int I(Game state) => state.Rules.Cap ?? 3;\n"
+            "    CellState J() => Rules.Next ?? DGame.CellState.DayMask;\n"
+            "    int K() => Rules.Cap ?? Other.Limits.Get();\n"
             "}\n")
         message = self.redline_report(context)
-        for line in (2, 3, 7, 8):
+        for line in (2, 3, 7, 8, 11):
             self.assertIn(f"GameUnity/Packages/com.dgame.shared-gameplay/Runtime/Core.cs:{line}: "
                           "rules hardcoded fallback", message)
-        for line in (4, 5, 6):
+        for line in (4, 5, 6, 9, 10, 12):
             self.assertNotIn(f"Core.cs:{line}:", message)
 
     def test_redline_waiver_needs_reason_and_covers_only_the_new_patterns(self):
@@ -288,6 +293,8 @@ class WorkflowCoreTests(unittest.TestCase):
             "    long E() => System.DateTime.UtcNow.Ticks; // redline-ok: 日志\n"
             "    int F() => new System.Random().Next(); // redline-ok: 测试\n"
             "    object G() => UnityEngine.Time.frameCount; // redline-ok: 调试\n"
+            '    int H() => Rules.Cap ?? 100 + Len("// redline-ok: 在字符串里");\n'
+            "    int I() => Rules.Cap ?? 100; /* // redline-ok: 在块注释里 */\n"
             "}\n")
         (tests / "BoardTests.cs").write_text(
             "class BoardTests {\n"
@@ -299,7 +306,7 @@ class WorkflowCoreTests(unittest.TestCase):
         message = self.redline_report(context)
         self.assertNotIn("Core.cs:2:", message)
         self.assertNotIn("BoardTests.cs:2:", message)
-        for line in range(3, 9):
+        for line in range(3, 11):
             self.assertIn(f"Core.cs:{line}:", message)
         self.assertIn("BoardTests.cs:3:", message)
 
@@ -344,7 +351,7 @@ class WorkflowCoreTests(unittest.TestCase):
             directory.mkdir(parents=True)
         (bridge / "ConfigSystem.cs").write_text("class ConfigSystem {}", encoding="utf-8")
         with self.assertRaises(WorkflowError) as raised:
-            luban.manifest(root, "client")
+            luban.manifest(root, luban.CLIENT)
         self.assertIn("ExternalTypeUtil.cs", str(raised.exception))
 
     def server_export(self):
@@ -364,11 +371,11 @@ class WorkflowCoreTests(unittest.TestCase):
 
     def server_manifest_error(self, root):
         with self.assertRaises(WorkflowError) as raised:
-            luban.manifest(root, "server")
+            luban.manifest(root, luban.SERVER)
         return str(raised.exception)
 
     def test_server_manifest_lists_server_outputs(self):
-        files = luban.manifest(self.server_export(), "server")
+        files = luban.manifest(self.server_export(), luban.SERVER)
         self.assertIn("GameServer/Server/Entity/Generate/ConfigSystem.cs", files)
         self.assertIn("GameServer/Configs/Binary/tbshop.bytes", files)
         self.assertIn("GameServer/Configs/Json/tbitem.json", files)
@@ -388,15 +395,28 @@ class WorkflowCoreTests(unittest.TestCase):
         (root / "GameServer/Configs/Json/tbstale.json").write_text("{}", encoding="utf-8")
         self.assertIn("tbstale.json", self.server_manifest_error(root))
 
-    def test_json_output_crlf_becomes_lf_and_binary_is_untouched(self):
-        root = self.server_export()
-        json_file = root / "GameServer/Configs/Json/tbitem.json"
-        binary_file = root / "GameServer/Configs/Binary/tbitem.bytes"
-        json_file.write_bytes(b'[\r\n  {"id": 1, "name": "a\\r\\nb"}\r\n]\r\n')
-        binary_file.write_bytes(b"\x01\r\n\x02\r")
-        luban.json_to_lf(root, "server")
-        self.assertEqual(json_file.read_bytes(), b'[\n  {"id": 1, "name": "a\\r\\nb"}\n]\n')
-        self.assertEqual(binary_file.read_bytes(), b"\x01\r\n\x02\r")
+    def test_isolated_export_json_has_no_carriage_returns(self):
+        self.isolated_server_script()
+        run = Run(Context(self.project()), "luban-test")
+        manifest = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)["modes"][0]["manifest"]["server"]
+        root = run.path / "luban-isolated/lazyload-run-1"
+        json_files = [root / path for path in manifest if path.endswith(".json")]
+        self.assertTrue(json_files)
+        self.assertEqual([path.name for path in json_files if b"\r" in path.read_bytes()], [])
+
+    def test_isolated_export_ignores_local_path_define(self):
+        root, script = self.isolated_server_script()
+        production = root / "production"
+        local = script.with_name("path_define" + script.suffix)
+        text = local.read_text(encoding="utf-8")
+        workspace = (f"set WORKSPACE={production.as_posix()}/" if script.suffix == ".bat"
+                     else f'export WORKSPACE="{production.as_posix()}"')
+        local.write_text(re.sub(r"^(?:set|export) WORKSPACE=.*$", lambda _: workspace, text, flags=re.M),
+                         encoding="utf-8")
+        run = Run(Context(self.project()), "luban-test")
+        result = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)
+        self.assertGreater(result["modes"][0]["files"]["server"], 0)
+        self.assertFalse(production.exists())
 
     def approval_context(self):
         """临时仓库：一个配置源文件、两端各一个 JSON 产物，供审批指纹用例使用。"""
@@ -557,17 +577,73 @@ class WorkflowCoreTests(unittest.TestCase):
         self.assertTrue((root / "GameServer/Server/Entity/Generate/Config/Tables.cs").is_file(), output)
         self.assertTrue(any((root / "GameServer/Configs/Binary").glob("*.bytes")), output)
 
-    def test_isolated_manifest_matches_hand_run_export_after_lf_conversion(self):
+    def test_isolated_manifest_matches_hand_run_export(self):
         root, script = self.isolated_server_script()
         run = Run(Context(self.project()), "luban-test")
         isolated = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)["modes"][0]["manifest"]["server"]
         result = self.run_export_script(script)
         self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode("utf-8", "replace"))
-        json_files = list((root / "GameServer/Configs/Json").glob("*.json"))
-        if os.name == "nt":
-            self.assertTrue(any(b"\r\n" in path.read_bytes() for path in json_files))
-        luban.json_to_lf(root, "server")
-        self.assertEqual(luban.manifest(root, "server", root / "GameConfig"), isolated)
+        self.assertEqual(luban.manifest(root, luban.SERVER, root / "GameConfig"), isolated)
+
+    def apply_failure(self, context, fail_script=(), fail_manifest=(None, None)):
+        """经真实 luban_apply 跑一次两端生产导表，脚本与清单替换为可控结果；fail_manifest 为（端, 清单抛出的异常）。
+        返回 apply 的异常和实际导出过的端。"""
+        from workflow_lib import domains
+        names = ["client", "server"]
+        plan = {"kind": "luban", "command": "export", "parameters": {"mode": "lazyload", "target": "all"},
+                "preview": {"isolatedManifest": {"manifest": {name: {} for name in names}}}}
+        exported = []
+
+        def run_script(run, path, description, mutating=False):
+            exported.append(path)
+            if path in fail_script:
+                raise WorkflowError(f"{description} exited with 1.")
+
+        def manifest(root, side, config=None):
+            if side.name == fail_manifest[0]:
+                raise fail_manifest[1]
+            return {}
+
+        with (mock.patch.object(domains, "validate_plan", lambda *args: None),
+              mock.patch.object(domains, "consume_approval", lambda *args: None),
+              mock.patch.object(domains, "luban_validate", lambda *args: {"_manifest": {n: {} for n in names}}),
+              mock.patch.object(luban, "script", lambda context, side, mode: side.name),
+              mock.patch.object(luban, "run_script", run_script),
+              mock.patch.object(luban, "manifest", manifest)):
+            with self.assertRaises(WorkflowError) as raised:
+                domains.luban_apply(Run(context, "apply"), plan, None)
+        return raised.exception, exported
+
+    def test_luban_apply_names_failed_side_and_what_each_side_wrote(self):
+        context = Context(self.project())
+        error, exported = self.apply_failure(context, fail_manifest=("server", WorkflowError("mismatch")))
+        self.assertEqual(exported, ["client", "server"])
+        self.assertEqual(error.status, "failed")
+        self.assertTrue(str(error).startswith("服务端导表失败（本端已写入）；客户端已写入。"), str(error))
+
+        error, exported = self.apply_failure(context, fail_script=("client",))
+        self.assertEqual(exported, ["client"])
+        self.assertTrue(str(error).startswith("客户端导表失败（本端输出可能已被清理或部分写入）；服务端未写入。"),
+                        str(error))
+
+        error, _ = self.apply_failure(context, fail_manifest=("server", PermissionError("json locked")))
+        self.assertEqual(error.status, "failed")
+        self.assertTrue(str(error).startswith("服务端导表失败（本端已写入）；客户端已写入。"), str(error))
+        self.assertIn("PermissionError: json locked", str(error))
+
+    def test_child_process_does_not_wait_for_input(self):
+        """父进程的标准输入一直打开（如交互终端），子进程读输入也要立即结束，不卡到超时。"""
+        run = Run(Context(self.project()), "stdin-test")
+        read_end, write_end = os.pipe()
+        saved = os.dup(0)
+        os.dup2(read_end, 0)
+        try:
+            result = run.execute([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], timeout=10)
+        finally:
+            os.dup2(saved, 0)
+            for fd in (saved, read_end, write_end):
+                os.close(fd)
+        self.assertEqual(result.stdout.strip(), "''")
 
 
 if __name__ == "__main__":

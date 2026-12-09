@@ -2818,7 +2818,10 @@ class LubanConfigHelper:
     # ==================== Luban CLI 集成 ====================
 
     def gen(self, output_dir: str = None, luban_cmd: str = None) -> bool:
-        """调用 DGame 默认导表脚本，或显式指定 Luban CLI 命令。"""
+        """调用 DGame 默认导表脚本（两端 LazyLoad），或显式指定 Luban CLI 命令。
+
+        直接写生产目录；生产导表的规定入口是 Workflow 的 luban preview → approve → apply。
+        """
         import os
         import subprocess
 
@@ -2849,7 +2852,7 @@ class LubanConfigHelper:
                 print("错误: DGame 默认导表脚本不支持 --output；如需自定义输出，请使用 --luban-cmd")
                 return False
 
-            script_path = workspace_root / "GameConfig" / "GenerateTool_Binary" / "gen_bin_client_lazyload.bat"
+            script_path = workspace_root / "GameConfig" / "GenerateTool_Binary" / "gen_bin_all_lazyload.bat"
             if not script_path.exists():
                 print(f"错误: 未找到 DGame 导表脚本 {script_path}")
                 return False
@@ -5058,9 +5061,9 @@ def main():
     validate_parser.add_argument("--all", action="store_true", help="验证所有表")
 
     # Luban CLI 命令
-    gen_parser = subparsers.add_parser("gen", help="调用 DGame 客户端 LazyLoad 导表脚本")
+    gen_parser = subparsers.add_parser("gen", help="直接调用 DGame 两端 LazyLoad 导表脚本，写生产目录；生产导表优先走 Workflow")
     gen_parser.add_argument("--output", default=None, help="输出目录")
-    gen_parser.add_argument("--luban-cmd", default=None, help="自定义 Luban CLI 命令；不指定则调用 DGame gen_bin_client_lazyload.bat")
+    gen_parser.add_argument("--luban-cmd", default=None, help="自定义 Luban CLI 命令；不指定则调用 DGame gen_bin_all_lazyload.bat")
 
     # XLSM 安全写入（必须通过 Excel COM，禁止 openpyxl 重存宏工作簿）
     xlsm_parser = subparsers.add_parser("xlsm", help="带宏 Excel 配置表操作")

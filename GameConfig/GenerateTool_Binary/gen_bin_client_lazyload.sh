@@ -27,6 +27,7 @@ dotnet "${LUBAN_DLL}" \
     --customTemplateDir "${CONF_ROOT}/CustomTemplate/Client/CustomTemplate_Client_LazyLoad" \
     -x tableImporter.name=default \
     -x code.lineEnding=lf \
+    -x data.lineEnding=lf \
     -x outputCodeDir="${CLIENT_CODE_OUTPATH}" \
     -x bin.outputDataDir="${CLIENT_BIN_DATA_OUTPATH}" \
     -x json.outputDataDir="${CLIENT_JSON_DATA_OUTPATH}" \

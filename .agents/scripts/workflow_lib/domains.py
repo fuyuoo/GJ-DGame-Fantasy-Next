@@ -97,14 +97,18 @@ def luban_apply(run, plan, approval_file):
     repo = run.context.repo
     written = []
     for side in sides:
+        exported = False
         try:
             luban.run_script(run, scripts[side.name], f"DGame Luban {side.name} export", mutating=True)
-            luban.json_to_lf(repo, side.name)
-            luban.validate_manifest(luban.manifest(repo, side.name, repo / "GameConfig"), expected[side.name])
-        except WorkflowError as exc:
+            exported = True
+            luban.validate_manifest(luban.manifest(repo, side, repo / "GameConfig"), expected[side.name])
+        except Exception as exc:
+            own = "本端已写入" if exported else "本端输出可能已被清理或部分写入"
             others = "".join(f"；{other.label}{'已写入' if other in written else '未写入'}"
                              for other in sides if other is not side)
-            raise WorkflowError(f"{side.label}导表失败{others}。不自动回滚或重试。\n{exc}", exc.status) from exc
+            detail, status = (str(exc), exc.status) if isinstance(exc, WorkflowError) else (
+                f"{type(exc).__name__}: {exc}", "failed")
+            raise WorkflowError(f"{side.label}导表失败（{own}）{others}。不自动回滚或重试。\n{detail}", status) from exc
         written.append(side)
     return {"mode": mode, "target": target,
             "verifiedFiles": {side.name: len(expected[side.name]) for side in sides},
