@@ -12,9 +12,6 @@ using static CaseFixture;
 /// </summary>
 internal static class OrderCases
 {
-    // 存档头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8，之后是经营日。
-    private const int DayOffset = 20;
-
     public static FixedCase[] Run() =>
     [
         DeliverFromBoard(), DeliverFromBag(), Short(), LockedCells(), Repeat(), ClaimEarly(), Advance(), LastDay(),
@@ -189,6 +186,7 @@ internal static class OrderCases
         script.Do(MergeCommand.DeliverOrder(103));
         var rules = script.Game.Rules;
         var saved = script.Game.SaveState();
+        var savedState = script.Game.State;
         var restored = MergeGame.Restore(rules, saved);
         script.Note($"same digest {restored.ComputeStateDigest(1) == script.Game.ComputeStateDigest(1)}");
         restored.Submit(MergeCommand.DeliverOrder(101), 2, 1002);
@@ -203,18 +201,14 @@ internal static class OrderCases
         script.Note($"continues the same {restored.SaveState().SequenceEqual(script.Game.SaveState())}");
         script.Note($"ready save continues the same {ready.SaveState().SequenceEqual(script.Game.SaveState())}");
 
-        // 存档末尾：订单数 4 + 两单是否完成 2 + 可领取 1。
-        string Restore(Index at, byte value)
-        {
-            var bytes = (byte[])saved.Clone();
-            bytes[at] = value;
-            return Restored(rules, bytes);
-        }
-        script.Note("ready without all done " + Restore(^1, 1));
-        script.Note("all done without ready " + Restore(^2, 1));
-        script.Note("order count " + Restore(^7, 3));
-        script.Note("day beyond the table " + Restore(DayOffset, 3));
-        script.Note("orders of another day " + Restore(DayOffset, 2));
+        // 存这份档时第 1 单已完成、第 2 单没有。
+        string Restore(SavedField field, int value, int index = 0) =>
+            Restored(rules, Changed(saved, savedState, field, value, index));
+        script.Note("ready without all done " + Restore(SavedField.DayRewardReady, 1));
+        script.Note("all done without ready " + Restore(SavedField.OrderDone, 1, index: 1));
+        script.Note("order count " + Restore(SavedField.OrderCount, 3));
+        script.Note("day beyond the table " + Restore(SavedField.Day, 3));
+        script.Note("orders of another day " + Restore(SavedField.Day, 2));
         script.Note("truncated " + Restored(rules, saved[..^1]));
         return script.Case("order-roundtrip",
             "None [0E 1N 1N 0E] 100/101/100 depot[] bag[] day1 orders[10] " +

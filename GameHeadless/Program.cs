@@ -39,14 +39,14 @@ try
     var opening = args.Length == 0 || args[0] != "--from-state"
         ? MergeGame.Create(rules, openingTime)
         : MergeGame.Restore(rules, Convert.FromBase64String(File.ReadAllText(args[1]).Trim()));
-    actual = Run(expected?.Input ?? SampleInput(rules, opening), rules) with
+    // 脚本试玩总是从按表开局的状态出发；回放时重新执行报告里记录的指令。
+    var playthrough = expected?.Playthrough is { } played
+        ? OrderPlaythrough.Run(rules, played.Seed, played.OpeningTime, played.InitialState, played.Operations)
+        : OrderPlaythrough.Play(rules, openingTime);
+    actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(), .. OrderCases.Run()],
-        ConfigurationCases = ConfigurationCases.Run(LoadTable),
-        // 脚本试玩总是从按表开局的状态出发；回放时重新执行报告里记录的指令。
-        Playthrough = expected?.Playthrough is { } played
-            ? OrderPlaythrough.Run(rules, played.Seed, played.OpeningTime, played.InitialState, played.Operations)
-            : OrderPlaythrough.Play(rules, openingTime)
+        ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
 catch (MergeRulesException error)
@@ -183,7 +183,7 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 static ReplayOperation Operation(long sequence, long time, MergeCommand command) =>
     new(sequence, time, command.Kind, command.A, command.B, command.C);
 
-static ReplayReport Run(ReplayInput input, MergeRules rules)
+static ReplayReport Run(ReplayInput input, MergeRules rules, PlaythroughReport playthrough)
 {
     var game = MergeGame.Restore(rules, Convert.FromBase64String(input.InitialState));
     var initial = Snapshot(game, 0);
@@ -206,7 +206,7 @@ static ReplayReport Run(ReplayInput input, MergeRules rules)
         game.State.Cells.Count(piece => piece == 0));
     var version = new ReplayVersion(game.PlayVersion, MergeGame.RuleVersion, rules.ConfigurationVersion,
         MergeGame.CommandVersion);
-    return new ReplayReport(version, input, initial, steps, metrics, [], [], null!);
+    return new ReplayReport(version, input, initial, steps, metrics, [], [], playthrough);
 }
 
 static ReplayState Snapshot(MergeGame game, long sequence)
