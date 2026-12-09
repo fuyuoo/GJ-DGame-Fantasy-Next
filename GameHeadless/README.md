@@ -1,6 +1,6 @@
 # 二合玩法 Headless 验证
 
-使用 .NET 10 SDK，从仓库根目录执行。摘要写入标准错误流，JSON 写入标准输出流。
+使用 .NET 10 SDK，从仓库根目录执行。摘要写入标准错误流，JSON 写入标准输出流。`dotnet run` 不加 `--nologo`，它会被当作程序参数（退出码 2）。
 
 ```powershell
 dotnet build GameHeadless --nologo
