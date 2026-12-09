@@ -87,7 +87,7 @@ static (int Source, int Target)? FirstMerge(MergeRules rules, IMergeQuery state,
 }
 
 static int FirstManualEmitter(MergeRules rules, IMergeQuery state) => Enumerable.Range(0, state.Cells.Count)
-    .FirstOrDefault(cell => state.States[cell] == CellState.Normal && rules.Pieces[state.Cells[cell]].IsManualEmitter, -1);
+    .FirstOrDefault(cell => state.States[cell] == CellState.Normal && rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual, -1);
 
 // 第一对合成提交两次（第二次源格已空），再合成此时棋盘上的下一对，然后把合成结果拖回空格但时间倒退。
 // 序号 4 留给服务端权威验收的「时间超前」用例：那条只由服务端宿主拒绝，不进共享规则。

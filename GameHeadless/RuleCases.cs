@@ -265,7 +265,7 @@ internal static class RuleCases
     private static MergeRules Rules(int width, string cells, Dictionary<int, RewardEntry[]>? rewards = null)
     {
         var initial = InitialCells(width, cells, rewards);
-        MergePiece Piece(int id, int chain, int level, int result) => new(id: id, kind: PieceKind.Product, subType: 0,
+        MergePiece Piece(int id, int chain, int level, int result) => new(id: id, kind: PieceKind.Product, resourceType: null,
             level: level, chainId: chain, mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0,
             disposal: PieceDisposal.Delete, sellPrice: 0, afterMergeDrops: [], emitter: null);
         return MergeRules.FromTables(new MergeRuleSources

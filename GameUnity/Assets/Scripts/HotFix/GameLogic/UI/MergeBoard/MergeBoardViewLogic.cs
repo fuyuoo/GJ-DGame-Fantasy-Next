@@ -162,7 +162,7 @@ namespace GameLogic
                 bool emitterBadge = false;
                 if (m_shown.ShowsLogic(now, cell) && states[cell] == CellState.Normal)
                 {
-                    emitterBadge = rules.Pieces[pieces[cell]].IsManualEmitter;
+                    emitterBadge = rules.Pieces[pieces[cell]].Emitter?.Mode == EmitMode.Manual;
                     m_chargeEnds[cell] = chargeEnd;
                     data.Charges[cell] = ChargeLeft(cell);
                 }
@@ -308,7 +308,7 @@ namespace GameLogic
             if (cell == m_shown.Selected && m_shown.States[cell] == CellState.Normal)
             {
                 var piece = m_session.Rules.Pieces[m_shown.Pieces[cell]];
-                if (piece.IsManualEmitter)
+                if (piece.Emitter?.Mode == EmitMode.Manual)
                     Submit(MergeCommand.TapEmitter(cell), cell);
                 else if (piece.Kind == PieceKind.Resource)
                     Submit(MergeCommand.CollectResource(cell), cell);

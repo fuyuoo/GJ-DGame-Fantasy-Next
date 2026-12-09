@@ -21,6 +21,13 @@ namespace DGame.SharedGameplay
         Delete = 2
     }
 
+    /// <summary>发射器的发射方式，与棋子表 <c>EmitMode</c>（Luban 枚举 MergeEmitMode）同值。</summary>
+    public enum EmitMode
+    {
+        /// <summary>点击扣体力产出。</summary>
+        Manual = 1
+    }
+
     public enum RewardType
     {
         Stamina = 1,
@@ -142,9 +149,11 @@ namespace DGame.SharedGameplay
         }
     }
 
-    /// <summary>棋子表一行里只对发射器有效的字段：掉落袋、层数与充能。</summary>
+    /// <summary>棋子表一行里只对发射器有效的字段：发射方式、掉落袋、层数与充能。</summary>
     public sealed class MergeEmitterRule
     {
+        /// <summary>null 为没填；发射器必填，非发射器不能填（规则校验报错）。</summary>
+        public EmitMode? Mode { get; }
         public IReadOnlyList<PieceCount> DropBag { get; }
         public int UsesPerLayer { get; }
         public int Layers { get; }
@@ -153,9 +162,10 @@ namespace DGame.SharedGameplay
         /// <summary>0 为耗尽后保留。</summary>
         public int DepletedPieceId { get; }
 
-        public MergeEmitterRule(IReadOnlyList<PieceCount> dropBag, int usesPerLayer, int layers, int chargeSeconds,
-            int skipChargeFactor, int depletedPieceId)
+        public MergeEmitterRule(EmitMode? mode, IReadOnlyList<PieceCount> dropBag, int usesPerLayer, int layers,
+            int chargeSeconds, int skipChargeFactor, int depletedPieceId)
         {
+            Mode = mode;
             DropBag = dropBag;
             UsesPerLayer = usesPerLayer;
             Layers = layers;
@@ -165,16 +175,13 @@ namespace DGame.SharedGameplay
         }
     }
 
-    /// <summary>棋子表的一行。资源收取值只对资源棋子有效。</summary>
+    /// <summary>棋子表的一行。资源类型、资源收取值只对资源棋子有效。</summary>
     public sealed class MergePiece
     {
         public int Id { get; }
         public PieceKind Kind { get; }
-        /// <summary>
-        /// 发射器 1 为手动；资源棋子为 <see cref="RewardType"/> 的体力、金币或钻石。
-        /// 只供规则校验、配置指纹和宿主装配读取，读方用 <see cref="IsManualEmitter"/>、<see cref="ResourceType"/>。
-        /// </summary>
-        public int SubType { get; }
+        /// <summary>资源棋子收取时增加的资源：体力、金币或钻石；非资源棋子为 null。</summary>
+        public RewardType? ResourceType { get; }
         public int Level { get; }
         public int ChainId { get; }
         /// <summary>0 为链顶。</summary>
@@ -184,20 +191,16 @@ namespace DGame.SharedGameplay
         public PieceDisposal Disposal { get; }
         public int SellPrice { get; }
         public IReadOnlyList<PieceDrop> AfterMergeDrops { get; }
-        /// <summary>非发射器为 null。</summary>
+        /// <summary>非发射器为 null；发射方式见 <see cref="MergeEmitterRule.Mode"/>。</summary>
         public MergeEmitterRule Emitter { get; }
-        /// <summary>发射器且发射方式为手动：点击扣体力产出。</summary>
-        public bool IsManualEmitter => Kind == PieceKind.Emitter && SubType == MergeGame.ManualEmitter;
-        /// <summary>资源棋子收取时增加的资源，按子类型换算。</summary>
-        public RewardType ResourceType => (RewardType)SubType;
 
-        public MergePiece(int id, PieceKind kind, int subType, int level, int chainId, int mergeResultId,
+        public MergePiece(int id, PieceKind kind, RewardType? resourceType, int level, int chainId, int mergeResultId,
             int resourceValue, int bubbleReleasePrice, PieceDisposal disposal, int sellPrice,
             IReadOnlyList<PieceDrop> afterMergeDrops, MergeEmitterRule emitter)
         {
             Id = id;
             Kind = kind;
-            SubType = subType;
+            ResourceType = resourceType;
             Level = level;
             ChainId = chainId;
             MergeResultId = mergeResultId;
@@ -216,20 +219,27 @@ namespace DGame.SharedGameplay
         public CellState State { get; }
         public bool CanMove { get; }
         public bool CanMerge { get; }
-        public bool CanTap { get; }
+        /// <summary>可激活：点击发射、跳过充能、收取资源。</summary>
+        public bool CanActivate { get; }
+        /// <summary>可处置：出售、删除。</summary>
+        public bool CanDispose { get; }
+        /// <summary>可入包。</summary>
+        public bool CanStore { get; }
         public bool CanDrag { get; }
         public bool CanTarget { get; }
         public bool CanSubmitOrder { get; }
         /// <summary>解开或转化后的状态，null 为不转化。</summary>
         public CellState? NextState { get; }
 
-        public MergeCellStateRule(CellState state, bool canMove, bool canMerge, bool canTap, bool canDrag,
-            bool canTarget, bool canSubmitOrder, CellState? nextState)
+        public MergeCellStateRule(CellState state, bool canMove, bool canMerge, bool canActivate, bool canDispose,
+            bool canStore, bool canDrag, bool canTarget, bool canSubmitOrder, CellState? nextState)
         {
             State = state;
             CanMove = canMove;
             CanMerge = canMerge;
-            CanTap = canTap;
+            CanActivate = canActivate;
+            CanDispose = canDispose;
+            CanStore = canStore;
             CanDrag = canDrag;
             CanTarget = canTarget;
             CanSubmitOrder = canSubmitOrder;
@@ -367,6 +377,8 @@ namespace DGame.SharedGameplay
         public const string BackpackExpandTable = "TbMergeBackpackExpandConfig";
         public const string OrderTable = "TbMergeOrderConfig";
         public const string DayRewardTable = "TbMergeDayRewardConfig";
+        /// <summary>棋子表里发射方式的列名，对应 <see cref="MergeEmitterRule.Mode"/>。</summary>
+        private const string EmitModeField = "EmitMode";
 
         public string InitialStateId { get; }
         public int Width { get; }
@@ -495,6 +507,17 @@ namespace DGame.SharedGameplay
                     RequirePiece(entry.PieceId, false, PieceTable, $"{row}{nameof(emitter.DropBag)}[{i}]");
                     Require(entry.Count > 0, PieceTable, $"{row}{nameof(emitter.DropBag)}[{i}].{nameof(entry.Count)}");
                 }
+                // 发射方式只对发射器有效：发射器必填，其余不能填。
+                if (piece.Kind == PieceKind.Emitter)
+                    Require(emitter?.Mode != null, PieceTable, row + EmitModeField);
+                else if (emitter?.Mode is EmitMode mode)
+                    Add(MergeRuleProblemKind.BadReference, PieceTable, $"{row}{EmitModeField}={mode}");
+                // 资源类型只对资源棋子有效：资源棋子必填体力、金币或钻石，其余不能填。
+                if (piece.Kind == PieceKind.Resource)
+                    Require(piece.ResourceType != null, PieceTable, row + nameof(piece.ResourceType));
+                if (piece.ResourceType is RewardType resource &&
+                    (piece.Kind != PieceKind.Resource || resource is not (RewardType.Stamina or RewardType.Gold or RewardType.Diamond)))
+                    Add(MergeRuleProblemKind.BadReference, PieceTable, $"{row}{nameof(piece.ResourceType)}={resource}");
                 if (piece.Kind == PieceKind.Emitter)
                 {
                     Require(emitter?.DropBag?.Count > 0, PieceTable, row + nameof(emitter.DropBag));
@@ -505,8 +528,6 @@ namespace DGame.SharedGameplay
                 else if (piece.Kind == PieceKind.Resource)
                 {
                     Require(piece.ResourceValue > 0, PieceTable, row + nameof(piece.ResourceValue));
-                    if (piece.SubType < (int)RewardType.Stamina || piece.SubType > (int)RewardType.Diamond)
-                        Add(MergeRuleProblemKind.BadReference, PieceTable, $"{row}{nameof(piece.SubType)}={piece.SubType}");
                 }
             }
 
@@ -651,12 +672,13 @@ namespace DGame.SharedGameplay
             WriteList(settings.BubbleReleasePrices);
             WriteList(settings.SkipChargePrices);
             // 非发射器按全 0、空掉落袋写入，指纹与发射器字段成组前相同。
-            var noEmitter = new MergeEmitterRule(dropBag: Array.Empty<PieceCount>(), usesPerLayer: 0, layers: 0,
-                chargeSeconds: 0, skipChargeFactor: 0, depletedPieceId: 0);
+            var noEmitter = new MergeEmitterRule(mode: null, dropBag: Array.Empty<PieceCount>(), usesPerLayer: 0,
+                layers: 0, chargeSeconds: 0, skipChargeFactor: 0, depletedPieceId: 0);
             foreach (var piece in orderedPieces)
             {
                 var emitter = piece.Emitter ?? noEmitter;
-                WriteAll(piece.Id, (int)piece.Kind, piece.SubType, piece.Level, piece.ChainId, piece.MergeResultId,
+                WriteAll(piece.Id, (int)piece.Kind, (int)(emitter.Mode ?? 0), (int)(piece.ResourceType ?? 0), piece.Level,
+                    piece.ChainId, piece.MergeResultId,
                     piece.ResourceValue, piece.BubbleReleasePrice, (int)piece.Disposal, piece.SellPrice,
                     emitter.UsesPerLayer, emitter.Layers, emitter.ChargeSeconds, emitter.SkipChargeFactor,
                     emitter.DepletedPieceId, piece.AfterMergeDrops.Count, emitter.DropBag.Count);
@@ -668,7 +690,8 @@ namespace DGame.SharedGameplay
             foreach (var rule in orderedStates)
             {
                 WriteAll((int)rule.State, (int)(rule.NextState ?? 0));
-                foreach (bool allowed in new[] { rule.CanMove, rule.CanMerge, rule.CanTap, rule.CanDrag, rule.CanTarget, rule.CanSubmitOrder })
+                foreach (bool allowed in new[] { rule.CanMove, rule.CanMerge, rule.CanActivate, rule.CanDispose, rule.CanStore,
+                             rule.CanDrag, rule.CanTarget, rule.CanSubmitOrder })
                     writer.Write(allowed);
             }
             void WriteRewards(IReadOnlyList<RewardEntry> rewards)

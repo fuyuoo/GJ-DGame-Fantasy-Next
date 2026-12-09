@@ -21,15 +21,16 @@
     特殊物品、其余自动发射器 809–810、一次性发射器、策略工具）不导入。
   - 合成结果取 MergeGroup 首项；结果未导入时置空，该棋子暂为链顶（808、1204）。
   - 处置方式：SellPrice >0 出售并保留售价，=0 删除，-1 或空 不可处置。
-  - 子类型：手动发射器 1；资源棋子 1 体力 / 2 金币 / 3 钻石；其余填 0。
+  - 发射方式：发射器填“手动”，其余留空。资源类型：资源棋子按 ItemType2 填体力 / 金币 / 钻石，其余留空。
   - 资源收取值只取资源棋子的 ItemValue 数量；气泡释放价取 Cost。
   - 合成后掉落取 AfterMergeDrop，`[0, 权重]` 补成 `0,权重,0`；掉落袋取 DropItemPoint（DropItem 不用）。
   - 掉落袋、每层次数、层数、充能秒数、跳过系数、耗尽物只取发射器行（403 等前置物上的同名数据不导入）。
   - 名称与说明：文本 ID = 50000000 + 来源 ItemTipsTitle / ItemTipsDescription；中文取 LanguageCN，
     缺失取 Language，英文取 LanguageEN。
   - 图标：来源 ResourceId 在 ItemResource 中的资源名，即本工程 UIRaw/Atlas/MergePiece 下的资源地址。
-- 格子状态表（来源 ItemStatus）：导入 7 行的移动、合成、点击、拖拽、作为目标开关和下一状态；
-  普通格的交付订单开关修正为可交付；CanMatchOrder、CanUnlockMask_Level 不导入。
+- 格子状态表（来源 ItemStatus）：导入 7 行的移动、合成、拖拽、作为目标开关和下一状态；
+  普通格的交付订单开关修正为可交付；可激活、可处置、可入包三列只有普通格为 true（来源 CanTap 沿用“可选中”
+  的含义，7 行全为 true，不导入）；CanMatchOrder、CanUnlockMask_Level 不导入。
 - 初始棋盘表（来源 FirstBoard）：63 格全部导入；解锁天数只保留经营日遮罩格；奖励 `[ID, 图标, 数量, _]`
   的 ID 1/2/3 映射为体力/金币/钻石，4（经验）不导入，其余 ID 视为棋子；奖励图标取第 2 项在
   ItemResource 中的资源名（只导客户端，奖励遮罩格逐格显示）。
@@ -57,6 +58,8 @@ STATES = {1: "空格", 2: "普通格", 3: "气泡格", 4: "半遮罩格", 5: "�
 RESOURCES = {1: "体力", 2: "金币", 3: "钻石"}
 DAY_MASK, NORMAL = 5, 2
 MANUAL_EMITTER = (2, 1)
+# 来源手动发射器 (ItemType1, ItemType2) 在本工程 MergeEmitMode 枚举里的别名。
+MANUAL_EMIT_MODE = "手动"
 # 来源是自动发射器的珠宝盒 4–8 级：按普通产品导入。
 PLAIN_JEWELRY_BOXES = range(804, 809)
 # 日奖励里过滤掉的四类，键为 (ItemType1, ItemType2)；整类过滤写 (ItemType1, None)。
@@ -228,7 +231,7 @@ def main(source):
         texts = [TEXT_ID_BASE + item[key] for key in ("ItemTipsTitle", "ItemTipsDescription")]
         piece_rows.append([
             piece_id, KINDS[1 if piece_id in PLAIN_JEWELRY_BOXES else kind],
-            item["ItemType2"] if emitter or resource else 0, item["ItemLevel"],
+            MANUAL_EMIT_MODE if emitter else None, RESOURCES[item["ItemType2"]] if resource else None, item["ItemLevel"],
             item["ItemTypeID"], result or None, item["ItemValue"][0][1] if resource else 0, item["Cost"],
             "出售" if price > 0 else "删除" if price == 0 else "不可处置", max(price, 0),
             ";".join(",".join(map(str, drop)) for drop in drops) or None,
@@ -242,7 +245,7 @@ def main(source):
     text_rows = sorted(set(text_rows))
 
     statuses = load("ItemStatus", read_status)
-    state_rows = [[STATES[row["ID"]], row["CanMove"], row["CanMerge"], row["CanTap"], row["CanDrag"],
+    state_rows = [[STATES[row["ID"]], row["CanMove"], row["CanMerge"], *[row["ID"] == NORMAL] * 3, row["CanDrag"],
                    row["CanTarget"], row["CanSubmitOrder"] or row["ID"] == NORMAL,
                    STATES[row["NextStatus"]] if row["NextStatus"] else None] for row in statuses]
 
@@ -312,7 +315,8 @@ def main(source):
         "棋子表": write("棋子配置表.xlsx", "棋子配置表", [
             ("Id", "int", None, "棋子 ID"),
             ("Kind", "MergePieceKind", None, "类型"),
-            ("SubType", "int", None, "子类型：手动发射器 1；资源棋子 1 体力 / 2 金币 / 3 钻石；其余 0"),
+            ("EmitMode", "MergeEmitMode?", None, "发射方式：发射器必填，其余留空"),
+            ("ResourceType", "MergeRewardType?", None, "资源类型：资源棋子必填体力、金币或钻石，其余留空"),
             ("Level", "int#range=[1,]", None, "等级"),
             ("ChainId", "int#range=[1,]", None, "链 ID"),
             ("MergeResultId", piece, None, "两个本棋子合成的结果，空为链顶"),
@@ -337,7 +341,9 @@ def main(source):
             ("State", "MergeCellState", None, "格子状态"),
             ("CanMove", "bool", None, "其中的棋子可被移动或交换"),
             ("CanMerge", "bool", None, "可参与合成"),
-            ("CanTap", "bool", None, "可点击"),
+            ("CanActivate", "bool", None, "可激活：点击发射、跳过充能、收取资源"),
+            ("CanDispose", "bool", None, "可处置：出售、删除"),
+            ("CanStore", "bool", None, "可入包"),
             ("CanDrag", "bool", None, "可拖起"),
             ("CanTarget", "bool", None, "可作为拖拽目标"),
             ("CanSubmitOrder", "bool", None, "其中的棋子可交付订单"),

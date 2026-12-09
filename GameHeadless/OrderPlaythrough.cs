@@ -137,7 +137,7 @@ internal static class OrderPlaythrough
                 return MergeCommand.CollectResource(cell);
         }
 
-        var emitters = normal.Where(cell => rules.Pieces[state.Cells[cell]].IsManualEmitter &&
+        var emitters = normal.Where(cell => rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual &&
             state.ChargeEndTime(cell) == 0).ToArray();
         if (emitters.Length == 0 || state.Stamina < rules.Settings.EmitterStaminaCost)
             return null;

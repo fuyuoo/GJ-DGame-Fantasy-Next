@@ -78,8 +78,6 @@ namespace DGame.SharedGameplay
         public const long MaxSequence = long.MaxValue - 1;
         /// <summary>一次同步请求最多带的指令数。同步协议的技术约束：客户端按它分批，服务端按它校验。</summary>
         public const int MaxCommandsPerBatch = 64;
-        /// <summary>棋子表里手动发射器的子类型。</summary>
-        public const int ManualEmitter = 1;
 
         private MergeState _state;
 
@@ -492,7 +490,7 @@ namespace DGame.SharedGameplay
             piece = null;
             if ((uint)cell >= (uint)state.Pieces.Length)
                 return MergeRejection.CellOutOfBounds;
-            if (state.States[cell] != CellState.Normal || !Rules.CellStates[CellState.Normal].CanTap)
+            if (state.States[cell] != CellState.Normal || !Rules.CellStates[CellState.Normal].CanActivate)
                 return MergeRejection.CellLocked;
 
             piece = Rules.Pieces[state.Pieces[cell]];
@@ -504,7 +502,7 @@ namespace DGame.SharedGameplay
             var rejection = FindPiece(state, cell, out piece);
             if (rejection != MergeRejection.None)
                 return rejection;
-            return piece.IsManualEmitter
+            return piece.Emitter?.Mode == EmitMode.Manual
                 ? MergeRejection.None
                 : MergeRejection.NotEmitter;
         }
@@ -692,7 +690,7 @@ namespace DGame.SharedGameplay
 
             state.Put(cell, 0, CellState.Empty);
             events.Add(new MergeEvent(MergeEventKind.PieceCollected, cell, -1, piece.Id, 0));
-            GainResource(state, piece.ResourceType, piece.ResourceValue, cell, events);
+            GainResource(state, piece.ResourceType.Value, piece.ResourceValue, cell, events);
             return MergeRejection.None;
         }
 

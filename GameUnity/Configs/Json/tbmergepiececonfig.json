@@ -2,7 +2,7 @@
   {
     "Id": 12,
     "Kind": 4,
-    "SubType": 3,
+    "ResourceType": 3,
     "Level": 1,
     "ChainId": 2,
     "MergeResultId": 13,
@@ -24,7 +24,7 @@
   {
     "Id": 13,
     "Kind": 4,
-    "SubType": 3,
+    "ResourceType": 3,
     "Level": 2,
     "ChainId": 2,
     "MergeResultId": 14,
@@ -46,7 +46,7 @@
   {
     "Id": 14,
     "Kind": 4,
-    "SubType": 3,
+    "ResourceType": 3,
     "Level": 3,
     "ChainId": 2,
     "MergeResultId": 15,
@@ -68,7 +68,7 @@
   {
     "Id": 15,
     "Kind": 4,
-    "SubType": 3,
+    "ResourceType": 3,
     "Level": 4,
     "ChainId": 2,
     "MergeResultId": 16,
@@ -90,7 +90,7 @@
   {
     "Id": 16,
     "Kind": 4,
-    "SubType": 3,
+    "ResourceType": 3,
     "Level": 5,
     "ChainId": 2,
     "MergeResultId": 0,
@@ -112,7 +112,7 @@
   {
     "Id": 21,
     "Kind": 4,
-    "SubType": 1,
+    "ResourceType": 1,
     "Level": 1,
     "ChainId": 3,
     "MergeResultId": 22,
@@ -134,7 +134,7 @@
   {
     "Id": 22,
     "Kind": 4,
-    "SubType": 1,
+    "ResourceType": 1,
     "Level": 2,
     "ChainId": 3,
     "MergeResultId": 23,
@@ -156,7 +156,7 @@
   {
     "Id": 23,
     "Kind": 4,
-    "SubType": 1,
+    "ResourceType": 1,
     "Level": 3,
     "ChainId": 3,
     "MergeResultId": 24,
@@ -178,7 +178,7 @@
   {
     "Id": 24,
     "Kind": 4,
-    "SubType": 1,
+    "ResourceType": 1,
     "Level": 4,
     "ChainId": 3,
     "MergeResultId": 25,
@@ -200,7 +200,7 @@
   {
     "Id": 25,
     "Kind": 4,
-    "SubType": 1,
+    "ResourceType": 1,
     "Level": 5,
     "ChainId": 3,
     "MergeResultId": 0,
@@ -222,7 +222,7 @@
   {
     "Id": 32,
     "Kind": 4,
-    "SubType": 2,
+    "ResourceType": 2,
     "Level": 1,
     "ChainId": 4,
     "MergeResultId": 33,
@@ -244,7 +244,7 @@
   {
     "Id": 33,
     "Kind": 4,
-    "SubType": 2,
+    "ResourceType": 2,
     "Level": 2,
     "ChainId": 4,
     "MergeResultId": 34,
@@ -266,7 +266,7 @@
   {
     "Id": 34,
     "Kind": 4,
-    "SubType": 2,
+    "ResourceType": 2,
     "Level": 3,
     "ChainId": 4,
     "MergeResultId": 35,
@@ -288,7 +288,7 @@
   {
     "Id": 35,
     "Kind": 4,
-    "SubType": 2,
+    "ResourceType": 2,
     "Level": 4,
     "ChainId": 4,
     "MergeResultId": 36,
@@ -310,7 +310,7 @@
   {
     "Id": 36,
     "Kind": 4,
-    "SubType": 2,
+    "ResourceType": 2,
     "Level": 5,
     "ChainId": 4,
     "MergeResultId": 0,
@@ -332,7 +332,6 @@
   {
     "Id": 101,
     "Kind": 3,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 5,
     "MergeResultId": 102,
@@ -354,7 +353,6 @@
   {
     "Id": 102,
     "Kind": 3,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 5,
     "MergeResultId": 103,
@@ -376,7 +374,6 @@
   {
     "Id": 103,
     "Kind": 3,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 5,
     "MergeResultId": 104,
@@ -398,7 +395,6 @@
   {
     "Id": 104,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 5,
     "MergeResultId": 105,
@@ -420,7 +416,6 @@
   {
     "Id": 105,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 5,
     "MergeResultId": 106,
@@ -442,7 +437,6 @@
   {
     "Id": 106,
     "Kind": 1,
-    "SubType": 0,
     "Level": 6,
     "ChainId": 5,
     "MergeResultId": 107,
@@ -480,7 +474,6 @@
   {
     "Id": 107,
     "Kind": 1,
-    "SubType": 0,
     "Level": 7,
     "ChainId": 5,
     "MergeResultId": 108,
@@ -518,7 +511,6 @@
   {
     "Id": 108,
     "Kind": 1,
-    "SubType": 0,
     "Level": 8,
     "ChainId": 5,
     "MergeResultId": 109,
@@ -556,7 +548,6 @@
   {
     "Id": 109,
     "Kind": 1,
-    "SubType": 0,
     "Level": 9,
     "ChainId": 5,
     "MergeResultId": 0,
@@ -578,7 +569,6 @@
   {
     "Id": 201,
     "Kind": 3,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 6,
     "MergeResultId": 202,
@@ -600,7 +590,6 @@
   {
     "Id": 202,
     "Kind": 3,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 6,
     "MergeResultId": 203,
@@ -622,7 +611,6 @@
   {
     "Id": 203,
     "Kind": 3,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 6,
     "MergeResultId": 204,
@@ -644,7 +632,7 @@
   {
     "Id": 204,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 4,
     "ChainId": 6,
     "MergeResultId": 205,
@@ -675,7 +663,7 @@
   {
     "Id": 205,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 5,
     "ChainId": 6,
     "MergeResultId": 206,
@@ -710,7 +698,7 @@
   {
     "Id": 206,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 6,
     "ChainId": 6,
     "MergeResultId": 207,
@@ -745,7 +733,7 @@
   {
     "Id": 207,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 7,
     "ChainId": 6,
     "MergeResultId": 208,
@@ -788,7 +776,7 @@
   {
     "Id": 208,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 8,
     "ChainId": 6,
     "MergeResultId": 209,
@@ -835,7 +823,7 @@
   {
     "Id": 209,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 9,
     "ChainId": 6,
     "MergeResultId": 0,
@@ -882,7 +870,6 @@
   {
     "Id": 301,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 7,
     "MergeResultId": 302,
@@ -904,7 +891,6 @@
   {
     "Id": 302,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 7,
     "MergeResultId": 303,
@@ -926,7 +912,6 @@
   {
     "Id": 303,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 7,
     "MergeResultId": 304,
@@ -948,7 +933,6 @@
   {
     "Id": 304,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 7,
     "MergeResultId": 305,
@@ -970,7 +954,6 @@
   {
     "Id": 305,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 7,
     "MergeResultId": 306,
@@ -992,7 +975,6 @@
   {
     "Id": 306,
     "Kind": 1,
-    "SubType": 0,
     "Level": 6,
     "ChainId": 7,
     "MergeResultId": 307,
@@ -1014,7 +996,6 @@
   {
     "Id": 307,
     "Kind": 1,
-    "SubType": 0,
     "Level": 7,
     "ChainId": 7,
     "MergeResultId": 308,
@@ -1036,7 +1017,6 @@
   {
     "Id": 308,
     "Kind": 1,
-    "SubType": 0,
     "Level": 8,
     "ChainId": 7,
     "MergeResultId": 309,
@@ -1074,7 +1054,6 @@
   {
     "Id": 309,
     "Kind": 1,
-    "SubType": 0,
     "Level": 9,
     "ChainId": 7,
     "MergeResultId": 310,
@@ -1112,7 +1091,6 @@
   {
     "Id": 310,
     "Kind": 1,
-    "SubType": 0,
     "Level": 10,
     "ChainId": 7,
     "MergeResultId": 311,
@@ -1150,7 +1128,6 @@
   {
     "Id": 311,
     "Kind": 1,
-    "SubType": 0,
     "Level": 11,
     "ChainId": 7,
     "MergeResultId": 312,
@@ -1188,7 +1165,6 @@
   {
     "Id": 312,
     "Kind": 1,
-    "SubType": 0,
     "Level": 12,
     "ChainId": 7,
     "MergeResultId": 313,
@@ -1226,7 +1202,6 @@
   {
     "Id": 313,
     "Kind": 1,
-    "SubType": 0,
     "Level": 13,
     "ChainId": 7,
     "MergeResultId": 314,
@@ -1264,7 +1239,6 @@
   {
     "Id": 314,
     "Kind": 1,
-    "SubType": 0,
     "Level": 14,
     "ChainId": 7,
     "MergeResultId": 315,
@@ -1302,7 +1276,6 @@
   {
     "Id": 315,
     "Kind": 1,
-    "SubType": 0,
     "Level": 15,
     "ChainId": 7,
     "MergeResultId": 0,
@@ -1324,7 +1297,6 @@
   {
     "Id": 401,
     "Kind": 3,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 8,
     "MergeResultId": 402,
@@ -1346,7 +1318,6 @@
   {
     "Id": 402,
     "Kind": 3,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 8,
     "MergeResultId": 403,
@@ -1368,7 +1339,6 @@
   {
     "Id": 403,
     "Kind": 3,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 8,
     "MergeResultId": 404,
@@ -1390,7 +1360,7 @@
   {
     "Id": 404,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 4,
     "ChainId": 8,
     "MergeResultId": 405,
@@ -1421,7 +1391,7 @@
   {
     "Id": 405,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 5,
     "ChainId": 8,
     "MergeResultId": 406,
@@ -1460,7 +1430,7 @@
   {
     "Id": 406,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 6,
     "ChainId": 8,
     "MergeResultId": 407,
@@ -1503,7 +1473,7 @@
   {
     "Id": 407,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 7,
     "ChainId": 8,
     "MergeResultId": 408,
@@ -1546,7 +1516,7 @@
   {
     "Id": 408,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 8,
     "ChainId": 8,
     "MergeResultId": 409,
@@ -1593,7 +1563,7 @@
   {
     "Id": 409,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 9,
     "ChainId": 8,
     "MergeResultId": 0,
@@ -1644,7 +1614,6 @@
   {
     "Id": 501,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 9,
     "MergeResultId": 502,
@@ -1666,7 +1635,6 @@
   {
     "Id": 502,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 9,
     "MergeResultId": 503,
@@ -1688,7 +1656,6 @@
   {
     "Id": 503,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 9,
     "MergeResultId": 504,
@@ -1710,7 +1677,6 @@
   {
     "Id": 504,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 9,
     "MergeResultId": 505,
@@ -1732,7 +1698,6 @@
   {
     "Id": 505,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 9,
     "MergeResultId": 506,
@@ -1754,7 +1719,6 @@
   {
     "Id": 506,
     "Kind": 1,
-    "SubType": 0,
     "Level": 6,
     "ChainId": 9,
     "MergeResultId": 507,
@@ -1776,7 +1740,6 @@
   {
     "Id": 507,
     "Kind": 1,
-    "SubType": 0,
     "Level": 7,
     "ChainId": 9,
     "MergeResultId": 508,
@@ -1814,7 +1777,6 @@
   {
     "Id": 508,
     "Kind": 1,
-    "SubType": 0,
     "Level": 8,
     "ChainId": 9,
     "MergeResultId": 509,
@@ -1852,7 +1814,6 @@
   {
     "Id": 509,
     "Kind": 1,
-    "SubType": 0,
     "Level": 9,
     "ChainId": 9,
     "MergeResultId": 510,
@@ -1890,7 +1851,6 @@
   {
     "Id": 510,
     "Kind": 1,
-    "SubType": 0,
     "Level": 10,
     "ChainId": 9,
     "MergeResultId": 511,
@@ -1928,7 +1888,6 @@
   {
     "Id": 511,
     "Kind": 1,
-    "SubType": 0,
     "Level": 11,
     "ChainId": 9,
     "MergeResultId": 512,
@@ -1966,7 +1925,6 @@
   {
     "Id": 512,
     "Kind": 1,
-    "SubType": 0,
     "Level": 12,
     "ChainId": 9,
     "MergeResultId": 513,
@@ -2004,7 +1962,6 @@
   {
     "Id": 513,
     "Kind": 1,
-    "SubType": 0,
     "Level": 13,
     "ChainId": 9,
     "MergeResultId": 514,
@@ -2042,7 +1999,6 @@
   {
     "Id": 514,
     "Kind": 1,
-    "SubType": 0,
     "Level": 14,
     "ChainId": 9,
     "MergeResultId": 0,
@@ -2064,7 +2020,6 @@
   {
     "Id": 601,
     "Kind": 3,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 10,
     "MergeResultId": 602,
@@ -2086,7 +2041,6 @@
   {
     "Id": 602,
     "Kind": 3,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 10,
     "MergeResultId": 603,
@@ -2108,7 +2062,6 @@
   {
     "Id": 603,
     "Kind": 3,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 10,
     "MergeResultId": 604,
@@ -2130,7 +2083,7 @@
   {
     "Id": 604,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 4,
     "ChainId": 10,
     "MergeResultId": 605,
@@ -2169,7 +2122,7 @@
   {
     "Id": 605,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 5,
     "ChainId": 10,
     "MergeResultId": 606,
@@ -2208,7 +2161,7 @@
   {
     "Id": 606,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 6,
     "ChainId": 10,
     "MergeResultId": 607,
@@ -2255,7 +2208,7 @@
   {
     "Id": 607,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 7,
     "ChainId": 10,
     "MergeResultId": 608,
@@ -2302,7 +2255,7 @@
   {
     "Id": 608,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 8,
     "ChainId": 10,
     "MergeResultId": 609,
@@ -2349,7 +2302,7 @@
   {
     "Id": 609,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 9,
     "ChainId": 10,
     "MergeResultId": 0,
@@ -2408,7 +2361,6 @@
   {
     "Id": 701,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 11,
     "MergeResultId": 702,
@@ -2430,7 +2382,6 @@
   {
     "Id": 702,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 11,
     "MergeResultId": 703,
@@ -2452,7 +2403,6 @@
   {
     "Id": 703,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 11,
     "MergeResultId": 704,
@@ -2474,7 +2424,6 @@
   {
     "Id": 704,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 11,
     "MergeResultId": 705,
@@ -2496,7 +2445,6 @@
   {
     "Id": 705,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 11,
     "MergeResultId": 706,
@@ -2534,7 +2482,6 @@
   {
     "Id": 706,
     "Kind": 1,
-    "SubType": 0,
     "Level": 6,
     "ChainId": 11,
     "MergeResultId": 707,
@@ -2572,7 +2519,6 @@
   {
     "Id": 707,
     "Kind": 1,
-    "SubType": 0,
     "Level": 7,
     "ChainId": 11,
     "MergeResultId": 708,
@@ -2610,7 +2556,6 @@
   {
     "Id": 708,
     "Kind": 1,
-    "SubType": 0,
     "Level": 8,
     "ChainId": 11,
     "MergeResultId": 709,
@@ -2648,7 +2593,6 @@
   {
     "Id": 709,
     "Kind": 1,
-    "SubType": 0,
     "Level": 9,
     "ChainId": 11,
     "MergeResultId": 0,
@@ -2670,7 +2614,6 @@
   {
     "Id": 801,
     "Kind": 3,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 12,
     "MergeResultId": 802,
@@ -2692,7 +2635,6 @@
   {
     "Id": 802,
     "Kind": 3,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 12,
     "MergeResultId": 803,
@@ -2714,7 +2656,6 @@
   {
     "Id": 803,
     "Kind": 3,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 12,
     "MergeResultId": 804,
@@ -2736,7 +2677,6 @@
   {
     "Id": 804,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 12,
     "MergeResultId": 805,
@@ -2758,7 +2698,6 @@
   {
     "Id": 805,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 12,
     "MergeResultId": 806,
@@ -2780,7 +2719,6 @@
   {
     "Id": 806,
     "Kind": 1,
-    "SubType": 0,
     "Level": 6,
     "ChainId": 12,
     "MergeResultId": 807,
@@ -2802,7 +2740,6 @@
   {
     "Id": 807,
     "Kind": 1,
-    "SubType": 0,
     "Level": 7,
     "ChainId": 12,
     "MergeResultId": 808,
@@ -2824,7 +2761,6 @@
   {
     "Id": 808,
     "Kind": 1,
-    "SubType": 0,
     "Level": 8,
     "ChainId": 12,
     "MergeResultId": 0,
@@ -2846,7 +2782,6 @@
   {
     "Id": 901,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 13,
     "MergeResultId": 902,
@@ -2868,7 +2803,6 @@
   {
     "Id": 902,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 13,
     "MergeResultId": 903,
@@ -2890,7 +2824,6 @@
   {
     "Id": 903,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 13,
     "MergeResultId": 904,
@@ -2912,7 +2845,6 @@
   {
     "Id": 904,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 13,
     "MergeResultId": 905,
@@ -2934,7 +2866,6 @@
   {
     "Id": 905,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 13,
     "MergeResultId": 0,
@@ -2956,7 +2887,6 @@
   {
     "Id": 1001,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 14,
     "MergeResultId": 1002,
@@ -2978,7 +2908,6 @@
   {
     "Id": 1002,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 14,
     "MergeResultId": 1003,
@@ -3000,7 +2929,6 @@
   {
     "Id": 1003,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 14,
     "MergeResultId": 1004,
@@ -3038,7 +2966,6 @@
   {
     "Id": 1004,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 14,
     "MergeResultId": 1005,
@@ -3076,7 +3003,6 @@
   {
     "Id": 1005,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 14,
     "MergeResultId": 0,
@@ -3098,7 +3024,6 @@
   {
     "Id": 1101,
     "Kind": 3,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 15,
     "MergeResultId": 1102,
@@ -3120,7 +3045,6 @@
   {
     "Id": 1102,
     "Kind": 3,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 15,
     "MergeResultId": 1103,
@@ -3142,7 +3066,6 @@
   {
     "Id": 1103,
     "Kind": 3,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 15,
     "MergeResultId": 1104,
@@ -3164,7 +3087,7 @@
   {
     "Id": 1104,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 4,
     "ChainId": 15,
     "MergeResultId": 1105,
@@ -3191,7 +3114,7 @@
   {
     "Id": 1105,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 5,
     "ChainId": 15,
     "MergeResultId": 1106,
@@ -3222,7 +3145,7 @@
   {
     "Id": 1106,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 6,
     "ChainId": 15,
     "MergeResultId": 1107,
@@ -3253,7 +3176,7 @@
   {
     "Id": 1107,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 7,
     "ChainId": 15,
     "MergeResultId": 1108,
@@ -3284,7 +3207,7 @@
   {
     "Id": 1108,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 8,
     "ChainId": 15,
     "MergeResultId": 1109,
@@ -3319,7 +3242,7 @@
   {
     "Id": 1109,
     "Kind": 2,
-    "SubType": 1,
+    "EmitMode": 1,
     "Level": 9,
     "ChainId": 15,
     "MergeResultId": 0,
@@ -3354,7 +3277,6 @@
   {
     "Id": 1201,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 16,
     "MergeResultId": 1202,
@@ -3376,7 +3298,6 @@
   {
     "Id": 1202,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 16,
     "MergeResultId": 1203,
@@ -3398,7 +3319,6 @@
   {
     "Id": 1203,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 16,
     "MergeResultId": 1204,
@@ -3436,7 +3356,6 @@
   {
     "Id": 1204,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 16,
     "MergeResultId": 0,
@@ -3474,7 +3393,6 @@
   {
     "Id": 1301,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 17,
     "MergeResultId": 1302,
@@ -3496,7 +3414,6 @@
   {
     "Id": 1302,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 17,
     "MergeResultId": 1303,
@@ -3518,7 +3435,6 @@
   {
     "Id": 1303,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 17,
     "MergeResultId": 1304,
@@ -3540,7 +3456,6 @@
   {
     "Id": 1304,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 17,
     "MergeResultId": 1305,
@@ -3578,7 +3493,6 @@
   {
     "Id": 1305,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 17,
     "MergeResultId": 1306,
@@ -3616,7 +3530,6 @@
   {
     "Id": 1306,
     "Kind": 1,
-    "SubType": 0,
     "Level": 6,
     "ChainId": 17,
     "MergeResultId": 1307,
@@ -3654,7 +3567,6 @@
   {
     "Id": 1307,
     "Kind": 1,
-    "SubType": 0,
     "Level": 7,
     "ChainId": 17,
     "MergeResultId": 1308,
@@ -3692,7 +3604,6 @@
   {
     "Id": 1308,
     "Kind": 1,
-    "SubType": 0,
     "Level": 8,
     "ChainId": 17,
     "MergeResultId": 1309,
@@ -3730,7 +3641,6 @@
   {
     "Id": 1309,
     "Kind": 1,
-    "SubType": 0,
     "Level": 9,
     "ChainId": 17,
     "MergeResultId": 0,
@@ -3752,7 +3662,6 @@
   {
     "Id": 1401,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 18,
     "MergeResultId": 1402,
@@ -3774,7 +3683,6 @@
   {
     "Id": 1402,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 18,
     "MergeResultId": 1403,
@@ -3796,7 +3704,6 @@
   {
     "Id": 1403,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 18,
     "MergeResultId": 1404,
@@ -3818,7 +3725,6 @@
   {
     "Id": 1404,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 18,
     "MergeResultId": 1405,
@@ -3840,7 +3746,6 @@
   {
     "Id": 1405,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 18,
     "MergeResultId": 1406,
@@ -3878,7 +3783,6 @@
   {
     "Id": 1406,
     "Kind": 1,
-    "SubType": 0,
     "Level": 6,
     "ChainId": 18,
     "MergeResultId": 1407,
@@ -3916,7 +3820,6 @@
   {
     "Id": 1407,
     "Kind": 1,
-    "SubType": 0,
     "Level": 7,
     "ChainId": 18,
     "MergeResultId": 1408,
@@ -3954,7 +3857,6 @@
   {
     "Id": 1408,
     "Kind": 1,
-    "SubType": 0,
     "Level": 8,
     "ChainId": 18,
     "MergeResultId": 0,
@@ -3976,7 +3878,6 @@
   {
     "Id": 1501,
     "Kind": 1,
-    "SubType": 0,
     "Level": 1,
     "ChainId": 19,
     "MergeResultId": 1502,
@@ -3998,7 +3899,6 @@
   {
     "Id": 1502,
     "Kind": 1,
-    "SubType": 0,
     "Level": 2,
     "ChainId": 19,
     "MergeResultId": 1503,
@@ -4020,7 +3920,6 @@
   {
     "Id": 1503,
     "Kind": 1,
-    "SubType": 0,
     "Level": 3,
     "ChainId": 19,
     "MergeResultId": 1504,
@@ -4042,7 +3941,6 @@
   {
     "Id": 1504,
     "Kind": 1,
-    "SubType": 0,
     "Level": 4,
     "ChainId": 19,
     "MergeResultId": 1505,
@@ -4080,7 +3978,6 @@
   {
     "Id": 1505,
     "Kind": 1,
-    "SubType": 0,
     "Level": 5,
     "ChainId": 19,
     "MergeResultId": 1506,
@@ -4118,7 +4015,6 @@
   {
     "Id": 1506,
     "Kind": 1,
-    "SubType": 0,
     "Level": 6,
     "ChainId": 19,
     "MergeResultId": 0,

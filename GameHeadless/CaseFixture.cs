@@ -10,17 +10,20 @@ internal static class CaseFixture
     public const long OpeningTime = 1000;
     public const string StateLetters = "?ENBHDMR";
 
-    /// <summary>7 种格子状态的标准规则行；半遮罩和气泡的下一状态可以改，用来摆出坏配置。</summary>
+    /// <summary>
+    /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置。
+    /// 列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
+    /// </summary>
     public static MergeCellStateRule[] CellStates(CellState halfMaskNext = CellState.Normal,
         CellState? bubbleNext = CellState.Normal) =>
     [
-        new(CellState.Empty, false, false, true, false, true, false, null),
-        new(CellState.Normal, true, true, true, true, true, true, null),
-        new(CellState.Bubble, true, false, true, true, false, false, bubbleNext),
-        new(CellState.HalfMask, false, true, true, false, true, false, halfMaskNext),
-        new(CellState.DayMask, false, false, true, false, false, false, CellState.HalfMask),
-        new(CellState.NormalMask, false, false, true, false, false, false, CellState.HalfMask),
-        new(CellState.RewardMask, false, false, true, false, false, false, CellState.HalfMask)
+        new(CellState.Empty, false, false, false, false, false, false, true, false, null),
+        new(CellState.Normal, true, true, true, true, true, true, true, true, null),
+        new(CellState.Bubble, true, false, false, false, false, true, false, false, bubbleNext),
+        new(CellState.HalfMask, false, true, false, false, false, false, true, false, halfMaskNext),
+        new(CellState.DayMask, false, false, false, false, false, false, false, false, CellState.HalfMask),
+        new(CellState.NormalMask, false, false, false, false, false, false, false, false, CellState.HalfMask),
+        new(CellState.RewardMask, false, false, false, false, false, false, false, false, CellState.HalfMask)
     ];
 
     /// <summary>把「棋子 ID + 状态字母（+ 解锁日）」的格子串按行优先摆成初始棋盘，奖励按格子下标给。</summary>

@@ -220,13 +220,13 @@ internal static class DisposalCases
     private static MergeRules Rules(int width, string cells, int diamond = 100, int bagInitial = 2)
     {
         var initial = InitialCells(width, cells);
-        MergePiece Piece(int id, PieceKind kind, int subType, int chain, int level, int result, PieceDisposal disposal,
+        MergePiece Piece(int id, PieceKind kind, int chain, int level, int result, PieceDisposal disposal,
             int price = 0) =>
-            new(id: id, kind: kind, subType: subType, level: level, chainId: chain, mergeResultId: result,
+            new(id: id, kind: kind, resourceType: kind == PieceKind.Resource ? RewardType.Gold : null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: kind == PieceKind.Resource ? 3 : 0, bubbleReleasePrice: 0, disposal: disposal,
                 sellPrice: price, afterMergeDrops: [],
                 emitter: kind == PieceKind.Emitter
-                    ? new MergeEmitterRule(dropBag: [new PieceCount(1, 1)], usesPerLayer: 3, layers: 1,
+                    ? new MergeEmitterRule(mode: EmitMode.Manual, dropBag: [new PieceCount(1, 1)], usesPerLayer: 3, layers: 1,
                         chargeSeconds: 60, skipChargeFactor: 0, depletedPieceId: 0)
                     : null);
         return MergeRules.FromTables(new MergeRuleSources
@@ -238,12 +238,12 @@ internal static class DisposalCases
                 backpackMaxSlots: 4, commandTimeToleranceSeconds: 10),
             Pieces =
             [
-                Piece(1, PieceKind.Product, 0, 1, 1, 2, PieceDisposal.Sell, 5),
-                Piece(2, PieceKind.Product, 0, 1, 2, 0, PieceDisposal.Sell, 8),
-                Piece(3, PieceKind.Product, 0, 2, 1, 0, PieceDisposal.Delete),
-                Piece(4, PieceKind.Product, 0, 3, 1, 0, PieceDisposal.None),
-                Piece(9, PieceKind.Resource, (int)RewardType.Gold, 4, 1, 0, PieceDisposal.None),
-                Piece(20, PieceKind.Emitter, MergeGame.ManualEmitter, 5, 1, 0, PieceDisposal.None)
+                Piece(1, PieceKind.Product, 1, 1, 2, PieceDisposal.Sell, 5),
+                Piece(2, PieceKind.Product, 1, 2, 0, PieceDisposal.Sell, 8),
+                Piece(3, PieceKind.Product, 2, 1, 0, PieceDisposal.Delete),
+                Piece(4, PieceKind.Product, 3, 1, 0, PieceDisposal.None),
+                Piece(9, PieceKind.Resource, 4, 1, 0, PieceDisposal.None),
+                Piece(20, PieceKind.Emitter, 5, 1, 0, PieceDisposal.None)
             ],
             CellStates = CellStates(),
             InitialCells = initial,

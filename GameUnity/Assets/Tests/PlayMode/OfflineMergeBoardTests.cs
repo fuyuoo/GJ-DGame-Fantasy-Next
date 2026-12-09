@@ -2083,7 +2083,7 @@ public sealed class OfflineMergeBoardTests
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
-            piece.IsManualEmitter && production.Pieces[piece.Emitter.DropBag[0].PieceId].MergeResultId != 0);
+            piece.Emitter?.Mode == EmitMode.Manual && production.Pieces[piece.Emitter.DropBag[0].PieceId].MergeResultId != 0);
         var produced = production.Pieces[emitter.Emitter.DropBag[0].PieceId];
         var merged = production.Pieces[produced.MergeResultId];
         var resource = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
@@ -2100,12 +2100,12 @@ public sealed class OfflineMergeBoardTests
             index == first || index == first + 2 ? Cell(index, 0, CellState.Empty) :
             index == first + 1 ? Cell(index, emitter.Id, CellState.Normal) : cell).ToArray();
         MergePiece Piece(MergePiece piece, IReadOnlyList<PieceDrop> drops, MergeEmitterRule rule) => new(
-            id: piece.Id, kind: piece.Kind, subType: piece.SubType, level: piece.Level, chainId: piece.ChainId,
+            id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
             mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
             bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
             afterMergeDrops: drops, emitter: rule);
         var pieces = production.Pieces.Values.Select(piece =>
-            piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(
+            piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
                 dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds,
                 skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
             piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, bubbleSeconds) }, piece.Emitter) :
@@ -2248,7 +2248,7 @@ public sealed class OfflineMergeBoardTests
         var state = session.State;
         for (int cell = 0; cell < state.Cells.Count; cell++)
         {
-            if (state.States[cell] == CellState.Normal && session.Rules.Pieces[state.Cells[cell]].IsManualEmitter)
+            if (state.States[cell] == CellState.Normal && session.Rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual)
                 return cell;
         }
         return -1;
@@ -2259,7 +2259,8 @@ public sealed class OfflineMergeBoardTests
     {
         var state = session.State;
         return Enumerable.Range(0, state.Cells.Count).First(cell => state.States[cell] == CellState.Normal &&
-            state.Cells[cell] != 0 && !session.Rules.Pieces[state.Cells[cell]].IsManualEmitter && !excluded.Contains(cell));
+            state.Cells[cell] != 0 && session.Rules.Pieces[state.Cells[cell]].Emitter?.Mode != EmitMode.Manual &&
+            !excluded.Contains(cell));
     }
 
     /// <summary>把一格的棋子图标换成哨兵图：这一格之后只要被重新显示，哨兵图就会被换掉。</summary>
