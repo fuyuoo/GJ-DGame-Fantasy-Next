@@ -245,6 +245,10 @@ namespace DGame.SharedGameplay
         public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C;
     }
 
+    /// <summary>
+    /// 事件类型。各值注释写的是 <see cref="MergeEvent"/> 原字段的存储布局；读方按含义用具名读取面
+    /// （<see cref="MergeEvent.ResourceType"/>、<see cref="MergeEvent.Amount"/>、<see cref="MergeEvent.NewState"/> 等），不自己解释 Piece、Value。
+    /// </summary>
     public enum MergeEventKind
     {
         /// <summary>棋子从 Source 移到空格 Target。</summary>
