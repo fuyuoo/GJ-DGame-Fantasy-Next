@@ -112,50 +112,51 @@ try {
     # 演练阶段（含 -Exercise 回调）用 Develop，一个系统进程启动配置里的全部进程；
     # 重启阶段按正式部署方式用 Release，每个进程 id 各一个系统进程，GM 指令应被拒绝。
     $phases = if ($Exercise) { @('exercise') } else { @('exercise', 'reload') }
+    $startupSeconds = 40
     foreach ($phase in $phases) {
         $mode = if ($phase -eq 'reload') { 'Release' } else { 'Develop' }
-        # Develop 不传 -p，用 0 占位（配置里的进程 id 都不为 0）。
-        $targets = if ($mode -eq 'Release') { $processIds } else { 0 }
-        # Develop 的唯一日志里要有全部进程的 Startup Complete，Release 每个日志一条。
-        $expected = if ($mode -eq 'Release') { 1 } else { $processIds.Count }
-        $servers = [System.Collections.Generic.List[object]]::new()
+        # 启动计划：每项一个系统进程及其日志，Expected 是该日志里应有的 Startup Complete 条数。
+        $plan = @(if ($mode -eq 'Release') {
+            foreach ($id in $processIds) {
+                [pscustomobject]@{ Name = "$mode 进程 $id"; Log = Join-Path $runDir "server-$phase-$id"
+                    ExtraArgs = @('-p', $id); Expected = 1; Started = 0; Process = $null }
+            }
+        } else {
+            [pscustomobject]@{ Name = "$mode 进程"; Log = Join-Path $runDir "server-$phase"
+                ExtraArgs = @(); Expected = $processIds.Count; Started = 0; Process = $null }
+        })
+        $total = ($plan | Measure-Object -Property Expected -Sum).Sum
         try {
-            foreach ($id in $targets) {
-                $log = Join-Path $runDir $(if ($id -eq 0) { "server-$phase" } else { "server-$phase-$id" })
-                $serverArgs = @(('"{0}"' -f $mainPath), '-m', $mode, '-c', ('"{0}"' -f $configPath))
-                if ($id -ne 0) { $serverArgs += @('-p', $id) }
+            foreach ($server in $plan) {
                 $start = @{
                     FilePath = $dotnetPath
-                    ArgumentList = $serverArgs
+                    ArgumentList = @(('"{0}"' -f $mainPath), '-m', $mode, '-c', ('"{0}"' -f $configPath)) + $server.ExtraArgs
                     WorkingDirectory = $mainProject
-                    RedirectStandardOutput = "$log.out.log"
-                    RedirectStandardError = "$log.err.log"
+                    RedirectStandardOutput = "$($server.Log).out.log"
+                    RedirectStandardError = "$($server.Log).err.log"
                     WindowStyle = 'Hidden'
                     PassThru = $true
                 }
-                $servers.Add([pscustomobject]@{
-                    Name = if ($id -eq 0) { "$mode 进程" } else { "$mode 进程 $id" }
-                    Process = Start-Process @start
-                    Log = $log
-                })
+                $server.Process = Start-Process @start
             }
 
-            $deadline = [DateTime]::UtcNow.AddSeconds(40)
+            $deadline = [DateTime]::UtcNow.AddSeconds($startupSeconds)
             do {
                 Start-Sleep -Milliseconds 200
-                foreach ($server in $servers) {
+                foreach ($server in $plan) {
                     if ($server.Process.HasExited) {
                         throw "Fantasy $($server.Name) 提前退出 ($($server.Process.ExitCode))，日志 $($server.Log).out.log / .err.log"
                     }
+                    $server.Started = [Math]::Min($server.Expected,
+                        @(Select-String -LiteralPath "$($server.Log).out.log" -Pattern 'Startup Complete').Count)
                 }
-                $pending = @($servers | Where-Object {
-                    @(Select-String -LiteralPath "$($_.Log).out.log" -Pattern 'Startup Complete').Count -lt $expected
-                })
+                $pending = @($plan | Where-Object { $_.Started -lt $_.Expected })
             } until ($pending.Count -eq 0 -or [DateTime]::UtcNow -ge $deadline)
             if ($pending.Count -gt 0) {
-                throw "Fantasy 40 秒内未全部启动：$(($pending | ForEach-Object Name) -join '、')，日志在 $runDir"
+                $started = ($plan | Measure-Object -Property Started -Sum).Sum
+                throw "Fantasy $startupSeconds 秒内未全部启动（已启动 $started/$total）：$(($pending | ForEach-Object Name) -join '、')，日志在 $runDir"
             }
-            "PASS Fantasy $mode 已启动 ($($processIds.Count) 个进程，$($servers.Count) 个系统进程)"
+            "PASS Fantasy $mode 已启动 ($total 个进程，$($plan.Count) 个系统进程)"
 
             if ($Exercise) {
                 & $Exercise $authPort $gatePort
@@ -165,7 +166,7 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "KCP 验收失败 ($LASTEXITCODE)" }
             }
         } finally {
-            foreach ($server in $servers) {
+            foreach ($server in @($plan | Where-Object Process)) {
                 # 进程可能在检查与停止之间自行退出；忽略这次报错，继续停后面的进程。
                 if (!$server.Process.HasExited) { Stop-Process -InputObject $server.Process -ErrorAction SilentlyContinue }
                 $server.Process.WaitForExit()
