@@ -42,7 +42,15 @@ namespace DGame.SharedGameplay
         public List<int> RewardDepot { get; } = new List<int>();
         public int BubbleReleaseCount { get; set; }
         public int SkipChargeCount { get; set; }
+        public int BackpackCapacity { get; set; }
+        public List<int> Backpack { get; } = new List<int>();
+        /// <summary>最近一次出售或删除的棋子，0 为没有可撤销的处置。</summary>
+        public int UndoPiece { get; set; }
+        public int UndoCell { get; set; }
+        /// <summary>那次处置得到的金币，撤销时扣回；删除为 0。</summary>
+        public int UndoGold { get; set; }
 
+        IReadOnlyList<int> IMergeQuery.Backpack => Backpack;
         IReadOnlyList<int> IMergeQuery.Cells => Pieces;
         IReadOnlyList<CellState> IMergeQuery.States => States;
         IReadOnlyList<int> IMergeQuery.RewardDepot => RewardDepot;
@@ -110,8 +118,13 @@ namespace DGame.SharedGameplay
                 Diamond = Diamond,
                 StaminaAnchor = StaminaAnchor,
                 BubbleReleaseCount = BubbleReleaseCount,
-                SkipChargeCount = SkipChargeCount
+                SkipChargeCount = SkipChargeCount,
+                BackpackCapacity = BackpackCapacity,
+                UndoPiece = UndoPiece,
+                UndoCell = UndoCell,
+                UndoGold = UndoGold
             };
+            copy.Backpack.AddRange(Backpack);
             Array.Copy(Pieces, copy.Pieces, Pieces.Length);
             Array.Copy(States, copy.States, States.Length);
             Array.Copy(BubbleEnds, copy.BubbleEnds, BubbleEnds.Length);
@@ -164,6 +177,13 @@ namespace DGame.SharedGameplay
                     writer.Write(piece);
                 writer.Write(BubbleReleaseCount);
                 writer.Write(SkipChargeCount);
+                writer.Write(BackpackCapacity);
+                writer.Write(Backpack.Count);
+                foreach (int piece in Backpack)
+                    writer.Write(piece);
+                writer.Write(UndoPiece);
+                writer.Write(UndoCell);
+                writer.Write(UndoGold);
             }
 
             return buffer.ToArray();
@@ -224,6 +244,13 @@ namespace DGame.SharedGameplay
                 state.RewardDepot.Add(reader.ReadInt32());
             state.BubbleReleaseCount = reader.ReadInt32();
             state.SkipChargeCount = reader.ReadInt32();
+            state.BackpackCapacity = reader.ReadInt32();
+            int packed = Count(4);
+            for (int i = 0; i < packed; i++)
+                state.Backpack.Add(reader.ReadInt32());
+            state.UndoPiece = reader.ReadInt32();
+            state.UndoCell = reader.ReadInt32();
+            state.UndoGold = reader.ReadInt32();
             if (Left() != 0)
                 throw new ArgumentException("The saved state has trailing bytes.", nameof(saved));
             return state;

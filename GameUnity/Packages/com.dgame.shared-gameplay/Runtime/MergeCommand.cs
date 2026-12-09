@@ -36,7 +36,21 @@ namespace DGame.SharedGameplay
         /// <summary>GM 指令只在宿主允许时生效：GM 离线棋盘，或开发环境的服务器。</summary>
         GmNotAllowed,
         /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、目标格不是空格、气泡秒数为负。</summary>
-        GmInvalid
+        GmInvalid,
+        /// <summary>棋子的处置方式不是这条指令要的那一种（不可处置，或出售与删除用错）。</summary>
+        CannotDispose,
+        /// <summary>没有可撤销的出售或删除。</summary>
+        NoUndo,
+        /// <summary>目标格不是空格：撤销时原格被占（撤销记录保留），或出包指定的格子上有棋子。</summary>
+        CellOccupied,
+        NotEnoughGold,
+        /// <summary>这种棋子不能放进普通背包（发射器）。</summary>
+        CannotStore,
+        BagFull,
+        /// <summary>背包里没有这个位置的棋子。</summary>
+        NotInBag,
+        /// <summary>背包已经扩到上限。</summary>
+        BagMaxed
     }
 
     /// <summary>取值与协议的 MergeCommandKind 相同。</summary>
@@ -48,6 +62,12 @@ namespace DGame.SharedGameplay
         ReleaseBubble = 4,
         PopBubble = 5,
         CollectResource = 6,
+        Sell = 7,
+        Delete = 8,
+        Undo = 9,
+        StoreToBag = 10,
+        TakeFromBag = 11,
+        ExpandBag = 12,
         ClaimReward = 13,
         GmPutPiece = 14,
         GmStoreReward = 15
@@ -56,6 +76,9 @@ namespace DGame.SharedGameplay
     /// <summary>一条玩家指令。<see cref="A"/>、<see cref="B"/>、<see cref="C"/> 的含义由类型决定，用工厂方法创建。</summary>
     public readonly struct MergeCommand : IEquatable<MergeCommand>
     {
+        /// <summary><see cref="TakeFromBag"/> 的目标格取这个值时，放到行优先第一个空格。</summary>
+        public const int FirstEmptyCell = -1;
+
         public MergeCommandType Kind { get; }
         public int A { get; }
         public int B { get; }
@@ -88,6 +111,28 @@ namespace DGame.SharedGameplay
 
         /// <summary>收取资源棋子。</summary>
         public static MergeCommand CollectResource(int cell) => new MergeCommand(MergeCommandType.CollectResource, cell, 0);
+
+        /// <summary>出售处置方式为出售的棋子，按售价加金币；可撤销。</summary>
+        public static MergeCommand Sell(int cell) => new MergeCommand(MergeCommandType.Sell, cell, 0);
+
+        /// <summary>删除处置方式为删除的棋子；可撤销。</summary>
+        public static MergeCommand Delete(int cell) => new MergeCommand(MergeCommandType.Delete, cell, 0);
+
+        /// <summary>撤销最近一次出售或删除：棋子回到原格，出售得到的金币扣回。</summary>
+        public static MergeCommand Undo() => new MergeCommand(MergeCommandType.Undo, 0, 0);
+
+        /// <summary>把普通格上的棋子放进背包末尾。</summary>
+        public static MergeCommand StoreToBag(int cell) => new MergeCommand(MergeCommandType.StoreToBag, cell, 0);
+
+        /// <summary>
+        /// 把背包第 <paramref name="bagIndex"/> 个棋子取到空格 <paramref name="target"/>，
+        /// <see cref="FirstEmptyCell"/> 为行优先第一个空格；其余棋子前移。
+        /// </summary>
+        public static MergeCommand TakeFromBag(int bagIndex, int target = FirstEmptyCell) =>
+            new MergeCommand(MergeCommandType.TakeFromBag, bagIndex, target);
+
+        /// <summary>花钻石给背包加一格，价格按扩容表。</summary>
+        public static MergeCommand ExpandBag() => new MergeCommand(MergeCommandType.ExpandBag, 0, 0);
 
         /// <summary>从临时奖励仓领取该棋子最后入仓的那一个，放到行优先第一个空格。</summary>
         public static MergeCommand ClaimReward(int pieceId) => new MergeCommand(MergeCommandType.ClaimReward, pieceId, 0);
@@ -131,7 +176,17 @@ namespace DGame.SharedGameplay
         /// <summary>Target 的发射器次数耗尽，变成棋子 Piece。</summary>
         EmitterDepleted = 12,
         /// <summary>Target 的发射器跳过了充能。</summary>
-        ChargeSkipped = 13
+        ChargeSkipped = 13,
+        /// <summary>Source 的棋子 Piece 被出售或删除；Value 是出售得到的金币，删除为 0。</summary>
+        PieceDisposed = 14,
+        /// <summary>撤销处置：棋子 Piece 回到 Target。</summary>
+        PieceRestored = 15,
+        /// <summary>Source 的棋子 Piece 放进背包，Value 是它在背包里的位置。</summary>
+        PieceStored = 16,
+        /// <summary>背包第 Value 个棋子 Piece 取到 Target。</summary>
+        PieceTaken = 17,
+        /// <summary>背包扩到 Value 格。</summary>
+        BagExpanded = 18
     }
 
     /// <summary>已提交的事实。字段含义见 <see cref="MergeEventKind"/>，不用的字段为 -1（格子）或 0。</summary>

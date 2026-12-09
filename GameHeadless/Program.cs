@@ -41,7 +41,7 @@ try
         : MergeGame.Restore(rules, Convert.FromBase64String(File.ReadAllText(args[1]).Trim()));
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules) with
     {
-        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run()],
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -155,6 +155,21 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
                  MergeCommand.ClaimReward(resource)
              })
         Add(command);
+
+    // 处置与背包：领到的资源棋子落在第一个空格，收掉后在这一格用 GM 指令摆出可出售、可删除的棋子，
+    // 走一遍出售 → 撤销 → 入包 → 出包 → 扩容，以及删除 → 撤销；删除用在出售棋子上被拒绝。
+    // 结束时背包里留一个棋子、撤销记录是最后一次删除，供重启后恢复的比对。
+    int First(PieceDisposal disposal) => rules.Pieces.Values.Where(piece => piece.Disposal == disposal).Min(piece => piece.Id);
+    foreach (var command in new[]
+             {
+                 MergeCommand.CollectResource(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
+                 MergeCommand.Sell(empty), MergeCommand.Undo(), MergeCommand.StoreToBag(empty),
+                 MergeCommand.TakeFromBag(0), MergeCommand.ExpandBag(), MergeCommand.Delete(empty),
+                 MergeCommand.Sell(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
+                 MergeCommand.StoreToBag(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Delete), 0),
+                 MergeCommand.Delete(empty), MergeCommand.Undo(), MergeCommand.Delete(empty)
+             })
+        Add(command);
     return new ReplayInput("merge-once", rules.InitialStateId, time, Convert.ToBase64String(opening.SaveState()),
         operations.ToArray());
 }
@@ -170,6 +185,12 @@ static MergeCommand Command(ReplayOperation operation) => operation.Kind switch
     MergeCommandType.ReleaseBubble => MergeCommand.ReleaseBubble(operation.A),
     MergeCommandType.PopBubble => MergeCommand.PopBubble(operation.A),
     MergeCommandType.CollectResource => MergeCommand.CollectResource(operation.A),
+    MergeCommandType.Sell => MergeCommand.Sell(operation.A),
+    MergeCommandType.Delete => MergeCommand.Delete(operation.A),
+    MergeCommandType.Undo => MergeCommand.Undo(),
+    MergeCommandType.StoreToBag => MergeCommand.StoreToBag(operation.A),
+    MergeCommandType.TakeFromBag => MergeCommand.TakeFromBag(operation.A, operation.B),
+    MergeCommandType.ExpandBag => MergeCommand.ExpandBag(),
     MergeCommandType.ClaimReward => MergeCommand.ClaimReward(operation.A),
     MergeCommandType.GmPutPiece => MergeCommand.GmPutPiece(operation.A, operation.B, operation.C),
     MergeCommandType.GmStoreReward => MergeCommand.GmStoreReward(operation.A),
@@ -205,8 +226,8 @@ static ReplayState Snapshot(MergeGame game, long sequence)
 {
     var state = game.State;
     return new ReplayState(state.Cells.ToArray(), state.States.ToArray(), state.Stamina, state.Gold, state.Diamond,
-        state.Day, state.RewardDepot.ToArray(), state.LogicalTime, Convert.ToBase64String(game.SaveState()),
-        game.ComputeStateDigest(sequence));
+        state.Day, state.RewardDepot.ToArray(), state.Backpack.ToArray(), state.BackpackCapacity, state.LogicalTime,
+        Convert.ToBase64String(game.SaveState()), game.ComputeStateDigest(sequence));
 }
 
 static string? FindDifference(ReplayReport? expected, ReplayReport actual, MergeRules rules)
@@ -308,7 +329,8 @@ static void PrintSummary(ReplayReport report, string? difference)
 
 static string StateText(ReplayState state) =>
     $"棋盘 [{string.Join(", ", state.Board)}] 体力 {state.Stamina} 金币 {state.Gold} 钻石 {state.Diamond} " +
-    $"临时仓 [{string.Join(", ", state.RewardDepot)}] 时间 {state.LogicalTime}";
+    $"临时仓 [{string.Join(", ", state.RewardDepot)}] 背包 [{string.Join(", ", state.Backpack)}]/{state.BackpackCapacity} " +
+    $"时间 {state.LogicalTime}";
 
 static string EventsText(ReplayEvent[] events) =>
     $"[{string.Join("; ", events.Select(item => RuleCases.EventText(new MergeEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value))))}]";
@@ -336,7 +358,7 @@ sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEven
 /// <param name="Saved">该步之后的存档字节（Base64）。</param>
 /// <param name="Digest">以该步序号为确认序号的状态摘要。</param>
 sealed record ReplayState(int[] Board, CellState[] States, int Stamina, int Gold, int Diamond, int Day,
-    int[] RewardDepot, long LogicalTime, string Saved, string Digest);
+    int[] RewardDepot, int[] Backpack, int BackpackCapacity, long LogicalTime, string Saved, string Digest);
 
 readonly record struct ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
 

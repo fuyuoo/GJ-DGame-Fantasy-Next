@@ -30,6 +30,16 @@ namespace DGame.SharedGameplay
         int BubbleReleaseCount { get; }
         /// <summary>已成功跳过充能的次数，决定下一次跳过取价格序列的第几项。</summary>
         int SkipChargeCount { get; }
+        /// <summary>普通背包已解锁的格数。</summary>
+        int BackpackCapacity { get; }
+        /// <summary>普通背包里的棋子 ID，按入包顺序排列，取出后前移。</summary>
+        IReadOnlyList<int> Backpack { get; }
+        /// <summary>最近一次出售或删除的棋子，可以撤销；0 为没有。只会被新的出售或删除覆盖。</summary>
+        int UndoPiece { get; }
+        /// <summary>被处置棋子原来所在的格子。</summary>
+        int UndoCell { get; }
+        /// <summary>撤销要扣回的金币；删除为 0。</summary>
+        int UndoGold { get; }
         /// <summary>气泡格的到期时间（Unix 秒）；不是气泡格为 0。</summary>
         long BubbleEndTime(int cell);
         /// <summary>发射器每一层次数都用完时，最早恢复的那一层的恢复时间（Unix 秒）；还有可用次数或不是发射器为 0。</summary>
@@ -39,7 +49,7 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r4";
+        public const string RuleVersion = "r5";
         public const string CommandVersion = "p4";
         /// <summary>开局时的经营日；推进由订单与经营日玩法负责。</summary>
         public const int FirstDay = 1;
@@ -74,7 +84,8 @@ namespace DGame.SharedGameplay
                 Stamina = rules.Settings.InitialStamina,
                 Gold = rules.Settings.InitialGold,
                 Diamond = rules.Settings.InitialDiamond,
-                StaminaAnchor = openingTime
+                StaminaAnchor = openingTime,
+                BackpackCapacity = rules.Settings.BackpackInitialSlots
             };
             for (int i = 0; i < state.Pieces.Length; i++)
             {
@@ -126,6 +137,15 @@ namespace DGame.SharedGameplay
                 if (!rules.Pieces.ContainsKey(piece))
                     throw new InvalidDataException("The saved reward depot holds an unknown piece.");
             }
+            if (state.BackpackCapacity < rules.Settings.BackpackInitialSlots ||
+                state.BackpackCapacity > rules.Settings.BackpackMaxSlots ||
+                state.Backpack.Count > state.BackpackCapacity || !state.Backpack.TrueForAll(rules.Pieces.ContainsKey))
+                throw new InvalidDataException("The saved backpack is invalid.");
+            if (state.UndoPiece == 0
+                    ? state.UndoCell != 0 || state.UndoGold != 0
+                    : !rules.Pieces.ContainsKey(state.UndoPiece) || (uint)state.UndoCell >= (uint)state.Pieces.Length ||
+                      state.UndoGold < 0)
+                throw new InvalidDataException("The saved undo record is invalid.");
 
             return new MergeGame(rules, state);
         }
@@ -208,6 +228,12 @@ namespace DGame.SharedGameplay
                 MergeCommandType.ReleaseBubble => ReleaseBubble(working, command.A, events),
                 MergeCommandType.PopBubble => PopBubble(working, command.A, events),
                 MergeCommandType.CollectResource => CollectResource(working, command.A, events),
+                MergeCommandType.Sell => Dispose(working, command.A, PieceDisposal.Sell, events),
+                MergeCommandType.Delete => Dispose(working, command.A, PieceDisposal.Delete, events),
+                MergeCommandType.Undo => Undo(working, events),
+                MergeCommandType.StoreToBag => StoreToBag(working, command.A, events),
+                MergeCommandType.TakeFromBag => TakeFromBag(working, command.A, command.B, events),
+                MergeCommandType.ExpandBag => ExpandBag(working, events),
                 MergeCommandType.ClaimReward => ClaimReward(working, command.A, events),
                 MergeCommandType.GmPutPiece => GmPutPiece(working, command.A, command.B, command.C, events),
                 MergeCommandType.GmStoreReward => GmStoreReward(working, command.A, events),
@@ -640,6 +666,108 @@ namespace DGame.SharedGameplay
             return MergeRejection.None;
         }
 
+        /// <summary>出售或删除普通格上的棋子，记下撤销信息并覆盖上一条。</summary>
+        private MergeRejection Dispose(MergeState state, int cell, PieceDisposal disposal, List<MergeEvent> events)
+        {
+            var rejection = FindPiece(state, cell, out var piece);
+            if (rejection != MergeRejection.None)
+                return rejection;
+            if (piece.Disposal != disposal)
+                return MergeRejection.CannotDispose;
+
+            int gold = disposal == PieceDisposal.Sell ? piece.SellPrice : 0;
+            state.Put(cell, 0, CellState.Empty);
+            state.UndoPiece = piece.Id;
+            state.UndoCell = cell;
+            state.UndoGold = gold;
+            events.Add(new MergeEvent(MergeEventKind.PieceDisposed, cell, -1, piece.Id, gold));
+            if (gold > 0)
+                GainResource(state, RewardType.Gold, gold, cell, events);
+            return MergeRejection.None;
+        }
+
+        /// <summary>撤销最近一次处置。被拒绝时撤销记录保留，之后还能再撤。</summary>
+        private static MergeRejection Undo(MergeState state, List<MergeEvent> events)
+        {
+            if (state.UndoPiece == 0)
+                return MergeRejection.NoUndo;
+            int cell = state.UndoCell;
+            if (state.States[cell] != CellState.Empty)
+                return MergeRejection.CellOccupied;
+            if (state.Gold < state.UndoGold)
+                return MergeRejection.NotEnoughGold;
+
+            SpendResource(state, RewardType.Gold, state.UndoGold, cell, events);
+            state.Put(cell, state.UndoPiece, CellState.Normal);
+            events.Add(new MergeEvent(MergeEventKind.PieceRestored, -1, cell, state.UndoPiece, 0));
+            state.UndoPiece = state.UndoCell = state.UndoGold = 0;
+            return MergeRejection.None;
+        }
+
+        private MergeRejection StoreToBag(MergeState state, int cell, List<MergeEvent> events)
+        {
+            var rejection = FindPiece(state, cell, out var piece);
+            if (rejection != MergeRejection.None)
+                return rejection;
+            // 背包只记棋子 ID，放不下发射器的次数和充能状态。
+            if (piece.Kind == PieceKind.Emitter)
+                return MergeRejection.CannotStore;
+            if (state.Backpack.Count >= state.BackpackCapacity)
+                return MergeRejection.BagFull;
+
+            state.Put(cell, 0, CellState.Empty);
+            state.Backpack.Add(piece.Id);
+            events.Add(new MergeEvent(MergeEventKind.PieceStored, cell, -1, piece.Id, state.Backpack.Count - 1));
+            return MergeRejection.None;
+        }
+
+        private static MergeRejection TakeFromBag(MergeState state, int bagIndex, int target, List<MergeEvent> events)
+        {
+            if ((uint)bagIndex >= (uint)state.Backpack.Count)
+                return MergeRejection.NotInBag;
+            if (target == MergeCommand.FirstEmptyCell)
+            {
+                target = Array.IndexOf(state.States, CellState.Empty);
+                if (target < 0)
+                    return MergeRejection.BoardFull;
+            }
+            else if ((uint)target >= (uint)state.Pieces.Length)
+            {
+                return MergeRejection.CellOutOfBounds;
+            }
+            else if (state.States[target] != CellState.Empty)
+            {
+                return MergeRejection.CellOccupied;
+            }
+
+            int pieceId = state.Backpack[bagIndex];
+            // 取出后其余棋子前移。
+            state.Backpack.RemoveAt(bagIndex);
+            state.Put(target, pieceId, CellState.Normal);
+            events.Add(new MergeEvent(MergeEventKind.PieceTaken, -1, target, pieceId, bagIndex));
+            return MergeRejection.None;
+        }
+
+        private MergeRejection ExpandBag(MergeState state, List<MergeEvent> events)
+        {
+            int price = BackpackExpandPrice(Rules, state);
+            if (price < 0)
+                return MergeRejection.BagMaxed;
+            if (state.Diamond < price)
+                return MergeRejection.NotEnoughDiamond;
+
+            SpendResource(state, RewardType.Diamond, price, -1, events);
+            state.BackpackCapacity++;
+            events.Add(new MergeEvent(MergeEventKind.BagExpanded, -1, -1, 0, state.BackpackCapacity));
+            return MergeRejection.None;
+        }
+
+        /// <summary>背包扩下一格的钻石价；已到上限时返回 -1。</summary>
+        public static int BackpackExpandPrice(MergeRules rules, IMergeQuery state) =>
+            state.BackpackCapacity >= rules.Settings.BackpackMaxSlots
+                ? -1
+                : rules.BackpackExpandPrices[state.BackpackCapacity + 1];
+
         private MergeRejection GmPutPiece(MergeState state, int cell, int pieceId, int bubbleSeconds,
             List<MergeEvent> events)
         {
@@ -675,7 +803,7 @@ namespace DGame.SharedGameplay
             events.Add(new MergeEvent(MergeEventKind.CellStateChanged, cause, cell, 0, (int)next));
         }
 
-        /// <summary>扣体力或钻石；花费为 0 时没有事件。</summary>
+        /// <summary>扣资源；花费为 0 时没有事件。</summary>
         private static void SpendResource(MergeState state, RewardType type, int amount, int source, List<MergeEvent> events)
         {
             if (amount == 0)
@@ -683,6 +811,8 @@ namespace DGame.SharedGameplay
 
             if (type == RewardType.Stamina)
                 state.Stamina -= amount;
+            else if (type == RewardType.Gold)
+                state.Gold -= amount;
             else
                 state.Diamond -= amount;
             events.Add(new MergeEvent(MergeEventKind.ResourceChanged, source, -1, (int)type, -amount));

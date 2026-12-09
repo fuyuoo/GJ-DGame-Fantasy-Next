@@ -157,6 +157,14 @@ namespace GameLogic
                                 item.ClaimReward = CSMergeClaimReward.Create();
                                 item.ClaimReward.PieceId = command.A;
                                 break;
+                            case MergeCommandType.TakeFromBag:
+                                item.TakeFromBag = CSMergeTakeFromBag.Create();
+                                item.TakeFromBag.BagIndex = command.A;
+                                item.TakeFromBag.Target = command.B;
+                                break;
+                            case MergeCommandType.Undo:
+                            case MergeCommandType.ExpandBag:
+                                break;
                             case MergeCommandType.GmPutPiece:
                                 item.Gm = CSMergeGm.Create();
                                 item.Gm.Cell = command.A;

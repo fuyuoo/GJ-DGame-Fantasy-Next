@@ -248,6 +248,11 @@ internal static class RuleCases
         MergeEventKind.RewardClaimed => $"Claim {item.Piece}>{item.Target}",
         MergeEventKind.EmitterDepleted => $"Depleted {item.Target}={item.Piece}",
         MergeEventKind.ChargeSkipped => $"SkipCharge {item.Target}",
+        MergeEventKind.PieceDisposed => $"{(item.Value > 0 ? "Sell" : "Delete")} {item.Piece} from {item.Source}",
+        MergeEventKind.PieceRestored => $"Restore {item.Piece}>{item.Target}",
+        MergeEventKind.PieceStored => $"Store {item.Piece} {item.Source}>bag{item.Value}",
+        MergeEventKind.PieceTaken => $"Take {item.Piece} bag{item.Value}>{item.Target}",
+        MergeEventKind.BagExpanded => $"BagExpand {item.Value}",
         _ => item.Kind.ToString()
     };
 }

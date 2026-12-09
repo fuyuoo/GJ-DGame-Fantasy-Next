@@ -2990,5 +2990,53 @@
       "棋盘已满",
       "The board is full"
     ]
+  },
+  {
+    "ID": 51000022,
+    "ArgNum": 1,
+    "Content": [
+      "撤销出售，花费{0}金币",
+      "Undo the sale for {0} coins"
+    ]
+  },
+  {
+    "ID": 51000023,
+    "ArgNum": 0,
+    "Content": [
+      "撤销删除",
+      "Undo the deletion"
+    ]
+  },
+  {
+    "ID": 51000024,
+    "ArgNum": 0,
+    "Content": [
+      "背包已满",
+      "The backpack is full"
+    ]
+  },
+  {
+    "ID": 51000025,
+    "ArgNum": 0,
+    "Content": [
+      "金币不足",
+      "Not enough coins"
+    ]
+  },
+  {
+    "ID": 51000026,
+    "ArgNum": 0,
+    "Content": [
+      "原位置已被占用",
+      "The original cell is occupied"
+    ]
+  },
+  {
+    "ID": 51000027,
+    "ArgNum": 0,
+    "Content": [
+      "该棋子不能放入背包",
+      "This item can't go in the backpack"
+    ]
   }
 ]

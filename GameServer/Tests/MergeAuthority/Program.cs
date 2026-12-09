@@ -60,7 +60,7 @@ Client.Run(async () =>
         using var reloaded = await Open(gate, version);
         long last = saved.Input.Operations[^1].Sequence;
         Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
-            $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态）、摘要和确认序号 {last}");
+            $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包和撤销记录）、摘要和确认序号 {last}");
         return;
     }
 
@@ -105,17 +105,21 @@ Client.Run(async () =>
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
 
-    var undo = C2G_MergeCommandRequest.Create();
-    undo.PlayVersion = version;
-    undo.Branch = branch;
-    var undoCommand = CSMergeOperation.Create();
-    undoCommand.Sequence = 1;
-    undoCommand.LogicalTime = first.LogicalTime;
-    undoCommand.Kind = MergeCommandKind.Undo;
-    undo.Commands.Add(undoCommand);
-    using (var unsupported = await CallCommand(gate, undo))
+    // 缺少参数的指令（出售没有带格子）和未知的指令类型都不确认序号。
+    foreach (var kind in new[] { MergeCommandKind.Sell, MergeCommandKind.Unknown })
+    {
+        var malformed = C2G_MergeCommandRequest.Create();
+        malformed.PlayVersion = version;
+        malformed.Branch = branch;
+        var bare = CSMergeOperation.Create();
+        bare.Sequence = 1;
+        bare.LogicalTime = first.LogicalTime;
+        bare.Kind = kind;
+        malformed.Commands.Add(bare);
+        using var unsupported = await CallCommand(gate, malformed);
         Require(unsupported.Status == MergePlayStatus.UnsupportedCommand && unsupported.Snapshot == null,
-            "规则未实现的指令类型不确认序号");
+            $"{kind} 指令缺少参数或类型未知时不确认序号");
+    }
 
     // 丢弃第一次回包，模拟客户端在处理确认前丢失响应。
     using (await Submit(gate, version, branch, 1, first))
@@ -184,13 +188,17 @@ Client.Run(async () =>
         "时间被拒后按快照恢复：换支并下发未受影响的权威状态");
 
     // 生产指令：合成出发射器、点击发射器，以及跳过充能、收取、释放、戳破、领取各一条，
-    // 再用 GM 指令生成气泡和临时奖励仓棋子走通释放、收取、领取，逐条与 Headless 比较。
+    // 再用 GM 指令生成气泡和临时奖励仓棋子走通释放、收取、领取，
+    // 最后是出售 → 撤销 → 入包 → 出包 → 扩容和删除 → 撤销，逐条与 Headless 比较。
     var production = replay.Input.Operations.Skip(4).ToArray();
     var produced = replay.Steps.Skip(4).SelectMany(step => step.Events).Select(item => item.Kind).ToHashSet();
-    Require(production.Select(item => item.Kind).Distinct().Count() == 9 &&
+    Require(production.Select(item => item.Kind).Distinct().Count() == 15 &&
         produced.IsSupersetOf([MergeEventKind.PieceSpawned, MergeEventKind.BubbleReleased,
-            MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed]),
-        "预设场景含全部 9 种已实现的指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取都成功");
+            MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed,
+            MergeEventKind.PieceDisposed, MergeEventKind.PieceRestored, MergeEventKind.PieceStored,
+            MergeEventKind.PieceTaken, MergeEventKind.BagExpanded]),
+        "预设场景含全部 15 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
+        "出售、删除、撤销、入包、出包、扩容都成功");
     for (int index = 0; index < production.Length; index++)
     {
         using var confirmed = await Submit(reconnected, version, corrected.Branch, production[index].Sequence, production[index]);
@@ -263,6 +271,14 @@ static CSMergeOperation Command(long sequence, Operation operation)
         case MergeCommandType.ClaimReward:
             command.ClaimReward = CSMergeClaimReward.Create();
             command.ClaimReward.PieceId = operation.A;
+            break;
+        case MergeCommandType.TakeFromBag:
+            command.TakeFromBag = CSMergeTakeFromBag.Create();
+            command.TakeFromBag.BagIndex = operation.A;
+            command.TakeFromBag.Target = operation.B;
+            break;
+        case MergeCommandType.Undo:
+        case MergeCommandType.ExpandBag:
             break;
         case MergeCommandType.GmPutPiece:
             command.Gm = CSMergeGm.Create();

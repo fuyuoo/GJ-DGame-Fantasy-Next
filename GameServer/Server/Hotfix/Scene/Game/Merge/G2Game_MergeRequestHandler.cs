@@ -155,7 +155,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        // 规则未实现的指令类型或缺少参数：不确认序号、不改存档。
+        // 未知的指令类型或缺少参数：不确认序号、不改存档。
         if (ReadCommand(operation) is not { } command)
         {
             response.Status = (int)MergePlayStatus.UnsupportedCommand;
@@ -198,6 +198,13 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         MergeCommandKind.ReleaseBubble when operation.Cell != null => MergeCommand.ReleaseBubble(operation.Cell.Cell),
         MergeCommandKind.PopBubble when operation.Cell != null => MergeCommand.PopBubble(operation.Cell.Cell),
         MergeCommandKind.CollectResource when operation.Cell != null => MergeCommand.CollectResource(operation.Cell.Cell),
+        MergeCommandKind.Sell when operation.Cell != null => MergeCommand.Sell(operation.Cell.Cell),
+        MergeCommandKind.Delete when operation.Cell != null => MergeCommand.Delete(operation.Cell.Cell),
+        MergeCommandKind.Undo => MergeCommand.Undo(),
+        MergeCommandKind.StoreToBag when operation.Cell != null => MergeCommand.StoreToBag(operation.Cell.Cell),
+        MergeCommandKind.TakeFromBag when operation.TakeFromBag != null =>
+            MergeCommand.TakeFromBag(operation.TakeFromBag.BagIndex, operation.TakeFromBag.Target),
+        MergeCommandKind.ExpandBag => MergeCommand.ExpandBag(),
         MergeCommandKind.ClaimReward when operation.ClaimReward != null => MergeCommand.ClaimReward(operation.ClaimReward.PieceId),
         MergeCommandKind.GmPutPiece when operation.Gm != null => MergeCommand.GmPutPiece(operation.Gm.Cell, operation.Gm.PieceId, operation.Gm.BubbleSeconds),
         MergeCommandKind.GmStoreReward when operation.Gm != null => MergeCommand.GmStoreReward(operation.Gm.PieceId),

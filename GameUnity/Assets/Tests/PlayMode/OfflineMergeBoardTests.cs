@@ -461,6 +461,218 @@ public sealed class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// GM 离线棋盘用受控配置走一遍处置与背包：出售 → 撤销 → 删除 → 撤销 → 入包 → 扩容 → 出包。
+    /// 出售的金币在动画落地时才入账（落地前顶栏是旧值、棋子还在、不能撤销）；撤销、入包、出包、扩容立即更新。
+    /// 撤销的原格被占、背包满时被拒绝并有提示。背包面板的格数、扩容价取自传入的规则配置（初始 1 格、上限 3 格）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DisposalLandsSaleGoldAndBackpackUpdatesAtOnce()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = DisposalRules(production);
+            var rules = config.Rules;
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            Time.timeScale = 0.2f;
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var opening = session.State;
+            int sellCell = config.SellCell, deleteCell = config.DeleteCell, empty = config.Empty;
+            var sold = rules.Pieces[opening.Cells[sellCell]];
+            var deleted = rules.Pieces[opening.Cells[deleteCell]];
+            string soldIcon = TbMergePieceConfig.DataMap[sold.Id].Icon;
+            AssertBoard(opening);
+            AssertTopBar(opening);
+            Assert.That(GameObject.Find("Sell"), Is.Null, "没有选中时不显示出售按钮");
+            Assert.That(GameObject.Find("Revert"), Is.Null, "没有处置过时不显示撤销按钮");
+
+            // 出售：逻辑立即结算；金币飞到顶栏落地才入账，落地前不能撤销。
+            yield return Tap(sellCell);
+            Assert.That(Find("Sell").GetComponent<Button>().IsInteractable(), Is.True, "出售棋子显示出售按钮");
+            Assert.That(GameObject.Find("Delete"), Is.Null, "出售棋子不显示删除按钮");
+            yield return Click(Find("Sell"));
+            var afterSale = session.State;
+            Assert.That(afterSale.Cells[sellCell], Is.Zero);
+            Assert.That(afterSale.Gold, Is.EqualTo(opening.Gold + sold.SellPrice), "金币按棋子表的售价结算");
+            Assert.That(Shown("CoinValue"), Is.EqualTo(opening.Gold.ToString()), "出售的金币落地前顶栏是旧值");
+            Assert.That(IconName(sellCell), Is.EqualTo(soldIcon), "出售表现播完前棋子还在");
+            Assert.That(GameObject.Find("Revert"), Is.Null, "出售表现播完前不能撤销");
+            yield return WaitForPresentation(session);
+            AssertBoard(afterSale);
+            AssertTopBar(afterSale);
+            Assert.That(Find("TempEffect", active: false).activeSelf, Is.False, "出售后选中框隐藏");
+            Assert.That(Find("TitleTxt").GetComponent<Text>().text, Is.EqualTo(G.R(TbMergePieceConfig.DataMap[sold.Id].NameTextId)),
+                "出售后标题仍是被出售的棋子");
+            Assert.That(Feedback(), Is.EqualTo(G.R(51000022, sold.SellPrice)), "说明行写撤销要花的金币");
+            Assert.That(GameObject.Find("Sell"), Is.Null);
+            yield return Capture("gm-offline-sold-undo-button");
+
+            // 撤销：棋子回到原格、金币扣回，立即显示。
+            yield return Click(Find("Revert"));
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sold.Id));
+            Assert.That(session.State.Gold, Is.EqualTo(opening.Gold));
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            Assert.That(GameObject.Find("Revert"), Is.Null, "撤销后记录用掉");
+            yield return Capture("gm-offline-undone");
+
+            // 原格被占：撤销被拒绝并提示，腾出格子后还能撤。
+            yield return Tap(sellCell);
+            yield return Click(Find("Sell"));
+            yield return WaitForPresentation(session);
+            yield return Drag(deleteCell, sellCell);
+            yield return Tap(empty);
+            var occupied = session.State;
+            yield return Click(Find("Revert"));
+            Assert.That(session.State, Is.SameAs(occupied), "原格被占时撤销不生效");
+            yield return WaitFor(() => TipText() == G.R(51000026), "提示原位置已被占用");
+            GameModule.UIModule.CloseWindow<TipsUI>();
+            yield return Drag(sellCell, deleteCell);
+            yield return Tap(empty);
+            yield return Click(Find("Revert"));
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sold.Id), "腾出原格后撤销成功");
+            Assert.That(session.State.Gold, Is.EqualTo(opening.Gold));
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+
+            // 删除：不加金币；撤销不花金币。
+            yield return Tap(deleteCell);
+            Assert.That(Find("Delete").GetComponent<Button>().IsInteractable(), Is.True, "删除棋子显示删除按钮");
+            Assert.That(GameObject.Find("Sell"), Is.Null, "删除棋子不显示出售按钮");
+            yield return Click(Find("Delete"));
+            Assert.That(session.State.Cells[deleteCell], Is.Zero);
+            Assert.That(session.State.Gold, Is.EqualTo(opening.Gold));
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            Assert.That(Feedback(), Is.EqualTo(G.R(51000023)));
+            yield return Click(Find("Revert"));
+            Assert.That(session.State.Cells[deleteCell], Is.EqualTo(deleted.Id));
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+
+            // 入包：拖到背包按钮上，立即离开棋盘。受控配置只有 1 格，第二个被拒绝并提示。
+            yield return DragToBag(sellCell);
+            Assert.That(session.State.Backpack, Is.EqualTo(new[] { sold.Id }));
+            Assert.That(session.State.Cells[sellCell], Is.Zero);
+            AssertBoard(session.State);
+            var stored = session.State;
+            yield return DragToBag(deleteCell);
+            Assert.That(session.State, Is.SameAs(stored), "背包满时入包不生效");
+            yield return WaitFor(() => TipText() == G.R(51000024), "提示背包已满");
+            GameModule.UIModule.CloseWindow<TipsUI>();
+
+            // 背包面板：列出到上限为止的 3 格，第 1 格有棋子，只有下一格显示扩容价。
+            yield return Click(Find("BtnBag"));
+            yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+            Assert.That(GameObject.Find($"MergeBagSlot{rules.Settings.BackpackMaxSlots}"), Is.Null, "格数取规则配置的上限");
+            AssertBag(session);
+            Assert.That(BagSlot(0, "Item").GetComponent<Image>().sprite.name, Is.EqualTo(soldIcon));
+            int price = rules.BackpackExpandPrices[2];
+            Assert.That(BagSlot(1, "UnLockSlotButton/GameText").GetComponent<Text>().text, Is.EqualTo(price.ToString()));
+            yield return Capture("gm-offline-bag-stored");
+
+            // 扩容：扣钻石加一格，立即更新；下一格换成下一档价格。
+            yield return Click(BagSlot(1, "UnLockSlotButton").gameObject);
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
+            Assert.That(session.State.Diamond, Is.EqualTo(opening.Diamond - price));
+            Assert.That(Shown("DiamondValue"), Is.EqualTo(session.State.Diamond.ToString()), "扩容花的钻石立即扣");
+            AssertBag(session);
+            Assert.That(BagSlot(2, "UnLockSlotButton/GameText").GetComponent<Text>().text,
+                Is.EqualTo(rules.BackpackExpandPrices[3].ToString()));
+            yield return Capture("gm-offline-bag-expanded");
+
+            // 出包：点背包里的棋子，回到棋盘行优先第一个空格，立即显示。
+            yield return Click(BagSlot(0, "Item").gameObject);
+            Assert.That(session.State.Backpack, Is.Empty);
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sold.Id), "取到行优先第一个空格");
+            AssertBag(session);
+            AssertBoard(session.State);
+            yield return Click(Find("Exitbutton"));
+            yield return Capture("gm-offline-bag-taken");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            GameModule.UIModule.CloseWindow<TipsUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// 在正式配置上改出处置与背包的局面：三个相邻的普通格依次摆一个出售棋子、一个删除棋子和一个空格；
+    /// 背包初始 1 格、上限 3 格，扩到第 2、3 格各 7、9 钻石（与正式数值不同，用来证明界面读的是传入的配置）。
+    /// </summary>
+    private static (MergeRules Rules, int SellCell, int DeleteCell, int Empty) DisposalRules(MergeRules production)
+    {
+        var defaults = production.Settings;
+        var settings = new MergeSettings(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
+            defaults.InitialStamina, defaults.InitialGold, defaults.InitialDiamond, defaults.BubbleExpirePieceId,
+            defaults.BubbleReleasePrices, defaults.SkipChargePrices, defaults.SkipChargeMinPrice, 1, 3,
+            defaults.CommandTimeToleranceSeconds);
+        var cells = production.InitialBoard;
+        int first = Enumerable.Range(0, cells.Count - 2).First(index =>
+            index % production.Width < production.Width - 2 &&
+            Enumerable.Range(index, 3).All(cell => cells[cell].State == CellState.Normal));
+        int sold = production.Pieces.Values.Where(piece => piece.Disposal == PieceDisposal.Sell).Min(piece => piece.Id);
+        int deleted = production.Pieces.Values.Where(piece => piece.Disposal == PieceDisposal.Delete).Min(piece => piece.Id);
+        MergeInitialCell Cell(int index, int piece) => new(cells[index].Id, cells[index].X, cells[index].Y, piece,
+            piece == 0 ? CellState.Empty : CellState.Normal, 0, cells[index].Rewards);
+        var changed = cells.Select((cell, index) =>
+            index == first ? Cell(index, sold) : index == first + 1 ? Cell(index, deleted) :
+            index == first + 2 ? Cell(index, 0) : cell).ToArray();
+        var rules = MergeRules.FromTables(
+            new[] { new MergeBoardRow(1, production.Width, production.Height, "disposal-test", "t1", production.Seed) },
+            settings, production.Pieces.Values.ToArray(), production.CellStates.Values.ToArray(), changed,
+            new[] { new MergeBackpackExpansion(2, 7), new MergeBackpackExpansion(3, 9) });
+        return (rules, first, first + 1, first + 2);
+    }
+
+    /// <summary>背包面板第 <paramref name="index"/> 格下的节点。</summary>
+    internal static Transform BagSlot(int index, string path) => Find($"MergeBagSlot{index}").transform.Find(path);
+
+    /// <summary>背包面板与逻辑状态一致：已解锁格是实底，有棋子的格显示棋子表的图标，只有下一个可解锁格显示扩容按钮。</summary>
+    internal static void AssertBag(IMergeBoardSession session)
+    {
+        var state = session.State;
+        int slots = session.Rules.Settings.BackpackMaxSlots;
+        for (int i = 0; i < slots; i++)
+        {
+            bool unlocked = i < state.BackpackCapacity;
+            bool filled = i < state.Backpack.Count;
+            Assert.That(BagSlot(i, "bgunLocked").gameObject.activeSelf, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
+            Assert.That(BagSlot(i, "bgLocked").gameObject.activeSelf, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
+            var item = BagSlot(i, "Item");
+            Assert.That(item.gameObject.activeSelf, Is.EqualTo(filled), $"背包第 {i} 格棋子");
+            if (filled)
+                Assert.That(item.GetComponent<Image>().sprite.name,
+                    Is.EqualTo(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon), $"背包第 {i} 格图标");
+            Assert.That(BagSlot(i, "UnLockSlotButton").gameObject.activeSelf,
+                Is.EqualTo(i == state.BackpackCapacity), $"背包第 {i} 格扩容按钮");
+        }
+    }
+
+    /// <summary>把棋盘上的棋子拖到背包按钮上松手。</summary>
+    internal static IEnumerator DragToBag(int cell)
+    {
+        var source = Find($"MergeCell{cell}");
+        var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+        ExecuteEvents.Execute(source, pointer, ExecuteEvents.beginDragHandler);
+        pointer.pointerCurrentRaycast = new RaycastResult { gameObject = Find("BtnBag") };
+        ExecuteEvents.Execute(source, pointer, ExecuteEvents.endDragHandler);
+        yield return null;
+    }
+
+    /// <summary>
     /// 在正式配置上改出一小块生产区：找一个带体力奖励的奖励遮罩，在它下面一行依次摆 空格、发射器、空格，
     /// 并给遮罩追加一个棋子奖励。发射器改成只产出一种棋子、1 层 2 次、充能 600 秒；
     /// 这种棋子的合成结果必掉一个带 600 秒气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。

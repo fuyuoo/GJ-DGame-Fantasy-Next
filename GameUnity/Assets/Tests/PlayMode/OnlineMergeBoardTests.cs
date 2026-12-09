@@ -95,7 +95,8 @@ public sealed class OnlineMergeBoardTests
             if (message is C2G_MergeCommandRequest command)
                 batches.Add((command.Branch,
                     command.Commands.Select(item => (item.Sequence, item.Kind,
-                        item.Drag?.Source ?? item.Cell?.Cell ?? item.ClaimReward?.PieceId ?? item.Gm.PieceId, item.Drag?.Target ?? 0)).ToArray(),
+                        item.Drag?.Source ?? item.Cell?.Cell ?? item.ClaimReward?.PieceId ?? item.TakeFromBag?.BagIndex ??
+                        item.Gm?.PieceId ?? 0, item.Drag?.Target ?? 0)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
         }
 
@@ -400,6 +401,89 @@ public sealed class OnlineMergeBoardTests
                 "服务器按同一套规则结算 GM 生成：确认的事件和本地预测逐条相同");
             Assert.That(ReadSessionGame("m_confirmed").SaveState(), Is.EqualTo(ReadSessionGame("m_prediction").SaveState()),
                 "服务器确认后的完整状态与本地预测逐字节相同");
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+
+            // 处置与背包：出售 → 撤销 → 入包 → 扩容 → 出包。可出售的棋子用 GM 指令摆到第一个空格；
+            // 在线直接做，断网续玩先断开、重连后一批补发。价格与售价取正式配置。
+            var sellable = session.Rules.Pieces.Values.Where(piece => piece.Disposal == PieceDisposal.Sell)
+                .OrderBy(piece => piece.Id).First();
+            int beforeDisposal = commits.Count;
+            if (reconnect)
+            {
+                GameClient.Instance.Disconnect();
+                Assert.That(Feedback(), Does.Contain("断网续玩"));
+            }
+            int sellCell = session.State.States.ToList().IndexOf(CellState.Empty);
+            ClientGM.Instance.HandleClientGm($"merge_put {sellable.Id}");
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sellable.Id), "GM 把可出售的棋子摆到第一个空格");
+            if (reconnect)
+                Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的指令留在本地等待补发");
+            yield return WaitForPresentation(session);
+            var beforeSale = session.State;
+
+            yield return Tap(sellCell);
+            yield return Click(Find("Sell"));
+            Assert.That(session.State.Cells[sellCell], Is.Zero);
+            Assert.That(session.State.Gold, Is.EqualTo(beforeSale.Gold + sellable.SellPrice), "出售按棋子表的售价加金币");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            if (!reconnect)
+                Assert.That(Feedback(), Is.EqualTo(G.R(51000022, sellable.SellPrice)));
+            yield return Capture($"{prefix}-sold-undo-button");
+
+            yield return Click(Find("Revert"));
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sellable.Id), "撤销把棋子放回原格");
+            Assert.That(session.State.Gold, Is.EqualTo(beforeSale.Gold), "撤销扣回金币");
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            yield return Capture($"{prefix}-undone");
+
+            yield return DragToBag(sellCell);
+            Assert.That(session.State.Backpack, Is.EqualTo(new[] { sellable.Id }));
+            Assert.That(session.State.Cells[sellCell], Is.Zero);
+            AssertBoard(session.State);
+            yield return Click(Find("BtnBag"));
+            yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+            AssertBag(session);
+            yield return Capture($"{prefix}-bag-stored");
+
+            int capacity = session.State.BackpackCapacity;
+            int expandPrice = MergeGame.BackpackExpandPrice(session.Rules, session.State);
+            int diamond = session.State.Diamond;
+            Assert.That(BagSlot(capacity, "UnLockSlotButton/GameText").GetComponent<Text>().text, Is.EqualTo(expandPrice.ToString()));
+            yield return Click(BagSlot(capacity, "UnLockSlotButton").gameObject);
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(capacity + 1));
+            Assert.That(session.State.Diamond, Is.EqualTo(diamond - expandPrice), "扩容按扩容表扣钻石");
+            AssertBag(session);
+            yield return Capture($"{prefix}-bag-expanded");
+
+            yield return Click(BagSlot(0, "Item").gameObject);
+            Assert.That(session.State.Backpack, Is.Empty);
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sellable.Id), "出包到行优先第一个空格");
+            AssertBag(session);
+            yield return Click(Find("Exitbutton"));
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            yield return Capture($"{prefix}-bag-taken");
+
+            Assert.That(commits.Skip(beforeDisposal).Select(commit => commit.Command.Kind), Is.EqualTo(new[]
+            {
+                MergeCommandType.GmPutPiece, MergeCommandType.Sell, MergeCommandType.Undo, MergeCommandType.StoreToBag,
+                MergeCommandType.ExpandBag, MergeCommandType.TakeFromBag
+            }));
+            yield return WaitFor(() => ConfirmedSequence() == commits.Count, "出售、撤销、入包、扩容、出包全部得到服务器确认", 60);
+            Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
+            {
+                MergeCommandKind.Sell, MergeCommandKind.Undo, MergeCommandKind.StoreToBag, MergeCommandKind.ExpandBag,
+                MergeCommandKind.TakeFromBag
+            }), "处置与背包指令都发到了服务器");
+            Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
+                "服务器确认的处置与背包事件和本地预测逐条相同");
+            Assert.That(ReadSessionGame("m_confirmed").SaveState(), Is.EqualTo(ReadSessionGame("m_prediction").SaveState()),
+                "服务器确认后的完整状态（含背包和撤销记录）与本地预测逐字节相同");
             AssertBoard(session.State);
             AssertTopBar(session.State);
             Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));

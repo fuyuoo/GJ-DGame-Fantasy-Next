@@ -1,16 +1,25 @@
+using System.Collections.Generic;
+using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GameLogic
 {
-    /// <summary>背包面板，按来源工程 UI_Backpack 还原。目前只按配置摆出初始格、全部未解锁格和下一格扩容价，存取与扩容由 #12 接入。</summary>
+    /// <summary>
+    /// 背包面板，按来源工程 UI_Backpack 还原：列出到上限为止的全部格子，已解锁的是实底，
+    /// 只有下一格显示扩容价。点棋子取回棋盘的第一个空格，点扩容价花钻石加一格。由棋盘页打开，指令经它的
+    /// <see cref="MergeBoardViewLogic"/> 提交；存取和扩容不延迟，直接显示最新逻辑状态。
+    /// </summary>
     public sealed class MergeBackpackUI : UIWindow
     {
         private const string MAIN = "Design/Root/Main/";
         private Button m_btnClose;
         private GameObject m_goSlotTemplate;
         private Transform m_tfSlots;
+        private readonly List<Transform> m_slots = new();
+        private readonly Dictionary<string, Sprite> m_sprites = new();
+        private MergeBoardViewLogic m_viewLogic;
 
         protected override bool NeedTweenPop => false;
 
@@ -27,28 +36,69 @@ namespace GameLogic
         protected override void OnCreate()
         {
             MergeDesign.Fit(rectTransform);
-            int slots = TbGameConfig.Instance.Data.BackpackInitialSlots;
+            m_viewLogic = (MergeBoardViewLogic)UserData;
+            // 来源把未解锁格全部列出。
+            int slots = m_viewLogic.Session.Rules.Settings.BackpackMaxSlots;
             for (int i = 0; i < slots; i++)
-                AddSlot(false, null);
-            // 来源把未解锁格全部列出，只有下一格显示扩容价。
-            for (int next = slots + 1; TbMergeBackpackExpandConfig.GetOrDefault(next) is { } expansion; next++)
-                AddSlot(true, next == slots + 1 ? expansion.DiamondPrice : null);
+            {
+                int index = i;
+                var slot = Object.Instantiate(m_goSlotTemplate, m_tfSlots).transform;
+                slot.name = $"MergeBagSlot{i}";
+                slot.Find("LockText").gameObject.SetActive(false);
+                slot.Find("CountText").gameObject.SetActive(false);
+                slot.Find("Info").gameObject.SetActive(false);
+                slot.Find("Item").GetComponent<Button>().onClick.AddListener(() => m_viewLogic.TakeFromBag(index));
+                slot.Find("UnLockSlotButton").GetComponent<Button>().onClick.AddListener(() => m_viewLogic.ExpandBag());
+                slot.gameObject.SetActive(true);
+                m_slots.Add(slot);
+            }
         }
 
-        private void AddSlot(bool locked, int? expandPrice)
+        protected override void RegisterEvent()
         {
-            var slot = Object.Instantiate(m_goSlotTemplate, m_tfSlots).transform;
-            slot.Find("bgunLocked").gameObject.SetActive(!locked);
-            slot.Find("bgLocked").gameObject.SetActive(locked);
-            slot.Find("Item").gameObject.SetActive(false);
-            slot.Find("LockText").gameObject.SetActive(false);
-            slot.Find("CountText").gameObject.SetActive(false);
-            slot.Find("Info").gameObject.SetActive(false);
-            var expand = slot.Find("UnLockSlotButton");
-            expand.gameObject.SetActive(expandPrice.HasValue);
-            if (expandPrice.HasValue)
-                expand.Find("GameText").GetComponent<Text>().text = expandPrice.Value.ToString();
-            slot.gameObject.SetActive(true);
+            AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
+                (session, _) => Show(session));
+            AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged, Show);
+            AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, Show);
+        }
+
+        protected override void OnRefresh() => Show(m_viewLogic.Session);
+
+        protected override void OnDestroy()
+        {
+            foreach (var sprite in m_sprites.Values)
+                GameModule.ResourceModule.UnloadAsset(sprite);
+        }
+
+        private void Show(IMergeBoardSession session)
+        {
+            var state = session.State;
+            if (session != m_viewLogic.Session || state == null)
+                return;
+
+            int price = MergeGame.BackpackExpandPrice(session.Rules, state);
+            for (int i = 0; i < m_slots.Count; i++)
+            {
+                var slot = m_slots[i];
+                bool unlocked = i < state.BackpackCapacity;
+                bool filled = i < state.Backpack.Count;
+                slot.Find("bgunLocked").gameObject.SetActive(unlocked);
+                slot.Find("bgLocked").gameObject.SetActive(!unlocked);
+                var item = slot.Find("Item");
+                item.gameObject.SetActive(filled);
+                if (filled)
+                    item.GetComponent<Image>().sprite = Icon(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon);
+                var expand = slot.Find("UnLockSlotButton");
+                expand.gameObject.SetActive(i == state.BackpackCapacity && price >= 0);
+                expand.Find("GameText").GetComponent<Text>().text = price.ToString();
+            }
+        }
+
+        private Sprite Icon(string location)
+        {
+            if (!m_sprites.TryGetValue(location, out var sprite))
+                m_sprites[location] = sprite = GameModule.ResourceModule.LoadAsset<Sprite>(location);
+            return sprite;
         }
     }
 }

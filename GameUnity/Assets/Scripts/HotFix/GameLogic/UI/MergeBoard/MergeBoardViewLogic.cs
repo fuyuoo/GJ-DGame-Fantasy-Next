@@ -39,6 +39,12 @@ namespace GameLogic
         public int ReleasePrice = -1;
         /// <summary>跳过充能的价格；-1 为不显示按钮。</summary>
         public int SkipPrice = -1;
+        /// <summary>选中的棋子可以出售。</summary>
+        public bool CanSell;
+        /// <summary>选中的棋子可以删除。</summary>
+        public bool CanDelete;
+        /// <summary>没有选中、有可撤销的处置：标题是被处置的棋子，显示撤销按钮。</summary>
+        public bool CanUndo;
         public bool CanInteract;
         public bool CanRetry;
     }
@@ -75,6 +81,12 @@ namespace GameLogic
         private const int TEXT_NO_STAMINA = 51000019;
         private const int TEXT_NO_DIAMOND = 51000020;
         private const int TEXT_BOARD_FULL = 51000021;
+        private const int TEXT_UNDO_SELL = 51000022;
+        private const int TEXT_UNDO_DELETE = 51000023;
+        private const int TEXT_BAG_FULL = 51000024;
+        private const int TEXT_NO_GOLD = 51000025;
+        private const int TEXT_UNDO_OCCUPIED = 51000026;
+        private const int TEXT_CANNOT_STORE = 51000027;
 
         private sealed class PresentationTask
         {
@@ -106,13 +118,18 @@ namespace GameLogic
             m_view = view;
         }
 
+        public IMergeBoardSession Session => m_session;
+
         private bool CanInteract => m_session.State != null && (m_online?.CanSubmit ?? true);
 
         /// <summary>
-        /// 移动、交换、花费、跳过充能不延迟；气泡到期在指令之前已经按时间显示出来了。其余结果都要等表现落地。
+        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容不延迟；气泡到期在指令之前已经按时间显示出来了。
+        /// 其余结果都要等表现落地。
         /// </summary>
         private static bool IsImmediate(MergeEvent item) =>
-            item.Kind is MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped or MergeEventKind.ChargeSkipped ||
+            item.Kind is MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped or MergeEventKind.ChargeSkipped
+                or MergeEventKind.PieceRestored or MergeEventKind.PieceStored or MergeEventKind.PieceTaken
+                or MergeEventKind.BagExpanded ||
             (item.Kind == MergeEventKind.BubbleEnded && item.Value == 1) || IsCost(item);
 
         private static bool IsCost(MergeEvent item) => item.Kind == MergeEventKind.ResourceChanged && item.Value < 0;
@@ -215,6 +232,33 @@ namespace GameLogic
 
         public void SkipCharge() => Submit(MergeCommand.SkipCharge(m_selected), m_selected);
 
+        public void Sell() => Submit(MergeCommand.Sell(m_selected), m_selected);
+
+        public void Delete() => Submit(MergeCommand.Delete(m_selected), m_selected);
+
+        /// <summary>撤销最近一次出售或删除；原格的出售表现还没播完时先不能撤。</summary>
+        public void Undo()
+        {
+            var state = m_session.State;
+            if (state != null && state.UndoPiece != 0)
+                Submit(MergeCommand.Undo(), state.UndoCell);
+        }
+
+        /// <summary>把棋盘上的棋子拖进背包。</summary>
+        public void StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
+
+        /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
+        public void TakeFromBag(int bagIndex) => SubmitFree(MergeCommand.TakeFromBag(bagIndex));
+
+        public void ExpandBag() => SubmitFree(MergeCommand.ExpandBag());
+
+        /// <summary>提交不针对某个棋盘格的指令。</summary>
+        private void SubmitFree(MergeCommand command)
+        {
+            if (CanInteract && m_session.TrySubmit(command, out var rejection))
+                ShowRejection(rejection);
+        }
+
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
         public void ClaimReward()
         {
@@ -231,7 +275,7 @@ namespace GameLogic
                 ShowRejection(rejection);
         }
 
-        /// <summary>来源有提示的拒绝原因：充能中、体力不足、钻石不足、满盘。</summary>
+        /// <summary>给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包。</summary>
         private void ShowRejection(MergeRejection rejection)
         {
             int text = rejection switch
@@ -240,6 +284,10 @@ namespace GameLogic
                 MergeRejection.NotEnoughStamina => TEXT_NO_STAMINA,
                 MergeRejection.NotEnoughDiamond => TEXT_NO_DIAMOND,
                 MergeRejection.BoardFull => TEXT_BOARD_FULL,
+                MergeRejection.BagFull => TEXT_BAG_FULL,
+                MergeRejection.NotEnoughGold => TEXT_NO_GOLD,
+                MergeRejection.CellOccupied => TEXT_UNDO_OCCUPIED,
+                MergeRejection.CannotStore => TEXT_CANNOT_STORE,
                 _ => 0
             };
             if (text != 0)
@@ -267,10 +315,12 @@ namespace GameLogic
 
             if (commit.Command.Kind == MergeCommandType.Drag)
                 m_selected = commit.Command.B;
-            else if (commit.Command.Kind == MergeCommandType.CollectResource)
+            else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
+                     or MergeCommandType.Delete or MergeCommandType.StoreToBag)
                 m_selected = -1;
 
-            if (Array.TrueForAll(commit.Events, IsImmediate))
+            // 不延迟的结果如果落在正在播放表现的格子上，也排到那条表现后面，免得被它的落地盖掉。
+            if (Array.TrueForAll(commit.Events, item => IsImmediate(item) && !Array.Exists(ChangedCells(item), IsLocked)))
             {
                 foreach (var item in commit.Events)
                     ShowCells(commit.After, item);
@@ -349,9 +399,10 @@ namespace GameLogic
         {
             MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped or MergeEventKind.PiecesMerged =>
                 new[] { item.Source, item.Target },
-            MergeEventKind.PieceCollected => new[] { item.Source },
-            MergeEventKind.ResourceChanged or MergeEventKind.RewardStored or MergeEventKind.ChargeSkipped =>
-                Array.Empty<int>(),
+            MergeEventKind.PieceCollected or MergeEventKind.PieceDisposed or MergeEventKind.PieceStored =>
+                new[] { item.Source },
+            MergeEventKind.ResourceChanged or MergeEventKind.RewardStored or MergeEventKind.ChargeSkipped
+                or MergeEventKind.BagExpanded => Array.Empty<int>(),
             _ => new[] { item.Target }
         };
 
@@ -419,10 +470,25 @@ namespace GameLogic
         private void DescribeSelection(MergeBoardViewData data, IMergeQuery now)
         {
             if (m_selected < 0)
+            {
+                // 来源：出售或删除后信息栏留着被处置棋子的名称，说明行写撤销的代价，按钮换成撤销。
+                if (now.UndoPiece != 0)
+                {
+                    data.Title = G.R(TbMergePieceConfig.DataMap[now.UndoPiece].NameTextId);
+                    data.Description = now.UndoGold > 0 ? G.R(TEXT_UNDO_SELL, now.UndoGold) : G.R(TEXT_UNDO_DELETE);
+                    data.CanUndo = !IsLocked(now.UndoCell);
+                }
                 return;
+            }
 
             if (ShowsLogic(now, m_selected) && !IsLocked(m_selected))
             {
+                if (m_states[m_selected] == CellState.Normal)
+                {
+                    var disposal = m_session.Rules.Pieces[m_pieces[m_selected]].Disposal;
+                    data.CanSell = disposal == PieceDisposal.Sell;
+                    data.CanDelete = disposal == PieceDisposal.Delete;
+                }
                 data.CanPopBubble = m_states[m_selected] == CellState.Bubble;
                 data.ReleasePrice = MergeGame.BubbleReleasePrice(m_session.Rules, now, m_selected);
                 data.SkipPrice = MergeGame.SkipChargePrice(m_session.Rules, now, m_selected);
