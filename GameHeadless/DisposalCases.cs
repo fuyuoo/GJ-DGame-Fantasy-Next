@@ -1,4 +1,5 @@
 using DGame.SharedGameplay;
+using static CaseFixture;
 
 /// <summary>
 /// 处置与背包规则的固定用例（出售、删除、撤销、入包、出包、扩容）：受控配置，预期逐条按 spec #4「共享玩法」手工推导。
@@ -9,8 +10,6 @@ using DGame.SharedGameplay;
 /// </summary>
 internal static class DisposalCases
 {
-    private const long OpeningTime = 1000;
-    private const string StateLetters = "?ENBHDMR";
     // 存档头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4，之后是金币。
     private const int GoldOffset = 28;
 
@@ -213,57 +212,11 @@ internal static class DisposalCases
             "negative undo gold rejected", "truncated rejected");
     }
 
-    private static string Restored(MergeRules rules, byte[] saved)
+    /// <summary>状态行：棋盘、资源、背包和撤销记录。</summary>
+    private sealed class Script(MergeRules rules) : CaseScript(rules)
     {
-        try
+        protected override string State(IMergeQuery state, bool full)
         {
-            MergeGame.Restore(rules, saved);
-            return "restored";
-        }
-        catch (InvalidDataException)
-        {
-            return "rejected";
-        }
-    }
-
-    /// <summary>一局固定用例：按顺序提交指令并把每一步记成一行。</summary>
-    private sealed class Script(MergeRules rules)
-    {
-        private readonly List<string> _lines = [];
-        private long _sequence;
-
-        public MergeGame Game { get; private set; } = MergeGame.Create(rules, OpeningTime);
-
-        public void Open() => _lines.Add("open " + State());
-
-        public void Note(string line) => _lines.Add(line);
-
-        public void Price() => _lines.Add($"price {MergeGame.BackpackExpandPrice(rules, Game.State)}");
-
-        public void Do(MergeCommand command, bool gm = false)
-        {
-            _sequence++;
-            var outcome = Game.Submit(command, _sequence, OpeningTime + _sequence, gm);
-            string events = outcome.Events.Length == 0 ? "" : " " + string.Join("; ", outcome.Events.Select(RuleCases.EventText));
-            _lines.Add($"{outcome.Rejection} {State()}{events}");
-        }
-
-        /// <summary>存档改几个字节后再读回来，用来摆出指令到不了的局面。</summary>
-        public void Reload(Action<byte[]> change)
-        {
-            var saved = Game.SaveState();
-            change(saved);
-            Game = MergeGame.Restore(rules, saved);
-        }
-
-        public FixedCase Case(string name, params string[] expected) => new(name, expected, _lines.ToArray());
-
-        public FixedCase Case(string name, Script next, params string[] expected) =>
-            new(name, expected, _lines.Concat(next._lines).ToArray());
-
-        private string State()
-        {
-            var state = Game.State;
             var cells = Enumerable.Range(0, state.Cells.Count)
                 .Select(cell => $"{state.Cells[cell]}{StateLetters[(int)state.States[cell]]}");
             string undo = state.UndoPiece == 0 ? "" : $"{state.UndoPiece}@{state.UndoCell} {state.UndoGold}";
@@ -274,16 +227,14 @@ internal static class DisposalCases
 
     private static MergeRules Rules(int width, string cells, int diamond = 100, int bagInitial = 2)
     {
-        var tokens = cells.Split(' ');
-        var initial = tokens.Select((token, index) => new MergeInitialCell(index + 1, index % width, index / width,
-            int.Parse(token[..^1]), (CellState)StateLetters.IndexOf(token[^1]), 0, [])).ToArray();
+        var initial = InitialCells(width, cells);
         MergePiece Piece(int id, PieceKind kind, int subType, int chain, int level, int result, PieceDisposal disposal,
             int price = 0) =>
             new(id, kind, subType, level, chain, result, kind == PieceKind.Resource ? 3 : 0, 0, disposal, price, [],
                 kind == PieceKind.Emitter ? [new PieceBagEntry(1, 1)] : [], kind == PieceKind.Emitter ? 3 : 0,
                 kind == PieceKind.Emitter ? 1 : 0, kind == PieceKind.Emitter ? 60 : 0, 0, 0);
         return MergeRules.FromTables(
-            [new MergeBoardRow(1, width, tokens.Length / width, "disposal-case", "v1", 7)],
+            [new MergeBoardRow(1, width, initial.Length / width, "disposal-case", "v1", 7)],
             new MergeSettings(100, 120, 1, 100, 100, diamond, 9, [0], [0], 1, bagInitial, 4, 10),
             [
                 Piece(1, PieceKind.Product, 0, 1, 1, 2, PieceDisposal.Sell, 5),
@@ -293,15 +244,6 @@ internal static class DisposalCases
                 Piece(9, PieceKind.Resource, (int)RewardType.Gold, 4, 1, 0, PieceDisposal.None),
                 Piece(20, PieceKind.Emitter, MergeGame.ManualEmitter, 5, 1, 0, PieceDisposal.None)
             ],
-            [
-                new(CellState.Empty, false, false, true, false, true, false, null),
-                new(CellState.Normal, true, true, true, true, true, true, null),
-                new(CellState.Bubble, true, false, true, true, false, false, CellState.Normal),
-                new(CellState.HalfMask, false, true, true, false, true, false, CellState.Normal),
-                new(CellState.DayMask, false, false, true, false, false, false, CellState.HalfMask),
-                new(CellState.NormalMask, false, false, true, false, false, false, CellState.HalfMask),
-                new(CellState.RewardMask, false, false, true, false, false, false, CellState.HalfMask)
-            ],
-            initial, [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)]);
+            CellStates(), initial, [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)]);
     }
 }

@@ -1,4 +1,5 @@
 using DGame.SharedGameplay;
+using static CaseFixture;
 
 /// <summary>
 /// 棋盘规则的固定用例：受控配置，预期逐条按 spec #4「共享玩法」手工推导，不经被测代码计算。
@@ -8,9 +9,6 @@ using DGame.SharedGameplay;
 /// </summary>
 internal static class RuleCases
 {
-    private const long OpeningTime = 1000;
-    private const string StateLetters = "?ENBHDMR";
-
     public static FixedCase[] Run() =>
     [
         Drags("drag-move-swap", Rules(3, "1N 0E 2N 3N 3N 0E"),
@@ -182,19 +180,6 @@ internal static class RuleCases
         moved.Submit(MergeCommand.Drag(4, 5), 3, 1003);
         var corrupt = (byte[])saved.Clone();
         corrupt[44] = 99; // 第 0 格（空格）的棋子 ID
-        string Restore(MergeRules target, byte[] bytes)
-        {
-            try
-            {
-                MergeGame.Restore(target, bytes);
-                return "restored";
-            }
-            catch (InvalidDataException)
-            {
-                return "rejected";
-            }
-        }
-
         return new FixedCase("state-roundtrip",
             [
                 "restored [0E 0E 5H 2H 3N 0E] 125/104/104 depot[5,5] t1002",
@@ -206,9 +191,9 @@ internal static class RuleCases
                 $"same digest {restored.ComputeStateDigest(2) == game.ComputeStateDigest(2)}",
                 $"digest by sequence {restored.ComputeStateDigest(3) == game.ComputeStateDigest(2)}",
                 $"digest by state {moved.ComputeStateDigest(2) == game.ComputeStateDigest(2)}",
-                "truncated " + Restore(rules, saved[..^1]),
-                "corrupt cell " + Restore(rules, corrupt),
-                "other board size " + Restore(Rules(3, "1N 1N 2N"), saved)
+                "truncated " + Restored(rules, saved[..^1]),
+                "corrupt cell " + Restored(rules, corrupt),
+                "other board size " + Restored(Rules(3, "1N 1N 2N"), saved)
             ]);
     }
 
@@ -253,31 +238,14 @@ internal static class RuleCases
 
     private static MergeRules Rules(int width, string cells, Dictionary<int, RewardEntry[]>? rewards = null)
     {
-        var tokens = cells.Split(' ');
-        var initial = tokens.Select((token, index) =>
-        {
-            int letter = token.IndexOfAny(StateLetters.ToCharArray());
-            string day = token[(letter + 1)..];
-            return new MergeInitialCell(index + 1, index % width, index / width, int.Parse(token[..letter]),
-                (CellState)StateLetters.IndexOf(token[letter]), day.Length == 0 ? 0 : int.Parse(day),
-                rewards?.GetValueOrDefault(index) ?? []);
-        }).ToArray();
+        var initial = InitialCells(width, cells, rewards);
         MergePiece Piece(int id, int chain, int level, int result) => new(id, PieceKind.Product, 0, level, chain,
             result, 0, 0, PieceDisposal.Delete, 0, [], [], 0, 0, 0, 0, 0);
         return MergeRules.FromTables(
-            [new MergeBoardRow(1, width, tokens.Length / width, "rule-case", "v1", 7)],
+            [new MergeBoardRow(1, width, initial.Length / width, "rule-case", "v1", 7)],
             new MergeSettings(100, 120, 1, 100, 100, 100, 1, [0], [0], 1, 1, 1, 10),
             [Piece(1, 1, 1, 2), Piece(2, 1, 2, 3), Piece(3, 1, 3, 0), Piece(5, 2, 1, 0)],
-            [
-                new(CellState.Empty, false, false, true, false, true, false, null),
-                new(CellState.Normal, true, true, true, true, true, true, null),
-                new(CellState.Bubble, true, false, true, true, false, false, CellState.Normal),
-                new(CellState.HalfMask, false, true, true, false, true, false, CellState.Normal),
-                new(CellState.DayMask, false, false, true, false, false, false, CellState.HalfMask),
-                new(CellState.NormalMask, false, false, true, false, false, false, CellState.HalfMask),
-                new(CellState.RewardMask, false, false, true, false, false, false, CellState.HalfMask)
-            ],
-            initial, []);
+            CellStates(), initial, []);
     }
 
     private static string Step(MergeGame game, MergeOutcome outcome)

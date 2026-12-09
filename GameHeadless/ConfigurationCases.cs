@@ -2,6 +2,7 @@ using DGame.SharedGameplay;
 using GameProto;
 using Hotfix;
 using Luban;
+using static CaseFixture;
 
 /// <summary>规则配置装配的固定用例：受控输入，预期缺项来自 spec 验收 5b。</summary>
 internal static class ConfigurationCases
@@ -37,7 +38,7 @@ internal static class ConfigurationCases
                         Piece(1, mergeResultId: 2, disposal: PieceDisposal.Sell), Piece(2),
                         Piece(3, PieceKind.Emitter, subType: 1), Piece(4, PieceKind.Resource, subType: 2)
                     ],
-                    States(),
+                    CellStates(),
                     [
                         Cell(1, 0, 0, 0), Cell(2, 1, 0, 1), Cell(3, 0, 1, 2, CellState.RewardMask),
                         Cell(4, 1, 1, 2, CellState.DayMask)
@@ -62,7 +63,7 @@ internal static class ConfigurationCases
                         Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceBagEntry(7, 1)], uses: 1, depletedPieceId: 6),
                         Piece(4, PieceKind.Resource, subType: 5, resourceValue: 1)
                     ],
-                    States(halfMaskNext: (CellState)9),
+                    CellStates(halfMaskNext: (CellState)9),
                     [
                         Cell(1, 5, 0, 1), Cell(2, 1, 0, 6), Cell(3, 0, 1, 2),
                         Cell(4, 1, 1, 2, CellState.RewardMask, rewards: [new RewardEntry(RewardType.Piece, 5, 1)])
@@ -76,7 +77,7 @@ internal static class ConfigurationCases
                     "MissingField TbMergeCellStateConfig[Bubble].NextState"
                 ],
                 () => MergeRules.FromTables(Board(), Settings(), Pieces(),
-                    [.. States(bubbleNext: null).Where(rule => rule.State is not (CellState.Empty or CellState.NormalMask))],
+                    [.. CellStates(bubbleNext: null).Where(rule => rule.State is not (CellState.Empty or CellState.NormalMask))],
                     Cells(), Expansions())),
             // 数值范围：背包初始格数不超过上限且不为负，掉落权重不为负，掉落袋每项数量大于 0。
             Case("config-range",
@@ -90,9 +91,9 @@ internal static class ConfigurationCases
                         Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, 0), new PieceDrop(0, -1, 0)]), Piece(2),
                         Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceBagEntry(1, 1), new PieceBagEntry(2, 0)], uses: 1)
                     ],
-                    States(), Cells(), Expansions())),
+                    CellStates(), Cells(), Expansions())),
             Case("config-negative-slots", ["MissingField TbGameConfig.BackpackInitialSlots"],
-                () => MergeRules.FromTables(Board(), Settings(backpackInitialSlots: -1), Pieces(), States(), Cells(),
+                () => MergeRules.FromTables(Board(), Settings(backpackInitialSlots: -1), Pieces(), CellStates(), Cells(),
                     Expansions())),
             Case("config-row-count",
                 [
@@ -102,9 +103,9 @@ internal static class ConfigurationCases
                 ],
                 () => MergeRules.FromTables([.. Board(), .. Board()], Settings(), [], [], Cells(), Expansions())),
             Case("config-board-size", ["InvalidRowCount TbMergeInitialBoardConfig rows=3"],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(), States(), Cells()[..3], Expansions())),
+                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells()[..3], Expansions())),
             Case("config-accepted", ["Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10"],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(), States(), Cells(), Expansions()))
+                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions()))
         ];
     }
 
@@ -120,18 +121,6 @@ internal static class ConfigurationCases
             uses, uses, 0, depletedPieceId);
 
     private static MergePiece[] Pieces() => [Piece(1, mergeResultId: 2), Piece(2)];
-
-    private static MergeCellStateRule[] States(CellState halfMaskNext = CellState.Normal,
-        CellState? bubbleNext = CellState.Normal) =>
-    [
-        new(CellState.Empty, false, false, true, false, true, false, null),
-        new(CellState.Normal, true, true, true, true, true, true, null),
-        new(CellState.Bubble, true, false, true, true, false, false, bubbleNext),
-        new(CellState.HalfMask, false, true, true, false, true, false, halfMaskNext),
-        new(CellState.DayMask, false, false, true, false, false, false, CellState.HalfMask),
-        new(CellState.NormalMask, false, false, true, false, false, false, CellState.HalfMask),
-        new(CellState.RewardMask, false, false, true, false, false, false, CellState.HalfMask)
-    ];
 
     private static MergeInitialCell Cell(int id, int x, int y, int pieceId, CellState state = CellState.Normal,
         int unlockDay = 0, RewardEntry[]? rewards = null)

@@ -1,4 +1,5 @@
 using DGame.SharedGameplay;
+using static CaseFixture;
 
 /// <summary>
 /// 生产规则的固定用例（发射器、体力、气泡、资源棋子、临时奖励仓）：受控配置，预期逐条按 spec #4「共享玩法」手工推导。
@@ -13,9 +14,6 @@ using DGame.SharedGameplay;
 /// </summary>
 internal static class ProductionCases
 {
-    private const long OpeningTime = 1000;
-    private const string StateLetters = "?ENBHDMR";
-
     public static FixedCase[] Run() =>
     [
         EmitterTap(), EmitterRejections(), EmitterBag(), EmitterLayers(), EmitterDepleted(), SkipCharge(),
@@ -387,15 +385,7 @@ internal static class ProductionCases
         {
             var bytes = saved.ToList();
             corrupt(bytes);
-            try
-            {
-                MergeGame.Restore(rules, bytes.ToArray());
-                return "restored";
-            }
-            catch (InvalidDataException)
-            {
-                return "rejected";
-            }
+            return Restored(rules, bytes.ToArray());
         }
         script.Note("emitter uses out of range " + Restore(bytes => bytes[62] = 9));
         script.Note("bubble timer on normal cell " + Restore(bytes => bytes[94] = (byte)CellState.Normal));
@@ -456,46 +446,10 @@ internal static class ProductionCases
             "project 1016 [5N 11N 1N 9N] 105/100/100");
     }
 
-    /// <summary>一局固定用例：按顺序提交指令并把每一步记成一行。</summary>
-    private sealed class Script(MergeRules rules, int[]? cells = null, bool anchor = false)
+    /// <summary>状态行：棋盘（可只列指定格，带气泡到期和发射器恢复时间）、资源、临时奖励仓和时间，可加体力计时起点。</summary>
+    private sealed class Script(MergeRules rules, int[]? cells = null, bool anchor = false) : CaseScript(rules)
     {
-        private readonly List<string> _lines = [];
-        private long _sequence;
-
-        public MergeGame Game { get; } = MergeGame.Create(rules, OpeningTime);
-
-        public void Open() => _lines.Add("open " + State(Game.State, true));
-
-        public void Show() => _lines.Add("state " + State(Game.State, true));
-
-        public void Note(string line) => _lines.Add(line);
-
-        public void Do(long time, MergeCommand command, bool gm = false)
-        {
-            var outcome = Game.Submit(command, ++_sequence, time, gm);
-            string events = outcome.Events.Length == 0 ? "" : " " + string.Join("; ", outcome.Events.Select(RuleCases.EventText));
-            _lines.Add($"{outcome.Rejection} {State(Game.State, true)}{events}");
-        }
-
-        /// <summary>铺垫指令：不打印，但必须通过。</summary>
-        public void Setup(long time, MergeCommand command, int times)
-        {
-            for (int i = 0; i < times; i++)
-            {
-                var rejection = Game.Submit(command, ++_sequence, time).Rejection;
-                if (rejection != MergeRejection.None)
-                    _lines.Add($"setup rejected {rejection}");
-            }
-        }
-
-        public void Project(long time) => _lines.Add($"project {time} {State(Game.Project(time), false)}");
-
-        public FixedCase Case(string name, params string[] expected) => new(name, expected, _lines.ToArray());
-
-        public FixedCase Case(string name, Script next, params string[] expected) =>
-            new(name, expected, _lines.Concat(next._lines).ToArray());
-
-        private string State(IMergeQuery state, bool full)
+        protected override string State(IMergeQuery state, bool full)
         {
             string Token(int cell) => $"{state.Cells[cell]}{StateLetters[(int)state.States[cell]]}" +
                 (state.BubbleEndTime(cell) == 0 ? "" : $"@{state.BubbleEndTime(cell)}") +
@@ -518,13 +472,7 @@ internal static class ProductionCases
     private static MergeRules Rules(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null)
     {
-        var tokens = cells.Split(' ');
-        var initial = tokens.Select((token, index) =>
-        {
-            int letter = token.IndexOfAny(StateLetters.ToCharArray());
-            return new MergeInitialCell(index + 1, index % width, index / width, int.Parse(token[..letter]),
-                (CellState)StateLetters.IndexOf(token[letter]), 0, rewards?.GetValueOrDefault(index) ?? []);
-        }).ToArray();
+        var initial = InitialCells(width, cells, rewards);
         MergePiece Product(int id, int chain, int level, int result, int releasePrice = 0, params PieceDrop[] drops) =>
             new(id, PieceKind.Product, 0, level, chain, result, 0, releasePrice, PieceDisposal.Delete, 0, drops, [], 0, 0, 0, 0, 0);
         MergePiece Resource(int id, int chain, RewardType type, int value) =>
@@ -534,7 +482,7 @@ internal static class ProductionCases
             new(id, PieceKind.Emitter, subType, 1, chain, 0, 0, 0, PieceDisposal.None, 0, [],
                 bag.Length == 0 ? [new PieceBagEntry(1, 1)] : bag, uses, layers, 60, 7, depleted);
         return MergeRules.FromTables(
-            [new MergeBoardRow(1, width, tokens.Length / width, "production-case", "v1", 7)],
+            [new MergeBoardRow(1, width, initial.Length / width, "production-case", "v1", 7)],
             settings ?? Settings(),
             [
                 Product(1, 1, 1, 2), Product(2, 1, 2, 3, 0, new PieceDrop(7, 1, 60)),
@@ -547,15 +495,6 @@ internal static class ProductionCases
                 Emitter(21, 9, 10, 1, bag: [new PieceBagEntry(1, 2), new PieceBagEntry(5, 1)]),
                 Emitter(22, 10, 2, 1, depleted: 5), Emitter(23, 11, 3, 1, subType: 2), Emitter(24, 12, 10, 1)
             ],
-            [
-                new(CellState.Empty, false, false, true, false, true, false, null),
-                new(CellState.Normal, true, true, true, true, true, true, null),
-                new(CellState.Bubble, true, false, true, true, false, false, CellState.Normal),
-                new(CellState.HalfMask, false, true, true, false, true, false, CellState.Normal),
-                new(CellState.DayMask, false, false, true, false, false, false, CellState.HalfMask),
-                new(CellState.NormalMask, false, false, true, false, false, false, CellState.HalfMask),
-                new(CellState.RewardMask, false, false, true, false, false, false, CellState.HalfMask)
-            ],
-            initial, []);
+            CellStates(), initial, []);
     }
 }
