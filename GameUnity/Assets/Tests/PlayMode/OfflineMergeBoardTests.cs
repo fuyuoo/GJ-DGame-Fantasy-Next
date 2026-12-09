@@ -607,6 +607,33 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>资源配置表每一行的飞行落点路径在棋盘页里都能找到节点：路径失效时资源奖励飞行才会出错，这里提前发现。</summary>
+    [UnityTest]
+    public IEnumerator EveryResourceFlyTargetIsANodeOnTheBoardPage()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var page = Find(nameof(GmMergeBoardUI)).transform;
+            Assert.That(TbMergeResourceConfig.DataList, Is.Not.Empty, "资源配置表有数据");
+            foreach (var resource in TbMergeResourceConfig.DataList)
+                Assert.That(page.Find(resource.FlyTarget), Is.Not.Null,
+                    $"资源 {resource.Type} 的飞行落点 {resource.FlyTarget} 在棋盘页里找不到");
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
     /// <summary>
     /// GM 离线棋盘用受控配置走一遍处置与背包：出售 → 撤销 → 删除 → 撤销 → 入包 → 扩容 → 出包。
     /// 出售的金币在动画落地时才入账（落地前顶栏是旧值、棋子还在、不能撤销）；撤销、入包、出包、扩容立即更新。
