@@ -62,6 +62,7 @@ Client.Run(async () =>
         long last = saved.Input.Operations[^1].Sequence;
         Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
             $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包、撤销记录、经营日和订单）、摘要和确认序号 {last}");
+        await ReceiptWindow(gate, reloaded, saved, last);
         return;
     }
 
@@ -246,6 +247,53 @@ Client.Run(async () =>
             "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态和摘要与首次确认相同");
 });
 
+// 回执窗口：服务端只保留最近 MaxCommandsPerBatch 条确认。连续确认窗口加一条指令，
+// 窗口最早的序号是领取临时奖励仓棋子（被接受、有事件、改变状态），其余是被拒绝、零事件的领取日奖励，
+// 取错回执下标时拒绝码或事件对不上。再重发恰好早一个序号，应已滑出窗口。
+async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
+{
+    const int window = MergeGame.MaxCommandsPerBatch;
+    var end = saved.Steps[^1].State;
+    Require(end.RewardDepot.Length > 0, "预设场景结束时临时奖励仓有棋子，可供回执窗口用例领取");
+    string branch = reloaded.Branch;
+    Operation Filler(long sequence) => new(sequence, end.LogicalTime, MergeCommandType.ClaimDayReward, 0, 0);
+    var claim = new Operation(last + 2, end.LogicalTime, MergeCommandType.ClaimReward, end.RewardDepot[0], 0);
+
+    using (var outside = await Submit(gate, version, branch, last + 1, Filler(last + 1)))
+        Require(outside.Status == MergePlayStatus.Success && outside.Rejections.SequenceEqual([(int)MergeRejection.DayRewardNotReady]) &&
+            outside.Events.Count == 0, "第 2 天未完成订单时领取日奖励被拒绝、零事件");
+    using var claimed = await Submit(gate, version, branch, claim.Sequence, claim);
+    Require(claimed.Status == MergePlayStatus.Success && claimed.Rejections.SequenceEqual([(int)MergeRejection.None]) &&
+        claimed.Events.Count > 0 && claimed.Snapshot is { State: not null } &&
+        !claimed.Snapshot.State.AsSpan().SequenceEqual(reloaded.Snapshot.State),
+        "领取临时奖励仓棋子被接受，有事件并改变状态");
+    var fillers = Enumerable.Range(0, window - 1).Select(offset => Filler(last + 3 + offset)).ToArray();
+    using var filled = await SubmitBatch(gate, version, branch, fillers);
+    long confirmed = last + 1 + window;
+    Require(filled.Status == MergePlayStatus.Success && filled.Sequence == confirmed &&
+        filled.Rejections.All(item => item == (int)MergeRejection.DayRewardNotReady) && filled.Events.Count == 0,
+        $"连续确认 {window + 1} 条指令，超过回执窗口 {window} 条");
+
+    using (var resent = await Submit(gate, version, branch, claim.Sequence, claim))
+        Require(resent.Status == MergePlayStatus.Success && resent.Sequence == claim.Sequence &&
+            resent.Rejections.SequenceEqual(claimed.Rejections) && resent.Events.Count == claimed.Events.Count &&
+            resent.Events.Zip(claimed.Events).All(pair => pair.First.Kind == pair.Second.Kind &&
+                pair.First.Source == pair.Second.Source && pair.First.Target == pair.Second.Target &&
+                pair.First.Piece == pair.Second.Piece && pair.First.Value == pair.Second.Value) &&
+            resent.Snapshot is { } snapshot && snapshot.ConfirmedSequence == claim.Sequence &&
+            snapshot.State.AsSpan().SequenceEqual(claimed.Snapshot.State) && snapshot.Digest == claimed.Snapshot.Digest,
+            $"回执-窗口内重发：最近 {window} 条里最早的序号 {claim.Sequence} 返回首次确认的拒绝码、事件、快照字节和摘要");
+    using (var expired = await Submit(gate, version, branch, last + 1, Filler(last + 1)))
+        Require(expired.Status == MergePlayStatus.BranchClosed && expired.Snapshot == null,
+            $"回执-窗口外重发：早一个序号 {last + 1} 返回 BranchClosed，没有快照");
+
+    using var recovered = await Open(gate, version, branch);
+    Require(recovered.Status == MergePlayStatus.Success && recovered.Branch != branch &&
+        recovered.Snapshot is { } recovery && recovery.ConfirmedSequence == confirmed &&
+        recovery.State.AsSpan().SequenceEqual(filled.Snapshot.State) && recovery.Digest == filled.Snapshot.Digest,
+        $"回执-截断后重启仍可恢复：握手换支，快照为最后确认的状态与序号 {confirmed}");
+}
+
 // 运行 Headless，返回它写到标准输出的报告；摘要在标准错误流，直接透传。
 Replay Headless(string[] arguments)
 {
@@ -354,7 +402,7 @@ sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayState Initi
 sealed record ReplayVersion(string PlayVersion);
 sealed record ReplayInput(Operation[] Operations);
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
-sealed record ReplayState(long LogicalTime, int Stamina, string Saved, string Digest);
+sealed record ReplayState(long LogicalTime, int Stamina, int[] RewardDepot, string Saved, string Digest);
 sealed record ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
 readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C = 0);
 

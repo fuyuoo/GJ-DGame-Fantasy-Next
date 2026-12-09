@@ -187,6 +187,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         save.State = confirmation.State;
         save.ConfirmedSequence = sequence;
         save.Receipts.Add(confirmation);
+        if (save.Receipts.Count > MergeGame.MaxCommandsPerBatch)
+            save.Receipts.RemoveRange(0, save.Receipts.Count - MergeGame.MaxCommandsPerBatch);
         await database.Save(save);
         Confirm(response, sequence, confirmation, game);
     }

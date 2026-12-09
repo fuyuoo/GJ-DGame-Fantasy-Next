@@ -190,7 +190,8 @@ internal static class RuleCases
             [
                 "restored [0E 0E 5H 2H 3N 0E] 125/104/104 depot[5,5] t1002",
                 "same digest True", "digest by sequence False", "digest by state False",
-                "truncated rejected", "corrupt cell rejected", "other board size rejected"
+                "truncated rejected", "corrupt cell rejected", "other board size rejected",
+                "day 0 rejected", "day beyond last rejected"
             ],
             [
                 "restored " + Step(restored, default),
@@ -199,7 +200,9 @@ internal static class RuleCases
                 $"digest by state {moved.ComputeStateDigest(2) == game.ComputeStateDigest(2)}",
                 "truncated " + Restored(rules, saved[..^1]),
                 "corrupt cell " + Restored(rules, corrupt),
-                "other board size " + Restored(Rules(3, "1N 1N 2N"), saved)
+                "other board size " + Restored(Rules(3, "1N 1N 2N"), saved),
+                "day 0 " + Restored(rules, Changed(saved, game.State, SavedField.Day, 0)),
+                "day beyond last " + Restored(rules, Changed(saved, game.State, SavedField.Day, rules.Days.Count + 1))
             ]);
     }
 

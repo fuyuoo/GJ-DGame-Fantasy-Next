@@ -14,7 +14,10 @@ public sealed class MergeSaveData : Entity
     public string Branch { get; set; } = string.Empty;
     public string PreviousBranch { get; set; } = string.Empty;
 
-    // shortcut: 单文档保留当前分支确认，长会话接近 MongoDB 文档上限前改用分段日志。
+    /// <summary>
+    /// 当前分支最近 MergeGame.MaxCommandsPerBatch 条确认，供重发去重取回原结果。
+    /// 窗口大小来自协议单批上限：客户端同一时刻只有一批在途，重发最多落后一批；更早的序号返回 BranchClosed。
+    /// </summary>
     public List<MergeCommandReceipt> Receipts { get; set; } = [];
 }
 
