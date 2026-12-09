@@ -478,6 +478,12 @@ class WorkflowCoreTests(unittest.TestCase):
         (context.repo / "docs/screenshot.png").write_bytes(b"png")
         core.validate_plan(context, plan)
 
+    def test_fingerprint_ignores_office_lock_files(self):
+        context = self.approval_context()
+        plan = self.preview_plan(context)
+        (context.repo / "GameConfig/Datas/~$item.xlsx").write_bytes(b"lock")
+        core.validate_plan(context, plan)
+
     def test_fingerprint_ignores_new_commits(self):
         context = self.approval_context()
         git = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],

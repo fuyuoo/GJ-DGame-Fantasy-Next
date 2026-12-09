@@ -250,14 +250,14 @@ FINGERPRINT_SKIPPED_DIRS = ("__pycache__", ".luban_cache", ".luban-cache")
 
 
 def fingerprint(repo, scope):
-    """Per-file hashes under repository-relative paths; caches and Unity .meta sidecars excluded."""
+    """Per-file hashes under repository-relative paths; caches, Unity .meta sidecars and Office ~$ lock files excluded."""
     repo = Path(repo).resolve()
     files = {}
     for name in scope:
         root = within(repo / name, repo)
         for path in [root] if root.is_file() else root.rglob("*"):
             relative = path.relative_to(repo)
-            if (path.is_file() and path.suffix != ".meta"
+            if (path.is_file() and path.suffix != ".meta" and not path.name.startswith("~$")
                     and not any(part in FINGERPRINT_SKIPPED_DIRS for part in relative.parts)):
                 files[relative.as_posix()] = file_hash(path)
     return files
