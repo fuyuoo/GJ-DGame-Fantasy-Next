@@ -188,7 +188,7 @@ namespace DGame.SharedGameplay
         /// <summary>撤销最近一次出售或删除：棋子回到原格，出售得到的金币扣回。</summary>
         public static MergeCommand Undo() => Create(MergeCommandType.Undo);
 
-        /// <summary>把普通格上的棋子放进背包末尾。</summary>
+        /// <summary>把可入包格（格子状态表“可入包”）上的棋子放进背包末尾，发射器除外。</summary>
         public static MergeCommand StoreToBag(int cell) => Create(MergeCommandType.StoreToBag, cell);
 
         /// <summary>

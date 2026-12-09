@@ -15,7 +15,7 @@ internal static class DisposalCases
         [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip(), CellAccess(formal), Placement(), SkipChargeAndDeleteAccess()];
 
     /// <summary>
-    /// 出售按售价加金币，删除不加；两者都只对普通格上处置方式相符的棋子有效：
+    /// 出售按售价加金币，删除不加；两者都只对所在格可处置（标准夹具只有普通格）且处置方式相符的棋子有效：
     /// 不可处置的棋子、用错指令、气泡、半遮罩、空格、越界都拒绝。
     /// </summary>
     private static FixedCase SellAndDelete()
@@ -86,7 +86,7 @@ internal static class DisposalCases
     }
 
     /// <summary>
-    /// 普通格上的棋子（含资源棋子）入包排到末尾，背包满拒绝；发射器、气泡、半遮罩、空格、越界不能入包。
+    /// 可入包格（标准夹具只有普通格）上的棋子（含资源棋子）入包排到末尾，背包满拒绝；发射器、气泡、半遮罩、空格、越界不能入包。
     /// 出包到指定空格或行优先第一个空格，取出后其余棋子前移；位置上没有棋子、指定格有棋子或越界拒绝。
     /// 第二局：棋盘满时出包到第一个空格被拒绝。
     /// </summary>

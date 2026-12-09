@@ -427,7 +427,7 @@ public sealed class OfflineMergeBoardTests
             AssertTopBar(opening);
             Assert.That(opening.Stamina, Is.EqualTo(settings.StaminaMax), "受控配置开局体力是满的");
             Assert.That(Find("EnergyGrowthBG", active: false).activeSelf, Is.False, "体力满时不显示恢复倒计时");
-            Assert.That(EmitterBadge(emitter), Is.True, "可点击的发射器显示体力角标");
+            Assert.That(EmitterBadge(emitter), Is.True, "可激活的发射器显示体力角标");
             Assert.That(ChargeActive(emitter), Is.False);
 
             // 产出：第一次点是选中，再点才产出。花掉的体力立即扣，棋子落地才出现。

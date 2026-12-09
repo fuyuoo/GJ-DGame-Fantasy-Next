@@ -90,7 +90,7 @@ namespace GameLogic
         public readonly int UnlockDay;
         /// <summary>奖励遮罩的奖励数量（首项奖励），取会话规则的初始棋盘；0 为不是奖励遮罩。</summary>
         public readonly int RewardCount;
-        /// <summary>显示发射器角标（普通格上的手动发射器）。</summary>
+        /// <summary>显示发射器角标（所在格可激活的手动发射器）。</summary>
         public readonly bool EmitterBadge;
 
         public MergeCellView(int piece, CellState state, int unlockDay, int rewardCount, bool emitterBadge)
