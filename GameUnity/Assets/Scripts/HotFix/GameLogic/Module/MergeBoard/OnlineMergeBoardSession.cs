@@ -10,19 +10,6 @@ using Fantasy.Tasks;
 
 namespace GameLogic
 {
-    internal enum EOnlineMergeStatus
-    {
-        Idle,
-        Opening,
-        OpenFailed,
-        Ready,
-        Disconnected,
-        AwaitingCommandRetry,
-        Recovering,
-        RecoveryFailed,
-        UpdateRequired
-    }
-
     internal sealed class OnlineMergeBoardSession : IMergeBoardSession, IDisposable
     {
         // 与 GM 面板的入口（GmCmdHandler）用同一个编译条件：Editor 和开发包本地照常预测 GM 指令，
@@ -55,31 +42,32 @@ namespace GameLogic
         }
 
         public MergeRules Rules { get; } = MergeBoardTables.Rules;
-        public EOnlineMergeStatus Status { get; private set; }
+        public EMergeSessionStatus Status { get; private set; }
         public bool HasPending => m_pending.Count > 0;
         public int PendingCount => m_pending.Count;
-        public bool NeedsReplay { get; private set; }
+        public bool? NeedsReplay { get; private set; } = false;
+        public string Notice => null;
         public bool CanSubmit => !m_disposed && m_prediction != null && !m_discardPending &&
-            (Status is EOnlineMergeStatus.Ready or EOnlineMergeStatus.Disconnected or EOnlineMergeStatus.Recovering
-                or EOnlineMergeStatus.RecoveryFailed or EOnlineMergeStatus.AwaitingCommandRetry) &&
+            (Status is EMergeSessionStatus.Ready or EMergeSessionStatus.Disconnected or EMergeSessionStatus.Recovering
+                or EMergeSessionStatus.RecoveryFailed or EMergeSessionStatus.AwaitingCommandRetry) &&
             m_confirmedSequence < MergeGame.MaxSequence - m_pending.Count;
-        public bool CanRetry => Status is EOnlineMergeStatus.OpenFailed or EOnlineMergeStatus.RecoveryFailed
-            or EOnlineMergeStatus.AwaitingCommandRetry;
+        public bool CanRetry => Status is EMergeSessionStatus.OpenFailed or EMergeSessionStatus.RecoveryFailed
+            or EMergeSessionStatus.AwaitingCommandRetry;
         public IMergeQuery State => m_prediction?.State;
 
         public IMergeQuery Project() => m_prediction?.Project(m_clock.Now);
 
         public void Open()
         {
-            if (Status == EOnlineMergeStatus.Idle)
+            if (Status == EMergeSessionStatus.Idle)
                 OpenAsync().Coroutine();
         }
 
         public async FTask<bool> OpenForLoginAsync()
         {
-            if (Status == EOnlineMergeStatus.Idle)
+            if (Status == EMergeSessionStatus.Idle)
                 await OpenAsync();
-            return Status == EOnlineMergeStatus.Ready;
+            return Status == EMergeSessionStatus.Ready;
         }
 
         public void Retry()
@@ -87,14 +75,14 @@ namespace GameLogic
             if (m_disposed || !CanRetry)
                 return;
 
-            if (Status == EOnlineMergeStatus.AwaitingCommandRetry && m_client.IsStatusEnter)
+            if (Status == EMergeSessionStatus.AwaitingCommandRetry && m_client.IsStatusEnter)
             {
-                SetStatus(EOnlineMergeStatus.Ready);
+                SetStatus(EMergeSessionStatus.Ready);
                 SendPending().Coroutine();
                 return;
             }
 
-            if (Status == EOnlineMergeStatus.OpenFailed)
+            if (Status == EMergeSessionStatus.OpenFailed)
                 ResumeAsync().Coroutine();
             else if (!m_reconnecting)
                 RecoverConnection().Coroutine();
@@ -103,7 +91,7 @@ namespace GameLogic
         private async FTask ResumeAsync()
         {
             await OpenAsync();
-            if (Status == EOnlineMergeStatus.Ready)
+            if (Status == EMergeSessionStatus.Ready)
                 await SendPending();
         }
 
@@ -136,7 +124,7 @@ namespace GameLogic
             m_sending = true;
             try
             {
-                while (!m_disposed && m_client.IsStatusEnter && Status == EOnlineMergeStatus.Ready && HasPending)
+                while (!m_disposed && m_client.IsStatusEnter && Status == EMergeSessionStatus.Ready && HasPending)
                 {
                     string branch = m_branch;
                     var batch = m_pending.Take(MergeGame.MaxCommandsPerBatch).ToArray();
@@ -192,19 +180,19 @@ namespace GameLogic
                     var (result, timedOut) = await m_client.CallWithDeadlineAsync(request,
                         disconnectOnTimeout: m_commandTimedOut);
                     using var message = result;
-                    if (m_disposed || Status != EOnlineMergeStatus.Ready || branch != m_branch)
+                    if (m_disposed || Status != EMergeSessionStatus.Ready || branch != m_branch)
                         return;
 
                     m_commandTimedOut = timedOut;
                     if (message is not G2C_MergeCommandResponse { ErrorCode: 0 } response)
                     {
-                        SetStatus(EOnlineMergeStatus.AwaitingCommandRetry);
+                        SetStatus(EMergeSessionStatus.AwaitingCommandRetry);
                         return;
                     }
 
                     if (response.Status == MergePlayStatus.VersionMismatch)
                     {
-                        SetStatus(EOnlineMergeStatus.UpdateRequired);
+                        SetStatus(EMergeSessionStatus.UpdateRequired);
                         return;
                     }
 
@@ -224,13 +212,13 @@ namespace GameLogic
                     if (response.Status != MergePlayStatus.Success || response.Sequence != sequence ||
                         response.Snapshot?.ConfirmedSequence != sequence || response.Rejections.Count != batch.Length)
                     {
-                        SetStatus(EOnlineMergeStatus.AwaitingCommandRetry);
+                        SetStatus(EMergeSessionStatus.AwaitingCommandRetry);
                         return;
                     }
 
                     if (response.PlayVersion != PlayVersion)
                     {
-                        SetStatus(EOnlineMergeStatus.UpdateRequired);
+                        SetStatus(EMergeSessionStatus.UpdateRequired);
                         return;
                     }
 
@@ -266,8 +254,8 @@ namespace GameLogic
         private async FTask OpenAsync()
         {
             bool recovering = !string.IsNullOrEmpty(m_branch);
-            SetStatus(recovering ? EOnlineMergeStatus.Recovering : EOnlineMergeStatus.Opening);
-            EOnlineMergeStatus failed = recovering ? EOnlineMergeStatus.RecoveryFailed : EOnlineMergeStatus.OpenFailed;
+            SetStatus(recovering ? EMergeSessionStatus.Recovering : EMergeSessionStatus.Opening);
+            EMergeSessionStatus failed = recovering ? EMergeSessionStatus.RecoveryFailed : EMergeSessionStatus.OpenFailed;
             if (!m_client.IsStatusEnter)
             {
                 m_commandTimedOut = false;
@@ -299,7 +287,7 @@ namespace GameLogic
 
             if (response.Status == MergePlayStatus.VersionMismatch)
             {
-                SetStatus(EOnlineMergeStatus.UpdateRequired);
+                SetStatus(EMergeSessionStatus.UpdateRequired);
                 return;
             }
 
@@ -341,12 +329,12 @@ namespace GameLogic
             m_commandTimedOut = false;
             if (recovering)
             {
-                Status = EOnlineMergeStatus.Ready;
+                Status = EMergeSessionStatus.Ready;
                 GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
             }
             else
             {
-                SetStatus(EOnlineMergeStatus.Ready);
+                SetStatus(EMergeSessionStatus.Ready);
             }
         }
 
@@ -387,7 +375,7 @@ namespace GameLogic
             return replay.ComputeStateDigest(sequence) == digest;
         }
 
-        private void SetStatus(EOnlineMergeStatus status)
+        private void SetStatus(EMergeSessionStatus status)
         {
             if (m_disposed)
                 return;
@@ -398,9 +386,9 @@ namespace GameLogic
 
         private void OnConnectionClosed()
         {
-            if (Status is EOnlineMergeStatus.Ready or EOnlineMergeStatus.AwaitingCommandRetry)
+            if (Status is EMergeSessionStatus.Ready or EMergeSessionStatus.AwaitingCommandRetry)
             {
-                SetStatus(EOnlineMergeStatus.Disconnected);
+                SetStatus(EMergeSessionStatus.Disconnected);
                 if (!m_reconnecting)
                     RecoverConnection().Coroutine();
             }
@@ -411,7 +399,7 @@ namespace GameLogic
             m_reconnecting = true;
             try
             {
-                while (!m_disposed && (Status is EOnlineMergeStatus.Disconnected or EOnlineMergeStatus.RecoveryFailed))
+                while (!m_disposed && (Status is EMergeSessionStatus.Disconnected or EMergeSessionStatus.RecoveryFailed))
                 {
                     await UniTask.Delay(GameClient.HeartBeatInterval, DelayType.Realtime);
                     if (!m_disposed && !m_sending)

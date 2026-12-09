@@ -7,33 +7,6 @@ using UnityEngine;
 
 namespace GameLogic
 {
-    public interface IMergeBoardSession
-    {
-        MergeRules Rules { get; }
-        /// <summary>最新的玩法状态（含尚未确认的本地预测）；还没有加载到状态时为空。</summary>
-        IMergeQuery State { get; }
-        /// <summary>把最新状态结算到当前逻辑时间，供界面显示体力和倒计时；不改变状态。</summary>
-        IMergeQuery Project();
-        bool TrySubmit(MergeCommand command, out MergeRejection rejection);
-    }
-
-    /// <summary>一条已在本地生效的指令。</summary>
-    public sealed class MergeCommitted
-    {
-        public MergeCommand Command { get; }
-        /// <summary>按发生顺序排列的事实。</summary>
-        public MergeEvent[] Events { get; }
-        /// <summary>这条指令生效后的玩法状态，之后不再变化。</summary>
-        public IMergeQuery After { get; }
-
-        public MergeCommitted(MergeCommand command, MergeEvent[] events, IMergeQuery after)
-        {
-            Command = command;
-            Events = events;
-            After = after;
-        }
-    }
-
     internal sealed class OfflineMergeBoardSession : IMergeBoardSession
     {
         private const int TEXT_LOAD_FAILED = 51000037;
@@ -50,6 +23,12 @@ namespace GameLogic
         public MergeRules Rules { get; }
         public IMergeQuery State => m_game.State;
         public string Notice { get; private set; }
+        // 本地会话没有连接和待确认指令：一直可提交，没有可重试的失败，读档和清空后不显示恢复提示。
+        public EMergeSessionStatus Status => EMergeSessionStatus.Ready;
+        public bool CanSubmit => true;
+        public bool CanRetry => false;
+        public int PendingCount => 0;
+        public bool? NeedsReplay => null;
 
         /// <param name="rules">默认用正式配置；测试可传入受控配置。</param>
         public OfflineMergeBoardSession(string savePath = null, MergeRules rules = null)
@@ -60,6 +39,10 @@ namespace GameLogic
         }
 
         public IMergeQuery Project() => m_game.Project(m_clock.Now);
+
+        public void Retry()
+        {
+        }
 
         public void Load()
         {

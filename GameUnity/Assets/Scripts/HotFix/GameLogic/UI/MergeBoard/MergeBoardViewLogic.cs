@@ -106,7 +106,6 @@ namespace GameLogic
         }
 
         private readonly IMergeBoardSession m_session;
-        private readonly OnlineMergeBoardSession m_online;
         private readonly IMergeBoardView m_view;
         private readonly List<PresentationTask> m_tasks = new();
         // 已结算但还没落地的收益，下标为 RewardType；显示值 = 逻辑值 − 未落地收益。
@@ -123,13 +122,12 @@ namespace GameLogic
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view)
         {
             m_session = session;
-            m_online = session as OnlineMergeBoardSession;
             m_view = view;
         }
 
         public IMergeBoardSession Session => m_session;
 
-        private bool CanInteract => m_session.State != null && (m_online?.CanSubmit ?? true);
+        private bool CanInteract => m_session.State != null && m_session.CanSubmit;
 
         /// <summary>
         /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容不延迟；气泡到期在指令之前已经按时间显示出来了。
@@ -158,7 +156,7 @@ namespace GameLogic
             var state = m_session.State;
             if (state == null)
             {
-                m_view.Render(new MergeBoardViewData { Description = StatusText(), CanRetry = m_online?.CanRetry ?? false });
+                m_view.Render(new MergeBoardViewData { Description = StatusText(), CanRetry = m_session.CanRetry });
                 return;
             }
 
@@ -183,7 +181,7 @@ namespace GameLogic
                 Charges = new float[m_pieces.Length],
                 Selected = m_selected,
                 CanInteract = CanInteract,
-                CanRetry = m_online?.CanRetry ?? false
+                CanRetry = m_session.CanRetry
             };
             var settings = m_session.Rules.Settings;
             if (now.Stamina < settings.StaminaMax)
@@ -205,7 +203,7 @@ namespace GameLogic
             m_view.Render(data);
         }
 
-        public void Retry() => m_online?.Retry();
+        public void Retry() => m_session.Retry();
 
         /// <summary>界面上这一格显示的就是逻辑状态里的棋子（没有等待落地的表现）。</summary>
         private bool ShowsLogic(IMergeQuery logic, int cell) =>
@@ -484,7 +482,7 @@ namespace GameLogic
 
             SkipToLatest();
             m_selected = -1;
-            m_notice = m_online == null ? null : G.R(m_online.NeedsReplay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED);
+            m_notice = m_session.NeedsReplay is bool replay ? G.R(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
             Refresh();
         }
 
@@ -541,16 +539,16 @@ namespace GameLogic
             }
         }
 
-        private string StatusText() => m_online?.Status switch
+        private string StatusText() => m_session.Status switch
         {
-            EOnlineMergeStatus.UpdateRequired => G.R(TEXT_UPDATE_REQUIRED),
-            EOnlineMergeStatus.OpenFailed => G.R(TEXT_OPEN_FAILED),
-            EOnlineMergeStatus.Disconnected => G.R(TEXT_DISCONNECTED, m_online.PendingCount),
-            EOnlineMergeStatus.AwaitingCommandRetry => G.R(TEXT_AWAITING_RETRY),
-            EOnlineMergeStatus.Recovering => G.R(TEXT_RECOVERING),
-            EOnlineMergeStatus.RecoveryFailed => G.R(TEXT_RECOVERY_FAILED, m_online.PendingCount),
-            EOnlineMergeStatus.Idle or EOnlineMergeStatus.Opening => G.R(TEXT_OPENING),
-            _ => (m_session as OfflineMergeBoardSession)?.Notice ?? m_notice
+            EMergeSessionStatus.UpdateRequired => G.R(TEXT_UPDATE_REQUIRED),
+            EMergeSessionStatus.OpenFailed => G.R(TEXT_OPEN_FAILED),
+            EMergeSessionStatus.Disconnected => G.R(TEXT_DISCONNECTED, m_session.PendingCount),
+            EMergeSessionStatus.AwaitingCommandRetry => G.R(TEXT_AWAITING_RETRY),
+            EMergeSessionStatus.Recovering => G.R(TEXT_RECOVERING),
+            EMergeSessionStatus.RecoveryFailed => G.R(TEXT_RECOVERY_FAILED, m_session.PendingCount),
+            EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => G.R(TEXT_OPENING),
+            _ => m_session.Notice ?? m_notice
         };
     }
 }
