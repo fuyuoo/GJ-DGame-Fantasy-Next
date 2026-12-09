@@ -314,6 +314,16 @@ class WorkflowCoreTests(unittest.TestCase):
         (root / "GameServer/Configs/Json/tbstale.json").write_text("{}", encoding="utf-8")
         self.assertIn("tbstale.json", self.server_manifest_error(root))
 
+    def test_json_output_crlf_becomes_lf_and_binary_is_untouched(self):
+        root = self.server_export()
+        json_file = root / "GameServer/Configs/Json/tbitem.json"
+        binary_file = root / "GameServer/Configs/Binary/tbitem.bytes"
+        json_file.write_bytes(b'[\r\n  {"id": 1, "name": "a\\r\\nb"}\r\n]\r\n')
+        binary_file.write_bytes(b"\x01\r\n\x02\r")
+        luban.json_to_lf(root, "server")
+        self.assertEqual(json_file.read_bytes(), b'[\n  {"id": 1, "name": "a\\r\\nb"}\n]\n')
+        self.assertEqual(binary_file.read_bytes(), b"\x01\r\n\x02\r")
+
     def approval_context(self):
         """临时仓库：一个配置源文件、两端各一个 JSON 产物，供审批指纹用例使用。"""
         context = Context(self.project())
@@ -472,6 +482,18 @@ class WorkflowCoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, output)
         self.assertTrue((root / "GameServer/Server/Entity/Generate/Config/Tables.cs").is_file(), output)
         self.assertTrue(any((root / "GameServer/Configs/Binary").glob("*.bytes")), output)
+
+    def test_isolated_manifest_matches_hand_run_export_after_lf_conversion(self):
+        root, script = self.isolated_server_script()
+        run = Run(Context(self.project()), "luban-test")
+        isolated = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)["modes"][0]["manifest"]["server"]
+        result = self.run_export_script(script)
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode("utf-8", "replace"))
+        json_files = list((root / "GameServer/Configs/Json").glob("*.json"))
+        if os.name == "nt":
+            self.assertTrue(any(b"\r\n" in path.read_bytes() for path in json_files))
+        luban.json_to_lf(root, "server")
+        self.assertEqual(luban.manifest(root, "server", root / "GameConfig"), isolated)
 
 
 if __name__ == "__main__":

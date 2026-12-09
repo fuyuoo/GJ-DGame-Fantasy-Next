@@ -86,6 +86,15 @@ def run_script(run, path, description, mutating=False):
     require_success(run.execute(args, cwd=path.parent, timeout=600, env=env, mutating=mutating), description)
 
 
+def json_to_lf(root, target):
+    """Luban 5.1.0 writes JSON with CRLF on Windows and has no option for it; rewrite line ends byte-wise."""
+    (side,) = sides(target)
+    for path in (root / side.json).rglob("*.json"):
+        data = path.read_bytes()
+        if b"\r\n" in data:
+            path.write_bytes(data.replace(b"\r\n", b"\n"))
+
+
 def manifest(root, target, config=None):
     """One side's outputs as repository-relative path -> hash, after checking the export is complete."""
     (side,) = sides(target)
@@ -159,6 +168,7 @@ def isolated_export(run, target="all", modes=("standard", "lazyload"), repeats=2
                     text = isolated.read_text(encoding="utf-8-sig")
                     isolated.write_text(text.replace("xcopy /s /e /i /y", "copy /y"), encoding="utf-8")
                 run_script(run, isolated, f"Isolated DGame Luban {side.name} {mode} export {index}")
+                json_to_lf(root, side.name)
                 manifests[side.name] = manifest(root, side.name, root / "GameConfig")
             runs.append(manifests)
         for manifests in runs[1:]:

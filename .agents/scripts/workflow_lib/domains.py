@@ -99,6 +99,7 @@ def luban_apply(run, plan, approval_file):
     for side in sides:
         try:
             luban.run_script(run, scripts[side.name], f"DGame Luban {side.name} export", mutating=True)
+            luban.json_to_lf(repo, side.name)
             luban.validate_manifest(luban.manifest(repo, side.name, repo / "GameConfig"), expected[side.name])
         except WorkflowError as exc:
             others = "".join(f"；{other.label}{'已写入' if other in written else '未写入'}"

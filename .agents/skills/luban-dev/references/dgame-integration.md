@@ -58,7 +58,7 @@ cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\g
 
 1. 用脚本所在目录的绝对路径调用 `path_define.*`，不依赖当前目录，设了 `NoDefaultCurrentDirectoryInExePath=1` 也可运行。`path_define.*` 不入库，从已跟踪的 `path_define_tmp.*` 复制得到；缺失时立即非零退出，不调用 Luban。
 2. 复制桥接文件：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 到 `GameProto/`，服务端 `ConfigSystem.cs` 到 `GameServer/Server/Entity/Generate/`，来源为 `CustomTemplate/{Client,Server}/Bin/`。
-3. 调用 Luban：`-t client|server -c cs-bin -d bin -d json -x code.lineEnding=lf`，输出目录取自 `path_define.*`。生成代码为 LF；JSON 没有行尾选项，Windows 下手工运行得到的仍是 CRLF。
+3. 调用 Luban：`-t client|server -c cs-bin -d bin -d json -x code.lineEnding=lf`，输出目录取自 `path_define.*`。生成代码为 LF；JSON 没有行尾选项，Windows 下手工运行得到的仍是 CRLF。Workflow 每次导出后把 JSON 输出目录按字节转成 LF 再生成清单，所以生产导表只走 Workflow。
 4. 退出码为 Luban 的退出码；`gen_bin_all*` 依次导两端，任一端失败即非零退出。
 5. 设置 `AUTO_CONTINUE` 时不暂停；`gen_bin_all*` 未设置时在两端结束后暂停一次。
 6. `Tools\split_sheets.py` 的前置拆表与后置清理已注释；需要 Sheet 级 `#xxx-xxx` 拆表时手动执行。
