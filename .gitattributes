@@ -1,3 +1,10 @@
+# 文本文件统一以 LF 入库和检出：编辑工具、Unity 和生成器都写 LF，和 core.autocrlf 的 CRLF 检出混用会让行尾反复变化
+* text=auto eol=lf
+
+# cmd 需要 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 # Unity 以 LF 写 YAML 资源；固定 LF，避免 core.autocrlf 让未改动的资源反复显示为已修改
 *.unity text eol=lf
 *.prefab text eol=lf
@@ -15,3 +22,6 @@
 
 # Fantasy 构建时以 LF 重写
 GameServer/Server/Main/Fantasy.schema.json text eol=lf
+
+# 红点路径由编辑器在每次编译时以 CRLF 重写
+GameUnity/Assets/Scripts/HotFix/GameLogic/Module/RedDotModule/Gen/RedDotPathDefine_Gen.g.cs text eol=crlf
