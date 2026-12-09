@@ -20,7 +20,6 @@ namespace GameLogic
     {
         private const string INFO = "Design/BottomPart/InfoPart/InfoBg/";
         private const string TOP = "Design/TopBar/";
-        private const string DEPOT = "RewardDepot/Rewards/Kuang/";
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
         private const int TEXT_SKIP = 51000006;
@@ -29,7 +28,6 @@ namespace GameLogic
         // 来源 UI_ItemBoard 的 CBoardSafeSize、CBoardReferenceSize。
         private static readonly Vector2 s_safeSize = new(1220f, 2169f);
         private static readonly Vector2 s_referenceSize = new(1080f, 2350f);
-        private static readonly Rect s_depotEntry = new(33f, 0f, 187.6f, 650f);
         // 来源 ItemBoardChooseFrame：选中框基础缩放 1.5，在 1.0 到 1.15 倍之间呼吸。
         private const float CHOOSE_SCALE = 1.5f;
         private const float CHOOSE_BREATH = 1.15f;
@@ -56,9 +54,6 @@ namespace GameLogic
         private Text m_textStamina;
         private Text m_textGold;
         private Text m_textDiamond;
-        private GameObject m_goDepot;
-        private Image m_imgDepotTop;
-        private Text m_textDepotCount;
         private Button m_btnClose;
         private Button m_btnBag;
         private Button m_btnRetry;
@@ -139,7 +134,6 @@ namespace GameLogic
         {
             MergeDesign.Fit(rectTransform);
             FitBoard();
-            CreateDepotEntry();
             var session = (IMergeBoardSession)UserData;
             if (session is OfflineMergeBoardSession offline)
             {
@@ -157,33 +151,9 @@ namespace GameLogic
             }
             m_viewLogic = new MergeBoardViewLogic(session, this);
             m_orderBar = new MergeOrderBar(FindChild("Design/OrderPart/TaskItem").gameObject,
-                (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"), (RectTransform)m_goDepot.transform,
-                Icon, m_viewLogic.DeliverOrder, m_viewLogic.ClaimDayReward);
+                (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"), Icon,
+                m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder, m_viewLogic.ClaimDayReward);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
-        }
-
-        /// <summary>来源的临时奖励仓入口是订单栏最左边的一个单元：这里用同一个单元模板放进订单栏列表。</summary>
-        private void CreateDepotEntry()
-        {
-            var template = FindChild("Design/OrderPart/TaskItem");
-            var content = (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content");
-            var entry = (RectTransform)UnityEngine.Object.Instantiate(template.gameObject, content).transform;
-            entry.name = "MergeRewardDepot";
-            // 来源运行态：列表内容贴视口左下角，入口单元宽 187.6、离左边 33。
-            content.anchorMin = content.anchorMax = content.pivot = Vector2.zero;
-            content.anchoredPosition = Vector2.zero;
-            content.sizeDelta = new Vector2(0f, s_depotEntry.height);
-            entry.anchorMin = entry.anchorMax = entry.pivot = Vector2.zero;
-            entry.anchoredPosition = s_depotEntry.position;
-            entry.sizeDelta = s_depotEntry.size;
-            entry.Find("RewardDepot").gameObject.SetActive(true);
-            entry.Find(DEPOT + "CountdownTimeTxt").gameObject.SetActive(false);
-            m_imgDepotTop = entry.Find(DEPOT + "Reward").GetComponent<Image>();
-            // 临时奖励仓是栈：点一下领取显示的那一个。
-            entry.Find("RewardDepot/Rewards").GetComponent<Button>().onClick.AddListener(() => m_viewLogic.ClaimReward());
-            m_textDepotCount = entry.Find(DEPOT + "RedDot/GameText").GetComponent<Text>();
-            m_goDepot = entry.gameObject;
-            m_goDepot.SetActive(false);
         }
 
         /// <summary>
@@ -335,14 +305,7 @@ namespace GameLogic
             m_textStamina.text = data.Stamina.ToString();
             m_textGold.text = data.Gold.ToString();
             m_textDiamond.text = data.Diamond.ToString();
-            m_goDepot.SetActive(data.DepotCount > 0);
-            if (data.DepotCount > 0)
-            {
-                m_imgDepotTop.sprite = Icon(TbMergePieceConfig.DataMap[data.DepotTopPiece].Icon);
-                m_textDepotCount.text = data.DepotCount.ToString();
-            }
-            if (data.Pieces.Length > 0)
-                m_orderBar.Render(data, data.DepotCount > 0);
+            m_orderBar.Render(data);
 
             // 来源信息栏在没有选中时是空的。
             m_goTitle.SetActive(!string.IsNullOrEmpty(data.Title));
@@ -425,7 +388,7 @@ namespace GameLogic
                     break;
                 }
                 case MergeEventKind.RewardStored when item.Source < 0 && RewardOrigin(command) is Vector3 origin:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, origin, m_goDepot.transform,
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, origin, m_orderBar.Depot,
                         REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PiecesMerged:
@@ -462,7 +425,7 @@ namespace GameLogic
                 }
                 case MergeEventKind.RewardStored when item.Source >= 0:
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
-                        m_goDepot.transform, REWARD_FLY_SECONDS, token);
+                        m_orderBar.Depot, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
@@ -470,7 +433,7 @@ namespace GameLogic
                         m_cells[item.Target].rectTransform, SPAWN_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardClaimed:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_goDepot.transform.position,
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_orderBar.Depot.position,
                         m_cells[item.Target].rectTransform, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceDisposed:

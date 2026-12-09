@@ -15,12 +15,15 @@ namespace GameLogic
     internal sealed class MergeOrderBar
     {
         private const string ORDER_NEEDED = "p_s_decorate_order2";
+        private const string DEPOT = "RewardDepot/Rewards/Kuang/";
         // 这两张底板也垫在棋盘格上：被订单需要、所在订单已经凑齐。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
-        // 来源运行态（dump-order-01）：单元离左边 33、间距 25，礼包单元宽 205，订单卡单元宽 388，列表高 650。
+        // 来源运行态（dump-order-01）：单元离左边 33、间距 25，临时奖励仓入口单元宽 187.6，礼包单元宽 205，
+        // 订单卡单元宽 388，列表高 650。
         private const float LEFT = 33f;
         private const float GAP = 25f;
+        private const float DEPOT_WIDTH = 187.6f;
         private const float CLAIM_WIDTH = 205f;
         private const float CARD_WIDTH = 388f;
         private const float HEIGHT = 650f;
@@ -44,6 +47,8 @@ namespace GameLogic
         private readonly GameObject m_template;
         private readonly RectTransform m_content;
         private readonly RectTransform m_depot;
+        private readonly Image m_imgDepotTop;
+        private readonly Text m_textDepotCount;
         private readonly Func<string, Sprite> m_icon;
         private readonly Action<int> m_deliver;
         // 按订单 ID 索引：同一天订单 ID 不重复。
@@ -54,22 +59,36 @@ namespace GameLogic
         private int m_day;
         private bool m_rendered;
 
-        /// <param name="depot">临时奖励仓入口单元，由棋盘页创建，这里只管它的位置。</param>
+        /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
         /// <param name="deliver">点订单卡上的交付按钮，参数是订单在当天序列里的位置。</param>
-        public MergeOrderBar(GameObject template, RectTransform content, RectTransform depot, Func<string, Sprite> icon,
+        /// <param name="claim">点领取日奖励入口。</param>
+        public MergeOrderBar(GameObject template, RectTransform content, Func<string, Sprite> icon, Action claimReward,
             Action<int> deliver, Action claim)
         {
             m_template = template;
             m_content = content;
-            m_depot = depot;
             m_icon = icon;
             m_deliver = deliver;
+            // 来源运行态：列表内容贴视口左下角。
+            m_content.anchorMin = m_content.anchorMax = m_content.pivot = Vector2.zero;
+            m_content.anchoredPosition = Vector2.zero;
+            m_content.sizeDelta = new Vector2(0f, HEIGHT);
+            m_depot = CreateCell("MergeRewardDepot", DEPOT_WIDTH, "RewardDepot");
+            m_depot.anchoredPosition = new Vector2(LEFT, 0f);
+            m_depot.Find(DEPOT + "CountdownTimeTxt").gameObject.SetActive(false);
+            m_imgDepotTop = m_depot.Find(DEPOT + "Reward").GetComponent<Image>();
+            m_textDepotCount = m_depot.Find(DEPOT + "RedDot/GameText").GetComponent<Text>();
+            m_depot.Find("RewardDepot/Rewards").GetComponent<Button>().onClick.AddListener(() => claimReward());
+            m_depot.gameObject.SetActive(false);
             m_claim = CreateCell("MergeDayRewardEntry", CLAIM_WIDTH, "TodayReward");
             m_claimButton = (RectTransform)m_claim.Find("TodayReward/Img_daygift_button");
             m_claimBubble = (RectTransform)m_claim.Find("TodayReward/alldone_Group_1");
             m_claimButton.GetComponent<Button>().onClick.AddListener(() => claim());
             m_claim.gameObject.SetActive(false);
         }
+
+        /// <summary>临时奖励仓入口的位置：入仓的奖励棋子飞向它，领取的棋子从它飞出。</summary>
+        public Transform Depot => m_depot;
 
         /// <summary>订单卡的位置：交付的棋子飞向它，订单奖励从它飞出。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
@@ -100,8 +119,19 @@ namespace GameLogic
             return cell;
         }
 
-        public void Render(MergeBoardViewData data, bool depotVisible)
+        public void Render(MergeBoardViewData data)
         {
+            bool depotVisible = data.DepotCount > 0;
+            m_depot.gameObject.SetActive(depotVisible);
+            if (depotVisible)
+            {
+                m_imgDepotTop.sprite = m_icon(TbMergePieceConfig.DataMap[data.DepotTopPiece].Icon);
+                m_textDepotCount.text = data.DepotCount.ToString();
+            }
+            // 还没有棋盘状态时不排订单。
+            if (data.Pieces.Length == 0)
+                return;
+
             // 换天或整体重建：前一天的订单卡全部换掉。
             if (data.Day != m_day)
             {
@@ -116,7 +146,7 @@ namespace GameLogic
             if (depotVisible)
             {
                 Place(m_depot, x, false);
-                x += m_depot.sizeDelta.x + GAP;
+                x += DEPOT_WIDTH + GAP;
             }
 
             ShowClaim(data.CanClaimDay);
