@@ -6,7 +6,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 把一条共享玩法指令编码成外网批同步的一条指令消息。
-    /// 本文件只引用协议生成类型和共享玩法，MergeAuthority 验收直接链接这份源文件。
+    /// 本文件只引用协议生成类型和共享玩法，MergeAuthority 验收直接链接这份源文件；pre-merge 会编译 MergeAuthority 检查这一点。
     /// </summary>
     internal static class MergeCommandEncoder
     {
