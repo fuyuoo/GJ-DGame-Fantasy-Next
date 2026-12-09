@@ -48,12 +48,15 @@ namespace DGame.SharedGameplay
             }
         }
 
+        /// <summary>新棋子能否落在这一格：只有空格可以。</summary>
+        public static bool IsEmpty(IMergeQuery state, int cell) => state.States[cell] == CellState.Empty;
+
         /// <summary>行优先第一个空格（下标最小）；没有空格返回 -1。</summary>
         public static int FirstEmpty(IMergeQuery state)
         {
             for (int cell = 0; cell < state.States.Count; cell++)
             {
-                if (state.States[cell] == CellState.Empty)
+                if (IsEmpty(state, cell))
                     return cell;
             }
             return -1;
@@ -73,7 +76,7 @@ namespace DGame.SharedGameplay
                 {
                     int cell = y * state.Width + x;
                     int distance = Math.Abs(x - originX) + Math.Abs(y - originY);
-                    if (state.States[cell] == CellState.Empty && distance < bestDistance)
+                    if (IsEmpty(state, cell) && distance < bestDistance)
                     {
                         best = cell;
                         bestDistance = distance;

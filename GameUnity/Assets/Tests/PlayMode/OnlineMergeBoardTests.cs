@@ -209,19 +209,31 @@ public sealed class OnlineMergeBoardTests
             AssertTopBar(opening);
             if (production)
             {
-                // 每步等表现落地后按当前状态选（优先级同 Headless 脚本），只经界面输入，直到领取日奖励并关闭弹窗。
-                const int budget = 78; // Headless 第 1 天 52 条指令的 1.5 倍（spec #86 Q17）
+                // 步数预算是当前配置下第 1 天指令数的 1.5 倍（spec #86 Q17、Q18）：从开局快照按同一选步、开局逻辑时间在本地跑完第 1 天得到条数。
                 var rules = session.Rules;
+                var simulated = MergeGame.Restore(rules, openingState);
+                int simulatedSteps = 0;
+                while (simulated.State.Day == 1)
+                {
+                    long time = simulated.State.LogicalTime;
+                    var next = ProductionStepPicker.Next(rules, simulated.Project(time));
+                    Assert.That(next, Is.Not.Null, $"本地模拟第 {simulatedSteps + 1} 步没有可做的事");
+                    Assert.That(simulated.Submit(next.Value, ++simulatedSteps, time).Rejection, Is.EqualTo(MergeRejection.None),
+                        $"本地模拟第 {simulatedSteps} 步被拒绝");
+                }
+                int budget = simulatedSteps * 3 / 2;
+
+                // 每步等表现落地后按当前状态选（与 Headless 脚本同一份选步），只经界面输入，直到领取日奖励并关闭弹窗。
                 while (session.State.Day == 1)
                 {
                     Assert.That(commits.Count, Is.LessThan(budget), $"{budget} 步内完成第 1 天");
-                    var step = NextProductionStep(session);
+                    var step = ProductionStepPicker.Next(rules, session.Project());
                     Assert.That(step, Is.Not.Null, $"第 {commits.Count + 1} 步没有可做的事");
                     yield return PlayStep(session, step.Value);
                 }
 
                 var played = commits.Select(commit => commit.Command).ToArray();
-                Debug.Log($"纯生产第 1 天：{played.Length} 步（预算 {budget}）");
+                Debug.Log($"纯生产第 1 天：{played.Length} 步（本地模拟 {simulatedSteps} 步，预算 {budget}）");
                 Assert.That(played.Count(command => command.Kind == MergeCommandType.DeliverOrder),
                     Is.EqualTo(rules.Days[0].OrderIds.Count), "第 1 天每个订单交付一次");
                 Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
@@ -229,7 +241,7 @@ public sealed class OnlineMergeBoardTests
                 yield return WaitFor(() => confirmed == commits.Count && session.PendingCount == 0,
                     "全部指令得到服务器确认，待确认队列清空", 60);
                 Assert.That(sent.Keys, Is.EqualTo(Enumerable.Range(1, commits.Count).Select(sequence => (long)sequence)),
-                    "服务器确认序号等于提交条数");
+                    "发给服务器的序号从 1 连续到提交条数");
                 Assert.That(sent.Values.Select(item => item.Command), Is.EqualTo(played), "发给服务器的指令就是界面提交的指令");
                 Assert.That(played.Where(command => command.IsGm), Is.Empty, "没有 GM 指令");
                 Assert.That(serverRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");

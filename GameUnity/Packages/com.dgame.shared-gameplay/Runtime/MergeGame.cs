@@ -584,12 +584,12 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// 跳过充能的钻石价：先取价格序列，用完后按 max(最低价, ceil(系数 × 剩余秒 / 每层充能秒)) 计算。
-        /// <paramref name="state"/> 须已结算到要报价的时间；该格不是正在充能的发射器时返回 -1。
+        /// <paramref name="state"/> 须已结算到要报价的时间；该格不是正在充能的发射器或格子状态不允许激活时返回 -1。
         /// </summary>
         public static int SkipChargePrice(MergeRules rules, IMergeQuery state, int cell)
         {
             long end = state.ChargeEndTime(cell);
-            if (end == 0)
+            if (end == 0 || !MergeCellAccess.Allows(rules, state.States[cell], CellAction.Activate))
                 return -1;
 
             var settings = rules.Settings;
@@ -712,7 +712,7 @@ namespace DGame.SharedGameplay
             if (state.UndoPiece == 0)
                 return MergeRejection.NoUndo;
             int cell = state.UndoCell;
-            if (state.States[cell] != CellState.Empty)
+            if (!MergeCellAccess.IsEmpty(state, cell))
                 return MergeRejection.CellOccupied;
             if (state.Gold < state.UndoGold)
                 return MergeRejection.NotEnoughGold;
@@ -755,7 +755,7 @@ namespace DGame.SharedGameplay
             {
                 return MergeRejection.CellOutOfBounds;
             }
-            else if (state.States[target] != CellState.Empty)
+            else if (!MergeCellAccess.IsEmpty(state, target))
             {
                 return MergeRejection.CellOccupied;
             }
@@ -801,7 +801,7 @@ namespace DGame.SharedGameplay
             {
                 return MergeRejection.CellOutOfBounds;
             }
-            if (state.States[cell] != CellState.Empty || !Rules.Pieces.ContainsKey(pieceId) || bubbleSeconds < 0)
+            if (!MergeCellAccess.IsEmpty(state, cell) || !Rules.Pieces.ContainsKey(pieceId) || bubbleSeconds < 0)
                 return MergeRejection.GmInvalid;
 
             bool bubble = bubbleSeconds > 0;

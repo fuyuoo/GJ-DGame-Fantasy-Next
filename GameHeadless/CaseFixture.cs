@@ -141,6 +141,9 @@ internal abstract class CaseScript(MergeRules rules)
         }
     }
 
+    /// <summary>换成另一局的存档，用来在不同的规则配置下摆出同一局面。</summary>
+    public void Load(byte[] saved) => Game = MergeGame.Restore(rules, saved);
+
     /// <summary>存档改一个字段后再读回来，用来摆出指令到不了的局面。</summary>
     public void Reload(SavedField field, int value) =>
         Game = MergeGame.Restore(rules, CaseFixture.Changed(Game.SaveState(), Game.State, field, value));

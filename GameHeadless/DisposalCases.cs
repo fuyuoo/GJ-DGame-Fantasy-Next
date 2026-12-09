@@ -10,8 +10,9 @@ using static CaseFixture;
 /// </summary>
 internal static class DisposalCases
 {
-    public static FixedCase[] Run() =>
-        [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip(), CellAccess(), Placement()];
+    /// <param name="formal">正式配置，格子准入用例的正式表分支取它的格子状态表。</param>
+    public static FixedCase[] Run(MergeRules formal) =>
+        [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip(), CellAccess(formal), Placement(), SkipChargeAndDeleteAccess()];
 
     /// <summary>
     /// 出售按售价加金币，删除不加；两者都只对普通格上处置方式相符的棋子有效：
@@ -206,14 +207,14 @@ internal static class DisposalCases
     }
 
     /// <summary>
-    /// 激活、处置、入包按格子状态表放行（spec #86 场景 CellAccessFollowsControlledTables）。同一局面先用标准表（与正式表相同），
+    /// 激活、处置、入包按格子状态表放行（spec #86 场景 CellAccessFollowsControlledTables）。同一局面先用正式配置的格子状态表，
     /// 再用受控表 A（半遮罩可激活）点半遮罩上的手动发射器、收取半遮罩上的资源棋子，最后用受控表 B（普通格不可处置、不可入包）出售、入包。
-    /// 标准表：半遮罩上的激活拒绝 CellLocked，普通格上的出售、入包成功；受控表结果相反。
+    /// 正式表：半遮罩上的激活拒绝 CellLocked，普通格上的出售、入包成功；受控表结果相反。正式表改了这几列开关，本用例会出现差异。
     /// </summary>
-    private static FixedCase CellAccess()
+    private static FixedCase CellAccess(MergeRules formalRules)
     {
         const string board = "20H 9H 1N 2N 0E 0E";
-        var formal = new Script(Rules(3, board));
+        var formal = new Script(Rules(3, board, cellStates: [.. formalRules.CellStates.Values]));
         formal.Open();
         formal.Do(MergeCommand.TapEmitter(0));
         formal.Do(MergeCommand.CollectResource(1));
@@ -279,6 +280,38 @@ internal static class DisposalCases
             "GmInvalid" + occupied, "GmInvalid" + occupied, "GmInvalid" + occupied,
             "None" + occupied + " Depot 4 x1 from -1",
             "None [2N 4N 0E 1N 20N 0E 1B 1N 1H] 98/105/100 bag[3]/2 undo[1@0 5] Claim 4>1");
+    }
+
+    /// <summary>
+    /// 跳过充能的报价和指令、删除指令都按格子状态表放行。同一局面（普通格 0 上的手动发射器点了 3 次、正在充能）：
+    /// 标准表下报价为价格序列首项 0，跳过充能和删除格 1 的棋子 3 都成功；
+    /// 受控表（普通格不可激活、不可处置）下读同一份存档，报价为 -1，跳过充能和删除都拒绝 CellLocked。
+    /// </summary>
+    private static FixedCase SkipChargeAndDeleteAccess()
+    {
+        const string board = "20N 3N 0E 0E 0E 0E";
+        var standard = new Script(Rules(3, board));
+        standard.Setup(OpeningTime + 1, MergeCommand.TapEmitter(0), 3);
+        var charging = standard.Game.SaveState();
+        standard.Show();
+        standard.Note($"skip price {MergeGame.SkipChargePrice(standard.Game.Rules, standard.Game.State, 0)}");
+        standard.Do(MergeCommand.SkipCharge(0));
+        standard.Do(MergeCommand.Delete(1));
+
+        var locked = new Script(Rules(3, board, cellStates: WithRow(
+            new MergeCellStateRule(CellState.Normal, true, true, false, false, true, true, true, true, null))));
+        locked.Load(charging);
+        locked.Note($"skip price {MergeGame.SkipChargePrice(locked.Game.Rules, locked.Game.State, 0)}");
+        locked.Do(MergeCommand.SkipCharge(0));
+        locked.Do(MergeCommand.Delete(1));
+        const string tapped = " [20N 3N 1N 1N 1N 0E] 97/100/100 bag[]/2 undo[]";
+        return standard.Case("cell-access-skip-charge-delete", locked,
+            "state" + tapped,
+            "skip price 0",
+            "None" + tapped + " SkipCharge 0",
+            "None [20N 0E 1N 1N 1N 0E] 97/100/100 bag[]/2 undo[3@1 0] Delete 3 from 1",
+            "skip price -1",
+            "CellLocked" + tapped, "CellLocked" + tapped);
     }
 
     /// <summary>标准格子状态表换掉一行。</summary>

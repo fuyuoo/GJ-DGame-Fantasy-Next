@@ -3,7 +3,7 @@ using DGame.SharedGameplay;
 
 /// <summary>
 /// 脚本试玩 <c>orders-3days</c>：正式配置、棋盘表的固定种子，不用 GM 指令，连续完成前 3 个经营日的订单并领取日奖励。
-/// 脚本每一步按固定优先级选一条指令（见 <see cref="Next"/>），没有可做的事时把逻辑时间推进到下一次充能或体力恢复。
+/// 脚本每一步按固定优先级选一条指令（见 <see cref="ProductionStepPicker.Next"/>，与 PlayMode 联机纯生产用例共用），没有可做的事时把逻辑时间推进到下一次充能或体力恢复。
 /// 固定时间变体 <c>orders-3days-fixed</c> 全部指令取开局逻辑时间，需要等待时停下并报告原因：
 /// 服务器拒绝晚于“收到时间 + 容差”的逻辑时间，原脚本每步推进 1 秒，3 天的指令无法在容差内提交给服务端权威验收。
 /// 报告逐步记录拒绝原因、事件和状态摘要，并按经营日汇总操作数与体力消耗；回放时重新执行记录的指令逐项比较。
@@ -28,7 +28,7 @@ internal static class OrderPlaythrough
         {
             if (!fixedTime)
                 now++;
-            var command = Next(rules, game.Project(now));
+            var command = ProductionStepPicker.Next(rules, game.Project(now));
             if (command == null)
             {
                 long? wake = NextWake(rules, game.Project(now));
@@ -113,72 +113,6 @@ internal static class OrderPlaythrough
         return report.Days.Length == DaysToPlay && report.End.Day == DaysToPlay + 1
             ? null
             : $"脚本试玩没有完成前 {DaysToPlay} 天：停在第 {report.End.Day} 天，共 {report.Steps.Length} 条指令";
-    }
-
-    /// <summary>
-    /// 固定优先级：领取日奖励 → 交付凑得齐的订单 → 合成（按格子下标取第一对，目标可以是半遮罩）→ 领取临时奖励仓 →
-    /// 收取资源棋子 → 点发射器（优先能掉出订单所需棋子链的）→ 满盘时处置一个订单用不上的棋子。都做不了返回 null。
-    /// </summary>
-    private static MergeCommand? Next(MergeRules rules, IMergeQuery state)
-    {
-        if (state.DayRewardReady)
-            return MergeCommand.ClaimDayReward();
-
-        var orderIds = rules.Days[state.Day - 1].OrderIds;
-        var wantedChains = new HashSet<int>();
-        for (int i = 0; i < orderIds.Count; i++)
-        {
-            if (state.OrderDone[i])
-                continue;
-            var order = rules.Orders[orderIds[i]];
-            if (MergeGame.OrderProgress(rules, state, order.Id).Deliverable)
-                return MergeCommand.DeliverOrder(order.Id);
-            foreach (var need in order.Requirements)
-                wantedChains.Add(rules.Pieces[need.PieceId].ChainId);
-        }
-
-        var normal = Enumerable.Range(0, state.Cells.Count).Where(cell => state.States[cell] == CellState.Normal).ToArray();
-        foreach (int source in normal)
-        {
-            if (rules.Pieces[state.Cells[source]].MergeResultId == 0)
-                continue;
-            for (int target = 0; target < state.Cells.Count; target++)
-            {
-                if (target != source && state.Cells[target] == state.Cells[source] &&
-                    state.States[target] is CellState.Normal or CellState.HalfMask)
-                    return MergeCommand.Drag(source, target);
-            }
-        }
-
-        bool hasEmpty = state.States.Contains(CellState.Empty);
-        if (hasEmpty && state.RewardDepot.Count > 0)
-            return MergeCommand.ClaimReward(state.RewardDepot[^1]);
-        foreach (int cell in normal)
-        {
-            if (rules.Pieces[state.Cells[cell]].Kind == PieceKind.Resource)
-                return MergeCommand.CollectResource(cell);
-        }
-
-        var emitters = normal.Where(cell => rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual &&
-            state.ChargeEndTime(cell) == 0).ToArray();
-        if (emitters.Length == 0 || state.Stamina < rules.Settings.EmitterStaminaCost)
-            return null;
-        if (hasEmpty)
-        {
-            bool Useful(int cell) => rules.Pieces[state.Cells[cell]].Emitter.DropBag
-                .Any(entry => wantedChains.Contains(rules.Pieces[entry.PieceId].ChainId));
-            return MergeCommand.TapEmitter(emitters.Where(Useful).DefaultIfEmpty(emitters[0]).First());
-        }
-
-        // 满盘：处置一个订单用不上的最低级棋子，腾出产出位置。
-        int spare = normal.Where(cell => rules.Pieces[state.Cells[cell]] is { Kind: not PieceKind.Emitter, Disposal: not PieceDisposal.None } piece &&
-                !wantedChains.Contains(piece.ChainId))
-            .OrderBy(cell => rules.Pieces[state.Cells[cell]].Level).ThenBy(cell => cell).DefaultIfEmpty(-1).First();
-        if (spare < 0)
-            return null;
-        return rules.Pieces[state.Cells[spare]].Disposal == PieceDisposal.Sell
-            ? MergeCommand.Sell(spare)
-            : MergeCommand.Delete(spare);
     }
 
     /// <summary>下一次有发射器充能完成或体力恢复一点的逻辑时间；都没有返回 null。</summary>

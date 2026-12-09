@@ -57,9 +57,8 @@ KINDS = {1: "普通产品", 2: "发射器", 8: "前置物", 4: "资源棋子"}
 STATES = {1: "空格", 2: "普通格", 3: "气泡格", 4: "半遮罩格", 5: "经营日遮罩", 6: "普通遮罩", 7: "奖励遮罩"}
 RESOURCES = {1: "体力", 2: "金币", 3: "钻石"}
 DAY_MASK, NORMAL = 5, 2
-MANUAL_EMITTER = (2, 1)
-# 来源手动发射器 (ItemType1, ItemType2) 在本工程 MergeEmitMode 枚举里的别名。
-MANUAL_EMIT_MODE = "手动"
+# 来源手动发射器 (ItemType1, ItemType2) → 本工程 MergeEmitMode 枚举里的别名。
+MANUAL_EMITTER = {(2, 1): "手动"}
 # 来源是自动发射器的珠宝盒 4–8 级：按普通产品导入。
 PLAIN_JEWELRY_BOXES = range(804, 809)
 # 日奖励里过滤掉的四类，键为 (ItemType1, ItemType2)；整类过滤写 (ItemType1, None)。
@@ -201,7 +200,7 @@ def main(source):
 
     def imported(item):
         kind = item["ItemType1"]
-        return (kind in (1, 4) or (kind, item["ItemType2"]) == MANUAL_EMITTER
+        return (kind in (1, 4) or (kind, item["ItemType2"]) in MANUAL_EMITTER
                 or (kind == 8 and item["ItemTypeID"] >= 5 and item["ItemLevel"] <= 3)
                 or item["ID"] in PLAIN_JEWELRY_BOXES)
 
@@ -216,7 +215,8 @@ def main(source):
     piece_rows, text_rows, cut = [], [], []
     for item in pieces:
         piece_id, kind = item["ID"], item["ItemType1"]
-        emitter, resource = (kind, item["ItemType2"]) == MANUAL_EMITTER, kind == 4
+        emit_mode = MANUAL_EMITTER.get((kind, item["ItemType2"]))
+        emitter, resource = emit_mode is not None, kind == 4
         result = item["MergeGroup"][0][1] if item["MergeGroup"] else 0
         if result and result not in ids:
             cut.append(f"{piece_id}→{result}")
@@ -231,7 +231,7 @@ def main(source):
         texts = [TEXT_ID_BASE + item[key] for key in ("ItemTipsTitle", "ItemTipsDescription")]
         piece_rows.append([
             piece_id, KINDS[1 if piece_id in PLAIN_JEWELRY_BOXES else kind],
-            MANUAL_EMIT_MODE if emitter else None, RESOURCES[item["ItemType2"]] if resource else None, item["ItemLevel"],
+            emit_mode, RESOURCES[item["ItemType2"]] if resource else None, item["ItemLevel"],
             item["ItemTypeID"], result or None, item["ItemValue"][0][1] if resource else 0, item["Cost"],
             "出售" if price > 0 else "删除" if price == 0 else "不可处置", max(price, 0),
             ";".join(",".join(map(str, drop)) for drop in drops) or None,

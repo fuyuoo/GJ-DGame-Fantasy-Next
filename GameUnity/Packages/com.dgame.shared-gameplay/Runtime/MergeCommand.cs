@@ -157,7 +157,9 @@ namespace DGame.SharedGameplay
         public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0) =>
             TryCreate(kind, a, b, c, out var command)
                 ? command
-                : throw new ArgumentException($"{kind} takes {ParameterCount(kind)} parameter(s).");
+                : throw new ArgumentException(ParameterCount(kind) < 0
+                    ? $"Unknown command kind {kind}."
+                    : $"{kind} takes {ParameterCount(kind)} parameter(s).");
 
         /// <summary>把源格的棋子拖到目标格：依次按移动、合成、交换判定。</summary>
         public static MergeCommand Drag(int source, int target) => Create(MergeCommandType.Drag, source, target);
