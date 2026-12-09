@@ -636,6 +636,40 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>提示-棋盘连续被拒：“体力不足”还在显示时把发射器拖进背包被拒，提示立即换成“不能入包”。</summary>
+    [UnityTest]
+    public IEnumerator ConsecutiveRejectionsShowTheLatestTip()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production, stamina: 0);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var opening = session.State;
+            yield return Tap(config.Emitter);
+            yield return Tap(config.Emitter);
+            yield return WaitFor(() => TipText() == G.R(51000019), "弹出“体力不足”提示");
+            yield return DragToBag(config.Emitter);
+            Assert.That(session.State, Is.SameAs(opening), "体力不足不产出，发射器不能入包");
+            Assert.That(TipText(), Is.EqualTo(G.R(51000027)), "第二条提示立即替换第一条");
+            yield return Capture("gm-offline-consecutive-rejections-tip");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            GameModule.UIModule.CloseWindow<TipsUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
     /// <summary>资源配置表每一行的飞行落点路径在棋盘页里都能找到节点：路径失效时资源奖励飞行才会出错，这里提前发现。</summary>
     [UnityTest]
     public IEnumerator EveryResourceFlyTargetIsANodeOnTheBoardPage()
