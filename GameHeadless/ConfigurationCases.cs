@@ -38,18 +38,22 @@ internal static class ConfigurationCases
                     "MissingField TbMergeInitialBoardConfig[4].UnlockDay",
                     "MissingField TbMergeBackpackExpandConfig[2]"
                 ],
-                () => MergeRules.FromTables([new MergeBoardRow(1, 2, 2, "", "", 7)],
-                    Settings(staminaMax: 0, bubbleExpirePieceId: 0),
+                Assemble(tables =>
+                {
+                    tables.Boards = [new MergeBoardRow(1, 2, 2, "", "", 7)];
+                    tables.Settings = Settings(staminaMax: 0, bubbleExpirePieceId: 0);
+                    tables.Pieces =
                     [
                         Piece(1, mergeResultId: 2, disposal: PieceDisposal.Sell), Piece(2),
                         Piece(3, PieceKind.Emitter, subType: 1), Piece(4, PieceKind.Resource, subType: 2)
-                    ],
-                    CellStates(),
+                    ];
+                    tables.InitialCells =
                     [
                         Cell(1, 0, 0, 0), Cell(2, 1, 0, 1), Cell(3, 0, 1, 2, CellState.RewardMask),
                         Cell(4, 1, 1, 2, CellState.DayMask)
-                    ],
-                    [], Orders(), Days())),
+                    ];
+                    tables.BackpackExpansions = [];
+                })),
             Case("config-bad-reference",
                 [
                     "BadReference TbGameConfig.BubbleExpirePieceId=9",
@@ -63,35 +67,38 @@ internal static class ConfigurationCases
                     "BadReference TbMergeInitialBoardConfig[2].PieceId=6",
                     "BadReference TbMergeInitialBoardConfig[4].Rewards[0].PieceId=5"
                 ],
-                () => MergeRules.FromTables(Board(), Settings(bubbleExpirePieceId: 9),
+                Assemble(tables =>
+                {
+                    tables.Settings = Settings(bubbleExpirePieceId: 9);
+                    tables.Pieces =
                     [
                         Piece(1, mergeResultId: 9, drops: [new PieceDrop(8, 1, 0)]), Piece(2),
                         Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceCount(7, 1)], uses: 1, depletedPieceId: 6),
                         Piece(4, PieceKind.Resource, subType: 5, resourceValue: 1)
-                    ],
-                    CellStates(halfMaskNext: (CellState)9),
+                    ];
+                    tables.CellStates = CellStates(halfMaskNext: (CellState)9);
+                    tables.InitialCells =
                     [
                         Cell(1, 5, 0, 1), Cell(2, 1, 0, 6), Cell(3, 0, 1, 2),
                         Cell(4, 1, 1, 2, CellState.RewardMask, rewards: [new RewardEntry(RewardType.Piece, 5, 1)])
-                    ],
-                    Expansions(), Orders(), Days())),
+                    ];
+                })),
             // 非发射器行误填的发射器字段经行级转换后仍要校验，不能被丢弃。
             Case("config-stray-emitter-fields",
                 [
                     "BadReference TbMergePieceConfig[3].DepletedPieceId=6",
                     "BadReference TbMergePieceConfig[3].DropBag[0]=7"
                 ],
-                () => MergeRules.FromTables(Board(), Settings(),
-                    [
-                        .. Pieces(),
-                        MergeRuleRows.Piece(new MergePieceConfig
-                        {
-                            Id = 3, Kind = MergePieceKind.Product, Level = 1, ChainId = 1, Disposal = MergeDisposal.Delete,
-                            AfterMergeDrops = [], DropBag = [new MergeBagEntry { PieceId = 7, Count = 1 }],
-                            DepletedPieceId = 6
-                        })
-                    ],
-                    CellStates(), Cells(), Expansions(), Orders(), Days())),
+                Assemble(tables => tables.Pieces =
+                [
+                    .. Pieces(),
+                    MergeRuleRows.Piece(new MergePieceConfig
+                    {
+                        Id = 3, Kind = MergePieceKind.Product, Level = 1, ChainId = 1, Disposal = MergeDisposal.Delete,
+                        AfterMergeDrops = [], DropBag = [new MergeBagEntry { PieceId = 7, Count = 1 }],
+                        DepletedPieceId = 6
+                    })
+                ])),
             // 格子状态表 7 种状态都要有行；气泡行的下一状态必填（释放、戳破、到期后变成它）。
             Case("config-cell-states",
                 [
@@ -99,9 +106,8 @@ internal static class ConfigurationCases
                     "MissingField TbMergeCellStateConfig[NormalMask]",
                     "MissingField TbMergeCellStateConfig[Bubble].NextState"
                 ],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(),
-                    [.. CellStates(bubbleNext: null).Where(rule => rule.State is not (CellState.Empty or CellState.NormalMask))],
-                    Cells(), Expansions(), Orders(), Days())),
+                Assemble(tables => tables.CellStates =
+                    [.. CellStates(bubbleNext: null).Where(rule => rule.State is not (CellState.Empty or CellState.NormalMask))])),
             // 数值范围：背包初始格数不超过上限且不为负，掉落权重不为负，掉落袋每项数量大于 0。
             Case("config-range",
                 [
@@ -109,26 +115,31 @@ internal static class ConfigurationCases
                     "MissingField TbMergePieceConfig[1].AfterMergeDrops[1].Weight",
                     "MissingField TbMergePieceConfig[3].DropBag[1].Count"
                 ],
-                () => MergeRules.FromTables(Board(), Settings(backpackInitialSlots: 3),
+                Assemble(tables =>
+                {
+                    tables.Settings = Settings(backpackInitialSlots: 3);
+                    tables.Pieces =
                     [
                         Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, 0), new PieceDrop(0, -1, 0)]), Piece(2),
                         Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceCount(1, 1), new PieceCount(2, 0)], uses: 1)
-                    ],
-                    CellStates(), Cells(), Expansions(), Orders(), Days())),
+                    ];
+                })),
             Case("config-negative-slots", ["MissingField TbGameConfig.BackpackInitialSlots"],
-                () => MergeRules.FromTables(Board(), Settings(backpackInitialSlots: -1), Pieces(), CellStates(), Cells(),
-                    Expansions(), Orders(), Days())),
+                Assemble(tables => tables.Settings = Settings(backpackInitialSlots: -1))),
             Case("config-row-count",
                 [
                     "InvalidRowCount TbMergePieceConfig rows=0",
                     "InvalidRowCount TbMergeCellStateConfig rows=0",
                     "InvalidRowCount TbMergeBoardConfig rows=2"
                 ],
-                () => MergeRules.FromTables([.. Board(), .. Board()], Settings(), [], [], Cells(), Expansions(), Orders(),
-                    Days())),
+                Assemble(tables =>
+                {
+                    tables.Boards = [.. Board(), .. Board()];
+                    tables.Pieces = [];
+                    tables.CellStates = [];
+                })),
             Case("config-board-size", ["InvalidRowCount TbMergeInitialBoardConfig rows=3"],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells()[..3], Expansions(), Orders(),
-                    Days())),
+                Assemble(tables => tables.InitialCells = Cells()[..3])),
             // 订单至少一项需求，需求与奖励数量大于 0；经营日从 1 起连续，每天至少一单。
             Case("config-order-missing-field",
                 [
@@ -138,12 +149,15 @@ internal static class ConfigurationCases
                     "MissingField TbMergeDayRewardConfig[2]",
                     "MissingField TbMergeDayRewardConfig[3].OrderIds"
                 ],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(),
+                Assemble(tables =>
+                {
+                    tables.Orders =
                     [
                         new MergeOrder(1, [], []),
                         new MergeOrder(2, [new PieceCount(1, 0)], [new RewardEntry(RewardType.Gold, 0, 0)])
-                    ],
-                    [new MergeDay(1, [], [1]), new MergeDay(3, [], [])])),
+                    ];
+                    tables.Days = [new MergeDay(1, [], [1]), new MergeDay(3, [], [])];
+                })),
             // 订单需求、订单奖励和日奖励里的棋子要在棋子表，日奖励表引用的订单要在订单表。
             Case("config-order-bad-reference",
                 [
@@ -152,21 +166,29 @@ internal static class ConfigurationCases
                     "BadReference TbMergeDayRewardConfig[1].Rewards[0].PieceId=7",
                     "BadReference TbMergeDayRewardConfig[1].OrderIds[1]=99"
                 ],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(),
-                    [new MergeOrder(1, [new PieceCount(9, 1)], [new RewardEntry(RewardType.Piece, 8, 1)])],
-                    [new MergeDay(1, [new RewardEntry(RewardType.Piece, 7, 1)], [1, 99])])),
+                Assemble(tables =>
+                {
+                    tables.Orders = [new MergeOrder(1, [new PieceCount(9, 1)], [new RewardEntry(RewardType.Piece, 8, 1)])];
+                    tables.Days = [new MergeDay(1, [new RewardEntry(RewardType.Piece, 7, 1)], [1, 99])];
+                })),
             // 同一天的订单序列里订单 ID 不能重复；不同经营日可以用同一个订单。
             Case("config-order-duplicate",
                 ["Duplicate TbMergeDayRewardConfig[1].OrderIds[2]=1", "Duplicate TbMergeDayRewardConfig[3].OrderIds[1]=2"],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(),
-                    [.. Orders(), new MergeOrder(2, [new PieceCount(2, 1)], [])],
-                    [new MergeDay(1, [], [1, 2, 1]), new MergeDay(2, [], [1, 2]), new MergeDay(3, [], [2, 2])])),
+                Assemble(tables =>
+                {
+                    tables.Orders = [.. Orders(), new MergeOrder(2, [new PieceCount(2, 1)], [])];
+                    tables.Days = [new MergeDay(1, [], [1, 2, 1]), new MergeDay(2, [], [1, 2]), new MergeDay(3, [], [2, 2])];
+                })),
             Case("config-order-row-count",
                 ["InvalidRowCount TbMergeOrderConfig rows=0", "InvalidRowCount TbMergeDayRewardConfig rows=0"],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(), [], [])),
+                Assemble(tables =>
+                {
+                    tables.Orders = [];
+                    tables.Days = [];
+                })),
             Case("config-accepted",
                 ["Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Gold 10"],
-                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(), Orders(), Days()))
+                Assemble(_ => { }))
         ];
     }
 
@@ -203,6 +225,18 @@ internal static class ConfigurationCases
     ];
 
     private static MergeBackpackExpansion[] Expansions() => [new(2, 10)];
+
+    /// <summary>从一组完整的受控表出发，替换用例关心的表后装配。</summary>
+    private static Func<MergeRules> Assemble(Action<MergeRuleSources> change) => () =>
+    {
+        var tables = new MergeRuleSources
+        {
+            Boards = Board(), Settings = Settings(), Pieces = Pieces(), CellStates = CellStates(), InitialCells = Cells(),
+            BackpackExpansions = Expansions(), Orders = Orders(), Days = Days()
+        };
+        change(tables);
+        return MergeRules.FromTables(tables);
+    };
 
     private static FixedCase Case(string name, string[] expected, Func<MergeRules> assemble)
     {

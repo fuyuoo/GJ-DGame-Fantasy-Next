@@ -251,14 +251,20 @@ internal static class RuleCases
         MergePiece Piece(int id, int chain, int level, int result) => new(id: id, kind: PieceKind.Product, subType: 0,
             level: level, chainId: chain, mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0,
             disposal: PieceDisposal.Delete, sellPrice: 0, afterMergeDrops: [], emitter: null);
-        return MergeRules.FromTables(
-            [new MergeBoardRow(1, width, initial.Length / width, "rule-case", "v1", 7)],
-            new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1, initialStamina: 100,
-                initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: 1, bubbleReleasePrices: [0],
-                skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: 1,
-                commandTimeToleranceSeconds: 10),
-            [Piece(1, 1, 1, 2), Piece(2, 1, 2, 3), Piece(3, 1, 3, 0), Piece(5, 2, 1, 0)],
-            CellStates(), initial, [], Orders(), Days());
+        return MergeRules.FromTables(new MergeRuleSources
+        {
+            Boards = [new MergeBoardRow(1, width, initial.Length / width, "rule-case", "v1", 7)],
+            Settings = new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1,
+                initialStamina: 100, initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: 1,
+                bubbleReleasePrices: [0], skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: 1,
+                backpackMaxSlots: 1, commandTimeToleranceSeconds: 10),
+            Pieces = [Piece(1, 1, 1, 2), Piece(2, 1, 2, 3), Piece(3, 1, 3, 0), Piece(5, 2, 1, 0)],
+            CellStates = CellStates(),
+            InitialCells = initial,
+            BackpackExpansions = [],
+            Orders = Orders(),
+            Days = Days()
+        });
     }
 
     private static string Step(MergeGame game, MergeOutcome outcome)
@@ -273,28 +279,28 @@ internal static class RuleCases
     public static string EventText(MergeEvent item) => item.Kind switch
     {
         MergeEventKind.PieceMoved => $"Move {item.Source}>{item.Target} {item.Piece}",
-        MergeEventKind.PiecesSwapped => $"Swap {item.Source}<>{item.Target} {item.Piece}/{item.Value}",
+        MergeEventKind.PiecesSwapped => $"Swap {item.Source}<>{item.Target} {item.Piece}/{item.SwappedPiece}",
         MergeEventKind.PiecesMerged => $"Merge {item.Source}>{item.Target} ={item.Piece}",
-        MergeEventKind.CellStateChanged => $"State {item.Target}={(CellState)item.Value} by {item.Source}",
-        MergeEventKind.ResourceChanged => $"Res {(RewardType)item.Piece}{item.Value:+#;-#;0} from {item.Source}",
-        MergeEventKind.RewardStored => $"Depot {item.Piece} x{item.Value} from {item.Source}",
+        MergeEventKind.CellStateChanged => $"State {item.Target}={item.NewState} by {item.Source}",
+        MergeEventKind.ResourceChanged => $"Res {item.ResourceType}{item.Amount:+#;-#;0} from {item.Source}",
+        MergeEventKind.RewardStored => $"Depot {item.Piece} x{item.Amount} from {item.Source}",
         MergeEventKind.PieceSpawned => $"Spawn {item.Piece} {item.Source}>{item.Target}" +
-            (item.Value > 0 ? $" bubble {item.Value}s" : ""),
+            (item.BubbleSeconds > 0 ? $" bubble {item.BubbleSeconds}s" : ""),
         MergeEventKind.BubbleReleased => $"Release {item.Target}={item.Piece}",
-        MergeEventKind.BubbleEnded => $"BubbleEnd {item.Target}={item.Piece} {(item.Value == 1 ? "expired" : "popped")}",
+        MergeEventKind.BubbleEnded => $"BubbleEnd {item.Target}={item.Piece} {(item.Expired ? "expired" : "popped")}",
         MergeEventKind.PieceCollected => $"Collect {item.Piece} from {item.Source}",
         MergeEventKind.RewardClaimed => $"Claim {item.Piece}>{item.Target}",
         MergeEventKind.EmitterDepleted => $"Depleted {item.Target}={item.Piece}",
         MergeEventKind.ChargeSkipped => $"SkipCharge {item.Target}",
-        MergeEventKind.PieceDisposed => $"{(item.Value > 0 ? "Sell" : "Delete")} {item.Piece} from {item.Source}",
+        MergeEventKind.PieceDisposed => $"{(item.SoldGold > 0 ? "Sell" : "Delete")} {item.Piece} from {item.Source}",
         MergeEventKind.PieceRestored => $"Restore {item.Piece}>{item.Target}",
-        MergeEventKind.PieceStored => $"Store {item.Piece} {item.Source}>bag{item.Value}",
-        MergeEventKind.PieceTaken => $"Take {item.Piece} bag{item.Value}>{item.Target}",
-        MergeEventKind.BagExpanded => $"BagExpand {item.Value}",
-        MergeEventKind.PieceDelivered => $"Deliver {item.Piece} from {(item.Source < 0 ? $"bag{item.Value}" : item.Source.ToString())} to #{item.Target}",
-        MergeEventKind.OrderDelivered => $"Order #{item.Target} done at {item.Value}",
-        MergeEventKind.DayRewardReady => $"DayReady {item.Value}",
-        MergeEventKind.DayAdvanced => $"Day {item.Source}>{item.Value}",
+        MergeEventKind.PieceStored => $"Store {item.Piece} {item.Source}>bag{item.BagIndex}",
+        MergeEventKind.PieceTaken => $"Take {item.Piece} bag{item.BagIndex}>{item.Target}",
+        MergeEventKind.BagExpanded => $"BagExpand {item.BagSlots}",
+        MergeEventKind.PieceDelivered => $"Deliver {item.Piece} from {(item.Source < 0 ? $"bag{item.BagIndex}" : item.Source.ToString())} to #{item.OrderId}",
+        MergeEventKind.OrderDelivered => $"Order #{item.OrderId} done at {item.OrderIndex}",
+        MergeEventKind.DayRewardReady => $"DayReady {item.Day}",
+        MergeEventKind.DayAdvanced => $"Day {item.FinishedDay}>{item.Day}",
         _ => item.Kind.ToString()
     };
 }

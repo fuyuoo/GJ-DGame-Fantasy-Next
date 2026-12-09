@@ -170,7 +170,10 @@ namespace DGame.SharedGameplay
     {
         public int Id { get; }
         public PieceKind Kind { get; }
-        /// <summary>发射器 1 为手动；资源棋子为 <see cref="RewardType"/> 的体力、金币或钻石。</summary>
+        /// <summary>
+        /// 发射器 1 为手动；资源棋子为 <see cref="RewardType"/> 的体力、金币或钻石。
+        /// 只供规则校验、配置指纹和宿主装配读取，读方用 <see cref="IsManualEmitter"/>、<see cref="ResourceType"/>。
+        /// </summary>
         public int SubType { get; }
         public int Level { get; }
         public int ChainId { get; }
@@ -183,6 +186,10 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<PieceDrop> AfterMergeDrops { get; }
         /// <summary>非发射器为 null。</summary>
         public MergeEmitterRule Emitter { get; }
+        /// <summary>发射器且发射方式为手动：点击扣体力产出。</summary>
+        public bool IsManualEmitter => Kind == PieceKind.Emitter && SubType == MergeGame.ManualEmitter;
+        /// <summary>资源棋子收取时增加的资源，按子类型换算。</summary>
+        public RewardType ResourceType => (RewardType)SubType;
 
         public MergePiece(int id, PieceKind kind, int subType, int level, int chainId, int mergeResultId,
             int resourceValue, int bubbleReleasePrice, PieceDisposal disposal, int sellPrice,
@@ -336,6 +343,19 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>装配规则用的一组表，由宿主从 Luban 生成表转换后按名赋值。表不存在时留空。</summary>
+    public sealed class MergeRuleSources
+    {
+        public IReadOnlyList<MergeBoardRow> Boards { get; set; }
+        public MergeSettings Settings { get; set; }
+        public IReadOnlyList<MergePiece> Pieces { get; set; }
+        public IReadOnlyList<MergeCellStateRule> CellStates { get; set; }
+        public IReadOnlyList<MergeInitialCell> InitialCells { get; set; }
+        public IReadOnlyList<MergeBackpackExpansion> BackpackExpansions { get; set; }
+        public IReadOnlyList<MergeOrder> Orders { get; set; }
+        public IReadOnlyList<MergeDay> Days { get; set; }
+    }
+
     /// <summary>二合玩法的只读规则配置。三端宿主都从生成表经 <see cref="FromTables"/> 装配。</summary>
     public sealed class MergeRules
     {
@@ -368,12 +388,17 @@ namespace DGame.SharedGameplay
         public string ConfigurationVersion { get; }
         public string PlayVersion { get; }
 
-        /// <summary>表不存在时传 null。有缺项时抛出 <see cref="MergeRulesException"/>，不返回部分装配的配置。</summary>
-        public static MergeRules FromTables(IReadOnlyList<MergeBoardRow> boards, MergeSettings settings,
-            IReadOnlyList<MergePiece> pieces, IReadOnlyList<MergeCellStateRule> cellStates,
-            IReadOnlyList<MergeInitialCell> initialCells, IReadOnlyList<MergeBackpackExpansion> backpackExpansions,
-            IReadOnlyList<MergeOrder> orders, IReadOnlyList<MergeDay> days)
+        /// <summary>表为空时报缺表。有缺项时抛出 <see cref="MergeRulesException"/>，不返回部分装配的配置。</summary>
+        public static MergeRules FromTables(MergeRuleSources sources)
         {
+            var boards = sources.Boards;
+            var settings = sources.Settings;
+            var pieces = sources.Pieces;
+            var cellStates = sources.CellStates;
+            var initialCells = sources.InitialCells;
+            var backpackExpansions = sources.BackpackExpansions;
+            var orders = sources.Orders;
+            var days = sources.Days;
             var problems = new List<MergeRuleProblem>();
             void Add(MergeRuleProblemKind kind, string table, string location)
                 => problems.Add(new MergeRuleProblem(kind, table, location));

@@ -273,14 +273,18 @@ internal static class OrderCases
         MergeOrder Order(int id, (int Piece, int Count)[] needs, params RewardEntry[] gives) =>
             new(id, needs.Select(need => new PieceCount(need.Piece, need.Count)).ToArray(), gives);
         RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
-        return MergeRules.FromTables(
-            [new MergeBoardRow(1, width, initial.Length / width, "order-case", "v1", 7)],
-            new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1, initialStamina: 100,
-                initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: 1, bubbleReleasePrices: [0],
-                skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: 4, backpackMaxSlots: 4,
-                commandTimeToleranceSeconds: 10),
-            [Piece(1, 1, 1, 2), Piece(2, 1, 2, 0), Piece(3, 2, 1, 0), Piece(5, 3, 1, 0)],
-            CellStates(), initial, [],
+        return MergeRules.FromTables(new MergeRuleSources
+        {
+            Boards = [new MergeBoardRow(1, width, initial.Length / width, "order-case", "v1", 7)],
+            Settings = new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1,
+                initialStamina: 100, initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: 1,
+                bubbleReleasePrices: [0], skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: 4,
+                backpackMaxSlots: 4, commandTimeToleranceSeconds: 10),
+            Pieces = [Piece(1, 1, 1, 2), Piece(2, 1, 2, 0), Piece(3, 2, 1, 0), Piece(5, 3, 1, 0)],
+            CellStates = CellStates(),
+            InitialCells = initial,
+            BackpackExpansions = [],
+            Orders =
             [
                 Order(101, [(1, 2)], Gold(10)),
                 Order(102, [(2, 1), (3, 1)], Gold(5), new RewardEntry(RewardType.Piece, 5, 1)),
@@ -291,6 +295,7 @@ internal static class OrderCases
                 Order(107, [(1, 1), (1, 1)], Gold(4)),
                 Order(201, [(3, 1)], Gold(7))
             ],
-            days);
+            Days = days
+        });
     }
 }

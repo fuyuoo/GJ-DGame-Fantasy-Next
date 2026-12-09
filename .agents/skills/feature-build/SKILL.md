@@ -18,7 +18,7 @@ disable-model-invocation: true
 
 - 核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 `main` 在主 checkout 建集成分支 `feat/<spec号>-<短名>`，不建 worktree。集成分支已存在时切过去续跑，跳过下一条。
 - **基线**：派第一张票前，在分支起点跑一遍 matt-workflow「合并门槛」，结果写成 spec 评论，第一行 `基线：<SHA> passed|failed`。失败就停下，由用户决定先修 `main` 还是带着已知失败开工。
-- 票据调度留在编排者自己手里，不交给实现子代理。每张票交给一个全新的实现子代理，正文按 matt-workflow「短委派」；上一个子代理提交并经复核后再派下一个。
+- 票据调度留在编排者自己手里，不交给实现子代理。编排者只读 spec 的 Tickets、验收与未决项几节，票的正文交给实现子代理读。每张票交给一个全新的实现子代理，正文按 matt-workflow「短委派」；上一个子代理提交并经复核后再派下一个。
 - 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket；证据评论里的「另行处理」逐条转成 issue（标 `needs-triage`，正文写来源票）或注明不处理的原因。
 - 其余票全部关闭后、派整局验收票前，在主对话做 Standards / Spec 双轴评审（`.agents/skills/mattpocock/code-review/SKILL.md`，固定点 `main`），问题要么修复要么记录在 spec：几行就能改完的由主对话直接改，改动更大的交一个实现子代理。
 

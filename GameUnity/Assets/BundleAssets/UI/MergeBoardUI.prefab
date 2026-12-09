@@ -4981,7 +4981,7 @@ GameObject:
   - component: {fileID: 1990942804444096605}
   - component: {fileID: 4335126934818115144}
   m_Layer: 5
-  m_Name: TXT_1_8_150_6_1
+  m_Name: DayText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5655,7 +5655,7 @@ GameObject:
   - component: {fileID: 3271962767151018581}
   - component: {fileID: 4010875068903691377}
   m_Layer: 5
-  m_Name: GameText_1
+  m_Name: RequirementCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8639,7 +8639,7 @@ GameObject:
   - component: {fileID: 8849293853068208480}
   - component: {fileID: 171730817998516884}
   m_Layer: 5
-  m_Name: GameText
+  m_Name: RequirementCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

@@ -53,7 +53,7 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 异步测试使用调用方的总体期限；CLI 请求超时不能当作后台测试已结束。总体期限到期后报告 blocked/结果未知，记录最后状态与耗时，保留现场；不自动取消测试、删除状态文件或换入口重放。无需为此新增执行脚本。
 
-`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。
+`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
 
 ## 写入与结果
 
@@ -64,6 +64,12 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 ```
 
 实际删除须获得对应授权后才传 `confirm=true`。普通对象/组件编辑按任务和已有授权执行；`gameobject set_transform` 无 `dry_run`，先核对对象身份和当前属性，再传目标值，`position` 表示 localPosition，执行后回读确认。
+
+Prefab 资产写入后核对落盘：
+
+- `component_add`、`component_set_properties` 改 Prefab 资产只改内存，`editor_save_all` 只存场景，Pipeline 没有保存资源的命令。落盘只用 `script_eval` 执行 `AssetDatabase.SaveAssets()` 这一句，不夹带其他写入。
+- `prefab_save_contents` 保存时，Unity 会把 Button 空着的 `m_TargetGraphic` 自动补成按钮自身的 `Image`，按下变色随之改变。
+- 落盘后看目标 Prefab 的 `git diff`，只应有本次改动；多出的 `m_TargetGraphic` 用 `component_set_properties` 改回空值，再落盘一次。
 
 删除、覆盖、依赖、设置、平台和真实构建遵守 [仓库授权边界](../../../../AGENTS.md)。全局保存可能影响用户其他脏资源，应核对真实保存范围。任务记录用于保存目标、授权和证据，不是 Workflow 执行计划。
 

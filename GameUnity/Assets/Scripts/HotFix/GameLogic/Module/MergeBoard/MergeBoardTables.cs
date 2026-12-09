@@ -9,16 +9,20 @@ namespace GameLogic
     /// </summary>
     internal static class MergeBoardTables
     {
-        private static readonly Lazy<MergeRules> s_rules = new(() => MergeRules.FromTables(
-            Table("tbmergeboardconfig", () => TbMergeBoardConfig.DataList.ConvertAll(MergeRuleRows.Board)),
-            Table("tbgameconfig", () => MergeRuleRows.Settings(TbGameConfig.Instance.Data)),
-            Table("tbmergepiececonfig", () => TbMergePieceConfig.DataList.ConvertAll(MergeRuleRows.Piece)),
-            Table("tbmergecellstateconfig", () => TbMergeCellStateConfig.DataList.ConvertAll(MergeRuleRows.CellStateRule)),
-            Table("tbmergeinitialboardconfig", () => TbMergeInitialBoardConfig.DataList.ConvertAll(MergeRuleRows.InitialCell)),
-            Table("tbmergebackpackexpandconfig",
+        private static readonly Lazy<MergeRules> s_rules = new(() => MergeRules.FromTables(new MergeRuleSources
+        {
+            Boards = Table("tbmergeboardconfig", () => TbMergeBoardConfig.DataList.ConvertAll(MergeRuleRows.Board)),
+            Settings = Table("tbgameconfig", () => MergeRuleRows.Settings(TbGameConfig.Instance.Data)),
+            Pieces = Table("tbmergepiececonfig", () => TbMergePieceConfig.DataList.ConvertAll(MergeRuleRows.Piece)),
+            CellStates = Table("tbmergecellstateconfig",
+                () => TbMergeCellStateConfig.DataList.ConvertAll(MergeRuleRows.CellStateRule)),
+            InitialCells = Table("tbmergeinitialboardconfig",
+                () => TbMergeInitialBoardConfig.DataList.ConvertAll(MergeRuleRows.InitialCell)),
+            BackpackExpansions = Table("tbmergebackpackexpandconfig",
                 () => TbMergeBackpackExpandConfig.DataList.ConvertAll(MergeRuleRows.BackpackExpansion)),
-            Table("tbmergeorderconfig", () => TbMergeOrderConfig.DataList.ConvertAll(MergeRuleRows.Order)),
-            Table("tbmergedayrewardconfig", () => TbMergeDayRewardConfig.DataList.ConvertAll(MergeRuleRows.Day))));
+            Orders = Table("tbmergeorderconfig", () => TbMergeOrderConfig.DataList.ConvertAll(MergeRuleRows.Order)),
+            Days = Table("tbmergedayrewardconfig", () => TbMergeDayRewardConfig.DataList.ConvertAll(MergeRuleRows.Day))
+        }));
 
         public static MergeRules Rules => s_rules.Value;
 

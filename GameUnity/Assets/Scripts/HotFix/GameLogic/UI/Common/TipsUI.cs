@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using DGame;
 using UnityEngine.UI;
 
@@ -21,10 +20,18 @@ namespace GameLogic
 
 		#region Override
 
-		protected override void OnCreate()
+		/// <summary>新提示替换正在显示的提示并重新计时；同一文案正在显示时不重新计时。首次显示也走这里。</summary>
+		protected override void OnRefresh()
 		{
-			m_tips.Enqueue(UserData.ToString());
-			RefreshUI();
+			string tips = UserData.ToString();
+			if (m_timer != null && m_textTips.text == tips)
+			{
+				return;
+			}
+
+			CancelGameTimer();
+			m_textTips.text = tips;
+			m_timer = GameModule.GameTimerModule.CreateUnscaledOnceGameTimer(TIPS_DURATION, OnTipsDurationEnd);
 		}
 
 		protected override ModelType GetModelType() => ModelType.NoneType;
@@ -40,39 +47,17 @@ namespace GameLogic
 
 		#region 字段
 
-		private Queue<string> m_tips = new Queue<string>();
 		private GameTimer m_timer;
-		private bool m_isShowing;
 		private const float TIPS_DURATION = 1.0f;
 
 		#endregion
 
 		#region 函数
 
-		public void RefreshUI()
-		{
-			if (m_isShowing)
-			{
-				return;
-			}
-
-			if (m_tips.Count <= 0)
-			{
-				Close();
-				return;
-			}
-
-			m_isShowing = true;
-			m_textTips.text = m_tips.Dequeue();
-
-			m_timer =
-				GameModule.GameTimerModule.CreateUnscaledOnceGameTimer(TIPS_DURATION, OnTipsDurationEnd);
-		}
-
 		private void OnTipsDurationEnd(object[] args)
 		{
-			m_isShowing = false;
-			RefreshUI();
+			m_timer = null;
+			Close();
 		}
 
 		private void CancelGameTimer()

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using DG.Tweening;
+using DGame;
 using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
@@ -40,6 +43,10 @@ namespace GameLogic
             public RectTransform Cell;
             public RectTransform Body;
             public GameObject Deliver;
+            /// <summary>卡片上次排到的位置，见 <see cref="Place"/>。</summary>
+            public float X = float.NaN;
+            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度和可交付。</summary>
+            public MergeOrderViewData Shown;
             public readonly List<(GameObject Root, Image Background, Image Icon, Text Count)> Requirements = new();
             public readonly List<(GameObject Root, Image Icon, Text Count)> Rewards = new();
         }
@@ -49,7 +56,7 @@ namespace GameLogic
         private readonly RectTransform m_depot;
         private readonly Image m_imgDepotTop;
         private readonly Text m_textDepotCount;
-        private readonly Func<string, Sprite> m_icon;
+        private readonly CancellationToken m_destroyToken;
         private readonly Action<int> m_deliver;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
@@ -57,17 +64,23 @@ namespace GameLogic
         private readonly RectTransform m_claimButton;
         private readonly RectTransform m_claimBubble;
         private int m_day;
+        // 临时奖励仓入口上次显示的棋子，变了才换图。
+        private int m_depotTopPiece;
+        // 临时奖励仓入口和领取入口上次排到的位置，见 Place。
+        private float m_depotX = float.NaN;
+        private float m_claimX = float.NaN;
         private bool m_rendered;
 
+        /// <param name="destroyToken">棋盘页的销毁令牌：图标异步加载，窗口销毁后不再设置。</param>
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
         /// <param name="deliver">点订单卡上的交付按钮，参数是订单在当天序列里的位置。</param>
         /// <param name="claim">点领取日奖励入口。</param>
-        public MergeOrderBar(GameObject template, RectTransform content, Func<string, Sprite> icon, Action claimReward,
+        public MergeOrderBar(GameObject template, RectTransform content, CancellationToken destroyToken, Action claimReward,
             Action<int> deliver, Action claim)
         {
             m_template = template;
             m_content = content;
-            m_icon = icon;
+            m_destroyToken = destroyToken;
             m_deliver = deliver;
             // 来源运行态：列表内容贴视口左下角。
             m_content.anchorMin = m_content.anchorMax = m_content.pivot = Vector2.zero;
@@ -125,11 +138,16 @@ namespace GameLogic
             m_depot.gameObject.SetActive(depotVisible);
             if (depotVisible)
             {
-                m_imgDepotTop.sprite = m_icon(TbMergePieceConfig.DataMap[data.DepotTopPiece].Icon);
+                if (data.DepotTopPiece != m_depotTopPiece)
+                {
+                    m_depotTopPiece = data.DepotTopPiece;
+                    m_imgDepotTop.SetSprite(TbMergePieceConfig.DataMap[data.DepotTopPiece].Icon,
+                        cancellationToken: m_destroyToken);
+                }
                 m_textDepotCount.text = data.DepotCount.ToString();
             }
             // 还没有棋盘状态时不排订单。
-            if (data.Pieces.Length == 0)
+            if (data.Cells.Length == 0)
                 return;
 
             // 换天或整体重建：前一天的订单卡全部换掉。
@@ -145,14 +163,14 @@ namespace GameLogic
             float x = LEFT;
             if (depotVisible)
             {
-                Place(m_depot, x, false);
+                Place(m_depot, ref m_depotX, x, false);
                 x += DEPOT_WIDTH + GAP;
             }
 
             ShowClaim(data.CanClaimDay);
             if (data.CanClaimDay)
             {
-                Place(m_claim, x, false);
+                Place(m_claim, ref m_claimX, x, false);
                 x += CLAIM_WIDTH + GAP;
             }
 
@@ -165,8 +183,10 @@ namespace GameLogic
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order);
                 scrollToFront |= order.Deliverable && !card.Deliver.activeSelf && m_rendered;
-                Show(card, order);
-                Place(card.Cell, x, !created);
+                if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
+                    !card.Shown.Owned.SequenceEqual(order.Owned))
+                    Show(card, order);
+                Place(card.Cell, ref card.X, x, !created);
                 if (created && data.OrdersEntering)
                 {
                     // 新一天的订单依次弹出。
@@ -201,12 +221,16 @@ namespace GameLogic
             m_rendered = true;
         }
 
-        /// <summary>单元移到自己的位置；已经在栏里的滑过去，新出现的直接就位。</summary>
-        private void Place(RectTransform cell, float x, bool slide)
+        /// <summary>
+        /// 单元移到自己的位置；已经在栏里的滑过去，新出现的直接就位。<paramref name="placed"/> 是这个单元上次排到的位置：
+        /// 已经在那里或正滑向那里时不动，滑动途中再刷新不会从头重开。
+        /// </summary>
+        private void Place(RectTransform cell, ref float placed, float x, bool slide)
         {
-            if (Mathf.Approximately(cell.anchoredPosition.x, x))
+            if (Mathf.Approximately(placed, x))
                 return;
 
+            placed = x;
             DOTween.Kill(cell);
             if (slide && m_rendered)
                 cell.DOAnchorPosX(x, SHIFT_SECONDS).SetEase(Ease.OutQuad).SetLink(cell.gameObject);
@@ -244,10 +268,9 @@ namespace GameLogic
             foreach (Transform item in body.Find("Requirements"))
             {
                 var background = item.Find("requirementbg");
-                // 数量文字在两个需求项里的节点名不同（GameText、GameText_1）。
                 card.Requirements.Add((item.gameObject, background.GetComponent<Image>(),
                     background.Find("requirementItem").GetComponent<Image>(),
-                    background.GetChild(background.childCount - 1).GetComponent<Text>()));
+                    background.Find("RequirementCount").GetComponent<Text>()));
             }
             foreach (Transform reward in body.Find("Rewards"))
                 card.Rewards.Add((reward.gameObject, reward.Find("rewardType").GetComponent<Image>(),
@@ -257,6 +280,7 @@ namespace GameLogic
 
         private void Show(Card card, MergeOrderViewData order)
         {
+            card.Shown = order;
             card.Deliver.SetActive(order.Deliverable);
             for (int i = 0; i < card.Requirements.Count; i++)
             {
@@ -268,10 +292,10 @@ namespace GameLogic
 
                 var need = order.Requirements[i];
                 // 来源 OrderRequirementBackground：整单凑齐是绿色，只有这一项够了是部分满足，否则是蓝色。
-                slot.Background.sprite = m_icon(order.Ready ? ORDER_READY
+                slot.Background.SetSprite(order.Ready ? ORDER_READY
                     : order.Owned[i] >= need.Count ? ORDER_PARTIAL
-                    : ORDER_NEEDED);
-                slot.Icon.sprite = m_icon(TbMergePieceConfig.DataMap[need.PieceId].Icon);
+                    : ORDER_NEEDED, cancellationToken: m_destroyToken);
+                slot.Icon.SetSprite(TbMergePieceConfig.DataMap[need.PieceId].Icon, cancellationToken: m_destroyToken);
                 // 只要一个的需求不写数量。
                 slot.Count.gameObject.SetActive(need.Count > 1);
                 slot.Count.text = $"{(order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count))}/{need.Count}";
@@ -285,7 +309,7 @@ namespace GameLogic
                     continue;
 
                 var reward = order.Rewards[i];
-                slot.Icon.sprite = m_icon(MergeIcons.Of(reward));
+                slot.Icon.SetSprite(MergeIcons.Of(reward), cancellationToken: m_destroyToken);
                 slot.Count.text = $"+{reward.Count}";
             }
         }

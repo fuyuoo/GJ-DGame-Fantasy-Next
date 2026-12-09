@@ -11,7 +11,7 @@
 不在范围内、导入后手工维护的三张表（本脚本不读也不写，重跑不会动它们）：
 - 界面文本表.xlsx：棋盘界面、提示和同步状态的固定文案，文本 ID 51000001 起，直接在表里增改。
 - GameConfig杂项配置表.xlsx：数值来自 spec #4，由策划在表里调整。
-- 资源配置表.xlsx：体力、金币、钻石的图标与顶栏飞行落点，只导客户端。
+- 资源配置表.xlsx：体力、金币、钻石的图标，只导客户端。
 
 过滤、映射和修正规则
 - 棋子表（来源 ItemData）
@@ -59,8 +59,8 @@ DAY_MASK, NORMAL = 5, 2
 MANUAL_EMITTER = (2, 1)
 # 来源是自动发射器的珠宝盒 4–8 级：按普通产品导入。
 PLAIN_JEWELRY_BOXES = range(804, 809)
-# 日奖励里过滤掉的四类：ItemType1 或 (ItemType1, ItemType2)。
-DAY_REWARD_FILTERS = {5: "宝箱", 3: "策略道具", (7, 1): "万能", (7, 2): "剪刀"}
+# 日奖励里过滤掉的四类，键为 (ItemType1, ItemType2)；整类过滤写 (ItemType1, None)。
+DAY_REWARD_FILTERS = {(5, None): "宝箱", (3, None): "策略道具", (7, 1): "万能", (7, 2): "剪刀"}
 EXPERIENCE = 4
 
 
@@ -282,8 +282,8 @@ def main(source):
         kept = []
         for reward in day["DayRewards"]:
             item = by_id.get(reward[0])
-            name = item and (DAY_REWARD_FILTERS.get(item["ItemType1"])
-                             or DAY_REWARD_FILTERS.get((item["ItemType1"], item["ItemType2"])))
+            name = item and (DAY_REWARD_FILTERS.get((item["ItemType1"], item["ItemType2"]))
+                             or DAY_REWARD_FILTERS.get((item["ItemType1"], None)))
             if name:
                 filtered[name] += 1
             else:

@@ -23,7 +23,6 @@ public sealed partial class MergeResourceConfig : Luban.BeanBase
     {
         Type = (MergeRewardType)_buf.ReadInt();
         Icon = _buf.ReadString();
-        FlyTarget = _buf.ReadString();
     }
 
     public static MergeResourceConfig DeserializeMergeResourceConfig(ByteBuf _buf)
@@ -39,10 +38,6 @@ public sealed partial class MergeResourceConfig : Luban.BeanBase
     /// 图标资源地址（UIRaw/Atlas/MergeBoard 下的文件名）
     /// </summary>
     public string Icon;
-    /// <summary>
-    /// 获得时飞向的棋盘页节点路径
-    /// </summary>
-    public string FlyTarget;
 
     public const int __ID__ = 822011688;
     public override int GetTypeId() => __ID__;
@@ -55,7 +50,6 @@ public sealed partial class MergeResourceConfig : Luban.BeanBase
     {
         other.Type = Type;
         other.Icon = Icon;
-        other.FlyTarget = FlyTarget;
     }
 
 
@@ -85,7 +79,6 @@ public sealed partial class MergeResourceConfig : Luban.BeanBase
         return "{ "
         + "Type:" + Type + ","
         + "Icon:" + Icon + ","
-        + "FlyTarget:" + FlyTarget + ","
         + "}";
     }
 }

@@ -11,7 +11,7 @@
 ## 各步约定
 
 - **设计文档**：结构和状态定义见 [docs/design](../design/README.md)。grill 新功能前，先读[框架设计](../../Books/5-指令同步与客户端表现框架.md)和相关系统的 `设计.md`，判断该放在哪里。从某条 `想法/` 笔记开始 grill 时，结论写回这篇笔记，`status` 改为“打磨中”。spec 的 issue 建好后：回填想法笔记的 `issue`，`status` 改为“已立项”；在 `系统/<系统名>/` 下建立或更新 `设计.md`；在目录表里加一行或修改这一行，状态“规划”。
-- **grill**：推荐答案先依据对应技能 reference 给出。首轮核对落位层（共享玩法 / GameLogic 表现 / 服务端 Entity·Hotfix）、Entity 所属 Scene、通信方式（Outer·Inner / Address / Roaming）、是否涉及配置表；已有依据明确且与当前工程一致的直接引用，只追问缺失或冲突。“核对到的事实”每条附依据（`文件:行` 或命令）；“不支持 / 没有选项”这类否定结论，先在 `.agents/runs/` 隔离目录跑最小实测再写。同时问清规则、界面和数值：本仓库没有独立的策划、美术和数值技能，grill 承担它们的提问。收尾前问一次能否拆成可各自上线的两个 spec；一个 spec 以约 5 张票为宜。
+- **grill**：推荐答案先依据对应技能 reference 给出。首轮核对落位层（共享玩法 / GameLogic 表现 / 服务端 Entity·Hotfix）、Entity 所属 Scene、通信方式（Outer·Inner / Address / Roaming）、是否涉及配置表；已有依据明确且与当前工程一致的直接引用，只追问缺失或冲突。“核对到的事实”每条附依据（`文件:行` 或命令）；“不支持 / 没有选项”这类否定结论，先在 `.agents/runs/` 隔离目录跑最小实测再写。同时问清规则、界面和数值：本仓库没有独立的策划、美术和数值技能，grill 承担它们的提问。收尾前问一次能否拆成可各自上线的两个 spec；一个 spec 以约 5 张票为宜，但张数服从单票规模：单票验收超过约 8 条或发布前评审建议拆时默认拆开，不以张数为由不拆。
 - **spec**：按 `/to-spec` 原文起草，固定加一节**影响与取代**：
   - 受影响的系统文档：`docs/design/系统/<系统>/` 列表，包括依赖它的下游系统。
   - 被取代的说法：每行“旧说法 → 新说法”。设计对齐按这张表搜全库。
@@ -49,8 +49,8 @@
 5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。几分钟内结束的长命令（如 `Run-UnityOnline.ps1`、`Run-Isolated.ps1`）前台运行，命令超时设到上限（Claude Code 为 600000 毫秒），不叠加后台运行与轮询。
    - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含红线扫描、Headless 固定用例与 JSON 回放比较）。
    - 服务端：`dotnet build GameServer/Server/Server.sln --nologo` 零错误；涉及合并权威时加跑 `GameServer/Tests/MergeAuthority`。
-   - 客户端：按「合并门槛」第 3 项编译并跑 Unity 测试；界面或表现改动加真实 Play 截图。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）。
-6. **改文件**：源码和文档先用 Read 读，再用 Write / Edit 改；同一文件多处改动在一条消息里并行发多个编辑。改 issue 正文：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。临时文件写 `.agents/runs/<run-id>/` 并用仓库相对路径，Windows Python 打不开 Git Bash 的 `/tmp`。
+   - 客户端：按「合并门槛」第 3 项编译并跑 Unity 测试；界面或表现改动加真实 Play 截图。票内迭代只跑受影响的单用例；收尾跑一次 EditMode 加一次 `Run-UnityOnline.ps1`（已含全部离线 PlayMode 用例），不再单独跑离线全套。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）。
+6. **改文件**：源码和文档先用 Read 读，再用 Write / Edit 改；同一文件多处改动在一条消息里并行发多个编辑。改 issue 正文：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。临时文件写 `.agents/runs/<run-id>/` 并用仓库相对路径，Windows Python 打不开 Git Bash 的 `/tmp`。仓库自有脚本用 `python -X utf8` 运行，不加 `-I`（`-I` 会让 `PYTHONIOENCODING` 失效，中文输出乱码）。
 7. **提交**：只暂存本票文件，提交信息用中文，末尾带当前会话要求的署名。
 8. **收尾**：在 ticket 下用中文贴证据（命令、结果、偏差、blocked 原因）；逐条勾选 ticket 正文的验收复选框，每条对应评论里的一项证据，不整体替换；验收里列出的测试场景逐条给出对应的测试名，勾不上的项在评论写明原因。spec 前提与参考文档或源码冲突时先跑最小实测，被推翻就停下回报主代理，不记进「另行处理」后照旧实现。与本票无关但值得处理的问题写进证据评论的「另行处理」小节。issue 由主代理关闭。
 

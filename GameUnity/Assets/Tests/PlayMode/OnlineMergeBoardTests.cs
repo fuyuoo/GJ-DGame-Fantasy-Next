@@ -187,8 +187,8 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => GameObject.Find("m_btnOnlineMerge") != null, "同步快照后进入主页");
             Assert.That(openedSequence, Is.Zero, "新账号的权威快照从序号 0 开始");
             yield return Click(Find("m_btnOnlineMerge"));
-            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "读取权威初始棋盘");
             var session = OnlineSession();
+            yield return OpenBoard(session, "读取权威初始棋盘");
             var opening = session.State;
             Assert.That(opening.Cells, Is.EqualTo(InitialBoard()));
             Assert.That(Math.Abs(opening.LogicalTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Is.LessThan(120),
@@ -360,9 +360,9 @@ public sealed class OnlineMergeBoardTests
             yield return Tap(bubble);
             yield return WaitFor(() => GameObject.Find("PopByDiamond") != null, "选中的气泡出现释放按钮");
             int releasePrice = MergeGame.BubbleReleasePrice(session.Rules, session.Project(), bubble);
-            Assert.That(Find("PopByDiamond").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(releasePrice, 51000017)));
+            Assert.That(Find("PopByDiamond").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(releasePrice, Texts.Get)));
             if (!reconnect)
-                Assert.That(Feedback(), Is.EqualTo(G.R(51000015)), "气泡的说明是来源的固定文案");
+                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble)), "气泡的说明是来源的固定文案");
             yield return Capture($"{prefix}-bubble-selected");
             var beforeRelease = session.State;
             yield return Click(Find("PopByDiamond"));
@@ -377,7 +377,7 @@ public sealed class OnlineMergeBoardTests
             yield return Tap(bubble);
             Assert.That(session.State.Cells[bubble], Is.Zero, "资源棋子被收走");
             Assert.That(commits[^1].Events, Does.Contain(new MergeEvent(MergeEventKind.ResourceChanged, bubble, -1,
-                resource.SubType, resource.ResourceValue)), "收取的资源按棋子表入账");
+                (int)resource.ResourceType, resource.ResourceValue)), "收取的资源按棋子表入账");
             yield return WaitForPresentation(session);
             AssertBoard(session.State);
             AssertTopBar(session.State);
@@ -441,7 +441,7 @@ public sealed class OnlineMergeBoardTests
             AssertBoard(session.State);
             AssertTopBar(session.State);
             if (!reconnect)
-                Assert.That(Feedback(), Is.EqualTo(G.R(51000022, sellable.SellPrice)));
+                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.UndoSell, sellable.SellPrice)));
             yield return Capture($"{prefix}-sold-undo-button");
 
             yield return Click(Find("Revert"));
@@ -457,6 +457,7 @@ public sealed class OnlineMergeBoardTests
             AssertBoard(session.State);
             yield return Click(Find("BtnBag"));
             yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+            yield return WaitForIcons(session);
             AssertBag(session);
             yield return Capture($"{prefix}-bag-stored");
 
@@ -620,6 +621,6 @@ public sealed class OnlineMergeBoardTests
             Assert.That(server.BubbleEndTime(cell), Is.EqualTo(local.BubbleEndTime(cell)), $"{because}：格 {cell} 的气泡到期时间");
             Assert.That(server.ChargeEndTime(cell), Is.EqualTo(local.ChargeEndTime(cell)), $"{because}：格 {cell} 的充能结束时间");
         }
-        Assert.That(Feedback(), Is.Not.EqualTo(G.R(51000036)), "客户端没有因为数据不一致丢弃本地操作");
+        Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.RestoredReplay)), "客户端没有因为数据不一致丢弃本地操作");
     }
 }

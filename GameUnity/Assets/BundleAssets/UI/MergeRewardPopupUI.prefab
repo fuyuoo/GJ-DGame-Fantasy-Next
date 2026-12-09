@@ -760,7 +760,7 @@ GameObject:
   - component: {fileID: 32245787470579496}
   - component: {fileID: 6843177136180326198}
   m_Layer: 5
-  m_Name: TXT_2_1_72_8_0
+  m_Name: DayText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1255,6 +1255,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 7174093120443753231}
+  - component: {fileID: 3245657429173008972}
   m_Layer: 5
   m_Name: levelup_Group
   m_TagString: Untagged
@@ -1296,6 +1297,18 @@ RectTransform:
   m_AnchoredPosition: {x: -109.992775, y: -171.49997}
   m_SizeDelta: {x: 386.00763, y: 1707}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!225 &3245657429173008972
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4248184162255969244}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &4446931242878876339
 GameObject:
   m_ObjectHideFlags: 0
@@ -1591,7 +1604,7 @@ GameObject:
   - component: {fileID: 8687213599121689198}
   - component: {fileID: 934529681326325860}
   m_Layer: 5
-  m_Name: TXT_1_1_100_6_0
+  m_Name: RewardCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1933,7 +1946,7 @@ GameObject:
   - component: {fileID: 1305439633334793912}
   - component: {fileID: 3207543588204304921}
   m_Layer: 5
-  m_Name: Img_stamina5
+  m_Name: RewardIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2213,6 +2226,7 @@ GameObject:
   - component: {fileID: 8155825031815415841}
   - component: {fileID: 5117583265589905807}
   - component: {fileID: 2783640051145340117}
+  - component: {fileID: 3478203810922650638}
   m_Layer: 5
   m_Name: MergeRewardPopupUI
   m_TagString: Untagged
@@ -2280,6 +2294,18 @@ MonoBehaviour:
   m_BlockingMask:
     serializedVersion: 2
     m_Bits: 4294967295
+--- !u!225 &3478203810922650638
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9007954522463684778}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &9159373672865234702
 GameObject:
   m_ObjectHideFlags: 0

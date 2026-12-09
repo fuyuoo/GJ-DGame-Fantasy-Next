@@ -20,6 +20,8 @@ namespace GameLogic
         MergeRules Rules { get; }
         /// <summary>最新的玩法状态（含尚未确认的本地预测）；还没有加载到状态时为空。</summary>
         IMergeQuery State { get; }
+        /// <summary>当前逻辑时间（Unix 秒），取会话自己的逻辑时钟；只读，不结算状态。</summary>
+        long LogicalTime { get; }
         /// <summary>把最新状态结算到当前逻辑时间，供界面显示体力和倒计时；不改变状态。</summary>
         IMergeQuery Project();
         bool TrySubmit(MergeCommand command, out MergeRejection rejection);

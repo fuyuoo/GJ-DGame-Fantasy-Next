@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Cysharp.Threading.Tasks;
 using DG.Tweening;
+using DGame;
+using DGame.SharedGameplay;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,8 +14,8 @@ namespace GameLogic
     {
         /// <summary>日历和「您已成功经营 N 天」里的天数。</summary>
         public int Day;
-        /// <summary>图标资源地址和数量，资源与棋子都可以。</summary>
-        public List<(string Icon, int Count)> Rewards = new();
+        /// <summary>要展示的奖励，资源与棋子都可以。</summary>
+        public IReadOnlyList<RewardEntry> Rewards = Array.Empty<RewardEntry>();
         /// <summary>弹窗关掉之后调用一次：点了领取，或者被外部直接关闭。</summary>
         public Action Closed;
     }
@@ -36,12 +39,11 @@ namespace GameLogic
         private RectTransform m_rectBanner;
         private RectTransform m_rectGiftClosed;
         private Image m_imgGiftOpen;
-        private CanvasGroup m_content;
-        private CanvasGroup m_window;
+        private CanvasGroup m_canvasGroupContent;
+        private CanvasGroup m_canvasGroupWindow;
         private Text m_textCalendarDay;
         private Text m_textDay;
         private GameObject m_goRewardTemplate;
-        private readonly List<Sprite> m_sprites = new();
         private MergeRewardPopupData m_data;
         private Sequence m_sequence;
         private bool m_closing;
@@ -58,8 +60,10 @@ namespace GameLogic
             m_rectGiftClosed = (RectTransform)FindChild("Design/Root/gift/BigBg_giftoff");
             m_imgGiftOpen = FindChildComponent<Image>("Design/Root/gift/BigBg_giftopen");
             m_textCalendarDay = FindChildComponent<Text>(GROUP + "BigBg_calendar2/day_text");
-            m_textDay = FindChildComponent<Text>(GROUP + "TXT_2_1_72_8_0");
+            m_textDay = FindChildComponent<Text>(GROUP + "DayText");
             m_goRewardTemplate = FindChild(GROUP + "ItemGrid/PopTodayRewardItem").gameObject;
+            m_canvasGroupWindow = gameObject.GetComponent<CanvasGroup>();
+            m_canvasGroupContent = FindChildComponent<CanvasGroup>("Design/Root/levelup_Group");
             m_btnClaim.onClick.AddListener(PlayClose);
         }
 
@@ -68,14 +72,14 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform);
             m_data = (MergeRewardPopupData)UserData;
             m_textCalendarDay.text = m_textDay.text = m_data.Day.ToString();
-            foreach (var (icon, count) in m_data.Rewards)
+            var destroyToken = gameObject.GetCancellationTokenOnDestroy();
+            foreach (var reward in m_data.Rewards)
             {
                 var item = UnityEngine.Object.Instantiate(m_goRewardTemplate, m_goRewardTemplate.transform.parent).transform;
                 item.name = "MergePopupReward";
-                var sprite = GameModule.ResourceModule.LoadAsset<Sprite>(icon);
-                m_sprites.Add(sprite);
-                item.Find("Img_stamina5").GetComponent<Image>().sprite = sprite;
-                item.Find("TXT_1_1_100_6_0").GetComponent<Text>().text = count.ToString();
+                item.Find("RewardIcon").GetComponent<Image>()
+                    .SetSprite(MergeIcons.Of(reward), cancellationToken: destroyToken);
+                item.Find("RewardCount").GetComponent<Text>().text = reward.Count.ToString();
             }
             m_goRewardTemplate.SetActive(false);
             PlayOpen();
@@ -87,12 +91,10 @@ namespace GameLogic
         /// </summary>
         private void PlayOpen()
         {
-            m_window = gameObject.AddComponent<CanvasGroup>();
             var group = m_rectBanner.parent;
-            m_content = group.gameObject.AddComponent<CanvasGroup>();
-            m_content.alpha = 0f;
+            m_canvasGroupContent.alpha = 0f;
             // 入场播完之前不能点领取。
-            m_content.interactable = false;
+            m_canvasGroupContent.interactable = false;
             var maskColor = m_imgMask.color;
             m_imgMask.color = new Color(maskColor.r, maskColor.g, maskColor.b, 0f);
             m_rectGiftClosed.localScale = Vector3.zero;
@@ -108,9 +110,9 @@ namespace GameLogic
                 .Append(m_imgGiftOpen.DOFade(0f, BANNER_SECONDS))
                 // 横幅在 Prefab 里停在屏幕左外，滑到中间。
                 .Join(m_rectBanner.DOAnchorPosX(0f, BANNER_SECONDS).SetEase(Ease.OutCubic))
-                .Join(m_content.DOFade(1f, CONTENT_SECONDS))
+                .Join(m_canvasGroupContent.DOFade(1f, CONTENT_SECONDS))
                 .Join(group.DOScale(1f, CONTENT_SECONDS).From(0.9f).SetEase(Ease.OutBack))
-                .OnComplete(() => m_content.interactable = true);
+                .OnComplete(() => m_canvasGroupContent.interactable = true);
         }
 
         private void PlayClose()
@@ -120,17 +122,15 @@ namespace GameLogic
 
             m_closing = true;
             m_sequence.Kill(complete: true);
-            m_window.interactable = false;
+            m_canvasGroupWindow.interactable = false;
             m_sequence = DOTween.Sequence().SetTarget(this).SetLink(gameObject)
-                .Append(m_window.DOFade(0f, CLOSE_SECONDS))
+                .Append(m_canvasGroupWindow.DOFade(0f, CLOSE_SECONDS))
                 .OnComplete(Close);
         }
 
         protected override void OnDestroy()
         {
             m_sequence.Kill();
-            foreach (var sprite in m_sprites)
-                GameModule.ResourceModule.UnloadAsset(sprite);
             m_data.Closed?.Invoke();
         }
     }

@@ -492,9 +492,11 @@ internal static class ProductionCases
                 emitter: new MergeEmitterRule(dropBag: bag.Length == 0 ? [new PieceCount(1, 1)] : bag,
                     usesPerLayer: uses, layers: layers, chargeSeconds: 60, skipChargeFactor: 7,
                     depletedPieceId: depleted));
-        return MergeRules.FromTables(
-            [new MergeBoardRow(1, width, initial.Length / width, "production-case", "v1", 7)],
-            settings ?? Settings(),
+        return MergeRules.FromTables(new MergeRuleSources
+        {
+            Boards = [new MergeBoardRow(1, width, initial.Length / width, "production-case", "v1", 7)],
+            Settings = settings ?? Settings(),
+            Pieces =
             [
                 Product(1, 1, 1, 2), Product(2, 1, 2, 3, 0, new PieceDrop(7, 1, 60)),
                 Product(3, 1, 3, 0, 0, new PieceDrop(9, 1, 0)), Product(5, 2, 1, 0),
@@ -506,6 +508,11 @@ internal static class ProductionCases
                 Emitter(21, 9, 10, 1, bag: [new PieceCount(1, 2), new PieceCount(5, 1)]),
                 Emitter(22, 10, 2, 1, depleted: 5), Emitter(23, 11, 3, 1, subType: 2), Emitter(24, 12, 10, 1)
             ],
-            CellStates(), initial, [], Orders(), Days());
+            CellStates = CellStates(),
+            InitialCells = initial,
+            BackpackExpansions = [],
+            Orders = Orders(),
+            Days = Days()
+        });
     }
 }

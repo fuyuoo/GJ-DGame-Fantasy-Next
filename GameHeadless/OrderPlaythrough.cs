@@ -63,11 +63,12 @@ internal static class OrderPlaythrough
                 continue;
 
             var played = steps[dayStart..(i + 1)];
-            var events = played.SelectMany(step => step.Events).ToArray();
+            var events = played.SelectMany(step => step.Events)
+                .Select(item => new MergeEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value)).ToArray();
             int Count(MergeEventKind kind) => events.Count(item => item.Kind == kind);
             days.Add(new PlaythroughDay(day, played.Length, played.Count(step => step.Rejection != MergeRejection.None),
                 -events.Where(item => item.Kind == MergeEventKind.ResourceChanged &&
-                    item.Piece == (int)RewardType.Stamina && item.Value < 0).Sum(item => item.Value),
+                    item.ResourceType == RewardType.Stamina && item.Amount < 0).Sum(item => item.Amount),
                 Count(MergeEventKind.PiecesMerged), Count(MergeEventKind.PieceSpawned), Count(MergeEventKind.OrderDelivered),
                 operation.LogicalTime - dayStartTime,
                 steps[i].Events.Where(item => item.Kind == MergeEventKind.CellStateChanged).Select(item => item.Target).ToArray()));
@@ -136,7 +137,7 @@ internal static class OrderPlaythrough
                 return MergeCommand.CollectResource(cell);
         }
 
-        var emitters = normal.Where(cell => rules.Pieces[state.Cells[cell]] is { Kind: PieceKind.Emitter, SubType: MergeGame.ManualEmitter } &&
+        var emitters = normal.Where(cell => rules.Pieces[state.Cells[cell]].IsManualEmitter &&
             state.ChargeEndTime(cell) == 0).ToArray();
         if (emitters.Length == 0 || state.Stamina < rules.Settings.EmitterStaminaCost)
             return null;
