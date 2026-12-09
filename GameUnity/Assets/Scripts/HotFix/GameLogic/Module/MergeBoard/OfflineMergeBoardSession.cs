@@ -36,6 +36,11 @@ namespace GameLogic
 
     internal sealed class OfflineMergeBoardSession : IMergeBoardSession
     {
+        private const int TEXT_LOAD_FAILED = 51000037;
+        private const int TEXT_SAVED = 51000038;
+        private const int TEXT_SAVE_FAILED = 51000039;
+        private const int TEXT_CLEARED = 51000040;
+        private const int TEXT_CLEAR_FAILED = 51000041;
         private readonly string m_path;
         private readonly MergeClock m_clock = new();
         private MergeGame m_game;
@@ -75,10 +80,13 @@ namespace GameLogic
                 }
                 Notice = null;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException)
+            // 存档版本含配置指纹，改表后旧档对不上；版本不符和内容损坏都是 InvalidDataException。
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException
+                                              or InvalidDataException)
             {
+                DLogger.Error("GM 离线棋盘读档失败：{0}", error.Message);
                 Reset();
-                Notice = G.R("无法读档，可清空后重新开始");
+                Notice = G.R(TEXT_LOAD_FAILED);
             }
             GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
         }
@@ -106,7 +114,7 @@ namespace GameLogic
                 {
                     File.Delete(temporary);
                 }
-            }, "已保存本地进度", "保存失败");
+            }, TEXT_SAVED, TEXT_SAVE_FAILED);
             GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
         }
 
@@ -116,7 +124,7 @@ namespace GameLogic
             {
                 File.Delete(m_path);
                 Reset();
-            }, "已清空本地存档", "清空失败");
+            }, TEXT_CLEARED, TEXT_CLEAR_FAILED);
             GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
         }
 
@@ -130,7 +138,9 @@ namespace GameLogic
             m_clock.Anchor(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), game.State.LogicalTime);
         }
 
-        private void Write(Action operation, string success, string failure)
+        /// <param name="success">成功提示的文本 ID。</param>
+        /// <param name="failure">失败提示的文本 ID。</param>
+        private void Write(Action operation, int success, int failure)
         {
             try
             {
@@ -139,6 +149,7 @@ namespace GameLogic
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
+                DLogger.Error("GM 离线棋盘写存档失败：{0}", error.Message);
                 Notice = G.R(failure);
             }
         }

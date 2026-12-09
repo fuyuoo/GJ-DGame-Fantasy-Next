@@ -51,10 +51,9 @@ internal static class ConfigurationCases
                     "BadReference TbMergePieceConfig[3].DepletedPieceId=6",
                     "BadReference TbMergePieceConfig[3].DropBag[0]=7",
                     "BadReference TbMergePieceConfig[4].SubType=5",
-                    "BadReference TbMergeCellStateConfig[HalfMask].NextState=Bubble",
+                    "BadReference TbMergeCellStateConfig[HalfMask].NextState=9",
                     "BadReference TbMergeInitialBoardConfig[1].Position=(5,0)",
                     "BadReference TbMergeInitialBoardConfig[2].PieceId=6",
-                    "BadReference TbMergeInitialBoardConfig[3].State=Empty",
                     "BadReference TbMergeInitialBoardConfig[4].Rewards[0].PieceId=5"
                 ],
                 () => MergeRules.FromTables(Board(), Settings(bubbleExpirePieceId: 9),
@@ -63,11 +62,37 @@ internal static class ConfigurationCases
                         Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceBagEntry(7, 1)], uses: 1, depletedPieceId: 6),
                         Piece(4, PieceKind.Resource, subType: 5, resourceValue: 1)
                     ],
-                    States(halfMaskNext: CellState.Bubble),
+                    States(halfMaskNext: (CellState)9),
                     [
-                        Cell(1, 5, 0, 1), Cell(2, 1, 0, 6), Cell(3, 0, 1, 2, CellState.Empty),
+                        Cell(1, 5, 0, 1), Cell(2, 1, 0, 6), Cell(3, 0, 1, 2),
                         Cell(4, 1, 1, 2, CellState.RewardMask, rewards: [new RewardEntry(RewardType.Piece, 5, 1)])
                     ],
+                    Expansions())),
+            // 格子状态表 7 种状态都要有行；气泡行的下一状态必填（释放、戳破、到期后变成它）。
+            Case("config-cell-states",
+                [
+                    "MissingField TbMergeCellStateConfig[Empty]",
+                    "MissingField TbMergeCellStateConfig[NormalMask]",
+                    "MissingField TbMergeCellStateConfig[Bubble].NextState"
+                ],
+                () => MergeRules.FromTables(Board(), Settings(), Pieces(),
+                    [.. States(bubbleNext: null).Where(rule => rule.State is not (CellState.Empty or CellState.NormalMask))],
+                    Cells(), Expansions())),
+            // 数值范围：背包初始格数不超过上限且不为负，掉落权重不为负，掉落袋每项数量大于 0。
+            Case("config-range",
+                [
+                    "MissingField TbGameConfig.BackpackInitialSlots",
+                    "MissingField TbMergePieceConfig[1].AfterMergeDrops[1].Weight",
+                    "MissingField TbMergePieceConfig[3].DropBag[1].Count"
+                ],
+                () => MergeRules.FromTables(Board(), Settings(backpackInitialSlots: 3),
+                    [
+                        Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, 0), new PieceDrop(0, -1, 0)]), Piece(2),
+                        Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceBagEntry(1, 1), new PieceBagEntry(2, 0)], uses: 1)
+                    ],
+                    States(), Cells(), Expansions())),
+            Case("config-negative-slots", ["MissingField TbGameConfig.BackpackInitialSlots"],
+                () => MergeRules.FromTables(Board(), Settings(backpackInitialSlots: -1), Pieces(), States(), Cells(),
                     Expansions())),
             Case("config-row-count",
                 [
@@ -85,8 +110,8 @@ internal static class ConfigurationCases
 
     private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7)];
 
-    private static MergeSettings Settings(int staminaMax = 100, int bubbleExpirePieceId = 1)
-        => new(staminaMax, 120, 1, 100, 100, 100, bubbleExpirePieceId, [0], [0], 1, 1, 2, 10);
+    private static MergeSettings Settings(int staminaMax = 100, int bubbleExpirePieceId = 1, int backpackInitialSlots = 1)
+        => new(staminaMax, 120, 1, 100, 100, 100, bubbleExpirePieceId, [0], [0], 1, backpackInitialSlots, 2, 10);
 
     private static MergePiece Piece(int id, PieceKind kind = PieceKind.Product, int subType = 0, int mergeResultId = 0,
         PieceDisposal disposal = PieceDisposal.Delete, int resourceValue = 0, PieceDrop[]? drops = null,
@@ -96,11 +121,15 @@ internal static class ConfigurationCases
 
     private static MergePiece[] Pieces() => [Piece(1, mergeResultId: 2), Piece(2)];
 
-    private static MergeCellStateRule[] States(CellState halfMaskNext = CellState.Normal) =>
+    private static MergeCellStateRule[] States(CellState halfMaskNext = CellState.Normal,
+        CellState? bubbleNext = CellState.Normal) =>
     [
+        new(CellState.Empty, false, false, true, false, true, false, null),
         new(CellState.Normal, true, true, true, true, true, true, null),
+        new(CellState.Bubble, true, false, true, true, false, false, bubbleNext),
         new(CellState.HalfMask, false, true, true, false, true, false, halfMaskNext),
         new(CellState.DayMask, false, false, true, false, false, false, CellState.HalfMask),
+        new(CellState.NormalMask, false, false, true, false, false, false, CellState.HalfMask),
         new(CellState.RewardMask, false, false, true, false, false, false, CellState.HalfMask)
     ];
 

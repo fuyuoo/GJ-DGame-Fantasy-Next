@@ -6,8 +6,10 @@ using System.Text;
 namespace DGame.Tests
 {
     /// <summary>
-    /// 找出直接写给玩家的中文字符串常量：赋值给 .text、文案与提示接口的参数、G.R("中文")。
-    /// 只做词法扫描，不解析类型；经变量或 switch 中转的文案不在范围内。
+    /// 找出直接写给玩家的中文字符串常量：赋值给 .text、文案与提示接口的参数、G.R("中文")，
+    /// 以及两种中转写法：=> 后面直接跟中文常量（switch 表达式的分支、表达式体成员），
+    /// 把本文件里声明为 string 的变量传给 G.R（记为“G.R(变量名)”，文案要改成文本 ID）。
+    /// 只做词法扫描，不解析类型；其他经变量中转的文案不在范围内。
     /// </summary>
     public static class PlayerTextScanner
     {
@@ -28,13 +30,38 @@ namespace DGame.Tests
             Lex(source, ref pos, ref line, tokens, false);
 
             var hits = new SortedSet<int>();
+            var variables = new Dictionary<int, string>();
             for (int i = 0; i < tokens.Count; i++)
             {
                 if (tokens[i].IsString) continue;
                 if (IsTextAssignment(tokens, i)) Collect(tokens, i + 1, false, hits);
-                else if (IsTextCall(tokens, i)) Collect(tokens, i + 2, true, hits);
+                else if (IsTextCall(tokens, i))
+                {
+                    Collect(tokens, i + 2, true, hits);
+                    if (tokens[i].Text == "R" && IsStringVariable(tokens, i + 2))
+                    {
+                        hits.Add(i + 2);
+                        variables[i + 2] = "G.R(" + tokens[i + 2].Text + ")";
+                    }
+                }
+                else if (tokens[i].Text == "=" && At(tokens, i + 1) == ">" && i + 2 < tokens.Count &&
+                         tokens[i + 2].IsString && HasChinese(tokens[i + 2].Text))
+                    hits.Add(i + 2);
             }
-            return hits.Select(i => (tokens[i].Line, tokens[i].Text)).ToList();
+            return hits.Select(i => (tokens[i].Line, variables.TryGetValue(i, out string text) ? text : tokens[i].Text)).ToList();
+        }
+
+        private static bool HasChinese(string text) => text.Any(c => c >= '㐀' && c <= '鿿');
+
+        // G.R(name) 或 G.R(name, ...)，且本文件里有 string name 的声明（参数、局部变量或字段）。
+        private static bool IsStringVariable(List<Token> tokens, int i)
+        {
+            string name = At(tokens, i);
+            string after = At(tokens, i + 1);
+            if (name == null || !(char.IsLetter(name[0]) || name[0] == '_') || (after != ")" && after != ",")) return false;
+            for (int j = 1; j < tokens.Count; j++)
+                if (At(tokens, j) == name && At(tokens, j - 1) == "string") return true;
+            return false;
         }
 
         private static string At(List<Token> tokens, int i) =>
@@ -64,7 +91,7 @@ namespace DGame.Tests
                 var token = tokens[i];
                 if (token.IsString)
                 {
-                    if (token.Text.Any(c => c >= '㐀' && c <= '鿿')) hits.Add(i);
+                    if (HasChinese(token.Text)) hits.Add(i);
                     continue;
                 }
                 if (token.Text == "(" || token.Text == "[" || token.Text == "{") depth++;

@@ -87,6 +87,15 @@ namespace GameLogic
         private const int TEXT_NO_GOLD = 51000025;
         private const int TEXT_UNDO_OCCUPIED = 51000026;
         private const int TEXT_CANNOT_STORE = 51000027;
+        private const int TEXT_OPENING = 51000028;
+        private const int TEXT_UPDATE_REQUIRED = 51000029;
+        private const int TEXT_OPEN_FAILED = 51000030;
+        private const int TEXT_DISCONNECTED = 51000031;
+        private const int TEXT_AWAITING_RETRY = 51000032;
+        private const int TEXT_RECOVERING = 51000033;
+        private const int TEXT_RECOVERY_FAILED = 51000034;
+        private const int TEXT_RESTORED = 51000035;
+        private const int TEXT_RESTORED_REPLAY = 51000036;
 
         private sealed class PresentationTask
         {
@@ -204,7 +213,7 @@ namespace GameLogic
 
         /// <summary>
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
-        /// 再点一次已选中的棋子是激活它：发射器产出，资源棋子收取。
+        /// 再点一次已选中的棋子是激活它：手动发射器产出，资源棋子收取。
         /// </summary>
         public void Tap(int cell)
         {
@@ -215,7 +224,7 @@ namespace GameLogic
             if (cell == m_selected && m_states[cell] == CellState.Normal)
             {
                 var piece = m_session.Rules.Pieces[m_pieces[cell]];
-                if (piece.Kind == PieceKind.Emitter)
+                if (piece.Kind == PieceKind.Emitter && piece.SubType == MergeGame.ManualEmitter)
                     Submit(MergeCommand.TapEmitter(cell), cell);
                 else if (piece.Kind == PieceKind.Resource)
                     Submit(MergeCommand.CollectResource(cell), cell);
@@ -278,7 +287,7 @@ namespace GameLogic
         /// <summary>给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包。</summary>
         private void ShowRejection(MergeRejection rejection)
         {
-            int text = rejection switch
+            int textId = rejection switch
             {
                 MergeRejection.EmitterCharging => TEXT_CHARGING,
                 MergeRejection.NotEnoughStamina => TEXT_NO_STAMINA,
@@ -290,8 +299,8 @@ namespace GameLogic
                 MergeRejection.CannotStore => TEXT_CANNOT_STORE,
                 _ => 0
             };
-            if (text != 0)
-                m_view.ShowTip(G.R(text));
+            if (textId != 0)
+                m_view.ShowTip(G.R(textId));
         }
 
         /// <summary>这一格的棋子现在能不能拖起来：格子状态允许拖拽，且没有在播放表现。</summary>
@@ -347,38 +356,57 @@ namespace GameLogic
 
         private async UniTaskVoid Play(PresentationTask task, List<PresentationTask> earlier, CancellationToken token)
         {
-            // 涉及同一格子的更早任务先播完。
-            while (earlier.Exists(other => !other.Done))
+            // 正在播放的事件下标，以及它是否已经落地；每条事件只落地一次。
+            int index = 0;
+            bool landed = false;
+            void LandOnce()
             {
-                await UniTask.Yield();
-                if (token.IsCancellationRequested)
+                if (landed || token.IsCancellationRequested)
                     return;
+                landed = true;
+                Land(task, task.Events[index]);
             }
 
-            foreach (var item in task.Events)
+            try
             {
-                if (IsCost(item))
-                    continue;
-
-                // 界面没有在播放中途落地的，播完时落地；每条事件只落地一次。
-                bool landed = false;
-                void LandOnce()
+                // 涉及同一格子的更早任务先播完。
+                while (earlier.Exists(other => !other.Done))
                 {
-                    if (landed || token.IsCancellationRequested)
+                    await UniTask.Yield();
+                    if (token.IsCancellationRequested)
                         return;
-                    landed = true;
-                    Land(task, item);
                 }
 
-                await m_view.Play(item, LandOnce, token);
-                if (token.IsCancellationRequested)
-                    return;
-                LandOnce();
-            }
+                for (; index < task.Events.Length; index++, landed = false)
+                {
+                    // 花费在提交时已经显示。
+                    if (IsCost(task.Events[index]))
+                        continue;
 
-            task.Done = true;
-            m_tasks.Remove(task);
-            Refresh();
+                    // 界面没有在播放中途落地的，播完时落地。
+                    await m_view.Play(task.Events[index], LandOnce, token);
+                    if (token.IsCancellationRequested)
+                        return;
+                    LandOnce();
+                }
+            }
+            finally
+            {
+                // 取消时任务已由 SkipToLatest 清掉。表现抛出异常时（由 UniTask 记录），
+                // 还没落地的事件直接落地并结束任务，格子不会一直锁着。
+                if (!token.IsCancellationRequested)
+                {
+                    for (; index < task.Events.Length; index++, landed = false)
+                    {
+                        if (!IsCost(task.Events[index]))
+                            LandOnce();
+                    }
+
+                    task.Done = true;
+                    m_tasks.Remove(task);
+                    Refresh();
+                }
+            }
         }
 
         private void Land(PresentationTask task, MergeEvent item)
@@ -456,8 +484,7 @@ namespace GameLogic
 
             SkipToLatest();
             m_selected = -1;
-            m_notice = m_online == null ? null :
-                m_online.NeedsReplay ? "已恢复服务器进度，请重做未同步操作" : "已恢复服务器进度";
+            m_notice = m_online == null ? null : G.R(m_online.NeedsReplay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED);
             Refresh();
         }
 
@@ -516,13 +543,13 @@ namespace GameLogic
 
         private string StatusText() => m_online?.Status switch
         {
-            EOnlineMergeStatus.UpdateRequired => "玩法版本不匹配，请更新客户端",
-            EOnlineMergeStatus.OpenFailed => "在线棋盘加载失败，请重试",
-            EOnlineMergeStatus.Disconnected => $"断网续玩（待同步 {m_online.PendingCount}）",
-            EOnlineMergeStatus.AwaitingCommandRetry => "操作尚未确认，请重试",
-            EOnlineMergeStatus.Recovering => "正在恢复服务器进度",
-            EOnlineMergeStatus.RecoveryFailed => $"恢复服务器进度失败（待同步 {m_online.PendingCount}）",
-            EOnlineMergeStatus.Idle or EOnlineMergeStatus.Opening => "正在加载在线棋盘",
+            EOnlineMergeStatus.UpdateRequired => G.R(TEXT_UPDATE_REQUIRED),
+            EOnlineMergeStatus.OpenFailed => G.R(TEXT_OPEN_FAILED),
+            EOnlineMergeStatus.Disconnected => G.R(TEXT_DISCONNECTED, m_online.PendingCount),
+            EOnlineMergeStatus.AwaitingCommandRetry => G.R(TEXT_AWAITING_RETRY),
+            EOnlineMergeStatus.Recovering => G.R(TEXT_RECOVERING),
+            EOnlineMergeStatus.RecoveryFailed => G.R(TEXT_RECOVERY_FAILED, m_online.PendingCount),
+            EOnlineMergeStatus.Idle or EOnlineMergeStatus.Opening => G.R(TEXT_OPENING),
             _ => (m_session as OfflineMergeBoardSession)?.Notice ?? m_notice
         };
     }

@@ -25,8 +25,13 @@ namespace GameLogic
 
     internal sealed class OnlineMergeBoardSession : IMergeBoardSession, IDisposable
     {
-        // GM 指令本地照常预测；服务器不在开发环境时会拒绝，重放对不上，按数据不一致恢复快照。
+        // 与 GM 面板的入口（GmCmdHandler）用同一个编译条件：Editor 和开发包本地照常预测 GM 指令，
+        // 服务器不在开发环境时会拒绝，重放对不上，按数据不一致恢复快照；正式包直接拒绝。
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         private const bool ALLOW_GM = true;
+#else
+        private const bool ALLOW_GM = false;
+#endif
         private readonly GameClient m_client;
         private readonly MergeClock m_clock = new();
         private string PlayVersion => Rules.PlayVersion;
@@ -134,7 +139,7 @@ namespace GameLogic
                 while (!m_disposed && m_client.IsStatusEnter && Status == EOnlineMergeStatus.Ready && HasPending)
                 {
                     string branch = m_branch;
-                    var batch = m_pending.Take(Rules.Width * Rules.Height).ToArray();
+                    var batch = m_pending.Take(MergeGame.MaxCommandsPerBatch).ToArray();
                     long sequence = batch[^1].Sequence;
                     using var request = C2G_MergeCommandRequest.Create(autoReturn: false);
                     request.PlayVersion = PlayVersion;
@@ -144,41 +149,43 @@ namespace GameLogic
                         var item = CSMergeOperation.Create();
                         item.Sequence = number;
                         item.LogicalTime = time;
-                        // 共享规则的指令类型取值与协议的 MergeCommandKind 相同。
+                        // 共享规则的指令类型取值与协议的 MergeCommandKind 相同；每种参数形状对应一个参数消息。
                         item.Kind = (MergeCommandKind)command.Kind;
-                        switch (command.Kind)
+                        var shape = MergeCommand.ShapeOf(command.Kind);
+                        switch (shape)
                         {
-                            case MergeCommandType.Drag:
+                            case MergeCommandShape.None:
+                                break;
+                            case MergeCommandShape.Cell:
+                                item.Cell = CSMergeCell.Create();
+                                item.Cell.Cell = command.A;
+                                break;
+                            case MergeCommandShape.Drag:
                                 item.Drag = CSMergeDrag.Create();
                                 item.Drag.Source = command.A;
                                 item.Drag.Target = command.B;
                                 break;
-                            case MergeCommandType.ClaimReward:
-                                item.ClaimReward = CSMergeClaimReward.Create();
-                                item.ClaimReward.PieceId = command.A;
-                                break;
-                            case MergeCommandType.TakeFromBag:
+                            case MergeCommandShape.TakeFromBag:
                                 item.TakeFromBag = CSMergeTakeFromBag.Create();
                                 item.TakeFromBag.BagIndex = command.A;
                                 item.TakeFromBag.Target = command.B;
                                 break;
-                            case MergeCommandType.Undo:
-                            case MergeCommandType.ExpandBag:
+                            case MergeCommandShape.ClaimReward:
+                                item.ClaimReward = CSMergeClaimReward.Create();
+                                item.ClaimReward.PieceId = command.A;
                                 break;
-                            case MergeCommandType.GmPutPiece:
+                            case MergeCommandShape.GmPutPiece:
                                 item.Gm = CSMergeGm.Create();
                                 item.Gm.Cell = command.A;
                                 item.Gm.PieceId = command.B;
                                 item.Gm.BubbleSeconds = command.C;
                                 break;
-                            case MergeCommandType.GmStoreReward:
+                            case MergeCommandShape.GmStoreReward:
                                 item.Gm = CSMergeGm.Create();
                                 item.Gm.PieceId = command.A;
                                 break;
                             default:
-                                item.Cell = CSMergeCell.Create();
-                                item.Cell.Cell = command.A;
-                                break;
+                                throw new ArgumentOutOfRangeException(nameof(shape), shape, "未知的参数形状");
                         }
                         request.Commands.Add(item);
                     }
@@ -355,8 +362,9 @@ namespace GameLogic
             {
                 game = MergeGame.Restore(Rules, snapshot.State);
             }
-            catch (InvalidDataException)
+            catch (InvalidDataException error)
             {
+                DLogger.Error("服务器下发的二合快照无法读取：{0}", error.Message);
                 return false;
             }
             return game.ComputeStateDigest(snapshot.ConfirmedSequence) == snapshot.Digest;

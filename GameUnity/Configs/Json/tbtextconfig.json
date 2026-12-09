@@ -3038,5 +3038,117 @@
       "该棋子不能放入背包",
       "This item can't go in the backpack"
     ]
+  },
+  {
+    "ID": 51000028,
+    "ArgNum": 0,
+    "Content": [
+      "正在加载在线棋盘",
+      "Loading the online board"
+    ]
+  },
+  {
+    "ID": 51000029,
+    "ArgNum": 0,
+    "Content": [
+      "玩法版本不匹配，请更新客户端",
+      "Version mismatch. Please update the game."
+    ]
+  },
+  {
+    "ID": 51000030,
+    "ArgNum": 0,
+    "Content": [
+      "在线棋盘加载失败，请重试",
+      "Failed to load the online board. Please retry."
+    ]
+  },
+  {
+    "ID": 51000031,
+    "ArgNum": 1,
+    "Content": [
+      "断网续玩（待同步 {0}）",
+      "Playing offline ({0} pending)"
+    ]
+  },
+  {
+    "ID": 51000032,
+    "ArgNum": 0,
+    "Content": [
+      "操作尚未确认，请重试",
+      "Not confirmed yet. Please retry."
+    ]
+  },
+  {
+    "ID": 51000033,
+    "ArgNum": 0,
+    "Content": [
+      "正在恢复服务器进度",
+      "Restoring server progress"
+    ]
+  },
+  {
+    "ID": 51000034,
+    "ArgNum": 1,
+    "Content": [
+      "恢复服务器进度失败（待同步 {0}）",
+      "Failed to restore server progress ({0} pending)"
+    ]
+  },
+  {
+    "ID": 51000035,
+    "ArgNum": 0,
+    "Content": [
+      "已恢复服务器进度",
+      "Server progress restored"
+    ]
+  },
+  {
+    "ID": 51000036,
+    "ArgNum": 0,
+    "Content": [
+      "已恢复服务器进度，请重做未同步操作",
+      "Server progress restored. Please redo unsynced actions."
+    ]
+  },
+  {
+    "ID": 51000037,
+    "ArgNum": 0,
+    "Content": [
+      "无法读档，可清空后重新开始",
+      "Can't load the save. Clear it to start over."
+    ]
+  },
+  {
+    "ID": 51000038,
+    "ArgNum": 0,
+    "Content": [
+      "已保存本地进度",
+      "Local progress saved"
+    ]
+  },
+  {
+    "ID": 51000039,
+    "ArgNum": 0,
+    "Content": [
+      "保存失败",
+      "Save failed"
+    ]
+  },
+  {
+    "ID": 51000040,
+    "ArgNum": 0,
+    "Content": [
+      "已清空本地存档",
+      "Local save cleared"
+    ]
+  },
+  {
+    "ID": 51000041,
+    "ArgNum": 0,
+    "Content": [
+      "清空失败",
+      "Clear failed"
+    ]
   }
 ]

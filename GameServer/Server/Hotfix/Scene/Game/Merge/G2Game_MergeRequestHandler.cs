@@ -18,8 +18,10 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         new(() => MergeRuleTables.Load(ConfigSystem.Instance.Tables));
     private static MergeRules Rules => ConfiguredRules.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
-    // GM 指令只在开发环境（启动参数 -m Develop）接受；其余环境按 GmNotAllowed 拒绝并确认序号。
-    private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == "Develop";
+    /// <summary>开发环境的启动参数：-m Develop。</summary>
+    private const string DevelopRuntimeMode = "Develop";
+    // GM 指令只在开发环境接受；其余环境按 GmNotAllowed 拒绝并确认序号。
+    private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == DevelopRuntimeMode;
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {
@@ -108,7 +110,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        if (request.Commands.Count == 0 || request.Commands.Count > Rules.Width * Rules.Height)
+        if (request.Commands.Count == 0 || request.Commands.Count > MergeGame.MaxCommandsPerBatch)
         {
             response.Status = (int)MergePlayStatus.InvalidSequence;
             return;
@@ -120,7 +122,6 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             await ApplyCommand(database, save, item, receivedAt, response);
             if (response.Status != (int)MergePlayStatus.Success)
                 return;
-            response.Rejections.Add(response.Rejection);
         }
     }
 
@@ -190,26 +191,29 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         Confirm(response, sequence, confirmation, game);
     }
 
-    private static MergeCommand? ReadCommand(InnerMergeOperation operation) => (MergeCommandKind)operation.Kind switch
+    /// <summary>协议的指令类型取值与共享规则相同；类型未知或缺少该类型的参数消息时返回 null。</summary>
+    private static MergeCommand? ReadCommand(InnerMergeOperation operation)
     {
-        MergeCommandKind.Drag when operation.Drag != null => MergeCommand.Drag(operation.Drag.Source, operation.Drag.Target),
-        MergeCommandKind.TapEmitter when operation.Cell != null => MergeCommand.TapEmitter(operation.Cell.Cell),
-        MergeCommandKind.SkipCharge when operation.Cell != null => MergeCommand.SkipCharge(operation.Cell.Cell),
-        MergeCommandKind.ReleaseBubble when operation.Cell != null => MergeCommand.ReleaseBubble(operation.Cell.Cell),
-        MergeCommandKind.PopBubble when operation.Cell != null => MergeCommand.PopBubble(operation.Cell.Cell),
-        MergeCommandKind.CollectResource when operation.Cell != null => MergeCommand.CollectResource(operation.Cell.Cell),
-        MergeCommandKind.Sell when operation.Cell != null => MergeCommand.Sell(operation.Cell.Cell),
-        MergeCommandKind.Delete when operation.Cell != null => MergeCommand.Delete(operation.Cell.Cell),
-        MergeCommandKind.Undo => MergeCommand.Undo(),
-        MergeCommandKind.StoreToBag when operation.Cell != null => MergeCommand.StoreToBag(operation.Cell.Cell),
-        MergeCommandKind.TakeFromBag when operation.TakeFromBag != null =>
-            MergeCommand.TakeFromBag(operation.TakeFromBag.BagIndex, operation.TakeFromBag.Target),
-        MergeCommandKind.ExpandBag => MergeCommand.ExpandBag(),
-        MergeCommandKind.ClaimReward when operation.ClaimReward != null => MergeCommand.ClaimReward(operation.ClaimReward.PieceId),
-        MergeCommandKind.GmPutPiece when operation.Gm != null => MergeCommand.GmPutPiece(operation.Gm.Cell, operation.Gm.PieceId, operation.Gm.BubbleSeconds),
-        MergeCommandKind.GmStoreReward when operation.Gm != null => MergeCommand.GmStoreReward(operation.Gm.PieceId),
-        _ => null
-    };
+        var kind = (MergeCommandType)operation.Kind;
+        if (!Enum.IsDefined(kind))
+            return null;
+
+        return MergeCommand.ShapeOf(kind) switch
+        {
+            MergeCommandShape.None => MergeCommand.Create(kind),
+            MergeCommandShape.Cell when operation.Cell != null => MergeCommand.Create(kind, operation.Cell.Cell),
+            MergeCommandShape.Drag when operation.Drag != null =>
+                MergeCommand.Create(kind, operation.Drag.Source, operation.Drag.Target),
+            MergeCommandShape.TakeFromBag when operation.TakeFromBag != null =>
+                MergeCommand.Create(kind, operation.TakeFromBag.BagIndex, operation.TakeFromBag.Target),
+            MergeCommandShape.ClaimReward when operation.ClaimReward != null =>
+                MergeCommand.Create(kind, operation.ClaimReward.PieceId),
+            MergeCommandShape.GmPutPiece when operation.Gm != null =>
+                MergeCommand.Create(kind, operation.Gm.Cell, operation.Gm.PieceId, operation.Gm.BubbleSeconds),
+            MergeCommandShape.GmStoreReward when operation.Gm != null => MergeCommand.Create(kind, operation.Gm.PieceId),
+            _ => null
+        };
+    }
 
     private static bool OwnsBranch(MergeSaveData save, G2Game_MergeRequest request)
         => save.AuthorityInstance == AuthorityInstance && save.SessionPeerId == request.SessionPeerId;
@@ -230,7 +234,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     {
         response.Sequence = sequence;
         response.ExpectedSequence = sequence + 1;
-        response.Rejection = receipt.Rejection;
+        response.Rejections.Add(receipt.Rejection);
         response.Snapshot?.Dispose();
         response.Snapshot = Snapshot(game, sequence);
         foreach (var recorded in receipt.Events)

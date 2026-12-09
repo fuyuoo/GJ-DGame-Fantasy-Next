@@ -17,11 +17,10 @@ message G2Game_MergeResponse // IPeerResponse
     string Branch = 3;
     long Sequence = 4;
     long ExpectedSequence = 5;
-    int Rejection = 6;
-    InnerMergeSnapshot Snapshot = 7;
-    repeated InnerMergeEvent Events = 8;
-    repeated int Rejections = 9;
-    long ServerTime = 10; /// 开局时下发的服务器当前 Unix 秒
+    InnerMergeSnapshot Snapshot = 6;
+    repeated InnerMergeEvent Events = 7;
+    repeated int Rejections = 8;
+    long ServerTime = 9; /// 开局时下发的服务器当前 Unix 秒
 }
 
 message InnerMergeOperation

@@ -56,6 +56,7 @@ namespace GameLogic
         /// <summary>
         /// merge_put 棋子ID [气泡秒数] [格子]：在空格上生成棋子，气泡秒数大于 0 时是气泡；不给格子时取行优先第一个空格。
         /// 和玩家操作一样是一条玩法指令：本地立即执行，在线时随批同步上报，服务器只在开发环境接受。
+        /// 参数不是整数时不提交。
         /// </summary>
         private void PutMergePiece(List<string> parameters)
         {
@@ -64,22 +65,11 @@ namespace GameLogic
                 return;
 
             int seconds = 0;
-            if (parameters.Count > 1)
-                int.TryParse(parameters[1], out seconds);
-            int cell = -1;
-            if (parameters.Count > 2)
-            {
-                int.TryParse(parameters[2], out cell);
-            }
-            else
-            {
-                var states = session.State.States;
-                for (int i = 0; i < states.Count && cell < 0; i++)
-                {
-                    if (states[i] == CellState.Empty)
-                        cell = i;
-                }
-            }
+            if (parameters.Count > 1 && !int.TryParse(parameters[1], out seconds))
+                return;
+            int cell = MergeCommand.FirstEmptyCell;
+            if (parameters.Count > 2 && !int.TryParse(parameters[2], out cell))
+                return;
             session.TrySubmit(MergeCommand.GmPutPiece(cell, piece, seconds), out _);
         }
 

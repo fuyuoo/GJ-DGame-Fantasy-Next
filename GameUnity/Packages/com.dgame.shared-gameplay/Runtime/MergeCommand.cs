@@ -35,7 +35,7 @@ namespace DGame.SharedGameplay
         NotInDepot,
         /// <summary>GM 指令只在宿主允许时生效：GM 离线棋盘，或开发环境的服务器。</summary>
         GmNotAllowed,
-        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、目标格不是空格、气泡秒数为负。</summary>
+        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、气泡秒数为负。</summary>
         GmInvalid,
         /// <summary>棋子的处置方式不是这条指令要的那一种（不可处置，或出售与删除用错）。</summary>
         CannotDispose,
@@ -73,10 +73,32 @@ namespace DGame.SharedGameplay
         GmStoreReward = 15
     }
 
-    /// <summary>一条玩家指令。<see cref="A"/>、<see cref="B"/>、<see cref="C"/> 的含义由类型决定，用工厂方法创建。</summary>
+    /// <summary>指令带哪一组参数。同步协议里每种形状对应一个参数消息，各宿主按形状编解码。</summary>
+    public enum MergeCommandShape
+    {
+        /// <summary>没有参数。</summary>
+        None,
+        /// <summary>A 是格子。</summary>
+        Cell,
+        /// <summary>A 是源格，B 是目标格。</summary>
+        Drag,
+        /// <summary>A 是背包位置，B 是目标格。</summary>
+        TakeFromBag,
+        /// <summary>A 是棋子 ID。</summary>
+        ClaimReward,
+        /// <summary>A 是格子，B 是棋子 ID，C 是气泡秒数。</summary>
+        GmPutPiece,
+        /// <summary>A 是棋子 ID。</summary>
+        GmStoreReward
+    }
+
+    /// <summary>
+    /// 一条玩家指令。<see cref="A"/>、<see cref="B"/>、<see cref="C"/> 的含义由类型决定（见 <see cref="ShapeOf"/>），
+    /// 用工厂方法创建；从协议或回放还原时用 <see cref="Create"/>。
+    /// </summary>
     public readonly struct MergeCommand : IEquatable<MergeCommand>
     {
-        /// <summary><see cref="TakeFromBag"/> 的目标格取这个值时，放到行优先第一个空格。</summary>
+        /// <summary><see cref="TakeFromBag"/>、<see cref="GmPutPiece"/> 的目标格取这个值时，放到行优先第一个空格。</summary>
         public const int FirstEmptyCell = -1;
 
         public MergeCommandType Kind { get; }
@@ -92,6 +114,54 @@ namespace DGame.SharedGameplay
             A = a;
             B = b;
             C = c;
+        }
+
+        /// <summary>这种指令带哪一组参数；未知的类型抛出异常。</summary>
+        public static MergeCommandShape ShapeOf(MergeCommandType kind)
+        {
+            switch (kind)
+            {
+                case MergeCommandType.Undo:
+                case MergeCommandType.ExpandBag:
+                    return MergeCommandShape.None;
+                case MergeCommandType.TapEmitter:
+                case MergeCommandType.SkipCharge:
+                case MergeCommandType.ReleaseBubble:
+                case MergeCommandType.PopBubble:
+                case MergeCommandType.CollectResource:
+                case MergeCommandType.Sell:
+                case MergeCommandType.Delete:
+                case MergeCommandType.StoreToBag:
+                    return MergeCommandShape.Cell;
+                case MergeCommandType.Drag:
+                    return MergeCommandShape.Drag;
+                case MergeCommandType.TakeFromBag:
+                    return MergeCommandShape.TakeFromBag;
+                case MergeCommandType.ClaimReward:
+                    return MergeCommandShape.ClaimReward;
+                case MergeCommandType.GmPutPiece:
+                    return MergeCommandShape.GmPutPiece;
+                case MergeCommandType.GmStoreReward:
+                    return MergeCommandShape.GmStoreReward;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown command kind.");
+            }
+        }
+
+        /// <summary>
+        /// 按类型和原始参数还原指令，参数含义见 <see cref="MergeCommandShape"/>。
+        /// 未知的类型、给了这种指令不用的参数时抛出 <see cref="ArgumentException"/>。
+        /// </summary>
+        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0)
+        {
+            var shape = ShapeOf(kind);
+            int used = shape == MergeCommandShape.None ? 0
+                : shape == MergeCommandShape.GmPutPiece ? 3
+                : shape == MergeCommandShape.Drag || shape == MergeCommandShape.TakeFromBag ? 2
+                : 1;
+            if ((used < 1 && a != 0) || (used < 2 && b != 0) || (used < 3 && c != 0))
+                throw new ArgumentException($"{kind} takes {used} parameter(s).");
+            return new MergeCommand(kind, a, b, c);
         }
 
         /// <summary>把源格的棋子拖到目标格：依次按移动、合成、交换判定。</summary>
@@ -137,7 +207,10 @@ namespace DGame.SharedGameplay
         /// <summary>从临时奖励仓领取该棋子最后入仓的那一个，放到行优先第一个空格。</summary>
         public static MergeCommand ClaimReward(int pieceId) => new MergeCommand(MergeCommandType.ClaimReward, pieceId, 0);
 
-        /// <summary>GM：在空格上生成一个棋子；<paramref name="bubbleSeconds"/> 大于 0 时是这么多秒后到期的气泡。</summary>
+        /// <summary>
+        /// GM：在空格 <paramref name="cell"/> 上生成一个棋子，<see cref="FirstEmptyCell"/> 为行优先第一个空格；
+        /// <paramref name="bubbleSeconds"/> 大于 0 时是这么多秒后到期的气泡。
+        /// </summary>
         public static MergeCommand GmPutPiece(int cell, int pieceId, int bubbleSeconds) =>
             new MergeCommand(MergeCommandType.GmPutPiece, cell, pieceId, bubbleSeconds);
 

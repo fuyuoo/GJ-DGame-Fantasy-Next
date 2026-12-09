@@ -46,6 +46,10 @@ namespace DGame.Tests
         [TestCase("ui.ShowComTipsUI(\"公告\", body);", "公告")]
         [TestCase("var names = new[] { G.R(\"推荐服务器\"), G.R(\"所有服务器\") };", "推荐服务器|所有服务器")]
         [TestCase("label.text = \"开\";", "开")]
+        [TestCase("string Status() => m_status switch { A => \"加载中\", B => $\"待同步 {count}\", _ => m_notice };", "加载中|待同步 ")]
+        [TestCase("string Title => \"背包\";", "背包")]
+        [TestCase("void Write(string success) { Notice = G.R(success); }", "G.R(success)")]
+        [TestCase("string format = Pick(); label.text = G.R(format, count);", "G.R(format)")]
         public void PlayerTextEntryLiteralsAreFound(string source, string expected) =>
             Assert.That(PlayerTextScanner.Find(source).Select(f => f.text), Is.EqualTo(expected.Split('|')));
 
@@ -56,6 +60,8 @@ namespace DGame.Tests
         [TestCase("label.text = value; label.text = \"<color=#ffffff>1/2</color>\";")]
         [TestCase("if (label.text == \"开\") return; var c = '开'; next.name = \"关\";")]
         [TestCase("Other.R(\"别的接口\"); label.text = a; Foo(\"下一句\");")]
+        [TestCase("void Write(int success) { Notice = G.R(success); Notice = G.R(TEXT_SAVED, count); }")]
+        [TestCase("button.onClick.AddListener(() => DLogger.Info(\"诊断日志\")); string Key => \"merge-board\";")]
         public void OtherChineseLiteralsAreIgnored(string source) =>
             Assert.That(PlayerTextScanner.Find(source), Is.Empty);
 

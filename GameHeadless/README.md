@@ -10,13 +10,13 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 
 预设场景 `merge-once` 用正式配置开局：按格子下标取第一对都在普通格、可以合成的同 ID 棋子，提交两次（第二次返回 `EmptySource`），再合成此时棋盘上的下一对，然后提交一条逻辑时间倒退的指令（`LogicalTimeRegressed`，状态不变）。指令序号为 1、2、3、5，序号 4 留给服务端权威验收的“时间超前”用例。之后是生产指令（序号 6 起）：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条跳过充能、收取、释放气泡、戳破气泡和领取；正式配置下这五条被拒绝，用来核对每种指令在各端得到同一结果。最后先合成一次腾出空格，再用 GM 指令（`GmPutPiece`、`GmStoreReward`）生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取的成功路径。结尾是处置与背包：在腾出的那一格用 GM 指令摆出可出售、可删除的棋子，依次出售 → 撤销 → 入包 → 出包 → 扩容、对出售棋子用删除（`CannotDispose`）、再出售，然后入包一个棋子、删除 → 撤销 → 删除，结束时背包里留一个棋子、撤销记录是最后一次删除。报告逐步记录棋盘、格子状态、资源、临时奖励仓、背包、存档字节、状态摘要和领域事件。`--from-state <文件>` 从宿主给出的开局存档（Base64）生成同一场景，供 `GameServer/Tests/MergeAuthority` 逐条比对。
 
-规则配置由 `MergeRuleTables` 从服务端 Luban 生成代码和 `GameServer/Configs/Binary` 的 bin 产物转换成共享核心的 `MergeRules`，与服务端编译同一份转换文件。缺表、行数不对、缺字段或坏引用时逐条打印缺项（如 `MissingTable TbGameConfig`）并以退出码 `2` 停止装配。
+规则配置由 `MergeRuleTables` 从服务端 Luban 生成代码和 `GameServer/Configs/Binary` 的 bin 产物转换成共享核心的 `MergeRules`，与服务端编译同一份转换文件。缺表、行数不对、缺行、缺字段、数值超出范围或坏引用时逐条打印缺项（如 `MissingTable TbGameConfig`）并以退出码 `2` 停止装配。
 
 每次运行还会执行两组固定用例，结果写入报告并参与回放比较，不一致时作为首条差异：
 
 | 报告字段 | 内容 | 场景名 |
 |---|---|---|
-| `ruleCases` | 受控配置的棋盘规则，预期按 spec 手工推导（`RuleCases.cs`） | `drag-move-swap`、`drag-merge`、`drag-bubble`、`mask-unlock`、`reward-mask`、`half-mask-merge`、`day-mask-opening`、`logical-time`、`state-roundtrip`、`random-stream` |
+| `ruleCases` | 受控配置的棋盘规则，预期按 spec 手工推导（`RuleCases.cs`） | `drag-move-swap`、`drag-merge`、`drag-bubble`、`mask-unlock`、`reward-mask`、`half-mask-merge`、`day-mask-opening`、`logical-time`、`state-roundtrip`、`random-stream`、`command-create` |
 | `ruleCases` | 受控配置的生产规则：发射器、体力、气泡、资源棋子、临时奖励仓（`ProductionCases.cs`） | `emitter-tap`、`emitter-reject`、`emitter-bag`、`emitter-layers`、`emitter-depleted`、`skip-charge`、`stamina-recover`、`bubble-drop`、`bubble-release-pop`、`bubble-expire`、`collect-resource`、`claim-reward`、`offline-settle`、`production-roundtrip`、`gm-generate` |
 | `ruleCases` | 受控配置的处置与背包规则：出售、删除、撤销、入包、出包、扩容（`DisposalCases.cs`） | `dispose-sell-delete`、`dispose-undo`、`bag-store-take`、`bag-expand`、`disposal-roundtrip` |
 | `configurationCases` | 规则配置装配的缺项报告（`ConfigurationCases.cs`） | `config-*` |

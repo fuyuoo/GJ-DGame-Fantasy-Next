@@ -88,8 +88,65 @@ internal static class RuleCases
             (2, 0)),
         LogicalTime(),
         StateRoundTrip(),
-        RandomStream()
+        RandomStream(),
+        CommandCreate()
     ];
+
+    /// <summary>
+    /// 从协议或回放还原指令：<see cref="MergeCommand.Create"/> 与工厂方法得到同一条指令，
+    /// 每种类型的参数形状固定；未知的类型、多给的参数被拒绝。
+    /// </summary>
+    private static FixedCase CommandCreate()
+    {
+        (MergeCommand Made, MergeCommand Created)[] pairs =
+        [
+            (MergeCommand.Drag(1, 2), MergeCommand.Create(MergeCommandType.Drag, 1, 2)),
+            (MergeCommand.TapEmitter(3), MergeCommand.Create(MergeCommandType.TapEmitter, 3)),
+            (MergeCommand.SkipCharge(3), MergeCommand.Create(MergeCommandType.SkipCharge, 3)),
+            (MergeCommand.ReleaseBubble(3), MergeCommand.Create(MergeCommandType.ReleaseBubble, 3)),
+            (MergeCommand.PopBubble(3), MergeCommand.Create(MergeCommandType.PopBubble, 3)),
+            (MergeCommand.CollectResource(3), MergeCommand.Create(MergeCommandType.CollectResource, 3)),
+            (MergeCommand.Sell(3), MergeCommand.Create(MergeCommandType.Sell, 3)),
+            (MergeCommand.Delete(3), MergeCommand.Create(MergeCommandType.Delete, 3)),
+            (MergeCommand.Undo(), MergeCommand.Create(MergeCommandType.Undo)),
+            (MergeCommand.StoreToBag(3), MergeCommand.Create(MergeCommandType.StoreToBag, 3)),
+            (MergeCommand.TakeFromBag(4), MergeCommand.Create(MergeCommandType.TakeFromBag, 4, -1)),
+            (MergeCommand.ExpandBag(), MergeCommand.Create(MergeCommandType.ExpandBag)),
+            (MergeCommand.ClaimReward(5), MergeCommand.Create(MergeCommandType.ClaimReward, 5)),
+            (MergeCommand.GmPutPiece(1, 5, 60), MergeCommand.Create(MergeCommandType.GmPutPiece, 1, 5, 60)),
+            (MergeCommand.GmStoreReward(5), MergeCommand.Create(MergeCommandType.GmStoreReward, 5))
+        ];
+        string Try(Func<object> create)
+        {
+            try
+            {
+                return create().ToString()!;
+            }
+            catch (ArgumentException)
+            {
+                return "rejected";
+            }
+        }
+
+        return new FixedCase("command-create",
+            [
+                "Drag Drag True", "TapEmitter Cell True", "SkipCharge Cell True", "ReleaseBubble Cell True",
+                "PopBubble Cell True", "CollectResource Cell True", "Sell Cell True", "Delete Cell True",
+                "Undo None True", "StoreToBag Cell True", "TakeFromBag TakeFromBag True", "ExpandBag None True",
+                "ClaimReward ClaimReward True", "GmPutPiece GmPutPiece True", "GmStoreReward GmStoreReward True",
+                "kinds 15", "unknown kind rejected", "unknown shape rejected", "undo with a cell rejected",
+                "sell with two cells rejected", "drag with a third value rejected"
+            ],
+            [
+                .. pairs.Select(pair => $"{pair.Made.Kind} {MergeCommand.ShapeOf(pair.Made.Kind)} {pair.Made.Equals(pair.Created)}"),
+                $"kinds {Enum.GetValues<MergeCommandType>().Length}",
+                "unknown kind " + Try(() => MergeCommand.Create(0)),
+                "unknown shape " + Try(() => MergeCommand.ShapeOf((MergeCommandType)99)),
+                "undo with a cell " + Try(() => MergeCommand.Create(MergeCommandType.Undo, 1)),
+                "sell with two cells " + Try(() => MergeCommand.Create(MergeCommandType.Sell, 1, 2)),
+                "drag with a third value " + Try(() => MergeCommand.Create(MergeCommandType.Drag, 1, 2, 3))
+            ]);
+    }
 
     /// <summary>时间倒退被拒绝；被拒绝的指令不推进时间；按时间投影不改状态。</summary>
     private static FixedCase LogicalTime()

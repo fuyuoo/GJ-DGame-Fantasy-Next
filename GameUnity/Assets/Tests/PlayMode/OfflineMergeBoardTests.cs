@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
@@ -117,6 +118,77 @@ public sealed class OfflineMergeBoardTests
         {
             if (session != null)
                 GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            GameModule.UIModule.CloseWindow<GMPanel>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// 读不了的 GM 存档：改表后配置指纹变了，旧档的玩法版本对不上；或者内容损坏。
+    /// 打开时提示无法读档并按表开局，存档文件留着；清空后可以照常玩、保存和读回。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator UnreadableGmSaveShowsANoticeAndPlaysAgainAfterClearing()
+    {
+        const int textLoadFailed = 51000037;
+        const int textSaved = 51000038;
+        const int textCleared = 51000040;
+        yield return LoadLogin();
+        var gm = Find("MergeGmEntry");
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var rules = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            byte[] state = MergeGame.Create(rules, DateTimeOffset.UtcNow.ToUnixTimeSeconds()).SaveState();
+            var unreadable = new (string Name, string[] Rows)[]
+            {
+                ("旧版本的存档", new[] { "merge-outdated-version", "1", Convert.ToBase64String(state) }),
+                ("内容被截断的存档", new[]
+                    { rules.PlayVersion, "1", Convert.ToBase64String(state.Take(state.Length - 1).ToArray()) })
+            };
+            foreach (var (name, rows) in unreadable)
+            {
+                File.WriteAllLines(slot, rows);
+                s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+                LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘读档失败"));
+                yield return OpenGmBoard(gm);
+                yield return WaitFor(() => GameObject.Find("MergeCell0") != null, $"{name}：仍能打开棋盘页");
+                var session = GameModule.OfflineMergeBoard;
+                Assert.That(Feedback(), Is.EqualTo(G.R(textLoadFailed)), $"{name}：提示无法读档");
+                Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()), $"{name}：按表开局");
+                AssertBoard(session.State);
+                Assert.That(File.Exists(slot), Is.True, $"{name}：读档失败不动存档文件");
+
+                yield return Click(Find("ClearGMBoard"));
+                yield return Click(Find("ClearGMBoard"));
+                Assert.That(File.Exists(slot), Is.False, $"{name}：清空删掉存档");
+                Assert.That(Feedback(), Is.EqualTo(G.R(textCleared)));
+
+                // 清空后可玩：合成、保存，重新打开读回进度。
+                var merge = FirstMergeablePair(session);
+                yield return Drag(merge.Source, merge.Target);
+                Assert.That(session.State.Cells[merge.Target], Is.EqualTo(merge.Result), $"{name}：清空后可以合成");
+                yield return WaitForPresentation(session);
+                yield return Click(Find("SaveGMBoard"));
+                Assert.That(Feedback(), Is.EqualTo(G.R(textSaved)));
+                var saved = session.State;
+                yield return Click(Find("CloseMergeBoard"));
+                s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+                yield return OpenGmBoard(gm);
+                yield return WaitFor(() => GameObject.Find("MergeCell0") != null, $"{name}：重新打开棋盘页");
+                session = GameModule.OfflineMergeBoard;
+                Assert.That(session.State.Cells, Is.EqualTo(saved.Cells), $"{name}：新存档读回进度");
+                Assert.That(Feedback(), Is.Not.EqualTo(G.R(textLoadFailed)));
+                AssertBoard(session.State);
+                yield return Click(Find("CloseMergeBoard"));
+                File.Delete(slot);
+            }
+        }
+        finally
+        {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
             s_sessionField.SetValue(null, previous);

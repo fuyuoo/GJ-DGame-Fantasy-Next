@@ -20,7 +20,7 @@ namespace GameLogic
         private Image m_imgEmitterBadge;
         private GameObject m_goCharge;
         private Image m_imgChargeMask;
-        private CanvasGroup m_itemGroup;
+        private CanvasGroup m_canvasGroup;
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
         public RectTransform Item { get; private set; }
@@ -40,7 +40,7 @@ namespace GameLogic
             m_imgEmitterBadge.raycastTarget = false;
             m_goCharge = FindChild("ItemRoot/Item/Superscript/CDImg").gameObject;
             m_imgChargeMask = FindChildComponent<Image>("ItemRoot/Item/Superscript/CDImg/CDMask");
-            m_itemGroup = Item.gameObject.AddComponent<CanvasGroup>();
+            m_canvasGroup = Item.gameObject.AddComponent<CanvasGroup>();
             m_goHalfMask = FindChild("ItemRoot/Item/LockImage").gameObject;
             Mask = (RectTransform)FindChild("Mask");
             m_goDayMask = FindChild("Mask/LevelMask").gameObject;
@@ -78,6 +78,6 @@ namespace GameLogic
         }
 
         /// <summary>拖动中的棋子不挡住指针，松手时才能命中下面的格子。</summary>
-        public void SetDragging(bool dragging) => m_itemGroup.blocksRaycasts = !dragging;
+        public void SetDragging(bool dragging) => m_canvasGroup.blocksRaycasts = !dragging;
     }
 }

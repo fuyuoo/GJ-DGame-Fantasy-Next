@@ -412,6 +412,7 @@ internal static class ProductionCases
     /// <summary>
     /// GM 生成：宿主不接受时拒绝；接受时在空格生成棋子或气泡、往临时奖励仓放棋子，
     /// 生成的气泡和棋子与自然产生的一样可以释放、收取、领取、到期。参数不对（格子有棋子、棋子表里没有、秒数为负、越界）拒绝。
+    /// 不指定格子时落在行优先第一个空格，没有空格拒绝。
     /// </summary>
     private static FixedCase GmGenerate()
     {
@@ -425,13 +426,14 @@ internal static class ProductionCases
         foreach (var command in new[]
                  {
                      MergeCommand.GmPutPiece(1, 11, 0), MergeCommand.GmPutPiece(3, 99, 0), MergeCommand.GmPutPiece(3, 11, -1),
-                     MergeCommand.GmPutPiece(4, 11, 0), MergeCommand.GmPutPiece(-1, 11, 0), MergeCommand.GmStoreReward(99)
+                     MergeCommand.GmPutPiece(4, 11, 0), MergeCommand.GmPutPiece(-2, 11, 0), MergeCommand.GmStoreReward(99)
                  })
             script.Do(1003, command, gm: true);
         script.Do(1004, MergeCommand.ReleaseBubble(2));
         script.Do(1005, MergeCommand.CollectResource(2));
         script.Do(1006, MergeCommand.ClaimReward(1));
-        script.Do(1006, MergeCommand.GmPutPiece(3, 5, 10), gm: true);
+        script.Do(1006, MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, 5, 10), gm: true);
+        script.Do(1006, MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, 5, 0), gm: true);
         script.Project(1016);
         return script.Case("gm-generate",
             "open [5N 0E 0E 0E] 100/100/100 depot[] t1000",
@@ -450,6 +452,7 @@ internal static class ProductionCases
             "None [5N 11N 0E 0E] 105/100/100 depot[1] t1005 Collect 11 from 2; Res Stamina+5 from 2",
             "None [5N 11N 1N 0E] 105/100/100 depot[] t1006 Claim 1>2",
             "None [5N 11N 1N 5B@1016] 105/100/100 depot[] t1006 Spawn 5 -1>3 bubble 10s",
+            "BoardFull [5N 11N 1N 5B@1016] 105/100/100 depot[] t1006",
             "project 1016 [5N 11N 1N 9N] 105/100/100");
     }
 

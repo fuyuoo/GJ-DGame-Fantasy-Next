@@ -110,7 +110,6 @@ namespace Fantasy
             Branch = default;
             Sequence = default;
             ExpectedSequence = default;
-            Rejection = default;
             Snapshot?.Dispose();
             Snapshot = default;
             if (Events != null)
@@ -138,8 +137,6 @@ namespace Fantasy
         public long Sequence { get; set; }
 
         public long ExpectedSequence { get; set; }
-
-        public int Rejection { get; set; }
 
         public InnerMergeSnapshot Snapshot { get; set; }
 

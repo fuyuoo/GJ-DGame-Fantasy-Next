@@ -405,20 +405,20 @@ namespace GameLogic
                             RewardType.Stamina => m_tfStaminaIcon,
                             RewardType.Gold => m_tfGoldIcon,
                             _ => m_tfDiamondIcon
-                        }, REWARD_FLY_SECONDS);
+                        }, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source >= 0:
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
-                        m_goDepot.transform, REWARD_FLY_SECONDS);
+                        m_goDepot.transform, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
-                        m_cells[item.Target].rectTransform, SPAWN_FLY_SECONDS);
+                        m_cells[item.Target].rectTransform, SPAWN_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardClaimed:
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_goDepot.transform.position,
-                        m_cells[item.Target].rectTransform, REWARD_FLY_SECONDS);
+                        m_cells[item.Target].rectTransform, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceDisposed:
                 {
@@ -444,19 +444,33 @@ namespace GameLogic
             }
         }
 
-        /// <summary>图标从一处飞到另一处：奖励飞向顶栏或临时奖励仓入口，产出和领取的棋子飞向落点格。</summary>
-        private async UniTask Fly(string icon, Vector3 from, Transform target, float seconds)
+        /// <summary>
+        /// 图标从一处飞到另一处：奖励飞向顶栏或临时奖励仓入口，产出和领取的棋子飞向落点格。
+        /// 取消后停止飞行；飞行对象无论播完、取消还是出错都会销毁。
+        /// </summary>
+        private async UniTask Fly(string icon, Vector3 from, Transform target, float seconds, CancellationToken token)
         {
+            if (token.IsCancellationRequested)
+                return;
+
             var flying = new GameObject("MergeRewardFly", typeof(RectTransform), typeof(Image));
-            var rect = (RectTransform)flying.transform;
-            rect.SetParent(m_tfFly, false);
-            rect.sizeDelta = Vector2.one * REWARD_FLY_SIZE;
-            rect.position = from;
-            var image = flying.GetComponent<Image>();
-            image.sprite = Icon(icon);
-            image.raycastTarget = false;
-            await Wait(rect.DOMove(target.position, seconds).SetEase(Ease.InOutQuad));
-            UnityEngine.Object.Destroy(flying);
+            try
+            {
+                var rect = (RectTransform)flying.transform;
+                rect.SetParent(m_tfFly, false);
+                rect.sizeDelta = Vector2.one * REWARD_FLY_SIZE;
+                rect.position = from;
+                var image = flying.GetComponent<Image>();
+                image.sprite = Icon(icon);
+                image.raycastTarget = false;
+                var tween = rect.DOMove(target.position, seconds).SetEase(Ease.InOutQuad);
+                using (token.Register(() => tween.Kill()))
+                    await Wait(tween);
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(flying);
+            }
         }
 
         /// <summary>等补间结束或被杀掉。跳到终态时由 <see cref="IMergeBoardView.CompleteAnimations"/> 直接完成。</summary>

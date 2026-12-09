@@ -6,7 +6,6 @@ DataCenter/GameClient.cs:进入服务器失败，请重试
 DataCenter/GameClient.cs:连接已断开
 DataMgr/ActivityDataMgr.cs:活动尚未开启
 DataMgr/ActivityDataMgr.cs:活动尚未开启
-Module/MergeBoard/OfflineMergeBoardSession.cs:无法读档，可清空后重新开始
 NetworkMgr/LoginNetMgr.cs:账号在别处登录
 NetworkMgr/LoginNetMgr.cs:注册成功
 NetworkMgr/LoginNetMgr.cs:无法同步棋盘，请检查网络或玩法版本

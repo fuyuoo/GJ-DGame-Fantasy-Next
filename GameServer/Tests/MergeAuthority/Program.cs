@@ -171,7 +171,7 @@ Client.Run(async () =>
     var ahead = next with { Sequence = 4, LogicalTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600 };
     using (var rejected = await Submit(reconnected, version, resumed.Branch, 4, ahead))
         Require(rejected.Status == MergePlayStatus.Success && rejected.Sequence == 4 &&
-            rejected.Rejection == (int)MergeRejection.LogicalTimeAhead && rejected.Events.Count == 0 &&
+            rejected.Rejections.SequenceEqual([(int)MergeRejection.LogicalTimeAhead]) && rejected.Events.Count == 0 &&
             rejected.Snapshot is { ConfirmedSequence: 4 } &&
             Convert.ToBase64String(rejected.Snapshot.State) == replay.Steps[2].State.Saved,
             "逻辑时间超前的指令被拒绝并确认序号，状态不变");
@@ -199,12 +199,34 @@ Client.Run(async () =>
             MergeEventKind.PieceTaken, MergeEventKind.BagExpanded]),
         "预设场景含全部 15 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
         "出售、删除、撤销、入包、出包、扩容都成功");
-    for (int index = 0; index < production.Length; index++)
+    // 最后 8 条留作断网积压：Headless 的逐条结果就是客户端断网期间的本地预测。
+    const int backlogSize = 8;
+    var online = production[..^backlogSize];
+    for (int index = 0; index < online.Length; index++)
     {
-        using var confirmed = await Submit(reconnected, version, corrected.Branch, production[index].Sequence, production[index]);
-        Require(ConfirmationMatches(confirmed, replay, (int)production[index].Sequence, index + 4),
-            $"{production[index].Kind}（序号 {production[index].Sequence}）的拒绝原因、事件、状态和摘要与 Headless 一致");
+        using var confirmed = await Submit(reconnected, version, corrected.Branch, online[index].Sequence, online[index]);
+        Require(ConfirmationMatches(confirmed, replay, (int)online[index].Sequence, index + 4),
+            $"{online[index].Kind}（序号 {online[index].Sequence}）的拒绝原因、事件、状态和摘要与 Headless 一致");
     }
+
+    // 断网积压补发：重连后先握手换支，再把积压的指令按原序号和原逻辑时间一批补发。
+    // 服务器逐条结算后的拒绝原因、事件和最终状态与客户端本地预测一致，客户端不需要快照恢复。
+    var backlog = production[^backlogSize..];
+    var predicted = replay.Steps[^backlogSize..];
+    using var afterOffline = await Open(reconnected, version, corrected.Branch);
+    Require(afterOffline.Status == MergePlayStatus.Success && afterOffline.Branch != corrected.Branch &&
+        StateMatches(afterOffline.Snapshot, replay.Steps[^(backlogSize + 1)].State, online[^1].Sequence),
+        "断网重连后握手换支，快照停在断网前最后一条确认");
+    using (var resent = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
+        Require(resent.Status == MergePlayStatus.Success && resent.Sequence == backlog[^1].Sequence &&
+            resent.ExpectedSequence == backlog[^1].Sequence + 1 &&
+            predicted.Any(step => step.Rejection == MergeRejection.None) &&
+            predicted.Any(step => step.Rejection != MergeRejection.None) &&
+            resent.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
+            resent.Events.Count == predicted.Sum(step => step.Events.Length) &&
+            resent.Events.Zip(predicted.SelectMany(step => step.Events)).All(pair => Matches(pair.First, pair.Second)) &&
+            StateMatches(resent.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
+            $"断网积压 {backlogSize} 条一批补发：每条的拒绝原因、全部事件和最终状态、摘要与客户端本地预测（Headless）一致");
 });
 
 // 运行 Headless，返回它写到标准输出的报告；摘要在标准错误流，直接透传。
@@ -254,46 +276,48 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
     return await CallCommand(gate, request);
 }
 
-// 共享规则的指令类型取值与协议的 MergeCommandKind 相同。
+// 共享规则的指令类型取值与协议的 MergeCommandKind 相同；每种参数形状对应一个参数消息。
 static CSMergeOperation Command(long sequence, Operation operation)
 {
     var command = CSMergeOperation.Create();
     command.Sequence = sequence;
     command.LogicalTime = operation.LogicalTime;
     command.Kind = (MergeCommandKind)operation.Kind;
-    switch (operation.Kind)
+    var shape = MergeCommand.ShapeOf(operation.Kind);
+    switch (shape)
     {
-        case MergeCommandType.Drag:
+        case MergeCommandShape.None:
+            break;
+        case MergeCommandShape.Cell:
+            command.Cell = CSMergeCell.Create();
+            command.Cell.Cell = operation.A;
+            break;
+        case MergeCommandShape.Drag:
             command.Drag = CSMergeDrag.Create();
             command.Drag.Source = operation.A;
             command.Drag.Target = operation.B;
             break;
-        case MergeCommandType.ClaimReward:
-            command.ClaimReward = CSMergeClaimReward.Create();
-            command.ClaimReward.PieceId = operation.A;
-            break;
-        case MergeCommandType.TakeFromBag:
+        case MergeCommandShape.TakeFromBag:
             command.TakeFromBag = CSMergeTakeFromBag.Create();
             command.TakeFromBag.BagIndex = operation.A;
             command.TakeFromBag.Target = operation.B;
             break;
-        case MergeCommandType.Undo:
-        case MergeCommandType.ExpandBag:
+        case MergeCommandShape.ClaimReward:
+            command.ClaimReward = CSMergeClaimReward.Create();
+            command.ClaimReward.PieceId = operation.A;
             break;
-        case MergeCommandType.GmPutPiece:
+        case MergeCommandShape.GmPutPiece:
             command.Gm = CSMergeGm.Create();
             command.Gm.Cell = operation.A;
             command.Gm.PieceId = operation.B;
             command.Gm.BubbleSeconds = operation.C;
             break;
-        case MergeCommandType.GmStoreReward:
+        case MergeCommandShape.GmStoreReward:
             command.Gm = CSMergeGm.Create();
             command.Gm.PieceId = operation.A;
             break;
         default:
-            command.Cell = CSMergeCell.Create();
-            command.Cell.Cell = operation.A;
-            break;
+            throw new ArgumentOutOfRangeException(nameof(operation), shape, "未知的参数形状");
     }
     return command;
 }
@@ -304,8 +328,8 @@ static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string ve
     var request = C2G_MergeCommandRequest.Create();
     request.PlayVersion = version;
     request.Branch = branch;
-    for (int index = 0; index < operations.Length; index++)
-        request.Commands.Add(Command(index + 1, operations[index]));
+    foreach (var operation in operations)
+        request.Commands.Add(Command(operation.Sequence, operation));
     return await CallCommand(gate, request);
 }
 
@@ -326,7 +350,8 @@ bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, i
     var step = replay.Steps[stepIndex ?? sequence - 1];
     return confirmation.ErrorCode == 0 && confirmation.Status == MergePlayStatus.Success &&
         confirmation.PlayVersion == replay.Version.PlayVersion && confirmation.Sequence == sequence &&
-        confirmation.ExpectedSequence == sequence + 1 && confirmation.Rejection == (int)step.Rejection &&
+        confirmation.ExpectedSequence == sequence + 1 &&
+        confirmation.Rejections.SequenceEqual([(int)step.Rejection]) &&
         confirmation.Events.Count == step.Events.Length &&
         confirmation.Events.Zip(step.Events).All(pair => Matches(pair.First, pair.Second)) &&
         StateMatches(confirmation.Snapshot, step.State, sequence);

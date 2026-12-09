@@ -17,9 +17,19 @@ namespace GameLogic
         private Button m_btnClose;
         private GameObject m_goSlotTemplate;
         private Transform m_tfSlots;
-        private readonly List<Transform> m_slots = new();
+        private readonly List<Slot> m_slots = new();
         private readonly Dictionary<string, Sprite> m_sprites = new();
         private MergeBoardViewLogic m_viewLogic;
+
+        /// <summary>一个背包格里刷新时要改的节点。</summary>
+        private sealed class Slot
+        {
+            public GameObject Unlocked;
+            public GameObject Locked;
+            public Image Item;
+            public GameObject Expand;
+            public Text ExpandPrice;
+        }
 
         protected override bool NeedTweenPop => false;
 
@@ -47,10 +57,19 @@ namespace GameLogic
                 slot.Find("LockText").gameObject.SetActive(false);
                 slot.Find("CountText").gameObject.SetActive(false);
                 slot.Find("Info").gameObject.SetActive(false);
-                slot.Find("Item").GetComponent<Button>().onClick.AddListener(() => m_viewLogic.TakeFromBag(index));
-                slot.Find("UnLockSlotButton").GetComponent<Button>().onClick.AddListener(() => m_viewLogic.ExpandBag());
+                var item = slot.Find("Item");
+                var expand = slot.Find("UnLockSlotButton");
+                item.GetComponent<Button>().onClick.AddListener(() => m_viewLogic.TakeFromBag(index));
+                expand.GetComponent<Button>().onClick.AddListener(() => m_viewLogic.ExpandBag());
                 slot.gameObject.SetActive(true);
-                m_slots.Add(slot);
+                m_slots.Add(new Slot
+                {
+                    Unlocked = slot.Find("bgunLocked").gameObject,
+                    Locked = slot.Find("bgLocked").gameObject,
+                    Item = item.GetComponent<Image>(),
+                    Expand = expand.gameObject,
+                    ExpandPrice = expand.Find("GameText").GetComponent<Text>()
+                });
             }
         }
 
@@ -82,15 +101,13 @@ namespace GameLogic
                 var slot = m_slots[i];
                 bool unlocked = i < state.BackpackCapacity;
                 bool filled = i < state.Backpack.Count;
-                slot.Find("bgunLocked").gameObject.SetActive(unlocked);
-                slot.Find("bgLocked").gameObject.SetActive(!unlocked);
-                var item = slot.Find("Item");
-                item.gameObject.SetActive(filled);
+                slot.Unlocked.SetActive(unlocked);
+                slot.Locked.SetActive(!unlocked);
+                slot.Item.gameObject.SetActive(filled);
                 if (filled)
-                    item.GetComponent<Image>().sprite = Icon(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon);
-                var expand = slot.Find("UnLockSlotButton");
-                expand.gameObject.SetActive(i == state.BackpackCapacity && price >= 0);
-                expand.Find("GameText").GetComponent<Text>().text = price.ToString();
+                    slot.Item.sprite = Icon(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon);
+                slot.Expand.SetActive(i == state.BackpackCapacity && price >= 0);
+                slot.ExpandPrice.text = price.ToString();
             }
         }
 

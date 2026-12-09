@@ -380,6 +380,8 @@ namespace DGame.SharedGameplay
                 Require(settings.StaminaRecoverSeconds > 0, SettingsTable, "." + nameof(settings.StaminaRecoverSeconds));
                 Require(settings.BubbleReleasePrices != null, SettingsTable, "." + nameof(settings.BubbleReleasePrices));
                 Require(settings.SkipChargePrices != null, SettingsTable, "." + nameof(settings.SkipChargePrices));
+                Require(settings.BackpackInitialSlots >= 0 && settings.BackpackInitialSlots <= settings.BackpackMaxSlots,
+                    SettingsTable, "." + nameof(settings.BackpackInitialSlots));
                 RequirePiece(settings.BubbleExpirePieceId, false, SettingsTable, "." + nameof(settings.BubbleExpirePieceId));
             }
 
@@ -393,10 +395,18 @@ namespace DGame.SharedGameplay
                 Require(piece.Disposal != PieceDisposal.Sell || piece.SellPrice > 0, PieceTable, row + nameof(piece.SellPrice));
                 Require(piece.AfterMergeDrops != null, PieceTable, row + nameof(piece.AfterMergeDrops));
                 for (int i = 0; i < (piece.AfterMergeDrops?.Count ?? 0); i++)
-                    RequirePiece(piece.AfterMergeDrops[i].PieceId, true, PieceTable, $"{row}{nameof(piece.AfterMergeDrops)}[{i}]");
+                {
+                    var drop = piece.AfterMergeDrops[i];
+                    RequirePiece(drop.PieceId, true, PieceTable, $"{row}{nameof(piece.AfterMergeDrops)}[{i}]");
+                    Require(drop.Weight >= 0, PieceTable, $"{row}{nameof(piece.AfterMergeDrops)}[{i}].{nameof(drop.Weight)}");
+                }
                 Require(piece.DropBag != null, PieceTable, row + nameof(piece.DropBag));
                 for (int i = 0; i < (piece.DropBag?.Count ?? 0); i++)
-                    RequirePiece(piece.DropBag[i].PieceId, false, PieceTable, $"{row}{nameof(piece.DropBag)}[{i}]");
+                {
+                    var entry = piece.DropBag[i];
+                    RequirePiece(entry.PieceId, false, PieceTable, $"{row}{nameof(piece.DropBag)}[{i}]");
+                    Require(entry.Count > 0, PieceTable, $"{row}{nameof(piece.DropBag)}[{i}].{nameof(entry.Count)}");
+                }
                 if (piece.Kind == PieceKind.Emitter)
                 {
                     Require(piece.DropBag?.Count > 0, PieceTable, row + nameof(piece.DropBag));
@@ -412,10 +422,19 @@ namespace DGame.SharedGameplay
                 }
             }
 
+            if (states != null)
+            {
+                // 每种格子状态都要有一行：规则按状态取操作开关，空格等状态在运行中才出现。
+                foreach (CellState state in Enum.GetValues(typeof(CellState)))
+                    Require(states.Contains(state), CellStateTable, $"[{state}]");
+            }
             foreach (var rule in cellStates ?? Array.Empty<MergeCellStateRule>())
             {
                 if (rule.NextState is CellState next && !states.Contains(next))
                     Add(MergeRuleProblemKind.BadReference, CellStateTable, $"[{rule.State}].{nameof(rule.NextState)}={next}");
+                // 气泡释放、戳破、到期后变成下一状态，不能为空。
+                Require(rule.State != CellState.Bubble || rule.NextState != null, CellStateTable,
+                    $"[{rule.State}].{nameof(rule.NextState)}");
             }
 
             bool sized = board != null && board.Width > 0 && board.Height > 0;
@@ -449,7 +468,7 @@ namespace DGame.SharedGameplay
             {
                 Add(MergeRuleProblemKind.MissingTable, BackpackExpandTable, string.Empty);
             }
-            else if (settings != null)
+            else if (settings != null && settings.BackpackInitialSlots >= 0)
             {
                 var priced = new HashSet<int>(backpackExpansions.Select(expansion => expansion.Slots));
                 for (int slots = settings.BackpackInitialSlots + 1; slots <= settings.BackpackMaxSlots; slots++)

@@ -39,7 +39,7 @@ public static class MergeRuleTables
         {
             return read();
         }
-        catch (IOException)
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
         }

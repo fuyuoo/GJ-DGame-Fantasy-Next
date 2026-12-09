@@ -77,7 +77,6 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
         response.PlayVersion = result.PlayVersion;
         response.Sequence = result.Sequence;
         response.ExpectedSequence = result.ExpectedSequence;
-        response.Rejection = result.Rejection;
         response.Rejections.AddRange(result.Rejections);
         if (result.Snapshot != null)
             response.Snapshot = MergeGate.CopySnapshot(result.Snapshot);

@@ -177,26 +177,6 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 static ReplayOperation Operation(long sequence, long time, MergeCommand command) =>
     new(sequence, time, command.Kind, command.A, command.B, command.C);
 
-static MergeCommand Command(ReplayOperation operation) => operation.Kind switch
-{
-    MergeCommandType.Drag => MergeCommand.Drag(operation.A, operation.B),
-    MergeCommandType.TapEmitter => MergeCommand.TapEmitter(operation.A),
-    MergeCommandType.SkipCharge => MergeCommand.SkipCharge(operation.A),
-    MergeCommandType.ReleaseBubble => MergeCommand.ReleaseBubble(operation.A),
-    MergeCommandType.PopBubble => MergeCommand.PopBubble(operation.A),
-    MergeCommandType.CollectResource => MergeCommand.CollectResource(operation.A),
-    MergeCommandType.Sell => MergeCommand.Sell(operation.A),
-    MergeCommandType.Delete => MergeCommand.Delete(operation.A),
-    MergeCommandType.Undo => MergeCommand.Undo(),
-    MergeCommandType.StoreToBag => MergeCommand.StoreToBag(operation.A),
-    MergeCommandType.TakeFromBag => MergeCommand.TakeFromBag(operation.A, operation.B),
-    MergeCommandType.ExpandBag => MergeCommand.ExpandBag(),
-    MergeCommandType.ClaimReward => MergeCommand.ClaimReward(operation.A),
-    MergeCommandType.GmPutPiece => MergeCommand.GmPutPiece(operation.A, operation.B, operation.C),
-    MergeCommandType.GmStoreReward => MergeCommand.GmStoreReward(operation.A),
-    _ => throw new ArgumentException($"未知的指令类型 {operation.Kind}")
-};
-
 static ReplayReport Run(ReplayInput input, MergeRules rules)
 {
     var game = MergeGame.Restore(rules, Convert.FromBase64String(input.InitialState));
@@ -206,7 +186,8 @@ static ReplayReport Run(ReplayInput input, MergeRules rules)
     {
         var operation = input.Operations[i];
         // Headless 和开发环境的服务器一样接受 GM 指令；不接受时的拒绝见固定用例 gm-generate。
-        var outcome = game.Submit(Command(operation), operation.Sequence, operation.LogicalTime, allowGm: true);
+        var command = MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C);
+        var outcome = game.Submit(command, operation.Sequence, operation.LogicalTime, allowGm: true);
         steps[i] = new ReplayStep(outcome.Rejection, Snapshot(game, operation.Sequence),
             outcome.Events.Select(item => new ReplayEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value)).ToArray());
     }

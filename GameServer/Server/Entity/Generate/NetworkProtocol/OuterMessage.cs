@@ -861,7 +861,6 @@ namespace Fantasy
             Status = default;
             Sequence = default;
             ExpectedSequence = default;
-            Rejection = default;
             Snapshot?.Dispose();
             Snapshot = default;
             if (Events != null)
@@ -878,7 +877,7 @@ namespace Fantasy
             ObjectPool<G2C_MergeCommandResponse>.Return(this);
         }
 
-        [ProtoMember(9)]
+        [ProtoMember(8)]
         public uint ErrorCode { get; set; }
 
         [ProtoMember(1)]
@@ -890,22 +889,19 @@ namespace Fantasy
         [ProtoMember(3)]
         public long ExpectedSequence { get; set; }
 
-        /// <summary>
-        /// 共享规则 MergeRejection
-        /// </summary>
         [ProtoMember(4)]
-        public int Rejection { get; set; }
-
-        [ProtoMember(5)]
         public CSMergeSnapshot Snapshot { get; set; }
 
-        [ProtoMember(6)]
+        [ProtoMember(5)]
         public List<CSMergeEvent> Events { get; set; } = new();
 
-        [ProtoMember(7)]
+        [ProtoMember(6)]
         public string PlayVersion { get; set; }
 
-        [ProtoMember(8)]
+        /// <summary>
+        /// 每条指令的共享规则 MergeRejection，顺序同请求的 Commands
+        /// </summary>
+        [ProtoMember(7)]
         public List<int> Rejections { get; set; } = new();
     }
 

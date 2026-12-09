@@ -49,11 +49,13 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r5";
+        public const string RuleVersion = "r6";
         public const string CommandVersion = "p4";
         /// <summary>开局时的经营日；推进由订单与经营日玩法负责。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
+        /// <summary>一次同步请求最多带的指令数。同步协议的技术约束：客户端按它分批，服务端按它校验。</summary>
+        public const int MaxCommandsPerBatch = 64;
         /// <summary>棋子表里手动发射器的子类型。</summary>
         public const int ManualEmitter = 1;
 
@@ -228,8 +230,8 @@ namespace DGame.SharedGameplay
                 MergeCommandType.ReleaseBubble => ReleaseBubble(working, command.A, events),
                 MergeCommandType.PopBubble => PopBubble(working, command.A, events),
                 MergeCommandType.CollectResource => CollectResource(working, command.A, events),
-                MergeCommandType.Sell => Dispose(working, command.A, PieceDisposal.Sell, events),
-                MergeCommandType.Delete => Dispose(working, command.A, PieceDisposal.Delete, events),
+                MergeCommandType.Sell => DisposePiece(working, command.A, PieceDisposal.Sell, events),
+                MergeCommandType.Delete => DisposePiece(working, command.A, PieceDisposal.Delete, events),
                 MergeCommandType.Undo => Undo(working, events),
                 MergeCommandType.StoreToBag => StoreToBag(working, command.A, events),
                 MergeCommandType.TakeFromBag => TakeFromBag(working, command.A, command.B, events),
@@ -597,6 +599,9 @@ namespace DGame.SharedGameplay
                 : rules.Pieces[state.Cells[cell]].BubbleReleasePrice;
         }
 
+        /// <summary>气泡释放、戳破或到期后的格子状态；格子状态表气泡行的下一状态必填，装配时已校验。</summary>
+        private CellState BubbleNextState => Rules.CellStates[CellState.Bubble].NextState.Value;
+
         private static MergeRejection FindBubble(MergeState state, int cell)
         {
             if ((uint)cell >= (uint)state.Pieces.Length)
@@ -614,7 +619,7 @@ namespace DGame.SharedGameplay
                 return MergeRejection.NotEnoughDiamond;
 
             SpendResource(state, RewardType.Diamond, price, cell, events);
-            state.States[cell] = Rules.CellStates[CellState.Bubble].NextState ?? CellState.Normal;
+            state.States[cell] = BubbleNextState;
             state.BubbleEnds[cell] = 0;
             state.BubbleReleaseCount = checked(state.BubbleReleaseCount + 1);
             events.Add(new MergeEvent(MergeEventKind.BubbleReleased, cell, cell, state.Pieces[cell], 0));
@@ -633,7 +638,7 @@ namespace DGame.SharedGameplay
         private void EndBubble(MergeState state, int cell, bool expired, List<MergeEvent> events)
         {
             int replacement = Rules.Settings.BubbleExpirePieceId;
-            state.Put(cell, replacement, Rules.CellStates[CellState.Bubble].NextState ?? CellState.Normal);
+            state.Put(cell, replacement, BubbleNextState);
             events?.Add(new MergeEvent(MergeEventKind.BubbleEnded, cell, cell, replacement, expired ? 1 : 0));
         }
 
@@ -667,7 +672,7 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>出售或删除普通格上的棋子，记下撤销信息并覆盖上一条。</summary>
-        private MergeRejection Dispose(MergeState state, int cell, PieceDisposal disposal, List<MergeEvent> events)
+        private MergeRejection DisposePiece(MergeState state, int cell, PieceDisposal disposal, List<MergeEvent> events)
         {
             var rejection = FindPiece(state, cell, out var piece);
             if (rejection != MergeRejection.None)
@@ -771,8 +776,16 @@ namespace DGame.SharedGameplay
         private MergeRejection GmPutPiece(MergeState state, int cell, int pieceId, int bubbleSeconds,
             List<MergeEvent> events)
         {
-            if ((uint)cell >= (uint)state.Pieces.Length)
+            if (cell == MergeCommand.FirstEmptyCell)
+            {
+                cell = Array.IndexOf(state.States, CellState.Empty);
+                if (cell < 0)
+                    return MergeRejection.BoardFull;
+            }
+            else if ((uint)cell >= (uint)state.Pieces.Length)
+            {
                 return MergeRejection.CellOutOfBounds;
+            }
             if (state.States[cell] != CellState.Empty || !Rules.Pieces.ContainsKey(pieceId) || bubbleSeconds < 0)
                 return MergeRejection.GmInvalid;
 
@@ -809,12 +822,20 @@ namespace DGame.SharedGameplay
             if (amount == 0)
                 return;
 
-            if (type == RewardType.Stamina)
-                state.Stamina -= amount;
-            else if (type == RewardType.Gold)
-                state.Gold -= amount;
-            else
-                state.Diamond -= amount;
+            switch (type)
+            {
+                case RewardType.Stamina:
+                    state.Stamina -= amount;
+                    break;
+                case RewardType.Gold:
+                    state.Gold -= amount;
+                    break;
+                case RewardType.Diamond:
+                    state.Diamond -= amount;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(type), type, "Not a resource.");
+            }
             events.Add(new MergeEvent(MergeEventKind.ResourceChanged, source, -1, (int)type, -amount));
         }
 
