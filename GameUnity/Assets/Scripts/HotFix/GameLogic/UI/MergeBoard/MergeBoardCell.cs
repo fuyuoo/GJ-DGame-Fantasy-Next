@@ -3,6 +3,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -15,6 +16,7 @@ namespace GameLogic
         private static readonly Color s_halfMaskTint = new(0.666f, 0.666f, 0.666f, 1f);
         // 订单底板和发射器角标没有默认图：第一次加载完成前不画，免得空图显示成白块。
         private static readonly Action<Image> s_drawLoaded = image => image.enabled = true;
+        private Transform m_tfItemRoot;
         private Image m_imgIcon;
         private GameObject m_goBubble;
         private GameObject m_goHalfMask;
@@ -29,6 +31,7 @@ namespace GameLogic
         private CanvasGroup m_canvasGroup;
         private Image m_imgOrderBadge;
         private bool m_hasEmitterBadge;
+        private bool m_dragging;
         private CancellationToken m_destroyToken;
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
@@ -40,6 +43,7 @@ namespace GameLogic
 
         protected override void ScriptGenerator()
         {
+            m_tfItemRoot = FindChild("ItemRoot");
             Item = (RectTransform)FindChild("ItemRoot/Item");
             m_imgIcon = FindChildComponent<Image>("ItemRoot/Item/GameImage");
             Bubble = (RectTransform)FindChild("ItemRoot/Item/GameImage/BubbleMask");
@@ -71,27 +75,29 @@ namespace GameLogic
             m_imgOrderBadge.SetSprite(badge, callback: s_drawLoaded, cancellationToken: m_destroyToken);
         }
 
-        /// <param name="icon">棋子图标地址，空为没有棋子。</param>
-        /// <param name="unlockDay">经营日遮罩还没到的解锁日；0 为不显示解锁日。</param>
+        /// <param name="view">这一格的显示内容。</param>
         /// <param name="rewardIcon">奖励遮罩的奖励图标地址，空为不显示奖励。</param>
-        /// <param name="emitterBadge">可点击的发射器右下角的体力角标地址，空为不显示；充能中由时钟图标取代。</param>
         /// <param name="charge">发射器剩余充能时间占一个充能周期的比例，0 为没有在充能。</param>
-        public void Show(string icon, CellState state, int unlockDay, string rewardIcon, int rewardCount,
-            string emitterBadge, float charge)
+        internal void Show(MergeCellView view, string rewardIcon, float charge)
         {
-            m_hasEmitterBadge = emitterBadge != null;
-            m_imgEmitterBadge.SetSprite(emitterBadge, callback: s_drawLoaded, cancellationToken: m_destroyToken);
+            var state = view.State;
+            // 可点击的发射器右下角是它消耗的资源（体力）角标；充能中由时钟图标取代。
+            m_hasEmitterBadge = view.EmitterBadge;
+            m_imgEmitterBadge.SetSprite(view.EmitterBadge ? MergeIcons.Resource(RewardType.Stamina).Icon : null,
+                callback: s_drawLoaded, cancellationToken: m_destroyToken);
             ShowCharge(charge);
-            Item.gameObject.SetActive(icon != null);
-            m_imgIcon.SetSprite(icon, cancellationToken: m_destroyToken);
+            Item.gameObject.SetActive(view.Piece != 0);
+            m_imgIcon.SetSprite(view.Piece == 0 ? null : TbMergePieceConfig.DataMap[view.Piece].Icon,
+                cancellationToken: m_destroyToken);
             m_goBubble.SetActive(state == CellState.Bubble);
             m_goHalfMask.SetActive(state == CellState.HalfMask);
             m_imgIcon.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
             Mask.gameObject.SetActive(state is CellState.DayMask or CellState.NormalMask or CellState.RewardMask);
-            m_goDayMask.SetActive(state == CellState.DayMask && unlockDay > 0);
-            m_textUnlockDay.text = unlockDay.ToString();
+            m_goDayMask.SetActive(state == CellState.DayMask && view.UnlockDay > 0);
+            m_textUnlockDay.text = view.UnlockDay.ToString();
             m_goRewardMask.SetActive(state == CellState.RewardMask && rewardIcon != null);
             m_imgReward.SetSprite(rewardIcon, cancellationToken: m_destroyToken);
+            int rewardCount = rewardIcon == null ? 0 : view.RewardCount;
             m_textRewardCount.gameObject.SetActive(rewardCount > 1);
             m_textRewardCount.text = rewardCount.ToString();
         }
@@ -105,7 +111,35 @@ namespace GameLogic
             m_imgChargeMask.fillAmount = charge;
         }
 
-        /// <summary>拖动中的棋子不挡住指针，松手时才能命中下面的格子。</summary>
-        public void SetDragging(bool dragging) => m_canvasGroup.blocksRaycasts = !dragging;
+        /// <summary>
+        /// 拖起棋子：棋子挂到飞行层，画在其他格子上面；拖动中不挡住指针，松手时才能命中下面的格子。
+        /// </summary>
+        public void BeginDrag(Transform flyLayer)
+        {
+            m_dragging = true;
+            m_canvasGroup.blocksRaycasts = false;
+            Item.SetParent(flyLayer, true);
+        }
+
+        /// <summary>拖动中的棋子跟着指针走；没有拖起时不动。</summary>
+        public void DragTo(Vector3 position)
+        {
+            if (m_dragging)
+                Item.position = position;
+        }
+
+        /// <summary>棋子回到自己的格子；没有拖起时不动。</summary>
+        public void EndDrag()
+        {
+            if (!m_dragging)
+                return;
+
+            m_dragging = false;
+            Item.SetParent(m_tfItemRoot, false);
+            Item.SetSiblingIndex(0);
+            Item.localPosition = Vector3.zero;
+            Item.localScale = Vector3.one;
+            m_canvasGroup.blocksRaycasts = true;
+        }
     }
 }

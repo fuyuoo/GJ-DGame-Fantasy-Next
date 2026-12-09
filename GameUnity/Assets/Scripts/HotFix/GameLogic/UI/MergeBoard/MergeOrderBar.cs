@@ -142,7 +142,7 @@ namespace GameLogic
                 m_textDepotCount.text = data.DepotCount.ToString();
             }
             // 还没有棋盘状态时不排订单。
-            if (data.Pieces.Length == 0)
+            if (data.Cells.Length == 0)
                 return;
 
             // 换天或整体重建：前一天的订单卡全部换掉。

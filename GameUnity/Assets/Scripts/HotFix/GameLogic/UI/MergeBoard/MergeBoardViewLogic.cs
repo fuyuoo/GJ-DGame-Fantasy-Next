@@ -7,133 +7,6 @@ using GameProto;
 
 namespace GameLogic
 {
-    /// <summary>
-    /// 棋盘页的显示参数。格子和资源是界面当前该显示的值，不一定是最新逻辑值。
-    /// 界面逻辑一直复用同一个实例，界面按差异只更新变化的节点。
-    /// </summary>
-    internal sealed class MergeBoardViewData
-    {
-        public int Width;
-        public int[] Pieces = Array.Empty<int>();
-        public CellState[] States = Array.Empty<CellState>();
-        public int Day;
-        public int Stamina;
-        public int Gold;
-        public int Diamond;
-        /// <summary>离下一点体力恢复还有多少秒；体力不低于上限时为 -1，不显示倒计时。</summary>
-        public long StaminaCountdown = -1;
-        /// <summary>每格是否显示发射器角标（普通格上的手动发射器）。</summary>
-        public bool[] Emitters = Array.Empty<bool>();
-        /// <summary>每格发射器的剩余充能时间占一个充能周期的比例，0 为没有在充能。</summary>
-        public float[] Charges = Array.Empty<float>();
-        /// <summary>每格经营日遮罩还没到的解锁日，取会话规则的初始棋盘；0 为不显示解锁日。</summary>
-        public int[] UnlockDays = Array.Empty<int>();
-        /// <summary>每格奖励遮罩的奖励数量（首项奖励），取会话规则的初始棋盘；0 为不是奖励遮罩。</summary>
-        public int[] RewardCounts = Array.Empty<int>();
-        /// <summary>临时奖励仓里已经落地的件数；为 0 时入口隐藏。</summary>
-        public int DepotCount;
-        /// <summary>最后入仓的棋子 ID。</summary>
-        public int DepotTopPiece;
-        /// <summary>选中的格子，-1 为没有选中。</summary>
-        public int Selected = -1;
-        /// <summary>信息栏标题，空为不显示标题行。</summary>
-        public string Title;
-        /// <summary>信息栏说明行：同步状态优先，其次是选中格的说明；空为不显示。</summary>
-        public string Description;
-        /// <summary>选中的是气泡：显示戳破按钮。</summary>
-        public bool CanPopBubble;
-        /// <summary>钻石释放气泡的价格；-1 为不显示按钮。</summary>
-        public int ReleasePrice = -1;
-        /// <summary>跳过充能的价格；-1 为不显示按钮。</summary>
-        public int SkipPrice = -1;
-        /// <summary>选中的棋子可以出售。</summary>
-        public bool CanSell;
-        /// <summary>选中的棋子可以删除。</summary>
-        public bool CanDelete;
-        /// <summary>没有选中、有可撤销的处置：标题是被处置的棋子，显示撤销按钮。</summary>
-        public bool CanUndo;
-        public bool CanInteract;
-        public bool CanRetry;
-        /// <summary>订单栏里还没完成的订单，按显示顺序：可交付的在前，同类按当天订单序列。</summary>
-        public List<MergeOrderViewData> Orders = new();
-        /// <summary>当天订单的完成动画都播完了，显示领取日奖励入口。</summary>
-        public bool CanClaimDay;
-        /// <summary>这次刷新的订单是换天后新装入的，播放入场。</summary>
-        public bool OrdersEntering;
-        /// <summary>每格的订单底板。</summary>
-        public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
-
-        /// <summary>
-        /// 重新填写前清空上一次的值。<see cref="Pieces"/> 与 <see cref="States"/> 由调用方指定；
-        /// 逐格数组只在格子数变化时重建，否则原地清零。
-        /// </summary>
-        public void Reset(int width, int count)
-        {
-            Width = width;
-            if (Emitters.Length != count)
-            {
-                Emitters = new bool[count];
-                Charges = new float[count];
-                UnlockDays = new int[count];
-                RewardCounts = new int[count];
-                OrderBadges = new MergeOrderBadge[count];
-            }
-            else
-            {
-                Array.Clear(Emitters, 0, count);
-                Array.Clear(Charges, 0, count);
-                Array.Clear(UnlockDays, 0, count);
-                Array.Clear(RewardCounts, 0, count);
-                Array.Clear(OrderBadges, 0, count);
-            }
-            Day = Stamina = Gold = Diamond = DepotCount = DepotTopPiece = 0;
-            StaminaCountdown = -1;
-            Selected = -1;
-            Title = Description = null;
-            ReleasePrice = SkipPrice = -1;
-            CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = CanClaimDay = OrdersEntering = false;
-            Orders.Clear();
-        }
-    }
-
-    /// <summary>棋盘格的订单底板，按优先级从低到高：一格被多张订单需要时显示最高的。</summary>
-    internal enum MergeOrderBadge
-    {
-        None,
-        /// <summary>被订单需要。</summary>
-        Needed,
-        /// <summary>所在订单已经凑齐。</summary>
-        Ready
-    }
-
-    /// <summary>奖励和资源在界面上用的图标。</summary>
-    internal static class MergeIcons
-    {
-        /// <summary>资源配置表的一行；<paramref name="type"/> 是事件和奖励里的 <see cref="RewardType"/>。</summary>
-        public static MergeResourceConfig Resource(RewardType type) => TbMergeResourceConfig.DataMap[(MergeRewardType)type];
-
-        /// <summary>一条奖励的图标：棋子取棋子表，资源取资源配置表。</summary>
-        public static string Of(RewardEntry reward) => reward.Type == RewardType.Piece
-            ? TbMergePieceConfig.DataMap[reward.PieceId].Icon
-            : Resource(reward.Type).Icon;
-    }
-
-    /// <summary>订单栏的一张订单卡。</summary>
-    internal sealed class MergeOrderViewData
-    {
-        /// <summary>在当天订单序列里的位置，换天前不变。</summary>
-        public int Index;
-        public int OrderId;
-        public IReadOnlyList<PieceCount> Requirements;
-        /// <summary>每个需求项已有的数量，顺序同需求；见 <see cref="MergeOrderProgress.Owned"/>。</summary>
-        public IReadOnlyList<int> Owned;
-        public IReadOnlyList<RewardEntry> Rewards;
-        /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>
-        public bool Deliverable;
-        /// <summary>需求底板按凑齐显示：可交付，或已经交付、正在播放完成动画。</summary>
-        public bool Ready;
-    }
-
     internal interface IMergeBoardView
     {
         void Render(MergeBoardViewData data);
@@ -228,8 +101,6 @@ namespace GameLogic
             if (state == null)
             {
                 data.Reset(0, 0);
-                data.Pieces = Array.Empty<int>();
-                data.States = Array.Empty<CellState>();
                 data.Description = StatusText();
                 data.CanRetry = m_session.CanRetry;
                 m_nextChange = long.MinValue;
@@ -246,8 +117,6 @@ namespace GameLogic
             var states = m_shown.States;
             int depot = now.RewardDepot.Count - m_queue.PendingDepot;
             data.Reset(state.Width, pieces.Length);
-            data.Pieces = pieces;
-            data.States = states;
             data.Day = m_shown.Day;
             data.Stamina = now.Stamina - m_queue.PendingGain(RewardType.Stamina);
             data.Gold = now.Gold - m_queue.PendingGain(RewardType.Gold);
@@ -284,16 +153,20 @@ namespace GameLogic
 
                 // 遮罩上的解锁日和奖励数量按会话规则的初始棋盘（Y × 宽 + X 排序，下标即格子）。
                 var initial = rules.InitialBoard[cell];
+                int unlockDay = 0, rewardCount = 0;
                 if (states[cell] == CellState.DayMask && initial.UnlockDay > m_shown.Day)
-                    data.UnlockDays[cell] = initial.UnlockDay;
+                    unlockDay = initial.UnlockDay;
                 else if (states[cell] == CellState.RewardMask && initial.Rewards.Count > 0)
-                    data.RewardCounts[cell] = initial.Rewards[0].Count;
+                    rewardCount = initial.Rewards[0].Count;
 
-                if (!m_shown.ShowsLogic(now, cell) || states[cell] != CellState.Normal)
-                    continue;
-                data.Emitters[cell] = rules.Pieces[pieces[cell]].IsManualEmitter;
-                m_chargeEnds[cell] = chargeEnd;
-                data.Charges[cell] = ChargeLeft(cell);
+                bool emitterBadge = false;
+                if (m_shown.ShowsLogic(now, cell) && states[cell] == CellState.Normal)
+                {
+                    emitterBadge = rules.Pieces[pieces[cell]].IsManualEmitter;
+                    m_chargeEnds[cell] = chargeEnd;
+                    data.Charges[cell] = ChargeLeft(cell);
+                }
+                data.Cells[cell] = new MergeCellView(pieces[cell], states[cell], unlockDay, rewardCount, emitterBadge);
             }
             DescribeSelection(data, now);
             string status = StatusText();
