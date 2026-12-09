@@ -49,7 +49,10 @@ $editor = & $invokeEditor @('editor', 'status')
 if ($editor.projectPath -ne $project -or $editor.status -ne 'ready') {
     throw "Unity Editor 工程身份或状态不符：$($editor.projectPath) / $($editor.status)"
 }
+# 这次查询读到的是上一轮结果，CLI 可能把其中的失败摘要直接打到控制台；前后标明，免得读日志的人当成本轮失败。
+Write-Host '[上一轮] 查询已有测试状态；到“[本轮]”为止的测试摘要都属于上一轮运行'
 if ((& $invokeEditor @('test', 'status')).status -eq 'running') { throw '已有测试在运行，等它结束后再执行' }
+Write-Host '[本轮] 开始编译与联机验收'
 
 & $invokeEditor @('script', 'recompile') | Out-Null
 $compile = & $waitEditor @('script', 'recompile_status') @('compiling', 'pending', 'running')
