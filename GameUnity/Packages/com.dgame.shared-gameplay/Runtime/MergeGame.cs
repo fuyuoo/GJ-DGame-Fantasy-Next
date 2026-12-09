@@ -50,7 +50,7 @@ namespace DGame.SharedGameplay
     public sealed class MergeGame
     {
         public const string RuleVersion = "r6";
-        public const string CommandVersion = "p4";
+        public const string CommandVersion = "p5";
         /// <summary>开局时的经营日；推进由订单与经营日玩法负责。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
