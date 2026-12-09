@@ -41,7 +41,7 @@ try
         : MergeGame.Restore(rules, Convert.FromBase64String(File.ReadAllText(args[1]).Trim()));
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules) with
     {
-        RuleCases = RuleCases.Run(),
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -80,8 +80,32 @@ static (int Source, int Target)? FirstMergeablePair(MergeRules rules, IMergeQuer
     return null;
 }
 
-// 第一对合成提交两次（第二次源格已空），再合成此时棋盘上的下一对，最后把合成结果拖回空格但时间倒退。
+// 普通格棋子拖到同 ID 的普通格或半遮罩格上合成；按下标顺序取第一对。
+static (int Source, int Target)? FirstMerge(MergeRules rules, IMergeQuery state)
+{
+    for (int source = 0; source < state.Cells.Count; source++)
+    {
+        if (state.States[source] != CellState.Normal || rules.Pieces[state.Cells[source]].MergeResultId == 0)
+            continue;
+        for (int target = 0; target < state.Cells.Count; target++)
+        {
+            if (target != source && state.Cells[target] == state.Cells[source] &&
+                state.States[target] is CellState.Normal or CellState.HalfMask)
+                return (source, target);
+        }
+    }
+
+    return null;
+}
+
+static int FirstManualEmitter(MergeRules rules, IMergeQuery state) => Enumerable.Range(0, state.Cells.Count)
+    .FirstOrDefault(cell => state.States[cell] == CellState.Normal && rules.Pieces[state.Cells[cell]] is
+        { Kind: PieceKind.Emitter, SubType: MergeGame.ManualEmitter }, -1);
+
+// 第一对合成提交两次（第二次源格已空），再合成此时棋盘上的下一对，然后把合成结果拖回空格但时间倒退。
 // 序号 4 留给服务端权威验收的「时间超前」用例：那条只由服务端宿主拒绝，不进共享规则。
+// 之后是生产指令：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条其余生产指令；
+// 正式配置下这几条会被拒绝（没在充能、不是资源棋子、不是气泡、仓里没有），用来核对每种指令在各端得到同一结果。
 static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 {
     long time = opening.State.LogicalTime;
@@ -89,14 +113,50 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     var first = FirstMergeablePair(rules, game.State) ?? throw new InvalidOperationException("初始棋盘上没有可合成的普通格棋子");
     game.Submit(MergeCommand.Drag(first.Source, first.Target), 1, time + 1);
     var second = FirstMergeablePair(rules, game.State) ?? throw new InvalidOperationException("第一次合成后棋盘上没有第二对可合成的棋子");
+    game.Submit(MergeCommand.Drag(second.Source, second.Target), 3, time + 3);
+    var operations = new List<ReplayOperation>
+    {
+        Operation(1, time + 1, MergeCommand.Drag(first.Source, first.Target)),
+        Operation(2, time + 2, MergeCommand.Drag(first.Source, first.Target)),
+        Operation(3, time + 3, MergeCommand.Drag(second.Source, second.Target)),
+        Operation(5, time + 1, MergeCommand.Drag(second.Target, second.Source))
+    };
+    long sequence = 5;
+    void Add(MergeCommand command)
+    {
+        game.Submit(command, ++sequence, time + 3);
+        operations.Add(Operation(sequence, time + 3, command));
+    }
+
+    for (int i = 0; i < 8 && FirstManualEmitter(rules, game.State) < 0 && FirstMerge(rules, game.State) is { } pair; i++)
+        Add(MergeCommand.Drag(pair.Source, pair.Target));
+    int emitter = Math.Max(0, FirstManualEmitter(rules, game.State));
+    foreach (var command in new[]
+             {
+                 MergeCommand.TapEmitter(emitter), MergeCommand.TapEmitter(emitter), MergeCommand.TapEmitter(emitter),
+                 MergeCommand.SkipCharge(emitter), MergeCommand.CollectResource(emitter),
+                 MergeCommand.ReleaseBubble(emitter), MergeCommand.PopBubble(emitter),
+                 MergeCommand.ClaimReward(game.State.Cells[emitter])
+             })
+        Add(command);
     return new ReplayInput("merge-once", rules.InitialStateId, time, Convert.ToBase64String(opening.SaveState()),
-        [
-            new ReplayOperation(1, time + 1, first.Source, first.Target),
-            new ReplayOperation(2, time + 2, first.Source, first.Target),
-            new ReplayOperation(3, time + 3, second.Source, second.Target),
-            new ReplayOperation(5, time + 1, second.Target, second.Source)
-        ]);
+        operations.ToArray());
 }
+
+static ReplayOperation Operation(long sequence, long time, MergeCommand command) =>
+    new(sequence, time, command.Kind, command.A, command.B);
+
+static MergeCommand Command(ReplayOperation operation) => operation.Kind switch
+{
+    MergeCommandType.Drag => MergeCommand.Drag(operation.A, operation.B),
+    MergeCommandType.TapEmitter => MergeCommand.TapEmitter(operation.A),
+    MergeCommandType.SkipCharge => MergeCommand.SkipCharge(operation.A),
+    MergeCommandType.ReleaseBubble => MergeCommand.ReleaseBubble(operation.A),
+    MergeCommandType.PopBubble => MergeCommand.PopBubble(operation.A),
+    MergeCommandType.CollectResource => MergeCommand.CollectResource(operation.A),
+    MergeCommandType.ClaimReward => MergeCommand.ClaimReward(operation.A),
+    _ => throw new ArgumentException($"未知的指令类型 {operation.Kind}")
+};
 
 static ReplayReport Run(ReplayInput input, MergeRules rules)
 {
@@ -106,7 +166,7 @@ static ReplayReport Run(ReplayInput input, MergeRules rules)
     for (int i = 0; i < steps.Length; i++)
     {
         var operation = input.Operations[i];
-        var outcome = game.Submit(MergeCommand.Drag(operation.Source, operation.Target), operation.Sequence, operation.LogicalTime);
+        var outcome = game.Submit(Command(operation), operation.Sequence, operation.LogicalTime);
         steps[i] = new ReplayStep(outcome.Rejection, Snapshot(game, operation.Sequence),
             outcome.Events.Select(item => new ReplayEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value)).ToArray());
     }
@@ -176,7 +236,7 @@ static string? FindDifference(ReplayReport? expected, ReplayReport actual, Merge
 static string? SampleDifference(ReplayReport actual, MergeRules rules)
 {
     var rejections = actual.Steps.Select(step => step.Rejection).ToArray();
-    if (!rejections.SequenceEqual([MergeRejection.None, MergeRejection.EmptySource, MergeRejection.None,
+    if (!rejections.Take(4).SequenceEqual([MergeRejection.None, MergeRejection.EmptySource, MergeRejection.None,
             MergeRejection.LogicalTimeRegressed]))
         return $"预设场景的结果不一致，实际 {string.Join(", ", rejections)}";
 
@@ -185,8 +245,8 @@ static string? SampleDifference(ReplayReport actual, MergeRules rules)
     {
         var operation = actual.Input.Operations[index];
         var after = actual.Steps[index].State;
-        int result = rules.Pieces[before.Board[operation.Source]].MergeResultId;
-        if (after.Board[operation.Source] != 0 || after.Board[operation.Target] != result)
+        int result = rules.Pieces[before.Board[operation.A]].MergeResultId;
+        if (after.Board[operation.A] != 0 || after.Board[operation.B] != result)
             return $"第 {index + 1} 条指令的合成结果不一致，预期目标格为 {result}，实际 {StateText(after)}";
         before = after;
     }
@@ -215,7 +275,8 @@ static void PrintSummary(ReplayReport report, string? difference)
         var operation = input.Operations[i];
         var step = report.Steps[i];
         var result = step.Rejection == MergeRejection.None ? "通过" : $"拒绝 {step.Rejection}";
-        Console.Error.WriteLine($"  {i + 1}. 序号 {operation.Sequence}，时间 {operation.LogicalTime}，拖拽 {operation.Source}→{operation.Target}，" +
+        Console.Error.WriteLine($"  {i + 1}. 序号 {operation.Sequence}，时间 {operation.LogicalTime}，{operation.Kind} {operation.A}" +
+            $"{(operation.Kind == MergeCommandType.Drag ? $"→{operation.B}" : "")}，" +
             $"{result}，{StateText(step.State)}，事件 {EventsText(step.Events)}");
     }
 
@@ -248,7 +309,8 @@ sealed record ReplayVersion(string PlayVersion, string RuleVersion, string Confi
 sealed record ReplayInput(string Scenario, string InitialStateId, long OpeningTime, string InitialState,
     ReplayOperation[] Operations);
 
-readonly record struct ReplayOperation(long Sequence, long LogicalTime, int Source, int Target);
+/// <param name="A">指令参数，含义同 <see cref="MergeCommand.A"/>。</param>
+readonly record struct ReplayOperation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B);
 
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
 

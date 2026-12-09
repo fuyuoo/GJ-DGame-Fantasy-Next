@@ -240,6 +240,14 @@ internal static class RuleCases
         MergeEventKind.CellStateChanged => $"State {item.Target}={(CellState)item.Value} by {item.Source}",
         MergeEventKind.ResourceChanged => $"Res {(RewardType)item.Piece}{item.Value:+#;-#;0} from {item.Source}",
         MergeEventKind.RewardStored => $"Depot {item.Piece} x{item.Value} from {item.Source}",
+        MergeEventKind.PieceSpawned => $"Spawn {item.Piece} {item.Source}>{item.Target}" +
+            (item.Value > 0 ? $" bubble {item.Value}s" : ""),
+        MergeEventKind.BubbleReleased => $"Release {item.Target}={item.Piece}",
+        MergeEventKind.BubbleEnded => $"BubbleEnd {item.Target}={item.Piece} {(item.Value == 1 ? "expired" : "popped")}",
+        MergeEventKind.PieceCollected => $"Collect {item.Piece} from {item.Source}",
+        MergeEventKind.RewardClaimed => $"Claim {item.Piece}>{item.Target}",
+        MergeEventKind.EmitterDepleted => $"Depleted {item.Target}={item.Piece}",
+        MergeEventKind.ChargeSkipped => $"SkipCharge {item.Target}",
         _ => item.Kind.ToString()
     };
 }

@@ -4,6 +4,24 @@ using System.IO;
 
 namespace DGame.SharedGameplay
 {
+    /// <summary>一个发射器用过之后的状态。没有这份状态的发射器是全新的：每层次数都满，掉落袋也是满的。</summary>
+    internal sealed class EmitterState
+    {
+        /// <summary>每层剩余次数。</summary>
+        public int[] Uses;
+        /// <summary>每层恢复满次数的逻辑时间；0 为这一层没有在充能。</summary>
+        public long[] ChargeEnds;
+        /// <summary>掉落袋每一项的剩余个数，顺序同棋子表；null 为满袋。</summary>
+        public int[] Bag;
+
+        public EmitterState Clone() => new EmitterState
+        {
+            Uses = (int[])Uses.Clone(),
+            ChargeEnds = (long[])ChargeEnds.Clone(),
+            Bag = (int[])Bag?.Clone()
+        };
+    }
+
     /// <summary>玩家玩法状态。只由 <see cref="MergeGame"/> 修改；宿主通过 <see cref="IMergeQuery"/> 读取。</summary>
     internal sealed class MergeState : IMergeQuery
     {
@@ -14,11 +32,16 @@ namespace DGame.SharedGameplay
         public int Day { get; set; }
         public int[] Pieces { get; }
         public CellState[] States { get; }
+        /// <summary>气泡格的到期时间，其余格为 0。</summary>
+        public long[] BubbleEnds { get; }
+        public EmitterState[] Emitters { get; }
         public int Stamina { get; set; }
         public int Gold { get; set; }
         public int Diamond { get; set; }
         public long StaminaAnchor { get; set; }
         public List<int> RewardDepot { get; } = new List<int>();
+        public int BubbleReleaseCount { get; set; }
+        public int SkipChargeCount { get; set; }
 
         IReadOnlyList<int> IMergeQuery.Cells => Pieces;
         IReadOnlyList<CellState> IMergeQuery.States => States;
@@ -35,12 +58,44 @@ namespace DGame.SharedGameplay
             Height = height;
             Pieces = new int[checked(width * height)];
             States = new CellState[Pieces.Length];
+            BubbleEnds = new long[Pieces.Length];
+            Emitters = new EmitterState[Pieces.Length];
         }
 
+        public long BubbleEndTime(int cell) => BubbleEnds[cell];
+
+        public long ChargeEndTime(int cell)
+        {
+            var emitter = Emitters[cell];
+            if (emitter == null)
+                return 0;
+
+            long earliest = long.MaxValue;
+            for (int layer = 0; layer < emitter.Uses.Length; layer++)
+            {
+                if (emitter.Uses[layer] > 0)
+                    return 0;
+                earliest = Math.Min(earliest, emitter.ChargeEnds[layer]);
+            }
+            return earliest;
+        }
+
+        /// <summary>在格子上放一个新棋子（或清空）：不带气泡计时，发射器是全新的。</summary>
         public void Put(int cell, int piece, CellState state)
         {
             Pieces[cell] = piece;
             States[cell] = state;
+            BubbleEnds[cell] = 0;
+            Emitters[cell] = null;
+        }
+
+        /// <summary>两格互换棋子，格子状态、气泡计时和发射器状态跟着棋子走。</summary>
+        public void Swap(int a, int b)
+        {
+            (Pieces[a], Pieces[b]) = (Pieces[b], Pieces[a]);
+            (States[a], States[b]) = (States[b], States[a]);
+            (BubbleEnds[a], BubbleEnds[b]) = (BubbleEnds[b], BubbleEnds[a]);
+            (Emitters[a], Emitters[b]) = (Emitters[b], Emitters[a]);
         }
 
         public MergeState Clone()
@@ -53,10 +108,15 @@ namespace DGame.SharedGameplay
                 Stamina = Stamina,
                 Gold = Gold,
                 Diamond = Diamond,
-                StaminaAnchor = StaminaAnchor
+                StaminaAnchor = StaminaAnchor,
+                BubbleReleaseCount = BubbleReleaseCount,
+                SkipChargeCount = SkipChargeCount
             };
             Array.Copy(Pieces, copy.Pieces, Pieces.Length);
             Array.Copy(States, copy.States, States.Length);
+            Array.Copy(BubbleEnds, copy.BubbleEnds, BubbleEnds.Length);
+            for (int i = 0; i < Emitters.Length; i++)
+                copy.Emitters[i] = Emitters[i]?.Clone();
             copy.RewardDepot.AddRange(RewardDepot);
             return copy;
         }
@@ -83,10 +143,27 @@ namespace DGame.SharedGameplay
                 {
                     writer.Write(Pieces[i]);
                     writer.Write((byte)States[i]);
+                    writer.Write(BubbleEnds[i]);
+                    var emitter = Emitters[i];
+                    writer.Write(emitter != null);
+                    if (emitter == null)
+                        continue;
+
+                    writer.Write(emitter.Uses.Length);
+                    for (int layer = 0; layer < emitter.Uses.Length; layer++)
+                    {
+                        writer.Write(emitter.Uses[layer]);
+                        writer.Write(emitter.ChargeEnds[layer]);
+                    }
+                    writer.Write(emitter.Bag?.Length ?? 0);
+                    foreach (int left in emitter.Bag ?? Array.Empty<int>())
+                        writer.Write(left);
                 }
                 writer.Write(RewardDepot.Count);
                 foreach (int piece in RewardDepot)
                     writer.Write(piece);
+                writer.Write(BubbleReleaseCount);
+                writer.Write(SkipChargeCount);
             }
 
             return buffer.ToArray();
@@ -95,10 +172,19 @@ namespace DGame.SharedGameplay
         public static MergeState Read(byte[] saved)
         {
             using var reader = new BinaryReader(new MemoryStream(saved, writable: false));
+            long Left() => saved.Length - reader.BaseStream.Position;
+            // 先核对长度再分配数组，避免按损坏的数量分配大数组。
+            int Count(int bytesEach)
+            {
+                int count = reader.ReadInt32();
+                if (count < 0 || (long)count * bytesEach > Left())
+                    throw new ArgumentException("The saved state holds an invalid count.", nameof(saved));
+                return count;
+            }
+
             int width = reader.ReadInt32();
             int height = reader.ReadInt32();
-            // 先核对长度，避免按损坏的尺寸分配大数组。
-            if (width <= 0 || height <= 0 || (long)width * height * 5 > saved.Length)
+            if (width <= 0 || height <= 0 || (long)width * height * 14 > saved.Length)
                 throw new ArgumentException("The saved board size is invalid.", nameof(saved));
 
             var state = new MergeState(width, height)
@@ -115,12 +201,31 @@ namespace DGame.SharedGameplay
             {
                 state.Pieces[i] = reader.ReadInt32();
                 state.States[i] = (CellState)reader.ReadByte();
+                state.BubbleEnds[i] = reader.ReadInt64();
+                if (!reader.ReadBoolean())
+                    continue;
+
+                int layers = Count(12);
+                var emitter = state.Emitters[i] = new EmitterState { Uses = new int[layers], ChargeEnds = new long[layers] };
+                for (int layer = 0; layer < layers; layer++)
+                {
+                    emitter.Uses[layer] = reader.ReadInt32();
+                    emitter.ChargeEnds[layer] = reader.ReadInt64();
+                }
+                int entries = Count(4);
+                if (entries == 0)
+                    continue;
+                emitter.Bag = new int[entries];
+                for (int entry = 0; entry < entries; entry++)
+                    emitter.Bag[entry] = reader.ReadInt32();
             }
-            int stored = reader.ReadInt32();
-            if (stored < 0 || (long)stored * 4 != saved.Length - reader.BaseStream.Position)
-                throw new ArgumentException("The saved reward depot is invalid.", nameof(saved));
+            int stored = Count(4);
             for (int i = 0; i < stored; i++)
                 state.RewardDepot.Add(reader.ReadInt32());
+            state.BubbleReleaseCount = reader.ReadInt32();
+            state.SkipChargeCount = reader.ReadInt32();
+            if (Left() != 0)
+                throw new ArgumentException("The saved state has trailing bytes.", nameof(saved));
             return state;
         }
     }

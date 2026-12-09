@@ -23,6 +23,9 @@ namespace GameLogic
         private const string DEPOT = "RewardDepot/Rewards/Kuang/";
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
+        private const int TEXT_SKIP = 51000006;
+        private const int TEXT_CLAIM = 51000003;
+        private const string EMITTER_BADGE = "ci_s_energy_big";
         // 来源 UI_ItemBoard 的 CBoardSafeSize、CBoardReferenceSize。
         private static readonly Vector2 s_safeSize = new(1220f, 2169f);
         private static readonly Vector2 s_referenceSize = new(1080f, 2350f);
@@ -36,6 +39,9 @@ namespace GameLogic
         private const float UNMASK_SECONDS = 0.25f;
         private const float REWARD_FLY_SECONDS = 0.5f;
         private const float REWARD_FLY_SIZE = 110f;
+        private const float SPAWN_FLY_SECONDS = 0.25f;
+        private const float BUBBLE_POP_SECONDS = 0.2f;
+        private const float COUNTDOWN_REFRESH_SECONDS = 0.25f;
 
         private GridLayoutGroup m_gridBoard;
         private Transform m_tfChoose;
@@ -59,6 +65,15 @@ namespace GameLogic
         private Button m_btnRetry;
         private Button m_btnSave;
         private Button m_btnClear;
+        private GameObject m_goStaminaCountdown;
+        private Text m_textStaminaCountdown;
+        private GameObject m_goActions;
+        private Button m_btnPopBubble;
+        private Button m_btnReleaseBubble;
+        private Text m_textReleasePrice;
+        private Button m_btnSkipCharge;
+        private Text m_textSkipPrice;
+        private float m_nextCountdownRefresh;
         private readonly List<MergeBoardCell> m_cells = new();
         private readonly Dictionary<string, Sprite> m_sprites = new();
         private readonly List<Tween> m_playing = new();
@@ -98,6 +113,21 @@ namespace GameLogic
             m_btnClose.onClick.AddListener(Close);
             m_btnBag.onClick.AddListener(() => GameModule.UIModule.ShowWindow<MergeBackpackUI>());
             m_btnRetry.onClick.AddListener(() => m_viewLogic.Retry());
+            m_goStaminaCountdown = FindChild(TOP + "EnergyPart/GameObject/EnergyGrowthBG").gameObject;
+            m_textStaminaCountdown = FindChildComponent<Text>(TOP + "EnergyPart/GameObject/EnergyGrowthBG/LeftTimeTxt");
+            const string actions = INFO + "InfoParent/BtnParent/";
+            m_goActions = FindChild(INFO + "InfoParent/BtnParent").gameObject;
+            m_btnPopBubble = FindChildComponent<Button>(actions + "PopBubble");
+            m_btnReleaseBubble = FindChildComponent<Button>(actions + "PopByDiamond");
+            m_textReleasePrice = FindChildComponent<Text>(actions + "PopByDiamond/Txt");
+            m_btnSkipCharge = FindChildComponent<Button>(actions + "CDSkip");
+            m_textSkipPrice = FindChildComponent<Text>(actions + "CDSkip/Txt");
+            m_btnPopBubble.onClick.AddListener(() => m_viewLogic.PopBubble());
+            m_btnReleaseBubble.onClick.AddListener(() => m_viewLogic.ReleaseBubble());
+            m_btnSkipCharge.onClick.AddListener(() => m_viewLogic.SkipCharge());
+            // 出售、删除、撤销按钮还没有接玩法。
+            foreach (string unused in new[] { "Revert", "Sell", "Delete" })
+                FindChild(actions + unused).gameObject.SetActive(false);
         }
 
         protected override void OnCreate()
@@ -141,6 +171,8 @@ namespace GameLogic
             entry.Find("RewardDepot").gameObject.SetActive(true);
             entry.Find(DEPOT + "CountdownTimeTxt").gameObject.SetActive(false);
             m_imgDepotTop = entry.Find(DEPOT + "Reward").GetComponent<Image>();
+            // 临时奖励仓是栈：点一下领取显示的那一个。
+            entry.Find("RewardDepot/Rewards").GetComponent<Button>().onClick.AddListener(() => m_viewLogic.ClaimReward());
             m_textDepotCount = entry.Find(DEPOT + "RedDot/GameText").GetComponent<Text>();
             m_goDepot = entry.gameObject;
             m_goDepot.SetActive(false);
@@ -208,6 +240,16 @@ namespace GameLogic
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
 
+        // 体力倒计时、充能遮罩和气泡到期随时间变化，定时按当前逻辑时间重新显示。
+        protected override void OnUpdate()
+        {
+            if (Time.unscaledTime < m_nextCountdownRefresh)
+                return;
+
+            m_nextCountdownRefresh = Time.unscaledTime + COUNTDOWN_REFRESH_SECONDS;
+            m_viewLogic.Refresh();
+        }
+
         protected override void RegisterEvent()
         {
             AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
@@ -252,8 +294,20 @@ namespace GameLogic
                     : 0;
                 m_cells[i].Show(data.Pieces[i] == 0 ? null : Icon(TbMergePieceConfig.DataMap[data.Pieces[i]].Icon),
                     state, unlockDay, hasReward ? Icon(initial.RewardIcon) : null,
-                    hasReward ? initial.Rewards[0].Count : 0);
+                    hasReward ? initial.Rewards[0].Count : 0, data.Emitters[i] ? Icon(EMITTER_BADGE) : null,
+                    data.Charges[i]);
             }
+
+            // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
+            m_goStaminaCountdown.SetActive(data.StaminaCountdown >= 0);
+            m_textStaminaCountdown.text = $"{data.StaminaCountdown / 60:00}:{data.StaminaCountdown % 60:00}";
+            // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
+            m_goActions.SetActive(data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0);
+            m_btnPopBubble.gameObject.SetActive(data.CanPopBubble);
+            m_btnReleaseBubble.gameObject.SetActive(data.ReleasePrice >= 0);
+            m_btnSkipCharge.gameObject.SetActive(data.SkipPrice >= 0);
+            m_textReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_CLAIM);
+            m_textSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
 
             m_textDay.text = data.Day.ToString();
             m_textStamina.text = data.Stamina.ToString();
@@ -274,6 +328,8 @@ namespace GameLogic
             m_canInteract = data.CanInteract;
             ShowSelection(data.Selected);
         }
+
+        private static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(textId);
 
         /// <summary>选中框移到选中的格子上并呼吸缩放；拖动中不显示。</summary>
         private void ShowSelection(int selected)
@@ -328,31 +384,53 @@ namespace GameLogic
                     break;
                 }
                 case MergeEventKind.ResourceChanged when item.Value > 0 && item.Source >= 0:
-                    await Fly(ResourceIcon((RewardType)item.Piece), item.Source, (RewardType)item.Piece switch
-                    {
-                        RewardType.Stamina => m_tfStaminaIcon,
-                        RewardType.Gold => m_tfGoldIcon,
-                        _ => m_tfDiamondIcon
-                    });
+                    await Fly(ResourceIcon((RewardType)item.Piece), m_cells[item.Source].rectTransform.position,
+                        (RewardType)item.Piece switch
+                        {
+                            RewardType.Stamina => m_tfStaminaIcon,
+                            RewardType.Gold => m_tfGoldIcon,
+                            _ => m_tfDiamondIcon
+                        }, REWARD_FLY_SECONDS);
                     break;
                 case MergeEventKind.RewardStored when item.Source >= 0:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, item.Source, m_goDepot.transform);
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
+                        m_goDepot.transform, REWARD_FLY_SECONDS);
                     break;
+                case MergeEventKind.PieceSpawned:
+                    // 发射器产出、合成后掉落：棋子从来源格飞到落点。
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
+                        m_cells[item.Target].rectTransform, SPAWN_FLY_SECONDS);
+                    break;
+                case MergeEventKind.RewardClaimed:
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_goDepot.transform.position,
+                        m_cells[item.Target].rectTransform, REWARD_FLY_SECONDS);
+                    break;
+                case MergeEventKind.BubbleReleased:
+                case MergeEventKind.BubbleEnded:
+                {
+                    // 气泡破掉后才露出里面的棋子（释放）或替换棋子（戳破）。
+                    var bubble = m_cells[item.Target].Bubble;
+                    await Wait(bubble.DOScale(1.3f, BUBBLE_POP_SECONDS).SetEase(Ease.OutQuad));
+                    if (!token.IsCancellationRequested)
+                        land();
+                    bubble.localScale = Vector3.one;
+                    break;
+                }
             }
         }
 
-        /// <summary>奖励图标从格子飞到顶栏或临时奖励仓入口。</summary>
-        private async UniTask Fly(string icon, int fromCell, Transform target)
+        /// <summary>图标从一处飞到另一处：奖励飞向顶栏或临时奖励仓入口，产出和领取的棋子飞向落点格。</summary>
+        private async UniTask Fly(string icon, Vector3 from, Transform target, float seconds)
         {
             var flying = new GameObject("MergeRewardFly", typeof(RectTransform), typeof(Image));
             var rect = (RectTransform)flying.transform;
             rect.SetParent(m_tfFly, false);
             rect.sizeDelta = Vector2.one * REWARD_FLY_SIZE;
-            rect.position = m_cells[fromCell].rectTransform.position;
+            rect.position = from;
             var image = flying.GetComponent<Image>();
             image.sprite = Icon(icon);
             image.raycastTarget = false;
-            await Wait(rect.DOMove(target.position, REWARD_FLY_SECONDS).SetEase(Ease.InOutQuad));
+            await Wait(rect.DOMove(target.position, seconds).SetEase(Ease.InOutQuad));
             UnityEngine.Object.Destroy(flying);
         }
 
@@ -409,7 +487,20 @@ namespace GameLogic
                     {
                         m_dragSource = index;
                         ShowSelection(m_selected);
+                        // 来源：拖动中的棋子跟着手指走，画在其他格子上面。
+                        if (m_viewLogic.CanDrag(index))
+                        {
+                            cell.SetDragging(true);
+                            cell.Item.SetParent(m_tfFly, true);
+                        }
                     }
+                });
+                listener.AddOnDragListener(pointer =>
+                {
+                    if (index == m_dragSource && cell.Item.parent == m_tfFly &&
+                        RectTransformUtility.ScreenPointToWorldPointInRectangle((RectTransform)m_tfFly, pointer.position,
+                            pointer.pressEventCamera, out var position))
+                        cell.Item.position = position;
                 });
                 listener.AddOnEndDragListener(pointer => OnDrop(index, pointer));
                 // 没有拖动的一次点按是点选。
@@ -427,6 +518,16 @@ namespace GameLogic
                 return;
 
             m_dragSource = -1;
+            // 棋子回到自己的格子；移动、合成的结果由玩法结算后的刷新和表现显示。
+            var item = m_cells[source].Item;
+            if (item.parent == m_tfFly)
+            {
+                item.SetParent(m_cells[source].rectTransform.Find("ItemRoot"), false);
+                item.SetSiblingIndex(0);
+                item.localPosition = Vector3.zero;
+                item.localScale = Vector3.one;
+                m_cells[source].SetDragging(false);
+            }
             var hit = pointer.pointerCurrentRaycast.gameObject;
             int target = hit == null ? -1 : m_cells.FindIndex(cell => hit.transform.IsChildOf(cell.rectTransform));
             m_viewLogic.Drag(source, target);

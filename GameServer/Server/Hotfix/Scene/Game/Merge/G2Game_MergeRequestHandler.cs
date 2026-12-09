@@ -153,8 +153,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        // 其余指令类型的规则未实现：不确认序号、不改存档。
-        if (operation.Kind != (int)MergeCommandKind.Drag || operation.Drag == null)
+        // 规则未实现的指令类型或缺少参数：不确认序号、不改存档。
+        if (ReadCommand(operation) is not { } command)
         {
             response.Status = (int)MergePlayStatus.UnsupportedCommand;
             return;
@@ -166,7 +166,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         bool ahead = operation.LogicalTime > receivedAt + Rules.Settings.CommandTimeToleranceSeconds;
         var outcome = ahead
             ? default
-            : game.Submit(MergeCommand.Drag(operation.Drag.Source, operation.Drag.Target), sequence, operation.LogicalTime);
+            : game.Submit(command, sequence, operation.LogicalTime);
         var confirmation = new MergeCommandReceipt
         {
             State = game.SaveState(),
@@ -187,6 +187,18 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         await database.Save(save);
         Confirm(response, sequence, confirmation, game);
     }
+
+    private static MergeCommand? ReadCommand(InnerMergeOperation operation) => (MergeCommandKind)operation.Kind switch
+    {
+        MergeCommandKind.Drag when operation.Drag != null => MergeCommand.Drag(operation.Drag.Source, operation.Drag.Target),
+        MergeCommandKind.TapEmitter when operation.Cell != null => MergeCommand.TapEmitter(operation.Cell.Cell),
+        MergeCommandKind.SkipCharge when operation.Cell != null => MergeCommand.SkipCharge(operation.Cell.Cell),
+        MergeCommandKind.ReleaseBubble when operation.Cell != null => MergeCommand.ReleaseBubble(operation.Cell.Cell),
+        MergeCommandKind.PopBubble when operation.Cell != null => MergeCommand.PopBubble(operation.Cell.Cell),
+        MergeCommandKind.CollectResource when operation.Cell != null => MergeCommand.CollectResource(operation.Cell.Cell),
+        MergeCommandKind.ClaimReward when operation.ClaimReward != null => MergeCommand.ClaimReward(operation.ClaimReward.PieceId),
+        _ => null
+    };
 
     private static bool OwnsBranch(MergeSaveData save, G2Game_MergeRequest request)
         => save.AuthorityInstance == AuthorityInstance && save.SessionPeerId == request.SessionPeerId;

@@ -17,12 +17,34 @@ namespace DGame.SharedGameplay
         /// <summary>逻辑时间早于上一条已生效指令。</summary>
         LogicalTimeRegressed,
         /// <summary>逻辑时间晚于服务器收到时间加容差，只由服务端宿主判定。</summary>
-        LogicalTimeAhead
+        LogicalTimeAhead,
+        /// <summary>格子上没有棋子，或格子状态不允许这个操作（遮罩、半遮罩、气泡）。</summary>
+        CellLocked,
+        NotEmitter,
+        /// <summary>发射器每一层的次数都用完了，正在充能。</summary>
+        EmitterCharging,
+        /// <summary>棋盘上没有空格。</summary>
+        BoardFull,
+        NotEnoughStamina,
+        NotEnoughDiamond,
+        /// <summary>发射器还有可用次数，没有需要跳过的充能。</summary>
+        NotCharging,
+        NotBubble,
+        NotResource,
+        /// <summary>临时奖励仓里没有这个棋子。</summary>
+        NotInDepot
     }
 
+    /// <summary>取值与协议的 MergeCommandKind 相同。</summary>
     public enum MergeCommandType
     {
-        Drag = 1
+        Drag = 1,
+        TapEmitter = 2,
+        SkipCharge = 3,
+        ReleaseBubble = 4,
+        PopBubble = 5,
+        CollectResource = 6,
+        ClaimReward = 13
     }
 
     /// <summary>一条玩家指令。<see cref="A"/>、<see cref="B"/> 的含义由类型决定，用工厂方法创建。</summary>
@@ -42,6 +64,24 @@ namespace DGame.SharedGameplay
         /// <summary>把源格的棋子拖到目标格：依次按移动、合成、交换判定。</summary>
         public static MergeCommand Drag(int source, int target) => new MergeCommand(MergeCommandType.Drag, source, target);
 
+        /// <summary>点击手动发射器：扣体力，从掉落袋抽一个棋子放到最近的空格。</summary>
+        public static MergeCommand TapEmitter(int cell) => new MergeCommand(MergeCommandType.TapEmitter, cell, 0);
+
+        /// <summary>花钻石补满发射器最快恢复的那一层。</summary>
+        public static MergeCommand SkipCharge(int cell) => new MergeCommand(MergeCommandType.SkipCharge, cell, 0);
+
+        /// <summary>花钻石释放气泡，保留原棋子。</summary>
+        public static MergeCommand ReleaseBubble(int cell) => new MergeCommand(MergeCommandType.ReleaseBubble, cell, 0);
+
+        /// <summary>戳破气泡，变成替换棋子。</summary>
+        public static MergeCommand PopBubble(int cell) => new MergeCommand(MergeCommandType.PopBubble, cell, 0);
+
+        /// <summary>收取资源棋子。</summary>
+        public static MergeCommand CollectResource(int cell) => new MergeCommand(MergeCommandType.CollectResource, cell, 0);
+
+        /// <summary>从临时奖励仓领取该棋子最后入仓的那一个，放到行优先第一个空格。</summary>
+        public static MergeCommand ClaimReward(int pieceId) => new MergeCommand(MergeCommandType.ClaimReward, pieceId, 0);
+
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
         public override int GetHashCode() => ((int)Kind * 397 ^ A) * 397 ^ B;
@@ -60,7 +100,21 @@ namespace DGame.SharedGameplay
         /// <summary>资源 Piece（<see cref="RewardType"/>）变化 Value，负数为花费；Source 是来源格，没有为 -1。</summary>
         ResourceChanged = 5,
         /// <summary>Value 个棋子 Piece 进入临时奖励仓；Source 是来源格，没有为 -1。</summary>
-        RewardStored = 6
+        RewardStored = 6,
+        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格）。Value 大于 0 时是气泡，值为气泡秒数。</summary>
+        PieceSpawned = 7,
+        /// <summary>Target 的气泡被释放，原棋子 Piece 留下。</summary>
+        BubbleReleased = 8,
+        /// <summary>Target 的气泡变成替换棋子 Piece；Value 为 1 是到期，0 是戳破。</summary>
+        BubbleEnded = 9,
+        /// <summary>Source 的棋子 Piece 被收取。</summary>
+        PieceCollected = 10,
+        /// <summary>临时奖励仓的棋子 Piece 领取到 Target。</summary>
+        RewardClaimed = 11,
+        /// <summary>Target 的发射器次数耗尽，变成棋子 Piece。</summary>
+        EmitterDepleted = 12,
+        /// <summary>Target 的发射器跳过了充能。</summary>
+        ChargeSkipped = 13
     }
 
     /// <summary>已提交的事实。字段含义见 <see cref="MergeEventKind"/>，不用的字段为 -1（格子）或 0。</summary>

@@ -17,6 +17,12 @@ namespace GameLogic
         public int Stamina;
         public int Gold;
         public int Diamond;
+        /// <summary>离下一点体力恢复还有多少秒；体力不低于上限时为 -1，不显示倒计时。</summary>
+        public long StaminaCountdown = -1;
+        /// <summary>每格是否显示发射器角标（普通格上的手动发射器）。</summary>
+        public bool[] Emitters = Array.Empty<bool>();
+        /// <summary>每格发射器的剩余充能时间占一个充能周期的比例，0 为没有在充能。</summary>
+        public float[] Charges = Array.Empty<float>();
         /// <summary>临时奖励仓里已经落地的件数；为 0 时入口隐藏。</summary>
         public int DepotCount;
         /// <summary>最后入仓的棋子 ID。</summary>
@@ -27,6 +33,12 @@ namespace GameLogic
         public string Title;
         /// <summary>信息栏说明行：同步状态优先，其次是选中格的说明；空为不显示。</summary>
         public string Description;
+        /// <summary>选中的是气泡：显示戳破按钮。</summary>
+        public bool CanPopBubble;
+        /// <summary>钻石释放气泡的价格；-1 为不显示按钮。</summary>
+        public int ReleasePrice = -1;
+        /// <summary>跳过充能的价格；-1 为不显示按钮。</summary>
+        public int SkipPrice = -1;
         public bool CanInteract;
         public bool CanRetry;
     }
@@ -88,9 +100,12 @@ namespace GameLogic
 
         private bool CanInteract => m_session.State != null && (m_online?.CanSubmit ?? true);
 
-        /// <summary>移动和交换不延迟；其余结果都要等表现落地。</summary>
+        /// <summary>
+        /// 移动、交换、花费、跳过充能不延迟；气泡到期在指令之前已经按时间显示出来了。其余结果都要等表现落地。
+        /// </summary>
         private static bool IsImmediate(MergeEvent item) =>
-            item.Kind is MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped || IsCost(item);
+            item.Kind is MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped or MergeEventKind.ChargeSkipped ||
+            (item.Kind == MergeEventKind.BubbleEnded && item.Value == 1) || IsCost(item);
 
         private static bool IsCost(MergeEvent item) => item.Kind == MergeEventKind.ResourceChanged && item.Value < 0;
 
@@ -113,10 +128,11 @@ namespace GameLogic
                 return;
             }
 
-            if (m_tasks.Count == 0 || m_pieces.Length != state.Cells.Count)
-                ShowLatestCells(state);
-
+            // 没有表现在播时，格子按结算到当前时间的状态显示（气泡到期、充能恢复）。
             var now = m_session.Project();
+            if (m_tasks.Count == 0 || m_pieces.Length != state.Cells.Count)
+                ShowLatestCells(now);
+
             int depot = now.RewardDepot.Count - m_pendingDepot;
             var data = new MergeBoardViewData
             {
@@ -129,11 +145,26 @@ namespace GameLogic
                 Diamond = now.Diamond - m_pendingGains[(int)RewardType.Diamond],
                 DepotCount = depot,
                 DepotTopPiece = depot > 0 ? now.RewardDepot[depot - 1] : 0,
+                Emitters = new bool[m_pieces.Length],
+                Charges = new float[m_pieces.Length],
                 Selected = m_selected,
                 CanInteract = CanInteract,
                 CanRetry = m_online?.CanRetry ?? false
             };
-            DescribeSelection(data);
+            var settings = m_session.Rules.Settings;
+            if (now.Stamina < settings.StaminaMax)
+                data.StaminaCountdown = now.StaminaAnchor + settings.StaminaRecoverSeconds - now.LogicalTime;
+            for (int cell = 0; cell < m_pieces.Length; cell++)
+            {
+                if (!ShowsLogic(now, cell) || m_states[cell] != CellState.Normal)
+                    continue;
+                var piece = m_session.Rules.Pieces[m_pieces[cell]];
+                data.Emitters[cell] = piece.Kind == PieceKind.Emitter && piece.SubType == MergeGame.ManualEmitter;
+                long chargeEnd = now.ChargeEndTime(cell);
+                if (chargeEnd != 0)
+                    data.Charges[cell] = (float)(chargeEnd - now.LogicalTime) / piece.ChargeSeconds;
+            }
+            DescribeSelection(data, now);
             string status = StatusText();
             if (!string.IsNullOrEmpty(status))
                 data.Description = status;
@@ -142,16 +173,59 @@ namespace GameLogic
 
         public void Retry() => m_online?.Retry();
 
-        /// <summary>点选格子：有棋子或遮罩的格子被选中，点空格取消选中。</summary>
+        /// <summary>界面上这一格显示的就是逻辑状态里的棋子（没有等待落地的表现）。</summary>
+        private bool ShowsLogic(IMergeQuery logic, int cell) =>
+            logic.Cells[cell] == m_pieces[cell] && logic.States[cell] == m_states[cell];
+
+        /// <summary>
+        /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
+        /// 再点一次已选中的棋子是激活它：发射器产出，资源棋子收取。
+        /// </summary>
         public void Tap(int cell)
         {
             if (m_session.State == null || (uint)cell >= (uint)m_pieces.Length)
                 return;
 
             m_notice = null;
+            if (cell == m_selected && m_states[cell] == CellState.Normal)
+            {
+                var piece = m_session.Rules.Pieces[m_pieces[cell]];
+                if (piece.Kind == PieceKind.Emitter)
+                    Submit(MergeCommand.TapEmitter(cell), cell);
+                else if (piece.Kind == PieceKind.Resource)
+                    Submit(MergeCommand.CollectResource(cell), cell);
+                return;
+            }
+
             m_selected = m_states[cell] == CellState.Empty ? -1 : cell;
             Refresh();
         }
+
+        public void PopBubble() => Submit(MergeCommand.PopBubble(m_selected), m_selected);
+
+        public void ReleaseBubble() => Submit(MergeCommand.ReleaseBubble(m_selected), m_selected);
+
+        public void SkipCharge() => Submit(MergeCommand.SkipCharge(m_selected), m_selected);
+
+        /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
+        public void ClaimReward()
+        {
+            var state = m_session.State;
+            int depot = state == null ? 0 : state.RewardDepot.Count - m_pendingDepot;
+            if (depot > 0 && CanInteract)
+                m_session.TrySubmit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]), out _);
+        }
+
+        /// <summary>对一个格子提交指令；正在播放表现的格子暂时不能操作。</summary>
+        private void Submit(MergeCommand command, int cell)
+        {
+            if (CanInteract && cell >= 0 && !IsLocked(cell))
+                m_session.TrySubmit(command, out _);
+        }
+
+        /// <summary>这一格的棋子现在能不能拖起来：格子状态允许拖拽，且没有在播放表现。</summary>
+        public bool CanDrag(int cell) => CanInteract && !IsLocked(cell) && m_pieces[cell] != 0 &&
+            m_session.Rules.CellStates[m_states[cell]].CanDrag;
 
         public void Drag(int source, int target)
         {
@@ -170,6 +244,8 @@ namespace GameLogic
 
             if (commit.Command.Kind == MergeCommandType.Drag)
                 m_selected = commit.Command.B;
+            else if (commit.Command.Kind == MergeCommandType.CollectResource)
+                m_selected = -1;
 
             if (Array.TrueForAll(commit.Events, IsImmediate))
             {
@@ -182,10 +258,8 @@ namespace GameLogic
             var task = new PresentationTask { Events = commit.Events, After = commit.After };
             foreach (var item in commit.Events)
             {
-                if (item.Source >= 0)
-                    task.Cells.Add(item.Source);
-                if (item.Target >= 0)
-                    task.Cells.Add(item.Target);
+                foreach (int cell in ChangedCells(item))
+                    task.Cells.Add(cell);
                 if (item.Kind == MergeEventKind.ResourceChanged && item.Value > 0)
                     m_pendingGains[item.Piece] += item.Value;
                 else if (item.Kind == MergeEventKind.RewardStored)
@@ -244,13 +318,25 @@ namespace GameLogic
             Refresh();
         }
 
-        /// <summary>把事件涉及的格子显示成该指令生效后的样子。</summary>
+        /// <summary>
+        /// 事件落地时显示会变的格子，也是播放期间锁定的格子。
+        /// 发射器自己和发奖的遮罩格只是飞行的起点，不在其中，所以发射器可以连点。
+        /// </summary>
+        private static int[] ChangedCells(MergeEvent item) => item.Kind switch
+        {
+            MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped or MergeEventKind.PiecesMerged =>
+                new[] { item.Source, item.Target },
+            MergeEventKind.PieceCollected => new[] { item.Source },
+            MergeEventKind.ResourceChanged or MergeEventKind.RewardStored or MergeEventKind.ChargeSkipped =>
+                Array.Empty<int>(),
+            _ => new[] { item.Target }
+        };
+
+        /// <summary>把事件改变的格子显示成该指令生效后的样子。</summary>
         private void ShowCells(IMergeQuery after, MergeEvent item)
         {
-            foreach (int cell in new[] { item.Source, item.Target })
+            foreach (int cell in ChangedCells(item))
             {
-                if (cell < 0)
-                    continue;
                 m_pieces[cell] = after.Cells[cell];
                 m_states[cell] = after.States[cell];
             }
@@ -307,10 +393,17 @@ namespace GameLogic
             m_cancel.Dispose();
         }
 
-        private void DescribeSelection(MergeBoardViewData data)
+        private void DescribeSelection(MergeBoardViewData data, IMergeQuery now)
         {
             if (m_selected < 0)
                 return;
+
+            if (ShowsLogic(now, m_selected) && !IsLocked(m_selected))
+            {
+                data.CanPopBubble = m_states[m_selected] == CellState.Bubble;
+                data.ReleasePrice = MergeGame.BubbleReleasePrice(m_session.Rules, now, m_selected);
+                data.SkipPrice = MergeGame.SkipChargePrice(m_session.Rules, now, m_selected);
+            }
 
             switch (m_states[m_selected])
             {

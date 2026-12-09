@@ -142,10 +142,24 @@ namespace GameLogic
                         var item = CSMergeOperation.Create();
                         item.Sequence = number;
                         item.LogicalTime = time;
-                        item.Kind = MergeCommandKind.Drag;
-                        item.Drag = CSMergeDrag.Create();
-                        item.Drag.Source = command.A;
-                        item.Drag.Target = command.B;
+                        // 共享规则的指令类型取值与协议的 MergeCommandKind 相同。
+                        item.Kind = (MergeCommandKind)command.Kind;
+                        switch (command.Kind)
+                        {
+                            case MergeCommandType.Drag:
+                                item.Drag = CSMergeDrag.Create();
+                                item.Drag.Source = command.A;
+                                item.Drag.Target = command.B;
+                                break;
+                            case MergeCommandType.ClaimReward:
+                                item.ClaimReward = CSMergeClaimReward.Create();
+                                item.ClaimReward.PieceId = command.A;
+                                break;
+                            default:
+                                item.Cell = CSMergeCell.Create();
+                                item.Cell.Cell = command.A;
+                                break;
+                        }
                         request.Commands.Add(item);
                     }
                     var (result, timedOut) = await m_client.CallWithDeadlineAsync(request,

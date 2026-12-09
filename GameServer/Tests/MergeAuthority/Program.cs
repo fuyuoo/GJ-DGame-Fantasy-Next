@@ -58,8 +58,9 @@ Client.Run(async () =>
     {
         var saved = ReadReport();
         using var reloaded = await Open(gate, version);
-        Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[3].State, 5),
-            "重启 Fantasy 后从 MongoDB 恢复完整状态、摘要和确认序号 5");
+        long last = saved.Input.Operations[^1].Sequence;
+        Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
+            $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态）、摘要和确认序号 {last}");
         return;
     }
 
@@ -67,7 +68,7 @@ Client.Run(async () =>
         Require(wrong.Status == MergePlayStatus.VersionMismatch && wrong.PlayVersion == version &&
             wrong.Snapshot == null && string.IsNullOrEmpty(wrong.Branch), "错误版本得到更新提示信息");
 
-    var probe = new Operation(1, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 0, 1);
+    var probe = new Operation(1, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), MergeCommandType.Drag, 0, 1);
     using (var command = await Submit(gate, "merge-old", "", 1, probe))
         Require(command.Status == MergePlayStatus.VersionMismatch && command.PlayVersion == version &&
             command.Snapshot == null, "错误版本的首条指令被拦截");
@@ -181,6 +182,18 @@ Client.Run(async () =>
         StateMatches(corrected.Snapshot, replay.Steps[3].State, 5) &&
         Convert.ToBase64String(corrected.Snapshot.State) == replay.Steps[2].State.Saved,
         "时间被拒后按快照恢复：换支并下发未受影响的权威状态");
+
+    // 生产指令：合成出发射器、点击发射器，以及跳过充能、收取、释放、戳破、领取各一条，逐条与 Headless 比较。
+    var production = replay.Input.Operations.Skip(4).ToArray();
+    Require(production.Select(item => item.Kind).Distinct().Count() == 7 &&
+        replay.Steps.Skip(4).Any(step => step.Events.Any(item => item.Kind == MergeEventKind.PieceSpawned)),
+        "预设场景含全部 7 种已实现的指令，发射器至少产出一次");
+    for (int index = 0; index < production.Length; index++)
+    {
+        using var confirmed = await Submit(reconnected, version, corrected.Branch, production[index].Sequence, production[index]);
+        Require(ConfirmationMatches(confirmed, replay, (int)production[index].Sequence, index + 4),
+            $"{production[index].Kind}（序号 {production[index].Sequence}）的拒绝原因、事件、状态和摘要与 Headless 一致");
+    }
 });
 
 // 运行 Headless，返回它写到标准输出的报告；摘要在标准错误流，直接透传。
@@ -226,19 +239,33 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
     var request = C2G_MergeCommandRequest.Create();
     request.PlayVersion = version;
     request.Branch = branch;
-    request.Commands.Add(Drag(sequence, operation));
+    request.Commands.Add(Command(sequence, operation));
     return await CallCommand(gate, request);
 }
 
-static CSMergeOperation Drag(long sequence, Operation operation)
+// 共享规则的指令类型取值与协议的 MergeCommandKind 相同。
+static CSMergeOperation Command(long sequence, Operation operation)
 {
     var command = CSMergeOperation.Create();
     command.Sequence = sequence;
     command.LogicalTime = operation.LogicalTime;
-    command.Kind = MergeCommandKind.Drag;
-    command.Drag = CSMergeDrag.Create();
-    command.Drag.Source = operation.Source;
-    command.Drag.Target = operation.Target;
+    command.Kind = (MergeCommandKind)operation.Kind;
+    switch (operation.Kind)
+    {
+        case MergeCommandType.Drag:
+            command.Drag = CSMergeDrag.Create();
+            command.Drag.Source = operation.A;
+            command.Drag.Target = operation.B;
+            break;
+        case MergeCommandType.ClaimReward:
+            command.ClaimReward = CSMergeClaimReward.Create();
+            command.ClaimReward.PieceId = operation.A;
+            break;
+        default:
+            command.Cell = CSMergeCell.Create();
+            command.Cell.Cell = operation.A;
+            break;
+    }
     return command;
 }
 
@@ -249,7 +276,7 @@ static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string ve
     request.PlayVersion = version;
     request.Branch = branch;
     for (int index = 0; index < operations.Length; index++)
-        request.Commands.Add(Drag(index + 1, operations[index]));
+        request.Commands.Add(Command(index + 1, operations[index]));
     return await CallCommand(gate, request);
 }
 
@@ -299,7 +326,7 @@ sealed record ReplayInput(Operation[] Operations);
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
 sealed record ReplayState(long LogicalTime, int Stamina, string Saved, string Digest);
 sealed record ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
-readonly record struct Operation(long Sequence, long LogicalTime, int Source, int Target);
+readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B);
 
 [Message]
 public sealed class RepeatLoginHandler : Message<G2C_RepeatLogin>

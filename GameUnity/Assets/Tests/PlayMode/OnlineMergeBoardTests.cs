@@ -67,7 +67,7 @@ public sealed class OnlineMergeBoardTests
         int confirmations = 0;
         int recoveries = 0;
         string previousBranch = "";
-        var batches = new List<(string Branch, (long Sequence, int Source, int Target)[] Commands, long[] Times)>();
+        var batches = new List<(string Branch, (long Sequence, MergeCommandKind Kind, int A, int B)[] Commands, long[] Times)>();
         var confirmedEvents = new List<MergeEvent>();
         var commits = new List<MergeCommitted>();
         void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => commits.Add(commit);
@@ -94,7 +94,8 @@ public sealed class OnlineMergeBoardTests
             }
             if (message is C2G_MergeCommandRequest command)
                 batches.Add((command.Branch,
-                    command.Commands.Select(item => (item.Sequence, item.Drag.Source, item.Drag.Target)).ToArray(),
+                    command.Commands.Select(item => (item.Sequence, item.Kind,
+                        item.Drag?.Source ?? item.Cell?.Cell ?? item.ClaimReward.PieceId, item.Drag?.Target ?? 0)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
         }
 
@@ -240,7 +241,7 @@ public sealed class OnlineMergeBoardTests
                 Assert.That(batches, Has.Count.EqualTo(1));
                 Assert.That(batches[0].Branch, Is.Not.EqualTo(previousBranch));
                 Assert.That(batches[0].Commands, Is.EqualTo(new[]
-                    { (1L, first.Source, first.Target), (2L, second.Source, second.Target) }));
+                    { (1L, MergeCommandKind.Drag, first.Source, first.Target), (2L, MergeCommandKind.Drag, second.Source, second.Target) }));
                 Assert.That(confirmedEvents, Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                     "服务器确认的事件与本地预测逐条相同");
                 Assert.That(batches[0].Times, Is.Ordered, "补发保留每条指令提交时的逻辑时间，先后不乱");
@@ -258,9 +259,9 @@ public sealed class OnlineMergeBoardTests
                 yield return Click(Find("RetryMergeSync"));
                 yield return WaitFor(() => ConfirmedSequence() == 2, "原序号重试成功");
                 Assert.That(batches[1].Branch, Is.EqualTo(batches[0].Branch));
-                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, first.Source, first.Target) }));
+                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, MergeCommandKind.Drag, first.Source, first.Target) }));
                 Assert.That(batches[1].Commands, Is.EqualTo(new[]
-                    { (1L, first.Source, first.Target), (2L, second.Source, second.Target) }));
+                    { (1L, MergeCommandKind.Drag, first.Source, first.Target), (2L, MergeCommandKind.Drag, second.Source, second.Target) }));
                 Assert.That(confirmedEvents, Is.EqualTo(commits[0].Events.Concat(commits[0].Events).Concat(commits[1].Events)),
                     "重发的首条返回同一份事件，服务器确认的事件与本地预测逐条相同");
             }
@@ -271,6 +272,53 @@ public sealed class OnlineMergeBoardTests
             Assert.That(confirmedState.Cells, Is.EqualTo(session.State.Cells));
             Assert.That(confirmedState.States, Is.EqualTo(session.State.States));
             Assert.That(confirmedState.LogicalTime, Is.EqualTo(session.State.LogicalTime));
+            Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+
+            // 生产：在线直接做；断网续玩先断开，操作留在本地，重连后一批补发。
+            // 正式配置下合成出手动发射器，点击产出直到有一对能合成，再合成一次。
+            int duplicated = confirmedEvents.Count - commits.Sum(commit => commit.Events.Length);
+            if (reconnect)
+            {
+                GameClient.Instance.Disconnect();
+                Assert.That(Feedback(), Does.Contain("断网续玩"));
+            }
+            for (int i = 0; i < 4 && FirstManualEmitter(session) < 0; i++)
+            {
+                var pair = FirstMerge(session, halfMaskTarget: true);
+                Assert.That(pair, Is.Not.Null, "正式棋盘能合成出手动发射器");
+                yield return Drag(pair.Value.Source, pair.Value.Target);
+                if (reconnect && i == 0)
+                    Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的指令留在本地等待补发");
+                yield return WaitForPresentation(session);
+            }
+            int emitter = FirstManualEmitter(session);
+            Assert.That(emitter, Is.GreaterThanOrEqualTo(0), "正式棋盘能合成出手动发射器");
+            int beforeTaps = commits.Count;
+            int stamina = session.State.Stamina;
+            for (int i = 0; i < 12 && FirstMerge(session, halfMaskTarget: false) == null; i++)
+                yield return Tap(emitter);
+            int outputs = commits.Skip(beforeTaps).Count(commit => commit.Command.Kind == MergeCommandType.TapEmitter);
+            Assert.That(outputs, Is.GreaterThanOrEqualTo(2), "发射器至少产出两次");
+            Assert.That(session.State.Stamina, Is.EqualTo(stamina - outputs * session.Rules.Settings.EmitterStaminaCost));
+            Assert.That(Shown("EnergyValue"), Is.EqualTo(session.State.Stamina.ToString()), "花掉的体力立即扣");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            var produced = FirstMerge(session, halfMaskTarget: false).Value;
+            int result = session.Rules.Pieces[session.State.Cells[produced.Source]].MergeResultId;
+            yield return Drag(produced.Source, produced.Target);
+            Assert.That(session.State.Cells[produced.Target], Is.EqualTo(result), "产出的棋子合成下一级");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            yield return Capture(reconnect ? "offline-continue-produced-merged" : "online-produced-merged");
+            yield return WaitFor(() => ConfirmedSequence() == commits.Count, "生产指令全部得到服务器确认", 60);
+            Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind),
+                Does.Contain(MergeCommandKind.TapEmitter), "点击发射器的指令发到了服务器");
+            Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
+                "服务器确认的产出与合成事件和本地预测逐条相同");
+            Assert.That(ReadSessionGame("m_confirmed").SaveState(), Is.EqualTo(ReadSessionGame("m_prediction").SaveState()),
+                "服务器确认后的完整状态（含发射器次数和掉落袋）与本地预测逐字节相同");
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
             Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
         }
         finally

@@ -17,17 +17,30 @@ namespace GameLogic
         private GameObject m_goRewardMask;
         private Image m_imgReward;
         private Text m_textRewardCount;
+        private Image m_imgEmitterBadge;
+        private GameObject m_goCharge;
+        private Image m_imgChargeMask;
+        private CanvasGroup m_itemGroup;
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
         public RectTransform Item { get; private set; }
         /// <summary>盖住整格的遮罩，解开时收起。</summary>
         public RectTransform Mask { get; private set; }
+        /// <summary>罩在棋子上的气泡，释放或戳破时收起。</summary>
+        public RectTransform Bubble { get; private set; }
 
         protected override void ScriptGenerator()
         {
             Item = (RectTransform)FindChild("ItemRoot/Item");
             m_imgIcon = FindChildComponent<Image>("ItemRoot/Item/GameImage");
-            m_goBubble = FindChild("ItemRoot/Item/GameImage/BubbleMask").gameObject;
+            Bubble = (RectTransform)FindChild("ItemRoot/Item/GameImage/BubbleMask");
+            m_goBubble = Bubble.gameObject;
+            // 来源的发射器角标是运行时挂到 Transmitter 下的体力图标，这里直接放一张图。
+            m_imgEmitterBadge = FindChild("ItemRoot/Item/Superscript/Transmitter").gameObject.AddComponent<Image>();
+            m_imgEmitterBadge.raycastTarget = false;
+            m_goCharge = FindChild("ItemRoot/Item/Superscript/CDImg").gameObject;
+            m_imgChargeMask = FindChildComponent<Image>("ItemRoot/Item/Superscript/CDImg/CDMask");
+            m_itemGroup = Item.gameObject.AddComponent<CanvasGroup>();
             m_goHalfMask = FindChild("ItemRoot/Item/LockImage").gameObject;
             Mask = (RectTransform)FindChild("Mask");
             m_goDayMask = FindChild("Mask/LevelMask").gameObject;
@@ -40,8 +53,16 @@ namespace GameLogic
         /// <param name="icon">棋子图标，空为没有棋子。</param>
         /// <param name="unlockDay">经营日遮罩还没到的解锁日；0 为不显示解锁日。</param>
         /// <param name="rewardIcon">奖励遮罩的奖励图标，空为不显示奖励。</param>
-        public void Show(Sprite icon, CellState state, int unlockDay, Sprite rewardIcon, int rewardCount)
+        /// <param name="emitterBadge">可点击的发射器右下角的体力角标，空为不显示；充能中由时钟图标取代。</param>
+        /// <param name="charge">发射器剩余充能时间占一个充能周期的比例，0 为没有在充能。</param>
+        public void Show(Sprite icon, CellState state, int unlockDay, Sprite rewardIcon, int rewardCount,
+            Sprite emitterBadge, float charge)
         {
+            bool charging = charge > 0f;
+            m_imgEmitterBadge.sprite = emitterBadge;
+            m_imgEmitterBadge.enabled = emitterBadge != null && !charging;
+            m_goCharge.SetActive(charging);
+            m_imgChargeMask.fillAmount = charge;
             Item.gameObject.SetActive(icon != null);
             m_imgIcon.sprite = icon;
             m_goBubble.SetActive(state == CellState.Bubble);
@@ -55,5 +76,8 @@ namespace GameLogic
             m_textRewardCount.gameObject.SetActive(rewardCount > 1);
             m_textRewardCount.text = rewardCount.ToString();
         }
+
+        /// <summary>拖动中的棋子不挡住指针，松手时才能命中下面的格子。</summary>
+        public void SetDragging(bool dragging) => m_itemGroup.blocksRaycasts = !dragging;
     }
 }
