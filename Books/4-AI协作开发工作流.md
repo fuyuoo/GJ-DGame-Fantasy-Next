@@ -135,7 +135,7 @@ python .agents/scripts/workflow.py luban test
 | --- | --- |
 | `check` | 项目工作流结构和引用检查。 |
 | `docs` / `code` | docs 检查项目技能并运行 Python 回归；code 再构建生成的完整解决方案。docs 不会全量核对 Books 的链接或图片。 |
-| `pre-merge` / `luban test` | pre-merge 叠加共享玩法红线扫描、Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
+| `pre-merge` / `luban test` | pre-merge 叠加红线扫描（共享玩法四条，加测试反射读私有字段、规则配置硬编码兜底两条）、Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
 
 ### 双端验证按问题选择
 
@@ -154,7 +154,7 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 
 ### Luban：从校验到生产写入
 
-先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，顺序如下；替换变量为**本次**的计划、审批文件和真实确认记录。
+先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件和真实确认记录。
 
 ```powershell
 python .agents/scripts/workflow.py luban preview --mode lazyload
@@ -163,7 +163,7 @@ python .agents/scripts/workflow.py approve --plan $plan --by $reviewer --reason 
 python .agents/scripts/workflow.py luban apply --plan $plan --approval $approval
 ```
 
-`approve` 是顶层子命令；没有 `luban approve`。计划绑定输入、工作区、工程及期限；变化后重新预览和取得授权。交付时标明本次报告位置（默认 `.agents/runs/`）、实际通过的阶段和未运行内容；详见[验证矩阵](../.agents/README.md)。
+`approve` 是顶层子命令；没有 `luban approve`。计划绑定导表输入与本次目标生产输出的逐文件哈希（不含 HEAD 和其他路径）、工程及期限；变化后重新预览和取得授权，blocked 消息会列出变化的路径。apply 通过即退出码 0，按输出的下一步提示刷新并编译 Editor。交付时标明本次报告位置（默认 `.agents/runs/`）、实际通过的阶段和未运行内容；详见[验证矩阵](../.agents/README.md)。
 
 | 容易误判的信号 | 真正的验收条件 |
 | --- | --- |

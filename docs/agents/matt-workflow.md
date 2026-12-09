@@ -47,7 +47,7 @@
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
 5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。
-   - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含共享玩法红线扫描、Headless 固定用例与 JSON 回放比较）。
+   - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含红线扫描、Headless 固定用例与 JSON 回放比较）。
    - 服务端：`dotnet build GameServer/Server/Server.sln --nologo` 零错误；涉及合并权威时加跑 `GameServer/Tests/MergeAuthority`。
    - 客户端：按「合并门槛」第 3 项编译并跑 Unity 测试；界面或表现改动加真实 Play 截图。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）。
 6. **改文件**：源码和文档先用 Read 读，再用编辑工具改；同一文件多处改动在一条消息里并行发多个编辑。Git Bash 的 heredoc 遇到三引号会截断，用脚本或 `sed -i` 改源码不可靠。临时文件写 `.agents/runs/<run-id>/` 并用仓库相对路径，Windows Python 打不开 Git Bash 的 `/tmp`。
