@@ -86,9 +86,9 @@ namespace GameLogic
         /// <summary>在当天订单序列里的位置，换天前不变。</summary>
         public int Index;
         public int OrderId;
-        public IReadOnlyList<PieceBagEntry> Requirements;
-        /// <summary>每个需求项已有的数量（棋盘上可交付的格子加背包），顺序同需求。</summary>
-        public int[] Owned;
+        public IReadOnlyList<PieceCount> Requirements;
+        /// <summary>每个需求项已有的数量，顺序同需求；见 <see cref="MergeOrderProgress.Owned"/>。</summary>
+        public IReadOnlyList<int> Owned;
         public IReadOnlyList<RewardEntry> Rewards;
         /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>
         public bool Deliverable;
@@ -291,26 +291,13 @@ namespace GameLogic
                     continue;
 
                 var order = rules.Orders[orderIds[index]];
-                var owned = new int[order.Requirements.Count];
-                bool complete = current;
-                for (int i = 0; i < owned.Length; i++)
+                IReadOnlyList<int> owned = new int[order.Requirements.Count];
+                bool complete = false;
+                if (current)
                 {
-                    int pieceId = order.Requirements[i].PieceId;
-                    for (int cell = 0; current && cell < now.Cells.Count; cell++)
-                    {
-                        if (now.Cells[cell] == pieceId && rules.CellStates[now.States[cell]].CanSubmitOrder)
-                            owned[i]++;
-                    }
-                    for (int slot = 0; current && slot < now.Backpack.Count; slot++)
-                    {
-                        if (now.Backpack[slot] == pieceId)
-                            owned[i]++;
-                    }
-                    // 两个需求项是同一种棋子时，数量合起来算。
-                    int needed = 0;
-                    foreach (var need in order.Requirements)
-                        needed += need.PieceId == pieceId ? need.Count : 0;
-                    complete &= owned[i] >= needed;
+                    var progress = MergeGame.OrderProgress(rules, now, order.Id);
+                    owned = progress.Owned;
+                    complete = progress.Deliverable;
                 }
 
                 bool locked = IsOrderLocked(index);

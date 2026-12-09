@@ -43,7 +43,7 @@ namespace GameLogic
             emitter: (PieceKind)row.Kind == PieceKind.Emitter || row.DropBag.Count > 0 || row.UsesPerLayer != 0 ||
                      row.Layers != 0 || row.ChargeSeconds != 0 || row.SkipChargeFactor != 0 || row.DepletedPieceId != 0
                 ? new MergeEmitterRule(
-                    dropBag: row.DropBag.ConvertAll(entry => new PieceBagEntry(entry.PieceId, entry.Count)),
+                    dropBag: row.DropBag.ConvertAll(entry => new PieceCount(entry.PieceId, entry.Count)),
                     usesPerLayer: row.UsesPerLayer,
                     layers: row.Layers,
                     chargeSeconds: row.ChargeSeconds,
@@ -61,7 +61,7 @@ namespace GameLogic
             => new(row.Slots, row.DiamondPrice);
 
         public static MergeOrder Order(MergeOrderConfig row) => new(row.Id,
-            row.Requirements.ConvertAll(need => new PieceBagEntry(need.PieceId, need.Count)), row.Rewards.ConvertAll(Reward));
+            row.Requirements.ConvertAll(need => new PieceCount(need.PieceId, need.Count)), row.Rewards.ConvertAll(Reward));
 
         public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
 

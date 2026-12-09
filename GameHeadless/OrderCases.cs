@@ -7,7 +7,8 @@ using static CaseFixture;
 /// 日奖励可领取时末尾加 ready。开局时间 1000，第 n 条指令的序号为 n、逻辑时间为 1000+n。
 /// 受控棋子表：1→2 一条链，3、5 各是链顶。背包 4 格。受控订单表：
 /// 101 要 1×2 给 10 金币；102 要 2×1 和 3×1 给 5 金币和棋子 5；103 要 1×1 给 1 金币；104 要 1×3 给 12 金币；
-/// 105 要 3×1 和 2×1 给 2 金币；201 要 3×1 给 7 金币。每个用例的日奖励表写在用例里。
+/// 105 要 3×1 和 2×1 给 2 金币；106 要 1×1 和 1×2 给 6 金币；107 要 1×1 和 1×1 给 4 金币；201 要 3×1 给 7 金币。
+/// 每个用例的日奖励表写在用例里。
 /// </summary>
 internal static class OrderCases
 {
@@ -17,7 +18,7 @@ internal static class OrderCases
     public static FixedCase[] Run() =>
     [
         DeliverFromBoard(), DeliverFromBag(), Short(), LockedCells(), Repeat(), ClaimEarly(), Advance(), LastDay(),
-        RoundTrip()
+        RoundTrip(), Progress()
     ];
 
     private static MergeDay[] TwoDays(params int[] firstDay) => [new(1, [], firstDay), new(2, [], [201])];
@@ -228,6 +229,33 @@ internal static class OrderCases
             "day beyond the table rejected", "orders of another day rejected", "truncated rejected");
     }
 
+    /// <summary>
+    /// 订单进度查询：每个需求项的已有数量是普通格加背包里的这种棋子，气泡和半遮罩里的不算；不在当天序列里的订单也能查。
+    /// 两个需求项是同一种棋子时已有数量各自是总数、需要的数量合起来算：2 个棋子 1 够 1+1，不够 1+2。
+    /// 查询结果与交付指令一致：查到凑不齐的被拒绝，查到可交付的通过。
+    /// </summary>
+    private static FixedCase Progress()
+    {
+        var script = new Script(Rules(3, "1N 3N 1N 1B 1H 0E", TwoDays(106, 107, 101)));
+        script.Setup(1001, MergeCommand.StoreToBag(2), 1);
+        script.Show();
+        foreach (int order in new[] { 101, 104, 102, 106, 107 })
+            script.Progress(order);
+        script.Do(MergeCommand.DeliverOrder(106));
+        script.Do(MergeCommand.DeliverOrder(107));
+        script.Progress(101);
+        script.Progress(107);
+        const string stored = " [1N 3N 0E 1B 1H 0E] 100/100/100 depot[] bag[1] day1 orders[000]";
+        return script.Case("order-progress",
+            "state" + stored,
+            "progress #101 owned[2] deliverable", "progress #104 owned[2] short", "progress #102 owned[0,1] short",
+            "progress #106 owned[2,2] short", "progress #107 owned[2,2] deliverable",
+            "NotEnoughPieces" + stored,
+            "None [0E 3N 0E 1B 1H 0E] 100/104/100 depot[] bag[] day1 orders[010] " +
+            "Deliver 1 from 0 to #107; Deliver 1 from bag0 to #107; Order #107 done at 1; Res Gold+4 from -1",
+            "progress #101 owned[0] short", "progress #107 owned[0,0] short");
+    }
+
     /// <summary>状态行：棋盘、资源、临时奖励仓、背包、经营日和当天订单。</summary>
     private sealed class Script(MergeRules rules) : CaseScript(rules)
     {
@@ -249,7 +277,7 @@ internal static class OrderCases
             level: level, chainId: chain, mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0,
             disposal: PieceDisposal.Delete, sellPrice: 0, afterMergeDrops: [], emitter: null);
         MergeOrder Order(int id, (int Piece, int Count)[] needs, params RewardEntry[] gives) =>
-            new(id, needs.Select(need => new PieceBagEntry(need.Piece, need.Count)).ToArray(), gives);
+            new(id, needs.Select(need => new PieceCount(need.Piece, need.Count)).ToArray(), gives);
         RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
         return MergeRules.FromTables(
             [new MergeBoardRow(1, width, initial.Length / width, "order-case", "v1", 7)],
@@ -265,6 +293,8 @@ internal static class OrderCases
                 Order(103, [(1, 1)], Gold(1)),
                 Order(104, [(1, 3)], Gold(12)),
                 Order(105, [(3, 1), (2, 1)], Gold(2)),
+                Order(106, [(1, 1), (1, 2)], Gold(6)),
+                Order(107, [(1, 1), (1, 1)], Gold(4)),
                 Order(201, [(3, 1)], Gold(7))
             ],
             days);

@@ -108,7 +108,7 @@ internal static class OrderPlaythrough
             if (state.OrderDone[i])
                 continue;
             var order = rules.Orders[orderIds[i]];
-            if (order.Requirements.GroupBy(need => need.PieceId).All(need => Owned(rules, state, need.Key) >= need.Sum(item => item.Count)))
+            if (MergeGame.OrderProgress(rules, state, order.Id).Deliverable)
                 return MergeCommand.DeliverOrder(order.Id);
             foreach (var need in order.Requirements)
                 wantedChains.Add(rules.Pieces[need.PieceId].ChainId);
@@ -157,10 +157,6 @@ internal static class OrderPlaythrough
             ? MergeCommand.Sell(spare)
             : MergeCommand.Delete(spare);
     }
-
-    private static int Owned(MergeRules rules, IMergeQuery state, int pieceId) =>
-        Enumerable.Range(0, state.Cells.Count).Count(cell => state.Cells[cell] == pieceId &&
-            rules.CellStates[state.States[cell]].CanSubmitOrder) + state.Backpack.Count(piece => piece == pieceId);
 
     /// <summary>下一次有发射器充能完成或体力恢复一点的逻辑时间；都没有返回 null。</summary>
     private static long? NextWake(MergeRules rules, IMergeQuery state)

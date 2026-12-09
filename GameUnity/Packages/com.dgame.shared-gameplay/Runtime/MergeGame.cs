@@ -50,6 +50,24 @@ namespace DGame.SharedGameplay
         long ChargeEndTime(int cell);
     }
 
+    /// <summary>订单进度，由 <see cref="MergeGame.OrderProgress"/> 给出。</summary>
+    public readonly struct MergeOrderProgress
+    {
+        /// <summary>
+        /// 每个需求项的棋子已有多少，顺序同订单的需求：棋盘上状态允许交付的格子加背包。
+        /// 两个需求项是同一种棋子时，两项都是这种棋子的总数。
+        /// </summary>
+        public IReadOnlyList<int> Owned { get; }
+        /// <summary>棋子够交付整单；同一种棋子的多个需求项数量合起来算。</summary>
+        public bool Deliverable { get; }
+
+        internal MergeOrderProgress(IReadOnlyList<int> owned, bool deliverable)
+        {
+            Owned = owned;
+            Deliverable = deliverable;
+        }
+    }
+
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
@@ -827,7 +845,7 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// 交付当天序列里的该 ID 订单（同一天订单 ID 不重复，由规则配置校验保证）。需求项依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
-        /// 不足再按背包位置升序扣，背包其余棋子前移。凑不齐时整条指令被拒绝，不扣任何棋子。
+        /// 不足再按背包位置升序扣，背包其余棋子前移。凑不齐（<see cref="OrderProgress"/> 判定）时整条指令被拒绝，不扣任何棋子。
         /// </summary>
         private MergeRejection DeliverOrder(MergeState state, int orderId, List<MergeEvent> events)
         {
@@ -842,6 +860,9 @@ namespace DGame.SharedGameplay
                 return MergeRejection.OrderNotFound;
             if (state.OrderDone[index])
                 return MergeRejection.OrderCompleted;
+
+            if (!OrderProgress(Rules, state, orderId).Deliverable)
+                return MergeRejection.NotEnoughPieces;
 
             var order = Rules.Orders[orderId];
             // 背包每个棋子在指令执行前的位置，随扣除一起前移。
@@ -875,8 +896,6 @@ namespace DGame.SharedGameplay
                     slots.RemoveAt(i);
                     left--;
                 }
-                if (left > 0)
-                    return MergeRejection.NotEnoughPieces;
             }
 
             state.OrderDone[index] = true;
@@ -889,6 +908,37 @@ namespace DGame.SharedGameplay
                 events.Add(new MergeEvent(MergeEventKind.DayRewardReady, -1, -1, 0, state.Day));
             }
             return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 订单进度：订单表里该 ID 订单的每个需求项已有多少棋子，以及棋子够不够交付整单。
+        /// 只看棋子；订单是否在当天序列里、是否已完成由交付指令另行判断。
+        /// </summary>
+        public static MergeOrderProgress OrderProgress(MergeRules rules, IMergeQuery state, int orderId)
+        {
+            var needs = rules.Orders[orderId].Requirements;
+            var owned = new int[needs.Count];
+            bool deliverable = true;
+            for (int i = 0; i < owned.Length; i++)
+            {
+                int pieceId = needs[i].PieceId;
+                for (int cell = 0; cell < state.Cells.Count; cell++)
+                {
+                    if (state.Cells[cell] == pieceId && rules.CellStates[state.States[cell]].CanSubmitOrder)
+                        owned[i]++;
+                }
+                for (int slot = 0; slot < state.Backpack.Count; slot++)
+                {
+                    if (state.Backpack[slot] == pieceId)
+                        owned[i]++;
+                }
+                // 两个需求项是同一种棋子时，数量合起来算。
+                int needed = 0;
+                foreach (var need in needs)
+                    needed += need.PieceId == pieceId ? need.Count : 0;
+                deliverable &= owned[i] >= needed;
+            }
+            return new MergeOrderProgress(owned, deliverable);
         }
 
         /// <summary>

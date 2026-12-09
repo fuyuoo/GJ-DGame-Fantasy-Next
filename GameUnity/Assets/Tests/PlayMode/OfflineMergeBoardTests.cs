@@ -1137,10 +1137,10 @@ public sealed class OfflineMergeBoardTests
         int a = products[0], b = products[1], c = products[2];
         int firstId = production.Orders.Keys.Max() + 1;
         RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
-        var big = new MergeOrder(firstId, new[] { new PieceBagEntry(a, 2), new PieceBagEntry(b, 1) },
+        var big = new MergeOrder(firstId, new[] { new PieceCount(a, 2), new PieceCount(b, 1) },
             new[] { Gold(7), new RewardEntry(RewardType.Piece, c, 1) });
-        var small = new MergeOrder(firstId + 1, new[] { new PieceBagEntry(a, 1) }, new[] { Gold(3) });
-        var next = new MergeOrder(firstId + 2, new[] { new PieceBagEntry(b, 2) }, new[] { Gold(5) });
+        var small = new MergeOrder(firstId + 1, new[] { new PieceCount(a, 1) }, new[] { Gold(3) });
+        var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, new[] { Gold(5) });
         var days = new[]
         {
             new MergeDay(1, new[]
@@ -1319,7 +1319,9 @@ public sealed class OfflineMergeBoardTests
         var cards = OrderCards().OrderBy(card => ((RectTransform)card).anchoredPosition.x).ToArray();
         int Owned(int pieceId) => Enumerable.Range(0, state.Cells.Count).Count(cell => state.Cells[cell] == pieceId &&
             rules.CellStates[state.States[cell]].CanSubmitOrder) + state.Backpack.Count(piece => piece == pieceId);
-        bool Ready(int index) => rules.Orders[orderIds[index]].Requirements.All(need => Owned(need.PieceId) >= need.Count);
+        // 两个需求项是同一种棋子时，数量合起来算。
+        bool Ready(int index) => rules.Orders[orderIds[index]].Requirements.GroupBy(need => need.PieceId)
+            .All(need => Owned(need.Key) >= need.Sum(item => item.Count));
         Assert.That(cards.Select(card => card.name), Is.EqualTo(pending.OrderBy(index => Ready(index) ? 0 : 1)
             .ThenBy(index => index).Select(index => $"MergeOrder{index}")), "订单卡的数量与顺序");
         foreach (int index in pending)
@@ -1478,7 +1480,7 @@ public sealed class OfflineMergeBoardTests
             afterMergeDrops: drops, emitter: rule);
         var pieces = production.Pieces.Values.Select(piece =>
             piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(
-                dropBag: new[] { new PieceBagEntry(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: 600,
+                dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: 600,
                 skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
             piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, 600) }, piece.Emitter) :
             piece).ToArray();

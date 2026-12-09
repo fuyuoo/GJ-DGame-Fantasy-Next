@@ -34,7 +34,7 @@ internal static class CaseFixture
         }).ToArray();
 
     /// <summary>不关心订单的用例共用的最小订单表和日奖励表：第 1 天只有一单，要 1 个棋子 1。</summary>
-    public static MergeOrder[] Orders() => [new(1, [new PieceBagEntry(1, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])];
+    public static MergeOrder[] Orders() => [new(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])];
 
     public static MergeDay[] Days() => [new(1, [], [1])];
 
@@ -67,6 +67,12 @@ internal abstract class CaseScript(MergeRules rules)
     public void Note(string line) => _lines.Add(line);
 
     public void Price() => _lines.Add($"price {MergeGame.BackpackExpandPrice(rules, Game.State)}");
+
+    public void Progress(int orderId)
+    {
+        var progress = MergeGame.OrderProgress(rules, Game.State, orderId);
+        _lines.Add($"progress #{orderId} owned[{string.Join(",", progress.Owned)}] {(progress.Deliverable ? "deliverable" : "short")}");
+    }
 
     public void Project(long time) => _lines.Add($"project {time} {State(Game.Project(time), false)}");
 

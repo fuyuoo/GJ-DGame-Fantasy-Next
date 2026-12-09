@@ -66,7 +66,7 @@ internal static class ConfigurationCases
                 () => MergeRules.FromTables(Board(), Settings(bubbleExpirePieceId: 9),
                     [
                         Piece(1, mergeResultId: 9, drops: [new PieceDrop(8, 1, 0)]), Piece(2),
-                        Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceBagEntry(7, 1)], uses: 1, depletedPieceId: 6),
+                        Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceCount(7, 1)], uses: 1, depletedPieceId: 6),
                         Piece(4, PieceKind.Resource, subType: 5, resourceValue: 1)
                     ],
                     CellStates(halfMaskNext: (CellState)9),
@@ -112,7 +112,7 @@ internal static class ConfigurationCases
                 () => MergeRules.FromTables(Board(), Settings(backpackInitialSlots: 3),
                     [
                         Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, 0), new PieceDrop(0, -1, 0)]), Piece(2),
-                        Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceBagEntry(1, 1), new PieceBagEntry(2, 0)], uses: 1)
+                        Piece(3, PieceKind.Emitter, subType: 1, bag: [new PieceCount(1, 1), new PieceCount(2, 0)], uses: 1)
                     ],
                     CellStates(), Cells(), Expansions(), Orders(), Days())),
             Case("config-negative-slots", ["MissingField TbGameConfig.BackpackInitialSlots"],
@@ -141,7 +141,7 @@ internal static class ConfigurationCases
                 () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(),
                     [
                         new MergeOrder(1, [], []),
-                        new MergeOrder(2, [new PieceBagEntry(1, 0)], [new RewardEntry(RewardType.Gold, 0, 0)])
+                        new MergeOrder(2, [new PieceCount(1, 0)], [new RewardEntry(RewardType.Gold, 0, 0)])
                     ],
                     [new MergeDay(1, [], [1]), new MergeDay(3, [], [])])),
             // 订单需求、订单奖励和日奖励里的棋子要在棋子表，日奖励表引用的订单要在订单表。
@@ -153,13 +153,13 @@ internal static class ConfigurationCases
                     "BadReference TbMergeDayRewardConfig[1].OrderIds[1]=99"
                 ],
                 () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(),
-                    [new MergeOrder(1, [new PieceBagEntry(9, 1)], [new RewardEntry(RewardType.Piece, 8, 1)])],
+                    [new MergeOrder(1, [new PieceCount(9, 1)], [new RewardEntry(RewardType.Piece, 8, 1)])],
                     [new MergeDay(1, [new RewardEntry(RewardType.Piece, 7, 1)], [1, 99])])),
             // 同一天的订单序列里订单 ID 不能重复；不同经营日可以用同一个订单。
             Case("config-order-duplicate",
                 ["Duplicate TbMergeDayRewardConfig[1].OrderIds[2]=1", "Duplicate TbMergeDayRewardConfig[3].OrderIds[1]=2"],
                 () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(),
-                    [.. Orders(), new MergeOrder(2, [new PieceBagEntry(2, 1)], [])],
+                    [.. Orders(), new MergeOrder(2, [new PieceCount(2, 1)], [])],
                     [new MergeDay(1, [], [1, 2, 1]), new MergeDay(2, [], [1, 2]), new MergeDay(3, [], [2, 2])])),
             Case("config-order-row-count",
                 ["InvalidRowCount TbMergeOrderConfig rows=0", "InvalidRowCount TbMergeDayRewardConfig rows=0"],
@@ -180,7 +180,7 @@ internal static class ConfigurationCases
 
     private static MergePiece Piece(int id, PieceKind kind = PieceKind.Product, int subType = 0, int mergeResultId = 0,
         PieceDisposal disposal = PieceDisposal.Delete, int resourceValue = 0, PieceDrop[]? drops = null,
-        PieceBagEntry[]? bag = null, int uses = 0, int depletedPieceId = 0)
+        PieceCount[]? bag = null, int uses = 0, int depletedPieceId = 0)
         => new(id: id, kind: kind, subType: subType, level: 1, chainId: 1, mergeResultId: mergeResultId,
             resourceValue: resourceValue, bubbleReleasePrice: 0, disposal: disposal, sellPrice: 0,
             afterMergeDrops: drops ?? [],

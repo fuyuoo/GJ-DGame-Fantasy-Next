@@ -236,7 +236,7 @@ internal static class DisposalCases
                 resourceValue: kind == PieceKind.Resource ? 3 : 0, bubbleReleasePrice: 0, disposal: disposal,
                 sellPrice: price, afterMergeDrops: [],
                 emitter: kind == PieceKind.Emitter
-                    ? new MergeEmitterRule(dropBag: [new PieceBagEntry(1, 1)], usesPerLayer: 3, layers: 1,
+                    ? new MergeEmitterRule(dropBag: [new PieceCount(1, 1)], usesPerLayer: 3, layers: 1,
                         chargeSeconds: 60, skipChargeFactor: 0, depletedPieceId: 0)
                     : null);
         return MergeRules.FromTables(

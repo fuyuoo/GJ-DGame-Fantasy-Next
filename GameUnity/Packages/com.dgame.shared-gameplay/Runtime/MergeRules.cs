@@ -114,12 +114,13 @@ namespace DGame.SharedGameplay
         }
     }
 
-    public readonly struct PieceBagEntry
+    /// <summary>一种棋子和它的数量：掉落袋的一项，或订单的一个需求项。</summary>
+    public readonly struct PieceCount
     {
         public int PieceId { get; }
         public int Count { get; }
 
-        public PieceBagEntry(int pieceId, int count)
+        public PieceCount(int pieceId, int count)
         {
             PieceId = pieceId;
             Count = count;
@@ -144,7 +145,7 @@ namespace DGame.SharedGameplay
     /// <summary>棋子表一行里只对发射器有效的字段：掉落袋、层数与充能。</summary>
     public sealed class MergeEmitterRule
     {
-        public IReadOnlyList<PieceBagEntry> DropBag { get; }
+        public IReadOnlyList<PieceCount> DropBag { get; }
         public int UsesPerLayer { get; }
         public int Layers { get; }
         public int ChargeSeconds { get; }
@@ -152,7 +153,7 @@ namespace DGame.SharedGameplay
         /// <summary>0 为耗尽后保留。</summary>
         public int DepletedPieceId { get; }
 
-        public MergeEmitterRule(IReadOnlyList<PieceBagEntry> dropBag, int usesPerLayer, int layers, int chargeSeconds,
+        public MergeEmitterRule(IReadOnlyList<PieceCount> dropBag, int usesPerLayer, int layers, int chargeSeconds,
             int skipChargeFactor, int depletedPieceId)
         {
             DropBag = dropBag;
@@ -272,11 +273,10 @@ namespace DGame.SharedGameplay
     public sealed class MergeOrder
     {
         public int Id { get; }
-        /// <summary>需求项的 <see cref="PieceBagEntry.Count"/> 是需要的数量。</summary>
-        public IReadOnlyList<PieceBagEntry> Requirements { get; }
+        public IReadOnlyList<PieceCount> Requirements { get; }
         public IReadOnlyList<RewardEntry> Rewards { get; }
 
-        public MergeOrder(int id, IReadOnlyList<PieceBagEntry> requirements, IReadOnlyList<RewardEntry> rewards)
+        public MergeOrder(int id, IReadOnlyList<PieceCount> requirements, IReadOnlyList<RewardEntry> rewards)
         {
             Id = id;
             Requirements = requirements;
@@ -626,7 +626,7 @@ namespace DGame.SharedGameplay
             WriteList(settings.BubbleReleasePrices);
             WriteList(settings.SkipChargePrices);
             // 非发射器按全 0、空掉落袋写入，指纹与发射器字段成组前相同。
-            var noEmitter = new MergeEmitterRule(dropBag: Array.Empty<PieceBagEntry>(), usesPerLayer: 0, layers: 0,
+            var noEmitter = new MergeEmitterRule(dropBag: Array.Empty<PieceCount>(), usesPerLayer: 0, layers: 0,
                 chargeSeconds: 0, skipChargeFactor: 0, depletedPieceId: 0);
             foreach (var piece in orderedPieces)
             {
