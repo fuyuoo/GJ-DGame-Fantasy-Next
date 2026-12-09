@@ -1,6 +1,6 @@
 ---
 name: fantasy-setup
-description: 新建或接入 Fantasy 项目的完整流程：给 .NET 解决方案加服务器或 .NET 客户端项目，安装 NuGet 包（或源码引用），写入口和初始化程序集，生成 Fantasy.jsonc，搭建协议目录和导出脚本，最后跑通“服务器启动 + 客户端连上”。用户说“用 Fantasy 建一个游戏服务器”“把 Fantasy 接到我的项目里”“从零搭服务器和客户端”“装一下 Fantasy”“项目结构怎么搭”时使用，用户说 Fantasy、fantasy、Fantasy-Next、FantasyNext 都算。Unity 客户端的接入用 fantasy-unity；写具体功能时用 fantasy 和 fantasy-add-message。
+description: 新建或接入 Fantasy 项目的完整流程：给 .NET 解决方案加服务器或 .NET 客户端项目，安装 NuGet 包（或源码引用），写入口和初始化程序集，生成 Fantasy.jsonc，搭建协议目录和导出脚本，最后跑通“服务器启动 + 客户端连上”。用户要从零搭建 Fantasy 服务器或客户端、把 Fantasy 接入已有解决方案、安装 Fantasy，或询问项目结构怎么搭时使用。Unity 客户端的接入用 fantasy-unity；写具体功能时用 fantasy 和 fantasy-add-message。
 ---
 
 # 搭建 Fantasy 项目
