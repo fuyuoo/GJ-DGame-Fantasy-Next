@@ -30,7 +30,7 @@ disable-model-invocation: true
 | 类型 | 阶段 |
 |---|---|
 | 新玩法、规则变化、界面或表现变化 | 想法笔记 → grill → spec → tickets → 发布前评审 |
-| 纯技术、重构或明确调数 | grill → spec → tickets |
+| 纯技术、重构或明确调数 | grill → spec → tickets → 前提核对（发布前评审里“只读脚本能回答的问题已跑出结果”一项） |
 
 新玩法先在 `docs/design/想法/<名>.md` 建想法笔记（frontmatter 含 `status: 草稿` 与空的 `issue`），记下目标、玩家体验和已知约束，再开始 grill。
 

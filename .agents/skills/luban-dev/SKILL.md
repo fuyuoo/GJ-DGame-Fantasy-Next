@@ -86,6 +86,6 @@ MCP 配置默认只启用查询和校验；生产生成沿用 Workflow。工具�
 | 配置文件与目标分组 | [luban-conf.md](references/luban-conf.md) |
 | 引用、范围、路径等校验器 | [validators.md](references/validators.md) |
 | 标记行、复杂结构与填表 | [excel-format.md](references/excel-format.md) |
-| 主生成器参数 | [command-reference.md](references/command-reference.md) |
+| 主生成器参数、`-x` 选项（`code/data.lineEnding` 等） | [command-reference.md](references/command-reference.md) |
 | JSON/XML/YAML/Lua 数据源 | [data-sources.md](references/data-sources.md) |
 | 运行时加载、ConfigMgr、类型映射 | [runtime.md](references/runtime.md) |

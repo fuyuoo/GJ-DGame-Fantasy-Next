@@ -11,7 +11,8 @@ from workflow_lib import checks, domains, luban
 from workflow_lib.core import Context, Run, WorkflowError, approve, project_lock, read_json, redact
 
 
-LUBAN_NEXT_STEP = "用 unity-cli 刷新并编译 Editor，再运行 python .agents/scripts/workflow.py verify --profile code"
+LUBAN_NEXT_STEP = ("在 Unity Editor 依次执行 test_status → script_recompile（含资源刷新）→ script_recompile_status，"
+                   "再运行 python .agents/scripts/workflow.py verify --profile code")
 
 
 def parser():
