@@ -10,7 +10,8 @@ using static CaseFixture;
 /// </summary>
 internal static class DisposalCases
 {
-    public static FixedCase[] Run() => [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip()];
+    public static FixedCase[] Run() =>
+        [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip(), CellAccess(), Placement()];
 
     /// <summary>
     /// 出售按售价加金币，删除不加；两者都只对普通格上处置方式相符的棋子有效：
@@ -204,6 +205,86 @@ internal static class DisposalCases
             "negative undo gold rejected", "truncated rejected");
     }
 
+    /// <summary>
+    /// 激活、处置、入包按格子状态表放行（spec #86 场景 CellAccessFollowsControlledTables）。同一局面先用标准表（与正式表相同），
+    /// 再用受控表 A（半遮罩可激活）点半遮罩上的手动发射器、收取半遮罩上的资源棋子，最后用受控表 B（普通格不可处置、不可入包）出售、入包。
+    /// 标准表：半遮罩上的激活拒绝 CellLocked，普通格上的出售、入包成功；受控表结果相反。
+    /// </summary>
+    private static FixedCase CellAccess()
+    {
+        const string board = "20H 9H 1N 2N 0E 0E";
+        var formal = new Script(Rules(3, board));
+        formal.Open();
+        formal.Do(MergeCommand.TapEmitter(0));
+        formal.Do(MergeCommand.CollectResource(1));
+        formal.Do(MergeCommand.Sell(2));
+        formal.Do(MergeCommand.StoreToBag(3));
+
+        var activate = new Script(Rules(3, board, cellStates: WithRow(
+            new MergeCellStateRule(CellState.HalfMask, false, true, true, false, false, false, true, false, CellState.Normal))));
+        activate.Do(MergeCommand.TapEmitter(0));
+        activate.Do(MergeCommand.CollectResource(1));
+
+        var locked = new Script(Rules(3, board, cellStates: WithRow(
+            new MergeCellStateRule(CellState.Normal, true, true, true, false, false, true, true, true, null))));
+        locked.Do(MergeCommand.Sell(2));
+        locked.Do(MergeCommand.StoreToBag(3));
+        const string opening = " [20H 9H 1N 2N 0E 0E] 100/100/100 bag[]/2 undo[]";
+        return formal.Case("cell-access-follows-tables", [activate, locked],
+            "open" + opening,
+            "CellLocked" + opening, "CellLocked" + opening,
+            "None [20H 9H 0E 2N 0E 0E] 100/105/100 bag[]/2 undo[1@2 5] Sell 1 from 2; Res Gold+5 from 2",
+            "None [20H 9H 0E 0E 0E 0E] 100/105/100 bag[2]/2 undo[1@2 5] Store 2 3>bag0",
+            "None [20H 9H 1N 2N 1N 0E] 99/100/100 bag[]/2 undo[] Res Stamina-1 from 0; Spawn 1 0>4",
+            "None [20H 0E 1N 2N 1N 0E] 99/103/100 bag[]/2 undo[] Collect 9 from 1; Res Gold+3 from 1",
+            "CellLocked" + opening, "CellLocked" + opening);
+    }
+
+    /// <summary>
+    /// 新棋子只落空格（spec #86 场景 PlacementOnlyLandsOnEmptyCells）。3×3 棋盘：
+    /// GM 生成到第一个空格取行优先（格 2，按列会是格 3）；发射器产出落最近空格，同距离先比 X 再比 Y（先格 3、再格 7）。
+    /// 取出到第一个空格落格 0 后撤销原格被占（CellOccupied）；取出到气泡、半遮罩、发射器格拒绝 CellOccupied，
+    /// GM 生成到这些格拒绝 GmInvalid；领取临时奖励仓落行优先第一个空格。
+    /// </summary>
+    private static FixedCase Placement()
+    {
+        var script = new Script(Rules(3, "1N 2N 0E 0E 20N 0E 1B 0E 1H"));
+        script.Open();
+        script.Do(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, 3, 0), gm: true);
+        script.Do(MergeCommand.TapEmitter(4));
+        script.Do(MergeCommand.TapEmitter(4));
+        script.Do(MergeCommand.Sell(0));
+        script.Do(MergeCommand.StoreToBag(1));
+        script.Do(MergeCommand.TakeFromBag(0));
+        script.Do(MergeCommand.Undo());
+        script.Do(MergeCommand.StoreToBag(2));
+        foreach (int cell in new[] { 6, 8, 4 })
+            script.Do(MergeCommand.TakeFromBag(0, cell));
+        foreach (int cell in new[] { 6, 8, 4 })
+            script.Do(MergeCommand.GmPutPiece(cell, 3, 0), gm: true);
+        script.Do(MergeCommand.GmStoreReward(4), gm: true);
+        script.Do(MergeCommand.ClaimReward(4));
+        const string occupied = " [2N 0E 0E 1N 20N 0E 1B 1N 1H] 98/105/100 bag[3]/2 undo[1@0 5]";
+        return script.Case("placement-only-empty-cells",
+            "open [1N 2N 0E 0E 20N 0E 1B 0E 1H] 100/100/100 bag[]/2 undo[]",
+            "None [1N 2N 3N 0E 20N 0E 1B 0E 1H] 100/100/100 bag[]/2 undo[] Spawn 3 -1>2",
+            "None [1N 2N 3N 1N 20N 0E 1B 0E 1H] 99/100/100 bag[]/2 undo[] Res Stamina-1 from 4; Spawn 1 4>3",
+            "None [1N 2N 3N 1N 20N 0E 1B 1N 1H] 98/100/100 bag[]/2 undo[] Res Stamina-1 from 4; Spawn 1 4>7",
+            "None [0E 2N 3N 1N 20N 0E 1B 1N 1H] 98/105/100 bag[]/2 undo[1@0 5] Sell 1 from 0; Res Gold+5 from 0",
+            "None [0E 0E 3N 1N 20N 0E 1B 1N 1H] 98/105/100 bag[2]/2 undo[1@0 5] Store 2 1>bag0",
+            "None [2N 0E 3N 1N 20N 0E 1B 1N 1H] 98/105/100 bag[]/2 undo[1@0 5] Take 2 bag0>0",
+            "CellOccupied [2N 0E 3N 1N 20N 0E 1B 1N 1H] 98/105/100 bag[]/2 undo[1@0 5]",
+            "None" + occupied + " Store 3 2>bag0",
+            "CellOccupied" + occupied, "CellOccupied" + occupied, "CellOccupied" + occupied,
+            "GmInvalid" + occupied, "GmInvalid" + occupied, "GmInvalid" + occupied,
+            "None" + occupied + " Depot 4 x1 from -1",
+            "None [2N 4N 0E 1N 20N 0E 1B 1N 1H] 98/105/100 bag[3]/2 undo[1@0 5] Claim 4>1");
+    }
+
+    /// <summary>标准格子状态表换掉一行。</summary>
+    private static MergeCellStateRule[] WithRow(MergeCellStateRule row) =>
+        [.. CellStates().Select(rule => rule.State == row.State ? row : rule)];
+
     /// <summary>状态行：棋盘、资源、背包和撤销记录。</summary>
     private sealed class Script(MergeRules rules) : CaseScript(rules)
     {
@@ -217,7 +298,8 @@ internal static class DisposalCases
         }
     }
 
-    private static MergeRules Rules(int width, string cells, int diamond = 100, int bagInitial = 2)
+    private static MergeRules Rules(int width, string cells, int diamond = 100, int bagInitial = 2,
+        MergeCellStateRule[]? cellStates = null)
     {
         var initial = InitialCells(width, cells);
         MergePiece Piece(int id, PieceKind kind, int chain, int level, int result, PieceDisposal disposal,
@@ -245,7 +327,7 @@ internal static class DisposalCases
                 Piece(9, PieceKind.Resource, 4, 1, 0, PieceDisposal.None),
                 Piece(20, PieceKind.Emitter, 5, 1, 0, PieceDisposal.None)
             ],
-            CellStates = CellStates(),
+            CellStates = cellStates ?? CellStates(),
             InitialCells = initial,
             BackpackExpansions = [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)],
             Orders = Orders(),

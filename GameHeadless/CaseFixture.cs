@@ -150,6 +150,9 @@ internal abstract class CaseScript(MergeRules rules)
     public FixedCase Case(string name, CaseScript next, params string[] expected) =>
         new(name, expected, _lines.Concat(next._lines).ToArray());
 
+    public FixedCase Case(string name, CaseScript[] next, params string[] expected) =>
+        new(name, expected, _lines.Concat(next.SelectMany(script => script._lines)).ToArray());
+
     /// <param name="full">指令执行后的完整状态为 true；按时间投影的只读结果为 false。</param>
     protected abstract string State(IMergeQuery state, bool full);
 }

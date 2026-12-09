@@ -71,7 +71,7 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r7";
+        public const string RuleVersion = "r8";
         public const string CommandVersion = "p6";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
@@ -328,12 +328,9 @@ namespace DGame.SharedGameplay
             if (state.Pieces[source] == 0)
                 return MergeRejection.EmptySource;
 
-            // 每种格子状态允许的操作读格子状态表。
-            var from = Rules.CellStates[state.States[source]];
-            var to = Rules.CellStates[state.States[target]];
-            if (!from.CanDrag || !from.CanMove)
+            if (!Allows(state, source, CellAction.Drag) || !Allows(state, source, CellAction.Move))
                 return MergeRejection.SourceLocked;
-            if (!to.CanTarget)
+            if (!Allows(state, target, CellAction.Target))
                 return MergeRejection.TargetLocked;
 
             // 判定顺序：移动 → 合成 → 交换。气泡计时和发射器状态跟着棋子走。
@@ -348,30 +345,34 @@ namespace DGame.SharedGameplay
 
             var piece = Rules.Pieces[moving];
             var other = Rules.Pieces[resting];
-            if (from.CanMerge && to.CanMerge && piece.MergeResultId != 0 && piece.ChainId == other.ChainId &&
-                piece.Level == other.Level)
+            bool targetMerges = Allows(state, target, CellAction.Merge);
+            if (Allows(state, source, CellAction.Merge) && targetMerges && piece.MergeResultId != 0 &&
+                piece.ChainId == other.ChainId && piece.Level == other.Level)
             {
-                Merge(state, source, target, piece.MergeResultId, to, events);
+                Merge(state, source, target, piece.MergeResultId, events);
                 DropAfterMerge(state, target, Rules.Pieces[piece.MergeResultId], events, ref random);
                 return MergeRejection.None;
             }
 
-            if (!to.CanMove)
-                return to.CanMerge ? MergeRejection.CannotMerge : MergeRejection.TargetLocked;
+            if (!Allows(state, target, CellAction.Move))
+                return targetMerges ? MergeRejection.CannotMerge : MergeRejection.TargetLocked;
 
             state.Swap(source, target);
             events.Add(new MergeEvent(MergeEventKind.PiecesSwapped, source, target, moving, resting));
             return MergeRejection.None;
         }
 
-        private void Merge(MergeState state, int source, int target, int result, MergeCellStateRule targetRule,
-            List<MergeEvent> events)
+        /// <summary>该格当前的格子状态是否允许这个动作，见 <see cref="MergeCellAccess"/>。</summary>
+        private bool Allows(MergeState state, int cell, CellAction action) =>
+            MergeCellAccess.Allows(Rules, state.States[cell], action);
+
+        private void Merge(MergeState state, int source, int target, int result, List<MergeEvent> events)
         {
             state.Put(source, 0, CellState.Empty);
             state.Put(target, result, state.States[target]);
             events.Add(new MergeEvent(MergeEventKind.PiecesMerged, source, target, result, 0));
             // 半遮罩格被同 ID 棋子合成后转为普通格。
-            if (targetRule.NextState is CellState revealed)
+            if (Rules.CellStates[state.States[target]].NextState is CellState revealed)
                 ChangeState(state, target, revealed, target, events);
 
             // 目标格四邻按上、左、右、下的固定顺序解开普通遮罩和奖励遮罩。
@@ -443,7 +444,7 @@ namespace DGame.SharedGameplay
                 if (drop.PieceId == 0)
                     return;
 
-                int cell = NearestEmpty(state, target);
+                int cell = MergeCellAccess.NearestEmpty(state, target);
                 if (cell < 0)
                 {
                     state.RewardDepot.Add(drop.PieceId);
@@ -460,37 +461,13 @@ namespace DGame.SharedGameplay
             }
         }
 
-        /// <summary>离 <paramref name="origin"/> 曼哈顿距离最近的空格，同距离先比 X 再比 Y；没有空格返回 -1。</summary>
-        private static int NearestEmpty(MergeState state, int origin)
-        {
-            int originX = origin % state.Width;
-            int originY = origin / state.Width;
-            int best = -1;
-            int bestDistance = int.MaxValue;
-            // 按 X、再按 Y 从小到大扫描，只在距离更近时替换，同距离保留先扫到的。
-            for (int x = 0; x < state.Width; x++)
-            {
-                for (int y = 0; y < state.Height; y++)
-                {
-                    int cell = y * state.Width + x;
-                    int distance = Math.Abs(x - originX) + Math.Abs(y - originY);
-                    if (state.States[cell] == CellState.Empty && distance < bestDistance)
-                    {
-                        best = cell;
-                        bestDistance = distance;
-                    }
-                }
-            }
-            return best;
-        }
-
-        /// <summary>点击发射器、收取资源只对普通格上的棋子有效。</summary>
-        private MergeRejection FindPiece(MergeState state, int cell, out MergePiece piece)
+        /// <summary>取格上的棋子做 <paramref name="action"/>：格子状态不允许或格上没有棋子时拒绝为 <see cref="MergeRejection.CellLocked"/>。</summary>
+        private MergeRejection FindPiece(MergeState state, int cell, CellAction action, out MergePiece piece)
         {
             piece = null;
             if ((uint)cell >= (uint)state.Pieces.Length)
                 return MergeRejection.CellOutOfBounds;
-            if (state.States[cell] != CellState.Normal || !Rules.CellStates[CellState.Normal].CanActivate)
+            if (state.Pieces[cell] == 0 || !Allows(state, cell, action))
                 return MergeRejection.CellLocked;
 
             piece = Rules.Pieces[state.Pieces[cell]];
@@ -499,7 +476,7 @@ namespace DGame.SharedGameplay
 
         private MergeRejection FindManualEmitter(MergeState state, int cell, out MergePiece piece)
         {
-            var rejection = FindPiece(state, cell, out piece);
+            var rejection = FindPiece(state, cell, CellAction.Activate, out piece);
             if (rejection != MergeRejection.None)
                 return rejection;
             return piece.Emitter?.Mode == EmitMode.Manual
@@ -519,7 +496,7 @@ namespace DGame.SharedGameplay
             int layer = emitter == null ? 0 : Array.FindIndex(emitter.Uses, uses => uses > 0);
             if (layer < 0)
                 return MergeRejection.EmitterCharging;
-            int target = NearestEmpty(state, cell);
+            int target = MergeCellAccess.NearestEmpty(state, cell);
             if (target < 0)
                 return MergeRejection.BoardFull;
             int cost = Rules.Settings.EmitterStaminaCost;
@@ -682,7 +659,7 @@ namespace DGame.SharedGameplay
 
         private MergeRejection CollectResource(MergeState state, int cell, List<MergeEvent> events)
         {
-            var rejection = FindPiece(state, cell, out var piece);
+            var rejection = FindPiece(state, cell, CellAction.Activate, out var piece);
             if (rejection != MergeRejection.None)
                 return rejection;
             if (piece.Kind != PieceKind.Resource)
@@ -699,7 +676,7 @@ namespace DGame.SharedGameplay
             int stored = state.RewardDepot.LastIndexOf(pieceId);
             if (stored < 0)
                 return MergeRejection.NotInDepot;
-            int target = Array.IndexOf(state.States, CellState.Empty);
+            int target = MergeCellAccess.FirstEmpty(state);
             if (target < 0)
                 return MergeRejection.BoardFull;
 
@@ -709,10 +686,10 @@ namespace DGame.SharedGameplay
             return MergeRejection.None;
         }
 
-        /// <summary>出售或删除普通格上的棋子，记下撤销信息并覆盖上一条。</summary>
+        /// <summary>出售或删除格子状态允许处置的棋子，记下撤销信息并覆盖上一条。</summary>
         private MergeRejection DisposePiece(MergeState state, int cell, PieceDisposal disposal, List<MergeEvent> events)
         {
-            var rejection = FindPiece(state, cell, out var piece);
+            var rejection = FindPiece(state, cell, CellAction.Dispose, out var piece);
             if (rejection != MergeRejection.None)
                 return rejection;
             if (piece.Disposal != disposal)
@@ -749,7 +726,7 @@ namespace DGame.SharedGameplay
 
         private MergeRejection StoreToBag(MergeState state, int cell, List<MergeEvent> events)
         {
-            var rejection = FindPiece(state, cell, out var piece);
+            var rejection = FindPiece(state, cell, CellAction.Store, out var piece);
             if (rejection != MergeRejection.None)
                 return rejection;
             // 背包只记棋子 ID，放不下发射器的次数和充能状态。
@@ -770,7 +747,7 @@ namespace DGame.SharedGameplay
                 return MergeRejection.NotInBag;
             if (target == MergeCommand.FirstEmptyCell)
             {
-                target = Array.IndexOf(state.States, CellState.Empty);
+                target = MergeCellAccess.FirstEmpty(state);
                 if (target < 0)
                     return MergeRejection.BoardFull;
             }
@@ -816,7 +793,7 @@ namespace DGame.SharedGameplay
         {
             if (cell == MergeCommand.FirstEmptyCell)
             {
-                cell = Array.IndexOf(state.States, CellState.Empty);
+                cell = MergeCellAccess.FirstEmpty(state);
                 if (cell < 0)
                     return MergeRejection.BoardFull;
             }
@@ -879,7 +856,7 @@ namespace DGame.SharedGameplay
                     for (int y = 0; y < state.Height && left > 0; y++)
                     {
                         int cell = y * state.Width + x;
-                        if (state.Pieces[cell] != need.PieceId || !Rules.CellStates[state.States[cell]].CanSubmitOrder)
+                        if (state.Pieces[cell] != need.PieceId || !Allows(state, cell, CellAction.SubmitOrder))
                             continue;
                         state.Put(cell, 0, CellState.Empty);
                         events.Add(new MergeEvent(MergeEventKind.PieceDelivered, cell, orderId, need.PieceId, 0));
@@ -925,7 +902,8 @@ namespace DGame.SharedGameplay
                 int pieceId = needs[i].PieceId;
                 for (int cell = 0; cell < state.Cells.Count; cell++)
                 {
-                    if (state.Cells[cell] == pieceId && rules.CellStates[state.States[cell]].CanSubmitOrder)
+                    if (state.Cells[cell] == pieceId &&
+                        MergeCellAccess.Allows(rules, state.States[cell], CellAction.SubmitOrder))
                         owned[i]++;
                 }
                 for (int slot = 0; slot < state.Backpack.Count; slot++)
