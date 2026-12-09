@@ -43,8 +43,8 @@ namespace GameLogic
 
         public MergeRules Rules { get; } = MergeBoardTables.Rules;
         public EMergeSessionStatus Status { get; private set; }
-        public bool HasPending => m_pending.Count > 0;
         public int PendingCount => m_pending.Count;
+        private bool HasPending => m_pending.Count > 0;
         public bool? NeedsReplay { get; private set; } = false;
         public string Notice => null;
         public bool CanSubmit => !m_disposed && m_prediction != null && !m_discardPending &&
