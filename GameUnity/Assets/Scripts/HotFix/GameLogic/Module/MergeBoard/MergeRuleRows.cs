@@ -39,7 +39,9 @@ namespace GameLogic
             disposal: (PieceDisposal)row.Disposal,
             sellPrice: row.SellPrice,
             afterMergeDrops: row.AfterMergeDrops.ConvertAll(drop => new PieceDrop(drop.PieceId, drop.Weight, drop.BubbleSeconds)),
-            emitter: (PieceKind)row.Kind == PieceKind.Emitter
+            // 非发射器行误填了发射器字段时也带上，交给共享核心照常校验并计入配置版本。
+            emitter: (PieceKind)row.Kind == PieceKind.Emitter || row.DropBag.Count > 0 || row.UsesPerLayer != 0 ||
+                     row.Layers != 0 || row.ChargeSeconds != 0 || row.SkipChargeFactor != 0 || row.DepletedPieceId != 0
                 ? new MergeEmitterRule(
                     dropBag: row.DropBag.ConvertAll(entry => new PieceBagEntry(entry.PieceId, entry.Count)),
                     usesPerLayer: row.UsesPerLayer,

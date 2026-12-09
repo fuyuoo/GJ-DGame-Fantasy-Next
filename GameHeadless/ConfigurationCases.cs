@@ -1,4 +1,5 @@
 using DGame.SharedGameplay;
+using GameLogic;
 using GameProto;
 using Hotfix;
 using Luban;
@@ -69,6 +70,23 @@ internal static class ConfigurationCases
                         Cell(4, 1, 1, 2, CellState.RewardMask, rewards: [new RewardEntry(RewardType.Piece, 5, 1)])
                     ],
                     Expansions())),
+            // 非发射器行误填的发射器字段经行级转换后仍要校验，不能被丢弃。
+            Case("config-stray-emitter-fields",
+                [
+                    "BadReference TbMergePieceConfig[3].DepletedPieceId=6",
+                    "BadReference TbMergePieceConfig[3].DropBag[0]=7"
+                ],
+                () => MergeRules.FromTables(Board(), Settings(),
+                    [
+                        .. Pieces(),
+                        MergeRuleRows.Piece(new MergePieceConfig
+                        {
+                            Id = 3, Kind = MergePieceKind.Product, Level = 1, ChainId = 1, Disposal = MergeDisposal.Delete,
+                            AfterMergeDrops = [], DropBag = [new MergeBagEntry { PieceId = 7, Count = 1 }],
+                            DepletedPieceId = 6
+                        })
+                    ],
+                    CellStates(), Cells(), Expansions())),
             // 格子状态表 7 种状态都要有行；气泡行的下一状态必填（释放、戳破、到期后变成它）。
             Case("config-cell-states",
                 [
