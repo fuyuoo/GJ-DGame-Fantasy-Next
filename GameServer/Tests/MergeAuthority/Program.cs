@@ -62,7 +62,10 @@ Client.Run(async () =>
         long last = saved.Input.Operations[^1].Sequence;
         Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
             $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包、撤销记录、经营日和订单）、摘要和确认序号 {last}");
-        await ReceiptWindow(gate, reloaded, saved, last);
+        Require(saved.Steps[^1].State.RewardDepot.Length > 0,
+            "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
+        await GmRejected(gate, reloaded, saved, last);
+        await ReceiptWindow(gate, reloaded, saved, last + 2);
         return;
     }
 
@@ -247,6 +250,24 @@ Client.Run(async () =>
             "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态和摘要与首次确认相同");
 });
 
+// 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，
+// 被拒绝只因运行模式：照常确认序号，没有事件，状态字节不变。
+async FTask GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
+{
+    var end = saved.Steps[^1].State;
+    int piece = end.RewardDepot[0];
+    using var rejected = await SubmitBatch(gate, version, reloaded.Branch,
+        new Operation(last + 1, end.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
+        new Operation(last + 2, end.LogicalTime, MergeCommandType.GmStoreReward, piece, 0));
+    Require(rejected.Status == MergePlayStatus.Success && rejected.Sequence == last + 2 &&
+        rejected.ExpectedSequence == last + 3 &&
+        rejected.Rejections.SequenceEqual([(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed]) &&
+        rejected.Events.Count == 0 && rejected.Snapshot is { } snapshot && snapshot.ConfirmedSequence == last + 2 &&
+        snapshot.State.AsSpan().SequenceEqual(reloaded.Snapshot.State),
+        $"GM-非开发模式拒绝：Release 下 GmPutPiece 与 GmStoreReward 一批提交，序号 {last + 2} 确认，" +
+        "两条均为 GmNotAllowed、零事件，快照字节与提交前相同");
+}
+
 // 回执窗口：服务端只保留最近 MaxCommandsPerBatch 条确认。连续确认窗口加一条指令，
 // 窗口最早的序号是领取临时奖励仓棋子（被接受、有事件、改变状态），其余是被拒绝、零事件的领取日奖励，
 // 取错回执下标时拒绝码或事件对不上。再重发恰好早一个序号，应已滑出窗口。
@@ -254,7 +275,6 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
 {
     const int window = MergeGame.MaxCommandsPerBatch;
     var end = saved.Steps[^1].State;
-    Require(end.RewardDepot.Length > 0, "预设场景结束时临时奖励仓有棋子，可供回执窗口用例领取");
     string branch = reloaded.Branch;
     Operation Filler(long sequence) => new(sequence, end.LogicalTime, MergeCommandType.ClaimDayReward, 0, 0);
     var claim = new Operation(last + 2, end.LogicalTime, MergeCommandType.ClaimReward, end.RewardDepot[0], 0);

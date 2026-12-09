@@ -50,7 +50,7 @@ function Get-LoopbackPort([switch] $Udp) {
 $mongoPort = Get-LoopbackPort
 $authPort = 0
 $gatePort = 0
-$processCount = 0
+$processIds = [System.Collections.Generic.List[int]]::new()
 $config = Get-Content -LiteralPath (Join-Path (Split-Path $mainPath) 'Fantasy.jsonc') -Raw |
     ConvertFrom-Json -AsHashtable
 foreach ($world in $config.worlds) {
@@ -63,7 +63,7 @@ foreach ($machine in $config.machines) {
     $machine.outerBindIP = '127.0.0.1'
     $machine.innerBindIP = '127.0.0.1'
     foreach ($process in $machine.processes) {
-        $processCount++
+        $processIds.Add($process.id)
         foreach ($scene in $process.scenes) {
             $scene.innerPort = Get-LoopbackPort
             if ($scene.Contains('outer')) {
@@ -107,33 +107,53 @@ try {
     } until ($mongoReady -or [DateTime]::UtcNow -ge $deadline)
     if (!$mongoReady) { throw 'MongoDB 启动超时' }
 
+    # 演练阶段（含 -Exercise 回调）用 Develop，一个系统进程启动配置里的全部进程；
+    # 重启阶段按正式部署方式用 Release，每个进程 id 各一个系统进程，GM 指令应被拒绝。
     $phases = if ($Exercise) { @('exercise') } else { @('exercise', 'reload') }
     foreach ($phase in $phases) {
-        $serverOut = Join-Path $runDir "server-$phase.out.log"
-        $serverErr = Join-Path $runDir "server-$phase.err.log"
-        $serverArgs = @(('"{0}"' -f $mainPath), '-m', 'Develop', '-c', ('"{0}"' -f $configPath))
-        $start = @{
-            FilePath = $dotnetPath
-            ArgumentList = $serverArgs
-            WorkingDirectory = $mainProject
-            RedirectStandardOutput = $serverOut
-            RedirectStandardError = $serverErr
-            WindowStyle = 'Hidden'
-            PassThru = $true
-        }
-        $server = Start-Process @start
+        $mode = if ($phase -eq 'reload') { 'Release' } else { 'Develop' }
+        # Develop 不传 -p，用 0 占位（配置里的进程 id 都不为 0）。
+        $targets = if ($mode -eq 'Release') { $processIds } else { 0 }
+        # Develop 的唯一日志里要有全部进程的 Startup Complete，Release 每个日志一条。
+        $expected = if ($mode -eq 'Release') { 1 } else { $processIds.Count }
+        $servers = [System.Collections.Generic.List[object]]::new()
         try {
-            $deadline = [DateTime]::UtcNow.AddSeconds(25)
-            do {
-                $server.Refresh()
-                if ($server.HasExited) { throw "Fantasy 已退出 ($($server.ExitCode))" }
-                Start-Sleep -Milliseconds 200
-                $completed = @(Select-String -LiteralPath $serverOut -Pattern 'Startup Complete')
-            } until ($completed.Count -ge $processCount -or [DateTime]::UtcNow -ge $deadline)
-            if ($completed.Count -lt $processCount) {
-                throw "Fantasy 部分进程未启动 ($($completed.Count)/$processCount)"
+            foreach ($id in $targets) {
+                $log = Join-Path $runDir $(if ($id -eq 0) { "server-$phase" } else { "server-$phase-$id" })
+                $serverArgs = @(('"{0}"' -f $mainPath), '-m', $mode, '-c', ('"{0}"' -f $configPath))
+                if ($id -ne 0) { $serverArgs += @('-p', $id) }
+                $start = @{
+                    FilePath = $dotnetPath
+                    ArgumentList = $serverArgs
+                    WorkingDirectory = $mainProject
+                    RedirectStandardOutput = "$log.out.log"
+                    RedirectStandardError = "$log.err.log"
+                    WindowStyle = 'Hidden'
+                    PassThru = $true
+                }
+                $servers.Add([pscustomobject]@{
+                    Name = if ($id -eq 0) { "$mode 进程" } else { "$mode 进程 $id" }
+                    Process = Start-Process @start
+                    Log = $log
+                })
             }
-            "PASS Fantasy Develop 已启动 ($($completed.Count)/$processCount 进程)"
+
+            $deadline = [DateTime]::UtcNow.AddSeconds(40)
+            do {
+                Start-Sleep -Milliseconds 200
+                foreach ($server in $servers) {
+                    if ($server.Process.HasExited) {
+                        throw "Fantasy $($server.Name) 提前退出 ($($server.Process.ExitCode))，日志 $($server.Log).out.log / .err.log"
+                    }
+                }
+                $pending = @($servers | Where-Object {
+                    @(Select-String -LiteralPath "$($_.Log).out.log" -Pattern 'Startup Complete').Count -lt $expected
+                })
+            } until ($pending.Count -eq 0 -or [DateTime]::UtcNow -ge $deadline)
+            if ($pending.Count -gt 0) {
+                throw "Fantasy 40 秒内未全部启动：$(($pending | ForEach-Object Name) -join '、')，日志在 $runDir"
+            }
+            "PASS Fantasy $mode 已启动 ($($processIds.Count) 个进程，$($servers.Count) 个系统进程)"
 
             if ($Exercise) {
                 & $Exercise $authPort $gatePort
@@ -143,8 +163,10 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "KCP 验收失败 ($LASTEXITCODE)" }
             }
         } finally {
-            if (!$server.HasExited) { Stop-Process -InputObject $server }
-            $server.WaitForExit()
+            foreach ($server in $servers) {
+                if (!$server.Process.HasExited) { Stop-Process -InputObject $server.Process }
+                $server.Process.WaitForExit()
+            }
         }
     }
 } finally {
