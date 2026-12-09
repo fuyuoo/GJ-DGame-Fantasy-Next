@@ -6,6 +6,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# 统一为 UTF-8：脚本自身输出按它编码，dotnet 子进程继承控制台代码页也输出 UTF-8，重定向到文件时不再混入 GBK。
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $mongoPath = (Resolve-Path -LiteralPath $MongoExe).Path
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
