@@ -6,6 +6,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Unity CLI 输出 UTF-8；GBK 控制台下中文用例名会让 ConvertFrom-Json 解析失败。
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).ProviderPath
 $project = (Resolve-Path -LiteralPath $ProjectPath).ProviderPath

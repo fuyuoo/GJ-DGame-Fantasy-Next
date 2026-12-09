@@ -138,6 +138,13 @@ class WorkflowCoreTests(unittest.TestCase):
             run.execute([sys.executable, "-c", "import time; time.sleep(0.2)"], timeout=0.01)
         self.assertEqual(raised.exception.status, "blocked")
 
+    def test_child_process_does_not_inherit_exe_path_guard(self):
+        run = Run(Context(self.project()), "env-test")
+        probe = "import os; print(sorted(key.upper() for key in os.environ if 'EXEPATH' in key.upper()))"
+        result = run.execute([sys.executable, "-c", probe],
+                             env={"SYSTEMROOT": "C:\\Windows", "NoDefaultCurrentDirectoryInExePath": "1"})
+        self.assertEqual(result.stdout.strip(), "[]")
+
     def test_luban_isolation_requires_project_tool(self):
         run = Run(Context(self.project()), "luban-test")
         with self.assertRaises(WorkflowError) as raised:

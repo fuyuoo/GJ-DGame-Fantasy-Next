@@ -22,6 +22,8 @@ disable-model-invocation: true
 - 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket；证据评论里的「另行处理」逐条转成 issue（标 `needs-triage`，正文写来源票）或注明不处理的原因。
 - 其余票全部关闭后、派整局验收票前，在主对话做 Standards / Spec 双轴评审（`.agents/skills/mattpocock/code-review/SKILL.md`，固定点 `main`），问题要么修复要么记录在 spec：几行就能改完的由主对话直接改，改动更大的交一个实现子代理。
 
+子代理因额度用尽等原因中断时，先用 `git status` 和票下评论确认进度，额度恢复后续派同一个子代理，不另派新的。
+
 有票 blocked 时停下，向用户报告原因和已完成范围，不进入后续步骤。
 
 完成条件：双轴评审已完成，问题已修复或记录在 spec；spec 下全部 tickets（含整局验收票）已按证据关闭，spec 全部必需验收已通过。

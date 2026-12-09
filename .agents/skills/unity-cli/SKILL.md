@@ -7,7 +7,7 @@ description: 使用本项目 Unity CLI 查询和验证 Editor/Development Player
 
 ## 执行入口
 
-Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <name>` 调用。MCP 工具已暴露时直接使用其描述与参数，先以 `editor_status.projectPath` 核对当前工程。任务需要 CLI 且项目副本缺失时，先按 [unity-cli 操作规程](references/operations.md#安装与验收) 准备 `GameUnity/Tools/unity.exe`，再继续调用。未暴露对应工具时，直接 CLI 固定 `--project-path <GameUnity 绝对路径>`；Player 使用明确的 `--runtime-path`。
+Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <name>` 调用。MCP 工具已暴露时直接使用其描述与参数，不改用 Bash 调 CLI；等待用状态查询，不用 `sleep`；读 console 时带 `level` 和 `tail`。先以 `editor_status.projectPath` 核对当前工程。任务需要 CLI 且项目副本缺失时，先按 [unity-cli 操作规程](references/operations.md#安装与验收) 准备 `GameUnity/Tools/unity.exe`，再继续调用。未暴露对应工具时，直接 CLI 固定 `--project-path <GameUnity 绝对路径>`；Player 使用明确的 `--runtime-path`。
 
 直接 CLI 使用 `GameUnity/Tools/unity.exe`，缺失时按 [版本配置](../../scripts/tool-versions.json) 准备项目副本。Pipeline 使用分组命令，例如 `unity command --project-path <绝对路径> editor status`；完整能力目录用 `pipeline list_commands --detail full`。CLI 不是 Unity Editor 的同名程序。
 
