@@ -229,6 +229,80 @@ class WorkflowCoreTests(unittest.TestCase):
         self.assertNotIn("Clean.cs", message)
         self.assertNotIn("Dirty.cs:2:", message)
 
+    def redline_project(self, runtime_code="class Clean { }\n"):
+        context = Context(self.project())
+        runtime = context.project / "Packages/com.dgame.shared-gameplay/Runtime"
+        runtime.mkdir(parents=True)
+        (runtime / "Core.cs").write_text(runtime_code, encoding="utf-8")
+        tests = context.project / "Assets/Tests/PlayMode"
+        tests.mkdir(parents=True)
+        (tests / "Board.PlayModeTests.asmdef").write_text(
+            '{ "name": "Board.PlayModeTests", "optionalUnityReferences": ["TestAssemblies"] }', encoding="utf-8")
+        return context, runtime, tests
+
+    def redline_report(self, context):
+        with self.assertRaises(WorkflowError) as raised:
+            checks.shared_gameplay_redlines(context)
+        return str(raised.exception)
+
+    def test_redline_test_reflection_flags_non_public_get_field_on_one_line(self):
+        context, _, tests = self.redline_project()
+        (tests / "BoardTests.cs").write_text(
+            "class BoardTests {\n"
+            '    static FieldInfo s = typeof(A).GetField("s_x", BindingFlags.Static | BindingFlags.NonPublic);\n'
+            '    static MethodInfo m = typeof(A).GetMethod("Run", BindingFlags.Static | BindingFlags.NonPublic);\n'
+            '    static FieldInfo p = typeof(A).GetField("Value", BindingFlags.Public | BindingFlags.Instance);\n'
+            "    // GetField(name, BindingFlags.NonPublic) 只在注释里\n"
+            '    const string Note = "GetField BindingFlags.NonPublic";\n'
+            "}\n", encoding="utf-8")
+        message = self.redline_report(context)
+        self.assertIn("GameUnity/Assets/Tests/PlayMode/BoardTests.cs:2: test reflection reads non-public field", message)
+        for line in (3, 4, 5, 6):
+            self.assertNotIn(f"BoardTests.cs:{line}:", message)
+
+    def test_redline_rules_fallback_flags_literal_or_enum_constant(self):
+        context, _, _ = self.redline_project(
+            "class Core {\n"
+            "    int A() => Rules.MaxEnergy ?? 100;\n"
+            "    CellState B(int i) => Rules.CellStates[i].NextState ?? CellState.DayMask;\n"
+            "    CellState C(CellState masked) => Rules.CellStates[masked].NextState ?? masked;\n"
+            "    int D(int? cap) => cap ?? 100;\n"
+            "    CellState E(Config c) => c.States[0].Next ?? CellState.Locked;\n"
+            "    bool F() => Rules.Enabled?.Value ?? true;\n"
+            '    string G() => Rules.Title ?? "无";\n'
+            "}\n")
+        message = self.redline_report(context)
+        for line in (2, 3, 7, 8):
+            self.assertIn(f"GameUnity/Packages/com.dgame.shared-gameplay/Runtime/Core.cs:{line}: "
+                          "rules hardcoded fallback", message)
+        for line in (4, 5, 6):
+            self.assertNotIn(f"Core.cs:{line}:", message)
+
+    def test_redline_waiver_needs_reason_and_covers_only_the_new_patterns(self):
+        context, runtime, tests = self.redline_project(
+            "class Core {\n"
+            "    int A() => Rules.Cap ?? 100; // redline-ok: 空表示不限\n"
+            "    int B() => Rules.Cap ?? 100; // redline-ok:\n"
+            "    int C() => Rules.Cap ?? 100; // redline-ok:   \n"
+            "    float D; // redline-ok: 只做显示\n"
+            "    long E() => System.DateTime.UtcNow.Ticks; // redline-ok: 日志\n"
+            "    int F() => new System.Random().Next(); // redline-ok: 测试\n"
+            "    object G() => UnityEngine.Time.frameCount; // redline-ok: 调试\n"
+            "}\n")
+        (tests / "BoardTests.cs").write_text(
+            "class BoardTests {\n"
+            '    static FieldInfo a = typeof(A).GetField("s_x", BindingFlags.Static | BindingFlags.NonPublic); '
+            "// redline-ok: 注入替身\n"
+            '    static FieldInfo b = typeof(A).GetField("s_x", BindingFlags.Static | BindingFlags.NonPublic); '
+            "// redline-ok:\n"
+            "}\n", encoding="utf-8")
+        message = self.redline_report(context)
+        self.assertNotIn("Core.cs:2:", message)
+        self.assertNotIn("BoardTests.cs:2:", message)
+        for line in range(3, 9):
+            self.assertIn(f"Core.cs:{line}:", message)
+        self.assertIn("BoardTests.cs:3:", message)
+
     def test_project_skills_are_discovered_without_auxiliary_or_nested_skills(self):
         context = Context(self.project())
         skills = context.scripts.parent / "skills"

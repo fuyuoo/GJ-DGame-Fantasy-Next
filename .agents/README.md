@@ -67,7 +67,7 @@ python .agents/scripts/workflow.py luban test
 |---|---|
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
-| pre-merge | docs 阶段加共享玩法红线扫描（浮点与十进制、系统时间、系统随机与 Guid、Unity / Luban / Fantasy 引用）、.NET Headless 固定用例和 JSON 回放比较 |
+| pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较。红线扫描查共享玩法核心的浮点与十进制、系统时间、系统随机与 Guid、Unity / Luban / Fantasy 引用、规则配置硬编码兜底（`Rules.` 取值后 `??` 字面量或枚举常量），以及 Unity 测试源码的反射读私有字段（同一行 `BindingFlags.NonPublic` 与 `GetField`）；后两条可在命中行尾加 `// redline-ok: <原因>` 豁免，原因不能为空 |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 

@@ -18,7 +18,7 @@ using UnityEngine.UI;
 public sealed class OfflineMergeBoardTests
 {
     private static readonly FieldInfo s_sessionField =
-        typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic);
+        typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic); // redline-ok: 反射只用于注入离线棋盘会话，不用于断言
     private static readonly Type s_sessionType =
         typeof(IMergeBoardSession).Assembly.GetType("GameLogic.OfflineMergeBoardSession", true);
 

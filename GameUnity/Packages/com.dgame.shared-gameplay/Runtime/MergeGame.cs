@@ -962,7 +962,7 @@ namespace DGame.SharedGameplay
             for (int cell = 0; cell < state.Pieces.Length; cell++)
             {
                 if (state.States[cell] == CellState.DayMask && Rules.InitialBoard[cell].UnlockDay <= state.Day)
-                    ChangeState(state, cell, Rules.CellStates[CellState.DayMask].NextState ?? CellState.DayMask, -1, events);
+                    ChangeState(state, cell, Rules.CellStates[CellState.DayMask].NextState ?? CellState.DayMask, -1, events); // redline-ok: 下一状态为空表示保持经营日遮罩，不是配置兜底值
             }
             return MergeRejection.None;
         }

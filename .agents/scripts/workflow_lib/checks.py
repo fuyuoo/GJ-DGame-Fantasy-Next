@@ -27,6 +27,15 @@ REDLINES = (
         r"\bSystem\s*\.\s*Random\b|\bnew\s+Random\b|\bRandom\s*\.\s*Shared\b|\bGuid\b")),
     ("Unity, Luban or Fantasy reference", re.compile(r"\b(?:UnityEngine|UnityEditor|Luban|Fantasy)\b")),
 )
+# 评审发现的两类问题：测试反射读私有字段（Unity 测试源码）、规则配置取值后用字面量或枚举常量兜底（共享玩法核心）。
+TEST_REFLECTION = ("test reflection reads non-public field", re.compile(
+    r"(?=.*\bBindingFlags\s*\.\s*NonPublic\b)\S.*?\bGetField\b"))
+RULES_FALLBACK = ("rules hardcoded fallback", re.compile(
+    r"\bRules\s*\.(?:(?!\?\?)[^;])*\?\?\s*(?:[-+]?\d|(?:true|false|null|default)\b|[\"']"
+    r"|(?!Rules\b)[A-Z]\w*\s*\.\s*[A-Z]\w*\b(?!\s*[.(\[]))"))
+# 只有上面两条可在行尾豁免，原因不能为空；四条共享玩法红线不可豁免。
+REDLINE_WAIVER = re.compile(r"//\s*redline-ok:\s*\S.*$")
+TEST_ASSEMBLY = re.compile(r'"(?:TestAssemblies|UnityEngine\.TestRunner)"')
 # C# 注释、字符串和字符字面量：扫描前换成空白，保留换行以便报告行号。
 CSHARP_NON_CODE = re.compile(
     r'//[^\n]*|/\*.*?\*/|\$?@\$?"(?:[^"]|"")*"|\$?"(?:\\.|[^"\\\n])*"|' r"'(?:\\.|[^'\\\n])+'", re.S)
@@ -230,21 +239,41 @@ def headless_replay(run):
     return {"report": str(report), "bytes": report.stat().st_size, "sha256": file_hash(report)}
 
 
+def blank_non_code(match):
+    """Comments become spaces; literals keep their quotes so a string fallback stays visible."""
+    return re.sub(r"[^\n]" if match[0].startswith("/") else r"[^\n\"']", " ", match[0])
+
+
+def scan_csharp(context, sources, rules, waivable=()):
+    """Waivable rules skip lines ending in `// redline-ok: <reason>`, read before comments are blanked."""
+    violations = []
+    for path in sources:
+        text = path.read_text(encoding="utf-8-sig")
+        code = CSHARP_NON_CODE.sub(blank_non_code, text)
+        for number, (line, raw) in enumerate(zip(code.split("\n"), text.split("\n")), 1):
+            waived = REDLINE_WAIVER.search(raw) is not None
+            for label, pattern in (*rules, *(() if waived else waivable)):
+                found = pattern.search(line)
+                if found:
+                    violations.append(f"{path.relative_to(context.repo).as_posix()}:{number}: {label}: {found[0]}")
+    return violations
+
+
+def unity_test_sources(context):
+    """Sources of the Unity test assemblies under Assets (PlayMode, EditMode and Editor tests)."""
+    return sorted({source for asmdef in (context.project / "Assets").rglob("*.asmdef")
+                   if TEST_ASSEMBLY.search(asmdef.read_text(encoding="utf-8-sig"))
+                   for source in asmdef.parent.rglob("*.cs")})
+
+
 def shared_gameplay_redlines(context):
     """Scan the sources all three hosts compile for the mechanically checkable red lines."""
     root = context.project / "Packages" / "com.dgame.shared-gameplay" / "Runtime"
     sources = sorted(root.rglob("*.cs"))
     if not sources:
         blocked(f"No shared gameplay sources under {root}")
-    violations = []
-    for path in sources:
-        code = CSHARP_NON_CODE.sub(lambda match: re.sub(r"[^\n]", " ", match[0]),
-                                   path.read_text(encoding="utf-8-sig"))
-        for number, line in enumerate(code.splitlines(), 1):
-            for label, pattern in REDLINES:
-                found = pattern.search(line)
-                if found:
-                    violations.append(f"{path.relative_to(context.repo).as_posix()}:{number}: {label}: {found[0]}")
+    violations = scan_csharp(context, sources, REDLINES, (RULES_FALLBACK,))
+    violations += scan_csharp(context, unity_test_sources(context), (), (TEST_REFLECTION,))
     if violations:
         raise WorkflowError("Shared gameplay red lines (AGENTS.md):\n" + "\n".join(violations))
     return {"files": len(sources)}
