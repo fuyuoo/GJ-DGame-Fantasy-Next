@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using DGame;
 using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
@@ -18,8 +21,8 @@ namespace GameLogic
         private GameObject m_goSlotTemplate;
         private Transform m_tfSlots;
         private readonly List<Slot> m_slots = new();
-        private readonly Dictionary<string, Sprite> m_sprites = new();
         private MergeBoardViewLogic m_viewLogic;
+        private CancellationToken m_destroyToken;
 
         /// <summary>一个背包格里刷新时要改的节点。</summary>
         private sealed class Slot
@@ -47,6 +50,7 @@ namespace GameLogic
         {
             MergeDesign.Fit(rectTransform);
             m_viewLogic = (MergeBoardViewLogic)UserData;
+            m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
             // 来源把未解锁格全部列出。
             int slots = m_viewLogic.Session.Rules.Settings.BackpackMaxSlots;
             for (int i = 0; i < slots; i++)
@@ -83,12 +87,6 @@ namespace GameLogic
 
         protected override void OnRefresh() => Show(m_viewLogic.Session);
 
-        protected override void OnDestroy()
-        {
-            foreach (var sprite in m_sprites.Values)
-                GameModule.ResourceModule.UnloadAsset(sprite);
-        }
-
         private void Show(IMergeBoardSession session)
         {
             var state = session.State;
@@ -103,19 +101,13 @@ namespace GameLogic
                 bool filled = i < state.Backpack.Count;
                 slot.Unlocked.SetActive(unlocked);
                 slot.Locked.SetActive(!unlocked);
+                // 有没有棋子按状态判断；空格只隐藏，不清图片。
                 slot.Item.gameObject.SetActive(filled);
                 if (filled)
-                    slot.Item.sprite = Icon(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon);
+                    slot.Item.SetSprite(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon, cancellationToken: m_destroyToken);
                 slot.Expand.SetActive(i == state.BackpackCapacity && price >= 0);
                 slot.ExpandPrice.text = price.ToString();
             }
-        }
-
-        private Sprite Icon(string location)
-        {
-            if (!m_sprites.TryGetValue(location, out var sprite))
-                m_sprites[location] = sprite = GameModule.ResourceModule.LoadAsset<Sprite>(location);
-            return sprite;
         }
     }
 }

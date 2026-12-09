@@ -28,7 +28,6 @@ namespace GameLogic
         private readonly Transform m_tfFly;
         private readonly Transform m_tfBag;
         private readonly MergeBoardViewLogic m_viewLogic;
-        private readonly Func<string, Sprite> m_icon;
         private readonly List<MergeBoardCell> m_cells = new();
         private string[] m_rewardIcons;
         // 每格上次显示的内容（棋子、格子状态、解锁日、奖励数量、发射器角标）、充能比例和订单底板；格子新建后为空，第一次必定显示。
@@ -43,8 +42,7 @@ namespace GameLogic
         /// <param name="owner">棋盘页窗口：格子 Widget 挂在它下面。</param>
         /// <param name="flyLayer">飞行层，拖动中的棋子画在其他格子上面。</param>
         /// <param name="bag">背包按钮：棋子拖到它上面是入包。</param>
-        public MergeBoardGrid(UIBase owner, Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic,
-            Func<string, Sprite> icon)
+        public MergeBoardGrid(UIBase owner, Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic)
         {
             m_owner = owner;
             m_gridBoard = owner.transform.Find("Design/BoardPart/BoardGrid").GetComponent<GridLayoutGroup>();
@@ -53,7 +51,6 @@ namespace GameLogic
             m_tfFly = flyLayer;
             m_tfBag = bag;
             m_viewLogic = viewLogic;
-            m_icon = icon;
         }
 
         /// <summary>第 <paramref name="index"/> 格。</summary>
@@ -76,10 +73,10 @@ namespace GameLogic
                     var state = data.States[i];
                     bool hasReward = state == CellState.RewardMask && !string.IsNullOrEmpty(rewardIcon);
                     // 发射器角标是它消耗的资源：体力。
-                    m_cells[i].Show(data.Pieces[i] == 0 ? null : m_icon(TbMergePieceConfig.DataMap[data.Pieces[i]].Icon),
-                        state, data.UnlockDays[i], hasReward ? m_icon(rewardIcon) : null,
+                    m_cells[i].Show(data.Pieces[i] == 0 ? null : TbMergePieceConfig.DataMap[data.Pieces[i]].Icon,
+                        state, data.UnlockDays[i], hasReward ? rewardIcon : null,
                         hasReward ? data.RewardCounts[i] : 0,
-                        data.Emitters[i] ? m_icon(MergeIcons.Resource(RewardType.Stamina).Icon) : null, data.Charges[i]);
+                        data.Emitters[i] ? MergeIcons.Resource(RewardType.Stamina).Icon : null, data.Charges[i]);
                 }
                 else if (data.Charges[i] != m_shownCharges[i])
                 {
@@ -92,8 +89,8 @@ namespace GameLogic
                     m_shownBadges[i] = data.OrderBadges[i];
                     m_cells[i].ShowOrderBadge(data.OrderBadges[i] switch
                     {
-                        MergeOrderBadge.Ready => m_icon(MergeOrderBar.ORDER_READY),
-                        MergeOrderBadge.Needed => m_icon(MergeOrderBar.ORDER_PARTIAL),
+                        MergeOrderBadge.Ready => MergeOrderBar.ORDER_READY,
+                        MergeOrderBadge.Needed => MergeOrderBar.ORDER_PARTIAL,
                         _ => null
                     });
                 }

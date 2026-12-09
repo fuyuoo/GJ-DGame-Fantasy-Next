@@ -193,6 +193,7 @@ public sealed class OnlineMergeBoardTests
             Assert.That(opening.Cells, Is.EqualTo(InitialBoard()));
             Assert.That(Math.Abs(opening.LogicalTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Is.LessThan(120),
                 "开局逻辑时间是服务器下发的 Unix 秒");
+            yield return WaitForIcons(session);
             AssertBoard(opening);
             AssertTopBar(opening);
             // 第一对合成后，结果与棋盘上另一个同 ID 棋子组成第二对。
@@ -457,6 +458,7 @@ public sealed class OnlineMergeBoardTests
             AssertBoard(session.State);
             yield return Click(Find("BtnBag"));
             yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+            yield return WaitForIcons(session);
             AssertBag(session);
             yield return Capture($"{prefix}-bag-stored");
 

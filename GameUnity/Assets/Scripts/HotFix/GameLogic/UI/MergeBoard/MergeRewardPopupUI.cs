@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using Cysharp.Threading.Tasks;
 using DG.Tweening;
+using DGame;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -41,7 +43,6 @@ namespace GameLogic
         private Text m_textCalendarDay;
         private Text m_textDay;
         private GameObject m_goRewardTemplate;
-        private readonly List<Sprite> m_sprites = new();
         private MergeRewardPopupData m_data;
         private Sequence m_sequence;
         private bool m_closing;
@@ -68,13 +69,12 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform);
             m_data = (MergeRewardPopupData)UserData;
             m_textCalendarDay.text = m_textDay.text = m_data.Day.ToString();
+            var destroyToken = gameObject.GetCancellationTokenOnDestroy();
             foreach (var (icon, count) in m_data.Rewards)
             {
                 var item = UnityEngine.Object.Instantiate(m_goRewardTemplate, m_goRewardTemplate.transform.parent).transform;
                 item.name = "MergePopupReward";
-                var sprite = GameModule.ResourceModule.LoadAsset<Sprite>(icon);
-                m_sprites.Add(sprite);
-                item.Find("Img_stamina5").GetComponent<Image>().sprite = sprite;
+                item.Find("Img_stamina5").GetComponent<Image>().SetSprite(icon, cancellationToken: destroyToken);
                 item.Find("TXT_1_1_100_6_0").GetComponent<Text>().text = count.ToString();
             }
             m_goRewardTemplate.SetActive(false);
@@ -129,8 +129,6 @@ namespace GameLogic
         protected override void OnDestroy()
         {
             m_sequence.Kill();
-            foreach (var sprite in m_sprites)
-                GameModule.ResourceModule.UnloadAsset(sprite);
             m_data.Closed?.Invoke();
         }
     }

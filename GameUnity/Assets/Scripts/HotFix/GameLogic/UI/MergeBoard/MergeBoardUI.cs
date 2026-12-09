@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
@@ -48,7 +47,6 @@ namespace GameLogic
         private Button m_btnSell;
         private Button m_btnDelete;
         private Button m_btnUndo;
-        private readonly Dictionary<string, Sprite> m_sprites = new();
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
@@ -117,11 +115,12 @@ namespace GameLogic
             }
             m_viewLogic = new MergeBoardViewLogic(session, this);
             m_orderBar = new MergeOrderBar(FindChild("Design/OrderPart/TaskItem").gameObject,
-                (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"), Icon,
-                m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder, m_viewLogic.ClaimDayReward);
+                (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"),
+                gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
+                m_viewLogic.ClaimDayReward);
             m_presenter = new MergeBoardPresenter(rectTransform, cell => m_grid.Cell(cell), m_orderBar, m_btnBag.transform,
                 m_viewLogic.DayRewards);
-            m_grid = new MergeBoardGrid(this, m_presenter.FlyLayer, m_btnBag.transform, m_viewLogic, Icon);
+            m_grid = new MergeBoardGrid(this, m_presenter.FlyLayer, m_btnBag.transform, m_viewLogic);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -147,8 +146,6 @@ namespace GameLogic
             m_viewLogic.Dispose();
             m_grid.Dispose();
             m_presenter.Dispose();
-            foreach (var sprite in m_sprites.Values)
-                GameModule.ResourceModule.UnloadAsset(sprite);
         }
 
         // 切到后台时未播完的表现直接跳到终态。
@@ -204,14 +201,6 @@ namespace GameLogic
         void IMergeBoardView.CompleteAnimations() => m_presenter.CompleteAnimations();
 
         void IMergeBoardView.ShowTip(string text) => GameModule.UIModule.ShowTipsUI(text);
-
-        /// <summary>棋盘格和订单栏的静态图标：同步加载并缓存，窗口销毁时卸载。</summary>
-        private Sprite Icon(string location)
-        {
-            if (!m_sprites.TryGetValue(location, out var sprite))
-                m_sprites[location] = sprite = GameModule.ResourceModule.LoadAsset<Sprite>(location);
-            return sprite;
-        }
     }
 
     public sealed class GmMergeBoardUI : MergeBoardUI

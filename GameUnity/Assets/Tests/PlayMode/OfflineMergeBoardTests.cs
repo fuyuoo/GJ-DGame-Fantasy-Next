@@ -58,6 +58,7 @@ public sealed class OfflineMergeBoardTests
             session = GameModule.OfflineMergeBoard;
             var opening = session.State;
             Assert.That(opening.Cells, Is.EqualTo(InitialBoard()));
+            yield return WaitForIcons(session);
             AssertBoard(opening);
             AssertTopBar(opening);
             Assert.That(Find("TempEffect", active: false).activeSelf, Is.False, "开局没有选中框");
@@ -103,6 +104,7 @@ public sealed class OfflineMergeBoardTests
             Assert.That(session.State.Cells, Is.EqualTo(merged.Cells));
             Assert.That(session.State.States, Is.EqualTo(merged.States));
             Assert.That(session.State.LogicalTime, Is.EqualTo(merged.LogicalTime));
+            yield return WaitForIcons(session);
             AssertBoard(session.State);
             Assert.That(commits, Has.Count.EqualTo(1));
             Debug.Log($"[OfflineMergeReplay] Board={string.Join(",", session.State.Cells)}");
@@ -111,6 +113,7 @@ public sealed class OfflineMergeBoardTests
             yield return Click(Find("ClearGMBoard"));
             Assert.That(File.Exists(slot), Is.False);
             Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()));
+            yield return WaitForIcons(session);
             AssertBoard(session.State);
             yield return Click(Find("CloseMergeBoard"));
         }
@@ -188,6 +191,7 @@ public sealed class OfflineMergeBoardTests
                 var session = GameModule.OfflineMergeBoard;
                 Assert.That(Feedback(), Is.EqualTo(G.R(textLoadFailed)), $"{name}：提示无法读档");
                 Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()), $"{name}：按表开局");
+                yield return WaitForIcons(session);
                 AssertBoard(session.State);
                 Assert.That(File.Exists(slot), Is.True, $"{name}：读档失败不动存档文件");
 
@@ -211,6 +215,7 @@ public sealed class OfflineMergeBoardTests
                 session = GameModule.OfflineMergeBoard;
                 Assert.That(session.State.Cells, Is.EqualTo(saved.Cells), $"{name}：新存档读回进度");
                 Assert.That(Feedback(), Is.Not.EqualTo(G.R(textLoadFailed)));
+                yield return WaitForIcons(session);
                 AssertBoard(session.State);
                 yield return Click(Find("CloseMergeBoard"));
                 File.Delete(slot);
@@ -253,6 +258,7 @@ public sealed class OfflineMergeBoardTests
             int stored = rewards.Where(item => item.Type == RewardType.Piece).Sum(item => item.Count);
             Assert.That(stamina, Is.GreaterThan(0), "受控配置的奖励含体力");
             Assert.That(stored, Is.GreaterThan(0), "受控配置的奖励含棋子");
+            yield return WaitForIcons(session);
             AssertBoard(opening);
             AssertTopBar(opening);
             Assert.That(GameObject.Find("MergeRewardDepot"), Is.Null, "临时奖励仓为空时入口隐藏");
@@ -283,6 +289,7 @@ public sealed class OfflineMergeBoardTests
             Assert.That(MaskActive(reward), Is.True, "第一条的表现仍在播放");
 
             yield return WaitForPresentation(session);
+            yield return WaitForIcons(session);
             AssertBoard(session.State);
             AssertTopBar(session.State);
             Assert.That(MaskActive(reward), Is.False);
@@ -304,6 +311,7 @@ public sealed class OfflineMergeBoardTests
             Assert.That(page == null, Is.True);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "重新打开棋盘页");
+            yield return WaitForIcons(session);
             AssertBoard(session.State);
             AssertTopBar(session.State);
             yield return Click(Find("CloseMergeBoard"));
@@ -330,6 +338,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             var opening = session.State;
             int source = FirstMergeablePair(session).Source;
             int masked = Enumerable.Range(0, opening.Cells.Count).First(index => IsMasked(opening.States[index]));
@@ -400,6 +409,7 @@ public sealed class OfflineMergeBoardTests
             Time.timeScale = 0.2f;
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             var opening = session.State;
             var settings = rules.Settings;
             int emitter = config.Emitter, first = config.Emitter - 1, second = config.Emitter + 1;
@@ -549,6 +559,7 @@ public sealed class OfflineMergeBoardTests
             Time.timeScale = 0.2f;
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             int emitter = config.Emitter, first = config.Emitter - 1, second = config.Emitter + 1;
             int replacement = rules.Settings.BubbleExpirePieceId;
             string resourceIcon = TbMergePieceConfig.DataMap[config.Resource].Icon;
@@ -619,6 +630,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             Assert.That(session.State.Stamina, Is.LessThan(config.Rules.Settings.StaminaMax));
             int cell = UnrelatedCell(session);
             sentinel = PutSentinel(cell);
@@ -655,6 +667,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             int source = UnrelatedCell(session);
             int target = config.Emitter - 1;
             int cell = UnrelatedCell(session, source);
@@ -697,6 +710,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             int emitter = config.Emitter, first = config.Emitter - 1, second = config.Emitter + 1;
             string producedIcon = TbMergePieceConfig.DataMap[config.Produced].Icon;
             string resourceIcon = TbMergePieceConfig.DataMap[config.Resource].Icon;
@@ -758,6 +772,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             int emitter = config.Emitter;
             yield return Tap(emitter);
             yield return Tap(emitter);
@@ -798,6 +813,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             var opening = session.State;
             Assert.That(opening.Stamina, Is.Zero);
             yield return Tap(config.Emitter);
@@ -831,6 +847,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             var opening = session.State;
             yield return Tap(config.Emitter);
             yield return Tap(config.Emitter);
@@ -874,6 +891,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             var flights = new List<Flight>();
 
             // 出售：金币从这一格飞出。
@@ -993,6 +1011,7 @@ public sealed class OfflineMergeBoardTests
             Time.timeScale = 0.2f;
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             var opening = session.State;
             int sellCell = config.SellCell, deleteCell = config.DeleteCell, empty = config.Empty;
             var sold = rules.Pieces[opening.Cells[sellCell]];
@@ -1088,6 +1107,7 @@ public sealed class OfflineMergeBoardTests
             // 背包面板：列出到上限为止的 3 格，第 1 格有棋子，只有下一格显示扩容价。
             yield return Click(Find("BtnBag"));
             yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+            yield return WaitForIcons(session);
             Assert.That(GameObject.Find($"MergeBagSlot{rules.Settings.BackpackMaxSlots}"), Is.Null, "格数取规则配置的上限");
             AssertBag(session);
             Assert.That(BagSlot(0, "Item").GetComponent<Image>().sprite.name, Is.EqualTo(soldIcon));
@@ -1145,6 +1165,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             Assert.That(session.State.Day, Is.EqualTo(MergeGame.FirstDay));
             AssertOrderBar(session);
             Assert.That(GameObject.Find("MergeDayRewardEntry"), Is.Null, "订单没有全部完成时没有领取入口");
@@ -1168,6 +1189,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionType.GetMethod("Load").Invoke(session, null);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "重新打开棋盘页");
+            yield return WaitForIcons(session);
             Assert.That(session.State.Day, Is.EqualTo(claimed.Day));
             Assert.That(session.State.OrderDone, Is.EqualTo(claimed.OrderDone));
             AssertBoard(session.State);
@@ -1177,6 +1199,7 @@ public sealed class OfflineMergeBoardTests
             // 清空后从第 1 天重新开始：订单栏换回第 1 天的订单。
             yield return Click(Find("ClearGMBoard"));
             yield return Click(Find("ClearGMBoard"));
+            yield return WaitForIcons(session);
             Assert.That(session.State.Day, Is.EqualTo(MergeGame.FirstDay), "清空后回到第 1 天");
             Assert.That(session.State.OrderDone, Is.All.False, "清空后第 1 天的订单都没完成");
             Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()));
@@ -1212,6 +1235,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             Assert.That(OrderCards().Select(card => card.name), Is.EquivalentTo(new[] { "MergeOrder0", "MergeOrder1" }),
                 "受控配置第 1 天有两单");
             AssertOrderBar(session);
@@ -1248,6 +1272,7 @@ public sealed class OfflineMergeBoardTests
                 s_sessionField.SetValue(null, session);
                 GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
                 yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+                yield return WaitForIcons(session);
                 var day = Find($"MergeCell{config.DayCell}").transform;
                 Assert.That(day.Find("Mask/LevelMask").gameObject.activeInHierarchy, Is.True, "经营日遮罩显示解锁日");
                 Assert.That(day.Find("Mask/LevelMask/Level").GetComponent<Text>().text,
@@ -1312,6 +1337,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             PutOrderPieces(session, config.Big);
             PutOrderPieces(session, config.Small);
             yield return WaitForPresentation(session);
@@ -1370,6 +1396,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             var empty = session.State.Cells.Select((piece, cell) => (piece, cell)).Where(item => item.piece == 0)
                 .Select(item => item.cell).ToArray();
             PutOrderPieces(session, config.Small);
@@ -1415,6 +1442,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             PutOrderPieces(session, config.Big);
             PutOrderPieces(session, config.Small);
             yield return WaitForPresentation(session);
@@ -1485,6 +1513,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             int day = session.State.Day;
             yield return DeliverDayAndOpenRewardPopup(session);
             Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo(day.ToString()),
@@ -1495,6 +1524,7 @@ public sealed class OfflineMergeBoardTests
                 .SendMessage("OnApplicationPause", true);
             yield return WaitFor(() => GameObject.Find("MergePopupReward") == null, "切后台时奖励弹窗关掉");
             Assert.That(session.State.Day, Is.EqualTo(day + 1));
+            yield return WaitForIcons(session);
             AssertBoard(session.State);
             AssertTopBar(session.State);
             AssertOrderBar(session);
@@ -1534,6 +1564,7 @@ public sealed class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            yield return WaitForIcons(session);
             yield return DeliverDayAndOpenRewardPopup(session);
 
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
@@ -1541,6 +1572,7 @@ public sealed class OfflineMergeBoardTests
                 "棋盘页关闭时奖励弹窗一起关掉");
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "重新打开棋盘页");
+            yield return WaitForIcons(session);
             yield return null;
             Assert.That(GameObject.Find("MergePopupReward"), Is.Null, "重建后不再弹奖励弹窗");
             AssertBoard(session.State);
@@ -1639,6 +1671,7 @@ public sealed class OfflineMergeBoardTests
         var orderIds = rules.Days[day - 1].OrderIds;
         Assert.That(day, Is.LessThan(rules.Days.Count), "不是最后一个配置日");
         yield return WaitForPresentation(session);
+        yield return WaitForIcons(session);
         AssertOrderBar(session);
         for (int index = 0; index < orderIds.Count; index++)
         {
@@ -1731,6 +1764,10 @@ public sealed class OfflineMergeBoardTests
             Assert.That(advanced.States[cell], Is.EqualTo(rules.CellStates[CellState.DayMask].NextState),
                 "到解锁日的经营日遮罩变成格子状态表配置的下一状态");
         yield return WaitFor(() => GameObject.Find("MergePopupReward") != null, "弹出奖励弹窗");
+        yield return WaitFor(() => Resources.FindObjectsOfTypeAll<GameObject>()
+                .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy)
+                .Select(item => item.transform.Find("Img_stamina5").GetComponent<Image>().sprite.name).OrderBy(icon => icon)
+                .SequenceEqual(rewards.Select(RewardIcon).OrderBy(icon => icon)), "奖励弹窗图标加载完成");
 
         // 弹窗关闭前：棋盘不可操作，界面还停在前一天。
         Assert.That(Find("day_text").GetComponent<Text>().text, Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
@@ -1759,6 +1796,7 @@ public sealed class OfflineMergeBoardTests
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗关闭后显示新一天的订单");
         Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo((day + 1).ToString()));
         yield return WaitForPresentation(session);
+        yield return WaitForIcons(session);
         foreach (int cell in unlocking)
             Assert.That(MaskActive(cell), Is.False, "弹窗关闭后遮罩解开");
         AssertBoard(session.State);
@@ -2153,6 +2191,63 @@ public sealed class OfflineMergeBoardTests
         {
             string expected = state.Cells[i] == 0 ? null : TbMergePieceConfig.DataMap[state.Cells[i]].Icon;
             if (IconName(i) != expected || MaskActive(i) != IsMasked(state.States[i]))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 图标异步加载，首次加载可能晚一帧（spec #73 Q9）：读图标、截图或放哨兵图之前，等界面上的图标都按当前状态加载完成——
+    /// 棋盘格的棋子、奖励遮罩和发射器角标，临时奖励仓入口，订单卡的需求与奖励，打开着的背包格。
+    /// </summary>
+    internal static IEnumerator WaitForIcons(IMergeBoardSession session) =>
+        WaitFor(() => IconsLoaded(session), "图标加载完成");
+
+    private static bool IconsLoaded(IMergeBoardSession session)
+    {
+        var state = session.State;
+        var rules = session.Rules;
+        if (!BoardShows(state))
+            return false;
+
+        // 奖励遮罩的图标是表现字段，按格子下标取初始棋盘表。
+        foreach (var initial in TbMergeInitialBoardConfig.DataList)
+        {
+            int index = initial.Y * rules.Width + initial.X;
+            if (initial.X >= rules.Width || index >= state.Cells.Count)
+                continue;
+            var reward = Find($"MergeCell{index}").transform.Find("Mask/BonusMask/BonusImg");
+            if (reward.gameObject.activeInHierarchy && reward.GetComponent<Image>().sprite.name != initial.RewardIcon)
+                return false;
+        }
+        for (int i = 0; i < state.Cells.Count; i++)
+        {
+            var badge = Find($"MergeCell{i}").transform.Find("ItemRoot/Item/Superscript/Transmitter");
+            if (badge.gameObject.activeInHierarchy && !badge.GetComponent<Image>().enabled)
+                return false;
+        }
+
+        var depot = GameObject.Find("MergeRewardDepot");
+        if (depot != null && state.RewardDepot.Count > 0 &&
+            depot.transform.Find("RewardDepot/Rewards/Kuang/Reward").GetComponent<Image>().sprite.name !=
+            TbMergePieceConfig.DataMap[state.RewardDepot[^1]].Icon)
+            return false;
+
+        string[] Icons(Transform list, string path) => list.Cast<Transform>().Where(item => item.gameObject.activeSelf)
+            .Select(item => item.Find(path).GetComponent<Image>().sprite.name).ToArray();
+        var orderIds = rules.Days[state.Day - 1].OrderIds;
+        foreach (var card in OrderCards())
+        {
+            var order = rules.Orders[orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]];
+            if (!Icons(card.Find("OrdeItem/Requirements"), "requirementbg/requirementItem")
+                    .SequenceEqual(order.Requirements.Select(need => TbMergePieceConfig.DataMap[need.PieceId].Icon)) ||
+                !Icons(card.Find("OrdeItem/Rewards"), "rewardType").SequenceEqual(order.Rewards.Select(RewardIcon)))
+                return false;
+        }
+
+        for (int i = 0; i < state.Backpack.Count && GameObject.Find($"MergeBagSlot{i}") is { } slot; i++)
+        {
+            if (slot.transform.Find("Item").GetComponent<Image>().sprite.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
                 return false;
         }
         return true;
