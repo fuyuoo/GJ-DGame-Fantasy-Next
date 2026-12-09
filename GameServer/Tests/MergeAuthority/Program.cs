@@ -110,20 +110,25 @@ Client.Run(async () =>
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
 
-    // 缺少参数的指令（出售没有带格子）和未知的指令类型都不确认序号。
-    foreach (var kind in new[] { MergeCommandKind.Sell, MergeCommandKind.Unknown })
+    // 未知的指令类型（99）和多余参数（出售带了第二个参数）都不确认序号、不改存档。
+    foreach (var (kind, a, b, check) in new[] { (99, 0, 0, "类型 99"), ((int)MergeCommandType.Sell, 0, 1, "出售多给一个参数") })
     {
         var malformed = C2G_MergeCommandRequest.Create();
         malformed.PlayVersion = version;
         malformed.Branch = branch;
-        var bare = CSMergeOperation.Create();
-        bare.Sequence = 1;
-        bare.LogicalTime = first.LogicalTime;
-        bare.Kind = kind;
-        malformed.Commands.Add(bare);
+        var bad = CSMergeOperation.Create();
+        bad.Sequence = 1;
+        bad.LogicalTime = first.LogicalTime;
+        bad.Kind = kind;
+        bad.A = a;
+        bad.B = b;
+        malformed.Commands.Add(bad);
         using var unsupported = await CallCommand(gate, malformed);
-        Require(unsupported.Status == MergePlayStatus.UnsupportedCommand && unsupported.Snapshot == null,
-            $"{kind} 指令缺少参数或类型未知时不确认序号");
+        Require(unsupported.Status == MergePlayStatus.UnsupportedCommand && unsupported.Snapshot == null &&
+            unsupported.Rejections.Count == 0 && unsupported.Events.Count == 0, $"坏指令-{check}：返回 UnsupportedCommand，不确认序号");
+        using var unchanged = await Open(gate, version);
+        Require(unchanged.Status == MergePlayStatus.Success && unchanged.Branch == branch &&
+            StateMatches(unchanged.Snapshot, replay.Initial, 0), $"坏指令-{check}：确认序号仍为 0，存档状态与摘要同开局");
     }
 
     // 丢弃第一次回包，模拟客户端在处理确认前丢失响应。

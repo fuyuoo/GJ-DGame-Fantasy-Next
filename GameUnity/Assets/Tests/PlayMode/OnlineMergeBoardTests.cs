@@ -67,7 +67,7 @@ public sealed class OnlineMergeBoardTests
         int confirmations = 0;
         int recoveries = 0;
         string previousBranch = "";
-        var batches = new List<(string Branch, (long Sequence, MergeCommandKind Kind, int A, int B)[] Commands, long[] Times)>();
+        var batches = new List<(string Branch, (long Sequence, MergeCommandType Kind, int A, int B)[] Commands, long[] Times)>();
         var confirmedEvents = new List<MergeEvent>();
         // 客户端已处理的最近一次服务器确认：序号和完整状态字节。arriving 是刚收到、客户端还没处理的那一条。
         long confirmed = 0;
@@ -105,9 +105,7 @@ public sealed class OnlineMergeBoardTests
             }
             if (message is C2G_MergeCommandRequest command)
                 batches.Add((command.Branch,
-                    command.Commands.Select(item => (item.Sequence, item.Kind,
-                        item.Drag?.Source ?? item.Cell?.Cell ?? item.ClaimReward?.PieceId ?? item.TakeFromBag?.BagIndex ??
-                        item.Gm?.PieceId ?? 0, item.Drag?.Target ?? 0)).ToArray(),
+                    command.Commands.Select(item => (item.Sequence, (MergeCommandType)item.Kind, item.A, item.B)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
         }
 
@@ -257,7 +255,7 @@ public sealed class OnlineMergeBoardTests
                 Assert.That(batches, Has.Count.EqualTo(1));
                 Assert.That(batches[0].Branch, Is.Not.EqualTo(previousBranch));
                 Assert.That(batches[0].Commands, Is.EqualTo(new[]
-                    { (1L, MergeCommandKind.Drag, first.Source, first.Target), (2L, MergeCommandKind.Drag, second.Source, second.Target) }));
+                    { (1L, MergeCommandType.Drag, first.Source, first.Target), (2L, MergeCommandType.Drag, second.Source, second.Target) }));
                 Assert.That(confirmedEvents, Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                     "服务器确认的事件与本地预测逐条相同");
                 Assert.That(batches[0].Times, Is.Ordered, "补发保留每条指令提交时的逻辑时间，先后不乱");
@@ -275,9 +273,9 @@ public sealed class OnlineMergeBoardTests
                 yield return Click(Find("RetryMergeSync"));
                 yield return WaitFor(() => confirmed == 2, "原序号重试成功");
                 Assert.That(batches[1].Branch, Is.EqualTo(batches[0].Branch));
-                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, MergeCommandKind.Drag, first.Source, first.Target) }));
+                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, MergeCommandType.Drag, first.Source, first.Target) }));
                 Assert.That(batches[1].Commands, Is.EqualTo(new[]
-                    { (1L, MergeCommandKind.Drag, first.Source, first.Target), (2L, MergeCommandKind.Drag, second.Source, second.Target) }));
+                    { (1L, MergeCommandType.Drag, first.Source, first.Target), (2L, MergeCommandType.Drag, second.Source, second.Target) }));
                 Assert.That(confirmedEvents, Is.EqualTo(commits[0].Events.Concat(commits[0].Events).Concat(commits[1].Events)),
                     "重发的首条返回同一份事件，服务器确认的事件与本地预测逐条相同");
             }
@@ -325,7 +323,7 @@ public sealed class OnlineMergeBoardTests
             yield return Capture(reconnect ? "offline-continue-produced-merged" : "online-produced-merged");
             yield return WaitFor(() => confirmed == commits.Count, "生产指令全部得到服务器确认", 60);
             Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind),
-                Does.Contain(MergeCommandKind.TapEmitter), "点击发射器的指令发到了服务器");
+                Does.Contain(MergeCommandType.TapEmitter), "点击发射器的指令发到了服务器");
             Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                 "服务器确认的产出与合成事件和本地预测逐条相同");
             AssertServerMatchesPrediction(session, confirmedState, "服务器确认后的状态（含发射器充能）与本地预测相同");
@@ -405,8 +403,8 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => confirmed == commits.Count, "GM 生成与气泡、收取、领取指令全部得到服务器确认", 60);
             Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
             {
-                MergeCommandKind.GmPutPiece, MergeCommandKind.ReleaseBubble, MergeCommandKind.CollectResource,
-                MergeCommandKind.GmStoreReward, MergeCommandKind.ClaimReward
+                MergeCommandType.GmPutPiece, MergeCommandType.ReleaseBubble, MergeCommandType.CollectResource,
+                MergeCommandType.GmStoreReward, MergeCommandType.ClaimReward
             }), "GM 生成和后续指令都发到了服务器");
             Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                 "服务器按同一套规则结算 GM 生成：确认的事件和本地预测逐条相同");
@@ -488,8 +486,8 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => confirmed == commits.Count, "出售、撤销、入包、扩容、出包全部得到服务器确认", 60);
             Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
             {
-                MergeCommandKind.Sell, MergeCommandKind.Undo, MergeCommandKind.StoreToBag, MergeCommandKind.ExpandBag,
-                MergeCommandKind.TakeFromBag
+                MergeCommandType.Sell, MergeCommandType.Undo, MergeCommandType.StoreToBag, MergeCommandType.ExpandBag,
+                MergeCommandType.TakeFromBag
             }), "处置与背包指令都发到了服务器");
             Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                 "服务器确认的处置与背包事件和本地预测逐条相同");
@@ -519,7 +517,7 @@ public sealed class OnlineMergeBoardTests
             Assert.That(dayCommands.Count(kind => kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
             yield return WaitFor(() => confirmed == commits.Count, "交付订单和领取日奖励全部得到服务器确认", 60);
             Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
-                { MergeCommandKind.DeliverOrder, MergeCommandKind.ClaimDayReward }), "交付和领取指令都发到了服务器");
+                { MergeCommandType.DeliverOrder, MergeCommandType.ClaimDayReward }), "交付和领取指令都发到了服务器");
             Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                 "服务器确认的交付与换天事件和本地预测逐条相同");
             AssertServerMatchesPrediction(session, confirmedState, "服务器确认后的状态（含经营日和订单）与本地预测相同");

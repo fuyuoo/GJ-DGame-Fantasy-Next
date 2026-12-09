@@ -12,29 +12,6 @@ enum MergePlayStatus
     UnsupportedCommand = 7
 }
 
-/// 批同步指令类型，决定读取 CSMergeOperation 的哪一个参数
-enum MergeCommandKind
-{
-    Unknown = 0,
-    Drag = 1,
-    TapEmitter = 2,
-    SkipCharge = 3,
-    ReleaseBubble = 4,
-    PopBubble = 5,
-    CollectResource = 6,
-    Sell = 7,
-    Delete = 8,
-    Undo = 9,
-    StoreToBag = 10,
-    TakeFromBag = 11,
-    ExpandBag = 12,
-    ClaimReward = 13,
-    GmPutPiece = 14, /// GM：只有开发环境的服务器接受
-    GmStoreReward = 15, /// GM：只有开发环境的服务器接受
-    DeliverOrder = 16,
-    ClaimDayReward = 17
-}
-
 message C2G_OpenMergeRequest // IRequest,G2C_OpenMergeResponse
 {
     string PlayVersion = 1;
@@ -68,51 +45,16 @@ message G2C_MergeCommandResponse // IResponse
     repeated int Rejections = 7; /// 每条指令的共享规则 MergeRejection，顺序同请求的 Commands
 }
 
+/// 一条批同步指令。Kind 是共享核心 MergeCommandType 的整数值，A、B、C 的含义和个数由共享核心按类型定义（MergeCommand.ParameterCount），
+/// 宿主原样透传；新增指令只改共享核心
 message CSMergeOperation
 {
     long Sequence = 1;
     long LogicalTime = 2; /// 逻辑时间，Unix 秒
-    MergeCommandKind Kind = 3; /// 决定读取下面哪个参数；Undo、ExpandBag、ClaimDayReward 没有参数
-    CSMergeDrag Drag = 4; /// Drag
-    CSMergeCell Cell = 5; /// TapEmitter、SkipCharge、ReleaseBubble、PopBubble、CollectResource、Sell、Delete、StoreToBag
-    CSMergeTakeFromBag TakeFromBag = 6; /// TakeFromBag
-    CSMergeClaimReward ClaimReward = 7; /// ClaimReward
-    CSMergeGm Gm = 8; /// GmPutPiece、GmStoreReward
-    CSMergeDeliverOrder DeliverOrder = 9; /// DeliverOrder
-}
-
-message CSMergeDrag
-{
-    int Source = 1;
-    int Target = 2;
-}
-
-message CSMergeCell
-{
-    int Cell = 1;
-}
-
-message CSMergeTakeFromBag
-{
-    int BagIndex = 1;
-    int Target = 2; /// 目标格；-1 为行优先第一个空格
-}
-
-message CSMergeClaimReward
-{
-    int PieceId = 1; /// 领取该棋子最后一次入仓的那条
-}
-
-message CSMergeDeliverOrder
-{
-    int OrderId = 1; /// 订单表的订单 ID
-}
-
-message CSMergeGm
-{
-    int Cell = 1; /// GmPutPiece 的目标格
-    int PieceId = 2;
-    int BubbleSeconds = 3; /// GmPutPiece：大于 0 时生成气泡
+    int Kind = 3;
+    int A = 4;
+    int B = 5;
+    int C = 6;
 }
 
 message CSMergeSnapshot

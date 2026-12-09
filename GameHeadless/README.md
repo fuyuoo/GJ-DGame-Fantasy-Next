@@ -16,7 +16,7 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 
 | 报告字段 | 内容 | 场景名 |
 |---|---|---|
-| `ruleCases` | 受控配置的棋盘规则，预期按 spec 手工推导（`RuleCases.cs`） | `drag-move-swap`、`drag-merge`、`drag-bubble`、`mask-unlock`、`reward-mask`、`half-mask-merge`、`day-mask-opening`、`logical-time`、`state-roundtrip`、`random-stream`、`command-create` |
+| `ruleCases` | 受控配置的棋盘规则，预期按 spec 手工推导（`RuleCases.cs`） | `drag-move-swap`、`drag-merge`、`drag-bubble`、`mask-unlock`、`reward-mask`、`half-mask-merge`、`day-mask-opening`、`logical-time`、`state-roundtrip`、`random-stream`、`command-parameter-counts` |
 | `ruleCases` | 受控配置的生产规则：发射器、体力、气泡、资源棋子、临时奖励仓（`ProductionCases.cs`） | `emitter-tap`、`emitter-reject`、`emitter-bag`、`emitter-layers`、`emitter-depleted`、`skip-charge`、`stamina-recover`、`bubble-drop`、`bubble-release-pop`、`bubble-expire`、`collect-resource`、`claim-reward`、`offline-settle`、`production-roundtrip`、`gm-generate` |
 | `ruleCases` | 受控配置的处置与背包规则：出售、删除、撤销、入包、出包、扩容（`DisposalCases.cs`） | `dispose-sell-delete`、`dispose-undo`、`bag-store-take`、`bag-expand`、`disposal-roundtrip` |
 | `ruleCases` | 受控配置的订单与经营日规则：交付订单、领取日奖励换天、订单进度查询（`OrderCases.cs`） | `order-deliver-board`、`order-deliver-bag`、`order-short`、`order-locked-cells`、`order-repeat`、`day-claim-early`、`day-advance`、`day-last`、`order-roundtrip`、`order-progress` |

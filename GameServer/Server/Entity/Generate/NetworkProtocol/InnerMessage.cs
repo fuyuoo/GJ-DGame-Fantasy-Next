@@ -150,6 +150,9 @@ namespace Fantasy
         public long ServerTime { get; set; }
     }
 
+    /// <summary>
+    /// Outer CSMergeOperation 的内网副本：Kind 是共享核心 MergeCommandType 的整数值，A、B、C 的含义见共享核心指令类型
+    /// </summary>
     [MemoryPackable]
     public sealed partial class InnerMergeOperation : IDisposable, IObjectPool
     {
@@ -172,18 +175,9 @@ namespace Fantasy
             Sequence = default;
             LogicalTime = default;
             Kind = default;
-            Drag?.Dispose();
-            Drag = default;
-            Cell?.Dispose();
-            Cell = default;
-            TakeFromBag?.Dispose();
-            TakeFromBag = default;
-            ClaimReward?.Dispose();
-            ClaimReward = default;
-            Gm?.Dispose();
-            Gm = default;
-            DeliverOrder?.Dispose();
-            DeliverOrder = default;
+            A = default;
+            B = default;
+            C = default;
             ObjectPool<InnerMergeOperation>.Return(this);
         }
 
@@ -194,190 +188,13 @@ namespace Fantasy
         /// </summary>
         public long LogicalTime { get; set; }
 
-        /// <summary>
-        /// Outer 的 MergeCommandKind
-        /// </summary>
         public int Kind { get; set; }
 
-        public InnerMergeDrag Drag { get; set; }
+        public int A { get; set; }
 
-        public InnerMergeCell Cell { get; set; }
+        public int B { get; set; }
 
-        public InnerMergeTakeFromBag TakeFromBag { get; set; }
-
-        public InnerMergeClaimReward ClaimReward { get; set; }
-
-        public InnerMergeGm Gm { get; set; }
-
-        public InnerMergeDeliverOrder DeliverOrder { get; set; }
-    }
-
-    [MemoryPackable]
-    public sealed partial class InnerMergeDrag : IDisposable, IObjectPool
-    {
-        [MemoryPackIgnore]
-        public bool IsRented { get; set; }
-
-        public static InnerMergeDrag Create()
-        {
-            var message = ObjectPool<InnerMergeDrag>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            Source = default;
-            Target = default;
-            ObjectPool<InnerMergeDrag>.Return(this);
-        }
-
-        public int Source { get; set; }
-
-        public int Target { get; set; }
-    }
-
-    [MemoryPackable]
-    public sealed partial class InnerMergeCell : IDisposable, IObjectPool
-    {
-        [MemoryPackIgnore]
-        public bool IsRented { get; set; }
-
-        public static InnerMergeCell Create()
-        {
-            var message = ObjectPool<InnerMergeCell>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            Cell = default;
-            ObjectPool<InnerMergeCell>.Return(this);
-        }
-
-        public int Cell { get; set; }
-    }
-
-    [MemoryPackable]
-    public sealed partial class InnerMergeTakeFromBag : IDisposable, IObjectPool
-    {
-        [MemoryPackIgnore]
-        public bool IsRented { get; set; }
-
-        public static InnerMergeTakeFromBag Create()
-        {
-            var message = ObjectPool<InnerMergeTakeFromBag>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            BagIndex = default;
-            Target = default;
-            ObjectPool<InnerMergeTakeFromBag>.Return(this);
-        }
-
-        public int BagIndex { get; set; }
-
-        public int Target { get; set; }
-    }
-
-    [MemoryPackable]
-    public sealed partial class InnerMergeClaimReward : IDisposable, IObjectPool
-    {
-        [MemoryPackIgnore]
-        public bool IsRented { get; set; }
-
-        public static InnerMergeClaimReward Create()
-        {
-            var message = ObjectPool<InnerMergeClaimReward>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            PieceId = default;
-            ObjectPool<InnerMergeClaimReward>.Return(this);
-        }
-
-        public int PieceId { get; set; }
-    }
-
-    [MemoryPackable]
-    public sealed partial class InnerMergeDeliverOrder : IDisposable, IObjectPool
-    {
-        [MemoryPackIgnore]
-        public bool IsRented { get; set; }
-
-        public static InnerMergeDeliverOrder Create()
-        {
-            var message = ObjectPool<InnerMergeDeliverOrder>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            OrderId = default;
-            ObjectPool<InnerMergeDeliverOrder>.Return(this);
-        }
-
-        public int OrderId { get; set; }
-    }
-
-    [MemoryPackable]
-    public sealed partial class InnerMergeGm : IDisposable, IObjectPool
-    {
-        [MemoryPackIgnore]
-        public bool IsRented { get; set; }
-
-        public static InnerMergeGm Create()
-        {
-            var message = ObjectPool<InnerMergeGm>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            Cell = default;
-            PieceId = default;
-            BubbleSeconds = default;
-            ObjectPool<InnerMergeGm>.Return(this);
-        }
-
-        public int Cell { get; set; }
-
-        public int PieceId { get; set; }
-
-        public int BubbleSeconds { get; set; }
+        public int C { get; set; }
     }
 
     [MemoryPackable]

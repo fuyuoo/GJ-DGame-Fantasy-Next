@@ -87,14 +87,14 @@ internal static class RuleCases
         LogicalTime(),
         StateRoundTrip(),
         RandomStream(),
-        CommandCreate()
+        CommandParameterCounts()
     ];
 
     /// <summary>
-    /// 从协议或回放还原指令：<see cref="MergeCommand.Create"/> 与工厂方法得到同一条指令，
-    /// 每种类型的参数形状固定；未知的类型、多给的参数被拒绝。
+    /// 每种指令的参数个数（spec #86 Q5）：按声明个数给参数时 <see cref="MergeCommand.Create"/> 成功，多给一个时被拒绝；
+    /// 工厂方法与 <see cref="MergeCommand.Create"/> 得到相等的指令。GmPutPiece 已用满 A/B/C，没有可多给的位置。
     /// </summary>
-    private static FixedCase CommandCreate()
+    private static FixedCase CommandParameterCounts()
     {
         (MergeCommand Made, MergeCommand Created)[] pairs =
         [
@@ -116,39 +116,56 @@ internal static class RuleCases
             (MergeCommand.DeliverOrder(101), MergeCommand.Create(MergeCommandType.DeliverOrder, 101)),
             (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward))
         ];
-        string Try(Func<object> create)
+        string Try(Func<MergeCommand> create)
         {
             try
             {
-                return create().ToString()!;
+                create();
+                return "accepted";
             }
             catch (ArgumentException)
             {
                 return "rejected";
             }
         }
+        // 给前 given 个参数，依次取 1、2、3，其余为 0。
+        string CreateWith(MergeCommandType kind, int given) =>
+            Try(() => MergeCommand.Create(kind, given > 0 ? 1 : 0, given > 1 ? 2 : 0, given > 2 ? 3 : 0));
+        string Line(MergeCommandType kind)
+        {
+            int count = MergeCommand.ParameterCount(kind);
+            string extra = count >= 3 ? "full" : CreateWith(kind, count + 1);
+            var pair = pairs.Single(item => item.Made.Kind == kind);
+            return $"{kind} {count} declared {CreateWith(kind, count)} extra {extra} factory {pair.Made.Equals(pair.Created)}";
+        }
 
-        return new FixedCase("command-create",
+        return new FixedCase("command-parameter-counts",
             [
-                "Drag Drag True", "TapEmitter Cell True", "SkipCharge Cell True", "ReleaseBubble Cell True",
-                "PopBubble Cell True", "CollectResource Cell True", "Sell Cell True", "Delete Cell True",
-                "Undo None True", "StoreToBag Cell True", "TakeFromBag TakeFromBag True", "ExpandBag None True",
-                "ClaimReward ClaimReward True", "GmPutPiece GmPutPiece True", "GmStoreReward GmStoreReward True",
-                "DeliverOrder DeliverOrder True", "ClaimDayReward None True",
-                "kinds 17", "unknown kind rejected", "unknown shape rejected", "undo with a cell rejected",
-                "sell with two cells rejected", "drag with a third value rejected",
-                "claim day reward with an order rejected", "deliver with two values rejected"
+                "Drag 2 declared accepted extra rejected factory True",
+                "TapEmitter 1 declared accepted extra rejected factory True",
+                "SkipCharge 1 declared accepted extra rejected factory True",
+                "ReleaseBubble 1 declared accepted extra rejected factory True",
+                "PopBubble 1 declared accepted extra rejected factory True",
+                "CollectResource 1 declared accepted extra rejected factory True",
+                "Sell 1 declared accepted extra rejected factory True",
+                "Delete 1 declared accepted extra rejected factory True",
+                "Undo 0 declared accepted extra rejected factory True",
+                "StoreToBag 1 declared accepted extra rejected factory True",
+                "TakeFromBag 2 declared accepted extra rejected factory True",
+                "ExpandBag 0 declared accepted extra rejected factory True",
+                "ClaimReward 1 declared accepted extra rejected factory True",
+                "GmPutPiece 3 declared accepted extra full factory True",
+                "GmStoreReward 1 declared accepted extra rejected factory True",
+                "DeliverOrder 1 declared accepted extra rejected factory True",
+                "ClaimDayReward 0 declared accepted extra rejected factory True",
+                "kinds 17", "factories 17", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
-                .. pairs.Select(pair => $"{pair.Made.Kind} {MergeCommand.ShapeOf(pair.Made.Kind)} {pair.Made.Equals(pair.Created)}"),
+                .. Enum.GetValues<MergeCommandType>().Select(Line),
                 $"kinds {Enum.GetValues<MergeCommandType>().Length}",
-                "unknown kind " + Try(() => MergeCommand.Create(0)),
-                "unknown shape " + Try(() => MergeCommand.ShapeOf((MergeCommandType)99)),
-                "undo with a cell " + Try(() => MergeCommand.Create(MergeCommandType.Undo, 1)),
-                "sell with two cells " + Try(() => MergeCommand.Create(MergeCommandType.Sell, 1, 2)),
-                "drag with a third value " + Try(() => MergeCommand.Create(MergeCommandType.Drag, 1, 2, 3)),
-                "claim day reward with an order " + Try(() => MergeCommand.Create(MergeCommandType.ClaimDayReward, 101)),
-                "deliver with two values " + Try(() => MergeCommand.Create(MergeCommandType.DeliverOrder, 101, 1))
+                $"factories {pairs.Select(pair => pair.Made.Kind).Distinct().Count()}",
+                $"kind 0 count {MergeCommand.ParameterCount(0)} {Try(() => MergeCommand.Create(0))}",
+                $"kind 99 count {MergeCommand.ParameterCount((MergeCommandType)99)} {Try(() => MergeCommand.Create((MergeCommandType)99))}"
             ]);
     }
 

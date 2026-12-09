@@ -39,41 +39,11 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
             var item = InnerMergeOperation.Create();
             item.Sequence = command.Sequence;
             item.LogicalTime = command.LogicalTime;
-            item.Kind = (int)command.Kind;
-            if (command.Drag != null)
-            {
-                item.Drag = InnerMergeDrag.Create();
-                item.Drag.Source = command.Drag.Source;
-                item.Drag.Target = command.Drag.Target;
-            }
-            if (command.Cell != null)
-            {
-                item.Cell = InnerMergeCell.Create();
-                item.Cell.Cell = command.Cell.Cell;
-            }
-            if (command.TakeFromBag != null)
-            {
-                item.TakeFromBag = InnerMergeTakeFromBag.Create();
-                item.TakeFromBag.BagIndex = command.TakeFromBag.BagIndex;
-                item.TakeFromBag.Target = command.TakeFromBag.Target;
-            }
-            if (command.ClaimReward != null)
-            {
-                item.ClaimReward = InnerMergeClaimReward.Create();
-                item.ClaimReward.PieceId = command.ClaimReward.PieceId;
-            }
-            if (command.Gm != null)
-            {
-                item.Gm = InnerMergeGm.Create();
-                item.Gm.Cell = command.Gm.Cell;
-                item.Gm.PieceId = command.Gm.PieceId;
-                item.Gm.BubbleSeconds = command.Gm.BubbleSeconds;
-            }
-            if (command.DeliverOrder != null)
-            {
-                item.DeliverOrder = InnerMergeDeliverOrder.Create();
-                item.DeliverOrder.OrderId = command.DeliverOrder.OrderId;
-            }
+            // 原样透传，类型和参数由 Game 按共享核心校验。
+            item.Kind = command.Kind;
+            item.A = command.A;
+            item.B = command.B;
+            item.C = command.C;
             inner.Commands.Add(item);
         }
         using var result = await MergeGate.Forward(session, inner);

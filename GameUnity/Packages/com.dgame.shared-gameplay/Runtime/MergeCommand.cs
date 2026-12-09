@@ -61,7 +61,10 @@ namespace DGame.SharedGameplay
         DayRewardNotReady
     }
 
-    /// <summary>取值与协议的 MergeCommandKind 相同。</summary>
+    /// <summary>
+    /// 指令类型，协议的 Kind 字段传它的整数值。新增指令只改共享核心：这里加值，在 <see cref="MergeCommand.ParameterCount"/> 登记参数个数，
+    /// 再加工厂方法和处理器；协议、客户端编码、Gate、Game 原样透传。
+    /// </summary>
     public enum MergeCommandType
     {
         Drag = 1,
@@ -83,30 +86,10 @@ namespace DGame.SharedGameplay
         ClaimDayReward = 17
     }
 
-    /// <summary>指令带哪一组参数。同步协议里每种形状对应一个参数消息，各宿主按形状编解码。</summary>
-    public enum MergeCommandShape
-    {
-        /// <summary>没有参数。</summary>
-        None,
-        /// <summary>A 是格子。</summary>
-        Cell,
-        /// <summary>A 是源格，B 是目标格。</summary>
-        Drag,
-        /// <summary>A 是背包位置，B 是目标格。</summary>
-        TakeFromBag,
-        /// <summary>A 是棋子 ID。</summary>
-        ClaimReward,
-        /// <summary>A 是格子，B 是棋子 ID，C 是气泡秒数。</summary>
-        GmPutPiece,
-        /// <summary>A 是棋子 ID。</summary>
-        GmStoreReward,
-        /// <summary>A 是订单 ID。</summary>
-        DeliverOrder
-    }
-
     /// <summary>
-    /// 一条玩家指令。<see cref="A"/>、<see cref="B"/>、<see cref="C"/> 的含义由类型决定（见 <see cref="ShapeOf"/>），
-    /// 用工厂方法创建；从协议或回放还原时用 <see cref="Create"/>。
+    /// 一条玩家指令。<see cref="A"/>、<see cref="B"/>、<see cref="C"/> 的含义由类型决定（见各工厂方法），
+    /// 按 A、B、C 依次使用，个数见 <see cref="ParameterCount"/>，不用的为 0。
+    /// 用工厂方法创建；从协议或回放还原时用 <see cref="Create"/>，两者走同一个校验。
     /// </summary>
     public readonly struct MergeCommand : IEquatable<MergeCommand>
     {
@@ -120,7 +103,7 @@ namespace DGame.SharedGameplay
         /// <summary>GM 指令用来直接生成验收所需的局面，宿主不允许时被拒绝。</summary>
         public bool IsGm => Kind == MergeCommandType.GmPutPiece || Kind == MergeCommandType.GmStoreReward;
 
-        private MergeCommand(MergeCommandType kind, int a, int b, int c = 0)
+        private MergeCommand(MergeCommandType kind, int a, int b, int c)
         {
             Kind = kind;
             A = a;
@@ -128,15 +111,15 @@ namespace DGame.SharedGameplay
             C = c;
         }
 
-        /// <summary>这种指令带哪一组参数；未知的类型抛出异常。</summary>
-        public static MergeCommandShape ShapeOf(MergeCommandType kind)
+        /// <summary>这种指令用几个参数（A、B、C 依次）；未知的类型返回 -1。每种指令的参数个数只在这里定义。</summary>
+        public static int ParameterCount(MergeCommandType kind)
         {
             switch (kind)
             {
                 case MergeCommandType.Undo:
                 case MergeCommandType.ExpandBag:
                 case MergeCommandType.ClaimDayReward:
-                    return MergeCommandShape.None;
+                    return 0;
                 case MergeCommandType.TapEmitter:
                 case MergeCommandType.SkipCharge:
                 case MergeCommandType.ReleaseBubble:
@@ -145,100 +128,97 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.Sell:
                 case MergeCommandType.Delete:
                 case MergeCommandType.StoreToBag:
-                    return MergeCommandShape.Cell;
-                case MergeCommandType.Drag:
-                    return MergeCommandShape.Drag;
-                case MergeCommandType.TakeFromBag:
-                    return MergeCommandShape.TakeFromBag;
                 case MergeCommandType.ClaimReward:
-                    return MergeCommandShape.ClaimReward;
-                case MergeCommandType.GmPutPiece:
-                    return MergeCommandShape.GmPutPiece;
                 case MergeCommandType.GmStoreReward:
-                    return MergeCommandShape.GmStoreReward;
                 case MergeCommandType.DeliverOrder:
-                    return MergeCommandShape.DeliverOrder;
+                    return 1;
+                case MergeCommandType.Drag:
+                case MergeCommandType.TakeFromBag:
+                    return 2;
+                case MergeCommandType.GmPutPiece:
+                    return 3;
                 default:
-                    throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown command kind.");
+                    return -1;
             }
         }
 
         /// <summary>
-        /// 按类型和原始参数还原指令，参数含义见 <see cref="MergeCommandShape"/>。
-        /// 未知的类型、给了这种指令不用的参数时抛出 <see cref="ArgumentException"/>。
+        /// 按类型和原始参数还原指令。类型未知，或给了这种指令不用的参数（超出 <see cref="ParameterCount"/> 的位置不为 0）时返回 false。
         /// </summary>
-        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0)
+        public static bool TryCreate(MergeCommandType kind, int a, int b, int c, out MergeCommand command)
         {
-            var shape = ShapeOf(kind);
-            int used = shape == MergeCommandShape.None ? 0
-                : shape == MergeCommandShape.GmPutPiece ? 3
-                : shape == MergeCommandShape.Drag || shape == MergeCommandShape.TakeFromBag ? 2
-                : 1;
-            if ((used < 1 && a != 0) || (used < 2 && b != 0) || (used < 3 && c != 0))
-                throw new ArgumentException($"{kind} takes {used} parameter(s).");
-            return new MergeCommand(kind, a, b, c);
+            int used = ParameterCount(kind);
+            bool valid = used >= 0 && (used >= 1 || a == 0) && (used >= 2 || b == 0) && (used >= 3 || c == 0);
+            command = valid ? new MergeCommand(kind, a, b, c) : default;
+            return valid;
         }
 
+        /// <summary>同 <see cref="TryCreate"/>，不合法时抛出 <see cref="ArgumentException"/>。工厂方法都经过这里。</summary>
+        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0) =>
+            TryCreate(kind, a, b, c, out var command)
+                ? command
+                : throw new ArgumentException($"{kind} takes {ParameterCount(kind)} parameter(s).");
+
         /// <summary>把源格的棋子拖到目标格：依次按移动、合成、交换判定。</summary>
-        public static MergeCommand Drag(int source, int target) => new MergeCommand(MergeCommandType.Drag, source, target);
+        public static MergeCommand Drag(int source, int target) => Create(MergeCommandType.Drag, source, target);
 
         /// <summary>点击手动发射器：扣体力，从掉落袋抽一个棋子放到最近的空格。</summary>
-        public static MergeCommand TapEmitter(int cell) => new MergeCommand(MergeCommandType.TapEmitter, cell, 0);
+        public static MergeCommand TapEmitter(int cell) => Create(MergeCommandType.TapEmitter, cell);
 
         /// <summary>花钻石补满发射器最快恢复的那一层。</summary>
-        public static MergeCommand SkipCharge(int cell) => new MergeCommand(MergeCommandType.SkipCharge, cell, 0);
+        public static MergeCommand SkipCharge(int cell) => Create(MergeCommandType.SkipCharge, cell);
 
         /// <summary>花钻石释放气泡，保留原棋子。</summary>
-        public static MergeCommand ReleaseBubble(int cell) => new MergeCommand(MergeCommandType.ReleaseBubble, cell, 0);
+        public static MergeCommand ReleaseBubble(int cell) => Create(MergeCommandType.ReleaseBubble, cell);
 
         /// <summary>戳破气泡，变成替换棋子。</summary>
-        public static MergeCommand PopBubble(int cell) => new MergeCommand(MergeCommandType.PopBubble, cell, 0);
+        public static MergeCommand PopBubble(int cell) => Create(MergeCommandType.PopBubble, cell);
 
         /// <summary>收取资源棋子。</summary>
-        public static MergeCommand CollectResource(int cell) => new MergeCommand(MergeCommandType.CollectResource, cell, 0);
+        public static MergeCommand CollectResource(int cell) => Create(MergeCommandType.CollectResource, cell);
 
         /// <summary>出售处置方式为出售的棋子，按售价加金币；可撤销。</summary>
-        public static MergeCommand Sell(int cell) => new MergeCommand(MergeCommandType.Sell, cell, 0);
+        public static MergeCommand Sell(int cell) => Create(MergeCommandType.Sell, cell);
 
         /// <summary>删除处置方式为删除的棋子；可撤销。</summary>
-        public static MergeCommand Delete(int cell) => new MergeCommand(MergeCommandType.Delete, cell, 0);
+        public static MergeCommand Delete(int cell) => Create(MergeCommandType.Delete, cell);
 
         /// <summary>撤销最近一次出售或删除：棋子回到原格，出售得到的金币扣回。</summary>
-        public static MergeCommand Undo() => new MergeCommand(MergeCommandType.Undo, 0, 0);
+        public static MergeCommand Undo() => Create(MergeCommandType.Undo);
 
         /// <summary>把普通格上的棋子放进背包末尾。</summary>
-        public static MergeCommand StoreToBag(int cell) => new MergeCommand(MergeCommandType.StoreToBag, cell, 0);
+        public static MergeCommand StoreToBag(int cell) => Create(MergeCommandType.StoreToBag, cell);
 
         /// <summary>
         /// 把背包第 <paramref name="bagIndex"/> 个棋子取到空格 <paramref name="target"/>，
         /// <see cref="FirstEmptyCell"/> 为行优先第一个空格；其余棋子前移。
         /// </summary>
         public static MergeCommand TakeFromBag(int bagIndex, int target = FirstEmptyCell) =>
-            new MergeCommand(MergeCommandType.TakeFromBag, bagIndex, target);
+            Create(MergeCommandType.TakeFromBag, bagIndex, target);
 
         /// <summary>花钻石给背包加一格，价格按扩容表。</summary>
-        public static MergeCommand ExpandBag() => new MergeCommand(MergeCommandType.ExpandBag, 0, 0);
+        public static MergeCommand ExpandBag() => Create(MergeCommandType.ExpandBag);
 
         /// <summary>从临时奖励仓领取该棋子最后入仓的那一个，放到行优先第一个空格。</summary>
-        public static MergeCommand ClaimReward(int pieceId) => new MergeCommand(MergeCommandType.ClaimReward, pieceId, 0);
+        public static MergeCommand ClaimReward(int pieceId) => Create(MergeCommandType.ClaimReward, pieceId);
 
         /// <summary>
         /// GM：在空格 <paramref name="cell"/> 上生成一个棋子，<see cref="FirstEmptyCell"/> 为行优先第一个空格；
         /// <paramref name="bubbleSeconds"/> 大于 0 时是这么多秒后到期的气泡。
         /// </summary>
         public static MergeCommand GmPutPiece(int cell, int pieceId, int bubbleSeconds) =>
-            new MergeCommand(MergeCommandType.GmPutPiece, cell, pieceId, bubbleSeconds);
+            Create(MergeCommandType.GmPutPiece, cell, pieceId, bubbleSeconds);
 
         /// <summary>GM：往临时奖励仓放一个棋子。</summary>
-        public static MergeCommand GmStoreReward(int pieceId) => new MergeCommand(MergeCommandType.GmStoreReward, pieceId, 0);
+        public static MergeCommand GmStoreReward(int pieceId) => Create(MergeCommandType.GmStoreReward, pieceId);
 
         /// <summary>
         /// 交付当天的一个订单：需求按棋盘上可交付的格子加背包合计，先扣棋盘（按 X、再按 Y），不足再按背包位置升序扣。
         /// </summary>
-        public static MergeCommand DeliverOrder(int orderId) => new MergeCommand(MergeCommandType.DeliverOrder, orderId, 0);
+        public static MergeCommand DeliverOrder(int orderId) => Create(MergeCommandType.DeliverOrder, orderId);
 
         /// <summary>领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。</summary>
-        public static MergeCommand ClaimDayReward() => new MergeCommand(MergeCommandType.ClaimDayReward, 0, 0);
+        public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
 
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
