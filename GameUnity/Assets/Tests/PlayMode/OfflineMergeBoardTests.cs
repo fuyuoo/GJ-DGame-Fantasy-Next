@@ -125,6 +125,34 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>GM 面板快捷区只有客户端 GM 一列：服务器 GM、批量、其他三列不存在；GM 表每行一个可点的快捷按钮，按表顺序。</summary>
+    [UnityTest]
+    public IEnumerator GmPanelQuickAreaHasOnlyTheClientColumn()
+    {
+        yield return LoadLogin();
+        try
+        {
+            yield return Click(Find("MergeGmEntry"));
+            yield return WaitFor(() => GameObject.Find(nameof(GMPanel)) != null, "打开 GM 面板");
+            var panel = Find(nameof(GMPanel)).transform;
+            string[] Children(string path) =>
+                panel.Find(path).Cast<Transform>().Select(child => child.name).ToArray();
+            // 只剩信息区、输入执行区和客户端 GM 列，其余三列连同标题都不在。
+            Assert.That(Children("Content"), Is.EqualTo(new[] { "BottomContent", "TopMsg" }));
+            Assert.That(Children("Content/BottomContent"), Is.EqualTo(new[] { "Operations", "ClientTitle", "ClientGM" }));
+            var buttons = panel.Find("Content/BottomContent/ClientGM/RightScroll/Viewport/m_tfRightQuickList")
+                .GetComponentsInChildren<Button>();
+            Assert.That(buttons.Select(button => button.GetComponentInChildren<Text>().text).ToArray(),
+                Is.EqualTo(TbGmConfig.DataList.Select(row => row.GmDesc).ToArray()), "GM 表每行一个快捷按钮");
+            Assert.That(buttons.All(button => button.IsInteractable()), Is.True, "快捷按钮可点");
+            yield return Capture("gm-panel-client-only");
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GMPanel>();
+        }
+    }
+
     /// <summary>
     /// 读不了的 GM 存档：改表后配置指纹变了，旧档的玩法版本对不上；或者内容损坏。
     /// 打开时提示无法读档并按表开局，存档文件留着；清空后可以照常玩、保存和读回。

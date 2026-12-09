@@ -20,15 +20,9 @@ namespace GameLogic
 		private InputField m_inputGmNum;
 		private InputField m_inputGmExecute;
 		private Button m_btnExecute;
-		private Transform m_tfLeftQuickList;
-		private Button m_btnServerTemp;
 		private Transform m_tfRightQuickList;
 		private Button m_btnClientTemp;
 		private Text m_textDisplay;
-		private Transform m_tfBatchQuickList;
-		private Button m_btnBatchTemp;
-		private Transform m_tfOtherQuickList;
-		private Button m_btnOtherTemp;
 
 		protected override void ScriptGenerator()
 		{
@@ -42,23 +36,14 @@ namespace GameLogic
 			m_inputGmNum = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputGmNum");
 			m_inputGmExecute = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputGmExecute");
 			m_btnExecute = FindChildComponent<Button>("Content/BottomContent/Operations/m_btnExecute");
-			m_tfLeftQuickList = FindChild("Content/BottomContent/ServerGM/LeftScroll/Viewport/m_tfLeftQuickList");
-			m_btnServerTemp = FindChildComponent<Button>("Content/BottomContent/ServerGM/LeftScroll/Viewport/m_tfLeftQuickList/m_btnServerTemp");
 			m_tfRightQuickList = FindChild("Content/BottomContent/ClientGM/RightScroll/Viewport/m_tfRightQuickList");
 			m_btnClientTemp = FindChildComponent<Button>("Content/BottomContent/ClientGM/RightScroll/Viewport/m_tfRightQuickList/m_btnClientTemp");
 			m_textDisplay = FindChildComponent<Text>("Content/TopMsg/DisplayScroll/Viewport/m_textDisplay");
-			m_tfBatchQuickList = FindChild("Content/BatchGMBg/BatchScroll/Viewport/m_tfBatchQuickList");
-			m_btnBatchTemp = FindChildComponent<Button>("Content/BatchGMBg/BatchScroll/Viewport/m_tfBatchQuickList/m_btnBatchTemp");
-			m_tfOtherQuickList = FindChild("Content/OtherGMBg/OtherScroll/Viewport/m_tfOtherQuickList");
-			m_btnOtherTemp = FindChildComponent<Button>("Content/OtherGMBg/OtherScroll/Viewport/m_tfOtherQuickList/m_btnOtherTemp");
 			m_btnLastExecute.onClick.AddListener(OnClickLastExecuteBtn);
 			m_btnExecuteNoClose.onClick.AddListener(OnClickExecuteNoCloseBtn);
 			m_btnClose.onClick.AddListener(OnClickCloseBtn);
 			m_btnExecute.onClick.AddListener(OnClickExecuteBtn);
-			m_btnServerTemp.onClick.AddListener(OnClickServerTempBtn);
 			m_btnClientTemp.onClick.AddListener(OnClickClientTempBtn);
-			m_btnBatchTemp.onClick.AddListener(OnClickBatchTempBtn);
-			m_btnOtherTemp.onClick.AddListener(OnClickOtherTempBtn);
 		}
 
 		#endregion
@@ -81,103 +66,17 @@ namespace GameLogic
 
 		private List<GmConfig> m_gmConfigs;
 
-		private List<QuickGmButtonInfo> m_listRmdGmLeft = new List<QuickGmButtonInfo>();
-		private List<QuickGmButtonInfo> m_listRmdGmRight = new List<QuickGmButtonInfo>();
-		private List<QuickGmButtonInfo> m_listRmdGmOther = new List<QuickGmButtonInfo>();
-		private List<QuickGmButtonInfo> m_listRmdGmBatch = new List<QuickGmButtonInfo>();
-
-		private List<QuickGmButtonInfo> ListRmdGmLeft
-		{
-			get
-			{
-				if (m_listRmdGmLeft.Count < 1)
-				{
-					if (m_gmConfigs != null)
-					{
-						for (int i = 0; i < m_gmConfigs.Count; i++)
-						{
-							var cfg = m_gmConfigs[i];
-
-							if (cfg.GmType == 2)
-							{
-								m_listRmdGmLeft.Add(new QuickGmButtonInfo(cfg.GmDesc, cfg.GmOrder, ExecuteCfgGM, cfg));
-							}
-						}
-					}
-				}
-
-				return m_listRmdGmLeft;
-			}
-		}
-
-		private List<QuickGmButtonInfo> ListRmdGmRight
-		{
-			get
-			{
-				if (m_listRmdGmRight.Count < 1)
-				{
-					if (m_gmConfigs != null)
-					{
-						for (int i = 0; i < m_gmConfigs.Count; i++)
-						{
-							var cfg = m_gmConfigs[i];
-
-							if (cfg.GmType == 1)
-							{
-								m_listRmdGmRight.Add(new QuickGmButtonInfo(cfg.GmDesc, cfg.GmOrder, ExecuteCfgGM, cfg));
-							}
-						}
-					}
-				}
-
-				return m_listRmdGmRight;
-			}
-		}
-
-		private List<QuickGmButtonInfo> ListRmdGmOther
-		{
-			get
-			{
-				if (m_listRmdGmOther.Count < 1)
-				{
-					// m_listRmdGmOther.Add(new QuickGmButtonInfo("GC", "gc", OnExecuteGcGm));
-				}
-
-				return m_listRmdGmOther;
-			}
-		}
-
 		#endregion
 
 		#region 函数
 
+		/// <summary>GM 表每一行一个快捷按钮，都由客户端 GM 执行。</summary>
 		private void CreateQuickGmButtons()
 		{
-			foreach (var btnInfo in ListRmdGmRight)
+			foreach (var cfg in m_gmConfigs)
 			{
+				var btnInfo = new QuickGmButtonInfo(cfg.GmDesc, cfg.GmOrder, ExecuteCfgGM, cfg);
 				var newButtonGo = GameObject.Instantiate(m_btnClientTemp.gameObject, m_tfRightQuickList);
-				newButtonGo.SetActive(true);
-
-				var buttonText = FindChildComponent<Text>(newButtonGo.transform, "Text");
-				buttonText.text = btnInfo.GmName;
-				var button = newButtonGo.GetComponent<Button>();
-				button.onClick.AddListener(btnInfo.Execute);
-			}
-
-			foreach (var btnInfo in ListRmdGmLeft)
-			{
-				var newButtonGo = GameObject.Instantiate(m_btnServerTemp.gameObject, m_tfLeftQuickList);
-				newButtonGo.SetActive(true);
-
-				var buttonText = FindChildComponent<Text>(newButtonGo.transform, "Text");
-				buttonText.text = btnInfo.GmName;
-				var button = newButtonGo.GetComponent<Button>();
-				button.onClick.AddListener(btnInfo.Execute);
-			}
-
-			foreach (var btnInfo in ListRmdGmOther)
-			{
-				var newButtonGo = GameObject.Instantiate(m_btnOtherTemp.gameObject, m_tfOtherQuickList);
 				newButtonGo.SetActive(true);
 
 				var buttonText = FindChildComponent<Text>(newButtonGo.transform, "Text");
@@ -212,7 +111,6 @@ namespace GameLogic
 				{
 					var saveGm = new CacheGm();
 					saveGm.CacheCfg.GmOrder = m_inputGm.text;
-					saveGm.CacheCfg.GmType = cfg.GmType;
 					saveGm.CacheCfg.ExecuteClose = cfg.ExecuteClose;
 					saveGm.BatchNum = int.Parse(m_inputGmExecute.text);
 					OnExecuteCfgGM(0, saveGm);
@@ -270,15 +168,7 @@ namespace GameLogic
 				curOrderStr += " " + inputNum;
 			}
 
-			if (cacheGm.CacheCfg.GmType == 1)
-			{
-				//客户端的GM
-				ClientGM.Instance.HandleClientGm(curOrderStr);
-			}
-			else
-			{
-				// 服务器GM预留
-			}
+			ClientGM.Instance.HandleClientGm(curOrderStr);
 
 			m_gmCfgCommendIndex = 0;
 
@@ -399,7 +289,6 @@ namespace GameLogic
 
 				var saveGm = new CacheGm();
 				saveGm.CacheCfg.GmOrder = m_inputGm.text;
-				saveGm.CacheCfg.GmType = cfg.GmType;
 				saveGm.CacheCfg.ExecuteClose = cfg.ExecuteClose;
 				saveGm.BatchNum = executeNum;
 				if (executeNum > 0 && executeNum <= 10)
@@ -412,19 +301,7 @@ namespace GameLogic
 			}
 		}
 
-		private void OnClickServerTempBtn()
-		{
-		}
-
 		private void OnClickClientTempBtn()
-		{
-		}
-
-		private void OnClickBatchTempBtn()
-		{
-		}
-
-		private void OnClickOtherTempBtn()
 		{
 		}
 
