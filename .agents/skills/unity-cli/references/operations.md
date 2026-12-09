@@ -65,6 +65,12 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 实际删除须获得对应授权后才传 `confirm=true`。普通对象/组件编辑按任务和已有授权执行；`gameobject set_transform` 无 `dry_run`，先核对对象身份和当前属性，再传目标值，`position` 表示 localPosition，执行后回读确认。
 
+Prefab 资产写入后核对落盘：
+
+- `component_add`、`component_set_properties` 改 Prefab 资产只改内存，`editor_save_all` 只存场景，Pipeline 没有保存资源的命令。落盘只用 `script_eval` 执行 `AssetDatabase.SaveAssets()` 这一句，不夹带其他写入。
+- `prefab_save_contents` 保存时，Unity 会把 Button 空着的 `m_TargetGraphic` 自动补成按钮自身的 `Image`，按下变色随之改变。
+- 落盘后看目标 Prefab 的 `git diff`，只应有本次改动；多出的 `m_TargetGraphic` 用 `component_set_properties` 改回空值，再落盘一次。
+
 删除、覆盖、依赖、设置、平台和真实构建遵守 [仓库授权边界](../../../../AGENTS.md)。全局保存可能影响用户其他脏资源，应核对真实保存范围。任务记录用于保存目标、授权和证据，不是 Workflow 执行计划。
 
 超时或断连视作结果未知：通过对应状态命令或目标回读确认，禁止换 MCP/CLI/Workflow 自动重放写入。异步构建、包、平台和烘焙按实际契约轮询并核对业务结果。截图保存到临时证据路径，核对视图与文件；不得为了截图擅自修改场景或相机。
