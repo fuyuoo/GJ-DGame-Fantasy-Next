@@ -122,6 +122,18 @@ class WorkflowCoreTests(unittest.TestCase):
             checks.solution_inputs(Context(project))
         self.assertEqual(raised.exception.status, "blocked")
 
+    def test_sources_unity_does_not_import_are_not_expected_in_solution(self):
+        project = self.project()
+        for folder in ("Assets/SourceGenerator~/Common", "Assets/.hidden"):
+            (project / folder).mkdir(parents=True)
+            (project / folder / "Ignored.cs").write_text("class Ignored {}", encoding="utf-8")
+        (project / "Assets/Listed.cs").write_text("class Listed {}", encoding="utf-8")
+        (project / "Game.csproj").write_text(
+            '<Project><ItemGroup><Compile Include="Assets\\Listed.cs" /></ItemGroup></Project>', encoding="utf-8")
+        (project / "GameUnity.sln").write_text(
+            'Project("{FAKE}") = "Game", "Game.csproj", "{GAME}"\nEndProject\n', encoding="utf-8")
+        self.assertEqual(checks.solution_inputs(Context(project)), {"projects": 1, "sources": 1})
+
     def test_editor_identity_evidence_redacts_raw_process_arguments(self):
         sample = {"processId": 123, "projectPath": "/repo/GameUnity",
                   "CommandLine": 'Unity.exe -projectPath "/repo/GameUnity" -credential example-only'}

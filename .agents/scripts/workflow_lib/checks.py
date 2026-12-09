@@ -171,8 +171,11 @@ def solution_inputs(context):
         for item in ET.parse(path).getroot().iter():
             if item.tag.rsplit("}", 1)[-1] == "Compile" and item.get("Include"):
                 sources.add((path.parent / item.get("Include").replace("\\", "/")).resolve())
+    # Unity 不导入以 ~ 结尾或以 . 开头的目录和文件，它们不会进工程文件。
     missing = [str(path.relative_to(context.project)) for path in (context.project / "Assets").rglob("*.cs")
-               if path.resolve() not in sources]
+               if path.resolve() not in sources
+               and not any(part.endswith("~") or part.startswith(".")
+                           for part in path.relative_to(context.project).parts)]
     if missing:
         more = f" (+{len(missing) - 30} more not shown)" if len(missing) > 30 else ""
         blocked(f"{len(missing)} sources absent from the generated solution; regenerate project files: "
