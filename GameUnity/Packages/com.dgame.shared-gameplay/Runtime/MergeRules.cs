@@ -1,0 +1,578 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+
+namespace DGame.SharedGameplay
+{
+    public enum PieceKind
+    {
+        Product = 1,
+        Emitter = 2,
+        Prerequisite = 3,
+        Resource = 4
+    }
+
+    public enum PieceDisposal
+    {
+        None = 0,
+        Sell = 1,
+        Delete = 2
+    }
+
+    public enum RewardType
+    {
+        Stamina = 1,
+        Gold = 2,
+        Diamond = 3,
+        Piece = 4
+    }
+
+    public enum CellState
+    {
+        Empty = 1,
+        Normal = 2,
+        Bubble = 3,
+        HalfMask = 4,
+        DayMask = 5,
+        NormalMask = 6,
+        RewardMask = 7
+    }
+
+    /// <summary>棋盘表的一行，由宿主从 Luban 生成表逐字段复制。</summary>
+    public sealed class MergeBoardRow
+    {
+        public int Id { get; }
+        public int Width { get; }
+        public int Height { get; }
+        public string StateId { get; }
+        public string Version { get; }
+        public int Seed { get; }
+
+        public MergeBoardRow(int id, int width, int height, string stateId, string version, int seed)
+        {
+            Id = id;
+            Width = width;
+            Height = height;
+            StateId = stateId;
+            Version = version;
+            Seed = seed;
+        }
+    }
+
+    /// <summary>GameConfig 杂项表。时间单位为秒，价格单位为钻石。</summary>
+    public sealed class MergeSettings
+    {
+        public int StaminaMax { get; }
+        public int StaminaRecoverSeconds { get; }
+        public int EmitterStaminaCost { get; }
+        public int InitialStamina { get; }
+        public int InitialGold { get; }
+        public int InitialDiamond { get; }
+        public int BubbleExpirePieceId { get; }
+        public IReadOnlyList<int> BubbleReleasePrices { get; }
+        public IReadOnlyList<int> SkipChargePrices { get; }
+        public int SkipChargeMinPrice { get; }
+        public int BackpackInitialSlots { get; }
+        public int BackpackMaxSlots { get; }
+        public int CommandTimeToleranceSeconds { get; }
+
+        public MergeSettings(int staminaMax, int staminaRecoverSeconds, int emitterStaminaCost, int initialStamina,
+            int initialGold, int initialDiamond, int bubbleExpirePieceId, IReadOnlyList<int> bubbleReleasePrices,
+            IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice, int backpackInitialSlots,
+            int backpackMaxSlots, int commandTimeToleranceSeconds)
+        {
+            StaminaMax = staminaMax;
+            StaminaRecoverSeconds = staminaRecoverSeconds;
+            EmitterStaminaCost = emitterStaminaCost;
+            InitialStamina = initialStamina;
+            InitialGold = initialGold;
+            InitialDiamond = initialDiamond;
+            BubbleExpirePieceId = bubbleExpirePieceId;
+            BubbleReleasePrices = bubbleReleasePrices;
+            SkipChargePrices = skipChargePrices;
+            SkipChargeMinPrice = skipChargeMinPrice;
+            BackpackInitialSlots = backpackInitialSlots;
+            BackpackMaxSlots = backpackMaxSlots;
+            CommandTimeToleranceSeconds = commandTimeToleranceSeconds;
+        }
+    }
+
+    /// <summary>合成后掉落的一项。<see cref="PieceId"/> 为 0 表示不掉落。</summary>
+    public readonly struct PieceDrop
+    {
+        public int PieceId { get; }
+        public int Weight { get; }
+        public int BubbleSeconds { get; }
+
+        public PieceDrop(int pieceId, int weight, int bubbleSeconds)
+        {
+            PieceId = pieceId;
+            Weight = weight;
+            BubbleSeconds = bubbleSeconds;
+        }
+    }
+
+    public readonly struct PieceBagEntry
+    {
+        public int PieceId { get; }
+        public int Count { get; }
+
+        public PieceBagEntry(int pieceId, int count)
+        {
+            PieceId = pieceId;
+            Count = count;
+        }
+    }
+
+    /// <summary>奖励条目。<see cref="PieceId"/> 只在类型为棋子时有效。</summary>
+    public readonly struct RewardEntry
+    {
+        public RewardType Type { get; }
+        public int PieceId { get; }
+        public int Count { get; }
+
+        public RewardEntry(RewardType type, int pieceId, int count)
+        {
+            Type = type;
+            PieceId = pieceId;
+            Count = count;
+        }
+    }
+
+    /// <summary>棋子表一行里只对发射器有效的字段：掉落袋、层数与充能。</summary>
+    public sealed class MergeEmitterRule
+    {
+        public IReadOnlyList<PieceBagEntry> DropBag { get; }
+        public int UsesPerLayer { get; }
+        public int Layers { get; }
+        public int ChargeSeconds { get; }
+        public int SkipChargeFactor { get; }
+        /// <summary>0 为耗尽后保留。</summary>
+        public int DepletedPieceId { get; }
+
+        public MergeEmitterRule(IReadOnlyList<PieceBagEntry> dropBag, int usesPerLayer, int layers, int chargeSeconds,
+            int skipChargeFactor, int depletedPieceId)
+        {
+            DropBag = dropBag;
+            UsesPerLayer = usesPerLayer;
+            Layers = layers;
+            ChargeSeconds = chargeSeconds;
+            SkipChargeFactor = skipChargeFactor;
+            DepletedPieceId = depletedPieceId;
+        }
+    }
+
+    /// <summary>棋子表的一行。资源收取值只对资源棋子有效。</summary>
+    public sealed class MergePiece
+    {
+        public int Id { get; }
+        public PieceKind Kind { get; }
+        /// <summary>发射器 1 为手动；资源棋子为 <see cref="RewardType"/> 的体力、金币或钻石。</summary>
+        public int SubType { get; }
+        public int Level { get; }
+        public int ChainId { get; }
+        /// <summary>0 为链顶。</summary>
+        public int MergeResultId { get; }
+        public int ResourceValue { get; }
+        public int BubbleReleasePrice { get; }
+        public PieceDisposal Disposal { get; }
+        public int SellPrice { get; }
+        public IReadOnlyList<PieceDrop> AfterMergeDrops { get; }
+        /// <summary>非发射器为 null。</summary>
+        public MergeEmitterRule Emitter { get; }
+
+        public MergePiece(int id, PieceKind kind, int subType, int level, int chainId, int mergeResultId,
+            int resourceValue, int bubbleReleasePrice, PieceDisposal disposal, int sellPrice,
+            IReadOnlyList<PieceDrop> afterMergeDrops, MergeEmitterRule emitter)
+        {
+            Id = id;
+            Kind = kind;
+            SubType = subType;
+            Level = level;
+            ChainId = chainId;
+            MergeResultId = mergeResultId;
+            ResourceValue = resourceValue;
+            BubbleReleasePrice = bubbleReleasePrice;
+            Disposal = disposal;
+            SellPrice = sellPrice;
+            AfterMergeDrops = afterMergeDrops;
+            Emitter = emitter;
+        }
+    }
+
+    /// <summary>格子状态表的一行：该状态下各操作的开关。</summary>
+    public sealed class MergeCellStateRule
+    {
+        public CellState State { get; }
+        public bool CanMove { get; }
+        public bool CanMerge { get; }
+        public bool CanTap { get; }
+        public bool CanDrag { get; }
+        public bool CanTarget { get; }
+        public bool CanSubmitOrder { get; }
+        /// <summary>解开或转化后的状态，null 为不转化。</summary>
+        public CellState? NextState { get; }
+
+        public MergeCellStateRule(CellState state, bool canMove, bool canMerge, bool canTap, bool canDrag,
+            bool canTarget, bool canSubmitOrder, CellState? nextState)
+        {
+            State = state;
+            CanMove = canMove;
+            CanMerge = canMerge;
+            CanTap = canTap;
+            CanDrag = canDrag;
+            CanTarget = canTarget;
+            CanSubmitOrder = canSubmitOrder;
+            NextState = nextState;
+        }
+    }
+
+    /// <summary>初始棋盘表的一格。</summary>
+    public sealed class MergeInitialCell
+    {
+        public int Id { get; }
+        public int X { get; }
+        public int Y { get; }
+        /// <summary>0 为没有棋子。</summary>
+        public int PieceId { get; }
+        public CellState State { get; }
+        /// <summary>经营日遮罩解开的经营日。</summary>
+        public int UnlockDay { get; }
+        public IReadOnlyList<RewardEntry> Rewards { get; }
+
+        public MergeInitialCell(int id, int x, int y, int pieceId, CellState state, int unlockDay,
+            IReadOnlyList<RewardEntry> rewards)
+        {
+            Id = id;
+            X = x;
+            Y = y;
+            PieceId = pieceId;
+            State = state;
+            UnlockDay = unlockDay;
+            Rewards = rewards;
+        }
+    }
+
+    /// <summary>背包扩到 <see cref="Slots"/> 格的钻石价。</summary>
+    public readonly struct MergeBackpackExpansion
+    {
+        public int Slots { get; }
+        public int DiamondPrice { get; }
+
+        public MergeBackpackExpansion(int slots, int diamondPrice)
+        {
+            Slots = slots;
+            DiamondPrice = diamondPrice;
+        }
+    }
+
+    public enum MergeRuleProblemKind
+    {
+        MissingTable,
+        InvalidRowCount,
+        MissingField,
+        BadReference
+    }
+
+    /// <summary>规则配置的一处缺项，定位到表、行和字段。</summary>
+    public readonly struct MergeRuleProblem
+    {
+        public MergeRuleProblemKind Kind { get; }
+        public string Table { get; }
+        public string Location { get; }
+
+        public MergeRuleProblem(MergeRuleProblemKind kind, string table, string location)
+        {
+            Kind = kind;
+            Table = table;
+            Location = location;
+        }
+
+        public override string ToString() => $"{Kind} {Table}{Location}";
+    }
+
+    public sealed class MergeRulesException : Exception
+    {
+        public IReadOnlyList<MergeRuleProblem> Problems { get; }
+
+        public MergeRulesException(IReadOnlyList<MergeRuleProblem> problems)
+            : base("Merge rules are incomplete: " + string.Join("; ", problems))
+        {
+            Problems = problems;
+        }
+    }
+
+    /// <summary>二合玩法的只读规则配置。三端宿主都从生成表经 <see cref="FromTables"/> 装配。</summary>
+    public sealed class MergeRules
+    {
+        public const string BoardTable = "TbMergeBoardConfig";
+        public const string SettingsTable = "TbGameConfig";
+        public const string PieceTable = "TbMergePieceConfig";
+        public const string CellStateTable = "TbMergeCellStateConfig";
+        public const string InitialBoardTable = "TbMergeInitialBoardConfig";
+        public const string BackpackExpandTable = "TbMergeBackpackExpandConfig";
+
+        public string InitialStateId { get; }
+        public int Width { get; }
+        public int Height { get; }
+        public int Seed { get; }
+        public MergeSettings Settings { get; }
+        public IReadOnlyDictionary<int, MergePiece> Pieces { get; }
+        public IReadOnlyDictionary<CellState, MergeCellStateRule> CellStates { get; }
+        /// <summary>按格子下标（Y × 宽 + X）排列的初始棋盘。</summary>
+        public IReadOnlyList<MergeInitialCell> InitialBoard { get; }
+        /// <summary>初始棋盘每格的棋子 ID，0 为没有棋子。</summary>
+        public IReadOnlyList<int> InitialCells { get; }
+        /// <summary>扩容后的格数 → 钻石价。</summary>
+        public IReadOnlyDictionary<int, int> BackpackExpandPrices { get; }
+        /// <summary>棋盘表版本加全部规则数据的指纹，三端一致才算同一份配置。</summary>
+        public string ConfigurationVersion { get; }
+        public string PlayVersion { get; }
+
+        /// <summary>表不存在时传 null。有缺项时抛出 <see cref="MergeRulesException"/>，不返回部分装配的配置。</summary>
+        public static MergeRules FromTables(IReadOnlyList<MergeBoardRow> boards, MergeSettings settings,
+            IReadOnlyList<MergePiece> pieces, IReadOnlyList<MergeCellStateRule> cellStates,
+            IReadOnlyList<MergeInitialCell> initialCells, IReadOnlyList<MergeBackpackExpansion> backpackExpansions)
+        {
+            var problems = new List<MergeRuleProblem>();
+            void Add(MergeRuleProblemKind kind, string table, string location)
+                => problems.Add(new MergeRuleProblem(kind, table, location));
+            bool Exists<T>(IReadOnlyList<T> rows, string table)
+            {
+                if (rows == null)
+                    Add(MergeRuleProblemKind.MissingTable, table, string.Empty);
+                else if (rows.Count == 0)
+                    Add(MergeRuleProblemKind.InvalidRowCount, table, " rows=0");
+                return rows != null && rows.Count > 0;
+            }
+
+            // 被引用的表缺失时只报缺表，不再逐行报坏引用。
+            var pieceIds = Exists(pieces, PieceTable) ? new HashSet<int>(pieces.Select(piece => piece.Id)) : null;
+            var states = Exists(cellStates, CellStateTable)
+                ? new HashSet<CellState>(cellStates.Select(rule => rule.State))
+                : null;
+            void Require(bool present, string table, string location)
+            {
+                if (!present)
+                    Add(MergeRuleProblemKind.MissingField, table, location);
+            }
+            void RequirePiece(int pieceId, bool optional, string table, string location)
+            {
+                if (pieceId == 0)
+                    Require(optional, table, location);
+                else if (pieceIds != null && !pieceIds.Contains(pieceId))
+                    Add(MergeRuleProblemKind.BadReference, table, $"{location}={pieceId}");
+            }
+
+            MergeBoardRow board = null;
+            if (boards == null)
+                Add(MergeRuleProblemKind.MissingTable, BoardTable, string.Empty);
+            else if (boards.Count != 1)
+                Add(MergeRuleProblemKind.InvalidRowCount, BoardTable, $" rows={boards.Count}");
+            else
+                board = boards[0];
+            if (board != null)
+            {
+                string row = $"[{board.Id}].";
+                Require(board.Width > 0, BoardTable, row + nameof(board.Width));
+                Require(board.Height > 0, BoardTable, row + nameof(board.Height));
+                Require(!string.IsNullOrWhiteSpace(board.StateId), BoardTable, row + nameof(board.StateId));
+                Require(!string.IsNullOrWhiteSpace(board.Version), BoardTable, row + nameof(board.Version));
+            }
+
+            if (settings == null)
+            {
+                Add(MergeRuleProblemKind.MissingTable, SettingsTable, string.Empty);
+            }
+            else
+            {
+                Require(settings.StaminaMax > 0, SettingsTable, "." + nameof(settings.StaminaMax));
+                Require(settings.StaminaRecoverSeconds > 0, SettingsTable, "." + nameof(settings.StaminaRecoverSeconds));
+                Require(settings.BubbleReleasePrices != null, SettingsTable, "." + nameof(settings.BubbleReleasePrices));
+                Require(settings.SkipChargePrices != null, SettingsTable, "." + nameof(settings.SkipChargePrices));
+                Require(settings.BackpackInitialSlots >= 0 && settings.BackpackInitialSlots <= settings.BackpackMaxSlots,
+                    SettingsTable, "." + nameof(settings.BackpackInitialSlots));
+                RequirePiece(settings.BubbleExpirePieceId, false, SettingsTable, "." + nameof(settings.BubbleExpirePieceId));
+            }
+
+            foreach (var piece in pieces ?? Array.Empty<MergePiece>())
+            {
+                string row = $"[{piece.Id}].";
+                var emitter = piece.Emitter;
+                Require(piece.Level > 0, PieceTable, row + nameof(piece.Level));
+                Require(piece.ChainId > 0, PieceTable, row + nameof(piece.ChainId));
+                RequirePiece(piece.MergeResultId, true, PieceTable, row + nameof(piece.MergeResultId));
+                if (emitter != null)
+                    RequirePiece(emitter.DepletedPieceId, true, PieceTable, row + nameof(emitter.DepletedPieceId));
+                Require(piece.Disposal != PieceDisposal.Sell || piece.SellPrice > 0, PieceTable, row + nameof(piece.SellPrice));
+                Require(piece.AfterMergeDrops != null, PieceTable, row + nameof(piece.AfterMergeDrops));
+                for (int i = 0; i < (piece.AfterMergeDrops?.Count ?? 0); i++)
+                {
+                    var drop = piece.AfterMergeDrops[i];
+                    RequirePiece(drop.PieceId, true, PieceTable, $"{row}{nameof(piece.AfterMergeDrops)}[{i}]");
+                    Require(drop.Weight >= 0, PieceTable, $"{row}{nameof(piece.AfterMergeDrops)}[{i}].{nameof(drop.Weight)}");
+                }
+                if (emitter != null)
+                    Require(emitter.DropBag != null, PieceTable, row + nameof(emitter.DropBag));
+                for (int i = 0; i < (emitter?.DropBag?.Count ?? 0); i++)
+                {
+                    var entry = emitter.DropBag[i];
+                    RequirePiece(entry.PieceId, false, PieceTable, $"{row}{nameof(emitter.DropBag)}[{i}]");
+                    Require(entry.Count > 0, PieceTable, $"{row}{nameof(emitter.DropBag)}[{i}].{nameof(entry.Count)}");
+                }
+                if (piece.Kind == PieceKind.Emitter)
+                {
+                    Require(emitter?.DropBag?.Count > 0, PieceTable, row + nameof(emitter.DropBag));
+                    Require(emitter?.UsesPerLayer > 0, PieceTable, row + nameof(emitter.UsesPerLayer));
+                    Require(emitter?.Layers > 0, PieceTable, row + nameof(emitter.Layers));
+                    Require(emitter?.ChargeSeconds > 0, PieceTable, row + nameof(emitter.ChargeSeconds));
+                }
+                else if (piece.Kind == PieceKind.Resource)
+                {
+                    Require(piece.ResourceValue > 0, PieceTable, row + nameof(piece.ResourceValue));
+                    if (piece.SubType < (int)RewardType.Stamina || piece.SubType > (int)RewardType.Diamond)
+                        Add(MergeRuleProblemKind.BadReference, PieceTable, $"{row}{nameof(piece.SubType)}={piece.SubType}");
+                }
+            }
+
+            if (states != null)
+            {
+                // 每种格子状态都要有一行：规则按状态取操作开关，空格等状态在运行中才出现。
+                foreach (CellState state in Enum.GetValues(typeof(CellState)))
+                    Require(states.Contains(state), CellStateTable, $"[{state}]");
+            }
+            foreach (var rule in cellStates ?? Array.Empty<MergeCellStateRule>())
+            {
+                if (rule.NextState is CellState next && !states.Contains(next))
+                    Add(MergeRuleProblemKind.BadReference, CellStateTable, $"[{rule.State}].{nameof(rule.NextState)}={next}");
+                // 气泡释放、戳破、到期后变成下一状态，不能为空。
+                Require(rule.State != CellState.Bubble || rule.NextState != null, CellStateTable,
+                    $"[{rule.State}].{nameof(rule.NextState)}");
+            }
+
+            bool sized = board != null && board.Width > 0 && board.Height > 0;
+            if (initialCells == null)
+                Add(MergeRuleProblemKind.MissingTable, InitialBoardTable, string.Empty);
+            else if (sized && initialCells.Count != (long)board.Width * board.Height)
+                Add(MergeRuleProblemKind.InvalidRowCount, InitialBoardTable, $" rows={initialCells.Count}");
+            var positions = new HashSet<long>();
+            foreach (var cell in initialCells ?? Array.Empty<MergeInitialCell>())
+            {
+                string row = $"[{cell.Id}].";
+                bool inside = !sized || ((uint)cell.X < (uint)board.Width && (uint)cell.Y < (uint)board.Height);
+                if (!inside || !positions.Add(((long)cell.Y << 32) | (uint)cell.X))
+                    Add(MergeRuleProblemKind.BadReference, InitialBoardTable, $"{row}Position=({cell.X},{cell.Y})");
+                if (states != null && !states.Contains(cell.State))
+                    Add(MergeRuleProblemKind.BadReference, InitialBoardTable, $"{row}{nameof(cell.State)}={cell.State}");
+                RequirePiece(cell.PieceId, cell.State == CellState.Empty, InitialBoardTable, row + nameof(cell.PieceId));
+                Require(cell.State != CellState.DayMask || cell.UnlockDay > 0, InitialBoardTable, row + nameof(cell.UnlockDay));
+                Require(cell.Rewards != null && (cell.State != CellState.RewardMask || cell.Rewards.Count > 0),
+                    InitialBoardTable, row + nameof(cell.Rewards));
+                for (int i = 0; i < (cell.Rewards?.Count ?? 0); i++)
+                {
+                    var reward = cell.Rewards[i];
+                    Require(reward.Count > 0, InitialBoardTable, $"{row}{nameof(cell.Rewards)}[{i}].{nameof(reward.Count)}");
+                    if (reward.Type == RewardType.Piece)
+                        RequirePiece(reward.PieceId, false, InitialBoardTable, $"{row}{nameof(cell.Rewards)}[{i}].{nameof(reward.PieceId)}");
+                }
+            }
+
+            if (backpackExpansions == null)
+            {
+                Add(MergeRuleProblemKind.MissingTable, BackpackExpandTable, string.Empty);
+            }
+            else if (settings != null && settings.BackpackInitialSlots >= 0)
+            {
+                var priced = new HashSet<int>(backpackExpansions.Select(expansion => expansion.Slots));
+                for (int slots = settings.BackpackInitialSlots + 1; slots <= settings.BackpackMaxSlots; slots++)
+                    Require(priced.Contains(slots), BackpackExpandTable, $"[{slots}]");
+            }
+
+            if (problems.Count > 0)
+                throw new MergeRulesException(problems);
+            return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions);
+        }
+
+        private MergeRules(MergeBoardRow board, MergeSettings settings, IReadOnlyList<MergePiece> pieces,
+            IReadOnlyList<MergeCellStateRule> cellStates, IReadOnlyList<MergeInitialCell> initialCells,
+            IReadOnlyList<MergeBackpackExpansion> backpackExpansions)
+        {
+            InitialStateId = board.StateId;
+            Width = board.Width;
+            Height = board.Height;
+            Seed = board.Seed;
+            Settings = settings;
+
+            // 摘要与装配都按确定键排序，三端得到相同的配置版本。
+            var orderedPieces = pieces.OrderBy(piece => piece.Id).ToArray();
+            var orderedStates = cellStates.OrderBy(rule => rule.State).ToArray();
+            var orderedCells = initialCells.OrderBy(cell => cell.Y * board.Width + cell.X).ToArray();
+            var orderedExpansions = backpackExpansions.OrderBy(expansion => expansion.Slots).ToArray();
+            Pieces = orderedPieces.ToDictionary(piece => piece.Id);
+            CellStates = orderedStates.ToDictionary(rule => rule.State);
+            InitialBoard = Array.AsReadOnly(orderedCells);
+            InitialCells = Array.AsReadOnly(Array.ConvertAll(orderedCells, cell => cell.PieceId));
+            BackpackExpandPrices = orderedExpansions.ToDictionary(expansion => expansion.Slots, expansion => expansion.DiamondPrice);
+
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            void WriteAll(params int[] values)
+            {
+                foreach (int value in values)
+                    writer.Write(value);
+            }
+            void WriteList(IReadOnlyList<int> values)
+            {
+                writer.Write(values.Count);
+                foreach (int value in values)
+                    writer.Write(value);
+            }
+
+            writer.Write(board.StateId);
+            writer.Write(board.Version);
+            WriteAll(board.Width, board.Height, board.Seed);
+            WriteAll(settings.StaminaMax, settings.StaminaRecoverSeconds, settings.EmitterStaminaCost,
+                settings.InitialStamina, settings.InitialGold, settings.InitialDiamond, settings.BubbleExpirePieceId,
+                settings.SkipChargeMinPrice, settings.BackpackInitialSlots, settings.BackpackMaxSlots,
+                settings.CommandTimeToleranceSeconds);
+            WriteList(settings.BubbleReleasePrices);
+            WriteList(settings.SkipChargePrices);
+            // 非发射器按全 0、空掉落袋写入，指纹与发射器字段成组前相同。
+            var noEmitter = new MergeEmitterRule(dropBag: Array.Empty<PieceBagEntry>(), usesPerLayer: 0, layers: 0,
+                chargeSeconds: 0, skipChargeFactor: 0, depletedPieceId: 0);
+            foreach (var piece in orderedPieces)
+            {
+                var emitter = piece.Emitter ?? noEmitter;
+                WriteAll(piece.Id, (int)piece.Kind, piece.SubType, piece.Level, piece.ChainId, piece.MergeResultId,
+                    piece.ResourceValue, piece.BubbleReleasePrice, (int)piece.Disposal, piece.SellPrice,
+                    emitter.UsesPerLayer, emitter.Layers, emitter.ChargeSeconds, emitter.SkipChargeFactor,
+                    emitter.DepletedPieceId, piece.AfterMergeDrops.Count, emitter.DropBag.Count);
+                foreach (var drop in piece.AfterMergeDrops)
+                    WriteAll(drop.PieceId, drop.Weight, drop.BubbleSeconds);
+                foreach (var entry in emitter.DropBag)
+                    WriteAll(entry.PieceId, entry.Count);
+            }
+            foreach (var rule in orderedStates)
+            {
+                WriteAll((int)rule.State, (int)(rule.NextState ?? 0));
+                foreach (bool allowed in new[] { rule.CanMove, rule.CanMerge, rule.CanTap, rule.CanDrag, rule.CanTarget, rule.CanSubmitOrder })
+                    writer.Write(allowed);
+            }
+            foreach (var cell in orderedCells)
+            {
+                WriteAll(cell.X, cell.Y, cell.PieceId, (int)cell.State, cell.UnlockDay, cell.Rewards.Count);
+                foreach (var reward in cell.Rewards)
+                    WriteAll((int)reward.Type, reward.PieceId, reward.Count);
+            }
+            foreach (var expansion in orderedExpansions)
+                WriteAll(expansion.Slots, expansion.DiamondPrice);
+
+            using var sha = SHA256.Create();
+            string fingerprint = BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", string.Empty);
+            ConfigurationVersion = board.Version + "-" + fingerprint;
+            PlayVersion = $"merge-{MergeGame.RuleVersion}-{ConfigurationVersion}-{MergeGame.CommandVersion}";
+        }
+    }
+}

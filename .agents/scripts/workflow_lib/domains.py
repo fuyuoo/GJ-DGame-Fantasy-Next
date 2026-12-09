@@ -70,7 +70,7 @@ def luban_preview(run, mode):
     _, script, _, _ = luban._paths(run.context, mode)
     manifest = validation.pop("_manifest")
     return make_plan(
-        run, "luban", "export", {"mode": mode}, high_risk=True,
+        run, "luban", "export", {"mode": mode},
         inputs=inputs,
         preview={
             "script": str(script), "mode": mode, "validation": validation,

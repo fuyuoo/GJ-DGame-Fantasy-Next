@@ -16,7 +16,7 @@ UI 通过网络模块 `XxxNetMgr` 发起请求，从数据模块 `XxxDataMgr` �
 
 ## 业务示例：创建房间、订阅变化、保留快照
 
-示例中，房间推送和建房成功回包都由 `RoomRosterNetMgr` 接收，交给 `RoomRosterDataMgr` 保存房间 ID 和成员 ID。接入已有玩法时复用对应模块，避免重复订阅。
+示例中的建房协议仅作演示，本仓库中没有这些消息。房间推送和建房成功回包都由 `RoomRosterNetMgr` 接收，交给 `RoomRosterDataMgr` 保存房间 ID 和成员 ID。接入已有玩法时复用对应模块，避免重复订阅。
 
 ```csharp
 using System.Collections.Generic;
@@ -65,8 +65,8 @@ namespace GameLogic
 ```
 
 - **RPC**：`Call` 可能返回 null；类型匹配先排除空或非预期响应，再读错误码。`using` 覆盖成功和提前返回。示例复制房间 ID 和每个玩家 ID，不保存会随响应归池的列表或嵌套对象。
-- **推送**：首次连接前注册一次；切服和重连不重复注册。推送在主线程回调，回调结束后分发器按 `AutoReturn` 回收。已知消息既无业务订阅也无原生 Handler 时会断线；暂不实现的战斗推送可显式注册空回调。
-- **单向发送**：用协议的 `Create()` 建立并填写消息，再调用 `GameClient.Instance.Send(message)`；例如 `C2S_SyncFrameDataReq` 是单向消息，虽以 `Req` 命名也不用 `Call`。
+- **推送**：首次连接前注册一次；切服和重连不重复注册。推送在主线程回调，回调结束后分发器按 `AutoReturn` 回收。已知消息既无业务订阅也无原生 Handler 时会断线；暂不处理的推送可显式注册空回调。
+- **单向发送**：用协议的 `Create()` 建立并填写消息，再调用 `GameClient.Instance.Send(message)`；`IMessage` 类型的消息即使以 `Req` 命名也是单向的，不用 `Call`。
 
 ## 验证
 

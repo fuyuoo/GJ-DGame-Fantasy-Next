@@ -6,6 +6,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Unity CLI 输出 UTF-8；GBK 控制台下中文用例名会让 ConvertFrom-Json 解析失败。
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).ProviderPath
 $project = (Resolve-Path -LiteralPath $ProjectPath).ProviderPath
@@ -23,7 +25,12 @@ if (Test-Path -LiteralPath $fixture) { throw "已存在联机夹具：$fixture" 
 $invokeEditor = {
     param([string[]] $Arguments)
     $output = & $cli command --project-path $project @Arguments --format json --no-log-proxy
-    if ($LASTEXITCODE -ne 0) { throw "Unity CLI 失败：$($Arguments -join ' ')`n$output" }
+    if ($LASTEXITCODE -ne 0) {
+        # test status 在结果含失败用例时以非零退出，但 stdout 仍是完整状态；交给调用方按 summary 判断。
+        $state = if (($Arguments -join ' ') -eq 'test status' -and $output) { try { $output | Out-String | ConvertFrom-Json } catch { $null } }
+        if ($state -and $state.PSObject.Properties['status']) { return $state }
+        throw "Unity CLI 失败：$($Arguments -join ' ')`n$output"
+    }
     if ($output) { return ($output | Out-String | ConvertFrom-Json) }
 }.GetNewClosure()
 

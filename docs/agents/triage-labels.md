@@ -9,3 +9,5 @@
 | `wontfix` | `wontfix` | 决定不处理 |
 
 技能提到分诊角色时，使用表中对应的 GitHub 标签。
+
+本仓库另加一个标签 `needs-spec`：已分诊、现在不修，等用户用 `/feature-design #<号>` 立项。由 repo-maintain 的分诊步骤打上，spec 发布后随 issue 关闭。

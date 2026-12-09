@@ -6,10 +6,8 @@ namespace Fantasy;
 public sealed class MergeSaveData : Entity
 {
     public string PlayVersion { get; set; } = string.Empty;
-    public int Width { get; set; }
-    public int Height { get; set; }
-    public int Seed { get; set; }
-    public int[] Cells { get; set; } = [];
+    /// <summary>完整玩家玩法状态，共享规则 MergeGame.SaveState 的字节。</summary>
+    public byte[] State { get; set; } = [];
     public long ConfirmedSequence { get; set; }
     public UInt128 SessionPeerId { get; set; }
     public string AuthorityInstance { get; set; } = string.Empty;
@@ -22,15 +20,18 @@ public sealed class MergeSaveData : Entity
 
 public sealed class MergeCommandReceipt
 {
-    public int[] Cells { get; set; } = [];
+    /// <summary>这条指令结算后的完整玩法状态。</summary>
+    public byte[] State { get; set; } = [];
     public int Rejection { get; set; }
     public MergeCommandEvent[] Events { get; set; } = [];
 }
 
+/// <summary>共享规则 MergeEvent 的存档形态。</summary>
 public sealed class MergeCommandEvent
 {
-    public long LogicalTick { get; set; }
+    public int Kind { get; set; }
     public int Source { get; set; }
     public int Target { get; set; }
-    public int Item { get; set; }
+    public int Piece { get; set; }
+    public int Value { get; set; }
 }

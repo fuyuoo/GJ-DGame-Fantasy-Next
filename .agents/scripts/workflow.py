@@ -88,4 +88,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")  # 输出尾部可能含控制台编码表示不了的字符
     raise SystemExit(main())

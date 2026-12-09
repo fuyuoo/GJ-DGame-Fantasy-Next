@@ -9,5 +9,38 @@
     "ExecuteDirectly": true,
     "ExecuteClose": true,
     "AssConfig": 0
+  },
+  {
+    "GmID": 2,
+    "GmType": 1,
+    "GmDesc": "二合：生成棋子",
+    "GmOrder": "merge_put",
+    "OrderID": 22,
+    "Num": 0,
+    "ExecuteDirectly": false,
+    "ExecuteClose": true,
+    "AssConfig": 0
+  },
+  {
+    "GmID": 3,
+    "GmType": 1,
+    "GmDesc": "二合：生成气泡",
+    "GmOrder": "merge_put",
+    "OrderID": 22,
+    "Num": 600,
+    "ExecuteDirectly": false,
+    "ExecuteClose": true,
+    "AssConfig": 0
+  },
+  {
+    "GmID": 4,
+    "GmType": 1,
+    "GmDesc": "二合：临时仓放棋子",
+    "GmOrder": "merge_store",
+    "OrderID": 301,
+    "Num": 0,
+    "ExecuteDirectly": false,
+    "ExecuteClose": true,
+    "AssConfig": 0
   }
 ]

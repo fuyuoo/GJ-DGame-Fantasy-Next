@@ -6,7 +6,7 @@
 
 ## 适用范围与规范源
 
-- 仓库级配置和工具位于 `GameConfig/`、`GameRelease/` 和 `Tools/`。
+- 仓库级配置和工具位于 `GameConfig/` 和 `Tools/`。
 - Agent Skills 正文位于 `.agents/skills/`，Claude Code 和 Codex 共用，只维护一份；Claude 的接入方式见 [.agents/README.md](.agents/README.md#客户端读取入口)。
 - 二合玩法的目标架构见[二合游戏框架设计](Books/5-指令同步与客户端表现框架.md)，实现前先核对当前工程已有入口与测试。
 - 不回滚用户已有改动，不删除与当前任务无关的文件。
@@ -59,7 +59,7 @@ Claude Code 命中已注册技能时先用 Skill 工具加载，未注册时按�
 | 需要连接 Unity Editor / Player：场景、Prefab、组件、资源、编译、测试、构建预检 | [unity-cli](.agents/skills/unity-cli/SKILL.md)；纯源码或文档任务不连 Editor |
 | 新功能或功能变更从想法推进到 spec 与 tickets（用户入口） | [feature-design](.agents/skills/feature-design/SKILL.md) |
 | 按已发布 spec 实现并做设计对齐（用户入口，新对话） | [feature-build](.agents/skills/feature-build/SKILL.md) |
-| 复盘、架构优化、巡检后开 PR 合并到 main（用户入口，新对话） | [repo-maintain](.agents/skills/repo-maintain/SKILL.md) |
+| 复盘、架构优化、巡检、分诊后开 PR 合并到 main（用户入口，新对话） | [repo-maintain](.agents/skills/repo-maintain/SKILL.md) |
 
 ### 游戏数据驱动
 
@@ -129,6 +129,6 @@ GitHub Issues on `fuyuoo/GJ-DGame-Fantasy-Next`（始终传 `-R fuyuoo/GJ-DGame-
 
 ### Matt 工作流衔接
 
-日常只用三个入口，各在新对话运行：`/feature-design` 从想法推进到已发布的 spec 与 tickets，`/feature-build #<spec>` 串行实现并做设计对齐，`/repo-maintain #<spec> <分支>` 复盘、架构优化、巡检后开 PR 合并到 `main`。入口只负责编排，不需要和用户对话的模块交给全新上下文的子代理执行。内部按原文执行 Matt 的 `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement-spec`，收尾执行 `/retro` 与 `/improve-codebase-architecture`，均读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)。
+日常只用三个入口，各在新对话运行：`/feature-design` 从想法推进到已发布的 spec 与 tickets，`/feature-build #<spec>` 串行实现并做设计对齐，`/repo-maintain #<spec> <分支>` 复盘、架构优化、巡检、分诊后开 PR 合并到 `main`。入口负责编排和与用户对话。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理，只传指针、只收摘要；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。内部按原文执行 Matt 的 `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement-spec`，收尾执行 `/retro` 与 `/improve-codebase-architecture`，均读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)。
 
-- **授权**：调用 `/feature-build` 即授权在集成分支上自动提交，不授权推送；调用 `/repo-maintain` 即授权推送工作分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的工作分支。其他情况不自动提交或推送。
+- **授权**：在 `/feature-design` 中确认发布，即授权把设计文档提交并推送到 `main`，只限文档；调用 `/feature-build` 即授权在集成分支上自动提交，以及 spec 与 tickets 范围内的 Luban 生产导表（`luban preview`、`approve`、`apply`），不授权推送；调用 `/repo-maintain` 即授权推送工作分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的工作分支。其他情况不自动提交或推送。

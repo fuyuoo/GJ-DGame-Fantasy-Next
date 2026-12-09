@@ -8,7 +8,29 @@ enum MergePlayStatus
     BranchClosed = 3,
     SequenceGap = 4,
     InvalidSequence = 5,
-    SaveUnavailable = 6
+    SaveUnavailable = 6,
+    UnsupportedCommand = 7
+}
+
+/// 批同步指令类型，决定读取 CSMergeOperation 的哪一个参数
+enum MergeCommandKind
+{
+    Unknown = 0,
+    Drag = 1,
+    TapEmitter = 2,
+    SkipCharge = 3,
+    ReleaseBubble = 4,
+    PopBubble = 5,
+    CollectResource = 6,
+    Sell = 7,
+    Delete = 8,
+    Undo = 9,
+    StoreToBag = 10,
+    TakeFromBag = 11,
+    ExpandBag = 12,
+    ClaimReward = 13,
+    GmPutPiece = 14, /// GM：只有开发环境的服务器接受
+    GmStoreReward = 15 /// GM：只有开发环境的服务器接受
 }
 
 message C2G_OpenMergeRequest // IRequest,G2C_OpenMergeResponse
@@ -23,16 +45,14 @@ message G2C_OpenMergeResponse // IResponse
     string PlayVersion = 2;
     string Branch = 3;
     CSMergeSnapshot Snapshot = 4;
+    long ServerTime = 5; /// 服务器当前 Unix 秒，客户端逻辑时间的锚点
 }
 
 message C2G_MergeCommandRequest // IRequest,G2C_MergeCommandResponse
 {
     string PlayVersion = 1;
     string Branch = 2;
-    long Sequence = 3;
-    int Source = 4;
-    int Target = 5;
-    repeated CSMergeOperation Commands = 6;
+    repeated CSMergeOperation Commands = 3;
 }
 
 message G2C_MergeCommandResponse // IResponse
@@ -40,34 +60,66 @@ message G2C_MergeCommandResponse // IResponse
     MergePlayStatus Status = 1;
     long Sequence = 2;
     long ExpectedSequence = 3;
-    int Rejection = 4; /// 共享规则 MergeRejection
-    CSMergeSnapshot Snapshot = 5;
-    repeated CSMergeEvent Events = 6;
-    string PlayVersion = 7;
-    repeated int Rejections = 8;
+    CSMergeSnapshot Snapshot = 4;
+    repeated CSMergeEvent Events = 5;
+    string PlayVersion = 6;
+    repeated int Rejections = 7; /// 每条指令的共享规则 MergeRejection，顺序同请求的 Commands
 }
 
 message CSMergeOperation
 {
     long Sequence = 1;
-    int Source = 2;
-    int Target = 3;
+    long LogicalTime = 2; /// 逻辑时间，Unix 秒
+    MergeCommandKind Kind = 3; /// 决定读取下面哪个参数；Undo、ExpandBag 没有参数
+    CSMergeDrag Drag = 4; /// Drag
+    CSMergeCell Cell = 5; /// TapEmitter、SkipCharge、ReleaseBubble、PopBubble、CollectResource、Sell、Delete、StoreToBag
+    CSMergeTakeFromBag TakeFromBag = 6; /// TakeFromBag
+    CSMergeClaimReward ClaimReward = 7; /// ClaimReward
+    CSMergeGm Gm = 8; /// GmPutPiece、GmStoreReward
+}
+
+message CSMergeDrag
+{
+    int Source = 1;
+    int Target = 2;
+}
+
+message CSMergeCell
+{
+    int Cell = 1;
+}
+
+message CSMergeTakeFromBag
+{
+    int BagIndex = 1;
+    int Target = 2; /// 目标格；-1 为行优先第一个空格
+}
+
+message CSMergeClaimReward
+{
+    int PieceId = 1; /// 领取该棋子最后一次入仓的那条
+}
+
+message CSMergeGm
+{
+    int Cell = 1; /// GmPutPiece 的目标格
+    int PieceId = 2;
+    int BubbleSeconds = 3; /// GmPutPiece：大于 0 时生成气泡
 }
 
 message CSMergeSnapshot
 {
     long ConfirmedSequence = 1;
-    int Width = 2;
-    int Height = 3;
-    int Seed = 4;
-    repeated int Cells = 5; /// 共享规则 MergeItem
-    string Digest = 6;
+    bytes State = 2; /// 完整玩法状态，共享规则 MergeGame.SaveState 的字节，用 MergeGame.Restore 读取
+    string Digest = 3;
 }
 
+/// 共享规则 MergeEvent，字段含义见 MergeEventKind
 message CSMergeEvent
 {
-    long LogicalTick = 1;
+    int Kind = 1;
     int Source = 2;
     int Target = 3;
-    int Item = 4; /// 共享规则 MergeItem
+    int Piece = 4;
+    int Value = 5;
 }

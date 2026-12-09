@@ -1,0 +1,259 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace DGame.SharedGameplay
+{
+    /// <summary>一个发射器用过之后的状态。没有这份状态的发射器是全新的：每层次数都满，掉落袋也是满的。</summary>
+    internal sealed class EmitterState
+    {
+        /// <summary>每层剩余次数。</summary>
+        public int[] Uses;
+        /// <summary>每层恢复满次数的逻辑时间；0 为这一层没有在充能。</summary>
+        public long[] ChargeEnds;
+        /// <summary>掉落袋每一项的剩余个数，顺序同棋子表；null 为满袋。</summary>
+        public int[] Bag;
+
+        public EmitterState Clone() => new EmitterState
+        {
+            Uses = (int[])Uses.Clone(),
+            ChargeEnds = (long[])ChargeEnds.Clone(),
+            Bag = (int[])Bag?.Clone()
+        };
+    }
+
+    /// <summary>玩家玩法状态。只由 <see cref="MergeGame"/> 修改；宿主通过 <see cref="IMergeQuery"/> 读取。</summary>
+    internal sealed class MergeState : IMergeQuery
+    {
+        public int Width { get; }
+        public int Height { get; }
+        public int Seed { get; set; }
+        public long LogicalTime { get; set; }
+        public int Day { get; set; }
+        public int[] Pieces { get; }
+        public CellState[] States { get; }
+        /// <summary>气泡格的到期时间，其余格为 0。</summary>
+        public long[] BubbleEnds { get; }
+        public EmitterState[] Emitters { get; }
+        public int Stamina { get; set; }
+        public int Gold { get; set; }
+        public int Diamond { get; set; }
+        public long StaminaAnchor { get; set; }
+        public List<int> RewardDepot { get; } = new List<int>();
+        public int BubbleReleaseCount { get; set; }
+        public int SkipChargeCount { get; set; }
+        public int BackpackCapacity { get; set; }
+        public List<int> Backpack { get; } = new List<int>();
+        /// <summary>最近一次出售或删除的棋子，0 为没有可撤销的处置。</summary>
+        public int UndoPiece { get; set; }
+        public int UndoCell { get; set; }
+        /// <summary>那次处置得到的金币，撤销时扣回；删除为 0。</summary>
+        public int UndoGold { get; set; }
+
+        IReadOnlyList<int> IMergeQuery.Backpack => Backpack;
+        IReadOnlyList<int> IMergeQuery.Cells => Pieces;
+        IReadOnlyList<CellState> IMergeQuery.States => States;
+        IReadOnlyList<int> IMergeQuery.RewardDepot => RewardDepot;
+
+        public MergeState(int width, int height)
+        {
+            if (width <= 0)
+                throw new ArgumentOutOfRangeException(nameof(width));
+            if (height <= 0)
+                throw new ArgumentOutOfRangeException(nameof(height));
+
+            Width = width;
+            Height = height;
+            Pieces = new int[checked(width * height)];
+            States = new CellState[Pieces.Length];
+            BubbleEnds = new long[Pieces.Length];
+            Emitters = new EmitterState[Pieces.Length];
+        }
+
+        public long BubbleEndTime(int cell) => BubbleEnds[cell];
+
+        public long ChargeEndTime(int cell)
+        {
+            var emitter = Emitters[cell];
+            if (emitter == null)
+                return 0;
+
+            long earliest = long.MaxValue;
+            for (int layer = 0; layer < emitter.Uses.Length; layer++)
+            {
+                if (emitter.Uses[layer] > 0)
+                    return 0;
+                earliest = Math.Min(earliest, emitter.ChargeEnds[layer]);
+            }
+            return earliest;
+        }
+
+        /// <summary>在格子上放一个新棋子（或清空）：不带气泡计时，发射器是全新的。</summary>
+        public void Put(int cell, int piece, CellState state)
+        {
+            Pieces[cell] = piece;
+            States[cell] = state;
+            BubbleEnds[cell] = 0;
+            Emitters[cell] = null;
+        }
+
+        /// <summary>两格互换棋子，格子状态、气泡计时和发射器状态跟着棋子走。</summary>
+        public void Swap(int a, int b)
+        {
+            (Pieces[a], Pieces[b]) = (Pieces[b], Pieces[a]);
+            (States[a], States[b]) = (States[b], States[a]);
+            (BubbleEnds[a], BubbleEnds[b]) = (BubbleEnds[b], BubbleEnds[a]);
+            (Emitters[a], Emitters[b]) = (Emitters[b], Emitters[a]);
+        }
+
+        public MergeState Clone()
+        {
+            var copy = new MergeState(Width, Height)
+            {
+                Seed = Seed,
+                LogicalTime = LogicalTime,
+                Day = Day,
+                Stamina = Stamina,
+                Gold = Gold,
+                Diamond = Diamond,
+                StaminaAnchor = StaminaAnchor,
+                BubbleReleaseCount = BubbleReleaseCount,
+                SkipChargeCount = SkipChargeCount,
+                BackpackCapacity = BackpackCapacity,
+                UndoPiece = UndoPiece,
+                UndoCell = UndoCell,
+                UndoGold = UndoGold
+            };
+            copy.Backpack.AddRange(Backpack);
+            Array.Copy(Pieces, copy.Pieces, Pieces.Length);
+            Array.Copy(States, copy.States, States.Length);
+            Array.Copy(BubbleEnds, copy.BubbleEnds, BubbleEnds.Length);
+            for (int i = 0; i < Emitters.Length; i++)
+                copy.Emitters[i] = Emitters[i]?.Clone();
+            copy.RewardDepot.AddRange(RewardDepot);
+            return copy;
+        }
+
+        /// <summary>
+        /// 全部玩法状态的确定序列化，存档、快照和摘要共用。
+        /// 新增状态字段时同时改 <see cref="Read"/> 和 <see cref="Clone"/>。
+        /// </summary>
+        public byte[] Write()
+        {
+            using var buffer = new MemoryStream();
+            using (var writer = new BinaryWriter(buffer))
+            {
+                writer.Write(Width);
+                writer.Write(Height);
+                writer.Write(Seed);
+                writer.Write(LogicalTime);
+                writer.Write(Day);
+                writer.Write(Stamina);
+                writer.Write(Gold);
+                writer.Write(Diamond);
+                writer.Write(StaminaAnchor);
+                for (int i = 0; i < Pieces.Length; i++)
+                {
+                    writer.Write(Pieces[i]);
+                    writer.Write((byte)States[i]);
+                    writer.Write(BubbleEnds[i]);
+                    var emitter = Emitters[i];
+                    writer.Write(emitter != null);
+                    if (emitter == null)
+                        continue;
+
+                    writer.Write(emitter.Uses.Length);
+                    for (int layer = 0; layer < emitter.Uses.Length; layer++)
+                    {
+                        writer.Write(emitter.Uses[layer]);
+                        writer.Write(emitter.ChargeEnds[layer]);
+                    }
+                    writer.Write(emitter.Bag?.Length ?? 0);
+                    foreach (int left in emitter.Bag ?? Array.Empty<int>())
+                        writer.Write(left);
+                }
+                writer.Write(RewardDepot.Count);
+                foreach (int piece in RewardDepot)
+                    writer.Write(piece);
+                writer.Write(BubbleReleaseCount);
+                writer.Write(SkipChargeCount);
+                writer.Write(BackpackCapacity);
+                writer.Write(Backpack.Count);
+                foreach (int piece in Backpack)
+                    writer.Write(piece);
+                writer.Write(UndoPiece);
+                writer.Write(UndoCell);
+                writer.Write(UndoGold);
+            }
+
+            return buffer.ToArray();
+        }
+
+        public static MergeState Read(byte[] saved)
+        {
+            using var reader = new BinaryReader(new MemoryStream(saved, writable: false));
+            long Left() => saved.Length - reader.BaseStream.Position;
+            // 先核对长度再分配数组，避免按损坏的数量分配大数组。
+            int Count(int bytesEach)
+            {
+                int count = reader.ReadInt32();
+                if (count < 0 || (long)count * bytesEach > Left())
+                    throw new ArgumentException("The saved state holds an invalid count.", nameof(saved));
+                return count;
+            }
+
+            int width = reader.ReadInt32();
+            int height = reader.ReadInt32();
+            if (width <= 0 || height <= 0 || (long)width * height * 14 > saved.Length)
+                throw new ArgumentException("The saved board size is invalid.", nameof(saved));
+
+            var state = new MergeState(width, height)
+            {
+                Seed = reader.ReadInt32(),
+                LogicalTime = reader.ReadInt64(),
+                Day = reader.ReadInt32(),
+                Stamina = reader.ReadInt32(),
+                Gold = reader.ReadInt32(),
+                Diamond = reader.ReadInt32(),
+                StaminaAnchor = reader.ReadInt64()
+            };
+            for (int i = 0; i < state.Pieces.Length; i++)
+            {
+                state.Pieces[i] = reader.ReadInt32();
+                state.States[i] = (CellState)reader.ReadByte();
+                state.BubbleEnds[i] = reader.ReadInt64();
+                if (!reader.ReadBoolean())
+                    continue;
+
+                int layers = Count(12);
+                var emitter = state.Emitters[i] = new EmitterState { Uses = new int[layers], ChargeEnds = new long[layers] };
+                for (int layer = 0; layer < layers; layer++)
+                {
+                    emitter.Uses[layer] = reader.ReadInt32();
+                    emitter.ChargeEnds[layer] = reader.ReadInt64();
+                }
+                int entries = Count(4);
+                if (entries == 0)
+                    continue;
+                emitter.Bag = new int[entries];
+                for (int entry = 0; entry < entries; entry++)
+                    emitter.Bag[entry] = reader.ReadInt32();
+            }
+            int stored = Count(4);
+            for (int i = 0; i < stored; i++)
+                state.RewardDepot.Add(reader.ReadInt32());
+            state.BubbleReleaseCount = reader.ReadInt32();
+            state.SkipChargeCount = reader.ReadInt32();
+            state.BackpackCapacity = reader.ReadInt32();
+            int packed = Count(4);
+            for (int i = 0; i < packed; i++)
+                state.Backpack.Add(reader.ReadInt32());
+            state.UndoPiece = reader.ReadInt32();
+            state.UndoCell = reader.ReadInt32();
+            state.UndoGold = reader.ReadInt32();
+            if (Left() != 0)
+                throw new ArgumentException("The saved state has trailing bytes.", nameof(saved));
+            return state;
+        }
+    }
+}

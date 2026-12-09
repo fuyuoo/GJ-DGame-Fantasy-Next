@@ -7,10 +7,7 @@ message G2Game_MergeRequest // IPeerRequest,G2Game_MergeResponse
     bool Open = 3;
     string PlayVersion = 4;
     string Branch = 5; /// 开局时为 PreviousBranch，提交时为当前分支
-    long Sequence = 6;
-    int Source = 7;
-    int Target = 8;
-    repeated InnerMergeOperation Commands = 9;
+    repeated InnerMergeOperation Commands = 6;
 }
 
 message G2Game_MergeResponse // IPeerResponse
@@ -20,33 +17,65 @@ message G2Game_MergeResponse // IPeerResponse
     string Branch = 3;
     long Sequence = 4;
     long ExpectedSequence = 5;
-    int Rejection = 6;
-    InnerMergeSnapshot Snapshot = 7;
-    repeated InnerMergeEvent Events = 8;
-    repeated int Rejections = 9;
+    InnerMergeSnapshot Snapshot = 6;
+    repeated InnerMergeEvent Events = 7;
+    repeated int Rejections = 8;
+    long ServerTime = 9; /// 开局时下发的服务器当前 Unix 秒
 }
 
 message InnerMergeOperation
 {
     long Sequence = 1;
-    int Source = 2;
-    int Target = 3;
+    long LogicalTime = 2; /// 逻辑时间，Unix 秒
+    int Kind = 3; /// Outer 的 MergeCommandKind
+    InnerMergeDrag Drag = 4;
+    InnerMergeCell Cell = 5;
+    InnerMergeTakeFromBag TakeFromBag = 6;
+    InnerMergeClaimReward ClaimReward = 7;
+    InnerMergeGm Gm = 8;
+}
+
+message InnerMergeDrag
+{
+    int Source = 1;
+    int Target = 2;
+}
+
+message InnerMergeCell
+{
+    int Cell = 1;
+}
+
+message InnerMergeTakeFromBag
+{
+    int BagIndex = 1;
+    int Target = 2;
+}
+
+message InnerMergeClaimReward
+{
+    int PieceId = 1;
+}
+
+message InnerMergeGm
+{
+    int Cell = 1;
+    int PieceId = 2;
+    int BubbleSeconds = 3;
 }
 
 message InnerMergeSnapshot
 {
     long ConfirmedSequence = 1;
-    int Width = 2;
-    int Height = 3;
-    int Seed = 4;
-    repeated int Cells = 5;
-    string Digest = 6;
+    bytes State = 2;
+    string Digest = 3;
 }
 
 message InnerMergeEvent
 {
-    long LogicalTick = 1;
+    int Kind = 1;
     int Source = 2;
     int Target = 3;
-    int Item = 4;
+    int Piece = 4;
+    int Value = 5;
 }

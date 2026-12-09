@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
@@ -16,33 +17,32 @@ using UnityEngine.UI;
 
 public sealed class OfflineMergeBoardTests
 {
+    private static readonly FieldInfo s_sessionField =
+        typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic);
+    private static readonly Type s_sessionType =
+        typeof(IMergeBoardSession).Assembly.GetType("GameLogic.OfflineMergeBoardSession", true);
+
     [UnityTest]
     public IEnumerator GmCanMergeSaveReopenAndClearWithoutLoggingIn()
     {
-        yield return SceneManager.LoadSceneAsync("GameStart");
-        var timeout = Time.realtimeSinceStartup + 30;
-        while (GameObject.Find("MergeGmEntry") == null && Time.realtimeSinceStartup < timeout)
-            yield return null;
-
+        yield return LoadLogin();
         var gm = Find("MergeGmEntry");
         Assert.That(GameClient.Instance.IsStatusEnter, Is.False);
         Assert.That(GameObject.Find("OnlineMergeEntry"), Is.Null);
-        var events = new List<string>();
+        var commits = new List<MergeCommitted>();
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        var field = typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic);
-        var previous = field.GetValue(null);
-        var sessionType = typeof(IMergeBoardSession).Assembly.GetType("GameLogic.OfflineMergeBoardSession", true);
+        var previous = s_sessionField.GetValue(null);
         IMergeBoardSession session = null;
-        void OnItemMerged(IMergeBoardSession source, MergeCompleted change)
+        void OnCommitted(IMergeBoardSession source, MergeCommitted commit)
         {
             if (source == session)
-                events.Add($"{change.LogicalTick}:{change.Command.Source}->{change.Command.Target}:{change.Item}");
+                commits.Add(commit);
         }
         try
         {
-            field.SetValue(null, Activator.CreateInstance(sessionType, slot));
+            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
             var hits = new List<RaycastResult>();
-            timeout = Time.realtimeSinceStartup + 3;
+            float timeout = Time.realtimeSinceStartup + 3;
             do
             {
                 yield return null;
@@ -54,50 +54,870 @@ public sealed class OfflineMergeBoardTests
             Assert.That(hits.Count > 0 && hits[0].gameObject.transform.IsChildOf(gm.transform), Is.True,
                 $"GM 按钮不可交互：{string.Join(", ", hits.ConvertAll(hit => hit.gameObject.name))}");
             yield return OpenGmBoard(gm);
-            AssertBoard("A", "A", "A", "A");
             Assert.That(GameClient.Instance.IsStatusEnter, Is.False);
             session = GameModule.OfflineMergeBoard;
-            Assert.That(session.Board.Cells, Is.EqualTo(new[] { MergeItem.A, MergeItem.A, MergeItem.A, MergeItem.A }));
-            GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardItemMerged(OnItemMerged);
+            var opening = session.State;
+            Assert.That(opening.Cells, Is.EqualTo(InitialBoard()));
+            AssertBoard(opening);
+            AssertTopBar(opening);
+            Assert.That(Find("TempEffect", active: false).activeSelf, Is.False, "开局没有选中框");
+            GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
 
-            yield return Drag(0, 1);
-            AssertBoard("空", "B", "A", "A");
-            Assert.That(Find("MergeFeedback").GetComponent<Text>().text, Is.EqualTo("已合成 B"));
-            Assert.That(events, Is.EqualTo(new[] { "100:0->1:B" }));
+            // 点选棋子：出现选中框，信息栏显示名称与说明。
+            var merge = FirstMergeablePair(session);
+            yield return Tap(merge.Source);
+            Assert.That(Find("TempEffect").transform.position, Is.EqualTo(Find($"MergeCell{merge.Source}").transform.position));
+            var piece = TbMergePieceConfig.DataMap[opening.Cells[merge.Source]];
+            Assert.That(Find("TitleTxt").GetComponent<Text>().text, Is.EqualTo(G.R(piece.NameTextId)));
+            Assert.That(Feedback(), Is.EqualTo(G.R(piece.DescTextId)));
 
-            yield return Drag(0, 1);
-            Assert.That(Find("MergeFeedback").GetComponent<Text>().text, Is.EqualTo("源格是空的"));
-            AssertBoard("空", "B", "A", "A");
+            yield return Drag(merge.Source, merge.Target);
+            Assert.That(session.State.Cells[merge.Source], Is.Zero);
+            Assert.That(session.State.Cells[merge.Target], Is.EqualTo(merge.Result), "合成结果取自棋子表");
+            Assert.That(commits, Has.Count.EqualTo(1));
+            Assert.That(commits[0].Events[0], Is.EqualTo(
+                new MergeEvent(MergeEventKind.PiecesMerged, merge.Source, merge.Target, merge.Result, 0)));
+            var unmasked = commits[0].Events.Where(item => item.Kind == MergeEventKind.CellStateChanged).ToArray();
+            Assert.That(unmasked, Is.Not.Empty, "合成解开了相邻遮罩");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            foreach (var item in unmasked)
+                Assert.That(Find($"MergeCell{item.Target}").transform.Find("Mask").gameObject.activeSelf, Is.False);
+            yield return Capture("gm-offline-merged-unmasked");
+
+            // 源格已空，再拖一次没有任何变化。
+            var merged = session.State;
+            yield return Drag(merge.Source, merge.Target);
+            Assert.That(session.State, Is.SameAs(merged));
+            Assert.That(commits, Has.Count.EqualTo(1));
 
             yield return Click(Find("SaveGMBoard"));
             Assert.That(File.Exists(slot), Is.True);
             var page = Find("GmMergeBoardUI");
             yield return Click(Find("CloseMergeBoard"));
             Assert.That(page == null, Is.True);
-            field.SetValue(null, Activator.CreateInstance(sessionType, slot));
+            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
             yield return OpenGmBoard(gm);
             session = GameModule.OfflineMergeBoard;
             Assert.That(Find("GmMergeBoardUI"), Is.Not.SameAs(page));
-            AssertBoard("空", "B", "A", "A");
-            Assert.That(session.Board.Cells, Is.EqualTo(new[] { MergeItem.Empty, MergeItem.B, MergeItem.A, MergeItem.A }));
-            Assert.That(events, Is.EqualTo(new[] { "100:0->1:B" }));
-            Debug.Log($"[OfflineMergeReplay] Board={string.Join(",", session.Board.Cells)}; Events={string.Join(",", events)}");
+            Assert.That(session.State.Cells, Is.EqualTo(merged.Cells));
+            Assert.That(session.State.States, Is.EqualTo(merged.States));
+            Assert.That(session.State.LogicalTime, Is.EqualTo(merged.LogicalTime));
+            AssertBoard(session.State);
+            Assert.That(commits, Has.Count.EqualTo(1));
+            Debug.Log($"[OfflineMergeReplay] Board={string.Join(",", session.State.Cells)}");
             yield return Click(Find("ClearGMBoard"));
             Assert.That(File.Exists(slot), Is.True);
             yield return Click(Find("ClearGMBoard"));
             Assert.That(File.Exists(slot), Is.False);
-            AssertBoard("A", "A", "A", "A");
+            Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()));
+            AssertBoard(session.State);
             yield return Click(Find("CloseMergeBoard"));
         }
         finally
         {
             if (session != null)
-                GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardItemMerged(OnItemMerged);
+                GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
-            field.SetValue(null, previous);
+            s_sessionField.SetValue(null, previous);
             File.Delete(slot);
         }
+    }
+
+    /// <summary>
+    /// 读不了的 GM 存档：改表后配置指纹变了，旧档的玩法版本对不上；或者内容损坏。
+    /// 打开时提示无法读档并按表开局，存档文件留着；清空后可以照常玩、保存和读回。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator UnreadableGmSaveShowsANoticeAndPlaysAgainAfterClearing()
+    {
+        const int textLoadFailed = 51000037;
+        const int textSaved = 51000038;
+        const int textCleared = 51000040;
+        yield return LoadLogin();
+        var gm = Find("MergeGmEntry");
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var rules = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            byte[] state = MergeGame.Create(rules, DateTimeOffset.UtcNow.ToUnixTimeSeconds()).SaveState();
+            var unreadable = new (string Name, string[] Rows)[]
+            {
+                ("旧版本的存档", new[] { "merge-outdated-version", "1", Convert.ToBase64String(state) }),
+                ("内容被截断的存档", new[]
+                    { rules.PlayVersion, "1", Convert.ToBase64String(state.Take(state.Length - 1).ToArray()) })
+            };
+            foreach (var (name, rows) in unreadable)
+            {
+                File.WriteAllLines(slot, rows);
+                s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+                LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘读档失败"));
+                yield return OpenGmBoard(gm);
+                yield return WaitFor(() => GameObject.Find("MergeCell0") != null, $"{name}：仍能打开棋盘页");
+                var session = GameModule.OfflineMergeBoard;
+                Assert.That(Feedback(), Is.EqualTo(G.R(textLoadFailed)), $"{name}：提示无法读档");
+                Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()), $"{name}：按表开局");
+                AssertBoard(session.State);
+                Assert.That(File.Exists(slot), Is.True, $"{name}：读档失败不动存档文件");
+
+                yield return Click(Find("ClearGMBoard"));
+                yield return Click(Find("ClearGMBoard"));
+                Assert.That(File.Exists(slot), Is.False, $"{name}：清空删掉存档");
+                Assert.That(Feedback(), Is.EqualTo(G.R(textCleared)));
+
+                // 清空后可玩：合成、保存，重新打开读回进度。
+                var merge = FirstMergeablePair(session);
+                yield return Drag(merge.Source, merge.Target);
+                Assert.That(session.State.Cells[merge.Target], Is.EqualTo(merge.Result), $"{name}：清空后可以合成");
+                yield return WaitForPresentation(session);
+                yield return Click(Find("SaveGMBoard"));
+                Assert.That(Feedback(), Is.EqualTo(G.R(textSaved)));
+                var saved = session.State;
+                yield return Click(Find("CloseMergeBoard"));
+                s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+                yield return OpenGmBoard(gm);
+                yield return WaitFor(() => GameObject.Find("MergeCell0") != null, $"{name}：重新打开棋盘页");
+                session = GameModule.OfflineMergeBoard;
+                Assert.That(session.State.Cells, Is.EqualTo(saved.Cells), $"{name}：新存档读回进度");
+                Assert.That(Feedback(), Is.Not.EqualTo(G.R(textLoadFailed)));
+                AssertBoard(session.State);
+                yield return Click(Find("CloseMergeBoard"));
+                File.Delete(slot);
+            }
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            GameModule.UIModule.CloseWindow<GMPanel>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// 表现任务：收益（合成结果、遮罩揭开、体力、临时奖励仓）在动画落地时才显示；播放中的格子锁定、其余格子照常；
+    /// 中途关闭页面后重新打开直接是终态。用受控配置把一对可合成的棋子摆到奖励遮罩旁边。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PresentationLandsGainsLocksCellsAndSkipsToLatestOnClose()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var (rules, source, target, reward, rewards) = RulesWithPairBesideRewardMask(production);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            // 放慢补间，留出足够的帧在落地前后各断言一次。
+            Time.timeScale = 0.2f;
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var opening = session.State;
+            int piece = opening.Cells[source];
+            int result = rules.Pieces[piece].MergeResultId;
+            int stamina = rewards.Where(item => item.Type == RewardType.Stamina).Sum(item => item.Count);
+            int stored = rewards.Where(item => item.Type == RewardType.Piece).Sum(item => item.Count);
+            Assert.That(stamina, Is.GreaterThan(0), "受控配置的奖励含体力");
+            Assert.That(stored, Is.GreaterThan(0), "受控配置的奖励含棋子");
+            AssertBoard(opening);
+            AssertTopBar(opening);
+            Assert.That(GameObject.Find("MergeRewardDepot"), Is.Null, "临时奖励仓为空时入口隐藏");
+
+            yield return Drag(source, target);
+            // 逻辑立即结算。
+            var merged = session.State;
+            Assert.That(merged.Cells[target], Is.EqualTo(result));
+            Assert.That(merged.States[reward], Is.EqualTo(CellState.HalfMask));
+            Assert.That(merged.Stamina, Is.EqualTo(opening.Stamina + stamina));
+            Assert.That(merged.RewardDepot.Count, Is.EqualTo(stored));
+            // 落地前界面还是旧值。
+            Assert.That(IconName(target), Is.EqualTo(TbMergePieceConfig.DataMap[piece].Icon), "合成结果落地前目标格显示旧棋子");
+            Assert.That(MaskActive(reward), Is.True, "遮罩揭开前仍盖着");
+            AssertTopBar(opening);
+            Assert.That(GameObject.Find("MergeRewardDepot"), Is.Null, "奖励棋子落地前入口不出现");
+            yield return Capture("presentation-before-landing");
+
+            // 播放中的格子被锁定：拖它没有产生指令。
+            yield return Drag(target, source);
+            Assert.That(session.State, Is.SameAs(merged), "锁定格拒绝操作");
+            // 其他格子照常操作，不用等动画。
+            var other = FirstMergeablePair(session, source, target);
+            yield return Drag(other.Source, other.Target);
+            var afterOther = session.State;
+            Assert.That(afterOther, Is.Not.SameAs(merged), "未锁定的格子可以操作");
+            Assert.That(afterOther.Cells[other.Target], Is.EqualTo(other.Result));
+            Assert.That(MaskActive(reward), Is.True, "第一条的表现仍在播放");
+
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            Assert.That(MaskActive(reward), Is.False);
+            var depot = Find("MergeRewardDepot");
+            Assert.That(depot.transform.Find("RewardDepot/Rewards/Kuang/RedDot/GameText").GetComponent<Text>().text,
+                Is.EqualTo(stored.ToString()));
+            Assert.That(depot.transform.Find("RewardDepot/Rewards/Kuang/Reward").GetComponent<Image>().sprite.name,
+                Is.EqualTo(TbMergePieceConfig.DataMap[session.State.RewardDepot[^1]].Icon), "入口显示最后入仓的棋子");
+            yield return Capture("presentation-after-landing");
+
+            // 再合成一次，动画中途关闭页面；重新打开直接显示终态。
+            var last = FirstMergeablePair(session);
+            int lastPiece = session.State.Cells[last.Target];
+            yield return Drag(last.Source, last.Target);
+            Assert.That(session.State.Cells[last.Target], Is.EqualTo(last.Result));
+            Assert.That(IconName(last.Target), Is.EqualTo(TbMergePieceConfig.DataMap[lastPiece].Icon), "关闭时表现还没落地");
+            var page = Find("GmMergeBoardUI");
+            yield return Click(Find("CloseMergeBoard"));
+            Assert.That(page == null, Is.True);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "重新打开棋盘页");
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>拖动时棋子跟着指针走并画在其他格子上面；松手没有落在格子上时回到原格，不产生指令。遮罩格拖不起来。</summary>
+    [UnityTest]
+    public IEnumerator DraggedPieceFollowsThePointerAndReturnsToItsCell()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var opening = session.State;
+            int source = FirstMergeablePair(session).Source;
+            int masked = Enumerable.Range(0, opening.Cells.Count).First(index => IsMasked(opening.States[index]));
+            int over = Enumerable.Range(0, opening.Cells.Count).First(index => index != source && index != masked);
+            var cell = Find($"MergeCell{source}");
+            var item = (RectTransform)cell.transform.Find("ItemRoot/Item");
+            var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
+            var camera = raycaster.eventCamera;
+            PointerEventData PointerOver(int index) => new(EventSystem.current)
+            {
+                button = PointerEventData.InputButton.Left,
+                // pressEventCamera 取自按下时命中的射线模块。
+                pointerPressRaycast = new RaycastResult { module = raycaster },
+                position = RectTransformUtility.WorldToScreenPoint(camera, Find($"MergeCell{index}").transform.position)
+            };
+
+            ExecuteEvents.Execute(cell, PointerOver(source), ExecuteEvents.beginDragHandler);
+            ExecuteEvents.Execute(cell, PointerOver(over), ExecuteEvents.dragHandler);
+            yield return null;
+            Assert.That(Vector3.Distance(item.position, Find($"MergeCell{over}").transform.position), Is.LessThan(0.01f),
+                "拖动中的棋子在指针位置");
+            Assert.That(item.parent.name, Is.EqualTo("tempFly"), "拖动中的棋子画在棋盘上面一层");
+            yield return Capture("dragging-follows-pointer");
+            // 松手时没有落在任何格子上。
+            ExecuteEvents.Execute(cell, PointerOver(over), ExecuteEvents.endDragHandler);
+            yield return null;
+            Assert.That(session.State, Is.SameAs(opening), "没有落在格子上不产生指令");
+            Assert.That(item.parent, Is.SameAs(cell.transform.Find("ItemRoot")));
+            Assert.That(item.localPosition, Is.EqualTo(Vector3.zero), "棋子回到原格");
+            Assert.That(item.localScale, Is.EqualTo(Vector3.one));
+            AssertBoard(opening);
+
+            var maskedCell = Find($"MergeCell{masked}");
+            var maskedItem = maskedCell.transform.Find("ItemRoot/Item");
+            ExecuteEvents.Execute(maskedCell, PointerOver(masked), ExecuteEvents.beginDragHandler);
+            ExecuteEvents.Execute(maskedCell, PointerOver(over), ExecuteEvents.dragHandler);
+            Assert.That(maskedItem.parent, Is.SameAs(maskedCell.transform.Find("ItemRoot")), "遮罩格的棋子拖不起来");
+            ExecuteEvents.Execute(maskedCell, PointerOver(over), ExecuteEvents.endDragHandler);
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// GM 离线棋盘用受控配置走完一轮生产：发射器产出 → 合成 → 气泡 → 释放 → 收取 → 领取。
+    /// 每类表现任务在落地前后各断言一次：产出的棋子、合成后掉落的气泡、收取的体力、领取的棋子都在动画落地时才显示；
+    /// 花掉的体力立即扣；发射器在产出动画期间可以连点；体力倒计时、充能遮罩和跳过按钮随状态显隐。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ProductionPresentsOutputBubbleCollectAndClaimWhenTheyLand()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production);
+            var rules = config.Rules;
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            Time.timeScale = 0.2f;
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var opening = session.State;
+            var settings = rules.Settings;
+            int emitter = config.Emitter, first = config.Emitter - 1, second = config.Emitter + 1;
+            string producedIcon = TbMergePieceConfig.DataMap[config.Produced].Icon;
+            string resourceIcon = TbMergePieceConfig.DataMap[config.Resource].Icon;
+            AssertBoard(opening);
+            AssertTopBar(opening);
+            Assert.That(opening.Stamina, Is.EqualTo(settings.StaminaMax), "受控配置开局体力是满的");
+            Assert.That(Find("EnergyGrowthBG", active: false).activeSelf, Is.False, "体力满时不显示恢复倒计时");
+            Assert.That(EmitterBadge(emitter), Is.True, "可点击的发射器显示体力角标");
+            Assert.That(ChargeActive(emitter), Is.False);
+
+            // 产出：第一次点是选中，再点才产出。花掉的体力立即扣，棋子落地才出现。
+            yield return Tap(emitter);
+            Assert.That(session.State, Is.SameAs(opening), "第一次点击只是选中");
+            Assert.That(GameObject.Find("CDSkip"), Is.Null, "没有在充能时不显示跳过按钮");
+            yield return Tap(emitter);
+            var produced = session.State;
+            Assert.That(produced.Cells[first], Is.EqualTo(config.Produced), "产出落在离发射器最近的空格");
+            Assert.That(produced.Stamina, Is.EqualTo(opening.Stamina - settings.EmitterStaminaCost));
+            Assert.That(IconName(first), Is.Null, "产出的棋子落地前不显示");
+            Assert.That(Shown("EnergyValue"), Is.EqualTo(produced.Stamina.ToString()), "花掉的体力立即扣");
+            string countdown = Shown("LeftTimeTxt");
+            Assert.That(countdown, Does.Match(@"^\d\d:\d\d$"), "体力低于上限时显示恢复倒计时");
+            int left = int.Parse(countdown[..2]) * 60 + int.Parse(countdown[3..]);
+            Assert.That(left, Is.InRange(settings.StaminaRecoverSeconds - 10, settings.StaminaRecoverSeconds));
+            // 产出动画期间发射器不锁，可以连点。
+            yield return Tap(emitter);
+            Assert.That(session.State.Cells[second], Is.EqualTo(config.Produced), "发射器在产出动画期间可以连点");
+            Assert.That(IconName(second), Is.Null);
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            Assert.That(IconName(first), Is.EqualTo(producedIcon));
+            yield return Capture("gm-offline-produced-charging");
+
+            // 受控配置每层只有 2 次：发射器进入充能，角标换成时钟遮罩，选中时出现跳过按钮。
+            Assert.That(session.State.ChargeEndTime(emitter), Is.GreaterThan(0));
+            yield return WaitFor(() => ChargeActive(emitter), "充能中的发射器显示时钟遮罩");
+            Assert.That(EmitterBadge(emitter), Is.False, "充能中不显示体力角标");
+            Assert.That(Find($"MergeCell{emitter}").transform.Find("ItemRoot/Item/Superscript/CDImg/CDMask")
+                .GetComponent<Image>().fillAmount, Is.InRange(0.9f, 1f), "遮罩按剩余时间占比填充");
+            var charging = session.State;
+            yield return Tap(emitter);
+            Assert.That(session.State, Is.SameAs(charging), "充能中点击发射器不产出");
+            yield return WaitFor(() => TipText() == G.R(51000018), "充能中点击发射器提示“恢复中”");
+            int skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
+            Assert.That(Find("CDSkip").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(skipPrice, 51000006)));
+            yield return Click(Find("CDSkip"));
+            Assert.That(session.State.ChargeEndTime(emitter), Is.Zero, "跳过充能后发射器恢复可用");
+            Assert.That(session.State.Diamond, Is.EqualTo(charging.Diamond - skipPrice));
+            yield return WaitFor(() => !ChargeActive(emitter) && EmitterBadge(emitter) && GameObject.Find("CDSkip") == null,
+                "时钟遮罩和跳过按钮消失，体力角标回来");
+
+            // 合成：解开上方的奖励遮罩（体力入账、棋子进临时奖励仓），并在最近的空格掉落气泡。
+            var beforeMerge = session.State;
+            yield return Drag(second, first);
+            var merged = session.State;
+            Assert.That(merged.Cells[first], Is.EqualTo(config.Merged));
+            Assert.That(merged.States[second], Is.EqualTo(CellState.Bubble));
+            Assert.That(merged.Cells[second], Is.EqualTo(config.Resource));
+            Assert.That(merged.RewardDepot, Is.EqualTo(new[] { config.Produced }));
+            Assert.That(IconName(first), Is.EqualTo(producedIcon), "合成结果落地前目标格显示旧棋子");
+            Assert.That(BubbleActive(second), Is.False, "气泡落地前不显示");
+            Assert.That(GameObject.Find("MergeRewardDepot"), Is.Null, "奖励棋子落地前临时奖励仓入口不出现");
+            Assert.That(Shown("EnergyValue"), Is.EqualTo(beforeMerge.Stamina.ToString()), "奖励体力落地前顶栏是旧值");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            Assert.That(BubbleActive(second), Is.True, "气泡落地后显示");
+            Assert.That(IconName(second), Is.EqualTo(resourceIcon));
+            Assert.That(session.State.Stamina, Is.GreaterThanOrEqualTo(settings.StaminaMax), "受控配置的奖励把体力加到上限以上");
+            Assert.That(Find("EnergyGrowthBG", active: false).activeSelf, Is.False, "体力不低于上限时倒计时隐藏");
+            Assert.That(Find("MergeRewardDepot").transform.Find("RewardDepot/Rewards/Kuang/RedDot/GameText")
+                .GetComponent<Text>().text, Is.EqualTo("1"));
+            yield return Capture("gm-offline-merged-bubble");
+
+            // 气泡：选中后出现戳破和钻石释放两个按钮；释放保留原棋子，气泡破掉后才消失。
+            yield return Tap(second);
+            yield return WaitFor(() => GameObject.Find("PopBubble") != null, "表现播完后，选中的气泡出现戳破按钮");
+            Assert.That(Find("PopBubble").GetComponent<Button>().IsInteractable(), Is.True);
+            int releasePrice = MergeGame.BubbleReleasePrice(rules, session.Project(), second);
+            Assert.That(Find("PopByDiamond").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(releasePrice, 51000017)));
+            Assert.That(Feedback(), Is.EqualTo(G.R(51000015)), "气泡的说明是来源的固定文案");
+            yield return Capture("gm-offline-bubble-selected");
+            yield return Click(Find("PopByDiamond"));
+            var released = session.State;
+            Assert.That(released.States[second], Is.EqualTo(CellState.Normal));
+            Assert.That(released.Cells[second], Is.EqualTo(config.Resource), "释放保留原棋子");
+            Assert.That(released.Diamond, Is.EqualTo(merged.Diamond - releasePrice));
+            Assert.That(BubbleActive(second), Is.True, "气泡破掉前仍罩着");
+            yield return WaitFor(() => !BubbleActive(second) && GameObject.Find("PopBubble") == null,
+                "气泡破掉后消失，气泡按钮隐藏");
+
+            // 收取：再点一次已选中的资源棋子。棋子立即拿走，体力飞到顶栏落地才入账。
+            yield return Tap(second);
+            var collected = session.State;
+            Assert.That(collected.Cells[second], Is.Zero);
+            Assert.That(collected.Stamina, Is.EqualTo(released.Stamina + rules.Pieces[config.Resource].ResourceValue));
+            Assert.That(Shown("EnergyValue"), Is.EqualTo(released.Stamina.ToString()), "收取的体力落地前顶栏是旧值");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            Assert.That(Find("TempEffect", active: false).activeSelf, Is.False, "收取后选中框隐藏");
+            yield return Capture("gm-offline-collected");
+
+            // 领取：点临时奖励仓入口，棋子飞到第一个空格落地才出现。
+            ClickButton(Find("MergeRewardDepot").transform.Find("RewardDepot/Rewards").GetComponent<Button>());
+            yield return null;
+            var claimed = session.State;
+            Assert.That(claimed.RewardDepot, Is.Empty);
+            Assert.That(claimed.Cells[second], Is.EqualTo(config.Produced), "领取到行优先第一个空格");
+            Assert.That(IconName(second), Is.Null, "领取的棋子落地前不显示");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            Assert.That(IconName(second), Is.EqualTo(producedIcon));
+            Assert.That(GameObject.Find("MergeRewardDepot"), Is.Null, "领完后入口隐藏");
+            yield return Capture("gm-offline-claimed");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// 戳破气泡的表现任务：用受控配置产出两个棋子并合成，掉出一个带气泡的资源棋子，选中后点戳破。
+    /// 逻辑立即换成替换棋子；气泡破掉前格子仍显示气泡和里面的原棋子，破掉后显示替换棋子并与逻辑一致。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PoppedBubbleShowsItsReplacementWhenThePopLands()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production);
+            var rules = config.Rules;
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            Time.timeScale = 0.2f;
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            int emitter = config.Emitter, first = config.Emitter - 1, second = config.Emitter + 1;
+            int replacement = rules.Settings.BubbleExpirePieceId;
+            string resourceIcon = TbMergePieceConfig.DataMap[config.Resource].Icon;
+            string replacementIcon = replacement == 0 ? null : TbMergePieceConfig.DataMap[replacement].Icon;
+            Assert.That(replacementIcon, Is.Not.EqualTo(resourceIcon), "替换棋子与气泡里的棋子显示不同");
+
+            // 摆出气泡：第一次点是选中，再点两次产出两个棋子，合成后在最近的空格掉落气泡。
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return WaitForPresentation(session);
+            yield return Drag(second, first);
+            yield return WaitForPresentation(session);
+            var bubbled = session.State;
+            Assert.That(bubbled.States[second], Is.EqualTo(CellState.Bubble));
+            Assert.That(bubbled.Cells[second], Is.EqualTo(config.Resource));
+            Assert.That(BubbleActive(second), Is.True);
+            Assert.That(IconName(second), Is.EqualTo(resourceIcon));
+
+            yield return Tap(second);
+            yield return WaitFor(() => GameObject.Find("PopBubble") != null, "选中的气泡出现戳破按钮");
+            yield return Click(Find("PopBubble"));
+            // 逻辑立即结算：气泡结束，格子换成替换棋子，不花资源。
+            var popped = session.State;
+            Assert.That(popped.States[second], Is.EqualTo(replacement == 0 ? CellState.Empty : CellState.Normal));
+            Assert.That(popped.Cells[second], Is.EqualTo(replacement), "戳破后是气泡到期的替换棋子");
+            Assert.That(popped.Diamond, Is.EqualTo(bubbled.Diamond), "戳破不花钻石");
+            // 气泡破掉前界面还是旧的。
+            Assert.That(BubbleActive(second), Is.True, "气泡破掉前仍罩着");
+            Assert.That(IconName(second), Is.EqualTo(resourceIcon), "气泡破掉前格子仍显示气泡里的棋子");
+            AssertTopBar(bubbled);
+            yield return Capture("gm-offline-pop-before-landing");
+            // 播放中的格子被锁定：拖它没有产生指令。
+            yield return Drag(second, first);
+            Assert.That(session.State, Is.SameAs(popped), "戳破表现播放中格子锁定");
+
+            yield return WaitFor(() => !BubbleActive(second), "气泡破掉后消失");
+            yield return WaitForPresentation(session);
+            Assert.That(IconName(second), Is.EqualTo(replacementIcon), "气泡破掉后显示替换棋子");
+            AssertBoard(popped);
+            AssertTopBar(popped);
+            Assert.That(GameObject.Find("PopBubble"), Is.Null, "气泡按钮隐藏");
+            yield return Capture("gm-offline-popped");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>体力不足时点击发射器：指令被拒绝、状态不变，弹出“体力不足”提示。</summary>
+    [UnityTest]
+    public IEnumerator EmitterTapWithoutStaminaShowsATip()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production, stamina: 0);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var opening = session.State;
+            Assert.That(opening.Stamina, Is.Zero);
+            yield return Tap(config.Emitter);
+            yield return Tap(config.Emitter);
+            Assert.That(session.State, Is.SameAs(opening), "体力不足时不产出、不扣体力");
+            yield return WaitFor(() => TipText() == G.R(51000019), "弹出“体力不足”提示");
+            yield return Capture("gm-offline-no-stamina-tip");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            GameModule.UIModule.CloseWindow<TipsUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// GM 离线棋盘用受控配置走一遍处置与背包：出售 → 撤销 → 删除 → 撤销 → 入包 → 扩容 → 出包。
+    /// 出售的金币在动画落地时才入账（落地前顶栏是旧值、棋子还在、不能撤销）；撤销、入包、出包、扩容立即更新。
+    /// 撤销的原格被占、背包满时被拒绝并有提示。背包面板的格数、扩容价取自传入的规则配置（初始 1 格、上限 3 格）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DisposalLandsSaleGoldAndBackpackUpdatesAtOnce()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = DisposalRules(production);
+            var rules = config.Rules;
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            Time.timeScale = 0.2f;
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var opening = session.State;
+            int sellCell = config.SellCell, deleteCell = config.DeleteCell, empty = config.Empty;
+            var sold = rules.Pieces[opening.Cells[sellCell]];
+            var deleted = rules.Pieces[opening.Cells[deleteCell]];
+            string soldIcon = TbMergePieceConfig.DataMap[sold.Id].Icon;
+            AssertBoard(opening);
+            AssertTopBar(opening);
+            Assert.That(GameObject.Find("Sell"), Is.Null, "没有选中时不显示出售按钮");
+            Assert.That(GameObject.Find("Revert"), Is.Null, "没有处置过时不显示撤销按钮");
+
+            // 出售：逻辑立即结算；金币飞到顶栏落地才入账，落地前不能撤销。
+            yield return Tap(sellCell);
+            Assert.That(Find("Sell").GetComponent<Button>().IsInteractable(), Is.True, "出售棋子显示出售按钮");
+            Assert.That(GameObject.Find("Delete"), Is.Null, "出售棋子不显示删除按钮");
+            yield return Click(Find("Sell"));
+            var afterSale = session.State;
+            Assert.That(afterSale.Cells[sellCell], Is.Zero);
+            Assert.That(afterSale.Gold, Is.EqualTo(opening.Gold + sold.SellPrice), "金币按棋子表的售价结算");
+            Assert.That(Shown("CoinValue"), Is.EqualTo(opening.Gold.ToString()), "出售的金币落地前顶栏是旧值");
+            Assert.That(IconName(sellCell), Is.EqualTo(soldIcon), "出售表现播完前棋子还在");
+            Assert.That(GameObject.Find("Revert"), Is.Null, "出售表现播完前不能撤销");
+            yield return WaitForPresentation(session);
+            AssertBoard(afterSale);
+            AssertTopBar(afterSale);
+            Assert.That(Find("TempEffect", active: false).activeSelf, Is.False, "出售后选中框隐藏");
+            Assert.That(Find("TitleTxt").GetComponent<Text>().text, Is.EqualTo(G.R(TbMergePieceConfig.DataMap[sold.Id].NameTextId)),
+                "出售后标题仍是被出售的棋子");
+            Assert.That(Feedback(), Is.EqualTo(G.R(51000022, sold.SellPrice)), "说明行写撤销要花的金币");
+            Assert.That(GameObject.Find("Sell"), Is.Null);
+            yield return Capture("gm-offline-sold-undo-button");
+
+            // 撤销：棋子回到原格、金币扣回，立即显示。
+            yield return Click(Find("Revert"));
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sold.Id));
+            Assert.That(session.State.Gold, Is.EqualTo(opening.Gold));
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            Assert.That(GameObject.Find("Revert"), Is.Null, "撤销后记录用掉");
+            yield return Capture("gm-offline-undone");
+
+            // 原格被占：撤销被拒绝并提示，腾出格子后还能撤。
+            yield return Tap(sellCell);
+            yield return Click(Find("Sell"));
+            yield return WaitForPresentation(session);
+            yield return Drag(deleteCell, sellCell);
+            yield return Tap(empty);
+            var occupied = session.State;
+            yield return Click(Find("Revert"));
+            Assert.That(session.State, Is.SameAs(occupied), "原格被占时撤销不生效");
+            yield return WaitFor(() => TipText() == G.R(51000026), "提示原位置已被占用");
+            GameModule.UIModule.CloseWindow<TipsUI>();
+            yield return Drag(sellCell, deleteCell);
+            yield return Tap(empty);
+            yield return Click(Find("Revert"));
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sold.Id), "腾出原格后撤销成功");
+            Assert.That(session.State.Gold, Is.EqualTo(opening.Gold));
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+
+            // 删除：不加金币；撤销不花金币。
+            yield return Tap(deleteCell);
+            Assert.That(Find("Delete").GetComponent<Button>().IsInteractable(), Is.True, "删除棋子显示删除按钮");
+            Assert.That(GameObject.Find("Sell"), Is.Null, "删除棋子不显示出售按钮");
+            yield return Click(Find("Delete"));
+            var afterDelete = session.State;
+            Assert.That(afterDelete.Cells[deleteCell], Is.Zero);
+            Assert.That(afterDelete.Gold, Is.EqualTo(opening.Gold));
+            Assert.That(IconName(deleteCell), Is.EqualTo(TbMergePieceConfig.DataMap[deleted.Id].Icon), "删除表现播完前棋子还在");
+            Assert.That(GameObject.Find("Revert"), Is.Null, "删除表现播完前不能撤销");
+            AssertTopBar(opening);
+            yield return Capture("gm-offline-delete-before-landing");
+            yield return WaitForPresentation(session);
+            AssertBoard(afterDelete);
+            AssertTopBar(afterDelete);
+            yield return Capture("gm-offline-deleted");
+            Assert.That(Feedback(), Is.EqualTo(G.R(51000023)));
+            yield return Click(Find("Revert"));
+            Assert.That(session.State.Cells[deleteCell], Is.EqualTo(deleted.Id));
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+
+            // 入包：拖到背包按钮上，立即离开棋盘。受控配置只有 1 格，第二个被拒绝并提示。
+            yield return DragToBag(sellCell);
+            Assert.That(session.State.Backpack, Is.EqualTo(new[] { sold.Id }));
+            Assert.That(session.State.Cells[sellCell], Is.Zero);
+            AssertBoard(session.State);
+            var stored = session.State;
+            yield return DragToBag(deleteCell);
+            Assert.That(session.State, Is.SameAs(stored), "背包满时入包不生效");
+            yield return WaitFor(() => TipText() == G.R(51000024), "提示背包已满");
+            GameModule.UIModule.CloseWindow<TipsUI>();
+
+            // 背包面板：列出到上限为止的 3 格，第 1 格有棋子，只有下一格显示扩容价。
+            yield return Click(Find("BtnBag"));
+            yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+            Assert.That(GameObject.Find($"MergeBagSlot{rules.Settings.BackpackMaxSlots}"), Is.Null, "格数取规则配置的上限");
+            AssertBag(session);
+            Assert.That(BagSlot(0, "Item").GetComponent<Image>().sprite.name, Is.EqualTo(soldIcon));
+            int price = rules.BackpackExpandPrices[2];
+            Assert.That(BagSlot(1, "UnLockSlotButton/GameText").GetComponent<Text>().text, Is.EqualTo(price.ToString()));
+            yield return Capture("gm-offline-bag-stored");
+
+            // 扩容：扣钻石加一格，立即更新；下一格换成下一档价格。
+            yield return Click(BagSlot(1, "UnLockSlotButton").gameObject);
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
+            Assert.That(session.State.Diamond, Is.EqualTo(opening.Diamond - price));
+            Assert.That(Shown("DiamondValue"), Is.EqualTo(session.State.Diamond.ToString()), "扩容花的钻石立即扣");
+            AssertBag(session);
+            Assert.That(BagSlot(2, "UnLockSlotButton/GameText").GetComponent<Text>().text,
+                Is.EqualTo(rules.BackpackExpandPrices[3].ToString()));
+            yield return Capture("gm-offline-bag-expanded");
+
+            // 出包：点背包里的棋子，回到棋盘行优先第一个空格，立即显示。
+            yield return Click(BagSlot(0, "Item").gameObject);
+            Assert.That(session.State.Backpack, Is.Empty);
+            Assert.That(session.State.Cells[sellCell], Is.EqualTo(sold.Id), "取到行优先第一个空格");
+            AssertBag(session);
+            AssertBoard(session.State);
+            yield return Click(Find("Exitbutton"));
+            yield return Capture("gm-offline-bag-taken");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            GameModule.UIModule.CloseWindow<TipsUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// 在正式配置上改出处置与背包的局面：三个相邻的普通格依次摆一个出售棋子、一个删除棋子和一个空格；
+    /// 背包初始 1 格、上限 3 格，扩到第 2、3 格各 7、9 钻石（与正式数值不同，用来证明界面读的是传入的配置）。
+    /// </summary>
+    private static (MergeRules Rules, int SellCell, int DeleteCell, int Empty) DisposalRules(MergeRules production)
+    {
+        var defaults = production.Settings;
+        var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
+            staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
+            initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
+            initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
+            bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
+            skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: 1, backpackMaxSlots: 3,
+            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
+        var cells = production.InitialBoard;
+        int first = Enumerable.Range(0, cells.Count - 2).First(index =>
+            index % production.Width < production.Width - 2 &&
+            Enumerable.Range(index, 3).All(cell => cells[cell].State == CellState.Normal));
+        int sold = production.Pieces.Values.Where(piece => piece.Disposal == PieceDisposal.Sell).Min(piece => piece.Id);
+        int deleted = production.Pieces.Values.Where(piece => piece.Disposal == PieceDisposal.Delete).Min(piece => piece.Id);
+        MergeInitialCell Cell(int index, int piece) => new(cells[index].Id, cells[index].X, cells[index].Y, piece,
+            piece == 0 ? CellState.Empty : CellState.Normal, 0, cells[index].Rewards);
+        var changed = cells.Select((cell, index) =>
+            index == first ? Cell(index, sold) : index == first + 1 ? Cell(index, deleted) :
+            index == first + 2 ? Cell(index, 0) : cell).ToArray();
+        var rules = MergeRules.FromTables(
+            new[] { new MergeBoardRow(1, production.Width, production.Height, "disposal-test", "t1", production.Seed) },
+            settings, production.Pieces.Values.ToArray(), production.CellStates.Values.ToArray(), changed,
+            new[] { new MergeBackpackExpansion(2, 7), new MergeBackpackExpansion(3, 9) });
+        return (rules, first, first + 1, first + 2);
+    }
+
+    /// <summary>背包面板第 <paramref name="index"/> 格下的节点。</summary>
+    internal static Transform BagSlot(int index, string path) => Find($"MergeBagSlot{index}").transform.Find(path);
+
+    /// <summary>背包面板与逻辑状态一致：已解锁格是实底，有棋子的格显示棋子表的图标，只有下一个可解锁格显示扩容按钮。</summary>
+    internal static void AssertBag(IMergeBoardSession session)
+    {
+        var state = session.State;
+        int slots = session.Rules.Settings.BackpackMaxSlots;
+        for (int i = 0; i < slots; i++)
+        {
+            bool unlocked = i < state.BackpackCapacity;
+            bool filled = i < state.Backpack.Count;
+            Assert.That(BagSlot(i, "bgunLocked").gameObject.activeSelf, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
+            Assert.That(BagSlot(i, "bgLocked").gameObject.activeSelf, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
+            var item = BagSlot(i, "Item");
+            Assert.That(item.gameObject.activeSelf, Is.EqualTo(filled), $"背包第 {i} 格棋子");
+            if (filled)
+                Assert.That(item.GetComponent<Image>().sprite.name,
+                    Is.EqualTo(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon), $"背包第 {i} 格图标");
+            Assert.That(BagSlot(i, "UnLockSlotButton").gameObject.activeSelf,
+                Is.EqualTo(i == state.BackpackCapacity), $"背包第 {i} 格扩容按钮");
+        }
+    }
+
+    /// <summary>把棋盘上的棋子拖到背包按钮上松手。</summary>
+    internal static IEnumerator DragToBag(int cell)
+    {
+        var source = Find($"MergeCell{cell}");
+        var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+        ExecuteEvents.Execute(source, pointer, ExecuteEvents.beginDragHandler);
+        pointer.pointerCurrentRaycast = new RaycastResult { gameObject = Find("BtnBag") };
+        ExecuteEvents.Execute(source, pointer, ExecuteEvents.endDragHandler);
+        yield return null;
+    }
+
+    /// <summary>
+    /// 在正式配置上改出一小块生产区：找一个带体力奖励的奖励遮罩，在它下面一行依次摆 空格、发射器、空格，
+    /// 并给遮罩追加一个棋子奖励。发射器改成只产出一种棋子、1 层 2 次、充能 600 秒；
+    /// 这种棋子的合成结果必掉一个带 600 秒气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
+    /// </summary>
+    private static (MergeRules Rules, int Emitter, int Produced, int Merged, int Resource) ProductionRules(
+        MergeRules production, int? stamina = null)
+    {
+        var defaults = production.Settings;
+        var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
+            staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
+            initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
+            initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
+            bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
+            skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: defaults.BackpackInitialSlots,
+            backpackMaxSlots: defaults.BackpackMaxSlots,
+            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
+        int width = production.Width;
+        var cells = production.InitialBoard;
+        var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
+            piece.Kind == PieceKind.Emitter && piece.SubType == MergeGame.ManualEmitter &&
+            production.Pieces[piece.Emitter.DropBag[0].PieceId].MergeResultId != 0);
+        var produced = production.Pieces[emitter.Emitter.DropBag[0].PieceId];
+        var merged = production.Pieces[produced.MergeResultId];
+        var resource = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
+            piece.Kind == PieceKind.Resource && piece.SubType == (int)RewardType.Stamina);
+        int reward = Enumerable.Range(0, cells.Count).First(index => cells[index].State == CellState.RewardMask &&
+            cells[index].Rewards.Any(item => item.Type == RewardType.Stamina) &&
+            index % width < width - 2 && index + width + 2 < cells.Count);
+        int first = reward + width;
+        MergeInitialCell Cell(int index, int piece, CellState state) =>
+            new(cells[index].Id, cells[index].X, cells[index].Y, piece, state, 0, cells[index].Rewards);
+        var changed = cells.Select((cell, index) =>
+            index == reward ? new MergeInitialCell(cell.Id, cell.X, cell.Y, cell.PieceId, cell.State, cell.UnlockDay,
+                cell.Rewards.Append(new RewardEntry(RewardType.Piece, produced.Id, 1)).ToArray()) :
+            index == first || index == first + 2 ? Cell(index, 0, CellState.Empty) :
+            index == first + 1 ? Cell(index, emitter.Id, CellState.Normal) : cell).ToArray();
+        MergePiece Piece(MergePiece piece, IReadOnlyList<PieceDrop> drops, MergeEmitterRule rule) => new(
+            id: piece.Id, kind: piece.Kind, subType: piece.SubType, level: piece.Level, chainId: piece.ChainId,
+            mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
+            bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
+            afterMergeDrops: drops, emitter: rule);
+        var pieces = production.Pieces.Values.Select(piece =>
+            piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(
+                dropBag: new[] { new PieceBagEntry(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: 600,
+                skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
+            piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, 600) }, piece.Emitter) :
+            piece).ToArray();
+        var rules = MergeRules.FromTables(
+            new[] { new MergeBoardRow(1, width, production.Height, "production-test", "t1", production.Seed) },
+            settings, pieces, production.CellStates.Values.ToArray(), changed,
+            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray());
+        return (rules, first + 1, produced.Id, merged.Id, resource.Id);
+    }
+
+    /// <summary>
+    /// 在正式配置上只改初始棋盘：找一个下方和右下方都有格子的奖励遮罩，把正式棋盘上第一对可合成的棋子摆到它下面，
+    /// 并给它追加一个棋子奖励。图标仍按格子位置取正式表。
+    /// </summary>
+    private static (MergeRules Rules, int Source, int Target, int Reward, RewardEntry[] Rewards)
+        RulesWithPairBesideRewardMask(MergeRules production)
+    {
+        int width = production.Width;
+        var cells = production.InitialBoard;
+        var pair = Enumerable.Range(0, cells.Count).Where(index => cells[index].State == CellState.Normal &&
+            production.Pieces[cells[index].PieceId].MergeResultId != 0).GroupBy(index => cells[index].PieceId)
+            .First(group => group.Count() >= 2);
+        int reward = Enumerable.Range(0, cells.Count).First(index => cells[index].State == CellState.RewardMask &&
+            cells[index].Rewards.Any(item => item.Type == RewardType.Stamina) &&
+            index % width < width - 1 && index + width + 1 < cells.Count);
+        int target = reward + width;
+        int source = target + 1;
+        var rewards = cells[reward].Rewards.Append(new RewardEntry(RewardType.Piece, pair.Key, 1)).ToArray();
+        var changed = cells.Select((cell, index) =>
+            index == reward ? new MergeInitialCell(cell.Id, cell.X, cell.Y, cell.PieceId, cell.State, cell.UnlockDay, rewards) :
+            index == target || index == source ? new MergeInitialCell(cell.Id, cell.X, cell.Y, pair.Key, CellState.Normal, 0, cell.Rewards) :
+            cell).ToArray();
+        var rules = MergeRules.FromTables(
+            new[] { new MergeBoardRow(1, width, production.Height, "presentation-test", "t1", production.Seed) },
+            production.Settings, production.Pieces.Values.ToArray(), production.CellStates.Values.ToArray(), changed,
+            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray());
+        return (rules, source, target, reward, rewards);
+    }
+
+    internal static IEnumerator LoadLogin()
+    {
+        if (SceneManager.GetActiveScene().name != "GameStart")
+            yield return SceneManager.LoadSceneAsync("GameStart");
+        yield return WaitFor(() => GameObject.Find("MergeGmEntry") != null, "默认打开登录窗口", 30);
     }
 
     private static IEnumerator OpenGmBoard(GameObject entry)
@@ -125,15 +945,182 @@ public sealed class OfflineMergeBoardTests
             ExecuteEvents.pointerClickHandler);
     }
 
-    internal static void AssertBoard(params string[] cells)
+    /// <summary>按初始棋盘表摆出的每格棋子 ID，下标为 Y × 宽 + X。</summary>
+    internal static int[] InitialBoard()
     {
-        for (int i = 0; i < cells.Length; i++)
-            Assert.That(Find($"MergeCell{i}").GetComponentInChildren<Text>().text, Is.EqualTo(cells[i]));
+        var board = TbMergeBoardConfig.DataList[0];
+        var cells = new int[board.Width * board.Height];
+        foreach (var cell in TbMergeInitialBoardConfig.DataList)
+            cells[cell.Y * board.Width + cell.X] = cell.PieceId;
+        return cells;
+    }
+
+    /// <summary>按下标顺序找第一对都在普通格、棋子表里有合成结果的同 ID 棋子；可以排除指定的格子。</summary>
+    internal static (int Source, int Target, int Result) FirstMergeablePair(IMergeBoardSession session, params int[] excluded)
+    {
+        var state = session.State;
+        for (int source = 0; source < state.Cells.Count; source++)
+        {
+            if (state.States[source] != CellState.Normal || excluded.Contains(source))
+                continue;
+            int result = TbMergePieceConfig.DataMap[state.Cells[source]].MergeResultId;
+            for (int target = source + 1; result != 0 && target < state.Cells.Count; target++)
+            {
+                if (state.States[target] == CellState.Normal && state.Cells[target] == state.Cells[source] &&
+                    !excluded.Contains(target))
+                    return (source, target, result);
+            }
+        }
+
+        Assert.Fail("棋盘上没有可合成的普通格棋子");
+        return default;
+    }
+
+    /// <summary>
+    /// 按下标顺序找第一对可以合成的同 ID 棋子：源在普通格，目标在普通格；<paramref name="halfMaskTarget"/> 为真时目标也可以在半遮罩格。
+    /// </summary>
+    internal static (int Source, int Target)? FirstMerge(IMergeBoardSession session, bool halfMaskTarget)
+    {
+        var state = session.State;
+        for (int source = 0; source < state.Cells.Count; source++)
+        {
+            if (state.States[source] != CellState.Normal || session.Rules.Pieces[state.Cells[source]].MergeResultId == 0)
+                continue;
+            for (int target = 0; target < state.Cells.Count; target++)
+            {
+                if (target != source && state.Cells[target] == state.Cells[source] &&
+                    (state.States[target] == CellState.Normal || (halfMaskTarget && state.States[target] == CellState.HalfMask)))
+                    return (source, target);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>普通格上的第一个手动发射器，没有返回 -1。</summary>
+    internal static int FirstManualEmitter(IMergeBoardSession session)
+    {
+        var state = session.State;
+        for (int cell = 0; cell < state.Cells.Count; cell++)
+        {
+            if (state.States[cell] == CellState.Normal && session.Rules.Pieces[state.Cells[cell]] is
+                { Kind: PieceKind.Emitter, SubType: MergeGame.ManualEmitter })
+                return cell;
+        }
+        return -1;
+    }
+
+    internal static string IconName(int cell)
+    {
+        var icon = Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>();
+        return icon.gameObject.activeInHierarchy ? icon.sprite.name : null;
+    }
+
+    internal static bool BubbleActive(int cell) =>
+        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/GameImage/BubbleMask").gameObject.activeInHierarchy;
+
+    internal static bool ChargeActive(int cell) =>
+        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/Superscript/CDImg").gameObject.activeInHierarchy;
+
+    internal static bool EmitterBadge(int cell) =>
+        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/Superscript/Transmitter").GetComponent<Image>() is
+            { enabled: true, sprite: not null, gameObject: { activeInHierarchy: true } };
+
+    internal static string Shown(string name) => Find(name).GetComponent<Text>().text;
+
+    /// <summary>按钮上的价格写法：价格大于 0 时写在按钮文字上面一行，为 0 时只写“免费”。</summary>
+    internal static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(51000016);
+
+    /// <summary>正在显示的提示文字；没有提示为空。</summary>
+    internal static string TipText()
+    {
+        var tip = GameObject.Find("m_textTips");
+        return tip == null ? null : tip.GetComponent<Text>().text;
+    }
+
+    internal static bool MaskActive(int cell) => Find($"MergeCell{cell}").transform.Find("Mask").gameObject.activeSelf;
+
+    private static bool IsMasked(CellState state) =>
+        state is CellState.DayMask or CellState.NormalMask or CellState.RewardMask;
+
+    private static bool BoardShows(IMergeQuery state)
+    {
+        for (int i = 0; i < state.Cells.Count; i++)
+        {
+            string expected = state.Cells[i] == 0 ? null : TbMergePieceConfig.DataMap[state.Cells[i]].Icon;
+            if (IconName(i) != expected || MaskActive(i) != IsMasked(state.States[i]))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>界面每格显示棋子表配置的图标，遮罩和半遮罩与格子状态一致；没有棋子时不显示棋子节点。</summary>
+    internal static void AssertBoard(IMergeQuery state)
+    {
+        for (int i = 0; i < state.Cells.Count; i++)
+        {
+            var cell = Find($"MergeCell{i}").transform;
+            Assert.That(IconName(i), Is.EqualTo(state.Cells[i] == 0 ? null : TbMergePieceConfig.DataMap[state.Cells[i]].Icon),
+                $"MergeCell{i} 图标");
+            Assert.That(MaskActive(i), Is.EqualTo(IsMasked(state.States[i])), $"MergeCell{i} 遮罩");
+            Assert.That(cell.Find("ItemRoot/Item/LockImage").gameObject.activeSelf,
+                Is.EqualTo(state.States[i] == CellState.HalfMask), $"MergeCell{i} 半遮罩");
+        }
+        Assert.That(GameObject.Find($"MergeCell{state.Cells.Count}"), Is.Null, "棋盘格数");
+    }
+
+    /// <summary>顶栏显示体力、金币、钻石和当前经营日。</summary>
+    internal static void AssertTopBar(IMergeQuery state)
+    {
+        Assert.That(Find("EnergyValue").GetComponent<Text>().text, Is.EqualTo(state.Stamina.ToString()), "体力");
+        Assert.That(Find("CoinValue").GetComponent<Text>().text, Is.EqualTo(state.Gold.ToString()), "金币");
+        Assert.That(Find("DiamondValue").GetComponent<Text>().text, Is.EqualTo(state.Diamond.ToString()), "钻石");
+        Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo(state.Day.ToString()), "经营日");
+    }
+
+    /// <summary>等表现任务全部落地：格子、顶栏资源和临时奖励仓入口都与最新逻辑状态一致。</summary>
+    internal static IEnumerator WaitForPresentation(IMergeBoardSession session)
+    {
+        return WaitFor(() =>
+        {
+            var state = session.State;
+            return BoardShows(state) && Shown("EnergyValue") == state.Stamina.ToString() &&
+                Shown("CoinValue") == state.Gold.ToString() && Shown("DiamondValue") == state.Diamond.ToString() &&
+                (GameObject.Find("MergeRewardDepot") != null) == (state.RewardDepot.Count > 0);
+        }, "表现任务全部落地", 30);
+    }
+
+    internal static string Feedback() => Find("MergeFeedback").GetComponent<Text>().text;
+
+    internal static IEnumerator WaitFor(Func<bool> ready, string expected, float seconds = 15)
+    {
+        var deadline = Time.realtimeSinceStartup + seconds;
+        while (!ready() && Time.realtimeSinceStartup < deadline)
+            yield return null;
+        Assert.That(ready(), Is.True, expected);
+    }
+
+    /// <summary>目录 Library/DGame.MergeBoard.Screenshots 存在时把当前画面存进去，作为验收附件。</summary>
+    internal static IEnumerator Capture(string name)
+    {
+        const string directory = "Library/DGame.MergeBoard.Screenshots";
+        if (!Directory.Exists(directory))
+            yield break;
+
+        yield return new WaitForEndOfFrame();
+        ScreenCapture.CaptureScreenshot($"{directory}/{name}.png");
+        yield return null;
     }
 
     internal static IEnumerator Click(GameObject target)
     {
         ClickButton(target.GetComponent<Button>());
+        yield return null;
+    }
+
+    internal static IEnumerator Tap(int cell)
+    {
+        var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+        ExecuteEvents.Execute(Find($"MergeCell{cell}"), pointer, ExecuteEvents.pointerUpHandler);
         yield return null;
     }
 
@@ -148,9 +1135,11 @@ public sealed class OfflineMergeBoardTests
         yield return null;
     }
 
-    internal static GameObject Find(string name)
+    internal static GameObject Find(string name, bool active = true)
     {
-        var target = GameObject.Find(name);
+        var target = active
+            ? GameObject.Find(name)
+            : Resources.FindObjectsOfTypeAll<GameObject>().FirstOrDefault(item => item.name == name && item.scene.IsValid());
         Assert.That(target, Is.Not.Null, name);
         return target;
     }

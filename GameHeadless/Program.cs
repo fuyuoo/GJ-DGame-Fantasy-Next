@@ -1,6 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DGame.SharedGameplay;
+using GameProto;
+using Hotfix;
+using Luban;
+
+// 固定场景的开局逻辑时间（Unix 秒）。只是测试输入，不是玩法配置。
+const long openingTime = 1_700_000_000;
 
 var json = new JsonSerializerOptions
 {
@@ -11,91 +17,203 @@ var json = new JsonSerializerOptions
     Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
 };
 
-if (args.Length != 0 && (args.Length != 2 || args[0] != "--replay"))
+if (args.Length != 0 && (args.Length != 2 || args[0] is not ("--replay" or "--from-state")))
 {
-    Console.Error.WriteLine("用法：dotnet run --project GameHeadless -- [--replay 报告.json]");
+    Console.Error.WriteLine("用法：dotnet run --project GameHeadless -- [--replay 报告.json | --from-state 存档Base64文件]");
     return 2;
 }
 
 ReplayReport? expected;
 ReplayReport actual;
-MergeSample sample;
+MergeRules rules;
 try
 {
-    sample = MergeTableJson.Load();
-    expected = args.Length == 0 ? null :
+    // 与服务端读取同一份 bin 产物。
+    var tableDirectory = Path.Combine(AppContext.BaseDirectory, "../../../../GameServer/Configs/Binary");
+    ByteBuf LoadTable(string file) => new(File.ReadAllBytes(Path.Combine(tableDirectory, file + ".bytes")));
+    rules = MergeRuleTables.Load(new Tables(LoadTable));
+    expected = args.Length == 0 || args[0] != "--replay" ? null :
         JsonSerializer.Deserialize<ReplayReport>(File.ReadAllText(args[1]), json) ??
         throw new JsonException("报告为空");
-    actual = Run(expected?.Input ?? SampleInput(sample), sample.Configuration);
+    // --from-state：从宿主给出的开局存档生成同一预设场景，供服务端权威验收逐条比对。
+    var opening = args.Length == 0 || args[0] != "--from-state"
+        ? MergeGame.Create(rules, openingTime)
+        : MergeGame.Restore(rules, Convert.FromBase64String(File.ReadAllText(args[1]).Trim()));
+    actual = Run(expected?.Input ?? SampleInput(rules, opening), rules) with
+    {
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run()],
+        ConfigurationCases = ConfigurationCases.Run(LoadTable)
+    };
 }
-catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
+catch (MergeRulesException error)
+{
+    Console.Error.WriteLine("规则配置缺项，停止装配：");
+    foreach (var problem in error.Problems)
+        Console.Error.WriteLine($"  {problem}");
+    return 2;
+}
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException or FormatException or SerializationException)
 {
     Console.Error.WriteLine($"无法回放：{error.Message}");
     return 2;
 }
 
-var difference = FindDifference(expected ?? SampleExpectation(actual, sample), actual);
+var difference = FindDifference(expected, actual, rules);
 PrintSummary(actual, difference);
 Console.WriteLine(JsonSerializer.Serialize(actual with { FirstDifference = difference }, json));
 return difference == null ? 0 : 1;
 
-static ReplayInput SampleInput(MergeSample sample)
+// 普通格棋子拖到同 ID 的普通格上合成，halfMaskTarget 时目标也可以是半遮罩格；按下标顺序取第一对。
+// 目标只取普通格时，取到的源格下标一定小于目标格：下标更小的那个同样能当源格，会先被取到。
+static (int Source, int Target)? FirstMerge(MergeRules rules, IMergeQuery state, bool halfMaskTarget)
 {
-    return new ReplayInput(
-        "merge-once", sample.InitialStateId, sample.Width, sample.Height,
-        sample.InitialCells.ToArray(), sample.Seed,
-        [
-            new ReplayOperation(sample.FirstLogicalTick, 0, 1),
-            new ReplayOperation(sample.FirstLogicalTick + 1, 0, 1)
-        ]);
-}
-
-static ReplayReport SampleExpectation(ReplayReport actual, MergeSample sample)
-{
-    var board = sample.InitialCells.ToArray();
-    board[0] = MergeItem.Empty;
-    board[1] = sample.Configuration.Result;
-    return actual with
+    for (int source = 0; source < state.Cells.Count; source++)
     {
-        Steps =
-        [
-            new ReplayStep(MergeRejection.None, board,
-                [new ReplayEvent(sample.FirstLogicalTick, 0, 1, sample.Configuration.Result)]),
-            new ReplayStep(MergeRejection.EmptySource, board, [])
-        ],
-        Metrics = new ReplayMetrics(2, 1, 1, 1, board.Count(item => item == MergeItem.Empty))
-    };
+        if (state.States[source] != CellState.Normal || rules.Pieces[state.Cells[source]].MergeResultId == 0)
+            continue;
+        for (int target = 0; target < state.Cells.Count; target++)
+        {
+            if (target != source && state.Cells[target] == state.Cells[source] &&
+                (state.States[target] == CellState.Normal || halfMaskTarget && state.States[target] == CellState.HalfMask))
+                return (source, target);
+        }
+    }
+
+    return null;
 }
 
-static ReplayReport Run(ReplayInput input, MergeConfiguration configuration)
-{
-    var game = new MergeGame(configuration, input.Width, input.Height, input.InitialBoard, input.Seed);
-    IMergeBoardQuery board = game.Board;
-    var events = new List<ReplayEvent>();
-    game.ItemMerged += merged => events.Add(new ReplayEvent(
-        merged.LogicalTick, merged.Command.Source, merged.Command.Target, merged.Item));
+static int FirstManualEmitter(MergeRules rules, IMergeQuery state) => Enumerable.Range(0, state.Cells.Count)
+    .FirstOrDefault(cell => state.States[cell] == CellState.Normal && rules.Pieces[state.Cells[cell]] is
+        { Kind: PieceKind.Emitter, SubType: MergeGame.ManualEmitter }, -1);
 
+// 第一对合成提交两次（第二次源格已空），再合成此时棋盘上的下一对，然后把合成结果拖回空格但时间倒退。
+// 序号 4 留给服务端权威验收的「时间超前」用例：那条只由服务端宿主拒绝，不进共享规则。
+// 之后是生产指令：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条其余生产指令；
+// 正式配置下这几条会被拒绝（没在充能、不是资源棋子、不是气泡、仓里没有），用来核对每种指令在各端得到同一结果。
+// 最后用 GM 指令生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取。
+static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
+{
+    long time = opening.State.LogicalTime;
+    var game = opening.Clone();
+    var first = FirstMerge(rules, game.State, false) ?? throw new InvalidOperationException("初始棋盘上没有可合成的普通格棋子");
+    game.Submit(MergeCommand.Drag(first.Source, first.Target), 1, time + 1);
+    var second = FirstMerge(rules, game.State, false) ?? throw new InvalidOperationException("第一次合成后棋盘上没有第二对可合成的棋子");
+    game.Submit(MergeCommand.Drag(second.Source, second.Target), 3, time + 3);
+    var operations = new List<ReplayOperation>
+    {
+        Operation(1, time + 1, MergeCommand.Drag(first.Source, first.Target)),
+        Operation(2, time + 2, MergeCommand.Drag(first.Source, first.Target)),
+        Operation(3, time + 3, MergeCommand.Drag(second.Source, second.Target)),
+        Operation(5, time + 1, MergeCommand.Drag(second.Target, second.Source))
+    };
+    long sequence = 5;
+    void Add(MergeCommand command)
+    {
+        game.Submit(command, ++sequence, time + 3, allowGm: true);
+        operations.Add(Operation(sequence, time + 3, command));
+    }
+
+    for (int i = 0; i < 8 && FirstManualEmitter(rules, game.State) < 0 && FirstMerge(rules, game.State, true) is { } pair; i++)
+        Add(MergeCommand.Drag(pair.Source, pair.Target));
+    int emitter = Math.Max(0, FirstManualEmitter(rules, game.State));
+    foreach (var command in new[]
+             {
+                 MergeCommand.TapEmitter(emitter), MergeCommand.TapEmitter(emitter), MergeCommand.TapEmitter(emitter),
+                 MergeCommand.SkipCharge(emitter), MergeCommand.CollectResource(emitter),
+                 MergeCommand.ReleaseBubble(emitter), MergeCommand.PopBubble(emitter),
+                 MergeCommand.ClaimReward(game.State.Cells[emitter])
+             })
+        Add(command);
+
+    // 正式数据下气泡、资源棋子和临时奖励仓难以自然到达：用 GM 指令摆出来，再走一遍释放、收取、领取的成功路径。
+    int resource = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Resource &&
+        piece.SubType == (int)RewardType.Stamina).Min(piece => piece.Id);
+    // 点完发射器棋盘可能是满的，先合成一次腾出空格。
+    if (FirstMerge(rules, game.State, true) is { } free)
+        Add(MergeCommand.Drag(free.Source, free.Target));
+    int empty = game.State.States.ToList().IndexOf(CellState.Empty);
+    foreach (var command in new[]
+             {
+                 MergeCommand.GmPutPiece(empty, resource, 600), MergeCommand.ReleaseBubble(empty),
+                 MergeCommand.CollectResource(empty), MergeCommand.GmStoreReward(resource),
+                 MergeCommand.ClaimReward(resource)
+             })
+        Add(command);
+
+    // 处置与背包：领到的资源棋子落在第一个空格，收掉后在这一格用 GM 指令摆出可出售、可删除的棋子，
+    // 走一遍出售 → 撤销 → 入包 → 出包 → 扩容，以及删除 → 撤销；删除用在出售棋子上被拒绝。
+    // 结束时背包里留一个棋子、撤销记录是最后一次删除，供重启后恢复的比对。
+    int First(PieceDisposal disposal) => rules.Pieces.Values.Where(piece => piece.Disposal == disposal).Min(piece => piece.Id);
+    foreach (var command in new[]
+             {
+                 MergeCommand.CollectResource(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
+                 MergeCommand.Sell(empty), MergeCommand.Undo(), MergeCommand.StoreToBag(empty),
+                 MergeCommand.TakeFromBag(0), MergeCommand.ExpandBag(), MergeCommand.Delete(empty),
+                 MergeCommand.Sell(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Sell), 0),
+                 MergeCommand.StoreToBag(empty), MergeCommand.GmPutPiece(empty, First(PieceDisposal.Delete), 0),
+                 MergeCommand.Delete(empty), MergeCommand.Undo(), MergeCommand.Delete(empty)
+             })
+        Add(command);
+    return new ReplayInput("merge-once", rules.InitialStateId, time, Convert.ToBase64String(opening.SaveState()),
+        operations.ToArray());
+}
+
+static ReplayOperation Operation(long sequence, long time, MergeCommand command) =>
+    new(sequence, time, command.Kind, command.A, command.B, command.C);
+
+static ReplayReport Run(ReplayInput input, MergeRules rules)
+{
+    var game = MergeGame.Restore(rules, Convert.FromBase64String(input.InitialState));
+    var initial = Snapshot(game, 0);
     var steps = new ReplayStep[input.Operations.Length];
     for (int i = 0; i < steps.Length; i++)
     {
         var operation = input.Operations[i];
-        events.Clear();
-        var rejection = game.Submit(new MergeCommand(operation.Source, operation.Target), operation.LogicalTick);
-        steps[i] = new ReplayStep(rejection, board.Cells.ToArray(), events.ToArray());
+        // Headless 和开发环境的服务器一样接受 GM 指令；不接受时的拒绝见固定用例 gm-generate。
+        var command = MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C);
+        var outcome = game.Submit(command, operation.Sequence, operation.LogicalTime, allowGm: true);
+        steps[i] = new ReplayStep(outcome.Rejection, Snapshot(game, operation.Sequence),
+            outcome.Events.Select(item => new ReplayEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value)).ToArray());
     }
 
     var accepted = steps.Count(step => step.Rejection == MergeRejection.None);
+    var events = steps.SelectMany(step => step.Events).ToArray();
     var metrics = new ReplayMetrics(steps.Length, accepted, steps.Length - accepted,
-        steps.Sum(step => step.Events.Length), board.Cells.Count(item => item == MergeItem.Empty));
-    var version = new ReplayVersion(game.PlayVersion, MergeGame.RuleVersion, configuration.Version,
-        MergeGame.CommandVersion, configuration.Ingredient, configuration.Result);
-    return new ReplayReport(version, input, steps, metrics);
+        events.Count(item => item.Kind == MergeEventKind.PiecesMerged),
+        events.Count(item => item.Kind == MergeEventKind.CellStateChanged),
+        game.State.Cells.Count(piece => piece == 0));
+    var version = new ReplayVersion(game.PlayVersion, MergeGame.RuleVersion, rules.ConfigurationVersion,
+        MergeGame.CommandVersion);
+    return new ReplayReport(version, input, initial, steps, metrics, [], []);
 }
 
-static string? FindDifference(ReplayReport expected, ReplayReport actual)
+static ReplayState Snapshot(MergeGame game, long sequence)
 {
+    var state = game.State;
+    return new ReplayState(state.Cells.ToArray(), state.States.ToArray(), state.Stamina, state.Gold, state.Diamond,
+        state.Day, state.RewardDepot.ToArray(), state.Backpack.ToArray(), state.BackpackCapacity, state.LogicalTime,
+        Convert.ToBase64String(game.SaveState()), game.ComputeStateDigest(sequence));
+}
+
+static string? FindDifference(ReplayReport? expected, ReplayReport actual, MergeRules rules)
+{
+    foreach (var item in actual.RuleCases.Concat(actual.ConfigurationCases))
+    {
+        for (int i = 0; i < Math.Max(item.Expected.Length, item.Actual.Length); i++)
+        {
+            string? wanted = item.Expected.ElementAtOrDefault(i);
+            string? got = item.Actual.ElementAtOrDefault(i);
+            if (wanted != got)
+                return $"固定用例 {item.Name} 第 {i + 1} 行不一致，预期 {wanted ?? "（无）"}，实际 {got ?? "（无）"}";
+        }
+    }
+
+    if (expected == null)
+        return SampleDifference(actual, rules);
     if (expected.Version != actual.Version)
-        return $"版本或配方不一致，预期 {expected.Version}，实际 {actual.Version}";
+        return $"版本不一致，预期 {expected.Version}，实际 {actual.Version}";
+    if (!SameState(expected.Initial, actual.Initial))
+        return "初始状态与报告记录的不一致";
 
     int sharedSteps = Math.Min(expected.Steps.Length, actual.Steps.Length);
     for (int i = 0; i < sharedSteps; i++)
@@ -106,8 +224,8 @@ static string? FindDifference(ReplayReport expected, ReplayReport actual)
             return $"第 {i + 1} 条指令缺少预期结果";
         if (expectedStep.Rejection != actualStep.Rejection)
             return $"第 {i + 1} 条指令的结果不一致，预期 {expectedStep.Rejection}，实际 {actualStep.Rejection}";
-        if (!expectedStep.Board.SequenceEqual(actualStep.Board))
-            return $"第 {i + 1} 条指令的棋盘不一致，预期 {BoardText(expectedStep.Board)}，实际 {BoardText(actualStep.Board)}";
+        if (!SameState(expectedStep.State, actualStep.State))
+            return $"第 {i + 1} 条指令后的状态不一致，预期 {StateText(expectedStep.State)}，实际 {StateText(actualStep.State)}";
         if (!expectedStep.Events.SequenceEqual(actualStep.Events))
             return $"第 {i + 1} 条指令的事件不一致，预期 {EventsText(expectedStep.Events)}，实际 {EventsText(actualStep.Events)}";
     }
@@ -119,53 +237,94 @@ static string? FindDifference(ReplayReport expected, ReplayReport actual)
     return null;
 }
 
+// 正式配置上的预设场景只核对不随调数变化的约束：通过、空源格拒绝、通过，合成结果取自棋子表。
+static string? SampleDifference(ReplayReport actual, MergeRules rules)
+{
+    var rejections = actual.Steps.Select(step => step.Rejection).ToArray();
+    if (!rejections.Take(4).SequenceEqual([MergeRejection.None, MergeRejection.EmptySource, MergeRejection.None,
+            MergeRejection.LogicalTimeRegressed]))
+        return $"预设场景的结果不一致，实际 {string.Join(", ", rejections)}";
+
+    var before = actual.Initial;
+    foreach (int index in new[] { 0, 2 })
+    {
+        var operation = actual.Input.Operations[index];
+        var after = actual.Steps[index].State;
+        int result = rules.Pieces[before.Board[operation.A]].MergeResultId;
+        if (after.Board[operation.A] != 0 || after.Board[operation.B] != result)
+            return $"第 {index + 1} 条指令的合成结果不一致，预期目标格为 {result}，实际 {StateText(after)}";
+        before = after;
+    }
+
+    if (actual.Steps[3].State.Saved != actual.Steps[2].State.Saved)
+        return "时间倒退的指令改变了状态";
+    return null;
+}
+
+static bool SameState(ReplayState expected, ReplayState actual) =>
+    expected.Digest == actual.Digest && expected.Saved == actual.Saved && expected.Board.SequenceEqual(actual.Board) &&
+    expected.States.SequenceEqual(actual.States) && expected.RewardDepot.SequenceEqual(actual.RewardDepot) &&
+    (expected.Stamina, expected.Gold, expected.Diamond, expected.Day, expected.LogicalTime) ==
+    (actual.Stamina, actual.Gold, actual.Diamond, actual.Day, actual.LogicalTime);
+
 static void PrintSummary(ReplayReport report, string? difference)
 {
     var input = report.Input;
     var version = report.Version;
     Console.Error.WriteLine($"{(difference == null ? "通过" : "失败")} {input.Scenario} · {version.PlayVersion}" +
         $"（规则 {version.RuleVersion}，配置 {version.ConfigurationVersion}，指令协议 {version.CommandVersion}）");
-    Console.Error.WriteLine($"初始棋盘 {input.InitialStateId} · {input.Width}×{input.Height} {BoardText(input.InitialBoard)} · 种子 {input.Seed}");
+    Console.Error.WriteLine($"初始状态 {input.InitialStateId} · 开局时间 {input.OpeningTime} · {StateText(report.Initial)}");
 
     for (int i = 0; i < report.Steps.Length; i++)
     {
         var operation = input.Operations[i];
         var step = report.Steps[i];
         var result = step.Rejection == MergeRejection.None ? "通过" : $"拒绝 {step.Rejection}";
-        Console.Error.WriteLine($"  {i + 1}. 时间 {operation.LogicalTick}，格 {operation.Source}→{operation.Target}，" +
-            $"{result}，棋盘 {BoardText(step.Board)}，事件 {EventsText(step.Events)}");
+        Console.Error.WriteLine($"  {i + 1}. 序号 {operation.Sequence}，时间 {operation.LogicalTime}，{operation.Kind} {operation.A}" +
+            $"{(operation.Kind == MergeCommandType.Drag ? $"→{operation.B}" : "")}，" +
+            $"{result}，{StateText(step.State)}，事件 {EventsText(step.Events)}");
     }
 
     Console.Error.WriteLine(MetricsText(report.Metrics));
+    foreach (var item in report.RuleCases.Concat(report.ConfigurationCases))
+        Console.Error.WriteLine($"  固定用例 {item.Name} · {(item.Expected.SequenceEqual(item.Actual) ? "通过" : "失败")} · {item.Actual.Length} 行");
     if (difference != null)
         Console.Error.WriteLine($"首条差异 · {difference}");
 }
 
-static string BoardText(MergeItem[] cells) => $"[{string.Join(", ", cells)}]";
+static string StateText(ReplayState state) =>
+    $"棋盘 [{string.Join(", ", state.Board)}] 体力 {state.Stamina} 金币 {state.Gold} 钻石 {state.Diamond} " +
+    $"临时仓 [{string.Join(", ", state.RewardDepot)}] 背包 [{string.Join(", ", state.Backpack)}]/{state.BackpackCapacity} " +
+    $"时间 {state.LogicalTime}";
 
-static string EventsText(ReplayEvent[] events)
-{
-    return $"[{string.Join(", ", events.Select(item => $"合成 {item.Source}→{item.Target}={item.Item}（时间 {item.LogicalTick}）"))}]";
-}
+static string EventsText(ReplayEvent[] events) =>
+    $"[{string.Join("; ", events.Select(item => RuleCases.EventText(new MergeEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value))))}]";
 
-static string MetricsText(ReplayMetrics metrics)
-{
-    return $"指令 {metrics.Operations}，通过 {metrics.Accepted}，拒绝 {metrics.Rejected}，合成 {metrics.Merges}，空格 {metrics.EmptyCells}";
-}
+static string MetricsText(ReplayMetrics metrics) =>
+    $"指令 {metrics.Operations}，通过 {metrics.Accepted}，拒绝 {metrics.Rejected}，合成 {metrics.Merges}，" +
+    $"格子状态变化 {metrics.CellStateChanges}，空格 {metrics.EmptyCells}";
 
-sealed record ReplayReport(ReplayVersion Version, ReplayInput Input, ReplayStep[] Steps, ReplayMetrics Metrics,
-    string? FirstDifference = null);
+/// <param name="Initial">执行指令前的状态，由输入的存档字节恢复。</param>
+/// <param name="RuleCases">受控配置的棋盘规则固定用例，每次运行都执行。</param>
+sealed record ReplayReport(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
+    ReplayMetrics Metrics, FixedCase[] RuleCases, FixedCase[] ConfigurationCases, string? FirstDifference = null);
 
-sealed record ReplayVersion(string PlayVersion, string RuleVersion, string ConfigurationVersion, string CommandVersion,
-    MergeItem Ingredient, MergeItem Result);
+sealed record ReplayVersion(string PlayVersion, string RuleVersion, string ConfigurationVersion, string CommandVersion);
 
-sealed record ReplayInput(string Scenario, string InitialStateId, int Width, int Height, MergeItem[] InitialBoard,
-    int Seed, ReplayOperation[] Operations);
+/// <param name="InitialState">开局状态的存档字节（Base64），含种子、资源和全部格子。</param>
+sealed record ReplayInput(string Scenario, string InitialStateId, long OpeningTime, string InitialState,
+    ReplayOperation[] Operations);
 
-readonly record struct ReplayOperation(long LogicalTick, int Source, int Target);
+/// <param name="A">指令参数，含义同 <see cref="MergeCommand.A"/>。</param>
+readonly record struct ReplayOperation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C);
 
-sealed record ReplayStep(MergeRejection Rejection, MergeItem[] Board, ReplayEvent[] Events);
+sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
 
-readonly record struct ReplayEvent(long LogicalTick, int Source, int Target, MergeItem Item);
+/// <param name="Saved">该步之后的存档字节（Base64）。</param>
+/// <param name="Digest">以该步序号为确认序号的状态摘要。</param>
+sealed record ReplayState(int[] Board, CellState[] States, int Stamina, int Gold, int Diamond, int Day,
+    int[] RewardDepot, int[] Backpack, int BackpackCapacity, long LogicalTime, string Saved, string Digest);
 
-sealed record ReplayMetrics(int Operations, int Accepted, int Rejected, int Merges, int EmptyCells);
+readonly record struct ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
+
+sealed record ReplayMetrics(int Operations, int Accepted, int Rejected, int Merges, int CellStateChanges, int EmptyCells);

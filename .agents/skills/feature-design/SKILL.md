@@ -10,13 +10,16 @@ disable-model-invocation: true
 
 开始前读 [matt-workflow](../../../docs/agents/matt-workflow.md)，各阶段的仓库约定以它为准。
 
+**授权**：用户在第 4 步确认发布，即授权建 spec 与 tickets，并把设计文档提交、推送到 `main`；只限文档。
+
 ## 1. 定位
 
-输入可能是一句新想法、一篇 `docs/design/想法/` 笔记，或已有 spec 号。从仓库已有标记判断进度，不另建状态文件：
+输入可能是一句新想法、一篇 `docs/design/想法/` 笔记、已有 spec 号，或分诊时留下的 issue 号（可以一次给几条相关的）。从仓库已有标记判断进度，不另建状态文件：
 
 | 标记 | 说明走到了 |
 |---|---|
 | 只有想法或草稿笔记 | 起点 |
+| 带 `needs-spec` 的 issue | 起点；issue 正文和评论就是想法的输入，spec 发布后在这些 issue 评论 spec 链接并关闭 |
 | 笔记 status 为“打磨中” | grill 已开始，读笔记里的结论继续 |
 | 笔记 status 为“已立项”且有 `issue` | spec 已发布；查 tickets 是否已发布 |
 
@@ -26,7 +29,7 @@ disable-model-invocation: true
 
 | 类型 | 阶段 |
 |---|---|
-| 新玩法、规则变化、界面或表现变化 | 想法笔记 → grill → spec → spec 评审 → tickets |
+| 新玩法、规则变化、界面或表现变化 | 想法笔记 → grill → spec → tickets → 发布前评审 |
 | 纯技术、重构或明确调数 | grill → spec → tickets |
 
 新玩法先在 `docs/design/想法/<名>.md` 建想法笔记（frontmatter 含 `status: 草稿` 与空的 `issue`），记下目标、玩家体验和已知约束，再开始 grill。
@@ -37,18 +40,20 @@ disable-model-invocation: true
 
 - **grill**：按 `.agents/skills/mattpocock/grill-with-docs/SKILL.md` 原文执行，并遵守 matt-workflow 的 grill 约定。结论写回想法笔记，status 改为“打磨中”。
 - **spec**：按 `.agents/skills/mattpocock/to-spec/SKILL.md` 原文起草，加上 matt-workflow 的 spec 约定（含「影响与取代」）。
-- **spec 评审**：按 matt-workflow 的 spec 评审约定交给只读子代理。
 - **tickets**：按 `.agents/skills/mattpocock/to-tickets/SKILL.md` 原文起草，遵守 matt-workflow 的 tickets 约定，最后一张为整局验收票。
+- **发布前评审**：按 matt-workflow 的发布前评审约定交给只读子代理。
 
 ## 4. 发布
 
 spec 和 tickets 起草完成后，一起交给用户确认，确认后再发布：先建 spec issue，再建 tickets 并关联 spec 和阻塞关系，命令见 [工作项跟踪器](../../../docs/agents/issue-tracker.md)。发布后按 matt-workflow 的设计文档约定：回填想法笔记的 `issue`、status 改为“已立项”，建立或更新 `docs/design/系统/<系统名>/设计.md`，目录表对应行状态为“规划”。
 
-完成条件：spec 与全部 tickets 已发布，spec 含「影响与取代」，想法笔记、系统文档和目录表已按规则更新。
+然后把这些设计文档（`docs/design/` 与 `GLOSSARY.md`）单独提交并推送到 `main`，说明以“设计发布 #<spec号>”开头；当前不在 `main` 上时先问用户提交到哪里。
+
+完成条件：spec 与全部 tickets 已发布，spec 含「影响与取代」，想法笔记、系统文档和目录表已按规则更新并提交。
 
 ## 5. 交接
 
-在 spec issue 写交接评论，第一行固定为 `交接：feature-design #<spec号>`，其后列 tickets 和未决项。然后输出一行可直接粘贴到新对话的命令：
+在 spec issue 写交接评论，第一行固定为 `交接：feature-design #<spec号>`，其后列设计文档提交号、tickets 和未决项。然后输出一行可直接粘贴到新对话的命令：
 
 ```text
 /feature-build #<spec号>

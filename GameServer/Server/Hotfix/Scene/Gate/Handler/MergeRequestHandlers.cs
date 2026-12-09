@@ -20,6 +20,7 @@ public sealed class C2G_OpenMergeRequestHandler : MessageRPC<C2G_OpenMergeReques
         response.Status = (MergePlayStatus)result.Status;
         response.PlayVersion = result.PlayVersion;
         response.Branch = result.Branch;
+        response.ServerTime = result.ServerTime;
         if (result.Snapshot != null)
             response.Snapshot = MergeGate.CopySnapshot(result.Snapshot);
     }
@@ -33,15 +34,41 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
         var inner = G2Game_MergeRequest.Create();
         inner.PlayVersion = request.PlayVersion;
         inner.Branch = request.Branch;
-        inner.Sequence = request.Sequence;
-        inner.Source = request.Source;
-        inner.Target = request.Target;
         foreach (var command in request.Commands)
         {
             var item = InnerMergeOperation.Create();
             item.Sequence = command.Sequence;
-            item.Source = command.Source;
-            item.Target = command.Target;
+            item.LogicalTime = command.LogicalTime;
+            item.Kind = (int)command.Kind;
+            if (command.Drag != null)
+            {
+                item.Drag = InnerMergeDrag.Create();
+                item.Drag.Source = command.Drag.Source;
+                item.Drag.Target = command.Drag.Target;
+            }
+            if (command.Cell != null)
+            {
+                item.Cell = InnerMergeCell.Create();
+                item.Cell.Cell = command.Cell.Cell;
+            }
+            if (command.TakeFromBag != null)
+            {
+                item.TakeFromBag = InnerMergeTakeFromBag.Create();
+                item.TakeFromBag.BagIndex = command.TakeFromBag.BagIndex;
+                item.TakeFromBag.Target = command.TakeFromBag.Target;
+            }
+            if (command.ClaimReward != null)
+            {
+                item.ClaimReward = InnerMergeClaimReward.Create();
+                item.ClaimReward.PieceId = command.ClaimReward.PieceId;
+            }
+            if (command.Gm != null)
+            {
+                item.Gm = InnerMergeGm.Create();
+                item.Gm.Cell = command.Gm.Cell;
+                item.Gm.PieceId = command.Gm.PieceId;
+                item.Gm.BubbleSeconds = command.Gm.BubbleSeconds;
+            }
             inner.Commands.Add(item);
         }
         using var result = await MergeGate.Forward(session, inner);
@@ -50,7 +77,6 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
         response.PlayVersion = result.PlayVersion;
         response.Sequence = result.Sequence;
         response.ExpectedSequence = result.ExpectedSequence;
-        response.Rejection = result.Rejection;
         response.Rejections.AddRange(result.Rejections);
         if (result.Snapshot != null)
             response.Snapshot = MergeGate.CopySnapshot(result.Snapshot);
@@ -58,10 +84,11 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
         foreach (var innerEvent in result.Events)
         {
             var item = CSMergeEvent.Create();
-            item.LogicalTick = innerEvent.LogicalTick;
+            item.Kind = innerEvent.Kind;
             item.Source = innerEvent.Source;
             item.Target = innerEvent.Target;
-            item.Item = innerEvent.Item;
+            item.Piece = innerEvent.Piece;
+            item.Value = innerEvent.Value;
             response.Events.Add(item);
         }
     }
@@ -117,10 +144,7 @@ internal static class MergeGate
     {
         var snapshot = CSMergeSnapshot.Create();
         snapshot.ConfirmedSequence = source.ConfirmedSequence;
-        snapshot.Width = source.Width;
-        snapshot.Height = source.Height;
-        snapshot.Seed = source.Seed;
-        snapshot.Cells.AddRange(source.Cells);
+        snapshot.State = source.State;
         snapshot.Digest = source.Digest;
         return snapshot;
     }

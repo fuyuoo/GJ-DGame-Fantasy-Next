@@ -1,0 +1,27 @@
+# GameLogic 中尚未迁到多语言表的玩家文案，由 PlayerTextTests 读取。
+# 每行“相对 GameLogic 的路径:文案”，同一文案出现几次写几行；文案迁到多语言表后删除对应行，不向这里新增。
+DataCenter/GameClient.cs:正在重连
+DataCenter/GameClient.cs:进入服务器失败，请重试
+DataCenter/GameClient.cs:进入服务器失败，请重试
+DataCenter/GameClient.cs:连接已断开
+DataMgr/ActivityDataMgr.cs:活动尚未开启
+DataMgr/ActivityDataMgr.cs:活动尚未开启
+NetworkMgr/LoginNetMgr.cs:账号在别处登录
+NetworkMgr/LoginNetMgr.cs:注册成功
+NetworkMgr/LoginNetMgr.cs:无法同步棋盘，请检查网络或玩法版本
+NetworkMgr/LoginNetMgr.cs:登录异常，请重新登录
+NetworkMgr/LoginNetMgr.cs:请先选择服务器
+UI/Login/AllSvrRightItem.cs:</color>级
+UI/Login/MainLoginUI.cs:适龄提醒
+UI/Login/MainLoginUI.cs:适龄提醒
+UI/Login/MainLoginUI.cs:用户协议
+UI/Login/MainLoginUI.cs:用户协议
+UI/Login/MainLoginUI.cs:隐私保护指引
+UI/Login/MainLoginUI.cs:隐私保护指引
+UI/Login/MainLoginUI.cs:请阅读并同意，服务协议和隐私保护指引
+UI/Login/MainLoginUI.cs:公告
+UI/Login/MainLoginUI.cs:公告
+UI/Login/MainLoginUI.cs:请输入帐号和密码
+UI/Login/RecommendSvrItem.cs:</color>级
+UI/Login/SelectServerUI.cs:推荐服务器
+UI/Login/SelectServerUI.cs:所有服务器

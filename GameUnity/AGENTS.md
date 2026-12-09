@@ -52,7 +52,7 @@
 
 ### 界面素材与动效
 
-- **素材先还原**：所有界面、图标和棋子图都使用来源工程 `D:\Games\Client\GameClient\Assets\GameResource` 的素材（归用户所有，可直接迁入）。做界面时第一步按来源工程的布局和素材还原，再按 spec 调整；不画新草图，不用占位图替代已有素材。素材随功能分批迁入本工程 YooAsset 资源分组。
+- **素材先还原**：所有界面、图标和棋子图都使用来源工程 `D:\Games\Client\GameClient\Assets\GameResource` 的素材（归用户所有，可直接迁入）。做界面时第一步按来源工程的布局和素材还原，再按 spec 调整；不画新草图，不用占位图替代已有素材。对照基准用运行中的来源工程截图，不用仓库里留存的旧截图；节点显隐有一部分由代码控制，以来源代码为准。素材随功能分批迁入本工程 YooAsset 资源分组。
 - **程序动效用 DOTween**：界面弹窗、按钮反馈、飞行、缩放、渐隐、数值滚动等能用补间表达的效果，优先用工程内 DOTween（`Assets/Plugins/Demigiant/DOTween`）实现，用 UniTask 等待完成。不为这类效果新增动画库或 Animator 状态机。写法：
   - 补间和 Sequence 用 `SetLink(gameObject)` 绑定宿主对象，Sequence 加 `SetTarget`，对象销毁时自动回收。
   - 同一对象重播前先 `DOTween.Kill(target)`；中断或跳到终态时 `DOKill(complete: true)`，窗口关闭时清理本窗口启动的补间。

@@ -44,8 +44,7 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 & $taskCliPath command --project-path $taskProjectPath script recompile_status --format json --no-log-proxy
 & $taskCliPath command --project-path $taskProjectPath test list --mode editor --format json --no-log-proxy
 & $taskCliPath command --project-path $taskProjectPath test status --format json --no-log-proxy
-& $taskCliPath command --project-path $taskProjectPath test run --mode editor --filter GameLogic --filter-type assembly --async-tests true --format json --no-log-proxy
-& $taskCliPath command --project-path $taskProjectPath test status --format json --no-log-proxy
+& $taskCliPath command --project-path $taskProjectPath test run --mode editor --filter GameLogic --filter-type assembly --timeout 300 --format json --no-log-proxy
 ```
 
 `script recompile` 和 `test run` 前分别检查 `test status`（MCP 为 `test_status`）。返回 `running` 时只轮询已有测试，不发送新编译或测试，不调用 `test cancel`；已有测试结束后重新核对工程身份和 Editor 状态，再继续自己的验证。无法确定测试状态时报告 blocked。`editor_status=ready` 不表示测试空闲，新 `test run` 会使旧收集器失效。
@@ -54,7 +53,7 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 异步测试使用调用方的总体期限；CLI 请求超时不能当作后台测试已结束。总体期限到期后报告 blocked/结果未知，记录最后状态与耗时，保留现场；不自动取消测试、删除状态文件或换入口重放。无需为此新增执行脚本。
 
-`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。异步 `test run` 成功时可以没有输出：核对退出码，轮询 `test status`，确认本次状态文件已更新、用例身份和计数与发现结果一致。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。
+`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。
 
 ## 写入与结果
 

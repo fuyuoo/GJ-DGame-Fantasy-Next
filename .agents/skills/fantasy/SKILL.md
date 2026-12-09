@@ -1,6 +1,6 @@
 ---
 name: fantasy
-description: Fantasy C# 游戏服务器框架最新版本（代号 Next，含 .NET 与 Unity 客户端）的开发知识：Scene 线程模型、Fantasy.jsonc 配置、.proto 协议与 ProtocolExport 导出、消息处理器、PeerMessenger 服务器间通信、漫游与 Terminus 传送、Entity、事件、定时器、FTask、协程锁、MongoDB、HTTP、服务发现、热重载。只要项目引用了 Fantasy-Next.Server / Fantasy-Next.DotNet / com.fantasy.next.unity，或代码里出现 Fantasy.jsonc、`using Fantasy`、FTask、Session、Scene、[Message]、[Event]、[Collectible]、*_AssemblyInitializer、`option (NetworkProtocol)` 的 .proto，就使用这个 skill——包括写新功能、加协议和处理器、排查“消息没反应 / 连接被断开 / 处理器不执行 / 启动失败”、做部署和配置，用户说“用 Fantasy 实现 / 做 / 写 XX”“Fantasy 框架怎么 XX”，或提到 Fantasy、fantasy、Fantasy-Next、FantasyNext 时都使用；即使用户没有提到框架名字，只要项目里有上面这些特征也使用。
+description: Fantasy C# 游戏服务器框架最新版本（代号 Next，含 .NET 与 Unity 客户端）的开发知识：Scene 线程模型、Fantasy.jsonc 配置、.proto 协议与 ProtocolExport 导出、消息处理器、PeerMessenger 服务器间通信、漫游与 Terminus 传送、Entity、事件、定时器、FTask、协程锁、MongoDB、HTTP、服务发现、热重载。只要项目引用了 Fantasy-Next.Server / Fantasy-Next.DotNet / com.fantasy.next.unity，或代码里出现 Fantasy.jsonc、`using Fantasy`、FTask、Session、Scene、[Message]、[Event]、[Collectible]、*_AssemblyInitializer、`option (NetworkProtocol)` 的 .proto，就使用这个 skill——包括写新功能、加协议和处理器、排查“消息没反应 / 连接被断开 / 处理器不执行 / 启动失败”、做部署和配置；用户提到 Fantasy 或 Fantasy-Next（任何写法）时也使用，即使没有提到框架名字，只要项目里有上面这些特征也使用。
 ---
 
 # Fantasy

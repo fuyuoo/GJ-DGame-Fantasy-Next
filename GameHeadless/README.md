@@ -8,8 +8,19 @@ dotnet run --project GameHeadless --no-build > merge-report.json
 dotnet run --project GameHeadless --no-build -- --replay merge-report.json > merge-replay.json
 ```
 
-预设场景以 2×2 棋盘 `[A, A, A, A]` 开局。两次从第 0 格向第 1 格提交合成。第一次清空源格并在目标格产生 B，第二次返回 `EmptySource`。报告按操作顺序记录两次棋盘和领域事件，预期只有第一次产生合成事件。
+预设场景 `merge-once` 用正式配置开局：按格子下标取第一对都在普通格、可以合成的同 ID 棋子，提交两次（第二次返回 `EmptySource`），再合成此时棋盘上的下一对，然后提交一条逻辑时间倒退的指令（`LogicalTimeRegressed`，状态不变）。指令序号为 1、2、3、5，序号 4 留给服务端权威验收的“时间超前”用例。之后是生产指令（序号 6 起）：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条跳过充能、收取、释放气泡、戳破气泡和领取；正式配置下这五条被拒绝，用来核对每种指令在各端得到同一结果。最后先合成一次腾出空格，再用 GM 指令（`GmPutPiece`、`GmStoreReward`）生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取的成功路径。结尾是处置与背包：在腾出的那一格用 GM 指令摆出可出售、可删除的棋子，依次出售 → 撤销 → 入包 → 出包 → 扩容、对出售棋子用删除（`CannotDispose`）、再出售，然后入包一个棋子、删除 → 撤销 → 删除，结束时背包里留一个棋子、撤销记录是最后一次删除。报告逐步记录棋盘、格子状态、资源、临时奖励仓、背包、存档字节、状态摘要和领域事件。`--from-state <文件>` 从宿主给出的开局存档（Base64）生成同一场景，供 `GameServer/Tests/MergeAuthority` 逐条比对。
 
-`--replay` 使用报告里的初始棋盘、种子和带逻辑时间的指令重新执行，并比较版本、逐条结果、棋盘、事件和场景指标。通过退出码为 `0`，首条差异退出码为 `1`，参数或报告无法读取时退出码为 `2`。
+规则配置由 `MergeRuleTables` 从服务端 Luban 生成代码和 `GameServer/Configs/Binary` 的 bin 产物转换成共享核心的 `MergeRules`，与服务端编译同一份取表文件；一行 Luban 到一行规则的转换在 `MergeRuleRows`，客户端、服务端和 Headless 编译同一份。缺表、行数不对、缺行、缺字段、数值超出范围或坏引用时逐条打印缺项（如 `MissingTable TbGameConfig`）并以退出码 `2` 停止装配。
 
-规则位于 Unity 自动加载的内嵌包 `GameUnity/Packages/com.dgame.shared-gameplay`。Headless 通过 `GameShared/GameShared.csproj` 编译同一批源文件。宿主通过 `MergeGame.Submit` 执行，通过注册在 `MergeGame.Board` 的 `IMergeBoardQuery` 查询，通过 `MergeGame.ItemMerged` 接收提交后的合成事件。
+每次运行还会执行两组固定用例，结果写入报告并参与回放比较，不一致时作为首条差异：
+
+| 报告字段 | 内容 | 场景名 |
+|---|---|---|
+| `ruleCases` | 受控配置的棋盘规则，预期按 spec 手工推导（`RuleCases.cs`） | `drag-move-swap`、`drag-merge`、`drag-bubble`、`mask-unlock`、`reward-mask`、`half-mask-merge`、`day-mask-opening`、`logical-time`、`state-roundtrip`、`random-stream`、`command-create` |
+| `ruleCases` | 受控配置的生产规则：发射器、体力、气泡、资源棋子、临时奖励仓（`ProductionCases.cs`） | `emitter-tap`、`emitter-reject`、`emitter-bag`、`emitter-layers`、`emitter-depleted`、`skip-charge`、`stamina-recover`、`bubble-drop`、`bubble-release-pop`、`bubble-expire`、`collect-resource`、`claim-reward`、`offline-settle`、`production-roundtrip`、`gm-generate` |
+| `ruleCases` | 受控配置的处置与背包规则：出售、删除、撤销、入包、出包、扩容（`DisposalCases.cs`） | `dispose-sell-delete`、`dispose-undo`、`bag-store-take`、`bag-expand`、`disposal-roundtrip` |
+| `configurationCases` | 规则配置装配的缺项报告（`ConfigurationCases.cs`） | `config-*` |
+
+`--replay` 使用报告里的开局存档和带序号、逻辑时间的指令重新执行，并比较版本、逐条结果、完整状态、事件和场景指标。通过退出码为 `0`，首条差异退出码为 `1`，参数或报告无法读取时退出码为 `2`。
+
+规则位于 Unity 自动加载的内嵌包 `GameUnity/Packages/com.dgame.shared-gameplay`。Headless 通过 `GameShared/GameShared.csproj` 编译同一批源文件。宿主用 `MergeGame.Create`（按表开局）或 `MergeGame.Restore`（读存档）得到玩法实例，通过 `MergeGame.Submit(指令, 序号, 逻辑时间, allowGm)` 执行（`allowGm` 默认 false，GM 指令被拒绝为 `GmNotAllowed`；Headless 回放、GM 离线棋盘和开发环境的服务器传 true）并从返回的 `MergeOutcome` 取拒绝原因和事件，通过 `MergeGame.State`（`IMergeQuery`）查询，通过 `MergeGame.Project(逻辑时间)` 取结算到某一时间的只读结果。释放气泡和跳过充能的钻石价用 `MergeGame.BubbleReleasePrice`、`MergeGame.SkipChargePrice` 查询，背包扩下一格的钻石价用 `MergeGame.BackpackExpandPrice` 查询。指令执行前的时间结算入口是 `MergeGame.Settle`，随机流用 `MergeRandom.ForCommand(种子, 序号)` 派生。

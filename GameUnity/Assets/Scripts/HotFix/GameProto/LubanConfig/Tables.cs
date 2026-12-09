@@ -291,6 +291,111 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// GameConfig 杂项配置表
+        /// </summary>
+        private TbGameConfig m_TbGameConfig;
+        public TbGameConfig TbGameConfig 
+        {
+            get
+            {
+                if (m_TbGameConfig == null)
+                {
+                    m_TbGameConfig = new TbGameConfig(m_defaultLoader("tbgameconfig"));
+                    m_TbGameConfig.ResolveRef(this);
+                }
+                return m_TbGameConfig;
+            }
+            set
+            {
+                m_TbGameConfig = value;
+                m_TbGameConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 棋子配置表
+        /// </summary>
+        private TbMergePieceConfig m_TbMergePieceConfig;
+        public TbMergePieceConfig TbMergePieceConfig 
+        {
+            get
+            {
+                if (m_TbMergePieceConfig == null)
+                {
+                    m_TbMergePieceConfig = new TbMergePieceConfig(m_defaultLoader("tbmergepiececonfig"));
+                    m_TbMergePieceConfig.ResolveRef(this);
+                }
+                return m_TbMergePieceConfig;
+            }
+            set
+            {
+                m_TbMergePieceConfig = value;
+                m_TbMergePieceConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 格子状态配置表
+        /// </summary>
+        private TbMergeCellStateConfig m_TbMergeCellStateConfig;
+        public TbMergeCellStateConfig TbMergeCellStateConfig 
+        {
+            get
+            {
+                if (m_TbMergeCellStateConfig == null)
+                {
+                    m_TbMergeCellStateConfig = new TbMergeCellStateConfig(m_defaultLoader("tbmergecellstateconfig"));
+                    m_TbMergeCellStateConfig.ResolveRef(this);
+                }
+                return m_TbMergeCellStateConfig;
+            }
+            set
+            {
+                m_TbMergeCellStateConfig = value;
+                m_TbMergeCellStateConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 初始棋盘配置表
+        /// </summary>
+        private TbMergeInitialBoardConfig m_TbMergeInitialBoardConfig;
+        public TbMergeInitialBoardConfig TbMergeInitialBoardConfig 
+        {
+            get
+            {
+                if (m_TbMergeInitialBoardConfig == null)
+                {
+                    m_TbMergeInitialBoardConfig = new TbMergeInitialBoardConfig(m_defaultLoader("tbmergeinitialboardconfig"));
+                    m_TbMergeInitialBoardConfig.ResolveRef(this);
+                }
+                return m_TbMergeInitialBoardConfig;
+            }
+            set
+            {
+                m_TbMergeInitialBoardConfig = value;
+                m_TbMergeInitialBoardConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 背包扩容配置表
+        /// </summary>
+        private TbMergeBackpackExpandConfig m_TbMergeBackpackExpandConfig;
+        public TbMergeBackpackExpandConfig TbMergeBackpackExpandConfig 
+        {
+            get
+            {
+                if (m_TbMergeBackpackExpandConfig == null)
+                {
+                    m_TbMergeBackpackExpandConfig = new TbMergeBackpackExpandConfig(m_defaultLoader("tbmergebackpackexpandconfig"));
+                    m_TbMergeBackpackExpandConfig.ResolveRef(this);
+                }
+                return m_TbMergeBackpackExpandConfig;
+            }
+            set
+            {
+                m_TbMergeBackpackExpandConfig = value;
+                m_TbMergeBackpackExpandConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -309,27 +414,6 @@ namespace GameProto
             {
                 m_TbMergeBoardConfig = value;
                 m_TbMergeBoardConfig.ResolveRef(this);
-            }
-        }
-        /// <summary>
-        /// 二合配方
-        /// </summary>
-        private TbMergeRecipeConfig m_TbMergeRecipeConfig;
-        public TbMergeRecipeConfig TbMergeRecipeConfig 
-        {
-            get
-            {
-                if (m_TbMergeRecipeConfig == null)
-                {
-                    m_TbMergeRecipeConfig = new TbMergeRecipeConfig(m_defaultLoader("tbmergerecipeconfig"));
-                    m_TbMergeRecipeConfig.ResolveRef(this);
-                }
-                return m_TbMergeRecipeConfig;
-            }
-            set
-            {
-                m_TbMergeRecipeConfig = value;
-                m_TbMergeRecipeConfig.ResolveRef(this);
             }
         }
 
@@ -375,10 +459,18 @@ namespace GameProto
             m_TbGuideStepConfig = null;
             global::GameProto.TbServerStateConfig.ResetCache();
             m_TbServerStateConfig = null;
+            global::GameProto.TbGameConfig.ResetCache();
+            m_TbGameConfig = null;
+            global::GameProto.TbMergePieceConfig.ResetCache();
+            m_TbMergePieceConfig = null;
+            global::GameProto.TbMergeCellStateConfig.ResetCache();
+            m_TbMergeCellStateConfig = null;
+            global::GameProto.TbMergeInitialBoardConfig.ResetCache();
+            m_TbMergeInitialBoardConfig = null;
+            global::GameProto.TbMergeBackpackExpandConfig.ResetCache();
+            m_TbMergeBackpackExpandConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
-            global::GameProto.TbMergeRecipeConfig.ResetCache();
-            m_TbMergeRecipeConfig = null;
         }
 
         public void Init(){}

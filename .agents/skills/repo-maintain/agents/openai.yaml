@@ -1,6 +1,6 @@
 interface:
   display_name: "仓库维护"
-  short_description: "复盘、架构优化、巡检后开 PR 并合并到 main"
-  default_prompt: "使用 $repo-maintain 对 spec #<号> 做复盘、架构优化和巡检，再开 PR 合并到 main。"
+  short_description: "复盘、架构优化、巡检、分诊后开 PR 并合并到 main"
+  default_prompt: "使用 $repo-maintain 对 spec #<号> 做复盘、架构优化、巡检和分诊，再开 PR 合并到 main。"
 policy:
   allow_implicit_invocation: false

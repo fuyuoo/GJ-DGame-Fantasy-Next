@@ -1,10 +1,10 @@
 # Matt 工作流：本仓库约定
 
-日常入口是 [feature-design](../../.agents/skills/feature-design/SKILL.md)（想法 → 已发布的 spec 与 tickets）、[feature-build](../../.agents/skills/feature-build/SKILL.md)（串行实现 → 设计对齐）和 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md)（复盘 → 架构优化 → 巡检 → PR 合并到 `main`），本文件是它们共用的仓库约定。Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。每一步的领域内容仍按 AGENTS.md「技能路由」读取。授权规则见 AGENTS.md「Matt 工作流衔接」。
+日常入口是 [feature-design](../../.agents/skills/feature-design/SKILL.md)（想法 → 已发布的 spec 与 tickets）、[feature-build](../../.agents/skills/feature-build/SKILL.md)（串行实现 → 设计对齐）和 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md)（复盘 → 架构优化 → 巡检 → 分诊 → PR 合并到 `main`），本文件是它们共用的仓库约定。Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。每一步的领域内容仍按 AGENTS.md「技能路由」读取。授权规则见 AGENTS.md「Matt 工作流衔接」。
 
 ## 编排约定
 
-三个入口是**编排者**：串起流程模块，向用户提问、汇报和取得决定；不需要和用户对话的模块交给全新上下文的子代理执行。与子代理的沟通用**指针**（spec 号、ticket 号、分支名、前序提交、模块技能路径），不复述指针已能取到的内容。子代理只返回简短摘要，长报告写进 issue 评论或 `.agents/runs/` 下的报告并返回路径。
+三个入口是**编排者**：串起流程模块，向用户提问、汇报和取得决定。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。与子代理的沟通用**指针**（spec 号、ticket 号、分支名、前序提交、模块技能路径），不复述指针已能取到的内容。子代理只返回简短摘要，长报告写进 issue 评论或 `.agents/runs/` 下的报告并返回路径。
 
 写代码的子代理一次只派一个，等它提交并经主代理复核后再派下一个；只读子代理可以并行。
 
@@ -17,9 +17,10 @@
   - 被取代的说法：每行“旧说法 → 新说法”。设计对齐按这张表搜全库。
 
   Implementation Decisions 注明所属技能和红线；测试接缝选可实际运行的 Headless 固定用例、Unity PlayMode、`dotnet build` 或 `GameServer/Tests`。验收每行写明环境、验证方式与是否必需。
-- **spec 评审**：发布前派一个只读子代理，只给 spec 草稿路径和本条清单，不提供创作过程。逐项检查：目标与范围之外是否清楚；规则边界和失败情况是否写全；数值与开关是否走 Luban；依赖的系统、协议与配置是否列出；每条验收是否可观察、可运行；「影响与取代」是否完整。意见交给用户逐条决定，采纳的改回草稿。
-- **tickets**：按 `/to-tickets` 原文起草。纵向切片通常是“协议 → 服务端 Handler → 共享玩法 → 客户端表现”；每张 ticket 注明所需技能和验证命令。协议导出或 Luban 导表单独成票并前置。需要用户确认的票（草图、手感取舍）排在最前，只阻塞真正依赖其结论的票。最后一张固定为整局验收票，被其余全部 ticket 阻塞。
-- **实现适配**：本段覆盖上游 `/implement-spec` 的 worktree、并行实现、任务模板及 merger 步骤。集成分支 `feat/<spec号>-<短名>` 从最新 `main` 在主 checkout 创建，按 frontier 串行委派全新上下文的实现子代理，票直接提交到集成分支。没有独立分支需要合并，由主代理核对每票的提交范围、工作区和验收证据，不再派合并代理。最后的 Standards / Spec 独立双轴评审保留。
+- **tickets**：按 `/to-tickets` 原文起草。纵向切片通常是“协议 → 服务端 Handler → 共享玩法 → 客户端表现”；每张 ticket 注明所需技能和验证命令。协议导出或 Luban 导表单独成票并前置。需要用户确认或操作的票（草图、手感取舍、安装工具或模块、授权修改 ProjectSettings 或依赖）排在最前，只阻塞真正依赖其结论的票；起草时逐条核对验收所需的工具、模块和授权在本机是否现成；界面还原票还要核对来源工程能否运行取图。最后一张固定为整局验收票，被其余全部 ticket 阻塞。
+- **发布前评审**：spec 和 tickets 都起草完后，派一个只读子代理，只给两份草稿的路径和本条清单，不提供创作过程。逐项检查：目标与范围之外是否清楚；规则边界和失败情况是否写全；数值与开关是否走 Luban；依赖的系统、协议与配置是否列出；spec 与各票的每条验收是否可观察、可运行；验收所需的工具、模块和授权在本机是否现成（可只读探测），不现成的是否已拆成需用户操作的前置票；「影响与取代」是否完整。意见交给用户逐条决定，采纳的改回草稿。
+- **实现适配**：本段覆盖上游 `/implement-spec` 的 worktree、并行实现、任务模板及 merger 步骤，也覆盖其中“动手工作（含调试）一律交给子代理”和“评审问题统一交一个子代理修”两句，委派范围按上面的「编排约定」。集成分支 `feat/<spec号>-<短名>` 从最新 `main` 在主 checkout 创建，按 frontier 串行委派全新上下文的实现子代理，票直接提交到集成分支。没有独立分支需要合并，由主代理核对每票的提交范围、工作区和验收证据，不再派合并代理。Standards / Spec 独立双轴评审保留，排在整局验收票之前；`code-review` 与 Claude Code 内置技能同名，只按 `.agents/skills/mattpocock/code-review/SKILL.md` 路径读取，不经 Skill 工具。
+- **双轴评审**：按 `code-review` 原文执行，覆盖三点。① 两个评审子代理不受原文 400 词上限限制：完整发现写进 spec 评论或 `.agents/runs/` 下的报告，只返回路径和按严重程度排序的摘要（每条一句）。② 标准来源固定为[编码与评审约定](coding-standards.md)、根 AGENTS 的「共享玩法红线」「设计与实现原则」「通用编码准则」和改动涉及目录的 AGENTS，不再搜全库；`pre-merge` 已扫描的红线不重复检查。③ Spec 来源直接用本次的 spec issue 号。
 
 ## 短委派
 
@@ -46,14 +47,16 @@
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
 5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。
-   - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含 Headless 固定用例与 JSON 回放比较）。
+   - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含共享玩法红线扫描、Headless 固定用例与 JSON 回放比较）。
    - 服务端：`dotnet build GameServer/Server/Server.sln --nologo` 零错误；涉及合并权威时加跑 `GameServer/Tests/MergeAuthority`。
-   - 客户端：Unity 编译通过，`DGame.MergeBoard.PlayModeTests` 零失败、零跳过；界面或表现改动加真实 Play 截图。作为证据的截图放到 `.agents/runs/<run-id>/`，关键图贴到 ticket。
-6. **提交**：只暂存本票文件，提交信息用中文，末尾带当前会话要求的署名。
-7. **收尾**：在 ticket 下用中文贴证据（命令、结果、偏差、blocked 原因）；按证据勾选 ticket 正文的验收复选框，勾不上的项在评论写明原因。issue 由主代理关闭。
+   - 客户端：按「合并门槛」第 3 项编译并跑 Unity 测试；界面或表现改动加真实 Play 截图。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）。
+6. **改文件**：源码和文档先用 Read 读，再用编辑工具改；同一文件多处改动在一条消息里并行发多个编辑，不写替换脚本，不用 `sed -i`。
+7. **提交**：只暂存本票文件，提交信息用中文，末尾带当前会话要求的署名。
+8. **收尾**：在 ticket 下用中文贴证据（命令、结果、偏差、blocked 原因）；按证据勾选 ticket 正文的验收复选框，勾不上的项在评论写明原因。与本票无关但值得处理的问题写进证据评论的「另行处理」小节。issue 由主代理关闭。
 
 ## 整局验收票
 
+- 排在双轴评审及其修复之后。验收项只有两类：合并门槛通过、spec 验收逐条有证据；替换旧说法归 feature-build 的设计对齐。
 - 关闭前在集成分支 HEAD 上跑完「合并门槛」全部检查；同一 HEAD 上已跑过、且之后没有改动的报告直接引用。
 - 按 spec 验收逐条列证据（测试名、截图、运行报告），结论只用“已验证 / blocked / 未验证”，写回 spec issue。
 - “试玩”类验收没有人玩过就记“未验证”；自动运行和理论推断不能替代。未授权的构建记未验证。
@@ -64,4 +67,4 @@
 
 1. `python .agents/scripts/workflow.py verify --profile pre-merge` 结果为 passed。
 2. `dotnet build GameServer/Server/Server.sln --nologo` 零错误。
-3. Unity 重新编译成功，`DGame.MergeBoard.PlayModeTests` 零失败、零跳过。Editor 无法连接时停下报告 blocked，不合并。
+3. Unity 重新编译成功，全部 EditMode 与 PlayMode 测试零失败、零跳过；测试程序集取 `test list` 的实际结果，不按名字挑选。联机用例缺夹具会被跳过，按[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)用 `Run-UnityOnline.ps1` 运行，需要本机 MongoDB。Editor 无法连接时停下报告 blocked，不合并。

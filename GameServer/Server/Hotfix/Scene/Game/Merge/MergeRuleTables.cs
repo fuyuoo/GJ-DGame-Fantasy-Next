@@ -1,0 +1,33 @@
+using DGame.SharedGameplay;
+using GameLogic;
+using GameProto;
+
+namespace Hotfix;
+
+/// <summary>
+/// Luban 生成表 → 共享规则配置：这里只管取表和缺表判断，行级转换在与客户端共用的 <see cref="MergeRuleRows"/>。
+/// 服务端与 Headless 编译同一份文件。
+/// </summary>
+public static class MergeRuleTables
+{
+    public static MergeRules Load(Tables tables) => MergeRules.FromTables(
+        Table(() => tables.TbMergeBoardConfig.dataList.ConvertAll(MergeRuleRows.Board)),
+        Table(() => MergeRuleRows.Settings(tables.TbGameConfig.Data)),
+        Table(() => tables.TbMergePieceConfig.dataList.ConvertAll(MergeRuleRows.Piece)),
+        Table(() => tables.TbMergeCellStateConfig.dataList.ConvertAll(MergeRuleRows.CellStateRule)),
+        Table(() => tables.TbMergeInitialBoardConfig.dataList.ConvertAll(MergeRuleRows.InitialCell)),
+        Table(() => tables.TbMergeBackpackExpandConfig.dataList.ConvertAll(MergeRuleRows.BackpackExpansion)));
+
+    // bin 产物不存在即缺表，传 null 交给共享核心统一报告。
+    private static T? Table<T>(Func<T> read) where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+}

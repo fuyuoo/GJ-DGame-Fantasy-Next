@@ -13,10 +13,10 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 
 ## 目录
 
-状态：**规划**（spec 已发布）→ **开发中**（第一张票已提交）→ **已验收**（整局验收与设计对齐完成）；删减的功能记 **已删除** 并写明原因。
+状态：**规划**（spec 已发布）→ **已验收**（整局验收与设计对齐完成，随 PR 合入 `main`）；删减的功能记 **已删除** 并写明原因。
 
 | 系统 | 设计 | spec | 状态 |
 |---|---|---|---|
-| 二合玩法 | [设计](系统/二合玩法/设计.md) | 无（流程建立前） | 开发中 |
-| 棋盘与生产 | [设计](系统/棋盘与生产/设计.md) | [#4](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/4) | 规划 |
+| 二合玩法 | [设计](系统/二合玩法/设计.md) | 无（流程建立前） | 已验收 |
+| 棋盘与生产 | [设计](系统/棋盘与生产/设计.md) | [#4](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/4) | 已验收 |
 | 订单与经营日 | [设计](系统/订单与经营日/设计.md) | [#5](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/5) | 规划 |

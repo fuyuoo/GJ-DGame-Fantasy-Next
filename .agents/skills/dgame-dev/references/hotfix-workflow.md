@@ -9,7 +9,7 @@
 | `DGame.AOT` | 否 | 启动流程、DLL 加载、AOT metadata |
 | `DGame.Runtime` | 否 | 框架运行时、模块接口与二次封装 |
 | `Fantasy-Next.Unity` | 是 | Fantasy 客户端框架热更源码副本 |
-| `DGame.SharedGameplay` | 否（待定） | 三端共享玩法核心（内嵌包 `com.dgame.shared-gameplay`），当前未登记为热更程序集，见下方「已知缺口」 |
+| `DGame.SharedGameplay` | 是 | 三端共享玩法核心（内嵌包 `com.dgame.shared-gameplay`），不引用引擎和其他热更程序集，先于 `GameProto`、`GameLogic` 加载 |
 | `GameProto` | 是 | Luban 生成代码和协议配置 |
 | `GameBattle` | 是 | 战斗逻辑 |
 | `GameLogic` | 是 | 主业务入口、UI、模块实现 |
@@ -18,15 +18,23 @@
 
 | 字段 | 当前值 |
 |------|--------|
-| `HotUpdateAssemblies` | `Fantasy-Next.Unity.dll`、`GameProto.dll`、`GameBattle.dll`、`GameLogic.dll` |
+| `HotUpdateAssemblies` | `Fantasy-Next.Unity.dll`、`DGame.SharedGameplay.dll`、`GameProto.dll`、`GameBattle.dll`、`GameLogic.dll` |
 | `LogicMainDllName` | `GameLogic.dll` |
 | `AssemblyTextAssetPath` | `BundleAssets/DLL` |
 | `AssemblyTextAssetExtension` | `.bytes` |
 | `AOTMetaAssemblies` | `mscorlib.dll`、`System.dll`、`System.Core.dll`、`DGame.Runtime.dll`、`UniTask.dll`、`YooAsset.dll`、`UnityEngine.CoreModule.dll` |
 
-**新增或删除热更程序集**要同步 4 处：`GameLogic.asmdef` 的引用、`ProjectSettings/HybridCLRSettings.asset` 的 `hotUpdateAssemblies`、`ProjectSettings/Obfuz.asset` 的 `assembliesToObfuscate`（当前只含 `GameProto`、`GameBattle`、`GameLogic`）、`UpdateSettings.asset` 的 `HotUpdateAssemblies`，然后执行 `HybridCLR/Generate/All`。后三处属于设置修改，按仓库授权边界先说明变更并取得确认；有已注册的 Unity 命令就用命令，不直接改文本。
+**新增或删除热更程序集**要同步 4 处：`GameLogic.asmdef` 的引用、`ProjectSettings/HybridCLRSettings.asset` 的 `hotUpdateAssemblies`、`ProjectSettings/Obfuz.asset` 的 `assembliesToObfuscate`（当前含 `DGame.SharedGameplay`、`GameProto`、`GameBattle`、`GameLogic`）、`UpdateSettings.asset` 的 `HotUpdateAssemblies`，然后执行 `HybridCLR/Generate/All`。后三处属于设置修改，按仓库授权边界先说明变更并取得确认；有已注册的 Unity 命令就用命令，不直接改文本。
 
-**已知缺口**：`DGame.SharedGameplay` 不在上述热更列表中，客户端无法用补丁更新共享玩法，与[框架设计](../../../../Books/5-指令同步与客户端表现框架.md)第 6 节「免重装覆盖共享玩法」不一致。登记为热更程序集需按上一段同步 4 处，已并入 [#6](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/6) 处理（已授权）。
+**当前状态**：`DGame.SharedGameplay` 已登记在上述 4 处（[#6](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/6)），Editor 下 `LoadAssemblyProcedure` 会把它收进热更程序集列表。HybridCLR 9.1.0 的安装产物在 `GameUnity/Library/HybridCLR`（不入库，换机器或清 `Library` 后要重新执行 `HybridCLR/Installer`）。`HybridCLR/Generate/All` 目前仍会失败，`BundleAssets/DLL` 里也还没有 `DGame.SharedGameplay.dll.bytes`，原因是工程尚未启用 HybridCLR：
+
+- 脚本后端是 Mono，`HybridCLRSettings.enable` 为 0。Generate/All 能编出热更 DLL（含 `DGame.SharedGameplay.dll`）和 `link.xml`，但内部的 BuildPlayer 不产出裁剪后的 AOT DLL，随后报 `no aot assembly found`。
+- 本机 Unity 2022.3.62f3 只装了 Windows Mono 构建模块，没有 IL2CPP 模块。
+- 没有 `ENABLE_HYBRIDCLR` 宏时，`Build Dll And CopyTo AssemblyTextAssetPath` 直接返回成功，不编译也不复制。
+
+出热更包前按顺序做：用 Unity Hub 安装目标平台的 IL2CPP 模块 → `DGame Tools/HybridCLR/启用HybridCLR`（会改 `HybridCLRSettings.enable` 和宏定义）并把脚本后端切到 IL2CPP → Generate/All → `Build Dll And CopyTo AssemblyTextAssetPath`。前两步是工具安装和设置修改，先取得授权。
+
+Generate/All 内部的 BuildPlayer 会触发 Obfuz，改写 `Assets/Obfuz/SymbolObfus/symbol-mapping.xml`；运行失败时还原这个文件，不提交失败运行的映射。
 
 ---
 
@@ -112,7 +120,7 @@ HybridCLR.RuntimeApi.LoadMetadataForAOTAssembly(
 3. 使用菜单 `DGame Tools/Build/Build Dll And CopyTo AssemblyTextAssetPath` 编译并复制热更 DLL 与 AOT metadata。
 4. 确认 DLL 已复制到 `GameUnity/Assets/BundleAssets/DLL/*.dll.bytes`。
 5. 重新构建 YooAsset 资源包，保证 DLL bytes 进入包体或远端资源。
-6. 真机运行时由 `LoadAssemblyProcedure` 先加载 AOT metadata，再加载 `GameProto.dll`、`GameBattle.dll`、`GameLogic.dll`。
+6. 真机运行时由 `LoadAssemblyProcedure` 先加载 AOT metadata，再按 `HotUpdateAssemblies` 的顺序加载热更 DLL。
 
 如果仍缺失泛型，补显式泛型引用或生成对应 AOTGenericReferences，再重复上述步骤。
 

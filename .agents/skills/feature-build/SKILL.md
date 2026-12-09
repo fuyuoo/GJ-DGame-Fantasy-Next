@@ -10,28 +10,29 @@ disable-model-invocation: true
 
 开始前读 [matt-workflow](../../../docs/agents/matt-workflow.md)：本技能按其中的「编排约定」运行，实现和验收的仓库约定也以它为准。
 
-**授权**：调用本技能即授权在集成分支上自动提交。本技能不推送，推送和 PR 由 [repo-maintain](../repo-maintain/SKILL.md) 完成。
+**授权**：调用本技能即授权在集成分支上自动提交，以及 spec 与 tickets 范围内的 Luban 生产导表。本技能不推送，推送和 PR 由 [repo-maintain](../repo-maintain/SKILL.md) 完成。
 
 ## 1. 实现
 
-按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行和 merger 步骤：
+按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行、merger 步骤和委派范围：
 
-- 从最新 `main` 在主 checkout 建集成分支 `feat/<spec号>-<短名>`，不建 worktree。
+- 核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 `main` 在主 checkout 建集成分支 `feat/<spec号>-<短名>`，不建 worktree。集成分支已存在时切过去续跑，跳过下一条。
+- **基线**：派第一张票前，在分支起点跑一遍 matt-workflow「合并门槛」，结果写成 spec 评论，第一行 `基线：<SHA> passed|failed`。失败就停下，由用户决定先修 `main` 还是带着已知失败开工。
 - 票据调度留在主对话（子代理不能再派子代理）。每张票交给一个全新的实现子代理，正文按 matt-workflow「短委派」；上一个子代理提交并经复核后再派下一个。
-- 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket。
+- 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket；证据评论里的「另行处理」逐条转成 issue（标 `needs-triage`，正文写来源票）或注明不处理的原因。
+- 其余票全部关闭后、派整局验收票前，在主对话做 Standards / Spec 双轴评审（`.agents/skills/mattpocock/code-review/SKILL.md`，固定点 `main`），问题要么修复要么记录在 spec：几行就能改完的由主对话直接改，改动更大的交一个实现子代理。
+
+子代理因额度用尽等原因中断时，先用 `git status` 和票下评论确认进度，额度恢复后续派同一个子代理，不另派新的。
 
 有票 blocked 时停下，向用户报告原因和已完成范围，不进入后续步骤。
 
-完成条件：spec 下全部 tickets（含整局验收票）已按证据关闭，spec 全部必需验收已通过；Standards / Spec 双轴评审（`.agents/skills/mattpocock/code-review/SKILL.md`）已完成，问题已修复或记录在 spec。
+完成条件：双轴评审已完成，问题已修复或记录在 spec；spec 下全部 tickets（含整局验收票）已按证据关闭，spec 全部必需验收已通过。
 
 ## 2. 设计对齐
 
-派一个全新的只读子代理，只给 spec 号和集成分支名，让它：
+派一个全新的只读子代理，只给 spec 号和集成分支名，让它读 spec 的「影响与取代」，按“旧说法 → 新说法”逐行 `rg` 搜全库（`docs/`、`Books/`、`GLOSSARY.md`、技能文档、代码注释），列出命中位置。
 
-1. 读 spec 的「影响与取代」，按“旧说法 → 新说法”逐行 `rg` 搜全库（`docs/`、`Books/`、`GLOSSARY.md`、技能文档、代码注释），列出命中位置。
-2. 对照实现与 spec，列出实现偏离 spec 的地方。
-
-偏差逐条交给用户：选择改实现的，派实现子代理修复后重跑本步；选择保留的，回写 spec 和 `docs/design/系统/<系统>/设计.md`。搜到的旧说法由一个实现子代理统一改掉，目录表状态改为“已验收”，单独提交，说明以“设计对齐”开头。
+偏差取自第 1 步双轴评审中 Spec 轴记录在 spec 的条目，不另查一遍。逐条交给用户：选择改实现的，改动小由主对话直接修复，否则派实现子代理；选择保留的，回写 spec 和 `docs/design/系统/<系统>/设计.md`。搜到的旧说法统一改掉（命中少由主对话直接改，命中多交一个实现子代理），目录表状态改为“已验收”，单独提交，说明以“设计对齐”开头。
 
 完成条件：旧说法已无残留或已注明保留原因，偏差已由用户决定并落地，设计对齐提交已在集成分支上。
 

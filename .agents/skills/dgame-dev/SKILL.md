@@ -1,6 +1,6 @@
 ---
 name: dgame-dev
-description: DGame Unity 项目开发指导。触发词：DGame, GameModule, UIWindow, UIWidget, UIModule, AddUIEvent, GameEvent, GameEventDriver, EEventGroup, LoadAssetAsync, LoadGameObjectAsync, SetSprite, ConfigSystem, HybridCLR, YooAsset, Luban, RedDotModule, 热更, 资源加载, UI开发, 事件系统, 模块架构
+description: DGame Unity 客户端开发指导：UI 窗口与 Widget、事件系统、资源加载与素材导入、模块访问、热更代码与资源包、构建打包、红点、Luban 配置的运行时消费。处理 GameUnity/ 下的框架或热更业务代码，或代码涉及 GameModule、UIWindow、GameEvent、YooAsset、HybridCLR 等 DGame API 时使用。配置表结构与导表用 luban-dev，连接 Unity Editor 用 unity-cli，网络协议用 fantasy 系列技能。
 ---
 
 # DGame 开发指导
