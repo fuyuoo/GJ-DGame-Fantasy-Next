@@ -1153,6 +1153,63 @@ public sealed class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 局部刷新-背包面板只改变化的格：第 1 格放哨兵图后扩容、再入包一个棋子，第 1 格的哨兵图一直在，新入包的第 2 格显示它的图标；
+    /// 取出第 1 格后剩下的棋子挪到第 1 格，按新的背包重新显示。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BagRefreshRedrawsOnlyTheSlotsThatChanged()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        Sprite sentinel = null;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = DisposalRules(production);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            int sold = session.State.Cells[config.SellCell];
+            int deleted = session.State.Cells[config.DeleteCell];
+            yield return DragToBag(config.SellCell);
+            Assert.That(session.State.Backpack, Is.EqualTo(new[] { sold }));
+            yield return Click(Find("BtnBag"));
+            yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+            yield return WaitForIcons(session);
+            sentinel = PutSentinel(BagSlot(0, "Item").GetComponent<Image>());
+
+            // 扩容和再入包都刷新背包面板，第 1 格的棋子没变。
+            yield return Click(BagSlot(1, "UnLockSlotButton").gameObject);
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
+            yield return DragToBag(config.DeleteCell);
+            Assert.That(session.State.Backpack, Is.EqualTo(new[] { sold, deleted }));
+            string deletedIcon = TbMergePieceConfig.DataMap[deleted].Icon;
+            var second = BagSlot(1, "Item").GetComponent<Image>();
+            yield return WaitFor(() => second.sprite != null && second.sprite.name == deletedIcon, "新入包的第 2 格显示它的图标");
+            yield return null;
+            Assert.That(BagSlot(0, "Item").GetComponent<Image>().sprite, Is.SameAs(sentinel), "没变的第 1 格没有被重新显示");
+
+            // 取出第 1 格：剩下的棋子挪到第 1 格，第 1 格换图，第 2 格变空。
+            yield return Click(BagSlot(0, "Item").gameObject);
+            Assert.That(session.State.Backpack, Is.EqualTo(new[] { deleted }));
+            yield return WaitForIcons(session);
+            AssertBag(session);
+            yield return Click(Find("Exitbutton"));
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+            UnityEngine.Object.Destroy(sentinel);
+        }
+    }
+
+    /// <summary>
     /// GM 离线棋盘完成第 1 天并换天（正式配置）。放慢补间，在落地前后各断言一次：
     /// 订单完成动画播完前订单卡还在、金币还是旧值、不能再点；最后一单播完才出现领取入口；
     /// 奖励弹窗关闭前棋盘不可操作，关闭后才显示新一天的订单和解开的遮罩。
@@ -2208,10 +2265,17 @@ public sealed class OfflineMergeBoardTests
     /// <summary>把一格的棋子图标换成哨兵图：这一格之后只要被重新显示，哨兵图就会被换掉。</summary>
     private static Sprite PutSentinel(int cell)
     {
+        var sentinel = PutSentinel(Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>());
+        Assert.That(IconName(cell), Is.EqualTo(sentinel.name));
+        return sentinel;
+    }
+
+    /// <summary>把一个图标换成哨兵图。</summary>
+    private static Sprite PutSentinel(Image icon)
+    {
         var sentinel = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), Vector2.zero);
         sentinel.name = "MergeSentinel";
-        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>().sprite = sentinel;
-        Assert.That(IconName(cell), Is.EqualTo(sentinel.name));
+        icon.sprite = sentinel;
         return sentinel;
     }
 

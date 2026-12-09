@@ -30,6 +30,8 @@ namespace GameLogic
             public GameObject Unlocked;
             public GameObject Locked;
             public Image Item;
+            /// <summary>上次显示的棋子，变了才换图。</summary>
+            public int Piece;
             public GameObject Expand;
             public Text ExpandPrice;
         }
@@ -103,8 +105,11 @@ namespace GameLogic
                 slot.Locked.SetActive(!unlocked);
                 // 有没有棋子按状态判断；空格只隐藏，不清图片。
                 slot.Item.gameObject.SetActive(filled);
-                if (filled)
-                    slot.Item.SetSprite(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon, cancellationToken: m_destroyToken);
+                if (filled && slot.Piece != state.Backpack[i])
+                {
+                    slot.Piece = state.Backpack[i];
+                    slot.Item.SetSprite(TbMergePieceConfig.DataMap[slot.Piece].Icon, cancellationToken: m_destroyToken);
+                }
                 slot.Expand.SetActive(i == state.BackpackCapacity && price >= 0);
                 slot.ExpandPrice.text = price.ToString();
             }
