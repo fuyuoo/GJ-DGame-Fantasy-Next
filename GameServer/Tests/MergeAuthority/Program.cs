@@ -6,6 +6,7 @@ using Fantasy;
 using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
+using GameLogic;
 
 if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
     throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
@@ -292,55 +293,10 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
     return await CallCommand(gate, request);
 }
 
-// 共享规则的指令类型取值与协议的 MergeCommandKind 相同；每种参数形状对应一个参数消息。
+// 与客户端发出的编码同源：项目文件链接客户端的 MergeCommandEncoder。
 static CSMergeOperation Command(long sequence, Operation operation)
-{
-    var command = CSMergeOperation.Create();
-    command.Sequence = sequence;
-    command.LogicalTime = operation.LogicalTime;
-    command.Kind = (MergeCommandKind)operation.Kind;
-    var shape = MergeCommand.ShapeOf(operation.Kind);
-    switch (shape)
-    {
-        case MergeCommandShape.None:
-            break;
-        case MergeCommandShape.Cell:
-            command.Cell = CSMergeCell.Create();
-            command.Cell.Cell = operation.A;
-            break;
-        case MergeCommandShape.Drag:
-            command.Drag = CSMergeDrag.Create();
-            command.Drag.Source = operation.A;
-            command.Drag.Target = operation.B;
-            break;
-        case MergeCommandShape.TakeFromBag:
-            command.TakeFromBag = CSMergeTakeFromBag.Create();
-            command.TakeFromBag.BagIndex = operation.A;
-            command.TakeFromBag.Target = operation.B;
-            break;
-        case MergeCommandShape.ClaimReward:
-            command.ClaimReward = CSMergeClaimReward.Create();
-            command.ClaimReward.PieceId = operation.A;
-            break;
-        case MergeCommandShape.GmPutPiece:
-            command.Gm = CSMergeGm.Create();
-            command.Gm.Cell = operation.A;
-            command.Gm.PieceId = operation.B;
-            command.Gm.BubbleSeconds = operation.C;
-            break;
-        case MergeCommandShape.GmStoreReward:
-            command.Gm = CSMergeGm.Create();
-            command.Gm.PieceId = operation.A;
-            break;
-        case MergeCommandShape.DeliverOrder:
-            command.DeliverOrder = CSMergeDeliverOrder.Create();
-            command.DeliverOrder.OrderId = operation.A;
-            break;
-        default:
-            throw new ArgumentOutOfRangeException(nameof(operation), shape, "未知的参数形状");
-    }
-    return command;
-}
+    => MergeCommandEncoder.Encode(sequence, operation.LogicalTime,
+        MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C));
 
 static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,
     params Operation[] operations)

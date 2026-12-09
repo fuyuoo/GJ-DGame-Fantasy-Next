@@ -133,54 +133,7 @@ namespace GameLogic
                     request.PlayVersion = PlayVersion;
                     request.Branch = branch;
                     foreach (var (number, time, command) in batch)
-                    {
-                        var item = CSMergeOperation.Create();
-                        item.Sequence = number;
-                        item.LogicalTime = time;
-                        // 共享规则的指令类型取值与协议的 MergeCommandKind 相同；每种参数形状对应一个参数消息。
-                        item.Kind = (MergeCommandKind)command.Kind;
-                        var shape = MergeCommand.ShapeOf(command.Kind);
-                        switch (shape)
-                        {
-                            case MergeCommandShape.None:
-                                break;
-                            case MergeCommandShape.Cell:
-                                item.Cell = CSMergeCell.Create();
-                                item.Cell.Cell = command.A;
-                                break;
-                            case MergeCommandShape.Drag:
-                                item.Drag = CSMergeDrag.Create();
-                                item.Drag.Source = command.A;
-                                item.Drag.Target = command.B;
-                                break;
-                            case MergeCommandShape.TakeFromBag:
-                                item.TakeFromBag = CSMergeTakeFromBag.Create();
-                                item.TakeFromBag.BagIndex = command.A;
-                                item.TakeFromBag.Target = command.B;
-                                break;
-                            case MergeCommandShape.ClaimReward:
-                                item.ClaimReward = CSMergeClaimReward.Create();
-                                item.ClaimReward.PieceId = command.A;
-                                break;
-                            case MergeCommandShape.GmPutPiece:
-                                item.Gm = CSMergeGm.Create();
-                                item.Gm.Cell = command.A;
-                                item.Gm.PieceId = command.B;
-                                item.Gm.BubbleSeconds = command.C;
-                                break;
-                            case MergeCommandShape.GmStoreReward:
-                                item.Gm = CSMergeGm.Create();
-                                item.Gm.PieceId = command.A;
-                                break;
-                            case MergeCommandShape.DeliverOrder:
-                                item.DeliverOrder = CSMergeDeliverOrder.Create();
-                                item.DeliverOrder.OrderId = command.A;
-                                break;
-                            default:
-                                throw new ArgumentOutOfRangeException(nameof(shape), shape, "未知的参数形状");
-                        }
-                        request.Commands.Add(item);
-                    }
+                        request.Commands.Add(MergeCommandEncoder.Encode(number, time, command));
                     var (result, timedOut) = await m_client.CallWithDeadlineAsync(request,
                         disconnectOnTimeout: m_commandTimedOut);
                     using var message = result;
