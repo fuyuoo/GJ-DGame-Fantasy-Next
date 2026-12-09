@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
@@ -53,8 +54,30 @@ namespace GameLogic
         public bool CanClaimDay;
         /// <summary>这次刷新的订单是换天后新装入的，播放入场。</summary>
         public bool OrdersEntering;
-        /// <summary>每格的订单底板：0 不显示，1 被订单需要，2 所在订单已经凑齐。</summary>
-        public byte[] OrderBadges = Array.Empty<byte>();
+        /// <summary>每格的订单底板。</summary>
+        public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
+    }
+
+    /// <summary>棋盘格的订单底板，按优先级从低到高：一格被多张订单需要时显示最高的。</summary>
+    internal enum MergeOrderBadge
+    {
+        None,
+        /// <summary>被订单需要。</summary>
+        Needed,
+        /// <summary>所在订单已经凑齐。</summary>
+        Ready
+    }
+
+    /// <summary>奖励和资源在界面上用的图标。</summary>
+    internal static class MergeIcons
+    {
+        /// <summary>资源配置表的一行；<paramref name="type"/> 是事件和奖励里的 <see cref="RewardType"/>。</summary>
+        public static MergeResourceConfig Resource(int type) => TbMergeResourceConfig.DataMap[(MergeRewardType)type];
+
+        /// <summary>一条奖励的图标：棋子取棋子表，资源取资源配置表。</summary>
+        public static string Of(RewardEntry reward) => reward.Type == RewardType.Piece
+            ? TbMergePieceConfig.DataMap[reward.PieceId].Icon
+            : Resource((int)reward.Type).Icon;
     }
 
     /// <summary>订单栏的一张订单卡。</summary>
@@ -95,7 +118,7 @@ namespace GameLogic
     /// 棋盘页的交互与表现任务队列。逻辑在提交时立即结算；每条指令的结果生成一个表现任务，
     /// 事件逐条播放，落地时才更新对应显示（格子、顶栏资源、临时奖励仓）。花费不延迟。
     /// 任务涉及的格子和订单卡在播完前锁定，其余照常操作；涉及同一格的后续任务排在后面。
-    /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天最后一单播完才出现领取日奖励入口；
+    /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天所有订单的表现都播完才出现领取日奖励入口；
     /// 领取后奖励弹窗关闭前整个棋盘不可操作，关闭后才显示新一天的订单和解开的遮罩。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
@@ -203,9 +226,7 @@ namespace GameLogic
             {
                 ShowLatestCells(now);
                 m_shownDay = now.Day;
-                m_shownDone = new bool[now.OrderDone.Count];
-                for (int i = 0; i < m_shownDone.Length; i++)
-                    m_shownDone[i] = now.OrderDone[i];
+                m_shownDone = now.OrderDone.ToArray();
                 m_shownClaim = now.DayRewardReady;
             }
 
@@ -226,9 +247,9 @@ namespace GameLogic
                 Selected = m_selected,
                 CanInteract = CanInteract,
                 CanRetry = m_session.CanRetry,
-                CanClaimDay = m_shownClaim,
+                CanClaimDay = ClaimShown,
                 OrdersEntering = m_ordersEntering,
-                OrderBadges = new byte[m_pieces.Length]
+                OrderBadges = new MergeOrderBadge[m_pieces.Length]
             };
             m_ordersEntering = false;
             ShowOrders(data, now);
@@ -293,13 +314,14 @@ namespace GameLogic
                 }
 
                 bool locked = IsOrderLocked(index);
+                var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
                 foreach (var need in order.Requirements)
                 {
                     for (int cell = 0; !locked && cell < m_pieces.Length; cell++)
                     {
                         if (m_pieces[cell] == need.PieceId && ShowsLogic(now, cell) &&
-                            rules.CellStates[m_states[cell]].CanSubmitOrder)
-                            data.OrderBadges[cell] = Math.Max(data.OrderBadges[cell], (byte)(complete ? 2 : 1));
+                            rules.CellStates[m_states[cell]].CanSubmitOrder && badge > data.OrderBadges[cell])
+                            data.OrderBadges[cell] = badge;
                     }
                 }
                 data.Orders.Add(new MergeOrderViewData
@@ -340,10 +362,20 @@ namespace GameLogic
             m_session.TrySubmit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shownDay - 1].OrderIds[index]), out _);
         }
 
+        /// <summary>
+        /// 领取入口是否显示：可领取已经落地，而且没有订单的表现还在播。
+        /// 各单的表现并行播放，后交付的一单可能先播完，入口要等最慢的一单。
+        /// </summary>
+        private bool ClaimShown => m_shownClaim && !m_tasks.Exists(task => task.Order >= 0);
+
+        /// <summary>刚完成的经营日的日奖励，给奖励弹窗展示：图标资源地址和数量。</summary>
+        public List<(string Icon, int Count)> DayRewards(int day) =>
+            m_session.Rules.Days[day - 1].Rewards.Select(reward => (MergeIcons.Of(reward), reward.Count)).ToList();
+
         /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
         public void ClaimDayReward()
         {
-            if (!CanInteract || !m_shownClaim)
+            if (!CanInteract || !ClaimShown)
                 return;
 
             m_notice = null;

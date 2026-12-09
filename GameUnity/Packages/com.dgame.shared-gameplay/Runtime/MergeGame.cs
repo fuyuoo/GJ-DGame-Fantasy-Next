@@ -826,24 +826,22 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>
-        /// 交付当天第一个未完成的该 ID 订单。需求项依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
+        /// 交付当天序列里的该 ID 订单（同一天订单 ID 不重复，由规则配置校验保证）。需求项依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
         /// 不足再按背包位置升序扣，背包其余棋子前移。凑不齐时整条指令被拒绝，不扣任何棋子。
         /// </summary>
         private MergeRejection DeliverOrder(MergeState state, int orderId, List<MergeEvent> events)
         {
             var orderIds = Rules.Days[state.Day - 1].OrderIds;
             int index = -1;
-            bool listed = false;
             for (int i = 0; i < orderIds.Count && index < 0; i++)
             {
-                if (orderIds[i] != orderId)
-                    continue;
-                listed = true;
-                if (!state.OrderDone[i])
+                if (orderIds[i] == orderId)
                     index = i;
             }
             if (index < 0)
-                return listed ? MergeRejection.OrderCompleted : MergeRejection.OrderNotFound;
+                return MergeRejection.OrderNotFound;
+            if (state.OrderDone[index])
+                return MergeRejection.OrderCompleted;
 
             var order = Rules.Orders[orderId];
             // 背包每个棋子在指令执行前的位置，随扣除一起前移。

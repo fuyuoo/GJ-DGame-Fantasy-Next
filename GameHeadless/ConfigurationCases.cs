@@ -155,6 +155,12 @@ internal static class ConfigurationCases
                 () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(),
                     [new MergeOrder(1, [new PieceBagEntry(9, 1)], [new RewardEntry(RewardType.Piece, 8, 1)])],
                     [new MergeDay(1, [new RewardEntry(RewardType.Piece, 7, 1)], [1, 99])])),
+            // 同一天的订单序列里订单 ID 不能重复；不同经营日可以用同一个订单。
+            Case("config-order-duplicate",
+                ["Duplicate TbMergeDayRewardConfig[1].OrderIds[2]=1", "Duplicate TbMergeDayRewardConfig[3].OrderIds[1]=2"],
+                () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(),
+                    [.. Orders(), new MergeOrder(2, [new PieceBagEntry(2, 1)], [])],
+                    [new MergeDay(1, [], [1, 2, 1]), new MergeDay(2, [], [1, 2]), new MergeDay(3, [], [2, 2])])),
             Case("config-order-row-count",
                 ["InvalidRowCount TbMergeOrderConfig rows=0", "InvalidRowCount TbMergeDayRewardConfig rows=0"],
                 () => MergeRules.FromTables(Board(), Settings(), Pieces(), CellStates(), Cells(), Expansions(), [], [])),

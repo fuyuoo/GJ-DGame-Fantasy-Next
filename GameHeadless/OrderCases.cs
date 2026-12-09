@@ -179,7 +179,7 @@ internal static class OrderCases
     }
 
     /// <summary>
-    /// 经营日、订单完成情况和可领取标记随存档原样恢复，恢复后继续执行结果相同。
+    /// 经营日、订单完成情况和可领取标记随存档原样恢复（未可领取和可领取时各存一次），恢复后继续执行结果相同。
     /// 可领取标记与完成情况对不上、订单数与当天配置对不上、经营日超出日奖励表、截断都被拒绝。
     /// </summary>
     private static FixedCase RoundTrip()
@@ -193,8 +193,14 @@ internal static class OrderCases
         restored.Submit(MergeCommand.DeliverOrder(101), 2, 1002);
         restored.Submit(MergeCommand.ClaimDayReward(), 3, 1003);
         script.Do(MergeCommand.DeliverOrder(101));
+        // 可领取为真的存档同样原样恢复，恢复后领取的结果相同。
+        var ready = MergeGame.Restore(rules, script.Game.SaveState());
+        script.Note($"ready restored {ready.State.DayRewardReady} same digest " +
+            $"{ready.ComputeStateDigest(2) == script.Game.ComputeStateDigest(2)}");
+        ready.Submit(MergeCommand.ClaimDayReward(), 3, 1003);
         script.Do(MergeCommand.ClaimDayReward());
         script.Note($"continues the same {restored.SaveState().SequenceEqual(script.Game.SaveState())}");
+        script.Note($"ready save continues the same {ready.SaveState().SequenceEqual(script.Game.SaveState())}");
 
         // 存档末尾：订单数 4 + 两单是否完成 2 + 可领取 1。
         string Restore(Index at, byte value)
@@ -215,8 +221,9 @@ internal static class OrderCases
             "same digest True",
             "None [0E 0E 0E 0E] 100/111/100 depot[] bag[] day1 orders[11] ready " +
             "Deliver 1 from 2 to #101; Deliver 1 from 1 to #101; Order #101 done at 1; Res Gold+10 from -1; DayReady 1",
+            "ready restored True same digest True",
             "None [0E 0E 0E 0E] 100/111/100 depot[] bag[] day2 orders[0] Day 1>2",
-            "continues the same True",
+            "continues the same True", "ready save continues the same True",
             "ready without all done rejected", "all done without ready rejected", "order count rejected",
             "day beyond the table rejected", "orders of another day rejected", "truncated rejected");
     }

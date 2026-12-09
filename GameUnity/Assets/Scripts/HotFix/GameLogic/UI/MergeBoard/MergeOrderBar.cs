@@ -15,8 +15,9 @@ namespace GameLogic
     internal sealed class MergeOrderBar
     {
         private const string ORDER_NEEDED = "p_s_decorate_order2";
-        private const string ORDER_PARTIAL = "p_s_game_order_undone";
-        private const string ORDER_READY = "p_s_game_order_finish";
+        // 这两张底板也垫在棋盘格上：被订单需要、所在订单已经凑齐。
+        public const string ORDER_PARTIAL = "p_s_game_order_undone";
+        public const string ORDER_READY = "p_s_game_order_finish";
         // 来源运行态（dump-order-01）：单元离左边 33、间距 25，礼包单元宽 205，订单卡单元宽 388，列表高 650。
         private const float LEFT = 33f;
         private const float GAP = 25f;
@@ -33,7 +34,6 @@ namespace GameLogic
 
         private sealed class Card
         {
-            public int OrderId;
             public RectTransform Cell;
             public RectTransform Body;
             public GameObject Deliver;
@@ -46,7 +46,7 @@ namespace GameLogic
         private readonly RectTransform m_depot;
         private readonly Func<string, Sprite> m_icon;
         private readonly Action<int> m_deliver;
-        // 按订单在当天序列里的位置索引。
+        // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
         private readonly RectTransform m_claim;
         private readonly RectTransform m_claimButton;
@@ -72,14 +72,22 @@ namespace GameLogic
         }
 
         /// <summary>订单卡的位置：交付的棋子飞向它，订单奖励从它飞出。卡片不在栏里时返回空。</summary>
-        public Transform CardOf(int orderId)
+        public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
+
+        /// <summary>
+        /// 订单栏自己启动的补间（入场、滑动补位、列表回滚、领取提示气泡）直接完成，下一次刷新各单元直接就位。
+        /// 切后台、快照恢复、读档时订单栏按完整状态重建，不再播过渡。
+        /// </summary>
+        public void CompleteAnimations()
         {
+            DOTween.Complete(m_content);
+            DOTween.Complete(m_claimBubble);
             foreach (var card in m_cards.Values)
             {
-                if (card.OrderId == orderId)
-                    return card.Body;
+                DOTween.Complete(card.Cell);
+                DOTween.Complete(card.Body);
             }
-            return null;
+            m_rendered = false;
         }
 
         private RectTransform CreateCell(string name, float width, string child)
@@ -122,10 +130,10 @@ namespace GameLogic
             bool scrollToFront = false;
             foreach (var order in data.Orders)
             {
-                shown.Add(order.Index);
-                bool created = !m_cards.TryGetValue(order.Index, out var card);
+                shown.Add(order.OrderId);
+                bool created = !m_cards.TryGetValue(order.OrderId, out var card);
                 if (created)
-                    m_cards[order.Index] = card = CreateCard(order);
+                    m_cards[order.OrderId] = card = CreateCard(order);
                 scrollToFront |= order.Deliverable && !card.Deliver.activeSelf && m_rendered;
                 Show(card, order);
                 Place(card.Cell, x, !created);
@@ -145,12 +153,12 @@ namespace GameLogic
                 if (!shown.Contains(pair.Key))
                     gone.Add(pair.Key);
             }
-            foreach (int index in gone)
+            foreach (int orderId in gone)
             {
-                DOTween.Kill(m_cards[index].Body);
-                DOTween.Kill(m_cards[index].Cell);
-                UnityEngine.Object.Destroy(m_cards[index].Cell.gameObject);
-                m_cards.Remove(index);
+                DOTween.Kill(m_cards[orderId].Body);
+                DOTween.Kill(m_cards[orderId].Cell);
+                UnityEngine.Object.Destroy(m_cards[orderId].Cell.gameObject);
+                m_cards.Remove(orderId);
             }
 
             m_content.sizeDelta = new Vector2(x - GAP + LEFT, HEIGHT);
@@ -200,7 +208,7 @@ namespace GameLogic
         {
             var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH, "OrdeItem");
             var body = (RectTransform)cell.Find("OrdeItem");
-            var card = new Card { OrderId = order.OrderId, Cell = cell, Body = body, Deliver = body.Find("GameButton").gameObject };
+            var card = new Card { Cell = cell, Body = body, Deliver = body.Find("GameButton").gameObject };
             int index = order.Index;
             card.Deliver.GetComponent<Button>().onClick.AddListener(() => m_deliver(index));
             foreach (Transform item in body.Find("Requirements"))
@@ -247,20 +255,15 @@ namespace GameLogic
                     continue;
 
                 var reward = order.Rewards[i];
-                slot.Icon.sprite = m_icon(reward.Type == RewardType.Piece
-                    ? TbMergePieceConfig.DataMap[reward.PieceId].Icon
-                    : TbMergeResourceConfig.DataMap[(MergeRewardType)reward.Type].Icon);
+                slot.Icon.sprite = m_icon(MergeIcons.Of(reward));
                 slot.Count.text = $"+{reward.Count}";
             }
         }
 
-        /// <summary>订单完成：卡片弹一下再缩小消失。卡片不在栏里时返回空。</summary>
-        public Tween Complete(int orderId)
+        /// <summary>订单完成：卡片弹一下再缩小消失。</summary>
+        /// <param name="body"><see cref="CardOf"/> 给出的订单卡。</param>
+        public static Tween Complete(Transform body)
         {
-            var body = CardOf(orderId);
-            if (body == null)
-                return null;
-
             DOTween.Kill(body);
             body.localScale = Vector3.one;
             return DOTween.Sequence().SetTarget(body)

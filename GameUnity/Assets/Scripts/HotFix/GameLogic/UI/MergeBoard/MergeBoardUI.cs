@@ -44,8 +44,6 @@ namespace GameLogic
         private const float COUNTDOWN_REFRESH_SECONDS = 0.25f;
         private const float DISPOSE_SECONDS = 0.15f;
         private const float ORDER_FLY_SECONDS = 0.35f;
-        private const string ORDER_BADGE_NEEDED = "p_s_game_order_undone";
-        private const string ORDER_BADGE_READY = "p_s_game_order_finish";
 
         private GridLayoutGroup m_gridBoard;
         private Transform m_tfChoose;
@@ -88,7 +86,7 @@ namespace GameLogic
         private bool m_canInteract;
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
-        // 订单完成时订单卡的位置：卡片消失后，订单奖励还要从这里飞出。
+        // 订单完成时订单卡的位置，按订单 ID：卡片消失后，订单奖励还要从这里飞出。跳到终态时清空。
         private readonly Dictionary<int, Vector3> m_orderOrigins = new();
         private bool m_confirmClear;
 
@@ -296,7 +294,7 @@ namespace GameLogic
                 CreateCells(data.Width, data.Pieces.Length);
 
             // 发射器角标是它消耗的资源：体力。
-            var emitterBadge = Icon(TbMergeResourceConfig.DataMap[MergeRewardType.Stamina].Icon);
+            var emitterBadge = Icon(MergeIcons.Resource((int)RewardType.Stamina).Icon);
             for (int i = 0; i < data.Pieces.Length; i++)
             {
                 var initial = m_initialCells[i];
@@ -309,8 +307,12 @@ namespace GameLogic
                     state, unlockDay, hasReward ? Icon(initial.RewardIcon) : null,
                     hasReward ? initial.Rewards[0].Count : 0, data.Emitters[i] ? emitterBadge : null,
                     data.Charges[i]);
-                m_cells[i].ShowOrderBadge(data.OrderBadges[i] == 0 ? null
-                    : Icon(data.OrderBadges[i] == 2 ? ORDER_BADGE_READY : ORDER_BADGE_NEEDED));
+                m_cells[i].ShowOrderBadge(data.OrderBadges[i] switch
+                {
+                    MergeOrderBadge.Ready => Icon(MergeOrderBar.ORDER_READY),
+                    MergeOrderBadge.Needed => Icon(MergeOrderBar.ORDER_PARTIAL),
+                    _ => null
+                });
             }
 
             // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
@@ -395,22 +397,22 @@ namespace GameLogic
                 {
                     // 订单卡弹一下再缩小消失，落地后从栏里移走，后面的卡片补位。
                     var card = m_orderBar.CardOf(item.Target);
+                    // 卡片不在栏里时没有完成动画，奖励也不飞：不留着以前同 ID 订单的位置。
+                    m_orderOrigins.Remove(item.Target);
                     if (card == null)
                         break;
                     m_orderOrigins[item.Target] = card.position;
-                    await Wait(m_orderBar.Complete(item.Target));
+                    await Wait(MergeOrderBar.Complete(card));
                     break;
                 }
                 case MergeEventKind.DayAdvanced:
                 {
                     // 奖励弹窗展示刚完成那一天的日奖励；关闭后才落地换天。取消时由 CompleteAnimations 关掉弹窗。
                     var closed = new UniTaskCompletionSource();
-                    var popup = new MergeRewardPopupData { Day = item.Source, Closed = () => closed.TrySetResult() };
-                    foreach (var reward in m_viewLogic.Session.Rules.Days[item.Source - 1].Rewards)
-                        popup.Rewards.Add((reward.Type == RewardType.Piece
-                            ? TbMergePieceConfig.DataMap[reward.PieceId].Icon
-                            : TbMergeResourceConfig.DataMap[(MergeRewardType)reward.Type].Icon, reward.Count));
-                    GameModule.UIModule.ShowWindow<MergeRewardPopupUI>(popup);
+                    GameModule.UIModule.ShowWindow<MergeRewardPopupUI>(new MergeRewardPopupData
+                    {
+                        Day = item.Source, Rewards = m_viewLogic.DayRewards(item.Source), Closed = () => closed.TrySetResult()
+                    });
                     using (token.Register(() => closed.TrySetResult()))
                         await closed.Task;
                     break;
@@ -418,7 +420,7 @@ namespace GameLogic
                 case MergeEventKind.ResourceChanged when item.Value > 0 && item.Source < 0 &&
                                                          RewardOrigin(command) is Vector3 origin:
                 {
-                    var resource = TbMergeResourceConfig.DataMap[(MergeRewardType)item.Piece];
+                    var resource = MergeIcons.Resource(item.Piece);
                     await Fly(resource.Icon, origin, FindChild(resource.FlyTarget), REWARD_FLY_SECONDS, token);
                     break;
                 }
@@ -453,7 +455,7 @@ namespace GameLogic
                 }
                 case MergeEventKind.ResourceChanged when item.Value > 0 && item.Source >= 0:
                 {
-                    var resource = TbMergeResourceConfig.DataMap[(MergeRewardType)item.Piece];
+                    var resource = MergeIcons.Resource(item.Piece);
                     await Fly(resource.Icon, m_cells[item.Source].rectTransform.position, FindChild(resource.FlyTarget),
                         REWARD_FLY_SECONDS, token);
                     break;
@@ -551,6 +553,8 @@ namespace GameLogic
         {
             foreach (var tween in m_playing.ToArray())
                 tween.Kill(complete: true);
+            m_orderBar.CompleteAnimations();
+            m_orderOrigins.Clear();
             // 没播完的换天表现被丢掉：奖励弹窗不再留着。
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
         }

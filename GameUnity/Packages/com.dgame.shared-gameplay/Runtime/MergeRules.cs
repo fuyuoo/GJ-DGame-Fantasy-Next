@@ -304,7 +304,8 @@ namespace DGame.SharedGameplay
         MissingTable,
         InvalidRowCount,
         MissingField,
-        BadReference
+        BadReference,
+        Duplicate
     }
 
     /// <summary>规则配置的一处缺项，定位到表、行和字段。</summary>
@@ -559,10 +560,14 @@ namespace DGame.SharedGameplay
                 Require(day.Rewards != null, DayRewardTable, row + nameof(day.Rewards));
                 RequireRewards(day.Rewards, DayRewardTable, row + nameof(day.Rewards));
                 Require(day.OrderIds?.Count > 0, DayRewardTable, row + nameof(day.OrderIds));
+                // 同一天的订单 ID 不重复：交付指令和订单卡都按订单 ID 定位。
+                var listed = new HashSet<int>();
                 for (int i = 0; i < (day.OrderIds?.Count ?? 0); i++)
                 {
                     if (orderIds != null && !orderIds.Contains(day.OrderIds[i]))
                         Add(MergeRuleProblemKind.BadReference, DayRewardTable, $"{row}{nameof(day.OrderIds)}[{i}]={day.OrderIds[i]}");
+                    if (!listed.Add(day.OrderIds[i]))
+                        Add(MergeRuleProblemKind.Duplicate, DayRewardTable, $"{row}{nameof(day.OrderIds)}[{i}]={day.OrderIds[i]}");
                 }
             }
 
