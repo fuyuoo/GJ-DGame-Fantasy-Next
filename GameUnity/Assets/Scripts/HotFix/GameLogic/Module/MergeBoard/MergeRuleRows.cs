@@ -55,10 +55,16 @@ namespace GameLogic
             row.CanMerge, row.CanTap, row.CanDrag, row.CanTarget, row.CanSubmitOrder, (CellState?)row.NextState);
 
         public static MergeInitialCell InitialCell(MergeInitialBoardConfig row) => new(row.Id, row.X, row.Y, row.PieceId,
-            (CellState)row.State, row.UnlockDay,
-            row.Rewards.ConvertAll(reward => new RewardEntry((RewardType)reward.Type, reward.Id, reward.Count)));
+            (CellState)row.State, row.UnlockDay, row.Rewards.ConvertAll(Reward));
 
         public static MergeBackpackExpansion BackpackExpansion(MergeBackpackExpandConfig row)
             => new(row.Slots, row.DiamondPrice);
+
+        public static MergeOrder Order(MergeOrderConfig row) => new(row.Id,
+            row.Requirements.ConvertAll(need => new PieceBagEntry(need.PieceId, need.Count)), row.Rewards.ConvertAll(Reward));
+
+        public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
+
+        private static RewardEntry Reward(MergeReward reward) => new((RewardType)reward.Type, reward.Id, reward.Count);
     }
 }

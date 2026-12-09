@@ -396,6 +396,48 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 订单配置表
+        /// </summary>
+        private TbMergeOrderConfig m_TbMergeOrderConfig;
+        public TbMergeOrderConfig TbMergeOrderConfig 
+        {
+            get
+            {
+                if (m_TbMergeOrderConfig == null)
+                {
+                    m_TbMergeOrderConfig = new TbMergeOrderConfig(m_defaultLoader("tbmergeorderconfig"));
+                    m_TbMergeOrderConfig.ResolveRef(this);
+                }
+                return m_TbMergeOrderConfig;
+            }
+            set
+            {
+                m_TbMergeOrderConfig = value;
+                m_TbMergeOrderConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 日奖励配置表
+        /// </summary>
+        private TbMergeDayRewardConfig m_TbMergeDayRewardConfig;
+        public TbMergeDayRewardConfig TbMergeDayRewardConfig 
+        {
+            get
+            {
+                if (m_TbMergeDayRewardConfig == null)
+                {
+                    m_TbMergeDayRewardConfig = new TbMergeDayRewardConfig(m_defaultLoader("tbmergedayrewardconfig"));
+                    m_TbMergeDayRewardConfig.ResolveRef(this);
+                }
+                return m_TbMergeDayRewardConfig;
+            }
+            set
+            {
+                m_TbMergeDayRewardConfig = value;
+                m_TbMergeDayRewardConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -469,6 +511,10 @@ namespace GameProto
             m_TbMergeInitialBoardConfig = null;
             global::GameProto.TbMergeBackpackExpandConfig.ResetCache();
             m_TbMergeBackpackExpandConfig = null;
+            global::GameProto.TbMergeOrderConfig.ResetCache();
+            m_TbMergeOrderConfig = null;
+            global::GameProto.TbMergeDayRewardConfig.ResetCache();
+            m_TbMergeDayRewardConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
         }

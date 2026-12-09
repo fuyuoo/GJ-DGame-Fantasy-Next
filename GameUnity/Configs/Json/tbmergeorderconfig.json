@@ -1,0 +1,5814 @@
+[
+  {
+    "Id": 1001,
+    "Requirements": [
+      {
+        "PieceId": 303,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 5
+      }
+    ]
+  },
+  {
+    "Id": 1002,
+    "Requirements": [
+      {
+        "PieceId": 305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 1003,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 15
+      }
+    ]
+  },
+  {
+    "Id": 1005,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 1006,
+    "Requirements": [
+      {
+        "PieceId": 304,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 1007,
+    "Requirements": [
+      {
+        "PieceId": 305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 1008,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 1009,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 1010,
+    "Requirements": [
+      {
+        "PieceId": 305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 30041,
+    "Requirements": [
+      {
+        "PieceId": 304,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 20
+      }
+    ]
+  },
+  {
+    "Id": 30042,
+    "Requirements": [
+      {
+        "PieceId": 504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 25
+      }
+    ]
+  },
+  {
+    "Id": 30043,
+    "Requirements": [
+      {
+        "PieceId": 1003,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30044,
+    "Requirements": [
+      {
+        "PieceId": 305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 35
+      }
+    ]
+  },
+  {
+    "Id": 30051,
+    "Requirements": [
+      {
+        "PieceId": 305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 25
+      }
+    ]
+  },
+  {
+    "Id": 30052,
+    "Requirements": [
+      {
+        "PieceId": 504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 20
+      }
+    ]
+  },
+  {
+    "Id": 30053,
+    "Requirements": [
+      {
+        "PieceId": 1002,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 35
+      }
+    ]
+  },
+  {
+    "Id": 30054,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 110
+      }
+    ]
+  },
+  {
+    "Id": 30061,
+    "Requirements": [
+      {
+        "PieceId": 506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30062,
+    "Requirements": [
+      {
+        "PieceId": 504,
+        "Count": 1
+      },
+      {
+        "PieceId": 305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30063,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 85
+      }
+    ]
+  },
+  {
+    "Id": 30064,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 195
+      }
+    ]
+  },
+  {
+    "Id": 30071,
+    "Requirements": [
+      {
+        "PieceId": 1404,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 30072,
+    "Requirements": [
+      {
+        "PieceId": 1403,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 5
+      }
+    ]
+  },
+  {
+    "Id": 30073,
+    "Requirements": [
+      {
+        "PieceId": 303,
+        "Count": 1
+      },
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 25
+      }
+    ]
+  },
+  {
+    "Id": 30074,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 220
+      }
+    ]
+  },
+  {
+    "Id": 30075,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30081,
+    "Requirements": [
+      {
+        "PieceId": 310,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30082,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 35
+      }
+    ]
+  },
+  {
+    "Id": 30083,
+    "Requirements": [
+      {
+        "PieceId": 1405,
+        "Count": 1
+      },
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 20
+      }
+    ]
+  },
+  {
+    "Id": 30084,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      },
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 45
+      }
+    ]
+  },
+  {
+    "Id": 30085,
+    "Requirements": [
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 30
+      }
+    ]
+  },
+  {
+    "Id": 30091,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30092,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30093,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 205
+      }
+    ]
+  },
+  {
+    "Id": 30094,
+    "Requirements": [
+      {
+        "PieceId": 505,
+        "Count": 1
+      },
+      {
+        "PieceId": 905,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 130
+      }
+    ]
+  },
+  {
+    "Id": 30095,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30101,
+    "Requirements": [
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30102,
+    "Requirements": [
+      {
+        "PieceId": 1304,
+        "Count": 1
+      },
+      {
+        "PieceId": 305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30103,
+    "Requirements": [
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30104,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1502,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 125
+      }
+    ]
+  },
+  {
+    "Id": 30105,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      },
+      {
+        "PieceId": 306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30106,
+    "Requirements": [
+      {
+        "PieceId": 506,
+        "Count": 1
+      },
+      {
+        "PieceId": 905,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 170
+      }
+    ]
+  },
+  {
+    "Id": 30111,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 30
+      }
+    ]
+  },
+  {
+    "Id": 30112,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 120
+      }
+    ]
+  },
+  {
+    "Id": 30113,
+    "Requirements": [
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 15
+      }
+    ]
+  },
+  {
+    "Id": 30114,
+    "Requirements": [
+      {
+        "PieceId": 704,
+        "Count": 1
+      },
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 15
+      }
+    ]
+  },
+  {
+    "Id": 30115,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30116,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 1404,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 70
+      }
+    ]
+  },
+  {
+    "Id": 30121,
+    "Requirements": [
+      {
+        "PieceId": 305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 30122,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 70
+      }
+    ]
+  },
+  {
+    "Id": 30123,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30124,
+    "Requirements": [
+      {
+        "PieceId": 506,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 135
+      }
+    ]
+  },
+  {
+    "Id": 30125,
+    "Requirements": [
+      {
+        "PieceId": 704,
+        "Count": 1
+      },
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 55
+      }
+    ]
+  },
+  {
+    "Id": 30126,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30131,
+    "Requirements": [
+      {
+        "PieceId": 1404,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 10
+      }
+    ]
+  },
+  {
+    "Id": 30132,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 35
+      }
+    ]
+  },
+  {
+    "Id": 30133,
+    "Requirements": [
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 20
+      }
+    ]
+  },
+  {
+    "Id": 30134,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 705,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30135,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30136,
+    "Requirements": [
+      {
+        "PieceId": 304,
+        "Count": 1
+      },
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30137,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30141,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30142,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 45
+      }
+    ]
+  },
+  {
+    "Id": 30143,
+    "Requirements": [
+      {
+        "PieceId": 1304,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 15
+      }
+    ]
+  },
+  {
+    "Id": 30144,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      },
+      {
+        "PieceId": 705,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 90
+      }
+    ]
+  },
+  {
+    "Id": 30145,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 85
+      }
+    ]
+  },
+  {
+    "Id": 30146,
+    "Requirements": [
+      {
+        "PieceId": 506,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 55
+      }
+    ]
+  },
+  {
+    "Id": 30147,
+    "Requirements": [
+      {
+        "PieceId": 1304,
+        "Count": 1
+      },
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30151,
+    "Requirements": [
+      {
+        "PieceId": 1304,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 20
+      }
+    ]
+  },
+  {
+    "Id": 30152,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 90
+      }
+    ]
+  },
+  {
+    "Id": 30153,
+    "Requirements": [
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 20
+      }
+    ]
+  },
+  {
+    "Id": 30154,
+    "Requirements": [
+      {
+        "PieceId": 705,
+        "Count": 1
+      },
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 90
+      }
+    ]
+  },
+  {
+    "Id": 30155,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30156,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1303,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30157,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 135
+      }
+    ]
+  },
+  {
+    "Id": 30161,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 90
+      }
+    ]
+  },
+  {
+    "Id": 30162,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 65
+      }
+    ]
+  },
+  {
+    "Id": 30163,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 125
+      }
+    ]
+  },
+  {
+    "Id": 30164,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 90
+      }
+    ]
+  },
+  {
+    "Id": 30165,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      },
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 135
+      }
+    ]
+  },
+  {
+    "Id": 30166,
+    "Requirements": [
+      {
+        "PieceId": 705,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 65
+      }
+    ]
+  },
+  {
+    "Id": 30167,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      },
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 135
+      }
+    ]
+  },
+  {
+    "Id": 30171,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 120
+      }
+    ]
+  },
+  {
+    "Id": 30172,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30173,
+    "Requirements": [
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30174,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 85
+      }
+    ]
+  },
+  {
+    "Id": 30175,
+    "Requirements": [
+      {
+        "PieceId": 706,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30176,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30177,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 509,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 290
+      }
+    ]
+  },
+  {
+    "Id": 30181,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 190
+      }
+    ]
+  },
+  {
+    "Id": 30182,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30183,
+    "Requirements": [
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 70
+      }
+    ]
+  },
+  {
+    "Id": 30184,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 150
+      }
+    ]
+  },
+  {
+    "Id": 30185,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      },
+      {
+        "PieceId": 1303,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30186,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 150
+      }
+    ]
+  },
+  {
+    "Id": 30187,
+    "Requirements": [
+      {
+        "PieceId": 706,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 235
+      }
+    ]
+  },
+  {
+    "Id": 30191,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 55
+      }
+    ]
+  },
+  {
+    "Id": 30192,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30193,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30194,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30195,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 706,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 320
+      }
+    ]
+  },
+  {
+    "Id": 30196,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 185
+      }
+    ]
+  },
+  {
+    "Id": 30197,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 185
+      }
+    ]
+  },
+  {
+    "Id": 30201,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30202,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30203,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 85
+      }
+    ]
+  },
+  {
+    "Id": 30204,
+    "Requirements": [
+      {
+        "PieceId": 706,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30205,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1304,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 170
+      }
+    ]
+  },
+  {
+    "Id": 30206,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 185
+      }
+    ]
+  },
+  {
+    "Id": 30207,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 340
+      }
+    ]
+  },
+  {
+    "Id": 30211,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 35
+      }
+    ]
+  },
+  {
+    "Id": 30212,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30213,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30214,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 205
+      }
+    ]
+  },
+  {
+    "Id": 30215,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 155
+      }
+    ]
+  },
+  {
+    "Id": 30216,
+    "Requirements": [
+      {
+        "PieceId": 706,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30217,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30221,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30222,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 55
+      }
+    ]
+  },
+  {
+    "Id": 30223,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 150
+      }
+    ]
+  },
+  {
+    "Id": 30224,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 706,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 220
+      }
+    ]
+  },
+  {
+    "Id": 30225,
+    "Requirements": [
+      {
+        "PieceId": 1304,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 110
+      }
+    ]
+  },
+  {
+    "Id": 30226,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 215
+      }
+    ]
+  },
+  {
+    "Id": 30227,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30231,
+    "Requirements": [
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30232,
+    "Requirements": [
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30233,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30234,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      },
+      {
+        "PieceId": 706,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30235,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 200
+      }
+    ]
+  },
+  {
+    "Id": 30236,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 230
+      }
+    ]
+  },
+  {
+    "Id": 30237,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 200
+      }
+    ]
+  },
+  {
+    "Id": 30241,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 45
+      }
+    ]
+  },
+  {
+    "Id": 30242,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 125
+      }
+    ]
+  },
+  {
+    "Id": 30243,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 65
+      }
+    ]
+  },
+  {
+    "Id": 30244,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 255
+      }
+    ]
+  },
+  {
+    "Id": 30245,
+    "Requirements": [
+      {
+        "PieceId": 706,
+        "Count": 1
+      },
+      {
+        "PieceId": 1506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 125
+      }
+    ]
+  },
+  {
+    "Id": 30246,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1303,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 250
+      }
+    ]
+  },
+  {
+    "Id": 30247,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 130
+      }
+    ]
+  },
+  {
+    "Id": 30251,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30252,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 70
+      }
+    ]
+  },
+  {
+    "Id": 30253,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30254,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 305
+      }
+    ]
+  },
+  {
+    "Id": 30255,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30256,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 150
+      }
+    ]
+  },
+  {
+    "Id": 30257,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 215
+      }
+    ]
+  },
+  {
+    "Id": 30261,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 65
+      }
+    ]
+  },
+  {
+    "Id": 30262,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 45
+      }
+    ]
+  },
+  {
+    "Id": 30263,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30264,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 225
+      }
+    ]
+  },
+  {
+    "Id": 30265,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 65
+      }
+    ]
+  },
+  {
+    "Id": 30266,
+    "Requirements": [
+      {
+        "PieceId": 506,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 130
+      }
+    ]
+  },
+  {
+    "Id": 30267,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 375
+      }
+    ]
+  },
+  {
+    "Id": 30271,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30272,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30273,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30274,
+    "Requirements": [
+      {
+        "PieceId": 1304,
+        "Count": 1
+      },
+      {
+        "PieceId": 1506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 80
+      }
+    ]
+  },
+  {
+    "Id": 30275,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 120
+      }
+    ]
+  },
+  {
+    "Id": 30276,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 170
+      }
+    ]
+  },
+  {
+    "Id": 30277,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 510,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 295
+      }
+    ]
+  },
+  {
+    "Id": 30281,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30282,
+    "Requirements": [
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 110
+      }
+    ]
+  },
+  {
+    "Id": 30283,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 155
+      }
+    ]
+  },
+  {
+    "Id": 30284,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 190
+      }
+    ]
+  },
+  {
+    "Id": 30285,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 120
+      }
+    ]
+  },
+  {
+    "Id": 30286,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 230
+      }
+    ]
+  },
+  {
+    "Id": 30287,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 155
+      }
+    ]
+  },
+  {
+    "Id": 30291,
+    "Requirements": [
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 35
+      }
+    ]
+  },
+  {
+    "Id": 30292,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30293,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30294,
+    "Requirements": [
+      {
+        "PieceId": 1408,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30295,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 300
+      }
+    ]
+  },
+  {
+    "Id": 30296,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1404,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30297,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30301,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30302,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 190
+      }
+    ]
+  },
+  {
+    "Id": 30303,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30304,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30305,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 190
+      }
+    ]
+  },
+  {
+    "Id": 30306,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      },
+      {
+        "PieceId": 1506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 150
+      }
+    ]
+  },
+  {
+    "Id": 30307,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 210
+      }
+    ]
+  },
+  {
+    "Id": 30311,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30312,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30313,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 70
+      }
+    ]
+  },
+  {
+    "Id": 30314,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30315,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 300
+      }
+    ]
+  },
+  {
+    "Id": 30316,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30317,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 205
+      }
+    ]
+  },
+  {
+    "Id": 30321,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30322,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30323,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 70
+      }
+    ]
+  },
+  {
+    "Id": 30324,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 1303,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30325,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 235
+      }
+    ]
+  },
+  {
+    "Id": 30326,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30327,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 390
+      }
+    ]
+  },
+  {
+    "Id": 30331,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30332,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 80
+      }
+    ]
+  },
+  {
+    "Id": 30333,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30334,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30335,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 160
+      }
+    ]
+  },
+  {
+    "Id": 30336,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 509,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 245
+      }
+    ]
+  },
+  {
+    "Id": 30337,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 130
+      }
+    ]
+  },
+  {
+    "Id": 30341,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30342,
+    "Requirements": [
+      {
+        "PieceId": 1407,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30343,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30344,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1304,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 235
+      }
+    ]
+  },
+  {
+    "Id": 30345,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30346,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 130
+      }
+    ]
+  },
+  {
+    "Id": 30347,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30351,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 130
+      }
+    ]
+  },
+  {
+    "Id": 30352,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 45
+      }
+    ]
+  },
+  {
+    "Id": 30353,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30354,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 280
+      }
+    ]
+  },
+  {
+    "Id": 30355,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30356,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30357,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 160
+      }
+    ]
+  },
+  {
+    "Id": 30361,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 130
+      }
+    ]
+  },
+  {
+    "Id": 30362,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30363,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 185
+      }
+    ]
+  },
+  {
+    "Id": 30364,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30365,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1504,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 190
+      }
+    ]
+  },
+  {
+    "Id": 30366,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 185
+      }
+    ]
+  },
+  {
+    "Id": 30367,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30371,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 45
+      }
+    ]
+  },
+  {
+    "Id": 30372,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30373,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 65
+      }
+    ]
+  },
+  {
+    "Id": 30374,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30375,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 295
+      }
+    ]
+  },
+  {
+    "Id": 30376,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 190
+      }
+    ]
+  },
+  {
+    "Id": 30377,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 205
+      }
+    ]
+  },
+  {
+    "Id": 30381,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30382,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 80
+      }
+    ]
+  },
+  {
+    "Id": 30383,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30384,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 195
+      }
+    ]
+  },
+  {
+    "Id": 30385,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 170
+      }
+    ]
+  },
+  {
+    "Id": 30386,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 120
+      }
+    ]
+  },
+  {
+    "Id": 30387,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 330
+      }
+    ]
+  },
+  {
+    "Id": 30391,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30392,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30393,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 170
+      }
+    ]
+  },
+  {
+    "Id": 30394,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 135
+      }
+    ]
+  },
+  {
+    "Id": 30395,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 150
+      }
+    ]
+  },
+  {
+    "Id": 30396,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 60
+      }
+    ]
+  },
+  {
+    "Id": 30397,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 365
+      }
+    ]
+  },
+  {
+    "Id": 30401,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 35
+      }
+    ]
+  },
+  {
+    "Id": 30402,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30403,
+    "Requirements": [
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30404,
+    "Requirements": [
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30405,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30406,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1304,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 200
+      }
+    ]
+  },
+  {
+    "Id": 30407,
+    "Requirements": [
+      {
+        "PieceId": 310,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 295
+      }
+    ]
+  },
+  {
+    "Id": 30411,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 95
+      }
+    ]
+  },
+  {
+    "Id": 30412,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 135
+      }
+    ]
+  },
+  {
+    "Id": 30413,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30414,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30415,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 280
+      }
+    ]
+  },
+  {
+    "Id": 30416,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30417,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30421,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30422,
+    "Requirements": [
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30423,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30424,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30425,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 215
+      }
+    ]
+  },
+  {
+    "Id": 30426,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30427,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 225
+      }
+    ]
+  },
+  {
+    "Id": 30431,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 55
+      }
+    ]
+  },
+  {
+    "Id": 30432,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 55
+      }
+    ]
+  },
+  {
+    "Id": 30433,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30434,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      },
+      {
+        "PieceId": 1303,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 80
+      }
+    ]
+  },
+  {
+    "Id": 30435,
+    "Requirements": [
+      {
+        "PieceId": 1304,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 215
+      }
+    ]
+  },
+  {
+    "Id": 30436,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 330
+      }
+    ]
+  },
+  {
+    "Id": 30437,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 165
+      }
+    ]
+  },
+  {
+    "Id": 30441,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 55
+      }
+    ]
+  },
+  {
+    "Id": 30442,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30443,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 80
+      }
+    ]
+  },
+  {
+    "Id": 30444,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30445,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 507,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 245
+      }
+    ]
+  },
+  {
+    "Id": 30446,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 190
+      }
+    ]
+  },
+  {
+    "Id": 30447,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 320
+      }
+    ]
+  },
+  {
+    "Id": 30451,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 45
+      }
+    ]
+  },
+  {
+    "Id": 30452,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 185
+      }
+    ]
+  },
+  {
+    "Id": 30453,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 45
+      }
+    ]
+  },
+  {
+    "Id": 30454,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 130
+      }
+    ]
+  },
+  {
+    "Id": 30455,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 140
+      }
+    ]
+  },
+  {
+    "Id": 30456,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 185
+      }
+    ]
+  },
+  {
+    "Id": 30457,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 1506,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 270
+      }
+    ]
+  },
+  {
+    "Id": 30461,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30462,
+    "Requirements": [
+      {
+        "PieceId": 1305,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30463,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30464,
+    "Requirements": [
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30465,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1304,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 205
+      }
+    ]
+  },
+  {
+    "Id": 30466,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30467,
+    "Requirements": [
+      {
+        "PieceId": 310,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 305
+      }
+    ]
+  },
+  {
+    "Id": 30471,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 35
+      }
+    ]
+  },
+  {
+    "Id": 30472,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30473,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 135
+      }
+    ]
+  },
+  {
+    "Id": 30474,
+    "Requirements": [
+      {
+        "PieceId": 506,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 120
+      }
+    ]
+  },
+  {
+    "Id": 30475,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 290
+      }
+    ]
+  },
+  {
+    "Id": 30476,
+    "Requirements": [
+      {
+        "PieceId": 306,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 155
+      }
+    ]
+  },
+  {
+    "Id": 30477,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 170
+      }
+    ]
+  },
+  {
+    "Id": 30481,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30482,
+    "Requirements": [
+      {
+        "PieceId": 508,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 150
+      }
+    ]
+  },
+  {
+    "Id": 30483,
+    "Requirements": [
+      {
+        "PieceId": 1407,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 105
+      }
+    ]
+  },
+  {
+    "Id": 30484,
+    "Requirements": [
+      {
+        "PieceId": 904,
+        "Count": 1
+      },
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 85
+      }
+    ]
+  },
+  {
+    "Id": 30485,
+    "Requirements": [
+      {
+        "PieceId": 510,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 295
+      }
+    ]
+  },
+  {
+    "Id": 30486,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 115
+      }
+    ]
+  },
+  {
+    "Id": 30487,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1407,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 145
+      }
+    ]
+  },
+  {
+    "Id": 30491,
+    "Requirements": [
+      {
+        "PieceId": 1004,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 40
+      }
+    ]
+  },
+  {
+    "Id": 30492,
+    "Requirements": [
+      {
+        "PieceId": 308,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 150
+      }
+    ]
+  },
+  {
+    "Id": 30493,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30494,
+    "Requirements": [
+      {
+        "PieceId": 1005,
+        "Count": 1
+      },
+      {
+        "PieceId": 1405,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30495,
+    "Requirements": [
+      {
+        "PieceId": 309,
+        "Count": 1
+      },
+      {
+        "PieceId": 707,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 240
+      }
+    ]
+  },
+  {
+    "Id": 30496,
+    "Requirements": [
+      {
+        "PieceId": 507,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 185
+      }
+    ]
+  },
+  {
+    "Id": 30497,
+    "Requirements": [
+      {
+        "PieceId": 509,
+        "Count": 1
+      },
+      {
+        "PieceId": 1307,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 240
+      }
+    ]
+  },
+  {
+    "Id": 30501,
+    "Requirements": [
+      {
+        "PieceId": 1505,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 50
+      }
+    ]
+  },
+  {
+    "Id": 30502,
+    "Requirements": [
+      {
+        "PieceId": 1406,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30503,
+    "Requirements": [
+      {
+        "PieceId": 1306,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 75
+      }
+    ]
+  },
+  {
+    "Id": 30504,
+    "Requirements": [
+      {
+        "PieceId": 307,
+        "Count": 1
+      },
+      {
+        "PieceId": 509,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 230
+      }
+    ]
+  },
+  {
+    "Id": 30505,
+    "Requirements": [
+      {
+        "PieceId": 1307,
+        "Count": 1
+      },
+      {
+        "PieceId": 1005,
+        "Count": 2
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 100
+      }
+    ]
+  },
+  {
+    "Id": 30506,
+    "Requirements": [
+      {
+        "PieceId": 707,
+        "Count": 1
+      },
+      {
+        "PieceId": 1408,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 175
+      }
+    ]
+  },
+  {
+    "Id": 30507,
+    "Requirements": [
+      {
+        "PieceId": 905,
+        "Count": 1
+      },
+      {
+        "PieceId": 510,
+        "Count": 1
+      }
+    ],
+    "Rewards": [
+      {
+        "Type": 2,
+        "Id": 0,
+        "Count": 295
+      }
+    ]
+  }
+]

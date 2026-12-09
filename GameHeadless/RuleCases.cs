@@ -249,7 +249,7 @@ internal static class RuleCases
                 skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: 1,
                 commandTimeToleranceSeconds: 10),
             [Piece(1, 1, 1, 2), Piece(2, 1, 2, 3), Piece(3, 1, 3, 0), Piece(5, 2, 1, 0)],
-            CellStates(), initial, []);
+            CellStates(), initial, [], Orders(), Days());
     }
 
     private static string Step(MergeGame game, MergeOutcome outcome)

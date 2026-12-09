@@ -506,6 +506,6 @@ internal static class ProductionCases
                 Emitter(21, 9, 10, 1, bag: [new PieceBagEntry(1, 2), new PieceBagEntry(5, 1)]),
                 Emitter(22, 10, 2, 1, depleted: 5), Emitter(23, 11, 3, 1, subType: 2), Emitter(24, 12, 10, 1)
             ],
-            CellStates(), initial, []);
+            CellStates(), initial, [], Orders(), Days());
     }
 }

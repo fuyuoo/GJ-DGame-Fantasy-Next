@@ -26,7 +26,6 @@ namespace GameLogic
         private const int TEXT_SKIP = 51000006;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
-        private const string EMITTER_BADGE = "ci_s_energy_big";
         // 来源 UI_ItemBoard 的 CBoardSafeSize、CBoardReferenceSize。
         private static readonly Vector2 s_safeSize = new(1220f, 2169f);
         private static readonly Vector2 s_referenceSize = new(1080f, 2350f);
@@ -56,9 +55,6 @@ namespace GameLogic
         private Text m_textStamina;
         private Text m_textGold;
         private Text m_textDiamond;
-        private Transform m_tfStaminaIcon;
-        private Transform m_tfGoldIcon;
-        private Transform m_tfDiamondIcon;
         private GameObject m_goDepot;
         private Image m_imgDepotTop;
         private Text m_textDepotCount;
@@ -107,9 +103,6 @@ namespace GameLogic
             m_textStamina = FindChildComponent<Text>(TOP + "EnergyPart/GameObject/EnergyValue");
             m_textGold = FindChildComponent<Text>(TOP + "CoinPart/GameImage/CoinValue");
             m_textDiamond = FindChildComponent<Text>(TOP + "DiamondPart/GameImage/DiamondValue");
-            m_tfStaminaIcon = FindChild(TOP + "EnergyPart/EnergyImg");
-            m_tfGoldIcon = FindChild(TOP + "CoinPart/CoinImg");
-            m_tfDiamondIcon = FindChild(TOP + "DiamondPart/DiamondImg");
             m_btnClose = FindChildComponent<Button>("Design/BottomPart/MatePart/CloseMergeBoard");
             m_btnBag = FindChildComponent<Button>("Design/BottomPart/BagPart/BtnBag");
             m_btnRetry = FindChildComponent<Button>(INFO + "GmButtons/RetryMergeSync");
@@ -293,6 +286,8 @@ namespace GameLogic
             if (m_columns != data.Width || m_cells.Count != data.Pieces.Length)
                 CreateCells(data.Width, data.Pieces.Length);
 
+            // 发射器角标是它消耗的资源：体力。
+            var emitterBadge = Icon(TbMergeResourceConfig.DataMap[MergeRewardType.Stamina].Icon);
             for (int i = 0; i < data.Pieces.Length; i++)
             {
                 var initial = m_initialCells[i];
@@ -303,7 +298,7 @@ namespace GameLogic
                     : 0;
                 m_cells[i].Show(data.Pieces[i] == 0 ? null : Icon(TbMergePieceConfig.DataMap[data.Pieces[i]].Icon),
                     state, unlockDay, hasReward ? Icon(initial.RewardIcon) : null,
-                    hasReward ? initial.Rewards[0].Count : 0, data.Emitters[i] ? Icon(EMITTER_BADGE) : null,
+                    hasReward ? initial.Rewards[0].Count : 0, data.Emitters[i] ? emitterBadge : null,
                     data.Charges[i]);
             }
 
@@ -399,14 +394,12 @@ namespace GameLogic
                     break;
                 }
                 case MergeEventKind.ResourceChanged when item.Value > 0 && item.Source >= 0:
-                    await Fly(ResourceIcon((RewardType)item.Piece), m_cells[item.Source].rectTransform.position,
-                        (RewardType)item.Piece switch
-                        {
-                            RewardType.Stamina => m_tfStaminaIcon,
-                            RewardType.Gold => m_tfGoldIcon,
-                            _ => m_tfDiamondIcon
-                        }, REWARD_FLY_SECONDS, token);
+                {
+                    var resource = TbMergeResourceConfig.DataMap[(MergeRewardType)item.Piece];
+                    await Fly(resource.Icon, m_cells[item.Source].rectTransform.position, FindChild(resource.FlyTarget),
+                        REWARD_FLY_SECONDS, token);
                     break;
+                }
                 case MergeEventKind.RewardStored when item.Source >= 0:
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
                         m_goDepot.transform, REWARD_FLY_SECONDS, token);
@@ -581,13 +574,6 @@ namespace GameLogic
             m_viewLogic.Drag(source, target);
             ShowSelection(m_selected);
         }
-
-        private static string ResourceIcon(RewardType type) => type switch
-        {
-            RewardType.Stamina => "ci_s_energy_big",
-            RewardType.Gold => "ci_s_coin_big",
-            _ => "ci_s_diamond_big"
-        };
 
         private Sprite Icon(string location)
         {

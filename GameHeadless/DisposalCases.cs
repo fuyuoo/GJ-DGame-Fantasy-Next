@@ -251,6 +251,7 @@ internal static class DisposalCases
                 Piece(9, PieceKind.Resource, (int)RewardType.Gold, 4, 1, 0, PieceDisposal.None),
                 Piece(20, PieceKind.Emitter, MergeGame.ManualEmitter, 5, 1, 0, PieceDisposal.None)
             ],
-            CellStates(), initial, [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)]);
+            CellStates(), initial, [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)],
+            Orders(), Days());
     }
 }

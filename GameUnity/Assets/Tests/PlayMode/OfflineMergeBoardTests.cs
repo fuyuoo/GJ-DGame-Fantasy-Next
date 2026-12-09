@@ -790,7 +790,8 @@ public sealed class OfflineMergeBoardTests
         var rules = MergeRules.FromTables(
             new[] { new MergeBoardRow(1, production.Width, production.Height, "disposal-test", "t1", production.Seed) },
             settings, production.Pieces.Values.ToArray(), production.CellStates.Values.ToArray(), changed,
-            new[] { new MergeBackpackExpansion(2, 7), new MergeBackpackExpansion(3, 9) });
+            new[] { new MergeBackpackExpansion(2, 7), new MergeBackpackExpansion(3, 9) },
+            production.Orders.Values.ToArray(), production.Days);
         return (rules, first, first + 1, first + 2);
     }
 
@@ -880,7 +881,8 @@ public sealed class OfflineMergeBoardTests
         var rules = MergeRules.FromTables(
             new[] { new MergeBoardRow(1, width, production.Height, "production-test", "t1", production.Seed) },
             settings, pieces, production.CellStates.Values.ToArray(), changed,
-            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray());
+            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
+            production.Orders.Values.ToArray(), production.Days);
         return (rules, first + 1, produced.Id, merged.Id, resource.Id);
     }
 
@@ -909,7 +911,8 @@ public sealed class OfflineMergeBoardTests
         var rules = MergeRules.FromTables(
             new[] { new MergeBoardRow(1, width, production.Height, "presentation-test", "t1", production.Seed) },
             production.Settings, production.Pieces.Values.ToArray(), production.CellStates.Values.ToArray(), changed,
-            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray());
+            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
+            production.Orders.Values.ToArray(), production.Days);
         return (rules, source, target, reward, rewards);
     }
 

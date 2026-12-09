@@ -60,7 +60,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// </summary>
     public MergePieceKind Kind;
     /// <summary>
-    /// 子类型：发射器 1=手动；资源棋子 1 体力 / 2 金币 / 3 钻石；其余 0
+    /// 子类型：手动发射器 1；资源棋子 1 体力 / 2 金币 / 3 钻石；其余 0
     /// </summary>
     public int SubType;
     /// <summary>
