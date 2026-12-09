@@ -164,7 +164,8 @@ try {
             }
         } finally {
             foreach ($server in $servers) {
-                if (!$server.Process.HasExited) { Stop-Process -InputObject $server.Process }
+                # 进程可能在检查与停止之间自行退出；忽略这次报错，继续停后面的进程。
+                if (!$server.Process.HasExited) { Stop-Process -InputObject $server.Process -ErrorAction SilentlyContinue }
                 $server.Process.WaitForExit()
             }
         }

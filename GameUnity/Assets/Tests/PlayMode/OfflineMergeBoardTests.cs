@@ -142,6 +142,7 @@ public sealed class OfflineMergeBoardTests
             Assert.That(Children("Content/BottomContent"), Is.EqualTo(new[] { "Operations", "ClientTitle", "ClientGM" }));
             var buttons = panel.Find("Content/BottomContent/ClientGM/RightScroll/Viewport/m_tfRightQuickList")
                 .GetComponentsInChildren<Button>();
+            Assert.That(buttons, Is.Not.Empty, "GM 表有行，快捷区生成了按钮");
             Assert.That(buttons.Select(button => button.GetComponentInChildren<Text>().text).ToArray(),
                 Is.EqualTo(TbGmConfig.DataList.Select(row => row.GmDesc).ToArray()), "GM 表每行一个快捷按钮");
             Assert.That(buttons.All(button => button.IsInteractable()), Is.True, "快捷按钮可点");

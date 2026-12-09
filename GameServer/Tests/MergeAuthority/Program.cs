@@ -64,8 +64,8 @@ Client.Run(async () =>
             $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包、撤销记录、经营日和订单）、摘要和确认序号 {last}");
         Require(saved.Steps[^1].State.RewardDepot.Length > 0,
             "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
-        await GmRejected(gate, reloaded, saved, last);
-        await ReceiptWindow(gate, reloaded, saved, last + 2);
+        last = await GmRejected(gate, reloaded, saved, last);
+        await ReceiptWindow(gate, reloaded, saved, last);
         return;
     }
 
@@ -251,8 +251,8 @@ Client.Run(async () =>
 });
 
 // 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，
-// 被拒绝只因运行模式：照常确认序号，没有事件，状态字节不变。
-async FTask GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
+// 被拒绝只因运行模式：照常确认序号，没有事件，状态字节不变。返回确认后的序号。
+async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
 {
     var end = saved.Steps[^1].State;
     int piece = end.RewardDepot[0];
@@ -266,6 +266,7 @@ async FTask GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Replay save
         snapshot.State.AsSpan().SequenceEqual(reloaded.Snapshot.State),
         $"GM-非开发模式拒绝：Release 下 GmPutPiece 与 GmStoreReward 一批提交，序号 {last + 2} 确认，" +
         "两条均为 GmNotAllowed、零事件，快照字节与提交前相同");
+    return last + 2;
 }
 
 // 回执窗口：服务端只保留最近 MaxCommandsPerBatch 条确认。连续确认窗口加一条指令，
