@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DG.Tweening;
 using DGame.SharedGameplay;
 using GameProto;
@@ -40,6 +41,8 @@ namespace GameLogic
             public RectTransform Cell;
             public RectTransform Body;
             public GameObject Deliver;
+            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度和可交付。</summary>
+            public MergeOrderViewData Shown;
             public readonly List<(GameObject Root, Image Background, Image Icon, Text Count)> Requirements = new();
             public readonly List<(GameObject Root, Image Icon, Text Count)> Rewards = new();
         }
@@ -57,6 +60,8 @@ namespace GameLogic
         private readonly RectTransform m_claimButton;
         private readonly RectTransform m_claimBubble;
         private int m_day;
+        // 临时奖励仓入口上次显示的棋子，变了才换图。
+        private int m_depotTopPiece;
         private bool m_rendered;
 
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
@@ -125,7 +130,11 @@ namespace GameLogic
             m_depot.gameObject.SetActive(depotVisible);
             if (depotVisible)
             {
-                m_imgDepotTop.sprite = m_icon(TbMergePieceConfig.DataMap[data.DepotTopPiece].Icon);
+                if (data.DepotTopPiece != m_depotTopPiece)
+                {
+                    m_depotTopPiece = data.DepotTopPiece;
+                    m_imgDepotTop.sprite = m_icon(TbMergePieceConfig.DataMap[data.DepotTopPiece].Icon);
+                }
                 m_textDepotCount.text = data.DepotCount.ToString();
             }
             // 还没有棋盘状态时不排订单。
@@ -165,7 +174,9 @@ namespace GameLogic
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order);
                 scrollToFront |= order.Deliverable && !card.Deliver.activeSelf && m_rendered;
-                Show(card, order);
+                if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
+                    !card.Shown.Owned.SequenceEqual(order.Owned))
+                    Show(card, order);
                 Place(card.Cell, x, !created);
                 if (created && data.OrdersEntering)
                 {
@@ -257,6 +268,7 @@ namespace GameLogic
 
         private void Show(Card card, MergeOrderViewData order)
         {
+            card.Shown = order;
             card.Deliver.SetActive(order.Deliverable);
             for (int i = 0; i < card.Requirements.Count; i++)
             {

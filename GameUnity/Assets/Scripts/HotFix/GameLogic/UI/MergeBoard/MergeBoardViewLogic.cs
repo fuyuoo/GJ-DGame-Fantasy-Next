@@ -8,7 +8,10 @@ using GameProto;
 
 namespace GameLogic
 {
-    /// <summary>棋盘页一次完整刷新用的显示参数。格子和资源是界面当前该显示的值，不一定是最新逻辑值。</summary>
+    /// <summary>
+    /// 棋盘页的显示参数。格子和资源是界面当前该显示的值，不一定是最新逻辑值。
+    /// 界面逻辑一直复用同一个实例，界面按差异只更新变化的节点。
+    /// </summary>
     internal sealed class MergeBoardViewData
     {
         public int Width;
@@ -60,6 +63,38 @@ namespace GameLogic
         public bool OrdersEntering;
         /// <summary>每格的订单底板。</summary>
         public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
+
+        /// <summary>
+        /// 重新填写前清空上一次的值。<see cref="Pieces"/> 与 <see cref="States"/> 由调用方指定；
+        /// 逐格数组只在格子数变化时重建，否则原地清零。
+        /// </summary>
+        public void Reset(int width, int count)
+        {
+            Width = width;
+            if (Emitters.Length != count)
+            {
+                Emitters = new bool[count];
+                Charges = new float[count];
+                UnlockDays = new int[count];
+                RewardCounts = new int[count];
+                OrderBadges = new MergeOrderBadge[count];
+            }
+            else
+            {
+                Array.Clear(Emitters, 0, count);
+                Array.Clear(Charges, 0, count);
+                Array.Clear(UnlockDays, 0, count);
+                Array.Clear(RewardCounts, 0, count);
+                Array.Clear(OrderBadges, 0, count);
+            }
+            Day = Stamina = Gold = Diamond = DepotCount = DepotTopPiece = 0;
+            StaminaCountdown = -1;
+            Selected = -1;
+            Title = Description = null;
+            ReleasePrice = SkipPrice = -1;
+            CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = CanClaimDay = OrdersEntering = false;
+            Orders.Clear();
+        }
     }
 
     /// <summary>棋盘格的订单底板，按优先级从低到高：一格被多张订单需要时显示最高的。</summary>
@@ -155,8 +190,18 @@ namespace GameLogic
         private readonly IMergeBoardView m_view;
         private readonly MergePresentationQueue m_queue;
         private readonly MergeBoardShownState m_shown = new();
+        private readonly MergeBoardViewData m_data = new();
         // 快照恢复后的一次性提示，下一次操作时清掉。
         private string m_notice;
+        // 上一次显示用的逻辑时间（秒）；逻辑时间走到新的一秒才更新倒计时。
+        private long m_shownTime;
+        // 下一个时间驱动的变化点（体力恢复、最早的充能结束、最早的气泡到期），每次整体重算时求出；
+        // 还没有按棋盘状态重算过时为最小值，有状态后的第一次计时就整体重算。
+        private long m_nextChange = long.MinValue;
+        // 下一点体力恢复的时间，体力不低于上限时为 -1。
+        private long m_staminaRecoverAt = -1;
+        // 显示充能遮罩的格子的充能结束时间，0 为不显示。
+        private long[] m_chargeEnds = Array.Empty<long>();
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view)
         {
@@ -173,12 +218,20 @@ namespace GameLogic
 
         private bool CanInteract => m_session.State != null && m_session.CanSubmit && !m_shown.Modal;
 
+        /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
         public void Refresh()
         {
+            var data = m_data;
             var state = m_session.State;
             if (state == null)
             {
-                m_view.Render(new MergeBoardViewData { Description = StatusText(), CanRetry = m_session.CanRetry });
+                data.Reset(0, 0);
+                data.Pieces = Array.Empty<int>();
+                data.States = Array.Empty<CellState>();
+                data.Description = StatusText();
+                data.CanRetry = m_session.CanRetry;
+                m_nextChange = long.MinValue;
+                m_view.Render(data);
                 return;
             }
 
@@ -190,36 +243,43 @@ namespace GameLogic
             var pieces = m_shown.Pieces;
             var states = m_shown.States;
             int depot = now.RewardDepot.Count - m_queue.PendingDepot;
-            var data = new MergeBoardViewData
-            {
-                Width = state.Width,
-                Pieces = pieces,
-                States = states,
-                Day = m_shown.Day,
-                Stamina = now.Stamina - m_queue.PendingGain(RewardType.Stamina),
-                Gold = now.Gold - m_queue.PendingGain(RewardType.Gold),
-                Diamond = now.Diamond - m_queue.PendingGain(RewardType.Diamond),
-                DepotCount = depot,
-                DepotTopPiece = depot > 0 ? now.RewardDepot[depot - 1] : 0,
-                Emitters = new bool[pieces.Length],
-                Charges = new float[pieces.Length],
-                UnlockDays = new int[pieces.Length],
-                RewardCounts = new int[pieces.Length],
-                Selected = m_shown.Selected,
-                CanInteract = CanInteract,
-                CanRetry = m_session.CanRetry,
-                CanClaimDay = ClaimShown,
-                OrdersEntering = m_shown.OrdersEntering,
-                OrderBadges = new MergeOrderBadge[pieces.Length]
-            };
+            data.Reset(state.Width, pieces.Length);
+            data.Pieces = pieces;
+            data.States = states;
+            data.Day = m_shown.Day;
+            data.Stamina = now.Stamina - m_queue.PendingGain(RewardType.Stamina);
+            data.Gold = now.Gold - m_queue.PendingGain(RewardType.Gold);
+            data.Diamond = now.Diamond - m_queue.PendingGain(RewardType.Diamond);
+            data.DepotCount = depot;
+            data.DepotTopPiece = depot > 0 ? now.RewardDepot[depot - 1] : 0;
+            data.Selected = m_shown.Selected;
+            data.CanInteract = CanInteract;
+            data.CanRetry = m_session.CanRetry;
+            data.CanClaimDay = ClaimShown;
+            data.OrdersEntering = m_shown.OrdersEntering;
             m_shown.OrdersEntering = false;
             ShowOrders(data, now);
             var rules = m_session.Rules;
             var settings = rules.Settings;
-            if (now.Stamina < settings.StaminaMax)
-                data.StaminaCountdown = now.StaminaAnchor + settings.StaminaRecoverSeconds - now.LogicalTime;
+            m_shownTime = now.LogicalTime;
+            m_staminaRecoverAt = now.Stamina < settings.StaminaMax ? now.StaminaAnchor + settings.StaminaRecoverSeconds : -1;
+            m_nextChange = m_staminaRecoverAt >= 0 ? m_staminaRecoverAt : long.MaxValue;
+            if (m_staminaRecoverAt >= 0)
+                data.StaminaCountdown = m_staminaRecoverAt - m_shownTime;
+            if (m_chargeEnds.Length != pieces.Length)
+                m_chargeEnds = new long[pieces.Length];
+            else
+                Array.Clear(m_chargeEnds, 0, m_chargeEnds.Length);
             for (int cell = 0; cell < pieces.Length; cell++)
             {
+                // 变化点按逻辑状态求，不管界面是否已经显示到这一格。
+                long chargeEnd = now.ChargeEndTime(cell);
+                long bubbleEnd = now.BubbleEndTime(cell);
+                if (chargeEnd != 0)
+                    m_nextChange = Math.Min(m_nextChange, chargeEnd);
+                if (bubbleEnd != 0)
+                    m_nextChange = Math.Min(m_nextChange, bubbleEnd);
+
                 // 遮罩上的解锁日和奖励数量按会话规则的初始棋盘（Y × 宽 + X 排序，下标即格子）。
                 var initial = rules.InitialBoard[cell];
                 if (states[cell] == CellState.DayMask && initial.UnlockDay > m_shown.Day)
@@ -229,17 +289,52 @@ namespace GameLogic
 
                 if (!m_shown.ShowsLogic(now, cell) || states[cell] != CellState.Normal)
                     continue;
-                var piece = rules.Pieces[pieces[cell]];
-                data.Emitters[cell] = piece.IsManualEmitter;
-                long chargeEnd = now.ChargeEndTime(cell);
-                if (chargeEnd != 0)
-                    data.Charges[cell] = (float)(chargeEnd - now.LogicalTime) / piece.Emitter.ChargeSeconds;
+                data.Emitters[cell] = rules.Pieces[pieces[cell]].IsManualEmitter;
+                m_chargeEnds[cell] = chargeEnd;
+                data.Charges[cell] = ChargeLeft(cell);
             }
             DescribeSelection(data, now);
             string status = StatusText();
             if (!string.IsNullOrEmpty(status))
                 data.Description = status;
             m_view.Render(data);
+        }
+
+        /// <summary>
+        /// 每帧调用。逻辑时间走到新的一秒时只更新体力倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
+        /// 到达下一个变化点时整体重算一次。
+        /// </summary>
+        public void Tick()
+        {
+            if (m_session.State == null)
+                return;
+
+            long now = m_session.LogicalTime;
+            if (now == m_shownTime)
+                return;
+            if (now >= m_nextChange)
+            {
+                Refresh();
+                return;
+            }
+
+            m_shownTime = now;
+            var data = m_data;
+            if (m_staminaRecoverAt >= 0)
+                data.StaminaCountdown = m_staminaRecoverAt - now;
+            for (int cell = 0; cell < m_chargeEnds.Length; cell++)
+                data.Charges[cell] = ChargeLeft(cell);
+            if (data.SkipPrice >= 0)
+                data.SkipPrice = MergeGame.SkipChargePrice(m_session.Rules, m_session.Project(), m_shown.Selected);
+            m_view.Render(data);
+        }
+
+        /// <summary>一格发射器的剩余充能时间占一个充能周期的比例，0 为没有在充能。</summary>
+        private float ChargeLeft(int cell)
+        {
+            long end = m_chargeEnds[cell];
+            return end == 0 ? 0f
+                : (float)(end - m_shownTime) / m_session.Rules.Pieces[m_shown.Pieces[cell]].Emitter.ChargeSeconds;
         }
 
         public void Retry() => m_session.Retry();

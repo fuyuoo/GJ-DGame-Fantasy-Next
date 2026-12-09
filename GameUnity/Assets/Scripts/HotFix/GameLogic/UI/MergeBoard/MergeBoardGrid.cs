@@ -31,6 +31,10 @@ namespace GameLogic
         private readonly Func<string, Sprite> m_icon;
         private readonly List<MergeBoardCell> m_cells = new();
         private string[] m_rewardIcons;
+        // 每格上次显示的内容（棋子、格子状态、解锁日、奖励数量、发射器角标）、充能比例和订单底板；格子新建后为空，第一次必定显示。
+        private (int Piece, CellState State, int UnlockDay, int RewardCount, bool Emitter)?[] m_shownContents;
+        private float[] m_shownCharges;
+        private MergeOrderBadge?[] m_shownBadges;
         private int m_columns;
         private int m_dragSource = -1;
         private int m_selected = -1;
@@ -55,28 +59,44 @@ namespace GameLogic
         /// <summary>第 <paramref name="index"/> 格。</summary>
         public MergeBoardCell Cell(int index) => m_cells[index];
 
+        /// <summary>按格比较上次显示的内容，只重新显示变化的格子；只有充能比例变了的格子只更新充能遮罩。</summary>
         public void Render(MergeBoardViewData data)
         {
             if (m_columns != data.Width || m_cells.Count != data.Pieces.Length)
                 CreateCells(data.Width, data.Pieces.Length);
 
-            // 发射器角标是它消耗的资源：体力。
-            var emitterBadge = m_icon(MergeIcons.Resource(RewardType.Stamina).Icon);
             for (int i = 0; i < data.Pieces.Length; i++)
             {
-                string rewardIcon = m_rewardIcons[i];
-                var state = data.States[i];
-                bool hasReward = state == CellState.RewardMask && !string.IsNullOrEmpty(rewardIcon);
-                m_cells[i].Show(data.Pieces[i] == 0 ? null : m_icon(TbMergePieceConfig.DataMap[data.Pieces[i]].Icon),
-                    state, data.UnlockDays[i], hasReward ? m_icon(rewardIcon) : null,
-                    hasReward ? data.RewardCounts[i] : 0, data.Emitters[i] ? emitterBadge : null,
-                    data.Charges[i]);
-                m_cells[i].ShowOrderBadge(data.OrderBadges[i] switch
+                var content = (data.Pieces[i], data.States[i], data.UnlockDays[i], data.RewardCounts[i], data.Emitters[i]);
+                if (content != m_shownContents[i])
                 {
-                    MergeOrderBadge.Ready => m_icon(MergeOrderBar.ORDER_READY),
-                    MergeOrderBadge.Needed => m_icon(MergeOrderBar.ORDER_PARTIAL),
-                    _ => null
-                });
+                    m_shownContents[i] = content;
+                    m_shownCharges[i] = data.Charges[i];
+                    string rewardIcon = m_rewardIcons[i];
+                    var state = data.States[i];
+                    bool hasReward = state == CellState.RewardMask && !string.IsNullOrEmpty(rewardIcon);
+                    // 发射器角标是它消耗的资源：体力。
+                    m_cells[i].Show(data.Pieces[i] == 0 ? null : m_icon(TbMergePieceConfig.DataMap[data.Pieces[i]].Icon),
+                        state, data.UnlockDays[i], hasReward ? m_icon(rewardIcon) : null,
+                        hasReward ? data.RewardCounts[i] : 0,
+                        data.Emitters[i] ? m_icon(MergeIcons.Resource(RewardType.Stamina).Icon) : null, data.Charges[i]);
+                }
+                else if (data.Charges[i] != m_shownCharges[i])
+                {
+                    m_shownCharges[i] = data.Charges[i];
+                    m_cells[i].ShowCharge(data.Charges[i]);
+                }
+
+                if (data.OrderBadges[i] != m_shownBadges[i])
+                {
+                    m_shownBadges[i] = data.OrderBadges[i];
+                    m_cells[i].ShowOrderBadge(data.OrderBadges[i] switch
+                    {
+                        MergeOrderBadge.Ready => m_icon(MergeOrderBar.ORDER_READY),
+                        MergeOrderBadge.Needed => m_icon(MergeOrderBar.ORDER_PARTIAL),
+                        _ => null
+                    });
+                }
             }
 
             m_canInteract = data.CanInteract;
@@ -115,6 +135,9 @@ namespace GameLogic
             }
 
             m_cells.Clear();
+            m_shownContents = new (int, CellState, int, int, bool)?[count];
+            m_shownCharges = new float[count];
+            m_shownBadges = new MergeOrderBadge?[count];
             m_columns = width;
             m_gridBoard.constraintCount = width;
             // 奖励图标是表现字段，按格子下标（Y × 宽 + X，第 0 行在上）取初始棋盘表；解锁日和奖励数量在显示参数里。

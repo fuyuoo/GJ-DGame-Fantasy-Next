@@ -38,7 +38,9 @@ namespace GameLogic
             Reset();
         }
 
-        public IMergeQuery Project() => m_game.Project(m_clock.Now);
+        public long LogicalTime => m_clock.Now;
+
+        public IMergeQuery Project() => m_game.Project(LogicalTime);
 
         public void Retry()
         {

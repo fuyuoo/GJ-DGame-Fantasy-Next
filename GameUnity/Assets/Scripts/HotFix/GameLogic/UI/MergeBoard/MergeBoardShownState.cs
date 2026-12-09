@@ -29,11 +29,14 @@ namespace GameLogic
         public bool ShowsLogic(IMergeQuery logic, int cell) =>
             logic.Cells[cell] == Pieces[cell] && logic.States[cell] == States[cell];
 
-        /// <summary>按最新逻辑状态整体重建格子和订单栏；选中格不再存在或变空时取消选中。</summary>
+        /// <summary>按最新逻辑状态整体重建格子和订单栏；选中格不再存在或变空时取消选中。数组只在格子数变化时重建。</summary>
         public void ShowLatest(IMergeQuery state)
         {
-            Pieces = new int[state.Cells.Count];
-            States = new CellState[Pieces.Length];
+            if (Pieces.Length != state.Cells.Count)
+            {
+                Pieces = new int[state.Cells.Count];
+                States = new CellState[Pieces.Length];
+            }
             for (int i = 0; i < Pieces.Length; i++)
             {
                 Pieces[i] = state.Cells[i];

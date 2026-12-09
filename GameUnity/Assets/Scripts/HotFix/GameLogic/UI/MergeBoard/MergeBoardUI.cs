@@ -24,7 +24,6 @@ namespace GameLogic
         private const int TEXT_SKIP = 51000006;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
-        private const float COUNTDOWN_REFRESH_SECONDS = 0.25f;
 
         private GameObject m_goTitle;
         private Text m_textTitle;
@@ -49,7 +48,6 @@ namespace GameLogic
         private Button m_btnSell;
         private Button m_btnDelete;
         private Button m_btnUndo;
-        private float m_nextCountdownRefresh;
         private readonly Dictionary<string, Sprite> m_sprites = new();
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
@@ -129,15 +127,8 @@ namespace GameLogic
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
 
-        // 体力倒计时、充能遮罩和气泡到期随时间变化，定时按当前逻辑时间重新显示。
-        protected override void OnUpdate()
-        {
-            if (Time.unscaledTime < m_nextCountdownRefresh)
-                return;
-
-            m_nextCountdownRefresh = Time.unscaledTime + COUNTDOWN_REFRESH_SECONDS;
-            m_viewLogic.Refresh();
-        }
+        // 体力倒计时、充能遮罩和气泡到期随逻辑时间变化。
+        protected override void OnUpdate() => m_viewLogic.Tick();
 
         protected override void RegisterEvent()
         {
@@ -170,6 +161,7 @@ namespace GameLogic
             m_viewLogic.Refresh();
         }
 
+        // 棋盘格和订单栏自己按差异更新；顶栏和信息栏直接设值，UGUI 的 Text.text 与 SetActive 在值不变时不改节点。
         void IMergeBoardView.Render(MergeBoardViewData data)
         {
             m_grid.Render(data);

@@ -55,7 +55,9 @@ namespace GameLogic
             or EMergeSessionStatus.AwaitingCommandRetry;
         public IMergeQuery State => m_prediction?.State;
 
-        public IMergeQuery Project() => m_prediction?.Project(m_clock.Now);
+        public long LogicalTime => m_clock.Now;
+
+        public IMergeQuery Project() => m_prediction?.Project(LogicalTime);
 
         public void Open()
         {

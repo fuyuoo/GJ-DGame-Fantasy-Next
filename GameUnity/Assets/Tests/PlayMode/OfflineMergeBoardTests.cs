@@ -603,6 +603,186 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>局部刷新-空闲不重设：体力低于上限时不操作，倒计时逐秒变化，无关格的哨兵图一直在。</summary>
+    [UnityTest]
+    public IEnumerator IdleBoardTicksTheCountdownWithoutRedrawingOtherCells()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        Sprite sentinel = null;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production, stamina: 0);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            Assert.That(session.State.Stamina, Is.LessThan(config.Rules.Settings.StaminaMax));
+            int cell = UnrelatedCell(session);
+            sentinel = PutSentinel(cell);
+            string countdown = Shown("LeftTimeTxt");
+            long start = session.LogicalTime;
+            yield return WaitFor(() => session.LogicalTime >= start + 2, "等待 2 个逻辑秒", 5);
+            yield return null;
+            Assert.That(Shown("LeftTimeTxt"), Is.Not.EqualTo(countdown), "体力倒计时逐秒变化");
+            Assert.That(IconName(cell), Is.EqualTo(sentinel.name), "无关格没有被重新显示");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+            UnityEngine.Object.Destroy(sentinel);
+        }
+    }
+
+    /// <summary>局部刷新-指令只改涉及格：一次移动落地后两格显示新棋子，无关格的哨兵图仍在。</summary>
+    [UnityTest]
+    public IEnumerator AMoveRedrawsOnlyTheCellsItTouches()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        Sprite sentinel = null;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            int source = UnrelatedCell(session);
+            int target = config.Emitter - 1;
+            int cell = UnrelatedCell(session, source);
+            int piece = session.State.Cells[source];
+            string icon = TbMergePieceConfig.DataMap[piece].Icon;
+            Assert.That(session.State.Cells[target], Is.Zero, "落点是空格");
+            sentinel = PutSentinel(cell);
+            yield return Drag(source, target);
+            Assert.That(session.State.Cells[target], Is.EqualTo(piece), "棋子移到空格");
+            yield return WaitFor(() => IconName(source) == null && IconName(target) == icon, "移动落地后两格显示新棋子");
+            Assert.That(IconName(cell), Is.EqualTo(sentinel.name), "无关格没有被重新显示");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+            UnityEngine.Object.Destroy(sentinel);
+        }
+    }
+
+    /// <summary>
+    /// 局部刷新-到点更新：受控规则把体力恢复、充能、气泡时限设为几秒。不操作时体力到点加一，充能遮罩逐秒收起、
+    /// 结束时换回体力角标，气泡到点变成替换棋子；无关格的哨兵图一直在。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator TimedChangesShowWithoutInput()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        Sprite sentinel = null;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production, staminaRecoverSeconds: 3, chargeSeconds: 8, bubbleSeconds: 5);
+            var rules = config.Rules;
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            int emitter = config.Emitter, first = config.Emitter - 1, second = config.Emitter + 1;
+            string producedIcon = TbMergePieceConfig.DataMap[config.Produced].Icon;
+            string resourceIcon = TbMergePieceConfig.DataMap[config.Resource].Icon;
+            int replacement = rules.Settings.BubbleExpirePieceId;
+            string replacementIcon = replacement == 0 ? null : TbMergePieceConfig.DataMap[replacement].Icon;
+            int cell = UnrelatedCell(session);
+            sentinel = PutSentinel(cell);
+
+            // 产出两次：体力低于上限，发射器进入充能。
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return WaitFor(() => IconName(first) == producedIcon && IconName(second) == producedIcon, "产出落地");
+
+            int stamina = int.Parse(Shown("EnergyValue"));
+            Assert.That(stamina, Is.LessThan(rules.Settings.StaminaMax));
+            yield return WaitFor(() => Shown("EnergyValue") == (stamina + 1).ToString(), "体力到点加一", 6);
+
+            yield return WaitFor(() => ChargeActive(emitter), "充能中的发射器显示时钟遮罩");
+            var mask = Find($"MergeCell{emitter}").transform.Find("ItemRoot/Item/Superscript/CDImg/CDMask").GetComponent<Image>();
+            float fill = mask.fillAmount;
+            yield return WaitFor(() => mask.fillAmount < fill, "充能遮罩逐秒收起", 3);
+            yield return WaitFor(() => !ChargeActive(emitter) && EmitterBadge(emitter), "充能结束换回体力角标", 10);
+
+            // 合成掉出带气泡的资源棋子，气泡到点变成替换棋子。
+            yield return Drag(second, first);
+            Assert.That(session.State.States[second], Is.EqualTo(CellState.Bubble));
+            yield return WaitFor(() => BubbleActive(second) && IconName(second) == resourceIcon, "气泡落地");
+            yield return WaitFor(() => !BubbleActive(second) && IconName(second) == replacementIcon, "气泡到点变成替换棋子", 7);
+            Assert.That(IconName(cell), Is.EqualTo(sentinel.name), "无关格没有被重新显示");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+            UnityEngine.Object.Destroy(sentinel);
+        }
+    }
+
+    /// <summary>
+    /// 局部刷新-变化点重算：充能中跳过充能后遮罩立即消失，体力仍在下一点恢复的时间到账，
+    /// 不会停在跳过前求出的充能结束时间上。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator SkippingAChargeRecomputesTheNextChangePoint()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            const int recover = 4;
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production, staminaRecoverSeconds: recover);
+            var rules = config.Rules;
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            int emitter = config.Emitter;
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return WaitFor(() => ChargeActive(emitter) && GameObject.Find("CDSkip") != null, "充能中出现跳过按钮");
+            yield return Click(Find("CDSkip"));
+            Assert.That(session.State.ChargeEndTime(emitter), Is.Zero);
+            yield return WaitFor(() => !ChargeActive(emitter) && EmitterBadge(emitter), "跳过后充能遮罩消失");
+
+            var projected = session.Project();
+            Assert.That(projected.Stamina, Is.LessThan(rules.Settings.StaminaMax));
+            long due = projected.StaminaAnchor + recover;
+            string expected = (projected.Stamina + 1).ToString();
+            yield return WaitFor(() => Shown("EnergyValue") == expected, "下一点体力恢复到账", recover + 2);
+            Assert.That(session.LogicalTime, Is.InRange(due, due + 1), "体力按时到账");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
     /// <summary>体力不足时点击发射器：指令被拒绝、状态不变，弹出“体力不足”提示。</summary>
     [UnityTest]
     public IEnumerator EmitterTapWithoutStaminaShowsATip()
@@ -1726,15 +1906,17 @@ public sealed class OfflineMergeBoardTests
 
     /// <summary>
     /// 在正式配置上改出一小块生产区：找一个带体力奖励的奖励遮罩，在它下面一行依次摆 空格、发射器、空格，
-    /// 并给遮罩追加一个棋子奖励。发射器改成只产出一种棋子、1 层 2 次、充能 600 秒；
-    /// 这种棋子的合成结果必掉一个带 600 秒气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
+    /// 并给遮罩追加一个棋子奖励。发射器改成只产出一种棋子、1 层 2 次、充能 <paramref name="chargeSeconds"/> 秒；
+    /// 这种棋子的合成结果必掉一个带 <paramref name="bubbleSeconds"/> 秒气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
     /// </summary>
     private static (MergeRules Rules, int Emitter, int Produced, int Merged, int Resource) ProductionRules(
-        MergeRules production, int? stamina = null)
+        MergeRules production, int? stamina = null, int? staminaRecoverSeconds = null, int chargeSeconds = 600,
+        int bubbleSeconds = 600)
     {
         var defaults = production.Settings;
         var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
-            staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
+            staminaRecoverSeconds: staminaRecoverSeconds ?? defaults.StaminaRecoverSeconds,
+            emitterStaminaCost: defaults.EmitterStaminaCost,
             initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
             initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
             bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
@@ -1767,9 +1949,9 @@ public sealed class OfflineMergeBoardTests
             afterMergeDrops: drops, emitter: rule);
         var pieces = production.Pieces.Values.Select(piece =>
             piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(
-                dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: 600,
+                dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds,
                 skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
-            piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, 600) }, piece.Emitter) :
+            piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, bubbleSeconds) }, piece.Emitter) :
             piece).ToArray();
         var tables = ControlledTables(production, "production-test");
         tables.Settings = settings;
@@ -1912,6 +2094,24 @@ public sealed class OfflineMergeBoardTests
                 return cell;
         }
         return -1;
+    }
+
+    /// <summary>与这次操作无关的一格：普通格上不是发射器的棋子，不在排除的格子里。</summary>
+    private static int UnrelatedCell(IMergeBoardSession session, params int[] excluded)
+    {
+        var state = session.State;
+        return Enumerable.Range(0, state.Cells.Count).First(cell => state.States[cell] == CellState.Normal &&
+            state.Cells[cell] != 0 && !session.Rules.Pieces[state.Cells[cell]].IsManualEmitter && !excluded.Contains(cell));
+    }
+
+    /// <summary>把一格的棋子图标换成哨兵图：这一格之后只要被重新显示，哨兵图就会被换掉。</summary>
+    private static Sprite PutSentinel(int cell)
+    {
+        var sentinel = Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 4, 4), Vector2.zero);
+        sentinel.name = "MergeSentinel";
+        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>().sprite = sentinel;
+        Assert.That(IconName(cell), Is.EqualTo(sentinel.name));
+        return sentinel;
     }
 
     internal static string IconName(int cell)

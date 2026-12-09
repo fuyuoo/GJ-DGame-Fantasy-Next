@@ -22,6 +22,7 @@ namespace GameLogic
         private Image m_imgChargeMask;
         private CanvasGroup m_canvasGroup;
         private Image m_imgOrderBadge;
+        private bool m_hasEmitterBadge;
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
         public RectTransform Item { get; private set; }
@@ -67,11 +68,9 @@ namespace GameLogic
         public void Show(Sprite icon, CellState state, int unlockDay, Sprite rewardIcon, int rewardCount,
             Sprite emitterBadge, float charge)
         {
-            bool charging = charge > 0f;
+            m_hasEmitterBadge = emitterBadge != null;
             m_imgEmitterBadge.sprite = emitterBadge;
-            m_imgEmitterBadge.enabled = emitterBadge != null && !charging;
-            m_goCharge.SetActive(charging);
-            m_imgChargeMask.fillAmount = charge;
+            ShowCharge(charge);
             Item.gameObject.SetActive(icon != null);
             m_imgIcon.sprite = icon;
             m_goBubble.SetActive(state == CellState.Bubble);
@@ -84,6 +83,15 @@ namespace GameLogic
             m_imgReward.sprite = rewardIcon;
             m_textRewardCount.gameObject.SetActive(rewardCount > 1);
             m_textRewardCount.text = rewardCount.ToString();
+        }
+
+        /// <summary>只更新充能遮罩：充能中显示时钟遮罩并按剩余比例填充，体力角标让位。</summary>
+        public void ShowCharge(float charge)
+        {
+            bool charging = charge > 0f;
+            m_imgEmitterBadge.enabled = m_hasEmitterBadge && !charging;
+            m_goCharge.SetActive(charging);
+            m_imgChargeMask.fillAmount = charge;
         }
 
         /// <summary>拖动中的棋子不挡住指针，松手时才能命中下面的格子。</summary>
