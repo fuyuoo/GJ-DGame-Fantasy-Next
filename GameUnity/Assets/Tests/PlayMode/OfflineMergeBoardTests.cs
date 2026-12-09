@@ -670,30 +670,124 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>资源配置表每一行的飞行落点路径在棋盘页里都能找到节点：路径失效时资源奖励飞行才会出错，这里提前发现。</summary>
+    /// <summary>
+    /// 资源奖励飞向顶栏对应的图标：出售得金币、收取体力资源棋子、领日奖励得钻石（交付订单的金币从订单卡飞出，一并检查）。
+    /// 每个飞行图标消失前最后一帧离落点图标的距离小于起点距离的 10%。
+    /// 受控配置在处置用的局面上把第 1 天的订单只留一张，日奖励取正式表（含钻石）。
+    /// </summary>
     [UnityTest]
-    public IEnumerator EveryResourceFlyTargetIsANodeOnTheBoardPage()
+    public IEnumerator ResourceRewardsFlyToTheirTopBarIcons()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         try
         {
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = DisposalRules(production);
+            var tables = ControlledTables(config.Rules, "fly-target-test");
+            tables.Days = production.Days.Select((day, index) =>
+                index == 0 ? new MergeDay(day.Day, day.Rewards, new[] { day.OrderIds[0] }) : day).ToArray();
+            var rules = MergeRules.FromTables(tables);
+            Assert.That(rules.Days[0].Rewards.Any(reward => reward.Type == RewardType.Diamond), Is.True, "第 1 天的日奖励有钻石");
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
-            var page = Find(nameof(GmMergeBoardUI)).transform;
-            Assert.That(TbMergeResourceConfig.DataList, Is.Not.Empty, "资源配置表有数据");
-            foreach (var resource in TbMergeResourceConfig.DataList)
-                Assert.That(page.Find(resource.FlyTarget), Is.Not.Null,
-                    $"资源 {resource.Type} 的飞行落点 {resource.FlyTarget} 在棋盘页里找不到");
+            var flights = new List<Flight>();
+
+            // 出售：金币从这一格飞出。
+            yield return Tap(config.SellCell);
+            yield return Click(Find("Sell"));
+            yield return TrackFlights(session, flights);
+
+            // 收取体力资源棋子：选中后再点一次，体力从这一格飞出。
+            var stamina = rules.Pieces.Values.OrderBy(piece => piece.Id)
+                .First(piece => piece.Kind == PieceKind.Resource && piece.ResourceType == RewardType.Stamina);
+            Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(config.Empty, stamina.Id, 0), out var put) &&
+                put == MergeRejection.None, Is.True, "GM 摆出体力资源棋子");
+            yield return WaitForPresentation(session);
+            yield return Tap(config.Empty);
+            yield return Tap(config.Empty);
+            Assert.That(session.State.Cells[config.Empty], Is.Zero, "体力资源棋子被收取");
+            yield return TrackFlights(session, flights);
+
+            // 交付唯一的订单（金币从订单卡飞出），再领日奖励：钻石从奖励弹窗所在的屏幕中央飞出。
+            foreach (var need in rules.Orders[rules.Days[0].OrderIds[0]].Requirements)
+            {
+                for (int i = 0; i < need.Count; i++)
+                    Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(session.State.States.ToList().IndexOf(CellState.Empty),
+                        need.PieceId, 0), out var placed) && placed == MergeRejection.None, Is.True, "GM 摆出订单要的棋子");
+            }
+            yield return WaitForPresentation(session);
+            yield return Click(Find("MergeOrder0").transform.Find("OrdeItem/GameButton").gameObject);
+            yield return TrackFlights(session, flights);
+            yield return WaitFor(() => GameObject.Find("MergeDayRewardEntry") != null, "出现领取日奖励入口", 30);
+            yield return Click(Find("Img_daygift_button"));
+            yield return WaitFor(() => GameObject.Find("MergePopupReward") != null, "弹出奖励弹窗");
+            yield return WaitFor(() => Find("Btn_green1").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
+            yield return Click(Find("Btn_green1"));
+            yield return TrackFlights(session, flights);
+
+            var topBar = Find(nameof(GmMergeBoardUI)).transform.Find("Design/TopBar");
+            foreach (var (type, node) in new[]
+                     {
+                         (RewardType.Gold, "CoinPart/CoinImg"), (RewardType.Stamina, "EnergyPart/EnergyImg"),
+                         (RewardType.Diamond, "DiamondPart/DiamondImg")
+                     })
+            {
+                string icon = TbMergeResourceConfig.DataMap[(MergeRewardType)type].Icon;
+                var target = topBar.Find(node).position;
+                var matched = flights.Where(flight => flight.Icon == icon).ToArray();
+                Assert.That(matched, Is.Not.Empty, $"{type} 有飞行图标");
+                foreach (var flight in matched)
+                    Assert.That(Vector3.Distance(flight.Last, target),
+                        Is.LessThan(0.1f * Vector3.Distance(flight.Start, target)), $"{type} 的飞行图标落在顶栏 {node}");
+            }
         }
         finally
         {
+            GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
             File.Delete(slot);
+        }
+    }
+
+    /// <summary>一个飞行图标：图标名、第一次看到时的位置和消失前最后一帧的位置。</summary>
+    private sealed class Flight
+    {
+        public string Icon;
+        public Vector3 Start;
+        public Vector3 Last;
+    }
+
+    /// <summary>逐帧记录飞行层里的飞行图标，直到表现任务全部落地、飞行图标都消失。</summary>
+    private static IEnumerator TrackFlights(IMergeBoardSession session, List<Flight> flights)
+    {
+        var layer = Find("tempFly").transform;
+        var seen = new Dictionary<int, Flight>();
+        var deadline = Time.realtimeSinceStartup + 30;
+        while (true)
+        {
+            bool flying = false;
+            foreach (Transform child in layer)
+            {
+                if (child.name != "MergeRewardFly")
+                    continue;
+                flying = true;
+                if (!seen.TryGetValue(child.GetInstanceID(), out var flight))
+                {
+                    seen[child.GetInstanceID()] = flight = new Flight
+                        { Icon = child.GetComponent<Image>().sprite.name, Start = child.position };
+                    flights.Add(flight);
+                }
+                flight.Last = child.position;
+            }
+            if (!flying && PresentationLanded(session))
+                yield break;
+            Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "表现任务全部落地");
+            yield return null;
         }
     }
 
@@ -1824,15 +1918,15 @@ public sealed class OfflineMergeBoardTests
     }
 
     /// <summary>等表现任务全部落地：格子、顶栏资源和临时奖励仓入口都与最新逻辑状态一致。</summary>
-    internal static IEnumerator WaitForPresentation(IMergeBoardSession session)
+    internal static IEnumerator WaitForPresentation(IMergeBoardSession session) =>
+        WaitFor(() => PresentationLanded(session), "表现任务全部落地", 30);
+
+    private static bool PresentationLanded(IMergeBoardSession session)
     {
-        return WaitFor(() =>
-        {
-            var state = session.State;
-            return BoardShows(state) && Shown("EnergyValue") == state.Stamina.ToString() &&
-                Shown("CoinValue") == state.Gold.ToString() && Shown("DiamondValue") == state.Diamond.ToString() &&
-                (GameObject.Find("MergeRewardDepot") != null) == (state.RewardDepot.Count > 0);
-        }, "表现任务全部落地", 30);
+        var state = session.State;
+        return BoardShows(state) && Shown("EnergyValue") == state.Stamina.ToString() &&
+            Shown("CoinValue") == state.Gold.ToString() && Shown("DiamondValue") == state.Diamond.ToString() &&
+            (GameObject.Find("MergeRewardDepot") != null) == (state.RewardDepot.Count > 0);
     }
 
     internal static string Feedback() => Find("MergeFeedback").GetComponent<Text>().text;

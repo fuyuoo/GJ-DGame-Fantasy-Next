@@ -1,17 +1,14 @@
 [
   {
     "Type": 1,
-    "Icon": "ci_s_energy_big",
-    "FlyTarget": "Design/TopBar/EnergyPart/EnergyImg"
+    "Icon": "ci_s_energy_big"
   },
   {
     "Type": 2,
-    "Icon": "ci_s_coin_big",
-    "FlyTarget": "Design/TopBar/CoinPart/CoinImg"
+    "Icon": "ci_s_coin_big"
   },
   {
     "Type": 3,
-    "Icon": "ci_s_diamond_big",
-    "FlyTarget": "Design/TopBar/DiamondPart/DiamondImg"
+    "Icon": "ci_s_diamond_big"
   }
 ]
