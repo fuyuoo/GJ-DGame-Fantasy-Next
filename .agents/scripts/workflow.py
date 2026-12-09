@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, domains, luban
+from workflow_lib import checks, luban
 from workflow_lib.core import Context, Run, WorkflowError, approve, project_lock, read_json, redact
 
 
@@ -54,14 +54,14 @@ def dispatch(run, args):
     elif args.command == "luban":
         with project_lock(run.context):
             if args.action == "validate":
-                run.step("luban-validation", lambda: domains.luban_validate(run, target=args.target))
+                run.step("luban-validation", lambda: luban.validate(run, target=args.target))
             elif args.action == "test":
                 run.step("luban-regression", lambda: luban.isolated_export(run, args.target))
             elif args.action == "preview":
-                run.step("luban-preview", lambda: domains.luban_preview(run, args.mode, args.target))
+                run.step("luban-preview", lambda: luban.preview(run, args.mode, args.target))
             else:
                 plan = read_json(args.plan)
-                export = run.step("luban-export", lambda: domains.luban_apply(run, plan, args.approval))
+                export = run.step("luban-export", lambda: luban.apply(run, plan, args.approval))
                 if export["status"] == "passed":
                     # Workflow 不驱动 Editor；编译与测试由 Agent 用 unity-cli 完成。
                     run.data["next"] = LUBAN_NEXT_STEP
