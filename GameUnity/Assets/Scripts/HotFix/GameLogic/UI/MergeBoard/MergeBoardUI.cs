@@ -62,7 +62,7 @@ namespace GameLogic
             m_goTitle = FindChild(INFO + "InfoTitle").gameObject;
             m_textTitle = FindChildComponent<Text>(INFO + "InfoTitle/TitleTxt");
             m_textFeedback = FindChildComponent<Text>(INFO + "InfoParent/MergeFeedback");
-            m_textDay = FindChildComponent<Text>(TOP + "BigBg_level_1/TXT_1_8_150_6_1");
+            m_textDay = FindChildComponent<Text>(TOP + "BigBg_level_1/DayText");
             m_textStamina = FindChildComponent<Text>(TOP + "EnergyPart/GameObject/EnergyValue");
             m_textGold = FindChildComponent<Text>(TOP + "CoinPart/GameImage/CoinValue");
             m_textDiamond = FindChildComponent<Text>(TOP + "DiamondPart/GameImage/DiamondValue");

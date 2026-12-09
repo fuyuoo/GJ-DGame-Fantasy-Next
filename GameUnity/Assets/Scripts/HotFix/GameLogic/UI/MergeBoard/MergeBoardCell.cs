@@ -44,13 +44,11 @@ namespace GameLogic
             m_imgIcon = FindChildComponent<Image>("ItemRoot/Item/GameImage");
             Bubble = (RectTransform)FindChild("ItemRoot/Item/GameImage/BubbleMask");
             m_goBubble = Bubble.gameObject;
-            // 来源的发射器角标是运行时挂到 Transmitter 下的体力图标，这里直接放一张图。
-            m_imgEmitterBadge = FindChild("ItemRoot/Item/Superscript/Transmitter").gameObject.AddComponent<Image>();
-            m_imgEmitterBadge.raycastTarget = false;
-            m_imgEmitterBadge.enabled = false;
+            // 来源的发射器角标是运行时挂到 Transmitter 下的体力图标，这里直接放一张图（Prefab 里默认不画、不挡射线）。
+            m_imgEmitterBadge = FindChildComponent<Image>("ItemRoot/Item/Superscript/Transmitter");
             m_goCharge = FindChild("ItemRoot/Item/Superscript/CDImg").gameObject;
             m_imgChargeMask = FindChildComponent<Image>("ItemRoot/Item/Superscript/CDImg/CDMask");
-            m_canvasGroup = Item.gameObject.AddComponent<CanvasGroup>();
+            m_canvasGroup = Item.GetComponent<CanvasGroup>();
             m_goHalfMask = FindChild("ItemRoot/Item/LockImage").gameObject;
             Mask = (RectTransform)FindChild("Mask");
             m_goDayMask = FindChild("Mask/LevelMask").gameObject;

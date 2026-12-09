@@ -259,10 +259,9 @@ namespace GameLogic
             foreach (Transform item in body.Find("Requirements"))
             {
                 var background = item.Find("requirementbg");
-                // 数量文字在两个需求项里的节点名不同（GameText、GameText_1）。
                 card.Requirements.Add((item.gameObject, background.GetComponent<Image>(),
                     background.Find("requirementItem").GetComponent<Image>(),
-                    background.GetChild(background.childCount - 1).GetComponent<Text>()));
+                    background.Find("RequirementCount").GetComponent<Text>()));
             }
             foreach (Transform reward in body.Find("Rewards"))
                 card.Rewards.Add((reward.gameObject, reward.Find("rewardType").GetComponent<Image>(),

@@ -59,8 +59,10 @@ namespace GameLogic
             m_rectGiftClosed = (RectTransform)FindChild("Design/Root/gift/BigBg_giftoff");
             m_imgGiftOpen = FindChildComponent<Image>("Design/Root/gift/BigBg_giftopen");
             m_textCalendarDay = FindChildComponent<Text>(GROUP + "BigBg_calendar2/day_text");
-            m_textDay = FindChildComponent<Text>(GROUP + "TXT_2_1_72_8_0");
+            m_textDay = FindChildComponent<Text>(GROUP + "DayText");
             m_goRewardTemplate = FindChild(GROUP + "ItemGrid/PopTodayRewardItem").gameObject;
+            m_window = gameObject.GetComponent<CanvasGroup>();
+            m_content = FindChildComponent<CanvasGroup>("Design/Root/levelup_Group");
             m_btnClaim.onClick.AddListener(PlayClose);
         }
 
@@ -74,8 +76,8 @@ namespace GameLogic
             {
                 var item = UnityEngine.Object.Instantiate(m_goRewardTemplate, m_goRewardTemplate.transform.parent).transform;
                 item.name = "MergePopupReward";
-                item.Find("Img_stamina5").GetComponent<Image>().SetSprite(icon, cancellationToken: destroyToken);
-                item.Find("TXT_1_1_100_6_0").GetComponent<Text>().text = count.ToString();
+                item.Find("RewardIcon").GetComponent<Image>().SetSprite(icon, cancellationToken: destroyToken);
+                item.Find("RewardCount").GetComponent<Text>().text = count.ToString();
             }
             m_goRewardTemplate.SetActive(false);
             PlayOpen();
@@ -87,9 +89,7 @@ namespace GameLogic
         /// </summary>
         private void PlayOpen()
         {
-            m_window = gameObject.AddComponent<CanvasGroup>();
             var group = m_rectBanner.parent;
-            m_content = group.gameObject.AddComponent<CanvasGroup>();
             m_content.alpha = 0f;
             // 入场播完之前不能点领取。
             m_content.interactable = false;

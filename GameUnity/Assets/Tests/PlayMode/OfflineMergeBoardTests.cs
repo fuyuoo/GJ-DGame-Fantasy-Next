@@ -1516,7 +1516,7 @@ public sealed class OfflineMergeBoardTests
             yield return WaitForIcons(session);
             int day = session.State.Day;
             yield return DeliverDayAndOpenRewardPopup(session);
-            Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo(day.ToString()),
+            Assert.That(Find("BigBg_level_1").transform.Find("DayText").GetComponent<Text>().text, Is.EqualTo(day.ToString()),
                 "弹窗关闭前顶栏还是前一天");
 
             // 框架的驱动脚本把 OnApplicationPause 转给注册的监听。
@@ -1766,22 +1766,22 @@ public sealed class OfflineMergeBoardTests
         yield return WaitFor(() => GameObject.Find("MergePopupReward") != null, "弹出奖励弹窗");
         yield return WaitFor(() => Resources.FindObjectsOfTypeAll<GameObject>()
                 .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy)
-                .Select(item => item.transform.Find("Img_stamina5").GetComponent<Image>().sprite.name).OrderBy(icon => icon)
+                .Select(item => item.transform.Find("RewardIcon").GetComponent<Image>().sprite.name).OrderBy(icon => icon)
                 .SequenceEqual(rewards.Select(RewardIcon).OrderBy(icon => icon)), "奖励弹窗图标加载完成");
 
         // 弹窗关闭前：棋盘不可操作，界面还停在前一天。
         Assert.That(Find("day_text").GetComponent<Text>().text, Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
         var shown = Resources.FindObjectsOfTypeAll<GameObject>()
             .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy).ToArray();
-        Assert.That(shown.Select(item => (item.transform.Find("Img_stamina5").GetComponent<Image>().sprite.name,
-                item.transform.Find("TXT_1_1_100_6_0").GetComponent<Text>().text)),
+        Assert.That(shown.Select(item => (item.transform.Find("RewardIcon").GetComponent<Image>().sprite.name,
+                item.transform.Find("RewardCount").GetComponent<Text>().text)),
             Is.EquivalentTo(rewards.Select(reward => (RewardIcon(reward), reward.Count.ToString()))),
             "弹窗展示本次日奖励的图标和数量");
         var blocked = FirstMove(session);
         yield return Drag(blocked.Source, blocked.Target);
         yield return Tap(blocked.Source);
         Assert.That(session.State, Is.SameAs(advanced), "弹窗关闭前棋盘不可操作");
-        Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo(day.ToString()),
+        Assert.That(Find("BigBg_level_1").transform.Find("DayText").GetComponent<Text>().text, Is.EqualTo(day.ToString()),
             "弹窗关闭前顶栏还是前一天");
         Assert.That(OrderCards(), Is.Empty, "弹窗关闭前不显示新订单");
         foreach (int cell in unlocking)
@@ -1794,7 +1794,7 @@ public sealed class OfflineMergeBoardTests
         yield return WaitFor(() => GameObject.Find("MergePopupReward") == null, "点领取后弹窗关闭", 30);
         // 关闭后：新一天的订单入场，遮罩解开，棋盘恢复操作。
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗关闭后显示新一天的订单");
-        Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo((day + 1).ToString()));
+        Assert.That(Find("BigBg_level_1").transform.Find("DayText").GetComponent<Text>().text, Is.EqualTo((day + 1).ToString()));
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
         foreach (int cell in unlocking)
@@ -1844,9 +1844,7 @@ public sealed class OfflineMergeBoardTests
                 var need = order.Requirements[i];
                 if (need.Count == 1)
                     continue;
-                // 数量文字是需求底板下的最后一个子节点。
-                var background = needs[i].Find("requirementbg");
-                var count = background.GetChild(background.childCount - 1).GetComponent<Text>();
+                var count = needs[i].Find("requirementbg/RequirementCount").GetComponent<Text>();
                 Assert.That(count.gameObject.activeInHierarchy, Is.True, $"订单 {order.Id} 第 {i} 项需求显示数量");
                 Assert.That(count.text, Is.EqualTo($"{Math.Min(Owned(need.PieceId), need.Count)}/{need.Count}"),
                     $"订单 {order.Id} 第 {i} 项需求的已有数量和需要数量");
@@ -2274,7 +2272,7 @@ public sealed class OfflineMergeBoardTests
         Assert.That(Find("EnergyValue").GetComponent<Text>().text, Is.EqualTo(state.Stamina.ToString()), "体力");
         Assert.That(Find("CoinValue").GetComponent<Text>().text, Is.EqualTo(state.Gold.ToString()), "金币");
         Assert.That(Find("DiamondValue").GetComponent<Text>().text, Is.EqualTo(state.Diamond.ToString()), "钻石");
-        Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo(state.Day.ToString()), "经营日");
+        Assert.That(Find("BigBg_level_1").transform.Find("DayText").GetComponent<Text>().text, Is.EqualTo(state.Day.ToString()), "经营日");
     }
 
     /// <summary>等表现任务全部落地：格子、顶栏资源和临时奖励仓入口都与最新逻辑状态一致。</summary>
