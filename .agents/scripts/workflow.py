@@ -58,7 +58,11 @@ def dispatch(run, args):
             elif args.action == "test":
                 run.step("luban-regression", lambda: luban.isolated_export(run, args.target))
             elif args.action == "preview":
-                run.step("luban-preview", lambda: luban.preview(run, args.mode, args.target))
+                entry = run.step("luban-preview", lambda: luban.preview(run, args.mode, args.target))
+                if entry["status"] == "passed":
+                    plan = entry["result"]["plan"]
+                    run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by <授权人> --reason <理由>，"
+                                        f"再 python .agents/scripts/workflow.py luban apply --plan {plan} --approval <approve 输出的 approval.json>")
             else:
                 plan = read_json(args.plan)
                 export = run.step("luban-export", lambda: luban.apply(run, plan, args.approval))
