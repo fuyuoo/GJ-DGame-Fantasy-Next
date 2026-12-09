@@ -7,7 +7,7 @@ description: 使用本项目 Unity CLI 查询和验证 Editor/Development Player
 
 ## 执行入口
 
-Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <name>` 调用。MCP 工具已暴露时直接使用其描述与参数，不改用 Bash 调 CLI；等待用状态查询，不用 `sleep`；读 console 时带 `level` 和 `tail`。先以 `editor_status.projectPath` 核对当前工程。任务需要 CLI 且项目副本缺失时，先按 [unity-cli 操作规程](references/operations.md#安装与验收) 准备 `GameUnity/Tools/unity.exe`，再继续调用。未暴露对应工具时，直接 CLI 固定 `--project-path <GameUnity 绝对路径>`；Player 使用明确的 `--runtime-path`。
+Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <name>` 调用。MCP 工具已暴露时直接使用其描述与参数，不改用 Bash 调 CLI；等待用状态查询，不用 `sleep`；编译是否成功只看 `script_recompile` / `script_recompile_status` 的 `errors`；要看某次操作产生的日志，操作前先取一次 console 游标，之后带 `since`、`level` 和 `tail` 读。先以 `editor_status.projectPath` 核对当前工程。任务需要 CLI 且项目副本缺失时，先按 [unity-cli 操作规程](references/operations.md#安装与验收) 准备 `GameUnity/Tools/unity.exe`，再继续调用。未暴露对应工具时，直接 CLI 固定 `--project-path <GameUnity 绝对路径>`；Player 使用明确的 `--runtime-path`。
 
 直接 CLI 使用 `GameUnity/Tools/unity.exe`，缺失时按 [版本配置](../../scripts/tool-versions.json) 准备项目副本。Pipeline 使用分组命令，例如 `unity command --project-path <绝对路径> editor status`；完整能力目录用 `pipeline list_commands --detail full`。CLI 不是 Unity Editor 的同名程序。
 
@@ -19,7 +19,7 @@ MCP 工具由客户端配置的 `unity mcp` 服务提供，Pipeline 为原生命
 |---|---|---|
 | 工程与场景查询 | `editor status`、`scene list_open` | `editor_status`、`scene_list_open` |
 | 脚本编译 | `test status` → `script recompile` → `script recompile_status` | `test_status` → `script_recompile` → `script_recompile_status` |
-| 测试 | `test list` → `test status` → `test run`（Editor 模式同步返回结果；PlayMode 须异步，之后轮询 `test status`） | `test_list` → `test_status` → `test_run`（同左） |
+| 测试 | `test list` → `test status` → `test run`（Editor 模式同步返回结果；PlayMode 须异步，之后轮询 `test status`） | `test_list` → `test_status` → `test_run`（同左）；有失败用例时用 `test_status` 带 `detail: failures` 取消息和堆栈 |
 
 ## 不变量
 
