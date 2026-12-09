@@ -385,9 +385,10 @@ namespace GameLogic
 
 		private void OnClickExecute(bool forceClose = true)
 		{
-			if (!string.IsNullOrEmpty(m_inputGmExecute.text))
+			if (!string.IsNullOrEmpty(m_inputGm.text))
 			{
-				var executeNum = int.Parse(m_inputGmExecute.text);
+				// 执行次数留空按 1 次。
+				var executeNum = string.IsNullOrEmpty(m_inputGmExecute.text) ? 1 : int.Parse(m_inputGmExecute.text);
 
 				var cfg = GetGmCommandConfigByOrder(m_inputGm.text);
 				if (cfg == null)
