@@ -89,7 +89,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 Luban 生产导表继续使用 preview、approve、apply，审批记录只能来自真实用户确认。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
 
-Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)。preview 先记录隔离产物清单，apply 导表后核对生产产物，再尝试构建解决方案（生成工程缺源码时该步 blocked，导表结果以 `luban-export` 为准）；Unity 编译和所需测试随后用 MCP/CLI 直接执行。lazyload 与 standard 不自动互相回退。
+Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)。preview 记录隔离产物清单和审批指纹（导表输入与生产输出的逐文件哈希，不含 `HEAD` 和仓库其他路径）；approve、apply 时指纹不一致即 blocked，并列出前 10 条变化路径及新增、删除、修改。apply 只导表并核对生产产物，通过即退出码 0；随后按输出的下一步提示，用 MCP/CLI 刷新并编译 Editor，再跑 `verify --profile code`。lazyload 与 standard 不自动互相回退。
 
 删除、覆盖、包依赖、ProjectSettings、平台切换、真实构建与发布的授权要求见仓库规则；完成验证不等于获得发布授权。
 

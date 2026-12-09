@@ -8,6 +8,20 @@ import re
 from .core import WorkflowError, blocked, file_hash, require_success
 
 
+CLIENT_WRITES = (
+    "GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig",
+    "GameUnity/Assets/Scripts/HotFix/GameProto/ConfigSystem.cs",
+    "GameUnity/Assets/Scripts/HotFix/GameProto/ExternalTypeUtil.cs",
+    "GameUnity/Assets/BundleAssets/Configs/Binary",
+    "GameUnity/Configs/Json",
+)
+
+
+def approval_scope():
+    """Approval binds the export inputs and the production outputs the export rewrites."""
+    return ("GameConfig",) + CLIENT_WRITES
+
+
 def _paths(context, mode="lazyload"):
     if mode not in ("standard", "lazyload"):
         raise WorkflowError(f"Unsupported DGame Luban export mode: {mode}")

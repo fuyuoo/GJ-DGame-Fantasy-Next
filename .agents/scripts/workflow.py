@@ -11,6 +11,9 @@ from workflow_lib import checks, domains, luban
 from workflow_lib.core import Context, Run, WorkflowError, approve, project_lock, read_json, redact
 
 
+LUBAN_NEXT_STEP = "用 unity-cli 刷新并编译 Editor，再运行 python .agents/scripts/workflow.py verify --profile code"
+
+
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("--project", type=Path, help="Unity project root; defaults to GameUnity.")
@@ -55,8 +58,8 @@ def dispatch(run, args):
                 plan = read_json(args.plan)
                 export = run.step("luban-export", lambda: domains.luban_apply(run, plan, args.approval))
                 if export["status"] == "passed":
-                    # Unity 编译与测试由 Agent 直接用 Unity CLI / MCP 完成，见 unity-cli 技能。
-                    run.step("solution-build", lambda: checks.build(run))
+                    # Workflow 不驱动 Editor；编译与测试由 Agent 用 unity-cli 完成。
+                    run.data["next"] = LUBAN_NEXT_STEP
 
 
 def main(argv=None):
@@ -84,6 +87,8 @@ def main(argv=None):
         print(f"  {step['name']}: {step['status']}")
         if step.get("message"):
             print("    " + step["message"])
+    if run.data.get("next"):
+        print(f"下一步：{run.data['next']}")
     return code
 
 

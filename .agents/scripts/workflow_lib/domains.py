@@ -7,7 +7,8 @@ import os
 import sys
 
 from . import luban
-from .core import blocked, consume_approval, file_hash, make_plan, require_success, validate_plan, write_json
+from .core import (blocked, consume_approval, fingerprint, fingerprint_changes, make_plan, require_success,
+                   validate_plan, write_json)
 
 
 def _load_helper(path):
@@ -55,34 +56,21 @@ def luban_validate(run, mode="lazyload"):
     }
 
 
-def _inputs(context):
-    config = context.repo / "GameConfig"
-    return [p for p in config.rglob("*") if p.is_file()
-            and not any(part in ("__pycache__", ".luban_cache", ".luban-cache") for part in p.parts)]
-
-
 def luban_preview(run, mode):
-    inputs = _inputs(run.context)
-    before = {str(p): file_hash(p) for p in inputs}
+    scope = luban.approval_scope()
+    before = fingerprint(run.context.repo, scope)
     validation = luban_validate(run, mode)
-    if before != {str(p): file_hash(p) for p in _inputs(run.context)}:
-        blocked("Luban inputs changed during preview; generate a fresh preview.")
+    changes = fingerprint_changes(before, fingerprint(run.context.repo, scope))
+    if changes:
+        blocked("Luban inputs or outputs changed during preview; generate a fresh preview:\n" + "\n".join(changes))
     _, script, _, _ = luban._paths(run.context, mode)
     manifest = validation.pop("_manifest")
     return make_plan(
-        run, "luban", "export", {"mode": mode},
-        inputs=inputs,
+        run, "luban", "export", {"mode": mode}, scope,
         preview={
             "script": str(script), "mode": mode, "validation": validation,
             "isolatedManifest": {"mode": mode, **validation["manifestValidation"], "manifest": manifest},
-            "postExport": {"solutionBuild": True},
-            "writes": [
-                "GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig",
-                "GameUnity/Assets/Scripts/HotFix/GameProto/ConfigSystem.cs",
-                "GameUnity/Assets/Scripts/HotFix/GameProto/ExternalTypeUtil.cs",
-                "GameUnity/Assets/BundleAssets/Configs/Binary",
-                "GameUnity/Configs/Json",
-            ],
+            "writes": list(luban.CLIENT_WRITES),
             "notes": "生产导表会清理并重建脚本和数据输出；代码与 Binary 必须来自同一次导表。",
         },
     )

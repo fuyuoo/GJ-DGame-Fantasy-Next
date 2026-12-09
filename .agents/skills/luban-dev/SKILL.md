@@ -59,7 +59,7 @@ python .agents/scripts/workflow.py luban test
 python .agents/scripts/workflow.py luban preview --mode lazyload
 ```
 
-`validate` 和 `test` 使用隔离目录；`preview` 记录隔离产物与当前输入，生产写入按仓库授权执行 `approve` / `apply`。apply 导表并核对产物后尝试构建解决方案；生成工程还没收录全部源码时这一步是 blocked、整体退出码 2，导表是否完成只看 `luban-export` 一步，不要因此重跑 apply。Unity 编译和所需测试随后用 unity-cli 直接执行。命令超时先核对真实状态，不自动重放。
+`validate` 和 `test` 使用隔离目录；`preview` 记录隔离产物清单和审批指纹，生产写入按仓库授权执行 `approve` / `apply`。指纹只覆盖导表输入（`GameConfig/`）和生产输出（输出目录与桥接文件，不含 `.meta`），其他路径的写入和新提交不影响审批；不一致时 blocked 并列出变化路径，重新 preview。apply 只导表并核对产物，通过即退出码 0；随后按输出的下一步提示用 unity-cli 刷新并编译 Editor，再跑 `verify --profile code`。命令超时先核对真实状态，不自动重放。
 
 已明确授权直接导表时，Windows 非交互调用必须设置 `AUTO_CONTINUE`：
 
