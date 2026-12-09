@@ -6,7 +6,7 @@ using Luban;
 /// <summary>规则配置装配的固定用例：受控输入，预期缺项来自 spec 验收 5b。</summary>
 internal static class ConfigurationCases
 {
-    public static ConfigurationCase[] Run(Func<string, ByteBuf> loadTable)
+    public static FixedCase[] Run(Func<string, ByteBuf> loadTable)
     {
         return
         [
@@ -18,7 +18,6 @@ internal static class ConfigurationCases
                 [
                     "MissingField TbMergeBoardConfig[1].StateId",
                     "MissingField TbMergeBoardConfig[1].Version",
-                    "MissingField TbMergeBoardConfig[1].FirstLogicalTick",
                     "MissingField TbGameConfig.StaminaMax",
                     "MissingField TbGameConfig.BubbleExpirePieceId",
                     "MissingField TbMergePieceConfig[1].SellPrice",
@@ -32,7 +31,7 @@ internal static class ConfigurationCases
                     "MissingField TbMergeInitialBoardConfig[4].UnlockDay",
                     "MissingField TbMergeBackpackExpandConfig[2]"
                 ],
-                () => MergeRules.FromTables([new MergeBoardRow(1, 2, 2, "", "", 7, 0)],
+                () => MergeRules.FromTables([new MergeBoardRow(1, 2, 2, "", "", 7)],
                     Settings(staminaMax: 0, bubbleExpirePieceId: 0),
                     [
                         Piece(1, mergeResultId: 2, disposal: PieceDisposal.Sell), Piece(2),
@@ -84,7 +83,7 @@ internal static class ConfigurationCases
         ];
     }
 
-    private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7, 1)];
+    private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7)];
 
     private static MergeSettings Settings(int staminaMax = 100, int bubbleExpirePieceId = 1)
         => new(staminaMax, 120, 1, 100, 100, 100, bubbleExpirePieceId, [0], [0], 1, 1, 2, 10);
@@ -118,7 +117,7 @@ internal static class ConfigurationCases
 
     private static MergeBackpackExpansion[] Expansions() => [new(2, 10)];
 
-    private static ConfigurationCase Case(string name, string[] expected, Func<MergeRules> assemble)
+    private static FixedCase Case(string name, string[] expected, Func<MergeRules> assemble)
     {
         string[] actual;
         try
@@ -127,7 +126,7 @@ internal static class ConfigurationCases
             var settings = rules.Settings;
             actual =
             [
-                $"Accepted cells={string.Join(",", rules.InitialCells)} merge 1→{rules.Configuration.MergeResultOf(1)} " +
+                $"Accepted cells={string.Join(",", rules.InitialCells)} merge 1→{rules.Pieces[1].MergeResultId} " +
                 $"stamina {settings.StaminaMax}/{settings.StaminaRecoverSeconds}s backpack {settings.BackpackInitialSlots}→" +
                 string.Join(",", rules.BackpackExpandPrices.Select(price => $"{price.Key}:{price.Value}"))
             ];
@@ -137,8 +136,9 @@ internal static class ConfigurationCases
             actual = error.Problems.Select(problem => problem.ToString()).ToArray();
         }
 
-        return new ConfigurationCase(name, expected, actual);
+        return new FixedCase(name, expected, actual);
     }
 }
 
-sealed record ConfigurationCase(string Name, string[] Expected, string[] Actual);
+/// <summary>受控输入的固定用例：预期来自规格，实际来自本次运行。</summary>
+sealed record FixedCase(string Name, string[] Expected, string[] Actual);

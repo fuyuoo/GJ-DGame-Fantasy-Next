@@ -8,7 +8,7 @@ public static class MergeRuleTables
 {
     public static MergeRules Load(Tables tables) => MergeRules.FromTables(
         Table(() => tables.TbMergeBoardConfig.dataList.ConvertAll(row => new MergeBoardRow(row.Id, row.Width,
-            row.Height, row.StateId, row.Version, row.Seed, row.FirstLogicalTick))),
+            row.Height, row.StateId, row.Version, row.Seed))),
         Table(() => Settings(tables.TbGameConfig.Data)),
         Table(() => tables.TbMergePieceConfig.dataList.ConvertAll(Piece)),
         Table(() => tables.TbMergeCellStateConfig.dataList.ConvertAll(row => new MergeCellStateRule(

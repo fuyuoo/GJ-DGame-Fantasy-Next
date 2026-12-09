@@ -29,6 +29,7 @@ public sealed partial class MergeInitialBoardConfig : Luban.BeanBase
         State = (MergeCellState)_buf.ReadInt();
         UnlockDay = _buf.ReadInt();
         {int n0 = _buf.ReadSize(); Rewards = new System.Collections.Generic.List<MergeReward>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeReward _e0;  _e0 = global::GameProto.MergeReward.DeserializeMergeReward(_buf); Rewards.Add(_e0);}}
+        RewardIcon = _buf.ReadString();
     }
 
     public static MergeInitialBoardConfig DeserializeMergeInitialBoardConfig(ByteBuf _buf)
@@ -65,6 +66,10 @@ public sealed partial class MergeInitialBoardConfig : Luban.BeanBase
     /// 奖励遮罩解开时的奖励：类型,棋子 ID,数量
     /// </summary>
     public System.Collections.Generic.List<MergeReward> Rewards;
+    /// <summary>
+    /// 奖励遮罩格显示的图标资源地址，没有奖励为空
+    /// </summary>
+    public string RewardIcon;
 
     public const int __ID__ = 1830588956;
     public override int GetTypeId() => __ID__;
@@ -84,6 +89,7 @@ public sealed partial class MergeInitialBoardConfig : Luban.BeanBase
         other.State = State;
         other.UnlockDay = UnlockDay;
         other.Rewards = Rewards == null ? null : new System.Collections.Generic.List<MergeReward>(); if (Rewards != null) foreach (var _e in Rewards) { other.Rewards.Add(_e == null ? null : (MergeReward)_e.DeepCopyObject()); }
+        other.RewardIcon = RewardIcon;
     }
 
 
@@ -118,6 +124,7 @@ public sealed partial class MergeInitialBoardConfig : Luban.BeanBase
         + "State:" + State + ","
         + "UnlockDay:" + UnlockDay + ","
         + "Rewards:" + Luban.StringUtil.CollectionToString(Rewards) + ","
+        + "RewardIcon:" + RewardIcon + ","
         + "}";
     }
 }

@@ -1124,10 +1124,7 @@ namespace Fantasy
             }
 
             ConfirmedSequence = default;
-            Width = default;
-            Height = default;
-            Seed = default;
-            Cells?.Clear();
+            State = default;
             Digest = default;
             ObjectPool<CSMergeSnapshot>.Return(this);
         }
@@ -1135,25 +1132,19 @@ namespace Fantasy
         [ProtoMember(1)]
         public long ConfirmedSequence { get; set; }
 
+        /// <summary>
+        /// 完整玩法状态，共享规则 MergeGame.SaveState 的字节，用 MergeGame.Restore 读取
+        /// </summary>
         [ProtoMember(2)]
-        public int Width { get; set; }
+        public byte[] State { get; set; }
 
         [ProtoMember(3)]
-        public int Height { get; set; }
-
-        [ProtoMember(4)]
-        public int Seed { get; set; }
-
-        /// <summary>
-        /// 每格的棋子 ID，0 为没有棋子
-        /// </summary>
-        [ProtoMember(5)]
-        public List<int> Cells { get; set; } = new();
-
-        [ProtoMember(6)]
         public string Digest { get; set; }
     }
 
+    /// <summary>
+    /// 共享规则 MergeEvent，字段含义见 MergeEventKind
+    /// </summary>
     [ProtoContract]
     public sealed partial class CSMergeEvent : IDisposable, IObjectPool
     {
@@ -1173,15 +1164,16 @@ namespace Fantasy
                 return;
             }
 
-            LogicalTick = default;
+            Kind = default;
             Source = default;
             Target = default;
-            Item = default;
+            Piece = default;
+            Value = default;
             ObjectPool<CSMergeEvent>.Return(this);
         }
 
         [ProtoMember(1)]
-        public long LogicalTick { get; set; }
+        public int Kind { get; set; }
 
         [ProtoMember(2)]
         public int Source { get; set; }
@@ -1189,11 +1181,11 @@ namespace Fantasy
         [ProtoMember(3)]
         public int Target { get; set; }
 
-        /// <summary>
-        /// 合成得到的棋子 ID
-        /// </summary>
         [ProtoMember(4)]
-        public int Item { get; set; }
+        public int Piece { get; set; }
+
+        [ProtoMember(5)]
+        public int Value { get; set; }
     }
 
     [ProtoContract]

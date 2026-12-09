@@ -27,7 +27,6 @@ public sealed partial class MergeBoardConfig : Luban.BeanBase
         StateId = _buf.ReadString();
         Version = _buf.ReadString();
         Seed = _buf.ReadInt();
-        FirstLogicalTick = _buf.ReadLong();
     }
 
     public static MergeBoardConfig DeserializeMergeBoardConfig(ByteBuf _buf)
@@ -59,10 +58,6 @@ public sealed partial class MergeBoardConfig : Luban.BeanBase
     /// 玩法随机种子
     /// </summary>
     public int Seed;
-    /// <summary>
-    /// 首条指令逻辑时间
-    /// </summary>
-    public long FirstLogicalTick;
 
     public const int __ID__ = -1030222192;
     public override int GetTypeId() => __ID__;
@@ -79,7 +74,6 @@ public sealed partial class MergeBoardConfig : Luban.BeanBase
         other.StateId = StateId;
         other.Version = Version;
         other.Seed = Seed;
-        other.FirstLogicalTick = FirstLogicalTick;
     }
 
 
@@ -113,7 +107,6 @@ public sealed partial class MergeBoardConfig : Luban.BeanBase
         + "StateId:" + StateId + ","
         + "Version:" + Version + ","
         + "Seed:" + Seed + ","
-        + "FirstLogicalTick:" + FirstLogicalTick + ","
         + "}";
     }
 }

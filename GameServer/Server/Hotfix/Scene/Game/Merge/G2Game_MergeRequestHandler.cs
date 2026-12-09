@@ -14,15 +14,15 @@ namespace Hotfix;
 [Message("Game")]
 public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequest, G2Game_MergeResponse>
 {
-    private static readonly Lazy<MergeRules> ConfiguredSample =
+    private static readonly Lazy<MergeRules> ConfiguredRules =
         new(() => MergeRuleTables.Load(ConfigSystem.Instance.Tables));
-    private static MergeRules Sample => ConfiguredSample.Value;
+    private static MergeRules Rules => ConfiguredRules.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {
-        response.PlayVersion = Sample.PlayVersion;
-        if (request.PlayVersion != Sample.PlayVersion)
+        response.PlayVersion = Rules.PlayVersion;
+        if (request.PlayVersion != Rules.PlayVersion)
         {
             response.Status = (int)MergePlayStatus.VersionMismatch;
             return;
@@ -42,32 +42,30 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             if (request.Open && persisted == null && string.IsNullOrEmpty(request.Branch))
             {
                 using var initial = Entity.Create<MergeSaveData>(scene, request.RoleId, isPool: false);
-                var game = Sample.CreateGame();
+                // 开局时间取服务器当前时间，体力恢复从这里起算。
+                var game = MergeGame.Create(Rules, ServerTime());
                 initial.PlayVersion = game.PlayVersion;
-                initial.Width = game.Board.Width;
-                initial.Height = game.Board.Height;
-                initial.Seed = game.Seed;
-                initial.Cells = ReadCells(game);
+                initial.State = game.SaveState();
                 await Open(database, initial, game, request, response);
             }
             else if (persisted == null)
             {
                 response.Status = (int)MergePlayStatus.BranchClosed;
             }
-            else if (persisted.PlayVersion != Sample.PlayVersion)
+            else if (persisted.PlayVersion != Rules.PlayVersion)
             {
                 response.Status = (int)MergePlayStatus.SaveUnavailable;
             }
             else if (request.Open)
             {
-                await Open(database, persisted, ReadGame(persisted, persisted.Cells), request, response);
+                await Open(database, persisted, MergeGame.Restore(Rules, persisted.State), request, response);
             }
             else
             {
                 await Submit(database, persisted, request, response);
             }
         }
-        catch (Exception error) when (error is MongoException or BsonSerializationException or TimeoutException or ArgumentException)
+        catch (Exception error) when (error is MongoException or BsonSerializationException or TimeoutException or ArgumentException or InvalidDataException)
         {
             Log.Warning($"二合存档读写失败（角色 {request.RoleId}，{error.GetType().Name}）");
             response.Status = (int)MergePlayStatus.SaveUnavailable;
@@ -95,7 +93,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         }
 
         response.Branch = save.Branch;
-        response.ServerTime = TimeHelper.Now / 1000; // TimeHelper.Now 为毫秒
+        response.ServerTime = ServerTime();
         response.Snapshot = Snapshot(game, save.ConfirmedSequence);
     }
 
@@ -108,15 +106,16 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        if (request.Commands.Count == 0 || request.Commands.Count > save.Cells.Length)
+        if (request.Commands.Count == 0 || request.Commands.Count > Rules.Width * Rules.Height)
         {
             response.Status = (int)MergePlayStatus.InvalidSequence;
             return;
         }
 
+        long receivedAt = ServerTime();
         foreach (var item in request.Commands)
         {
-            await ApplyCommand(database, save, item, response);
+            await ApplyCommand(database, save, item, receivedAt, response);
             if (response.Status != (int)MergePlayStatus.Success)
                 return;
             response.Rejections.Add(response.Rejection);
@@ -124,10 +123,10 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     }
 
     private static async FTask ApplyCommand(IDatabase database, MergeSaveData save,
-        InnerMergeOperation operation, G2Game_MergeResponse response)
+        InnerMergeOperation operation, long receivedAt, G2Game_MergeResponse response)
     {
         long sequence = operation.Sequence;
-        if (sequence <= 0 || sequence > Sample.MaxSequence)
+        if (sequence <= 0 || sequence > MergeGame.MaxSequence)
         {
             response.Status = (int)MergePlayStatus.InvalidSequence;
             return;
@@ -150,7 +149,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             }
 
             var receipt = save.Receipts[(int)index];
-            Confirm(response, sequence, receipt, ReadGame(save, receipt.Cells));
+            Confirm(response, sequence, receipt, MergeGame.Restore(Rules, receipt.State));
             return;
         }
 
@@ -161,24 +160,28 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        var game = ReadGame(save, save.Cells);
-        var events = new List<MergeCommandEvent>();
-        game.ItemMerged += item => events.Add(new MergeCommandEvent
-        {
-            LogicalTick = item.LogicalTick,
-            Source = item.Command.Source,
-            Target = item.Command.Target,
-            Item = item.Item
-        });
-        var rejection = game.Submit(new MergeCommand(operation.Drag.Source, operation.Drag.Target), operation.LogicalTime);
+        // 逻辑时间不得晚于收到时间加容差；早于上一条已生效指令由共享规则拒绝。
+        // 两种拒绝都照常确认序号，客户端预测不到这个结果，会按数据不一致走快照恢复。
+        var game = MergeGame.Restore(Rules, save.State);
+        bool ahead = operation.LogicalTime > receivedAt + Rules.Settings.CommandTimeToleranceSeconds;
+        var outcome = ahead
+            ? default
+            : game.Submit(MergeCommand.Drag(operation.Drag.Source, operation.Drag.Target), sequence, operation.LogicalTime);
         var confirmation = new MergeCommandReceipt
         {
-            Cells = ReadCells(game),
-            Rejection = (int)rejection,
-            Events = events.ToArray()
+            State = game.SaveState(),
+            Rejection = (int)(ahead ? MergeRejection.LogicalTimeAhead : outcome.Rejection),
+            Events = ahead ? [] : Array.ConvertAll(outcome.Events, item => new MergeCommandEvent
+            {
+                Kind = (int)item.Kind,
+                Source = item.Source,
+                Target = item.Target,
+                Piece = item.Piece,
+                Value = item.Value
+            })
         };
 
-        save.Cells = confirmation.Cells;
+        save.State = confirmation.State;
         save.ConfirmedSequence = sequence;
         save.Receipts.Add(confirmation);
         await database.Save(save);
@@ -188,19 +191,14 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     private static bool OwnsBranch(MergeSaveData save, G2Game_MergeRequest request)
         => save.AuthorityInstance == AuthorityInstance && save.SessionPeerId == request.SessionPeerId;
 
-    private static MergeGame ReadGame(MergeSaveData save, int[] cells)
-        => new(Sample.Configuration, save.Width, save.Height, cells, save.Seed);
-
-    private static int[] ReadCells(MergeGame game) => game.Board.Cells.ToArray();
+    /// <summary>服务器当前 Unix 秒。</summary>
+    private static long ServerTime() => TimeHelper.Now / 1000; // TimeHelper.Now 为毫秒
 
     private static InnerMergeSnapshot Snapshot(MergeGame game, long sequence)
     {
         var snapshot = InnerMergeSnapshot.Create();
         snapshot.ConfirmedSequence = sequence;
-        snapshot.Width = game.Board.Width;
-        snapshot.Height = game.Board.Height;
-        snapshot.Seed = game.Seed;
-        snapshot.Cells.AddRange(ReadCells(game));
+        snapshot.State = game.SaveState();
         snapshot.Digest = game.ComputeStateDigest(sequence);
         return snapshot;
     }
@@ -215,10 +213,11 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         foreach (var recorded in receipt.Events)
         {
             var item = InnerMergeEvent.Create();
-            item.LogicalTick = recorded.LogicalTick;
+            item.Kind = recorded.Kind;
             item.Source = recorded.Source;
             item.Target = recorded.Target;
-            item.Item = recorded.Item;
+            item.Piece = recorded.Piece;
+            item.Value = recorded.Value;
             response.Events.Add(item);
         }
     }

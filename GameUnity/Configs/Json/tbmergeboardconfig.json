@@ -5,7 +5,6 @@
     "Height": 9,
     "StateId": "merge-board-v1",
     "Version": "c2",
-    "Seed": 12345,
-    "FirstLogicalTick": 100
+    "Seed": 12345
   }
 ]

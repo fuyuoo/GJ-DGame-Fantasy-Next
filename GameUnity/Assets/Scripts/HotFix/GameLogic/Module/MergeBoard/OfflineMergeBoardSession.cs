@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using DGame;
 using DGame.SharedGameplay;
 using UnityEngine;
@@ -10,25 +9,52 @@ namespace GameLogic
 {
     public interface IMergeBoardSession
     {
-        IMergeBoardQuery Board { get; }
+        MergeRules Rules { get; }
+        /// <summary>最新的玩法状态（含尚未确认的本地预测）；还没有加载到状态时为空。</summary>
+        IMergeQuery State { get; }
+        /// <summary>把最新状态结算到当前逻辑时间，供界面显示体力和倒计时；不改变状态。</summary>
+        IMergeQuery Project();
         bool TrySubmit(MergeCommand command, out MergeRejection rejection);
+    }
+
+    /// <summary>一条已在本地生效的指令。</summary>
+    public sealed class MergeCommitted
+    {
+        public MergeCommand Command { get; }
+        /// <summary>按发生顺序排列的事实。</summary>
+        public MergeEvent[] Events { get; }
+        /// <summary>这条指令生效后的玩法状态，之后不再变化。</summary>
+        public IMergeQuery After { get; }
+
+        public MergeCommitted(MergeCommand command, MergeEvent[] events, IMergeQuery after)
+        {
+            Command = command;
+            Events = events;
+            After = after;
+        }
     }
 
     internal sealed class OfflineMergeBoardSession : IMergeBoardSession
     {
-        private readonly MergeRules m_sample = MergeBoardTables.Rules;
         private readonly string m_path;
+        private readonly MergeClock m_clock = new();
         private MergeGame m_game;
-        private long m_nextTick;
+        // 已生效的指令数；下一条指令的序号是它加 1，和存档一起保存。
+        private long m_sequence;
 
-        public IMergeBoardQuery Board => m_game.Board;
+        public MergeRules Rules { get; }
+        public IMergeQuery State => m_game.State;
         public string Notice { get; private set; }
 
-        public OfflineMergeBoardSession(string savePath = null)
+        /// <param name="rules">默认用正式配置；测试可传入受控配置。</param>
+        public OfflineMergeBoardSession(string savePath = null, MergeRules rules = null)
         {
             m_path = savePath ?? Path.Combine(Application.persistentDataPath, "GM", "merge-board.save");
-            SetBoard(m_sample.CreateGame(), m_sample.FirstLogicalTick);
+            Rules = rules ?? MergeBoardTables.Rules;
+            Reset();
         }
+
+        public IMergeQuery Project() => m_game.Project(m_clock.Now);
 
         public void Load()
         {
@@ -37,26 +63,24 @@ namespace GameLogic
                 if (File.Exists(m_path))
                 {
                     var rows = File.ReadAllLines(m_path);
-                    if (rows.Length != m_sample.InitialCells.Count + 2 || rows[0] != m_sample.PlayVersion ||
-                        !long.TryParse(rows[1], NumberStyles.None, CultureInfo.InvariantCulture, out long tick) ||
-                        tick < m_sample.FirstLogicalTick)
+                    if (rows.Length != 3 || rows[0] != Rules.PlayVersion ||
+                        !long.TryParse(rows[1], NumberStyles.None, CultureInfo.InvariantCulture, out long sequence) ||
+                        sequence >= MergeGame.MaxSequence)
                         throw new InvalidDataException("GM 存档版本或内容无效");
-                    var cells = rows.Skip(2).Select(value => int.Parse(value,
-                        NumberStyles.None, CultureInfo.InvariantCulture)).ToArray();
-                    SetBoard(new MergeGame(m_sample.Configuration, m_sample.Width, m_sample.Height, cells, m_sample.Seed), tick);
+                    SetGame(MergeGame.Restore(Rules, Convert.FromBase64String(rows[2])), sequence);
                 }
                 else
                 {
-                    SetBoard(m_sample.CreateGame(), m_sample.FirstLogicalTick);
+                    Reset();
                 }
                 Notice = null;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException
-                or FormatException or OverflowException or ArgumentException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException)
             {
-                SetBoard(m_sample.CreateGame(), m_sample.FirstLogicalTick);
+                Reset();
                 Notice = G.R("无法读档，可清空后重新开始");
             }
+            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
         }
 
         public void Save()
@@ -68,8 +92,11 @@ namespace GameLogic
                 string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
                 try
                 {
-                    File.WriteAllLines(temporary, new[] { m_sample.PlayVersion, m_nextTick.ToString(CultureInfo.InvariantCulture) }
-                        .Concat(Board.Cells.Select(cell => cell.ToString(CultureInfo.InvariantCulture))));
+                    File.WriteAllLines(temporary, new[]
+                    {
+                        Rules.PlayVersion, m_sequence.ToString(CultureInfo.InvariantCulture),
+                        Convert.ToBase64String(m_game.SaveState())
+                    });
                     if (File.Exists(m_path))
                         File.Replace(temporary, m_path, null);
                     else
@@ -80,6 +107,7 @@ namespace GameLogic
                     File.Delete(temporary);
                 }
             }, "已保存本地进度", "保存失败");
+            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
         }
 
         public void Clear()
@@ -87,17 +115,19 @@ namespace GameLogic
             Write(() =>
             {
                 File.Delete(m_path);
-                SetBoard(m_sample.CreateGame(), m_sample.FirstLogicalTick);
+                Reset();
             }, "已清空本地存档", "清空失败");
+            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
         }
 
-        private void SetBoard(MergeGame game, long nextTick)
+        /// <summary>按表开局，开局时间取本机当前时间。</summary>
+        private void Reset() => SetGame(MergeGame.Create(Rules, DateTimeOffset.UtcNow.ToUnixTimeSeconds()), 0);
+
+        private void SetGame(MergeGame game, long sequence)
         {
-            if (m_game != null)
-                m_game.ItemMerged -= OnItemMerged;
             m_game = game;
-            m_game.ItemMerged += OnItemMerged;
-            m_nextTick = nextTick;
+            m_sequence = sequence;
+            m_clock.Anchor(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), game.State.LogicalTime);
         }
 
         private void Write(Action operation, string success, string failure)
@@ -111,21 +141,25 @@ namespace GameLogic
             {
                 Notice = G.R(failure);
             }
-            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
         }
-
-        private void OnItemMerged(MergeCompleted change) =>
-            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardItemMerged(this, change);
 
         public bool TrySubmit(MergeCommand command, out MergeRejection rejection)
         {
             Notice = null;
-            if (m_nextTick == long.MaxValue)
+            if (m_sequence >= MergeGame.MaxSequence)
             {
                 rejection = default;
                 return false;
             }
-            rejection = m_game.Submit(command, m_nextTick++);
+
+            var outcome = m_game.Submit(command, m_sequence + 1, m_clock.Now);
+            rejection = outcome.Rejection;
+            if (outcome.Accepted)
+            {
+                m_sequence++;
+                GameEvent.Get<IMergeBoardEvent>().OnMergeBoardCommitted(this,
+                    new MergeCommitted(command, outcome.Events, m_game.State));
+            }
             return true;
         }
     }

@@ -9,7 +9,7 @@ namespace GameLogic
     {
         private static readonly Lazy<MergeRules> s_rules = new(() => MergeRules.FromTables(
             Table("tbmergeboardconfig", () => TbMergeBoardConfig.DataList.ConvertAll(row => new MergeBoardRow(row.Id,
-                row.Width, row.Height, row.StateId, row.Version, row.Seed, row.FirstLogicalTick))),
+                row.Width, row.Height, row.StateId, row.Version, row.Seed))),
             Table("tbgameconfig", () => Settings(TbGameConfig.Instance.Data)),
             Table("tbmergepiececonfig", () => TbMergePieceConfig.DataList.ConvertAll(Piece)),
             Table("tbmergecellstateconfig", () => TbMergeCellStateConfig.DataList.ConvertAll(row =>

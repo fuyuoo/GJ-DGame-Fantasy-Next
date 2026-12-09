@@ -6,7 +6,7 @@
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1 -MongoExe C:/path/to/mongod.exe
 ```
 
-脚本生成固定 Headless 报告，使用回环地址、临时端口和独立 MongoDB 数据目录启动真实 Fantasy。客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，按 Headless 报告比较合法合成和空源格拒绝的结果、棋盘和事件。测试丢弃首次确认作为应用层丢包模拟，并在 Fantasy 重启后通过正式登录和握手验证持久化状态。日志与报告位于 `.agents/runs/merge-authority-*`。
+脚本使用回环地址、临时端口和独立 MongoDB 数据目录启动真实 Fantasy。客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC；开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件、完整状态字节和状态摘要。覆盖合法合成并解开遮罩、空源格拒绝、重复批次只结算一次、逻辑时间超前与倒退被拒后按快照恢复。测试丢弃首次确认作为应用层丢包模拟，并在 Fantasy 重启后通过正式登录和握手验证持久化状态。日志与报告位于 `.agents/runs/merge-authority-*`。
 
 ## Unity 离线与联机 PlayMode
 
@@ -22,8 +22,9 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 - 通过 Gate 登录后，`C2G_OpenMergeRequest` 发送实际加载的 `PlayVersion`。首次开局将 `PreviousBranch` 留空。恢复已有会话时，填入需关闭的旧分支。版本不匹配时响应含服务端目标 `PlayVersion`。成功响应含分支及完整快照。
 - 成功的开局响应另带 `ServerTime`（服务器当前 Unix 秒），供客户端作逻辑时间锚点。
-- 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind` 和该类型对应的一个参数；回包按输入顺序返回每条拒绝码、合成事件和最终快照。服务端按指令携带的逻辑时间结算，暂不校验先后与容差。
+- 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind` 和该类型对应的一个参数；回包按输入顺序返回每条拒绝码、领域事件（`CSMergeEvent`，字段同共享规则 `MergeEvent`）和最终快照。快照 `CSMergeSnapshot.State` 是完整玩法状态的字节，用 `MergeGame.Restore` 读取。
+- 逻辑时间由客户端用开局锚点加本机单调时钟生成，断网期间照常前进，每次打开玩法重新对时。服务端按指令携带的逻辑时间结算：晚于收到时间加容差（GameConfig `CommandTimeToleranceSeconds`）返回 `LogicalTimeAhead`，早于上一条已生效指令返回 `LogicalTimeRegressed`；两者都确认序号、状态不变，客户端重放对不上，按数据不一致走快照恢复。
 - 目前只有 `Drag` 有规则实现。其余类型返回 `UnsupportedCommand`，不确认序号、不改存档。
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。相同分支和序号重发会返回原确认，批次内已确认的前缀也可安全重发。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
-- `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本、种子、棋盘尺寸和全部格子一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
+- `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
 - Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，并在业务成功时读取快照。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，保留当前原始待确认指令以便重试。

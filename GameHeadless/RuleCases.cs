@@ -1,0 +1,245 @@
+using DGame.SharedGameplay;
+
+/// <summary>
+/// 棋盘规则的固定用例：受控配置，预期逐条按 spec #4「共享玩法」手工推导，不经被测代码计算。
+/// 棋子 1→2→3 是一条链（3 为链顶），5 是另一条链的链顶。格子写作「棋子 ID + 状态字母」：
+/// E 空格、N 普通、B 气泡、H 半遮罩、D 经营日遮罩（后跟解锁日）、M 普通遮罩、R 奖励遮罩。
+/// 开局时间 1000，资源 100/100/100（体力/金币/钻石），未注明时第 n 条指令的序号为 n、逻辑时间为 1000+n。
+/// </summary>
+internal static class RuleCases
+{
+    private const long OpeningTime = 1000;
+    private const string StateLetters = "?ENBHDMR";
+
+    public static FixedCase[] Run() =>
+    [
+        Drags("drag-move-swap", Rules(3, "1N 0E 2N 3N 3N 0E"),
+            [
+                "open [1N 0E 2N 3N 3N 0E] 100/100/100 depot[] t1000",
+                "None [0E 1N 2N 3N 3N 0E] 100/100/100 depot[] t1001 Move 0>1 1",
+                // 不同棋子互换；同为链顶的同 ID 棋子没有下一级，也是互换。
+                "None [0E 2N 1N 3N 3N 0E] 100/100/100 depot[] t1002 Swap 1<>2 1/2",
+                "None [0E 2N 1N 3N 3N 0E] 100/100/100 depot[] t1003 Swap 3<>4 3/3",
+                "EmptySource [0E 2N 1N 3N 3N 0E] 100/100/100 depot[] t1003",
+                "SameCell [0E 2N 1N 3N 3N 0E] 100/100/100 depot[] t1003",
+                "CellOutOfBounds [0E 2N 1N 3N 3N 0E] 100/100/100 depot[] t1003",
+                "CellOutOfBounds [0E 2N 1N 3N 3N 0E] 100/100/100 depot[] t1003"
+            ],
+            (0, 1), (1, 2), (3, 4), (0, 1), (1, 1), (1, 6), (-1, 1)),
+        Drags("drag-merge", Rules(3, "1N 1N 2N"),
+            [
+                "open [1N 1N 2N] 100/100/100 depot[] t1000",
+                "None [0E 2N 2N] 100/100/100 depot[] t1001 Merge 0>1 =2",
+                "None [0E 3N 0E] 100/100/100 depot[] t1002 Merge 2>1 =3",
+                "EmptySource [0E 3N 0E] 100/100/100 depot[] t1002"
+            ],
+            (0, 1), (2, 1), (0, 1)),
+        // 气泡格可以拖走和换位，不能作为目标，也不参与合成。
+        Drags("drag-bubble", Rules(4, "1B 1N 0E 2N"),
+            [
+                "open [1B 1N 0E 2N] 100/100/100 depot[] t1000",
+                "TargetLocked [1B 1N 0E 2N] 100/100/100 depot[] t1000",
+                "None [1N 1B 0E 2N] 100/100/100 depot[] t1002 Swap 0<>1 1/1",
+                "None [1N 0E 1B 2N] 100/100/100 depot[] t1003 Move 1>2 1"
+            ],
+            (1, 0), (0, 1), (1, 2)),
+        // 只有合成能解开目标格四邻的普通遮罩；经营日遮罩和不相邻的遮罩不动，移动不解遮罩。
+        Drags("mask-unlock", Rules(3, "5M 1M 5M 1N 1N 5M 5M 5D3 5M"),
+            [
+                "open [5M 1M 5M 1N 1N 5M 5M 5D 5M] 100/100/100 depot[] t1000",
+                "TargetLocked [5M 1M 5M 1N 1N 5M 5M 5D 5M] 100/100/100 depot[] t1000",
+                "SourceLocked [5M 1M 5M 1N 1N 5M 5M 5D 5M] 100/100/100 depot[] t1000",
+                "TargetLocked [5M 1M 5M 1N 1N 5M 5M 5D 5M] 100/100/100 depot[] t1000",
+                "None [5M 1H 5M 0E 2N 5H 5M 5D 5M] 100/100/100 depot[] t1004 " +
+                "Merge 3>4 =2; State 1=HalfMask by 4; State 5=HalfMask by 4",
+                "SourceLocked [5M 1H 5M 0E 2N 5H 5M 5D 5M] 100/100/100 depot[] t1004",
+                "None [5M 1H 5M 2N 0E 5H 5M 5D 5M] 100/100/100 depot[] t1006 Move 4>3 2"
+            ],
+            (3, 2), (1, 4), (3, 7), (3, 4), (1, 3), (4, 3)),
+        // 奖励遮罩解开时发奖：资源直接入账（体力可超上限 100），棋子进临时奖励仓；拖到奖励遮罩上不发奖。
+        Drags("reward-mask", RewardRules(),
+            [
+                "open [1N 1N 5R 2R 2R 0E] 100/100/100 depot[] t1000",
+                "TargetLocked [1N 1N 5R 2R 2R 0E] 100/100/100 depot[] t1000",
+                "None [0E 2N 5H 2R 2H 0E] 125/104/100 depot[] t1002 Merge 0>1 =2; State 2=HalfMask by 1; " +
+                "Res Stamina+25 from 2; Res Gold+3 from 2; State 4=HalfMask by 1; Res Gold+1 from 4",
+                "None [0E 0E 5H 2H 3N 0E] 125/104/104 depot[5,5] t1003 Merge 1>4 =3; State 4=Normal by 4; " +
+                "State 3=HalfMask by 4; Depot 5 x2 from 3; Res Diamond+4 from 3"
+            ],
+            (0, 2), (0, 1), (1, 4)),
+        // 半遮罩格只能作为同 ID 合成的目标，合成后转普通格；链顶没有下一级，合不了。
+        Drags("half-mask-merge", Rules(5, "1N 1H 2N 5N 5H"),
+            [
+                "open [1N 1H 2N 5N 5H] 100/100/100 depot[] t1000",
+                "CannotMerge [1N 1H 2N 5N 5H] 100/100/100 depot[] t1000",
+                "CannotMerge [1N 1H 2N 5N 5H] 100/100/100 depot[] t1000",
+                "SourceLocked [1N 1H 2N 5N 5H] 100/100/100 depot[] t1000",
+                "CannotMerge [1N 1H 2N 5N 5H] 100/100/100 depot[] t1000",
+                "None [0E 2N 2N 5N 5H] 100/100/100 depot[] t1005 Merge 0>1 =2; State 1=Normal by 1",
+                "None [0E 5N 2N 2N 5H] 100/100/100 depot[] t1006 Swap 3<>1 5/2"
+            ],
+            (3, 4), (3, 1), (1, 0), (2, 1), (0, 1), (3, 1)),
+        // 开局经营日为 1：解锁日不大于 1 的经营日遮罩直接是半遮罩格。
+        Drags("day-mask-opening", Rules(3, "1D1 1D2 1N"),
+            [
+                "open [1H 1D 1N] 100/100/100 depot[] t1000",
+                "None [2N 1D 0E] 100/100/100 depot[] t1001 Merge 2>0 =2; State 0=Normal by 0"
+            ],
+            (2, 0)),
+        LogicalTime(),
+        StateRoundTrip(),
+        RandomStream()
+    ];
+
+    /// <summary>时间倒退被拒绝；被拒绝的指令不推进时间；按时间投影不改状态。</summary>
+    private static FixedCase LogicalTime()
+    {
+        var game = MergeGame.Create(Rules(2, "1N 0E"), OpeningTime);
+        var actual = new List<string>();
+        foreach (var (time, source, target) in new[] { (1005L, 0, 1), (1004L, 1, 0), (1005L, 1, 0), (2000L, 1, 0) })
+            actual.Add(Step(game, game.Submit(MergeCommand.Drag(source, target), actual.Count + 1, time)));
+        actual.Add($"project 3000 t{game.Project(3000).LogicalTime} state t{game.State.LogicalTime}");
+        actual.Add($"project 900 t{game.Project(900).LogicalTime} state t{game.State.LogicalTime}");
+        return new FixedCase("logical-time",
+            [
+                "None [0E 1N] 100/100/100 depot[] t1005 Move 0>1 1",
+                "LogicalTimeRegressed [0E 1N] 100/100/100 depot[] t1005",
+                "None [1N 0E] 100/100/100 depot[] t1005 Move 1>0 1",
+                "EmptySource [1N 0E] 100/100/100 depot[] t1005",
+                "project 3000 t3000 state t1005",
+                "project 900 t1005 state t1005"
+            ],
+            actual.ToArray());
+    }
+
+    /// <summary>存档字节能原样恢复全部状态；摘要随确认序号和任一状态字段变化；损坏或与配置不符的存档被拒绝。</summary>
+    private static FixedCase StateRoundTrip()
+    {
+        var rules = RewardRules();
+        var game = MergeGame.Create(rules, OpeningTime);
+        game.Submit(MergeCommand.Drag(0, 1), 1, 1001);
+        game.Submit(MergeCommand.Drag(1, 4), 2, 1002);
+        var saved = game.SaveState();
+        var restored = MergeGame.Restore(rules, saved);
+        var moved = restored.Clone();
+        moved.Submit(MergeCommand.Drag(4, 5), 3, 1003);
+        var corrupt = (byte[])saved.Clone();
+        corrupt[44] = 99; // 第 0 格（空格）的棋子 ID
+        string Restore(MergeRules target, byte[] bytes)
+        {
+            try
+            {
+                MergeGame.Restore(target, bytes);
+                return "restored";
+            }
+            catch (InvalidDataException)
+            {
+                return "rejected";
+            }
+        }
+
+        return new FixedCase("state-roundtrip",
+            [
+                "restored [0E 0E 5H 2H 3N 0E] 125/104/104 depot[5,5] t1002",
+                "same digest True", "digest by sequence False", "digest by state False",
+                "truncated rejected", "corrupt cell rejected", "other board size rejected"
+            ],
+            [
+                "restored " + Step(restored, default),
+                $"same digest {restored.ComputeStateDigest(2) == game.ComputeStateDigest(2)}",
+                $"digest by sequence {restored.ComputeStateDigest(3) == game.ComputeStateDigest(2)}",
+                $"digest by state {moved.ComputeStateDigest(2) == game.ComputeStateDigest(2)}",
+                "truncated " + Restore(rules, saved[..^1]),
+                "corrupt cell " + Restore(rules, corrupt),
+                "other board size " + Restore(Rules(3, "1N 1N 2N"), saved)
+            ]);
+    }
+
+    /// <summary>随机流是 SplitMix64（前五个数取自公开参考向量，状态 1234567）；每条指令的流只由种子和序号决定。</summary>
+    private static FixedCase RandomStream()
+    {
+        var reference = new MergeRandom(1234567);
+        var values = Enumerable.Range(0, 5).Select(_ => reference.NextUInt64().ToString()).ToArray();
+        ulong First(int seed, long sequence) => MergeRandom.ForCommand(seed, sequence).NextUInt64();
+        var bounded = MergeRandom.ForCommand(7, 1);
+        bool inRange = Enumerable.Range(0, 1000).All(_ => bounded.Next(10) is >= 0 and < 10);
+        return new FixedCase("random-stream",
+            [
+                "6457827717110365317", "3203168211198807973", "9817491932198370423", "4593380528125082431",
+                "16408922859458223821", "same seed and sequence True", "other sequence False", "other seed False",
+                "bounded True"
+            ],
+            [
+                .. values,
+                $"same seed and sequence {First(7, 1) == First(7, 1)}",
+                $"other sequence {First(7, 1) == First(7, 2)}",
+                $"other seed {First(7, 1) == First(8, 1)}",
+                $"bounded {inRange}"
+            ]);
+    }
+
+    private static FixedCase Drags(string name, MergeRules rules, string[] expected, params (int Source, int Target)[] drags)
+    {
+        var game = MergeGame.Create(rules, OpeningTime);
+        var actual = new List<string> { "open " + Step(game, default) };
+        for (int i = 0; i < drags.Length; i++)
+            actual.Add(Step(game, game.Submit(MergeCommand.Drag(drags[i].Source, drags[i].Target), i + 1, OpeningTime + i + 1)));
+        return new FixedCase(name, expected, actual.ToArray());
+    }
+
+    private static MergeRules RewardRules() => Rules(3, "1N 1N 5R 2R 2R 0E", new()
+    {
+        [2] = [new RewardEntry(RewardType.Stamina, 0, 25), new RewardEntry(RewardType.Gold, 0, 3)],
+        [3] = [new RewardEntry(RewardType.Piece, 5, 2), new RewardEntry(RewardType.Diamond, 0, 4)],
+        [4] = [new RewardEntry(RewardType.Gold, 0, 1)]
+    });
+
+    private static MergeRules Rules(int width, string cells, Dictionary<int, RewardEntry[]>? rewards = null)
+    {
+        var tokens = cells.Split(' ');
+        var initial = tokens.Select((token, index) =>
+        {
+            int letter = token.IndexOfAny(StateLetters.ToCharArray());
+            string day = token[(letter + 1)..];
+            return new MergeInitialCell(index + 1, index % width, index / width, int.Parse(token[..letter]),
+                (CellState)StateLetters.IndexOf(token[letter]), day.Length == 0 ? 0 : int.Parse(day),
+                rewards?.GetValueOrDefault(index) ?? []);
+        }).ToArray();
+        MergePiece Piece(int id, int chain, int level, int result) => new(id, PieceKind.Product, 0, level, chain,
+            result, 0, 0, PieceDisposal.Delete, 0, [], [], 0, 0, 0, 0, 0);
+        return MergeRules.FromTables(
+            [new MergeBoardRow(1, width, tokens.Length / width, "rule-case", "v1", 7)],
+            new MergeSettings(100, 120, 1, 100, 100, 100, 1, [0], [0], 1, 1, 1, 10),
+            [Piece(1, 1, 1, 2), Piece(2, 1, 2, 3), Piece(3, 1, 3, 0), Piece(5, 2, 1, 0)],
+            [
+                new(CellState.Empty, false, false, true, false, true, false, null),
+                new(CellState.Normal, true, true, true, true, true, true, null),
+                new(CellState.Bubble, true, false, true, true, false, false, CellState.Normal),
+                new(CellState.HalfMask, false, true, true, false, true, false, CellState.Normal),
+                new(CellState.DayMask, false, false, true, false, false, false, CellState.HalfMask),
+                new(CellState.NormalMask, false, false, true, false, false, false, CellState.HalfMask),
+                new(CellState.RewardMask, false, false, true, false, false, false, CellState.HalfMask)
+            ],
+            initial, []);
+    }
+
+    private static string Step(MergeGame game, MergeOutcome outcome)
+    {
+        var state = game.State;
+        string board = string.Join(" ", state.Cells.Select((piece, index) => $"{piece}{StateLetters[(int)state.States[index]]}"));
+        string text = $"{(outcome.Events == null ? "" : outcome.Rejection + " ")}[{board}] " +
+            $"{state.Stamina}/{state.Gold}/{state.Diamond} depot[{string.Join(",", state.RewardDepot)}] t{state.LogicalTime}";
+        return outcome.Events is { Length: > 0 } events ? $"{text} {string.Join("; ", events.Select(EventText))}" : text;
+    }
+
+    public static string EventText(MergeEvent item) => item.Kind switch
+    {
+        MergeEventKind.PieceMoved => $"Move {item.Source}>{item.Target} {item.Piece}",
+        MergeEventKind.PiecesSwapped => $"Swap {item.Source}<>{item.Target} {item.Piece}/{item.Value}",
+        MergeEventKind.PiecesMerged => $"Merge {item.Source}>{item.Target} ={item.Piece}",
+        MergeEventKind.CellStateChanged => $"State {item.Target}={(CellState)item.Value} by {item.Source}",
+        MergeEventKind.ResourceChanged => $"Res {(RewardType)item.Piece}{item.Value:+#;-#;0} from {item.Source}",
+        MergeEventKind.RewardStored => $"Depot {item.Piece} x{item.Value} from {item.Source}",
+        _ => item.Kind.ToString()
+    };
+}

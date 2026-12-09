@@ -24,10 +24,12 @@
 - 格子状态表（来源 ItemStatus）：导入 7 行的移动、合成、点击、拖拽、作为目标开关和下一状态；
   普通格的交付订单开关修正为可交付；CanMatchOrder、CanUnlockMask_Level 不导入。
 - 初始棋盘表（来源 FirstBoard）：63 格全部导入；解锁天数只保留经营日遮罩格；奖励 `[ID, 图标, 数量, _]`
-  的 ID 1/2/3 映射为体力/金币/钻石，4（经验）不导入，其余 ID 视为棋子。
+  的 ID 1/2/3 映射为体力/金币/钻石，4（经验）不导入，其余 ID 视为棋子；奖励图标取第 2 项在
+  ItemResource 中的资源名（只导客户端，奖励遮罩格逐格显示）。
 - 背包扩容表（来源 ItemBackpackExpandConfig）：24 行全部导入，键为扩容后的格数。
 - GameConfig 杂项表：数值来自 spec #4，不取来源 GameConfig 旧模板。
 """
+import re
 import struct
 import sys
 from pathlib import Path
@@ -52,6 +54,10 @@ UI_TEXTS = [  # (文本 ID, 备注, 中文, 英文)；预制体用 UITextIDBinde
     (51000009, "GM 离线棋盘：清空", "清空", "Clear"),
     (51000010, "GM 离线棋盘：确认清空", "确认清空", "Confirm clear"),
     (51000011, "在线棋盘：重试同步", "重试", "Retry"),
+    # 信息栏选中遮罩格的提示，中文取来源运行时使用的 Language 表（1900901–1900903）
+    (51000012, "信息栏：选中普通遮罩格", "下面藏着什么呢？", "What's hidden underneath?"),
+    (51000013, "信息栏：选中经营日遮罩格，{0} 为解锁的经营日", "经营到{0}天解锁此棋子", "Unlocks on business day {0}."),
+    (51000014, "信息栏：选中奖励遮罩格", "在周边进行合成以解锁此奖励", "Merge nearby to unlock this reward."),
 ]
 
 
@@ -161,7 +167,8 @@ def write_text(rows, name="棋子文本表.xlsx", sheet="棋子文本", note="�
     for line in range(1, 5):
         page.merge_cells(start_row=line, start_column=5, end_row=line, end_column=11)
     for text_id, note, chinese, english in rows:
-        page.append([None, text_id, None, note, chinese, english])
+        # ArgNum 是文本里 {0}、{1}… 占位符的个数，运行时按它核对传入的参数。
+        page.append([None, text_id, len(set(re.findall(r"\{\d+\}", chinese))) or None, note, chinese, english])
     book.save(OUT / name)
     return len(rows)
 
@@ -255,12 +262,13 @@ def main(source):
         reward = cell["Rewards"]
         if reward and reward[0] == 4:
             reward = []
+        reward_icon = icons[reward[1]] if reward else None
         if reward:
             kind = RESOURCES.get(reward[0])
             reward = f"{kind},0,{reward[2]}" if kind else f"棋子,{known(reward[0], '初始棋盘奖励')},{reward[2]}"
         board_rows.append([cell["ID"], *cell["PositionXY"], known(cell["Item_Id"], f"初始棋盘 {cell['ID']}"),
                            STATES[cell["Type"]], cell["Mask_UnlockLevel"] if cell["Type"] == DAY_MASK else 0,
-                           reward or None])
+                           reward or None, reward_icon])
 
     expand_rows = load("ItemBackpackExpandConfig", lambda r: [r.i32(), r.i32()])
 
@@ -311,6 +319,7 @@ def main(source):
             ("State", "MergeCellState", None, "初始状态"),
             ("UnlockDay", "int#range=[0,]", None, "经营日遮罩解开的经营日，其余状态填 0"),
             ("Rewards", "(list#sep=;),MergeReward", None, "奖励遮罩解开时的奖励：类型,棋子 ID,数量"),
+            ("RewardIcon", "string", "c", "奖励遮罩格显示的图标资源地址，没有奖励为空"),
         ], board_rows),
         "背包扩容表": write("背包扩容配置表.xlsx", "背包扩容配置表", [
             ("Slots", "int", None, "扩容后的格数"),

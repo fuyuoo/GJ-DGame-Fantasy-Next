@@ -49,10 +49,8 @@ namespace DGame.SharedGameplay
         public string StateId { get; }
         public string Version { get; }
         public int Seed { get; }
-        public long FirstLogicalTick { get; }
 
-        public MergeBoardRow(int id, int width, int height, string stateId, string version, int seed,
-            long firstLogicalTick)
+        public MergeBoardRow(int id, int width, int height, string stateId, string version, int seed)
         {
             Id = id;
             Width = width;
@@ -60,7 +58,6 @@ namespace DGame.SharedGameplay
             StateId = stateId;
             Version = version;
             Seed = seed;
-            FirstLogicalTick = firstLogicalTick;
         }
     }
 
@@ -309,8 +306,6 @@ namespace DGame.SharedGameplay
         public int Width { get; }
         public int Height { get; }
         public int Seed { get; }
-        public long FirstLogicalTick { get; }
-        public long MaxSequence => long.MaxValue - Math.Max(1L, FirstLogicalTick - 1);
         public MergeSettings Settings { get; }
         public IReadOnlyDictionary<int, MergePiece> Pieces { get; }
         public IReadOnlyDictionary<CellState, MergeCellStateRule> CellStates { get; }
@@ -320,7 +315,8 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<int> InitialCells { get; }
         /// <summary>扩容后的格数 → 钻石价。</summary>
         public IReadOnlyDictionary<int, int> BackpackExpandPrices { get; }
-        public MergeConfiguration Configuration { get; }
+        /// <summary>棋盘表版本加全部规则数据的指纹，三端一致才算同一份配置。</summary>
+        public string ConfigurationVersion { get; }
         public string PlayVersion { get; }
 
         /// <summary>表不存在时传 null。有缺项时抛出 <see cref="MergeRulesException"/>，不返回部分装配的配置。</summary>
@@ -372,7 +368,6 @@ namespace DGame.SharedGameplay
                 Require(board.Height > 0, BoardTable, row + nameof(board.Height));
                 Require(!string.IsNullOrWhiteSpace(board.StateId), BoardTable, row + nameof(board.StateId));
                 Require(!string.IsNullOrWhiteSpace(board.Version), BoardTable, row + nameof(board.Version));
-                Require(board.FirstLogicalTick > 0, BoardTable, row + nameof(board.FirstLogicalTick));
             }
 
             if (settings == null)
@@ -474,7 +469,6 @@ namespace DGame.SharedGameplay
             Width = board.Width;
             Height = board.Height;
             Seed = board.Seed;
-            FirstLogicalTick = board.FirstLogicalTick;
             Settings = settings;
 
             // 摘要与装配都按确定键排序，三端得到相同的配置版本。
@@ -505,7 +499,6 @@ namespace DGame.SharedGameplay
             writer.Write(board.StateId);
             writer.Write(board.Version);
             WriteAll(board.Width, board.Height, board.Seed);
-            writer.Write(board.FirstLogicalTick);
             WriteAll(settings.StaminaMax, settings.StaminaRecoverSeconds, settings.EmitterStaminaCost,
                 settings.InitialStamina, settings.InitialGold, settings.InitialDiamond, settings.BubbleExpirePieceId,
                 settings.SkipChargeMinPrice, settings.BackpackInitialSlots, settings.BackpackMaxSlots,
@@ -540,16 +533,8 @@ namespace DGame.SharedGameplay
 
             using var sha = SHA256.Create();
             string fingerprint = BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", string.Empty);
-            Configuration = new MergeConfiguration(board.Version + "-" + fingerprint,
-                orderedPieces.ToDictionary(piece => piece.Id, piece => piece.MergeResultId));
-            PlayVersion = CreateGame().PlayVersion;
-        }
-
-        public long LogicalTickForSequence(long sequence) => checked(sequence + (FirstLogicalTick - 1));
-
-        public MergeGame CreateGame()
-        {
-            return new MergeGame(Configuration, Width, Height, InitialCells, Seed);
+            ConfigurationVersion = board.Version + "-" + fingerprint;
+            PlayVersion = $"merge-{MergeGame.RuleVersion}-{ConfigurationVersion}-{MergeGame.CommandVersion}";
         }
     }
 }

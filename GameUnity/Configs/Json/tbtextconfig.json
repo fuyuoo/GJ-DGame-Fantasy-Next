@@ -2910,5 +2910,29 @@
       "重试",
       "Retry"
     ]
+  },
+  {
+    "ID": 51000012,
+    "ArgNum": 0,
+    "Content": [
+      "下面藏着什么呢？",
+      "What's hidden underneath?"
+    ]
+  },
+  {
+    "ID": 51000013,
+    "ArgNum": 1,
+    "Content": [
+      "经营到{0}天解锁此棋子",
+      "Unlocks on business day {0}."
+    ]
+  },
+  {
+    "ID": 51000014,
+    "ArgNum": 0,
+    "Content": [
+      "在周边进行合成以解锁此奖励",
+      "Merge nearby to unlock this reward."
+    ]
   }
 ]

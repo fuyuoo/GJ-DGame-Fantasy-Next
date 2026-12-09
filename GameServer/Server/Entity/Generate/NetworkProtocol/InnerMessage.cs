@@ -337,23 +337,14 @@ namespace Fantasy
             }
 
             ConfirmedSequence = default;
-            Width = default;
-            Height = default;
-            Seed = default;
-            Cells?.Clear();
+            State = default;
             Digest = default;
             ObjectPool<InnerMergeSnapshot>.Return(this);
         }
 
         public long ConfirmedSequence { get; set; }
 
-        public int Width { get; set; }
-
-        public int Height { get; set; }
-
-        public int Seed { get; set; }
-
-        public List<int> Cells { get; set; } = new();
+        public byte[] State { get; set; }
 
         public string Digest { get; set; }
     }
@@ -377,20 +368,23 @@ namespace Fantasy
                 return;
             }
 
-            LogicalTick = default;
+            Kind = default;
             Source = default;
             Target = default;
-            Item = default;
+            Piece = default;
+            Value = default;
             ObjectPool<InnerMergeEvent>.Return(this);
         }
 
-        public long LogicalTick { get; set; }
+        public int Kind { get; set; }
 
         public int Source { get; set; }
 
         public int Target { get; set; }
 
-        public int Item { get; set; }
+        public int Piece { get; set; }
+
+        public int Value { get; set; }
     }
 
 }

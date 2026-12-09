@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using DGame;
@@ -25,9 +26,10 @@ namespace GameLogic
     internal sealed class OnlineMergeBoardSession : IMergeBoardSession, IDisposable
     {
         private readonly GameClient m_client;
-        private readonly MergeRules m_sample = MergeBoardTables.Rules;
-        private string PlayVersion => m_sample.PlayVersion;
-        private readonly Queue<(long Sequence, MergeCommand Command)> m_pending = new();
+        private readonly MergeClock m_clock = new();
+        private string PlayVersion => Rules.PlayVersion;
+        // 待确认的原始指令：序号、提交时的逻辑时间和参数，重发时原样带上。
+        private readonly Queue<(long Sequence, long Time, MergeCommand Command)> m_pending = new();
         private MergeGame m_confirmed;
         private MergeGame m_prediction;
         private string m_branch;
@@ -45,6 +47,7 @@ namespace GameLogic
             GameEventHelper.AddEvent.GameClientEvent.OnGameConnectionClosed(OnConnectionClosed);
         }
 
+        public MergeRules Rules { get; } = MergeBoardTables.Rules;
         public EOnlineMergeStatus Status { get; private set; }
         public bool HasPending => m_pending.Count > 0;
         public int PendingCount => m_pending.Count;
@@ -52,10 +55,12 @@ namespace GameLogic
         public bool CanSubmit => !m_disposed && m_prediction != null && !m_discardPending &&
             (Status is EOnlineMergeStatus.Ready or EOnlineMergeStatus.Disconnected or EOnlineMergeStatus.Recovering
                 or EOnlineMergeStatus.RecoveryFailed or EOnlineMergeStatus.AwaitingCommandRetry) &&
-            m_confirmedSequence < m_sample.MaxSequence - m_pending.Count;
+            m_confirmedSequence < MergeGame.MaxSequence - m_pending.Count;
         public bool CanRetry => Status is EOnlineMergeStatus.OpenFailed or EOnlineMergeStatus.RecoveryFailed
             or EOnlineMergeStatus.AwaitingCommandRetry;
-        public IMergeBoardQuery Board => m_prediction?.Board;
+        public IMergeQuery State => m_prediction?.State;
+
+        public IMergeQuery Project() => m_prediction?.Project(m_clock.Now);
 
         public void Open()
         {
@@ -102,11 +107,15 @@ namespace GameLogic
                 return false;
 
             long sequence = m_confirmedSequence + m_pending.Count + 1;
-            rejection = m_prediction.Submit(command, m_sample.LogicalTickForSequence(sequence));
-            if (rejection == MergeRejection.None)
+            long time = m_clock.Now;
+            var outcome = m_prediction.Submit(command, sequence, time);
+            rejection = outcome.Rejection;
+            if (outcome.Accepted)
             {
-                m_pending.Enqueue((sequence, command));
-                GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
+                m_pending.Enqueue((sequence, time, command));
+                var events = GameEvent.Get<IMergeBoardEvent>();
+                events.OnMergeBoardCommitted(this, new MergeCommitted(command, outcome.Events, m_prediction.State));
+                events.OnMergeBoardChanged(this);
             }
             SendPending().Coroutine();
             return true;
@@ -123,20 +132,20 @@ namespace GameLogic
                 while (!m_disposed && m_client.IsStatusEnter && Status == EOnlineMergeStatus.Ready && HasPending)
                 {
                     string branch = m_branch;
-                    var batch = m_pending.Take(m_prediction.Board.Cells.Count).ToArray();
+                    var batch = m_pending.Take(Rules.Width * Rules.Height).ToArray();
                     long sequence = batch[^1].Sequence;
                     using var request = C2G_MergeCommandRequest.Create(autoReturn: false);
                     request.PlayVersion = PlayVersion;
                     request.Branch = branch;
-                    foreach (var (number, command) in batch)
+                    foreach (var (number, time, command) in batch)
                     {
                         var item = CSMergeOperation.Create();
                         item.Sequence = number;
-                        item.LogicalTime = m_sample.LogicalTickForSequence(number);
+                        item.LogicalTime = time;
                         item.Kind = MergeCommandKind.Drag;
                         item.Drag = CSMergeDrag.Create();
-                        item.Drag.Source = command.Source;
-                        item.Drag.Target = command.Target;
+                        item.Drag.Source = command.A;
+                        item.Drag.Target = command.B;
                         request.Commands.Add(item);
                     }
                     var (result, timedOut) = await m_client.CallWithDeadlineAsync(request,
@@ -184,12 +193,13 @@ namespace GameLogic
                         return;
                     }
 
-                    var confirmed = Copy(m_confirmed);
+                    // 服务端因逻辑时间倒退或超前拒绝时，这里的重放结果对不上，同样按数据不一致恢复快照。
+                    var confirmed = m_confirmed.Clone();
                     bool matches = true;
                     for (int index = 0; index < batch.Length; index++)
                     {
-                        var (number, command) = batch[index];
-                        var rejection = confirmed.Submit(command, m_sample.LogicalTickForSequence(number));
+                        var (number, time, command) = batch[index];
+                        var rejection = confirmed.Submit(command, number, time).Rejection;
                         matches &= response.Rejections[index] == (int)rejection;
                     }
                     if (!matches || response.Snapshot.Digest != confirmed.ComputeStateDigest(sequence))
@@ -272,13 +282,16 @@ namespace GameLogic
                     m_pending.Dequeue();
             }
 
-            var prediction = Copy(confirmed);
+            var prediction = confirmed.Clone();
+            long latest = confirmed.State.LogicalTime;
             foreach (var pending in m_pending)
-                prediction.Submit(pending.Command, m_sample.LogicalTickForSequence(pending.Sequence));
+            {
+                prediction.Submit(pending.Command, pending.Sequence, pending.Time);
+                latest = pending.Time;
+            }
 
-            prediction.ItemMerged += OnItemMerged;
-            if (m_prediction != null)
-                m_prediction.ItemMerged -= OnItemMerged;
+            // 每次打开玩法都用服务器时间重新对时，之后的指令时间从这里按本机单调时钟前进。
+            m_clock.Anchor(response.ServerTime, latest);
             m_confirmed = confirmed;
             m_prediction = prediction;
             m_confirmedSequence = sequence;
@@ -300,17 +313,18 @@ namespace GameLogic
         {
             game = null;
             var snapshot = response.Snapshot;
-            if (response.PlayVersion != PlayVersion || snapshot?.Cells == null ||
-                snapshot.ConfirmedSequence < m_confirmedSequence || snapshot.ConfirmedSequence > m_sample.MaxSequence ||
-                snapshot.Width <= 0 || snapshot.Height <= 0 ||
-                (long)snapshot.Width * snapshot.Height != snapshot.Cells.Count)
+            if (response.PlayVersion != PlayVersion || snapshot?.State == null ||
+                snapshot.ConfirmedSequence < m_confirmedSequence || snapshot.ConfirmedSequence > MergeGame.MaxSequence)
                 return false;
 
-            var cells = snapshot.Cells.ToArray();
-            if (cells.Any(cell => cell != 0 && !m_sample.Configuration.IsPiece(cell)))
+            try
+            {
+                game = MergeGame.Restore(Rules, snapshot.State);
+            }
+            catch (InvalidDataException)
+            {
                 return false;
-
-            game = new MergeGame(m_sample.Configuration, snapshot.Width, snapshot.Height, cells, snapshot.Seed);
+            }
             return game.ComputeStateDigest(snapshot.ConfirmedSequence) == snapshot.Digest;
         }
 
@@ -319,20 +333,17 @@ namespace GameLogic
             if (m_confirmed == null || sequence > m_confirmedSequence + m_pending.Count)
                 return false;
 
-            var replay = Copy(m_confirmed);
+            var replay = m_confirmed.Clone();
             foreach (var pending in m_pending)
             {
                 if (pending.Sequence > sequence)
                     break;
 
-                replay.Submit(pending.Command, m_sample.LogicalTickForSequence(pending.Sequence));
+                replay.Submit(pending.Command, pending.Sequence, pending.Time);
             }
 
             return replay.ComputeStateDigest(sequence) == digest;
         }
-
-        private MergeGame Copy(MergeGame game)
-            => new MergeGame(m_sample.Configuration, game.Board.Width, game.Board.Height, game.Board.Cells, game.Seed);
 
         private void SetStatus(EOnlineMergeStatus status)
         {
@@ -371,16 +382,11 @@ namespace GameLogic
             }
         }
 
-        private void OnItemMerged(MergeCompleted change) =>
-            GameEvent.Get<IMergeBoardEvent>().OnMergeBoardItemMerged(this, change);
-
         public void Dispose()
         {
             m_disposed = true;
             m_pending.Clear();
             GameEventHelper.RemoveEvent.GameClientEvent.OnGameConnectionClosed(OnConnectionClosed);
-            if (m_prediction != null)
-                m_prediction.ItemMerged -= OnItemMerged;
         }
     }
 }

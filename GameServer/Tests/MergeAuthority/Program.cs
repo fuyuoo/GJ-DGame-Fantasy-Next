@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DGame.SharedGameplay;
@@ -6,23 +7,24 @@ using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
 
-if (args.Length != 4 || args[3] is not ("exercise" or "reload"))
-    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 报告> <exercise|reload>");
-bool exercise = args[3] == "exercise";
+if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
+    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
+bool exercise = args[4] == "exercise";
+string headlessPath = args[2];
+string reportPath = args[3];
 var json = new JsonSerializerOptions
 {
     PropertyNameCaseInsensitive = true,
     Converters = { new JsonStringEnumConverter() }
 };
-var replay = JsonSerializer.Deserialize<Replay>(File.ReadAllText(args[2]), json)
+Replay ReadReport() => JsonSerializer.Deserialize<Replay>(File.ReadAllText(reportPath), json)
     ?? throw new InvalidOperationException("Headless 报告为空");
 var userName = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_USER")
     ?? throw new InvalidOperationException("缺少隔离测试账号");
 var password = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_PASSWORD")
     ?? throw new InvalidOperationException("缺少隔离测试密码");
-var version = replay.Version.PlayVersion;
-var configuration = new MergeConfiguration(replay.Version.ConfigurationVersion, replay.MergeResults);
-Require(replay.FirstDifference == null, "Headless 固定用例报告无差异");
+// 版本取自 Headless 基线：它和服务端读同一份 bin 产物。
+var version = Headless([]).Version.PlayVersion;
 
 Client.Run(async () =>
 {
@@ -52,12 +54,12 @@ Client.Run(async () =>
     var account = (A2C_LoginResponse)loginResponse!;
     await LoginGate(gate, account);
 
-    var finalBoard = replay.Steps[2].Board;
     if (!exercise)
     {
+        var saved = ReadReport();
         using var reloaded = await Open(gate, version);
-        Require(reloaded.Status == MergePlayStatus.Success &&
-            BoardMatches(reloaded.Snapshot, replay.Input, finalBoard, 3), "重启 Fantasy 后从 MongoDB 恢复棋盘、摘要和确认序号 3");
+        Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[3].State, 5),
+            "重启 Fantasy 后从 MongoDB 恢复完整状态、摘要和确认序号 5");
         return;
     }
 
@@ -65,21 +67,35 @@ Client.Run(async () =>
         Require(wrong.Status == MergePlayStatus.VersionMismatch && wrong.PlayVersion == version &&
             wrong.Snapshot == null && string.IsNullOrEmpty(wrong.Branch), "错误版本得到更新提示信息");
 
-    var first = replay.Input.Operations[0];
-    var second = replay.Input.Operations[1];
-    var next = replay.Input.Operations[2];
-    using (var command = await Submit(gate, "merge-old", "", 1, first))
+    var probe = new Operation(1, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 0, 1);
+    using (var command = await Submit(gate, "merge-old", "", 1, probe))
         Require(command.Status == MergePlayStatus.VersionMismatch && command.PlayVersion == version &&
             command.Snapshot == null, "错误版本的首条指令被拦截");
 
-    using (var command = await Submit(gate, version, "", 1, first))
+    using (var command = await Submit(gate, version, "", 1, probe))
         Require(command.Status == MergePlayStatus.BranchClosed && command.Snapshot == null, "匹配版本仍需完成握手");
 
     using var opened = await Open(gate, version);
     Require(opened.Status == MergePlayStatus.Success && opened.PlayVersion == version &&
-        !string.IsNullOrEmpty(opened.Branch) && BoardMatches(opened.Snapshot, replay.Input, replay.Input.InitialBoard, 0),
-        "匹配版本开局并取得权威初始棋盘与摘要");
+        !string.IsNullOrEmpty(opened.Branch) && opened.Snapshot is { ConfirmedSequence: 0, State.Length: > 0 },
+        "匹配版本开局并取得权威初始状态");
     Require(Math.Abs(opened.ServerTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) <= 60, "开局响应下发服务器当前 Unix 秒");
+
+    // Headless 从服务器下发的开局存档执行同一预设场景，之后每条确认都和它逐字节比较。
+    string openingPath = Path.ChangeExtension(reportPath, ".opening.txt");
+    File.WriteAllText(openingPath, Convert.ToBase64String(opened.Snapshot.State));
+    var replay = Headless(["--from-state", openingPath]);
+    File.WriteAllText(reportPath, JsonSerializer.Serialize(replay, json));
+    Require(replay.FirstDifference == null && replay.Version.PlayVersion == version, "Headless 用服务器开局存档跑通预设场景");
+    Require(StateMatches(opened.Snapshot, replay.Initial, 0), "开局快照的状态和摘要与 Headless 一致");
+    Require(replay.Initial.LogicalTime == opened.ServerTime && replay.Initial.Stamina > 0,
+        "开局逻辑时间是服务器时间，资源按配置初始化");
+    var first = replay.Input.Operations[0];
+    var second = replay.Input.Operations[1];
+    var next = replay.Input.Operations[2];
+    var regressed = replay.Input.Operations[3];
+    Require(replay.Steps[0].Events.Any(item => item.Kind == MergeEventKind.CellStateChanged),
+        "预设场景的第一次合成解开了相邻遮罩");
     string branch = opened.Branch;
     using (var retried = await Open(gate, version))
         Require(retried.Status == MergePlayStatus.Success && retried.Branch == branch, "重复握手保留当前分支");
@@ -93,7 +109,7 @@ Client.Run(async () =>
     undo.Branch = branch;
     var undoCommand = CSMergeOperation.Create();
     undoCommand.Sequence = 1;
-    undoCommand.LogicalTime = first.LogicalTick;
+    undoCommand.LogicalTime = first.LogicalTime;
     undoCommand.Kind = MergeCommandKind.Undo;
     undo.Commands.Add(undoCommand);
     using (var unsupported = await CallCommand(gate, undo))
@@ -105,10 +121,10 @@ Client.Run(async () =>
     {
     }
     using (var confirmed = await Submit(gate, version, branch, 1, first))
-        Require(ConfirmationMatches(confirmed, replay, 1), "同序号重发取得 Headless 第一条确认及唯一合成事件");
+        Require(ConfirmationMatches(confirmed, replay, 1), "同序号重发取得 Headless 第一条确认，合成与解遮罩事件各一份");
 
     using (var confirmed = await Submit(gate, version, branch, 2, second))
-        Require(ConfirmationMatches(confirmed, replay, 2), "补齐后第二条指令拒绝，棋盘和零事件与 Headless 一致");
+        Require(ConfirmationMatches(confirmed, replay, 2), "补齐后第二条指令拒绝，状态和零事件与 Headless 一致");
 
     using (var late = await Submit(gate, version, branch, 1, next))
         Require(ConfirmationMatches(late, replay, 1), "迟到重发返回原确认，其他操作参数无法改写该序号");
@@ -116,16 +132,17 @@ Client.Run(async () =>
     using (var batch = await SubmitBatch(gate, version, branch, first, second))
         Require(batch.Status == MergePlayStatus.Success && batch.Sequence == 2 && batch.ExpectedSequence == 3 &&
             batch.Rejections.SequenceEqual(replay.Steps.Take(2).Select(step => (int)step.Rejection)) &&
-            batch.Events.Count == 1 && Matches(batch.Events[0], replay.Steps[0].Events[0]) &&
-            BoardMatches(batch.Snapshot, replay.Input, replay.Steps[1].Board, 2),
-            "重发整批返回每条原确认、唯一事件和最终快照");
+            batch.Events.Count == replay.Steps[0].Events.Length &&
+            batch.Events.Zip(replay.Steps[0].Events).All(pair => Matches(pair.First, pair.Second)) &&
+            StateMatches(batch.Snapshot, replay.Steps[1].State, 2),
+            "重复批次只结算一次：返回每条原确认、同一份事件，状态与首次确认相同");
 
     using var firstRecovery = await Open(gate, version, branch);
     Require(firstRecovery.Status == MergePlayStatus.Success && firstRecovery.Branch != branch &&
-        BoardMatches(firstRecovery.Snapshot, replay.Input, replay.Steps[1].Board, 2), "恢复换支并下载已确认的完整快照");
+        StateMatches(firstRecovery.Snapshot, replay.Steps[1].State, 2), "恢复换支并下载已确认的完整快照");
     using var secondRecovery = await Open(gate, version, branch);
     Require(secondRecovery.Status == MergePlayStatus.Success && secondRecovery.Branch == firstRecovery.Branch &&
-        BoardMatches(secondRecovery.Snapshot, replay.Input, replay.Steps[1].Board, 2), "丢弃恢复回包后可用同一旧分支重新下载");
+        StateMatches(secondRecovery.Snapshot, replay.Steps[1].State, 2), "丢弃恢复回包后可用同一旧分支重新下载");
 
     using (var late = await Submit(gate, version, branch, 3, next))
         Require(late.Status == MergePlayStatus.BranchClosed, "旧分支迟到指令无法改写存档");
@@ -143,8 +160,43 @@ Client.Run(async () =>
         Require(stolenBranch.Status == MergePlayStatus.BranchClosed, "新认证会话无法沿用原会话的分支");
     using var resumed = await Open(reconnected, version, branch);
     Require(resumed.Status == MergePlayStatus.Success && resumed.Branch != secondRecovery.Branch &&
-        BoardMatches(resumed.Snapshot, replay.Input, finalBoard, 3), "重连后仍可重试快照下载并取得已存进度");
+        StateMatches(resumed.Snapshot, replay.Steps[2].State, 3), "重连后仍可重试快照下载并取得已存进度");
+
+    // 逻辑时间超前：晚于服务器收到时间加容差。照常确认序号，状态不变，客户端据此走快照恢复。
+    var ahead = next with { Sequence = 4, LogicalTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600 };
+    using (var rejected = await Submit(reconnected, version, resumed.Branch, 4, ahead))
+        Require(rejected.Status == MergePlayStatus.Success && rejected.Sequence == 4 &&
+            rejected.Rejection == (int)MergeRejection.LogicalTimeAhead && rejected.Events.Count == 0 &&
+            rejected.Snapshot is { ConfirmedSequence: 4 } &&
+            Convert.ToBase64String(rejected.Snapshot.State) == replay.Steps[2].State.Saved,
+            "逻辑时间超前的指令被拒绝并确认序号，状态不变");
+
+    // 逻辑时间倒退：早于上一条已生效指令，由共享规则拒绝，结果与 Headless 第 4 步一致。
+    using (var rejected = await Submit(reconnected, version, resumed.Branch, 5, regressed))
+        Require(replay.Steps[3].Rejection == MergeRejection.LogicalTimeRegressed &&
+            ConfirmationMatches(rejected, replay, 5, 3), "逻辑时间倒退的指令被拒绝并确认序号，状态和摘要与 Headless 一致");
+
+    using var corrected = await Open(reconnected, version, resumed.Branch);
+    Require(corrected.Status == MergePlayStatus.Success && corrected.Branch != resumed.Branch &&
+        StateMatches(corrected.Snapshot, replay.Steps[3].State, 5) &&
+        Convert.ToBase64String(corrected.Snapshot.State) == replay.Steps[2].State.Saved,
+        "时间被拒后按快照恢复：换支并下发未受影响的权威状态");
 });
+
+// 运行 Headless，返回它写到标准输出的报告；摘要在标准错误流，直接透传。
+Replay Headless(string[] arguments)
+{
+    var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, UseShellExecute = false };
+    start.ArgumentList.Add(headlessPath);
+    foreach (string argument in arguments)
+        start.ArgumentList.Add(argument);
+    using var process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 Headless");
+    string output = process.StandardOutput.ReadToEnd();
+    process.WaitForExit();
+    if (process.ExitCode != 0)
+        throw new InvalidOperationException($"Headless 退出码 {process.ExitCode}");
+    return JsonSerializer.Deserialize<Replay>(output, json) ?? throw new InvalidOperationException("Headless 报告为空");
+}
 
 static async FTask LoginGate(Session gate, A2C_LoginResponse account)
 {
@@ -182,7 +234,7 @@ static CSMergeOperation Drag(long sequence, Operation operation)
 {
     var command = CSMergeOperation.Create();
     command.Sequence = sequence;
-    command.LogicalTime = operation.LogicalTick;
+    command.LogicalTime = operation.LogicalTime;
     command.Kind = MergeCommandKind.Drag;
     command.Drag = CSMergeDrag.Create();
     command.Drag.Source = operation.Source;
@@ -212,31 +264,26 @@ static async FTask<G2C_MergeCommandResponse> CallCommand(Session gate, C2G_Merge
     throw new InvalidOperationException($"指令 RPC 返回 {code}");
 }
 
-bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, int sequence)
+// step 为 Headless 报告里对应的步骤下标；序号 5 对应第 4 步（序号 4 留给时间超前用例）。
+bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, int sequence, int? stepIndex = null)
 {
-    var step = replay.Steps[sequence - 1];
+    var step = replay.Steps[stepIndex ?? sequence - 1];
     return confirmation.ErrorCode == 0 && confirmation.Status == MergePlayStatus.Success &&
         confirmation.PlayVersion == replay.Version.PlayVersion && confirmation.Sequence == sequence &&
         confirmation.ExpectedSequence == sequence + 1 && confirmation.Rejection == (int)step.Rejection &&
         confirmation.Events.Count == step.Events.Length &&
         confirmation.Events.Zip(step.Events).All(pair => Matches(pair.First, pair.Second)) &&
-        BoardMatches(confirmation.Snapshot, replay.Input, step.Board, sequence);
+        StateMatches(confirmation.Snapshot, step.State, sequence);
 }
 
-bool BoardMatches(CSMergeSnapshot? snapshot, ReplayInput input, int[] cells, long sequence)
-{
-    if (snapshot == null || snapshot.Width != input.Width || snapshot.Height != input.Height ||
-        snapshot.Seed != input.Seed || snapshot.ConfirmedSequence != sequence ||
-        !snapshot.Cells.SequenceEqual(cells))
-        return false;
-
-    var game = new MergeGame(configuration, input.Width, input.Height, cells, input.Seed);
-    return snapshot.Digest == game.ComputeStateDigest(sequence);
-}
+// 完整玩法状态逐字节相同，摘要与 Headless 在同一确认序号上算出的一致。
+static bool StateMatches(CSMergeSnapshot? snapshot, ReplayState expected, long sequence)
+    => snapshot != null && snapshot.ConfirmedSequence == sequence && snapshot.State != null &&
+        Convert.ToBase64String(snapshot.State) == expected.Saved && snapshot.Digest == expected.Digest;
 
 static bool Matches(CSMergeEvent actual, ReplayEvent expected)
-    => actual.LogicalTick == expected.LogicalTick && actual.Source == expected.Source &&
-        actual.Target == expected.Target && actual.Item == expected.Item;
+    => actual.Kind == (int)expected.Kind && actual.Source == expected.Source && actual.Target == expected.Target &&
+        actual.Piece == expected.Piece && actual.Value == expected.Value;
 
 static void Require(bool condition, string check)
 {
@@ -245,13 +292,14 @@ static void Require(bool condition, string check)
     Console.WriteLine($"PASS {check}");
 }
 
-sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayStep[] Steps, Dictionary<int, int> MergeResults,
+sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
     string? FirstDifference);
-sealed record ReplayVersion(string PlayVersion, string ConfigurationVersion);
-sealed record ReplayInput(int Width, int Height, int Seed, int[] InitialBoard, Operation[] Operations);
-sealed record ReplayStep(MergeRejection Rejection, int[] Board, ReplayEvent[] Events);
-sealed record ReplayEvent(long LogicalTick, int Source, int Target, int Item);
-readonly record struct Operation(long LogicalTick, int Source, int Target);
+sealed record ReplayVersion(string PlayVersion);
+sealed record ReplayInput(Operation[] Operations);
+sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
+sealed record ReplayState(long LogicalTime, int Stamina, string Saved, string Digest);
+sealed record ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
+readonly record struct Operation(long Sequence, long LogicalTime, int Source, int Target);
 
 [Message]
 public sealed class RepeatLoginHandler : Message<G2C_RepeatLogin>

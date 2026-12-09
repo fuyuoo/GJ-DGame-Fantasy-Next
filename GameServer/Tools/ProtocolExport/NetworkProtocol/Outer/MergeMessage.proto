@@ -101,17 +101,16 @@ message CSMergeClaimReward
 message CSMergeSnapshot
 {
     long ConfirmedSequence = 1;
-    int Width = 2;
-    int Height = 3;
-    int Seed = 4;
-    repeated int Cells = 5; /// 每格的棋子 ID，0 为没有棋子
-    string Digest = 6;
+    bytes State = 2; /// 完整玩法状态，共享规则 MergeGame.SaveState 的字节，用 MergeGame.Restore 读取
+    string Digest = 3;
 }
 
+/// 共享规则 MergeEvent，字段含义见 MergeEventKind
 message CSMergeEvent
 {
-    long LogicalTick = 1;
+    int Kind = 1;
     int Source = 2;
     int Target = 3;
-    int Item = 4; /// 合成得到的棋子 ID
+    int Piece = 4;
+    int Value = 5;
 }

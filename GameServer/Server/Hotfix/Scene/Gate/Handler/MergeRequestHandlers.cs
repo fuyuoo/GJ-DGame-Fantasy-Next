@@ -78,10 +78,11 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
         foreach (var innerEvent in result.Events)
         {
             var item = CSMergeEvent.Create();
-            item.LogicalTick = innerEvent.LogicalTick;
+            item.Kind = innerEvent.Kind;
             item.Source = innerEvent.Source;
             item.Target = innerEvent.Target;
-            item.Item = innerEvent.Item;
+            item.Piece = innerEvent.Piece;
+            item.Value = innerEvent.Value;
             response.Events.Add(item);
         }
     }
@@ -137,10 +138,7 @@ internal static class MergeGate
     {
         var snapshot = CSMergeSnapshot.Create();
         snapshot.ConfirmedSequence = source.ConfirmedSequence;
-        snapshot.Width = source.Width;
-        snapshot.Height = source.Height;
-        snapshot.Seed = source.Seed;
-        snapshot.Cells.AddRange(source.Cells);
+        snapshot.State = source.State;
         snapshot.Digest = source.Digest;
         return snapshot;
     }

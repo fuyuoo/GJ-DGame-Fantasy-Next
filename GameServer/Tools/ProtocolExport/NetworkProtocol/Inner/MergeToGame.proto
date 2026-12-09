@@ -60,17 +60,15 @@ message InnerMergeClaimReward
 message InnerMergeSnapshot
 {
     long ConfirmedSequence = 1;
-    int Width = 2;
-    int Height = 3;
-    int Seed = 4;
-    repeated int Cells = 5;
-    string Digest = 6;
+    bytes State = 2;
+    string Digest = 3;
 }
 
 message InnerMergeEvent
 {
-    long LogicalTick = 1;
+    int Kind = 1;
     int Source = 2;
     int Target = 3;
-    int Item = 4;
+    int Piece = 4;
+    int Value = 5;
 }

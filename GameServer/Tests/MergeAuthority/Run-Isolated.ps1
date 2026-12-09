@@ -24,9 +24,10 @@ foreach ($project in $projects) {
     dotnet build $project --nologo -clp:ErrorsOnly
     if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
 }
+# 验收程序开局后把服务器下发的开局存档交给 Headless，生成的报告写到这里，两个阶段共用。
 $replay = Join-Path $runDir 'headless.json'
 if (!$Exercise) {
-    dotnet $headlessPath > $replay
+    dotnet $headlessPath > (Join-Path $runDir 'headless-baseline.json')
     if ($LASTEXITCODE -ne 0) { throw 'Headless 基线验证失败' }
 }
 
@@ -137,7 +138,7 @@ try {
             if ($Exercise) {
                 & $Exercise $authPort $gatePort
             } else {
-                & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $replay $phase |
+                & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $headlessPath $replay $phase |
                     Tee-Object -FilePath (Join-Path $runDir "client-$phase.log")
                 if ($LASTEXITCODE -ne 0) { throw "KCP 验收失败 ($LASTEXITCODE)" }
             }
