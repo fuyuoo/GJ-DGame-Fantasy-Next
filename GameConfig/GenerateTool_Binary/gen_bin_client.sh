@@ -1,9 +1,14 @@
 #!/bin/bash
 
-cd "$(dirname "$0")"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "${SCRIPT_DIR}"
 echo "当前目录: $(pwd)"
 
-source ./path_define.sh
+if [ ! -f "${SCRIPT_DIR}/path_define.sh" ]; then
+    echo "找不到路径定义: ${SCRIPT_DIR}/path_define.sh" >&2
+    exit 1
+fi
+source "${SCRIPT_DIR}/path_define.sh"
 
 cp -R "${CONF_ROOT}/CustomTemplate/Client/Bin/ConfigSystem.cs" \
    "${WORKSPACE}/GameUnity/Assets/Scripts/HotFix/GameProto/ConfigSystem.cs"
@@ -21,7 +26,8 @@ dotnet "${LUBAN_DLL}" \
     --conf "${CONF_ROOT}/luban.conf" \
     --customTemplateDir "${CONF_ROOT}/CustomTemplate/Client/CustomTemplate_Client" \
     -x tableImporter.name=default \
-    -x code.lineEnding=crlf \
+    -x code.lineEnding=lf \
+    -x data.lineEnding=lf \
     -x outputCodeDir="${CLIENT_CODE_OUTPATH}" \
     -x bin.outputDataDir="${CLIENT_BIN_DATA_OUTPATH}" \
     -x json.outputDataDir="${CLIENT_JSON_DATA_OUTPATH}" \
@@ -29,5 +35,9 @@ dotnet "${LUBAN_DLL}" \
     -x outputSaver.json.cleanUpOutputDir=1 \
     -x outputSaver.cs-bin.cleanUpOutputDir=1
 
+GEN_EXIT_CODE=$?
+
 # 后置：清理本次生成的临时拆分文件，保持 Datas 干净
 # python "${CONF_ROOT}/Tools/split_sheets.py" --datas "${CONF_ROOT}/Datas" --clean
+
+exit ${GEN_EXIT_CODE}

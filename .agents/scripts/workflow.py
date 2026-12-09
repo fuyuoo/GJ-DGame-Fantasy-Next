@@ -7,8 +7,12 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, domains, luban
+from workflow_lib import checks, luban
 from workflow_lib.core import Context, Run, WorkflowError, approve, project_lock, read_json, redact
+
+
+LUBAN_NEXT_STEP = ("在 Unity Editor 依次执行 test_status → script_recompile（含资源刷新）→ script_recompile_status，"
+                   "再运行 python .agents/scripts/workflow.py verify --profile code")
 
 
 def parser():
@@ -23,11 +27,15 @@ def parser():
     approval.add_argument("--by", required=True)
     approval.add_argument("--reason", required=True)
     approval.add_argument("--high-risk", action="store_true")
-    luban = commands.add_parser("luban", help="Validate or explicitly authorize the existing DGame client export.")
-    sub = luban.add_subparsers(dest="action", required=True)
-    sub.add_parser("validate", help="Validate registered tables without writing production outputs.")
-    sub.add_parser("test", help="Run standard and LazyLoad exporters in isolation.")
-    preview = sub.add_parser("preview", help="Preview a production export and create an approval-bound plan.")
+    luban_parser = commands.add_parser("luban", help="Validate or explicitly authorize the DGame client and server export.")
+    sub = luban_parser.add_subparsers(dest="action", required=True)
+    target = argparse.ArgumentParser(add_help=False)
+    target.add_argument("--target", choices=luban.TARGETS, default="all",
+                        help="Export target: all (client then server), client or server.")
+    sub.add_parser("validate", parents=[target], help="Validate registered tables without writing production outputs.")
+    sub.add_parser("test", parents=[target], help="Run standard and LazyLoad exporters in isolation.")
+    preview = sub.add_parser("preview", parents=[target],
+                             help="Preview a production export and create an approval-bound plan.")
     preview.add_argument("--mode", choices=("lazyload", "standard"), default="lazyload")
     apply = sub.add_parser("apply", help="Apply an approved production export plan.")
     apply.add_argument("--plan", type=Path, required=True)
@@ -46,17 +54,17 @@ def dispatch(run, args):
     elif args.command == "luban":
         with project_lock(run.context):
             if args.action == "validate":
-                run.step("luban-validation", lambda: domains.luban_validate(run))
+                run.step("luban-validation", lambda: luban.validate(run, target=args.target))
             elif args.action == "test":
-                run.step("luban-regression", lambda: luban.isolated_export(run))
+                run.step("luban-regression", lambda: luban.isolated_export(run, args.target))
             elif args.action == "preview":
-                run.step("luban-preview", lambda: domains.luban_preview(run, args.mode))
+                run.step("luban-preview", lambda: luban.preview(run, args.mode, args.target))
             else:
                 plan = read_json(args.plan)
-                export = run.step("luban-export", lambda: domains.luban_apply(run, plan, args.approval))
+                export = run.step("luban-export", lambda: luban.apply(run, plan, args.approval))
                 if export["status"] == "passed":
-                    # Unity 编译与测试由 Agent 直接用 Unity CLI / MCP 完成，见 unity-cli 技能。
-                    run.step("solution-build", lambda: checks.build(run))
+                    # Workflow 不驱动 Editor；编译与测试由 Agent 用 unity-cli 完成。
+                    run.data["next"] = LUBAN_NEXT_STEP
 
 
 def main(argv=None):
@@ -84,6 +92,8 @@ def main(argv=None):
         print(f"  {step['name']}: {step['status']}")
         if step.get("message"):
             print("    " + step["message"])
+    if run.data.get("next"):
+        print(f"下一步：{run.data['next']}")
     return code
 
 

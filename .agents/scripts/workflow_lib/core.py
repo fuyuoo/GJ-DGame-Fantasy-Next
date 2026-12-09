@@ -9,7 +9,6 @@ import locale
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import time
 import uuid
@@ -151,11 +150,10 @@ class Run:
         try:
             child_env = dict(os.environ if env is None else env)
             child_env["PYTHONUTF8"] = "1"
-            # 这个变量让 cmd 不在当前目录找可执行文件，导表脚本会因此失败。
-            for key in [key for key in child_env if key.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"]:
-                del child_env[key]
+            # 子进程不读父进程输入：xcopy、pause 等交互提示立即结束，而不是卡到超时。
             completed = subprocess.run(
-                args, cwd=cwd, env=child_env, capture_output=True, timeout=timeout, shell=False,
+                args, cwd=cwd, env=child_env, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                shell=False,
             )
             completed.stdout = decode_output(completed.stdout)
             completed.stderr = decode_output(completed.stderr)
@@ -206,6 +204,8 @@ def render_report(path, data=None):
     status = aggregate(data["steps"]) if data.get("finishedAt") else "blocked"
     lines = [f"# Workflow {data['runId']}", "", f"- Status: {status}",
              f"- Project: `{data['project']}`", f"- Command: `{data['command']}`", ""]
+    if data.get("next"):
+        lines[-1:-1] = [f"- Next: {data['next']}"]
     for step in data["steps"]:
         lines.append(f"## {step['name']}: {step['status']}")
         lines.append(step.get("message", json.dumps(step.get("result", ""), ensure_ascii=False)))
@@ -245,45 +245,43 @@ def project_lock(context):
         path.unlink(missing_ok=True)
 
 
-def workspace_fingerprint(context):
-    if not shutil.which("git"):
-        blocked("Git is required to bind approval to the current worktree.")
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=context.repo, capture_output=True)
-    files = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-        cwd=context.repo, capture_output=True,
-    )
-    if head.returncode or files.returncode:
-        blocked("Cannot fingerprint repository; approval requires an initialized Git worktree.")
-    hashes = {}
-    for item in sorted(set(files.stdout.split(b"\0"))):
-        if not item:
-            continue
-        name = os.fsdecode(item)
-        path = context.repo / name
-        # Git-tracked files plus non-ignored inputs; never follow symlinks out of the repository.
-        if path.is_symlink():
-            hashes[name] = "link:" + os.readlink(path)
-        elif path.is_file():
-            hashes[name] = file_hash(path)
-        else:
-            hashes[name] = "missing"
-    return digest({"head": head.stdout.decode().strip(), "files": hashes})
+PLAN_SCHEMA = 2
+FINGERPRINT_SKIPPED_DIRS = ("__pycache__", ".luban_cache", ".luban-cache")
 
 
-def make_plan(run, kind, command, parameters, high_risk=False, inputs=(), preview=None):
+def fingerprint(repo, scope):
+    """Per-file hashes under repository-relative paths; caches, Unity .meta sidecars and Office ~$ lock files excluded."""
+    repo = Path(repo).resolve()
+    files = {}
+    for name in scope:
+        root = within(repo / name, repo)
+        for path in [root] if root.is_file() else root.rglob("*"):
+            relative = path.relative_to(repo)
+            if (path.is_file() and path.suffix != ".meta" and not path.name.startswith("~$")
+                    and not any(part in FINGERPRINT_SKIPPED_DIRS for part in relative.parts)):
+                files[relative.as_posix()] = file_hash(path)
+    return files
+
+
+def fingerprint_changes(expected, actual, limit=10):
+    """Sorted '<类型> <路径>' lines, at most `limit`, plus a remainder note."""
+    changes = sorted(
+        [(path, "新增") for path in actual.keys() - expected.keys()]
+        + [(path, "删除") for path in expected.keys() - actual.keys()]
+        + [(path, "修改") for path in expected.keys() & actual.keys() if expected[path] != actual[path]])
+    lines = [f"  {kind} {path}" for path, kind in changes[:limit]]
+    if len(changes) > limit:
+        lines.append(f"  还有 {len(changes) - limit} 条未列出")
+    return lines
+
+
+def make_plan(run, kind, command, parameters, scope, high_risk=False, preview=None):
     context = run.context
-    bound_inputs = {}
-    for filename in inputs:
-        path = Path(filename).resolve()
-        if not path.is_file():
-            blocked(f"Approval input is missing: {path}")
-        bound_inputs[str(path)] = file_hash(path)
     plan = {
-        "schemaVersion": 1, "kind": kind, "command": command, "parameters": parameters,
+        "schemaVersion": PLAN_SCHEMA, "kind": kind, "command": command, "parameters": parameters,
         "project": str(context.project), "risk": "high" if high_risk else "normal",
         "createdAt": utcnow(), "expiresAt": time.time() + 3600,
-        "worktree": workspace_fingerprint(context), "inputs": bound_inputs,
+        "fingerprint": {"scope": list(scope), "files": fingerprint(context.repo, scope)},
         "preview": preview, "nonce": uuid.uuid4().hex,
     }
     path = run.path / "preview.json"
@@ -292,17 +290,16 @@ def make_plan(run, kind, command, parameters, high_risk=False, inputs=(), previe
 
 
 def validate_plan(context, plan):
-    if plan.get("schemaVersion") != 1:
-        blocked("Unsupported plan schema.")
+    if plan.get("schemaVersion") != PLAN_SCHEMA:
+        blocked("Unsupported plan schema: it has no per-file fingerprint. Run luban preview again.")
     if Path(plan.get("project", "")).resolve() != context.project:
         blocked("Approval belongs to a different project.")
     if time.time() >= plan.get("expiresAt", 0):
         blocked("Preview expired; create a new preview.")
-    if workspace_fingerprint(context) != plan.get("worktree"):
-        blocked("Worktree changed since preview; preview and authorize again.")
-    for filename, expected in plan.get("inputs", {}).items():
-        if not Path(filename).is_file() or file_hash(filename) != expected:
-            blocked(f"Input changed since preview: {filename}")
+    recorded = plan["fingerprint"]
+    changes = fingerprint_changes(recorded["files"], fingerprint(context.repo, recorded["scope"]))
+    if changes:
+        blocked("导表输入或生产输出在 preview 之后有变化，重新 preview 并审批：\n" + "\n".join(changes))
 
 
 def approve(run, plan_file, by, reason, high_risk=False):

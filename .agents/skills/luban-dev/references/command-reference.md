@@ -137,10 +137,10 @@ Go 代码目标必须额外提供模块名，例如 `-x lubanGoModule=example.co
 
 ## 常用命令示例
 
-### DGame 客户端脚本等价命令
+### DGame 客户端脚本等价命令（单端示例）
 
 ```bash
-# 平时不要手拼 dotnet 命令，优先运行 GameConfig/GenerateTool_Binary/gen_bin_client_lazyload.*
+# 不要手拼 dotnet 命令：生产导表走 Workflow；直接运行脚本时两端用 gen_bin_all_lazyload.*，单端用 gen_bin_{client,server}_lazyload.*
 dotnet Luban.dll \
   -t client \
   -c cs-bin \
@@ -149,7 +149,8 @@ dotnet Luban.dll \
   --conf GameConfig/luban.conf \
   --customTemplateDir GameConfig/CustomTemplate/Client/CustomTemplate_Client_LazyLoad \
   -x tableImporter.name=default \
-  -x code.lineEnding=crlf \
+  -x code.lineEnding=lf \
+  -x data.lineEnding=lf \
   -x outputCodeDir=GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig \
   -x bin.outputDataDir=GameUnity/Assets/BundleAssets/Configs/Binary \
   -x json.outputDataDir=GameUnity/Configs/Json

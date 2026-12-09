@@ -18,7 +18,7 @@ MCP 工具由客户端配置的 `unity mcp` 服务提供，Pipeline 为原生命
 | 操作 | CLI 命令 | MCP 工具 |
 |---|---|---|
 | 工程与场景查询 | `editor status`、`scene list_open` | `editor_status`、`scene_list_open` |
-| 脚本编译 | `test status` → `script recompile` → `script recompile_status` | `test_status` → `script_recompile` → `script_recompile_status` |
+| 脚本编译；导表或外部写入后刷新（`script recompile` 先执行 `AssetDatabase.Refresh`） | `test status` → `script recompile` → `script recompile_status` | `test_status` → `script_recompile` → `script_recompile_status` |
 | 测试 | `test list` → `test status` → `test run`（Editor 模式同步返回结果；PlayMode 须异步，之后轮询 `test status`） | `test_list` → `test_status` → `test_run`（同左）；有失败用例时用 `test_status` 带 `detail: failures` 取消息和堆栈 |
 
 ## 不变量

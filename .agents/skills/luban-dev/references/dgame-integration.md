@@ -25,6 +25,17 @@ GameUnity/Configs/Json/                         # Windows 和 shell 脚本 Json 
 GameUnity/Assets/Scripts/HotFix/GameLogic/ConfigMgr/  # 业务配置管理器
 ```
 
+服务端输出：
+
+```text
+GameServer/Server/Entity/Generate/
+├── ConfigSystem.cs         # 来自 CustomTemplate/Server/Bin/
+└── Config/                 # 自动生成代码，不手改
+
+GameServer/Configs/Binary/  # 二进制配置数据
+GameServer/Configs/Json/    # Json 输出
+```
+
 ## luban.conf
 
 - `groups`：`c`、`s`、`e`，当前均为默认组。
@@ -33,29 +44,34 @@ GameUnity/Assets/Scripts/HotFix/GameLogic/ConfigMgr/  # 业务配置管理器
 - `targets`：`server`、`client`、`all`。
 - 客户端 target：`manager=Tables`、`groups=["c"]`、`topModule=GameProto`。
 
+## Workflow 导表
+
+本节是 Workflow 导表行为的唯一说明，其他文档链接到这里。命令为 `python .agents/scripts/workflow.py luban <validate|test|preview|apply>`，审批用 `workflow.py approve`。
+
+- **目标**：`validate`、`test`、`preview` 的 `--target` 取 `all`（默认，先客户端后服务端）、`client` 或 `server`；`apply` 的目标取自 plan。`preview --mode` 取 `lazyload`（默认）或 `standard`，两者不自动互相回退。
+- **隔离**：`validate`、`test` 和 preview 在 `.agents/runs/<run-id>/` 下的 `GameConfig/` 副本中导出，副本的 `path_define.*` 用已跟踪的 `path_define_tmp.*` 覆盖，产物不落在隔离目录之外。两端共用同一份副本，各自核对清单；`test` 每种模式导两次并比较。
+- **审批指纹**：preview 记录隔离产物清单、按目标列出的写入目录和指纹。指纹是导表输入（`GameConfig/`）与本次目标生产输出（输出目录与桥接文件）的逐文件哈希，不含 `.meta`、缓存目录和 Excel 打开源表时生成的 `~$*` 锁文件，不含 `HEAD` 和仓库其他路径。approve、apply 时不一致即 blocked，列出前 10 条变化路径及新增、删除、修改，需重新 preview。
+- **apply**：按目标逐端运行生产脚本，产物与隔离清单逐文件比对。任一端失败即停止，消息写明失败端本身是否已写入、另一端是否已写入；不自动回滚或重试。通过即退出码 0，随后按输出的下一步提示刷新并编译 Unity Editor，再跑 `verify --profile code`。
+- **超时**：先核对真实状态，不自动重放。
+
 ## 导表脚本
 
-生产导表先遵循仓库 Workflow 和授权边界。已明确授权直接导表时优先客户端 LazyLoad；非交互调用设置 `AUTO_CONTINUE`：
+已明确授权直接运行脚本时，两端用 `gen_bin_all_lazyload`，Windows 非交互调用设置 `AUTO_CONTINUE`：
 
 ```powershell
-cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_client_lazyload.bat"
+cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_all_lazyload.bat"
 ```
 
-脚本行为：
+脚本：`gen_bin_{client,server,all}[_lazyload].{bat,sh}`，`_lazyload` 使用对应 LazyLoad 模板；`GameConfig/` 根目录的三个 `*转表工具_Bin.bat` 转调 lazyload 版本。
 
-1. 复制 `CustomTemplate\Client\Bin\ConfigSystem.cs` 和 `ExternalTypeUtil.cs` 到 `GameProto/`。
-2. 当前默认脚本中的 `Tools\split_sheets.py` 前置/后置调用已注释；需要使用 Sheet 级 `#xxx-xxx` 拆表时，先手动执行该脚本，导表后再执行清理。
-3. 调用 Luban：`-t client -c cs-bin -d bin -d json`。
-4. 使用 `CustomTemplate\Client\CustomTemplate_Client_LazyLoad`。
-5. 输出代码到 `GameProto/LubanConfig/`，输出数据到 `path_define.*` 指定的 Binary/Json 目录。
-6. 清理临时拆分文件。
+全部脚本共同行为：
 
-其他脚本：
-
-- `gen_bin_client.bat/.sh`：客户端非 LazyLoad。
-- `gen_bin_server.bat/.sh`：服务端。
-- `gen_bin_all.bat/.sh`：全量。
-- `*_lazyload.*`：对应 LazyLoad 模板。
+1. 用脚本所在目录的绝对路径调用 `path_define.*`，不依赖当前目录，设了 `NoDefaultCurrentDirectoryInExePath=1` 也可运行。`path_define.*` 不入库，从已跟踪的 `path_define_tmp.*` 复制得到；缺失时立即非零退出，不调用 Luban。
+2. 复制桥接文件：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 到 `GameProto/`，服务端 `ConfigSystem.cs` 到 `GameServer/Server/Entity/Generate/`，来源为 `CustomTemplate/{Client,Server}/Bin/`。
+3. 调用 Luban：`-t client|server -c cs-bin -d bin -d json -x code.lineEnding=lf -x data.lineEnding=lf`，输出目录取自 `path_define.*`。生成代码与 JSON 都是 LF，手工运行与 Workflow 结果一致。
+4. 退出码为 Luban 的退出码；`gen_bin_all*` 依次导两端，任一端失败即非零退出。
+5. `.sh` 不暂停。`.bat` 设置 `AUTO_CONTINUE` 时不暂停；未设置时单端脚本结束时暂停，`gen_bin_all*.bat` 在两端结束后暂停一次。
+6. `Tools\split_sheets.py` 的前置拆表与后置清理已注释；需要 Sheet 级 `#xxx-xxx` 拆表时手动执行。
 
 ## 运行时加载
 

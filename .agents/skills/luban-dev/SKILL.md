@@ -30,9 +30,9 @@ Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`。MCP
 
 - 数据源：`GameConfig/Datas/`；表、Bean、Enum 注册位于 `GameConfig/Datas/Defines/`。具体文件以 `GameConfig/luban.conf` 为准。
 - XML 类型定义：`GameConfig/Defines/`；生成模板：`GameConfig/CustomTemplate/`。
-- 默认导表：客户端 `cs-bin` + `bin/json`，使用 `GenerateTool_Binary/gen_bin_client_lazyload.*`。
-- 生成代码：`GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/`；Binary：`GameUnity/Assets/BundleAssets/Configs/Binary/`；JSON：`GameUnity/Configs/Json/`。输出路径以 `path_define.*` 为准。
-- `ConfigSystem.cs`、`ExternalTypeUtil.cs` 来源于 `CustomTemplate/Client/Bin/`，改动应落在模板；生成代码不手改。
+- 默认导表：客户端与服务端一起导出（先客户端后服务端），各端 `cs-bin` + `bin/json`，使用 `GenerateTool_Binary/gen_bin_{client,server}_lazyload.*`；Workflow 的 `--target client|server` 只导一端。
+- 客户端输出：代码 `GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/`，Binary `GameUnity/Assets/BundleAssets/Configs/Binary/`，JSON `GameUnity/Configs/Json/`。服务端输出：代码 `GameServer/Server/Entity/Generate/Config/`，Binary `GameServer/Configs/Binary/`，JSON `GameServer/Configs/Json/`。输出路径以 `path_define.*` 为准。
+- 桥接文件来源于模板，改动应落在模板：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 来自 `CustomTemplate/Client/Bin/`，服务端 `ConfigSystem.cs` 来自 `CustomTemplate/Server/Bin/`。生成代码不手改。
 - 命名空间为 `GameProto`，总表为 `Tables`。业务访问通过 `GameLogic/ConfigMgr/XxxConfigMgr` 封装；运行时沿用 ConfigSystem、LazyLoad 和 DGame 资源加载规则。
 - 运行时消费遵守项目文本规范，不将玩家可见文本硬编码进业务代码。
 - 字段分组以现有定义和需求为准，helper 自动推断只作辅助；联合导表分别校验 client / server，保证各目标的表主键可见。
@@ -59,12 +59,12 @@ python .agents/scripts/workflow.py luban test
 python .agents/scripts/workflow.py luban preview --mode lazyload
 ```
 
-`validate` 和 `test` 使用隔离目录；`preview` 记录隔离产物与当前输入，生产写入按仓库授权执行 `approve` / `apply`。apply 导表并核对产物后尝试构建解决方案；生成工程还没收录全部源码时这一步是 blocked、整体退出码 2，导表是否完成只看 `luban-export` 一步，不要因此重跑 apply。Unity 编译和所需测试随后用 unity-cli 直接执行。命令超时先核对真实状态，不自动重放。
+`--target` 取 `all`（默认）、`client` 或 `server`。`validate`、`test` 只写隔离目录；生产写入按仓库授权执行 `approve` / `apply`，apply 通过后按输出的下一步提示用 unity-cli 刷新并编译 Editor。隔离、审批指纹、逐端失败与退出码见 [Workflow 导表](references/dgame-integration.md#workflow-导表)。
 
-已明确授权直接导表时，Windows 非交互调用必须设置 `AUTO_CONTINUE`：
+生产导表的规定入口是 Workflow。已明确授权直接运行脚本导表时，Windows 非交互调用必须设置 `AUTO_CONTINUE`；两端用 `gen_bin_all_lazyload.bat`，单端用 `gen_bin_{client,server}_lazyload.bat`：
 
 ```powershell
-cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_client_lazyload.bat"
+cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_all_lazyload.bat"
 ```
 
 MCP 配置默认只启用查询和校验；生产生成沿用 Workflow。工具安装与升级本身不授权生产导表、提交或发布。
@@ -86,6 +86,6 @@ MCP 配置默认只启用查询和校验；生产生成沿用 Workflow。工具�
 | 配置文件与目标分组 | [luban-conf.md](references/luban-conf.md) |
 | 引用、范围、路径等校验器 | [validators.md](references/validators.md) |
 | 标记行、复杂结构与填表 | [excel-format.md](references/excel-format.md) |
-| 主生成器参数 | [command-reference.md](references/command-reference.md) |
+| 主生成器参数、`-x` 选项（`code/data.lineEnding` 等） | [command-reference.md](references/command-reference.md) |
 | JSON/XML/YAML/Lua 数据源 | [data-sources.md](references/data-sources.md) |
 | 运行时加载、ConfigMgr、类型映射 | [runtime.md](references/runtime.md) |

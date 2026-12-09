@@ -10,26 +10,12 @@ import tomllib
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
+from . import redlines
 from .core import WorkflowError, blocked, file_hash, read_json, require_success
 
 # skill-creator is a bundled auxiliary skill used to maintain skills; it is not a
 # DGame routing domain and is intentionally excluded from project skill discovery.
 AUXILIARY_SKILLS = {"skill-creator"}
-
-# 根目录 AGENTS.md「共享玩法红线」中可以机械判定的部分；排序、事件顺序和摘要覆盖仍靠评审。
-REDLINES = (
-    ("floating point or decimal", re.compile(
-        r"\b(?:float|double|decimal|MathF)\b|\b\d+\.\d+|\b\d+[fFdDmM]\b"
-        r"|\bMath\s*\.\s*(?!(?:Abs|Min|Max|Clamp|Sign|DivRem|BigMul)\b)\w+")),
-    ("system time", re.compile(
-        r"\bDateTime(?:Offset)?\s*\.\s*(?:Now|UtcNow|Today)\b|\bStopwatch\b|\bEnvironment\s*\.\s*TickCount")),
-    ("system randomness or Guid", re.compile(
-        r"\bSystem\s*\.\s*Random\b|\bnew\s+Random\b|\bRandom\s*\.\s*Shared\b|\bGuid\b")),
-    ("Unity, Luban or Fantasy reference", re.compile(r"\b(?:UnityEngine|UnityEditor|Luban|Fantasy)\b")),
-)
-# C# 注释、字符串和字符字面量：扫描前换成空白，保留换行以便报告行号。
-CSHARP_NON_CODE = re.compile(
-    r'//[^\n]*|/\*.*?\*/|\$?@\$?"(?:[^"]|"")*"|\$?"(?:\\.|[^"\\\n])*"|' r"'(?:\\.|[^'\\\n])+'", re.S)
 
 
 def project_skills(context):
@@ -230,31 +216,11 @@ def headless_replay(run):
     return {"report": str(report), "bytes": report.stat().st_size, "sha256": file_hash(report)}
 
 
-def shared_gameplay_redlines(context):
-    """Scan the sources all three hosts compile for the mechanically checkable red lines."""
-    root = context.project / "Packages" / "com.dgame.shared-gameplay" / "Runtime"
-    sources = sorted(root.rglob("*.cs"))
-    if not sources:
-        blocked(f"No shared gameplay sources under {root}")
-    violations = []
-    for path in sources:
-        code = CSHARP_NON_CODE.sub(lambda match: re.sub(r"[^\n]", " ", match[0]),
-                                   path.read_text(encoding="utf-8-sig"))
-        for number, line in enumerate(code.splitlines(), 1):
-            for label, pattern in REDLINES:
-                found = pattern.search(line)
-                if found:
-                    violations.append(f"{path.relative_to(context.repo).as_posix()}:{number}: {label}: {found[0]}")
-    if violations:
-        raise WorkflowError("Shared gameplay red lines (AGENTS.md):\n" + "\n".join(violations))
-    return {"files": len(sources)}
-
-
 def verify(run, profile):
     run.step("workflow-structure", lambda: structure(run.context))
     run.step("workflow-unit-tests", lambda: unit_tests(run))
     if profile == "pre-merge":
-        run.step("shared-gameplay-redlines", lambda: shared_gameplay_redlines(run.context))
+        run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
         run.step("headless-replay", lambda: headless_replay(run))
     if profile == "code":
         run.step("solution-build", lambda: build(run))
