@@ -172,11 +172,15 @@ namespace DGame.SharedGameplay
                       state.UndoGold < 0)
                 throw new InvalidDataException("The saved undo record is invalid.");
             if (state.Day > rules.Days.Count || state.OrderDone.Length != rules.Days[state.Day - 1].OrderIds.Count ||
-                state.DayRewardReady != (state.Day < rules.Days.Count && Array.TrueForAll(state.OrderDone, done => done)))
+                state.DayRewardReady != IsDayRewardReady(rules, state))
                 throw new InvalidDataException("The saved orders do not match the configured day.");
 
             return new MergeGame(rules, state);
         }
+
+        /// <summary>日奖励可领取：当天订单全部完成，而且不是最后一个配置日（它没有下一天）。</summary>
+        private static bool IsDayRewardReady(MergeRules rules, MergeState state) =>
+            state.Day < rules.Days.Count && Array.TrueForAll(state.OrderDone, done => done);
 
         private static bool IsValidEmitter(MergePiece piece, EmitterState emitter)
         {
@@ -901,8 +905,7 @@ namespace DGame.SharedGameplay
             state.OrderDone[index] = true;
             events.Add(new MergeEvent(MergeEventKind.OrderDelivered, -1, orderId, 0, index));
             Grant(state, order.Rewards, -1, events);
-            // 最后一个配置日没有下一天，不标记可领取。
-            if (state.Day < Rules.Days.Count && Array.TrueForAll(state.OrderDone, done => done))
+            if (IsDayRewardReady(Rules, state))
             {
                 state.DayRewardReady = true;
                 events.Add(new MergeEvent(MergeEventKind.DayRewardReady, -1, -1, 0, state.Day));
