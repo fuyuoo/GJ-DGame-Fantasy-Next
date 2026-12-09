@@ -14,11 +14,12 @@ disable-model-invocation: true
 
 ## 1. 定位
 
-输入可能是一句新想法、一篇 `docs/design/想法/` 笔记，或已有 spec 号。从仓库已有标记判断进度，不另建状态文件：
+输入可能是一句新想法、一篇 `docs/design/想法/` 笔记、已有 spec 号，或分诊时留下的 issue 号（可以一次给几条相关的）。从仓库已有标记判断进度，不另建状态文件：
 
 | 标记 | 说明走到了 |
 |---|---|
 | 只有想法或草稿笔记 | 起点 |
+| 带 `ready-for-human`、不是 spec 的 issue | 起点；issue 正文和评论就是想法的输入，spec 发布后在这些 issue 评论 spec 链接并关闭 |
 | 笔记 status 为“打磨中” | grill 已开始，读笔记里的结论继续 |
 | 笔记 status 为“已立项”且有 `issue` | spec 已发布；查 tickets 是否已发布 |
 

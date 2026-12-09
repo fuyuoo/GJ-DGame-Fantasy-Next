@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 ## 1. 实现
 
-按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行和 merger 步骤：
+按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行、merger 步骤和委派范围：
 
 - 核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 `main` 在主 checkout 建集成分支 `feat/<spec号>-<短名>`，不建 worktree。集成分支已存在时切过去续跑，跳过下一条。
 - **基线**：派第一张票前，在分支起点跑一遍 matt-workflow「合并门槛」，结果写成 spec 评论，第一行 `基线：<SHA> passed|failed`。失败就停下，由用户决定先修 `main` 还是带着已知失败开工。

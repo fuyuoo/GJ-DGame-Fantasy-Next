@@ -174,7 +174,9 @@ def solution_inputs(context):
     missing = [str(path.relative_to(context.project)) for path in (context.project / "Assets").rglob("*.cs")
                if path.resolve() not in sources]
     if missing:
-        blocked("Sources absent from the generated solution; regenerate project files: " + ", ".join(missing[:30]))
+        more = f" (+{len(missing) - 30} more not shown)" if len(missing) > 30 else ""
+        blocked(f"{len(missing)} sources absent from the generated solution; regenerate project files: "
+                + ", ".join(missing[:30]) + more)
     return {"projects": len(projects), "sources": len(sources)}
 
 

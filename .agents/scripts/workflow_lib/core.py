@@ -212,9 +212,17 @@ def render_report(path, data=None):
     return status
 
 
+def output_tail(completed, limit=20):
+    """Last lines of a failed command, so the first result already says why it failed."""
+    lines = f"{completed.stdout}\n{completed.stderr}".strip().splitlines()
+    omitted = len(lines) - limit
+    marker = [f"[{omitted} earlier lines omitted; full output is in report.json]"] if omitted > 0 else []
+    return "\n".join(marker + lines[-limit:])
+
+
 def require_success(completed, description):
     if completed.returncode:
-        raise WorkflowError(f"{description} exited with {completed.returncode}; see command evidence.")
+        raise WorkflowError(f"{description} exited with {completed.returncode}. Output tail:\n{output_tail(completed)}")
     return completed.stdout
 
 
