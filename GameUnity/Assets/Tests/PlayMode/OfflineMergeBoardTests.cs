@@ -953,6 +953,47 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>选中的棋子被订单交付扣走：扣除落地后取消选中，信息栏不再显示它。</summary>
+    [UnityTest]
+    public IEnumerator DeliveringTheSelectedPieceClearsTheSelectionWhenItLands()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = OrderRules(production);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var empty = session.State.Cells.Select((piece, cell) => (piece, cell)).Where(item => item.piece == 0)
+                .Select(item => item.cell).ToArray();
+            PutOrderPieces(session, config.Small);
+            yield return WaitForPresentation(session);
+            int pieceId = config.Small.Requirements[0].PieceId;
+            int selected = empty.First(cell => session.State.Cells[cell] == pieceId);
+
+            yield return Tap(selected);
+            Assert.That(Find("TitleTxt").GetComponent<Text>().text,
+                Is.EqualTo(G.R(TbMergePieceConfig.DataMap[pieceId].NameTextId)), "选中了订单要的棋子");
+
+            yield return Click(Find("MergeOrder1").transform.Find("OrdeItem/GameButton").gameObject);
+            Assert.That(session.State.Cells[selected], Is.Zero, "交付扣走了选中的棋子");
+            yield return WaitForPresentation(session);
+            yield return null;
+            Assert.That(GameObject.Find("TitleTxt"), Is.Null, "选中的棋子被扣走后信息栏不再显示标题");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
     /// <summary>
     /// 订单表现播到一半时读档（与重连恢复、服务器纠正走同一个恢复通知）：表现任务全部丢弃，订单栏按读回的完整状态重建，
     /// 交付过的订单卡回到栏里、可以再交付；订单栏自己的补位滑动不再继续播。

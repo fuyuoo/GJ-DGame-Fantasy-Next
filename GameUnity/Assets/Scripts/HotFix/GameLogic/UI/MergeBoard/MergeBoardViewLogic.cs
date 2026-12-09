@@ -623,6 +623,9 @@ namespace GameLogic
             {
                 m_pieces[cell] = after.Cells[cell];
                 m_states[cell] = after.States[cell];
+                // 选中的棋子被这条事件拿走（例如订单交付扣除）：取消选中。
+                if (cell == m_selected && m_states[cell] == CellState.Empty)
+                    m_selected = -1;
             }
         }
 
