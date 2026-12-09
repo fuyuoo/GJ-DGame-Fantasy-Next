@@ -499,6 +499,81 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 戳破气泡的表现任务：用受控配置产出两个棋子并合成，掉出一个带气泡的资源棋子，选中后点戳破。
+    /// 逻辑立即换成替换棋子；气泡破掉前格子仍显示气泡和里面的原棋子，破掉后显示替换棋子并与逻辑一致。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PoppedBubbleShowsItsReplacementWhenThePopLands()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production);
+            var rules = config.Rules;
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            Time.timeScale = 0.2f;
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            int emitter = config.Emitter, first = config.Emitter - 1, second = config.Emitter + 1;
+            int replacement = rules.Settings.BubbleExpirePieceId;
+            string resourceIcon = TbMergePieceConfig.DataMap[config.Resource].Icon;
+            string replacementIcon = replacement == 0 ? null : TbMergePieceConfig.DataMap[replacement].Icon;
+            Assert.That(replacementIcon, Is.Not.EqualTo(resourceIcon), "替换棋子与气泡里的棋子显示不同");
+
+            // 摆出气泡：第一次点是选中，再点两次产出两个棋子，合成后在最近的空格掉落气泡。
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return WaitForPresentation(session);
+            yield return Drag(second, first);
+            yield return WaitForPresentation(session);
+            var bubbled = session.State;
+            Assert.That(bubbled.States[second], Is.EqualTo(CellState.Bubble));
+            Assert.That(bubbled.Cells[second], Is.EqualTo(config.Resource));
+            Assert.That(BubbleActive(second), Is.True);
+            Assert.That(IconName(second), Is.EqualTo(resourceIcon));
+
+            yield return Tap(second);
+            yield return WaitFor(() => GameObject.Find("PopBubble") != null, "选中的气泡出现戳破按钮");
+            yield return Click(Find("PopBubble"));
+            // 逻辑立即结算：气泡结束，格子换成替换棋子，不花资源。
+            var popped = session.State;
+            Assert.That(popped.States[second], Is.EqualTo(replacement == 0 ? CellState.Empty : CellState.Normal));
+            Assert.That(popped.Cells[second], Is.EqualTo(replacement), "戳破后是气泡到期的替换棋子");
+            Assert.That(popped.Diamond, Is.EqualTo(bubbled.Diamond), "戳破不花钻石");
+            // 气泡破掉前界面还是旧的。
+            Assert.That(BubbleActive(second), Is.True, "气泡破掉前仍罩着");
+            Assert.That(IconName(second), Is.EqualTo(resourceIcon), "气泡破掉前格子仍显示气泡里的棋子");
+            AssertTopBar(bubbled);
+            yield return Capture("gm-offline-pop-before-landing");
+            // 播放中的格子被锁定：拖它没有产生指令。
+            yield return Drag(second, first);
+            Assert.That(session.State, Is.SameAs(popped), "戳破表现播放中格子锁定");
+
+            yield return WaitFor(() => !BubbleActive(second), "气泡破掉后消失");
+            yield return WaitForPresentation(session);
+            Assert.That(IconName(second), Is.EqualTo(replacementIcon), "气泡破掉后显示替换棋子");
+            AssertBoard(popped);
+            AssertTopBar(popped);
+            Assert.That(GameObject.Find("PopBubble"), Is.Null, "气泡按钮隐藏");
+            yield return Capture("gm-offline-popped");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
     /// <summary>体力不足时点击发射器：指令被拒绝、状态不变，弹出“体力不足”提示。</summary>
     [UnityTest]
     public IEnumerator EmitterTapWithoutStaminaShowsATip()
@@ -618,10 +693,17 @@ public sealed class OfflineMergeBoardTests
             Assert.That(Find("Delete").GetComponent<Button>().IsInteractable(), Is.True, "删除棋子显示删除按钮");
             Assert.That(GameObject.Find("Sell"), Is.Null, "删除棋子不显示出售按钮");
             yield return Click(Find("Delete"));
-            Assert.That(session.State.Cells[deleteCell], Is.Zero);
-            Assert.That(session.State.Gold, Is.EqualTo(opening.Gold));
+            var afterDelete = session.State;
+            Assert.That(afterDelete.Cells[deleteCell], Is.Zero);
+            Assert.That(afterDelete.Gold, Is.EqualTo(opening.Gold));
+            Assert.That(IconName(deleteCell), Is.EqualTo(TbMergePieceConfig.DataMap[deleted.Id].Icon), "删除表现播完前棋子还在");
+            Assert.That(GameObject.Find("Revert"), Is.Null, "删除表现播完前不能撤销");
+            AssertTopBar(opening);
+            yield return Capture("gm-offline-delete-before-landing");
             yield return WaitForPresentation(session);
-            AssertBoard(session.State);
+            AssertBoard(afterDelete);
+            AssertTopBar(afterDelete);
+            yield return Capture("gm-offline-deleted");
             Assert.That(Feedback(), Is.EqualTo(G.R(51000023)));
             yield return Click(Find("Revert"));
             Assert.That(session.State.Cells[deleteCell], Is.EqualTo(deleted.Id));
