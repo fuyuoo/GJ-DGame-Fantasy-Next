@@ -1049,6 +1049,71 @@ public sealed class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 遮罩上的解锁日和奖励数量读的是传入的规则配置：两组受控配置（见 <see cref="MaskRules"/>）把一个经营日遮罩格的解锁日、
+    /// 一个奖励遮罩格的奖励数量改成与正式表不同、两组之间也不同的值，棋盘页各自显示受控值。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator MaskUnlockDayAndRewardCountFollowTheRulesPassedIn()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            foreach (int offset in new[] { 3, 6 })
+            {
+                var config = MaskRules(production, offset);
+                var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+                s_sessionField.SetValue(null, session);
+                GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+                yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+                var day = Find($"MergeCell{config.DayCell}").transform;
+                Assert.That(day.Find("Mask/LevelMask").gameObject.activeInHierarchy, Is.True, "经营日遮罩显示解锁日");
+                Assert.That(day.Find("Mask/LevelMask/Level").GetComponent<Text>().text,
+                    Is.EqualTo(config.UnlockDay.ToString()), $"受控解锁日（偏移 {offset}）");
+                var reward = Find($"MergeCell{config.RewardCell}").transform;
+                Assert.That(reward.Find("Mask/BonusMask/BonusTxt").gameObject.activeInHierarchy, Is.True, "奖励遮罩显示数量");
+                Assert.That(reward.Find("Mask/BonusMask/BonusTxt").GetComponent<Text>().text,
+                    Is.EqualTo(config.RewardCount.ToString()), $"受控奖励数量（偏移 {offset}）");
+                yield return Capture($"gm-offline-controlled-masks-{offset}");
+                yield return Click(Find("CloseMergeBoard"));
+                yield return WaitFor(() => GameObject.Find("MergeCell0") == null, "关闭棋盘页");
+            }
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// 在正式配置上只改两格：第一个经营日遮罩格的解锁日、第一个有奖励图标的奖励遮罩格的首项奖励数量，各加 <paramref name="offset"/>。
+    /// </summary>
+    private static (MergeRules Rules, int DayCell, int UnlockDay, int RewardCell, int RewardCount) MaskRules(
+        MergeRules production, int offset)
+    {
+        var cells = production.InitialBoard;
+        int dayCell = Enumerable.Range(0, cells.Count).First(index => cells[index].State == CellState.DayMask);
+        int rewardCell = Enumerable.Range(0, cells.Count).First(index => cells[index].State == CellState.RewardMask &&
+            !string.IsNullOrEmpty(TbMergeInitialBoardConfig.DataMap[cells[index].Id].RewardIcon));
+        int unlockDay = cells[dayCell].UnlockDay + offset;
+        var first = cells[rewardCell].Rewards[0];
+        int rewardCount = first.Count + offset;
+        var rewards = cells[rewardCell].Rewards.Skip(1).Prepend(new RewardEntry(first.Type, first.PieceId, rewardCount))
+            .ToArray();
+        var changed = cells.Select((cell, index) =>
+            index == dayCell ? new MergeInitialCell(cell.Id, cell.X, cell.Y, cell.PieceId, cell.State, unlockDay, cell.Rewards) :
+            index == rewardCell ? new MergeInitialCell(cell.Id, cell.X, cell.Y, cell.PieceId, cell.State, cell.UnlockDay, rewards) :
+            cell).ToArray();
+        var tables = ControlledTables(production, $"mask-test-{offset}");
+        tables.InitialCells = changed;
+        return (MergeRules.FromTables(tables), dayCell, unlockDay, rewardCell, rewardCount);
+    }
+
+    /// <summary>
     /// 领取入口等所有订单的表现都播完才出现：受控配置里先交付要 3 个棋子的订单，紧接着交付只要 1 个棋子的最后一单。
     /// 后一单先播完（它的金币先落地），这时先交付的那单还在播，入口不出现；等它的奖励也落地才出现。
     /// </summary>

@@ -1,0 +1,81 @@
+using System;
+using System.Linq;
+using DGame.SharedGameplay;
+
+namespace GameLogic
+{
+    /// <summary>
+    /// 棋盘页当前显示的状态：格子与格子状态、订单栏的经营日、各单是否完成、领取入口、选中格，
+    /// 以及奖励弹窗未关时的整盘不可操作。只在事件落地和按最新逻辑状态整体重建时改变，不一定是最新逻辑值。
+    /// </summary>
+    internal sealed class MergeBoardShownState
+    {
+        public int[] Pieces { get; private set; } = Array.Empty<int>();
+        public CellState[] States { get; private set; } = Array.Empty<CellState>();
+        /// <summary>选中的格子，-1 为没有选中。</summary>
+        public int Selected { get; set; } = -1;
+        /// <summary>订单栏显示的经营日。</summary>
+        public int Day { get; private set; }
+        /// <summary>当天各单是否已经显示为完成。</summary>
+        public bool[] Done { get; private set; } = Array.Empty<bool>();
+        /// <summary>“可领取日奖励”已经落地。</summary>
+        public bool Claim { get; private set; }
+        /// <summary>领取日奖励后奖励弹窗还没关：整个棋盘不可操作。</summary>
+        public bool Modal { get; set; }
+        /// <summary>新一天的订单刚装入，下一次刷新播放入场。</summary>
+        public bool OrdersEntering { get; set; }
+
+        /// <summary>界面上这一格显示的就是逻辑状态里的棋子（没有等待落地的表现）。</summary>
+        public bool ShowsLogic(IMergeQuery logic, int cell) =>
+            logic.Cells[cell] == Pieces[cell] && logic.States[cell] == States[cell];
+
+        /// <summary>按最新逻辑状态整体重建格子和订单栏；选中格不再存在或变空时取消选中。</summary>
+        public void ShowLatest(IMergeQuery state)
+        {
+            Pieces = new int[state.Cells.Count];
+            States = new CellState[Pieces.Length];
+            for (int i = 0; i < Pieces.Length; i++)
+            {
+                Pieces[i] = state.Cells[i];
+                States[i] = state.States[i];
+            }
+            if (Selected >= Pieces.Length || (Selected >= 0 && States[Selected] == CellState.Empty))
+                Selected = -1;
+            Day = state.Day;
+            Done = state.OrderDone.ToArray();
+            Claim = state.DayRewardReady;
+        }
+
+        /// <summary>把事件改变的格子显示成该指令生效后的样子。</summary>
+        public void ShowCells(IMergeQuery after, MergeEvent item)
+        {
+            foreach (int cell in MergePresentationQueue.ChangedCells(item))
+            {
+                Pieces[cell] = after.Cells[cell];
+                States[cell] = after.States[cell];
+                // 选中的棋子被这条事件拿走（例如订单交付扣除）：取消选中。
+                if (cell == Selected && States[cell] == CellState.Empty)
+                    Selected = -1;
+            }
+        }
+
+        /// <summary>一条事件落地后显示它的结果：格子、订单完成、领取入口和换天。</summary>
+        public void Land(IMergeQuery after, MergeEvent item, MergeRules rules)
+        {
+            ShowCells(after, item);
+            if (item.Kind == MergeEventKind.OrderDelivered)
+                Done[item.OrderIndex] = true;
+            else if (item.Kind == MergeEventKind.DayRewardReady)
+                Claim = true;
+            else if (item.Kind == MergeEventKind.DayAdvanced)
+            {
+                // 奖励弹窗已关闭：换到新一天的订单，棋盘恢复操作。
+                Day = item.Day;
+                Done = new bool[rules.Days[Day - 1].OrderIds.Count];
+                Claim = false;
+                Modal = false;
+                OrdersEntering = true;
+            }
+        }
+    }
+}

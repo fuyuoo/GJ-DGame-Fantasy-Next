@@ -30,7 +30,7 @@ namespace GameLogic
         private readonly MergeBoardViewLogic m_viewLogic;
         private readonly Func<string, Sprite> m_icon;
         private readonly List<MergeBoardCell> m_cells = new();
-        private MergeInitialBoardConfig[] m_initialCells;
+        private string[] m_rewardIcons;
         private int m_columns;
         private int m_dragSource = -1;
         private int m_selected = -1;
@@ -64,15 +64,12 @@ namespace GameLogic
             var emitterBadge = m_icon(MergeIcons.Resource(RewardType.Stamina).Icon);
             for (int i = 0; i < data.Pieces.Length; i++)
             {
-                var initial = m_initialCells[i];
+                string rewardIcon = m_rewardIcons[i];
                 var state = data.States[i];
-                bool hasReward = state == CellState.RewardMask && !string.IsNullOrEmpty(initial?.RewardIcon);
-                int unlockDay = state == CellState.DayMask && initial != null && initial.UnlockDay > data.Day
-                    ? initial.UnlockDay
-                    : 0;
+                bool hasReward = state == CellState.RewardMask && !string.IsNullOrEmpty(rewardIcon);
                 m_cells[i].Show(data.Pieces[i] == 0 ? null : m_icon(TbMergePieceConfig.DataMap[data.Pieces[i]].Icon),
-                    state, unlockDay, hasReward ? m_icon(initial.RewardIcon) : null,
-                    hasReward ? initial.Rewards[0].Count : 0, data.Emitters[i] ? emitterBadge : null,
+                    state, data.UnlockDays[i], hasReward ? m_icon(rewardIcon) : null,
+                    hasReward ? data.RewardCounts[i] : 0, data.Emitters[i] ? emitterBadge : null,
                     data.Charges[i]);
                 m_cells[i].ShowOrderBadge(data.OrderBadges[i] switch
                 {
@@ -120,13 +117,13 @@ namespace GameLogic
             m_cells.Clear();
             m_columns = width;
             m_gridBoard.constraintCount = width;
-            // 奖励图标和解锁日是表现字段，按格子下标（Y × 宽 + X，第 0 行在上）取初始棋盘表。
-            m_initialCells = new MergeInitialBoardConfig[count];
+            // 奖励图标是表现字段，按格子下标（Y × 宽 + X，第 0 行在上）取初始棋盘表；解锁日和奖励数量在显示参数里。
+            m_rewardIcons = new string[count];
             foreach (var initial in TbMergeInitialBoardConfig.DataList)
             {
                 int index = initial.Y * width + initial.X;
                 if (initial.X < width && index < count)
-                    m_initialCells[index] = initial;
+                    m_rewardIcons[index] = initial.RewardIcon;
             }
 
             for (int i = 0; i < count; i++)

@@ -24,6 +24,10 @@ namespace GameLogic
         public bool[] Emitters = Array.Empty<bool>();
         /// <summary>每格发射器的剩余充能时间占一个充能周期的比例，0 为没有在充能。</summary>
         public float[] Charges = Array.Empty<float>();
+        /// <summary>每格经营日遮罩还没到的解锁日，取会话规则的初始棋盘；0 为不显示解锁日。</summary>
+        public int[] UnlockDays = Array.Empty<int>();
+        /// <summary>每格奖励遮罩的奖励数量（首项奖励），取会话规则的初始棋盘；0 为不是奖励遮罩。</summary>
+        public int[] RewardCounts = Array.Empty<int>();
         /// <summary>临时奖励仓里已经落地的件数；为 0 时入口隐藏。</summary>
         public int DepotCount;
         /// <summary>最后入仓的棋子 ID。</summary>
@@ -115,9 +119,9 @@ namespace GameLogic
     }
 
     /// <summary>
-    /// 棋盘页的交互与表现任务队列。逻辑在提交时立即结算；每条指令的结果生成一个表现任务，
-    /// 事件逐条播放，落地时才更新对应显示（格子、顶栏资源、临时奖励仓）。花费不延迟。
-    /// 任务涉及的格子和订单卡在播完前锁定，其余照常操作；涉及同一格的后续任务排在后面。
+    /// 棋盘页的界面逻辑：交互入口、拒绝提示、显示参数组装和同步状态文字。逻辑在提交时立即结算；
+    /// 每条指令的结果交给 <see cref="MergePresentationQueue"/> 播放，落地时才更新 <see cref="MergeBoardShownState"/>
+    /// 里界面当前显示的内容（格子、顶栏资源、临时奖励仓）。花费不延迟。
     /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天所有订单的表现都播完才出现领取日奖励入口；
     /// 领取后奖励弹窗关闭前整个棋盘不可操作，关闭后才显示新一天的订单和解开的遮罩。
     /// </summary>
@@ -147,35 +151,10 @@ namespace GameLogic
         private const int TEXT_RESTORED = 51000035;
         private const int TEXT_RESTORED_REPLAY = 51000036;
 
-        private sealed class PresentationTask
-        {
-            public MergeCommand Command;
-            /// <summary>这条指令完成的订单在当天序列里的位置，-1 为没有；播完前这张订单卡锁定。</summary>
-            public int Order = -1;
-            public MergeEvent[] Events;
-            public IMergeQuery After;
-            public readonly HashSet<int> Cells = new();
-            public bool Done;
-        }
-
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
-        private readonly List<PresentationTask> m_tasks = new();
-        // 已结算但还没落地的收益，下标为 RewardType；显示值 = 逻辑值 − 未落地收益。
-        private readonly int[] m_pendingGains = new int[(int)RewardType.Diamond + 1];
-        private int m_pendingDepot;
-        private CancellationTokenSource m_cancel = new();
-        // 界面当前显示的格子：只在事件落地和整体重建时改变。
-        private int[] m_pieces = Array.Empty<int>();
-        private CellState[] m_states = Array.Empty<CellState>();
-        private int m_selected = -1;
-        // 订单栏当前显示的经营日、各单是否完成和领取入口：只在事件落地和整体重建时改变。
-        private int m_shownDay;
-        private bool[] m_shownDone = Array.Empty<bool>();
-        private bool m_shownClaim;
-        // 领取日奖励后奖励弹窗还没关：整个棋盘不可操作。
-        private bool m_modal;
-        private bool m_ordersEntering;
+        private readonly MergePresentationQueue m_queue;
+        private readonly MergeBoardShownState m_shown = new();
         // 快照恢复后的一次性提示，下一次操作时清掉。
         private string m_notice;
 
@@ -183,33 +162,16 @@ namespace GameLogic
         {
             m_session = session;
             m_view = view;
+            m_queue = new MergePresentationQueue(view, (after, item) =>
+            {
+                m_shown.Land(after, item, m_session.Rules);
+                Refresh();
+            }, Refresh);
         }
 
         public IMergeBoardSession Session => m_session;
 
-        private bool CanInteract => m_session.State != null && m_session.CanSubmit && !m_modal;
-
-        /// <summary>
-        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容不延迟；气泡到期在指令之前已经按时间显示出来了。
-        /// 其余结果都要等表现落地。
-        /// </summary>
-        private static bool IsImmediate(MergeEvent item) =>
-            item.Kind is MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped or MergeEventKind.ChargeSkipped
-                or MergeEventKind.PieceRestored or MergeEventKind.PieceStored or MergeEventKind.PieceTaken
-                or MergeEventKind.BagExpanded ||
-            (item.Kind == MergeEventKind.BubbleEnded && item.Expired) || IsCost(item);
-
-        private static bool IsCost(MergeEvent item) => item.Kind == MergeEventKind.ResourceChanged && item.Amount < 0;
-
-        public bool IsLocked(int cell)
-        {
-            foreach (var task in m_tasks)
-            {
-                if (task.Cells.Contains(cell))
-                    return true;
-            }
-            return false;
-        }
+        private bool CanInteract => m_session.State != null && m_session.CanSubmit && !m_shown.Modal;
 
         public void Refresh()
         {
@@ -222,45 +184,52 @@ namespace GameLogic
 
             // 没有表现在播时，格子按结算到当前时间的状态显示（气泡到期、充能恢复）。
             var now = m_session.Project();
-            if (m_tasks.Count == 0 || m_pieces.Length != state.Cells.Count)
-            {
-                ShowLatestCells(now);
-                m_shownDay = now.Day;
-                m_shownDone = now.OrderDone.ToArray();
-                m_shownClaim = now.DayRewardReady;
-            }
+            if (m_queue.Idle || m_shown.Pieces.Length != state.Cells.Count)
+                m_shown.ShowLatest(now);
 
-            int depot = now.RewardDepot.Count - m_pendingDepot;
+            var pieces = m_shown.Pieces;
+            var states = m_shown.States;
+            int depot = now.RewardDepot.Count - m_queue.PendingDepot;
             var data = new MergeBoardViewData
             {
                 Width = state.Width,
-                Pieces = m_pieces,
-                States = m_states,
-                Day = m_shownDay,
-                Stamina = now.Stamina - m_pendingGains[(int)RewardType.Stamina],
-                Gold = now.Gold - m_pendingGains[(int)RewardType.Gold],
-                Diamond = now.Diamond - m_pendingGains[(int)RewardType.Diamond],
+                Pieces = pieces,
+                States = states,
+                Day = m_shown.Day,
+                Stamina = now.Stamina - m_queue.PendingGain(RewardType.Stamina),
+                Gold = now.Gold - m_queue.PendingGain(RewardType.Gold),
+                Diamond = now.Diamond - m_queue.PendingGain(RewardType.Diamond),
                 DepotCount = depot,
                 DepotTopPiece = depot > 0 ? now.RewardDepot[depot - 1] : 0,
-                Emitters = new bool[m_pieces.Length],
-                Charges = new float[m_pieces.Length],
-                Selected = m_selected,
+                Emitters = new bool[pieces.Length],
+                Charges = new float[pieces.Length],
+                UnlockDays = new int[pieces.Length],
+                RewardCounts = new int[pieces.Length],
+                Selected = m_shown.Selected,
                 CanInteract = CanInteract,
                 CanRetry = m_session.CanRetry,
                 CanClaimDay = ClaimShown,
-                OrdersEntering = m_ordersEntering,
-                OrderBadges = new MergeOrderBadge[m_pieces.Length]
+                OrdersEntering = m_shown.OrdersEntering,
+                OrderBadges = new MergeOrderBadge[pieces.Length]
             };
-            m_ordersEntering = false;
+            m_shown.OrdersEntering = false;
             ShowOrders(data, now);
-            var settings = m_session.Rules.Settings;
+            var rules = m_session.Rules;
+            var settings = rules.Settings;
             if (now.Stamina < settings.StaminaMax)
                 data.StaminaCountdown = now.StaminaAnchor + settings.StaminaRecoverSeconds - now.LogicalTime;
-            for (int cell = 0; cell < m_pieces.Length; cell++)
+            for (int cell = 0; cell < pieces.Length; cell++)
             {
-                if (!ShowsLogic(now, cell) || m_states[cell] != CellState.Normal)
+                // 遮罩上的解锁日和奖励数量按会话规则的初始棋盘（Y × 宽 + X 排序，下标即格子）。
+                var initial = rules.InitialBoard[cell];
+                if (states[cell] == CellState.DayMask && initial.UnlockDay > m_shown.Day)
+                    data.UnlockDays[cell] = initial.UnlockDay;
+                else if (states[cell] == CellState.RewardMask && initial.Rewards.Count > 0)
+                    data.RewardCounts[cell] = initial.Rewards[0].Count;
+
+                if (!m_shown.ShowsLogic(now, cell) || states[cell] != CellState.Normal)
                     continue;
-                var piece = m_session.Rules.Pieces[m_pieces[cell]];
+                var piece = rules.Pieces[pieces[cell]];
                 data.Emitters[cell] = piece.IsManualEmitter;
                 long chargeEnd = now.ChargeEndTime(cell);
                 if (chargeEnd != 0)
@@ -276,18 +245,19 @@ namespace GameLogic
         public void Retry() => m_session.Retry();
 
         /// <summary>
-        /// 订单栏显示的是 <see cref="m_shownDone"/> 里还没完成的订单；已有数量和能否交付按最新逻辑状态算，
+        /// 订单栏显示的是 <see cref="MergeBoardShownState.Done"/> 里还没完成的订单；已有数量和能否交付按最新逻辑状态算，
         /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
             var rules = m_session.Rules;
-            var orderIds = rules.Days[m_shownDay - 1].OrderIds;
+            var orderIds = rules.Days[m_shown.Day - 1].OrderIds;
+            var done = m_shown.Done;
             // 换天的表现还没落地时，栏里是前一天的订单，逻辑状态已经是新一天：这时不再统计。
-            bool current = now.Day == m_shownDay;
-            for (int index = 0; index < m_shownDone.Length; index++)
+            bool current = now.Day == m_shown.Day;
+            for (int index = 0; index < done.Length; index++)
             {
-                if (m_shownDone[index])
+                if (done[index])
                     continue;
 
                 var order = rules.Orders[orderIds[index]];
@@ -300,14 +270,14 @@ namespace GameLogic
                     complete = progress.Deliverable;
                 }
 
-                bool locked = IsOrderLocked(index);
+                bool locked = m_queue.IsOrderLocked(index);
                 var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
                 foreach (var need in order.Requirements)
                 {
-                    for (int cell = 0; !locked && cell < m_pieces.Length; cell++)
+                    for (int cell = 0; !locked && cell < m_shown.Pieces.Length; cell++)
                     {
-                        if (m_pieces[cell] == need.PieceId && ShowsLogic(now, cell) &&
-                            rules.CellStates[m_states[cell]].CanSubmitOrder && badge > data.OrderBadges[cell])
+                        if (m_shown.Pieces[cell] == need.PieceId && m_shown.ShowsLogic(now, cell) &&
+                            rules.CellStates[m_shown.States[cell]].CanSubmitOrder && badge > data.OrderBadges[cell])
                             data.OrderBadges[cell] = badge;
                     }
                 }
@@ -328,32 +298,22 @@ namespace GameLogic
             data.Orders.Sort((a, b) => a.Ready != b.Ready ? (a.Ready ? -1 : 1) : a.Index.CompareTo(b.Index));
         }
 
-        private bool IsOrderLocked(int index)
-        {
-            foreach (var task in m_tasks)
-            {
-                if (task.Order == index)
-                    return true;
-            }
-            return false;
-        }
-
         /// <summary>交付订单栏里的一张订单；它的完成动画还在播放时不能再点。</summary>
         public void DeliverOrder(int index)
         {
-            if (!CanInteract || (uint)index >= (uint)m_shownDone.Length || m_shownDone[index] || IsOrderLocked(index) ||
-                m_session.State.Day != m_shownDay)
+            if (!CanInteract || (uint)index >= (uint)m_shown.Done.Length || m_shown.Done[index] ||
+                m_queue.IsOrderLocked(index) || m_session.State.Day != m_shown.Day)
                 return;
 
             m_notice = null;
-            m_session.TrySubmit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shownDay - 1].OrderIds[index]), out _);
+            m_session.TrySubmit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shown.Day - 1].OrderIds[index]), out _);
         }
 
         /// <summary>
         /// 领取入口是否显示：可领取已经落地，而且没有订单的表现还在播。
         /// 各单的表现并行播放，后交付的一单可能先播完，入口要等最慢的一单。
         /// </summary>
-        private bool ClaimShown => m_shownClaim && !m_tasks.Exists(task => task.Order >= 0);
+        private bool ClaimShown => m_shown.Claim && !m_queue.PlaysOrder;
 
         /// <summary>刚完成的经营日的日奖励，给奖励弹窗展示：图标资源地址和数量。</summary>
         public List<(string Icon, int Count)> DayRewards(int day) =>
@@ -369,23 +329,19 @@ namespace GameLogic
             m_session.TrySubmit(MergeCommand.ClaimDayReward(), out _);
         }
 
-        /// <summary>界面上这一格显示的就是逻辑状态里的棋子（没有等待落地的表现）。</summary>
-        private bool ShowsLogic(IMergeQuery logic, int cell) =>
-            logic.Cells[cell] == m_pieces[cell] && logic.States[cell] == m_states[cell];
-
         /// <summary>
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
         /// 再点一次已选中的棋子是激活它：手动发射器产出，资源棋子收取。
         /// </summary>
         public void Tap(int cell)
         {
-            if (m_session.State == null || m_modal || (uint)cell >= (uint)m_pieces.Length)
+            if (m_session.State == null || m_shown.Modal || (uint)cell >= (uint)m_shown.Pieces.Length)
                 return;
 
             m_notice = null;
-            if (cell == m_selected && m_states[cell] == CellState.Normal)
+            if (cell == m_shown.Selected && m_shown.States[cell] == CellState.Normal)
             {
-                var piece = m_session.Rules.Pieces[m_pieces[cell]];
+                var piece = m_session.Rules.Pieces[m_shown.Pieces[cell]];
                 if (piece.IsManualEmitter)
                     Submit(MergeCommand.TapEmitter(cell), cell);
                 else if (piece.Kind == PieceKind.Resource)
@@ -393,19 +349,19 @@ namespace GameLogic
                 return;
             }
 
-            m_selected = m_states[cell] == CellState.Empty ? -1 : cell;
+            m_shown.Selected = m_shown.States[cell] == CellState.Empty ? -1 : cell;
             Refresh();
         }
 
-        public void PopBubble() => Submit(MergeCommand.PopBubble(m_selected), m_selected);
+        public void PopBubble() => Submit(MergeCommand.PopBubble(m_shown.Selected), m_shown.Selected);
 
-        public void ReleaseBubble() => Submit(MergeCommand.ReleaseBubble(m_selected), m_selected);
+        public void ReleaseBubble() => Submit(MergeCommand.ReleaseBubble(m_shown.Selected), m_shown.Selected);
 
-        public void SkipCharge() => Submit(MergeCommand.SkipCharge(m_selected), m_selected);
+        public void SkipCharge() => Submit(MergeCommand.SkipCharge(m_shown.Selected), m_shown.Selected);
 
-        public void Sell() => Submit(MergeCommand.Sell(m_selected), m_selected);
+        public void Sell() => Submit(MergeCommand.Sell(m_shown.Selected), m_shown.Selected);
 
-        public void Delete() => Submit(MergeCommand.Delete(m_selected), m_selected);
+        public void Delete() => Submit(MergeCommand.Delete(m_shown.Selected), m_shown.Selected);
 
         /// <summary>撤销最近一次出售或删除；原格的出售表现还没播完时先不能撤。</summary>
         public void Undo()
@@ -434,7 +390,7 @@ namespace GameLogic
         public void ClaimReward()
         {
             var state = m_session.State;
-            int depot = state == null ? 0 : state.RewardDepot.Count - m_pendingDepot;
+            int depot = state == null ? 0 : state.RewardDepot.Count - m_queue.PendingDepot;
             if (depot > 0 && CanInteract && m_session.TrySubmit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]), out var rejection))
                 ShowRejection(rejection);
         }
@@ -442,7 +398,7 @@ namespace GameLogic
         /// <summary>对一个格子提交指令；正在播放表现的格子暂时不能操作。</summary>
         private void Submit(MergeCommand command, int cell)
         {
-            if (CanInteract && cell >= 0 && !IsLocked(cell) && m_session.TrySubmit(command, out var rejection))
+            if (CanInteract && cell >= 0 && !m_queue.IsLocked(cell) && m_session.TrySubmit(command, out var rejection))
                 ShowRejection(rejection);
         }
 
@@ -466,13 +422,13 @@ namespace GameLogic
         }
 
         /// <summary>这一格的棋子现在能不能拖起来：格子状态允许拖拽，且没有在播放表现。</summary>
-        public bool CanDrag(int cell) => CanInteract && !IsLocked(cell) && m_pieces[cell] != 0 &&
-            m_session.Rules.CellStates[m_states[cell]].CanDrag;
+        public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) && m_shown.Pieces[cell] != 0 &&
+            m_session.Rules.CellStates[m_shown.States[cell]].CanDrag;
 
         public void Drag(int source, int target)
         {
             // 正在播放表现的格子暂时不能操作。
-            if (!CanInteract || target < 0 || IsLocked(source) || IsLocked(target))
+            if (!CanInteract || target < 0 || m_queue.IsLocked(source) || m_queue.IsLocked(target))
                 return;
 
             m_notice = null;
@@ -485,161 +441,22 @@ namespace GameLogic
                 return;
 
             if (commit.Command.Kind == MergeCommandType.Drag)
-                m_selected = commit.Command.B;
+                m_shown.Selected = commit.Command.B;
             else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
                      or MergeCommandType.Delete or MergeCommandType.StoreToBag)
-                m_selected = -1;
+                m_shown.Selected = -1;
 
-            // 不延迟的结果如果落在正在播放表现的格子上，也排到那条表现后面，免得被它的落地盖掉。
-            if (Array.TrueForAll(commit.Events, item => IsImmediate(item) && !Array.Exists(ChangedCells(item), IsLocked)))
+            if (m_queue.ShowsAtOnce(commit.Events))
             {
                 foreach (var item in commit.Events)
-                    ShowCells(commit.After, item);
+                    m_shown.ShowCells(commit.After, item);
                 Refresh();
                 return;
             }
 
-            var task = new PresentationTask { Command = commit.Command, Events = commit.Events, After = commit.After };
             // 领取日奖励：奖励弹窗关闭（换天落地）前整个棋盘不可操作。
-            m_modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
-            foreach (var item in commit.Events)
-            {
-                foreach (int cell in ChangedCells(item))
-                    task.Cells.Add(cell);
-                if (item.Kind == MergeEventKind.OrderDelivered)
-                    task.Order = item.OrderIndex;
-                if (item.Kind == MergeEventKind.ResourceChanged && item.Amount > 0)
-                    m_pendingGains[(int)item.ResourceType] += item.Amount;
-                else if (item.Kind == MergeEventKind.RewardStored)
-                    m_pendingDepot += item.Amount;
-            }
-
-            var earlier = m_tasks.FindAll(other => other.Cells.Overlaps(task.Cells));
-            m_tasks.Add(task);
-            Refresh();
-            Play(task, earlier, m_cancel.Token).Forget();
-        }
-
-        private async UniTaskVoid Play(PresentationTask task, List<PresentationTask> earlier, CancellationToken token)
-        {
-            // 正在播放的事件下标，以及它是否已经落地；每条事件只落地一次。
-            int index = 0;
-            bool landed = false;
-            void LandOnce()
-            {
-                if (landed || token.IsCancellationRequested)
-                    return;
-                landed = true;
-                Land(task, task.Events[index]);
-            }
-
-            try
-            {
-                // 涉及同一格子的更早任务先播完。
-                while (earlier.Exists(other => !other.Done))
-                {
-                    await UniTask.Yield();
-                    if (token.IsCancellationRequested)
-                        return;
-                }
-
-                for (; index < task.Events.Length; index++, landed = false)
-                {
-                    // 花费在提交时已经显示。
-                    if (IsCost(task.Events[index]))
-                        continue;
-
-                    // 界面没有在播放中途落地的，播完时落地。
-                    await m_view.Play(task.Events[index], task.Command, LandOnce, token);
-                    if (token.IsCancellationRequested)
-                        return;
-                    LandOnce();
-                }
-            }
-            finally
-            {
-                // 取消时任务已由 SkipToLatest 清掉。表现抛出异常时（由 UniTask 记录），
-                // 还没落地的事件直接落地并结束任务，格子不会一直锁着。
-                if (!token.IsCancellationRequested)
-                {
-                    for (; index < task.Events.Length; index++, landed = false)
-                    {
-                        if (!IsCost(task.Events[index]))
-                            LandOnce();
-                    }
-
-                    task.Done = true;
-                    m_tasks.Remove(task);
-                    Refresh();
-                }
-            }
-        }
-
-        private void Land(PresentationTask task, MergeEvent item)
-        {
-            ShowCells(task.After, item);
-            if (item.Kind == MergeEventKind.ResourceChanged)
-                m_pendingGains[(int)item.ResourceType] -= item.Amount;
-            else if (item.Kind == MergeEventKind.RewardStored)
-                m_pendingDepot -= item.Amount;
-            else if (item.Kind == MergeEventKind.OrderDelivered)
-                m_shownDone[item.OrderIndex] = true;
-            else if (item.Kind == MergeEventKind.DayRewardReady)
-                m_shownClaim = true;
-            else if (item.Kind == MergeEventKind.DayAdvanced)
-            {
-                // 奖励弹窗已关闭：换到新一天的订单，棋盘恢复操作。
-                m_shownDay = item.Day;
-                m_shownDone = new bool[m_session.Rules.Days[m_shownDay - 1].OrderIds.Count];
-                m_shownClaim = false;
-                m_modal = false;
-                m_ordersEntering = true;
-            }
-            Refresh();
-        }
-
-        /// <summary>
-        /// 事件落地时显示会变的格子，也是播放期间锁定的格子。
-        /// 发射器自己和发奖的遮罩格只是飞行的起点，不在其中，所以发射器可以连点。
-        /// </summary>
-        private static int[] ChangedCells(MergeEvent item) => item.Kind switch
-        {
-            MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped or MergeEventKind.PiecesMerged =>
-                new[] { item.Source, item.Target },
-            MergeEventKind.PieceCollected or MergeEventKind.PieceDisposed or MergeEventKind.PieceStored =>
-                new[] { item.Source },
-            MergeEventKind.ResourceChanged or MergeEventKind.RewardStored or MergeEventKind.ChargeSkipped
-                or MergeEventKind.BagExpanded or MergeEventKind.OrderDelivered or MergeEventKind.DayRewardReady
-                or MergeEventKind.DayAdvanced => Array.Empty<int>(),
-            // 交付从背包扣的棋子不涉及棋盘格。
-            MergeEventKind.PieceDelivered => item.Source < 0 ? Array.Empty<int>() : new[] { item.Source },
-            _ => new[] { item.Target }
-        };
-
-        /// <summary>把事件改变的格子显示成该指令生效后的样子。</summary>
-        private void ShowCells(IMergeQuery after, MergeEvent item)
-        {
-            foreach (int cell in ChangedCells(item))
-            {
-                m_pieces[cell] = after.Cells[cell];
-                m_states[cell] = after.States[cell];
-                // 选中的棋子被这条事件拿走（例如订单交付扣除）：取消选中。
-                if (cell == m_selected && m_states[cell] == CellState.Empty)
-                    m_selected = -1;
-            }
-        }
-
-        private void ShowLatestCells(IMergeQuery state)
-        {
-            m_pieces = new int[state.Cells.Count];
-            m_states = new CellState[m_pieces.Length];
-            for (int i = 0; i < m_pieces.Length; i++)
-            {
-                m_pieces[i] = state.Cells[i];
-                m_states[i] = state.States[i];
-            }
-            if (m_selected >= m_pieces.Length || (m_selected >= 0 && m_states[m_selected] == CellState.Empty))
-                m_selected = -1;
+            m_shown.Modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
+            m_queue.Enqueue(commit);
         }
 
         /// <summary>
@@ -648,15 +465,9 @@ namespace GameLogic
         /// </summary>
         public void SkipToLatest()
         {
-            m_cancel.Cancel();
-            m_cancel.Dispose();
-            m_cancel = new CancellationTokenSource();
-            m_view.CompleteAnimations();
-            m_tasks.Clear();
-            Array.Clear(m_pendingGains, 0, m_pendingGains.Length);
-            m_pendingDepot = 0;
-            m_modal = false;
-            m_ordersEntering = false;
+            m_queue.Skip();
+            m_shown.Modal = false;
+            m_shown.OrdersEntering = false;
         }
 
         public void OnBoardChanged(IMergeBoardSession session)
@@ -671,60 +482,58 @@ namespace GameLogic
                 return;
 
             SkipToLatest();
-            m_selected = -1;
+            m_shown.Selected = -1;
             m_notice = m_session.NeedsReplay is bool replay ? G.R(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
             Refresh();
         }
 
-        public void Dispose()
-        {
-            SkipToLatest();
-            m_cancel.Dispose();
-        }
+        public void Dispose() => m_queue.Dispose();
 
         private void DescribeSelection(MergeBoardViewData data, IMergeQuery now)
         {
-            if (m_selected < 0)
+            int selected = m_shown.Selected;
+            if (selected < 0)
             {
                 // 来源：出售或删除后信息栏留着被处置棋子的名称，说明行写撤销的代价，按钮换成撤销。
                 if (now.UndoPiece != 0)
                 {
                     data.Title = G.R(TbMergePieceConfig.DataMap[now.UndoPiece].NameTextId);
                     data.Description = now.UndoGold > 0 ? G.R(TEXT_UNDO_SELL, now.UndoGold) : G.R(TEXT_UNDO_DELETE);
-                    data.CanUndo = !IsLocked(now.UndoCell);
+                    data.CanUndo = !m_queue.IsLocked(now.UndoCell);
                 }
                 return;
             }
 
-            if (ShowsLogic(now, m_selected) && !IsLocked(m_selected))
+            var state = m_shown.States[selected];
+            if (m_shown.ShowsLogic(now, selected) && !m_queue.IsLocked(selected))
             {
-                if (m_states[m_selected] == CellState.Normal)
+                if (state == CellState.Normal)
                 {
-                    var disposal = m_session.Rules.Pieces[m_pieces[m_selected]].Disposal;
+                    var disposal = m_session.Rules.Pieces[m_shown.Pieces[selected]].Disposal;
                     data.CanSell = disposal == PieceDisposal.Sell;
                     data.CanDelete = disposal == PieceDisposal.Delete;
                 }
-                data.CanPopBubble = m_states[m_selected] == CellState.Bubble;
-                data.ReleasePrice = MergeGame.BubbleReleasePrice(m_session.Rules, now, m_selected);
-                data.SkipPrice = MergeGame.SkipChargePrice(m_session.Rules, now, m_selected);
+                data.CanPopBubble = state == CellState.Bubble;
+                data.ReleasePrice = MergeGame.BubbleReleasePrice(m_session.Rules, now, selected);
+                data.SkipPrice = MergeGame.SkipChargePrice(m_session.Rules, now, selected);
             }
 
-            switch (m_states[m_selected])
+            switch (state)
             {
                 case CellState.NormalMask:
                     data.Description = G.R(TEXT_NORMAL_MASK);
                     break;
                 case CellState.DayMask:
-                    data.Description = G.R(TEXT_DAY_MASK, m_session.Rules.InitialBoard[m_selected].UnlockDay);
+                    data.Description = G.R(TEXT_DAY_MASK, m_session.Rules.InitialBoard[selected].UnlockDay);
                     break;
                 case CellState.RewardMask:
                     data.Description = G.R(TEXT_REWARD_MASK);
                     break;
                 default:
-                    var piece = TbMergePieceConfig.DataMap[m_pieces[m_selected]];
+                    var piece = TbMergePieceConfig.DataMap[m_shown.Pieces[selected]];
                     data.Title = G.R(piece.NameTextId);
                     // 来源：气泡的说明是固定文案。
-                    data.Description = G.R(m_states[m_selected] == CellState.Bubble ? TEXT_BUBBLE : piece.DescTextId);
+                    data.Description = G.R(state == CellState.Bubble ? TEXT_BUBBLE : piece.DescTextId);
                     break;
             }
         }
