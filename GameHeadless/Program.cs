@@ -106,6 +106,7 @@ static int FirstManualEmitter(MergeRules rules, IMergeQuery state) => Enumerable
 // 序号 4 留给服务端权威验收的「时间超前」用例：那条只由服务端宿主拒绝，不进共享规则。
 // 之后是生产指令：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条其余生产指令；
 // 正式配置下这几条会被拒绝（没在充能、不是资源棋子、不是气泡、仓里没有），用来核对每种指令在各端得到同一结果。
+// 最后用 GM 指令生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取。
 static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 {
     long time = opening.State.LogicalTime;
@@ -124,7 +125,7 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     long sequence = 5;
     void Add(MergeCommand command)
     {
-        game.Submit(command, ++sequence, time + 3);
+        game.Submit(command, ++sequence, time + 3, allowGm: true);
         operations.Add(Operation(sequence, time + 3, command));
     }
 
@@ -139,12 +140,27 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
                  MergeCommand.ClaimReward(game.State.Cells[emitter])
              })
         Add(command);
+
+    // 正式数据下气泡、资源棋子和临时奖励仓难以自然到达：用 GM 指令摆出来，再走一遍释放、收取、领取的成功路径。
+    int resource = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Resource &&
+        piece.SubType == (int)RewardType.Stamina).Min(piece => piece.Id);
+    // 点完发射器棋盘可能是满的，先合成一次腾出空格。
+    if (FirstMerge(rules, game.State) is { } free)
+        Add(MergeCommand.Drag(free.Source, free.Target));
+    int empty = game.State.States.ToList().IndexOf(CellState.Empty);
+    foreach (var command in new[]
+             {
+                 MergeCommand.GmPutPiece(empty, resource, 600), MergeCommand.ReleaseBubble(empty),
+                 MergeCommand.CollectResource(empty), MergeCommand.GmStoreReward(resource),
+                 MergeCommand.ClaimReward(resource)
+             })
+        Add(command);
     return new ReplayInput("merge-once", rules.InitialStateId, time, Convert.ToBase64String(opening.SaveState()),
         operations.ToArray());
 }
 
 static ReplayOperation Operation(long sequence, long time, MergeCommand command) =>
-    new(sequence, time, command.Kind, command.A, command.B);
+    new(sequence, time, command.Kind, command.A, command.B, command.C);
 
 static MergeCommand Command(ReplayOperation operation) => operation.Kind switch
 {
@@ -155,6 +171,8 @@ static MergeCommand Command(ReplayOperation operation) => operation.Kind switch
     MergeCommandType.PopBubble => MergeCommand.PopBubble(operation.A),
     MergeCommandType.CollectResource => MergeCommand.CollectResource(operation.A),
     MergeCommandType.ClaimReward => MergeCommand.ClaimReward(operation.A),
+    MergeCommandType.GmPutPiece => MergeCommand.GmPutPiece(operation.A, operation.B, operation.C),
+    MergeCommandType.GmStoreReward => MergeCommand.GmStoreReward(operation.A),
     _ => throw new ArgumentException($"未知的指令类型 {operation.Kind}")
 };
 
@@ -166,7 +184,8 @@ static ReplayReport Run(ReplayInput input, MergeRules rules)
     for (int i = 0; i < steps.Length; i++)
     {
         var operation = input.Operations[i];
-        var outcome = game.Submit(Command(operation), operation.Sequence, operation.LogicalTime);
+        // Headless 和开发环境的服务器一样接受 GM 指令；不接受时的拒绝见固定用例 gm-generate。
+        var outcome = game.Submit(Command(operation), operation.Sequence, operation.LogicalTime, allowGm: true);
         steps[i] = new ReplayStep(outcome.Rejection, Snapshot(game, operation.Sequence),
             outcome.Events.Select(item => new ReplayEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value)).ToArray());
     }
@@ -310,7 +329,7 @@ sealed record ReplayInput(string Scenario, string InitialStateId, long OpeningTi
     ReplayOperation[] Operations);
 
 /// <param name="A">指令参数，含义同 <see cref="MergeCommand.A"/>。</param>
-readonly record struct ReplayOperation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B);
+readonly record struct ReplayOperation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C);
 
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
 

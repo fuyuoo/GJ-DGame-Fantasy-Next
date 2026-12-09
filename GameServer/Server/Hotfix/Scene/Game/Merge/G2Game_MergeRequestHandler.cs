@@ -18,6 +18,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         new(() => MergeRuleTables.Load(ConfigSystem.Instance.Tables));
     private static MergeRules Rules => ConfiguredRules.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
+    // GM 指令只在开发环境（启动参数 -m Develop）接受；其余环境按 GmNotAllowed 拒绝并确认序号。
+    private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == "Develop";
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {
@@ -166,7 +168,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         bool ahead = operation.LogicalTime > receivedAt + Rules.Settings.CommandTimeToleranceSeconds;
         var outcome = ahead
             ? default
-            : game.Submit(command, sequence, operation.LogicalTime);
+            : game.Submit(command, sequence, operation.LogicalTime, AllowGm);
         var confirmation = new MergeCommandReceipt
         {
             State = game.SaveState(),
@@ -197,6 +199,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         MergeCommandKind.PopBubble when operation.Cell != null => MergeCommand.PopBubble(operation.Cell.Cell),
         MergeCommandKind.CollectResource when operation.Cell != null => MergeCommand.CollectResource(operation.Cell.Cell),
         MergeCommandKind.ClaimReward when operation.ClaimReward != null => MergeCommand.ClaimReward(operation.ClaimReward.PieceId),
+        MergeCommandKind.GmPutPiece when operation.Gm != null => MergeCommand.GmPutPiece(operation.Gm.Cell, operation.Gm.PieceId, operation.Gm.BubbleSeconds),
+        MergeCommandKind.GmStoreReward when operation.Gm != null => MergeCommand.GmStoreReward(operation.Gm.PieceId),
         _ => null
     };
 

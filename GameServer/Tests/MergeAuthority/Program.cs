@@ -183,11 +183,14 @@ Client.Run(async () =>
         Convert.ToBase64String(corrected.Snapshot.State) == replay.Steps[2].State.Saved,
         "时间被拒后按快照恢复：换支并下发未受影响的权威状态");
 
-    // 生产指令：合成出发射器、点击发射器，以及跳过充能、收取、释放、戳破、领取各一条，逐条与 Headless 比较。
+    // 生产指令：合成出发射器、点击发射器，以及跳过充能、收取、释放、戳破、领取各一条，
+    // 再用 GM 指令生成气泡和临时奖励仓棋子走通释放、收取、领取，逐条与 Headless 比较。
     var production = replay.Input.Operations.Skip(4).ToArray();
-    Require(production.Select(item => item.Kind).Distinct().Count() == 7 &&
-        replay.Steps.Skip(4).Any(step => step.Events.Any(item => item.Kind == MergeEventKind.PieceSpawned)),
-        "预设场景含全部 7 种已实现的指令，发射器至少产出一次");
+    var produced = replay.Steps.Skip(4).SelectMany(step => step.Events).Select(item => item.Kind).ToHashSet();
+    Require(production.Select(item => item.Kind).Distinct().Count() == 9 &&
+        produced.IsSupersetOf([MergeEventKind.PieceSpawned, MergeEventKind.BubbleReleased,
+            MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed]),
+        "预设场景含全部 9 种已实现的指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取都成功");
     for (int index = 0; index < production.Length; index++)
     {
         using var confirmed = await Submit(reconnected, version, corrected.Branch, production[index].Sequence, production[index]);
@@ -261,6 +264,16 @@ static CSMergeOperation Command(long sequence, Operation operation)
             command.ClaimReward = CSMergeClaimReward.Create();
             command.ClaimReward.PieceId = operation.A;
             break;
+        case MergeCommandType.GmPutPiece:
+            command.Gm = CSMergeGm.Create();
+            command.Gm.Cell = operation.A;
+            command.Gm.PieceId = operation.B;
+            command.Gm.BubbleSeconds = operation.C;
+            break;
+        case MergeCommandType.GmStoreReward:
+            command.Gm = CSMergeGm.Create();
+            command.Gm.PieceId = operation.A;
+            break;
         default:
             command.Cell = CSMergeCell.Create();
             command.Cell.Cell = operation.A;
@@ -326,7 +339,7 @@ sealed record ReplayInput(Operation[] Operations);
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
 sealed record ReplayState(long LogicalTime, int Stamina, string Saved, string Digest);
 sealed record ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
-readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B);
+readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C = 0);
 
 [Message]
 public sealed class RepeatLoginHandler : Message<G2C_RepeatLogin>

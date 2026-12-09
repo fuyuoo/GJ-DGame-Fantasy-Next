@@ -32,7 +32,11 @@ namespace DGame.SharedGameplay
         NotBubble,
         NotResource,
         /// <summary>临时奖励仓里没有这个棋子。</summary>
-        NotInDepot
+        NotInDepot,
+        /// <summary>GM 指令只在宿主允许时生效：GM 离线棋盘，或开发环境的服务器。</summary>
+        GmNotAllowed,
+        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、目标格不是空格、气泡秒数为负。</summary>
+        GmInvalid
     }
 
     /// <summary>取值与协议的 MergeCommandKind 相同。</summary>
@@ -44,21 +48,27 @@ namespace DGame.SharedGameplay
         ReleaseBubble = 4,
         PopBubble = 5,
         CollectResource = 6,
-        ClaimReward = 13
+        ClaimReward = 13,
+        GmPutPiece = 14,
+        GmStoreReward = 15
     }
 
-    /// <summary>一条玩家指令。<see cref="A"/>、<see cref="B"/> 的含义由类型决定，用工厂方法创建。</summary>
+    /// <summary>一条玩家指令。<see cref="A"/>、<see cref="B"/>、<see cref="C"/> 的含义由类型决定，用工厂方法创建。</summary>
     public readonly struct MergeCommand : IEquatable<MergeCommand>
     {
         public MergeCommandType Kind { get; }
         public int A { get; }
         public int B { get; }
+        public int C { get; }
+        /// <summary>GM 指令用来直接生成验收所需的局面，宿主不允许时被拒绝。</summary>
+        public bool IsGm => Kind == MergeCommandType.GmPutPiece || Kind == MergeCommandType.GmStoreReward;
 
-        private MergeCommand(MergeCommandType kind, int a, int b)
+        private MergeCommand(MergeCommandType kind, int a, int b, int c = 0)
         {
             Kind = kind;
             A = a;
             B = b;
+            C = c;
         }
 
         /// <summary>把源格的棋子拖到目标格：依次按移动、合成、交换判定。</summary>
@@ -82,9 +92,16 @@ namespace DGame.SharedGameplay
         /// <summary>从临时奖励仓领取该棋子最后入仓的那一个，放到行优先第一个空格。</summary>
         public static MergeCommand ClaimReward(int pieceId) => new MergeCommand(MergeCommandType.ClaimReward, pieceId, 0);
 
-        public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B;
+        /// <summary>GM：在空格上生成一个棋子；<paramref name="bubbleSeconds"/> 大于 0 时是这么多秒后到期的气泡。</summary>
+        public static MergeCommand GmPutPiece(int cell, int pieceId, int bubbleSeconds) =>
+            new MergeCommand(MergeCommandType.GmPutPiece, cell, pieceId, bubbleSeconds);
+
+        /// <summary>GM：往临时奖励仓放一个棋子。</summary>
+        public static MergeCommand GmStoreReward(int pieceId) => new MergeCommand(MergeCommandType.GmStoreReward, pieceId, 0);
+
+        public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
-        public override int GetHashCode() => ((int)Kind * 397 ^ A) * 397 ^ B;
+        public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C;
     }
 
     public enum MergeEventKind
@@ -101,7 +118,7 @@ namespace DGame.SharedGameplay
         ResourceChanged = 5,
         /// <summary>Value 个棋子 Piece 进入临时奖励仓；Source 是来源格，没有为 -1。</summary>
         RewardStored = 6,
-        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格）。Value 大于 0 时是气泡，值为气泡秒数。</summary>
+        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格），GM 生成的为 -1。Value 大于 0 时是气泡，值为气泡秒数。</summary>
         PieceSpawned = 7,
         /// <summary>Target 的气泡被释放，原棋子 Piece 留下。</summary>
         BubbleReleased = 8,

@@ -6,7 +6,7 @@
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1 -MongoExe C:/path/to/mongod.exe
 ```
 
-脚本使用回环地址、临时端口和独立 MongoDB 数据目录启动真实 Fantasy。客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC；开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件、完整状态字节和状态摘要。覆盖合法合成并解开遮罩、空源格拒绝、重复批次只结算一次、逻辑时间超前与倒退被拒后按快照恢复。之后逐条提交预设场景里的生产指令（合成出发射器、点击发射器、跳过充能、收取、释放、戳破、领取），每条确认都与 Headless 一致。测试丢弃首次确认作为应用层丢包模拟，并在 Fantasy 重启后通过正式登录和握手验证持久化状态。日志与报告位于 `.agents/runs/merge-authority-*`。
+脚本使用回环地址、临时端口和独立 MongoDB 数据目录启动真实 Fantasy。客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC；开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件、完整状态字节和状态摘要。覆盖合法合成并解开遮罩、空源格拒绝、重复批次只结算一次、逻辑时间超前与倒退被拒后按快照恢复。之后逐条提交预设场景里的生产指令（合成出发射器、点击发射器、跳过充能、收取、释放、戳破、领取），再用 GM 指令生成气泡和临时奖励仓棋子，走通释放、收取、领取的成功路径，每条确认都与 Headless 一致。测试丢弃首次确认作为应用层丢包模拟，并在 Fantasy 重启后通过正式登录和握手验证持久化状态。日志与报告位于 `.agents/runs/merge-authority-*`。
 
 ## Unity 离线与联机 PlayMode
 
@@ -24,7 +24,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 - 成功的开局响应另带 `ServerTime`（服务器当前 Unix 秒），供客户端作逻辑时间锚点。
 - 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind` 和该类型对应的一个参数；回包按输入顺序返回每条拒绝码、领域事件（`CSMergeEvent`，字段同共享规则 `MergeEvent`）和最终快照。快照 `CSMergeSnapshot.State` 是完整玩法状态的字节，用 `MergeGame.Restore` 读取。
 - 逻辑时间由客户端用开局锚点加本机单调时钟生成，断网期间照常前进，每次打开玩法重新对时。服务端按指令携带的逻辑时间结算：晚于收到时间加容差（GameConfig `CommandTimeToleranceSeconds`）返回 `LogicalTimeAhead`，早于上一条已生效指令返回 `LogicalTimeRegressed`；两者都确认序号、状态不变，客户端重放对不上，按数据不一致走快照恢复。
-- 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`ClaimReward`。其余类型（出售、删除、撤销、背包）或缺少对应参数时返回 `UnsupportedCommand`，不确认序号、不改存档。
+- 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`ClaimReward`，以及 GM 生成 `GmPutPiece`、`GmStoreReward`（参数 `CSMergeGm`）。
+- GM 生成是普通的批同步指令：客户端本地照常执行并上报，服务端只在开发环境（启动参数 `-m Develop`，`Host.CommandLineOptions.RuntimeMode`）用同一套规则结算；其余环境返回 `GmNotAllowed` 并确认序号，客户端重放对不上，按数据不一致走快照恢复。客户端入口是 GM 面板的快捷项（GM 配置表 `merge_put`、`merge_store`），只在 Editor 和开发包注册。其余类型（出售、删除、撤销、背包）或缺少对应参数时返回 `UnsupportedCommand`，不确认序号、不改存档。
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。相同分支和序号重发会返回原确认，批次内已确认的前缀也可安全重发。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
 - Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，并在业务成功时读取快照。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，保留当前原始待确认指令以便重试。

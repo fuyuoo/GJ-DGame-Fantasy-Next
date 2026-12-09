@@ -939,6 +939,8 @@ namespace Fantasy
             TakeFromBag = default;
             ClaimReward?.Dispose();
             ClaimReward = default;
+            Gm?.Dispose();
+            Gm = default;
             ObjectPool<CSMergeOperation>.Return(this);
         }
 
@@ -980,6 +982,12 @@ namespace Fantasy
         /// </summary>
         [ProtoMember(7)]
         public CSMergeClaimReward ClaimReward { get; set; }
+
+        /// <summary>
+        /// GmPutPiece、GmStoreReward
+        /// </summary>
+        [ProtoMember(8)]
+        public CSMergeGm Gm { get; set; }
     }
 
     [ProtoContract]
@@ -1102,6 +1110,47 @@ namespace Fantasy
         /// </summary>
         [ProtoMember(1)]
         public int PieceId { get; set; }
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeGm : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeGm Create()
+        {
+            var message = ObjectPool<CSMergeGm>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Cell = default;
+            PieceId = default;
+            BubbleSeconds = default;
+            ObjectPool<CSMergeGm>.Return(this);
+        }
+
+        /// <summary>
+        /// GmPutPiece 的目标格
+        /// </summary>
+        [ProtoMember(1)]
+        public int Cell { get; set; }
+
+        [ProtoMember(2)]
+        public int PieceId { get; set; }
+
+        /// <summary>
+        /// GmPutPiece：大于 0 时生成气泡
+        /// </summary>
+        [ProtoMember(3)]
+        public int BubbleSeconds { get; set; }
     }
 
     [ProtoContract]

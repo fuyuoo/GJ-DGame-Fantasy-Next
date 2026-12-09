@@ -183,6 +183,8 @@ namespace Fantasy
             TakeFromBag = default;
             ClaimReward?.Dispose();
             ClaimReward = default;
+            Gm?.Dispose();
+            Gm = default;
             ObjectPool<InnerMergeOperation>.Return(this);
         }
 
@@ -205,6 +207,8 @@ namespace Fantasy
         public InnerMergeTakeFromBag TakeFromBag { get; set; }
 
         public InnerMergeClaimReward ClaimReward { get; set; }
+
+        public InnerMergeGm Gm { get; set; }
     }
 
     [MemoryPackable]
@@ -315,6 +319,38 @@ namespace Fantasy
         }
 
         public int PieceId { get; set; }
+    }
+
+    [MemoryPackable]
+    public sealed partial class InnerMergeGm : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeGm Create()
+        {
+            var message = ObjectPool<InnerMergeGm>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Cell = default;
+            PieceId = default;
+            BubbleSeconds = default;
+            ObjectPool<InnerMergeGm>.Return(this);
+        }
+
+        public int Cell { get; set; }
+
+        public int PieceId { get; set; }
+
+        public int BubbleSeconds { get; set; }
     }
 
     [MemoryPackable]

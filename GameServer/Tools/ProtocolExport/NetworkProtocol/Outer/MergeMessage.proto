@@ -28,7 +28,9 @@ enum MergeCommandKind
     StoreToBag = 10,
     TakeFromBag = 11,
     ExpandBag = 12,
-    ClaimReward = 13
+    ClaimReward = 13,
+    GmPutPiece = 14, /// GM：只有开发环境的服务器接受
+    GmStoreReward = 15 /// GM：只有开发环境的服务器接受
 }
 
 message C2G_OpenMergeRequest // IRequest,G2C_OpenMergeResponse
@@ -74,6 +76,7 @@ message CSMergeOperation
     CSMergeCell Cell = 5; /// TapEmitter、SkipCharge、ReleaseBubble、PopBubble、CollectResource、Sell、Delete、StoreToBag
     CSMergeTakeFromBag TakeFromBag = 6; /// TakeFromBag
     CSMergeClaimReward ClaimReward = 7; /// ClaimReward
+    CSMergeGm Gm = 8; /// GmPutPiece、GmStoreReward
 }
 
 message CSMergeDrag
@@ -96,6 +99,13 @@ message CSMergeTakeFromBag
 message CSMergeClaimReward
 {
     int PieceId = 1; /// 领取该棋子最后一次入仓的那条
+}
+
+message CSMergeGm
+{
+    int Cell = 1; /// GmPutPiece 的目标格
+    int PieceId = 2;
+    int BubbleSeconds = 3; /// GmPutPiece：大于 0 时生成气泡
 }
 
 message CSMergeSnapshot

@@ -25,6 +25,8 @@ namespace GameLogic
 
     internal sealed class OnlineMergeBoardSession : IMergeBoardSession, IDisposable
     {
+        // GM 指令本地照常预测；服务器不在开发环境时会拒绝，重放对不上，按数据不一致恢复快照。
+        private const bool ALLOW_GM = true;
         private readonly GameClient m_client;
         private readonly MergeClock m_clock = new();
         private string PlayVersion => Rules.PlayVersion;
@@ -108,7 +110,7 @@ namespace GameLogic
 
             long sequence = m_confirmedSequence + m_pending.Count + 1;
             long time = m_clock.Now;
-            var outcome = m_prediction.Submit(command, sequence, time);
+            var outcome = m_prediction.Submit(command, sequence, time, ALLOW_GM);
             rejection = outcome.Rejection;
             if (outcome.Accepted)
             {
@@ -154,6 +156,16 @@ namespace GameLogic
                             case MergeCommandType.ClaimReward:
                                 item.ClaimReward = CSMergeClaimReward.Create();
                                 item.ClaimReward.PieceId = command.A;
+                                break;
+                            case MergeCommandType.GmPutPiece:
+                                item.Gm = CSMergeGm.Create();
+                                item.Gm.Cell = command.A;
+                                item.Gm.PieceId = command.B;
+                                item.Gm.BubbleSeconds = command.C;
+                                break;
+                            case MergeCommandType.GmStoreReward:
+                                item.Gm = CSMergeGm.Create();
+                                item.Gm.PieceId = command.A;
                                 break;
                             default:
                                 item.Cell = CSMergeCell.Create();
@@ -213,7 +225,7 @@ namespace GameLogic
                     for (int index = 0; index < batch.Length; index++)
                     {
                         var (number, time, command) = batch[index];
-                        var rejection = confirmed.Submit(command, number, time).Rejection;
+                        var rejection = confirmed.Submit(command, number, time, ALLOW_GM).Rejection;
                         matches &= response.Rejections[index] == (int)rejection;
                     }
                     if (!matches || response.Snapshot.Digest != confirmed.ComputeStateDigest(sequence))
@@ -300,7 +312,7 @@ namespace GameLogic
             long latest = confirmed.State.LogicalTime;
             foreach (var pending in m_pending)
             {
-                prediction.Submit(pending.Command, pending.Sequence, pending.Time);
+                prediction.Submit(pending.Command, pending.Sequence, pending.Time, ALLOW_GM);
                 latest = pending.Time;
             }
 
@@ -353,7 +365,7 @@ namespace GameLogic
                 if (pending.Sequence > sequence)
                     break;
 
-                replay.Submit(pending.Command, pending.Sequence, pending.Time);
+                replay.Submit(pending.Command, pending.Sequence, pending.Time, ALLOW_GM);
             }
 
             return replay.ComputeStateDigest(sequence) == digest;

@@ -55,6 +55,9 @@ namespace GameLogic
 
         /// <summary>把正在播放的补间直接完成。</summary>
         void CompleteAnimations();
+
+        /// <summary>指令被拒绝时给玩家的一句提示。</summary>
+        void ShowTip(string text);
     }
 
     /// <summary>
@@ -67,6 +70,11 @@ namespace GameLogic
         private const int TEXT_NORMAL_MASK = 51000012;
         private const int TEXT_DAY_MASK = 51000013;
         private const int TEXT_REWARD_MASK = 51000014;
+        private const int TEXT_BUBBLE = 51000015;
+        private const int TEXT_CHARGING = 51000018;
+        private const int TEXT_NO_STAMINA = 51000019;
+        private const int TEXT_NO_DIAMOND = 51000020;
+        private const int TEXT_BOARD_FULL = 51000021;
 
         private sealed class PresentationTask
         {
@@ -212,15 +220,30 @@ namespace GameLogic
         {
             var state = m_session.State;
             int depot = state == null ? 0 : state.RewardDepot.Count - m_pendingDepot;
-            if (depot > 0 && CanInteract)
-                m_session.TrySubmit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]), out _);
+            if (depot > 0 && CanInteract && m_session.TrySubmit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]), out var rejection))
+                ShowRejection(rejection);
         }
 
         /// <summary>对一个格子提交指令；正在播放表现的格子暂时不能操作。</summary>
         private void Submit(MergeCommand command, int cell)
         {
-            if (CanInteract && cell >= 0 && !IsLocked(cell))
-                m_session.TrySubmit(command, out _);
+            if (CanInteract && cell >= 0 && !IsLocked(cell) && m_session.TrySubmit(command, out var rejection))
+                ShowRejection(rejection);
+        }
+
+        /// <summary>来源有提示的拒绝原因：充能中、体力不足、钻石不足、满盘。</summary>
+        private void ShowRejection(MergeRejection rejection)
+        {
+            int text = rejection switch
+            {
+                MergeRejection.EmitterCharging => TEXT_CHARGING,
+                MergeRejection.NotEnoughStamina => TEXT_NO_STAMINA,
+                MergeRejection.NotEnoughDiamond => TEXT_NO_DIAMOND,
+                MergeRejection.BoardFull => TEXT_BOARD_FULL,
+                _ => 0
+            };
+            if (text != 0)
+                m_view.ShowTip(G.R(text));
         }
 
         /// <summary>这一格的棋子现在能不能拖起来：格子状态允许拖拽，且没有在播放表现。</summary>
@@ -419,7 +442,8 @@ namespace GameLogic
                 default:
                     var piece = TbMergePieceConfig.DataMap[m_pieces[m_selected]];
                     data.Title = G.R(piece.NameTextId);
-                    data.Description = G.R(piece.DescTextId);
+                    // 来源：气泡的说明是固定文案。
+                    data.Description = G.R(m_states[m_selected] == CellState.Bubble ? TEXT_BUBBLE : piece.DescTextId);
                     break;
             }
         }

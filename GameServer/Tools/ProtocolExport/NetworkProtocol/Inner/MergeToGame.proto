@@ -33,6 +33,7 @@ message InnerMergeOperation
     InnerMergeCell Cell = 5;
     InnerMergeTakeFromBag TakeFromBag = 6;
     InnerMergeClaimReward ClaimReward = 7;
+    InnerMergeGm Gm = 8;
 }
 
 message InnerMergeDrag
@@ -55,6 +56,13 @@ message InnerMergeTakeFromBag
 message InnerMergeClaimReward
 {
     int PieceId = 1;
+}
+
+message InnerMergeGm
+{
+    int Cell = 1;
+    int PieceId = 2;
+    int BubbleSeconds = 3;
 }
 
 message InnerMergeSnapshot

@@ -2934,5 +2934,61 @@
       "在周边进行合成以解锁此奖励",
       "Merge nearby to unlock this reward."
     ]
+  },
+  {
+    "ID": 51000015,
+    "ArgNum": 0,
+    "Content": [
+      "此棋子未解锁，等待或立即解锁",
+      "This item is locked. Wait or unlock it now."
+    ]
+  },
+  {
+    "ID": 51000016,
+    "ArgNum": 0,
+    "Content": [
+      "免费",
+      "Free"
+    ]
+  },
+  {
+    "ID": 51000017,
+    "ArgNum": 0,
+    "Content": [
+      "获取",
+      "Get"
+    ]
+  },
+  {
+    "ID": 51000018,
+    "ArgNum": 0,
+    "Content": [
+      "恢复中",
+      "Recovering"
+    ]
+  },
+  {
+    "ID": 51000019,
+    "ArgNum": 0,
+    "Content": [
+      "体力不足",
+      "Not enough energy"
+    ]
+  },
+  {
+    "ID": 51000020,
+    "ArgNum": 0,
+    "Content": [
+      "钻石不足",
+      "Not enough diamonds"
+    ]
+  },
+  {
+    "ID": 51000021,
+    "ArgNum": 0,
+    "Content": [
+      "棋盘已满",
+      "The board is full"
+    ]
   }
 ]

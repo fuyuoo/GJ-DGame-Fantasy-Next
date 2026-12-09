@@ -343,6 +343,7 @@ public sealed class OfflineMergeBoardTests
             var charging = session.State;
             yield return Tap(emitter);
             Assert.That(session.State, Is.SameAs(charging), "充能中点击发射器不产出");
+            yield return WaitFor(() => TipText() == G.R(51000018), "充能中点击发射器提示“恢复中”");
             int skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
             Assert.That(Find("CDSkip").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(skipPrice, 51000006)));
             yield return Click(Find("CDSkip"));
@@ -379,7 +380,8 @@ public sealed class OfflineMergeBoardTests
             yield return WaitFor(() => GameObject.Find("PopBubble") != null, "表现播完后，选中的气泡出现戳破按钮");
             Assert.That(Find("PopBubble").GetComponent<Button>().IsInteractable(), Is.True);
             int releasePrice = MergeGame.BubbleReleasePrice(rules, session.Project(), second);
-            Assert.That(Find("PopByDiamond").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(releasePrice, 51000003)));
+            Assert.That(Find("PopByDiamond").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(releasePrice, 51000017)));
+            Assert.That(Feedback(), Is.EqualTo(G.R(51000015)), "气泡的说明是来源的固定文案");
             yield return Capture("gm-offline-bubble-selected");
             yield return Click(Find("PopByDiamond"));
             var released = session.State;
@@ -425,13 +427,52 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>体力不足时点击发射器：指令被拒绝、状态不变，弹出“体力不足”提示。</summary>
+    [UnityTest]
+    public IEnumerator EmitterTapWithoutStaminaShowsATip()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = ProductionRules(production, stamina: 0);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var opening = session.State;
+            Assert.That(opening.Stamina, Is.Zero);
+            yield return Tap(config.Emitter);
+            yield return Tap(config.Emitter);
+            Assert.That(session.State, Is.SameAs(opening), "体力不足时不产出、不扣体力");
+            yield return WaitFor(() => TipText() == G.R(51000019), "弹出“体力不足”提示");
+            yield return Capture("gm-offline-no-stamina-tip");
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            GameModule.UIModule.CloseWindow<TipsUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
     /// <summary>
     /// 在正式配置上改出一小块生产区：找一个带体力奖励的奖励遮罩，在它下面一行依次摆 空格、发射器、空格，
     /// 并给遮罩追加一个棋子奖励。发射器改成只产出一种棋子、1 层 2 次、充能 600 秒；
     /// 这种棋子的合成结果必掉一个带 600 秒气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
     /// </summary>
-    private static (MergeRules Rules, int Emitter, int Produced, int Merged, int Resource) ProductionRules(MergeRules production)
+    private static (MergeRules Rules, int Emitter, int Produced, int Merged, int Resource) ProductionRules(
+        MergeRules production, int? stamina = null)
     {
+        var defaults = production.Settings;
+        var settings = new MergeSettings(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
+            stamina ?? defaults.InitialStamina, defaults.InitialGold, defaults.InitialDiamond, defaults.BubbleExpirePieceId,
+            defaults.BubbleReleasePrices, defaults.SkipChargePrices, defaults.SkipChargeMinPrice,
+            defaults.BackpackInitialSlots, defaults.BackpackMaxSlots, defaults.CommandTimeToleranceSeconds);
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
@@ -464,7 +505,7 @@ public sealed class OfflineMergeBoardTests
             piece).ToArray();
         var rules = MergeRules.FromTables(
             new[] { new MergeBoardRow(1, width, production.Height, "production-test", "t1", production.Seed) },
-            production.Settings, pieces, production.CellStates.Values.ToArray(), changed,
+            settings, pieces, production.CellStates.Values.ToArray(), changed,
             production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray());
         return (rules, first + 1, produced.Id, merged.Id, resource.Id);
     }
@@ -612,8 +653,15 @@ public sealed class OfflineMergeBoardTests
 
     internal static string Shown(string name) => Find(name).GetComponent<Text>().text;
 
-    /// <summary>按钮上的价格写法：价格大于 0 时写在按钮文字上面一行。</summary>
-    private static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(textId);
+    /// <summary>按钮上的价格写法：价格大于 0 时写在按钮文字上面一行，为 0 时只写“免费”。</summary>
+    internal static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(51000016);
+
+    /// <summary>正在显示的提示文字；没有提示为空。</summary>
+    internal static string TipText()
+    {
+        var tip = GameObject.Find("m_textTips");
+        return tip == null ? null : tip.GetComponent<Text>().text;
+    }
 
     internal static bool MaskActive(int cell) => Find($"MergeCell{cell}").transform.Find("Mask").gameObject.activeSelf;
 

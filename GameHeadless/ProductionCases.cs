@@ -20,7 +20,7 @@ internal static class ProductionCases
     [
         EmitterTap(), EmitterRejections(), EmitterBag(), EmitterLayers(), EmitterDepleted(), SkipCharge(),
         StaminaRecover(), BubbleDrop(), BubbleReleaseAndPop(), BubbleExpire(), CollectResource(), ClaimReward(),
-        OfflineSettle(), ProductionRoundTrip()
+        OfflineSettle(), ProductionRoundTrip(), GmGenerate()
     ];
 
     /// <summary>产出落在曼哈顿距离最近的空格，同距离先 X 后 Y；每次扣 1 体力；满盘拒绝且不扣。</summary>
@@ -409,6 +409,50 @@ internal static class ProductionCases
             "bubble timer on normal cell rejected", "truncated rejected", "trailing byte rejected");
     }
 
+    /// <summary>
+    /// GM 生成：宿主不接受时拒绝；接受时在空格生成棋子或气泡、往临时奖励仓放棋子，
+    /// 生成的气泡和棋子与自然产生的一样可以释放、收取、领取、到期。参数不对（格子有棋子、棋子表里没有、秒数为负、越界）拒绝。
+    /// </summary>
+    private static FixedCase GmGenerate()
+    {
+        var script = new Script(Rules(4, "5N 0E 0E 0E"));
+        script.Open();
+        script.Do(1001, MergeCommand.GmPutPiece(1, 11, 0));
+        script.Do(1001, MergeCommand.GmStoreReward(1));
+        script.Do(1001, MergeCommand.GmPutPiece(1, 11, 0), gm: true);
+        script.Do(1002, MergeCommand.GmPutPiece(2, 11, 60), gm: true);
+        script.Do(1003, MergeCommand.GmStoreReward(1), gm: true);
+        foreach (var command in new[]
+                 {
+                     MergeCommand.GmPutPiece(1, 11, 0), MergeCommand.GmPutPiece(3, 99, 0), MergeCommand.GmPutPiece(3, 11, -1),
+                     MergeCommand.GmPutPiece(4, 11, 0), MergeCommand.GmPutPiece(-1, 11, 0), MergeCommand.GmStoreReward(99)
+                 })
+            script.Do(1003, command, gm: true);
+        script.Do(1004, MergeCommand.ReleaseBubble(2));
+        script.Do(1005, MergeCommand.CollectResource(2));
+        script.Do(1006, MergeCommand.ClaimReward(1));
+        script.Do(1006, MergeCommand.GmPutPiece(3, 5, 10), gm: true);
+        script.Project(1016);
+        return script.Case("gm-generate",
+            "open [5N 0E 0E 0E] 100/100/100 depot[] t1000",
+            "GmNotAllowed [5N 0E 0E 0E] 100/100/100 depot[] t1000",
+            "GmNotAllowed [5N 0E 0E 0E] 100/100/100 depot[] t1000",
+            "None [5N 11N 0E 0E] 100/100/100 depot[] t1001 Spawn 11 -1>1",
+            "None [5N 11N 11B@1062 0E] 100/100/100 depot[] t1002 Spawn 11 -1>2 bubble 60s",
+            "None [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003 Depot 1 x1 from -1",
+            "GmInvalid [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
+            "GmInvalid [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
+            "GmInvalid [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
+            "CellOutOfBounds [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
+            "CellOutOfBounds [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
+            "GmInvalid [5N 11N 11B@1062 0E] 100/100/100 depot[1] t1003",
+            "None [5N 11N 11N 0E] 100/100/100 depot[1] t1004 Release 2=11",
+            "None [5N 11N 0E 0E] 105/100/100 depot[1] t1005 Collect 11 from 2; Res Stamina+5 from 2",
+            "None [5N 11N 1N 0E] 105/100/100 depot[] t1006 Claim 1>2",
+            "None [5N 11N 1N 5B@1016] 105/100/100 depot[] t1006 Spawn 5 -1>3 bubble 10s",
+            "project 1016 [5N 11N 1N 9N] 105/100/100");
+    }
+
     /// <summary>一局固定用例：按顺序提交指令并把每一步记成一行。</summary>
     private sealed class Script(MergeRules rules, int[]? cells = null, bool anchor = false)
     {
@@ -423,9 +467,9 @@ internal static class ProductionCases
 
         public void Note(string line) => _lines.Add(line);
 
-        public void Do(long time, MergeCommand command)
+        public void Do(long time, MergeCommand command, bool gm = false)
         {
-            var outcome = Game.Submit(command, ++_sequence, time);
+            var outcome = Game.Submit(command, ++_sequence, time, gm);
             string events = outcome.Events.Length == 0 ? "" : " " + string.Join("; ", outcome.Events.Select(RuleCases.EventText));
             _lines.Add($"{outcome.Rejection} {State(Game.State, true)}{events}");
         }

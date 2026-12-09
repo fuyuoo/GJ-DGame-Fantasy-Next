@@ -39,8 +39,8 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r3";
-        public const string CommandVersion = "p3";
+        public const string RuleVersion = "r4";
+        public const string CommandVersion = "p4";
         /// <summary>开局时的经营日；推进由订单与经营日玩法负责。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
@@ -186,10 +186,13 @@ namespace DGame.SharedGameplay
 
         /// <param name="sequence">指令序号，和存档种子一起派生这条指令的随机流。</param>
         /// <param name="logicalTime">指令携带的逻辑时间（Unix 秒）。</param>
-        public MergeOutcome Submit(MergeCommand command, long sequence, long logicalTime)
+        /// <param name="allowGm">宿主是否接受 GM 指令：GM 离线棋盘和开发环境的服务器传 true。</param>
+        public MergeOutcome Submit(MergeCommand command, long sequence, long logicalTime, bool allowGm = false)
         {
             if (logicalTime < _state.LogicalTime)
                 return new MergeOutcome(MergeRejection.LogicalTimeRegressed, null);
+            if (command.IsGm && !allowGm)
+                return new MergeOutcome(MergeRejection.GmNotAllowed, null);
 
             // 在副本上结算和执行，被拒绝时原状态（含时间结算）保持不变。
             var working = _state.Clone();
@@ -206,6 +209,8 @@ namespace DGame.SharedGameplay
                 MergeCommandType.PopBubble => PopBubble(working, command.A, events),
                 MergeCommandType.CollectResource => CollectResource(working, command.A, events),
                 MergeCommandType.ClaimReward => ClaimReward(working, command.A, events),
+                MergeCommandType.GmPutPiece => GmPutPiece(working, command.A, command.B, command.C, events),
+                MergeCommandType.GmStoreReward => GmStoreReward(working, command.A, events),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "Unknown command kind.")
             };
             if (rejection != MergeRejection.None)
@@ -632,6 +637,32 @@ namespace DGame.SharedGameplay
             state.RewardDepot.RemoveAt(stored);
             state.Put(target, pieceId, CellState.Normal);
             events.Add(new MergeEvent(MergeEventKind.RewardClaimed, -1, target, pieceId, 0));
+            return MergeRejection.None;
+        }
+
+        private MergeRejection GmPutPiece(MergeState state, int cell, int pieceId, int bubbleSeconds,
+            List<MergeEvent> events)
+        {
+            if ((uint)cell >= (uint)state.Pieces.Length)
+                return MergeRejection.CellOutOfBounds;
+            if (state.States[cell] != CellState.Empty || !Rules.Pieces.ContainsKey(pieceId) || bubbleSeconds < 0)
+                return MergeRejection.GmInvalid;
+
+            bool bubble = bubbleSeconds > 0;
+            state.Put(cell, pieceId, bubble ? CellState.Bubble : CellState.Normal);
+            if (bubble)
+                state.BubbleEnds[cell] = state.LogicalTime + bubbleSeconds;
+            events.Add(new MergeEvent(MergeEventKind.PieceSpawned, -1, cell, pieceId, bubbleSeconds));
+            return MergeRejection.None;
+        }
+
+        private MergeRejection GmStoreReward(MergeState state, int pieceId, List<MergeEvent> events)
+        {
+            if (!Rules.Pieces.ContainsKey(pieceId))
+                return MergeRejection.GmInvalid;
+
+            state.RewardDepot.Add(pieceId);
+            events.Add(new MergeEvent(MergeEventKind.RewardStored, -1, -1, pieceId, 1));
             return MergeRejection.None;
         }
 

@@ -24,7 +24,8 @@ namespace GameLogic
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
         private const int TEXT_SKIP = 51000006;
-        private const int TEXT_CLAIM = 51000003;
+        private const int TEXT_FREE = 51000016;
+        private const int TEXT_GET = 51000017;
         private const string EMITTER_BADGE = "ci_s_energy_big";
         // 来源 UI_ItemBoard 的 CBoardSafeSize、CBoardReferenceSize。
         private static readonly Vector2 s_safeSize = new(1220f, 2169f);
@@ -306,7 +307,7 @@ namespace GameLogic
             m_btnPopBubble.gameObject.SetActive(data.CanPopBubble);
             m_btnReleaseBubble.gameObject.SetActive(data.ReleasePrice >= 0);
             m_btnSkipCharge.gameObject.SetActive(data.SkipPrice >= 0);
-            m_textReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_CLAIM);
+            m_textReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_GET);
             m_textSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
 
             m_textDay.text = data.Day.ToString();
@@ -329,7 +330,8 @@ namespace GameLogic
             ShowSelection(data.Selected);
         }
 
-        private static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(textId);
+        // 来源：价格为 0 时按钮只写“免费”。
+        private static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(TEXT_FREE);
 
         /// <summary>选中框移到选中的格子上并呼吸缩放；拖动中不显示。</summary>
         private void ShowSelection(int selected)
@@ -396,8 +398,8 @@ namespace GameLogic
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
                         m_goDepot.transform, REWARD_FLY_SECONDS);
                     break;
-                case MergeEventKind.PieceSpawned:
-                    // 发射器产出、合成后掉落：棋子从来源格飞到落点。
+                case MergeEventKind.PieceSpawned when item.Source >= 0:
+                    // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
                         m_cells[item.Target].rectTransform, SPAWN_FLY_SECONDS);
                     break;
@@ -446,6 +448,8 @@ namespace GameLogic
             });
             return finished.Task;
         }
+
+        void IMergeBoardView.ShowTip(string text) => GameModule.UIModule.ShowTipsUI(text);
 
         void IMergeBoardView.CompleteAnimations()
         {

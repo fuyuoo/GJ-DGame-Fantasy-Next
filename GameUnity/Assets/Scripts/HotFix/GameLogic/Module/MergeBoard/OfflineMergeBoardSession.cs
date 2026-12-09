@@ -152,7 +152,7 @@ namespace GameLogic
                 return false;
             }
 
-            var outcome = m_game.Submit(command, m_sequence + 1, m_clock.Now);
+            var outcome = m_game.Submit(command, m_sequence + 1, m_clock.Now, allowGm: true);
             rejection = outcome.Rejection;
             if (outcome.Accepted)
             {

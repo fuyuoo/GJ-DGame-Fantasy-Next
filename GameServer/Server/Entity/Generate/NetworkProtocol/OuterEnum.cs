@@ -35,6 +35,14 @@ namespace Fantasy
         TakeFromBag = 11,
         ExpandBag = 12,
         ClaimReward = 13,
+        /// <summary>
+        /// GM：只有开发环境的服务器接受
+        /// </summary>
+        GmPutPiece = 14,
+        /// <summary>
+        /// GM：只有开发环境的服务器接受
+        /// </summary>
+        GmStoreReward = 15,
     }
 
 }

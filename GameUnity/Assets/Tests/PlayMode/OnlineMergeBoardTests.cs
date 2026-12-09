@@ -95,7 +95,7 @@ public sealed class OnlineMergeBoardTests
             if (message is C2G_MergeCommandRequest command)
                 batches.Add((command.Branch,
                     command.Commands.Select(item => (item.Sequence, item.Kind,
-                        item.Drag?.Source ?? item.Cell?.Cell ?? item.ClaimReward.PieceId, item.Drag?.Target ?? 0)).ToArray(),
+                        item.Drag?.Source ?? item.Cell?.Cell ?? item.ClaimReward?.PieceId ?? item.Gm.PieceId, item.Drag?.Target ?? 0)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
         }
 
@@ -317,6 +317,89 @@ public sealed class OnlineMergeBoardTests
                 "服务器确认的产出与合成事件和本地预测逐条相同");
             Assert.That(ReadSessionGame("m_confirmed").SaveState(), Is.EqualTo(ReadSessionGame("m_prediction").SaveState()),
                 "服务器确认后的完整状态（含发射器次数和掉落袋）与本地预测逐字节相同");
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+
+            // 气泡 → 收取 → 领取：正式数据下难以自然到达，用 GM 配置表的快捷项生成局面。
+            // GM 生成和玩家操作一样是玩法指令：本地立即执行，在线随批同步上报，断网续玩时留在本地等重连补发。
+            var putBubble = TbGmConfig.DataList.First(row => row.GmOrder == "merge_put" && row.Num > 0);
+            var storeReward = TbGmConfig.DataList.First(row => row.GmOrder == "merge_store");
+            string prefix = reconnect ? "offline-continue" : "online";
+            int beforeGm = commits.Count;
+            if (reconnect)
+            {
+                GameClient.Instance.Disconnect();
+                Assert.That(Feedback(), Does.Contain("断网续玩"));
+            }
+            ClientGM.Instance.HandleClientGm($"{putBubble.GmOrder} {putBubble.OrderID} {putBubble.Num}");
+            Assert.That(commits, Has.Count.EqualTo(beforeGm + 1), "GM 生成在本地立即生效");
+            if (reconnect)
+                Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的 GM 指令留在本地等待补发");
+            int bubble = commits[^1].Events[0].Target;
+            Assert.That(session.State.States[bubble], Is.EqualTo(CellState.Bubble));
+            Assert.That(session.State.Cells[bubble], Is.EqualTo(putBubble.OrderID));
+            Assert.That(session.State.BubbleEndTime(bubble), Is.EqualTo(session.State.LogicalTime + putBubble.Num));
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            Assert.That(BubbleActive(bubble), Is.True, "GM 生成的气泡显示在棋盘上");
+
+            // 气泡：选中后出现戳破和钻石释放；释放保留里面的资源棋子。
+            yield return Tap(bubble);
+            yield return WaitFor(() => GameObject.Find("PopByDiamond") != null, "选中的气泡出现释放按钮");
+            int releasePrice = MergeGame.BubbleReleasePrice(session.Rules, session.Project(), bubble);
+            Assert.That(Find("PopByDiamond").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(releasePrice, 51000017)));
+            if (!reconnect)
+                Assert.That(Feedback(), Is.EqualTo(G.R(51000015)), "气泡的说明是来源的固定文案");
+            yield return Capture($"{prefix}-bubble-selected");
+            var beforeRelease = session.State;
+            yield return Click(Find("PopByDiamond"));
+            Assert.That(session.State.States[bubble], Is.EqualTo(CellState.Normal));
+            Assert.That(session.State.Cells[bubble], Is.EqualTo(putBubble.OrderID), "释放保留原棋子");
+            Assert.That(session.State.Diamond, Is.EqualTo(beforeRelease.Diamond - releasePrice));
+            yield return WaitFor(() => !BubbleActive(bubble), "气泡破掉后消失");
+            yield return WaitForPresentation(session);
+
+            // 收取：再点一次已选中的资源棋子，资源落地后入账。
+            var resource = session.Rules.Pieces[putBubble.OrderID];
+            yield return Tap(bubble);
+            Assert.That(session.State.Cells[bubble], Is.Zero, "资源棋子被收走");
+            Assert.That(commits[^1].Events, Does.Contain(new MergeEvent(MergeEventKind.ResourceChanged, bubble, -1,
+                resource.SubType, resource.ResourceValue)), "收取的资源按棋子表入账");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            yield return Capture($"{prefix}-collected");
+
+            // 领取：GM 往临时奖励仓放一个棋子，点入口领取到行优先第一个空格。
+            ClientGM.Instance.HandleClientGm($"{storeReward.GmOrder} {storeReward.OrderID}");
+            Assert.That(session.State.RewardDepot, Is.EqualTo(new[] { storeReward.OrderID }));
+            yield return WaitFor(() => GameObject.Find("MergeRewardDepot") != null, "临时奖励仓入口出现");
+            int claimTarget = session.State.States.ToList().IndexOf(CellState.Empty);
+            Find("MergeRewardDepot").transform.Find("RewardDepot/Rewards").GetComponent<Button>().onClick.Invoke();
+            yield return null;
+            Assert.That(session.State.RewardDepot, Is.Empty);
+            Assert.That(session.State.Cells[claimTarget], Is.EqualTo(storeReward.OrderID), "领取到行优先第一个空格");
+            yield return WaitForPresentation(session);
+            AssertBoard(session.State);
+            Assert.That(GameObject.Find("MergeRewardDepot"), Is.Null, "领完后入口隐藏");
+            yield return Capture($"{prefix}-claimed");
+
+            Assert.That(commits.Skip(beforeGm).Select(commit => commit.Command.Kind), Is.EqualTo(new[]
+            {
+                MergeCommandType.GmPutPiece, MergeCommandType.ReleaseBubble, MergeCommandType.CollectResource,
+                MergeCommandType.GmStoreReward, MergeCommandType.ClaimReward
+            }));
+            yield return WaitFor(() => ConfirmedSequence() == commits.Count, "GM 生成与气泡、收取、领取指令全部得到服务器确认", 60);
+            Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
+            {
+                MergeCommandKind.GmPutPiece, MergeCommandKind.ReleaseBubble, MergeCommandKind.CollectResource,
+                MergeCommandKind.GmStoreReward, MergeCommandKind.ClaimReward
+            }), "GM 生成和后续指令都发到了服务器");
+            Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
+                "服务器按同一套规则结算 GM 生成：确认的事件和本地预测逐条相同");
+            Assert.That(ReadSessionGame("m_confirmed").SaveState(), Is.EqualTo(ReadSessionGame("m_prediction").SaveState()),
+                "服务器确认后的完整状态与本地预测逐字节相同");
             AssertBoard(session.State);
             AssertTopBar(session.State);
             Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
