@@ -1497,6 +1497,74 @@ public sealed class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 订单卡滑动补位途中界面连续刷新（每帧点选不同的棋子，界面每次整体重算）：卡片不从头重开滑动，
+    /// 到达前一张卡原来位置的用时与不刷新时相同。先不刷新交付一次量出用时，读档回到交付之前，再边刷新边交付一次。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator RefreshingWhileAnOrderCardSlidesKeepsItsArrivalTime()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var config = OrderRules(production);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            PutOrderPieces(session, config.Big);
+            yield return WaitForPresentation(session);
+            yield return Click(Find("SaveGMBoard"));
+            int first = UnrelatedCell(session);
+            int second = UnrelatedCell(session, first);
+            // 临时奖励仓入口出现时订单卡会右移，等第一张卡停稳再记它的位置。
+            var card = (RectTransform)Find("MergeOrder0").transform;
+            float front = float.NaN;
+            yield return WaitFor(() => front == (front = card.anchoredPosition.x), "第一张订单卡停稳");
+            Time.timeScale = 0.2f;
+
+            // 交付第一张订单卡：它消失后第二张卡向左滑动补位，量到达原位用了多久（游戏时间）；超过 limit 停止刷新。
+            float seconds = 0f;
+            IEnumerator DeliverAndTimeTheSlide(bool refresh, float limit)
+            {
+                yield return Click(Find("MergeOrder0").transform.Find("OrdeItem/GameButton").gameObject);
+                yield return WaitFor(() => GameObject.Find("MergeOrder0") == null, "完成动画播完后订单卡从栏里消失", 30);
+                var sliding = (RectTransform)Find("MergeOrder1").transform;
+                Assert.That(sliding.anchoredPosition.x, Is.Not.EqualTo(front), "第二张卡正在滑动补位");
+                float start = Time.time;
+                for (int i = 0; !Mathf.Approximately(sliding.anchoredPosition.x, front) && Time.time - start < limit; i++)
+                    yield return refresh ? Tap(i % 2 == 0 ? first : second) : null;
+                seconds = Time.time - start;
+                Assert.That(sliding.anchoredPosition.x, Is.EqualTo(front).Within(0.01f),
+                    $"{(refresh ? "边刷新" : "不刷新")}：第二张卡在 {limit} 秒内滑到第一张卡原来的位置");
+            }
+
+            yield return DeliverAndTimeTheSlide(false, 5f);
+            float alone = seconds;
+            s_sessionType.GetMethod("Load").Invoke(session, null);
+            yield return null;
+            Assert.That(session.State.OrderDone, Is.All.False, "读回交付之前的进度");
+            yield return WaitForIcons(session);
+            // 从头重开时每帧刷新都让卡片停不下来；容差取四分之一用时，吸收帧间隔。
+            yield return DeliverAndTimeTheSlide(true, alone * 2);
+            Assert.That(seconds, Is.LessThanOrEqualTo(alone * 1.25f), "刷新没有让滑动从头重开");
+            Time.timeScale = savedTimeScale;
+            yield return WaitForPresentation(session);
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
     /// 奖励弹窗还开着时切到后台：弹窗关掉，没播完的换天表现被丢弃，界面直接是新一天的订单和解开的遮罩，棋盘可以操作。
     /// </summary>
     [UnityTest]

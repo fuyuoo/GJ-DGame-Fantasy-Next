@@ -43,6 +43,8 @@ namespace GameLogic
             public RectTransform Cell;
             public RectTransform Body;
             public GameObject Deliver;
+            /// <summary>卡片上次排到的位置，见 <see cref="Place"/>。</summary>
+            public float X = float.NaN;
             /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度和可交付。</summary>
             public MergeOrderViewData Shown;
             public readonly List<(GameObject Root, Image Background, Image Icon, Text Count)> Requirements = new();
@@ -64,6 +66,9 @@ namespace GameLogic
         private int m_day;
         // 临时奖励仓入口上次显示的棋子，变了才换图。
         private int m_depotTopPiece;
+        // 临时奖励仓入口和领取入口上次排到的位置，见 Place。
+        private float m_depotX = float.NaN;
+        private float m_claimX = float.NaN;
         private bool m_rendered;
 
         /// <param name="destroyToken">棋盘页的销毁令牌：图标异步加载，窗口销毁后不再设置。</param>
@@ -158,14 +163,14 @@ namespace GameLogic
             float x = LEFT;
             if (depotVisible)
             {
-                Place(m_depot, x, false);
+                Place(m_depot, ref m_depotX, x, false);
                 x += DEPOT_WIDTH + GAP;
             }
 
             ShowClaim(data.CanClaimDay);
             if (data.CanClaimDay)
             {
-                Place(m_claim, x, false);
+                Place(m_claim, ref m_claimX, x, false);
                 x += CLAIM_WIDTH + GAP;
             }
 
@@ -181,7 +186,7 @@ namespace GameLogic
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Owned.SequenceEqual(order.Owned))
                     Show(card, order);
-                Place(card.Cell, x, !created);
+                Place(card.Cell, ref card.X, x, !created);
                 if (created && data.OrdersEntering)
                 {
                     // 新一天的订单依次弹出。
@@ -216,12 +221,16 @@ namespace GameLogic
             m_rendered = true;
         }
 
-        /// <summary>单元移到自己的位置；已经在栏里的滑过去，新出现的直接就位。</summary>
-        private void Place(RectTransform cell, float x, bool slide)
+        /// <summary>
+        /// 单元移到自己的位置；已经在栏里的滑过去，新出现的直接就位。<paramref name="placed"/> 是这个单元上次排到的位置：
+        /// 已经在那里或正滑向那里时不动，滑动途中再刷新不会从头重开。
+        /// </summary>
+        private void Place(RectTransform cell, ref float placed, float x, bool slide)
         {
-            if (Mathf.Approximately(cell.anchoredPosition.x, x))
+            if (Mathf.Approximately(placed, x))
                 return;
 
+            placed = x;
             DOTween.Kill(cell);
             if (slide && m_rendered)
                 cell.DOAnchorPosX(x, SHIFT_SECONDS).SetEase(Ease.OutQuad).SetLink(cell.gameObject);
