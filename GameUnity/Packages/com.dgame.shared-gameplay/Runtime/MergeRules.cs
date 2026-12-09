@@ -141,7 +141,30 @@ namespace DGame.SharedGameplay
         }
     }
 
-    /// <summary>棋子表的一行。发射器字段只对发射器有效，资源收取值只对资源棋子有效。</summary>
+    /// <summary>棋子表一行里只对发射器有效的字段：掉落袋、层数与充能。</summary>
+    public sealed class MergeEmitterRule
+    {
+        public IReadOnlyList<PieceBagEntry> DropBag { get; }
+        public int UsesPerLayer { get; }
+        public int Layers { get; }
+        public int ChargeSeconds { get; }
+        public int SkipChargeFactor { get; }
+        /// <summary>0 为耗尽后保留。</summary>
+        public int DepletedPieceId { get; }
+
+        public MergeEmitterRule(IReadOnlyList<PieceBagEntry> dropBag, int usesPerLayer, int layers, int chargeSeconds,
+            int skipChargeFactor, int depletedPieceId)
+        {
+            DropBag = dropBag;
+            UsesPerLayer = usesPerLayer;
+            Layers = layers;
+            ChargeSeconds = chargeSeconds;
+            SkipChargeFactor = skipChargeFactor;
+            DepletedPieceId = depletedPieceId;
+        }
+    }
+
+    /// <summary>棋子表的一行。资源收取值只对资源棋子有效。</summary>
     public sealed class MergePiece
     {
         public int Id { get; }
@@ -157,18 +180,12 @@ namespace DGame.SharedGameplay
         public PieceDisposal Disposal { get; }
         public int SellPrice { get; }
         public IReadOnlyList<PieceDrop> AfterMergeDrops { get; }
-        public IReadOnlyList<PieceBagEntry> DropBag { get; }
-        public int UsesPerLayer { get; }
-        public int Layers { get; }
-        public int ChargeSeconds { get; }
-        public int SkipChargeFactor { get; }
-        /// <summary>0 为耗尽后保留。</summary>
-        public int DepletedPieceId { get; }
+        /// <summary>非发射器为 null。</summary>
+        public MergeEmitterRule Emitter { get; }
 
         public MergePiece(int id, PieceKind kind, int subType, int level, int chainId, int mergeResultId,
             int resourceValue, int bubbleReleasePrice, PieceDisposal disposal, int sellPrice,
-            IReadOnlyList<PieceDrop> afterMergeDrops, IReadOnlyList<PieceBagEntry> dropBag, int usesPerLayer,
-            int layers, int chargeSeconds, int skipChargeFactor, int depletedPieceId)
+            IReadOnlyList<PieceDrop> afterMergeDrops, MergeEmitterRule emitter)
         {
             Id = id;
             Kind = kind;
@@ -181,12 +198,7 @@ namespace DGame.SharedGameplay
             Disposal = disposal;
             SellPrice = sellPrice;
             AfterMergeDrops = afterMergeDrops;
-            DropBag = dropBag;
-            UsesPerLayer = usesPerLayer;
-            Layers = layers;
-            ChargeSeconds = chargeSeconds;
-            SkipChargeFactor = skipChargeFactor;
-            DepletedPieceId = depletedPieceId;
+            Emitter = emitter;
         }
     }
 
@@ -388,10 +400,12 @@ namespace DGame.SharedGameplay
             foreach (var piece in pieces ?? Array.Empty<MergePiece>())
             {
                 string row = $"[{piece.Id}].";
+                var emitter = piece.Emitter;
                 Require(piece.Level > 0, PieceTable, row + nameof(piece.Level));
                 Require(piece.ChainId > 0, PieceTable, row + nameof(piece.ChainId));
                 RequirePiece(piece.MergeResultId, true, PieceTable, row + nameof(piece.MergeResultId));
-                RequirePiece(piece.DepletedPieceId, true, PieceTable, row + nameof(piece.DepletedPieceId));
+                if (emitter != null)
+                    RequirePiece(emitter.DepletedPieceId, true, PieceTable, row + nameof(emitter.DepletedPieceId));
                 Require(piece.Disposal != PieceDisposal.Sell || piece.SellPrice > 0, PieceTable, row + nameof(piece.SellPrice));
                 Require(piece.AfterMergeDrops != null, PieceTable, row + nameof(piece.AfterMergeDrops));
                 for (int i = 0; i < (piece.AfterMergeDrops?.Count ?? 0); i++)
@@ -400,19 +414,20 @@ namespace DGame.SharedGameplay
                     RequirePiece(drop.PieceId, true, PieceTable, $"{row}{nameof(piece.AfterMergeDrops)}[{i}]");
                     Require(drop.Weight >= 0, PieceTable, $"{row}{nameof(piece.AfterMergeDrops)}[{i}].{nameof(drop.Weight)}");
                 }
-                Require(piece.DropBag != null, PieceTable, row + nameof(piece.DropBag));
-                for (int i = 0; i < (piece.DropBag?.Count ?? 0); i++)
+                if (emitter != null)
+                    Require(emitter.DropBag != null, PieceTable, row + nameof(emitter.DropBag));
+                for (int i = 0; i < (emitter?.DropBag?.Count ?? 0); i++)
                 {
-                    var entry = piece.DropBag[i];
-                    RequirePiece(entry.PieceId, false, PieceTable, $"{row}{nameof(piece.DropBag)}[{i}]");
-                    Require(entry.Count > 0, PieceTable, $"{row}{nameof(piece.DropBag)}[{i}].{nameof(entry.Count)}");
+                    var entry = emitter.DropBag[i];
+                    RequirePiece(entry.PieceId, false, PieceTable, $"{row}{nameof(emitter.DropBag)}[{i}]");
+                    Require(entry.Count > 0, PieceTable, $"{row}{nameof(emitter.DropBag)}[{i}].{nameof(entry.Count)}");
                 }
                 if (piece.Kind == PieceKind.Emitter)
                 {
-                    Require(piece.DropBag?.Count > 0, PieceTable, row + nameof(piece.DropBag));
-                    Require(piece.UsesPerLayer > 0, PieceTable, row + nameof(piece.UsesPerLayer));
-                    Require(piece.Layers > 0, PieceTable, row + nameof(piece.Layers));
-                    Require(piece.ChargeSeconds > 0, PieceTable, row + nameof(piece.ChargeSeconds));
+                    Require(emitter?.DropBag?.Count > 0, PieceTable, row + nameof(emitter.DropBag));
+                    Require(emitter?.UsesPerLayer > 0, PieceTable, row + nameof(emitter.UsesPerLayer));
+                    Require(emitter?.Layers > 0, PieceTable, row + nameof(emitter.Layers));
+                    Require(emitter?.ChargeSeconds > 0, PieceTable, row + nameof(emitter.ChargeSeconds));
                 }
                 else if (piece.Kind == PieceKind.Resource)
                 {
@@ -524,15 +539,19 @@ namespace DGame.SharedGameplay
                 settings.CommandTimeToleranceSeconds);
             WriteList(settings.BubbleReleasePrices);
             WriteList(settings.SkipChargePrices);
+            // 非发射器按全 0、空掉落袋写入，指纹与发射器字段成组前相同。
+            var noEmitter = new MergeEmitterRule(dropBag: Array.Empty<PieceBagEntry>(), usesPerLayer: 0, layers: 0,
+                chargeSeconds: 0, skipChargeFactor: 0, depletedPieceId: 0);
             foreach (var piece in orderedPieces)
             {
+                var emitter = piece.Emitter ?? noEmitter;
                 WriteAll(piece.Id, (int)piece.Kind, piece.SubType, piece.Level, piece.ChainId, piece.MergeResultId,
                     piece.ResourceValue, piece.BubbleReleasePrice, (int)piece.Disposal, piece.SellPrice,
-                    piece.UsesPerLayer, piece.Layers, piece.ChargeSeconds, piece.SkipChargeFactor,
-                    piece.DepletedPieceId, piece.AfterMergeDrops.Count, piece.DropBag.Count);
+                    emitter.UsesPerLayer, emitter.Layers, emitter.ChargeSeconds, emitter.SkipChargeFactor,
+                    emitter.DepletedPieceId, piece.AfterMergeDrops.Count, emitter.DropBag.Count);
                 foreach (var drop in piece.AfterMergeDrops)
                     WriteAll(drop.PieceId, drop.Weight, drop.BubbleSeconds);
-                foreach (var entry in piece.DropBag)
+                foreach (var entry in emitter.DropBag)
                     WriteAll(entry.PieceId, entry.Count);
             }
             foreach (var rule in orderedStates)

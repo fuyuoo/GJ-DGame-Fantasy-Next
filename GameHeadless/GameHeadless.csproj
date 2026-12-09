@@ -9,10 +9,11 @@
 
   <ItemGroup>
     <ProjectReference Include="../GameShared/GameShared.csproj" />
-    <!-- 与服务端编译同一份 Luban 生成代码、ByteBuf 运行时和表转换。 -->
+    <!-- 与服务端编译同一份 Luban 生成代码、ByteBuf 运行时和表转换；行级转换与客户端是同一份。 -->
     <Compile Include="../GameServer/Server/Entity/Generate/Config/**/*.cs" Link="Luban/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../GameServer/Server/Entity/Generate/ConfigSystem.cs" Link="Luban/ConfigSystem.cs" />
     <Compile Include="../GameServer/Server/Entity/Luban/*.cs" Link="Luban/Runtime/%(Filename)%(Extension)" />
     <Compile Include="../GameServer/Server/Hotfix/Scene/Game/Merge/MergeRuleTables.cs" Link="Luban/MergeRuleTables.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Luban/MergeRuleRows.cs" />
   </ItemGroup>
 </Project>

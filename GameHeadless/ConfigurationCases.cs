@@ -112,13 +112,21 @@ internal static class ConfigurationCases
     private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7)];
 
     private static MergeSettings Settings(int staminaMax = 100, int bubbleExpirePieceId = 1, int backpackInitialSlots = 1)
-        => new(staminaMax, 120, 1, 100, 100, 100, bubbleExpirePieceId, [0], [0], 1, backpackInitialSlots, 2, 10);
+        => new(staminaMax: staminaMax, staminaRecoverSeconds: 120, emitterStaminaCost: 1, initialStamina: 100,
+            initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: bubbleExpirePieceId, bubbleReleasePrices: [0],
+            skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: backpackInitialSlots,
+            backpackMaxSlots: 2, commandTimeToleranceSeconds: 10);
 
     private static MergePiece Piece(int id, PieceKind kind = PieceKind.Product, int subType = 0, int mergeResultId = 0,
         PieceDisposal disposal = PieceDisposal.Delete, int resourceValue = 0, PieceDrop[]? drops = null,
         PieceBagEntry[]? bag = null, int uses = 0, int depletedPieceId = 0)
-        => new(id, kind, subType, 1, 1, mergeResultId, resourceValue, 0, disposal, 0, drops ?? [], bag ?? [], uses,
-            uses, uses, 0, depletedPieceId);
+        => new(id: id, kind: kind, subType: subType, level: 1, chainId: 1, mergeResultId: mergeResultId,
+            resourceValue: resourceValue, bubbleReleasePrice: 0, disposal: disposal, sellPrice: 0,
+            afterMergeDrops: drops ?? [],
+            emitter: kind == PieceKind.Emitter
+                ? new MergeEmitterRule(dropBag: bag ?? [], usesPerLayer: uses, layers: uses, chargeSeconds: uses,
+                    skipChargeFactor: 0, depletedPieceId: depletedPieceId)
+                : null);
 
     private static MergePiece[] Pieces() => [Piece(1, mergeResultId: 2), Piece(2)];
 

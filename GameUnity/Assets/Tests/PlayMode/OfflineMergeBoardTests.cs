@@ -769,10 +769,13 @@ public sealed class OfflineMergeBoardTests
     private static (MergeRules Rules, int SellCell, int DeleteCell, int Empty) DisposalRules(MergeRules production)
     {
         var defaults = production.Settings;
-        var settings = new MergeSettings(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
-            defaults.InitialStamina, defaults.InitialGold, defaults.InitialDiamond, defaults.BubbleExpirePieceId,
-            defaults.BubbleReleasePrices, defaults.SkipChargePrices, defaults.SkipChargeMinPrice, 1, 3,
-            defaults.CommandTimeToleranceSeconds);
+        var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
+            staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
+            initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
+            initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
+            bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
+            skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: 1, backpackMaxSlots: 3,
+            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
         var cells = production.InitialBoard;
         int first = Enumerable.Range(0, cells.Count - 2).First(index =>
             index % production.Width < production.Width - 2 &&
@@ -835,16 +838,20 @@ public sealed class OfflineMergeBoardTests
         MergeRules production, int? stamina = null)
     {
         var defaults = production.Settings;
-        var settings = new MergeSettings(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
-            stamina ?? defaults.InitialStamina, defaults.InitialGold, defaults.InitialDiamond, defaults.BubbleExpirePieceId,
-            defaults.BubbleReleasePrices, defaults.SkipChargePrices, defaults.SkipChargeMinPrice,
-            defaults.BackpackInitialSlots, defaults.BackpackMaxSlots, defaults.CommandTimeToleranceSeconds);
+        var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
+            staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
+            initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
+            initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
+            bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
+            skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: defaults.BackpackInitialSlots,
+            backpackMaxSlots: defaults.BackpackMaxSlots,
+            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
             piece.Kind == PieceKind.Emitter && piece.SubType == MergeGame.ManualEmitter &&
-            production.Pieces[piece.DropBag[0].PieceId].MergeResultId != 0);
-        var produced = production.Pieces[emitter.DropBag[0].PieceId];
+            production.Pieces[piece.Emitter.DropBag[0].PieceId].MergeResultId != 0);
+        var produced = production.Pieces[emitter.Emitter.DropBag[0].PieceId];
         var merged = production.Pieces[produced.MergeResultId];
         var resource = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
             piece.Kind == PieceKind.Resource && piece.SubType == (int)RewardType.Stamina);
@@ -859,15 +866,16 @@ public sealed class OfflineMergeBoardTests
                 cell.Rewards.Append(new RewardEntry(RewardType.Piece, produced.Id, 1)).ToArray()) :
             index == first || index == first + 2 ? Cell(index, 0, CellState.Empty) :
             index == first + 1 ? Cell(index, emitter.Id, CellState.Normal) : cell).ToArray();
+        MergePiece Piece(MergePiece piece, IReadOnlyList<PieceDrop> drops, MergeEmitterRule rule) => new(
+            id: piece.Id, kind: piece.Kind, subType: piece.SubType, level: piece.Level, chainId: piece.ChainId,
+            mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
+            bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
+            afterMergeDrops: drops, emitter: rule);
         var pieces = production.Pieces.Values.Select(piece =>
-            piece.Id == emitter.Id ? new MergePiece(piece.Id, piece.Kind, piece.SubType, piece.Level, piece.ChainId,
-                piece.MergeResultId, piece.ResourceValue, piece.BubbleReleasePrice, piece.Disposal, piece.SellPrice,
-                piece.AfterMergeDrops, new[] { new PieceBagEntry(produced.Id, 1) }, 2, 1, 600, piece.SkipChargeFactor,
-                piece.DepletedPieceId) :
-            piece.Id == merged.Id ? new MergePiece(piece.Id, piece.Kind, piece.SubType, piece.Level, piece.ChainId,
-                piece.MergeResultId, piece.ResourceValue, piece.BubbleReleasePrice, piece.Disposal, piece.SellPrice,
-                new[] { new PieceDrop(resource.Id, 1, 600) }, piece.DropBag, piece.UsesPerLayer, piece.Layers,
-                piece.ChargeSeconds, piece.SkipChargeFactor, piece.DepletedPieceId) :
+            piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(
+                dropBag: new[] { new PieceBagEntry(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: 600,
+                skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
+            piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, 600) }, piece.Emitter) :
             piece).ToArray();
         var rules = MergeRules.FromTables(
             new[] { new MergeBoardRow(1, width, production.Height, "production-test", "t1", production.Seed) },

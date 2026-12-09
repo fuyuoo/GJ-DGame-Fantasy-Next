@@ -156,20 +156,21 @@ namespace DGame.SharedGameplay
         {
             if (emitter == null)
                 return true;
-            if (piece == null || piece.Kind != PieceKind.Emitter || emitter.Uses.Length != piece.Layers ||
-                (emitter.Bag != null && emitter.Bag.Length != piece.DropBag.Count))
+            var rule = piece?.Kind == PieceKind.Emitter ? piece.Emitter : null;
+            if (rule == null || emitter.Uses.Length != rule.Layers ||
+                (emitter.Bag != null && emitter.Bag.Length != rule.DropBag.Count))
                 return false;
 
             for (int layer = 0; layer < emitter.Uses.Length; layer++)
             {
-                if ((uint)emitter.Uses[layer] > (uint)piece.UsesPerLayer || emitter.ChargeEnds[layer] < 0)
+                if ((uint)emitter.Uses[layer] > (uint)rule.UsesPerLayer || emitter.ChargeEnds[layer] < 0)
                     return false;
             }
 
             long left = 0;
             for (int entry = 0; entry < (emitter.Bag?.Length ?? 0); entry++)
             {
-                if ((uint)emitter.Bag[entry] > (uint)piece.DropBag[entry].Count)
+                if ((uint)emitter.Bag[entry] > (uint)rule.DropBag[entry].Count)
                     return false;
                 left += emitter.Bag[entry];
             }
@@ -477,6 +478,7 @@ namespace DGame.SharedGameplay
                 return rejection;
 
             // 总是用编号最小、还有次数的那一层。
+            var rule = piece.Emitter;
             var emitter = state.Emitters[cell];
             int layer = emitter == null ? 0 : Array.FindIndex(emitter.Uses, uses => uses > 0);
             if (layer < 0)
@@ -492,39 +494,39 @@ namespace DGame.SharedGameplay
             {
                 emitter = state.Emitters[cell] = new EmitterState
                 {
-                    Uses = new int[piece.Layers],
-                    ChargeEnds = new long[piece.Layers]
+                    Uses = new int[rule.Layers],
+                    ChargeEnds = new long[rule.Layers]
                 };
-                for (int i = 0; i < piece.Layers; i++)
-                    emitter.Uses[i] = piece.UsesPerLayer;
+                for (int i = 0; i < rule.Layers; i++)
+                    emitter.Uses[i] = rule.UsesPerLayer;
             }
 
             SpendResource(state, RewardType.Stamina, cost, cell, events);
             // 每层从第一次被使用的时间开始计时，满一个充能周期后恢复满次数。
-            if (emitter.Uses[layer] == piece.UsesPerLayer)
-                emitter.ChargeEnds[layer] = state.LogicalTime + piece.ChargeSeconds;
+            if (emitter.Uses[layer] == rule.UsesPerLayer)
+                emitter.ChargeEnds[layer] = state.LogicalTime + rule.ChargeSeconds;
             emitter.Uses[layer]--;
 
-            int produced = DrawFromBag(emitter, piece, ref random);
-            bool depleted = piece.DepletedPieceId != 0 && Array.TrueForAll(emitter.Uses, uses => uses == 0);
+            int produced = DrawFromBag(emitter, rule, ref random);
+            bool depleted = rule.DepletedPieceId != 0 && Array.TrueForAll(emitter.Uses, uses => uses == 0);
             state.Put(target, produced, CellState.Normal);
             events.Add(new MergeEvent(MergeEventKind.PieceSpawned, cell, target, produced, 0));
             if (depleted)
             {
-                state.Put(cell, piece.DepletedPieceId, CellState.Normal);
-                events.Add(new MergeEvent(MergeEventKind.EmitterDepleted, cell, cell, piece.DepletedPieceId, 0));
+                state.Put(cell, rule.DepletedPieceId, CellState.Normal);
+                events.Add(new MergeEvent(MergeEventKind.EmitterDepleted, cell, cell, rule.DepletedPieceId, 0));
             }
             return MergeRejection.None;
         }
 
         /// <summary>从掉落袋不放回地抽一个，抽空后补满。</summary>
-        private static int DrawFromBag(EmitterState emitter, MergePiece piece, ref MergeRandom random)
+        private static int DrawFromBag(EmitterState emitter, MergeEmitterRule rule, ref MergeRandom random)
         {
             if (emitter.Bag == null)
             {
-                emitter.Bag = new int[piece.DropBag.Count];
+                emitter.Bag = new int[rule.DropBag.Count];
                 for (int i = 0; i < emitter.Bag.Length; i++)
-                    emitter.Bag[i] = piece.DropBag[i].Count;
+                    emitter.Bag[i] = rule.DropBag[i].Count;
             }
 
             int left = 0;
@@ -537,12 +539,12 @@ namespace DGame.SharedGameplay
             emitter.Bag[entry]--;
             if (left == 1)
                 emitter.Bag = null;
-            return piece.DropBag[entry].PieceId;
+            return rule.DropBag[entry].PieceId;
         }
 
         private static void Recharge(EmitterState emitter, int layer, MergePiece piece)
         {
-            emitter.Uses[layer] = piece.UsesPerLayer;
+            emitter.Uses[layer] = piece.Emitter.UsesPerLayer;
             emitter.ChargeEnds[layer] = 0;
         }
 
@@ -581,9 +583,9 @@ namespace DGame.SharedGameplay
             if (state.SkipChargeCount < settings.SkipChargePrices.Count)
                 return settings.SkipChargePrices[state.SkipChargeCount];
 
-            var piece = rules.Pieces[state.Cells[cell]];
-            long scaled = piece.SkipChargeFactor * (end - state.LogicalTime);
-            long price = (scaled + piece.ChargeSeconds - 1) / piece.ChargeSeconds;
+            var rule = rules.Pieces[state.Cells[cell]].Emitter;
+            long scaled = rule.SkipChargeFactor * (end - state.LogicalTime);
+            long price = (scaled + rule.ChargeSeconds - 1) / rule.ChargeSeconds;
             return (int)Math.Max(settings.SkipChargeMinPrice, price);
         }
 

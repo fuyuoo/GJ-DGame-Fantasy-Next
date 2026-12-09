@@ -196,7 +196,7 @@ namespace GameLogic
                 data.Emitters[cell] = piece.Kind == PieceKind.Emitter && piece.SubType == MergeGame.ManualEmitter;
                 long chargeEnd = now.ChargeEndTime(cell);
                 if (chargeEnd != 0)
-                    data.Charges[cell] = (float)(chargeEnd - now.LogicalTime) / piece.ChargeSeconds;
+                    data.Charges[cell] = (float)(chargeEnd - now.LogicalTime) / piece.Emitter.ChargeSeconds;
             }
             DescribeSelection(data, now);
             string status = StatusText();

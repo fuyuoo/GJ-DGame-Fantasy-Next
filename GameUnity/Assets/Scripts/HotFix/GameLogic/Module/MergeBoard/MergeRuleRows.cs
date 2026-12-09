@@ -1,0 +1,62 @@
+using DGame.SharedGameplay;
+using GameProto;
+
+namespace GameLogic
+{
+    /// <summary>
+    /// 一行 Luban 生成表 → 一行共享规则配置。客户端、服务端 Hotfix 和 Headless 编译同一份文件，
+    /// 所以这里只用生成的行类型和共享核心，不引用 Unity、Fantasy 或 GameLogic 的其他类型；取表与缺表判断留在各端。
+    /// </summary>
+    internal static class MergeRuleRows
+    {
+        public static MergeBoardRow Board(MergeBoardConfig row)
+            => new(row.Id, row.Width, row.Height, row.StateId, row.Version, row.Seed);
+
+        public static MergeSettings Settings(GameConfig row) => new(
+            staminaMax: row.StaminaMax,
+            staminaRecoverSeconds: row.StaminaRecoverSeconds,
+            emitterStaminaCost: row.EmitterStaminaCost,
+            initialStamina: row.InitialStamina,
+            initialGold: row.InitialGold,
+            initialDiamond: row.InitialDiamond,
+            bubbleExpirePieceId: row.BubbleExpirePieceId,
+            bubbleReleasePrices: row.BubbleReleasePrices,
+            skipChargePrices: row.SkipChargePrices,
+            skipChargeMinPrice: row.SkipChargeMinPrice,
+            backpackInitialSlots: row.BackpackInitialSlots,
+            backpackMaxSlots: row.BackpackMaxSlots,
+            commandTimeToleranceSeconds: row.CommandTimeToleranceSeconds);
+
+        public static MergePiece Piece(MergePieceConfig row) => new(
+            id: row.Id,
+            kind: (PieceKind)row.Kind,
+            subType: row.SubType,
+            level: row.Level,
+            chainId: row.ChainId,
+            mergeResultId: row.MergeResultId,
+            resourceValue: row.ResourceValue,
+            bubbleReleasePrice: row.BubbleReleasePrice,
+            disposal: (PieceDisposal)row.Disposal,
+            sellPrice: row.SellPrice,
+            afterMergeDrops: row.AfterMergeDrops.ConvertAll(drop => new PieceDrop(drop.PieceId, drop.Weight, drop.BubbleSeconds)),
+            emitter: (PieceKind)row.Kind == PieceKind.Emitter
+                ? new MergeEmitterRule(
+                    dropBag: row.DropBag.ConvertAll(entry => new PieceBagEntry(entry.PieceId, entry.Count)),
+                    usesPerLayer: row.UsesPerLayer,
+                    layers: row.Layers,
+                    chargeSeconds: row.ChargeSeconds,
+                    skipChargeFactor: row.SkipChargeFactor,
+                    depletedPieceId: row.DepletedPieceId)
+                : null);
+
+        public static MergeCellStateRule CellStateRule(MergeCellStateConfig row) => new((CellState)row.State, row.CanMove,
+            row.CanMerge, row.CanTap, row.CanDrag, row.CanTarget, row.CanSubmitOrder, (CellState?)row.NextState);
+
+        public static MergeInitialCell InitialCell(MergeInitialBoardConfig row) => new(row.Id, row.X, row.Y, row.PieceId,
+            (CellState)row.State, row.UnlockDay,
+            row.Rewards.ConvertAll(reward => new RewardEntry((RewardType)reward.Type, reward.Id, reward.Count)));
+
+        public static MergeBackpackExpansion BackpackExpansion(MergeBackpackExpandConfig row)
+            => new(row.Slots, row.DiamondPrice);
+    }
+}

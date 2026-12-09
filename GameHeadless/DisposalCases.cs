@@ -230,12 +230,19 @@ internal static class DisposalCases
         var initial = InitialCells(width, cells);
         MergePiece Piece(int id, PieceKind kind, int subType, int chain, int level, int result, PieceDisposal disposal,
             int price = 0) =>
-            new(id, kind, subType, level, chain, result, kind == PieceKind.Resource ? 3 : 0, 0, disposal, price, [],
-                kind == PieceKind.Emitter ? [new PieceBagEntry(1, 1)] : [], kind == PieceKind.Emitter ? 3 : 0,
-                kind == PieceKind.Emitter ? 1 : 0, kind == PieceKind.Emitter ? 60 : 0, 0, 0);
+            new(id: id, kind: kind, subType: subType, level: level, chainId: chain, mergeResultId: result,
+                resourceValue: kind == PieceKind.Resource ? 3 : 0, bubbleReleasePrice: 0, disposal: disposal,
+                sellPrice: price, afterMergeDrops: [],
+                emitter: kind == PieceKind.Emitter
+                    ? new MergeEmitterRule(dropBag: [new PieceBagEntry(1, 1)], usesPerLayer: 3, layers: 1,
+                        chargeSeconds: 60, skipChargeFactor: 0, depletedPieceId: 0)
+                    : null);
         return MergeRules.FromTables(
             [new MergeBoardRow(1, width, initial.Length / width, "disposal-case", "v1", 7)],
-            new MergeSettings(100, 120, 1, 100, 100, diamond, 9, [0], [0], 1, bagInitial, 4, 10),
+            new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1, initialStamina: 100,
+                initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9, bubbleReleasePrices: [0],
+                skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: bagInitial, backpackMaxSlots: 4,
+                commandTimeToleranceSeconds: 10),
             [
                 Piece(1, PieceKind.Product, 0, 1, 1, 2, PieceDisposal.Sell, 5),
                 Piece(2, PieceKind.Product, 0, 1, 2, 0, PieceDisposal.Sell, 8),

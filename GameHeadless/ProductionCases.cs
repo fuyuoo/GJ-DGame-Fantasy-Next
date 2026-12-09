@@ -467,20 +467,31 @@ internal static class ProductionCases
 
     private static MergeSettings Settings(int staminaMax = 100, int emitterCost = 1, int stamina = 100, int diamond = 100,
         int[]? skipPrices = null, int skipMin = 1) =>
-        new(staminaMax, 120, emitterCost, stamina, 100, diamond, 9, [0], skipPrices ?? [0], skipMin, 1, 1, 10);
+        new(staminaMax: staminaMax, staminaRecoverSeconds: 120, emitterStaminaCost: emitterCost,
+            initialStamina: stamina, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9,
+            bubbleReleasePrices: [0], skipChargePrices: skipPrices ?? [0], skipChargeMinPrice: skipMin,
+            backpackInitialSlots: 1, backpackMaxSlots: 1, commandTimeToleranceSeconds: 10);
 
     private static MergeRules Rules(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null)
     {
         var initial = InitialCells(width, cells, rewards);
         MergePiece Product(int id, int chain, int level, int result, int releasePrice = 0, params PieceDrop[] drops) =>
-            new(id, PieceKind.Product, 0, level, chain, result, 0, releasePrice, PieceDisposal.Delete, 0, drops, [], 0, 0, 0, 0, 0);
+            new(id: id, kind: PieceKind.Product, subType: 0, level: level, chainId: chain, mergeResultId: result,
+                resourceValue: 0, bubbleReleasePrice: releasePrice, disposal: PieceDisposal.Delete, sellPrice: 0,
+                afterMergeDrops: drops, emitter: null);
         MergePiece Resource(int id, int chain, RewardType type, int value) =>
-            new(id, PieceKind.Resource, (int)type, 1, chain, 0, value, 0, PieceDisposal.None, 0, [], [], 0, 0, 0, 0, 0);
+            new(id: id, kind: PieceKind.Resource, subType: (int)type, level: 1, chainId: chain, mergeResultId: 0,
+                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
+                afterMergeDrops: [], emitter: null);
         MergePiece Emitter(int id, int chain, int uses, int layers, int depleted = 0, int subType = MergeGame.ManualEmitter,
             params PieceBagEntry[] bag) =>
-            new(id, PieceKind.Emitter, subType, 1, chain, 0, 0, 0, PieceDisposal.None, 0, [],
-                bag.Length == 0 ? [new PieceBagEntry(1, 1)] : bag, uses, layers, 60, 7, depleted);
+            new(id: id, kind: PieceKind.Emitter, subType: subType, level: 1, chainId: chain, mergeResultId: 0,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
+                afterMergeDrops: [],
+                emitter: new MergeEmitterRule(dropBag: bag.Length == 0 ? [new PieceBagEntry(1, 1)] : bag,
+                    usesPerLayer: uses, layers: layers, chargeSeconds: 60, skipChargeFactor: 7,
+                    depletedPieceId: depleted));
         return MergeRules.FromTables(
             [new MergeBoardRow(1, width, initial.Length / width, "production-case", "v1", 7)],
             settings ?? Settings(),

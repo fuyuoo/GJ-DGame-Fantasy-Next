@@ -239,11 +239,15 @@ internal static class RuleCases
     private static MergeRules Rules(int width, string cells, Dictionary<int, RewardEntry[]>? rewards = null)
     {
         var initial = InitialCells(width, cells, rewards);
-        MergePiece Piece(int id, int chain, int level, int result) => new(id, PieceKind.Product, 0, level, chain,
-            result, 0, 0, PieceDisposal.Delete, 0, [], [], 0, 0, 0, 0, 0);
+        MergePiece Piece(int id, int chain, int level, int result) => new(id: id, kind: PieceKind.Product, subType: 0,
+            level: level, chainId: chain, mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0,
+            disposal: PieceDisposal.Delete, sellPrice: 0, afterMergeDrops: [], emitter: null);
         return MergeRules.FromTables(
             [new MergeBoardRow(1, width, initial.Length / width, "rule-case", "v1", 7)],
-            new MergeSettings(100, 120, 1, 100, 100, 100, 1, [0], [0], 1, 1, 1, 10),
+            new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1, initialStamina: 100,
+                initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: 1, bubbleReleasePrices: [0],
+                skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: 1,
+                commandTimeToleranceSeconds: 10),
             [Piece(1, 1, 1, 2), Piece(2, 1, 2, 3), Piece(3, 1, 3, 0), Piece(5, 2, 1, 0)],
             CellStates(), initial, []);
     }
