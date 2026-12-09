@@ -74,8 +74,8 @@ namespace GameLogic
                 item.name = "MergePopupReward";
                 var sprite = GameModule.ResourceModule.LoadAsset<Sprite>(icon);
                 m_sprites.Add(sprite);
-                item.GetChild(0).GetComponent<Image>().sprite = sprite;
-                item.GetChild(1).GetComponent<Text>().text = count.ToString();
+                item.Find("Img_stamina5").GetComponent<Image>().sprite = sprite;
+                item.Find("TXT_1_1_100_6_0").GetComponent<Text>().text = count.ToString();
             }
             m_goRewardTemplate.SetActive(false);
             PlayOpen();

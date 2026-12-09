@@ -1267,8 +1267,8 @@ public sealed class OfflineMergeBoardTests
         Assert.That(Find("day_text").GetComponent<Text>().text, Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
         var shown = Resources.FindObjectsOfTypeAll<GameObject>()
             .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy).ToArray();
-        Assert.That(shown.Select(item => (item.transform.GetChild(0).GetComponent<Image>().sprite.name,
-                item.transform.GetChild(1).GetComponent<Text>().text)),
+        Assert.That(shown.Select(item => (item.transform.Find("Img_stamina5").GetComponent<Image>().sprite.name,
+                item.transform.Find("TXT_1_1_100_6_0").GetComponent<Text>().text)),
             Is.EquivalentTo(rewards.Select(reward => (RewardIcon(reward), reward.Count.ToString()))),
             "弹窗展示本次日奖励的图标和数量");
         var blocked = FirstMove(session);
