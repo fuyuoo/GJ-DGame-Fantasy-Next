@@ -16,7 +16,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1 -Mong
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -MongoExe C:/path/to/mongod.exe
 ```
 
-该入口复用同一套回环 Fantasy 和 MongoDB 夹具。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端。缺少 Editor、依赖或未观察到本次测试结果时返回非零。
+该入口复用同一套回环 Fantasy 和 MongoDB 夹具。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，以及在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（奖励弹窗关闭前棋盘不可操作，关闭后显示新订单与解开的遮罩）。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端。缺少 Editor、依赖或未观察到本次测试结果时返回非零。
 
 ## 客户端协议
 

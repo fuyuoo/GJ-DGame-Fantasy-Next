@@ -497,6 +497,37 @@ public sealed class OnlineMergeBoardTests
             AssertBoard(session.State);
             AssertTopBar(session.State);
             Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+
+            // 订单与换天：交付当天全部订单，领取日奖励，奖励弹窗关闭后进入新一天。
+            // 在线直接做；断网续玩先断开，交付和领取留在本地，重连后一批补发。
+            int beforeDay = commits.Count;
+            int day = session.State.Day;
+            if (reconnect)
+            {
+                GameClient.Instance.Disconnect();
+                Assert.That(Feedback(), Does.Contain("断网续玩"));
+            }
+            // 出包后棋盘又满了：卖掉那个棋子，腾出一格摆订单要的棋子。
+            yield return Tap(sellCell);
+            yield return Click(Find("Sell"));
+            Assert.That(session.State.Cells[sellCell], Is.Zero);
+            yield return CompleteDayAndClaim(session, prefix, slow: false);
+            Assert.That(session.State.Day, Is.EqualTo(day + 1));
+            var dayCommands = commits.Skip(beforeDay).Select(commit => commit.Command.Kind).ToArray();
+            Assert.That(dayCommands.Count(kind => kind == MergeCommandType.DeliverOrder),
+                Is.EqualTo(session.Rules.Days[day - 1].OrderIds.Count), "当天每个订单交付一次");
+            Assert.That(dayCommands.Count(kind => kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
+            yield return WaitFor(() => confirmed == commits.Count, "交付订单和领取日奖励全部得到服务器确认", 60);
+            Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
+                { MergeCommandKind.DeliverOrder, MergeCommandKind.ClaimDayReward }), "交付和领取指令都发到了服务器");
+            Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
+                "服务器确认的交付与换天事件和本地预测逐条相同");
+            AssertServerMatchesPrediction(session, confirmedState, "服务器确认后的状态（含经营日和订单）与本地预测相同");
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            AssertOrderBar(session);
+            Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+            yield return Capture($"{prefix}-day-synced");
         }
         finally
         {
@@ -576,6 +607,8 @@ public sealed class OnlineMergeBoardTests
         Assert.That(server.States, Is.EqualTo(local.States), because);
         Assert.That(server.RewardDepot, Is.EqualTo(local.RewardDepot), because);
         Assert.That(server.Backpack, Is.EqualTo(local.Backpack), because);
+        Assert.That(server.OrderDone, Is.EqualTo(local.OrderDone), because);
+        Assert.That(server.DayRewardReady, Is.EqualTo(local.DayRewardReady), because);
         Assert.That(
             (server.LogicalTime, server.Day, server.Stamina, server.Gold, server.Diamond, server.StaminaAnchor,
                 server.BubbleReleaseCount, server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,

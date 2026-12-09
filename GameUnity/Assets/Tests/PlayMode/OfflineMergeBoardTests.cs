@@ -766,6 +766,314 @@ public sealed class OfflineMergeBoardTests
     /// 在正式配置上改出处置与背包的局面：三个相邻的普通格依次摆一个出售棋子、一个删除棋子和一个空格；
     /// 背包初始 1 格、上限 3 格，扩到第 2、3 格各 7、9 钻石（与正式数值不同，用来证明界面读的是传入的配置）。
     /// </summary>
+    /// <summary>
+    /// GM 离线棋盘完成第 1 天并换天（正式配置）。放慢补间，在落地前后各断言一次：
+    /// 订单完成动画播完前订单卡还在、金币还是旧值、不能再点；最后一单播完才出现领取入口；
+    /// 奖励弹窗关闭前棋盘不可操作，关闭后才显示新一天的订单和解开的遮罩。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            Assert.That(session.State.Day, Is.EqualTo(MergeGame.FirstDay));
+            AssertOrderBar(session);
+            Assert.That(GameObject.Find("MergeDayRewardEntry"), Is.Null, "订单没有全部完成时没有领取入口");
+            yield return Capture("gm-offline-orders-day1");
+
+            // 正式初始棋盘没有空格：先合成一次腾出一格。
+            var merge = FirstMergeablePair(session);
+            yield return Drag(merge.Source, merge.Target);
+            yield return WaitForPresentation(session);
+            Time.timeScale = 0.2f;
+            yield return CompleteDayAndClaim(session, "gm-offline", slow: true);
+
+            // 换天后的进度随 GM 存档保存，重新打开仍是第 2 天。
+            Time.timeScale = savedTimeScale;
+            yield return WaitForPresentation(session);
+            var claimed = session.State;
+            yield return Click(Find("SaveGMBoard"));
+            yield return Click(Find("CloseMergeBoard"));
+            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            s_sessionField.SetValue(null, session);
+            s_sessionType.GetMethod("Load").Invoke(session, null);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "重新打开棋盘页");
+            Assert.That(session.State.Day, Is.EqualTo(claimed.Day));
+            Assert.That(session.State.OrderDone, Is.EqualTo(claimed.OrderDone));
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            AssertOrderBar(session);
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// 奖励弹窗还开着时关掉棋盘页：弹窗一起关掉，没播完的换天表现被丢弃；
+    /// 重新打开按完整状态重建，直接是新一天的订单和解开的遮罩，棋盘可以操作。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ClosingTheBoardUnderTheRewardPopupRebuildsTheNextDayFromTheFullState()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "打开棋盘页");
+            var merge = FirstMergeablePair(session);
+            yield return Drag(merge.Source, merge.Target);
+            yield return WaitForPresentation(session);
+            int day = session.State.Day;
+            int empty = session.State.States.ToList().IndexOf(CellState.Empty);
+            foreach (int orderId in session.Rules.Days[day - 1].OrderIds)
+            {
+                foreach (var need in session.Rules.Orders[orderId].Requirements)
+                {
+                    Assert.That(need.Count, Is.EqualTo(1), "第 1 天的订单每项只要一个棋子，一个空格就够摆");
+                    Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(empty, need.PieceId, 0), out var put) &&
+                        put == MergeRejection.None, Is.True);
+                }
+                Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(orderId), out var delivered) &&
+                    delivered == MergeRejection.None, Is.True);
+            }
+            yield return WaitFor(() => GameObject.Find("MergeDayRewardEntry") != null, "订单动画全部结束后出现领取入口", 30);
+            yield return Click(Find("Img_daygift_button"));
+            Assert.That(session.State.Day, Is.EqualTo(day + 1), "领取时逻辑立即换天");
+            yield return WaitFor(() => GameObject.Find("MergePopupReward") != null, "弹出奖励弹窗");
+
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            yield return WaitFor(() => GameObject.Find("MergePopupReward") == null && GameObject.Find("MergeCell0") == null,
+                "棋盘页关闭时奖励弹窗一起关掉");
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return WaitFor(() => GameObject.Find("MergeCell0") != null, "重新打开棋盘页");
+            yield return null;
+            Assert.That(GameObject.Find("MergePopupReward"), Is.Null, "重建后不再弹奖励弹窗");
+            AssertBoard(session.State);
+            AssertTopBar(session.State);
+            AssertOrderBar(session);
+            Assert.That(GameObject.Find("MergeRewardDepot") != null, Is.EqualTo(session.State.RewardDepot.Count > 0));
+            var before = session.State;
+            var move = FirstMove(session);
+            yield return Drag(move.Source, move.Target);
+            Assert.That(session.State, Is.Not.SameAs(before), "重建后棋盘可以操作");
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
+    /// 完成当前经营日的全部订单并领取日奖励，沿途核对订单栏、领取入口和奖励弹窗。在线、断网续玩和 GM 离线共用。
+    /// 需求棋子用 GM 指令摆到空格（最后一单的第一个棋子再放进背包，走一次从背包扣）；要求棋盘上至少有一个空格。
+    /// </summary>
+    /// <param name="slow">补间已放慢：在订单完成动画落地之前多断言一次。</param>
+    internal static IEnumerator CompleteDayAndClaim(IMergeBoardSession session, string prefix, bool slow)
+    {
+        var rules = session.Rules;
+        int day = session.State.Day;
+        var orderIds = rules.Days[day - 1].OrderIds;
+        Assert.That(day, Is.LessThan(rules.Days.Count), "不是最后一个配置日");
+        yield return WaitForPresentation(session);
+        AssertOrderBar(session);
+        for (int index = 0; index < orderIds.Count; index++)
+        {
+            var order = rules.Orders[orderIds[index]];
+            bool last = index == orderIds.Count - 1;
+            bool bagged = false;
+            foreach (var need in order.Requirements)
+            {
+                for (int i = 0; i < need.Count; i++)
+                {
+                    int cell = session.State.States.ToList().IndexOf(CellState.Empty);
+                    Assert.That(cell, Is.GreaterThanOrEqualTo(0), "棋盘上有空格摆订单要的棋子");
+                    Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(cell, need.PieceId, 0), out var put) &&
+                        put == MergeRejection.None, Is.True, "GM 摆出订单要的棋子");
+                    if (!last || bagged)
+                        continue;
+                    yield return WaitForPresentation(session);
+                    yield return DragToBag(cell);
+                    Assert.That(session.State.Backpack, Does.Contain(need.PieceId), "棋子放进了背包");
+                    bagged = true;
+                }
+            }
+            yield return WaitForPresentation(session);
+
+            // 凑齐后出现交付按钮，这张卡排到最前面。
+            var card = Find($"MergeOrder{index}").transform;
+            var button = card.Find("OrdeItem/GameButton").gameObject;
+            Assert.That(button.activeSelf, Is.True, $"订单 {order.Id} 凑齐后显示交付按钮");
+            yield return WaitFor(() => OrderCards().All(other => other == card ||
+                    ((RectTransform)other).anchoredPosition.x > ((RectTransform)card).anchoredPosition.x),
+                "可交付的订单排在最前面");
+            if (index == 0)
+                yield return Capture($"{prefix}-order-deliverable");
+
+            var before = session.State;
+            yield return Click(button);
+            Assert.That(session.State.OrderDone[index], Is.True, "交付在逻辑上立即完成");
+            Assert.That(session.State.Gold, Is.EqualTo(before.Gold + order.Rewards
+                .Where(reward => reward.Type == RewardType.Gold).Sum(reward => reward.Count)), "订单的金币奖励取订单表");
+            foreach (var need in order.Requirements)
+                Assert.That(session.State.Cells.Count(piece => piece == need.PieceId) +
+                    session.State.Backpack.Count(piece => piece == need.PieceId),
+                    Is.EqualTo(before.Cells.Count(piece => piece == need.PieceId) +
+                        before.Backpack.Count(piece => piece == need.PieceId) - need.Count), "按需求数量扣掉棋子");
+            if (slow)
+            {
+                // 完成动画落地前：订单卡还在但锁定，金币还是旧值，领取入口没有出现。
+                Assert.That(GameObject.Find($"MergeOrder{index}"), Is.Not.Null, "完成动画播完前订单卡还在");
+                Assert.That(Shown("CoinValue"), Is.EqualTo(before.Gold.ToString()), "金币落地前显示旧值");
+                Assert.That(GameObject.Find("MergeDayRewardEntry"), Is.Null, "订单动画结束前没有领取入口");
+                var delivered = session.State;
+                card.Find("OrdeItem/GameButton").GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                Assert.That(session.State, Is.SameAs(delivered), "正在播放完成动画的订单卡不能再点");
+                if (index == 0)
+                    yield return Capture($"{prefix}-order-delivering");
+            }
+            yield return WaitFor(() => GameObject.Find($"MergeOrder{index}") == null, "完成动画播完后订单卡从栏里消失", 30);
+            yield return WaitForPresentation(session);
+            AssertOrderBar(session);
+        }
+
+        Assert.That(session.State.DayRewardReady, Is.True, "当天订单全部完成后日奖励可领取");
+        yield return WaitFor(() => GameObject.Find("MergeDayRewardEntry") != null, "最后一单的订单动画结束后出现领取入口", 30);
+        Assert.That(OrderCards(), Is.Empty);
+        Assert.That(Find("TXT_tishi").GetComponent<Text>().text, Is.EqualTo(G.R(51000042)));
+        yield return WaitFor(() => Find("alldone_Group_1").transform.localScale.x > 0.99f, "领取提示气泡弹出完毕");
+        yield return Capture($"{prefix}-day-reward-entry");
+
+        // 未领取期间棋盘照常可用。
+        var idle = session.State;
+        var move = FirstMove(session);
+        yield return Drag(move.Source, move.Target);
+        Assert.That(session.State, Is.Not.SameAs(idle), "未领取日奖励时棋盘照常可用");
+        yield return WaitForPresentation(session);
+
+        var unlocking = Enumerable.Range(0, session.State.Cells.Count).Where(cell =>
+            session.State.States[cell] == CellState.DayMask && rules.InitialBoard[cell].UnlockDay <= day + 1).ToArray();
+        var ready = session.State;
+        var rewards = rules.Days[day - 1].Rewards;
+        yield return Click(Find("Img_daygift_button"));
+        var advanced = session.State;
+        Assert.That(advanced.Day, Is.EqualTo(day + 1), "领取时逻辑立即换天");
+        Assert.That(advanced.OrderDone, Is.EqualTo(new bool[rules.Days[day].OrderIds.Count]), "装入新一天的订单");
+        Assert.That(advanced.Diamond, Is.EqualTo(ready.Diamond + rewards.Where(reward => reward.Type == RewardType.Diamond)
+            .Sum(reward => reward.Count)), "日奖励的资源取日奖励表");
+        Assert.That(advanced.RewardDepot.Count, Is.EqualTo(ready.RewardDepot.Count + rewards
+            .Where(reward => reward.Type == RewardType.Piece).Sum(reward => reward.Count)), "日奖励的棋子进临时奖励仓");
+        foreach (int cell in unlocking)
+            Assert.That(advanced.States[cell], Is.EqualTo(CellState.HalfMask), "到解锁日的经营日遮罩解开");
+        yield return WaitFor(() => GameObject.Find("MergePopupReward") != null, "弹出奖励弹窗");
+
+        // 弹窗关闭前：棋盘不可操作，界面还停在前一天。
+        Assert.That(Find("day_text").GetComponent<Text>().text, Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
+        var shown = Resources.FindObjectsOfTypeAll<GameObject>()
+            .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy).ToArray();
+        Assert.That(shown.Select(item => (item.transform.GetChild(0).GetComponent<Image>().sprite.name,
+                item.transform.GetChild(1).GetComponent<Text>().text)),
+            Is.EquivalentTo(rewards.Select(reward => (reward.Type == RewardType.Piece
+                ? TbMergePieceConfig.DataMap[reward.PieceId].Icon
+                : TbMergeResourceConfig.DataMap[(MergeRewardType)reward.Type].Icon, reward.Count.ToString()))),
+            "弹窗展示本次日奖励的图标和数量");
+        var blocked = FirstMove(session);
+        yield return Drag(blocked.Source, blocked.Target);
+        yield return Tap(blocked.Source);
+        Assert.That(session.State, Is.SameAs(advanced), "弹窗关闭前棋盘不可操作");
+        Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo(day.ToString()),
+            "弹窗关闭前顶栏还是前一天");
+        Assert.That(OrderCards(), Is.Empty, "弹窗关闭前不显示新订单");
+        foreach (int cell in unlocking)
+            Assert.That(MaskActive(cell), Is.True, "弹窗关闭前遮罩还盖着");
+        Assert.That(Shown("DiamondValue"), Is.EqualTo(ready.Diamond.ToString()), "弹窗关闭前日奖励还没入账显示");
+        yield return WaitFor(() => Find("Btn_green1").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
+        yield return Capture($"{prefix}-day-reward-popup");
+
+        yield return Click(Find("Btn_green1"));
+        yield return WaitFor(() => GameObject.Find("MergePopupReward") == null, "点领取后弹窗关闭", 30);
+        // 关闭后：新一天的订单入场，遮罩解开，棋盘恢复操作。
+        yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗关闭后显示新一天的订单");
+        Assert.That(Find("BigBg_level_1").GetComponentInChildren<Text>().text, Is.EqualTo((day + 1).ToString()));
+        yield return WaitForPresentation(session);
+        foreach (int cell in unlocking)
+            Assert.That(MaskActive(cell), Is.False, "弹窗关闭后遮罩解开");
+        AssertBoard(session.State);
+        AssertTopBar(session.State);
+        AssertOrderBar(session);
+        yield return Capture($"{prefix}-next-day");
+        var free = FirstMove(session);
+        yield return Drag(free.Source, free.Target);
+        Assert.That(session.State, Is.Not.SameAs(advanced), "弹窗关闭后棋盘恢复操作");
+        yield return WaitForPresentation(session);
+    }
+
+    /// <summary>订单栏里的订单卡，不含临时奖励仓和领取入口。</summary>
+    internal static Transform[] OrderCards() => Find("OrderPart").transform.Find("ScrollView/Viewport/Content").Cast<Transform>()
+        .Where(cell => cell.name.StartsWith("MergeOrder") && cell.gameObject.activeSelf).ToArray();
+
+    /// <summary>
+    /// 表现全部落地后的订单栏：每个未完成的订单一张卡，显示需求棋子图标和订单表的奖励数量；
+    /// 凑齐的订单显示交付按钮并排在凑不齐的前面，同类按当天订单序列从左到右。
+    /// </summary>
+    internal static void AssertOrderBar(IMergeBoardSession session)
+    {
+        var state = session.State;
+        var rules = session.Rules;
+        var orderIds = rules.Days[state.Day - 1].OrderIds;
+        var pending = Enumerable.Range(0, orderIds.Count).Where(index => !state.OrderDone[index]).ToArray();
+        var cards = OrderCards().OrderBy(card => ((RectTransform)card).anchoredPosition.x).ToArray();
+        bool Ready(int index) => rules.Orders[orderIds[index]].Requirements.All(need =>
+            Enumerable.Range(0, state.Cells.Count).Count(cell => state.Cells[cell] == need.PieceId &&
+                rules.CellStates[state.States[cell]].CanSubmitOrder) +
+            state.Backpack.Count(piece => piece == need.PieceId) >= need.Count);
+        Assert.That(cards.Select(card => card.name), Is.EqualTo(pending.OrderBy(index => Ready(index) ? 0 : 1)
+            .ThenBy(index => index).Select(index => $"MergeOrder{index}")), "订单卡的数量与顺序");
+        foreach (int index in pending)
+        {
+            var order = rules.Orders[orderIds[index]];
+            var card = cards.Single(item => item.name == $"MergeOrder{index}");
+            Assert.That(card.Find("OrdeItem/GameButton").gameObject.activeSelf, Is.EqualTo(Ready(index)), $"订单 {order.Id} 的交付按钮");
+            var needs = card.Find("OrdeItem/Requirements").Cast<Transform>().Where(item => item.gameObject.activeSelf).ToArray();
+            Assert.That(needs.Select(item => item.Find("requirementbg/requirementItem").GetComponent<Image>().sprite.name),
+                Is.EqualTo(order.Requirements.Select(need => TbMergePieceConfig.DataMap[need.PieceId].Icon)), $"订单 {order.Id} 的需求");
+            var gives = card.Find("OrdeItem/Rewards").Cast<Transform>().Where(item => item.gameObject.activeSelf).ToArray();
+            Assert.That(gives.Select(item => item.Find("rewardNumber").GetComponent<Text>().text),
+                Is.EqualTo(order.Rewards.Select(reward => $"+{reward.Count}")), $"订单 {order.Id} 的奖励");
+        }
+        Assert.That(GameObject.Find("MergeDayRewardEntry") != null, Is.EqualTo(state.DayRewardReady), "领取日奖励入口");
+    }
+
+    /// <summary>一次能成功的移动：普通格上可拖的棋子拖到空格。</summary>
+    internal static (int Source, int Target) FirstMove(IMergeBoardSession session)
+    {
+        var state = session.State;
+        int source = state.States.ToList().IndexOf(CellState.Normal);
+        int target = state.States.ToList().IndexOf(CellState.Empty);
+        Assert.That(source >= 0 && target >= 0, Is.True, "棋盘上有普通格棋子和空格");
+        return (source, target);
+    }
+
     private static (MergeRules Rules, int SellCell, int DeleteCell, int Empty) DisposalRules(MergeRules production)
     {
         var defaults = production.Settings;

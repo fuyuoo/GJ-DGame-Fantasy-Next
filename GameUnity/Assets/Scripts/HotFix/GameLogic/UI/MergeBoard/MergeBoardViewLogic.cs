@@ -47,6 +47,30 @@ namespace GameLogic
         public bool CanUndo;
         public bool CanInteract;
         public bool CanRetry;
+        /// <summary>订单栏里还没完成的订单，按显示顺序：可交付的在前，同类按当天订单序列。</summary>
+        public List<MergeOrderViewData> Orders = new();
+        /// <summary>当天订单的完成动画都播完了，显示领取日奖励入口。</summary>
+        public bool CanClaimDay;
+        /// <summary>这次刷新的订单是换天后新装入的，播放入场。</summary>
+        public bool OrdersEntering;
+        /// <summary>每格的订单底板：0 不显示，1 被订单需要，2 所在订单已经凑齐。</summary>
+        public byte[] OrderBadges = Array.Empty<byte>();
+    }
+
+    /// <summary>订单栏的一张订单卡。</summary>
+    internal sealed class MergeOrderViewData
+    {
+        /// <summary>在当天订单序列里的位置，换天前不变。</summary>
+        public int Index;
+        public int OrderId;
+        public IReadOnlyList<PieceBagEntry> Requirements;
+        /// <summary>每个需求项已有的数量（棋盘上可交付的格子加背包），顺序同需求。</summary>
+        public int[] Owned;
+        public IReadOnlyList<RewardEntry> Rewards;
+        /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>
+        public bool Deliverable;
+        /// <summary>需求底板按凑齐显示：可交付，或已经交付、正在播放完成动画。</summary>
+        public bool Ready;
     }
 
     internal interface IMergeBoardView
@@ -57,7 +81,8 @@ namespace GameLogic
         /// 播放一条事件的表现。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
         /// 之后可以继续播收尾动画。取消后尽快返回。
         /// </summary>
-        UniTask Play(MergeEvent item, Action land, CancellationToken token);
+        /// <param name="command">产生这条事件的指令：订单奖励从订单卡飞出，日奖励从奖励弹窗飞出。</param>
+        UniTask Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token);
 
         /// <summary>把正在播放的补间直接完成。</summary>
         void CompleteAnimations();
@@ -69,7 +94,9 @@ namespace GameLogic
     /// <summary>
     /// 棋盘页的交互与表现任务队列。逻辑在提交时立即结算；每条指令的结果生成一个表现任务，
     /// 事件逐条播放，落地时才更新对应显示（格子、顶栏资源、临时奖励仓）。花费不延迟。
-    /// 任务涉及的格子在播完前锁定，其余格子照常操作；涉及同一格的后续任务排在后面。
+    /// 任务涉及的格子和订单卡在播完前锁定，其余照常操作；涉及同一格的后续任务排在后面。
+    /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天最后一单播完才出现领取日奖励入口；
+    /// 领取后奖励弹窗关闭前整个棋盘不可操作，关闭后才显示新一天的订单和解开的遮罩。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -99,6 +126,9 @@ namespace GameLogic
 
         private sealed class PresentationTask
         {
+            public MergeCommand Command;
+            /// <summary>这条指令完成的订单在当天序列里的位置，-1 为没有；播完前这张订单卡锁定。</summary>
+            public int Order = -1;
             public MergeEvent[] Events;
             public IMergeQuery After;
             public readonly HashSet<int> Cells = new();
@@ -116,6 +146,13 @@ namespace GameLogic
         private int[] m_pieces = Array.Empty<int>();
         private CellState[] m_states = Array.Empty<CellState>();
         private int m_selected = -1;
+        // 订单栏当前显示的经营日、各单是否完成和领取入口：只在事件落地和整体重建时改变。
+        private int m_shownDay;
+        private bool[] m_shownDone = Array.Empty<bool>();
+        private bool m_shownClaim;
+        // 领取日奖励后奖励弹窗还没关：整个棋盘不可操作。
+        private bool m_modal;
+        private bool m_ordersEntering;
         // 快照恢复后的一次性提示，下一次操作时清掉。
         private string m_notice;
 
@@ -127,7 +164,7 @@ namespace GameLogic
 
         public IMergeBoardSession Session => m_session;
 
-        private bool CanInteract => m_session.State != null && m_session.CanSubmit;
+        private bool CanInteract => m_session.State != null && m_session.CanSubmit && !m_modal;
 
         /// <summary>
         /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容不延迟；气泡到期在指令之前已经按时间显示出来了。
@@ -163,7 +200,14 @@ namespace GameLogic
             // 没有表现在播时，格子按结算到当前时间的状态显示（气泡到期、充能恢复）。
             var now = m_session.Project();
             if (m_tasks.Count == 0 || m_pieces.Length != state.Cells.Count)
+            {
                 ShowLatestCells(now);
+                m_shownDay = now.Day;
+                m_shownDone = new bool[now.OrderDone.Count];
+                for (int i = 0; i < m_shownDone.Length; i++)
+                    m_shownDone[i] = now.OrderDone[i];
+                m_shownClaim = now.DayRewardReady;
+            }
 
             int depot = now.RewardDepot.Count - m_pendingDepot;
             var data = new MergeBoardViewData
@@ -171,7 +215,7 @@ namespace GameLogic
                 Width = state.Width,
                 Pieces = m_pieces,
                 States = m_states,
-                Day = now.Day,
+                Day = m_shownDay,
                 Stamina = now.Stamina - m_pendingGains[(int)RewardType.Stamina],
                 Gold = now.Gold - m_pendingGains[(int)RewardType.Gold],
                 Diamond = now.Diamond - m_pendingGains[(int)RewardType.Diamond],
@@ -181,8 +225,13 @@ namespace GameLogic
                 Charges = new float[m_pieces.Length],
                 Selected = m_selected,
                 CanInteract = CanInteract,
-                CanRetry = m_session.CanRetry
+                CanRetry = m_session.CanRetry,
+                CanClaimDay = m_shownClaim,
+                OrdersEntering = m_ordersEntering,
+                OrderBadges = new byte[m_pieces.Length]
             };
+            m_ordersEntering = false;
+            ShowOrders(data, now);
             var settings = m_session.Rules.Settings;
             if (now.Stamina < settings.StaminaMax)
                 data.StaminaCountdown = now.StaminaAnchor + settings.StaminaRecoverSeconds - now.LogicalTime;
@@ -205,6 +254,102 @@ namespace GameLogic
 
         public void Retry() => m_session.Retry();
 
+        /// <summary>
+        /// 订单栏显示的是 <see cref="m_shownDone"/> 里还没完成的订单；已有数量和能否交付按最新逻辑状态算，
+        /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
+        /// </summary>
+        private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
+        {
+            var rules = m_session.Rules;
+            var orderIds = rules.Days[m_shownDay - 1].OrderIds;
+            // 换天的表现还没落地时，栏里是前一天的订单，逻辑状态已经是新一天：这时不再统计。
+            bool current = now.Day == m_shownDay;
+            for (int index = 0; index < m_shownDone.Length; index++)
+            {
+                if (m_shownDone[index])
+                    continue;
+
+                var order = rules.Orders[orderIds[index]];
+                var owned = new int[order.Requirements.Count];
+                bool complete = current;
+                for (int i = 0; i < owned.Length; i++)
+                {
+                    int pieceId = order.Requirements[i].PieceId;
+                    for (int cell = 0; current && cell < now.Cells.Count; cell++)
+                    {
+                        if (now.Cells[cell] == pieceId && rules.CellStates[now.States[cell]].CanSubmitOrder)
+                            owned[i]++;
+                    }
+                    for (int slot = 0; current && slot < now.Backpack.Count; slot++)
+                    {
+                        if (now.Backpack[slot] == pieceId)
+                            owned[i]++;
+                    }
+                    // 两个需求项是同一种棋子时，数量合起来算。
+                    int needed = 0;
+                    foreach (var need in order.Requirements)
+                        needed += need.PieceId == pieceId ? need.Count : 0;
+                    complete &= owned[i] >= needed;
+                }
+
+                bool locked = IsOrderLocked(index);
+                foreach (var need in order.Requirements)
+                {
+                    for (int cell = 0; !locked && cell < m_pieces.Length; cell++)
+                    {
+                        if (m_pieces[cell] == need.PieceId && ShowsLogic(now, cell) &&
+                            rules.CellStates[m_states[cell]].CanSubmitOrder)
+                            data.OrderBadges[cell] = Math.Max(data.OrderBadges[cell], (byte)(complete ? 2 : 1));
+                    }
+                }
+                data.Orders.Add(new MergeOrderViewData
+                {
+                    Index = index,
+                    OrderId = order.Id,
+                    Requirements = order.Requirements,
+                    Owned = owned,
+                    Rewards = order.Rewards,
+                    // 正在播放完成动画的订单留在原来的位置，不能再点。
+                    Deliverable = complete && !locked,
+                    Ready = complete || locked
+                });
+            }
+
+            // 可交付的排在前面，同类内保持当天订单序列。List.Sort 不稳定，用位置作第二键。
+            data.Orders.Sort((a, b) => a.Ready != b.Ready ? (a.Ready ? -1 : 1) : a.Index.CompareTo(b.Index));
+        }
+
+        private bool IsOrderLocked(int index)
+        {
+            foreach (var task in m_tasks)
+            {
+                if (task.Order == index)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>交付订单栏里的一张订单；它的完成动画还在播放时不能再点。</summary>
+        public void DeliverOrder(int index)
+        {
+            if (!CanInteract || (uint)index >= (uint)m_shownDone.Length || m_shownDone[index] || IsOrderLocked(index) ||
+                m_session.State.Day != m_shownDay)
+                return;
+
+            m_notice = null;
+            m_session.TrySubmit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shownDay - 1].OrderIds[index]), out _);
+        }
+
+        /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
+        public void ClaimDayReward()
+        {
+            if (!CanInteract || !m_shownClaim)
+                return;
+
+            m_notice = null;
+            m_session.TrySubmit(MergeCommand.ClaimDayReward(), out _);
+        }
+
         /// <summary>界面上这一格显示的就是逻辑状态里的棋子（没有等待落地的表现）。</summary>
         private bool ShowsLogic(IMergeQuery logic, int cell) =>
             logic.Cells[cell] == m_pieces[cell] && logic.States[cell] == m_states[cell];
@@ -215,7 +360,7 @@ namespace GameLogic
         /// </summary>
         public void Tap(int cell)
         {
-            if (m_session.State == null || (uint)cell >= (uint)m_pieces.Length)
+            if (m_session.State == null || m_modal || (uint)cell >= (uint)m_pieces.Length)
                 return;
 
             m_notice = null;
@@ -335,11 +480,15 @@ namespace GameLogic
                 return;
             }
 
-            var task = new PresentationTask { Events = commit.Events, After = commit.After };
+            var task = new PresentationTask { Command = commit.Command, Events = commit.Events, After = commit.After };
+            // 领取日奖励：奖励弹窗关闭（换天落地）前整个棋盘不可操作。
+            m_modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
             foreach (var item in commit.Events)
             {
                 foreach (int cell in ChangedCells(item))
                     task.Cells.Add(cell);
+                if (item.Kind == MergeEventKind.OrderDelivered)
+                    task.Order = item.Value;
                 if (item.Kind == MergeEventKind.ResourceChanged && item.Value > 0)
                     m_pendingGains[item.Piece] += item.Value;
                 else if (item.Kind == MergeEventKind.RewardStored)
@@ -382,7 +531,7 @@ namespace GameLogic
                         continue;
 
                     // 界面没有在播放中途落地的，播完时落地。
-                    await m_view.Play(task.Events[index], LandOnce, token);
+                    await m_view.Play(task.Events[index], task.Command, LandOnce, token);
                     if (token.IsCancellationRequested)
                         return;
                     LandOnce();
@@ -414,6 +563,19 @@ namespace GameLogic
                 m_pendingGains[item.Piece] -= item.Value;
             else if (item.Kind == MergeEventKind.RewardStored)
                 m_pendingDepot -= item.Value;
+            else if (item.Kind == MergeEventKind.OrderDelivered)
+                m_shownDone[item.Value] = true;
+            else if (item.Kind == MergeEventKind.DayRewardReady)
+                m_shownClaim = true;
+            else if (item.Kind == MergeEventKind.DayAdvanced)
+            {
+                // 奖励弹窗已关闭：换到新一天的订单，棋盘恢复操作。
+                m_shownDay = item.Value;
+                m_shownDone = new bool[m_session.Rules.Days[m_shownDay - 1].OrderIds.Count];
+                m_shownClaim = false;
+                m_modal = false;
+                m_ordersEntering = true;
+            }
             Refresh();
         }
 
@@ -428,7 +590,10 @@ namespace GameLogic
             MergeEventKind.PieceCollected or MergeEventKind.PieceDisposed or MergeEventKind.PieceStored =>
                 new[] { item.Source },
             MergeEventKind.ResourceChanged or MergeEventKind.RewardStored or MergeEventKind.ChargeSkipped
-                or MergeEventKind.BagExpanded => Array.Empty<int>(),
+                or MergeEventKind.BagExpanded or MergeEventKind.OrderDelivered or MergeEventKind.DayRewardReady
+                or MergeEventKind.DayAdvanced => Array.Empty<int>(),
+            // 交付从背包扣的棋子不涉及棋盘格。
+            MergeEventKind.PieceDelivered => item.Source < 0 ? Array.Empty<int>() : new[] { item.Source },
             _ => new[] { item.Target }
         };
 
@@ -456,7 +621,8 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 丢掉全部表现任务，界面直接显示最新逻辑状态。关闭界面、切后台、快照恢复、读档和清空时调用。
+        /// 丢掉全部表现任务，界面直接显示最新逻辑状态（含订单栏；奖励弹窗由界面关掉）。
+        /// 关闭界面、切后台、快照恢复、读档和清空时调用。
         /// </summary>
         public void SkipToLatest()
         {
@@ -467,6 +633,8 @@ namespace GameLogic
             m_tasks.Clear();
             Array.Clear(m_pendingGains, 0, m_pendingGains.Length);
             m_pendingDepot = 0;
+            m_modal = false;
+            m_ordersEntering = false;
         }
 
         public void OnBoardChanged(IMergeBoardSession session)
