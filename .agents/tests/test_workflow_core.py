@@ -154,12 +154,15 @@ class WorkflowCoreTests(unittest.TestCase):
             run.execute([sys.executable, "-c", "import time; time.sleep(0.2)"], timeout=0.01)
         self.assertEqual(raised.exception.status, "blocked")
 
-    def test_child_process_does_not_inherit_exe_path_guard(self):
-        run = Run(Context(self.project()), "env-test")
-        probe = "import os; print(sorted(key.upper() for key in os.environ if 'EXEPATH' in key.upper()))"
-        result = run.execute([sys.executable, "-c", probe],
-                             env={"SYSTEMROOT": "C:\\Windows", "NoDefaultCurrentDirectoryInExePath": "1"})
-        self.assertEqual(result.stdout.strip(), "[]")
+    def test_isolated_export_runs_without_current_directory_exe_lookup(self):
+        self.isolated_server_script()
+        run = Run(Context(self.project()), "luban-test")
+        with mock.patch.dict(os.environ, {"NoDefaultCurrentDirectoryInExePath": "1"}):
+            result = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)
+        self.assertGreater(result["modes"][0]["files"]["server"], 0)
+        exported = run.data["commands"][-1]
+        self.assertEqual(exported["exitCode"], 0)
+        self.assertTrue(Path(exported["args"][-1]).is_absolute(), exported["args"])
 
     def test_luban_isolation_requires_project_tool(self):
         run = Run(Context(self.project()), "luban-test")
@@ -267,21 +270,96 @@ class WorkflowCoreTests(unittest.TestCase):
             directory.mkdir(parents=True)
         (bridge / "ConfigSystem.cs").write_text("class ConfigSystem {}", encoding="utf-8")
         with self.assertRaises(WorkflowError) as raised:
-            luban._manifest(root)
+            luban.manifest(root, "client")
         self.assertIn("ExternalTypeUtil.cs", str(raised.exception))
 
+    def server_export(self):
+        """临时根下一份完整的服务端导出：两张表，代码、Binary、JSON 与桥接文件齐全。"""
+        root = Path(self.tmp.name)
+        generate = root / "GameServer/Server/Entity/Generate"
+        (generate / "Config").mkdir(parents=True)
+        (generate / "ConfigSystem.cs").write_text("class ConfigSystem {}", encoding="utf-8")
+        (generate / "Config/Tables.cs").write_text(
+            'm_defaultLoader("tbitem"); m_defaultLoader("tbshop");', encoding="utf-8")
+        (generate / "Config/TbItem.cs").write_text("class TbItem {}", encoding="utf-8")
+        for folder, suffix in (("Binary", ".bytes"), ("Json", ".json")):
+            (root / "GameServer/Configs" / folder).mkdir(parents=True)
+            for name in ("tbitem", "tbshop"):
+                (root / "GameServer/Configs" / folder / (name + suffix)).write_text(name, encoding="utf-8")
+        return root
+
+    def server_manifest_error(self, root):
+        with self.assertRaises(WorkflowError) as raised:
+            luban.manifest(root, "server")
+        return str(raised.exception)
+
+    def test_server_manifest_lists_server_outputs(self):
+        files = luban.manifest(self.server_export(), "server")
+        self.assertIn("GameServer/Server/Entity/Generate/ConfigSystem.cs", files)
+        self.assertIn("GameServer/Configs/Binary/tbshop.bytes", files)
+        self.assertIn("GameServer/Configs/Json/tbitem.json", files)
+
+    def test_server_manifest_requires_bridge_file(self):
+        root = self.server_export()
+        (root / "GameServer/Server/Entity/Generate/ConfigSystem.cs").unlink()
+        self.assertIn("ConfigSystem.cs", self.server_manifest_error(root))
+
+    def test_server_manifest_requires_binary_for_every_table(self):
+        root = self.server_export()
+        (root / "GameServer/Configs/Binary/tbshop.bytes").unlink()
+        self.assertIn("tbshop.bytes", self.server_manifest_error(root))
+
+    def test_server_manifest_rejects_json_not_registered_in_tables(self):
+        root = self.server_export()
+        (root / "GameServer/Configs/Json/tbstale.json").write_text("{}", encoding="utf-8")
+        self.assertIn("tbstale.json", self.server_manifest_error(root))
+
     def approval_context(self):
-        """临时仓库：一个配置源文件、一个 JSON 产物，供审批指纹用例使用。"""
+        """临时仓库：一个配置源文件、两端各一个 JSON 产物，供审批指纹用例使用。"""
         context = Context(self.project())
-        for name in ("GameConfig/Datas/item.xlsx", "GameUnity/Configs/Json/item.json"):
+        for name in ("GameConfig/Datas/item.xlsx", "GameUnity/Configs/Json/item.json",
+                     "GameServer/Configs/Json/item.json"):
             path = context.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(name, encoding="utf-8")
         return context
 
     def preview_plan(self, context):
-        result = core.make_plan(Run(context, "preview"), "luban", "export", {}, scope=luban.approval_scope())
+        result = core.make_plan(Run(context, "preview"), "luban", "export", {}, scope=luban.approval_scope("all"))
         return core.read_json(result["plan"])
+
+    def command_preview(self, *target):
+        """经命令行跑 luban preview，隔离导出替换为空结果，返回落盘的 plan。"""
+        import workflow
+        context = self.approval_context()
+        validation = lambda run, mode, target: {
+            "scripts": {}, "manifestValidation": {"status": "passed", "files": {}}, "_manifest": {}}
+        output = io.StringIO()
+        with (mock.patch.object(workflow.domains, "luban_validate", validation),
+              contextlib.redirect_stdout(output)):
+            code = workflow.main(["--project", str(context.project), "luban", "preview", *target])
+        self.assertEqual(code, 0, output.getvalue())
+        report = Path(output.getvalue().splitlines()[0].split(": ", 1)[1])
+        return core.read_json(report.parent / "preview.json")
+
+    def test_preview_defaults_to_both_sides(self):
+        plan = self.command_preview()
+        self.assertEqual(plan["parameters"]["target"], "all")
+        writes = plan["preview"]["writes"]
+        for path in ("GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig", "GameUnity/Configs/Json",
+                     "GameServer/Server/Entity/Generate/Config", "GameServer/Server/Entity/Generate/ConfigSystem.cs",
+                     "GameServer/Configs/Binary", "GameServer/Configs/Json"):
+            self.assertIn(path, writes)
+
+    def test_server_target_preview_binds_only_server_outputs(self):
+        plan = self.command_preview("--target", "server")
+        self.assertEqual(plan["parameters"]["target"], "server")
+        self.assertTrue(all(path.startswith("GameServer/") for path in plan["preview"]["writes"]),
+                        plan["preview"]["writes"])
+        files = plan["fingerprint"]["files"]
+        self.assertIn("GameServer/Configs/Json/item.json", files)
+        self.assertIn("GameConfig/Datas/item.xlsx", files)
+        self.assertNotIn("GameUnity/Configs/Json/item.json", files)
 
     def blocked_message(self, context, plan):
         with self.assertRaises(WorkflowError) as raised:

@@ -150,9 +150,6 @@ class Run:
         try:
             child_env = dict(os.environ if env is None else env)
             child_env["PYTHONUTF8"] = "1"
-            # 这个变量让 cmd 不在当前目录找可执行文件，导表脚本会因此失败。
-            for key in [key for key in child_env if key.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH"]:
-                del child_env[key]
             completed = subprocess.run(
                 args, cwd=cwd, env=child_env, capture_output=True, timeout=timeout, shell=False,
             )

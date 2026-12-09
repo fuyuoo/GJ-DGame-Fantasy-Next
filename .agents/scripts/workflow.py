@@ -26,11 +26,15 @@ def parser():
     approval.add_argument("--by", required=True)
     approval.add_argument("--reason", required=True)
     approval.add_argument("--high-risk", action="store_true")
-    luban = commands.add_parser("luban", help="Validate or explicitly authorize the existing DGame client export.")
-    sub = luban.add_subparsers(dest="action", required=True)
-    sub.add_parser("validate", help="Validate registered tables without writing production outputs.")
-    sub.add_parser("test", help="Run standard and LazyLoad exporters in isolation.")
-    preview = sub.add_parser("preview", help="Preview a production export and create an approval-bound plan.")
+    luban_parser = commands.add_parser("luban", help="Validate or explicitly authorize the DGame client and server export.")
+    sub = luban_parser.add_subparsers(dest="action", required=True)
+    target = argparse.ArgumentParser(add_help=False)
+    target.add_argument("--target", choices=luban.TARGETS, default="all",
+                        help="Export target: all (client then server), client or server.")
+    sub.add_parser("validate", parents=[target], help="Validate registered tables without writing production outputs.")
+    sub.add_parser("test", parents=[target], help="Run standard and LazyLoad exporters in isolation.")
+    preview = sub.add_parser("preview", parents=[target],
+                             help="Preview a production export and create an approval-bound plan.")
     preview.add_argument("--mode", choices=("lazyload", "standard"), default="lazyload")
     apply = sub.add_parser("apply", help="Apply an approved production export plan.")
     apply.add_argument("--plan", type=Path, required=True)
@@ -49,11 +53,11 @@ def dispatch(run, args):
     elif args.command == "luban":
         with project_lock(run.context):
             if args.action == "validate":
-                run.step("luban-validation", lambda: domains.luban_validate(run))
+                run.step("luban-validation", lambda: domains.luban_validate(run, target=args.target))
             elif args.action == "test":
-                run.step("luban-regression", lambda: luban.isolated_export(run))
+                run.step("luban-regression", lambda: luban.isolated_export(run, args.target))
             elif args.action == "preview":
-                run.step("luban-preview", lambda: domains.luban_preview(run, args.mode))
+                run.step("luban-preview", lambda: domains.luban_preview(run, args.mode, args.target))
             else:
                 plan = read_json(args.plan)
                 export = run.step("luban-export", lambda: domains.luban_apply(run, plan, args.approval))

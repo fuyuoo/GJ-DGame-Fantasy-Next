@@ -69,7 +69,7 @@ python .agents/scripts/workflow.py luban test
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
 | pre-merge | docs 阶段加共享玩法红线扫描（浮点与十进制、系统时间、系统随机与 Guid、Unity / Luban / Fantasy 引用）、.NET Headless 固定用例和 JSON 回放比较 |
 
-`luban test` 是隔离的 standard/lazyload 导表回归：每种模式导出两次并比较产物清单与哈希。
+`luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 
 Unity 编译和测试直接用上表的 MCP/CLI 命令，按任务影响选择模式和筛选器；本工程测试程序集为 `DGame.MergeBoard.PlayModeTests`（PlayMode）和 `DGame.Tooling.Editor.Tests`（Editor）。零用例、全跳过、失败、取消或结果身份与数量不符不能通过。
 
@@ -89,7 +89,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 Luban 生产导表继续使用 preview、approve、apply，审批记录只能来自真实用户确认。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
 
-Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)。preview 记录隔离产物清单和审批指纹（导表输入与生产输出的逐文件哈希，不含 `HEAD` 和仓库其他路径）；approve、apply 时指纹不一致即 blocked，并列出前 10 条变化路径及新增、删除、修改。apply 只导表并核对生产产物，通过即退出码 0；随后按输出的下一步提示，用 MCP/CLI 刷新并编译 Editor，再跑 `verify --profile code`。lazyload 与 standard 不自动互相回退。
+Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)。validate、test、preview 的 `--target` 默认 `all`，客户端与服务端用同一份输入先后导出，两端产物都与隔离清单比对；`client` 或 `server` 只导一端，apply 的目标取自 plan。preview 记录隔离产物清单、按目标列出的写入目录和审批指纹（导表输入与本次目标生产输出的逐文件哈希，不含 `HEAD` 和仓库其他路径）；approve、apply 时指纹不一致即 blocked，并列出前 10 条变化路径及新增、删除、修改。apply 只导表并核对生产产物，通过即退出码 0；随后按输出的下一步提示，用 MCP/CLI 刷新并编译 Editor，再跑 `verify --profile code`。lazyload 与 standard 不自动互相回退。
 
 删除、覆盖、包依赖、ProjectSettings、平台切换、真实构建与发布的授权要求见仓库规则；完成验证不等于获得发布授权。
 

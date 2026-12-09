@@ -25,6 +25,17 @@ GameUnity/Configs/Json/                         # Windows 和 shell 脚本 Json 
 GameUnity/Assets/Scripts/HotFix/GameLogic/ConfigMgr/  # 业务配置管理器
 ```
 
+服务端输出：
+
+```text
+GameServer/Server/Entity/Generate/
+├── ConfigSystem.cs         # 来自 CustomTemplate/Server/Bin/
+└── Config/                 # 自动生成代码，不手改
+
+GameServer/Configs/Binary/  # 二进制配置数据
+GameServer/Configs/Json/    # Json 输出
+```
+
 ## luban.conf
 
 - `groups`：`c`、`s`、`e`，当前均为默认组。
@@ -35,10 +46,10 @@ GameUnity/Assets/Scripts/HotFix/GameLogic/ConfigMgr/  # 业务配置管理器
 
 ## 导表脚本
 
-生产导表先遵循仓库 Workflow 和授权边界。已明确授权直接导表时优先客户端 LazyLoad；非交互调用设置 `AUTO_CONTINUE`：
+生产导表走 Workflow 的 preview → approve → apply：默认客户端与服务端一起导出，两端产物都与隔离清单逐文件比对；`--target client|server` 只导一端。已明确授权直接运行脚本时，两端用 `gen_bin_all_lazyload`，非交互调用设置 `AUTO_CONTINUE`：
 
 ```powershell
-cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_client_lazyload.bat"
+cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_all_lazyload.bat"
 ```
 
 脚本：`gen_bin_{client,server,all}[_lazyload].{bat,sh}`，`_lazyload` 使用对应 LazyLoad 模板；`GameConfig/` 根目录的三个 `*转表工具_Bin.bat` 转调 lazyload 版本。
