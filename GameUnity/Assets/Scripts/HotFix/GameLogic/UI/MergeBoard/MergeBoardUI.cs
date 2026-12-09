@@ -165,7 +165,7 @@ namespace GameLogic
 
             // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
             m_goStaminaCountdown.SetActive(data.StaminaCountdown >= 0);
-            m_textStaminaCountdown.text = $"{data.StaminaCountdown / 60:00}:{data.StaminaCountdown % 60:00}";
+            ShowStaminaCountdown(data.StaminaCountdown);
             // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
             // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
             m_goActions.SetActive(data.CanPopBubble || data.ReleasePrice >= 0 || data.SkipPrice >= 0 || data.CanSell ||
@@ -191,6 +191,17 @@ namespace GameLogic
             m_textFeedback.text = data.Description;
             m_btnRetry.gameObject.SetActive(data.CanRetry);
         }
+
+        // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。
+        void IMergeBoardView.ShowTimers(MergeBoardViewData data)
+        {
+            ShowStaminaCountdown(data.StaminaCountdown);
+            m_grid.ShowCharges(data);
+            m_textSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
+        }
+
+        private void ShowStaminaCountdown(long seconds) =>
+            m_textStaminaCountdown.text = $"{seconds / 60:00}:{seconds % 60:00}";
 
         // 来源：价格为 0 时按钮只写“免费”。
         private static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(TEXT_FREE);

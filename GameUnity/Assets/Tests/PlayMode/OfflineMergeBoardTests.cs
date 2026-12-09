@@ -614,7 +614,10 @@ public sealed class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>局部刷新-空闲不重设：体力低于上限时不操作，倒计时逐秒变化，无关格的哨兵图一直在。</summary>
+    /// <summary>
+    /// 局部刷新-空闲不重设：体力低于上限时不操作，倒计时逐秒变化，无关格的哨兵图一直在，
+    /// 挪开的订单卡没有被排回原位（定时更新不动订单栏）。恢复周期取 600 秒，等待的 2 秒内没有变化点。
+    /// </summary>
     [UnityTest]
     public IEnumerator IdleBoardTicksTheCountdownWithoutRedrawingOtherCells()
     {
@@ -625,7 +628,7 @@ public sealed class OfflineMergeBoardTests
         try
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var config = ProductionRules(production, stamina: 0);
+            var config = ProductionRules(production, stamina: 0, staminaRecoverSeconds: 600);
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -634,12 +637,16 @@ public sealed class OfflineMergeBoardTests
             Assert.That(session.State.Stamina, Is.LessThan(config.Rules.Settings.StaminaMax));
             int cell = UnrelatedCell(session);
             sentinel = PutSentinel(cell);
+            var card = (RectTransform)Find("MergeOrder0").transform;
+            var moved = card.anchoredPosition + new Vector2(37f, 0f);
+            card.anchoredPosition = moved;
             string countdown = Shown("LeftTimeTxt");
             long start = session.LogicalTime;
             yield return WaitFor(() => session.LogicalTime >= start + 2, "等待 2 个逻辑秒", 5);
             yield return null;
             Assert.That(Shown("LeftTimeTxt"), Is.Not.EqualTo(countdown), "体力倒计时逐秒变化");
             Assert.That(IconName(cell), Is.EqualTo(sentinel.name), "无关格没有被重新显示");
+            Assert.That(card.anchoredPosition, Is.EqualTo(moved), "订单卡没有被重新排位");
             yield return Click(Find("CloseMergeBoard"));
         }
         finally
@@ -870,7 +877,7 @@ public sealed class OfflineMergeBoardTests
     /// <summary>
     /// 资源奖励飞向顶栏对应的图标：出售得金币、收取体力资源棋子、领日奖励得钻石（交付订单的金币从订单卡飞出，一并检查）。
     /// 每个飞行图标消失前最后一帧离落点图标的距离小于起点距离的 10%。
-    /// 受控配置在处置用的局面上把第 1 天的订单只留一张，日奖励取正式表（含钻石）。
+    /// 受控配置在处置用的局面上把第 1 天的订单只留一张，日奖励只给钻石。
     /// </summary>
     [UnityTest]
     public IEnumerator ResourceRewardsFlyToTheirTopBarIcons()
@@ -883,10 +890,10 @@ public sealed class OfflineMergeBoardTests
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
             var config = DisposalRules(production);
             var tables = ControlledTables(config.Rules, "fly-target-test");
-            tables.Days = production.Days.Select((day, index) =>
-                index == 0 ? new MergeDay(day.Day, day.Rewards, new[] { day.OrderIds[0] }) : day).ToArray();
+            tables.Days = production.Days.Select((day, index) => index == 0
+                ? new MergeDay(day.Day, new[] { new RewardEntry(RewardType.Diamond, 0, 3) }, new[] { day.OrderIds[0] })
+                : day).ToArray();
             var rules = MergeRules.FromTables(tables);
-            Assert.That(rules.Days[0].Rewards.Any(reward => reward.Type == RewardType.Diamond), Is.True, "第 1 天的日奖励有钻石");
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);

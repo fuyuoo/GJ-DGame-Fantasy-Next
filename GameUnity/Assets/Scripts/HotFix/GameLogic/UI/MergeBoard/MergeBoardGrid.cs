@@ -78,11 +78,8 @@ namespace GameLogic
                         hasReward ? data.RewardCounts[i] : 0,
                         data.Emitters[i] ? MergeIcons.Resource(RewardType.Stamina).Icon : null, data.Charges[i]);
                 }
-                else if (data.Charges[i] != m_shownCharges[i])
-                {
-                    m_shownCharges[i] = data.Charges[i];
-                    m_cells[i].ShowCharge(data.Charges[i]);
-                }
+                else
+                    ShowCharge(i, data.Charges[i]);
 
                 if (data.OrderBadges[i] != m_shownBadges[i])
                 {
@@ -98,6 +95,22 @@ namespace GameLogic
 
             m_canInteract = data.CanInteract;
             ShowSelection(data.Selected);
+        }
+
+        /// <summary>只更新充能比例变了的格子的充能遮罩，其余内容不动。</summary>
+        public void ShowCharges(MergeBoardViewData data)
+        {
+            for (int i = 0; i < data.Charges.Length; i++)
+                ShowCharge(i, data.Charges[i]);
+        }
+
+        private void ShowCharge(int cell, float charge)
+        {
+            if (charge == m_shownCharges[cell])
+                return;
+
+            m_shownCharges[cell] = charge;
+            m_cells[cell].ShowCharge(charge);
         }
 
         /// <summary>选中框移到选中的格子上并呼吸缩放；拖动中不显示。</summary>

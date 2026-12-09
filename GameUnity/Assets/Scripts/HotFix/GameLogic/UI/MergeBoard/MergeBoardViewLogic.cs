@@ -139,6 +139,9 @@ namespace GameLogic
     {
         void Render(MergeBoardViewData data);
 
+        /// <summary>逐逻辑秒的定时更新：只改体力倒计时、充能遮罩和跳过价格，其余显示不动。</summary>
+        void ShowTimers(MergeBoardViewData data);
+
         /// <summary>
         /// 播放一条事件的表现。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
         /// 之后可以继续播收尾动画。取消后尽快返回。
@@ -326,7 +329,7 @@ namespace GameLogic
                 data.Charges[cell] = ChargeLeft(cell);
             if (data.SkipPrice >= 0)
                 data.SkipPrice = MergeGame.SkipChargePrice(m_session.Rules, m_session.Project(), m_shown.Selected);
-            m_view.Render(data);
+            m_view.ShowTimers(data);
         }
 
         /// <summary>一格发射器的剩余充能时间占一个充能周期的比例，0 为没有在充能。</summary>

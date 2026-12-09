@@ -118,6 +118,7 @@ namespace GameLogic
                 {
                     // 源格棋子飞到目标格，落地后目标格弹一下。
                     var moving = m_cell(item.Source).Item;
+                    DOTween.Kill(moving);
                     await Wait(moving.DOMove(m_cell(item.Target).rectTransform.position, MERGE_FLY_SECONDS)
                         .SetEase(Ease.InQuad));
                     moving.localPosition = Vector3.zero;
@@ -125,6 +126,7 @@ namespace GameLogic
                         return;
                     land();
                     var merged = m_cell(item.Target).Item;
+                    DOTween.Kill(merged);
                     await Wait(merged.DOPunchScale(Vector3.one * 0.25f, MERGE_POP_SECONDS, 1, 0f));
                     merged.localScale = Vector3.one;
                     break;
@@ -133,6 +135,7 @@ namespace GameLogic
                 {
                     // 遮罩揭开：桌布收起后才露出半遮罩棋子。
                     var mask = m_cell(item.Target).Mask;
+                    DOTween.Kill(mask);
                     await Wait(mask.DOScale(0f, UNMASK_SECONDS).SetEase(Ease.InBack));
                     if (!token.IsCancellationRequested)
                         land();
@@ -160,6 +163,7 @@ namespace GameLogic
                 {
                     // 出售、删除：棋子缩小消失；出售的金币随后从这一格飞到顶栏，落地入账。
                     var disposed = m_cell(item.Source).Item;
+                    DOTween.Kill(disposed);
                     await Wait(disposed.DOScale(0f, DISPOSE_SECONDS).SetEase(Ease.InBack));
                     if (!token.IsCancellationRequested)
                         land();
@@ -171,6 +175,7 @@ namespace GameLogic
                 {
                     // 气泡破掉后才露出里面的棋子（释放）或替换棋子（戳破）。
                     var bubble = m_cell(item.Target).Bubble;
+                    DOTween.Kill(bubble);
                     await Wait(bubble.DOScale(1.3f, BUBBLE_POP_SECONDS).SetEase(Ease.OutQuad));
                     if (!token.IsCancellationRequested)
                         land();

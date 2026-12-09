@@ -38,8 +38,8 @@ namespace GameLogic
         private RectTransform m_rectBanner;
         private RectTransform m_rectGiftClosed;
         private Image m_imgGiftOpen;
-        private CanvasGroup m_content;
-        private CanvasGroup m_window;
+        private CanvasGroup m_canvasGroupContent;
+        private CanvasGroup m_canvasGroupWindow;
         private Text m_textCalendarDay;
         private Text m_textDay;
         private GameObject m_goRewardTemplate;
@@ -61,8 +61,8 @@ namespace GameLogic
             m_textCalendarDay = FindChildComponent<Text>(GROUP + "BigBg_calendar2/day_text");
             m_textDay = FindChildComponent<Text>(GROUP + "DayText");
             m_goRewardTemplate = FindChild(GROUP + "ItemGrid/PopTodayRewardItem").gameObject;
-            m_window = gameObject.GetComponent<CanvasGroup>();
-            m_content = FindChildComponent<CanvasGroup>("Design/Root/levelup_Group");
+            m_canvasGroupWindow = gameObject.GetComponent<CanvasGroup>();
+            m_canvasGroupContent = FindChildComponent<CanvasGroup>("Design/Root/levelup_Group");
             m_btnClaim.onClick.AddListener(PlayClose);
         }
 
@@ -90,9 +90,9 @@ namespace GameLogic
         private void PlayOpen()
         {
             var group = m_rectBanner.parent;
-            m_content.alpha = 0f;
+            m_canvasGroupContent.alpha = 0f;
             // 入场播完之前不能点领取。
-            m_content.interactable = false;
+            m_canvasGroupContent.interactable = false;
             var maskColor = m_imgMask.color;
             m_imgMask.color = new Color(maskColor.r, maskColor.g, maskColor.b, 0f);
             m_rectGiftClosed.localScale = Vector3.zero;
@@ -108,9 +108,9 @@ namespace GameLogic
                 .Append(m_imgGiftOpen.DOFade(0f, BANNER_SECONDS))
                 // 横幅在 Prefab 里停在屏幕左外，滑到中间。
                 .Join(m_rectBanner.DOAnchorPosX(0f, BANNER_SECONDS).SetEase(Ease.OutCubic))
-                .Join(m_content.DOFade(1f, CONTENT_SECONDS))
+                .Join(m_canvasGroupContent.DOFade(1f, CONTENT_SECONDS))
                 .Join(group.DOScale(1f, CONTENT_SECONDS).From(0.9f).SetEase(Ease.OutBack))
-                .OnComplete(() => m_content.interactable = true);
+                .OnComplete(() => m_canvasGroupContent.interactable = true);
         }
 
         private void PlayClose()
@@ -120,9 +120,9 @@ namespace GameLogic
 
             m_closing = true;
             m_sequence.Kill(complete: true);
-            m_window.interactable = false;
+            m_canvasGroupWindow.interactable = false;
             m_sequence = DOTween.Sequence().SetTarget(this).SetLink(gameObject)
-                .Append(m_window.DOFade(0f, CLOSE_SECONDS))
+                .Append(m_canvasGroupWindow.DOFade(0f, CLOSE_SECONDS))
                 .OnComplete(Close);
         }
 
