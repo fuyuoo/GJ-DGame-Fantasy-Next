@@ -35,14 +35,16 @@ try
     expected = args.Length == 0 || args[0] != "--replay" ? null :
         JsonSerializer.Deserialize<ReplayReport>(File.ReadAllText(args[1]), json) ??
         throw new JsonException("报告为空");
-    // --from-state：从宿主给出的开局存档生成同一预设场景，供服务端权威验收逐条比对。
-    var opening = args.Length == 0 || args[0] != "--from-state"
-        ? MergeGame.Create(rules, openingTime)
-        : MergeGame.Restore(rules, Convert.FromBase64String(File.ReadAllText(args[1]).Trim()));
-    // 脚本试玩总是从按表开局的状态出发；回放时重新执行报告里记录的指令。
+    // --from-state：从宿主给出的开局存档生成同一预设场景，并以固定时间跑脚本试玩，供服务端权威验收逐条比对。
+    bool fromState = args.Length != 0 && args[0] == "--from-state";
+    var opening = fromState
+        ? MergeGame.Restore(rules, Convert.FromBase64String(File.ReadAllText(args[1]).Trim()))
+        : MergeGame.Create(rules, openingTime);
+    // 回放时按报告记录的开局存档重新执行记录的指令。
     var playthrough = expected?.Playthrough is { } played
-        ? OrderPlaythrough.Run(rules, played.Seed, played.OpeningTime, played.InitialState, played.Operations)
-        : OrderPlaythrough.Play(rules, openingTime);
+        ? OrderPlaythrough.Run(rules, played.Scenario, played.Seed, played.OpeningTime, played.InitialState,
+            played.Operations) with { Stalled = played.Stalled }
+        : OrderPlaythrough.Play(rules, opening, fixedTime: fromState);
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(), .. OrderCases.Run()],
@@ -356,7 +358,7 @@ static string MetricsText(ReplayMetrics metrics) =>
 
 /// <param name="Initial">执行指令前的状态，由输入的存档字节恢复。</param>
 /// <param name="RuleCases">受控配置的棋盘规则固定用例，每次运行都执行。</param>
-/// <param name="Playthrough">正式配置上的前 3 天脚本试玩，每次运行都执行。</param>
+/// <param name="Playthrough">正式配置上的前 3 天脚本试玩，每次运行都执行；<c>--from-state</c> 时是固定时间变体。</param>
 sealed record ReplayReport(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
     ReplayMetrics Metrics, FixedCase[] RuleCases, FixedCase[] ConfigurationCases, PlaythroughReport Playthrough,
     string? FirstDifference = null);

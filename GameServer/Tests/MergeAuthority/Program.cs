@@ -250,7 +250,69 @@ Client.Run(async () =>
             SameEvents(repeated.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
             StateMatches(repeated.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
             "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态和摘要与首次确认相同");
+
+    await ProductionOnlyThreeDays();
 });
+
+// 纯生产 3 个经营日：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless 跑固定时间脚本试玩，
+// 不用 GM，只靠发射器产出、合成、交付和换天。全部指令取开局逻辑时间：服务器拒绝晚于“收到时间 + 容差”的逻辑时间，
+// 原脚本每步推进 1 秒，3 天的指令会超出容差。逐条提交，每条的拒绝原因、事件和状态摘要都与 Headless 一致。
+async FTask ProductionOnlyThreeDays()
+{
+    // 认证服务登录后会断开会话，新账号另连一次。
+    var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
+    string producer = userName + "_p";
+    var register = C2A_RegisterRequest.Create();
+    register.UserName = producer;
+    register.Password = password;
+    using (var registered = await authentication.Call(register))
+        Require(registered is A2C_RegisterResponse { ErrorCode: 0 }, "纯生产-另注册新账号");
+    var login = C2A_LoginRequest.Create();
+    login.UserName = producer;
+    login.Password = password;
+    using var loginResponse = await authentication.Call(login);
+    Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, "纯生产-新账号认证");
+    var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
+    await LoginGate(gate, (A2C_LoginResponse)loginResponse!);
+
+    using var opened = await Open(gate, version);
+    Require(opened.Status == MergePlayStatus.Success && opened.Snapshot is { ConfirmedSequence: 0, State.Length: > 0 },
+        "纯生产-新账号开局，确认序号为 0");
+    string openingPath = Path.ChangeExtension(reportPath, ".production.opening.txt");
+    File.WriteAllText(openingPath, Convert.ToBase64String(opened.Snapshot.State));
+    var report = Headless(["--from-state", openingPath]);
+    File.WriteAllText(Path.ChangeExtension(reportPath, ".production.json"), JsonSerializer.Serialize(report, json));
+    var play = report.Playthrough;
+    Require(report.FirstDifference == null && play.Scenario == "orders-3days-fixed" &&
+        play.InitialState == Convert.ToBase64String(opened.Snapshot.State) &&
+        play.Operations.All(item => item.LogicalTime == opened.ServerTime) && play.End.Day == 4,
+        $"纯生产-Headless 从新账号开局存档以固定时间（{opened.ServerTime}）跑完 3 天，共 {play.Operations.Length} 条指令");
+    Require(!play.Operations.Any(item => MergeCommand.Create(item.Kind, item.A, item.B, item.C).IsGm),
+        "纯生产-指令里没有 GM 类型");
+
+    var events = new List<MergeEvent>();
+    for (int i = 0; i < play.Operations.Length; i++)
+    {
+        var operation = play.Operations[i];
+        var step = play.Steps[i];
+        using var confirmed = await Submit(gate, version, opened.Branch, operation.Sequence, operation);
+        var received = confirmed.Events.Select(FromWire).ToArray();
+        if (!(confirmed.Status == MergePlayStatus.Success && confirmed.Sequence == operation.Sequence &&
+              confirmed.Rejections.SequenceEqual([(int)step.Rejection]) &&
+              received.SequenceEqual(step.Events.Select(FromReplay)) &&
+              confirmed.Snapshot is { } snapshot && snapshot.ConfirmedSequence == operation.Sequence &&
+              snapshot.Digest == step.Digest))
+            Require(false, $"纯生产-第 {i + 1} 条 {operation.Kind}（序号 {operation.Sequence}）的拒绝原因、事件、状态摘要与 Headless 一致");
+        events.AddRange(received);
+    }
+
+    var claims = play.Operations.Where(item => item.Kind == MergeCommandType.ClaimDayReward).ToArray();
+    var advanced = events.Where(item => item.Kind == MergeEventKind.DayAdvanced).ToArray();
+    Require(play.Steps.All(step => step.Rejection == MergeRejection.None),
+        $"纯生产-{play.Operations.Length} 条指令逐条确认，拒绝原因、事件、状态摘要都与 Headless 一致，没有拒绝");
+    Require(claims.Length == 3 && advanced.Length == 3 && advanced[^1].Day == 4,
+        "纯生产-服务器确认 3 次领取日奖励并换天，经营日到 4");
+}
 
 // 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，
 // 被拒绝只因运行模式：照常确认序号，没有事件，状态字节不变。返回确认后的序号。
@@ -423,7 +485,11 @@ static void Require(bool condition, string check)
 }
 
 sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
-    string? FirstDifference);
+    Playthrough Playthrough, string? FirstDifference);
+sealed record Playthrough(string Scenario, string InitialState, Operation[] Operations, PlaythroughStep[] Steps,
+    PlaythroughEnd End);
+sealed record PlaythroughStep(MergeRejection Rejection, ReplayEvent[] Events, string Digest);
+sealed record PlaythroughEnd(int Day);
 sealed record ReplayVersion(string PlayVersion);
 sealed record ReplayInput(Operation[] Operations);
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);

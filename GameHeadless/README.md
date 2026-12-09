@@ -8,7 +8,7 @@ dotnet run --project GameHeadless --no-build > merge-report.json
 dotnet run --project GameHeadless --no-build -- --replay merge-report.json > merge-replay.json
 ```
 
-预设场景 `merge-once` 用正式配置开局：按格子下标取第一对都在普通格、可以合成的同 ID 棋子，提交两次（第二次返回 `EmptySource`），再合成此时棋盘上的下一对，然后提交一条逻辑时间倒退的指令（`LogicalTimeRegressed`，状态不变）。指令序号为 1、2、3、5，序号 4 留给服务端权威验收的“时间超前”用例。之后是生产指令（序号 6 起）：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条跳过充能、收取、释放气泡、戳破气泡和领取；正式配置下这五条被拒绝，用来核对每种指令在各端得到同一结果。最后先合成一次腾出空格，再用 GM 指令（`GmPutPiece`、`GmStoreReward`）生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取的成功路径。结尾是处置与背包：在腾出的那一格用 GM 指令摆出可出售、可删除的棋子，依次出售 → 撤销 → 入包 → 出包 → 扩容、对出售棋子用删除（`CannotDispose`）、再出售，然后入包一个棋子、删除 → 撤销 → 删除，此时背包里留一个棋子、撤销记录是最后一次删除。最后是订单与换天：用 GM 指令摆出第 1 天每单要的棋子（每单最后一个留在棋盘，其余入包），逐单交付后领取日奖励，换天后再交付第 1 天的订单（`OrderNotFound`）、再领取一次（`DayRewardNotReady`），结束时是第 2 天。报告逐步记录棋盘、格子状态、资源、经营日、订单完成情况、临时奖励仓、背包、存档字节、状态摘要和领域事件。`--from-state <文件>` 从宿主给出的开局存档（Base64）生成同一场景，供 `GameServer/Tests/MergeAuthority` 逐条比对。
+预设场景 `merge-once` 用正式配置开局：按格子下标取第一对都在普通格、可以合成的同 ID 棋子，提交两次（第二次返回 `EmptySource`），再合成此时棋盘上的下一对，然后提交一条逻辑时间倒退的指令（`LogicalTimeRegressed`，状态不变）。指令序号为 1、2、3、5，序号 4 留给服务端权威验收的“时间超前”用例。之后是生产指令（序号 6 起）：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条跳过充能、收取、释放气泡、戳破气泡和领取；正式配置下这五条被拒绝，用来核对每种指令在各端得到同一结果。最后先合成一次腾出空格，再用 GM 指令（`GmPutPiece`、`GmStoreReward`）生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取的成功路径。结尾是处置与背包：在腾出的那一格用 GM 指令摆出可出售、可删除的棋子，依次出售 → 撤销 → 入包 → 出包 → 扩容、对出售棋子用删除（`CannotDispose`）、再出售，然后入包一个棋子、删除 → 撤销 → 删除，此时背包里留一个棋子、撤销记录是最后一次删除。最后是订单与换天：用 GM 指令摆出第 1 天每单要的棋子（每单最后一个留在棋盘，其余入包），逐单交付后领取日奖励，换天后再交付第 1 天的订单（`OrderNotFound`）、再领取一次（`DayRewardNotReady`），结束时是第 2 天。报告逐步记录棋盘、格子状态、资源、经营日、订单完成情况、临时奖励仓、背包、存档字节、状态摘要和领域事件。`--from-state <文件>` 从宿主给出的开局存档（Base64）生成同一场景，并把脚本试玩换成固定时间变体（见下），供 `GameServer/Tests/MergeAuthority` 逐条比对。
 
 规则配置由 `MergeRuleTables` 从服务端 Luban 生成代码和 `GameServer/Configs/Binary` 的 bin 产物转换成共享核心的 `MergeRules`，与服务端编译同一份取表文件；一行 Luban 到一行规则的转换在 `MergeRuleRows`，客户端、服务端和 Headless 编译同一份。缺表、行数不对、缺行、缺字段、数值超出范围或坏引用时逐条打印缺项（如 `MissingTable TbGameConfig`）并以退出码 `2` 停止装配。
 
@@ -22,7 +22,9 @@ dotnet run --project GameHeadless --no-build -- --replay merge-report.json > mer
 | `ruleCases` | 受控配置的订单与经营日规则：交付订单、领取日奖励换天、订单进度查询（`OrderCases.cs`） | `order-deliver-board`、`order-deliver-bag`、`order-short`、`order-locked-cells`、`order-repeat`、`day-claim-early`、`day-advance`、`day-last`、`order-roundtrip`、`order-progress` |
 | `configurationCases` | 规则配置装配的缺项报告（`ConfigurationCases.cs`） | `config-*` |
 
-报告的 `playthrough` 是脚本试玩 `orders-3days`（`OrderPlaythrough.cs`）：正式配置、棋盘表的固定种子、不用 GM 指令，按固定优先级（领取日奖励 → 交付 → 合成 → 领取临时奖励仓 → 收取资源 → 点发射器 → 满盘时处置）连续完成前 3 个经营日并领取日奖励。逐步记录拒绝原因、事件（交付扣了哪些格子和背包位、换天解开了哪些遮罩）和状态摘要，`days` 按经营日汇总操作数、体力消耗、合成、产出、交付、逻辑时间和解开的遮罩格，摘要打印在标准错误流。没有完成 3 天或出现任何拒绝时作为首条差异。
+报告的 `playthrough` 是脚本试玩 `orders-3days`（`OrderPlaythrough.cs`）：正式配置、棋盘表的固定种子、不用 GM 指令，按固定优先级（领取日奖励 → 交付 → 合成 → 领取临时奖励仓 → 收取资源 → 点发射器 → 满盘时处置）连续完成前 3 个经营日并领取日奖励。逐步记录拒绝原因、事件（交付扣了哪些格子和背包位、换天解开了哪些遮罩）和状态摘要，`days` 按经营日汇总操作数、体力消耗、合成、产出、交付、逻辑时间和解开的遮罩格，摘要打印在标准错误流。没有完成 3 天、出现任何拒绝或指令里有 GM 类型时作为首条差异。
+
+固定时间变体 `orders-3days-fixed`（`--from-state` 时使用）从给定开局存档出发，全部指令取开局逻辑时间，选步优先级不变；没有可做的事、需要等待充能或体力恢复时停下，把原因（`stalled`）作为首条差异，不推进时间。固定时间的原因：服务器拒绝晚于“收到时间 + 容差”的逻辑时间，原脚本每步推进 1 秒，3 天的指令无法在容差内交给服务端权威验收 `ProductionOnlyThreeDays`。正式配置下它与 `orders-3days` 的指令序列逐条相同（3 天 180 条），只有逻辑时间不同。
 
 `--replay` 使用报告里的开局存档和带序号、逻辑时间的指令重新执行，并比较版本、逐条结果、完整状态、事件和场景指标；脚本试玩同样按记录的指令重新执行，比较逐条结果、事件、摘要和每日指标。通过退出码为 `0`，首条差异退出码为 `1`，参数或报告无法读取时退出码为 `2`。
 
