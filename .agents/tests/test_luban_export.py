@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -16,15 +17,47 @@ from workflow_lib import core
 from workflow_lib import luban
 
 COPY_IGNORED = shutil.ignore_patterns(".git", "__pycache__", ".luban-cache")
+EXTENSION = ".bat" if os.name == "nt" else ".sh"
+# 夹具仓库里的 luban_helper 桩：helper 诊断仅供参考、不参与判定，真实 helper 由 test_luban_helper 与 luban validate 覆盖。
+HELPER_STUB = '''class LubanConfigHelper:
+    def __init__(self, data_dir, cache_dir):
+        pass
+
+    def validate_all(self):
+        return {"total": 0, "valid": 0, "invalid": 0, "details": []}
+'''
+
+
+def unity_project(root):
+    project = root / "GameUnity"
+    for folder in ("Assets", "Packages", "ProjectSettings"):
+        (project / folder).mkdir(parents=True, exist_ok=True)
+    return project
+
+
+def copy_game_config(root):
+    shutil.copytree(REPO / "GameConfig", root / "GameConfig", ignore=COPY_IGNORED)
+    return root / "GameConfig"
+
+
+def run_export_script(script, cwd, **extra_env):
+    args = ["cmd.exe", "/d", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]
+    env = {**os.environ, "AUTO_CONTINUE": "1", **extra_env}
+    return subprocess.run(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
+
+
+def output_text(result):
+    return (result.stdout + result.stderr).decode("utf-8", "replace")
 
 
 def isolated_copy(run, side):
-    """生产导出替身：把本次 apply 隔离导出的该端产物复制到生产位置，相当于生产脚本照常导出。"""
+    """生产导出替身：清空该端输出后换成本次 apply 隔离导出的产物，相当于生产脚本照常清理并重建。"""
     source = run.path / "luban-isolated" / "lazyload-run-1"
     for path in side.writes:
         target = run.context.repo / path
         if (source / path).is_dir():
-            shutil.copytree(source / path, target, dirs_exist_ok=True)
+            shutil.rmtree(target, ignore_errors=True)
+            shutil.copytree(source / path, target)
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / path, target)
@@ -89,33 +122,44 @@ class LubanManifestTests(TempProjectTestCase):
 
 
 class LubanIsolatedExportTests(TempProjectTestCase):
-    def isolated_server_script(self):
-        """复制 GameConfig 到临时根，路径定义取已跟踪模板，返回服务端 lazyload 脚本。"""
-        root = Path(self.tmp.name)
-        config = root / "GameConfig"
-        shutil.copytree(REPO / "GameConfig", config, ignore=COPY_IGNORED)
+    """一份 GameConfig 副本上只导三次服务端 lazyload：缺路径定义的手工导出、本机路径定义指向别处时的隔离导出、
+    按已跟踪模板的手工导出；三次都不允许在当前目录查找可执行文件。各用例只检查其中一项结果。"""
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        root = cls.root = Path(tmp.name)
+        config = copy_game_config(root)
         scripts = config / "GenerateTool_Binary"
-        extension = ".bat" if os.name == "nt" else ".sh"
-        shutil.copy2(scripts / f"path_define_tmp{extension}", scripts / f"path_define{extension}")
+        script = scripts / f"gen_bin_server_lazyload{EXTENSION}"
+        local, template = scripts / f"path_define{EXTENSION}", scripts / f"path_define_tmp{EXTENSION}"
+        no_lookup = {"NoDefaultCurrentDirectoryInExePath": "1"}
         # xcopy 复制到不存在的文件路径时会询问是文件还是目录；预置桥接文件只为避开交互。
         bridge = root / "GameServer/Server/Entity/Generate"
         bridge.mkdir(parents=True)
         shutil.copy2(config / "CustomTemplate/Server/Bin/ConfigSystem.cs", bridge / "ConfigSystem.cs")
-        return root, scripts / f"gen_bin_server_lazyload{extension}"
 
-    def run_export_script(self, script, **extra_env):
-        args = ["cmd.exe", "/d", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]
-        env = {**os.environ, "AUTO_CONTINUE": "1", **extra_env}
-        return subprocess.run(args, cwd=self.tmp.name, env=env, stdin=subprocess.DEVNULL,
-                              capture_output=True, timeout=600)
+        local.unlink(missing_ok=True)
+        cls.missing_define = run_export_script(script, root, **no_lookup)
+        cls.missing_define_wrote_code = (bridge / "Config").exists()
+
+        cls.production = root / "production"
+        workspace = (f"set WORKSPACE={cls.production.as_posix()}/" if EXTENSION == ".bat"
+                     else f'export WORKSPACE="{cls.production.as_posix()}"')
+        local.write_text(re.sub(r"^(?:set|export) WORKSPACE=.*$", lambda _: workspace,
+                                template.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+        cls.isolated_run = Run(Context(unity_project(root)), "luban-test")
+        with mock.patch.dict(os.environ, no_lookup):
+            cls.isolated = luban.isolated_export(cls.isolated_run, "server", modes=("lazyload",), repeats=1)
+        cls.isolated_manifest = cls.isolated["modes"][0]["manifest"]["server"]
+
+        shutil.copy2(template, local)
+        cls.hand = run_export_script(script, root, **no_lookup)
 
     def test_isolated_export_runs_without_current_directory_exe_lookup(self):
-        self.isolated_server_script()
-        run = Run(Context(self.project()), "luban-test")
-        with mock.patch.dict(os.environ, {"NoDefaultCurrentDirectoryInExePath": "1"}):
-            result = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)
-        self.assertGreater(result["modes"][0]["files"]["server"], 0)
-        exported = run.data["commands"][-1]
+        self.assertGreater(self.isolated["modes"][0]["files"]["server"], 0)
+        exported = self.isolated_run.data["commands"][-1]
         self.assertEqual(exported["exitCode"], 0)
         self.assertTrue(Path(exported["args"][-1]).is_absolute(), exported["args"])
 
@@ -126,82 +170,84 @@ class LubanIsolatedExportTests(TempProjectTestCase):
         self.assertEqual(raised.exception.status, "blocked")
 
     def test_isolated_export_json_has_no_carriage_returns(self):
-        self.isolated_server_script()
-        run = Run(Context(self.project()), "luban-test")
-        manifest = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)["modes"][0]["manifest"]["server"]
-        root = run.path / "luban-isolated/lazyload-run-1"
-        json_files = [root / path for path in manifest if path.endswith(".json")]
+        root = self.isolated_run.path / "luban-isolated/lazyload-run-1"
+        json_files = [root / path for path in self.isolated_manifest if path.endswith(".json")]
         self.assertTrue(json_files)
         self.assertEqual([path.name for path in json_files if b"\r" in path.read_bytes()], [])
 
     def test_isolated_export_ignores_local_path_define(self):
-        root, script = self.isolated_server_script()
-        production = root / "production"
-        local = script.with_name("path_define" + script.suffix)
-        text = local.read_text(encoding="utf-8")
-        workspace = (f"set WORKSPACE={production.as_posix()}/" if script.suffix == ".bat"
-                     else f'export WORKSPACE="{production.as_posix()}"')
-        local.write_text(re.sub(r"^(?:set|export) WORKSPACE=.*$", lambda _: workspace, text, flags=re.M),
-                         encoding="utf-8")
-        run = Run(Context(self.project()), "luban-test")
-        result = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)
-        self.assertGreater(result["modes"][0]["files"]["server"], 0)
-        self.assertFalse(production.exists())
+        self.assertGreater(self.isolated["modes"][0]["files"]["server"], 0)
+        self.assertFalse(self.production.exists())
 
     def test_export_script_fails_when_path_define_is_missing(self):
-        root, script = self.isolated_server_script()
-        (script.parent / ("path_define.bat" if os.name == "nt" else "path_define.sh")).unlink()
-        result = self.run_export_script(script)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((root / "GameServer/Server/Entity/Generate/Config").exists())
+        self.assertNotEqual(self.missing_define.returncode, 0)
+        self.assertFalse(self.missing_define_wrote_code)
 
     def test_export_script_runs_without_current_directory_exe_lookup(self):
-        root, script = self.isolated_server_script()
-        result = self.run_export_script(script, NoDefaultCurrentDirectoryInExePath="1")
-        output = (result.stdout + result.stderr).decode("utf-8", "replace")
-        self.assertEqual(result.returncode, 0, output)
-        self.assertTrue((root / "GameServer/Server/Entity/Generate/Config/Tables.cs").is_file(), output)
-        self.assertTrue(any((root / "GameServer/Configs/Binary").glob("*.bytes")), output)
+        output = output_text(self.hand)
+        self.assertEqual(self.hand.returncode, 0, output)
+        self.assertTrue((self.root / "GameServer/Server/Entity/Generate/Config/Tables.cs").is_file(), output)
+        self.assertTrue(any((self.root / "GameServer/Configs/Binary").glob("*.bytes")), output)
 
     def test_isolated_manifest_matches_hand_run_export(self):
-        root, script = self.isolated_server_script()
-        run = Run(Context(self.project()), "luban-test")
-        isolated = luban.isolated_export(run, "server", modes=("lazyload",), repeats=1)["modes"][0]["manifest"]["server"]
-        result = self.run_export_script(script)
-        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode("utf-8", "replace"))
-        self.assertEqual(luban.manifest(root, luban.SERVER, root / "GameConfig"), isolated)
+        self.assertEqual(self.hand.returncode, 0, output_text(self.hand))
+        self.assertEqual(luban.manifest(self.root, luban.SERVER, self.root / "GameConfig"), self.isolated_manifest)
 
 
 class LubanPreviewApplyTests(TempProjectTestCase):
-    def luban_repo(self):
-        """临时仓库：真实 GameConfig 与导表 helper 的副本，生产输出为空；生产脚本只由替身代跑。"""
-        context = Context(self.project())
-        shutil.copytree(REPO / "GameConfig", context.repo / "GameConfig", ignore=COPY_IGNORED)
-        helper = Path(".agents/skills/luban-dev/scripts/luban_helper.py")
-        (context.repo / helper).parent.mkdir(parents=True)
-        shutil.copy2(REPO / helper, context.repo / helper)
-        return context
+    """一个夹具仓库（真实 GameConfig，两端各预置一个 JSON 产物）只做一次两端 preview、一次服务端 preview 和一次审批。
+    plan 绑定仓库路径，所以每条用例不复制仓库，而是把生产输出与审批回执原地恢复到 preview 时的状态再 apply。"""
 
-    def command_preview(self, *target):
-        """经命令行跑 luban preview，返回落盘的 plan；两端各预置一个 JSON 产物，检查审批指纹的范围。"""
+    OUTPUTS = ("GameUnity/Configs/Json/item.json", "GameServer/Configs/Json/item.json")
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        copy_game_config(root)
+        helper = root / ".agents/skills/luban-dev/scripts/luban_helper.py"
+        helper.parent.mkdir(parents=True)
+        helper.write_text(HELPER_STUB, encoding="utf-8")
+        cls.context = Context(unity_project(root))
+        cls.reset_outputs()
+        cls.plan_file = cls.command_preview()
+        cls.server_plan_file = cls.command_preview("--target", "server")
+        cls.approval = core.approve(Run(cls.context, "approve"), cls.plan_file, "test", "unit test")["approval"]
+
+    @classmethod
+    def reset_outputs(cls):
+        """生产输出与审批回执回到 preview 时的状态：两端各一个 JSON 产物，没有用过的审批。"""
+        repo = cls.context.repo
+        for path in luban.writes("all"):
+            target = repo / path
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
+                target.unlink(missing_ok=True)
+        shutil.rmtree(cls.context.runs / "approvals", ignore_errors=True)
+        for name in cls.OUTPUTS:
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(name, encoding="utf-8")
+
+    @classmethod
+    def command_preview(cls, *target):
+        """经命令行跑 luban preview，返回落盘的 plan 文件。"""
         import workflow
-        context = self.luban_repo()
-        for name in ("GameUnity/Configs/Json/item.json", "GameServer/Configs/Json/item.json"):
-            path = context.repo / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(name, encoding="utf-8")
-        # luban_helper 导入时会按 stdout 的编码重开 stdout.buffer，所以用带 buffer 的 UTF-8 流接输出。
-        output = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            code = workflow.main(["--project", str(context.project), "luban", "preview", *target])
-        output.flush()
-        text = output.buffer.getvalue().decode("utf-8")
-        self.assertEqual(code, 0, text)
-        report = Path(text.splitlines()[0].split(": ", 1)[1])
-        return core.read_json(report.parent / "preview.json")
+            code = workflow.main(["--project", str(cls.context.project), "luban", "preview", *target])
+        text = output.getvalue()
+        if code:
+            raise AssertionError(text)
+        return Path(text.splitlines()[0].split(": ", 1)[1]).parent / "preview.json"
+
+    def setUp(self):
+        super().setUp()
+        self.reset_outputs()
 
     def test_preview_defaults_to_both_sides(self):
-        plan = self.command_preview()
+        plan = core.read_json(self.plan_file)
         self.assertEqual(plan["parameters"]["target"], "all")
         writes = plan["preview"]["writes"]
         for path in ("GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig", "GameUnity/Configs/Json",
@@ -211,7 +257,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         self.assertEqual(set(plan["preview"]["isolatedManifest"]["manifest"]), {"client", "server"})
 
     def test_server_target_preview_binds_only_server_outputs(self):
-        plan = self.command_preview("--target", "server")
+        plan = core.read_json(self.server_plan_file)
         self.assertEqual(plan["parameters"]["target"], "server")
         self.assertTrue(all(path.startswith("GameServer/") for path in plan["preview"]["writes"]),
                         plan["preview"]["writes"])
@@ -219,12 +265,6 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         self.assertIn("GameServer/Configs/Json/item.json", files)
         self.assertIn("GameConfig/Datas/Defines/__tables__.xlsx", files)
         self.assertNotIn("GameUnity/Configs/Json/item.json", files)
-
-    def approved_plan(self, context, target):
-        """真实 preview 与 approve，返回 plan 与审批文件。"""
-        plan = luban.preview(Run(context, "preview"), "lazyload", target)["plan"]
-        approval = core.approve(Run(context, "approve"), plan, "test", "unit test")["approval"]
-        return core.read_json(plan), approval
 
     def export_double(self, failures=None):
         """生产导出替身，记录导出过的端；failures 按端给出替身行为：抛出的异常，或 None 表示不写产物。"""
@@ -239,23 +279,24 @@ class LubanPreviewApplyTests(TempProjectTestCase):
                 raise failures[side.name]
         return export, exported
 
+    def apply(self, export):
+        return luban.apply(Run(self.context, "apply"), core.read_json(self.plan_file), self.approval, export)
+
     def apply_error(self, failures):
-        context = self.luban_repo()
-        plan, approval = self.approved_plan(context, "all")
         export, exported = self.export_double(failures)
         with self.assertRaises(WorkflowError) as raised:
-            luban.apply(Run(context, "apply"), plan, approval, export)
+            self.apply(export)
         return raised.exception, exported
 
     def test_luban_apply_writes_outputs_matching_the_preview(self):
-        context = self.luban_repo()
-        plan, approval = self.approved_plan(context, "server")
         export, exported = self.export_double()
-        result = luban.apply(Run(context, "apply"), plan, approval, export)
-        previewed = plan["preview"]["isolatedManifest"]["manifest"]["server"]
-        self.assertEqual(exported, ["server"])
-        self.assertEqual(result["verifiedFiles"], {"server": len(previewed)})
-        self.assertEqual(luban.manifest(context.repo, luban.SERVER, context.repo / "GameConfig"), previewed)
+        result = self.apply(export)
+        previewed = core.read_json(self.plan_file)["preview"]["isolatedManifest"]["manifest"]
+        self.assertEqual(exported, ["client", "server"])
+        self.assertEqual(result["verifiedFiles"], {name: len(files) for name, files in previewed.items()})
+        repo = self.context.repo
+        for side in (luban.CLIENT, luban.SERVER):
+            self.assertEqual(luban.manifest(repo, side, repo / "GameConfig"), previewed[side.name])
 
     def test_luban_apply_names_failed_side_when_its_outputs_do_not_verify(self):
         error, exported = self.apply_error({"server": None})
