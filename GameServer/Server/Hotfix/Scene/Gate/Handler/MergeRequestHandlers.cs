@@ -69,6 +69,11 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
                 item.Gm.PieceId = command.Gm.PieceId;
                 item.Gm.BubbleSeconds = command.Gm.BubbleSeconds;
             }
+            if (command.DeliverOrder != null)
+            {
+                item.DeliverOrder = InnerMergeDeliverOrder.Create();
+                item.DeliverOrder.OrderId = command.DeliverOrder.OrderId;
+            }
             inner.Commands.Add(item);
         }
         using var result = await MergeGate.Forward(session, inner);

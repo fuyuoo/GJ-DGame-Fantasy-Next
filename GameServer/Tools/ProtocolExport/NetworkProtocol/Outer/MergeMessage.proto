@@ -30,7 +30,9 @@ enum MergeCommandKind
     ExpandBag = 12,
     ClaimReward = 13,
     GmPutPiece = 14, /// GM：只有开发环境的服务器接受
-    GmStoreReward = 15 /// GM：只有开发环境的服务器接受
+    GmStoreReward = 15, /// GM：只有开发环境的服务器接受
+    DeliverOrder = 16,
+    ClaimDayReward = 17
 }
 
 message C2G_OpenMergeRequest // IRequest,G2C_OpenMergeResponse
@@ -70,12 +72,13 @@ message CSMergeOperation
 {
     long Sequence = 1;
     long LogicalTime = 2; /// 逻辑时间，Unix 秒
-    MergeCommandKind Kind = 3; /// 决定读取下面哪个参数；Undo、ExpandBag 没有参数
+    MergeCommandKind Kind = 3; /// 决定读取下面哪个参数；Undo、ExpandBag、ClaimDayReward 没有参数
     CSMergeDrag Drag = 4; /// Drag
     CSMergeCell Cell = 5; /// TapEmitter、SkipCharge、ReleaseBubble、PopBubble、CollectResource、Sell、Delete、StoreToBag
     CSMergeTakeFromBag TakeFromBag = 6; /// TakeFromBag
     CSMergeClaimReward ClaimReward = 7; /// ClaimReward
     CSMergeGm Gm = 8; /// GmPutPiece、GmStoreReward
+    CSMergeDeliverOrder DeliverOrder = 9; /// DeliverOrder
 }
 
 message CSMergeDrag
@@ -98,6 +101,11 @@ message CSMergeTakeFromBag
 message CSMergeClaimReward
 {
     int PieceId = 1; /// 领取该棋子最后一次入仓的那条
+}
+
+message CSMergeDeliverOrder
+{
+    int OrderId = 1; /// 订单表的订单 ID
 }
 
 message CSMergeGm

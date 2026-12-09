@@ -16,7 +16,9 @@ public static class MergeRuleTables
         Table(() => tables.TbMergePieceConfig.dataList.ConvertAll(MergeRuleRows.Piece)),
         Table(() => tables.TbMergeCellStateConfig.dataList.ConvertAll(MergeRuleRows.CellStateRule)),
         Table(() => tables.TbMergeInitialBoardConfig.dataList.ConvertAll(MergeRuleRows.InitialCell)),
-        Table(() => tables.TbMergeBackpackExpandConfig.dataList.ConvertAll(MergeRuleRows.BackpackExpansion)));
+        Table(() => tables.TbMergeBackpackExpandConfig.dataList.ConvertAll(MergeRuleRows.BackpackExpansion)),
+        Table(() => tables.TbMergeOrderConfig.dataList.ConvertAll(MergeRuleRows.Order)),
+        Table(() => tables.TbMergeDayRewardConfig.dataList.ConvertAll(MergeRuleRows.Day)));
 
     // bin 产物不存在即缺表，传 null 交给共享核心统一报告。
     private static T? Table<T>(Func<T> read) where T : class

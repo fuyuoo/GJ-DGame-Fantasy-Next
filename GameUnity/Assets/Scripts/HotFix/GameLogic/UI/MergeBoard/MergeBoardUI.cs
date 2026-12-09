@@ -14,23 +14,20 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页。布局与素材按来源工程 UI_ItemBoard、UI_TopBar 还原；显示内容全部来自 <see cref="MergeBoardViewLogic"/> 给的参数，
-    /// 表现动画用 DOTween。订单栏目前只有临时奖励仓入口。
+    /// 表现动画用 DOTween。订单栏的单元排布和订单卡在 <see cref="MergeOrderBar"/>。
     /// </summary>
     public class MergeBoardUI : UIWindow, IMergeBoardView
     {
         private const string INFO = "Design/BottomPart/InfoPart/InfoBg/";
         private const string TOP = "Design/TopBar/";
-        private const string DEPOT = "RewardDepot/Rewards/Kuang/";
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
         private const int TEXT_SKIP = 51000006;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
-        private const string EMITTER_BADGE = "ci_s_energy_big";
         // 来源 UI_ItemBoard 的 CBoardSafeSize、CBoardReferenceSize。
         private static readonly Vector2 s_safeSize = new(1220f, 2169f);
         private static readonly Vector2 s_referenceSize = new(1080f, 2350f);
-        private static readonly Rect s_depotEntry = new(33f, 0f, 187.6f, 650f);
         // 来源 ItemBoardChooseFrame：选中框基础缩放 1.5，在 1.0 到 1.15 倍之间呼吸。
         private const float CHOOSE_SCALE = 1.5f;
         private const float CHOOSE_BREATH = 1.15f;
@@ -44,6 +41,7 @@ namespace GameLogic
         private const float BUBBLE_POP_SECONDS = 0.2f;
         private const float COUNTDOWN_REFRESH_SECONDS = 0.25f;
         private const float DISPOSE_SECONDS = 0.15f;
+        private const float ORDER_FLY_SECONDS = 0.35f;
 
         private GridLayoutGroup m_gridBoard;
         private Transform m_tfChoose;
@@ -56,12 +54,6 @@ namespace GameLogic
         private Text m_textStamina;
         private Text m_textGold;
         private Text m_textDiamond;
-        private Transform m_tfStaminaIcon;
-        private Transform m_tfGoldIcon;
-        private Transform m_tfDiamondIcon;
-        private GameObject m_goDepot;
-        private Image m_imgDepotTop;
-        private Text m_textDepotCount;
         private Button m_btnClose;
         private Button m_btnBag;
         private Button m_btnRetry;
@@ -88,6 +80,9 @@ namespace GameLogic
         private int m_selected = -1;
         private bool m_canInteract;
         private MergeBoardViewLogic m_viewLogic;
+        private MergeOrderBar m_orderBar;
+        // 订单完成时订单卡的位置，按订单 ID：卡片消失后，订单奖励还要从这里飞出。跳到终态时清空。
+        private readonly Dictionary<int, Vector3> m_orderOrigins = new();
         private bool m_confirmClear;
 
         public override bool FullScreen => true;
@@ -107,9 +102,6 @@ namespace GameLogic
             m_textStamina = FindChildComponent<Text>(TOP + "EnergyPart/GameObject/EnergyValue");
             m_textGold = FindChildComponent<Text>(TOP + "CoinPart/GameImage/CoinValue");
             m_textDiamond = FindChildComponent<Text>(TOP + "DiamondPart/GameImage/DiamondValue");
-            m_tfStaminaIcon = FindChild(TOP + "EnergyPart/EnergyImg");
-            m_tfGoldIcon = FindChild(TOP + "CoinPart/CoinImg");
-            m_tfDiamondIcon = FindChild(TOP + "DiamondPart/DiamondImg");
             m_btnClose = FindChildComponent<Button>("Design/BottomPart/MatePart/CloseMergeBoard");
             m_btnBag = FindChildComponent<Button>("Design/BottomPart/BagPart/BtnBag");
             m_btnRetry = FindChildComponent<Button>(INFO + "GmButtons/RetryMergeSync");
@@ -142,7 +134,6 @@ namespace GameLogic
         {
             MergeDesign.Fit(rectTransform);
             FitBoard();
-            CreateDepotEntry();
             var session = (IMergeBoardSession)UserData;
             if (session is OfflineMergeBoardSession offline)
             {
@@ -159,31 +150,10 @@ namespace GameLogic
                 });
             }
             m_viewLogic = new MergeBoardViewLogic(session, this);
+            m_orderBar = new MergeOrderBar(FindChild("Design/OrderPart/TaskItem").gameObject,
+                (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"), Icon,
+                m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder, m_viewLogic.ClaimDayReward);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
-        }
-
-        /// <summary>来源的临时奖励仓入口是订单栏最左边的一个单元：这里用同一个单元模板放进订单栏列表。</summary>
-        private void CreateDepotEntry()
-        {
-            var template = FindChild("Design/OrderPart/TaskItem");
-            var content = (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content");
-            var entry = (RectTransform)UnityEngine.Object.Instantiate(template.gameObject, content).transform;
-            entry.name = "MergeRewardDepot";
-            // 来源运行态：列表内容贴视口左下角，入口单元宽 187.6、离左边 33。
-            content.anchorMin = content.anchorMax = content.pivot = Vector2.zero;
-            content.anchoredPosition = Vector2.zero;
-            content.sizeDelta = new Vector2(0f, s_depotEntry.height);
-            entry.anchorMin = entry.anchorMax = entry.pivot = Vector2.zero;
-            entry.anchoredPosition = s_depotEntry.position;
-            entry.sizeDelta = s_depotEntry.size;
-            entry.Find("RewardDepot").gameObject.SetActive(true);
-            entry.Find(DEPOT + "CountdownTimeTxt").gameObject.SetActive(false);
-            m_imgDepotTop = entry.Find(DEPOT + "Reward").GetComponent<Image>();
-            // 临时奖励仓是栈：点一下领取显示的那一个。
-            entry.Find("RewardDepot/Rewards").GetComponent<Button>().onClick.AddListener(() => m_viewLogic.ClaimReward());
-            m_textDepotCount = entry.Find(DEPOT + "RedDot/GameText").GetComponent<Text>();
-            m_goDepot = entry.gameObject;
-            m_goDepot.SetActive(false);
         }
 
         /// <summary>
@@ -293,6 +263,8 @@ namespace GameLogic
             if (m_columns != data.Width || m_cells.Count != data.Pieces.Length)
                 CreateCells(data.Width, data.Pieces.Length);
 
+            // 发射器角标是它消耗的资源：体力。
+            var emitterBadge = Icon(MergeIcons.Resource((int)RewardType.Stamina).Icon);
             for (int i = 0; i < data.Pieces.Length; i++)
             {
                 var initial = m_initialCells[i];
@@ -303,8 +275,14 @@ namespace GameLogic
                     : 0;
                 m_cells[i].Show(data.Pieces[i] == 0 ? null : Icon(TbMergePieceConfig.DataMap[data.Pieces[i]].Icon),
                     state, unlockDay, hasReward ? Icon(initial.RewardIcon) : null,
-                    hasReward ? initial.Rewards[0].Count : 0, data.Emitters[i] ? Icon(EMITTER_BADGE) : null,
+                    hasReward ? initial.Rewards[0].Count : 0, data.Emitters[i] ? emitterBadge : null,
                     data.Charges[i]);
+                m_cells[i].ShowOrderBadge(data.OrderBadges[i] switch
+                {
+                    MergeOrderBadge.Ready => Icon(MergeOrderBar.ORDER_READY),
+                    MergeOrderBadge.Needed => Icon(MergeOrderBar.ORDER_PARTIAL),
+                    _ => null
+                });
             }
 
             // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
@@ -327,12 +305,7 @@ namespace GameLogic
             m_textStamina.text = data.Stamina.ToString();
             m_textGold.text = data.Gold.ToString();
             m_textDiamond.text = data.Diamond.ToString();
-            m_goDepot.SetActive(data.DepotCount > 0);
-            if (data.DepotCount > 0)
-            {
-                m_imgDepotTop.sprite = Icon(TbMergePieceConfig.DataMap[data.DepotTopPiece].Icon);
-                m_textDepotCount.text = data.DepotCount.ToString();
-            }
+            m_orderBar.Render(data);
 
             // 来源信息栏在没有选中时是空的。
             m_goTitle.SetActive(!string.IsNullOrEmpty(data.Title));
@@ -369,10 +342,55 @@ namespace GameLogic
             m_tfChoose.gameObject.SetActive(visible);
         }
 
-        async UniTask IMergeBoardView.Play(MergeEvent item, Action land, CancellationToken token)
+        async UniTask IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token)
         {
             switch (item.Kind)
             {
+                case MergeEventKind.PieceDelivered:
+                {
+                    // 棋子离开格子（或背包按钮）飞向订单卡；格子在起飞时就空出来。
+                    var from = item.Source >= 0 ? m_cells[item.Source].rectTransform.position : m_btnBag.transform.position;
+                    land();
+                    var card = m_orderBar.CardOf(item.Target);
+                    if (card != null)
+                        await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, from, card, ORDER_FLY_SECONDS, token);
+                    break;
+                }
+                case MergeEventKind.OrderDelivered:
+                {
+                    // 订单卡弹一下再缩小消失，落地后从栏里移走，后面的卡片补位。
+                    var card = m_orderBar.CardOf(item.Target);
+                    // 卡片不在栏里时没有完成动画，奖励也不飞：不留着以前同 ID 订单的位置。
+                    m_orderOrigins.Remove(item.Target);
+                    if (card == null)
+                        break;
+                    m_orderOrigins[item.Target] = card.position;
+                    await Wait(MergeOrderBar.Complete(card));
+                    break;
+                }
+                case MergeEventKind.DayAdvanced:
+                {
+                    // 奖励弹窗展示刚完成那一天的日奖励；关闭后才落地换天。取消时由 CompleteAnimations 关掉弹窗。
+                    var closed = new UniTaskCompletionSource();
+                    GameModule.UIModule.ShowWindow<MergeRewardPopupUI>(new MergeRewardPopupData
+                    {
+                        Day = item.Source, Rewards = m_viewLogic.DayRewards(item.Source), Closed = () => closed.TrySetResult()
+                    });
+                    using (token.Register(() => closed.TrySetResult()))
+                        await closed.Task;
+                    break;
+                }
+                case MergeEventKind.ResourceChanged when item.Value > 0 && item.Source < 0 &&
+                                                         RewardOrigin(command) is Vector3 origin:
+                {
+                    var resource = MergeIcons.Resource(item.Piece);
+                    await Fly(resource.Icon, origin, FindChild(resource.FlyTarget), REWARD_FLY_SECONDS, token);
+                    break;
+                }
+                case MergeEventKind.RewardStored when item.Source < 0 && RewardOrigin(command) is Vector3 origin:
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, origin, m_orderBar.Depot,
+                        REWARD_FLY_SECONDS, token);
+                    break;
                 case MergeEventKind.PiecesMerged:
                 {
                     // 源格棋子飞到目标格，落地后目标格弹一下。
@@ -399,17 +417,15 @@ namespace GameLogic
                     break;
                 }
                 case MergeEventKind.ResourceChanged when item.Value > 0 && item.Source >= 0:
-                    await Fly(ResourceIcon((RewardType)item.Piece), m_cells[item.Source].rectTransform.position,
-                        (RewardType)item.Piece switch
-                        {
-                            RewardType.Stamina => m_tfStaminaIcon,
-                            RewardType.Gold => m_tfGoldIcon,
-                            _ => m_tfDiamondIcon
-                        }, REWARD_FLY_SECONDS, token);
+                {
+                    var resource = MergeIcons.Resource(item.Piece);
+                    await Fly(resource.Icon, m_cells[item.Source].rectTransform.position, FindChild(resource.FlyTarget),
+                        REWARD_FLY_SECONDS, token);
                     break;
+                }
                 case MergeEventKind.RewardStored when item.Source >= 0:
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_cells[item.Source].rectTransform.position,
-                        m_goDepot.transform, REWARD_FLY_SECONDS, token);
+                        m_orderBar.Depot, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
@@ -417,7 +433,7 @@ namespace GameLogic
                         m_cells[item.Target].rectTransform, SPAWN_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardClaimed:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_goDepot.transform.position,
+                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_orderBar.Depot.position,
                         m_cells[item.Target].rectTransform, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceDisposed:
@@ -444,8 +460,16 @@ namespace GameLogic
             }
         }
 
+        /// <summary>没有来源格的奖励从哪里飞出：订单奖励从完成的订单卡，日奖励从奖励弹窗所在的屏幕中央；其他指令没有。</summary>
+        private Vector3? RewardOrigin(MergeCommand command) => command.Kind switch
+        {
+            MergeCommandType.DeliverOrder when m_orderOrigins.TryGetValue(command.A, out var card) => card,
+            MergeCommandType.ClaimDayReward => m_tfFly.position,
+            _ => null
+        };
+
         /// <summary>
-        /// 图标从一处飞到另一处：奖励飞向顶栏或临时奖励仓入口，产出和领取的棋子飞向落点格。
+        /// 图标从一处飞到另一处：奖励飞向顶栏或临时奖励仓入口，产出和领取的棋子飞向落点格，交付的棋子飞向订单卡。
         /// 取消后停止飞行；飞行对象无论播完、取消还是出错都会销毁。
         /// </summary>
         private async UniTask Fly(string icon, Vector3 from, Transform target, float seconds, CancellationToken token)
@@ -492,6 +516,10 @@ namespace GameLogic
         {
             foreach (var tween in m_playing.ToArray())
                 tween.Kill(complete: true);
+            m_orderBar.CompleteAnimations();
+            m_orderOrigins.Clear();
+            // 没播完的换天表现被丢掉：奖励弹窗不再留着。
+            GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
         }
 
         private void CreateCells(int width, int count)
@@ -581,13 +609,6 @@ namespace GameLogic
             m_viewLogic.Drag(source, target);
             ShowSelection(m_selected);
         }
-
-        private static string ResourceIcon(RewardType type) => type switch
-        {
-            RewardType.Stamina => "ci_s_energy_big",
-            RewardType.Gold => "ci_s_coin_big",
-            _ => "ci_s_diamond_big"
-        };
 
         private Sprite Icon(string location)
         {

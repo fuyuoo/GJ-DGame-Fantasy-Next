@@ -40,18 +40,40 @@ namespace DGame.SharedGameplay
         int UndoCell { get; }
         /// <summary>撤销要扣回的金币；删除为 0。</summary>
         int UndoGold { get; }
+        /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
+        IReadOnlyList<bool> OrderDone { get; }
+        /// <summary>当天订单全部完成、可以领取日奖励；最后一个配置日始终为 false。</summary>
+        bool DayRewardReady { get; }
         /// <summary>气泡格的到期时间（Unix 秒）；不是气泡格为 0。</summary>
         long BubbleEndTime(int cell);
         /// <summary>发射器每一层次数都用完时，最早恢复的那一层的恢复时间（Unix 秒）；还有可用次数或不是发射器为 0。</summary>
         long ChargeEndTime(int cell);
     }
 
+    /// <summary>订单进度，由 <see cref="MergeGame.OrderProgress"/> 给出。</summary>
+    public readonly struct MergeOrderProgress
+    {
+        /// <summary>
+        /// 每个需求项的棋子已有多少，顺序同订单的需求：棋盘上状态允许交付的格子加背包。
+        /// 两个需求项是同一种棋子时，两项都是这种棋子的总数。
+        /// </summary>
+        public IReadOnlyList<int> Owned { get; }
+        /// <summary>棋子够交付整单；同一种棋子的多个需求项数量合起来算。</summary>
+        public bool Deliverable { get; }
+
+        internal MergeOrderProgress(IReadOnlyList<int> owned, bool deliverable)
+        {
+            Owned = owned;
+            Deliverable = deliverable;
+        }
+    }
+
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r6";
-        public const string CommandVersion = "p4";
-        /// <summary>开局时的经营日；推进由订单与经营日玩法负责。</summary>
+        public const string RuleVersion = "r7";
+        public const string CommandVersion = "p5";
+        /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
         /// <summary>一次同步请求最多带的指令数。同步协议的技术约束：客户端按它分批，服务端按它校验。</summary>
@@ -87,7 +109,8 @@ namespace DGame.SharedGameplay
                 Gold = rules.Settings.InitialGold,
                 Diamond = rules.Settings.InitialDiamond,
                 StaminaAnchor = openingTime,
-                BackpackCapacity = rules.Settings.BackpackInitialSlots
+                BackpackCapacity = rules.Settings.BackpackInitialSlots,
+                OrderDone = new bool[rules.Days[FirstDay - 1].OrderIds.Count]
             };
             for (int i = 0; i < state.Pieces.Length; i++)
             {
@@ -148,9 +171,16 @@ namespace DGame.SharedGameplay
                     : !rules.Pieces.ContainsKey(state.UndoPiece) || (uint)state.UndoCell >= (uint)state.Pieces.Length ||
                       state.UndoGold < 0)
                 throw new InvalidDataException("The saved undo record is invalid.");
+            if (state.Day > rules.Days.Count || state.OrderDone.Length != rules.Days[state.Day - 1].OrderIds.Count ||
+                state.DayRewardReady != IsDayRewardReady(rules, state))
+                throw new InvalidDataException("The saved orders do not match the configured day.");
 
             return new MergeGame(rules, state);
         }
+
+        /// <summary>日奖励可领取：当天订单全部完成，而且不是最后一个配置日（它没有下一天）。</summary>
+        private static bool IsDayRewardReady(MergeRules rules, MergeState state) =>
+            state.Day < rules.Days.Count && Array.TrueForAll(state.OrderDone, done => done);
 
         private static bool IsValidEmitter(MergePiece piece, EmitterState emitter)
         {
@@ -240,6 +270,8 @@ namespace DGame.SharedGameplay
                 MergeCommandType.ClaimReward => ClaimReward(working, command.A, events),
                 MergeCommandType.GmPutPiece => GmPutPiece(working, command.A, command.B, command.C, events),
                 MergeCommandType.GmStoreReward => GmStoreReward(working, command.A, events),
+                MergeCommandType.DeliverOrder => DeliverOrder(working, command.A, events),
+                MergeCommandType.ClaimDayReward => ClaimDayReward(working, events),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "Unknown command kind.")
             };
             if (rejection != MergeRejection.None)
@@ -366,18 +398,24 @@ namespace DGame.SharedGameplay
             if (masked != CellState.RewardMask)
                 return;
 
-            // 奖励遮罩的奖励取初始棋盘表：资源直接入账，棋子一律进临时奖励仓。
-            foreach (var reward in Rules.InitialBoard[cell].Rewards)
+            // 奖励遮罩的奖励取初始棋盘表。
+            Grant(state, Rules.InitialBoard[cell].Rewards, cell, events);
+        }
+
+        /// <summary>发奖：资源直接入账，棋子一律进临时奖励仓。<paramref name="source"/> 是来源格，没有为 -1。</summary>
+        private static void Grant(MergeState state, IReadOnlyList<RewardEntry> rewards, int source, List<MergeEvent> events)
+        {
+            foreach (var reward in rewards)
             {
                 if (reward.Type == RewardType.Piece)
                 {
                     for (int i = 0; i < reward.Count; i++)
                         state.RewardDepot.Add(reward.PieceId);
-                    events.Add(new MergeEvent(MergeEventKind.RewardStored, cell, -1, reward.PieceId, reward.Count));
+                    events.Add(new MergeEvent(MergeEventKind.RewardStored, source, -1, reward.PieceId, reward.Count));
                 }
                 else
                 {
-                    GainResource(state, reward.Type, reward.Count, cell, events);
+                    GainResource(state, reward.Type, reward.Count, source, events);
                 }
             }
         }
@@ -806,6 +844,126 @@ namespace DGame.SharedGameplay
 
             state.RewardDepot.Add(pieceId);
             events.Add(new MergeEvent(MergeEventKind.RewardStored, -1, -1, pieceId, 1));
+            return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 交付当天序列里的该 ID 订单（同一天订单 ID 不重复，由规则配置校验保证）。需求项依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
+        /// 不足再按背包位置升序扣，背包其余棋子前移。凑不齐（<see cref="OrderProgress"/> 判定）时整条指令被拒绝，不扣任何棋子。
+        /// </summary>
+        private MergeRejection DeliverOrder(MergeState state, int orderId, List<MergeEvent> events)
+        {
+            var orderIds = Rules.Days[state.Day - 1].OrderIds;
+            int index = -1;
+            for (int i = 0; i < orderIds.Count && index < 0; i++)
+            {
+                if (orderIds[i] == orderId)
+                    index = i;
+            }
+            if (index < 0)
+                return MergeRejection.OrderNotFound;
+            if (state.OrderDone[index])
+                return MergeRejection.OrderCompleted;
+
+            if (!OrderProgress(Rules, state, orderId).Deliverable)
+                return MergeRejection.NotEnoughPieces;
+
+            var order = Rules.Orders[orderId];
+            // 背包每个棋子在指令执行前的位置，随扣除一起前移。
+            var slots = new List<int>(state.Backpack.Count);
+            for (int i = 0; i < state.Backpack.Count; i++)
+                slots.Add(i);
+            foreach (var need in order.Requirements)
+            {
+                int left = need.Count;
+                for (int x = 0; x < state.Width && left > 0; x++)
+                {
+                    for (int y = 0; y < state.Height && left > 0; y++)
+                    {
+                        int cell = y * state.Width + x;
+                        if (state.Pieces[cell] != need.PieceId || !Rules.CellStates[state.States[cell]].CanSubmitOrder)
+                            continue;
+                        state.Put(cell, 0, CellState.Empty);
+                        events.Add(new MergeEvent(MergeEventKind.PieceDelivered, cell, orderId, need.PieceId, 0));
+                        left--;
+                    }
+                }
+                for (int i = 0; i < state.Backpack.Count && left > 0;)
+                {
+                    if (state.Backpack[i] != need.PieceId)
+                    {
+                        i++;
+                        continue;
+                    }
+                    events.Add(new MergeEvent(MergeEventKind.PieceDelivered, -1, orderId, need.PieceId, slots[i]));
+                    state.Backpack.RemoveAt(i);
+                    slots.RemoveAt(i);
+                    left--;
+                }
+            }
+
+            state.OrderDone[index] = true;
+            events.Add(new MergeEvent(MergeEventKind.OrderDelivered, -1, orderId, 0, index));
+            Grant(state, order.Rewards, -1, events);
+            if (IsDayRewardReady(Rules, state))
+            {
+                state.DayRewardReady = true;
+                events.Add(new MergeEvent(MergeEventKind.DayRewardReady, -1, -1, 0, state.Day));
+            }
+            return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 订单进度：订单表里该 ID 订单的每个需求项已有多少棋子，以及棋子够不够交付整单。
+        /// 只看棋子；订单是否在当天序列里、是否已完成由交付指令另行判断。
+        /// </summary>
+        public static MergeOrderProgress OrderProgress(MergeRules rules, IMergeQuery state, int orderId)
+        {
+            var needs = rules.Orders[orderId].Requirements;
+            var owned = new int[needs.Count];
+            bool deliverable = true;
+            for (int i = 0; i < owned.Length; i++)
+            {
+                int pieceId = needs[i].PieceId;
+                for (int cell = 0; cell < state.Cells.Count; cell++)
+                {
+                    if (state.Cells[cell] == pieceId && rules.CellStates[state.States[cell]].CanSubmitOrder)
+                        owned[i]++;
+                }
+                for (int slot = 0; slot < state.Backpack.Count; slot++)
+                {
+                    if (state.Backpack[slot] == pieceId)
+                        owned[i]++;
+                }
+                // 两个需求项是同一种棋子时，数量合起来算。
+                int needed = 0;
+                foreach (var need in needs)
+                    needed += need.PieceId == pieceId ? need.Count : 0;
+                deliverable &= owned[i] >= needed;
+            }
+            return new MergeOrderProgress(owned, deliverable);
+        }
+
+        /// <summary>
+        /// 领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，
+        /// 按格子下标把解锁日不大于新经营日的经营日遮罩解开，装入新一天的订单。
+        /// </summary>
+        private MergeRejection ClaimDayReward(MergeState state, List<MergeEvent> events)
+        {
+            if (!state.DayRewardReady)
+                return MergeRejection.DayRewardNotReady;
+
+            var finished = Rules.Days[state.Day - 1];
+            state.Day++;
+            state.DayRewardReady = false;
+            state.OrderDone = new bool[Rules.Days[state.Day - 1].OrderIds.Count];
+            events.Add(new MergeEvent(MergeEventKind.DayAdvanced, finished.Day, -1, 0, state.Day));
+            Grant(state, finished.Rewards, -1, events);
+            for (int cell = 0; cell < state.Pieces.Length; cell++)
+            {
+                if (state.States[cell] == CellState.DayMask && Rules.InitialBoard[cell].UnlockDay <= state.Day)
+                    ChangeState(state, cell, Rules.CellStates[CellState.DayMask].NextState ?? CellState.DayMask, -1, events);
+            }
             return MergeRejection.None;
         }
 

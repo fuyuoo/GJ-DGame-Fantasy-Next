@@ -114,12 +114,13 @@ namespace DGame.SharedGameplay
         }
     }
 
-    public readonly struct PieceBagEntry
+    /// <summary>一种棋子和它的数量：掉落袋的一项，或订单的一个需求项。</summary>
+    public readonly struct PieceCount
     {
         public int PieceId { get; }
         public int Count { get; }
 
-        public PieceBagEntry(int pieceId, int count)
+        public PieceCount(int pieceId, int count)
         {
             PieceId = pieceId;
             Count = count;
@@ -144,7 +145,7 @@ namespace DGame.SharedGameplay
     /// <summary>棋子表一行里只对发射器有效的字段：掉落袋、层数与充能。</summary>
     public sealed class MergeEmitterRule
     {
-        public IReadOnlyList<PieceBagEntry> DropBag { get; }
+        public IReadOnlyList<PieceCount> DropBag { get; }
         public int UsesPerLayer { get; }
         public int Layers { get; }
         public int ChargeSeconds { get; }
@@ -152,7 +153,7 @@ namespace DGame.SharedGameplay
         /// <summary>0 为耗尽后保留。</summary>
         public int DepletedPieceId { get; }
 
-        public MergeEmitterRule(IReadOnlyList<PieceBagEntry> dropBag, int usesPerLayer, int layers, int chargeSeconds,
+        public MergeEmitterRule(IReadOnlyList<PieceCount> dropBag, int usesPerLayer, int layers, int chargeSeconds,
             int skipChargeFactor, int depletedPieceId)
         {
             DropBag = dropBag;
@@ -268,12 +269,43 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>订单表的一行：交付需要的棋子和交付奖励。</summary>
+    public sealed class MergeOrder
+    {
+        public int Id { get; }
+        public IReadOnlyList<PieceCount> Requirements { get; }
+        public IReadOnlyList<RewardEntry> Rewards { get; }
+
+        public MergeOrder(int id, IReadOnlyList<PieceCount> requirements, IReadOnlyList<RewardEntry> rewards)
+        {
+            Id = id;
+            Requirements = requirements;
+            Rewards = rewards;
+        }
+    }
+
+    /// <summary>日奖励表的一行：某个经营日的订单序列和领取日奖励时发放的奖励。</summary>
+    public sealed class MergeDay
+    {
+        public int Day { get; }
+        public IReadOnlyList<RewardEntry> Rewards { get; }
+        public IReadOnlyList<int> OrderIds { get; }
+
+        public MergeDay(int day, IReadOnlyList<RewardEntry> rewards, IReadOnlyList<int> orderIds)
+        {
+            Day = day;
+            Rewards = rewards;
+            OrderIds = orderIds;
+        }
+    }
+
     public enum MergeRuleProblemKind
     {
         MissingTable,
         InvalidRowCount,
         MissingField,
-        BadReference
+        BadReference,
+        Duplicate
     }
 
     /// <summary>规则配置的一处缺项，定位到表、行和字段。</summary>
@@ -313,6 +345,8 @@ namespace DGame.SharedGameplay
         public const string CellStateTable = "TbMergeCellStateConfig";
         public const string InitialBoardTable = "TbMergeInitialBoardConfig";
         public const string BackpackExpandTable = "TbMergeBackpackExpandConfig";
+        public const string OrderTable = "TbMergeOrderConfig";
+        public const string DayRewardTable = "TbMergeDayRewardConfig";
 
         public string InitialStateId { get; }
         public int Width { get; }
@@ -327,6 +361,9 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<int> InitialCells { get; }
         /// <summary>扩容后的格数 → 钻石价。</summary>
         public IReadOnlyDictionary<int, int> BackpackExpandPrices { get; }
+        public IReadOnlyDictionary<int, MergeOrder> Orders { get; }
+        /// <summary>按经营日升序排列，下标 0 是第 1 天。</summary>
+        public IReadOnlyList<MergeDay> Days { get; }
         /// <summary>棋盘表版本加全部规则数据的指纹，三端一致才算同一份配置。</summary>
         public string ConfigurationVersion { get; }
         public string PlayVersion { get; }
@@ -334,7 +371,8 @@ namespace DGame.SharedGameplay
         /// <summary>表不存在时传 null。有缺项时抛出 <see cref="MergeRulesException"/>，不返回部分装配的配置。</summary>
         public static MergeRules FromTables(IReadOnlyList<MergeBoardRow> boards, MergeSettings settings,
             IReadOnlyList<MergePiece> pieces, IReadOnlyList<MergeCellStateRule> cellStates,
-            IReadOnlyList<MergeInitialCell> initialCells, IReadOnlyList<MergeBackpackExpansion> backpackExpansions)
+            IReadOnlyList<MergeInitialCell> initialCells, IReadOnlyList<MergeBackpackExpansion> backpackExpansions,
+            IReadOnlyList<MergeOrder> orders, IReadOnlyList<MergeDay> days)
         {
             var problems = new List<MergeRuleProblem>();
             void Add(MergeRuleProblemKind kind, string table, string location)
@@ -364,6 +402,16 @@ namespace DGame.SharedGameplay
                     Require(optional, table, location);
                 else if (pieceIds != null && !pieceIds.Contains(pieceId))
                     Add(MergeRuleProblemKind.BadReference, table, $"{location}={pieceId}");
+            }
+            void RequireRewards(IReadOnlyList<RewardEntry> rewards, string table, string location)
+            {
+                for (int i = 0; i < (rewards?.Count ?? 0); i++)
+                {
+                    var reward = rewards[i];
+                    Require(reward.Count > 0, table, $"{location}[{i}].{nameof(reward.Count)}");
+                    if (reward.Type == RewardType.Piece)
+                        RequirePiece(reward.PieceId, false, table, $"{location}[{i}].{nameof(reward.PieceId)}");
+                }
             }
 
             MergeBoardRow board = null;
@@ -470,13 +518,7 @@ namespace DGame.SharedGameplay
                 Require(cell.State != CellState.DayMask || cell.UnlockDay > 0, InitialBoardTable, row + nameof(cell.UnlockDay));
                 Require(cell.Rewards != null && (cell.State != CellState.RewardMask || cell.Rewards.Count > 0),
                     InitialBoardTable, row + nameof(cell.Rewards));
-                for (int i = 0; i < (cell.Rewards?.Count ?? 0); i++)
-                {
-                    var reward = cell.Rewards[i];
-                    Require(reward.Count > 0, InitialBoardTable, $"{row}{nameof(cell.Rewards)}[{i}].{nameof(reward.Count)}");
-                    if (reward.Type == RewardType.Piece)
-                        RequirePiece(reward.PieceId, false, InitialBoardTable, $"{row}{nameof(cell.Rewards)}[{i}].{nameof(reward.PieceId)}");
-                }
+                RequireRewards(cell.Rewards, InitialBoardTable, row + nameof(cell.Rewards));
             }
 
             if (backpackExpansions == null)
@@ -490,14 +532,54 @@ namespace DGame.SharedGameplay
                     Require(priced.Contains(slots), BackpackExpandTable, $"[{slots}]");
             }
 
+            var orderIds = Exists(orders, OrderTable) ? new HashSet<int>(orders.Select(order => order.Id)) : null;
+            foreach (var order in orders ?? Array.Empty<MergeOrder>())
+            {
+                string row = $"[{order.Id}].";
+                Require(order.Requirements?.Count > 0, OrderTable, row + nameof(order.Requirements));
+                for (int i = 0; i < (order.Requirements?.Count ?? 0); i++)
+                {
+                    var need = order.Requirements[i];
+                    RequirePiece(need.PieceId, false, OrderTable, $"{row}{nameof(order.Requirements)}[{i}]");
+                    Require(need.Count > 0, OrderTable, $"{row}{nameof(order.Requirements)}[{i}].{nameof(need.Count)}");
+                }
+                Require(order.Rewards != null, OrderTable, row + nameof(order.Rewards));
+                RequireRewards(order.Rewards, OrderTable, row + nameof(order.Rewards));
+            }
+
+            if (Exists(days, DayRewardTable))
+            {
+                // 经营日从 1 起连续：换天按「当前经营日 + 1」取下一行。
+                var dayIds = new HashSet<int>(days.Select(day => day.Day));
+                for (int day = 1; day <= days.Count; day++)
+                    Require(dayIds.Contains(day), DayRewardTable, $"[{day}]");
+            }
+            foreach (var day in days ?? Array.Empty<MergeDay>())
+            {
+                string row = $"[{day.Day}].";
+                Require(day.Rewards != null, DayRewardTable, row + nameof(day.Rewards));
+                RequireRewards(day.Rewards, DayRewardTable, row + nameof(day.Rewards));
+                Require(day.OrderIds?.Count > 0, DayRewardTable, row + nameof(day.OrderIds));
+                // 同一天的订单 ID 不重复：交付指令和订单卡都按订单 ID 定位。
+                var listed = new HashSet<int>();
+                for (int i = 0; i < (day.OrderIds?.Count ?? 0); i++)
+                {
+                    if (orderIds != null && !orderIds.Contains(day.OrderIds[i]))
+                        Add(MergeRuleProblemKind.BadReference, DayRewardTable, $"{row}{nameof(day.OrderIds)}[{i}]={day.OrderIds[i]}");
+                    if (!listed.Add(day.OrderIds[i]))
+                        Add(MergeRuleProblemKind.Duplicate, DayRewardTable, $"{row}{nameof(day.OrderIds)}[{i}]={day.OrderIds[i]}");
+                }
+            }
+
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
-            return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions);
+            return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days);
         }
 
         private MergeRules(MergeBoardRow board, MergeSettings settings, IReadOnlyList<MergePiece> pieces,
             IReadOnlyList<MergeCellStateRule> cellStates, IReadOnlyList<MergeInitialCell> initialCells,
-            IReadOnlyList<MergeBackpackExpansion> backpackExpansions)
+            IReadOnlyList<MergeBackpackExpansion> backpackExpansions, IReadOnlyList<MergeOrder> orders,
+            IReadOnlyList<MergeDay> days)
         {
             InitialStateId = board.StateId;
             Width = board.Width;
@@ -515,6 +597,10 @@ namespace DGame.SharedGameplay
             InitialBoard = Array.AsReadOnly(orderedCells);
             InitialCells = Array.AsReadOnly(Array.ConvertAll(orderedCells, cell => cell.PieceId));
             BackpackExpandPrices = orderedExpansions.ToDictionary(expansion => expansion.Slots, expansion => expansion.DiamondPrice);
+            var orderedOrders = orders.OrderBy(order => order.Id).ToArray();
+            var orderedDays = days.OrderBy(day => day.Day).ToArray();
+            Orders = orderedOrders.ToDictionary(order => order.Id);
+            Days = Array.AsReadOnly(orderedDays);
 
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream);
@@ -540,7 +626,7 @@ namespace DGame.SharedGameplay
             WriteList(settings.BubbleReleasePrices);
             WriteList(settings.SkipChargePrices);
             // 非发射器按全 0、空掉落袋写入，指纹与发射器字段成组前相同。
-            var noEmitter = new MergeEmitterRule(dropBag: Array.Empty<PieceBagEntry>(), usesPerLayer: 0, layers: 0,
+            var noEmitter = new MergeEmitterRule(dropBag: Array.Empty<PieceCount>(), usesPerLayer: 0, layers: 0,
                 chargeSeconds: 0, skipChargeFactor: 0, depletedPieceId: 0);
             foreach (var piece in orderedPieces)
             {
@@ -560,14 +646,32 @@ namespace DGame.SharedGameplay
                 foreach (bool allowed in new[] { rule.CanMove, rule.CanMerge, rule.CanTap, rule.CanDrag, rule.CanTarget, rule.CanSubmitOrder })
                     writer.Write(allowed);
             }
+            void WriteRewards(IReadOnlyList<RewardEntry> rewards)
+            {
+                writer.Write(rewards.Count);
+                foreach (var reward in rewards)
+                    WriteAll((int)reward.Type, reward.PieceId, reward.Count);
+            }
             foreach (var cell in orderedCells)
             {
-                WriteAll(cell.X, cell.Y, cell.PieceId, (int)cell.State, cell.UnlockDay, cell.Rewards.Count);
-                foreach (var reward in cell.Rewards)
-                    WriteAll((int)reward.Type, reward.PieceId, reward.Count);
+                WriteAll(cell.X, cell.Y, cell.PieceId, (int)cell.State, cell.UnlockDay);
+                WriteRewards(cell.Rewards);
             }
             foreach (var expansion in orderedExpansions)
                 WriteAll(expansion.Slots, expansion.DiamondPrice);
+            foreach (var order in orderedOrders)
+            {
+                WriteAll(order.Id, order.Requirements.Count);
+                foreach (var need in order.Requirements)
+                    WriteAll(need.PieceId, need.Count);
+                WriteRewards(order.Rewards);
+            }
+            foreach (var day in orderedDays)
+            {
+                writer.Write(day.Day);
+                WriteRewards(day.Rewards);
+                WriteList(day.OrderIds);
+            }
 
             using var sha = SHA256.Create();
             string fingerprint = BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", string.Empty);

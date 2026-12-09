@@ -16,7 +16,9 @@ namespace GameLogic
             Table("tbmergecellstateconfig", () => TbMergeCellStateConfig.DataList.ConvertAll(MergeRuleRows.CellStateRule)),
             Table("tbmergeinitialboardconfig", () => TbMergeInitialBoardConfig.DataList.ConvertAll(MergeRuleRows.InitialCell)),
             Table("tbmergebackpackexpandconfig",
-                () => TbMergeBackpackExpandConfig.DataList.ConvertAll(MergeRuleRows.BackpackExpansion))));
+                () => TbMergeBackpackExpandConfig.DataList.ConvertAll(MergeRuleRows.BackpackExpansion)),
+            Table("tbmergeorderconfig", () => TbMergeOrderConfig.DataList.ConvertAll(MergeRuleRows.Order)),
+            Table("tbmergedayrewardconfig", () => TbMergeDayRewardConfig.DataList.ConvertAll(MergeRuleRows.Day))));
 
         public static MergeRules Rules => s_rules.Value;
 

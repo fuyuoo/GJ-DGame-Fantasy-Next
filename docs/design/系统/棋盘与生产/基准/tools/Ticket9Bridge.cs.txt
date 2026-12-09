@@ -1,0 +1,409 @@
+// 票 #9（GJ-DGame-Fantasy-Next）界面对照取图用的临时 Editor 脚本，不属于来源工程业务。
+// 轮询工程外目录 D:/Games/Client/GameClient-ticket9-io/cmd.txt 里的一行固定指令（见 Execute），结果写到 result.txt。
+// 只做：进入/退出 Play、离线进入、执行已有 GM 文本、模拟点击/拖动、截图、导出界面层级。删除本目录即可完全移除。
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+[InitializeOnLoad]
+public static class Ticket9Bridge
+{
+    private const string IoDir = "D:/Games/Client/GameClient-ticket9-io";
+    private static double s_Next;
+    private static readonly List<Action> s_Pending = new List<Action>();
+
+    static Ticket9Bridge()
+    {
+        EditorApplication.update += Tick;
+        try
+        {
+            Directory.CreateDirectory(IoDir);
+            File.WriteAllText(IoDir + "/alive.txt", DateTime.Now.ToString("o") + " playing=" + EditorApplication.isPlayingOrWillChangePlaymode);
+        }
+        catch { }
+    }
+
+    private static void Tick()
+    {
+        if (s_Pending.Count > 0)
+        {
+            Action step = s_Pending[0];
+            s_Pending.RemoveAt(0);
+            try { step(); } catch (Exception e) { Debug.LogError("[Ticket9Bridge] step " + e); }
+            return;
+        }
+        if (EditorApplication.timeSinceStartup < s_Next) return;
+        s_Next = EditorApplication.timeSinceStartup + 0.2;
+        string cmdFile = IoDir + "/cmd.txt";
+        if (!File.Exists(cmdFile)) return;
+        string result;
+        try
+        {
+            string cmd = File.ReadAllText(cmdFile).Trim();
+            File.Delete(cmdFile);
+            result = "OK " + cmd + "\n" + Execute(cmd);
+        }
+        catch (Exception e)
+        {
+            result = "ERR\n" + (e is TargetInvocationException t && t.InnerException != null ? t.InnerException : e);
+        }
+        File.WriteAllText(IoDir + "/result.txt", result);
+    }
+
+    private static string Execute(string cmd)
+    {
+        string[] p = cmd.Split(new[] { ' ' }, 2);
+        string arg = p.Length > 1 ? p[1].Trim() : "";
+        switch (p[0])
+        {
+            case "ping": return "playing=" + EditorApplication.isPlaying + " compiling=" + EditorApplication.isCompiling;
+            case "refresh": AssetDatabase.Refresh(); return "";
+            case "openscene":
+                UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/Start.unity");
+                return "";
+            case "play": EditorApplication.isPlaying = true; return "";
+            case "stop": EditorApplication.isPlaying = false; return "";
+            case "gameview": { string[] a = arg.Split(' '); return SetGameView(int.Parse(a[0]), int.Parse(a[1])); }
+            case "offline": FindType("GameFramework.Logic.GameMainController").GetMethod("SelectOfflineLogin").Invoke(null, null); return "";
+            case "login": return Login();
+            case "state": return State();
+            case "gm": return Gm(arg);
+            case "shot": ScreenCapture.CaptureScreenshot(arg); return arg;
+            case "dump": { string[] a = arg.Split(new[] { ' ' }, 2); return Dump(a[0], a.Length > 1 ? a[1] : null); }
+            case "find": return Find(arg);
+            case "click": { string[] a = arg.Split(' '); return Click(new Vector2(float.Parse(a[0]), float.Parse(a[1]))); }
+            case "clickpath": return ClickPath(arg);
+            case "dblclick":
+            {
+                string[] a = arg.Split(' ');
+                Vector2 pos = new Vector2(float.Parse(a[0]), float.Parse(a[1]));
+                string first = Click(pos);
+                s_Pending.Add(() => { });
+                s_Pending.Add(() => Click(pos));
+                return first;
+            }
+            case "drag": { string[] a = arg.Split(' '); return Drag(new Vector2(float.Parse(a[0]), float.Parse(a[1])), new Vector2(float.Parse(a[2]), float.Parse(a[3]))); }
+            case "timescale": Time.timeScale = float.Parse(arg); return "";
+            default: return "unknown command";
+        }
+    }
+
+    private static Type FindType(string name)
+    {
+        foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type t = asm.GetType(name);
+            if (t != null) return t;
+        }
+        foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type[] types;
+            try { types = asm.GetTypes(); } catch (ReflectionTypeLoadException e) { types = e.Types; }
+            foreach (Type t in types) if (t != null && t.Name == name) return t;
+        }
+        throw new Exception("type not found: " + name);
+    }
+
+    private const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
+
+    private static object Inst(string typeName)
+    {
+        Type t = FindType(typeName);
+        PropertyInfo pi = t.GetProperty("Inst", All);
+        if (pi != null) return pi.GetValue(null);
+        FieldInfo fi = t.GetField("Inst", All);
+        return fi?.GetValue(null);
+    }
+
+    private static object UiId(string name)
+    {
+        Type t = FindType("UIID");
+        FieldInfo f = t.GetField(name, All);
+        return f.GetValue(null);
+    }
+
+    private static string Login()
+    {
+        object ui = Inst("GameUISystem");
+        MethodInfo remove = ui.GetType().GetMethods(All).First(m => m.Name == "RemoveUIImmediate" && m.GetParameters().Length == 1);
+        try { remove.Invoke(ui, new[] { UiId("UI_Announcement") }); } catch (Exception e) { Debug.LogWarning("[Ticket9Bridge] remove announcement: " + e.Message); }
+        object login = Inst("LoginManager");
+        login.GetType().GetMethod("LoginOffline", All).Invoke(login, new object[] { false });
+        return "";
+    }
+
+    private static string Gm(string text)
+    {
+        object ui = Inst("GameUISystem");
+        MethodInfo tryGet = ui.GetType().GetMethods(All).First(m => m.Name == "TryGetUI" && !m.IsGenericMethod && m.GetParameters().Length == 1);
+        object baseUi = tryGet.Invoke(ui, new[] { UiId("UI_Test") });
+        if (baseUi == null) return "UI_Test not open";
+        object logic = baseUi.GetType().GetField("UILogicInst", All).GetValue(baseUi);
+        MethodInfo submit = logic.GetType().GetMethod("OnSubmit", All);
+        submit.Invoke(logic, new object[] { text, (Action)(() => { }) });
+        return "submitted";
+    }
+
+    private static string State()
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.AppendLine("playing=" + EditorApplication.isPlaying + " screen=" + Screen.width + "x" + Screen.height);
+        if (!EditorApplication.isPlaying) return sb.ToString();
+        try
+        {
+            object sc = Inst("SceneController");
+            object scene = sc?.GetType().GetProperty("SceneLogic", All)?.GetValue(sc);
+            sb.AppendLine("scene=" + scene?.GetType().Name + " state=" + scene?.GetType().GetProperty("SceneLogicState", All)?.GetValue(scene));
+            Type gmc = FindType("GameFramework.Logic.GameMainController");
+            sb.AppendLine("offline=" + gmc.GetProperty("OfflineLogin").GetValue(null));
+        }
+        catch (Exception e) { sb.AppendLine("scene? " + e.Message); }
+        foreach (Canvas c in UnityEngine.Object.FindObjectsOfType<Canvas>())
+        {
+            if (!c.isActiveAndEnabled) continue;
+            sb.AppendLine("canvas " + PathOf(c.transform) + " order=" + c.sortingOrder + " layer=" + c.sortingLayerName);
+        }
+        return sb.ToString();
+    }
+
+    private static string PathOf(Transform t)
+    {
+        StringBuilder sb = new StringBuilder(t.name);
+        while (t.parent != null) { t = t.parent; sb.Insert(0, t.name + "/"); }
+        return sb.ToString();
+    }
+
+    private static Transform FindByPath(string path)
+    {
+        // 支持完整路径，或以名字结尾的后缀匹配（取第一个激活的）
+        Transform best = null;
+        foreach (Transform t in Resources.FindObjectsOfTypeAll<Transform>())
+        {
+            if (!t.gameObject.scene.IsValid()) continue;
+            string full = PathOf(t);
+            if (full == path) return t;
+            if (full.EndsWith("/" + path) || t.name == path)
+            {
+                if (best == null || (!best.gameObject.activeInHierarchy && t.gameObject.activeInHierarchy)) best = t;
+            }
+        }
+        return best;
+    }
+
+    private static string Find(string name)
+    {
+        StringBuilder sb = new StringBuilder();
+        foreach (Transform t in Resources.FindObjectsOfTypeAll<Transform>())
+        {
+            if (!t.gameObject.scene.IsValid() || t.name.IndexOf(name, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            sb.AppendLine((t.gameObject.activeInHierarchy ? "+ " : "- ") + PathOf(t) + ScreenRectText(t));
+        }
+        return sb.ToString();
+    }
+
+    private static string ScreenRectText(Transform t)
+    {
+        RectTransform rt = t as RectTransform;
+        if (rt == null) return "";
+        Canvas canvas = rt.GetComponentInParent<Canvas>();
+        Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.rootCanvas.worldCamera : null;
+        Vector3[] c = new Vector3[4];
+        rt.GetWorldCorners(c);
+        Vector2 min = RectTransformUtility.WorldToScreenPoint(cam, c[0]);
+        Vector2 max = RectTransformUtility.WorldToScreenPoint(cam, c[2]);
+        return string.Format(" scr=[{0:0},{1:0},{2:0},{3:0}]", min.x, min.y, max.x, max.y);
+    }
+
+    private static string Dump(string file, string rootPath)
+    {
+        StringBuilder sb = new StringBuilder();
+        List<Transform> roots = new List<Transform>();
+        if (!string.IsNullOrEmpty(rootPath))
+        {
+            Transform r = FindByPath(rootPath);
+            if (r == null) return "root not found";
+            roots.Add(r);
+        }
+        else
+        {
+            foreach (Canvas c in UnityEngine.Object.FindObjectsOfType<Canvas>())
+                if (c.isRootCanvas && c.isActiveAndEnabled) roots.Add(c.transform);
+        }
+        foreach (Transform r in roots) DumpNode(r, 0, sb);
+        File.WriteAllText(file, sb.ToString());
+        return file + " lines=" + sb.ToString().Count(ch => ch == '\n');
+    }
+
+    private static void DumpNode(Transform t, int depth, StringBuilder sb)
+    {
+        sb.Append(' ', depth * 2).Append(t.gameObject.activeSelf ? "+ " : "- ").Append(t.name);
+        RectTransform rt = t as RectTransform;
+        if (rt != null)
+        {
+            sb.AppendFormat(" pos=({0:0.#},{1:0.#}) size=({2:0.#},{3:0.#}) aMin=({4:0.##},{5:0.##}) aMax=({6:0.##},{7:0.##}) piv=({8:0.##},{9:0.##})",
+                rt.anchoredPosition.x, rt.anchoredPosition.y, rt.rect.width, rt.rect.height,
+                rt.anchorMin.x, rt.anchorMin.y, rt.anchorMax.x, rt.anchorMax.y, rt.pivot.x, rt.pivot.y);
+            if (t.localScale != Vector3.one) sb.AppendFormat(" scale=({0:0.###},{1:0.###})", t.localScale.x, t.localScale.y);
+            if (t.gameObject.activeInHierarchy) sb.Append(ScreenRectText(t));
+        }
+        foreach (Component c in t.GetComponents<Component>())
+        {
+            if (c == null || c is Transform || c is CanvasRenderer) continue;
+            if (c is Image img)
+                sb.AppendFormat(" [Image{0} sprite={1} color={2} type={3}{4}]", img.enabled ? "" : "(off)", img.sprite != null ? img.sprite.name : "null", ColorUtility.ToHtmlStringRGBA(img.color), img.type, img.type == Image.Type.Filled ? " fill=" + img.fillAmount.ToString("0.##") : "");
+            else if (c is RawImage raw)
+                sb.AppendFormat(" [RawImage{0} tex={1}]", raw.enabled ? "" : "(off)", raw.texture != null ? raw.texture.name : "null");
+            else if (c is Text txt)
+                sb.AppendFormat(" [Text{0} \"{1}\" size={2} color={3}]", txt.enabled ? "" : "(off)", txt.text.Replace("\n", "\\n"), txt.fontSize, ColorUtility.ToHtmlStringRGBA(txt.color));
+            else if (c.GetType().Name.Contains("TextMeshPro") || c.GetType().BaseType != null && c.GetType().BaseType.Name.Contains("TextMeshPro"))
+            {
+                PropertyInfo tp = c.GetType().GetProperty("text");
+                PropertyInfo fs = c.GetType().GetProperty("fontSize");
+                PropertyInfo col = c.GetType().GetProperty("color");
+                sb.AppendFormat(" [{0} \"{1}\" size={2} color={3}]", c.GetType().Name, (tp?.GetValue(c) as string ?? "").Replace("\n", "\\n"), fs?.GetValue(c), col != null ? ColorUtility.ToHtmlStringRGBA((Color)col.GetValue(c)) : "");
+            }
+            else if (c is CanvasGroup cg) sb.AppendFormat(" [CanvasGroup a={0:0.##}]", cg.alpha);
+            else if (c is Canvas cv) sb.AppendFormat(" [Canvas order={0} override={1}]", cv.sortingOrder, cv.overrideSorting);
+            else if (c is Behaviour b) sb.AppendFormat(" [{0}{1}]", c.GetType().Name, b.enabled ? "" : "(off)");
+            else sb.AppendFormat(" [{0}]", c.GetType().Name);
+        }
+        sb.AppendLine();
+        for (int i = 0; i < t.childCount; i++) DumpNode(t.GetChild(i), depth + 1, sb);
+    }
+
+    private static List<RaycastResult> Raycast(Vector2 pos, out PointerEventData ped)
+    {
+        ped = new PointerEventData(EventSystem.current) { position = pos, pressPosition = pos, button = PointerEventData.InputButton.Left, pointerId = -1 };
+        List<RaycastResult> hits = new List<RaycastResult>();
+        EventSystem.current.RaycastAll(ped, hits);
+        if (hits.Count > 0)
+        {
+            ped.pointerCurrentRaycast = hits[0];
+            ped.pointerPressRaycast = hits[0];
+        }
+        return hits;
+    }
+
+    private static string Click(Vector2 pos)
+    {
+        if (EventSystem.current == null) return "no EventSystem";
+        List<RaycastResult> hits = Raycast(pos, out PointerEventData ped);
+        if (hits.Count == 0) return "no hit";
+        GameObject go = hits[0].gameObject;
+        GameObject down = ExecuteEvents.ExecuteHierarchy(go, ped, ExecuteEvents.pointerDownHandler);
+        GameObject clickHandler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(go);
+        ped.pointerPress = down != null ? down : clickHandler;
+        ped.rawPointerPress = go;
+        ped.eligibleForClick = true;
+        s_Pending.Add(() =>
+        {
+            ExecuteEvents.ExecuteHierarchy(go, ped, ExecuteEvents.pointerUpHandler);
+            if (clickHandler != null) ExecuteEvents.Execute(clickHandler, ped, ExecuteEvents.pointerClickHandler);
+        });
+        return "hit=" + PathOf(go.transform) + " down=" + (down != null ? down.name : "null") + " click=" + (clickHandler != null ? clickHandler.name : "null")
+            + "\nall=" + string.Join(" | ", hits.Take(5).Select(h => h.gameObject.name));
+    }
+
+    private static string ClickPath(string path)
+    {
+        Transform t = FindByPath(path);
+        if (t == null) return "not found";
+        RectTransform rt = t as RectTransform;
+        Canvas canvas = t.GetComponentInParent<Canvas>();
+        Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.rootCanvas.worldCamera : null;
+        Vector3 world = rt != null ? rt.TransformPoint(rt.rect.center) : t.position;
+        Vector2 screen = RectTransformUtility.WorldToScreenPoint(cam, world);
+        return "at " + screen + " " + Click(screen);
+    }
+
+    private static string Drag(Vector2 from, Vector2 to)
+    {
+        if (EventSystem.current == null) return "no EventSystem";
+        List<RaycastResult> hits = Raycast(from, out PointerEventData ped);
+        if (hits.Count == 0) return "no hit";
+        GameObject go = hits[0].gameObject;
+        GameObject down = ExecuteEvents.ExecuteHierarchy(go, ped, ExecuteEvents.pointerDownHandler);
+        GameObject dragHandler = ExecuteEvents.GetEventHandler<IDragHandler>(go);
+        ped.pointerPress = down;
+        ped.rawPointerPress = go;
+        ped.pointerDrag = dragHandler;
+        if (dragHandler == null) return "no drag handler on " + PathOf(go.transform);
+        const int steps = 12;
+        s_Pending.Add(() =>
+        {
+            ped.dragging = true;
+            ExecuteEvents.Execute(dragHandler, ped, ExecuteEvents.initializePotentialDrag);
+            ExecuteEvents.Execute(dragHandler, ped, ExecuteEvents.beginDragHandler);
+        });
+        for (int i = 1; i <= steps; i++)
+        {
+            float k = i / (float)steps;
+            s_Pending.Add(() =>
+            {
+                Vector2 pos = Vector2.Lerp(from, to, k);
+                ped.delta = pos - ped.position;
+                ped.position = pos;
+                List<RaycastResult> h = new List<RaycastResult>();
+                EventSystem.current.RaycastAll(ped, h);
+                GameObject over = h.Count > 0 ? h[0].gameObject : null;
+                if (h.Count > 0) ped.pointerCurrentRaycast = h[0];
+                if (over != ped.pointerEnter)
+                {
+                    if (ped.pointerEnter != null) ExecuteEvents.ExecuteHierarchy(ped.pointerEnter, ped, ExecuteEvents.pointerExitHandler);
+                    if (over != null) ExecuteEvents.ExecuteHierarchy(over, ped, ExecuteEvents.pointerEnterHandler);
+                    ped.pointerEnter = over;
+                }
+                ExecuteEvents.Execute(dragHandler, ped, ExecuteEvents.dragHandler);
+            });
+        }
+        for (int i = 0; i < 10; i++) s_Pending.Add(() => { });
+        s_Pending.Add(() =>
+        {
+            ExecuteEvents.ExecuteHierarchy(go, ped, ExecuteEvents.pointerUpHandler);
+            if (ped.pointerEnter != null) ExecuteEvents.ExecuteHierarchy(ped.pointerEnter, ped, ExecuteEvents.dropHandler);
+            ExecuteEvents.Execute(dragHandler, ped, ExecuteEvents.endDragHandler);
+            ped.dragging = false;
+        });
+        return "drag from " + PathOf(go.transform) + " handler=" + dragHandler.name;
+    }
+
+    private static string SetGameView(int w, int h)
+    {
+        Assembly asm = typeof(Editor).Assembly;
+        Type sizesType = asm.GetType("UnityEditor.GameViewSizes");
+        Type singleton = typeof(ScriptableSingleton<>).MakeGenericType(sizesType);
+        object sizes = singleton.GetProperty("instance").GetValue(null);
+        object group = sizesType.GetProperty("currentGroup").GetValue(sizes);
+        Type groupType = group.GetType();
+        int total = (int)groupType.GetMethod("GetTotalCount").Invoke(group, null);
+        int index = -1;
+        Type sizeType = asm.GetType("UnityEditor.GameViewSize");
+        for (int i = 0; i < total; i++)
+        {
+            object s = groupType.GetMethod("GetGameViewSize").Invoke(group, new object[] { i });
+            int sw = (int)sizeType.GetProperty("width").GetValue(s);
+            int sh = (int)sizeType.GetProperty("height").GetValue(s);
+            int st = (int)sizeType.GetProperty("sizeType").GetValue(s);
+            if (sw == w && sh == h && st == 1) { index = i; break; }
+        }
+        if (index < 0)
+        {
+            Type enumType = asm.GetType("UnityEditor.GameViewSizeType");
+            object size = Activator.CreateInstance(sizeType, Enum.ToObject(enumType, 1), w, h, "Ticket9 " + w + "x" + h);
+            groupType.GetMethod("AddCustomSize").Invoke(group, new[] { size });
+            index = total;
+        }
+        Type gvType = asm.GetType("UnityEditor.GameView");
+        EditorWindow gv = EditorWindow.GetWindow(gvType);
+        gvType.GetProperty("selectedSizeIndex", All).SetValue(gv, index);
+        gv.Repaint();
+        return "index=" + index;
+    }
+}

@@ -937,6 +937,8 @@ namespace Fantasy
             ClaimReward = default;
             Gm?.Dispose();
             Gm = default;
+            DeliverOrder?.Dispose();
+            DeliverOrder = default;
             ObjectPool<CSMergeOperation>.Return(this);
         }
 
@@ -950,7 +952,7 @@ namespace Fantasy
         public long LogicalTime { get; set; }
 
         /// <summary>
-        /// 决定读取下面哪个参数；Undo、ExpandBag 没有参数
+        /// 决定读取下面哪个参数；Undo、ExpandBag、ClaimDayReward 没有参数
         /// </summary>
         [ProtoMember(3)]
         public MergeCommandKind Kind { get; set; }
@@ -984,6 +986,12 @@ namespace Fantasy
         /// </summary>
         [ProtoMember(8)]
         public CSMergeGm Gm { get; set; }
+
+        /// <summary>
+        /// DeliverOrder
+        /// </summary>
+        [ProtoMember(9)]
+        public CSMergeDeliverOrder DeliverOrder { get; set; }
     }
 
     [ProtoContract]
@@ -1106,6 +1114,36 @@ namespace Fantasy
         /// </summary>
         [ProtoMember(1)]
         public int PieceId { get; set; }
+    }
+
+    [ProtoContract]
+    public sealed partial class CSMergeDeliverOrder : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeDeliverOrder Create()
+        {
+            var message = ObjectPool<CSMergeDeliverOrder>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            OrderId = default;
+            ObjectPool<CSMergeDeliverOrder>.Return(this);
+        }
+
+        /// <summary>
+        /// 订单表的订单 ID
+        /// </summary>
+        [ProtoMember(1)]
+        public int OrderId { get; set; }
     }
 
     [ProtoContract]

@@ -50,7 +50,15 @@ namespace DGame.SharedGameplay
         /// <summary>背包里没有这个位置的棋子。</summary>
         NotInBag,
         /// <summary>背包已经扩到上限。</summary>
-        BagMaxed
+        BagMaxed,
+        /// <summary>当天的订单序列里没有这个订单。</summary>
+        OrderNotFound,
+        /// <summary>这个订单已经交付过。</summary>
+        OrderCompleted,
+        /// <summary>棋盘上可交付的格子加背包凑不齐订单需求。</summary>
+        NotEnoughPieces,
+        /// <summary>日奖励还不能领取：当天订单没有全部完成，或已是最后一个配置日。</summary>
+        DayRewardNotReady
     }
 
     /// <summary>取值与协议的 MergeCommandKind 相同。</summary>
@@ -70,7 +78,9 @@ namespace DGame.SharedGameplay
         ExpandBag = 12,
         ClaimReward = 13,
         GmPutPiece = 14,
-        GmStoreReward = 15
+        GmStoreReward = 15,
+        DeliverOrder = 16,
+        ClaimDayReward = 17
     }
 
     /// <summary>指令带哪一组参数。同步协议里每种形状对应一个参数消息，各宿主按形状编解码。</summary>
@@ -89,7 +99,9 @@ namespace DGame.SharedGameplay
         /// <summary>A 是格子，B 是棋子 ID，C 是气泡秒数。</summary>
         GmPutPiece,
         /// <summary>A 是棋子 ID。</summary>
-        GmStoreReward
+        GmStoreReward,
+        /// <summary>A 是订单 ID。</summary>
+        DeliverOrder
     }
 
     /// <summary>
@@ -123,6 +135,7 @@ namespace DGame.SharedGameplay
             {
                 case MergeCommandType.Undo:
                 case MergeCommandType.ExpandBag:
+                case MergeCommandType.ClaimDayReward:
                     return MergeCommandShape.None;
                 case MergeCommandType.TapEmitter:
                 case MergeCommandType.SkipCharge:
@@ -143,6 +156,8 @@ namespace DGame.SharedGameplay
                     return MergeCommandShape.GmPutPiece;
                 case MergeCommandType.GmStoreReward:
                     return MergeCommandShape.GmStoreReward;
+                case MergeCommandType.DeliverOrder:
+                    return MergeCommandShape.DeliverOrder;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown command kind.");
             }
@@ -217,6 +232,14 @@ namespace DGame.SharedGameplay
         /// <summary>GM：往临时奖励仓放一个棋子。</summary>
         public static MergeCommand GmStoreReward(int pieceId) => new MergeCommand(MergeCommandType.GmStoreReward, pieceId, 0);
 
+        /// <summary>
+        /// 交付当天的一个订单：需求按棋盘上可交付的格子加背包合计，先扣棋盘（按 X、再按 Y），不足再按背包位置升序扣。
+        /// </summary>
+        public static MergeCommand DeliverOrder(int orderId) => new MergeCommand(MergeCommandType.DeliverOrder, orderId, 0);
+
+        /// <summary>领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。</summary>
+        public static MergeCommand ClaimDayReward() => new MergeCommand(MergeCommandType.ClaimDayReward, 0, 0);
+
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
         public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C;
@@ -259,7 +282,15 @@ namespace DGame.SharedGameplay
         /// <summary>背包第 Value 个棋子 Piece 取到 Target。</summary>
         PieceTaken = 17,
         /// <summary>背包扩到 Value 格。</summary>
-        BagExpanded = 18
+        BagExpanded = 18,
+        /// <summary>交付订单 Target 扣掉一个棋子 Piece：Source 是棋盘格；取自背包时 Source 为 -1，Value 是它在指令执行前的背包位置。</summary>
+        PieceDelivered = 19,
+        /// <summary>订单 Target 完成，Value 是它在当天订单序列里的位置；奖励事件紧随其后。</summary>
+        OrderDelivered = 20,
+        /// <summary>第 Value 个经营日的订单全部完成，日奖励可以领取。</summary>
+        DayRewardReady = 21,
+        /// <summary>领取了第 Source 个经营日的日奖励，经营日变为 Value；日奖励和遮罩解开的事件紧随其后，新订单取日奖励表。</summary>
+        DayAdvanced = 22
     }
 
     /// <summary>已提交的事实。字段含义见 <see cref="MergeEventKind"/>，不用的字段为 -1（格子）或 0。</summary>

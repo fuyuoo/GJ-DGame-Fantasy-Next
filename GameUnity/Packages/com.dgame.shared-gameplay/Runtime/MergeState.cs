@@ -49,7 +49,11 @@ namespace DGame.SharedGameplay
         public int UndoCell { get; set; }
         /// <summary>那次处置得到的金币，撤销时扣回；删除为 0。</summary>
         public int UndoGold { get; set; }
+        /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
+        public bool[] OrderDone { get; set; } = Array.Empty<bool>();
+        public bool DayRewardReady { get; set; }
 
+        IReadOnlyList<bool> IMergeQuery.OrderDone => OrderDone;
         IReadOnlyList<int> IMergeQuery.Backpack => Backpack;
         IReadOnlyList<int> IMergeQuery.Cells => Pieces;
         IReadOnlyList<CellState> IMergeQuery.States => States;
@@ -122,7 +126,9 @@ namespace DGame.SharedGameplay
                 BackpackCapacity = BackpackCapacity,
                 UndoPiece = UndoPiece,
                 UndoCell = UndoCell,
-                UndoGold = UndoGold
+                UndoGold = UndoGold,
+                OrderDone = (bool[])OrderDone.Clone(),
+                DayRewardReady = DayRewardReady
             };
             copy.Backpack.AddRange(Backpack);
             Array.Copy(Pieces, copy.Pieces, Pieces.Length);
@@ -184,6 +190,10 @@ namespace DGame.SharedGameplay
                 writer.Write(UndoPiece);
                 writer.Write(UndoCell);
                 writer.Write(UndoGold);
+                writer.Write(OrderDone.Length);
+                foreach (bool done in OrderDone)
+                    writer.Write(done);
+                writer.Write(DayRewardReady);
             }
 
             return buffer.ToArray();
@@ -251,6 +261,10 @@ namespace DGame.SharedGameplay
             state.UndoPiece = reader.ReadInt32();
             state.UndoCell = reader.ReadInt32();
             state.UndoGold = reader.ReadInt32();
+            state.OrderDone = new bool[Count(1)];
+            for (int i = 0; i < state.OrderDone.Length; i++)
+                state.OrderDone[i] = reader.ReadBoolean();
+            state.DayRewardReady = reader.ReadBoolean();
             if (Left() != 0)
                 throw new ArgumentException("The saved state has trailing bytes.", nameof(saved));
             return state;

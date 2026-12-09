@@ -1352,6 +1352,46 @@
     ]
   },
   {
+    "ID": 51100103,
+    "ArgNum": 0,
+    "Content": [
+      "4级珠宝盒",
+      "Lv. 4 Jewelry Box"
+    ]
+  },
+  {
+    "ID": 51100104,
+    "ArgNum": 0,
+    "Content": [
+      "5级珠宝盒",
+      "Lv. 5 Jewelry Box"
+    ]
+  },
+  {
+    "ID": 51100105,
+    "ArgNum": 0,
+    "Content": [
+      "6级珠宝盒",
+      "Lv. 6 Jewelry Box"
+    ]
+  },
+  {
+    "ID": 51100106,
+    "ArgNum": 0,
+    "Content": [
+      "7级珠宝盒",
+      "Lv. 7 Jewelry Box"
+    ]
+  },
+  {
+    "ID": 51100107,
+    "ArgNum": 0,
+    "Content": [
+      "8级珠宝盒",
+      "Lv. 8 Jewelry Box"
+    ]
+  },
+  {
     "ID": 51100110,
     "ArgNum": 0,
     "Content": [
@@ -2456,6 +2496,46 @@
     ]
   },
   {
+    "ID": 51200103,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200104,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200105,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200106,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200107,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
     "ID": 51200110,
     "ArgNum": 0,
     "Content": [
@@ -3149,6 +3229,14 @@
     "Content": [
       "清空失败",
       "Clear failed"
+    ]
+  },
+  {
+    "ID": 51000042,
+    "ArgNum": 0,
+    "Content": [
+      "今日订单已完成 领取日奖励",
+      "Today's orders are done. Claim the day reward"
     ]
   }
 ]

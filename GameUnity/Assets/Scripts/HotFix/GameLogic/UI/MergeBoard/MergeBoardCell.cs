@@ -21,6 +21,7 @@ namespace GameLogic
         private GameObject m_goCharge;
         private Image m_imgChargeMask;
         private CanvasGroup m_canvasGroup;
+        private Image m_imgOrderBadge;
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
         public RectTransform Item { get; private set; }
@@ -48,6 +49,14 @@ namespace GameLogic
             m_goRewardMask = FindChild("Mask/BonusMask").gameObject;
             m_imgReward = FindChildComponent<Image>("Mask/BonusMask/BonusImg");
             m_textRewardCount = FindChildComponent<Text>("Mask/BonusMask/BonusTxt");
+            m_imgOrderBadge = FindChildComponent<Image>("Background/bgImage");
+        }
+
+        /// <summary>来源 SlotViewMono.ApplyOrderBadge：订单需要的棋子所在的格子垫一块底板，空为不显示。</summary>
+        public void ShowOrderBadge(Sprite badge)
+        {
+            m_imgOrderBadge.gameObject.SetActive(badge != null);
+            m_imgOrderBadge.sprite = badge;
         }
 
         /// <param name="icon">棋子图标，空为没有棋子。</param>

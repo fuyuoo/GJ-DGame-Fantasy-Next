@@ -211,6 +211,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             MergeCommandShape.GmPutPiece when operation.Gm != null =>
                 MergeCommand.Create(kind, operation.Gm.Cell, operation.Gm.PieceId, operation.Gm.BubbleSeconds),
             MergeCommandShape.GmStoreReward when operation.Gm != null => MergeCommand.Create(kind, operation.Gm.PieceId),
+            MergeCommandShape.DeliverOrder when operation.DeliverOrder != null =>
+                MergeCommand.Create(kind, operation.DeliverOrder.OrderId),
             _ => null
         };
     }

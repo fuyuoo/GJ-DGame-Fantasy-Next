@@ -485,11 +485,11 @@ internal static class ProductionCases
                 resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
                 afterMergeDrops: [], emitter: null);
         MergePiece Emitter(int id, int chain, int uses, int layers, int depleted = 0, int subType = MergeGame.ManualEmitter,
-            params PieceBagEntry[] bag) =>
+            params PieceCount[] bag) =>
             new(id: id, kind: PieceKind.Emitter, subType: subType, level: 1, chainId: chain, mergeResultId: 0,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
                 afterMergeDrops: [],
-                emitter: new MergeEmitterRule(dropBag: bag.Length == 0 ? [new PieceBagEntry(1, 1)] : bag,
+                emitter: new MergeEmitterRule(dropBag: bag.Length == 0 ? [new PieceCount(1, 1)] : bag,
                     usesPerLayer: uses, layers: layers, chargeSeconds: 60, skipChargeFactor: 7,
                     depletedPieceId: depleted));
         return MergeRules.FromTables(
@@ -503,9 +503,9 @@ internal static class ProductionCases
                 Resource(9, 4, RewardType.Gold, 3), Resource(11, 5, RewardType.Stamina, 5),
                 Resource(12, 6, RewardType.Diamond, 2),
                 Emitter(20, 8, 3, 2),
-                Emitter(21, 9, 10, 1, bag: [new PieceBagEntry(1, 2), new PieceBagEntry(5, 1)]),
+                Emitter(21, 9, 10, 1, bag: [new PieceCount(1, 2), new PieceCount(5, 1)]),
                 Emitter(22, 10, 2, 1, depleted: 5), Emitter(23, 11, 3, 1, subType: 2), Emitter(24, 12, 10, 1)
             ],
-            CellStates(), initial, []);
+            CellStates(), initial, [], Orders(), Days());
     }
 }

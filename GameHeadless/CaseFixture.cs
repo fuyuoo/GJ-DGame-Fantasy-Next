@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using DGame.SharedGameplay;
 
 /// <summary>
@@ -33,6 +34,11 @@ internal static class CaseFixture
                 rewards?.GetValueOrDefault(index) ?? []);
         }).ToArray();
 
+    /// <summary>不关心订单的用例共用的最小订单表和日奖励表：第 1 天只有一单，要 1 个棋子 1。</summary>
+    public static MergeOrder[] Orders() => [new(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])];
+
+    public static MergeDay[] Days() => [new(1, [], [1])];
+
     public static string Restored(MergeRules rules, byte[] saved)
     {
         try
@@ -45,6 +51,46 @@ internal static class CaseFixture
             return "rejected";
         }
     }
+
+    /// <summary>
+    /// 存档的副本，其中一个字段改成 <paramref name="value"/>，用来摆出坏存档或指令到不了的局面。
+    /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单完成情况用 <paramref name="index"/> 选第几个。
+    /// 存档布局（<c>MergeState.Write</c>）只在这里出现。开头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4 + 金币 4。
+    /// 末尾往回：可领取 1、各单是否完成各 1、订单数 4、扣回金币 4、撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。
+    /// </summary>
+    public static byte[] Changed(byte[] saved, IMergeQuery state, SavedField field, int value, int index = 0)
+    {
+        int ready = saved.Length - 1;
+        int orderCount = ready - state.OrderDone.Count - 4;
+        int undoPiece = orderCount - 12;
+        int backpack = undoPiece - 4 * state.Backpack.Count;
+        int at = field switch
+        {
+            SavedField.Day => 20,
+            SavedField.Gold => 28,
+            SavedField.BackpackCapacity => backpack - 8,
+            SavedField.BackpackPiece => backpack + 4 * index,
+            SavedField.UndoPiece => undoPiece,
+            SavedField.UndoCell => undoPiece + 4,
+            SavedField.UndoGold => undoPiece + 8,
+            SavedField.OrderCount => orderCount,
+            SavedField.OrderDone => orderCount + 4 + index,
+            SavedField.DayRewardReady => ready,
+            _ => throw new ArgumentOutOfRangeException(nameof(field))
+        };
+        var bytes = (byte[])saved.Clone();
+        if (field is SavedField.OrderDone or SavedField.DayRewardReady)
+            bytes[at] = (byte)value;
+        else
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at), value);
+        return bytes;
+    }
+}
+
+/// <summary>固定用例会改的存档字段。完成情况和可领取标记是 1 字节的真假值（传 0 或 1），其余是整数。</summary>
+internal enum SavedField
+{
+    Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, DayRewardReady
 }
 
 /// <summary>一局固定用例：按顺序提交指令并把每一步记成一行。状态打印哪些字段由各用例文件决定。</summary>
@@ -62,6 +108,12 @@ internal abstract class CaseScript(MergeRules rules)
     public void Note(string line) => _lines.Add(line);
 
     public void Price() => _lines.Add($"price {MergeGame.BackpackExpandPrice(rules, Game.State)}");
+
+    public void Progress(int orderId)
+    {
+        var progress = MergeGame.OrderProgress(rules, Game.State, orderId);
+        _lines.Add($"progress #{orderId} owned[{string.Join(",", progress.Owned)}] {(progress.Deliverable ? "deliverable" : "short")}");
+    }
 
     public void Project(long time) => _lines.Add($"project {time} {State(Game.Project(time), false)}");
 
@@ -86,13 +138,9 @@ internal abstract class CaseScript(MergeRules rules)
         }
     }
 
-    /// <summary>存档改几个字节后再读回来，用来摆出指令到不了的局面。</summary>
-    public void Reload(Action<byte[]> change)
-    {
-        var saved = Game.SaveState();
-        change(saved);
-        Game = MergeGame.Restore(rules, saved);
-    }
+    /// <summary>存档改一个字段后再读回来，用来摆出指令到不了的局面。</summary>
+    public void Reload(SavedField field, int value) =>
+        Game = MergeGame.Restore(rules, CaseFixture.Changed(Game.SaveState(), Game.State, field, value));
 
     public FixedCase Case(string name, params string[] expected) => new(name, expected, _lines.ToArray());
 

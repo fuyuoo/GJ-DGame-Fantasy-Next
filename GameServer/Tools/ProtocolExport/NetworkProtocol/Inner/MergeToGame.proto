@@ -33,6 +33,7 @@ message InnerMergeOperation
     InnerMergeTakeFromBag TakeFromBag = 6;
     InnerMergeClaimReward ClaimReward = 7;
     InnerMergeGm Gm = 8;
+    InnerMergeDeliverOrder DeliverOrder = 9;
 }
 
 message InnerMergeDrag
@@ -55,6 +56,11 @@ message InnerMergeTakeFromBag
 message InnerMergeClaimReward
 {
     int PieceId = 1;
+}
+
+message InnerMergeDeliverOrder
+{
+    int OrderId = 1;
 }
 
 message InnerMergeGm

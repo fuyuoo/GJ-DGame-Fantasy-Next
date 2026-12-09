@@ -1,4 +1,4 @@
-"""从来源工程导入二合第 1 批配置（spec #4「配置」节），重写 GameConfig/Datas/二合/ 下来自来源工程的数据表。
+"""从来源工程导入二合第 1 批配置（spec #4、#5「配置」节），重写 GameConfig/Datas/二合/ 下来自来源工程的数据表。
 
 用法（仓库根目录）：
     python GameConfig/Tools/import_merge_batch1.py <来源工程>/Assets/GameResource/Tables
@@ -6,19 +6,22 @@
 只写源表，不导表；表、Bean、枚举的登记在 Datas/Defines/ 手工维护。导入后走
 `python .agents/scripts/workflow.py luban preview` → 审批 → `apply`。
 
-重写范围：棋子配置表、棋子文本表、格子状态配置表、初始棋盘配置表、背包扩容配置表，每次运行整表重写。
-不在范围内、导入后手工维护的两张表（本脚本不读也不写，重跑不会动它们）：
+重写范围：棋子配置表、棋子文本表、格子状态配置表、初始棋盘配置表、背包扩容配置表、订单配置表、日奖励配置表，
+每次运行整表重写。
+不在范围内、导入后手工维护的三张表（本脚本不读也不写，重跑不会动它们）：
 - 界面文本表.xlsx：棋盘界面、提示和同步状态的固定文案，文本 ID 51000001 起，直接在表里增改。
 - GameConfig杂项配置表.xlsx：数值来自 spec #4，由策划在表里调整。
+- 资源配置表.xlsx：体力、金币、钻石的图标与顶栏飞行落点，只导客户端。
 
 过滤、映射和修正规则
 - 棋子表（来源 ItemData）
   - 导入：ItemType1=1 普通产品；ItemType1=2 且 ItemType2=1 手动发射器；ItemType1=8 且有链 ID 的
-    1–3 级前置物；ItemType1=4 资源棋子。其余（资源道具 1–4、宝箱、特殊物品、自动与一次性发射器、
-    策略工具）不导入。
-  - 合成结果取 MergeGroup 首项；结果未导入时置空，该棋子暂为链顶（803、1204）。
+    1–3 级前置物；ItemType1=4 资源棋子；珠宝盒 804–808（来源是自动发射器，日奖励会发放）按普通产品
+    导入，可获得、可合成，不带发射器数据、不自动发射（自动发射规则见 #37）。其余（资源道具 1–4、宝箱、
+    特殊物品、其余自动发射器 809–810、一次性发射器、策略工具）不导入。
+  - 合成结果取 MergeGroup 首项；结果未导入时置空，该棋子暂为链顶（808、1204）。
   - 处置方式：SellPrice >0 出售并保留售价，=0 删除，-1 或空 不可处置。
-  - 子类型：发射器 1=手动；资源棋子 1 体力 / 2 金币 / 3 钻石；其余填 0。
+  - 子类型：手动发射器 1；资源棋子 1 体力 / 2 金币 / 3 钻石；其余填 0。
   - 资源收取值只取资源棋子的 ItemValue 数量；气泡释放价取 Cost。
   - 合成后掉落取 AfterMergeDrop，`[0, 权重]` 补成 `0,权重,0`；掉落袋取 DropItemPoint（DropItem 不用）。
   - 掉落袋、每层次数、层数、充能秒数、跳过系数、耗尽物只取发射器行（403 等前置物上的同名数据不导入）。
@@ -31,6 +34,14 @@
   的 ID 1/2/3 映射为体力/金币/钻石，4（经验）不导入，其余 ID 视为棋子；奖励图标取第 2 项在
   ItemResource 中的资源名（只导客户端，奖励遮罩格逐格显示）。
 - 背包扩容表（来源 ItemBackpackExpandConfig）：24 行全部导入，键为扩容后的格数。
+- 订单表（来源 OrderData）：只导入被日奖励表引用的订单，其余（旧版本）不导入。需求 `[棋子, 数量]` 1–2 项原样
+  导入；奖励 `[ID, 数量]` 的 ID 1/2/3 映射为体力/金币/钻石，4（经验）剔除，其余 ID 视为棋子。OrderType、
+  SpineResId 不导入。
+- 日奖励表（来源 DayReward）：全部经营日导入，订单序列保持来源顺序；ServiceTarget（服务目标）不导入。奖励里
+  第 1 批之外的四类棋子过滤掉：宝箱（ItemType1=5）、策略道具（ItemType1=3）、万能（ItemType1=7 且
+  ItemType2=1）、剪刀（ItemType1=7 且 ItemType2=2）；其余映射同订单奖励。
+- 引用校验：日奖励引用的订单必须存在；订单需求、订单奖励和过滤后的日奖励里的棋子必须在棋子表。不满足时
+  列出全部问题并停止，不写任何表、不静默剔除。
 """
 import re
 import struct
@@ -45,6 +56,12 @@ KINDS = {1: "普通产品", 2: "发射器", 8: "前置物", 4: "资源棋子"}
 STATES = {1: "空格", 2: "普通格", 3: "气泡格", 4: "半遮罩格", 5: "经营日遮罩", 6: "普通遮罩", 7: "奖励遮罩"}
 RESOURCES = {1: "体力", 2: "金币", 3: "钻石"}
 DAY_MASK, NORMAL = 5, 2
+MANUAL_EMITTER = (2, 1)
+# 来源是自动发射器的珠宝盒 4–8 级：按普通产品导入。
+PLAIN_JEWELRY_BOXES = range(804, 809)
+# 日奖励里过滤掉的四类：ItemType1 或 (ItemType1, ItemType2)。
+DAY_REWARD_FILTERS = {5: "宝箱", 3: "策略道具", (7, 1): "万能", (7, 2): "剪刀"}
+EXPERIENCE = 4
 
 
 class Reader:
@@ -128,6 +145,17 @@ def read_language(r):
     return r.i32(), r.text()
 
 
+def read_order(r):
+    return {"ID": r.i32(), "OrderType": r.i32(), "SpineResId": r.i32(),
+            "OrderRequirements": [r.ints() for _ in range(r.take("h"))],
+            "OrderRewards": [r.ints() for _ in range(r.take("h"))]}
+
+
+def read_day(r):
+    return {"ID": r.i32(), "DayRewards": [r.ints() for _ in range(r.take("h"))], "ServiceTarget": r.i32(),
+            "OrderList": r.ints()}
+
+
 def write(name, sheet, header, rows):
     book = openpyxl.Workbook()
     page = book.active
@@ -170,8 +198,9 @@ def main(source):
 
     def imported(item):
         kind = item["ItemType1"]
-        return (kind in (1, 4) or (kind == 2 and item["ItemType2"] == 1)
-                or (kind == 8 and item["ItemTypeID"] >= 5 and item["ItemLevel"] <= 3))
+        return (kind in (1, 4) or (kind, item["ItemType2"]) == MANUAL_EMITTER
+                or (kind == 8 and item["ItemTypeID"] >= 5 and item["ItemLevel"] <= 3)
+                or item["ID"] in PLAIN_JEWELRY_BOXES)
 
     pieces = [item for item in items if imported(item)]
     ids = {item["ID"] for item in pieces}
@@ -184,7 +213,7 @@ def main(source):
     piece_rows, text_rows, cut = [], [], []
     for item in pieces:
         piece_id, kind = item["ID"], item["ItemType1"]
-        emitter, resource = kind == 2, kind == 4
+        emitter, resource = (kind, item["ItemType2"]) == MANUAL_EMITTER, kind == 4
         result = item["MergeGroup"][0][1] if item["MergeGroup"] else 0
         if result and result not in ids:
             cut.append(f"{piece_id}→{result}")
@@ -198,7 +227,8 @@ def main(source):
         depleted = item["DropItemLastID"] if emitter else 0
         texts = [TEXT_ID_BASE + item[key] for key in ("ItemTipsTitle", "ItemTipsDescription")]
         piece_rows.append([
-            piece_id, KINDS[kind], item["ItemType2"] if emitter or resource else 0, item["ItemLevel"],
+            piece_id, KINDS[1 if piece_id in PLAIN_JEWELRY_BOXES else kind],
+            item["ItemType2"] if emitter or resource else 0, item["ItemLevel"],
             item["ItemTypeID"], result or None, item["ItemValue"][0][1] if resource else 0, item["Cost"],
             "出售" if price > 0 else "删除" if price == 0 else "不可处置", max(price, 0),
             ";".join(",".join(map(str, drop)) for drop in drops) or None,
@@ -231,13 +261,58 @@ def main(source):
 
     expand_rows = load("ItemBackpackExpandConfig", lambda r: [r.i32(), r.i32()])
 
+    by_id = {item["ID"]: item for item in items}
+    orders = {order["ID"]: order for order in load("OrderData", read_order)}
+    days = load("DayReward", read_day)
+    problems, filtered, experience = [], dict.fromkeys(DAY_REWARD_FILTERS.values(), 0), 0
+
+    def rewards(entries, where):
+        result = []
+        for reward_id, count in entries:
+            if reward_id in RESOURCES:
+                result.append(f"{RESOURCES[reward_id]},0,{count}")
+            elif reward_id in ids:
+                result.append(f"棋子,{reward_id},{count}")
+            else:
+                problems.append(f"{where} 的奖励引用了第 1 批之外的棋子 {reward_id}")
+        return ";".join(result) or None
+
+    order_rows, day_rows, used = [], [], []
+    for day in days:
+        kept = []
+        for reward in day["DayRewards"]:
+            item = by_id.get(reward[0])
+            name = item and (DAY_REWARD_FILTERS.get(item["ItemType1"])
+                             or DAY_REWARD_FILTERS.get((item["ItemType1"], item["ItemType2"])))
+            if name:
+                filtered[name] += 1
+            else:
+                kept.append(reward)
+        for order_id in day["OrderList"]:
+            if order_id in orders:
+                used.append(order_id)
+            else:
+                problems.append(f"日奖励第 {day['ID']} 天引用了不存在的订单 {order_id}")
+        day_rows.append([day["ID"], rewards(kept, f"日奖励第 {day['ID']} 天"), ";".join(map(str, day["OrderList"]))])
+    for order_id in dict.fromkeys(used):
+        order = orders[order_id]
+        for piece_id, _ in order["OrderRequirements"]:
+            if piece_id not in ids:
+                problems.append(f"订单 {order_id} 的需求引用了第 1 批之外的棋子 {piece_id}")
+        granted = [reward for reward in order["OrderRewards"] if reward[0] != EXPERIENCE]
+        experience += len(order["OrderRewards"]) - len(granted)
+        order_rows.append([order_id, ";".join(f"{piece_id},{count}" for piece_id, count in order["OrderRequirements"]),
+                           rewards(granted, f"订单 {order_id}")])
+    if problems:
+        raise SystemExit("订单与日奖励引用校验失败，未写任何表：\n" + "\n".join(problems))
+
     OUT.mkdir(parents=True, exist_ok=True)
     piece = "int#ref=TbMergePieceConfig?"
     counts = {
         "棋子表": write("棋子配置表.xlsx", "棋子配置表", [
             ("Id", "int", None, "棋子 ID"),
             ("Kind", "MergePieceKind", None, "类型"),
-            ("SubType", "int", None, "子类型：发射器 1=手动；资源棋子 1 体力 / 2 金币 / 3 钻石；其余 0"),
+            ("SubType", "int", None, "子类型：手动发射器 1；资源棋子 1 体力 / 2 金币 / 3 钻石；其余 0"),
             ("Level", "int#range=[1,]", None, "等级"),
             ("ChainId", "int#range=[1,]", None, "链 ID"),
             ("MergeResultId", piece, None, "两个本棋子合成的结果，空为链顶"),
@@ -282,11 +357,25 @@ def main(source):
             ("Slots", "int", None, "扩容后的格数"),
             ("DiamondPrice", "int#range=[0,]", None, "扩到该格数的钻石价"),
         ], expand_rows),
+        "订单表": write("订单配置表.xlsx", "订单配置表", [
+            ("Id", "int", None, "订单 ID"),
+            ("Requirements", "(list#sep=;),MergeOrderRequirement", None, "需求：棋子,数量；1–2 项"),
+            ("Rewards", "(list#sep=;),MergeReward", None, "交付奖励：类型,棋子 ID,数量"),
+        ], order_rows),
+        "日奖励表": write("日奖励配置表.xlsx", "日奖励配置表", [
+            ("Day", "int#range=[1,]", None, "经营日，从 1 起连续"),
+            ("Rewards", "(list#sep=;),MergeReward", None, "领取日奖励时发放：类型,棋子 ID,数量"),
+            ("OrderIds", "(list#sep=;),int#ref=TbMergeOrderConfig", None, "当天的订单序列"),
+        ], day_rows),
     }
     print(f"来源棋子 {len(items)} 行，过滤掉 {len(items) - len(pieces)} 行")
     for name, count in counts.items():
         print(f"{name}：{count} 行")
     print("置空的合成结果：" + "、".join(cut))
+    print(f"来源订单 {len(orders)} 行，未被日奖励引用而不导入 {len(orders) - len(order_rows)} 行；"
+          f"剔除经验奖励 {experience} 条")
+    print(f"来源日奖励 {sum(len(day['DayRewards']) for day in days)} 条，过滤："
+          + "、".join(f"{name} {count}" for name, count in filtered.items()))
 
 
 if __name__ == "__main__":

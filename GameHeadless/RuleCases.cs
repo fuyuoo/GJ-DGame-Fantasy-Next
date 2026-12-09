@@ -112,7 +112,9 @@ internal static class RuleCases
             (MergeCommand.ExpandBag(), MergeCommand.Create(MergeCommandType.ExpandBag)),
             (MergeCommand.ClaimReward(5), MergeCommand.Create(MergeCommandType.ClaimReward, 5)),
             (MergeCommand.GmPutPiece(1, 5, 60), MergeCommand.Create(MergeCommandType.GmPutPiece, 1, 5, 60)),
-            (MergeCommand.GmStoreReward(5), MergeCommand.Create(MergeCommandType.GmStoreReward, 5))
+            (MergeCommand.GmStoreReward(5), MergeCommand.Create(MergeCommandType.GmStoreReward, 5)),
+            (MergeCommand.DeliverOrder(101), MergeCommand.Create(MergeCommandType.DeliverOrder, 101)),
+            (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward))
         ];
         string Try(Func<object> create)
         {
@@ -132,8 +134,10 @@ internal static class RuleCases
                 "PopBubble Cell True", "CollectResource Cell True", "Sell Cell True", "Delete Cell True",
                 "Undo None True", "StoreToBag Cell True", "TakeFromBag TakeFromBag True", "ExpandBag None True",
                 "ClaimReward ClaimReward True", "GmPutPiece GmPutPiece True", "GmStoreReward GmStoreReward True",
-                "kinds 15", "unknown kind rejected", "unknown shape rejected", "undo with a cell rejected",
-                "sell with two cells rejected", "drag with a third value rejected"
+                "DeliverOrder DeliverOrder True", "ClaimDayReward None True",
+                "kinds 17", "unknown kind rejected", "unknown shape rejected", "undo with a cell rejected",
+                "sell with two cells rejected", "drag with a third value rejected",
+                "claim day reward with an order rejected", "deliver with two values rejected"
             ],
             [
                 .. pairs.Select(pair => $"{pair.Made.Kind} {MergeCommand.ShapeOf(pair.Made.Kind)} {pair.Made.Equals(pair.Created)}"),
@@ -142,7 +146,9 @@ internal static class RuleCases
                 "unknown shape " + Try(() => MergeCommand.ShapeOf((MergeCommandType)99)),
                 "undo with a cell " + Try(() => MergeCommand.Create(MergeCommandType.Undo, 1)),
                 "sell with two cells " + Try(() => MergeCommand.Create(MergeCommandType.Sell, 1, 2)),
-                "drag with a third value " + Try(() => MergeCommand.Create(MergeCommandType.Drag, 1, 2, 3))
+                "drag with a third value " + Try(() => MergeCommand.Create(MergeCommandType.Drag, 1, 2, 3)),
+                "claim day reward with an order " + Try(() => MergeCommand.Create(MergeCommandType.ClaimDayReward, 101)),
+                "deliver with two values " + Try(() => MergeCommand.Create(MergeCommandType.DeliverOrder, 101, 1))
             ]);
     }
 
@@ -249,7 +255,7 @@ internal static class RuleCases
                 skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: 1,
                 commandTimeToleranceSeconds: 10),
             [Piece(1, 1, 1, 2), Piece(2, 1, 2, 3), Piece(3, 1, 3, 0), Piece(5, 2, 1, 0)],
-            CellStates(), initial, []);
+            CellStates(), initial, [], Orders(), Days());
     }
 
     private static string Step(MergeGame game, MergeOutcome outcome)
@@ -282,6 +288,10 @@ internal static class RuleCases
         MergeEventKind.PieceStored => $"Store {item.Piece} {item.Source}>bag{item.Value}",
         MergeEventKind.PieceTaken => $"Take {item.Piece} bag{item.Value}>{item.Target}",
         MergeEventKind.BagExpanded => $"BagExpand {item.Value}",
+        MergeEventKind.PieceDelivered => $"Deliver {item.Piece} from {(item.Source < 0 ? $"bag{item.Value}" : item.Source.ToString())} to #{item.Target}",
+        MergeEventKind.OrderDelivered => $"Order #{item.Target} done at {item.Value}",
+        MergeEventKind.DayRewardReady => $"DayReady {item.Value}",
+        MergeEventKind.DayAdvanced => $"Day {item.Source}>{item.Value}",
         _ => item.Kind.ToString()
     };
 }

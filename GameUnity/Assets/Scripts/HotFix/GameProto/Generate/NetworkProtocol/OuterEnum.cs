@@ -43,6 +43,8 @@ namespace Fantasy
         /// GM：只有开发环境的服务器接受
         /// </summary>
         GmStoreReward = 15,
+        DeliverOrder = 16,
+        ClaimDayReward = 17,
     }
 
 }

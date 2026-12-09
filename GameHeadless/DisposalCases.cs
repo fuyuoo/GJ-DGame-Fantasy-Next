@@ -10,9 +10,6 @@ using static CaseFixture;
 /// </summary>
 internal static class DisposalCases
 {
-    // 存档头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4，之后是金币。
-    private const int GoldOffset = 28;
-
     public static FixedCase[] Run() => [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip()];
 
     /// <summary>
@@ -64,9 +61,9 @@ internal static class DisposalCases
         script.Do(MergeCommand.Delete(2));
         script.Do(undo);
         script.Do(MergeCommand.Sell(1));
-        script.Reload(bytes => bytes[GoldOffset] = 7);
+        script.Reload(SavedField.Gold, 7);
         script.Do(undo);
-        script.Reload(bytes => bytes[GoldOffset] = 8);
+        script.Reload(SavedField.Gold, 8);
         script.Do(undo);
         return script.Case("dispose-undo",
             "NoUndo [1N 2N 3N 0E 0E 0E] 100/100/100 bag[]/2 undo[]",
@@ -177,6 +174,7 @@ internal static class DisposalCases
         script.Do(MergeCommand.Sell(0));
         var rules = script.Game.Rules;
         var saved = script.Game.SaveState();
+        var savedState = script.Game.State;
         var restored = MergeGame.Restore(rules, saved);
         script.Note($"same digest {restored.ComputeStateDigest(3) == script.Game.ComputeStateDigest(3)}");
         restored.Submit(MergeCommand.Undo(), 4, 1004);
@@ -185,19 +183,13 @@ internal static class DisposalCases
         script.Do(MergeCommand.TakeFromBag(0));
         script.Note($"continues the same {restored.SaveState().SequenceEqual(script.Game.SaveState())}");
 
-        // 存档末尾：已解锁格数 4 + 背包棋子数 4 + 两个棋子 8 + 撤销棋子 4 + 原格 4 + 扣回金币 4。
-        string Restore(int fromEnd, byte value)
-        {
-            var bytes = (byte[])saved.Clone();
-            bytes[^fromEnd] = value;
-            return Restored(rules, bytes);
-        }
-        script.Note("capacity above the limit " + Restore(28, 5));
-        script.Note("capacity below the stored count " + Restore(28, 1));
-        script.Note("unknown piece in bag " + Restore(20, 99));
-        script.Note("unknown undo piece " + Restore(12, 99));
-        script.Note("undo cell out of range " + Restore(8, 4));
-        script.Note("negative undo gold " + Restore(1, 0x80));
+        string Restore(SavedField field, int value) => Restored(rules, Changed(saved, savedState, field, value));
+        script.Note("capacity above the limit " + Restore(SavedField.BackpackCapacity, 5));
+        script.Note("capacity below the stored count " + Restore(SavedField.BackpackCapacity, 1));
+        script.Note("unknown piece in bag " + Restore(SavedField.BackpackPiece, 99));
+        script.Note("unknown undo piece " + Restore(SavedField.UndoPiece, 99));
+        script.Note("undo cell out of range " + Restore(SavedField.UndoCell, 4));
+        script.Note("negative undo gold " + Restore(SavedField.UndoGold, -1));
         script.Note("truncated " + Restored(rules, saved[..^1]));
         return script.Case("disposal-roundtrip",
             "None [1N 0E 3N 1N] 100/100/100 bag[2]/2 undo[] Store 2 1>bag0",
@@ -234,7 +226,7 @@ internal static class DisposalCases
                 resourceValue: kind == PieceKind.Resource ? 3 : 0, bubbleReleasePrice: 0, disposal: disposal,
                 sellPrice: price, afterMergeDrops: [],
                 emitter: kind == PieceKind.Emitter
-                    ? new MergeEmitterRule(dropBag: [new PieceBagEntry(1, 1)], usesPerLayer: 3, layers: 1,
+                    ? new MergeEmitterRule(dropBag: [new PieceCount(1, 1)], usesPerLayer: 3, layers: 1,
                         chargeSeconds: 60, skipChargeFactor: 0, depletedPieceId: 0)
                     : null);
         return MergeRules.FromTables(
@@ -251,6 +243,7 @@ internal static class DisposalCases
                 Piece(9, PieceKind.Resource, (int)RewardType.Gold, 4, 1, 0, PieceDisposal.None),
                 Piece(20, PieceKind.Emitter, MergeGame.ManualEmitter, 5, 1, 0, PieceDisposal.None)
             ],
-            CellStates(), initial, [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)]);
+            CellStates(), initial, [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)],
+            Orders(), Days());
     }
 }
