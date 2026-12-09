@@ -41,8 +41,12 @@ try
         : MergeGame.Restore(rules, Convert.FromBase64String(File.ReadAllText(args[1]).Trim()));
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules) with
     {
-        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run()],
-        ConfigurationCases = ConfigurationCases.Run(LoadTable)
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(), .. OrderCases.Run()],
+        ConfigurationCases = ConfigurationCases.Run(LoadTable),
+        // 脚本试玩总是从按表开局的状态出发；回放时重新执行报告里记录的指令。
+        Playthrough = expected?.Playthrough is { } played
+            ? OrderPlaythrough.Run(rules, played.Seed, played.OpeningTime, played.InitialState, played.Operations)
+            : OrderPlaythrough.Play(rules, openingTime)
     };
 }
 catch (MergeRulesException error)
@@ -154,6 +158,24 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
                  MergeCommand.Delete(empty), MergeCommand.Undo(), MergeCommand.Delete(empty)
              })
         Add(command);
+
+    // 订单与换天：用 GM 指令在腾出的那一格摆出第 1 天每单要的棋子（每单最后一个留在棋盘，其余入包），逐单交付后领取日奖励；
+    // 换天后再交付第 1 天的订单、再领取一次，两条都被拒绝。结束时是第 2 天。
+    var firstDay = rules.Days[MergeGame.FirstDay - 1];
+    foreach (var order in firstDay.OrderIds.Select(id => rules.Orders[id]))
+    {
+        var needed = order.Requirements.SelectMany(need => Enumerable.Repeat(need.PieceId, need.Count)).ToArray();
+        for (int i = 0; i < needed.Length; i++)
+        {
+            Add(MergeCommand.GmPutPiece(empty, needed[i], 0));
+            if (i < needed.Length - 1)
+                Add(MergeCommand.StoreToBag(empty));
+        }
+        Add(MergeCommand.DeliverOrder(order.Id));
+    }
+    Add(MergeCommand.ClaimDayReward());
+    Add(MergeCommand.DeliverOrder(firstDay.OrderIds[0]));
+    Add(MergeCommand.ClaimDayReward());
     return new ReplayInput("merge-once", rules.InitialStateId, time, Convert.ToBase64String(opening.SaveState()),
         operations.ToArray());
 }
@@ -184,15 +206,16 @@ static ReplayReport Run(ReplayInput input, MergeRules rules)
         game.State.Cells.Count(piece => piece == 0));
     var version = new ReplayVersion(game.PlayVersion, MergeGame.RuleVersion, rules.ConfigurationVersion,
         MergeGame.CommandVersion);
-    return new ReplayReport(version, input, initial, steps, metrics, [], []);
+    return new ReplayReport(version, input, initial, steps, metrics, [], [], null!);
 }
 
 static ReplayState Snapshot(MergeGame game, long sequence)
 {
     var state = game.State;
     return new ReplayState(state.Cells.ToArray(), state.States.ToArray(), state.Stamina, state.Gold, state.Diamond,
-        state.Day, state.RewardDepot.ToArray(), state.Backpack.ToArray(), state.BackpackCapacity, state.LogicalTime,
-        Convert.ToBase64String(game.SaveState()), game.ComputeStateDigest(sequence));
+        state.Day, state.OrderDone.ToArray(), state.DayRewardReady, state.RewardDepot.ToArray(), state.Backpack.ToArray(),
+        state.BackpackCapacity, state.LogicalTime, Convert.ToBase64String(game.SaveState()),
+        game.ComputeStateDigest(sequence));
 }
 
 static string? FindDifference(ReplayReport? expected, ReplayReport actual, MergeRules rules)
@@ -208,6 +231,8 @@ static string? FindDifference(ReplayReport? expected, ReplayReport actual, Merge
         }
     }
 
+    if (OrderPlaythrough.Problem(actual.Playthrough) is { } problem)
+        return problem;
     if (expected == null)
         return SampleDifference(actual, rules);
     if (expected.Version != actual.Version)
@@ -234,6 +259,23 @@ static string? FindDifference(ReplayReport? expected, ReplayReport actual, Merge
         return $"第 {sharedSteps + 1} 条指令的轨迹缺失，预期 {expected.Steps.Length} 条，实际 {actual.Steps.Length} 条";
     if (expected.Metrics != actual.Metrics)
         return $"场景指标不一致，预期 {MetricsText(expected.Metrics)}，实际 {MetricsText(actual.Metrics)}";
+
+    var recorded = expected.Playthrough;
+    var played = actual.Playthrough;
+    if (recorded == null)
+        return "报告缺少脚本试玩";
+    for (int i = 0; i < Math.Min(recorded.Steps.Length, played.Steps.Length); i++)
+    {
+        var (recordedStep, playedStep) = (recorded.Steps[i], played.Steps[i]);
+        if (recordedStep.Rejection != playedStep.Rejection || recordedStep.Digest != playedStep.Digest ||
+            !recordedStep.Events.SequenceEqual(playedStep.Events))
+            return $"脚本试玩第 {i + 1} 条指令不一致，预期 {recordedStep.Rejection} {EventsText(recordedStep.Events)}，" +
+                $"实际 {playedStep.Rejection} {EventsText(playedStep.Events)}";
+    }
+    if (recorded.Steps.Length != played.Steps.Length ||
+        JsonSerializer.Serialize(recorded.Days) != JsonSerializer.Serialize(played.Days) ||
+        JsonSerializer.Serialize(recorded.End) != JsonSerializer.Serialize(played.End))
+        return $"脚本试玩的每日指标或结束状态不一致，预期 {PlaythroughText(recorded)}，实际 {PlaythroughText(played)}";
     return null;
 }
 
@@ -264,8 +306,9 @@ static string? SampleDifference(ReplayReport actual, MergeRules rules)
 static bool SameState(ReplayState expected, ReplayState actual) =>
     expected.Digest == actual.Digest && expected.Saved == actual.Saved && expected.Board.SequenceEqual(actual.Board) &&
     expected.States.SequenceEqual(actual.States) && expected.RewardDepot.SequenceEqual(actual.RewardDepot) &&
-    (expected.Stamina, expected.Gold, expected.Diamond, expected.Day, expected.LogicalTime) ==
-    (actual.Stamina, actual.Gold, actual.Diamond, actual.Day, actual.LogicalTime);
+    expected.OrderDone.SequenceEqual(actual.OrderDone) &&
+    (expected.Stamina, expected.Gold, expected.Diamond, expected.Day, expected.DayRewardReady, expected.LogicalTime) ==
+    (actual.Stamina, actual.Gold, actual.Diamond, actual.Day, actual.DayRewardReady, actual.LogicalTime);
 
 static void PrintSummary(ReplayReport report, string? difference)
 {
@@ -286,6 +329,7 @@ static void PrintSummary(ReplayReport report, string? difference)
     }
 
     Console.Error.WriteLine(MetricsText(report.Metrics));
+    Console.Error.WriteLine(PlaythroughText(report.Playthrough));
     foreach (var item in report.RuleCases.Concat(report.ConfigurationCases))
         Console.Error.WriteLine($"  固定用例 {item.Name} · {(item.Expected.SequenceEqual(item.Actual) ? "通过" : "失败")} · {item.Actual.Length} 行");
     if (difference != null)
@@ -295,7 +339,14 @@ static void PrintSummary(ReplayReport report, string? difference)
 static string StateText(ReplayState state) =>
     $"棋盘 [{string.Join(", ", state.Board)}] 体力 {state.Stamina} 金币 {state.Gold} 钻石 {state.Diamond} " +
     $"临时仓 [{string.Join(", ", state.RewardDepot)}] 背包 [{string.Join(", ", state.Backpack)}]/{state.BackpackCapacity} " +
-    $"时间 {state.LogicalTime}";
+    $"第 {state.Day} 天 订单 [{string.Concat(state.OrderDone.Select(done => done ? '1' : '0'))}]" +
+    $"{(state.DayRewardReady ? " 可领取" : "")} 时间 {state.LogicalTime}";
+
+static string PlaythroughText(PlaythroughReport report) =>
+    $"脚本试玩 {report.Scenario} · 种子 {report.Seed} · 指令 {report.Steps.Length} · 结束于第 {report.End.Day} 天" +
+    string.Concat(report.Days.Select(day =>
+        $"\n  第 {day.Day} 天：操作 {day.Operations}，拒绝 {day.Rejected}，体力消耗 {day.StaminaSpent}，合成 {day.Merges}，" +
+        $"产出 {day.Spawns}，交付 {day.Deliveries}，逻辑时间 {day.Seconds} 秒，解开遮罩格 [{string.Join(", ", day.UnlockedCells)}]"));
 
 static string EventsText(ReplayEvent[] events) =>
     $"[{string.Join("; ", events.Select(item => RuleCases.EventText(new MergeEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value))))}]";
@@ -306,8 +357,10 @@ static string MetricsText(ReplayMetrics metrics) =>
 
 /// <param name="Initial">执行指令前的状态，由输入的存档字节恢复。</param>
 /// <param name="RuleCases">受控配置的棋盘规则固定用例，每次运行都执行。</param>
+/// <param name="Playthrough">正式配置上的前 3 天脚本试玩，每次运行都执行。</param>
 sealed record ReplayReport(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
-    ReplayMetrics Metrics, FixedCase[] RuleCases, FixedCase[] ConfigurationCases, string? FirstDifference = null);
+    ReplayMetrics Metrics, FixedCase[] RuleCases, FixedCase[] ConfigurationCases, PlaythroughReport Playthrough,
+    string? FirstDifference = null);
 
 sealed record ReplayVersion(string PlayVersion, string RuleVersion, string ConfigurationVersion, string CommandVersion);
 
@@ -323,7 +376,7 @@ sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEven
 /// <param name="Saved">该步之后的存档字节（Base64）。</param>
 /// <param name="Digest">以该步序号为确认序号的状态摘要。</param>
 sealed record ReplayState(int[] Board, CellState[] States, int Stamina, int Gold, int Diamond, int Day,
-    int[] RewardDepot, int[] Backpack, int BackpackCapacity, long LogicalTime, string Saved, string Digest);
+    bool[] OrderDone, bool DayRewardReady, int[] RewardDepot, int[] Backpack, int BackpackCapacity, long LogicalTime, string Saved, string Digest);
 
 readonly record struct ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
 

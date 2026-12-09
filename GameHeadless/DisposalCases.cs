@@ -185,11 +185,13 @@ internal static class DisposalCases
         script.Do(MergeCommand.TakeFromBag(0));
         script.Note($"continues the same {restored.SaveState().SequenceEqual(script.Game.SaveState())}");
 
-        // 存档末尾：已解锁格数 4 + 背包棋子数 4 + 两个棋子 8 + 撤销棋子 4 + 原格 4 + 扣回金币 4。
+        // 存档末尾：已解锁格数 4 + 背包棋子数 4 + 两个棋子 8 + 撤销棋子 4 + 原格 4 + 扣回金币 4，
+        // 再往后是订单（订单数 4 + 一单是否完成 1 + 可领取 1），下面的位置从订单之前往回数。
+        const int ordersTail = 6;
         string Restore(int fromEnd, byte value)
         {
             var bytes = (byte[])saved.Clone();
-            bytes[^fromEnd] = value;
+            bytes[^(fromEnd + ordersTail)] = value;
             return Restored(rules, bytes);
         }
         script.Note("capacity above the limit " + Restore(28, 5));

@@ -172,6 +172,10 @@ namespace GameLogic
                                 item.Gm = CSMergeGm.Create();
                                 item.Gm.PieceId = command.A;
                                 break;
+                            case MergeCommandShape.DeliverOrder:
+                                item.DeliverOrder = CSMergeDeliverOrder.Create();
+                                item.DeliverOrder.OrderId = command.A;
+                                break;
                             default:
                                 throw new ArgumentOutOfRangeException(nameof(shape), shape, "未知的参数形状");
                         }

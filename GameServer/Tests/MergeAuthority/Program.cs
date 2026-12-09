@@ -60,7 +60,7 @@ Client.Run(async () =>
         using var reloaded = await Open(gate, version);
         long last = saved.Input.Operations[^1].Sequence;
         Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
-            $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包和撤销记录）、摘要和确认序号 {last}");
+            $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包、撤销记录、经营日和订单）、摘要和确认序号 {last}");
         return;
     }
 
@@ -189,17 +189,20 @@ Client.Run(async () =>
 
     // 生产指令：合成出发射器、点击发射器，以及跳过充能、收取、释放、戳破、领取各一条，
     // 再用 GM 指令生成气泡和临时奖励仓棋子走通释放、收取、领取，
-    // 最后是出售 → 撤销 → 入包 → 出包 → 扩容和删除 → 撤销，逐条与 Headless 比较。
+    // 然后是出售 → 撤销 → 入包 → 出包 → 扩容和删除 → 撤销，
+    // 最后交付第 1 天的全部订单并领取日奖励换天，逐条与 Headless 比较。
     var production = replay.Input.Operations.Skip(4).ToArray();
     var produced = replay.Steps.Skip(4).SelectMany(step => step.Events).Select(item => item.Kind).ToHashSet();
-    Require(production.Select(item => item.Kind).Distinct().Count() == 15 &&
+    Require(production.Select(item => item.Kind).Distinct().Count() == 17 &&
         produced.IsSupersetOf([MergeEventKind.PieceSpawned, MergeEventKind.BubbleReleased,
             MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed,
             MergeEventKind.PieceDisposed, MergeEventKind.PieceRestored, MergeEventKind.PieceStored,
-            MergeEventKind.PieceTaken, MergeEventKind.BagExpanded]),
-        "预设场景含全部 15 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
-        "出售、删除、撤销、入包、出包、扩容都成功");
+            MergeEventKind.PieceTaken, MergeEventKind.BagExpanded, MergeEventKind.PieceDelivered,
+            MergeEventKind.OrderDelivered, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced]),
+        "预设场景含全部 17 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
+        "出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
     // 最后 8 条留作断网积压：Headless 的逐条结果就是客户端断网期间的本地预测。
+    // 这 8 条里有交付订单和领取日奖励（换天），以及换天后被拒绝的交付和领取各一条。
     const int backlogSize = 8;
     var online = production[..^backlogSize];
     for (int index = 0; index < online.Length; index++)
@@ -227,6 +230,19 @@ Client.Run(async () =>
             resent.Events.Zip(predicted.SelectMany(step => step.Events)).All(pair => Matches(pair.First, pair.Second)) &&
             StateMatches(resent.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
             $"断网积压 {backlogSize} 条一批补发：每条的拒绝原因、全部事件和最终状态、摘要与客户端本地预测（Headless）一致");
+
+    // 确认丢失后整批重发：交付和领取日奖励不会再结算一次，订单奖励、日奖励和经营日都停在首次确认的结果。
+    Require(backlog.Count(item => item.Kind == MergeCommandType.DeliverOrder) >= 2 &&
+        backlog.Count(item => item.Kind == MergeCommandType.ClaimDayReward) == 2 &&
+        predicted.Count(step => step.Events.Any(item => item.Kind == MergeEventKind.DayAdvanced)) == 1,
+        "积压批次含交付订单和领取日奖励，其中换天恰好一次");
+    using (var repeated = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
+        Require(repeated.Status == MergePlayStatus.Success && repeated.Sequence == backlog[^1].Sequence &&
+            repeated.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
+            repeated.Events.Count == predicted.Sum(step => step.Events.Length) &&
+            repeated.Events.Zip(predicted.SelectMany(step => step.Events)).All(pair => Matches(pair.First, pair.Second)) &&
+            StateMatches(repeated.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
+            "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态和摘要与首次确认相同");
 });
 
 // 运行 Headless，返回它写到标准输出的报告；摘要在标准错误流，直接透传。
@@ -315,6 +331,10 @@ static CSMergeOperation Command(long sequence, Operation operation)
         case MergeCommandShape.GmStoreReward:
             command.Gm = CSMergeGm.Create();
             command.Gm.PieceId = operation.A;
+            break;
+        case MergeCommandShape.DeliverOrder:
+            command.DeliverOrder = CSMergeDeliverOrder.Create();
+            command.DeliverOrder.OrderId = operation.A;
             break;
         default:
             throw new ArgumentOutOfRangeException(nameof(operation), shape, "未知的参数形状");
