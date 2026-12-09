@@ -72,12 +72,12 @@ namespace GameLogic
     internal static class MergeIcons
     {
         /// <summary>资源配置表的一行；<paramref name="type"/> 是事件和奖励里的 <see cref="RewardType"/>。</summary>
-        public static MergeResourceConfig Resource(int type) => TbMergeResourceConfig.DataMap[(MergeRewardType)type];
+        public static MergeResourceConfig Resource(RewardType type) => TbMergeResourceConfig.DataMap[(MergeRewardType)type];
 
         /// <summary>一条奖励的图标：棋子取棋子表，资源取资源配置表。</summary>
         public static string Of(RewardEntry reward) => reward.Type == RewardType.Piece
             ? TbMergePieceConfig.DataMap[reward.PieceId].Icon
-            : Resource((int)reward.Type).Icon;
+            : Resource(reward.Type).Icon;
     }
 
     /// <summary>订单栏的一张订单卡。</summary>
@@ -197,9 +197,9 @@ namespace GameLogic
             item.Kind is MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped or MergeEventKind.ChargeSkipped
                 or MergeEventKind.PieceRestored or MergeEventKind.PieceStored or MergeEventKind.PieceTaken
                 or MergeEventKind.BagExpanded ||
-            (item.Kind == MergeEventKind.BubbleEnded && item.Value == 1) || IsCost(item);
+            (item.Kind == MergeEventKind.BubbleEnded && item.Expired) || IsCost(item);
 
-        private static bool IsCost(MergeEvent item) => item.Kind == MergeEventKind.ResourceChanged && item.Value < 0;
+        private static bool IsCost(MergeEvent item) => item.Kind == MergeEventKind.ResourceChanged && item.Amount < 0;
 
         public bool IsLocked(int cell)
         {
@@ -261,7 +261,7 @@ namespace GameLogic
                 if (!ShowsLogic(now, cell) || m_states[cell] != CellState.Normal)
                     continue;
                 var piece = m_session.Rules.Pieces[m_pieces[cell]];
-                data.Emitters[cell] = piece.Kind == PieceKind.Emitter && piece.SubType == MergeGame.ManualEmitter;
+                data.Emitters[cell] = piece.IsManualEmitter;
                 long chargeEnd = now.ChargeEndTime(cell);
                 if (chargeEnd != 0)
                     data.Charges[cell] = (float)(chargeEnd - now.LogicalTime) / piece.Emitter.ChargeSeconds;
@@ -386,7 +386,7 @@ namespace GameLogic
             if (cell == m_selected && m_states[cell] == CellState.Normal)
             {
                 var piece = m_session.Rules.Pieces[m_pieces[cell]];
-                if (piece.Kind == PieceKind.Emitter && piece.SubType == MergeGame.ManualEmitter)
+                if (piece.IsManualEmitter)
                     Submit(MergeCommand.TapEmitter(cell), cell);
                 else if (piece.Kind == PieceKind.Resource)
                     Submit(MergeCommand.CollectResource(cell), cell);
@@ -507,11 +507,11 @@ namespace GameLogic
                 foreach (int cell in ChangedCells(item))
                     task.Cells.Add(cell);
                 if (item.Kind == MergeEventKind.OrderDelivered)
-                    task.Order = item.Value;
-                if (item.Kind == MergeEventKind.ResourceChanged && item.Value > 0)
-                    m_pendingGains[item.Piece] += item.Value;
+                    task.Order = item.OrderIndex;
+                if (item.Kind == MergeEventKind.ResourceChanged && item.Amount > 0)
+                    m_pendingGains[(int)item.ResourceType] += item.Amount;
                 else if (item.Kind == MergeEventKind.RewardStored)
-                    m_pendingDepot += item.Value;
+                    m_pendingDepot += item.Amount;
             }
 
             var earlier = m_tasks.FindAll(other => other.Cells.Overlaps(task.Cells));
@@ -579,17 +579,17 @@ namespace GameLogic
         {
             ShowCells(task.After, item);
             if (item.Kind == MergeEventKind.ResourceChanged)
-                m_pendingGains[item.Piece] -= item.Value;
+                m_pendingGains[(int)item.ResourceType] -= item.Amount;
             else if (item.Kind == MergeEventKind.RewardStored)
-                m_pendingDepot -= item.Value;
+                m_pendingDepot -= item.Amount;
             else if (item.Kind == MergeEventKind.OrderDelivered)
-                m_shownDone[item.Value] = true;
+                m_shownDone[item.OrderIndex] = true;
             else if (item.Kind == MergeEventKind.DayRewardReady)
                 m_shownClaim = true;
             else if (item.Kind == MergeEventKind.DayAdvanced)
             {
                 // 奖励弹窗已关闭：换到新一天的订单，棋盘恢复操作。
-                m_shownDay = item.Value;
+                m_shownDay = item.Day;
                 m_shownDone = new bool[m_session.Rules.Days[m_shownDay - 1].OrderIds.Count];
                 m_shownClaim = false;
                 m_modal = false;

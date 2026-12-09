@@ -229,12 +229,14 @@ internal static class DisposalCases
                     ? new MergeEmitterRule(dropBag: [new PieceCount(1, 1)], usesPerLayer: 3, layers: 1,
                         chargeSeconds: 60, skipChargeFactor: 0, depletedPieceId: 0)
                     : null);
-        return MergeRules.FromTables(
-            [new MergeBoardRow(1, width, initial.Length / width, "disposal-case", "v1", 7)],
-            new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1, initialStamina: 100,
-                initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9, bubbleReleasePrices: [0],
-                skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: bagInitial, backpackMaxSlots: 4,
-                commandTimeToleranceSeconds: 10),
+        return MergeRules.FromTables(new MergeRuleSources
+        {
+            Boards = [new MergeBoardRow(1, width, initial.Length / width, "disposal-case", "v1", 7)],
+            Settings = new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1,
+                initialStamina: 100, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9,
+                bubbleReleasePrices: [0], skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: bagInitial,
+                backpackMaxSlots: 4, commandTimeToleranceSeconds: 10),
+            Pieces =
             [
                 Piece(1, PieceKind.Product, 0, 1, 1, 2, PieceDisposal.Sell, 5),
                 Piece(2, PieceKind.Product, 0, 1, 2, 0, PieceDisposal.Sell, 8),
@@ -243,7 +245,11 @@ internal static class DisposalCases
                 Piece(9, PieceKind.Resource, (int)RewardType.Gold, 4, 1, 0, PieceDisposal.None),
                 Piece(20, PieceKind.Emitter, MergeGame.ManualEmitter, 5, 1, 0, PieceDisposal.None)
             ],
-            CellStates(), initial, [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)],
-            Orders(), Days());
+            CellStates = CellStates(),
+            InitialCells = initial,
+            BackpackExpansions = [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)],
+            Orders = Orders(),
+            Days = Days()
+        });
     }
 }

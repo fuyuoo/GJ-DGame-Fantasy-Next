@@ -10,15 +10,17 @@ namespace Hotfix;
 /// </summary>
 public static class MergeRuleTables
 {
-    public static MergeRules Load(Tables tables) => MergeRules.FromTables(
-        Table(() => tables.TbMergeBoardConfig.dataList.ConvertAll(MergeRuleRows.Board)),
-        Table(() => MergeRuleRows.Settings(tables.TbGameConfig.Data)),
-        Table(() => tables.TbMergePieceConfig.dataList.ConvertAll(MergeRuleRows.Piece)),
-        Table(() => tables.TbMergeCellStateConfig.dataList.ConvertAll(MergeRuleRows.CellStateRule)),
-        Table(() => tables.TbMergeInitialBoardConfig.dataList.ConvertAll(MergeRuleRows.InitialCell)),
-        Table(() => tables.TbMergeBackpackExpandConfig.dataList.ConvertAll(MergeRuleRows.BackpackExpansion)),
-        Table(() => tables.TbMergeOrderConfig.dataList.ConvertAll(MergeRuleRows.Order)),
-        Table(() => tables.TbMergeDayRewardConfig.dataList.ConvertAll(MergeRuleRows.Day)));
+    public static MergeRules Load(Tables tables) => MergeRules.FromTables(new MergeRuleSources
+    {
+        Boards = Table(() => tables.TbMergeBoardConfig.dataList.ConvertAll(MergeRuleRows.Board)),
+        Settings = Table(() => MergeRuleRows.Settings(tables.TbGameConfig.Data)),
+        Pieces = Table(() => tables.TbMergePieceConfig.dataList.ConvertAll(MergeRuleRows.Piece)),
+        CellStates = Table(() => tables.TbMergeCellStateConfig.dataList.ConvertAll(MergeRuleRows.CellStateRule)),
+        InitialCells = Table(() => tables.TbMergeInitialBoardConfig.dataList.ConvertAll(MergeRuleRows.InitialCell)),
+        BackpackExpansions = Table(() => tables.TbMergeBackpackExpandConfig.dataList.ConvertAll(MergeRuleRows.BackpackExpansion)),
+        Orders = Table(() => tables.TbMergeOrderConfig.dataList.ConvertAll(MergeRuleRows.Order)),
+        Days = Table(() => tables.TbMergeDayRewardConfig.dataList.ConvertAll(MergeRuleRows.Day))
+    });
 
     // bin 产物不存在即缺表，传 null 交给共享核心统一报告。
     private static T? Table<T>(Func<T> read) where T : class

@@ -377,7 +377,7 @@ public sealed class OnlineMergeBoardTests
             yield return Tap(bubble);
             Assert.That(session.State.Cells[bubble], Is.Zero, "资源棋子被收走");
             Assert.That(commits[^1].Events, Does.Contain(new MergeEvent(MergeEventKind.ResourceChanged, bubble, -1,
-                resource.SubType, resource.ResourceValue)), "收取的资源按棋子表入账");
+                (int)resource.ResourceType, resource.ResourceValue)), "收取的资源按棋子表入账");
             yield return WaitForPresentation(session);
             AssertBoard(session.State);
             AssertTopBar(session.State);

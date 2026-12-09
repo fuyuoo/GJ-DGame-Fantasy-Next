@@ -293,7 +293,10 @@ namespace DGame.SharedGameplay
         DayAdvanced = 22
     }
 
-    /// <summary>已提交的事实。字段含义见 <see cref="MergeEventKind"/>，不用的字段为 -1（格子）或 0。</summary>
+    /// <summary>
+    /// 已提交的事实。字段含义见 <see cref="MergeEventKind"/>，不用的字段为 -1（格子）或 0。
+    /// 读方按含义用具名读取面；读取面不检查事件类型，类型不符时按原字段换算返回。原字段只用于存储、复制和序列化。
+    /// </summary>
     public readonly struct MergeEvent : IEquatable<MergeEvent>
     {
         public MergeEventKind Kind { get; }
@@ -301,6 +304,33 @@ namespace DGame.SharedGameplay
         public int Target { get; }
         public int Piece { get; }
         public int Value { get; }
+
+        /// <summary>资源变化：变化的资源。</summary>
+        public RewardType ResourceType => (RewardType)Piece;
+        /// <summary>资源变化：变化量，负数为花费；入临时奖励仓：件数。</summary>
+        public int Amount => Value;
+        /// <summary>棋子出现：气泡秒数，0 为不是气泡。</summary>
+        public int BubbleSeconds => Value;
+        /// <summary>格子状态变化：新状态。</summary>
+        public CellState NewState => (CellState)Value;
+        /// <summary>气泡结束：到期为 true，戳破为 false。</summary>
+        public bool Expired => Value == 1;
+        /// <summary>处置：出售得到的金币，删除为 0。</summary>
+        public int SoldGold => Value;
+        /// <summary>交换：到达 Source 的棋子。</summary>
+        public int SwappedPiece => Value;
+        /// <summary>入包、出包、从背包交付：背包位置。</summary>
+        public int BagIndex => Value;
+        /// <summary>背包扩容：扩容后的格数。</summary>
+        public int BagSlots => Value;
+        /// <summary>交付扣棋子、订单完成：订单 ID。</summary>
+        public int OrderId => Target;
+        /// <summary>订单完成：在当天订单序列里的位置。</summary>
+        public int OrderIndex => Value;
+        /// <summary>日奖励可领：完成的经营日；换天：新的经营日。</summary>
+        public int Day => Value;
+        /// <summary>换天：领取日奖励的经营日。</summary>
+        public int FinishedDay => Source;
 
         public MergeEvent(MergeEventKind kind, int source, int target, int piece, int value)
         {

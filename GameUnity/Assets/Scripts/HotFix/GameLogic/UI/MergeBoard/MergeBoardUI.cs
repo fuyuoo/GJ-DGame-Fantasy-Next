@@ -264,7 +264,7 @@ namespace GameLogic
                 CreateCells(data.Width, data.Pieces.Length);
 
             // 发射器角标是它消耗的资源：体力。
-            var emitterBadge = Icon(MergeIcons.Resource((int)RewardType.Stamina).Icon);
+            var emitterBadge = Icon(MergeIcons.Resource(RewardType.Stamina).Icon);
             for (int i = 0; i < data.Pieces.Length; i++)
             {
                 var initial = m_initialCells[i];
@@ -351,7 +351,7 @@ namespace GameLogic
                     // 棋子离开格子（或背包按钮）飞向订单卡；格子在起飞时就空出来。
                     var from = item.Source >= 0 ? m_cells[item.Source].rectTransform.position : m_btnBag.transform.position;
                     land();
-                    var card = m_orderBar.CardOf(item.Target);
+                    var card = m_orderBar.CardOf(item.OrderId);
                     if (card != null)
                         await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, from, card, ORDER_FLY_SECONDS, token);
                     break;
@@ -359,12 +359,12 @@ namespace GameLogic
                 case MergeEventKind.OrderDelivered:
                 {
                     // 订单卡弹一下再缩小消失，落地后从栏里移走，后面的卡片补位。
-                    var card = m_orderBar.CardOf(item.Target);
+                    var card = m_orderBar.CardOf(item.OrderId);
                     // 卡片不在栏里时没有完成动画，奖励也不飞：不留着以前同 ID 订单的位置。
-                    m_orderOrigins.Remove(item.Target);
+                    m_orderOrigins.Remove(item.OrderId);
                     if (card == null)
                         break;
-                    m_orderOrigins[item.Target] = card.position;
+                    m_orderOrigins[item.OrderId] = card.position;
                     await Wait(MergeOrderBar.Complete(card));
                     break;
                 }
@@ -374,16 +374,16 @@ namespace GameLogic
                     var closed = new UniTaskCompletionSource();
                     GameModule.UIModule.ShowWindow<MergeRewardPopupUI>(new MergeRewardPopupData
                     {
-                        Day = item.Source, Rewards = m_viewLogic.DayRewards(item.Source), Closed = () => closed.TrySetResult()
+                        Day = item.FinishedDay, Rewards = m_viewLogic.DayRewards(item.FinishedDay), Closed = () => closed.TrySetResult()
                     });
                     using (token.Register(() => closed.TrySetResult()))
                         await closed.Task;
                     break;
                 }
-                case MergeEventKind.ResourceChanged when item.Value > 0 && item.Source < 0 &&
+                case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source < 0 &&
                                                          RewardOrigin(command) is Vector3 origin:
                 {
-                    var resource = MergeIcons.Resource(item.Piece);
+                    var resource = MergeIcons.Resource(item.ResourceType);
                     await Fly(resource.Icon, origin, FindChild(resource.FlyTarget), REWARD_FLY_SECONDS, token);
                     break;
                 }
@@ -416,9 +416,9 @@ namespace GameLogic
                     mask.localScale = Vector3.one;
                     break;
                 }
-                case MergeEventKind.ResourceChanged when item.Value > 0 && item.Source >= 0:
+                case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source >= 0:
                 {
-                    var resource = MergeIcons.Resource(item.Piece);
+                    var resource = MergeIcons.Resource(item.ResourceType);
                     await Fly(resource.Icon, m_cells[item.Source].rectTransform.position, FindChild(resource.FlyTarget),
                         REWARD_FLY_SECONDS, token);
                     break;

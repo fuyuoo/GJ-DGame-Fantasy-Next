@@ -1247,12 +1247,11 @@ public sealed class OfflineMergeBoardTests
             }, new[] { big.Id, small.Id }),
             new MergeDay(2, new[] { Gold(9) }, new[] { next.Id })
         };
-        var rules = MergeRules.FromTables(
-            new[] { new MergeBoardRow(1, production.Width, production.Height, "order-test", "t1", production.Seed) },
-            production.Settings, production.Pieces.Values.ToArray(), production.CellStates.Values.ToArray(), changed,
-            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
-            new[] { big, small, next }, days);
-        return (rules, big, small);
+        var tables = ControlledTables(production, "order-test");
+        tables.InitialCells = changed;
+        tables.Orders = new[] { big, small, next };
+        tables.Days = days;
+        return (MergeRules.FromTables(tables), big, small);
     }
 
     /// <summary>
@@ -1490,12 +1489,11 @@ public sealed class OfflineMergeBoardTests
         var changed = cells.Select((cell, index) =>
             index == first ? Cell(index, sold) : index == first + 1 ? Cell(index, deleted) :
             index == first + 2 ? Cell(index, 0) : cell).ToArray();
-        var rules = MergeRules.FromTables(
-            new[] { new MergeBoardRow(1, production.Width, production.Height, "disposal-test", "t1", production.Seed) },
-            settings, production.Pieces.Values.ToArray(), production.CellStates.Values.ToArray(), changed,
-            new[] { new MergeBackpackExpansion(2, 7), new MergeBackpackExpansion(3, 9) },
-            production.Orders.Values.ToArray(), production.Days);
-        return (rules, first, first + 1, first + 2);
+        var tables = ControlledTables(production, "disposal-test");
+        tables.Settings = settings;
+        tables.InitialCells = changed;
+        tables.BackpackExpansions = new[] { new MergeBackpackExpansion(2, 7), new MergeBackpackExpansion(3, 9) };
+        return (MergeRules.FromTables(tables), first, first + 1, first + 2);
     }
 
     /// <summary>背包面板第 <paramref name="index"/> 格下的节点。</summary>
@@ -1553,12 +1551,11 @@ public sealed class OfflineMergeBoardTests
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
-            piece.Kind == PieceKind.Emitter && piece.SubType == MergeGame.ManualEmitter &&
-            production.Pieces[piece.Emitter.DropBag[0].PieceId].MergeResultId != 0);
+            piece.IsManualEmitter && production.Pieces[piece.Emitter.DropBag[0].PieceId].MergeResultId != 0);
         var produced = production.Pieces[emitter.Emitter.DropBag[0].PieceId];
         var merged = production.Pieces[produced.MergeResultId];
         var resource = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
-            piece.Kind == PieceKind.Resource && piece.SubType == (int)RewardType.Stamina);
+            piece.Kind == PieceKind.Resource && piece.ResourceType == RewardType.Stamina);
         int reward = Enumerable.Range(0, cells.Count).First(index => cells[index].State == CellState.RewardMask &&
             cells[index].Rewards.Any(item => item.Type == RewardType.Stamina) &&
             index % width < width - 2 && index + width + 2 < cells.Count);
@@ -1581,12 +1578,11 @@ public sealed class OfflineMergeBoardTests
                 skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
             piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, 600) }, piece.Emitter) :
             piece).ToArray();
-        var rules = MergeRules.FromTables(
-            new[] { new MergeBoardRow(1, width, production.Height, "production-test", "t1", production.Seed) },
-            settings, pieces, production.CellStates.Values.ToArray(), changed,
-            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
-            production.Orders.Values.ToArray(), production.Days);
-        return (rules, first + 1, produced.Id, merged.Id, resource.Id);
+        var tables = ControlledTables(production, "production-test");
+        tables.Settings = settings;
+        tables.Pieces = pieces;
+        tables.InitialCells = changed;
+        return (MergeRules.FromTables(tables), first + 1, produced.Id, merged.Id, resource.Id);
     }
 
     /// <summary>
@@ -1611,13 +1607,24 @@ public sealed class OfflineMergeBoardTests
             index == reward ? new MergeInitialCell(cell.Id, cell.X, cell.Y, cell.PieceId, cell.State, cell.UnlockDay, rewards) :
             index == target || index == source ? new MergeInitialCell(cell.Id, cell.X, cell.Y, pair.Key, CellState.Normal, 0, cell.Rewards) :
             cell).ToArray();
-        var rules = MergeRules.FromTables(
-            new[] { new MergeBoardRow(1, width, production.Height, "presentation-test", "t1", production.Seed) },
-            production.Settings, production.Pieces.Values.ToArray(), production.CellStates.Values.ToArray(), changed,
-            production.BackpackExpandPrices.Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
-            production.Orders.Values.ToArray(), production.Days);
-        return (rules, source, target, reward, rewards);
+        var tables = ControlledTables(production, "presentation-test");
+        tables.InitialCells = changed;
+        return (MergeRules.FromTables(tables), source, target, reward, rewards);
     }
+
+    /// <summary>正式规则还原成的一组表，棋盘行换成受控规则自己的初始状态 ID；调用方再替换要改的表。</summary>
+    private static MergeRuleSources ControlledTables(MergeRules production, string stateId) => new MergeRuleSources
+    {
+        Boards = new[] { new MergeBoardRow(1, production.Width, production.Height, stateId, "t1", production.Seed) },
+        Settings = production.Settings,
+        Pieces = production.Pieces.Values.ToArray(),
+        CellStates = production.CellStates.Values.ToArray(),
+        InitialCells = production.InitialBoard,
+        BackpackExpansions = production.BackpackExpandPrices
+            .Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
+        Orders = production.Orders.Values.ToArray(),
+        Days = production.Days
+    };
 
     internal static IEnumerator LoadLogin()
     {
@@ -1708,8 +1715,7 @@ public sealed class OfflineMergeBoardTests
         var state = session.State;
         for (int cell = 0; cell < state.Cells.Count; cell++)
         {
-            if (state.States[cell] == CellState.Normal && session.Rules.Pieces[state.Cells[cell]] is
-                { Kind: PieceKind.Emitter, SubType: MergeGame.ManualEmitter })
+            if (state.States[cell] == CellState.Normal && session.Rules.Pieces[state.Cells[cell]].IsManualEmitter)
                 return cell;
         }
         return -1;

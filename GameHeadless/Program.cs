@@ -87,8 +87,7 @@ static (int Source, int Target)? FirstMerge(MergeRules rules, IMergeQuery state,
 }
 
 static int FirstManualEmitter(MergeRules rules, IMergeQuery state) => Enumerable.Range(0, state.Cells.Count)
-    .FirstOrDefault(cell => state.States[cell] == CellState.Normal && rules.Pieces[state.Cells[cell]] is
-        { Kind: PieceKind.Emitter, SubType: MergeGame.ManualEmitter }, -1);
+    .FirstOrDefault(cell => state.States[cell] == CellState.Normal && rules.Pieces[state.Cells[cell]].IsManualEmitter, -1);
 
 // 第一对合成提交两次（第二次源格已空），再合成此时棋盘上的下一对，然后把合成结果拖回空格但时间倒退。
 // 序号 4 留给服务端权威验收的「时间超前」用例：那条只由服务端宿主拒绝，不进共享规则。
@@ -131,7 +130,7 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 
     // 正式数据下气泡、资源棋子和临时奖励仓难以自然到达：用 GM 指令摆出来，再走一遍释放、收取、领取的成功路径。
     int resource = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Resource &&
-        piece.SubType == (int)RewardType.Stamina).Min(piece => piece.Id);
+        piece.ResourceType == RewardType.Stamina).Min(piece => piece.Id);
     // 点完发射器棋盘可能是满的，先合成一次腾出空格。
     if (FirstMerge(rules, game.State, true) is { } free)
         Add(MergeCommand.Drag(free.Source, free.Target));

@@ -504,7 +504,7 @@ namespace DGame.SharedGameplay
             var rejection = FindPiece(state, cell, out piece);
             if (rejection != MergeRejection.None)
                 return rejection;
-            return piece.Kind == PieceKind.Emitter && piece.SubType == ManualEmitter
+            return piece.IsManualEmitter
                 ? MergeRejection.None
                 : MergeRejection.NotEmitter;
         }
@@ -692,7 +692,7 @@ namespace DGame.SharedGameplay
 
             state.Put(cell, 0, CellState.Empty);
             events.Add(new MergeEvent(MergeEventKind.PieceCollected, cell, -1, piece.Id, 0));
-            GainResource(state, (RewardType)piece.SubType, piece.ResourceValue, cell, events);
+            GainResource(state, piece.ResourceType, piece.ResourceValue, cell, events);
             return MergeRejection.None;
         }
 
