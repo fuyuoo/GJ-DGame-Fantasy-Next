@@ -2254,6 +2254,133 @@ public sealed class OfflineMergeBoardTests
         return -1;
     }
 
+    /// <summary>
+    /// 纯生产试玩的下一步，按当前状态现算，优先级与 Headless 脚本（GameHeadless/OrderPlaythrough.cs 的 Next）相同：
+    /// 领取日奖励 → 交付凑得齐的订单 → 合成（目标可以是半遮罩）→ 领取临时奖励仓 → 收取资源棋子 →
+    /// 点发射器（优先能掉出订单所需棋子链的）→ 满盘时处置一个订单用不上的最低级棋子。都做不了返回 null。
+    /// </summary>
+    internal static MergeCommand? NextProductionStep(IMergeBoardSession session)
+    {
+        var rules = session.Rules;
+        var state = session.Project();
+        if (state.DayRewardReady)
+            return MergeCommand.ClaimDayReward();
+
+        var orderIds = rules.Days[state.Day - 1].OrderIds;
+        var wantedChains = new HashSet<int>();
+        for (int i = 0; i < orderIds.Count; i++)
+        {
+            if (state.OrderDone[i])
+                continue;
+            var order = rules.Orders[orderIds[i]];
+            if (MergeGame.OrderProgress(rules, state, order.Id).Deliverable)
+                return MergeCommand.DeliverOrder(order.Id);
+            foreach (var need in order.Requirements)
+                wantedChains.Add(rules.Pieces[need.PieceId].ChainId);
+        }
+
+        if (FirstMerge(session, halfMaskTarget: true) is { } merge)
+            return MergeCommand.Drag(merge.Source, merge.Target);
+
+        var normal = Enumerable.Range(0, state.Cells.Count).Where(cell => state.States[cell] == CellState.Normal).ToArray();
+        bool hasEmpty = state.States.Contains(CellState.Empty);
+        if (hasEmpty && state.RewardDepot.Count > 0)
+            return MergeCommand.ClaimReward(state.RewardDepot[^1]);
+        foreach (int cell in normal)
+        {
+            if (rules.Pieces[state.Cells[cell]].Kind == PieceKind.Resource)
+                return MergeCommand.CollectResource(cell);
+        }
+
+        var emitters = normal.Where(cell => rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual &&
+            state.ChargeEndTime(cell) == 0).ToArray();
+        if (emitters.Length == 0 || state.Stamina < rules.Settings.EmitterStaminaCost)
+            return null;
+        if (hasEmpty)
+        {
+            bool Useful(int cell) => rules.Pieces[state.Cells[cell]].Emitter.DropBag
+                .Any(entry => wantedChains.Contains(rules.Pieces[entry.PieceId].ChainId));
+            return MergeCommand.TapEmitter(emitters.Where(Useful).DefaultIfEmpty(emitters[0]).First());
+        }
+
+        int spare = normal.Where(cell => rules.Pieces[state.Cells[cell]] is { Kind: not PieceKind.Emitter, Disposal: not PieceDisposal.None } piece &&
+                !wantedChains.Contains(piece.ChainId))
+            .OrderBy(cell => rules.Pieces[state.Cells[cell]].Level).ThenBy(cell => cell).DefaultIfEmpty(-1).First();
+        if (spare < 0)
+            return null;
+        return rules.Pieces[state.Cells[spare]].Disposal == PieceDisposal.Sell ? MergeCommand.Sell(spare) : MergeCommand.Delete(spare);
+    }
+
+    /// <summary>
+    /// 只用界面输入执行一步，再等表现落地：拖拽合成；点两次发射器或资源棋子（先选中再生效，已选中时一次）；
+    /// 选中后点出售或删除；点订单卡的交付按钮；点临时奖励仓入口；点领取入口，等奖励弹窗可点后领取并关闭。
+    /// 格子要等表现播完才解锁，可能晚于落地；输入没有生效时隔帧再做一次，像玩家再点一下。
+    /// </summary>
+    internal static IEnumerator PlayStep(IMergeBoardSession session, MergeCommand step)
+    {
+        // 联机会话的状态对象原地更新，用提交事件判断这次输入有没有生效。
+        var committed = new List<MergeCommand>();
+        void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => committed.Add(commit.Command);
+        int order = session.Rules.Days[session.State.Day - 1].OrderIds.ToList().IndexOf(step.A);
+        GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+        try
+        {
+            float deadline = Time.realtimeSinceStartup + 15;
+            do
+            {
+                yield return Input();
+            } while (committed.Count == 0 && Time.realtimeSinceStartup < deadline);
+        }
+        finally
+        {
+            GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+        }
+        Assert.That(committed, Is.EqualTo(new[] { step }), $"界面输入提交的正是选中的这一步：{step.Kind} {step.A} {step.B} {step.C}");
+
+        if (step.Kind == MergeCommandType.DeliverOrder)
+            yield return WaitFor(() => GameObject.Find($"MergeOrder{order}") == null, "完成动画播完后订单卡从栏里消失", 30);
+        if (step.Kind == MergeCommandType.ClaimDayReward)
+        {
+            yield return WaitFor(() => GameObject.Find("Btn_green1") is { } claim && claim.GetComponent<Button>().IsInteractable(),
+                "奖励弹窗入场播完后可以点领取", 30);
+            yield return Click(Find("Btn_green1"));
+            yield return WaitFor(() => GameObject.Find("MergePopupReward") == null, "点领取后弹窗关闭", 30);
+        }
+        yield return WaitForPresentation(session);
+
+        IEnumerator Input()
+        {
+            switch (step.Kind)
+            {
+                case MergeCommandType.Drag:
+                    yield return Drag(step.A, step.B);
+                    break;
+                case MergeCommandType.TapEmitter or MergeCommandType.CollectResource:
+                    yield return Tap(step.A);
+                    if (committed.Count == 0)
+                        yield return Tap(step.A);
+                    break;
+                case MergeCommandType.Sell or MergeCommandType.Delete:
+                    yield return Tap(step.A);
+                    yield return Click(Find(step.Kind == MergeCommandType.Sell ? "Sell" : "Delete"));
+                    break;
+                case MergeCommandType.ClaimReward:
+                    yield return Click(Find("MergeRewardDepot").transform.Find("RewardDepot/Rewards").gameObject);
+                    break;
+                case MergeCommandType.DeliverOrder:
+                    yield return Click(Find($"MergeOrder{order}").transform.Find("OrdeItem/GameButton").gameObject);
+                    break;
+                case MergeCommandType.ClaimDayReward:
+                    yield return WaitFor(() => GameObject.Find("MergeDayRewardEntry") != null, "订单动画结束后出现领取入口", 30);
+                    yield return Click(Find("Img_daygift_button"));
+                    break;
+                default:
+                    Assert.Fail($"纯生产试玩不用 {step.Kind}");
+                    break;
+            }
+        }
+    }
+
     /// <summary>与这次操作无关的一格：普通格上不是发射器的棋子，不在排除的格子里。</summary>
     private static int UnrelatedCell(IMergeBoardSession session, params int[] excluded)
     {
