@@ -58,6 +58,10 @@ public int NodeCount => m_nodeDict.Count;   // 公开属性：PascalCase
 
 UI 脚本生成前缀以 `GameUnity/Assets/Editor/UIScriptGenerator/UIScriptGeneratorSettings.asset` 的 `scriptGenerateRulers` 为准。Transform 前缀是 `m_tf`，没有 `m_trans`。
 
+- **绑定节点必须带前缀**：生成器只绑定名字带前缀的节点，代码要引用的节点一律命名为 `m_<前缀><语义名>`，前缀对应的组件必须在节点上。在 Inspector 组件列表里手加的条目会被下次生成清掉。
+- **未绑定节点保留来源名**：代码不引用的节点（含只由 Timeline、动画片段驱动的节点）不加前缀，保留来源工程的名字，方便对照来源和迁入特效。从来源迁入的 Prefab 给节点改名时登记到 `docs/design/系统/棋盘与生产/基准/节点改名对照.md`（Prefab、新名、来源名、改名前父路径、用途）。
+- **名字尽量全局唯一**：PlayMode 测试按唯一节点名查找，新绑定名避开其他界面已有的名字（如 `m_btnClose`、`m_textTitle` 已有多处），用带语义的名字。测试不按其全局查找的同构节点可以同名（棋盘页、背包、奖励弹窗的布局根都叫 `m_rectDesign`）。
+
 配置中共有 25 条规则，按源码列表顺序匹配：
 
 | 顺序 | 前缀 | `UIComponentName` | 生成字段类型 | 备注 |
@@ -84,7 +88,7 @@ UI 脚本生成前缀以 `GameUnity/Assets/Editor/UIScriptGenerator/UIScriptGene
 | 20 | `m_canvas` | `Canvas` | `Canvas` |  |
 | 21 | `m_toggle` | `Toggle` | `Toggle` | 会生成 toggle 回调 |
 | 22 | `m_dropDown` | `Dropdown` | `Dropdown` | uGUI Dropdown，大写 D |
-| 23 | `m_tmpInput` | `TMP_InputField` | `TMP_InputField` | TextMeshPro，需 `TextMeshPro` 编译符号 |
+| 23 | `m_tmpInput` | `TMP_InputField` | `TMP_InputField` | TextMeshPro |
 | 24 | `m_tmpDropdown` | `TMP_Dropdown` | `TMP_Dropdown` | TextMeshPro，Dropdown 大写 D |
 | 25 | `m_tmp` | `TextMeshProUGUI` | `TextMeshProUGUI` | 必须在 TMP 复合前缀之后 |
 
@@ -128,11 +132,11 @@ UI 脚本生成前缀以 `GameUnity/Assets/Editor/UIScriptGenerator/UIScriptGene
 | `ToggleGroup` | `UnityEngine.UI.ToggleGroup` |  |
 | `AnimationCurve` | `UnityEngine.AnimationCurve` |  |
 | `CanvasGroup` | `UnityEngine.CanvasGroup` |  |
-| `TextMeshProUGUI` | `TMPro.TextMeshProUGUI` | 需 `TextMeshPro` 编译符号和 `using TMPro;` |
+| `TextMeshProUGUI` | `TMPro.TextMeshProUGUI` | 生成文件有 TMP 字段时才写 `using TMPro;` |
 | `Canvas` | `UnityEngine.Canvas` |  |
 | `Dropdown` | `UnityEngine.UI.Dropdown` |  |
-| `TMP_InputField` | `TMPro.TMP_InputField` | 需 `TextMeshPro` 编译符号和 `using TMPro;` |
-| `TMP_Dropdown` | `TMPro.TMP_Dropdown` | 需 `TextMeshPro` 编译符号和 `using TMPro;` |
+| `TMP_InputField` | `TMPro.TMP_InputField` | 生成文件有 TMP 字段时才写 `using TMPro;` |
+| `TMP_Dropdown` | `TMPro.TMP_Dropdown` | 生成文件有 TMP 字段时才写 `using TMPro;` |
 
 字段名由节点名去掉代码风格前缀后再加当前代码风格前缀生成，组件语义片段会保留。当前 `UIScriptGeneratorSettings.asset` 的 `codeStyle` 是 `MPrefix`，例如 `m_btnClose` 生成 `private Button m_btnClose;`，`m_dropDownLanguage` 生成 `private Dropdown m_dropDownLanguage;`。
 

@@ -274,7 +274,7 @@ GameObject:
   - component: {fileID: 8682090719990613277}
   - component: {fileID: 3753645470263883534}
   m_Layer: 5
-  m_Name: BigBg_giftopen
+  m_Name: m_imgGiftOpen
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -720,7 +720,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6924046452153139355}
   m_Layer: 5
-  m_Name: Design
+  m_Name: m_rectDesign
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -760,7 +760,7 @@ GameObject:
   - component: {fileID: 32245787470579496}
   - component: {fileID: 6843177136180326198}
   m_Layer: 5
-  m_Name: DayText
+  m_Name: m_textPopupDay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -930,7 +930,7 @@ GameObject:
   - component: {fileID: 4632137199917992783}
   - component: {fileID: 5810688910131582360}
   m_Layer: 5
-  m_Name: Btn_green1
+  m_Name: m_btnClaimReward
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -997,7 +997,7 @@ MonoBehaviour:
     m_SelectedTrigger: Selected
     m_DisabledTrigger: Disabled
   m_Interactable: 1
-  m_TargetGraphic: {fileID: 0}
+  m_TargetGraphic: {fileID: 5810688910131582360}
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
@@ -1052,7 +1052,7 @@ GameObject:
   - component: {fileID: 2650344170604647584}
   - component: {fileID: 7081339323557649753}
   m_Layer: 5
-  m_Name: day_text
+  m_Name: m_textCalendarDay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1257,7 +1257,7 @@ GameObject:
   - component: {fileID: 7174093120443753231}
   - component: {fileID: 3245657429173008972}
   m_Layer: 5
-  m_Name: levelup_Group
+  m_Name: m_canvasGroupContent
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1491,7 +1491,7 @@ GameObject:
   - component: {fileID: 6916315281692955987}
   - component: {fileID: 1443175581932429351}
   m_Layer: 5
-  m_Name: BigBg_trail4
+  m_Name: m_rectBanner
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1563,8 +1563,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 3656918076068229945}
+  - component: {fileID: 5394026840958029941}
   m_Layer: 5
-  m_Name: PopTodayRewardItem
+  m_Name: m_itemPopupReward
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1591,6 +1592,28 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &5394026840958029941
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5079272791666502073}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 3207543588204304921}
+  - {fileID: 8687213599121689198}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergePopupReward
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget
 --- !u!1 &5498253935650635989
 GameObject:
   m_ObjectHideFlags: 0
@@ -1604,7 +1627,7 @@ GameObject:
   - component: {fileID: 8687213599121689198}
   - component: {fileID: 934529681326325860}
   m_Layer: 5
-  m_Name: RewardCount
+  m_Name: m_textCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1698,7 +1721,7 @@ GameObject:
   - component: {fileID: 6156562599064726040}
   - component: {fileID: 616308779716829354}
   m_Layer: 5
-  m_Name: BigBg_giftoff
+  m_Name: m_imgGiftClosed
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1946,7 +1969,7 @@ GameObject:
   - component: {fileID: 1305439633334793912}
   - component: {fileID: 3207543588204304921}
   m_Layer: 5
-  m_Name: RewardIcon
+  m_Name: m_imgIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2152,7 +2175,7 @@ GameObject:
   - component: {fileID: 82247582417164648}
   - component: {fileID: 5507058863041540114}
   m_Layer: 5
-  m_Name: maskBg
+  m_Name: m_imgMask
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2227,6 +2250,7 @@ GameObject:
   - component: {fileID: 5117583265589905807}
   - component: {fileID: 2783640051145340117}
   - component: {fileID: 3478203810922650638}
+  - component: {fileID: 6270277527823400065}
   m_Layer: 5
   m_Name: MergeRewardPopupUI
   m_TagString: Untagged
@@ -2306,6 +2330,36 @@ CanvasGroup:
   m_Interactable: 1
   m_BlocksRaycasts: 1
   m_IgnoreParentGroups: 0
+--- !u!114 &6270277527823400065
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9007954522463684778}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 6924046452153139355}
+  - {fileID: 5507058863041540114}
+  - {fileID: 3245657429173008972}
+  - {fileID: 2891448198004942081}
+  - {fileID: 2650344170604647584}
+  - {fileID: 8368658348219633508}
+  - {fileID: 32245787470579496}
+  - {fileID: 3656918076068229945}
+  - {fileID: 616308779716829354}
+  - {fileID: 3753645470263883534}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeRewardPopupUI
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWindow
 --- !u!1 &9159373672865234702
 GameObject:
   m_ObjectHideFlags: 0

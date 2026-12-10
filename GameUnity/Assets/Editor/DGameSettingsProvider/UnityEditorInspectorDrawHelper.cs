@@ -168,11 +168,25 @@ public static class UnityEditorInspectorDrawHelper
         for (int i = 0; i < selectedGameObjects.Length; i++)
         {
             var go = selectedGameObjects[i];
-            if (go != null && !go.TryGetComponent<UIBindComponent>(out _))
+            if (go == null || go.TryGetComponent<UIBindComponent>(out _))
             {
-                UIScriptGenerator.GenerateUIComponentScript();
-                UIScriptGenerator.GenerateCSharpScript(false);
-                Debug.Log($"{go.name}: Bind UI Component");
+                continue;
+            }
+
+            // 挂绑定组件后走与 GenerateBindings 相同的核心：列表与 _Gen.g.cs 同一次生成，不写剪贴板
+            var bind = UIScriptGenerator.ConfigureBinding(go, go.name, "UIWindow");
+            if (UnityEditor.SceneManagement.PrefabStageUtility.GetPrefabStage(go) == null && PrefabUtility.IsPartOfPrefabInstance(go))
+            {
+                PrefabUtility.ApplyAddedComponent(bind, PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go), InteractionMode.AutomatedAction);
+            }
+            try
+            {
+                var written = UIScriptGenerator.GenerateBindings(bind);
+                Debug.Log($"{go.name}: Bind UI Component\n{string.Join("\n", written)}");
+            }
+            catch (System.InvalidOperationException e)
+            {
+                Debug.LogError(e.Message, go);
             }
         }
     }

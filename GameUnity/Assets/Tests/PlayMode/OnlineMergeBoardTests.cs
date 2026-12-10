@@ -54,7 +54,7 @@ public sealed class OnlineMergeBoardTests
         var ports = File.ReadAllLines(fixture);
         Assert.That(ports.Length, Is.EqualTo(2));
         yield return LoadLogin();
-        Assert.That(GameObject.Find("m_btnOnlineMerge"), Is.Null);
+        Assert.That(Exists("m_btnOnlineMerge"), Is.False);
         var online = new OnlineFixture(int.Parse(ports[0]), int.Parse(ports[1]));
         try
         {
@@ -76,8 +76,8 @@ public sealed class OnlineMergeBoardTests
         online.HoldFirstConfirmation = true;
         yield return online.StartLogin();
         yield return WaitFor(() => online.Mismatch && !GameClient.Instance.IsStatusEnter, "版本不匹配时退出 Gate");
-        Assert.That(GameObject.Find("m_btnOnlineMerge"), Is.Null);
-        Assert.That(GameObject.Find("MergeGmEntry"), Is.Not.Null);
+        Assert.That(Exists("m_btnOnlineMerge"), Is.False);
+        Assert.That(Exists("MergeGmEntry"), Is.True);
         online.WrongVersion = false;
         LoginNetMgr.Instance.LoginGateRequest().Coroutine();
         yield return online.EnterBoard();
@@ -94,7 +94,7 @@ public sealed class OnlineMergeBoardTests
         yield return MergeSecondPair(session, second);
         Assert.That(online.Confirmed, Is.Zero, "首条确认被暂扣，客户端还没有收到任何确认");
         yield return WaitFor(() => Feedback().Contains("操作尚未确认"), "确认超时后可以重试");
-        yield return Click(Find("RetryMergeSync"));
+        yield return Click(Find("m_btnRetry"));
         yield return WaitFor(() => online.Confirmed == 2, "原序号重试成功");
         Assert.That(batches[1].Branch, Is.EqualTo(batches[0].Branch));
         Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, MergeCommandType.Drag, first.Source, first.Target) }));
@@ -149,11 +149,11 @@ public sealed class OnlineMergeBoardTests
         GameClient.Instance.Disconnect();
         yield return WaitFor(() => online.Recoveries == recoveries + 1 && Feedback() == G.R(Texts.Restored),
             "重连恢复后说明栏为恢复提示");
-        yield return Click(Find("BtnBag"));
-        yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
-        yield return Click(BagSlot(session.State.BackpackCapacity, "UnLockSlotButton").gameObject);
+        yield return Click(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
+        yield return Click(BagSlot(session.State.BackpackCapacity, "m_btnExpand").gameObject);
         Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.Restored)), "点扩容后恢复提示消失");
-        yield return Click(Find("Exitbutton"));
+        yield return Click(Find("m_btnCloseBag"));
         yield return WaitFor(() => online.Confirmed == online.Commits.Count, "扩容得到服务器确认", 60);
     }
 
@@ -184,7 +184,7 @@ public sealed class OnlineMergeBoardTests
         LogAssert.Expect(LogType.Error, new Regex("账号在别处登录"));
         var login = online.LoginData;
         online.LoginFromAnotherSession(online.Auth.Token, login.CurServerInfo.ServerID).Coroutine();
-        yield return WaitFor(() => online.ReplacementLoggedIn && GameObject.Find("MergeGmEntry") != null,
+        yield return WaitFor(() => online.ReplacementLoggedIn && Exists("MergeGmEntry"),
             "另一会话登录后，旧会话返回登录页");
         Assert.That(GameClient.Instance.Status, Is.EqualTo(GameClientStatus.StatusClose));
         Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
@@ -376,7 +376,7 @@ public sealed class OnlineMergeBoardTests
         int outputs = commits.Skip(beforeTaps).Count(commit => commit.Command.Kind == MergeCommandType.TapEmitter);
         Assert.That(outputs, Is.GreaterThanOrEqualTo(2), "发射器至少产出两次");
         Assert.That(session.State.Stamina, Is.EqualTo(stamina - outputs * session.Rules.Settings.EmitterStaminaCost));
-        Assert.That(Shown("EnergyValue"), Is.EqualTo(session.State.Stamina.ToString()), "花掉的体力立即扣");
+        Assert.That(Shown("m_textStamina"), Is.EqualTo(session.State.Stamina.ToString()), "花掉的体力立即扣");
         yield return WaitForPresentation(session);
         AssertBoard(session.State);
         var produced = ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: false).Value;
@@ -421,14 +421,14 @@ public sealed class OnlineMergeBoardTests
 
         // 气泡：选中后出现戳破和钻石释放；释放保留里面的资源棋子。
         yield return Tap(bubble);
-        yield return WaitFor(() => GameObject.Find("PopByDiamond") != null, "选中的气泡出现释放按钮");
+        yield return WaitFor(() => Exists("m_btnReleaseBubble"), "选中的气泡出现释放按钮");
         int releasePrice = MergeGame.BubbleReleasePrice(session.Rules, session.Project(), bubble);
-        AssertPriceLabel("PopByDiamond", releasePrice, Texts.Get);
+        AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
         if (!offline)
             Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble)), "气泡的说明是来源的固定文案");
         yield return Capture($"{prefix}-bubble-selected");
         var beforeRelease = session.State;
-        yield return Click(Find("PopByDiamond"));
+        yield return Click(Find("m_btnReleaseBubble"));
         Assert.That(session.State.States[bubble], Is.EqualTo(CellState.Normal));
         Assert.That(session.State.Cells[bubble], Is.EqualTo(putBubble.OrderID), "释放保留原棋子");
         Assert.That(session.State.Diamond, Is.EqualTo(beforeRelease.Diamond - releasePrice));
@@ -449,15 +449,15 @@ public sealed class OnlineMergeBoardTests
         // 领取：GM 往临时奖励仓放一个棋子，点入口领取到行优先第一个空格。
         ClientGM.Instance.HandleClientGm($"{storeReward.GmOrder} {storeReward.OrderID}");
         Assert.That(session.State.RewardDepot, Is.EqualTo(new[] { storeReward.OrderID }));
-        yield return WaitFor(() => GameObject.Find("MergeRewardDepot") != null, "临时奖励仓入口出现");
+        yield return WaitFor(() => Exists("MergeRewardDepot"), "临时奖励仓入口出现");
         int claimTarget = session.State.States.ToList().IndexOf(CellState.Empty);
-        Find("MergeRewardDepot").transform.Find("RewardDepot/Rewards").GetComponent<Button>().onClick.Invoke();
+        Find(Find("MergeRewardDepot"), "m_btnDepot").GetComponent<Button>().onClick.Invoke();
         yield return null;
         Assert.That(session.State.RewardDepot, Is.Empty);
         Assert.That(session.State.Cells[claimTarget], Is.EqualTo(storeReward.OrderID), "领取到行优先第一个空格");
         yield return WaitForPresentation(session);
         AssertBoard(session.State);
-        Assert.That(GameObject.Find("MergeRewardDepot"), Is.Null, "领完后入口隐藏");
+        Assert.That(Exists("MergeRewardDepot"), Is.False, "领完后入口隐藏");
         yield return Capture($"{prefix}-claimed");
 
         Assert.That(commits.Skip(beforeGm).Select(commit => commit.Command.Kind), Is.EqualTo(new[]
@@ -497,7 +497,7 @@ public sealed class OnlineMergeBoardTests
         var beforeSale = session.State;
 
         yield return Tap(sellCell);
-        yield return Click(Find("Sell"));
+        yield return Click(Find("m_btnSell"));
         Assert.That(session.State.Cells[sellCell], Is.Zero);
         Assert.That(session.State.Gold, Is.EqualTo(beforeSale.Gold + sellable.SellPrice), "出售按棋子表的售价加金币");
         yield return WaitForPresentation(session);
@@ -507,7 +507,7 @@ public sealed class OnlineMergeBoardTests
             Assert.That(Feedback(), Is.EqualTo(G.R(Texts.UndoSell, sellable.SellPrice)));
         yield return Capture($"{prefix}-sold-undo-button");
 
-        yield return Click(Find("Revert"));
+        yield return Click(Find("m_btnUndo"));
         Assert.That(session.State.Cells[sellCell], Is.EqualTo(sellable.Id), "撤销把棋子放回原格");
         Assert.That(session.State.Gold, Is.EqualTo(beforeSale.Gold), "撤销扣回金币");
         AssertBoard(session.State);
@@ -518,8 +518,8 @@ public sealed class OnlineMergeBoardTests
         Assert.That(session.State.Backpack, Is.EqualTo(new[] { sellable.Id }));
         Assert.That(session.State.Cells[sellCell], Is.Zero);
         AssertBoard(session.State);
-        yield return Click(Find("BtnBag"));
-        yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+        yield return Click(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
         yield return WaitForIcons(session);
         AssertBag(session);
         yield return Capture($"{prefix}-bag-stored");
@@ -527,18 +527,18 @@ public sealed class OnlineMergeBoardTests
         int capacity = session.State.BackpackCapacity;
         int expandPrice = MergeGame.BackpackExpandPrice(session.Rules, session.State);
         int diamond = session.State.Diamond;
-        Assert.That(BagSlot(capacity, "UnLockSlotButton/GameText").GetComponent<Text>().text, Is.EqualTo(expandPrice.ToString()));
-        yield return Click(BagSlot(capacity, "UnLockSlotButton").gameObject);
+        Assert.That(BagSlot(capacity, "m_textExpandPrice").GetComponent<Text>().text, Is.EqualTo(expandPrice.ToString()));
+        yield return Click(BagSlot(capacity, "m_btnExpand").gameObject);
         Assert.That(session.State.BackpackCapacity, Is.EqualTo(capacity + 1));
         Assert.That(session.State.Diamond, Is.EqualTo(diamond - expandPrice), "扩容按扩容表扣钻石");
         AssertBag(session);
         yield return Capture($"{prefix}-bag-expanded");
 
-        yield return Click(BagSlot(0, "Item").gameObject);
+        yield return Click(BagSlot(0, "m_btnPiece").gameObject);
         Assert.That(session.State.Backpack, Is.Empty);
         Assert.That(session.State.Cells[sellCell], Is.EqualTo(sellable.Id), "出包到行优先第一个空格");
         AssertBag(session);
-        yield return Click(Find("Exitbutton"));
+        yield return Click(Find("m_btnCloseBag"));
         AssertBoard(session.State);
         AssertTopBar(session.State);
         yield return Capture($"{prefix}-bag-taken");
@@ -572,7 +572,7 @@ public sealed class OnlineMergeBoardTests
         }
         // 出包后棋盘又满了：卖掉那个棋子，腾出一格摆订单要的棋子。
         yield return Tap(sellCell);
-        yield return Click(Find("Sell"));
+        yield return Click(Find("m_btnSell"));
         Assert.That(session.State.Cells[sellCell], Is.Zero);
         yield return CompleteDayAndClaim(session, prefix);
         Assert.That(session.State.Day, Is.EqualTo(day + 1));
@@ -697,7 +697,7 @@ public sealed class OnlineMergeBoardTests
         /// <summary>等同步快照进入主页，点联机入口打开棋盘页，核对权威初始棋盘。</summary>
         public IEnumerator EnterBoard()
         {
-            yield return WaitFor(() => GameObject.Find("m_btnOnlineMerge") != null, "同步快照后进入主页");
+            yield return WaitFor(() => Exists("m_btnOnlineMerge"), "同步快照后进入主页");
             Assert.That(OpenedSequence, Is.Zero, "新账号的权威快照从序号 0 开始");
             yield return Click(Find("m_btnOnlineMerge"));
             BoardSession = OnlineSession();

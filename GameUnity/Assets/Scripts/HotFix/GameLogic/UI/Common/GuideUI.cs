@@ -634,7 +634,7 @@ namespace GameLogic
                 return null;
             }
 
-            var targetTrans = DGame.Utility.UnityUtil.FindChildByName(window.transform, componentName);
+            var targetTrans = DGame.Utility.UnityUtil.FindChildByName(window.transform, componentName); // redline-ok: 引导按配置的节点名在任意窗口里找点击目标，目标不属于本界面的绑定
             if (targetTrans == null)
             {
                 DLogger.Warning($"[GuideUI] ClickTarget component not found. GuideId:{stepCfg.GuideId}, Window:{windowName}, Component:{componentName}");

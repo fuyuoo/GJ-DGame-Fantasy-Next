@@ -53,7 +53,7 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 异步测试使用调用方的总体期限；CLI 请求超时不能当作后台测试已结束。总体期限到期后报告 blocked/结果未知，记录最后状态与耗时，保留现场；不自动取消测试、删除状态文件或换入口重放。无需为此新增执行脚本。
 
-`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
+`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--filter-type testname`（MCP `test_run` 的 `filter`）按用例全名子串匹配，不支持 `A|B`；要跑多个类就分开调用，或按程序集跑。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
 
 ## 写入与结果
 

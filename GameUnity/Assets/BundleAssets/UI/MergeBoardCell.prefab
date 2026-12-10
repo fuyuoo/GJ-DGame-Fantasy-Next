@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 4291618771816356153}
   - component: {fileID: 1857393345533924637}
   m_Layer: 5
-  m_Name: BonusMask
+  m_Name: m_goRewardMask
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -90,7 +90,7 @@ GameObject:
   - component: {fileID: 6469140481224652342}
   - component: {fileID: 3455862049101542806}
   m_Layer: 5
-  m_Name: BubbleMask
+  m_Name: m_rectBubble
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -164,6 +164,7 @@ GameObject:
   - component: {fileID: 3551491115917791331}
   - component: {fileID: 4206726055817404279}
   - component: {fileID: 4224889506522673888}
+  - component: {fileID: 3236595915939247550}
   m_Layer: 5
   m_Name: MergeBoardCell
   m_TagString: Untagged
@@ -233,6 +234,43 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &3236595915939247550
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1087849701018802380}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 2933516854112559634}
+  - {fileID: 322166913436347782}
+  - {fileID: 9058269996288935923}
+  - {fileID: 694725997038142377}
+  - {fileID: 8069394072110617837}
+  - {fileID: 8268488812137453248}
+  - {fileID: 2970851308835733041}
+  - {fileID: 7577919050207661266}
+  - {fileID: 8903494272835456022}
+  - {fileID: 7561029930204859268}
+  - {fileID: 8427892730283261944}
+  - {fileID: 4636610335113090227}
+  - {fileID: 5050038790752711068}
+  - {fileID: 7325752311411325512}
+  - {fileID: 8636206609493895264}
+  - {fileID: 881896121001601838}
+  - {fileID: 1529276689809563414}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeBoardCell
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget
 --- !u!1 &1273617368659763158
 GameObject:
   m_ObjectHideFlags: 0
@@ -318,7 +356,7 @@ GameObject:
   - component: {fileID: 1036653462329847328}
   - component: {fileID: 2933516854112559634}
   m_Layer: 5
-  m_Name: bgImage
+  m_Name: m_imgOrderBadge
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -394,7 +432,7 @@ GameObject:
   - component: {fileID: 6376731633018325238}
   - component: {fileID: 987571404788262803}
   m_Layer: 5
-  m_Name: Item
+  m_Name: m_rectItem
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -639,7 +677,7 @@ GameObject:
   - component: {fileID: 694725997038142377}
   - component: {fileID: 8242407822514955308}
   m_Layer: 5
-  m_Name: GameImage
+  m_Name: m_imgPiece
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -727,7 +765,7 @@ GameObject:
   - component: {fileID: 8161573941999868179}
   - component: {fileID: 9172950557417026368}
   m_Layer: 5
-  m_Name: IsMax
+  m_Name: m_goMaxLevel
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -878,7 +916,7 @@ GameObject:
   - component: {fileID: 7724864021753758630}
   - component: {fileID: 7561029930204859268}
   m_Layer: 5
-  m_Name: CDMask
+  m_Name: m_imgChargeMask
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1028,7 +1066,7 @@ GameObject:
   - component: {fileID: 7584720134410689704}
   - component: {fileID: 1529276689809563414}
   m_Layer: 5
-  m_Name: Level
+  m_Name: m_textUnlockDay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1107,7 +1145,7 @@ GameObject:
   - component: {fileID: 1924116332459223862}
   - component: {fileID: 2947030468886097874}
   m_Layer: 5
-  m_Name: LockImage
+  m_Name: m_goHalfMask
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1182,7 +1220,7 @@ GameObject:
   - component: {fileID: 8252844258580262235}
   - component: {fileID: 6335279606078386164}
   m_Layer: 5
-  m_Name: LevelMask
+  m_Name: m_goDayMask
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1259,7 +1297,7 @@ GameObject:
   - component: {fileID: 1087508141083083436}
   - component: {fileID: 6188596429836936293}
   m_Layer: 5
-  m_Name: CDImg
+  m_Name: m_goCharge
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1384,7 +1422,7 @@ GameObject:
   - component: {fileID: 6528438446630167770}
   - component: {fileID: 7325752311411325512}
   m_Layer: 5
-  m_Name: BonusImg
+  m_Name: m_imgReward
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1497,7 +1535,7 @@ GameObject:
   - component: {fileID: 3193055222006316267}
   - component: {fileID: 818702212779337479}
   m_Layer: 5
-  m_Name: Mask
+  m_Name: m_rectMask
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1817,7 +1855,7 @@ GameObject:
   - component: {fileID: 8636206609493895264}
   - component: {fileID: 1999227742545274934}
   m_Layer: 5
-  m_Name: BonusTxt
+  m_Name: m_textRewardCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2133,9 +2171,13 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6491089004954190676, guid: 5d2ef119aca27554e917ab298c7d45c8, type: 3}
+      propertyPath: m_Name
+      value: m_goEmitterStamina
+      objectReference: {fileID: 0}
     - target: {fileID: 9110290311182350294, guid: 5d2ef119aca27554e917ab298c7d45c8, type: 3}
       propertyPath: m_Name
-      value: BoardItemTransmitterHintEffect
+      value: m_goEmitterBadge
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -2145,6 +2187,11 @@ PrefabInstance:
 --- !u!224 &2970851308835733041 stripped
 RectTransform:
   m_CorrespondingSourceObject: {fileID: 2671199862955377438, guid: 5d2ef119aca27554e917ab298c7d45c8, type: 3}
+  m_PrefabInstance: {fileID: 876116810979573039}
+  m_PrefabAsset: {fileID: 0}
+--- !u!224 &7577919050207661266 stripped
+RectTransform:
+  m_CorrespondingSourceObject: {fileID: 7278585157033161213, guid: 5d2ef119aca27554e917ab298c7d45c8, type: 3}
   m_PrefabInstance: {fileID: 876116810979573039}
   m_PrefabAsset: {fileID: 0}
 --- !u!1001 &3033557963176636362
@@ -2237,7 +2284,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7216292407917654428, guid: ed85d1dc2442f1644a4172c2512caec4, type: 3}
       propertyPath: m_Name
-      value: BoardItemEmitterLandingRingEffect
+      value: m_goLandingRing
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

@@ -1,7 +1,7 @@
 # 来源工程棋盘页：显隐与状态规则清单
 
 来源：`D:\Games\Client\GameClient`（Unity 2022.3.62f3），2026-12-09 实际运行（Editor Play，自动无引导离线进入，Game 视图 1220×2656）取证。
-代码路径均相对 `Assets/Scripts/CyStarRoad/`，行号为取证时的文件行号。对照截图在本目录（下称「图 NN」= `src-NN-*.jpg`，入库时由 PNG 转成 JPEG），运行态层级导出为本目录 `dump-*.txt`。订单栏与奖励弹窗的基准见 [订单栏与奖励弹窗-取图说明](订单栏与奖励弹窗-取图说明.md)。
+代码路径均相对 `Assets/Scripts/CyStarRoad/`，行号为取证时的文件行号。对照截图在本目录（下称「图 NN」= `src-NN-*.jpg`，入库时由 PNG 转成 JPEG），运行态层级导出为本目录 `dump-*.txt`。订单栏与奖励弹窗的基准见 [订单栏与奖励弹窗-取图说明](订单栏与奖励弹窗-取图说明.md)。文中节点路径是来源路径；本工程代码要绑定的节点已改成带前缀的名字（[#126](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/126)），对照见[节点改名对照](节点改名对照.md)。
 
 ## 0. 画布与缩放
 

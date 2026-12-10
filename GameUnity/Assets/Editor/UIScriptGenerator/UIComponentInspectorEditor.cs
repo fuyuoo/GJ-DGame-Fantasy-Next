@@ -154,38 +154,12 @@ namespace GameLogic
             EditorGUILayout.BeginVertical("HelpBox");
             EditorGUILayout.BeginHorizontal();
             {
-                if (GUILayout.Button("重新绑定组件", GUILayout.Height(25)))
+                // 两个按钮都按节点名重建组件列表并写出 _Gen.g.cs（与 UIScriptGenerator.GenerateBindings 共用核心）
+                bool rebind = GUILayout.Button("重新绑定组件", GUILayout.Height(25));
+                bool generate = GUILayout.Button("自动生成脚本", GUILayout.Height(25));
+                if (rebind || generate)
                 {
-                    RebindComponents();
-                }
-                var bothGeneric = UIScriptGeneratorSettings.GetUIGenType(m_uiType.stringValue)?.bothGeneric ?? false;
-                if (GUILayout.Button("自动生成脚本", GUILayout.Height(25)))
-                {
-                    if (bothGeneric)
-                    {
-                        if (string.IsNullOrWhiteSpace(m_widgetTypeName.stringValue) || string.IsNullOrWhiteSpace(m_dataTypeName.stringValue))
-                        {
-                            UnityEngine.Debug.LogError($"如果选择UI类型为: {m_uiType.stringValue} 则Widget的类型或者Data的数据类型不能为空。请检查{target.name}的UIBindComponent的设置！");
-                            return;
-                        }
-                    }
-                    // RemoveNullComponents();
-                    UIScriptGenerator.GenerateCSharpScript(true, false, true, m_genCodePath.stringValue,
-                        m_className.stringValue, m_uiTypeOptions[m_selectedIndex], m_isGenImpClass.boolValue, m_impCodePath.stringValue, m_widgetTypeName.stringValue, m_dataTypeName.stringValue);
-                }
-                if (GUILayout.Button("自动生成UniTask脚本", GUILayout.Height(25)))
-                {
-                    if (bothGeneric)
-                    {
-                        if (string.IsNullOrWhiteSpace(m_widgetTypeName.stringValue) || string.IsNullOrWhiteSpace(m_dataTypeName.stringValue))
-                        {
-                            UnityEngine.Debug.LogError($"如果选择UI类型为: {m_uiType.stringValue} 则Widget的类型或者Data的数据类型不能为空。请检查{target.name}的UIBindComponent的设置！");
-                            return;
-                        }
-                    }
-                    // RemoveNullComponents();
-                    UIScriptGenerator.GenerateCSharpScript(true, true, true, m_genCodePath.stringValue,
-                        m_className.stringValue, m_uiTypeOptions[m_selectedIndex], m_isGenImpClass.boolValue, m_impCodePath.stringValue, m_widgetTypeName.stringValue, m_dataTypeName.stringValue);
+                    GenerateBindings();
                 }
             }
             EditorGUILayout.EndHorizontal();
@@ -286,28 +260,26 @@ namespace GameLogic
             }
         }
 
-        private void RebindComponents()
+        private void GenerateBindings()
         {
             if (m_uiBindComponent == null) return;
-            m_uiBindComponent.Clear();
-            UIScriptGenerator.GenerateUIComponentScript();
-            UIScriptGenerator.GenerateCSharpScript(false);
-        }
-
-        private void RemoveNullComponents()
-        {
-            if (m_uiBindComponent == null) return;
-
-            for (int i = m_componentsProperty.arraySize - 1; i >= 0; i--)
-            {
-                SerializedProperty element = m_componentsProperty.GetArrayElementAtIndex(i);
-                if (element.objectReferenceValue == null)
-                {
-                    m_componentsProperty.DeleteArrayElementAtIndex(i);
-                }
-            }
             serializedObject.ApplyModifiedProperties();
-            Debug.Log($"已清除空引用，剩余组件数量: {m_componentsProperty.arraySize}");
+            try
+            {
+                var written = UIScriptGenerator.GenerateBindings(m_uiBindComponent);
+                if (m_isGenImpClass.boolValue)
+                {
+                    UIScriptGenerator.GenerateImpCSharpScript(m_uiBindComponent.transform, m_className.stringValue,
+                        m_impCodePath.stringValue);
+                }
+                Debug.Log(written.Count == 0 ? "绑定与生成文件已是最新" : $"已写出：\n{string.Join("\n", written)}");
+            }
+            catch (System.InvalidOperationException e)
+            {
+                // 入口校验失败时不写文件，把节点路径等信息显示给使用者；其他异常照常抛出带堆栈
+                Debug.LogError(e.Message, m_uiBindComponent);
+            }
+            serializedObject.Update();
         }
 
         private static void DrawFolderField(string label, string labelIcon, SerializedProperty pathProperty)

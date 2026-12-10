@@ -49,6 +49,7 @@
 8. **资源文件边界**：不直接编辑 Scene/Prefab YAML、GUID 或 `.meta` 文件来替代 Unity 资源数据库操作；新增源文件的 `.meta` 由 Unity 生成。
 9. **工程绑定**：Unity CLI、Editor、Player 和资源验证必须绑定当前 `DGame/GameUnity` 的规范化绝对路径，不使用其他 Unity 工程结果替代。
 10. **敏感信息**：Pipeline 实例描述文件和运行时响应中的鉴权信息不得写入日志、报告或提交内容。
+11. **界面节点绑定只用生成**：业务界面（`Assets/Scripts/HotFix/GameLogic/UI/`）的节点引用只来自生成的 `UI/Gen/<类名>_Gen.g.cs` + Prefab 上的 `UIBindComponent`；改 Prefab 后用生成器入口 `GenerateBindings` 重新生成（用法见 [ui-patterns.md](../.agents/skills/dgame-dev/references/ui-patterns.md#生成器入口)）。不手写按路径、名字或子节点序号查找节点，pre-merge 红线 `ui node lookup by path` 拦截 `GameLogic/UI/` 与 `Tests/PlayMode/`。要绑定的节点按前缀命名（[naming-rules.md](../.agents/skills/dgame-dev/references/naming-rules.md#ui-节点前缀)），未绑定的保留来源名；从来源迁入的节点改名登记到[节点改名对照](../docs/design/系统/棋盘与生产/基准/节点改名对照.md)。
 
 ### 界面素材与动效
 

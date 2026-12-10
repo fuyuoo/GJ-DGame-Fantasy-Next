@@ -68,7 +68,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(spawned.Select(item => item.Target), Is.EqualTo(neighbours), "补满八邻格，按 X、再按 Y");
             Assert.That(neighbours.Any(PieceShown), Is.False, "产物落地前不显示");
             // 截图要等帧，先记下第一件刚出发的位置。
-            var firstStart = Find("tempFly").transform.Cast<Transform>().Single(child => child.name == "MergeRewardFly").position;
+            var firstStart = Find("m_tfFly").transform.Cast<Transform>().Single(child => child.name == "MergeRewardFly").position;
             yield return Capture("auto-emit-flying");
 
             var flights = new List<Flight>();
@@ -97,7 +97,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Tap(neighbours[0]);
             yield return Frames(60);
             Assert.That(autoEmits, Has.Count.EqualTo(1), "整体重算后再等 60 帧，提交条数不变");
-            yield return Click(Find("CloseMergeBoard"));
+            yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {
@@ -162,7 +162,7 @@ public sealed partial class OfflineMergeBoardTests
             ExecuteEvents.Execute(cell, PointerOver(held), ExecuteEvents.beginDragHandler);
             ExecuteEvents.Execute(cell, PointerOver(outside), ExecuteEvents.dragHandler);
             yield return null;
-            Assert.That(cell.transform.Find("ItemRoot/Item"), Is.Null, "棋子被拿起");
+            Assert.That(Exists(cell, "m_rectItem"), Is.False, "棋子被拿起");
 
             // 拿着棋子时腾出另一个邻格：删除落地、棋盘空闲后也不补。
             Assert.That(session.TrySubmit(MergeCommand.Delete(vacated), out var deleted) && deleted == MergeRejection.None,
@@ -183,7 +183,7 @@ public sealed partial class OfflineMergeBoardTests
                 Is.EqualTo(new[] { held, vacated }),
                 "补上拿走的格子和腾出的格子");
             yield return WaitForPresentation(session);
-            yield return Click(Find("CloseMergeBoard"));
+            yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {
@@ -228,12 +228,12 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(new[] { nineIcon, tenIcon }, Has.None.EqualTo(TbMergePieceConfig.DataMap[808].Icon), "与 8 级不同");
             Assert.That(IconName(nine), Is.EqualTo(nineIcon), "809 显示自己的图标");
             Assert.That(IconName(ten), Is.EqualTo(tenIcon), "810 显示自己的图标");
-            var sprite = Find($"MergeCell{ten}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>().sprite;
+            var sprite = CellNode(ten, "m_imgPiece").GetComponent<Image>().sprite;
             Assert.That(sprite.texture, Is.Not.Null, "810 的图标是加载出来的贴图");
             Assert.That(EmitterStamina(nine) || EmitterStamina(ten), Is.False, "自动发射器没有体力角标");
             AssertBoard(session.State);
             yield return Capture("jewelry-box-9-10");
-            yield return Click(Find("CloseMergeBoard"));
+            yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {
@@ -263,17 +263,17 @@ public sealed partial class OfflineMergeBoardTests
         bool landedSeen = false, flightSeen = false;
         var watch = new System.Diagnostics.Stopwatch();
 
-        Image Icon(int cell) => GameObject.Find($"MergeCell{cell}")?.transform.Find("ItemRoot/Item/GameImage")
-            ?.GetComponent<Image>();
-        // 回调里不能断言：找不到节点时当作不显示。
-        bool ItemShown(int cell) => GameObject.Find($"MergeCell{cell}")?.transform.Find("ItemRoot/Item") is { } item &&
-                                item.gameObject.activeSelf;
-        bool Flying() => GameObject.Find("tempFly") is { } fly &&
-                         fly.transform.Cast<Transform>().Any(child => child.name == "MergeRewardFly");
+        // 回调里不能断言：找不到节点时当作不显示（Exists 只在同名节点多于一个时断言失败）。
+        Image Icon(int cell) => Exists($"MergeCell{cell}") && Exists(Find($"MergeCell{cell}"), "m_imgPiece")
+            ? CellNode(cell, "m_imgPiece").GetComponent<Image>()
+            : null;
+        bool ItemShown(int cell) => Exists($"MergeCell{cell}") && PieceShown(cell);
+        bool Flying() => Exists("m_tfFly") &&
+                         Find("m_tfFly").transform.Cast<Transform>().Any(child => child.name == "MergeRewardFly");
         // 画面渲染前读取：这一帧里落地刷新、起飞都已发生，读到的就是这一帧画出来的图标。
         void OnWillRender()
         {
-            if (openMs < 0 && GameObject.Find("MergeCell0") != null)
+            if (openMs < 0 && Exists("MergeCell0"))
                 openMs = watch.ElapsedMilliseconds;
             if (merging && !landedSeen && !ItemShown(source))
             {
@@ -337,7 +337,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(atFirstFlight.name, Is.EqualTo(boxIcon), "起飞时仍是 804 的图标");
 
             yield return WaitForPresentation(session);
-            yield return Click(Find("CloseMergeBoard"));
+            yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {
@@ -373,7 +373,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>这一格的棋子节点显示着（不等图标加载）。</summary>
     private static bool PieceShown(int cell) =>
-        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item") is { } item && item.gameObject.activeSelf;
+        Exists(Find($"MergeCell{cell}"), "m_rectItem") && CellNode(cell, "m_rectItem").activeSelf;
 
     private static IEnumerator Frames(int count)
     {

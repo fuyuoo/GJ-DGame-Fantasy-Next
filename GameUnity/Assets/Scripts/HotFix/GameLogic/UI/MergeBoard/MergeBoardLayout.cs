@@ -3,8 +3,9 @@ using UnityEngine;
 namespace GameLogic
 {
     /// <summary>
-    /// 棋盘页的布局适配，只在窗口创建时运行一次。拥有的节点：<c>Design/BoardPart</c>、<c>Design/BoardMark/Top</c> 与 <c>Bottom</c>、
-    /// <c>Design/OrderPart</c>（其中 <c>ScrollView</c>、<c>TaskItem/OrdeItem</c> 只读量取）、<c>Design/bg/Top</c> 与其 <c>GameImage</c>。
+    /// 棋盘页的布局适配，只在窗口创建时运行一次。节点都由窗口的生成字段传入：调整 <c>m_rectBoard</c>、<c>m_rectOrders</c>、
+    /// <c>m_rectScenery</c>、<c>m_rectWindowFrame</c>；只读量取 <c>m_rectDesign</c>、<c>m_rectBoardTopMark</c>、
+    /// <c>m_rectBoardBottomMark</c>、<c>m_rectOrderScroll</c> 与订单栏模板单元及其订单卡。
     /// </summary>
     internal static class MergeBoardLayout
     {
@@ -16,20 +17,20 @@ namespace GameLogic
         /// 来源 UI_ItemBoard.RefreshBoardScale 与 TryAlignBoardOrdersAndWindow 的移植：棋盘顶部在短屏标记和标准构图间过渡，
         /// 放不下才等比缩小；订单卡底边贴棋盘上方，窗框和窗景跟随。信息栏标题对齐没有移植。
         /// </summary>
-        /// <param name="root">棋盘页窗口根节点。</param>
-        public static void Fit(Transform root)
+        /// <param name="frame">Design 节点，棋盘、订单栏和窗景都在它的坐标系里量取。</param>
+        /// <param name="board">棋盘。</param>
+        /// <param name="topMark">短屏时棋盘顶部的标记。</param>
+        /// <param name="bottomMark">棋盘底边不低于的标记。</param>
+        /// <param name="orders">订单栏。</param>
+        /// <param name="scroll">订单栏的滚动视口。</param>
+        /// <param name="cell">订单栏模板单元。</param>
+        /// <param name="card">模板单元里的订单卡。</param>
+        /// <param name="scenery">窗景。</param>
+        /// <param name="window">窗框。</param>
+        public static void Fit(RectTransform frame, RectTransform board, RectTransform topMark, RectTransform bottomMark,
+            RectTransform orders, RectTransform scroll, RectTransform cell, RectTransform card, RectTransform scenery,
+            RectTransform window)
         {
-            var board = (RectTransform)root.Find("Design/BoardPart");
-            var frame = (RectTransform)board.parent;
-            var orders = (RectTransform)root.Find("Design/OrderPart");
-            var scroll = (RectTransform)orders.Find("ScrollView");
-            var cell = (RectTransform)orders.Find("TaskItem");
-            var card = (RectTransform)cell.Find("OrdeItem");
-            var scenery = (RectTransform)root.Find("Design/bg/Top");
-            var window = (RectTransform)scenery.Find("GameImage");
-            var topMark = (RectTransform)root.Find("Design/BoardMark/Top");
-            var bottomMark = (RectTransform)root.Find("Design/BoardMark/Bottom");
-
             Rect rect = frame.rect;
             float widthScale = rect.width / s_safeSize.x;
             float safeHeight = s_safeSize.y * widthScale;

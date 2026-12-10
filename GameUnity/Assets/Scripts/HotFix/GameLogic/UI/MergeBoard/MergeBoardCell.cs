@@ -9,57 +9,33 @@ using UnityEngine.UI;
 
 namespace GameLogic
 {
-    /// <summary>棋盘格：来源工程的 Slot 与放在 ItemRoot 下的 Item，按格子状态切换遮罩、半遮罩和气泡外观。</summary>
-    public sealed class MergeBoardCell : UIWidget
+    /// <summary>棋盘格：来源工程的 Slot 与其中的棋子，按格子状态切换遮罩、半遮罩和气泡外观。节点引用来自 <c>MergeBoardCell_Gen.g.cs</c>。</summary>
+    public partial class MergeBoardCell
     {
         // 来源 ItemViewMono.SetStatus：半遮罩棋子压暗。
         private static readonly Color s_halfMaskTint = new(0.666f, 0.666f, 0.666f, 1f);
         // 订单底板没有默认图：第一次加载完成前不画，免得空图显示成白块。
         private static readonly Action<Image> s_drawLoaded = image => image.enabled = true;
-        private Transform m_tfItemRoot;
-        private Image m_imgIcon;
-        private GameObject m_goBubble;
-        private GameObject m_goHalfMask;
-        private GameObject m_goDayMask;
-        private Text m_textUnlockDay;
-        private GameObject m_goRewardMask;
-        private Image m_imgReward;
-        private Text m_textRewardCount;
-        private GameObject m_goMaxLevel;
-        private GameObject m_goEmitterBadge;
-        private GameObject m_goEmitterStamina;
-        private GameObject m_goLandingRing;
         private ParticleSystem[] m_landingRingParticles;
         private float m_landingRingSeconds;
         private Tween m_landingRingTimer;
-        private GameObject m_goCharge;
-        private Image m_imgChargeMask;
         private CanvasGroup m_canvasGroup;
-        private Image m_imgOrderBadge;
+        // 棋子在格子里的父节点：拖起时棋子挂到飞行层，松手时放回这里。
+        private Transform m_itemParent;
         private bool m_dragging;
         private CancellationToken m_destroyToken;
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
-        public RectTransform Item { get; private set; }
+        public RectTransform Item => m_rectItem;
         /// <summary>盖住整格的遮罩，解开时收起。</summary>
-        public RectTransform Mask { get; private set; }
+        public RectTransform Mask => m_rectMask;
         /// <summary>罩在棋子上的气泡，释放或戳破时收起。</summary>
-        public RectTransform Bubble { get; private set; }
+        public RectTransform Bubble => m_rectBubble;
 
-        protected override void ScriptGenerator()
+        protected override void OnCreate()
         {
-            m_tfItemRoot = FindChild("ItemRoot");
-            Item = (RectTransform)FindChild("ItemRoot/Item");
-            m_imgIcon = FindChildComponent<Image>("ItemRoot/Item/GameImage");
-            Bubble = (RectTransform)FindChild("ItemRoot/Item/GameImage/BubbleMask");
-            m_goBubble = Bubble.gameObject;
-            m_goMaxLevel = FindChild("ItemRoot/Item/Superscript/IsMax").gameObject;
             // 来源运行时把角标粒子和落地光环从池里挂到格子上，这里直接嵌在 Prefab 里（默认隐藏）。
-            // 角标粒子的 lizi 是星星、dianli 是体力闪电；光环在棋子后层。
-            m_goEmitterBadge = FindChild("ItemRoot/Item/Superscript/Transmitter/BoardItemTransmitterHintEffect").gameObject;
-            m_goEmitterStamina = FindChild("ItemRoot/Item/Superscript/Transmitter/BoardItemTransmitterHintEffect/dianli")
-                .gameObject;
-            m_goLandingRing = FindChild("ItemRoot/Item/RearFX/BoardItemEmitterLandingRingEffect").gameObject;
+            // 角标粒子里来源名 lizi 是星星、m_goEmitterStamina（来源名 dianli）是体力闪电；光环在棋子后层。
             m_landingRingParticles = m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true);
             // 来源 BoardItemEffectPresentation：一次性粒子播放 延迟 + 时长 + 寿命 后收起。
             foreach (var particle in m_landingRingParticles)
@@ -68,17 +44,8 @@ namespace GameLogic
                 m_landingRingSeconds = Mathf.Max(m_landingRingSeconds,
                     main.startDelay.constantMax + main.duration + main.startLifetime.constantMax);
             }
-            m_goCharge = FindChild("ItemRoot/Item/Superscript/CDImg").gameObject;
-            m_imgChargeMask = FindChildComponent<Image>("ItemRoot/Item/Superscript/CDImg/CDMask");
-            m_canvasGroup = Item.GetComponent<CanvasGroup>();
-            m_goHalfMask = FindChild("ItemRoot/Item/LockImage").gameObject;
-            Mask = (RectTransform)FindChild("Mask");
-            m_goDayMask = FindChild("Mask/LevelMask").gameObject;
-            m_textUnlockDay = FindChildComponent<Text>("Mask/LevelMask/Level");
-            m_goRewardMask = FindChild("Mask/BonusMask").gameObject;
-            m_imgReward = FindChildComponent<Image>("Mask/BonusMask/BonusImg");
-            m_textRewardCount = FindChildComponent<Text>("Mask/BonusMask/BonusTxt");
-            m_imgOrderBadge = FindChildComponent<Image>("Background/bgImage");
+            m_canvasGroup = m_rectItem.GetComponent<CanvasGroup>();
+            m_itemParent = m_rectItem.parent;
             m_imgOrderBadge.enabled = false;
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
         }
@@ -107,11 +74,11 @@ namespace GameLogic
             m_goMaxLevel.SetActive(view.MaxLevel);
             ShowCharge(charge);
             Item.gameObject.SetActive(view.Piece != 0);
-            m_imgIcon.sprite = icon;
-            m_imgIcon.enabled = icon != null;
-            m_goBubble.SetActive(state == CellState.Bubble);
+            m_imgPiece.sprite = icon;
+            m_imgPiece.enabled = icon != null;
+            m_rectBubble.gameObject.SetActive(state == CellState.Bubble);
             m_goHalfMask.SetActive(state == CellState.HalfMask);
-            m_imgIcon.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
+            m_imgPiece.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
             Mask.gameObject.SetActive(state is CellState.DayMask or CellState.NormalMask or CellState.RewardMask);
             m_goDayMask.SetActive(state == CellState.DayMask && view.UnlockDay > 0);
             m_textUnlockDay.text = view.UnlockDay.ToString();
@@ -173,7 +140,7 @@ namespace GameLogic
                 return;
 
             m_dragging = false;
-            Item.SetParent(m_tfItemRoot, false);
+            Item.SetParent(m_itemParent, false);
             Item.SetSiblingIndex(0);
             Item.localPosition = Vector3.zero;
             Item.localScale = Vector3.one;

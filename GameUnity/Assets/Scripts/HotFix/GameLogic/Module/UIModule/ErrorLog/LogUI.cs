@@ -1,25 +1,10 @@
 ﻿using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
-	public partial class LogUI : UIWindow
+	public partial class LogUI
 	{
-		#region 脚本工具生成的代码
-
-		private Button m_btnClose;
-		private Text m_textError;
-
-		protected override void ScriptGenerator()
-		{
-			m_btnClose = FindChildComponent<Button>("m_btnClose");
-			m_textError = FindChildComponent<Text>("m_textError");
-			m_btnClose.onClick.AddListener(OnClickCloseBtn);
-		}
-
-		#endregion
-
 		#region Override
 
 		protected override ModelType GetModelType() => ModelType.NoneType;
@@ -52,7 +37,7 @@ namespace GameLogic
 
 		#region 事件
 
-		private void OnClickCloseBtn()
+		private partial void OnClickCloseBtn()
 		{
 			PopErrorLog().Forget();
 		}

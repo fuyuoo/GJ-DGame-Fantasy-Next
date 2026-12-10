@@ -111,7 +111,7 @@ public sealed partial class OfflineMergeBoardTests
                 .ToArray();
             yield return WaitFor(() => filled.Any(LandingRingActive), "自动补位的产物落地播光环");
             Assert.That(EmitterStars(auto) && !EmitterStamina(auto), Is.True, "补位后仍只有星星");
-            yield return Click(Find("CloseMergeBoard"));
+            yield return Click(Find("m_btnCloseBoard"));
 
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
@@ -140,7 +140,7 @@ public sealed partial class OfflineMergeBoardTests
             int dropped = merges[0].Events.Single(item => item.Kind == MergeEventKind.PieceSpawned).Target;
             yield return WaitFor(() => IconName(dropped) == IconName(resourceTop), "合成掉落落地");
             Assert.That(LandingRingActive(dropped), Is.False, "合成掉落落地不播光环");
-            yield return Click(Find("CloseMergeBoard"));
+            yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {
@@ -176,14 +176,11 @@ public sealed partial class OfflineMergeBoardTests
         return (MergeRules.FromTables(tables), center, emitter.Id, productTop.Id, belowTop.Id, resourceTop.Id);
     }
 
-    private static bool MaxLevelShown(int cell) =>
-        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/Superscript/IsMax").gameObject.activeInHierarchy;
+    private static bool MaxLevelShown(int cell) => CellNode(cell, "m_goMaxLevel").activeInHierarchy;
 
-    private static GameObject LandingRing(int cell) =>
-        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/RearFX/BoardItemEmitterLandingRingEffect").gameObject;
+    private static GameObject LandingRing(int cell) => CellNode(cell, "m_goLandingRing");
 
     private static bool LandingRingActive(int cell) => LandingRing(cell).activeInHierarchy;
 
-    private static ParticleSystem StarParticles(int cell) => Find($"MergeCell{cell}").transform
-        .Find("ItemRoot/Item/Superscript/Transmitter/BoardItemTransmitterHintEffect/lizi").GetComponent<ParticleSystem>();
+    private static ParticleSystem StarParticles(int cell) => CellNode(cell, "lizi").GetComponent<ParticleSystem>();
 }
