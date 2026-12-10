@@ -17,6 +17,8 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardShownState.cs" Link="Client/MergeBoardShownState.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewData.cs" Link="Client/MergeBoardViewData.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/IMergeBoardSession.cs" Link="Client/IMergeBoardSession.cs" />
+    <!-- 联机会话的确认账本：只依赖共享核心。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeConfirmationLedger.cs" Link="Client/MergeConfirmationLedger.cs" />
     <!-- 正式规则：与 GameHeadless 一样编译服务端的 Luban 生成代码、ByteBuf 运行时和表转换。 -->
     <Compile Include="../GameServer/Server/Entity/Generate/Config/**/*.cs" Link="Luban/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../GameServer/Server/Entity/Generate/ConfigSystem.cs" Link="Luban/ConfigSystem.cs" />

@@ -1,0 +1,263 @@
+using DGame.SharedGameplay;
+using GameLogic;
+using static ControlledRules;
+
+/// <summary>
+/// 确认账本（spec #109 Q9）：纯内存，“服务器”是另一个 <see cref="MergeGame"/>，按同序号、同时间执行同一批指令得到拒绝码与摘要；
+/// 分歧用改写的拒绝码或摘要构造。
+/// 棋盘 3×3：格 0、1 是 5，格 3、4 是 7，其余空着。指令 A 合成 5（0→1），B 合成 7（3→4），C 把合成出的 6 移到格 2（1→2），
+/// D 把格 3 的 7 移到格 5（与 B 冲突）。
+/// </summary>
+internal static class LedgerCases
+{
+    public static (string Name, Action Run)[] All() =>
+    [
+        (nameof(LedgerConfirmsABatchWhenRejectionsAndDigestMatch), LedgerConfirmsABatchWhenRejectionsAndDigestMatch),
+        (nameof(LedgerReportsDivergenceOnARejectionMismatch), LedgerReportsDivergenceOnARejectionMismatch),
+        (nameof(LedgerReportsDivergenceOnADigestMismatch), LedgerReportsDivergenceOnADigestMismatch),
+        (nameof(LedgerKeepsTheBacklogBeyondAMatchingPrefix), LedgerKeepsTheBacklogBeyondAMatchingPrefix),
+        (nameof(LedgerDiscardsTheBacklogWhenThePrefixDiffers), LedgerDiscardsTheBacklogWhenThePrefixDiffers),
+        (nameof(LedgerDiscardsTheBacklogAfterADivergence), LedgerDiscardsTheBacklogAfterADivergence),
+        (nameof(LedgerDiscardsWhenTheSnapshotIsAheadOfThePending), LedgerDiscardsWhenTheSnapshotIsAheadOfThePending),
+        (nameof(LedgerNeedsNoReplayWhenNothingWasPending), LedgerNeedsNoReplayWhenNothingWasPending),
+        (nameof(LedgerAdoptsTheFirstSnapshot), LedgerAdoptsTheFirstSnapshot),
+        (nameof(LedgerTakesAtMostOneBatch), LedgerTakesAtMostOneBatch),
+        (nameof(LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap), LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap)
+    ];
+
+    private static readonly MergeRules s_rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E");
+    private static readonly MergeCommand A = MergeCommand.Drag(0, 1), B = MergeCommand.Drag(3, 4),
+        C = MergeCommand.Drag(1, 2), D = MergeCommand.Drag(3, 5);
+    private const long T1 = Fixture.OpeningTime + 1, T2 = Fixture.OpeningTime + 2, T3 = Fixture.OpeningTime + 3;
+
+    /// <summary>服务器一侧：按客户端给的序号和时间执行指令，握手时下发快照、确认序号和摘要。</summary>
+    private sealed class Server
+    {
+        private readonly MergeGame m_game = MergeGame.Create(s_rules, Fixture.OpeningTime);
+        private long m_sequence;
+
+        /// <returns>逐条拒绝码和最后一条之后的状态摘要。</returns>
+        public (int[] Rejections, string Digest) Execute(params (long Sequence, long Time, MergeCommand Command)[] batch)
+        {
+            var rejections = batch.Select(item => (int)m_game.Submit(item.Command, item.Sequence, item.Time).Rejection).ToArray();
+            m_sequence = batch[^1].Sequence;
+            return (rejections, m_game.ComputeStateDigest(m_sequence));
+        }
+
+        public (bool NeedsReplay, long LatestTime) Handshake(MergeConfirmationLedger ledger) =>
+            ledger.Adopt(m_game.Clone(), m_sequence, m_game.ComputeStateDigest(m_sequence));
+
+        public IMergeQuery State => m_game.State;
+    }
+
+    /// <summary>首次握手后的账本和它的服务器。</summary>
+    private static (MergeConfirmationLedger Ledger, Server Server) Opened()
+    {
+        var ledger = new MergeConfirmationLedger(allowGm: false);
+        var server = new Server();
+        server.Handshake(ledger);
+        return (ledger, server);
+    }
+
+    private static void Submit(MergeConfirmationLedger ledger, MergeCommand command, long time) =>
+        Check.True(ledger.Submit(command, time).Accepted, $"本地接受 {command.Kind} {command.A}→{command.B}");
+
+    /// <summary>从开局按序号 1 起依次执行 <paramref name="commands"/> 得到的状态。</summary>
+    private static IMergeQuery Played(params (MergeCommand Command, long Time)[] commands)
+    {
+        var game = MergeGame.Create(s_rules, Fixture.OpeningTime);
+        for (int index = 0; index < commands.Length; index++)
+            Check.True(game.Submit(commands[index].Command, index + 1, commands[index].Time).Accepted, $"参照第 {index + 1} 条被接受");
+        return game.State;
+    }
+
+    private static void SameState(IMergeQuery expected, IMergeQuery actual, string what)
+    {
+        Check.Sequence(expected.Cells, actual.Cells, $"{what}：格子");
+        Check.Sequence(expected.States, actual.States, $"{what}：格子状态");
+        Check.Equal(expected.LogicalTime, actual.LogicalTime, $"{what}：逻辑时间");
+    }
+
+    /// <summary>序号从已确认序号起连续；一批确认一致时出队、推进已确认序号，确认期间新提交的指令留在待确认里排在后面。</summary>
+    private static void LedgerConfirmsABatchWhenRejectionsAndDigestMatch()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        Submit(ledger, B, T2);
+        var batch = ledger.TakeBatch();
+        Check.Sequence([1L, 2L], batch.Select(item => item.Sequence), "序号从 1 连续");
+        Check.Sequence([T1, T2], batch.Select(item => item.Time), "带上提交时的逻辑时间");
+        Submit(ledger, C, T3);
+
+        var (rejections, digest) = server.Execute(batch);
+        Check.True(ledger.Confirm(rejections, digest), "拒绝码和摘要都一致");
+        Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号推进到本批最后一条");
+        Check.Equal(1, ledger.PendingCount, "只出队本批");
+        Check.Sequence([3L], ledger.TakeBatch().Select(item => item.Sequence), "下一批从第 3 条起");
+        SameState(Played((A, T1), (B, T2), (C, T3)), ledger.State, "预测含已确认和待确认");
+        Check.True(ledger.CanSubmit, "一致后仍可提交");
+    }
+
+    /// <summary>服务器对某条的拒绝码与本地重放不同：报告分歧，已确认序号和待确认都不动。</summary>
+    private static void LedgerReportsDivergenceOnARejectionMismatch()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        Submit(ledger, B, T2);
+        var (rejections, digest) = server.Execute(ledger.TakeBatch());
+        rejections[1] = (int)MergeRejection.TargetLocked;
+
+        Check.True(!ledger.Confirm(rejections, digest), "第 2 条拒绝码不同时报告分歧");
+        Check.Equal(0L, ledger.ConfirmedSequence, "分歧时不推进已确认序号");
+        Check.Equal(2, ledger.PendingCount, "分歧时不出队");
+    }
+
+    /// <summary>拒绝码一致而状态摘要不同：同样报告分歧、不推进。</summary>
+    private static void LedgerReportsDivergenceOnADigestMismatch()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        var (rejections, _) = server.Execute(ledger.TakeBatch());
+
+        Check.True(!ledger.Confirm(rejections, "bad-digest"), "摘要不同时报告分歧");
+        Check.Equal(0L, ledger.ConfirmedSequence, "分歧时不推进已确认序号");
+        Check.Equal(1, ledger.PendingCount, "分歧时不出队");
+    }
+
+    /// <summary>
+    /// 握手快照的序号落在待确认之内且前缀摘要一致（服务器已执行、确认没送达）：出队已确认的部分，保留余下积压，
+    /// 预测 = 快照 + 余下积压，最晚指令时间取余下积压最后一条。
+    /// </summary>
+    private static void LedgerKeepsTheBacklogBeyondAMatchingPrefix()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        Submit(ledger, B, T2);
+        Submit(ledger, C, T3);
+        server.Execute(ledger.TakeBatch()[..2]);
+
+        var (needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(false, needsReplay, "前缀一致时不需要重放");
+        Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
+        Check.Sequence([3L], ledger.TakeBatch().Select(item => item.Sequence), "只保留快照之后的积压");
+        SameState(Played((A, T1), (B, T2), (C, T3)), ledger.State, "预测是快照加余下积压");
+        Check.Equal(T3, latest, "最晚指令时间是余下积压最后一条的");
+        Check.True(ledger.CanSubmit, "握手后可以提交");
+    }
+
+    /// <summary>快照的前缀与本地待确认的执行结果不同：丢弃全部积压，需要重放，预测就是快照。</summary>
+    private static void LedgerDiscardsTheBacklogWhenThePrefixDiffers()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, B, T1);
+        Submit(ledger, A, T2);
+        server.Execute((1, T1, D));
+
+        var (needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(true, needsReplay, "有积压被丢弃时需要重放");
+        Check.Equal(0, ledger.PendingCount, "丢弃全部积压");
+        Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
+        SameState(server.State, ledger.State, "预测就是快照");
+        Check.Equal(T1, latest, "最晚指令时间是快照的逻辑时间");
+    }
+
+    /// <summary>一批确认报告分歧后，下一次握手即使前缀一致也丢弃全部积压。</summary>
+    private static void LedgerDiscardsTheBacklogAfterADivergence()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        Submit(ledger, B, T2);
+        var (rejections, _) = server.Execute(ledger.TakeBatch()[..1]);
+        Check.True(!ledger.Confirm(rejections, "bad-digest"), "先构造一次分歧");
+
+        var (needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, needsReplay, "分歧之后需要重放");
+        Check.Equal(0, ledger.PendingCount, "前缀一致也丢弃全部积压");
+        Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
+        SameState(server.State, ledger.State, "预测就是快照");
+    }
+
+    /// <summary>快照序号超过“已确认 + 待确认”（服务器执行了本机没有的指令）：丢弃全部积压，需要重放。</summary>
+    private static void LedgerDiscardsWhenTheSnapshotIsAheadOfThePending()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        server.Execute((1, T1, A), (2, T2, B));
+
+        var (needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, needsReplay, "快照超前时需要重放");
+        Check.Equal(0, ledger.PendingCount, "丢弃全部积压");
+        Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
+        SameState(server.State, ledger.State, "预测就是快照");
+    }
+
+    /// <summary>没有积压时换成任何快照都不需要重放，最晚指令时间是快照的逻辑时间。</summary>
+    private static void LedgerNeedsNoReplayWhenNothingWasPending()
+    {
+        var (ledger, server) = Opened();
+        server.Execute((1, T2, D));
+
+        var (needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(false, needsReplay, "没有积压时不需要重放");
+        Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
+        SameState(server.State, ledger.State, "预测就是快照");
+        Check.Equal(T2, latest, "最晚指令时间是快照的逻辑时间");
+    }
+
+    /// <summary>首次打开前没有已确认状态、不能提交；第一份快照直接采用，之后的序号接在快照之后。</summary>
+    private static void LedgerAdoptsTheFirstSnapshot()
+    {
+        var ledger = new MergeConfirmationLedger(allowGm: false);
+        Check.True(!ledger.CanSubmit, "没有已确认状态时不能提交");
+        Check.Equal(null, ledger.State, "没有已确认状态时没有预测");
+        var server = new Server();
+        server.Execute((1, T1, A), (2, T2, B));
+
+        var (needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(false, needsReplay, "首次打开不需要重放");
+        Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
+        SameState(server.State, ledger.State, "预测就是快照");
+        Check.Equal(T2, latest, "最晚指令时间是快照的逻辑时间");
+        Check.True(ledger.CanSubmit, "采用快照后可以提交");
+        Submit(ledger, C, T3);
+        Check.Sequence([3L], ledger.TakeBatch().Select(item => item.Sequence), "下一条序号接在快照之后");
+    }
+
+    /// <summary>一批至多 <see cref="MergeGame.MaxCommandsPerBatch"/> 条；确认后下一批取余下的。</summary>
+    private static void LedgerTakesAtMostOneBatch()
+    {
+        var (ledger, server) = Opened();
+        int count = MergeGame.MaxCommandsPerBatch + 2;
+        for (int index = 0; index < count; index++)
+            Submit(ledger, index % 2 == 0 ? MergeCommand.Drag(0, 2) : MergeCommand.Drag(2, 0), T1);
+
+        var first = ledger.TakeBatch();
+        Check.Sequence(Enumerable.Range(1, MergeGame.MaxCommandsPerBatch).Select(sequence => (long)sequence),
+            first.Select(item => item.Sequence), "第一批是最早的一整批");
+        var (rejections, digest) = server.Execute(first);
+        Check.True(ledger.Confirm(rejections, digest), "第一批得到确认");
+        Check.Sequence([MergeGame.MaxCommandsPerBatch + 1L, MergeGame.MaxCommandsPerBatch + 2L],
+            ledger.TakeBatch().Select(item => item.Sequence), "第二批是余下的两条");
+    }
+
+    /// <summary>分歧后到下一次握手前不能提交；下一个序号会超过上限时不能提交。</summary>
+    private static void LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        var (rejections, _) = server.Execute(ledger.TakeBatch());
+        Check.True(!ledger.Confirm(rejections, "bad-digest"), "先构造一次分歧");
+        Check.True(!ledger.CanSubmit, "分歧后不能提交");
+        server.Handshake(ledger);
+        Check.True(ledger.CanSubmit, "下一次握手后恢复提交");
+
+        var capped = new MergeConfirmationLedger(allowGm: false);
+        var near = MergeGame.Create(s_rules, Fixture.OpeningTime);
+        long sequence = MergeGame.MaxSequence - 1;
+        capped.Adopt(near.Clone(), sequence, near.ComputeStateDigest(sequence));
+        Check.True(capped.CanSubmit, "还剩一个序号时可以提交");
+        Submit(capped, A, T1);
+        Check.Equal(MergeGame.MaxSequence, capped.TakeBatch()[0].Sequence, "最后一个序号是上限");
+        Check.True(!capped.CanSubmit, "序号到上限后不能再提交");
+    }
+}
