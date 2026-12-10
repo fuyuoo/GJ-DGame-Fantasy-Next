@@ -71,8 +71,8 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r8";
-        public const string CommandVersion = "p6";
+        public const string RuleVersion = "r9";
+        public const string CommandVersion = "p7";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
@@ -270,6 +270,7 @@ namespace DGame.SharedGameplay
                 MergeCommandType.GmStoreReward => GmStoreReward(working, command.A, events),
                 MergeCommandType.DeliverOrder => DeliverOrder(working, command.A, events),
                 MergeCommandType.ClaimDayReward => ClaimDayReward(working, events),
+                MergeCommandType.AutoEmit => AutoEmit(working, events, ref random),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "Unknown command kind.")
             };
             if (rejection != MergeRejection.None)
@@ -458,11 +459,7 @@ namespace DGame.SharedGameplay
             if (rejection != MergeRejection.None)
                 return rejection;
 
-            // 总是用编号最小、还有次数的那一层。
-            var rule = PieceAt(state, cell).Emitter;
-            var emitter = state.Emitters[cell];
-            int layer = emitter == null ? 0 : Array.FindIndex(emitter.Uses, uses => uses > 0);
-            if (layer < 0)
+            if (state.ChargeEndTime(cell) != 0)
                 return MergeRejection.EmitterCharging;
             int target = MergeCellAccess.NearestEmpty(state, cell);
             if (target < 0)
@@ -471,6 +468,48 @@ namespace DGame.SharedGameplay
             if (state.Stamina < cost)
                 return MergeRejection.NotEnoughStamina;
 
+            Emit(state, cell, target, cost, events, ref random);
+            return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 自动补位：先通过 <see cref="MergeCellAccess.CanAutoEmit"/>（否则拒绝 <see cref="MergeRejection.NothingToEmit"/>），
+        /// 再按格子下标遍历可补位的自动发射器，八邻格按 X、再按 Y 逐个空格产出一件，直到邻格没有空格或次数用尽；
+        /// 每件按杂项表扣体力，不够时整轮停止，已产出的保留。全部发射器共用这条指令的随机流，后处理的看得到先处理的产物。
+        /// </summary>
+        private MergeRejection AutoEmit(MergeState state, List<MergeEvent> events, ref MergeRandom random)
+        {
+            if (!MergeCellAccess.CanAutoEmit(Rules, state))
+                return MergeRejection.NothingToEmit;
+
+            int cost = Rules.Settings.AutoEmitterStaminaCost;
+            for (int cell = 0; cell < state.Pieces.Length; cell++)
+            {
+                if (!MergeCellAccess.IsReadyAutoEmitter(Rules, state, cell))
+                    continue;
+                foreach (int target in MergeCellAccess.Neighbours(state, cell))
+                {
+                    // 每件之前重新判定：次数用完（或耗尽换成了别的棋子）就换下一个发射器。
+                    if (!MergeCellAccess.IsReadyAutoEmitter(Rules, state, cell))
+                        break;
+                    if (!MergeCellAccess.IsEmpty(state, target))
+                        continue;
+                    if (state.Stamina < cost)
+                        return MergeRejection.None;
+                    Emit(state, cell, target, cost, events, ref random);
+                }
+            }
+            return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 发射器产出一件到空格 <paramref name="target"/>：扣体力，用编号最小、还有次数的那一层（该层第一次被使用时起计充能），
+        /// 从掉落袋抽取；配置了耗尽棋子且各层次数都用完时换成耗尽棋子。调用方已确认还有次数、体力够。
+        /// </summary>
+        private void Emit(MergeState state, int cell, int target, int cost, List<MergeEvent> events, ref MergeRandom random)
+        {
+            var rule = PieceAt(state, cell).Emitter;
+            var emitter = state.Emitters[cell];
             if (emitter == null)
             {
                 emitter = state.Emitters[cell] = new EmitterState
@@ -481,6 +520,7 @@ namespace DGame.SharedGameplay
                 for (int i = 0; i < rule.Layers; i++)
                     emitter.Uses[i] = rule.UsesPerLayer;
             }
+            int layer = Array.FindIndex(emitter.Uses, uses => uses > 0);
 
             SpendResource(state, RewardType.Stamina, cost, cell, events);
             // 每层从第一次被使用的时间开始计时，满一个充能周期后恢复满次数。
@@ -497,7 +537,6 @@ namespace DGame.SharedGameplay
                 state.Put(cell, rule.DepletedPieceId, CellState.Normal);
                 events.Add(new MergeEvent(MergeEventKind.EmitterDepleted, cell, cell, rule.DepletedPieceId, 0));
             }
-            return MergeRejection.None;
         }
 
         /// <summary>从掉落袋不放回地抽一个，抽空后补满。</summary>

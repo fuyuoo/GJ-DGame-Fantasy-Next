@@ -58,7 +58,9 @@ namespace DGame.SharedGameplay
         /// <summary>棋盘上可交付的格子加背包凑不齐订单需求。</summary>
         NotEnoughPieces,
         /// <summary>日奖励还不能领取：当天订单没有全部完成，或已是最后一个配置日。</summary>
-        DayRewardNotReady
+        DayRewardNotReady,
+        /// <summary>自动补位一件都没产出：没有可补位的自动发射器（邻格满、次数用尽、格子不可激活）或体力不够第一件。</summary>
+        NothingToEmit
     }
 
     /// <summary>
@@ -83,7 +85,8 @@ namespace DGame.SharedGameplay
         GmPutPiece = 14,
         GmStoreReward = 15,
         DeliverOrder = 16,
-        ClaimDayReward = 17
+        ClaimDayReward = 17,
+        AutoEmit = 18
     }
 
     /// <summary>
@@ -119,6 +122,7 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.Undo:
                 case MergeCommandType.ExpandBag:
                 case MergeCommandType.ClaimDayReward:
+                case MergeCommandType.AutoEmit:
                     return 0;
                 case MergeCommandType.TapEmitter:
                 case MergeCommandType.SkipCharge:
@@ -221,6 +225,12 @@ namespace DGame.SharedGameplay
 
         /// <summary>领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。</summary>
         public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
+
+        /// <summary>
+        /// 自动补位：按格子下标先后，每个可补位的自动发射器把八邻格（按 X、再按 Y）里的空格逐个补上一件，直到邻格没有空格或次数用尽。
+        /// 不是玩家输入：宿主在 <see cref="MergeCellAccess.CanAutoEmit"/> 为真时提交。
+        /// </summary>
+        public static MergeCommand AutoEmit() => Create(MergeCommandType.AutoEmit);
 
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);

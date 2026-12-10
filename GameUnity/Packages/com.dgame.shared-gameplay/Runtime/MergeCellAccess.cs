@@ -5,7 +5,7 @@ namespace DGame.SharedGameplay
     /// <summary>格子准入查询的动作，各对应格子状态表的一个开关。</summary>
     public enum CellAction
     {
-        /// <summary>点击发射、跳过充能、收取资源。</summary>
+        /// <summary>点击发射、跳过充能、收取资源、自动补位。</summary>
         Activate,
         /// <summary>出售、删除。</summary>
         Dispose,
@@ -68,6 +68,51 @@ namespace DGame.SharedGameplay
         public static bool CanMerge(MergeRules rules, IMergeQuery state, int source, int target) =>
             CheckDrag(rules, state, source, target) == MergeRejection.None && state.Cells[target] != 0 &&
             Merges(rules, state, source, target);
+
+        /// <summary>
+        /// 有可补位的自动发射器：体力够第一件（杂项表 AutoEmitterStaminaCost），且有一格可补位（<see cref="IsReadyAutoEmitter"/>）
+        /// 的自动发射器八邻格里有空格。宿主对 <c>MergeGame.Project(当前逻辑时间)</c> 的结果调用；为真 ⇔ 同一状态提交自动补位被接受。
+        /// </summary>
+        public static bool CanAutoEmit(MergeRules rules, IMergeQuery state)
+        {
+            if (state.Stamina < rules.Settings.AutoEmitterStaminaCost)
+                return false;
+            for (int cell = 0; cell < state.Cells.Count; cell++)
+            {
+                if (!IsReadyAutoEmitter(rules, state, cell))
+                    continue;
+                foreach (int neighbour in Neighbours(state, cell))
+                {
+                    if (IsEmpty(state, neighbour))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>这一格的自动发射器能补位：格上是自动发射器，格子允许激活，还有可用次数（不在充能）。</summary>
+        internal static bool IsReadyAutoEmitter(MergeRules rules, IMergeQuery state, int cell) =>
+            CheckPiece(rules, state, cell, CellAction.Activate) == MergeRejection.None &&
+            rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Auto && state.ChargeEndTime(cell) == 0;
+
+        /// <summary>八邻格（不含越界），按 X、再按 Y 从小到大。</summary>
+        internal static int[] Neighbours(IMergeQuery state, int cell)
+        {
+            int originX = cell % state.Width;
+            int originY = cell / state.Width;
+            var cells = new int[8];
+            int count = 0;
+            for (int x = originX - 1; x <= originX + 1; x++)
+            {
+                for (int y = originY - 1; y <= originY + 1; y++)
+                {
+                    if ((x != originX || y != originY) && (uint)x < (uint)state.Width && (uint)y < (uint)state.Height)
+                        cells[count++] = y * state.Width + x;
+                }
+            }
+            Array.Resize(ref cells, count);
+            return cells;
+        }
 
         /// <summary>格上的棋子可用于交付订单：格上有棋子，格子允许交付。</summary>
         public static bool CanSubmitOrder(MergeRules rules, IMergeQuery state, int cell) =>

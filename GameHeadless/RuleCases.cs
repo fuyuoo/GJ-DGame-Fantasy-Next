@@ -114,7 +114,8 @@ internal static class RuleCases
             (MergeCommand.GmPutPiece(1, 5, 60), MergeCommand.Create(MergeCommandType.GmPutPiece, 1, 5, 60)),
             (MergeCommand.GmStoreReward(5), MergeCommand.Create(MergeCommandType.GmStoreReward, 5)),
             (MergeCommand.DeliverOrder(101), MergeCommand.Create(MergeCommandType.DeliverOrder, 101)),
-            (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward))
+            (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward)),
+            (MergeCommand.AutoEmit(), MergeCommand.Create(MergeCommandType.AutoEmit))
         ];
         string Try(Func<MergeCommand> create)
         {
@@ -158,7 +159,8 @@ internal static class RuleCases
                 "GmStoreReward 1 declared accepted extra rejected factory True",
                 "DeliverOrder 1 declared accepted extra rejected factory True",
                 "ClaimDayReward 0 declared accepted extra rejected factory True",
-                "kinds 17", "factories 17", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "AutoEmit 0 declared accepted extra rejected factory True",
+                "kinds 18", "factories 18", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
