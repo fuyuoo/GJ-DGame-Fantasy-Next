@@ -46,11 +46,12 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             if (request.Open && persisted == null && string.IsNullOrEmpty(request.Branch))
             {
                 using var initial = Entity.Create<MergeSaveData>(scene, request.RoleId, isPool: false);
-                // 开局时间取服务器当前时间，体力恢复从这里起算。
-                var game = MergeGame.Create(Rules, ServerTime());
+                // 开局时间取服务器当前时间，体力恢复从这里起算；响应下发同一时刻，避免跨秒不一致。
+                long now = ServerTime();
+                var game = MergeGame.Create(Rules, now);
                 initial.PlayVersion = game.PlayVersion;
                 initial.State = game.SaveState();
-                await Open(database, initial, game, request, response);
+                await Open(database, initial, game, request, response, now);
             }
             else if (persisted == null)
             {
@@ -62,7 +63,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             }
             else if (request.Open)
             {
-                await Open(database, persisted, MergeGame.Restore(Rules, persisted.State), request, response);
+                await Open(database, persisted, MergeGame.Restore(Rules, persisted.State), request, response, ServerTime());
             }
             else
             {
@@ -77,7 +78,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     }
 
     private static async FTask Open(IDatabase database, MergeSaveData save, MergeGame game,
-        G2Game_MergeRequest request, G2Game_MergeResponse response)
+        G2Game_MergeRequest request, G2Game_MergeResponse response, long serverTime)
     {
         bool recovering = !string.IsNullOrEmpty(request.Branch);
         if (recovering && request.Branch != save.Branch && request.Branch != save.PreviousBranch)
@@ -98,7 +99,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         }
 
         response.Branch = save.Branch;
-        response.ServerTime = ServerTime();
+        response.ServerTime = serverTime;
         response.Snapshot = Snapshot(game, save.ConfirmedSequence);
     }
 
