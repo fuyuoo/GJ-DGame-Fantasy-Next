@@ -174,7 +174,7 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>GM 面板快捷区只有客户端 GM 一列：服务器 GM、批量、其他三列不存在；GM 表每行一个可点的快捷按钮，按表顺序。</summary>
+    /// <summary>GM 面板快捷区只有客户端 GM 一列：服务器 GM、批量、其他三列不存在；GM 表每行一个可点的快捷按钮，按表顺序，文字完整、字号不变。</summary>
     [UnityTest]
     public IEnumerator GmPanelQuickAreaHasOnlyTheClientColumn() => Run(GmPanelQuickAreaHasOnlyTheClientColumnSteps());
 
@@ -191,12 +191,21 @@ public sealed partial class OfflineMergeBoardTests
             // 只剩信息区、输入执行区和客户端 GM 列，其余三列连同标题都不在。
             Assert.That(Children("Content"), Is.EqualTo(new[] { "BottomContent", "TopMsg" }));
             Assert.That(Children("Content/BottomContent"), Is.EqualTo(new[] { "Operations", "ClientTitle", "ClientGM" }));
-            var buttons = panel.Find("Content/BottomContent/ClientGM/RightScroll/Viewport/m_tfRightQuickList")
+            var buttons = panel.Find("Content/BottomContent/ClientGM/QuickScroll/Viewport/m_tfQuickList")
                 .GetComponentsInChildren<Button>();
             Assert.That(buttons, Is.Not.Empty, "GM 表有行，快捷区生成了按钮");
-            Assert.That(buttons.Select(button => button.GetComponentInChildren<Text>().text).ToArray(),
+            var texts = buttons.Select(button => button.GetComponentInChildren<Text>()).ToArray();
+            Assert.That(texts.Select(text => text.text).ToArray(),
                 Is.EqualTo(TbGmConfig.DataList.Select(row => row.GmDesc).ToArray()), "GM 表每行一个快捷按钮");
             Assert.That(buttons.All(button => button.IsInteractable()), Is.True, "快捷按钮可点");
+            // 文字完整靠加宽单元格，不靠缩字号：26 是改前的字号。
+            Canvas.ForceUpdateCanvases();
+            foreach (var text in texts)
+            {
+                Assert.That(text.fontSize, Is.EqualTo(26), $"{text.text} 字号不变");
+                Assert.That(text.preferredWidth, Is.LessThanOrEqualTo(text.rectTransform.rect.width),
+                    $"{text.text} 完整显示");
+            }
             yield return Capture("gm-panel-client-only");
         }
         finally
