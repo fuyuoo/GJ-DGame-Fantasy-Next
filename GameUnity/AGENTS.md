@@ -73,7 +73,7 @@
 
 ## 验证入口
 
-编译、测试与工程身份核对见 [Unity CLI 操作规程](../.agents/skills/unity-cli/references/operations.md)。离线检查、组合验证及联机回归见 [项目验证矩阵](../.agents/README.md#验证选择)。
+编译、测试与工程身份核对见 [Unity CLI 操作规程](../.agents/skills/unity-cli/references/operations.md)。离线检查、组合验证及联机回归见 [项目验证矩阵](../.agents/README.md#验证选择)。棋盘页界面逻辑、表现队列和确认账本的断言写进仓库根的 .NET 工程 `GameClientTests`（`dotnet run --project GameClientTests [-- --filter <用例名>]`，不开 Unity）；PlayMode 只验界面、Prefab、动效和端到端联机。
 
 验证须绑定当前检出的 `GameUnity` 绝对路径。Editor 导入、编译、测试与写入串行执行。断开、目标不唯一、零用例或结果不完整时记录 `blocked` / `failed`。
 
