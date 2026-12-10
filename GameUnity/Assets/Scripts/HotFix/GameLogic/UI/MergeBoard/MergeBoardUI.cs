@@ -235,7 +235,7 @@ namespace GameLogic
     {
         /// <summary>来源界面运行时根节点宽 1080，Design 节点按此宽度整体缩放到本工程画布，这里补齐高度。</summary>
         /// <param name="window">窗口根节点。</param>
-        /// <param name="design">窗口的 Design 节点（棋盘页为生成字段 <c>m_rectDesign</c>）。</param>
+        /// <param name="design">窗口的 Design 节点（各窗口的生成字段 <c>m_rectDesign</c>）。</param>
         public static void Fit(RectTransform window, RectTransform design) =>
             design.sizeDelta = new Vector2(design.sizeDelta.x, window.rect.height / design.localScale.y);
     }

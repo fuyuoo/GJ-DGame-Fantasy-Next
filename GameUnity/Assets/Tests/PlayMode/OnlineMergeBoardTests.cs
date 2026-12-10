@@ -151,9 +151,9 @@ public sealed class OnlineMergeBoardTests
             "重连恢复后说明栏为恢复提示");
         yield return Click(Find("m_btnBag"));
         yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
-        yield return Click(BagSlot(session.State.BackpackCapacity, "UnLockSlotButton").gameObject);
+        yield return Click(BagSlot(session.State.BackpackCapacity, "m_btnExpand").gameObject);
         Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.Restored)), "点扩容后恢复提示消失");
-        yield return Click(Find("Exitbutton"));
+        yield return Click(Find("m_btnCloseBag"));
         yield return WaitFor(() => online.Confirmed == online.Commits.Count, "扩容得到服务器确认", 60);
     }
 
@@ -527,18 +527,18 @@ public sealed class OnlineMergeBoardTests
         int capacity = session.State.BackpackCapacity;
         int expandPrice = MergeGame.BackpackExpandPrice(session.Rules, session.State);
         int diamond = session.State.Diamond;
-        Assert.That(BagSlot(capacity, "UnLockSlotButton/GameText").GetComponent<Text>().text, Is.EqualTo(expandPrice.ToString()));
-        yield return Click(BagSlot(capacity, "UnLockSlotButton").gameObject);
+        Assert.That(BagSlot(capacity, "m_textExpandPrice").GetComponent<Text>().text, Is.EqualTo(expandPrice.ToString()));
+        yield return Click(BagSlot(capacity, "m_btnExpand").gameObject);
         Assert.That(session.State.BackpackCapacity, Is.EqualTo(capacity + 1));
         Assert.That(session.State.Diamond, Is.EqualTo(diamond - expandPrice), "扩容按扩容表扣钻石");
         AssertBag(session);
         yield return Capture($"{prefix}-bag-expanded");
 
-        yield return Click(BagSlot(0, "Item").gameObject);
+        yield return Click(BagSlot(0, "m_btnPiece").gameObject);
         Assert.That(session.State.Backpack, Is.Empty);
         Assert.That(session.State.Cells[sellCell], Is.EqualTo(sellable.Id), "出包到行优先第一个空格");
         AssertBag(session);
-        yield return Click(Find("Exitbutton"));
+        yield return Click(Find("m_btnCloseBag"));
         AssertBoard(session.State);
         AssertTopBar(session.State);
         yield return Capture($"{prefix}-bag-taken");

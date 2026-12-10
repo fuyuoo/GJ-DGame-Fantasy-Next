@@ -65,7 +65,7 @@ GameObject:
   - component: {fileID: 5369206341457830862}
   - component: {fileID: 6948503458539208882}
   m_Layer: 5
-  m_Name: Content
+  m_Name: m_tfSlots
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -408,7 +408,7 @@ GameObject:
   - component: {fileID: 555463152283984536}
   - component: {fileID: 5788761599071252173}
   m_Layer: 5
-  m_Name: bgunLocked
+  m_Name: m_goUnlocked
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -484,7 +484,7 @@ GameObject:
   - component: {fileID: 4117101348120363653}
   - component: {fileID: 997504871703890337}
   m_Layer: 5
-  m_Name: LockText
+  m_Name: m_goLockText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -765,7 +765,7 @@ GameObject:
   - component: {fileID: 207097141390873207}
   - component: {fileID: 5259028043547491305}
   m_Layer: 5
-  m_Name: Item
+  m_Name: m_btnPiece
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -884,7 +884,7 @@ GameObject:
   - component: {fileID: 8203242809309575838}
   - component: {fileID: 6299124795067307947}
   m_Layer: 5
-  m_Name: bgLocked
+  m_Name: m_goLocked
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1032,7 +1032,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6096085162433394800}
   m_Layer: 5
-  m_Name: Design
+  m_Name: m_rectDesign
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1072,7 +1072,7 @@ GameObject:
   - component: {fileID: 3641239389851926978}
   - component: {fileID: 4903873599628279960}
   m_Layer: 5
-  m_Name: Exitbutton
+  m_Name: m_btnCloseBag
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1280,7 +1280,7 @@ GameObject:
   - component: {fileID: 2634626673701256719}
   - component: {fileID: 3726009831681955014}
   m_Layer: 5
-  m_Name: GameText
+  m_Name: m_textExpandPrice
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1485,6 +1485,7 @@ GameObject:
   - component: {fileID: 7840659317445271251}
   - component: {fileID: 8486445010165496816}
   - component: {fileID: 2081651715991559805}
+  - component: {fileID: 1733777563590833307}
   m_Layer: 5
   m_Name: MergeBackpackUI
   m_TagString: Untagged
@@ -1552,6 +1553,30 @@ MonoBehaviour:
   m_BlockingMask:
     serializedVersion: 2
     m_Bits: 4294967295
+--- !u!114 &1733777563590833307
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5959762884880725475}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 6096085162433394800}
+  - {fileID: 175878436470649553}
+  - {fileID: 8784921759588587604}
+  - {fileID: 4903873599628279960}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeBackpackUI
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWindow
 --- !u!1 &6184635908133868995
 GameObject:
   m_ObjectHideFlags: 0
@@ -2309,7 +2334,7 @@ GameObject:
   - component: {fileID: 5965184816392950561}
   - component: {fileID: 6103843134385942949}
   m_Layer: 5
-  m_Name: UnLockSlotButton
+  m_Name: m_btnExpand
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2466,7 +2491,7 @@ GameObject:
   - component: {fileID: 4323283191915534999}
   - component: {fileID: 1527158024657114800}
   m_Layer: 5
-  m_Name: Info
+  m_Name: m_goInfo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2622,7 +2647,7 @@ GameObject:
   - component: {fileID: 6287339104153977177}
   - component: {fileID: 1987686768377569171}
   m_Layer: 5
-  m_Name: CountText
+  m_Name: m_goCountText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2698,8 +2723,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 8784921759588587604}
+  - component: {fileID: 4976931018393073014}
   m_Layer: 5
-  m_Name: BackpackItem
+  m_Name: m_itemBagSlot
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2731,3 +2757,31 @@ RectTransform:
   m_AnchoredPosition: {x: 50, y: 433.00006}
   m_SizeDelta: {x: 200, y: 200}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &4976931018393073014
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9123047458774765405}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 4414941748558040037}
+  - {fileID: 2365518254163846784}
+  - {fileID: 5259028043547491305}
+  - {fileID: 6864917676381951539}
+  - {fileID: 7512504362660324994}
+  - {fileID: 6103843134385942949}
+  - {fileID: 2634626673701256719}
+  - {fileID: 89398749962444149}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeBagSlot
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget

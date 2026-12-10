@@ -634,8 +634,8 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => Exists("MergeDayRewardEntry"), "出现领取日奖励入口", 30);
             yield return Click(Find("m_btnClaim"));
             yield return WaitFor(() => Exists(nameof(MergeRewardPopupUI)), "弹出奖励弹窗");
-            yield return WaitFor(() => Find("Btn_green1").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
-            yield return Click(Find("Btn_green1"));
+            yield return WaitFor(() => Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
+            yield return Click(Find("m_btnClaimReward"));
             yield return TrackFlights(session, flights);
 
             foreach (var (type, node) in new[]
@@ -761,16 +761,16 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitForIcons(session);
             Assert.That(Exists($"MergeBagSlot{rules.Settings.BackpackMaxSlots}"), Is.False, "格数取规则配置的上限");
             AssertBag(session);
-            Assert.That(BagSlot(1, "UnLockSlotButton/GameText").GetComponent<Text>().text,
+            Assert.That(BagSlot(1, "m_textExpandPrice").GetComponent<Text>().text,
                 Is.EqualTo(rules.BackpackExpandPrices[2].ToString()));
             yield return Capture("gm-offline-bag-stored");
-            yield return Click(BagSlot(1, "UnLockSlotButton").gameObject);
+            yield return Click(BagSlot(1, "m_btnExpand").gameObject);
             Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
             AssertBag(session);
-            Assert.That(BagSlot(2, "UnLockSlotButton/GameText").GetComponent<Text>().text,
+            Assert.That(BagSlot(2, "m_textExpandPrice").GetComponent<Text>().text,
                 Is.EqualTo(rules.BackpackExpandPrices[3].ToString()));
             yield return Capture("gm-offline-bag-expanded");
-            yield return Click(Find("Exitbutton"));
+            yield return Click(Find("m_btnCloseBag"));
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -810,25 +810,25 @@ public sealed partial class OfflineMergeBoardTests
             yield return Click(Find("m_btnBag"));
             yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
             yield return WaitForIcons(session);
-            sentinel = PutSentinel(BagSlot(0, "Item").GetComponent<Image>());
+            sentinel = PutSentinel(BagSlot(0, "m_btnPiece").GetComponent<Image>());
 
             // 扩容和再入包都刷新背包面板，第 1 格的棋子没变。
-            yield return Click(BagSlot(1, "UnLockSlotButton").gameObject);
+            yield return Click(BagSlot(1, "m_btnExpand").gameObject);
             Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
             yield return DragToBag(config.DeleteCell);
             Assert.That(session.State.Backpack, Is.EqualTo(new[] { sold, deleted }));
             string deletedIcon = TbMergePieceConfig.DataMap[deleted].Icon;
-            var second = BagSlot(1, "Item").GetComponent<Image>();
+            var second = BagSlot(1, "m_btnPiece").GetComponent<Image>();
             yield return WaitFor(() => second.sprite != null && second.sprite.name == deletedIcon, "新入包的第 2 格显示它的图标");
             yield return null;
-            Assert.That(BagSlot(0, "Item").GetComponent<Image>().sprite, Is.SameAs(sentinel), "没变的第 1 格没有被重新显示");
+            Assert.That(BagSlot(0, "m_btnPiece").GetComponent<Image>().sprite, Is.SameAs(sentinel), "没变的第 1 格没有被重新显示");
 
             // 取出第 1 格：剩下的棋子挪到第 1 格，第 1 格换图，第 2 格变空。
-            yield return Click(BagSlot(0, "Item").gameObject);
+            yield return Click(BagSlot(0, "m_btnPiece").gameObject);
             Assert.That(session.State.Backpack, Is.EqualTo(new[] { deleted }));
             yield return WaitForIcons(session);
             AssertBag(session);
-            yield return Click(Find("Exitbutton"));
+            yield return Click(Find("m_btnCloseBag"));
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1367,15 +1367,15 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Exists(nameof(MergeRewardPopupUI)), "弹出奖励弹窗");
         yield return WaitFor(() => Resources.FindObjectsOfTypeAll<GameObject>()
                 .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy)
-                .Select(item => item.transform.Find("RewardIcon").GetComponent<Image>().sprite.name).OrderBy(icon => icon)
+                .Select(item => Find(item, "m_imgIcon").GetComponent<Image>().sprite.name).OrderBy(icon => icon)
                 .SequenceEqual(rewards.Select(RewardIcon).OrderBy(icon => icon)), "奖励弹窗图标加载完成");
 
         // 弹窗关闭前：棋盘不可操作，界面还停在前一天。
-        Assert.That(Find("day_text").GetComponent<Text>().text, Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
+        Assert.That(Shown("m_textCalendarDay"), Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
         var shown = Resources.FindObjectsOfTypeAll<GameObject>()
             .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy).ToArray();
-        Assert.That(shown.Select(item => (item.transform.Find("RewardIcon").GetComponent<Image>().sprite.name,
-                item.transform.Find("RewardCount").GetComponent<Text>().text)),
+        Assert.That(shown.Select(item => (Find(item, "m_imgIcon").GetComponent<Image>().sprite.name,
+                Find(item, "m_textCount").GetComponent<Text>().text)),
             Is.EquivalentTo(rewards.Select(reward => (RewardIcon(reward), reward.Count.ToString()))),
             "弹窗展示本次日奖励的图标和数量");
         var blocked = FirstMove(session);
@@ -1388,10 +1388,10 @@ public sealed partial class OfflineMergeBoardTests
         foreach (int cell in unlocking)
             Assert.That(MaskActive(cell), Is.True, "弹窗关闭前遮罩还盖着");
         Assert.That(Shown("m_textDiamond"), Is.EqualTo(ready.Diamond.ToString()), "弹窗关闭前日奖励还没入账显示");
-        yield return WaitFor(() => Find("Btn_green1").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
+        yield return WaitFor(() => Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
         yield return Capture($"{prefix}-day-reward-popup");
 
-        yield return Click(Find("Btn_green1"));
+        yield return Click(Find("m_btnClaimReward"));
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
         // 关闭后：新一天的订单入场，遮罩解开，棋盘恢复操作。
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗关闭后显示新一天的订单");
@@ -1512,7 +1512,8 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>背包面板第 <paramref name="index"/> 格下的节点。</summary>
-    internal static Transform BagSlot(int index, string path) => Find($"MergeBagSlot{index}").transform.Find(path);
+    /// <summary>第 <paramref name="index"/> 个背包格里按唯一节点名找节点（背包格有多份，格内节点都限定在格实例下找）。</summary>
+    internal static GameObject BagSlot(int index, string name) => Find(Find($"MergeBagSlot{index}"), name);
 
     /// <summary>背包面板与逻辑状态一致：已解锁格是实底，有棋子的格显示棋子表的图标，只有下一个可解锁格显示扩容按钮。</summary>
     internal static void AssertBag(IMergeBoardSession session)
@@ -1523,14 +1524,14 @@ public sealed partial class OfflineMergeBoardTests
         {
             bool unlocked = i < state.BackpackCapacity;
             bool filled = i < state.Backpack.Count;
-            Assert.That(BagSlot(i, "bgunLocked").gameObject.activeSelf, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
-            Assert.That(BagSlot(i, "bgLocked").gameObject.activeSelf, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
-            var item = BagSlot(i, "Item");
+            Assert.That(BagSlot(i, "m_goUnlocked").activeSelf, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
+            Assert.That(BagSlot(i, "m_goLocked").activeSelf, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
+            var item = BagSlot(i, "m_btnPiece");
             Assert.That(item.gameObject.activeSelf, Is.EqualTo(filled), $"背包第 {i} 格棋子");
             if (filled)
                 Assert.That(item.GetComponent<Image>().sprite.name,
                     Is.EqualTo(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon), $"背包第 {i} 格图标");
-            Assert.That(BagSlot(i, "UnLockSlotButton").gameObject.activeSelf,
+            Assert.That(BagSlot(i, "m_btnExpand").gameObject.activeSelf,
                 Is.EqualTo(i == state.BackpackCapacity), $"背包第 {i} 格扩容按钮");
         }
     }
@@ -1709,9 +1710,9 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => !Exists($"MergeOrder{order}"), "完成动画播完后订单卡从栏里消失", 30);
         if (step.Kind == MergeCommandType.ClaimDayReward)
         {
-            yield return WaitFor(() => Exists("Btn_green1") && Find("Btn_green1").GetComponent<Button>().IsInteractable(),
+            yield return WaitFor(() => Exists("m_btnClaimReward") && Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(),
                 "奖励弹窗入场播完后可以点领取", 30);
-            yield return Click(Find("Btn_green1"));
+            yield return Click(Find("m_btnClaimReward"));
             yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
         }
         yield return WaitForPresentation(session);
@@ -1898,7 +1899,7 @@ public sealed partial class OfflineMergeBoardTests
 
         for (int i = 0; i < state.Backpack.Count && Exists($"MergeBagSlot{i}"); i++)
         {
-            if (BagSlot(i, "Item").GetComponent<Image>().sprite.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
+            if (BagSlot(i, "m_btnPiece").GetComponent<Image>().sprite.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
                 return false;
         }
         return true;
