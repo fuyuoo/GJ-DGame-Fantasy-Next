@@ -1584,17 +1584,12 @@ public sealed partial class OfflineMergeBoardTests
                 cell.Rewards.Append(new RewardEntry(RewardType.Piece, produced.Id, 1)).ToArray()) :
             index == first || index == first + 2 ? Cell(index, 0, CellState.Empty) :
             index == first + 1 ? Cell(index, emitter.Id, CellState.Normal) : cell).ToArray();
-        MergePiece Piece(MergePiece piece, IReadOnlyList<PieceDrop> drops, MergeEmitterRule rule) => new(
-            id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
-            mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
-            bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
-            afterMergeDrops: drops, emitter: rule);
         var pieces = production.Pieces.Values.Select(piece =>
-            piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
+            piece.Id == emitter.Id ? WithRules(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
                 dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds,
                 skipChargeFactor: skipChargeFactor ?? piece.Emitter.SkipChargeFactor,
                 depletedPieceId: piece.Emitter.DepletedPieceId)) :
-            piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, bubbleSeconds) }, piece.Emitter) :
+            piece.Id == merged.Id ? WithRules(piece, new[] { new PieceDrop(resource.Id, 1, bubbleSeconds) }, piece.Emitter) :
             piece).ToArray();
         var tables = ControlledTables(production, "production-test");
         tables.Settings = settings;
@@ -1602,6 +1597,13 @@ public sealed partial class OfflineMergeBoardTests
         tables.InitialCells = changed;
         return (MergeRules.FromTables(tables), first + 1, produced.Id, merged.Id, resource.Id);
     }
+
+    /// <summary>复制一个棋子，只换合成掉落和发射器规则；受控规则改棋子都用它。</summary>
+    private static MergePiece WithRules(MergePiece piece, IReadOnlyList<PieceDrop> drops, MergeEmitterRule emitter) => new(
+        id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
+        mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
+        bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
+        afterMergeDrops: drops, emitter: emitter);
 
     /// <summary>正式规则还原成的一组表，棋盘行换成受控规则自己的初始状态 ID；调用方再替换要改的表。</summary>
     private static MergeRuleSources ControlledTables(MergeRules production, string stateId) => new MergeRuleSources

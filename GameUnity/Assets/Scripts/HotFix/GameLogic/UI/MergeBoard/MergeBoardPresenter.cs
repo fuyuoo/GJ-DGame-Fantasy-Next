@@ -4,7 +4,6 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using DGame.SharedGameplay;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -71,7 +70,7 @@ namespace GameLogic
                     land();
                     var card = m_orderBar.CardOf(item.OrderId);
                     if (card != null)
-                        await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, from, card, ORDER_FLY_SECONDS, token);
+                        await Fly(MergeIcons.Piece(item.Piece), from, card, ORDER_FLY_SECONDS, token);
                     break;
                 }
                 case MergeEventKind.OrderDelivered:
@@ -105,7 +104,7 @@ namespace GameLogic
                         REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source < 0 && RewardOrigin(command) is Vector3 origin:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, origin, m_orderBar.Depot,
+                    await Fly(MergeIcons.Piece(item.Piece), origin, m_orderBar.Depot,
                         REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PiecesMerged:
@@ -141,12 +140,12 @@ namespace GameLogic
                         m_flyTargets[item.ResourceType], REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source >= 0:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_grid.Cell(item.Source).rectTransform.position,
+                    await Fly(MergeIcons.Piece(item.Piece), m_grid.Cell(item.Source).rectTransform.position,
                         m_orderBar.Depot, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_grid.Cell(item.Source).rectTransform.position,
+                    await Fly(MergeIcons.Piece(item.Piece), m_grid.Cell(item.Source).rectTransform.position,
                         m_grid.Cell(item.Target).rectTransform, SPAWN_FLY_SECONDS, token);
                     // 来源：发射器产物（点击发射器、自动补位）落地时在落点格播一圈光环；合成掉落不播。
                     if (!token.IsCancellationRequested &&
@@ -157,7 +156,7 @@ namespace GameLogic
                     }
                     break;
                 case MergeEventKind.RewardClaimed:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_orderBar.Depot.position,
+                    await Fly(MergeIcons.Piece(item.Piece), m_orderBar.Depot.position,
                         m_grid.Cell(item.Target).rectTransform, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceDisposed:

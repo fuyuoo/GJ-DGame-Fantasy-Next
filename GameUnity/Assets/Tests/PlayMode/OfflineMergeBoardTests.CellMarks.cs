@@ -150,13 +150,10 @@ public sealed partial class OfflineMergeBoardTests
         var emitter = pieces.First(piece => piece.Emitter?.Mode == EmitMode.Manual);
         var (rules, center) = AutoEmitterRules(production);
         var tables = ControlledTables(rules, "cell-marks-test");
-        tables.Pieces = pieces.Select(piece => piece.Id != emitter.Id ? piece : new MergePiece(
-            id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
-            mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
-            bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
-            afterMergeDrops: piece.AfterMergeDrops, emitter: new MergeEmitterRule(mode: piece.Emitter.Mode,
-                dropBag: piece.Emitter.DropBag, usesPerLayer: 2, layers: 1, chargeSeconds: 600,
-                skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId))).ToArray();
+        tables.Pieces = pieces.Select(piece => piece.Id != emitter.Id ? piece : WithRules(piece, piece.AfterMergeDrops,
+            new MergeEmitterRule(mode: piece.Emitter.Mode, dropBag: piece.Emitter.DropBag, usesPerLayer: 2, layers: 1,
+                chargeSeconds: 600, skipChargeFactor: piece.Emitter.SkipChargeFactor,
+                depletedPieceId: piece.Emitter.DepletedPieceId))).ToArray();
         return (MergeRules.FromTables(tables), center, emitter.Id, productTop.Id, belowTop.Id, resourceTop.Id);
     }
 

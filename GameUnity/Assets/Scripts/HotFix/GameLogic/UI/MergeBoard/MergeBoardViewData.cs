@@ -113,8 +113,7 @@ namespace GameLogic
         public override bool Equals(object obj) => obj is MergeCellView other && Equals(other);
 
         public override int GetHashCode() =>
-            (((((Piece * 397) ^ (int)State) * 397 ^ UnlockDay) * 397 ^ RewardCount) * 397 ^ (MaxLevel ? 1 : 0)) * 397 ^
-            (int)EmitterBadge;
+            HashCode.Combine(Piece, State, UnlockDay, RewardCount, MaxLevel, EmitterBadge);
 
         public static bool operator ==(MergeCellView left, MergeCellView right) => left.Equals(right);
 

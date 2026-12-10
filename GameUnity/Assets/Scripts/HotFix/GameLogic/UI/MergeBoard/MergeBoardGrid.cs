@@ -79,7 +79,7 @@ namespace GameLogic
                 {
                     m_shownCells[i] = cells[i];
                     m_shownCharges[i] = data.Charges[i];
-                    var icon = cells[i].Piece == 0 ? null : m_icons.Get(TbMergePieceConfig.DataMap[cells[i].Piece].Icon);
+                    var icon = cells[i].Piece == 0 ? null : m_icons.Get(MergeIcons.Piece(cells[i].Piece));
                     m_cells[i].Show(cells[i], icon, RewardIcon(i, cells[i].State), data.Charges[i]);
                 }
                 else
