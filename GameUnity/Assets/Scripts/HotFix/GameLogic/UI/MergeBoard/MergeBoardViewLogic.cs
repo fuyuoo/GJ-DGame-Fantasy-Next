@@ -34,6 +34,7 @@ namespace GameLogic
     /// 里界面当前显示的内容（格子、顶栏资源、临时奖励仓）。花费不延迟。
     /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天所有订单的表现都播完才出现领取日奖励入口；
     /// 领取后奖励弹窗关闭前整个棋盘不可操作，关闭后才显示新一天的订单和解开的遮罩。
+    /// 棋盘空闲时自动提交非玩家输入的自动补位（见 <see cref="SubmitAutoEmit"/>）。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -77,6 +78,10 @@ namespace GameLogic
         private long m_staminaRecoverAt = -1;
         // 显示充能遮罩的格子的充能结束时间，0 为不显示。
         private long[] m_chargeEnds = Array.Empty<long>();
+        // 整体重算（或松手）后还没判过自动补位：下一帧的 Tick 里判一次，不在重算内部提交。
+        private bool m_autoEmitDue;
+        // 玩家拿着棋子拖拽中（拿起到松手之间），这期间不提交自动补位。
+        private bool m_dragging;
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view)
         {
@@ -163,7 +168,7 @@ namespace GameLogic
                     rewardCount = initial.Rewards[0].Count;
 
                 bool emitterBadge = false;
-                // 角标和充能遮罩只显示在可激活的发射器上。
+                // 角标和充能遮罩只显示在可激活的发射器上；体力角标只给手动发射器，自动发射器不显示。
                 if (m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(rules, now, cell))
                 {
                     emitterBadge = rules.Pieces[pieces[cell]].Emitter?.Mode == EmitMode.Manual;
@@ -177,16 +182,24 @@ namespace GameLogic
             if (!string.IsNullOrEmpty(status))
                 data.Description = status;
             m_view.Render(data);
+            m_autoEmitDue = true;
         }
 
         /// <summary>
-        /// 每帧调用。逻辑时间走到新的一秒时只更新体力倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
+        /// 每帧调用。上一次整体重算后先判一次自动补位（每帧最多提交一条）。
+        /// 逻辑时间走到新的一秒时只更新体力倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
         /// 到达下一个变化点时整体重算一次。
         /// </summary>
         public void Tick()
         {
             if (m_session.State == null)
                 return;
+
+            if (m_autoEmitDue)
+            {
+                m_autoEmitDue = false;
+                SubmitAutoEmit();
+            }
 
             long now = m_session.LogicalTime;
             if (now == m_shownTime)
@@ -206,6 +219,23 @@ namespace GameLogic
             if (data.SkipPrice >= 0)
                 data.SkipPrice = MergeGame.SkipChargePrice(m_session.Rules, m_session.Project(), m_shown.Selected);
             m_view.ShowTimers(data);
+        }
+
+        /// <summary>
+        /// 自动补位不是玩家输入：棋盘空闲、玩家没有拿着棋子、结算到当前逻辑时间的状态里有可补位的自动发射器时提交一条。
+        /// 提交后产物表现让棋盘不空闲，全部落地后的那次重算再判；本地拒绝不提示、不重试，等下一次整体重算。
+        /// </summary>
+        private void SubmitAutoEmit()
+        {
+            if (Idle && !m_dragging && MergeCellAccess.CanAutoEmit(m_session.Rules, m_session.Project()))
+                m_session.TrySubmit(MergeCommand.AutoEmit(), out _);
+        }
+
+        /// <summary>棋盘格的拖拽钩子：拿起时为真，松手时为假；松手后再判一次自动补位。</summary>
+        public void SetDragging(bool dragging)
+        {
+            m_dragging = dragging;
+            m_autoEmitDue |= !dragging;
         }
 
         /// <summary>一格发射器的剩余充能时间占一个充能周期的比例，0 为没有在充能。</summary>
@@ -302,7 +332,7 @@ namespace GameLogic
 
         /// <summary>
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
-        /// 再点一次已选中、显示已是最新的可激活棋子是激活它：手动发射器产出，资源棋子收取。
+        /// 再点一次已选中、显示已是最新的可激活棋子是激活它：发射器产出一件，资源棋子收取。
         /// </summary>
         public void Tap(int cell)
         {

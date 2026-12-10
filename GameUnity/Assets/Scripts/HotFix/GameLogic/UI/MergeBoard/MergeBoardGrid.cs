@@ -168,6 +168,7 @@ namespace GameLogic
                     if (m_canInteract && pointer.button == PointerEventData.InputButton.Left)
                     {
                         m_dragSource = index;
+                        m_viewLogic.SetDragging(true);
                         ShowSelection(m_selected);
                         // 来源：拖动中的棋子跟着手指走，画在其他格子上面。
                         if (m_viewLogic.CanDrag(index))
@@ -197,6 +198,7 @@ namespace GameLogic
                 return;
 
             m_dragSource = -1;
+            m_viewLogic.SetDragging(false);
             // 棋子回到自己的格子；移动、合成的结果由玩法结算后的刷新和表现显示。
             m_cells[source].EndDrag();
             var hit = pointer.pointerCurrentRaycast.gameObject;
