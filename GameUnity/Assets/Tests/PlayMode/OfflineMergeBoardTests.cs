@@ -2201,57 +2201,20 @@ public sealed class OfflineMergeBoardTests
         return cells;
     }
 
-    /// <summary>按下标顺序找第一对都在普通格、棋子表里有合成结果的同 ID 棋子；可以排除指定的格子。</summary>
+    /// <summary>
+    /// 按下标顺序找第一对可以对调的合成（源格下标小于目标格，两格都可拖起），取棋子表里的合成结果；可以排除指定的格子。
+    /// </summary>
     internal static (int Source, int Target, int Result) FirstMergeablePair(IMergeBoardSession session, params int[] excluded)
     {
         var state = session.State;
-        for (int source = 0; source < state.Cells.Count; source++)
+        foreach (var (source, target) in ProductionStepPicker.Merges(session.Rules, state, mergeOnlyTarget: false))
         {
-            if (state.States[source] != CellState.Normal || excluded.Contains(source))
-                continue;
-            int result = TbMergePieceConfig.DataMap[state.Cells[source]].MergeResultId;
-            for (int target = source + 1; result != 0 && target < state.Cells.Count; target++)
-            {
-                if (state.States[target] == CellState.Normal && state.Cells[target] == state.Cells[source] &&
-                    !excluded.Contains(target))
-                    return (source, target, result);
-            }
+            if (source < target && !excluded.Contains(source) && !excluded.Contains(target))
+                return (source, target, TbMergePieceConfig.DataMap[state.Cells[source]].MergeResultId);
         }
 
         Assert.Fail("棋盘上没有可合成的普通格棋子");
         return default;
-    }
-
-    /// <summary>
-    /// 按下标顺序找第一对可以合成的同 ID 棋子：源在普通格，目标在普通格；<paramref name="halfMaskTarget"/> 为真时目标也可以在半遮罩格。
-    /// </summary>
-    internal static (int Source, int Target)? FirstMerge(IMergeBoardSession session, bool halfMaskTarget)
-    {
-        var state = session.State;
-        for (int source = 0; source < state.Cells.Count; source++)
-        {
-            if (state.States[source] != CellState.Normal || session.Rules.Pieces[state.Cells[source]].MergeResultId == 0)
-                continue;
-            for (int target = 0; target < state.Cells.Count; target++)
-            {
-                if (target != source && state.Cells[target] == state.Cells[source] &&
-                    (state.States[target] == CellState.Normal || (halfMaskTarget && state.States[target] == CellState.HalfMask)))
-                    return (source, target);
-            }
-        }
-        return null;
-    }
-
-    /// <summary>普通格上的第一个手动发射器，没有返回 -1。</summary>
-    internal static int FirstManualEmitter(IMergeBoardSession session)
-    {
-        var state = session.State;
-        for (int cell = 0; cell < state.Cells.Count; cell++)
-        {
-            if (state.States[cell] == CellState.Normal && session.Rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual)
-                return cell;
-        }
-        return -1;
     }
 
     /// <summary>

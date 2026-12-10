@@ -160,9 +160,8 @@ namespace GameLogic
                     rewardCount = initial.Rewards[0].Count;
 
                 bool emitterBadge = false;
-                // 角标和充能遮罩只显示在格子状态允许激活的发射器上。
-                if (m_shown.ShowsLogic(now, cell) && pieces[cell] != 0 &&
-                    MergeCellAccess.Allows(rules, states[cell], CellAction.Activate))
+                // 角标和充能遮罩只显示在可激活的发射器上。
+                if (m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(rules, now, cell))
                 {
                     emitterBadge = rules.Pieces[pieces[cell]].Emitter?.Mode == EmitMode.Manual;
                     m_chargeEnds[cell] = chargeEnd;
@@ -249,7 +248,7 @@ namespace GameLogic
                     for (int cell = 0; !locked && cell < m_shown.Pieces.Length; cell++)
                     {
                         if (m_shown.Pieces[cell] == need.PieceId && m_shown.ShowsLogic(now, cell) &&
-                            MergeCellAccess.Allows(rules, m_shown.States[cell], CellAction.SubmitOrder) &&
+                            MergeCellAccess.CanSubmitOrder(rules, now, cell) &&
                             badge > data.OrderBadges[cell])
                             data.OrderBadges[cell] = badge;
                     }
@@ -300,7 +299,7 @@ namespace GameLogic
 
         /// <summary>
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
-        /// 再点一次已选中的棋子是激活它（格子状态允许激活时）：手动发射器产出，资源棋子收取。
+        /// 再点一次已选中、显示已是最新的可激活棋子是激活它：手动发射器产出，资源棋子收取。
         /// </summary>
         public void Tap(int cell)
         {
@@ -308,14 +307,11 @@ namespace GameLogic
                 return;
 
             m_notice = null;
-            if (cell == m_shown.Selected && m_shown.Pieces[cell] != 0 &&
-                MergeCellAccess.Allows(m_session.Rules, m_shown.States[cell], CellAction.Activate))
+            var now = m_session.Project();
+            if (cell == m_shown.Selected && m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell))
             {
-                var piece = m_session.Rules.Pieces[m_shown.Pieces[cell]];
-                if (piece.Emitter?.Mode == EmitMode.Manual)
-                    Submit(MergeCommand.TapEmitter(cell), cell);
-                else if (piece.Kind == PieceKind.Resource)
-                    Submit(MergeCommand.CollectResource(cell), cell);
+                var piece = m_session.Rules.Pieces[now.Cells[cell]];
+                Submit(piece.Kind == PieceKind.Resource ? MergeCommand.CollectResource(cell) : MergeCommand.TapEmitter(cell), cell);
                 return;
             }
 
@@ -391,9 +387,9 @@ namespace GameLogic
                 m_view.ShowTip(G.R(textId));
         }
 
-        /// <summary>这一格的棋子现在能不能拖起来：格子状态允许拖拽，且没有在播放表现。</summary>
-        public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) && m_shown.Pieces[cell] != 0 &&
-            MergeCellAccess.Allows(m_session.Rules, m_shown.States[cell], CellAction.Drag);
+        /// <summary>这一格的棋子现在能不能拖起来：可拖起，且没有在播放表现。</summary>
+        public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) &&
+            MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell);
 
         public void Drag(int source, int target)
         {
@@ -477,12 +473,8 @@ namespace GameLogic
             var state = m_shown.States[selected];
             if (m_shown.ShowsLogic(now, selected) && !m_queue.IsLocked(selected))
             {
-                if (MergeCellAccess.Allows(m_session.Rules, state, CellAction.Dispose))
-                {
-                    var disposal = m_session.Rules.Pieces[m_shown.Pieces[selected]].Disposal;
-                    data.CanSell = disposal == PieceDisposal.Sell;
-                    data.CanDelete = disposal == PieceDisposal.Delete;
-                }
+                data.CanSell = MergeCellAccess.CanDispose(m_session.Rules, now, selected, PieceDisposal.Sell);
+                data.CanDelete = MergeCellAccess.CanDispose(m_session.Rules, now, selected, PieceDisposal.Delete);
                 data.CanPopBubble = state == CellState.Bubble;
                 data.ReleasePrice = MergeGame.BubbleReleasePrice(m_session.Rules, now, selected);
                 data.SkipPrice = MergeGame.SkipChargePrice(m_session.Rules, now, selected);

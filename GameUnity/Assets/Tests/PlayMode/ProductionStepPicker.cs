@@ -3,13 +3,13 @@ using System.Linq;
 using DGame.SharedGameplay;
 
 /// <summary>
-/// 纯生产试玩的选步：Headless 脚本试玩（GameHeadless/OrderPlaythrough.cs）和 PlayMode 联机用例编译同一份文件，
-/// 所以这里只用共享核心，不引用 Unity、NUnit 或 GameLogic。
+/// 纯生产试玩的选步和测试用的局面查找：Headless（Program.cs 的固定输入、OrderPlaythrough.cs 的脚本试玩）和 PlayMode 用例编译同一份文件，
+/// 所以这里只用共享核心，不引用 Unity、NUnit 或 GameLogic。一格能做什么只问格子准入（<see cref="MergeCellAccess"/> 的查询），不按格子状态判断。
 /// </summary>
 internal static class ProductionStepPicker
 {
     /// <summary>
-    /// 按 <paramref name="state"/> 选下一条指令，固定优先级：领取日奖励 → 交付凑得齐的订单 → 合成（按格子下标取第一对，目标可以是半遮罩）→
+    /// 按 <paramref name="state"/> 选下一条指令，固定优先级：领取日奖励 → 交付凑得齐的订单 → 合成（按格子下标取第一对，目标可以只接受合成）→
     /// 领取临时奖励仓 → 收取资源棋子 → 点发射器（优先能掉出订单所需棋子链的）→ 满盘时处置一个订单用不上的最低级棋子。都做不了返回 null。
     /// </summary>
     public static MergeCommand? Next(MergeRules rules, IMergeQuery state)
@@ -30,30 +30,20 @@ internal static class ProductionStepPicker
                 wantedChains.Add(rules.Pieces[need.PieceId].ChainId);
         }
 
-        var normal = Enumerable.Range(0, state.Cells.Count).Where(cell => state.States[cell] == CellState.Normal).ToArray();
-        foreach (int source in normal)
-        {
-            if (rules.Pieces[state.Cells[source]].MergeResultId == 0)
-                continue;
-            for (int target = 0; target < state.Cells.Count; target++)
-            {
-                if (target != source && state.Cells[target] == state.Cells[source] &&
-                    state.States[target] is CellState.Normal or CellState.HalfMask)
-                    return MergeCommand.Drag(source, target);
-            }
-        }
+        if (FirstMerge(rules, state, mergeOnlyTarget: true) is { } pair)
+            return MergeCommand.Drag(pair.Source, pair.Target);
 
         bool hasEmpty = state.States.Contains(CellState.Empty);
         if (hasEmpty && state.RewardDepot.Count > 0)
             return MergeCommand.ClaimReward(state.RewardDepot[state.RewardDepot.Count - 1]);
-        foreach (int cell in normal)
+        var cells = Enumerable.Range(0, state.Cells.Count).ToArray();
+        foreach (int cell in cells)
         {
-            if (rules.Pieces[state.Cells[cell]].Kind == PieceKind.Resource)
+            if (MergeCellAccess.CanActivate(rules, state, cell) && rules.Pieces[state.Cells[cell]].Kind == PieceKind.Resource)
                 return MergeCommand.CollectResource(cell);
         }
 
-        var emitters = normal.Where(cell => rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual &&
-            state.ChargeEndTime(cell) == 0).ToArray();
+        var emitters = ManualEmitters(rules, state).Where(cell => state.ChargeEndTime(cell) == 0).ToArray();
         if (emitters.Length == 0 || state.Stamina < rules.Settings.EmitterStaminaCost)
             return null;
         if (hasEmpty)
@@ -64,13 +54,49 @@ internal static class ProductionStepPicker
         }
 
         // 满盘：处置一个订单用不上的最低级棋子，腾出产出位置。
-        int spare = normal.Where(cell => rules.Pieces[state.Cells[cell]] is { Kind: not PieceKind.Emitter, Disposal: not PieceDisposal.None } piece &&
-                !wantedChains.Contains(piece.ChainId))
+        bool CanSell(int cell) => MergeCellAccess.CanDispose(rules, state, cell, PieceDisposal.Sell);
+        int spare = cells.Where(cell => (CanSell(cell) || MergeCellAccess.CanDispose(rules, state, cell, PieceDisposal.Delete)) &&
+                rules.Pieces[state.Cells[cell]] is { Kind: not PieceKind.Emitter } piece && !wantedChains.Contains(piece.ChainId))
             .OrderBy(cell => rules.Pieces[state.Cells[cell]].Level).ThenBy(cell => cell).DefaultIfEmpty(-1).First();
         if (spare < 0)
             return null;
-        return rules.Pieces[state.Cells[spare]].Disposal == PieceDisposal.Sell
-            ? MergeCommand.Sell(spare)
-            : MergeCommand.Delete(spare);
+        return CanSell(spare) ? MergeCommand.Sell(spare) : MergeCommand.Delete(spare);
     }
+
+    /// <summary>
+    /// 按格子下标（先源格、再目标格）列出拖过去会合成的格子对。<paramref name="mergeOnlyTarget"/> 为假时目标格也要可拖起，两格可以对调；
+    /// 为真时目标还可以是只接受合成、不能拖起的格子（正式配置的半遮罩格）。
+    /// </summary>
+    public static IEnumerable<(int Source, int Target)> Merges(MergeRules rules, IMergeQuery state, bool mergeOnlyTarget)
+    {
+        for (int source = 0; source < state.Cells.Count; source++)
+        {
+            for (int target = 0; target < state.Cells.Count; target++)
+            {
+                if (MergeCellAccess.CanMerge(rules, state, source, target) &&
+                    (mergeOnlyTarget || MergeCellAccess.CanDrag(rules, state, target)))
+                    yield return (source, target);
+            }
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Merges"/> 的第一对，没有返回 null。正式配置下 <paramref name="mergeOnlyTarget"/> 为假时取到的源格下标一定小于目标格：
+    /// 两格可以对调，下标更小的那个会先被当作源格取到。
+    /// </summary>
+    public static (int Source, int Target)? FirstMerge(MergeRules rules, IMergeQuery state, bool mergeOnlyTarget)
+    {
+        foreach (var pair in Merges(rules, state, mergeOnlyTarget))
+            return pair;
+        return null;
+    }
+
+    /// <summary>按格子下标列出可激活的手动发射器。</summary>
+    public static IEnumerable<int> ManualEmitters(MergeRules rules, IMergeQuery state) =>
+        Enumerable.Range(0, state.Cells.Count).Where(cell => MergeCellAccess.CanActivate(rules, state, cell) &&
+            rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual);
+
+    /// <summary>第一个可激活的手动发射器，没有返回 -1。</summary>
+    public static int FirstManualEmitter(MergeRules rules, IMergeQuery state) =>
+        ManualEmitters(rules, state).DefaultIfEmpty(-1).First();
 }

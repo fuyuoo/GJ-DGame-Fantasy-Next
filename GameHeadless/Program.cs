@@ -69,28 +69,6 @@ PrintSummary(actual, difference);
 Console.WriteLine(JsonSerializer.Serialize(actual with { FirstDifference = difference }, json));
 return difference == null ? 0 : 1;
 
-// 普通格棋子拖到同 ID 的普通格上合成，halfMaskTarget 时目标也可以是半遮罩格；按下标顺序取第一对。
-// 目标只取普通格时，取到的源格下标一定小于目标格：下标更小的那个同样能当源格，会先被取到。
-static (int Source, int Target)? FirstMerge(MergeRules rules, IMergeQuery state, bool halfMaskTarget)
-{
-    for (int source = 0; source < state.Cells.Count; source++)
-    {
-        if (state.States[source] != CellState.Normal || rules.Pieces[state.Cells[source]].MergeResultId == 0)
-            continue;
-        for (int target = 0; target < state.Cells.Count; target++)
-        {
-            if (target != source && state.Cells[target] == state.Cells[source] &&
-                (state.States[target] == CellState.Normal || halfMaskTarget && state.States[target] == CellState.HalfMask))
-                return (source, target);
-        }
-    }
-
-    return null;
-}
-
-static int FirstManualEmitter(MergeRules rules, IMergeQuery state) => Enumerable.Range(0, state.Cells.Count)
-    .FirstOrDefault(cell => state.States[cell] == CellState.Normal && rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual, -1);
-
 // 第一对合成提交两次（第二次源格已空），再合成此时棋盘上的下一对，然后把合成结果拖回空格但时间倒退。
 // 序号 4 留给服务端权威验收的「时间超前」用例：那条只由服务端宿主拒绝，不进共享规则。
 // 之后是生产指令：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条其余生产指令；
@@ -100,9 +78,10 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 {
     long time = opening.State.LogicalTime;
     var game = opening.Clone();
-    var first = FirstMerge(rules, game.State, false) ?? throw new InvalidOperationException("初始棋盘上没有可合成的普通格棋子");
+    var first = ProductionStepPicker.FirstMerge(rules, game.State, mergeOnlyTarget: false) ??
+                throw new InvalidOperationException("初始棋盘上没有可合成的普通格棋子");
     game.Submit(MergeCommand.Drag(first.Source, first.Target), 1, time + 1);
-    var second = FirstMerge(rules, game.State, false) ?? throw new InvalidOperationException("第一次合成后棋盘上没有第二对可合成的棋子");
+    var second = ProductionStepPicker.FirstMerge(rules, game.State, mergeOnlyTarget: false) ?? throw new InvalidOperationException("第一次合成后棋盘上没有第二对可合成的棋子");
     game.Submit(MergeCommand.Drag(second.Source, second.Target), 3, time + 3);
     var operations = new List<ReplayOperation>
     {
@@ -118,9 +97,10 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
         operations.Add(Operation(sequence, time + 3, command));
     }
 
-    for (int i = 0; i < 8 && FirstManualEmitter(rules, game.State) < 0 && FirstMerge(rules, game.State, true) is { } pair; i++)
+    for (int i = 0; i < 8 && ProductionStepPicker.FirstManualEmitter(rules, game.State) < 0 &&
+                    ProductionStepPicker.FirstMerge(rules, game.State, mergeOnlyTarget: true) is { } pair; i++)
         Add(MergeCommand.Drag(pair.Source, pair.Target));
-    int emitter = Math.Max(0, FirstManualEmitter(rules, game.State));
+    int emitter = Math.Max(0, ProductionStepPicker.FirstManualEmitter(rules, game.State));
     foreach (var command in new[]
              {
                  MergeCommand.TapEmitter(emitter), MergeCommand.TapEmitter(emitter), MergeCommand.TapEmitter(emitter),
@@ -134,7 +114,7 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     int resource = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Resource &&
         piece.ResourceType == RewardType.Stamina).Min(piece => piece.Id);
     // 点完发射器棋盘可能是满的，先合成一次腾出空格。
-    if (FirstMerge(rules, game.State, true) is { } free)
+    if (ProductionStepPicker.FirstMerge(rules, game.State, mergeOnlyTarget: true) is { } free)
         Add(MergeCommand.Drag(free.Source, free.Target));
     int empty = game.State.States.ToList().IndexOf(CellState.Empty);
     foreach (var command in new[]

@@ -359,20 +359,20 @@ public sealed class OnlineMergeBoardTests
                 GameClient.Instance.Disconnect();
                 Assert.That(Feedback(), Does.Contain("断网续玩"));
             }
-            for (int i = 0; i < 4 && FirstManualEmitter(session) < 0; i++)
+            for (int i = 0; i < 4 && ProductionStepPicker.FirstManualEmitter(session.Rules, session.State) < 0; i++)
             {
-                var pair = FirstMerge(session, halfMaskTarget: true);
+                var pair = ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: true);
                 Assert.That(pair, Is.Not.Null, "正式棋盘能合成出手动发射器");
                 yield return Drag(pair.Value.Source, pair.Value.Target);
                 if (reconnect && i == 0)
                     Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的指令留在本地等待补发");
                 yield return WaitForPresentation(session);
             }
-            int emitter = FirstManualEmitter(session);
+            int emitter = ProductionStepPicker.FirstManualEmitter(session.Rules, session.State);
             Assert.That(emitter, Is.GreaterThanOrEqualTo(0), "正式棋盘能合成出手动发射器");
             int beforeTaps = commits.Count;
             int stamina = session.State.Stamina;
-            for (int i = 0; i < 12 && FirstMerge(session, halfMaskTarget: false) == null; i++)
+            for (int i = 0; i < 12 && ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: false) == null; i++)
                 yield return Tap(emitter);
             int outputs = commits.Skip(beforeTaps).Count(commit => commit.Command.Kind == MergeCommandType.TapEmitter);
             Assert.That(outputs, Is.GreaterThanOrEqualTo(2), "发射器至少产出两次");
@@ -380,7 +380,7 @@ public sealed class OnlineMergeBoardTests
             Assert.That(Shown("EnergyValue"), Is.EqualTo(session.State.Stamina.ToString()), "花掉的体力立即扣");
             yield return WaitForPresentation(session);
             AssertBoard(session.State);
-            var produced = FirstMerge(session, halfMaskTarget: false).Value;
+            var produced = ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: false).Value;
             int result = session.Rules.Pieces[session.State.Cells[produced.Source]].MergeResultId;
             yield return Drag(produced.Source, produced.Target);
             Assert.That(session.State.Cells[produced.Target], Is.EqualTo(result), "产出的棋子合成下一级");
