@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using DG.Tweening;
+using DGame;
 using DGame.SharedGameplay;
 using UnityEngine;
 using UnityEngine.Playables;
@@ -24,8 +24,8 @@ namespace GameLogic
 
     /// <summary>
     /// 奖励弹窗，按来源工程 UI_PopTodayReward 还原：展示一次获得的资源与棋子，点「领取」关闭。
-    /// 全屏压暗挡住下面的界面；入场（礼盒、白光、横幅、麦穗、标题、烟花）由来源 Timeline 播放，Director 唤醒即播，
-    /// 曲线按路径驱动的节点保留来源名。只负责展示，奖励在打开前已经结算。
+    /// 全屏压暗挡住下面的界面；入场（礼盒、白光、横幅、麦穗、标题、烟花）与领取后的收起都由来源 Timeline 播放，
+    /// Director 唤醒即播，曲线按路径驱动的节点保留来源名。只负责展示，奖励在打开前已经结算。
     /// 节点引用来自生成的 <c>MergeRewardPopupUI_Gen.g.cs</c>，奖励项见 <see cref="MergePopupReward"/>。
     /// </summary>
     public partial class MergeRewardPopupUI
@@ -33,12 +33,13 @@ namespace GameLogic
         /// <summary>Timeline 里入场那一组根轨道的名字（来源 fx_reward_group_Timeline）。</summary>
         private const string OPEN_GROUP = "open";
 
-        private const float CLOSE_SECONDS = 0.2f;
+        /// <summary>Timeline 里领取后收起那一组根轨道的名字；平时静音，只在领取后单独建图播放。</summary>
+        private const string CLOSE_GROUP = "touch-close";
 
-        private CanvasGroup m_canvasGroupWindow;
         private MergeRewardPopupData m_data;
-        private Sequence m_sequence;
-        private bool m_closing;
+        private PlayableDirector m_director;
+        /// <summary>窗口关闭（<see cref="OnDestroy"/>）时取消：等入场、等收起都不再推进。</summary>
+        private readonly CancellationTokenSource m_lifetime = new();
 
         protected override bool NeedTweenPop => false;
 
@@ -46,9 +47,9 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
-            m_canvasGroupWindow = gameObject.GetComponent<CanvasGroup>();
             MergeDesign.Fit(rectTransform, m_rectDesign);
             m_data = (MergeRewardPopupData)UserData;
+            m_director = m_goPopupDirector.GetComponent<PlayableDirector>();
             m_textCalendarDay.text = m_textPopupDay.text = m_data.Day.ToString();
             var destroyToken = gameObject.GetCancellationTokenOnDestroy();
             foreach (var reward in m_data.Rewards)
@@ -58,7 +59,7 @@ namespace GameLogic
                 item.Set(MergeIcons.Of(reward), reward.Count, destroyToken);
             }
             m_itemPopupReward.SetActive(false);
-            EnableClaimAfterOpen(destroyToken).Forget();
+            EnableClaimAfterOpen(m_lifetime.Token).Forget();
         }
 
         private partial void OnClickClaimRewardBtn() => PlayClose();
@@ -70,9 +71,8 @@ namespace GameLogic
         private async UniTaskVoid EnableClaimAfterOpen(CancellationToken token)
         {
             m_btnClaimReward.interactable = false;
-            var director = m_goPopupDirector.GetComponent<PlayableDirector>();
-            double openEnd = OpenEnd((TimelineAsset)director.playableAsset);
-            await UniTask.WaitUntil(() => director.time >= openEnd || director.state != PlayState.Playing,
+            double openEnd = OpenEnd((TimelineAsset)m_director.playableAsset);
+            await UniTask.WaitUntil(() => m_director.time >= openEnd || m_director.state != PlayState.Playing,
                 cancellationToken: token);
             m_btnClaimReward.interactable = true;
         }
@@ -82,22 +82,66 @@ namespace GameLogic
             .Single(track => track.name == OPEN_GROUP).GetChildTracks().OfType<AnimationTrack>()
             .SelectMany(track => track.GetClips()).Max(clip => clip.end);
 
-        /// <summary>整窗淡出后关窗（#142 换成来源 Timeline 的 touch-close）。</summary>
+        /// <summary>轨道及其子轨道里片段的最晚结束时间（秒）。</summary>
+        private static double End(TrackAsset track) => track.GetClips().Select(clip => clip.end)
+            .Concat(track.GetChildTracks().Select(End)).DefaultIfEmpty(0).Max();
+
+        /// <summary>
+        /// 照来源：领取按钮不可点，停 Director，只让 <see cref="CLOSE_GROUP"/> 组生效、从 0 按不受 timeScale 影响的时间重播，
+        /// 播到该组结束时关窗。静音开关在共享的 TimelineAsset 上，建图后在 finally 里还原，任何退出路径都不留下改动。
+        /// 找不到该组、时长为 0 或建图抛异常时记错误日志并直接关窗，不重试。
+        /// </summary>
         private void PlayClose()
         {
-            if (m_closing)
+            m_btnClaimReward.interactable = false;
+            var roots = ((TimelineAsset)m_director.playableAsset).GetRootTracks().ToArray();
+            var close = roots.FirstOrDefault(track => track.name == CLOSE_GROUP);
+            double closeEnd = close == null ? 0 : End(close);
+            if (closeEnd <= 0)
+            {
+                DLogger.Error($"奖励弹窗 Timeline 没有 {CLOSE_GROUP} 组或时长为 0，直接关闭");
+                Close();
                 return;
+            }
 
-            m_closing = true;
-            m_canvasGroupWindow.interactable = false;
-            m_sequence = DOTween.Sequence().SetTarget(this).SetLink(gameObject)
-                .Append(m_canvasGroupWindow.DOFade(0f, CLOSE_SECONDS))
-                .OnComplete(Close);
+            var muted = roots.Select(track => track.muted).ToArray();
+            try
+            {
+                m_director.Stop();
+                foreach (var track in roots)
+                    track.muted = track != close;
+                m_director.time = 0;
+                m_director.timeUpdateMode = DirectorUpdateMode.UnscaledGameTime;
+                m_director.extrapolationMode = DirectorWrapMode.Hold;
+                m_director.RebuildGraph();
+                m_director.Play();
+            }
+            catch (Exception exception)
+            {
+                DLogger.Error($"奖励弹窗 {CLOSE_GROUP} 播放失败，直接关闭：{exception}");
+                Close();
+                return;
+            }
+            finally
+            {
+                for (int i = 0; i < roots.Length; i++)
+                    roots[i].muted = muted[i];
+            }
+            CloseAfter(closeEnd, m_lifetime.Token).Forget();
+        }
+
+        private async UniTaskVoid CloseAfter(double closeEnd, CancellationToken token)
+        {
+            await UniTask.WaitUntil(() => m_director.time >= closeEnd, PlayerLoopTiming.LastPostLateUpdate, token);
+            m_director.Pause();
+            Close();
         }
 
         protected override void OnDestroy()
         {
-            m_sequence?.Kill();
+            m_lifetime.Cancel();
+            m_lifetime.Dispose();
+            m_director.Stop();
             m_data.Closed?.Invoke();
         }
     }
