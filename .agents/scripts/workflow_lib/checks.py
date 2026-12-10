@@ -190,12 +190,17 @@ def unit_tests(run):
     return {"tests": count, "passed": len(outcomes), "skipped": 0, "runner": "unittest"}
 
 
+def dotnet_build(run, target, description, cwd=None, timeout=300):
+    """Quiet `dotnet build` that prints only errors; a non-zero exit fails with `description`."""
+    require_success(run.execute(["dotnet", "build", target, "--nologo", "-v:q", "-clp:ErrorsOnly"],
+                                cwd=cwd, timeout=timeout), description)
+
+
 def build(run):
     if not shutil.which("dotnet"):
         blocked(".NET SDK is missing.")
     inputs = solution_inputs(run.context)
-    result = run.execute(["dotnet", "build", run.context.solution, "--nologo", "-v:q", "-clp:ErrorsOnly"], timeout=300)
-    require_success(result, "Full DGame solution build")
+    dotnet_build(run, run.context.solution, "Full DGame solution build")
     return {"solution": str(run.context.solution), "inputs": inputs}
 
 
@@ -220,8 +225,7 @@ def merge_authority_build(run):
     # MergeAuthority links client source files; building it outside Unity catches Unity-only references.
     repo = run.context.repo
     project = repo / "GameServer" / "Tests" / "MergeAuthority" / "MergeAuthority.csproj"
-    result = run.execute(["dotnet", "build", project, "--nologo", "-v:q", "-clp:ErrorsOnly"], cwd=repo, timeout=300)
-    require_success(result, "MergeAuthority build")
+    dotnet_build(run, project, "MergeAuthority build", cwd=repo)
     return {"project": str(project)}
 
 
@@ -229,8 +233,7 @@ def client_logic_tests(run):
     # GameClientTests links the merge board view logic and presentation queue; it builds and runs them outside Unity.
     repo = run.context.repo
     project = repo / "GameClientTests" / "GameClientTests.csproj"
-    build_result = run.execute(["dotnet", "build", project, "--nologo", "-v:q", "-clp:ErrorsOnly"], cwd=repo, timeout=300)
-    require_success(build_result, "Client logic tests build")
+    dotnet_build(run, project, "Client logic tests build", cwd=repo)
     result = run.execute(["dotnet", "run", "--project", project, "--no-build"], cwd=repo, timeout=300)
     require_success(result, "Client logic tests")
     match = re.search(r"^(\d+) passed, 0 failed\s*$", result.stdout, re.M)

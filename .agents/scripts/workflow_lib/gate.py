@@ -8,7 +8,7 @@ import re
 import time
 
 from . import checks
-from .core import WorkflowError, blocked, output_tail, read_json, require_success
+from .core import WorkflowError, blocked, output_tail, read_json
 
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
 UNITY_STEPS = ("unity-compile", "unity-editmode", "unity-playmode-online")
@@ -82,9 +82,7 @@ def reusable_report(run, state):
 def server_build(run):
     solution = run.context.repo / "GameServer" / "Server" / "Server.sln"
     started = time.monotonic()
-    result = run.execute(["dotnet", "build", solution, "--nologo", "-v:q", "-clp:ErrorsOnly"],
-                         cwd=run.context.repo, timeout=600)
-    require_success(result, "Server.sln build")
+    checks.dotnet_build(run, solution, "Server.sln build", cwd=run.context.repo, timeout=600)
     return {"solution": str(solution), "seconds": elapsed(started)}
 
 
