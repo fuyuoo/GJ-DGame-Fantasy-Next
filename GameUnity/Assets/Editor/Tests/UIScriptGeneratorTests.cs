@@ -94,6 +94,36 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void TmpPrefixBindsTextMeshProAndWritesUsingOnlyWhenNeeded()
+        {
+            var root = Node("TestBindTmp");
+            AddBind(root, "TestBindTmp", "UIWindow", m_genDir);
+            Node("m_tmpPrice", root, TmpType);
+            var template = Node("m_itemPlain", root);
+            AddBind(template, "TestBindPlain", "UIWidget", m_genDir);
+            Node("m_textPlain", template, TextType);
+            var path = AssetDatabase.GetAssetPath(Save(root, "TestBindTmp"));
+
+            GenerateBindings(path);
+            string rootFile = $"{m_genDir}/TestBindTmp_Gen.g.cs", plainFile = $"{m_genDir}/TestBindPlain_Gen.g.cs";
+            var loaded = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var rootBind = loaded.GetComponent(BindType);
+                Assert.That(BoundNames(rootBind), Is.EqualTo(new[] { "m_tmpPrice", "m_itemPlain" }));
+                Assert.That(BoundComponent(rootBind, 0), Is.InstanceOf(TmpType), "m_tmp 前缀绑定 TextMeshProUGUI");
+                AssertCodeMatchesList(rootFile, rootBind);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(loaded);
+            }
+
+            Assert.That(File.ReadAllText(rootFile), Does.Contain("using TMPro;"), "有 TMP 字段的生成文件写 using TMPro");
+            Assert.That(File.ReadAllText(plainFile), Does.Not.Contain("using TMPro;"), "没有 TMP 字段的生成文件不写");
+        }
+
+        [Test]
         public void GenerateBindingsRejectsMismatch()
         {
             var root = Node("TestBindBad");

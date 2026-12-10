@@ -19,6 +19,7 @@ namespace DGame.Tests
         public static readonly Type TextType = Type.GetType("UnityEngine.UI.Text, UnityEngine.UI", true);
         public static readonly Type ImageType = Type.GetType("UnityEngine.UI.Image, UnityEngine.UI", true);
         public static readonly Type ButtonType = Type.GetType("UnityEngine.UI.Button, UnityEngine.UI", true);
+        public static readonly Type TmpType = Type.GetType("TMPro.TextMeshProUGUI, Unity.TextMeshPro", true);
 
         public static IReadOnlyList<string> GenerateBindings(string prefabPath) => Invoke("GenerateBindings", prefabPath);
 

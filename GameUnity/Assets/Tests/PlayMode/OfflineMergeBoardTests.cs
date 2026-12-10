@@ -403,7 +403,7 @@ public sealed partial class OfflineMergeBoardTests
                 "遮罩按剩余时间占比填充");
             int skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
             Assert.That(skipPrice, Is.Zero, "受控价格序列第一次跳过免费");
-            AssertPriceLabel("m_btnSkipCharge", skipPrice, Texts.Skip);
+            AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
             yield return Capture("gm-offline-skip-free");
             yield return Click(Find("m_btnSkipCharge"));
             Assert.That(session.State.ChargeEndTime(emitter), Is.Zero, "点跳过按钮提交了跳过充能");
@@ -417,7 +417,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => Exists("m_btnPopBubble"), "表现播完后，选中的气泡出现戳破按钮");
             int releasePrice = MergeGame.BubbleReleasePrice(rules, session.Project(), second);
             Assert.That(releasePrice, Is.Positive, "受控价格序列第一次释放要花钻石");
-            AssertPriceLabel("m_btnReleaseBubble", releasePrice, Texts.Get);
+            AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
             yield return Capture("gm-offline-bubble-selected");
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
@@ -438,14 +438,14 @@ public sealed partial class OfflineMergeBoardTests
             bool ShowsSkipPrice(Func<int, bool> expected)
             {
                 skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
-                return expected(skipPrice) && PriceText("m_btnSkipCharge") == PriceLabel(skipPrice, Texts.Skip);
+                return expected(skipPrice) && PriceText("m_tmpSkipPrice") == PriceLabel(skipPrice, Texts.Skip);
             }
             yield return WaitFor(() => ShowsSkipPrice(price => price > 0), "价格序列为空时按剩余时间计价");
-            AssertPriceLabel("m_btnSkipCharge", skipPrice, Texts.Skip);
+            AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
             yield return Capture("gm-offline-skip-priced");
             int before = skipPrice;
             yield return WaitFor(() => ShowsSkipPrice(price => price < before), "跳过价格随剩余时间逐秒更新");
-            AssertPriceLabel("m_btnSkipCharge", skipPrice, Texts.Skip);
+            AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1805,30 +1805,30 @@ public sealed partial class OfflineMergeBoardTests
 
     private static string DiamondIcon => TbMergeResourceConfig.DataMap[MergeRewardType.Diamond].Icon;
 
-    internal static string PriceText(string button) => Find(button).GetComponentInChildren<TMP_Text>().text;
+    internal static string PriceText(string label) => Find(label).GetComponent<TMP_Text>().text;
 
     /// <summary>
     /// 价格按钮的文字与渲染结果：有价格时文字含钻石精灵标签，渲染出的精灵正好一个、是钻石图标、紧跟在价格数字后面；
     /// 价格为 0 时只写“免费”，没有精灵。
     /// </summary>
-    internal static void AssertPriceLabel(string button, int price, int textId)
+    internal static void AssertPriceLabel(string label, int price, int textId)
     {
-        var text = Find(button).GetComponentInChildren<TMP_Text>();
-        Assert.That(text.text, Is.EqualTo(PriceLabel(price, textId)), $"{button} 价格文字");
+        var text = Find(label).GetComponent<TMP_Text>();
+        Assert.That(text.text, Is.EqualTo(PriceLabel(price, textId)), $"{label} 价格文字");
         text.ForceMeshUpdate();
         var info = text.textInfo;
         var sprites = Enumerable.Range(0, info.characterCount)
             .Where(i => info.characterInfo[i].elementType == TMP_TextElementType.Sprite).ToArray();
         if (price == 0)
         {
-            Assert.That(sprites, Is.Empty, $"{button} 免费时没有钻石精灵");
+            Assert.That(sprites, Is.Empty, $"{label} 免费时没有钻石精灵");
             return;
         }
 
-        Assert.That(text.text, Does.Contain("<sprite name=\"").And.Contain(DiamondIcon), $"{button} 文字含钻石精灵标签");
-        Assert.That(sprites, Is.EqualTo(new[] { price.ToString().Length }), $"{button} 渲染出一个精灵，紧跟在价格数字后面");
+        Assert.That(text.text, Does.Contain("<sprite name=\"").And.Contain(DiamondIcon), $"{label} 文字含钻石精灵标签");
+        Assert.That(sprites, Is.EqualTo(new[] { price.ToString().Length }), $"{label} 渲染出一个精灵，紧跟在价格数字后面");
         Assert.That(((TMP_SpriteCharacter)info.characterInfo[sprites[0]].textElement).name, Is.EqualTo(DiamondIcon),
-            $"{button} 渲染出的精灵是钻石图标");
+            $"{label} 渲染出的精灵是钻石图标");
     }
 
     /// <summary>正在显示的提示文字；没有提示为空。</summary>

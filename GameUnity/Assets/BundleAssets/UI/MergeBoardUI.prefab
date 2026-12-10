@@ -2499,7 +2499,7 @@ GameObject:
   - component: {fileID: 6313308344947830236}
   - component: {fileID: 2526674439184096251}
   m_Layer: 5
-  m_Name: Txt
+  m_Name: m_tmpSkipPrice
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2729,7 +2729,9 @@ MonoBehaviour:
   - {fileID: 6156618886823922426}
   - {fileID: 5549754683745453253}
   - {fileID: 294243606759363746}
+  - {fileID: 2526674439184096251}
   - {fileID: 8920402257554802512}
+  - {fileID: 3151054352513063576}
   - {fileID: 5530491824491531228}
   - {fileID: 5200513340177029031}
   - {fileID: 3864061473143408320}
@@ -3101,7 +3103,7 @@ GameObject:
   - component: {fileID: 1633219875078572343}
   - component: {fileID: 3151054352513063576}
   m_Layer: 5
-  m_Name: Txt
+  m_Name: m_tmpReleasePrice
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

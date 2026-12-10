@@ -5,7 +5,6 @@ using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.SharedGameplay;
 using GameProto;
-using TMPro;
 using UnityEngine;
 
 namespace GameLogic
@@ -25,9 +24,6 @@ namespace GameLogic
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
 
-        // 价格按钮的文字是 TMP，前缀规则表里的 TMP 类型当前取不到，按类型从按钮下取。
-        private TextMeshProUGUI m_tmpReleasePrice;
-        private TextMeshProUGUI m_tmpSkipPrice;
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
@@ -45,8 +41,6 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
-            m_tmpReleasePrice = m_btnReleaseBubble.GetComponentInChildren<TextMeshProUGUI>(true);
-            m_tmpSkipPrice = m_btnSkipCharge.GetComponentInChildren<TextMeshProUGUI>(true);
             MergeDesign.Fit(rectTransform, m_rectDesign);
             var session = (IMergeBoardSession)UserData;
             bool offline = session is OfflineMergeBoardSession;

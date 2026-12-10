@@ -423,7 +423,7 @@ public sealed class OnlineMergeBoardTests
         yield return Tap(bubble);
         yield return WaitFor(() => Exists("m_btnReleaseBubble"), "选中的气泡出现释放按钮");
         int releasePrice = MergeGame.BubbleReleasePrice(session.Rules, session.Project(), bubble);
-        AssertPriceLabel("m_btnReleaseBubble", releasePrice, Texts.Get);
+        AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
         if (!offline)
             Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble)), "气泡的说明是来源的固定文案");
         yield return Capture($"{prefix}-bubble-selected");

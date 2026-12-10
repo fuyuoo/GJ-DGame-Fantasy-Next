@@ -21,7 +21,7 @@ private partial void OnClickCloseBagBtn();   // 由手写分部实现
 
 - 不手写按路径、名字或子节点序号查找节点，pre-merge 红线 `ui node lookup by path` 拦截 `GameLogic/UI/` 与 `Tests/PlayMode/`；匹配的写法和逐行豁免方式见[红线规则表](../../../scripts/workflow_lib/redlines.py)。
 - 生成器只绑定名字带前缀的节点（[naming-rules.md](naming-rules.md)）。要绑定的来源节点改成带前缀的名字，从来源工程迁入的 Prefab 把改名登记到 `docs/design/系统/棋盘与生产/基准/节点改名对照.md`；不绑定的节点保留来源名。
-- 规则表里没有的组件（`TextMeshProUGUI`、`ParticleSystem`、`PlayableDirector` 等）先绑定其节点或父节点，再按类型取：`m_btnSkip.GetComponentInChildren<TextMeshProUGUI>(true)`。本工程没有定义 `TextMeshPro` 编译符号，`m_tmp` 系列前缀不可用，入口会报“节点上没有对应组件”。
+- 规则表里没有的组件（`ParticleSystem`、`PlayableDirector` 等）先绑定其节点或父节点，再按类型取：`m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true)`。TMP 文字用 `m_tmp` 前缀直接绑定。
 - 不是 Widget 的部件（布局适配、表现播放等）由窗口把生成字段经构造或方法参数传入，不在部件子节点上另挂绑定组件。
 - PlayMode 测试按唯一节点名查找（全局查找要求名字在场景里唯一），起名时避开其他界面已有的绑定名，例如已有多个 `m_btnClose`、`m_textTitle`，新界面用 `m_btnCloseBag` 这类带语义的名字。测试不按其全局查找的同构节点可以同名（棋盘页、背包、奖励弹窗的布局根都叫 `m_rectDesign`）。
 
