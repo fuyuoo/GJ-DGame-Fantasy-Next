@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
 using GameProto;
@@ -14,7 +15,7 @@ namespace GameLogic
     {
         // 来源 ItemViewMono.SetStatus：半遮罩棋子压暗。
         private static readonly Color s_halfMaskTint = new(0.666f, 0.666f, 0.666f, 1f);
-        // 订单底板和发射器角标没有默认图：第一次加载完成前不画，免得空图显示成白块。
+        // 订单底板没有默认图：第一次加载完成前不画，免得空图显示成白块。
         private static readonly Action<Image> s_drawLoaded = image => image.enabled = true;
         private Transform m_tfItemRoot;
         private Image m_imgIcon;
@@ -25,7 +26,13 @@ namespace GameLogic
         private GameObject m_goRewardMask;
         private Image m_imgReward;
         private Text m_textRewardCount;
-        private Image m_imgEmitterBadge;
+        private GameObject m_goMaxLevel;
+        private GameObject m_goEmitterBadge;
+        private GameObject m_goEmitterStamina;
+        private GameObject m_goLandingRing;
+        private ParticleSystem[] m_landingRingParticles;
+        private float m_landingRingSeconds;
+        private Tween m_landingRingTimer;
         private GameObject m_goCharge;
         private Image m_imgChargeMask;
         private CanvasGroup m_canvasGroup;
@@ -47,8 +54,21 @@ namespace GameLogic
             m_imgIcon = FindChildComponent<Image>("ItemRoot/Item/GameImage");
             Bubble = (RectTransform)FindChild("ItemRoot/Item/GameImage/BubbleMask");
             m_goBubble = Bubble.gameObject;
-            // 来源的发射器角标是运行时挂到 Transmitter 下的体力图标，这里直接放一张图（Prefab 里默认不画、不挡射线）。
-            m_imgEmitterBadge = FindChildComponent<Image>("ItemRoot/Item/Superscript/Transmitter");
+            m_goMaxLevel = FindChild("ItemRoot/Item/Superscript/IsMax").gameObject;
+            // 来源运行时把角标粒子和落地光环从池里挂到格子上，这里直接嵌在 Prefab 里（默认隐藏）。
+            // 角标粒子的 lizi 是星星、dianli 是体力闪电；光环在棋子后层。
+            m_goEmitterBadge = FindChild("ItemRoot/Item/Superscript/Transmitter/BoardItemTransmitterHintEffect").gameObject;
+            m_goEmitterStamina = FindChild("ItemRoot/Item/Superscript/Transmitter/BoardItemTransmitterHintEffect/dianli")
+                .gameObject;
+            m_goLandingRing = FindChild("ItemRoot/Item/RearFX/BoardItemEmitterLandingRingEffect").gameObject;
+            m_landingRingParticles = m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true);
+            // 来源 BoardItemEffectPresentation：一次性粒子播放 延迟 + 时长 + 寿命 后收起。
+            foreach (var particle in m_landingRingParticles)
+            {
+                var main = particle.main;
+                m_landingRingSeconds = Mathf.Max(m_landingRingSeconds,
+                    main.startDelay.constantMax + main.duration + main.startLifetime.constantMax);
+            }
             m_goCharge = FindChild("ItemRoot/Item/Superscript/CDImg").gameObject;
             m_imgChargeMask = FindChildComponent<Image>("ItemRoot/Item/Superscript/CDImg/CDMask");
             m_canvasGroup = Item.GetComponent<CanvasGroup>();
@@ -80,11 +100,10 @@ namespace GameLogic
         internal void Show(MergeCellView view, string rewardIcon, float charge)
         {
             var state = view.State;
-            // 发射器右下角的体力角标：显隐只按界面逻辑给的三态（充能中为无），这里不再看充能。
-            bool staminaBadge = view.EmitterBadge == MergeEmitterBadge.StarAndStamina;
-            m_imgEmitterBadge.gameObject.SetActive(staminaBadge);
-            m_imgEmitterBadge.SetSprite(staminaBadge ? MergeIcons.Resource(RewardType.Stamina).Icon : null,
-                callback: s_drawLoaded, cancellationToken: m_destroyToken);
+            // 发射器右下角的角标粒子只按界面逻辑给的三态显隐（充能中为无）：星星常在，手动发射器再加体力闪电。
+            m_goEmitterBadge.SetActive(view.EmitterBadge != MergeEmitterBadge.None);
+            m_goEmitterStamina.SetActive(view.EmitterBadge == MergeEmitterBadge.StarAndStamina);
+            m_goMaxLevel.SetActive(view.MaxLevel);
             ShowCharge(charge);
             Item.gameObject.SetActive(view.Piece != 0);
             m_imgIcon.SetSprite(view.Piece == 0 ? null : TbMergePieceConfig.DataMap[view.Piece].Icon,
@@ -107,6 +126,25 @@ namespace GameLogic
         {
             m_goCharge.SetActive(charge > 0f);
             m_imgChargeMask.fillAmount = charge;
+        }
+
+        /// <summary>来源 ShowLandingRingFx：发射器产物落到这一格时在棋子后层播一圈光环，播完收起；正在播时从头重播。</summary>
+        public void PlayLandingRing()
+        {
+            StopLandingRing();
+            // 光环粒子启用时自己起播。
+            m_goLandingRing.SetActive(true);
+            m_landingRingTimer = DOVirtual.DelayedCall(m_landingRingSeconds, StopLandingRing, false).SetLink(gameObject);
+        }
+
+        /// <summary>停掉并收起落地光环；没在播时不变。</summary>
+        public void StopLandingRing()
+        {
+            m_landingRingTimer?.Kill();
+            m_landingRingTimer = null;
+            foreach (var particle in m_landingRingParticles)
+                particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            m_goLandingRing.SetActive(false);
         }
 
         /// <summary>

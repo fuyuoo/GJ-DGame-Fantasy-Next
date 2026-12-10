@@ -12,7 +12,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
-    /// 飞行、合成飞行与弹跳、遮罩收起、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗；记住订单卡完成位置；等待补间；
+    /// 飞行、合成飞行与弹跳、遮罩收起、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成位置；等待补间；
     /// 飞行图标同步加载，<see cref="Dispose"/> 时卸载。
     /// 飞行层、顶栏资源落点和背包按钮由窗口给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// </summary>
@@ -146,6 +146,13 @@ namespace GameLogic
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_grid.Cell(item.Source).rectTransform.position,
                         m_grid.Cell(item.Target).rectTransform, SPAWN_FLY_SECONDS, token);
+                    // 来源：发射器产物（点击发射器、自动补位）落地时在落点格播一圈光环；合成掉落不播。
+                    if (!token.IsCancellationRequested &&
+                        command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit)
+                    {
+                        land();
+                        m_grid.Cell(item.Target).PlayLandingRing();
+                    }
                     break;
                 case MergeEventKind.RewardClaimed:
                     await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_orderBar.Depot.position,
@@ -233,6 +240,7 @@ namespace GameLogic
             foreach (var tween in m_playing.ToArray())
                 tween.Kill(complete: true);
             m_orderBar.CompleteAnimations();
+            m_grid.StopLandingRings();
             m_orderOrigins.Clear();
             // 没播完的换天表现被丢掉：奖励弹窗不再留着。
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();

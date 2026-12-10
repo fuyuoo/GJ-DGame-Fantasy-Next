@@ -15,8 +15,16 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 | 窗口 prefab | `Assets/BundleAssets/UI/` | 窗口 prefab 不嵌进其他 prefab，DGame 按地址单独加载 |
 | 字体 | `Assets/BundleAssets/Fonts/` | |
 | 特效、Spine | `Assets/BundleAssets/Effects/` 或对应功能目录 | 先核对收集分组再放 |
+| 特效依赖的材质、贴图、着色器 | `Assets/AssetArt/Effects/`（`Materials`、`Textures`、`Shaders`） | 不在收集范围，只随特效 Prefab 作依赖打包、不占地址；`01.mat`、`fx_energy` 这类泛名或与界面图同名的资源放这里不撞地址 |
 
 文件名沿用来源工程命名；与本工程已有资源重名时加功能前缀，并在任务记录里写明映射。
+
+### 特效迁入
+
+- 资源导入命令只复制文件，迁入后 GUID 是新的：先迁贴图、着色器，再迁材质并用 `material set_properties` 重新挂贴图，再迁 Prefab 并用 `component set_properties` 重新挂粒子渲染器的材质，`AssetDatabase.SaveAssets()` 落盘后读回引用。材质里着色器用不到的旧属性仍指向来源 GUID，无害，不必清理。
+- 来源是嵌套 Prefab 的变体（如 `BoardItemEmitterLandingRingEffect` 套 `fx_normalchess_ring_001`）：先迁基础 Prefab，在临时场景里实例化、照来源变体改覆盖项，再用 `prefab create` 存成变体；临时场景用完删除。
+- 本工程是内置管线，来源材质用 URP Shader Graph（如 `ParticleBasic[mask]`）时不装 URP：改绑一并迁入的来源 CG 着色器 `EffectPreview/Particles/Additive`（混合方式不合用 `AlphaBlend`），把来源的遮罩贴图挂到 `_MainTex`，再与来源截图比对。来源用内置粒子着色器的材质直接可用。
+- 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
 
 ## 导入步骤
 
