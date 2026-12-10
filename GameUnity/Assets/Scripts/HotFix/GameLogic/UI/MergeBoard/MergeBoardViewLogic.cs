@@ -185,10 +185,14 @@ namespace GameLogic
                     rewardCount = initial.Rewards[0].Count;
 
                 // 满级标按显示的棋子与格子状态判定：产品或资源棋子处在链顶，格子为普通状态（发射器、前置物不显示）。
-                // 资源满级光效同样判定，只给资源棋子。
+                // 资源链顶另加资源满级光效。
                 var top = states[cell] == CellState.Normal && rules.Pieces[pieces[cell]] is { MergeResultId: 0 } piece ? piece : null;
-                bool maxLevel = top is { Kind: PieceKind.Product or PieceKind.Resource };
-                bool maxResourceGlow = top is { Kind: PieceKind.Resource };
+                var maxLevelMark = top?.Kind switch
+                {
+                    PieceKind.Resource => MergeMaxLevelMark.MarkAndGlow,
+                    PieceKind.Product => MergeMaxLevelMark.Mark,
+                    _ => MergeMaxLevelMark.None
+                };
                 var emitterBadge = MergeEmitterBadge.None;
                 // 角标和充能遮罩只显示在可激活的发射器上，充能中只有遮罩；手动发射器星星加体力，自动发射器只有星星。
                 if (m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(rules, now, cell))
@@ -198,8 +202,7 @@ namespace GameLogic
                     if (chargeEnd == 0 && rules.Pieces[pieces[cell]].Emitter is { } emitter)
                         emitterBadge = emitter.Mode == EmitMode.Auto ? MergeEmitterBadge.Star : MergeEmitterBadge.StarAndStamina;
                 }
-                data.Cells[cell] = new MergeCellView(pieces[cell], states[cell], unlockDay, rewardCount, maxLevel, maxResourceGlow,
-                    emitterBadge);
+                data.Cells[cell] = new MergeCellView(pieces[cell], states[cell], unlockDay, rewardCount, maxLevelMark, emitterBadge);
             }
             DescribeSelection(data, now);
             string status = StatusText();

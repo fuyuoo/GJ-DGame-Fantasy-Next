@@ -27,7 +27,7 @@ internal static class CellMarkCases
     {
         var board = new Board(Build(3, "3N 11N 20N 5N 6B 6H 30N 1N 6M"));
         Check.Sequence([true, true, false, false, false, false, false, false, false],
-            board.View.Data.Cells.Select(cell => cell.MaxLevel), "各格的满级标");
+            board.View.Data.Cells.Select(HasMark), "各格的满级标");
     }
 
     /// <summary>两个次顶级棋子 5 合成出链顶 6：落地前目标格显示的仍是 5、没有满级标，手动落地后显示 6 并带满级标。</summary>
@@ -39,13 +39,13 @@ internal static class CellMarkCases
         board.Logic.Drag(source, target);
         Check.Equal(6, board.Session.State.Cells[target], "逻辑立即合成出链顶");
         Check.Equal(Plain, data.Cells[target].Piece, "落地前目标格显示旧棋子");
-        Check.True(!data.Cells[target].MaxLevel, "落地前目标格没有满级标");
+        Check.True(!HasMark(data.Cells[target]), "落地前目标格没有满级标");
 
         board.View.Pending.First().Land();
         Check.Equal(6, data.Cells[target].Piece, "落地后目标格显示链顶");
-        Check.True(data.Cells[target].MaxLevel, "落地后目标格显示满级标");
+        Check.True(HasMark(data.Cells[target]), "落地后目标格显示满级标");
         board.View.CompleteAll();
-        Check.True(data.Cells[target].MaxLevel, "表现播完后满级标仍在");
+        Check.True(HasMark(data.Cells[target]), "表现播完后满级标仍在");
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ internal static class CellMarkCases
         {
             bool top = piece.MergeResultId == 0;
             bool expected = top && piece.Kind is PieceKind.Product or PieceKind.Resource;
-            Check.Equal(expected, shown.MaxLevel, $"棋子 {piece.Id}（{piece.Kind}，合成结果 {piece.MergeResultId}）的满级标");
+            Check.Equal(expected, HasMark(shown), $"棋子 {piece.Id}（{piece.Kind}，合成结果 {piece.MergeResultId}）的满级标");
             if (expected)
                 marked.Add(piece.Kind);
             if (top && piece.Kind == PieceKind.Emitter)
@@ -82,8 +82,7 @@ internal static class CellMarkCases
                                        $"{StaminaResource}N 0E 0E"));
         var cells = board.View.Data.Cells;
         Check.Sequence([true, false, false, false, false, false, true, false, false],
-            cells.Select(cell => cell.MaxResourceGlow), "各格的资源满级光效");
-        Check.True(cells.Where(cell => cell.MaxResourceGlow).All(cell => cell.MaxLevel), "有光效的格子同时显示满级标");
+            cells.Select(Glows), "各格的资源满级光效");
 
         const int source = 0, target = 1;
         board = new Board(Build(2, $"{GoldResource}N {GoldResource}N 0E 0E"));
@@ -91,13 +90,13 @@ internal static class CellMarkCases
         board.Logic.Drag(source, target);
         Check.Equal(GoldResourceTop, board.Session.State.Cells[target], "逻辑立即合成出资源链顶");
         Check.Equal(GoldResource, data.Cells[target].Piece, "落地前目标格显示旧棋子");
-        Check.True(!data.Cells[target].MaxResourceGlow, "落地前目标格没有光效");
+        Check.True(!Glows(data.Cells[target]), "落地前目标格没有光效");
 
         board.View.Pending.First().Land();
         Check.Equal(GoldResourceTop, data.Cells[target].Piece, "落地后目标格显示资源链顶");
-        Check.True(data.Cells[target].MaxResourceGlow && data.Cells[target].MaxLevel, "落地后目标格显示光效与满级标");
+        Check.True(Glows(data.Cells[target]), "落地后目标格显示光效与满级标");
         board.View.CompleteAll();
-        Check.True(data.Cells[target].MaxResourceGlow, "表现播完后光效仍在");
+        Check.True(Glows(data.Cells[target]), "表现播完后光效仍在");
     }
 
     /// <summary>正式规则：合成结果为 0 的资源棋子显示资源满级光效，其余棋子（含产品与发射器链顶）都不显示；不写死棋子 ID。</summary>
@@ -107,7 +106,7 @@ internal static class CellMarkCases
         foreach (var (piece, shown) in FormalPiecesShownAlone())
         {
             bool expected = piece.Kind == PieceKind.Resource && piece.MergeResultId == 0;
-            Check.Equal(expected, shown.MaxResourceGlow,
+            Check.Equal(expected, Glows(shown),
                 $"棋子 {piece.Id}（{piece.Kind}，合成结果 {piece.MergeResultId}）的资源满级光效");
             if (expected)
                 glowing++;
@@ -115,6 +114,10 @@ internal static class CellMarkCases
 
         Check.True(glowing > 0, "正式规则里有带光效的资源链顶");
     }
+
+    private static bool HasMark(MergeCellView cell) => cell.MaxLevelMark != MergeMaxLevelMark.None;
+
+    private static bool Glows(MergeCellView cell) => cell.MaxLevelMark == MergeMaxLevelMark.MarkAndGlow;
 
     /// <summary>正式规则：每种棋子（按 ID）用 GM 放到开局棋盘腾出的一个空格，落地后返回这一格的显示内容。</summary>
     private static IEnumerable<(MergePiece Piece, MergeCellView Shown)> FormalPiecesShownAlone()

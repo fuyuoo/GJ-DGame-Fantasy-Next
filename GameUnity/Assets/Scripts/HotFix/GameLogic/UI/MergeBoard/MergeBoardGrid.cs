@@ -62,14 +62,11 @@ namespace GameLogic
         /// <summary>第 <paramref name="index"/> 格。</summary>
         public MergeBoardCell Cell(int index) => m_cells[index];
 
-        /// <summary>停掉并收起各格正在播的落地光环和遮罩翻开动画。</summary>
+        /// <summary>停掉并收起各格正在播的一次性特效。</summary>
         public void StopCellEffects()
         {
             foreach (var cell in m_cells)
-            {
-                cell.StopLandingRing();
-                cell.StopMaskUnlock();
-            }
+                cell.StopEffects();
         }
 
         /// <summary>按格比较上次显示的内容，只重新显示变化的格子；只有充能比例变了的格子只更新充能遮罩。</summary>

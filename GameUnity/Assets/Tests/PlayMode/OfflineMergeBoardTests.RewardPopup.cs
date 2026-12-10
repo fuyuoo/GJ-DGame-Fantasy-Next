@@ -92,6 +92,12 @@ public sealed partial class OfflineMergeBoardTests
     private const int REWARD_CLOSE_FRAMES = 6;
     private const float REWARD_CLOSE_FRAME_SECONDS = 0.4f;
 
+    // 收起时的观察窗（Timeline 秒），取自来源 fx_reward_group_Timeline 的片段排布（基准 src-reward-08-*），换 Timeline 时同步修改：
+    // open 组缩放星星、移动横幅的片段 0.52 秒起，取 0.55–1.0 秒看它们不再动；touch-close 在 1.1 秒前把星星淡出。
+    private const double OPEN_CLIP_WINDOW_START = 0.55;
+    private const double OPEN_CLIP_WINDOW_END = 1.0;
+    private const double CLOSE_FADED_AFTER = 1.1;
+
     /// <summary>奖励弹窗 Timeline 各根轨道平时的静音状态（spec #135 Q15）：只有入场组生效，弹窗怎么关都不能留下改动。</summary>
     private static readonly (string, bool)[] s_rewardTimelineMutes =
         { ("open", false), ("Activation Track", true), ("touch-close", true) };
@@ -99,6 +105,7 @@ public sealed partial class OfflineMergeBoardTests
     private static (string, bool)[] RootMutes(TimelineAsset timeline) =>
         timeline.GetRootTracks().Select(track => (track.name, track.muted)).ToArray();
 
+    /// <summary>Q15 契约：touch-close 整组结束时间，即轨道及其各层子轨道里所有片段的最晚结束时间（秒）。</summary>
     private static double TrackEnd(TrackAsset track) => track.GetClips().Select(clip => clip.end)
         .Concat(track.GetChildTracks().Select(TrackEnd)).DefaultIfEmpty(0).Max();
 
@@ -145,13 +152,13 @@ public sealed partial class OfflineMergeBoardTests
             if (director != null)
             {
                 double time = director.time;
-                if (time > 0.55 && time < 1.0)
+                if (time > OPEN_CLIP_WINDOW_START && time < OPEN_CLIP_WINDOW_END)
                 {
                     Assert.That(star.localScale, Is.EqualTo(starScale), $"Timeline {time:0.00}s：open 组不再缩放星星");
                     Assert.That(trail.anchoredPosition, Is.EqualTo(trailPosition), $"Timeline {time:0.00}s：open 组不再移动横幅");
                     sawOpenWindow = true;
                 }
-                if (time > 1.1 && star.GetComponent<Image>().color.a < 0.01f)
+                if (time > CLOSE_FADED_AFTER && star.GetComponent<Image>().color.a < 0.01f)
                     sawFaded = true;
             }
             else if (closedAt == 0)

@@ -75,10 +75,11 @@ namespace GameLogic
             // 发射器右下角的角标粒子只按界面逻辑给的三态显隐（充能中为无）：星星常在，手动发射器再加体力闪电。
             m_goEmitterBadge.SetActive(view.EmitterBadge != MergeEmitterBadge.None);
             m_goEmitterStamina.SetActive(view.EmitterBadge == MergeEmitterBadge.StarAndStamina);
-            m_goMaxLevel.SetActive(view.MaxLevel);
+            m_goMaxLevel.SetActive(view.MaxLevelMark != MergeMaxLevelMark.None);
             // 来源 RefreshMaxLevelParticles：资源链顶前后两层光效成组显隐，挂在棋子节点下，拖起时跟着走；循环粒子启用时自己起播。
-            m_goMaxResourceFront.SetActive(view.MaxResourceGlow);
-            m_goMaxResourceRear.SetActive(view.MaxResourceGlow);
+            bool glow = view.MaxLevelMark == MergeMaxLevelMark.MarkAndGlow;
+            m_goMaxResourceFront.SetActive(glow);
+            m_goMaxResourceRear.SetActive(glow);
             ShowCharge(charge);
             Item.gameObject.SetActive(view.Piece != 0);
             m_imgPiece.sprite = icon;
@@ -113,8 +114,15 @@ namespace GameLogic
                 .SetTarget(m_goLandingRing).SetLink(gameObject);
         }
 
+        /// <summary>停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画）；没在播的不变。</summary>
+        public void StopEffects()
+        {
+            StopLandingRing();
+            StopMaskUnlock();
+        }
+
         /// <summary>停掉并收起落地光环；没在播时不变。</summary>
-        public void StopLandingRing()
+        private void StopLandingRing()
         {
             m_landingRingTimer?.Kill();
             m_landingRingTimer = null;
@@ -125,7 +133,7 @@ namespace GameLogic
 
         /// <summary>
         /// 来源 SlotViewMono.PlayDayMaskUnlockAnimation：遮罩解开时在格子上播一次桌布翻开帧动画，播完收起；正在播时从头重播。
-        /// 返回的任务在播完或被 <see cref="StopMaskUnlock"/> 停下时完成。
+        /// 返回的任务在播完或被 <see cref="StopEffects"/> 停下时完成。
         /// </summary>
         public UniTask PlayMaskUnlockAsync()
         {
@@ -137,7 +145,7 @@ namespace GameLogic
         }
 
         /// <summary>停掉并收起遮罩翻开动画，等它的任务随即完成；没在播时不变。</summary>
-        public void StopMaskUnlock()
+        private void StopMaskUnlock()
         {
             m_maskUnlockAnim.Stop();
             m_goMaskUnlockAnim.SetActive(false);

@@ -38,7 +38,11 @@ namespace GameLogic
 
         private MergeRewardPopupData m_data;
         private PlayableDirector m_director;
-        /// <summary>窗口关闭（<see cref="OnDestroy"/>）时取消：等入场、等收起都不再推进。</summary>
+        /// <summary>
+        /// 窗口关闭（<see cref="OnDestroy"/>）时取消：等入场、等收起都不再推进。
+        /// 不用 destroy 令牌：<c>UIWindow.Destroy</c> 调完 <see cref="OnDestroy"/> 才 <c>Object.Destroy</c>，destroy 令牌要到帧末才触发，
+        /// 期间 <see cref="CloseAfter"/> 还会推进；奖励项图标只用于显示，用 destroy 令牌即可。
+        /// </summary>
         private readonly CancellationTokenSource m_lifetime = new();
 
         protected override bool NeedTweenPop => false;
@@ -71,20 +75,23 @@ namespace GameLogic
         private async UniTaskVoid EnableClaimAfterOpen(CancellationToken token)
         {
             m_btnClaimReward.interactable = false;
-            double openEnd = OpenEnd((TimelineAsset)m_director.playableAsset);
+            double openEnd = OpenAnimationEnd((TimelineAsset)m_director.playableAsset);
             await UniTask.WaitUntil(() => m_director.time >= openEnd || m_director.state != PlayState.Playing,
                 cancellationToken: token);
             m_btnClaimReward.interactable = true;
         }
 
-        /// <summary><see cref="OPEN_GROUP"/> 组里动画轨道片段的最晚结束时间（秒）。</summary>
-        private static double OpenEnd(TimelineAsset timeline) => timeline.GetRootTracks()
+        /// <summary>
+        /// <see cref="OPEN_GROUP"/> 组下一层动画轨道片段的最晚结束时间（秒）。spec #135 Q14：入场只等动画轨道，
+        /// 烟花等粒子轨道和约 90 秒的循环特效不等。缺 open 组属于资源错误，直接抛出。
+        /// </summary>
+        private static double OpenAnimationEnd(TimelineAsset timeline) => timeline.GetRootTracks()
             .Single(track => track.name == OPEN_GROUP).GetChildTracks().OfType<AnimationTrack>()
             .SelectMany(track => track.GetClips()).Max(clip => clip.end);
 
-        /// <summary>轨道及其子轨道里片段的最晚结束时间（秒）。</summary>
-        private static double End(TrackAsset track) => track.GetClips().Select(clip => clip.end)
-            .Concat(track.GetChildTracks().Select(End)).DefaultIfEmpty(0).Max();
+        /// <summary>轨道及其各层子轨道里所有片段的最晚结束时间（秒），没有片段为 0。spec #135 Q15：收起等整组播完。</summary>
+        private static double LatestClipEnd(TrackAsset track) => track.GetClips().Select(clip => clip.end)
+            .Concat(track.GetChildTracks().Select(LatestClipEnd)).DefaultIfEmpty(0).Max();
 
         /// <summary>
         /// 照来源：领取按钮不可点，停 Director，只让 <see cref="CLOSE_GROUP"/> 组生效、从 0 按不受 timeScale 影响的时间重播，
@@ -96,7 +103,7 @@ namespace GameLogic
             m_btnClaimReward.interactable = false;
             var roots = ((TimelineAsset)m_director.playableAsset).GetRootTracks().ToArray();
             var close = roots.FirstOrDefault(track => track.name == CLOSE_GROUP);
-            double closeEnd = close == null ? 0 : End(close);
+            double closeEnd = close == null ? 0 : LatestClipEnd(close);
             if (closeEnd <= 0)
             {
                 DLogger.Error($"奖励弹窗 Timeline 没有 {CLOSE_GROUP} 组或时长为 0，直接关闭");
