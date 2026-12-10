@@ -1,7 +1,8 @@
 """pre-merge red-line scan. RULES is the only place that describes each rule; the docs link here.
 
-The rules are the mechanically checkable parts of the root AGENTS.md「共享玩法红线」 and the test rules in
-docs/agents/coding-standards.md; ordering, event order and digest coverage stay with review.
+The rules are the mechanically checkable parts of the root AGENTS.md「共享玩法红线」, the UI binding rule in
+GameUnity/AGENTS.md and the test rules in docs/agents/coding-standards.md; ordering, event order and digest
+coverage stay with review.
 """
 
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ from .core import WorkflowError, blocked
 
 SHARED = "GameUnity/Packages/com.dgame.shared-gameplay/Runtime 下的 *.cs"
 TESTS = "Unity 测试程序集（asmdef 引用 TestAssemblies 或 UnityEngine.TestRunner）目录下的 *.cs"
+UI = "GameUnity/Assets/Scripts/HotFix/GameLogic/UI 与 GameUnity/Assets/Tests/PlayMode 下的 *.cs"
+UI_ROOTS = ("Assets/Scripts/HotFix/GameLogic/UI", "Assets/Tests/PlayMode")
 
 
 @dataclass(frozen=True)
@@ -52,6 +55,16 @@ RULES = (
          "测试不用反射读私有成员（取得被测对象、注入或重置夹具除外）：同一行出现 BindingFlags.NonPublic 与 GetField、"
          "GetProperty、GetMethod 任一；只读公开成员的反射和 GameHeadless/ 不扫，靠评审。",
          True, TESTS, re.compile(r"(?=.*\bBindingFlags\s*\.\s*NonPublic\b)\S.*?\bGet(?:Field|Property|Method)\b")),
+    Rule("ui node lookup by path",
+         "业务界面与 PlayMode 测试不按路径、名字或子节点序号查找节点：匹配 FindChild、FindChildComponent、"
+         "FindChildByName、Transform.Find 与 GameObject.Find（第一个参数是 lambda 的 List.Find 不算，方法组谓词会被报出）、"
+         "GetChild，以及参数里带字符串字面量的 CreateWidget。界面节点引用只来自生成的 _Gen.g.cs + UIBindComponent，"
+         "改 Prefab 后用 UIScriptGenerator.GenerateBindings 重新生成；测试用按唯一节点名的 Find / Exists 辅助。"
+         "按类型取组件（GetComponent、GetComponentsInChildren）不算。查不出、靠评审：foreach 遍历子节点、"
+         "按 .name == 比较找节点、transform.parent 链。按配置名找任意窗口节点这类合法用法逐行豁免并写明原因。",
+         True, UI, re.compile(
+             r"\bFindChild(?:Component|ByName)?\b|\.Find\s*\((?!\s*(?:\w+|\([^()]*\))\s*=>)|\.GetChild\s*\("
+             r'|\bCreateWidget\s*<.+?>\s*\([^)]*"')),
 )
 
 # 豁免原因不能为空；只认 `//` 注释本身，字符串和块注释里的不算。
@@ -93,7 +106,8 @@ def unity_test_sources(context):
 
 def scan(context):
     root = context.project / "Packages" / "com.dgame.shared-gameplay" / "Runtime"
-    sources = {SHARED: sorted(root.rglob("*.cs")), TESTS: unity_test_sources(context)}
+    sources = {SHARED: sorted(root.rglob("*.cs")), TESTS: unity_test_sources(context),
+               UI: sorted(source for ui_root in UI_ROOTS for source in (context.project / ui_root).rglob("*.cs"))}
     if not sources[SHARED]:
         blocked(f"No shared gameplay sources under {root}")
     violations = [violation for scope, files in sources.items()
@@ -103,7 +117,8 @@ def scan(context):
         notes = [f"- {rule.id}：{rule.description}"
                  + ("可在行尾加 `// redline-ok: <原因>` 豁免。" if rule.waivable else "不可豁免。")
                  for rule in RULES if rule in hit]
-        raise WorkflowError("Red lines in shared gameplay core and Unity tests "
-                            "(AGENTS.md, coding-standards.md):\n" + "\n".join(line for _, line in violations)
+        raise WorkflowError("Red lines in shared gameplay core, UI scripts and Unity tests "
+                            "(AGENTS.md, GameUnity/AGENTS.md, coding-standards.md):\n"
+                            + "\n".join(line for _, line in violations)
                             + "\n\n规则说明：\n" + "\n".join(notes))
-    return {"sharedFiles": len(sources[SHARED]), "testFiles": len(sources[TESTS])}
+    return {"sharedFiles": len(sources[SHARED]), "testFiles": len(sources[TESTS]), "uiFiles": len(sources[UI])}

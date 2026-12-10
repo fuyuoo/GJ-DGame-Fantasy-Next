@@ -4,32 +4,69 @@
 
 ## 节点绑定
 
-手写或生成的 `ScriptGenerator` 通常使用：
+业务界面（`GameLogic/UI/` 下的窗口、Widget 及其部件）的节点引用只来自 Prefab 上的 `UIBindComponent`（序列化的组件引用列表）和生成的 `UI/Gen/<类名>_Gen.g.cs`（按序号取引用）。窗口与 Widget 类写成 `partial`，字段、`ScriptGenerator` 和按钮监听都在生成文件里：
 
 ```csharp
-m_imgIcon = FindChildComponent<Image>("m_imgIcon");
-m_textName = FindChildComponent<Text>("m_textName");
-m_goEmpty = FindChild("m_goEmpty").gameObject;
+// UI/Gen/MergeBackpackUI_Gen.g.cs（生成，不手改）
+protected override void ScriptGenerator()
+{
+    m_bindComponent = gameObject.GetComponent<UIBindComponent>();
+    m_tfSlots = m_bindComponent.GetComponent<Transform>(1);
+    m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
+    m_btnCloseBag = m_bindComponent.GetComponent<Button>(3);
+    m_btnCloseBag.onClick.AddListener(OnClickCloseBagBtn);
+}
+private partial void OnClickCloseBagBtn();   // 由手写分部实现
 ```
 
-节点命名前缀按 [naming-rules.md](naming-rules.md)。`Transform` 前缀是 `m_tf`，`Dropdown` 前缀是 `m_dropDown`。
+- 不手写按路径、名字或子节点序号查找节点（`FindChild`、`FindChildComponent`、`Transform.Find`、`GameObject.Find`、`GetChild`、带路径字符串的 `CreateWidget`）。pre-merge 红线 `ui node lookup by path` 扫描 `GameLogic/UI/` 与 `Tests/PlayMode/`；按配置名找任意窗口节点这类合法用法在行尾加 `// redline-ok: <原因>`。
+- 生成器只绑定名字带前缀的节点（[naming-rules.md](naming-rules.md)）。要绑定的来源节点改成带前缀的名字，从来源工程迁入的 Prefab 把改名登记到 `docs/design/系统/棋盘与生产/基准/节点改名对照.md`；不绑定的节点保留来源名。
+- 规则表里没有的组件（`TextMeshProUGUI`、`ParticleSystem`、`PlayableDirector` 等）先绑定其节点或父节点，再按类型取：`m_btnSkip.GetComponentInChildren<TextMeshProUGUI>(true)`。本工程没有定义 `TextMeshPro` 编译符号，`m_tmp` 系列前缀不可用，入口会报“节点上没有对应组件”。
+- 不是 Widget 的部件（布局适配、表现播放等）由窗口把生成字段经构造或方法参数传入，不在部件子节点上另挂绑定组件。
+- PlayMode 测试按唯一节点名查找（全局查找要求名字在场景里唯一），起名时避开其他界面已有的绑定名，例如已有多个 `m_btnClose`、`m_textTitle`，新界面用 `m_btnCloseBag` 这类带语义的名字。
+
+### 生成器入口
+
+`DGame.UIScriptGenerator`（`Assets/Editor/UIScriptGenerator/UIScriptBindingEntry.cs`）的公开静态方法，经 `script_eval` 调用，不经菜单、不写剪贴板：
+
+```csharp
+// 给 Prefab 内名为 nodeName 的节点（根节点用自身名字）加 UIBindComponent（已有则复用），写入类名与 UI 类型（取设置里的 uiGenTypes）。
+public static void ConfigureBinding(string prefabPath, string nodeName, string className, string uiType);
+// 对 Prefab 内每个属于本 Prefab 的 UIBindComponent：按节点名重建组件列表，写出 _Gen.g.cs，保存 Prefab。返回写过的 Prefab 与文件路径，空 = 没有变化。
+public static IReadOnlyList<string> GenerateBindings(string prefabPath);
+// 只读：返回不一致描述（Prefab、节点、差异），空 = 一致。第二个重载检查已加载的层级（测试用）。
+public static IReadOnlyList<string> CheckBindings(string prefabPath);
+public static IReadOnlyList<string> CheckBindings(GameObject prefabRoot);
+public static IReadOnlyList<string> CheckAllBindings();   // Assets/BundleAssets 下全部带 UIBindComponent 的 Prefab
+```
+
+```text
+script_eval: DGame.UIScriptGenerator.ConfigureBinding("Assets/BundleAssets/UI/MergeBoardUI.prefab", "MergeBoardUI", "MergeBoardUI", "UIWindow"); return "ok";
+script_eval: DGame.UIScriptGenerator.ConfigureBinding("Assets/BundleAssets/UI/MergeBoardUI.prefab", "m_itemOrder", "MergeOrderItem", "UIWidget"); return "ok";   // Widget 模板，节点名须唯一
+script_eval: return string.Join("\n", DGame.UIScriptGenerator.GenerateBindings("Assets/BundleAssets/UI/MergeBoardUI.prefab"));
+script_recompile
+script_eval: return string.Join("\n", DGame.UIScriptGenerator.CheckAllBindings());   // 空 = 一致
+```
+
+- **改 Prefab 后必须重新生成**：增删、改名、移动带前缀的节点后调 `GenerateBindings`，再 `script_recompile`。组件列表与生成文件不一致时 EditMode `UIBindingConsistencyTests` 失败并报出 Prefab 与节点。
+- 出错时不写任何文件，异常信息以“生成绑定失败，未写任何文件：”开头，每行一处，含 Prefab 路径与节点层级路径：前缀命中但节点上没有对应组件、同一绑定内字段重名、同一类名的多份模板生成结果不同、缺类名或 UI 类型。
+- 嵌套 Prefab 实例里的绑定组件跳过，由源 Prefab 自己生成；嵌套实例内要绑定的节点在外层 Prefab 里做实例改名，不改源 Prefab。
+- 只支持标准变体（不生成 UniTask 版）。Inspector 上的“重新绑定组件”“自动生成脚本”走同一核心；“粘贴板代码”按钮和 `GameObject/ScriptGenerator/` 菜单只留给人工取代码。
 
 ---
 
 ## 端到端 UIWindow 示例
 
-窗口用属性覆写设置层级；节点绑定和按钮 `onClick.AddListener` 通常由 `*_Gen.g.cs` 自动生成，业务写在 `partial` 类里。
+窗口用属性覆写设置层级；节点字段、`ScriptGenerator` 和按钮 `onClick.AddListener` 由 `BagWindow_Gen.g.cs` 生成，业务写在手写的 `partial` 分部里。
 
 ```csharp
-public partial class BagWindow : UIWindow
+public partial class BagWindow
 {
     protected override UILayer windowLayer => UILayer.UI;
     public override bool FullScreen => true;
 
     private readonly List<ItemWidget> m_items = new();
-
-    // ScriptGenerator 与 m_btnClose.onClick.AddListener(OnClickCloseBtn)
-    // 通常由 BagWindow_Gen.g.cs 自动生成
+    private TitleWidget m_titleWidget;
 
     protected override void RegisterEvent()
     {
@@ -38,13 +75,14 @@ public partial class BagWindow : UIWindow
 
     protected override void OnCreate()
     {
-        m_titleWidget = CreateWidget<TitleWidget>("m_tfTitle");
+        m_titleWidget = CreateWidget<TitleWidget>(m_itemTitle);   // 生成字段，Prefab 内已有节点
+        m_itemBagCell.SetActive(false);                           // 列表模板
     }
 
     protected override void OnRefresh()
     {
         var data = BagData.Items;
-        AdjustItemNum(m_items, data.Count, m_tfContent, m_itemPrefab);
+        AdjustItemNum(m_items, data.Count, m_tfContent, m_itemBagCell);
         for (int i = 0; i < data.Count; i++)
             m_items[i].SetData(data[i]);
     }
@@ -55,18 +93,12 @@ public partial class BagWindow : UIWindow
 
 ## UIWidget 模板
 
+列表项、重复子块这类 Widget：模板节点命名 `m_item<名>`，父绑定只拿到它的 `GameObject`、不展开其子树；模板根用 `ConfigureBinding(prefab, "m_item<名>", "<Widget 类>", "UIWidget")` 挂自己的绑定组件，生成 `<Widget 类>_Gen.g.cs`。模板里固定份数的重复子块各自命名 `m_item<名><序号>`、各挂绑定组件、共用一个 Widget 类（同一绑定内同名字段会 CS0102）。实例用 `CreateWidgetByPrefab` 或 `AdjustItemNum` 克隆（克隆体上的绑定引用指向克隆体内部），销毁用 `UIWidget.Destroy()`，不裸 `Object.Instantiate` / `Object.Destroy`。
+
 ```csharp
-public class ItemWidget : UIWidget
+// 字段与 ScriptGenerator 在 ItemWidget_Gen.g.cs（public partial class ItemWidget : UIWidget）
+public partial class ItemWidget
 {
-    private Text  m_textName;
-    private Image m_imgIcon;
-
-    protected override void ScriptGenerator()
-    {
-        m_textName = FindChildComponent<Text>("m_textName");
-        m_imgIcon  = FindChildComponent<Image>("m_imgIcon");
-    }
-
     public void SetData(ItemConfig cfg)
     {
         m_textName.text = cfg.ItemName;
@@ -81,13 +113,13 @@ public class ItemWidget : UIWidget
 
 ## UIWidget 创建方式
 
-所有泛型 `T` 必须满足 `where T : UIWidget, new()`。
+所有泛型 `T` 必须满足 `where T : UIWidget, new()`。业务界面用 3（传生成字段）和 4–8；1、2 按路径查找节点，只留给框架，业务界面里会被红线拦截。
 
 | # | 方法签名 | 用途 | 同步/异步 |
 |---|---------|------|-----------|
-| 1 | `CreateWidget<T>(string goPath, bool visible = true)` | 从当前 UI 下已有子节点路径创建 | 同步 |
-| 2 | `CreateWidget<T>(Transform parentTrans, string goPath, bool visible = true)` | 从指定父节点下的子路径创建 | 同步 |
-| 3 | `CreateWidget<T>(GameObject goRoot, bool visible = true)` | 从已存在 GameObject 创建 | 同步 |
+| 1 | `CreateWidget<T>(string goPath, bool visible = true)` | 从当前 UI 下已有子节点路径创建（仅框架） | 同步 |
+| 2 | `CreateWidget<T>(Transform parentTrans, string goPath, bool visible = true)` | 从指定父节点下的子路径创建（仅框架） | 同步 |
+| 3 | `CreateWidget<T>(GameObject goRoot, bool visible = true)` | 从已存在 GameObject（生成字段 `m_item…`）创建 | 同步 |
 | 4 | `CreateWidgetByPath<T>(Transform parentTrans, string assetLocation, bool visible = true)` | 同步加载资源并挂到父节点 | 同步 |
 | 5 | `CreateWidgetByPathAsync<T>(Transform parentTrans, string assetLocation, bool visible = true)` | 异步加载资源并挂到父节点 | 异步 |
 | 6 | `CreateWidgetByPrefab<T>(GameObject goPrefab, Transform parentTrans = null, bool visible = true)` | 从已有 prefab 克隆 | 同步 |
@@ -97,12 +129,10 @@ public class ItemWidget : UIWidget
 示例：
 
 ```csharp
-var w1 = CreateWidget<ItemWidget>("m_tfContent/m_goItem");
-var w2 = CreateWidget<ItemWidget>(m_tfContent, "m_goItem");
-var w3 = CreateWidget<ItemWidget>(itemRoot);
+var w3 = CreateWidget<ItemWidget>(m_itemDetail);
 var w4 = CreateWidgetByPath<ItemWidget>(m_tfContent, "ItemWidget");
 var w5 = await CreateWidgetByPathAsync<ItemWidget>(m_tfContent, "ItemWidget");
-var w6 = CreateWidgetByPrefab<ItemWidget>(m_itemPrefab, m_tfContent);
+var w6 = CreateWidgetByPrefab<ItemWidget>(m_itemCell, m_tfContent);
 var w7 = CreateWidgetByType<ItemWidget>(m_tfContent);
 var w8 = await CreateWidgetByTypeAsync<ItemWidget>(m_tfContent);
 ```
@@ -113,7 +143,7 @@ var w8 = await CreateWidgetByTypeAsync<ItemWidget>(m_tfContent);
 
 | 场景 | 风险 | 正确处理 |
 |------|------|----------|
-| `CreateWidget<T>(goPath)` | 只查找已有节点，不会加载资源 | Prefab 内已有节点才用它 |
+| `CreateWidget<T>(goRoot)` | 只包装已有节点，不会加载资源 | Prefab 内已有节点传生成字段；不用按路径的重载 |
 | `CreateWidgetByPathAsync<T>` | UI 销毁后异步回调继续执行 | 内部使用 `gameObject.GetCancellationTokenOnDestroy()`；调用方仍要避免销毁后访问结果 |
 | `CreateWidgetByType<T>` | 资源地址固定为 `typeof(T).Name` | 资源名和 Widget 类型名必须一致 |
 | `CreateWidgetByPrefab<T>` | 克隆 prefab 后需要纳入 UIWidget 生命周期 | 用该 API，不要裸 `Instantiate` 后散落管理 |
@@ -226,6 +256,8 @@ SetUINotFit(m_tfFixed as RectTransform);
 | 模态背景自己复制一套 Prefab | 复用 `GetModelType()` 和 `ModelSprite` |
 | 弹窗队列自己写全局队列 | 使用 `PushWindowToQueue` |
 | Widget 资源放到 `Assets/Scripts` | DGame 热更 UI 在 `Assets/Scripts/HotFix/GameLogic/UI`，资源在 `Assets/BundleAssets` |
+| 脚本里按路径、名字或序号找节点 | 节点改成带前缀的名字，用 `GenerateBindings` 生成字段；红线 `ui node lookup by path` 会拦截 |
+| 改了 Prefab 没重新生成 | 调 `GenerateBindings` 再 `script_recompile`；`CheckAllBindings` 为空才算一致 |
 | 组件内部不需要绑定的节点也用 `m_` 前缀 | 只给需要绑定的节点加 UI 前缀；同一组件被用多次时，带前缀的内部节点会生成重名字段，编译报 CS0102 |
 | 窗口 prefab 嵌进其他 prefab | 窗口 prefab 单独存放、按地址加载；覆盖保存后内部 fileID 会变，嵌套覆盖会丢失 |
 | 窗口根节点缺 `Canvas`、`GraphicRaycaster` | 新建或重新同步窗口后核对根节点组件，缺少时点击无响应 |

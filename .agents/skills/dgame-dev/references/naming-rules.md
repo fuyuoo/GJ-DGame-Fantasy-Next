@@ -58,6 +58,11 @@ public int NodeCount => m_nodeDict.Count;   // 公开属性：PascalCase
 
 UI 脚本生成前缀以 `GameUnity/Assets/Editor/UIScriptGenerator/UIScriptGeneratorSettings.asset` 的 `scriptGenerateRulers` 为准。Transform 前缀是 `m_tf`，没有 `m_trans`。
 
+- **绑定节点必须带前缀**：生成器只绑定名字带前缀的节点，代码要引用的节点一律命名为 `m_<前缀><语义名>`，前缀对应的组件必须在节点上。在 Inspector 组件列表里手加的条目会被下次生成清掉。
+- **未绑定节点保留来源名**：代码不引用的节点（含只由 Timeline、动画片段驱动的节点）不加前缀，保留来源工程的名字，方便对照来源和迁入特效。从来源迁入的 Prefab 给节点改名时登记到 `docs/design/系统/棋盘与生产/基准/节点改名对照.md`（Prefab、新名、来源名、改名前父路径、用途）。
+- **名字尽量全局唯一**：PlayMode 测试按唯一节点名查找，新绑定名避开其他界面已有的名字（如 `m_btnClose`、`m_textTitle` 已有多处），用带语义的名字。
+- **`m_tmp` 系列不可用**：生成器的 TMP 映射包在 `#if TextMeshPro` 里，本工程未定义该符号，`m_tmp`、`m_tmpInput`、`m_tmpDropdown` 会报“节点上没有对应组件”。TMP 文字保留来源名，绑定其所在按钮或父节点后用 `GetComponentInChildren<TextMeshProUGUI>(true)` 按类型取。
+
 配置中共有 25 条规则，按源码列表顺序匹配：
 
 | 顺序 | 前缀 | `UIComponentName` | 生成字段类型 | 备注 |

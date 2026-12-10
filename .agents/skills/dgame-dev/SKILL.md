@@ -51,5 +51,5 @@ DGame 使用 HybridCLR + YooAsset + UniTask + Luban 构建。
 - 先读与任务直接相关的 reference，不要一次性加载全部文档。
 - 如果 reference 与源码冲突，使用 `rg` 搜索实际签名，优先信任源码，并在回复中标注冲突点。
 - 修改配置表、`__tables__.xlsx`、`__beans__.xlsx`、`__enums__.xlsx`、导表脚本或 `GameConfig/` 数据时，先使用 `luban-dev`。
-- 生成 UI 代码时匹配本仓库实际生命周期：`ScriptGenerator`、`BindMemberProperty`、`RegisterEvent`、`OnCreate`、`OnRefresh`、`OnDestroy`。
+- 生成 UI 代码时匹配本仓库实际生命周期：`ScriptGenerator`、`BindMemberProperty`、`RegisterEvent`、`OnCreate`、`OnRefresh`、`OnDestroy`。节点引用只来自生成器入口写出的 `_Gen.g.cs` + `UIBindComponent`，不手写按路径查找，见 [ui-patterns.md](references/ui-patterns.md#节点绑定)。
 - 资源地址通常等于 `GameUnity/Assets/BundleAssets` 下资源文件名，不含路径和扩展名；改动前用实际资源和 YooAsset 设置验证。

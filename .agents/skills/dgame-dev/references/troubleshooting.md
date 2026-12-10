@@ -110,11 +110,12 @@ Frame Debugger 查看合批。UI 同 Atlas 同 Canvas、3D 用 GPU Instancing、
 2. Prefab 是否在 `Assets/BundleAssets/UI/...` 并被 YooAsset 收集。
 3. 场景是否存在 `UIRoot`。
 4. Prefab 根节点是否有 `Canvas`。
-5. `ScriptGenerator` 中节点路径和 UI 节点前缀是否与 Prefab 一致。
+5. 绑定组件列表与生成文件是否一致：`script_eval` 跑 `return string.Join("\n", DGame.UIScriptGenerator.CheckBindings("<Prefab 路径>"));` 或 EditMode `UIBindingConsistencyTests`，非空时按报出的 Prefab 与节点调 `GenerateBindings` 重新生成后 `script_recompile`（见 [ui-patterns.md](ui-patterns.md#生成器入口)）。
+6. `GenerateBindings` 报“节点上没有对应组件”：节点前缀与组件类型不符，按 [naming-rules.md](naming-rules.md#ui-节点前缀) 改名（`m_tmp` 系列在本工程不可用）。
 
 ### Widget 创建失败
 
-1. `CreateWidget<T>(goPath)` 只适用于 Prefab 中已有节点。
+1. `CreateWidget<T>(goRoot)` 只包装 Prefab 中已有的节点，传生成字段；列表克隆用 `CreateWidgetByPrefab<T>`，模板根要挂自己的绑定组件。
 2. `CreateWidgetByType<T>` 使用 `typeof(T).Name` 作为资源地址。
 3. `CreateWidgetByPathAsync<T>` 需要有效 `assetLocation`，并依赖当前 UI 的销毁取消令牌。
 4. `AsyncAdjustItemNum` 返回 void 且内部 `.Forget()`，不能 await。

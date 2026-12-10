@@ -32,7 +32,7 @@ class RedlineTests(TempProjectTestCase):
             "// float 和 DateTime.Now 只在注释里\n"
             'class Clean { const string Note = "double UnityEngine 1.5"; char Quote = \'"\';\n'
             "    long Scale(long value) => value * 2500 / 10000; }\n", encoding="utf-8")
-        self.assertEqual(redlines.scan(context), {"sharedFiles": 1, "testFiles": 0})
+        self.assertEqual(redlines.scan(context), {"sharedFiles": 1, "testFiles": 0, "uiFiles": 0})
 
         (runtime / "Dirty.cs").write_text(
             "using UnityEngine;\n"
@@ -68,6 +68,44 @@ class RedlineTests(TempProjectTestCase):
                           message)
         for line in range(5, 11):
             self.assertNotIn(f"BoardTests.cs:{line}:", message)
+
+    def test_redline_ui_node_lookup_flags_path_queries_in_ui_and_play_mode(self):
+        context, _, tests = self.redline_project()
+        ui = context.project / "Assets/Scripts/HotFix/GameLogic/UI/Board"
+        ui.mkdir(parents=True)
+        (ui / "BoardUI.cs").write_text(
+            "partial class BoardUI {\n"
+            '    void A() => FindChildComponent<Text>("Design/Title");\n'
+            '    void B() => transform.Find("ItemRoot/Item");\n'
+            '    void C() => GameObject.Find ("MergeCell0");\n'
+            "    void D() => transform.GetChild(0);\n"
+            '    void E() => CreateWidget<Cell>(m_tfRoot, "Cell");\n'
+            "    void F() => UnityUtil.FindChildByName(window.transform, name); // redline-ok: 引导按配置名找节点\n"
+            "    void G() => FindChild(path); // redline-ok:\n"
+            "    void H() => items.Find(IsReady);\n"
+            "    void I() => items.Find(x => x.Ready);\n"
+            "    void J() => items.Find((a) => a.Ready);\n"
+            "    void K() => CreateWidget<Cell>(m_itemCell);\n"
+            "    void L() => m_goRoot.GetComponentsInChildren<Image>(true);\n"
+            '    // transform.Find("x") 只在注释里\n'
+            "}\n", encoding="utf-8")
+        (tests / "BoardTests.cs").write_text(
+            "class BoardTests {\n"
+            '    void A() => Find("MergeCell0").transform.Find("ItemRoot");\n'
+            '    void B() => Find(Find("MergeCell0"), "lizi");\n'
+            "}\n", encoding="utf-8")
+        other = context.project / "Assets/Scripts/HotFix/GameLogic/Module"
+        other.mkdir(parents=True)
+        (other / "UIBase.cs").write_text('class UIBase { void A() => transform.Find("x"); }\n', encoding="utf-8")
+        message = self.redline_report(context)
+        for line in (2, 3, 4, 5, 6, 8, 9):
+            self.assertIn(f"GameUnity/Assets/Scripts/HotFix/GameLogic/UI/Board/BoardUI.cs:{line}: "
+                          "ui node lookup by path", message)
+        for line in (7, 10, 11, 12, 13, 14):
+            self.assertNotIn(f"BoardUI.cs:{line}:", message)
+        self.assertIn("GameUnity/Assets/Tests/PlayMode/BoardTests.cs:2: ui node lookup by path", message)
+        self.assertNotIn("BoardTests.cs:3:", message)
+        self.assertNotIn("UIBase.cs", message)
 
     def test_redline_rules_fallback_flags_literal_or_enum_constant(self):
         context, _, _ = self.redline_project(

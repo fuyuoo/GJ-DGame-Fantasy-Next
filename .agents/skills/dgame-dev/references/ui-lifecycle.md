@@ -39,7 +39,7 @@ InternalCreateWindow()      ← new T()，AssetLocation 默认 typeof(T).Name
 InternalLoad()              ← UIModule.ResourceLoader.LoadGameObject
     │
     ▼
-ScriptGenerator()           ← 绑定 UI 节点引用
+ScriptGenerator()           ← 生成的 _Gen.g.cs 从 UIBindComponent 取节点引用
     │
     ▼
 BindMemberProperty()        ← 初始 UI 属性
@@ -177,7 +177,7 @@ namespace GameLogic
 ### UIWidget 子组件
 
 ```csharp
-var widget = CreateWidget<ItemWidget>("m_goItem");
+var widget = CreateWidget<ItemWidget>(m_itemDetail);   // 生成字段，不传节点路径
 var widget = CreateWidgetByPath<ItemWidget>(parent, "ItemWidget");
 var widget = await CreateWidgetByPathAsync<ItemWidget>(parent, "ItemWidget");
 var widget = CreateWidgetByPrefab<ItemWidget>(prefab, parent);
@@ -205,14 +205,11 @@ protected override void RegisterEvent()
 
 ### 典型窗口骨架
 
-```csharp
-public partial class BagWindow : UIWindow
-{
-    protected override void ScriptGenerator()
-    {
-        // 绑定节点，或由 Gen partial 文件实现
-    }
+窗口类为 `partial`：节点字段、`ScriptGenerator` 和按钮监听由 `UI/Gen/BagWindow_Gen.g.cs` 生成（`public partial class BagWindow : UIWindow`），手写分部不覆写 `ScriptGenerator`，生成方式见 [ui-patterns.md](ui-patterns.md#节点绑定)。
 
+```csharp
+public partial class BagWindow
+{
     protected override void RegisterEvent()
     {
         AddUIEvent<int>(IBag_Event.OnItemChanged, OnItemChanged);
@@ -229,6 +226,8 @@ public partial class BagWindow : UIWindow
     protected override void OnDestroy()
     {
     }
+
+    private partial void OnClickCloseBtn() => GameModule.UIModule.CloseWindow<BagWindow>();   // 生成的按钮回调
 }
 ```
 
@@ -241,6 +240,7 @@ public partial class BagWindow : UIWindow
 | 使用 `[Window(UILayer.UI, "BagUI")]` | DGame 不使用该特性，覆写属性即可 |
 | 调用 `ShowUIAsync` | DGame API 是 `ShowWindowAsync` |
 | 在 UI 中直接 `Object.Instantiate` | 使用 `ShowWindow` 或 `CreateWidget...` |
+| 手写 `ScriptGenerator` 按路径找节点 | 用生成器入口生成 `_Gen.g.cs`，见 [ui-patterns.md](ui-patterns.md#节点绑定) |
 | 在 UI 中手动 `GameEvent.AddEventListener` | 在 `RegisterEvent` 中 `AddUIEvent` |
 | 使用 `Resources.Load` 加载 UI | 默认通过 `UIModule.ResourceLoader` |
 
