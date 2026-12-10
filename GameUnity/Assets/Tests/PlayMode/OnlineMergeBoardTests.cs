@@ -108,7 +108,7 @@ public sealed class OnlineMergeBoardTests
 
     /// <summary>
     /// 断网续玩两次合成；重连时拒绝摘要损坏的快照，过期凭证静默重新认证，再一批补发；
-    /// 之后生产、GM 气泡与领取、处置与背包、换天各段都先断开、重连后一批补发。
+    /// 之后生产、GM 气泡与领取、处置与背包、换天各段都先断开、重连后一批补发；最后重连恢复的提示在点扩容后消失。
     /// </summary>
     private static IEnumerator ReconnectAndResend(OnlineFixture online)
     {
@@ -143,6 +143,18 @@ public sealed class OnlineMergeBoardTests
             "服务器确认的事件与本地预测逐条相同");
         Assert.That(batches[0].Times, Is.Ordered, "补发保留每条指令提交时的逻辑时间，先后不乱");
         yield return PlayRestOfTheDay(online, offline: true);
+
+        // 快照恢复提示（spec #109 Q10）：没有积压时断开重连，恢复后说明栏是恢复提示；不点格子、只在背包面板点扩容，提示就消失。
+        int recoveries = online.Recoveries;
+        GameClient.Instance.Disconnect();
+        yield return WaitFor(() => online.Recoveries == recoveries + 1 && Feedback() == G.R(Texts.Restored),
+            "重连恢复后说明栏为恢复提示");
+        yield return Click(Find("BtnBag"));
+        yield return WaitFor(() => GameObject.Find("MergeBagSlot0") != null, "打开背包面板");
+        yield return Click(BagSlot(session.State.BackpackCapacity, "UnLockSlotButton").gameObject);
+        Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.Restored)), "点扩容后恢复提示消失");
+        yield return Click(Find("Exitbutton"));
+        yield return WaitFor(() => online.Confirmed == online.Commits.Count, "扩容得到服务器确认", 60);
     }
 
     /// <summary>

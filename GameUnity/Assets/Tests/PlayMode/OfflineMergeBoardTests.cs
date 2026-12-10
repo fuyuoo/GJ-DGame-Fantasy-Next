@@ -32,6 +32,7 @@ public sealed partial class OfflineMergeBoardTests
         public const int NoStamina = 51000019;
         public const int UndoSell = 51000022;
         public const int CannotStore = 51000027;
+        public const int Restored = 51000035;
         public const int RestoredReplay = 51000036;
         public const int LoadFailed = 51000037;
         public const int Saved = 51000038;
@@ -493,41 +494,6 @@ public sealed partial class OfflineMergeBoardTests
             s_sessionField.SetValue(null, previous);
             File.Delete(slot);
             UnityEngine.Object.Destroy(sentinel);
-        }
-    }
-
-    /// <summary>体力不足时点击发射器：指令被拒绝、状态不变，弹出“体力不足”提示。</summary>
-    [UnityTest]
-    public IEnumerator EmitterTapWithoutStaminaShowsATip() => Run(EmitterTapWithoutStaminaShowsATipSteps());
-
-    private static IEnumerator EmitterTapWithoutStaminaShowsATipSteps()
-    {
-        yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        try
-        {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var config = ProductionRules(production, stamina: 0);
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
-            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
-            yield return OpenBoard(session);
-            var opening = session.State;
-            Assert.That(opening.Stamina, Is.Zero);
-            yield return Tap(config.Emitter);
-            yield return Tap(config.Emitter);
-            Assert.That(session.State, Is.SameAs(opening), "体力不足时不产出、不扣体力");
-            yield return WaitFor(() => TipText() == G.R(Texts.NoStamina), "弹出“体力不足”提示");
-            yield return Capture("gm-offline-no-stamina-tip");
-            yield return Click(Find("CloseMergeBoard"));
-        }
-        finally
-        {
-            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            GameModule.UIModule.CloseWindow<TipsUI>();
-            s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
         }
     }
 

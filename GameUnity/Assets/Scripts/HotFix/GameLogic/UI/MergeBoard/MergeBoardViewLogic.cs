@@ -78,7 +78,7 @@ namespace GameLogic
         private readonly MergePresentationQueue m_queue;
         private readonly MergeBoardShownState m_shown = new();
         private readonly MergeBoardViewData m_data = new();
-        // 快照恢复后的一次性提示，下一次操作时清掉。
+        // 快照恢复后的一次性提示，任一玩家操作（点格子，或提交一条玩家指令，不论接受还是拒绝）时清掉。
         private string m_notice;
         // 上一次显示用的逻辑时间（秒）；逻辑时间走到新的一秒才更新倒计时。
         private long m_shownTime;
@@ -322,8 +322,7 @@ namespace GameLogic
                 m_queue.IsOrderLocked(index) || m_session.State.Day != m_shown.Day)
                 return;
 
-            m_notice = null;
-            m_session.TrySubmit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shown.Day - 1].OrderIds[index]), out _);
+            Submit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shown.Day - 1].OrderIds[index]));
         }
 
         /// <summary>
@@ -335,11 +334,8 @@ namespace GameLogic
         /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
         public void ClaimDayReward()
         {
-            if (!CanInteract || !ClaimShown)
-                return;
-
-            m_notice = null;
-            m_session.TrySubmit(MergeCommand.ClaimDayReward(), out _);
+            if (ClaimShown)
+                Submit(MergeCommand.ClaimDayReward());
         }
 
         /// <summary>
@@ -351,7 +347,8 @@ namespace GameLogic
             if (m_session.State == null || m_shown.Modal || (uint)cell >= (uint)m_shown.Pieces.Length)
                 return;
 
-            m_notice = null;
+            // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
+            ClearNotice();
             var now = m_session.Project();
             if (cell == m_shown.Selected && m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell))
             {
@@ -386,34 +383,53 @@ namespace GameLogic
         public void StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
 
         /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
-        public void TakeFromBag(int bagIndex) => SubmitWithoutCell(MergeCommand.TakeFromBag(bagIndex));
+        public void TakeFromBag(int bagIndex) => Submit(MergeCommand.TakeFromBag(bagIndex));
 
-        public void ExpandBag() => SubmitWithoutCell(MergeCommand.ExpandBag());
-
-        /// <summary>提交不针对某个棋盘格的指令。</summary>
-        private void SubmitWithoutCell(MergeCommand command)
-        {
-            if (CanInteract && m_session.TrySubmit(command, out var rejection))
-                ShowRejection(rejection);
-        }
+        public void ExpandBag() => Submit(MergeCommand.ExpandBag());
 
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
         public void ClaimReward()
         {
             var state = m_session.State;
             int depot = state == null ? 0 : state.RewardDepot.Count - m_queue.PendingDepot;
-            if (depot > 0 && CanInteract && m_session.TrySubmit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]), out var rejection))
-                ShowRejection(rejection);
+            if (depot > 0)
+                Submit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]));
         }
 
-        /// <summary>对一个格子提交指令；正在播放表现的格子暂时不能操作。</summary>
-        private void Submit(MergeCommand command, int cell)
+        /// <summary>
+        /// 玩家指令的唯一提交入口：可操作（有状态、可提交、无模态）且涉及的格子都不在播放时，
+        /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。
+        /// </summary>
+        /// <param name="cells">指令涉及的棋盘格；没有选中（-1）时不提交。</param>
+        private void Submit(MergeCommand command, params int[] cells)
         {
-            if (CanInteract && cell >= 0 && !m_queue.IsLocked(cell) && m_session.TrySubmit(command, out var rejection))
+            if (!CanInteract)
+                return;
+            foreach (int cell in cells)
+            {
+                if (cell < 0 || m_queue.IsLocked(cell))
+                    return;
+            }
+
+            ClearNotice();
+            if (m_session.TrySubmit(command, out var rejection))
                 ShowRejection(rejection);
         }
 
-        /// <summary>给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包。</summary>
+        /// <summary>清掉快照恢复提示并立即重新显示：被拒绝的提交不会触发整体重算。</summary>
+        private void ClearNotice()
+        {
+            if (m_notice == null)
+                return;
+
+            m_notice = null;
+            Refresh();
+        }
+
+        /// <summary>
+        /// 给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包。
+        /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝）不提示。
+        /// </summary>
         private void ShowRejection(MergeRejection rejection)
         {
             int textId = rejection switch
@@ -436,15 +452,7 @@ namespace GameLogic
         public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) &&
             MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell);
 
-        public void Drag(int source, int target)
-        {
-            // 正在播放表现的格子暂时不能操作。
-            if (!CanInteract || target < 0 || m_queue.IsLocked(source) || m_queue.IsLocked(target))
-                return;
-
-            m_notice = null;
-            m_session.TrySubmit(MergeCommand.Drag(source, target), out _);
-        }
+        public void Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
 
         public void OnCommitted(IMergeBoardSession session, MergeCommitted commit)
         {
