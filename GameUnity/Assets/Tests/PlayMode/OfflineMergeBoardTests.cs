@@ -47,23 +47,17 @@ public sealed class OfflineMergeBoardTests
     private static readonly Stack<IEnumerator> s_running = new();
 
     /// <summary>
-    /// 推进用例并展开嵌套协程，记下每一层。测试框架在嵌套协程抛异常时直接丢下外层、不调 Dispose，
+    /// 推进用例，嵌套协程逐层包装后原样交给测试框架（保持原有帧时序），并记下每一层。
+    /// 测试框架在嵌套协程抛异常时直接丢下外层、不调 Dispose，
     /// 用例和沿途协程（如 <see cref="PlayStep"/>）的 finally 都不执行，窗口、会话和事件订阅留给后续用例。
     /// 记下各层后由 <see cref="DisposeAbandoned"/> 在 TearDown 里补上清理。
     /// </summary>
     internal static IEnumerator Run(IEnumerator test)
     {
         s_running.Push(test);
-        while (s_running.Count > 0)
-        {
-            var top = s_running.Peek();
-            if (!top.MoveNext())
-                s_running.Pop();
-            else if (top.Current is IEnumerator nested)
-                s_running.Push(nested);
-            else
-                yield return top.Current;
-        }
+        while (test.MoveNext())
+            yield return test.Current is IEnumerator nested ? Run(nested) : test.Current;
+        s_running.Pop();
     }
 
     /// <summary>从内到外 Dispose 失败时丢下的协程，执行它们挂起处外层的 finally；用例已经结束时什么也不做。</summary>
