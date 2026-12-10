@@ -1,7 +1,8 @@
 #Requires -Version 7
 param(
     [Parameter(Mandatory)][string] $ProjectPath,
-    [Parameter(Mandatory)][string] $MongoExe,
+    # 省略时按 MergeAuthority.Common.ps1 的 Resolve-MongoExe 查找。
+    [string] $MongoExe = '',
     [int] $TimeoutSeconds = 600,
     # 用例名片段（不区分大小写的部分匹配），只跑匹配的用例；留空跑整个 PlayMode 程序集。
     [string] $TestFilter = ''
@@ -9,8 +10,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-# Unity CLI 输出 UTF-8；GBK 控制台下中文用例名会让 ConvertFrom-Json 解析失败。
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot 'MergeAuthority.Common.ps1')
+# 退出码：0 通过，1 编译或测试失败，2 环境类问题（首行 blocked: <原因>）。
+trap { if ($_.Exception.Message -like 'blocked: *') { $_.Exception.Message; exit 2 }; break }
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).ProviderPath
 $project = (Resolve-Path -LiteralPath $ProjectPath).ProviderPath
@@ -18,11 +20,13 @@ $expectedProject = Join-Path $root 'GameUnity'
 if ($project -ne $expectedProject) {
     throw "Unity 工程必须属于本次服务端检出：$expectedProject"
 }
+# 先找 MongoDB，缺失时在触碰 Editor 之前就 blocked。
+$mongoPath = Resolve-MongoExe $MongoExe
 $cli = Join-Path $project 'Tools/unity.exe'
-if (-not (Test-Path -LiteralPath $cli)) { throw "缺少项目 Unity CLI：$cli，按 unity-cli 技能的安装与验收准备" }
+if (-not (Test-Path -LiteralPath $cli)) { throw "blocked: 缺少项目 Unity CLI：$cli，按 unity-cli 技能的安装与验收准备" }
 $fixture = Join-Path $project 'Library/DGame.MergeBoard.OnlineFixture'
 $statusFile = Join-Path $project 'Temp/pipeline_test_status.json'
-if (Test-Path -LiteralPath $fixture) { throw "已存在联机夹具：$fixture" }
+if (Test-Path -LiteralPath $fixture) { throw "blocked: 已存在联机夹具：$fixture，可能有另一次联机验收在运行" }
 
 # 用闭包而非函数：Run-Isolated.ps1 会遮蔽 $project 等同名变量，函数体按调用方作用域取值。
 $invokeEditor = {
@@ -43,23 +47,30 @@ $waitEditor = {
     while ($true) {
         $state = & $invokeEditor $Arguments
         if ($state.status -notin $Running) { return $state }
-        if ((Get-Date) -gt $deadline) { throw "等待 $($Arguments -join ' ') 超时，最后状态：$($state.status)；保留现场，不自动取消" }
+        if ((Get-Date) -gt $deadline) { throw "blocked: 等待 $($Arguments -join ' ') 超过 $TimeoutSeconds 秒，最后状态：$($state.status)；保留现场，不自动取消" }
         Start-Sleep -Seconds 2
     }
 }.GetNewClosure()
 
-$editor = & $invokeEditor @('editor', 'status')
+$editorOutput = & $cli command --project-path $project editor status --format json --no-log-proxy 2>$null | Out-String
+if ($LASTEXITCODE -ne 0) {
+    $reason = try { ($editorOutput | ConvertFrom-Json).errors[0].message } catch { $editorOutput.Trim() }
+    throw "blocked: Unity Editor 未连接（editor status 退出码 $LASTEXITCODE）：$reason"
+}
+$editor = $editorOutput | ConvertFrom-Json
 if ($editor.projectPath -ne $project -or $editor.status -ne 'ready') {
-    throw "Unity Editor 工程身份或状态不符：$($editor.projectPath) / $($editor.status)"
+    throw "blocked: Unity Editor 工程身份或状态不符：$($editor.projectPath) / $($editor.status)"
 }
 # 只看是否还有测试在跑；上一轮的失败摘要 CLI 写到 stderr，这里丢弃，免得被当成本轮失败。
 $previous = & $cli command --project-path $project test status --format json --no-log-proxy 2>$null | Out-String
-if ($previous -match '"status"\s*:\s*"running"') { throw '已有测试在运行，等它结束后再执行' }
+if ($previous -match '"status"\s*:\s*"running"') { throw 'blocked: 已有测试在运行，等它结束后再执行' }
 
 & $invokeEditor @('script', 'recompile') | Out-Null
 $compile = & $waitEditor @('script', 'recompile_status') @('compiling', 'pending', 'running')
 if ($compile.compilationFailed -or $compile.failed -or $compile.errors.Count) { throw "Unity 编译未通过：$($compile | ConvertTo-Json -Depth 5 -Compress)" }
 
+# 闭包看不到本脚本的函数，取出脚本块按变量捕获。
+$formatFailures = ${function:Format-TestFailures}
 $exercise = {
     param([int] $AuthPort, [int] $GatePort)
 
@@ -78,7 +89,7 @@ $exercise = {
         # Pipeline 状态不带运行 ID：先等状态文件在本次启动后更新，再等运行结束，免得读到上一轮的结果。
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
         while (-not (Test-Path -LiteralPath $statusFile) -or (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc -le $before) {
-            if ((Get-Date) -gt $deadline) { throw '未观察到本次测试写入的新状态，不能采信旧结果' }
+            if ((Get-Date) -gt $deadline) { throw "blocked: $TimeoutSeconds 秒内未观察到本次测试写入的新状态，不能采信旧结果" }
             Start-Sleep -Seconds 1
         }
         $result = & $waitEditor @('test', 'status') @('running', 'pending', 'starting')
@@ -91,7 +102,10 @@ $exercise = {
         # 零用例、跳过、失败或未完成都不算通过。
         if ($result.status -ne 'completed' -or -not $summary -or $summary.total -eq 0 -or
             $summary.failed -or $summary.skipped -or $summary.inconclusive -or $summary.passed -ne $summary.total) {
-            throw "Unity 联机验收未通过：$($result | ConvertTo-Json -Depth 6 -Compress)"
+            # 先逐行列出失败用例，再以一句话结束，便于直接用 -TestFilter 重跑。
+            & $formatFailures (& $cli command --project-path $project test status --detail failures --format json --no-log-proxy 2>$null | Out-String)
+            $counts = if ($summary) { "通过 $($summary.passed)/$($summary.total)，失败 $($summary.failed)，跳过 $($summary.skipped)，不确定 $($summary.inconclusive)" } else { '无汇总' }
+            throw "Unity 联机验收未通过：$counts（状态 $($result.status)）"
         }
         Write-Output "Unity 联机验收通过：$($summary.passed)/$($summary.total)"
         # 通过时也列出最慢的 5 条，便于发现变慢的用例。
@@ -102,4 +116,4 @@ $exercise = {
     }
 }.GetNewClosure()
 
-& (Join-Path $PSScriptRoot 'Run-Isolated.ps1') -MongoExe $MongoExe -Exercise $exercise
+& (Join-Path $PSScriptRoot 'Run-Isolated.ps1') -MongoExe $mongoPath -Exercise $exercise
