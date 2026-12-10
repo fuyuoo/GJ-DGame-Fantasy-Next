@@ -102,7 +102,7 @@ class GateTests(GateTestCase):
         self.assertEqual(self.status(result, "server-solution-build", *gate.UNITY_STEPS), ["passed"] * 4)
         self.assertEqual(result.steps["unity-editmode"]["result"]["tests"], 2)
         self.assertEqual(result.steps["unity-playmode-online"]["result"]["tests"], 36)
-        self.assertEqual(result.report["result"]["unity"]["unity-editmode"]["tests"], 2)
+        self.assertEqual(result.steps["unity-compile"]["result"]["status"], "completed")
 
     def test_report_json_shows_the_running_step(self):
         seen = {}

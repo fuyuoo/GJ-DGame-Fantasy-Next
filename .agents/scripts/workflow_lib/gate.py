@@ -23,7 +23,7 @@ def verify_gate(run):
     """Fixed step names; exit status comes from the shared Workflow aggregate."""
     state = workspace_state(run)
     previous = reusable_report(run, state)
-    run.data["result"] = {"profile": "gate", **state, "reused": previous, "unity": {}}
+    run.data["result"] = {"profile": "gate", **state, "reused": previous}
     checks.verify(run, "pre-merge")
     if previous:
         reference = {"reference": f"引用 {previous['runId']}（{previous['commit']}）", **previous}
@@ -38,9 +38,8 @@ def verify_gate(run):
     else:
         reason = "编译未通过，不执行" if compiled["status"] == "failed" else "编译未完成，不执行"
         steps = {name: lambda: blocked(reason) for name in UNITY_STEPS[1:]}
-    run.data["result"]["unity"]["unity-compile"] = compiled.get("result")
     for name, function in steps.items():
-        run.data["result"]["unity"][name] = run.step(name, function).get("result")
+        run.step(name, function)
 
 
 def workspace_state(run):
