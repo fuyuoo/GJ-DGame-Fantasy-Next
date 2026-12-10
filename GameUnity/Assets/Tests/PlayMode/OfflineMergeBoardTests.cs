@@ -9,6 +9,7 @@ using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
@@ -339,8 +340,10 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// GM 离线棋盘用受控配置产出、充能、跳过并合成出气泡，只看界面：产物飞出落地才显示图标、体力倒计时文字、
-    /// 体力角标与充能遮罩填充、跳过与钻石释放按钮的价格文字，以及点一次跳过按钮。花费、落地兑现和拒绝提示的逻辑由
-    /// GameClientTests 的 ProductionChargesCostsAtOnceAndLandsOutputs、BubbleReleaseCollectAndDepotClaimLandTheirGains 覆盖。
+    /// 体力角标与充能遮罩填充、跳过与钻石释放按钮的价格文字（TMP 内嵌钻石精灵），以及点一次跳过按钮。价格序列受控：
+    /// 第一轮跳过免费、释放 1 钻；第二轮价格序列为空、跳过系数等于充能秒数，跳过价格逐秒变化。
+    /// 花费、落地兑现和拒绝提示的逻辑由 GameClientTests 的 ProductionChargesCostsAtOnceAndLandsOutputs、
+    /// BubbleReleaseCollectAndDepotClaimLandTheirGains 覆盖。
     /// </summary>
     [UnityTest]
     public IEnumerator ProductionPresentsOutputBubbleCollectAndClaimWhenTheyLand() =>
@@ -351,10 +354,11 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        var pricedSlot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         try
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var config = ProductionRules(production);
+            var config = ProductionRules(production, skipChargePrices: new[] { 0 }, bubbleReleasePrices: new[] { 1 });
             var rules = config.Rules;
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
             s_sessionField.SetValue(null, session);
@@ -387,7 +391,9 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Find($"MergeCell{emitter}").transform.Find("ItemRoot/Item/Superscript/CDImg/CDMask")
                 .GetComponent<Image>().fillAmount, Is.InRange(0.9f, 1f), "遮罩按剩余时间占比填充");
             int skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
-            Assert.That(Find("CDSkip").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(skipPrice, Texts.Skip)));
+            Assert.That(skipPrice, Is.Zero, "受控价格序列第一次跳过免费");
+            AssertPriceLabel("CDSkip", skipPrice, Texts.Skip);
+            yield return Capture("gm-offline-skip-free");
             yield return Click(Find("CDSkip"));
             Assert.That(session.State.ChargeEndTime(emitter), Is.Zero, "点跳过按钮提交了跳过充能");
             yield return WaitFor(() => !ChargeActive(emitter) && EmitterBadge(emitter) && GameObject.Find("CDSkip") == null,
@@ -399,8 +405,36 @@ public sealed partial class OfflineMergeBoardTests
             yield return Tap(second);
             yield return WaitFor(() => GameObject.Find("PopBubble") != null, "表现播完后，选中的气泡出现戳破按钮");
             int releasePrice = MergeGame.BubbleReleasePrice(rules, session.Project(), second);
-            Assert.That(Find("PopByDiamond").GetComponentInChildren<Text>().text, Is.EqualTo(PriceLabel(releasePrice, Texts.Get)));
+            Assert.That(releasePrice, Is.Positive, "受控价格序列第一次释放要花钻石");
+            AssertPriceLabel("PopByDiamond", releasePrice, Texts.Get);
             yield return Capture("gm-offline-bubble-selected");
+            yield return Click(Find("CloseMergeBoard"));
+            yield return WaitFor(() => GameObject.Find("MergeCell0") == null, "关闭棋盘页");
+
+            // 跳过价格按剩余秒数计算、每秒变一次：价格数字变了，钻石精灵仍紧跟在价格后面。
+            config = ProductionRules(production, skipChargePrices: Array.Empty<int>(), skipChargeFactor: 600);
+            rules = config.Rules;
+            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, pricedSlot, rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return Tap(emitter);
+            yield return WaitForPresentation(session);
+            yield return WaitFor(() => ChargeActive(emitter) && GameObject.Find("CDSkip") != null, "充能中，选中时显示跳过按钮");
+            // 价格每秒变：取价与读文字放在同一帧比较，避开整秒边界。
+            bool ShowsSkipPrice(Func<int, bool> expected)
+            {
+                skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
+                return expected(skipPrice) && PriceText("CDSkip") == PriceLabel(skipPrice, Texts.Skip);
+            }
+            yield return WaitFor(() => ShowsSkipPrice(price => price > 0), "价格序列为空时按剩余时间计价");
+            AssertPriceLabel("CDSkip", skipPrice, Texts.Skip);
+            yield return Capture("gm-offline-skip-priced");
+            int before = skipPrice;
+            yield return WaitFor(() => ShowsSkipPrice(price => price < before), "跳过价格随剩余时间逐秒更新");
+            AssertPriceLabel("CDSkip", skipPrice, Texts.Skip);
             yield return Click(Find("CloseMergeBoard"));
         }
         finally
@@ -408,6 +442,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
             File.Delete(slot);
+            File.Delete(pricedSlot);
         }
     }
 
@@ -1502,9 +1537,12 @@ public sealed partial class OfflineMergeBoardTests
     /// 在正式配置上改出一小块生产区：找一个带体力奖励的奖励遮罩，在它下面一行依次摆 空格、发射器、空格，
     /// 并给遮罩追加一个棋子奖励。发射器改成只产出一种棋子、1 层 2 次、充能 600 秒；
     /// 这种棋子的合成结果必掉一个带 600 秒气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
+    /// 跳过充能、释放气泡的价格序列和跳过充能系数不传时照正式配置。
     /// </summary>
     private static (MergeRules Rules, int Emitter, int Produced, int Merged, int Resource) ProductionRules(
-        MergeRules production, int? stamina = null, int? staminaRecoverSeconds = null)
+        MergeRules production, int? stamina = null, int? staminaRecoverSeconds = null,
+        IReadOnlyList<int> skipChargePrices = null, IReadOnlyList<int> bubbleReleasePrices = null,
+        int? skipChargeFactor = null)
     {
         const int chargeSeconds = 600, bubbleSeconds = 600;
         var defaults = production.Settings;
@@ -1513,7 +1551,8 @@ public sealed partial class OfflineMergeBoardTests
             emitterStaminaCost: defaults.EmitterStaminaCost, autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost,
             initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
             initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
-            bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
+            bubbleReleasePrices: bubbleReleasePrices ?? defaults.BubbleReleasePrices,
+            skipChargePrices: skipChargePrices ?? defaults.SkipChargePrices,
             skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: defaults.BackpackInitialSlots,
             backpackMaxSlots: defaults.BackpackMaxSlots,
             commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
@@ -1544,7 +1583,8 @@ public sealed partial class OfflineMergeBoardTests
         var pieces = production.Pieces.Values.Select(piece =>
             piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
                 dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds,
-                skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
+                skipChargeFactor: skipChargeFactor ?? piece.Emitter.SkipChargeFactor,
+                depletedPieceId: piece.Emitter.DepletedPieceId)) :
             piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, bubbleSeconds) }, piece.Emitter) :
             piece).ToArray();
         var tables = ControlledTables(production, "production-test");
@@ -1744,8 +1784,40 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static string Shown(string name) => Find(name).GetComponent<Text>().text;
 
-    /// <summary>按钮上的价格写法：价格大于 0 时写在按钮文字上面一行，为 0 时只写“免费”。</summary>
-    internal static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(Texts.Free);
+    /// <summary>
+    /// 按钮上的价格写法：价格大于 0 时放大写在按钮文字上面一行，后面内嵌资源配置表钻石图标同名的精灵；为 0 时只写“免费”。
+    /// </summary>
+    internal static string PriceLabel(int price, int textId) => price > 0
+        ? $"<size=130%>{price}<sprite name=\"{DiamondIcon}\"></size>\n{G.R(textId)}"
+        : G.R(Texts.Free);
+
+    private static string DiamondIcon => TbMergeResourceConfig.DataMap[MergeRewardType.Diamond].Icon;
+
+    internal static string PriceText(string button) => Find(button).GetComponentInChildren<TMP_Text>().text;
+
+    /// <summary>
+    /// 价格按钮的文字与渲染结果：有价格时文字含钻石精灵标签，渲染出的精灵正好一个、是钻石图标、紧跟在价格数字后面；
+    /// 价格为 0 时只写“免费”，没有精灵。
+    /// </summary>
+    internal static void AssertPriceLabel(string button, int price, int textId)
+    {
+        var text = Find(button).GetComponentInChildren<TMP_Text>();
+        Assert.That(text.text, Is.EqualTo(PriceLabel(price, textId)), $"{button} 价格文字");
+        text.ForceMeshUpdate();
+        var info = text.textInfo;
+        var sprites = Enumerable.Range(0, info.characterCount)
+            .Where(i => info.characterInfo[i].elementType == TMP_TextElementType.Sprite).ToArray();
+        if (price == 0)
+        {
+            Assert.That(sprites, Is.Empty, $"{button} 免费时没有钻石精灵");
+            return;
+        }
+
+        Assert.That(text.text, Does.Contain("<sprite name=\"").And.Contain(DiamondIcon), $"{button} 文字含钻石精灵标签");
+        Assert.That(sprites, Is.EqualTo(new[] { price.ToString().Length }), $"{button} 渲染出一个精灵，紧跟在价格数字后面");
+        Assert.That(((TMP_SpriteCharacter)info.characterInfo[sprites[0]].textElement).name, Is.EqualTo(DiamondIcon),
+            $"{button} 渲染出的精灵是钻石图标");
+    }
 
     /// <summary>正在显示的提示文字；没有提示为空。</summary>
     internal static string TipText()

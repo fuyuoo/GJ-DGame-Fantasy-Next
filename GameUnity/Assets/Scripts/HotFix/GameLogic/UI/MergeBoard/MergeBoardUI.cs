@@ -5,6 +5,7 @@ using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.SharedGameplay;
 using GameProto;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -44,9 +45,9 @@ namespace GameLogic
         private GameObject m_goActions;
         private Button m_btnPopBubble;
         private Button m_btnReleaseBubble;
-        private Text m_textReleasePrice;
+        private TextMeshProUGUI m_textReleasePrice;
         private Button m_btnSkipCharge;
-        private Text m_textSkipPrice;
+        private TextMeshProUGUI m_textSkipPrice;
         private Button m_btnSell;
         private Button m_btnDelete;
         private Button m_btnUndo;
@@ -92,9 +93,9 @@ namespace GameLogic
             m_goActions = FindChild(INFO + "InfoParent/BtnParent").gameObject;
             m_btnPopBubble = FindChildComponent<Button>(actions + "PopBubble");
             m_btnReleaseBubble = FindChildComponent<Button>(actions + "PopByDiamond");
-            m_textReleasePrice = FindChildComponent<Text>(actions + "PopByDiamond/Txt");
+            m_textReleasePrice = FindChildComponent<TextMeshProUGUI>(actions + "PopByDiamond/Txt");
             m_btnSkipCharge = FindChildComponent<Button>(actions + "CDSkip");
-            m_textSkipPrice = FindChildComponent<Text>(actions + "CDSkip/Txt");
+            m_textSkipPrice = FindChildComponent<TextMeshProUGUI>(actions + "CDSkip/Txt");
             m_btnPopBubble.onClick.AddListener(() => m_viewLogic.PopBubble());
             m_btnReleaseBubble.onClick.AddListener(() => m_viewLogic.ReleaseBubble());
             m_btnSkipCharge.onClick.AddListener(() => m_viewLogic.SkipCharge());
@@ -223,8 +224,10 @@ namespace GameLogic
         private void ShowStaminaCountdown(long seconds) =>
             m_textStaminaCountdown.text = $"{seconds / 60:00}:{seconds % 60:00}";
 
-        // 来源：价格为 0 时按钮只写“免费”。
-        private static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(TEXT_FREE);
+        // 来源：价格放大一档，后面内嵌钻石精灵（TMP 精灵资产里与资源配置表钻石图标同名），下一行是按钮文字；价格为 0 时只写“免费”。
+        private static string PriceLabel(int price, int textId) => price > 0
+            ? $"<size=130%>{price}<sprite name=\"{MergeIcons.Resource(RewardType.Diamond).Icon}\"></size>\n{G.R(textId)}"
+            : G.R(TEXT_FREE);
 
         void IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
