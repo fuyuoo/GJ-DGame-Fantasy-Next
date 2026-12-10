@@ -482,6 +482,11 @@ namespace DGame.SharedGameplay
                 Require(settings.StaminaRecoverSeconds > 0, SettingsTable, "." + nameof(settings.StaminaRecoverSeconds));
                 Require(settings.EmitterStaminaCost >= 0, SettingsTable, "." + nameof(settings.EmitterStaminaCost));
                 Require(settings.AutoEmitterStaminaCost >= 0, SettingsTable, "." + nameof(settings.AutoEmitterStaminaCost));
+                Require(settings.InitialStamina >= 0, SettingsTable, "." + nameof(settings.InitialStamina));
+                Require(settings.InitialGold >= 0, SettingsTable, "." + nameof(settings.InitialGold));
+                Require(settings.InitialDiamond >= 0, SettingsTable, "." + nameof(settings.InitialDiamond));
+                Require(settings.SkipChargeMinPrice >= 0, SettingsTable, "." + nameof(settings.SkipChargeMinPrice));
+                Require(settings.CommandTimeToleranceSeconds >= 0, SettingsTable, "." + nameof(settings.CommandTimeToleranceSeconds));
                 Require(settings.BubbleReleasePrices != null, SettingsTable, "." + nameof(settings.BubbleReleasePrices));
                 Require(settings.SkipChargePrices != null, SettingsTable, "." + nameof(settings.SkipChargePrices));
                 Require(settings.BackpackInitialSlots >= 0 && settings.BackpackInitialSlots <= settings.BackpackMaxSlots,
@@ -489,6 +494,8 @@ namespace DGame.SharedGameplay
                 RequirePiece(settings.BubbleExpirePieceId, false, SettingsTable, "." + nameof(settings.BubbleExpirePieceId));
             }
 
+            var autoEmitterIds = new HashSet<int>((pieces ?? Array.Empty<MergePiece>())
+                .Where(piece => piece.Emitter?.Mode == EmitMode.Auto).Select(piece => piece.Id));
             foreach (var piece in pieces ?? Array.Empty<MergePiece>())
             {
                 string row = $"[{piece.Id}].";
@@ -497,7 +504,13 @@ namespace DGame.SharedGameplay
                 Require(piece.ChainId > 0, PieceTable, row + nameof(piece.ChainId));
                 RequirePiece(piece.MergeResultId, true, PieceTable, row + nameof(piece.MergeResultId));
                 if (emitter != null)
+                {
                     RequirePiece(emitter.DepletedPieceId, true, PieceTable, row + nameof(emitter.DepletedPieceId));
+                    // 自动发射器不能耗尽成自动发射器：补位轮内换上的新发射器次数全满，会在同一轮接着补位。
+                    if (emitter.Mode == EmitMode.Auto && autoEmitterIds.Contains(emitter.DepletedPieceId))
+                        Add(MergeRuleProblemKind.BadReference, PieceTable,
+                            $"{row}{nameof(emitter.DepletedPieceId)}={emitter.DepletedPieceId}");
+                }
                 Require(piece.Disposal != PieceDisposal.Sell || piece.SellPrice > 0, PieceTable, row + nameof(piece.SellPrice));
                 Require(piece.AfterMergeDrops != null, PieceTable, row + nameof(piece.AfterMergeDrops));
                 for (int i = 0; i < (piece.AfterMergeDrops?.Count ?? 0); i++)
