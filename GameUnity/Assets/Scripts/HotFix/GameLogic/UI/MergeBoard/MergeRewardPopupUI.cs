@@ -69,7 +69,7 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
-            MergeDesign.Fit(rectTransform);
+            MergeDesign.Fit(rectTransform, (RectTransform)rectTransform.Find("Design")); // #130 改为生成字段
             m_data = (MergeRewardPopupData)UserData;
             m_textCalendarDay.text = m_textDay.text = m_data.Day.ToString();
             var destroyToken = gameObject.GetCancellationTokenOnDestroy();

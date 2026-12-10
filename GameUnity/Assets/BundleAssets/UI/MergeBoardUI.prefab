@@ -45,7 +45,7 @@ GameObject:
   m_Component:
   - component: {fileID: 984761730766686789}
   m_Layer: 5
-  m_Name: TodayReward
+  m_Name: m_goClaim
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -85,7 +85,7 @@ GameObject:
   - component: {fileID: 2912566994810163703}
   - component: {fileID: 4876523495359851017}
   m_Layer: 5
-  m_Name: requirementbg
+  m_Name: m_imgBackground
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -396,7 +396,7 @@ GameObject:
   - component: {fileID: 393246200057299257}
   - component: {fileID: 6540658730051382239}
   m_Layer: 5
-  m_Name: GameButton
+  m_Name: m_btnDeliver
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -513,7 +513,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1067538957450354086}
   m_Layer: 5
-  m_Name: Content
+  m_Name: m_rectOrderContent
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -552,7 +552,7 @@ GameObject:
   - component: {fileID: 915126434738604853}
   - component: {fileID: 6114701483536346349}
   m_Layer: 5
-  m_Name: Revert
+  m_Name: m_btnUndo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -811,7 +811,7 @@ GameObject:
   - component: {fileID: 8759203031766368263}
   - component: {fileID: 8632929642389599985}
   m_Layer: 5
-  m_Name: rewardNumber
+  m_Name: m_textCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1027,7 +1027,7 @@ GameObject:
   - component: {fileID: 6193416491412018135}
   - component: {fileID: 6345773207061302161}
   m_Layer: 5
-  m_Name: rewardNumber
+  m_Name: m_textCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1142,7 +1142,7 @@ GameObject:
   - component: {fileID: 6568073749538751381}
   - component: {fileID: 3616117490754687938}
   m_Layer: 5
-  m_Name: rewardType
+  m_Name: m_imgIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1290,7 +1290,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7050854867217981360}
   m_Layer: 5
-  m_Name: Design
+  m_Name: m_rectDesign
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1334,7 +1334,7 @@ GameObject:
   - component: {fileID: 2875651964258901992}
   - component: {fileID: 6306600710011365755}
   m_Layer: 5
-  m_Name: BoardGrid
+  m_Name: m_gridBoard
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1397,7 +1397,7 @@ GameObject:
   - component: {fileID: 6032927820482431971}
   - component: {fileID: 5549754683745453253}
   m_Layer: 5
-  m_Name: Delete
+  m_Name: m_btnDelete
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1534,7 +1534,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8102644839583826599}
   m_Layer: 5
-  m_Name: Top
+  m_Name: m_rectBoardTopMark
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1691,7 +1691,7 @@ GameObject:
   - component: {fileID: 29810278303364803}
   - component: {fileID: 5792367057713603135}
   m_Layer: 5
-  m_Name: requirementbg
+  m_Name: m_imgBackground
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1880,7 +1880,7 @@ GameObject:
   - component: {fileID: 3263044157376625694}
   - component: {fileID: 8597588170250066126}
   m_Layer: 5
-  m_Name: requirementItem
+  m_Name: m_imgIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1997,8 +1997,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 6629922726324343247}
+  - component: {fileID: 2268294244390719438}
   m_Layer: 5
-  m_Name: TaskItem
+  m_Name: m_itemOrderBarCell
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2027,6 +2028,40 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 350, y: 650}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &2268294244390719438
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2251240070964621473}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 7271772626112001942}
+  - {fileID: 6879431129478677864}
+  - {fileID: 282460907758005420}
+  - {fileID: 6540658730051382239}
+  - {fileID: 6330848943981170582}
+  - {fileID: 4279896397530564082}
+  - {fileID: 3432515791182079199}
+  - {fileID: 3945062176012422024}
+  - {fileID: 9185588899367346401}
+  - {fileID: 3325794331419113211}
+  - {fileID: 5013668453912560258}
+  - {fileID: 984761730766686789}
+  - {fileID: 2583822026522616459}
+  - {fileID: 552088428563558980}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeOrderBarCell
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget
 --- !u!1 &2336090081640759149
 GameObject:
   m_ObjectHideFlags: 0
@@ -2037,7 +2072,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3732914613233727914}
   m_Layer: 5
-  m_Name: TempEffect
+  m_Name: m_tfChoose
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2073,7 +2108,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6433140839513358175}
   m_Layer: 5
-  m_Name: OrderPart
+  m_Name: m_rectOrders
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2177,7 +2212,7 @@ GameObject:
   - component: {fileID: 3988648368492033496}
   - component: {fileID: 2741746506222875351}
   m_Layer: 5
-  m_Name: EnergyImg
+  m_Name: m_tfEnergyImg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2597,6 +2632,7 @@ GameObject:
   - component: {fileID: 1087451512000799772}
   - component: {fileID: 7981047401445075582}
   - component: {fileID: 3902484750955188201}
+  - component: {fileID: 1551977950421736336}
   m_Layer: 5
   m_Name: MergeBoardUI
   m_TagString: Untagged
@@ -2664,6 +2700,64 @@ MonoBehaviour:
   m_BlockingMask:
     serializedVersion: 2
     m_Bits: 4294967295
+--- !u!114 &1551977950421736336
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2744487400432708028}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 7050854867217981360}
+  - {fileID: 1390690362133523573}
+  - {fileID: 1799225394169105393}
+  - {fileID: 8102644839583826599}
+  - {fileID: 7029204698770895691}
+  - {fileID: 66457785511742828}
+  - {fileID: 5454794331078072503}
+  - {fileID: 5931893843375786280}
+  - {fileID: 6615904614771499552}
+  - {fileID: 8708791292152704420}
+  - {fileID: 7922634262705386064}
+  - {fileID: 4926109182120513030}
+  - {fileID: 6114701483536346349}
+  - {fileID: 6156618886823922426}
+  - {fileID: 5549754683745453253}
+  - {fileID: 294243606759363746}
+  - {fileID: 8920402257554802512}
+  - {fileID: 5530491824491531228}
+  - {fileID: 5200513340177029031}
+  - {fileID: 3864061473143408320}
+  - {fileID: 6433140839513358175}
+  - {fileID: 6629922726324343247}
+  - {fileID: 8988069589771628777}
+  - {fileID: 1067538957450354086}
+  - {fileID: 2434385169722622171}
+  - {fileID: 6306600710011365755}
+  - {fileID: 3732914613233727914}
+  - {fileID: 9218624314186150854}
+  - {fileID: 6737508743831769790}
+  - {fileID: 1990942804444096605}
+  - {fileID: 6210751414786879427}
+  - {fileID: 8595097982412620977}
+  - {fileID: 7854684253342918867}
+  - {fileID: 264185385642388752}
+  - {fileID: 6457821802175590947}
+  - {fileID: 8367567581184574888}
+  - {fileID: 375169374432795085}
+  - {fileID: 8121471802287782199}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeBoardUI
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWindow
 --- !u!1 &2800142183768052585
 GameObject:
   m_ObjectHideFlags: 0
@@ -2913,7 +3007,7 @@ GameObject:
   - component: {fileID: 6615904614771499552}
   - component: {fileID: 2488446891210313605}
   m_Layer: 5
-  m_Name: TitleTxt
+  m_Name: m_textInfoTitle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3404,7 +3498,7 @@ GameObject:
   - component: {fileID: 3325794331419113211}
   - component: {fileID: 2969575557230366345}
   m_Layer: 5
-  m_Name: GameText
+  m_Name: m_textDepotCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3846,7 +3940,7 @@ GameObject:
   - component: {fileID: 5003890487923056035}
   - component: {fileID: 294243606759363746}
   m_Layer: 5
-  m_Name: CDSkip
+  m_Name: m_btnSkipCharge
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3984,7 +4078,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7029204698770895691}
   m_Layer: 5
-  m_Name: Bottom
+  m_Name: m_rectBoardBottomMark
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4019,7 +4113,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6737508743831769790}
   m_Layer: 5
-  m_Name: tempFly
+  m_Name: m_tfFly
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4132,7 +4226,7 @@ GameObject:
   - component: {fileID: 7519661879236916383}
   - component: {fileID: 5454794331078072503}
   m_Layer: 5
-  m_Name: CloseMergeBoard
+  m_Name: m_btnCloseBoard
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4248,8 +4342,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 6330848943981170582}
+  - component: {fileID: 9064399330267012538}
   m_Layer: 5
-  m_Name: reward
+  m_Name: m_itemReward0
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4276,6 +4371,28 @@ RectTransform:
   m_AnchoredPosition: {x: 270.35, y: -50}
   m_SizeDelta: {x: 179.3, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &9064399330267012538
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4241975042492382526}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 6519925280871965407}
+  - {fileID: 6345773207061302161}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeOrderReward
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget
 --- !u!1 &4255856005139754288
 GameObject:
   m_ObjectHideFlags: 0
@@ -4289,7 +4406,7 @@ GameObject:
   - component: {fileID: 7854684253342918867}
   - component: {fileID: 7210132016677035493}
   m_Layer: 5
-  m_Name: LeftTimeTxt
+  m_Name: m_textStaminaCountdown
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4383,7 +4500,7 @@ GameObject:
   - component: {fileID: 5224353309888685596}
   - component: {fileID: 864214443323711868}
   m_Layer: 5
-  m_Name: DiamondImg
+  m_Name: m_tfDiamondImg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4460,7 +4577,7 @@ GameObject:
   - component: {fileID: 6320060596990374596}
   - component: {fileID: 6156618886823922426}
   m_Layer: 5
-  m_Name: Sell
+  m_Name: m_btnSell
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4600,7 +4717,7 @@ GameObject:
   - component: {fileID: 3888484422934701225}
   - component: {fileID: 5200513340177029031}
   m_Layer: 5
-  m_Name: SaveGMBoard
+  m_Name: m_btnSave
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4717,8 +4834,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 6879431129478677864}
+  - component: {fileID: 2416629076289946477}
   m_Layer: 5
-  m_Name: RequirementItem
+  m_Name: m_itemRequirement0
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4744,6 +4862,29 @@ RectTransform:
   m_AnchoredPosition: {x: 87.5, y: -80}
   m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &2416629076289946477
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4448959573775630284}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 4876523495359851017}
+  - {fileID: 6937794875891316137}
+  - {fileID: 8849293853068208480}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeOrderRequirement
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget
 --- !u!1 &4502309368228357248
 GameObject:
   m_ObjectHideFlags: 0
@@ -4794,7 +4935,7 @@ GameObject:
   - component: {fileID: 8856559162346861825}
   - component: {fileID: 3864061473143408320}
   m_Layer: 5
-  m_Name: ClearGMBoard
+  m_Name: m_btnClear
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5027,7 +5168,7 @@ GameObject:
   - component: {fileID: 1990942804444096605}
   - component: {fileID: 4335126934818115144}
   m_Layer: 5
-  m_Name: DayText
+  m_Name: m_textDay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5161,7 +5302,7 @@ GameObject:
   - component: {fileID: 642850686562730044}
   - component: {fileID: 7758954055172981228}
   m_Layer: 5
-  m_Name: Rewards
+  m_Name: m_btnDepot
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5390,7 +5531,7 @@ GameObject:
   m_Component:
   - component: {fileID: 552088428563558980}
   m_Layer: 5
-  m_Name: alldone_Group_1
+  m_Name: m_tfClaimBubble
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5580,7 +5721,7 @@ GameObject:
   - component: {fileID: 6937794875891316137}
   - component: {fileID: 5570251193561786460}
   m_Layer: 5
-  m_Name: requirementItem
+  m_Name: m_imgIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5701,7 +5842,7 @@ GameObject:
   - component: {fileID: 3271962767151018581}
   - component: {fileID: 4010875068903691377}
   m_Layer: 5
-  m_Name: RequirementCount
+  m_Name: m_textCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6007,8 +6148,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 4279896397530564082}
+  - component: {fileID: 8559848133873294757}
   m_Layer: 5
-  m_Name: reward
+  m_Name: m_itemReward1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6035,6 +6177,28 @@ RectTransform:
   m_AnchoredPosition: {x: 91.049995, y: -50}
   m_SizeDelta: {x: 179.3, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &8559848133873294757
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5141433168230754259}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 3616117490754687938}
+  - {fileID: 8632929642389599985}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeOrderReward
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget
 --- !u!1 &5218438441383803097
 GameObject:
   m_ObjectHideFlags: 0
@@ -6201,7 +6365,7 @@ GameObject:
   - component: {fileID: 5192736049421260893}
   - component: {fileID: 9111307584571869834}
   m_Layer: 5
-  m_Name: EnergyGrowthBG
+  m_Name: m_goStaminaCountdown
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6373,7 +6537,7 @@ GameObject:
   - component: {fileID: 6210751414786879427}
   - component: {fileID: 8580551937870323744}
   m_Layer: 5
-  m_Name: EnergyValue
+  m_Name: m_textStamina
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6548,7 +6712,7 @@ GameObject:
   - component: {fileID: 111083332979301907}
   - component: {fileID: 3313216909197902429}
   m_Layer: 5
-  m_Name: ScrollView
+  m_Name: m_rectOrderScroll
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6773,7 +6937,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7271772626112001942}
   m_Layer: 5
-  m_Name: OrdeItem
+  m_Name: m_rectCard
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -7028,7 +7192,7 @@ GameObject:
   - component: {fileID: 375169374432795085}
   - component: {fileID: 7044780613412944833}
   m_Layer: 5
-  m_Name: DiamondValue
+  m_Name: m_textDiamond
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -7242,7 +7406,7 @@ GameObject:
   - component: {fileID: 9082028593779362148}
   - component: {fileID: 2642726887571186338}
   m_Layer: 5
-  m_Name: CoinImg
+  m_Name: m_tfCoinImg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -7318,7 +7482,7 @@ GameObject:
   - component: {fileID: 9063284174234807391}
   - component: {fileID: 66457785511742828}
   m_Layer: 5
-  m_Name: BtnBag
+  m_Name: m_btnBag
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -7608,7 +7772,7 @@ GameObject:
   - component: {fileID: 2815128215735990716}
   - component: {fileID: 3004202049287309148}
   m_Layer: 5
-  m_Name: GameImage
+  m_Name: m_rectWindowFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -7948,7 +8112,7 @@ GameObject:
   - component: {fileID: 8708791292152704420}
   - component: {fileID: 5054143537068428480}
   m_Layer: 5
-  m_Name: MergeFeedback
+  m_Name: m_textFeedback
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8124,7 +8288,7 @@ GameObject:
   - component: {fileID: 6457821802175590947}
   - component: {fileID: 3070229215720216770}
   m_Layer: 5
-  m_Name: CoinValue
+  m_Name: m_textGold
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8216,7 +8380,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3432515791182079199}
   m_Layer: 5
-  m_Name: RewardDepot
+  m_Name: m_goDepot
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8254,7 +8418,7 @@ GameObject:
   - component: {fileID: 7061829664677324775}
   - component: {fileID: 3823099321786905591}
   m_Layer: 5
-  m_Name: ChooseKuang
+  m_Name: m_tfChooseFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8451,7 +8615,7 @@ GameObject:
   - component: {fileID: 6841256517131281080}
   - component: {fileID: 5530491824491531228}
   m_Layer: 5
-  m_Name: RetryMergeSync
+  m_Name: m_btnRetry
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8685,7 +8849,7 @@ GameObject:
   - component: {fileID: 8849293853068208480}
   - component: {fileID: 171730817998516884}
   m_Layer: 5
-  m_Name: RequirementCount
+  m_Name: m_textCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8999,8 +9163,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 282460907758005420}
+  - component: {fileID: 6125099016182536651}
   m_Layer: 5
-  m_Name: RequirementItem
+  m_Name: m_itemRequirement1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9026,6 +9191,29 @@ RectTransform:
   m_AnchoredPosition: {x: 232.5, y: -80}
   m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &6125099016182536651
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7732950155165425651}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 5792367057713603135}
+  - {fileID: 3263044157376625694}
+  - {fileID: 3271962767151018581}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: MergeOrderRequirement
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIWidget
 --- !u!1 &7862492325690006206
 GameObject:
   m_ObjectHideFlags: 0
@@ -9111,7 +9299,7 @@ GameObject:
   - component: {fileID: 7887264662786703238}
   - component: {fileID: 2583822026522616459}
   m_Layer: 5
-  m_Name: Img_daygift_button
+  m_Name: m_btnClaim
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9267,7 +9455,7 @@ GameObject:
   - component: {fileID: 3092015535694228576}
   - component: {fileID: 8920402257554802512}
   m_Layer: 5
-  m_Name: PopByDiamond
+  m_Name: m_btnReleaseBubble
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9407,7 +9595,7 @@ GameObject:
   - component: {fileID: 7561013693243262780}
   - component: {fileID: 9185588899367346401}
   m_Layer: 5
-  m_Name: Reward
+  m_Name: m_imgDepotTop
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9483,7 +9671,7 @@ GameObject:
   - component: {fileID: 5941045014452732520}
   - component: {fileID: 6427273061168677799}
   m_Layer: 5
-  m_Name: CountdownTimeTxt
+  m_Name: m_goDepotCountdown
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9575,7 +9763,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2434385169722622171}
   m_Layer: 5
-  m_Name: BoardPart
+  m_Name: m_rectBoard
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9833,7 +10021,7 @@ GameObject:
   - component: {fileID: 8886076283142188864}
   - component: {fileID: 8773196428664031330}
   m_Layer: 5
-  m_Name: Top
+  m_Name: m_rectScenery
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9911,7 +10099,7 @@ GameObject:
   - component: {fileID: 6726223433574711189}
   - component: {fileID: 4926109182120513030}
   m_Layer: 5
-  m_Name: PopBubble
+  m_Name: m_btnPopBubble
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -10049,7 +10237,7 @@ GameObject:
   - component: {fileID: 7922634262705386064}
   - component: {fileID: 4936102095378691389}
   m_Layer: 5
-  m_Name: BtnParent
+  m_Name: m_goActions
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -10195,7 +10383,7 @@ GameObject:
   - component: {fileID: 4180166552636115383}
   - component: {fileID: 6519925280871965407}
   m_Layer: 5
-  m_Name: rewardType
+  m_Name: m_imgIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -10270,7 +10458,7 @@ GameObject:
   - component: {fileID: 4133000318845404381}
   - component: {fileID: 3844369881615227203}
   m_Layer: 5
-  m_Name: InfoTitle
+  m_Name: m_goInfoTitle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

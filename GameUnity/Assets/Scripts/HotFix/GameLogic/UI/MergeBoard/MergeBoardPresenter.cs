@@ -13,7 +13,8 @@ namespace GameLogic
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
     /// 飞行、合成飞行与弹跳、遮罩收起、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成位置；等待补间；
     /// 飞行图标取自窗口给出的图标缓存（与格子棋子图标共用）。
-    /// 飞行层、顶栏资源落点和背包按钮由窗口给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
+    /// 飞行层 <c>m_tfFly</c>、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、<c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c>
+    /// 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// </summary>
     internal sealed class MergeBoardPresenter
     {

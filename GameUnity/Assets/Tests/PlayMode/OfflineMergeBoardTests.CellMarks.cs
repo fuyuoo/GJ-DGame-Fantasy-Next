@@ -111,7 +111,7 @@ public sealed partial class OfflineMergeBoardTests
                 .ToArray();
             yield return WaitFor(() => filled.Any(LandingRingActive), "自动补位的产物落地播光环");
             Assert.That(EmitterStars(auto) && !EmitterStamina(auto), Is.True, "补位后仍只有星星");
-            yield return Click(Find("CloseMergeBoard"));
+            yield return Click(Find("m_btnCloseBoard"));
 
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
@@ -140,7 +140,7 @@ public sealed partial class OfflineMergeBoardTests
             int dropped = merges[0].Events.Single(item => item.Kind == MergeEventKind.PieceSpawned).Target;
             yield return WaitFor(() => IconName(dropped) == IconName(resourceTop), "合成掉落落地");
             Assert.That(LandingRingActive(dropped), Is.False, "合成掉落落地不播光环");
-            yield return Click(Find("CloseMergeBoard"));
+            yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {

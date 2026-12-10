@@ -7,54 +7,27 @@ using DGame.SharedGameplay;
 using GameProto;
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
     /// <summary>
     /// 棋盘页。布局与素材按来源工程 UI_ItemBoard、UI_TopBar 还原；显示内容全部来自 <see cref="MergeBoardViewLogic"/> 给的参数。
-    /// 窗口只做节点绑定、顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；
-    /// 飞行层和顶栏资源落点由窗口绑定后交给棋盘格与表现播放。
+    /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
+    /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
     /// 订单栏在 <see cref="MergeOrderBar"/>。
     /// </summary>
-    public class MergeBoardUI : UIWindow, IMergeBoardView
+    public partial class MergeBoardUI : IMergeBoardView
     {
-        private const string INFO = "Design/BottomPart/InfoPart/InfoBg/";
-        private const string TOP = "Design/TopBar/";
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
         private const int TEXT_SKIP = 51000006;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
 
-        private GameObject m_goTitle;
-        private Text m_textTitle;
-        private Text m_textFeedback;
-        private Text m_textDay;
-        private Text m_textStamina;
-        private Text m_textGold;
-        private Text m_textDiamond;
-        private Button m_btnClose;
-        private Button m_btnBag;
-        private Button m_btnRetry;
-        private Button m_btnSave;
-        private Button m_btnClear;
-        private GameObject m_goStaminaCountdown;
-        private Text m_textStaminaCountdown;
-        private GameObject m_goActions;
-        private Button m_btnPopBubble;
-        private Button m_btnReleaseBubble;
+        // 价格按钮的文字是 TMP，前缀规则表里的 TMP 类型当前取不到，按类型从按钮下取。
         private TextMeshProUGUI m_tmpReleasePrice;
-        private Button m_btnSkipCharge;
         private TextMeshProUGUI m_tmpSkipPrice;
-        private Button m_btnSell;
-        private Button m_btnDelete;
-        private Button m_btnUndo;
-        private Transform m_tfFly;
-        private Transform m_tfEnergyImg;
-        private Transform m_tfCoinImg;
-        private Transform m_tfDiamondImg;
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
@@ -70,72 +43,24 @@ namespace GameLogic
 
         protected override ModelType GetModelType() => ModelType.NoneType;
 
-        protected override void ScriptGenerator()
-        {
-            m_goTitle = FindChild(INFO + "InfoTitle").gameObject;
-            m_textTitle = FindChildComponent<Text>(INFO + "InfoTitle/TitleTxt");
-            m_textFeedback = FindChildComponent<Text>(INFO + "InfoParent/MergeFeedback");
-            m_textDay = FindChildComponent<Text>(TOP + "BigBg_level_1/DayText");
-            m_textStamina = FindChildComponent<Text>(TOP + "EnergyPart/GameObject/EnergyValue");
-            m_textGold = FindChildComponent<Text>(TOP + "CoinPart/GameImage/CoinValue");
-            m_textDiamond = FindChildComponent<Text>(TOP + "DiamondPart/GameImage/DiamondValue");
-            m_btnClose = FindChildComponent<Button>("Design/BottomPart/MatePart/CloseMergeBoard");
-            m_btnBag = FindChildComponent<Button>("Design/BottomPart/BagPart/BtnBag");
-            m_btnRetry = FindChildComponent<Button>(INFO + "GmButtons/RetryMergeSync");
-            m_btnSave = FindChildComponent<Button>(INFO + "GmButtons/SaveGMBoard");
-            m_btnClear = FindChildComponent<Button>(INFO + "GmButtons/ClearGMBoard");
-            m_btnClose.onClick.AddListener(Close);
-            m_btnBag.onClick.AddListener(() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_viewLogic));
-            m_btnRetry.onClick.AddListener(() => m_viewLogic.Retry());
-            m_goStaminaCountdown = FindChild(TOP + "EnergyPart/GameObject/EnergyGrowthBG").gameObject;
-            m_textStaminaCountdown = FindChildComponent<Text>(TOP + "EnergyPart/GameObject/EnergyGrowthBG/LeftTimeTxt");
-            const string actions = INFO + "InfoParent/BtnParent/";
-            m_goActions = FindChild(INFO + "InfoParent/BtnParent").gameObject;
-            m_btnPopBubble = FindChildComponent<Button>(actions + "PopBubble");
-            m_btnReleaseBubble = FindChildComponent<Button>(actions + "PopByDiamond");
-            m_tmpReleasePrice = FindChildComponent<TextMeshProUGUI>(actions + "PopByDiamond/Txt");
-            m_btnSkipCharge = FindChildComponent<Button>(actions + "CDSkip");
-            m_tmpSkipPrice = FindChildComponent<TextMeshProUGUI>(actions + "CDSkip/Txt");
-            m_btnPopBubble.onClick.AddListener(() => m_viewLogic.PopBubble());
-            m_btnReleaseBubble.onClick.AddListener(() => m_viewLogic.ReleaseBubble());
-            m_btnSkipCharge.onClick.AddListener(() => m_viewLogic.SkipCharge());
-            m_btnSell = FindChildComponent<Button>(actions + "Sell");
-            m_btnDelete = FindChildComponent<Button>(actions + "Delete");
-            m_btnUndo = FindChildComponent<Button>(actions + "Revert");
-            m_btnSell.onClick.AddListener(() => m_viewLogic.Sell());
-            m_btnDelete.onClick.AddListener(() => m_viewLogic.Delete());
-            m_btnUndo.onClick.AddListener(() => m_viewLogic.Undo());
-            m_tfFly = FindChild("Design/tempFly");
-            m_tfEnergyImg = FindChild(TOP + "EnergyPart/EnergyImg");
-            m_tfCoinImg = FindChild(TOP + "CoinPart/CoinImg");
-            m_tfDiamondImg = FindChild(TOP + "DiamondPart/DiamondImg");
-        }
-
         protected override void OnCreate()
         {
-            MergeDesign.Fit(rectTransform);
-            MergeBoardLayout.Fit(rectTransform);
+            m_tmpReleasePrice = m_btnReleaseBubble.GetComponentInChildren<TextMeshProUGUI>(true);
+            m_tmpSkipPrice = m_btnSkipCharge.GetComponentInChildren<TextMeshProUGUI>(true);
+            MergeDesign.Fit(rectTransform, m_rectDesign);
             var session = (IMergeBoardSession)UserData;
-            if (session is OfflineMergeBoardSession offline)
-            {
-                m_btnSave.gameObject.SetActive(true);
-                m_btnClear.gameObject.SetActive(true);
-                m_btnSave.onClick.AddListener(offline.Save);
-                m_btnClear.onClick.AddListener(() =>
-                {
-                    if (m_confirmClear)
-                        offline.Clear();
-                    m_confirmClear = !m_confirmClear;
-                    m_btnClear.GetComponentInChildren<UITextIDBinder>().TextID =
-                        m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR;
-                });
-            }
+            bool offline = session is OfflineMergeBoardSession;
+            m_btnSave.gameObject.SetActive(offline);
+            m_btnClear.gameObject.SetActive(offline);
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts());
-            m_orderBar = new MergeOrderBar(FindChild("Design/OrderPart/TaskItem").gameObject,
-                (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"),
+            m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.ClaimDayReward);
-            m_grid = new MergeBoardGrid(this, m_tfFly, m_btnBag.transform, m_viewLogic, m_icons);
+            MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectOrders,
+                m_rectOrderScroll, m_orderBar.Template.rectTransform, m_orderBar.Template.Card, m_rectScenery,
+                m_rectWindowFrame);
+            m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, m_btnBag.transform,
+                m_viewLogic, m_icons);
             m_presenter = new MergeBoardPresenter(gameObject, m_tfFly, new Dictionary<RewardType, Transform>
             {
                 [RewardType.Stamina] = m_tfEnergyImg,
@@ -143,6 +68,43 @@ namespace GameLogic
                 [RewardType.Diamond] = m_tfDiamondImg
             }, m_grid, m_orderBar, m_btnBag.transform, session, m_icons);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
+        }
+
+        private partial void OnClickCloseBoardBtn() => Close();
+
+        private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_viewLogic);
+
+        private partial void OnClickRetryBtn() => m_viewLogic.Retry();
+
+        private partial void OnClickPopBubbleBtn() => m_viewLogic.PopBubble();
+
+        private partial void OnClickReleaseBubbleBtn() => m_viewLogic.ReleaseBubble();
+
+        private partial void OnClickSkipChargeBtn() => m_viewLogic.SkipCharge();
+
+        private partial void OnClickSellBtn() => m_viewLogic.Sell();
+
+        private partial void OnClickDeleteBtn() => m_viewLogic.Delete();
+
+        private partial void OnClickUndoBtn() => m_viewLogic.Undo();
+
+        // 保存、清空只在离线棋盘显示。
+        private partial void OnClickSaveBtn()
+        {
+            if (m_viewLogic.Session is OfflineMergeBoardSession offline)
+                offline.Save();
+        }
+
+        // 清空要连点两次：第一次把按钮文字换成确认。
+        private partial void OnClickClearBtn()
+        {
+            if (m_viewLogic.Session is not OfflineMergeBoardSession offline)
+                return;
+
+            if (m_confirmClear)
+                offline.Clear();
+            m_confirmClear = !m_confirmClear;
+            m_btnClear.GetComponentInChildren<UITextIDBinder>().TextID = m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR;
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
@@ -207,8 +169,8 @@ namespace GameLogic
             m_orderBar.Render(data);
 
             // 来源信息栏在没有选中时是空的。
-            m_goTitle.SetActive(!string.IsNullOrEmpty(data.Title));
-            m_textTitle.text = data.Title;
+            m_goInfoTitle.SetActive(!string.IsNullOrEmpty(data.Title));
+            m_textInfoTitle.text = data.Title;
             m_textFeedback.text = data.Description;
             m_btnRetry.gameObject.SetActive(data.CanRetry);
         }
@@ -272,10 +234,9 @@ namespace GameLogic
     internal static class MergeDesign
     {
         /// <summary>来源界面运行时根节点宽 1080，Design 节点按此宽度整体缩放到本工程画布，这里补齐高度。</summary>
-        public static void Fit(RectTransform window)
-        {
-            var design = (RectTransform)window.Find("Design");
+        /// <param name="window">窗口根节点。</param>
+        /// <param name="design">窗口的 Design 节点（棋盘页为生成字段 <c>m_rectDesign</c>）。</param>
+        public static void Fit(RectTransform window, RectTransform design) =>
             design.sizeDelta = new Vector2(design.sizeDelta.x, window.rect.height / design.localScale.y);
-        }
     }
 }

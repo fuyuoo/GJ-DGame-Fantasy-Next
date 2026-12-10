@@ -49,7 +49,7 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
-            MergeDesign.Fit(rectTransform);
+            MergeDesign.Fit(rectTransform, (RectTransform)rectTransform.Find("Design")); // #130 改为生成字段
             m_viewLogic = (MergeBoardViewLogic)UserData;
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
             // 来源把未解锁格全部列出。

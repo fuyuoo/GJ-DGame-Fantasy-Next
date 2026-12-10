@@ -6,18 +6,17 @@ using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的订单栏，按来源工程 UI_ItemBoard 的 OrderPart 还原：横向列表，从左到右是临时奖励仓入口、领取日奖励入口和订单卡。
-    /// 每个单元都从同一个 TaskItem 模板实例化，只打开其中一个子节点。显示内容全部来自 <see cref="MergeBoardViewData"/>。
+    /// 每个单元都是从窗口的模板 <c>m_itemOrderBarCell</c> 克隆的 <see cref="MergeOrderBarCell"/>，只打开其中一种子块。
+    /// 显示内容全部来自 <see cref="MergeBoardViewData"/>。
     /// </summary>
     internal sealed class MergeOrderBar
     {
         private const string ORDER_NEEDED = "p_s_decorate_order2";
-        private const string DEPOT = "RewardDepot/Rewards/Kuang/";
         // 这两张底板也垫在棋盘格上：被订单需要、所在订单已经凑齐。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
@@ -39,29 +38,26 @@ namespace GameLogic
 
         private sealed class Card
         {
+            public MergeOrderBarCell Widget;
             public RectTransform Cell;
             public RectTransform Body;
-            public GameObject Deliver;
             /// <summary>卡片上次排到的位置，见 <see cref="Place"/>。</summary>
             public float X = float.NaN;
             /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度和可交付。</summary>
             public MergeOrderViewData Shown;
-            public readonly List<(GameObject Root, Image Background, Image Icon, Text Count)> Requirements = new();
-            public readonly List<(GameObject Root, Image Icon, Text Count)> Rewards = new();
         }
 
-        private readonly GameObject m_template;
+        private readonly UIBase m_owner;
+        private readonly MergeOrderBarCell m_template;
         private readonly RectTransform m_content;
-        private readonly RectTransform m_depot;
-        private readonly Image m_imgDepotTop;
-        private readonly Text m_textDepotCount;
+        private readonly MergeOrderBarCell m_depot;
         private readonly CancellationToken m_destroyToken;
         private readonly Action<int> m_deliver;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
-        private readonly RectTransform m_claim;
-        private readonly RectTransform m_claimButton;
-        private readonly RectTransform m_claimBubble;
+        private readonly MergeOrderBarCell m_claim;
+        private readonly Transform m_claimButton;
+        private readonly Transform m_claimBubble;
         private int m_day;
         // 临时奖励仓入口上次显示的棋子，变了才换图。
         private int m_depotTopPiece;
@@ -70,14 +66,18 @@ namespace GameLogic
         private float m_claimX = float.NaN;
         private bool m_rendered;
 
+        /// <param name="owner">棋盘页窗口：订单栏单元 Widget 挂在它下面。</param>
+        /// <param name="template">订单栏单元模板（窗口的 <c>m_itemOrderBarCell</c>），留在原处供布局量取。</param>
+        /// <param name="content">滚动列表的内容节点，单元克隆到它下面。</param>
         /// <param name="destroyToken">棋盘页的销毁令牌：图标异步加载，窗口销毁后不再设置。</param>
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
         /// <param name="deliver">点订单卡上的交付按钮，参数是订单在当天序列里的位置。</param>
         /// <param name="claim">点领取日奖励入口。</param>
-        public MergeOrderBar(GameObject template, RectTransform content, CancellationToken destroyToken, Action claimReward,
-            Action<int> deliver, Action claim)
+        public MergeOrderBar(UIBase owner, GameObject template, RectTransform content, CancellationToken destroyToken,
+            Action claimReward, Action<int> deliver, Action claim)
         {
-            m_template = template;
+            m_owner = owner;
+            m_template = owner.CreateWidget<MergeOrderBarCell>(template);
             m_content = content;
             m_destroyToken = destroyToken;
             m_deliver = deliver;
@@ -85,22 +85,22 @@ namespace GameLogic
             m_content.anchorMin = m_content.anchorMax = m_content.pivot = Vector2.zero;
             m_content.anchoredPosition = Vector2.zero;
             m_content.sizeDelta = new Vector2(0f, HEIGHT);
-            m_depot = CreateCell("MergeRewardDepot", DEPOT_WIDTH, "RewardDepot");
-            m_depot.anchoredPosition = new Vector2(LEFT, 0f);
-            m_depot.Find(DEPOT + "CountdownTimeTxt").gameObject.SetActive(false);
-            m_imgDepotTop = m_depot.Find(DEPOT + "Reward").GetComponent<Image>();
-            m_textDepotCount = m_depot.Find(DEPOT + "RedDot/GameText").GetComponent<Text>();
-            m_depot.Find("RewardDepot/Rewards").GetComponent<Button>().onClick.AddListener(() => claimReward());
+            m_depot = CreateCell("MergeRewardDepot", DEPOT_WIDTH);
+            m_depot.rectTransform.anchoredPosition = new Vector2(LEFT, 0f);
+            m_depot.OpenDepot(claimReward);
             m_depot.gameObject.SetActive(false);
-            m_claim = CreateCell("MergeDayRewardEntry", CLAIM_WIDTH, "TodayReward");
-            m_claimButton = (RectTransform)m_claim.Find("TodayReward/Img_daygift_button");
-            m_claimBubble = (RectTransform)m_claim.Find("TodayReward/alldone_Group_1");
-            m_claimButton.GetComponent<Button>().onClick.AddListener(() => claim());
+            m_claim = CreateCell("MergeDayRewardEntry", CLAIM_WIDTH);
+            m_claim.OpenClaim(claim);
+            m_claimButton = m_claim.ClaimButton;
+            m_claimBubble = m_claim.ClaimBubble;
             m_claim.gameObject.SetActive(false);
         }
 
+        /// <summary>订单栏单元模板：布局适配从它量取订单卡的尺寸与位置。</summary>
+        public MergeOrderBarCell Template => m_template;
+
         /// <summary>临时奖励仓入口的位置：入仓的奖励棋子飞向它，领取的棋子从它飞出。</summary>
-        public Transform Depot => m_depot;
+        public Transform Depot => m_depot.transform;
 
         /// <summary>订单卡的位置：交付的棋子飞向它，订单奖励从它飞出。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
@@ -121,13 +121,13 @@ namespace GameLogic
             m_rendered = false;
         }
 
-        private RectTransform CreateCell(string name, float width, string child)
+        private MergeOrderBarCell CreateCell(string name, float width)
         {
-            var cell = (RectTransform)UnityEngine.Object.Instantiate(m_template, m_content).transform;
-            cell.name = name;
-            cell.anchorMin = cell.anchorMax = cell.pivot = Vector2.zero;
-            cell.sizeDelta = new Vector2(width, HEIGHT);
-            cell.Find(child).gameObject.SetActive(true);
+            var cell = m_owner.CreateWidgetByPrefab<MergeOrderBarCell>(m_template.gameObject, m_content);
+            cell.gameObject.name = name;
+            var rect = cell.rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
+            rect.sizeDelta = new Vector2(width, HEIGHT);
             return cell;
         }
 
@@ -140,9 +140,9 @@ namespace GameLogic
                 if (data.DepotTopPiece != m_depotTopPiece)
                 {
                     m_depotTopPiece = data.DepotTopPiece;
-                    m_imgDepotTop.SetSprite(MergeIcons.Piece(data.DepotTopPiece), cancellationToken: m_destroyToken);
+                    m_depot.DepotTop.SetSprite(MergeIcons.Piece(data.DepotTopPiece), cancellationToken: m_destroyToken);
                 }
-                m_textDepotCount.text = data.DepotCount.ToString();
+                m_depot.DepotCount.text = data.DepotCount.ToString();
             }
             // 还没有棋盘状态时不排订单。
             if (data.Cells.Length == 0)
@@ -152,7 +152,7 @@ namespace GameLogic
             if (data.Day != m_day)
             {
                 foreach (var card in m_cards.Values)
-                    UnityEngine.Object.Destroy(card.Cell.gameObject);
+                    card.Widget.Destroy();
                 m_cards.Clear();
                 m_day = data.Day;
             }
@@ -161,14 +161,14 @@ namespace GameLogic
             float x = LEFT;
             if (depotVisible)
             {
-                Place(m_depot, ref m_depotX, x, false);
+                Place(m_depot.rectTransform, ref m_depotX, x, false);
                 x += DEPOT_WIDTH + GAP;
             }
 
             ShowClaim(data.CanClaimDay);
             if (data.CanClaimDay)
             {
-                Place(m_claim, ref m_claimX, x, false);
+                Place(m_claim.rectTransform, ref m_claimX, x, false);
                 x += CLAIM_WIDTH + GAP;
             }
 
@@ -180,7 +180,7 @@ namespace GameLogic
                 bool created = !m_cards.TryGetValue(order.OrderId, out var card);
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order);
-                scrollToFront |= order.Deliverable && !card.Deliver.activeSelf && m_rendered;
+                scrollToFront |= order.Deliverable && !card.Widget.Deliver.activeSelf && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Owned.SequenceEqual(order.Owned))
                     Show(card, order);
@@ -205,7 +205,7 @@ namespace GameLogic
             {
                 DOTween.Kill(m_cards[orderId].Body);
                 DOTween.Kill(m_cards[orderId].Cell);
-                UnityEngine.Object.Destroy(m_cards[orderId].Cell.gameObject);
+                m_cards[orderId].Widget.Destroy();
                 m_cards.Remove(orderId);
             }
 
@@ -258,57 +258,38 @@ namespace GameLogic
 
         private Card CreateCard(MergeOrderViewData order)
         {
-            var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH, "OrdeItem");
-            var body = (RectTransform)cell.Find("OrdeItem");
-            var card = new Card { Cell = cell, Body = body, Deliver = body.Find("GameButton").gameObject };
+            var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH);
             int index = order.Index;
-            card.Deliver.GetComponent<Button>().onClick.AddListener(() => m_deliver(index));
-            foreach (Transform item in body.Find("Requirements"))
-            {
-                var background = item.Find("requirementbg");
-                card.Requirements.Add((item.gameObject, background.GetComponent<Image>(),
-                    background.Find("requirementItem").GetComponent<Image>(),
-                    background.Find("RequirementCount").GetComponent<Text>()));
-            }
-            foreach (Transform reward in body.Find("Rewards"))
-                card.Rewards.Add((reward.gameObject, reward.Find("rewardType").GetComponent<Image>(),
-                    reward.Find("rewardNumber").GetComponent<Text>()));
-            return card;
+            cell.OpenCard(() => m_deliver(index));
+            return new Card { Widget = cell, Cell = cell.rectTransform, Body = cell.Card };
         }
 
         private void Show(Card card, MergeOrderViewData order)
         {
             card.Shown = order;
-            card.Deliver.SetActive(order.Deliverable);
-            for (int i = 0; i < card.Requirements.Count; i++)
+            card.Widget.Deliver.SetActive(order.Deliverable);
+            var requirements = card.Widget.Requirements;
+            for (int i = 0; i < requirements.Count; i++)
             {
-                var slot = card.Requirements[i];
                 bool used = i < order.Requirements.Count;
-                slot.Root.SetActive(used);
+                requirements[i].Show(used);
                 if (!used)
                     continue;
 
                 var need = order.Requirements[i];
                 // 来源 OrderRequirementBackground：整单凑齐是绿色，只有这一项够了是部分满足，否则是蓝色。
-                slot.Background.SetSprite(order.Ready ? ORDER_READY
+                requirements[i].Set(order.Ready ? ORDER_READY
                     : order.Owned[i] >= need.Count ? ORDER_PARTIAL
-                    : ORDER_NEEDED, cancellationToken: m_destroyToken);
-                slot.Icon.SetSprite(MergeIcons.Piece(need.PieceId), cancellationToken: m_destroyToken);
-                // 只要一个的需求不写数量。
-                slot.Count.gameObject.SetActive(need.Count > 1);
-                slot.Count.text = $"{(order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count))}/{need.Count}";
+                    : ORDER_NEEDED, MergeIcons.Piece(need.PieceId),
+                    order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count), need.Count, m_destroyToken);
             }
-            for (int i = 0; i < card.Rewards.Count; i++)
+            var rewards = card.Widget.Rewards;
+            for (int i = 0; i < rewards.Count; i++)
             {
-                var slot = card.Rewards[i];
                 bool used = i < order.Rewards.Count;
-                slot.Root.SetActive(used);
-                if (!used)
-                    continue;
-
-                var reward = order.Rewards[i];
-                slot.Icon.SetSprite(MergeIcons.Of(reward), cancellationToken: m_destroyToken);
-                slot.Count.text = $"+{reward.Count}";
+                rewards[i].Show(used);
+                if (used)
+                    rewards[i].Set(MergeIcons.Of(order.Rewards[i]), order.Rewards[i].Count, m_destroyToken);
             }
         }
 

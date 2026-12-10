@@ -11,7 +11,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的棋盘格：按棋盘宽高创建格子 Widget、按格显示、选中框移动与呼吸、拖拽与点按（结果转给界面逻辑）。
-    /// 拥有的节点：<c>Design/BoardPart/BoardGrid</c> 及其格子、<c>Design/BoardPart/TempEffect</c> 与 <c>ChooseKuang</c>；
+    /// 拥有的节点由窗口的生成字段传入：<c>m_gridBoard</c> 及其格子、选中框 <c>m_tfChoose</c> 与 <c>m_tfChooseFrame</c>；
     /// 拖动中的棋子临时挂到窗口给出的飞行层。
     /// </summary>
     internal sealed class MergeBoardGrid : IDisposable
@@ -40,17 +40,20 @@ namespace GameLogic
         private bool m_canInteract;
 
         /// <param name="owner">棋盘页窗口：格子 Widget 挂在它下面。</param>
+        /// <param name="board">棋盘格的布局节点，格子按列数排在它下面。</param>
+        /// <param name="choose">选中框，移到选中的格子上。</param>
+        /// <param name="chooseFrame">选中框里呼吸缩放的框图。</param>
         /// <param name="flyLayer">飞行层，拖动中的棋子画在其他格子上面。</param>
         /// <param name="bag">背包按钮：棋子拖到它上面是入包。</param>
         /// <param name="icons">棋盘页的图标缓存：棋子图标同步取图，落地当帧就有图。</param>
-        public MergeBoardGrid(UIBase owner, Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic,
-            MergeIconCache icons)
+        public MergeBoardGrid(UIBase owner, GridLayoutGroup board, Transform choose, Transform chooseFrame,
+            Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic, MergeIconCache icons)
         {
             m_icons = icons;
             m_owner = owner;
-            m_gridBoard = owner.transform.Find("Design/BoardPart/BoardGrid").GetComponent<GridLayoutGroup>();
-            m_tfChoose = owner.transform.Find("Design/BoardPart/TempEffect");
-            m_tfChooseFrame = m_tfChoose.Find("ChooseKuang");
+            m_gridBoard = board;
+            m_tfChoose = choose;
+            m_tfChooseFrame = chooseFrame;
             m_tfFly = flyLayer;
             m_tfBag = bag;
             m_viewLogic = viewLogic;
