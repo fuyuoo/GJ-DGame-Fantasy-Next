@@ -42,7 +42,9 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 2. **读回** TextureImporter 的实际设置，再按来源工程同一资源的设置（纹理类型、过滤、压缩、最大尺寸、mipmap）用 `set_import_settings` 调整；不照搬其他项目的像素风参数。
 3. 修改图集或导入设置的序列化字段时，只改要改的字段。整体回写不完整的 `textureSettings` 会把其余字段清零。
 4. 触发重新导入后，通过真实 `ResourceModule` 加载一次检查运行时纹理与 Sprite；Inspector 显示的值不证明打包后的结果。
-5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧；本工程用 PlayMode 的 `Capture(name)`。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
+5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
+   - 本工程取图用 PlayMode 测试辅助（`OfflineMergeBoardTests`，存到 `GameUnity/Library/DGame.MergeBoard.Screenshots`，目录存在才存）：`CaptureSettled(name, seconds = 10)` 等在播的非无限循环 DOTween 补间都结束再拍，超时抛 `TimeoutException` 并列出仍在播的目标；`CaptureSequence(prefix, count, interval)` 按真实时间间隔连拍 `<prefix>-01…`。Timeline 画面不用 `CaptureSettled` 等（弹窗循环特效让 Director 约 92 秒才停），用连拍或等到指定 Director 时刻再拍。只等一帧的 `Capture(name)` 留给不对照的附件。Editor 外的覆盖层窗口用 MCP `capture_game_view`，`script_eval` 调 `ScreenCapture` 拍不到覆盖层。
+   - 对照与取证用 `python -X utf8 .agents/scripts/compare_shots.py <子命令>`（`-h` 看参数；裁剪框写 `x,y,w,h`，合成图输出 JPEG）：`collect --run <run-id> --since <HH:MM[:SS]|10m> [--into <子目录>]` 把这之后的截图原样拷进 `.agents/runs/<run-id>/` 并打印路径；`side <图…> --crop … -o x.jpg` 并排；`zoom <图> --crop … [--scale 4] -o x.jpg` 局部放大；`sheet <图…> [--columns 4] -o x.jpg` 连拍拼图；`diff <图A> <图B> [--crop …] [-o x.jpg]` 打印差异像素数与差异包围框。`diff` 只比无损 PNG，裁剪框排除无限循环补间（选中框呼吸等）、粒子和左上角 FPS 计数。
 
 ## 导入参数约定
 

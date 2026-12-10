@@ -1,2 +1,4 @@
 # Workflow checks use Python standard library plus YAML metadata parsing.
 PyYAML>=6.0,<7
+# compare_shots.py（截图对照）。
+Pillow>=10.1

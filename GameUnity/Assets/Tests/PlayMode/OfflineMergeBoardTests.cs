@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using DG.Tweening;
 using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
@@ -217,6 +218,57 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// <see cref="CaptureSettled"/> 等弹出补间播完才取帧，不等无限循环补间；补间一直不结束时超时并报出目标。
+    /// 截图 settled-gm-panel 两次独立运行的像素差由 compare_shots.py diff 核对（裁剪框见 #137）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator CaptureSettledWaitsForAnimations() => Run(CaptureSettledWaitsForAnimationsSteps());
+
+    private static IEnumerator CaptureSettledWaitsForAnimationsSteps()
+    {
+        yield return LoadLogin();
+        var looping = new GameObject("CaptureSettledLoopProbe");
+        var endless = new GameObject("CaptureSettledTimeoutProbe");
+        try
+        {
+            looping.transform.DOScale(2f, 1f).SetLoops(-1, LoopType.Yoyo).SetLink(looping);
+            yield return Click(Find("MergeGmEntry"));
+            yield return WaitFor(() => Exists(nameof(GMPanel)), "打开 GM 面板");
+            Assert.That(PlayingFiniteTweens(), Is.Not.Empty, "GM 面板刚打开时弹出补间在播");
+            yield return CaptureSettled("settled-gm-panel");
+            Assert.That(PlayingFiniteTweens(), Is.Empty, "返回时没有在播的非循环补间");
+            Assert.That(Find(nameof(GMPanel)).transform.localScale, Is.EqualTo(Vector3.one), "弹出补间已播完");
+            Assert.That(DOTween.IsTweening(looping.transform), Is.True, "无限循环补间不等");
+
+            // 超时路径：一个 30 秒的补间等不完，报错列出它的目标。
+            endless.transform.DOMoveX(1f, 30f).SetLink(endless);
+            var settle = CaptureSettled("never-settled", 0.2f);
+            TimeoutException timeout = null;
+            while (true)
+            {
+                try
+                {
+                    if (!settle.MoveNext())
+                        break;
+                }
+                catch (TimeoutException exception)
+                {
+                    timeout = exception;
+                    break;
+                }
+                yield return settle.Current;
+            }
+            Assert.That(timeout?.Message, Does.Contain(endless.name), "超时报出仍在播的补间目标");
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(looping);
+            UnityEngine.Object.Destroy(endless);
+            GameModule.UIModule.CloseWindow<GMPanel>();
+        }
+    }
+
+    /// <summary>
     /// 读不了的 GM 存档：改表后配置指纹变了，旧档的玩法版本对不上；或者内容损坏。
     /// 打开时提示无法读档并按表开局，存档文件留着；清空后可以照常玩、保存和读回。
     /// </summary>
@@ -404,7 +456,7 @@ public sealed partial class OfflineMergeBoardTests
             int skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
             Assert.That(skipPrice, Is.Zero, "受控价格序列第一次跳过免费");
             AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
-            yield return Capture("gm-offline-skip-free");
+            yield return CaptureSettled("gm-offline-skip-free");
             yield return Click(Find("m_btnSkipCharge"));
             Assert.That(session.State.ChargeEndTime(emitter), Is.Zero, "点跳过按钮提交了跳过充能");
             yield return WaitFor(() => !ChargeActive(emitter) && EmitterStamina(emitter) && !Exists("m_btnSkipCharge"),
@@ -1967,6 +2019,53 @@ public sealed partial class OfflineMergeBoardTests
         ScreenCapture.CaptureScreenshot($"{directory}/{name}.png");
         yield return null;
     }
+
+    /// <summary>
+    /// 等在播的非无限循环 DOTween 补间都结束再 <see cref="Capture"/>，避免取到弹出、飞行等补间的中间帧。
+    /// 选中框呼吸这类无限循环补间、粒子和 Timeline 不等：对照时把它们所在区域排除在裁剪框外，
+    /// Timeline 画面用 <see cref="CaptureSequence"/>。超过 <paramref name="seconds"/> 秒（真实时间）
+    /// 抛 <see cref="TimeoutException"/>，列出仍在播的补间目标。
+    /// </summary>
+    internal static IEnumerator CaptureSettled(string name, float seconds = 10)
+    {
+        var deadline = Time.realtimeSinceStartup + seconds;
+        string[] playing;
+        while ((playing = PlayingFiniteTweens()).Length > 0 && Time.realtimeSinceStartup < deadline)
+            yield return null;
+        if (playing.Length > 0)
+            throw new TimeoutException($"等动效结束超时（{seconds} 秒），仍在播：{string.Join("；", playing)}");
+        yield return Capture(name);
+    }
+
+    /// <summary>
+    /// 按真实时间间隔连拍 <paramref name="count"/> 帧，存为 <c>{prefix}-01</c>、<c>{prefix}-02</c>……；
+    /// 第一帧立即拍。截图目录不存在时也照样等，用例时序与是否截图无关。
+    /// </summary>
+    internal static IEnumerator CaptureSequence(string prefix, int count, float interval)
+    {
+        var start = Time.realtimeSinceStartup;
+        for (int i = 0; i < count; i++)
+        {
+            while (Time.realtimeSinceStartup < start + i * interval)
+                yield return null;
+            Debug.Log($"[CaptureSequence] {prefix}-{i + 1:00} t={Time.realtimeSinceStartup - start:0.000}s");
+            yield return Capture($"{prefix}-{i + 1:00}");
+        }
+    }
+
+    /// <summary>在播且不是无限循环的补间，每项写目标与进度，供等待和超时报错使用。</summary>
+    internal static string[] PlayingFiniteTweens() =>
+        (DOTween.PlayingTweens() ?? new List<Tween>()).Where(tween => tween.Loops() != -1)
+            .Select(tween => $"{Describe(tween.target)} {tween.Elapsed():0.00}/{tween.Duration():0.00}s").ToArray();
+
+    private static string Describe(object target) => target switch
+    {
+        Component item when item != null => $"{item.name}（{item.GetType().Name}）",
+        UnityEngine.Object item when item != null => item.name,
+        UnityEngine.Object item => $"已销毁的 {item.GetType().Name}",
+        null => "无目标",
+        _ => target.ToString()
+    };
 
     internal static IEnumerator Click(GameObject target)
     {
