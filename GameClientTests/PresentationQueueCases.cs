@@ -11,6 +11,8 @@ internal static class PresentationQueueCases
     [
         (nameof(EveryEventKindHasAPresentationClass), EveryEventKindHasAPresentationClass),
         (nameof(FaultedPresentationLandsTheRestAndUnlocks), FaultedPresentationLandsTheRestAndUnlocks),
+        (nameof(LandingFailureOnCompletionLandsTheRestAndUnlocks), LandingFailureOnCompletionLandsTheRestAndUnlocks),
+        (nameof(RefreshFailureOnFinishStillStartsTheSuccessor), RefreshFailureOnFinishStillStartsTheSuccessor),
         (nameof(CallbacksAfterSkipAreIgnored), CallbacksAfterSkipAreIgnored),
         (nameof(SameCellSuccessorStartsWhenTheEarlierTaskCompletes), SameCellSuccessorStartsWhenTheEarlierTaskCompletes),
         (nameof(MergeShowsTheOldPiecesUntilItLands), MergeShowsTheOldPiecesUntilItLands)
@@ -47,6 +49,56 @@ internal static class PresentationQueueCases
         Check.True(probe.Queue.Idle && !probe.Queue.IsLocked(0) && !probe.Queue.IsLocked(1), "出错后任务结束、格子解锁");
         Check.Equal(0, probe.Queue.PendingGain(RewardType.Gold), "出错后未落地金币");
         Check.Equal(0, probe.Queue.PendingDepot, "出错后未落地临时奖励仓件数");
+    }
+
+    /// <summary>
+    /// 表现正常播完、由队列补落地时落地回调出错：异常照旧抛出，本任务剩余事件直接落地（花费不落地），
+    /// 任务结束、格子解锁、未落地收益清零，等它的同格任务开始。
+    /// </summary>
+    private static void LandingFailureOnCompletionLandsTheRestAndUnlocks()
+    {
+        var probe = new QueueProbe();
+        var merge = Merged(0, 1);
+        var gain = Resource(RewardType.Gold, 5);
+        var stored = new MergeEvent(MergeEventKind.RewardStored, -1, -1, 7, 2);
+        var respawn = Spawned(1, 3);
+        probe.Enqueue(merge, Resource(RewardType.Gold, -3), gain, stored);
+        probe.Enqueue(respawn);
+        Check.Equal(1, probe.View.Plays.Count, "同格后继任务等更早的任务");
+
+        probe.FailNextLanding = true;
+        ExpectProbeFailure(() => probe.View.Plays[0].Complete(), "完成时落地出错");
+
+        Check.Sequence(Texts(merge, gain, stored), Texts(probe.Landed), "落地的事件");
+        Check.True(!probe.Queue.IsLocked(0), "出错的任务结束、格子解锁");
+        Check.Equal(0, probe.Queue.PendingGain(RewardType.Gold), "出错后未落地金币");
+        Check.Equal(0, probe.Queue.PendingDepot, "出错后未落地临时奖励仓件数");
+        Check.Sequence(Texts(merge, respawn), Texts(probe.View.Plays.Select(play => play.Event)), "同格后继任务已开始");
+
+        probe.View.Plays[1].Complete();
+        Check.Sequence(Texts(merge, gain, stored, respawn), Texts(probe.Landed), "后继任务落地的事件");
+        Check.True(probe.Queue.Idle && !probe.Queue.IsLocked(1), "全部播完、格子解锁");
+    }
+
+    /// <summary>任务结束时刷新出错：异常照旧抛出，任务已解锁，等它的同格任务照样开始。</summary>
+    private static void RefreshFailureOnFinishStillStartsTheSuccessor()
+    {
+        var probe = new QueueProbe();
+        var spawn = Spawned(1, 1);
+        var deliver = Delivered(1);
+        probe.Enqueue(spawn);
+        probe.Enqueue(deliver);
+        Check.Equal(1, probe.View.Plays.Count, "同格后继任务等更早的任务");
+
+        probe.FailNextRefresh = true;
+        ExpectProbeFailure(() => probe.View.Plays[0].Complete(), "任务结束时刷新出错");
+
+        Check.Sequence(Texts(spawn, deliver), Texts(probe.View.Plays.Select(play => play.Event)), "同格后继任务已开始");
+        Check.Sequence(Texts(spawn), Texts(probe.Landed), "更早的任务已落地");
+
+        probe.View.Plays[1].Complete();
+        Check.Sequence(Texts(spawn, deliver), Texts(probe.Landed), "后继任务落地的事件");
+        Check.True(probe.Queue.Idle && !probe.Queue.IsLocked(1), "全部播完、格子解锁");
     }
 
     /// <summary><see cref="MergePresentationQueue.Skip"/> 之后旧任务的落地与完成回调不落地、不刷新、不开始排在后面的任务，也不影响新任务。</summary>
@@ -155,16 +207,52 @@ internal static class PresentationQueueCases
     private static IEnumerable<string> Texts(IEnumerable<MergeEvent> events) =>
         events.Select(item => $"{item.Kind}({item.Source}>{item.Target} {item.Piece}/{item.Value})");
 
-    /// <summary>直接驱动队列：落地回调记下事件，刷新回调计数。</summary>
+    /// <summary><paramref name="action"/> 抛出探针故意制造的异常。</summary>
+    private static void ExpectProbeFailure(Action action, string what)
+    {
+        try
+        {
+            action();
+        }
+        catch (ProbeFailure)
+        {
+            return;
+        }
+        throw new CheckFailed($"{what}：异常没有照旧抛出");
+    }
+
+    /// <summary>探针按设置在落地或刷新回调里故意抛出的异常。</summary>
+    private sealed class ProbeFailure(string what) : Exception(what);
+
+    /// <summary>直接驱动队列：落地回调记下事件，刷新回调计数；可以让下一次落地或刷新抛出 <see cref="ProbeFailure"/>。</summary>
     private sealed class QueueProbe
     {
         public FakeView View { get; } = new();
         public List<MergeEvent> Landed { get; } = [];
         public int Refreshes { get; private set; }
         public MergePresentationQueue Queue { get; }
+        /// <summary>下一次落地记下事件后抛出。</summary>
+        public bool FailNextLanding { get; set; }
+        /// <summary>下一次刷新计数后抛出。</summary>
+        public bool FailNextRefresh { get; set; }
 
-        public QueueProbe() =>
-            Queue = new MergePresentationQueue(View, (_, item) => Landed.Add(item), () => Refreshes++);
+        public QueueProbe() => Queue = new MergePresentationQueue(View, (_, item) =>
+        {
+            Landed.Add(item);
+            if (FailNextLanding)
+            {
+                FailNextLanding = false;
+                throw new ProbeFailure("落地");
+            }
+        }, () =>
+        {
+            Refreshes++;
+            if (FailNextRefresh)
+            {
+                FailNextRefresh = false;
+                throw new ProbeFailure("刷新");
+            }
+        });
 
         public void Enqueue(params MergeEvent[] events) =>
             Queue.Enqueue(new MergeCommitted(MergeCommand.ExpandBag(), events, null));

@@ -54,6 +54,7 @@ namespace GameLogic
         /// 用服务器对最早 <c>rejections.Count</c> 条待确认指令的确认推进：在已确认状态上按原序号、原时间重放，
         /// 逐条拒绝码和最后一条之后的状态摘要都一致时出队并推进已确认序号，返回 true；
         /// 否则记为分歧、什么都不推进，返回 false，由会话重新握手。
+        /// 调用方保证 <paramref name="rejections"/> 与最近一次 <see cref="TakeBatch"/> 等长且非空（会话收报文时已校验条数）。
         /// </summary>
         public bool Confirm(IReadOnlyList<int> rejections, string digest)
         {

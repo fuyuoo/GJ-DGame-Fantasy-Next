@@ -28,8 +28,6 @@ internal static class OrderCases
     // 格 4 是第 2 天解锁的经营日遮罩，格 5 第 3 天解锁。两单都交付后格 9 的 5 还在（Big 扣的是格 8 的 5），格 6 一直空着。
     private const int UnlockingMask = 4, LaterMask = 5, EmptyCell = 6, LeftoverPlain = 9;
 
-    private static RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
-
     /// <summary>4×3：产品 1 在格 0、1、2，5 在格 8、9，格 3、10 是不相关的 9，格 6、7、11 空。</summary>
     private static Board TwoOrderDay() => new(Build(4, "1N 1N 1N 9N 9D 9D 0E 0E 5N 5N 9N 0E",
         unlockDays: new() { [UnlockingMask] = 2, [LaterMask] = 3 },

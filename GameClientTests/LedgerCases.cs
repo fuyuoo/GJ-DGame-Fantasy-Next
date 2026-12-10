@@ -33,21 +33,21 @@ internal static class LedgerCases
     /// <summary>服务器一侧：按客户端给的序号和时间执行指令，握手时下发快照、确认序号和摘要。</summary>
     private sealed class Server
     {
-        private readonly MergeGame m_game = MergeGame.Create(s_rules, Fixture.OpeningTime);
-        private long m_sequence;
+        private readonly MergeGame _game = MergeGame.Create(s_rules, Fixture.OpeningTime);
+        private long _sequence;
 
         /// <returns>逐条拒绝码和最后一条之后的状态摘要。</returns>
         public (int[] Rejections, string Digest) Execute(params (long Sequence, long Time, MergeCommand Command)[] batch)
         {
-            var rejections = batch.Select(item => (int)m_game.Submit(item.Command, item.Sequence, item.Time).Rejection).ToArray();
-            m_sequence = batch[^1].Sequence;
-            return (rejections, m_game.ComputeStateDigest(m_sequence));
+            var rejections = batch.Select(item => (int)_game.Submit(item.Command, item.Sequence, item.Time).Rejection).ToArray();
+            _sequence = batch[^1].Sequence;
+            return (rejections, _game.ComputeStateDigest(_sequence));
         }
 
         public (bool NeedsReplay, long LatestTime) Handshake(MergeConfirmationLedger ledger) =>
-            ledger.Adopt(m_game.Clone(), m_sequence, m_game.ComputeStateDigest(m_sequence));
+            ledger.Adopt(_game.Clone(), _sequence, _game.ComputeStateDigest(_sequence));
 
-        public IMergeQuery State => m_game.State;
+        public IMergeQuery State => _game.State;
     }
 
     /// <summary>首次握手后的账本和它的服务器。</summary>

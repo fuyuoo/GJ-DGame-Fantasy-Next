@@ -85,7 +85,7 @@ internal static class ProductionCases
     {
         var board = ProductionBoard();
         var data = board.View.Data;
-        TimerCases.ProduceTwice(board, EmitterCell);
+        board.ProduceTwice(EmitterCell);
         board.View.CompleteAll();
         var beforeMerge = board.Session.State;
 

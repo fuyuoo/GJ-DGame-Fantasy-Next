@@ -8,6 +8,10 @@ using static CaseFixture;
 /// <summary>规则配置装配的固定用例：受控输入，预期缺项来自 spec 验收 5b。</summary>
 internal static class ConfigurationCases
 {
+    /// <summary>受控表原样装配时的结果。</summary>
+    private const string Accepted =
+        "Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Gold 10";
+
     public static FixedCase[] Run(Func<string, ByteBuf> loadTable)
     {
         return
@@ -244,10 +248,6 @@ internal static class ConfigurationCases
             Case("config-accepted", [Accepted], Assemble(_ => { }))
         ];
     }
-
-    /// <summary>受控表原样装配时的结果。</summary>
-    private const string Accepted =
-        "Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Gold 10";
 
     private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7)];
 

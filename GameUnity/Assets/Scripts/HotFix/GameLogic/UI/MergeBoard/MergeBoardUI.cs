@@ -228,6 +228,7 @@ namespace GameLogic
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
 
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
+        // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。
         private async UniTaskVoid PlayEvent(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
             CancellationToken token)
         {

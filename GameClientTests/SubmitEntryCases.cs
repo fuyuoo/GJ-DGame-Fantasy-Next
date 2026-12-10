@@ -23,8 +23,6 @@ internal static class SubmitEntryCases
     // 存档里金币的字节位置，布局同 GameHeadless/CaseFixture.Changed。
     private const int SavedGoldOffset = 28;
 
-    private static RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
-
     /// <summary>经 GM 指令直接从会话提交（不经界面入口），并让它的表现全部播完。</summary>
     private static void PutByGm(Board board, MergeCommand command)
     {

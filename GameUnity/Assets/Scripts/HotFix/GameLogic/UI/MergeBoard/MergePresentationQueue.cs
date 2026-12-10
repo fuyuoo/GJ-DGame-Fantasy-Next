@@ -174,8 +174,9 @@ namespace GameLogic
 
         /// <summary>
         /// 从第 <paramref name="index"/> 条事件起播放：花费在提交时已经显示，跳过；界面没有在播放中途落地的，播完时落地。
-        /// 播完正常进入下一条；出错时还没落地的事件直接落地并结束任务，格子不会一直锁着。
-        /// 每条事件的回调只认一次完成；<see cref="Skip"/> 之后旧任务的回调一律忽略。
+        /// 播完正常进入下一条；表现出错或播完时落地出错，还没落地的事件直接落地并结束任务，格子不会一直锁着。
+        /// 每条事件只落地一次（由 <see cref="PresentationTask.Landed"/> 保证），回调只认一次完成；
+        /// <see cref="Skip"/> 之后旧任务的回调一律忽略。
         /// </summary>
         private void PlayFrom(PresentationTask task, int index)
         {
@@ -188,39 +189,56 @@ namespace GameLogic
             }
 
             bool completed = false;
-            m_view.Play(task.Events[index], task.Command, () =>
-            {
-                if (!completed)
-                    LandOnce(task, index);
-            }, faulted =>
+            m_view.Play(task.Events[index], task.Command, () => LandOnce(task, index), faulted =>
             {
                 if (completed || task.Token.IsCancellationRequested)
                     return;
                 completed = true;
-                if (!faulted)
+                if (faulted)
                 {
-                    LandOnce(task, index);
-                    PlayFrom(task, index + 1);
+                    LandRestAndFinish(task, index);
                     return;
                 }
 
-                for (int rest = index; rest < task.Events.Length; rest++)
+                try
                 {
-                    if (!task.Presentations[rest].Cost)
-                        LandOnce(task, rest);
+                    LandOnce(task, index);
                 }
-                Finish(task);
+                catch
+                {
+                    // 落地（界面刷新）出错同表现出错：剩余事件直接落地、任务结束、格子解锁，异常照旧抛出。
+                    LandRestAndFinish(task, index);
+                    throw;
+                }
+                PlayFrom(task, index + 1);
             }, task.Token);
         }
 
-        /// <summary>任务结束：解锁、重新显示，再开始等它的任务。</summary>
+        /// <summary>出错兜底：从第 <paramref name="index"/> 条起还没落地的事件直接落地，再结束任务。</summary>
+        private void LandRestAndFinish(PresentationTask task, int index)
+        {
+            for (int rest = index; rest < task.Events.Length; rest++)
+            {
+                if (!task.Presentations[rest].Cost)
+                    LandOnce(task, rest);
+            }
+            Finish(task);
+        }
+
+        /// <summary>任务结束：解锁、重新显示，再开始等它的任务；刷新出错也照样开始等它的任务。</summary>
         private void Finish(PresentationTask task)
         {
             if (task.Token.IsCancellationRequested)
                 return;
             m_tasks.Remove(task);
-            m_refresh();
-            StartReady();
+            try
+            {
+                m_refresh();
+            }
+            finally
+            {
+                StartReady();
+            }
         }
 
         private void LandOnce(PresentationTask task, int index)

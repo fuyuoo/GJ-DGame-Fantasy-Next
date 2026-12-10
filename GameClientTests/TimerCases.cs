@@ -28,7 +28,7 @@ internal static class TimerCases
         var board = new Board(Build(3, "20N 0E 0E 0E 0E 0E", Settings(staminaRecoverSeconds: recover),
             chargeSeconds: charge, bubbleSeconds: bubbleSeconds));
         long start = Fixture.OpeningTime;
-        ProduceTwice(board, EmitterCell);
+        board.ProduceTwice(EmitterCell);
         board.View.CompleteAll();
         var produced = Enumerable.Range(0, 6).Where(cell => board.Session.State.Cells[cell] == Produced).ToArray();
         board.Logic.Drag(produced[1], produced[0]);
@@ -79,7 +79,7 @@ internal static class TimerCases
         const int recover = 4, charge = 2;
         var board = new Board(Build(3, "20N 0E 0E 0E 0E 0E", Settings(staminaRecoverSeconds: recover), chargeSeconds: charge));
         long start = Fixture.OpeningTime;
-        ProduceTwice(board, EmitterCell);
+        board.ProduceTwice(EmitterCell);
         board.View.CompleteAll();
         var data = board.View.Data;
         board.Session.LogicalTime = start + 1;
@@ -127,15 +127,5 @@ internal static class TimerCases
         Check.Equal(2, board.View.TimerUpdates, "下一秒再更新一次");
         Check.Equal((long)recover - 2, board.View.Data.StaminaCountdown, "倒计时逐秒变化");
         Check.Equal(renders, board.View.Renders, "空闲计时不整体重新显示（格子和订单栏不动）");
-    }
-
-    /// <summary>选中手动发射器再点两次：产出两件，用完一层的 2 次进入充能。</summary>
-    internal static void ProduceTwice(Board board, int emitter)
-    {
-        board.Logic.Tap(emitter);
-        board.Logic.Tap(emitter);
-        board.Logic.Tap(emitter);
-        Check.Sequence([MergeRejection.None, MergeRejection.None], board.Session.Submitted.Select(item => item.Rejection),
-            "两次产出都被接受");
     }
 }

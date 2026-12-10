@@ -102,6 +102,9 @@ internal static class ControlledRules
         });
     }
 
+    /// <summary>订单、经营日奖励里的金币。</summary>
+    public static RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
+
     /// <summary>棋盘内部一格的八邻格，按 X、再按 Y 从小到大（自动补位的补位顺序）。</summary>
     public static int[] NeighboursOf(int width, int cell) =>
         (from x in Enumerable.Range(cell % width - 1, 3)

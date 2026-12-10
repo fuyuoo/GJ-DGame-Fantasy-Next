@@ -46,6 +46,16 @@ internal sealed class Board
             Logic.Tick();
     }
 
+    /// <summary>选中手动发射器再点两次：产出两件（受控规则下用完一层的 2 次，进入充能）。</summary>
+    public void ProduceTwice(int emitter)
+    {
+        Logic.Tap(emitter);
+        Logic.Tap(emitter);
+        Logic.Tap(emitter);
+        Check.Sequence([MergeRejection.None, MergeRejection.None], Session.Submitted.Select(item => item.Rejection),
+            "两次产出都被接受");
+    }
+
     /// <summary>假界面显示的格子、顶栏资源、经营日和临时奖励仓与 <paramref name="state"/> 一致。</summary>
     public void AssertShows(IMergeQuery state, string what)
     {
