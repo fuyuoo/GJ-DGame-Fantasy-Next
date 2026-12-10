@@ -150,6 +150,12 @@ namespace GameLogic
             }
 
             m_cells.Clear();
+            // 重建格子时拖拽中的格子已销毁，收不到松手。
+            if (m_dragSource >= 0)
+            {
+                m_dragSource = -1;
+                m_viewLogic.SetDragging(false);
+            }
             m_shownCells = new MergeCellView?[count];
             m_shownCharges = new float[count];
             m_shownBadges = new MergeOrderBadge?[count];
@@ -168,11 +174,13 @@ namespace GameLogic
                     if (m_canInteract && pointer.button == PointerEventData.InputButton.Left)
                     {
                         m_dragSource = index;
-                        m_viewLogic.SetDragging(true);
                         ShowSelection(m_selected);
-                        // 来源：拖动中的棋子跟着手指走，画在其他格子上面。
+                        // 来源：拖动中的棋子跟着手指走，画在其他格子上面。拿起棋子才算拖拽中。
                         if (m_viewLogic.CanDrag(index))
+                        {
+                            m_viewLogic.SetDragging(true);
                             cell.BeginDrag(m_tfFly);
+                        }
                     }
                 });
                 listener.AddOnDragListener(pointer =>

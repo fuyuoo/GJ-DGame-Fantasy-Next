@@ -146,6 +146,7 @@ internal static class AutoEmitterCases
     /// 每一步先对「结算到这条指令时间」的结果问“有可补位的自动发射器”，再提交自动补位：查询为真 ⇔ 被接受。
     /// 第一局（8 次发射器）：补满 → 邻格满 → 腾空但在充能 → 1600 仍在充能 → 投影到 1601 充能结束，查询为真并补位。
     /// 第二局：每件 2 体力、体力 2，第一件后体力 0。第三局：半遮罩上的发射器，正式表为假、受控表为真。第四局：只有手动发射器。
+    /// 第五、六局：邻格是棋子、气泡、遮罩、半遮罩时为假，留一个空格时为真。第七局：两个邻格重叠的发射器（同 auto-emitter-order），补满后为假。
     /// </summary>
     private static FixedCase Query(MergeRules formalRules)
     {
@@ -168,8 +169,17 @@ internal static class AutoEmitterCases
 
         var manual = new Script(Rules(2, "20N 0E"));
         manual.TryAutoEmit(1001);
+
+        var blocked = new Script(Rules(3, "5N 5N 5B 5N 30N 5M 5N 5H 5N"));
+        blocked.TryAutoEmit(1001);
+        var oneGap = new Script(Rules(3, "5N 0E 5B 5N 30N 5M 5N 5H 5N"));
+        oneGap.TryAutoEmit(1001);
+        var overlap = new Script(Rules(4, "0E 0E 0E 0E 0E 32N 33N 0E 0E 0E 0E 0E"));
+        overlap.TryAutoEmit(1001);
+        overlap.TryAutoEmit(1002);
+        const string overlapFilled = " [1N 5N 1N 13N 1N 32N 33N 13N 5N 1N 1N 13N] 100/100/100 depot[] t1001";
         const string emptied = " [0E 0E 0E 0E 31N~1601 0E 0E 0E 0E] 100/100/100 depot[] t1003";
-        return script.Case("auto-emitter-query", [costly, formal, activate, manual],
+        return script.Case("auto-emitter-query", [costly, formal, activate, manual, blocked, oneGap, overlap],
             "query 1001 True",
             $"None [1N 1N 1N 1N 31N~1601 1N 1N 1N 1N] 100/100/100 depot[] t1001 {AroundCenter}",
             "query 1002 False",
@@ -187,7 +197,17 @@ internal static class AutoEmitterCases
             "query 1001 True",
             "None [30H 1N 1N 1N] 100/100/100 depot[] t1001 Spawn 1 0>2; Spawn 1 0>1; Spawn 1 0>3",
             "query 1001 False",
-            "NothingToEmit [20N 0E] 100/100/100 depot[] t1000");
+            "NothingToEmit [20N 0E] 100/100/100 depot[] t1000",
+            "query 1001 False",
+            "NothingToEmit [5N 5N 5B 5N 30N 5M 5N 5H 5N] 100/100/100 depot[] t1000",
+            "query 1001 True",
+            "None [5N 1N 5B 5N 30N 5M 5N 5H 5N] 100/100/100 depot[] t1001 Spawn 1 4>1",
+            "query 1001 True",
+            "None" + overlapFilled + " " +
+            "Spawn 1 5>0; Spawn 1 5>4; Spawn 5 5>8; Spawn 5 5>1; Spawn 1 5>9; Spawn 1 5>2; Spawn 1 5>10; " +
+            "Spawn 13 6>3; Spawn 13 6>7; Spawn 13 6>11",
+            "query 1002 False",
+            "NothingToEmit" + overlapFilled);
     }
 
     /// <summary>

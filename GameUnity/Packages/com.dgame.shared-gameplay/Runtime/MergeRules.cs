@@ -224,7 +224,7 @@ namespace DGame.SharedGameplay
         public CellState State { get; }
         public bool CanMove { get; }
         public bool CanMerge { get; }
-        /// <summary>可激活：点击发射、跳过充能、收取资源。</summary>
+        /// <summary>可激活：点击发射、跳过充能、收取资源、自动补位。</summary>
         public bool CanActivate { get; }
         /// <summary>可处置：出售、删除。</summary>
         public bool CanDispose { get; }
@@ -672,7 +672,8 @@ namespace DGame.SharedGameplay
             writer.Write(board.Version);
             WriteAll(board.Width, board.Height, board.Seed);
             WriteAll(settings.StaminaMax, settings.StaminaRecoverSeconds, settings.EmitterStaminaCost,
-                settings.AutoEmitterStaminaCost, settings.InitialStamina, settings.InitialGold, settings.InitialDiamond, settings.BubbleExpirePieceId,
+                settings.AutoEmitterStaminaCost, settings.InitialStamina, settings.InitialGold, settings.InitialDiamond,
+                settings.BubbleExpirePieceId,
                 settings.SkipChargeMinPrice, settings.BackpackInitialSlots, settings.BackpackMaxSlots,
                 settings.CommandTimeToleranceSeconds);
             WriteList(settings.BubbleReleasePrices);

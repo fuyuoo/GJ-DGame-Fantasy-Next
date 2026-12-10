@@ -86,6 +86,7 @@ public sealed partial class OfflineMergeBoardTests
             }
             AssertBoard(session.State);
             Assert.That(EmitterBadge(center), Is.False, "自动发射器没有体力角标");
+            // 正式 804 每层 16 次、自动补位体力 0（spec #100 Q1、Q6），一轮 8 件不进充能。
             Assert.That(ChargeActive(center), Is.False, "16 次只用了 8 次，没有充能遮罩");
             yield return Capture("auto-emit-filled");
 
