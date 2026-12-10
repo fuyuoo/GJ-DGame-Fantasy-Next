@@ -16,6 +16,8 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectCard;
+		private GameObject m_goOrderReadyBurst;
+		private GameObject m_goOrderReadyGlow;
 		private GameObject m_itemRequirement0;
 		private GameObject m_itemRequirement1;
 		private Button m_btnDeliver;
@@ -27,6 +29,7 @@ namespace GameLogic
 		private Text m_textDepotCount;
 		private GameObject m_goDepotCountdown;
 		private GameObject m_goClaim;
+		private GameObject m_goClaimGlow;
 		private Button m_btnClaim;
 		private Transform m_tfClaimBubble;
 
@@ -34,19 +37,22 @@ namespace GameLogic
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectCard = m_bindComponent.GetComponent<RectTransform>(0);
-			m_itemRequirement0 = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
-			m_itemRequirement1 = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-			m_btnDeliver = m_bindComponent.GetComponent<Button>(3);
-			m_itemReward0 = m_bindComponent.GetComponent<RectTransform>(4).gameObject;
-			m_itemReward1 = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
-			m_goDepot = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
-			m_btnDepot = m_bindComponent.GetComponent<Button>(7);
-			m_imgDepotTop = m_bindComponent.GetComponent<Image>(8);
-			m_textDepotCount = m_bindComponent.GetComponent<Text>(9);
-			m_goDepotCountdown = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
-			m_goClaim = m_bindComponent.GetComponent<RectTransform>(11).gameObject;
-			m_btnClaim = m_bindComponent.GetComponent<Button>(12);
-			m_tfClaimBubble = m_bindComponent.GetComponent<Transform>(13);
+			m_goOrderReadyBurst = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
+			m_goOrderReadyGlow = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
+			m_itemRequirement0 = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
+			m_itemRequirement1 = m_bindComponent.GetComponent<RectTransform>(4).gameObject;
+			m_btnDeliver = m_bindComponent.GetComponent<Button>(5);
+			m_itemReward0 = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
+			m_itemReward1 = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_goDepot = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
+			m_btnDepot = m_bindComponent.GetComponent<Button>(9);
+			m_imgDepotTop = m_bindComponent.GetComponent<Image>(10);
+			m_textDepotCount = m_bindComponent.GetComponent<Text>(11);
+			m_goDepotCountdown = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
+			m_goClaim = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
+			m_goClaimGlow = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
+			m_btnClaim = m_bindComponent.GetComponent<Button>(15);
+			m_tfClaimBubble = m_bindComponent.GetComponent<Transform>(16);
 			m_btnDeliver.onClick.AddListener(OnClickDeliverBtn);
 			m_btnDepot.onClick.AddListener(OnClickDepotBtn);
 			m_btnClaim.onClick.AddListener(OnClickClaimBtn);

@@ -1394,8 +1394,10 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(OrderCards(), Is.Empty);
         Assert.That(Find(Find("MergeDayRewardEntry"), "TXT_tishi").GetComponent<Text>().text, Is.EqualTo(G.R(Texts.DayDone)));
         yield return WaitFor(() => Find("m_tfClaimBubble").transform.localScale.x > 0.99f, "领取提示气泡弹出完毕");
+        var claimGlow = Find(Find("MergeDayRewardEntry"), "m_goClaimGlow");
+        Assert.That(claimGlow.activeInHierarchy, Is.True, "领取入口显示时礼包发光");
+        yield return WaitFor(() => Particles(claimGlow) > 0, "礼包发光粒子在播放", 1);
         yield return Capture($"{prefix}-day-reward-entry");
-
         // 未领取期间棋盘照常可用。
         var idle = session.State;
         var move = FirstMove(session);
@@ -1449,6 +1451,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
         // 关闭后：新一天的订单入场，遮罩解开，棋盘恢复操作。
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗关闭后显示新一天的订单");
+        Assert.That(claimGlow.activeInHierarchy, Is.False, "领取后入口隐藏，礼包发光一起隐藏");
         Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()));
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);

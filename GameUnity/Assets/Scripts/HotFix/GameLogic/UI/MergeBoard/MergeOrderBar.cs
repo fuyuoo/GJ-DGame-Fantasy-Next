@@ -176,12 +176,17 @@ namespace GameLogic
                 bool created = !m_cards.TryGetValue(order.OrderId, out var card);
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order);
-                scrollToFront |= order.Deliverable && !card.Widget.Deliver.activeSelf && m_rendered;
+                scrollToFront |= order.BecameDeliverable && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Owned.SequenceEqual(order.Owned))
                     Show(card, order);
                 Place(card.Cell, ref card.X, x, !created);
-                if (created && data.OrdersEntering)
+                bool popIn = created && data.OrdersEntering;
+                // 刚变为可交付只在这一次重算里为真：在这里播一次。入场弹出的卡不再抖；
+                // 重建后的第一次渲染（同“首次渲染不滑”）各卡直接就位，也不抖。
+                if (order.BecameDeliverable)
+                    card.Widget.PlayBecameDeliverable(!popIn && m_rendered);
+                if (popIn)
                 {
                     // 新一天的订单依次弹出。
                     card.Body.localScale = Vector3.zero;
@@ -204,7 +209,7 @@ namespace GameLogic
             }
 
             m_content.sizeDelta = new Vector2(x - GAP + LEFT, HEIGHT);
-            // 来源：有订单变成可交付时，列表回到最前面露出它。
+            // 来源：有订单刚变为可交付时，列表回到最前面露出它（首次渲染不滑）。
             if (scrollToFront)
             {
                 DOTween.Kill(m_content);
@@ -270,7 +275,7 @@ namespace GameLogic
         private void Show(Card card, MergeOrderViewData order)
         {
             card.Shown = order;
-            card.Widget.Deliver.SetActive(order.Deliverable);
+            card.Widget.ShowDeliverable(order.Deliverable);
             var requirements = card.Widget.Requirements;
             for (int i = 0; i < requirements.Count; i++)
             {
