@@ -1,23 +1,9 @@
 using DGame;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
-	public class TipsUI : UIWindow
+	public partial class TipsUI : UIWindow
 	{
-		#region 脚本工具生成的代码
-
-		private Image m_imgBg;
-		private Text m_textTips;
-
-		protected override void ScriptGenerator()
-		{
-			m_imgBg = FindChildComponent<Image>("m_imgBg");
-			m_textTips = FindChildComponent<Text>("m_imgBg/m_textTips");
-		}
-
-		#endregion
-
 		#region Override
 
 		/// <summary>新提示替换正在显示的提示并重新计时；同一文案正在显示时不重新计时。首次显示也走这里。</summary>

@@ -1,29 +1,11 @@
 ﻿using DG.Tweening;
 using DGame;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
-    public class WaitingUI : UIWindow
+    public partial class WaitingUI : UIWindow
     {
-        #region 脚本工具生成的代码
-
-        private RectTransform m_rectContent;
-        private Transform m_tfEffect;
-        private Transform m_tfImage;
-        private Text m_textTips;
-
-        protected override void ScriptGenerator()
-        {
-            m_rectContent = FindChildComponent<RectTransform>("m_rectContent");
-            m_tfEffect = FindChild("m_rectContent/m_tfEffect");
-            m_tfImage = FindChild("m_rectContent/m_tfEffect/m_tfImage");
-            m_textTips = FindChildComponent<Text>("m_rectContent/m_textTips");
-        }
-
-        #endregion
-
         #region Override
 
         protected override bool NeedTweenPop => false;

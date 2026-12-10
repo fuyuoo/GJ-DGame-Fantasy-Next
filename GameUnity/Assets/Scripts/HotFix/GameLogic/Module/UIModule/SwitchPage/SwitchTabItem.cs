@@ -1,41 +1,13 @@
 ﻿using DGame;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
     /// <summary>
     /// 页签项，用于显示页签按钮的选中/未选中状态。
     /// </summary>
-    public class SwitchTabItem : UIEventItem<SwitchTabItem>
+    public partial class SwitchTabItem : UIEventItem<SwitchTabItem>
     {
-        #region 脚本工具生成的代码
-
-        private Transform m_tfNoSelectNode;
-        private Image m_imgNoSelectBg;
-        private Image m_imgNoSelectIcon;
-        private Text m_textNoSelectText;
-        private Transform m_tfSelectedNode;
-        private Image m_imgSelectedBg;
-        private Image m_imgSelectedIcon;
-        private Text m_textSelectedText;
-        private Transform m_tfRedNode;
-
-        protected override void ScriptGenerator()
-        {
-            m_tfNoSelectNode = FindChild("m_tfNoSelectNode");
-            m_imgNoSelectBg = FindChildComponent<Image>("m_tfNoSelectNode/m_imgNoSelectBg");
-            m_imgNoSelectIcon = FindChildComponent<Image>("m_tfNoSelectNode/m_imgNoSelectIcon");
-            m_textNoSelectText = FindChildComponent<Text>("m_tfNoSelectNode/m_textNoSelectText");
-            m_tfSelectedNode = FindChild("m_tfSelectedNode");
-            m_imgSelectedBg = FindChildComponent<Image>("m_tfSelectedNode/m_imgSelectedBg");
-            m_imgSelectedIcon = FindChildComponent<Image>("m_tfSelectedNode/m_imgSelectedIcon");
-            m_textSelectedText = FindChildComponent<Text>("m_tfSelectedNode/m_textSelectedText");
-            m_tfRedNode = FindChild("m_tfRedNode");
-        }
-
-        #endregion
-
         #region Properties
 
         protected bool m_selected;

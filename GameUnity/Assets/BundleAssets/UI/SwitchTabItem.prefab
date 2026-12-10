@@ -720,6 +720,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 8524840419687443918}
+  - component: {fileID: 4732123936388720888}
   m_Layer: 5
   m_Name: SwitchTabItem
   m_TagString: Untagged
@@ -749,3 +750,32 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 170, y: 70}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &4732123936388720888
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8496671859178539129}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c214bba284f768498dab757b3245745, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_components:
+  - {fileID: 8585857943318382480}
+  - {fileID: 1833449559803383067}
+  - {fileID: 5485496146428139028}
+  - {fileID: 8316658547599736708}
+  - {fileID: 5428102421211123121}
+  - {fileID: 8376323929708816310}
+  - {fileID: 1354601513661648155}
+  - {fileID: 4961410108891941265}
+  - {fileID: 1604857830015462867}
+  genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
+  className: SwitchTabItem
+  widgetTypeName: 
+  dataTypeName: 
+  impCodePath: Assets/Scripts/HotFix/GameLogic/UI
+  isGenImpClass: 0
+  uiType: UIEventItem

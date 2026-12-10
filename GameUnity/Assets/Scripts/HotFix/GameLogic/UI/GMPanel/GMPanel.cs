@@ -1,58 +1,15 @@
 ﻿using System.Collections.Generic;
 using DGame;
 using GameProto;
-using UnityEngine;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
-	public class GMPanel : UIWindow
+	public partial class GMPanel : UIWindow
 	{
-		#region 脚本工具生成的代码
-
-		private Button m_btnLastExecute;
-		private Dropdown m_dropDownSelect;
-		private InputField m_inputOldGm;
-		private Button m_btnExecuteNoClose;
-		private Button m_btnClose;
-		private InputField m_inputGm;
-		private InputField m_inputGmID;
-		private InputField m_inputGmNum;
-		private InputField m_inputGmExecute;
-		private Button m_btnExecute;
-		private Transform m_tfQuickList;
-		private Button m_btnClientTemp;
-		private Text m_textDisplay;
-
-		protected override void ScriptGenerator()
-		{
-			m_btnLastExecute = FindChildComponent<Button>("Content/BottomContent/Operations/m_btnLastExecute");
-			m_dropDownSelect = FindChildComponent<Dropdown>("Content/BottomContent/Operations/m_dropDownSelect");
-			m_inputOldGm = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputOldGm");
-			m_btnExecuteNoClose = FindChildComponent<Button>("Content/BottomContent/Operations/m_btnExecuteNoClose");
-			m_btnClose = FindChildComponent<Button>("Content/BottomContent/Operations/m_btnClose");
-			m_inputGm = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputGm");
-			m_inputGmID = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputGmID");
-			m_inputGmNum = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputGmNum");
-			m_inputGmExecute = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputGmExecute");
-			m_btnExecute = FindChildComponent<Button>("Content/BottomContent/Operations/m_btnExecute");
-			m_tfQuickList = FindChild("Content/BottomContent/ClientGM/QuickScroll/Viewport/m_tfQuickList");
-			m_btnClientTemp = FindChildComponent<Button>("Content/BottomContent/ClientGM/QuickScroll/Viewport/m_tfQuickList/m_btnClientTemp");
-			m_textDisplay = FindChildComponent<Text>("Content/TopMsg/DisplayScroll/Viewport/m_textDisplay");
-			m_btnLastExecute.onClick.AddListener(OnClickLastExecuteBtn);
-			m_btnExecuteNoClose.onClick.AddListener(OnClickExecuteNoCloseBtn);
-			m_btnClose.onClick.AddListener(OnClickCloseBtn);
-			m_btnExecute.onClick.AddListener(OnClickExecuteBtn);
-			m_btnClientTemp.onClick.AddListener(OnClickClientTempBtn);
-		}
-
-		#endregion
-
 		#region Overrider
 
 		protected override void BindMemberProperty()
 		{
-			m_dropDownSelect.onValueChanged.AddListener(OnDropdownSelect);
 			m_gmConfigs = TbGmConfig.DataList;
 			CreateQuickGmButtons();
 		}
@@ -61,7 +18,6 @@ namespace GameLogic
 
 		#region 字段
 
-		// private int m_gmCommendIndex = 0;
 		private int m_gmCfgCommendIndex = 0;
 
 		private List<GmConfig> m_gmConfigs;
@@ -75,13 +31,7 @@ namespace GameLogic
 		{
 			foreach (var cfg in m_gmConfigs)
 			{
-				var newButtonGo = GameObject.Instantiate(m_btnClientTemp.gameObject, m_tfQuickList);
-				newButtonGo.SetActive(true);
-
-				var buttonText = FindChildComponent<Text>(newButtonGo.transform, "Text");
-				buttonText.text = cfg.GmDesc;
-				var button = newButtonGo.GetComponent<Button>();
-				button.onClick.AddListener(() => ExecuteCfgGM(cfg));
+				CreateWidgetByPrefab<QuickGmItem>(m_itemQuickGm, m_tfQuickList).Init(cfg.GmDesc, () => ExecuteCfgGM(cfg));
 			}
 		}
 
@@ -113,12 +63,6 @@ namespace GameLogic
 					saveGm.CacheCfg.ExecuteClose = cfg.ExecuteClose;
 					saveGm.BatchNum = int.Parse(m_inputGmExecute.text);
 					OnExecuteCfgGM(0, saveGm);
-				}
-				else
-				{
-					// GM 表没有关联配置（AssConfig）的行，下拉框的选项来源已随 ConfigType 删除，只保持收起。
-					m_dropDownSelect.ClearOptions();
-					m_dropDownSelect.gameObject.SetActive(false);
 				}
 			}
 		}
@@ -183,9 +127,6 @@ namespace GameLogic
 
 		private void ClearGmPanel()
 		{
-			m_dropDownSelect.ClearOptions();
-			m_dropDownSelect.gameObject.SetActive(false);
-
 			m_inputGm.text = "";
 			m_inputGmExecute.text = "";
 			m_inputGmNum.text = "";
@@ -196,13 +137,7 @@ namespace GameLogic
 
 		#region 事件
 
-		void OnDropdownSelect(int val)
-		{
-			string[] inputDrop = m_dropDownSelect.captionText.text.Split(' ');
-			m_inputGmID.text =  inputDrop[0];
-		}
-
-		private void OnClickLastExecuteBtn()
+		private partial void OnClickLastExecuteBtn()
 		{
 			ClearGmPanel();
 
@@ -230,17 +165,17 @@ namespace GameLogic
 			}
 		}
 
-		private void OnClickExecuteNoCloseBtn()
+		private partial void OnClickExecuteNoCloseBtn()
 		{
 			OnClickExecute(false);
 		}
 
-		private void OnClickCloseBtn()
+		private partial void OnClickCloseBtn()
 		{
 			Close();
 		}
 
-		private void OnClickExecuteBtn()
+		private partial void OnClickExecuteBtn()
 		{
 			OnClickExecute();
 		}
@@ -271,10 +206,6 @@ namespace GameLogic
 					}
 				}
 			}
-		}
-
-		private void OnClickClientTempBtn()
-		{
 		}
 
 		#endregion

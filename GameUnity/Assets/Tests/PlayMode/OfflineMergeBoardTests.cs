@@ -185,14 +185,16 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return Click(Find("MergeGmEntry"));
             yield return WaitFor(() => Exists(nameof(GMPanel)), "打开 GM 面板");
-            var panel = Find(nameof(GMPanel)).transform;
-            string[] Children(string path) =>
-                panel.Find(path).Cast<Transform>().Select(child => child.name).ToArray();
-            // 只剩信息区、输入执行区和客户端 GM 列，其余三列连同标题都不在。
+            var panel = Find(nameof(GMPanel));
+            string[] Children(string name) =>
+                Find(panel, name).transform.Cast<Transform>().Select(child => child.name).ToArray();
+            // 只剩信息区、输入执行区和客户端 GM 列，其余三列连同标题都不在；没有选项来源的下拉框已删除。
             Assert.That(Children("Content"), Is.EqualTo(new[] { "BottomContent", "TopMsg" }));
-            Assert.That(Children("Content/BottomContent"), Is.EqualTo(new[] { "Operations", "ClientTitle", "ClientGM" }));
-            var buttons = panel.Find("Content/BottomContent/ClientGM/QuickScroll/Viewport/m_tfQuickList")
-                .GetComponentsInChildren<Button>();
+            Assert.That(Children("BottomContent"), Is.EqualTo(new[] { "Operations", "ClientTitle", "ClientGM" }));
+            Assert.That(panel.GetComponentsInChildren<Dropdown>(true), Is.Empty, "GM 面板没有下拉框");
+            var buttons = Find(panel, "m_tfQuickList").transform.Cast<Transform>()
+                .Where(item => item.name.StartsWith("m_itemQuickGm") && item.gameObject.activeSelf)
+                .Select(item => item.GetComponent<Button>()).ToArray();
             Assert.That(buttons, Is.Not.Empty, "GM 表有行，快捷区生成了按钮");
             var texts = buttons.Select(button => button.GetComponentInChildren<Text>()).ToArray();
             Assert.That(texts.Select(text => text.text).ToArray(),
