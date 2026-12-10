@@ -157,7 +157,7 @@ internal sealed class FakeView : IMergeBoardView
 
     public void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token)
     {
-        var play = new FakePlayback(item, land, complete);
+        var play = new FakePlayback(item, command, land, complete);
         Plays.Add(play);
         if (CompletesAtOnce)
         {
@@ -179,9 +179,11 @@ internal sealed class FakeView : IMergeBoardView
 }
 
 /// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>
-internal sealed class FakePlayback(MergeEvent item, Action land, Action<bool> complete)
+internal sealed class FakePlayback(MergeEvent item, MergeCommand command, Action land, Action<bool> complete)
 {
     public MergeEvent Event => item;
+    /// <summary>产生这条事件的指令。</summary>
+    public MergeCommand Command => command;
     public bool Completed { get; private set; }
 
     public void Land() => land();

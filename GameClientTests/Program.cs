@@ -12,6 +12,8 @@ var cases = PresentationQueueCases.All()
     .Concat(TimerCases.All())
     .Concat(ProductionCases.All())
     .Concat(AutoEmitCases.All())
+    .Concat(OrderCases.All())
+    .Concat(DisposalCases.All())
     .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
     .ToArray();
 if (cases.Length == 0)

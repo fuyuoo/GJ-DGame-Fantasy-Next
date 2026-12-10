@@ -680,7 +680,7 @@ public sealed class OnlineMergeBoardTests
             yield return Tap(sellCell);
             yield return Click(Find("Sell"));
             Assert.That(session.State.Cells[sellCell], Is.Zero);
-            yield return CompleteDayAndClaim(session, prefix, slow: false);
+            yield return CompleteDayAndClaim(session, prefix);
             Assert.That(session.State.Day, Is.EqualTo(day + 1));
             var dayCommands = commits.Skip(beforeDay).Select(commit => commit.Command.Kind).ToArray();
             Assert.That(dayCommands.Count(kind => kind == MergeCommandType.DeliverOrder),
