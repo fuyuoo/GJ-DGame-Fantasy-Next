@@ -245,9 +245,15 @@ def main(source):
     text_rows = sorted(set(text_rows))
 
     statuses = load("ItemStatus", read_status)
-    state_rows = [[STATES[row["ID"]], row["CanMove"], row["CanMerge"], *[row["ID"] == NORMAL] * 3, row["CanDrag"],
-                   row["CanTarget"], row["CanSubmitOrder"] or row["ID"] == NORMAL,
-                   STATES[row["NextStatus"]] if row["NextStatus"] else None] for row in statuses]
+    def state_row(row):
+        # 来源表没有激活、处置、入包三列：只有普通格允许；普通格也总能交付订单。
+        normal = row["ID"] == NORMAL
+        can_activate = can_dispose = can_store = normal
+        return [STATES[row["ID"]], row["CanMove"], row["CanMerge"], can_activate, can_dispose, can_store,
+                row["CanDrag"], row["CanTarget"], row["CanSubmitOrder"] or normal,
+                STATES[row["NextStatus"]] if row["NextStatus"] else None]
+
+    state_rows = [state_row(row) for row in statuses]
 
     board_rows = []
     for cell in load("FirstBoard", read_board):
