@@ -24,6 +24,11 @@ namespace GameLogic
         long LogicalTime { get; }
         /// <summary>把最新状态结算到当前逻辑时间，供界面显示体力和倒计时；不改变状态。</summary>
         IMergeQuery Project();
+        /// <summary>
+        /// 会话现在能提交时，把指令交给玩法核心结算并返回 true：<paramref name="rejection"/> 是核心给出的拒绝原因，
+        /// 接受时为 <see cref="MergeRejection.None"/>；接受后发 OnMergeBoardCommitted（联机会话随后另发 OnMergeBoardChanged）。
+        /// 会话现在不能提交时不结算、不发事件，返回 false。返回值不表示指令被接受。
+        /// </summary>
         bool TrySubmit(MergeCommand command, out MergeRejection rejection);
 
         EMergeSessionStatus Status { get; }
