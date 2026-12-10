@@ -480,6 +480,7 @@ namespace DGame.SharedGameplay
             {
                 Require(settings.StaminaMax > 0, SettingsTable, "." + nameof(settings.StaminaMax));
                 Require(settings.StaminaRecoverSeconds > 0, SettingsTable, "." + nameof(settings.StaminaRecoverSeconds));
+                Require(settings.EmitterStaminaCost >= 0, SettingsTable, "." + nameof(settings.EmitterStaminaCost));
                 Require(settings.AutoEmitterStaminaCost >= 0, SettingsTable, "." + nameof(settings.AutoEmitterStaminaCost));
                 Require(settings.BubbleReleasePrices != null, SettingsTable, "." + nameof(settings.BubbleReleasePrices));
                 Require(settings.SkipChargePrices != null, SettingsTable, "." + nameof(settings.SkipChargePrices));

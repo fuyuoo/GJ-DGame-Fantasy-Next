@@ -153,6 +153,9 @@ internal static class ConfigurationCases
                 })),
             Case("config-negative-slots", ["MissingField TbGameConfig.BackpackInitialSlots"],
                 Assemble(tables => tables.Settings = Settings(backpackInitialSlots: -1, backpackMaxSlots: 2))),
+            // 手动发射器每件的体力消耗不为负。
+            Case("config-emitter-stamina", ["MissingField TbGameConfig.EmitterStaminaCost"],
+                Assemble(tables => tables.Settings = Settings(emitterStaminaCost: -1, backpackMaxSlots: 2))),
             // 自动发射器每件的体力消耗不为负。
             Case("config-auto-emitter-stamina", ["MissingField TbGameConfig.AutoEmitterStaminaCost"],
                 Assemble(tables => tables.Settings = Settings(autoEmitterStaminaCost: -1, backpackMaxSlots: 2))),
