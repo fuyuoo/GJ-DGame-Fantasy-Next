@@ -19,7 +19,7 @@ using UnityEngine.UI;
 public sealed partial class OfflineMergeBoardTests
 {
     // spec #100 点名的珠宝盒：804 是 4 级自动发射器，809、810 是补导入的 9、10 级。
-    private const int JEWELRY_BOX = 804;
+    internal const int JEWELRY_BOX = 804;
     private const int JEWELRY_BOX_NINE = 809;
     private const int JEWELRY_BOX_TEN = 810;
 
@@ -401,7 +401,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>棋盘内部一格的八邻格，按 X、再按 Y 从小到大（与自动补位的补位顺序相同）。</summary>
-    private static int[] NeighboursOf(int width, int cell) =>
+    internal static int[] NeighboursOf(int width, int cell) =>
         (from x in Enumerable.Range(cell % width - 1, 3)
             from y in Enumerable.Range(cell / width - 1, 3)
             where x != cell % width || y != cell / width

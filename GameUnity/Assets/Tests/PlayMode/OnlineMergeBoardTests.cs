@@ -33,12 +33,21 @@ public sealed class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator PlayerCompletesDayOneByProductionAlone() => Run(PlayOnline(reconnect: false, production: true));
 
+    /// <summary>
+    /// 新账号 GM 放 804：页面自己提交的自动补位、界面点两次 804 的产出都经真实协议、Gate、Game 往返，
+    /// 服务器确认与本地预测一致，没有快照恢复（spec #100 Q18）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator AutoEmitterFillsOnTheServer() => Run(PlayOnline(reconnect: false, autoEmitter: true));
+
     /// <summary>失败路径也执行 <see cref="PlayOnline"/> 和沿途协程的 finally，见 <see cref="OfflineMergeBoardTests.Run"/>。</summary>
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();
 
     /// <param name="production">新账号只用界面输入、不用 GM 完成第 1 天并领取日奖励（spec #86 Q17）。</param>
-    private static IEnumerator PlayOnline(bool reconnect, bool repeatLogin = false, bool production = false)
+    /// <param name="autoEmitter">新账号只验证自动发射器的自动补位与点击产出得到服务器确认（spec #100）。</param>
+    private static IEnumerator PlayOnline(bool reconnect, bool repeatLogin = false, bool production = false,
+        bool autoEmitter = false)
     {
         const string fixture = "Library/DGame.MergeBoard.OnlineFixture";
         if (!File.Exists(fixture))
@@ -65,7 +74,7 @@ public sealed class OnlineMergeBoardTests
         bool registered = false;
         bool authenticated = false;
         bool mismatch = false;
-        bool wrongVersion = !reconnect && !repeatLogin && !production;
+        bool wrongVersion = !reconnect && !repeatLogin && !production && !autoEmitter;
         bool? cancelledConnect = null;
         bool replacementLoggedIn = false;
         Session replacement = null;
@@ -90,6 +99,9 @@ public sealed class OnlineMergeBoardTests
         var serverRejections = new List<int>();
         var commits = new List<MergeCommitted>();
         void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => commits.Add(commit);
+        // 客户端按服务器快照恢复（握手校验失败或数据不一致）时发出。
+        int restores = 0;
+        void OnRestored(IMergeBoardSession _) => restores++;
         // 客户端处理完一条确认后会通知界面刷新。
         void OnChanged(IMergeBoardSession _)
         {
@@ -156,7 +168,7 @@ public sealed class OnlineMergeBoardTests
                 foreach (var item in confirmation.Events)
                     confirmedEvents.Add(new MergeEvent((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value));
                 serverRejections.AddRange(confirmation.Rejections);
-                if (!reconnect && !production && ++confirmations == 1)
+                if (!reconnect && !production && !autoEmitter && ++confirmations == 1)
                     DelayResponse(session, release => releaseFirstConfirmation = release);
                 else
                     arriving = (confirmation.Sequence, confirmation.Snapshot.State.ToArray(), confirmation.Snapshot.Digest);
@@ -168,6 +180,7 @@ public sealed class OnlineMergeBoardTests
         Application.logMessageReceived += OnLog;
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardChanged(OnChanged);
+        GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardRestored(OnRestored);
         // 联机流程按真实时间等超时和重连，这里加快表现动画，免得两次拖拽之间插进重连。
         float savedTimeScale = Time.timeScale;
         Time.timeScale = 4f;
@@ -212,6 +225,93 @@ public sealed class OnlineMergeBoardTests
                 "开局逻辑时间是服务器下发的 Unix 秒");
             AssertBoard(opening);
             AssertTopBar(opening);
+            // 每到一个检查点：页面提交的指令全部得到服务器确认，服务器回来的事件、状态摘要和完整状态与本地预测一致。
+            IEnumerator AssertConfirmedAsPredicted(string what)
+            {
+                yield return WaitFor(() => confirmed == commits.Count && session.PendingCount == 0,
+                    $"{what}得到服务器确认，待确认队列清空", 60);
+                Assert.That(sent.Keys, Is.EqualTo(Enumerable.Range(1, commits.Count).Select(sequence => (long)sequence)),
+                    "服务器确认序号等于提交条数，发出的序号从 1 连续");
+                Assert.That(sent.Values.Select(item => item.Command), Is.EqualTo(commits.Select(commit => commit.Command)),
+                    "发给服务器的指令就是页面提交的指令");
+                Assert.That(serverRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
+                Assert.That(confirmedEvents, Is.EqualTo(commits.SelectMany(commit => commit.Events)),
+                    "服务器确认的事件与本地预测逐条相同");
+                var replay = MergeGame.Restore(session.Rules, openingState);
+                foreach (var item in sent)
+                    replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
+                Assert.That(replay.ComputeStateDigest(confirmed), Is.EqualTo(confirmedDigest),
+                    "本地从开局按同一批指令结算出的状态摘要与服务器一致");
+                AssertServerMatchesPrediction(session, confirmedState, $"服务器确认{what}后的状态与本地预测相同");
+                Assert.That(restores, Is.Zero, "全程没有快照恢复");
+                Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
+                Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+            }
+
+            if (autoEmitter)
+            {
+                // 新账号棋盘没有空格：连合两次腾出两格。GM 把 804 放到行优先第一个空格，另一格是它的邻格，
+                // 第二次合成的结果在八邻格外，留给点击产出腾地方。
+                var opening1 = FirstMergeablePair(session);
+                yield return Drag(opening1.Source, opening1.Target);
+                yield return WaitForPresentation(session);
+                var opening2 = FirstMergeablePair(session);
+                yield return Drag(opening2.Source, opening2.Target);
+                yield return WaitForPresentation(session);
+                var empties = Enumerable.Range(0, session.State.Cells.Count)
+                    .Where(cell => session.State.States[cell] == CellState.Empty).ToArray();
+                Assert.That(empties, Is.EquivalentTo(new[] { opening1.Source, opening2.Source }), "两次合成腾出两格");
+                int merged = opening2.Target;
+
+                ClientGM.Instance.HandleClientGm($"merge_put {JEWELRY_BOX}");
+                Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.GmPutPiece), "GM 放 804 在本地立即生效");
+                int box = commits[^1].Events[0].Target;
+                Assert.That(box, Is.EqualTo(empties.Min()), "804 放在行优先第一个空格");
+                int width = session.State.Width;
+                Assert.That(box % width > 0 && box % width < width - 1 && box / width > 0 &&
+                    (box + width) < session.State.Cells.Count, Is.True, "804 在棋盘内部，八邻格都在盘上");
+                var neighbours = NeighboursOf(width, box);
+                int vacated = empties.Max();
+                Assert.That(neighbours, Has.Member(vacated), "另一个空格是 804 的邻格");
+                Assert.That(neighbours, Has.No.Member(merged), "第二次合成的结果在八邻格外");
+
+                // 页面空闲后自己提交自动补位，补上邻格里唯一的空格。
+                yield return WaitFor(() => commits.Any(commit => commit.Command.Kind == MergeCommandType.AutoEmit),
+                    "棋盘空闲后页面提交自动补位");
+                var autoEmit = commits.Single(commit => commit.Command.Kind == MergeCommandType.AutoEmit);
+                var filled = autoEmit.Events.Where(item => item.Kind == MergeEventKind.PieceSpawned).ToArray();
+                Assert.That(filled.Select(item => (item.Source, item.Target)), Is.EqualTo(new[] { (box, vacated) }),
+                    "产物从 804 飞到空着的邻格");
+                Assert.That(neighbours.All(cell => session.State.States[cell] != CellState.Empty), Is.True, "八邻格补满");
+                yield return WaitForPresentation(session);
+                AssertBoard(session.State);
+                yield return Capture("online-auto-emit-filled");
+                yield return AssertConfirmedAsPredicted("自动补位");
+
+                // 把八邻格外的合成结果收进背包腾出一格，再用界面点两次 804：第一次选中，第二次产出一件，落在八邻格外。
+                yield return DragToBag(merged);
+                Assert.That(commits[^1].Command, Is.EqualTo(MergeCommand.StoreToBag(merged)), "合成结果收进背包");
+                yield return WaitForPresentation(session);
+                yield return WaitForIdle();
+                int beforeBoxTaps = commits.Count;
+                yield return Tap(box);
+                Assert.That(commits, Has.Count.EqualTo(beforeBoxTaps), "第一次点是选中");
+                yield return Tap(box);
+                Assert.That(commits[^1].Command, Is.EqualTo(MergeCommand.TapEmitter(box)), "第二次点产出");
+                var tapped = commits[^1].Events.Where(item => item.Kind == MergeEventKind.PieceSpawned).ToArray();
+                Assert.That(tapped, Has.Length.EqualTo(1), "每次一件");
+                Assert.That(tapped[0].Source, Is.EqualTo(box));
+                Assert.That(neighbours.Contains(tapped[0].Target) || tapped[0].Target == box, Is.False, "产物落在八邻格外");
+                yield return WaitForPresentation(session);
+                AssertBoard(session.State);
+                AssertTopBar(session.State);
+                yield return Capture("online-auto-emitter-tapped");
+                yield return AssertConfirmedAsPredicted("点 804 的产出");
+                Assert.That(commits.Count(commit => commit.Command.Kind == MergeCommandType.AutoEmit), Is.EqualTo(1),
+                    "邻格补满后不再自动补位");
+                yield break;
+            }
+
             if (production)
             {
                 // 步数预算是当前配置下第 1 天指令数的 1.5 倍（spec #86 Q17、Q18）：从开局快照按同一选步、开局逻辑时间在本地跑完第 1 天得到条数。
@@ -606,6 +706,7 @@ public sealed class OnlineMergeBoardTests
             Application.logMessageReceived -= OnLog;
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardChanged(OnChanged);
+            GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardRestored(OnRestored);
             Time.timeScale = savedTimeScale;
             GameClient.Instance.EnableLogMessage = savedLogging;
             replacement?.Dispose();
