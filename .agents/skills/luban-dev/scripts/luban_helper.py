@@ -191,7 +191,7 @@ class LubanConfigHelper:
                         "full_name": full_name,
                         "flags": self._cell(row, 2, False),
                         "unique": self._cell(row, 3, True),
-                        "comment": self._cell(row, 6),
+                        "comment": self._cell(row, 5),  # F 列 comment；G 列是 tags
                         "sheet": sheet.title,
                         "items": []
                     }
@@ -228,9 +228,9 @@ class LubanConfigHelper:
                 return enum
         return None
 
-    def add_enum(self, full_name: str, items: List[Dict], flags: bool = False,
+    def add_enum(self, full_name: str, items: List[Dict], sheet_name: str, flags: bool = False,
                  unique: bool = True, comment: str = "") -> bool:
-        """新增枚举"""
+        """新增枚举，写到 __enums__.xlsx 的指定页。"""
         if not self.enums_file.exists():
             print(f"错误: 文件不存在 {self.enums_file}")
             return False
@@ -242,7 +242,11 @@ class LubanConfigHelper:
             return False
 
         wb = self._load_writable_workbook(self.enums_file)
-        sheet = wb.active
+        if sheet_name not in wb.sheetnames:
+            print(f"错误: 枚举页 {sheet_name} 不存在，可选: {', '.join(wb.sheetnames)}")
+            wb.close()
+            return False
+        sheet = wb[sheet_name]
 
         # 找到最后一行
         last_row = sheet.max_row
@@ -252,7 +256,7 @@ class LubanConfigHelper:
         sheet.cell(row=row_num, column=2, value=full_name)  # full_name
         sheet.cell(row=row_num, column=3, value=flags)       # flags
         sheet.cell(row=row_num, column=4, value=unique)      # unique
-        sheet.cell(row=row_num, column=7, value=comment)     # comment
+        sheet.cell(row=row_num, column=6, value=comment)     # F 列 comment
 
         # 添加第一个枚举项
         if items:
@@ -273,7 +277,7 @@ class LubanConfigHelper:
         self._save_workbook(wb, self.enums_file)
         wb.close()
 
-        print(f"✓ 已添加枚举: {full_name}")
+        print(f"✓ 已添加枚举: {full_name}（页 {sheet_name}）")
         return True
 
     def _find_enum_range(self, wb, enum_name: str) -> Optional[Tuple[Any, int, int]]:
@@ -344,7 +348,7 @@ class LubanConfigHelper:
         sheet, target_row, _ = found
         updated = []
         if comment is not None:
-            sheet.cell(row=target_row, column=7, value=comment)  # G列 = comment
+            sheet.cell(row=target_row, column=6, value=comment)  # F列 = comment
             updated.append(f"comment={comment}")
         if flags is not None:
             sheet.cell(row=target_row, column=3, value=flags)  # C列 = flags
@@ -4827,6 +4831,7 @@ def main():
     enum_add = enum_subparsers.add_parser("add", help="新增枚举")
     enum_add.add_argument("name", metavar="NAME", help="枚举全名 (如 test.EWeaponType)")
     enum_add.add_argument("--values", required=True, help="枚举值，格式: name1=value1:alias1,name2=value2:alias2")
+    enum_add.add_argument("--sheet", required=True, help="写入 __enums__.xlsx 的哪一页（如 二合）")
     enum_add.add_argument("--comment", default="", help="枚举注释")
     enum_add.add_argument("--flags", action="store_true", help="是否为标志枚举")
     enum_delete = enum_subparsers.add_parser("delete", help="删除枚举")
@@ -5248,7 +5253,7 @@ def main():
                 if value is None:
                     value = len(items) + 1
                 items.append({"name": name, "value": int(value), "alias": alias})
-            helper.add_enum(args.name, items, args.flags, True, args.comment)
+            helper.add_enum(args.name, items, args.sheet, args.flags, True, args.comment)
         elif args.enum_command == "delete":
             helper.delete_enum_safe(args.name, args.force)
         elif args.enum_command == "update":

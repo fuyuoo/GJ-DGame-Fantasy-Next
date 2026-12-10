@@ -53,11 +53,12 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 ### enum add - 新增枚举
 ```bash
-python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas enum add test.EWeaponType --values "SWORD=1:剑,BOW=2:弓,STAFF=3:法杖" --comment "武器类型"
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas enum add test.EWeaponType --sheet 通用 --values "SWORD=1:剑,BOW=2:弓,STAFF=3:法杖" --comment "武器类型"
 ```
 
 **参数**：
 - `name`（位置参数）— 枚举全名（包含模块，如 `test.EWeaponType`）
+- `--sheet`: 必填，写入 `__enums__.xlsx` 的哪一页（如二合玩法的枚举写 `二合`）；页不存在时报错并列出可选页
 - `--values`: 枚举值，格式 `name=value:alias,name2=value2:alias2`
 - `--comment`: 枚举注释
 - `--flags`: 是否为标志枚举（可选）
