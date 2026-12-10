@@ -48,9 +48,9 @@ namespace DGame.SharedGameplay
             }
         }
 
-        /// <summary>可激活：格子允许激活的手动发射器（点击发射、跳过充能）或资源棋子（收取）。</summary>
+        /// <summary>可激活：格子允许激活的发射器（任一发射方式；点击发射、跳过充能）或资源棋子（收取）。</summary>
         public static bool CanActivate(MergeRules rules, IMergeQuery state, int cell) =>
-            CheckManualEmitter(rules, state, cell) == MergeRejection.None ||
+            CheckEmitter(rules, state, cell) == MergeRejection.None ||
             CheckResource(rules, state, cell) == MergeRejection.None;
 
         /// <summary>可按 <paramref name="disposal"/>（出售或删除）处置：格子允许处置，且棋子的处置方式就是这一种。</summary>
@@ -128,13 +128,13 @@ namespace DGame.SharedGameplay
                 : MergeRejection.None;
         }
 
-        /// <summary>点击发射、跳过充能的准入：格子允许激活，棋子是手动发射器。</summary>
-        internal static MergeRejection CheckManualEmitter(MergeRules rules, IMergeQuery state, int cell)
+        /// <summary>点击发射、跳过充能的准入：格子允许激活，棋子是发射器（任一发射方式）。</summary>
+        internal static MergeRejection CheckEmitter(MergeRules rules, IMergeQuery state, int cell)
         {
             var rejection = CheckPiece(rules, state, cell, CellAction.Activate);
             if (rejection != MergeRejection.None)
                 return rejection;
-            return rules.Pieces[state.Cells[cell]].Emitter?.Mode == EmitMode.Manual
+            return rules.Pieces[state.Cells[cell]].Kind == PieceKind.Emitter
                 ? MergeRejection.None
                 : MergeRejection.NotEmitter;
         }

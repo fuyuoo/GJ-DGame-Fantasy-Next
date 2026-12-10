@@ -2,13 +2,14 @@ using DGame.SharedGameplay;
 using static CaseFixture;
 
 /// <summary>
-/// 自动补位的固定用例（spec #100 Q3–Q6、Q9）：受控配置，预期逐条按 spec 手工推导。
+/// 自动发射器的固定用例（spec #100 Q3–Q9、Q12）：自动补位、点击与跳过充能、发射器耗尽保留格子状态。受控配置，预期逐条按 spec 手工推导。
 /// 掉落袋混装的抽取顺序用独立实现的 SplitMix64 按「种子 7、指令序号」算出，不经被测代码。
 /// 格子写法同 <see cref="RuleCases"/>，另加「~恢复时间」表示发射器各层次数都用完；八邻格按 X、再按 Y 从小到大，
 /// 3×3 棋盘中间格 4 的邻格顺序是 0、3、6、1、7、2、5、8。
 /// 开局时间 1000；每条指令的序号按提交顺序从 1 递增（含被拒绝和不打印的铺垫指令）。
-/// 受控棋子表：1→2、5、13 是普通产品（可删除）；20 手动发射器；自动发射器（不可处置，1 层，充能 600 秒）
-/// 30（袋 [1]，16 次）、31（袋 [1]，8 次）、32（袋 [1×2, 5×1]，16 次）、33（袋 [13]，16 次）。
+/// 受控棋子表：1→2、5、13 是普通产品（可删除）；发射器都不可处置、1 层、充能 600 秒、跳过系数 2：
+/// 手动 20（袋 [1]，3 次）、21（袋 [1]，2 次，耗尽变 5）；自动 30（袋 [1]，16 次）、31（袋 [1]，8 次）、
+/// 32（袋 [1×2, 5×1]，16 次）、33（袋 [13]，16 次）、34→35（袋 [1]，各 2 次，35 链顶）。
 /// </summary>
 internal static class AutoEmitterCases
 {
@@ -18,7 +19,8 @@ internal static class AutoEmitterCases
         "Spawn 1 4>0; Spawn 1 4>3; Spawn 1 4>6; Spawn 1 4>1; Spawn 1 4>7; Spawn 1 4>2; Spawn 1 4>5; Spawn 1 4>8";
 
     /// <param name="formal">正式配置，格子准入分支取它的格子状态表。</param>
-    public static FixedCase[] Run(MergeRules formal) => [Fill(), Charge(), Order(), CellAccess(formal), Query(formal)];
+    public static FixedCase[] Run(MergeRules formal) =>
+        [Fill(), Charge(), Order(), CellAccess(formal), Query(formal), Manual(), SkipCharge(), DepletedKeepsState(formal)];
 
     /// <summary>
     /// 中间格的自动发射器一轮补满 8 个邻空格，体力不变、没有资源事件；邻格全满拒绝 NothingToEmit，状态与摘要不变、不进临时奖励仓。
@@ -188,6 +190,111 @@ internal static class AutoEmitterCases
             "NothingToEmit [20N 0E] 100/100/100 depot[] t1000");
     }
 
+    /// <summary>
+    /// 点击自动发射器（spec Q6–Q8）：每次一件，落全盘最近空格（5×1 棋盘格 0 的八邻只有格 1，产物落到格 2、3）。
+    /// 第一局体力 0：成功、没有资源事件；2 次用完后恢复时间 = 首件 1001 + 600，再点拒绝 EmitterCharging。第二局满盘 BoardFull。
+    /// 第三局受控杂项 AutoEmitterStaminaCost=2（手动发射器仍是 1）、体力 3：点一次扣 2，剩 1 拒绝 NotEnoughStamina。
+    /// 第四局：入包 CannotStore，出售、删除 CannotDispose；点两次用完后与同级的合成，得到的 35 次数全满（再点两次才进入充能）。
+    /// </summary>
+    private static FixedCase Manual()
+    {
+        var tap = MergeCommand.TapEmitter(0);
+        var script = new Script(Rules(5, "34N 1N 0E 0E 0E", Settings(stamina: 0)));
+        script.Open();
+        script.Do(1001, tap);
+        script.Do(1002, tap);
+        script.Do(1003, tap);
+
+        var full = new Script(Rules(2, "34N 1N"));
+        full.Do(1001, tap);
+
+        var costly = new Script(Rules(5, "34N 0E 0E 0E 0E", Settings(autoCost: 2, stamina: 3)));
+        costly.Do(1001, tap);
+        costly.Do(1002, tap);
+
+        var pieces = new Script(Rules(5, "34N 34N 0E 0E 0E"));
+        pieces.Do(1001, MergeCommand.StoreToBag(0));
+        pieces.Do(1001, MergeCommand.Sell(0));
+        pieces.Do(1001, MergeCommand.Delete(0));
+        pieces.Do(1001, tap);
+        pieces.Do(1002, tap);
+        pieces.Do(1003, MergeCommand.Drag(0, 1));
+        pieces.Do(1004, MergeCommand.TapEmitter(1));
+        pieces.Do(1005, MergeCommand.TapEmitter(1));
+        const string opening = " [34N 34N 0E 0E 0E] 100/100/100 depot[] t1000";
+        return script.Case("auto-emitter-manual", [full, costly, pieces],
+            "open [34N 1N 0E 0E 0E] 0/100/100 depot[] t1000",
+            "None [34N 1N 1N 0E 0E] 0/100/100 depot[] t1001 Spawn 1 0>2",
+            "None [34N~1601 1N 1N 1N 0E] 0/100/100 depot[] t1002 Spawn 1 0>3",
+            "EmitterCharging [34N~1601 1N 1N 1N 0E] 0/100/100 depot[] t1002",
+            "BoardFull [34N 1N] 100/100/100 depot[] t1000",
+            "None [34N 1N 0E 0E 0E] 1/100/100 depot[] t1001 Res Stamina-2 from 0; Spawn 1 0>1",
+            "NotEnoughStamina [34N 1N 0E 0E 0E] 1/100/100 depot[] t1001",
+            "CannotStore" + opening,
+            "CannotDispose" + opening,
+            "CannotDispose" + opening,
+            "None [34N 34N 1N 0E 0E] 100/100/100 depot[] t1001 Spawn 1 0>2",
+            "None [34N~1601 34N 1N 1N 0E] 100/100/100 depot[] t1002 Spawn 1 0>3",
+            "None [0E 35N 1N 1N 0E] 100/100/100 depot[] t1003 Merge 0>1 =35",
+            "None [1N 35N 1N 1N 0E] 100/100/100 depot[] t1004 Spawn 1 1>0",
+            "None [1N 35N~1604 1N 1N 1N] 100/100/100 depot[] t1005 Spawn 1 1>4");
+    }
+
+    /// <summary>
+    /// 跳过充能（spec Q7）：价格序列为空、最低价 1，按 max(1, ceil(系数 2 × 剩余秒 / 600)) 收钻石。
+    /// 3×3 中间格的 8 次自动发射器未充能时拒绝 NotCharging；补满一轮后（恢复 1601）腾出格 0、8，1150 时仍在充能、自动补位拒绝；
+    /// 剩 451 秒跳过收 ceil(902 / 600) = 2，之后自动补位立即补上 0、8。
+    /// 第二局：手动发射器（系数、充能秒数相同）同样在 1001 用完、1150 跳过，也收 2。第三局钻石 1 不够：NotEnoughDiamond。
+    /// </summary>
+    private static FixedCase SkipCharge()
+    {
+        var skip = MergeCommand.SkipCharge(4);
+        var script = new Script(Rules(3, "0E 0E 0E 0E 31N 0E 0E 0E 0E", Settings(skipPrices: [])));
+        script.Do(1001, skip);
+        script.Do(1001, s_autoEmit);
+        Clear(script, 1100, 0, 8);
+        script.Do(1150, s_autoEmit);
+        script.Do(1150, skip);
+        script.Do(1150, s_autoEmit);
+
+        var manual = new Script(Rules(3, "0E 0E 0E 0E 20N 0E 0E 0E 0E", Settings(skipPrices: [])));
+        manual.Setup(1001, MergeCommand.TapEmitter(4), 3);
+        manual.Do(1150, skip);
+
+        var poor = new Script(Rules(3, "0E 0E 0E 0E 31N 0E 0E 0E 0E", Settings(diamond: 1, skipPrices: [])));
+        poor.Do(1001, s_autoEmit);
+        poor.Do(1150, skip);
+        const string emptied = "[0E 1N 1N 1N 31N~1601 1N 1N 1N 0E]";
+        return script.Case("auto-emitter-skip-charge", [manual, poor],
+            "NotCharging [0E 0E 0E 0E 31N 0E 0E 0E 0E] 100/100/100 depot[] t1000",
+            $"None [1N 1N 1N 1N 31N~1601 1N 1N 1N 1N] 100/100/100 depot[] t1001 {AroundCenter}",
+            $"NothingToEmit {emptied} 100/100/100 depot[] t1100",
+            "None [0E 1N 1N 1N 31N 1N 1N 1N 0E] 100/100/98 depot[] t1150 Res Diamond-2 from 4; SkipCharge 4",
+            "None [1N 1N 1N 1N 31N 1N 1N 1N 1N] 100/100/98 depot[] t1150 Spawn 1 4>0; Spawn 1 4>8",
+            "None [0E 1N 0E 1N 20N 0E 0E 1N 0E] 98/100/98 depot[] t1150 Res Diamond-2 from 4; SkipCharge 4",
+            $"None [1N 1N 1N 1N 31N~1601 1N 1N 1N 1N] 100/100/1 depot[] t1001 {AroundCenter}",
+            "NotEnoughDiamond [1N 1N 1N 1N 31N~1601 1N 1N 1N 1N] 100/100/1 depot[] t1001");
+    }
+
+    /// <summary>
+    /// #94（spec Q12）：发射器耗尽换成耗尽棋子时格子保持原状态。受控表（半遮罩可激活）：半遮罩格 0 上 2 次、耗尽变 5 的手动发射器
+    /// 点两次后换成 5，格子仍是半遮罩、没有 CellStateChanged。正式表同一局面点击拒绝 CellLocked。
+    /// </summary>
+    private static FixedCase DepletedKeepsState(MergeRules formalRules)
+    {
+        var tap = MergeCommand.TapEmitter(0);
+        var script = new Script(Rules(4, "21H 0E 0E 0E", cellStates: HalfMaskActivates()));
+        script.Do(1001, tap);
+        script.Do(1002, tap);
+
+        var formal = new Script(Rules(4, "21H 0E 0E 0E", cellStates: [.. formalRules.CellStates.Values]));
+        formal.Do(1001, tap);
+        return script.Case("emitter-depleted-keeps-state", formal,
+            "None [21H 1N 0E 0E] 99/100/100 depot[] t1001 Res Stamina-1 from 0; Spawn 1 0>1",
+            "None [5H 1N 1N 0E] 98/100/100 depot[] t1002 Res Stamina-1 from 0; Spawn 1 0>2; Depleted 0=5",
+            "CellLocked [21H 0E 0E 0E] 100/100/100 depot[] t1000");
+    }
+
     /// <summary>铺垫：在 <paramref name="time"/> 依次删除这些格子上的棋子，不打印。</summary>
     private static void Clear(Script script, long time, params int[] cells)
     {
@@ -225,10 +332,11 @@ internal static class AutoEmitterCases
 
     private static string Empties(int count) => string.Concat(Enumerable.Repeat(" 0E", count));
 
-    private static MergeSettings Settings(int autoCost = 0, int stamina = 100) =>
+    /// <param name="skipPrices">跳过充能的价格序列，默认 [0]；空序列时直接按公式算。</param>
+    private static MergeSettings Settings(int autoCost = 0, int stamina = 100, int diamond = 100, int[]? skipPrices = null) =>
         new(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1, autoEmitterStaminaCost: autoCost,
-            initialStamina: stamina, initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: 5,
-            bubbleReleasePrices: [0], skipChargePrices: [0], skipChargeMinPrice: 1,
+            initialStamina: stamina, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 5,
+            bubbleReleasePrices: [0], skipChargePrices: skipPrices ?? [0], skipChargeMinPrice: 1,
             backpackInitialSlots: 1, backpackMaxSlots: 1, commandTimeToleranceSeconds: 10);
 
     private static MergeRules Rules(int width, string cells, MergeSettings? settings = null,
@@ -239,12 +347,13 @@ internal static class AutoEmitterCases
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0,
                 afterMergeDrops: [], emitter: null);
-        MergePiece Emitter(int id, int chain, EmitMode mode, int uses, params PieceCount[] bag) =>
-            new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
+        MergePiece Emitter(int id, int chain, EmitMode mode, int uses, PieceCount[] bag, int level = 1, int result = 0,
+            int depleted = 0) =>
+            new(id: id, kind: PieceKind.Emitter, resourceType: null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
                 afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: mode, dropBag: bag, usesPerLayer: uses, layers: 1, chargeSeconds: 600,
-                    skipChargeFactor: 2, depletedPieceId: 0));
+                    skipChargeFactor: 2, depletedPieceId: depleted));
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "auto-emitter-case", "v1", 7)],
@@ -252,11 +361,14 @@ internal static class AutoEmitterCases
             Pieces =
             [
                 Product(1, 1, 1, 2), Product(2, 1, 2, 0), Product(5, 2, 1, 0), Product(13, 3, 1, 0),
-                Emitter(20, 4, EmitMode.Manual, 3, new PieceCount(1, 1)),
-                Emitter(30, 5, EmitMode.Auto, 16, new PieceCount(1, 1)),
-                Emitter(31, 6, EmitMode.Auto, 8, new PieceCount(1, 1)),
-                Emitter(32, 7, EmitMode.Auto, 16, new PieceCount(1, 2), new PieceCount(5, 1)),
-                Emitter(33, 8, EmitMode.Auto, 16, new PieceCount(13, 1))
+                Emitter(20, 4, EmitMode.Manual, 3, [new PieceCount(1, 1)]),
+                Emitter(21, 9, EmitMode.Manual, 2, [new PieceCount(1, 1)], depleted: 5),
+                Emitter(30, 5, EmitMode.Auto, 16, [new PieceCount(1, 1)]),
+                Emitter(31, 6, EmitMode.Auto, 8, [new PieceCount(1, 1)]),
+                Emitter(32, 7, EmitMode.Auto, 16, [new PieceCount(1, 2), new PieceCount(5, 1)]),
+                Emitter(33, 8, EmitMode.Auto, 16, [new PieceCount(13, 1)]),
+                Emitter(34, 10, EmitMode.Auto, 2, [new PieceCount(1, 1)], result: 35),
+                Emitter(35, 10, EmitMode.Auto, 2, [new PieceCount(1, 1)], level: 2)
             ],
             CellStates = cellStates ?? CellStates(),
             InitialCells = initial,

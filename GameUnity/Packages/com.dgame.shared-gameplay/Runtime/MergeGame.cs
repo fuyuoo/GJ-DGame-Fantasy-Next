@@ -455,7 +455,7 @@ namespace DGame.SharedGameplay
 
         private MergeRejection TapEmitter(MergeState state, int cell, List<MergeEvent> events, ref MergeRandom random)
         {
-            var rejection = MergeCellAccess.CheckManualEmitter(Rules, state, cell);
+            var rejection = MergeCellAccess.CheckEmitter(Rules, state, cell);
             if (rejection != MergeRejection.None)
                 return rejection;
 
@@ -464,7 +464,9 @@ namespace DGame.SharedGameplay
             int target = MergeCellAccess.NearestEmpty(state, cell);
             if (target < 0)
                 return MergeRejection.BoardFull;
-            int cost = Rules.Settings.EmitterStaminaCost;
+            int cost = PieceAt(state, cell).Emitter.Mode == EmitMode.Auto
+                ? Rules.Settings.AutoEmitterStaminaCost
+                : Rules.Settings.EmitterStaminaCost;
             if (state.Stamina < cost)
                 return MergeRejection.NotEnoughStamina;
 
@@ -504,7 +506,7 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// 发射器产出一件到空格 <paramref name="target"/>：扣体力，用编号最小、还有次数的那一层（该层第一次被使用时起计充能），
-        /// 从掉落袋抽取；配置了耗尽棋子且各层次数都用完时换成耗尽棋子。调用方已确认还有次数、体力够。
+        /// 从掉落袋抽取；配置了耗尽棋子且各层次数都用完时换成耗尽棋子，格子保持原状态。调用方已确认还有次数、体力够。
         /// </summary>
         private void Emit(MergeState state, int cell, int target, int cost, List<MergeEvent> events, ref MergeRandom random)
         {
@@ -534,7 +536,9 @@ namespace DGame.SharedGameplay
             events.Add(new MergeEvent(MergeEventKind.PieceSpawned, cell, target, produced, 0));
             if (depleted)
             {
-                state.Put(cell, rule.DepletedPieceId, CellState.Normal);
+                // 耗尽不是格子状态的变化路径：格子状态与气泡计时不动，只换棋子、丢掉发射器状态。
+                state.Pieces[cell] = rule.DepletedPieceId;
+                state.Emitters[cell] = null;
                 events.Add(new MergeEvent(MergeEventKind.EmitterDepleted, cell, cell, rule.DepletedPieceId, 0));
             }
         }
@@ -570,7 +574,7 @@ namespace DGame.SharedGameplay
 
         private MergeRejection SkipCharge(MergeState state, int cell, List<MergeEvent> events)
         {
-            var rejection = MergeCellAccess.CheckManualEmitter(Rules, state, cell);
+            var rejection = MergeCellAccess.CheckEmitter(Rules, state, cell);
             if (rejection != MergeRejection.None)
                 return rejection;
             var piece = PieceAt(state, cell);

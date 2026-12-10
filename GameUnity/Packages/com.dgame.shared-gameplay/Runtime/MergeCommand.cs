@@ -168,7 +168,7 @@ namespace DGame.SharedGameplay
         /// <summary>把源格的棋子拖到目标格：依次按移动、合成、交换判定。</summary>
         public static MergeCommand Drag(int source, int target) => Create(MergeCommandType.Drag, source, target);
 
-        /// <summary>点击手动发射器：扣体力，从掉落袋抽一个棋子放到最近的空格。</summary>
+        /// <summary>点击发射器（任一发射方式）：按发射方式扣体力，从掉落袋抽一个棋子放到最近的空格。</summary>
         public static MergeCommand TapEmitter(int cell) => Create(MergeCommandType.TapEmitter, cell);
 
         /// <summary>花钻石补满发射器最快恢复的那一层。</summary>
