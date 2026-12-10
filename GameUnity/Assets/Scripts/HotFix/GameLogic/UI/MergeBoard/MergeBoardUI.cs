@@ -58,6 +58,8 @@ namespace GameLogic
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
         private MergeBoardPresenter m_presenter;
+        // 格子棋子图标与飞行图标共用，关闭时卸载。
+        private readonly MergeIconCache m_icons = new();
         private bool m_confirmClear;
 
         public override bool FullScreen => true;
@@ -132,13 +134,13 @@ namespace GameLogic
                 (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"),
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.ClaimDayReward);
-            m_grid = new MergeBoardGrid(this, m_tfFly, m_btnBag.transform, m_viewLogic);
+            m_grid = new MergeBoardGrid(this, m_tfFly, m_btnBag.transform, m_viewLogic, m_icons);
             m_presenter = new MergeBoardPresenter(gameObject, m_tfFly, new Dictionary<RewardType, Transform>
             {
                 [RewardType.Stamina] = m_tfEnergyImg,
                 [RewardType.Gold] = m_tfCoinImg,
                 [RewardType.Diamond] = m_tfDiamondImg
-            }, m_grid, m_orderBar, m_btnBag.transform, session);
+            }, m_grid, m_orderBar, m_btnBag.transform, session, m_icons);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -163,7 +165,7 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             m_viewLogic.Dispose();
             m_grid.Dispose();
-            m_presenter.Dispose();
+            m_icons.Dispose();
         }
 
         // 切到后台时未播完的表现直接跳到终态。

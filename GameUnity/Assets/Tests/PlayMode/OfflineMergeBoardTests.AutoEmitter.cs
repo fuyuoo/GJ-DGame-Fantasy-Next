@@ -243,6 +243,112 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 首次合出 804（spec #118 Q11）：803 + 803 合成落地的同一帧，目标格已显示 804 的图标；
+    /// 随后自动补位的第一件产物起飞时，804 格图标仍在。同一夹具记录从打开窗口到首次显示棋盘格的毫秒数。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator NewEmitterIconShowsTheFrameItLands() => Run(NewEmitterIconShowsTheFrameItLandsSteps());
+
+    private static IEnumerator NewEmitterIconShowsTheFrameItLandsSteps()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        IMergeBoardSession session = null;
+        bool merging = false, autoEmitted = false;
+        int center = -1, source = -1;
+        long openMs = -1;
+        Sprite landed = null, atFirstFlight = null;
+        bool landedSeen = false, flightSeen = false;
+        var watch = new System.Diagnostics.Stopwatch();
+
+        Image Icon(int cell) => GameObject.Find($"MergeCell{cell}")?.transform.Find("ItemRoot/Item/GameImage")
+            ?.GetComponent<Image>();
+        // 回调里不能断言：找不到节点时当作不显示。
+        bool ItemShown(int cell) => GameObject.Find($"MergeCell{cell}")?.transform.Find("ItemRoot/Item") is { } item &&
+                                item.gameObject.activeSelf;
+        bool Flying() => GameObject.Find("tempFly") is { } fly &&
+                         fly.transform.Cast<Transform>().Any(child => child.name == "MergeRewardFly");
+        // 画面渲染前读取：这一帧里落地刷新、起飞都已发生，读到的就是这一帧画出来的图标。
+        void OnWillRender()
+        {
+            if (openMs < 0 && GameObject.Find("MergeCell0") != null)
+                openMs = watch.ElapsedMilliseconds;
+            if (merging && !landedSeen && !ItemShown(source))
+            {
+                landedSeen = true;
+                landed = Icon(center).sprite;
+            }
+            if (autoEmitted && !flightSeen && Flying())
+            {
+                flightSeen = true;
+                atFirstFlight = Icon(center).sprite;
+            }
+        }
+        void OnCommitted(IMergeBoardSession from, MergeCommitted commit)
+        {
+            if (from == session && commit.Command.Kind == MergeCommandType.AutoEmit)
+                autoEmitted = true;
+        }
+        Canvas.willRenderCanvases += OnWillRender;
+        GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            const int box = JEWELRY_BOX - 1;
+            Assert.That(production.Pieces[box].MergeResultId, Is.EqualTo(JEWELRY_BOX), "803 + 803 合成 804");
+            Assert.That(production.Pieces[box].Emitter?.Mode, Is.Not.EqualTo(EmitMode.Auto), "803 不会自己补位");
+            var config = AutoEmitterRules(production);
+            center = config.Center;
+            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, session);
+            watch.Start();
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            Debug.Log($"GM 离线棋盘从打开窗口到首次显示棋盘格：{openMs} ms");
+            Assert.That(openMs, Is.GreaterThanOrEqualTo(0), "记录到首次显示棋盘格");
+
+            // 5×5 空地里、八邻格外的一格放另一个 803，拖到中心合成：804 落在中心，八邻格留给自动补位。
+            source = center - 2 * session.State.Width - 2;
+            yield return WaitForIdle();
+            Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(center, box, 0), out var putTarget) &&
+                putTarget == MergeRejection.None, Is.True, "GM 放 803 到中心");
+            Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(source, box, 0), out var putSource) &&
+                putSource == MergeRejection.None, Is.True, "GM 放另一个 803");
+            yield return WaitForPresentation(session);
+            yield return WaitForIdle();
+
+            merging = true;
+            yield return Drag(source, center);
+            Assert.That(session.State.Cells[center], Is.EqualTo(JEWELRY_BOX), "合成出 804");
+            yield return WaitFor(() => !ItemShown(source), "合成落地");
+            yield return Capture("new-emitter-landed");
+            yield return WaitFor(() => landedSeen, "落地这一帧画面渲染");
+            string boxIcon = TbMergePieceConfig.DataMap[JEWELRY_BOX].Icon;
+            Assert.That(landed, Is.Not.Null, "落地同一帧 804 格有图标");
+            Assert.That(landed.name, Is.EqualTo(boxIcon), "落地同一帧显示的是 804 的图标");
+            Assert.That(Icon(center).enabled, Is.True, "804 格图标显示着");
+
+            yield return WaitFor(() => autoEmitted && Flying(), "自动补位第一件产物起飞");
+            yield return Capture("new-emitter-first-flight");
+            yield return WaitFor(() => flightSeen, "起飞这一帧画面渲染");
+            Assert.That(atFirstFlight, Is.Not.Null, "第一件产物起飞时 804 格仍有图标");
+            Assert.That(atFirstFlight.name, Is.EqualTo(boxIcon), "起飞时仍是 804 的图标");
+
+            yield return WaitForPresentation(session);
+            yield return Click(Find("CloseMergeBoard"));
+        }
+        finally
+        {
+            Canvas.willRenderCanvases -= OnWillRender;
+            GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
     /// <summary>正式规则上把棋盘中部 5×5 摆成空格，中心格留给 GM 放珠宝盒。</summary>
     private static (MergeRules Rules, int Center) AutoEmitterRules(MergeRules production)
     {

@@ -1772,7 +1772,8 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 图标异步加载，首次加载可能晚一帧（spec #73 Q9）：读图标、截图或放哨兵图之前，等界面上的图标都按当前状态加载完成——
-    /// 棋盘格的棋子和奖励遮罩，临时奖励仓入口，订单卡的需求与奖励，打开着的背包格。发射器角标是嵌在格子里的粒子，不用等加载。
+    /// 棋盘格的奖励遮罩，临时奖励仓入口，订单卡的需求与奖励，打开着的背包格；棋盘格的棋子同步取图（spec #118 Q11），
+    /// 这里只核对与状态一致。发射器角标是嵌在格子里的粒子，不用等加载。
     /// </summary>
     internal static IEnumerator WaitForIcons(IMergeBoardSession session) =>
         WaitFor(() => IconsLoaded(session), "图标加载完成");

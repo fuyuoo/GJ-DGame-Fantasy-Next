@@ -28,6 +28,7 @@ namespace GameLogic
         private readonly Transform m_tfFly;
         private readonly Transform m_tfBag;
         private readonly MergeBoardViewLogic m_viewLogic;
+        private readonly MergeIconCache m_icons;
         private readonly List<MergeBoardCell> m_cells = new();
         // 每格上次显示的内容、充能比例和订单底板；格子新建后为空，第一次必定显示。
         private MergeCellView?[] m_shownCells;
@@ -41,8 +42,11 @@ namespace GameLogic
         /// <param name="owner">棋盘页窗口：格子 Widget 挂在它下面。</param>
         /// <param name="flyLayer">飞行层，拖动中的棋子画在其他格子上面。</param>
         /// <param name="bag">背包按钮：棋子拖到它上面是入包。</param>
-        public MergeBoardGrid(UIBase owner, Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic)
+        /// <param name="icons">棋盘页的图标缓存：棋子图标同步取图，落地当帧就有图。</param>
+        public MergeBoardGrid(UIBase owner, Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic,
+            MergeIconCache icons)
         {
+            m_icons = icons;
             m_owner = owner;
             m_gridBoard = owner.transform.Find("Design/BoardPart/BoardGrid").GetComponent<GridLayoutGroup>();
             m_tfChoose = owner.transform.Find("Design/BoardPart/TempEffect");
@@ -75,7 +79,8 @@ namespace GameLogic
                 {
                     m_shownCells[i] = cells[i];
                     m_shownCharges[i] = data.Charges[i];
-                    m_cells[i].Show(cells[i], RewardIcon(i, cells[i].State), data.Charges[i]);
+                    var icon = cells[i].Piece == 0 ? null : m_icons.Get(TbMergePieceConfig.DataMap[cells[i].Piece].Icon);
+                    m_cells[i].Show(cells[i], icon, RewardIcon(i, cells[i].State), data.Charges[i]);
                 }
                 else
                     ShowCharge(i, data.Charges[i]);

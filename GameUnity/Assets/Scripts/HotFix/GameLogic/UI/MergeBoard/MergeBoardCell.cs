@@ -4,7 +4,6 @@ using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -84,7 +83,8 @@ namespace GameLogic
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
         }
 
-        // 图片都按地址异步设置：有没有图按地址判断显隐；不显示时只隐藏节点、不清图片，下次显示的请求替换旧图。
+        // 棋子图标由棋盘格从图标缓存同步取图（落地当帧就有图），加载失败时不显示。
+        // 订单底板和奖励图标按地址异步设置：有没有图按地址判断显隐；不显示时只隐藏节点、不清图片，下次显示的请求替换旧图。
 
         /// <summary>来源 SlotViewMono.ApplyOrderBadge：订单需要的棋子所在的格子垫一块底板，空为不显示。</summary>
         /// <param name="badge">底板图片地址。</param>
@@ -95,9 +95,10 @@ namespace GameLogic
         }
 
         /// <param name="view">这一格的显示内容。</param>
+        /// <param name="icon">棋子图标；没有棋子或加载失败为空。</param>
         /// <param name="rewardIcon">奖励遮罩的奖励图标地址，空为不显示奖励。</param>
         /// <param name="charge">发射器剩余充能时间占一个充能周期的比例，0 为没有在充能。</param>
-        internal void Show(MergeCellView view, string rewardIcon, float charge)
+        internal void Show(MergeCellView view, Sprite icon, string rewardIcon, float charge)
         {
             var state = view.State;
             // 发射器右下角的角标粒子只按界面逻辑给的三态显隐（充能中为无）：星星常在，手动发射器再加体力闪电。
@@ -106,8 +107,8 @@ namespace GameLogic
             m_goMaxLevel.SetActive(view.MaxLevel);
             ShowCharge(charge);
             Item.gameObject.SetActive(view.Piece != 0);
-            m_imgIcon.SetSprite(view.Piece == 0 ? null : TbMergePieceConfig.DataMap[view.Piece].Icon,
-                cancellationToken: m_destroyToken);
+            m_imgIcon.sprite = icon;
+            m_imgIcon.enabled = icon != null;
             m_goBubble.SetActive(state == CellState.Bubble);
             m_goHalfMask.SetActive(state == CellState.HalfMask);
             m_imgIcon.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
