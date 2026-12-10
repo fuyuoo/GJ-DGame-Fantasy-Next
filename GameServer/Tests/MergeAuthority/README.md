@@ -12,7 +12,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1 -Mong
 - **演练阶段（`-m Develop`）**：一个系统进程启动配置里的全部进程。
   - 开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件、完整状态字节和状态摘要。
   - 覆盖合法合成并解开遮罩、空源格拒绝、重复批次只结算一次、逻辑时间超前与倒退被拒后按快照恢复；测试丢弃首次确认作为应用层丢包模拟。
-  - 之后逐条提交预设场景里的生产指令（合成出发射器、点击发射器、跳过充能、收取、释放、戳破、领取），再用 GM 指令生成气泡和临时奖励仓棋子，走通释放、收取、领取的成功路径，然后是出售、删除、撤销、入包、出包、扩容，最后交付第 1 天的全部订单并领取日奖励换天，每条确认都与 Headless 一致。
+  - 之后逐条提交预设场景里的生产指令（合成出发射器、点击发射器、跳过充能、收取、释放、戳破、领取），用 GM 指令摆出自动发射器后提交两条自动补位（第一条补满八邻空格，第二条 `NothingToEmit`），再用 GM 指令生成气泡和临时奖励仓棋子，走通释放、收取、领取的成功路径，然后是出售、删除、撤销、入包、出包、扩容，最后交付第 1 天的全部订单并领取日奖励换天，每条确认都与 Headless 一致。
   - 其中最后 8 条（含交付订单和领取日奖励）按断网积压处理：握手换支后一批补发，逐条拒绝原因、全部事件和最终状态与客户端本地预测（Headless）一致；再把同一批原样重发一次，交付和领取只结算一次。
   - 纯生产 3 个经营日（`ProductionOnlyThreeDays`）：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless（`--from-state`）跑固定时间脚本试玩 `orders-3days-fixed`，逐条提交，每条的拒绝原因、事件和状态摘要与 Headless 一致；断言指令里没有 GM 类型，3 个日奖励都领取、经营日到 4。只靠发射器产出、合成、交付和换天，证明服务端权威在纯生产下与共享规则一致。全部指令取开局逻辑时间，因为服务器拒绝晚于“收到时间 + 容差”（`CommandTimeToleranceSeconds`）的逻辑时间，而原脚本每步推进 1 秒。
 - **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。
@@ -30,9 +30,9 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1 -Mong
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -MongoExe C:/path/to/mongod.exe
 ```
 
-票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；合并门槛不加此参数。
+票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；合并门槛不加此参数。过滤只匹配 Unity PlayMode 用例，MergeAuthority 演练里的场景（如 `ProductionOnlyThreeDays`）在 `Run-Isolated.ps1` 里跑。
 
-该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，以及在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（奖励弹窗关闭前棋盘不可操作，关闭后显示新订单与解开的遮罩）。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端。缺少 Editor、依赖或未观察到本次测试结果时返回非零。
+该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（奖励弹窗关闭前棋盘不可操作，关闭后显示新订单与解开的遮罩），以及自动补位：GM 离线棋盘空闲时补满八邻格、充能与跳过后再补、拿着棋子时不补、9 与 10 级珠宝盒图标，联机自动补位与点击自动发射器经服务器确认。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端。缺少 Editor、依赖或未观察到本次测试结果时返回非零。
 
 ## 客户端协议
 
@@ -40,7 +40,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 - 成功的开局响应另带 `ServerTime`（服务器当前 Unix 秒），供客户端作逻辑时间锚点。
 - 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind`（共享核心 `MergeCommandType` 的整数值）和三个整数参数 `A`、`B`、`C`，参数含义与个数由共享核心按类型定义，客户端编码、Gate、Game 原样透传；回包按输入顺序返回每条拒绝码、领域事件（`CSMergeEvent`，字段同共享规则 `MergeEvent`）和最终快照。快照 `CSMergeSnapshot.State` 是完整玩法状态的字节，用 `MergeGame.Restore` 读取。
 - 逻辑时间由客户端用开局锚点加本机单调时钟生成，断网期间照常前进，每次打开玩法重新对时。服务端按指令携带的逻辑时间结算：晚于收到时间加容差（GameConfig `CommandTimeToleranceSeconds`）返回 `LogicalTimeAhead`，早于上一条已生效指令返回 `LogicalTimeRegressed`；两者都确认序号、状态不变，客户端重放对不上，按数据不一致走快照恢复。
-- 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`Sell`、`Delete`、`Undo`、`StoreToBag`、`TakeFromBag`、`ExpandBag`、`ClaimReward`、`DeliverOrder`、`ClaimDayReward`，以及 GM 生成 `GmPutPiece`、`GmStoreReward`。参数按 `MergeCommand` 工厂方法依次放在 `A`、`B`、`C`：`TakeFromBag` 为背包位置、目标格（`-1` 为行优先第一个空格），`DeliverOrder` 为订单 ID，`GmPutPiece` 为格子（`-1` 为行优先第一个空格）、棋子 ID、气泡秒数，`GmStoreReward` 为棋子 ID，其余见共享核心工厂方法。一批最多 `MergeGame.MaxCommandsPerBatch` 条，超出返回 `InvalidSequence`。
+- 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`Sell`、`Delete`、`Undo`、`StoreToBag`、`TakeFromBag`、`ExpandBag`、`ClaimReward`、`DeliverOrder`、`ClaimDayReward`、`AutoEmit`（无参数），以及 GM 生成 `GmPutPiece`、`GmStoreReward`。参数按 `MergeCommand` 工厂方法依次放在 `A`、`B`、`C`：`TakeFromBag` 为背包位置、目标格（`-1` 为行优先第一个空格），`DeliverOrder` 为订单 ID，`GmPutPiece` 为格子（`-1` 为行优先第一个空格）、棋子 ID、气泡秒数，`GmStoreReward` 为棋子 ID，其余见共享核心工厂方法。一批最多 `MergeGame.MaxCommandsPerBatch` 条，超出返回 `InvalidSequence`。
 - GM 生成是普通的批同步指令：客户端本地照常执行并上报，服务端只在开发环境（启动参数 `-m Develop`，`Host.CommandLineOptions.RuntimeMode`）用同一套规则结算；其余环境返回 `GmNotAllowed` 并确认序号，客户端重放对不上，按数据不一致走快照恢复。客户端入口是 GM 面板的快捷项（GM 配置表 `merge_put`、`merge_store`），只在 Editor 和开发包注册。未知类型或带了多余参数（`MergeCommand.TryCreate` 不通过）时返回 `UnsupportedCommand`，不确认序号、不改存档。
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。同一分支内最近 `MaxCommandsPerBatch`（64）条已确认序号重发会返回原确认，批次内已确认的前缀也可安全重发；更早的序号返回 `BranchClosed`，客户端握手后按快照恢复。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。

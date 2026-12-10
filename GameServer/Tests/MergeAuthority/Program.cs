@@ -197,23 +197,35 @@ Client.Run(async () =>
         "时间被拒后按快照恢复：换支并下发未受影响的权威状态");
 
     // 生产指令：合成出发射器、点击发射器，以及跳过充能、收取、释放、戳破、领取各一条，
-    // 再用 GM 指令生成气泡和临时奖励仓棋子走通释放、收取、领取，
+    // 再用 GM 指令摆出自动发射器走自动补位（成功一条、无可补位一条），
+    // 用 GM 指令生成气泡和临时奖励仓棋子走通释放、收取、领取，
     // 然后是出售 → 撤销 → 入包 → 出包 → 扩容和删除 → 撤销，
     // 最后交付第 1 天的全部订单并领取日奖励换天，逐条与 Headless 比较。
     var production = replay.Input.Operations.Skip(4).ToArray();
     var produced = replay.Steps.Skip(4).SelectMany(step => step.Events).Select(item => item.Kind).ToHashSet();
-    Require(production.Select(item => item.Kind).Distinct().Count() == 17 &&
+    Require(production.Select(item => item.Kind).Distinct().Count() == 18 &&
         produced.IsSupersetOf([MergeEventKind.PieceSpawned, MergeEventKind.BubbleReleased,
             MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed,
             MergeEventKind.PieceDisposed, MergeEventKind.PieceRestored, MergeEventKind.PieceStored,
             MergeEventKind.PieceTaken, MergeEventKind.BagExpanded, MergeEventKind.PieceDelivered,
             MergeEventKind.OrderDelivered, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced]),
-        "预设场景含全部 17 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
+        "预设场景含全部 18 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
         "出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
     // 最后 8 条留作断网积压：Headless 的逐条结果就是客户端断网期间的本地预测。
     // 这 8 条里有交付订单和领取日奖励（换天），以及换天后被拒绝的交付和领取各一条。
     const int backlogSize = 8;
     var online = production[..^backlogSize];
+
+    // 自动补位两条都在断网积压之前逐条确认：紧跟在 GM 摆放之后的第一条成功、产物来自摆放的那一格，第二条无可补位。
+    int firstAuto = Array.FindIndex(online, item => item.Kind == MergeCommandType.AutoEmit);
+    var put = online.ElementAtOrDefault(firstAuto - 1);
+    var autoSteps = replay.Steps.Skip(4).Where((_, index) => production[index].Kind == MergeCommandType.AutoEmit).ToArray();
+    Require(put.Kind == MergeCommandType.GmPutPiece && autoSteps.Length == 2 &&
+        online.Count(item => item.Kind == MergeCommandType.AutoEmit) == 2 &&
+        autoSteps[0].Rejection == MergeRejection.None &&
+        autoSteps[0].Events.Any(item => item.Kind == MergeEventKind.PieceSpawned && item.Source == put.A) &&
+        autoSteps[1].Rejection == MergeRejection.NothingToEmit && autoSteps[1].Events.Length == 0,
+        $"预设场景含自动补位两条：GM 在格 {put.A} 放 {put.B} 后补位成功、产物来源为该格，再补位拒绝 NothingToEmit，都在断网积压之前");
     for (int index = 0; index < online.Length; index++)
     {
         using var confirmed = await Submit(reconnected, version, corrected.Branch, online[index].Sequence, online[index]);

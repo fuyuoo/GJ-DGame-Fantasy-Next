@@ -114,7 +114,8 @@ internal static class RuleCases
             (MergeCommand.GmPutPiece(1, 5, 60), MergeCommand.Create(MergeCommandType.GmPutPiece, 1, 5, 60)),
             (MergeCommand.GmStoreReward(5), MergeCommand.Create(MergeCommandType.GmStoreReward, 5)),
             (MergeCommand.DeliverOrder(101), MergeCommand.Create(MergeCommandType.DeliverOrder, 101)),
-            (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward))
+            (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward)),
+            (MergeCommand.AutoEmit(), MergeCommand.Create(MergeCommandType.AutoEmit))
         ];
         string Try(Func<MergeCommand> create)
         {
@@ -158,7 +159,8 @@ internal static class RuleCases
                 "GmStoreReward 1 declared accepted extra rejected factory True",
                 "DeliverOrder 1 declared accepted extra rejected factory True",
                 "ClaimDayReward 0 declared accepted extra rejected factory True",
-                "kinds 17", "factories 17", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "AutoEmit 0 declared accepted extra rejected factory True",
+                "kinds 18", "factories 18", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
@@ -271,10 +273,7 @@ internal static class RuleCases
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "rule-case", "v1", 7)],
-            Settings = new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1,
-                initialStamina: 100, initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: 1,
-                bubbleReleasePrices: [0], skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: 1,
-                backpackMaxSlots: 1, commandTimeToleranceSeconds: 10),
+            Settings = Settings(),
             Pieces = [Piece(1, 1, 1, 2), Piece(2, 1, 2, 3), Piece(3, 1, 3, 0), Piece(5, 2, 1, 0)],
             CellStates = CellStates(),
             InitialCells = initial,

@@ -20,6 +20,10 @@ namespace GameProto
         /// 手动
         /// </summary>
         Manual = 1,
+        /// <summary>
+        /// 自动
+        /// </summary>
+        Auto = 2,
     }
 
 } 

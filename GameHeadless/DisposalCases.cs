@@ -221,8 +221,7 @@ internal static class DisposalCases
         formal.Do(MergeCommand.Sell(2));
         formal.Do(MergeCommand.StoreToBag(3));
 
-        var activate = new Script(Rules(3, board, cellStates: WithRow(
-            new MergeCellStateRule(CellState.HalfMask, false, true, true, false, false, false, true, false, CellState.Normal))));
+        var activate = new Script(Rules(3, board, cellStates: CellStates(halfMaskActivates: true)));
         activate.Do(MergeCommand.TapEmitter(0));
         activate.Do(MergeCommand.CollectResource(1));
 
@@ -347,10 +346,8 @@ internal static class DisposalCases
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "disposal-case", "v1", 7)],
-            Settings = new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1,
-                initialStamina: 100, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9,
-                bubbleReleasePrices: [0], skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: bagInitial,
-                backpackMaxSlots: 4, commandTimeToleranceSeconds: 10),
+            Settings = Settings(initialDiamond: diamond, bubbleExpirePieceId: 9, backpackInitialSlots: bagInitial,
+                backpackMaxSlots: 4),
             Pieces =
             [
                 Piece(1, PieceKind.Product, 1, 1, 2, PieceDisposal.Sell, 5),

@@ -15,7 +15,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
-public sealed class OfflineMergeBoardTests
+public sealed partial class OfflineMergeBoardTests
 {
     private static readonly FieldInfo s_sessionField =
         typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic); // redline-ok: 反射只用于注入离线棋盘会话，不用于断言
@@ -2095,7 +2095,7 @@ public sealed class OfflineMergeBoardTests
         var defaults = production.Settings;
         var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
             staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
-            initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
+            autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost, initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
             initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
             bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
             skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: 1, backpackMaxSlots: 3,
@@ -2165,7 +2165,7 @@ public sealed class OfflineMergeBoardTests
         var defaults = production.Settings;
         var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
             staminaRecoverSeconds: staminaRecoverSeconds ?? defaults.StaminaRecoverSeconds,
-            emitterStaminaCost: defaults.EmitterStaminaCost,
+            emitterStaminaCost: defaults.EmitterStaminaCost, autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost,
             initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
             initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
             bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,

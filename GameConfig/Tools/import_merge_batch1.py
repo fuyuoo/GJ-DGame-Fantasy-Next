@@ -15,13 +15,13 @@
 
 过滤、映射和修正规则
 - 棋子表（来源 ItemData）
-  - 导入：ItemType1=1 普通产品；ItemType1=2 且 ItemType2=1 手动发射器；ItemType1=8 且有链 ID 的
-    1–3 级前置物；ItemType1=4 资源棋子；珠宝盒 804–808（来源是自动发射器，日奖励会发放）按普通产品
-    导入，可获得、可合成，不带发射器数据、不自动发射（自动发射规则见 #37）。其余（资源道具 1–4、宝箱、
-    特殊物品、其余自动发射器 809–810、一次性发射器、策略工具）不导入。
-  - 合成结果取 MergeGroup 首项；结果未导入时置空，该棋子暂为链顶（808、1204）。
+  - 导入：ItemType1=1 普通产品；ItemType1=2 且 ItemType2=1 手动发射器；ItemType1=2 且 ItemType2=2
+    自动发射器（只有珠宝盒 804–810，spec #100）；ItemType1=8 且有链 ID 的 1–3 级前置物；ItemType1=4
+    资源棋子。其余（资源道具 1–4、宝箱、特殊物品、一次性发射器、策略工具）不导入。
+  - 合成结果取 MergeGroup 首项；结果未导入时置空，该棋子暂为链顶（1204）。
   - 处置方式：SellPrice >0 出售并保留售价，=0 删除，-1 或空 不可处置。
-  - 发射方式：发射器填“手动”，其余留空。资源类型：资源棋子按 ItemType2 填体力 / 金币 / 钻石，其余留空。
+  - 发射方式：来源 (2, 1) 填“手动”，(2, 2) 填“自动”，其余留空。资源类型：资源棋子按 ItemType2 填体力 /
+    金币 / 钻石，其余留空。
   - 资源收取值只取资源棋子的 ItemValue 数量；气泡释放价取 Cost。
   - 合成后掉落取 AfterMergeDrop，`[0, 权重]` 补成 `0,权重,0`；掉落袋取 DropItemPoint（DropItem 不用）。
   - 掉落袋、每层次数、层数、充能秒数、跳过系数、耗尽物只取发射器行（403 等前置物上的同名数据不导入）。
@@ -57,10 +57,8 @@ KINDS = {1: "普通产品", 2: "发射器", 8: "前置物", 4: "资源棋子"}
 STATES = {1: "空格", 2: "普通格", 3: "气泡格", 4: "半遮罩格", 5: "经营日遮罩", 6: "普通遮罩", 7: "奖励遮罩"}
 RESOURCES = {1: "体力", 2: "金币", 3: "钻石"}
 DAY_MASK, NORMAL = 5, 2
-# 来源手动发射器 (ItemType1, ItemType2) → 本工程 MergeEmitMode 枚举里的别名。
-MANUAL_EMITTER = {(2, 1): "手动"}
-# 来源是自动发射器的珠宝盒 4–8 级：按普通产品导入。
-PLAIN_JEWELRY_BOXES = range(804, 809)
+# 来源发射器 (ItemType1, ItemType2) → 本工程 MergeEmitMode 枚举里的别名。
+EMITTERS = {(2, 1): "手动", (2, 2): "自动"}
 # 日奖励里过滤掉的四类，键为 (ItemType1, ItemType2)；整类过滤写 (ItemType1, None)。
 DAY_REWARD_FILTERS = {(5, None): "宝箱", (3, None): "策略道具", (7, 1): "万能", (7, 2): "剪刀"}
 EXPERIENCE = 4
@@ -200,9 +198,8 @@ def main(source):
 
     def imported(item):
         kind = item["ItemType1"]
-        return (kind in (1, 4) or (kind, item["ItemType2"]) in MANUAL_EMITTER
-                or (kind == 8 and item["ItemTypeID"] >= 5 and item["ItemLevel"] <= 3)
-                or item["ID"] in PLAIN_JEWELRY_BOXES)
+        return (kind in (1, 4) or (kind, item["ItemType2"]) in EMITTERS
+                or (kind == 8 and item["ItemTypeID"] >= 5 and item["ItemLevel"] <= 3))
 
     pieces = [item for item in items if imported(item)]
     ids = {item["ID"] for item in pieces}
@@ -215,7 +212,7 @@ def main(source):
     piece_rows, text_rows, cut = [], [], []
     for item in pieces:
         piece_id, kind = item["ID"], item["ItemType1"]
-        emit_mode = MANUAL_EMITTER.get((kind, item["ItemType2"]))
+        emit_mode = EMITTERS.get((kind, item["ItemType2"]))
         emitter, resource = emit_mode is not None, kind == 4
         result = item["MergeGroup"][0][1] if item["MergeGroup"] else 0
         if result and result not in ids:
@@ -230,7 +227,7 @@ def main(source):
         depleted = item["DropItemLastID"] if emitter else 0
         texts = [TEXT_ID_BASE + item[key] for key in ("ItemTipsTitle", "ItemTipsDescription")]
         piece_rows.append([
-            piece_id, KINDS[1 if piece_id in PLAIN_JEWELRY_BOXES else kind],
+            piece_id, KINDS[kind],
             emit_mode, RESOURCES[item["ItemType2"]] if resource else None, item["ItemLevel"],
             item["ItemTypeID"], result or None, item["ItemValue"][0][1] if resource else 0, item["Cost"],
             "出售" if price > 0 else "删除" if price == 0 else "不可处置", max(price, 0),

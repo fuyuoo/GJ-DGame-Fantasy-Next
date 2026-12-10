@@ -1392,6 +1392,22 @@
     ]
   },
   {
+    "ID": 51100108,
+    "ArgNum": 0,
+    "Content": [
+      "9级珠宝盒",
+      "Lv. 9 Jewelry Box"
+    ]
+  },
+  {
+    "ID": 51100109,
+    "ArgNum": 0,
+    "Content": [
+      "10级珠宝盒",
+      "Lv. 10 Jewelry Box"
+    ]
+  },
+  {
     "ID": 51100110,
     "ArgNum": 0,
     "Content": [
@@ -2533,6 +2549,22 @@
     "Content": [
       "合成后提升至下一等级",
       "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200108,
+    "ArgNum": 0,
+    "Content": [
+      "合成后提升至下一等级",
+      "Merge to upgrade to the next level."
+    ]
+  },
+  {
+    "ID": 51200109,
+    "ArgNum": 0,
+    "Content": [
+      "已达最高等级",
+      "Max level reached."
     ]
   },
   {

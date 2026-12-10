@@ -2676,7 +2676,8 @@
   },
   {
     "Id": 804,
-    "Kind": 1,
+    "Kind": 2,
+    "EmitMode": 2,
     "Level": 4,
     "ChainId": 12,
     "MergeResultId": 805,
@@ -2685,11 +2686,20 @@
     "Disposal": 0,
     "SellPrice": 0,
     "AfterMergeDrops": [],
-    "DropBag": [],
-    "UsesPerLayer": 0,
-    "Layers": 0,
-    "ChargeSeconds": 0,
-    "SkipChargeFactor": 0,
+    "DropBag": [
+      {
+        "PieceId": 701,
+        "Count": 30
+      },
+      {
+        "PieceId": 702,
+        "Count": 1
+      }
+    ],
+    "UsesPerLayer": 16,
+    "Layers": 1,
+    "ChargeSeconds": 1500,
+    "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100103,
     "DescTextId": 51200103,
@@ -2697,7 +2707,8 @@
   },
   {
     "Id": 805,
-    "Kind": 1,
+    "Kind": 2,
+    "EmitMode": 2,
     "Level": 5,
     "ChainId": 12,
     "MergeResultId": 806,
@@ -2706,11 +2717,24 @@
     "Disposal": 0,
     "SellPrice": 0,
     "AfterMergeDrops": [],
-    "DropBag": [],
-    "UsesPerLayer": 0,
-    "Layers": 0,
-    "ChargeSeconds": 0,
-    "SkipChargeFactor": 0,
+    "DropBag": [
+      {
+        "PieceId": 701,
+        "Count": 20
+      },
+      {
+        "PieceId": 702,
+        "Count": 2
+      },
+      {
+        "PieceId": 703,
+        "Count": 1
+      }
+    ],
+    "UsesPerLayer": 16,
+    "Layers": 1,
+    "ChargeSeconds": 1500,
+    "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100104,
     "DescTextId": 51200104,
@@ -2718,7 +2742,8 @@
   },
   {
     "Id": 806,
-    "Kind": 1,
+    "Kind": 2,
+    "EmitMode": 2,
     "Level": 6,
     "ChainId": 12,
     "MergeResultId": 807,
@@ -2727,11 +2752,24 @@
     "Disposal": 0,
     "SellPrice": 0,
     "AfterMergeDrops": [],
-    "DropBag": [],
-    "UsesPerLayer": 0,
-    "Layers": 0,
-    "ChargeSeconds": 0,
-    "SkipChargeFactor": 0,
+    "DropBag": [
+      {
+        "PieceId": 701,
+        "Count": 20
+      },
+      {
+        "PieceId": 702,
+        "Count": 4
+      },
+      {
+        "PieceId": 703,
+        "Count": 1
+      }
+    ],
+    "UsesPerLayer": 16,
+    "Layers": 1,
+    "ChargeSeconds": 1500,
+    "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100105,
     "DescTextId": 51200105,
@@ -2739,7 +2777,8 @@
   },
   {
     "Id": 807,
-    "Kind": 1,
+    "Kind": 2,
+    "EmitMode": 2,
     "Level": 7,
     "ChainId": 12,
     "MergeResultId": 808,
@@ -2748,11 +2787,24 @@
     "Disposal": 0,
     "SellPrice": 0,
     "AfterMergeDrops": [],
-    "DropBag": [],
-    "UsesPerLayer": 0,
-    "Layers": 0,
-    "ChargeSeconds": 0,
-    "SkipChargeFactor": 0,
+    "DropBag": [
+      {
+        "PieceId": 701,
+        "Count": 16
+      },
+      {
+        "PieceId": 702,
+        "Count": 4
+      },
+      {
+        "PieceId": 703,
+        "Count": 1
+      }
+    ],
+    "UsesPerLayer": 16,
+    "Layers": 1,
+    "ChargeSeconds": 1500,
+    "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100106,
     "DescTextId": 51200106,
@@ -2760,24 +2812,120 @@
   },
   {
     "Id": 808,
-    "Kind": 1,
+    "Kind": 2,
+    "EmitMode": 2,
     "Level": 8,
     "ChainId": 12,
-    "MergeResultId": 0,
+    "MergeResultId": 809,
     "ResourceValue": 0,
     "BubbleReleasePrice": 64,
     "Disposal": 0,
     "SellPrice": 0,
     "AfterMergeDrops": [],
-    "DropBag": [],
-    "UsesPerLayer": 0,
-    "Layers": 0,
-    "ChargeSeconds": 0,
-    "SkipChargeFactor": 0,
+    "DropBag": [
+      {
+        "PieceId": 701,
+        "Count": 16
+      },
+      {
+        "PieceId": 702,
+        "Count": 4
+      },
+      {
+        "PieceId": 703,
+        "Count": 2
+      },
+      {
+        "PieceId": 704,
+        "Count": 1
+      }
+    ],
+    "UsesPerLayer": 16,
+    "Layers": 1,
+    "ChargeSeconds": 1500,
+    "SkipChargeFactor": 2,
     "DepletedPieceId": 0,
     "NameTextId": 51100107,
     "DescTextId": 51200107,
     "Icon": "i_s_jewelrybox8"
+  },
+  {
+    "Id": 809,
+    "Kind": 2,
+    "EmitMode": 2,
+    "Level": 9,
+    "ChainId": 12,
+    "MergeResultId": 810,
+    "ResourceValue": 0,
+    "BubbleReleasePrice": 128,
+    "Disposal": 0,
+    "SellPrice": 0,
+    "AfterMergeDrops": [],
+    "DropBag": [
+      {
+        "PieceId": 701,
+        "Count": 14
+      },
+      {
+        "PieceId": 702,
+        "Count": 4
+      },
+      {
+        "PieceId": 703,
+        "Count": 4
+      },
+      {
+        "PieceId": 704,
+        "Count": 1
+      }
+    ],
+    "UsesPerLayer": 16,
+    "Layers": 1,
+    "ChargeSeconds": 1500,
+    "SkipChargeFactor": 2,
+    "DepletedPieceId": 0,
+    "NameTextId": 51100108,
+    "DescTextId": 51200108,
+    "Icon": "i_s_jewelrybox9"
+  },
+  {
+    "Id": 810,
+    "Kind": 2,
+    "EmitMode": 2,
+    "Level": 10,
+    "ChainId": 12,
+    "MergeResultId": 0,
+    "ResourceValue": 0,
+    "BubbleReleasePrice": 256,
+    "Disposal": 0,
+    "SellPrice": 0,
+    "AfterMergeDrops": [],
+    "DropBag": [
+      {
+        "PieceId": 701,
+        "Count": 12
+      },
+      {
+        "PieceId": 702,
+        "Count": 4
+      },
+      {
+        "PieceId": 703,
+        "Count": 4
+      },
+      {
+        "PieceId": 704,
+        "Count": 2
+      }
+    ],
+    "UsesPerLayer": 16,
+    "Layers": 1,
+    "ChargeSeconds": 1500,
+    "SkipChargeFactor": 2,
+    "DepletedPieceId": 0,
+    "NameTextId": 51100109,
+    "DescTextId": 51200109,
+    "Icon": "i_s_jewelrybox10"
   },
   {
     "Id": 901,

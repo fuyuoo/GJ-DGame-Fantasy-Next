@@ -47,7 +47,8 @@ try
         : OrderPlaythrough.Play(rules, opening, fixedTime: fromState);
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
-        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run()],
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
+            .. AutoEmitterCases.Run(rules)],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -73,7 +74,8 @@ return difference == null ? 0 : 1;
 // 序号 4 留给服务端权威验收的「时间超前」用例：那条只由服务端宿主拒绝，不进共享规则。
 // 之后是生产指令：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条其余生产指令；
 // 正式配置下这几条会被拒绝（没在充能、不是资源棋子、不是气泡、仓里没有），用来核对每种指令在各端得到同一结果。
-// 最后用 GM 指令生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取。
+// 然后用 GM 指令摆出自动发射器走一遍自动补位（成功一条、NothingToEmit 一条），
+// 再用 GM 指令生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取。
 static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 {
     long time = opening.State.LogicalTime;
@@ -91,10 +93,11 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
         Operation(5, time + 1, MergeCommand.Drag(second.Target, second.Source))
     };
     long sequence = 5;
-    void Add(MergeCommand command)
+    MergeOutcome Add(MergeCommand command)
     {
-        game.Submit(command, ++sequence, time + 3, allowGm: true);
+        var outcome = game.Submit(command, ++sequence, time + 3, allowGm: true);
         operations.Add(Operation(sequence, time + 3, command));
+        return outcome;
     }
 
     for (int i = 0; i < 8 && ProductionStepPicker.FirstManualEmitter(rules, game.State) < 0 &&
@@ -117,6 +120,61 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     if (ProductionStepPicker.FirstMerge(rules, game.State, mergeOnlyTarget: true) is { } free)
         Add(MergeCommand.Drag(free.Source, free.Target));
     int empty = game.State.States.ToList().IndexOf(CellState.Empty);
+
+    // 自动补位：正式配置下前几天碰不到自动发射器，用 GM 指令摆出编号最小的那个（804），自动补位补满它的八邻空格，
+    // 再提交一次被拒绝 NothingToEmit。它不可处置、不能入包，会一直占格，所以放在一个八邻有空格、
+    // 自身和八邻都不是上面那一格的空格：后续 GM、处置、订单步骤照常复用那一格。
+    // 棋盘上没有这样的空格时先合成腾格：按格子下标深度优先找最多 3 次合成，源格都在那一格之后，
+    // 合成后那一格仍是行优先第一个空格（领取、出包照常落在它上面）。试算与实际提交用同一组序号，随机流相同。
+    static int[] Around(IMergeQuery board, int cell) =>
+    [
+        .. from dx in new[] { -1, 0, 1 }
+        from dy in new[] { -1, 0, 1 }
+        let x = cell % board.Width + dx
+        let y = cell / board.Width + dy
+        where (dx, dy) != (0, 0) && x >= 0 && x < board.Width && y >= 0 && y < board.Height
+        select y * board.Width + x
+    ];
+    // 放自动发射器的格子；没有时为 -1。
+    int AutoEmitterSite(IMergeQuery board)
+    {
+        bool IsEmpty(int cell) => board.States[cell] == CellState.Empty;
+        if (board.States.ToList().IndexOf(CellState.Empty) != empty)
+            return -1;
+        return Enumerable.Range(0, board.States.Count).FirstOrDefault(cell => cell != empty && IsEmpty(cell) &&
+            !Around(board, cell).Contains(empty) && Around(board, cell).Any(IsEmpty), -1);
+    }
+    // 腾出这样一格要提交的合成；depth 次内腾不出为 null。
+    MergeCommand[]? MergesToFreeSite(MergeGame trial, long last, int depth)
+    {
+        if (AutoEmitterSite(trial.State) >= 0)
+            return [];
+        if (depth == 0)
+            return null;
+        foreach (var (source, target) in ProductionStepPicker.Merges(rules, trial.State, mergeOnlyTarget: true))
+        {
+            var next = trial.Clone();
+            var drag = MergeCommand.Drag(source, target);
+            if (source > empty && next.Submit(drag, last + 1, time + 3).Accepted &&
+                MergesToFreeSite(next, last + 1, depth - 1) is { } rest)
+                return [drag, .. rest];
+        }
+        return null;
+    }
+    foreach (var drag in MergesToFreeSite(game, sequence, 3) ??
+             throw new InvalidOperationException($"3 次合成内腾不出放自动发射器的空格（八邻有空格，且自身和八邻都不是格 {empty}）"))
+        Add(drag);
+    int site = AutoEmitterSite(game.State);
+    int autoEmitter = rules.Pieces.Values.Where(piece => piece.Emitter?.Mode == EmitMode.Auto).Min(piece => piece.Id);
+    var placed = Add(MergeCommand.GmPutPiece(site, autoEmitter, 0));
+    var filled = Add(MergeCommand.AutoEmit());
+    var drained = Add(MergeCommand.AutoEmit());
+    if (!placed.Accepted || !filled.Accepted ||
+        !filled.Events.Any(item => item.Kind == MergeEventKind.PieceSpawned && item.Source == site) ||
+        drained.Rejection != MergeRejection.NothingToEmit)
+        throw new InvalidOperationException($"格 {site} 的自动发射器 {autoEmitter} 补位结果不符：放置 {placed.Rejection}，" +
+            $"补位 {filled.Rejection}，再补位 {drained.Rejection}");
+
     foreach (var command in new[]
              {
                  MergeCommand.GmPutPiece(empty, resource, 600), MergeCommand.ReleaseBubble(empty),

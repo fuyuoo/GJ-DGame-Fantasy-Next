@@ -16,6 +16,7 @@ namespace GameLogic
             staminaMax: row.StaminaMax,
             staminaRecoverSeconds: row.StaminaRecoverSeconds,
             emitterStaminaCost: row.EmitterStaminaCost,
+            autoEmitterStaminaCost: row.AutoEmitterStaminaCost,
             initialStamina: row.InitialStamina,
             initialGold: row.InitialGold,
             initialDiamond: row.InitialDiamond,

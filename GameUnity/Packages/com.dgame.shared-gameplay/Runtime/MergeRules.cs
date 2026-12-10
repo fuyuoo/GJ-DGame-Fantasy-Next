@@ -25,7 +25,9 @@ namespace DGame.SharedGameplay
     public enum EmitMode
     {
         /// <summary>点击扣体力产出。</summary>
-        Manual = 1
+        Manual = 1,
+        /// <summary>自己补满八邻空格，体力按 <see cref="MergeSettings.AutoEmitterStaminaCost"/>。</summary>
+        Auto = 2
     }
 
     public enum RewardType
@@ -74,6 +76,8 @@ namespace DGame.SharedGameplay
         public int StaminaMax { get; }
         public int StaminaRecoverSeconds { get; }
         public int EmitterStaminaCost { get; }
+        /// <summary>自动发射器每件产出（自动补位、手动点击）消耗的体力。</summary>
+        public int AutoEmitterStaminaCost { get; }
         public int InitialStamina { get; }
         public int InitialGold { get; }
         public int InitialDiamond { get; }
@@ -85,14 +89,15 @@ namespace DGame.SharedGameplay
         public int BackpackMaxSlots { get; }
         public int CommandTimeToleranceSeconds { get; }
 
-        public MergeSettings(int staminaMax, int staminaRecoverSeconds, int emitterStaminaCost, int initialStamina,
-            int initialGold, int initialDiamond, int bubbleExpirePieceId, IReadOnlyList<int> bubbleReleasePrices,
-            IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice, int backpackInitialSlots,
-            int backpackMaxSlots, int commandTimeToleranceSeconds)
+        public MergeSettings(int staminaMax, int staminaRecoverSeconds, int emitterStaminaCost,
+            int autoEmitterStaminaCost, int initialStamina, int initialGold, int initialDiamond, int bubbleExpirePieceId,
+            IReadOnlyList<int> bubbleReleasePrices, IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice,
+            int backpackInitialSlots, int backpackMaxSlots, int commandTimeToleranceSeconds)
         {
             StaminaMax = staminaMax;
             StaminaRecoverSeconds = staminaRecoverSeconds;
             EmitterStaminaCost = emitterStaminaCost;
+            AutoEmitterStaminaCost = autoEmitterStaminaCost;
             InitialStamina = initialStamina;
             InitialGold = initialGold;
             InitialDiamond = initialDiamond;
@@ -219,7 +224,7 @@ namespace DGame.SharedGameplay
         public CellState State { get; }
         public bool CanMove { get; }
         public bool CanMerge { get; }
-        /// <summary>可激活：点击发射、跳过充能、收取资源。</summary>
+        /// <summary>可激活：点击发射、跳过充能、收取资源、自动补位。</summary>
         public bool CanActivate { get; }
         /// <summary>可处置：出售、删除。</summary>
         public bool CanDispose { get; }
@@ -475,6 +480,8 @@ namespace DGame.SharedGameplay
             {
                 Require(settings.StaminaMax > 0, SettingsTable, "." + nameof(settings.StaminaMax));
                 Require(settings.StaminaRecoverSeconds > 0, SettingsTable, "." + nameof(settings.StaminaRecoverSeconds));
+                Require(settings.EmitterStaminaCost >= 0, SettingsTable, "." + nameof(settings.EmitterStaminaCost));
+                Require(settings.AutoEmitterStaminaCost >= 0, SettingsTable, "." + nameof(settings.AutoEmitterStaminaCost));
                 Require(settings.BubbleReleasePrices != null, SettingsTable, "." + nameof(settings.BubbleReleasePrices));
                 Require(settings.SkipChargePrices != null, SettingsTable, "." + nameof(settings.SkipChargePrices));
                 Require(settings.BackpackInitialSlots >= 0 && settings.BackpackInitialSlots <= settings.BackpackMaxSlots,
@@ -666,7 +673,8 @@ namespace DGame.SharedGameplay
             writer.Write(board.Version);
             WriteAll(board.Width, board.Height, board.Seed);
             WriteAll(settings.StaminaMax, settings.StaminaRecoverSeconds, settings.EmitterStaminaCost,
-                settings.InitialStamina, settings.InitialGold, settings.InitialDiamond, settings.BubbleExpirePieceId,
+                settings.AutoEmitterStaminaCost, settings.InitialStamina, settings.InitialGold, settings.InitialDiamond,
+                settings.BubbleExpirePieceId,
                 settings.SkipChargeMinPrice, settings.BackpackInitialSlots, settings.BackpackMaxSlots,
                 settings.CommandTimeToleranceSeconds);
             WriteList(settings.BubbleReleasePrices);
