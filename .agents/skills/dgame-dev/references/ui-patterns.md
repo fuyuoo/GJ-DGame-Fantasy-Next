@@ -19,7 +19,7 @@ protected override void ScriptGenerator()
 private partial void OnClickCloseBagBtn();   // 由手写分部实现
 ```
 
-- 不手写按路径、名字或子节点序号查找节点（`FindChild`、`FindChildComponent`、`Transform.Find`、`GameObject.Find`、`GetChild`、带路径字符串的 `CreateWidget`）。pre-merge 红线 `ui node lookup by path` 扫描 `GameLogic/UI/` 与 `Tests/PlayMode/`；按配置名找任意窗口节点这类合法用法在行尾加 `// redline-ok: <原因>`。
+- 不手写按路径、名字或子节点序号查找节点，pre-merge 红线 `ui node lookup by path` 拦截 `GameLogic/UI/` 与 `Tests/PlayMode/`；匹配的写法和逐行豁免方式见[红线规则表](../../../scripts/workflow_lib/redlines.py)。
 - 生成器只绑定名字带前缀的节点（[naming-rules.md](naming-rules.md)）。要绑定的来源节点改成带前缀的名字，从来源工程迁入的 Prefab 把改名登记到 `docs/design/系统/棋盘与生产/基准/节点改名对照.md`；不绑定的节点保留来源名。
 - 规则表里没有的组件（`TextMeshProUGUI`、`ParticleSystem`、`PlayableDirector` 等）先绑定其节点或父节点，再按类型取：`m_btnSkip.GetComponentInChildren<TextMeshProUGUI>(true)`。本工程没有定义 `TextMeshPro` 编译符号，`m_tmp` 系列前缀不可用，入口会报“节点上没有对应组件”。
 - 不是 Widget 的部件（布局适配、表现播放等）由窗口把生成字段经构造或方法参数传入，不在部件子节点上另挂绑定组件。
@@ -48,6 +48,8 @@ script_recompile
 script_eval: return string.Join("\n", DGame.UIScriptGenerator.CheckAllBindings());   // 空 = 一致
 ```
 
+- `script_eval` 里引用绑定组件写全名 `GameLogic.UIBindComponent`，否则报 CS0246。
+- **给已有手写界面首次生成**：先删手写分部里的字段声明再调 `GenerateBindings`；否则生成文件导入时触发的编译会报 CS0102 重名，随后 `script_recompile` 返回 `compilationFailed: true` 而 `errors` 为空（见 unity-cli）。
 - **改 Prefab 后必须重新生成**：增删、改名、移动带前缀的节点后调 `GenerateBindings`，再 `script_recompile`。组件列表与生成文件不一致时 EditMode `UIBindingConsistencyTests` 失败并报出 Prefab 与节点。
 - 出错时不写任何文件，异常信息以“生成绑定失败，未写任何文件：”开头，每行一处，含 Prefab 路径与节点层级路径：前缀命中但节点上没有对应组件、同一绑定内字段重名、同一类名的多份模板生成结果不同、缺类名或 UI 类型。
 - 嵌套 Prefab 实例里的绑定组件跳过，由源 Prefab 自己生成；嵌套实例内要绑定的节点在外层 Prefab 里做实例改名，不改源 Prefab。
