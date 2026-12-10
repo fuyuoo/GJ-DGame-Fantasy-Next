@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory)][string] $ProjectPath,
     [Parameter(Mandatory)][string] $MongoExe,
-    [int] $TimeoutSeconds = 600
+    [int] $TimeoutSeconds = 600,
+    # 用例名片段（不区分大小写的部分匹配），只跑匹配的用例；留空跑整个 PlayMode 程序集。
+    [string] $TestFilter = ''
 )
 
 Set-StrictMode -Version Latest
@@ -70,8 +72,9 @@ $exercise = {
         } finally { $file.Dispose() }
 
         $before = if (Test-Path -LiteralPath $statusFile) { (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc } else { [datetime]::MinValue }
-        & $invokeEditor @('test', 'run', '--mode', 'playmode', '--filter', 'DGame.MergeBoard.PlayModeTests',
-            '--filter-type', 'assembly', '--async-tests', 'true') | Out-Null
+        $filter = if ($TestFilter) { @('--filter', $TestFilter, '--filter-type', 'testname') }
+                  else { @('--filter', 'DGame.MergeBoard.PlayModeTests', '--filter-type', 'assembly') }
+        & $invokeEditor (@('test', 'run', '--mode', 'playmode') + $filter + @('--async-tests', 'true')) | Out-Null
         $result = & $waitEditor @('test', 'status') @('running', 'pending', 'starting')
         $summary = $result.summary
         # Pipeline 状态不带运行 ID；以状态文件更新时间排除上一次的旧结果。

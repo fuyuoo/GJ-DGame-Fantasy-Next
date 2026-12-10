@@ -51,7 +51,7 @@
 5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。几分钟内结束的长命令（如 `Run-UnityOnline.ps1`、`Run-Isolated.ps1`）前台运行，命令超时设到上限（Claude Code 为 600000 毫秒），不叠加后台运行与轮询。
    - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含红线扫描、Headless 固定用例与 JSON 回放比较）。
    - 服务端：`dotnet build GameServer/Server/Server.sln --nologo` 零错误；涉及合并权威时加跑 `GameServer/Tests/MergeAuthority`。
-   - 客户端：按「合并门槛」第 3 项编译并跑 Unity 测试；界面或表现改动加真实 Play 截图。票内迭代只跑受影响的单用例；每票收尾跑一次 EditMode 加一次 `Run-UnityOnline.ps1`（已含全部离线 PlayMode 用例），不再单独跑离线全套。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）。
+   - 客户端：按「合并门槛」第 3 项编译并跑 Unity 测试；界面或表现改动加真实 Play 截图。票内迭代只跑受影响的单用例（联机用例用 `Run-UnityOnline.ps1 -TestFilter`）；每票收尾跑一次 EditMode 加一次 `Run-UnityOnline.ps1`（已含全部离线 PlayMode 用例），不再单独跑离线全套。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）。
 6. **改文件**：源码和文档先用 Read 读，再用 Write / Edit 改，不用 heredoc 脚本或 `sed -i` 改源码；同一文件多处改动在一条消息里并行发多个编辑。仓库文本统一 LF（`.gitattributes`），不需要处理 CRLF。改 issue 正文：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。临时文件写 `.agents/runs/<run-id>/` 并用仓库相对路径，Windows Python 打不开 Git Bash 的 `/tmp`。仓库自有脚本用 `python -X utf8` 运行，不加 `-I`（`-I` 会让 `PYTHONIOENCODING` 失效，中文输出乱码）。
 7. **提交**：只暂存本票文件，提交信息用中文，末尾带当前会话要求的署名。
 8. **收尾**：在 ticket 下用中文贴证据（命令、结果、偏差、blocked 原因）；勾选 ticket 正文里已有证据的验收复选框，每个勾选项对应证据评论里的一项；验收里列出的测试场景逐条给出对应的测试名，勾不上的项不勾，在评论写明原因。spec 前提与参考文档或源码冲突时先跑最小实测，被推翻就停下回报主代理，不记进「另行处理」后照旧实现。与本票无关但值得处理的问题写进证据评论的「另行处理」小节。issue 由主代理关闭。
