@@ -25,7 +25,17 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 - 资源导入命令只复制文件，迁入后 GUID 是新的：先迁贴图、着色器，再迁材质并用 `material set_properties` 重新挂贴图，再迁 Prefab 并用 `component set_properties` 重新挂粒子渲染器的材质，`AssetDatabase.SaveAssets()` 落盘后读回引用。材质里着色器用不到的旧属性仍指向来源 GUID，无害，不必清理。
 - 来源依赖用来源 Prefab 里的 `guid:` 反查来源 `.meta`（特效依赖常分散在 `GameResource/Effect` 与 `vfx_folder`）。复制保留文件内 fileID：Prefab 里的组件可直接用 `GlobalObjectId_V1-1-<新 Prefab guid>-<来源 fileID>-0` 作 target，fileID 取自来源 YAML 的 `--- !u!<类型> &<id>`。
 - 来源是嵌套 Prefab 的变体（如 `BoardItemEmitterLandingRingEffect` 套 `fx_normalchess_ring_001`）：先迁基础 Prefab，在临时场景里实例化、照来源变体改覆盖项，再用 `prefab create` 存成变体；临时场景用完删除。把特效嵌进已有界面 Prefab 也用临时场景：实例化两者，`gameobject_set_parent`（`world-position-stays=false`）后 `prefab_apply_overrides`，切回 `GameStart` 再删临时场景。
-- 本工程是内置管线，来源材质用 URP Shader Graph（如 `ParticleBasic[mask]`）时不装 URP：改绑一并迁入的来源 CG 着色器 `EffectPreview/Particles/Additive`，把来源的遮罩贴图挂到 `_MainTex`，再与来源截图比对。遮罩在 R 通道、alpha 全不透明的贴图不能改用 `AlphaBlend`（会画出不透明黑方块），只能用 `Additive`，比来源的 alpha 混合略亮。来源用内置粒子着色器的材质直接可用。
+- 本工程是内置管线，来源材质用 URP Shader Graph（`ParticleBasic[maintex]` / `[mask]`，都是 Alpha 混合）时不装 URP，按 alpha 来源改绑一并迁入的来源 CG 着色器（放 `AssetArt/Effects/Shaders`），再与来源截图比对：
+
+  | 来源 alpha | 改绑 | 属性对应 |
+  |---|---|---|
+  | 遮罩 `_ChannelMask_Texture` 的 R 通道（`[mask]` 固定取 R；没挂 `_MainTexCustom` 时 `_AlphaFrom_A_or_R` 不起作用） | `CGJOY/Effect/blend_mask`（`Effect_blend_mask.shader`） | 遮罩挂 `_MaskTex`，主贴图挂 `_MainTex`（没有留空即白）；HDR 的 `_MainColor` 拆成 `_Color` = `_MainColor` ÷ 最大分量、`_ColorLight` = 最大分量（上限 8），`_Alpha` 填 `_Color.a` |
+  | 主贴图 A 通道 | `EffectPreview/Particles/AlphaBlend` | 主贴图挂 `_MainTex` |
+  | 本来就是叠加 | `EffectPreview/Particles/Additive` | 同来源 |
+
+  `blend_mask` 把 RGB 也乘了 `mask.r` 再按 `SrcAlpha` 混合，半透明边缘比来源暗：`_ColorLight` ≥ 4 的亮光被饱和掩盖（资源满级光效接近来源）；`_MainColor` 为 1 的白色柔光会画成比底色暗的灰圈（落地光环 `fx_touch_003` 实测），这类改用 `Additive`（略亮）。遮罩在 R 通道、alpha 全不透明的贴图不能用 `AlphaBlend`（会画出不透明黑方块）。来源用内置粒子着色器的材质直接可用。
+- 来源引用的材质在来源工程里本来就不存在（`.meta` 查不到 GUID）时迁入后置空；置空的渲染器只要仍会发射粒子、在内置管线下画出错误色，就关闭它（以来源运行截图为准）。发射关闭的粒子系统置空即可。
+- 变体与嵌套实例的覆盖项（`looping`、渲染器 `m_Enabled`、`m_IsActive` 等）读来源 YAML 的 `m_Modifications` 逐条照迁，不只看基础 Prefab。
 - 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
 - 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `particleCount > 0`，启用当帧为 0，等一帧再断言。显隐切整个特效实例。
 

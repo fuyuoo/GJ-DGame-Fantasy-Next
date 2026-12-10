@@ -7,16 +7,18 @@ using DGame.SharedGameplay;
 using GameLogic;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 /// <summary>
-/// 格子表现（spec #118 Q2、Q4、Q5、Q7、Q18）：满级标、发射器角标粒子与发射器产物落地光环只看界面节点。
-/// 满级标与角标三态的判定由 GameClientTests 的 CellMarkCases 覆盖。
+/// 格子表现（spec #118 Q2、Q4、Q5、Q7、Q18；#135 Q7）：满级标、资源满级光效、发射器角标粒子与发射器产物落地光环只看界面节点。
+/// 满级标、资源满级光效与角标三态的判定由 GameClientTests 覆盖。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
     /// <summary>
-    /// GM 离线棋盘：链顶棋子格显示满级标、次顶级不显示；手动发射器显示星星和体力闪电，自动发射器只有星星，充能中都不显示；
+    /// GM 离线棋盘：链顶棋子格显示满级标、次顶级不显示；资源链顶另有前后两层满级光效在播，拖起时跟着棋子走，产品链顶没有；手动发射器显示星星和体力闪电，自动发射器只有星星，充能中都不显示；
     /// 点击发射器的产物落地后该格光环在播、播完收起；GM 生成的棋子和合成掉落不播光环；光环播到一半关闭棋盘页，重开后没有光环。
     /// </summary>
     [UnityTest]
@@ -64,7 +66,42 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(MaxLevelShown(top), Is.True, "产品链顶显示满级标");
             Assert.That(MaxLevelShown(belowTop), Is.False, "次顶级不显示满级标");
             Assert.That(MaxLevelShown(resourceTop), Is.True, "资源链顶显示满级标");
+            // 资源满级光效（spec #135 Q7）：只在资源链顶，前后两层都在播；产品链顶、次顶级没有。
+            Assert.That(MaxResourceGlowShown(resourceTop), Is.True, "资源链顶前后两层满级光效都显示");
+            Assert.That(MaxResourceGlowAny(top) || MaxResourceGlowAny(belowTop), Is.False, "产品链顶与次顶级没有资源满级光效");
+            yield return WaitFor(() => MaxResourceGlowPlaying(CellNode(resourceTop, "m_rectItem")), "满级光效两层粒子都在播放", 2);
             yield return Capture("cell-max-level");
+            // 循环光效一明一暗，连拍挑帧与来源 src-33 对照。
+            yield return CaptureSequence("cell-max-resource", 6, 0.25f);
+
+            // 拖起资源链顶棋子：两层光效跟着棋子挂到飞行层，仍在播放；松手没落在格子上，回到原格。
+            {
+                var cell = Find($"MergeCell{resourceTop}");
+                var item = (RectTransform)Find(cell, "m_rectItem").transform;
+                var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
+                PointerEventData PointerOver(int index) => new(EventSystem.current)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    pointerPressRaycast = new RaycastResult { module = raycaster },
+                    position = RectTransformUtility.WorldToScreenPoint(raycaster.eventCamera,
+                        Find($"MergeCell{index}").transform.position)
+                };
+                ExecuteEvents.Execute(cell, PointerOver(resourceTop), ExecuteEvents.beginDragHandler);
+                ExecuteEvents.Execute(cell, PointerOver(center), ExecuteEvents.dragHandler);
+                yield return null;
+                Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "资源链顶棋子已拖起");
+                foreach (var layer in new[] { "m_goMaxResourceFront", "m_goMaxResourceRear" })
+                {
+                    var glow = Find(item.gameObject, layer).transform;
+                    Assert.That(glow.IsChildOf(item) && glow.gameObject.activeInHierarchy, Is.True, $"拖动中 {layer} 仍在棋子下、保持激活");
+                }
+                Assert.That(MaxResourceGlowPlaying(item.gameObject), Is.True, "拖动中光效仍在播放");
+                yield return Capture("cell-max-resource-dragging");
+                ExecuteEvents.Execute(cell, PointerOver(center), ExecuteEvents.endDragHandler);
+                yield return null;
+                Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform), "松手后棋子回到原格");
+                Assert.That(MaxResourceGlowShown(resourceTop), Is.True, "回到原格后光效仍显示");
+            }
 
             // 手动发射器：星星加体力闪电。
             Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(center, config.Emitter, 0), out var putEmitter) &&
@@ -119,6 +156,9 @@ public sealed partial class OfflineMergeBoardTests
                 "重开后没有光环");
             Assert.That(MaxLevelShown(top) && MaxLevelShown(resourceTop) && !MaxLevelShown(belowTop), Is.True,
                 "重开后满级标按状态重建");
+            Assert.That(MaxResourceGlowShown(resourceTop) && !MaxResourceGlowAny(top) && !MaxResourceGlowAny(belowTop), Is.True,
+                "重开后资源满级光效按状态重建");
+            yield return WaitFor(() => MaxResourceGlowPlaying(CellNode(resourceTop, "m_rectItem")), "重开后满级光效在播放", 2);
             Assert.That(EmitterStars(auto) && !EmitterStamina(auto), Is.True, "重开后自动发射器仍只有星星");
             yield return WaitFor(() => StarParticles(auto).particleCount > 0, "星星粒子在闪", 5);
             // 星星一闪一闪，隔 0.3 秒连拍三张。
@@ -140,6 +180,7 @@ public sealed partial class OfflineMergeBoardTests
             int dropped = merges[0].Events.Single(item => item.Kind == MergeEventKind.PieceSpawned).Target;
             yield return WaitFor(() => IconName(dropped) == IconName(resourceTop), "合成掉落落地");
             Assert.That(LandingRingActive(dropped), Is.False, "合成掉落落地不播光环");
+            Assert.That(MaxResourceGlowShown(dropped), Is.True, "掉落的资源链顶落地后显示满级光效");
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -177,6 +218,17 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     private static bool MaxLevelShown(int cell) => CellNode(cell, "m_goMaxLevel").activeInHierarchy;
+
+    private static bool MaxResourceGlowShown(int cell) =>
+        CellNode(cell, "m_goMaxResourceFront").activeInHierarchy && CellNode(cell, "m_goMaxResourceRear").activeInHierarchy;
+
+    private static bool MaxResourceGlowAny(int cell) =>
+        CellNode(cell, "m_goMaxResourceFront").activeInHierarchy || CellNode(cell, "m_goMaxResourceRear").activeInHierarchy;
+
+    // UIParticle 下 isPlaying 恒为假：两层各自有活着的粒子才算在播放。
+    private static bool MaxResourceGlowPlaying(GameObject item) =>
+        new[] { "m_goMaxResourceFront", "m_goMaxResourceRear" }.All(layer =>
+            Find(item, layer).GetComponentsInChildren<ParticleSystem>().Sum(particle => particle.particleCount) > 0);
 
     private static GameObject LandingRing(int cell) => CellNode(cell, "m_goLandingRing");
 

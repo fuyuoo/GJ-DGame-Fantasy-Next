@@ -34,7 +34,7 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
-            // 来源运行时把角标粒子和落地光环从池里挂到格子上，这里直接嵌在 Prefab 里（默认隐藏）。
+            // 来源运行时把角标粒子、落地光环和资源满级光效从池里挂到格子上，这里直接嵌在 Prefab 里（默认隐藏）。
             // 角标粒子里来源名 lizi 是星星、m_goEmitterStamina（来源名 dianli）是体力闪电；光环在棋子后层。
             m_landingRingParticles = m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true);
             // 来源 BoardItemEffectPresentation：一次性粒子播放 延迟 + 时长 + 寿命 后收起。
@@ -72,6 +72,9 @@ namespace GameLogic
             m_goEmitterBadge.SetActive(view.EmitterBadge != MergeEmitterBadge.None);
             m_goEmitterStamina.SetActive(view.EmitterBadge == MergeEmitterBadge.StarAndStamina);
             m_goMaxLevel.SetActive(view.MaxLevel);
+            // 来源 RefreshMaxLevelParticles：资源链顶前后两层光效成组显隐，挂在棋子节点下，拖起时跟着走；循环粒子启用时自己起播。
+            m_goMaxResourceFront.SetActive(view.MaxResourceGlow);
+            m_goMaxResourceRear.SetActive(view.MaxResourceGlow);
             ShowCharge(charge);
             Item.gameObject.SetActive(view.Piece != 0);
             m_imgPiece.sprite = icon;
