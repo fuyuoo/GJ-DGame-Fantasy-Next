@@ -41,6 +41,7 @@ DGame 使用 HybridCLR + YooAsset + UniTask + Luban 构建。
 | 代码规范 | [naming-rules.md](references/naming-rules.md) | — | P1 |
 | Luban 配置 | [luban-config.md](references/luban-config.md) | `luban-dev` | P1 |
 | Unity CLI / MCP | [unity-cli](../unity-cli/SKILL.md) | - | P1 |
+| 棋盘页逻辑测试 | [验证选择](../../README.md#验证选择) 中 `GameClientTests` 一行（.NET 工程，不开 Unity） | — | P1 |
 | 红点系统 | [reddot-system.md](references/reddot-system.md) | [ui-patterns.md](references/ui-patterns.md) | P1 |
 | 项目结构 | [architecture.md](references/architecture.md) | — | P2 |
 | 问题排查 | [troubleshooting.md](references/troubleshooting.md) | — | P2 |

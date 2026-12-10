@@ -51,6 +51,7 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 | 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`。Editor 模式同步返回结果，PlayMode 异步启动后轮询 `test status`。先选真实用例，再核对本次终态和数量 |
 | 玩家文案、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）；`BundleAssetTests` 检查收集范围内文件名唯一和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改 `GameLogic` 界面文案或增改 `BundleAssets` 资源后运行 |
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |
+| 棋盘页界面逻辑、表现队列、确认账本 | 不开 Unity：`dotnet run --project GameClientTests [-- --filter <用例名片段>]`，`pre-merge` 也会运行。改这些逻辑后先跑它，再跑受影响的 PlayMode；PlayMode 只验界面、Prefab、动效和端到端联机 |
 
 直接 CLI 的路径、参数和授权示例见 [操作规程](skills/unity-cli/references/operations.md)。直接编译/测试和等待已有测试默认每阶段设 300 秒总体期限，成功查询不重置计时；到期记录结果未知并保留现场，不自动取消或重放。
 
