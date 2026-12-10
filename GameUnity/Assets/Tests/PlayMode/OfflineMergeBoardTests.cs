@@ -234,9 +234,9 @@ public sealed partial class OfflineMergeBoardTests
             looping.transform.DOScale(2f, 1f).SetLoops(-1, LoopType.Yoyo).SetLink(looping);
             yield return Click(Find("MergeGmEntry"));
             yield return WaitFor(() => Exists(nameof(GMPanel)), "打开 GM 面板");
-            Assert.That(PlayingFiniteTweens(), Is.Not.Empty, "GM 面板刚打开时弹出补间在播");
+            Assert.That(PlayingAnimations(), Is.Not.Empty, "GM 面板刚打开时弹出补间在播");
             yield return CaptureSettled("settled-gm-panel");
-            Assert.That(PlayingFiniteTweens(), Is.Empty, "返回时没有在播的非循环补间");
+            Assert.That(PlayingAnimations(), Is.Empty, "返回时没有在播的非循环补间");
             Assert.That(Find(nameof(GMPanel)).transform.localScale, Is.EqualTo(Vector3.one), "弹出补间已播完");
             Assert.That(DOTween.IsTweening(looping.transform), Is.True, "无限循环补间不等");
 
@@ -2024,16 +2024,17 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 等在播的非无限循环 DOTween 补间都结束再 <see cref="Capture"/>，避免取到弹出、飞行等补间的中间帧。
+    /// 等在播的非无限循环 DOTween 补间和在播的帧动画（<see cref="SpriteAnim"/>）都结束再 <see cref="Capture"/>，
+    /// 避免取到弹出、飞行、遮罩翻开等动效的中间帧。
     /// 选中框呼吸这类无限循环补间、粒子和 Timeline 不等：对照时把它们所在区域排除在裁剪框外，
     /// Timeline 画面用 <see cref="CaptureSequence"/>。超过 <paramref name="seconds"/> 秒（真实时间）
-    /// 抛 <see cref="TimeoutException"/>，列出仍在播的补间目标。
+    /// 抛 <see cref="TimeoutException"/>，列出仍在播的补间目标与帧动画节点。
     /// </summary>
     internal static IEnumerator CaptureSettled(string name, float seconds = 10)
     {
         var deadline = Time.realtimeSinceStartup + seconds;
         string[] playing;
-        while ((playing = PlayingFiniteTweens()).Length > 0 && Time.realtimeSinceStartup < deadline)
+        while ((playing = PlayingAnimations()).Length > 0 && Time.realtimeSinceStartup < deadline)
             yield return null;
         if (playing.Length > 0)
             throw new TimeoutException($"等动效结束超时（{seconds} 秒），仍在播：{string.Join("；", playing)}");
@@ -2056,10 +2057,13 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>在播且不是无限循环的补间，每项写目标与进度，供等待和超时报错使用。</summary>
-    internal static string[] PlayingFiniteTweens() =>
+    /// <summary>在播且不是无限循环的补间（写目标与进度）和在播的帧动画（写节点），供等待和超时报错使用。</summary>
+    internal static string[] PlayingAnimations() =>
         (DOTween.PlayingTweens() ?? new List<Tween>()).Where(tween => tween.Loops() != -1)
-            .Select(tween => $"{Describe(tween.target)} {tween.Elapsed():0.00}/{tween.Duration():0.00}s").ToArray();
+            .Select(tween => $"{Describe(tween.target)} {tween.Elapsed():0.00}/{tween.Duration():0.00}s")
+            .Concat(UnityEngine.Object.FindObjectsByType<SpriteAnim>(FindObjectsSortMode.None)
+                .Where(anim => anim.IsPlaying).Select(anim => $"{anim.name}（帧动画）"))
+            .ToArray();
 
     private static string Describe(object target) => target switch
     {

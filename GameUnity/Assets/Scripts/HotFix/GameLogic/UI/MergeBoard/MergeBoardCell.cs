@@ -19,6 +19,9 @@ namespace GameLogic
         private ParticleSystem[] m_landingRingParticles;
         private float m_landingRingSeconds;
         private Tween m_landingRingTimer;
+        private SpriteAnim m_maskUnlockAnim;
+        // 正在播的遮罩翻开动画的完成信号，没在播为空。
+        private UniTaskCompletionSource m_maskUnlocked;
         private CanvasGroup m_canvasGroup;
         // 棋子在格子里的父节点：拖起时棋子挂到飞行层，松手时放回这里。
         private Transform m_itemParent;
@@ -27,7 +30,7 @@ namespace GameLogic
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
         public RectTransform Item => m_rectItem;
-        /// <summary>盖住整格的遮罩，解开时收起。</summary>
+        /// <summary>盖住整格的遮罩，解开时隐藏。</summary>
         public RectTransform Mask => m_rectMask;
         /// <summary>罩在棋子上的气泡，释放或戳破时收起。</summary>
         public RectTransform Bubble => m_rectBubble;
@@ -44,6 +47,7 @@ namespace GameLogic
                 m_landingRingSeconds = Mathf.Max(m_landingRingSeconds,
                     main.startDelay.constantMax + main.duration + main.startLifetime.constantMax);
             }
+            m_maskUnlockAnim = m_goMaskUnlockAnim.GetComponent<SpriteAnim>();
             m_canvasGroup = m_rectItem.GetComponent<CanvasGroup>();
             m_itemParent = m_rectItem.parent;
             m_imgOrderBadge.enabled = false;
@@ -117,6 +121,29 @@ namespace GameLogic
             foreach (var particle in m_landingRingParticles)
                 particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             m_goLandingRing.SetActive(false);
+        }
+
+        /// <summary>
+        /// 来源 SlotViewMono.PlayDayMaskUnlockAnimation：遮罩解开时在格子上播一次桌布翻开帧动画，播完收起；正在播时从头重播。
+        /// 返回的任务在播完或被 <see cref="StopMaskUnlock"/> 停下时完成。
+        /// </summary>
+        public UniTask PlayMaskUnlockAsync()
+        {
+            StopMaskUnlock();
+            var unlocked = m_maskUnlocked = new UniTaskCompletionSource();
+            m_goMaskUnlockAnim.SetActive(true);
+            m_maskUnlockAnim.PlayOnce(StopMaskUnlock);
+            return unlocked.Task;
+        }
+
+        /// <summary>停掉并收起遮罩翻开动画，等它的任务随即完成；没在播时不变。</summary>
+        public void StopMaskUnlock()
+        {
+            m_maskUnlockAnim.Stop();
+            m_goMaskUnlockAnim.SetActive(false);
+            var unlocked = m_maskUnlocked;
+            m_maskUnlocked = null;
+            unlocked?.TrySetResult();
         }
 
         /// <summary>

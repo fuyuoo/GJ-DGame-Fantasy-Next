@@ -11,7 +11,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
-    /// 飞行、合成飞行与弹跳、遮罩收起、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成位置；等待补间；
+    /// 飞行、合成飞行与弹跳、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成位置；等待补间；
     /// 飞行图标取自窗口给出的图标缓存（与格子棋子图标共用）。
     /// 飞行层 <c>m_tfFly</c>、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、<c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c>
     /// 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
@@ -20,7 +20,6 @@ namespace GameLogic
     {
         private const float MERGE_FLY_SECONDS = 0.18f;
         private const float MERGE_POP_SECONDS = 0.2f;
-        private const float UNMASK_SECONDS = 0.25f;
         private const float REWARD_FLY_SECONDS = 0.5f;
         private const float REWARD_FLY_SIZE = 110f;
         private const float SPAWN_FLY_SECONDS = 0.25f;
@@ -126,16 +125,11 @@ namespace GameLogic
                     break;
                 }
                 case MergeEventKind.CellStateChanged when m_grid.Cell(item.Target).Mask.gameObject.activeSelf:
-                {
-                    // 遮罩揭开：桌布收起后才露出半遮罩棋子。
-                    var mask = m_grid.Cell(item.Target).Mask;
-                    DOTween.Kill(mask);
-                    await Wait(mask.DOScale(0f, UNMASK_SECONDS).SetEase(Ease.InBack));
-                    if (!token.IsCancellationRequested)
-                        land();
-                    mask.localScale = Vector3.one;
+                    // 来源 PlayMaskUnlockAnimations：遮罩解开先落地（遮罩隐藏、下面的棋子露出），再在格子上播一次桌布翻开帧动画，
+                    // 播完这条表现才结束。跳到终态时由 CompleteAnimations 停下。
+                    land();
+                    await m_grid.Cell(item.Target).PlayMaskUnlockAsync();
                     break;
-                }
                 case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source >= 0:
                     await Fly(MergeIcons.Resource(item.ResourceType).Icon, m_grid.Cell(item.Source).rectTransform.position,
                         m_flyTargets[item.ResourceType], REWARD_FLY_SECONDS, token);
@@ -242,7 +236,7 @@ namespace GameLogic
             foreach (var tween in m_playing.ToArray())
                 tween.Kill(complete: true);
             m_orderBar.CompleteAnimations();
-            m_grid.StopLandingRings();
+            m_grid.StopCellEffects();
             m_orderOrigins.Clear();
             // 没播完的换天表现被丢掉：奖励弹窗不再留着。
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
