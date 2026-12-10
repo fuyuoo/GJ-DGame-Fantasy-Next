@@ -31,8 +31,9 @@ function Resolve-MongoExe([string] $MongoExe) {
 
 # `test status --detail failures --format json` 的输出 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，去掉 ANSI 转义。
 function Format-TestFailures([string] $Json) {
-    $status = $Json | ConvertFrom-Json
-    if (-not $status.PSObject.Properties['results']) { return }
+    # 空串或非 JSON 时不输出，免得异常盖掉调用方的汇总句。
+    $status = try { $Json | ConvertFrom-Json } catch { $null }
+    if (-not $status -or -not $status.PSObject.Properties['results']) { return }
     foreach ($result in @($status.results)) {
         $message = "$($result.message)" -replace '\x1b\[[0-9;?]*[ -/]*[@-~]', ''
         $firstLine = @($message -split '\r?\n' | Where-Object { $_.Trim() }) | Select-Object -First 1
