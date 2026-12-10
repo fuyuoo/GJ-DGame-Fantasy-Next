@@ -54,19 +54,19 @@ if not "%ERRORLEVEL%"=="0" exit /b 1
 :: 前置：把含 #xxx-xxx sheet 的表拆成独立 # 文件，供 Luban 原生 auto-import 成表
 :: python "%CONF_ROOT%\Tools\split_sheets.py" --datas "%CONF_ROOT%\Datas"
 
-dotnet %LUBAN_DLL% ^
+dotnet "%LUBAN_DLL%" ^
     -t client ^
     -c cs-bin ^
     -d bin ^
     -d json ^
-    --conf %CONF_ROOT%\luban.conf ^
-    --customTemplateDir %CONF_ROOT%\CustomTemplate\Client\CustomTemplate_Client%TEMPLATE_SUFFIX% ^
+    --conf "%CONF_ROOT%\luban.conf" ^
+    --customTemplateDir "%CONF_ROOT%\CustomTemplate\Client\CustomTemplate_Client%TEMPLATE_SUFFIX%" ^
     -x tableImporter.name=default ^
     -x code.lineEnding=lf ^
     -x data.lineEnding=lf ^
-    -x outputCodeDir=%CLIENT_CODE_OUTPATH% ^
-    -x bin.outputDataDir=%CLIENT_BIN_DATA_OUTPATH% ^
-    -x json.outputDataDir=%CLIENT_JSON_DATA_OUTPATH% ^
+    -x "outputCodeDir=%CLIENT_CODE_OUTPATH%" ^
+    -x "bin.outputDataDir=%CLIENT_BIN_DATA_OUTPATH%" ^
+    -x "json.outputDataDir=%CLIENT_JSON_DATA_OUTPATH%" ^
     -x outputSaver.bin.cleanUpOutputDir=1 ^
     -x outputSaver.json.cleanUpOutputDir=1 ^
     -x outputSaver.cs-bin.cleanUpOutputDir=1
@@ -82,19 +82,19 @@ exit /b %SIDE_EXIT_CODE%
 call :copy_bridge "%CONF_ROOT%\CustomTemplate\Server\Bin\ConfigSystem.cs" "%WORKSPACE%\GameServer\Server\Entity\Generate\ConfigSystem.cs"
 if not "%ERRORLEVEL%"=="0" exit /b 1
 
-dotnet %LUBAN_DLL% ^
+dotnet "%LUBAN_DLL%" ^
     -t server ^
     -c cs-bin ^
     -d bin ^
     -d json ^
-    --conf %CONF_ROOT%\luban.conf ^
-    --customTemplateDir %CONF_ROOT%\CustomTemplate\Server\CustomTemplate_Server%TEMPLATE_SUFFIX% ^
+    --conf "%CONF_ROOT%\luban.conf" ^
+    --customTemplateDir "%CONF_ROOT%\CustomTemplate\Server\CustomTemplate_Server%TEMPLATE_SUFFIX%" ^
     -x tableImporter.name=default ^
     -x code.lineEnding=lf ^
     -x data.lineEnding=lf ^
-    -x outputCodeDir=%SERVER_CODE_OUTPATH% ^
-    -x bin.outputDataDir=%SERVER_BIN_DATA_OUTPATH% ^
-    -x json.outputDataDir=%SERVER_JSON_DATA_OUTPATH% ^
+    -x "outputCodeDir=%SERVER_CODE_OUTPATH%" ^
+    -x "bin.outputDataDir=%SERVER_BIN_DATA_OUTPATH%" ^
+    -x "json.outputDataDir=%SERVER_JSON_DATA_OUTPATH%" ^
     -x outputSaver.bin.cleanUpOutputDir=1 ^
     -x outputSaver.json.cleanUpOutputDir=1 ^
     -x outputSaver.cs-bin.cleanUpOutputDir=1

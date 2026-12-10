@@ -161,7 +161,7 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 ```powershell
 python .agents/scripts/workflow.py luban preview --mode lazyload
 # 审阅本次计划，确认有对应的用户授权后：
-python .agents/scripts/workflow.py approve --plan $plan --by $reviewer --reason $confirmation
+python .agents/scripts/workflow.py approve --plan $plan --by $reviewer --reason $authSource
 python .agents/scripts/workflow.py luban apply --plan $plan --approval $approval
 ```
 

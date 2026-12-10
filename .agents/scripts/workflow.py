@@ -65,7 +65,7 @@ def dispatch(run, args):
                 entry = run.step("luban-preview", lambda: luban.preview(run, args.mode, args.target))
                 if entry["status"] == "passed":
                     plan = entry["result"]["plan"]
-                    run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by <授权人> --reason <理由>，"
+                    run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by <授权人> --reason <授权来源>，"
                                         f"再 python .agents/scripts/workflow.py luban apply --plan {plan} --approval <approve 输出的 approval.json>")
             else:
                 plan = read_json(args.plan)

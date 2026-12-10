@@ -36,7 +36,8 @@ $invokeEditor = {
         # test status 在结果含失败用例时以非零退出，但 stdout 仍是完整状态；交给调用方按 summary 判断。
         $state = if (($Arguments -join ' ') -eq 'test status' -and $output) { try { $output | Out-String | ConvertFrom-Json } catch { $null } }
         if ($state -and $state.PSObject.Properties['status']) { return $state }
-        throw "Unity CLI 失败：$($Arguments -join ' ')`n$output"
+        # CLI 本身失败多为 Editor 断开或忙，属于环境问题；编译与测试失败由调用方按返回状态判断。
+        throw "blocked: Unity CLI 失败：$($Arguments -join ' ')`n$output"
     }
     if ($output) { return ($output | Out-String | ConvertFrom-Json) }
 }.GetNewClosure()
@@ -63,7 +64,7 @@ if ($editor.projectPath -ne $project -or $editor.status -ne 'ready') {
 }
 # 只看是否还有测试在跑；上一轮的失败摘要 CLI 写到 stderr，这里丢弃，免得被当成本轮失败。
 $previous = & $cli command --project-path $project test status --format json --no-log-proxy 2>$null | Out-String
-if ($previous -match '"status"\s*:\s*"running"') { throw 'blocked: 已有测试在运行，等它结束后再执行' }
+if ($previous -match '"status"\s*:\s*"(running|pending|starting)"') { throw 'blocked: 已有测试在运行，等它结束后再执行' }
 
 & $invokeEditor @('script', 'recompile') | Out-Null
 $compile = & $waitEditor @('script', 'recompile_status') @('compiling', 'pending', 'running')

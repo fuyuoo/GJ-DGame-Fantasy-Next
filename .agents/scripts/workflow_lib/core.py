@@ -237,7 +237,10 @@ def project_lock(context):
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
-        blocked(f"Project operation already locked: {path}. Inspect the owner; do not delete an active lock.")
+        owner = path.read_text(encoding="utf-8", errors="replace").strip()
+        # 后台运行被终止的门槛或导表会留下锁；持锁进程已不存在时才可删除。
+        blocked(f"Project operation already locked: {path}（持锁 {owner}）。先查该 pid 是否仍在运行"
+                "（tasklist /FI \"PID eq <pid>\"），进程已不存在才删除此锁；不要删除活动中的锁。")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(canonical({"pid": os.getpid(), "createdAt": utcnow(), "project": str(context.project)}))

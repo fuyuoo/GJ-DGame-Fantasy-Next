@@ -33,7 +33,7 @@ disable-model-invocation: true
 3. 每个选中候选在主对话按原文第 3 段进入 grilling，同时维护 `GLOSSARY.md`。得出结论后按大小分流：
    - **就地做**：范围限于本分支涉及的模块，改动量与一张 ticket 相当。派实现子代理按 `tdd` 落地，要求**行为不变**，用等价性证据证明：
      - 重构前后各跑一次 `python .agents/scripts/workflow.py verify --profile pre-merge`，Headless 固定用例与回放比较都为 passed。
-     - 碰到客户端时，按「合并门槛」第 3 项跑 Unity 测试；碰到服务端时，`Server.sln` 零错误。
+     - 碰到客户端或服务端时，重构前后各跑一次 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（已含 pre-merge），都为 passed。
      - 证据齐全才单独提交，说明以“架构优化”开头，附两次报告路径。任一项不一致即回退，改按“另立项”处理。
    - **另立项**：跨系统、改协议或配置结构，或等价性不成立的，交给 [feature-design](../feature-design/SKILL.md) 按“纯技术或重构”分流，不进本 PR。
    - 用户否决且理由需要长期保留的，按原文提议写 ADR。
