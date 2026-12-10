@@ -1,0 +1,114 @@
+using DGame.SharedGameplay;
+
+/// <summary>
+/// 受控规则：小棋盘和自建棋子表，用来摆出边界与时序。数值只是测试输入，预期按这里的配置推导。
+/// 棋子表：
+/// 1→2→3（合成出 2 必掉一个带气泡的体力资源 11）；5→6、7→8 不掉落；9 是气泡破掉后的替换棋子（链顶）；
+/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）。
+/// 杂项表：体力上限 100，手动发射器每件耗 1 体力、自动不耗，钻石释放气泡 3、跳过充能 2，其余见 <see cref="Settings"/>。
+/// 订单与经营日默认只有第 1 天一单（要 3，给 10 金币），用例可整张替换。
+/// </summary>
+internal static class ControlledRules
+{
+    public const int Produced = 1;
+    public const int Merged = 2;
+    public const int Plain = 5;
+    public const int Other = 7;
+    public const int Replacement = 9;
+    public const int StaminaResource = 11;
+    public const int Sellable = 12;
+    public const int Emitter = 20;
+    public const int AutoEmitter = 30;
+    public const int StaminaMax = 100;
+    public const int EmitterStaminaCost = 1;
+    public const int ResourceStamina = 5;
+    public const int ReleasePrice = 3;
+    public const int SkipPrice = 2;
+    public const int SellPrice = 6;
+
+    /// <summary>格子写法同 Headless：棋子 ID 加状态字母（E 空、N 普通、B 气泡、H 半遮罩、D 经营日遮罩、M 普通遮罩、R 奖励遮罩）。</summary>
+    private const string StateLetters = "?ENBHDMR";
+
+    /// <param name="backpackMaxSlots">背包上限；超出初始 1 格的每一格都要在 <see cref="Build"/> 的扩容表里有价格。</param>
+    public static MergeSettings Settings(int initialStamina = StaminaMax, int staminaRecoverSeconds = 120,
+        int backpackMaxSlots = 1, int initialDiamond = 100) =>
+        new(staminaMax: StaminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: EmitterStaminaCost,
+            autoEmitterStaminaCost: 0, initialStamina: initialStamina, initialGold: 100, initialDiamond: initialDiamond,
+            bubbleExpirePieceId: Replacement, bubbleReleasePrices: [ReleasePrice], skipChargePrices: [SkipPrice],
+            skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: 10);
+
+    /// <param name="cells">行优先的格子串，空格分隔。</param>
+    /// <param name="rewards">奖励遮罩的奖励，键为格子下标。</param>
+    /// <param name="unlockDays">经营日遮罩的解锁日，键为格子下标。</param>
+    /// <param name="chargeSeconds">两种发射器的充能秒数。</param>
+    /// <param name="bubbleSeconds">合成出 2 时掉落的气泡秒数。</param>
+    /// <param name="autoUses">自动发射器每层次数。</param>
+    /// <param name="orders">订单表；与 <paramref name="days"/> 一起替换默认的一天一单。</param>
+    /// <param name="expansions">背包扩容表。</param>
+    public static MergeRules Build(int width, string cells, MergeSettings? settings = null,
+        Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int bubbleSeconds = 600, int autoUses = 16,
+        Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
+        MergeBackpackExpansion[]? expansions = null)
+    {
+        var initial = cells.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((token, index) =>
+        {
+            int letter = token.IndexOfAny(StateLetters.ToCharArray());
+            return new MergeInitialCell(index + 1, index % width, index / width, int.Parse(token[..letter]),
+                (CellState)StateLetters.IndexOf(token[letter]), unlockDays?.GetValueOrDefault(index) ?? 0,
+                rewards?.GetValueOrDefault(index) ?? []);
+        }).ToArray();
+        MergePiece Product(int id, int chain, int level, int result, params PieceDrop[] drops) =>
+            new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0,
+                afterMergeDrops: drops, emitter: null);
+        MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses) =>
+            new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [],
+                emitter: new MergeEmitterRule(mode: mode, dropBag: [new PieceCount(bagPiece, 1)], usesPerLayer: uses,
+                    layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: 0));
+        return MergeRules.FromTables(new MergeRuleSources
+        {
+            Boards = [new MergeBoardRow(1, width, initial.Length / width, "client-test", "v1", 7)],
+            Settings = settings ?? Settings(),
+            Pieces =
+            [
+                Product(Produced, 1, 1, Merged), Product(Merged, 1, 2, 3, new PieceDrop(StaminaResource, 1, bubbleSeconds)),
+                Product(3, 1, 3, 0), Product(Plain, 2, 1, 6), Product(6, 2, 2, 0), Product(Other, 3, 1, 8),
+                Product(8, 3, 2, 0), Product(Replacement, 4, 1, 0),
+                new MergePiece(id: Sellable, kind: PieceKind.Product, resourceType: null, level: 1, chainId: 8,
+                    mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Sell,
+                    sellPrice: SellPrice, afterMergeDrops: [], emitter: null),
+                new MergePiece(id: StaminaResource, kind: PieceKind.Resource, resourceType: RewardType.Stamina, level: 1,
+                    chainId: 5, mergeResultId: 0, resourceValue: ResourceStamina, bubbleReleasePrice: 0,
+                    disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [], emitter: null),
+                EmitterPiece(Emitter, 6, EmitMode.Manual, Produced, 2),
+                EmitterPiece(AutoEmitter, 7, EmitMode.Auto, Plain, autoUses)
+            ],
+            // 开关与正式格子状态表相同。列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
+            CellStates =
+            [
+                new(CellState.Empty, false, false, false, false, false, false, true, false, null),
+                new(CellState.Normal, true, true, true, true, true, true, true, true, null),
+                new(CellState.Bubble, true, false, false, false, false, true, false, false, CellState.Normal),
+                new(CellState.HalfMask, false, true, false, false, false, false, true, false, CellState.Normal),
+                new(CellState.DayMask, false, false, false, false, false, false, false, false, CellState.HalfMask),
+                new(CellState.NormalMask, false, false, false, false, false, false, false, false, CellState.HalfMask),
+                new(CellState.RewardMask, false, false, false, false, false, false, false, false, CellState.HalfMask)
+            ],
+            InitialCells = initial,
+            BackpackExpansions = expansions ?? [],
+            Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])],
+            Days = days ?? [new MergeDay(1, [], [1])]
+        });
+    }
+
+    /// <summary>订单、经营日奖励里的金币。</summary>
+    public static RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
+
+    /// <summary>棋盘内部一格的八邻格，按 X、再按 Y 从小到大（自动补位的补位顺序）。</summary>
+    public static int[] NeighboursOf(int width, int cell) =>
+        (from x in Enumerable.Range(cell % width - 1, 3)
+            from y in Enumerable.Range(cell / width - 1, 3)
+            where x != cell % width || y != cell / width
+            select y * width + x).ToArray();
+}

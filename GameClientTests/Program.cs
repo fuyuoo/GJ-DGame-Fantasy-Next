@@ -1,0 +1,43 @@
+// 客户端逻辑测试：脱离 Unity 运行棋盘页界面逻辑、表现任务队列与联机确认账本的用例。
+// 用法：dotnet run --project GameClientTests [-- --filter 用例名片段]。任一用例失败退出码为 1，用法错误或没有匹配的用例为 2。
+
+if (args.Length != 0 && (args.Length != 2 || args[0] != "--filter"))
+{
+    Console.Error.WriteLine("用法：dotnet run --project GameClientTests -- [--filter 用例名片段]");
+    return 2;
+}
+
+var cases = PresentationQueueCases.All()
+    .Concat(PresentationLandingCases.All())
+    .Concat(TimerCases.All())
+    .Concat(ProductionCases.All())
+    .Concat(AutoEmitCases.All())
+    .Concat(OrderCases.All())
+    .Concat(DisposalCases.All())
+    .Concat(SubmitEntryCases.All())
+    .Concat(LedgerCases.All())
+    .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
+    .ToArray();
+if (cases.Length == 0)
+{
+    Console.Error.WriteLine($"没有匹配的用例：{args[1]}");
+    return 2;
+}
+
+int failed = 0;
+foreach (var (name, run) in cases)
+{
+    try
+    {
+        run();
+        Console.WriteLine($"PASS {name}");
+    }
+    catch (Exception error)
+    {
+        failed++;
+        Console.WriteLine($"FAIL {name}: {(error is CheckFailed ? error.Message : error.ToString())}");
+    }
+}
+
+Console.WriteLine($"{cases.Length - failed} passed, {failed} failed");
+return failed == 0 ? 0 : 1;

@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
-using GameProto;
 
 namespace GameLogic
 {
@@ -15,17 +13,29 @@ namespace GameLogic
         void ShowTimers(MergeBoardViewData data);
 
         /// <summary>
-        /// 播放一条事件的表现。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
-        /// 之后可以继续播收尾动画。取消后尽快返回。
+        /// 开始播放一条事件的表现，立即返回。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
+        /// 之后可以继续播收尾动画；播完调用 <paramref name="complete"/>，参数为是否出错。两个回调都可以在本方法返回前同步调用。
+        /// 取消后尽快结束，回调调不调都会被忽略。
         /// </summary>
         /// <param name="command">产生这条事件的指令：订单奖励从订单卡飞出，日奖励从奖励弹窗飞出。</param>
-        UniTask Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token);
+        void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token);
 
         /// <summary>把正在播放的补间直接完成。</summary>
         void CompleteAnimations();
 
         /// <summary>指令被拒绝时给玩家的一句提示。</summary>
         void ShowTip(string text);
+    }
+
+    /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
+    internal interface IMergeBoardTexts
+    {
+        /// <summary>按文本 ID 取文本，<paramref name="args"/> 填进文本里的占位。</summary>
+        string Text(int id, params object[] args);
+
+        string PieceName(int pieceId);
+
+        string PieceDescription(int pieceId);
     }
 
     /// <summary>
@@ -64,10 +74,11 @@ namespace GameLogic
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
+        private readonly IMergeBoardTexts m_texts;
         private readonly MergePresentationQueue m_queue;
         private readonly MergeBoardShownState m_shown = new();
         private readonly MergeBoardViewData m_data = new();
-        // 快照恢复后的一次性提示，下一次操作时清掉。
+        // 快照恢复后的一次性提示，任一玩家操作（点格子，或提交一条玩家指令，不论接受还是拒绝）时清掉。
         private string m_notice;
         // 上一次显示用的逻辑时间（秒）；逻辑时间走到新的一秒才更新倒计时。
         private long m_shownTime;
@@ -83,10 +94,11 @@ namespace GameLogic
         // 玩家拿着棋子拖拽中（拿起到松手之间），这期间不提交自动补位。
         private bool m_dragging;
 
-        public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view)
+        public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts)
         {
             m_session = session;
             m_view = view;
+            m_texts = texts;
             m_queue = new MergePresentationQueue(view, (after, item) =>
             {
                 m_shown.Land(after, item, m_session.Rules);
@@ -310,8 +322,7 @@ namespace GameLogic
                 m_queue.IsOrderLocked(index) || m_session.State.Day != m_shown.Day)
                 return;
 
-            m_notice = null;
-            m_session.TrySubmit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shown.Day - 1].OrderIds[index]), out _);
+            Submit(MergeCommand.DeliverOrder(m_session.Rules.Days[m_shown.Day - 1].OrderIds[index]));
         }
 
         /// <summary>
@@ -323,11 +334,8 @@ namespace GameLogic
         /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
         public void ClaimDayReward()
         {
-            if (!CanInteract || !ClaimShown)
-                return;
-
-            m_notice = null;
-            m_session.TrySubmit(MergeCommand.ClaimDayReward(), out _);
+            if (ClaimShown)
+                Submit(MergeCommand.ClaimDayReward());
         }
 
         /// <summary>
@@ -339,7 +347,8 @@ namespace GameLogic
             if (m_session.State == null || m_shown.Modal || (uint)cell >= (uint)m_shown.Pieces.Length)
                 return;
 
-            m_notice = null;
+            // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
+            ClearNotice();
             var now = m_session.Project();
             if (cell == m_shown.Selected && m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell))
             {
@@ -374,34 +383,53 @@ namespace GameLogic
         public void StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
 
         /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
-        public void TakeFromBag(int bagIndex) => SubmitWithoutCell(MergeCommand.TakeFromBag(bagIndex));
+        public void TakeFromBag(int bagIndex) => Submit(MergeCommand.TakeFromBag(bagIndex));
 
-        public void ExpandBag() => SubmitWithoutCell(MergeCommand.ExpandBag());
-
-        /// <summary>提交不针对某个棋盘格的指令。</summary>
-        private void SubmitWithoutCell(MergeCommand command)
-        {
-            if (CanInteract && m_session.TrySubmit(command, out var rejection))
-                ShowRejection(rejection);
-        }
+        public void ExpandBag() => Submit(MergeCommand.ExpandBag());
 
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
         public void ClaimReward()
         {
             var state = m_session.State;
             int depot = state == null ? 0 : state.RewardDepot.Count - m_queue.PendingDepot;
-            if (depot > 0 && CanInteract && m_session.TrySubmit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]), out var rejection))
-                ShowRejection(rejection);
+            if (depot > 0)
+                Submit(MergeCommand.ClaimReward(state.RewardDepot[depot - 1]));
         }
 
-        /// <summary>对一个格子提交指令；正在播放表现的格子暂时不能操作。</summary>
-        private void Submit(MergeCommand command, int cell)
+        /// <summary>
+        /// 玩家指令的唯一提交入口：可操作（有状态、可提交、无模态）且涉及的格子都不在播放时，
+        /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。
+        /// </summary>
+        /// <param name="cells">指令涉及的棋盘格；没有选中（-1）时不提交。</param>
+        private void Submit(MergeCommand command, params int[] cells)
         {
-            if (CanInteract && cell >= 0 && !m_queue.IsLocked(cell) && m_session.TrySubmit(command, out var rejection))
+            if (!CanInteract)
+                return;
+            foreach (int cell in cells)
+            {
+                if (cell < 0 || m_queue.IsLocked(cell))
+                    return;
+            }
+
+            ClearNotice();
+            if (m_session.TrySubmit(command, out var rejection))
                 ShowRejection(rejection);
         }
 
-        /// <summary>给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包。</summary>
+        /// <summary>清掉快照恢复提示并立即重新显示：被拒绝的提交不会触发整体重算。</summary>
+        private void ClearNotice()
+        {
+            if (m_notice == null)
+                return;
+
+            m_notice = null;
+            Refresh();
+        }
+
+        /// <summary>
+        /// 给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包。
+        /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝）不提示。
+        /// </summary>
         private void ShowRejection(MergeRejection rejection)
         {
             int textId = rejection switch
@@ -417,22 +445,14 @@ namespace GameLogic
                 _ => 0
             };
             if (textId != 0)
-                m_view.ShowTip(G.R(textId));
+                m_view.ShowTip(m_texts.Text(textId));
         }
 
         /// <summary>这一格的棋子现在能不能拖起来：可拖起，且没有在播放表现。</summary>
         public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) &&
             MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell);
 
-        public void Drag(int source, int target)
-        {
-            // 正在播放表现的格子暂时不能操作。
-            if (!CanInteract || target < 0 || m_queue.IsLocked(source) || m_queue.IsLocked(target))
-                return;
-
-            m_notice = null;
-            m_session.TrySubmit(MergeCommand.Drag(source, target), out _);
-        }
+        public void Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
 
         public void OnCommitted(IMergeBoardSession session, MergeCommitted commit)
         {
@@ -482,7 +502,7 @@ namespace GameLogic
 
             SkipToLatest();
             m_shown.Selected = -1;
-            m_notice = m_session.NeedsReplay is bool replay ? G.R(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
+            m_notice = m_session.NeedsReplay is bool replay ? m_texts.Text(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
             Refresh();
         }
 
@@ -496,8 +516,8 @@ namespace GameLogic
                 // 来源：出售或删除后信息栏留着被处置棋子的名称，说明行写撤销的代价，按钮换成撤销。
                 if (now.UndoPiece != 0)
                 {
-                    data.Title = G.R(TbMergePieceConfig.DataMap[now.UndoPiece].NameTextId);
-                    data.Description = now.UndoGold > 0 ? G.R(TEXT_UNDO_SELL, now.UndoGold) : G.R(TEXT_UNDO_DELETE);
+                    data.Title = m_texts.PieceName(now.UndoPiece);
+                    data.Description = now.UndoGold > 0 ? m_texts.Text(TEXT_UNDO_SELL, now.UndoGold) : m_texts.Text(TEXT_UNDO_DELETE);
                     data.CanUndo = !m_queue.IsLocked(now.UndoCell);
                 }
                 return;
@@ -516,32 +536,32 @@ namespace GameLogic
             switch (state)
             {
                 case CellState.NormalMask:
-                    data.Description = G.R(TEXT_NORMAL_MASK);
+                    data.Description = m_texts.Text(TEXT_NORMAL_MASK);
                     break;
                 case CellState.DayMask:
-                    data.Description = G.R(TEXT_DAY_MASK, m_session.Rules.InitialBoard[selected].UnlockDay);
+                    data.Description = m_texts.Text(TEXT_DAY_MASK, m_session.Rules.InitialBoard[selected].UnlockDay);
                     break;
                 case CellState.RewardMask:
-                    data.Description = G.R(TEXT_REWARD_MASK);
+                    data.Description = m_texts.Text(TEXT_REWARD_MASK);
                     break;
                 default:
-                    var piece = TbMergePieceConfig.DataMap[m_shown.Pieces[selected]];
-                    data.Title = G.R(piece.NameTextId);
+                    int piece = m_shown.Pieces[selected];
+                    data.Title = m_texts.PieceName(piece);
                     // 来源：气泡的说明是固定文案。
-                    data.Description = G.R(state == CellState.Bubble ? TEXT_BUBBLE : piece.DescTextId);
+                    data.Description = state == CellState.Bubble ? m_texts.Text(TEXT_BUBBLE) : m_texts.PieceDescription(piece);
                     break;
             }
         }
 
         private string StatusText() => m_session.Status switch
         {
-            EMergeSessionStatus.UpdateRequired => G.R(TEXT_UPDATE_REQUIRED),
-            EMergeSessionStatus.OpenFailed => G.R(TEXT_OPEN_FAILED),
-            EMergeSessionStatus.Disconnected => G.R(TEXT_DISCONNECTED, m_session.PendingCount),
-            EMergeSessionStatus.AwaitingCommandRetry => G.R(TEXT_AWAITING_RETRY),
-            EMergeSessionStatus.Recovering => G.R(TEXT_RECOVERING),
-            EMergeSessionStatus.RecoveryFailed => G.R(TEXT_RECOVERY_FAILED, m_session.PendingCount),
-            EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => G.R(TEXT_OPENING),
+            EMergeSessionStatus.UpdateRequired => m_texts.Text(TEXT_UPDATE_REQUIRED),
+            EMergeSessionStatus.OpenFailed => m_texts.Text(TEXT_OPEN_FAILED),
+            EMergeSessionStatus.Disconnected => m_texts.Text(TEXT_DISCONNECTED, m_session.PendingCount),
+            EMergeSessionStatus.AwaitingCommandRetry => m_texts.Text(TEXT_AWAITING_RETRY),
+            EMergeSessionStatus.Recovering => m_texts.Text(TEXT_RECOVERING),
+            EMergeSessionStatus.RecoveryFailed => m_texts.Text(TEXT_RECOVERY_FAILED, m_session.PendingCount),
+            EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => m_texts.Text(TEXT_OPENING),
             _ => m_session.Notice ?? m_notice
         };
     }

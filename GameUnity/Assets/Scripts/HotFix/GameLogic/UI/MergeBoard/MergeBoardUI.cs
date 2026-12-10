@@ -4,6 +4,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -126,7 +127,7 @@ namespace GameLogic
                         m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR;
                 });
             }
-            m_viewLogic = new MergeBoardViewLogic(session, this);
+            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts());
             m_orderBar = new MergeOrderBar(FindChild("Design/OrderPart/TaskItem").gameObject,
                 (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"),
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
@@ -223,8 +224,25 @@ namespace GameLogic
         // 来源：价格为 0 时按钮只写“免费”。
         private static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(TEXT_FREE);
 
-        UniTask IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token) =>
-            m_presenter.Play(item, command, land, token);
+        void IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
+            CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
+
+        // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
+        // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。
+        private async UniTaskVoid PlayEvent(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
+            CancellationToken token)
+        {
+            try
+            {
+                await m_presenter.Play(item, command, land, token);
+            }
+            catch
+            {
+                complete(true);
+                throw;
+            }
+            complete(false);
+        }
 
         void IMergeBoardView.CompleteAnimations() => m_presenter.CompleteAnimations();
 
@@ -234,6 +252,16 @@ namespace GameLogic
     public sealed class GmMergeBoardUI : MergeBoardUI
     {
         public override string AssetLocation => nameof(MergeBoardUI);
+    }
+
+    /// <summary>棋盘页文本来源的正式实现：文本模块与棋子表。</summary>
+    internal sealed class MergeBoardTexts : IMergeBoardTexts
+    {
+        public string Text(int id, params object[] args) => G.R(id, args);
+
+        public string PieceName(int pieceId) => G.R(TbMergePieceConfig.DataMap[pieceId].NameTextId);
+
+        public string PieceDescription(int pieceId) => G.R(TbMergePieceConfig.DataMap[pieceId].DescTextId);
     }
 
     internal static class MergeDesign

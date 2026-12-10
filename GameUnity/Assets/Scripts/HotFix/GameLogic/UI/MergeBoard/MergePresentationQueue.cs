@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
 
 namespace GameLogic
@@ -9,7 +8,8 @@ namespace GameLogic
     /// <summary>
     /// 棋盘页的表现任务队列。每条要等表现落地的指令是一个任务：任务涉及的格子和完成的订单卡在播完前锁定，
     /// 已结算但没落地的收益和临时奖励仓件数记在这里，显示值 = 逻辑值 − 未落地部分。
-    /// 涉及同一格的任务按提交顺序播放，其余并行；事件逐条交给界面播放，到落地时刻回调 <c>land</c>。
+    /// 涉及同一格的任务按提交顺序播放，其余并行：更早的同格任务播完时，在同一次调用里开始等它的任务。
+    /// 事件逐条交给界面播放，到落地时刻回调 <c>land</c>，播完回调后才播下一条。
     /// </summary>
     internal sealed class MergePresentationQueue : IDisposable
     {
@@ -23,7 +23,12 @@ namespace GameLogic
             public EventPresentation[] Presentations;
             public IMergeQuery After;
             public readonly HashSet<int> Cells = new();
-            public bool Done;
+            /// <summary>开始播放时的取消令牌，没开始时为默认值；<see cref="Skip"/> 后它被取消，这个任务的回调全部作废。</summary>
+            public CancellationToken Token;
+            /// <summary>已经交给界面开始播放（之前可能在等同格的更早任务）。</summary>
+            public bool Started => Token != default;
+            /// <summary>已经落地的最后一条事件的下标；每条事件只落地一次。</summary>
+            public int Landed = -1;
         }
 
         /// <summary>一条事件对表现意味着什么，由 <see cref="Classify"/> 给出。</summary>
@@ -133,69 +138,114 @@ namespace GameLogic
                 PendingDepot += presentation.Depot;
             }
 
-            var earlier = m_tasks.FindAll(other => other.Cells.Overlaps(task.Cells));
             m_tasks.Add(task);
             m_refresh();
-            Play(task, earlier, m_cancel.Token).Forget();
+            StartReady();
         }
 
-        private async UniTaskVoid Play(PresentationTask task, List<PresentationTask> earlier, CancellationToken token)
+        /// <summary>
+        /// 开始所有还没开始、且前面没有涉及同一格子的任务。播放的回调可能同步结束任务并重入这里，
+        /// 所以每开始一个都重新从头找。
+        /// </summary>
+        private void StartReady()
         {
-            // 正在播放的事件下标，以及它是否已经落地；每条事件只落地一次。
-            int index = 0;
-            bool landed = false;
-            void LandOnce()
+            for (var task = NextReady(); task != null; task = NextReady())
             {
-                if (landed || token.IsCancellationRequested)
-                    return;
-                landed = true;
-                Land(task, index);
+                task.Token = m_cancel.Token;
+                PlayFrom(task, 0);
+            }
+        }
+
+        private PresentationTask NextReady()
+        {
+            for (int i = 0; i < m_tasks.Count; i++)
+            {
+                var task = m_tasks[i];
+                if (task.Started)
+                    continue;
+                bool waits = false;
+                for (int earlier = 0; earlier < i && !waits; earlier++)
+                    waits = m_tasks[earlier].Cells.Overlaps(task.Cells);
+                if (!waits)
+                    return task;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 从第 <paramref name="index"/> 条事件起播放：花费在提交时已经显示，跳过；界面没有在播放中途落地的，播完时落地。
+        /// 播完正常进入下一条；表现出错或播完时落地出错，还没落地的事件直接落地并结束任务，格子不会一直锁着。
+        /// 每条事件只落地一次（由 <see cref="PresentationTask.Landed"/> 保证），回调只认一次完成；
+        /// <see cref="Skip"/> 之后旧任务的回调一律忽略。
+        /// </summary>
+        private void PlayFrom(PresentationTask task, int index)
+        {
+            while (index < task.Events.Length && task.Presentations[index].Cost)
+                index++;
+            if (index == task.Events.Length)
+            {
+                Finish(task);
+                return;
             }
 
+            bool completed = false;
+            m_view.Play(task.Events[index], task.Command, () => LandOnce(task, index), faulted =>
+            {
+                if (completed || task.Token.IsCancellationRequested)
+                    return;
+                completed = true;
+                if (faulted)
+                {
+                    LandRestAndFinish(task, index);
+                    return;
+                }
+
+                try
+                {
+                    LandOnce(task, index);
+                }
+                catch
+                {
+                    // 落地（界面刷新）出错同表现出错：剩余事件直接落地、任务结束、格子解锁，异常照旧抛出。
+                    LandRestAndFinish(task, index);
+                    throw;
+                }
+                PlayFrom(task, index + 1);
+            }, task.Token);
+        }
+
+        /// <summary>出错兜底：从第 <paramref name="index"/> 条起还没落地的事件直接落地，再结束任务。</summary>
+        private void LandRestAndFinish(PresentationTask task, int index)
+        {
+            for (int rest = index; rest < task.Events.Length; rest++)
+            {
+                if (!task.Presentations[rest].Cost)
+                    LandOnce(task, rest);
+            }
+            Finish(task);
+        }
+
+        /// <summary>任务结束：解锁、重新显示，再开始等它的任务；刷新出错也照样开始等它的任务。</summary>
+        private void Finish(PresentationTask task)
+        {
+            if (task.Token.IsCancellationRequested)
+                return;
+            m_tasks.Remove(task);
             try
             {
-                // 涉及同一格子的更早任务先播完。
-                while (earlier.Exists(other => !other.Done))
-                {
-                    await UniTask.Yield();
-                    if (token.IsCancellationRequested)
-                        return;
-                }
-
-                for (; index < task.Events.Length; index++, landed = false)
-                {
-                    // 花费在提交时已经显示。
-                    if (task.Presentations[index].Cost)
-                        continue;
-
-                    // 界面没有在播放中途落地的，播完时落地。
-                    await m_view.Play(task.Events[index], task.Command, LandOnce, token);
-                    if (token.IsCancellationRequested)
-                        return;
-                    LandOnce();
-                }
+                m_refresh();
             }
             finally
             {
-                // 取消时任务已由 Skip 清掉。表现抛出异常时（由 UniTask 记录），
-                // 还没落地的事件直接落地并结束任务，格子不会一直锁着。
-                if (!token.IsCancellationRequested)
-                {
-                    for (; index < task.Events.Length; index++, landed = false)
-                    {
-                        if (!task.Presentations[index].Cost)
-                            LandOnce();
-                    }
-
-                    task.Done = true;
-                    m_tasks.Remove(task);
-                    m_refresh();
-                }
+                StartReady();
             }
         }
 
-        private void Land(PresentationTask task, int index)
+        private void LandOnce(PresentationTask task, int index)
         {
+            if (index <= task.Landed || task.Token.IsCancellationRequested)
+                return;
+            task.Landed = index;
             var presentation = task.Presentations[index];
             if (presentation.Gain != 0)
                 m_pendingGains[(int)presentation.GainType] -= presentation.Gain;

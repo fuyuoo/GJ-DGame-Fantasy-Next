@@ -32,7 +32,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；合并门槛不加此参数。过滤只匹配 Unity PlayMode 用例，MergeAuthority 演练里的场景（如 `ProductionOnlyThreeDays`）在 `Run-Isolated.ps1` 里跑。
 
-该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（奖励弹窗关闭前棋盘不可操作，关闭后显示新订单与解开的遮罩），以及自动补位：GM 离线棋盘空闲时补满八邻格、充能与跳过后再补、拿着棋子时不补、9 与 10 级珠宝盒图标，联机自动补位与点击自动发射器经服务器确认。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端。缺少 Editor、依赖或未观察到本次测试结果时返回非零。
+该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（奖励弹窗关闭前棋盘不可操作，关闭后显示新订单与解开的遮罩），以及自动补位：GM 离线棋盘空闲时补满八邻格、拿着棋子时不补、9 与 10 级珠宝盒图标，联机自动补位与点击自动发射器经服务器确认，重连恢复后快照恢复提示在下一次操作后消失。联机场景各是一个协程，共用登录、对时与清理的联机夹具。表现兑现、锁格、计时、自动补位时机，订单卡与领取入口的落地时机、处置的兑现，各指令入口的拒绝提示与快照恢复提示的清除，恢复后重建的界面逻辑，以及确认账本由 `GameClientTests` 脱离 Unity 覆盖。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端。缺少 Editor、依赖或未观察到本次测试结果时返回非零。
 
 ## 客户端协议
 

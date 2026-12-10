@@ -8,6 +8,10 @@ using static CaseFixture;
 /// <summary>规则配置装配的固定用例：受控输入，预期缺项来自 spec 验收 5b。</summary>
 internal static class ConfigurationCases
 {
+    /// <summary>受控表原样装配时的结果。</summary>
+    private const string Accepted =
+        "Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Gold 10";
+
     public static FixedCase[] Run(Func<string, ByteBuf> loadTable)
     {
         return
@@ -159,6 +163,28 @@ internal static class ConfigurationCases
             // 自动发射器每件的体力消耗不为负。
             Case("config-auto-emitter-stamina", ["MissingField TbGameConfig.AutoEmitterStaminaCost"],
                 Assemble(tables => tables.Settings = Settings(autoEmitterStaminaCost: -1, backpackMaxSlots: 2))),
+            // 自动发射器不能耗尽成自动发射器；耗尽成普通棋子、手动发射器耗尽成自动发射器都通过。
+            Case("config-depleted-auto-emitter",
+                ["BadReference TbMergePieceConfig[3].DepletedPieceId=4", Accepted, Accepted],
+                DepletedEmitter(EmitMode.Auto, 4), DepletedEmitter(EmitMode.Auto, 2), DepletedEmitter(EmitMode.Manual, 4)),
+            // 初始体力、金币、钻石不为负，0 合法。
+            Case("config-initial-resources",
+                [
+                    "MissingField TbGameConfig.InitialStamina", "MissingField TbGameConfig.InitialGold",
+                    "MissingField TbGameConfig.InitialDiamond", Accepted
+                ],
+                Assemble(tables => tables.Settings =
+                    Settings(initialStamina: -1, initialGold: -1, initialDiamond: -1, backpackMaxSlots: 2)),
+                Assemble(tables => tables.Settings =
+                    Settings(initialStamina: 0, initialGold: 0, initialDiamond: 0, backpackMaxSlots: 2))),
+            // 跳过充能的最低钻石价不为负，0 合法。
+            Case("config-skip-min-price", ["MissingField TbGameConfig.SkipChargeMinPrice", Accepted],
+                Assemble(tables => tables.Settings = Settings(skipChargeMinPrice: -1, backpackMaxSlots: 2)),
+                Assemble(tables => tables.Settings = Settings(skipChargeMinPrice: 0, backpackMaxSlots: 2))),
+            // 指令时间容差不为负，0 合法。
+            Case("config-command-tolerance", ["MissingField TbGameConfig.CommandTimeToleranceSeconds", Accepted],
+                Assemble(tables => tables.Settings = Settings(commandTimeToleranceSeconds: -1, backpackMaxSlots: 2)),
+                Assemble(tables => tables.Settings = Settings(commandTimeToleranceSeconds: 0, backpackMaxSlots: 2))),
             Case("config-row-count",
                 [
                     "InvalidRowCount TbMergePieceConfig rows=0",
@@ -219,13 +245,19 @@ internal static class ConfigurationCases
                     tables.Orders = [];
                     tables.Days = [];
                 })),
-            Case("config-accepted",
-                ["Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Gold 10"],
-                Assemble(_ => { }))
+            Case("config-accepted", [Accepted], Assemble(_ => { }))
         ];
     }
 
     private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7)];
+
+    /// <summary>棋子 3 是 <paramref name="mode"/> 发射器、耗尽成 <paramref name="depletedPieceId"/>，棋子 4 是自动发射器。</summary>
+    private static Func<MergeRules> DepletedEmitter(EmitMode mode, int depletedPieceId) => Assemble(tables => tables.Pieces =
+    [
+        .. Pieces(),
+        Piece(3, PieceKind.Emitter, emitMode: mode, bag: [new PieceCount(1, 1)], uses: 1, depletedPieceId: depletedPieceId),
+        Piece(4, PieceKind.Emitter, emitMode: EmitMode.Auto, bag: [new PieceCount(1, 1)], uses: 1)
+    ]);
 
     private static MergePiece Piece(int id, PieceKind kind = PieceKind.Product, EmitMode? emitMode = null,
         RewardType? resourceType = null, int mergeResultId = 0, PieceDisposal disposal = PieceDisposal.Delete,
@@ -279,14 +311,17 @@ internal static class ConfigurationCases
         return MergeRules.FromTables(tables);
     };
 
-    private static FixedCase Case(string name, string[] expected, Func<MergeRules> assemble)
+    /// <summary>依次装配每组表，实际结果按顺序拼接。</summary>
+    private static FixedCase Case(string name, string[] expected, params Func<MergeRules>[] assemblies)
+        => new(name, expected, assemblies.SelectMany(Outcome).ToArray());
+
+    private static string[] Outcome(Func<MergeRules> assemble)
     {
-        string[] actual;
         try
         {
             var rules = assemble();
             var settings = rules.Settings;
-            actual =
+            return
             [
                 $"Accepted cells={string.Join(",", rules.InitialCells)} merge 1→{rules.Pieces[1].MergeResultId} " +
                 $"stamina {settings.StaminaMax}/{settings.StaminaRecoverSeconds}s backpack {settings.BackpackInitialSlots}→" +
@@ -298,10 +333,8 @@ internal static class ConfigurationCases
         }
         catch (MergeRulesException error)
         {
-            actual = error.Problems.Select(problem => problem.ToString()).ToArray();
+            return error.Problems.Select(problem => problem.ToString()).ToArray();
         }
-
-        return new FixedCase(name, expected, actual);
     }
 }
 

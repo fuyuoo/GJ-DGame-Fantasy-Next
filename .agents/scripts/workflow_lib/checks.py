@@ -225,6 +225,20 @@ def merge_authority_build(run):
     return {"project": str(project)}
 
 
+def client_logic_tests(run):
+    # GameClientTests links the merge board view logic and presentation queue; it builds and runs them outside Unity.
+    repo = run.context.repo
+    project = repo / "GameClientTests" / "GameClientTests.csproj"
+    build_result = run.execute(["dotnet", "build", project, "--nologo", "-v:q", "-clp:ErrorsOnly"], cwd=repo, timeout=300)
+    require_success(build_result, "Client logic tests build")
+    result = run.execute(["dotnet", "run", "--project", project, "--no-build"], cwd=repo, timeout=300)
+    require_success(result, "Client logic tests")
+    match = re.search(r"^(\d+) passed, 0 failed\s*$", result.stdout, re.M)
+    if not match or int(match.group(1)) == 0:
+        raise WorkflowError("Client logic tests reported no passing summary.")
+    return {"project": str(project), "passed": int(match.group(1))}
+
+
 def verify(run, profile):
     run.step("workflow-structure", lambda: structure(run.context))
     run.step("workflow-unit-tests", lambda: unit_tests(run))
@@ -232,5 +246,6 @@ def verify(run, profile):
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
         run.step("headless-replay", lambda: headless_replay(run))
         run.step("merge-authority-build", lambda: merge_authority_build(run))
+        run.step("client-logic-tests", lambda: client_logic_tests(run))
     if profile == "code":
         run.step("solution-build", lambda: build(run))
