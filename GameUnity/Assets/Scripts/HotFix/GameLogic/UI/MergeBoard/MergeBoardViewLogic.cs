@@ -93,6 +93,9 @@ namespace GameLogic
 
         private bool CanInteract => m_session.State != null && m_session.CanSubmit && !m_shown.Modal;
 
+        /// <summary>空闲：表现任务全部播完（没有锁定的格子和订单卡），棋盘接受输入。只读，不影响显示和操作。</summary>
+        public bool Idle => CanInteract && m_queue.Idle;
+
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
         public void Refresh()
         {

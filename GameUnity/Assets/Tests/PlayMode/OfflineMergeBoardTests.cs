@@ -2220,7 +2220,7 @@ public sealed class OfflineMergeBoardTests
     /// <summary>
     /// 只用界面输入执行一步，再等表现落地：拖拽合成；点两次发射器或资源棋子（先选中再生效，已选中时一次）；
     /// 选中后点出售或删除；点订单卡的交付按钮；点临时奖励仓入口；点领取入口，等奖励弹窗可点后领取并关闭。
-    /// 格子要等表现播完才解锁，可能晚于落地；输入没有生效时隔帧再做一次，像玩家再点一下。
+    /// 格子要等表现播完才解锁，可能晚于落地：输入前后都等棋盘页空闲，输入一次就要生效。
     /// </summary>
     internal static IEnumerator PlayStep(IMergeBoardSession session, MergeCommand step)
     {
@@ -2228,14 +2228,11 @@ public sealed class OfflineMergeBoardTests
         var committed = new List<MergeCommand>();
         void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => committed.Add(commit.Command);
         int order = session.Rules.Days[session.State.Day - 1].OrderIds.ToList().IndexOf(step.A);
+        yield return WaitForIdle();
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
         {
-            float deadline = Time.realtimeSinceStartup + 15;
-            do
-            {
-                yield return Input();
-            } while (committed.Count == 0 && Time.realtimeSinceStartup < deadline);
+            yield return Input();
         }
         finally
         {
@@ -2253,6 +2250,7 @@ public sealed class OfflineMergeBoardTests
             yield return WaitFor(() => GameObject.Find("MergePopupReward") == null, "点领取后弹窗关闭", 30);
         }
         yield return WaitForPresentation(session);
+        yield return WaitForIdle();
 
         IEnumerator Input()
         {
@@ -2444,6 +2442,11 @@ public sealed class OfflineMergeBoardTests
     /// <summary>等表现任务全部落地：格子、顶栏资源和临时奖励仓入口都与最新逻辑状态一致。</summary>
     internal static IEnumerator WaitForPresentation(IMergeBoardSession session) =>
         WaitFor(() => PresentationLanded(session), "表现任务全部落地", 30);
+
+    /// <summary>等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。</summary>
+    internal static IEnumerator WaitForIdle() => WaitFor(() =>
+        (GameModule.UIModule.GetWindow<MergeBoardUI>() ?? GameModule.UIModule.GetWindow<GmMergeBoardUI>()) is MergeBoardUI
+            { Idle: true }, "棋盘页空闲：表现播完、格子可操作", 30);
 
     private static bool PresentationLanded(IMergeBoardSession session)
     {
