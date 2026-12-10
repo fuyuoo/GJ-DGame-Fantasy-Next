@@ -176,14 +176,11 @@ public sealed partial class OfflineMergeBoardTests
         return (MergeRules.FromTables(tables), center, emitter.Id, productTop.Id, belowTop.Id, resourceTop.Id);
     }
 
-    private static bool MaxLevelShown(int cell) =>
-        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/Superscript/IsMax").gameObject.activeInHierarchy;
+    private static bool MaxLevelShown(int cell) => CellNode(cell, "m_goMaxLevel").activeInHierarchy;
 
-    private static GameObject LandingRing(int cell) =>
-        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/RearFX/BoardItemEmitterLandingRingEffect").gameObject;
+    private static GameObject LandingRing(int cell) => CellNode(cell, "m_goLandingRing");
 
     private static bool LandingRingActive(int cell) => LandingRing(cell).activeInHierarchy;
 
-    private static ParticleSystem StarParticles(int cell) => Find($"MergeCell{cell}").transform
-        .Find("ItemRoot/Item/Superscript/Transmitter/BoardItemTransmitterHintEffect/lizi").GetComponent<ParticleSystem>();
+    private static ParticleSystem StarParticles(int cell) => CellNode(cell, "lizi").GetComponent<ParticleSystem>();
 }

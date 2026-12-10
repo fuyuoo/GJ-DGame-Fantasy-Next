@@ -130,7 +130,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitForPresentation(session);
             AssertBoard(session.State);
             foreach (var item in unmasked)
-                Assert.That(Find($"MergeCell{item.Target}").transform.Find("Mask").gameObject.activeSelf, Is.False);
+                Assert.That(MaskActive(item.Target), Is.False);
             yield return Capture("gm-offline-merged-unmasked");
 
             // 源格已空，再拖一次没有任何变化。
@@ -304,7 +304,7 @@ public sealed partial class OfflineMergeBoardTests
             int masked = Enumerable.Range(0, opening.Cells.Count).First(index => IsMasked(opening.States[index]));
             int over = Enumerable.Range(0, opening.Cells.Count).First(index => index != source && index != masked);
             var cell = Find($"MergeCell{source}");
-            var item = (RectTransform)cell.transform.Find("ItemRoot/Item");
+            var item = (RectTransform)Find(cell, "m_rectItem").transform;
             var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
             var camera = raycaster.eventCamera;
             PointerEventData PointerOver(int index) => new(EventSystem.current)
@@ -326,16 +326,16 @@ public sealed partial class OfflineMergeBoardTests
             ExecuteEvents.Execute(cell, PointerOver(over), ExecuteEvents.endDragHandler);
             yield return null;
             Assert.That(session.State, Is.SameAs(opening), "没有落在格子上不产生指令");
-            Assert.That(item.parent, Is.SameAs(cell.transform.Find("ItemRoot")));
+            Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform));
             Assert.That(item.localPosition, Is.EqualTo(Vector3.zero), "棋子回到原格");
             Assert.That(item.localScale, Is.EqualTo(Vector3.one));
             AssertBoard(opening);
 
             var maskedCell = Find($"MergeCell{masked}");
-            var maskedItem = maskedCell.transform.Find("ItemRoot/Item");
+            var maskedItem = Find(maskedCell, "m_rectItem").transform;
             ExecuteEvents.Execute(maskedCell, PointerOver(masked), ExecuteEvents.beginDragHandler);
             ExecuteEvents.Execute(maskedCell, PointerOver(over), ExecuteEvents.dragHandler);
-            Assert.That(maskedItem.parent, Is.SameAs(maskedCell.transform.Find("ItemRoot")), "遮罩格的棋子拖不起来");
+            Assert.That(maskedItem.parent, Is.SameAs(Find(maskedCell, "ItemRoot").transform), "遮罩格的棋子拖不起来");
             ExecuteEvents.Execute(maskedCell, PointerOver(over), ExecuteEvents.endDragHandler);
             yield return Click(Find("m_btnCloseBoard"));
         }
@@ -397,8 +397,8 @@ public sealed partial class OfflineMergeBoardTests
             // 受控配置每层只有 2 次：角标换成按剩余时间填充的时钟遮罩，选中时跳过按钮写价格；点一次跳过后遮罩和按钮消失。
             yield return WaitFor(() => ChargeActive(emitter), "充能中的发射器显示时钟遮罩");
             Assert.That(EmitterStamina(emitter), Is.False, "充能中不显示体力角标");
-            Assert.That(Find($"MergeCell{emitter}").transform.Find("ItemRoot/Item/Superscript/CDImg/CDMask")
-                .GetComponent<Image>().fillAmount, Is.InRange(0.9f, 1f), "遮罩按剩余时间占比填充");
+            Assert.That(CellNode(emitter, "m_imgChargeMask").GetComponent<Image>().fillAmount, Is.InRange(0.9f, 1f),
+                "遮罩按剩余时间占比填充");
             int skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
             Assert.That(skipPrice, Is.Zero, "受控价格序列第一次跳过免费");
             AssertPriceLabel("m_btnSkipCharge", skipPrice, Texts.Skip);
@@ -931,13 +931,12 @@ public sealed partial class OfflineMergeBoardTests
                 s_sessionField.SetValue(null, session);
                 GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
                 yield return OpenBoard(session);
-                var day = Find($"MergeCell{config.DayCell}").transform;
-                Assert.That(day.Find("Mask/LevelMask").gameObject.activeInHierarchy, Is.True, "经营日遮罩显示解锁日");
-                Assert.That(day.Find("Mask/LevelMask/Level").GetComponent<Text>().text,
+                Assert.That(CellNode(config.DayCell, "m_goDayMask").activeInHierarchy, Is.True, "经营日遮罩显示解锁日");
+                Assert.That(CellNode(config.DayCell, "m_textUnlockDay").GetComponent<Text>().text,
                     Is.EqualTo(config.UnlockDay.ToString()), $"受控解锁日（偏移 {offset}）");
-                var reward = Find($"MergeCell{config.RewardCell}").transform;
-                Assert.That(reward.Find("Mask/BonusMask/BonusTxt").gameObject.activeInHierarchy, Is.True, "奖励遮罩显示数量");
-                Assert.That(reward.Find("Mask/BonusMask/BonusTxt").GetComponent<Text>().text,
+                var rewardCount = CellNode(config.RewardCell, "m_textRewardCount");
+                Assert.That(rewardCount.activeInHierarchy, Is.True, "奖励遮罩显示数量");
+                Assert.That(rewardCount.GetComponent<Text>().text,
                     Is.EqualTo(config.RewardCount.ToString()), $"受控奖励数量（偏移 {offset}）");
                 yield return Capture($"gm-offline-controlled-masks-{offset}");
                 yield return Click(Find("m_btnCloseBoard"));
@@ -1763,7 +1762,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>把一格的棋子图标换成哨兵图：这一格之后只要被重新显示，哨兵图就会被换掉。</summary>
     private static Sprite PutSentinel(int cell)
     {
-        var sentinel = PutSentinel(Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>());
+        var sentinel = PutSentinel(CellNode(cell, "m_imgPiece").GetComponent<Image>());
         Assert.That(IconName(cell), Is.EqualTo(sentinel.name));
         return sentinel;
     }
@@ -1779,24 +1778,19 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static string IconName(int cell)
     {
-        var icon = Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>();
+        var icon = CellNode(cell, "m_imgPiece").GetComponent<Image>();
         return icon.gameObject.activeInHierarchy ? icon.sprite.name : null;
     }
 
-    internal static bool BubbleActive(int cell) =>
-        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/GameImage/BubbleMask").gameObject.activeInHierarchy;
+    internal static bool BubbleActive(int cell) => CellNode(cell, "m_rectBubble").activeInHierarchy;
 
-    internal static bool ChargeActive(int cell) =>
-        Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/Superscript/CDImg").gameObject.activeInHierarchy;
+    internal static bool ChargeActive(int cell) => CellNode(cell, "m_goCharge").activeInHierarchy;
 
-    /// <summary>角标粒子的体力闪电 dianli 在显示：可激活、不在充能的手动发射器。</summary>
-    internal static bool EmitterStamina(int cell) => EmitterBadgePart(cell, "dianli");
+    /// <summary>角标粒子的体力闪电（来源名 dianli）在显示：可激活、不在充能的手动发射器。</summary>
+    internal static bool EmitterStamina(int cell) => CellNode(cell, "m_goEmitterStamina").activeInHierarchy;
 
-    /// <summary>角标粒子的星星 lizi 在显示：可激活、不在充能的发射器。</summary>
-    internal static bool EmitterStars(int cell) => EmitterBadgePart(cell, "lizi");
-
-    private static bool EmitterBadgePart(int cell, string part) => Find($"MergeCell{cell}").transform
-        .Find($"ItemRoot/Item/Superscript/Transmitter/BoardItemTransmitterHintEffect/{part}").gameObject.activeInHierarchy;
+    /// <summary>角标粒子的星星（格子内唯一的来源名 lizi）在显示：可激活、不在充能的发射器。</summary>
+    internal static bool EmitterStars(int cell) => CellNode(cell, "lizi").activeInHierarchy;
 
     internal static string Shown(string name) => Find(name).GetComponent<Text>().text;
 
@@ -1838,7 +1832,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>正在显示的提示文字；没有提示为空。</summary>
     internal static string TipText() => Exists("m_textTips") ? Find("m_textTips").GetComponent<Text>().text : null;
 
-    internal static bool MaskActive(int cell) => Find($"MergeCell{cell}").transform.Find("Mask").gameObject.activeSelf;
+    internal static bool MaskActive(int cell) => CellNode(cell, "m_rectMask").activeSelf;
 
     private static bool IsMasked(CellState state) =>
         state is CellState.DayMask or CellState.NormalMask or CellState.RewardMask;
@@ -1878,10 +1872,9 @@ public sealed partial class OfflineMergeBoardTests
 
         for (int i = 0; i < state.Cells.Count; i++)
         {
-            var cell = Find($"MergeCell{i}").transform;
             // 奖励遮罩的图标是表现字段，按这一格初始棋盘行的 ID 取初始棋盘表。
-            var reward = cell.Find("Mask/BonusMask/BonusImg");
-            if (reward.gameObject.activeInHierarchy && reward.GetComponent<Image>().sprite.name !=
+            var reward = CellNode(i, "m_imgReward");
+            if (reward.activeInHierarchy && reward.GetComponent<Image>().sprite.name !=
                 TbMergeInitialBoardConfig.DataMap[rules.InitialBoard[i].Id].RewardIcon)
                 return false;
         }
@@ -1916,11 +1909,10 @@ public sealed partial class OfflineMergeBoardTests
     {
         for (int i = 0; i < state.Cells.Count; i++)
         {
-            var cell = Find($"MergeCell{i}").transform;
             Assert.That(IconName(i), Is.EqualTo(state.Cells[i] == 0 ? null : TbMergePieceConfig.DataMap[state.Cells[i]].Icon),
                 $"MergeCell{i} 图标");
             Assert.That(MaskActive(i), Is.EqualTo(IsMasked(state.States[i])), $"MergeCell{i} 遮罩");
-            Assert.That(cell.Find("ItemRoot/Item/LockImage").gameObject.activeSelf,
+            Assert.That(CellNode(i, "m_goHalfMask").activeSelf,
                 Is.EqualTo(state.States[i] == CellState.HalfMask), $"MergeCell{i} 半遮罩");
         }
         Assert.That(Exists($"MergeCell{state.Cells.Count}"), Is.False, "棋盘格数");
@@ -2006,6 +1998,9 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>在 <paramref name="root"/>（含自身，连同未激活的节点）下按唯一节点名找节点：恰好一个，否则失败。</summary>
     internal static GameObject Find(GameObject root, string name) => Single(name, Named(root, name), root.name);
+
+    /// <summary>第 <paramref name="cell"/> 格里按唯一节点名找节点（格子有多份，格子内部节点都限定在格子实例下找）。</summary>
+    internal static GameObject CellNode(int cell, string name) => Find(Find($"MergeCell{cell}"), name);
 
     /// <summary>场景里有没有名为 <paramref name="name"/> 的节点；<paramref name="active"/> 为假时连同未激活的节点。多于一个时失败。</summary>
     internal static bool Exists(string name, bool active = true) => AtMostOne(name, Named(name, active), "场景里");
