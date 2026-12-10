@@ -24,7 +24,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 
 - 资源导入命令只复制文件，迁入后 GUID 是新的：先迁贴图、着色器，再迁材质并用 `material set_properties` 重新挂贴图，再迁 Prefab 并用 `component set_properties` 重新挂粒子渲染器的材质，`AssetDatabase.SaveAssets()` 落盘后读回引用。材质里着色器用不到的旧属性仍指向来源 GUID，无害，不必清理。
 - 来源是嵌套 Prefab 的变体（如 `BoardItemEmitterLandingRingEffect` 套 `fx_normalchess_ring_001`）：先迁基础 Prefab，在临时场景里实例化、照来源变体改覆盖项，再用 `prefab create` 存成变体；临时场景用完删除。
-- 本工程是内置管线，来源材质用 URP Shader Graph（如 `ParticleBasic[mask]`）时不装 URP：改绑一并迁入的来源 CG 着色器 `EffectPreview/Particles/Additive`（混合方式不合用 `AlphaBlend`），把来源的遮罩贴图挂到 `_MainTex`，再与来源截图比对。来源用内置粒子着色器的材质直接可用。
+- 本工程是内置管线，来源材质用 URP Shader Graph（如 `ParticleBasic[mask]`）时不装 URP：改绑一并迁入的来源 CG 着色器 `EffectPreview/Particles/Additive`，把来源的遮罩贴图挂到 `_MainTex`，再与来源截图比对。遮罩在 R 通道、alpha 全不透明的贴图不能改用 `AlphaBlend`（会画出不透明黑方块），只能用 `Additive`，比来源的 alpha 混合略亮。来源用内置粒子着色器的材质直接可用。
 - 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
 
 ## 导入步骤

@@ -135,7 +135,8 @@ namespace GameLogic
             StopLandingRing();
             // 光环粒子启用时自己起播。
             m_goLandingRing.SetActive(true);
-            m_landingRingTimer = DOVirtual.DelayedCall(m_landingRingSeconds, StopLandingRing, false).SetLink(gameObject);
+            m_landingRingTimer = DOVirtual.DelayedCall(m_landingRingSeconds, StopLandingRing, false)
+                .SetTarget(m_goLandingRing).SetLink(gameObject);
         }
 
         /// <summary>停掉并收起落地光环；没在播时不变。</summary>

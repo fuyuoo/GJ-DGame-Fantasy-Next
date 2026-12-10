@@ -116,20 +116,9 @@ namespace GameLogic
 				}
 				else
 				{
-					if (cfg.AssConfig > 0)
-					{
-						m_dropDownSelect.gameObject.SetActive(true);
-						m_dropDownSelect.ClearOptions();
-						var optionsList = new List<Dropdown.OptionData>();
-						m_dropDownSelect.AddOptions(optionsList);
-						OnDropdownSelect(0);
-						m_dropDownSelect.RefreshShownValue();
-					}
-					else
-					{
-						m_dropDownSelect.ClearOptions();
-						m_dropDownSelect.gameObject.SetActive(false);
-					}
+					// GM 表没有关联配置（AssConfig）的行，下拉框的选项来源已随 ConfigType 删除，只保持收起。
+					m_dropDownSelect.ClearOptions();
+					m_dropDownSelect.gameObject.SetActive(false);
 				}
 			}
 		}
@@ -196,7 +185,6 @@ namespace GameLogic
 		{
 			m_dropDownSelect.ClearOptions();
 			m_dropDownSelect.gameObject.SetActive(false);
-			// m_gmCommendIndex = 0;
 
 			m_inputGm.text = "";
 			m_inputGmExecute.text = "";

@@ -377,7 +377,7 @@ public sealed partial class OfflineMergeBoardTests
             int emitter = config.Emitter, first = config.Emitter - 1, second = config.Emitter + 1;
             string producedIcon = TbMergePieceConfig.DataMap[config.Produced].Icon;
             Assert.That(Find("EnergyGrowthBG", active: false).activeSelf, Is.False, "体力满时不显示恢复倒计时");
-            Assert.That(EmitterBadge(emitter), Is.True, "可激活的发射器显示体力角标");
+            Assert.That(EmitterStamina(emitter), Is.True, "可激活的发射器显示体力角标");
             Assert.That(ChargeActive(emitter), Is.False);
 
             // 产出：先选中再点，棋子飞出落地才显示图标；体力低于上限后显示 mm:ss 倒计时。
@@ -396,7 +396,7 @@ public sealed partial class OfflineMergeBoardTests
 
             // 受控配置每层只有 2 次：角标换成按剩余时间填充的时钟遮罩，选中时跳过按钮写价格；点一次跳过后遮罩和按钮消失。
             yield return WaitFor(() => ChargeActive(emitter), "充能中的发射器显示时钟遮罩");
-            Assert.That(EmitterBadge(emitter), Is.False, "充能中不显示体力角标");
+            Assert.That(EmitterStamina(emitter), Is.False, "充能中不显示体力角标");
             Assert.That(Find($"MergeCell{emitter}").transform.Find("ItemRoot/Item/Superscript/CDImg/CDMask")
                 .GetComponent<Image>().fillAmount, Is.InRange(0.9f, 1f), "遮罩按剩余时间占比填充");
             int skipPrice = MergeGame.SkipChargePrice(rules, session.Project(), emitter);
@@ -405,7 +405,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Capture("gm-offline-skip-free");
             yield return Click(Find("CDSkip"));
             Assert.That(session.State.ChargeEndTime(emitter), Is.Zero, "点跳过按钮提交了跳过充能");
-            yield return WaitFor(() => !ChargeActive(emitter) && EmitterBadge(emitter) && GameObject.Find("CDSkip") == null,
+            yield return WaitFor(() => !ChargeActive(emitter) && EmitterStamina(emitter) && GameObject.Find("CDSkip") == null,
                 "时钟遮罩和跳过按钮消失，体力角标回来");
 
             // 合成掉出气泡，选中后钻石释放按钮写价格。
@@ -1783,7 +1783,7 @@ public sealed partial class OfflineMergeBoardTests
         Find($"MergeCell{cell}").transform.Find("ItemRoot/Item/Superscript/CDImg").gameObject.activeInHierarchy;
 
     /// <summary>角标粒子的体力闪电 dianli 在显示：可激活、不在充能的手动发射器。</summary>
-    internal static bool EmitterBadge(int cell) => EmitterBadgePart(cell, "dianli");
+    internal static bool EmitterStamina(int cell) => EmitterBadgePart(cell, "dianli");
 
     /// <summary>角标粒子的星星 lizi 在显示：可激活、不在充能的发射器。</summary>
     internal static bool EmitterStars(int cell) => EmitterBadgePart(cell, "lizi");

@@ -45,9 +45,9 @@ namespace GameLogic
         private GameObject m_goActions;
         private Button m_btnPopBubble;
         private Button m_btnReleaseBubble;
-        private TextMeshProUGUI m_textReleasePrice;
+        private TextMeshProUGUI m_tmpReleasePrice;
         private Button m_btnSkipCharge;
-        private TextMeshProUGUI m_textSkipPrice;
+        private TextMeshProUGUI m_tmpSkipPrice;
         private Button m_btnSell;
         private Button m_btnDelete;
         private Button m_btnUndo;
@@ -93,9 +93,9 @@ namespace GameLogic
             m_goActions = FindChild(INFO + "InfoParent/BtnParent").gameObject;
             m_btnPopBubble = FindChildComponent<Button>(actions + "PopBubble");
             m_btnReleaseBubble = FindChildComponent<Button>(actions + "PopByDiamond");
-            m_textReleasePrice = FindChildComponent<TextMeshProUGUI>(actions + "PopByDiamond/Txt");
+            m_tmpReleasePrice = FindChildComponent<TextMeshProUGUI>(actions + "PopByDiamond/Txt");
             m_btnSkipCharge = FindChildComponent<Button>(actions + "CDSkip");
-            m_textSkipPrice = FindChildComponent<TextMeshProUGUI>(actions + "CDSkip/Txt");
+            m_tmpSkipPrice = FindChildComponent<TextMeshProUGUI>(actions + "CDSkip/Txt");
             m_btnPopBubble.onClick.AddListener(() => m_viewLogic.PopBubble());
             m_btnReleaseBubble.onClick.AddListener(() => m_viewLogic.ReleaseBubble());
             m_btnSkipCharge.onClick.AddListener(() => m_viewLogic.SkipCharge());
@@ -197,8 +197,8 @@ namespace GameLogic
             m_btnPopBubble.gameObject.SetActive(data.CanPopBubble);
             m_btnReleaseBubble.gameObject.SetActive(data.ReleasePrice >= 0);
             m_btnSkipCharge.gameObject.SetActive(data.SkipPrice >= 0);
-            m_textReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_GET);
-            m_textSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
+            m_tmpReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_GET);
+            m_tmpSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
 
             m_textDay.text = data.Day.ToString();
             m_textStamina.text = data.Stamina.ToString();
@@ -218,7 +218,7 @@ namespace GameLogic
         {
             ShowStaminaCountdown(data.StaminaCountdown);
             m_grid.ShowCharges(data);
-            m_textSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
+            m_tmpSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
         }
 
         private void ShowStaminaCountdown(long seconds) =>

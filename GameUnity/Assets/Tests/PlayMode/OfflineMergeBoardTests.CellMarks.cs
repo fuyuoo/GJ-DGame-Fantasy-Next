@@ -67,7 +67,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(center, config.Emitter, 0), out var putEmitter) &&
                 putEmitter == MergeRejection.None, Is.True, "GM 放手动发射器");
             yield return WaitForPresentation(session);
-            Assert.That(EmitterStars(center) && EmitterBadge(center), Is.True, "手动发射器显示星星和体力闪电");
+            Assert.That(EmitterStars(center) && EmitterStamina(center), Is.True, "手动发射器显示星星和体力闪电");
             yield return WaitFor(() => StarParticles(center).particleCount > 0, "星星粒子在闪", 5);
             yield return Capture("emitter-badge-manual");
 
@@ -92,7 +92,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Tap(center);
             yield return WaitForPresentation(session);
             yield return WaitFor(() => ChargeActive(center), "充能中显示时钟遮罩");
-            Assert.That(EmitterStars(center) || EmitterBadge(center), Is.False, "充能中不显示角标粒子");
+            Assert.That(EmitterStars(center) || EmitterStamina(center), Is.False, "充能中不显示角标粒子");
             yield return Capture("emitter-charging-no-badge");
 
             // 自动发射器只有星星；它自己补位的产物落地也播光环，播到一半关闭棋盘页。
@@ -102,12 +102,12 @@ public sealed partial class OfflineMergeBoardTests
                 putAuto == MergeRejection.None, Is.True, "GM 放 804");
             yield return WaitFor(() => PieceShown(auto), "804 落地");
             Assert.That(EmitterStars(auto), Is.True, "自动发射器显示星星");
-            Assert.That(EmitterBadge(auto), Is.False, "自动发射器没有体力闪电");
+            Assert.That(EmitterStamina(auto), Is.False, "自动发射器没有体力闪电");
             yield return WaitFor(() => emits.Count > 0, "空闲后页面提交自动补位");
             var filled = emits[0].Events.Where(item => item.Kind == MergeEventKind.PieceSpawned).Select(item => item.Target)
                 .ToArray();
             yield return WaitFor(() => filled.Any(LandingRingActive), "自动补位的产物落地播光环");
-            Assert.That(EmitterStars(auto) && !EmitterBadge(auto), Is.True, "补位后仍只有星星");
+            Assert.That(EmitterStars(auto) && !EmitterStamina(auto), Is.True, "补位后仍只有星星");
             yield return Click(Find("CloseMergeBoard"));
 
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -116,7 +116,7 @@ public sealed partial class OfflineMergeBoardTests
                 "重开后没有光环");
             Assert.That(MaxLevelShown(top) && MaxLevelShown(resourceTop) && !MaxLevelShown(belowTop), Is.True,
                 "重开后满级标按状态重建");
-            Assert.That(EmitterStars(auto) && !EmitterBadge(auto), Is.True, "重开后自动发射器仍只有星星");
+            Assert.That(EmitterStars(auto) && !EmitterStamina(auto), Is.True, "重开后自动发射器仍只有星星");
             yield return WaitFor(() => StarParticles(auto).particleCount > 0, "星星粒子在闪", 5);
             // 星星一闪一闪，隔 0.3 秒连拍三张。
             for (int shot = 1; shot <= 3; shot++)

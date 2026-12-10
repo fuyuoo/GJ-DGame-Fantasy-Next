@@ -85,7 +85,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(Vector3.Distance(flights[i].Last, target), Is.LessThan(0.1f * distance), $"第 {i} 件落在邻格");
             }
             AssertBoard(session.State);
-            Assert.That(EmitterBadge(center), Is.False, "自动发射器没有体力角标");
+            Assert.That(EmitterStamina(center), Is.False, "自动发射器没有体力角标");
             // 正式 804 每层 16 次、自动补位体力 0（spec #100 Q1、Q6），一轮 8 件不进充能。
             Assert.That(ChargeActive(center), Is.False, "16 次只用了 8 次，没有充能遮罩");
             yield return Capture("auto-emit-filled");
@@ -230,7 +230,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(IconName(ten), Is.EqualTo(tenIcon), "810 显示自己的图标");
             var sprite = Find($"MergeCell{ten}").transform.Find("ItemRoot/Item/GameImage").GetComponent<Image>().sprite;
             Assert.That(sprite.texture, Is.Not.Null, "810 的图标是加载出来的贴图");
-            Assert.That(EmitterBadge(nine) || EmitterBadge(ten), Is.False, "自动发射器没有体力角标");
+            Assert.That(EmitterStamina(nine) || EmitterStamina(ten), Is.False, "自动发射器没有体力角标");
             AssertBoard(session.State);
             yield return Capture("jewelry-box-9-10");
             yield return Click(Find("CloseMergeBoard"));
