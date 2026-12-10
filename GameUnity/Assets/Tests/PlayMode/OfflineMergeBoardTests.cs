@@ -1849,6 +1849,10 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>角标粒子的星星（格子内唯一的来源名 lizi）在显示：可激活、不在充能的发射器。</summary>
     internal static bool EmitterStars(int cell) => CellNode(cell, "lizi").activeInHierarchy;
 
+    /// <summary>特效实例下的活粒子数；UIParticle 下 <c>isPlaying</c> 恒为假，“在播放”按粒子数判定，启用当帧为 0。</summary>
+    internal static int Particles(GameObject effect) =>
+        effect.GetComponentsInChildren<ParticleSystem>().Sum(particle => particle.particleCount);
+
     internal static string Shown(string name) => Find(name).GetComponent<Text>().text;
 
     /// <summary>

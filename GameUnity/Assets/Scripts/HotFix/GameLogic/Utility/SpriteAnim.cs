@@ -21,6 +21,8 @@ namespace GameLogic
         private float m_timer;
         private int m_index;
         private Action m_onComplete;
+        // PlayOnce 这一次不循环，不改序列化的 m_loop。
+        private bool m_once;
 
         /// <summary>正在播放：节点激活且组件启用。</summary>
         public bool IsPlaying => isActiveAndEnabled;
@@ -41,7 +43,7 @@ namespace GameLogic
                 m_timer -= frameDuration;
                 if (m_index >= m_frames.Length)
                 {
-                    if (m_loop)
+                    if (m_loop && !m_once)
                     {
                         m_index = 0;
                     }
@@ -64,14 +66,16 @@ namespace GameLogic
         /// <summary>从第一帧播一次，播完最后一帧后停下并调用 <paramref name="onComplete"/>；被 <see cref="Stop"/> 停下时不调用。</summary>
         public void PlayOnce(Action onComplete = null)
         {
-            m_loop = false;
-            m_onComplete = onComplete;
             Play();
+            m_once = true;
+            m_onComplete = onComplete;
         }
 
-        /// <summary>从第一帧开始播放。</summary>
+        /// <summary>从第一帧开始播放，按 <c>loop</c> 循环或播完停下。</summary>
         public void Play()
         {
+            m_once = false;
+            m_onComplete = null;
             m_index = 0;
             m_timer = 0;
             if (m_image == null)

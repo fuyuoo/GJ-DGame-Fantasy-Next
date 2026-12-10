@@ -103,20 +103,15 @@ def labels_for(images, labels):
     return names
 
 
-def side(args):
-    tiles = [labelled(scaled(load(image, args.crop), args.scale), name)
-             for image, name in zip(args.images, labels_for(args.images, args.labels))]
-    save(grid(tiles, len(tiles)), args.output)
-
-
 def zoom(args):
     save(scaled(load(args.image, args.crop), args.scale), args.output)
 
 
 def sheet(args):
+    """按网格拼图；side 是只有一行的 sheet（columns 为 0）。"""
     tiles = [labelled(scaled(load(image, args.crop), args.scale), name)
              for image, name in zip(args.images, labels_for(args.images, args.labels))]
-    save(grid(tiles, args.columns), args.output)
+    save(grid(tiles, args.columns or len(tiles)), args.output)
 
 
 def diff(args):
@@ -187,7 +182,9 @@ def parser():
         command.add_argument("-o", "--output", type=Path, required=output, help="输出 .jpg")
         command.set_defaults(handler=handler)
 
-    common(commands.add_parser("side", help="多张图同一裁剪框横向并排"), side, many=True)
+    command = commands.add_parser("side", help="多张图同一裁剪框横向并排")
+    command.set_defaults(columns=0)
+    common(command, sheet, many=True)
 
     command = commands.add_parser("zoom", help="局部放大")
     command.add_argument("image", type=Path)

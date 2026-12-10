@@ -90,7 +90,7 @@ public sealed partial class OfflineMergeBoardTests
                 ExecuteEvents.Execute(cell, PointerOver(center), ExecuteEvents.dragHandler);
                 yield return null;
                 Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "资源链顶棋子已拖起");
-                foreach (var layer in new[] { "m_goMaxResourceFront", "m_goMaxResourceRear" })
+                foreach (var layer in s_maxResourceLayers)
                 {
                     var glow = Find(item.gameObject, layer).transform;
                     Assert.That(glow.IsChildOf(item) && glow.gameObject.activeInHierarchy, Is.True, $"拖动中 {layer} 仍在棋子下、保持激活");
@@ -219,16 +219,18 @@ public sealed partial class OfflineMergeBoardTests
 
     private static bool MaxLevelShown(int cell) => CellNode(cell, "m_goMaxLevel").activeInHierarchy;
 
+    // 资源满级光效的前后两层。
+    private static readonly string[] s_maxResourceLayers = { "m_goMaxResourceFront", "m_goMaxResourceRear" };
+
     private static bool MaxResourceGlowShown(int cell) =>
-        CellNode(cell, "m_goMaxResourceFront").activeInHierarchy && CellNode(cell, "m_goMaxResourceRear").activeInHierarchy;
+        s_maxResourceLayers.All(layer => CellNode(cell, layer).activeInHierarchy);
 
     private static bool MaxResourceGlowAny(int cell) =>
-        CellNode(cell, "m_goMaxResourceFront").activeInHierarchy || CellNode(cell, "m_goMaxResourceRear").activeInHierarchy;
+        s_maxResourceLayers.Any(layer => CellNode(cell, layer).activeInHierarchy);
 
-    // UIParticle 下 isPlaying 恒为假：两层各自有活着的粒子才算在播放。
+    // 两层各自有活着的粒子才算在播放。
     private static bool MaxResourceGlowPlaying(GameObject item) =>
-        new[] { "m_goMaxResourceFront", "m_goMaxResourceRear" }.All(layer =>
-            Find(item, layer).GetComponentsInChildren<ParticleSystem>().Sum(particle => particle.particleCount) > 0);
+        s_maxResourceLayers.All(layer => Particles(Find(item, layer)) > 0);
 
     private static GameObject LandingRing(int cell) => CellNode(cell, "m_goLandingRing");
 

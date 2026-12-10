@@ -13,7 +13,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 订单卡可交付特效（spec #135 Q4、Q5，照来源 OrdeItem_Logic）：GM 离线棋盘第 1 天只有一单。凑齐时光晕彩带与爆光两个特效激活并在播、
     /// 卡片抖一下、交付按钮循环跳动；卖掉所需棋子后特效隐藏、按钮停跳复位；再凑齐再次播放；
-    /// 关闭重开后已可交付的卡不补播特效，交付按钮显示并跳动。
+    /// 同一天内读档恢复后特效收起；关闭重开后已可交付的卡不补播特效，交付按钮显示并跳动。
     /// 什么时候算“刚变为可交付”由 GameClientTests 的 <c>OrderCardBecomesDeliverableOnce</c>、
     /// <c>DeliverableCardsAreNotReplayedOnOpenOrRestore</c> 覆盖。
     /// </summary>
@@ -57,8 +57,15 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => ReadyEffects(card).Sum(Particles) == 0, "一次性特效播完", 10);
             yield return CaptureSettled("order-ready-settled");
 
-            // 关闭重开：已可交付的卡不补播特效，交付按钮显示并跳动。
+            // 同一天内读档恢复：订单卡复用，两个特效收起、不补播，交付按钮照常显示。
             yield return Click(Find("m_btnSave"));
+            s_sessionType.GetMethod("Load").Invoke(session, null);
+            yield return null;
+            Assert.That(Find("MergeOrder0"), Is.SameAs(card), "同一天恢复后订单卡复用");
+            Assert.That(ReadyEffects(card).Any(effect => effect.activeSelf), Is.False, "恢复后可交付特效收起");
+            Assert.That(Find(card, "m_btnDeliver").activeSelf, Is.True, "恢复后交付按钮显示");
+
+            // 关闭重开：已可交付的卡不补播特效，交付按钮显示并跳动。
             yield return Click(Find("m_btnCloseBoard"));
             session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
             s_sessionField.SetValue(null, session);
@@ -112,8 +119,4 @@ public sealed partial class OfflineMergeBoardTests
 
     private static GameObject[] ReadyEffects(GameObject card) =>
         new[] { Find(card, "m_goOrderReadyGlow"), Find(card, "m_goOrderReadyBurst") };
-
-    /// <summary>特效实例下的活粒子数；UIParticle 下 <c>isPlaying</c> 恒为假，“在播放”按粒子数判定，启用当帧为 0。</summary>
-    internal static int Particles(GameObject effect) =>
-        effect.GetComponentsInChildren<ParticleSystem>().Sum(particle => particle.particleCount);
 }

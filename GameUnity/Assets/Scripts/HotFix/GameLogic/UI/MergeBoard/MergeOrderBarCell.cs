@@ -72,8 +72,7 @@ namespace GameLogic
             button.gameObject.SetActive(deliverable);
             if (!deliverable)
             {
-                m_goOrderReadyGlow.SetActive(false);
-                m_goOrderReadyBurst.SetActive(false);
+                StopDeliverableEffects();
                 return;
             }
 
@@ -86,26 +85,31 @@ namespace GameLogic
 
         /// <summary>
         /// 来源 PresentFinishableAppearance：订单刚变为可交付时从头播一次光晕彩带与爆光（来源实例两者都不循环），
-        /// <paramref name="shake"/> 为真时照来源 DoShake 抖一下卡片。
+        /// 再照来源 DoShake 抖一下卡片；卡片还在入场弹出时不抖，不打断弹出。
         /// </summary>
-        public void PlayBecameDeliverable(bool shake)
+        public void PlayBecameDeliverable()
         {
-            foreach (var particle in m_readyParticles)
-                particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            StopDeliverableEffects();
             // 粒子启用时自己起播。
-            m_goOrderReadyGlow.SetActive(false);
-            m_goOrderReadyBurst.SetActive(false);
             m_goOrderReadyGlow.SetActive(true);
             m_goOrderReadyBurst.SetActive(true);
-            if (!shake)
+            if (DOTween.IsTweening(m_rectCard))
                 return;
 
-            DOTween.Kill(m_rectCard);
             m_rectCard.localScale = Vector3.one;
             DOTween.Sequence().SetTarget(m_rectCard)
                 .Append(m_rectCard.DOScale(s_shakeScale, 6 * FRAME_SECONDS))
                 .Append(m_rectCard.DOScale(Vector3.one, 10 * FRAME_SECONDS))
                 .SetLink(m_rectCard.gameObject);
+        }
+
+        /// <summary>停下并隐藏两个可交付特效：不可交付时，以及跳到终态（恢复、切后台、服务器纠正）时。</summary>
+        public void StopDeliverableEffects()
+        {
+            foreach (var particle in m_readyParticles)
+                particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            m_goOrderReadyGlow.SetActive(false);
+            m_goOrderReadyBurst.SetActive(false);
         }
 
         /// <summary>打开临时奖励仓入口；来源的倒计时文字不用。</summary>

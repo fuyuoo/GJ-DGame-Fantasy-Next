@@ -102,7 +102,7 @@ namespace GameLogic
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
 
         /// <summary>
-        /// 订单栏自己启动的补间（入场、滑动补位、列表回滚、领取提示气泡）直接完成，下一次刷新各单元直接就位。
+        /// 订单栏自己启动的补间（入场、滑动补位、列表回滚、领取提示气泡）直接完成，可交付特效停下隐藏，下一次刷新各单元直接就位。
         /// 切后台、快照恢复、读档时订单栏按完整状态重建，不再播过渡。
         /// </summary>
         public void CompleteAnimations()
@@ -113,6 +113,7 @@ namespace GameLogic
             {
                 DOTween.Complete(card.Cell);
                 DOTween.Complete(card.Body);
+                card.Widget.StopDeliverableEffects();
             }
             m_rendered = false;
         }
@@ -181,18 +182,16 @@ namespace GameLogic
                     !card.Shown.Owned.SequenceEqual(order.Owned))
                     Show(card, order);
                 Place(card.Cell, ref card.X, x, !created);
-                bool popIn = created && data.OrdersEntering;
-                // 刚变为可交付只在这一次重算里为真：在这里播一次。入场弹出的卡不再抖；
-                // 重建后的第一次渲染（同“首次渲染不滑”）各卡直接就位，也不抖。
-                if (order.BecameDeliverable)
-                    card.Widget.PlayBecameDeliverable(!popIn && m_rendered);
-                if (popIn)
+                if (created && data.OrdersEntering)
                 {
                     // 新一天的订单依次弹出。
                     card.Body.localScale = Vector3.zero;
                     card.Body.DOScale(1f, ENTER_SECONDS).SetEase(Ease.OutBack).SetDelay(entering++ * ENTER_STAGGER_SECONDS)
                         .SetLink(card.Body.gameObject);
                 }
+                // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。
+                if (order.BecameDeliverable)
+                    card.Widget.PlayBecameDeliverable();
                 x += CARD_WIDTH + GAP;
             }
 

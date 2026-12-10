@@ -20,7 +20,8 @@ internal static class OrderCases
         (nameof(OrderViewDataFollowsTheSessionRules), OrderViewDataFollowsTheSessionRules),
         (nameof(RestoreDropsTasksAndRebuildsOrdersFromTheFullState), RestoreDropsTasksAndRebuildsOrdersFromTheFullState),
         (nameof(OrderCardBecomesDeliverableOnce), OrderCardBecomesDeliverableOnce),
-        (nameof(DeliverableCardsAreNotReplayedOnOpenOrRestore), DeliverableCardsAreNotReplayedOnOpenOrRestore)
+        (nameof(DeliverableCardsAreNotReplayedOnOpenOrRestore), DeliverableCardsAreNotReplayedOnOpenOrRestore),
+        (nameof(DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery), DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery)
     ];
 
     // 第 1 天两单：Big 要 1×2、5×1，给 7 金币和棋子 7；Small 要 1×1，给 3 金币。日奖励 4 钻石、棋子 7×2、6 体力。
@@ -463,6 +464,38 @@ internal static class OrderCases
         Check.Sequence([next], view.BecameDeliverable, "换天落地后的重算标新一天里凑齐的 403");
         view.CompleteAll();
         Check.Sequence([next], view.BecameDeliverable, "之后不再标");
+    }
+
+    /// <summary>
+    /// spec #135 用户故事 5：已交付的单在交付表现中途（完成动画锁定中、或已离栏而奖励还在飞）恢复到交付前，
+    /// 它一直可交付过，不再标“刚变为可交付”。
+    /// </summary>
+    private static void DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery()
+    {
+        const int order = 301;
+        var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
+            orders: [new(order, [new(Sellable, 1)], [Gold(1)])], days: [new(1, [], [order])]));
+        var view = board.View;
+        PutSellable(board);
+        view.CompleteAll();
+        var beforeDelivery = board.Session.Game.Clone();
+        view.BecameDeliverable.Clear();
+
+        board.Logic.DeliverOrder(0);
+        Check.True(view.Data.Orders.Single() is { Ready: true, Deliverable: false }, "交付后完成动画锁定中");
+        board.Session.Restore(beforeDelivery.Clone());
+        Check.True(view.Data.Orders.Single().Deliverable, "完成动画中途恢复到交付前，订单可交付");
+        Check.Sequence([], view.BecameDeliverable, "完成动画中途恢复不重标");
+
+        board.Logic.DeliverOrder(0);
+        while (view.Pending.First() is { Event.Kind: not MergeEventKind.OrderDelivered } play)
+            play.Complete();
+        view.Pending.First().Land();
+        Check.Equal(0, view.Data.Orders.Count, "完成落地，订单卡离栏");
+        Check.Equal(beforeDelivery.State.Gold, view.Data.Gold, "金币的表现还没落地");
+        board.Session.Restore(beforeDelivery.Clone());
+        Check.True(view.Data.Orders.Single().Deliverable, "离栏后恢复到交付前，订单可交付");
+        Check.Sequence([], view.BecameDeliverable, "离栏后恢复不重标");
     }
 
     private static void PutSellable(Board board) =>

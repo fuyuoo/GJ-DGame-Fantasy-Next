@@ -93,7 +93,7 @@ namespace GameLogic
         private bool m_autoEmitDue;
         // 玩家拿着棋子拖拽中（拿起到松手之间），这期间不提交自动补位。
         private bool m_dragging;
-        // “刚变为可交付”的门禁（来源 OrderViewAdapter）：上一次整体重算里可交付的订单 ID，每次重算换成这次的。
+        // “刚变为可交付”的门禁（来源 OrderViewAdapter）：上一次整体重算里可交付或已交付的订单 ID，每次重算换成这次的。
         // 跳到终态不清空，恢复后仍可交付的不重标；第一次有状态的重算只登记。
         private HashSet<int> m_deliverableOrders = new();
         private HashSet<int> m_nextDeliverableOrders = new();
@@ -275,7 +275,7 @@ namespace GameLogic
         /// <summary>
         /// 订单栏显示的是 <see cref="MergeBoardShownState.Done"/> 里还没完成的订单；已有数量和能否交付按最新逻辑状态算，
         /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
-        /// 可交付而上一次重算时不可交付（或不在栏里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
+        /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -286,10 +286,14 @@ namespace GameLogic
             bool current = now.Day == m_shown.Day;
             for (int index = 0; index < done.Length; index++)
             {
-                if (done[index])
-                    continue;
-
                 var order = rules.Orders[orderIds[index]];
+                // 已交付的单（完成动画在播或已离栏）也留在门禁里：交付表现中途恢复到交付前时不重标。
+                if (done[index])
+                {
+                    m_nextDeliverableOrders.Add(order.Id);
+                    continue;
+                }
+
                 IReadOnlyList<int> owned = new int[order.Requirements.Count];
                 bool complete = false;
                 if (current)
@@ -302,7 +306,7 @@ namespace GameLogic
                 bool locked = m_queue.IsOrderLocked(index);
                 // 正在播放完成动画的订单留在原来的位置，不能再点。
                 bool deliverable = complete && !locked;
-                if (deliverable)
+                if (deliverable || locked)
                     m_nextDeliverableOrders.Add(order.Id);
                 var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
                 foreach (var need in order.Requirements)
