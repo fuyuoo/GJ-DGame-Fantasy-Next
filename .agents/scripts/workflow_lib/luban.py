@@ -64,7 +64,7 @@ def approval_scope(target):
     return ("GameConfig", *writes(target))
 
 
-def script(context, side, mode):
+def export_command(context, side, mode):
     """One side's production export: the parameterized script and its arguments (side, mode);
     blocked when the script, tool or templates are missing."""
     if mode not in ("standard", "lazyload"):
@@ -147,7 +147,7 @@ def isolated_export(run, target="all", modes=("standard", "lazyload"), repeats=2
     base = run.path / "luban-isolated"
     config = run.context.repo / "GameConfig"
     for mode in modes:
-        commands = {side.name: script(run.context, side, mode) for side in sides(target)}
+        commands = {side.name: export_command(run.context, side, mode) for side in sides(target)}
         runs = []
         for index in range(1, repeats + 1):
             root = base / f"{mode}-run-{index}"
@@ -170,33 +170,24 @@ def isolated_export(run, target="all", modes=("standard", "lazyload"), repeats=2
     return {"target": target, "modes": results, "scope": "isolated"}
 
 
-def _validate(run, mode, target):
-    """Luban isolated export report and the output manifest of every side, without writing production outputs."""
+def validate(run, mode="lazyload", target="all"):
+    """One isolated export of every side of the target, without writing production outputs:
+    the export commands, file counts and each side's output manifest."""
     registry = run.context.repo / "GameConfig" / "Datas" / "Defines" / "__tables__.xlsx"
     if not registry.is_file():
         blocked(f"Missing table registry: {registry}")
-    scripts = {side.name: " ".join(str(part) for part in script(run.context, side, mode)) for side in sides(target)}
+    scripts = {side.name: " ".join(str(part) for part in export_command(run.context, side, mode))
+               for side in sides(target)}
     generated = isolated_export(run, target, modes=(mode,), repeats=1)["modes"][0]
-    report = {
-        "mode": mode,
-        "target": target,
-        "scripts": scripts,
-        "lubanValidation": {"status": "passed", "mode": mode, "target": target},
-        "manifestValidation": {"status": "passed", "files": generated["files"]},
-    }
-    return report, generated["manifest"]
-
-
-def validate(run, mode="lazyload", target="all"):
-    """Validate current registered tables without writing production outputs."""
-    report, manifest = _validate(run, mode, target)
-    return {**report, "_manifest": manifest}
+    return {"mode": mode, "target": target, "scripts": scripts,
+            "files": generated["files"], "manifest": generated["manifest"]}
 
 
 def preview(run, mode, target):
     scope = approval_scope(target)
     before = fingerprint(run.context.repo, scope)
-    validation, manifest = _validate(run, mode, target)
+    validation = validate(run, mode, target)
+    manifest = validation.pop("manifest")
     changes = fingerprint_changes(before, fingerprint(run.context.repo, scope))
     if changes:
         blocked("Luban inputs or outputs changed during preview; generate a fresh preview:\n" + "\n".join(changes))
@@ -204,7 +195,7 @@ def preview(run, mode, target):
         run, {"mode": mode, "target": target}, scope,
         preview={
             "mode": mode, "target": target, "validation": validation,
-            "isolatedManifest": {"mode": mode, **validation["manifestValidation"], "manifest": manifest},
+            "isolatedManifest": {"mode": mode, "manifest": manifest},
             "writes": writes(target),
             "notes": "生产导表会清理并重建脚本和数据输出；代码与 Binary 必须来自同一次导表。"
                      "两端时先客户端后服务端，任一端失败即停止，不自动回滚或重试。",
@@ -223,9 +214,9 @@ def apply(run, plan, approval_file, export=export_side):
     if target not in TARGETS:
         blocked("Luban plan has no supported export target; run luban preview again.")
     export_sides = sides(target)
-    scripts = {side.name: script(run.context, side, mode) for side in export_sides}
+    commands = {side.name: export_command(run.context, side, mode) for side in export_sides}
     validate_plan(run.context, plan)
-    _, expected = _validate(run, mode, target)
+    expected = validate(run, mode, target)["manifest"]
     preview_manifest = plan.get("preview", {}).get("isolatedManifest", {}).get("manifest")
     if not preview_manifest or set(preview_manifest) != set(expected):
         blocked("Luban preview has no validated output manifest for this target; generate a fresh preview.")
@@ -237,7 +228,7 @@ def apply(run, plan, approval_file, export=export_side):
     for side in export_sides:
         exported = False
         try:
-            export(run, side, scripts[side.name])
+            export(run, side, commands[side.name])
             exported = True
             validate_manifest(manifest(repo, side, repo / "GameConfig"), expected[side.name])
         except Exception as exc:

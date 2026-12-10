@@ -433,12 +433,6 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         self.assertEqual(error.status, "blocked")
         self.assertIn("already consumed", str(error))
 
-    def test_luban_preview_report_has_no_helper_diagnostic(self):
-        validation = core.read_json(self.plan_file)["preview"]["validation"]
-        self.assertNotIn("helperDiagnostic", validation)
-        self.assertNotIn("helperScope", validation)
-        self.assertEqual(validation["lubanValidation"]["status"], "passed")
-
     def test_luban_apply_passes_without_build_step_and_prints_next_step(self):
         import workflow
         project = self.project()
