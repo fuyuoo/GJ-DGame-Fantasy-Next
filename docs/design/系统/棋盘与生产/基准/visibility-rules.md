@@ -34,7 +34,7 @@
 | `BonusMask/BonusImg` | 图标 = 奖励配置第 2 项（图标道具 ID）的图标，不是按资源类型取。初始棋盘实测：体力 `ci_s_energy_big`，钻石 2 → `i_s_diamond1`，钻石 4 → `i_s_diamond2`，(1,1) 金币 1 → 宝箱 `i_s_orderscrazebox_base2_2` | `BoardPresenter.cs:724`；`SlotViewMono.cs:375-397`（`LoadRewardIcon`）；`dump-01-initial.txt` 的 BonusImg 行 |
 | `BonusMask/BonusTxt` | 数量 > 1 才显示；位置 (0,-40)，实际字号约 34.5（自动缩小） | `SlotViewMono.cs:368-369`；`dump-01-initial.txt` |
 | `Background/bgImage`（订单底板） | 格内棋子未锁、非气泡且被订单需要：全部满足显示绿色 `p_s_game_order_finish`，部分满足显示 `p_s_game_order_undone`；否则隐藏 | `BoardPresenter.cs:718`、`:747` 起；`Game/Board/BoardInteractionPresentation.cs:56-67`；`SlotViewMono.cs:399-427`（`ApplyOrderBadge`）；图 21 |
-| `MaskAnim`、`FX/SmokeAnim` | 只在经营日遮罩解开、遮罩揭开时播一次，播完隐藏 | `SlotViewMono.cs:198-222`（`PlayDayMaskUnlockAnimation`、`PlaySpriteAnimOnce`） |
+| `MaskAnim`（16 帧桌布 `tablecloth_01`，25 fps） | 任一种遮罩解开时播一次，播完隐藏；烟雾 `PlayUnlockSmokeAnimation` 没有调用方，不播 | `SlotViewMono.cs:198-222`（`PlayDayMaskUnlockAnimation`、`PlaySpriteAnimOnce`） |
 | 未锁格底色 | 蓝色棋盘格（清空棋盘后全盘为蓝）；遮罩格由 `Mask` 盖成粉色 | 图 17 |
 | 点击遮罩格 | 只出选中框和信息栏提示，不显示棋子信息：经营日遮罩「经营到 N 天解锁此棋子」，奖励遮罩「在周边进行合成以解锁此奖励」 | `UILogic/UICom/InfoPart_Logic.cs:118-145`；图 04、05 |
 
@@ -49,7 +49,7 @@
 | `GameImage/BubbleMask`（气泡） | `IsBubble` 为真；出现和消失带渐变与呼吸动画 | `ItemViewMono.cs:570`、`:4150-4166`；图 15 |
 | `Superscript/Transmitter`（右下体力角标 + 星星粒子） | 棋子是发射器且未锁，或是体力宝箱；充能中隐藏。前置物（1–3 级食品摊）没有角标。角标是粒子 `BoardItemTransmitterHintEffect`：`lizi` 星星常在，`dianli` 体力闪电只给非自动发射器，自动发射器只有星星。本工程没有体力宝箱 | `ItemViewMono.cs:591-606`、`:4131`；图 08（3 级无角标）、图 10（4 级有角标） |
 | `Superscript/CDImg` + `CDMask`（充能遮罩） | 发射器未锁、`IsCharging` 且当前层有冷却结束时间；`fillAmount = 剩余/总时长`，每帧按服务器时间刷新 | `ItemViewMono.cs:4103-4131`。**运行未取到**：4 级食品摊连续发射 127 次未进入充能（图 19） |
-| `Superscript/IsMax`（满级标，图 `i_s_chipsinfo_max`） | 产品或资源棋子处在链顶，且未锁（非半遮罩）、非气泡；发射器链顶不显示。资源链顶另有满级特效 `BoardItemMaxResourceFront/RearEffect`（`IsMaxLevelResourceItem`，与满级标无关） | `ItemViewMono.cs:573`、`:756-758`；`BoardPresenter.cs:908`、`:911`；图 33（资源）、图 34（产品） |
+| `Superscript/IsMax`（满级标，图 `i_s_chipsinfo_max`） | 产品或资源棋子处在链顶，且未锁（非半遮罩）、非气泡；发射器链顶不显示。资源链顶另有满级光效 `BoardItemMaxResourceFront/RearEffect`（`IsMaxLevelResourceItem`），与满级标各自判定、同时显示；已迁入（#140，挂 `m_goMaxResourceFront/Rear`） | `ItemViewMono.cs:573`、`:756-758`；`BoardPresenter.cs:908`、`:911`；图 33（资源）、图 34（产品） |
 | `RearFX` 落地光环（`BoardItemEmitterLandingRingEffect`） | 发射器产物（点击发射器、自动补位）飞到落点格的那一刻在棋子后层播一次，播完收起；合成掉落、GM 生成、领取不播 | `ItemViewMono.cs:2716`、`:3838-3840`；图 35 |
 | 订单需求棋子 | 见第 2 节 `Background/bgImage` | 图 21 |
 
