@@ -3,17 +3,13 @@
 Entries: validate (`luban validate`), isolated_export (`luban test`), preview, apply.
 """
 
-import contextlib
 from dataclasses import dataclass
-import importlib.util
-import io
 import os
 import shutil
 import re
-import sys
 
-from .core import (WorkflowError, blocked, consume_approval, file_hash, fingerprint, fingerprint_changes, make_plan,
-                   require_success, validate_plan, write_json)
+from .approval import consume_approval, fingerprint, fingerprint_changes, make_plan, validate_plan
+from .core import WorkflowError, blocked, file_hash, require_success
 
 
 @dataclass(frozen=True)
@@ -180,48 +176,19 @@ def isolated_export(run, target="all", modes=("standard", "lazyload"), repeats=2
     return {"target": target, "modes": results, "scope": "isolated"}
 
 
-def _load_helper(path):
-    spec = importlib.util.spec_from_file_location("dgame_workflow_luban_helper", path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def _validate(run, mode, target):
-    """Validation report and the isolated output manifest of every side, without writing production outputs."""
-    source = run.context.repo / "GameConfig" / "Datas"
-    helper_path = run.context.repo / ".agents/skills/luban-dev/scripts/luban_helper.py"
-    if not (source / "Defines" / "__tables__.xlsx").is_file():
-        blocked(f"Missing table registry: {source / 'Defines' / '__tables__.xlsx'}")
-    if not helper_path.is_file():
-        blocked(f"Missing Luban helper: {helper_path}")
-    module = _load_helper(helper_path)
-    with contextlib.redirect_stdout(io.StringIO()):
-        helper = module.LubanConfigHelper(str(source), str(run.path / "luban-cache"))
-        result = helper.validate_all()
+    """Luban isolated export report and the output manifest of every side, without writing production outputs."""
+    registry = run.context.repo / "GameConfig" / "Datas" / "Defines" / "__tables__.xlsx"
+    if not registry.is_file():
+        blocked(f"Missing table registry: {registry}")
     scripts = {side.name: str(script(run.context, side, mode)) for side in sides(target)}
     generated = isolated_export(run, target, modes=(mode,), repeats=1)["modes"][0]
-    helper_artifact = run.path / "luban-helper-diagnostic.json"
-    write_json(helper_artifact, result)
-    details = result.get("details", [])
-    error_count = sum(len(item.get("errors", [])) for item in details)
-    warning_count = sum(len(item.get("warnings", [])) for item in details)
     report = {
         "mode": mode,
         "target": target,
         "scripts": scripts,
-        "helperDiagnostic": {
-            "total": result.get("total", 0),
-            "valid": result.get("valid", 0),
-            "invalid": result.get("invalid", 0),
-            "errorCount": error_count,
-            "warningCount": warning_count,
-            "artifact": str(helper_artifact),
-        },
         "lubanValidation": {"status": "passed", "mode": mode, "target": target},
         "manifestValidation": {"status": "passed", "files": generated["files"]},
-        "helperScope": "Advisory only; helper results never replace Luban validation.",
     }
     return report, generated["manifest"]
 
@@ -240,7 +207,7 @@ def preview(run, mode, target):
     if changes:
         blocked("Luban inputs or outputs changed during preview; generate a fresh preview:\n" + "\n".join(changes))
     return make_plan(
-        run, "luban", "export", {"mode": mode, "target": target}, scope,
+        run, {"mode": mode, "target": target}, scope,
         preview={
             "mode": mode, "target": target, "validation": validation,
             "isolatedManifest": {"mode": mode, **validation["manifestValidation"], "manifest": manifest},
@@ -257,8 +224,6 @@ def export_side(run, side, path):
 
 
 def apply(run, plan, approval_file, export=export_side):
-    if plan.get("kind") != "luban" or plan.get("command") != "export":
-        blocked("Not a supported DGame Luban export plan.")
     parameters = plan.get("parameters", {})
     mode, target = parameters.get("mode", ""), parameters.get("target", "")
     if target not in TARGETS:

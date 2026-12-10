@@ -8,7 +8,8 @@ from pathlib import Path
 import sys
 
 from workflow_lib import checks, luban
-from workflow_lib.core import Context, Run, WorkflowError, approve, project_lock, read_json, redact
+from workflow_lib.approval import approve
+from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
 
 LUBAN_NEXT_STEP = ("在 Unity Editor 依次执行 test_status → script_recompile（含资源刷新）→ script_recompile_status，"
@@ -25,8 +26,7 @@ def parser():
     approval = commands.add_parser("approve", help="Record reviewed approval for a Luban preview plan.")
     approval.add_argument("--plan", required=True, type=Path)
     approval.add_argument("--by", required=True)
-    approval.add_argument("--reason", required=True)
-    approval.add_argument("--high-risk", action="store_true")
+    approval.add_argument("--reason", required=True, help="Authorization source: user confirmation or /feature-build call.")
     luban_parser = commands.add_parser("luban", help="Validate or explicitly authorize the DGame client and server export.")
     sub = luban_parser.add_subparsers(dest="action", required=True)
     target = argparse.ArgumentParser(add_help=False)
@@ -50,7 +50,7 @@ def dispatch(run, args):
     elif args.command == "verify":
         checks.verify(run, args.profile)
     elif args.command == "approve":
-        run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason, args.high_risk))
+        run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason))
     elif args.command == "luban":
         with project_lock(run.context):
             if args.action == "validate":

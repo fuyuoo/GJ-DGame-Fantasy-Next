@@ -4,8 +4,8 @@ import subprocess
 import unittest
 
 from workflow_testing import TempProjectTestCase
-from workflow_lib.core import Context, Run, WorkflowError
-from workflow_lib import core
+from workflow_lib.core import Context, Run, WorkflowError, read_json, write_json
+from workflow_lib import approval
 from workflow_lib import luban
 
 
@@ -20,28 +20,33 @@ class ApprovalFingerprintTests(TempProjectTestCase):
             path.write_text(name, encoding="utf-8")
         return context
 
-    def preview_plan(self, context):
-        result = core.make_plan(Run(context, "preview"), "luban", "export", {}, scope=luban.approval_scope("all"))
-        return core.read_json(result["plan"])
+    def plan_file(self, context):
+        return approval.make_plan(Run(context, "preview"), {}, luban.approval_scope("all"), preview=None)["plan"]
 
-    def blocked_message(self, context, plan):
+    def preview_plan(self, context):
+        return read_json(self.plan_file(context))
+
+    def blocked_message(self, action):
         with self.assertRaises(WorkflowError) as raised:
-            core.validate_plan(context, plan)
+            action()
         self.assertEqual(raised.exception.status, "blocked")
         return str(raised.exception)
+
+    def validate_message(self, context, plan):
+        return self.blocked_message(lambda: approval.validate_plan(context, plan))
 
     def test_fingerprint_ignores_unrelated_files(self):
         context = self.approval_context()
         plan = self.preview_plan(context)
         (context.repo / "docs").mkdir()
         (context.repo / "docs/screenshot.png").write_bytes(b"png")
-        core.validate_plan(context, plan)
+        approval.validate_plan(context, plan)
 
     def test_fingerprint_ignores_office_lock_files(self):
         context = self.approval_context()
         plan = self.preview_plan(context)
         (context.repo / "GameConfig/Datas/~$item.xlsx").write_bytes(b"lock")
-        core.validate_plan(context, plan)
+        approval.validate_plan(context, plan)
 
     def test_fingerprint_ignores_new_commits(self):
         context = self.approval_context()
@@ -52,13 +57,13 @@ class ApprovalFingerprintTests(TempProjectTestCase):
         git("commit", "-qm", "base")
         plan = self.preview_plan(context)
         git("commit", "-q", "--allow-empty", "-m", "next")
-        core.validate_plan(context, plan)
+        approval.validate_plan(context, plan)
 
     def test_fingerprint_blocks_changed_input(self):
         context = self.approval_context()
         plan = self.preview_plan(context)
         (context.repo / "GameConfig/Datas/item.xlsx").write_text("edited", encoding="utf-8")
-        self.assertIn("修改 GameConfig/Datas/item.xlsx", self.blocked_message(context, plan))
+        self.assertIn("修改 GameConfig/Datas/item.xlsx", self.validate_message(context, plan))
 
     def test_fingerprint_blocks_added_and_deleted_outputs(self):
         context = self.approval_context()
@@ -66,7 +71,7 @@ class ApprovalFingerprintTests(TempProjectTestCase):
         json_dir = context.repo / "GameUnity/Configs/Json"
         (json_dir / "item.json").unlink()
         (json_dir / "extra.json").write_text("{}", encoding="utf-8")
-        message = self.blocked_message(context, plan)
+        message = self.validate_message(context, plan)
         self.assertIn("新增 GameUnity/Configs/Json/extra.json", message)
         self.assertIn("删除 GameUnity/Configs/Json/item.json", message)
 
@@ -75,18 +80,29 @@ class ApprovalFingerprintTests(TempProjectTestCase):
         plan = self.preview_plan(context)
         for index in range(12):
             (context.repo / f"GameConfig/Datas/new{index:02}.xlsx").write_text("x", encoding="utf-8")
-        message = self.blocked_message(context, plan)
+        message = self.validate_message(context, plan)
         self.assertEqual(message.count("新增 GameConfig/Datas/new"), 10)
         self.assertIn("new09.xlsx", message)
         self.assertNotIn("new10.xlsx", message)
         self.assertIn("还有 2 条", message)
 
-    def test_plan_without_per_file_fingerprint_is_unsupported(self):
+    def test_version_2_plan_is_blocked_and_asks_for_a_new_preview(self):
         context = self.approval_context()
-        plan = self.preview_plan(context)
-        old = {key: value for key, value in plan.items() if key != "fingerprint"}
-        old.update(schemaVersion=1, worktree="0" * 64, inputs={})
-        self.assertIn("Unsupported plan schema", self.blocked_message(context, old))
+        path = self.plan_file(context)
+        old = read_json(path)
+        old.update(schemaVersion=2, kind="luban", command="export", risk="normal")
+        write_json(path, old)
+        message = self.blocked_message(lambda: approval.approve(Run(context, "approve"), path, "test", "unit test"))
+        self.assertIn("luban preview", message)
+
+    def test_approval_requires_approver_and_reason(self):
+        context = self.approval_context()
+        path = self.plan_file(context)
+        for by, reason in (("", "unit test"), ("test", " ")):
+            with self.subTest(by=by, reason=reason):
+                message = self.blocked_message(lambda: approval.approve(Run(context, "approve"), path, by, reason))
+                self.assertIn("--by", message)
+                self.assertIn("--reason", message)
 
 
 if __name__ == "__main__":

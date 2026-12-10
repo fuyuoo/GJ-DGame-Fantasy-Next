@@ -13,19 +13,12 @@ from unittest import mock
 
 from workflow_testing import REPO, TempProjectTestCase
 from workflow_lib.core import Context, Run, WorkflowError
+from workflow_lib import approval
 from workflow_lib import core
 from workflow_lib import luban
 
 COPY_IGNORED = shutil.ignore_patterns(".git", "__pycache__", ".luban-cache")
 EXTENSION = ".bat" if os.name == "nt" else ".sh"
-# 夹具仓库里的 luban_helper 桩：helper 诊断仅供参考、不参与判定，真实 helper 由 test_luban_helper 与 luban validate 覆盖。
-HELPER_STUB = '''class LubanConfigHelper:
-    def __init__(self, data_dir, cache_dir):
-        pass
-
-    def validate_all(self):
-        return {"total": 0, "valid": 0, "invalid": 0, "details": []}
-'''
 
 
 def unity_project(root):
@@ -206,14 +199,11 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         cls.addClassCleanup(tmp.cleanup)
         root = Path(tmp.name)
         copy_game_config(root)
-        helper = root / ".agents/skills/luban-dev/scripts/luban_helper.py"
-        helper.parent.mkdir(parents=True)
-        helper.write_text(HELPER_STUB, encoding="utf-8")
         cls.context = Context(unity_project(root))
         cls.reset_outputs()
         cls.plan_file = cls.command_preview()
         cls.server_plan_file = cls.command_preview("--target", "server")
-        cls.approval = core.approve(Run(cls.context, "approve"), cls.plan_file, "test", "unit test")["approval"]
+        cls.approval = approval.approve(Run(cls.context, "approve"), cls.plan_file, "test", "unit test")["approval"]
 
     @classmethod
     def reset_outputs(cls):
@@ -316,6 +306,19 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         self.assertTrue(str(error).startswith("服务端导表失败（本端输出可能已被清理或部分写入）；客户端已写入。"),
                         str(error))
         self.assertIn("PermissionError: json locked", str(error))
+
+    def test_luban_apply_blocks_second_attempt_on_the_same_plan(self):
+        self.apply_error({"client": None})
+        error, exported = self.apply_error({})
+        self.assertEqual(exported, [])
+        self.assertEqual(error.status, "blocked")
+        self.assertIn("already consumed", str(error))
+
+    def test_luban_preview_report_has_no_helper_diagnostic(self):
+        validation = core.read_json(self.plan_file)["preview"]["validation"]
+        self.assertNotIn("helperDiagnostic", validation)
+        self.assertNotIn("helperScope", validation)
+        self.assertEqual(validation["lubanValidation"]["status"], "passed")
 
     def test_luban_apply_passes_without_build_step_and_prints_next_step(self):
         import workflow
