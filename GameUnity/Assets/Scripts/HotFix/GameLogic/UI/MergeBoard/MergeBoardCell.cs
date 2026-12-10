@@ -30,7 +30,6 @@ namespace GameLogic
         private Image m_imgChargeMask;
         private CanvasGroup m_canvasGroup;
         private Image m_imgOrderBadge;
-        private bool m_hasEmitterBadge;
         private bool m_dragging;
         private CancellationToken m_destroyToken;
 
@@ -81,9 +80,10 @@ namespace GameLogic
         internal void Show(MergeCellView view, string rewardIcon, float charge)
         {
             var state = view.State;
-            // 可激活的发射器右下角是它消耗的资源（体力）角标；充能中由时钟图标取代。
-            m_hasEmitterBadge = view.EmitterBadge;
-            m_imgEmitterBadge.SetSprite(view.EmitterBadge ? MergeIcons.Resource(RewardType.Stamina).Icon : null,
+            // 发射器右下角的体力角标：显隐只按界面逻辑给的三态（充能中为无），这里不再看充能。
+            bool staminaBadge = view.EmitterBadge == MergeEmitterBadge.StarAndStamina;
+            m_imgEmitterBadge.gameObject.SetActive(staminaBadge);
+            m_imgEmitterBadge.SetSprite(staminaBadge ? MergeIcons.Resource(RewardType.Stamina).Icon : null,
                 callback: s_drawLoaded, cancellationToken: m_destroyToken);
             ShowCharge(charge);
             Item.gameObject.SetActive(view.Piece != 0);
@@ -102,12 +102,10 @@ namespace GameLogic
             m_textRewardCount.text = rewardCount.ToString();
         }
 
-        /// <summary>只更新充能遮罩：充能中显示时钟遮罩并按剩余比例填充，体力角标让位。</summary>
+        /// <summary>只更新充能遮罩：充能中显示时钟遮罩并按剩余比例填充。</summary>
         public void ShowCharge(float charge)
         {
-            bool charging = charge > 0f;
-            m_imgEmitterBadge.gameObject.SetActive(m_hasEmitterBadge && !charging);
-            m_goCharge.SetActive(charging);
+            m_goCharge.SetActive(charge > 0f);
             m_imgChargeMask.fillAmount = charge;
         }
 

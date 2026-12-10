@@ -90,29 +90,45 @@ namespace GameLogic
         public readonly int UnlockDay;
         /// <summary>奖励遮罩的奖励数量（首项奖励），取会话规则的初始棋盘；0 为不是奖励遮罩。</summary>
         public readonly int RewardCount;
-        /// <summary>显示发射器角标（所在格可激活的手动发射器）。</summary>
-        public readonly bool EmitterBadge;
+        /// <summary>显示满级标：显示的棋子是产品或资源棋子、处在链顶（合成结果为 0），格子为普通状态。</summary>
+        public readonly bool MaxLevel;
+        /// <summary>发射器角标：所在格可激活、不在充能的发射器才显示。</summary>
+        public readonly MergeEmitterBadge EmitterBadge;
 
-        public MergeCellView(int piece, CellState state, int unlockDay, int rewardCount, bool emitterBadge)
+        public MergeCellView(int piece, CellState state, int unlockDay, int rewardCount, bool maxLevel,
+            MergeEmitterBadge emitterBadge)
         {
             Piece = piece;
             State = state;
             UnlockDay = unlockDay;
             RewardCount = rewardCount;
+            MaxLevel = maxLevel;
             EmitterBadge = emitterBadge;
         }
 
         public bool Equals(MergeCellView other) => Piece == other.Piece && State == other.State &&
-            UnlockDay == other.UnlockDay && RewardCount == other.RewardCount && EmitterBadge == other.EmitterBadge;
+            UnlockDay == other.UnlockDay && RewardCount == other.RewardCount && MaxLevel == other.MaxLevel &&
+            EmitterBadge == other.EmitterBadge;
 
         public override bool Equals(object obj) => obj is MergeCellView other && Equals(other);
 
         public override int GetHashCode() =>
-            ((((Piece * 397) ^ (int)State) * 397 ^ UnlockDay) * 397 ^ RewardCount) * 397 ^ (EmitterBadge ? 1 : 0);
+            (((((Piece * 397) ^ (int)State) * 397 ^ UnlockDay) * 397 ^ RewardCount) * 397 ^ (MaxLevel ? 1 : 0)) * 397 ^
+            (int)EmitterBadge;
 
         public static bool operator ==(MergeCellView left, MergeCellView right) => left.Equals(right);
 
         public static bool operator !=(MergeCellView left, MergeCellView right) => !left.Equals(right);
+    }
+
+    /// <summary>发射器角标的三态（来源：体力只给非自动发射器）。</summary>
+    internal enum MergeEmitterBadge
+    {
+        None,
+        /// <summary>只有星星：自动发射器。</summary>
+        Star,
+        /// <summary>星星加体力闪电：手动发射器。</summary>
+        StarAndStamina
     }
 
     /// <summary>棋盘格的订单底板，按优先级从低到高：一格被多张订单需要时显示最高的。</summary>
