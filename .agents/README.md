@@ -67,7 +67,7 @@ python .agents/scripts/workflow.py luban test
 |---|---|
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
-| pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件）。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
+| pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 

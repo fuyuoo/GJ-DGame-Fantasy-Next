@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
-using GameProto;
 
 namespace GameLogic
 {
@@ -15,17 +13,29 @@ namespace GameLogic
         void ShowTimers(MergeBoardViewData data);
 
         /// <summary>
-        /// 播放一条事件的表现。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
-        /// 之后可以继续播收尾动画。取消后尽快返回。
+        /// 开始播放一条事件的表现，立即返回。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
+        /// 之后可以继续播收尾动画；播完调用 <paramref name="complete"/>，参数为是否出错。两个回调都可以在本方法返回前同步调用。
+        /// 取消后尽快结束，回调调不调都会被忽略。
         /// </summary>
         /// <param name="command">产生这条事件的指令：订单奖励从订单卡飞出，日奖励从奖励弹窗飞出。</param>
-        UniTask Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token);
+        void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token);
 
         /// <summary>把正在播放的补间直接完成。</summary>
         void CompleteAnimations();
 
         /// <summary>指令被拒绝时给玩家的一句提示。</summary>
         void ShowTip(string text);
+    }
+
+    /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
+    internal interface IMergeBoardTexts
+    {
+        /// <summary>按文本 ID 取文本，<paramref name="args"/> 填进文本里的占位。</summary>
+        string Text(int id, params object[] args);
+
+        string PieceName(int pieceId);
+
+        string PieceDescription(int pieceId);
     }
 
     /// <summary>
@@ -64,6 +74,7 @@ namespace GameLogic
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
+        private readonly IMergeBoardTexts m_texts;
         private readonly MergePresentationQueue m_queue;
         private readonly MergeBoardShownState m_shown = new();
         private readonly MergeBoardViewData m_data = new();
@@ -83,10 +94,11 @@ namespace GameLogic
         // 玩家拿着棋子拖拽中（拿起到松手之间），这期间不提交自动补位。
         private bool m_dragging;
 
-        public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view)
+        public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts)
         {
             m_session = session;
             m_view = view;
+            m_texts = texts;
             m_queue = new MergePresentationQueue(view, (after, item) =>
             {
                 m_shown.Land(after, item, m_session.Rules);
@@ -417,7 +429,7 @@ namespace GameLogic
                 _ => 0
             };
             if (textId != 0)
-                m_view.ShowTip(G.R(textId));
+                m_view.ShowTip(m_texts.Text(textId));
         }
 
         /// <summary>这一格的棋子现在能不能拖起来：可拖起，且没有在播放表现。</summary>
@@ -482,7 +494,7 @@ namespace GameLogic
 
             SkipToLatest();
             m_shown.Selected = -1;
-            m_notice = m_session.NeedsReplay is bool replay ? G.R(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
+            m_notice = m_session.NeedsReplay is bool replay ? m_texts.Text(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
             Refresh();
         }
 
@@ -496,8 +508,8 @@ namespace GameLogic
                 // 来源：出售或删除后信息栏留着被处置棋子的名称，说明行写撤销的代价，按钮换成撤销。
                 if (now.UndoPiece != 0)
                 {
-                    data.Title = G.R(TbMergePieceConfig.DataMap[now.UndoPiece].NameTextId);
-                    data.Description = now.UndoGold > 0 ? G.R(TEXT_UNDO_SELL, now.UndoGold) : G.R(TEXT_UNDO_DELETE);
+                    data.Title = m_texts.PieceName(now.UndoPiece);
+                    data.Description = now.UndoGold > 0 ? m_texts.Text(TEXT_UNDO_SELL, now.UndoGold) : m_texts.Text(TEXT_UNDO_DELETE);
                     data.CanUndo = !m_queue.IsLocked(now.UndoCell);
                 }
                 return;
@@ -516,32 +528,32 @@ namespace GameLogic
             switch (state)
             {
                 case CellState.NormalMask:
-                    data.Description = G.R(TEXT_NORMAL_MASK);
+                    data.Description = m_texts.Text(TEXT_NORMAL_MASK);
                     break;
                 case CellState.DayMask:
-                    data.Description = G.R(TEXT_DAY_MASK, m_session.Rules.InitialBoard[selected].UnlockDay);
+                    data.Description = m_texts.Text(TEXT_DAY_MASK, m_session.Rules.InitialBoard[selected].UnlockDay);
                     break;
                 case CellState.RewardMask:
-                    data.Description = G.R(TEXT_REWARD_MASK);
+                    data.Description = m_texts.Text(TEXT_REWARD_MASK);
                     break;
                 default:
-                    var piece = TbMergePieceConfig.DataMap[m_shown.Pieces[selected]];
-                    data.Title = G.R(piece.NameTextId);
+                    int piece = m_shown.Pieces[selected];
+                    data.Title = m_texts.PieceName(piece);
                     // 来源：气泡的说明是固定文案。
-                    data.Description = G.R(state == CellState.Bubble ? TEXT_BUBBLE : piece.DescTextId);
+                    data.Description = state == CellState.Bubble ? m_texts.Text(TEXT_BUBBLE) : m_texts.PieceDescription(piece);
                     break;
             }
         }
 
         private string StatusText() => m_session.Status switch
         {
-            EMergeSessionStatus.UpdateRequired => G.R(TEXT_UPDATE_REQUIRED),
-            EMergeSessionStatus.OpenFailed => G.R(TEXT_OPEN_FAILED),
-            EMergeSessionStatus.Disconnected => G.R(TEXT_DISCONNECTED, m_session.PendingCount),
-            EMergeSessionStatus.AwaitingCommandRetry => G.R(TEXT_AWAITING_RETRY),
-            EMergeSessionStatus.Recovering => G.R(TEXT_RECOVERING),
-            EMergeSessionStatus.RecoveryFailed => G.R(TEXT_RECOVERY_FAILED, m_session.PendingCount),
-            EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => G.R(TEXT_OPENING),
+            EMergeSessionStatus.UpdateRequired => m_texts.Text(TEXT_UPDATE_REQUIRED),
+            EMergeSessionStatus.OpenFailed => m_texts.Text(TEXT_OPEN_FAILED),
+            EMergeSessionStatus.Disconnected => m_texts.Text(TEXT_DISCONNECTED, m_session.PendingCount),
+            EMergeSessionStatus.AwaitingCommandRetry => m_texts.Text(TEXT_AWAITING_RETRY),
+            EMergeSessionStatus.Recovering => m_texts.Text(TEXT_RECOVERING),
+            EMergeSessionStatus.RecoveryFailed => m_texts.Text(TEXT_RECOVERY_FAILED, m_session.PendingCount),
+            EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => m_texts.Text(TEXT_OPENING),
             _ => m_session.Notice ?? m_notice
         };
     }

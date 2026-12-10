@@ -103,7 +103,7 @@ class StructureAndReportTests(TempProjectTestCase):
         checks.verify(run, "pre-merge")
         self.assertEqual(steps, ["workflow-structure", "workflow-unit-tests",
                                  "shared-gameplay-redlines", "headless-replay",
-                                 "merge-authority-build"])
+                                 "merge-authority-build", "client-logic-tests"])
 
     def test_project_skills_are_discovered_without_auxiliary_or_nested_skills(self):
         context = Context(self.project())

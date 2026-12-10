@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- 链接的 Unity 源码没有可空注解，本工程的夹具有；annotations 让两边都不报警告。 -->
+    <Nullable>annotations</Nullable>
+    <!-- Luban 的 ByteBuf 运行时用到 unsafe。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../GameShared/GameShared.csproj" />
+    <!-- 棋盘页界面逻辑与表现任务队列：脱离 Unity 编译，源文件里不能再引用 Unity、UniTask、Luban 生成类型和文本模块。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewLogic.cs" Link="Client/MergeBoardViewLogic.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePresentationQueue.cs" Link="Client/MergePresentationQueue.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardShownState.cs" Link="Client/MergeBoardShownState.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewData.cs" Link="Client/MergeBoardViewData.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/IMergeBoardSession.cs" Link="Client/IMergeBoardSession.cs" />
+    <!-- 正式规则：与 GameHeadless 一样编译服务端的 Luban 生成代码、ByteBuf 运行时和表转换。 -->
+    <Compile Include="../GameServer/Server/Entity/Generate/Config/**/*.cs" Link="Luban/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../GameServer/Server/Entity/Generate/ConfigSystem.cs" Link="Luban/ConfigSystem.cs" />
+    <Compile Include="../GameServer/Server/Entity/Luban/*.cs" Link="Luban/Runtime/%(Filename)%(Extension)" />
+    <Compile Include="../GameServer/Server/Hotfix/Scene/Game/Merge/MergeRuleTables.cs" Link="Luban/MergeRuleTables.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Luban/MergeRuleRows.cs" />
+    <!-- 局面查找与 PlayMode 用例、Headless 是同一份。 -->
+    <Compile Include="../GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs" Link="ProductionStepPicker.cs" />
+  </ItemGroup>
+</Project>

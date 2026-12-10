@@ -1,0 +1,173 @@
+using DGame.SharedGameplay;
+using GameLogic;
+using GameProto;
+using Hotfix;
+using Luban;
+
+/// <summary>用例共用的开局时间与正式规则。</summary>
+internal static class Fixture
+{
+    /// <summary>开局逻辑时间（Unix 秒）。只是测试输入，不是玩法配置。</summary>
+    public const long OpeningTime = 1_700_000_000;
+
+    private static readonly Lazy<MergeRules> s_formalRules = new(() =>
+    {
+        // 与服务端、Headless 读取同一份 bin 产物。
+        string directory = Path.Combine(AppContext.BaseDirectory, "../../../../GameServer/Configs/Binary");
+        return MergeRuleTables.Load(new Tables(file => new ByteBuf(File.ReadAllBytes(Path.Combine(directory, file + ".bytes")))));
+    });
+
+    /// <summary>正式规则。用它的用例只断言规则契约，不写死可调数值。</summary>
+    public static MergeRules FormalRules => s_formalRules.Value;
+}
+
+/// <summary>棋盘页的一套被测对象：假会话、假界面和接在它们上面的界面逻辑；构造后已整体显示一次。</summary>
+internal sealed class Board
+{
+    public FakeSession Session { get; }
+    public FakeView View { get; } = new();
+    public MergeBoardViewLogic Logic { get; }
+
+    public Board(MergeRules rules, long openingTime = Fixture.OpeningTime)
+    {
+        Session = new FakeSession(rules, openingTime);
+        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts());
+        Session.Logic = Logic;
+        Logic.Refresh();
+    }
+}
+
+/// <summary>
+/// 纯内存会话：包一个 <see cref="MergeGame"/>，逻辑时间、同步状态、需要重放和会话提示都由测试直接设置。
+/// 提交通过后直接调用界面逻辑的提交与变化回调（代替真实会话发出的事件）。
+/// </summary>
+internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBoardSession
+{
+    private long _sequence;
+
+    /// <summary>接收提交与恢复回调的界面逻辑。</summary>
+    public MergeBoardViewLogic Logic { get; set; }
+    public MergeGame Game { get; private set; } = MergeGame.Create(rules, openingTime);
+    /// <summary>每次提交的指令和结果，按提交顺序。</summary>
+    public List<(MergeCommand Command, MergeRejection Rejection)> Submitted { get; } = [];
+
+    public MergeRules Rules => rules;
+    public IMergeQuery State => Game.State;
+    public long LogicalTime { get; set; } = openingTime;
+    public IMergeQuery Project() => Game.Project(LogicalTime);
+    public EMergeSessionStatus Status { get; set; } = EMergeSessionStatus.Ready;
+    public bool CanSubmit { get; set; } = true;
+    public bool CanRetry { get; set; }
+    public int PendingCount { get; set; }
+    public bool? NeedsReplay { get; set; }
+    public string Notice { get; set; }
+
+    public void Retry()
+    {
+    }
+
+    public bool TrySubmit(MergeCommand command, out MergeRejection rejection)
+    {
+        rejection = default;
+        if (!CanSubmit)
+            return false;
+
+        // 同 GM 离线会话：每次提交清掉会话自己的提示。
+        Notice = null;
+        var outcome = Game.Submit(command, _sequence + 1, LogicalTime, allowGm: true);
+        rejection = outcome.Rejection;
+        Submitted.Add((command, rejection));
+        if (outcome.Accepted)
+        {
+            _sequence++;
+            Logic.OnCommitted(this, new MergeCommitted(command, outcome.Events, Game.State));
+            Logic.OnBoardChanged(this);
+        }
+        return true;
+    }
+
+    /// <summary>换成另一局（快照恢复、读档），通知界面逻辑。</summary>
+    public void Restore(MergeGame game)
+    {
+        Game = game;
+        Logic.OnStateRestored(this);
+    }
+}
+
+/// <summary>
+/// 记录显示参数与提示的假界面。<see cref="Play"/> 默认挂起，由测试决定何时落地、何时完成；
+/// <see cref="CompletesAtOnce"/> 为 true 时同步落地并以“未出错”完成。
+/// </summary>
+internal sealed class FakeView : IMergeBoardView
+{
+    /// <summary>最近一次 Render 或 ShowTimers 收到的显示参数（界面逻辑一直复用同一个实例）。</summary>
+    public MergeBoardViewData Data { get; private set; }
+    public int Renders { get; private set; }
+    public int TimerUpdates { get; private set; }
+    public int CompletedAnimations { get; private set; }
+    public List<string> Tips { get; } = [];
+    /// <summary>全部开始过的表现，按开始顺序。</summary>
+    public List<FakePlayback> Plays { get; } = [];
+    public bool CompletesAtOnce { get; set; }
+
+    public IEnumerable<FakePlayback> Pending => Plays.Where(play => !play.Completed);
+
+    public void Render(MergeBoardViewData data)
+    {
+        Data = data;
+        Renders++;
+    }
+
+    public void ShowTimers(MergeBoardViewData data)
+    {
+        Data = data;
+        TimerUpdates++;
+    }
+
+    public void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token)
+    {
+        var play = new FakePlayback(item, land, complete);
+        Plays.Add(play);
+        if (CompletesAtOnce)
+        {
+            play.Land();
+            play.Complete();
+        }
+    }
+
+    /// <summary>逐条完成挂起的表现（完成可能开始新的表现），直到没有挂起的。</summary>
+    public void CompleteAll()
+    {
+        while (Pending.FirstOrDefault() is { } play)
+            play.Complete();
+    }
+
+    public void CompleteAnimations() => CompletedAnimations++;
+
+    public void ShowTip(string text) => Tips.Add(text);
+}
+
+/// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>
+internal sealed class FakePlayback(MergeEvent item, Action land, Action<bool> complete)
+{
+    public MergeEvent Event => item;
+    public bool Completed { get; private set; }
+
+    public void Land() => land();
+
+    public void Complete(bool faulted = false)
+    {
+        Completed = true;
+        complete(faulted);
+    }
+}
+
+/// <summary>可断言的确定文本：文本 ID 与参数拼接，棋子名称与说明带棋子 ID。</summary>
+internal sealed class FakeTexts : IMergeBoardTexts
+{
+    public string Text(int id, params object[] args) => args.Length == 0 ? $"#{id}" : $"#{id}({string.Join(",", args)})";
+
+    public string PieceName(int pieceId) => $"name{pieceId}";
+
+    public string PieceDescription(int pieceId) => $"desc{pieceId}";
+}

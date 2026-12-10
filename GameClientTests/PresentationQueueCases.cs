@@ -1,0 +1,172 @@
+using DGame.SharedGameplay;
+using GameLogic;
+
+/// <summary>
+/// 表现任务队列的回调契约（spec #109 Q5）与夹具冒烟。队列用例直接驱动 <see cref="MergePresentationQueue"/>：
+/// 手写事件入队，由假界面的表现手动落地、完成，只看落地回调、锁格和未落地收益。
+/// </summary>
+internal static class PresentationQueueCases
+{
+    public static (string Name, Action Run)[] All() =>
+    [
+        (nameof(EveryEventKindHasAPresentationClass), EveryEventKindHasAPresentationClass),
+        (nameof(FaultedPresentationLandsTheRestAndUnlocks), FaultedPresentationLandsTheRestAndUnlocks),
+        (nameof(CallbacksAfterSkipAreIgnored), CallbacksAfterSkipAreIgnored),
+        (nameof(SameCellSuccessorStartsWhenTheEarlierTaskCompletes), SameCellSuccessorStartsWhenTheEarlierTaskCompletes),
+        (nameof(MergeShowsTheOldPiecesUntilItLands), MergeShowsTheOldPiecesUntilItLands)
+    ];
+
+    /// <summary>遍历全部事件类型：都有表现分类（不抛），变化的格子不为负。</summary>
+    private static void EveryEventKindHasAPresentationClass()
+    {
+        foreach (var kind in Enum.GetValues<MergeEventKind>())
+        {
+            var cells = MergePresentationQueue.ChangedCells(new MergeEvent(kind, 0, 1, 1, 1));
+            Check.True(cells.All(cell => cell >= 0), $"{kind} 的变化格子有负数：[{string.Join(", ", cells)}]");
+        }
+    }
+
+    /// <summary>表现以“出错”完成：本任务剩余事件直接落地（已落地的不重复、花费不落地），格子解锁，未落地收益清零。</summary>
+    private static void FaultedPresentationLandsTheRestAndUnlocks()
+    {
+        var probe = new QueueProbe();
+        var merge = Merged(0, 1);
+        var gain = Resource(RewardType.Gold, 5);
+        var stored = new MergeEvent(MergeEventKind.RewardStored, -1, -1, 7, 2);
+        probe.Enqueue(merge, Resource(RewardType.Gold, -3), gain, stored);
+        Check.True(probe.Queue.IsLocked(0) && probe.Queue.IsLocked(1), "播放中合成的两格锁定");
+        Check.Equal(5, probe.Queue.PendingGain(RewardType.Gold), "落地前未落地金币");
+        Check.Equal(2, probe.Queue.PendingDepot, "落地前未落地临时奖励仓件数");
+
+        var play = probe.View.Plays.Single();
+        play.Land();
+        play.Complete(faulted: true);
+
+        Check.Sequence(Texts(merge, gain, stored), Texts(probe.Landed), "落地的事件");
+        Check.Equal(1, probe.View.Plays.Count, "出错后不再播放剩余事件");
+        Check.True(probe.Queue.Idle && !probe.Queue.IsLocked(0) && !probe.Queue.IsLocked(1), "出错后任务结束、格子解锁");
+        Check.Equal(0, probe.Queue.PendingGain(RewardType.Gold), "出错后未落地金币");
+        Check.Equal(0, probe.Queue.PendingDepot, "出错后未落地临时奖励仓件数");
+    }
+
+    /// <summary><see cref="MergePresentationQueue.Skip"/> 之后旧任务的落地与完成回调不落地、不刷新、不开始排在后面的任务，也不影响新任务。</summary>
+    private static void CallbacksAfterSkipAreIgnored()
+    {
+        var probe = new QueueProbe();
+        probe.Enqueue(Merged(0, 1));
+        probe.Enqueue(Delivered(1));
+        var old = probe.View.Plays.Single();
+
+        probe.Queue.Skip();
+        int refreshes = probe.Refreshes;
+        old.Land();
+        old.Complete();
+        Check.Equal(0, probe.Landed.Count, "Skip 后旧回调落地的事件数");
+        Check.Equal(refreshes, probe.Refreshes, "Skip 后旧回调引起的刷新");
+        Check.Equal(1, probe.View.Plays.Count, "Skip 后排队的同格任务不开始");
+        Check.True(probe.Queue.Idle, "Skip 后没有任务");
+
+        var merge = Merged(0, 1);
+        probe.Enqueue(merge);
+        var current = probe.View.Plays[^1];
+        old.Land();
+        old.Complete(faulted: true);
+        Check.Equal(0, probe.Landed.Count, "旧回调不落地新任务");
+        Check.True(probe.Queue.IsLocked(1), "旧回调不结束新任务");
+
+        current.Complete();
+        Check.Sequence(Texts(merge), Texts(probe.Landed), "新任务落地的事件");
+        Check.True(probe.Queue.Idle, "新任务播完");
+    }
+
+    /// <summary>
+    /// 同格的后继任务在更早任务完成的同一次调用里开始；不同格的任务并行。
+    /// 假界面改为立即完成后，同格链上的任务在一次调用里依次播完，每条事件只落地一次、按提交顺序。
+    /// </summary>
+    private static void SameCellSuccessorStartsWhenTheEarlierTaskCompletes()
+    {
+        var probe = new QueueProbe();
+        var spawn = Spawned(1, 1);
+        var deliver = Delivered(1);
+        var gain = Resource(RewardType.Gold, 4);
+        var other = Spawned(2, 5);
+        var respawn = Spawned(1, 3);
+        probe.Enqueue(spawn);
+        probe.Enqueue(deliver, Resource(RewardType.Stamina, -1), gain);
+        probe.Enqueue(other);
+        probe.Enqueue(respawn);
+        Check.Sequence(Texts(spawn, other), Texts(probe.View.Plays.Select(play => play.Event)), "入队后开始播放的事件");
+
+        probe.View.Plays[0].Complete();
+        Check.Sequence(Texts(spawn, other, deliver), Texts(probe.View.Plays.Select(play => play.Event)),
+            "更早任务完成的同一次调用里开始的事件");
+        Check.Sequence(Texts(spawn), Texts(probe.Landed), "没有手动落地的事件在完成时落地");
+
+        probe.View.CompletesAtOnce = true;
+        probe.View.Plays[2].Complete();
+        Check.Sequence(Texts(spawn, deliver, gain, respawn), Texts(probe.Landed), "立即完成时同格链上落地的事件");
+        Check.True(!probe.Queue.IsLocked(1) && probe.Queue.IsLocked(2), "同格链播完解锁，不同格的任务仍在播");
+
+        var last = Spawned(1, 4);
+        probe.Enqueue(last);
+        Check.Sequence(Texts(spawn, deliver, gain, respawn, last), Texts(probe.Landed), "立即完成时新入队任务直接落地");
+
+        probe.View.Plays[1].Complete();
+        Check.Sequence(Texts(spawn, deliver, gain, respawn, last, other), Texts(probe.Landed), "全部落地的事件");
+        Check.True(probe.Queue.Idle, "全部播完");
+    }
+
+    /// <summary>夹具冒烟（正式规则）：假会话提交一次合成，落地前假界面显示原来的两格，手动落地后显示合成结果。</summary>
+    private static void MergeShowsTheOldPiecesUntilItLands()
+    {
+        var rules = Fixture.FormalRules;
+        var board = new Board(rules);
+        var state = board.Session.State;
+        var (source, target) = ProductionStepPicker.FirstMerge(rules, state, mergeOnlyTarget: false) ??
+                               throw new CheckFailed("正式初始棋盘上没有可合成的一对棋子");
+        int piece = state.Cells[source];
+
+        board.Logic.Drag(source, target);
+        Check.Equal(MergeRejection.None, board.Session.Submitted.Single().Rejection, "合成的提交结果");
+        var data = board.View.Data;
+        Check.Equal(piece, data.Cells[source].Piece, "落地前源格");
+        Check.Equal(piece, data.Cells[target].Piece, "落地前目标格");
+        Check.True(!board.Logic.Idle, "合成表现播放中棋盘不空闲");
+
+        board.View.Pending.Single(play => play.Event.Kind == MergeEventKind.PiecesMerged).Land();
+        Check.Equal(0, board.View.Data.Cells[source].Piece, "落地后源格");
+        Check.Equal(rules.Pieces[piece].MergeResultId, board.View.Data.Cells[target].Piece, "落地后目标格");
+
+        board.View.CompleteAll();
+        Check.True(board.Logic.Idle, "表现全部播完后棋盘空闲");
+    }
+
+    private static MergeEvent Merged(int source, int target) => new(MergeEventKind.PiecesMerged, source, target, 2, 0);
+
+    private static MergeEvent Spawned(int target, int piece) => new(MergeEventKind.PieceSpawned, 0, target, piece, 0);
+
+    private static MergeEvent Delivered(int source) => new(MergeEventKind.PieceDelivered, source, 1, 1, 0);
+
+    private static MergeEvent Resource(RewardType type, int amount) =>
+        new(MergeEventKind.ResourceChanged, -1, -1, (int)type, amount);
+
+    private static IEnumerable<string> Texts(params MergeEvent[] events) => Texts((IEnumerable<MergeEvent>)events);
+
+    private static IEnumerable<string> Texts(IEnumerable<MergeEvent> events) =>
+        events.Select(item => $"{item.Kind}({item.Source}>{item.Target} {item.Piece}/{item.Value})");
+
+    /// <summary>直接驱动队列：落地回调记下事件，刷新回调计数。</summary>
+    private sealed class QueueProbe
+    {
+        public FakeView View { get; } = new();
+        public List<MergeEvent> Landed { get; } = [];
+        public int Refreshes { get; private set; }
+        public MergePresentationQueue Queue { get; }
+
+        public QueueProbe() =>
+            Queue = new MergePresentationQueue(View, (_, item) => Landed.Add(item), () => Refreshes++);
+
+        public void Enqueue(params MergeEvent[] events) =>
+            Queue.Enqueue(new MergeCommitted(MergeCommand.ExpandBag(), events, null));
+    }
+}
