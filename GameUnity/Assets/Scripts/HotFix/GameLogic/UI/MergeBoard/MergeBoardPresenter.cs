@@ -4,7 +4,6 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using DGame.SharedGameplay;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,11 +11,11 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
-    /// 飞行、合成飞行与弹跳、遮罩收起、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗；记住订单卡完成位置；等待补间；
-    /// 飞行图标同步加载，<see cref="Dispose"/> 时卸载。
+    /// 飞行、合成飞行与弹跳、遮罩收起、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成位置；等待补间；
+    /// 飞行图标取自窗口给出的图标缓存（与格子棋子图标共用）。
     /// 飞行层、顶栏资源落点和背包按钮由窗口给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// </summary>
-    internal sealed class MergeBoardPresenter : IDisposable
+    internal sealed class MergeBoardPresenter
     {
         private const float MERGE_FLY_SECONDS = 0.18f;
         private const float MERGE_POP_SECONDS = 0.2f;
@@ -36,7 +35,7 @@ namespace GameLogic
         private readonly Transform m_tfBag;
         private readonly IMergeBoardSession m_session;
         private readonly List<Tween> m_playing = new();
-        private readonly Dictionary<string, Sprite> m_sprites = new();
+        private readonly MergeIconCache m_icons;
         // 订单完成时订单卡的位置，按订单 ID：卡片消失后，订单奖励还要从这里飞出。跳到终态时清空。
         private readonly Dictionary<int, Vector3> m_orderOrigins = new();
 
@@ -45,9 +44,11 @@ namespace GameLogic
         /// <param name="flyTargets">顶栏体力、金币、钻石图标：资源的飞行落点。</param>
         /// <param name="bag">背包按钮：从背包交付的棋子从这里飞出。</param>
         /// <param name="session">取刚完成的经营日的日奖励，奖励弹窗展示。</param>
+        /// <param name="icons">棋盘页的图标缓存，飞行图标从这里取。</param>
         public MergeBoardPresenter(GameObject host, Transform flyLayer, IReadOnlyDictionary<RewardType, Transform> flyTargets,
-            MergeBoardGrid grid, MergeOrderBar orderBar, Transform bag, IMergeBoardSession session)
+            MergeBoardGrid grid, MergeOrderBar orderBar, Transform bag, IMergeBoardSession session, MergeIconCache icons)
         {
+            m_icons = icons;
             m_host = host;
             m_tfFly = flyLayer;
             m_flyTargets = flyTargets;
@@ -69,7 +70,7 @@ namespace GameLogic
                     land();
                     var card = m_orderBar.CardOf(item.OrderId);
                     if (card != null)
-                        await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, from, card, ORDER_FLY_SECONDS, token);
+                        await Fly(MergeIcons.Piece(item.Piece), from, card, ORDER_FLY_SECONDS, token);
                     break;
                 }
                 case MergeEventKind.OrderDelivered:
@@ -103,7 +104,7 @@ namespace GameLogic
                         REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source < 0 && RewardOrigin(command) is Vector3 origin:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, origin, m_orderBar.Depot,
+                    await Fly(MergeIcons.Piece(item.Piece), origin, m_orderBar.Depot,
                         REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PiecesMerged:
@@ -139,16 +140,23 @@ namespace GameLogic
                         m_flyTargets[item.ResourceType], REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source >= 0:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_grid.Cell(item.Source).rectTransform.position,
+                    await Fly(MergeIcons.Piece(item.Piece), m_grid.Cell(item.Source).rectTransform.position,
                         m_orderBar.Depot, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_grid.Cell(item.Source).rectTransform.position,
+                    await Fly(MergeIcons.Piece(item.Piece), m_grid.Cell(item.Source).rectTransform.position,
                         m_grid.Cell(item.Target).rectTransform, SPAWN_FLY_SECONDS, token);
+                    // 来源：发射器产物（点击发射器、自动补位）落地时在落点格播一圈光环；合成掉落不播。
+                    if (!token.IsCancellationRequested &&
+                        command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit)
+                    {
+                        land();
+                        m_grid.Cell(item.Target).PlayLandingRing();
+                    }
                     break;
                 case MergeEventKind.RewardClaimed:
-                    await Fly(TbMergePieceConfig.DataMap[item.Piece].Icon, m_orderBar.Depot.position,
+                    await Fly(MergeIcons.Piece(item.Piece), m_orderBar.Depot.position,
                         m_grid.Cell(item.Target).rectTransform, REWARD_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceDisposed:
@@ -202,7 +210,7 @@ namespace GameLogic
                 rect.sizeDelta = Vector2.one * REWARD_FLY_SIZE;
                 rect.position = from;
                 var image = flying.GetComponent<Image>();
-                image.sprite = Icon(icon);
+                image.sprite = m_icons.Get(icon);
                 image.raycastTarget = false;
                 var tween = rect.DOMove(target.position, seconds).SetEase(Ease.InOutQuad);
                 using (token.Register(() => tween.Kill()))
@@ -233,25 +241,10 @@ namespace GameLogic
             foreach (var tween in m_playing.ToArray())
                 tween.Kill(complete: true);
             m_orderBar.CompleteAnimations();
+            m_grid.StopLandingRings();
             m_orderOrigins.Clear();
             // 没播完的换天表现被丢掉：奖励弹窗不再留着。
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
-        }
-
-        /// <summary>飞行图标同步加载并缓存。</summary>
-        private Sprite Icon(string location)
-        {
-            if (!m_sprites.TryGetValue(location, out var sprite))
-                m_sprites[location] = sprite = GameModule.ResourceModule.LoadAsset<Sprite>(location);
-            return sprite;
-        }
-
-        /// <summary>卸载飞行图标。</summary>
-        public void Dispose()
-        {
-            foreach (var sprite in m_sprites.Values)
-                GameModule.ResourceModule.UnloadAsset(sprite);
-            m_sprites.Clear();
         }
     }
 }

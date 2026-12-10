@@ -3074,7 +3074,7 @@ GameObject:
   - component: {fileID: 3193729536699087168}
   - component: {fileID: 448736241891730206}
   m_Layer: 5
-  m_Name: RightScrollBar
+  m_Name: QuickScrollBar
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3665,7 +3665,7 @@ GameObject:
   - component: {fileID: 5387378813136545507}
   - component: {fileID: 6535938205505106288}
   m_Layer: 5
-  m_Name: RightScroll
+  m_Name: QuickScroll
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4563,7 +4563,7 @@ GameObject:
   - component: {fileID: 8817567514218428627}
   - component: {fileID: 1654693273761938764}
   m_Layer: 5
-  m_Name: m_tfRightQuickList
+  m_Name: m_tfQuickList
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4609,10 +4609,10 @@ MonoBehaviour:
   m_ChildAlignment: 0
   m_StartCorner: 0
   m_StartAxis: 0
-  m_CellSize: {x: 170, y: 50}
+  m_CellSize: {x: 228, y: 50}
   m_Spacing: {x: 5, y: 3}
-  m_Constraint: 0
-  m_ConstraintCount: 2
+  m_Constraint: 1
+  m_ConstraintCount: 3
 --- !u!114 &1654693273761938764
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5130,8 +5130,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 85, y: -25}
-  m_SizeDelta: {x: 170, y: 50}
+  m_AnchoredPosition: {x: 114, y: -25}
+  m_SizeDelta: {x: 228, y: 50}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &1934182661432230268
 CanvasRenderer:

@@ -33,7 +33,7 @@ internal static class ProductionCases
         var data = board.View.Data;
         Check.Equal(StaminaMax, board.Session.State.Stamina, "开局体力是满的");
         Check.Equal(-1L, data.StaminaCountdown, "体力满时不显示恢复倒计时");
-        Check.True(data.Cells[EmitterCell].EmitterBadge, "可激活的手动发射器显示体力角标");
+        Check.Equal(MergeEmitterBadge.StarAndStamina, data.Cells[EmitterCell].EmitterBadge, "可激活的手动发射器显示体力角标");
         Check.Equal(0f, data.Charges[EmitterCell], "没有在充能");
 
         board.Logic.Tap(EmitterCell);
@@ -74,7 +74,7 @@ internal static class ProductionCases
         Check.Equal(charging.Diamond - price, data.Diamond, "花掉的钻石立即显示");
         Check.Equal(0f, data.Charges[EmitterCell], "跳过后充能遮罩消失");
         Check.Equal(-1, data.SkipPrice, "跳过后跳过按钮隐藏");
-        Check.True(data.Cells[EmitterCell].EmitterBadge, "跳过后体力角标仍在");
+        Check.Equal(MergeEmitterBadge.StarAndStamina, data.Cells[EmitterCell].EmitterBadge, "跳过后体力角标回来");
     }
 
     /// <summary>
@@ -97,7 +97,7 @@ internal static class ProductionCases
         Check.Sequence([Produced], merged.RewardDepot, "奖励棋子进临时奖励仓");
         Check.Equal(beforeMerge.Stamina + RewardStamina, merged.Stamina, "奖励体力立即入账");
         Check.Equal(Produced, data.Cells[First].Piece, "合成结果落地前目标格显示旧棋子");
-        Check.Equal(new MergeCellView(Produced, CellState.Normal, 0, 0, false), data.Cells[Second], "气泡落地前不显示");
+        Check.Equal(new MergeCellView(Produced, CellState.Normal, 0, 0, false, MergeEmitterBadge.None), data.Cells[Second], "气泡落地前不显示");
         Check.Equal(0, data.DepotCount, "奖励棋子落地前临时奖励仓入口不出现");
         Check.Equal(beforeMerge.Stamina, data.Stamina, "奖励体力落地前顶栏是旧值");
         board.View.CompleteAll();

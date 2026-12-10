@@ -19,7 +19,7 @@ internal static class TimerCases
     private const int EmitterCell = 0;
 
     /// <summary>
-    /// 体力 3 秒恢复、充能 8 秒、气泡 5 秒。不操作时：体力到点加一，充能遮罩逐秒收起、结束时清零并保留体力角标，
+    /// 体力 3 秒恢复、充能 8 秒、气泡 5 秒。不操作时：体力到点加一，充能遮罩逐秒收起、结束时清零并显示体力角标，
     /// 气泡到点变成替换棋子；每个变化点只整体重新显示一次，其余秒只更新计时。
     /// </summary>
     private static void TimedChangesRefreshAtTheNextChangePoint()
@@ -39,7 +39,7 @@ internal static class TimerCases
         Check.Equal(StaminaMax - 2 * EmitterStaminaCost, data.Stamina, "产出两次后的体力");
         Check.Equal(1f, data.Charges[EmitterCell], "刚进入充能时遮罩是满的");
         Check.Equal((long)recover, data.StaminaCountdown, "体力恢复倒计时");
-        Check.Equal(new MergeCellView(StaminaResource, CellState.Bubble, 0, 0, false), data.Cells[bubble], "气泡落地");
+        Check.Equal(new MergeCellView(StaminaResource, CellState.Bubble, 0, 0, false, MergeEmitterBadge.None), data.Cells[bubble], "气泡落地");
 
         void At(long second, bool changes, string what)
         {
@@ -59,7 +59,8 @@ internal static class TimerCases
         At(4, false, "");
         Check.Equal(CellState.Bubble, data.Cells[bubble].State, "气泡到点前仍是气泡");
         At(bubbleSeconds, true, "气泡到期");
-        Check.Equal(new MergeCellView(Replacement, CellState.Normal, 0, 0, false), data.Cells[bubble], "气泡到点变成替换棋子");
+        Check.Equal(new MergeCellView(Replacement, CellState.Normal, 0, 0, true, MergeEmitterBadge.None), data.Cells[bubble],
+            "气泡到点变成替换棋子（链顶，带满级标）");
         At(2 * recover, true, "体力恢复");
         Check.Equal(StaminaMax, data.Stamina, "体力恢复到上限");
         Check.Equal(-1L, data.StaminaCountdown, "体力满后不显示倒计时");
@@ -67,7 +68,7 @@ internal static class TimerCases
         Check.Equal(1f / charge, data.Charges[EmitterCell], "充能遮罩逐秒收起");
         At(charge, true, "充能结束");
         Check.Equal(0f, data.Charges[EmitterCell], "充能结束遮罩清零");
-        Check.True(data.Cells[EmitterCell].EmitterBadge, "充能结束后显示体力角标");
+        Check.Equal(MergeEmitterBadge.StarAndStamina, data.Cells[EmitterCell].EmitterBadge, "充能结束后显示体力角标");
     }
 
     /// <summary>

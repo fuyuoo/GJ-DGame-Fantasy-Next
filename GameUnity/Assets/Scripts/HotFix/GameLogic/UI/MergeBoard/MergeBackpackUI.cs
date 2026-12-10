@@ -3,7 +3,6 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.SharedGameplay;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -108,7 +107,7 @@ namespace GameLogic
                 if (filled && slot.Piece != state.Backpack[i])
                 {
                     slot.Piece = state.Backpack[i];
-                    slot.Item.SetSprite(TbMergePieceConfig.DataMap[slot.Piece].Icon, cancellationToken: m_destroyToken);
+                    slot.Item.SetSprite(MergeIcons.Piece(slot.Piece), cancellationToken: m_destroyToken);
                 }
                 slot.Expand.SetActive(i == state.BackpackCapacity && price >= 0);
                 slot.ExpandPrice.text = price.ToString();

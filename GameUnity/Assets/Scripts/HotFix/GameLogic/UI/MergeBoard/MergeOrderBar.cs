@@ -5,7 +5,6 @@ using System.Threading;
 using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
-using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -141,8 +140,7 @@ namespace GameLogic
                 if (data.DepotTopPiece != m_depotTopPiece)
                 {
                     m_depotTopPiece = data.DepotTopPiece;
-                    m_imgDepotTop.SetSprite(TbMergePieceConfig.DataMap[data.DepotTopPiece].Icon,
-                        cancellationToken: m_destroyToken);
+                    m_imgDepotTop.SetSprite(MergeIcons.Piece(data.DepotTopPiece), cancellationToken: m_destroyToken);
                 }
                 m_textDepotCount.text = data.DepotCount.ToString();
             }
@@ -295,7 +293,7 @@ namespace GameLogic
                 slot.Background.SetSprite(order.Ready ? ORDER_READY
                     : order.Owned[i] >= need.Count ? ORDER_PARTIAL
                     : ORDER_NEEDED, cancellationToken: m_destroyToken);
-                slot.Icon.SetSprite(TbMergePieceConfig.DataMap[need.PieceId].Icon, cancellationToken: m_destroyToken);
+                slot.Icon.SetSprite(MergeIcons.Piece(need.PieceId), cancellationToken: m_destroyToken);
                 // 只要一个的需求不写数量。
                 slot.Count.gameObject.SetActive(need.Count > 1);
                 slot.Count.text = $"{(order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count))}/{need.Count}";

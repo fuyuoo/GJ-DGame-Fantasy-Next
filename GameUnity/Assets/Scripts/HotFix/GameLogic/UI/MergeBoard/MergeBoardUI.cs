@@ -5,6 +5,7 @@ using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.SharedGameplay;
 using GameProto;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -44,9 +45,9 @@ namespace GameLogic
         private GameObject m_goActions;
         private Button m_btnPopBubble;
         private Button m_btnReleaseBubble;
-        private Text m_textReleasePrice;
+        private TextMeshProUGUI m_tmpReleasePrice;
         private Button m_btnSkipCharge;
-        private Text m_textSkipPrice;
+        private TextMeshProUGUI m_tmpSkipPrice;
         private Button m_btnSell;
         private Button m_btnDelete;
         private Button m_btnUndo;
@@ -58,6 +59,8 @@ namespace GameLogic
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
         private MergeBoardPresenter m_presenter;
+        // 格子棋子图标与飞行图标共用，关闭时卸载。
+        private readonly MergeIconCache m_icons = new();
         private bool m_confirmClear;
 
         public override bool FullScreen => true;
@@ -90,9 +93,9 @@ namespace GameLogic
             m_goActions = FindChild(INFO + "InfoParent/BtnParent").gameObject;
             m_btnPopBubble = FindChildComponent<Button>(actions + "PopBubble");
             m_btnReleaseBubble = FindChildComponent<Button>(actions + "PopByDiamond");
-            m_textReleasePrice = FindChildComponent<Text>(actions + "PopByDiamond/Txt");
+            m_tmpReleasePrice = FindChildComponent<TextMeshProUGUI>(actions + "PopByDiamond/Txt");
             m_btnSkipCharge = FindChildComponent<Button>(actions + "CDSkip");
-            m_textSkipPrice = FindChildComponent<Text>(actions + "CDSkip/Txt");
+            m_tmpSkipPrice = FindChildComponent<TextMeshProUGUI>(actions + "CDSkip/Txt");
             m_btnPopBubble.onClick.AddListener(() => m_viewLogic.PopBubble());
             m_btnReleaseBubble.onClick.AddListener(() => m_viewLogic.ReleaseBubble());
             m_btnSkipCharge.onClick.AddListener(() => m_viewLogic.SkipCharge());
@@ -132,13 +135,13 @@ namespace GameLogic
                 (RectTransform)FindChild("Design/OrderPart/ScrollView/Viewport/Content"),
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.ClaimDayReward);
-            m_grid = new MergeBoardGrid(this, m_tfFly, m_btnBag.transform, m_viewLogic);
+            m_grid = new MergeBoardGrid(this, m_tfFly, m_btnBag.transform, m_viewLogic, m_icons);
             m_presenter = new MergeBoardPresenter(gameObject, m_tfFly, new Dictionary<RewardType, Transform>
             {
                 [RewardType.Stamina] = m_tfEnergyImg,
                 [RewardType.Gold] = m_tfCoinImg,
                 [RewardType.Diamond] = m_tfDiamondImg
-            }, m_grid, m_orderBar, m_btnBag.transform, session);
+            }, m_grid, m_orderBar, m_btnBag.transform, session, m_icons);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -163,7 +166,7 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             m_viewLogic.Dispose();
             m_grid.Dispose();
-            m_presenter.Dispose();
+            m_icons.Dispose();
         }
 
         // 切到后台时未播完的表现直接跳到终态。
@@ -194,8 +197,8 @@ namespace GameLogic
             m_btnPopBubble.gameObject.SetActive(data.CanPopBubble);
             m_btnReleaseBubble.gameObject.SetActive(data.ReleasePrice >= 0);
             m_btnSkipCharge.gameObject.SetActive(data.SkipPrice >= 0);
-            m_textReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_GET);
-            m_textSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
+            m_tmpReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_GET);
+            m_tmpSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
 
             m_textDay.text = data.Day.ToString();
             m_textStamina.text = data.Stamina.ToString();
@@ -215,14 +218,16 @@ namespace GameLogic
         {
             ShowStaminaCountdown(data.StaminaCountdown);
             m_grid.ShowCharges(data);
-            m_textSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
+            m_tmpSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
         }
 
         private void ShowStaminaCountdown(long seconds) =>
             m_textStaminaCountdown.text = $"{seconds / 60:00}:{seconds % 60:00}";
 
-        // 来源：价格为 0 时按钮只写“免费”。
-        private static string PriceLabel(int price, int textId) => price > 0 ? $"{price}\n{G.R(textId)}" : G.R(TEXT_FREE);
+        // 来源：价格放大一档，后面内嵌钻石精灵（TMP 精灵资产里与资源配置表钻石图标同名），下一行是按钮文字；价格为 0 时只写“免费”。
+        private static string PriceLabel(int price, int textId) => price > 0
+            ? $"<size=130%>{price}<sprite name=\"{MergeIcons.Resource(RewardType.Diamond).Icon}\"></size>\n{G.R(textId)}"
+            : G.R(TEXT_FREE);
 
         void IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();

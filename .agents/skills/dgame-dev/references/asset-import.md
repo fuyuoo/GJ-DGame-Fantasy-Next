@@ -15,8 +15,26 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 | 窗口 prefab | `Assets/BundleAssets/UI/` | 窗口 prefab 不嵌进其他 prefab，DGame 按地址单独加载 |
 | 字体 | `Assets/BundleAssets/Fonts/` | |
 | 特效、Spine | `Assets/BundleAssets/Effects/` 或对应功能目录 | 先核对收集分组再放 |
+| 特效依赖的材质、贴图、着色器 | `Assets/AssetArt/Effects/`（`Materials`、`Textures`、`Shaders`） | 不在收集范围，只随特效 Prefab 作依赖打包、不占地址；`01.mat`、`fx_energy` 这类泛名或与界面图同名的资源放这里不撞地址 |
+| TMP 字体资产、精灵资产与材质预设 | `Assets/AssetArt/TMP/` | 只随界面 Prefab 作依赖打包、不占地址：精灵图是 Multiple，不符合 UIRaw 约定；字体资产与 `BundleAssets/Fonts` 里的 ttf 同名，放进去会撞地址。迁入后字体资产的字体源改指本工程 ttf，精灵资产挂在文字组件上，不改 `TMP Settings` |
 
 文件名沿用来源工程命名；与本工程已有资源重名时加功能前缀，并在任务记录里写明映射。
+
+### 特效迁入
+
+- 资源导入命令只复制文件，迁入后 GUID 是新的：先迁贴图、着色器，再迁材质并用 `material set_properties` 重新挂贴图，再迁 Prefab 并用 `component set_properties` 重新挂粒子渲染器的材质，`AssetDatabase.SaveAssets()` 落盘后读回引用。材质里着色器用不到的旧属性仍指向来源 GUID，无害，不必清理。
+- 来源依赖用来源 Prefab 里的 `guid:` 反查来源 `.meta`（特效依赖常分散在 `GameResource/Effect` 与 `vfx_folder`）。复制保留文件内 fileID：Prefab 里的组件可直接用 `GlobalObjectId_V1-1-<新 Prefab guid>-<来源 fileID>-0` 作 target，fileID 取自来源 YAML 的 `--- !u!<类型> &<id>`。
+- 来源是嵌套 Prefab 的变体（如 `BoardItemEmitterLandingRingEffect` 套 `fx_normalchess_ring_001`）：先迁基础 Prefab，在临时场景里实例化、照来源变体改覆盖项，再用 `prefab create` 存成变体；临时场景用完删除。把特效嵌进已有界面 Prefab 也用临时场景：实例化两者，`gameobject_set_parent`（`world-position-stays=false`）后 `prefab_apply_overrides`，切回 `GameStart` 再删临时场景。
+- 本工程是内置管线，来源材质用 URP Shader Graph（如 `ParticleBasic[mask]`）时不装 URP：改绑一并迁入的来源 CG 着色器 `EffectPreview/Particles/Additive`，把来源的遮罩贴图挂到 `_MainTex`，再与来源截图比对。遮罩在 R 通道、alpha 全不透明的贴图不能改用 `AlphaBlend`（会画出不透明黑方块），只能用 `Additive`，比来源的 alpha 混合略亮。来源用内置粒子着色器的材质直接可用。
+- 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
+- 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `particleCount > 0`，启用当帧为 0，等一帧再断言。显隐切整个特效实例。
+
+### TMP 迁入
+
+- 精灵资产：png 按来源 rect 用 `set_import_settings` 的 `spritesheet` 切成 Multiple；来源切片的 `internalID` 可能为 0，导入后是新 ID，`m_SpriteGlyphTable[i].sprite` 按 rect 对到新 `.meta` 的 internalID，`spriteSheet` 与材质 `_MainTex` 改指新 png。
+- 字体资产：`m_SourceFontFileGUID` 是字符串，`component_set_field` 的 value 直接写 GUID、不加引号；`m_SourceFontFile` 与 `m_SourceFontFile_EditorRef` 用 `{"path": …}`。迁入后用 `script_eval` 确认要显示的字符（含界面文本表各语言列）都在 `characterLookupTable` 里，都在就把 `atlasPopulationMode` 设为 `Static`；保持 `Dynamic` 时缺字会在 Play 中生成新字形并改写入库的资产。
+- 来源自定义描边（`GameText` + `TMP_SDF_PSD2UGUI_FX`）不迁，新建 TMP Outline 材质预设按截图调参。新建的 TMP 材质首次进 Play 会重算 `_ScaleRatio*` 并改写文件：提交前跑一次相关 PlayMode，把改写一并提交，跑后 `git status` 应干净。
+- `Text` 换 TMP 时在临时场景删 `Text`、`Shadow`/`Outline`、`UITextIDBinder`（未定义 TextMeshPro 宏时只认 `Text`），加 `TextMeshProUGUI` 并设字体资产、材质与精灵资产；测试 asmdef 加 `Unity.TextMeshPro`。精灵名取资源表图标名，不写死。
 
 ## 导入步骤
 
@@ -24,7 +42,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 2. **读回** TextureImporter 的实际设置，再按来源工程同一资源的设置（纹理类型、过滤、压缩、最大尺寸、mipmap）用 `set_import_settings` 调整；不照搬其他项目的像素风参数。
 3. 修改图集或导入设置的序列化字段时，只改要改的字段。整体回写不完整的 `textureSettings` 会把其余字段清零。
 4. 触发重新导入后，通过真实 `ResourceModule` 加载一次检查运行时纹理与 Sprite；Inspector 显示的值不证明打包后的结果。
-5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。
+5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧；本工程用 PlayMode 的 `Capture(name)`。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
 
 ## 导入参数约定
 

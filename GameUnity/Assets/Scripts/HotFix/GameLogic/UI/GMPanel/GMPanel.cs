@@ -20,7 +20,7 @@ namespace GameLogic
 		private InputField m_inputGmNum;
 		private InputField m_inputGmExecute;
 		private Button m_btnExecute;
-		private Transform m_tfRightQuickList;
+		private Transform m_tfQuickList;
 		private Button m_btnClientTemp;
 		private Text m_textDisplay;
 
@@ -36,8 +36,8 @@ namespace GameLogic
 			m_inputGmNum = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputGmNum");
 			m_inputGmExecute = FindChildComponent<InputField>("Content/BottomContent/Operations/m_inputGmExecute");
 			m_btnExecute = FindChildComponent<Button>("Content/BottomContent/Operations/m_btnExecute");
-			m_tfRightQuickList = FindChild("Content/BottomContent/ClientGM/RightScroll/Viewport/m_tfRightQuickList");
-			m_btnClientTemp = FindChildComponent<Button>("Content/BottomContent/ClientGM/RightScroll/Viewport/m_tfRightQuickList/m_btnClientTemp");
+			m_tfQuickList = FindChild("Content/BottomContent/ClientGM/QuickScroll/Viewport/m_tfQuickList");
+			m_btnClientTemp = FindChildComponent<Button>("Content/BottomContent/ClientGM/QuickScroll/Viewport/m_tfQuickList/m_btnClientTemp");
 			m_textDisplay = FindChildComponent<Text>("Content/TopMsg/DisplayScroll/Viewport/m_textDisplay");
 			m_btnLastExecute.onClick.AddListener(OnClickLastExecuteBtn);
 			m_btnExecuteNoClose.onClick.AddListener(OnClickExecuteNoCloseBtn);
@@ -75,18 +75,17 @@ namespace GameLogic
 		{
 			foreach (var cfg in m_gmConfigs)
 			{
-				var btnInfo = new QuickGmButtonInfo(cfg.GmDesc, cfg.GmOrder, ExecuteCfgGM, cfg);
-				var newButtonGo = GameObject.Instantiate(m_btnClientTemp.gameObject, m_tfRightQuickList);
+				var newButtonGo = GameObject.Instantiate(m_btnClientTemp.gameObject, m_tfQuickList);
 				newButtonGo.SetActive(true);
 
 				var buttonText = FindChildComponent<Text>(newButtonGo.transform, "Text");
-				buttonText.text = btnInfo.GmName;
+				buttonText.text = cfg.GmDesc;
 				var button = newButtonGo.GetComponent<Button>();
-				button.onClick.AddListener(btnInfo.Execute);
+				button.onClick.AddListener(() => ExecuteCfgGM(cfg));
 			}
 		}
 
-		private void ExecuteCfgGM(string strGM, GmConfig cfg)
+		private void ExecuteCfgGM(GmConfig cfg)
 		{
 			if (cfg != null)
 			{
@@ -117,35 +116,9 @@ namespace GameLogic
 				}
 				else
 				{
-					if (cfg.AssConfig > 0)
-					{
-						m_dropDownSelect.gameObject.SetActive(true);
-						m_dropDownSelect.ClearOptions();
-						var optionsList = new List<Dropdown.OptionData>();
-
-						// switch ((ConfigType)cfg.AssConfig)
-						// {
-							// case ConfigType.Currency:
-							// 	for (int i = 0; i <= (int)CurrencyCode.RandomHeroSkin; i++)
-							// 	{
-							// 		var currency = (CurrencyCode)i;
-							// 		Dropdown.OptionData optionData = new Dropdown.OptionData();
-							// 		optionData.text = $"{i} - {currency.ToString()}";
-							// 		optionsList.Add(optionData);
-							// 	}
-							//
-							// 	break;
-						// }
-
-						m_dropDownSelect.AddOptions(optionsList);
-						OnDropdownSelect(0);
-						m_dropDownSelect.RefreshShownValue();
-					}
-					else
-					{
-						m_dropDownSelect.ClearOptions();
-						m_dropDownSelect.gameObject.SetActive(false);
-					}
+					// GM 表没有关联配置（AssConfig）的行，下拉框的选项来源已随 ConfigType 删除，只保持收起。
+					m_dropDownSelect.ClearOptions();
+					m_dropDownSelect.gameObject.SetActive(false);
 				}
 			}
 		}
@@ -212,7 +185,6 @@ namespace GameLogic
 		{
 			m_dropDownSelect.ClearOptions();
 			m_dropDownSelect.gameObject.SetActive(false);
-			// m_gmCommendIndex = 0;
 
 			m_inputGm.text = "";
 			m_inputGmExecute.text = "";

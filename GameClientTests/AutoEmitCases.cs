@@ -31,7 +31,7 @@ internal static class AutoEmitCases
 
     /// <summary>
     /// GM 放自动发射器：放置落地前不提交；落地后的 Tick 恰好提交一条，产物都从中心飞向八邻格（按 X、再按 Y），落地前不显示。
-    /// 补满后再 Tick、点格子整体重新显示后再 Tick，提交条数都不变；自动发射器没有体力角标，16 次只用 8 次不充能。
+    /// 补满后再 Tick、点格子整体重新显示后再 Tick，提交条数都不变；自动发射器角标只有星星，16 次只用 8 次不充能。
     /// </summary>
     private static void AutoEmitSubmitsOnceWhenIdleAfterLanding()
     {
@@ -52,7 +52,7 @@ internal static class AutoEmitCases
 
         board.View.CompleteAll();
         board.AssertShows(board.Session.State, "补位落地后");
-        Check.True(!board.View.Data.Cells[Center].EmitterBadge, "自动发射器没有体力角标");
+        Check.Equal(MergeEmitterBadge.Star, board.View.Data.Cells[Center].EmitterBadge, "自动发射器只有星星角标");
         Check.Equal(0f, board.View.Data.Charges[Center], "16 次只用了 8 次，没有充能");
 
         board.Tick(3);
