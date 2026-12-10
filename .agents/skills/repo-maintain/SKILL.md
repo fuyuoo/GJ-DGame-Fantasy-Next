@@ -28,7 +28,7 @@ disable-model-invocation: true
 
 ## 2. 架构优化
 
-1. 派全新子代理执行 `.agents/skills/mattpocock/improve-codebase-architecture/SKILL.md` 中「Explore」和「Present candidates」两段，由它自己遍历代码。范围：收尾时取工作分支相对 `main` 改动的模块；定期维护时取 `main` 最近 30 天的热点。报告写系统临时目录，返回报告路径和候选清单。
+1. 派全新子代理执行 `.agents/skills/mattpocock/improve-codebase-architecture/SKILL.md` 中「Explore」和「Present candidates」两段，由它自己遍历代码。范围：收尾时取工作分支相对 `main` 改动的模块；定期维护时取 `main` 最近 30 天的热点。报告写系统临时目录，返回报告路径和候选清单。收尾时把 spec 评审评论里的纯风格项和判断题一并交给它作为候选来源。
 2. 告诉用户报告路径，问要深入哪几个候选。
 3. 每个选中候选在主对话按原文第 3 段进入 grilling，同时维护 `GLOSSARY.md`。得出结论后按大小分流：
    - **就地做**：范围限于本分支涉及的模块，改动量与一张 ticket 相当。派实现子代理按 `tdd` 落地，要求**行为不变**，用等价性证据证明：
