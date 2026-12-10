@@ -6,7 +6,7 @@
 
 三个入口是**编排者**：串起流程模块，向用户提问、汇报和取得决定。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。与子代理的沟通用**指针**（spec 号、ticket 号、分支名、前序提交、模块技能路径），不复述指针已能取到的内容。子代理只返回简短摘要，长报告写进 issue 评论或 `.agents/runs/` 下的报告并返回路径。主代理复核时读 `git show --stat`、证据评论和报告路径，不整段读 diff。
 
-编排者自己在后台运行时，Bash 前台超过约 3 分钟会被转到后台：超过 3 分钟的命令（如 `Run-UnityOnline.ps1`）用 `run_in_background` 启动并等完成通知，不自建 `sleep` / `ping` 轮询。
+编排者自己在后台运行时，Bash 前台超过约 3 分钟会被转到后台：超过 3 分钟的命令用 `run_in_background` 启动并等完成通知，不自建 `sleep` / `ping` 轮询。全量 `Run-UnityOnline.ps1` 实测约 2 分钟（#109 整局验收墙钟 125 秒，27 条 PlayMode），不属于这类。
 
 写代码的子代理一次只派一个，等它提交并经主代理复核后再派下一个；只读子代理可以并行。只有写入配置源目录（`GameConfig/`）或生成产物目录的子代理才与导表冲突：Luban 审批指纹只覆盖导表输入与生产输出，取图、文档、运行报告等其他路径的写入不影响 approve / apply。
 
@@ -48,10 +48,10 @@
 2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对。Editor 操作串行。
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
-5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。`Run-Isolated.ps1` 和带 `-TestFilter` 的 `Run-UnityOnline.ps1` 前台运行，命令超时设到上限（Claude Code 为 600000 毫秒）；全量 `Run-UnityOnline.ps1` 已超过 3 分钟，按「编排约定」用 `run_in_background` 启动并等完成通知。都不自建轮询。
-   - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含红线扫描、Headless 固定用例与 JSON 回放比较）。
+5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。`Run-Isolated.ps1` 和带 `-TestFilter` 的 `Run-UnityOnline.ps1` 前台运行，命令超时设到上限（Claude Code 为 600000 毫秒）；全量 `Run-UnityOnline.ps1` 实测约 2 分钟，同样前台运行；若某次超过 3 分钟（如先要整体导入编译），按「编排约定」用 `run_in_background` 启动并等完成通知。都不自建轮询。
+   - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含红线扫描、Headless 固定用例与 JSON 回放比较、MergeAuthority 编译、客户端逻辑测试 `GameClientTests`）。
    - 服务端：`dotnet build GameServer/Server/Server.sln --nologo` 零错误；涉及合并权威时加跑 `GameServer/Tests/MergeAuthority`。
-   - 客户端：Unity 编译成功后跑测试；界面或表现改动加真实 Play 截图。票内迭代和每票收尾都只跑受影响的用例（PlayMode 用 `Run-UnityOnline.ps1 -TestFilter`，EditMode 用 `test run --filter`）；全量 EditMode 加不带过滤的 `Run-UnityOnline.ps1`（已含全部离线 PlayMode 用例）只在整局验收票和 repo-maintain 的合并门槛各跑一次。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）。
+   - 客户端：棋盘页界面逻辑、表现队列或确认账本的改动先跑 `dotnet run --project GameClientTests [-- --filter <用例名>]`（不开 Unity）；Unity 编译成功后跑测试；界面或表现改动加真实 Play 截图。票内迭代和每票收尾都只跑受影响的用例（PlayMode 用 `Run-UnityOnline.ps1 -TestFilter`，EditMode 用 `test run --filter`）；全量 EditMode 加不带过滤的 `Run-UnityOnline.ps1`（已含全部离线 PlayMode 用例）只在整局验收票和 repo-maintain 的合并门槛各跑一次。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）。
 6. **改文件**：源码和文档先用 Read 读，再用 Write / Edit 改，不用 heredoc 脚本或 `sed -i` 改源码；同一文件多处改动在一条消息里并行发多个编辑。仓库文本统一 LF（`.gitattributes`），不需要处理 CRLF。改 issue 正文：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。临时文件写 `.agents/runs/<run-id>/` 并用仓库相对路径，Windows Python 打不开 Git Bash 的 `/tmp`。仓库自有脚本用 `python -X utf8` 运行，不加 `-I`（`-I` 会让 `PYTHONIOENCODING` 失效，中文输出乱码）。
 7. **提交**：只暂存本票文件，提交信息用中文，末尾带当前会话要求的署名。
 8. **收尾**：在 ticket 下用中文贴证据（命令、结果、偏差、blocked 原因）；勾选 ticket 正文里已有证据的验收复选框，每个勾选项对应证据评论里的一项；验收里列出的测试场景逐条给出对应的测试名，勾不上的项不勾，在评论写明原因。spec 前提与参考文档或源码冲突时先跑最小实测，被推翻就停下回报主代理，不记进「另行处理」后照旧实现。本分支刚引入或改到的模块里的小问题（几行到一张票内）在本票直接修，不算「另行处理」；其余值得处理的问题写进证据评论的「另行处理」小节。issue 由主代理关闭。
