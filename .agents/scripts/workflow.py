@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, luban
+from workflow_lib import checks, gate, luban
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -22,7 +22,8 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="Validate DGame workflow structure and references.")
     verify = commands.add_parser("verify", help="Run a validation profile.")
-    verify.add_argument("--profile", choices=("docs", "code", "pre-merge"), required=True)
+    verify.add_argument("--profile", choices=("docs", "code", "pre-merge", "gate"), required=True,
+                        help="gate: the merge gate (pre-merge, Server.sln, Unity compile, EditMode, online PlayMode).")
     approval = commands.add_parser("approve", help="Record reviewed approval for a Luban preview plan.")
     approval.add_argument("--plan", required=True, type=Path)
     approval.add_argument("--by", required=True)
@@ -47,6 +48,9 @@ def dispatch(run, args):
     if args.command == "check":
         run.step("workflow-structure", lambda: checks.structure(run.context))
         run.step("workflow-unit-tests", lambda: checks.unit_tests(run))
+    elif args.command == "verify" and args.profile == "gate":
+        with project_lock(run.context):
+            gate.verify_gate(run)
     elif args.command == "verify":
         checks.verify(run, args.profile)
     elif args.command == "approve":
@@ -67,7 +71,7 @@ def dispatch(run, args):
                 plan = read_json(args.plan)
                 export = run.step("luban-export", lambda: luban.apply(run, plan, args.approval))
                 if export["status"] == "passed":
-                    # Workflow 不驱动 Editor；编译与测试由 Agent 用 unity-cli 完成。
+                    # 只有合并门槛（verify --profile gate）驱动 Editor；导表后的编译与测试由 Agent 用 unity-cli 完成。
                     run.data["next"] = LUBAN_NEXT_STEP
 
 
@@ -82,6 +86,8 @@ def main(argv=None):
         print(str(exc), file=sys.stderr)
         return 2
     run = Run(context, " ".join(argv if argv is not None else sys.argv[1:]))
+    # 首行给报告目录：后台运行时据此读 report.json 看当前步骤。
+    print(f"报告目录：{run.path}", flush=True)
     try:
         dispatch(run, args)
     except WorkflowError as exc:

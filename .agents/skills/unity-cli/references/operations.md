@@ -87,7 +87,7 @@ Player 使用明确工作目录，macOS 使用 `.app` 路径：
 
 ## 可选 Workflow
 
-离线检查与组合验证参阅 [项目验证矩阵](../../../README.md)。Workflow 不封装 Unity 操作；Luban 生产导表走 [luban-dev](../../luban-dev/SKILL.md) 的审批流程。
+离线检查与组合验证参阅 [项目验证矩阵](../../../README.md)。Workflow 只有[合并门槛](../../../../docs/agents/matt-workflow.md#合并门槛) `verify --profile gate` 经项目 CLI 调 Unity 编译与测试，日常操作直接用 MCP / CLI；Luban 生产导表走 [luban-dev](../../luban-dev/SKILL.md) 的审批流程。
 
 ## 安装与验收
 

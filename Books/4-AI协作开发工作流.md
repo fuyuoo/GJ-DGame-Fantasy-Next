@@ -121,13 +121,14 @@ $taskProject = (Resolve-Path 'GameUnity').Path
 
 ## Workflow：按影响选择验证
 
-[workflow.py](../.agents/scripts/workflow.py) 是不依赖 Editor 的组合验证与 Luban 导表审批入口，不封装 Unity 操作。从根目录执行，依赖 Python 3.11+；.NET SDK 和生成解决方案按 profile 准备。
+[workflow.py](../.agents/scripts/workflow.py) 是组合验证、合并门槛与 Luban 导表审批入口；只有合并门槛 `gate` 经项目 CLI 调 Unity 编译与测试，日常 Unity 操作直接用 MCP / CLI。从根目录执行，依赖 Python 3.11+；.NET SDK 和生成解决方案按 profile 准备。
 
 ```powershell
 python .agents/scripts/workflow.py check
 python .agents/scripts/workflow.py verify --profile docs
 python .agents/scripts/workflow.py verify --profile code
 python .agents/scripts/workflow.py verify --profile pre-merge
+python .agents/scripts/workflow.py verify --profile gate
 python .agents/scripts/workflow.py luban test
 ```
 
@@ -136,6 +137,7 @@ python .agents/scripts/workflow.py luban test
 | `check` | 项目工作流结构和引用检查。 |
 | `docs` / `code` | docs 检查项目技能并运行 Python 回归；code 再构建生成的完整解决方案。docs 不会全量核对 Books 的链接或图片。 |
 | `pre-merge` / `luban test` | pre-merge 叠加红线扫描（共享玩法四条，加测试反射读私有成员、规则配置硬编码兜底两条）、Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
+| `gate` | 合并门槛：pre-merge 全部阶段，加 `Server.sln` 构建、Unity 编译、全部 EditMode 和联机 PlayMode 全量，见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。 |
 
 ### 双端验证按问题选择
 

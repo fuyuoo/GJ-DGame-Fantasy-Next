@@ -203,6 +203,8 @@ def render_report(path, data=None):
     status = aggregate(data["steps"]) if data.get("finishedAt") else "blocked"
     lines = [f"# Workflow {data['runId']}", "", f"- Status: {status}",
              f"- Project: `{data['project']}`", f"- Command: `{data['command']}`", ""]
+    if data.get("result"):
+        lines[-1:-1] = [f"- Result: `{json.dumps(data['result'], ensure_ascii=False)}`"]
     if data.get("next"):
         lines[-1:-1] = [f"- Next: {data['next']}"]
     for step in data["steps"]:

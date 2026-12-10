@@ -68,14 +68,14 @@ disable-model-invocation: true
 ## 5. 开 PR
 
 1. 同步 `main`：`git fetch origin` 后把 `origin/main` 合进工作分支。有冲突时按双方意图解决，目录表两边都保留。
-2. 在同步后的 HEAD 上跑完 matt-workflow 的「合并门槛」。失败按日志修复；修不了就停下报告，不推送。
+2. 在同步后的 HEAD 上运行合并门槛 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（步骤与判定见 matt-workflow「合并门槛」）。failed 按报告修复；blocked 或修不了就停下报告，不推送。
 3. `git push -u origin <工作分支>`。
 4. 按 `.agents/skills/mattpocock/pr/SKILL.md` 写 PR 正文，补充：收尾时首行写 `Closes #<spec号>`，附 tickets 清单、设计对齐提交、合并门槛结果，以及复盘改进、架构优化（含等价性报告）、巡检的修复与只报告项、分诊修复及其 `Closes` 行。
 5. `gh pr create -R fuyuoo/GJ-DGame-Fantasy-Next --base main`，把链接告诉用户。
 
 ## 6. 合并
 
-1. 仓库暂无 CI，以第 5 步的合并门槛结果为准；PR 推送后又有新提交时重跑门槛。
+1. 仓库暂无 CI，以第 5 步门槛报告的 passed 为准；PR 推送后又有新提交时重跑同一条命令（只改了 `*.md` 时它自动引用上次通过的结果）。
 2. 门槛满足：`gh pr merge <号> -R fuyuoo/GJ-DGame-Fantasy-Next --merge --delete-branch`，保留各票提交并删除工作分支；然后切回 `main` 并拉取，确认 PR 状态为 MERGED、合并提交是本地 `main` 的祖先，且 spec issue 已关闭。
 3. 同一失败修两轮仍不过时停下，向用户报告，不合并。
 

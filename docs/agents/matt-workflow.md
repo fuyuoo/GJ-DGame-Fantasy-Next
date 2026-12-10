@@ -6,7 +6,7 @@
 
 三个入口是**编排者**：串起流程模块，向用户提问、汇报和取得决定。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。与子代理的沟通用**指针**（spec 号、ticket 号、分支名、前序提交、模块技能路径），不复述指针已能取到的内容。子代理只返回简短摘要，长报告写进 issue 评论或 `.agents/runs/` 下的报告并返回路径。主代理复核时读 `git show --stat`、证据评论和报告路径，不整段读 diff。
 
-后台运行的代理（被异步派出的入口编排、经 SendMessage 续跑的子代理）里，Bash 前台命令超过约 3 分钟会被转到后台；前台派出的实现子代理不受此限。子代理结束回复时，它启动的后台命令会被终止、也收不到完成通知，所以后台运行的代理跑超过 3 分钟的命令时统一这样等：输出重定向到 `.agents/runs/<run-id>/<名>.log` 并在末尾追加 `echo exit=$?`，用 `run_in_background` 启动；再用 `timeout 170 bash -c 'until grep -q ^exit= <log>; do sleep 5; done'` 阻塞等待，没等到就再发一次，直到出现 `exit=`。除此之外不自建 `sleep` / `ping` 轮询。全量 `Run-UnityOnline.ps1` 实测约 4 分钟（#135：35 条，墙钟约 250 秒，其中 Unity 测试 228 秒），属于这类。
+后台运行的代理（被异步派出的入口编排、经 SendMessage 续跑的子代理）里，Bash 前台命令超过约 3 分钟会被转到后台；前台派出的实现子代理不受此限。子代理结束回复时，它启动的后台命令会被终止、也收不到完成通知，所以后台运行的代理跑超过 3 分钟的命令时统一这样等：输出重定向到 `.agents/runs/<run-id>/<名>.log` 并在末尾追加 `echo exit=$?`，用 `run_in_background` 启动；再用 `timeout 170 bash -c 'until grep -q ^exit= <log>; do sleep 5; done'` 阻塞等待，没等到就再发一次，直到出现 `exit=`。除此之外不自建 `sleep` / `ping` 轮询。全量 `Run-UnityOnline.ps1` 实测约 4 分钟（#135：35 条，墙钟约 250 秒，其中 Unity 测试 228 秒）和合并门槛 `verify --profile gate` 属于这类。
 
 写代码的子代理一次只派一个，等它提交并经主代理复核后再派下一个；只读子代理可以并行。只有写入配置源目录（`GameConfig/`）或生成产物目录的子代理才与导表冲突：Luban 审批指纹只覆盖导表输入与生产输出，取图、文档、运行报告等其他路径的写入不影响 approve / apply。
 
@@ -55,7 +55,7 @@
 5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。`Run-Isolated.ps1` 和 `Run-UnityOnline.ps1` 用 `pwsh.exe` 运行，命令行见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；`Run-Isolated.ps1` 和带 `-TestFilter` 的 `Run-UnityOnline.ps1` 前台运行，命令超时设到上限（Claude Code 为 600000 毫秒）；全量 `Run-UnityOnline.ps1` 实测约 4 分钟，同样前台运行，超时设到上限：前台派出的子代理不会被转到后台（#135 前台 246 秒正常返回）；只有自己处在后台运行时（例如被 SendMessage 续跑），才按「编排约定」的固定等待写法处理。
    - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含红线扫描、Headless 固定用例与 JSON 回放比较、MergeAuthority 编译、客户端逻辑测试 `GameClientTests`）。
    - 服务端：`dotnet build GameServer/Server/Server.sln --nologo` 零错误；涉及合并权威时加跑 `GameServer/Tests/MergeAuthority`。
-   - 客户端：棋盘页界面逻辑、表现队列或确认账本的改动先跑 `dotnet run --project GameClientTests [-- --filter <用例名>]`（不开 Unity）；Unity 编译成功后跑测试；界面或表现改动加真实 Play 截图。票内迭代和每票收尾都只跑受影响的用例（PlayMode 用 `Run-UnityOnline.ps1 -TestFilter`，EditMode 用 `test run --filter`）；受影响用例同时落在离线和联机两个测试类时（改 `GameLogic/UI/MergeBoard/` 下的代码或棋盘页 Prefab 即属此类：`OnlineMergeBoardTests` 也打开同一窗口），直接跑一次不带过滤的 `Run-UnityOnline.ps1`（实测约 4 分钟；#135 每票全量两次抓到过滤测不到的回归）；全量 EditMode 加不带过滤的 `Run-UnityOnline.ps1`（已含全部离线 PlayMode 用例）只在整局验收票和 repo-maintain 的合并门槛各跑一次。全量失败后先用 `-TestFilter` 只重跑失败的用例，修到都通过再跑一次全量。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）；取图用 PlayMode 的 `CaptureSettled` / `CaptureSequence`，收集、并排、放大、拼图和像素差用 `.agents/scripts/compare_shots.py`，不临时写脚本（用法见 dgame-dev [asset-import.md](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤) 导入步骤 5）。
+   - 客户端：棋盘页界面逻辑、表现队列或确认账本的改动先跑 `dotnet run --project GameClientTests [-- --filter <用例名>]`（不开 Unity）；Unity 编译成功后跑测试；界面或表现改动加真实 Play 截图。票内迭代和每票收尾都只跑受影响的用例（PlayMode 用 `Run-UnityOnline.ps1 -TestFilter`，EditMode 用 `test run --filter`）；受影响用例同时落在离线和联机两个测试类时（改 `GameLogic/UI/MergeBoard/` 下的代码或棋盘页 Prefab 即属此类：`OnlineMergeBoardTests` 也打开同一窗口），直接跑一次不带过滤的 `Run-UnityOnline.ps1`（实测约 4 分钟；#135 每票全量两次抓到过滤测不到的回归）；全量 EditMode 加不带过滤的 `Run-UnityOnline.ps1`（已含全部离线 PlayMode 用例）由「合并门槛」一条命令跑，只在整局验收票和 repo-maintain 各跑一次。全量失败后先用 `-TestFilter` 只重跑失败的用例，修到都通过再跑一次全量。作为证据的截图放到 `.agents/runs/<run-id>/`，在 ticket 写明关键图的路径（`gh` 不能上传图片）；取图用 PlayMode 的 `CaptureSettled` / `CaptureSequence`，收集、并排、放大、拼图和像素差用 `.agents/scripts/compare_shots.py`，不临时写脚本（用法见 dgame-dev [asset-import.md](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤) 导入步骤 5）。
 6. **改文件**：源码和文档（包括本票刚 Write 出来的文件）先用 Read 读，再用 Write / Edit 改。一处改动牵动多处时：相同的旧文本用 Edit 的 `replace_all` 一次改完；各处改法不同就在一条消息里并行发多个 Edit；本票新建、全文还在上下文里的文件，改动散布全文时整份重新 Write。仓库文件的写入（包括在末尾追加一节）都用 Write / Edit：追加时以文件最后一段原文作 `old_string`，在 `new_string` 里原样保留它再接新内容。Bash 只往 `.agents/runs/` 下写临时文件，任何写法都一样（重定向 `>` `>>`、`tee`、Python、heredoc、`sed -i`）。仓库文本统一 LF（`.gitattributes`），不需要处理 CRLF。改 issue 正文：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。临时文件写 `.agents/runs/<run-id>/` 并用仓库相对路径，Windows Python 打不开 Git Bash 的 `/tmp`。仓库自有脚本用 `python -X utf8` 运行，不加 `-I`（`-I` 会让 `PYTHONIOENCODING` 失效，中文输出乱码）。
 7. **提交**：只暂存本票文件，提交信息用中文，末尾带当前会话要求的署名。
 8. **收尾**：在 ticket 下用中文贴证据（命令、结果、偏差、blocked 原因）；勾选 ticket 正文里已有证据的验收复选框，每个勾选项对应证据评论里的一项；验收里列出的测试场景逐条给出对应的测试名，勾不上的项不勾，在评论写明原因。spec 前提与参考文档或源码冲突时先跑最小实测，被推翻就停下回报主代理，不记进「另行处理」后照旧实现。本分支刚引入或改到的模块里的小问题（几行到一张票内）在本票直接修，不算「另行处理」；本票改动相对旧实现或 spec 的退化（如出错路径不再兜底）修好再提交，修不了就停下回报，不写成“已知缺口”交出去，最终回报里的偏差与证据评论一致；其余值得处理的问题写进证据评论的「另行处理」小节。issue 由主代理关闭。
@@ -63,14 +63,24 @@
 ## 整局验收票
 
 - 排在双轴评审及其修复之后。验收项只有两类：合并门槛通过、spec 验收逐条有证据；替换旧说法归 feature-build 的设计对齐。
-- 关闭前在集成分支 HEAD 上跑完「合并门槛」全部检查；同一 HEAD 上已跑过、且之后没有改动的报告直接引用。
+- 关闭前在集成分支 HEAD 上运行「合并门槛」命令；同一 HEAD 上已通过、且之后没有改动的报告直接引用，之后只改了 `*.md` 时门槛自动引用。
 - 按 spec 验收逐条列证据（测试名、截图、运行报告），结论只用“已验证 / blocked / 未验证”，写回 spec issue。
 - “试玩”类验收没有人玩过就记“未验证”；自动运行和理论推断不能替代。未授权的构建记未验证。
 
 ## 合并门槛
 
-仓库暂无 CI，[repo-maintain](../../.agents/skills/repo-maintain/SKILL.md) 合并前在同步 `main` 后的 HEAD 上本地执行，全部通过才合并：
+仓库暂无 CI，[repo-maintain](../../.agents/skills/repo-maintain/SKILL.md) 合并前在同步 `main` 后的 HEAD 上本地执行一条命令，结果 passed（退出码 0）才合并：
 
-1. `python .agents/scripts/workflow.py verify --profile pre-merge` 结果为 passed。
-2. `dotnet build GameServer/Server/Server.sln --nologo` 零错误。
-3. Unity 重新编译成功，全部 EditMode 与 PlayMode 测试零失败、零跳过；测试程序集取 `test list` 的实际结果，不按名字挑选。联机用例缺夹具会被跳过，按[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)用 `Run-UnityOnline.ps1` 运行，需要本机 MongoDB。Editor 无法连接时停下报告 blocked，不合并。
+```powershell
+python -X utf8 .agents/scripts/workflow.py verify --profile gate
+```
+
+步骤写进同一份 Workflow 报告，依次为：
+
+1. pre-merge 全部阶段（`workflow-structure` 至 `client-logic-tests`）。
+2. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
+3. `unity-compile`：经项目 CLI 重新编译本工程，`errors` 非空为 failed；Editor 未连接、不是本工程、已有测试在跑或超过 300 秒期限为 blocked。编译 failed 或 blocked 时后两步记 blocked、不执行。
+4. `unity-editmode`：全部 EditMode，不加筛选；失败、跳过、零用例或执行数与 `test list` 不符为 failed。
+5. `unity-playmode-online`：不带过滤的 `Run-UnityOnline.ps1`（联机用例缺夹具会被跳过，所以只走这个入口；需要本机 MongoDB，`mongod.exe` 查找顺序见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md)）。`test list` 出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；脚本退出码 2 为 blocked，1 为 failed，失败用例逐行 `FAIL <全名>: <首行消息>` 写进该步。
+
+除编译外，一步失败不阻止后续步骤，一次拿到完整清单。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。首行打印报告目录，每步开始与结束都更新 `report.json`。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 2–5 步记 passed 并写明“引用 <run-id>（<提交>）”，pre-merge 照跑。blocked 时停下报告原因，不合并。

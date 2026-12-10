@@ -349,7 +349,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         text = output.getvalue()
         if code:
             raise AssertionError(text)
-        return Path(text.splitlines()[0].split(": ", 1)[1]).parent / "preview.json"
+        return Path(text.splitlines()[0].split("：", 1)[1]) / "preview.json"
 
     def setUp(self):
         super().setUp()
@@ -452,7 +452,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
                                   "--plan", str(plan), "--approval", str(plan)])
         text = output.getvalue()
         self.assertEqual(code, 0, text)
-        self.assertTrue(text.startswith("passed:"), text)
+        self.assertTrue(text.splitlines()[1].startswith("passed:"), text)
         self.assertIn("luban-export: passed", text)
         self.assertNotIn("build", text)
         self.assertIn("verify --profile code", text)
