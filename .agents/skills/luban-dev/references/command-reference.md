@@ -140,7 +140,7 @@ Go 代码目标必须额外提供模块名，例如 `-x lubanGoModule=example.co
 ### DGame 客户端脚本等价命令（单端示例）
 
 ```bash
-# 不要手拼 dotnet 命令：生产导表走 Workflow；直接运行脚本时两端用 gen_bin_all_lazyload.*，单端用 gen_bin_{client,server}_lazyload.*
+# 不要手拼 dotnet 命令：生产导表走 Workflow；直接运行脚本时用 gen_bin.* <client|server|all> <standard|lazyload>，或薄入口 gen_bin_{client,server,all}_lazyload.*
 dotnet Luban.dll \
   -t client \
   -c cs-bin \

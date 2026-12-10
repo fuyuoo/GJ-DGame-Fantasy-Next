@@ -30,7 +30,7 @@ Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`。MCP
 
 - 数据源：`GameConfig/Datas/`；表、Bean、Enum 注册位于 `GameConfig/Datas/Defines/`。具体文件以 `GameConfig/luban.conf` 为准。
 - XML 类型定义：`GameConfig/Defines/`；生成模板：`GameConfig/CustomTemplate/`。
-- 默认导表：客户端与服务端一起导出（先客户端后服务端），各端 `cs-bin` + `bin/json`，使用 `GenerateTool_Binary/gen_bin_{client,server}_lazyload.*`；Workflow 的 `--target client|server` 只导一端。
+- 默认导表：客户端与服务端一起导出（先客户端后服务端），各端 `cs-bin` + `bin/json`，脚本为 `GenerateTool_Binary/gen_bin.{bat,sh} <client|server|all> <standard|lazyload>`；Workflow 的 `--target client|server` 只导一端。
 - 客户端输出：代码 `GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/`，Binary `GameUnity/Assets/BundleAssets/Configs/Binary/`，JSON `GameUnity/Configs/Json/`。服务端输出：代码 `GameServer/Server/Entity/Generate/Config/`，Binary `GameServer/Configs/Binary/`，JSON `GameServer/Configs/Json/`。输出路径以 `path_define.*` 为准。
 - 桥接文件来源于模板，改动应落在模板：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 来自 `CustomTemplate/Client/Bin/`，服务端 `ConfigSystem.cs` 来自 `CustomTemplate/Server/Bin/`。生成代码不手改。
 - 命名空间为 `GameProto`，总表为 `Tables`。业务访问通过 `GameLogic/ConfigMgr/XxxConfigMgr` 封装；运行时沿用 ConfigSystem、LazyLoad 和 DGame 资源加载规则。
@@ -61,7 +61,7 @@ python .agents/scripts/workflow.py luban preview --mode lazyload
 
 `--target` 取 `all`（默认）、`client` 或 `server`。`validate`、`test` 只写隔离目录；生产写入按仓库授权执行 `approve` / `apply`，apply 通过后按输出的下一步提示用 unity-cli 刷新并编译 Editor。隔离、审批指纹、逐端失败与退出码见 [Workflow 导表](references/dgame-integration.md#workflow-导表)。
 
-生产导表的规定入口是 Workflow。已明确授权直接运行脚本导表时，Windows 非交互调用必须设置 `AUTO_CONTINUE`；两端用 `gen_bin_all_lazyload.bat`，单端用 `gen_bin_{client,server}_lazyload.bat`：
+生产导表的规定入口是 Workflow。已明确授权直接运行脚本导表时，Windows 非交互调用必须设置 `AUTO_CONTINUE`；两端用薄入口 `gen_bin_all_lazyload.bat`，单端用 `gen_bin_{client,server}_lazyload.bat`（都转调 `gen_bin.bat`）：
 
 ```powershell
 cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_all_lazyload.bat"

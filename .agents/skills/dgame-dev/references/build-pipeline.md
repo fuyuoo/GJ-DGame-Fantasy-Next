@@ -18,7 +18,7 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 
 > **强制前置**：不管打 AB 还是打整包，**打包前必须先执行配置表转表**，保证包体内的配置表二进制是最新的。转表产物落在 `GameUnity/Assets/BundleAssets/Configs/Binary/`，会被 YooAsset 收集进 AB；漏转表会导致包内配置表停留在旧版本。
 
-转表脚本在 `GameConfig/GenerateTool_Binary/`，客户端**优先使用懒加载转表** `gen_bin_client_lazyload.bat`（`.sh`）；导表规则见 `luban-dev`。`Tools/BuildTools/build_*` 脚本会在启动 Unity 前自动执行客户端 LazyLoad 转表；自定义流水线如果绕过这些脚本，仍需在调用 Unity 前显式转表。
+转表脚本在 `GameConfig/GenerateTool_Binary/`，客户端**优先使用懒加载转表** `gen_bin_client_lazyload.bat`（`.sh`），它是参数化脚本 `gen_bin` 的薄入口；导表规则见 `luban-dev`。`Tools/BuildTools/build_*` 脚本会在启动 Unity 前自动执行客户端 LazyLoad 转表；自定义流水线如果绕过这些脚本，仍需在调用 Unity 前显式转表。
 
 `GameUnity/Configs/Json/` 是提交到 Git、用于审查配置变化的可读产物。该目录位于 Unity 的 `Assets` 之外，不会被 YooAsset 或 Player 收集，无需在构建前删除；包体使用的仍是 `GameUnity/Assets/BundleAssets/Configs/Binary/`。
 
@@ -70,7 +70,7 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 
 ## 环境变量
 
-所有脚本 `source`/`call` 同目录 `path_define`，Jenkins 节点按机器改这里即可：
+所有脚本按自身目录的绝对路径 `source`/`call` 同目录 `path_define`（`.bat` 用 `%~dp0`），不依赖当前目录，设了 `NoDefaultCurrentDirectoryInExePath=1` 也能找到；缺失时立即非零退出，不转表、不启动 Unity。Jenkins 节点按机器改这里即可：
 
 | 变量 | 含义 | 示例 |
 |------|------|------|
@@ -79,7 +79,7 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 | `BUILD_LOGFILE` | 打包日志 | `./Log/build.log` |
 | `BUILD_DLL_LOGFILE` | DLL 编译日志 | `./Log/build_dll.log` |
 
-> `path_define_tmp.{bat,sh}` 是占位模板，实际值以 `path_define.bat` 为准；新节点从模板复制后填真实路径。
+> `path_define_tmp.{bat,sh}` 是占位模板，实际值以 `path_define.{bat,sh}`（不入库）为准；新节点从模板复制到同目录后填真实路径。
 
 ## 版本号
 

@@ -65,13 +65,12 @@ def approval_scope(target):
 
 
 def script(context, side, mode):
-    """Production export script of one side; blocked when the script, tool or templates are missing."""
+    """One side's production export: the parameterized script and its arguments (side, mode);
+    blocked when the script, tool or templates are missing."""
     if mode not in ("standard", "lazyload"):
         raise WorkflowError(f"Unsupported DGame Luban export mode: {mode}")
     config = context.repo / "GameConfig"
-    suffix = "_lazyload" if mode == "lazyload" else ""
-    extension = ".bat" if os.name == "nt" else ".sh"
-    path = config / "GenerateTool_Binary" / f"gen_bin_{side.name}{suffix}{extension}"
+    path = config / "GenerateTool_Binary" / ("gen_bin.bat" if os.name == "nt" else "gen_bin.sh")
     dll = config / "Tools" / "LubanTools" / "Luban" / "Luban.dll"
     if not path.is_file():
         blocked(f"DGame Luban export script is missing: {path}")
@@ -80,12 +79,13 @@ def script(context, side, mode):
     missing = [str(config / template) for _, template in side.bridges if not (config / template).is_file()]
     if missing:
         blocked("DGame Luban template files are missing: " + ", ".join(missing))
-    return path
+    return path, side.name, mode
 
 
-def run_script(run, path, description, mutating=False):
+def run_script(run, command, description, mutating=False):
     # 用绝对路径调用，不依赖 cmd 在当前目录查找可执行文件。
-    args = ["cmd.exe", "/d", "/c", path] if os.name == "nt" else ["bash", path]
+    path, *arguments = command
+    args = (["cmd.exe", "/d", "/c", path] if os.name == "nt" else ["bash", path]) + arguments
     env = {**os.environ, "AI_MODE": "1", "AUTO_CONTINUE": "1"}
     require_success(run.execute(args, cwd=path.parent, timeout=600, env=env, mutating=mutating), description)
 
@@ -141,31 +141,25 @@ def validate_manifest(actual, expected):
 
 
 def isolated_export(run, target="all", modes=("standard", "lazyload"), repeats=2):
-    """Each run exports every side of the target from one copy of GameConfig; repeated runs must agree."""
+    """Each run exports every side of the target from one copy of GameConfig with the production script text;
+    only path_define is swapped. Outputs, bridge files included, must land on the `Side` paths; repeated runs must agree."""
     results = []
     base = run.path / "luban-isolated"
     config = run.context.repo / "GameConfig"
     for mode in modes:
-        scripts = {side.name: script(run.context, side, mode) for side in sides(target)}
+        commands = {side.name: script(run.context, side, mode) for side in sides(target)}
         runs = []
         for index in range(1, repeats + 1):
             root = base / f"{mode}-run-{index}"
             shutil.copytree(config, root / "GameConfig", ignore=shutil.ignore_patterns(".git", "__pycache__", ".luban-cache"))
             manifests = {}
             for side in sides(target):
-                for path, template in side.bridges:
-                    (root / path).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(root / "GameConfig" / template, root / path)
-                isolated = root / "GameConfig" / scripts[side.name].relative_to(config)
+                path, *arguments = commands[side.name]
+                isolated = root / "GameConfig" / path.relative_to(config)
                 # 路径定义取已跟踪的相对路径模板，本机 path_define.* 写了绝对路径也不会写到隔离目录之外。
                 shutil.copy2(isolated.with_name("path_define_tmp" + isolated.suffix),
                              isolated.with_name("path_define" + isolated.suffix))
-                if os.name == "nt":
-                    # The repository scripts use xcopy for interactive local use. Replace it in the
-                    # isolated copy with file-only copy so missing file/directory prompts cannot pass.
-                    text = isolated.read_text(encoding="utf-8-sig")
-                    isolated.write_text(text.replace("xcopy /s /e /i /y", "copy /y"), encoding="utf-8")
-                run_script(run, isolated, f"Isolated DGame Luban {side.name} {mode} export {index}")
+                run_script(run, (isolated, *arguments), f"Isolated DGame Luban {side.name} {mode} export {index}")
                 manifests[side.name] = manifest(root, side, root / "GameConfig")
             runs.append(manifests)
         for manifests in runs[1:]:
@@ -181,7 +175,7 @@ def _validate(run, mode, target):
     registry = run.context.repo / "GameConfig" / "Datas" / "Defines" / "__tables__.xlsx"
     if not registry.is_file():
         blocked(f"Missing table registry: {registry}")
-    scripts = {side.name: str(script(run.context, side, mode)) for side in sides(target)}
+    scripts = {side.name: " ".join(str(part) for part in script(run.context, side, mode)) for side in sides(target)}
     generated = isolated_export(run, target, modes=(mode,), repeats=1)["modes"][0]
     report = {
         "mode": mode,
@@ -218,9 +212,9 @@ def preview(run, mode, target):
     )
 
 
-def export_side(run, side, path):
+def export_side(run, side, command):
     """Run one side's production export script; the seam apply's tests replace."""
-    run_script(run, path, f"DGame Luban {side.name} export", mutating=True)
+    run_script(run, command, f"DGame Luban {side.name} export", mutating=True)
 
 
 def apply(run, plan, approval_file, export=export_side):

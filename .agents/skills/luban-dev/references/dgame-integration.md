@@ -49,7 +49,7 @@ GameServer/Configs/Json/    # Json 输出
 本节是 Workflow 导表行为的唯一说明，其他文档链接到这里。命令为 `python .agents/scripts/workflow.py luban <validate|test|preview|apply>`，审批用 `workflow.py approve`。
 
 - **目标**：`validate`、`test`、`preview` 的 `--target` 取 `all`（默认，先客户端后服务端）、`client` 或 `server`；`apply` 的目标取自 plan。`preview --mode` 取 `lazyload`（默认）或 `standard`，两者不自动互相回退。
-- **隔离**：`validate`、`test` 和 preview 在 `.agents/runs/<run-id>/` 下的 `GameConfig/` 副本中导出，副本的 `path_define.*` 用已跟踪的 `path_define_tmp.*` 覆盖，产物不落在隔离目录之外。两端共用同一份副本，各自核对清单；`test` 每种模式导两次并比较。
+- **隔离**：`validate`、`test` 和 preview 在 `.agents/runs/<run-id>/` 下只复制 `GameConfig/`，副本的 `path_define.*` 用已跟踪的 `path_define_tmp.*` 覆盖，其余与生产相同：同一个 `gen_bin` 脚本、同一份文本，不预放桥接文件，产物不落在隔离目录之外。两端共用同一份副本，各自按 Workflow 的 `Side` 声明核对清单，脚本产物（含桥接文件）不在声明路径即失败并列出缺失路径；`test` 每种模式导两次并比较。
 - **审批指纹**：preview 记录隔离产物清单、按目标列出的写入目录和指纹。指纹是导表输入（`GameConfig/`）与本次目标生产输出（输出目录与桥接文件）的逐文件哈希，不含 `.meta`、缓存目录和 Excel 打开源表时生成的 `~$*` 锁文件，不含 `HEAD` 和仓库其他路径。approve、apply 时不一致即 blocked，列出前 10 条变化路径及新增、删除、修改，需重新 preview。
 - **审批**：`approve --plan --by --reason` 三项必填，`--reason` 写授权来源；一份 plan 的审批只能被 apply 消费一次，再次 apply 即 blocked。plan 格式变化后旧 plan 一律 blocked，重新 preview。
 - **apply**：按目标逐端运行生产脚本，产物与隔离清单逐文件比对。任一端失败即停止，消息写明失败端本身是否已写入、另一端是否已写入；不自动回滚或重试。通过即退出码 0，随后按输出的下一步提示刷新并编译 Unity Editor，再跑 `verify --profile code`。
@@ -63,15 +63,15 @@ GameServer/Configs/Json/    # Json 输出
 cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_all_lazyload.bat"
 ```
 
-脚本：`gen_bin_{client,server,all}[_lazyload].{bat,sh}`，`_lazyload` 使用对应 LazyLoad 模板；`GameConfig/` 根目录的三个 `*转表工具_Bin.bat` 转调 lazyload 版本。
+脚本：每平台一个参数化脚本 `gen_bin.{bat,sh} <client|server|all> <standard|lazyload>`，`lazyload` 使用对应 LazyLoad 模板，非法参数打印用法并非零退出。`gen_bin_{client,server,all}_lazyload.{bat,sh}` 是一行薄入口，供 Unity 菜单、`Tools/BuildTools/build_*` 和 `GameConfig/` 根目录三个 `*转表工具_Bin.bat` 调用；Workflow 直接调 `gen_bin`。
 
-全部脚本共同行为：
+脚本行为：
 
 1. 用脚本所在目录的绝对路径调用 `path_define.*`，不依赖当前目录，设了 `NoDefaultCurrentDirectoryInExePath=1` 也可运行。`path_define.*` 不入库，从已跟踪的 `path_define_tmp.*` 复制得到；缺失时立即非零退出，不调用 Luban。
-2. 复制桥接文件：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 到 `GameProto/`，服务端 `ConfigSystem.cs` 到 `GameServer/Server/Entity/Generate/`，来源为 `CustomTemplate/{Client,Server}/Bin/`。
+2. 复制桥接文件：先建目标目录再非交互复制单个文件，复制失败该端即失败。客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 到 `GameProto/`，服务端 `ConfigSystem.cs` 到 `GameServer/Server/Entity/Generate/`，来源为 `CustomTemplate/{Client,Server}/Bin/`。
 3. 调用 Luban：`-t client|server -c cs-bin -d bin -d json -x code.lineEnding=lf -x data.lineEnding=lf`，输出目录取自 `path_define.*`。生成代码与 JSON 都是 LF，手工运行与 Workflow 结果一致。
-4. 退出码为 Luban 的退出码；`gen_bin_all*` 依次导两端，任一端失败即非零退出。
-5. `.sh` 不暂停。`.bat` 设置 `AUTO_CONTINUE` 时不暂停；未设置时单端脚本结束时暂停，`gen_bin_all*.bat` 在两端结束后暂停一次。
+4. 单端退出码为该端结果；`all` 先客户端后服务端，两端都会执行，任一端失败即非零退出。
+5. `.sh` 不暂停。`.bat` 设置 `AUTO_CONTINUE` 时不暂停；未设置时只在结束时暂停一次。
 6. `Tools\split_sheets.py` 的前置拆表与后置清理已注释；需要 Sheet 级 `#xxx-xxx` 拆表时手动执行。
 
 ## 运行时加载
