@@ -15,14 +15,12 @@ namespace GameLogic
 		#region 脚本工具生成的代码
 
 		private UIBindComponent m_bindComponent;
-		private Image m_imgBg;
-		private Text m_textTips;
+		private Text m_textTipsContent;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
-			m_imgBg = m_bindComponent.GetComponent<Image>(0);
-			m_textTips = m_bindComponent.GetComponent<Text>(1);
+			m_textTipsContent = m_bindComponent.GetComponent<Text>(0);
 		}
 
 		#endregion

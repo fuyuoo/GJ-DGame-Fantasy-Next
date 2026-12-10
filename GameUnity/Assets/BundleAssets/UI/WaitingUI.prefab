@@ -92,8 +92,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_components:
-  - {fileID: 8039593192233371889}
-  - {fileID: 8039593192160474684}
   - {fileID: 8039593193631396820}
   - {fileID: 8105794008533610214}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
@@ -115,7 +113,7 @@ GameObject:
   - component: {fileID: 9164123325265467184}
   - component: {fileID: 8105794008533610214}
   m_Layer: 0
-  m_Name: m_textTips
+  m_Name: m_textWaitingTips
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -231,7 +229,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8039593192160474684}
   m_Layer: 5
-  m_Name: m_tfEffect
+  m_Name: Effect
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -267,7 +265,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8039593192233371889}
   m_Layer: 5
-  m_Name: m_rectContent
+  m_Name: Content
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

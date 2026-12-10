@@ -2,7 +2,7 @@ using DGame;
 
 namespace GameLogic
 {
-	public partial class TipsUI : UIWindow
+	public partial class TipsUI
 	{
 		#region Override
 
@@ -10,13 +10,13 @@ namespace GameLogic
 		protected override void OnRefresh()
 		{
 			string tips = UserData.ToString();
-			if (m_timer != null && m_textTips.text == tips)
+			if (m_timer != null && m_textTipsContent.text == tips)
 			{
 				return;
 			}
 
 			CancelGameTimer();
-			m_textTips.text = tips;
+			m_textTipsContent.text = tips;
 			m_timer = GameModule.GameTimerModule.CreateUnscaledOnceGameTimer(TIPS_DURATION, OnTipsDurationEnd);
 		}
 

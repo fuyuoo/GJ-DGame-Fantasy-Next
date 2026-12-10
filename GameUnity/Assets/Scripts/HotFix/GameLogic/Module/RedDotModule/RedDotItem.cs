@@ -3,7 +3,7 @@
 	/// <summary>
 	/// 红点UI控件
 	/// </summary>
-	public partial class RedDotItem : UIWidget
+	public partial class RedDotItem
 	{
 		#region 字段
 

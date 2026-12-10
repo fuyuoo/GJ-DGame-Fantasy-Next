@@ -14,7 +14,7 @@ GameObject:
   - component: {fileID: 8466404706407836346}
   - component: {fileID: 7383467563943224148}
   m_Layer: 0
-  m_Name: m_imgBg
+  m_Name: Bg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -146,7 +146,7 @@ GameObject:
   - component: {fileID: 5846581590738591940}
   - component: {fileID: 6805831647112239378}
   m_Layer: 0
-  m_Name: m_textTips
+  m_Name: m_textTipsContent
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -344,7 +344,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_components:
-  - {fileID: 4193502842914307697}
   - {fileID: 6805831647112239378}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
   className: TipsUI

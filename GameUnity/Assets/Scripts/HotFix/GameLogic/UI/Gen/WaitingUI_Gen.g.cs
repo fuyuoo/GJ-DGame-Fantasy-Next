@@ -15,18 +15,14 @@ namespace GameLogic
 		#region 脚本工具生成的代码
 
 		private UIBindComponent m_bindComponent;
-		private RectTransform m_rectContent;
-		private Transform m_tfEffect;
 		private Transform m_tfImage;
-		private Text m_textTips;
+		private Text m_textWaitingTips;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
-			m_rectContent = m_bindComponent.GetComponent<RectTransform>(0);
-			m_tfEffect = m_bindComponent.GetComponent<Transform>(1);
-			m_tfImage = m_bindComponent.GetComponent<Transform>(2);
-			m_textTips = m_bindComponent.GetComponent<Text>(3);
+			m_tfImage = m_bindComponent.GetComponent<Transform>(0);
+			m_textWaitingTips = m_bindComponent.GetComponent<Text>(1);
 		}
 
 		#endregion

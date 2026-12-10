@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace GameLogic
 {
-    public partial class WaitingUI : UIWindow
+    public partial class WaitingUI
     {
         #region Override
 
@@ -58,7 +58,7 @@ namespace GameLogic
         {
             if (!string.IsNullOrEmpty(tips))
             {
-                m_textTips.text = tips;
+                m_textWaitingTips.text = tips;
             }
             m_waitFuncID = waitFuncID;
             callback?.Invoke();

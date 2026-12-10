@@ -193,7 +193,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Children("BottomContent"), Is.EqualTo(new[] { "Operations", "ClientTitle", "ClientGM" }));
             Assert.That(panel.GetComponentsInChildren<Dropdown>(true), Is.Empty, "GM 面板没有下拉框");
             var buttons = Find(panel, "m_tfQuickList").transform.Cast<Transform>()
-                .Where(item => item.name.StartsWith("m_itemQuickGm") && item.gameObject.activeSelf)
+                .Where(item => item.name.StartsWith("QuickGm") && item.gameObject.activeSelf)
                 .Select(item => item.GetComponent<Button>()).ToArray();
             Assert.That(buttons, Is.Not.Empty, "GM 表有行，快捷区生成了按钮");
             var texts = buttons.Select(button => button.GetComponentInChildren<Text>()).ToArray();
@@ -1832,7 +1832,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>正在显示的提示文字；没有提示为空。</summary>
-    internal static string TipText() => Exists("m_textTips") ? Find("m_textTips").GetComponent<Text>().text : null;
+    internal static string TipText() => Exists("m_textTipsContent") ? Find("m_textTipsContent").GetComponent<Text>().text : null;
 
     internal static bool MaskActive(int cell) => CellNode(cell, "m_rectMask").activeSelf;
 

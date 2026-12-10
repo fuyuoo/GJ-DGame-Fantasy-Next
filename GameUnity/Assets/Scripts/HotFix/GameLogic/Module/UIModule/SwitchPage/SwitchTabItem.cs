@@ -6,7 +6,7 @@ namespace GameLogic
     /// <summary>
     /// 页签项，用于显示页签按钮的选中/未选中状态。
     /// </summary>
-    public partial class SwitchTabItem : UIEventItem<SwitchTabItem>
+    public partial class SwitchTabItem
     {
         #region Properties
 

@@ -16,7 +16,6 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private Button m_btnLastExecute;
-		private InputField m_inputOldGm;
 		private Button m_btnExecuteNoClose;
 		private Button m_btnClose;
 		private InputField m_inputGm;
@@ -26,23 +25,20 @@ namespace GameLogic
 		private Button m_btnExecute;
 		private Transform m_tfQuickList;
 		private GameObject m_itemQuickGm;
-		private Text m_textDisplay;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_btnLastExecute = m_bindComponent.GetComponent<Button>(0);
-			m_inputOldGm = m_bindComponent.GetComponent<InputField>(1);
-			m_btnExecuteNoClose = m_bindComponent.GetComponent<Button>(2);
-			m_btnClose = m_bindComponent.GetComponent<Button>(3);
-			m_inputGm = m_bindComponent.GetComponent<InputField>(4);
-			m_inputGmID = m_bindComponent.GetComponent<InputField>(5);
-			m_inputGmNum = m_bindComponent.GetComponent<InputField>(6);
-			m_inputGmExecute = m_bindComponent.GetComponent<InputField>(7);
-			m_btnExecute = m_bindComponent.GetComponent<Button>(8);
-			m_tfQuickList = m_bindComponent.GetComponent<Transform>(9);
-			m_itemQuickGm = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
-			m_textDisplay = m_bindComponent.GetComponent<Text>(11);
+			m_btnExecuteNoClose = m_bindComponent.GetComponent<Button>(1);
+			m_btnClose = m_bindComponent.GetComponent<Button>(2);
+			m_inputGm = m_bindComponent.GetComponent<InputField>(3);
+			m_inputGmID = m_bindComponent.GetComponent<InputField>(4);
+			m_inputGmNum = m_bindComponent.GetComponent<InputField>(5);
+			m_inputGmExecute = m_bindComponent.GetComponent<InputField>(6);
+			m_btnExecute = m_bindComponent.GetComponent<Button>(7);
+			m_tfQuickList = m_bindComponent.GetComponent<Transform>(8);
+			m_itemQuickGm = m_bindComponent.GetComponent<RectTransform>(9).gameObject;
 			m_btnLastExecute.onClick.AddListener(OnClickLastExecuteBtn);
 			m_btnExecuteNoClose.onClick.AddListener(OnClickExecuteNoCloseBtn);
 			m_btnClose.onClick.AddListener(OnClickCloseBtn);

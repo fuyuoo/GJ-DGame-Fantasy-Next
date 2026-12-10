@@ -3,7 +3,7 @@ using Cysharp.Threading.Tasks;
 
 namespace GameLogic
 {
-	public partial class LogUI : UIWindow
+	public partial class LogUI
 	{
 		#region Override
 

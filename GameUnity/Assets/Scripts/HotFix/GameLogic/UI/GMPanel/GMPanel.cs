@@ -4,7 +4,7 @@ using GameProto;
 
 namespace GameLogic
 {
-	public partial class GMPanel : UIWindow
+	public partial class GMPanel
 	{
 		#region Overrider
 
@@ -29,9 +29,12 @@ namespace GameLogic
 		/// <summary>GM 表每一行一个快捷按钮，都由客户端 GM 执行。</summary>
 		private void CreateQuickGmButtons()
 		{
-			foreach (var cfg in m_gmConfigs)
+			for (int i = 0; i < m_gmConfigs.Count; i++)
 			{
-				CreateWidgetByPrefab<QuickGmItem>(m_itemQuickGm, m_tfQuickList).Init(cfg.GmDesc, () => ExecuteCfgGM(cfg));
+				var cfg = m_gmConfigs[i];
+				var item = CreateWidgetByPrefab<QuickGmItem>(m_itemQuickGm, m_tfQuickList);
+				item.gameObject.name = $"QuickGm{i}";
+				item.Init(cfg.GmDesc, () => ExecuteCfgGM(cfg));
 			}
 		}
 
@@ -114,15 +117,6 @@ namespace GameLogic
 			}
 
 			return null;
-		}
-
-		private void ShowText(string text)
-		{
-			var allTex = m_textDisplay.text;
-			allTex += "\r\n";
-			allTex += text;
-
-			m_textDisplay.text = allTex;
 		}
 
 		private void ClearGmPanel()

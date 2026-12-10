@@ -23,7 +23,7 @@ namespace GameLogic
     /// 全屏压暗底挡住下面的界面；入场和关闭动效用 DOTween。只负责展示，奖励在打开前已经结算。
     /// 节点引用来自生成的 <c>MergeRewardPopupUI_Gen.g.cs</c>，奖励项见 <see cref="MergePopupReward"/>。
     /// </summary>
-    public sealed partial class MergeRewardPopupUI
+    public partial class MergeRewardPopupUI
     {
         private const float GIFT_IN_SECONDS = 0.3f;
         private const float GIFT_HOLD_SECONDS = 0.25f;

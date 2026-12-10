@@ -12,7 +12,7 @@ namespace GameLogic
     /// <see cref="MergeBoardViewLogic"/> 提交；存取和扩容不延迟，直接显示最新逻辑状态。
     /// 节点引用来自生成的 <c>MergeBackpackUI_Gen.g.cs</c>，背包格见 <see cref="MergeBagSlot"/>。
     /// </summary>
-    public sealed partial class MergeBackpackUI
+    public partial class MergeBackpackUI
     {
         private readonly List<MergeBagSlot> m_slots = new();
         private MergeBoardViewLogic m_viewLogic;
