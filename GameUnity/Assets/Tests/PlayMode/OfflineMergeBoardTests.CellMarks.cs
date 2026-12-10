@@ -17,7 +17,7 @@ public sealed partial class OfflineMergeBoardTests
 {
     /// <summary>
     /// GM 离线棋盘：链顶棋子格显示满级标、次顶级不显示；手动发射器显示星星和体力闪电，自动发射器只有星星，充能中都不显示；
-    /// 点击发射器的产物落地后该格光环在播、播完收起；GM 生成的棋子不播光环；光环播到一半关闭棋盘页，重开后没有光环。
+    /// 点击发射器的产物落地后该格光环在播、播完收起；GM 生成的棋子和合成掉落不播光环；光环播到一半关闭棋盘页，重开后没有光环。
     /// </summary>
     [UnityTest]
     public IEnumerator CellMarksAndEmitterEffectsFollowTheBoard() =>
@@ -30,10 +30,13 @@ public sealed partial class OfflineMergeBoardTests
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         IMergeBoardSession session = null;
         var emits = new List<MergeCommitted>();
+        var merges = new List<MergeCommitted>();
         void OnCommitted(IMergeBoardSession source, MergeCommitted commit)
         {
             if (source == session && commit.Command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit)
                 emits.Add(commit);
+            if (source == session && commit.Command.Kind == MergeCommandType.Drag)
+                merges.Add(commit);
         }
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
@@ -124,6 +127,19 @@ public sealed partial class OfflineMergeBoardTests
                 yield return Capture($"auto-emitter-stars-{shot}");
                 yield return new WaitForSeconds(0.3f);
             }
+
+            // 合成掉落：再放一个次顶级拖到次顶级上，合成出的链顶掉落一件资源链顶，落地时不播光环。
+            yield return WaitForIdle();
+            int spare = Enumerable.Range(0, session.State.Cells.Count).First(cell =>
+                session.State.Cells[cell] == 0 && session.State.States[cell] == CellState.Empty);
+            Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(spare, config.BelowTop, 0), out var putSpare) &&
+                putSpare == MergeRejection.None, Is.True, "GM 放第二个次顶级");
+            yield return WaitForPresentation(session);
+            yield return Drag(spare, belowTop);
+            Assert.That(merges, Has.Count.EqualTo(1), "两个次顶级合成");
+            int dropped = merges[0].Events.Single(item => item.Kind == MergeEventKind.PieceSpawned).Target;
+            yield return WaitFor(() => IconName(dropped) == IconName(resourceTop), "合成掉落落地");
+            Assert.That(LandingRingActive(dropped), Is.False, "合成掉落落地不播光环");
             yield return Click(Find("CloseMergeBoard"));
         }
         finally
@@ -137,7 +153,8 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 正式规则上把棋盘中部 5×5 摆成空格，按棋子种类取一个产品链顶、它的次顶级和一个资源链顶；
-    /// 第一个手动发射器改成 1 层 2 次、充能 600 秒，好在两次点击后进入充能。棋子 ID 都取自正式棋子表。
+    /// 第一个手动发射器改成 1 层 2 次、充能 600 秒，好在两次点击后进入充能；合成出产品链顶时必掉一件资源链顶（不带气泡）。
+    /// 棋子 ID 都取自正式棋子表。
     /// </summary>
     private static (MergeRules Rules, int Center, int Emitter, int ProductTop, int BelowTop, int ResourceTop) CellMarkRules(
         MergeRules production)
@@ -150,10 +167,12 @@ public sealed partial class OfflineMergeBoardTests
         var emitter = pieces.First(piece => piece.Emitter?.Mode == EmitMode.Manual);
         var (rules, center) = AutoEmitterRules(production);
         var tables = ControlledTables(rules, "cell-marks-test");
-        tables.Pieces = pieces.Select(piece => piece.Id != emitter.Id ? piece : WithRules(piece, piece.AfterMergeDrops,
-            new MergeEmitterRule(mode: piece.Emitter.Mode, dropBag: piece.Emitter.DropBag, usesPerLayer: 2, layers: 1,
-                chargeSeconds: 600, skipChargeFactor: piece.Emitter.SkipChargeFactor,
-                depletedPieceId: piece.Emitter.DepletedPieceId))).ToArray();
+        tables.Pieces = pieces.Select(piece =>
+            piece.Id == emitter.Id ? WithRules(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
+                dropBag: piece.Emitter.DropBag, usesPerLayer: 2, layers: 1, chargeSeconds: 600,
+                skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
+            piece.Id == productTop.Id ? WithRules(piece, new[] { new PieceDrop(resourceTop.Id, 1, 0) }, piece.Emitter) :
+            piece).ToArray();
         return (MergeRules.FromTables(tables), center, emitter.Id, productTop.Id, belowTop.Id, resourceTop.Id);
     }
 
