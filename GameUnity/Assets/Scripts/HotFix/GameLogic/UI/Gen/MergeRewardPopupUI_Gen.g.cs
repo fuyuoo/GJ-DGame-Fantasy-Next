@@ -16,29 +16,21 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectDesign;
-		private Image m_imgMask;
-		private CanvasGroup m_canvasGroupContent;
-		private RectTransform m_rectBanner;
+		private GameObject m_goPopupDirector;
 		private Text m_textCalendarDay;
 		private Button m_btnClaimReward;
 		private Text m_textPopupDay;
 		private GameObject m_itemPopupReward;
-		private Image m_imgGiftClosed;
-		private Image m_imgGiftOpen;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
-			m_imgMask = m_bindComponent.GetComponent<Image>(1);
-			m_canvasGroupContent = m_bindComponent.GetComponent<CanvasGroup>(2);
-			m_rectBanner = m_bindComponent.GetComponent<RectTransform>(3);
-			m_textCalendarDay = m_bindComponent.GetComponent<Text>(4);
-			m_btnClaimReward = m_bindComponent.GetComponent<Button>(5);
-			m_textPopupDay = m_bindComponent.GetComponent<Text>(6);
-			m_itemPopupReward = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
-			m_imgGiftClosed = m_bindComponent.GetComponent<Image>(8);
-			m_imgGiftOpen = m_bindComponent.GetComponent<Image>(9);
+			m_goPopupDirector = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
+			m_textCalendarDay = m_bindComponent.GetComponent<Text>(2);
+			m_btnClaimReward = m_bindComponent.GetComponent<Button>(3);
+			m_textPopupDay = m_bindComponent.GetComponent<Text>(4);
+			m_itemPopupReward = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
 			m_btnClaimReward.onClick.AddListener(OnClickClaimRewardBtn);
 		}
 

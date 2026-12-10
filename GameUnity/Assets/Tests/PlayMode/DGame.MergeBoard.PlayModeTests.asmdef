@@ -1,6 +1,6 @@
 {
     "name": "DGame.MergeBoard.PlayModeTests",
-    "references": ["GameLogic", "GameProto", "Fantasy-Next.Unity", "DGame.SharedGameplay", "UnityEngine.UI", "Unity.InputSystem", "Unity.TextMeshPro"],
+    "references": ["GameLogic", "GameProto", "Fantasy-Next.Unity", "DGame.SharedGameplay", "UnityEngine.UI", "Unity.InputSystem", "Unity.TextMeshPro", "Unity.Timeline"],
     "optionalUnityReferences": ["TestAssemblies"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll", "DOTween.dll"]

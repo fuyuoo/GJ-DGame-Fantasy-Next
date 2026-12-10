@@ -32,10 +32,13 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
   | 遮罩 `_ChannelMask_Texture` 的 R 通道（`[mask]` 固定取 R；没挂 `_MainTexCustom` 时 `_AlphaFrom_A_or_R` 不起作用） | `CGJOY/Effect/blend_mask`（`Effect_blend_mask.shader`） | 遮罩挂 `_MaskTex`，主贴图挂 `_MainTex`（没有留空即白）；HDR 的 `_MainColor` 拆成 `_Color` = `_MainColor` ÷ 最大分量、`_ColorLight` = 最大分量（上限 8），`_Alpha` 填 `_Color.a` |
   | 主贴图 A 通道 | `EffectPreview/Particles/AlphaBlend` | 主贴图挂 `_MainTex` |
   | 本来就是叠加 | `EffectPreview/Particles/Additive` | 同来源 |
+  | `[maintex]` 材质覆盖成叠加（`_Blend` 2、`_SrcBlend` 5、`_DstBlend` 1；Shader Graph 开了 Allow Material Override） | `EffectPreview/Particles/Additive` | `_MainTexCustom` 挂 `_MainTex`，`_MainColor` 填 `_Color`（`_Alpha` 乘进 alpha）；来源与它同样乘顶点色（奖励弹窗烟花 10 个材质） |
 
   `blend_mask` 把 RGB 也乘了 `mask.r` 再按 `SrcAlpha` 混合，半透明边缘比来源暗：`_ColorLight` ≥ 4 的亮光被饱和掩盖（资源满级光效接近来源）；`_MainColor` 为 1 的白色柔光会画成比底色暗的灰圈（落地光环 `fx_touch_003` 实测），这类改用 `Additive`（略亮）。遮罩在 R 通道、alpha 全不透明的贴图不能用 `AlphaBlend`（会画出不透明黑方块）。来源用内置粒子着色器的材质直接可用。
 - 来源引用的材质在来源工程里本来就不存在（`.meta` 查不到 GUID）时迁入后置空；置空的渲染器只要仍会发射粒子、在内置管线下画出错误色，就关闭它（以来源运行截图为准）。发射关闭的粒子系统置空即可。
 - 变体与嵌套实例的覆盖项（`looping`、渲染器 `m_Enabled`、`m_IsActive` 等）读来源 YAML 的 `m_Modifications` 逐条照迁，不只看基础 Prefab。
+- 来源 Prefab 带自定义脚本（`GameImage`、`GameText`、`BaseUI` 等）时，迁入副本里它们是缺失脚本，直接改 Prefab 资源对象后 `SaveAssets` / `SavePrefabAsset` 都不会落盘。改在 `PrefabUtility.LoadPrefabContents` 里做：粒子材质按来源子节点序号路径重挂（同名兄弟节点不歧义），`RemoveMonoBehavioursWithMissingScript` 后按来源字段加 `Image`，文字从本工程原界面 `ComponentUtility.CopyComponent` 过来，再 `SaveAsPrefabAsset` 到目标路径（覆盖保存 GUID 不变）。迁入副本放临时目录，用完删除。
+- Timeline 迁入：`.playable` 与 Legacy `.anim` 直接复制；Director 的 `m_PlayableAsset` 与 `m_SceneBindings` 键（轨道在 Timeline 文件内的 fileID 不变）在上一步里用 `SerializedObject` 按来源顺序重填，Control 轨道的 `m_ExposedReferences` 是 Prefab 内引用，原样保留。曲线绑定用 `AnimationUtility` 改：`GetCurveBindings` 里来源自定义脚本的类型是 `MonoBehaviour`，按属性名换成等价组件（`m_Color.a` → `Image`，`m_fontColor.a` → `Text.m_Color.a`），代码要绑定的节点改名时同步改路径；`SetEditorCurve(旧, null)` 再 `SetEditorCurve(新, 曲线)`。读回时对来源与本工程用同一脚本各解析一次（Director 绑定 → Animator 所在节点 → 曲线路径与组件），比较空轨道绑定与未解析曲线。
 - 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
 - 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `particleCount > 0`，启用当帧为 0，等一帧再断言。显隐切整个特效实例。
 
