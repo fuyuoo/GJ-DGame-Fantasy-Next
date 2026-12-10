@@ -41,7 +41,7 @@ internal static class ConfigurationCases
                 Assemble(tables =>
                 {
                     tables.Boards = [new MergeBoardRow(1, 2, 2, "", "", 7)];
-                    tables.Settings = Settings(staminaMax: 0, bubbleExpirePieceId: 0);
+                    tables.Settings = Settings(staminaMax: 0, bubbleExpirePieceId: 0, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
                         Piece(1, mergeResultId: 2, disposal: PieceDisposal.Sell), Piece(2),
@@ -70,7 +70,7 @@ internal static class ConfigurationCases
                 ],
                 Assemble(tables =>
                 {
-                    tables.Settings = Settings(bubbleExpirePieceId: 9);
+                    tables.Settings = Settings(bubbleExpirePieceId: 9, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
                         Piece(1, mergeResultId: 9, drops: [new PieceDrop(8, 1, 0)]), Piece(2),
@@ -143,7 +143,7 @@ internal static class ConfigurationCases
                 ],
                 Assemble(tables =>
                 {
-                    tables.Settings = Settings(backpackInitialSlots: 3);
+                    tables.Settings = Settings(backpackInitialSlots: 3, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
                         Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, 0), new PieceDrop(0, -1, 0)]), Piece(2),
@@ -152,10 +152,10 @@ internal static class ConfigurationCases
                     ];
                 })),
             Case("config-negative-slots", ["MissingField TbGameConfig.BackpackInitialSlots"],
-                Assemble(tables => tables.Settings = Settings(backpackInitialSlots: -1))),
+                Assemble(tables => tables.Settings = Settings(backpackInitialSlots: -1, backpackMaxSlots: 2))),
             // 自动发射器每件的体力消耗不为负。
             Case("config-auto-emitter-stamina", ["MissingField TbGameConfig.AutoEmitterStaminaCost"],
-                Assemble(tables => tables.Settings = Settings(autoEmitterStaminaCost: -1))),
+                Assemble(tables => tables.Settings = Settings(autoEmitterStaminaCost: -1, backpackMaxSlots: 2))),
             Case("config-row-count",
                 [
                     "InvalidRowCount TbMergePieceConfig rows=0",
@@ -224,14 +224,6 @@ internal static class ConfigurationCases
 
     private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7)];
 
-    private static MergeSettings Settings(int staminaMax = 100, int bubbleExpirePieceId = 1, int backpackInitialSlots = 1,
-        int autoEmitterStaminaCost = 0)
-        => new(staminaMax: staminaMax, staminaRecoverSeconds: 120, emitterStaminaCost: 1,
-            autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: 100,
-            initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: bubbleExpirePieceId, bubbleReleasePrices: [0],
-            skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: backpackInitialSlots,
-            backpackMaxSlots: 2, commandTimeToleranceSeconds: 10);
-
     private static MergePiece Piece(int id, PieceKind kind = PieceKind.Product, EmitMode? emitMode = null,
         RewardType? resourceType = null, int mergeResultId = 0, PieceDisposal disposal = PieceDisposal.Delete,
         int resourceValue = 0, PieceDrop[]? drops = null, PieceCount[]? bag = null, int uses = 0, int depletedPieceId = 0)
@@ -277,8 +269,8 @@ internal static class ConfigurationCases
     {
         var tables = new MergeRuleSources
         {
-            Boards = Board(), Settings = Settings(), Pieces = Pieces(), CellStates = CellStates(), InitialCells = Cells(),
-            BackpackExpansions = Expansions(), Orders = Orders(), Days = Days()
+            Boards = Board(), Settings = Settings(backpackMaxSlots: 2), Pieces = Pieces(), CellStates = CellStates(),
+            InitialCells = Cells(), BackpackExpansions = Expansions(), Orders = Orders(), Days = Days()
         };
         change(tables);
         return MergeRules.FromTables(tables);

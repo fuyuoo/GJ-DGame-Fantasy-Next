@@ -3,7 +3,11 @@ using static CaseFixture;
 
 /// <summary>
 /// 自动发射器的固定用例（spec #100 Q3–Q9、Q12）：自动补位、点击与跳过充能、发射器耗尽保留格子状态。受控配置，预期逐条按 spec 手工推导。
-/// 掉落袋混装的抽取顺序用独立实现的 SplitMix64 按「种子 7、指令序号」算出，不经被测代码。
+/// 掉落袋混装的抽取顺序不经被测代码，按「种子 7、指令序号」用下面的公式复算（64 位无符号、乘法回绕）：
+/// SplitMix64 的一步为 s += 0x9E3779B97F4A7C15；z = s；z = (z ^ (z >> 30)) × 0xBF58476D1CE4E5B9；
+/// z = (z ^ (z >> 27)) × 0x94D049BB133111EB；输出 z ^ (z >> 31)。每条指令的流初值 = 从种子走一步的输出 ^ (序号 × 0x9E3779B97F4A7C15)，
+/// 同一条指令里的所有发射器共用这条流；每抽一件取下一个输出，对袋中剩余件数取模，按掉落袋各项的配置顺序逐项扣减，落到哪项就抽哪项
+/// （不放回，抽空后补满）。SplitMix64 本身由 random-stream 用例对照公开参考向量把关。
 /// 格子写法同 <see cref="RuleCases"/>，另加「~恢复时间」表示发射器各层次数都用完；八邻格按 X、再按 Y 从小到大，
 /// 3×3 棋盘中间格 4 的邻格顺序是 0、3、6、1、7、2、5、8。
 /// 开局时间 1000；每条指令的序号按提交顺序从 1 递增（含被拒绝和不打印的铺垫指令）。
@@ -46,7 +50,8 @@ internal static class AutoEmitterCases
         var counted = new Script(Rules(3, "0E 0E 0E 0E 31N 0E 0E 0E 0E"));
         counted.Do(1001, s_autoEmit);
 
-        var costly = new Script(Rules(3, "0E 0E 0E 0E 30N 0E 0E 0E 0E", Settings(autoCost: 2, stamina: 5)));
+        var costly = new Script(Rules(3, "0E 0E 0E 0E 30N 0E 0E 0E 0E",
+            Settings(autoEmitterStaminaCost: 2, initialStamina: 5, bubbleExpirePieceId: 5)));
         costly.Do(1001, s_autoEmit);
         costly.Do(1002, s_autoEmit);
         const string afterDelete = " 100/100/100 depot[] t1003 undo[1@1]";
@@ -133,7 +138,7 @@ internal static class AutoEmitterCases
         formal.Open();
         formal.Do(1001, s_autoEmit);
 
-        var activate = new Script(Rules(3, board, cellStates: HalfMaskActivates()));
+        var activate = new Script(Rules(3, board, cellStates: CellStates(halfMaskActivates: true)));
         activate.Do(1001, s_autoEmit);
         const string opening = " [30H 0E 30B 0E 0E 0E 30M 0E 0E] 100/100/100 depot[] t1000";
         return formal.Case("auto-emitter-cell-access", activate,
@@ -158,13 +163,14 @@ internal static class AutoEmitterCases
         script.TryAutoEmit(1600);
         script.TryAutoEmit(1601);
 
-        var costly = new Script(Rules(3, "0E 0E 0E 0E 30N 0E 0E 0E 0E", Settings(autoCost: 2, stamina: 2)));
+        var costly = new Script(Rules(3, "0E 0E 0E 0E 30N 0E 0E 0E 0E",
+            Settings(autoEmitterStaminaCost: 2, initialStamina: 2, bubbleExpirePieceId: 5)));
         costly.TryAutoEmit(1001);
         costly.TryAutoEmit(1002);
 
         var formal = new Script(Rules(2, "30H 0E 0E 0E", cellStates: [.. formalRules.CellStates.Values]));
         formal.TryAutoEmit(1001);
-        var activate = new Script(Rules(2, "30H 0E 0E 0E", cellStates: HalfMaskActivates()));
+        var activate = new Script(Rules(2, "30H 0E 0E 0E", cellStates: CellStates(halfMaskActivates: true)));
         activate.TryAutoEmit(1001);
 
         var manual = new Script(Rules(2, "20N 0E"));
@@ -219,7 +225,7 @@ internal static class AutoEmitterCases
     private static FixedCase Manual()
     {
         var tap = MergeCommand.TapEmitter(0);
-        var script = new Script(Rules(5, "34N 1N 0E 0E 0E", Settings(stamina: 0)));
+        var script = new Script(Rules(5, "34N 1N 0E 0E 0E", Settings(initialStamina: 0, bubbleExpirePieceId: 5)));
         script.Open();
         script.Do(1001, tap);
         script.Do(1002, tap);
@@ -228,7 +234,8 @@ internal static class AutoEmitterCases
         var full = new Script(Rules(2, "34N 1N"));
         full.Do(1001, tap);
 
-        var costly = new Script(Rules(5, "34N 0E 0E 0E 0E", Settings(autoCost: 2, stamina: 3)));
+        var costly = new Script(Rules(5, "34N 0E 0E 0E 0E",
+            Settings(autoEmitterStaminaCost: 2, initialStamina: 3, bubbleExpirePieceId: 5)));
         costly.Do(1001, tap);
         costly.Do(1002, tap);
 
@@ -269,7 +276,7 @@ internal static class AutoEmitterCases
     private static FixedCase SkipCharge()
     {
         var skip = MergeCommand.SkipCharge(4);
-        var script = new Script(Rules(3, "0E 0E 0E 0E 31N 0E 0E 0E 0E", Settings(skipPrices: [])));
+        var script = new Script(Rules(3, "0E 0E 0E 0E 31N 0E 0E 0E 0E", Settings(bubbleExpirePieceId: 5, skipChargePrices: [])));
         script.Do(1001, skip);
         script.Do(1001, s_autoEmit);
         Clear(script, 1100, 0, 8);
@@ -277,11 +284,12 @@ internal static class AutoEmitterCases
         script.Do(1150, skip);
         script.Do(1150, s_autoEmit);
 
-        var manual = new Script(Rules(3, "0E 0E 0E 0E 20N 0E 0E 0E 0E", Settings(skipPrices: [])));
+        var manual = new Script(Rules(3, "0E 0E 0E 0E 20N 0E 0E 0E 0E", Settings(bubbleExpirePieceId: 5, skipChargePrices: [])));
         manual.Setup(1001, MergeCommand.TapEmitter(4), 3);
         manual.Do(1150, skip);
 
-        var poor = new Script(Rules(3, "0E 0E 0E 0E 31N 0E 0E 0E 0E", Settings(diamond: 1, skipPrices: [])));
+        var poor = new Script(Rules(3, "0E 0E 0E 0E 31N 0E 0E 0E 0E",
+            Settings(initialDiamond: 1, bubbleExpirePieceId: 5, skipChargePrices: [])));
         poor.Do(1001, s_autoEmit);
         poor.Do(1150, skip);
         const string emptied = "[0E 1N 1N 1N 31N~1601 1N 1N 1N 0E]";
@@ -303,7 +311,7 @@ internal static class AutoEmitterCases
     private static FixedCase DepletedKeepsState(MergeRules formalRules)
     {
         var tap = MergeCommand.TapEmitter(0);
-        var script = new Script(Rules(4, "21H 0E 0E 0E", cellStates: HalfMaskActivates()));
+        var script = new Script(Rules(4, "21H 0E 0E 0E", cellStates: CellStates(halfMaskActivates: true)));
         script.Do(1001, tap);
         script.Do(1002, tap);
 
@@ -321,14 +329,6 @@ internal static class AutoEmitterCases
         foreach (int cell in cells)
             script.Setup(time, MergeCommand.Delete(cell), 1);
     }
-
-    /// <summary>标准格子状态表，半遮罩行改为可激活。</summary>
-    private static MergeCellStateRule[] HalfMaskActivates() =>
-    [
-        .. CellStates().Select(rule => rule.State == CellState.HalfMask
-            ? new MergeCellStateRule(CellState.HalfMask, false, true, true, false, false, false, true, false, CellState.Normal)
-            : rule)
-    ];
 
     /// <summary>状态行：棋盘（带发射器恢复时间）、资源、临时奖励仓、时间，可加撤销记录。</summary>
     private sealed class Script(MergeRules rules, bool undo = false) : CaseScript(rules)
@@ -352,13 +352,7 @@ internal static class AutoEmitterCases
 
     private static string Empties(int count) => string.Concat(Enumerable.Repeat(" 0E", count));
 
-    /// <param name="skipPrices">跳过充能的价格序列，默认 [0]；空序列时直接按公式算。</param>
-    private static MergeSettings Settings(int autoCost = 0, int stamina = 100, int diamond = 100, int[]? skipPrices = null) =>
-        new(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1, autoEmitterStaminaCost: autoCost,
-            initialStamina: stamina, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 5,
-            bubbleReleasePrices: [0], skipChargePrices: skipPrices ?? [0], skipChargeMinPrice: 1,
-            backpackInitialSlots: 1, backpackMaxSlots: 1, commandTimeToleranceSeconds: 10);
-
+    /// <param name="settings">默认 <see cref="CaseFixture.Settings"/> 加气泡过期变棋子 5；跳过充能价格序列为空时直接按公式算。</param>
     private static MergeRules Rules(int width, string cells, MergeSettings? settings = null,
         MergeCellStateRule[]? cellStates = null)
     {
@@ -377,7 +371,7 @@ internal static class AutoEmitterCases
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "auto-emitter-case", "v1", 7)],
-            Settings = settings ?? Settings(),
+            Settings = settings ?? Settings(bubbleExpirePieceId: 5),
             Pieces =
             [
                 Product(1, 1, 1, 2), Product(2, 1, 2, 0), Product(5, 2, 1, 0), Product(13, 3, 1, 0),

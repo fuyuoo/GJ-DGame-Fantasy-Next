@@ -11,16 +11,34 @@ internal static class CaseFixture
     public const string StateLetters = "?ENBHDMR";
 
     /// <summary>
-    /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置。
+    /// 受控的杂项表。默认值：体力上限、开局体力、金币、钻石各 100，体力 120 秒恢复 1 点；手动发射器每件耗 1 体力，自动发射器不耗；
+    /// 气泡过期变棋子 1；气泡释放和跳过充能的价格序列都是 [0]，跳过充能最低 1 钻石；背包初始 1 格、上限 1 格；指令时间容差 10 秒。
+    /// 用例只写与默认值不同的项。
+    /// </summary>
+    public static MergeSettings Settings(int staminaMax = 100, int staminaRecoverSeconds = 120, int emitterStaminaCost = 1,
+        int autoEmitterStaminaCost = 0, int initialStamina = 100, int initialGold = 100, int initialDiamond = 100,
+        int bubbleExpirePieceId = 1, int[]? bubbleReleasePrices = null, int[]? skipChargePrices = null,
+        int skipChargeMinPrice = 1, int backpackInitialSlots = 1, int backpackMaxSlots = 1,
+        int commandTimeToleranceSeconds = 10) =>
+        new(staminaMax: staminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: emitterStaminaCost,
+            autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: initialGold,
+            initialDiamond: initialDiamond, bubbleExpirePieceId: bubbleExpirePieceId,
+            bubbleReleasePrices: bubbleReleasePrices ?? [0], skipChargePrices: skipChargePrices ?? [0],
+            skipChargeMinPrice: skipChargeMinPrice, backpackInitialSlots: backpackInitialSlots,
+            backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds);
+
+    /// <summary>
+    /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；
+    /// <paramref name="halfMaskActivates"/> 为 true 时半遮罩上的发射器可以激活（点击、领取资源、自动补位）。
     /// 列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
     /// </summary>
     public static MergeCellStateRule[] CellStates(CellState halfMaskNext = CellState.Normal,
-        CellState? bubbleNext = CellState.Normal) =>
+        CellState? bubbleNext = CellState.Normal, bool halfMaskActivates = false) =>
     [
         new(CellState.Empty, false, false, false, false, false, false, true, false, null),
         new(CellState.Normal, true, true, true, true, true, true, true, true, null),
         new(CellState.Bubble, true, false, false, false, false, true, false, false, bubbleNext),
-        new(CellState.HalfMask, false, true, false, false, false, false, true, false, halfMaskNext),
+        new(CellState.HalfMask, false, true, halfMaskActivates, false, false, false, true, false, halfMaskNext),
         new(CellState.DayMask, false, false, false, false, false, false, false, false, CellState.HalfMask),
         new(CellState.NormalMask, false, false, false, false, false, false, false, false, CellState.HalfMask),
         new(CellState.RewardMask, false, false, false, false, false, false, false, false, CellState.HalfMask)

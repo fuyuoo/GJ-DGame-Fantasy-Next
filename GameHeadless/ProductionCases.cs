@@ -3,7 +3,11 @@ using static CaseFixture;
 
 /// <summary>
 /// 生产规则的固定用例（发射器、体力、气泡、资源棋子、临时奖励仓）：受控配置，预期逐条按 spec #4「共享玩法」手工推导。
-/// 掉落袋的抽取顺序用独立实现的 SplitMix64 按「种子 7、指令序号」算出，不经被测代码。
+/// 掉落袋的抽取顺序不经被测代码，按「种子 7、指令序号」用下面的公式复算（64 位无符号、乘法回绕）：
+/// SplitMix64 的一步为 s += 0x9E3779B97F4A7C15；z = s；z = (z ^ (z >> 30)) × 0xBF58476D1CE4E5B9；
+/// z = (z ^ (z >> 27)) × 0x94D049BB133111EB；输出 z ^ (z >> 31)。每条指令的流初值 = 从种子走一步的输出 ^ (序号 × 0x9E3779B97F4A7C15)，
+/// 合成后掉落的加权抽取和掉落袋抽取都从这条流按发生顺序取数。掉落袋每抽一件取下一个输出，对袋中剩余件数取模，
+/// 按掉落袋各项的配置顺序逐项扣减，落到哪项就抽哪项（不放回，抽空后补满）。SplitMix64 本身由 random-stream 用例对照公开参考向量把关。
 /// 格子写法同 <see cref="RuleCases"/>，另加「@到期时间」表示气泡、「~恢复时间」表示发射器各层次数都用完。
 /// 开局时间 1000；每条指令的序号按提交顺序从 1 递增（含被拒绝和不打印的铺垫指令）。
 /// 受控棋子表：
@@ -48,7 +52,8 @@ internal static class ProductionCases
         foreach (int cell in new[] { 0, 1, 2, 3, 4, -1 })
             script.Do(1001, MergeCommand.TapEmitter(cell));
 
-        var costly = new Script(Rules(2, "20N 0E 0E 0E", Settings(emitterCost: 3, stamina: 5)));
+        var costly = new Script(Rules(2, "20N 0E 0E 0E",
+            Settings(emitterStaminaCost: 3, initialStamina: 5, bubbleExpirePieceId: 9)));
         costly.Do(1001, MergeCommand.TapEmitter(0));
         costly.Do(1002, MergeCommand.TapEmitter(0));
         return script.Case("emitter-reject", costly,
@@ -125,7 +130,8 @@ internal static class ProductionCases
     /// </summary>
     private static FixedCase SkipCharge()
     {
-        var script = new Script(Rules(5, "20N" + Empties(19), Settings(diamond: 10, skipPrices: [0, 3], skipMin: 2)), cells: [0]);
+        var script = new Script(Rules(5, "20N" + Empties(19), Settings(initialDiamond: 10, bubbleExpirePieceId: 9,
+            skipChargePrices: [0, 3], skipChargeMinPrice: 2)), cells: [0]);
         var tap = MergeCommand.TapEmitter(0);
         var skip = MergeCommand.SkipCharge(0);
         script.Do(1000, skip);
@@ -147,7 +153,8 @@ internal static class ProductionCases
         script.Do(1085, skip);
         script.Do(1085, MergeCommand.SkipCharge(1));
 
-        var minimum = new Script(Rules(5, "20N" + Empties(19), Settings(skipPrices: [], skipMin: 5)), cells: [0]);
+        var minimum = new Script(Rules(5, "20N" + Empties(19),
+            Settings(bubbleExpirePieceId: 9, skipChargePrices: [], skipChargeMinPrice: 5)), cells: [0]);
         minimum.Setup(1000, tap, 6);
         minimum.Do(1059, skip);
         return script.Case("skip-charge", minimum,
@@ -172,7 +179,8 @@ internal static class ProductionCases
     /// </summary>
     private static FixedCase StaminaRecover()
     {
-        var script = new Script(Rules(5, "24N 11N" + Empties(18), Settings(staminaMax: 10, stamina: 10)), cells: [], anchor: true);
+        var script = new Script(Rules(5, "24N 11N" + Empties(18),
+            Settings(staminaMax: 10, initialStamina: 10, bubbleExpirePieceId: 9)), cells: [], anchor: true);
         var tap = MergeCommand.TapEmitter(0);
         script.Do(1000, tap);
         script.Project(1119);
@@ -235,7 +243,7 @@ internal static class ProductionCases
     /// </summary>
     private static FixedCase BubbleReleaseAndPop()
     {
-        var script = new Script(Rules(4, "1N 1N 1N 1N 1N 1N 0E 0E", Settings(diamond: 5)));
+        var script = new Script(Rules(4, "1N 1N 1N 1N 1N 1N 0E 0E", Settings(initialDiamond: 5, bubbleExpirePieceId: 9)));
         script.Open();
         script.Do(1001, MergeCommand.Drag(0, 1));
         script.Do(1002, MergeCommand.Drag(2, 3));
@@ -359,7 +367,8 @@ internal static class ProductionCases
     /// <summary>合成出一个气泡，再把发射器两层都用完：体力 4，发射器 1060 恢复第 1 层，气泡 1060 到期。</summary>
     private static Script OfflineScript()
     {
-        var script = new Script(Rules(4, "20N 1N 1N 0E" + Empties(8), Settings(staminaMax: 10, stamina: 10)), anchor: true);
+        var script = new Script(Rules(4, "20N 1N 1N 0E" + Empties(8),
+            Settings(staminaMax: 10, initialStamina: 10, bubbleExpirePieceId: 9)), anchor: true);
         script.Open();
         script.Do(1000, MergeCommand.Drag(1, 2));
         script.Setup(1000, MergeCommand.TapEmitter(0), 6);
@@ -465,13 +474,7 @@ internal static class ProductionCases
 
     private static string Empties(int count) => string.Concat(Enumerable.Repeat(" 0E", count));
 
-    private static MergeSettings Settings(int staminaMax = 100, int emitterCost = 1, int stamina = 100, int diamond = 100,
-        int[]? skipPrices = null, int skipMin = 1) =>
-        new(staminaMax: staminaMax, staminaRecoverSeconds: 120, emitterStaminaCost: emitterCost,
-            autoEmitterStaminaCost: 0, initialStamina: stamina, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9,
-            bubbleReleasePrices: [0], skipChargePrices: skipPrices ?? [0], skipChargeMinPrice: skipMin,
-            backpackInitialSlots: 1, backpackMaxSlots: 1, commandTimeToleranceSeconds: 10);
-
+    /// <param name="settings">默认 <see cref="CaseFixture.Settings"/> 加气泡过期变资源棋子 9。</param>
     private static MergeRules Rules(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null)
     {
@@ -494,7 +497,7 @@ internal static class ProductionCases
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "production-case", "v1", 7)],
-            Settings = settings ?? Settings(),
+            Settings = settings ?? Settings(bubbleExpirePieceId: 9),
             Pieces =
             [
                 Product(1, 1, 1, 2), Product(2, 1, 2, 3, 0, new PieceDrop(7, 1, 60)),

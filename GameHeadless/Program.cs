@@ -135,7 +135,8 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
         where (dx, dy) != (0, 0) && x >= 0 && x < board.Width && y >= 0 && y < board.Height
         select y * board.Width + x
     ];
-    int Site(IMergeQuery board)
+    // 放自动发射器的格子；没有时为 -1。
+    int AutoEmitterSite(IMergeQuery board)
     {
         bool IsEmpty(int cell) => board.States[cell] == CellState.Empty;
         if (board.States.ToList().IndexOf(CellState.Empty) != empty)
@@ -143,9 +144,10 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
         return Enumerable.Range(0, board.States.Count).FirstOrDefault(cell => cell != empty && IsEmpty(cell) &&
             !Around(board, cell).Contains(empty) && Around(board, cell).Any(IsEmpty), -1);
     }
-    MergeCommand[]? Free(MergeGame trial, long last, int depth)
+    // 腾出这样一格要提交的合成；depth 次内腾不出为 null。
+    MergeCommand[]? MergesToFreeSite(MergeGame trial, long last, int depth)
     {
-        if (Site(trial.State) >= 0)
+        if (AutoEmitterSite(trial.State) >= 0)
             return [];
         if (depth == 0)
             return null;
@@ -153,15 +155,16 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
         {
             var next = trial.Clone();
             var drag = MergeCommand.Drag(source, target);
-            if (source > empty && next.Submit(drag, last + 1, time + 3).Accepted && Free(next, last + 1, depth - 1) is { } rest)
+            if (source > empty && next.Submit(drag, last + 1, time + 3).Accepted &&
+                MergesToFreeSite(next, last + 1, depth - 1) is { } rest)
                 return [drag, .. rest];
         }
         return null;
     }
-    foreach (var drag in Free(game, sequence, 3) ??
+    foreach (var drag in MergesToFreeSite(game, sequence, 3) ??
              throw new InvalidOperationException($"3 次合成内腾不出放自动发射器的空格（八邻有空格，且自身和八邻都不是格 {empty}）"))
         Add(drag);
-    int site = Site(game.State);
+    int site = AutoEmitterSite(game.State);
     int autoEmitter = rules.Pieces.Values.Where(piece => piece.Emitter?.Mode == EmitMode.Auto).Min(piece => piece.Id);
     var placed = Add(MergeCommand.GmPutPiece(site, autoEmitter, 0));
     var filled = Add(MergeCommand.AutoEmit());
