@@ -48,7 +48,7 @@ $waitEditor = {
     while ($true) {
         $state = & $invokeEditor $Arguments
         if ($state.status -notin $Running) { return $state }
-        if ((Get-Date) -gt $deadline) { throw "blocked: 等待 $($Arguments -join ' ') 超过 $TimeoutSeconds 秒，最后状态：$($state.status)；保留现场，不自动取消" }
+        if ((Get-Date) -gt $deadline) { throw "blocked: 等待 $($Arguments -join ' ') 超过 $TimeoutSeconds 秒，最后状态：$($state.status)；保留现场，不自动取消。用 `"$cli`" command --project-path `"$project`" test status 等它不再是 running 后再重跑" }
         Start-Sleep -Seconds 2
     }
 }.GetNewClosure()
@@ -64,7 +64,7 @@ if ($editor.projectPath -ne $project -or $editor.status -ne 'ready') {
 }
 # 只看是否还有测试在跑；上一轮的失败摘要 CLI 写到 stderr，这里丢弃，免得被当成本轮失败。
 $previous = & $cli command --project-path $project test status --format json --no-log-proxy 2>$null | Out-String
-if ($previous -match '"status"\s*:\s*"(running|pending|starting)"') { throw 'blocked: 已有测试在运行，等它结束后再执行' }
+if ($previous -match '"status"\s*:\s*"(running|pending|starting)"') { throw "blocked: 已有测试在运行，用 `"$cli`" command --project-path `"$project`" test status 等它不再是 running 后再执行" }
 
 & $invokeEditor @('script', 'recompile') | Out-Null
 $compile = & $waitEditor @('script', 'recompile_status') @('compiling', 'pending', 'running')
