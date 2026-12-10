@@ -35,6 +35,33 @@ internal sealed class Board
         Session.Logic = Logic;
         Logic.Refresh();
     }
+
+    /// <summary>被接受的自动补位，按提交顺序。</summary>
+    public IEnumerable<MergeCommitted> AutoEmits => Session.Committed.Where(commit => commit.Command.Kind == MergeCommandType.AutoEmit);
+
+    /// <summary>调用若干次每帧的 <see cref="MergeBoardViewLogic.Tick"/>。</summary>
+    public void Tick(int times = 1)
+    {
+        for (int i = 0; i < times; i++)
+            Logic.Tick();
+    }
+
+    /// <summary>假界面显示的格子、顶栏资源、经营日和临时奖励仓与 <paramref name="state"/> 一致。</summary>
+    public void AssertShows(IMergeQuery state, string what)
+    {
+        var data = View.Data;
+        for (int cell = 0; cell < state.Cells.Count; cell++)
+        {
+            Check.Equal(state.Cells[cell], data.Cells[cell].Piece, $"{what}：格 {cell} 的棋子");
+            Check.Equal(state.States[cell], data.Cells[cell].State, $"{what}：格 {cell} 的状态");
+        }
+        Check.Equal(state.Stamina, data.Stamina, $"{what}：体力");
+        Check.Equal(state.Gold, data.Gold, $"{what}：金币");
+        Check.Equal(state.Diamond, data.Diamond, $"{what}：钻石");
+        Check.Equal(state.Day, data.Day, $"{what}：经营日");
+        Check.Equal(state.RewardDepot.Count, data.DepotCount, $"{what}：临时奖励仓件数");
+        Check.Equal(state.RewardDepot.Count == 0 ? 0 : state.RewardDepot[^1], data.DepotTopPiece, $"{what}：临时奖励仓入口的棋子");
+    }
 }
 
 /// <summary>
@@ -50,6 +77,8 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     public MergeGame Game { get; private set; } = MergeGame.Create(rules, openingTime);
     /// <summary>每次提交的指令和结果，按提交顺序。</summary>
     public List<(MergeCommand Command, MergeRejection Rejection)> Submitted { get; } = [];
+    /// <summary>被接受的提交（指令、事件和生效后的状态），按提交顺序。</summary>
+    public List<MergeCommitted> Committed { get; } = [];
 
     public MergeRules Rules => rules;
     public IMergeQuery State => Game.State;
@@ -80,7 +109,9 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
         if (outcome.Accepted)
         {
             _sequence++;
-            Logic.OnCommitted(this, new MergeCommitted(command, outcome.Events, Game.State));
+            var commit = new MergeCommitted(command, outcome.Events, Game.State);
+            Committed.Add(commit);
+            Logic.OnCommitted(this, commit);
             Logic.OnBoardChanged(this);
         }
         return true;

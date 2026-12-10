@@ -109,132 +109,6 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 受控规则：804 每层 3 次、充能 12 秒，八邻格先摆 6 件，GM 放下后补满剩下 2 格。
-    /// 删掉一个邻格的棋子后补上（次数用尽，显示充能遮罩）；充能中再删一格不提交；点跳过按钮后补上；
-    /// 再删两格用尽次数、删第三格等充能结束，自己补上；最后点 804 两次，在八邻格外产出一件。
-    /// </summary>
-    [UnityTest]
-    public IEnumerator AutoEmitterRefillsAfterSpaceAndCharge() => Run(AutoEmitterRefillsAfterSpaceAndChargeSteps());
-
-    private static IEnumerator AutoEmitterRefillsAfterSpaceAndChargeSteps()
-    {
-        yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        IMergeBoardSession session = null;
-        var autoEmits = new List<MergeCommitted>();
-        void OnCommitted(IMergeBoardSession source, MergeCommitted commit)
-        {
-            if (source == session && commit.Command.Kind == MergeCommandType.AutoEmit)
-                autoEmits.Add(commit);
-        }
-        GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
-        try
-        {
-            const int uses = 3, chargeSeconds = 12, prefilled = 6;
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var config = AutoEmitterRules(production, prefilled, rule => new MergeEmitterRule(mode: rule.Mode,
-                dropBag: rule.DropBag, usesPerLayer: uses, layers: 1, chargeSeconds: chargeSeconds,
-                skipChargeFactor: rule.SkipChargeFactor, depletedPieceId: rule.DepletedPieceId));
-            int center = config.Center;
-            session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
-            s_sessionField.SetValue(null, session);
-            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
-            yield return OpenBoard(session);
-            var neighbours = NeighboursOf(session.State.Width, center);
-            int[] Filled(MergeCommitted commit) => commit.Events.Where(item => item.Kind == MergeEventKind.PieceSpawned)
-                .Select(item => item.Target).ToArray();
-            IEnumerator Refilled(int count, int cell, string expected)
-            {
-                yield return WaitFor(() => autoEmits.Count == count, expected);
-                Assert.That(Filled(autoEmits[count - 1]), Is.EqualTo(new[] { cell }), expected);
-                yield return WaitForPresentation(session);
-            }
-
-            yield return WaitForIdle();
-            Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(center, JEWELRY_BOX, 0), out var put) &&
-                put == MergeRejection.None, Is.True, "GM 放 804");
-            yield return WaitFor(() => autoEmits.Count == 1, "空闲后补位");
-            Assert.That(Filled(autoEmits[0]), Is.EqualTo(neighbours.Skip(prefilled)), "只补空着的两格");
-            yield return WaitForPresentation(session);
-
-            // 腾出一格就补上；这一件用掉最后一次，显示充能遮罩。
-            yield return DeleteByHand(session, neighbours[0]);
-            yield return Refilled(2, neighbours[0], "删掉一个邻格的棋子后补上");
-            Assert.That(session.Project().ChargeEndTime(center), Is.GreaterThan(0), "次数用尽进入充能");
-            yield return WaitFor(() => ChargeActive(center), "次数用尽显示充能遮罩");
-            yield return Capture("auto-emit-charging");
-
-            // 充能中腾出的格子不补。
-            yield return DeleteByHand(session, neighbours[1]);
-            yield return WaitForIdle();
-            yield return Frames(60);
-            Assert.That(session.Project().ChargeEndTime(center), Is.GreaterThan(0), "仍在充能");
-            Assert.That(autoEmits, Has.Count.EqualTo(2), "充能中不提交");
-            Assert.That(session.State.Cells[neighbours[1]], Is.Zero);
-
-            // 跳过充能后补上。
-            yield return Tap(center);
-            yield return WaitFor(() => GameObject.Find("CDSkip") != null, "选中充能中的 804 出现跳过按钮");
-            yield return Click(Find("CDSkip"));
-            yield return Refilled(3, neighbours[1], "点跳过按钮后补位");
-            yield return WaitFor(() => !ChargeActive(center), "跳过后充能遮罩消失");
-
-            // 再腾两格用尽次数，第三格等充能结束自己补上。
-            yield return DeleteByHand(session, neighbours[2]);
-            yield return Refilled(4, neighbours[2], "腾出的格子补上");
-            yield return DeleteByHand(session, neighbours[3]);
-            yield return Refilled(5, neighbours[3], "腾出的格子补上");
-            long chargeEnd = session.Project().ChargeEndTime(center);
-            Assert.That(chargeEnd, Is.GreaterThan(0), "次数再次用尽");
-            yield return DeleteByHand(session, neighbours[4]);
-            yield return WaitForIdle();
-            Assert.That(session.LogicalTime, Is.LessThan(chargeEnd), "删第三格时仍在充能");
-            Assert.That(autoEmits, Has.Count.EqualTo(5), "充能中不提交");
-            yield return WaitFor(() => autoEmits.Count == 6, "充能结束自己补位", chargeSeconds + 5);
-            Assert.That(autoEmits[5].After.LogicalTime, Is.GreaterThanOrEqualTo(chargeEnd), "到充能结束才补");
-            Assert.That(Filled(autoEmits[5]), Is.EqualTo(new[] { neighbours[4] }));
-            yield return WaitForPresentation(session);
-
-            // 八邻格满了，点 804：先选中，再点产出一件，落在八邻格外最近的空格。
-            var taps = new List<MergeCommitted>();
-            void OnTapped(IMergeBoardSession source, MergeCommitted commit)
-            {
-                if (source == session && commit.Command.Kind == MergeCommandType.TapEmitter)
-                    taps.Add(commit);
-            }
-            GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnTapped);
-            try
-            {
-                yield return WaitForIdle();
-                yield return Tap(center);
-                Assert.That(taps, Is.Empty, "第一次点是选中");
-                yield return Tap(center);
-            }
-            finally
-            {
-                GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnTapped);
-            }
-            Assert.That(taps, Has.Count.EqualTo(1), "第二次点产出");
-            var outside = Filled(taps[0]);
-            Assert.That(outside, Has.Length.EqualTo(1), "每次一件");
-            Assert.That(neighbours.Contains(outside[0]) || outside[0] == center, Is.False, "落在八邻格外");
-            yield return WaitForPresentation(session);
-            yield return WaitForIdle();
-            yield return Frames(60);
-            Assert.That(autoEmits, Has.Count.EqualTo(6), "八邻格满时不再补位");
-            yield return Click(Find("CloseMergeBoard"));
-        }
-        finally
-        {
-            GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
-            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
-        }
-    }
-
-    /// <summary>
     /// 拿起一个邻格的棋子不松手：期间腾出的另一个邻格不被补位；松手把棋子放到八邻格外，
     /// 移动落地后页面才提交一条，补上两格。
     /// </summary>
@@ -369,35 +243,18 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>
-    /// 正式规则上把棋盘中部 5×5 摆成空的普通格，中心格留给 GM 放珠宝盒；八邻格里按 X、再按 Y 的前
-    /// <paramref name="filled"/> 格先摆上 804 掉落袋的第一种棋子（可删除）。<paramref name="emitter"/> 不为空时替换 804 的发射器规则。
-    /// </summary>
-    private static (MergeRules Rules, int Center) AutoEmitterRules(MergeRules production, int filled = 0,
-        Func<MergeEmitterRule, MergeEmitterRule> emitter = null)
+    /// <summary>正式规则上把棋盘中部 5×5 摆成空格，中心格留给 GM 放珠宝盒。</summary>
+    private static (MergeRules Rules, int Center) AutoEmitterRules(MergeRules production)
     {
         int width = production.Width;
         int cx = width / 2, cy = production.Height / 2;
         int center = cy * width + cx;
-        var box = production.Pieces[JEWELRY_BOX];
-        Assert.That(box.Emitter?.Mode, Is.EqualTo(EmitMode.Auto), "804 是自动发射器");
-        int drop = box.Emitter.DropBag[0].PieceId;
-        Assert.That(production.Pieces[drop].Disposal, Is.EqualTo(PieceDisposal.Delete), "掉落袋第一种棋子可删除");
-        var prefilled = NeighboursOf(width, center).Take(filled).ToHashSet();
-        var cells = production.InitialBoard.Select((cell, index) =>
+        Assert.That(production.Pieces[JEWELRY_BOX].Emitter?.Mode, Is.EqualTo(EmitMode.Auto), "804 是自动发射器");
+        var cells = production.InitialBoard.Select(cell =>
             Math.Abs(cell.X - cx) > 2 || Math.Abs(cell.Y - cy) > 2 ? cell :
-            prefilled.Contains(index) ? new MergeInitialCell(cell.Id, cell.X, cell.Y, drop, CellState.Normal, 0, cell.Rewards) :
             new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)).ToArray();
         var tables = ControlledTables(production, "auto-emitter-test");
         tables.InitialCells = cells;
-        if (emitter != null)
-        {
-            tables.Pieces = production.Pieces.Values.Select(piece => piece.Id != JEWELRY_BOX ? piece : new MergePiece(
-                id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
-                mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
-                bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
-                afterMergeDrops: piece.AfterMergeDrops, emitter: emitter(piece.Emitter))).ToArray();
-        }
         return (MergeRules.FromTables(tables), center);
     }
 
@@ -407,16 +264,6 @@ public sealed partial class OfflineMergeBoardTests
             from y in Enumerable.Range(cell / width - 1, 3)
             where x != cell % width || y != cell / width
             select y * width + x).ToArray();
-
-    /// <summary>选中一格，等出现删除按钮后点删除。</summary>
-    private static IEnumerator DeleteByHand(IMergeBoardSession session, int cell)
-    {
-        yield return WaitForIdle();
-        yield return Tap(cell);
-        yield return WaitFor(() => GameObject.Find("Delete") != null, $"选中第 {cell} 格出现删除按钮");
-        yield return Click(Find("Delete"));
-        Assert.That(session.State.Cells[cell], Is.Zero, $"第 {cell} 格的棋子被删除");
-    }
 
     /// <summary>这一格的棋子节点显示着（不等图标加载）。</summary>
     private static bool PieceShown(int cell) =>

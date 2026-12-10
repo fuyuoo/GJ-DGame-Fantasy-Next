@@ -8,6 +8,10 @@ if (args.Length != 0 && (args.Length != 2 || args[0] != "--filter"))
 }
 
 var cases = PresentationQueueCases.All()
+    .Concat(PresentationLandingCases.All())
+    .Concat(TimerCases.All())
+    .Concat(ProductionCases.All())
+    .Concat(AutoEmitCases.All())
     .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
     .ToArray();
 if (cases.Length == 0)
