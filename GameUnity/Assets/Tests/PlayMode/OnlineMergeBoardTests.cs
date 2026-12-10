@@ -258,6 +258,8 @@ public sealed class OnlineMergeBoardTests
         var opening1 = FirstMergeablePair(session);
         yield return Drag(opening1.Source, opening1.Target);
         yield return WaitForPresentation(session);
+        // 遮罩翻开帧动画在落地后才播完，播完前合成目标格锁定。
+        yield return WaitForIdle();
         var opening2 = FirstMergeablePair(session);
         yield return Drag(opening2.Source, opening2.Target);
         yield return WaitForPresentation(session);
@@ -362,6 +364,7 @@ public sealed class OnlineMergeBoardTests
         {
             var pair = ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: true);
             Assert.That(pair, Is.Not.Null, "正式棋盘能合成出手动发射器");
+            yield return WaitForIdle();
             yield return Drag(pair.Value.Source, pair.Value.Target);
             if (offline && i == 0)
                 Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的指令留在本地等待补发");
@@ -369,6 +372,8 @@ public sealed class OnlineMergeBoardTests
         }
         int emitter = ProductionStepPicker.FirstManualEmitter(session.Rules, session.State);
         Assert.That(emitter, Is.GreaterThanOrEqualTo(0), "正式棋盘能合成出手动发射器");
+        // 遮罩翻开帧动画在落地后才播完，播完前合成的格子锁定：输入前等棋盘页空闲。
+        yield return WaitForIdle();
         int beforeTaps = commits.Count;
         int stamina = session.State.Stamina;
         for (int i = 0; i < 12 && ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: false) == null; i++)

@@ -4,7 +4,7 @@ using DGame.SharedGameplay;
 /// 受控规则：小棋盘和自建棋子表，用来摆出边界与时序。数值只是测试输入，预期按这里的配置推导。
 /// 棋子表：
 /// 1→2→3（合成出 2 必掉一个带气泡的体力资源 11）；5→6、7→8 不掉落；9 是气泡破掉后的替换棋子（链顶）；
-/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）。
+/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）。
 /// 杂项表：体力上限 100，手动发射器每件耗 1 体力、自动不耗，钻石释放气泡 3、跳过充能 2，其余见 <see cref="Settings"/>。
 /// 订单与经营日默认只有第 1 天一单（要 3，给 10 金币），用例可整张替换。
 /// </summary>
@@ -17,6 +17,8 @@ internal static class ControlledRules
     public const int Replacement = 9;
     public const int StaminaResource = 11;
     public const int Sellable = 12;
+    public const int GoldResource = 13;
+    public const int GoldResourceTop = 14;
     public const int Emitter = 20;
     public const int AutoEmitter = 30;
     public const int StaminaMax = 100;
@@ -61,6 +63,10 @@ internal static class ControlledRules
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0,
                 afterMergeDrops: drops, emitter: null);
+        MergePiece Resource(int id, RewardType type, int chain, int level, int result, int value) =>
+            new(id: id, kind: PieceKind.Resource, resourceType: type, level: level, chainId: chain, mergeResultId: result,
+                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [],
+                emitter: null);
         MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses) =>
             new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [],
@@ -78,9 +84,9 @@ internal static class ControlledRules
                 new MergePiece(id: Sellable, kind: PieceKind.Product, resourceType: null, level: 1, chainId: 8,
                     mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Sell,
                     sellPrice: SellPrice, afterMergeDrops: [], emitter: null),
-                new MergePiece(id: StaminaResource, kind: PieceKind.Resource, resourceType: RewardType.Stamina, level: 1,
-                    chainId: 5, mergeResultId: 0, resourceValue: ResourceStamina, bubbleReleasePrice: 0,
-                    disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [], emitter: null),
+                Resource(StaminaResource, RewardType.Stamina, 5, 1, 0, ResourceStamina),
+                Resource(GoldResource, RewardType.Gold, 9, 1, GoldResourceTop, 1),
+                Resource(GoldResourceTop, RewardType.Gold, 9, 2, 0, 2),
                 EmitterPiece(Emitter, 6, EmitMode.Manual, Produced, 2),
                 EmitterPiece(AutoEmitter, 7, EmitMode.Auto, Plain, autoUses)
             ],

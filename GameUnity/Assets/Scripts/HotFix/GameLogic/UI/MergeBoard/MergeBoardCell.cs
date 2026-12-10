@@ -19,6 +19,9 @@ namespace GameLogic
         private ParticleSystem[] m_landingRingParticles;
         private float m_landingRingSeconds;
         private Tween m_landingRingTimer;
+        private SpriteAnim m_maskUnlockAnim;
+        // 正在播的遮罩翻开动画的完成信号，没在播为空。
+        private UniTaskCompletionSource m_maskUnlocked;
         private CanvasGroup m_canvasGroup;
         // 棋子在格子里的父节点：拖起时棋子挂到飞行层，松手时放回这里。
         private Transform m_itemParent;
@@ -27,14 +30,14 @@ namespace GameLogic
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
         public RectTransform Item => m_rectItem;
-        /// <summary>盖住整格的遮罩，解开时收起。</summary>
+        /// <summary>盖住整格的遮罩，解开时隐藏。</summary>
         public RectTransform Mask => m_rectMask;
         /// <summary>罩在棋子上的气泡，释放或戳破时收起。</summary>
         public RectTransform Bubble => m_rectBubble;
 
         protected override void OnCreate()
         {
-            // 来源运行时把角标粒子和落地光环从池里挂到格子上，这里直接嵌在 Prefab 里（默认隐藏）。
+            // 来源运行时把角标粒子、落地光环和资源满级光效从池里挂到格子上，这里直接嵌在 Prefab 里（默认隐藏）。
             // 角标粒子里来源名 lizi 是星星、m_goEmitterStamina（来源名 dianli）是体力闪电；光环在棋子后层。
             m_landingRingParticles = m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true);
             // 来源 BoardItemEffectPresentation：一次性粒子播放 延迟 + 时长 + 寿命 后收起。
@@ -44,6 +47,7 @@ namespace GameLogic
                 m_landingRingSeconds = Mathf.Max(m_landingRingSeconds,
                     main.startDelay.constantMax + main.duration + main.startLifetime.constantMax);
             }
+            m_maskUnlockAnim = m_goMaskUnlockAnim.GetComponent<SpriteAnim>();
             m_canvasGroup = m_rectItem.GetComponent<CanvasGroup>();
             m_itemParent = m_rectItem.parent;
             m_imgOrderBadge.enabled = false;
@@ -71,7 +75,11 @@ namespace GameLogic
             // 发射器右下角的角标粒子只按界面逻辑给的三态显隐（充能中为无）：星星常在，手动发射器再加体力闪电。
             m_goEmitterBadge.SetActive(view.EmitterBadge != MergeEmitterBadge.None);
             m_goEmitterStamina.SetActive(view.EmitterBadge == MergeEmitterBadge.StarAndStamina);
-            m_goMaxLevel.SetActive(view.MaxLevel);
+            m_goMaxLevel.SetActive(view.MaxLevelMark != MergeMaxLevelMark.None);
+            // 来源 RefreshMaxLevelParticles：资源链顶前后两层光效成组显隐，挂在棋子节点下，拖起时跟着走；循环粒子启用时自己起播。
+            bool glow = view.MaxLevelMark == MergeMaxLevelMark.MarkAndGlow;
+            m_goMaxResourceFront.SetActive(glow);
+            m_goMaxResourceRear.SetActive(glow);
             ShowCharge(charge);
             Item.gameObject.SetActive(view.Piece != 0);
             m_imgPiece.sprite = icon;
@@ -106,14 +114,44 @@ namespace GameLogic
                 .SetTarget(m_goLandingRing).SetLink(gameObject);
         }
 
+        /// <summary>停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画）；没在播的不变。</summary>
+        public void StopEffects()
+        {
+            StopLandingRing();
+            StopMaskUnlock();
+        }
+
         /// <summary>停掉并收起落地光环；没在播时不变。</summary>
-        public void StopLandingRing()
+        private void StopLandingRing()
         {
             m_landingRingTimer?.Kill();
             m_landingRingTimer = null;
             foreach (var particle in m_landingRingParticles)
                 particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             m_goLandingRing.SetActive(false);
+        }
+
+        /// <summary>
+        /// 来源 SlotViewMono.PlayDayMaskUnlockAnimation：遮罩解开时在格子上播一次桌布翻开帧动画，播完收起；正在播时从头重播。
+        /// 返回的任务在播完或被 <see cref="StopEffects"/> 停下时完成。
+        /// </summary>
+        public UniTask PlayMaskUnlockAsync()
+        {
+            StopMaskUnlock();
+            var unlocked = m_maskUnlocked = new UniTaskCompletionSource();
+            m_goMaskUnlockAnim.SetActive(true);
+            m_maskUnlockAnim.PlayOnce(StopMaskUnlock);
+            return unlocked.Task;
+        }
+
+        /// <summary>停掉并收起遮罩翻开动画，等它的任务随即完成；没在播时不变。</summary>
+        private void StopMaskUnlock()
+        {
+            m_maskUnlockAnim.Stop();
+            m_goMaskUnlockAnim.SetActive(false);
+            var unlocked = m_maskUnlocked;
+            m_maskUnlocked = null;
+            unlocked?.TrySetResult();
         }
 
         /// <summary>

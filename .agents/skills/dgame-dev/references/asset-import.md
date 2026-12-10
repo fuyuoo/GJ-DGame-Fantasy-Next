@@ -15,7 +15,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 | 窗口 prefab | `Assets/BundleAssets/UI/` | 窗口 prefab 不嵌进其他 prefab，DGame 按地址单独加载 |
 | 字体 | `Assets/BundleAssets/Fonts/` | |
 | 特效、Spine | `Assets/BundleAssets/Effects/` 或对应功能目录 | 先核对收集分组再放 |
-| 特效依赖的材质、贴图、着色器 | `Assets/AssetArt/Effects/`（`Materials`、`Textures`、`Shaders`） | 不在收集范围，只随特效 Prefab 作依赖打包、不占地址；`01.mat`、`fx_energy` 这类泛名或与界面图同名的资源放这里不撞地址 |
+| 特效依赖的材质、贴图、着色器、序列帧图、Timeline 与 Legacy 动画 | `Assets/AssetArt/Effects/`（`Materials`、`Textures`、`Shaders`、`Timelines`、`Animations`） | 不在收集范围，只随特效 Prefab 作依赖打包、不占地址；`01.mat`、`fx_energy` 这类泛名或与界面图同名的资源放这里不撞地址 |
 | TMP 字体资产、精灵资产与材质预设 | `Assets/AssetArt/TMP/` | 只随界面 Prefab 作依赖打包、不占地址：精灵图是 Multiple，不符合 UIRaw 约定；字体资产与 `BundleAssets/Fonts` 里的 ttf 同名，放进去会撞地址。迁入后字体资产的字体源改指本工程 ttf，精灵资产挂在文字组件上，不改 `TMP Settings` |
 
 文件名沿用来源工程命名；与本工程已有资源重名时加功能前缀，并在任务记录里写明映射。
@@ -25,7 +25,21 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 - 资源导入命令只复制文件，迁入后 GUID 是新的：先迁贴图、着色器，再迁材质并用 `material set_properties` 重新挂贴图，再迁 Prefab 并用 `component set_properties` 重新挂粒子渲染器的材质，`AssetDatabase.SaveAssets()` 落盘后读回引用。材质里着色器用不到的旧属性仍指向来源 GUID，无害，不必清理。
 - 来源依赖用来源 Prefab 里的 `guid:` 反查来源 `.meta`（特效依赖常分散在 `GameResource/Effect` 与 `vfx_folder`）。复制保留文件内 fileID：Prefab 里的组件可直接用 `GlobalObjectId_V1-1-<新 Prefab guid>-<来源 fileID>-0` 作 target，fileID 取自来源 YAML 的 `--- !u!<类型> &<id>`。
 - 来源是嵌套 Prefab 的变体（如 `BoardItemEmitterLandingRingEffect` 套 `fx_normalchess_ring_001`）：先迁基础 Prefab，在临时场景里实例化、照来源变体改覆盖项，再用 `prefab create` 存成变体；临时场景用完删除。把特效嵌进已有界面 Prefab 也用临时场景：实例化两者，`gameobject_set_parent`（`world-position-stays=false`）后 `prefab_apply_overrides`，切回 `GameStart` 再删临时场景。
-- 本工程是内置管线，来源材质用 URP Shader Graph（如 `ParticleBasic[mask]`）时不装 URP：改绑一并迁入的来源 CG 着色器 `EffectPreview/Particles/Additive`，把来源的遮罩贴图挂到 `_MainTex`，再与来源截图比对。遮罩在 R 通道、alpha 全不透明的贴图不能改用 `AlphaBlend`（会画出不透明黑方块），只能用 `Additive`，比来源的 alpha 混合略亮。来源用内置粒子着色器的材质直接可用。
+- 本工程是内置管线，来源材质用 URP Shader Graph（`ParticleBasic[maintex]` / `[mask]`，都是 Alpha 混合）时不装 URP，按 alpha 来源改绑一并迁入的来源 CG 着色器（放 `AssetArt/Effects/Shaders`），再与来源截图比对：
+
+  | 来源 alpha | 改绑 | 属性对应 |
+  |---|---|---|
+  | 遮罩 `_ChannelMask_Texture` 的 R 通道（`[mask]` 固定取 R；没挂 `_MainTexCustom` 时 `_AlphaFrom_A_or_R` 不起作用） | `CGJOY/Effect/blend_mask`（`Effect_blend_mask.shader`） | 遮罩挂 `_MaskTex`，主贴图挂 `_MainTex`（没有留空即白）；HDR 的 `_MainColor` 拆成 `_Color` = `_MainColor` ÷ 最大分量、`_ColorLight` = 最大分量（上限 8），`_Alpha` 填 `_Color.a` |
+  | 主贴图 A 通道 | `EffectPreview/Particles/AlphaBlend` | 主贴图挂 `_MainTex` |
+  | 本来就是叠加 | `EffectPreview/Particles/Additive` | 同来源 |
+  | `[maintex]` 材质覆盖成叠加（`_Blend` 2、`_SrcBlend` 5、`_DstBlend` 1；Shader Graph 开了 Allow Material Override） | `EffectPreview/Particles/Additive` | `_MainTexCustom` 挂 `_MainTex`，`_MainColor` 填 `_Color`（`_Alpha` 乘进 alpha）；来源与它同样乘顶点色（奖励弹窗烟花 10 个材质） |
+
+  `blend_mask` 把 RGB 也乘了 `mask.r` 再按 `SrcAlpha` 混合，半透明边缘比来源暗：`_ColorLight` ≥ 4 的亮光被饱和掩盖（资源满级光效接近来源）；`_MainColor` 为 1 的白色柔光会画成比底色暗的灰圈（落地光环 `fx_touch_003` 实测），这类改用 `Additive`（略亮）。遮罩在 R 通道、alpha 全不透明的贴图不能用 `AlphaBlend`（会画出不透明黑方块）。来源用内置粒子着色器的材质直接可用。
+- 来源引用的材质在来源工程里本来就不存在（`.meta` 查不到 GUID）时迁入后置空；置空的渲染器只要仍会发射粒子、在内置管线下画出错误色，就关闭它（以来源运行截图为准）。发射关闭的粒子系统置空即可。
+- 变体与嵌套实例的覆盖项（`looping`、渲染器 `m_Enabled`、`m_IsActive` 等）读来源 YAML 的 `m_Modifications` 逐条照迁，不只看基础 Prefab。
+- 来源 Prefab 带自定义脚本（`GameImage`、`GameText`、`BaseUI` 等）时，迁入副本里它们是缺失脚本，直接改 Prefab 资源对象后 `SaveAssets` / `SavePrefabAsset` 都不会落盘。改在 `PrefabUtility.LoadPrefabContents` 里做：粒子材质按来源子节点序号路径重挂（同名兄弟节点不歧义），`RemoveMonoBehavioursWithMissingScript` 后按来源字段加 `Image`，文字从本工程原界面 `ComponentUtility.CopyComponent` 过来，再 `SaveAsPrefabAsset` 到目标路径（覆盖保存 GUID 不变）。迁入副本放临时目录，用完删除。
+- Timeline 迁入：`.playable` 与 Legacy `.anim` 直接复制；Director 的 `m_PlayableAsset` 与 `m_SceneBindings` 键（轨道在 Timeline 文件内的 fileID 不变）在上一步里用 `SerializedObject` 按来源顺序重填，Control 轨道的 `m_ExposedReferences` 是 Prefab 内引用，原样保留。曲线绑定用 `AnimationUtility` 改：`GetCurveBindings` 里来源自定义脚本的类型是 `MonoBehaviour`，按属性名换成等价组件（`m_Color.a` → `Image`，`m_fontColor.a` → `Text.m_Color.a`），代码要绑定的节点改名时同步改路径；`SetEditorCurve(旧, null)` 再 `SetEditorCurve(新, 曲线)`。读回时对来源与本工程用同一脚本各解析一次（Director 绑定 → Animator 所在节点 → 曲线路径与组件），比较空轨道绑定与未解析曲线。
+- 序列帧迁入：帧图放 `AssetArt/Effects/Textures/`，导入设置照来源（Sprite / Multiple，切片 rect 与 internalID 照来源 `.meta`）；来源 `SpriteRenderer` 节点改成 UGUI `Image`（不接射线）加 `GameLogic.SpriteAnim`，帧序与 `fps` 照来源 Prefab 的 `SpriteAnim` 序列化值，`sizeDelta` 按来源画面大小换算（如格子遮罩翻开 `tablecloth_01`，16 帧、25 fps）。`SpriteAnim` 在 Prefab 上默认不启用，由代码 `PlayOnce` / `Stop`。
 - 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
 - 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `particleCount > 0`，启用当帧为 0，等一帧再断言。显隐切整个特效实例。
 
@@ -42,7 +56,9 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 2. **读回** TextureImporter 的实际设置，再按来源工程同一资源的设置（纹理类型、过滤、压缩、最大尺寸、mipmap）用 `set_import_settings` 调整；不照搬其他项目的像素风参数。
 3. 修改图集或导入设置的序列化字段时，只改要改的字段。整体回写不完整的 `textureSettings` 会把其余字段清零。
 4. 触发重新导入后，通过真实 `ResourceModule` 加载一次检查运行时纹理与 Sprite；Inspector 显示的值不证明打包后的结果。
-5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧；本工程用 PlayMode 的 `Capture(name)`。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
+5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
+   - 本工程取图用 PlayMode 测试辅助（`OfflineMergeBoardTests`，存到 `GameUnity/Library/DGame.MergeBoard.Screenshots`，目录存在才存）：`CaptureSettled(name, seconds = 10)` 等在播的非无限循环 DOTween 补间和在播的 `SpriteAnim` 帧动画都结束再拍，超时抛 `TimeoutException` 并列出仍在播的补间目标与帧动画节点；`CaptureSequence(prefix, count, interval)` 按真实时间间隔连拍 `<prefix>-01…`。Timeline 画面不用 `CaptureSettled` 等（弹窗循环特效让 Director 约 92 秒才停），用连拍或等到指定 Director 时刻再拍。只等一帧的 `Capture(name)` 留给不对照的附件。Editor 外的覆盖层窗口用 MCP `capture_game_view`，`script_eval` 调 `ScreenCapture` 拍不到覆盖层。
+   - 对照与取证用 `python -X utf8 .agents/scripts/compare_shots.py <子命令>`（`-h` 看参数；裁剪框写 `x,y,w,h`，合成图输出 JPEG）：`collect --run <run-id> --since <HH:MM[:SS]|10m> [--into <子目录>]` 把这之后的截图原样拷进 `.agents/runs/<run-id>/` 并打印路径；`side <图…> --crop … -o x.jpg` 并排；`zoom <图> --crop … [--scale 4] -o x.jpg` 局部放大；`sheet <图…> [--columns 4] -o x.jpg` 连拍拼图；`diff <图A> <图B> [--crop …] [-o x.jpg]` 打印差异像素数与差异包围框。`diff` 只比无损 PNG，裁剪框排除无限循环补间（选中框呼吸等）、粒子和左上角 FPS 计数。
 
 ## 导入参数约定
 

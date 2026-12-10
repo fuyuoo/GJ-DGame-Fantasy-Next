@@ -18,6 +18,7 @@ namespace GameLogic
 		private Image m_imgOrderBadge;
 		private RectTransform m_rectItem;
 		private GameObject m_goLandingRing;
+		private GameObject m_goMaxResourceRear;
 		private Image m_imgPiece;
 		private RectTransform m_rectBubble;
 		private GameObject m_goHalfMask;
@@ -26,6 +27,8 @@ namespace GameLogic
 		private GameObject m_goCharge;
 		private Image m_imgChargeMask;
 		private GameObject m_goMaxLevel;
+		private GameObject m_goMaxResourceFront;
+		private GameObject m_goMaskUnlockAnim;
 		private RectTransform m_rectMask;
 		private GameObject m_goRewardMask;
 		private Image m_imgReward;
@@ -39,20 +42,23 @@ namespace GameLogic
 			m_imgOrderBadge = m_bindComponent.GetComponent<Image>(0);
 			m_rectItem = m_bindComponent.GetComponent<RectTransform>(1);
 			m_goLandingRing = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-			m_imgPiece = m_bindComponent.GetComponent<Image>(3);
-			m_rectBubble = m_bindComponent.GetComponent<RectTransform>(4);
-			m_goHalfMask = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
-			m_goEmitterBadge = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
-			m_goEmitterStamina = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
-			m_goCharge = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
-			m_imgChargeMask = m_bindComponent.GetComponent<Image>(9);
-			m_goMaxLevel = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
-			m_rectMask = m_bindComponent.GetComponent<RectTransform>(11);
-			m_goRewardMask = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
-			m_imgReward = m_bindComponent.GetComponent<Image>(13);
-			m_textRewardCount = m_bindComponent.GetComponent<Text>(14);
-			m_goDayMask = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
-			m_textUnlockDay = m_bindComponent.GetComponent<Text>(16);
+			m_goMaxResourceRear = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
+			m_imgPiece = m_bindComponent.GetComponent<Image>(4);
+			m_rectBubble = m_bindComponent.GetComponent<RectTransform>(5);
+			m_goHalfMask = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
+			m_goEmitterBadge = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_goEmitterStamina = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
+			m_goCharge = m_bindComponent.GetComponent<RectTransform>(9).gameObject;
+			m_imgChargeMask = m_bindComponent.GetComponent<Image>(10);
+			m_goMaxLevel = m_bindComponent.GetComponent<RectTransform>(11).gameObject;
+			m_goMaxResourceFront = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
+			m_goMaskUnlockAnim = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
+			m_rectMask = m_bindComponent.GetComponent<RectTransform>(14);
+			m_goRewardMask = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
+			m_imgReward = m_bindComponent.GetComponent<Image>(16);
+			m_textRewardCount = m_bindComponent.GetComponent<Text>(17);
+			m_goDayMask = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
+			m_textUnlockDay = m_bindComponent.GetComponent<Text>(19);
 		}
 
 		#endregion

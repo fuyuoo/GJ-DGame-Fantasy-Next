@@ -93,6 +93,11 @@ namespace GameLogic
         private bool m_autoEmitDue;
         // 玩家拿着棋子拖拽中（拿起到松手之间），这期间不提交自动补位。
         private bool m_dragging;
+        // “刚变为可交付”的门禁（来源 OrderViewAdapter）：上一次整体重算里可交付或已交付的订单 ID，每次重算换成这次的。
+        // 跳到终态不清空，恢复后仍可交付的不重标；第一次有状态的重算只登记。
+        private HashSet<int> m_deliverableOrders = new();
+        private HashSet<int> m_nextDeliverableOrders = new();
+        private bool m_ordersRegistered;
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts)
         {
@@ -180,8 +185,14 @@ namespace GameLogic
                     rewardCount = initial.Rewards[0].Count;
 
                 // 满级标按显示的棋子与格子状态判定：产品或资源棋子处在链顶，格子为普通状态（发射器、前置物不显示）。
-                bool maxLevel = states[cell] == CellState.Normal &&
-                    rules.Pieces[pieces[cell]] is { MergeResultId: 0, Kind: PieceKind.Product or PieceKind.Resource };
+                // 资源链顶另加资源满级光效。
+                var top = states[cell] == CellState.Normal && rules.Pieces[pieces[cell]] is { MergeResultId: 0 } piece ? piece : null;
+                var maxLevelMark = top?.Kind switch
+                {
+                    PieceKind.Resource => MergeMaxLevelMark.MarkAndGlow,
+                    PieceKind.Product => MergeMaxLevelMark.Mark,
+                    _ => MergeMaxLevelMark.None
+                };
                 var emitterBadge = MergeEmitterBadge.None;
                 // 角标和充能遮罩只显示在可激活的发射器上，充能中只有遮罩；手动发射器星星加体力，自动发射器只有星星。
                 if (m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(rules, now, cell))
@@ -191,7 +202,7 @@ namespace GameLogic
                     if (chargeEnd == 0 && rules.Pieces[pieces[cell]].Emitter is { } emitter)
                         emitterBadge = emitter.Mode == EmitMode.Auto ? MergeEmitterBadge.Star : MergeEmitterBadge.StarAndStamina;
                 }
-                data.Cells[cell] = new MergeCellView(pieces[cell], states[cell], unlockDay, rewardCount, maxLevel, emitterBadge);
+                data.Cells[cell] = new MergeCellView(pieces[cell], states[cell], unlockDay, rewardCount, maxLevelMark, emitterBadge);
             }
             DescribeSelection(data, now);
             string status = StatusText();
@@ -267,6 +278,7 @@ namespace GameLogic
         /// <summary>
         /// 订单栏显示的是 <see cref="MergeBoardShownState.Done"/> 里还没完成的订单；已有数量和能否交付按最新逻辑状态算，
         /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
+        /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -277,10 +289,14 @@ namespace GameLogic
             bool current = now.Day == m_shown.Day;
             for (int index = 0; index < done.Length; index++)
             {
-                if (done[index])
-                    continue;
-
                 var order = rules.Orders[orderIds[index]];
+                // 已交付的单（完成动画在播或已离栏）也留在门禁里：交付表现中途恢复到交付前时不重标。
+                if (done[index])
+                {
+                    m_nextDeliverableOrders.Add(order.Id);
+                    continue;
+                }
+
                 IReadOnlyList<int> owned = new int[order.Requirements.Count];
                 bool complete = false;
                 if (current)
@@ -291,6 +307,10 @@ namespace GameLogic
                 }
 
                 bool locked = m_queue.IsOrderLocked(index);
+                // 正在播放完成动画的订单留在原来的位置，不能再点。
+                bool deliverable = complete && !locked;
+                if (deliverable || locked)
+                    m_nextDeliverableOrders.Add(order.Id);
                 var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
                 foreach (var need in order.Requirements)
                 {
@@ -309,11 +329,14 @@ namespace GameLogic
                     Requirements = order.Requirements,
                     Owned = owned,
                     Rewards = order.Rewards,
-                    // 正在播放完成动画的订单留在原来的位置，不能再点。
-                    Deliverable = complete && !locked,
+                    Deliverable = deliverable,
+                    BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
                     Ready = complete || locked
                 });
             }
+            (m_deliverableOrders, m_nextDeliverableOrders) = (m_nextDeliverableOrders, m_deliverableOrders);
+            m_nextDeliverableOrders.Clear();
+            m_ordersRegistered = true;
 
             // 可交付的排在前面，同类内保持当天订单序列。List.Sort 不稳定，用位置作第二键。
             data.Orders.Sort((a, b) => a.Ready != b.Ready ? (a.Ready ? -1 : 1) : a.Index.CompareTo(b.Index));

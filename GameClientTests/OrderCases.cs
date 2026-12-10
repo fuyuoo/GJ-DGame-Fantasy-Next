@@ -18,7 +18,10 @@ internal static class OrderCases
         (nameof(ClaimEntryAppearsAfterTheLastOrderLands), ClaimEntryAppearsAfterTheLastOrderLands),
         (nameof(BoardStaysModalUntilTheDayAdvanceLands), BoardStaysModalUntilTheDayAdvanceLands),
         (nameof(OrderViewDataFollowsTheSessionRules), OrderViewDataFollowsTheSessionRules),
-        (nameof(RestoreDropsTasksAndRebuildsOrdersFromTheFullState), RestoreDropsTasksAndRebuildsOrdersFromTheFullState)
+        (nameof(RestoreDropsTasksAndRebuildsOrdersFromTheFullState), RestoreDropsTasksAndRebuildsOrdersFromTheFullState),
+        (nameof(OrderCardBecomesDeliverableOnce), OrderCardBecomesDeliverableOnce),
+        (nameof(DeliverableCardsAreNotReplayedOnOpenOrRestore), DeliverableCardsAreNotReplayedOnOpenOrRestore),
+        (nameof(DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery), DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery)
     ];
 
     // 第 1 天两单：Big 要 1×2、5×1，给 7 金币和棋子 7；Small 要 1×1，给 3 金币。日奖励 4 钻石、棋子 7×2、6 体力。
@@ -358,6 +361,155 @@ internal static class OrderCases
 
         board.Logic.DeliverOrder(Big);
         Check.True(board.Session.State.OrderDone[Big], "重建后可以交付");
+    }
+
+    /// <summary>
+    /// spec #135 Q4：订单只要可出售的 12。放 12 那次重算标“刚变为可交付”，之后落地、到点 Tick 的整体重算、点格子和拖拽的重算都不再标；
+    /// 卖掉 12 后不可交付、不标；再放 12 再标一次；交付后完成动画锁定中不可交付、不标。
+    /// </summary>
+    private static void OrderCardBecomesDeliverableOnce()
+    {
+        const int order = 301, recover = 120, plain = 0, empty = 8;
+        var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
+            settings: Settings(initialStamina: StaminaMax - 1, staminaRecoverSeconds: recover),
+            orders: [new(order, [new(Sellable, 1)], [Gold(1)])], days: [new(1, [], [order])]));
+        var view = board.View;
+        var data = view.Data;
+        Check.True(!data.Orders.Single().Deliverable, "放 12 前不可交付");
+
+        PutSellable(board);
+        Check.Sequence([order], view.BecameDeliverable, "放 12 那次重算标一次");
+        Check.True(data.Orders.Single().Deliverable, "放 12 后可交付");
+
+        view.BecameDeliverable.Clear();
+        view.CompleteAll();
+        int renders = view.Renders;
+        board.Session.LogicalTime = board.Session.State.StaminaAnchor + recover;
+        board.Tick();
+        Check.Equal(renders + 1, view.Renders, "体力恢复点 Tick 整体重算");
+        board.Logic.Tap(plain);
+        board.Logic.Drag(plain, empty);
+        Check.Equal(MergeCommandType.Drag, board.Session.Committed[^1].Command.Kind, "拖拽被接受");
+        view.CompleteAll();
+        Check.True(data.Orders.Single().Deliverable, "一直可交付");
+        Check.Sequence([], view.BecameDeliverable, "落地、Tick 与其他指令的重算不再标");
+
+        int sellable = CellOf(board.Session.State, Sellable);
+        board.Logic.Tap(sellable);
+        board.Logic.Sell();
+        Check.Equal(MergeCommandType.Sell, board.Session.Committed[^1].Command.Kind, "卖掉 12");
+        view.CompleteAll();
+        Check.True(!data.Orders.Single().Deliverable, "卖掉后不可交付");
+        Check.Sequence([], view.BecameDeliverable, "卖掉后不标");
+
+        PutSellable(board);
+        Check.Sequence([order], view.BecameDeliverable, "再放 12 再标一次");
+
+        view.BecameDeliverable.Clear();
+        view.CompleteAll();
+        board.Logic.DeliverOrder(0);
+        var card = data.Orders.Single();
+        Check.True(card.Ready && !card.Deliverable, "交付后完成动画锁定中，不可交付");
+        view.CompleteAll();
+        Check.Equal(0, data.Orders.Count, "完成落地后订单卡离开");
+        Check.Sequence([], view.BecameDeliverable, "交付后不标");
+    }
+
+    /// <summary>
+    /// spec #135 Q4：第 1 天 401 要 5（开局已凑齐）、402 要 12；第 2 天 403 要 9（开局在棋盘上）。
+    /// 打开时已可交付的 401 第一次有状态的重算只登记、之后也不标；恢复到同一状态后 401 不重标；
+    /// 恢复到 402 已凑齐的状态，只标 402 一次；两单交付后领取日奖励，换天落地前不标，落地后的重算标 403，前一天的订单不再出现。
+    /// </summary>
+    private static void DeliverableCardsAreNotReplayedOnOpenOrRestore()
+    {
+        const int ready = 401, later = 402, next = 403;
+        var board = new Board(Build(3, "5N 9N 0E 0E 0E 0E 0E 0E 0E",
+            orders:
+            [
+                new(ready, [new(Plain, 1)], [Gold(1)]),
+                new(later, [new(Sellable, 1)], [Gold(1)]),
+                new(next, [new(Replacement, 1)], [Gold(1)])
+            ],
+            days: [new(1, [Gold(1)], [ready, later]), new(2, [Gold(1)], [next])]));
+        var view = board.View;
+        var data = view.Data;
+        Check.Sequence([ready], data.Orders.Where(order => order.Deliverable).Select(order => order.OrderId), "打开时 401 已可交付");
+        Check.Sequence([], view.BecameDeliverable, "打开后第一次有状态的重算只登记");
+        board.Logic.Tap(0);
+        Check.Sequence([], view.BecameDeliverable, "之后的重算也不标");
+
+        var laterReady = board.Session.Game.Clone();
+        Check.Equal(MergeRejection.None, laterReady.Submit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, Sellable, 0),
+            1, board.Session.LogicalTime, allowGm: true).Rejection, "另一局里凑齐 402");
+        board.Session.Restore(board.Session.Game.Clone());
+        Check.Sequence([], view.BecameDeliverable, "恢复后仍可交付的 401 不重标");
+
+        board.Session.Restore(laterReady);
+        Check.Sequence([ready, later], data.Orders.Where(order => order.Deliverable).Select(order => order.OrderId),
+            "恢复后两单都可交付");
+        Check.Sequence([later], view.BecameDeliverable, "恢复到 402 已凑齐的状态，只标 402");
+
+        view.BecameDeliverable.Clear();
+        board.Logic.DeliverOrder(0);
+        board.Logic.DeliverOrder(1);
+        view.CompleteAll();
+        Check.True(data.CanClaimDay, "两单交付后出现领取入口");
+        board.Logic.ClaimDayReward();
+        Check.Equal(MergeEventKind.DayAdvanced, view.Pending.First().Event.Kind, "先播换天");
+        Check.Equal(0, data.Orders.Count, "换天落地前订单栏为空");
+        Check.Sequence([], view.BecameDeliverable, "换天落地前不标");
+
+        view.Pending.First().Land();
+        Check.Sequence([next], data.Orders.Select(order => order.OrderId), "换天落地后只有新一天的订单");
+        Check.Sequence([next], view.BecameDeliverable, "换天落地后的重算标新一天里凑齐的 403");
+        view.CompleteAll();
+        Check.Sequence([next], view.BecameDeliverable, "之后不再标");
+    }
+
+    /// <summary>
+    /// spec #135 用户故事 5：已交付的单在交付表现中途（完成动画锁定中、或已离栏而奖励还在飞）恢复到交付前，
+    /// 它一直可交付过，不再标“刚变为可交付”。
+    /// </summary>
+    private static void DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery()
+    {
+        const int order = 301;
+        var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
+            orders: [new(order, [new(Sellable, 1)], [Gold(1)])], days: [new(1, [], [order])]));
+        var view = board.View;
+        PutSellable(board);
+        view.CompleteAll();
+        var beforeDelivery = board.Session.Game.Clone();
+        view.BecameDeliverable.Clear();
+
+        board.Logic.DeliverOrder(0);
+        Check.True(view.Data.Orders.Single() is { Ready: true, Deliverable: false }, "交付后完成动画锁定中");
+        board.Session.Restore(beforeDelivery.Clone());
+        Check.True(view.Data.Orders.Single().Deliverable, "完成动画中途恢复到交付前，订单可交付");
+        Check.Sequence([], view.BecameDeliverable, "完成动画中途恢复不重标");
+
+        board.Logic.DeliverOrder(0);
+        while (view.Pending.First() is { Event.Kind: not MergeEventKind.OrderDelivered } play)
+            play.Complete();
+        view.Pending.First().Land();
+        Check.Equal(0, view.Data.Orders.Count, "完成落地，订单卡离栏");
+        Check.Equal(beforeDelivery.State.Gold, view.Data.Gold, "金币的表现还没落地");
+        board.Session.Restore(beforeDelivery.Clone());
+        Check.True(view.Data.Orders.Single().Deliverable, "离栏后恢复到交付前，订单可交付");
+        Check.Sequence([], view.BecameDeliverable, "离栏后恢复不重标");
+    }
+
+    private static void PutSellable(Board board) =>
+        Check.True(board.Session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, Sellable, 0), out var put) &&
+                   put == MergeRejection.None, "GM 放 12");
+
+    private static int CellOf(IMergeQuery state, int pieceId)
+    {
+        for (int cell = 0; cell < state.Cells.Count; cell++)
+        {
+            if (state.Cells[cell] == pieceId)
+                return cell;
+        }
+        throw new CheckFailed($"棋盘上没有棋子 {pieceId}");
     }
 
     /// <summary>逐条播完某一单交付的表现。</summary>

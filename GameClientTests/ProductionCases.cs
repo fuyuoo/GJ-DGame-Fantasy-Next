@@ -97,7 +97,7 @@ internal static class ProductionCases
         Check.Sequence([Produced], merged.RewardDepot, "奖励棋子进临时奖励仓");
         Check.Equal(beforeMerge.Stamina + RewardStamina, merged.Stamina, "奖励体力立即入账");
         Check.Equal(Produced, data.Cells[First].Piece, "合成结果落地前目标格显示旧棋子");
-        Check.Equal(new MergeCellView(Produced, CellState.Normal, 0, 0, false, MergeEmitterBadge.None), data.Cells[Second], "气泡落地前不显示");
+        Check.Equal(new MergeCellView(Produced, CellState.Normal, 0, 0, MergeMaxLevelMark.None, MergeEmitterBadge.None), data.Cells[Second], "气泡落地前不显示");
         Check.Equal(0, data.DepotCount, "奖励棋子落地前临时奖励仓入口不出现");
         Check.Equal(beforeMerge.Stamina, data.Stamina, "奖励体力落地前顶栏是旧值");
         board.View.CompleteAll();

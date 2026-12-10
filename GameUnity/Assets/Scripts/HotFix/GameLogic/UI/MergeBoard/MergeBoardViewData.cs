@@ -90,34 +90,44 @@ namespace GameLogic
         public readonly int UnlockDay;
         /// <summary>奖励遮罩的奖励数量（首项奖励），取会话规则的初始棋盘；0 为不是奖励遮罩。</summary>
         public readonly int RewardCount;
-        /// <summary>显示满级标：显示的棋子是产品或资源棋子、处在链顶（合成结果为 0），格子为普通状态。</summary>
-        public readonly bool MaxLevel;
+        /// <summary>满级标与资源满级光效：显示的棋子处在链顶（合成结果为 0）、格子为普通状态才显示。</summary>
+        public readonly MergeMaxLevelMark MaxLevelMark;
         /// <summary>发射器角标：所在格可激活、不在充能的发射器才显示。</summary>
         public readonly MergeEmitterBadge EmitterBadge;
 
-        public MergeCellView(int piece, CellState state, int unlockDay, int rewardCount, bool maxLevel,
+        public MergeCellView(int piece, CellState state, int unlockDay, int rewardCount, MergeMaxLevelMark maxLevelMark,
             MergeEmitterBadge emitterBadge)
         {
             Piece = piece;
             State = state;
             UnlockDay = unlockDay;
             RewardCount = rewardCount;
-            MaxLevel = maxLevel;
+            MaxLevelMark = maxLevelMark;
             EmitterBadge = emitterBadge;
         }
 
         public bool Equals(MergeCellView other) => Piece == other.Piece && State == other.State &&
-            UnlockDay == other.UnlockDay && RewardCount == other.RewardCount && MaxLevel == other.MaxLevel &&
+            UnlockDay == other.UnlockDay && RewardCount == other.RewardCount && MaxLevelMark == other.MaxLevelMark &&
             EmitterBadge == other.EmitterBadge;
 
         public override bool Equals(object obj) => obj is MergeCellView other && Equals(other);
 
         public override int GetHashCode() =>
-            HashCode.Combine(Piece, State, UnlockDay, RewardCount, MaxLevel, EmitterBadge);
+            HashCode.Combine(Piece, State, UnlockDay, RewardCount, MaxLevelMark, EmitterBadge);
 
         public static bool operator ==(MergeCellView left, MergeCellView right) => left.Equals(right);
 
         public static bool operator !=(MergeCellView left, MergeCellView right) => !left.Equals(right);
+    }
+
+    /// <summary>满级标的三态（资源满级光效只叠在满级标之上）。</summary>
+    internal enum MergeMaxLevelMark
+    {
+        None,
+        /// <summary>只有满级标：产品链顶。</summary>
+        Mark,
+        /// <summary>满级标加循环的资源满级光效（随棋子走）：资源链顶。</summary>
+        MarkAndGlow
     }
 
     /// <summary>发射器角标的三态（来源：体力只给非自动发射器）。</summary>
@@ -152,6 +162,11 @@ namespace GameLogic
         public IReadOnlyList<RewardEntry> Rewards;
         /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>
         public bool Deliverable;
+        /// <summary>
+        /// 刚变为可交付：可交付，且上一次整体重算时不可交付，只在这一次重算为真，订单栏据此播一次性爆光与抖动。
+        /// 打开页面时、跳到终态（含快照恢复）后仍可交付的不标，不补播。
+        /// </summary>
+        public bool BecameDeliverable;
         /// <summary>需求底板按凑齐显示：可交付，或已经交付、正在播放完成动画。</summary>
         public bool Ready;
     }

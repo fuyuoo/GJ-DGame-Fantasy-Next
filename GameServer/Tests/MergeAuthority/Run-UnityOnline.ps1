@@ -94,6 +94,9 @@ $exercise = {
             throw "Unity 联机验收未通过：$($result | ConvertTo-Json -Depth 6 -Compress)"
         }
         Write-Output "Unity 联机验收通过：$($summary.passed)/$($summary.total)"
+        # 通过时也列出最慢的 5 条，便于发现变慢的用例。
+        $result.results | Sort-Object duration -Descending | Select-Object -First 5 |
+            ForEach-Object { Write-Output ("  {0,6:N1} s  {1}" -f $_.duration, $_.fullName) }
     } finally {
         Remove-Item -LiteralPath $fixture
     }

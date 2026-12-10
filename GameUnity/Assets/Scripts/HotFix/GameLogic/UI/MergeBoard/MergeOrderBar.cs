@@ -102,7 +102,7 @@ namespace GameLogic
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
 
         /// <summary>
-        /// 订单栏自己启动的补间（入场、滑动补位、列表回滚、领取提示气泡）直接完成，下一次刷新各单元直接就位。
+        /// 订单栏自己启动的补间（入场、滑动补位、列表回滚、领取提示气泡）直接完成，可交付特效停下隐藏，下一次刷新各单元直接就位。
         /// 切后台、快照恢复、读档时订单栏按完整状态重建，不再播过渡。
         /// </summary>
         public void CompleteAnimations()
@@ -113,6 +113,7 @@ namespace GameLogic
             {
                 DOTween.Complete(card.Cell);
                 DOTween.Complete(card.Body);
+                card.Widget.StopDeliverableEffects();
             }
             m_rendered = false;
         }
@@ -176,7 +177,7 @@ namespace GameLogic
                 bool created = !m_cards.TryGetValue(order.OrderId, out var card);
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order);
-                scrollToFront |= order.Deliverable && !card.Widget.Deliver.activeSelf && m_rendered;
+                scrollToFront |= order.BecameDeliverable && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Owned.SequenceEqual(order.Owned))
                     Show(card, order);
@@ -188,6 +189,9 @@ namespace GameLogic
                     card.Body.DOScale(1f, ENTER_SECONDS).SetEase(Ease.OutBack).SetDelay(entering++ * ENTER_STAGGER_SECONDS)
                         .SetLink(card.Body.gameObject);
                 }
+                // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。
+                if (order.BecameDeliverable)
+                    card.Widget.PlayBecameDeliverable();
                 x += CARD_WIDTH + GAP;
             }
 
@@ -204,7 +208,7 @@ namespace GameLogic
             }
 
             m_content.sizeDelta = new Vector2(x - GAP + LEFT, HEIGHT);
-            // 来源：有订单变成可交付时，列表回到最前面露出它。
+            // 来源：有订单刚变为可交付时，列表回到最前面露出它（首次渲染不滑）。
             if (scrollToFront)
             {
                 DOTween.Kill(m_content);
@@ -270,7 +274,7 @@ namespace GameLogic
         private void Show(Card card, MergeOrderViewData order)
         {
             card.Shown = order;
-            card.Widget.Deliver.SetActive(order.Deliverable);
+            card.Widget.ShowDeliverable(order.Deliverable);
             var requirements = card.Widget.Requirements;
             for (int i = 0; i < requirements.Count; i++)
             {
