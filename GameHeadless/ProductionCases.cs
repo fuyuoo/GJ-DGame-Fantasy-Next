@@ -10,7 +10,7 @@ using static CaseFixture;
 /// 1→2→3（合成出 2 必掉 60 秒气泡 7，合成出 3 必掉不带气泡的 9）；5 链顶；7→8（气泡释放价 4，合成出 8 的掉落只有「不掉落」）；
 /// 13→14；资源棋子 9 金币 3、11 体力 5、12 钻石 2；
 /// 发射器 20（袋 [1]，每层 3 次 × 2 层，充能 60 秒，跳过系数 7）、21（袋 [1×2, 5×1]，10 次 × 1 层）、
-/// 22（袋 [1]，2 次 × 1 层，耗尽后变成 5）、23（非手动）、24（袋 [1]，10 次 × 1 层）。
+/// 22（袋 [1]，2 次 × 1 层，耗尽后变成 5）、24（袋 [1]，10 次 × 1 层）；23 是普通产品（链 11 链顶）。
 /// </summary>
 internal static class ProductionCases
 {
@@ -40,7 +40,7 @@ internal static class ProductionCases
             "BoardFull [1N 1N 1N 5N 24N 1N 1N 1N 1N] 93/100/100 depot[] t1007");
     }
 
-    /// <summary>非手动发射器、普通棋子、半遮罩里的发射器、空格、越界都点不了；体力不足拒绝且不扣，耗体力取配置。</summary>
+    /// <summary>普通棋子（23、5）、半遮罩里的发射器、空格、越界都点不了；体力不足拒绝且不扣，耗体力取配置。</summary>
     private static FixedCase EmitterRejections()
     {
         var script = new Script(Rules(4, "23N 5N 20H 0E"));
@@ -477,19 +477,18 @@ internal static class ProductionCases
     {
         var initial = InitialCells(width, cells, rewards);
         MergePiece Product(int id, int chain, int level, int result, int releasePrice = 0, params PieceDrop[] drops) =>
-            new(id: id, kind: PieceKind.Product, subType: 0, level: level, chainId: chain, mergeResultId: result,
+            new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: 0, bubbleReleasePrice: releasePrice, disposal: PieceDisposal.Delete, sellPrice: 0,
                 afterMergeDrops: drops, emitter: null);
         MergePiece Resource(int id, int chain, RewardType type, int value) =>
-            new(id: id, kind: PieceKind.Resource, subType: (int)type, level: 1, chainId: chain, mergeResultId: 0,
+            new(id: id, kind: PieceKind.Resource, resourceType: type, level: 1, chainId: chain, mergeResultId: 0,
                 resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
                 afterMergeDrops: [], emitter: null);
-        MergePiece Emitter(int id, int chain, int uses, int layers, int depleted = 0, int subType = MergeGame.ManualEmitter,
-            params PieceCount[] bag) =>
-            new(id: id, kind: PieceKind.Emitter, subType: subType, level: 1, chainId: chain, mergeResultId: 0,
+        MergePiece Emitter(int id, int chain, int uses, int layers, int depleted = 0, params PieceCount[] bag) =>
+            new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
                 afterMergeDrops: [],
-                emitter: new MergeEmitterRule(dropBag: bag.Length == 0 ? [new PieceCount(1, 1)] : bag,
+                emitter: new MergeEmitterRule(mode: EmitMode.Manual, dropBag: bag.Length == 0 ? [new PieceCount(1, 1)] : bag,
                     usesPerLayer: uses, layers: layers, chargeSeconds: 60, skipChargeFactor: 7,
                     depletedPieceId: depleted));
         return MergeRules.FromTables(new MergeRuleSources
@@ -506,7 +505,7 @@ internal static class ProductionCases
                 Resource(12, 6, RewardType.Diamond, 2),
                 Emitter(20, 8, 3, 2),
                 Emitter(21, 9, 10, 1, bag: [new PieceCount(1, 2), new PieceCount(5, 1)]),
-                Emitter(22, 10, 2, 1, depleted: 5), Emitter(23, 11, 3, 1, subType: 2), Emitter(24, 12, 10, 1)
+                Emitter(22, 10, 2, 1, depleted: 5), Product(23, 11, 1, 0), Emitter(24, 12, 10, 1)
             ],
             CellStates = CellStates(),
             InitialCells = initial,

@@ -61,6 +61,9 @@ namespace GameLogic
 
         public override bool FullScreen => true;
 
+        /// <summary>棋盘页空闲：表现播完、格子和订单卡都可操作（见 <see cref="MergeBoardViewLogic.Idle"/>）。供测试等待后再输入。</summary>
+        public bool Idle => m_viewLogic != null && m_viewLogic.Idle;
+
         protected override ModelType GetModelType() => ModelType.NoneType;
 
         protected override void ScriptGenerator()

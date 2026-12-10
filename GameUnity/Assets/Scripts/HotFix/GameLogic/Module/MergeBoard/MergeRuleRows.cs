@@ -30,7 +30,7 @@ namespace GameLogic
         public static MergePiece Piece(MergePieceConfig row) => new(
             id: row.Id,
             kind: (PieceKind)row.Kind,
-            subType: row.SubType,
+            resourceType: (RewardType?)row.ResourceType,
             level: row.Level,
             chainId: row.ChainId,
             mergeResultId: row.MergeResultId,
@@ -40,9 +40,11 @@ namespace GameLogic
             sellPrice: row.SellPrice,
             afterMergeDrops: row.AfterMergeDrops.ConvertAll(drop => new PieceDrop(drop.PieceId, drop.Weight, drop.BubbleSeconds)),
             // 非发射器行误填了发射器字段时也带上，交给共享核心照常校验并计入配置版本。
-            emitter: (PieceKind)row.Kind == PieceKind.Emitter || row.DropBag.Count > 0 || row.UsesPerLayer != 0 ||
-                     row.Layers != 0 || row.ChargeSeconds != 0 || row.SkipChargeFactor != 0 || row.DepletedPieceId != 0
+            emitter: (PieceKind)row.Kind == PieceKind.Emitter || row.EmitMode != null || row.DropBag.Count > 0 ||
+                     row.UsesPerLayer != 0 || row.Layers != 0 || row.ChargeSeconds != 0 || row.SkipChargeFactor != 0 ||
+                     row.DepletedPieceId != 0
                 ? new MergeEmitterRule(
+                    mode: (EmitMode?)row.EmitMode,
                     dropBag: row.DropBag.ConvertAll(entry => new PieceCount(entry.PieceId, entry.Count)),
                     usesPerLayer: row.UsesPerLayer,
                     layers: row.Layers,
@@ -52,7 +54,8 @@ namespace GameLogic
                 : null);
 
         public static MergeCellStateRule CellStateRule(MergeCellStateConfig row) => new((CellState)row.State, row.CanMove,
-            row.CanMerge, row.CanTap, row.CanDrag, row.CanTarget, row.CanSubmitOrder, (CellState?)row.NextState);
+            row.CanMerge, row.CanActivate, row.CanDispose, row.CanStore, row.CanDrag, row.CanTarget, row.CanSubmitOrder,
+            (CellState?)row.NextState);
 
         public static MergeInitialCell InitialCell(MergeInitialBoardConfig row) => new(row.Id, row.X, row.Y, row.PieceId,
             (CellState)row.State, row.UnlockDay, row.Rewards.ConvertAll(Reward));

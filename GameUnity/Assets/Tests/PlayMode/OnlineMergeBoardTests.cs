@@ -21,15 +21,24 @@ using static OfflineMergeBoardTests;
 public sealed class OnlineMergeBoardTests
 {
     [UnityTest]
-    public IEnumerator PlayerCanOpenPredictAndResendTheOnlineBoard() => PlayOnline(reconnect: false);
+    public IEnumerator PlayerCanOpenPredictAndResendTheOnlineBoard() => Run(PlayOnline(reconnect: false));
 
     [UnityTest]
-    public IEnumerator ReconnectResendsAnOfflineBatchAfterValidatingTheSnapshot() => PlayOnline(reconnect: true);
+    public IEnumerator ReconnectResendsAnOfflineBatchAfterValidatingTheSnapshot() => Run(PlayOnline(reconnect: true));
 
     [UnityTest]
-    public IEnumerator CancelledConnectAndRepeatLoginLeaveNoOldSession() => PlayOnline(reconnect: false, repeatLogin: true);
+    public IEnumerator CancelledConnectAndRepeatLoginLeaveNoOldSession() =>
+        Run(PlayOnline(reconnect: false, repeatLogin: true));
 
-    private static IEnumerator PlayOnline(bool reconnect, bool repeatLogin = false)
+    [UnityTest]
+    public IEnumerator PlayerCompletesDayOneByProductionAlone() => Run(PlayOnline(reconnect: false, production: true));
+
+    /// <summary>失败路径也执行 <see cref="PlayOnline"/> 和沿途协程的 finally，见 <see cref="OfflineMergeBoardTests.Run"/>。</summary>
+    [TearDown]
+    public void DisposeAbandonedTest() => DisposeAbandoned();
+
+    /// <param name="production">新账号只用界面输入、不用 GM 完成第 1 天并领取日奖励（spec #86 Q17）。</param>
+    private static IEnumerator PlayOnline(bool reconnect, bool repeatLogin = false, bool production = false)
     {
         const string fixture = "Library/DGame.MergeBoard.OnlineFixture";
         if (!File.Exists(fixture))
@@ -56,7 +65,7 @@ public sealed class OnlineMergeBoardTests
         bool registered = false;
         bool authenticated = false;
         bool mismatch = false;
-        bool wrongVersion = !reconnect && !repeatLogin;
+        bool wrongVersion = !reconnect && !repeatLogin && !production;
         bool? cancelledConnect = null;
         bool replacementLoggedIn = false;
         Session replacement = null;
@@ -67,20 +76,25 @@ public sealed class OnlineMergeBoardTests
         int confirmations = 0;
         int recoveries = 0;
         string previousBranch = "";
-        var batches = new List<(string Branch, (long Sequence, MergeCommandKind Kind, int A, int B)[] Commands, long[] Times)>();
+        var batches = new List<(string Branch, (long Sequence, MergeCommandType Kind, int A, int B)[] Commands, long[] Times)>();
         var confirmedEvents = new List<MergeEvent>();
-        // 客户端已处理的最近一次服务器确认：序号和完整状态字节。arriving 是刚收到、客户端还没处理的那一条。
+        // 客户端已处理的最近一次服务器确认：序号、完整状态字节和摘要。arriving 是刚收到、客户端还没处理的那一条。
         long confirmed = 0;
         byte[] confirmedState = null;
-        (long Sequence, byte[] State) arriving = default;
+        string confirmedDigest = null;
+        (long Sequence, byte[] State, string Digest) arriving = default;
         long openedSequence = -1;
+        byte[] openingState = null;
+        // 按序号记录发给服务器的指令（重发覆盖同一序号）和服务器对每条指令的拒绝原因。
+        var sent = new SortedDictionary<long, (MergeCommand Command, long Time)>();
+        var serverRejections = new List<int>();
         var commits = new List<MergeCommitted>();
         void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => commits.Add(commit);
         // 客户端处理完一条确认后会通知界面刷新。
         void OnChanged(IMergeBoardSession _)
         {
             if (arriving.State != null)
-                (confirmed, confirmedState) = arriving;
+                (confirmed, confirmedState, confirmedDigest) = arriving;
         }
 
         void OnLog(string text, string _, LogType __)
@@ -104,11 +118,13 @@ public sealed class OnlineMergeBoardTests
                     open.PlayVersion = "merge-fixture-version";
             }
             if (message is C2G_MergeCommandRequest command)
+            {
                 batches.Add((command.Branch,
-                    command.Commands.Select(item => (item.Sequence, item.Kind,
-                        item.Drag?.Source ?? item.Cell?.Cell ?? item.ClaimReward?.PieceId ?? item.TakeFromBag?.BagIndex ??
-                        item.Gm?.PieceId ?? 0, item.Drag?.Target ?? 0)).ToArray(),
+                    command.Commands.Select(item => (item.Sequence, (MergeCommandType)item.Kind, item.A, item.B)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
+                foreach (var item in command.Commands)
+                    sent[item.Sequence] = (MergeCommand.Create((MergeCommandType)item.Kind, item.A, item.B, item.C), item.LogicalTime);
+            }
         }
 
         void OnReceive(Session session, IMessage message)
@@ -130,7 +146,7 @@ public sealed class OnlineMergeBoardTests
             {
                 mismatch = opened.Status == MergePlayStatus.VersionMismatch && opened.Snapshot == null;
                 if (opened.Status == MergePlayStatus.Success && string.IsNullOrEmpty(previousBranch))
-                    openedSequence = opened.Snapshot.ConfirmedSequence;
+                    (openedSequence, openingState) = (opened.Snapshot.ConfirmedSequence, opened.Snapshot.State.ToArray());
                 if (reconnect && opened.Status == MergePlayStatus.Success && !string.IsNullOrEmpty(previousBranch) &&
                     ++recoveries == 1)
                     opened.Snapshot.Digest = "bad-digest";
@@ -139,10 +155,11 @@ public sealed class OnlineMergeBoardTests
             {
                 foreach (var item in confirmation.Events)
                     confirmedEvents.Add(new MergeEvent((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value));
-                if (!reconnect && ++confirmations == 1)
+                serverRejections.AddRange(confirmation.Rejections);
+                if (!reconnect && !production && ++confirmations == 1)
                     DelayResponse(session, release => releaseFirstConfirmation = release);
                 else
-                    arriving = (confirmation.Sequence, confirmation.Snapshot.State.ToArray());
+                    arriving = (confirmation.Sequence, confirmation.Snapshot.State.ToArray(), confirmation.Snapshot.Digest);
             }
         }
 
@@ -195,6 +212,58 @@ public sealed class OnlineMergeBoardTests
                 "开局逻辑时间是服务器下发的 Unix 秒");
             AssertBoard(opening);
             AssertTopBar(opening);
+            if (production)
+            {
+                // 步数预算是当前配置下第 1 天指令数的 1.5 倍（spec #86 Q17、Q18）：从开局快照按同一选步、开局逻辑时间在本地跑完第 1 天得到条数。
+                var rules = session.Rules;
+                var simulated = MergeGame.Restore(rules, openingState);
+                int simulatedSteps = 0;
+                while (simulated.State.Day == 1)
+                {
+                    long time = simulated.State.LogicalTime;
+                    var next = ProductionStepPicker.Next(rules, simulated.Project(time));
+                    Assert.That(next, Is.Not.Null, $"本地模拟第 {simulatedSteps + 1} 步没有可做的事");
+                    Assert.That(simulated.Submit(next.Value, ++simulatedSteps, time).Rejection, Is.EqualTo(MergeRejection.None),
+                        $"本地模拟第 {simulatedSteps} 步被拒绝");
+                }
+                int budget = simulatedSteps * 3 / 2;
+
+                // 每步等表现落地后按当前状态选（与 Headless 脚本同一份选步），只经界面输入，直到领取日奖励并关闭弹窗。
+                while (session.State.Day == 1)
+                {
+                    Assert.That(commits.Count, Is.LessThan(budget), $"{budget} 步内完成第 1 天");
+                    var step = ProductionStepPicker.Next(rules, session.Project());
+                    Assert.That(step, Is.Not.Null, $"第 {commits.Count + 1} 步没有可做的事");
+                    yield return PlayStep(session, step.Value);
+                }
+
+                var played = commits.Select(commit => commit.Command).ToArray();
+                Debug.Log($"纯生产第 1 天：{played.Length} 步（本地模拟 {simulatedSteps} 步，预算 {budget}）");
+                Assert.That(played.Count(command => command.Kind == MergeCommandType.DeliverOrder),
+                    Is.EqualTo(rules.Days[0].OrderIds.Count), "第 1 天每个订单交付一次");
+                Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
+                Assert.That(session.State.Day, Is.EqualTo(2), "日奖励领取、弹窗关闭后进入第 2 天");
+                yield return WaitFor(() => confirmed == commits.Count && session.PendingCount == 0,
+                    "全部指令得到服务器确认，待确认队列清空", 60);
+                Assert.That(sent.Keys, Is.EqualTo(Enumerable.Range(1, commits.Count).Select(sequence => (long)sequence)),
+                    "发给服务器的序号从 1 连续到提交条数");
+                Assert.That(sent.Values.Select(item => item.Command), Is.EqualTo(played), "发给服务器的指令就是界面提交的指令");
+                Assert.That(played.Where(command => command.IsGm), Is.Empty, "没有 GM 指令");
+                Assert.That(serverRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
+                var replay = MergeGame.Restore(rules, openingState);
+                foreach (var item in sent)
+                    replay.Submit(item.Value.Command, item.Key, item.Value.Time);
+                Assert.That(replay.ComputeStateDigest(confirmed), Is.EqualTo(confirmedDigest),
+                    "本地从开局按同一批指令结算出的状态摘要与服务器一致");
+                AssertServerMatchesPrediction(session, confirmedState, "服务器确认后的状态与本地预测相同");
+                Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
+                AssertBoard(session.State);
+                AssertTopBar(session.State);
+                AssertOrderBar(session);
+                Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+                yield return Capture("online-production-day-one");
+                yield break;
+            }
             // 第一对合成后，结果与棋盘上另一个同 ID 棋子组成第二对。
             var first = FirstMergeablePair(session);
             (int Source, int Target, int Result) second = default;
@@ -257,7 +326,7 @@ public sealed class OnlineMergeBoardTests
                 Assert.That(batches, Has.Count.EqualTo(1));
                 Assert.That(batches[0].Branch, Is.Not.EqualTo(previousBranch));
                 Assert.That(batches[0].Commands, Is.EqualTo(new[]
-                    { (1L, MergeCommandKind.Drag, first.Source, first.Target), (2L, MergeCommandKind.Drag, second.Source, second.Target) }));
+                    { (1L, MergeCommandType.Drag, first.Source, first.Target), (2L, MergeCommandType.Drag, second.Source, second.Target) }));
                 Assert.That(confirmedEvents, Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                     "服务器确认的事件与本地预测逐条相同");
                 Assert.That(batches[0].Times, Is.Ordered, "补发保留每条指令提交时的逻辑时间，先后不乱");
@@ -275,9 +344,9 @@ public sealed class OnlineMergeBoardTests
                 yield return Click(Find("RetryMergeSync"));
                 yield return WaitFor(() => confirmed == 2, "原序号重试成功");
                 Assert.That(batches[1].Branch, Is.EqualTo(batches[0].Branch));
-                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, MergeCommandKind.Drag, first.Source, first.Target) }));
+                Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, MergeCommandType.Drag, first.Source, first.Target) }));
                 Assert.That(batches[1].Commands, Is.EqualTo(new[]
-                    { (1L, MergeCommandKind.Drag, first.Source, first.Target), (2L, MergeCommandKind.Drag, second.Source, second.Target) }));
+                    { (1L, MergeCommandType.Drag, first.Source, first.Target), (2L, MergeCommandType.Drag, second.Source, second.Target) }));
                 Assert.That(confirmedEvents, Is.EqualTo(commits[0].Events.Concat(commits[0].Events).Concat(commits[1].Events)),
                     "重发的首条返回同一份事件，服务器确认的事件与本地预测逐条相同");
             }
@@ -295,20 +364,20 @@ public sealed class OnlineMergeBoardTests
                 GameClient.Instance.Disconnect();
                 Assert.That(Feedback(), Does.Contain("断网续玩"));
             }
-            for (int i = 0; i < 4 && FirstManualEmitter(session) < 0; i++)
+            for (int i = 0; i < 4 && ProductionStepPicker.FirstManualEmitter(session.Rules, session.State) < 0; i++)
             {
-                var pair = FirstMerge(session, halfMaskTarget: true);
+                var pair = ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: true);
                 Assert.That(pair, Is.Not.Null, "正式棋盘能合成出手动发射器");
                 yield return Drag(pair.Value.Source, pair.Value.Target);
                 if (reconnect && i == 0)
                     Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的指令留在本地等待补发");
                 yield return WaitForPresentation(session);
             }
-            int emitter = FirstManualEmitter(session);
+            int emitter = ProductionStepPicker.FirstManualEmitter(session.Rules, session.State);
             Assert.That(emitter, Is.GreaterThanOrEqualTo(0), "正式棋盘能合成出手动发射器");
             int beforeTaps = commits.Count;
             int stamina = session.State.Stamina;
-            for (int i = 0; i < 12 && FirstMerge(session, halfMaskTarget: false) == null; i++)
+            for (int i = 0; i < 12 && ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: false) == null; i++)
                 yield return Tap(emitter);
             int outputs = commits.Skip(beforeTaps).Count(commit => commit.Command.Kind == MergeCommandType.TapEmitter);
             Assert.That(outputs, Is.GreaterThanOrEqualTo(2), "发射器至少产出两次");
@@ -316,7 +385,7 @@ public sealed class OnlineMergeBoardTests
             Assert.That(Shown("EnergyValue"), Is.EqualTo(session.State.Stamina.ToString()), "花掉的体力立即扣");
             yield return WaitForPresentation(session);
             AssertBoard(session.State);
-            var produced = FirstMerge(session, halfMaskTarget: false).Value;
+            var produced = ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: false).Value;
             int result = session.Rules.Pieces[session.State.Cells[produced.Source]].MergeResultId;
             yield return Drag(produced.Source, produced.Target);
             Assert.That(session.State.Cells[produced.Target], Is.EqualTo(result), "产出的棋子合成下一级");
@@ -325,7 +394,7 @@ public sealed class OnlineMergeBoardTests
             yield return Capture(reconnect ? "offline-continue-produced-merged" : "online-produced-merged");
             yield return WaitFor(() => confirmed == commits.Count, "生产指令全部得到服务器确认", 60);
             Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind),
-                Does.Contain(MergeCommandKind.TapEmitter), "点击发射器的指令发到了服务器");
+                Does.Contain(MergeCommandType.TapEmitter), "点击发射器的指令发到了服务器");
             Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                 "服务器确认的产出与合成事件和本地预测逐条相同");
             AssertServerMatchesPrediction(session, confirmedState, "服务器确认后的状态（含发射器充能）与本地预测相同");
@@ -405,8 +474,8 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => confirmed == commits.Count, "GM 生成与气泡、收取、领取指令全部得到服务器确认", 60);
             Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
             {
-                MergeCommandKind.GmPutPiece, MergeCommandKind.ReleaseBubble, MergeCommandKind.CollectResource,
-                MergeCommandKind.GmStoreReward, MergeCommandKind.ClaimReward
+                MergeCommandType.GmPutPiece, MergeCommandType.ReleaseBubble, MergeCommandType.CollectResource,
+                MergeCommandType.GmStoreReward, MergeCommandType.ClaimReward
             }), "GM 生成和后续指令都发到了服务器");
             Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                 "服务器按同一套规则结算 GM 生成：确认的事件和本地预测逐条相同");
@@ -488,8 +557,8 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => confirmed == commits.Count, "出售、撤销、入包、扩容、出包全部得到服务器确认", 60);
             Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
             {
-                MergeCommandKind.Sell, MergeCommandKind.Undo, MergeCommandKind.StoreToBag, MergeCommandKind.ExpandBag,
-                MergeCommandKind.TakeFromBag
+                MergeCommandType.Sell, MergeCommandType.Undo, MergeCommandType.StoreToBag, MergeCommandType.ExpandBag,
+                MergeCommandType.TakeFromBag
             }), "处置与背包指令都发到了服务器");
             Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                 "服务器确认的处置与背包事件和本地预测逐条相同");
@@ -519,7 +588,7 @@ public sealed class OnlineMergeBoardTests
             Assert.That(dayCommands.Count(kind => kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
             yield return WaitFor(() => confirmed == commits.Count, "交付订单和领取日奖励全部得到服务器确认", 60);
             Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
-                { MergeCommandKind.DeliverOrder, MergeCommandKind.ClaimDayReward }), "交付和领取指令都发到了服务器");
+                { MergeCommandType.DeliverOrder, MergeCommandType.ClaimDayReward }), "交付和领取指令都发到了服务器");
             Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
                 "服务器确认的交付与换天事件和本地预测逐条相同");
             AssertServerMatchesPrediction(session, confirmedState, "服务器确认后的状态（含经营日和订单）与本地预测相同");

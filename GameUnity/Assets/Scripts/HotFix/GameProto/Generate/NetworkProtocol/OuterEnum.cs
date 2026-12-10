@@ -16,35 +16,4 @@ namespace Fantasy
         UnsupportedCommand = 7,
     }
 
-    /// <summary>
-    /// 批同步指令类型，决定读取 CSMergeOperation 的哪一个参数
-    /// </summary>
-    public enum MergeCommandKind
-    {
-        Unknown = 0,
-        Drag = 1,
-        TapEmitter = 2,
-        SkipCharge = 3,
-        ReleaseBubble = 4,
-        PopBubble = 5,
-        CollectResource = 6,
-        Sell = 7,
-        Delete = 8,
-        Undo = 9,
-        StoreToBag = 10,
-        TakeFromBag = 11,
-        ExpandBag = 12,
-        ClaimReward = 13,
-        /// <summary>
-        /// GM：只有开发环境的服务器接受
-        /// </summary>
-        GmPutPiece = 14,
-        /// <summary>
-        /// GM：只有开发环境的服务器接受
-        /// </summary>
-        GmStoreReward = 15,
-        DeliverOrder = 16,
-        ClaimDayReward = 17,
-    }
-
 }

@@ -23,7 +23,8 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     {
         Id = _buf.ReadInt();
         Kind = (MergePieceKind)_buf.ReadInt();
-        SubType = _buf.ReadInt();
+        if(_buf.ReadBool()){ EmitMode = (MergeEmitMode)_buf.ReadInt(); } else { EmitMode = null; }
+        if(_buf.ReadBool()){ ResourceType = (MergeRewardType)_buf.ReadInt(); } else { ResourceType = null; }
         Level = _buf.ReadInt();
         ChainId = _buf.ReadInt();
         MergeResultId = _buf.ReadInt();
@@ -61,9 +62,13 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// </summary>
     public MergePieceKind Kind;
     /// <summary>
-    /// 子类型：手动发射器 1；资源棋子 1 体力 / 2 金币 / 3 钻石；其余 0
+    /// 发射方式：发射器必填，其余留空
     /// </summary>
-    public int SubType;
+    public MergeEmitMode? EmitMode;
+    /// <summary>
+    /// 资源类型：资源棋子必填体力、金币或钻石，其余留空
+    /// </summary>
+    public MergeRewardType? ResourceType;
     /// <summary>
     /// 等级
     /// </summary>
@@ -154,7 +159,8 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     {
         other.Id = Id;
         other.Kind = Kind;
-        other.SubType = SubType;
+        other.EmitMode = EmitMode;
+        other.ResourceType = ResourceType;
         other.Level = Level;
         other.ChainId = ChainId;
         other.MergeResultId = MergeResultId;
@@ -201,7 +207,8 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         return "{ "
         + "Id:" + Id + ","
         + "Kind:" + Kind + ","
-        + "SubType:" + SubType + ","
+        + "EmitMode:" + EmitMode + ","
+        + "ResourceType:" + ResourceType + ","
         + "Level:" + Level + ","
         + "ChainId:" + ChainId + ","
         + "MergeResultId:" + MergeResultId + ","

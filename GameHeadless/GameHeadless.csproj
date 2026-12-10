@@ -15,5 +15,7 @@
     <Compile Include="../GameServer/Server/Entity/Luban/*.cs" Link="Luban/Runtime/%(Filename)%(Extension)" />
     <Compile Include="../GameServer/Server/Hotfix/Scene/Game/Merge/MergeRuleTables.cs" Link="Luban/MergeRuleTables.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Luban/MergeRuleRows.cs" />
+    <!-- 纯生产选步和局面查找与 PlayMode 用例是同一份。 -->
+    <Compile Include="../GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs" Link="ProductionStepPicker.cs" />
   </ItemGroup>
 </Project>

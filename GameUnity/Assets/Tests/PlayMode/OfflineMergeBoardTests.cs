@@ -43,8 +43,37 @@ public sealed class OfflineMergeBoardTests
         public const int DayDone = 51000042;
     }
 
+    // Run 正在推进的协程，外层在底；用例正常结束时为空。
+    private static readonly Stack<IEnumerator> s_running = new();
+
+    /// <summary>
+    /// 推进用例，嵌套协程逐层包装后原样交给测试框架（保持原有帧时序），并记下每一层。
+    /// 测试框架在嵌套协程抛异常时直接丢下外层、不调 Dispose，
+    /// 用例和沿途协程（如 <see cref="PlayStep"/>）的 finally 都不执行，窗口、会话和事件订阅留给后续用例。
+    /// 记下各层后由 <see cref="DisposeAbandoned"/> 在 TearDown 里补上清理。
+    /// </summary>
+    internal static IEnumerator Run(IEnumerator test)
+    {
+        s_running.Push(test);
+        while (test.MoveNext())
+            yield return test.Current is IEnumerator nested ? Run(nested) : test.Current;
+        s_running.Pop();
+    }
+
+    /// <summary>从内到外 Dispose 失败时丢下的协程，执行它们挂起处外层的 finally；用例已经结束时什么也不做。</summary>
+    internal static void DisposeAbandoned()
+    {
+        while (s_running.Count > 0)
+            (s_running.Pop() as IDisposable)?.Dispose();
+    }
+
+    [TearDown]
+    public void DisposeAbandonedTest() => DisposeAbandoned();
+
     [UnityTest]
-    public IEnumerator GmCanMergeSaveReopenAndClearWithoutLoggingIn()
+    public IEnumerator GmCanMergeSaveReopenAndClearWithoutLoggingIn() => Run(GmCanMergeSaveReopenAndClearWithoutLoggingInSteps());
+
+    private static IEnumerator GmCanMergeSaveReopenAndClearWithoutLoggingInSteps()
     {
         yield return LoadLogin();
         var gm = Find("MergeGmEntry");
@@ -149,7 +178,9 @@ public sealed class OfflineMergeBoardTests
 
     /// <summary>GM 面板快捷区只有客户端 GM 一列：服务器 GM、批量、其他三列不存在；GM 表每行一个可点的快捷按钮，按表顺序。</summary>
     [UnityTest]
-    public IEnumerator GmPanelQuickAreaHasOnlyTheClientColumn()
+    public IEnumerator GmPanelQuickAreaHasOnlyTheClientColumn() => Run(GmPanelQuickAreaHasOnlyTheClientColumnSteps());
+
+    private static IEnumerator GmPanelQuickAreaHasOnlyTheClientColumnSteps()
     {
         yield return LoadLogin();
         try
@@ -181,7 +212,10 @@ public sealed class OfflineMergeBoardTests
     /// 打开时提示无法读档并按表开局，存档文件留着；清空后可以照常玩、保存和读回。
     /// </summary>
     [UnityTest]
-    public IEnumerator UnreadableGmSaveShowsANoticeAndPlaysAgainAfterClearing()
+    public IEnumerator UnreadableGmSaveShowsANoticeAndPlaysAgainAfterClearing() =>
+        Run(UnreadableGmSaveShowsANoticeAndPlaysAgainAfterClearingSteps());
+
+    private static IEnumerator UnreadableGmSaveShowsANoticeAndPlaysAgainAfterClearingSteps()
     {
         yield return LoadLogin();
         var gm = Find("MergeGmEntry");
@@ -247,7 +281,10 @@ public sealed class OfflineMergeBoardTests
     /// 中途关闭页面后重新打开直接是终态。用受控配置把一对可合成的棋子摆到奖励遮罩旁边。
     /// </summary>
     [UnityTest]
-    public IEnumerator PresentationLandsGainsLocksCellsAndSkipsToLatestOnClose()
+    public IEnumerator PresentationLandsGainsLocksCellsAndSkipsToLatestOnClose() =>
+        Run(PresentationLandsGainsLocksCellsAndSkipsToLatestOnCloseSteps());
+
+    private static IEnumerator PresentationLandsGainsLocksCellsAndSkipsToLatestOnCloseSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -337,7 +374,10 @@ public sealed class OfflineMergeBoardTests
 
     /// <summary>拖动时棋子跟着指针走并画在其他格子上面；松手没有落在格子上时回到原格，不产生指令。遮罩格拖不起来。</summary>
     [UnityTest]
-    public IEnumerator DraggedPieceFollowsThePointerAndReturnsToItsCell()
+    public IEnumerator DraggedPieceFollowsThePointerAndReturnsToItsCell() =>
+        Run(DraggedPieceFollowsThePointerAndReturnsToItsCellSteps());
+
+    private static IEnumerator DraggedPieceFollowsThePointerAndReturnsToItsCellSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -402,7 +442,10 @@ public sealed class OfflineMergeBoardTests
     /// 花掉的体力立即扣；发射器在产出动画期间可以连点；体力倒计时、充能遮罩和跳过按钮随状态显隐。
     /// </summary>
     [UnityTest]
-    public IEnumerator ProductionPresentsOutputBubbleCollectAndClaimWhenTheyLand()
+    public IEnumerator ProductionPresentsOutputBubbleCollectAndClaimWhenTheyLand() =>
+        Run(ProductionPresentsOutputBubbleCollectAndClaimWhenTheyLandSteps());
+
+    private static IEnumerator ProductionPresentsOutputBubbleCollectAndClaimWhenTheyLandSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -427,7 +470,7 @@ public sealed class OfflineMergeBoardTests
             AssertTopBar(opening);
             Assert.That(opening.Stamina, Is.EqualTo(settings.StaminaMax), "受控配置开局体力是满的");
             Assert.That(Find("EnergyGrowthBG", active: false).activeSelf, Is.False, "体力满时不显示恢复倒计时");
-            Assert.That(EmitterBadge(emitter), Is.True, "可点击的发射器显示体力角标");
+            Assert.That(EmitterBadge(emitter), Is.True, "可激活的发射器显示体力角标");
             Assert.That(ChargeActive(emitter), Is.False);
 
             // 产出：第一次点是选中，再点才产出。花掉的体力立即扣，棋子落地才出现。
@@ -551,7 +594,10 @@ public sealed class OfflineMergeBoardTests
     /// 逻辑立即换成替换棋子；气泡破掉前格子仍显示气泡和里面的原棋子，破掉后显示替换棋子并与逻辑一致。
     /// </summary>
     [UnityTest]
-    public IEnumerator PoppedBubbleShowsItsReplacementWhenThePopLands()
+    public IEnumerator PoppedBubbleShowsItsReplacementWhenThePopLands() =>
+        Run(PoppedBubbleShowsItsReplacementWhenThePopLandsSteps());
+
+    private static IEnumerator PoppedBubbleShowsItsReplacementWhenThePopLandsSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -626,7 +672,10 @@ public sealed class OfflineMergeBoardTests
     /// 挪开的订单卡没有被排回原位（定时更新不动订单栏）。恢复周期取 600 秒，等待的 2 秒内没有变化点。
     /// </summary>
     [UnityTest]
-    public IEnumerator IdleBoardTicksTheCountdownWithoutRedrawingOtherCells()
+    public IEnumerator IdleBoardTicksTheCountdownWithoutRedrawingOtherCells() =>
+        Run(IdleBoardTicksTheCountdownWithoutRedrawingOtherCellsSteps());
+
+    private static IEnumerator IdleBoardTicksTheCountdownWithoutRedrawingOtherCellsSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -666,7 +715,9 @@ public sealed class OfflineMergeBoardTests
 
     /// <summary>局部刷新-指令只改涉及格：一次移动落地后两格显示新棋子，无关格的哨兵图仍在。</summary>
     [UnityTest]
-    public IEnumerator AMoveRedrawsOnlyTheCellsItTouches()
+    public IEnumerator AMoveRedrawsOnlyTheCellsItTouches() => Run(AMoveRedrawsOnlyTheCellsItTouchesSteps());
+
+    private static IEnumerator AMoveRedrawsOnlyTheCellsItTouchesSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -707,7 +758,9 @@ public sealed class OfflineMergeBoardTests
     /// 结束时换回体力角标，气泡到点变成替换棋子；无关格的哨兵图一直在。
     /// </summary>
     [UnityTest]
-    public IEnumerator TimedChangesShowWithoutInput()
+    public IEnumerator TimedChangesShowWithoutInput() => Run(TimedChangesShowWithoutInputSteps());
+
+    private static IEnumerator TimedChangesShowWithoutInputSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -768,7 +821,9 @@ public sealed class OfflineMergeBoardTests
     /// 不会停在跳过前求出的充能结束时间上。
     /// </summary>
     [UnityTest]
-    public IEnumerator SkippingAChargeRecomputesTheNextChangePoint()
+    public IEnumerator SkippingAChargeRecomputesTheNextChangePoint() => Run(SkippingAChargeRecomputesTheNextChangePointSteps());
+
+    private static IEnumerator SkippingAChargeRecomputesTheNextChangePointSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -810,7 +865,9 @@ public sealed class OfflineMergeBoardTests
 
     /// <summary>体力不足时点击发射器：指令被拒绝、状态不变，弹出“体力不足”提示。</summary>
     [UnityTest]
-    public IEnumerator EmitterTapWithoutStaminaShowsATip()
+    public IEnumerator EmitterTapWithoutStaminaShowsATip() => Run(EmitterTapWithoutStaminaShowsATipSteps());
+
+    private static IEnumerator EmitterTapWithoutStaminaShowsATipSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -843,7 +900,9 @@ public sealed class OfflineMergeBoardTests
 
     /// <summary>提示-棋盘连续被拒：“体力不足”还在显示时把发射器拖进背包被拒，提示立即换成“不能入包”。</summary>
     [UnityTest]
-    public IEnumerator ConsecutiveRejectionsShowTheLatestTip()
+    public IEnumerator ConsecutiveRejectionsShowTheLatestTip() => Run(ConsecutiveRejectionsShowTheLatestTipSteps());
+
+    private static IEnumerator ConsecutiveRejectionsShowTheLatestTipSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -881,7 +940,9 @@ public sealed class OfflineMergeBoardTests
     /// 受控配置在处置用的局面上把第 1 天的订单只留一张，日奖励只给钻石。
     /// </summary>
     [UnityTest]
-    public IEnumerator ResourceRewardsFlyToTheirTopBarIcons()
+    public IEnumerator ResourceRewardsFlyToTheirTopBarIcons() => Run(ResourceRewardsFlyToTheirTopBarIconsSteps());
+
+    private static IEnumerator ResourceRewardsFlyToTheirTopBarIconsSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1002,7 +1063,9 @@ public sealed class OfflineMergeBoardTests
     /// 撤销的原格被占、背包满时被拒绝并有提示。背包面板的格数、扩容价取自传入的规则配置（初始 1 格、上限 3 格）。
     /// </summary>
     [UnityTest]
-    public IEnumerator DisposalLandsSaleGoldAndBackpackUpdatesAtOnce()
+    public IEnumerator DisposalLandsSaleGoldAndBackpackUpdatesAtOnce() => Run(DisposalLandsSaleGoldAndBackpackUpdatesAtOnceSteps());
+
+    private static IEnumerator DisposalLandsSaleGoldAndBackpackUpdatesAtOnceSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1157,7 +1220,9 @@ public sealed class OfflineMergeBoardTests
     /// 取出第 1 格后剩下的棋子挪到第 1 格，按新的背包重新显示。
     /// </summary>
     [UnityTest]
-    public IEnumerator BagRefreshRedrawsOnlyTheSlotsThatChanged()
+    public IEnumerator BagRefreshRedrawsOnlyTheSlotsThatChanged() => Run(BagRefreshRedrawsOnlyTheSlotsThatChangedSteps());
+
+    private static IEnumerator BagRefreshRedrawsOnlyTheSlotsThatChangedSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1216,7 +1281,10 @@ public sealed class OfflineMergeBoardTests
     /// 换天后的进度随 GM 存档读回；清空后从第 1 天重新开始。
     /// </summary>
     [UnityTest]
-    public IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup()
+    public IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup() =>
+        Run(GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopupSteps());
+
+    private static IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopupSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1282,7 +1350,10 @@ public sealed class OfflineMergeBoardTests
     /// 完成第 1 天并换天，订单卡的需求、数量、奖励和弹窗里的日奖励都按受控配置显示。
     /// </summary>
     [UnityTest]
-    public IEnumerator OrderBarClaimEntryAndRewardPopupFollowTheRulesPassedIn()
+    public IEnumerator OrderBarClaimEntryAndRewardPopupFollowTheRulesPassedIn() =>
+        Run(OrderBarClaimEntryAndRewardPopupFollowTheRulesPassedInSteps());
+
+    private static IEnumerator OrderBarClaimEntryAndRewardPopupFollowTheRulesPassedInSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1317,7 +1388,10 @@ public sealed class OfflineMergeBoardTests
     /// 一个奖励遮罩格的奖励数量改成与正式表不同、两组之间也不同的值，棋盘页各自显示受控值。
     /// </summary>
     [UnityTest]
-    public IEnumerator MaskUnlockDayAndRewardCountFollowTheRulesPassedIn()
+    public IEnumerator MaskUnlockDayAndRewardCountFollowTheRulesPassedIn() =>
+        Run(MaskUnlockDayAndRewardCountFollowTheRulesPassedInSteps());
+
+    private static IEnumerator MaskUnlockDayAndRewardCountFollowTheRulesPassedInSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1382,7 +1456,10 @@ public sealed class OfflineMergeBoardTests
     /// 后一单先播完（它的金币先落地），这时先交付的那单还在播，入口不出现；等它的奖励也落地才出现。
     /// </summary>
     [UnityTest]
-    public IEnumerator ClaimEntryWaitsForAnEarlierOrderThatIsStillPlaying()
+    public IEnumerator ClaimEntryWaitsForAnEarlierOrderThatIsStillPlaying() =>
+        Run(ClaimEntryWaitsForAnEarlierOrderThatIsStillPlayingSteps());
+
+    private static IEnumerator ClaimEntryWaitsForAnEarlierOrderThatIsStillPlayingSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1441,7 +1518,10 @@ public sealed class OfflineMergeBoardTests
 
     /// <summary>选中的棋子被订单交付扣走：扣除落地后取消选中，信息栏不再显示它。</summary>
     [UnityTest]
-    public IEnumerator DeliveringTheSelectedPieceClearsTheSelectionWhenItLands()
+    public IEnumerator DeliveringTheSelectedPieceClearsTheSelectionWhenItLands() =>
+        Run(DeliveringTheSelectedPieceClearsTheSelectionWhenItLandsSteps());
+
+    private static IEnumerator DeliveringTheSelectedPieceClearsTheSelectionWhenItLandsSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1485,7 +1565,10 @@ public sealed class OfflineMergeBoardTests
     /// 交付过的订单卡回到栏里、可以再交付；订单栏自己的补位滑动不再继续播。
     /// </summary>
     [UnityTest]
-    public IEnumerator RestoringWhileOrderCardsSlideRebuildsTheOrderBarFromTheFullState()
+    public IEnumerator RestoringWhileOrderCardsSlideRebuildsTheOrderBarFromTheFullState() =>
+        Run(RestoringWhileOrderCardsSlideRebuildsTheOrderBarFromTheFullStateSteps());
+
+    private static IEnumerator RestoringWhileOrderCardsSlideRebuildsTheOrderBarFromTheFullStateSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1558,7 +1641,10 @@ public sealed class OfflineMergeBoardTests
     /// 到达前一张卡原来位置的用时与不刷新时相同。先不刷新交付一次量出用时，读档回到交付之前，再边刷新边交付一次。
     /// </summary>
     [UnityTest]
-    public IEnumerator RefreshingWhileAnOrderCardSlidesKeepsItsArrivalTime()
+    public IEnumerator RefreshingWhileAnOrderCardSlidesKeepsItsArrivalTime() =>
+        Run(RefreshingWhileAnOrderCardSlidesKeepsItsArrivalTimeSteps());
+
+    private static IEnumerator RefreshingWhileAnOrderCardSlidesKeepsItsArrivalTimeSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1625,7 +1711,10 @@ public sealed class OfflineMergeBoardTests
     /// 奖励弹窗还开着时切到后台：弹窗关掉，没播完的换天表现被丢弃，界面直接是新一天的订单和解开的遮罩，棋盘可以操作。
     /// </summary>
     [UnityTest]
-    public IEnumerator PausingUnderTheRewardPopupRebuildsTheNextDayFromTheFullState()
+    public IEnumerator PausingUnderTheRewardPopupRebuildsTheNextDayFromTheFullState() =>
+        Run(PausingUnderTheRewardPopupRebuildsTheNextDayFromTheFullStateSteps());
+
+    private static IEnumerator PausingUnderTheRewardPopupRebuildsTheNextDayFromTheFullStateSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -1675,7 +1764,10 @@ public sealed class OfflineMergeBoardTests
     /// 重新打开按完整状态重建，直接是新一天的订单和解开的遮罩，棋盘可以操作。
     /// </summary>
     [UnityTest]
-    public IEnumerator ClosingTheBoardUnderTheRewardPopupRebuildsTheNextDayFromTheFullState()
+    public IEnumerator ClosingTheBoardUnderTheRewardPopupRebuildsTheNextDayFromTheFullState() =>
+        Run(ClosingTheBoardUnderTheRewardPopupRebuildsTheNextDayFromTheFullStateSteps());
+
+    private static IEnumerator ClosingTheBoardUnderTheRewardPopupRebuildsTheNextDayFromTheFullStateSteps()
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -2083,7 +2175,7 @@ public sealed class OfflineMergeBoardTests
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
-            piece.IsManualEmitter && production.Pieces[piece.Emitter.DropBag[0].PieceId].MergeResultId != 0);
+            piece.Emitter?.Mode == EmitMode.Manual && production.Pieces[piece.Emitter.DropBag[0].PieceId].MergeResultId != 0);
         var produced = production.Pieces[emitter.Emitter.DropBag[0].PieceId];
         var merged = production.Pieces[produced.MergeResultId];
         var resource = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
@@ -2100,12 +2192,12 @@ public sealed class OfflineMergeBoardTests
             index == first || index == first + 2 ? Cell(index, 0, CellState.Empty) :
             index == first + 1 ? Cell(index, emitter.Id, CellState.Normal) : cell).ToArray();
         MergePiece Piece(MergePiece piece, IReadOnlyList<PieceDrop> drops, MergeEmitterRule rule) => new(
-            id: piece.Id, kind: piece.Kind, subType: piece.SubType, level: piece.Level, chainId: piece.ChainId,
+            id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
             mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
             bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
             afterMergeDrops: drops, emitter: rule);
         var pieces = production.Pieces.Values.Select(piece =>
-            piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(
+            piece.Id == emitter.Id ? Piece(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
                 dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds,
                 skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
             piece.Id == merged.Id ? Piece(piece, new[] { new PieceDrop(resource.Id, 1, bubbleSeconds) }, piece.Emitter) :
@@ -2201,21 +2293,16 @@ public sealed class OfflineMergeBoardTests
         return cells;
     }
 
-    /// <summary>按下标顺序找第一对都在普通格、棋子表里有合成结果的同 ID 棋子；可以排除指定的格子。</summary>
+    /// <summary>
+    /// 按下标顺序找第一对可以对调的合成（源格下标小于目标格，两格都可拖起），取棋子表里的合成结果；可以排除指定的格子。
+    /// </summary>
     internal static (int Source, int Target, int Result) FirstMergeablePair(IMergeBoardSession session, params int[] excluded)
     {
         var state = session.State;
-        for (int source = 0; source < state.Cells.Count; source++)
+        foreach (var (source, target) in ProductionStepPicker.Merges(session.Rules, state, mergeOnlyTarget: false))
         {
-            if (state.States[source] != CellState.Normal || excluded.Contains(source))
-                continue;
-            int result = TbMergePieceConfig.DataMap[state.Cells[source]].MergeResultId;
-            for (int target = source + 1; result != 0 && target < state.Cells.Count; target++)
-            {
-                if (state.States[target] == CellState.Normal && state.Cells[target] == state.Cells[source] &&
-                    !excluded.Contains(target))
-                    return (source, target, result);
-            }
+            if (source < target && !excluded.Contains(source) && !excluded.Contains(target))
+                return (source, target, TbMergePieceConfig.DataMap[state.Cells[source]].MergeResultId);
         }
 
         Assert.Fail("棋盘上没有可合成的普通格棋子");
@@ -2223,35 +2310,71 @@ public sealed class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 按下标顺序找第一对可以合成的同 ID 棋子：源在普通格，目标在普通格；<paramref name="halfMaskTarget"/> 为真时目标也可以在半遮罩格。
+    /// 只用界面输入执行一步，再等表现落地：拖拽合成；点两次发射器或资源棋子（先选中再生效，已选中时一次）；
+    /// 选中后点出售或删除；点订单卡的交付按钮；点临时奖励仓入口；点领取入口，等奖励弹窗可点后领取并关闭。
+    /// 格子要等表现播完才解锁，可能晚于落地：输入前后都等棋盘页空闲，输入一次就要生效。
     /// </summary>
-    internal static (int Source, int Target)? FirstMerge(IMergeBoardSession session, bool halfMaskTarget)
+    internal static IEnumerator PlayStep(IMergeBoardSession session, MergeCommand step)
     {
-        var state = session.State;
-        for (int source = 0; source < state.Cells.Count; source++)
+        // 联机会话的状态对象原地更新，用提交事件判断这次输入有没有生效。
+        var committed = new List<MergeCommand>();
+        void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => committed.Add(commit.Command);
+        int order = session.Rules.Days[session.State.Day - 1].OrderIds.ToList().IndexOf(step.A);
+        yield return WaitForIdle();
+        GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+        try
         {
-            if (state.States[source] != CellState.Normal || session.Rules.Pieces[state.Cells[source]].MergeResultId == 0)
-                continue;
-            for (int target = 0; target < state.Cells.Count; target++)
+            yield return Input();
+        }
+        finally
+        {
+            GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+        }
+        Assert.That(committed, Is.EqualTo(new[] { step }), $"界面输入提交的正是选中的这一步：{step.Kind} {step.A} {step.B} {step.C}");
+
+        if (step.Kind == MergeCommandType.DeliverOrder)
+            yield return WaitFor(() => GameObject.Find($"MergeOrder{order}") == null, "完成动画播完后订单卡从栏里消失", 30);
+        if (step.Kind == MergeCommandType.ClaimDayReward)
+        {
+            yield return WaitFor(() => GameObject.Find("Btn_green1") is { } claim && claim.GetComponent<Button>().IsInteractable(),
+                "奖励弹窗入场播完后可以点领取", 30);
+            yield return Click(Find("Btn_green1"));
+            yield return WaitFor(() => GameObject.Find("MergePopupReward") == null, "点领取后弹窗关闭", 30);
+        }
+        yield return WaitForPresentation(session);
+        yield return WaitForIdle();
+
+        IEnumerator Input()
+        {
+            switch (step.Kind)
             {
-                if (target != source && state.Cells[target] == state.Cells[source] &&
-                    (state.States[target] == CellState.Normal || (halfMaskTarget && state.States[target] == CellState.HalfMask)))
-                    return (source, target);
+                case MergeCommandType.Drag:
+                    yield return Drag(step.A, step.B);
+                    break;
+                case MergeCommandType.TapEmitter or MergeCommandType.CollectResource:
+                    yield return Tap(step.A);
+                    if (committed.Count == 0)
+                        yield return Tap(step.A);
+                    break;
+                case MergeCommandType.Sell or MergeCommandType.Delete:
+                    yield return Tap(step.A);
+                    yield return Click(Find(step.Kind == MergeCommandType.Sell ? "Sell" : "Delete"));
+                    break;
+                case MergeCommandType.ClaimReward:
+                    yield return Click(Find("MergeRewardDepot").transform.Find("RewardDepot/Rewards").gameObject);
+                    break;
+                case MergeCommandType.DeliverOrder:
+                    yield return Click(Find($"MergeOrder{order}").transform.Find("OrdeItem/GameButton").gameObject);
+                    break;
+                case MergeCommandType.ClaimDayReward:
+                    yield return WaitFor(() => GameObject.Find("MergeDayRewardEntry") != null, "订单动画结束后出现领取入口", 30);
+                    yield return Click(Find("Img_daygift_button"));
+                    break;
+                default:
+                    Assert.Fail($"纯生产试玩不用 {step.Kind}");
+                    break;
             }
         }
-        return null;
-    }
-
-    /// <summary>普通格上的第一个手动发射器，没有返回 -1。</summary>
-    internal static int FirstManualEmitter(IMergeBoardSession session)
-    {
-        var state = session.State;
-        for (int cell = 0; cell < state.Cells.Count; cell++)
-        {
-            if (state.States[cell] == CellState.Normal && session.Rules.Pieces[state.Cells[cell]].IsManualEmitter)
-                return cell;
-        }
-        return -1;
     }
 
     /// <summary>与这次操作无关的一格：普通格上不是发射器的棋子，不在排除的格子里。</summary>
@@ -2259,7 +2382,8 @@ public sealed class OfflineMergeBoardTests
     {
         var state = session.State;
         return Enumerable.Range(0, state.Cells.Count).First(cell => state.States[cell] == CellState.Normal &&
-            state.Cells[cell] != 0 && !session.Rules.Pieces[state.Cells[cell]].IsManualEmitter && !excluded.Contains(cell));
+            state.Cells[cell] != 0 && session.Rules.Pieces[state.Cells[cell]].Emitter?.Mode != EmitMode.Manual &&
+            !excluded.Contains(cell));
     }
 
     /// <summary>把一格的棋子图标换成哨兵图：这一格之后只要被重新显示，哨兵图就会被换掉。</summary>
@@ -2410,6 +2534,11 @@ public sealed class OfflineMergeBoardTests
     /// <summary>等表现任务全部落地：格子、顶栏资源和临时奖励仓入口都与最新逻辑状态一致。</summary>
     internal static IEnumerator WaitForPresentation(IMergeBoardSession session) =>
         WaitFor(() => PresentationLanded(session), "表现任务全部落地", 30);
+
+    /// <summary>等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。</summary>
+    internal static IEnumerator WaitForIdle() => WaitFor(() =>
+        (GameModule.UIModule.GetWindow<MergeBoardUI>() ?? GameModule.UIModule.GetWindow<GmMergeBoardUI>()) is MergeBoardUI
+            { Idle: true }, "棋盘页空闲：表现播完、格子可操作", 30);
 
     private static bool PresentationLanded(IMergeBoardSession session)
     {

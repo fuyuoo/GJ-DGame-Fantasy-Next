@@ -85,6 +85,40 @@ class LubanHelperTests(TempProjectTestCase):
         self.assertEqual(workbook.active.cell(2, 2).value, "GuideStepParam?")
         workbook.close()
 
+    def test_enum_add_writes_named_sheet_and_comment_column(self):
+        data = Path(self.tmp.name) / "Datas"
+        (data / "Defines").mkdir(parents=True)
+        enums = openpyxl.Workbook()
+        enums.active.title = "通用"
+        enums.create_sheet("二合")
+        for sheet in enums.worksheets:
+            sheet.append(["##var", "full_name", "flags", "unique", "group", "comment", "tags", "*items"])
+            sheet.append(["##var", None, None, None, None, None, None, "name", "alias", "value", "comment", "tags"])
+            sheet.append(["##", "全名", "位标记", "唯一", None, None, None, "枚举名", "别名", "值", "注释", None])
+        enums.save(data / "Defines/__enums__.xlsx")
+        enums.close()
+
+        helper = self.luban_helper(data, Path(self.tmp.name) / "cache")
+        items = [{"name": "Manual", "value": 1, "alias": "手动"}, {"name": "Auto", "value": 2, "alias": "自动"}]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(helper.add_enum("MergeEmitMode", items, "不存在"))
+            self.assertTrue(helper.add_enum("MergeEmitMode", items, "二合", comment="发射方式"))
+
+        workbook = openpyxl.load_workbook(data / "Defines/__enums__.xlsx", data_only=True)
+        self.assertEqual(workbook["通用"].max_row, 3)
+        merge = workbook["二合"]
+        self.assertEqual([merge.cell(4, 2).value, merge.cell(4, 6).value, merge.cell(4, 7).value],
+                         ["MergeEmitMode", "发射方式", None])
+        workbook.close()
+
+        enum = helper.get_enum("MergeEmitMode")
+        self.assertEqual((enum["sheet"], enum["comment"]), ("二合", "发射方式"))
+        self.assertEqual([item["name"] for item in enum["items"]], ["Manual", "Auto"])
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(helper.update_enum("MergeEmitMode", comment="棋子发射方式"))
+        self.assertEqual(helper.get_enum("MergeEmitMode")["comment"], "棋子发射方式")
+
 
 if __name__ == "__main__":
     unittest.main()

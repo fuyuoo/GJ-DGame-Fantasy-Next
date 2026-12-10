@@ -24,7 +24,9 @@ public sealed partial class MergeCellStateConfig : Luban.BeanBase
         State = (MergeCellState)_buf.ReadInt();
         CanMove = _buf.ReadBool();
         CanMerge = _buf.ReadBool();
-        CanTap = _buf.ReadBool();
+        CanActivate = _buf.ReadBool();
+        CanDispose = _buf.ReadBool();
+        CanStore = _buf.ReadBool();
         CanDrag = _buf.ReadBool();
         CanTarget = _buf.ReadBool();
         CanSubmitOrder = _buf.ReadBool();
@@ -49,9 +51,17 @@ public sealed partial class MergeCellStateConfig : Luban.BeanBase
     /// </summary>
     public bool CanMerge;
     /// <summary>
-    /// 可点击
+    /// 可激活：点击发射、跳过充能、收取资源
     /// </summary>
-    public bool CanTap;
+    public bool CanActivate;
+    /// <summary>
+    /// 可处置：出售、删除
+    /// </summary>
+    public bool CanDispose;
+    /// <summary>
+    /// 可入包
+    /// </summary>
+    public bool CanStore;
     /// <summary>
     /// 可拖起
     /// </summary>
@@ -81,7 +91,9 @@ public sealed partial class MergeCellStateConfig : Luban.BeanBase
         other.State = State;
         other.CanMove = CanMove;
         other.CanMerge = CanMerge;
-        other.CanTap = CanTap;
+        other.CanActivate = CanActivate;
+        other.CanDispose = CanDispose;
+        other.CanStore = CanStore;
         other.CanDrag = CanDrag;
         other.CanTarget = CanTarget;
         other.CanSubmitOrder = CanSubmitOrder;
@@ -116,7 +128,9 @@ public sealed partial class MergeCellStateConfig : Luban.BeanBase
         + "State:" + State + ","
         + "CanMove:" + CanMove + ","
         + "CanMerge:" + CanMerge + ","
-        + "CanTap:" + CanTap + ","
+        + "CanActivate:" + CanActivate + ","
+        + "CanDispose:" + CanDispose + ","
+        + "CanStore:" + CanStore + ","
         + "CanDrag:" + CanDrag + ","
         + "CanTarget:" + CanTarget + ","
         + "CanSubmitOrder:" + CanSubmitOrder + ","

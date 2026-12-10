@@ -23,51 +23,15 @@ message G2Game_MergeResponse // IPeerResponse
     long ServerTime = 9; /// 开局时下发的服务器当前 Unix 秒
 }
 
+/// Outer CSMergeOperation 的内网副本：Kind 是共享核心 MergeCommandType 的整数值，A、B、C 的含义见共享核心指令类型
 message InnerMergeOperation
 {
     long Sequence = 1;
     long LogicalTime = 2; /// 逻辑时间，Unix 秒
-    int Kind = 3; /// Outer 的 MergeCommandKind
-    InnerMergeDrag Drag = 4;
-    InnerMergeCell Cell = 5;
-    InnerMergeTakeFromBag TakeFromBag = 6;
-    InnerMergeClaimReward ClaimReward = 7;
-    InnerMergeGm Gm = 8;
-    InnerMergeDeliverOrder DeliverOrder = 9;
-}
-
-message InnerMergeDrag
-{
-    int Source = 1;
-    int Target = 2;
-}
-
-message InnerMergeCell
-{
-    int Cell = 1;
-}
-
-message InnerMergeTakeFromBag
-{
-    int BagIndex = 1;
-    int Target = 2;
-}
-
-message InnerMergeClaimReward
-{
-    int PieceId = 1;
-}
-
-message InnerMergeDeliverOrder
-{
-    int OrderId = 1;
-}
-
-message InnerMergeGm
-{
-    int Cell = 1;
-    int PieceId = 2;
-    int BubbleSeconds = 3;
+    int Kind = 3;
+    int A = 4;
+    int B = 5;
+    int C = 6;
 }
 
 message InnerMergeSnapshot

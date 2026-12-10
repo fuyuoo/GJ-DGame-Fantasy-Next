@@ -81,7 +81,7 @@ namespace GameLogic
         internal void Show(MergeCellView view, string rewardIcon, float charge)
         {
             var state = view.State;
-            // 可点击的发射器右下角是它消耗的资源（体力）角标；充能中由时钟图标取代。
+            // 可激活的发射器右下角是它消耗的资源（体力）角标；充能中由时钟图标取代。
             m_hasEmitterBadge = view.EmitterBadge;
             m_imgEmitterBadge.SetSprite(view.EmitterBadge ? MergeIcons.Resource(RewardType.Stamina).Icon : null,
                 callback: s_drawLoaded, cancellationToken: m_destroyToken);

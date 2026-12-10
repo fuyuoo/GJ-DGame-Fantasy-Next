@@ -905,6 +905,10 @@ namespace Fantasy
         public List<int> Rejections { get; set; } = new();
     }
 
+    /// <summary>
+    /// 一条批同步指令。Kind 是共享核心 MergeCommandType 的整数值，A、B、C 的含义和个数由共享核心按类型定义（MergeCommand.ParameterCount），
+    /// 宿主原样透传；新增指令只改共享核心
+    /// </summary>
     [ProtoContract]
     public sealed partial class CSMergeOperation : IDisposable, IObjectPool
     {
@@ -927,18 +931,9 @@ namespace Fantasy
             Sequence = default;
             LogicalTime = default;
             Kind = default;
-            Drag?.Dispose();
-            Drag = default;
-            Cell?.Dispose();
-            Cell = default;
-            TakeFromBag?.Dispose();
-            TakeFromBag = default;
-            ClaimReward?.Dispose();
-            ClaimReward = default;
-            Gm?.Dispose();
-            Gm = default;
-            DeliverOrder?.Dispose();
-            DeliverOrder = default;
+            A = default;
+            B = default;
+            C = default;
             ObjectPool<CSMergeOperation>.Return(this);
         }
 
@@ -951,240 +946,17 @@ namespace Fantasy
         [ProtoMember(2)]
         public long LogicalTime { get; set; }
 
-        /// <summary>
-        /// 决定读取下面哪个参数；Undo、ExpandBag、ClaimDayReward 没有参数
-        /// </summary>
         [ProtoMember(3)]
-        public MergeCommandKind Kind { get; set; }
+        public int Kind { get; set; }
 
-        /// <summary>
-        /// Drag
-        /// </summary>
         [ProtoMember(4)]
-        public CSMergeDrag Drag { get; set; }
+        public int A { get; set; }
 
-        /// <summary>
-        /// TapEmitter、SkipCharge、ReleaseBubble、PopBubble、CollectResource、Sell、Delete、StoreToBag
-        /// </summary>
         [ProtoMember(5)]
-        public CSMergeCell Cell { get; set; }
+        public int B { get; set; }
 
-        /// <summary>
-        /// TakeFromBag
-        /// </summary>
         [ProtoMember(6)]
-        public CSMergeTakeFromBag TakeFromBag { get; set; }
-
-        /// <summary>
-        /// ClaimReward
-        /// </summary>
-        [ProtoMember(7)]
-        public CSMergeClaimReward ClaimReward { get; set; }
-
-        /// <summary>
-        /// GmPutPiece、GmStoreReward
-        /// </summary>
-        [ProtoMember(8)]
-        public CSMergeGm Gm { get; set; }
-
-        /// <summary>
-        /// DeliverOrder
-        /// </summary>
-        [ProtoMember(9)]
-        public CSMergeDeliverOrder DeliverOrder { get; set; }
-    }
-
-    [ProtoContract]
-    public sealed partial class CSMergeDrag : IDisposable, IObjectPool
-    {
-        [ProtoIgnore]
-        public bool IsRented { get; set; }
-
-        public static CSMergeDrag Create()
-        {
-            var message = ObjectPool<CSMergeDrag>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            Source = default;
-            Target = default;
-            ObjectPool<CSMergeDrag>.Return(this);
-        }
-
-        [ProtoMember(1)]
-        public int Source { get; set; }
-
-        [ProtoMember(2)]
-        public int Target { get; set; }
-    }
-
-    [ProtoContract]
-    public sealed partial class CSMergeCell : IDisposable, IObjectPool
-    {
-        [ProtoIgnore]
-        public bool IsRented { get; set; }
-
-        public static CSMergeCell Create()
-        {
-            var message = ObjectPool<CSMergeCell>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            Cell = default;
-            ObjectPool<CSMergeCell>.Return(this);
-        }
-
-        [ProtoMember(1)]
-        public int Cell { get; set; }
-    }
-
-    [ProtoContract]
-    public sealed partial class CSMergeTakeFromBag : IDisposable, IObjectPool
-    {
-        [ProtoIgnore]
-        public bool IsRented { get; set; }
-
-        public static CSMergeTakeFromBag Create()
-        {
-            var message = ObjectPool<CSMergeTakeFromBag>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            BagIndex = default;
-            Target = default;
-            ObjectPool<CSMergeTakeFromBag>.Return(this);
-        }
-
-        [ProtoMember(1)]
-        public int BagIndex { get; set; }
-
-        /// <summary>
-        /// 目标格；-1 为行优先第一个空格
-        /// </summary>
-        [ProtoMember(2)]
-        public int Target { get; set; }
-    }
-
-    [ProtoContract]
-    public sealed partial class CSMergeClaimReward : IDisposable, IObjectPool
-    {
-        [ProtoIgnore]
-        public bool IsRented { get; set; }
-
-        public static CSMergeClaimReward Create()
-        {
-            var message = ObjectPool<CSMergeClaimReward>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            PieceId = default;
-            ObjectPool<CSMergeClaimReward>.Return(this);
-        }
-
-        /// <summary>
-        /// 领取该棋子最后一次入仓的那条
-        /// </summary>
-        [ProtoMember(1)]
-        public int PieceId { get; set; }
-    }
-
-    [ProtoContract]
-    public sealed partial class CSMergeDeliverOrder : IDisposable, IObjectPool
-    {
-        [ProtoIgnore]
-        public bool IsRented { get; set; }
-
-        public static CSMergeDeliverOrder Create()
-        {
-            var message = ObjectPool<CSMergeDeliverOrder>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            OrderId = default;
-            ObjectPool<CSMergeDeliverOrder>.Return(this);
-        }
-
-        /// <summary>
-        /// 订单表的订单 ID
-        /// </summary>
-        [ProtoMember(1)]
-        public int OrderId { get; set; }
-    }
-
-    [ProtoContract]
-    public sealed partial class CSMergeGm : IDisposable, IObjectPool
-    {
-        [ProtoIgnore]
-        public bool IsRented { get; set; }
-
-        public static CSMergeGm Create()
-        {
-            var message = ObjectPool<CSMergeGm>.Rent();
-            return message;
-        }
-
-        public void Dispose()
-        {
-            if (!IsRented)
-            {
-                return;
-            }
-
-            Cell = default;
-            PieceId = default;
-            BubbleSeconds = default;
-            ObjectPool<CSMergeGm>.Return(this);
-        }
-
-        /// <summary>
-        /// GmPutPiece 的目标格
-        /// </summary>
-        [ProtoMember(1)]
-        public int Cell { get; set; }
-
-        [ProtoMember(2)]
-        public int PieceId { get; set; }
-
-        /// <summary>
-        /// GmPutPiece：大于 0 时生成气泡
-        /// </summary>
-        [ProtoMember(3)]
-        public int BubbleSeconds { get; set; }
+        public int C { get; set; }
     }
 
     [ProtoContract]

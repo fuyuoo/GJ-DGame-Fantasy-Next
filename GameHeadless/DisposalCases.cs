@@ -10,10 +10,12 @@ using static CaseFixture;
 /// </summary>
 internal static class DisposalCases
 {
-    public static FixedCase[] Run() => [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip()];
+    /// <param name="formal">正式配置，格子准入用例的正式表分支取它的格子状态表。</param>
+    public static FixedCase[] Run(MergeRules formal) =>
+        [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip(), CellAccess(formal), Placement(), SkipChargeAndDeleteAccess()];
 
     /// <summary>
-    /// 出售按售价加金币，删除不加；两者都只对普通格上处置方式相符的棋子有效：
+    /// 出售按售价加金币，删除不加；两者都只对所在格可处置（标准夹具只有普通格）且处置方式相符的棋子有效：
     /// 不可处置的棋子、用错指令、气泡、半遮罩、空格、越界都拒绝。
     /// </summary>
     private static FixedCase SellAndDelete()
@@ -84,7 +86,7 @@ internal static class DisposalCases
     }
 
     /// <summary>
-    /// 普通格上的棋子（含资源棋子）入包排到末尾，背包满拒绝；发射器、气泡、半遮罩、空格、越界不能入包。
+    /// 可入包格（标准夹具只有普通格）上的棋子（含资源棋子）入包排到末尾，背包满拒绝；发射器、气泡、半遮罩、空格、越界不能入包。
     /// 出包到指定空格或行优先第一个空格，取出后其余棋子前移；位置上没有棋子、指定格有棋子或越界拒绝。
     /// 第二局：棋盘满时出包到第一个空格被拒绝。
     /// </summary>
@@ -204,6 +206,118 @@ internal static class DisposalCases
             "negative undo gold rejected", "truncated rejected");
     }
 
+    /// <summary>
+    /// 激活、处置、入包按格子状态表放行（spec #86 场景 CellAccessFollowsControlledTables）。同一局面先用正式配置的格子状态表，
+    /// 再用受控表 A（半遮罩可激活）点半遮罩上的手动发射器、收取半遮罩上的资源棋子，最后用受控表 B（普通格不可处置、不可入包）出售、入包。
+    /// 正式表：半遮罩上的激活拒绝 CellLocked，普通格上的出售、入包成功；受控表结果相反。正式表改了这几列开关，本用例会出现差异。
+    /// </summary>
+    private static FixedCase CellAccess(MergeRules formalRules)
+    {
+        const string board = "20H 9H 1N 2N 0E 0E";
+        var formal = new Script(Rules(3, board, cellStates: [.. formalRules.CellStates.Values]));
+        formal.Open();
+        formal.Do(MergeCommand.TapEmitter(0));
+        formal.Do(MergeCommand.CollectResource(1));
+        formal.Do(MergeCommand.Sell(2));
+        formal.Do(MergeCommand.StoreToBag(3));
+
+        var activate = new Script(Rules(3, board, cellStates: WithRow(
+            new MergeCellStateRule(CellState.HalfMask, false, true, true, false, false, false, true, false, CellState.Normal))));
+        activate.Do(MergeCommand.TapEmitter(0));
+        activate.Do(MergeCommand.CollectResource(1));
+
+        var locked = new Script(Rules(3, board, cellStates: WithRow(
+            new MergeCellStateRule(CellState.Normal, true, true, true, false, false, true, true, true, null))));
+        locked.Do(MergeCommand.Sell(2));
+        locked.Do(MergeCommand.StoreToBag(3));
+        const string opening = " [20H 9H 1N 2N 0E 0E] 100/100/100 bag[]/2 undo[]";
+        return formal.Case("cell-access-follows-tables", [activate, locked],
+            "open" + opening,
+            "CellLocked" + opening, "CellLocked" + opening,
+            "None [20H 9H 0E 2N 0E 0E] 100/105/100 bag[]/2 undo[1@2 5] Sell 1 from 2; Res Gold+5 from 2",
+            "None [20H 9H 0E 0E 0E 0E] 100/105/100 bag[2]/2 undo[1@2 5] Store 2 3>bag0",
+            "None [20H 9H 1N 2N 1N 0E] 99/100/100 bag[]/2 undo[] Res Stamina-1 from 0; Spawn 1 0>4",
+            "None [20H 0E 1N 2N 1N 0E] 99/103/100 bag[]/2 undo[] Collect 9 from 1; Res Gold+3 from 1",
+            "CellLocked" + opening, "CellLocked" + opening);
+    }
+
+    /// <summary>
+    /// 新棋子只落空格（spec #86 场景 PlacementOnlyLandsOnEmptyCells）。3×3 棋盘：
+    /// GM 生成到第一个空格取行优先（格 2，按列会是格 3）；发射器产出落最近空格，同距离先比 X 再比 Y（先格 3、再格 7）。
+    /// 取出到第一个空格落格 0 后撤销原格被占（CellOccupied）；取出到气泡、半遮罩、发射器格拒绝 CellOccupied，
+    /// GM 生成到这些格拒绝 GmInvalid；领取临时奖励仓落行优先第一个空格。
+    /// </summary>
+    private static FixedCase Placement()
+    {
+        var script = new Script(Rules(3, "1N 2N 0E 0E 20N 0E 1B 0E 1H"));
+        script.Open();
+        script.Do(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, 3, 0), gm: true);
+        script.Do(MergeCommand.TapEmitter(4));
+        script.Do(MergeCommand.TapEmitter(4));
+        script.Do(MergeCommand.Sell(0));
+        script.Do(MergeCommand.StoreToBag(1));
+        script.Do(MergeCommand.TakeFromBag(0));
+        script.Do(MergeCommand.Undo());
+        script.Do(MergeCommand.StoreToBag(2));
+        foreach (int cell in new[] { 6, 8, 4 })
+            script.Do(MergeCommand.TakeFromBag(0, cell));
+        foreach (int cell in new[] { 6, 8, 4 })
+            script.Do(MergeCommand.GmPutPiece(cell, 3, 0), gm: true);
+        script.Do(MergeCommand.GmStoreReward(4), gm: true);
+        script.Do(MergeCommand.ClaimReward(4));
+        const string occupied = " [2N 0E 0E 1N 20N 0E 1B 1N 1H] 98/105/100 bag[3]/2 undo[1@0 5]";
+        return script.Case("placement-only-empty-cells",
+            "open [1N 2N 0E 0E 20N 0E 1B 0E 1H] 100/100/100 bag[]/2 undo[]",
+            "None [1N 2N 3N 0E 20N 0E 1B 0E 1H] 100/100/100 bag[]/2 undo[] Spawn 3 -1>2",
+            "None [1N 2N 3N 1N 20N 0E 1B 0E 1H] 99/100/100 bag[]/2 undo[] Res Stamina-1 from 4; Spawn 1 4>3",
+            "None [1N 2N 3N 1N 20N 0E 1B 1N 1H] 98/100/100 bag[]/2 undo[] Res Stamina-1 from 4; Spawn 1 4>7",
+            "None [0E 2N 3N 1N 20N 0E 1B 1N 1H] 98/105/100 bag[]/2 undo[1@0 5] Sell 1 from 0; Res Gold+5 from 0",
+            "None [0E 0E 3N 1N 20N 0E 1B 1N 1H] 98/105/100 bag[2]/2 undo[1@0 5] Store 2 1>bag0",
+            "None [2N 0E 3N 1N 20N 0E 1B 1N 1H] 98/105/100 bag[]/2 undo[1@0 5] Take 2 bag0>0",
+            "CellOccupied [2N 0E 3N 1N 20N 0E 1B 1N 1H] 98/105/100 bag[]/2 undo[1@0 5]",
+            "None" + occupied + " Store 3 2>bag0",
+            "CellOccupied" + occupied, "CellOccupied" + occupied, "CellOccupied" + occupied,
+            "GmInvalid" + occupied, "GmInvalid" + occupied, "GmInvalid" + occupied,
+            "None" + occupied + " Depot 4 x1 from -1",
+            "None [2N 4N 0E 1N 20N 0E 1B 1N 1H] 98/105/100 bag[3]/2 undo[1@0 5] Claim 4>1");
+    }
+
+    /// <summary>
+    /// 跳过充能的报价和指令、删除指令都按格子状态表放行。同一局面（普通格 0 上的手动发射器点了 3 次、正在充能）：
+    /// 标准表下报价为价格序列首项 0，跳过充能和删除格 1 的棋子 3 都成功；
+    /// 受控表（普通格不可激活、不可处置）下读同一份存档，报价为 -1，跳过充能和删除都拒绝 CellLocked。
+    /// </summary>
+    private static FixedCase SkipChargeAndDeleteAccess()
+    {
+        const string board = "20N 3N 0E 0E 0E 0E";
+        var standard = new Script(Rules(3, board));
+        standard.Setup(OpeningTime + 1, MergeCommand.TapEmitter(0), 3);
+        var charging = standard.Game.SaveState();
+        standard.Show();
+        standard.Note($"skip price {MergeGame.SkipChargePrice(standard.Game.Rules, standard.Game.State, 0)}");
+        standard.Do(MergeCommand.SkipCharge(0));
+        standard.Do(MergeCommand.Delete(1));
+
+        var locked = new Script(Rules(3, board, cellStates: WithRow(
+            new MergeCellStateRule(CellState.Normal, true, true, false, false, true, true, true, true, null))));
+        locked.Load(charging);
+        locked.Note($"skip price {MergeGame.SkipChargePrice(locked.Game.Rules, locked.Game.State, 0)}");
+        locked.Do(MergeCommand.SkipCharge(0));
+        locked.Do(MergeCommand.Delete(1));
+        const string tapped = " [20N 3N 1N 1N 1N 0E] 97/100/100 bag[]/2 undo[]";
+        return standard.Case("cell-access-skip-charge-delete", locked,
+            "state" + tapped,
+            "skip price 0",
+            "None" + tapped + " SkipCharge 0",
+            "None [20N 0E 1N 1N 1N 0E] 97/100/100 bag[]/2 undo[3@1 0] Delete 3 from 1",
+            "skip price -1",
+            "CellLocked" + tapped, "CellLocked" + tapped);
+    }
+
+    /// <summary>标准格子状态表换掉一行。</summary>
+    private static MergeCellStateRule[] WithRow(MergeCellStateRule row) =>
+        [.. CellStates().Select(rule => rule.State == row.State ? row : rule)];
+
     /// <summary>状态行：棋盘、资源、背包和撤销记录。</summary>
     private sealed class Script(MergeRules rules) : CaseScript(rules)
     {
@@ -217,16 +331,17 @@ internal static class DisposalCases
         }
     }
 
-    private static MergeRules Rules(int width, string cells, int diamond = 100, int bagInitial = 2)
+    private static MergeRules Rules(int width, string cells, int diamond = 100, int bagInitial = 2,
+        MergeCellStateRule[]? cellStates = null)
     {
         var initial = InitialCells(width, cells);
-        MergePiece Piece(int id, PieceKind kind, int subType, int chain, int level, int result, PieceDisposal disposal,
+        MergePiece Piece(int id, PieceKind kind, int chain, int level, int result, PieceDisposal disposal,
             int price = 0) =>
-            new(id: id, kind: kind, subType: subType, level: level, chainId: chain, mergeResultId: result,
+            new(id: id, kind: kind, resourceType: kind == PieceKind.Resource ? RewardType.Gold : null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: kind == PieceKind.Resource ? 3 : 0, bubbleReleasePrice: 0, disposal: disposal,
                 sellPrice: price, afterMergeDrops: [],
                 emitter: kind == PieceKind.Emitter
-                    ? new MergeEmitterRule(dropBag: [new PieceCount(1, 1)], usesPerLayer: 3, layers: 1,
+                    ? new MergeEmitterRule(mode: EmitMode.Manual, dropBag: [new PieceCount(1, 1)], usesPerLayer: 3, layers: 1,
                         chargeSeconds: 60, skipChargeFactor: 0, depletedPieceId: 0)
                     : null);
         return MergeRules.FromTables(new MergeRuleSources
@@ -238,14 +353,14 @@ internal static class DisposalCases
                 backpackMaxSlots: 4, commandTimeToleranceSeconds: 10),
             Pieces =
             [
-                Piece(1, PieceKind.Product, 0, 1, 1, 2, PieceDisposal.Sell, 5),
-                Piece(2, PieceKind.Product, 0, 1, 2, 0, PieceDisposal.Sell, 8),
-                Piece(3, PieceKind.Product, 0, 2, 1, 0, PieceDisposal.Delete),
-                Piece(4, PieceKind.Product, 0, 3, 1, 0, PieceDisposal.None),
-                Piece(9, PieceKind.Resource, (int)RewardType.Gold, 4, 1, 0, PieceDisposal.None),
-                Piece(20, PieceKind.Emitter, MergeGame.ManualEmitter, 5, 1, 0, PieceDisposal.None)
+                Piece(1, PieceKind.Product, 1, 1, 2, PieceDisposal.Sell, 5),
+                Piece(2, PieceKind.Product, 1, 2, 0, PieceDisposal.Sell, 8),
+                Piece(3, PieceKind.Product, 2, 1, 0, PieceDisposal.Delete),
+                Piece(4, PieceKind.Product, 3, 1, 0, PieceDisposal.None),
+                Piece(9, PieceKind.Resource, 4, 1, 0, PieceDisposal.None),
+                Piece(20, PieceKind.Emitter, 5, 1, 0, PieceDisposal.None)
             ],
-            CellStates = CellStates(),
+            CellStates = cellStates ?? CellStates(),
             InitialCells = initial,
             BackpackExpansions = [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)],
             Orders = Orders(),
