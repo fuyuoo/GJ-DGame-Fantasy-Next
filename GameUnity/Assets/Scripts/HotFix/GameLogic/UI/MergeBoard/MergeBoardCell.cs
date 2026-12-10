@@ -78,7 +78,7 @@ namespace GameLogic
             m_imgPiece.enabled = icon != null;
             m_rectBubble.gameObject.SetActive(state == CellState.Bubble);
             m_goHalfMask.SetActive(state == CellState.HalfMask);
-            m_imgPiece.color =state == CellState.HalfMask ? s_halfMaskTint : Color.white;
+            m_imgPiece.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
             Mask.gameObject.SetActive(state is CellState.DayMask or CellState.NormalMask or CellState.RewardMask);
             m_goDayMask.SetActive(state == CellState.DayMask && view.UnlockDay > 0);
             m_textUnlockDay.text = view.UnlockDay.ToString();

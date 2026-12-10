@@ -1513,7 +1513,6 @@ public sealed partial class OfflineMergeBoardTests
         return (MergeRules.FromTables(tables), first, first + 1, first + 2);
     }
 
-    /// <summary>背包面板第 <paramref name="index"/> 格下的节点。</summary>
     /// <summary>第 <paramref name="index"/> 个背包格里按唯一节点名找节点（背包格有多份，格内节点都限定在格实例下找）。</summary>
     internal static GameObject BagSlot(int index, string name) => Find(Find($"MergeBagSlot{index}"), name);
 
@@ -1944,7 +1943,7 @@ public sealed partial class OfflineMergeBoardTests
         var state = session.State;
         return BoardShows(state) && Shown("m_textStamina") == state.Stamina.ToString() &&
             Shown("m_textGold") == state.Gold.ToString() && Shown("m_textDiamond") == state.Diamond.ToString() &&
-            Exists("MergeRewardDepot") ==(state.RewardDepot.Count > 0);
+            Exists("MergeRewardDepot") == (state.RewardDepot.Count > 0);
     }
 
     internal static string Feedback() => Find("m_textFeedback").GetComponent<Text>().text;

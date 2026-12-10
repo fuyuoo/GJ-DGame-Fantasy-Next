@@ -274,28 +274,12 @@ namespace GameLogic
                 }
                 Debug.Log(written.Count == 0 ? "绑定与生成文件已是最新" : $"已写出：\n{string.Join("\n", written)}");
             }
-            catch (System.Exception e)
+            catch (System.InvalidOperationException e)
             {
-                // 入口报错时不写文件，把节点路径等信息显示给使用者
+                // 入口校验失败时不写文件，把节点路径等信息显示给使用者；其他异常照常抛出带堆栈
                 Debug.LogError(e.Message, m_uiBindComponent);
             }
             serializedObject.Update();
-        }
-
-        private void RemoveNullComponents()
-        {
-            if (m_uiBindComponent == null) return;
-
-            for (int i = m_componentsProperty.arraySize - 1; i >= 0; i--)
-            {
-                SerializedProperty element = m_componentsProperty.GetArrayElementAtIndex(i);
-                if (element.objectReferenceValue == null)
-                {
-                    m_componentsProperty.DeleteArrayElementAtIndex(i);
-                }
-            }
-            serializedObject.ApplyModifiedProperties();
-            Debug.Log($"已清除空引用，剩余组件数量: {m_componentsProperty.arraySize}");
         }
 
         private static void DrawFolderField(string label, string labelIcon, SerializedProperty pathProperty)

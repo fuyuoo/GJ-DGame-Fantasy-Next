@@ -23,7 +23,7 @@ private partial void OnClickCloseBagBtn();   // 由手写分部实现
 - 生成器只绑定名字带前缀的节点（[naming-rules.md](naming-rules.md)）。要绑定的来源节点改成带前缀的名字，从来源工程迁入的 Prefab 把改名登记到 `docs/design/系统/棋盘与生产/基准/节点改名对照.md`；不绑定的节点保留来源名。
 - 规则表里没有的组件（`TextMeshProUGUI`、`ParticleSystem`、`PlayableDirector` 等）先绑定其节点或父节点，再按类型取：`m_btnSkip.GetComponentInChildren<TextMeshProUGUI>(true)`。本工程没有定义 `TextMeshPro` 编译符号，`m_tmp` 系列前缀不可用，入口会报“节点上没有对应组件”。
 - 不是 Widget 的部件（布局适配、表现播放等）由窗口把生成字段经构造或方法参数传入，不在部件子节点上另挂绑定组件。
-- PlayMode 测试按唯一节点名查找（全局查找要求名字在场景里唯一），起名时避开其他界面已有的绑定名，例如已有多个 `m_btnClose`、`m_textTitle`，新界面用 `m_btnCloseBag` 这类带语义的名字。
+- PlayMode 测试按唯一节点名查找（全局查找要求名字在场景里唯一），起名时避开其他界面已有的绑定名，例如已有多个 `m_btnClose`、`m_textTitle`，新界面用 `m_btnCloseBag` 这类带语义的名字。测试不按其全局查找的同构节点可以同名（棋盘页、背包、奖励弹窗的布局根都叫 `m_rectDesign`）。
 
 ### 生成器入口
 
@@ -42,7 +42,7 @@ public static IReadOnlyList<string> CheckAllBindings();   // Assets/BundleAssets
 
 ```text
 script_eval: DGame.UIScriptGenerator.ConfigureBinding("Assets/BundleAssets/UI/MergeBoardUI.prefab", "MergeBoardUI", "MergeBoardUI", "UIWindow"); return "ok";
-script_eval: DGame.UIScriptGenerator.ConfigureBinding("Assets/BundleAssets/UI/MergeBoardUI.prefab", "m_itemOrder", "MergeOrderItem", "UIWidget"); return "ok";   // Widget 模板，节点名须唯一
+script_eval: DGame.UIScriptGenerator.ConfigureBinding("Assets/BundleAssets/UI/MergeBoardUI.prefab", "m_itemOrderBarCell", "MergeOrderBarCell", "UIWidget"); return "ok";   // Widget 模板，节点名须唯一
 script_eval: return string.Join("\n", DGame.UIScriptGenerator.GenerateBindings("Assets/BundleAssets/UI/MergeBoardUI.prefab"));
 script_recompile
 script_eval: return string.Join("\n", DGame.UIScriptGenerator.CheckAllBindings());   // 空 = 一致
@@ -51,7 +51,7 @@ script_eval: return string.Join("\n", DGame.UIScriptGenerator.CheckAllBindings()
 - **改 Prefab 后必须重新生成**：增删、改名、移动带前缀的节点后调 `GenerateBindings`，再 `script_recompile`。组件列表与生成文件不一致时 EditMode `UIBindingConsistencyTests` 失败并报出 Prefab 与节点。
 - 出错时不写任何文件，异常信息以“生成绑定失败，未写任何文件：”开头，每行一处，含 Prefab 路径与节点层级路径：前缀命中但节点上没有对应组件、同一绑定内字段重名、同一类名的多份模板生成结果不同、缺类名或 UI 类型。
 - 嵌套 Prefab 实例里的绑定组件跳过，由源 Prefab 自己生成；嵌套实例内要绑定的节点在外层 Prefab 里做实例改名，不改源 Prefab。
-- 只支持标准变体（不生成 UniTask 版）。Inspector 上的“重新绑定组件”“自动生成脚本”走同一核心；“粘贴板代码”按钮和 `GameObject/ScriptGenerator/` 菜单只留给人工取代码。
+- 只支持标准变体（不生成 UniTask 版）。Inspector 上的“重新绑定组件”“自动生成脚本”和 Inspector 标题栏的“Bind”按钮走同一核心；“粘贴板代码”按钮和 `GameObject/ScriptGenerator/` 菜单只留给人工取代码。
 
 ---
 

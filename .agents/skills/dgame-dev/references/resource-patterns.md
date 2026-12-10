@@ -7,7 +7,7 @@
 | 资源类型 | 加载方式 | 释放方式 |
 |----------|----------|----------|
 | UI 窗口 Prefab | `UIModule.ResourceLoader.LoadGameObject` | `UIWindow.Destroy` 销毁实例 |
-| 已存在节点上的 Widget | `CreateWidget<T>(goPath)` / `CreateWidget<T>(GameObject)` | `UIWidget.Destroy` |
+| 已存在节点上的 Widget | `CreateWidget<T>(GameObject)`（传生成字段 `m_item…`） | `UIWidget.Destroy` |
 | 动态加载的 Widget Prefab | `CreateWidgetByPath<T>` / `CreateWidgetByPathAsync<T>` | `UIWidget.Destroy` |
 | TextAsset/Material/Sprite 等普通资源 | `LoadAssetAsync<T>` | 拥有者 `UnloadAsset` |
 | AudioClip 池化资源 | AudioModule 内部 handle 池 | AudioModule 管理 |
@@ -58,8 +58,8 @@ UI 默认 `AssetLocation` 是类型名，例如 `MainWindow` 加载 `MainWindow`
 真实签名：
 
 ```csharp
-public T CreateWidget<T>(string goPath, bool visible = true) where T : UIWidget, new()
-public T CreateWidget<T>(Transform parentTrans, string goPath, bool visible = true) where T : UIWidget, new()
+public T CreateWidget<T>(string goPath, bool visible = true) where T : UIWidget, new()                           // 按路径，仅框架
+public T CreateWidget<T>(Transform parentTrans, string goPath, bool visible = true) where T : UIWidget, new()   // 按路径，仅框架
 public T CreateWidget<T>(GameObject goRoot, bool visible = true) where T : UIWidget, new()
 public T CreateWidgetByPath<T>(Transform parentTrans, string assetLocation, bool visible = true) where T : UIWidget, new()
 public async UniTask<T> CreateWidgetByPathAsync<T>(Transform parentTrans, string assetLocation, bool visible = true) where T : UIWidget, new()
@@ -72,14 +72,14 @@ public async UniTask<T> CreateWidgetByTypeAsync<T>(Transform parentTrans, bool v
 
 | 场景 | 推荐 API |
 |------|----------|
-| Widget 根节点已经在当前窗口 Prefab 中 | `CreateWidget<T>(goPath)` 或 `CreateWidget<T>(GameObject)` |
+| Widget 根节点已经在当前窗口 Prefab 中 | `CreateWidget<T>(GameObject)`，传生成字段；业务界面不用按路径的重载（pre-merge 红线拦截） |
 | Widget Prefab 需要按资源地址同步实例化 | `CreateWidgetByPath<T>(parentTrans, assetLocation)` |
 | Widget Prefab 需要按资源地址异步实例化 | `CreateWidgetByPathAsync<T>(parentTrans, assetLocation)` |
 | 已持有 Prefab 对象 | `CreateWidgetByPrefab<T>(goPrefab, parentTrans)` |
 | 资源地址等于 Widget 类型名 | `CreateWidgetByType<T>` / `CreateWidgetByTypeAsync<T>` |
 
 ```csharp
-var nodeWidget = CreateWidget<ItemWidget>("m_tfItemRoot");
+var nodeWidget = CreateWidget<ItemWidget>(m_itemDetail);   // 生成字段
 var prefabWidget = await CreateWidgetByPathAsync<ItemWidget>(
     m_tfContent,
     "ItemWidget");

@@ -4,7 +4,6 @@ using System.IO;
 using System.Text;
 using GameLogic;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -450,45 +449,6 @@ namespace DGame
 
         #region GenerateUIComponent
 
-        /// <summary>给选中节点挂（或复用）绑定组件并按节点名重建组件列表（与 _Gen 代码同一次遍历）。</summary>
-        public static bool GenerateUIComponentScript()
-        {
-            var root = Selection.activeTransform;
-
-            if (root == null)
-            {
-                return false;
-            }
-            // 检查是否在预制体编辑模式下
-            bool isInPrefabMode = IsInPrefabMode(root.gameObject);
-            var uiComponent = AddComponent3Window();
-
-            if (uiComponent == null)
-            {
-                return false;
-            }
-
-            var components = new List<Component>();
-            var errors = new List<string>();
-            BuildScript(root, root.name, false, false, root.name, "UIWindow", components, errors);
-            foreach (var error in errors)
-            {
-                Debug.LogError(error, root);
-            }
-            foreach (var component in components)
-            {
-                uiComponent.AddComponent(component);
-            }
-
-            // 如果是预制体模式，需要特殊处理保存
-            if (isInPrefabMode)
-            {
-                SavePrefabChanges(root.gameObject);
-            }
-            AssetDatabase.Refresh();
-            return true;
-        }
-
         private static Type GetComponentTypeFromEnumName(string enumName)
         {
             Type type = Type.GetType($"UnityEngine.{enumName}, UnityEngine");
@@ -552,81 +512,6 @@ namespace DGame
 #endif
                 _ => null,
             };
-        }
-
-        private static UIBindComponent AddComponent3Window()
-        {
-            var root = Selection.activeTransform;
-
-            if (root == null)
-            {
-                Debug.LogWarning("请先选中一个物体，再进行脚本生成");
-                return null;
-            }
-
-            GameObject rootObj = root.gameObject;
-
-            var compt = rootObj.GetComponent<UIBindComponent>();
-
-            if (compt == null)
-            {
-                compt = rootObj.AddComponent<UIBindComponent>();
-            }
-
-            compt.Clear();
-            return compt;
-        }
-
-        private static bool IsInPrefabMode(GameObject gameObject)
-        {
-#if UNITY_EDITOR
-            if (PrefabStageUtility.GetCurrentPrefabStage() != null)
-            {
-                return true;
-            }
-
-            var prefabAssetType = PrefabUtility.GetPrefabAssetType(gameObject);
-
-            if (prefabAssetType != PrefabAssetType.NotAPrefab)
-            {
-                return true;
-            }
-
-            var prefabInstanceStatus = PrefabUtility.GetPrefabInstanceStatus(gameObject);
-            return prefabInstanceStatus != PrefabInstanceStatus.NotAPrefab;
-#else
-            return false;
-#endif
-        }
-
-        private static void SavePrefabChanges(GameObject prefabObject)
-        {
-#if UNITY_EDITOR
-            try
-            {
-                EditorUtility.SetDirty(prefabObject);
-                var prefabInstanceStatus = PrefabUtility.GetPrefabInstanceStatus(prefabObject);
-
-                if (prefabInstanceStatus == PrefabInstanceStatus.Connected)
-                {
-                    var rootPrefab = PrefabUtility.GetCorrespondingObjectFromOriginalSource(prefabObject);
-
-                    if (rootPrefab != null)
-                    {
-                        PrefabUtility.ApplyPrefabInstance(prefabObject,
-                            InteractionMode.AutomatedAction);
-                    }
-                }
-                AssetDatabase.SaveAssets();
-                AssetDatabase.Refresh();
-
-                // Debug.Log("预制体修改已保存");
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogError($"保存预制体时出错: {e.Message}");
-            }
-#endif
         }
 
         #endregion

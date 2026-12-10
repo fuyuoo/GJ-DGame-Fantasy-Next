@@ -32,6 +32,27 @@ namespace DGame
         /// <summary>给 Prefab 内名为 nodeName 的节点（根节点用自身名字）挂 UIBindComponent（已有则复用），写入类名与 UI 类型并保存。</summary>
         public static void ConfigureBinding(string prefabPath, string nodeName, string className, string uiType)
         {
+            var root = PrefabUtility.LoadPrefabContents(prefabPath);
+            try
+            {
+                var nodes = root.GetComponentsInChildren<Transform>(true).Where(t => t.name == nodeName).ToArray();
+                if (nodes.Length != 1)
+                {
+                    throw new InvalidOperationException($"{prefabPath} 里名为 {nodeName} 的节点有 {nodes.Length} 个，需要恰好 1 个");
+                }
+
+                ConfigureBinding(nodes[0].gameObject, className, uiType);
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        /// <summary>给已加载层级里的节点挂 UIBindComponent（已有则复用），写入类名、UI 类型与默认生成路径，不保存。</summary>
+        internal static UIBindComponent ConfigureBinding(GameObject node, string className, string uiType)
+        {
             if (string.IsNullOrWhiteSpace(className))
             {
                 throw new ArgumentException("类名不能为空", nameof(className));
@@ -42,37 +63,25 @@ namespace DGame
                     $"{string.Join("、", UIScriptGeneratorSettings.Instance.UIGenTypes.Select(t => t.uiTypeName))}）", nameof(uiType));
             }
 
-            var root = PrefabUtility.LoadPrefabContents(prefabPath);
-            try
+            if (!node.TryGetComponent<UIBindComponent>(out var bind))
             {
-                var nodes = root.GetComponentsInChildren<Transform>(true).Where(t => t.name == nodeName).ToArray();
-                if (nodes.Length != 1)
-                {
-                    throw new InvalidOperationException($"{prefabPath} 里名为 {nodeName} 的节点有 {nodes.Length} 个，需要恰好 1 个");
-                }
-
-                var node = nodes[0].gameObject;
-                var bind = node.GetComponent<UIBindComponent>() ?? node.AddComponent<UIBindComponent>();
-                var so = new SerializedObject(bind);
-                so.FindProperty("className").stringValue = className;
-                so.FindProperty("uiType").stringValue = uiType;
-                var genCodePath = so.FindProperty("genCodePath");
-                if (string.IsNullOrEmpty(genCodePath.stringValue))
-                {
-                    genCodePath.stringValue = UIScriptGeneratorSettings.GetGenCodePath();
-                }
-                var impCodePath = so.FindProperty("impCodePath");
-                if (string.IsNullOrEmpty(impCodePath.stringValue))
-                {
-                    impCodePath.stringValue = UIScriptGeneratorSettings.GetImpCodePath();
-                }
-                so.ApplyModifiedPropertiesWithoutUndo();
-                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                bind = node.AddComponent<UIBindComponent>();
             }
-            finally
+            var so = new SerializedObject(bind);
+            so.FindProperty("className").stringValue = className;
+            so.FindProperty("uiType").stringValue = uiType;
+            var genCodePath = so.FindProperty("genCodePath");
+            if (string.IsNullOrEmpty(genCodePath.stringValue))
             {
-                PrefabUtility.UnloadPrefabContents(root);
+                genCodePath.stringValue = UIScriptGeneratorSettings.GetGenCodePath();
             }
+            var impCodePath = so.FindProperty("impCodePath");
+            if (string.IsNullOrEmpty(impCodePath.stringValue))
+            {
+                impCodePath.stringValue = UIScriptGeneratorSettings.GetImpCodePath();
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return bind;
         }
 
         /// <summary>
