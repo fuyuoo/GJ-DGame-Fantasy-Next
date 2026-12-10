@@ -154,11 +154,11 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 
 ### Luban：从校验到生产写入
 
-先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件和真实确认记录。
+先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件和授权来源。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`--reason` 写明授权来源。
 
 ```powershell
 python .agents/scripts/workflow.py luban preview --mode lazyload
-# 审阅本次计划并取得明确的生产导表授权后：
+# 审阅本次计划，确认有对应的用户授权后：
 python .agents/scripts/workflow.py approve --plan $plan --by $reviewer --reason $confirmation --high-risk
 python .agents/scripts/workflow.py luban apply --plan $plan --approval $approval
 ```
@@ -169,7 +169,7 @@ python .agents/scripts/workflow.py luban apply --plan $plan --approval $approval
 | --- | --- |
 | Editor 显示 ready，或返回一个测试任务 ID | 核对目标工程，再查本次测试的终态、执行数和结果。 |
 | docs profile 通过，新增专题就一定没有断链 | 新增手册要单独检查相对路径、图片与锚点；技能检查不覆盖全部产品文档。 |
-| 手头已有 preview 或 approval 文件 | 确认本次输入、范围和真实授权；旧审批不能授权新计划。 |
+| 手头已有 preview 或 approval 文件 | 确认本次输入、范围和授权来源；旧审批不能授权新计划。 |
 
 ### 把“可以编译”和“功能跑通”分开记录
 
@@ -195,7 +195,7 @@ public static class FirstScreenCheck
 | 1. 用户体验 | 切语后已打开的按钮立即刷新；其它按钮与导航保持可用。 |
 | 2. 开发体验 | 说明静态 Binder 或动态 `G.R` 二选一的理由、配置源及维护者；不要给同一 Text 安排两套写入者。 |
 | 3. Agent 体验 | 记录真实菜单、TextID、工程路径、可重放检查及通过条件。 |
-| 范围与授权 | 列出允许改动的文件、输入、目标及不允许动的资产。生产导表、构建等须单列真实授权；未获授权写“未执行”。 |
+| 范围与授权 | 列出允许改动的文件、输入、目标及不允许动的资产。生产导表、构建等须单列授权来源（用户确认，生产导表也可以是 `/feature-build` 调用）；未获授权写“未执行”。 |
 | 决策与证据 | 记录开发阶段、选择及原因。分别填写源码/编译、表验证、Edit Mode 预览、Play Mode 切语的实际命令、输出与本次报告路径。截图另作目检。 |
 | 剩余风险 | 例如“只验过编辑器；目标平台字体回退和远端补丁未测”。写明补证条件和下一位负责人，缺少必需证据时保留 blocked。 |
 

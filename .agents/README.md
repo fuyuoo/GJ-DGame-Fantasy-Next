@@ -88,7 +88,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 原生 Unity 写入先读取目标，明确工程、命令、输入和影响路径；支持 `dry_run` 时直接预览，无该参数时展示具体变更范围。普通任务内操作使用已有授权，删除、覆盖、设置、依赖、平台和真实构建遵守仓库授权要求。
 
-Luban 生产导表继续使用 preview、approve、apply，审批记录只能来自真实用户确认。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
+Luban 生产导表继续使用 preview、approve、apply。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`approve --reason` 写明授权来源。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
 
 Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)；目标、隔离、审批指纹、逐端失败、退出码与下一步见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
@@ -120,6 +120,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 
 - 改 MCP 时两个文件一起改，服务名保持一致；`workflow.py check` 会比对两边的服务名。
 - Luban 只开放查询工具：Codex 用 `enabled_tools`，Claude 用 `permissions.deny` 禁用 `generate`、`search_docs`。生产导表走 Workflow 审批。
+- `.claude/settings.json` 的 `"subagentPromptCacheTtl": "1h"` 只让本仓库 Claude Code 会话的子代理、workflow、后台与压缩请求改用 1 小时提示缓存（主对话不变，Codex 不读），回退删掉这一键，临时排查可设环境变量 `FORCE_PROMPT_CACHING_5M=1`。
 - `rider` 在 Codex 中经 `python -m mcp_proxy` 转接 SSE，需要本机安装 `mcp-proxy`；Claude 直接连 SSE。
 - 技能是否自动调用：SKILL.md 的 `disable-model-invocation` 与 `agents/openai.yaml` 的 `allow_implicit_invocation` 保持相反取值。
 - Codex 首次打开本仓库时需信任项目，否则不加载 `.codex/config.toml`。
