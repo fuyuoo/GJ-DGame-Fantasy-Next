@@ -20,8 +20,6 @@ using static OfflineMergeBoardTests;
 
 public sealed class OnlineMergeBoardTests
 {
-    private IEnumerator m_running;
-
     [UnityTest]
     public IEnumerator PlayerCanOpenPredictAndResendTheOnlineBoard() => Run(PlayOnline(reconnect: false));
 
@@ -35,18 +33,9 @@ public sealed class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator PlayerCompletesDayOneByProductionAlone() => Run(PlayOnline(reconnect: false, production: true));
 
-    private IEnumerator Run(IEnumerator test) => m_running = test;
-
-    /// <summary>
-    /// 嵌套的等待或输入协程失败时，测试框架直接丢下外层用例、不调 Dispose，<see cref="PlayOnline"/> 的 finally 不执行，
-    /// 棋盘页和会话留着，后续用例等不到登录窗口。这里补上 Dispose，失败路径也完成清理；用例已经结束时什么也不做。
-    /// </summary>
+    /// <summary>失败路径也执行 <see cref="PlayOnline"/> 和沿途协程的 finally，见 <see cref="OfflineMergeBoardTests.Run"/>。</summary>
     [TearDown]
-    public void DisposeAbandonedTest()
-    {
-        (m_running as IDisposable)?.Dispose();
-        m_running = null;
-    }
+    public void DisposeAbandonedTest() => DisposeAbandoned();
 
     /// <param name="production">新账号只用界面输入、不用 GM 完成第 1 天并领取日奖励（spec #86 Q17）。</param>
     private static IEnumerator PlayOnline(bool reconnect, bool repeatLogin = false, bool production = false)
