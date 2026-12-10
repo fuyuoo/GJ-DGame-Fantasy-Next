@@ -18,5 +18,5 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 系统 | 设计 | spec | 状态 |
 |---|---|---|---|
 | 二合玩法 | [设计](系统/二合玩法/设计.md) | [#62](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/62)、[#86](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/86) | 已验收 |
-| 棋盘与生产 | [设计](系统/棋盘与生产/设计.md) | [#73](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/73)、[#86](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/86) | 已验收 |
+| 棋盘与生产 | [设计](系统/棋盘与生产/设计.md) | [#73](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/73)、[#86](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/86)、[#100](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/100) | 规划 |
 | 订单与经营日 | [设计](系统/订单与经营日/设计.md) | [#5](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/5) | 已验收 |
