@@ -1,15 +1,16 @@
 param(
-    [Parameter(Mandatory)]
-    [string] $MongoExe,
+    # 省略时按 MergeAuthority.Common.ps1 的 Resolve-MongoExe 查找。
+    [string] $MongoExe = '',
     [scriptblock] $Exercise
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-# 统一为 UTF-8：脚本自身输出按它编码，dotnet 子进程继承控制台代码页也输出 UTF-8，重定向到文件时不再混入 GBK。
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot 'MergeAuthority.Common.ps1')
+# 环境类问题退出码 2；带 -Exercise 时由 Run-UnityOnline.ps1 调用，异常交给调用方统一处理。
+trap { if (-not $Exercise -and $_.Exception.Message -like 'blocked: *') { $_.Exception.Message; exit 2 }; break }
 
-$mongoPath = (Resolve-Path -LiteralPath $MongoExe).Path
+$mongoPath = Resolve-MongoExe $MongoExe
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $mainProject = Join-Path $root 'GameServer/Server/Main'
 $headlessProject = Join-Path $root 'GameHeadless'

@@ -1,4 +1,4 @@
-"""Process execution, evidence, paths, and one-attempt approvals."""
+"""Process execution, reports, redaction, paths and the project lock."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import time
 import uuid
 from datetime import datetime, timezone
 
@@ -150,7 +149,7 @@ class Run:
         try:
             child_env = dict(os.environ if env is None else env)
             child_env["PYTHONUTF8"] = "1"
-            # 子进程不读父进程输入：xcopy、pause 等交互提示立即结束，而不是卡到超时。
+            # 子进程不读父进程输入：pause 等交互提示立即结束，而不是卡到超时。
             completed = subprocess.run(
                 args, cwd=cwd, env=child_env, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
                 shell=False,
@@ -204,6 +203,8 @@ def render_report(path, data=None):
     status = aggregate(data["steps"]) if data.get("finishedAt") else "blocked"
     lines = [f"# Workflow {data['runId']}", "", f"- Status: {status}",
              f"- Project: `{data['project']}`", f"- Command: `{data['command']}`", ""]
+    if data.get("result"):
+        lines[-1:-1] = [f"- Result: `{json.dumps(data['result'], ensure_ascii=False)}`"]
     if data.get("next"):
         lines[-1:-1] = [f"- Next: {data['next']}"]
     for step in data["steps"]:
@@ -236,106 +237,13 @@ def project_lock(context):
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
-        blocked(f"Project operation already locked: {path}. Inspect the owner; do not delete an active lock.")
+        owner = path.read_text(encoding="utf-8", errors="replace").strip()
+        # 后台运行被终止的门槛或导表会留下锁；持锁进程已不存在时才可删除。
+        blocked(f"Project operation already locked: {path}（持锁 {owner}）。先查该 pid 是否仍在运行"
+                "（tasklist /FI \"PID eq <pid>\"），进程已不存在才删除此锁；不要删除活动中的锁。")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(canonical({"pid": os.getpid(), "createdAt": utcnow(), "project": str(context.project)}))
         yield
     finally:
         path.unlink(missing_ok=True)
-
-
-PLAN_SCHEMA = 2
-FINGERPRINT_SKIPPED_DIRS = ("__pycache__", ".luban_cache", ".luban-cache")
-
-
-def fingerprint(repo, scope):
-    """Per-file hashes under repository-relative paths; caches, Unity .meta sidecars and Office ~$ lock files excluded."""
-    repo = Path(repo).resolve()
-    files = {}
-    for name in scope:
-        root = within(repo / name, repo)
-        for path in [root] if root.is_file() else root.rglob("*"):
-            relative = path.relative_to(repo)
-            if (path.is_file() and path.suffix != ".meta" and not path.name.startswith("~$")
-                    and not any(part in FINGERPRINT_SKIPPED_DIRS for part in relative.parts)):
-                files[relative.as_posix()] = file_hash(path)
-    return files
-
-
-def fingerprint_changes(expected, actual, limit=10):
-    """Sorted '<类型> <路径>' lines, at most `limit`, plus a remainder note."""
-    changes = sorted(
-        [(path, "新增") for path in actual.keys() - expected.keys()]
-        + [(path, "删除") for path in expected.keys() - actual.keys()]
-        + [(path, "修改") for path in expected.keys() & actual.keys() if expected[path] != actual[path]])
-    lines = [f"  {kind} {path}" for path, kind in changes[:limit]]
-    if len(changes) > limit:
-        lines.append(f"  还有 {len(changes) - limit} 条未列出")
-    return lines
-
-
-def make_plan(run, kind, command, parameters, scope, high_risk=False, preview=None):
-    context = run.context
-    plan = {
-        "schemaVersion": PLAN_SCHEMA, "kind": kind, "command": command, "parameters": parameters,
-        "project": str(context.project), "risk": "high" if high_risk else "normal",
-        "createdAt": utcnow(), "expiresAt": time.time() + 3600,
-        "fingerprint": {"scope": list(scope), "files": fingerprint(context.repo, scope)},
-        "preview": preview, "nonce": uuid.uuid4().hex,
-    }
-    path = run.path / "preview.json"
-    write_json(path, plan)
-    return {"plan": str(path), "planHash": digest(plan), "risk": plan["risk"], "preview": preview}
-
-
-def validate_plan(context, plan):
-    if plan.get("schemaVersion") != PLAN_SCHEMA:
-        blocked("Unsupported plan schema: it has no per-file fingerprint. Run luban preview again.")
-    if Path(plan.get("project", "")).resolve() != context.project:
-        blocked("Approval belongs to a different project.")
-    if time.time() >= plan.get("expiresAt", 0):
-        blocked("Preview expired; create a new preview.")
-    recorded = plan["fingerprint"]
-    changes = fingerprint_changes(recorded["files"], fingerprint(context.repo, recorded["scope"]))
-    if changes:
-        blocked("导表输入或生产输出在 preview 之后有变化，重新 preview 并审批：\n" + "\n".join(changes))
-
-
-def approve(run, plan_file, by, reason, high_risk=False):
-    plan = read_json(plan_file)
-    validate_plan(run.context, plan)
-    if not by.strip() or not reason.strip():
-        blocked("Approval requires an approver and the actual confirmation reference.")
-    if plan["risk"] == "high" and not high_risk:
-        blocked("This operation requires separate high-risk confirmation (--high-risk).")
-    approval = {
-        "schemaVersion": 1, "project": str(run.context.project), "planHash": digest(plan),
-        "approvedBy": by, "reason": reason, "approvedAt": utcnow(),
-        "expiresAt": plan["expiresAt"], "approvalId": uuid.uuid4().hex,
-        "highRisk": high_risk,
-    }
-    path = run.path / "approval.json"
-    write_json(path, approval)
-    return {"approval": str(path), "planHash": approval["planHash"]}
-
-
-def consume_approval(run, plan, approval_file):
-    approval = read_json(approval_file)
-    validate_plan(run.context, plan)
-    if approval.get("schemaVersion") != 1 or approval.get("project") != str(run.context.project):
-        blocked("Invalid approval schema or project.")
-    if approval.get("planHash") != digest(plan) or time.time() >= approval.get("expiresAt", 0):
-        blocked("Approval does not match this preview or has expired.")
-    if plan["risk"] == "high" and not approval.get("highRisk"):
-        blocked("Missing high-risk approval.")
-    # Bind consumption to the preview, including when it is approved twice.
-    receipt = run.context.runs / "approvals" / (digest(plan) + ".used")
-    receipt.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        fd = os.open(receipt, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        blocked("Approval already consumed. Inspect prior outcome before requesting another attempt.")
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
-        stream.write(canonical({"runId": run.path.name, "consumedAt": utcnow()}))
-    return approval

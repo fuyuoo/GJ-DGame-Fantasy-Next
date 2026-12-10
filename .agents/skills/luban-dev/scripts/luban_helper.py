@@ -2819,109 +2819,6 @@ class LubanConfigHelper:
 
         return results
 
-    # ==================== Luban CLI 集成 ====================
-
-    def gen(self, output_dir: str = None, luban_cmd: str = None) -> bool:
-        """调用 DGame 默认导表脚本（两端 LazyLoad），或显式指定 Luban CLI 命令。
-
-        直接写生产目录；生产导表的规定入口是 Workflow 的 luban preview → approve → apply。
-        """
-        import os
-        import subprocess
-
-        validate_result = self.validate_all()
-        format_errors = []
-        for detail in validate_result["details"]:
-            for err in detail.get("errors", []):
-                if any(kw in err for kw in ["缺少", "##type", "##var", "A 列", "类型定义"]):
-                    format_errors.append(f"  {detail['table']}: {err}")
-
-        if format_errors:
-            print("✗ 数据文件格式检查失败，请先修复以下错误：")
-            for err in format_errors:
-                print(err)
-            print("\n提示: 使用 'validate' 命令查看完整错误列表")
-            return False
-
-        project_root = self.data_dir.parent
-        if self.data_dir.name.lower() == "datas" and project_root.name.lower() == "gameconfig":
-            workspace_root = project_root.parent
-        elif project_root.name.lower() == "gameconfig":
-            workspace_root = project_root.parent
-        else:
-            workspace_root = Path.cwd()
-
-        if not luban_cmd:
-            if output_dir:
-                print("错误: DGame 默认导表脚本不支持 --output；如需自定义输出，请使用 --luban-cmd")
-                return False
-
-            script_path = workspace_root / "GameConfig" / "GenerateTool_Binary" / "gen_bin_all_lazyload.bat"
-            if not script_path.exists():
-                print(f"错误: 未找到 DGame 导表脚本 {script_path}")
-                return False
-
-            cmd = f'cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && call \"{script_path}\""'
-            cwd = str(workspace_root)
-        else:
-            luban_cli_path = self.data_dir.parent / "Luban.CLI"
-            if not luban_cli_path.exists():
-                possible_paths = [
-                    self.data_dir / "Luban.CLI",
-                    self.data_dir.parent.parent / "Luban.CLI",
-                ]
-                for p in possible_paths:
-                    if p.exists():
-                        luban_cli_path = p
-                        break
-                else:
-                    print("错误: 未找到 Luban.CLI 目录")
-                    print("请确保 Luban.CLI 在项目目录中，或通过 --luban-cmd 指定完整命令")
-                    return False
-
-            data_dir_str = str(self.data_dir)
-            output_arg = f"-o {output_dir}" if output_dir else ""
-            cmd = f"{luban_cmd} -t all --conf {data_dir_str}/luban.conf {output_arg}"
-            cwd = str(luban_cli_path.parent) if luban_cli_path.exists() else "."
-
-        print(f"执行: {cmd}")
-        print("-" * 50)
-
-        try:
-            result = subprocess.run(
-                cmd,
-                shell=True,
-                cwd=cwd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env={**os.environ, "AI_MODE": "1", "AUTO_CONTINUE": "1"}
-            )
-
-            if result.stdout:
-                print(result.stdout)
-            if result.stderr:
-                print(result.stderr)
-
-            warning_text = (result.stdout or "") + "\n" + (result.stderr or "")
-            if any(token in warning_text for token in ("空白数据", "空白行", "blank rows", "blank data")):
-                print("⚠️ 检测到 Luban 空白行性能警告。请先定位受影响表，再执行：")
-                print("  python scripts/luban_helper.py --data-dir GameConfig/Datas cleanup blank-rows <TABLE> --apply")
-
-            if result.returncode == 0:
-                print("-" * 50)
-                print("✓ Luban 生成成功")
-                return True
-
-            print("-" * 50)
-            print(f"✗ Luban 生成失败，返回码: {result.returncode}")
-            return False
-
-        except Exception as e:
-            print(f"错误: 执行 Luban 生成失败 - {e}")
-            return False
-
     def cleanup_trailing_blank_rows(self, table_name: str, sheet_name: str = None,
                                     apply: bool = False) -> bool:
         """Remove only fully blank rows after the last real data row in an XLSX sheet."""
@@ -5065,11 +4962,6 @@ def main():
     validate_parser.add_argument("--sheet", default="", help="Sheet名称")
     validate_parser.add_argument("--all", action="store_true", help="验证所有表")
 
-    # Luban CLI 命令
-    gen_parser = subparsers.add_parser("gen", help="直接调用 DGame 两端 LazyLoad 导表脚本，写生产目录；生产导表优先走 Workflow")
-    gen_parser.add_argument("--output", default=None, help="输出目录")
-    gen_parser.add_argument("--luban-cmd", default=None, help="自定义 Luban CLI 命令；不指定则调用 DGame gen_bin_all_lazyload.bat")
-
     # XLSM 安全写入（必须通过 Excel COM，禁止 openpyxl 重存宏工作簿）
     xlsm_parser = subparsers.add_parser("xlsm", help="带宏 Excel 配置表操作")
     xlsm_subparsers = xlsm_parser.add_subparsers(dest="xlsm_command")
@@ -5600,13 +5492,6 @@ def main():
             sheet_name = args.sheet if args.sheet else None
             result = helper.validate_table(args.table, sheet_name)
             print(json.dumps(result, ensure_ascii=False, indent=2))
-
-    # Luban CLI 操作
-    elif args.command == "gen":
-        helper.gen(
-            output_dir=args.output,
-            luban_cmd=args.luban_cmd
-        )
 
     # XLSM 安全写入操作
     elif args.command == "xlsm":

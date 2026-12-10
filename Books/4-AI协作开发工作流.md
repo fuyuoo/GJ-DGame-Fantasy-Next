@@ -121,13 +121,14 @@ $taskProject = (Resolve-Path 'GameUnity').Path
 
 ## Workflow：按影响选择验证
 
-[workflow.py](../.agents/scripts/workflow.py) 是不依赖 Editor 的组合验证与 Luban 导表审批入口，不封装 Unity 操作。从根目录执行，依赖 Python 3.11+；.NET SDK 和生成解决方案按 profile 准备。
+[workflow.py](../.agents/scripts/workflow.py) 是组合验证、合并门槛与 Luban 导表审批入口；只有合并门槛 `gate` 经项目 CLI 调 Unity 编译与测试，日常 Unity 操作直接用 MCP / CLI。从根目录执行，依赖 Python 3.11+；.NET SDK 和生成解决方案按 profile 准备。
 
 ```powershell
 python .agents/scripts/workflow.py check
 python .agents/scripts/workflow.py verify --profile docs
 python .agents/scripts/workflow.py verify --profile code
 python .agents/scripts/workflow.py verify --profile pre-merge
+python .agents/scripts/workflow.py verify --profile gate
 python .agents/scripts/workflow.py luban test
 ```
 
@@ -136,6 +137,7 @@ python .agents/scripts/workflow.py luban test
 | `check` | 项目工作流结构和引用检查。 |
 | `docs` / `code` | docs 检查项目技能并运行 Python 回归；code 再构建生成的完整解决方案。docs 不会全量核对 Books 的链接或图片。 |
 | `pre-merge` / `luban test` | pre-merge 叠加红线扫描（共享玩法四条，加测试反射读私有成员、规则配置硬编码兜底两条）、Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
+| `gate` | 合并门槛：pre-merge 全部阶段，加 `Server.sln` 构建、Unity 编译、全部 EditMode 和联机 PlayMode 全量，见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。 |
 
 ### 双端验证按问题选择
 
@@ -154,12 +156,12 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 
 ### Luban：从校验到生产写入
 
-先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件和真实确认记录。
+先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件和授权来源。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`--reason` 写明授权来源。
 
 ```powershell
 python .agents/scripts/workflow.py luban preview --mode lazyload
-# 审阅本次计划并取得明确的生产导表授权后：
-python .agents/scripts/workflow.py approve --plan $plan --by $reviewer --reason $confirmation --high-risk
+# 审阅本次计划，确认有对应的用户授权后：
+python .agents/scripts/workflow.py approve --plan $plan --by $reviewer --reason $authSource
 python .agents/scripts/workflow.py luban apply --plan $plan --approval $approval
 ```
 
@@ -169,7 +171,7 @@ python .agents/scripts/workflow.py luban apply --plan $plan --approval $approval
 | --- | --- |
 | Editor 显示 ready，或返回一个测试任务 ID | 核对目标工程，再查本次测试的终态、执行数和结果。 |
 | docs profile 通过，新增专题就一定没有断链 | 新增手册要单独检查相对路径、图片与锚点；技能检查不覆盖全部产品文档。 |
-| 手头已有 preview 或 approval 文件 | 确认本次输入、范围和真实授权；旧审批不能授权新计划。 |
+| 手头已有 preview 或 approval 文件 | 确认本次输入、范围和授权来源；旧审批不能授权新计划。 |
 
 ### 把“可以编译”和“功能跑通”分开记录
 
@@ -195,7 +197,7 @@ public static class FirstScreenCheck
 | 1. 用户体验 | 切语后已打开的按钮立即刷新；其它按钮与导航保持可用。 |
 | 2. 开发体验 | 说明静态 Binder 或动态 `G.R` 二选一的理由、配置源及维护者；不要给同一 Text 安排两套写入者。 |
 | 3. Agent 体验 | 记录真实菜单、TextID、工程路径、可重放检查及通过条件。 |
-| 范围与授权 | 列出允许改动的文件、输入、目标及不允许动的资产。生产导表、构建等须单列真实授权；未获授权写“未执行”。 |
+| 范围与授权 | 列出允许改动的文件、输入、目标及不允许动的资产。生产导表、构建等须单列授权来源（用户确认，生产导表也可以是 `/feature-build` 调用）；未获授权写“未执行”。 |
 | 决策与证据 | 记录开发阶段、选择及原因。分别填写源码/编译、表验证、Edit Mode 预览、Play Mode 切语的实际命令、输出与本次报告路径。截图另作目检。 |
 | 剩余风险 | 例如“只验过编辑器；目标平台字体回退和远端补丁未测”。写明补证条件和下一位负责人，缺少必需证据时保留 blocked。 |
 

@@ -13,19 +13,12 @@ from unittest import mock
 
 from workflow_testing import REPO, TempProjectTestCase
 from workflow_lib.core import Context, Run, WorkflowError
+from workflow_lib import approval
 from workflow_lib import core
 from workflow_lib import luban
 
 COPY_IGNORED = shutil.ignore_patterns(".git", "__pycache__", ".luban-cache")
 EXTENSION = ".bat" if os.name == "nt" else ".sh"
-# 夹具仓库里的 luban_helper 桩：helper 诊断仅供参考、不参与判定，真实 helper 由 test_luban_helper 与 luban validate 覆盖。
-HELPER_STUB = '''class LubanConfigHelper:
-    def __init__(self, data_dir, cache_dir):
-        pass
-
-    def validate_all(self):
-        return {"total": 0, "valid": 0, "invalid": 0, "details": []}
-'''
 
 
 def unity_project(root):
@@ -135,10 +128,7 @@ class LubanIsolatedExportTests(TempProjectTestCase):
         script = scripts / f"gen_bin_server_lazyload{EXTENSION}"
         local, template = scripts / f"path_define{EXTENSION}", scripts / f"path_define_tmp{EXTENSION}"
         no_lookup = {"NoDefaultCurrentDirectoryInExePath": "1"}
-        # xcopy 复制到不存在的文件路径时会询问是文件还是目录；预置桥接文件只为避开交互。
         bridge = root / "GameServer/Server/Entity/Generate"
-        bridge.mkdir(parents=True)
-        shutil.copy2(config / "CustomTemplate/Server/Bin/ConfigSystem.cs", bridge / "ConfigSystem.cs")
 
         local.unlink(missing_ok=True)
         cls.missing_define = run_export_script(script, root, **no_lookup)
@@ -161,7 +151,13 @@ class LubanIsolatedExportTests(TempProjectTestCase):
         self.assertGreater(self.isolated["modes"][0]["files"]["server"], 0)
         exported = self.isolated_run.data["commands"][-1]
         self.assertEqual(exported["exitCode"], 0)
-        self.assertTrue(Path(exported["args"][-1]).is_absolute(), exported["args"])
+        self.assertEqual(exported["args"][-2:], ["server", "lazyload"])
+        self.assertTrue(Path(exported["args"][-3]).is_absolute(), exported["args"])
+
+    def test_isolated_export_runs_the_repository_script_text(self):
+        name = f"GameConfig/GenerateTool_Binary/gen_bin{EXTENSION}"
+        isolated = self.isolated_run.path / "luban-isolated/lazyload-run-1" / name
+        self.assertEqual(isolated.read_bytes(), (REPO / name).read_bytes())
 
     def test_luban_isolation_requires_project_tool(self):
         run = Run(Context(self.project()), "luban-test")
@@ -194,6 +190,122 @@ class LubanIsolatedExportTests(TempProjectTestCase):
         self.assertEqual(luban.manifest(self.root, luban.SERVER, self.root / "GameConfig"), self.isolated_manifest)
 
 
+class ExportScriptArgumentTests(TempProjectTestCase):
+    def test_export_script_rejects_unknown_side_or_mode_with_usage(self):
+        script = REPO / f"GameConfig/GenerateTool_Binary/gen_bin{EXTENSION}"
+        for arguments in (["both", "lazyload"], ["server", "fast"], ["client"]):
+            with self.subTest(arguments=arguments):
+                args = (["cmd.exe", "/d", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]) + arguments
+                result = subprocess.run(args, cwd=self.tmp.name, env={**os.environ, "AUTO_CONTINUE": "1"},
+                                        stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("client|server|all", output_text(result))
+
+
+class LubanIsolationStubScriptTests(TempProjectTestCase):
+    """桩导表脚本替代真实脚本运行：检查隔离副本的脚本原文、没有预放桥接文件，以及桥接文件路径漂移时隔离导出失败。"""
+
+    BRIDGE = "GameServer/Server/Entity/Generate/ConfigSystem.cs"
+
+    def setUp(self):
+        super().setUp()
+        root = Path(self.tmp.name)
+        config = root / "GameConfig"
+        scripts = config / "GenerateTool_Binary"
+        scripts.mkdir(parents=True)
+        for name in (f"gen_bin{EXTENSION}", f"path_define_tmp{EXTENSION}"):
+            shutil.copy2(REPO / "GameConfig/GenerateTool_Binary" / name, scripts / name)
+        dll = config / "Tools/LubanTools/Luban/Luban.dll"
+        dll.parent.mkdir(parents=True)
+        dll.write_bytes(b"stub")
+        template = config / "CustomTemplate/Server/Bin/ConfigSystem.cs"
+        template.parent.mkdir(parents=True)
+        template.write_text("class ConfigSystem {}", encoding="utf-8")
+        self.isolation_run = Run(Context(unity_project(root)), "luban-test")
+        self.calls = []
+
+    def export(self, bridge):
+        """桩脚本：记录被调用时隔离副本的状态，再把服务端产物写进隔离根，桥接文件写到 bridge。"""
+        def stub(run, command, description, mutating=False):
+            path, *arguments = command
+            root = path.parents[2]
+            self.calls.append({"arguments": arguments, "script": path.read_bytes(),
+                               "preplaced": (root / self.BRIDGE).exists()})
+            generate = root / "GameServer/Server/Entity/Generate"
+            (generate / "Config").mkdir(parents=True)
+            (generate / "Config/Tables.cs").write_text('m_defaultLoader("tbitem");', encoding="utf-8")
+            for folder, suffix in (("Binary", ".bytes"), ("Json", ".json")):
+                (root / "GameServer/Configs" / folder).mkdir(parents=True)
+                (root / "GameServer/Configs" / folder / ("tbitem" + suffix)).write_text("x", encoding="utf-8")
+            (root / bridge).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / "GameConfig/CustomTemplate/Server/Bin/ConfigSystem.cs", root / bridge)
+        with mock.patch.object(luban, "run_script", stub):
+            return luban.isolated_export(self.isolation_run, "server", modes=("lazyload",), repeats=1)
+
+    def test_isolated_copy_runs_repository_script_without_preplaced_bridge(self):
+        result = self.export(self.BRIDGE)
+        self.assertIn(self.BRIDGE, result["modes"][0]["manifest"]["server"])
+        repository = (REPO / f"GameConfig/GenerateTool_Binary/gen_bin{EXTENSION}").read_bytes()
+        self.assertEqual(self.calls, [{"arguments": ["server", "lazyload"], "script": repository, "preplaced": False}])
+
+    def test_isolated_export_fails_when_bridge_lands_outside_side_path(self):
+        with self.assertRaises(WorkflowError) as raised:
+            self.export("GameServer/Server/Entity/ConfigSystem.cs")
+        self.assertIn(f"missing required files: {self.BRIDGE}", str(raised.exception))
+
+
+class BuildScriptPathDefineTests(TempProjectTestCase):
+    """真实 build_window 复制到临时目录，同目录放桩 path_define 与桩 Unity，旁边放会失败的桩导表；
+    不允许在当前目录查找可执行文件，且当前目录不是脚本目录。"""
+
+    def build(self, with_define):
+        root = Path(self.tmp.name)
+        tools, unity, workspace = root / "Tools/BuildTools", root / "UnityEditor", root / "GameUnity"
+        generator = root / "GameConfig/GenerateTool_Binary"
+        for folder in (tools, unity, workspace, generator, root / "elsewhere"):
+            folder.mkdir(parents=True)
+        shutil.copy2(REPO / f"Tools/BuildTools/build_window{EXTENSION}", tools)
+        self.table_marker, self.unity_marker = root / "table-started.txt", unity / "unity-started.txt"
+        if os.name == "nt":
+            define = (f'set "WORKSPACE={workspace}"\r\nset "UNITYEDITOR_PATH={unity}"\r\n'
+                      f'set "BUILD_LOGFILE={root / "build.log"}"\r\n')
+            stub_table = f'@echo table> "{self.table_marker}"\r\n@exit /b 3\r\n'
+            # Windows 批处理经 run_unity_with_log.ps1 启动 Unity；桩在 UNITYEDITOR_PATH 下写标记。
+            (tools / "run_unity_with_log.ps1").write_text(
+                "param($UnityEditorPath, $ProjectPath, $LogFile, $ExecuteMethod, $Version)\n"
+                "Set-Content -LiteralPath (Join-Path $UnityEditorPath 'unity-started.txt') -Value started\n",
+                encoding="utf-8")
+        else:
+            define = (f'export WORKSPACE="{workspace}"\nexport UNITYEDITOR_PATH="{unity}"\n'
+                      f'export BUILD_LOGFILE="{root / "build.log"}"\n')
+            stub_table = f'echo table > "{self.table_marker}"\nexit 3\n'
+            (unity / "Unity").write_text(f'#!/bin/bash\necho started > "{self.unity_marker}"\n', encoding="utf-8")
+            (unity / "Unity").chmod(0o755)
+        if with_define:
+            (tools / f"path_define{EXTENSION}").write_text(define, encoding="utf-8")
+        (generator / f"gen_bin_client_lazyload{EXTENSION}").write_text(stub_table, encoding="utf-8")
+        script = tools / f"build_window{EXTENSION}"
+        args = ["cmd.exe", "/d", "/c", str(script)] if os.name == "nt" else ["bash", str(script)]
+        env = {**os.environ, "NoDefaultCurrentDirectoryInExePath": "1"}
+        return subprocess.run(args, cwd=root / "elsewhere", env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=120)
+
+    def test_build_script_reads_path_define_and_stops_when_table_export_fails(self):
+        result = self.build(with_define=True)
+        output = output_text(result)
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertTrue(self.table_marker.is_file(), output)
+        self.assertFalse(self.unity_marker.exists(), output)
+
+    def test_build_script_exits_before_export_when_path_define_is_missing(self):
+        result = self.build(with_define=False)
+        output = output_text(result)
+        self.assertNotEqual(result.returncode, 0, output)
+        self.assertFalse(self.table_marker.exists(), output)
+        self.assertFalse(self.unity_marker.exists(), output)
+        self.assertIn("path_define", output)
+
+
 class LubanPreviewApplyTests(TempProjectTestCase):
     """一个夹具仓库（真实 GameConfig，两端各预置一个 JSON 产物）只做一次两端 preview、一次服务端 preview 和一次审批。
     plan 绑定仓库路径，所以每条用例不复制仓库，而是把生产输出与审批回执原地恢复到 preview 时的状态再 apply。"""
@@ -206,14 +318,11 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         cls.addClassCleanup(tmp.cleanup)
         root = Path(tmp.name)
         copy_game_config(root)
-        helper = root / ".agents/skills/luban-dev/scripts/luban_helper.py"
-        helper.parent.mkdir(parents=True)
-        helper.write_text(HELPER_STUB, encoding="utf-8")
         cls.context = Context(unity_project(root))
         cls.reset_outputs()
         cls.plan_file = cls.command_preview()
         cls.server_plan_file = cls.command_preview("--target", "server")
-        cls.approval = core.approve(Run(cls.context, "approve"), cls.plan_file, "test", "unit test")["approval"]
+        cls.approval = approval.approve(Run(cls.context, "approve"), cls.plan_file, "test", "unit test")["approval"]
 
     @classmethod
     def reset_outputs(cls):
@@ -240,7 +349,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         text = output.getvalue()
         if code:
             raise AssertionError(text)
-        return Path(text.splitlines()[0].split(": ", 1)[1]).parent / "preview.json"
+        return Path(text.splitlines()[0].split("：", 1)[1]) / "preview.json"
 
     def setUp(self):
         super().setUp()
@@ -317,6 +426,13 @@ class LubanPreviewApplyTests(TempProjectTestCase):
                         str(error))
         self.assertIn("PermissionError: json locked", str(error))
 
+    def test_luban_apply_blocks_second_attempt_on_the_same_plan(self):
+        self.apply_error({"client": None})
+        error, exported = self.apply_error({})
+        self.assertEqual(exported, [])
+        self.assertEqual(error.status, "blocked")
+        self.assertIn("already consumed", str(error))
+
     def test_luban_apply_passes_without_build_step_and_prints_next_step(self):
         import workflow
         project = self.project()
@@ -330,7 +446,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
                                   "--plan", str(plan), "--approval", str(plan)])
         text = output.getvalue()
         self.assertEqual(code, 0, text)
-        self.assertTrue(text.startswith("passed:"), text)
+        self.assertTrue(text.splitlines()[1].startswith("passed:"), text)
         self.assertIn("luban-export: passed", text)
         self.assertNotIn("build", text)
         self.assertIn("verify --profile code", text)

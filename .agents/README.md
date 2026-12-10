@@ -25,7 +25,7 @@ python .agents/scripts/workflow.py check
 
 读取[仓库规则](../AGENTS.md)和对应的[Unity 工程规则](../GameUnity/AGENTS.md)或[服务端工程规则](../GameServer/AGENTS.md)，检查已有修改，按任务读取源码与相关技能，再实施、验证和交付证据。API、程序集和实际工具结果优先于参考文档。
 
-Unity 日常查询、对象/资源操作、编译和测试使用已加载的原生 MCP 工具或直接 CLI，按 [unity-cli 技能](skills/unity-cli/SKILL.md) 核对当前工程。Workflow 只做结构检查、组合验证（docs / code / pre-merge）和 Luban 导表审批，不封装 Unity 操作。
+Unity 日常查询、对象/资源操作、编译和测试使用已加载的原生 MCP 工具或直接 CLI，按 [unity-cli 技能](skills/unity-cli/SKILL.md) 核对当前工程。Workflow 做结构检查、组合验证（docs / code / pre-merge）、合并门槛（gate）和 Luban 导表审批；只有合并门槛经项目 CLI 调 Unity 编译与测试。
 
 小改按影响选择检查。走三个功能入口的任务以 GitHub issue 和 PR 记录目标、验收与证据；不走入口的跨模块、高风险或多阶段任务使用[任务模板](templates/task.md)。技能路由与授权边界以仓库规则为准。
 
@@ -55,12 +55,13 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 
 直接 CLI 的路径、参数和授权示例见 [操作规程](skills/unity-cli/references/operations.md)。直接编译/测试和等待已有测试默认每阶段设 300 秒总体期限，成功查询不重置计时；到期记录结果未知并保留现场，不自动取消或重放。
 
-不依赖 Unity Editor 的组合验证从仓库根目录执行 Workflow：
+组合验证从仓库根目录执行 Workflow，除 `gate` 外都不依赖 Unity Editor：
 
 ```powershell
 python .agents/scripts/workflow.py verify --profile docs
 python .agents/scripts/workflow.py verify --profile code
 python .agents/scripts/workflow.py verify --profile pre-merge
+python .agents/scripts/workflow.py verify --profile gate
 python .agents/scripts/workflow.py luban test
 ```
 
@@ -69,6 +70,7 @@ python .agents/scripts/workflow.py luban test
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
 | pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
+| gate | 合并门槛：pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`，经项目 CLI 驱动本工程 Editor；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 
@@ -80,15 +82,15 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 ### 合并前检查与联机验收
 
-需要时可在仓库根目录运行 `python .agents/scripts/workflow.py verify --profile pre-merge`。该检查使用 Python 3.11 和 .NET 10 SDK。
+`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor；每步查什么、何时 blocked 与只改文档时的复用见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。
 
-联机玩法或协议有变更时，在主 checkout 按 [二合联机验收](../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode) 运行 `Run-UnityOnline.ps1`：它启动回环 Fantasy 与 MongoDB 夹具，编译 Editor 并执行 `DGame.MergeBoard.PlayModeTests`，要求用例全部通过。缺夹具时联机用例会被跳过，不能算通过。
+票内只验联机玩法或协议时，在主 checkout 按 [二合联机验收](../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode) 运行 `Run-UnityOnline.ps1`（可加 `-TestFilter`）：它启动回环 Fantasy 与 MongoDB 夹具，编译 Editor 并执行 `DGame.MergeBoard.PlayModeTests`，要求用例全部通过。缺夹具时联机用例会被跳过，不能算通过。
 
 ## 写入与配置导表
 
 原生 Unity 写入先读取目标，明确工程、命令、输入和影响路径；支持 `dry_run` 时直接预览，无该参数时展示具体变更范围。普通任务内操作使用已有授权，删除、覆盖、设置、依赖、平台和真实构建遵守仓库授权要求。
 
-Luban 生产导表继续使用 preview、approve、apply，审批记录只能来自真实用户确认。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
+Luban 生产导表继续使用 preview、approve、apply。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`approve --reason` 写明授权来源。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
 
 Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)；目标、隔离、审批指纹、逐端失败、退出码与下一步见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
@@ -96,7 +98,7 @@ Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/
 
 ## 结果与证据
 
-直接 MCP/CLI 交付记录实际入口、目标工程、关键输入、返回结果和未验证项；日常查询无需生成 Workflow 报告。多阶段任务使用任务记录保存证据。Workflow 报告位于 `.agents/runs/<run-id>/`，包含脱敏 `report.json`、`report.md` 和命令证据，目录已忽略提交。
+直接 MCP/CLI 交付记录实际入口、目标工程、关键输入、返回结果和未验证项；日常查询无需生成 Workflow 报告。多阶段任务使用任务记录保存证据。Workflow 报告位于 `.agents/runs/<run-id>/`，包含脱敏 `report.json`、`report.md` 和命令证据，目录已忽略提交；命令首行打印报告目录，`report.json` 在每步开始与结束时更新，运行中可读到当前步骤。
 
 | 状态 | 含义 | 整体退出码 |
 |---|---|---|
@@ -120,6 +122,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 
 - 改 MCP 时两个文件一起改，服务名保持一致；`workflow.py check` 会比对两边的服务名。
 - Luban 只开放查询工具：Codex 用 `enabled_tools`，Claude 用 `permissions.deny` 禁用 `generate`、`search_docs`。生产导表走 Workflow 审批。
+- `.claude/settings.json` 的 `"subagentPromptCacheTtl": "1h"` 只让本仓库 Claude Code 会话的子代理、workflow、后台与压缩请求改用 1 小时提示缓存（主对话不变，Codex 不读），回退删掉这一键，临时排查可设环境变量 `FORCE_PROMPT_CACHING_5M=1`。
 - `rider` 在 Codex 中经 `python -m mcp_proxy` 转接 SSE，需要本机安装 `mcp-proxy`；Claude 直接连 SSE。
 - 技能是否自动调用：SKILL.md 的 `disable-model-invocation` 与 `agents/openai.yaml` 的 `allow_implicit_invocation` 保持相反取值。
 - Codex 首次打开本仓库时需信任项目，否则不加载 `.codex/config.toml`。

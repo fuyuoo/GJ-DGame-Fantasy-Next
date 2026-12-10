@@ -1,6 +1,11 @@
 @echo off
 cd /d %~dp0
-call path_define.bat
+if not exist "%~dp0path_define.bat" (
+    echo [ERROR] path_define.bat not found in %~dp0
+    pause
+    exit /b 1
+)
+call "%~dp0path_define.bat"
 set "UNITY_PROJECT_PATH=%WORKSPACE%"
 
 @REM set VERSION=1.0

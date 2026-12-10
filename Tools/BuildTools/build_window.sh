@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 
-cd "$(dirname "$0")"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "${SCRIPT_DIR}"
 
-source ./path_define.sh
+if [[ ! -f "${SCRIPT_DIR}/path_define.sh" ]]; then
+  echo "找不到路径定义: ${SCRIPT_DIR}/path_define.sh" >&2
+  exit 1
+fi
+source "${SCRIPT_DIR}/path_define.sh"
 
 bash "${WORKSPACE}/../GameConfig/GenerateTool_Binary/gen_bin_client_lazyload.sh" || exit 1
 
