@@ -731,6 +731,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Tap(sellCell);
             Assert.That(Find("Sell").GetComponent<Button>().IsInteractable(), Is.True, "出售棋子显示出售按钮");
             Assert.That(GameObject.Find("Delete"), Is.Null, "出售棋子不显示删除按钮");
+            yield return Capture("gm-offline-sell-selected");
             yield return Click(Find("Sell"));
             Assert.That(session.State.Cells[sellCell], Is.Zero, "点一次出售就生效");
             yield return WaitForPresentation(session);

@@ -7,9 +7,6 @@
 //----------------------------------------------------------
 using UnityEngine;
 using UnityEngine.UI;
-using GameProto;
-using GameBattle;
-using DGame;
 
 namespace GameLogic
 {
