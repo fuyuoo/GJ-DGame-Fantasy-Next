@@ -11,7 +11,7 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
-/// <summary>遮罩翻开帧动画（spec #135 Q18、Q19、Q24）：只看界面节点，遮罩解开的规则由共享玩法与 GameClientTests 覆盖。</summary>
+/// <summary>遮罩翻开帧动画（spec #135 Q18、Q19、Q24；多格同时翻开见 repo-maintain 分诊）：只看界面节点，遮罩解开的规则由共享玩法与 GameClientTests 覆盖。</summary>
 public sealed partial class OfflineMergeBoardTests
 {
     // 来源 Slot.prefab 的 MaskAnim：16 帧、25 fps。
@@ -104,6 +104,39 @@ public sealed partial class OfflineMergeBoardTests
             foreach (var slot in slots)
                 File.Delete(slot);
         }
+    }
+
+    /// <summary>
+    /// 领取日奖励换天一次解开多格经营日遮罩：弹窗关闭、奖励飞完后，各格桌布翻开帧动画在同一帧激活、遮罩同时隐藏，
+    /// 整批约 0.64 秒各自收起（不是逐格累加），之后棋盘页空闲、显示与逻辑一致。连拍与来源 src-reward-08-03/04 对照。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DayAdvanceFlipsTheMasksTogether() => Run(OnOrderRulesBoard(DayAdvanceFlipsTheMasksTogetherSteps));
+
+    private static IEnumerator DayAdvanceFlipsTheMasksTogetherSteps(IMergeBoardSession session)
+    {
+        var rules = session.Rules;
+        int day = session.State.Day;
+        var unlocking = Enumerable.Range(0, session.State.Cells.Count).Where(cell =>
+            session.State.States[cell] == CellState.DayMask && rules.InitialBoard[cell].UnlockDay <= day + 1).ToArray();
+        Assert.That(unlocking, Has.Length.GreaterThan(1), "换天一次解开多格经营日遮罩");
+        yield return DeliverDayAndOpenRewardPopup(session);
+        var claim = Find("m_btnClaimReward").GetComponent<Button>();
+        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", 30);
+        yield return Click(claim.gameObject);
+        yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
+
+        yield return WaitFor(() => unlocking.Any(MaskUnlockActive), "遮罩翻开帧动画开始", 10);
+        float started = Time.time;
+        Assert.That(unlocking.Where(cell => !MaskUnlockActive(cell)), Is.Empty, "各格帧动画同一帧激活");
+        Assert.That(unlocking.Where(MaskActive), Is.Empty, "各格遮罩同时隐藏");
+        yield return CaptureSequence("mask-day-unlock", 4, MASK_UNLOCK_SECONDS / 4);
+        yield return WaitFor(() => !unlocking.Any(MaskUnlockActive), "各格帧动画播完收起", 2);
+        Assert.That(Time.time - started, Is.InRange(MASK_UNLOCK_SECONDS - 0.1f, MASK_UNLOCK_SECONDS + 0.4f),
+            "整批约 16 帧 / 25 fps 播完，不按格数累加");
+        yield return WaitForPresentation(session);
+        AssertBoard(session.State);
+        yield return CaptureSettled("mask-day-unlock-settled");
     }
 
     private static bool MaskUnlockActive(int cell) => CellNode(cell, "m_goMaskUnlockAnim").activeInHierarchy;

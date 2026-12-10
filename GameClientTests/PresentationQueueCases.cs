@@ -15,6 +15,8 @@ internal static class PresentationQueueCases
         (nameof(RefreshFailureOnFinishStillStartsTheSuccessor), RefreshFailureOnFinishStillStartsTheSuccessor),
         (nameof(CallbacksAfterSkipAreIgnored), CallbacksAfterSkipAreIgnored),
         (nameof(SameCellSuccessorStartsWhenTheEarlierTaskCompletes), SameCellSuccessorStartsWhenTheEarlierTaskCompletes),
+        (nameof(MaskBatchPlaysTogetherAndUnlocksCellByCell), MaskBatchPlaysTogetherAndUnlocksCellByCell),
+        (nameof(FaultInAMaskBatchLandsTheRestAndIgnoresTheOthers), FaultInAMaskBatchLandsTheRestAndIgnoresTheOthers),
         (nameof(MergeShowsTheOldPiecesUntilItLands), MergeShowsTheOldPiecesUntilItLands)
     ];
 
@@ -168,6 +170,74 @@ internal static class PresentationQueueCases
         Check.True(probe.Queue.Idle, "全部播完");
     }
 
+    /// <summary>
+    /// 同一任务里连续的遮罩变化（换天一次解开多格）在同一次调用里全部开始，同时翻开；每格各自落地，
+    /// 自己那条播完、且本任务后面没有事件再涉及它时解锁，等它的同格任务随即开始。乱序完成也每条只落地一次，
+    /// 整批播完才播下一条事件。
+    /// </summary>
+    private static void MaskBatchPlaysTogetherAndUnlocksCellByCell()
+    {
+        var probe = new QueueProbe();
+        var gain = Resource(RewardType.Gold, 5);
+        var masks = new[] { Unmasked(2), Unmasked(3), Unmasked(4) };
+        var spawn = Spawned(4, 7);
+        var successor = Spawned(3, 8);
+        probe.Enqueue([gain, .. masks, spawn]);
+        probe.Enqueue(successor);
+        Check.Sequence(Texts(gain), Texts(probe.View.Plays.Select(play => play.Event)), "遮罩前的事件先播");
+
+        probe.View.Plays[0].Complete();
+        Check.Sequence(Texts([gain, .. masks]), Texts(probe.View.Plays.Select(play => play.Event)),
+            "上一条播完的同一次调用里整批遮罩全部开始");
+        Check.True(masks.All(mask => probe.Queue.IsLocked(mask.Target)), "翻开期间三格都锁定");
+
+        probe.View.Plays[2].Complete();
+        Check.Sequence(Texts(gain, masks[1]), Texts(probe.Landed), "先播完的一格只落地自己");
+        Check.Sequence(Texts(successor), Texts(probe.View.Pending.Skip(2).Select(play => play.Event)),
+            "先播完的一格解锁，它的同格后继任务随即开始");
+        Check.True(probe.Queue.IsLocked(2) && probe.Queue.IsLocked(4), "同批其余格仍锁");
+
+        probe.View.Plays[^1].Complete();
+        Check.True(!probe.Queue.IsLocked(3) && probe.Queue.IsLocked(2) && probe.Queue.IsLocked(4),
+            "后继任务播完，先翻开的一格解锁，其余仍锁");
+
+        probe.View.Plays[1].Land();
+        probe.View.Plays[1].Complete();
+        Check.Sequence(Texts(gain, masks[1], successor, masks[0]), Texts(probe.Landed), "乱序完成的一格落地一次");
+        Check.True(!probe.Queue.IsLocked(2) && probe.Queue.IsLocked(4), "第二格播完解锁");
+
+        probe.View.Plays[3].Complete();
+        Check.Sequence(Texts(gain, masks[1], successor, masks[0], masks[2]), Texts(probe.Landed), "整批落地的事件");
+        Check.True(probe.Queue.IsLocked(4), "本任务后面的事件还涉及的格子不解锁");
+        Check.Sequence(Texts(spawn), Texts(probe.View.Pending.Select(play => play.Event)), "整批播完才播下一条事件");
+
+        probe.View.Pending.Single().Complete();
+        Check.Sequence(Texts(gain, masks[1], successor, masks[0], masks[2], spawn), Texts(probe.Landed),
+            "全部事件各落地一次");
+        Check.True(probe.Queue.Idle && !probe.Queue.IsLocked(4), "全部播完、格子解锁");
+    }
+
+    /// <summary>一批遮罩里有一格出错：整批和剩余事件直接落地、任务结束、格子解锁；同批其他格之后的回调一律忽略。</summary>
+    private static void FaultInAMaskBatchLandsTheRestAndIgnoresTheOthers()
+    {
+        var probe = new QueueProbe();
+        var masks = new[] { Unmasked(2), Unmasked(3) };
+        var spawn = Spawned(5, 7);
+        probe.Enqueue([.. masks, spawn]);
+        Check.Equal(2, probe.View.Plays.Count, "整批遮罩一起开始");
+
+        probe.View.Plays[0].Complete(faulted: true);
+        Check.Sequence(Texts([.. masks, spawn]), Texts(probe.Landed), "出错后整批和剩余事件直接落地");
+        Check.True(probe.Queue.Idle && !probe.Queue.IsLocked(3) && !probe.Queue.IsLocked(5), "出错后任务结束、格子解锁");
+
+        int refreshes = probe.Refreshes;
+        probe.View.Plays[1].Land();
+        probe.View.Plays[1].Complete();
+        Check.Equal(3, probe.Landed.Count, "同批其他格之后的回调不再落地");
+        Check.Equal(2, probe.View.Plays.Count, "同批其他格之后的回调不再播放后面的事件");
+        Check.Equal(refreshes, probe.Refreshes, "同批其他格之后的回调不刷新");
+    }
+
     /// <summary>夹具冒烟（正式规则）：假会话提交一次合成，落地前假界面显示原来的两格，手动落地后显示合成结果。</summary>
     private static void MergeShowsTheOldPiecesUntilItLands()
     {
@@ -196,6 +266,8 @@ internal static class PresentationQueueCases
     private static MergeEvent Merged(int source, int target) => new(MergeEventKind.PiecesMerged, source, target, 2, 0);
 
     private static MergeEvent Spawned(int target, int piece) => new(MergeEventKind.PieceSpawned, 0, target, piece, 0);
+
+    private static MergeEvent Unmasked(int cell) => new(MergeEventKind.CellStateChanged, -1, cell, 0, 0);
 
     private static MergeEvent Delivered(int source) => new(MergeEventKind.PieceDelivered, source, 1, 1, 0);
 

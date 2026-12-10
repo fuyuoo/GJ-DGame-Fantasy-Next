@@ -9,7 +9,8 @@ namespace GameLogic
     /// 棋盘页的表现任务队列。每条要等表现落地的指令是一个任务：任务涉及的格子和完成的订单卡在播完前锁定，
     /// 已结算但没落地的收益和临时奖励仓件数记在这里，显示值 = 逻辑值 − 未落地部分。
     /// 涉及同一格的任务按提交顺序播放，其余并行：更早的同格任务播完时，在同一次调用里开始等它的任务。
-    /// 事件逐条交给界面播放，到落地时刻回调 <c>land</c>，播完回调后才播下一条。
+    /// 事件逐条交给界面播放，到落地时刻回调 <c>land</c>，播完回调后才播下一条；连续的遮罩变化（换天一次解开多格）
+    /// 同时交给界面、同时翻开，整批播完才播下一条，每格在自己那条播完后解锁。
     /// </summary>
     internal sealed class MergePresentationQueue : IDisposable
     {
@@ -27,8 +28,12 @@ namespace GameLogic
             public CancellationToken Token;
             /// <summary>已经交给界面开始播放（之前可能在等同格的更早任务）。</summary>
             public bool Started => Token != default;
-            /// <summary>已经落地的最后一条事件的下标；每条事件只落地一次。</summary>
-            public int Landed = -1;
+            /// <summary>每条事件是否已经落地，顺序同 <see cref="Events"/>；每条事件只落地一次。</summary>
+            public bool[] Landed;
+            /// <summary>每条事件的表现是否已经播完，顺序同 <see cref="Events"/>；遮罩格在涉及它的事件都播完后提前解锁。</summary>
+            public bool[] Played;
+            /// <summary>任务已经结束；同批其他事件之后的回调一律忽略。</summary>
+            public bool Ended;
         }
 
         /// <summary>一条事件对表现意味着什么，由 <see cref="Classify"/> 给出。</summary>
@@ -126,7 +131,7 @@ namespace GameLogic
             var task = new PresentationTask
             {
                 Command = commit.Command, Events = commit.Events, Presentations = Array.ConvertAll(commit.Events, Classify),
-                After = commit.After
+                After = commit.After, Landed = new bool[commit.Events.Length], Played = new bool[commit.Events.Length]
             };
             foreach (var presentation in task.Presentations)
             {
@@ -174,9 +179,10 @@ namespace GameLogic
 
         /// <summary>
         /// 从第 <paramref name="index"/> 条事件起播放：花费在提交时已经显示，跳过；界面没有在播放中途落地的，播完时落地。
+        /// 连续的遮罩变化是一批，在这次调用里全部开始，每格播完即按 <see cref="Release"/> 解锁，整批播完才进入下一条。
         /// 播完正常进入下一条；表现出错或播完时落地出错，还没落地的事件直接落地并结束任务，格子不会一直锁着。
-        /// 每条事件只落地一次（由 <see cref="PresentationTask.Landed"/> 保证），回调只认一次完成；
-        /// <see cref="Skip"/> 之后旧任务的回调一律忽略。
+        /// 每条事件只落地一次（由 <see cref="PresentationTask.Landed"/> 保证），每条表现的回调只认一次完成；
+        /// 任务结束或 <see cref="Skip"/> 之后旧回调一律忽略。
         /// </summary>
         private void PlayFrom(PresentationTask task, int index)
         {
@@ -188,30 +194,75 @@ namespace GameLogic
                 return;
             }
 
-            bool completed = false;
-            m_view.Play(task.Events[index], task.Command, () => LandOnce(task, index), faulted =>
+            bool masks = task.Events[index].Kind == MergeEventKind.CellStateChanged;
+            int end = index + 1;
+            while (masks && end < task.Events.Length && task.Events[end].Kind == MergeEventKind.CellStateChanged)
+                end++;
+            int playing = end - index;
+            for (int i = index; i < end && !task.Ended && !task.Token.IsCancellationRequested; i++)
             {
-                if (completed || task.Token.IsCancellationRequested)
-                    return;
-                completed = true;
-                if (faulted)
+                int current = i;
+                bool completed = false;
+                m_view.Play(task.Events[current], task.Command, () => LandOnce(task, current), faulted =>
                 {
-                    LandRestAndFinish(task, index);
-                    return;
-                }
+                    if (completed || task.Ended || task.Token.IsCancellationRequested)
+                        return;
+                    completed = true;
+                    if (faulted)
+                    {
+                        LandRestAndFinish(task, index);
+                        return;
+                    }
 
-                try
-                {
-                    LandOnce(task, index);
-                }
-                catch
-                {
-                    // 落地（界面刷新）出错同表现出错：剩余事件直接落地、任务结束、格子解锁，异常照旧抛出。
-                    LandRestAndFinish(task, index);
-                    throw;
-                }
-                PlayFrom(task, index + 1);
-            }, task.Token);
+                    try
+                    {
+                        LandOnce(task, current);
+                    }
+                    catch
+                    {
+                        // 落地（界面刷新）出错同表现出错：剩余事件直接落地、任务结束、格子解锁，异常照旧抛出。
+                        LandRestAndFinish(task, index);
+                        throw;
+                    }
+                    task.Played[current] = true;
+                    try
+                    {
+                        if (masks)
+                            Release(task, current);
+                    }
+                    finally
+                    {
+                        if (--playing == 0)
+                            PlayFrom(task, end);
+                    }
+                }, task.Token);
+            }
+        }
+
+        /// <summary>
+        /// 一批遮罩里的一格播完：本任务还没播完的事件都不涉及的格子解锁，重新显示后开始等它的任务；刷新出错也照样开始。
+        /// </summary>
+        private void Release(PresentationTask task, int index)
+        {
+            bool released = false;
+            foreach (int cell in task.Presentations[index].Cells)
+            {
+                bool stillPlays = false;
+                for (int other = 0; other < task.Events.Length && !stillPlays; other++)
+                    stillPlays = !task.Played[other] && Array.IndexOf(task.Presentations[other].Cells, cell) >= 0;
+                if (!stillPlays)
+                    released |= task.Cells.Remove(cell);
+            }
+            if (!released)
+                return;
+            try
+            {
+                m_refresh();
+            }
+            finally
+            {
+                StartReady();
+            }
         }
 
         /// <summary>出错兜底：从第 <paramref name="index"/> 条起还没落地的事件直接落地，再结束任务。</summary>
@@ -230,6 +281,7 @@ namespace GameLogic
         {
             if (task.Token.IsCancellationRequested)
                 return;
+            task.Ended = true;
             m_tasks.Remove(task);
             try
             {
@@ -243,9 +295,9 @@ namespace GameLogic
 
         private void LandOnce(PresentationTask task, int index)
         {
-            if (index <= task.Landed || task.Token.IsCancellationRequested)
+            if (task.Landed[index] || task.Token.IsCancellationRequested)
                 return;
-            task.Landed = index;
+            task.Landed[index] = true;
             var presentation = task.Presentations[index];
             if (presentation.Gain != 0)
                 m_pendingGains[(int)presentation.GainType] -= presentation.Gain;
