@@ -51,10 +51,9 @@ $editor = & $invokeEditor @('editor', 'status')
 if ($editor.projectPath -ne $project -or $editor.status -ne 'ready') {
     throw "Unity Editor 工程身份或状态不符：$($editor.projectPath) / $($editor.status)"
 }
-# 这次查询读到的是上一轮结果，CLI 可能把其中的失败摘要直接打到控制台；前后标明，免得读日志的人当成本轮失败。
-Write-Host '[上一轮] 查询已有测试状态；到“[本轮]”为止的测试摘要都属于上一轮运行'
-if ((& $invokeEditor @('test', 'status')).status -eq 'running') { throw '已有测试在运行，等它结束后再执行' }
-Write-Host '[本轮] 开始编译与联机验收'
+# 只看是否还有测试在跑；上一轮的失败摘要 CLI 写到 stderr，这里丢弃，免得被当成本轮失败。
+$previous = & $cli command --project-path $project test status --format json --no-log-proxy 2>$null | Out-String
+if ($previous -match '"status"\s*:\s*"running"') { throw '已有测试在运行，等它结束后再执行' }
 
 & $invokeEditor @('script', 'recompile') | Out-Null
 $compile = & $waitEditor @('script', 'recompile_status') @('compiling', 'pending', 'running')
@@ -75,11 +74,18 @@ $exercise = {
         $filter = if ($TestFilter) { @('--filter', $TestFilter, '--filter-type', 'testname') }
                   else { @('--filter', 'DGame.MergeBoard.PlayModeTests', '--filter-type', 'assembly') }
         & $invokeEditor (@('test', 'run', '--mode', 'playmode') + $filter + @('--async-tests', 'true')) | Out-Null
+        # Pipeline 状态不带运行 ID：先等状态文件在本次启动后更新，再等运行结束，免得读到上一轮的结果。
+        $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+        while (-not (Test-Path -LiteralPath $statusFile) -or (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc -le $before) {
+            if ((Get-Date) -gt $deadline) { throw '未观察到本次测试写入的新状态，不能采信旧结果' }
+            Start-Sleep -Seconds 1
+        }
         $result = & $waitEditor @('test', 'status') @('running', 'pending', 'starting')
         $summary = $result.summary
-        # Pipeline 状态不带运行 ID；以状态文件更新时间排除上一次的旧结果。
-        if (-not (Test-Path -LiteralPath $statusFile) -or (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc -le $before) {
-            throw '未观察到本次测试写入的新状态，不能采信旧结果'
+        # 测试结束后 Editor 还要退出 Play 模式；等它停下，紧接着的下一条命令才不会撞上 playing。
+        & $waitEditor @('editor', 'status') @('playing') | Out-Null
+        if ($TestFilter -and $summary -and $summary.total -eq 0) {
+            throw "-TestFilter '$TestFilter' 未匹配任何 PlayMode 用例；MergeAuthority 用例在 Run-Isolated.ps1 里跑"
         }
         # 零用例、跳过、失败或未完成都不算通过。
         if ($result.status -ne 'completed' -or -not $summary -or $summary.total -eq 0 -or
