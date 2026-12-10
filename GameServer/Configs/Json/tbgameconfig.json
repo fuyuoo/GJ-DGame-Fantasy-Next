@@ -3,6 +3,7 @@
     "StaminaMax": 100,
     "StaminaRecoverSeconds": 120,
     "EmitterStaminaCost": 1,
+    "AutoEmitterStaminaCost": 0,
     "InitialStamina": 100,
     "InitialGold": 100,
     "InitialDiamond": 100,

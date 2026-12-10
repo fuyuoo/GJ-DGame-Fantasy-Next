@@ -2095,7 +2095,7 @@ public sealed class OfflineMergeBoardTests
         var defaults = production.Settings;
         var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
             staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
-            initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
+            autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost, initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
             initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
             bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
             skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: 1, backpackMaxSlots: 3,
@@ -2165,7 +2165,7 @@ public sealed class OfflineMergeBoardTests
         var defaults = production.Settings;
         var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
             staminaRecoverSeconds: staminaRecoverSeconds ?? defaults.StaminaRecoverSeconds,
-            emitterStaminaCost: defaults.EmitterStaminaCost,
+            emitterStaminaCost: defaults.EmitterStaminaCost, autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost,
             initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
             initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
             bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,

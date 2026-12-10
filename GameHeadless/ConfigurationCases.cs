@@ -153,6 +153,9 @@ internal static class ConfigurationCases
                 })),
             Case("config-negative-slots", ["MissingField TbGameConfig.BackpackInitialSlots"],
                 Assemble(tables => tables.Settings = Settings(backpackInitialSlots: -1))),
+            // 自动发射器每件的体力消耗不为负。
+            Case("config-auto-emitter-stamina", ["MissingField TbGameConfig.AutoEmitterStaminaCost"],
+                Assemble(tables => tables.Settings = Settings(autoEmitterStaminaCost: -1))),
             Case("config-row-count",
                 [
                     "InvalidRowCount TbMergePieceConfig rows=0",
@@ -221,8 +224,10 @@ internal static class ConfigurationCases
 
     private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7)];
 
-    private static MergeSettings Settings(int staminaMax = 100, int bubbleExpirePieceId = 1, int backpackInitialSlots = 1)
-        => new(staminaMax: staminaMax, staminaRecoverSeconds: 120, emitterStaminaCost: 1, initialStamina: 100,
+    private static MergeSettings Settings(int staminaMax = 100, int bubbleExpirePieceId = 1, int backpackInitialSlots = 1,
+        int autoEmitterStaminaCost = 0)
+        => new(staminaMax: staminaMax, staminaRecoverSeconds: 120, emitterStaminaCost: 1,
+            autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: 100,
             initialGold: 100, initialDiamond: 100, bubbleExpirePieceId: bubbleExpirePieceId, bubbleReleasePrices: [0],
             skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: backpackInitialSlots,
             backpackMaxSlots: 2, commandTimeToleranceSeconds: 10);

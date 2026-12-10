@@ -24,6 +24,7 @@ public sealed partial class GameConfig : Luban.BeanBase
         StaminaMax = _buf.ReadInt();
         StaminaRecoverSeconds = _buf.ReadInt();
         EmitterStaminaCost = _buf.ReadInt();
+        AutoEmitterStaminaCost = _buf.ReadInt();
         InitialStamina = _buf.ReadInt();
         InitialGold = _buf.ReadInt();
         InitialDiamond = _buf.ReadInt();
@@ -54,6 +55,10 @@ public sealed partial class GameConfig : Luban.BeanBase
     /// 手动发射器每次产出消耗的体力
     /// </summary>
     public int EmitterStaminaCost;
+    /// <summary>
+    /// 自动发射器每件产出（自动补位、手动点击）消耗的体力
+    /// </summary>
+    public int AutoEmitterStaminaCost;
     /// <summary>
     /// 开局体力
     /// </summary>
@@ -109,6 +114,7 @@ public sealed partial class GameConfig : Luban.BeanBase
         other.StaminaMax = StaminaMax;
         other.StaminaRecoverSeconds = StaminaRecoverSeconds;
         other.EmitterStaminaCost = EmitterStaminaCost;
+        other.AutoEmitterStaminaCost = AutoEmitterStaminaCost;
         other.InitialStamina = InitialStamina;
         other.InitialGold = InitialGold;
         other.InitialDiamond = InitialDiamond;
@@ -149,6 +155,7 @@ public sealed partial class GameConfig : Luban.BeanBase
         + "StaminaMax:" + StaminaMax + ","
         + "StaminaRecoverSeconds:" + StaminaRecoverSeconds + ","
         + "EmitterStaminaCost:" + EmitterStaminaCost + ","
+        + "AutoEmitterStaminaCost:" + AutoEmitterStaminaCost + ","
         + "InitialStamina:" + InitialStamina + ","
         + "InitialGold:" + InitialGold + ","
         + "InitialDiamond:" + InitialDiamond + ","

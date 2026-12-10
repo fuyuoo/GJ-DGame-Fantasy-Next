@@ -348,7 +348,7 @@ internal static class DisposalCases
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "disposal-case", "v1", 7)],
             Settings = new MergeSettings(staminaMax: 100, staminaRecoverSeconds: 120, emitterStaminaCost: 1,
-                initialStamina: 100, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9,
+                autoEmitterStaminaCost: 0, initialStamina: 100, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9,
                 bubbleReleasePrices: [0], skipChargePrices: [0], skipChargeMinPrice: 1, backpackInitialSlots: bagInitial,
                 backpackMaxSlots: 4, commandTimeToleranceSeconds: 10),
             Pieces =

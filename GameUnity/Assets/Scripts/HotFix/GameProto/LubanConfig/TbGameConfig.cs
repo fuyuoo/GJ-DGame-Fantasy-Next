@@ -50,6 +50,10 @@ public partial class TbGameConfig
     /// </summary>
      public static int EmitterStaminaCost => Instance._data.EmitterStaminaCost;
     /// <summary>
+    /// 自动发射器每件产出（自动补位、手动点击）消耗的体力
+    /// </summary>
+     public static int AutoEmitterStaminaCost => Instance._data.AutoEmitterStaminaCost;
+    /// <summary>
     /// 开局体力
     /// </summary>
      public static int InitialStamina => Instance._data.InitialStamina;

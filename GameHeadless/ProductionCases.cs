@@ -468,7 +468,7 @@ internal static class ProductionCases
     private static MergeSettings Settings(int staminaMax = 100, int emitterCost = 1, int stamina = 100, int diamond = 100,
         int[]? skipPrices = null, int skipMin = 1) =>
         new(staminaMax: staminaMax, staminaRecoverSeconds: 120, emitterStaminaCost: emitterCost,
-            initialStamina: stamina, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9,
+            autoEmitterStaminaCost: 0, initialStamina: stamina, initialGold: 100, initialDiamond: diamond, bubbleExpirePieceId: 9,
             bubbleReleasePrices: [0], skipChargePrices: skipPrices ?? [0], skipChargeMinPrice: skipMin,
             backpackInitialSlots: 1, backpackMaxSlots: 1, commandTimeToleranceSeconds: 10);
 
