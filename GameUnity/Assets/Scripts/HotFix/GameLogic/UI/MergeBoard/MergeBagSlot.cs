@@ -47,8 +47,8 @@ namespace GameLogic
             m_textExpandPrice.text = price.ToString();
         }
 
-        private partial void OnClickPieceBtn() => m_onTake?.Invoke();
+        private partial void OnClickPieceBtn() => m_onTake();
 
-        private partial void OnClickExpandBtn() => m_onExpand?.Invoke();
+        private partial void OnClickExpandBtn() => m_onExpand();
     }
 }

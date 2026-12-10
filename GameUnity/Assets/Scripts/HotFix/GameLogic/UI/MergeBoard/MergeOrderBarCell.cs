@@ -71,10 +71,10 @@ namespace GameLogic
             m_rectCard.gameObject.SetActive(true);
         }
 
-        private partial void OnClickDeliverBtn() => m_onClick?.Invoke();
+        private partial void OnClickDeliverBtn() => m_onClick();
 
-        private partial void OnClickDepotBtn() => m_onClick?.Invoke();
+        private partial void OnClickDepotBtn() => m_onClick();
 
-        private partial void OnClickClaimBtn() => m_onClick?.Invoke();
+        private partial void OnClickClaimBtn() => m_onClick();
     }
 }

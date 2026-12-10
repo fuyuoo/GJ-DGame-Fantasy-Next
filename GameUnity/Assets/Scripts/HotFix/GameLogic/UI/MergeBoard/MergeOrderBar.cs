@@ -56,8 +56,6 @@ namespace GameLogic
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
         private readonly MergeOrderBarCell m_claim;
-        private readonly Transform m_claimButton;
-        private readonly Transform m_claimBubble;
         private int m_day;
         // 临时奖励仓入口上次显示的棋子，变了才换图。
         private int m_depotTopPiece;
@@ -91,8 +89,6 @@ namespace GameLogic
             m_depot.gameObject.SetActive(false);
             m_claim = CreateCell("MergeDayRewardEntry", CLAIM_WIDTH);
             m_claim.OpenClaim(claim);
-            m_claimButton = m_claim.ClaimButton;
-            m_claimBubble = m_claim.ClaimBubble;
             m_claim.gameObject.SetActive(false);
         }
 
@@ -112,7 +108,7 @@ namespace GameLogic
         public void CompleteAnimations()
         {
             DOTween.Complete(m_content);
-            DOTween.Complete(m_claimBubble);
+            DOTween.Complete(m_claim.ClaimBubble);
             foreach (var card in m_cards.Values)
             {
                 DOTween.Complete(card.Cell);
@@ -152,7 +148,7 @@ namespace GameLogic
             if (data.Day != m_day)
             {
                 foreach (var card in m_cards.Values)
-                    card.Widget.Destroy();
+                    DestroyCard(card);
                 m_cards.Clear();
                 m_day = data.Day;
             }
@@ -203,9 +199,7 @@ namespace GameLogic
             }
             foreach (int orderId in gone)
             {
-                DOTween.Kill(m_cards[orderId].Body);
-                DOTween.Kill(m_cards[orderId].Cell);
-                m_cards[orderId].Widget.Destroy();
+                DestroyCard(m_cards[orderId]);
                 m_cards.Remove(orderId);
             }
 
@@ -241,19 +235,21 @@ namespace GameLogic
             if (visible == m_claim.gameObject.activeSelf)
                 return;
 
-            DOTween.Kill(m_claimButton);
-            DOTween.Kill(m_claimBubble);
+            var button = m_claim.ClaimButton;
+            var bubble = m_claim.ClaimBubble;
+            DOTween.Kill(button);
+            DOTween.Kill(bubble);
             m_claim.gameObject.SetActive(visible);
             if (!visible)
                 return;
 
             // 来源：气泡弹出，礼包循环提示可以领取。
-            m_claimButton.localScale = Vector3.one;
-            m_claimButton.DOScale(CLAIM_BREATH, CLAIM_BREATH_SECONDS).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo)
-                .SetLink(m_claimButton.gameObject);
-            m_claimBubble.localScale = m_rendered ? Vector3.zero : Vector3.one;
+            button.localScale = Vector3.one;
+            button.DOScale(CLAIM_BREATH, CLAIM_BREATH_SECONDS).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo)
+                .SetLink(button.gameObject);
+            bubble.localScale = m_rendered ? Vector3.zero : Vector3.one;
             if (m_rendered)
-                m_claimBubble.DOScale(1f, ENTER_SECONDS).SetEase(Ease.OutBack).SetLink(m_claimBubble.gameObject);
+                bubble.DOScale(1f, ENTER_SECONDS).SetEase(Ease.OutBack).SetLink(bubble.gameObject);
         }
 
         private Card CreateCard(MergeOrderViewData order)
@@ -262,6 +258,13 @@ namespace GameLogic
             int index = order.Index;
             cell.OpenCard(() => m_deliver(index));
             return new Card { Widget = cell, Cell = cell.rectTransform, Body = cell.Card };
+        }
+
+        private static void DestroyCard(Card card)
+        {
+            DOTween.Kill(card.Body);
+            DOTween.Kill(card.Cell);
+            card.Widget.Destroy();
         }
 
         private void Show(Card card, MergeOrderViewData order)

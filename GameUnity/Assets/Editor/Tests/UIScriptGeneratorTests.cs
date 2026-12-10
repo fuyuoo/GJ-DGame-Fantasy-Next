@@ -25,6 +25,11 @@ namespace DGame.Tests
         [SetUp]
         public void SetUp()
         {
+            // 上次中断留下的目录先删掉，否则 CreateFolder 会另建“… 1”，TearDown 删不到它。
+            if (AssetDatabase.IsValidFolder(ASSET_FOLDER))
+            {
+                AssetDatabase.DeleteAsset(ASSET_FOLDER);
+            }
             AssetDatabase.CreateFolder("Assets", Path.GetFileName(ASSET_FOLDER));
             m_genDir = $"Temp/UIScriptGeneratorTests_{Guid.NewGuid():N}";
         }

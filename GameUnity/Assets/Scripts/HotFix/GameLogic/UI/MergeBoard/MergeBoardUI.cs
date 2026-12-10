@@ -30,6 +30,9 @@ namespace GameLogic
         private MergeBoardPresenter m_presenter;
         // 格子棋子图标与飞行图标共用，关闭时卸载。
         private readonly MergeIconCache m_icons = new();
+        // 离线棋盘才有，保存、清空按钮只在离线时显示。
+        private OfflineMergeBoardSession m_offline;
+        private UITextIDBinder m_clearLabel;
         private bool m_confirmClear;
 
         public override bool FullScreen => true;
@@ -43,9 +46,10 @@ namespace GameLogic
         {
             MergeDesign.Fit(rectTransform, m_rectDesign);
             var session = (IMergeBoardSession)UserData;
-            bool offline = session is OfflineMergeBoardSession;
-            m_btnSave.gameObject.SetActive(offline);
-            m_btnClear.gameObject.SetActive(offline);
+            m_offline = session as OfflineMergeBoardSession;
+            m_clearLabel = m_btnClear.GetComponentInChildren<UITextIDBinder>(true);
+            m_btnSave.gameObject.SetActive(m_offline != null);
+            m_btnClear.gameObject.SetActive(m_offline != null);
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts());
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
@@ -82,23 +86,15 @@ namespace GameLogic
 
         private partial void OnClickUndoBtn() => m_viewLogic.Undo();
 
-        // 保存、清空只在离线棋盘显示。
-        private partial void OnClickSaveBtn()
-        {
-            if (m_viewLogic.Session is OfflineMergeBoardSession offline)
-                offline.Save();
-        }
+        private partial void OnClickSaveBtn() => m_offline.Save();
 
         // 清空要连点两次：第一次把按钮文字换成确认。
         private partial void OnClickClearBtn()
         {
-            if (m_viewLogic.Session is not OfflineMergeBoardSession offline)
-                return;
-
             if (m_confirmClear)
-                offline.Clear();
+                m_offline.Clear();
             m_confirmClear = !m_confirmClear;
-            m_btnClear.GetComponentInChildren<UITextIDBinder>().TextID = m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR;
+            m_clearLabel.TextID = m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR;
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
