@@ -22,3 +22,4 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 订单与经营日 | [设计](系统/订单与经营日/设计.md) | [#5](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/5)、[#135](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/135)、[#167](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/167) | 已验收 |
 | 界面绑定 | [设计](系统/界面绑定/设计.md) | [#126](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/126) | 已验收 |
 | 开发工具链 | [设计](系统/开发工具链/设计.md) | [#147](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/147)、[#156](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/156)、[#167](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/167) | 已验收 |
+| 热更与出包 | [设计](系统/热更与出包/设计.md) | [#180](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/180) | 规划 |
