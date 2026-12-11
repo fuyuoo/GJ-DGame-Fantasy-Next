@@ -157,11 +157,12 @@ namespace DGame
                         GameObject spineGameObject = new GameObject("m_goSpineModel");
                         SkeletonGraphic newSkeletonComponent = spineGameObject.AddComponent<SkeletonGraphic>();
                         newSkeletonComponent.skeletonDataAsset = skeletonDataAsset;
-                        newSkeletonComponent.startingAnimation = animationName;
                         newSkeletonComponent.raycastTarget = false;
                         // newSkeletonComponent.material = null; // 使用默认材质
-                        newSkeletonComponent.MeshGenerator.settings.useClipping = true;
+                        newSkeletonComponent.MeshSettings.useClipping = true;
                         newSkeletonComponent.allowMultipleCanvasRenderers = true;
+                        // Spine 4.3 拆分组件：起始动画由同节点的 SkeletonAnimation 设置
+                        spineGameObject.AddComponent<SkeletonAnimation>().AnimationName = animationName;
                         spineGameObject.transform.SetParent(shaPanGameObject.transform, false);
 
                         SetExpandedRecursive(canvasGameObject, true);
