@@ -11,24 +11,42 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
-    /// 飞行、合成飞行与弹跳、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成位置；等待补间；
+    /// 奖励飞行、飞行、合成飞行与弹跳、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成位置；等待补间；
     /// 飞行图标取自窗口给出的图标缓存（与格子棋子图标共用）。
-    /// 飞行层 <c>m_tfFly</c>、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、<c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c>
-    /// 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
+    /// 飞行层 <c>m_tfFly</c>、奖励飞行层 <c>m_tfRewardFly</c> 与它下面的飞行模板、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、
+    /// <c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c> 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// </summary>
     internal sealed class MergeBoardPresenter
     {
         private const float MERGE_FLY_SECONDS = 0.18f;
         private const float MERGE_POP_SECONDS = 0.2f;
-        private const float REWARD_FLY_SECONDS = 0.5f;
-        private const float REWARD_FLY_SIZE = 110f;
+        private const float CLAIM_FLY_SECONDS = 0.5f;
+        private const float FLY_SIZE = 110f;
         private const float SPAWN_FLY_SECONDS = 0.25f;
         private const float BUBBLE_POP_SECONDS = 0.2f;
         private const float DISPOSE_SECONDS = 0.15f;
         private const float ORDER_FLY_SECONDS = 0.35f;
 
+        // 奖励飞行：来源 RewardAnimationRuntime / RewardAnimationConstants 的默认编排（spec #167 Q4），
+        // 长度按来源 1 世界单位 = 106.87 设计像素换算（E6）。纯表现常量，不进配置。
+        private const string REWARD_FLY_NAME = "MergeRewardFly";
+        private const int REWARD_FLY_MAX_ICONS = 4;
+        private const float REWARD_FLY_STAGGER = 0.08f;
+        private const float REWARD_FLY_POP_SECONDS = 0.22f;
+        private const float REWARD_FLY_HOLD_SECONDS = 0.1f;
+        private const float REWARD_FLY_SECONDS = 0.5f;
+        private const float REWARD_FLY_ARC_RISE = 85.5f;
+        private const float REWARD_FLY_END_SCALE = 0.75f;
+        private const float REWARD_FLY_PIECE_SCALE = 0.7f;
+        private const float REWARD_FLY_FPS = 60f;
+        private const float REWARD_FLY_TILT = 28f;
+        private const float REWARD_FLY_TILT_JITTER = 8f;
+
         private readonly GameObject m_host;
         private readonly Transform m_tfFly;
+        private readonly Transform m_tfRewardFly;
+        private readonly IReadOnlyDictionary<RewardType, GameObject> m_rewardFlyTemplates;
+        private readonly GameObject m_goRewardFlyPiece;
         private readonly IReadOnlyDictionary<RewardType, Transform> m_flyTargets;
         private readonly MergeBoardGrid m_grid;
         private readonly MergeOrderBar m_orderBar;
@@ -40,17 +58,25 @@ namespace GameLogic
         private readonly Dictionary<int, Vector3> m_orderOrigins = new();
 
         /// <param name="host">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
-        /// <param name="flyLayer">飞行层：飞行图标画在棋盘上面。</param>
+        /// <param name="flyLayer">飞行层：产物、交付棋子、临时奖励仓领取的飞行图标画在棋盘上面。</param>
+        /// <param name="rewardFlyLayer">奖励飞行层：只放奖励飞行（资源正收益与奖励入仓）。</param>
+        /// <param name="rewardFlyTemplates">资源奖励的飞行模板（序列帧），按资源类型。</param>
+        /// <param name="pieceRewardFlyTemplate">奖励棋子的飞行模板。</param>
         /// <param name="flyTargets">顶栏体力、金币、钻石图标：资源的飞行落点。</param>
         /// <param name="bag">背包按钮：从背包交付的棋子从这里飞出。</param>
         /// <param name="session">取刚完成的经营日的日奖励，奖励弹窗展示。</param>
         /// <param name="icons">棋盘页的图标缓存，飞行图标从这里取。</param>
-        public MergeBoardPresenter(GameObject host, Transform flyLayer, IReadOnlyDictionary<RewardType, Transform> flyTargets,
-            MergeBoardGrid grid, MergeOrderBar orderBar, Transform bag, IMergeBoardSession session, MergeIconCache icons)
+        public MergeBoardPresenter(GameObject host, Transform flyLayer, Transform rewardFlyLayer,
+            IReadOnlyDictionary<RewardType, GameObject> rewardFlyTemplates, GameObject pieceRewardFlyTemplate,
+            IReadOnlyDictionary<RewardType, Transform> flyTargets, MergeBoardGrid grid, MergeOrderBar orderBar, Transform bag,
+            IMergeBoardSession session, MergeIconCache icons)
         {
             m_icons = icons;
             m_host = host;
             m_tfFly = flyLayer;
+            m_tfRewardFly = rewardFlyLayer;
+            m_rewardFlyTemplates = rewardFlyTemplates;
+            m_goRewardFlyPiece = pieceRewardFlyTemplate;
             m_flyTargets = flyTargets;
             m_grid = grid;
             m_orderBar = orderBar;
@@ -101,12 +127,11 @@ namespace GameLogic
                 }
                 case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source < 0 &&
                                                          RewardOrigin(command) is Vector3 origin:
-                    await Fly(MergeIcons.Resource(item.ResourceType).Icon, origin, m_flyTargets[item.ResourceType],
-                        REWARD_FLY_SECONDS, token);
+                    await FlyReward(m_rewardFlyTemplates[item.ResourceType], null, item.Amount, origin,
+                        m_flyTargets[item.ResourceType], land, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source < 0 && RewardOrigin(command) is Vector3 origin:
-                    await Fly(MergeIcons.Piece(item.Piece), origin, m_orderBar.Depot,
-                        REWARD_FLY_SECONDS, token);
+                    await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), 1, origin, m_orderBar.Depot, land, token);
                     break;
                 case MergeEventKind.PiecesMerged:
                 {
@@ -132,12 +157,12 @@ namespace GameLogic
                     await m_grid.Cell(item.Target).PlayMaskUnlockAsync();
                     break;
                 case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source >= 0:
-                    await Fly(MergeIcons.Resource(item.ResourceType).Icon, m_grid.Cell(item.Source).rectTransform.position,
-                        m_flyTargets[item.ResourceType], REWARD_FLY_SECONDS, token);
+                    await FlyReward(m_rewardFlyTemplates[item.ResourceType], null, item.Amount,
+                        m_grid.Cell(item.Source).rectTransform.position, m_flyTargets[item.ResourceType], land, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source >= 0:
-                    await Fly(MergeIcons.Piece(item.Piece), m_grid.Cell(item.Source).rectTransform.position,
-                        m_orderBar.Depot, REWARD_FLY_SECONDS, token);
+                    await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), 1,
+                        m_grid.Cell(item.Source).rectTransform.position, m_orderBar.Depot, land, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
@@ -153,7 +178,7 @@ namespace GameLogic
                     break;
                 case MergeEventKind.RewardClaimed:
                     await Fly(MergeIcons.Piece(item.Piece), m_orderBar.Depot.position,
-                        m_grid.Cell(item.Target).rectTransform, REWARD_FLY_SECONDS, token);
+                        m_grid.Cell(item.Target).rectTransform, CLAIM_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceDisposed:
                 {
@@ -190,7 +215,96 @@ namespace GameLogic
         };
 
         /// <summary>
-        /// 图标从一处飞到另一处：奖励飞向顶栏或临时奖励仓入口，产出和领取的棋子飞向落点格，交付的棋子飞向订单卡。
+        /// 奖励飞行（来源 RewardAnimationRuntime）：这条收益飞 clamp(数量, 1, 4) 枚图标，第一枚到达时落地兑现，最后一枚到达时播完。
+        /// 资源图标是 <paramref name="template"/> 的序列帧；奖励棋子用棋子模板，图标取 <paramref name="pieceIcon"/>。
+        /// 取消时全部图标立即销毁、不再落地；图标无论播完、取消还是出错都会销毁。
+        /// </summary>
+        private async UniTask FlyReward(GameObject template, string pieceIcon, int amount, Vector3 from, Transform target,
+            Action land, CancellationToken token)
+        {
+            if (token.IsCancellationRequested)
+                return;
+
+            // 在奖励飞行层的本地坐标（来源 1080 宽设计坐标）里算散开点与弧线。
+            var start = m_tfRewardFly.InverseTransformPoint(from);
+            var end = m_tfRewardFly.InverseTransformPoint(target.position);
+            start.z = end.z = 0f;
+            var sprite = pieceIcon == null ? null : m_icons.Get(pieceIcon);
+            int count = Mathf.Clamp(amount, 1, REWARD_FLY_MAX_ICONS);
+            bool landed = false;
+            void Arrived()
+            {
+                if (landed)
+                    return;
+                landed = true;
+                land();
+            }
+
+            var icons = new UniTask[count];
+            for (int k = 0; k < count; k++)
+                icons[k] = FlyRewardIcon(template, sprite, k, count, start, end, Arrived, token);
+            await UniTask.WhenAll(icons);
+        }
+
+        /// <summary>
+        /// 一枚奖励图标：错峰 0.08k 秒后 0.22 秒弹出到散开点（OutBack，棋子同时从起始倾斜回正，资源保持倾斜），
+        /// 停 0.1 + 0.08k 秒，沿上拱的 CatmullRom 弧线 0.5 秒飞到落点（InCubic）并缩到 0.75 倍（InQuad）；到达时调 <paramref name="arrived"/>。
+        /// </summary>
+        private async UniTask FlyRewardIcon(GameObject template, Sprite pieceSprite, int index, int count, Vector3 start,
+            Vector3 end, Action arrived, CancellationToken token)
+        {
+            var flying = UnityEngine.Object.Instantiate(template, m_tfRewardFly, false);
+            try
+            {
+                flying.name = REWARD_FLY_NAME;
+                var rect = (RectTransform)flying.transform;
+                rect.localPosition = start;
+                rect.localScale = Vector3.zero;
+                float tilt = (index % 2 == 0 ? -1f : 1f) *
+                             (REWARD_FLY_TILT + UnityEngine.Random.Range(-REWARD_FLY_TILT_JITTER, REWARD_FLY_TILT_JITTER));
+                rect.localRotation = Quaternion.Euler(0f, 0f, tilt);
+                bool piece = pieceSprite != null;
+                if (piece)
+                    flying.GetComponent<Image>().sprite = pieceSprite;
+                flying.SetActive(true);
+                if (!piece)
+                    flying.GetComponent<SpriteAnim>().Play(REWARD_FLY_FPS);
+
+                float scale = piece ? REWARD_FLY_PIECE_SCALE : 1f;
+                float stagger = index * REWARD_FLY_STAGGER;
+                var pop = start + SpreadOffset(index, count);
+                var arc = Vector3.Lerp(pop, end, 0.45f) + Vector3.up * REWARD_FLY_ARC_RISE;
+                var sequence = DOTween.Sequence().SetTarget(rect)
+                    .AppendInterval(stagger)
+                    .Append(rect.DOScale(scale, REWARD_FLY_POP_SECONDS).SetEase(Ease.OutBack))
+                    .Join(rect.DOLocalMove(pop, REWARD_FLY_POP_SECONDS).SetEase(Ease.OutBack));
+                if (piece)
+                    sequence.Join(rect.DOLocalRotate(Vector3.zero, REWARD_FLY_POP_SECONDS).SetEase(Ease.OutBack));
+                sequence.AppendInterval(REWARD_FLY_HOLD_SECONDS + stagger)
+                    .Append(rect.DOLocalPath(new[] { pop, arc, end }, REWARD_FLY_SECONDS, PathType.CatmullRom).SetEase(Ease.InCubic))
+                    .Join(rect.DOScale(scale * REWARD_FLY_END_SCALE, REWARD_FLY_SECONDS).SetEase(Ease.InQuad));
+                using (token.Register(() => sequence.Kill()))
+                    await Wait(sequence);
+                if (!token.IsCancellationRequested)
+                    arrived();
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(flying);
+            }
+        }
+
+        /// <summary>来源 GetFlyIconSpreadOffset：单枚在起点上方随机散开，多枚按序号横向排开、越往后越高，叠加轻微随机扰动。</summary>
+        private static Vector3 SpreadOffset(int index, int count)
+        {
+            if (count <= 1)
+                return new Vector3(UnityEngine.Random.Range(-26.7f, 26.7f), UnityEngine.Random.Range(21.4f, 58.8f), 0f);
+            return new Vector3((index - (count - 1) * 0.5f) * 48.1f + UnityEngine.Random.Range(-12.8f, 12.8f),
+                37.4f + index * 44.9f + UnityEngine.Random.Range(-8.5f, 12.8f), 0f);
+        }
+
+        /// <summary>
+        /// 图标从一处飞到另一处：产出和领取的棋子飞向落点格，交付的棋子飞向订单卡。
         /// 取消后停止飞行；飞行对象无论播完、取消还是出错都会销毁。
         /// </summary>
         private async UniTask Fly(string icon, Vector3 from, Transform target, float seconds, CancellationToken token)
@@ -198,12 +312,12 @@ namespace GameLogic
             if (token.IsCancellationRequested)
                 return;
 
-            var flying = new GameObject("MergeRewardFly", typeof(RectTransform), typeof(Image));
+            var flying = new GameObject(REWARD_FLY_NAME, typeof(RectTransform), typeof(Image));
             try
             {
                 var rect = (RectTransform)flying.transform;
                 rect.SetParent(m_tfFly, false);
-                rect.sizeDelta = Vector2.one * REWARD_FLY_SIZE;
+                rect.sizeDelta = Vector2.one * FLY_SIZE;
                 rect.position = from;
                 var image = flying.GetComponent<Image>();
                 image.sprite = m_icons.Get(icon);

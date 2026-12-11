@@ -27,15 +27,18 @@ namespace GameLogic
         /// <summary>正在播放：节点激活且组件启用。</summary>
         public bool IsPlaying => isActiveAndEnabled;
 
+        /// <summary>这一次播放的帧率：<see cref="Play()"/> 取序列化的 <c>fps</c>，<see cref="Play(float)"/> 取传入值；不改序列化字段。</summary>
+        public float Fps { get; private set; }
+
         private void Awake() => m_image = GetComponent<Image>();
 
         private void Update()
         {
-            if (m_frames == null || m_frames.Length == 0 || m_fps <= 0f)
+            if (m_frames == null || m_frames.Length == 0 || Fps <= 0f)
                 return;
 
             m_timer += Time.deltaTime;
-            float frameDuration = 1f / m_fps;
+            float frameDuration = 1f / Fps;
             int maxStep = m_frames.Length;
             while (m_timer >= frameDuration && maxStep > 0)
             {
@@ -72,8 +75,12 @@ namespace GameLogic
         }
 
         /// <summary>从第一帧开始播放，按 <c>loop</c> 循环或播完停下。</summary>
-        public void Play()
+        public void Play() => Play(m_fps);
+
+        /// <summary>按 <paramref name="fps"/> 从第一帧开始播放（来源 <c>spriteAnim.Play(fps)</c>：奖励飞行按 60 帧覆盖 Prefab 存的值）。</summary>
+        public void Play(float fps)
         {
+            Fps = fps;
             m_once = false;
             m_onComplete = null;
             m_index = 0;

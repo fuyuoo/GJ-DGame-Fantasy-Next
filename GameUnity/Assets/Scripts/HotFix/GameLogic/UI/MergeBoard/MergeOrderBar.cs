@@ -95,8 +95,10 @@ namespace GameLogic
         /// <summary>订单栏单元模板：布局适配从它量取订单卡的尺寸与位置。</summary>
         public MergeOrderBarCell Template => m_template;
 
-        /// <summary>临时奖励仓入口的位置：入仓的奖励棋子飞向它，领取的棋子从它飞出。</summary>
-        public Transform Depot => m_depot.transform;
+        /// <summary>
+        /// 临时奖励仓入口的栈顶棋子图标：入仓的奖励棋子飞向它，领取的棋子从它飞出。不取入口单元本身：单元轴心在左下角。
+        /// </summary>
+        public Transform Depot => m_depot.DepotTop.transform;
 
         /// <summary>订单卡的位置：交付的棋子飞向它，订单奖励从它飞出。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;

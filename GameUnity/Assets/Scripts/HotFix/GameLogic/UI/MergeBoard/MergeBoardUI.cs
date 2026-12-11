@@ -59,7 +59,12 @@ namespace GameLogic
                 m_rectWindowFrame);
             m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, m_btnBag.transform,
                 m_viewLogic, m_icons);
-            m_presenter = new MergeBoardPresenter(gameObject, m_tfFly, new Dictionary<RewardType, Transform>
+            m_presenter = new MergeBoardPresenter(gameObject, m_tfFly, m_tfRewardFly, new Dictionary<RewardType, GameObject>
+            {
+                [RewardType.Stamina] = m_goRewardFlyStamina,
+                [RewardType.Gold] = m_goRewardFlyGold,
+                [RewardType.Diamond] = m_goRewardFlyDiamond
+            }, m_goRewardFlyPiece, new Dictionary<RewardType, Transform>
             {
                 [RewardType.Stamina] = m_tfEnergyImg,
                 [RewardType.Gold] = m_tfCoinImg,
