@@ -48,6 +48,7 @@ ALLOW = [
      "    open(p, 'w').write('')\nEOF", None, None),
     ("cd-variable", 'cd "$D" && echo x > a.txt', None, None),
     ("cd-home", "cd ~ && echo x > a.txt", None, None),
+    ("cd-previous", "cd - && echo x > a.txt", None, None),
     ("python-version", "python --version", None, None),
     ("python-V", "python -V", None, None),
     # Beyond the spec list: heredoc fed to gh, heredoc inside an assignment.
@@ -101,6 +102,7 @@ SECRET_DENY = [
     ("input-redirect", 'while read l; do echo "$l"; done < ~/.claude/settings.json'),
     ("dollar-redirect", 'x=$(< ~/.claude/settings.json); echo "${#x}"'),
     ("cd-then-relative", "cd ~/.claude && cat settings.json"),
+    ("bare-cd-then-relative", "cd && cat .claude/settings.json"),
     ("pwsh-env", "pwsh -NoProfile -c 'Get-Content $env:USERPROFILE\\.claude\\settings.json'"),
     ("pwsh-tilde", 'pwsh -c "Get-Content ~/.claude/.credentials.json | Select-Object -First 1"'),
     ("cmd-type", "cmd //c type 'C:\\Users\\probe\\.claude\\settings.json'"),

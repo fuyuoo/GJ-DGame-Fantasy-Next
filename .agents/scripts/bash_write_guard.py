@@ -651,7 +651,9 @@ def next_cwd(name, args, cwd):
     if name not in ("cd", "pushd"):
         return cwd
     args = [w for w in args if not (w.text.startswith("-") and w.text != "-" and not w.quoted)]
-    if not args or args[0].text == "-":
+    if not args:
+        return home_path("~", True, cwd) if name == "cd" else None  # bare `cd` is `cd ~`; bare `pushd` swaps
+    if args[0].text == "-":
         return None
     return home_path(args[0].text, args[0].tilde, cwd)
 
