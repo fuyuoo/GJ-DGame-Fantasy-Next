@@ -62,7 +62,7 @@
 每个实现子代理开始前读本节。
 
 1. **位置**：本线 checkout 的当前集成分支，不建 worktree 或新分支。
-2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对，`projectPath` 必须是本线的 `GameUnity`。项目 MCP 固定连主 checkout 的 Editor，worktree 线改用 CLI 并带 `--project-path <本线 GameUnity 绝对路径>`。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。
+2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对，`projectPath` 必须是本线的 `GameUnity`。`GameUnity/Tools/unity.exe` 被 gitignore，新 worktree 里没有，项目 MCP 也就起不来：先从主 checkout 复制同版本的 `unity.exe`，再用 CLI 带 `--project-path <本线 GameUnity 绝对路径>`。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
 5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。`Run-Isolated.ps1` 和 `Run-UnityOnline.ps1` 用 `pwsh.exe` 运行，命令行见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；`Run-Isolated.ps1` 和带 `-TestFilter` 的 `Run-UnityOnline.ps1` 前台运行，命令超时设到上限（Claude Code 为 600000 毫秒）；全量 `Run-UnityOnline.ps1` 实测约 6 分钟，同样前台运行，超时设到上限：前台派出的子代理不会被转到后台（#135 前台 246 秒正常返回）；只有自己处在后台运行时（例如被 SendMessage 续跑），才按「编排约定」的固定等待写法处理。
