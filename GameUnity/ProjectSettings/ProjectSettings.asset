@@ -664,7 +664,7 @@ PlayerSettings:
   webGLMemoryGeometricGrowthCap: 96
   webGLPowerPreference: 2
   scriptingDefineSymbols:
-    Android: ENABLE_DGAME_LOG;DOTWEEN
+    Android: ENABLE_DGAME_LOG;DOTWEEN;ENABLE_HYBRIDCLR
     EmbeddedLinux: DOTWEEN
     GameCoreScarlett: DOTWEEN
     GameCoreXboxOne: DOTWEEN
@@ -674,16 +674,17 @@ PlayerSettings:
     PS5: DOTWEEN
     QNX: DOTWEEN
     Stadia: DOTWEEN
-    Standalone: ENABLE_DGAME_LOG;DOTWEEN
+    Standalone: ENABLE_DGAME_LOG;DOTWEEN;ENABLE_HYBRIDCLR
     VisionOS: DOTWEEN
-    WebGL: ENABLE_DGAME_LOG;DOTWEEN
-    Windows Store Apps: ENABLE_DGAME_LOG;DOTWEEN
+    WebGL: ENABLE_DGAME_LOG;DOTWEEN;ENABLE_HYBRIDCLR
+    Windows Store Apps: ENABLE_DGAME_LOG;DOTWEEN;ENABLE_HYBRIDCLR
     XboxOne: DOTWEEN
-    iPhone: ENABLE_DGAME_LOG;DOTWEEN
+    iPhone: ENABLE_DGAME_LOG;DOTWEEN;ENABLE_HYBRIDCLR
     tvOS: DOTWEEN
   additionalCompilerArguments: {}
   platformArchitecture: {}
-  scriptingBackend: {}
+  scriptingBackend:
+    Standalone: 1
   il2cppCompilerConfiguration: {}
   il2cppCodeGeneration: {}
   managedStrippingLevel: {}
@@ -695,7 +696,8 @@ PlayerSettings:
   scriptingRuntimeVersion: 1
   gcIncremental: 1
   gcWBarrierValidation: 0
-  apiCompatibilityLevelPerPlatform: {}
+  apiCompatibilityLevelPerPlatform:
+    Standalone: 3
   m_RenderingPath: 1
   m_MobileRenderingPath: 1
   metroPackageName: GameUnity

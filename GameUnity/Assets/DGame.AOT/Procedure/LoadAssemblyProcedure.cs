@@ -6,7 +6,6 @@ using DGame.AOT;
 using Cysharp.Threading.Tasks;
 using DGame;
 using UnityEngine;
-using YooAsset;
 
 #if ENABLE_HYBRIDCLR
 using HybridCLR;
@@ -37,7 +36,6 @@ namespace Procedure
         private Assembly m_mainLogicAssembly;
         private List<Assembly> m_hotfixAssemblyList;
         private UpdateSettings m_updateSettings;
-        private HashSet<string> m_cachedHotUpdateDllSet;
 
         public override void OnCreate(IFsm<IProcedureModule> fsm)
         {
@@ -57,56 +55,46 @@ namespace Procedure
             HybridCLROptimizer.OptimizeHybridCLR();
 #endif
 
+            m_hotfixAssemblyList = new List<Assembly>();
+#if UNITY_EDITOR
+            // 编辑器内热更程序集已随工程编译进当前域，与资源模式无关，不读 DLL 字节、不加载 AOT 元数据。
+            m_mainLogicAssembly = GetMainLogicAssembly();
+            m_loadMetadataAssemblyComplete = true;
+            m_loadAssemblyComplete = true;
+#else
             LoadAssembly().Forget();
+#endif
         }
 
         private async UniTaskVoid LoadAssembly()
         {
             m_loadAssemblyComplete = false;
-            m_hotfixAssemblyList = new List<Assembly>();
 
             if (m_updateSettings.Enable)
             {
-#if !UNITY_EDITOR
                 m_loadMetadataAssemblyComplete = false;
                 LoadMetadataForAotAssembly();
-#else
-                m_loadMetadataAssemblyComplete = true;
-#endif
-            }
-            else
-            {
-                m_loadMetadataAssemblyComplete = true;
-            }
 
-            if (!m_updateSettings.Enable || m_resourceModule.PlayMode == EPlayMode.EditorSimulateMode)
-            {
-                m_mainLogicAssembly = GetMainLogicAssembly();
+                foreach (var hotfixDllName in m_updateSettings.HotUpdateAssemblies)
+                {
+                    var assetLocation = hotfixDllName;
+                    if (!m_enableAddressable)
+                    {
+                        assetLocation = Utility.PathUtil.GetRegularPath(
+                            Path.Combine("Assets", m_updateSettings.AssemblyTextAssetPath,
+                                $"{hotfixDllName}{m_updateSettings.AssemblyTextAssetExtension}"));
+                    }
+                    DLogger.Log($"======== 加载DLL资源: {assetLocation} ========");
+                    m_loadAssetCnt++;
+                    var result = await m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation);
+                    LoadAssetSuccess(result);
+                }
+                m_loadAssemblyWait = true;
             }
             else
             {
-                if (m_updateSettings.Enable)
-                {
-                    foreach (var hotfixDllName in m_updateSettings.HotUpdateAssemblies)
-                    {
-                        var assetLocation = hotfixDllName;
-                        if (!m_enableAddressable)
-                        {
-                            assetLocation = Utility.PathUtil.GetRegularPath(
-                                Path.Combine("Assets", m_updateSettings.AssemblyTextAssetPath,
-                                    $"{hotfixDllName}{m_updateSettings.AssemblyTextAssetExtension}"));
-                        }
-                        DLogger.Log($"======== 加载DLL资源: {assetLocation} ========");
-                        m_loadAssetCnt++;
-                        var result = await m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation);
-                        LoadAssetSuccess(result);
-                    }
-                    m_loadAssemblyWait = true;
-                }
-                else
-                {
-                    m_mainLogicAssembly = GetMainLogicAssembly();
-                }
+                m_loadMetadataAssemblyComplete = true;
+                m_mainLogicAssembly = GetMainLogicAssembly();
             }
 
             if (m_loadAssetCnt == 0)
@@ -151,39 +139,28 @@ namespace Procedure
             m_resourceModule.UnloadAsset(textAsset);
         }
 
+        /// <summary>
+        /// 从当前域按热更清单顺序收集热更程序集，返回主业务逻辑程序集。
+        /// </summary>
         private Assembly GetMainLogicAssembly()
         {
             m_hotfixAssemblyList.Clear();
-            Assembly mainLogicAssembly = null;
-
-            if (m_cachedHotUpdateDllSet == null)
-            {
-                m_cachedHotUpdateDllSet = new HashSet<string>(m_updateSettings.HotUpdateAssemblies);
-            }
+            var loadedAssemblies = new Dictionary<string, Assembly>(StringComparer.Ordinal);
 
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                string assemblyName = $"{assembly.GetName().Name}.dll";
-                // 从当前域中查找到主业务逻辑DLL
-                if (string.Equals(m_updateSettings.LogicMainDllName, assemblyName,
-                        StringComparison.Ordinal))
-                {
-                    mainLogicAssembly = assembly;
-                }
+                loadedAssemblies[$"{assembly.GetName().Name}.dll"] = assembly;
+            }
 
-                // 查找所有已经加载的热更的DLL
-                if (m_cachedHotUpdateDllSet.Contains(assemblyName))
+            foreach (var hotfixDllName in m_updateSettings.HotUpdateAssemblies)
+            {
+                if (loadedAssemblies.TryGetValue(hotfixDllName, out var assembly))
                 {
                     m_hotfixAssemblyList.Add(assembly);
-                    m_cachedHotUpdateDllSet.Remove(assemblyName);
-                }
-
-                if (mainLogicAssembly != null &&
-                    m_cachedHotUpdateDllSet.Count <= 0)
-                {
-                    break;
                 }
             }
+
+            loadedAssemblies.TryGetValue(m_updateSettings.LogicMainDllName, out var mainLogicAssembly);
             return mainLogicAssembly;
         }
 
@@ -277,9 +254,6 @@ namespace Procedure
         {
             SwitchState<StartGameProcedure>();
 
-#if UNITY_EDITOR
-            m_mainLogicAssembly = GetMainLogicAssembly();
-#endif
             if (m_mainLogicAssembly == null)
             {
                 DLogger.Fatal($"主业务逻辑DLL丢失 请检查设置里的宏定义 \'ENABLE_HYBRIDCLR\' 和是否存在文件=>{m_updateSettings.LogicMainDllName}.bytes");
