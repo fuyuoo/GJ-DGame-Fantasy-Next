@@ -13,7 +13,8 @@ namespace GameLogic
     /// 同时交给界面、同时翻开，整批播完才播下一条，每格在自己那条播完后解锁。
     /// 换天（领日奖励）例外：它的 <c>land</c> 是“放行”（玩家在奖励弹窗点了领取），队列在同一次调用里按事件顺序
     /// 同时起播这条指令的其余全部事件（日奖励收益、经营日遮罩），各自落地时各自兑现或显示；换天的表现没放行就播完时
-    /// 视为放行加播完。换天自己的显示变化（经营日、新一天订单与入场、解除模态）推迟到它和其余事件全部播完时才落地。
+    /// 视为放行加播完。放行即收起领取入口（<see cref="DayReleased"/>）；换天自己的其余显示变化（经营日、新一天订单与入场、解除模态）
+    /// 推迟到它和其余事件全部播完时才落地。
     /// </summary>
     internal sealed class MergePresentationQueue : IDisposable
     {
@@ -37,6 +38,8 @@ namespace GameLogic
             public bool[] Played;
             /// <summary>任务已经结束；同批其他事件之后的回调一律忽略。</summary>
             public bool Ended;
+            /// <summary>换天已经放行（玩家点了领取，或弹窗没放行就关掉）。</summary>
+            public bool DayReleased;
         }
 
         /// <summary>一条事件对表现意味着什么，由 <see cref="Classify"/> 给出。</summary>
@@ -91,6 +94,9 @@ namespace GameLogic
 
         /// <summary>有订单交付的表现还在播。</summary>
         public bool PlaysOrder => m_tasks.Exists(task => task.OrderIndex >= 0);
+
+        /// <summary>领日奖励已经放行、换天还没生效：领取入口此刻收起（来源点领取即收起），其余换天显示仍推迟。</summary>
+        public bool DayReleased => m_tasks.Exists(task => task.DayReleased);
 
         /// <summary>还没落地的临时奖励仓件数。</summary>
         public int PendingDepot { get; private set; }
@@ -223,8 +229,9 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 换天（第 <paramref name="index"/> 条）先单独播；放行（它的 <c>land</c>，或没放行就播完）时在同一次调用里
-        /// 按事件顺序起播其余全部事件，各自落地。换天和其余事件全部播完、谁先谁后都一样，才落地换天并结束任务。
+        /// 换天（第 <paramref name="index"/> 条）先单独播；放行（它的 <c>land</c>，或没放行就播完）时先重新显示（领取入口收起），
+        /// 再在同一次调用里按事件顺序起播其余全部事件，各自落地；刷新出错也照样起播。
+        /// 换天和其余事件全部播完、谁先谁后都一样，才落地换天并结束任务。
         /// </summary>
         private void PlayDayAdvance(PresentationTask task, int index)
         {
@@ -235,18 +242,24 @@ namespace GameLogic
                     playing++;
             }
 
-            bool released = false;
             void StartRest()
             {
-                if (released)
+                if (task.DayReleased || !Running(task))
                     return;
-                released = true;
-                for (int i = index + 1; i < task.Events.Length && Running(task); i++)
+                task.DayReleased = true;
+                try
                 {
-                    if (task.Presentations[i].Cost)
-                        continue;
-                    int current = i;
-                    PlayEvent(task, current, index, () => LandOnce(task, current), Done);
+                    m_refresh();
+                }
+                finally
+                {
+                    for (int i = index + 1; i < task.Events.Length && Running(task); i++)
+                    {
+                        if (task.Presentations[i].Cost)
+                            continue;
+                        int current = i;
+                        PlayEvent(task, current, index, () => LandOnce(task, current), Done);
+                    }
                 }
             }
 

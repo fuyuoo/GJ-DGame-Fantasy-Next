@@ -159,7 +159,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 弹窗日历上的经营日照来源 <c>day_text</c>（spec #167 Q10）：<c>m_tmpCalendarDay</c> 是不接射线的 <see cref="TextMeshProUGUI"/>，
     /// 字体资产 <c>HanChanYunMoHei-Bold</c>，开顶点渐变且四角等于来源上下两色，字号与来源相同，水平、垂直居中，文字是刚完成的经营日；
-    /// 入场 <c>open</c> 组播完后 Timeline 曲线把它的透明度带到 1。
+    /// 入场 <c>open</c> 组播完后 Timeline 曲线把它的透明度带到 1。「奖励」标题的 RGB 是来源运行态的米白（#178 第 1 条）。
     /// </summary>
     [UnityTest]
     public IEnumerator RewardPopupCalendarDayIsSourceTmp() => Run(OnOrderRulesBoard(RewardPopupCalendarDayIsSourceTmpSteps));
@@ -186,7 +186,16 @@ public sealed partial class OfflineMergeBoardTests
                      ("右下", gradient.bottomRight, s_calendarDayBottom) })
             Assert.That(((Vector4)shown - (Vector4)source).magnitude, Is.LessThan(1e-4f), $"渐变{corner} {shown}，来源 {source}");
         Assert.That(tmp.color.a, Is.EqualTo(1).Within(0.001f), "open 组曲线把透明度带到 1");
+
+        // 「奖励」标题照来源运行态（dump-reward-07-11-popup-full.txt 的 TXT_2_7_90_10_0）：Timeline 只驱动透明度，RGB 是米白。
+        var title = Find("TXT_2_7_90_10_0").GetComponent<Text>();
+        Assert.That(title.gameObject.activeInHierarchy, Is.True, "「奖励」标题显示");
+        Assert.That(((Vector3)(Vector4)title.color - (Vector3)(Vector4)s_rewardTitleColor).magnitude, Is.LessThan(1e-3f),
+            $"「奖励」标题 RGB {title.color}，来源 {s_rewardTitleColor}");
     }
+
+    // 来源「奖励」标题运行态颜色 FFEFD4（GameText 按 FontColorID 7 换色，Prefab 里存的是黄色）。
+    private static readonly Color s_rewardTitleColor = new(1f, 0xEF / 255f, 0xD4 / 255f, 1f);
 
     // 收起连拍：touch-close 按不受 timeScale 影响的时间播（约 1.8 秒），每 0.4 秒一帧，最后一帧落在弹窗关闭时，
     // 与来源 src-reward-08-01…02 对照。
@@ -410,7 +419,7 @@ public sealed partial class OfflineMergeBoardTests
     private const float CLAIM_DEPARTURE_TOLERANCE = 0.15f;
 
     /// <summary>
-    /// 点领取即放行（spec #167 Q6–Q9）：点下后的下一帧（0.3 秒内）弹窗还在、Director 从 0 播 <c>touch-close</c>，
+    /// 点领取即放行（spec #167 Q6–Q9）：点下即收起订单栏的领取入口（#178 第 2 条）；点下后的下一帧（0.3 秒内）入口仍隐藏、弹窗还在、Director 从 0 播 <c>touch-close</c>，
     /// 奖励飞行层里已有飞行图标且排在弹窗与压暗之上，解锁格的桌布翻开帧动画在播；各条日奖励从弹窗里各自的奖励图标处起飞，
     /// 第 i 条比第一条晚约 0.4i 秒出发。整条领取表现播完前顶栏还是前一天、不显示新订单、棋盘不可操作；
     /// 最后一枚飞行图标消失后才换天：弹窗已关、新一天的订单从 0 弹出入场、棋盘可以操作。同时 0–2 秒每 0.2 秒连拍。
@@ -447,8 +456,10 @@ public sealed partial class OfflineMergeBoardTests
             : texture == RewardFlyTexture(reward.Type);
 
         // 放行在点击里同步发生：这一刻全部飞行图标都已生成、还在起点（补间下一帧才推进）。
+        Assert.That(Exists("MergeDayRewardEntry"), Is.True, "点领取前领取入口（礼包与「今日订单已完成」气泡）还在");
         float claimedAt = Time.time;
         ClickButton(claim);
+        Assert.That(Exists("MergeDayRewardEntry"), Is.False, "点领取即收起领取入口（来源同时收起）");
         var spawned = FlyingIcons().Where(icon => icon.parent.name == "m_tfRewardFly")
             .Select(icon => (Sprite: icon.GetComponent<Image>().sprite, Position: (Vector2)icon.position)).ToArray();
         for (int i = 0; i < rewards.Count; i++)
@@ -463,6 +474,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
         Assert.That(Time.time - claimedAt, Is.LessThan(0.3f), "点领取后 0.3 秒内");
         Assert.That(Exists(nameof(MergeRewardPopupUI)), Is.True, "弹窗还在");
+        Assert.That(Exists("MergeDayRewardEntry"), Is.False, "点领取后 0.3 秒内领取入口已隐藏");
         Assert.That(director.state, Is.EqualTo(PlayState.Playing));
         Assert.That(director.timeUpdateMode, Is.EqualTo(DirectorUpdateMode.UnscaledGameTime), "Director 在播 touch-close");
         Assert.That(director.time, Is.LessThan(0.3).And.LessThan(closeEnd), "touch-close 从 0 开始播");

@@ -100,7 +100,7 @@ internal static class DayClaimCases
     }
 
     /// <summary>
-    /// 领取后只有换天在播，界面停在前一天；放行后同一次调用里全部收益与两格遮罩按事件顺序都开始播放，
+    /// 领取后只有换天在播，界面停在前一天、领取入口还在；放行即收起领取入口，同一次调用里全部收益与两格遮罩按事件顺序都开始播放，
     /// 经营日、订单栏、遮罩、钻石、体力、临时奖励仓仍是旧值，整盘不可操作。
     /// </summary>
     private static void ClaimReleasesRewardsAndMasksTogether()
@@ -110,9 +110,11 @@ internal static class DayClaimCases
         var (ready, _, events) = Claim(board);
         Check.Sequence([MergeEventKind.DayAdvanced], board.View.Pending.Select(play => play.Event.Kind), "领取后只有换天在播");
         AssertStillThePreviousDay(board, "放行前");
+        Check.True(data.CanClaimDay, "放行前（弹窗还没点领取）领取入口还在");
 
         int plays = board.View.Plays.Count;
         board.View.Pending.Single().Land();
+        Check.True(!data.CanClaimDay, "放行即收起领取入口（来源点领取即收起）");
         Check.Sequence(events, board.View.Plays.Skip(plays - 1).Select(play => play.Event),
             "放行的同一次调用里其余事件按事件顺序全部开始");
         Check.Sequence([MergeEventKind.DayAdvanced, MergeEventKind.ResourceChanged, MergeEventKind.RewardStored,
@@ -215,6 +217,7 @@ internal static class DayClaimCases
         Check.Sequence(events.Skip(1), board.View.Plays.Skip(plays).Select(play => play.Event),
             "换天播完的同一次调用里其余事件按事件顺序全部开始");
         Check.Equal(events.Length - 1, board.View.Pending.Count(), "其余事件都在播");
+        Check.True(!data.CanClaimDay, "没放行就关窗也视为放行：领取入口收起");
         Check.Equal(ready.Diamond, data.Diamond, "其余事件落地前钻石不变");
         AssertStillThePreviousDay(board, "其余事件还在播");
 

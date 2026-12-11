@@ -356,10 +356,10 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 领取入口是否显示：可领取已经落地，而且没有订单的表现还在播。
+        /// 领取入口是否显示：可领取已经落地，没有订单的表现还在播，也还没在奖励弹窗点领取（来源点领取即收起入口）。
         /// 各单的表现并行播放，后交付的一单可能先播完，入口要等最慢的一单。
         /// </summary>
-        private bool ClaimShown => m_shown.DayRewardReady && !m_queue.PlaysOrder;
+        private bool ClaimShown => m_shown.DayRewardReady && !m_queue.PlaysOrder && !m_queue.DayReleased;
 
         /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
         public void ClaimDayReward()
