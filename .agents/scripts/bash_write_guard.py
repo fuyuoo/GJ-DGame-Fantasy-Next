@@ -1,0 +1,555 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse guard: deny Bash commands that write repository files outside `.agents/runs/`.
+
+Registered in the project `.claude/settings.json` (`hooks.PreToolUse`, matcher `Bash`). Reads one hook input JSON
+on stdin (`tool_name`, `tool_input.command`, `cwd`) and prints at most one decision JSON on stdout.
+
+Rules (spec #156「守卫判定」): R1 redirections, R2 tee, R3 sed/perl in-place edits, R4 inline Python writing files,
+R5 Python that would open the interactive interpreter. Protected: everything under this checkout except
+`.agents/runs/`. Anything that cannot be resolved statically is allowed. Any internal error prints one line to
+stderr and exits 1, which Claude Code treats as a non-blocking error, so the command still runs.
+Rollback: delete the `hooks` key from `.claude/settings.json`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+REPO = os.path.normpath(str(Path(__file__).resolve().parents[2]))
+RUNS = os.path.join(REPO, ".agents", "runs")
+HINT = "仓库文件用 Edit（多处相同改动用 replace_all）或整份 Write；Bash 只往 .agents/runs/ 写临时文件（matt-workflow 须知 6）。"
+WINDOWS = os.name == "nt"
+
+META = " \t\n;&|()<>"
+REDIR = re.compile(r"(\d*)(&>>|&>|>>|>\||>&|>|<<<|<<-|<<|<&|<>|<)(?!\()")
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+DRIVE = re.compile(r"^/([A-Za-z])(?:/(.*))?$", re.S)
+PYTHON = re.compile(r"^(python[0-9.]*|py)$")
+LEADING = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "command", "exec", "nohup",
+           "builtin", "env"}
+WRITE_OPS = {">", ">>", ">|", "&>", "&>>", ">&"}
+PY_INFO = {"--version", "--help", "--help-all", "--help-env", "--help-xoptions"}
+
+
+class Word:
+    def __init__(self):
+        self.text = ""
+        self.quoted = False
+        self.dynamic = False
+        self.subs = []
+
+
+class Redir:
+    def __init__(self, op, target):
+        self.op = op
+        self.target = target
+        self.body = ""
+
+
+class Command:
+    def __init__(self, piped):
+        self.words = []
+        self.redirs = []
+        self.piped = piped
+
+
+class Parser:
+    """Minimal Bash lexer: quotes, expansions, heredocs, redirections, subshells and command substitutions."""
+
+    def __init__(self, source):
+        self.s = source
+        self.i = 0
+        self.pending = []
+
+    def peek(self, offset=0):
+        j = self.i + offset
+        return self.s[j] if j < len(self.s) else ""
+
+    def parse(self, closing=False):
+        items, cmd, piped, depth = [], None, False, 0
+        while self.i < len(self.s):
+            c = self.peek()
+            if c in " \t":
+                self.i += 1
+            elif c == "\\" and self.peek(1) == "\n":
+                self.i += 2
+            elif c == "\n":
+                self.i += 1
+                self.read_heredocs()
+                cmd, piped = None, False
+            elif c == "#":
+                end = self.s.find("\n", self.i)
+                self.i = len(self.s) if end < 0 else end
+            elif c in "<>" and self.peek(1) == "(":
+                cmd = cmd or self.start(items, piped)
+                cmd.words.append(self.read_word())
+            elif REDIR.match(self.s, self.i):
+                cmd = cmd or self.start(items, piped)
+                cmd.redirs.append(self.read_redir())
+            elif c in ";&|":
+                op = self.s[self.i:self.i + 2] if self.s[self.i:self.i + 2] in ("&&", "||", "|&", ";;") else c
+                self.i += len(op)
+                cmd, piped = None, op in ("|", "|&")
+            elif c == "(":
+                if cmd is None and self.peek(1) == "(":
+                    self.skip_arith()
+                    continue
+                self.i += 1
+                items.append("(")
+                depth += 1
+                cmd, piped = None, False
+            elif c == ")":
+                self.i += 1
+                if closing and depth == 0:
+                    return items
+                if depth:
+                    items.append(")")
+                    depth -= 1
+                cmd, piped = None, False
+            else:
+                cmd = cmd or self.start(items, piped)
+                word = self.read_word()
+                if word.text == "[[" and not word.quoted:
+                    self.skip_dbracket()
+                else:
+                    cmd.words.append(word)
+        return items
+
+    @staticmethod
+    def start(items, piped):
+        cmd = Command(piped)
+        items.append(cmd)
+        return cmd
+
+    def read_redir(self):
+        match = REDIR.match(self.s, self.i)
+        self.i = match.end()
+        op = match.group(2)
+        while self.peek() in (" ", "\t"):
+            self.i += 1
+        redir = Redir(op, self.read_word())
+        if op in ("<<", "<<-"):
+            self.pending.append(redir)
+        return redir
+
+    def read_heredocs(self):
+        for redir in self.pending:
+            strip, delimiter, body = redir.op == "<<-", redir.target.text, []
+            while self.i < len(self.s):
+                end = self.s.find("\n", self.i)
+                end = len(self.s) if end < 0 else end
+                line = self.s[self.i:end]
+                self.i = min(end + 1, len(self.s))
+                if (line.lstrip("\t") if strip else line) == delimiter:
+                    break
+                body.append(line)
+            redir.body = "\n".join(body)
+        self.pending = []
+
+    def read_word(self):
+        word, buf = Word(), []
+        if self.s[self.i:self.i + 2] in ("<(", ">("):
+            self.i += 2
+            word.subs.append(self.parse(closing=True))
+            word.dynamic = True
+            return word
+        while self.i < len(self.s):
+            c = self.peek()
+            if c in META:
+                break
+            if c == "\\":
+                if self.peek(1) != "\n":
+                    buf.append(self.peek(1))
+                    word.quoted = True
+                self.i += 2
+            elif c == "'":
+                end = self.s.find("'", self.i + 1)
+                end = len(self.s) if end < 0 else end
+                buf.append(self.s[self.i + 1:end])
+                self.i = end + 1
+                word.quoted = True
+            elif c == '"':
+                self.i += 1
+                self.read_dquote(word, buf)
+            elif c == "$":
+                self.read_dollar(word, buf, False)
+            elif c == "`":
+                self.read_backtick(word, buf)
+            else:
+                if c == "~" and not buf:
+                    word.dynamic = True
+                buf.append(c)
+                self.i += 1
+        word.text = "".join(buf)
+        return word
+
+    def read_dquote(self, word, buf):
+        word.quoted = True
+        while self.i < len(self.s):
+            c = self.peek()
+            if c == '"':
+                self.i += 1
+                return
+            if c == "\\" and self.peek(1) in '"\\$`\n':
+                if self.peek(1) != "\n":
+                    buf.append(self.peek(1))
+                self.i += 2
+            elif c == "$":
+                self.read_dollar(word, buf, True)
+            elif c == "`":
+                self.read_backtick(word, buf)
+            else:
+                buf.append(c)
+                self.i += 1
+
+    def read_dollar(self, word, buf, in_dquote):
+        nxt, start = self.peek(1), self.i
+        if nxt == "(" and self.peek(2) == "(":
+            self.i += 1
+            self.skip_arith()
+        elif nxt == "(":
+            self.i += 2
+            word.subs.append(self.parse(closing=True))
+        elif nxt == "{":
+            end = self.s.find("}", self.i)
+            self.i = len(self.s) if end < 0 else end + 1
+        elif nxt == "'" and not in_dquote:
+            j = self.i + 2
+            while j < len(self.s) and self.s[j] != "'":
+                j += 2 if self.s[j] == "\\" else 1
+            buf.append(self.s[self.i + 2:j])
+            self.i = j + 1
+            word.quoted = True
+            return
+        elif nxt.isalnum() or nxt == "_":
+            j = self.i + 1
+            while j < len(self.s) and (self.s[j].isalnum() or self.s[j] == "_"):
+                j += 1
+            self.i = j
+        elif nxt and nxt in "@*#?$!-":
+            self.i += 2
+        else:
+            buf.append("$")
+            self.i += 1
+            return
+        buf.append(self.s[start:self.i])
+        word.dynamic = True
+
+    def read_backtick(self, word, buf):
+        j = self.i + 1
+        while j < len(self.s) and self.s[j] != "`":
+            j += 2 if self.s[j] == "\\" else 1
+        buf.append(self.s[self.i:j + 1])
+        self.i = j + 1
+        word.dynamic = True
+
+    def skip_arith(self):
+        depth = 0
+        while self.i < len(self.s):
+            c = self.peek()
+            self.i += 1
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0:
+                    return
+
+    def skip_dbracket(self):
+        while self.i < len(self.s):
+            c = self.peek()
+            if c in "'\"":
+                end = self.s.find(c, self.i + 1)
+                self.i = len(self.s) if end < 0 else end + 1
+            elif self.s.startswith("]]", self.i) and self.s[self.i - 1] in " \t":
+                self.i += 2
+                return
+            else:
+                self.i += 1
+
+
+def resolve(text, cwd):
+    """Absolute normalized path, or None when the target is dynamic, a device or outside any checkout path."""
+    if not text or "$" in text or "`" in text or text.startswith("~"):
+        return None
+    if WINDOWS:
+        drive = DRIVE.match(text)
+        if drive:
+            text = f"{drive.group(1)}:/{drive.group(2) or ''}"
+        elif text.startswith(("/", "\\")) or text.upper().rstrip(":") == "NUL":
+            return None  # Git Bash root, /tmp, /usr, /dev/null, UNC paths and the NUL device: outside the repository
+    if not os.path.isabs(text):
+        if cwd is None:
+            return None
+        text = os.path.join(cwd, text)
+    return os.path.normpath(text)
+
+
+def protected(path):
+    """Repository-relative display path when `path` is inside this checkout but not under `.agents/runs/`."""
+    if path is None:
+        return None
+    norm, repo, runs = (os.path.normcase(p) for p in (path, REPO, RUNS))
+    if norm != repo and not norm.startswith(repo + os.sep):
+        return None
+    if norm == runs or norm.startswith(runs + os.sep):
+        return None
+    return os.path.relpath(path, REPO).replace("\\", "/")
+
+
+def deny(rule, detail):
+    return f"守卫 {rule}：{detail}。{HINT}"
+
+
+def arguments(cmd):
+    words = list(cmd.words)
+    while words and not words[0].quoted and (words[0].text in LEADING or ASSIGN.match(words[0].text)):
+        words.pop(0)
+    if not words or words[0].dynamic:
+        return None, words
+    name = re.split(r"[\\/]", words[0].text)[-1].lower()
+    return (name[:-4] if name.endswith(".exe") else name), words[1:]
+
+
+def target(word, cwd):
+    return None if word.dynamic else protected(resolve(word.text, cwd))
+
+
+def check_tee(args, cwd):
+    options = True
+    for word in args:
+        if options and word.text == "--":
+            options = False
+        elif not (options and word.text.startswith("-") and word.text != "-"):
+            yield target(word, cwd)
+
+
+def check_inplace(name, args, cwd):
+    """Files of `sed -i` / `perl -i` when the command edits in place."""
+    in_place, script, operands, k = False, False, [], 0
+    takes_rest = "ef" if name == "sed" else "eEMmIxl0dDCF"
+    while k < len(args):
+        text = args[k].text
+        if text == "--":
+            operands.extend(args[k + 1:])
+            break
+        if text.startswith("--"):
+            in_place |= text.startswith("--in-place")
+            if text in ("--expression", "--file"):
+                script, k = True, k + 1
+            script |= text.startswith(("--expression=", "--file="))
+        elif text.startswith("-") and len(text) > 1:
+            for j, ch in enumerate(text[1:], 1):
+                if ch == "i":
+                    in_place = True
+                    break
+                if ch in takes_rest:
+                    script |= ch in "eE" or (name == "sed" and ch == "f")
+                    if j == len(text) - 1 and ch in "efEI":
+                        k += 1
+                    break
+        else:
+            operands.append(args[k])
+        k += 1
+    if not in_place:
+        return
+    for word in operands[0 if script else 1:]:
+        yield target(word, cwd)
+
+
+def check_python(name, args, cmd, cwd):
+    mode, code, k = None, None, 0
+    while k < len(args) and mode is None:
+        text = args[k].text
+        if text == "-":
+            mode = "stdin"
+        elif text in PY_INFO:
+            mode = "info"
+        elif text == "--":
+            mode = "script" if k + 1 < len(args) else None
+            break
+        elif text.startswith("--"):
+            pass
+        elif text.startswith("-") and len(text) > 1:
+            for j, ch in enumerate(text[1:], 1):
+                if ch in "Vh?":
+                    mode = "info"
+                elif ch == "m":
+                    mode = "module"
+                elif ch == "c":
+                    mode = "code"
+                    rest = text[j + 1:]
+                    code = rest if rest else (args[k + 1].text if k + 1 < len(args) else "")
+                elif ch in "XW":
+                    k += 1 if j == len(text) - 1 else 0
+                else:
+                    continue
+                break
+        else:
+            mode = "script"
+        k += 1
+    if mode in ("script", "module", "info"):
+        return None
+    source, inline = cmd.piped, None
+    for redir in cmd.redirs:
+        if redir.op in ("<<", "<<-"):
+            source, inline = bool(redir.body.strip()), redir.body
+        elif redir.op == "<<<":
+            source, inline = True, redir.target.text
+        elif redir.op in ("<", "<&", "<>"):
+            source, inline = True, None
+    if mode == "code":
+        inline = code
+    elif not source:
+        return deny("R5", f"{name} 没有脚本、-c 或 -m，标准输入也没有内容，会进入交互解释器")
+    for path in python_targets(inline or ""):
+        hit = protected(resolve(path, cwd))
+        if hit:
+            return deny("R4", f"内联 Python 写入 {hit}")
+    return None
+
+
+def python_targets(code):
+    """String targets of file-writing calls in inline Python; unresolvable expressions are skipped."""
+    if not re.search(r"open|write_|shutil|os\.re", code):
+        return []
+    import ast  # only inline Python pays the import
+
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return []
+    nodes = list(ast.walk(tree))
+
+    def literal(node, names):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            return names.get(node.id)
+        func = getattr(node, "func", None)
+        is_path = (isinstance(func, ast.Name) and func.id == "Path") or (
+            isinstance(func, ast.Attribute) and func.attr == "Path" and isinstance(func.value, ast.Name)
+            and func.value.id == "pathlib")
+        if is_path and len(node.args) == 1 and not node.keywords:
+            return literal(node.args[0], {})
+        return None
+
+    stores, values = {}, {}
+    for node in nodes:
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            stores[node.id] = stores.get(node.id, 0) + 1
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            value = literal(node.value, {})
+            if value is not None:
+                values.setdefault(node.targets[0].id, []).append(value)
+    names = {k: v[0] for k, v in values.items() if len(v) == stores.get(k) and len(set(v)) == 1}
+
+    def arg(call, index, keyword):
+        if len(call.args) > index:
+            return call.args[index]
+        return next((kw.value for kw in call.keywords if kw.arg == keyword), None)
+
+    def writes(mode):
+        return isinstance(mode, ast.Constant) and isinstance(mode.value, str) and any(c in mode.value for c in "wax+")
+
+    found = []
+    for node in nodes:
+        if not isinstance(node, ast.Call):
+            continue
+        func, path = node.func, None
+        owner = func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else None
+        if (isinstance(func, ast.Name) and func.id == "open") or (
+                isinstance(func, ast.Attribute) and func.attr == "open" and owner in ("io", "codecs")):
+            path = arg(node, 0, "file") if writes(arg(node, 1, "mode")) else None
+        elif isinstance(func, ast.Attribute) and func.attr == "open":
+            path = func.value if writes(arg(node, 0, "mode")) else None
+        elif isinstance(func, ast.Attribute) and func.attr in ("write_text", "write_bytes"):
+            path = func.value
+        elif (owner == "shutil" and func.attr in ("copy", "copy2", "copyfile", "copytree", "move")) or (
+                owner == "os" and func.attr in ("replace", "rename")):
+            path = arg(node, 1, "dst")
+        value = literal(path, names) if path is not None else None
+        if value is not None:
+            found.append(value)
+    return found
+
+
+def check_command(cmd, cwd):
+    for word in cmd.words + [r.target for r in cmd.redirs]:
+        for sub in word.subs:
+            reason = analyze(sub, cwd)
+            if reason:
+                return reason
+    for redir in cmd.redirs:
+        if redir.op in WRITE_OPS and not (redir.op == ">&" and re.fullmatch(r"\d+-?|-", redir.target.text)):
+            hit = target(redir.target, cwd)
+            if hit:
+                return deny("R1", f"重定向写入 {hit}")
+    name, args = arguments(cmd)
+    if name == "tee":
+        hit = next((h for h in check_tee(args, cwd) if h), None)
+        if hit:
+            return deny("R2", f"tee 写入 {hit}")
+    elif name in ("sed", "perl"):
+        hit = next((h for h in check_inplace(name, args, cwd) if h), None)
+        if hit:
+            return deny("R3", f"{name} 原地编辑 {hit}")
+    elif name and PYTHON.match(name):
+        return check_python(name, args, cmd, cwd)
+    return None
+
+
+def next_cwd(cmd, cwd):
+    name, args = arguments(cmd)
+    if name == "popd":
+        return None
+    if name not in ("cd", "pushd"):
+        return cwd
+    args = [w for w in args if not (w.text.startswith("-") and w.text != "-" and not w.quoted)]
+    if not args or args[0].text == "-" or args[0].dynamic:
+        return None
+    return resolve(args[0].text, cwd)
+
+
+def analyze(items, cwd):
+    stack = []
+    for item in items:
+        if item == "(":
+            stack.append(cwd)
+        elif item == ")":
+            cwd = stack.pop() if stack else cwd
+        else:
+            reason = check_command(item, cwd)
+            if reason:
+                return reason
+            cwd = next_cwd(item, cwd)
+    return None
+
+
+def decide(payload):
+    if payload["tool_name"] != "Bash":
+        return None
+    command, cwd = payload["tool_input"]["command"], payload["cwd"]
+    if not isinstance(command, str) or not isinstance(cwd, str):
+        raise TypeError("tool_input.command and cwd must be strings")
+    return analyze(Parser(command).parse(), resolve(cwd, None))
+
+
+def main():
+    try:
+        reason = decide(json.loads(sys.stdin.buffer.read().decode("utf-8")))
+    except Exception as error:  # the guard must never block Bash because of its own defect
+        print(f"bash_write_guard: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
+    if reason:
+        sys.stdout.write(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
