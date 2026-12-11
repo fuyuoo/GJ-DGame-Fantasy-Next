@@ -22,19 +22,20 @@
 | `LogicMainDllName` | `GameLogic.dll` |
 | `AssemblyTextAssetPath` | `BundleAssets/DLL` |
 | `AssemblyTextAssetExtension` | `.bytes` |
-| `AOTMetaAssemblies` | `mscorlib.dll`、`System.dll`、`System.Core.dll`、`DGame.Runtime.dll`、`UniTask.dll`、`YooAsset.dll`、`UnityEngine.CoreModule.dll` |
+| `AOTMetaAssemblies` | 11 项，与 Generate/All 生成的 `PatchedAOTAssemblyList` 取同一集合：`mscorlib.dll`、`System.dll`、`System.Core.dll`、`DGame.Runtime.dll`、`UniTask.dll`、`UnityEngine.CoreModule.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`DOTween.dll`、`Newtonsoft.Json.dll`、`Unity.InputSystem.dll`、`UnityEngine.UI.dll` |
 
 **新增或删除热更程序集**要同步 4 处：`GameLogic.asmdef` 的引用、`ProjectSettings/HybridCLRSettings.asset` 的 `hotUpdateAssemblies`、`ProjectSettings/Obfuz.asset` 的 `assembliesToObfuscate`（当前含 `DGame.SharedGameplay`、`GameProto`、`GameBattle`、`GameLogic`）、`UpdateSettings.asset` 的 `HotUpdateAssemblies`，然后执行 `HybridCLR/Generate/All`。后三处属于设置修改，按仓库授权边界先说明变更并取得确认；有已注册的 Unity 命令就用命令，不直接改文本。
 
-**当前状态**：`DGame.SharedGameplay` 已登记在上述 4 处（[#6](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/6)），Editor 下 `LoadAssemblyProcedure` 会把它收进热更程序集列表。HybridCLR 9.1.0 的安装产物在 `GameUnity/Library/HybridCLR`（不入库，换机器或清 `Library` 后要重新执行 `HybridCLR/Installer`）。`HybridCLR/Generate/All` 目前仍会失败，`BundleAssets/DLL` 里也还没有 `DGame.SharedGameplay.dll.bytes`，原因是工程尚未启用 HybridCLR：
+**当前状态**（[#180](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/180)）：Windows 64 已按 IL2CPP + HybridCLR 配置。
 
-- 脚本后端是 Mono，`HybridCLRSettings.enable` 为 0。Generate/All 能编出热更 DLL（含 `DGame.SharedGameplay.dll`）和 `link.xml`，但内部的 BuildPlayer 不产出裁剪后的 AOT DLL，随后报 `no aot assembly found`。
-- 本机 Unity 2022.3.62f3 只装了 Windows Mono 构建模块，没有 IL2CPP 模块。
-- 没有 `ENABLE_HYBRIDCLR` 宏时，`Build Dll And CopyTo AssemblyTextAssetPath` 直接返回成功，不编译也不复制。
+- 设置：Standalone 脚本后端 IL2CPP，API 兼容 `NET_Unity_4_8`；`ENABLE_HYBRIDCLR` 加在 Standalone、iOS、Android、WSA、WebGL 五个平台组；`HybridCLRSettings.enable` 为 1。
+- 数据目录：HybridCLR 9.1.0 用 `GameUnity/Library/HybridCLR`（不入库）。换机器或清 `Library` 后先在 `HybridCLR/Installer` 核对已装版本等于包版本，不一致时安装会 git clone 下载，先取得授权。
+- 生成：`HybridCLR/Generate/All` 成功（约 215 秒），裁剪后 AOT DLL 在 `Library/HybridCLR/AssembliesPostIl2CppStrip/StandaloneWindows64`。只被 AB 资源引用的 AOT 类型对裁剪器不可见，由手写入库的 `GameUnity/Assets/link.xml` 保留（当前为 `Unity.Timeline` 全部类型）；`BundleAssets` 依赖的 51 个 AOT 脚本类型裁剪后缺失 0。
+- 产物：`BundleAssets/DLL` 有 5 个热更 bytes 和 11 个 AOT 补充元数据 bytes，`DGame.Tooling.Editor.Tests` 的 `HotUpdateAssemblyTests` 检查它们的元数据与地址。另有不在清单的旧 `YooAsset.dll.bytes`、`Assembly-CSharp.dll.bytes`，是否删除待定。
+- 编辑器加载：Editor 内不论资源模式，`LoadAssemblyProcedure` 都从当前域按清单顺序收集一次，不读 bytes、不加载 AOT 元数据。
+- 混淆：不启用。`Obfuz.asset` 的 `buildPipelineSettings.enable` 为 0，与 `ENABLE_OBFUZ` 一起开关。`HybridCLR/ObfuzExtension/CompileAndObfuscateDll` 检测 error 0、warning 8（`Luban.StringUtil.ToStr` 2 条、`HybRidCLRNoSupportAttributeCollector` 6 条）；保留规则在 `Assets/Obfuz/PreserveConfigEnumNames.xml`，含 `GameLogic.GameMainBtnType` 的枚举成员名。该菜单会改写 `Assets/Obfuz/SymbolObfus/`，运行后还原，不提交。
 
-出热更包前按顺序做：用 Unity Hub 安装目标平台的 IL2CPP 模块 → `DGame Tools/HybridCLR/启用HybridCLR`（会改 `HybridCLRSettings.enable` 和宏定义）并把脚本后端切到 IL2CPP → Generate/All → `Build Dll And CopyTo AssemblyTextAssetPath`。前两步是工具安装和设置修改，先取得授权。
-
-Generate/All 内部的 BuildPlayer 会触发 Obfuz，改写 `Assets/Obfuz/SymbolObfus/symbol-mapping.xml`；运行失败时还原这个文件，不提交失败运行的映射。
+Player 内加载、AOT 泛型、包内表现与体积只能真实出包验证。IL2CPP 模块的安装方式（本机编辑器为独立安装，用组件安装器）、出包顺序与包内检查见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md)；装模块、出包都要用户授权。
 
 ---
 
@@ -68,7 +69,7 @@ public static void Entrance(object[] objects)
 | 场景 | 步骤 |
 |------|------|
 | Editor 内开发 | 直接改热更代码 Play，DLL 随工程编译，无需打包 |
-| 模拟热更验证 | HybridCLR Generate → `DGame Tools/Build/Build Dll And CopyTo AssemblyTextAssetPath` 拷 DLL → ReleaseTools 打资源包 |
+| 模拟热更验证 | HybridCLR Generate → `DGame Tools/Build/Build Dll And CopyTo AssemblyTextAssetPath` 拷 DLL → ReleaseTools 打资源包。编辑器内只做 bytes 元数据检查（`DGame.Tooling.Editor.Tests`），字节加载只在 Player 验证 |
 | 真机测试 | 出整包 → 热更资源部署到 CDN → 启动触发下载（详见 [hotpatch-workflow.md](hotpatch-workflow.md)） |
 
 首包构建或 AOT 程序集/泛型引用变动时，如果启用了 HybridCLR 热更新（`ENABLE_HYBRIDCLR` / `UpdateSettings.Enable` 为 true），必须先执行一次 `HybridCLR/Generate/All`（GenerateAll 等价入口），再执行 BuildPlayer、`BuildDllCommand.BuildAndCopyDlls()` 和 AB 构建。
@@ -79,9 +80,9 @@ public static void Entrance(object[] objects)
 
 ## DLL 加载流程
 
-`LoadAssemblyProcedure` 位于 `GameUnity/Assets/DGame.AOT/Procedure/LoadAssemblyProcedure.cs`：
+`LoadAssemblyProcedure` 位于 `GameUnity/Assets/DGame.AOT/Procedure/LoadAssemblyProcedure.cs`。Editor 内（不论资源模式）和未启用 HybridCLR 的 Player 从当前域按 `HotUpdateAssemblies` 顺序收集，直接到第 7 步；启用 HybridCLR 的 Player：
 
-1. 非 Editor 且启用 HybridCLR 时，先加载 `AOTMetaAssemblies` 对应 `.dll.bytes`。
+1. 先加载 `AOTMetaAssemblies` 对应 `.dll.bytes`。
 2. 按 `HotUpdateAssemblies` 加载热更 DLL TextAsset。
 3. 对每个热更 DLL 执行 `Assembly.Load(textAsset.bytes)`。
 4. DLL 名等于 `LogicMainDllName` 时作为主业务程序集。
@@ -106,8 +107,8 @@ HybridCLR.RuntimeApi.LoadMetadataForAOTAssembly(
 注意：
 
 - metadata 是给 AOT DLL 补充元数据，不是给热更 DLL 补充元数据。
-- 加载的 DLL 必须来自 Unity Build 过程中生成的裁剪后 AOT DLL，例如 `AssembliesPostIl2CppStrip/{Target}`。
-- `BuildDllCommand.CopyAotAssembliesToAssetPath` 明确要求先 BuildPlayer，再复制 AOT 裁剪 DLL。
+- 加载的 DLL 必须来自 Unity Build 过程中生成的裁剪后 AOT DLL，即 `GameUnity/Library/HybridCLR/AssembliesPostIl2CppStrip/{Target}`。
+- `BuildDllCommand.CopyAotAssembliesToAssetPath` 明确要求先 BuildPlayer，再复制 AOT 裁剪 DLL。完整构建入口先复制 DLL 再 BuildPlayer，复制的是上一次裁剪结果，出包后按[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#2-出包)重跑核对。
 
 ---
 

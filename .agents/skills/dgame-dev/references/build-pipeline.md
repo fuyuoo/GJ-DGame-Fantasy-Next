@@ -32,6 +32,8 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 
 不涉及首包、不改 AOT、不启用 HybridCLR 热更时，不需要为了普通资源 AB 构建额外执行 GenerateAll。
 
+Windows 64 首包的前置、出包顺序与包内检查见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md)。
+
 ## 菜单入口（本地手动）
 
 | 菜单 | 方法 | 行为 |
@@ -121,5 +123,6 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 | 关联主题 | 文档 |
 |---------|------|
 | 热更 DLL 编译与 AOT metadata | [hotfix-workflow.md](hotfix-workflow.md) |
+| 首包出包步骤与包内检查 | [出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md) |
 | YooAsset 包版本、下载器、缓存清理 | [hotpatch-workflow.md](hotpatch-workflow.md) |
 | 资源加载与 BundleAssets 落位 | [resource-api.md](resource-api.md) |

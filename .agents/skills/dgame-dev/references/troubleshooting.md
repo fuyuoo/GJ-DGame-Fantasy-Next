@@ -38,8 +38,8 @@ Editor 走 Mono 或编辑器程序集，真机走 IL2CPP + HybridCLR。检查 `d
 
 iOS 真机高频问题是 Editor 正常，但 IL2CPP 裁剪后反射、泛型、Unity 原生类型或第三方库成员缺失。排查顺序：
 
-1. 确认 `GameUnity/Assets/HybridCLRGenerate/link.xml` 已随 HybridCLR 生成并参与构建。
-2. 需要补充元数据的 AOT 程序集加入 `UpdateSettings.AOTMetaAssemblies`，当前默认含 `mscorlib.dll`、`System.dll`、`System.Core.dll`、`DGame.Runtime.dll`、`UniTask.dll`、`YooAsset.dll`、`UnityEngine.CoreModule.dll`。
+1. 确认 `GameUnity/Assets/HybridCLRGenerate/link.xml` 已随 HybridCLR 生成并参与构建；只被 AB 资源引用的 AOT 类型补进手写的 `GameUnity/Assets/link.xml`。
+2. `UpdateSettings.AOTMetaAssemblies` 与 Generate/All 生成的 `PatchedAOTAssemblyList` 取同一集合（当前清单见 [hotfix-workflow.md](hotfix-workflow.md)）。
 3. 执行 BuildPlayer 后再复制 AOT 裁剪 DLL；`BuildDllCommand` 报 “裁剪后的AOT程序集在BuildPlayer时才能生成” 时，先构建一次 App。
 4. 对 `link.xml` 仍无法保住的类型，在 AOT 层显式引用。DGame 已有 `GameUnity/Assets/DGame.AOT/Launcher/Scripts/AOT/DisStripCode.cs` 和 `HybridCLROptimizer.cs`，优先在这里补 `RegisterType<T>()` 或显式方法调用。
 5. iOS 特定权限或原生类型，例如相机、WebCam、动画/物理类型，优先用 AOT 显式引用验证，不要只依赖热更侧反射访问。
