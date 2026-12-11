@@ -107,12 +107,13 @@ $exercise = {
             # 零用例、跳过、失败或未完成都不算通过。
             $ok = $result.status -eq 'completed' -and $summary -and $summary.total -gt 0 -and $summary.passed -eq $summary.total -and
                   -not ($summary.failed -or $summary.skipped -or $summary.inconclusive)
-            # 失败详情只保留到下一次 test run：逐段当场逐行列出，便于直接用 -TestFilter 重跑。
-            if (-not $ok) { & $formatFailures (& $cli command --project-path $project test status --detail failures --format json --no-log-proxy 2>$null | Out-String) }
-            [pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = $result.results }
+            # 失败详情只保留到下一次 test run：逐段当场取下，循环结束后再逐行列出，便于直接用 -TestFilter 重跑。
+            $failures = if (-not $ok) { @(& $formatFailures (& $cli command --project-path $project test status --detail failures --format json --no-log-proxy 2>$null | Out-String)) } else { @() }
+            [pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = $result.results; Failures = $failures }
         }
         $sum = { param($key) (@($runs | Where-Object Summary | ForEach-Object { $_.Summary.$key }) | Measure-Object -Sum).Sum }
         if ($runs.Ok -contains $false) {
+            $runs | ForEach-Object { $_.Failures } | Write-Output
             throw "Unity 联机验收未通过：通过 $(& $sum passed)/$(& $sum total)，失败 $(& $sum failed)，跳过 $(& $sum skipped)，不确定 $(& $sum inconclusive)（状态 $(($runs.Status | Select-Object -Unique) -join '、')）"
         }
         Write-Output "Unity 联机验收通过：$(& $sum passed)/$(& $sum total)"
