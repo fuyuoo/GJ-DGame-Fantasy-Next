@@ -45,7 +45,13 @@ disable-model-invocation: true
 
 ## 4. 发布
 
-spec 和 tickets 起草完成后，一起交给用户确认，确认后再发布：先建 spec issue，再建 tickets 并关联 spec 和阻塞关系，命令见 [工作项跟踪器](../../../docs/agents/issue-tracker.md)。发布后按 matt-workflow 的设计文档约定：回填想法笔记的 `issue`、status 改为“已立项”，建立或更新 `docs/design/系统/<系统名>/设计.md`，目录表对应行状态为“规划”。
+spec 和 tickets 起草完成后，一起交给用户确认，确认后用发布脚本一次建 spec 与全部 tickets（挂阻塞、回填占位、打 `ready-for-agent`）。草稿放 `.agents/runs/<run-id>/`：spec 首行 `# <标题>`；tickets 每张以 `# T<n> <标题>` 开头，正文写 `Part of #SPEC`，阻塞写在 `## Blocked by` 的 `#T<n>`；`#SPEC`、`SPECNUM`、`#T<n>` 发布时回填，要字面写出时前加反斜杠。先 `--dry-run` 核对标题、阻塞图与占位统计，再去掉它发布；中途失败直接重跑，已建的按同目录 `published.json` 跳过：
+
+```bash
+python -X utf8 .agents/skills/feature-design/scripts/publish_issues.py --spec .agents/runs/<run-id>/spec.md --tickets .agents/runs/<run-id>/tickets.md --dry-run
+```
+
+发布后按 matt-workflow 的设计文档约定：回填想法笔记的 `issue`、status 改为“已立项”，建立或更新 `docs/design/系统/<系统名>/设计.md`，目录表对应行状态为“规划”。
 
 然后把这些设计文档（`docs/design/` 与 `GLOSSARY.md`）单独提交并推送到 `main`，说明以“设计发布 #<spec号>”开头；当前不在 `main` 上时先问用户提交到哪里。
 

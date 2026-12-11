@@ -19,7 +19,7 @@ $headlessPath = Join-Path $headlessProject 'bin/Debug/net10.0/GameHeadless.dll'
 $clientPath = Join-Path $PSScriptRoot 'bin/Debug/net10.0/MergeAuthority.dll'
 $runDir = Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N'))
 $dbDir = Join-Path $runDir 'database'
-New-Item -ItemType Directory -Path $dbDir -Force | Out-Null
+New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 "隔离测试记录 $runDir"
 
 $projects = if ($Exercise) { @($mainProject) } else { @($mainProject, $headlessProject, $PSScriptRoot) }
@@ -95,7 +95,9 @@ foreach ($name in $environment.Keys) {
     [Environment]::SetEnvironmentVariable($name, $environment[$name])
 }
 
+$passed = $false
 try {
+    New-Item -ItemType Directory -Path $dbDir | Out-Null
     $mongo = Start-Process -FilePath $mongoPath -ArgumentList @(
         '--bind_ip', '127.0.0.1', '--port', $mongoPort, '--dbpath', ('"{0}"' -f $dbDir),
         '--logpath', ('"{0}"' -f $mongoLog)
@@ -174,15 +176,26 @@ try {
             }
         }
     }
+    $passed = $true
 } finally {
+    $mongoStopped = $false
     try {
         if ($null -ne $mongo) {
             if (!$mongo.HasExited) { Stop-Process -InputObject $mongo }
             $mongo.WaitForExit()
         }
+        $mongoStopped = $true
     } finally {
         foreach ($name in $previousEnvironment.Keys) {
             [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+        }
+        # 通过的数据库没有排查价值，MongoDB 退出后删除；失败、blocked 或中断时保留现场。日志与报告都不删。
+        if ($passed -and $mongoStopped) {
+            try { Remove-Item -LiteralPath $dbDir -Recurse -Force }
+            catch { Write-Warning "删除 MongoDB 数据目录失败：$dbDir：$($_.Exception.Message)" }
+        } else {
+            if (Test-Path -LiteralPath $dbDir) { "保留 MongoDB 数据目录：$dbDir" }
+            '历史数据目录预览：python -X utf8 .agents/scripts/workflow.py clean-fixture-db（--apply 删除须用户确认）'
         }
     }
 }

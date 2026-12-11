@@ -125,6 +125,7 @@ $taskProject = (Resolve-Path 'GameUnity').Path
 
 ```powershell
 python .agents/scripts/workflow.py check
+python .agents/scripts/workflow.py verify --profile commit
 python .agents/scripts/workflow.py verify --profile docs
 python .agents/scripts/workflow.py verify --profile code
 python .agents/scripts/workflow.py verify --profile pre-merge
@@ -135,6 +136,7 @@ python .agents/scripts/workflow.py luban test
 | 入口 | 能证明什么 |
 | --- | --- |
 | `check` | 项目工作流结构和引用检查。 |
+| `commit` | 结构检查加红线扫描（约 1 秒），可选 pre-commit 钩子跑它，安装见 [.agents/README.md](../.agents/README.md)。 |
 | `docs` / `code` | docs 检查项目技能并运行 Python 回归；code 再构建生成的完整解决方案。docs 不会全量核对 Books 的链接或图片。 |
 | `pre-merge` / `luban test` | pre-merge 叠加红线扫描（共享玩法四条，加测试反射读私有成员、规则配置硬编码兜底两条）、Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
 | `gate` | 合并门槛：pre-merge 全部阶段，加 `Server.sln` 构建、Unity 编译、全部 EditMode 和联机 PlayMode 全量，见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。 |
@@ -156,12 +158,12 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 
 ### Luban：从校验到生产写入
 
-先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件和授权来源。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`--reason` 写明授权来源。
+先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件、入口名和授权来源。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`--by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](../.agents/skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
 ```powershell
 python .agents/scripts/workflow.py luban preview --mode lazyload
 # 审阅本次计划，确认有对应的用户授权后：
-python .agents/scripts/workflow.py approve --plan $plan --by $reviewer --reason $authSource
+python .agents/scripts/workflow.py approve --plan $plan --by $entry --reason $authSource
 python .agents/scripts/workflow.py luban apply --plan $plan --approval $approval
 ```
 

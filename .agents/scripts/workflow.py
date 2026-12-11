@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, gate, luban
+from workflow_lib import checks, fixture_db, gate, luban
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -22,12 +22,16 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="Validate DGame workflow structure and references.")
     verify = commands.add_parser("verify", help="Run a validation profile.")
-    verify.add_argument("--profile", choices=("docs", "code", "pre-merge", "gate"), required=True,
-                        help="gate: the merge gate (pre-merge, Server.sln, Unity compile, EditMode, online PlayMode).")
+    verify.add_argument("--profile", choices=("commit", "docs", "code", "pre-merge", "gate"), required=True,
+                        help="commit: structure and red lines only (pre-commit hook); "
+                             "gate: the merge gate (pre-merge, Server.sln, Unity compile, EditMode, online PlayMode).")
     approval = commands.add_parser("approve", help="Record reviewed approval for a Luban preview plan.")
     approval.add_argument("--plan", required=True, type=Path)
-    approval.add_argument("--by", required=True)
-    approval.add_argument("--reason", required=True, help="Authorization source: user confirmation or /feature-build call.")
+    approval.add_argument("--by", required=True, help="Entry that triggered the approval, not a login name: "
+                               "'feature-build' or '对话' (also for exports the user confirms in repo-maintain), "
+                               "optionally ' #<issue>'.")
+    approval.add_argument("--reason", required=True, help="Authorization source: user confirmation or 'feature-build #<spec>' "
+                               "(no leading /: Git Bash rewrites it into a drive path, which is blocked).")
     luban_parser = commands.add_parser("luban", help="Validate or explicitly authorize the DGame client and server export.")
     sub = luban_parser.add_subparsers(dest="action", required=True)
     target = argparse.ArgumentParser(add_help=False)
@@ -41,6 +45,10 @@ def parser():
     apply = sub.add_parser("apply", help="Apply an approved production export plan.")
     apply.add_argument("--plan", type=Path, required=True)
     apply.add_argument("--approval", type=Path, required=True)
+    fixture = commands.add_parser("clean-fixture-db",
+                                  help="Preview MergeAuthority fixture MongoDB data directories under .agents/runs.")
+    fixture.add_argument("--apply", action="store_true",
+                         help="Delete them; each run needs the user's confirmation in chat.")
     return root
 
 
@@ -55,6 +63,9 @@ def dispatch(run, args):
         checks.verify(run, args.profile)
     elif args.command == "approve":
         run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason))
+    elif args.command == "clean-fixture-db":
+        run.step("fixture-db-clean" if args.apply else "fixture-db-preview",
+                 lambda: fixture_db.clean(run, args.apply))
     elif args.command == "luban":
         with project_lock(run.context):
             if args.action == "validate":
@@ -65,7 +76,8 @@ def dispatch(run, args):
                 entry = run.step("luban-preview", lambda: luban.preview(run, args.mode, args.target))
                 if entry["status"] == "passed":
                     plan = entry["result"]["plan"]
-                    run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by <授权人> --reason <授权来源>，"
+                    run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by \"<入口> #<issue号>\" --reason <授权来源>"
+                                        "（入口取 feature-build 或 对话，repo-maintain 中经用户确认的导表写 对话），"
                                         f"再 python .agents/scripts/workflow.py luban apply --plan {plan} --approval <approve 输出的 approval.json>")
             else:
                 plan = read_json(args.plan)
@@ -102,6 +114,8 @@ def main(argv=None):
         print(f"  {step['name']}: {step['status']}")
         if step.get("message"):
             print("    " + step["message"])
+    if run.data.get("summary"):
+        print(run.data["summary"])
     if run.data.get("next"):
         print(f"下一步：{run.data['next']}")
     return code

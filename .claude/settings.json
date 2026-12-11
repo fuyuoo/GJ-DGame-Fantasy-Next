@@ -3,7 +3,25 @@
   "permissions": {
     "deny": [
       "mcp__luban__generate",
-      "mcp__luban__search_docs"
+      "mcp__luban__search_docs",
+      "Read(~/.claude/settings*.json)",
+      "Read(~/.claude/.credentials*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.agents/scripts/bash_write_guard.py"],
+            "timeout": 10,
+            "onFailure": "continue"
+          }
+        ]
+      }
     ]
   }
 }
