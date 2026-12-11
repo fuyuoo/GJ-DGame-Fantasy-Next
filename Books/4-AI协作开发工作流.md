@@ -158,7 +158,7 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 
 ### Luban：从校验到生产写入
 
-先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件、入口名和授权来源。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`--by` 写触发审批的入口名（`feature-build` 或 `对话`，可带 ` #<issue号>`，如 `feature-build #156`；repo-maintain 中经用户在对话里确认的导表写 `对话 #<号>`），不写登录名；`--reason` 写明授权来源。
+先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件、入口名和授权来源。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`--by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](../.agents/skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
 ```powershell
 python .agents/scripts/workflow.py luban preview --mode lazyload
