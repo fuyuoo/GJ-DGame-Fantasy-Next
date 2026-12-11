@@ -8,7 +8,8 @@
 | --- | --- |
 | 列出待分诊 Issue | `gh issue list -R fuyuoo/GJ-DGame-Fantasy-Next --state open --label <标签> --json number,title,labels,assignees` |
 | 读取 Issue 和评论 | `gh issue view -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --json number,title,state,labels,body,comments`（非交互终端下 `--comments` 只输出评论，不含正文） |
-| 发布规格或工单 | `gh issue create -R fuyuoo/GJ-DGame-Fantasy-Next --title <标题> --body-file <Markdown文件>` |
+| 发布规格与全部工单 | `python -X utf8 .agents/skills/feature-design/scripts/publish_issues.py --spec <草稿> --tickets <草稿> [--dry-run]`（草稿格式见 [feature-design](../../.agents/skills/feature-design/SKILL.md) 第 4 步） |
+| 单独建一张工单 | `gh issue create -R fuyuoo/GJ-DGame-Fantasy-Next --title <标题> --body-file <Markdown文件> [--blocked-by <编号,…>]` |
 | 添加评论 | `gh issue comment -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --body <评论正文>` |
 | 添加标签 | `gh issue edit -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --add-label <新标签>` |
 | 移除标签 | `gh issue edit -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --remove-label <旧标签>` |
@@ -18,7 +19,7 @@
 
 ## 工单关系
 
-把工单关联到来源规格时，在工单正文写 `Part of #<规格编号>`，并在来源规格中列出工单链接。阻塞关系使用 GitHub 的 Issue 依赖：用 `gh api repos/fuyuoo/GJ-DGame-Fantasy-Next/issues/<编号>/dependencies/blocked_by` 查询，在同一路径用 `POST` 提交 `-F issue_id=<阻塞工单的数字 id>`（取自 `gh api repos/fuyuoo/GJ-DGame-Fantasy-Next/issues/<编号> --jq .id`，不是编号）。接口不可用时，在正文写 `Blocked by: #<编号>`。
+把工单关联到来源规格时，在工单正文写 `Part of #<规格编号>`，并在来源规格中列出工单链接。阻塞关系使用 GitHub 的 Issue 依赖（gh ≥ 2.94）：建票时 `gh issue create … --blocked-by <编号,…>`，已有工单用 `gh issue edit -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --add-blocked-by <编号>`，查询用 `gh issue view -R fuyuoo/GJ-DGame-Fantasy-Next <编号> --json blockedBy`。整批发布 spec 与 tickets 用上表的发布脚本，它一并挂好阻塞关系。
 
 ## Wayfinding operations
 
