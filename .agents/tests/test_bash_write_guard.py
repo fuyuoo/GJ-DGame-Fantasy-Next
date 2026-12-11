@@ -198,6 +198,39 @@ class BashWriteGuardTests(TempProjectTestCase):
         drive = f"/{posix[0].lower()}{posix[2:]}" if posix[1:2] == ":" else posix
         self.assert_decisions([("drive-form", f"cd {drive}/docs && echo x > a.md", "R1", "R1")])
 
+    def test_nested_worktree_is_judged_against_itself(self):
+        worktree = self.root / ".claude" / "worktrees" / "wt"
+        (worktree / ".agents" / "runs" / "x").mkdir(parents=True)
+        entry = self.root / ".git" / "worktrees" / "wt"
+        entry.mkdir(parents=True)
+        (entry / "gitdir").write_text(f"{(worktree / '.git').as_posix()}\n", encoding="utf-8")
+        (entry / "commondir").write_text("../..\n", encoding="utf-8")
+        (worktree / ".git").write_text(f"gitdir: {entry.as_posix()}\n", encoding="utf-8")
+        worktree_guard = worktree / ".agents" / "scripts" / GUARD.name
+        worktree_guard.parent.mkdir(parents=True)
+        shutil.copy2(GUARD, worktree_guard)
+        main_cwd, worktree_cwd, worktree_runs = str(self.root), str(worktree), str(worktree / ".agents" / "runs" / "x")
+        for guard in (self.guard, worktree_guard):  # the hook may run the main checkout's copy or the worktree's
+            self.guard = guard
+            for name, command, cwd, target in (
+                    ("worktree-runs-relative", "echo x > a.txt", worktree_runs, None),
+                    ("worktree-runs-absolute", f"echo x > {(worktree / '.agents/runs/x/a.txt').as_posix()}",
+                     main_cwd, None),
+                    ("worktree-file", "echo x > docs/a.md", worktree_cwd, "docs/a.md"),
+                    ("main-file-from-worktree", f"echo x > {(self.root / 'docs/a.md').as_posix()}", worktree_cwd,
+                     "docs/a.md"),
+                    ("main-runs-from-worktree", f"echo x > {(self.root / '.agents/runs/x/a.txt').as_posix()}",
+                     worktree_cwd, None)):
+                with self.subTest(guard=guard.parent.parent.parent.name, case=name):
+                    result = self.bash(command, cwd)
+                    self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
+                    if target is None:
+                        self.assertEqual(result.stdout, b"")
+                        continue
+                    reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+                    self.assertTrue(reason.startswith("守卫 R1："), reason)
+                    self.assertIn(target, reason)
+
     def test_reason_names_target(self):
         result = self.bash("cat > GameUnity/Assets/A.cs <<'EOF'\nclass A {}\nEOF", self.cwds[0])
         reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]

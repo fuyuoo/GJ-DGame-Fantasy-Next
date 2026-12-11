@@ -6,8 +6,9 @@ Registered in the project `.claude/settings.json` (`hooks.PreToolUse`, matcher `
 on stdin (`tool_name`, `tool_input.command`, `cwd`) and prints at most one decision JSON on stdout.
 
 Rules (spec #156「守卫判定」): R1 redirections, R2 tee, R3 sed/perl in-place edits, R4 inline Python writing files,
-R5 Python that would open the interactive interpreter. Protected: everything under this checkout except
-`.agents/runs/`. R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
+R5 Python that would open the interactive interpreter. Protected: everything under this checkout and the other
+git worktrees of the same repository, except each checkout's own `.agents/runs/`; a worktree nested inside the
+main checkout (`.claude/worktrees/`) is judged against itself. R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
 an input redirection, a path inside interpreter code, or a recursive search of `~/.claude` or a parent directory;
 the home directory comes from the environment. Anything that cannot be resolved statically is allowed. Any
 internal error prints one line to stderr and exits 1, which Claude Code treats as a non-blocking error, so the
@@ -24,7 +25,6 @@ import sys
 from pathlib import Path
 
 REPO = os.path.normpath(str(Path(__file__).resolve().parents[2]))
-RUNS = os.path.join(REPO, ".agents", "runs")
 HINT = "仓库文件用 Edit（多处相同改动用 replace_all）或整份 Write；Bash 只往 .agents/runs/ 写临时文件（matt-workflow 须知 6）。"
 SECRET_HINT = "不读取、不打印用户级配置和任何令牌、密钥（AGENTS.md 授权边界）。"
 WINDOWS = os.name == "nt"
@@ -322,16 +322,40 @@ def resolve(text, cwd):
     return os.path.normpath(text)
 
 
+def checkout_roots():
+    """This checkout plus every worktree of the same repository, longest first so a nested worktree wins."""
+    roots = {REPO}
+    git = Path(REPO, ".git")
+    try:
+        common = git
+        if git.is_file():  # this copy runs inside a worktree: `gitdir: <common>/worktrees/<name>`
+            gitdir = Path(REPO, git.read_text(encoding="utf-8").split(":", 1)[1].strip())
+            common = (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        roots.add(os.path.normpath(str(common.parent)))
+        for entry in (common / "worktrees").iterdir():
+            roots.add(os.path.normpath(str(Path((entry / "gitdir").read_text(encoding="utf-8").strip()).parent)))
+    except (OSError, IndexError):
+        pass  # no git metadata (or a broken worktree entry): judge with the roots found so far
+    return sorted(roots, key=len, reverse=True)
+
+
+ROOTS = checkout_roots()
+
+
 def protected(path):
-    """Repository-relative display path when `path` is inside this checkout but not under `.agents/runs/`."""
+    """Checkout-relative display path when `path` is inside a checkout of this repository but not under that
+    checkout's `.agents/runs/`."""
     if path is None:
         return None
-    norm, repo, runs = (os.path.normcase(p) for p in (path, REPO, RUNS))
-    if norm != repo and not norm.startswith(repo + os.sep):
-        return None
-    if norm == runs or norm.startswith(runs + os.sep):
-        return None
-    return os.path.relpath(path, REPO).replace("\\", "/")
+    norm = os.path.normcase(path)
+    for root in ROOTS:
+        base = os.path.normcase(root)
+        if norm == base or norm.startswith(base + os.sep):
+            runs = os.path.join(base, ".agents", "runs")
+            if norm == runs or norm.startswith(runs + os.sep):
+                return None
+            return os.path.relpath(path, root).replace("\\", "/")
+    return None
 
 
 def home_path(text, tilde, cwd):
