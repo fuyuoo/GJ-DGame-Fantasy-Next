@@ -111,6 +111,33 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>商城配置表（单行）：体力商品与日重置。价格单位为钻石，时间单位为秒。</summary>
+    public sealed class MergeShopSettings
+    {
+        /// <summary>买体力指令的参数 A。</summary>
+        public int StaminaProductId { get; }
+        public int StaminaPerPurchase { get; }
+        /// <summary>永久免费次数，日重置不恢复。</summary>
+        public int StaminaFreePurchases { get; }
+        /// <summary>阶梯价，按购买次数逐档上涨，末档封顶，日重置后回第一档。</summary>
+        public IReadOnlyList<int> StaminaPrices { get; }
+        /// <summary>买完体力不能超过的值，可以高于自然恢复上限。</summary>
+        public int StaminaCapAfterPurchase { get; }
+        /// <summary>业务日起点相对 UTC 0 点的秒数。</summary>
+        public int DayResetOffsetSeconds { get; }
+
+        public MergeShopSettings(int staminaProductId, int staminaPerPurchase, int staminaFreePurchases,
+            IReadOnlyList<int> staminaPrices, int staminaCapAfterPurchase, int dayResetOffsetSeconds)
+        {
+            StaminaProductId = staminaProductId;
+            StaminaPerPurchase = staminaPerPurchase;
+            StaminaFreePurchases = staminaFreePurchases;
+            StaminaPrices = staminaPrices;
+            StaminaCapAfterPurchase = staminaCapAfterPurchase;
+            DayResetOffsetSeconds = dayResetOffsetSeconds;
+        }
+    }
+
     /// <summary>合成后掉落的一项。<see cref="PieceId"/> 为 0 表示不掉落。</summary>
     public readonly struct PieceDrop
     {
@@ -369,6 +396,7 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<MergeBackpackExpansion> BackpackExpansions { get; set; }
         public IReadOnlyList<MergeOrder> Orders { get; set; }
         public IReadOnlyList<MergeDay> Days { get; set; }
+        public MergeShopSettings Shop { get; set; }
     }
 
     /// <summary>二合玩法的只读规则配置。三端宿主都从生成表经 <see cref="FromTables"/> 装配。</summary>
@@ -382,6 +410,9 @@ namespace DGame.SharedGameplay
         public const string BackpackExpandTable = "TbMergeBackpackExpandConfig";
         public const string OrderTable = "TbMergeOrderConfig";
         public const string DayRewardTable = "TbMergeDayRewardConfig";
+        public const string ShopTable = "TbMergeShopConfig";
+        /// <summary>日重置偏移的上界（不含）：一天的秒数。</summary>
+        private const int SecondsPerDay = 86400;
         /// <summary>棋子表里发射方式的列名，对应 <see cref="MergeEmitterRule.Mode"/>。</summary>
         private const string EmitModeField = "EmitMode";
 
@@ -401,6 +432,7 @@ namespace DGame.SharedGameplay
         public IReadOnlyDictionary<int, MergeOrder> Orders { get; }
         /// <summary>按经营日升序排列，下标 0 是第 1 天。</summary>
         public IReadOnlyList<MergeDay> Days { get; }
+        public MergeShopSettings Shop { get; }
         /// <summary>棋盘表版本加全部规则数据的指纹，三端一致才算同一份配置。</summary>
         public string ConfigurationVersion { get; }
         public string PlayVersion { get; }
@@ -416,6 +448,7 @@ namespace DGame.SharedGameplay
             var backpackExpansions = sources.BackpackExpansions;
             var orders = sources.Orders;
             var days = sources.Days;
+            var shop = sources.Shop;
             var problems = new List<MergeRuleProblem>();
             void Add(MergeRuleProblemKind kind, string table, string location)
                 => problems.Add(new MergeRuleProblem(kind, table, location));
@@ -637,15 +670,33 @@ namespace DGame.SharedGameplay
                 }
             }
 
+            if (shop == null)
+            {
+                Add(MergeRuleProblemKind.MissingTable, ShopTable, string.Empty);
+            }
+            else
+            {
+                Require(shop.StaminaProductId > 0, ShopTable, "." + nameof(shop.StaminaProductId));
+                Require(shop.StaminaPerPurchase > 0, ShopTable, "." + nameof(shop.StaminaPerPurchase));
+                Require(shop.StaminaFreePurchases >= 0, ShopTable, "." + nameof(shop.StaminaFreePurchases));
+                Require(shop.StaminaPrices?.Count > 0, ShopTable, "." + nameof(shop.StaminaPrices));
+                for (int i = 0; i < (shop.StaminaPrices?.Count ?? 0); i++)
+                    Require(shop.StaminaPrices[i] > 0, ShopTable, $".{nameof(shop.StaminaPrices)}[{i}]");
+                Require(shop.StaminaCapAfterPurchase >= shop.StaminaPerPurchase, ShopTable,
+                    "." + nameof(shop.StaminaCapAfterPurchase));
+                Require(shop.DayResetOffsetSeconds >= 0 && shop.DayResetOffsetSeconds < SecondsPerDay, ShopTable,
+                    "." + nameof(shop.DayResetOffsetSeconds));
+            }
+
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
-            return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days);
+            return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days, shop);
         }
 
         private MergeRules(MergeBoardRow board, MergeSettings settings, IReadOnlyList<MergePiece> pieces,
             IReadOnlyList<MergeCellStateRule> cellStates, IReadOnlyList<MergeInitialCell> initialCells,
             IReadOnlyList<MergeBackpackExpansion> backpackExpansions, IReadOnlyList<MergeOrder> orders,
-            IReadOnlyList<MergeDay> days)
+            IReadOnlyList<MergeDay> days, MergeShopSettings shop)
         {
             InitialStateId = board.StateId;
             Width = board.Width;
@@ -667,6 +718,7 @@ namespace DGame.SharedGameplay
             var orderedDays = days.OrderBy(day => day.Day).ToArray();
             Orders = orderedOrders.ToDictionary(order => order.Id);
             Days = Array.AsReadOnly(orderedDays);
+            Shop = shop;
 
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream);
@@ -741,6 +793,9 @@ namespace DGame.SharedGameplay
                 WriteRewards(day.Rewards);
                 WriteList(day.OrderIds);
             }
+            WriteAll(shop.StaminaProductId, shop.StaminaPerPurchase, shop.StaminaFreePurchases, shop.StaminaCapAfterPurchase,
+                shop.DayResetOffsetSeconds);
+            WriteList(shop.StaminaPrices);
 
             using var sha = SHA256.Create();
             string fingerprint = BitConverter.ToString(sha.ComputeHash(stream.ToArray())).Replace("-", string.Empty);

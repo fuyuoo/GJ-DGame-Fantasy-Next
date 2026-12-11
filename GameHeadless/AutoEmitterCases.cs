@@ -388,7 +388,8 @@ internal static class AutoEmitterCases
             InitialCells = initial,
             BackpackExpansions = [],
             Orders = Orders(),
-            Days = Days()
+            Days = Days(),
+            Shop = Shop()
         });
     }
 }

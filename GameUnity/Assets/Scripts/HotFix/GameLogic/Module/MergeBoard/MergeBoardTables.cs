@@ -21,7 +21,8 @@ namespace GameLogic
             BackpackExpansions = Table("tbmergebackpackexpandconfig",
                 () => TbMergeBackpackExpandConfig.DataList.ConvertAll(MergeRuleRows.BackpackExpansion)),
             Orders = Table("tbmergeorderconfig", () => TbMergeOrderConfig.DataList.ConvertAll(MergeRuleRows.Order)),
-            Days = Table("tbmergedayrewardconfig", () => TbMergeDayRewardConfig.DataList.ConvertAll(MergeRuleRows.Day))
+            Days = Table("tbmergedayrewardconfig", () => TbMergeDayRewardConfig.DataList.ConvertAll(MergeRuleRows.Day)),
+            Shop = Table("tbmergeshopconfig", () => MergeRuleRows.Shop(TbMergeShopConfig.Instance.Data))
         }));
 
         public static MergeRules Rules => s_rules.Value;

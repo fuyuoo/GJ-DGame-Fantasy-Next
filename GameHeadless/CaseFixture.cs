@@ -28,6 +28,16 @@ internal static class CaseFixture
             backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds);
 
     /// <summary>
+    /// 受控的商城配置表，默认值与正式表相同：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
+    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。用例只写与默认值不同的项。
+    /// </summary>
+    public static MergeShopSettings Shop(int staminaProductId = 1, int staminaPerPurchase = 100, int staminaFreePurchases = 1,
+        int[]? staminaPrices = null, int staminaCapAfterPurchase = 999, int dayResetOffsetSeconds = 72000) =>
+        new(staminaProductId: staminaProductId, staminaPerPurchase: staminaPerPurchase,
+            staminaFreePurchases: staminaFreePurchases, staminaPrices: staminaPrices ?? [10, 10, 10, 20, 20, 30, 30],
+            staminaCapAfterPurchase: staminaCapAfterPurchase, dayResetOffsetSeconds: dayResetOffsetSeconds);
+
+    /// <summary>
     /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；
     /// <paramref name="halfMaskActivates"/> 为 true 时半遮罩上的发射器可以激活（点击、领取资源、自动补位）。
     /// 列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。

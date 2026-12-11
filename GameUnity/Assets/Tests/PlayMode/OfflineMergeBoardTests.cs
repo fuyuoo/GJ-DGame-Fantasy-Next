@@ -1731,7 +1731,8 @@ public sealed partial class OfflineMergeBoardTests
         BackpackExpansions = production.BackpackExpandPrices
             .Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
         Orders = production.Orders.Values.ToArray(),
-        Days = production.Days
+        Days = production.Days,
+        Shop = production.Shop
     };
 
     internal static IEnumerator LoadLogin()
