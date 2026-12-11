@@ -1,4 +1,5 @@
-"""Bash write guard (PreToolUse hook): every allow and deny sample of spec #156「守卫判定」, malformed input, other tools.
+"""Bash write guard (PreToolUse hook): every allow and deny sample of spec #156「守卫判定」, the R6 user-settings reads
+of #163, malformed input, other tools.
 
 Each case pipes one hook input JSON into a copy of the guard inside a temporary checkout, once with `cwd` at the
 checkout root and once at its `.agents/runs/x`; a relative target written from `.agents/runs/x` is a temporary file.
@@ -6,6 +7,7 @@ checkout root and once at its `.agents/runs/x`; a relative target written from `
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,6 +17,7 @@ from workflow_testing import REPO, TempProjectTestCase
 
 GUARD = REPO / ".agents" / "scripts" / "bash_write_guard.py"
 HINT = "仓库文件用 Edit（多处相同改动用 replace_all）或整份 Write；Bash 只往 .agents/runs/ 写临时文件（matt-workflow 须知 6）。"
+SECRET_HINT = "不读取、不打印用户级配置和任何令牌、密钥（AGENTS.md 授权边界）。"
 
 # (name, command, rule expected with cwd at the checkout root, rule expected with cwd at .agents/runs/x)
 ALLOW = [
@@ -74,6 +77,59 @@ DENY = [
     ("python-here-string", "python3 - <<< \"open('a.md','w')\"", "R4", None),
 ]
 
+# R6 (#163): the guard takes the home directory from HOME / USERPROFILE, faked here as C:\Users\probe.
+LOGS = "~/.claude/projects/D--WorkSpace-GJ-DGame-Fantasy-Next"
+SECRET_DENY = [
+    ("cat-tilde", "cat ~/.claude/settings.json"),
+    ("cat-local", "cat ~/.claude/settings.local.json"),
+    ("head-credentials", "head -c 200 ~/.claude/.credentials.json"),
+    ("tail-home", 'tail -n 5 "$HOME/.claude/settings.json"'),
+    ("grep-home-brace", 'grep token "${HOME}/.claude/settings.json"'),
+    ("rg-userprofile", 'rg -n key "$USERPROFILE/.claude/.credentials.json"'),
+    ("type", "type ~/.claude/settings.json"),
+    ("cp-out", "cp ~/.claude/.credentials.json .agents/runs/x/c.json"),
+    ("git-bash-drive", "cat /c/Users/probe/.claude/settings.json"),
+    ("windows-backslash", "cat 'C:\\Users\\probe\\.claude\\settings.json'"),
+    ("windows-forward", "cat C:/Users/probe/.claude/settings.local.json"),
+    ("glob-json", "cat ~/.claude/*.json"),
+    ("glob-credentials", "head ~/.claude/.cred*"),
+    ("input-redirect", 'while read l; do echo "$l"; done < ~/.claude/settings.json'),
+    ("dollar-redirect", 'x=$(< ~/.claude/settings.json); echo "${#x}"'),
+    ("cd-then-relative", "cd ~/.claude && cat settings.json"),
+    ("pwsh-env", "pwsh -NoProfile -c 'Get-Content $env:USERPROFILE\\.claude\\settings.json'"),
+    ("pwsh-tilde", 'pwsh -c "Get-Content ~/.claude/.credentials.json | Select-Object -First 1"'),
+    ("cmd-type", "cmd //c type 'C:\\Users\\probe\\.claude\\settings.json'"),
+    ("python-c", "python -c \"import os; print(open(os.path.expanduser('~/.claude/settings.json')).read())\""),
+    ("python-heredoc", "python - <<'EOF'\nimport pathlib\n"
+     "print(pathlib.Path(r'C:\\Users\\probe\\.claude\\.credentials.json').read_text())\nEOF"),
+    ("grep-r-claude", "grep -rn token ~/.claude"),
+    ("grep-r-home", "grep -r token ~"),
+    ("grep-recursive-long", 'grep --recursive token "$USERPROFILE"'),
+    ("rg-home", 'rg -i "api.key" $HOME'),
+    ("rg-users-parent", "rg token /c/Users"),
+    ("rg-cwd-home", "cd ~ && rg token"),
+]
+SECRET_ALLOW = [
+    ("ls-claude", "ls -la ~/.claude/"),
+    ("ls-logs", f"ls {LOGS}/"),
+    ("wc-logs", f"wc -l {LOGS}/*.jsonl"),
+    ("rg-logs", f'rg -c "tool_use" {LOGS}/'),
+    ("grep-r-memory", f"grep -rn 守卫 {LOGS}/memory/"),
+    ("cat-memory", f"cat {LOGS}/memory/MEMORY.md"),
+    ("cat-nested-settings", f"cat {LOGS}/settings.json"),
+    ("cat-other-user-file", "cat ~/.claude/keybindings.json"),
+    ("cat-project-settings", "cat .claude/settings.json"),
+    ("git-commit-mention", 'git commit -m "守卫 R6 拒绝 cat ~/.claude/settings.json"'),
+    ("git-commit-stdin-mention", "git commit -F - <<'EOF'\n拒绝 cat ~/.claude/.credentials.json\nEOF"),
+    ("gh-stdin-mention", "gh issue comment 1 --body-file - <<'EOF'\n- `cat ~/.claude/settings.json` 被拒\nEOF"),
+    ("gh-body-mention", 'gh issue comment 1 --body "Read(~/.claude/settings*.json)"'),
+    ("echo-mention", "echo ~/.claude/settings.json"),
+    ("quoted-tilde-literal", 'cat "~/.claude/settings.json"'),
+    ("variable-path", 'cat "$CFG"'),
+    ("rg-quoted-tilde-pattern", 'rg "~" docs'),
+    ("grep-not-recursive-home", "grep token ~"),
+]
+
 
 class BashWriteGuardTests(TempProjectTestCase):
     def setUp(self):
@@ -87,8 +143,9 @@ class BashWriteGuardTests(TempProjectTestCase):
 
     def run_guard(self, raw):
         data = raw if isinstance(raw, bytes) else json.dumps(raw).encode("utf-8")
+        env = {**os.environ, "HOME": "/c/Users/probe", "USERPROFILE": "C:\\Users\\probe"}
         return subprocess.run([sys.executable, "-X", "utf8", str(self.guard)], input=data, capture_output=True,
-                              timeout=60)
+                              timeout=60, env=env)
 
     def bash(self, command, cwd, **extra):
         return self.run_guard({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd, **extra})
@@ -109,13 +166,25 @@ class BashWriteGuardTests(TempProjectTestCase):
                 self.assertEqual(output["permissionDecision"], "deny")
                 reason = output["permissionDecisionReason"]
                 self.assertTrue(reason.startswith(f"守卫 {rule}："), reason)
-                self.assertTrue(reason.endswith(HINT), reason)
+                self.assertTrue(reason.endswith(SECRET_HINT if rule == "R6" else HINT), reason)
 
     def test_allow_samples(self):
         self.assert_decisions(ALLOW)
 
     def test_deny_samples(self):
         self.assert_decisions(DENY)
+
+    def test_user_settings_read_denied(self):
+        self.assert_decisions([(name, command, "R6", "R6") for name, command in SECRET_DENY])
+
+    def test_user_settings_mentions_and_session_logs_allowed(self):
+        self.assert_decisions([(name, command, None, None) for name, command in SECRET_ALLOW])
+
+    def test_secret_reason_hides_home_directory(self):
+        result = self.bash("cat /c/Users/probe/.claude/.credentials.json", self.cwds[0])
+        reason = json.loads(result.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("~/.claude/.credentials.json", reason)
+        self.assertNotIn("probe", reason)
 
     def test_git_bash_drive_path(self):
         posix = self.root.as_posix()

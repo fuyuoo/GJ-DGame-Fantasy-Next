@@ -3,7 +3,9 @@
   "permissions": {
     "deny": [
       "mcp__luban__generate",
-      "mcp__luban__search_docs"
+      "mcp__luban__search_docs",
+      "Read(~/.claude/settings*.json)",
+      "Read(~/.claude/.credentials*)"
     ]
   },
   "hooks": {

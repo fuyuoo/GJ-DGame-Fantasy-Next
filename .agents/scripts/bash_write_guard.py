@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse guard: deny Bash commands that write repository files outside `.agents/runs/`.
+"""Claude Code PreToolUse guard: deny Bash commands that write repository files outside `.agents/runs/` or read
+the user-level Claude Code settings and credentials files.
 
 Registered in the project `.claude/settings.json` (`hooks.PreToolUse`, matcher `Bash`). Reads one hook input JSON
 on stdin (`tool_name`, `tool_input.command`, `cwd`) and prints at most one decision JSON on stdout.
 
 Rules (spec #156「守卫判定」): R1 redirections, R2 tee, R3 sed/perl in-place edits, R4 inline Python writing files,
 R5 Python that would open the interactive interpreter. Protected: everything under this checkout except
-`.agents/runs/`. Anything that cannot be resolved statically is allowed. Any internal error prints one line to
-stderr and exits 1, which Claude Code treats as a non-blocking error, so the command still runs.
-Rollback: delete the `hooks` key from `.claude/settings.json`.
+`.agents/runs/`. R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
+an input redirection, a path inside interpreter code, or a recursive search of `~/.claude` or a parent directory;
+the home directory comes from the environment. Anything that cannot be resolved statically is allowed. Any
+internal error prints one line to stderr and exits 1, which Claude Code treats as a non-blocking error, so the
+command still runs. Rollback: delete the `hooks` key from `.claude/settings.json`.
 """
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
 import json
 import os
 import re
@@ -22,6 +26,7 @@ from pathlib import Path
 REPO = os.path.normpath(str(Path(__file__).resolve().parents[2]))
 RUNS = os.path.join(REPO, ".agents", "runs")
 HINT = "仓库文件用 Edit（多处相同改动用 replace_all）或整份 Write；Bash 只往 .agents/runs/ 写临时文件（matt-workflow 须知 6）。"
+SECRET_HINT = "不读取、不打印用户级配置和任何令牌、密钥（AGENTS.md 授权边界）。"
 WINDOWS = os.name == "nt"
 
 META = " \t\n;&|()<>"
@@ -34,12 +39,30 @@ LEADING = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time
 WRITE_OPS = {">", ">>", ">|", "&>", "&>>", ">&"}
 PY_INFO = {"--version", "--help", "--help-all", "--help-env", "--help-xoptions"}
 
+# R6: user-level settings and credentials files directly under `~/.claude/`; session logs and memory stay readable.
+SECRET_NAMES = ("settings*.json", ".credentials*")
+SECRET_SAMPLES = ("settings.json", "settings.local.json", ".credentials.json")
+GLOB = re.compile(r"[*?\[]")
+HOME_REF = re.compile(r"^(?:~|\$\{?(?:env:)?(HOME|USERPROFILE)\}?|%(HOME|USERPROFILE)%)(?=[\\/]|$)", re.I)
+CODE_PATH = re.compile(r"""[^\s'"`(),;|&<>=]*[\\/]\.claude[\\/]+[^\s'"`(),;|&<>=\\/]+""", re.I)
+READERS = {"cat", "tac", "type", "head", "tail", "less", "more", "nl", "od", "xxd", "hexdump", "strings", "base64",
+           "bat", "sed", "awk", "gawk", "jq", "cut", "sort", "uniq", "diff", "cp", "grep", "egrep", "fgrep", "rgrep",
+           "rg", "findstr", "get-content", "gc", "select-string"}
+SHELLS = {"pwsh", "powershell", "cmd", "bash", "sh", "node"}
+SEARCH_SHORT_VALUE = {"rg": "efgtTmABCMjEr", "grep": "efmABCdD"}
+SEARCH_LONG_VALUE = {"--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context",
+                     "--include", "--exclude", "--exclude-dir", "--exclude-from", "--directories", "--devices",
+                     "--label", "--binary-files", "--glob", "--iglob", "--type", "--type-not", "--type-add",
+                     "--max-columns", "--threads", "--encoding", "--replace", "--max-depth", "--sort", "--sortr",
+                     "--pre", "--pre-glob", "--ignore-file", "--max-filesize", "--path-separator"}
+
 
 class Word:
     def __init__(self):
         self.text = ""
         self.quoted = False
         self.dynamic = False
+        self.tilde = False
         self.subs = []
 
 
@@ -181,7 +204,7 @@ class Parser:
                 self.read_backtick(word, buf)
             else:
                 if c == "~" and not buf:
-                    word.dynamic = True
+                    word.dynamic = word.tilde = True
                 buf.append(c)
                 self.i += 1
         word.text = "".join(buf)
@@ -301,8 +324,129 @@ def protected(path):
     return os.path.relpath(path, REPO).replace("\\", "/")
 
 
+def native(path):
+    """Git Bash drive form `/c/x` as `c:/x` on Windows; other paths unchanged."""
+    drive = DRIVE.match(path) if WINDOWS else None
+    return f"{drive.group(1)}:/{drive.group(2) or ''}" if drive else path
+
+
+def home(var):
+    return native(os.environ.get(var) or os.path.expanduser("~"))
+
+
+CLAUDE_DIRS = sorted({os.path.normcase(os.path.normpath(os.path.join(home(var), ".claude")))
+                      for var in ("HOME", "USERPROFILE") if os.path.isabs(home(var))})
+
+
+def home_path(text, tilde, cwd):
+    """Like `resolve`, but a leading `~` (unquoted), `$HOME`, `${HOME}`, `$USERPROFILE`, `$env:USERPROFILE` or
+    `%USERPROFILE%` becomes the home directory from the environment."""
+    ref = HOME_REF.match(text)
+    if ref and (tilde or not text.startswith("~")):
+        text = home((ref.group(1) or ref.group(2) or "HOME").upper()) + text[ref.end():]
+    return resolve(text, cwd)
+
+
+def same_dir(pattern, directory):
+    a, b = pattern.split(os.sep), directory.split(os.sep)
+    return len(a) == len(b) and all(fnmatchcase(y, x) for x, y in zip(a, b))
+
+
+def secret(path):
+    """`~/.claude/<name>` when `path` (globs allowed) can name a user-level settings or credentials file."""
+    if path is None:
+        return None
+    folder, name = os.path.split(os.path.normcase(path))
+    if not any(same_dir(folder, d) for d in CLAUDE_DIRS):
+        return None
+    if GLOB.search(name):
+        hit = any(fnmatchcase(sample, name) for sample in SECRET_SAMPLES)
+    else:
+        hit = any(fnmatchcase(name, pattern) for pattern in SECRET_NAMES)
+    return f"~/.claude/{os.path.split(path)[1]}" if hit else None
+
+
+def contains_claude(path):
+    """True when a recursive search rooted at `path` reaches `~/.claude` itself."""
+    if path is None or GLOB.search(path):
+        return False
+    root = os.path.normcase(path).rstrip(os.sep) + os.sep
+    return any(d + os.sep == root or d.startswith(root) for d in CLAUDE_DIRS)
+
+
+def word_secret(word, cwd):
+    return secret(home_path(word.text, word.tilde, cwd))
+
+
+def code_secret(code, cwd):
+    """First settings or credentials path named inside interpreter code (`python -c`, heredoc, `pwsh -c`)."""
+    for match in CODE_PATH.finditer(code):
+        hit = secret(home_path(match.group(), True, cwd))
+        if hit:
+            return hit
+    return None
+
+
+def search_roots(name, args):
+    """Directory operands of a recursive `grep -r` / `rg`; `[]` means the current directory, None not recursive."""
+    tool = "rg" if name == "rg" else "grep"
+    recursive, pattern_given, operands, k = name in ("rg", "rgrep"), False, [], 0
+    while k < len(args):
+        text = args[k].text
+        following = args[k + 1].text if k + 1 < len(args) else ""
+        if text == "--":
+            operands.extend(args[k + 1:])
+            break
+        if text.startswith("--"):
+            key = text.split("=", 1)[0]
+            pattern_given |= key in ("--regexp", "--file")
+            recursive |= key in ("--recursive", "--dereference-recursive") or text == "--directories=recurse"
+            if "=" not in text and key in SEARCH_LONG_VALUE:
+                recursive |= key == "--directories" and following == "recurse"
+                k += 1
+        elif text.startswith("-") and len(text) > 1:
+            for j, ch in enumerate(text[1:], 1):
+                recursive |= tool == "grep" and ch in "rR"
+                if ch in SEARCH_SHORT_VALUE[tool]:
+                    pattern_given |= ch in "ef"
+                    if j == len(text) - 1:
+                        recursive |= tool == "grep" and ch == "d" and following == "recurse"
+                        k += 1
+                    break
+        else:
+            operands.append(args[k])
+        k += 1
+    if not recursive:
+        return None
+    return operands if pattern_given else operands[1:]
+
+
+def check_secret(cmd, name, args, cwd):
+    for redir in cmd.redirs:
+        hit = word_secret(redir.target, cwd) if redir.op in ("<", "<>") else None
+        if hit:
+            return deny("R6", f"输入重定向读取用户级配置 {hit}")
+    if name in READERS:
+        hit = next((h for h in (word_secret(w, cwd) for w in args) if h), None)
+        if hit:
+            return deny("R6", f"{name} 读取用户级配置 {hit}")
+        roots = search_roots(name, args) if name in ("grep", "egrep", "fgrep", "rgrep", "rg") else None
+        if roots is not None:
+            paths = [(home_path(w.text, w.tilde, cwd), w.text) for w in roots] or [(cwd, "当前目录")]
+            shown = next((text for path, text in paths if contains_claude(path)), None)
+            if shown:
+                return deny("R6", f"{name} 递归搜索 {shown}，范围含 ~/.claude")
+    elif name and (PYTHON.match(name) or name in SHELLS):
+        codes = [w.text for w in args] + [r.body if r.op in ("<<", "<<-") else r.target.text
+                                          for r in cmd.redirs if r.op in ("<<", "<<-", "<<<")]
+        hit = next((h for h in (code_secret(c, cwd) for c in codes) if h), None)
+        if hit:
+            return deny("R6", f"{name} 代码读取用户级配置 {hit}")
+    return None
+
+
 def deny(rule, detail):
-    return f"守卫 {rule}：{detail}。{HINT}"
+    return f"守卫 {rule}：{detail}。{SECRET_HINT if rule == 'R6' else HINT}"
 
 
 def arguments(cmd):
@@ -484,12 +628,15 @@ def check_command(cmd, cwd):
             reason = analyze(sub, cwd)
             if reason:
                 return reason
+    name, args = arguments(cmd)
+    reason = check_secret(cmd, name, args, cwd)
+    if reason:
+        return reason
     for redir in cmd.redirs:
         if redir.op in WRITE_OPS and not (redir.op == ">&" and re.fullmatch(r"\d+-?|-", redir.target.text)):
             hit = target(redir.target, cwd)
             if hit:
                 return deny("R1", f"重定向写入 {hit}")
-    name, args = arguments(cmd)
     if name == "tee":
         hit = next((h for h in check_tee(args, cwd) if h), None)
         if hit:
@@ -510,9 +657,9 @@ def next_cwd(cmd, cwd):
     if name not in ("cd", "pushd"):
         return cwd
     args = [w for w in args if not (w.text.startswith("-") and w.text != "-" and not w.quoted)]
-    if not args or args[0].text == "-" or args[0].dynamic:
+    if not args or args[0].text == "-":
         return None
-    return resolve(args[0].text, cwd)
+    return home_path(args[0].text, args[0].tilde, cwd)
 
 
 def analyze(items, cwd):

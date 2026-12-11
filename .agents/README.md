@@ -152,6 +152,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 - Luban 只开放查询工具：Codex 用 `enabled_tools`，Claude 用 `permissions.deny` 禁用 `generate`、`search_docs`。生产导表走 Workflow 审批。
 - `.claude/settings.json` 的 `"subagentPromptCacheTtl": "1h"` 只让本仓库 Claude Code 会话的子代理、workflow、后台与压缩请求改用 1 小时提示缓存（主对话不变，Codex 不读），回退删掉这一键，临时排查可设环境变量 `FORCE_PROMPT_CACHING_5M=1`。
 - `.claude/settings.json` 的 `hooks.PreToolUse` 是 Bash 写入守卫（`.agents/scripts/bash_write_guard.py`），对本仓库 Claude Code 的主对话与子代理生效，Codex 不读、不受影响。规则：Bash 经重定向、`tee`、`sed -i` / `perl -i`、内联 Python 写文件调用往仓库里 `.agents/runs/` 之外写，或起没有输入的交互 Python 时拒绝，原因里给出命中规则（R1–R5）与目标路径；只判能静态确定的目标，判不准和守卫自身出错都放行。规则细节与样例见 [#156](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/156)「守卫判定」，单测 `.agents/tests/test_bash_write_guard.py`。回退删掉 `hooks` 键。
+- 用户级设置与凭据不可读（[#163](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/163)）：`permissions.deny` 的 `Read(~/.claude/settings*.json)`、`Read(~/.claude/.credentials*)` 拦 Read / Grep / Glob（同路径的 Edit / Write 也被拦，改用户级设置由用户自己动手）；守卫 R6 拦 Bash 用 `cat`、`grep`、`rg`、`cp`、输入重定向、`python` / `pwsh` 代码串等读这些文件，或递归搜索 `~/.claude` 及其上级目录。本仓库会话日志与 `memory/` 照常可读；提交说明、`gh` 正文里提到这些路径不拦。
 - `rider` 在 Codex 中经 `python -m mcp_proxy` 转接 SSE，需要本机安装 `mcp-proxy`；Claude 直接连 SSE。
 - 技能是否自动调用：SKILL.md 的 `disable-model-invocation` 与 `agents/openai.yaml` 的 `allow_implicit_invocation` 保持相反取值。
 - Codex 首次打开本仓库时需信任项目，否则不加载 `.codex/config.toml`。
