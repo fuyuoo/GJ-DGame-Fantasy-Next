@@ -23,7 +23,7 @@ namespace DGame.Tests
             var collectors = package.Groups.SelectMany(group => group.Collectors).ToList();
             Assert.That(collectors, Is.Not.Empty, package.PackageName + " 没有收集器");
             Assert.That(collectors.Where(c => c.AddressRuleName != nameof(AddressByFileName)).Select(c => c.CollectPath), Is.Empty,
-                "收集器不再是 AddressByFileName，文件名唯一检查需要跟着调整");
+                "收集器不再是 AddressByFileName，按文件名寻址的检查（地址唯一、DLL 字节地址）需要跟着调整");
             return FilesUnder(collectors.Select(c => c.CollectPath).ToArray())
                 .Where(path => !DefaultIgnoreRule.IgnoreFileExtensions.Contains(Path.GetExtension(path))).ToList();
         }

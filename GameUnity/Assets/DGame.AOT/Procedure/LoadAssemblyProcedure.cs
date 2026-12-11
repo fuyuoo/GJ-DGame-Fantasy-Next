@@ -24,11 +24,9 @@ namespace Procedure
     public sealed class LoadAssemblyProcedure : ProcedureBase
     {
         public override bool UseNativeDialog => true;
-        private bool m_enableAddressable = true;
+        private bool m_enableAddressable;
         private int m_loadAssetCnt;
         private int m_loadMetadataAssetCnt;
-        private int m_failureAssetCnt;
-        private int m_failureMetadataAssetCnt;
         private bool m_loadAssemblyComplete;
         private bool m_loadMetadataAssemblyComplete;
         private bool m_loadAssemblyWait;
@@ -46,8 +44,6 @@ namespace Procedure
 
         public override void OnEnter()
         {
-            // DLogger.Info("======== 10-加载DLL流程 ========");
-            
             SetUpStaticSecretKey();
 
 #if ENABLE_HYBRIDCLR
@@ -107,16 +103,16 @@ namespace Procedure
         {
             m_loadAssetCnt--;
 
-            if (textAsset == null)
-            {
-                DLogger.Warning("加载热更DLL失败");
-                return;
-            }
-            var assetName = textAsset.name;
-            DLogger.Log($"加载热更DLL资源成功: [{assetName}]");
-
             try
             {
+                if (textAsset == null)
+                {
+                    DLogger.Warning("加载热更DLL失败");
+                    return;
+                }
+                var assetName = textAsset.name;
+                DLogger.Log($"加载热更DLL资源成功: [{assetName}]");
+
                 var assembly = Assembly.Load(textAsset.bytes);
 
                 if (string.Equals(m_updateSettings.LogicMainDllName, assetName, StringComparison.Ordinal))
@@ -128,7 +124,6 @@ namespace Procedure
             }
             catch (Exception e)
             {
-                m_failureAssetCnt++;
                 DLogger.Fatal(e);
                 throw;
             }
@@ -202,16 +197,16 @@ namespace Procedure
         {
             m_loadMetadataAssetCnt--;
 
-            if (textAsset == null)
-            {
-                DLogger.Log("LoadMetadataAssetSuccess: 加载元数据资源失败");
-                return;
-            }
-            string assetName = textAsset.name;
-            DLogger.Log($"LoadMetadataAssetSuccess: 加载元数据资源成功: [{assetName}]");
-
             try
             {
+                if (textAsset == null)
+                {
+                    DLogger.Warning("LoadMetadataAssetSuccess: 加载元数据资源失败");
+                    return;
+                }
+                string assetName = textAsset.name;
+                DLogger.Log($"LoadMetadataAssetSuccess: 加载元数据资源成功: [{assetName}]");
+
                 byte[] bytes = textAsset.bytes;
 
 #if ENABLE_HYBRIDCLR
@@ -224,7 +219,6 @@ namespace Procedure
             }
             catch (Exception e)
             {
-                m_failureMetadataAssetCnt++;
                 DLogger.Fatal(e.Message);
                 throw;
             }
@@ -256,7 +250,7 @@ namespace Procedure
 
             if (m_mainLogicAssembly == null)
             {
-                DLogger.Fatal($"主业务逻辑DLL丢失 请检查设置里的宏定义 \'ENABLE_HYBRIDCLR\' 和是否存在文件=>{m_updateSettings.LogicMainDllName}.bytes");
+                DLogger.Fatal($"主业务逻辑DLL丢失 请检查 UpdateSettings 的 LogicMainDllName 与 HotUpdateAssemblies；Player 另查宏 'ENABLE_HYBRIDCLR' 和是否存在文件=>{m_updateSettings.LogicMainDllName}.bytes");
                 return;
             }
 
@@ -272,7 +266,6 @@ namespace Procedure
                 DLogger.Fatal("游戏主入口方法 'GameStart.Entrance' 丢失");
                 return;
             }
-            // await UniTask.Yield();
             object[] objects = new object[] { new object[] { m_hotfixAssemblyList } };
             entryMethod.Invoke(entryType, objects);
         }

@@ -11,6 +11,7 @@ namespace DGame.Tests
     public static class HotUpdateAssemblyRules
     {
         public const string SHARED_GAMEPLAY = "DGame.SharedGameplay";
+        private const string ENABLE_OBFUZ = "ENABLE_OBFUZ";
         private static readonly string[] s_sharedGameplayConsumers = { "GameProto", "GameLogic" };
 
         /// <param name="hotUpdate">HybridCLRSettings 的有序热更清单（不带 .dll），加载顺序以它为准。</param>
@@ -32,7 +33,10 @@ namespace DGame.Tests
             int sharedIndex = IndexOf(hotUpdate, SHARED_GAMEPLAY);
             foreach (string consumer in s_sharedGameplayConsumers)
             {
-                if (sharedIndex < 0 || sharedIndex > IndexOf(hotUpdate, consumer))
+                int consumerIndex = IndexOf(hotUpdate, consumer);
+                if (consumerIndex < 0)
+                    violations.Add("热更清单缺少 " + consumer);
+                else if (sharedIndex < 0 || sharedIndex > consumerIndex)
                     violations.Add(SHARED_GAMEPLAY + " 应排在 " + consumer + " 之前");
             }
 
@@ -115,25 +119,46 @@ namespace DGame.Tests
                 if (index < 0)
                     continue;
 
-                foreach (string referenced in assembly.References.Where(hotUpdateNames.Contains).OrderBy(name => name, StringComparer.Ordinal))
+                if (expectedName == SHARED_GAMEPLAY)
                 {
-                    if (expectedName == SHARED_GAMEPLAY)
-                        violations.Add(SHARED_GAMEPLAY + " 的 bytes 不应引用热更程序集 " + referenced);
-                    else if (IndexOf(hotUpdateNames, referenced) > index)
-                        violations.Add("热更 bytes " + expectedName + " 引用的 " + referenced + " 应排在它之前");
+                    violations.AddRange(assembly.References.Where(name => !IsBaseLibrary(name)).OrderBy(name => name, StringComparer.Ordinal)
+                        .Select(name => SHARED_GAMEPLAY + " 的 bytes 只能引用基础库，不应引用 " + name));
+                    if (!assembly.Types.Contains(MERGE_GAME_TYPE))
+                        violations.Add(SHARED_GAMEPLAY + " 的 bytes 缺少类型 " + MERGE_GAME_TYPE);
+                    continue;
                 }
 
-                if (expectedName != SHARED_GAMEPLAY)
-                    continue;
-
-                violations.AddRange(assembly.References.Where(name => name.StartsWith("UnityEngine", StringComparison.Ordinal))
-                    .OrderBy(name => name, StringComparer.Ordinal).Select(name => SHARED_GAMEPLAY + " 的 bytes 不应引用 " + name));
-                if (!assembly.Types.Contains(MERGE_GAME_TYPE))
-                    violations.Add(SHARED_GAMEPLAY + " 的 bytes 缺少类型 " + MERGE_GAME_TYPE);
+                foreach (string referenced in assembly.References.Where(hotUpdateNames.Contains).OrderBy(name => name, StringComparer.Ordinal))
+                {
+                    if (IndexOf(hotUpdateNames, referenced) > index)
+                        violations.Add("热更 bytes " + expectedName + " 引用的 " + referenced + " 应排在它之前");
+                }
             }
 
             return violations;
         }
+
+        /// <summary>
+        /// Obfuz 构建管线与 ENABLE_OBFUZ 一起开关：只开管线会混淆出包而运行时不装密钥，只开宏会装密钥却没有混淆。
+        /// </summary>
+        /// <param name="buildPipelineEnabled">ObfuzSettings 的 buildPipelineSettings.enable。</param>
+        /// <param name="defineSymbols">Standalone 的脚本宏，分号分隔。</param>
+        public static List<string> ObfuzSwitchViolations(bool buildPipelineEnabled, string defineSymbols)
+        {
+            bool defined = defineSymbols.Split(';').Any(symbol => symbol.Trim() == ENABLE_OBFUZ);
+            if (buildPipelineEnabled == defined)
+                return new List<string>();
+            return new List<string>
+            {
+                "Obfuz 构建管线" + (buildPipelineEnabled ? "开启" : "关闭") + "，Standalone 宏" + (defined ? "含" : "不含") + " " + ENABLE_OBFUZ + "，两者须一起开关"
+            };
+        }
+
+        /// <summary>
+        /// 共享核心只引用基础库（netstandard、mscorlib、System、System.*）；当前 bytes 实际引用 mscorlib、System、System.Core。
+        /// </summary>
+        private static bool IsBaseLibrary(string name) =>
+            name == "netstandard" || name == "mscorlib" || name == "System" || name.StartsWith("System.", StringComparison.Ordinal);
 
         private static string AssemblyNameOf(string entry) =>
             entry.EndsWith(".dll", StringComparison.Ordinal) ? entry.Substring(0, entry.Length - ".dll".Length) : entry;

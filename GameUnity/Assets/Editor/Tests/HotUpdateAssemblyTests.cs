@@ -6,6 +6,8 @@ using dnlib.DotNet;
 using HybridCLR;
 using NUnit.Framework;
 using Obfuz.Settings;
+using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Compilation;
 using YooAsset.Editor;
 
@@ -99,6 +101,41 @@ namespace DGame.Tests
             references["GameLogic"] = new[] { "Net", "GameProto" };
             Assert.That(Check(hotUpdate: new[] { "Net", "GameProto", "GameLogic" }, obfuscated: new[] { "GameLogic" }, references: references),
                 Is.EqualTo(new[] { "DGame.SharedGameplay 应排在 GameProto 之前", "DGame.SharedGameplay 应排在 GameLogic 之前" }));
+        }
+
+        [Test]
+        public void SharedGameplayConsumerMissingFromManifestIsReported()
+        {
+            var references = References();
+            references.Remove("GameProto");
+            references["GameLogic"] = new[] { "Net", HotUpdateAssemblyRules.SHARED_GAMEPLAY };
+            Assert.That(Check(hotUpdate: new[] { "Net", HotUpdateAssemblyRules.SHARED_GAMEPLAY, "GameLogic" }, references: references),
+                Is.EqualTo(new[] { "热更清单缺少 GameProto" }));
+        }
+
+        [Test]
+        public void ProjectObfuzPipelineSwitchesWithDefine()
+        {
+            var violations = HotUpdateAssemblyRules.ObfuzSwitchViolations(ObfuzSettings.Instance.buildPipelineSettings.enable,
+                PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Standalone));
+            Assert.That(violations, Is.Empty, "改 Obfuz.asset 的 buildPipelineSettings.enable 或用 DGame Tools/HybridCLR/启用Obfuz、禁用Obfuz 让两者一致：\n"
+                                              + string.Join("\n", violations));
+        }
+
+        [Test]
+        public void ObfuzPipelineAndDefineOutOfStepIsReported()
+        {
+            Assert.That(HotUpdateAssemblyRules.ObfuzSwitchViolations(false, "ENABLE_DGAME_LOG;ENABLE_HYBRIDCLR"), Is.Empty);
+            Assert.That(HotUpdateAssemblyRules.ObfuzSwitchViolations(true, "ENABLE_HYBRIDCLR; ENABLE_OBFUZ"), Is.Empty);
+
+            Assert.That(HotUpdateAssemblyRules.ObfuzSwitchViolations(true, "ENABLE_HYBRIDCLR;ENABLE_OBFUZ_OLD"), Is.EqualTo(new[]
+            {
+                "Obfuz 构建管线开启，Standalone 宏不含 ENABLE_OBFUZ，两者须一起开关"
+            }));
+            Assert.That(HotUpdateAssemblyRules.ObfuzSwitchViolations(false, "ENABLE_OBFUZ;ENABLE_HYBRIDCLR"), Is.EqualTo(new[]
+            {
+                "Obfuz 构建管线关闭，Standalone 宏含 ENABLE_OBFUZ，两者须一起开关"
+            }));
         }
 
         private const string BYTES_FOLDER = "Assets/BundleAssets/DLL";
@@ -226,8 +263,26 @@ namespace DGame.Tests
                 new[] { "netstandard", "UnityEngine.CoreModule", "Net" }, new[] { HotUpdateAssemblyRules.MERGE_GAME_TYPE });
             Assert.That(BytesCheck(assemblies: assemblies), Is.EqualTo(new[]
             {
-                "DGame.SharedGameplay 的 bytes 不应引用热更程序集 Net",
-                "DGame.SharedGameplay 的 bytes 不应引用 UnityEngine.CoreModule"
+                "DGame.SharedGameplay 的 bytes 只能引用基础库，不应引用 Net",
+                "DGame.SharedGameplay 的 bytes 只能引用基础库，不应引用 UnityEngine.CoreModule"
+            }));
+        }
+
+        [Test]
+        public void SharedGameplayBytesReferencingNonBaseLibraryIsReported()
+        {
+            var assemblies = Assemblies();
+            assemblies[HotUpdateAssemblyRules.SHARED_GAMEPLAY] = new HotUpdateAssemblyRules.AssemblyBytes(HotUpdateAssemblyRules.SHARED_GAMEPLAY,
+                new[] { "mscorlib", "System", "System.Core", "System.Runtime", "netstandard" }, new[] { HotUpdateAssemblyRules.MERGE_GAME_TYPE });
+            Assert.That(BytesCheck(assemblies: assemblies), Is.Empty);
+
+            assemblies[HotUpdateAssemblyRules.SHARED_GAMEPLAY] = new HotUpdateAssemblyRules.AssemblyBytes(HotUpdateAssemblyRules.SHARED_GAMEPLAY,
+                new[] { "mscorlib", "DGame.Runtime", "SystemExtensions", "Newtonsoft.Json" }, new[] { HotUpdateAssemblyRules.MERGE_GAME_TYPE });
+            Assert.That(BytesCheck(assemblies: assemblies), Is.EqualTo(new[]
+            {
+                "DGame.SharedGameplay 的 bytes 只能引用基础库，不应引用 DGame.Runtime",
+                "DGame.SharedGameplay 的 bytes 只能引用基础库，不应引用 Newtonsoft.Json",
+                "DGame.SharedGameplay 的 bytes 只能引用基础库，不应引用 SystemExtensions"
             }));
         }
 
