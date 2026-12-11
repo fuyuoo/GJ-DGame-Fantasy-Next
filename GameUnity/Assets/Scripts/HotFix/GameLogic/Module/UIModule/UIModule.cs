@@ -143,6 +143,17 @@ namespace GameLogic
                 GetAndCloseTopWindow((int)UILayer.System);
             }
 #endif
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // GM 入口在登录页上，棋盘页打开后被盖住；开发环境按 F9 打开 GM 面板。
+#if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null && Keyboard.current.f9Key.wasPressedThisFrame)
+#else
+            if (Input.GetKeyDown(KeyCode.F9))
+#endif
+            {
+                ShowWindowAsync<GMPanel>();
+            }
+#endif
         }
 
         /// <summary>
