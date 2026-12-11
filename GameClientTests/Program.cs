@@ -17,6 +17,7 @@ var cases = PresentationQueueCases.All()
     .Concat(DayClaimCases.All())
     .Concat(DisposalCases.All())
     .Concat(SubmitEntryCases.All())
+    .Concat(ShopCases.All())
     .Concat(LedgerCases.All())
     .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
     .ToArray();

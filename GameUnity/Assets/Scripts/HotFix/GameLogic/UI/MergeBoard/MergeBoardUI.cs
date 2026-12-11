@@ -23,6 +23,7 @@ namespace GameLogic
         private const int TEXT_SKIP = 51000006;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
+        private const int TEXT_STAMINA_SHORTAGE = 51000019;
 
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
@@ -209,6 +210,9 @@ namespace GameLogic
         void IMergeBoardView.CompleteAnimations() => m_presenter.CompleteAnimations();
 
         void IMergeBoardView.ShowTip(string text) => GameModule.UIModule.ShowTipsUI(text);
+
+        // 占位（#196）：体力不足弹窗在 #197 落地前仍显示原来的“体力不足”文字提示。
+        void IMergeBoardView.OpenStaminaPopup() => GameModule.UIModule.ShowTipsUI(G.R(TEXT_STAMINA_SHORTAGE));
     }
 
     public sealed class GmMergeBoardUI : MergeBoardUI

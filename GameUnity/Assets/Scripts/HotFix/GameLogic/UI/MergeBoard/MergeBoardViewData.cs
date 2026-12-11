@@ -53,6 +53,16 @@ namespace GameLogic
         public bool OrdersEntering;
         /// <summary>每格的订单底板；订单栏变化时单独比较。</summary>
         public MergeOrderBadge[] OrderBadges = Array.Empty<MergeOrderBadge>();
+        /// <summary>体力商品（商城体力格与体力不足弹窗共用）：每次购买得到的体力。</summary>
+        public int StaminaPerPurchase;
+        /// <summary>还有免费次数：显示“免费”，不显示价格、钻石图标和划线原价。</summary>
+        public bool StaminaFree;
+        /// <summary>当前钻石价，免费时为 0。</summary>
+        public int StaminaPrice;
+        /// <summary>划线原价；免费或已到末档时为 -1，不显示。</summary>
+        public int StaminaOriginalPrice = -1;
+        /// <summary>弹窗说明“每 N 分钟可自动恢复 1 点体力”，分钟数取杂项表的体力恢复间隔。</summary>
+        public string StaminaRecovery;
 
         /// <summary>重新填写前清空上一次的值。逐格数组只在格子数变化时重建，否则原地清零。</summary>
         public void Reset(int width, int count)
@@ -70,12 +80,13 @@ namespace GameLogic
                 Array.Clear(Charges, 0, count);
                 Array.Clear(OrderBadges, 0, count);
             }
-            Day = Stamina = Gold = Diamond = DepotCount = DepotTopPiece = 0;
+            Day = Stamina = Gold = Diamond = DepotCount = DepotTopPiece = StaminaPerPurchase = StaminaPrice = 0;
             StaminaCountdown = -1;
             Selected = -1;
-            Title = Description = null;
-            ReleasePrice = SkipPrice = -1;
-            CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = CanClaimDay = OrdersEntering = false;
+            Title = Description = StaminaRecovery = null;
+            ReleasePrice = SkipPrice = StaminaOriginalPrice = -1;
+            CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = CanClaimDay = OrdersEntering =
+                StaminaFree = false;
             Orders.Clear();
         }
     }

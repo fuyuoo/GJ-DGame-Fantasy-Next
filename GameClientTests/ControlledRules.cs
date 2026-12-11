@@ -34,9 +34,9 @@ internal static class ControlledRules
 
     /// <param name="backpackMaxSlots">背包上限；超出初始 1 格的每一格都要在 <see cref="Build"/> 的扩容表里有价格。</param>
     public static MergeSettings Settings(int initialStamina = StaminaMax, int staminaRecoverSeconds = 120,
-        int backpackMaxSlots = 1, int initialDiamond = 100) =>
+        int backpackMaxSlots = 1, int initialDiamond = 100, int autoEmitterStaminaCost = 0) =>
         new(staminaMax: StaminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: EmitterStaminaCost,
-            autoEmitterStaminaCost: 0, initialStamina: initialStamina, initialGold: 100, initialDiamond: initialDiamond,
+            autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: 100, initialDiamond: initialDiamond,
             bubbleExpirePieceId: Replacement, bubbleReleasePrices: [ReleasePrice], skipChargePrices: [SkipPrice],
             skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: 10);
 

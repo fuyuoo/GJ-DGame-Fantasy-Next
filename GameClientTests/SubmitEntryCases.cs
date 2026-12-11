@@ -4,7 +4,8 @@ using static ControlledRules;
 
 /// <summary>
 /// 玩家指令的统一提交入口（spec #109 Q10、Q11）：可操作且涉及的格子都不在播放时清掉快照恢复提示、提交，
-/// 被拒绝时只对 8 种原因给提示；被前置检查挡下的不算操作，提示保留；自动补位不是玩家输入，不清提示、不提示。
+/// 被拒绝时按原因给提示（点击发射器体力不足改为打开体力不足弹窗）；被前置检查挡下的不算操作，提示保留；
+/// 自动补位不是玩家输入，不清提示、不提示。
 /// </summary>
 internal static class SubmitEntryCases
 {
@@ -17,7 +18,7 @@ internal static class SubmitEntryCases
         (nameof(AutoEmitKeepsTheRestoreNoticeAndShowsNoTip), AutoEmitKeepsTheRestoreNoticeAndShowsNoTip)
     ];
 
-    private const string TextCharging = "#51000018", TextNoStamina = "#51000019", TextNoDiamond = "#51000020",
+    internal const string TextCharging = "#51000018", TextNoDiamond = "#51000020",
         TextBoardFull = "#51000021", TextBagFull = "#51000024", TextNoGold = "#51000025", TextUndoOccupied = "#51000026",
         TextCannotStore = "#51000027";
     /// <summary>快照恢复后说明栏的恢复提示：不需要重放、需要重放。</summary>
@@ -32,8 +33,10 @@ internal static class SubmitEntryCases
         board.View.CompleteAll();
     }
 
-    /// <summary>调用入口后恰好提交了一条，被 <paramref name="rejection"/> 拒绝、状态不变，提示为 <paramref name="tip"/>。</summary>
-    private static void ExpectTip(Board board, string what, Action entry, MergeRejection rejection, string tip)
+    /// <summary>
+    /// 调用入口后恰好提交了一条，被 <paramref name="rejection"/> 拒绝、状态不变，提示为 <paramref name="tip"/>（null 为没有提示）。
+    /// </summary>
+    internal static void ExpectTip(Board board, string what, Action entry, MergeRejection rejection, string? tip)
     {
         var before = board.Session.State;
         int submitted = board.Session.Submitted.Count;
@@ -42,16 +45,20 @@ internal static class SubmitEntryCases
         Check.Equal(submitted + 1, board.Session.Submitted.Count, $"{what}：提交了一条");
         Check.Equal(rejection, board.Session.Submitted[^1].Rejection, $"{what}：拒绝原因");
         Check.True(ReferenceEquals(before, board.Session.State), $"{what}：被拒后状态不变");
-        Check.Sequence([tip], board.View.Tips.Skip(tips), $"{what}：提示");
+        Check.Sequence(tip == null ? [] : [tip], board.View.Tips.Skip(tips), $"{what}：提示");
     }
 
-    /// <summary>点击发射器、释放气泡、跳过充能、撤销、入包、出包、扩容、领临时奖励仓各造一个映射内的拒绝，提示为对应文本。</summary>
+    /// <summary>
+    /// 点击发射器、释放气泡、跳过充能、撤销、入包、出包、扩容、领临时奖励仓各造一个映射内的拒绝，提示为对应文本。
+    /// 点击发射器体力不足不提示，打开体力不足弹窗。
+    /// </summary>
     private static void RejectedEntriesShowTheirTips()
     {
         // 点击发射器：体力不足（有空格、不在充能）。
         var board = new Board(Build(2, "20N 0E", Settings(initialStamina: 0)));
         board.Logic.Tap(0);
-        ExpectTip(board, "体力不足时点击发射器", () => board.Logic.Tap(0), MergeRejection.NotEnoughStamina, TextNoStamina);
+        ExpectTip(board, "体力不足时点击发射器", () => board.Logic.Tap(0), MergeRejection.NotEnoughStamina, null);
+        Check.Equal(1, board.View.StaminaPopups, "体力不足时点击发射器：打开体力不足弹窗");
 
         // 点击发射器：满盘。
         board = new Board(Build(2, "20N 5N"));
