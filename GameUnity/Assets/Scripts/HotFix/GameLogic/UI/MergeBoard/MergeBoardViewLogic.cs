@@ -74,6 +74,7 @@ namespace GameLogic
         private const int TEXT_RECOVERY_FAILED = 51000034;
         private const int TEXT_RESTORED = 51000035;
         private const int TEXT_RESTORED_REPLAY = 51000036;
+        private const int TEXT_STAMINA_CAP = 51000045;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -457,8 +458,8 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包。
-        /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝）不提示。
+        /// 给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包、买完体力超过上限。
+        /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝，以及商品不存在）不提示。
         /// </summary>
         private void ShowRejection(MergeRejection rejection)
         {
@@ -472,6 +473,7 @@ namespace GameLogic
                 MergeRejection.NotEnoughGold => TEXT_NO_GOLD,
                 MergeRejection.CellOccupied => TEXT_UNDO_OCCUPIED,
                 MergeRejection.CannotStore => TEXT_CANNOT_STORE,
+                MergeRejection.StaminaCapReached => TEXT_STAMINA_CAP,
                 _ => 0
             };
             if (textId != 0)

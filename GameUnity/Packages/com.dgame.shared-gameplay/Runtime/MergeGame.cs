@@ -44,6 +44,12 @@ namespace DGame.SharedGameplay
         IReadOnlyList<bool> OrderDone { get; }
         /// <summary>当天订单全部完成、可以领取日奖励；最后一个配置日始终为 false。</summary>
         bool DayRewardReady { get; }
+        /// <summary>商城体力商品已用掉的免费次数，永久累计，日重置不恢复。</summary>
+        int StaminaFreeUsed { get; }
+        /// <summary>商城体力商品的阶梯位置：下一次付费购买取阶梯价的第几项。</summary>
+        int StaminaPriceTier { get; }
+        /// <summary>阶梯位置所属的业务日序号（见 <see cref="MergeGame.BusinessDay"/>），进入更晚的业务日时阶梯回第一档。</summary>
+        long StaminaPriceDay { get; }
         /// <summary>气泡格的到期时间（Unix 秒）；不是气泡格为 0。</summary>
         long BubbleEndTime(int cell);
         /// <summary>发射器每一层次数都用完时，最早恢复的那一层的恢复时间（Unix 秒）；还有可用次数或不是发射器为 0。</summary>
@@ -68,11 +74,29 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>商城体力商品的当前报价，由 <see cref="MergeGame.StaminaOffer"/> 给出；买体力指令按同一份报价判定。</summary>
+    public readonly struct MergeStaminaOffer
+    {
+        /// <summary>还有免费次数：这次购买不花钻石，阶梯不动。</summary>
+        public bool Free { get; }
+        /// <summary>这次购买的钻石价，免费时为 0。</summary>
+        public int Price { get; }
+        /// <summary>划线原价：阶梯末档价；免费或当前价不低于末档时为 -1（不显示）。</summary>
+        public int OriginalPrice { get; }
+
+        internal MergeStaminaOffer(bool free, int price, int originalPrice)
+        {
+            Free = free;
+            Price = price;
+            OriginalPrice = originalPrice;
+        }
+    }
+
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r9";
-        public const string CommandVersion = "p7";
+        public const string RuleVersion = "r10";
+        public const string CommandVersion = "p8";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
@@ -108,7 +132,8 @@ namespace DGame.SharedGameplay
                 Diamond = rules.Settings.InitialDiamond,
                 StaminaAnchor = openingTime,
                 BackpackCapacity = rules.Settings.BackpackInitialSlots,
-                OrderDone = new bool[rules.Days[FirstDay - 1].OrderIds.Count]
+                OrderDone = new bool[rules.Days[FirstDay - 1].OrderIds.Count],
+                StaminaPriceDay = BusinessDay(rules.Shop, openingTime)
             };
             for (int i = 0; i < state.Pieces.Length; i++)
             {
@@ -172,6 +197,11 @@ namespace DGame.SharedGameplay
             if (state.Day > rules.Days.Count || state.OrderDone.Length != rules.Days[state.Day - 1].OrderIds.Count ||
                 state.DayRewardReady != IsDayRewardReady(rules, state))
                 throw new InvalidDataException("The saved orders do not match the configured day.");
+            var shop = rules.Shop;
+            if ((uint)state.StaminaFreeUsed > (uint)shop.StaminaFreePurchases ||
+                (uint)state.StaminaPriceTier >= (uint)shop.StaminaPrices.Count ||
+                state.StaminaPriceDay > BusinessDay(shop, state.LogicalTime))
+                throw new InvalidDataException("The saved stamina shop state is out of range.");
 
             return new MergeGame(rules, state);
         }
@@ -271,6 +301,7 @@ namespace DGame.SharedGameplay
                 MergeCommandType.DeliverOrder => DeliverOrder(working, command.A, events),
                 MergeCommandType.ClaimDayReward => ClaimDayReward(working, events),
                 MergeCommandType.AutoEmit => AutoEmit(working, events, ref random),
+                MergeCommandType.BuyStamina => BuyStamina(working, command.A, events),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "Unknown command kind.")
             };
             if (rejection != MergeRejection.None)
@@ -281,9 +312,9 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>
-        /// 指令执行前的时间结算，顺序固定：体力恢复 → 发射器充能 → 气泡到期。
+        /// 指令执行前的时间结算，顺序固定：体力恢复 → 发射器充能 → 气泡到期 → 业务日重置。
         /// 每一步只依赖状态里的计时起点和目标时间，分几次结算到同一时间结果相同。
-        /// 气泡到期会发出事件（<paramref name="events"/> 可为空）；体力恢复和充能完成没有事件。
+        /// 气泡到期会发出事件（<paramref name="events"/> 可为空）；体力恢复、充能完成和业务日重置没有事件。
         /// </summary>
         private void Settle(MergeState state, long logicalTime, List<MergeEvent> events)
         {
@@ -316,6 +347,66 @@ namespace DGame.SharedGameplay
                 if (state.BubbleEnds[cell] != 0 && state.BubbleEnds[cell] <= logicalTime)
                     EndBubble(state, cell, expired: true, events);
             }
+
+            // 进入更晚的业务日时体力商品的阶梯回第一档；免费次数不恢复。
+            long day = BusinessDay(Rules.Shop, logicalTime);
+            if (day > state.StaminaPriceDay)
+            {
+                state.StaminaPriceTier = 0;
+                state.StaminaPriceDay = day;
+            }
+        }
+
+        /// <summary>
+        /// 逻辑时间所在的业务日序号：floor((逻辑时间 − 日重置偏移) / 86400)。被除数为负时同样向下取整，
+        /// 每天在日重置偏移（相对 UTC 0 点）那一刻进入下一个业务日。
+        /// </summary>
+        public static long BusinessDay(MergeShopSettings shop, long logicalTime)
+        {
+            const long secondsPerDay = 86400;
+            long shifted = logicalTime - shop.DayResetOffsetSeconds;
+            long day = shifted / secondsPerDay;
+            return shifted % secondsPerDay < 0 ? day - 1 : day;
+        }
+
+        /// <summary>体力商品的当前报价。<paramref name="state"/> 须已结算到要报价的时间（业务日重置在结算里做）。</summary>
+        public static MergeStaminaOffer StaminaOffer(MergeRules rules, IMergeQuery state)
+        {
+            var shop = rules.Shop;
+            if (state.StaminaFreeUsed < shop.StaminaFreePurchases)
+                return new MergeStaminaOffer(free: true, price: 0, originalPrice: -1);
+
+            int price = shop.StaminaPrices[state.StaminaPriceTier];
+            int last = shop.StaminaPrices[shop.StaminaPrices.Count - 1];
+            return new MergeStaminaOffer(free: false, price: price, originalPrice: price < last ? last : -1);
+        }
+
+        /// <summary>
+        /// 买体力，判定顺序：商品不存在 → 钻石不足 → 买完超过购买后体力上限。
+        /// 免费时用掉一次免费次数、不发钻石变化事件；付费时扣钻、阶梯进一档（末档封顶）。体力可以超过自然恢复上限。
+        /// </summary>
+        private MergeRejection BuyStamina(MergeState state, int productId, List<MergeEvent> events)
+        {
+            var shop = Rules.Shop;
+            if (productId != shop.StaminaProductId)
+                return MergeRejection.ProductNotFound;
+            var offer = StaminaOffer(Rules, state);
+            if (state.Diamond < offer.Price)
+                return MergeRejection.NotEnoughDiamond;
+            if ((long)state.Stamina + shop.StaminaPerPurchase > shop.StaminaCapAfterPurchase)
+                return MergeRejection.StaminaCapReached;
+
+            if (offer.Free)
+            {
+                state.StaminaFreeUsed++;
+            }
+            else
+            {
+                SpendResource(state, RewardType.Diamond, offer.Price, -1, events);
+                state.StaminaPriceTier = Math.Min(state.StaminaPriceTier + 1, shop.StaminaPrices.Count - 1);
+            }
+            GainResource(state, RewardType.Stamina, shop.StaminaPerPurchase, -1, events);
+            return MergeRejection.None;
         }
 
         private MergeRejection Drag(MergeState state, int source, int target, List<MergeEvent> events,
@@ -985,7 +1076,7 @@ namespace DGame.SharedGameplay
             events.Add(new MergeEvent(MergeEventKind.ResourceChanged, source, -1, (int)type, -amount));
         }
 
-        /// <summary>奖励和资源棋子带来的体力可以超过上限。</summary>
+        /// <summary>奖励、资源棋子和商城购买带来的体力可以超过自然恢复上限。</summary>
         private static void GainResource(MergeState state, RewardType type, int amount, int source, List<MergeEvent> events)
         {
             switch (type)

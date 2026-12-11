@@ -60,7 +60,11 @@ namespace DGame.SharedGameplay
         /// <summary>日奖励还不能领取：当天订单没有全部完成，或已是最后一个配置日。</summary>
         DayRewardNotReady,
         /// <summary>自动补位一件都没产出：没有可补位的自动发射器（邻格满、次数用尽、格子不可激活）或体力不够第一件。</summary>
-        NothingToEmit
+        NothingToEmit,
+        /// <summary>买完体力会超过商城配置的购买后体力上限。</summary>
+        StaminaCapReached,
+        /// <summary>商城没有这个商品 ID。</summary>
+        ProductNotFound
     }
 
     /// <summary>
@@ -86,7 +90,8 @@ namespace DGame.SharedGameplay
         GmStoreReward = 15,
         DeliverOrder = 16,
         ClaimDayReward = 17,
-        AutoEmit = 18
+        AutoEmit = 18,
+        BuyStamina = 19
     }
 
     /// <summary>
@@ -135,6 +140,7 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.ClaimReward:
                 case MergeCommandType.GmStoreReward:
                 case MergeCommandType.DeliverOrder:
+                case MergeCommandType.BuyStamina:
                     return 1;
                 case MergeCommandType.Drag:
                 case MergeCommandType.TakeFromBag:
@@ -231,6 +237,12 @@ namespace DGame.SharedGameplay
         /// 不是玩家输入：宿主在 <see cref="MergeCellAccess.CanAutoEmit"/> 为真时提交。
         /// </summary>
         public static MergeCommand AutoEmit() => Create(MergeCommandType.AutoEmit);
+
+        /// <summary>
+        /// 用钻石买体力商品 <paramref name="productId"/>：还有免费次数时用掉一次、不花钻石，否则按当前阶梯价扣钻、阶梯进一档（末档封顶）。
+        /// 价格见 <see cref="MergeGame.StaminaOffer"/>。
+        /// </summary>
+        public static MergeCommand BuyStamina(int productId) => Create(MergeCommandType.BuyStamina, productId);
 
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);

@@ -203,14 +203,14 @@ Client.Run(async () =>
     // 最后交付第 1 天的全部订单并领取日奖励换天，逐条与 Headless 比较。
     var production = replay.Input.Operations.Skip(4).ToArray();
     var produced = replay.Steps.Skip(4).SelectMany(step => step.Events).Select(item => item.Kind).ToHashSet();
-    Require(production.Select(item => item.Kind).Distinct().Count() == 18 &&
+    Require(production.Select(item => item.Kind).Distinct().Count() == 19 &&
         produced.IsSupersetOf([MergeEventKind.PieceSpawned, MergeEventKind.BubbleReleased,
             MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed,
             MergeEventKind.PieceDisposed, MergeEventKind.PieceRestored, MergeEventKind.PieceStored,
             MergeEventKind.PieceTaken, MergeEventKind.BagExpanded, MergeEventKind.PieceDelivered,
             MergeEventKind.OrderDelivered, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced]),
-        "预设场景含全部 18 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
-        "出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
+        "预设场景含全部 19 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
+        "买体力、出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
     // 最后 8 条留作断网积压：Headless 的逐条结果就是客户端断网期间的本地预测。
     // 这 8 条里有交付订单和领取日奖励（换天），以及换天后被拒绝的交付和领取各一条。
     const int backlogSize = 8;
@@ -226,6 +226,14 @@ Client.Run(async () =>
         autoSteps[0].Events.Any(item => item.Kind == MergeEventKind.PieceSpawned && item.Source == put.A) &&
         autoSteps[1].Rejection == MergeRejection.NothingToEmit && autoSteps[1].Events.Length == 0,
         $"预设场景含自动补位两条：GM 在格 {put.A} 放 {put.B} 后补位成功、产物来源为该格，再补位拒绝 NothingToEmit，都在断网积压之前");
+    // 买体力两条在断网积压之前逐条确认：第一条免费（只有体力事件），第二条扣钻。
+    var buySteps = replay.Steps.Skip(4).Where((_, index) => production[index].Kind == MergeCommandType.BuyStamina).ToArray();
+    Require(online.Count(item => item.Kind == MergeCommandType.BuyStamina) == 2 && buySteps.Length == 2 &&
+        buySteps.All(step => step.Rejection == MergeRejection.None) &&
+        buySteps[0].Events.All(item => item.Kind == MergeEventKind.ResourceChanged && item.Piece == (int)RewardType.Stamina) &&
+        buySteps[1].Events.Any(item => item.Kind == MergeEventKind.ResourceChanged && item.Piece == (int)RewardType.Diamond &&
+                                       item.Value < 0),
+        "预设场景含买体力两条：免费一次只加体力、付费一次扣钻，都在断网积压之前");
     for (int index = 0; index < online.Length; index++)
     {
         using var confirmed = await Submit(reconnected, version, corrected.Branch, online[index].Sequence, online[index]);
