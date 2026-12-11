@@ -244,6 +244,10 @@ def client_logic_tests(run):
 
 def verify(run, profile):
     run.step("workflow-structure", lambda: structure(run.context))
+    if profile == "commit":
+        # 提交前钩子用：不跑单测（约 30 秒），单测留给 pre-push 的 pre-merge 与合并门槛。
+        run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
+        return
     run.step("workflow-unit-tests", lambda: unit_tests(run))
     if profile == "pre-merge":
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))

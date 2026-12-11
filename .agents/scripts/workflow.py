@@ -22,12 +22,14 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="Validate DGame workflow structure and references.")
     verify = commands.add_parser("verify", help="Run a validation profile.")
-    verify.add_argument("--profile", choices=("docs", "code", "pre-merge", "gate"), required=True,
-                        help="gate: the merge gate (pre-merge, Server.sln, Unity compile, EditMode, online PlayMode).")
+    verify.add_argument("--profile", choices=("commit", "docs", "code", "pre-merge", "gate"), required=True,
+                        help="commit: structure and red lines only (pre-commit hook); "
+                             "gate: the merge gate (pre-merge, Server.sln, Unity compile, EditMode, online PlayMode).")
     approval = commands.add_parser("approve", help="Record reviewed approval for a Luban preview plan.")
     approval.add_argument("--plan", required=True, type=Path)
     approval.add_argument("--by", required=True)
-    approval.add_argument("--reason", required=True, help="Authorization source: user confirmation or /feature-build call.")
+    approval.add_argument("--reason", required=True, help="Authorization source: user confirmation or 'feature-build #<spec>' "
+                               "(no leading /: Git Bash rewrites it into a drive path, which is blocked).")
     luban_parser = commands.add_parser("luban", help="Validate or explicitly authorize the DGame client and server export.")
     sub = luban_parser.add_subparsers(dest="action", required=True)
     target = argparse.ArgumentParser(add_help=False)

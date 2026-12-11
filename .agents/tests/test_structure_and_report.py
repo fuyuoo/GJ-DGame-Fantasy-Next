@@ -105,6 +105,12 @@ class StructureAndReportTests(TempProjectTestCase):
                                  "shared-gameplay-redlines", "headless-replay",
                                  "merge-authority-build", "client-logic-tests"])
 
+    def test_commit_profile_runs_only_structure_and_redlines(self):
+        steps = []
+        run = types.SimpleNamespace(step=lambda name, function, required=True: steps.append(name))
+        checks.verify(run, "commit")
+        self.assertEqual(steps, ["workflow-structure", "shared-gameplay-redlines"])
+
     def test_project_skills_are_discovered_without_auxiliary_or_nested_skills(self):
         context = Context(self.project())
         skills = context.scripts.parent / "skills"

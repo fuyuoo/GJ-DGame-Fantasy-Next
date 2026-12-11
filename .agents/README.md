@@ -25,7 +25,7 @@ python .agents/scripts/workflow.py check
 
 读取[仓库规则](../AGENTS.md)和对应的[Unity 工程规则](../GameUnity/AGENTS.md)或[服务端工程规则](../GameServer/AGENTS.md)，检查已有修改，按任务读取源码与相关技能，再实施、验证和交付证据。API、程序集和实际工具结果优先于参考文档。
 
-Unity 日常查询、对象/资源操作、编译和测试使用已加载的原生 MCP 工具或直接 CLI，按 [unity-cli 技能](skills/unity-cli/SKILL.md) 核对当前工程。Workflow 做结构检查、组合验证（docs / code / pre-merge）、合并门槛（gate）和 Luban 导表审批；只有合并门槛经项目 CLI 调 Unity 编译与测试。
+Unity 日常查询、对象/资源操作、编译和测试使用已加载的原生 MCP 工具或直接 CLI，按 [unity-cli 技能](skills/unity-cli/SKILL.md) 核对当前工程。Workflow 做结构检查、组合验证（commit / docs / code / pre-merge）、合并门槛（gate）和 Luban 导表审批；只有合并门槛经项目 CLI 调 Unity 编译与测试。
 
 小改按影响选择检查。走三个功能入口的任务以 GitHub issue 和 PR 记录目标、验收与证据；不走入口的跨模块、高风险或多阶段任务使用[任务模板](templates/task.md)。技能路由与授权边界以仓库规则为准。
 
@@ -58,6 +58,7 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 组合验证从仓库根目录执行 Workflow，除 `gate` 外都不依赖 Unity Editor：
 
 ```powershell
+python .agents/scripts/workflow.py verify --profile commit
 python .agents/scripts/workflow.py verify --profile docs
 python .agents/scripts/workflow.py verify --profile code
 python .agents/scripts/workflow.py verify --profile pre-merge
@@ -67,6 +68,7 @@ python .agents/scripts/workflow.py luban test
 
 | Profile | 实际阶段 |
 |---|---|
+| commit | 只跑结构检查（`workflow-structure`）与红线扫描（`shared-gameplay-redlines`），约 1 秒，供提交前钩子使用；不跑 Python 回归 |
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
 | pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
@@ -83,6 +85,21 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 ### 合并前检查与联机验收
 
 `verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor；每步查什么、何时 blocked 与只改文档时的复用见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。
+
+### 提交前钩子
+
+仓库没有 CI。本机可以自愿安装 Git 钩子，提交与推送前自动检查；不自动安装，不想要时随时卸载：
+
+```powershell
+python -X utf8 .agents/scripts/git_hooks.py install
+python -X utf8 .agents/scripts/git_hooks.py uninstall
+python -X utf8 .agents/scripts/git_hooks.py status
+```
+
+- `pre-commit` 跑 `verify --profile commit`，`pre-push` 跑 `verify --profile pre-merge`（约 1 分钟）；都不跑 Unity。非零退出即拦下提交或推送，输出首行是报告目录。
+- 钩子写在 `git rev-parse --git-path hooks`（已设 `core.hooksPath` 时用它，脚本不改这项配置），带标记行，记录安装时 Python 解释器的绝对路径；换解释器后重新 `install`。
+- 已有不是本脚本写的钩子时 `install` 拒绝覆盖（退出码 2，文件不变）；`uninstall` 只删带标记的钩子。`status` 对两个钩子各报“未安装 / 本脚本安装（解释器路径）/ 其他钩子”。
+- 局限：检查的是工作区而非暂存区，未暂存的无关改动也可能让提交被拦。人可以卸载或自行 `--no-verify`；代理不用 `--no-verify` 绕过。
 
 票内只验联机玩法或协议时，在主 checkout 按 [二合联机验收](../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode) 运行 `Run-UnityOnline.ps1`（可加 `-TestFilter`）：它启动回环 Fantasy 与 MongoDB 夹具，编译 Editor 并执行 `DGame.MergeBoard.PlayModeTests`，要求用例全部通过。缺夹具时联机用例会被跳过，不能算通过。
 

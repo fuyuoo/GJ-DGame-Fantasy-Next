@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import time
 import uuid
 
@@ -11,6 +12,7 @@ from .core import blocked, canonical, digest, file_hash, read_json, utcnow, with
 
 PLAN_SCHEMA = 3
 FINGERPRINT_SKIPPED_DIRS = ("__pycache__", ".luban_cache", ".luban-cache")
+DRIVE_PREFIX = re.compile(r"[A-Za-z]:[\\/]")
 
 
 def fingerprint(repo, scope):
@@ -70,6 +72,11 @@ def approve(run, plan_file, by, reason):
     """Record who approved the plan and the authorization source; both are required."""
     if not by.strip() or not reason.strip():
         blocked("审批需要审批人（--by）和授权来源（--reason）。")
+    for name, value in (("--by", by), ("--reason", reason)):
+        # 合法的审批人与授权来源不会以盘符开头；这是 Git Bash 改写了以 / 开头的参数。
+        if DRIVE_PREFIX.match(value):
+            blocked(f"{name} 以盘符路径开头（{value}）：Git Bash 会把以 / 开头的参数改写成 Git 安装路径，"
+                    "去掉开头的 / 后重新运行。")
     plan = read_json(plan_file)
     validate_plan(run.context, plan)
     approval = {

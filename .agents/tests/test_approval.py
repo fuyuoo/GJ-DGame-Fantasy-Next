@@ -104,6 +104,21 @@ class ApprovalFingerprintTests(TempProjectTestCase):
                 self.assertIn("--by", message)
                 self.assertIn("--reason", message)
 
+    def test_drive_path_rewritten_by_git_bash_is_blocked(self):
+        context = self.approval_context()
+        path = self.plan_file(context)
+        for by, reason in (("test", "C:/Program Files/Git/feature-build #1"), ("D:\\x", "feature-build #1")):
+            with self.subTest(by=by, reason=reason):
+                message = self.blocked_message(lambda: approval.approve(Run(context, "approve"), path, by, reason))
+                self.assertIn("Git Bash", message)
+                self.assertIn("去掉开头的 /", message)
+
+    def test_reason_without_leading_slash_is_recorded(self):
+        context = self.approval_context()
+        result = approval.approve(Run(context, "approve"), self.plan_file(context), "test", "feature-build #1")
+        recorded = read_json(result["approval"])
+        self.assertEqual((recorded["approvedBy"], recorded["reason"]), ("test", "feature-build #1"))
+
 
 if __name__ == "__main__":
     unittest.main()
