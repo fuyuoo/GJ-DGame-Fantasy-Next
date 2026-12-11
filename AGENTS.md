@@ -35,6 +35,7 @@
 - Luban 生产导表使用 `python .agents/scripts/workflow.py luban preview`、`approve`、`apply`；`validate` 和隔离回归不会写入生产目录。
 - 无法连接当前 DGame Editor、缺少工具或测试没有可运行用例时，记录 blocked 和原因，不使用其他工程或旧结果替代。
 - Workflow 不自动安装或升级工具，不修改用户级技能、Codex 配置或其他用户级设置。
+- 核对读取拦截（Read deny、Bash 守卫）只用被规则覆盖但不存在的探针路径（如 `~/.claude/settings.dgame-probe.json`），不对真实的用户级设置和凭据路径执行读取。
 - CLI 的 `confirm` 参数和本地审批记录不能替代用户授权。
 - 不读取、不打印用户级配置和任何令牌、密钥，也不写进文件、issue、提交或报告；Claude Code 由项目级 deny 规则与 Bash 守卫兜底（见[客户端读取入口](.agents/README.md#客户端读取入口)）。
 
