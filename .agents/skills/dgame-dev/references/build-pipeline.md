@@ -28,7 +28,7 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 
 普通构建使用 `HybridCLR/Generate/All`；启用 `ENABLE_HYBRIDCLR` 和 `ENABLE_OBFUZ` 时，使用 `HybridCLR/ObfuzExtension/GenerateAll`，按混淆后的 DLL 刷新桥接与泛型引用。可视化窗口的独立按钮会按编译宏选择入口。菜单和命令行完整构建仍默认不自动执行这一步。
 
-启用热更混淆时，在 `Obfuz.asset` 中设置本工程的目标程序集，并启用 `Assets/Obfuz/PreserveConfigEnumNames.xml`，保留配置枚举、按名称定位的热更模块和 JSON 存档成员。非混淆关联列表只填写实际引用混淆目标的程序集。
+启用热更混淆时，在 `Obfuz.asset` 中设置本工程的目标程序集，并启用 `Assets/Obfuz/PreserveConfigEnumNames.xml`，保留配置枚举、按名称定位的热更模块和 JSON 存档成员。非混淆关联列表只填写实际引用混淆目标的程序集。启用或关闭混淆时，`Obfuz.asset` 的 `buildPipelineSettings.enable` 与 `ENABLE_OBFUZ` 一起开关，EditMode 用例 `ProjectObfuzPipelineSwitchesWithDefine` 检查两者一致。
 
 不涉及首包、不改 AOT、不启用 HybridCLR 热更时，不需要为了普通资源 AB 构建额外执行 GenerateAll。
 
@@ -121,5 +121,6 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 | 关联主题 | 文档 |
 |---------|------|
 | 热更 DLL 编译与 AOT metadata | [hotfix-workflow.md](hotfix-workflow.md) |
+| 首包出包步骤与包内检查 | [出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md) |
 | YooAsset 包版本、下载器、缓存清理 | [hotpatch-workflow.md](hotpatch-workflow.md) |
 | 资源加载与 BundleAssets 落位 | [resource-api.md](resource-api.md) |

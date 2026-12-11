@@ -25,5 +25,9 @@
     <type name="GameLogic.GuideGroupProgressData">
       <field name="*" modifier="public" obName="false" />
     </type>
+    <!-- 主界面加载页面失败时用 GameMainBtnType.ToString() 打日志，保留枚举成员名。 -->
+    <type name="GameLogic.GameMainBtnType" classType="enum">
+      <field name="*" obName="false" />
+    </type>
   </assembly>
 </obfuz>

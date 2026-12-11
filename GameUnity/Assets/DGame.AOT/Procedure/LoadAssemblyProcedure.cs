@@ -6,7 +6,6 @@ using DGame.AOT;
 using Cysharp.Threading.Tasks;
 using DGame;
 using UnityEngine;
-using YooAsset;
 
 #if ENABLE_HYBRIDCLR
 using HybridCLR;
@@ -25,11 +24,9 @@ namespace Procedure
     public sealed class LoadAssemblyProcedure : ProcedureBase
     {
         public override bool UseNativeDialog => true;
-        private bool m_enableAddressable = true;
+        private bool m_enableAddressable;
         private int m_loadAssetCnt;
         private int m_loadMetadataAssetCnt;
-        private int m_failureAssetCnt;
-        private int m_failureMetadataAssetCnt;
         private bool m_loadAssemblyComplete;
         private bool m_loadMetadataAssemblyComplete;
         private bool m_loadAssemblyWait;
@@ -37,7 +34,6 @@ namespace Procedure
         private Assembly m_mainLogicAssembly;
         private List<Assembly> m_hotfixAssemblyList;
         private UpdateSettings m_updateSettings;
-        private HashSet<string> m_cachedHotUpdateDllSet;
 
         public override void OnCreate(IFsm<IProcedureModule> fsm)
         {
@@ -48,8 +44,6 @@ namespace Procedure
 
         public override void OnEnter()
         {
-            // DLogger.Info("======== 10-加载DLL流程 ========");
-            
             SetUpStaticSecretKey();
 
 #if ENABLE_HYBRIDCLR
@@ -57,56 +51,40 @@ namespace Procedure
             HybridCLROptimizer.OptimizeHybridCLR();
 #endif
 
+            m_hotfixAssemblyList = new List<Assembly>();
+#if UNITY_EDITOR
+            // 编辑器内热更程序集已随工程编译进当前域，与资源模式无关，不读 DLL 字节、不加载 AOT 元数据。
+            m_mainLogicAssembly = CollectHotfixAssembliesFromDomain();
+            m_loadMetadataAssemblyComplete = true;
+            m_loadAssemblyComplete = true;
+#else
             LoadAssembly().Forget();
+#endif
         }
 
         private async UniTaskVoid LoadAssembly()
         {
             m_loadAssemblyComplete = false;
-            m_hotfixAssemblyList = new List<Assembly>();
 
             if (m_updateSettings.Enable)
             {
-#if !UNITY_EDITOR
                 m_loadMetadataAssemblyComplete = false;
                 LoadMetadataForAotAssembly();
-#else
-                m_loadMetadataAssemblyComplete = true;
-#endif
-            }
-            else
-            {
-                m_loadMetadataAssemblyComplete = true;
-            }
 
-            if (!m_updateSettings.Enable || m_resourceModule.PlayMode == EPlayMode.EditorSimulateMode)
-            {
-                m_mainLogicAssembly = GetMainLogicAssembly();
+                foreach (var hotfixDllName in m_updateSettings.HotUpdateAssemblies)
+                {
+                    var assetLocation = GetAssetLocation(hotfixDllName);
+                    DLogger.Log($"======== 加载DLL资源: {assetLocation} ========");
+                    m_loadAssetCnt++;
+                    var result = await m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation);
+                    LoadAssetSuccess(result);
+                }
+                m_loadAssemblyWait = true;
             }
             else
             {
-                if (m_updateSettings.Enable)
-                {
-                    foreach (var hotfixDllName in m_updateSettings.HotUpdateAssemblies)
-                    {
-                        var assetLocation = hotfixDllName;
-                        if (!m_enableAddressable)
-                        {
-                            assetLocation = Utility.PathUtil.GetRegularPath(
-                                Path.Combine("Assets", m_updateSettings.AssemblyTextAssetPath,
-                                    $"{hotfixDllName}{m_updateSettings.AssemblyTextAssetExtension}"));
-                        }
-                        DLogger.Log($"======== 加载DLL资源: {assetLocation} ========");
-                        m_loadAssetCnt++;
-                        var result = await m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation);
-                        LoadAssetSuccess(result);
-                    }
-                    m_loadAssemblyWait = true;
-                }
-                else
-                {
-                    m_mainLogicAssembly = GetMainLogicAssembly();
-                }
+                m_loadMetadataAssemblyComplete = true;
+                m_mainLogicAssembly = CollectHotfixAssembliesFromDomain();
             }
 
             if (m_loadAssetCnt == 0)
@@ -119,16 +97,16 @@ namespace Procedure
         {
             m_loadAssetCnt--;
 
-            if (textAsset == null)
-            {
-                DLogger.Warning("加载热更DLL失败");
-                return;
-            }
-            var assetName = textAsset.name;
-            DLogger.Log($"加载热更DLL资源成功: [{assetName}]");
-
             try
             {
+                if (textAsset == null)
+                {
+                    DLogger.Warning("加载热更DLL失败");
+                    return;
+                }
+                var assetName = textAsset.name;
+                DLogger.Log($"加载热更DLL资源成功: [{assetName}]");
+
                 var assembly = Assembly.Load(textAsset.bytes);
 
                 if (string.Equals(m_updateSettings.LogicMainDllName, assetName, StringComparison.Ordinal))
@@ -140,7 +118,6 @@ namespace Procedure
             }
             catch (Exception e)
             {
-                m_failureAssetCnt++;
                 DLogger.Fatal(e);
                 throw;
             }
@@ -151,39 +128,42 @@ namespace Procedure
             m_resourceModule.UnloadAsset(textAsset);
         }
 
-        private Assembly GetMainLogicAssembly()
+        /// <summary>
+        /// 清单条目（如 GameLogic.dll）的资源地址：可寻址时就是条目名，否则是 Assets/AssemblyTextAssetPath/条目名+扩展名。
+        /// </summary>
+        private string GetAssetLocation(string dllName)
+        {
+            if (m_enableAddressable)
+            {
+                return dllName;
+            }
+
+            return Utility.PathUtil.GetRegularPath(
+                Path.Combine("Assets", m_updateSettings.AssemblyTextAssetPath, $"{dllName}{m_updateSettings.AssemblyTextAssetExtension}"));
+        }
+
+        /// <summary>
+        /// 从当前域按热更清单顺序收集热更程序集，返回主业务逻辑程序集。
+        /// </summary>
+        private Assembly CollectHotfixAssembliesFromDomain()
         {
             m_hotfixAssemblyList.Clear();
-            Assembly mainLogicAssembly = null;
-
-            if (m_cachedHotUpdateDllSet == null)
-            {
-                m_cachedHotUpdateDllSet = new HashSet<string>(m_updateSettings.HotUpdateAssemblies);
-            }
+            var loadedAssemblies = new Dictionary<string, Assembly>(StringComparer.Ordinal);
 
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                string assemblyName = $"{assembly.GetName().Name}.dll";
-                // 从当前域中查找到主业务逻辑DLL
-                if (string.Equals(m_updateSettings.LogicMainDllName, assemblyName,
-                        StringComparison.Ordinal))
-                {
-                    mainLogicAssembly = assembly;
-                }
+                loadedAssemblies[$"{assembly.GetName().Name}.dll"] = assembly;
+            }
 
-                // 查找所有已经加载的热更的DLL
-                if (m_cachedHotUpdateDllSet.Contains(assemblyName))
+            foreach (var hotfixDllName in m_updateSettings.HotUpdateAssemblies)
+            {
+                if (loadedAssemblies.TryGetValue(hotfixDllName, out var assembly))
                 {
                     m_hotfixAssemblyList.Add(assembly);
-                    m_cachedHotUpdateDllSet.Remove(assemblyName);
-                }
-
-                if (mainLogicAssembly != null &&
-                    m_cachedHotUpdateDllSet.Count <= 0)
-                {
-                    break;
                 }
             }
+
+            loadedAssemblies.TryGetValue(m_updateSettings.LogicMainDllName, out var mainLogicAssembly);
             return mainLogicAssembly;
         }
 
@@ -206,13 +186,7 @@ namespace Procedure
 
             foreach (var aotDllName in m_updateSettings.AOTMetaAssemblies)
             {
-                var assetLocation = aotDllName;
-                if (!m_enableAddressable)
-                {
-                    assetLocation = Utility.PathUtil.GetRegularPath(
-                        Path.Combine("Assets", m_updateSettings.AssemblyTextAssetPath,
-                            $"{aotDllName}{m_updateSettings.AssemblyTextAssetExtension}"));
-                }
+                var assetLocation = GetAssetLocation(aotDllName);
                 DLogger.Log($"加载AOT程序集: [{assetLocation}]");
                 m_loadMetadataAssetCnt++;
                 m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation, LoadMetadataAssetSuccess);
@@ -225,16 +199,16 @@ namespace Procedure
         {
             m_loadMetadataAssetCnt--;
 
-            if (textAsset == null)
-            {
-                DLogger.Log("LoadMetadataAssetSuccess: 加载元数据资源失败");
-                return;
-            }
-            string assetName = textAsset.name;
-            DLogger.Log($"LoadMetadataAssetSuccess: 加载元数据资源成功: [{assetName}]");
-
             try
             {
+                if (textAsset == null)
+                {
+                    DLogger.Warning("LoadMetadataAssetSuccess: 加载元数据资源失败");
+                    return;
+                }
+                string assetName = textAsset.name;
+                DLogger.Log($"LoadMetadataAssetSuccess: 加载元数据资源成功: [{assetName}]");
+
                 byte[] bytes = textAsset.bytes;
 
 #if ENABLE_HYBRIDCLR
@@ -247,7 +221,6 @@ namespace Procedure
             }
             catch (Exception e)
             {
-                m_failureMetadataAssetCnt++;
                 DLogger.Fatal(e.Message);
                 throw;
             }
@@ -277,12 +250,9 @@ namespace Procedure
         {
             SwitchState<StartGameProcedure>();
 
-#if UNITY_EDITOR
-            m_mainLogicAssembly = GetMainLogicAssembly();
-#endif
             if (m_mainLogicAssembly == null)
             {
-                DLogger.Fatal($"主业务逻辑DLL丢失 请检查设置里的宏定义 \'ENABLE_HYBRIDCLR\' 和是否存在文件=>{m_updateSettings.LogicMainDllName}.bytes");
+                DLogger.Fatal($"主业务逻辑DLL丢失 请检查 UpdateSettings 的 LogicMainDllName 与 HotUpdateAssemblies；Player 另查宏 'ENABLE_HYBRIDCLR' 和是否存在文件=>{m_updateSettings.LogicMainDllName}.bytes");
                 return;
             }
 
@@ -298,7 +268,6 @@ namespace Procedure
                 DLogger.Fatal("游戏主入口方法 'GameStart.Entrance' 丢失");
                 return;
             }
-            // await UniTask.Yield();
             object[] objects = new object[] { new object[] { m_hotfixAssemblyList } };
             entryMethod.Invoke(entryType, objects);
         }

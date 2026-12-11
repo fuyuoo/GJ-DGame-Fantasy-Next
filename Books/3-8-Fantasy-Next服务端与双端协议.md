@@ -14,7 +14,7 @@ Unity 打开登录页时还没有连接服务器。点登录才建立到 Authent
 | [Hotfix](../GameServer/Server/Hotfix/Hotfix.csproj) | 引用 Entity，按 Scene 放系统、处理器和业务辅助类 | `[Message("Gate")]` 或 `[Message("Game")]` 与实际部署一致。 |
 | [Main](../GameServer/Server/Main/Program.cs) | 引用 Hotfix；承载入口与运行配置 | 按 Entity、Hotfix、Main 顺序显式 `new ..._AssemblyInitializer().Initialize()` 并 await，最后 `Fantasy.Host.Run(args)`。 |
 
-三个项目的目标都是 `net10.0`。服务端调用的是**编译期生成的初始化器**，没有运行时反射扫描程序集的步骤。Unity 有不同的装载约束：[GameClient](../GameUnity/Assets/Scripts/HotFix/GameLogic/DataCenter/GameClient.cs) 在已加载的热更程序集中查找初始化器；Editor 模拟模式还可以从当前域补齐。两端不应照抄对方的入口。
+三个项目的目标都是 `net10.0`。服务端调用的是**编译期生成的初始化器**，没有运行时反射扫描程序集的步骤。Unity 有不同的装载约束：[GameClient](../GameUnity/Assets/Scripts/HotFix/GameLogic/DataCenter/GameClient.cs) 在加载器交来的热更程序集中查找初始化器；Editor 内不论资源模式，这份列表都由 LoadAssemblyProcedure 从当前域按清单收集。两端不应照抄对方的入口。
 
 从仓库根目录执行；本地 MongoDB 必须可用，账号库与角色库的索引迁移需要建索引权限：
 
