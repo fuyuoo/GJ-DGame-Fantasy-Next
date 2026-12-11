@@ -54,7 +54,7 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform, m_rectDesign);
             m_data = (MergeRewardPopupData)UserData;
             m_director = m_goPopupDirector.GetComponent<PlayableDirector>();
-            m_textCalendarDay.text = m_textPopupDay.text = m_data.Day.ToString();
+            m_tmpCalendarDay.text = m_textPopupDay.text = m_data.Day.ToString();
             var destroyToken = gameObject.GetCancellationTokenOnDestroy();
             foreach (var reward in m_data.Rewards)
             {

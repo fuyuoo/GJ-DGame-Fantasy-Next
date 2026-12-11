@@ -5,6 +5,7 @@ using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.TestTools;
@@ -92,13 +93,13 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 来源 <c>dump-reward-07-11-popup-full.txt</c> 里的屏幕矩形（左下原点，xMin、yMin、xMax、yMax），按本工程节点名列出；
-    /// 来源名不同的：<c>m_btnClaimReward</c> 即 <c>Btn_green1</c>，<c>m_textCalendarDay</c> 即 <c>day_text</c>。
+    /// 来源名不同的：<c>m_btnClaimReward</c> 即 <c>Btn_green1</c>，<c>m_tmpCalendarDay</c> 即 <c>day_text</c>。
     /// </summary>
     private static readonly (string Node, Rect Source)[] s_sourceRewardPopupRects =
     {
         ("m_btnClaimReward", Rect.MinMaxRect(275, 211, 951, 447)),
         ("BigBg_calendar2", Rect.MinMaxRect(343, 1603, 874, 2139)),
-        ("m_textCalendarDay", Rect.MinMaxRect(379, 1713, 847, 1911)),
+        ("m_tmpCalendarDay", Rect.MinMaxRect(379, 1713, 847, 1911)),
         ("TXT_2_9_72_9_0", Rect.MinMaxRect(331, 601, 922, 682)),
     };
 
@@ -150,6 +151,43 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     private static string RectText(Rect rect) => $"[{rect.xMin:0},{rect.yMin:0},{rect.xMax:0},{rect.yMax:0}]";
+
+    // 来源 UI_PopTodayReward 的 day_text（GameText）：顶点渐变上下两色与字号（spec #167 Q10）。
+    private static readonly Color s_calendarDayTop = new(0.9607844f, 0.882353f, 0.30980393f, 1);
+    private static readonly Color s_calendarDayBottom = new(0.93725497f, 0.63529414f, 0.26666668f, 1);
+    private const float CALENDAR_DAY_FONT_SIZE = 176.07f;
+
+    /// <summary>
+    /// 弹窗日历上的经营日照来源 <c>day_text</c>（spec #167 Q10）：<c>m_tmpCalendarDay</c> 是不接射线的 <see cref="TextMeshProUGUI"/>，
+    /// 字体资产 <c>HanChanYunMoHei-Bold</c>，开顶点渐变且四角等于来源上下两色，字号与来源相同，水平、垂直居中，文字是刚完成的经营日；
+    /// 入场 <c>open</c> 组播完后 Timeline 曲线把它的透明度带到 1。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator RewardPopupCalendarDayIsSourceTmp() => Run(OnOrderRulesBoard(RewardPopupCalendarDayIsSourceTmpSteps));
+
+    private static IEnumerator RewardPopupCalendarDayIsSourceTmpSteps(IMergeBoardSession session)
+    {
+        int day = session.State.Day;
+        yield return DeliverDayAndOpenRewardPopup(session);
+        var claim = Find("m_btnClaimReward").GetComponent<Button>();
+        yield return WaitFor(() => claim.IsInteractable(), "入场 open 组播完后可以点领取");
+        yield return Capture("reward-popup-calendar-day");
+
+        var tmp = Find("m_tmpCalendarDay").GetComponent<TextMeshProUGUI>();
+        Assert.That(tmp, Is.Not.Null, "日历天数是 TextMeshProUGUI");
+        Assert.That(tmp.text, Is.EqualTo(day.ToString()), "显示刚完成的经营日");
+        Assert.That(tmp.font.name, Is.EqualTo("HanChanYunMoHei-Bold"));
+        Assert.That(tmp.fontSize, Is.EqualTo(CALENDAR_DAY_FONT_SIZE).Within(0.001f));
+        Assert.That(tmp.alignment, Is.EqualTo(TextAlignmentOptions.Center), "水平、垂直居中");
+        Assert.That(tmp.raycastTarget, Is.False, "不接射线");
+        Assert.That(tmp.enableVertexGradient, Is.True, "开顶点渐变");
+        var gradient = tmp.colorGradient;
+        foreach (var (corner, shown, source) in new[] { ("左上", gradient.topLeft, s_calendarDayTop),
+                     ("右上", gradient.topRight, s_calendarDayTop), ("左下", gradient.bottomLeft, s_calendarDayBottom),
+                     ("右下", gradient.bottomRight, s_calendarDayBottom) })
+            Assert.That(((Vector4)shown - (Vector4)source).magnitude, Is.LessThan(1e-4f), $"渐变{corner} {shown}，来源 {source}");
+        Assert.That(tmp.color.a, Is.EqualTo(1).Within(0.001f), "open 组曲线把透明度带到 1");
+    }
 
     // 收起连拍：touch-close 按不受 timeScale 影响的时间播（约 1.8 秒），每 0.4 秒一帧，最后一帧落在弹窗关闭、奖励飞出时，
     // 与来源 src-reward-08-01…02 对照。

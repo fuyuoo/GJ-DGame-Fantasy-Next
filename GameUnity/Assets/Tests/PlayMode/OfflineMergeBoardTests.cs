@@ -1483,7 +1483,7 @@ public sealed partial class OfflineMergeBoardTests
                 .SequenceEqual(rewards.Select(RewardIcon).OrderBy(icon => icon)), "奖励弹窗图标加载完成");
 
         // 弹窗关闭前：棋盘不可操作，界面还停在前一天。
-        Assert.That(Shown("m_textCalendarDay"), Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
+        Assert.That(Find("m_tmpCalendarDay").GetComponent<TextMeshProUGUI>().text, Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
         var shown = Resources.FindObjectsOfTypeAll<GameObject>()
             .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy).ToArray();
         Assert.That(shown.Select(item => (Find(item, "m_imgIcon").GetComponent<Image>().sprite.name,
