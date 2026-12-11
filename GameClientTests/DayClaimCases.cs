@@ -1,0 +1,318 @@
+using DGame.SharedGameplay;
+using GameLogic;
+using static ControlledRules;
+
+/// <summary>
+/// 领日奖励的表现时机（spec #167 Q6–Q8，取代原 <c>BoardStaysModalUntilTheDayAdvanceLands</c>）：领取后先只播换天（奖励弹窗）；
+/// 界面对换天调 land 即放行，同一次调用里起播其余全部事件（日奖励收益、经营日遮罩），各自落地时各自兑现或显示；
+/// 换天的显示变化（经营日、新一天订单与入场、解除模态）等换天与其余事件全部播完才生效，整个过程整盘不可操作。
+/// </summary>
+internal static class DayClaimCases
+{
+    public static (string Name, Action Run)[] All() =>
+    [
+        (nameof(ClaimReleasesRewardsAndMasksTogether), ClaimReleasesRewardsAndMasksTogether),
+        (nameof(ClaimRewardsLandOneByOne), ClaimRewardsLandOneByOne),
+        (nameof(DayAdvanceShowsAfterTheWholeClaim), DayAdvanceShowsAfterTheWholeClaim),
+        (nameof(ClosedWithoutReleaseStillPlaysTheRest), ClosedWithoutReleaseStillPlaysTheRest),
+        (nameof(SkippingMidClaimShowsTheNextDay), SkippingMidClaimShowsTheNextDay),
+        (nameof(RestoringMidClaimShowsTheRestoredDay), RestoringMidClaimShowsTheRestoredDay)
+    ];
+
+    private const int DayOrder = 101, NextOrder = 102;
+    private const int DayDiamond = 4, DayPieces = 2, DayStamina = 6;
+    // 格 1、2 是第 2 天解锁的经营日遮罩，格 3 第 3 天。交付后格 8 的 5 还在，格 4 空着。
+    private const int MaskA = 1, MaskB = 2, LaterMask = 3, LeftoverPlain = 8, EmptyCell = 4;
+
+    /// <summary>
+    /// 4×3：5 在格 0、8，9 在格 9。第 1 天一单要 5×1、给 3 金币；日奖励 4 钻石、棋子 7×2、6 体力（三条收益）。
+    /// 第 2 天一单要 5×1。开局体力 50，日奖励的体力不碰上限。交付并播完后停在领取入口出现。
+    /// </summary>
+    private static Board ClaimableDay()
+    {
+        var board = new Board(Build(4, "5N 9D 9D 9D 0E 0E 0E 0E 5N 9N 0E 0E", Settings(initialStamina: 50),
+            unlockDays: new() { [MaskA] = 2, [MaskB] = 2, [LaterMask] = 3 },
+            orders: [new(DayOrder, [new(Plain, 1)], [Gold(3)]), new(NextOrder, [new(Plain, 1)], [Gold(5)])],
+            days:
+            [
+                new(1, [new(RewardType.Diamond, 0, DayDiamond), new(RewardType.Piece, Other, DayPieces),
+                    new(RewardType.Stamina, 0, DayStamina)], [DayOrder]),
+                new(2, [Gold(9)], [NextOrder])
+            ]));
+        board.Logic.DeliverOrder(0);
+        board.View.CompleteAll();
+        Check.True(board.View.Data.CanClaimDay, "交付后出现领取入口");
+        return board;
+    }
+
+    /// <summary>领取日奖励：返回领取前与领取后的逻辑状态，以及这次领取的事件。</summary>
+    private static (IMergeQuery Ready, IMergeQuery Advanced, MergeEvent[] Events) Claim(Board board)
+    {
+        var ready = board.Session.State;
+        board.Logic.ClaimDayReward();
+        var claim = board.Session.Committed[^1];
+        Check.Equal(MergeCommandType.ClaimDayReward, claim.Command.Kind, "领取被接受");
+        var advanced = board.Session.State;
+        Check.Equal(2, advanced.Day, "领取时逻辑立即换天");
+        Check.Sequence([false], advanced.OrderDone, "装入新一天的订单");
+        Check.Equal(ready.Diamond + DayDiamond, advanced.Diamond, "日奖励的钻石取日奖励表");
+        Check.Equal(ready.Stamina + DayStamina, advanced.Stamina, "日奖励的体力取日奖励表");
+        Check.Equal(ready.RewardDepot.Count + DayPieces, advanced.RewardDepot.Count, "日奖励的棋子进临时奖励仓");
+        Check.Equal(CellState.HalfMask, advanced.States[MaskA], "到解锁日的经营日遮罩变成格子状态表配置的下一状态");
+        Check.Equal(CellState.HalfMask, advanced.States[MaskB], "同一天解锁的另一格也解开");
+        Check.Equal(CellState.DayMask, advanced.States[LaterMask], "没到解锁日的经营日遮罩不变");
+        return (ready, advanced, claim.Events);
+    }
+
+    private static FakePlayback PlayOf(Board board, Func<MergeEvent, bool> match, string what) =>
+        board.View.Pending.SingleOrDefault(play => match(play.Event)) ?? throw new CheckFailed($"{what}不在播");
+
+    private static FakePlayback GainPlay(Board board, RewardType type) =>
+        PlayOf(board, item => item.Kind == MergeEventKind.ResourceChanged && item.ResourceType == type, $"{type} 收益");
+
+    private static FakePlayback MaskPlay(Board board, int cell) =>
+        PlayOf(board, item => item.Kind == MergeEventKind.CellStateChanged && item.Target == cell, $"格 {cell} 的遮罩");
+
+    /// <summary>界面仍停在前一天：经营日、订单栏、两格遮罩是旧值，整盘不可操作，拖拽和点格子都不生效。</summary>
+    private static void AssertStillThePreviousDay(Board board, string what)
+    {
+        var data = board.View.Data;
+        Check.Equal(1, data.Day, $"{what}：顶栏还是前一天");
+        Check.Equal(0, data.Orders.Count, $"{what}：不显示新一天的订单");
+        Check.True(!data.CanInteract, $"{what}：整盘不可操作");
+        int submitted = board.Session.Submitted.Count;
+        int selected = data.Selected;
+        board.Logic.Drag(LeftoverPlain, EmptyCell);
+        board.Logic.Tap(LeftoverPlain);
+        Check.Equal(submitted, board.Session.Submitted.Count, $"{what}：拖拽不提交");
+        Check.Equal(selected, board.View.Data.Selected, $"{what}：点格子不选中");
+    }
+
+    /// <summary>换天已经生效：显示等于逻辑状态，新一天的订单入场一次，棋盘恢复操作、拖拽被接受。</summary>
+    private static void AssertTheNextDay(Board board, IMergeQuery advanced, string what)
+    {
+        var data = board.View.Data;
+        board.AssertShows(advanced, what);
+        Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), $"{what}：显示新一天的订单");
+        Check.Equal(1, board.View.OrderEntrances, $"{what}：新一天的订单播放一次入场");
+        Check.True(data.CanInteract && board.Logic.Idle, $"{what}：棋盘恢复操作");
+        board.Logic.Drag(LeftoverPlain, EmptyCell);
+        Check.Equal(MergeRejection.None, board.Session.Submitted[^1].Rejection, $"{what}：拖拽被接受");
+    }
+
+    /// <summary>
+    /// 领取后只有换天在播，界面停在前一天、领取入口还在；放行即收起领取入口，同一次调用里全部收益与两格遮罩按事件顺序都开始播放，
+    /// 经营日、订单栏、遮罩、钻石、体力、临时奖励仓仍是旧值，整盘不可操作。
+    /// </summary>
+    private static void ClaimReleasesRewardsAndMasksTogether()
+    {
+        var board = ClaimableDay();
+        var data = board.View.Data;
+        var (ready, _, events) = Claim(board);
+        Check.Sequence([MergeEventKind.DayAdvanced], board.View.Pending.Select(play => play.Event.Kind), "领取后只有换天在播");
+        AssertStillThePreviousDay(board, "放行前");
+        Check.True(data.CanClaimDay, "放行前（弹窗还没点领取）领取入口还在");
+
+        int plays = board.View.Plays.Count;
+        board.View.Pending.Single().Land();
+        Check.True(!data.CanClaimDay, "放行即收起领取入口（来源点领取即收起）");
+        Check.Sequence(events, board.View.Plays.Skip(plays - 1).Select(play => play.Event),
+            "放行的同一次调用里其余事件按事件顺序全部开始");
+        Check.Sequence([MergeEventKind.DayAdvanced, MergeEventKind.ResourceChanged, MergeEventKind.RewardStored,
+                MergeEventKind.ResourceChanged, MergeEventKind.CellStateChanged, MergeEventKind.CellStateChanged],
+            board.View.Pending.Select(play => play.Event.Kind), "换天、三条收益与两格遮罩同时在播");
+
+        AssertStillThePreviousDay(board, "放行后");
+        Check.Equal(CellState.DayMask, data.Cells[MaskA].State, "放行后遮罩还盖着");
+        Check.Equal(CellState.DayMask, data.Cells[MaskB].State, "放行后另一格遮罩还盖着");
+        Check.Equal(ready.Diamond, data.Diamond, "放行后钻石还没入账显示");
+        Check.Equal(ready.Stamina, data.Stamina, "放行后体力还没入账显示");
+        Check.Equal(ready.RewardDepot.Count, data.DepotCount, "放行后临时奖励仓还没加");
+    }
+
+    /// <summary>
+    /// 放行后收益与遮罩同时在播：每条收益在自己落地（中途落地或播完）时兑现，每格遮罩在自己落地时显示为半遮罩，
+    /// 没落地的不变；全部落地前换天不生效。
+    /// </summary>
+    private static void ClaimRewardsLandOneByOne()
+    {
+        var board = ClaimableDay();
+        var data = board.View.Data;
+        var (ready, advanced, _) = Claim(board);
+        board.View.Pending.Single().Land();
+        var diamond = GainPlay(board, RewardType.Diamond);
+        var stamina = GainPlay(board, RewardType.Stamina);
+        var stored = PlayOf(board, item => item.Kind == MergeEventKind.RewardStored, "棋子入仓");
+        var maskA = MaskPlay(board, MaskA);
+        var maskB = MaskPlay(board, MaskB);
+
+        diamond.Land();
+        Check.Equal(advanced.Diamond, data.Diamond, "钻石落地后入账");
+        Check.Equal(ready.Stamina, data.Stamina, "钻石落地时体力不变");
+        Check.Equal(ready.RewardDepot.Count, data.DepotCount, "钻石落地时临时奖励仓不变");
+        Check.Equal(CellState.DayMask, data.Cells[MaskA].State, "钻石落地时遮罩不变");
+
+        maskA.Land();
+        Check.Equal(CellState.HalfMask, data.Cells[MaskA].State, "这格遮罩落地后显示为半遮罩");
+        Check.Equal(CellState.DayMask, data.Cells[MaskB].State, "另一格遮罩没落地，不变");
+        Check.Equal(CellState.DayMask, data.Cells[LaterMask].State, "没到解锁日的遮罩不变");
+        Check.Equal(ready.Stamina, data.Stamina, "遮罩落地时体力不变");
+
+        stored.Complete();
+        Check.Equal(ready.RewardDepot.Count + DayPieces, data.DepotCount, "入仓播完时落地，临时奖励仓加上日奖励的棋子");
+        Check.Equal(ready.Stamina, data.Stamina, "入仓落地时体力不变");
+
+        maskB.Complete();
+        Check.Equal(CellState.HalfMask, data.Cells[MaskB].State, "另一格遮罩播完时落地");
+        Check.Equal(ready.Stamina, data.Stamina, "遮罩落地时体力不变");
+
+        stamina.Land();
+        Check.Equal(advanced.Stamina, data.Stamina, "体力落地后入账");
+        AssertStillThePreviousDay(board, "收益和遮罩都落地、表现没播完");
+    }
+
+    /// <summary>
+    /// 换天完成在先、在后两种顺序：都要等换天与其余事件全部播完，才显示新一天、新订单入场、恢复操作；
+    /// 最后一条播完之前界面一直停在前一天。
+    /// </summary>
+    private static void DayAdvanceShowsAfterTheWholeClaim()
+    {
+        // 换天先播完（弹窗先关），其余事件后播完。
+        var board = ClaimableDay();
+        var (_, advanced, _) = Claim(board);
+        var dayAdvance = board.View.Pending.Single();
+        dayAdvance.Land();
+        dayAdvance.Complete();
+        AssertStillThePreviousDay(board, "换天先播完");
+        while (board.View.Pending.Skip(1).Any())
+        {
+            board.View.Pending.First().Complete();
+            AssertStillThePreviousDay(board, "其余事件还有没播完的");
+        }
+        board.View.Pending.Single().Complete();
+        AssertTheNextDay(board, advanced, "换天在先、全部播完后");
+
+        // 其余事件先播完，换天最后播完。
+        board = ClaimableDay();
+        var data = board.View.Data;
+        (_, advanced, _) = Claim(board);
+        dayAdvance = board.View.Pending.Single();
+        dayAdvance.Land();
+        foreach (var play in board.View.Pending.Where(play => play != dayAdvance).ToArray())
+            play.Complete();
+        Check.Equal(advanced.Diamond, data.Diamond, "其余事件播完后日奖励已入账");
+        Check.Equal(CellState.HalfMask, data.Cells[MaskA].State, "其余事件播完后遮罩已解开");
+        AssertStillThePreviousDay(board, "换天还没播完");
+        dayAdvance.Complete();
+        AssertTheNextDay(board, advanced, "换天在后、全部播完后");
+    }
+
+    /// <summary>换天的表现没放行就播完（弹窗被关）：视为放行加播完，其余事件在这次调用里照常起播，全部播完后换天生效。</summary>
+    private static void ClosedWithoutReleaseStillPlaysTheRest()
+    {
+        var board = ClaimableDay();
+        var data = board.View.Data;
+        var (ready, advanced, events) = Claim(board);
+        int plays = board.View.Plays.Count;
+        board.View.Pending.Single().Complete();
+        Check.Sequence(events.Skip(1), board.View.Plays.Skip(plays).Select(play => play.Event),
+            "换天播完的同一次调用里其余事件按事件顺序全部开始");
+        Check.Equal(events.Length - 1, board.View.Pending.Count(), "其余事件都在播");
+        Check.True(!data.CanClaimDay, "没放行就关窗也视为放行：领取入口收起");
+        Check.Equal(ready.Diamond, data.Diamond, "其余事件落地前钻石不变");
+        AssertStillThePreviousDay(board, "其余事件还在播");
+
+        board.View.CompleteAll();
+        AssertTheNextDay(board, advanced, "全部播完后");
+    }
+
+    /// <summary>
+    /// 放行后、部分收益落地时跳到终态（关页、切后台）：任务丢弃、补间直接完成，显示等于逻辑状态（新一天、订单、遮罩、资源），
+    /// 跳到终态不播入场；之后旧表现的落地与完成回调一律忽略。
+    /// </summary>
+    private static void SkippingMidClaimShowsTheNextDay()
+    {
+        var board = ClaimableDay();
+        var data = board.View.Data;
+        var (_, advanced, _) = Claim(board);
+        board.View.Pending.Single().Land();
+        GainPlay(board, RewardType.Diamond).Land();
+        MaskPlay(board, MaskA).Complete();
+        var stale = board.View.Pending.ToArray();
+
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        Check.Equal(1, board.View.CompletedAnimations, "补间直接完成");
+        Check.True(board.Logic.Idle && data.CanInteract, "跳到终态后没有任务、可以操作");
+        board.AssertShows(advanced, "跳到终态后");
+        Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), "跳到终态后显示新一天的订单");
+        Check.Equal(0, board.View.OrderEntrances, "跳到终态不播入场");
+
+        int renders = board.View.Renders;
+        foreach (var play in stale)
+        {
+            play.Land();
+            play.Complete();
+        }
+        Check.Equal(renders, board.View.Renders, "旧表现的回调不重新显示");
+        Check.True(board.Logic.Idle, "旧回调不产生任务");
+        board.AssertShows(advanced, "旧回调之后");
+    }
+
+    /// <summary>
+    /// 放行后、部分收益落地时快照恢复（自动重连恢复打断领取表现）：(a) 恢复到含领取的快照（补发已确认）：补间直接完成，
+    /// 显示新一天（订单、遮罩、资源）、不播入场、解除模态，说明栏是恢复提示；(b) 恢复到领取前的快照（积压被丢弃、需要重放）：
+    /// 回到前一天，领取入口重新出现、可以再领，说明栏是需要重放的恢复提示。两种情况之后旧表现的落地与完成回调一律忽略。
+    /// </summary>
+    private static void RestoringMidClaimShowsTheRestoredDay()
+    {
+        foreach (bool replay in new[] { false, true })
+        {
+            string what = replay ? "恢复到领取前" : "恢复到含领取";
+            var board = ClaimableDay();
+            var data = board.View.Data;
+            var beforeClaim = board.Session.Game.Clone();
+            var (ready, advanced, _) = Claim(board);
+            board.View.Pending.Single().Land();
+            GainPlay(board, RewardType.Diamond).Land();
+            var stale = board.View.Pending.ToArray();
+
+            board.Session.NeedsReplay = replay;
+            board.Session.Restore(replay ? beforeClaim : board.Session.Game.Clone());
+            var restored = replay ? ready : advanced;
+            Check.Equal(1, board.View.CompletedAnimations, $"{what}：补间直接完成（弹窗被关）");
+            Check.True(board.Logic.Idle && data.CanInteract, $"{what}：没有任务、解除模态");
+            board.AssertShows(restored, $"{what}后");
+            Check.Equal(replay ? SubmitEntryCases.TextRestoredReplay : SubmitEntryCases.TextRestored, data.Description,
+                $"{what}：说明栏是对应的恢复提示");
+            if (replay)
+            {
+                Check.Equal(0, data.Orders.Count, $"{what}：订单栏是前一天的（已交付完）");
+                Check.True(data.CanClaimDay, $"{what}：领取入口重新出现");
+            }
+            else
+            {
+                Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), $"{what}：显示新一天的订单");
+                Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
+                Check.True(!data.CanClaimDay, $"{what}：没有领取入口");
+            }
+
+            int renders = board.View.Renders;
+            foreach (var play in stale)
+            {
+                play.Land();
+                play.Complete();
+            }
+            Check.Equal(renders, board.View.Renders, $"{what}：旧表现的回调不重新显示");
+            Check.True(board.Logic.Idle, $"{what}：旧回调不产生任务");
+            board.AssertShows(restored, $"{what}：旧回调之后");
+
+            if (replay)
+            {
+                Claim(board);
+                board.View.CompleteAll();
+                Check.Equal(2, data.Day, $"{what}：再领一次后换天");
+            }
+        }
+    }
+}

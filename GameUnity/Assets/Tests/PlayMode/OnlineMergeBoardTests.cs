@@ -226,7 +226,7 @@ public sealed class OnlineMergeBoardTests
         Assert.That(played.Count(command => command.Kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(rules.Days[0].OrderIds.Count), "第 1 天每个订单交付一次");
         Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
-        Assert.That(session.State.Day, Is.EqualTo(2), "日奖励领取、弹窗关闭后进入第 2 天");
+        Assert.That(session.State.Day, Is.EqualTo(2), "日奖励领取、领取表现播完后进入第 2 天");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
             "全部指令得到服务器确认，待确认队列清空", 60);
         Assert.That(online.Sent.Keys, Is.EqualTo(Enumerable.Range(1, commits.Count).Select(sequence => (long)sequence)),
@@ -336,9 +336,16 @@ public sealed class OnlineMergeBoardTests
         AssertBoard(session.State);
     }
 
+    /// <summary>等断开后的自动重连恢复完（会话发出恢复事件、说明栏不再是“正在恢复”），棋盘按恢复后的状态显示完。</summary>
+    private static IEnumerator WaitForRestoredPresentation(OnlineFixture online, IMergeBoardSession session, int restores)
+    {
+        yield return WaitFor(() => online.Restores > restores && !Feedback().Contains("正在恢复"), "自动重连恢复服务器进度", 30);
+        yield return WaitForPresentation(session);
+    }
+
     /// <summary>
     /// 两次合成都确认后，依次做生产、GM 气泡与领取、处置与背包、交付订单与换天，每段结束等服务器确认并核对与预测一致。
-    /// <paramref name="offline"/> 为真时每段先断开（断网续玩），操作留在本地，重连后一批补发。
+    /// <paramref name="offline"/> 为真时每段先断开（断网续玩），操作留在本地，重连后一批补发（领日奖励等自动重连恢复完再做，见该段注释）。
     /// </summary>
     private static IEnumerator PlayRestOfTheDay(OnlineFixture online, bool offline)
     {
@@ -566,20 +573,24 @@ public sealed class OnlineMergeBoardTests
         AssertTopBar(session.State);
         Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
 
-        // 订单与换天：交付当天全部订单，领取日奖励，奖励弹窗关闭后进入新一天。
-        // 在线直接做；断网续玩先断开，交付和领取留在本地，重连后一批补发。
+        // 订单与换天：交付当天全部订单，领取日奖励，领取表现播完后进入新一天。
+        // 在线直接做；断网续玩先断开，交付留在本地，重连后一批补发。自动重连在断开约 3 秒后恢复快照，
+        // 恢复会按设计关掉没播完的奖励弹窗，所以断网续玩等这次恢复完再领取（#173 奖励飞行变长后，原先领取正好赶在恢复前的时序不再成立）。
         int beforeDay = commits.Count;
         int day = session.State.Day;
+        int restores = online.Restores;
+        Func<IEnumerator> beforeClaim = null;
         if (offline)
         {
             GameClient.Instance.Disconnect();
             Assert.That(Feedback(), Does.Contain("断网续玩"));
+            beforeClaim = () => WaitForRestoredPresentation(online, session, restores);
         }
         // 出包后棋盘又满了：卖掉那个棋子，腾出一格摆订单要的棋子。
         yield return Tap(sellCell);
         yield return Click(Find("m_btnSell"));
         Assert.That(session.State.Cells[sellCell], Is.Zero);
-        yield return CompleteDayAndClaim(session, prefix);
+        yield return CompleteDayAndClaim(session, prefix, beforeClaim);
         Assert.That(session.State.Day, Is.EqualTo(day + 1));
         var dayCommands = commits.Skip(beforeDay).Select(commit => commit.Command.Kind).ToArray();
         Assert.That(dayCommands.Count(kind => kind == MergeCommandType.DeliverOrder),

@@ -107,7 +107,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 领取日奖励换天一次解开多格经营日遮罩：弹窗关闭、奖励飞完后，各格桌布翻开帧动画在同一帧激活、遮罩同时隐藏，
+    /// 领取日奖励换天一次解开多格经营日遮罩：点领取即（与弹窗收起、奖励飞行同时）各格桌布翻开帧动画在同一帧激活、遮罩同时隐藏，
     /// 整批约 0.64 秒各自收起（不是逐格累加），之后棋盘页空闲、显示与逻辑一致。连拍与来源 src-reward-08-03/04 对照。
     /// </summary>
     [UnityTest]
@@ -124,10 +124,10 @@ public sealed partial class OfflineMergeBoardTests
         var claim = Find("m_btnClaimReward").GetComponent<Button>();
         yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", 30);
         yield return Click(claim.gameObject);
-        yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
 
-        yield return WaitFor(() => unlocking.Any(MaskUnlockActive), "遮罩翻开帧动画开始", 10);
+        yield return WaitFor(() => unlocking.Any(MaskUnlockActive), "遮罩翻开帧动画开始", 1);
         float started = Time.time;
+        Assert.That(Exists(nameof(MergeRewardPopupUI)), Is.True, "遮罩在弹窗收起时就翻开，不等弹窗关闭");
         Assert.That(unlocking.Where(cell => !MaskUnlockActive(cell)), Is.Empty, "各格帧动画同一帧激活");
         Assert.That(unlocking.Where(MaskActive), Is.Empty, "各格遮罩同时隐藏");
         yield return CaptureSequence("mask-day-unlock", 4, MASK_UNLOCK_SECONDS / 4);

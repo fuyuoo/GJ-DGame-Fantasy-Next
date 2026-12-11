@@ -63,6 +63,10 @@ namespace GameLogic
         private float m_depotX = float.NaN;
         private float m_claimX = float.NaN;
         private bool m_rendered;
+        // 上一次显示的数据，“将到”时按它重新排位。
+        private MergeBoardViewData m_last;
+        // 奖励棋子快飞到临时奖励仓（来源 ShowIncoming）：仓空时入口以空仓外观提前出现，见 ShowDepotIncoming。
+        private bool m_depotIncoming;
 
         /// <param name="owner">棋盘页窗口：订单栏单元 Widget 挂在它下面。</param>
         /// <param name="template">订单栏单元模板（窗口的 <c>m_itemOrderBarCell</c>），留在原处供布局量取。</param>
@@ -95,11 +99,42 @@ namespace GameLogic
         /// <summary>订单栏单元模板：布局适配从它量取订单卡的尺寸与位置。</summary>
         public MergeOrderBarCell Template => m_template;
 
-        /// <summary>临时奖励仓入口的位置：入仓的奖励棋子飞向它，领取的棋子从它飞出。</summary>
-        public Transform Depot => m_depot.transform;
+        /// <summary>
+        /// 临时奖励仓入口的栈顶棋子图标：入仓的奖励棋子飞向它，领取的棋子从它飞出。不取入口单元本身：单元轴心在左下角。
+        /// </summary>
+        public Transform Depot => m_depot.DepotTop.transform;
 
-        /// <summary>订单卡的位置：交付的棋子飞向它，订单奖励从它飞出。卡片不在栏里时返回空。</summary>
+        /// <summary>订单卡的位置：交付的棋子飞向它，完成时它弹一下再缩小。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
+
+        /// <summary>
+        /// 订单卡上各奖励图标此刻的位置，按订单奖励顺序：订单完成时第 i 条奖励从第 i 个图标飞出（来源从卡片上沿的奖励图标弹出）。
+        /// 卡片不在栏里时为空。
+        /// </summary>
+        public Vector3[] RewardIconsOf(int orderId)
+        {
+            if (!m_cards.TryGetValue(orderId, out var card) || card.Shown == null)
+                return Array.Empty<Vector3>();
+            var rewards = card.Widget.Rewards;
+            var points = new Vector3[Math.Min(card.Shown.Rewards.Count, rewards.Count)];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = rewards[i].Icon.position;
+            return points;
+        }
+
+        /// <summary>
+        /// 来源 RewardDepot ShowIncoming：奖励棋子快到临时奖励仓时，仓里没有显示的棋子就让入口以空仓外观提前出现
+        /// （入口可见、栈顶图标与数量隐藏，按正常布局排位）；仓里已有显示的棋子时外观不变。
+        /// 入口显示出棋子（落地后重新显示）或跳到终态时结束。
+        /// </summary>
+        public void ShowDepotIncoming()
+        {
+            if (m_depotIncoming)
+                return;
+            m_depotIncoming = true;
+            if (m_last != null && m_last.DepotCount == 0)
+                Layout(m_last, false);
+        }
 
         /// <summary>
         /// 订单栏自己启动的补间（入场、滑动补位、列表回滚、领取提示气泡）直接完成，可交付特效停下隐藏，下一次刷新各单元直接就位。
@@ -116,6 +151,7 @@ namespace GameLogic
                 card.Widget.StopDeliverableEffects();
             }
             m_rendered = false;
+            m_depotIncoming = false;
         }
 
         private MergeOrderBarCell CreateCell(string name, float width)
@@ -130,9 +166,21 @@ namespace GameLogic
 
         public void Render(MergeBoardViewData data)
         {
-            bool depotVisible = data.DepotCount > 0;
+            m_last = data;
+            if (data.DepotCount > 0)
+                m_depotIncoming = false;
+            Layout(data, true);
+        }
+
+        /// <param name="fresh">这次显示来自整体重算；为假时只按上次的数据重新排位（“将到”），不重播刚变为可交付和列表回滚。</param>
+        private void Layout(MergeBoardViewData data, bool fresh)
+        {
+            bool incoming = m_depotIncoming && data.DepotCount == 0;
+            bool depotVisible = data.DepotCount > 0 || incoming;
             m_depot.gameObject.SetActive(depotVisible);
-            if (depotVisible)
+            m_depot.DepotTop.gameObject.SetActive(!incoming);
+            m_depot.DepotCount.gameObject.SetActive(!incoming);
+            if (data.DepotCount > 0)
             {
                 if (data.DepotTopPiece != m_depotTopPiece)
                 {
@@ -177,12 +225,13 @@ namespace GameLogic
                 bool created = !m_cards.TryGetValue(order.OrderId, out var card);
                 if (created)
                     m_cards[order.OrderId] = card = CreateCard(order);
-                scrollToFront |= order.BecameDeliverable && m_rendered;
+                bool became = fresh && order.BecameDeliverable;
+                scrollToFront |= became && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
                     !card.Shown.Owned.SequenceEqual(order.Owned))
                     Show(card, order);
                 Place(card.Cell, ref card.X, x, !created);
-                if (created && data.OrdersEntering)
+                if (created && fresh && data.OrdersEntering)
                 {
                     // 新一天的订单依次弹出。
                     card.Body.localScale = Vector3.zero;
@@ -190,7 +239,7 @@ namespace GameLogic
                         .SetLink(card.Body.gameObject);
                 }
                 // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。
-                if (order.BecameDeliverable)
+                if (became)
                     card.Widget.PlayBecameDeliverable();
                 x += CARD_WIDTH + GAP;
             }

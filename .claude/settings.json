@@ -1,5 +1,4 @@
 {
-  "subagentPromptCacheTtl": "1h",
   "permissions": {
     "deny": [
       "mcp__luban__generate",

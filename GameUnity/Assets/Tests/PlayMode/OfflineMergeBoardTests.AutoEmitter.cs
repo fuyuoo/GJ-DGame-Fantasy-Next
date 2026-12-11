@@ -74,6 +74,7 @@ public sealed partial class OfflineMergeBoardTests
             var flights = new List<Flight>();
             yield return TrackFlights(session, flights);
             Assert.That(flights, Has.Count.EqualTo(spawned.Length), "每件产物一次飞行");
+            Assert.That(flights.Select(flight => flight.Layer), Is.All.EqualTo("m_tfFly"), "产物飞行仍在飞行层 m_tfFly");
             var origin = Find($"MergeCell{center}").transform.position;
             for (int i = 0; i < spawned.Length; i++)
             {

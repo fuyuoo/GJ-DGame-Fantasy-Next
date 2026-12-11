@@ -16,6 +16,9 @@ namespace GameLogic
         /// 开始播放一条事件的表现，立即返回。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
         /// 之后可以继续播收尾动画；播完调用 <paramref name="complete"/>，参数为是否出错。两个回调都可以在本方法返回前同步调用。
         /// 取消后尽快结束，回调调不调都会被忽略。
+        /// 换天（<see cref="MergeEventKind.DayAdvanced"/>，奖励弹窗）的 <paramref name="land"/> 是“放行”：玩家点下领取时调用，
+        /// 队列在这次调用里起播这条指令的其余全部事件（日奖励收益、经营日遮罩）；没放行就 <paramref name="complete"/> 视为放行加播完。
+        /// 换天的显示变化不随它落地，等换天与其余事件全部播完才生效。
         /// </summary>
         /// <param name="command">产生这条事件的指令：订单奖励从订单卡飞出，日奖励从奖励弹窗飞出。</param>
         void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token);
@@ -43,7 +46,7 @@ namespace GameLogic
     /// 每条指令的结果交给 <see cref="MergePresentationQueue"/> 播放，落地时才更新 <see cref="MergeBoardShownState"/>
     /// 里界面当前显示的内容（格子、顶栏资源、临时奖励仓）。花费不延迟。
     /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天所有订单的表现都播完才出现领取日奖励入口；
-    /// 领取后奖励弹窗关闭前整个棋盘不可操作，关闭后才显示新一天的订单和解开的遮罩。
+    /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩）播完前整个棋盘不可操作，播完才显示新一天的订单。
     /// 棋盘空闲时自动提交非玩家输入的自动补位（见 <see cref="SubmitAutoEmit"/>）。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
@@ -353,10 +356,10 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 领取入口是否显示：可领取已经落地，而且没有订单的表现还在播。
+        /// 领取入口是否显示：可领取已经落地，没有订单的表现还在播，也还没在奖励弹窗点领取（来源点领取即收起入口）。
         /// 各单的表现并行播放，后交付的一单可能先播完，入口要等最慢的一单。
         /// </summary>
-        private bool ClaimShown => m_shown.DayRewardReady && !m_queue.PlaysOrder;
+        private bool ClaimShown => m_shown.DayRewardReady && !m_queue.PlaysOrder && !m_queue.DayReleased;
 
         /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
         public void ClaimDayReward()
@@ -500,7 +503,7 @@ namespace GameLogic
                 return;
             }
 
-            // 领取日奖励：奖励弹窗关闭（换天落地）前整个棋盘不可操作。
+            // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
             m_shown.Modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
             m_queue.Enqueue(commit);
         }

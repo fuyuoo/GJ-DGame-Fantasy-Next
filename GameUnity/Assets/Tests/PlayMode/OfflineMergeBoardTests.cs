@@ -632,9 +632,10 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 资源奖励飞向顶栏对应的图标：出售得金币、收取体力资源棋子、领日奖励得钻石（交付订单的金币从订单卡飞出，一并检查）。
-    /// 每个飞行图标消失前最后一帧离落点图标的距离小于起点距离的 10%。
-    /// 受控配置在处置用的局面上把第 1 天的订单只留一张，日奖励只给钻石。
+    /// 资源奖励飞向顶栏对应的图标：出售得金币、收取体力资源棋子、交付订单（金币与钻石 10 从订单卡飞出）、领日奖励得钻石 3。
+    /// 来源奖励飞行编排（spec #167 Q4）：全部在奖励飞行层，每条 clamp(数量, 1, 4) 枚——钻石 3 飞 3 枚、10 飞 4 枚；
+    /// 图标是该资源类型的序列帧（按模板贴图认类型），帧动画在播、帧率 60；每枚消失前最后一帧离落点图标的距离小于起点距离的 10%。
+    /// 受控配置在处置用的局面上把第 1 天的订单只留一张并加一条钻石 10，日奖励只给钻石 3。
     /// </summary>
     [UnityTest]
     public IEnumerator ResourceRewardsFlyToTheirTopBarIcons() => Run(ResourceRewardsFlyToTheirTopBarIconsSteps());
@@ -649,15 +650,22 @@ public sealed partial class OfflineMergeBoardTests
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
             var config = DisposalRules(production);
             var tables = ControlledTables(config.Rules, "fly-target-test");
+            int orderId = production.Days[0].OrderIds[0];
             tables.Days = production.Days.Select((day, index) => index == 0
-                ? new MergeDay(day.Day, new[] { new RewardEntry(RewardType.Diamond, 0, 3) }, new[] { day.OrderIds[0] })
+                ? new MergeDay(day.Day, new[] { new RewardEntry(RewardType.Diamond, 0, 3) }, new[] { orderId })
                 : day).ToArray();
+            tables.Orders = config.Rules.Orders.Values.Select(order => order.Id == orderId
+                ? new MergeOrder(order.Id, order.Requirements,
+                    order.Rewards.Append(new RewardEntry(RewardType.Diamond, 0, 10)).ToArray())
+                : order).ToArray();
             var rules = MergeRules.FromTables(tables);
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             var flights = new List<Flight>();
+            var diamondTexture = RewardFlyTexture(RewardType.Diamond);
+            int Diamonds(IEnumerable<Flight> phase) => phase.Count(flight => flight.Texture == diamondTexture);
 
             // 出售：金币从这一格飞出。
             yield return Tap(config.SellCell);
@@ -675,7 +683,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.State.Cells[config.Empty], Is.Zero, "体力资源棋子被收取");
             yield return TrackFlights(session, flights);
 
-            // 交付唯一的订单（金币从订单卡飞出），再领日奖励：钻石从奖励弹窗所在的屏幕中央飞出。
+            // 交付唯一的订单（金币从订单卡飞出），再领日奖励：钻石从奖励弹窗里的钻石图标处飞出。
             foreach (var need in rules.Orders[rules.Days[0].OrderIds[0]].Requirements)
             {
                 for (int i = 0; i < need.Count; i++)
@@ -683,28 +691,47 @@ public sealed partial class OfflineMergeBoardTests
                         need.PieceId, 0), out var placed) && placed == MergeRejection.None, Is.True, "GM 摆出订单要的棋子");
             }
             yield return WaitForPresentation(session);
+            var delivered = new List<Flight>();
             yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
-            yield return TrackFlights(session, flights);
+            yield return TrackFlights(session, delivered);
+            Assert.That(Diamonds(delivered), Is.EqualTo(4), "订单的钻石 10 飞 4 枚");
+            flights.AddRange(delivered);
             yield return WaitFor(() => Exists("MergeDayRewardEntry"), "出现领取日奖励入口", 30);
             yield return Click(Find("m_btnClaim"));
             yield return WaitFor(() => Exists(nameof(MergeRewardPopupUI)), "弹出奖励弹窗");
             yield return WaitFor(() => Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
+            var claimed = new List<Flight>();
             yield return Click(Find("m_btnClaimReward"));
-            yield return TrackFlights(session, flights);
+            yield return TrackFlights(session, claimed);
+            Assert.That(Diamonds(claimed), Is.EqualTo(3), "日奖励的钻石 3 飞 3 枚");
+            flights.AddRange(claimed);
 
+            // 交付时订单要的棋子从格子飞向订单卡，仍在飞行层 m_tfFly；其余全是奖励飞行层里的资源序列帧。
+            var required = rules.Orders[orderId].Requirements.Select(need => TbMergePieceConfig.DataMap[need.PieceId].Icon).ToArray();
+            Assert.That(flights.Where(flight => flight.Layer == "m_tfFly" && !required.Contains(flight.Icon))
+                .Select(flight => flight.Icon), Is.Empty, "飞行层里只有交付的棋子");
+            var resources = new[] { RewardType.Gold, RewardType.Stamina, RewardType.Diamond }.Select(RewardFlyTexture).ToArray();
+            Assert.That(flights.Where(flight => flight.Layer == "m_tfRewardFly" && !resources.Contains(flight.Texture))
+                .Select(flight => flight.Icon), Is.Empty, "奖励飞行层里的图标都是资源序列帧");
+            Assert.That(flights.Where(flight => resources.Contains(flight.Texture)).Select(flight => flight.Layer),
+                Is.All.EqualTo("m_tfRewardFly"), "资源奖励都在奖励飞行层");
             foreach (var (type, node) in new[]
                      {
                          (RewardType.Gold, "m_tfCoinImg"), (RewardType.Stamina, "m_tfEnergyImg"),
                          (RewardType.Diamond, "m_tfDiamondImg")
                      })
             {
-                string icon = TbMergeResourceConfig.DataMap[(MergeRewardType)type].Icon;
+                var texture = RewardFlyTexture(type);
                 var target = Find(node).transform.position;
-                var matched = flights.Where(flight => flight.Icon == icon).ToArray();
+                var matched = flights.Where(flight => flight.Texture == texture).ToArray();
                 Assert.That(matched, Is.Not.Empty, $"{type} 有飞行图标");
                 foreach (var flight in matched)
+                {
+                    Assert.That(flight.Animated, Is.True, $"{type} 的飞行图标序列帧在播");
+                    Assert.That(flight.Fps, Is.EqualTo(60f), $"{type} 的序列帧按 60 帧播放");
                     Assert.That(Vector3.Distance(flight.Last, target),
                         Is.LessThan(0.1f * Vector3.Distance(flight.Start, target)), $"{type} 的飞行图标落在顶栏 {node}");
+                }
             }
         }
         finally
@@ -716,37 +743,62 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>一个飞行图标：图标名、第一次看到时的位置和消失前最后一帧的位置。</summary>
+    /// <summary>
+    /// 一个飞行图标：所在飞行层（<c>m_tfFly</c> 或奖励飞行层 <c>m_tfRewardFly</c>）、第一次看到时的图标名与贴图
+    /// （资源奖励是序列帧，按贴图认资源类型）、帧动画是否在播与帧率、逐帧的位置与倾斜，以及第一次看到时的位置和消失前最后一帧的位置。
+    /// </summary>
     private sealed class Flight
     {
+        public string Layer;
         public string Icon;
+        public Texture Texture;
+        public bool Animated;
+        public float Fps;
         public Vector3 Start;
         public Vector3 Last;
+        /// <summary>消失前最后一帧的 <see cref="Time.frameCount"/>。</summary>
+        public int LastFrame;
+        public readonly List<(int Frame, Vector3 Position, float Tilt)> Path = new();
     }
 
-    /// <summary>逐帧记录飞行层里的飞行图标，直到表现任务全部落地、飞行图标都消失。</summary>
-    private static IEnumerator TrackFlights(IMergeBoardSession session, List<Flight> flights)
+    /// <summary>两个飞行层里正在飞的图标（实例名 <c>MergeRewardFly</c>）。</summary>
+    internal static Transform[] FlyingIcons() => new[] { "m_tfFly", "m_tfRewardFly" }
+        .SelectMany(layer => Find(layer).transform.Cast<Transform>()).Where(child => child.name == "MergeRewardFly").ToArray();
+
+    /// <summary>资源奖励飞行图标的贴图：取该资源类型的飞行模板（生成绑定名 <c>m_goRewardFly…</c>）上的序列帧贴图。</summary>
+    private static Texture RewardFlyTexture(RewardType type) =>
+        Find($"m_goRewardFly{type}", active: false).GetComponent<Image>().sprite.texture;
+
+    /// <summary>
+    /// 逐帧记录两个飞行层里的飞行图标，直到表现任务全部落地、飞行图标都消失。<paramref name="onFrame"/> 每帧在记录后调用一次，
+    /// 供用例同一帧读取顶栏数值等显示。
+    /// </summary>
+    private static IEnumerator TrackFlights(IMergeBoardSession session, List<Flight> flights, Action onFrame = null)
     {
-        var layer = Find("m_tfFly").transform;
         var seen = new Dictionary<int, Flight>();
         var deadline = Time.realtimeSinceStartup + 30;
         while (true)
         {
-            bool flying = false;
-            foreach (Transform child in layer)
+            var flying = FlyingIcons();
+            foreach (var child in flying)
             {
-                if (child.name != "MergeRewardFly")
-                    continue;
-                flying = true;
                 if (!seen.TryGetValue(child.GetInstanceID(), out var flight))
                 {
+                    var anim = child.GetComponent<SpriteAnim>();
+                    var sprite = child.GetComponent<Image>().sprite;
                     seen[child.GetInstanceID()] = flight = new Flight
-                        { Icon = child.GetComponent<Image>().sprite.name, Start = child.position };
+                    {
+                        Layer = child.parent.name, Icon = sprite.name, Texture = sprite.texture,
+                        Animated = anim != null && anim.IsPlaying, Fps = anim != null ? anim.Fps : 0f, Start = child.position
+                    };
                     flights.Add(flight);
                 }
                 flight.Last = child.position;
+                flight.LastFrame = Time.frameCount;
+                flight.Path.Add((Time.frameCount, child.position, Mathf.DeltaAngle(0f, child.localEulerAngles.z)));
             }
-            if (!flying && PresentationLanded(session))
+            onFrame?.Invoke();
+            if (flying.Length == 0 && PresentationLanded(session))
                 yield break;
             Assert.That(Time.realtimeSinceStartup, Is.LessThan(deadline), "表现任务全部落地");
             yield return null;
@@ -897,10 +949,10 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// GM 离线棋盘用受控配置（第 1 天一单，见 <see cref="OrderRules"/>）完成第 1 天并换天：订单卡完成动画播完后消失，
-    /// 领取入口出现，奖励弹窗按传入的日奖励显示，关闭后显示新一天的订单和解开的遮罩。
+    /// 领取入口出现，奖励弹窗按传入的日奖励显示，领取表现播完后显示新一天的订单和解开的遮罩。
     /// 换天后的进度随 GM 存档读回；清空后从第 1 天重新开始。
-    /// 落地前后的订单卡、金币、领取入口与弹窗期间不可操作由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c>、
-    /// <c>ClaimEntryAppearsAfterTheLastOrderLands</c>、<c>BoardStaysModalUntilTheDayAdvanceLands</c> 覆盖。
+    /// 落地前后的订单卡、金币、领取入口与领取表现期间不可操作由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c>、
+    /// <c>ClaimEntryAppearsAfterTheLastOrderLands</c>、<c>DayAdvanceShowsAfterTheWholeClaim</c> 覆盖。
     /// </summary>
     [UnityTest]
     public IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup() =>
@@ -1067,7 +1119,7 @@ public sealed partial class OfflineMergeBoardTests
 
             s_sessionType.GetMethod("Load").Invoke(session, null);
             yield return null;
-            Assert.That(Exists("MergeRewardFly"), Is.False, "没播完的飞行表现被丢弃");
+            Assert.That(FlyingIcons(), Is.Empty, "没播完的飞行表现被丢弃：两个飞行层都没有飞行图标");
             AssertOrderBar(session);
             var cards = OrderCards();
             var settled = cards.Select(card => ((RectTransform)card).anchoredPosition.x).ToArray();
@@ -1182,11 +1234,9 @@ public sealed partial class OfflineMergeBoardTests
             int day = session.State.Day;
             yield return DeliverDayAndOpenRewardPopup(session);
             Assert.That(Shown("m_textDay"), Is.EqualTo(day.ToString()),
-                "弹窗关闭前顶栏还是前一天");
+                "点领取前顶栏还是前一天");
 
-            // 框架的驱动脚本把 OnApplicationPause 转给注册的监听。
-            UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(driver => driver.GetType().Name == "MainMonoBehaviour")
-                .SendMessage("OnApplicationPause", true);
+            SimulatePause(true);
             yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "切后台时奖励弹窗关掉");
             Assert.That(session.State.Day, Is.EqualTo(day + 1));
             yield return WaitForIcons(session);
@@ -1331,8 +1381,10 @@ public sealed partial class OfflineMergeBoardTests
     /// 完成当前经营日的全部订单并领取日奖励，沿途核对订单栏、领取入口和奖励弹窗。在线、断网续玩和 GM 离线共用。
     /// 需求棋子用 GM 指令摆到空格（最后一单的第一个棋子再放进背包，走一次从背包扣）；要求棋盘上至少有一个空格。
     /// 订单完成动画落地前的订单卡、金币与领取入口由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c> 覆盖。
+    /// <paramref name="beforeClaim"/> 在点领取入口之前运行（断网续玩用它等自动重连恢复完，见调用处）。
     /// </summary>
-    internal static IEnumerator CompleteDayAndClaim(IMergeBoardSession session, string prefix)
+    internal static IEnumerator CompleteDayAndClaim(IMergeBoardSession session, string prefix,
+        Func<IEnumerator> beforeClaim = null)
     {
         var rules = session.Rules;
         int day = session.State.Day;
@@ -1404,6 +1456,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return Drag(move.Source, move.Target);
         Assert.That(session.State, Is.Not.SameAs(idle), "未领取日奖励时棋盘照常可用");
         yield return WaitForPresentation(session);
+        if (beforeClaim != null)
+            yield return beforeClaim();
 
         var unlocking = Enumerable.Range(0, session.State.Cells.Count).Where(cell =>
             session.State.States[cell] == CellState.DayMask && rules.InitialBoard[cell].UnlockDay <= day + 1).ToArray();
@@ -1426,8 +1480,8 @@ public sealed partial class OfflineMergeBoardTests
                 .Select(item => Find(item, "m_imgIcon").GetComponent<Image>().sprite.name).OrderBy(icon => icon)
                 .SequenceEqual(rewards.Select(RewardIcon).OrderBy(icon => icon)), "奖励弹窗图标加载完成");
 
-        // 弹窗关闭前：棋盘不可操作，界面还停在前一天。
-        Assert.That(Shown("m_textCalendarDay"), Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
+        // 点领取前：棋盘不可操作，界面还停在前一天。
+        Assert.That(Find("m_tmpCalendarDay").GetComponent<TextMeshProUGUI>().text, Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
         var shown = Resources.FindObjectsOfTypeAll<GameObject>()
             .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy).ToArray();
         Assert.That(shown.Select(item => (Find(item, "m_imgIcon").GetComponent<Image>().sprite.name,
@@ -1437,33 +1491,33 @@ public sealed partial class OfflineMergeBoardTests
         var blocked = FirstMove(session);
         yield return Drag(blocked.Source, blocked.Target);
         yield return Tap(blocked.Source);
-        Assert.That(session.State, Is.SameAs(advanced), "弹窗关闭前棋盘不可操作");
+        Assert.That(session.State, Is.SameAs(advanced), "点领取前棋盘不可操作");
         Assert.That(Shown("m_textDay"), Is.EqualTo(day.ToString()),
-            "弹窗关闭前顶栏还是前一天");
-        Assert.That(OrderCards(), Is.Empty, "弹窗关闭前不显示新订单");
+            "点领取前顶栏还是前一天");
+        Assert.That(OrderCards(), Is.Empty, "点领取前不显示新订单");
         foreach (int cell in unlocking)
-            Assert.That(MaskActive(cell), Is.True, "弹窗关闭前遮罩还盖着");
-        Assert.That(Shown("m_textDiamond"), Is.EqualTo(ready.Diamond.ToString()), "弹窗关闭前日奖励还没入账显示");
+            Assert.That(MaskActive(cell), Is.True, "点领取前遮罩还盖着");
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(ready.Diamond.ToString()), "点领取前日奖励还没入账显示");
         yield return WaitFor(() => Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
         yield return Capture($"{prefix}-day-reward-popup");
 
         yield return Click(Find("m_btnClaimReward"));
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
-        // 关闭后：新一天的订单入场，遮罩解开，棋盘恢复操作。
-        yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗关闭后显示新一天的订单");
+        // 领取表现播完后：新一天的订单入场，遮罩解开，棋盘恢复操作。
+        yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
         Assert.That(claimGlow.activeInHierarchy, Is.False, "领取后入口隐藏，礼包发光一起隐藏");
         Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()));
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
         foreach (int cell in unlocking)
-            Assert.That(MaskActive(cell), Is.False, "弹窗关闭后遮罩解开");
+            Assert.That(MaskActive(cell), Is.False, "领取表现播完后遮罩解开");
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
         yield return Capture($"{prefix}-next-day");
         var free = FirstMove(session);
         yield return Drag(free.Source, free.Target);
-        Assert.That(session.State, Is.Not.SameAs(advanced), "弹窗关闭后棋盘恢复操作");
+        Assert.That(session.State, Is.Not.SameAs(advanced), "领取表现播完后棋盘恢复操作");
         yield return WaitForPresentation(session);
     }
 
@@ -1988,9 +2042,12 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textDay"), Is.EqualTo(state.Day.ToString()), "经营日");
     }
 
-    /// <summary>等表现任务全部落地：格子、顶栏资源和临时奖励仓入口都与最新逻辑状态一致。</summary>
+    /// <summary>
+    /// 等表现任务全部落地并播完：格子、顶栏资源和临时奖励仓入口都与最新逻辑状态一致，两个飞行层里也没有飞行图标
+    /// （奖励第一枚到达就兑现，最后一枚到达时这条表现才播完）。
+    /// </summary>
     internal static IEnumerator WaitForPresentation(IMergeBoardSession session) =>
-        WaitFor(() => PresentationLanded(session), "表现任务全部落地", 30);
+        WaitFor(() => PresentationLanded(session) && FlyingIcons().Length == 0, "表现任务全部落地、飞行图标都消失", 30);
 
     /// <summary>等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。</summary>
     internal static IEnumerator WaitForIdle() => WaitFor(() =>
@@ -2014,6 +2071,11 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
         Assert.That(ready(), Is.True, expected);
     }
+
+    /// <summary>模拟切后台（<paramref name="paused"/> 为 true）或回到前台：框架的驱动脚本把 OnApplicationPause 转给注册的监听。</summary>
+    internal static void SimulatePause(bool paused) =>
+        UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(driver => driver.GetType().Name == "MainMonoBehaviour")
+            .SendMessage("OnApplicationPause", paused);
 
     /// <summary>目录 Library/DGame.MergeBoard.Screenshots 存在时把当前画面存进去，作为验收附件。</summary>
     internal static IEnumerator Capture(string name)
