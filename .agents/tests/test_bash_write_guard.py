@@ -75,6 +75,11 @@ DENY = [
     ("both-streams", "cmd &> build.log", "R1", None),
     ("sed-suffix", "sed -e 's/a/b/' -i.bak docs/a.md", "R3", None),
     ("python-here-string", "python3 - <<< \"open('a.md','w')\"", "R4", None),
+    # R1 operators without their own sample before the #156 review: >|, &>>, N>, N>>.
+    ("noclobber-override", "echo x >| docs/a.md", "R1", None),
+    ("both-streams-append", "cmd &>> build.log", "R1", None),
+    ("fd-redirect", "cmd 2> docs/e.log", "R1", None),
+    ("fd-append", "cmd 2>> docs/e.log", "R1", None),
 ]
 
 # R6 (#163): the guard takes the home directory from HOME / USERPROFILE, faked here as C:\Users\probe.

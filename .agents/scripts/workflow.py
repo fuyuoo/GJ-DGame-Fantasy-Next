@@ -28,7 +28,8 @@ def parser():
     approval = commands.add_parser("approve", help="Record reviewed approval for a Luban preview plan.")
     approval.add_argument("--plan", required=True, type=Path)
     approval.add_argument("--by", required=True, help="Entry that triggered the approval, not a login name: "
-                               "'feature-build', 'repo-maintain' or '对话', optionally ' #<issue>'.")
+                               "'feature-build' or '对话' (also for exports the user confirms in repo-maintain), "
+                               "optionally ' #<issue>'.")
     approval.add_argument("--reason", required=True, help="Authorization source: user confirmation or 'feature-build #<spec>' "
                                "(no leading /: Git Bash rewrites it into a drive path, which is blocked).")
     luban_parser = commands.add_parser("luban", help="Validate or explicitly authorize the DGame client and server export.")
@@ -76,7 +77,7 @@ def dispatch(run, args):
                 if entry["status"] == "passed":
                     plan = entry["result"]["plan"]
                     run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by \"<入口> #<issue号>\" --reason <授权来源>"
-                                        "（入口取 feature-build、repo-maintain 或 对话），"
+                                        "（入口取 feature-build 或 对话，repo-maintain 中经用户确认的导表写 对话），"
                                         f"再 python .agents/scripts/workflow.py luban apply --plan {plan} --approval <approve 输出的 approval.json>")
             else:
                 plan = read_json(args.plan)

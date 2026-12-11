@@ -194,7 +194,7 @@ try {
             try { Remove-Item -LiteralPath $dbDir -Recurse -Force }
             catch { Write-Warning "删除 MongoDB 数据目录失败：$dbDir：$($_.Exception.Message)" }
         } else {
-            "保留 MongoDB 数据目录：$dbDir"
+            if (Test-Path -LiteralPath $dbDir) { "保留 MongoDB 数据目录：$dbDir" }
             '历史数据目录预览：python -X utf8 .agents/scripts/workflow.py clean-fixture-db（--apply 删除须用户确认）'
         }
     }

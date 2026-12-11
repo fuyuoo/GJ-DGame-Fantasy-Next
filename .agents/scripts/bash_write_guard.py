@@ -39,9 +39,22 @@ LEADING = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time
 WRITE_OPS = {">", ">>", ">|", "&>", "&>>", ">&"}
 PY_INFO = {"--version", "--help", "--help-all", "--help-env", "--help-xoptions"}
 
+
+def native(path):
+    """Git Bash drive form `/c/x` as `c:/x` on Windows; other paths unchanged."""
+    drive = DRIVE.match(path) if WINDOWS else None
+    return f"{drive.group(1)}:/{drive.group(2) or ''}" if drive else path
+
+
+def home(var):
+    return native(os.environ.get(var) or os.path.expanduser("~"))
+
+
 # R6: user-level settings and credentials files directly under `~/.claude/`; session logs and memory stay readable.
 SECRET_NAMES = ("settings*.json", ".credentials*")
 SECRET_SAMPLES = ("settings.json", "settings.local.json", ".credentials.json")
+CLAUDE_DIRS = sorted({os.path.normcase(os.path.normpath(os.path.join(home(var), ".claude")))
+                      for var in ("HOME", "USERPROFILE") if os.path.isabs(home(var))})
 GLOB = re.compile(r"[*?\[]")
 HOME_REF = re.compile(r"^(?:~|\$\{?(?:env:)?(HOME|USERPROFILE)\}?|%(HOME|USERPROFILE)%)(?=[\\/]|$)", re.I)
 CODE_PATH = re.compile(r"""[^\s'"`(),;|&<>=]*[\\/]\.claude[\\/]+[^\s'"`(),;|&<>=\\/]+""", re.I)
@@ -299,12 +312,9 @@ def resolve(text, cwd):
     """Absolute normalized path, or None when the target is dynamic, a device or outside any checkout path."""
     if not text or "$" in text or "`" in text or text.startswith("~"):
         return None
-    if WINDOWS:
-        drive = DRIVE.match(text)
-        if drive:
-            text = f"{drive.group(1)}:/{drive.group(2) or ''}"
-        elif text.startswith(("/", "\\")) or text.upper().rstrip(":") == "NUL":
-            return None  # Git Bash root, /tmp, /usr, /dev/null, UNC paths and the NUL device: outside the repository
+    text = native(text)
+    if WINDOWS and (text.startswith(("/", "\\")) or text.upper().rstrip(":") == "NUL"):
+        return None  # Git Bash root, /tmp, /usr, /dev/null, UNC paths and the NUL device: outside the repository
     if not os.path.isabs(text):
         if cwd is None:
             return None
@@ -322,20 +332,6 @@ def protected(path):
     if norm == runs or norm.startswith(runs + os.sep):
         return None
     return os.path.relpath(path, REPO).replace("\\", "/")
-
-
-def native(path):
-    """Git Bash drive form `/c/x` as `c:/x` on Windows; other paths unchanged."""
-    drive = DRIVE.match(path) if WINDOWS else None
-    return f"{drive.group(1)}:/{drive.group(2) or ''}" if drive else path
-
-
-def home(var):
-    return native(os.environ.get(var) or os.path.expanduser("~"))
-
-
-CLAUDE_DIRS = sorted({os.path.normcase(os.path.normpath(os.path.join(home(var), ".claude")))
-                      for var in ("HOME", "USERPROFILE") if os.path.isabs(home(var))})
 
 
 def home_path(text, tilde, cwd):

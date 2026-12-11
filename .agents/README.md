@@ -118,7 +118,7 @@ python -X utf8 .agents/scripts/workflow.py clean-fixture-db --apply
 
 原生 Unity 写入先读取目标，明确工程、命令、输入和影响路径；支持 `dry_run` 时直接预览，无该参数时展示具体变更范围。普通任务内操作使用已有授权，删除、覆盖、设置、依赖、平台和真实构建遵守仓库授权要求。
 
-Luban 生产导表继续使用 preview、approve、apply。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`approve --by` 写触发审批的入口名（`feature-build`、`repo-maintain` 或 `对话`，可带 ` #<issue号>`），`--reason` 写明授权来源。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
+Luban 生产导表继续使用 preview、approve、apply。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`approve --by` 写触发审批的入口名（`feature-build` 或 `对话`，可带 ` #<issue号>`；repo-maintain 中经用户在对话里确认的导表写 `对话 #<号>`），`--reason` 写明授权来源。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
 
 Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)；目标、隔离、审批指纹、逐端失败、退出码与下一步见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 

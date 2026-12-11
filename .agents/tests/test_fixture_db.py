@@ -4,6 +4,7 @@ import _winapi
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import types
@@ -103,7 +104,8 @@ class CleanFixtureDbTests(TempProjectTestCase):
                      "protocol-save-probe/release-run/database/collection.wt", "f135/shot.png"):
             self.assertTrue((self.runs / kept).is_file(), kept)
         self.assertTrue((self.project_path.parent / "outside" / "keep.wt").is_file())
-        self.assertTrue(fixture_db.is_link(self.database(LINKED)))
+        self.assertTrue(os.path.lexists(self.database(LINKED)))
+        self.assertTrue((Path(self.database(LINKED)) / "keep.wt").is_file())
         self.assertEqual({item["path"]: item["reason"] for item in found["skipped"]},
                          {self.database(IN_USE): "运行中的 mongod 正在使用",
                           self.database(LINKED): "目录联接或符号链接"})

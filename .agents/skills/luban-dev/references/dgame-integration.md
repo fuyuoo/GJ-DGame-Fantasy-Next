@@ -51,7 +51,7 @@ GameServer/Configs/Json/    # Json 输出
 - **目标**：`validate`、`test`、`preview` 的 `--target` 取 `all`（默认，先客户端后服务端）、`client` 或 `server`；`apply` 的目标取自 plan。`preview --mode` 取 `lazyload`（默认）或 `standard`，两者不自动互相回退。
 - **隔离**：`validate`、`test` 和 preview 在 `.agents/runs/<run-id>/` 下只复制 `GameConfig/`，副本的 `path_define.*` 用已跟踪的 `path_define_tmp.*` 覆盖，其余与生产相同：同一个 `gen_bin` 脚本、同一份文本，不预放桥接文件，产物不落在隔离目录之外。两端共用同一份副本，各自按 Workflow 的 `Side` 声明核对清单，脚本产物（含桥接文件）不在声明路径即失败并列出缺失路径；`test` 每种模式导两次并比较。
 - **审批指纹**：preview 记录隔离产物清单、按目标列出的写入目录和指纹。指纹是导表输入（`GameConfig/`）与本次目标生产输出（输出目录与桥接文件）的逐文件哈希，不含 `.meta`、缓存目录和 Excel 打开源表时生成的 `~$*` 锁文件，不含 `HEAD` 和仓库其他路径。approve、apply 时不一致即 blocked，列出前 10 条变化路径及新增、删除、修改，需重新 preview。
-- **审批**：`approve --plan --by --reason` 三项必填。`--by` 写触发审批的入口名，不写登录名：`feature-build`、`repo-maintain`（调用入口即授权的导表）或 `对话`（用户在对话里逐次确认），可带 ` #<issue号>`，如 `feature-build #156`、`对话 #59`，其他值 blocked。`--reason` 写授权来源（Git Bash 会把以 `/` 开头的值改写成 Git 安装路径，写成 `feature-build #<spec>` 这样不带前导斜杠；`--by` 或 `--reason` 以盘符路径开头时 blocked）；一份 plan 的审批只能被 apply 消费一次，再次 apply 即 blocked。plan 格式变化后旧 plan 一律 blocked，重新 preview。
+- **审批**：`approve --plan --by --reason` 三项必填。`--by` 写触发审批的入口名，不写登录名：`feature-build`（调用入口即授权的导表）或 `对话`（用户在对话里逐次确认；repo-maintain 中经用户在对话里确认的导表也写 `对话 #<号>`），可带 ` #<issue号>`，如 `feature-build #156`、`对话 #59`，其他值 blocked。`--reason` 写授权来源（Git Bash 会把以 `/` 开头的值改写成 Git 安装路径，写成 `feature-build #<spec>` 这样不带前导斜杠；`--by` 或 `--reason` 以盘符路径开头时 blocked）；一份 plan 的审批只能被 apply 消费一次，再次 apply 即 blocked。plan 格式变化后旧 plan 一律 blocked，重新 preview。
 - **apply**：按目标逐端运行生产脚本，产物与隔离清单逐文件比对。任一端失败即停止，消息写明失败端本身是否已写入、另一端是否已写入；不自动回滚或重试。通过即退出码 0，随后按输出的下一步提示刷新并编译 Unity Editor，再跑 `verify --profile code`。
 - **超时**：先核对真实状态，不自动重放。
 
