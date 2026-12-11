@@ -434,9 +434,10 @@ namespace GameLogic
 
         /// <summary>
         /// 买体力：商城体力格与体力不足弹窗共用。扣钻立即显示，体力随表现落地；飞行起点由调用方提交前向表现层登记。
-        /// 返回是否被接受（弹窗买成功才关）。
+        /// 返回是否被接受（弹窗买成功才关）；<paramref name="rejection"/> 是被拒的原因（钻石不足时弹窗另播不可购买音效），没提交时为 None。
         /// </summary>
-        public bool BuyStamina() => Submit(MergeCommand.BuyStamina(m_session.Rules.Shop.StaminaProductId));
+        public bool BuyStamina(out MergeRejection rejection) =>
+            Submit(MergeCommand.BuyStamina(m_session.Rules.Shop.StaminaProductId), out rejection);
 
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
         public void ClaimReward()
@@ -452,8 +453,13 @@ namespace GameLogic
         /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。返回指令是否被接受。
         /// </summary>
         /// <param name="cells">指令涉及的棋盘格；没有选中（-1）时不提交。</param>
-        private bool Submit(MergeCommand command, params int[] cells)
+        private bool Submit(MergeCommand command, params int[] cells) => Submit(command, out _, cells);
+
+        /// <inheritdoc cref="Submit(MergeCommand, int[])"/>
+        /// <param name="rejection">被拒的原因；接受或没提交时为 None。</param>
+        private bool Submit(MergeCommand command, out MergeRejection rejection, params int[] cells)
         {
+            rejection = MergeRejection.None;
             if (!CanInteract)
                 return false;
             foreach (int cell in cells)
@@ -463,8 +469,11 @@ namespace GameLogic
             }
 
             ClearNotice();
-            if (!m_session.TrySubmit(command, out var rejection))
+            if (!m_session.TrySubmit(command, out rejection))
+            {
+                rejection = MergeRejection.None;
                 return false;
+            }
             ShowRejection(rejection);
             return rejection == MergeRejection.None;
         }

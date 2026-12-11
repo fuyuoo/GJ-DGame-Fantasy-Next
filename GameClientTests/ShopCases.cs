@@ -22,8 +22,15 @@ internal static class ShopCases
     /// <summary>经入口买一次体力并让表现播完，断言被接受。</summary>
     private static void Buy(Board board, string what)
     {
-        Check.True(board.Logic.BuyStamina(), $"{what}：被接受");
+        Check.True(board.Logic.BuyStamina(out _), $"{what}：被接受");
         board.View.CompleteAll();
+    }
+
+    /// <summary>经入口买一次体力，断言未被接受且给出拒绝原因（弹窗按原因决定是否播不可购买音效）。</summary>
+    private static void ExpectRejected(Board board, MergeRejection expected, string what)
+    {
+        Check.True(!board.Logic.BuyStamina(out var rejection), $"{what}：未接受");
+        Check.Equal(expected, rejection, $"{what}：拒绝原因");
     }
 
     /// <summary>显示参数里的体力商品：免费标记、当前价、划线原价。</summary>
@@ -75,11 +82,11 @@ internal static class ShopCases
     {
         var board = new Board(Build(2, "5N 0E", Settings(initialDiamond: 5)));
         Buy(board, "免费购买");
-        SubmitEntryCases.ExpectTip(board, "钻石不足时买体力", () => Check.True(!board.Logic.BuyStamina(), "钻石不足：未接受"),
+        SubmitEntryCases.ExpectTip(board, "钻石不足时买体力", () => ExpectRejected(board, MergeRejection.NotEnoughDiamond, "钻石不足"),
             MergeRejection.NotEnoughDiamond, SubmitEntryCases.TextNoDiamond);
 
         board = new Board(Build(2, "5N 0E", Settings(initialStamina: 900)));
-        SubmitEntryCases.ExpectTip(board, "买完超过上限", () => Check.True(!board.Logic.BuyStamina(), "超过上限：未接受"),
+        SubmitEntryCases.ExpectTip(board, "买完超过上限", () => ExpectRejected(board, MergeRejection.StaminaCapReached, "超过上限"),
             MergeRejection.StaminaCapReached, TextStaminaCap);
         Check.Equal(0, board.View.StaminaPopups, "购买被拒不打开弹窗");
     }
@@ -89,14 +96,14 @@ internal static class ShopCases
     {
         var board = new Board(Build(2, "5N 0E"));
         int stamina = board.View.Data.Stamina;
-        Check.True(board.Logic.BuyStamina(), "免费购买被接受");
+        Check.True(board.Logic.BuyStamina(out _), "免费购买被接受");
         Check.Equal(stamina, board.View.Data.Stamina, "免费购买：落地前体力不变");
         board.View.CompleteAll();
         Check.Equal(stamina + 100, board.View.Data.Stamina, "免费购买：落地后体力增加");
 
         stamina = board.View.Data.Stamina;
         int diamond = board.View.Data.Diamond;
-        Check.True(board.Logic.BuyStamina(), "付费购买被接受");
+        Check.True(board.Logic.BuyStamina(out _), "付费购买被接受");
         Check.Equal(diamond - 10, board.View.Data.Diamond, "扣钻立即显示");
         Check.Equal(stamina, board.View.Data.Stamina, "落地前体力不变");
         var gain = board.View.Pending.Single(play => play.Event.Kind == MergeEventKind.ResourceChanged &&

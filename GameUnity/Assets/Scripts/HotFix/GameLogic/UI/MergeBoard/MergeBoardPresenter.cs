@@ -17,7 +17,7 @@ namespace GameLogic
     /// 飞行层 <c>m_tfFly</c>、奖励飞行层 <c>m_tfRewardFly</c> 与它下面的飞行模板、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、
     /// <c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c> 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// 领取日奖励时（spec #167 Q6、Q9）：奖励弹窗点下领取即放行，日奖励第 i 条收益从弹窗第 i 个奖励图标处起飞、多等 0.4i 秒，
-    /// 奖励飞行层在弹窗关闭前画在弹窗与压暗之上。
+    /// 奖励飞行层在弹窗关闭前画在弹窗与压暗之上。买体力的体力从体力不足弹窗登记的起飞点飞出（见 <see cref="SetStaminaOrigin"/>）。
     /// </summary>
     internal sealed class MergeBoardPresenter
     {
@@ -62,6 +62,9 @@ namespace GameLogic
         // 奖励棋子第一枚到达临时奖励仓前 0.2 秒让仓入口显示“将到”（来源 RewardAnimationRuntime.cs:1092 的
         // InsertCallback(seq.Duration() - 0.2f, approachingDestination) → RewardDepot_Logic.ShowIncoming）。
         private const float DEPOT_INCOMING_LEAD = 0.2f;
+        // 买体力的飞行音效（来源运行态日志）：每枚体力图标起飞、到达各一次。
+        private const int SOUND_STAMINA_LAUNCH = 1100038;
+        private const int SOUND_STAMINA_ARRIVE = 1100092;
 
         /// <summary>没有来源格的一组收益（一张订单或一次领日奖励）的起飞点与已收到的条数。</summary>
         private sealed class RewardOrigins
@@ -90,6 +93,8 @@ namespace GameLogic
         private readonly Dictionary<int, RewardOrigins> m_orderOrigins = new();
         // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
         private RewardOrigins m_claimOrigins = new(Array.Empty<Vector3>());
+        // 买体力的起飞点：提交前由体力不足弹窗登记（来源取吉祥物身体节点），用掉即清空。
+        private Vector3? m_staminaOrigin;
 
         /// <param name="host">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
         /// <param name="flyLayer">飞行层：产物、交付棋子、临时奖励仓领取的飞行图标画在棋盘上面。</param>
@@ -119,9 +124,18 @@ namespace GameLogic
             m_session = session;
         }
 
+        /// <summary>提交买体力之前登记这次体力图标的起飞点（世界坐标）。没登记时体力直接落地、不飞。</summary>
+        public void SetStaminaOrigin(Vector3 origin) => m_staminaOrigin = origin;
+
         /// <inheritdoc cref="IMergeBoardView.Play"/>
         public async UniTask Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token)
         {
+            if (command.Kind == MergeCommandType.BuyStamina)
+            {
+                await PlayBuyStamina(item, land, token);
+                return;
+            }
+
             // 没有来源格的收益（订单奖励、日奖励的资源收益与奖励入仓）按收到的顺序编号，与订单卡或弹窗上的奖励项一一对应：
             // 共享核心对每条奖励按配置顺序各发一个事件（MergeGame.Grant），数量为 0 的资源也占序号、不飞。
             var origins = item.Source < 0 && item.Kind is MergeEventKind.ResourceChanged or MergeEventKind.RewardStored
@@ -274,13 +288,41 @@ namespace GameLogic
         };
 
         /// <summary>
+        /// 买体力（来源 UI_Energy_Recharge_Logic 与 ShopViewAdapter）：扣钻不延迟；体力从登记的起飞点按奖励飞行编排飞向顶栏体力图标，
+        /// 每枚起飞播 1100038、到达播 1100092。体力不足弹窗还开着（正在收起）时奖励飞行层排到它之上，飞完回到随棋盘页排序。
+        /// </summary>
+        private async UniTask PlayBuyStamina(MergeEvent item, Action land, CancellationToken token)
+        {
+            if (item.Kind != MergeEventKind.ResourceChanged || item.Amount <= 0 || m_staminaOrigin is not Vector3 start)
+                return;
+
+            m_staminaOrigin = null;
+            var popup = GameModule.UIModule.GetWindow<MergeStaminaPopupUI>();
+            if (popup != null)
+            {
+                m_rewardFlyCanvas.overrideSorting = true;
+                m_rewardFlyCanvas.sortingOrder = popup.SortingOrder + 1;
+            }
+            try
+            {
+                await FlyReward(m_rewardFlyTemplates[item.ResourceType], null, item.Amount, start,
+                    m_flyTargets[item.ResourceType], 0f, land, null, token, SOUND_STAMINA_LAUNCH, SOUND_STAMINA_ARRIVE);
+            }
+            finally
+            {
+                m_rewardFlyCanvas.overrideSorting = false;
+            }
+        }
+
+        /// <summary>
         /// 奖励飞行（来源 RewardAnimationRuntime）：这条收益等 <paramref name="delay"/> 秒后飞 clamp(数量, 1, 4) 枚图标，
         /// 第一枚到达时落地兑现，最后一枚到达时播完。第一枚到达前 0.2 秒调 <paramref name="approaching"/>（奖励棋子让临时奖励仓显示“将到”）。
         /// 资源图标是 <paramref name="template"/> 的序列帧；奖励棋子用棋子模板，图标取 <paramref name="pieceIcon"/>。
         /// 取消时全部图标立即销毁、不再落地；图标无论播完、取消还是出错都会销毁。
+        /// <paramref name="launchSound"/>、<paramref name="arriveSound"/> 不为 0 时每枚图标沿弧线起飞、到达时各播一次。
         /// </summary>
         private async UniTask FlyReward(GameObject template, string pieceIcon, int amount, Vector3 from, Transform target,
-            float delay, Action land, Action approaching, CancellationToken token)
+            float delay, Action land, Action approaching, CancellationToken token, int launchSound = 0, int arriveSound = 0)
         {
             if (token.IsCancellationRequested)
                 return;
@@ -303,7 +345,7 @@ namespace GameLogic
             var icons = new UniTask[count];
             for (int k = 0; k < count; k++)
                 icons[k] = FlyRewardIcon(template, sprite, k, count, start, end, delay, k == 0 ? approaching : null, Arrived,
-                    token);
+                    token, launchSound, arriveSound);
             await UniTask.WhenAll(icons);
         }
 
@@ -313,7 +355,8 @@ namespace GameLogic
         /// <paramref name="approaching"/>（可为空），到达时调 <paramref name="arrived"/>。
         /// </summary>
         private async UniTask FlyRewardIcon(GameObject template, Sprite pieceSprite, int index, int count, Vector3 start,
-            Vector3 end, float delay, Action approaching, Action arrived, CancellationToken token)
+            Vector3 end, float delay, Action approaching, Action arrived, CancellationToken token, int launchSound,
+            int arriveSound)
         {
             var flying = UnityEngine.Object.Instantiate(template, m_tfRewardFly, false);
             try
@@ -342,8 +385,9 @@ namespace GameLogic
                     .Join(rect.DOLocalMove(pop, REWARD_FLY_POP_SECONDS).SetEase(Ease.OutBack));
                 if (piece)
                     sequence.Join(rect.DOLocalRotate(Vector3.zero, REWARD_FLY_POP_SECONDS).SetEase(Ease.OutBack));
-                sequence.AppendInterval(REWARD_FLY_HOLD_SECONDS + stagger)
-                    .Append(rect.DOLocalPath(new[] { pop, arc, end }, REWARD_FLY_SECONDS, PathType.CatmullRom).SetEase(Ease.InCubic))
+                sequence.AppendInterval(REWARD_FLY_HOLD_SECONDS + stagger);
+                sequence.AppendCallback(() => PlaySound(launchSound));
+                sequence.Append(rect.DOLocalPath(new[] { pop, arc, end }, REWARD_FLY_SECONDS, PathType.CatmullRom).SetEase(Ease.InCubic))
                     .Join(rect.DOScale(scale * REWARD_FLY_END_SCALE, REWARD_FLY_SECONDS).SetEase(Ease.InQuad));
                 if (approaching != null)
                     sequence.InsertCallback(Mathf.Max(0f, sequence.Duration() - DEPOT_INCOMING_LEAD), () =>
@@ -353,13 +397,21 @@ namespace GameLogic
                     });
                 using (token.Register(() => sequence.Kill()))
                     await Wait(sequence);
-                if (!token.IsCancellationRequested)
-                    arrived();
+                if (token.IsCancellationRequested)
+                    return;
+                arrived();
+                PlaySound(arriveSound);
             }
             finally
             {
                 UnityEngine.Object.Destroy(flying);
             }
+        }
+
+        private static void PlaySound(int soundId)
+        {
+            if (soundId != 0)
+                SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.Sound);
         }
 
         /// <summary>来源 GetFlyIconSpreadOffset：单枚在起点上方随机散开，多枚按序号横向排开、越往后越高，叠加轻微随机扰动。</summary>
@@ -426,6 +478,7 @@ namespace GameLogic
             m_grid.StopCellEffects();
             m_orderOrigins.Clear();
             m_claimOrigins = new RewardOrigins(Array.Empty<Vector3>());
+            m_staminaOrigin = null;
             // 没播完的换天表现被丢掉：奖励弹窗不再留着（关窗时换天表现结束，奖励飞行层回到随棋盘页排序）。
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
         }

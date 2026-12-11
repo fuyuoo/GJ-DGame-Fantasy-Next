@@ -31,7 +31,9 @@ public sealed partial class OfflineMergeBoardTests
         public const int Bubble = 51000015;
         public const int Free = 51000016;
         public const int Get = 51000017;
-        public const int NoStamina = 51000019;
+        public const int Charging = 51000018;
+        public const int NoDiamond = 51000020;
+        public const int StaminaRecovery = 51000046;
         public const int UndoSell = 51000022;
         public const int CannotStore = 51000027;
         public const int Restored = 51000035;
@@ -595,7 +597,10 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>提示-棋盘连续被拒：“体力不足”还在显示时把发射器拖进背包被拒，提示立即换成“不能入包”。</summary>
+    /// <summary>
+    /// 提示-棋盘连续被拒：发射器用完本层次数后再点被拒，“充能中”还在显示时把发射器拖进背包被拒，提示立即换成“不能入包”。
+    /// （体力不足改为打开体力不足弹窗、不再给文字提示，见 <c>StaminaPopupOpensWhenATapIsRejected</c>。）
+    /// </summary>
     [UnityTest]
     public IEnumerator ConsecutiveRejectionsShowTheLatestTip() => Run(ConsecutiveRejectionsShowTheLatestTipSteps());
 
@@ -607,17 +612,23 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var config = ProductionRules(production, stamina: 0);
+            var config = ProductionRules(production);
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
-            var opening = session.State;
+            // 受控发射器每层 2 次：点两次产出，之后进入充能。
             yield return Tap(config.Emitter);
+            for (int i = 0; i < 2; i++)
+            {
+                yield return Tap(config.Emitter);
+                yield return WaitForPresentation(session);
+            }
+            var charging = session.State;
             yield return Tap(config.Emitter);
-            yield return WaitFor(() => TipText() == G.R(Texts.NoStamina), "弹出“体力不足”提示");
+            yield return WaitFor(() => TipText() == G.R(Texts.Charging), "弹出“充能中”提示");
             yield return DragToBag(config.Emitter);
-            Assert.That(session.State, Is.SameAs(opening), "体力不足不产出，发射器不能入包");
+            Assert.That(session.State, Is.SameAs(charging), "充能中不产出，发射器不能入包");
             Assert.That(TipText(), Is.EqualTo(G.R(Texts.CannotStore)), "第二条提示立即替换第一条");
             yield return Capture("gm-offline-consecutive-rejections-tip");
             yield return Click(Find("m_btnCloseBoard"));
@@ -1666,7 +1677,7 @@ public sealed partial class OfflineMergeBoardTests
     private static (MergeRules Rules, int Emitter, int Produced, int Merged, int Resource) ProductionRules(
         MergeRules production, int? stamina = null, int? staminaRecoverSeconds = null,
         IReadOnlyList<int> skipChargePrices = null, IReadOnlyList<int> bubbleReleasePrices = null,
-        int? skipChargeFactor = null)
+        int? skipChargeFactor = null, int? diamond = null, MergeShopSettings shop = null)
     {
         const int chargeSeconds = 600, bubbleSeconds = 600;
         var defaults = production.Settings;
@@ -1674,7 +1685,7 @@ public sealed partial class OfflineMergeBoardTests
             staminaRecoverSeconds: staminaRecoverSeconds ?? defaults.StaminaRecoverSeconds,
             emitterStaminaCost: defaults.EmitterStaminaCost, autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost,
             initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
-            initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
+            initialDiamond: diamond ?? defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
             bubbleReleasePrices: bubbleReleasePrices ?? defaults.BubbleReleasePrices,
             skipChargePrices: skipChargePrices ?? defaults.SkipChargePrices,
             skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: defaults.BackpackInitialSlots,
@@ -1708,6 +1719,7 @@ public sealed partial class OfflineMergeBoardTests
             piece).ToArray();
         var tables = ControlledTables(production, "production-test");
         tables.Settings = settings;
+        tables.Shop = shop ?? production.Shop;
         tables.Pieces = pieces;
         tables.InitialCells = changed;
         return (MergeRules.FromTables(tables), first + 1, produced.Id, merged.Id, resource.Id);

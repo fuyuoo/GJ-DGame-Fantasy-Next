@@ -14,7 +14,7 @@ namespace GameLogic
     /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
-    /// 订单栏在 <see cref="MergeOrderBar"/>。
+    /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -23,7 +23,6 @@ namespace GameLogic
         private const int TEXT_SKIP = 51000006;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
-        private const int TEXT_STAMINA_SHORTAGE = 51000019;
 
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
@@ -35,6 +34,9 @@ namespace GameLogic
         private OfflineMergeBoardSession m_offline;
         private UITextIDBinder m_clearLabel;
         private bool m_confirmClear;
+        // 最近一次显示参数；体力不足弹窗打开时取它。
+        private MergeBoardViewData m_viewData;
+        private MergeStaminaPopupData m_staminaPopup;
 
         public override bool FullScreen => true;
 
@@ -51,6 +53,7 @@ namespace GameLogic
             m_clearLabel = m_btnClear.GetComponentInChildren<UITextIDBinder>(true);
             m_btnSave.gameObject.SetActive(m_offline != null);
             m_btnClear.gameObject.SetActive(m_offline != null);
+            m_staminaPopup = new MergeStaminaPopupData { Buy = BuyStaminaFrom };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts());
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
@@ -114,14 +117,22 @@ namespace GameLogic
                 (session, commit) => m_viewLogic.OnCommitted(session, commit));
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged,
                 session => m_viewLogic.OnBoardChanged(session));
-            AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored,
-                session => m_viewLogic.OnStateRestored(session));
+            AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
+        }
+
+        // 重连恢复、服务器纠正：体力不足弹窗关掉，棋盘按完整状态重建。
+        private void OnStateRestored(IMergeBoardSession session)
+        {
+            if (session == m_viewLogic.Session)
+                GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
+            m_viewLogic.OnStateRestored(session);
         }
 
         protected override void OnDestroy()
         {
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+            GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
             m_viewLogic.Dispose();
             m_grid.Dispose();
             m_icons.Dispose();
@@ -140,6 +151,8 @@ namespace GameLogic
         // 棋盘格和订单栏自己按差异更新；顶栏和信息栏直接设值，UGUI 的 Text.text 与 SetActive 在值不变时不改节点。
         void IMergeBoardView.Render(MergeBoardViewData data)
         {
+            m_viewData = data;
+            m_staminaPopup.Changed?.Invoke(data);
             m_grid.Render(data);
 
             // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
@@ -211,8 +224,19 @@ namespace GameLogic
 
         void IMergeBoardView.ShowTip(string text) => GameModule.UIModule.ShowTipsUI(text);
 
-        // 占位（#196）：体力不足弹窗在 #197 落地前仍显示原来的“体力不足”文字提示。
-        void IMergeBoardView.OpenStaminaPopup() => GameModule.UIModule.ShowTipsUI(G.R(TEXT_STAMINA_SHORTAGE));
+        // 体力不足弹窗用棋盘页最近一次的显示参数，之后每次整体重算都转给它（价格随业务日刷新）。
+        void IMergeBoardView.OpenStaminaPopup()
+        {
+            m_staminaPopup.View = m_viewData;
+            GameModule.UIModule.ShowWindow<MergeStaminaPopupUI>(m_staminaPopup);
+        }
+
+        // 弹窗点购买：先把起飞点登记给表现层，再经界面逻辑提交。
+        private bool BuyStaminaFrom(Vector3 origin, out MergeRejection rejection)
+        {
+            m_presenter.SetStaminaOrigin(origin);
+            return m_viewLogic.BuyStamina(out rejection);
+        }
     }
 
     public sealed class GmMergeBoardUI : MergeBoardUI
