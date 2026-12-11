@@ -133,7 +133,7 @@ sequenceDiagram
     participant G as Gate
     participant R as Game
     S->>L: LaunchProcedure 准备 DefaultPackage
-    L->>L: 按模式装载或定位四个热更程序集
+    L->>L: 收集或加载五个热更程序集
     L->>H: GameStart.Entrance
     H->>H: GameClient.InitAsync
     H->>H: DataCenterSys.Active 订阅推送
@@ -149,7 +149,7 @@ sequenceDiagram
     Note over U,R: 逐帧输入与广播协议已定义，玩法收发待接入
 ```
 
-四个热更 DLL 是 `Fantasy-Next.Unity / GameProto / GameBattle / GameLogic`；[UpdateSettings](GameUnity/Assets/DGame/Runtime/Setting/UpdateSettings.asset) 另外列出八份 AOT 元数据，主入口是 GameLogic.dll。EditorSimulateMode 走当前域，不足以验证真机的 DLL 下载与加载。
+五个热更 DLL 是 `Fantasy-Next.Unity / DGame.SharedGameplay / GameProto / GameBattle / GameLogic`；[UpdateSettings](GameUnity/Assets/DGame/Runtime/Setting/UpdateSettings.asset) 另外列出 AOT 补充元数据，主入口是 GameLogic.dll。编辑器内不论资源模式都从当前域收集热更程序集，DLL 下载与字节加载只能在 Player 验证。
 
 ## 🖼️ 工程实景预览
 
@@ -159,7 +159,7 @@ sequenceDiagram
 
 | 其余四张实拍 | 用它核对什么 |
 | --- | --- |
-| [03 · 热更配置](Books/src/unity-module-inspector.png) | 查入口、四个热更 DLL 与八份 AOT 元数据。 |
+| [03 · 热更配置](Books/src/unity-module-inspector.png) | 查入口、热更 DLL 与 AOT 元数据清单。 |
 | [04 · 本地化](Books/src/unity-localization-tools.png) | 将工具、隔离预览实例的 TextID 与实际译文对在一起。 |
 | [05 · UI 与红点](Books/src/unity-ui-reddot-tools.png) | 从 PSD 窗口读到 Prefab 的绑定索引，再查红点树的五项统计。 |
 | [06 · 构建与启动](Books/src/unity-pipeline-tools.png) | 区分编辑期预处理与 Player 启动时注册的 11 个流程。 |

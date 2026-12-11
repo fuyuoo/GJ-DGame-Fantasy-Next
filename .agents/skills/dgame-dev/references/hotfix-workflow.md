@@ -30,10 +30,9 @@
 
 - 设置：Standalone 脚本后端 IL2CPP，API 兼容 `NET_Unity_4_8`；`ENABLE_HYBRIDCLR` 加在 Standalone、iOS、Android、WSA、WebGL 五个平台组；`HybridCLRSettings.enable` 为 1。
 - 数据目录：HybridCLR 9.1.0 用 `GameUnity/Library/HybridCLR`（不入库）。换机器或清 `Library` 后先在 `HybridCLR/Installer` 核对已装版本等于包版本，不一致时安装会 git clone 下载，先取得授权。
-- 生成：`HybridCLR/Generate/All` 成功（约 215 秒），裁剪后 AOT DLL 在 `Library/HybridCLR/AssembliesPostIl2CppStrip/StandaloneWindows64`。只被 AB 资源引用的 AOT 类型对裁剪器不可见，由手写入库的 `GameUnity/Assets/link.xml` 保留（当前为 `Unity.Timeline` 全部类型）；`BundleAssets` 依赖的 51 个 AOT 脚本类型裁剪后缺失 0。
-- 产物：`BundleAssets/DLL` 有 5 个热更 bytes 和 11 个 AOT 补充元数据 bytes，`DGame.Tooling.Editor.Tests` 的 `HotUpdateAssemblyTests` 检查它们的元数据与地址。另有不在清单的旧 `YooAsset.dll.bytes`、`Assembly-CSharp.dll.bytes`，是否删除待定。
-- 编辑器加载：Editor 内不论资源模式，`LoadAssemblyProcedure` 都从当前域按清单顺序收集一次，不读 bytes、不加载 AOT 元数据。
-- 混淆：不启用。`Obfuz.asset` 的 `buildPipelineSettings.enable` 为 0，与 `ENABLE_OBFUZ` 一起开关。`HybridCLR/ObfuzExtension/CompileAndObfuscateDll` 检测 error 0、warning 8（`Luban.StringUtil.ToStr` 2 条、`HybRidCLRNoSupportAttributeCollector` 6 条）；保留规则在 `Assets/Obfuz/PreserveConfigEnumNames.xml`，含 `GameLogic.GameMainBtnType` 的枚举成员名。该菜单会改写 `Assets/Obfuz/SymbolObfus/`，运行后还原，不提交。
+- 生成：`HybridCLR/Generate/All` 可在本机运行，裁剪后 AOT DLL 在 `Library/HybridCLR/AssembliesPostIl2CppStrip/StandaloneWindows64`。只被 AB 资源引用的 AOT 类型对裁剪器不可见，由手写入库的 `GameUnity/Assets/link.xml` 保留（当前为 `Unity.Timeline` 全部类型）。
+- 产物：`BundleAssets/DLL` 有与两份清单一一对应的 bytes，`DGame.Tooling.Editor.Tests` 的 `HotUpdateAssemblyTests` 检查它们的元数据与地址。另有不在清单的旧 `YooAsset.dll.bytes`、`Assembly-CSharp.dll.bytes`，是否删除待定。
+- 混淆：不启用。`Obfuz.asset` 的 `buildPipelineSettings.enable` 为 0，与 `ENABLE_OBFUZ` 一起开关（`ProjectObfuzPipelineSwitchesWithDefine` 检查）。`HybridCLR/ObfuzExtension/CompileAndObfuscateDll` 检测要求 error 为 0；保留规则在 `Assets/Obfuz/PreserveConfigEnumNames.xml`，含 `GameLogic.GameMainBtnType` 的枚举成员名。该菜单会改写 `Assets/Obfuz/SymbolObfus/`，运行后还原，不提交。
 
 Player 内加载、AOT 泛型、包内表现与体积只能真实出包验证。IL2CPP 模块的安装方式（本机编辑器为独立安装，用组件安装器）、出包顺序与包内检查见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md)；装模块、出包都要用户授权。
 
