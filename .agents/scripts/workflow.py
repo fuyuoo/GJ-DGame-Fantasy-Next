@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, gate, luban
+from workflow_lib import checks, fixture_db, gate, luban
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -41,6 +41,10 @@ def parser():
     apply = sub.add_parser("apply", help="Apply an approved production export plan.")
     apply.add_argument("--plan", type=Path, required=True)
     apply.add_argument("--approval", type=Path, required=True)
+    fixture = commands.add_parser("clean-fixture-db",
+                                  help="Preview MergeAuthority fixture MongoDB data directories under .agents/runs.")
+    fixture.add_argument("--apply", action="store_true",
+                         help="Delete them; each run needs the user's confirmation in chat.")
     return root
 
 
@@ -55,6 +59,9 @@ def dispatch(run, args):
         checks.verify(run, args.profile)
     elif args.command == "approve":
         run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason))
+    elif args.command == "clean-fixture-db":
+        run.step("fixture-db-clean" if args.apply else "fixture-db-preview",
+                 lambda: fixture_db.clean(run, args.apply))
     elif args.command == "luban":
         with project_lock(run.context):
             if args.action == "validate":
@@ -102,6 +109,8 @@ def main(argv=None):
         print(f"  {step['name']}: {step['status']}")
         if step.get("message"):
             print("    " + step["message"])
+    if run.data.get("summary"):
+        print(run.data["summary"])
     if run.data.get("next"):
         print(f"下一步：{run.data['next']}")
     return code

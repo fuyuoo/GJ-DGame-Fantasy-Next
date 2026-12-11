@@ -86,6 +86,17 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 票内只验联机玩法或协议时，在主 checkout 按 [二合联机验收](../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode) 运行 `Run-UnityOnline.ps1`（可加 `-TestFilter`）：它启动回环 Fantasy 与 MongoDB 夹具，编译 Editor 并执行 `DGame.MergeBoard.PlayModeTests`，要求用例全部通过。缺夹具时联机用例会被跳过，不能算通过。
 
+### 联机夹具数据目录
+
+联机夹具通过时删除本次 MongoDB 数据目录，未通过时保留供排查。历史目录先预览：
+
+```powershell
+python -X utf8 .agents/scripts/workflow.py clean-fixture-db
+python -X utf8 .agents/scripts/workflow.py clean-fixture-db --apply
+```
+
+预览随时可跑，报告列出候选数、总字节、最早与最新时间、逐个路径与大小和跳过原因。范围写死为 `.agents/runs/merge-authority-<32 位小写十六进制>/database`；目录联接、符号链接和运行中 `mongod` 正在用的目录跳过；日志、报告、截图等其他运行记录不动。`--apply` 是删除，每次须用户在对话里确认，`/feature-build` 不授权。查询 `mongod` 进程失败时 blocked、不删除；单个目录删除失败记 failed，其余照删。
+
 ## 写入与配置导表
 
 原生 Unity 写入先读取目标，明确工程、命令、输入和影响路径；支持 `dry_run` 时直接预览，无该参数时展示具体变更范围。普通任务内操作使用已有授权，删除、覆盖、设置、依赖、平台和真实构建遵守仓库授权要求。
