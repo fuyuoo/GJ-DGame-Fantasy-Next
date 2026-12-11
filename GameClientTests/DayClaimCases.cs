@@ -15,7 +15,8 @@ internal static class DayClaimCases
         (nameof(ClaimRewardsLandOneByOne), ClaimRewardsLandOneByOne),
         (nameof(DayAdvanceShowsAfterTheWholeClaim), DayAdvanceShowsAfterTheWholeClaim),
         (nameof(ClosedWithoutReleaseStillPlaysTheRest), ClosedWithoutReleaseStillPlaysTheRest),
-        (nameof(SkippingMidClaimShowsTheNextDay), SkippingMidClaimShowsTheNextDay)
+        (nameof(SkippingMidClaimShowsTheNextDay), SkippingMidClaimShowsTheNextDay),
+        (nameof(RestoringMidClaimShowsTheRestoredDay), RestoringMidClaimShowsTheRestoredDay)
     ];
 
     private const int DayOrder = 101, NextOrder = 102;
@@ -256,5 +257,62 @@ internal static class DayClaimCases
         Check.Equal(renders, board.View.Renders, "旧表现的回调不重新显示");
         Check.True(board.Logic.Idle, "旧回调不产生任务");
         board.AssertShows(advanced, "旧回调之后");
+    }
+
+    /// <summary>
+    /// 放行后、部分收益落地时快照恢复（自动重连恢复打断领取表现）：(a) 恢复到含领取的快照（补发已确认）：补间直接完成，
+    /// 显示新一天（订单、遮罩、资源）、不播入场、解除模态，说明栏是恢复提示；(b) 恢复到领取前的快照（积压被丢弃、需要重放）：
+    /// 回到前一天，领取入口重新出现、可以再领，说明栏是需要重放的恢复提示。两种情况之后旧表现的落地与完成回调一律忽略。
+    /// </summary>
+    private static void RestoringMidClaimShowsTheRestoredDay()
+    {
+        foreach (bool replay in new[] { false, true })
+        {
+            string what = replay ? "恢复到领取前" : "恢复到含领取";
+            var board = ClaimableDay();
+            var data = board.View.Data;
+            var beforeClaim = board.Session.Game.Clone();
+            var (ready, advanced, _) = Claim(board);
+            board.View.Pending.Single().Land();
+            GainPlay(board, RewardType.Diamond).Land();
+            var stale = board.View.Pending.ToArray();
+
+            board.Session.NeedsReplay = replay;
+            board.Session.Restore(replay ? beforeClaim : board.Session.Game.Clone());
+            var restored = replay ? ready : advanced;
+            Check.Equal(1, board.View.CompletedAnimations, $"{what}：补间直接完成（弹窗被关）");
+            Check.True(board.Logic.Idle && data.CanInteract, $"{what}：没有任务、解除模态");
+            board.AssertShows(restored, $"{what}后");
+            Check.Equal(replay ? SubmitEntryCases.TextRestoredReplay : SubmitEntryCases.TextRestored, data.Description,
+                $"{what}：说明栏是对应的恢复提示");
+            if (replay)
+            {
+                Check.Equal(0, data.Orders.Count, $"{what}：订单栏是前一天的（已交付完）");
+                Check.True(data.CanClaimDay, $"{what}：领取入口重新出现");
+            }
+            else
+            {
+                Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), $"{what}：显示新一天的订单");
+                Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
+                Check.True(!data.CanClaimDay, $"{what}：没有领取入口");
+            }
+
+            int renders = board.View.Renders;
+            foreach (var play in stale)
+            {
+                play.Land();
+                play.Complete();
+            }
+            Check.Equal(renders, board.View.Renders, $"{what}：旧表现的回调不重新显示");
+            Check.True(board.Logic.Idle, $"{what}：旧回调不产生任务");
+            board.AssertShows(restored, $"{what}：旧回调之后");
+
+            if (replay)
+            {
+                Claim(board);
+                board.View.CompleteAll();
+                Check.Equal(2, data.Day, $"{what}：再领一次后换天");
+            }
+        }
     }
 }

@@ -23,7 +23,7 @@ namespace GameLogic
     {
         private const float MERGE_FLY_SECONDS = 0.18f;
         private const float MERGE_POP_SECONDS = 0.2f;
-        private const float CLAIM_FLY_SECONDS = 0.5f;
+        private const float DEPOT_CLAIM_FLY_SECONDS = 0.5f;
         private const float FLY_SIZE = 110f;
         private const float SPAWN_FLY_SECONDS = 0.25f;
         private const float BUBBLE_POP_SECONDS = 0.2f;
@@ -234,7 +234,7 @@ namespace GameLogic
                     break;
                 case MergeEventKind.RewardClaimed:
                     await Fly(MergeIcons.Piece(item.Piece), m_orderBar.Depot.position,
-                        m_grid.Cell(item.Target).rectTransform, CLAIM_FLY_SECONDS, token);
+                        m_grid.Cell(item.Target).rectTransform, DEPOT_CLAIM_FLY_SECONDS, token);
                     break;
                 case MergeEventKind.PieceDisposed:
                 {

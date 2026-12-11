@@ -318,10 +318,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => fireworks.Any(ps => ps.particleCount > 0), "入场烟花在播");
         Assert.That(director.state, Is.EqualTo(PlayState.Playing), "入场还在播");
 
-        var driver = UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(item => item.GetType().Name == "MainMonoBehaviour");
-        driver.SendMessage("OnApplicationPause", true);
+        SimulatePause(true);
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "切后台时奖励弹窗关掉");
-        driver.SendMessage("OnApplicationPause", false);
+        SimulatePause(false);
         yield return AssertRewardPopupLeftNothing(timeline, callbacks, 0, 1);
 
         yield return WaitForIcons(session);
@@ -563,9 +562,9 @@ public sealed partial class OfflineMergeBoardTests
     /// <c>Claimed</c>、<c>Closed</c> 各回调一次；回到前台或重开后直接是新一天的完整状态，棋盘可以操作。
     /// </summary>
     [UnityTest]
-    public IEnumerator ClosingTheBoardDuringClaimFlightsLeavesNothing() => Run(ClosingTheBoardDuringClaimFlightsSteps());
+    public IEnumerator InterruptingClaimFlightsLeavesNothing() => Run(InterruptingClaimFlightsSteps());
 
-    private static IEnumerator ClosingTheBoardDuringClaimFlightsSteps()
+    private static IEnumerator InterruptingClaimFlightsSteps()
     {
         yield return OnOrderRulesBoard(session => InterruptClaimFlightsSteps(session, closeBoard: false));
         yield return OnOrderRulesBoard(session => InterruptClaimFlightsSteps(session, closeBoard: true));
@@ -597,10 +596,9 @@ public sealed partial class OfflineMergeBoardTests
         }
         else
         {
-            var driver = UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(item => item.GetType().Name == "MainMonoBehaviour");
-            driver.SendMessage("OnApplicationPause", true);
+            SimulatePause(true);
             yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)) && !RewardFlightsLeft(), "切后台时弹窗与飞行图标都不留下", 1);
-            driver.SendMessage("OnApplicationPause", false);
+            SimulatePause(false);
             yield return AssertRewardPopupLeftNothing(timeline, callbacks, 1, 1);
         }
 
@@ -618,7 +616,12 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>用 <see cref="OrderRules"/> 的受控订单打开 GM 离线棋盘页，跑完 <paramref name="steps"/> 后关窗、清存档。</summary>
-    private static IEnumerator OnOrderRulesBoard(Func<IMergeBoardSession, IEnumerator> steps)
+    private static IEnumerator OnOrderRulesBoard(Func<IMergeBoardSession, IEnumerator> steps) =>
+        OnOrderRulesBoard((session, _) => steps(session));
+
+    /// <summary>同上，<paramref name="steps"/> 另收 <see cref="OrderRules"/> 的结果（受控订单 Big、Small）。</summary>
+    private static IEnumerator OnOrderRulesBoard(
+        Func<IMergeBoardSession, (MergeRules Rules, MergeOrder Big, MergeOrder Small), IEnumerator> steps)
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -626,11 +629,12 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, OrderRules(production).Rules);
+            var config = OrderRules(production);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
-            yield return steps(session);
+            yield return steps(session, config);
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally

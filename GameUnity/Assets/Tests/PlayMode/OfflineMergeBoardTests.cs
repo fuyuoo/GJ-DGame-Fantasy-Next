@@ -1236,9 +1236,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Shown("m_textDay"), Is.EqualTo(day.ToString()),
                 "点领取前顶栏还是前一天");
 
-            // 框架的驱动脚本把 OnApplicationPause 转给注册的监听。
-            UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(driver => driver.GetType().Name == "MainMonoBehaviour")
-                .SendMessage("OnApplicationPause", true);
+            SimulatePause(true);
             yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "切后台时奖励弹窗关掉");
             Assert.That(session.State.Day, Is.EqualTo(day + 1));
             yield return WaitForIcons(session);
@@ -2073,6 +2071,11 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
         Assert.That(ready(), Is.True, expected);
     }
+
+    /// <summary>模拟切后台（<paramref name="paused"/> 为 true）或回到前台：框架的驱动脚本把 OnApplicationPause 转给注册的监听。</summary>
+    internal static void SimulatePause(bool paused) =>
+        UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(driver => driver.GetType().Name == "MainMonoBehaviour")
+            .SendMessage("OnApplicationPause", paused);
 
     /// <summary>目录 Library/DGame.MergeBoard.Screenshots 存在时把当前画面存进去，作为验收附件。</summary>
     internal static IEnumerator Capture(string name)

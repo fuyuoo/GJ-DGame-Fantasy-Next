@@ -267,15 +267,7 @@ namespace GameLogic
             {
                 if (--playing > 0 || !Running(task))
                     return;
-                try
-                {
-                    LandOnce(task, index);
-                }
-                catch
-                {
-                    LandRestAndFinish(task, index);
-                    throw;
-                }
+                LandOrAbort(task, index, () => LandOnce(task, index));
                 Finish(task);
             }
 
@@ -301,16 +293,7 @@ namespace GameLogic
                     return;
                 }
 
-                try
-                {
-                    land();
-                }
-                catch
-                {
-                    // 落地（界面刷新）出错同表现出错：剩余事件直接落地、任务结束、格子解锁，异常照旧抛出。
-                    LandRestAndFinish(task, batchStart);
-                    throw;
-                }
+                LandOrAbort(task, batchStart, land);
                 task.Played[current] = true;
                 try
                 {
@@ -350,6 +333,23 @@ namespace GameLogic
             finally
             {
                 StartReady();
+            }
+        }
+
+        /// <summary>
+        /// 执行 <paramref name="land"/>；落地（界面刷新）出错同表现出错：从第 <paramref name="batchStart"/> 条起还没落地的事件
+        /// 直接落地、任务结束、格子解锁，异常照旧抛出。
+        /// </summary>
+        private void LandOrAbort(PresentationTask task, int batchStart, Action land)
+        {
+            try
+            {
+                land();
+            }
+            catch
+            {
+                LandRestAndFinish(task, batchStart);
+                throw;
             }
         }
 

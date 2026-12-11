@@ -416,6 +416,7 @@ internal static class OrderCases
         view.CompleteAll();
         Check.Sequence([next], data.Orders.Select(order => order.OrderId), "换天生效后只有新一天的订单");
         Check.Sequence([next], view.BecameDeliverable, "换天生效后的重算标新一天里凑齐的 403");
+        // 点哪一格都行：任意一次点格子都会重算可交付标记。
         board.Logic.Tap(1);
         Check.Sequence([next], view.BecameDeliverable, "之后的重算不再标");
     }
