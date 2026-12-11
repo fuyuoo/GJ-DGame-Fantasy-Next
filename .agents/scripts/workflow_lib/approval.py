@@ -13,6 +13,8 @@ from .core import blocked, canonical, digest, file_hash, read_json, utcnow, with
 PLAN_SCHEMA = 3
 FINGERPRINT_SKIPPED_DIRS = ("__pycache__", ".luban_cache", ".luban-cache")
 DRIVE_PREFIX = re.compile(r"[A-Za-z]:[\\/]")
+# --by 写触发审批的入口名：feature-build / repo-maintain 为调用入口即授权的导表，对话为用户在对话里逐次确认。
+APPROVER = re.compile(r"(feature-build|repo-maintain|对话)( #\d+)?")
 
 
 def fingerprint(repo, scope):
@@ -69,14 +71,17 @@ def validate_plan(context, plan):
 
 
 def approve(run, plan_file, by, reason):
-    """Record who approved the plan and the authorization source; both are required."""
+    """Record the entry that triggered the approval and the authorization source; both are required."""
     if not by.strip() or not reason.strip():
-        blocked("审批需要审批人（--by）和授权来源（--reason）。")
+        blocked("审批需要入口名（--by）和授权来源（--reason）。")
     for name, value in (("--by", by), ("--reason", reason)):
-        # 合法的审批人与授权来源不会以盘符开头；这是 Git Bash 改写了以 / 开头的参数。
+        # 合法的入口名与授权来源不会以盘符开头；这是 Git Bash 改写了以 / 开头的参数。
         if DRIVE_PREFIX.match(value):
             blocked(f"{name} 以盘符路径开头（{value}）：Git Bash 会把以 / 开头的参数改写成 Git 安装路径，"
                     "去掉开头的 / 后重新运行。")
+    if not APPROVER.fullmatch(by):
+        blocked(f"--by 写触发审批的入口名，不写登录名（收到 {by}）：取 feature-build、repo-maintain 或 对话，"
+                "可带 ' #<issue号>'，例如 --by \"feature-build #156\"、--by \"对话 #59\"。")
     plan = read_json(plan_file)
     validate_plan(run.context, plan)
     approval = {

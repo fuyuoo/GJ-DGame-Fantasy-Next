@@ -27,7 +27,8 @@ def parser():
                              "gate: the merge gate (pre-merge, Server.sln, Unity compile, EditMode, online PlayMode).")
     approval = commands.add_parser("approve", help="Record reviewed approval for a Luban preview plan.")
     approval.add_argument("--plan", required=True, type=Path)
-    approval.add_argument("--by", required=True)
+    approval.add_argument("--by", required=True, help="Entry that triggered the approval, not a login name: "
+                               "'feature-build', 'repo-maintain' or '对话', optionally ' #<issue>'.")
     approval.add_argument("--reason", required=True, help="Authorization source: user confirmation or 'feature-build #<spec>' "
                                "(no leading /: Git Bash rewrites it into a drive path, which is blocked).")
     luban_parser = commands.add_parser("luban", help="Validate or explicitly authorize the DGame client and server export.")
@@ -74,7 +75,8 @@ def dispatch(run, args):
                 entry = run.step("luban-preview", lambda: luban.preview(run, args.mode, args.target))
                 if entry["status"] == "passed":
                     plan = entry["result"]["plan"]
-                    run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by <授权人> --reason <授权来源>，"
+                    run.data["next"] = (f"python .agents/scripts/workflow.py approve --plan {plan} --by \"<入口> #<issue号>\" --reason <授权来源>"
+                                        "（入口取 feature-build、repo-maintain 或 对话），"
                                         f"再 python .agents/scripts/workflow.py luban apply --plan {plan} --approval <approve 输出的 approval.json>")
             else:
                 plan = read_json(args.plan)

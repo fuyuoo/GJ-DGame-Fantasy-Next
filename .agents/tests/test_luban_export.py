@@ -322,7 +322,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         cls.reset_outputs()
         cls.plan_file = cls.command_preview()
         cls.server_plan_file = cls.command_preview("--target", "server")
-        cls.approval = approval.approve(Run(cls.context, "approve"), cls.plan_file, "test", "unit test")["approval"]
+        cls.approval = approval.approve(Run(cls.context, "approve"), cls.plan_file, "feature-build #1", "unit test")["approval"]
 
     @classmethod
     def reset_outputs(cls):

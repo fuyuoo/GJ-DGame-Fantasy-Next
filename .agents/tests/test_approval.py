@@ -92,13 +92,14 @@ class ApprovalFingerprintTests(TempProjectTestCase):
         old = read_json(path)
         old.update(schemaVersion=2, kind="luban", command="export", risk="normal")
         write_json(path, old)
-        message = self.blocked_message(lambda: approval.approve(Run(context, "approve"), path, "test", "unit test"))
+        message = self.blocked_message(
+            lambda: approval.approve(Run(context, "approve"), path, "feature-build #1", "unit test"))
         self.assertIn("luban preview", message)
 
     def test_approval_requires_approver_and_reason(self):
         context = self.approval_context()
         path = self.plan_file(context)
-        for by, reason in (("", "unit test"), ("test", " ")):
+        for by, reason in (("", "unit test"), ("feature-build #1", " ")):
             with self.subTest(by=by, reason=reason):
                 message = self.blocked_message(lambda: approval.approve(Run(context, "approve"), path, by, reason))
                 self.assertIn("--by", message)
@@ -107,17 +108,31 @@ class ApprovalFingerprintTests(TempProjectTestCase):
     def test_drive_path_rewritten_by_git_bash_is_blocked(self):
         context = self.approval_context()
         path = self.plan_file(context)
-        for by, reason in (("test", "C:/Program Files/Git/feature-build #1"), ("D:\\x", "feature-build #1")):
+        for by, reason in (("feature-build #1", "C:/Program Files/Git/feature-build #1"),
+                           ("C:/Program Files/Git/feature-build #1", "feature-build #1"),
+                           ("D:\\x", "feature-build #1")):
             with self.subTest(by=by, reason=reason):
                 message = self.blocked_message(lambda: approval.approve(Run(context, "approve"), path, by, reason))
                 self.assertIn("Git Bash", message)
                 self.assertIn("去掉开头的 /", message)
 
-    def test_reason_without_leading_slash_is_recorded(self):
+    def test_entry_name_approver_is_recorded(self):
         context = self.approval_context()
-        result = approval.approve(Run(context, "approve"), self.plan_file(context), "test", "feature-build #1")
-        recorded = read_json(result["approval"])
-        self.assertEqual((recorded["approvedBy"], recorded["reason"]), ("test", "feature-build #1"))
+        for by in ("feature-build #156", "repo-maintain #156", "对话 #59", "feature-build"):
+            with self.subTest(by=by):
+                result = approval.approve(Run(context, "approve"), self.plan_file(context), by, "feature-build #1")
+                recorded = read_json(result["approval"])
+                self.assertEqual((recorded["approvedBy"], recorded["reason"]), (by, "feature-build #1"))
+
+    def test_approver_other_than_entry_name_is_blocked(self):
+        context = self.approval_context()
+        path = self.plan_file(context)
+        for by in ("fuyuoo", "someone #1"):
+            with self.subTest(by=by):
+                message = self.blocked_message(
+                    lambda: approval.approve(Run(context, "approve"), path, by, "feature-build #1"))
+                self.assertIn("入口名", message)
+                self.assertIn('--by "feature-build #156"', message)
 
 
 if __name__ == "__main__":
