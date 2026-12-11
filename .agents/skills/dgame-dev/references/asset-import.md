@@ -36,6 +36,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
   | `[maintex]` 材质覆盖成叠加（`_Blend` 2、`_SrcBlend` 5、`_DstBlend` 1；Shader Graph 开了 Allow Material Override） | `EffectPreview/Particles/Additive` | `_MainTexCustom` 挂 `_MainTex`，`_MainColor` 填 `_Color`（`_Alpha` 乘进 alpha）；来源与它同样乘顶点色（奖励弹窗烟花 10 个材质） |
 
   `blend_mask` 把 RGB 也乘了 `mask.r` 再按 `SrcAlpha` 混合，半透明边缘比来源暗：`_ColorLight` ≥ 4 的亮光被饱和掩盖（资源满级光效接近来源）；`_MainColor` 为 1 的白色柔光会画成比底色暗的灰圈（落地光环 `fx_touch_003` 实测），这类改用 `Additive`（略亮）。遮罩在 R 通道、alpha 全不透明的贴图不能用 `AlphaBlend`（会画出不透明黑方块）。来源用内置粒子着色器的材质直接可用。
+- 来源是 URP 工程时，材质文件里带一个 `AssetVersion` 子对象（`--- !u!114` 的 `MonoBehaviour`，`m_Script` guid `d0353a89b1f911e48b9e16bdc9f2e058`，只有 `version` 一个字段）。本工程没有 URP，它是脚本丢失的子对象，打 AB 时每个报一条 `Script attached to '' in scene … is missing`。它加载出来是 null，资源数据库接口删不掉（2022.3 没有 `RemoveScriptableObjectsWithMissingScript`），迁入后直接从 `.mat` 文本里删掉这一整段，刷新后用 `LoadAllAssetsAtPath` 确认只剩材质本体。查残留：`rg -l d0353a89b1f911e48b9e16bdc9f2e058 GameUnity/Assets`。
 - 来源引用的材质在来源工程里本来就不存在（`.meta` 查不到 GUID）时迁入后置空；置空的渲染器只要仍会发射粒子、在内置管线下画出错误色，就关闭它（以来源运行截图为准）。发射关闭的粒子系统置空即可。
 - 变体与嵌套实例的覆盖项（`looping`、渲染器 `m_Enabled`、`m_IsActive` 等）读来源 YAML 的 `m_Modifications` 逐条照迁，不只看基础 Prefab。
 - 来源 Prefab 带自定义脚本（`GameImage`、`GameText`、`BaseUI` 等）时，迁入副本里它们是缺失脚本，直接改 Prefab 资源对象后 `SaveAssets` / `SavePrefabAsset` 都不会落盘。改在 `PrefabUtility.LoadPrefabContents` 里做：粒子材质按来源子节点序号路径重挂（同名兄弟节点不歧义），`RemoveMonoBehavioursWithMissingScript` 后按来源字段加 `Image`，文字从本工程原界面 `ComponentUtility.CopyComponent` 过来，再 `SaveAsPrefabAsset` 到目标路径（覆盖保存 GUID 不变）。迁入副本放临时目录，用完删除。

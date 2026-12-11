@@ -53,6 +53,11 @@ namespace DGame
 
         public string PlayerOutputPath { get; set; }
 
+        /// <summary>
+        /// Development 包：Player 与热更 DLL 都带 DEVELOPMENT_BUILD，包内有 GM 面板。
+        /// </summary>
+        public bool DevelopmentBuild { get; set; }
+
         public bool OpenOutputDirectory { get; set; } = true;
 
         public static BuildPipelineConfig CreateDefault(BuildTarget buildTarget)

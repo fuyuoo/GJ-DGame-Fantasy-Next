@@ -38,10 +38,17 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 |------|------|------|
 | `DGame Tools/Build/一键打包AB` | `BuildCurrentPlatformAB`，快捷键 `F8` | 当前平台打 AB → `CopyStreamingAssetsFiles` |
 | `DGame Tools/Build/AutoBuildWindow` | `AutoBuildWindow` | Windows AB + 整包 `Release_Windows.exe` |
+| `DGame Tools/Build/AutoBuildWindow (Development)` | `AutoBuildWindowDevelopment` | Windows AB + Development 整包 `Build/WindowsDevelopment/Development_Windows.exe`，包内有 GM 面板 |
 | `DGame Tools/Build/AutoBuildAndroid` | `AutoBuildAndroid` | Android AB + 整包 `{版本}-Android.apk` |
 | `DGame Tools/Build/AutoBuildIOS` | `AutoBuildIOS` | iOS AB + 整包 `XCode_Project` |
 
 `AutoBuildXXX` 会先 `SwitchActiveBuildTarget`，再进入统一完整构建流程；这些入口当前都不自动执行 `GenerateAll`。为保持旧入口语义，这些完整构建入口显式关闭 `CopyToBuildAddress`；AB-only 和可视化窗口仍按各自的 `BuildPipelineConfig.CopyToBuildAddress` 决定是否同步。交互模式构建成功后用 `RevealInFinder` 打开输出目录；batchmode 不打开目录。
+
+是否 Development 包只由 `BuildPipelineConfig.DevelopmentBuild` 决定：`ExecuteBuild` 在构建期间把 `EditorUserBuildSettings.development` 设成它（HybridCLR 编译热更 DLL 读这个开关）、结束后还原，Player 的 `BuildOptions` 取同一个值，Build Settings 窗口里的勾选不影响结果。GM 面板等 `DEVELOPMENT_BUILD` 代码在热更程序集里，所以只有 Development 入口出的包才有。Release 与 Development 共用 `Bundles/Windows` 和 `StreamingAssets/yoo`，其中的热更 DLL 属于最后一次构建的那种包；Development 入口的版本号带 `-dev` 后缀。
+
+两种构建的 AOT 程序集 IL 不同，AOT 补充元数据必须和 Player 同类型：混用时元数据加载仍返回 `OK`，但热更代码一调用 AOT 泛型就空引用（实测登录页打不开）。`AotStripBuildType` 在每次 Player 构建成功后往裁剪目录写类型标记；`ExecuteBuild` 发现标记与本次构建类型不符（或缺失）时，整包构建自动先执行 GenerateAll，AB-only 构建直接报错。
+
+菜单调用前先确认脚本编译已结束（`script recompile_status` 为 `completed` 或 `up_to_date`）：编译进行中调用出包菜单会让 Editor 卡死在 `Compiling Scripts`。
 
 ## 命令行入口（Jenkins 自动化）
 

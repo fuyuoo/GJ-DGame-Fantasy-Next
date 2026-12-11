@@ -168,13 +168,46 @@ namespace DGame
                 return false;
             }
 
+            // HybridCLR 编译热更 DLL 时读这个开关，这里让它和 Player 的 BuildOptions 一致。
+            bool previousDevelopment = EditorUserBuildSettings.development;
+            EditorUserBuildSettings.development = config.DevelopmentBuild;
+            try
+            {
+                return RunBuildSteps(config, buildAssetBundle, buildPlayer, runHybridClrGenerateAll);
+            }
+            finally
+            {
+                EditorUserBuildSettings.development = previousDevelopment;
+            }
+        }
+
+        private static bool RunBuildSteps(BuildPipelineConfig config, bool buildAssetBundle, bool buildPlayer,
+            bool runHybridClrGenerateAll)
+        {
             if (!SwitchActiveBuildTarget(config.BuildTarget))
             {
                 return false;
             }
 
-            if (runHybridClrGenerateAll && buildAssetBundle && buildPlayer && config.BuildHotFixDll
-                && !PrepareHybridClrForFullBuild())
+            bool buildHotFixDll = buildAssetBundle && config.BuildHotFixDll;
+            bool generateAll = runHybridClrGenerateAll && buildHotFixDll && buildPlayer;
+#if ENABLE_HYBRIDCLR
+            if (buildHotFixDll && !AotStripBuildType.Matches(config.BuildTarget, config.DevelopmentBuild))
+            {
+                string buildType = config.DevelopmentBuild ? "Development" : "Release";
+                if (!buildPlayer)
+                {
+                    Debug.LogError($"[ReleaseTools] 裁剪后的 AOT 程序集不是 {buildType} 构建产生的，" +
+                                   "打进 AB 的补充元数据会和 Player 不匹配。先执行 HybridCLR/Generate/All 或出一次整包");
+                    return false;
+                }
+
+                Debug.Log($"[ReleaseTools] 裁剪后的 AOT 程序集不是 {buildType} 构建产生的，先执行 Generate/All");
+                generateAll = true;
+            }
+#endif
+
+            if (generateAll && !PrepareHybridClrForFullBuild())
             {
                 return false;
             }
@@ -215,7 +248,7 @@ namespace DGame
             {
                 string playerOutputPath = GetAbsoluteProjectPath(config.PlayerOutputPath);
 
-                if (!BuildPlayerWithConfig(config.BuildTarget, playerOutputPath))
+                if (!BuildPlayerWithConfig(config.BuildTarget, playerOutputPath, config.DevelopmentBuild))
                 {
                     return false;
                 }
@@ -581,7 +614,8 @@ namespace DGame
             return normalizedChild.StartsWith(normalizedParent, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool BuildPlayerWithConfig(BuildTarget buildTarget, string locationPathName)
+        private static bool BuildPlayerWithConfig(BuildTarget buildTarget, string locationPathName,
+            bool developmentBuild)
         {
             string outputDirectory = Path.GetDirectoryName(locationPathName);
             if (!string.IsNullOrEmpty(outputDirectory))
@@ -606,7 +640,7 @@ namespace DGame
                 locationPathName = locationPathName,
                 target = buildTarget,
                 targetGroup = buildTargetGroup,
-                options = BuildOptions.None,
+                options = developmentBuild ? BuildOptions.Development : BuildOptions.None,
             };
             BuildSummary summary = BuildPipeline.BuildPlayer(buildPlayerOptions).summary;
 
@@ -673,6 +707,21 @@ namespace DGame
             BuildPipelineConfig config = CreateBuildConfig(BuildTarget.StandaloneWindows64, version,
                 "Bundles/Windows", "Build/Windows/Release_Windows.exe");
             config.CopyToBuildAddress = false;
+            RunBuildOrThrow(config, true, true);
+        }
+
+        /// <summary>
+        /// Windows Development 包，输出到独立目录，不覆盖 Release 包。
+        /// 版本号带 -dev：自动版本号每 10 分钟一段，紧跟 Release 出包时不撞同一个 AB 输出目录。
+        /// </summary>
+        [MenuItem("DGame Tools/Build/AutoBuildWindow (Development)", priority = 152)]
+        public static void AutoBuildWindowDevelopment()
+        {
+            string version = GetBuildPackageVersion() + "-dev";
+            BuildPipelineConfig config = CreateBuildConfig(BuildTarget.StandaloneWindows64, version,
+                "Bundles/Windows", "Build/WindowsDevelopment/Development_Windows.exe");
+            config.CopyToBuildAddress = false;
+            config.DevelopmentBuild = true;
             RunBuildOrThrow(config, true, true);
         }
 
