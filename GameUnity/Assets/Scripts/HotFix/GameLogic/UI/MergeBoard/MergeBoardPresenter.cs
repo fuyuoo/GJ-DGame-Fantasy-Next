@@ -11,7 +11,8 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
-    /// 奖励飞行、飞行、合成飞行与弹跳、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成位置；等待补间；
+    /// 奖励飞行、飞行、合成飞行与弹跳、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成时各奖励图标的位置（订单奖励从那里飞出）；
+    /// 奖励棋子快到临时奖励仓时让仓入口显示“将到”；等待补间；
     /// 飞行图标取自窗口给出的图标缓存（与格子棋子图标共用）。
     /// 飞行层 <c>m_tfFly</c>、奖励飞行层 <c>m_tfRewardFly</c> 与它下面的飞行模板、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、
     /// <c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c> 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
@@ -58,6 +59,18 @@ namespace GameLogic
         private const float REWARD_SPREAD_JITTER_Y_MAX = 12.8f;
         // 日奖励第 i 条收益额外等 0.4i 秒起飞（来源 RewardAnimationRuntime 逐条奖励的间隔）。
         private const float CLAIM_REWARD_INTERVAL = 0.4f;
+        // 奖励棋子第一枚到达临时奖励仓前 0.2 秒让仓入口显示“将到”（来源 RewardAnimationRuntime.cs:1092 的
+        // InsertCallback(seq.Duration() - 0.2f, approachingDestination) → RewardDepot_Logic.ShowIncoming）。
+        private const float DEPOT_INCOMING_LEAD = 0.2f;
+
+        /// <summary>没有来源格的一组收益（一张订单或一次领日奖励）的起飞点与已收到的条数。</summary>
+        private sealed class RewardOrigins
+        {
+            public readonly IReadOnlyList<Vector3> Points;
+            public int Next;
+
+            public RewardOrigins(IReadOnlyList<Vector3> points) => Points = points;
+        }
 
         private readonly GameObject m_host;
         private readonly Transform m_tfFly;
@@ -73,11 +86,10 @@ namespace GameLogic
         private readonly IMergeBoardSession m_session;
         private readonly List<Tween> m_playing = new();
         private readonly MergeIconCache m_icons;
-        // 订单完成时订单卡的位置，按订单 ID：卡片消失后，订单奖励还要从这里飞出。跳到终态时清空。
-        private readonly Dictionary<int, Vector3> m_orderOrigins = new();
-        // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序），与放行后收到第几条日奖励收益的计数。
-        private IReadOnlyList<Vector3> m_claimOrigins = Array.Empty<Vector3>();
-        private int m_claimNext;
+        // 订单完成时（卡片收起前）订单卡各奖励图标的位置，按订单 ID：卡片消失后，订单奖励还要从这里飞出。跳到终态时清空。
+        private readonly Dictionary<int, RewardOrigins> m_orderOrigins = new();
+        // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
+        private RewardOrigins m_claimOrigins = new(Array.Empty<Vector3>());
 
         /// <param name="host">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
         /// <param name="flyLayer">飞行层：产物、交付棋子、临时奖励仓领取的飞行图标画在棋盘上面。</param>
@@ -110,12 +122,14 @@ namespace GameLogic
         /// <inheritdoc cref="IMergeBoardView.Play"/>
         public async UniTask Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token)
         {
-            // 日奖励收益（资源收益与奖励入仓）按放行后收到的顺序编号，与弹窗奖励项一一对应；数量为 0 的资源也占序号、不飞。
-            int claimIndex = command.Kind == MergeCommandType.ClaimDayReward && item.Source < 0 &&
-                             item.Kind is MergeEventKind.ResourceChanged or MergeEventKind.RewardStored
-                ? m_claimNext++
-                : -1;
-            float delay = Mathf.Max(claimIndex, 0) * CLAIM_REWARD_INTERVAL;
+            // 没有来源格的收益（订单奖励、日奖励的资源收益与奖励入仓）按收到的顺序编号，与订单卡或弹窗上的奖励项一一对应：
+            // 共享核心对每条奖励按配置顺序各发一个事件（MergeGame.Grant），数量为 0 的资源也占序号、不飞。
+            var origins = item.Source < 0 && item.Kind is MergeEventKind.ResourceChanged or MergeEventKind.RewardStored
+                ? OriginsOf(command)
+                : null;
+            int rewardIndex = origins != null ? origins.Next++ : -1;
+            Vector3? rewardStart = rewardIndex >= 0 && rewardIndex < origins.Points.Count ? origins.Points[rewardIndex] : null;
+            float delay = command.Kind == MergeCommandType.ClaimDayReward ? Mathf.Max(rewardIndex, 0) * CLAIM_REWARD_INTERVAL : 0f;
             switch (item.Kind)
             {
                 case MergeEventKind.PieceDelivered:
@@ -130,13 +144,13 @@ namespace GameLogic
                 }
                 case MergeEventKind.OrderDelivered:
                 {
-                    // 订单卡弹一下再缩小消失，落地后从栏里移走，后面的卡片补位。
+                    // 订单卡弹一下再缩小消失，落地后从栏里移走，后面的卡片补位。收起前记下卡上各奖励图标的位置，奖励从那里飞出。
                     var card = m_orderBar.CardOf(item.OrderId);
                     // 卡片不在栏里时没有完成动画，奖励也不飞：不留着以前同 ID 订单的位置。
                     m_orderOrigins.Remove(item.OrderId);
                     if (card == null)
                         break;
-                    m_orderOrigins[item.OrderId] = card.position;
+                    m_orderOrigins[item.OrderId] = new RewardOrigins(m_orderBar.RewardIconsOf(item.OrderId));
                     await Wait(MergeOrderBar.Complete(card));
                     break;
                 }
@@ -145,15 +159,14 @@ namespace GameLogic
                     // 奖励弹窗展示刚完成那一天的日奖励。点领取即放行（land）：记下各奖励图标的位置、奖励飞行层排到弹窗之上，
                     // 队列在同一次调用里起播日奖励收益与经营日遮罩，与弹窗收起同时进行。弹窗关闭即这条表现播完
                     // （没点领取就被关掉时队列视为放行加播完），换天在整条领取表现播完后才生效。取消时由 CompleteAnimations 关掉弹窗。
-                    m_claimOrigins = Array.Empty<Vector3>();
+                    m_claimOrigins = new RewardOrigins(Array.Empty<Vector3>());
                     var closed = new UniTaskCompletionSource();
                     GameModule.UIModule.ShowWindow<MergeRewardPopupUI>(new MergeRewardPopupData
                     {
                         Day = item.FinishedDay, Rewards = m_session.Rules.Days[item.FinishedDay - 1].Rewards,
                         Claimed = origins =>
                         {
-                            m_claimOrigins = origins;
-                            m_claimNext = 0;
+                            m_claimOrigins = new RewardOrigins(origins);
                             // 弹窗没有子画布：排在它后面一位即画在弹窗与压暗之上。
                             m_rewardFlyCanvas.overrideSorting = true;
                             m_rewardFlyCanvas.sortingOrder = GameModule.UIModule.GetWindow<MergeRewardPopupUI>().SortingOrder + 1;
@@ -167,14 +180,13 @@ namespace GameLogic
                     m_rewardFlyCanvas.overrideSorting = false;
                     break;
                 }
-                case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source < 0 &&
-                                                         RewardOrigin(command, claimIndex) is Vector3 origin:
-                    await FlyReward(m_rewardFlyTemplates[item.ResourceType], null, item.Amount, origin,
-                        m_flyTargets[item.ResourceType], delay, land, token);
+                case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source < 0 && rewardStart is Vector3 start:
+                    await FlyReward(m_rewardFlyTemplates[item.ResourceType], null, item.Amount, start,
+                        m_flyTargets[item.ResourceType], delay, land, null, token);
                     break;
-                case MergeEventKind.RewardStored when item.Source < 0 && RewardOrigin(command, claimIndex) is Vector3 origin:
-                    await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), item.Amount, origin, m_orderBar.Depot,
-                        delay, land, token);
+                case MergeEventKind.RewardStored when item.Source < 0 && rewardStart is Vector3 start:
+                    await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), item.Amount, start, m_orderBar.Depot,
+                        delay, land, m_orderBar.ShowDepotIncoming, token);
                     break;
                 case MergeEventKind.PiecesMerged:
                 {
@@ -201,11 +213,12 @@ namespace GameLogic
                     break;
                 case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source >= 0:
                     await FlyReward(m_rewardFlyTemplates[item.ResourceType], null, item.Amount,
-                        m_grid.Cell(item.Source).rectTransform.position, m_flyTargets[item.ResourceType], 0f, land, token);
+                        m_grid.Cell(item.Source).rectTransform.position, m_flyTargets[item.ResourceType], 0f, land, null, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source >= 0:
                     await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), item.Amount,
-                        m_grid.Cell(item.Source).rectTransform.position, m_orderBar.Depot, 0f, land, token);
+                        m_grid.Cell(item.Source).rectTransform.position, m_orderBar.Depot, 0f, land,
+                        m_orderBar.ShowDepotIncoming, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
                     // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
@@ -250,24 +263,24 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 没有来源格的奖励从哪里飞出：订单奖励从完成的订单卡，日奖励第 <paramref name="claimIndex"/> 条从领取时冻结的弹窗第几个奖励图标；
-        /// 没点领取（没有冻结的位置）和其他指令没有，直接落地。
+        /// 没有来源格的收益从哪组位置飞出：订单奖励从完成时订单卡上的各奖励图标，日奖励从领取时冻结的弹窗各奖励图标；
+        /// 卡片不在栏里、没点领取（位置为空）时没有位置，直接落地。其他指令没有。
         /// </summary>
-        private Vector3? RewardOrigin(MergeCommand command, int claimIndex) => command.Kind switch
+        private RewardOrigins OriginsOf(MergeCommand command) => command.Kind switch
         {
-            MergeCommandType.DeliverOrder when m_orderOrigins.TryGetValue(command.A, out var card) => card,
-            MergeCommandType.ClaimDayReward when claimIndex < m_claimOrigins.Count => m_claimOrigins[claimIndex],
+            MergeCommandType.DeliverOrder => m_orderOrigins.TryGetValue(command.A, out var order) ? order : null,
+            MergeCommandType.ClaimDayReward => m_claimOrigins,
             _ => null
         };
 
         /// <summary>
         /// 奖励飞行（来源 RewardAnimationRuntime）：这条收益等 <paramref name="delay"/> 秒后飞 clamp(数量, 1, 4) 枚图标，
-        /// 第一枚到达时落地兑现，最后一枚到达时播完。
+        /// 第一枚到达时落地兑现，最后一枚到达时播完。第一枚到达前 0.2 秒调 <paramref name="approaching"/>（奖励棋子让临时奖励仓显示“将到”）。
         /// 资源图标是 <paramref name="template"/> 的序列帧；奖励棋子用棋子模板，图标取 <paramref name="pieceIcon"/>。
         /// 取消时全部图标立即销毁、不再落地；图标无论播完、取消还是出错都会销毁。
         /// </summary>
         private async UniTask FlyReward(GameObject template, string pieceIcon, int amount, Vector3 from, Transform target,
-            float delay, Action land, CancellationToken token)
+            float delay, Action land, Action approaching, CancellationToken token)
         {
             if (token.IsCancellationRequested)
                 return;
@@ -289,16 +302,18 @@ namespace GameLogic
 
             var icons = new UniTask[count];
             for (int k = 0; k < count; k++)
-                icons[k] = FlyRewardIcon(template, sprite, k, count, start, end, delay, Arrived, token);
+                icons[k] = FlyRewardIcon(template, sprite, k, count, start, end, delay, k == 0 ? approaching : null, Arrived,
+                    token);
             await UniTask.WhenAll(icons);
         }
 
         /// <summary>
         /// 一枚奖励图标：等 <paramref name="delay"/> 加错峰 0.08k 秒后 0.22 秒弹出到散开点（OutBack，棋子同时从起始倾斜回正，资源保持倾斜），
-        /// 停 0.1 + 0.08k 秒，沿上拱的 CatmullRom 弧线 0.5 秒飞到落点（InCubic）并缩到 0.75 倍（InQuad）；到达时调 <paramref name="arrived"/>。
+        /// 停 0.1 + 0.08k 秒，沿上拱的 CatmullRom 弧线 0.5 秒飞到落点（InCubic）并缩到 0.75 倍（InQuad）；到达前 0.2 秒调
+        /// <paramref name="approaching"/>（可为空），到达时调 <paramref name="arrived"/>。
         /// </summary>
         private async UniTask FlyRewardIcon(GameObject template, Sprite pieceSprite, int index, int count, Vector3 start,
-            Vector3 end, float delay, Action arrived, CancellationToken token)
+            Vector3 end, float delay, Action approaching, Action arrived, CancellationToken token)
         {
             var flying = UnityEngine.Object.Instantiate(template, m_tfRewardFly, false);
             try
@@ -330,6 +345,12 @@ namespace GameLogic
                 sequence.AppendInterval(REWARD_FLY_HOLD_SECONDS + stagger)
                     .Append(rect.DOLocalPath(new[] { pop, arc, end }, REWARD_FLY_SECONDS, PathType.CatmullRom).SetEase(Ease.InCubic))
                     .Join(rect.DOScale(scale * REWARD_FLY_END_SCALE, REWARD_FLY_SECONDS).SetEase(Ease.InQuad));
+                if (approaching != null)
+                    sequence.InsertCallback(Mathf.Max(0f, sequence.Duration() - DEPOT_INCOMING_LEAD), () =>
+                    {
+                        if (!token.IsCancellationRequested)
+                            approaching();
+                    });
                 using (token.Register(() => sequence.Kill()))
                     await Wait(sequence);
                 if (!token.IsCancellationRequested)
@@ -404,7 +425,7 @@ namespace GameLogic
             m_orderBar.CompleteAnimations();
             m_grid.StopCellEffects();
             m_orderOrigins.Clear();
-            m_claimOrigins = Array.Empty<Vector3>();
+            m_claimOrigins = new RewardOrigins(Array.Empty<Vector3>());
             // 没播完的换天表现被丢掉：奖励弹窗不再留着（关窗时换天表现结束，奖励飞行层回到随棋盘页排序）。
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
         }

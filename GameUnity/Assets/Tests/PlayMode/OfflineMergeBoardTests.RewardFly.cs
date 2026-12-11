@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DG.Tweening;
 using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
@@ -20,7 +21,7 @@ public sealed partial class OfflineMergeBoardTests
     private const float REWARD_FLY_TIME_SCALE = 0.2f;
 
     /// <summary>
-    /// 交付订单（受控配置的小订单，金币 3）：3 枚金币序列帧从订单卡弹出，弹出结束停顿时在起点上方；之后飞行途中至少一帧在
+    /// 交付订单（受控配置的小订单，金币 3）：3 枚金币序列帧从订单卡上的金币奖励图标处弹出（不是卡片中心），弹出结束停顿时在起点上方；之后飞行途中至少一帧在
     /// 起点与落点连线上方、也在散开点与落点连线上方（上拱弧线）；第一枚到达前顶栏金币未变，第一枚到达后已是交付后的值。
     /// 再交付大订单时用 <see cref="CaptureSequence"/> 连拍金币飞行，与来源 <c>src-order-04-07…09</c> 拼图对照。
     /// </summary>
@@ -48,14 +49,27 @@ public sealed partial class OfflineMergeBoardTests
             string before = Shown("m_textGold"), after = (int.Parse(before) + reward).ToString();
             var shown = new List<(int Frame, string Gold)>();
             var flights = new List<Flight>();
+            // 卡片收起前：金币奖励图标（卡片上沿的「+3」角标）与卡片中心。刚变为可交付时卡片抖一下（缩放），等它停了再量。
+            var card = Find("MergeOrder1");
+            var cardRect = Find(card, "m_rectCard").transform;
+            yield return WaitFor(() => !DOTween.IsTweening(cardRect), "订单卡刚变为可交付的抖动结束");
+            var rewardIcon = Find(Find(card, "m_itemReward0"), "m_imgIcon").transform.position;
+            var cardCenter = cardRect.position;
             Time.timeScale = REWARD_FLY_TIME_SCALE;
-            yield return Click(Find(Find("MergeOrder1"), "m_btnDeliver"));
+            yield return Click(Find(card, "m_btnDeliver"));
             yield return TrackFlights(session, flights, () => shown.Add((Time.frameCount, Shown("m_textGold"))));
             Time.timeScale = 1f;
 
             var coins = flights.Where(flight => flight.Layer == "m_tfRewardFly").ToArray();
             Assert.That(coins, Has.Length.EqualTo(reward), "金币 3 飞 3 枚");
             Assert.That(coins.Select(coin => coin.Texture), Is.All.EqualTo(RewardFlyTexture(RewardType.Gold)), "都是金币序列帧");
+            // 来源金币从订单卡上的奖励图标弹出（#177 第 1 条）：第一次看到时都离奖励图标比离卡片中心近；错峰等在起点的那几枚
+            // （第一次看到时还没弹出）贴着奖励图标。第一枚第一次看到时可能已经弹出了一点，所以按最近的一枚量贴近。
+            float iconToCenter = Vector3.Distance(rewardIcon, cardCenter);
+            Assert.That(coins.All(coin => Vector3.Distance(coin.Start, rewardIcon) < Vector3.Distance(coin.Start, cardCenter)),
+                Is.True, "金币起点离奖励图标比离卡片中心近");
+            Assert.That(coins.Min(coin => Vector3.Distance(coin.Start, rewardIcon)), Is.LessThan(0.1f * iconToCenter),
+                $"金币从订单卡的奖励图标处起飞（图标到卡片中心 {iconToCenter:0.00}）");
             var target = Find("m_tfCoinImg").transform.position;
             var aboveStartLine = new List<bool>();
             foreach (var coin in coins)
@@ -106,6 +120,8 @@ public sealed partial class OfflineMergeBoardTests
     /// 交付带奖励棋子的订单（受控配置的大订单：金币 7、棋子 1 件）：棋子图标在奖励飞行层、按 clamp(件数, 1, 4) 枚，
     /// 起始倾斜按来源 20°–36°（断言放宽到 15°–36.5°，见断言处），弹出后停顿时已回正；
     /// 第一枚到达前临时奖励仓角标不变，到达后加上件数；落在仓入口的栈顶棋子图标。
+    /// 仓初始为空：第一枚到达前 0.2 秒以外仓入口不显示，最后 0.2 秒内入口以空仓外观（栈顶图标与数量隐藏）提前出现（#177 第 3 条），
+    /// 落地后显示图标与数量；同时连拍附件。
     /// </summary>
     [UnityTest]
     public IEnumerator PieceRewardFliesToTheDepot() => Run(PieceRewardFliesToTheDepotSteps());
@@ -127,18 +143,45 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitForPresentation(session);
 
             var rewardPiece = config.Big.Rewards.Single(entry => entry.Type == RewardType.Piece);
-            int DepotCount() => Exists("MergeRewardDepot")
-                ? int.Parse(Find(Find("MergeRewardDepot"), "m_textDepotCount").GetComponent<Text>().text)
-                : 0;
-            int before = DepotCount();
-            var counts = new List<(int Frame, int Count)>();
+            string icon = TbMergePieceConfig.DataMap[rewardPiece.PieceId].Icon;
+            // 逐帧记下仓入口：是否显示、栈顶图标与数量是否显示、显示的数量（数量隐藏时记 0）。
+            var depots = new List<DepotFrame>();
+            DepotFrame Depot()
+            {
+                if (!Exists("MergeRewardDepot"))
+                    return new DepotFrame(Time.frameCount, Time.time, false, false, false, 0);
+                var entry = Find("MergeRewardDepot");
+                var top = Find(entry, "m_imgDepotTop");
+                var count = Find(entry, "m_textDepotCount");
+                return new DepotFrame(Time.frameCount, Time.time, true, top.activeInHierarchy, count.activeInHierarchy,
+                    count.activeInHierarchy ? int.Parse(count.GetComponent<Text>().text) : 0);
+            }
+            int before = Depot().Count;
+            Assert.That(before, Is.EqualTo(0), "仓初始为空（“将到”只在空仓时可见）");
             var flights = new List<Flight>();
             Time.timeScale = REWARD_FLY_TIME_SCALE;
             yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
-            yield return TrackFlights(session, flights, () => counts.Add((Time.frameCount, DepotCount())));
+            // 逐帧记录的同时，奖励棋子图标出现后连拍“将到”前后（0.2 倍速，每 0.3 秒一张，盖过到达）。
+            var track = TrackFlights(session, flights, () => depots.Add(Depot()));
+            IEnumerator shots = null;
+            bool tracking = true, shooting = true;
+            while (tracking || shooting)
+            {
+                if (tracking)
+                    tracking = track.MoveNext();
+                shots ??= FlyingIcons().Any(flying => flying.parent.name == "m_tfRewardFly" &&
+                                                      flying.GetComponent<Image>().sprite.name == icon)
+                    ? CaptureSequence("reward-fly-depot-incoming", 16, 0.3f)
+                    : null;
+                if (shots != null && shooting && (shooting = shots.MoveNext()))
+                    yield return shots.Current;
+                else if (tracking)
+                    yield return null;
+                else
+                    shooting = false;
+            }
             Time.timeScale = 1f;
 
-            string icon = TbMergePieceConfig.DataMap[rewardPiece.PieceId].Icon;
             var pieces = flights.Where(flight => flight.Layer == "m_tfRewardFly" && flight.Icon == icon).ToArray();
             Assert.That(pieces, Has.Length.EqualTo(Mathf.Clamp(rewardPiece.Count, 1, 4)),
                 $"奖励棋子×{rewardPiece.Count} 飞 clamp(数量, 1, 4) 枚图标");
@@ -156,10 +199,24 @@ public sealed partial class OfflineMergeBoardTests
 
             // 第一枚到达时兑现整条（spec #167 Q5）。
             int arrival = pieces.Min(piece => piece.LastFrame);
-            var early = counts.Where(item => item.Frame < arrival).Select(item => item.Count).ToArray();
-            var late = counts.Where(item => item.Frame > arrival).Select(item => item.Count).ToArray();
-            Assert.That(early, Is.Not.Empty.And.All.EqualTo(before), "第一枚到达前仓角标不变");
-            Assert.That(late, Is.Not.Empty.And.All.EqualTo(before + rewardPiece.Count), "第一枚到达后仓角标加上件数");
+            var early = depots.Where(item => item.Frame < arrival).ToArray();
+            var late = depots.Where(item => item.Frame > arrival).ToArray();
+            Assert.That(early.Select(item => item.Count), Is.Not.Empty.And.All.EqualTo(before), "第一枚到达前仓角标不变");
+            Assert.That(late.Select(item => item.Count), Is.Not.Empty.And.All.EqualTo(before + rewardPiece.Count),
+                "第一枚到达后仓角标加上件数");
+            Assert.That(late.All(item => item.Visible && item.Icon && item.CountShown), Is.True, "落地后仓入口显示栈顶图标与数量");
+
+            // “将到”（来源 RewardDepot ShowIncoming，第一枚到达前 0.2 秒）：之前空仓入口不显示；最后 0.2 秒内入口显示、
+            // 栈顶图标与数量隐藏。按到达那一帧的游戏时间分段，分界两侧各留两帧的余量（补间在帧内推进）。
+            float arrivedAt = depots.Single(item => item.Frame == arrival).Time;
+            float margin = 2 * depots.Zip(depots.Skip(1), (a, b) => b.Time - a.Time).Max();
+            var beforeIncoming = early.Where(item => item.Time < arrivedAt - DEPOT_INCOMING_LEAD - margin).ToArray();
+            var incoming = early.Where(item => item.Time > arrivedAt - DEPOT_INCOMING_LEAD + margin).ToArray();
+            Assert.That(beforeIncoming.Select(item => item.Visible), Is.Not.Empty.And.All.False,
+                "到达前 0.2 秒以外空仓入口不显示");
+            Assert.That(incoming, Is.Not.Empty, $"最后 0.2 秒内有记录（余量 {margin:0.000} 秒）");
+            Assert.That(incoming.All(item => item.Visible && !item.Icon && !item.CountShown), Is.True,
+                "最后 0.2 秒内仓入口以空仓外观提前出现：入口显示，栈顶图标与数量隐藏");
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -168,6 +225,30 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
             File.Delete(slot);
+        }
+    }
+
+    // 来源 RewardAnimationRuntime.cs:1092：第一枚奖励图标飞行序列结束前 0.2 秒调 ShowIncoming。
+    private const float DEPOT_INCOMING_LEAD = 0.2f;
+
+    /// <summary>一帧里的临时奖励仓入口：是否显示、栈顶图标与数量是否显示、显示的数量（数量隐藏时为 0）。</summary>
+    private readonly struct DepotFrame
+    {
+        public readonly int Frame;
+        public readonly float Time;
+        public readonly bool Visible;
+        public readonly bool Icon;
+        public readonly bool CountShown;
+        public readonly int Count;
+
+        public DepotFrame(int frame, float time, bool visible, bool icon, bool countShown, int count)
+        {
+            Frame = frame;
+            Time = time;
+            Visible = visible;
+            Icon = icon;
+            CountShown = countShown;
+            Count = count;
         }
     }
 
