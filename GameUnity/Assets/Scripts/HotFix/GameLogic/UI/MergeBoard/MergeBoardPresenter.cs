@@ -43,6 +43,19 @@ namespace GameLogic
         private const float REWARD_FLY_FPS = 60f;
         private const float REWARD_FLY_TILT = 28f;
         private const float REWARD_FLY_TILT_JITTER = 8f;
+        // 弧线中点：散开点到落点的 0.45 处再上拱 REWARD_FLY_ARC_RISE（来源 Lerp(popPos, targetPos, 0.45f) + up × 0.8）。
+        private const float REWARD_FLY_ARC_AT = 0.45f;
+        // 散开（来源 GetFlyIconSpreadOffset，括号里是来源世界单位）。单枚：x ±26.7（±0.25），y 21.4–58.8（0.2–0.55）。
+        private const float REWARD_SPREAD_SINGLE_X = 26.7f;
+        private const float REWARD_SPREAD_SINGLE_Y_MIN = 21.4f;
+        private const float REWARD_SPREAD_SINGLE_Y_MAX = 58.8f;
+        // 多枚：x 按序号居中排开，间距 48.1（0.45）、扰动 ±12.8（±0.12）；y 37.4（0.35）起每枚高 44.9（0.42）、扰动 −8.5–12.8（−0.08–0.12）。
+        private const float REWARD_SPREAD_STEP_X = 48.1f;
+        private const float REWARD_SPREAD_JITTER_X = 12.8f;
+        private const float REWARD_SPREAD_BASE_Y = 37.4f;
+        private const float REWARD_SPREAD_STEP_Y = 44.9f;
+        private const float REWARD_SPREAD_JITTER_Y_MIN = -8.5f;
+        private const float REWARD_SPREAD_JITTER_Y_MAX = 12.8f;
         // 日奖励第 i 条收益额外等 0.4i 秒起飞（来源 RewardAnimationRuntime 逐条奖励的间隔）。
         private const float CLAIM_REWARD_INTERVAL = 0.4f;
 
@@ -160,8 +173,8 @@ namespace GameLogic
                         m_flyTargets[item.ResourceType], delay, land, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source < 0 && RewardOrigin(command, claimIndex) is Vector3 origin:
-                    await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), 1, origin, m_orderBar.Depot, delay, land,
-                        token);
+                    await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), item.Amount, origin, m_orderBar.Depot,
+                        delay, land, token);
                     break;
                 case MergeEventKind.PiecesMerged:
                 {
@@ -191,7 +204,7 @@ namespace GameLogic
                         m_grid.Cell(item.Source).rectTransform.position, m_flyTargets[item.ResourceType], 0f, land, token);
                     break;
                 case MergeEventKind.RewardStored when item.Source >= 0:
-                    await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), 1,
+                    await FlyReward(m_goRewardFlyPiece, MergeIcons.Piece(item.Piece), item.Amount,
                         m_grid.Cell(item.Source).rectTransform.position, m_orderBar.Depot, 0f, land, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
@@ -307,7 +320,7 @@ namespace GameLogic
                 float scale = piece ? REWARD_FLY_PIECE_SCALE : 1f;
                 float stagger = index * REWARD_FLY_STAGGER;
                 var pop = start + SpreadOffset(index, count);
-                var arc = Vector3.Lerp(pop, end, 0.45f) + Vector3.up * REWARD_FLY_ARC_RISE;
+                var arc = Vector3.Lerp(pop, end, REWARD_FLY_ARC_AT) + Vector3.up * REWARD_FLY_ARC_RISE;
                 var sequence = DOTween.Sequence().SetTarget(rect)
                     .AppendInterval(delay + stagger)
                     .Append(rect.DOScale(scale, REWARD_FLY_POP_SECONDS).SetEase(Ease.OutBack))
@@ -332,9 +345,13 @@ namespace GameLogic
         private static Vector3 SpreadOffset(int index, int count)
         {
             if (count <= 1)
-                return new Vector3(UnityEngine.Random.Range(-26.7f, 26.7f), UnityEngine.Random.Range(21.4f, 58.8f), 0f);
-            return new Vector3((index - (count - 1) * 0.5f) * 48.1f + UnityEngine.Random.Range(-12.8f, 12.8f),
-                37.4f + index * 44.9f + UnityEngine.Random.Range(-8.5f, 12.8f), 0f);
+                return new Vector3(UnityEngine.Random.Range(-REWARD_SPREAD_SINGLE_X, REWARD_SPREAD_SINGLE_X),
+                    UnityEngine.Random.Range(REWARD_SPREAD_SINGLE_Y_MIN, REWARD_SPREAD_SINGLE_Y_MAX), 0f);
+            return new Vector3(
+                (index - (count - 1) * 0.5f) * REWARD_SPREAD_STEP_X +
+                UnityEngine.Random.Range(-REWARD_SPREAD_JITTER_X, REWARD_SPREAD_JITTER_X),
+                REWARD_SPREAD_BASE_Y + index * REWARD_SPREAD_STEP_Y +
+                UnityEngine.Random.Range(REWARD_SPREAD_JITTER_Y_MIN, REWARD_SPREAD_JITTER_Y_MAX), 0f);
         }
 
         /// <summary>

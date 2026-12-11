@@ -103,8 +103,9 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 交付带奖励棋子的订单（受控配置的大订单：金币 7、棋子 1 件）：棋子图标在奖励飞行层，起始倾斜 20°–36°，弹出后停顿时已回正；
-    /// 到达前临时奖励仓角标不变，到达后加一；落在仓入口的栈顶棋子图标。
+    /// 交付带奖励棋子的订单（受控配置的大订单：金币 7、棋子 1 件）：棋子图标在奖励飞行层、按 clamp(件数, 1, 4) 枚，
+    /// 起始倾斜按来源 20°–36°（断言放宽到 15°–36.5°，见断言处），弹出后停顿时已回正；
+    /// 第一枚到达前临时奖励仓角标不变，到达后加上件数；落在仓入口的栈顶棋子图标。
     /// </summary>
     [UnityTest]
     public IEnumerator PieceRewardFliesToTheDepot() => Run(PieceRewardFliesToTheDepotSteps());
@@ -138,20 +139,27 @@ public sealed partial class OfflineMergeBoardTests
             Time.timeScale = 1f;
 
             string icon = TbMergePieceConfig.DataMap[rewardPiece.PieceId].Icon;
-            var piece = flights.Single(flight => flight.Layer == "m_tfRewardFly" && flight.Icon == icon);
-            // 来源起始倾斜 28°±8°；第一次看到时回正可能已经走了一帧，下限放宽到 15°。
-            Assert.That(Mathf.Abs(piece.Path[0].Tilt), Is.InRange(15f, 36.5f), "起飞时带来源的起始倾斜");
-            int hold = HoldIndex(piece);
-            Assert.That(hold, Is.GreaterThan(0), "弹出后停顿");
-            Assert.That(piece.Path[hold].Tilt, Is.EqualTo(0f).Within(1f), "弹出后已回正");
+            var pieces = flights.Where(flight => flight.Layer == "m_tfRewardFly" && flight.Icon == icon).ToArray();
+            Assert.That(pieces, Has.Length.EqualTo(Mathf.Clamp(rewardPiece.Count, 1, 4)),
+                $"奖励棋子×{rewardPiece.Count} 飞 clamp(数量, 1, 4) 枚图标");
             var depot = Find(Find("MergeRewardDepot"), "m_imgDepotTop").transform.position;
-            Assert.That(Vector3.Distance(piece.Last, depot), Is.LessThan(0.1f * Vector3.Distance(piece.Start, depot)),
-                "棋子落在临时奖励仓入口");
+            foreach (var piece in pieces)
+            {
+                // 来源起始倾斜 28°±8°（20°–36°）；第一次看到时回正可能已经走了一帧，下限放宽到 15°，上限留 0.5° 余量。
+                Assert.That(Mathf.Abs(piece.Path[0].Tilt), Is.InRange(15f, 36.5f), "起飞时带来源的起始倾斜");
+                int hold = HoldIndex(piece);
+                Assert.That(hold, Is.GreaterThan(0), "弹出后停顿");
+                Assert.That(piece.Path[hold].Tilt, Is.EqualTo(0f).Within(1f), "弹出后已回正");
+                Assert.That(Vector3.Distance(piece.Last, depot), Is.LessThan(0.1f * Vector3.Distance(piece.Start, depot)),
+                    "棋子落在临时奖励仓入口");
+            }
 
-            var early = counts.Where(item => item.Frame < piece.LastFrame).Select(item => item.Count).ToArray();
-            var late = counts.Where(item => item.Frame > piece.LastFrame).Select(item => item.Count).ToArray();
-            Assert.That(early, Is.Not.Empty.And.All.EqualTo(before), "到达前仓角标不变");
-            Assert.That(late, Is.Not.Empty.And.All.EqualTo(before + rewardPiece.Count), "到达后仓角标加一");
+            // 第一枚到达时兑现整条（spec #167 Q5）。
+            int arrival = pieces.Min(piece => piece.LastFrame);
+            var early = counts.Where(item => item.Frame < arrival).Select(item => item.Count).ToArray();
+            var late = counts.Where(item => item.Frame > arrival).Select(item => item.Count).ToArray();
+            Assert.That(early, Is.Not.Empty.And.All.EqualTo(before), "第一枚到达前仓角标不变");
+            Assert.That(late, Is.Not.Empty.And.All.EqualTo(before + rewardPiece.Count), "第一枚到达后仓角标加上件数");
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally

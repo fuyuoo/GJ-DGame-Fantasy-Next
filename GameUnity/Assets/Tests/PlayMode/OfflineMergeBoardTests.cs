@@ -1234,7 +1234,7 @@ public sealed partial class OfflineMergeBoardTests
             int day = session.State.Day;
             yield return DeliverDayAndOpenRewardPopup(session);
             Assert.That(Shown("m_textDay"), Is.EqualTo(day.ToString()),
-                "弹窗关闭前顶栏还是前一天");
+                "点领取前顶栏还是前一天");
 
             // 框架的驱动脚本把 OnApplicationPause 转给注册的监听。
             UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(driver => driver.GetType().Name == "MainMonoBehaviour")
@@ -1482,7 +1482,7 @@ public sealed partial class OfflineMergeBoardTests
                 .Select(item => Find(item, "m_imgIcon").GetComponent<Image>().sprite.name).OrderBy(icon => icon)
                 .SequenceEqual(rewards.Select(RewardIcon).OrderBy(icon => icon)), "奖励弹窗图标加载完成");
 
-        // 弹窗关闭前：棋盘不可操作，界面还停在前一天。
+        // 点领取前：棋盘不可操作，界面还停在前一天。
         Assert.That(Find("m_tmpCalendarDay").GetComponent<TextMeshProUGUI>().text, Is.EqualTo(day.ToString()), "弹窗显示刚完成的经营日");
         var shown = Resources.FindObjectsOfTypeAll<GameObject>()
             .Where(item => item.name == "MergePopupReward" && item.activeInHierarchy).ToArray();
@@ -1493,13 +1493,13 @@ public sealed partial class OfflineMergeBoardTests
         var blocked = FirstMove(session);
         yield return Drag(blocked.Source, blocked.Target);
         yield return Tap(blocked.Source);
-        Assert.That(session.State, Is.SameAs(advanced), "弹窗关闭前棋盘不可操作");
+        Assert.That(session.State, Is.SameAs(advanced), "点领取前棋盘不可操作");
         Assert.That(Shown("m_textDay"), Is.EqualTo(day.ToString()),
-            "弹窗关闭前顶栏还是前一天");
-        Assert.That(OrderCards(), Is.Empty, "弹窗关闭前不显示新订单");
+            "点领取前顶栏还是前一天");
+        Assert.That(OrderCards(), Is.Empty, "点领取前不显示新订单");
         foreach (int cell in unlocking)
-            Assert.That(MaskActive(cell), Is.True, "弹窗关闭前遮罩还盖着");
-        Assert.That(Shown("m_textDiamond"), Is.EqualTo(ready.Diamond.ToString()), "弹窗关闭前日奖励还没入账显示");
+            Assert.That(MaskActive(cell), Is.True, "点领取前遮罩还盖着");
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(ready.Diamond.ToString()), "点领取前日奖励还没入账显示");
         yield return WaitFor(() => Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
         yield return Capture($"{prefix}-day-reward-popup");
 

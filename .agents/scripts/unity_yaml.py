@@ -33,7 +33,6 @@ RECT_FIELDS = {
             ("piv", "m_Pivot"), ("scale", "m_LocalScale")),
     "4": (("pos", "m_LocalPosition"), ("scale", "m_LocalScale")),
 }
-NO_BINDING = ("GroupTrack", "ControlTrack")
 
 
 class Doc:

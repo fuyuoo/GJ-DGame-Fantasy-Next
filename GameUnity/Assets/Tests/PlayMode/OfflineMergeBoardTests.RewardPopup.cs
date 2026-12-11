@@ -130,8 +130,6 @@ public sealed partial class OfflineMergeBoardTests
                 shown.xMax - item.Source.xMax, shown.yMax - item.Source.yMax }.Max(value => Mathf.Abs(value));
             return (Text: $"{item.Node} {RectText(shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
         }).ToArray();
-        foreach (var item in offsets)
-            Debug.Log($"[RewardPopupLayout] {item.Text}");
         Assert.That(offsets.Where(item => item.Offset > SOURCE_LAYOUT_TOLERANCE).Select(item => item.Text), Is.Empty,
             $"与来源屏幕矩形的偏差不超过 {SOURCE_LAYOUT_TOLERANCE} 像素（{Screen.width}×{Screen.height} 换算到 1220×2656）");
 
@@ -278,7 +276,6 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(RootMutes(timeline), Is.EqualTo(s_rewardTimelineMutes), "关窗后静音状态与打开前一致");
 
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
-        Debug.Log($"[ClaimTiming] 点领取到新一天订单出现 {Time.realtimeSinceStartup - clickedAt:0.000}s（真实时间）");
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
         Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()));
@@ -458,8 +455,8 @@ public sealed partial class OfflineMergeBoardTests
         {
             var reward = rewards[i];
             var own = spawned.Where(icon => Belongs(reward, icon.Sprite.name, icon.Sprite.texture)).ToArray();
-            Assert.That(own, Has.Length.EqualTo(reward.Type == RewardType.Piece ? 1 : Mathf.Clamp(reward.Count, 1, 4)),
-                $"第 {i} 条奖励 {reward.Type} 的飞行图标");
+            Assert.That(own, Has.Length.EqualTo(Mathf.Clamp(reward.Count, 1, 4)),
+                $"第 {i} 条奖励 {reward.Type}×{reward.Count} 飞 clamp(数量, 1, 4) 枚图标");
             Assert.That(own.Select(icon => Vector2.Distance(icon.Position, origins[i])), Is.All.LessThan(near),
                 $"第 {i} 条奖励 {reward.Type} 从弹窗第 {i} 个奖励图标处起飞");
         }
@@ -483,7 +480,7 @@ public sealed partial class OfflineMergeBoardTests
         var flights = new List<Flight>();
         var times = new Dictionary<int, float>();
         int newDayFrame = -1;
-        float newDayAt = 0, entering = 1;
+        float entering = 1;
         bool popupAtNewDay = true;
         void Observe()
         {
@@ -498,7 +495,6 @@ public sealed partial class OfflineMergeBoardTests
             if (newDayFrame >= 0)
                 return;
             newDayFrame = Time.frameCount;
-            newDayAt = Time.time;
             popupAtNewDay = Exists(nameof(MergeRewardPopupUI));
             entering = OrderCards().Min(card => Find(card.gameObject, "m_rectCard").transform.localScale.x);
         }
@@ -520,7 +516,6 @@ public sealed partial class OfflineMergeBoardTests
             Observe();
             return newDayFrame >= 0;
         }, "领取表现播完后显示新一天的订单", 5);
-        Debug.Log($"[ClaimTiming] 点领取到换天生效（新一天订单出现、可以操作）{newDayAt - claimedAt:0.000}s");
 
         // 第 i 条（i ≥ 1）在起点等 0.4i 秒才出发；第一条点下即出发，开始记录时可能已离开起点，不在这里量。
         var rewardFlights = flights.Where(flight => flight.Layer == "m_tfRewardFly").ToArray();
