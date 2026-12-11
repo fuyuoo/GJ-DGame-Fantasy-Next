@@ -25,9 +25,12 @@ MonoBehaviour:
   - System.Core.dll
   - DGame.Runtime.dll
   - UniTask.dll
-  - YooAsset.dll
   - UnityEngine.CoreModule.dll
   - System.Runtime.CompilerServices.Unsafe.dll
+  - DOTween.dll
+  - Newtonsoft.Json.dll
+  - Unity.InputSystem.dll
+  - UnityEngine.UI.dll
   LogicMainDllName: GameLogic.dll
   AssemblyTextAssetExtension: .bytes
   AssemblyTextAssetPath: BundleAssets/DLL
