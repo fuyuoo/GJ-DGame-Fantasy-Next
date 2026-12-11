@@ -36,18 +36,20 @@ def hook_text(profile):
             f'exec "{python}" -X utf8 .agents/scripts/workflow.py verify --profile {profile}\n')
 
 
+def read(path):
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def ours(path):
-    text = path.read_text(encoding="utf-8", errors="replace")
-    return any(line.startswith(MARKER) for line in text.splitlines()), text
+    return any(line.startswith(MARKER) for line in read(path).splitlines())
 
 
 def state(path):
     if not path.is_file():
         return "未安装"
-    marked, text = ours(path)
-    if not marked:
+    if not ours(path):
         return "其他钩子"
-    found = EXEC.search(text)
+    found = EXEC.search(read(path))
     return f"本脚本安装（{found[1] if found else '解释器未知'}）"
 
 
@@ -55,7 +57,7 @@ def install(directory):
     if sys.version_info < (3, 11):
         print(f"Workflow 需要 Python 3.11+，当前解释器 {sys.executable} 是 {sys.version.split()[0]}。", file=sys.stderr)
         return 2
-    foreign = [name for name in HOOKS if (directory / name).is_file() and not ours(directory / name)[0]]
+    foreign = [name for name in HOOKS if (directory / name).is_file() and not ours(directory / name)]
     if foreign:
         for name in foreign:
             print(f"拒绝覆盖：{directory / name} 不是本脚本安装的钩子。先自行合并或移走它再安装。", file=sys.stderr)
@@ -75,7 +77,7 @@ def uninstall(directory):
         path = directory / name
         if not path.is_file():
             print(f"{name}：未安装")
-        elif ours(path)[0]:
+        elif ours(path):
             path.unlink()
             print(f"已删除 {path}")
         else:

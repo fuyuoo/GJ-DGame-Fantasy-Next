@@ -29,13 +29,13 @@ HINT = "仓库文件用 Edit（多处相同改动用 replace_all）或整份 Wri
 SECRET_HINT = "不读取、不打印用户级配置和任何令牌、密钥（AGENTS.md 授权边界）。"
 WINDOWS = os.name == "nt"
 
-META = " \t\n;&|()<>"
+WORD_BREAKS = " \t\n;&|()<>"
 REDIR = re.compile(r"(\d*)(&>>|&>|>>|>\||>&|>|<<<|<<-|<<|<&|<>|<)(?!\()")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
 DRIVE = re.compile(r"^/([A-Za-z])(?:/(.*))?$", re.S)
 PYTHON = re.compile(r"^(python[0-9.]*|py)$")
-LEADING = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "command", "exec", "nohup",
-           "builtin", "env"}
+PREFIX_WORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "command", "exec",
+                "nohup", "builtin", "env"}
 WRITE_OPS = {">", ">>", ">|", "&>", "&>>", ">&"}
 PY_INFO = {"--version", "--help", "--help-all", "--help-env", "--help-xoptions"}
 
@@ -61,7 +61,7 @@ CODE_PATH = re.compile(r"""[^\s'"`(),;|&<>=]*[\\/]\.claude[\\/]+[^\s'"`(),;|&<>=
 READERS = {"cat", "tac", "type", "head", "tail", "less", "more", "nl", "od", "xxd", "hexdump", "strings", "base64",
            "bat", "sed", "awk", "gawk", "jq", "cut", "sort", "uniq", "diff", "cp", "grep", "egrep", "fgrep", "rgrep",
            "rg", "findstr", "get-content", "gc", "select-string"}
-SHELLS = {"pwsh", "powershell", "cmd", "bash", "sh", "node"}
+INTERPRETERS = {"pwsh", "powershell", "cmd", "bash", "sh", "node"}  # besides Python: take inline code strings
 SEARCH_SHORT_VALUE = {"rg": "efgtTmABCMjEr", "grep": "efmABCdD"}
 SEARCH_LONG_VALUE = {"--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context",
                      "--include", "--exclude", "--exclude-dir", "--exclude-from", "--directories", "--devices",
@@ -195,7 +195,7 @@ class Parser:
             return word
         while self.i < len(self.s):
             c = self.peek()
-            if c in META:
+            if c in WORD_BREAKS:
                 break
             if c == "\\":
                 if self.peek(1) != "\n":
@@ -374,13 +374,13 @@ def word_secret(word, cwd):
     return secret(home_path(word.text, word.tilde, cwd))
 
 
+def first_hit(hits):
+    return next((hit for hit in hits if hit), None)
+
+
 def code_secret(code, cwd):
     """First settings or credentials path named inside interpreter code (`python -c`, heredoc, `pwsh -c`)."""
-    for match in CODE_PATH.finditer(code):
-        hit = secret(home_path(match.group(), True, cwd))
-        if hit:
-            return hit
-    return None
+    return first_hit(secret(home_path(match.group(), True, cwd)) for match in CODE_PATH.finditer(code))
 
 
 def search_roots(name, args):
@@ -423,7 +423,7 @@ def check_secret(cmd, name, args, cwd):
         if hit:
             return deny("R6", f"输入重定向读取用户级配置 {hit}")
     if name in READERS:
-        hit = next((h for h in (word_secret(w, cwd) for w in args) if h), None)
+        hit = first_hit(word_secret(w, cwd) for w in args)
         if hit:
             return deny("R6", f"{name} 读取用户级配置 {hit}")
         roots = search_roots(name, args) if name in ("grep", "egrep", "fgrep", "rgrep", "rg") else None
@@ -432,10 +432,10 @@ def check_secret(cmd, name, args, cwd):
             shown = next((text for path, text in paths if contains_claude(path)), None)
             if shown:
                 return deny("R6", f"{name} 递归搜索 {shown}，范围含 ~/.claude")
-    elif name and (PYTHON.match(name) or name in SHELLS):
+    elif name and (PYTHON.match(name) or name in INTERPRETERS):
         codes = [w.text for w in args] + [r.body if r.op in ("<<", "<<-") else r.target.text
                                           for r in cmd.redirs if r.op in ("<<", "<<-", "<<<")]
-        hit = next((h for h in (code_secret(c, cwd) for c in codes) if h), None)
+        hit = first_hit(code_secret(c, cwd) for c in codes)
         if hit:
             return deny("R6", f"{name} 代码读取用户级配置 {hit}")
     return None
@@ -447,7 +447,7 @@ def deny(rule, detail):
 
 def arguments(cmd):
     words = list(cmd.words)
-    while words and not words[0].quoted and (words[0].text in LEADING or ASSIGN.match(words[0].text)):
+    while words and not words[0].quoted and (words[0].text in PREFIX_WORDS or ASSIGN.match(words[0].text)):
         words.pop(0)
     if not words or words[0].dynamic:
         return None, words
@@ -459,7 +459,7 @@ def target(word, cwd):
     return None if word.dynamic else protected(resolve(word.text, cwd))
 
 
-def check_tee(args, cwd):
+def tee_targets(args, cwd):
     options = True
     for word in args:
         if options and word.text == "--":
@@ -468,7 +468,7 @@ def check_tee(args, cwd):
             yield target(word, cwd)
 
 
-def check_inplace(name, args, cwd):
+def inplace_targets(name, args, cwd):
     """Files of `sed -i` / `perl -i` when the command edits in place."""
     in_place, script, operands, k = False, False, [], 0
     takes_rest = "ef" if name == "sed" else "eEMmIxl0dDCF"
@@ -501,7 +501,7 @@ def check_inplace(name, args, cwd):
         yield target(word, cwd)
 
 
-def check_python(name, args, cmd, cwd):
+def check_python(cmd, name, args, cwd):
     mode, code, k = None, None, 0
     while k < len(args) and mode is None:
         text = args[k].text
@@ -618,13 +618,12 @@ def python_targets(code):
     return found
 
 
-def check_command(cmd, cwd):
+def check_command(cmd, name, args, cwd):
     for word in cmd.words + [r.target for r in cmd.redirs]:
         for sub in word.subs:
             reason = analyze(sub, cwd)
             if reason:
                 return reason
-    name, args = arguments(cmd)
     reason = check_secret(cmd, name, args, cwd)
     if reason:
         return reason
@@ -634,20 +633,19 @@ def check_command(cmd, cwd):
             if hit:
                 return deny("R1", f"重定向写入 {hit}")
     if name == "tee":
-        hit = next((h for h in check_tee(args, cwd) if h), None)
+        hit = first_hit(tee_targets(args, cwd))
         if hit:
             return deny("R2", f"tee 写入 {hit}")
     elif name in ("sed", "perl"):
-        hit = next((h for h in check_inplace(name, args, cwd) if h), None)
+        hit = first_hit(inplace_targets(name, args, cwd))
         if hit:
             return deny("R3", f"{name} 原地编辑 {hit}")
     elif name and PYTHON.match(name):
-        return check_python(name, args, cmd, cwd)
+        return check_python(cmd, name, args, cwd)
     return None
 
 
-def next_cwd(cmd, cwd):
-    name, args = arguments(cmd)
+def next_cwd(name, args, cwd):
     if name == "popd":
         return None
     if name not in ("cd", "pushd"):
@@ -666,10 +664,11 @@ def analyze(items, cwd):
         elif item == ")":
             cwd = stack.pop() if stack else cwd
         else:
-            reason = check_command(item, cwd)
+            name, args = arguments(item)
+            reason = check_command(item, name, args, cwd)
             if reason:
                 return reason
-            cwd = next_cwd(item, cwd)
+            cwd = next_cwd(name, args, cwd)
     return None
 
 

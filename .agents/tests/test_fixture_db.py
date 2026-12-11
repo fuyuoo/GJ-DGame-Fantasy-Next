@@ -69,7 +69,7 @@ class CleanFixtureDbTests(TempProjectTestCase):
             code = workflow.main(["--project", str(self.project_path), "clean-fixture-db", *extra])
         first = output.getvalue().splitlines()[0]
         report = core.read_json(Path(first.split("：", 1)[1]) / "report.json")
-        self.assertTrue(any("Get-CimInstance Win32_Process" in " ".join(call) for call in calls))
+        self.assertEqual([call[0] for call in calls], ["pwsh.exe"])
         return types.SimpleNamespace(code=code, report=report, step=report["steps"][-1], output=output.getvalue())
 
     def database(self, name):

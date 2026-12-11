@@ -38,15 +38,16 @@ def run_gh(args, stdin=None):
     return result.returncode, result.stdout, result.stderr
 
 
+def kind(match):
+    """'#SPEC', 'SPECNUM' or 'T<n>' for a placeholder match; None when it is escaped."""
+    if match.group(1):
+        return None
+    return f"T{match.group(2)}" if match.group(2) else match.group(0)
+
+
 def tokens(text):
-    """Placeholders that will be filled, as ('SPEC' | 'SPECNUM' | 'T<n>') in order; escaped ones are skipped."""
-    found = []
-    for match in TOKEN.finditer(text):
-        if match.group(1):
-            continue
-        token = match.group(0)
-        found.append("SPEC" if token == "#SPEC" else token if token == "SPECNUM" else f"T{match.group(2)}")
-    return found
+    """Placeholders that will be filled, as their kinds in order; escaped ones are skipped."""
+    return [key for key in map(kind, TOKEN.finditer(text)) if key]
 
 
 def escapes(text):
@@ -56,15 +57,13 @@ def escapes(text):
 def resolve(text, spec, numbers):
     """Fill the placeholders whose numbers are known; unknown ones stay for the final pass."""
     def fill(match):
-        if match.group(1):
+        key = kind(match)
+        if key is None:
             return match.group(1)
-        token = match.group(0)
-        if token == "#SPEC":
-            return f"#{spec}" if spec else token
-        if token == "SPECNUM":
-            return str(spec) if spec else token
-        number = numbers.get(f"T{match.group(2)}")
-        return f"#{number}" if number else token
+        number = numbers.get(key) if key.startswith("T") else spec
+        if not number:
+            return match.group(0)
+        return str(number) if key == "SPECNUM" else f"#{number}"
     return TOKEN.sub(fill, text)
 
 
@@ -92,10 +91,10 @@ def parse_tickets(path):
             fenced = not fenced
         heading = None if fenced else TICKET.match(line)
         if heading:
-            current = [f"T{heading.group(1)}", heading.group(2).strip(), []]
-            sections.append(current)
-        elif current:
-            current[2].append(line)
+            current = []
+            sections.append((f"T{heading.group(1)}", heading.group(2).strip(), current))
+        elif current is not None:
+            current.append(line)
         elif line.strip():
             raise PublishError(f"tickets 第 {number} 行在第一个 `# T<n> <标题>` 之前：{line.strip()}")
     if not sections:
@@ -137,12 +136,11 @@ def print_plan(title, spec_body, tickets, state):
         number = f"#{published[key]}" if key in published else "待建"
         blocked_by = " ".join(blockers(body)) or "—"
         print(f"  {key}（{number}）{name}  ← {blocked_by}")
-    counts = {"#SPEC": 0, "SPECNUM": 0, "#T<n>": 0}
-    literal = 0
-    for text in [spec_body, *(body for _, body in tickets.values())]:
-        for key in tokens(text):
-            counts["#T<n>" if key.startswith("T") else "#SPEC" if key == "SPEC" else "SPECNUM"] += 1
-        literal += escapes(text)
+    texts = [spec_body, *(body for _, body in tickets.values())]
+    keys = [key for text in texts for key in tokens(text)]
+    counts = {"#SPEC": keys.count("#SPEC"), "SPECNUM": keys.count("SPECNUM"),
+              "#T<n>": sum(key.startswith("T") for key in keys)}
+    literal = sum(escapes(text) for text in texts)
     print("占位：" + "，".join(f"{name} {count}" for name, count in counts.items()) + f"；转义字面 {literal}（不回填）")
 
 
