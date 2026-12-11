@@ -19,13 +19,13 @@
 4. 源码用代码编辑工具修改；Unity 操作使用 Unity CLI 原生 MCP 工具或 `unity command`，入口选择和工程核对见 `unity-cli` 技能。Workflow 按需用于组合验证和配置导表。完成后执行与变更匹配的检查，并报告实际结果、限制和剩余风险。
 5. 当 reference 与源码冲突时，使用 `rg` 核对实际签名和调用点，优先信任当前源码，并记录冲突位置。
 
-### 串行开发
+### 开发线
 
-本仓库只用主 checkout 串行开发。每个新 worktree 都要重新导入和编译 Unity，代价远高于排队。
+开发按**开发线**组织：一条线是一个 checkout（主 checkout 或一个 worktree）加它自己的 Unity Editor，线内串行，线与线可以并行。新 worktree 要完整导入和编译 Unity，只在用户确认按线拆分后才建，不为单张票建。
 
-- 不建 worktree。Matt 的 `/implement-spec`、`/implement` 等上游流程中的 worktree、并行实现和 merger 步骤一律按 [matt-workflow 实现适配](docs/agents/matt-workflow.md#各步约定) 覆盖。
-- 同一时间只有一个会话或子代理写代码；只读子代理（调研、评审、巡检）可以并行。另开会话时使用当前 checkout，不新建 worktree。
-- Unity Editor 的导入、编译、测试和写入串行执行。
+- 线内：同一时间只有一个会话或子代理写代码；只读子代理（调研、评审、巡检）可以并行。Matt 的 `/implement-spec`、`/implement` 等上游流程中的 worktree、并行实现和 merger 步骤一律按 [matt-workflow 实现适配](docs/agents/matt-workflow.md#各步约定) 覆盖。
+- 线间：每条线只写自己 spec 范围内的文件；棋盘页 Prefab、Luban 文本与音效行这类多线共用的写入点，按 [matt-workflow 开发线](docs/agents/matt-workflow.md#开发线) 的归属与合入规则处理。
+- Unity Editor 的导入、编译、测试和写入在本线 Editor 内串行执行；Unity 操作先以 `editor status` 的 `projectPath` 核对是本线的 `GameUnity`，不连别的线的 Editor。
 
 ## 授权边界
 

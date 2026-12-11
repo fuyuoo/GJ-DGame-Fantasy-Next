@@ -16,7 +16,7 @@ disable-model-invocation: true
 
 按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行、merger 步骤和委派范围：
 
-- 核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 `main` 在主 checkout 建集成分支 `feat/<spec号>-<短名>`，不建 worktree。集成分支已存在时切过去续跑，跳过下一条。
+- 核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 spec 写明的起点（默认 `main`）在本线 checkout 建集成分支 `feat/<spec号>-<短名>`，不另建 worktree（开发线见 matt-workflow「开发线」）。集成分支已存在时切过去续跑，跳过下一条。
 - **基线**：派第一张票前，在分支起点运行合并门槛 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（见 matt-workflow「合并门槛」），结果写成 spec 评论，第一行 `基线：<SHA> passed|failed|blocked`。自上次通过门槛只改了 `*.md` 时，门槛自动引用那次结果。failed 或 blocked 就停下，由用户决定先修 `main`、补环境还是带着已知失败开工。
 - 票据调度留在编排者自己手里，不交给实现子代理。编排者只读 spec 的 Tickets、验收与未决项几节，票的正文交给实现子代理读。每张票交给一个全新的实现子代理，正文按 matt-workflow「短委派」；上一个子代理提交并经复核后再派下一个。
 - 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket；回报或证据里有与 spec 冲突的已知缺口时不关票，让子代理修完再复核（编排者在主会话时用 SendMessage 续跑同一子代理；编排者自己是被派出的子代理时收不到续跑的完成信号，改为新派一个前台子代理，正文给出前一个的回报要点和工作区状态）；证据评论里的「另行处理」逐条分流：以「工具摩擦：」开头的条目留在证据评论、不转出，由 repo-maintain 复盘统一分流（见 matt-workflow「工具摩擦」）；明显属于某个已开放 issue 或已排批次的问题，评论到该 issue 并写来源票；跨批次、需要设计才能定的问题才开 issue（标 `needs-triage`，正文写来源票）；其余注明不处理的原因。
