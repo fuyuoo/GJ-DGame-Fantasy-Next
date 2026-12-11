@@ -8,6 +8,7 @@ using DGame.SharedGameplay;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.Timeline;
+using UnityEngine.UI;
 
 namespace GameLogic
 {
@@ -18,12 +19,17 @@ namespace GameLogic
         public int Day;
         /// <summary>要展示的奖励，资源与棋子都可以。</summary>
         public IReadOnlyList<RewardEntry> Rewards = Array.Empty<RewardEntry>();
-        /// <summary>弹窗关掉之后调用一次：点了领取，或者被外部直接关闭。</summary>
+        /// <summary>
+        /// 点「领取」时调用一次，紧接着开始收起：参数是各奖励图标的世界坐标，与 <see cref="Rewards"/> 一一对应。
+        /// 没点领取就被关掉时不调用。
+        /// </summary>
+        public Action<IReadOnlyList<Vector3>> Claimed;
+        /// <summary>弹窗关掉之后调用一次：领取后收起播完，或者被外部直接关闭。</summary>
         public Action Closed;
     }
 
     /// <summary>
-    /// 奖励弹窗，按来源工程 UI_PopTodayReward 还原：展示一次获得的资源与棋子，点「领取」关闭。
+    /// 奖励弹窗，按来源工程 UI_PopTodayReward 还原：展示一次获得的资源与棋子，点「领取」收起后关闭。
     /// 全屏压暗挡住下面的界面；入场（礼盒、白光、横幅、麦穗、标题、烟花）与领取后的收起都由来源 Timeline 播放，
     /// Director 唤醒即播，曲线按路径驱动的节点保留来源名。只负责展示，奖励在打开前已经结算。
     /// 节点引用来自生成的 <c>MergeRewardPopupUI_Gen.g.cs</c>，奖励项见 <see cref="MergePopupReward"/>。
@@ -38,6 +44,7 @@ namespace GameLogic
 
         private MergeRewardPopupData m_data;
         private PlayableDirector m_director;
+        private readonly List<MergePopupReward> m_rewards = new();
         /// <summary>
         /// 窗口关闭（<see cref="OnDestroy"/>）时取消：等入场、等收起都不再推进。
         /// 不用 destroy 令牌：<c>UIWindow.Destroy</c> 调完 <see cref="OnDestroy"/> 才 <c>Object.Destroy</c>，destroy 令牌要到帧末才触发，
@@ -61,12 +68,22 @@ namespace GameLogic
                 var item = CreateWidgetByPrefab<MergePopupReward>(m_itemPopupReward, m_itemPopupReward.transform.parent);
                 item.gameObject.name = "MergePopupReward";
                 item.Set(MergeIcons.Of(reward), reward.Count, destroyToken);
+                m_rewards.Add(item);
             }
             m_itemPopupReward.SetActive(false);
             EnableClaimAfterOpen(m_lifetime.Token).Forget();
         }
 
-        private partial void OnClickClaimRewardBtn() => PlayClose();
+        /// <summary>
+        /// 领取：先强制重建奖励栏布局，按奖励顺序冻结各奖励图标的世界坐标交给 <see cref="MergeRewardPopupData.Claimed"/>（放行，奖励从这里飞出），
+        /// 同一刻开始收起。收起会停 Director、重播 Timeline，所以坐标在它之前取。
+        /// </summary>
+        private partial void OnClickClaimRewardBtn()
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)m_itemPopupReward.transform.parent);
+            m_data.Claimed?.Invoke(m_rewards.Select(item => item.IconPosition).ToArray());
+            PlayClose();
+        }
 
         /// <summary>
         /// Director 唤醒即播入场；<see cref="OPEN_GROUP"/> 组的动画轨道播完之前不能点领取。

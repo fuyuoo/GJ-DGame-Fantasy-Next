@@ -683,7 +683,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.State.Cells[config.Empty], Is.Zero, "体力资源棋子被收取");
             yield return TrackFlights(session, flights);
 
-            // 交付唯一的订单（金币从订单卡飞出），再领日奖励：钻石从奖励弹窗所在的屏幕中央飞出。
+            // 交付唯一的订单（金币从订单卡飞出），再领日奖励：钻石从奖励弹窗里的钻石图标处飞出。
             foreach (var need in rules.Orders[rules.Days[0].OrderIds[0]].Requirements)
             {
                 for (int i = 0; i < need.Count; i++)
@@ -949,10 +949,10 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// GM 离线棋盘用受控配置（第 1 天一单，见 <see cref="OrderRules"/>）完成第 1 天并换天：订单卡完成动画播完后消失，
-    /// 领取入口出现，奖励弹窗按传入的日奖励显示，关闭后显示新一天的订单和解开的遮罩。
+    /// 领取入口出现，奖励弹窗按传入的日奖励显示，领取表现播完后显示新一天的订单和解开的遮罩。
     /// 换天后的进度随 GM 存档读回；清空后从第 1 天重新开始。
-    /// 落地前后的订单卡、金币、领取入口与弹窗期间不可操作由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c>、
-    /// <c>ClaimEntryAppearsAfterTheLastOrderLands</c>、<c>BoardStaysModalUntilTheDayAdvanceLands</c> 覆盖。
+    /// 落地前后的订单卡、金币、领取入口与领取表现期间不可操作由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c>、
+    /// <c>ClaimEntryAppearsAfterTheLastOrderLands</c>、<c>DayAdvanceShowsAfterTheWholeClaim</c> 覆盖。
     /// </summary>
     [UnityTest]
     public IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup() =>
@@ -1505,21 +1505,21 @@ public sealed partial class OfflineMergeBoardTests
 
         yield return Click(Find("m_btnClaimReward"));
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
-        // 关闭后：新一天的订单入场，遮罩解开，棋盘恢复操作。
-        yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "弹窗关闭后显示新一天的订单");
+        // 领取表现播完后：新一天的订单入场，遮罩解开，棋盘恢复操作。
+        yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
         Assert.That(claimGlow.activeInHierarchy, Is.False, "领取后入口隐藏，礼包发光一起隐藏");
         Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()));
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
         foreach (int cell in unlocking)
-            Assert.That(MaskActive(cell), Is.False, "弹窗关闭后遮罩解开");
+            Assert.That(MaskActive(cell), Is.False, "领取表现播完后遮罩解开");
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
         yield return Capture($"{prefix}-next-day");
         var free = FirstMove(session);
         yield return Drag(free.Source, free.Target);
-        Assert.That(session.State, Is.Not.SameAs(advanced), "弹窗关闭后棋盘恢复操作");
+        Assert.That(session.State, Is.Not.SameAs(advanced), "领取表现播完后棋盘恢复操作");
         yield return WaitForPresentation(session);
     }
 

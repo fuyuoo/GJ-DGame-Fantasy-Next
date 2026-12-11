@@ -1,5 +1,6 @@
 using System.Threading;
 using DGame;
+using UnityEngine;
 
 namespace GameLogic
 {
@@ -14,5 +15,8 @@ namespace GameLogic
             m_imgIcon.SetSprite(icon, cancellationToken: token);
             m_textCount.text = count.ToString();
         }
+
+        /// <summary>奖励图标当前的世界坐标：领取时这项奖励从这里飞出。</summary>
+        public Vector3 IconPosition => m_imgIcon.rectTransform.position;
     }
 }
