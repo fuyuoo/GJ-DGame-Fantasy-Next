@@ -87,6 +87,70 @@ public sealed partial class OfflineMergeBoardTests
         AssertOrderBar(session);
     }
 
+    /// <summary>来源截图的屏幕尺寸（1220×2656）。</summary>
+    private static readonly Vector2 s_sourceScreen = new(1220, 2656);
+
+    /// <summary>
+    /// 来源 <c>dump-reward-07-11-popup-full.txt</c> 里的屏幕矩形（左下原点，xMin、yMin、xMax、yMax），按本工程节点名列出；
+    /// 来源名不同的：<c>m_btnClaimReward</c> 即 <c>Btn_green1</c>，<c>m_textCalendarDay</c> 即 <c>day_text</c>。
+    /// </summary>
+    private static readonly (string Node, Rect Source)[] s_sourceRewardPopupRects =
+    {
+        ("m_btnClaimReward", Rect.MinMaxRect(275, 211, 951, 447)),
+        ("BigBg_calendar2", Rect.MinMaxRect(343, 1603, 874, 2139)),
+        ("m_textCalendarDay", Rect.MinMaxRect(379, 1713, 847, 1911)),
+        ("TXT_2_9_72_9_0", Rect.MinMaxRect(331, 601, 922, 682)),
+    };
+
+    /// <summary>与来源屏幕矩形各边允许的偏差（来源 1220×2656 下的像素）。</summary>
+    private const float SOURCE_LAYOUT_TOLERANCE = 4;
+
+    /// <summary>
+    /// 奖励弹窗按来源 1080 宽适配（spec #167 Q11）：入场 <c>open</c> 组播完后，领取按钮、日历、日历天数与「您已成功经营 N 天」
+    /// 的屏幕矩形换算到来源屏幕尺寸后，各边与来源相差不超过 <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素；全屏压暗盖满屏幕。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator RewardPopupMatchesTheSourceLayout() => Run(OnOrderRulesBoard(RewardPopupMatchesTheSourceLayoutSteps));
+
+    private static IEnumerator RewardPopupMatchesTheSourceLayoutSteps(IMergeBoardSession session)
+    {
+        yield return DeliverDayAndOpenRewardPopup(session);
+        var claim = Find("m_btnClaimReward").GetComponent<Button>();
+        yield return WaitFor(() => claim.IsInteractable(), "入场 open 组播完后可以点领取");
+        yield return Capture("reward-popup-layout");
+
+        var popup = Find(nameof(MergeRewardPopupUI));
+        var camera = popup.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var offsets = s_sourceRewardPopupRects.Select(item =>
+        {
+            var shown = SourceScreenRect(Find(item.Node), camera);
+            float offset = new[] { shown.xMin - item.Source.xMin, shown.yMin - item.Source.yMin,
+                shown.xMax - item.Source.xMax, shown.yMax - item.Source.yMax }.Max(value => Mathf.Abs(value));
+            return (Text: $"{item.Node} {RectText(shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
+        }).ToArray();
+        foreach (var item in offsets)
+            Debug.Log($"[RewardPopupLayout] {item.Text}");
+        Assert.That(offsets.Where(item => item.Offset > SOURCE_LAYOUT_TOLERANCE).Select(item => item.Text), Is.Empty,
+            $"与来源屏幕矩形的偏差不超过 {SOURCE_LAYOUT_TOLERANCE} 像素（{Screen.width}×{Screen.height} 换算到 1220×2656）");
+
+        var dim = SourceScreenRect(Find(popup, "Bigbg_cover"), camera);
+        Assert.That(dim.xMin <= 0 && dim.yMin <= 0 && dim.xMax >= s_sourceScreen.x && dim.yMax >= s_sourceScreen.y, Is.True,
+            $"全屏压暗 {RectText(dim)} 盖满屏幕");
+    }
+
+    /// <summary>节点的屏幕矩形，按屏幕尺寸换算到来源 1220×2656（左下原点）。</summary>
+    private static Rect SourceScreenRect(GameObject node, Camera camera)
+    {
+        var corners = new Vector3[4];
+        ((RectTransform)node.transform).GetWorldCorners(corners);
+        Vector2 min = RectTransformUtility.WorldToScreenPoint(camera, corners[0]);
+        Vector2 max = RectTransformUtility.WorldToScreenPoint(camera, corners[2]);
+        Vector2 scale = new(s_sourceScreen.x / Screen.width, s_sourceScreen.y / Screen.height);
+        return Rect.MinMaxRect(min.x * scale.x, min.y * scale.y, max.x * scale.x, max.y * scale.y);
+    }
+
+    private static string RectText(Rect rect) => $"[{rect.xMin:0},{rect.yMin:0},{rect.xMax:0},{rect.yMax:0}]";
+
     // 收起连拍：touch-close 按不受 timeScale 影响的时间播（约 1.8 秒），每 0.4 秒一帧，最后一帧落在弹窗关闭、奖励飞出时，
     // 与来源 src-reward-08-01…02 对照。
     private const int REWARD_CLOSE_FRAMES = 6;
