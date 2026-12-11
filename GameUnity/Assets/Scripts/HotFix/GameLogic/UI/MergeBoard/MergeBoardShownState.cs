@@ -6,7 +6,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页当前显示的状态：格子与格子状态、订单栏的经营日、各单是否完成、领取入口、选中格，
-    /// 以及奖励弹窗未关时的整盘不可操作。只在事件落地和按最新逻辑状态整体重建时改变，不一定是最新逻辑值。
+    /// 以及领取日奖励的表现播完前的整盘不可操作。只在事件落地和按最新逻辑状态整体重建时改变，不一定是最新逻辑值。
     /// </summary>
     internal sealed class MergeBoardShownState
     {
@@ -20,7 +20,7 @@ namespace GameLogic
         public bool[] Done { get; private set; } = Array.Empty<bool>();
         /// <summary>“可领取日奖励”已经落地。</summary>
         public bool DayRewardReady { get; private set; }
-        /// <summary>领取日奖励后奖励弹窗还没关：整个棋盘不可操作。</summary>
+        /// <summary>领取日奖励后整条领取表现还没播完（换天还没生效）：整个棋盘不可操作。</summary>
         public bool Modal { get; set; }
         /// <summary>新一天的订单刚装入，下一次刷新播放入场。</summary>
         public bool OrdersEntering { get; set; }
@@ -72,7 +72,7 @@ namespace GameLogic
                 DayRewardReady = true;
             else if (item.Kind == MergeEventKind.DayAdvanced)
             {
-                // 奖励弹窗已关闭：换到新一天的订单，棋盘恢复操作。
+                // 换天和这条指令的其余表现都已播完：换到新一天的订单，棋盘恢复操作。
                 Day = item.Day;
                 Done = new bool[rules.Days[Day - 1].OrderIds.Count];
                 DayRewardReady = false;

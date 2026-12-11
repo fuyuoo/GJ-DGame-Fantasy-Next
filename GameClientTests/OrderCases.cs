@@ -6,7 +6,7 @@ using static ControlledRules;
 /// 订单栏、领取入口、领日奖励与恢复（原 PlayMode <c>ClaimEntryWaitsForAnEarlierOrderThatIsStillPlaying</c>、
 /// <c>DeliveringTheSelectedPieceClearsTheSelectionWhenItLands</c>、<c>OrderBarClaimEntryAndRewardPopupFollowTheRulesPassedIn</c>，
 /// 以及 <c>GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup</c>、<c>RestoringWhileOrderCardsSlideRebuildsTheOrderBarFromTheFullState</c>
-/// 的逻辑断言）。交付与领取在提交时立即结算，订单卡、领取入口和换天在表现落地时才变。
+/// 的逻辑断言）。交付与领取在提交时立即结算，订单卡、领取入口和换天在表现落地时才变；领日奖励的表现时机见 <see cref="DayClaimCases"/>。
 /// </summary>
 internal static class OrderCases
 {
@@ -16,7 +16,6 @@ internal static class OrderCases
         (nameof(DeliveringTheSelectedPieceClearsTheSelectionOnLanding), DeliveringTheSelectedPieceClearsTheSelectionOnLanding),
         (nameof(OrderCardStaysUntilItsCompletionLands), OrderCardStaysUntilItsCompletionLands),
         (nameof(ClaimEntryAppearsAfterTheLastOrderLands), ClaimEntryAppearsAfterTheLastOrderLands),
-        (nameof(BoardStaysModalUntilTheDayAdvanceLands), BoardStaysModalUntilTheDayAdvanceLands),
         (nameof(OrderViewDataFollowsTheSessionRules), OrderViewDataFollowsTheSessionRules),
         (nameof(RestoreDropsTasksAndRebuildsOrdersFromTheFullState), RestoreDropsTasksAndRebuildsOrdersFromTheFullState),
         (nameof(OrderCardBecomesDeliverableOnce), OrderCardBecomesDeliverableOnce),
@@ -184,56 +183,6 @@ internal static class OrderCases
 
         board.Logic.Drag(LeftoverPlain, EmptyCell);
         Check.Equal(MergeRejection.None, board.Session.Submitted[^1].Rejection, "未领取日奖励时棋盘照常可用");
-    }
-
-    /// <summary>
-    /// 领取时逻辑立即换天、发日奖励、解开到期的经营日遮罩、装入新一天的订单。奖励弹窗关闭（换天落地）前整盘不可操作，
-    /// 界面停在前一天：经营日、订单栏、遮罩和钻石都是旧值；换天落地后显示新一天的订单并播入场，遮罩随后揭开，棋盘恢复操作。
-    /// </summary>
-    private static void BoardStaysModalUntilTheDayAdvanceLands()
-    {
-        var board = TwoOrderDay();
-        var data = board.View.Data;
-        board.Logic.DeliverOrder(Big);
-        board.Logic.DeliverOrder(Small);
-        board.View.CompleteAll();
-        var ready = board.Session.State;
-
-        board.Logic.ClaimDayReward();
-        var advanced = board.Session.State;
-        Check.Equal(2, advanced.Day, "领取时逻辑立即换天");
-        Check.Sequence([false], advanced.OrderDone, "装入新一天的订单");
-        Check.Equal(ready.Diamond + DayDiamond, advanced.Diamond, "日奖励的钻石取日奖励表");
-        Check.Equal(ready.Stamina + DayStamina, advanced.Stamina, "日奖励的体力取日奖励表");
-        Check.Equal(ready.RewardDepot.Count + DayPieces, advanced.RewardDepot.Count, "日奖励的棋子进临时奖励仓");
-        Check.Equal(CellState.HalfMask, advanced.States[UnlockingMask], "到解锁日的经营日遮罩变成格子状态表配置的下一状态");
-        Check.Equal(CellState.DayMask, advanced.States[LaterMask], "没到解锁日的经营日遮罩不变");
-        Check.Equal(MergeEventKind.DayAdvanced, board.View.Pending.First().Event.Kind, "先播换天（奖励弹窗）");
-
-        int submitted = board.Session.Submitted.Count;
-        Check.True(!data.CanInteract, "弹窗关闭前棋盘不可操作");
-        board.Logic.Drag(LeftoverPlain, EmptyCell);
-        board.Logic.Tap(LeftoverPlain);
-        Check.Equal(submitted, board.Session.Submitted.Count, "弹窗关闭前拖拽不提交");
-        Check.Equal(-1, data.Selected, "弹窗关闭前点格子不选中");
-        Check.Equal(1, data.Day, "弹窗关闭前顶栏还是前一天");
-        Check.Equal(0, data.Orders.Count, "弹窗关闭前不显示新订单");
-        Check.Equal(CellState.DayMask, data.Cells[UnlockingMask].State, "弹窗关闭前遮罩还盖着");
-        Check.Equal(ready.Diamond, data.Diamond, "弹窗关闭前日奖励还没入账显示");
-
-        board.View.Pending.First().Land();
-        Check.True(data.CanInteract, "弹窗关闭后棋盘恢复操作");
-        Check.Equal(2, data.Day, "弹窗关闭后顶栏是新一天");
-        Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), "弹窗关闭后显示新一天的订单");
-        Check.True(data.OrdersEntering, "新一天的订单播放入场");
-        board.View.CompleteAll();
-        Check.True(!data.OrdersEntering, "入场只播一次");
-        Check.Equal(CellState.HalfMask, data.Cells[UnlockingMask].State, "遮罩的表现落地后解开");
-        board.AssertShows(advanced, "换天全部落地后");
-
-        board.Logic.Drag(LeftoverPlain, EmptyCell);
-        Check.Equal(submitted + 1, board.Session.Submitted.Count, "弹窗关闭后可以拖拽");
-        Check.Equal(MergeRejection.None, board.Session.Submitted[^1].Rejection, "弹窗关闭后的拖拽被接受");
     }
 
     /// <summary>
@@ -418,7 +367,7 @@ internal static class OrderCases
     /// <summary>
     /// spec #135 Q4：第 1 天 401 要 5（开局已凑齐）、402 要 12；第 2 天 403 要 9（开局在棋盘上）。
     /// 打开时已可交付的 401 第一次有状态的重算只登记、之后也不标；恢复到同一状态后 401 不重标；
-    /// 恢复到 402 已凑齐的状态，只标 402 一次；两单交付后领取日奖励，换天落地前不标，落地后的重算标 403，前一天的订单不再出现。
+    /// 恢复到 402 已凑齐的状态，只标 402 一次；两单交付后领取日奖励，放行后到整条领取表现播完（换天生效）前不标，生效后的重算标 403，前一天的订单不再出现。
     /// </summary>
     private static void DeliverableCardsAreNotReplayedOnOpenOrRestore()
     {
@@ -455,15 +404,20 @@ internal static class OrderCases
         view.CompleteAll();
         Check.True(data.CanClaimDay, "两单交付后出现领取入口");
         board.Logic.ClaimDayReward();
-        Check.Equal(MergeEventKind.DayAdvanced, view.Pending.First().Event.Kind, "先播换天");
-        Check.Equal(0, data.Orders.Count, "换天落地前订单栏为空");
-        Check.Sequence([], view.BecameDeliverable, "换天落地前不标");
+        Check.Sequence([MergeEventKind.DayAdvanced], view.Pending.Select(play => play.Event.Kind), "先只播换天");
+        Check.Equal(0, data.Orders.Count, "放行前订单栏为空");
+        Check.Sequence([], view.BecameDeliverable, "放行前不标");
 
         view.Pending.First().Land();
-        Check.Sequence([next], data.Orders.Select(order => order.OrderId), "换天落地后只有新一天的订单");
-        Check.Sequence([next], view.BecameDeliverable, "换天落地后的重算标新一天里凑齐的 403");
+        Check.True(view.Pending.Count() > 1, "放行后日奖励的表现开始播放");
+        Check.Equal(0, data.Orders.Count, "放行后、换天生效前订单栏仍为空");
+        Check.Sequence([], view.BecameDeliverable, "放行后、换天生效前不标");
+
         view.CompleteAll();
-        Check.Sequence([next], view.BecameDeliverable, "之后不再标");
+        Check.Sequence([next], data.Orders.Select(order => order.OrderId), "换天生效后只有新一天的订单");
+        Check.Sequence([next], view.BecameDeliverable, "换天生效后的重算标新一天里凑齐的 403");
+        board.Logic.Tap(1);
+        Check.Sequence([next], view.BecameDeliverable, "之后的重算不再标");
     }
 
     /// <summary>

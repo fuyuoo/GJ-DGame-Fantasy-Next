@@ -9,8 +9,11 @@ namespace GameLogic
     /// 棋盘页的表现任务队列。每条要等表现落地的指令是一个任务：任务涉及的格子和完成的订单卡在播完前锁定，
     /// 已结算但没落地的收益和临时奖励仓件数记在这里，显示值 = 逻辑值 − 未落地部分。
     /// 涉及同一格的任务按提交顺序播放，其余并行：更早的同格任务播完时，在同一次调用里开始等它的任务。
-    /// 事件逐条交给界面播放，到落地时刻回调 <c>land</c>，播完回调后才播下一条；连续的遮罩变化（换天一次解开多格）
+    /// 事件逐条交给界面播放，到落地时刻回调 <c>land</c>，播完回调后才播下一条；连续的遮罩变化
     /// 同时交给界面、同时翻开，整批播完才播下一条，每格在自己那条播完后解锁。
+    /// 换天（领日奖励）例外：它的 <c>land</c> 是“放行”（玩家在奖励弹窗点了领取），队列在同一次调用里按事件顺序
+    /// 同时起播这条指令的其余全部事件（日奖励收益、经营日遮罩），各自落地时各自兑现或显示；换天的表现没放行就播完时
+    /// 视为放行加播完。换天自己的显示变化（经营日、新一天订单与入场、解除模态）推迟到它和其余事件全部播完时才落地。
     /// </summary>
     internal sealed class MergePresentationQueue : IDisposable
     {
@@ -180,12 +183,15 @@ namespace GameLogic
         /// <summary>
         /// 从第 <paramref name="index"/> 条事件起播放：花费在提交时已经显示，跳过；界面没有在播放中途落地的，播完时落地。
         /// 连续的遮罩变化是一批，在这次调用里全部开始，每格播完即按 <see cref="Release"/> 解锁，整批播完才进入下一条。
+        /// 换天按 <see cref="PlayDayAdvance"/> 播到任务结束。
         /// 播完正常进入下一条；表现出错或播完时落地出错，还没落地的事件直接落地并结束任务，格子不会一直锁着。
         /// 每条事件只落地一次（由 <see cref="PresentationTask.Landed"/> 保证），每条表现的回调只认一次完成；
         /// 任务结束或 <see cref="Skip"/> 之后旧回调一律忽略。
         /// </summary>
         private void PlayFrom(PresentationTask task, int index)
         {
+            if (!Running(task))
+                return;
             while (index < task.Events.Length && task.Presentations[index].Cost)
                 index++;
             if (index == task.Events.Length)
@@ -194,50 +200,119 @@ namespace GameLogic
                 return;
             }
 
+            if (task.Events[index].Kind == MergeEventKind.DayAdvanced)
+            {
+                PlayDayAdvance(task, index);
+                return;
+            }
+
             bool masks = task.Events[index].Kind == MergeEventKind.CellStateChanged;
             int end = index + 1;
             while (masks && end < task.Events.Length && task.Events[end].Kind == MergeEventKind.CellStateChanged)
                 end++;
             int playing = end - index;
-            for (int i = index; i < end && !task.Ended && !task.Token.IsCancellationRequested; i++)
+            for (int i = index; i < end && Running(task); i++)
             {
                 int current = i;
-                bool completed = false;
-                m_view.Play(task.Events[current], task.Command, () => LandOnce(task, current), faulted =>
+                PlayEvent(task, current, index, () => LandOnce(task, current), () =>
                 {
-                    if (completed || task.Ended || task.Token.IsCancellationRequested)
-                        return;
-                    completed = true;
-                    if (faulted)
-                    {
-                        LandRestAndFinish(task, index);
-                        return;
-                    }
-
-                    try
-                    {
-                        LandOnce(task, current);
-                    }
-                    catch
-                    {
-                        // 落地（界面刷新）出错同表现出错：剩余事件直接落地、任务结束、格子解锁，异常照旧抛出。
-                        LandRestAndFinish(task, index);
-                        throw;
-                    }
-                    task.Played[current] = true;
-                    try
-                    {
-                        if (masks)
-                            Release(task, current);
-                    }
-                    finally
-                    {
-                        if (--playing == 0)
-                            PlayFrom(task, end);
-                    }
-                }, task.Token);
+                    if (--playing == 0)
+                        PlayFrom(task, end);
+                });
             }
         }
+
+        /// <summary>
+        /// 换天（第 <paramref name="index"/> 条）先单独播；放行（它的 <c>land</c>，或没放行就播完）时在同一次调用里
+        /// 按事件顺序起播其余全部事件，各自落地。换天和其余事件全部播完、谁先谁后都一样，才落地换天并结束任务。
+        /// </summary>
+        private void PlayDayAdvance(PresentationTask task, int index)
+        {
+            int playing = 0;
+            for (int i = index; i < task.Events.Length; i++)
+            {
+                if (!task.Presentations[i].Cost)
+                    playing++;
+            }
+
+            bool released = false;
+            void StartRest()
+            {
+                if (released)
+                    return;
+                released = true;
+                for (int i = index + 1; i < task.Events.Length && Running(task); i++)
+                {
+                    if (task.Presentations[i].Cost)
+                        continue;
+                    int current = i;
+                    PlayEvent(task, current, index, () => LandOnce(task, current), Done);
+                }
+            }
+
+            void Done()
+            {
+                if (--playing > 0 || !Running(task))
+                    return;
+                try
+                {
+                    LandOnce(task, index);
+                }
+                catch
+                {
+                    LandRestAndFinish(task, index);
+                    throw;
+                }
+                Finish(task);
+            }
+
+            PlayEvent(task, index, index, StartRest, Done);
+        }
+
+        /// <summary>
+        /// 把第 <paramref name="current"/> 条事件交给界面：界面的落地回调和正常播完都执行 <paramref name="land"/>，
+        /// 播完后遮罩格按 <see cref="Release"/> 解锁，再执行 <paramref name="done"/>。表现出错或 <paramref name="land"/> 在播完时出错，
+        /// 从本批第 <paramref name="batchStart"/> 条起还没落地的事件直接落地、任务结束，异常照旧抛出。
+        /// </summary>
+        private void PlayEvent(PresentationTask task, int current, int batchStart, Action land, Action done)
+        {
+            bool completed = false;
+            m_view.Play(task.Events[current], task.Command, land, faulted =>
+            {
+                if (completed || !Running(task))
+                    return;
+                completed = true;
+                if (faulted)
+                {
+                    LandRestAndFinish(task, batchStart);
+                    return;
+                }
+
+                try
+                {
+                    land();
+                }
+                catch
+                {
+                    // 落地（界面刷新）出错同表现出错：剩余事件直接落地、任务结束、格子解锁，异常照旧抛出。
+                    LandRestAndFinish(task, batchStart);
+                    throw;
+                }
+                task.Played[current] = true;
+                try
+                {
+                    if (task.Events[current].Kind == MergeEventKind.CellStateChanged)
+                        Release(task, current);
+                }
+                finally
+                {
+                    done();
+                }
+            }, task.Token);
+        }
+
+        /// <summary>任务还在播：没有结束，也没有被 <see cref="Skip"/> 作废。</summary>
+        private static bool Running(PresentationTask task) => !task.Ended && !task.Token.IsCancellationRequested;
 
         /// <summary>
         /// 一批遮罩里的一格播完：本任务还没播完的事件都不涉及的格子解锁，重新显示后开始等它的任务；刷新出错也照样开始。
@@ -279,7 +354,7 @@ namespace GameLogic
         /// <summary>任务结束：解锁、重新显示，再开始等它的任务；刷新出错也照样开始等它的任务。</summary>
         private void Finish(PresentationTask task)
         {
-            if (task.Token.IsCancellationRequested)
+            if (!Running(task))
                 return;
             task.Ended = true;
             m_tasks.Remove(task);

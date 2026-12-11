@@ -87,7 +87,8 @@ namespace GameLogic
                 }
                 case MergeEventKind.DayAdvanced:
                 {
-                    // 奖励弹窗展示刚完成那一天的日奖励；关闭后才落地换天。取消时由 CompleteAnimations 关掉弹窗。
+                    // 奖励弹窗展示刚完成那一天的日奖励；关闭即这条表现播完（还没调放行 land，队列视为放行加播完），
+                    // 换天在整条领取表现播完后才生效。取消时由 CompleteAnimations 关掉弹窗。
                     var closed = new UniTaskCompletionSource();
                     GameModule.UIModule.ShowWindow<MergeRewardPopupUI>(new MergeRewardPopupData
                     {

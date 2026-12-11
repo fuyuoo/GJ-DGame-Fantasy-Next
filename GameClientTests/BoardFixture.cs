@@ -149,6 +149,8 @@ internal sealed class FakeView : IMergeBoardView
     public List<string> Tips { get; } = [];
     /// <summary>每次 Render 收到的“刚变为可交付”订单卡的订单 ID，按收到的顺序累积；用例可清空后再看某一步。</summary>
     public List<int> BecameDeliverable { get; } = [];
+    /// <summary>收到“新一天的订单播放入场”的 Render 次数。</summary>
+    public int OrderEntrances { get; private set; }
     /// <summary>全部开始过的表现，按开始顺序。</summary>
     public List<FakePlayback> Plays { get; } = [];
     public bool CompletesAtOnce { get; set; }
@@ -159,6 +161,8 @@ internal sealed class FakeView : IMergeBoardView
     {
         Data = data;
         Renders++;
+        if (data.OrdersEntering)
+            OrderEntrances++;
         BecameDeliverable.AddRange(data.Orders.Where(order => order.BecameDeliverable).Select(order => order.OrderId));
     }
 
