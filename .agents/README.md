@@ -126,7 +126,7 @@ Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/
 
 ## 结果与证据
 
-直接 MCP/CLI 交付记录实际入口、目标工程、关键输入、返回结果和未验证项；日常查询无需生成 Workflow 报告。多阶段任务使用任务记录保存证据。Workflow 报告位于 `.agents/runs/<run-id>/`，包含脱敏 `report.json`、`report.md` 和命令证据，目录已忽略提交；命令首行打印报告目录，`report.json` 在每步开始与结束时更新，运行中可读到当前步骤。
+直接 MCP/CLI 交付记录实际入口、目标工程、关键输入、返回结果和未验证项；日常查询无需生成 Workflow 报告。多阶段任务使用任务记录保存证据。Workflow 报告位于 `.agents/runs/<run-id>/`，包含脱敏 `report.json`、`report.md` 和命令证据，目录已忽略提交；命令首行打印报告目录，`report.json` 在每步开始与结束时更新，运行中可读到当前步骤：运行中的步骤与整体 `status` 暂记 `blocked`，以 `finishedAt` 是否为空区分仍在运行，看进度只读 `steps[].name/status`，不整份打印。
 
 | 状态 | 含义 | 整体退出码 |
 |---|---|---|
