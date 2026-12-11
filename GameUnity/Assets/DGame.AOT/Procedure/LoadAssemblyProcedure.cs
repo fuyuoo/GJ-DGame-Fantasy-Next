@@ -54,7 +54,7 @@ namespace Procedure
             m_hotfixAssemblyList = new List<Assembly>();
 #if UNITY_EDITOR
             // 编辑器内热更程序集已随工程编译进当前域，与资源模式无关，不读 DLL 字节、不加载 AOT 元数据。
-            m_mainLogicAssembly = GetMainLogicAssembly();
+            m_mainLogicAssembly = CollectHotfixAssembliesFromDomain();
             m_loadMetadataAssemblyComplete = true;
             m_loadAssemblyComplete = true;
 #else
@@ -73,13 +73,7 @@ namespace Procedure
 
                 foreach (var hotfixDllName in m_updateSettings.HotUpdateAssemblies)
                 {
-                    var assetLocation = hotfixDllName;
-                    if (!m_enableAddressable)
-                    {
-                        assetLocation = Utility.PathUtil.GetRegularPath(
-                            Path.Combine("Assets", m_updateSettings.AssemblyTextAssetPath,
-                                $"{hotfixDllName}{m_updateSettings.AssemblyTextAssetExtension}"));
-                    }
+                    var assetLocation = GetAssetLocation(hotfixDllName);
                     DLogger.Log($"======== 加载DLL资源: {assetLocation} ========");
                     m_loadAssetCnt++;
                     var result = await m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation);
@@ -90,7 +84,7 @@ namespace Procedure
             else
             {
                 m_loadMetadataAssemblyComplete = true;
-                m_mainLogicAssembly = GetMainLogicAssembly();
+                m_mainLogicAssembly = CollectHotfixAssembliesFromDomain();
             }
 
             if (m_loadAssetCnt == 0)
@@ -135,9 +129,23 @@ namespace Procedure
         }
 
         /// <summary>
+        /// 清单条目（如 GameLogic.dll）的资源地址：可寻址时就是条目名，否则是 Assets/AssemblyTextAssetPath/条目名+扩展名。
+        /// </summary>
+        private string GetAssetLocation(string dllName)
+        {
+            if (m_enableAddressable)
+            {
+                return dllName;
+            }
+
+            return Utility.PathUtil.GetRegularPath(
+                Path.Combine("Assets", m_updateSettings.AssemblyTextAssetPath, $"{dllName}{m_updateSettings.AssemblyTextAssetExtension}"));
+        }
+
+        /// <summary>
         /// 从当前域按热更清单顺序收集热更程序集，返回主业务逻辑程序集。
         /// </summary>
-        private Assembly GetMainLogicAssembly()
+        private Assembly CollectHotfixAssembliesFromDomain()
         {
             m_hotfixAssemblyList.Clear();
             var loadedAssemblies = new Dictionary<string, Assembly>(StringComparer.Ordinal);
@@ -178,13 +186,7 @@ namespace Procedure
 
             foreach (var aotDllName in m_updateSettings.AOTMetaAssemblies)
             {
-                var assetLocation = aotDllName;
-                if (!m_enableAddressable)
-                {
-                    assetLocation = Utility.PathUtil.GetRegularPath(
-                        Path.Combine("Assets", m_updateSettings.AssemblyTextAssetPath,
-                            $"{aotDllName}{m_updateSettings.AssemblyTextAssetExtension}"));
-                }
+                var assetLocation = GetAssetLocation(aotDllName);
                 DLogger.Log($"加载AOT程序集: [{assetLocation}]");
                 m_loadMetadataAssetCnt++;
                 m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation, LoadMetadataAssetSuccess);

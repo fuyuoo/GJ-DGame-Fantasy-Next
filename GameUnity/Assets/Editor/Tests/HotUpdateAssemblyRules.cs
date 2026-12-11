@@ -43,13 +43,12 @@ namespace DGame.Tests
             foreach (var pair in references.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 int index = IndexOf(hotUpdate, pair.Key);
-                foreach (string referenced in pair.Value.Where(hotUpdate.Contains).OrderBy(name => name, StringComparer.Ordinal))
-                {
-                    if (index < 0)
-                        violations.Add("非热更程序集 " + pair.Key + " 引用了热更程序集 " + referenced);
-                    else if (IndexOf(hotUpdate, referenced) > index)
-                        violations.Add("热更程序集 " + pair.Key + " 引用的 " + referenced + " 应排在它之前");
-                }
+                if (index < 0)
+                    violations.AddRange(pair.Value.Where(hotUpdate.Contains).OrderBy(name => name, StringComparer.Ordinal)
+                        .Select(referenced => "非热更程序集 " + pair.Key + " 引用了热更程序集 " + referenced));
+                else
+                    violations.AddRange(ReferencesLoadedLater(hotUpdate, index, pair.Value)
+                        .Select(referenced => "热更程序集 " + pair.Key + " 引用的 " + referenced + " 应排在它之前"));
             }
 
             return violations;
@@ -128,11 +127,8 @@ namespace DGame.Tests
                     continue;
                 }
 
-                foreach (string referenced in assembly.References.Where(hotUpdateNames.Contains).OrderBy(name => name, StringComparer.Ordinal))
-                {
-                    if (IndexOf(hotUpdateNames, referenced) > index)
-                        violations.Add("热更 bytes " + expectedName + " 引用的 " + referenced + " 应排在它之前");
-                }
+                violations.AddRange(ReferencesLoadedLater(hotUpdateNames, index, assembly.References)
+                    .Select(referenced => "热更 bytes " + expectedName + " 引用的 " + referenced + " 应排在它之前"));
             }
 
             return violations;
@@ -159,6 +155,12 @@ namespace DGame.Tests
         /// </summary>
         private static bool IsBaseLibrary(string name) =>
             name == "netstandard" || name == "mscorlib" || name == "System" || name.StartsWith("System.", StringComparison.Ordinal);
+
+        /// <summary>
+        /// 加载顺序：热更清单第 index 项引用的热更程序集须排在它之前；返回排在它之后的，按名字排序。
+        /// </summary>
+        private static IEnumerable<string> ReferencesLoadedLater(IReadOnlyList<string> hotUpdate, int index, IEnumerable<string> references) =>
+            references.Where(name => IndexOf(hotUpdate, name) > index).OrderBy(name => name, StringComparer.Ordinal);
 
         private static string AssemblyNameOf(string entry) =>
             entry.EndsWith(".dll", StringComparison.Ordinal) ? entry.Substring(0, entry.Length - ".dll".Length) : entry;
