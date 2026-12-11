@@ -17,17 +17,23 @@ namespace DGame.Tests
             AssetDatabase.FindAssets("", folders).Distinct().Select(AssetDatabase.GUIDToAssetPath)
                 .Where(path => !AssetDatabase.IsValidFolder(path));
 
+        /// <summary>资源包各收集器收集到的资源路径；收集器都按文件名寻址时，地址就是去掉扩展名的文件名。</summary>
+        internal static List<string> CollectedPaths(AssetBundleCollectorPackage package)
+        {
+            var collectors = package.Groups.SelectMany(group => group.Collectors).ToList();
+            Assert.That(collectors, Is.Not.Empty, package.PackageName + " 没有收集器");
+            Assert.That(collectors.Where(c => c.AddressRuleName != nameof(AddressByFileName)).Select(c => c.CollectPath), Is.Empty,
+                "收集器不再是 AddressByFileName，文件名唯一检查需要跟着调整");
+            return FilesUnder(collectors.Select(c => c.CollectPath).ToArray())
+                .Where(path => !DefaultIgnoreRule.IgnoreFileExtensions.Contains(Path.GetExtension(path))).ToList();
+        }
+
         [Test]
         public void CollectedAssetAddressesAreUnique()
         {
             foreach (var package in AssetBundleCollectorSettingData.Setting.Packages.Where(p => p.EnableAddressable))
             {
-                var collectors = package.Groups.SelectMany(group => group.Collectors).ToList();
-                Assert.That(collectors, Is.Not.Empty, package.PackageName + " 没有收集器");
-                Assert.That(collectors.Where(c => c.AddressRuleName != nameof(AddressByFileName)).Select(c => c.CollectPath), Is.Empty,
-                    "收集器不再是 AddressByFileName，文件名唯一检查需要跟着调整");
-                var paths = FilesUnder(collectors.Select(c => c.CollectPath).ToArray())
-                    .Where(path => !DefaultIgnoreRule.IgnoreFileExtensions.Contains(Path.GetExtension(path))).ToList();
+                var paths = CollectedPaths(package);
                 Assert.That(paths, Is.Not.Empty, package.PackageName + " 没有收集到资源");
                 var duplicates = BundleAssetRules.DuplicateAddresses(paths);
                 Assert.That(duplicates, Is.Empty, "资源地址就是文件名，重名资源请加功能前缀：\n" + string.Join("\n", duplicates));
