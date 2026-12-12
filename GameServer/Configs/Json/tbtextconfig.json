@@ -2936,6 +2936,102 @@
     ]
   },
   {
+    "ID": 51902001,
+    "ArgNum": 0,
+    "Content": [
+      "收集+1",
+      "Collect +1"
+    ]
+  },
+  {
+    "ID": 51902002,
+    "ArgNum": 0,
+    "Content": [
+      "收集+3",
+      "Collect +3"
+    ]
+  },
+  {
+    "ID": 51902003,
+    "ArgNum": 0,
+    "Content": [
+      "收集+7",
+      "Collect +7"
+    ]
+  },
+  {
+    "ID": 51902004,
+    "ArgNum": 0,
+    "Content": [
+      "收集+15",
+      "Collect +15"
+    ]
+  },
+  {
+    "ID": 51902005,
+    "ArgNum": 0,
+    "Content": [
+      "收集+32",
+      "Collect +32"
+    ]
+  },
+  {
+    "ID": 51902006,
+    "ArgNum": 0,
+    "Content": [
+      "收集+40",
+      "Collect +40"
+    ]
+  },
+  {
+    "ID": 51902008,
+    "ArgNum": 0,
+    "Content": [
+      "收集+100",
+      "Collect +100"
+    ]
+  },
+  {
+    "ID": 51902014,
+    "ArgNum": 0,
+    "Content": [
+      "收集+2",
+      "Collect +2"
+    ]
+  },
+  {
+    "ID": 51902015,
+    "ArgNum": 0,
+    "Content": [
+      "收集+5",
+      "Collect +5"
+    ]
+  },
+  {
+    "ID": 51902016,
+    "ArgNum": 0,
+    "Content": [
+      "收集+4",
+      "Collect +4"
+    ]
+  },
+  {
+    "ID": 51902017,
+    "ArgNum": 0,
+    "Content": [
+      "收集+8",
+      "Collect +8"
+    ]
+  },
+  {
+    "ID": 51902018,
+    "ArgNum": 0,
+    "Content": [
+      "收集+16",
+      "Collect +16"
+    ]
+  },
+  {
     "ID": 51000001,
     "ArgNum": 0,
     "Content": [
@@ -3357,6 +3453,38 @@
     "Content": [
       "货架已刷新，请重试",
       "The shelf has been refreshed. Please try again."
+    ]
+  },
+  {
+    "ID": 51000100,
+    "ArgNum": 1,
+    "Content": [
+      "等级 {0}",
+      "Level {0}"
+    ]
+  },
+  {
+    "ID": 51000101,
+    "ArgNum": 0,
+    "Content": [
+      "生产自",
+      "Produced by"
+    ]
+  },
+  {
+    "ID": 51000102,
+    "ArgNum": 0,
+    "Content": [
+      "生产",
+      "Produces"
+    ]
+  },
+  {
+    "ID": 51000103,
+    "ArgNum": 0,
+    "Content": [
+      "在商城中查看",
+      "View in Shop"
     ]
   }
 ]

@@ -47,6 +47,9 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         DescTextId = _buf.ReadInt();
         DescTextId_Ref = null;
         Icon = _buf.ReadString();
+        SourceChainId = _buf.ReadInt();
+        DetailTextId = _buf.ReadInt();
+        DetailTextId_Ref = null;
     }
 
     public static MergePieceConfig DeserializeMergePieceConfig(ByteBuf _buf)
@@ -146,6 +149,15 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// 图标资源地址（UIRaw/Atlas/MergePiece 下的文件名）
     /// </summary>
     public string Icon;
+    /// <summary>
+    /// 生产来源链：含发射器的链 ID，0 为没有（合成链详情页；导入脚本校验）
+    /// </summary>
+    public int SourceChainId;
+    /// <summary>
+    /// 详情说明文本 ID，空为没有（合成链详情页，只有资源棋子有）
+    /// </summary>
+    public int DetailTextId;
+    public TextConfig DetailTextId_Ref;
 
     public const int __ID__ = -1658354536;
     public override int GetTypeId() => __ID__;
@@ -158,6 +170,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         DepletedPieceId_Ref = tables.TbMergePieceConfig.GetOrDefaultNoStatic(DepletedPieceId);
         NameTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(NameTextId);
         DescTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(DescTextId);
+        DetailTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(DetailTextId);
     }
 
     private void CopyToBase(MergePieceConfig other)
@@ -184,6 +197,8 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         other.NameTextId = NameTextId;
         other.DescTextId = DescTextId;
         other.Icon = Icon;
+        other.SourceChainId = SourceChainId;
+        other.DetailTextId = DetailTextId;
     }
 
 
@@ -233,6 +248,8 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         + "NameTextId:" + NameTextId + ","
         + "DescTextId:" + DescTextId + ","
         + "Icon:" + Icon + ","
+        + "SourceChainId:" + SourceChainId + ","
+        + "DetailTextId:" + DetailTextId + ","
         + "}";
     }
 }
