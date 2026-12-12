@@ -26,7 +26,7 @@ issue: "#234 #240 #247 #254"
 - 首批改动集中在 Unity 客户端 GameLogic、UI、相关素材和配置。沿用现有认证、Gate 与 Game Scene、协议和存档。界面文字和受配置管理的图标继续走 Luban。
 - [登录页](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/Login/MainLoginUI.cs#L135)点击登录展开账号与注册表单。认证后可选服、确认协议。[首次快照校验通过](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs#L125)后激活角色，[直接打开联机棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/UIController/CommonUIController.cs#L19)。
 - [合成链详情](../系统/合成链详情/设计.md#内容)显示全链实图，支持订单状态、直购和发射器产物；稿中有问号示例。首轮核对时，今日进度从顶栏日历打开。[#247](../系统/Melody%20Merge%20界面换皮/设计.md#棋盘主界面) 已将入口改为头像星标。详情排版用 301–315 验 15 级长链，用 609 验 9 级链和 9 种产物同屏滚动（`棋子配置表.xlsx` 第 38–52 行和第 84 行）。
-- [当前戳破入口](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewLogic.cs#L569)直接提交指令。[共享核心](../../../GameUnity/Packages/com.dgame.shared-gameplay/Runtime/MergeGame.cs#L1071)在原格放入替代棋子，收取时才计入资源。当前配置为 1 级金币棋子，见 `GameConfig/Datas/二合/GameConfig杂项配置表.xlsx` 第 10 行和 `棋子配置表.xlsx` 第 15 行。
+- 首轮核对时，戳破直接提交指令。[#254](../系统/Melody%20Merge%20界面换皮/设计.md#戳破气泡确认) 已接入[确认与本次登录免提醒](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewLogic.cs#L608)。[共享核心](../../../GameUnity/Packages/com.dgame.shared-gameplay/Runtime/MergeGame.cs#L1071)在原格放入替代棋子，收取时才计入资源。当前配置为 1 级金币棋子，见 `GameConfig/Datas/二合/GameConfig杂项配置表.xlsx` 第 10 行和 `棋子配置表.xlsx` 第 15 行。
 
 ## 第一轮已确认（2026-12-12）
 
@@ -43,7 +43,7 @@ issue: "#234 #240 #247 #254"
 1. 登录和返回。[联机棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardUI.cs#L50)隐藏关闭按钮，Esc 只关闭允许关闭的弹窗。[GM 离线棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardUI.cs#L411)保留原返回路径。[联机测试](../../../GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs#L365)验证首次快照就绪前保持登录页，同步后直达棋盘，Esc 能关背包且保留棋盘。
 2. 登录首屏。先展示完整立绘和 Logo，点登录再打开账号与注册弹窗。认证后显示区服与进入游戏按钮，沿用现有协议确认和选服流程，开发版 GM 入口保持可用。
 3. 订单。按 `GameUnity/Configs/Json/tbmergeorderconfig.json` 统计，共 147 个单需求和 173 个双需求订单，320 单都只奖励金币。沿用稿中人物，需求、奖励均按实际数据排版，不显示示例体力和占位飘字。
-4. 气泡。勾选且本地戳破成功后才启用免提醒，取消和关闭不生效。弹窗期间挡住棋盘输入，计时继续，确认前复核原格和气泡。目标变动、到期、切后台或[快照恢复](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardUI.cs#L195)时关闭，不代点确认。GM 离线单独记忆，每次进入或清空后重置。文案明确会得到金币棋子。
+4. 气泡。勾选且本地戳破成功后才启用免提醒，取消和关闭不生效。弹窗期间挡住棋盘输入，计时继续，确认前复核原格和气泡。目标变动、到期、切后台或[快照恢复](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardUI.cs#L214)时关闭，不代点确认。GM 离线单独记忆，每次进入或清空后重置。文案明确会得到金币棋子。
 5. 视觉与验收。保留现有音效、动效节奏和文字本地化，动态文字用项目字体匹配 PSD。按原稿、运行截图、差异说明逐页核对，另检短屏上的棋盘和操作按钮。对缺图、字体差异和保留的旧棋子单独标记。
 
 ## 后续范围
