@@ -272,7 +272,7 @@ namespace GameLogic
         /// <summary>
         /// 货架区：界面显示的经营日到了解锁经营日、且货架生成过（版本不为 0）才显示；解锁后第一次商城结算被接受前不显示。
         /// 每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余，以及订单关系底框（棋子是订单栏里某张订单的需求棋子）；
-        /// 下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。订单栏需求项的“商城可购”角标也在这里按在售判定填上。
+        /// 下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。货架区显示时同时填订单栏的商城可购角标（<see cref="ShowShopBadges"/>）。
         /// </summary>
         private void ShowShelf(MergeBoardViewData data, IMergeQuery now)
         {
@@ -281,15 +281,12 @@ namespace GameLogic
             if (!MergeGame.IsShelfUnlocked(rules.Shop, m_shown.Day) || now.ShelfRevision == 0)
                 return;
 
+            ShowShopBadges(data, now);
             var needed = new HashSet<int>();
             foreach (var order in data.Orders)
             {
-                for (int i = 0; i < order.Requirements.Count; i++)
-                {
-                    int piece = order.Requirements[i].PieceId;
-                    needed.Add(piece);
-                    order.ShopBadges[i] = MergeGame.TryFindShelfSale(rules, now, piece, out _);
-                }
+                foreach (var requirement in order.Requirements)
+                    needed.Add(requirement.PieceId);
             }
 
             long next = MergeGame.NextShelfRefreshTime(rules.Shop, m_shownTime);
@@ -303,6 +300,19 @@ namespace GameLogic
                 int piece = now.ShelfPieces[slot];
                 data.ShelfSlots[slot] = new MergeShelfSlotView(piece, MergeGame.ShelfSlotPrice(rules, now, slot).Price,
                     now.ShelfFirstDiscounts[slot], now.ShelfRemaining[slot], needed.Contains(piece));
+            }
+        }
+
+        /// <summary>
+        /// 订单栏需求项的“商城可购”角标：按最新逻辑状态的在售判定填上。只在货架区显示时调用（同 <see cref="ShowShelf"/> 的前提），
+        /// 否则角标保持不显示。
+        /// </summary>
+        private void ShowShopBadges(MergeBoardViewData data, IMergeQuery now)
+        {
+            foreach (var order in data.Orders)
+            {
+                for (int i = 0; i < order.Requirements.Count; i++)
+                    order.ShopBadges[i] = MergeGame.TryFindShelfSale(m_session.Rules, now, order.Requirements[i].PieceId, out _);
             }
         }
 
@@ -724,7 +734,7 @@ namespace GameLogic
             m_hints.Sort();
         }
 
-        /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
+        /// <summary>点临时奖励仓入口：把仓顶那一件（最后入仓、入口上正显示的，不含还在飞向仓的）领取到棋盘空格。</summary>
         public void ClaimReward()
         {
             var state = m_session.State;
