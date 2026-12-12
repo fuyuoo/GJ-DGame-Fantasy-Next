@@ -131,15 +131,18 @@ namespace GameLogic
         public readonly int DiscountOff;
         /// <summary>剩余可买数（“剩余：N”）。</summary>
         public readonly int Remaining;
+        /// <summary>订单关系底框：棋子是订单栏里当天未完成订单的需求棋子，按当前订单现算。</summary>
+        public readonly bool OrderFrame;
 
         /// <param name="discount">首购折扣（万分比），0 为没有折扣。</param>
-        public MergeShelfSlotView(int piece, int price, int discount, int remaining)
+        public MergeShelfSlotView(int piece, int price, int discount, int remaining, bool orderFrame)
         {
             Piece = piece;
             Price = price;
             Discounted = discount != 0;
             DiscountOff = Discounted ? (MergeShopSettings.BasisPoints - discount) / BASIS_POINTS_PER_PERCENT : 0;
             Remaining = remaining;
+            OrderFrame = orderFrame;
         }
 
         /// <summary>已售罄：有棋子且剩余为 0。点它只播不可购买音效、不提交。</summary>
@@ -225,6 +228,11 @@ namespace GameLogic
         public IReadOnlyList<PieceCount> Requirements;
         /// <summary>每个需求项已有的数量，顺序同需求；见 <see cref="MergeOrderProgress.Owned"/>。</summary>
         public IReadOnlyList<int> Owned;
+        /// <summary>
+        /// 每个需求项的“商城可购”角标，顺序同需求：显示货架区且该棋子在售（<see cref="MergeGame.TryFindShelfSale"/>）。
+        /// 只看在售，需求已够或整单已齐时照样显示。
+        /// </summary>
+        public bool[] ShopBadges;
         public IReadOnlyList<RewardEntry> Rewards;
         /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>
         public bool Deliverable;

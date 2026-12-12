@@ -43,21 +43,47 @@ namespace GameLogic
         public readonly int Count;
         /// <summary>订单状态；产物卡恒为 <see cref="MergeDetailOrderStatus.None"/>。</summary>
         public readonly MergeDetailOrderStatus Order;
+        /// <summary>链卡在货架出售且有剩余：显示购买按钮与 <see cref="MergeShelfSale.Price"/>；产物卡恒为假。</summary>
+        public readonly bool OnSale;
+        /// <summary>在售的那一格（格下标、当前价、货架版本），直购按它提交；不在售时为默认值。</summary>
+        public readonly MergeShelfSale Sale;
 
-        public MergeDetailCard(int pieceId, int count, MergeDetailOrderStatus order)
+        public MergeDetailCard(int pieceId, int count, MergeDetailOrderStatus order, bool onSale = false, MergeShelfSale sale = default)
         {
             PieceId = pieceId;
             Count = count;
             Order = order;
+            OnSale = onSale;
+            Sale = sale;
         }
 
-        public bool Equals(MergeDetailCard other) => PieceId == other.PieceId && Count == other.Count && Order == other.Order;
+        public bool Equals(MergeDetailCard other) => PieceId == other.PieceId && Count == other.Count && Order == other.Order &&
+            OnSale == other.OnSale && Sale.Slot == other.Sale.Slot && Sale.Price == other.Sale.Price &&
+            Sale.Revision == other.Sale.Revision;
 
         public override bool Equals(object obj) => obj is MergeDetailCard other && Equals(other);
 
-        public override int GetHashCode() => HashCode.Combine(PieceId, Count, Order);
+        public override int GetHashCode() => HashCode.Combine(PieceId, Count, Order, OnSale, Sale.Slot, Sale.Price, Sale.Revision);
 
-        public override string ToString() => $"{PieceId}×{Count}:{Order}";
+        public override string ToString() => OnSale ? $"{PieceId}×{Count}:{Order}@{Sale.Slot}/{Sale.Price}" : $"{PieceId}×{Count}:{Order}";
+    }
+
+    /// <summary>详情页这次重算要用的货架情况，由 <see cref="MergeBoardViewLogic"/> 按显示的经营日与货架区给出。</summary>
+    internal readonly struct MergeDetailShelf
+    {
+        /// <summary>货架已解锁（按显示的经营日）：“前往商城”的前提。</summary>
+        public readonly bool Unlocked;
+        /// <summary>商城显示货架区（<see cref="MergeBoardViewData.ShelfShown"/>）：此时才查在售。</summary>
+        public readonly bool Shown;
+        /// <summary>从详情页直购的入仓还没落地：链卡的在售与价格保持上一次的值，落地后才重算（按钮在落地后消失）。</summary>
+        public readonly bool Held;
+
+        public MergeDetailShelf(bool unlocked, bool shown, bool held)
+        {
+            Unlocked = unlocked;
+            Shown = shown;
+            Held = held;
+        }
     }
 
     /// <summary>详情页当前一层的显示参数；页面开着时随棋盘页每次整体重算按最新逻辑状态重填。</summary>
@@ -83,6 +109,10 @@ namespace GameLogic
         public int SourceEmitter;
         /// <summary>底部区的说明文字，空为没有。</summary>
         public string Explanation;
+        /// <summary>
+        /// 显示“前往商城”：货架已解锁、当前棋子是普通产品、入口不是商城，且入口是信息栏或链上至少有一颗在售。
+        /// </summary>
+        public bool GoShop;
 
         /// <summary>底部区显示：有来源发射器或有说明。</summary>
         public bool ShowsBottom => SourceEmitter != 0 || !string.IsNullOrEmpty(Explanation);
@@ -100,6 +130,8 @@ namespace GameLogic
         private readonly IMergeBoardTexts m_texts;
         private readonly List<int> m_stack = new();
         private readonly MergePieceDetailData m_data = new();
+        // 上一次给出的链卡在售情况，按棋子 ID；直购入仓落地前沿用。
+        private readonly Dictionary<int, (bool OnSale, MergeShelfSale Sale)> m_sales = new();
 
         public MergePieceDetail(IMergePieceDetailConfig config, IMergeBoardTexts texts)
         {
@@ -174,9 +206,16 @@ namespace GameLogic
             }
         }
 
-        /// <summary>按最新逻辑状态填写栈顶这一层；<paramref name="orders"/> 是订单栏这次重算的订单卡。</summary>
-        public MergePieceDetailData Build(MergeRules rules, IMergeQuery state, IReadOnlyList<MergeOrderViewData> orders)
+        /// <summary>
+        /// 按最新逻辑状态填写栈顶这一层；<paramref name="orders"/> 是订单栏这次重算的订单卡。
+        /// 链卡的在售用 <see cref="MergeGame.TryFindShelfSale"/>，只在显示货架区时查；<see cref="MergeDetailShelf.Held"/> 时
+        /// 上一次给出过的链卡沿用上一次的在售与价格。
+        /// </summary>
+        public MergePieceDetailData Build(MergeRules rules, IMergeQuery state, IReadOnlyList<MergeOrderViewData> orders,
+            MergeDetailShelf shelf)
         {
+            if (!shelf.Held)
+                m_sales.Clear();
             var data = m_data;
             int pieceId = Current;
             var piece = rules.Pieces[pieceId];
@@ -195,8 +234,22 @@ namespace GameLogic
                     chain.Add(other);
             }
             chain.Sort((a, b) => a.Level != b.Level ? a.Level.CompareTo(b.Level) : a.Id.CompareTo(b.Id));
+            bool chainOnSale = false;
             foreach (var other in chain)
-                data.Chain.Add(new MergeDetailCard(other.Id, UsableCount(rules, state, other.Id), OrderStatus(other.Id, orders)));
+            {
+                if (!m_sales.TryGetValue(other.Id, out var sale))
+                {
+                    MergeShelfSale found = default;
+                    bool onSale = shelf.Shown && MergeGame.TryFindShelfSale(rules, state, other.Id, out found);
+                    sale = (onSale, found);
+                    m_sales[other.Id] = sale;
+                }
+                chainOnSale |= sale.OnSale;
+                data.Chain.Add(new MergeDetailCard(other.Id, UsableCount(rules, state, other.Id), OrderStatus(other.Id, orders),
+                    sale.OnSale, sale.Sale));
+            }
+            data.GoShop = shelf.Unlocked && piece.Kind == PieceKind.Product && Context != MergeDetailContext.Shop &&
+                          (Context == MergeDetailContext.InfoBar || chainOnSale);
 
             data.Products.Clear();
             data.ShowsProducts = piece.Kind == PieceKind.Emitter;

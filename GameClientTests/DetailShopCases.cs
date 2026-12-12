@@ -1,0 +1,248 @@
+using DGame.SharedGameplay;
+using GameLogic;
+using static ControlledRules;
+
+/// <summary>
+/// 合成链详情页的在售与商城（spec #208「在售判定」「直购」「前往商城」「货架格的订单关系底框」）：链卡购买按钮与价格、直购、
+/// “前往商城”的显示条件与跳转、订单需求项的“商城可购”角标、货架格的订单关系底框。
+/// 货架夹具见 <see cref="ShelfShop"/>：没有可售的订单缺口时货架总是兜底池 40–45 洗牌后的 6 个；链 15 是 46→45，46 不可售。
+/// </summary>
+internal static class DetailShopCases
+{
+    public static (string Name, Action Run)[] All() =>
+    [
+        (nameof(ChainCardShowsBuyWhenOnTheShelf), ChainCardShowsBuyWhenOnTheShelf),
+        (nameof(BuyingFromTheDetailSubmitsAShelfPurchase), BuyingFromTheDetailSubmitsAShelfPurchase),
+        (nameof(GoShopVisibility), GoShopVisibility),
+        (nameof(OrderRequirementShowsTheShopBadge), OrderRequirementShowsTheShopBadge),
+        (nameof(ShelfSlotMarksOrderPieces), ShelfSlotMarksOrderPieces)
+    ];
+
+    private const string TextShelfChanged = "#51000053";
+    private const long FirstRefresh = (Fixture.OpeningTime / ShelfRefreshSeconds + 1) * ShelfRefreshSeconds;
+
+    /// <summary>货架第 <paramref name="unlockDay"/> 个经营日解锁；<paramref name="settle"/> 时先过一帧提交商城结算（生成第 1 版）。</summary>
+    private static Board ShelfBoard(int unlockDay = 1, MergeSettings? settings = null, bool settle = true, string cells = "70N 65N 0E 0E",
+        MergeOrder[]? orders = null, MergeDay[]? days = null)
+    {
+        var board = new Board(Build(2, cells, settings, shop: ShelfShop(unlockDay), orders: orders, days: days));
+        if (settle)
+            board.Tick();
+        return board;
+    }
+
+    private static MergePieceDetailData Open(Board board, int piece, MergeDetailContext context = MergeDetailContext.InfoBar)
+    {
+        board.Logic.OpenDetail(piece, context);
+        return board.View.Data.Detail ?? throw new CheckFailed($"打开 {piece} 的详情页：页面没打开");
+    }
+
+    private static MergeDetailCard Card(Board board, int piece, string what) =>
+        (board.View.Data.Detail ?? throw new CheckFailed($"{what}：详情页应开着")).Chain.Single(card => card.PieceId == piece);
+
+    private static int SlotOf(Board board, int piece) => Array.FindIndex(board.View.Data.ShelfSlots, slot => slot.Piece == piece);
+
+    /// <summary>链卡没有购买按钮：不在售、没有格与价格。</summary>
+    private static void ExpectNoBuy(MergeDetailCard card, string what)
+    {
+        Check.True(!card.OnSale, $"{what}：没有购买按钮");
+        Check.Equal((0, 0, 0), (card.Sale.Slot, card.Sale.Price, card.Sale.Revision), $"{what}：没有在售格");
+    }
+
+    /// <summary>
+    /// 在售：链卡显示购买按钮，格是下标最小的在售格，价格是当前价（含首购折扣），带货架版本；同链不可售的棋子没有按钮。
+    /// 售罄、货架过期（等待结算）、货架未解锁时没有按钮。
+    /// </summary>
+    private static void ChainCardShowsBuyWhenOnTheShelf()
+    {
+        var board = ShelfBoard();
+        var slots = board.View.Data.ShelfSlots;
+        int discounted = Array.FindIndex(slots, slot => slot.Discounted);
+        int piece = slots[discounted].Piece;
+        Open(board, piece);
+        var card = Card(board, piece, "在售");
+        Check.True(card.OnSale, "在售：显示购买按钮");
+        Check.Equal((discounted, slots[discounted].Price, 1), (card.Sale.Slot, card.Sale.Price, card.Sale.Revision), "在售：格、当前价与货架版本");
+        Check.True(card.Sale.Price < ShelfPrices[Array.IndexOf(ShelfPool, piece)], "在售：首购折扣还在时是折后价");
+
+        Open(board, ShelfChainTop);
+        Check.True(Card(board, ShelfChainTop, "链 15").OnSale, "链顶 45 在售");
+        ExpectNoBuy(Card(board, ShelfChainLow, "链 15"), "同链不可售的 46");
+        ExpectNoBuy(Open(board, Plain).Chain[0], "不在货架上的棋子");
+
+        // 售罄：逻辑里第 0 格（限购 1）已买完，重算后没有按钮。
+        int soldPiece = slots[0].Piece;
+        Open(board, soldPiece);
+        board.Session.SubmitUnseen(MergeCommand.BuyShelfPiece(1, 0));
+        board.Logic.Refresh();
+        ExpectNoBuy(Card(board, soldPiece, "售罄"), "售罄");
+
+        // 货架过期：到刷新点那次重算时不可提交，结算还没提交。
+        board = ShelfBoard();
+        piece = board.View.Data.ShelfSlots[1].Piece;
+        Open(board, piece);
+        board.Session.CanSubmit = false;
+        board.Session.LogicalTime = FirstRefresh;
+        board.Tick(2);
+        Check.Equal(1, board.Session.State.ShelfRevision, "还没结算");
+        ExpectNoBuy(Card(board, piece, "过期"), "货架过期");
+
+        // 未解锁：货架没生成，兜底池的棋子都没有按钮。
+        board = ShelfBoard(unlockDay: 2);
+        foreach (int pooled in ShelfPool)
+        {
+            Open(board, pooled);
+            ExpectNoBuy(Card(board, pooled, $"未解锁 {pooled}"), $"未解锁：{pooled}");
+        }
+    }
+
+    /// <summary>
+    /// 直购按链卡的在售格提交买货架棋子（货架版本、格下标）：扣钻立即显示，链卡按钮保持到入仓落地才按最新货架重算；
+    /// 不在售的卡不提交。钻石不足、货架已变化被拒时提示、给出原因（界面播不可购买音效）并重算。
+    /// </summary>
+    private static void BuyingFromTheDetailSubmitsAShelfPurchase()
+    {
+        var board = ShelfBoard();
+        var slot = board.View.Data.ShelfSlots[0];
+        int diamond = board.View.Data.Diamond;
+        Open(board, slot.Piece, MergeDetailContext.Order);
+        Check.True(board.Logic.BuyDetailPiece(slot.Piece, out var rejection), "直购被接受");
+        Check.Equal(MergeRejection.None, rejection, "接受时没有拒绝原因");
+        var command = board.Session.Submitted[^1].Command;
+        Check.Equal((MergeCommandType.BuyShelfPiece, 1, 0), (command.Kind, command.A, command.B), "提交买货架棋子：货架版本 1、格 0");
+        Check.Equal(diamond - slot.Price, board.View.Data.Diamond, "扣钻立即显示");
+        Check.True(board.View.Data.ShelfSlots[0].SoldOut, "货架格按最新状态已售罄");
+        Check.True(Card(board, slot.Piece, "落地前").OnSale, "入仓落地前链卡的购买按钮保留");
+
+        var stored = board.View.Pending.Single(play => play.Event.Kind == MergeEventKind.RewardStored);
+        stored.Land();
+        ExpectNoBuy(Card(board, slot.Piece, "落地后"), "入仓落地后按最新货架重算：卖完了，按钮消失");
+        board.View.CompleteAll();
+        int submitted = board.Session.Submitted.Count;
+        Check.True(!board.Logic.BuyDetailPiece(slot.Piece, out rejection), "不在售的卡：未接受");
+        Check.Equal((submitted, MergeRejection.None), (board.Session.Submitted.Count, rejection), "不在售的卡：不提交");
+
+        // 切后台跳到终态：入仓表现被丢掉，链卡不再保持。
+        board = ShelfBoard();
+        slot = board.View.Data.ShelfSlots[0];
+        Open(board, slot.Piece);
+        board.Logic.BuyDetailPiece(slot.Piece, out _);
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        ExpectNoBuy(Card(board, slot.Piece, "切后台"), "跳到终态后按最新货架重算");
+
+        // 钻石不足：提示、给原因、重算；仍在售。
+        board = ShelfBoard(settings: Settings(initialDiamond: 0));
+        int piece = board.View.Data.ShelfSlots[2].Piece;
+        Open(board, piece);
+        int renders = board.View.Renders;
+        SubmitEntryCases.ExpectTip(board, "钻石不足时直购", () =>
+        {
+            Check.True(!board.Logic.BuyDetailPiece(piece, out var shortage), "钻石不足时直购：未接受");
+            Check.Equal(MergeRejection.NotEnoughDiamond, shortage, "钻石不足时直购：给出原因");
+        }, MergeRejection.NotEnoughDiamond, SubmitEntryCases.TextNoDiamond);
+        Check.True(board.View.Renders > renders, "钻石不足被拒后重算");
+        Check.True(Card(board, piece, "钻石不足").OnSale, "钻石不足：仍显示购买按钮");
+
+        // 货架已变化：逻辑里付费刷新换成第 2 版，链卡还是第 1 版 → 被拒提示，重算后链卡带第 2 版。
+        board = ShelfBoard();
+        piece = board.View.Data.ShelfSlots[3].Piece;
+        Open(board, piece);
+        board.Session.SubmitUnseen(MergeCommand.RefreshShelf(1));
+        SubmitEntryCases.ExpectTip(board, "货架已变化时直购", () =>
+        {
+            Check.True(!board.Logic.BuyDetailPiece(piece, out var changed), "货架已变化时直购：未接受");
+            Check.Equal(MergeRejection.ShelfChanged, changed, "货架已变化时直购：给出原因");
+        }, MergeRejection.ShelfChanged, TextShelfChanged);
+        var refreshed = Card(board, piece, "货架已变化");
+        Check.Equal((true, 2, SlotOf(board, piece)), (refreshed.OnSale, refreshed.Sale.Revision, refreshed.Sale.Slot),
+            "重算后链卡按第 2 版货架");
+    }
+
+    /// <summary>
+    /// “前往商城”：货架已解锁、普通产品、入口不是商城，且入口是信息栏或链上至少有一颗在售；
+    /// 发射器、前置物、资源棋子不显示。点击后关闭全部详情层（不发关闭后的提示）并打开商城。
+    /// </summary>
+    private static void GoShopVisibility()
+    {
+        var board = ShelfBoard();
+        foreach (var (piece, context, shown, what) in new[]
+                 {
+                     (Plain, MergeDetailContext.InfoBar, true, "信息栏：普通产品总显示"),
+                     (Plain, MergeDetailContext.Order, false, "订单：链上没有在售"),
+                     (Plain, MergeDetailContext.DayReward, false, "经营日奖励：链上没有在售"),
+                     (ShelfChainLow, MergeDetailContext.Order, true, "订单：当前棋子不在售，但链上 45 在售"),
+                     (ShelfChainLow, MergeDetailContext.DayReward, true, "经营日奖励：链上 45 在售"),
+                     (ShelfPool[0], MergeDetailContext.Order, true, "订单：当前棋子在售"),
+                     (ShelfPool[0], MergeDetailContext.Shop, false, "商城入口不显示"),
+                     (ShelfChainLow, MergeDetailContext.Shop, false, "商城入口：链上在售也不显示"),
+                     (Emitter, MergeDetailContext.InfoBar, false, "发射器不显示"),
+                     (PrerequisiteLow, MergeDetailContext.InfoBar, false, "前置物不显示"),
+                     (GoldResource, MergeDetailContext.InfoBar, false, "资源棋子不显示")
+                 })
+            Check.Equal(shown, Open(board, piece, context).GoShop, what);
+
+        board = ShelfBoard(unlockDay: 2);
+        Check.True(!Open(board, Plain).GoShop, "货架未解锁：信息栏也不显示");
+        board = ShelfBoard(settle: false);
+        Check.True(Open(board, Plain).GoShop, "已解锁、货架还没生成：信息栏显示");
+        Check.True(!Open(board, ShelfChainLow, MergeDetailContext.Order).GoShop, "货架还没生成：订单入口没有在售，不显示");
+
+        // 点击：发射器页不响应；信息栏打开 70 后点，关闭全部层、不提示来源发射器 65，请求打开商城一次。
+        board = ShelfBoard();
+        Open(board, ProducingEmitter);
+        board.Logic.GoShop();
+        Check.Equal(0, board.View.ShopOpens, "不显示时点击没有效果");
+        Check.True(board.View.Data.Detail != null, "不显示时详情页不关");
+        Open(board, StageProduct);
+        board.Logic.GoShop();
+        Check.Equal(null, board.View.Data.Detail, "前往商城：详情页关闭");
+        Check.Equal(0, board.View.Data.Hints.Count, "前往商城：不发关闭后的提示");
+        Check.Equal(1, board.View.ShopOpens, "前往商城：打开商城");
+        board.Logic.CloseDetail();
+        Check.Equal(0, board.View.Data.Hints.Count, "返回栈已清空：再关没有效果");
+    }
+
+    /// <summary>订单 A 要 40×1、5×1（棋盘上都有，整单已齐），订单 B 要 41×1；货架有 40 与 41。</summary>
+    private static Board OrderShelfBoard(int unlockDay = 1) => ShelfBoard(unlockDay, cells: "40N 5N 0E 0E",
+        orders: [new(101, [new(40, 1), new(Plain, 1)], [Gold(1)]), new(102, [new(41, 1)], [Gold(1)])],
+        days: [new(1, [], [101, 102])]);
+
+    private static bool[] Badges(Board board, int orderId) =>
+        board.View.Data.Orders.Single(order => order.OrderId == orderId).ShopBadges;
+
+    /// <summary>需求项的“商城可购”角标只看在售：需求已够、整单已齐仍显示；不在售、售罄、货架未解锁不显示。</summary>
+    private static void OrderRequirementShowsTheShopBadge()
+    {
+        var board = OrderShelfBoard();
+        Check.True(board.View.Data.Orders.Single(order => order.OrderId == 101).Ready, "订单 A 整单已齐");
+        Check.Sequence([true, false], Badges(board, 101), "A：40 在售（已够、整单已齐仍显示），5 不可售");
+        Check.Sequence([true], Badges(board, 102), "B：41 在售");
+
+        int slot = SlotOf(board, 41);
+        for (int bought = 0; bought < ShelfLimits[slot]; bought++)
+            Check.True(board.Logic.BuyShelfPiece(slot, out _), $"买 41 第 {bought + 1} 次");
+        Check.Sequence([false], Badges(board, 102), "41 售罄：角标消失（按最新货架，不等落地）");
+        Check.Sequence([true, false], Badges(board, 101), "A 不受影响");
+
+        board = OrderShelfBoard(unlockDay: 2);
+        Check.Sequence([false, false], Badges(board, 101), "货架未解锁：A 没有角标");
+        Check.Sequence([false], Badges(board, 102), "货架未解锁：B 没有角标");
+    }
+
+    /// <summary>货架格的订单关系底框：棋子是订单栏里未完成订单的需求棋子；订单交付、完成动画播完离栏后按当前订单现算。</summary>
+    private static void ShelfSlotMarksOrderPieces()
+    {
+        var board = OrderShelfBoard();
+        bool Frame(int piece) => board.View.Data.ShelfSlots[SlotOf(board, piece)].OrderFrame;
+        Check.Sequence([40, 41, 42, 43, 44, 45], board.View.Data.ShelfSlots.Select(slot => slot.Piece).Order(), "货架 6 格");
+        Check.True(Frame(40) && Frame(41), "40、41 是订单需求：显示底框");
+        Check.True(new[] { 42, 43, 44, 45 }.All(piece => !Frame(piece)), "其余格不显示底框");
+
+        board.Logic.DeliverOrder(0);
+        Check.True(Frame(40), "A 的完成动画还在播、仍在订单栏：40 仍显示底框");
+        board.View.CompleteAll();
+        Check.True(!Frame(40), "A 离栏后：40 不再显示底框");
+        Check.True(Frame(41), "B 未完成：41 仍显示底框");
+    }
+}

@@ -31,6 +31,9 @@ namespace GameLogic
 
         /// <summary>玩家点击发射器因体力不足被拒：打开体力不足弹窗（显示参数在 <see cref="MergeBoardViewData"/> 的体力商品字段）。</summary>
         void OpenStaminaPopup();
+
+        /// <summary>详情页点“前往商城”：详情页已随这次整体重算关闭，打开商城。</summary>
+        void OpenShop();
     }
 
     /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
@@ -114,6 +117,10 @@ namespace GameLogic
         private readonly MergePieceDetail m_detail;
         // 待发出的提示格，下一次整体重算交给界面后清空。
         private readonly List<int> m_hints = new();
+        // 正在从详情页直购（提交到收到提交回调之间）。
+        private bool m_buyingFromDetail;
+        // 详情页直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时链卡的在售与价格不重算。
+        private readonly HashSet<IMergeQuery> m_detailPurchases = new();
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
             IMergePieceDetailConfig detailConfig)
@@ -125,6 +132,8 @@ namespace GameLogic
             m_queue = new MergePresentationQueue(view, (after, item) =>
             {
                 m_shown.Land(after, item, m_session.Rules);
+                if (item.Kind == MergeEventKind.RewardStored)
+                    m_detailPurchases.Remove(after);
                 Refresh();
             }, Refresh);
         }
@@ -237,7 +246,10 @@ namespace GameLogic
             DescribeSelection(data, now);
             // 详情页不暂停棋盘：开着时按最新逻辑状态重填当前这一层。
             if (m_detail.IsOpen)
-                data.Detail = m_detail.Build(rules, now, data.Orders);
+            {
+                data.Detail = m_detail.Build(rules, now, data.Orders, new MergeDetailShelf(
+                    MergeGame.IsShelfUnlocked(shop, m_shown.Day), data.ShelfShown, m_detailPurchases.Count > 0));
+            }
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
             string status = StatusText();
@@ -249,7 +261,8 @@ namespace GameLogic
 
         /// <summary>
         /// 货架区：界面显示的经营日到了解锁经营日、且货架生成过（版本不为 0）才显示；解锁后第一次商城结算被接受前不显示。
-        /// 每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余；下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。
+        /// 每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余，以及订单关系底框（棋子是订单栏里某张订单的需求棋子）；
+        /// 下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。订单栏需求项的“商城可购”角标也在这里按在售判定填上。
         /// </summary>
         private void ShowShelf(MergeBoardViewData data, IMergeQuery now)
         {
@@ -257,6 +270,17 @@ namespace GameLogic
             m_shelfRefreshAt = -1;
             if (!MergeGame.IsShelfUnlocked(rules.Shop, m_shown.Day) || now.ShelfRevision == 0)
                 return;
+
+            var needed = new HashSet<int>();
+            foreach (var order in data.Orders)
+            {
+                for (int i = 0; i < order.Requirements.Count; i++)
+                {
+                    int piece = order.Requirements[i].PieceId;
+                    needed.Add(piece);
+                    order.ShopBadges[i] = MergeGame.TryFindShelfSale(rules, now, piece, out _);
+                }
+            }
 
             long next = MergeGame.NextShelfRefreshTime(rules.Shop, m_shownTime);
             m_nextChange = Math.Min(m_nextChange, next);
@@ -266,8 +290,9 @@ namespace GameLogic
             data.ShelfRefreshPrice = MergeGame.ShelfRefreshPrice(rules, now);
             for (int slot = 0; slot < data.ShelfSlots.Length; slot++)
             {
-                data.ShelfSlots[slot] = new MergeShelfSlotView(now.ShelfPieces[slot], MergeGame.ShelfSlotPrice(rules, now, slot).Price,
-                    now.ShelfFirstDiscounts[slot], now.ShelfRemaining[slot]);
+                int piece = now.ShelfPieces[slot];
+                data.ShelfSlots[slot] = new MergeShelfSlotView(piece, MergeGame.ShelfSlotPrice(rules, now, slot).Price,
+                    now.ShelfFirstDiscounts[slot], now.ShelfRemaining[slot], needed.Contains(piece));
             }
         }
 
@@ -402,6 +427,7 @@ namespace GameLogic
                     OrderId = order.Id,
                     Requirements = order.Requirements,
                     Owned = owned,
+                    ShopBadges = new bool[order.Requirements.Count],
                     Rewards = order.Rewards,
                     Deliverable = deliverable,
                     BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
@@ -587,6 +613,37 @@ namespace GameLogic
             Refresh();
         }
 
+        /// <summary>
+        /// 链卡的购买按钮：按这张卡显示的在售格提交买货架棋子（货架版本、格下标）；飞行起点由调用方随这次提交交给表现层。
+        /// 被拒时按原因提示并整体重算，<paramref name="rejection"/> 给出原因（界面据此播不可购买音效）；
+        /// 被接受时扣钻立即显示，链卡的在售与价格等入仓落地后才重算。卡不在售时不提交。返回是否被接受。
+        /// </summary>
+        public bool BuyDetailPiece(int pieceId, out MergeRejection rejection)
+        {
+            rejection = MergeRejection.None;
+            var card = m_data.Detail?.Chain.Find(item => item.PieceId == pieceId) ?? default;
+            if (!card.OnSale)
+                return false;
+
+            m_buyingFromDetail = true;
+            bool accepted = Submit(MergeCommand.BuyShelfPiece(card.Sale.Revision, card.Sale.Slot), out rejection);
+            m_buyingFromDetail = false;
+            if (rejection != MergeRejection.None)
+                Refresh();
+            return accepted;
+        }
+
+        /// <summary>“前往商城”：关闭全部详情层（不发关闭后的提示），再打开商城。</summary>
+        public void GoShop()
+        {
+            if (m_data.Detail is not { GoShop: true })
+                return;
+
+            m_detail.Clear();
+            Refresh();
+            m_view.OpenShop();
+        }
+
         /// <summary>把棋盘上这种棋子的可用实例（已经显示出来的）加进待发提示，保持下标升序。</summary>
         private void AddHints(int pieceId)
         {
@@ -710,6 +767,9 @@ namespace GameLogic
 
             // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
             m_shown.Modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
+            // 详情页直购：入队时的那次重算起，链卡的在售与价格保持到入仓落地。
+            if (m_buyingFromDetail && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
+                m_detailPurchases.Add(commit.After);
             m_queue.Enqueue(commit);
         }
 
@@ -720,6 +780,7 @@ namespace GameLogic
         public void SkipToLatest()
         {
             m_queue.Skip();
+            m_detailPurchases.Clear();
             m_shown.Modal = false;
             m_shown.OrdersEntering = false;
         }

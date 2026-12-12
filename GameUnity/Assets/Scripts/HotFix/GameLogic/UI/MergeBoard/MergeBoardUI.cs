@@ -101,6 +101,8 @@ namespace GameLogic
 
         private partial void OnClickStaminaAddBtn() => OpenShop();
 
+        void IMergeBoardView.OpenShop() => OpenShop();
+
         private void OpenShop()
         {
             if (m_shop != null)

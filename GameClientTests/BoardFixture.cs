@@ -207,6 +207,11 @@ internal sealed class FakeView : IMergeBoardView
     public int StaminaPopups { get; private set; }
 
     public void OpenStaminaPopup() => StaminaPopups++;
+
+    /// <summary>收到“打开商城”的次数。</summary>
+    public int ShopOpens { get; private set; }
+
+    public void OpenShop() => ShopOpens++;
 }
 
 /// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>
