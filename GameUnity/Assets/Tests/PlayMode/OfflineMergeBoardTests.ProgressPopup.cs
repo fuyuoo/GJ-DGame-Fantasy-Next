@@ -12,9 +12,8 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 进度弹窗（#222，来源 UI_PopTodayProgress）：入口、来源布局、奖励区开关、最后一个配置日与重建。
+/// 进度弹窗（#222，来源 UI_PopTodayProgress）：入口、来源布局、奖励区开关、棋子奖励的详情入口、最后一个配置日与重建。
 /// 弹窗显示参数（今日进度、是否显示奖励）与点击去向由 GameClientTests 的进度卡一组覆盖。
-/// 棋子奖励项的详情入口依赖详情页窗口（#208），延后到本线变基后补。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -161,6 +160,91 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(panel.transform.localScale.x, Is.EqualTo(1).Within(0.01f), "展开到原大小");
     }
 
+    /// <summary>来源 dump-day-01（奖励 2 条）里第 2 条（棋子奖励）详情小按钮 <c>Img_detail_4</c> 的屏幕矩形。</summary>
+    private static readonly Rect s_sourceRewardDetail = Rect.MinMaxRect(1075, 1195, 1116, 1240);
+
+    /// <summary>
+    /// 第 1 天奖励钻石 + 1 个棋子：钻石项没有详情小按钮，棋子项右上角有（位置与来源一致、点得到）；
+    /// 点它打开这颗棋子的详情页，叠在弹窗之上；关掉详情页回到弹窗。截图：带详情按钮的弹窗、打开的详情页。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ProgressPopupRewardOpensTheDetail() =>
+        Run(OnProgressPopupBoard(production => WithFirstDayRewards(production, 2), ProgressPopupRewardOpensTheDetailSteps));
+
+    private static IEnumerator ProgressPopupRewardOpensTheDetailSteps(IMergeBoardSession session)
+    {
+        var rewards = session.Rules.Days[0].Rewards;
+        yield return WaitForPresentation(session);
+        yield return Click(Find("m_btnDay"));
+        yield return WaitForProgressPopup();
+        var items = ProgressRewardItems();
+        Assert.That(rewards[0].Type, Is.EqualTo(RewardType.Diamond));
+        Assert.That(Find(items[0], "m_btnRewardDetail").activeSelf, Is.False, "资源奖励没有详情按钮");
+        var button = Find(items[1], "m_btnRewardDetail");
+        Assert.That(button.activeInHierarchy, Is.True, "棋子奖励有详情按钮");
+
+        var popup = Find(nameof(MergeProgressPopupUI));
+        var camera = popup.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var shown = SourceScreenRect(button, camera);
+        float offset = new[] { shown.xMin - s_sourceRewardDetail.xMin, shown.yMin - s_sourceRewardDetail.yMin,
+            shown.xMax - s_sourceRewardDetail.xMax, shown.yMax - s_sourceRewardDetail.yMax }.Max(Mathf.Abs);
+        Assert.That(offset, Is.LessThanOrEqualTo(SOURCE_LAYOUT_TOLERANCE),
+            $"详情按钮 {RectText(shown)} 与来源 {RectText(s_sourceRewardDetail)} 的偏差");
+        var rect = (RectTransform)button.transform;
+        var center = RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center));
+        Assert.That(RaycastTop(center).transform.IsChildOf(button.transform), Is.True, "详情按钮在最上层、点得到");
+        yield return CaptureSettled("progress-popup-reward-detail-button");
+
+        yield return Click(button);
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点详情按钮打开详情页、开窗动画播完");
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(rewards[1].PieceId)), "打开的是这颗奖励棋子");
+        Assert.That(Find(nameof(MergePieceDetailUI)).GetComponent<Canvas>().sortingOrder,
+            Is.GreaterThan(popup.GetComponent<Canvas>().sortingOrder), "详情页叠在进度弹窗之上");
+        yield return CaptureSettled("progress-popup-reward-detail");
+
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关掉详情页");
+        Assert.That(Exists(nameof(MergeProgressPopupUI)), Is.True, "回到进度弹窗");
+    }
+
+    /// <summary>
+    /// 货架第 1 天解锁，第 1 天奖励换成钻石 + 当天订单的全部可售需求棋子；货架第 0 格必是其中之一（spec #200 第 3 步）。
+    /// 从这颗棋子的奖励项打开详情页，有“在商城中查看”；点它后详情页与进度弹窗一起关掉，商城打开。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ProgressPopupClosesWhenTheDetailGoesToTheShop() =>
+        Run(OnProgressPopupBoard(WithOrderPieceRewards, ProgressPopupClosesWhenTheDetailGoesToTheShopSteps,
+            shop => ShelfShop(shop, 1, fallbackPool: NonOrderPool())));
+
+    private static IEnumerator ProgressPopupClosesWhenTheDetailGoesToTheShopSteps(IMergeBoardSession session)
+    {
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "进入棋盘页后空闲时提交商城结算，货架生成");
+        yield return WaitForPresentation(session);
+        int piece = session.State.ShelfPieces[0];
+        int index = session.Rules.Days[0].Rewards.ToList().FindIndex(reward => reward.PieceId == piece);
+        Assert.That(index, Is.GreaterThan(0), $"货架第 0 格的棋子 {piece} 在第 1 天奖励里");
+
+        yield return Click(Find("m_btnDay"));
+        yield return WaitForProgressPopup();
+        yield return Click(Find(ProgressRewardItems()[index], "m_btnRewardDetail"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点详情按钮打开详情页、开窗动画播完");
+        Assert.That(Exists("m_btnDetailGoShop"), Is.True, "链上有在售：显示“在商城中查看”");
+        yield return Click(Find("m_btnDetailGoShop"));
+        yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && !Exists(nameof(MergeProgressPopupUI)) &&
+                                   Exists(nameof(MergeShopUI)), "详情页与进度弹窗关闭、商城打开", 3);
+    }
+
+    /// <summary>第 1 天奖励换成钻石 10 加当天订单里每种可售的成品需求棋子各 1 个（按首次出现）。</summary>
+    private static IReadOnlyList<MergeDay> WithOrderPieceRewards(MergeRules production)
+    {
+        var first = production.Days[0];
+        var pieces = first.OrderIds.SelectMany(id => production.Orders[id].Requirements).Select(need => need.PieceId)
+            .Distinct().Where(id => production.Pieces[id].ShelfSellable && production.Pieces[id].Kind == PieceKind.Product)
+            .Select(id => new RewardEntry(RewardType.Piece, id, 1));
+        var rewards = new[] { new RewardEntry(RewardType.Diamond, 0, 10) }.Concat(pieces).ToArray();
+        return new[] { new MergeDay(first.Day, rewards, first.OrderIds) }.Concat(production.Days.Skip(1)).ToArray();
+    }
+
     /// <summary>最后一个配置日（规则只有 1 天）：天数与进度照常显示，目标说明、奖励区和礼包按钮隐藏。</summary>
     [UnityTest]
     public IEnumerator ProgressPopupOnTheLastDayHidesRewards() =>
@@ -244,10 +328,10 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 用正式棋盘与订单、<paramref name="days"/> 给的经营日打开 GM 离线棋盘页（清空 4 个普通遮罩格，留出摆订单棋子的空格），
-    /// 跑完 <paramref name="steps"/> 后关窗、清存档。
+    /// 跑完 <paramref name="steps"/> 后关窗、清存档。<paramref name="shop"/> 不为空时换掉商城配置。
     /// </summary>
     private static IEnumerator OnProgressPopupBoard(Func<MergeRules, IReadOnlyList<MergeDay>> days,
-        Func<IMergeBoardSession, IEnumerator> steps)
+        Func<IMergeBoardSession, IEnumerator> steps, Func<MergeShopSettings, MergeShopSettings> shop = null)
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -263,6 +347,8 @@ public sealed partial class OfflineMergeBoardTests
                 ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
                 : cell).ToArray();
             tables.Days = days(production);
+            if (shop != null)
+                tables.Shop = shop(production.Shop);
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -274,6 +360,8 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
+            GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
+            GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
             File.Delete(slot);

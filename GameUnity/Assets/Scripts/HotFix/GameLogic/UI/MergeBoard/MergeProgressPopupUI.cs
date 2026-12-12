@@ -15,6 +15,8 @@ namespace GameLogic
         public MergeProgressPopupViewData View;
         /// <summary>弹窗打开期间由弹窗设置：棋盘页每次整体重算后用新的显示参数调用；关闭时清空。</summary>
         public Action<MergeProgressPopupViewData> Changed;
+        /// <summary>点棋子奖励的详情小按钮：以棋子 ID 打开合成链详情页（经营日奖励上下文）。</summary>
+        public Action<int> OpenDetail;
     }
 
     /// <summary>
@@ -22,7 +24,8 @@ namespace GameLogic
     /// 只读，不提交指令；显示参数由棋盘页给，今日进度变化时跟着刷新，最后一个配置日隐藏目标说明、奖励区和礼包按钮。
     /// 开关照来源播迁入的 Legacy 片段：打开 Root 的 Recorded_2；关闭 Root 的 Recorded_3 与整页透明度 fx_ani_yjcl_close 同时播，都播完才移除；
     /// 奖励区展开 Recorded_5、收起 Recorded_6 后隐藏。音效打开 1100046、关闭 1100044（来源 DefaultOperatingDayProgressPageHost）。
-    /// 切后台不关；快照恢复与关闭棋盘页时由棋盘页直接关掉。节点引用来自生成的 <c>MergeProgressPopupUI_Gen.g.cs</c>，奖励项沿用 <see cref="MergePopupReward"/>。
+    /// 切后台不关；快照恢复与关闭棋盘页时由棋盘页直接关掉。节点引用来自生成的 <c>MergeProgressPopupUI_Gen.g.cs</c>，奖励项见 <see cref="MergeProgressReward"/>。
+    /// 棋子奖励的详情小按钮打开的详情页叠在弹窗之上，关掉回到弹窗；详情页里点“前往商城”时棋盘页把弹窗一并关掉。
     /// </summary>
     public partial class MergeProgressPopupUI
     {
@@ -42,7 +45,7 @@ namespace GameLogic
         private Animation m_rootAnimation;
         private Animation m_rewardsAnimation;
         private Animation m_pageAnimation;
-        private readonly List<MergePopupReward> m_rewards = new();
+        private readonly List<MergeProgressReward> m_rewards = new();
         private IReadOnlyList<RewardEntry> m_shownRewards;
         // Prefab 上两列奖励框的宽度。
         private float m_fullRewardsWidth;
@@ -95,7 +98,7 @@ namespace GameLogic
             for (int i = 0; i < rewards.Count; i++)
             {
                 m_rewards[i].gameObject.name = "MergeProgressReward";
-                m_rewards[i].Set(MergeIcons.Of(rewards[i]), rewards[i].Count, token);
+                m_rewards[i].Set(rewards[i], m_data.OpenDetail, token);
             }
 
             var grid = m_tfProgressRewardGrid.GetComponent<GridLayoutGroup>();

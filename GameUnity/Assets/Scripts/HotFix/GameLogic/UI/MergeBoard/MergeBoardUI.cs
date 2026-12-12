@@ -44,7 +44,7 @@ namespace GameLogic
         // 打开着的商城；顶栏每帧排到它之上一层（商城的排序在创建之后才定，之后也可能随窗口栈重排）。
         private MergeShopUI m_shop;
         private MergePieceDetailPage m_detailPage;
-        private readonly MergeProgressPopupData m_progressPopup = new();
+        private MergeProgressPopupData m_progressPopup;
 
         public override bool FullScreen => true;
 
@@ -75,6 +75,10 @@ namespace GameLogic
                 Close = m_viewLogic.CloseDetail, Hint = m_viewLogic.HintDetailPiece, Buy = BuyDetailPieceFrom,
                 GoShop = m_viewLogic.GoShop
             };
+            m_progressPopup = new MergeProgressPopupData
+            {
+                OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.DayReward)
+            };
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
@@ -104,7 +108,12 @@ namespace GameLogic
 
         private partial void OnClickStaminaAddBtn() => OpenShop();
 
-        void IMergeBoardView.OpenShop() => OpenShop();
+        // 详情页“前往商城”：从进度弹窗的奖励进来时弹窗一并关掉。
+        void IMergeBoardView.OpenShop()
+        {
+            GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
+            OpenShop();
+        }
 
         private void OpenShop()
         {

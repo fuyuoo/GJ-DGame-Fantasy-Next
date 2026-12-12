@@ -692,8 +692,9 @@ MonoBehaviour:
   m_components:
   - {fileID: 7988070367950292228}
   - {fileID: 5236408815768248930}
+  - {fileID: 5406705788768143274}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
-  className: MergePopupReward
+  className: MergeProgressReward
   widgetTypeName: 
   dataTypeName: 
   impCodePath: Assets/Scripts/HotFix/GameLogic/UI
@@ -1188,7 +1189,7 @@ GameObject:
   - component: {fileID: 6053403417672360286}
   - component: {fileID: 5406705788768143274}
   m_Layer: 5
-  m_Name: Img_detail_4
+  m_Name: m_btnRewardDetail
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
