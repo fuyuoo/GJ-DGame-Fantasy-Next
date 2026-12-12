@@ -12,10 +12,23 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
-    internal static IEnumerator TapLoginControl(GameObject target)
+    private static Vector2 LoginControlCenter(GameObject target)
     {
         var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var point = SourceScreenRect(target, camera).center;
+        var rect = (RectTransform)target.transform;
+        var corners = new Vector3[4];
+        rect.GetWorldCorners(corners);
+        foreach (var corner in corners)
+        {
+            var point = RectTransformUtility.WorldToScreenPoint(camera, corner);
+            Assert.That(Screen.safeArea.Contains(point), Is.True, $"{target.name} 角点 {point} 位于安全区 {Screen.safeArea}");
+        }
+        return RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center));
+    }
+
+    internal static IEnumerator TapLoginControl(GameObject target)
+    {
+        var point = LoginControlCenter(target);
         var top = RaycastTop(point);
         Assert.That(top.transform.IsChildOf(target.transform), Is.True, target.name + " 被 " + top.name + " 遮挡");
         var pointer = new PointerEventData(EventSystem.current) { position = point };
@@ -48,6 +61,11 @@ public sealed partial class OfflineMergeBoardTests
                         new CSRecentServerRoleInfo { ServerID = 8, Level = 2 },
                         new CSRecentServerRoleInfo { ServerID = 9, Level = 7 }
                     };
+                    for (int id = 10; id <= 20; id++)
+                    {
+                        response.ServerInfoList.Add(new CSServerInfo { ServerID = id, Name = $"Melody {id}", State = 3 });
+                        response.RecentServerRoleInfoList.Add(new CSRecentServerRoleInfo { ServerID = id, Level = 7 });
+                    }
                     data.UpdateServerInfos(response);
                 }
                 GameEvent.Get<ILoginUI>().OnLoginAuthSuccess();
@@ -65,11 +83,22 @@ public sealed partial class OfflineMergeBoardTests
                 yield return TapLoginControl(Find("m_textNoSelectText").GetComponentInParent<Button>().gameObject);
                 yield return WaitFor(() => Exists("m_scrollServer"), "返回推荐区服");
                 AssertRecommendedServer("Melody 8", 2, isNew: true, selected: true);
-                var row = AssertRecommendedServer("Melody 9", 7, isNew: false, selected: false);
+                var scroll = Find("m_scrollServer").GetComponent<ScrollRect>();
+                Assert.That(scroll.content.rect.height, Is.GreaterThan(scroll.viewport.rect.height));
+                yield return DragDetailToBottom(scroll);
+                yield return WaitFor(() => scroll.velocity.sqrMagnitude < 1, "推荐列表停稳", 3);
+                yield return CaptureSettled("login-scrolled-" + locale);
+                var row = AssertRecommendedServer("Melody 20", 7, isNew: false, selected: false);
                 yield return TapLoginControl(row);
                 yield return WaitFor(() => !Exists("m_scrollServer"), "推荐项返回登录页", 3);
-                Assert.That(Shown("m_textServer"), Is.EqualTo("Melody 9"));
-                Assert.That(data.CurServerInfo.ServerID, Is.EqualTo(9));
+                Assert.That(Shown("m_textServer"), Is.EqualTo("Melody 20"));
+                Assert.That(data.CurServerInfo.ServerID, Is.EqualTo(20));
+                yield return TapLoginControl(Find("m_btnSelectServer"));
+                yield return WaitFor(() => Exists("m_scrollServer") && PlayingAnimations().Length == 0, "重新打开推荐区服");
+                var first = AssertRecommendedServer("Melody 8", 2, isNew: true, selected: false);
+                yield return TapLoginControl(first);
+                yield return WaitFor(() => !Exists("m_scrollServer"), "点首行返回登录页", 3);
+                Assert.That(Shown("m_textServer"), Is.EqualTo("Melody 8"));
                 yield return TapLoginControl(Find("m_btnUser"));
                 Assert.That(data.RecentServerRoleInfoList.Count, Is.Zero);
                 yield return Click(Find("m_btnCloseAccount"));
@@ -138,11 +167,11 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("Guest_Group"), Is.False);
         Assert.That(Exists("m_btnSelectServer") || Exists("m_btnStartGame") || Exists("m_toggleUserPrivacy"), Is.False);
         yield return CaptureSettled("login-home");
-        yield return Click(Find("m_btnOpenLogin"));
+        yield return TapLoginControl(Find("m_btnOpenLogin"));
         foreach (string field in new[] { "m_inputAccount", "m_inputPassword" })
             Assert.That(string.IsNullOrEmpty(Find(field).GetComponent<InputField>().text), Is.True, "隔离表单应为空");
         yield return CaptureSettled("login-empty");
-        yield return Click(Find("m_btnCloseAccount"));
+        yield return TapLoginControl(Find("m_btnCloseAccount"));
         Assert.That(Exists("m_goAccountNode"), Is.False);
         Assert.That(Exists("m_btnOpenLogin"), Is.True);
     }
@@ -153,19 +182,18 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator LoginFocusSteps()
     {
         yield return LoadLogin();
-        var camera = Find(nameof(MainLoginUI)).GetComponent<GraphicRaycaster>().eventCamera;
         var language = GameModule.LocalizationModule.CurrentLanguage;
         try
         {
             foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
             {
                 GameModule.LocalizationModule.SetLanguage(locale);
-                yield return Click(Find("m_btnOpenLogin"));
+                yield return TapLoginControl(Find("m_btnOpenLogin"));
                 Assert.That(Find("m_textAccountTitle").GetComponent<Text>().text, Is.EqualTo(G.R(51000211)));
                 foreach (var name in new[] { "m_inputAccount", "m_inputPassword", "m_btnCloseAccount", "m_btnLogin", "m_btnRegister" })
                 {
                     var target = Find(name);
-                    var point = SourceScreenRect(target, camera).center;
+                    var point = LoginControlCenter(target);
                     Assert.That(RaycastTop(point).transform.IsChildOf(target.transform), Is.True, name);
                     if (!target.TryGetComponent<InputField>(out var input))
                         continue;
@@ -177,13 +205,15 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 EventSystem.current.SetSelectedGameObject(null);
                 yield return CaptureSettled("login-form-" + locale);
-                yield return Click(Find("m_btnCloseAccount"));
+                yield return TapLoginControl(Find("m_btnCloseAccount"));
                 Assert.That(Exists("m_goAccountNode"), Is.False);
                 Assert.That(Exists("m_btnOpenLogin"), Is.True);
             }
         }
         finally
         {
+            if (Exists("m_btnCloseAccount"))
+                ClickButton(Find("m_btnCloseAccount").GetComponent<Button>());
             GameModule.LocalizationModule.SetLanguage(language);
         }
     }
