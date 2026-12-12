@@ -335,6 +335,174 @@ public sealed class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator ShopStaminaPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyStaminaOnline));
 
+    [UnityTest]
+    public IEnumerator BubbleConfirmationIsCancelledByServerCorrection() => Run(PlayOnline(CorrectBubble));
+
+    [UnityTest]
+    public IEnumerator BubbleConfirmationFromLoginThroughDetailToNextDay() => Run(PlayOnline(BubbleDay));
+
+    private static IEnumerator BubbleDay(OnlineFixture online)
+    {
+        yield return CaptureSettled("bubble-day-login");
+        yield return RegisterThroughForm();
+        var agreement = Find("m_toggleUserPrivacy");
+        if (!agreement.GetComponent<Toggle>().isOn)
+            yield return TapLoginControl(agreement);
+        yield return TapLoginControl(Find("m_btnStartGame"));
+        yield return online.EnterBoard();
+        var session = online.BoardSession;
+        yield return CaptureSettled("bubble-day-board");
+        var pair = FirstMergeablePair(session);
+        yield return OpenDetailFromInfoBar(pair.Source);
+        var piece = TbMergePieceConfig.DataMap[session.State.Cells[pair.Source]];
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(G.R(piece.NameTextId)));
+        yield return CaptureSettled("bubble-day-detail");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("从详情返回棋盘");
+        yield return CaptureSettled("bubble-day-selected");
+
+        yield return PlayStep(session, MergeCommand.Drag(pair.Source, pair.Target));
+        Assert.That(session.State.Cells[pair.Target], Is.EqualTo(pair.Result));
+        yield return MakeRoomForBubble(online);
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
+        yield return PutBubble(session, cell);
+        yield return ClickDetailButton(Find("m_btnPopBubble"));
+        Assert.That(Exists("m_btnConfirmBubble"), Is.True);
+        Assert.That(Exists("m_goBubbleCheck"), Is.False);
+        yield return CaptureSettled("bubble-day-unchecked");
+        yield return ClickDetailButton(Find("m_btnConfirmBubble"));
+        yield return WaitForIdle();
+        Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
+        yield return PlayStep(session, MergeCommand.CollectResource(cell));
+        yield return CompleteDayAndClaim(session, "bubble");
+        yield return online.AssertConfirmedAsPredicted("戳破后收取、交付和换天");
+        Assert.That(online.Commits.Count(item => item.Command.Kind == MergeCommandType.PopBubble), Is.EqualTo(1));
+        yield return CaptureSettled("bubble-day-confirmed");
+    }
+
+    private static IEnumerator PrepareBubbleCell(OnlineFixture online)
+    {
+        yield return online.Login();
+        yield return MakeRoomForBubble(online);
+    }
+
+    // 开局满盘时直接把可入包棋子拖入背包，合成后的掉落可能再次占满棋盘。
+    private static IEnumerator MakeRoomForBubble(OnlineFixture online)
+    {
+        var session = online.BoardSession;
+        var state = session.State;
+        if (state.States.Contains(CellState.Empty))
+            yield break;
+
+        int source = Enumerable.Range(0, state.Cells.Count).First(i =>
+            MergeCellAccess.CanDrag(session.Rules, state, i) &&
+            MergeCellAccess.Allows(session.Rules, state.States[i], CellAction.Store) &&
+            session.Rules.Pieces[state.Cells[i]].Kind != PieceKind.Emitter);
+        yield return DragToBag(source);
+        yield return WaitForIdle();
+        Assert.That(session.State.States, Does.Contain(CellState.Empty));
+        yield return online.AssertConfirmedAsPredicted("腾出气泡格");
+    }
+
+    [UnityTest]
+    public IEnumerator BubbleConfirmationIsIsolatedWhenGmOpensOverOnline() => Run(PlayOnline(SwitchToGm));
+
+    private static IEnumerator SwitchToGm(OnlineFixture online)
+    {
+        yield return PrepareBubbleCell(online);
+        var session = online.BoardSession;
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
+        yield return PutBubble(session, cell);
+        yield return online.AssertConfirmedAsPredicted("在线气泡");
+        int before = online.Sent.Count;
+        yield return RequestCheckedBubble();
+        yield return PopGmBubbleOverOnlineBoard(session);
+        Assert.That(online.Sent, Has.Count.EqualTo(before));
+        Assert.That(session.PendingCount, Is.Zero);
+        Assert.That(session.State.States[cell], Is.EqualTo(CellState.Bubble));
+        Assert.That(session.SkipBubbleConfirmation, Is.False);
+        yield return RequestCheckedBubble();
+        yield return ClickDetailButton(Find("m_btnCancelBubble"));
+    }
+
+    private static IEnumerator CorrectBubble(OnlineFixture online)
+    {
+        yield return PrepareBubbleCell(online);
+        var session = online.BoardSession;
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
+        online.HoldFirstConfirmation = true;
+        online.CorruptHeldDigest = true;
+        yield return PutBubble(session, cell);
+        yield return WaitFor(() => online.HeldConfirmation != null, "暂扣放气泡的服务器确认");
+        yield return RequestCheckedBubble();
+        Release(ref online.HeldConfirmation);
+        yield return WaitForRestoredPresentation(online, session, 0);
+        Assert.That(session.NeedsReplay, Is.True, "确认摘要冲突触发快照纠正");
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
+        Assert.That(BubbleActive(cell), Is.True);
+        yield return Tap(cell);
+        yield return RequestCheckedBubble();
+        yield return ClickDetailButton(Find("m_btnCancelBubble"));
+        Assert.That(online.Commits.Any(item => item.Command.Kind == MergeCommandType.PopBubble), Is.False);
+    }
+
+    [UnityTest]
+    public IEnumerator BubbleConfirmationSkipSurvivesReconnectButResetsOnRelogin() => Run(PlayOnline(BubbleLogin));
+
+    private static IEnumerator BubbleLogin(OnlineFixture online)
+    {
+        yield return PrepareBubbleCell(online);
+        var session = online.BoardSession;
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
+        yield return PutBubble(session, cell);
+        int before = online.Commits.Count;
+        yield return RequestCheckedBubble();
+        yield return ClickDetailButton(Find("m_btnCancelBubble"));
+        yield return RequestCheckedBubble();
+        yield return WaitFor(() => GameModule.UIModule.GetTopWindow() == typeof(MergeBubblePopupUI).FullName,
+            "注册提示消失，确认文案无遮挡");
+        yield return CaptureSettled("online-bubble-confirm");
+        Assert.That(online.Commits, Has.Count.EqualTo(before));
+        yield return ClickDetailButton(Find("m_btnConfirmBubble"));
+        yield return WaitForIdle();
+        Assert.That(online.Commits, Has.Count.EqualTo(before + 1));
+        Assert.That(online.Commits[^1].Command, Is.EqualTo(MergeCommand.PopBubble(cell)));
+        yield return online.AssertConfirmedAsPredicted("首次确认戳破");
+
+        yield return Tap(cell);
+        yield return WaitForIdle();
+        yield return PutBubble(session, cell);
+        yield return online.AssertConfirmedAsPredicted("收取金币并放入下一个气泡");
+        GameClient.Instance.Disconnect();
+        yield return WaitForRestoredPresentation(online, session, 0);
+        yield return Tap(cell);
+        yield return ClickDetailButton(Find("m_btnPopBubble"));
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
+        yield return WaitForIdle();
+        Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
+        yield return CaptureSettled("online-bubble-skip-after-reconnect");
+        yield return Tap(cell);
+        yield return WaitForIdle();
+        yield return PutBubble(session, cell);
+        yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
+            "重连后第二次戳破与新气泡通过服务器确认", 30);
+        AssertServerMatchesPrediction(session, online.ConfirmedState, "重连后的棋盘");
+        Assert.That(online.Sent.Values.Count(sent => sent.Command.Kind == MergeCommandType.PopBubble), Is.EqualTo(2));
+
+        LoginNetMgr.Instance.ReturnToLogin();
+        yield return WaitFor(() => Exists("m_btnOpenLogin"), "退出后回到登录页");
+        yield return online.SignIn();
+        yield return WaitFor(() => Exists("MergeCell0"), "原账号重新登录");
+        var next = OnlineSession();
+        yield return OpenBoard(next);
+        AssertServerMatchesPrediction(next, online.ConfirmedState, "重新登录读到退出前的快照");
+        yield return Tap(cell);
+        yield return RequestCheckedBubble();
+        yield return CaptureSettled("online-bubble-relogin");
+        yield return ClickDetailButton(Find("m_btnCloseBubble"));
+        Assert.That(BubbleActive(cell), Is.True);
+    }
+
     /// <summary>失败路径也执行 <see cref="PlayOnline"/> 和沿途协程的 finally，见 <see cref="OfflineMergeBoardTests.Run"/>。</summary>
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();
@@ -827,6 +995,7 @@ public sealed class OnlineMergeBoardTests
         yield return Capture($"{prefix}-bubble-selected");
         var beforeRelease = session.State;
         yield return ClickDetailButton(Find("m_btnReleaseBubble"));
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False, "钻石释放不需要确认");
         Assert.That(session.State.States[bubble], Is.EqualTo(CellState.Normal));
         Assert.That(session.State.Cells[bubble], Is.EqualTo(putBubble.OrderID), "释放保留原棋子");
         Assert.That(session.State.Diamond, Is.EqualTo(beforeRelease.Diamond - releasePrice));
@@ -1012,6 +1181,8 @@ public sealed class OnlineMergeBoardTests
         private Session m_replacement;
         private bool m_registered;
         private bool m_authenticated;
+        private readonly string m_username = $"merge_{Guid.NewGuid():N}".Substring(0, 24);
+        private readonly string m_password = Guid.NewGuid().ToString("N");
         private int m_confirmations;
         // 刚收到、客户端还没处理的那一条确认：序号、完整状态字节和摘要。
         private (long Sequence, byte[] State, string Digest) m_arriving;
@@ -1031,6 +1202,7 @@ public sealed class OnlineMergeBoardTests
         public int FuncQueries { get; private set; }
         /// <summary>暂扣第一条成功的服务器确认，放行函数存进 <see cref="HeldConfirmation"/>，夹具清理时放行。</summary>
         public bool HoldFirstConfirmation;
+        public bool CorruptHeldDigest;
         /// <summary>把重连后第一份快照的摘要改坏，客户端应拒绝这份快照。</summary>
         public bool CorruptFirstRecoveryDigest;
         public Action HeldConfirmation;
@@ -1094,12 +1266,16 @@ public sealed class OnlineMergeBoardTests
         /// <summary>注册隔离账号、认证并选好 Gate，再发起 Gate 登录（不等结果）。</summary>
         public IEnumerator StartLogin()
         {
-            string username = $"merge_{Guid.NewGuid():N}".Substring(0, 24);
-            string password = Guid.NewGuid().ToString("N");
-            LoginNetMgr.Instance.RegisterRequest(username, password).Coroutine();
+            LoginNetMgr.Instance.RegisterRequest(m_username, m_password).Coroutine();
             yield return WaitFor(() => m_registered, "Authentication 已注册隔离账号");
-            LoginNetMgr.Instance.LoginAuthRequest(username, password).Coroutine();
-            yield return WaitFor(() => m_authenticated && LoginData.CurServerInfo.ServerID > 0, "已认证并选择 Gate");
+            yield return SignIn();
+        }
+
+        public IEnumerator SignIn()
+        {
+            m_authenticated = false;
+            LoginNetMgr.Instance.LoginAuthRequest(m_username, m_password).Coroutine();
+            yield return WaitFor(() => m_authenticated && LoginData.CurServerInfo?.ServerID > 0, "已认证并选择 Gate");
             Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn = true;
             yield return Click(Find("m_btnStartGame"));
         }
@@ -1265,6 +1441,8 @@ public sealed class OnlineMergeBoardTests
                 ServerRejections.AddRange(confirmation.Rejections);
                 if (!HoldFirstConfirmation || m_confirmations != 1)
                     m_arriving = (confirmation.Sequence, confirmation.Snapshot.State.ToArray(), confirmation.Snapshot.Digest);
+                else if (CorruptHeldDigest)
+                    confirmation.Snapshot.Digest = "bad-digest";
             }
         }
 

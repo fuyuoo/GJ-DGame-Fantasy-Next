@@ -3745,5 +3745,53 @@
       "无法同步棋盘，请检查网络或玩法版本",
       "Board sync failed. Check your connection and game version."
     ]
+  },
+  {
+    "ID": 51000240,
+    "ArgNum": 0,
+    "Content": [
+      "打破气泡",
+      "Pop Bubble"
+    ]
+  },
+  {
+    "ID": 51000241,
+    "ArgNum": 0,
+    "Content": [
+      "原格的棋子会变成金币棋子，收取后金币才会到账。",
+      "A coin piece will replace this one on the same tile. Collect it to add coins to your balance."
+    ]
+  },
+  {
+    "ID": 51000242,
+    "ArgNum": 0,
+    "Content": [
+      "此操作无法撤销，确定要打破气泡吗？",
+      "This can't be undone. Pop the bubble?"
+    ]
+  },
+  {
+    "ID": 51000243,
+    "ArgNum": 0,
+    "Content": [
+      "本次登录不再提醒",
+      "Don't ask again this session"
+    ]
+  },
+  {
+    "ID": 51000244,
+    "ArgNum": 0,
+    "Content": [
+      "取消",
+      "Cancel"
+    ]
+  },
+  {
+    "ID": 51000245,
+    "ArgNum": 0,
+    "Content": [
+      "打破",
+      "Pop"
+    ]
   }
 ]

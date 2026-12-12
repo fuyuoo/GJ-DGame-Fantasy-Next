@@ -558,10 +558,29 @@ public sealed partial class OfflineMergeBoardTests
                 GameModule.LocalizationModule.SetLanguage(language);
             }
             int diamonds = session.State.Diamond;
+            int gold = session.State.Gold;
             yield return ClickDetailButton(Find("m_btnPopBubble"));
+            Assert.That(session.State.States[second], Is.EqualTo(CellState.Bubble), "首次点击只请求确认");
+            Assert.That(Find("m_imgBubbleTarget").GetComponent<Image>().sprite,
+                Is.SameAs(CellNode(second, "m_imgPiece").GetComponent<Image>().sprite));
+            yield return CaptureSettled("gm-offline-bubble-confirm");
+            yield return ClickDetailButton(Find("m_btnConfirmBubble"));
+            Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
             Assert.That(session.State.States[second], Is.EqualTo(CellState.Normal));
             Assert.That(session.State.Diamond, Is.EqualTo(diamonds), "戳破不走付费释放");
+            var coin = rules.Pieces[settings.BubbleExpirePieceId];
+            Assert.That(coin.ResourceType, Is.EqualTo(RewardType.Gold));
+            Assert.That(session.State.Cells[second], Is.EqualTo(coin.Id));
             yield return WaitForPresentation(session);
+            Assert.That(IconName(second), Is.EqualTo(TbMergePieceConfig.DataMap[coin.Id].Icon));
+            Assert.That(session.State.Gold, Is.EqualTo(gold));
+            AssertTopBar(session.State);
+            yield return CaptureSettled("gm-offline-bubble-coin");
+            yield return Tap(second);
+            yield return WaitForPresentation(session);
+            Assert.That(session.State.Cells[second], Is.Zero);
+            Assert.That(session.State.Gold, Is.EqualTo(gold + coin.ResourceValue));
+            AssertTopBar(session.State);
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
 
@@ -1923,6 +1942,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OpenGmBoard(GameObject entry, string expected = "打开棋盘页")
     {
         ClickButton(entry.GetComponent<Button>());
+        yield return SelectGmBoard();
+        yield return OpenBoard(GameModule.OfflineMergeBoard, expected);
+    }
+
+    private static IEnumerator SelectGmBoard()
+    {
         string label = TbGmConfig.DataList.Single(row => row.GmOrder == "merge_offline").GmDesc;
         Button command = null;
         float deadline = Time.realtimeSinceStartup + 10;
@@ -1934,7 +1959,6 @@ public sealed partial class OfflineMergeBoardTests
         } while (command == null && Time.realtimeSinceStartup < deadline);
         Assert.That(command, Is.Not.Null, label);
         ClickButton(command);
-        yield return OpenBoard(GameModule.OfflineMergeBoard, expected);
     }
 
     private static void ClickButton(Button button)

@@ -34,6 +34,8 @@ namespace GameLogic
         EMergeSessionStatus Status { get; }
         /// <summary>现在能不能提交指令。</summary>
         bool CanSubmit { get; }
+        /// <summary>仅本次登录或本次 GM 试玩生效，重连保留，不入存档。</summary>
+        bool SkipBubbleConfirmation { get; set; }
         /// <summary>现在能不能由玩家手动重试。</summary>
         bool CanRetry { get; }
         void Retry();

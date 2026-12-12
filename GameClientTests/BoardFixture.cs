@@ -106,6 +106,7 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     public IMergeQuery Project() => Game.Project(LogicalTime);
     public EMergeSessionStatus Status { get; set; } = EMergeSessionStatus.Ready;
     public bool CanSubmit { get; set; } = true;
+    public bool SkipBubbleConfirmation { get; set; }
     public bool CanRetry { get; set; }
     public int PendingCount { get; set; }
     public bool? NeedsReplay { get; set; }
@@ -143,6 +144,13 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
         var outcome = Game.Submit(command, _sequence + 1, LogicalTime, allowGm: true);
         Check.True(outcome.Accepted, $"不通知界面的 {command.Kind} 被接受（实际 {outcome.Rejection}）");
         _sequence++;
+    }
+
+    /// <summary>同 GM 会话读档或成功清档，复用会话和界面，开启新的试玩。</summary>
+    public void StartGmRun(MergeGame game)
+    {
+        SkipBubbleConfirmation = false;
+        Restore(game);
     }
 
     /// <summary>换成另一局（快照恢复、读档），通知界面逻辑。</summary>

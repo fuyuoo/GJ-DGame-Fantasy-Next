@@ -34,6 +34,26 @@ namespace DGame.Tests
             Assert.That(texts.Get(51000200).Content[index], Is.EqualTo(expectedTitle));
         }
 
+        // #254 A1：确认文案区分棋子替换和收取入账，保留原戳破和钻石释放入口。
+        [TestCase(51000240, "打破气泡", "Pop Bubble")]
+        [TestCase(51000241, "原格的棋子会变成金币棋子，收取后金币才会到账。", "A coin piece will replace this one on the same tile. Collect it to add coins to your balance.")]
+        [TestCase(51000242, "此操作无法撤销，确定要打破气泡吗？", "This can't be undone. Pop the bubble?")]
+        [TestCase(51000243, "本次登录不再提醒", "Don't ask again this session")]
+        [TestCase(51000244, "取消", "Cancel")]
+        [TestCase(51000245, "打破", "Pop")]
+        [TestCase(51000007, "戳破", "Pop")]
+        [TestCase(51000016, "免费", "Free")]
+        [TestCase(51000017, "获取", "Get")]
+        public void BubbleTextsDescribeConfirmationAndKeepBoardActions(int id, string chinese, string english)
+        {
+            byte[] bytes = File.ReadAllBytes(Path.Combine(Application.dataPath, "BundleAssets/Configs/Binary/tbtextconfig.bytes"));
+            var label = new TbTextConfig(new Luban.ByteBuf(bytes)).GetOrDefaultNoStatic(id);
+            Assert.That(label, Is.Not.Null, $"缺少界面文本 {id}");
+            Assert.That(label.ArgNum, Is.Zero);
+            Assert.That(label.Content[(int)LocalAreaType.CN], Is.EqualTo(chinese));
+            Assert.That(label.Content[(int)LocalAreaType.EN], Is.EqualTo(english));
+        }
+
         // 基线每行“相对路径:文案”，同一文案出现几次就写几行；只许减少，不许新增。
         [Test]
         public void GameLogicAddsNoHardCodedPlayerText()

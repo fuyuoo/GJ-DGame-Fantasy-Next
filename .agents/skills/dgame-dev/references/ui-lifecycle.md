@@ -57,7 +57,7 @@ OnRefresh()                 ← 每次 Show/复用窗口刷新
 OnUpdate()                  ← 仅确实需要每帧更新时覆写
     │
     ▼
-OnVisible() / OnHidden()    ← 可见性变化或被全屏窗口遮挡时触发
+已创建的窗口被全屏界面覆盖或恢复时不会调用 OnHidden / OnVisible
     │
     ▼
 Hide() / Close()
@@ -81,9 +81,11 @@ Hide() / Close()
 
 | 方法 | 触发时机 | 常见用途 |
 |------|----------|----------|
-| `OnVisible()` | 窗口或 Widget 变为可见；上层全屏遮挡解除也会触发 | 恢复动效、刷新可见状态 |
-| `OnHidden()` | 窗口或 Widget 隐藏；被上层全屏界面覆盖也会触发 | 暂停动效、停止临时刷新 |
+| `OnVisible()` | `UIWidget.Visible` 将 `activeSelf` 从 false 改为 true | 恢复组件动效、刷新可见状态 |
+| `OnHidden()` | `UIWidget.Visible` 将 `activeSelf` 从 true 改为 false | 暂停组件动效、停止临时刷新 |
 | `OnSortingOrderChange()` | 窗口层级排序变化，`_OnSortingOrderChange()` 会先通知子 Widget | 依赖 SortingOrder 的粒子、特效、Canvas 调整 |
+
+`UIWindow.Visible` 在更新透明度、射线和交互状态后检查 `m_isCreated`。窗口创建完成后会在调用这两个回调前返回。处理跨窗口互斥时显式取消旧请求，并在销毁时解绑。
 
 ### UIModule 核心 API
 
