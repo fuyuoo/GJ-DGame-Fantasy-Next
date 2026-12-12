@@ -2,7 +2,7 @@
 
 > **适用场景**：从来源工程迁入图标、界面图集、字体、Spine、特效；图片导入设置与图集 | **关联文档**：[resource-api.md](resource-api.md)、[naming-rules.md](naming-rules.md)、[unity-cli](../../unity-cli/SKILL.md)
 
-来源工程素材位于 `D:\Games\Client\GameClient\Assets\GameResource`，归用户所有，按功能分批迁入；规则见 `GameUnity/AGENTS.md`「界面素材与动效」。所有导入、图集和 meta 由 Unity 资源数据库命令生成，不手写 `.meta`。
+来源工程素材位于 `D:\Games\Client\GameClient\Assets\GameResource`，归用户所有，按功能分批迁入；规则见 `GameUnity/AGENTS.md`「界面素材与动效」。所有导入、图集和 meta 由 Unity 资源数据库命令生成，不手写、不照搬来源 `.meta`；别的开发线已迁入同一文件时复用它的 `.meta`（[导入步骤](#导入步骤)第 0 步）。
 
 ## 放哪里
 
@@ -14,6 +14,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 | 不进图集的大图、单张图 | `Assets/BundleAssets/UIRaw/Raw/<分组>/` | 图集工具排除此目录；**不要把单独加载的切图放进 `UIRaw/Atlas`**，图集工具会按图集规则处理它 |
 | 窗口 prefab | `Assets/BundleAssets/UI/` | 窗口 prefab 不嵌进其他 prefab，DGame 按地址单独加载 |
 | 字体 | `Assets/BundleAssets/Fonts/` | |
+| 音效 | `Assets/BundleAssets/Audios/` | 经音效配置表按地址加载（`SoundConfigMgr`），不靠 GUID 引用；文件名沿用来源 |
 | 特效、Spine | `Assets/BundleAssets/Effects/` 或对应功能目录 | 先核对收集分组再放 |
 | 特效依赖的材质、贴图、着色器、序列帧图、Timeline 与 Legacy 动画 | `Assets/AssetArt/Effects/`（`Materials`、`Textures`、`Shaders`、`Timelines`、`Animations`） | 不在收集范围，只随特效 Prefab 作依赖打包、不占地址；`01.mat`、`fx_energy` 这类泛名或与界面图同名的资源放这里不撞地址 |
 | TMP 字体资产、精灵资产与材质预设 | `Assets/AssetArt/TMP/` | 只随界面 Prefab 作依赖打包、不占地址：精灵图是 Multiple，不符合 UIRaw 约定；字体资产与 `BundleAssets/Fonts` 里的 ttf 同名，放进去会撞地址。迁入后字体资产的字体源改指本工程 ttf，精灵资产挂在文字组件上，不改 `TMP Settings` |
@@ -54,6 +55,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 
 ## 导入步骤
 
+0. 迁入前查别处是否已有：`git ls-tree -r --name-only origin/main` 与 `git worktree list` 里各开发线的分支，按目标路径和无扩展名文件名（不区分大小写）比对。同路径同内容：复用已有 `.meta`（`git show <分支>:<路径>.meta`），不另生成；同名不同内容：本线加功能前缀改名（`UIRaw/Atlas` 下的同名图会被 `SpritePostprocessor` 在导入时删掉，只打一条 LogError）。其余情况 `.meta` 由 Unity 生成。
 1. 用资源导入命令复制源文件，保留源尺寸与 alpha。
 2. **读回** TextureImporter 的实际设置，再按来源工程同一资源的设置（纹理类型、过滤、压缩、最大尺寸、mipmap）用 `set_import_settings` 调整；不照搬其他项目的像素风参数。
 3. 修改图集或导入设置的序列化字段时，只改要改的字段。整体回写不完整的 `textureSettings` 会把其余字段清零。

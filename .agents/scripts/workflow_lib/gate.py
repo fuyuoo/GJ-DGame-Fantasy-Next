@@ -1,4 +1,5 @@
-"""Merge gate: pre-merge, Server.sln build, Unity compile, all EditMode and the online PlayMode run in one report."""
+"""Merge gate: pre-merge, Server.sln build, Unity compile, all EditMode, the online PlayMode run and a check
+that the Unity steps deleted no tracked asset, in one report."""
 
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ from .core import WorkflowError, blocked, output_tail, read_json
 
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
 UNITY_STEPS = ("unity-compile", "unity-editmode", "unity-playmode-online")
-REUSABLE_STEPS = ("server-solution-build", *UNITY_STEPS)
+WORKSPACE_STEP = "unity-workspace"
+REUSABLE_STEPS = ("server-solution-build", *UNITY_STEPS, WORKSPACE_STEP)
 UNITY_DEADLINE_SECONDS = 300  # unity-cli：编译与单轮测试每阶段 300 秒
 ONLINE_TIMEOUT_SECONDS = 1800  # Run-UnityOnline.ps1 自带 1200 秒等待期限；这里只防进程挂死
 POLL_SECONDS = 2
@@ -31,6 +33,7 @@ def verify_gate(run):
             run.step(name, lambda: reference)
         return
     run.step("server-solution-build", lambda: server_build(run))
+    deleted_before = deleted_assets(run)
     editor = UnityEditor(run)
     compiled = run.step("unity-compile", editor.compile)
     if compiled["status"] == "passed":
@@ -40,6 +43,31 @@ def verify_gate(run):
         steps = {name: lambda: blocked(reason) for name in UNITY_STEPS[1:]}
     for name, function in steps.items():
         run.step(name, function)
+    run.step(WORKSPACE_STEP, lambda: check_deleted_assets(run, deleted_before))
+
+
+def deleted_assets(run):
+    """Tracked files under GameUnity/Assets/ missing from the worktree (` D` / `D `); None when git fails."""
+    try:
+        status = run.execute(["git", "status", "--porcelain", "-z", "--", run.context.project / "Assets"],
+                             cwd=run.context.repo)
+    except WorkflowError:
+        return None
+    if status.returncode:
+        return None
+    return sorted(entry[3:] for entry in status.stdout.split("\0") if entry[:2] in (" D", "D "))
+
+
+def check_deleted_assets(run, before):
+    """Import post-processors (SpritePostprocessor dedups UIRaw names) can delete tracked assets during the Unity steps."""
+    after = deleted_assets(run)
+    if before is None or after is None:
+        blocked("git status 失败，无法检查 Unity 步骤后 GameUnity/Assets/ 是否有已跟踪文件被删")
+    deleted = [path for path in after if path not in before]
+    if deleted:
+        raise WorkflowError("Unity 步骤后已跟踪资源被删（导入后处理删了已跟踪资源，常见原因是 UIRaw 同名图被 "
+                            "SpritePostprocessor 去重删除；恢复它并把本线那张改名）：\n" + "\n".join(deleted))
+    return {"deleted": 0}
 
 
 def workspace_state(run):

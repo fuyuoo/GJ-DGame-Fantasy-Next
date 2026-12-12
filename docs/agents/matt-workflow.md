@@ -35,6 +35,7 @@
 - **共用写入点**：
   - Luban 界面文本、音效等多线都加行的表，各线只用 spec 分到的 ID 区段。源表是 xlsx，合不了：后合入的线以 `main` 的表为准，重加本线的行（各票证据评论列出本票加的全部行，供重加）；生成产物也不手工合并，重加后重新走 preview → approve → apply。
   - `*.prefab`、`*.unity` 由 Unity Smart Merge 合并（`.gitattributes` 的 `merge=unityyamlmerge`，驱动是 [unity_yaml_merge.sh](../../.agents/scripts/unity_yaml_merge.sh)）。本机配置一次，所有 worktree 共用：`git config merge.unityyamlmerge.driver "bash .agents/scripts/unity_yaml_merge.sh %O %A %B %P"`。两边改的是不同对象或字段时自动合好；合并后在本线 Editor 打开 Prefab 核对，重新生成 UI 绑定（`_Gen.g.cs`）并跑 `CheckBindings`。同一字段两边都改时 git 报冲突，文件保留我方版本、没有冲突标记，不能直接 `git add`：以对方版本为准（`git checkout --theirs`，变基时是 `--ours`），在本线 Editor 里重做自己的改动。代码文件正常合并。
+  - 来源素材：几条线可能迁入同一来源文件或同名文件，迁入前按 dgame-dev [asset-import.md](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步查别的线：同路径同内容复用它的 `.meta`，同名不同内容的图本线改名。新 worktree 首次导入和变基后的导入里，`SpritePostprocessor` 按无扩展名文件名去重，会直接删掉 `UIRaw/Atlas` 下正在导入的同名图（只打一条 LogError）；`git status` 出现 `GameUnity/Assets/` 下的 ` D` 行多半是它：恢复被删的图，把本线那张改名。合并门槛的 `unity-workspace` 步骤会把这类删除判为 failed。
   - `GLOSSARY.md`、设计文档按文本合并，两边都保留。
 - **合入**：按 spec 写明的顺序逐条走 repo-maintain。后一条线合入前先变基到最新 `main`，在变基后的 HEAD 上跑合并门槛。
 - **联机测试**：`Run-Isolated.ps1` 与 `Run-UnityOnline.ps1` 每次用随机端口和临时 MongoDB，多条线可以同时跑，但会互相抢 CPU，单次时长会变长。
@@ -106,5 +107,6 @@ python -X utf8 .agents/scripts/workflow.py verify --profile gate
 3. `unity-compile`：经项目 CLI 重新编译本工程，`errors` 非空或返回编译失败为 failed；Editor 未连接、不是本工程、已有测试在跑或超过 300 秒期限为 blocked。编译 failed 或 blocked 时后两步记 blocked、不执行。
 4. `unity-editmode`：全部 EditMode，不加筛选；失败、跳过、零用例或执行数与 `test list` 不符为 failed，`test list` 出错或 `test run` 没有返回结果为 blocked。
 5. `unity-playmode-online`：不带过滤的 `Run-UnityOnline.ps1`（联机用例缺夹具会被跳过，所以只走这个入口；需要本机 MongoDB，`mongod.exe` 查找顺序见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md)）。`test list` 出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；脚本退出码 2 为 blocked，1 为 failed，失败用例逐行 `FAIL <全名>: <首行消息>` 写进该步。
+6. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下新出现已跟踪文件被删为 failed，列出路径（常见原因是 `SpritePostprocessor` 删了 `UIRaw/Atlas` 下的同名图，见「开发线」的来源素材一条）；只看删除，不看导入改写的 `.spriteatlasv2` 等修改。`git status` 失败为 blocked。
 
-除编译外，一步失败不阻止后续步骤，一次拿到完整清单。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。首行打印报告目录，每步开始与结束都更新 `report.json`。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 2–5 步记 passed 并写明“引用 <run-id>（<提交>）”，pre-merge 照跑。blocked 时停下报告原因，不合并。
+除编译外，一步失败不阻止后续步骤，一次拿到完整清单。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。首行打印报告目录，每步开始与结束都更新 `report.json`。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 2–6 步记 passed 并写明“引用 <run-id>（<提交>）”，pre-merge 照跑。blocked 时停下报告原因，不合并。
