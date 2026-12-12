@@ -145,23 +145,23 @@ namespace GameLogic
     {
         public void RegUIMessage()
         {
-            GameEvent.AddEventListener<uint, uint, System.Action>(
+            GameEvent.AddEventListener<uint, string, System.Action>(
                 ICommonUI_Event.ShowWaitingUI,
                 OnShowWaitingUI);
         }
 
-        private void OnShowWaitingUI(uint waitFuncID, uint textID, System.Action callback)
+        private void OnShowWaitingUI(uint waitFuncID, string tips, System.Action callback)
         {
-            OnShowWaitingUIAsync(waitFuncID, textID, callback).Forget();
+            OnShowWaitingUIAsync(waitFuncID, tips, callback).Forget();
         }
 
         private async UniTaskVoid OnShowWaitingUIAsync(
             uint waitFuncID,
-            uint textID,
+            string tips,
             System.Action callback)
         {
             var ui = await GameModule.UIModule.ShowWindowAsyncAwait<WaitingUI>();
-            ui?.Init(waitFuncID, textID, callback);
+            ui?.Init(waitFuncID, tips, callback);
         }
     }
 }

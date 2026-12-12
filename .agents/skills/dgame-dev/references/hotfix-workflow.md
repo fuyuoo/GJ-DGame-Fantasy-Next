@@ -60,7 +60,7 @@ public static void Entrance(object[] objects)
 - 入口方法必须是 public static `Entrance(object[] objects)`。
 - `GameEventLauncher.Init()` 是 DGame 接口事件初始化入口。
 
-> **热更层无 Procedure**：启动状态机（`XxxProcedure`）全在 `DGame.AOT`，热更业务不写 Procedure。`GameStart.StartGame()` 直接 `GameModule.UIModule.ShowWindow<MainWindow>()` 驱动首屏，新流程从这里往下接，不要去热更层找热更域状态机。
+> **热更层无 Procedure**。启动状态机（`XxxProcedure`）位于 `DGame.AOT`。`GameStart.StartGame()` 启动 `OpenOnlineLogin()`，先等待 `InitializeOnline()` 初始化 Fantasy 客户端并激活数据模块，再用 `await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>()` 打开登录首屏。
 
 ---
 

@@ -4,7 +4,7 @@
 
 DGame 面向需要同时维护首包、可更新客户端逻辑和策划表的 Unity 项目。判断代码应该放在哪里，可以先问两个问题：**它必须在资源包就绪前运行吗？谁负责在它不用时释放它？** 前一个决定程序集边界，后一个决定模块接口。
 
-## 从一次建房理解全栈分工
+## 从一次建房理解全栈分工（历史示例）
 
 大厅需要显示“当前房间里有谁”。按钮负责发起操作；Gate 知道当前会话属于谁；Game 才持有房间。客户端收到成功回包或成员变更推送时，都走同一条数据更新路径。即使界面已关闭，业务状态仍可更新，下次打开直接从本地快照绘制。
 
@@ -30,7 +30,7 @@ public static class RoomActions
 }
 ```
 
-从 [RoomNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/RoomNetMgr.cs) 追到 [Game 的房间逻辑](../GameServer/Server/Hotfix/Scene/Game/Room)，能看到两种生命周期：消息处理完会归池，房间信息需要复制；窗口销毁会解绑自己的事件，网络订阅则跨会话存在。
+旧版 `RoomNetMgr` 和 Game 侧的 `Game/Room` 展示了两种生命周期。消息处理完会归池，房间信息需要复制。窗口销毁会解绑自己的事件，网络订阅则跨会话存在。
 
 ## 从 TEngine 到 DGame：同一件事，现在怎样做
 
@@ -85,7 +85,7 @@ public static class RoomActions
 | --- | --- | --- |
 | [main](https://github.com/AmaniDawn/DGame/tree/main) | 单独运行客户端示例、验证 UI 与资源工具 | 无需启动本书的三项目服务端。 |
 | [DGame_Fantasy](https://github.com/AmaniDawn/DGame/tree/DGame_Fantasy) | 接入 [Fantasy2.0](https://github.com/qq362946/Fantasy/tree/Fantasy-2.0) 的业务、协议和服务端联调 | 适合维护现有 Fantasy2.0 项目；API、协议号缓存和生成代码不能跨分支混用。 |
-| **DGame_Fantasy_Next** | 首屏 `MainLoginUI` → Authentication → 选服 → Gate → 大厅 | 本分支使用 Fantasy-Next，.NET 10 服务端有三个项目、三个 World 和五类 Scene；双端 Luban 与协议导出，另有定点物理和战斗 ECS。 |
+| **DGame_Fantasy_Next** | 首屏 `MainLoginUI` → Authentication → 选服并同意协议 → Gate → 首次快照校验 → 联机棋盘 | 本分支使用 Fantasy-Next，.NET 10 服务端有三个项目、三个 World 和五类 Scene。另有双端 Luban 与协议导出、定点物理和战斗 ECS。 |
 
 客户端首屏与服务端连通是两项验收。[协议专题](3-8-Fantasy-Next服务端与双端协议.md)跟踪登录与协议导出。
 

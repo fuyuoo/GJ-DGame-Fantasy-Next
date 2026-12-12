@@ -1,7 +1,7 @@
 <p align="center"><img src="Books/src/dgame-banner.png" alt="DGame" width="100%"></p>
 
 <h1 align="center">DGame · Fantasy-Next</h1>
-<p align="center">Unity 热更客户端与 .NET 10 游戏服务端 · 从登录首屏走到房间与战斗</p>
+<p align="center">Unity 热更客户端与 .NET 10 游戏服务端 · 从登录首屏到联机棋盘</p>
 
 <p align="center">
   <a href="GameUnity/ProjectSettings/ProjectVersion.txt"><img alt="Unity 2022.3.62f3" src="https://img.shields.io/badge/Unity-2022.3.62f3-24384c"></a>
@@ -19,10 +19,10 @@
 
 ## 📖 简介与定位
 
-**DGame · Fantasy-Next** 包含 Unity 客户端、Fantasy-Next 的 .NET 10 服务端、双端共享的配置源和协议。Unity 可以独立显示登录页。鉴权、选服和进入大厅需要运行服务端，并连接可用的 MongoDB。
+**DGame · Fantasy-Next** 包含 Unity 客户端、Fantasy-Next 的 .NET 10 服务端、双端共享的配置源和协议。Unity 可以独立显示登录页。要验证账号认证、选服和棋盘同步，服务端需启动并连接到可用的 MongoDB。
 
 - **开发客户端：** 从 [GameStart](GameUnity/Assets/Scripts/HotFix/GameLogic/GameStart.cs) 跟到 MainLoginUI；登录后的 UI、网络和角色数据都有独立入口。
-- **开发服务端：** 从 [启动入口](GameServer/Server/Main/Program.cs) 看三个初始化器，再沿 Gate 的外网处理器跟到 Game 的房间系统。
+- **开发服务端：** 从 [启动入口](GameServer/Server/Main/Program.cs) 看三个初始化器，再沿 Gate 的外网处理器跟到 Game 的棋盘同步逻辑。
 
 ## 🏗️ 双端架构与编译边界
 
@@ -47,7 +47,7 @@
 
 ## 三条全栈管线
 
-1. **协议与拓扑。** [Outer / Inner](GameServer/Tools/ProtocolExport/NetworkProtocol) 分别定义外网 ProtoBuf 和内网 MemoryPack。一次导出生成两端类型；客户端只经 KCP 连 Authentication 或 Gate，房间由 Gate 经内网交给 Game。[沿一次建房看协议](Books/3-8-Fantasy-Next服务端与双端协议.md#login)
+1. **协议与拓扑。** [Outer / Inner](GameServer/Tools/ProtocolExport/NetworkProtocol) 分别定义外网 ProtoBuf 和内网 MemoryPack。一次导出生成两端类型；客户端只经 KCP 连 Authentication 或 Gate，棋盘开局请求由 Gate 转交给 Game。[沿登录与同步流程看协议](Books/3-8-Fantasy-Next服务端与双端协议.md#login)
 2. **定点物理与 ECS。** 确定性逻辑依赖固定步长和种子，Unity 只消费表现。
 3. **双端配置与客户端保护。** 策划从 [配置表导航](GameConfig/配置表导航.xlsx) 查表；Luban 按 client/server 分别产出代码与字节。客户端再按目标平台处理 HybridCLR、Obfuz 与 AB，服务端直接读自己的配置。[双端表消费](Books/3-6-配置表与数据存档.md) · [热更与混淆](Books/3-1-资源管理与热更新.md#build)
 
@@ -87,7 +87,7 @@
 
 ## 💡 30 秒代码风格一览
 
-房间人数既可能来自建房回包，也可能来自之后的成员变化推送。本例让两条路径都写入业务值：即使消息对象已归池，UI 仍能读取人数。项目已有 RoomNetMgr；下面是说明接口的独立示例，不要重复注册到已有玩法。
+以下是历史建房示例，当前工程不含这组房间协议。建房回包和成员变化推送都能更新房间人数，业务模块复制人数后，即使消息已归池，UI 也能读取人数。
 
 ```csharp
 using Fantasy;
@@ -119,9 +119,9 @@ namespace GameLogic
 }
 ```
 
-[RoomNetMgr](GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/RoomNetMgr.cs) 把完整房间快照交给 RoomDataMgr。更多成员字段怎样复制、内网错误怎样返回，见[服务端与协议手册](Books/3-8-Fantasy-Next服务端与双端协议.md)。
+旧版 `RoomNetMgr` 把完整房间快照交给 `RoomDataMgr`。更多成员字段怎样复制、内网错误怎样返回，见[服务端与协议手册](Books/3-8-Fantasy-Next服务端与双端协议.md)。
 
-## 🔄 从 GameStart 到房间
+## 🔄 从 GameStart 到联机棋盘
 
 ```mermaid
 sequenceDiagram
@@ -138,16 +138,16 @@ sequenceDiagram
     H->>H: GameClient.InitAsync
     H->>H: DataCenterSys.Active 订阅推送
     H->>U: 显示 MainLoginUI
-    U->>A: KCP 账号认证
+    U->>A: 提交登录表单，发起 KCP 账号认证
     A-->>U: JWT 与区服列表
-    U->>G: SelectServerUI 选服后持 JWT 登录
+    U->>G: 确认区服并同意协议，点击进入游戏后持 JWT 登录
     G-->>U: 玩家数据
     U->>G: C2G_OpenMergeRequest
     G->>R: 转发玩法版本与分支
     R-->>G: 开局快照
     G-->>U: G2C_OpenMergeResponse
     Note over U: 快照校验通过后直达 MergeBoardUI
-    opt 独立的房间流程
+    opt 历史建房示例，独立于登录流程
         U->>G: 请求建房与战斗
         G->>R: 内网房间调用与加载确认
         R-->>G: 房间快照和进入参数
@@ -162,7 +162,9 @@ sequenceDiagram
 
 ![01 编辑态：GameStart 层级、RootModule 与资源驱动](Books/src/unity-editor-overview.png)
 
-![02 运行态：启动日志、资源模式与 MainLoginUI](Books/src/unity-playmode-runtime.png)
+下图保留旧版登录界面，供核对启动日志与资源模式。当前首屏点击登录后才显示账号表单。
+
+![02 运行态 · 旧版 MainLoginUI](Books/src/unity-playmode-runtime.png)
 
 | 其余四张实拍 | 用它核对什么 |
 | --- | --- |
@@ -184,7 +186,7 @@ cd GJ-DGame-Fantasy-Next
 
 **2. 五分钟跑到登录页。** 用 Unity Hub 和 [2022.3.62f3](GameUnity/ProjectSettings/ProjectVersion.txt) 打开 `GameUnity`，等待导入与编译。打开 [GameStart.unity](GameUnity/Assets/Scenes/GameStart/GameStart.unity)，在 `GameEntry/ResourceModuleDriver` 确认 `EditorSimulateMode`，再点 Play。
 
-Console 先出现 `Entrance GameStart`，随后 Fantasy-Next 初始化完成，屏幕显示 MainLoginUI。到达这里不需要服务端；没有进入日志时先看 [AOT 资源与程序集流程](Books/2-框架架构与启动流程.md)。退出 Play 再修改资源。
+Console 先出现 `Entrance GameStart`，随后 Fantasy-Next 初始化完成，`MainLoginUI` 显示夜景、五人立绘、Logo 和登录按钮。显示首屏无需服务端。没有入口日志时先看 [AOT 资源与程序集流程](Books/2-框架架构与启动流程.md)。退出 Play 再修改资源。
 
 **3. 启动本地服务端。** 安装 .NET 10 SDK，准备可用的开发 MongoDB，核对 [本地拓扑](GameServer/Server/Main/Fantasy.jsonc) 中的 World、地址和端口。以下从仓库根目录执行：
 
@@ -194,7 +196,7 @@ Push-Location GameServer/Server/Main
 try { dotnet bin/Debug/net10.0/Main.dll -m Develop } finally { Pop-Location }
 ```
 
-**4. 验收登录与同步。** 看到各进程 `Startup Complete` 后，用测试账号注册或登录，选择区服并同意协议。点击进入游戏，确认同步成功后直接显示棋盘、棋子和顶栏资源。同步失败时留在登录页，可再次点击进入。结束后 Ctrl+C 停掉自己启动的服务。
+**4. 验收登录与同步。** 看到各进程 `Startup Complete` 后，在首屏点击登录，用测试账号提交表单（新账号先注册再登录），确认区服并同意协议。点击进入游戏，确认同步成功后直接显示棋盘、棋子和顶栏资源。同步失败时留在登录页，可再次点击进入。结束后 Ctrl+C 停掉自己启动的服务。
 
 **5. 需要验证真热更时再打包。** `DGame Tools/Build/打包工具窗口` 串联客户端导表、HybridCLR/Obfuz、AB 与整包。[快速开始与编辑器工具](Books/1-快速开始与编辑器工具.md)列出检查顺序。
 
