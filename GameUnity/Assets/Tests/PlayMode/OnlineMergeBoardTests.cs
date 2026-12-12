@@ -338,10 +338,57 @@ public sealed class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator BubbleConfirmationIsCancelledByServerCorrection() => Run(PlayOnline(CorrectBubble));
 
-    // 开局满盘时直接把可入包棋子拖入背包，合成后的掉落可能再次占满棋盘。
+    [UnityTest]
+    public IEnumerator BubbleConfirmationFromLoginThroughDetailToNextDay() => Run(PlayOnline(BubbleDay));
+
+    private static IEnumerator BubbleDay(OnlineFixture online)
+    {
+        yield return CaptureSettled("bubble-day-login");
+        yield return RegisterThroughForm();
+        var agreement = Find("m_toggleUserPrivacy");
+        if (!agreement.GetComponent<Toggle>().isOn)
+            yield return TapLoginControl(agreement);
+        yield return TapLoginControl(Find("m_btnStartGame"));
+        yield return online.EnterBoard();
+        var session = online.BoardSession;
+        yield return CaptureSettled("bubble-day-board");
+        var pair = FirstMergeablePair(session);
+        yield return OpenDetailFromInfoBar(pair.Source);
+        var piece = TbMergePieceConfig.DataMap[session.State.Cells[pair.Source]];
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(G.R(piece.NameTextId)));
+        yield return CaptureSettled("bubble-day-detail");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("从详情返回棋盘");
+        yield return CaptureSettled("bubble-day-selected");
+
+        yield return PlayStep(session, MergeCommand.Drag(pair.Source, pair.Target));
+        Assert.That(session.State.Cells[pair.Target], Is.EqualTo(pair.Result));
+        yield return MakeRoomForBubble(online);
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
+        yield return PutBubble(session, cell);
+        yield return ClickDetailButton(Find("m_btnPopBubble"));
+        Assert.That(Exists("m_btnConfirmBubble"), Is.True);
+        Assert.That(Exists("m_goBubbleCheck"), Is.False);
+        yield return CaptureSettled("bubble-day-unchecked");
+        yield return ClickDetailButton(Find("m_btnConfirmBubble"));
+        yield return WaitForIdle();
+        Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
+        yield return PlayStep(session, MergeCommand.CollectResource(cell));
+        yield return CompleteDayAndClaim(session, "bubble");
+        yield return online.AssertConfirmedAsPredicted("戳破后收取、交付和换天");
+        Assert.That(online.Commits.Count(item => item.Command.Kind == MergeCommandType.PopBubble), Is.EqualTo(1));
+        yield return CaptureSettled("bubble-day-confirmed");
+    }
+
     private static IEnumerator PrepareBubbleCell(OnlineFixture online)
     {
         yield return online.Login();
+        yield return MakeRoomForBubble(online);
+    }
+
+    // 开局满盘时直接把可入包棋子拖入背包，合成后的掉落可能再次占满棋盘。
+    private static IEnumerator MakeRoomForBubble(OnlineFixture online)
+    {
         var session = online.BoardSession;
         var state = session.State;
         if (state.States.Contains(CellState.Empty))

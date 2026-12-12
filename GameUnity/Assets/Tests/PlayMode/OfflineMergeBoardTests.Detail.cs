@@ -98,7 +98,7 @@ public sealed partial class OfflineMergeBoardTests
     private static bool DetailAnimating() => Exists("m_goDetailPage") && Find("m_goDetailPage").GetComponent<Animation>().isPlaying;
 
     /// <summary>选中格子后点信息栏的详情按钮，等开窗动画播完。</summary>
-    private static IEnumerator OpenDetailFromInfoBar(int cell)
+    internal static IEnumerator OpenDetailFromInfoBar(int cell)
     {
         yield return Tap(cell);
         yield return WaitFor(() => Exists("m_btnPieceDetail"), "选中后信息栏显示详情按钮");
@@ -128,7 +128,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    private static IEnumerator CloseDetailOnce() => ClickDetailButton(Find("m_btnCloseDetail"));
+    internal static IEnumerator CloseDetailOnce() => ClickDetailButton(Find("m_btnCloseDetail"));
 
     private static void AssertDetailSafeArea()
     {
@@ -148,7 +148,7 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    private static IEnumerator WaitDetailClosed(string expected) =>
+    internal static IEnumerator WaitDetailClosed(string expected) =>
         WaitFor(() => !Exists(nameof(MergePieceDetailUI)), expected, 3);
 
     /// <summary>当前显示的链卡（或产物卡）根节点，按网格顺序。</summary>
