@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
 using DG.Tweening;
+using DGame.SharedGameplay;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GameLogic
 {
+    /// <summary>详情页链卡直购 <paramref name="pieceId"/>：<paramref name="icon"/> 是链卡图标，购买飞行从它克隆起飞。</summary>
+    internal delegate bool MergeDetailBuy(int pieceId, RectTransform icon, out MergeRejection rejection);
+
     /// <summary>棋盘页打开合成链详情页时给的东西；页面的返回栈与内容都在棋盘页界面逻辑里，窗口只显示和转发点击。</summary>
     internal sealed class MergePieceDetailPage
     {
@@ -21,6 +25,10 @@ namespace GameLogic
         public Action Close;
         /// <summary>点数量角标：关一层并提示棋盘上的这种棋子。</summary>
         public Action<int> Hint;
+        /// <summary>点链卡的购买按钮：直购这颗棋子，链卡图标是飞行起点。</summary>
+        public MergeDetailBuy Buy;
+        /// <summary>点“在商城中查看”：关掉全部详情层并打开商城。</summary>
+        public Action GoShop;
         /// <summary>打开着的窗口；没开或已销毁为空。</summary>
         public MergePieceDetailUI Window;
     }
@@ -30,7 +38,8 @@ namespace GameLogic
     /// 订单两种底图与箭头色）、发射器的产物分组、底部区（来源发射器或资源说明）。
     /// 面板高度随内容变化，算法照来源 RefreshPanelHeightForContent：顶部固定，滚动区按分组高度收放（超过 Prefab 里的高度时滚动），
     /// 底部区接在滚动区下方，底板覆盖整栈。开关照来源播 Legacy 动画 fx_Itemdetail_open / _close，打开播 1100046，
-    /// 点关闭与数量角标播 1100044。购买按钮与“在商城中查看”保留、隐藏（#214 接入）。
+    /// 点关闭与数量角标播 1100044。链卡在售时显示购买按钮与价格（点击播 1100037 直购，被拒播 1100040）；
+    /// “在商城中查看”按显示参数显示，点击关掉详情页并打开商城。
     /// 显示参数和返回栈由棋盘页界面逻辑给，切后台不关；快照恢复与关闭棋盘页时由棋盘页直接关掉。
     /// 节点引用来自生成的 <c>MergePieceDetailUI_Gen.g.cs</c>。
     /// </summary>
@@ -133,6 +142,7 @@ namespace GameLogic
                 m_btnDetailSource.image.sprite = icons.Get(MergeIcons.Piece(data.SourceEmitter));
             // 来源 ItemInfo 文本节点始终在，有来源发射器的棋子没有说明。
             m_textDetailExplanation.text = data.Explanation ?? string.Empty;
+            m_btnDetailGoShop.gameObject.SetActive(data.GoShop);
 
             Layout(data);
         }
@@ -205,9 +215,10 @@ namespace GameLogic
                 m_page.OpenSource();
         }
 
-        // “在商城中查看”保留、隐藏，#214 接入。
         private partial void OnClickDetailGoShopBtn()
         {
+            if (!Closing)
+                m_page.GoShop();
         }
 
         protected override void OnDestroy()
@@ -221,6 +232,8 @@ namespace GameLogic
     /// <summary>详情页的一张棋子卡（来源 ItemDetailItem）：链卡可点（当前棋子除外），产物卡不可点；数量角标点了提示棋盘上的同种棋子。</summary>
     public partial class MergeDetailCardItem
     {
+        private const int SOUND_BUY_CLICK = 1100037;
+        private const int SOUND_CANNOT_BUY = 1100040;
         // 来源 OrderRequirementBackground：箭头不改 Image.color，而是复制材质设 _Color（分量超过 1 的照原样写）。
         private static readonly Color s_arrowEnough = new(109f / 188f, 153f / 211f, 33f / 224f, 1f);
         private static readonly Color s_arrowReady = new(168f / 188f, 255f / 211f, 99f / 224f, 1f);
@@ -248,7 +261,8 @@ namespace GameLogic
             m_imgDetailCardArrow.gameObject.SetActive(arrow);
             m_btnDetailCardCount.gameObject.SetActive(card.Count > 0);
             m_textDetailCardCount.text = card.Count.ToString();
-            m_btnDetailCardBuy.gameObject.SetActive(false);
+            m_btnDetailCardBuy.gameObject.SetActive(card.OnSale);
+            m_textDetailCardPrice.text = card.Sale.Price.ToString();
 
             m_imgDetailCardBg.sprite = card.Order switch
             {
@@ -281,9 +295,16 @@ namespace GameLogic
             m_page.Hint(m_pieceId);
         }
 
-        // 直购按钮保留、隐藏，#214 接入。
+        // 来源 UI_ItemDetail：点购买播购买点击音效直购，链卡图标是飞行起点；被拒时播不可购买音效（提示文字由界面逻辑给出）。
         private partial void OnClickDetailCardBuyBtn()
         {
+            if (m_page.Window is not { Closing: false })
+                return;
+
+            SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
+            m_page.Buy(m_pieceId, m_btnDetailCard.image.rectTransform, out var rejection);
+            if (rejection != MergeRejection.None)
+                SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
         }
 
         protected override void OnDestroy()

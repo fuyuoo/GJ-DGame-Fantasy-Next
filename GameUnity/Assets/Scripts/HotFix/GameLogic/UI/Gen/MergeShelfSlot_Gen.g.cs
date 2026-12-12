@@ -15,25 +15,30 @@ namespace GameLogic
 		#region 脚本工具生成的代码
 
 		private UIBindComponent m_bindComponent;
+		private GameObject m_goShelfOrderFrame;
 		private Image m_imgShelfIcon;
 		private Text m_textShelfRemaining;
 		private Button m_btnBuyShelf;
 		private Text m_textShelfPrice;
 		private Image m_imgShelfDiamond;
+		private Button m_btnShelfInfo;
 		private GameObject m_goShelfDiscount;
 		private Text m_textShelfDiscount;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
-			m_imgShelfIcon = m_bindComponent.GetComponent<Image>(0);
-			m_textShelfRemaining = m_bindComponent.GetComponent<Text>(1);
-			m_btnBuyShelf = m_bindComponent.GetComponent<Button>(2);
-			m_textShelfPrice = m_bindComponent.GetComponent<Text>(3);
-			m_imgShelfDiamond = m_bindComponent.GetComponent<Image>(4);
-			m_goShelfDiscount = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
-			m_textShelfDiscount = m_bindComponent.GetComponent<Text>(6);
+			m_goShelfOrderFrame = m_bindComponent.GetComponent<RectTransform>(0).gameObject;
+			m_imgShelfIcon = m_bindComponent.GetComponent<Image>(1);
+			m_textShelfRemaining = m_bindComponent.GetComponent<Text>(2);
+			m_btnBuyShelf = m_bindComponent.GetComponent<Button>(3);
+			m_textShelfPrice = m_bindComponent.GetComponent<Text>(4);
+			m_imgShelfDiamond = m_bindComponent.GetComponent<Image>(5);
+			m_btnShelfInfo = m_bindComponent.GetComponent<Button>(6);
+			m_goShelfDiscount = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_textShelfDiscount = m_bindComponent.GetComponent<Text>(8);
 			m_btnBuyShelf.onClick.AddListener(OnClickBuyShelfBtn);
+			m_btnShelfInfo.onClick.AddListener(OnClickShelfInfoBtn);
 		}
 
 		#endregion
@@ -41,6 +46,8 @@ namespace GameLogic
 		#region 事件
 
 		private partial void OnClickBuyShelfBtn();
+
+		private partial void OnClickShelfInfoBtn();
 
 		#endregion
 	}

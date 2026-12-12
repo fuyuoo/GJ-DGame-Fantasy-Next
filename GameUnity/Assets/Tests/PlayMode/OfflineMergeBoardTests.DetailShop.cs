@@ -1,0 +1,285 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using DGame.SharedGameplay;
+using GameLogic;
+using GameProto;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+/// <summary>
+/// 合成链详情页的订单与商城入口（#214）：订单需求图标与货架格“!”打开详情、“商城可购”角标、货架格订单关系底框、
+/// 链卡直购的飞行、“在商城中查看”。在售、直购提交、角标与底框的判定由 GameClientTests 的 DetailShopCases 覆盖，这里只看界面。
+/// 货架用规则覆盖在第 1 天解锁；货架生成时第 0 格取订单缺口棋子（spec #200 第 3 步），所以订单需求棋子必定在售。
+/// 正式兜底池就是第 1 天订单的那几颗棋子，这里换成订单表里没有的 6 颗可售棋子，需求不再是缺口后换批就不会再卖它。
+/// </summary>
+public sealed partial class OfflineMergeBoardTests
+{
+    /// <summary>
+    /// 货架第 1 天解锁、钻石 1000 的受控棋盘（见 <see cref="OnShelfBoard"/>），关掉商城回到棋盘，
+    /// 以货架第 0 格的棋子（订单栏里的一项需求）执行 <paramref name="steps"/>。
+    /// </summary>
+    private static IEnumerator OnOrderShelfBoard(System.Func<IMergeBoardSession, int, IEnumerator> steps, bool closeShop = true) =>
+        OnShelfBoard(shop => ShelfShop(shop, 1, fallbackPool: NonOrderPool()),
+            (session, emitter) => OrderShelfSteps(session, steps, closeShop));
+
+    /// <summary>订单表里没有出现过的可售棋子，按 ID 取 6 颗。</summary>
+    private static int[] NonOrderPool()
+    {
+        var ordered = TbMergeOrderConfig.DataList.SelectMany(order => order.Requirements).Select(need => need.PieceId).ToHashSet();
+        return TbMergePieceConfig.DataList.Where(piece => piece.ShopDiamondPrice > 0 && !ordered.Contains(piece.Id))
+            .Select(piece => piece.Id).OrderBy(id => id).Take(MergeShopSettings.ShelfSlots).ToArray();
+    }
+
+    private static IEnumerator OrderShelfSteps(IMergeBoardSession session, System.Func<IMergeBoardSession, int, IEnumerator> steps,
+        bool closeShop)
+    {
+        int piece = session.State.ShelfPieces[0];
+        Assert.That(OrderPieces(session), Does.Contain(piece), "货架第 0 格是订单需求棋子");
+        if (closeShop)
+            yield return CloseShop();
+        yield return steps(session, piece);
+    }
+
+    /// <summary>订单栏里未完成订单的全部需求棋子。</summary>
+    private static HashSet<int> OrderPieces(IMergeBoardSession session)
+    {
+        var state = session.State;
+        var orderIds = session.Rules.Days[state.Day - 1].OrderIds;
+        return Enumerable.Range(0, orderIds.Count).Where(index => !state.OrderDone[index])
+            .SelectMany(index => session.Rules.Orders[orderIds[index]].Requirements.Select(need => need.PieceId)).ToHashSet();
+    }
+
+    /// <summary>订单栏里要 <paramref name="piece"/> 的第一项需求（<c>m_itemRequirementN</c>）及其需要的数量。</summary>
+    private static (GameObject Item, int Need) OrderRequirement(IMergeBoardSession session, int piece)
+    {
+        var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
+        foreach (var card in OrderCards())
+        {
+            var needs = session.Rules.Orders[orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]].Requirements;
+            for (int i = 0; i < needs.Count; i++)
+            {
+                if (needs[i].PieceId == piece)
+                    return (OrderSlots(card.gameObject, "m_itemRequirement")[i], needs[i].Count);
+            }
+        }
+        Assert.Fail($"订单栏里没有要 {piece} 的需求");
+        return default;
+    }
+
+    private static bool ShopBadgeShown(IMergeBoardSession session, int piece) =>
+        Find(OrderRequirement(session, piece).Item, "m_goShopBadge").activeSelf;
+
+    /// <summary>点订单卡上 <paramref name="piece"/> 的需求图标，等详情页开窗动画播完。</summary>
+    private static IEnumerator OpenDetailFromOrder(IMergeBoardSession session, int piece)
+    {
+        yield return Click(Find(OrderRequirement(session, piece).Item, "m_btnIcon"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点需求图标打开详情页、开窗动画播完");
+    }
+
+    /// <summary>详情页里 <paramref name="piece"/> 的链卡。</summary>
+    private static GameObject ChainCard(int piece) => DetailCards("m_gridDetailChain").Single(card =>
+        Find(card, "m_btnDetailCard").GetComponent<Image>().sprite.name == TbMergePieceConfig.DataMap[piece].Icon);
+
+    /// <summary>
+    /// 点订单需求图标打开的是需求棋子；从栈底关回棋盘时，棋盘上需求棋子来源链的发射器被提示。
+    /// 来源发射器（来源链里等级最低的发射器）用 GM 放到空格上。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DetailOpensFromAnOrderRequirement() => Run(OnOrderShelfBoard(DetailOpensFromAnOrderRequirementSteps));
+
+    private static IEnumerator DetailOpensFromAnOrderRequirementSteps(IMergeBoardSession session, int piece)
+    {
+        int sourceChain = TbMergePieceConfig.DataMap[piece].SourceChainId;
+        Assert.That(sourceChain, Is.Not.Zero, $"需求棋子 {piece} 有生产来源链");
+        int emitter = session.Rules.Pieces.Values.Where(item => item.ChainId == sourceChain && item.Kind == PieceKind.Emitter)
+            .OrderBy(item => item.Level).First().Id;
+        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, emitter, 0), out var put) &&
+            put == MergeRejection.None, Is.True, "GM 把来源发射器放到空格上");
+        yield return WaitForPresentation(session);
+        int cell = Enumerable.Range(0, session.State.Cells.Count).First(index =>
+            session.State.Cells[index] == emitter && session.State.States[index] == CellState.Normal);
+
+        yield return OpenDetailFromOrder(session, piece);
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "打开的是需求棋子");
+        yield return CaptureSettled("detail-from-order");
+        yield return CloseDetailOnce();
+        yield return AssertHinted(new[] { cell }, new int[0], "detail-order-source-hint");
+        yield return WaitDetailClosed("关回棋盘");
+    }
+
+    /// <summary>商城货架格的“!”打开这一格棋子的详情页，叠在商城与顶栏之上，没有“在商城中查看”；关掉后商城还在。</summary>
+    [UnityTest]
+    public IEnumerator DetailOpensFromAShelfSlot() => Run(OnOrderShelfBoard(DetailOpensFromAShelfSlotSteps, closeShop: false));
+
+    private static IEnumerator DetailOpensFromAShelfSlotSteps(IMergeBoardSession session, int piece)
+    {
+        const int slot = 2;
+        int shelfPiece = session.State.ShelfPieces[slot];
+        yield return Click(Find(ShelfSlot(slot), "m_btnShelfInfo"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点“!”打开详情页、开窗动画播完");
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(shelfPiece)), "打开的是这一格的棋子");
+        Assert.That(Exists("m_btnDetailGoShop"), Is.False, "从商城进来没有“在商城中查看”");
+        int detail = Find(nameof(MergePieceDetailUI)).GetComponent<Canvas>().sortingOrder;
+        Assert.That(detail, Is.GreaterThan(Find(nameof(MergeShopUI)).GetComponent<Canvas>().sortingOrder)
+            .And.GreaterThan(Find("m_canvasTopBar").GetComponent<Canvas>().sortingOrder), "详情页叠在商城和顶栏之上");
+        yield return CaptureSettled("detail-from-shelf");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关掉详情页");
+        Assert.That(Exists(nameof(MergeShopUI)), Is.True, "商城还在");
+    }
+
+    /// <summary>
+    /// 订单需求棋子在售时需求图标带“商城可购”角标：买到售罄后消失；付费换批（棋子仍缺，再次上架）后出现；
+    /// GM 放够需求后仍显示（只看在售）；再换批（不再是缺口，货架不卖它）后消失。截图：角标、需求已够仍带角标。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator OrderRequirementShowsTheShopBadgeWhenOnTheShelf() =>
+        Run(OnOrderShelfBoard(OrderRequirementShowsTheShopBadgeWhenOnTheShelfSteps));
+
+    private static IEnumerator OrderRequirementShowsTheShopBadgeWhenOnTheShelfSteps(IMergeBoardSession session, int piece)
+    {
+        void Submit(MergeCommand command, string expected) =>
+            Assert.That(session.TrySubmit(command, out var rejection) && rejection == MergeRejection.None, Is.True, expected);
+
+        yield return WaitForIcons(session);
+        Assert.That(ShopBadgeShown(session, piece), Is.True, "在售时显示角标");
+        yield return CaptureSettled("order-shop-badge");
+
+        // 受控限购：第 0 格限购 1，买一次即售罄。
+        Submit(MergeCommand.BuyShelfPiece(session.State.ShelfRevision, 0), "买下第 0 格");
+        yield return WaitForPresentation(session);
+        Assert.That(MergeGame.TryFindShelfSale(session.Rules, session.State, piece, out _), Is.False, "售罄");
+        Assert.That(ShopBadgeShown(session, piece), Is.False, "买完消失");
+
+        // 当天有几张订单时第 0 格在几个缺口里随机取：付费换批到它再上架为止（同来源取图的做法）。
+        bool OnSale() => MergeGame.TryFindShelfSale(session.Rules, session.State, piece, out _);
+        IEnumerator RefreshUntil(bool onSale, string expected)
+        {
+            for (int i = 0; i < 8 && (i == 0 || OnSale() != onSale); i++)
+                Submit(MergeCommand.RefreshShelf(session.State.ShelfRevision), "付费换批");
+            yield return WaitForPresentation(session);
+            var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
+            Assert.That(OnSale(), Is.EqualTo(onSale), $"{expected}：棋子 {piece}，货架 [{string.Join(",", session.State.ShelfPieces)}]，" +
+                $"订单 [{string.Join("; ", orderIds.Select(id => string.Join(",", session.Rules.Orders[id].Requirements.Select(need => $"{need.PieceId}×{need.Count}"))))}]，" +
+                $"兜底池 [{string.Join(",", session.Rules.Shop.Shelf.FallbackPool)}]");
+        }
+
+        yield return RefreshUntil(true, "仍是缺口，换批后再次上架");
+        Assert.That(ShopBadgeShown(session, piece), Is.True, "再次在售时显示");
+
+        var (_, need) = OrderRequirement(session, piece);
+        for (int i = 0; i < need; i++)
+            Submit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, piece, 0), "GM 把需求棋子放到空格上");
+        yield return WaitForPresentation(session);
+        yield return WaitForIcons(session);
+        Assert.That(ShopBadgeShown(session, piece), Is.True, "需求已够仍显示（只看在售）");
+        yield return CaptureSettled("order-shop-badge-enough");
+
+        yield return RefreshUntil(false, "不再是缺口，换到不卖它的一批");
+        Assert.That(ShopBadgeShown(session, piece), Is.False, "换批后不在售，角标消失");
+    }
+
+    /// <summary>卖订单需求棋子的货架格显示订单关系底框，其余格不显示。截图：带底框的货架。</summary>
+    [UnityTest]
+    public IEnumerator ShelfSlotShowsTheOrderFrame() => Run(OnOrderShelfBoard(ShelfSlotShowsTheOrderFrameSteps, closeShop: false));
+
+    private static IEnumerator ShelfSlotShowsTheOrderFrameSteps(IMergeBoardSession session, int piece)
+    {
+        var needed = OrderPieces(session);
+        var framed = Enumerable.Range(0, MergeShopSettings.ShelfSlots)
+            .Select(slot => Find(ShelfSlot(slot), "m_goShelfOrderFrame").activeSelf).ToArray();
+        Assert.That(framed, Is.EqualTo(session.State.ShelfPieces.Select(needed.Contains).ToArray()),
+            "底框只在卖订单需求棋子的格子上");
+        Assert.That(framed.Contains(true) && framed.Contains(false), Is.True, "受控货架里两种格子都有");
+        Assert.That(Find(ShelfSlot(0), "m_goShelfOrderFrame").GetComponent<Image>().sprite.name, Is.EqualTo("cp_s_lattice3"),
+            "底框用来源订单缺口项的 cp_s_lattice3");
+        yield return CaptureSettled("shelf-order-frame");
+    }
+
+    /// <summary>
+    /// 链卡在售时显示购买按钮与当前价；点购买钻石立即扣减，链卡图标克隆一份在奖励飞行层（排在详情页之上）飞向临时奖励仓入口，
+    /// 落地前仓角标不变、落地后加一；限购 1 的那格买完后剩余为 0，购买按钮在落地后才消失。截图：带购买按钮的链卡、直购连拍。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DetailBuyFliesToTheDepot() => Run(OnOrderShelfBoard(DetailBuyFliesToTheDepotSteps));
+
+    private static IEnumerator DetailBuyFliesToTheDepotSteps(IMergeBoardSession session, int piece)
+    {
+        yield return OpenDetailFromOrder(session, piece);
+        var card = ChainCard(piece);
+        var buy = Find(card, "m_btnDetailCardBuy");
+        int price = MergeGame.ShelfSlotPrice(session.Rules, session.State, 0).Price;
+        Assert.That(buy.activeSelf, Is.True, "在售的链卡显示购买按钮");
+        Assert.That(Find(card, "m_textDetailCardPrice").GetComponent<Text>().text, Is.EqualTo(price.ToString()), "按钮写当前价");
+        Assert.That(DetailCards("m_gridDetailChain").Count(item => Find(item, "m_btnDetailCardBuy").activeSelf),
+            Is.EqualTo(DetailCards("m_gridDetailChain").Count(item =>
+                session.State.ShelfPieces.Where((_, slot) => session.State.ShelfRemaining[slot] > 0)
+                    .Any(sold => Find(item, "m_btnDetailCard").GetComponent<Image>().sprite.name == TbMergePieceConfig.DataMap[sold].Icon))),
+            "只有在售的链卡有购买按钮");
+        yield return CaptureSettled("detail-buy-button");
+
+        int diamond = int.Parse(Shown("m_textDiamond"));
+        int depotBefore = DepotCount();
+        string icon = TbMergePieceConfig.DataMap[piece].Icon;
+        var origin = (RectTransform)Find(card, "m_btnDetailCard").transform;
+        var originCenter = origin.TransformPoint(origin.rect.center);
+        var flyCanvas = Find("m_tfRewardFly").GetComponent<Canvas>();
+        var detailCanvas = Find(nameof(MergePieceDetailUI)).GetComponent<Canvas>();
+        var depots = new List<(int Frame, int Count, bool Buy)>();
+        bool above = false;
+        Vector3 depot = default;
+        var flights = new List<Flight>();
+        Time.timeScale = REWARD_FLY_TIME_SCALE;
+        yield return Click(buy);
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "钻石立即扣减");
+        yield return TrackFlightsWhileShooting(session, flights, () =>
+        {
+            depots.Add((Time.frameCount, DepotCount(), buy.activeSelf));
+            if (Exists("MergeRewardDepot"))
+                depot = Find(Find("MergeRewardDepot"), "m_imgDepotTop").transform.position;
+            if (FlyingIcons().Length == 0)
+                return;
+            Assert.That(flyCanvas.overrideSorting && flyCanvas.sortingOrder > detailCanvas.sortingOrder, Is.True,
+                "飞行层排在详情页之上");
+            above = true;
+        }, () => FlyingIcons().Length > 0, "detail-buy-fly", 8, 0.4f);
+        Time.timeScale = 1f;
+
+        var flight = flights.Single();
+        Assert.That(flight.Layer, Is.EqualTo("m_tfRewardFly"));
+        Assert.That(flight.Icon, Is.EqualTo(icon), "飞的是链卡上的棋子图标");
+        Assert.That(above, Is.True, "飞行期间奖励飞行层在详情页之上");
+        var camera = detailCanvas.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Vector2 ScreenOf(Vector3 world) => RectTransformUtility.WorldToScreenPoint(camera, world);
+        Assert.That(Vector2.Distance(ScreenOf(flight.Start), ScreenOf(originCenter)), Is.LessThan(1f), "从链卡图标中心起飞");
+        Assert.That(Vector2.Distance(ScreenOf(flight.Last), ScreenOf(depot)), Is.LessThanOrEqualTo(SOURCE_LAYOUT_TOLERANCE),
+            "落在临时奖励仓入口");
+        Assert.That(depots.Where(item => item.Frame < flight.LastFrame).Select(item => item.Count),
+            Is.Not.Empty.And.All.EqualTo(depotBefore), "落地前仓角标不变");
+        Assert.That(depots.Where(item => item.Frame > flight.LastFrame).Select(item => item.Count),
+            Is.Not.Empty.And.All.EqualTo(depotBefore + 1), "落地后仓角标加一");
+        Assert.That(depots.Where(item => item.Frame < flight.LastFrame).Select(item => item.Buy),
+            Is.Not.Empty.And.All.True, "落地前购买按钮还在");
+        Assert.That(depots.Where(item => item.Frame > flight.LastFrame).Select(item => item.Buy),
+            Is.Not.Empty.And.All.False, "剩余为 0：落地后购买按钮消失");
+        Assert.That(session.State.RewardDepot.Last(), Is.EqualTo(piece), "棋子进临时奖励仓");
+        Assert.That(DetailShown(), Is.True, "买完详情页不关");
+        Assert.That(flyCanvas.overrideSorting, Is.False, "飞完回到随棋盘页排序");
+    }
+
+    /// <summary>订单入口、链上有在售时显示“在商城中查看”；点击关掉详情页并打开商城。截图：带按钮的详情页。</summary>
+    [UnityTest]
+    public IEnumerator GoShopClosesTheDetailAndOpensTheShop() => Run(OnOrderShelfBoard(GoShopClosesTheDetailAndOpensTheShopSteps));
+
+    private static IEnumerator GoShopClosesTheDetailAndOpensTheShopSteps(IMergeBoardSession session, int piece)
+    {
+        yield return OpenDetailFromOrder(session, piece);
+        Assert.That(Exists("m_btnDetailGoShop"), Is.True, "订单入口、链上有在售：显示“在商城中查看”");
+        yield return CaptureSettled("detail-go-shop");
+        yield return Click(Find("m_btnDetailGoShop"));
+        yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && Exists(nameof(MergeShopUI)), "详情页关闭、商城打开", 3);
+    }
+}

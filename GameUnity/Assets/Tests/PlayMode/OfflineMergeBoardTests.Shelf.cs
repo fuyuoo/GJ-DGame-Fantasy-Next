@@ -47,26 +47,26 @@ public sealed partial class OfflineMergeBoardTests
     private static readonly (string Node, Rect Source)[] s_sourceShelfSlotRects =
     {
         ("m_imgShelfIcon", Rect.MinMaxRect(114, 871, 344, 1101)),
-        ("OrderLatticeBG", Rect.MinMaxRect(114, 871, 344, 1101)),
+        ("m_goShelfOrderFrame", Rect.MinMaxRect(114, 871, 344, 1101)),
         ("m_textShelfRemaining", Rect.MinMaxRect(52, 769, 377, 846)),
         ("m_btnBuyShelf", Rect.MinMaxRect(77, 605, 377, 730)),
-        ("InfoImage", Rect.MinMaxRect(334, 1073, 404, 1143)),
+        ("m_btnShelfInfo", Rect.MinMaxRect(334, 1073, 404, 1143)),
         ("m_goShelfDiscount", Rect.MinMaxRect(52, 1006, 220, 1143)),
     };
 
     /// <summary>
     /// 受控的货架：解锁经营日 <paramref name="unlockDay"/>，刷新间隔 <paramref name="refreshSeconds"/> 秒（不传照正式表），
     /// 限购固定为 <see cref="s_shelfLimits"/>，<paramref name="twoDiscounts"/> 为真时打折格数固定为 2。
-    /// 其余字段（体力商品、兜底池、折扣档）照正式表。
+    /// 其余字段（体力商品、兜底池、折扣档）照正式表；<paramref name="fallbackPool"/> 不为空时换掉兜底池。
     /// </summary>
     private static MergeShopSettings ShelfShop(MergeShopSettings production, int unlockDay, int? refreshSeconds = null,
-        bool twoDiscounts = false)
+        bool twoDiscounts = false, IReadOnlyList<int> fallbackPool = null)
     {
         var shelf = production.Shelf;
         return new MergeShopSettings(production.StaminaProductId, production.StaminaPerPurchase, production.StaminaFreePurchases,
             production.StaminaPrices, production.StaminaCapAfterPurchase, production.DayResetOffsetSeconds,
             new MergeShelfSettings(unlockDay, refreshSeconds ?? shelf.RefreshSeconds, shelf.RefreshPrices, s_shelfLimits,
-                shelf.FallbackPool, shelf.LastOneWeight, shelf.LowerLevelChance,
+                fallbackPool ?? shelf.FallbackPool, shelf.LastOneWeight, shelf.LowerLevelChance,
                 twoDiscounts ? new[] { 0, 0, 1 } : shelf.DiscountSlotWeights, shelf.Discounts));
     }
 
@@ -169,8 +169,8 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 方案 A 布局：预期矩形表里的节点（倒计时横幅、分隔线、6 格、更换商品按钮，及格 1 的图标、剩余、按钮、角标）屏幕矩形
-    /// 换算到来源屏幕尺寸后各边相差不超过 <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素；两个道具格不迁，每格的“i”与订单关系底框隐藏；
+    /// 方案 A 布局：预期矩形表里的节点（倒计时横幅、分隔线、6 格、更换商品按钮，及格 1 的图标、底框、剩余、按钮、“!”、角标）屏幕矩形
+    /// 换算到来源屏幕尺寸后各边相差不超过 <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素；两个道具格不迁，每格都显示“!”；
     /// 倒计时横幅显示“距离商品刷新：X时X分”；打折格的角标写减去的比例。截图：列表顶部与滚到底部各一张。
     /// </summary>
     [UnityTest]
@@ -191,9 +191,7 @@ public sealed partial class OfflineMergeBoardTests
         var state = session.State;
         for (int slot = 0; slot < MergeShopSettings.ShelfSlots; slot++)
         {
-            var node = ShelfSlot(slot);
-            Assert.That(Find(node, "InfoImage").activeSelf || Find(node, "OrderLatticeBG").activeSelf, Is.False,
-                $"格 {slot + 1}：“i”与订单关系底框隐藏");
+            Assert.That(Find(ShelfSlot(slot), "m_btnShelfInfo").activeSelf, Is.True, $"格 {slot + 1}：有棋子就显示“!”");
             if (state.ShelfFirstDiscounts[slot] != 0)
                 Assert.That(SlotText(slot, "m_textShelfDiscount"),
                     Is.EqualTo(G.R(TEXT_SHELF_DISCOUNT, 100 - state.ShelfFirstDiscounts[slot] / 100)), $"格 {slot + 1}：折扣角标");

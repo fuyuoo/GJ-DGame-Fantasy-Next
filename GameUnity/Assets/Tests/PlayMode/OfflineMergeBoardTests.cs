@@ -1593,7 +1593,7 @@ public sealed partial class OfflineMergeBoardTests
             var card = cards.Single(item => item.name == $"MergeOrder{index}");
             Assert.That(Find(card.gameObject, "m_btnDeliver").activeSelf, Is.EqualTo(Ready(index)), $"订单 {order.Id} 的交付按钮");
             var needs = OrderSlots(card.gameObject, "m_itemRequirement");
-            Assert.That(needs.Select(item => Find(item, "m_imgIcon").GetComponent<Image>().sprite.name),
+            Assert.That(needs.Select(item => Find(item, "m_btnIcon").GetComponent<Image>().sprite.name),
                 Is.EqualTo(order.Requirements.Select(need => TbMergePieceConfig.DataMap[need.PieceId].Icon)), $"订单 {order.Id} 的需求");
             for (int i = 0; i < order.Requirements.Count; i++)
             {
@@ -2040,15 +2040,15 @@ public sealed partial class OfflineMergeBoardTests
             TbMergePieceConfig.DataMap[state.RewardDepot[^1]].Icon)
             return false;
 
-        string[] Icons(GameObject card, string slot) => OrderSlots(card, slot)
-            .Select(item => Find(item, "m_imgIcon").GetComponent<Image>().sprite.name).ToArray();
+        string[] Icons(GameObject card, string slot, string icon) => OrderSlots(card, slot)
+            .Select(item => Find(item, icon).GetComponent<Image>().sprite.name).ToArray();
         var orderIds = rules.Days[state.Day - 1].OrderIds;
         foreach (var card in OrderCards())
         {
             var order = rules.Orders[orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]];
-            if (!Icons(card.gameObject, "m_itemRequirement")
+            if (!Icons(card.gameObject, "m_itemRequirement", "m_btnIcon")
                     .SequenceEqual(order.Requirements.Select(need => TbMergePieceConfig.DataMap[need.PieceId].Icon)) ||
-                !Icons(card.gameObject, "m_itemReward").SequenceEqual(order.Rewards.Select(RewardIcon)))
+                !Icons(card.gameObject, "m_itemReward", "m_imgIcon").SequenceEqual(order.Rewards.Select(RewardIcon)))
                 return false;
         }
 

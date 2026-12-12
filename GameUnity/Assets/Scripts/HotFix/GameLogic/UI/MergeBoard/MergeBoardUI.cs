@@ -64,17 +64,19 @@ namespace GameLogic
             m_shopData = new MergeShopData
             {
                 Buy = BuyStaminaFrom, BuyShelf = BuyShelfPieceFrom,
-                RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown
+                RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown,
+                OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Shop)
             };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig());
             m_detailPage = new MergePieceDetailPage
             {
                 Icons = m_icons, ShowPiece = m_viewLogic.ShowDetailPiece, OpenSource = m_viewLogic.OpenDetailSource,
-                Close = m_viewLogic.CloseDetail, Hint = m_viewLogic.HintDetailPiece
+                Close = m_viewLogic.CloseDetail, Hint = m_viewLogic.HintDetailPiece, Buy = BuyDetailPieceFrom,
+                GoShop = m_viewLogic.GoShop
             };
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
-                m_viewLogic.ClaimDayReward);
+                m_viewLogic.ClaimDayReward, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectOrders,
                 m_rectOrderScroll, m_orderBar.Template.rectTransform, m_orderBar.Template.Card, m_rectScenery,
                 m_rectWindowFrame);
@@ -338,6 +340,15 @@ namespace GameLogic
         {
             var result = MergeRejection.None;
             bool accepted = m_presenter.BuyShelfPiece(icon, () => m_viewLogic.BuyShelfPiece(slot, out result));
+            rejection = result;
+            return accepted;
+        }
+
+        // 详情页链卡直购：同货架格购买，链卡图标随这次提交交给表现层，入仓时从它克隆起飞、飞向临时奖励仓入口。
+        private bool BuyDetailPieceFrom(int pieceId, RectTransform icon, out MergeRejection rejection)
+        {
+            var result = MergeRejection.None;
+            bool accepted = m_presenter.BuyDetailPiece(icon, () => m_viewLogic.BuyDetailPiece(pieceId, out result));
             rejection = result;
             return accepted;
         }

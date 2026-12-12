@@ -43,7 +43,7 @@ namespace GameLogic
             public RectTransform Body;
             /// <summary>卡片上次排到的位置，见 <see cref="Place"/>。</summary>
             public float X = float.NaN;
-            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度和可交付。</summary>
+            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度、可交付和「商城可购」角标。</summary>
             public MergeOrderViewData Shown;
         }
 
@@ -53,6 +53,7 @@ namespace GameLogic
         private readonly MergeOrderBarCell m_depot;
         private readonly CancellationToken m_destroyToken;
         private readonly Action<int> m_deliver;
+        private readonly Action<int> m_openRequirement;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
         private readonly MergeOrderBarCell m_claim;
@@ -75,14 +76,16 @@ namespace GameLogic
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
         /// <param name="deliver">点订单卡上的交付按钮，参数是订单在当天序列里的位置。</param>
         /// <param name="claim">点领取日奖励入口。</param>
+        /// <param name="openRequirement">点订单卡的需求图标，参数是需求棋子 ID（打开详情页）。</param>
         public MergeOrderBar(UIBase owner, GameObject template, RectTransform content, CancellationToken destroyToken,
-            Action claimReward, Action<int> deliver, Action claim)
+            Action claimReward, Action<int> deliver, Action claim, Action<int> openRequirement)
         {
             m_owner = owner;
             m_template = owner.CreateWidget<MergeOrderBarCell>(template);
             m_content = content;
             m_destroyToken = destroyToken;
             m_deliver = deliver;
+            m_openRequirement = openRequirement;
             // 来源运行态：列表内容贴视口左下角。
             m_content.anchorMin = m_content.anchorMax = m_content.pivot = Vector2.zero;
             m_content.anchoredPosition = Vector2.zero;
@@ -228,7 +231,7 @@ namespace GameLogic
                 bool became = fresh && order.BecameDeliverable;
                 scrollToFront |= became && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
-                    !card.Shown.Owned.SequenceEqual(order.Owned))
+                    !card.Shown.Owned.SequenceEqual(order.Owned) || !card.Shown.ShopBadges.SequenceEqual(order.ShopBadges))
                     Show(card, order);
                 Place(card.Cell, ref card.X, x, !created);
                 if (created && fresh && data.OrdersEntering)
@@ -309,7 +312,7 @@ namespace GameLogic
         {
             var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH);
             int index = order.Index;
-            cell.OpenCard(() => m_deliver(index));
+            cell.OpenCard(() => m_deliver(index), m_openRequirement);
             return new Card { Widget = cell, Cell = cell.rectTransform, Body = cell.Card };
         }
 
@@ -336,8 +339,9 @@ namespace GameLogic
                 // 来源 OrderRequirementBackground：整单凑齐是绿色，只有这一项够了是部分满足，否则是蓝色。
                 requirements[i].Set(order.Ready ? ORDER_READY
                     : order.Owned[i] >= need.Count ? ORDER_PARTIAL
-                    : ORDER_NEEDED, MergeIcons.Piece(need.PieceId),
-                    order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count), need.Count, m_destroyToken);
+                    : ORDER_NEEDED, need.PieceId,
+                    order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count), need.Count, order.ShopBadges[i],
+                    m_destroyToken);
             }
             var rewards = card.Widget.Rewards;
             for (int i = 0; i < rewards.Count; i++)

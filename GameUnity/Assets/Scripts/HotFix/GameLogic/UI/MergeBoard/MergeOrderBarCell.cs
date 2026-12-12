@@ -9,7 +9,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 订单栏单元：临时奖励仓入口、领取日奖励入口和订单卡共用一个模板，每个实例只打开其中一种子块（见 <see cref="MergeOrderBar"/>）。
-    /// 三种子块的按钮都转给同一个点击回调。
+    /// 三种子块的按钮都转给同一个点击回调；订单卡的需求图标另有回调（打开详情页）。
     /// </summary>
     public partial class MergeOrderBarCell
     {
@@ -128,10 +128,12 @@ namespace GameLogic
             m_goClaimGlow.SetActive(true);
         }
 
-        /// <summary>打开订单卡，点交付按钮时回调。</summary>
-        public void OpenCard(Action onDeliver)
+        /// <summary>打开订单卡，点交付按钮时回调 <paramref name="onDeliver"/>，点需求图标时用需求棋子 ID 回调 <paramref name="onRequirement"/>。</summary>
+        public void OpenCard(Action onDeliver, Action<int> onRequirement)
         {
             m_onClick = onDeliver;
+            foreach (var requirement in m_requirements)
+                requirement.Init(onRequirement);
             m_rectCard.gameObject.SetActive(true);
         }
 

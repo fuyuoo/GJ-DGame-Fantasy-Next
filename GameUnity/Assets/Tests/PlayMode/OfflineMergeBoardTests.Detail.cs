@@ -27,7 +27,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 来源 dump-detail-01（4 级冰淇淋）、03（9 级链 + 一行产物）、04（2 级钻石）里的屏幕矩形（左下原点），按本工程节点名列出。
-    /// 01 的来源页显示了“在商城中查看”，本票隐藏它，底部区与底板按来源算法上移按钮占位（170 × 1220/1080 像素）后再比。
+    /// 01 的来源页显示了“在商城中查看”，受控棋盘第 1 天货架未解锁、不显示它，底部区与底板按来源算法上移按钮占位（170 × 1220/1080 像素）后再比。
     /// </summary>
     private static readonly float s_goShopFootprint = 170f * 1220f / 1080f;
 
@@ -217,7 +217,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_imgDetailMax"), Is.EqualTo(rules.MergeResultId == 0), $"{state}：满级标");
         Assert.That(Exists("m_rectDetailProducts"), Is.EqualTo(products), $"{state}：产物块");
         Assert.That(Exists("m_btnDetailSource") && Exists("m_imgDetailFrom"), Is.EqualTo(source), $"{state}：生产自");
-        Assert.That(Exists("m_btnDetailGoShop"), Is.False, $"{state}：“在商城中查看”隐藏（#214 接入）");
+        Assert.That(Exists("m_btnDetailGoShop"), Is.False, $"{state}：货架未解锁，不显示“在商城中查看”");
         var chain = DetailCards("m_gridDetailChain");
         Assert.That(chain.Length, Is.EqualTo(TbMergePieceConfig.DataList.Count(row => row.ChainId == rules.ChainId)),
             $"{state}：链上全部等级");
@@ -225,7 +225,7 @@ public sealed partial class OfflineMergeBoardTests
             Is.EqualTo(chain.Select((_, i) => i == rules.Level - 1).ToArray()), $"{state}：只有当前棋子有选中框");
         Assert.That(chain.Select(card => Find(card, "m_imgDetailCardArrow").activeSelf).ToArray(),
             Is.EqualTo(chain.Select((_, i) => i < chain.Length - 1).ToArray()), $"{state}：除链顶外都有箭头");
-        Assert.That(chain.All(card => !Find(card, "m_btnDetailCardBuy").activeSelf), Is.True, $"{state}：购买按钮隐藏（#214 接入）");
+        Assert.That(chain.All(card => !Find(card, "m_btnDetailCardBuy").activeSelf), Is.True, $"{state}：货架未解锁，没有购买按钮");
 
         var items = rects.Select(item => (Find(page, item.Node), item.Source)).ToList();
         items.AddRange(chain.Select((card, i) => (card, CardRect(i))));
