@@ -129,7 +129,7 @@ namespace GameLogic
         private readonly List<int> m_hints = new();
         // 正在从详情页直购（提交到收到提交回调之间）。
         private bool m_buyingFromDetail;
-        // 详情页直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时链卡的在售与价格不重算。
+        // 详情页直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时保留售罄按钮。
         private readonly HashSet<IMergeQuery> m_detailPurchases = new();
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
@@ -694,7 +694,7 @@ namespace GameLogic
         /// <summary>
         /// 链卡的购买按钮：按这张卡显示的在售格提交买货架棋子（货架版本、格下标）；飞行起点由调用方随这次提交交给表现层。
         /// 被拒时按原因提示并整体重算，<paramref name="rejection"/> 给出原因（界面据此播不可购买音效）；
-        /// 被接受时扣钻立即显示，链卡的在售与价格等入仓落地后才重算。卡不在售时不提交。返回是否被接受。
+        /// 被接受时立即显示扣钻与下一件价格，卖完后等入仓落地才移除按钮。卡不在售时不提交。返回是否被接受。
         /// </summary>
         public bool BuyDetailPiece(int pieceId, out MergeRejection rejection)
         {
@@ -845,7 +845,7 @@ namespace GameLogic
 
             // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
             m_shown.Modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
-            // 详情页直购：入队时的那次重算起，链卡的在售与价格保持到入仓落地。
+            // 详情页直购：入队时的那次重算起，售罄按钮保持到入仓落地。
             if (m_buyingFromDetail && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
                 m_detailPurchases.Add(commit.After);
             m_queue.Enqueue(commit);

@@ -56,18 +56,18 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 受控的货架：解锁经营日 <paramref name="unlockDay"/>，刷新间隔 <paramref name="refreshSeconds"/> 秒（不传照正式表），
-    /// 限购固定为 <see cref="s_shelfLimits"/>，<paramref name="twoDiscounts"/> 为真时打折格数固定为 2。
+    /// 限购固定为 <see cref="s_shelfLimits"/>，<paramref name="discountSlotWeights"/> 可指定打折 0、1、2 格的权重。
     /// 其余字段（体力商品、兜底池、折扣档）照正式表；<paramref name="fallbackPool"/> 不为空时换掉兜底池。
     /// </summary>
     private static MergeShopSettings ShelfShop(MergeShopSettings production, int unlockDay, int? refreshSeconds = null,
-        bool twoDiscounts = false, IReadOnlyList<int> fallbackPool = null)
+        IReadOnlyList<int> discountSlotWeights = null, IReadOnlyList<int> fallbackPool = null)
     {
         var shelf = production.Shelf;
         return new MergeShopSettings(production.StaminaProductId, production.StaminaPerPurchase, production.StaminaFreePurchases,
             production.StaminaPrices, production.StaminaCapAfterPurchase, production.DayResetOffsetSeconds,
             new MergeShelfSettings(unlockDay, refreshSeconds ?? shelf.RefreshSeconds, shelf.RefreshPrices, s_shelfLimits,
                 fallbackPool ?? shelf.FallbackPool, shelf.LastOneWeight, shelf.LowerLevelChance,
-                twoDiscounts ? new[] { 0, 0, 1 } : shelf.DiscountSlotWeights, shelf.Discounts));
+                discountSlotWeights ?? shelf.DiscountSlotWeights, shelf.Discounts));
     }
 
     // 受控限购：第 1 格限购 1（买一次即售罄），其余格大于 1（打折格买一次后仍可买、显示原价）。
@@ -175,7 +175,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     [UnityTest]
     public IEnumerator ShelfMatchesTheSourceLayout() =>
-        Run(OnShelfBoard(shop => ShelfShop(shop, 1, twoDiscounts: true), ShelfMatchesTheSourceLayoutSteps));
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1, discountSlotWeights: new[] { 0, 0, 1 }), ShelfMatchesTheSourceLayoutSteps));
 
     private static IEnumerator ShelfMatchesTheSourceLayoutSteps(IMergeBoardSession session, int emitter)
     {
@@ -301,7 +301,8 @@ public sealed partial class OfflineMergeBoardTests
     /// 打折格（限购大于 1）买一次后角标消失、显示原价。到账音效 1100039 经 SoundConfigMgr 取到并能加载。截图：折扣格与售罄格。
     /// </summary>
     [UnityTest]
-    public IEnumerator ShelfSlotSellsOut() => Run(OnShelfBoard(shop => ShelfShop(shop, 1, twoDiscounts: true), ShelfSlotSellsOutSteps));
+    public IEnumerator ShelfSlotSellsOut() =>
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1, discountSlotWeights: new[] { 0, 0, 1 }), ShelfSlotSellsOutSteps));
 
     private static IEnumerator ShelfSlotSellsOutSteps(IMergeBoardSession session, int emitter)
     {

@@ -1763,12 +1763,13 @@ public sealed partial class OfflineMergeBoardTests
         return (MergeRules.FromTables(tables), first + 1, produced.Id, merged.Id, resource.Id);
     }
 
-    /// <summary>复制一个棋子，只换合成掉落和发射器规则；受控规则改棋子都用它。</summary>
-    private static MergePiece WithRules(MergePiece piece, IReadOnlyList<PieceDrop> drops, MergeEmitterRule emitter) => new(
+    /// <summary>复制一个棋子，可换合成掉落、发射器规则与货架原价；受控规则改棋子都用它。</summary>
+    private static MergePiece WithRules(MergePiece piece, IReadOnlyList<PieceDrop> drops, MergeEmitterRule emitter,
+        int? shopDiamondPrice = null) => new(
         id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
         mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
         bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
-        shopDiamondPrice: piece.ShopDiamondPrice, afterMergeDrops: drops, emitter: emitter);
+        shopDiamondPrice: shopDiamondPrice ?? piece.ShopDiamondPrice, afterMergeDrops: drops, emitter: emitter);
 
     /// <summary>正式规则还原成的一组表，棋盘行换成受控规则自己的初始状态 ID；调用方再替换要改的表。</summary>
     private static MergeRuleSources ControlledTables(MergeRules production, string stateId) => new MergeRuleSources

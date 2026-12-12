@@ -182,8 +182,10 @@ internal static class DetailShopCases
         Open(board, piece, MergeDetailContext.Shop);
         for (int i = 0; i < count; i++)
         {
+            int expectedPrice = i == 0 ? Math.Max(1, original * ShelfDiscountRate / 10000) : original;
+            Check.Equal(expectedPrice, Card(board, piece, "连购").Sale.Price, $"第 {i + 1} 次点击前显示当前价");
             Check.True(board.Logic.BuyDetailPiece(piece, out _), $"库存内第 {i + 1} 次购买被接受");
-            diamond -= i == 0 ? slot.Price : original;
+            diamond -= expectedPrice;
             Check.Equal(diamond, data.Diamond, "每件按当前价格立即扣钻");
             Check.Equal(count - i - 1, data.ShelfSlots[index].Remaining, "每次扣一件库存");
         }

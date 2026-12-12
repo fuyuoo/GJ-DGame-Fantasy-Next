@@ -75,7 +75,7 @@ namespace GameLogic
         public readonly bool Unlocked;
         /// <summary>商城显示货架区（<see cref="MergeBoardViewData.ShelfShown"/>）：此时才查在售。</summary>
         public readonly bool Shown;
-        /// <summary>从详情页直购的入仓还没落地：链卡的在售与价格保持上一次的值，落地后才重算（按钮在落地后消失）。</summary>
+        /// <summary>从详情页直购的入仓还没落地：售罄按钮保留到落地，有余货时显示下一件的价格。</summary>
         public readonly bool Held;
 
         public MergeDetailShelf(bool unlocked, bool shown, bool held)
@@ -130,8 +130,8 @@ namespace GameLogic
         private readonly IMergeBoardTexts m_texts;
         private readonly List<int> m_stack = new();
         private readonly MergePieceDetailData m_data = new();
-        // 上一次给出的链卡在售情况，按棋子 ID；直购入仓落地前沿用。
-        private readonly Dictionary<int, (bool OnSale, MergeShelfSale Sale)> m_sales = new();
+        // 链卡最后一次在售的格子与标价，供售罄后到落地前的连点使用。
+        private readonly Dictionary<int, MergeShelfSale> m_sales = new();
 
         public MergePieceDetail(IMergePieceDetailConfig config, IMergeBoardTexts texts)
         {
@@ -207,8 +207,7 @@ namespace GameLogic
 
         /// <summary>
         /// 按最新逻辑状态填写栈顶这一层；<paramref name="orders"/> 是订单栏这次重算的订单卡。
-        /// 链卡的在售用 <see cref="MergeGame.TryFindShelfSale"/>，只在显示货架区时查；<see cref="MergeDetailShelf.Held"/> 时
-        /// 上一次给出过的链卡沿用上一次的在售与价格。
+        /// 链卡有余货时用 <see cref="MergeGame.TryFindShelfSale"/> 的当前价，售罄后保留原按钮到入仓落地。
         /// </summary>
         public MergePieceDetailData Build(MergeRules rules, IMergeQuery state, IReadOnlyList<MergeOrderViewData> orders,
             MergeDetailShelf shelf)
@@ -236,16 +235,12 @@ namespace GameLogic
             bool chainOnSale = false;
             foreach (var other in chain)
             {
-                if (!m_sales.TryGetValue(other.Id, out var sale))
-                {
-                    MergeShelfSale found = default;
-                    bool onSale = shelf.Shown && MergeGame.TryFindShelfSale(rules, state, other.Id, out found);
-                    sale = (onSale, found);
-                    m_sales[other.Id] = sale;
-                }
-                chainOnSale |= sale.OnSale;
+                if (shelf.Shown && MergeGame.TryFindShelfSale(rules, state, other.Id, out var current))
+                    m_sales[other.Id] = current;
+                bool onSale = m_sales.TryGetValue(other.Id, out var sale);
+                chainOnSale |= onSale;
                 data.Chain.Add(new MergeDetailCard(other.Id, UsableCount(rules, state, other.Id), OrderStatus(other.Id, orders),
-                    sale.OnSale, sale.Sale));
+                    onSale, sale));
             }
             data.GoShop = shelf.Unlocked && piece.Kind == PieceKind.Product && Context != MergeDetailContext.Shop &&
                           (Context == MergeDetailContext.InfoBar || chainOnSale);

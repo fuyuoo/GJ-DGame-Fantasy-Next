@@ -8,6 +8,7 @@ using GameLogic;
 using GameProto;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -26,7 +27,8 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>在正式规则上摆出 <see cref="DetailCells"/> 的受控棋盘，打开棋盘页后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
-    private static IEnumerator OnDetailBoard(Func<IMergeBoardSession, DetailCells, IEnumerator> steps, bool juiceOrder = false)
+    private static IEnumerator OnDetailBoard(Func<IMergeBoardSession, DetailCells, IEnumerator> steps, bool juiceOrder = false,
+        int? juicePrice = null)
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -35,6 +37,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
             var initial = production.InitialBoard;
+            juiceOrder |= juicePrice.HasValue;
             // 正式开局只有 3 个普通格：再借几个普通遮罩格揭开，看得见的格子全部清空后只摆这几颗，数量角标与提示只看它们。
             var free = Enumerable.Range(0, initial.Count)
                 .Where(index => initial[index].State is CellState.Empty or CellState.Normal)
@@ -59,6 +62,14 @@ public sealed partial class OfflineMergeBoardTests
                     new[] { new RewardEntry(RewardType.Gold, 0, 1) });
                 tables.Orders = new[] { order };
                 tables.Days = new[] { new MergeDay(1, Array.Empty<RewardEntry>(), new[] { order.Id }) };
+            }
+            if (juicePrice.HasValue)
+            {
+                // 唯一缺口 302 必定上架，关闭首购折扣。下一行同列的 306 有可点的数量角标。
+                tables.Shop = ShelfShop(production.Shop, 1, discountSlotWeights: new[] { 1, 0, 0 });
+                tables.Pieces = tables.Pieces.Select(piece => piece.Id == 302
+                    ? WithRules(piece, piece.AfterMergeDrops, piece.Emitter, juicePrice) : piece).ToArray();
+                pieces[free[8]] = 306;
             }
             tables.InitialCells = initial.Select((cell, index) => pieces.TryGetValue(index, out int piece)
                 ? new MergeInitialCell(cell.Id, cell.X, cell.Y, piece, CellState.Normal, 0, cell.Rewards)
@@ -207,8 +218,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Find(chain.Last(), "m_btnDetailCardCount").activeSelf, Is.False, "零库存没有角标");
         yield return CaptureSettled("detail-301");
         var scroll = Find("m_scrollDetail").GetComponent<ScrollRect>();
-        scroll.verticalNormalizedPosition = 0;
-        yield return null;
+        if (scroll.content.rect.height > scroll.viewport.rect.height)
+            yield return DragDetailToBottom(scroll);
         var last = Find(chain.Last(), "m_btnDetailCard");
         AssertDetailCardVisible(scroll, last, 315);
         yield return Click(last);
@@ -231,8 +242,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(scroll.content.rect.height, Is.GreaterThan(scroll.viewport.rect.height), "长内容开启滚动");
             AssertDetailCardVisible(scroll, Find(DetailCards("m_gridDetailChain").First(), "m_btnDetailCard"), 601);
             yield return CaptureSettled("detail-609-top-en");
-            scroll.verticalNormalizedPosition = 0;
-            yield return null;
+            yield return DragDetailToBottom(scroll);
             AssertDetailCardVisible(scroll, Find(products.Last(), "m_btnDetailCard"), 1003);
             yield return CaptureSettled("detail-609-bottom-en");
             yield return CloseDetailOnce();
@@ -241,6 +251,36 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    private static IEnumerator DragDetailToBottom(ScrollRect scroll)
+    {
+        Assert.That(scroll.isActiveAndEnabled && scroll.vertical, Is.True, "开场结束后允许纵向拖动");
+        var viewport = scroll.viewport;
+        var raycaster = scroll.GetComponentInParent<GraphicRaycaster>();
+        Vector2 ScreenPoint(float y) => RectTransformUtility.WorldToScreenPoint(raycaster.eventCamera,
+            viewport.TransformPoint(viewport.rect.center + Vector2.up * (viewport.rect.height * y)));
+        // 每次从视口下方向上拖动八成高度，短屏可能需要多次。
+        float overflow = scroll.content.rect.height - viewport.rect.height;
+        int swipes = Mathf.CeilToInt(overflow / (viewport.rect.height * 0.8f));
+        for (int i = 0; i < swipes; i++)
+        {
+            float before = scroll.verticalNormalizedPosition;
+            var pointer = new PointerEventData(EventSystem.current)
+            {
+                position = ScreenPoint(-0.4f), button = PointerEventData.InputButton.Left,
+                pointerPressRaycast = new RaycastResult { module = raycaster }
+            };
+            var handler = ExecuteEvents.GetEventHandler<IDragHandler>(RaycastTop(pointer.position));
+            Assert.That(handler, Is.EqualTo(scroll.gameObject), "视口命中的拖动事件交给详情滚动区");
+            ExecuteEvents.Execute(handler, pointer, ExecuteEvents.initializePotentialDrag);
+            ExecuteEvents.Execute(handler, pointer, ExecuteEvents.beginDragHandler);
+            pointer.position = ScreenPoint(0.4f);
+            ExecuteEvents.Execute(handler, pointer, ExecuteEvents.dragHandler);
+            ExecuteEvents.Execute(handler, pointer, ExecuteEvents.endDragHandler);
+            yield return null;
+            Assert.That(scroll.verticalNormalizedPosition, Is.LessThan(before), "上拖后内容确实移动");
         }
     }
 
