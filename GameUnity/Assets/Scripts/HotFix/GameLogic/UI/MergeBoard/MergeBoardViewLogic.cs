@@ -185,6 +185,8 @@ namespace GameLogic
             data.Stamina = now.Stamina - m_queue.PendingGain(RewardType.Stamina);
             data.Gold = now.Gold - m_queue.PendingGain(RewardType.Gold);
             data.Diamond = now.Diamond - m_queue.PendingGain(RewardType.Diamond);
+            data.BagCount = now.Backpack.Count;
+            data.BagCapacity = now.BackpackCapacity;
             data.DepotCount = depot;
             data.DepotTopPiece = depot > 0 ? now.RewardDepot[depot - 1] : 0;
             data.Selected = m_shown.Selected;

@@ -107,7 +107,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>从屏幕命中对象派发点击，避免直接调用按钮绕过遮挡、滚动裁切或安全区。</summary>
-    private static IEnumerator ClickDetailButton(GameObject target)
+    internal static IEnumerator ClickDetailButton(GameObject target)
     {
         var rect = (RectTransform)target.transform;
         var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;

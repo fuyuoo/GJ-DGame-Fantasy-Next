@@ -68,7 +68,7 @@ public sealed partial class OfflineMergeBoardTests
                 }
             }
             var viewport = (RectTransform)Find("m_rectOrderScroll").transform;
-            var bottom = (RectTransform)Find("BottomPart").transform;
+            var bottom = (RectTransform)Find("m_rectBottomPart").transform;
             Assert.That(centers[0].y + side / 2, Is.LessThan(ScreenPoint(viewport.TransformPoint(viewport.rect.min)).y));
             Assert.That(centers[62].y - side / 2, Is.GreaterThan(ScreenPoint(bottom.TransformPoint(bottom.rect.max)).y));
             yield return Tap(0);

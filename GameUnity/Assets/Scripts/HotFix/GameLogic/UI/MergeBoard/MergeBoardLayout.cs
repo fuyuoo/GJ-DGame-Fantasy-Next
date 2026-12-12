@@ -17,6 +17,7 @@ namespace GameLogic
         /// <param name="board">棋盘。</param>
         /// <param name="topMark">短屏时棋盘顶部的标记。</param>
         /// <param name="bottomMark">棋盘底边不低于的标记。</param>
+        /// <param name="bottomPart">背包、说明和操作栏，与棋盘一起避开底部安全区。</param>
         /// <param name="orders">订单栏。</param>
         /// <param name="scroll">订单栏的滚动视口。</param>
         /// <param name="scenery">夜景。</param>
@@ -24,7 +25,7 @@ namespace GameLogic
         /// <param name="topBar">顶栏。</param>
         /// <param name="avatar">经营日头像。</param>
         public static void Fit(RectTransform frame, RectTransform board, RectTransform topMark, RectTransform bottomMark,
-            RectTransform orders, RectTransform scroll, RectTransform scenery,
+            RectTransform bottomPart, RectTransform orders, RectTransform scroll, RectTransform scenery,
             RectTransform floor, RectTransform topBar, RectTransform avatar)
         {
             Rect rect = frame.rect;
@@ -40,7 +41,9 @@ namespace GameLogic
             }
             topBar.offsetMax = Vector2.down * top;
 
-            float bottom = bottomMark.anchoredPosition.y + Screen.safeArea.yMin * rect.height / Screen.height;
+            float inset = Screen.safeArea.yMin * rect.height / Screen.height;
+            bottomPart.anchoredPosition += Vector2.up * inset;
+            float bottom = bottomMark.anchoredPosition.y + inset;
             float available = rect.height - bottom;
             float preferredTop = -board.anchoredPosition.y - board.rect.yMax;
             float boardTop = Mathf.Clamp(available - board.rect.height, -topMark.anchoredPosition.y, preferredTop);

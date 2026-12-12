@@ -20,9 +20,12 @@ namespace GameLogic
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
+        private const int TEXT_SKIP = 51000006;
+        private const int TEXT_POP = 51000007;
+        private const int TEXT_SAVE = 51000008;
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
-        private const int TEXT_SKIP = 51000006;
+        private const int TEXT_RETRY = 51000011;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
         // 来源 TopBarViewAdapter：顶栏打开商城时播。
@@ -36,7 +39,6 @@ namespace GameLogic
         private readonly MergeIconCache m_icons = new();
         // 离线棋盘才有，保存、清空按钮只在离线时显示。
         private OfflineMergeBoardSession m_offline;
-        private UITextIDBinder m_clearLabel;
         private bool m_confirmClear;
         // 最近一次显示参数；体力不足弹窗、商城和进度弹窗打开时取它。
         private MergeBoardViewData m_viewData;
@@ -60,7 +62,6 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform, m_rectDesign);
             var session = (IMergeBoardSession)UserData;
             m_offline = session as OfflineMergeBoardSession;
-            m_clearLabel = m_btnClear.GetComponentInChildren<UITextIDBinder>(true);
             m_btnSave.gameObject.SetActive(m_offline != null);
             m_btnClear.gameObject.SetActive(m_offline != null);
             m_btnCloseBoard.gameObject.SetActive(CanEscClose);
@@ -88,7 +89,7 @@ namespace GameLogic
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
-            MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectOrders,
+            MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,
                 m_rectOrderScroll, m_rectScenery,
                 m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
             m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, m_btnBag.transform,
@@ -181,7 +182,7 @@ namespace GameLogic
             if (m_confirmClear)
                 m_offline.Clear();
             m_confirmClear = !m_confirmClear;
-            m_clearLabel.TextID = m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR;
+            m_textBoardClear.text = G.R(m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
@@ -195,6 +196,7 @@ namespace GameLogic
 
         protected override void RegisterEvent()
         {
+            AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => m_viewLogic.Refresh());
             AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
                 (session, commit) => m_viewLogic.OnCommitted(session, commit));
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged,
@@ -261,6 +263,8 @@ namespace GameLogic
             m_btnPopBubble.gameObject.SetActive(data.CanPopBubble);
             m_btnReleaseBubble.gameObject.SetActive(data.ReleasePrice >= 0);
             m_btnSkipCharge.gameObject.SetActive(data.SkipPrice >= 0);
+            if (data.CanPopBubble)
+                m_textPopBubble.text = G.R(TEXT_POP);
             m_tmpReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_GET);
             m_tmpSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
 
@@ -275,7 +279,15 @@ namespace GameLogic
             m_btnPieceDetail.gameObject.SetActive(data.DetailPiece != 0);
             m_textInfoTitle.text = data.Title;
             m_textFeedback.text = data.Description;
+            m_textBagCount.text = data.BagCapacity > 0 ? $"{data.BagCount}/{data.BagCapacity}" : string.Empty;
+            if (m_offline != null)
+            {
+                m_textBoardSave.text = G.R(TEXT_SAVE);
+                m_textBoardClear.text = G.R(m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
+            }
             m_btnRetry.gameObject.SetActive(data.CanRetry);
+            if (data.CanRetry)
+                m_textBoardRetry.text = G.R(TEXT_RETRY);
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。

@@ -28,6 +28,7 @@ public sealed partial class OfflineMergeBoardTests
     internal static class Texts
     {
         public const int Skip = 51000006;
+        public const int Pop = 51000007;
         public const int Bubble = 51000015;
         public const int Free = 51000016;
         public const int Get = 51000017;
@@ -158,7 +159,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.State, Is.SameAs(merged));
             Assert.That(commits, Has.Count.EqualTo(1));
 
-            yield return Click(Find("m_btnSave"));
+            yield return ClickDetailButton(Find("m_btnSave"));
             Assert.That(File.Exists(slot), Is.True);
             var page = Find("GmMergeBoardUI");
             yield return Click(Find("m_btnCloseBoard"));
@@ -173,9 +174,9 @@ public sealed partial class OfflineMergeBoardTests
             AssertBoard(session.State);
             Assert.That(commits, Has.Count.EqualTo(1));
             Debug.Log($"[OfflineMergeReplay] Board={string.Join(",", session.State.Cells)}");
-            yield return Click(Find("m_btnClear"));
+            yield return ClickDetailButton(Find("m_btnClear"));
             Assert.That(File.Exists(slot), Is.True);
-            yield return Click(Find("m_btnClear"));
+            yield return ClickDetailButton(Find("m_btnClear"));
             Assert.That(File.Exists(slot), Is.False);
             Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()));
             yield return WaitForIcons(session);
@@ -500,7 +501,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(skipPrice, Is.Zero, "受控价格序列第一次跳过免费");
             AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
             yield return CaptureSettled("gm-offline-skip-free");
-            yield return Click(Find("m_btnSkipCharge"));
+            yield return ClickDetailButton(Find("m_btnSkipCharge"));
             Assert.That(session.State.ChargeEndTime(emitter), Is.Zero, "点跳过按钮提交了跳过充能");
             yield return WaitFor(() => !ChargeActive(emitter) && EmitterStamina(emitter) && !Exists("m_btnSkipCharge"),
                 "时钟遮罩和跳过按钮消失，体力角标回来");
@@ -517,6 +518,30 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(bubble.activeInHierarchy, Is.True);
             Assert.That(bubble.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyBoardBubble"));
             yield return CaptureSettled("gm-offline-bubble-selected");
+            var language = GameModule.LocalizationModule.CurrentLanguage;
+            try
+            {
+                foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+                {
+                    GameModule.LocalizationModule.SetLanguage(locale);
+                    yield return null;
+                    Assert.That(Shown("m_textPopBubble"), Is.EqualTo(G.R(Texts.Pop)));
+                    AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
+                    Assert.That(OrderBounds(Find("m_textPopBubble")).xMax,
+                        Is.LessThan(OrderBounds(Find("m_tmpReleasePrice")).xMin), "戳破文字与释放价格分开");
+                    if (locale == LocalAreaType.EN)
+                        yield return CaptureSettled("gm-offline-bubble-en");
+                }
+            }
+            finally
+            {
+                GameModule.LocalizationModule.SetLanguage(language);
+            }
+            int diamonds = session.State.Diamond;
+            yield return ClickDetailButton(Find("m_btnPopBubble"));
+            Assert.That(session.State.States[second], Is.EqualTo(CellState.Normal));
+            Assert.That(session.State.Diamond, Is.EqualTo(diamonds), "戳破不走付费释放");
+            yield return WaitForPresentation(session);
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
 
@@ -912,13 +937,14 @@ public sealed partial class OfflineMergeBoardTests
             int sold = session.State.Cells[sellCell];
             Assert.That(Exists("m_btnSell"), Is.False, "没有选中时不显示出售按钮");
             Assert.That(Exists("m_btnUndo"), Is.False, "没有处置过时不显示撤销按钮");
+            Assert.That(Shown("m_textBagCount"), Is.EqualTo("0/1"), "受控背包只解锁一格");
 
             // 出售：选中可出售的棋子出现出售按钮，点一次；表现落地后出售按钮换成撤销按钮。
             yield return Tap(sellCell);
             Assert.That(Find("m_btnSell").GetComponent<Button>().IsInteractable(), Is.True, "出售棋子显示出售按钮");
             Assert.That(Exists("m_btnDelete"), Is.False, "出售棋子不显示删除按钮");
             yield return Capture("gm-offline-sell-selected");
-            yield return Click(Find("m_btnSell"));
+            yield return ClickDetailButton(Find("m_btnSell"));
             Assert.That(session.State.Cells[sellCell], Is.Zero, "点一次出售就生效");
             yield return WaitForPresentation(session);
             Assert.That(Find("m_tfChoose", active: false).activeSelf, Is.False, "出售后选中框隐藏");
@@ -927,7 +953,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Capture("gm-offline-sold-undo-button");
 
             // 撤销：点一次棋子回到原格，撤销按钮隐藏。
-            yield return Click(Find("m_btnUndo"));
+            yield return ClickDetailButton(Find("m_btnUndo"));
             Assert.That(session.State.Cells[sellCell], Is.EqualTo(sold), "点一次撤销就生效");
             AssertBoard(session.State);
             Assert.That(Exists("m_btnUndo"), Is.False, "撤销后记录用掉");
@@ -937,13 +963,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return Tap(deleteCell);
             Assert.That(Find("m_btnDelete").GetComponent<Button>().IsInteractable(), Is.True, "删除棋子显示删除按钮");
             Assert.That(Exists("m_btnSell"), Is.False, "删除棋子不显示出售按钮");
-            yield return Click(Find("m_btnDelete"));
+            yield return ClickDetailButton(Find("m_btnDelete"));
             Assert.That(session.State.Cells[deleteCell], Is.Zero, "点一次删除就生效");
 
             // 背包面板：列出到上限为止的 3 格，第 1 格有棋子，只有下一格显示扩容价；扩容后下一格换成下一档价格。
             yield return DragToBag(sellCell);
             Assert.That(session.State.Backpack, Is.EqualTo(new[] { sold }));
-            yield return Click(Find("m_btnBag"));
+            Assert.That(Shown("m_textBagCount"), Is.EqualTo("1/1"));
+            yield return ClickDetailButton(Find("m_btnBag"));
             yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
             yield return WaitForIcons(session);
             Assert.That(Exists($"MergeBagSlot{rules.Settings.BackpackMaxSlots}"), Is.False, "格数取规则配置的上限");
@@ -958,6 +985,7 @@ public sealed partial class OfflineMergeBoardTests
                 Is.EqualTo(rules.BackpackExpandPrices[3].ToString()));
             yield return Capture("gm-offline-bag-expanded");
             yield return Click(Find("m_btnCloseBag"));
+            Assert.That(Shown("m_textBagCount"), Is.EqualTo("1/2"));
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1002,7 +1030,9 @@ public sealed partial class OfflineMergeBoardTests
             // 扩容和再入包都刷新背包面板，第 1 格的棋子没变。
             yield return Click(BagSlot(1, "m_btnExpand").gameObject);
             Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
-            yield return DragToBag(config.DeleteCell);
+            // 面板遮住棋盘，直接提交入包指令，观察已打开面板的局部刷新。
+            Assert.That(session.TrySubmit(MergeCommand.StoreToBag(config.DeleteCell), out var rejection) &&
+                rejection == MergeRejection.None, Is.True, "再放一件进背包");
             Assert.That(session.State.Backpack, Is.EqualTo(new[] { sold, deleted }));
             string deletedIcon = TbMergePieceConfig.DataMap[deleted].Icon;
             var second = BagSlot(1, "m_btnPiece").GetComponent<Image>();
@@ -1750,7 +1780,12 @@ public sealed partial class OfflineMergeBoardTests
         var source = Find($"MergeCell{cell}");
         var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
         ExecuteEvents.Execute(source, pointer, ExecuteEvents.beginDragHandler);
-        pointer.pointerCurrentRaycast = new RaycastResult { gameObject = Find("m_btnBag") };
+        var bag = Find("m_btnBag");
+        pointer.position = OrderBounds(bag).center;
+        ExecuteEvents.Execute(source, pointer, ExecuteEvents.dragHandler);
+        var hit = RaycastTop(pointer.position);
+        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(bag), "拖至背包中心可命中");
+        pointer.pointerCurrentRaycast = new RaycastResult { gameObject = hit };
         ExecuteEvents.Execute(source, pointer, ExecuteEvents.endDragHandler);
         yield return null;
     }
@@ -2038,6 +2073,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(text.text, Is.EqualTo(PriceLabel(price, textId)), $"{label} 价格文字");
         text.ForceMeshUpdate();
         var info = text.textInfo;
+        Assert.That(text.isTextOverflowing || text.isTextTruncated, Is.False, $"{label} 按钮文字完整");
+        Assert.That(info.lineCount, Is.EqualTo(price == 0 ? 1 : 2), $"{label} 价格和内嵌钻石不换行");
         var sprites = Enumerable.Range(0, info.characterCount)
             .Where(i => info.characterInfo[i].elementType == TMP_TextElementType.Sprite).ToArray();
         if (price == 0)
