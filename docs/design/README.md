@@ -27,5 +27,5 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 合成链详情 | [设计](系统/合成链详情/设计.md) | [#208](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/208) | 已验收 |
 | Melody Merge · 棋子详情与公共弹窗素材 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#棋子详情与公共弹窗素材) | [#234](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/234) | 已验收 |
 | Melody Merge · 登录与进入棋盘 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#登录与进入棋盘) | [#240](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/240) | 已验收 |
-| Melody Merge · 棋盘主界面 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#棋盘主界面) | [#247](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/247) | 规划 |
+| Melody Merge · 棋盘主界面 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#棋盘主界面) | [#247](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/247) | 已验收 |
 | Melody Merge · 戳破气泡确认 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#戳破气泡确认) | [#254](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/254) | 规划 |
