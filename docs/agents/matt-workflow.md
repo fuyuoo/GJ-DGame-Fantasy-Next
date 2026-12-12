@@ -30,7 +30,7 @@
 用户确认把几个 spec 按线并行后才建 worktree 线；每条线在对应 spec 正文的「开发线」一节写明：所在 checkout、集成分支起点、延后的票或入口、合入顺序、Luban ID 区段。
 
 - **起点**：worktree 线的集成分支从 spec 写明的提交切出（可以是另一条线的集成分支），首次打开本线 Editor 完成导入和编译后再派第一张票。基线门槛照常跑。
-- **新 worktree 的环境**：以下文件被 gitignore，新 worktree 里没有，打开本线 Editor 前从主 checkout 复制过来：`GameUnity/Tools/unity.exe`、`GameConfig/Tools/LubanTools/`（导表与 `workflow-unit-tests`）、`GameUnity/UserSettings/Layouts/`（Game 视图 1220×2656），layout 要在本线 Editor 关闭时复制。另建空目录 `GameUnity/Library/DGame.MergeBoard.Screenshots`：PlayMode 截图在目录不存在时直接返回、少等一帧，联机用例的第二次拖拽会撞上表现锁格（#208 基线 402/403）。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
+- **新 worktree 的环境**：以下文件被 gitignore，新 worktree 里没有，打开本线 Editor 前从主 checkout 复制过来：`GameUnity/Tools/unity.exe`、`GameConfig/Tools/LubanTools/`（导表与 `workflow-unit-tests`）、`GameConfig/GenerateTool_Binary/path_define.bat` 与 `.sh`（缺了它 `luban apply` 失败，`validate` 和 `preview` 查不出）、`GameUnity/UserSettings/Layouts/`（Game 视图 1220×2656），layout 要在本线 Editor 关闭时复制。另建空目录 `GameUnity/Library/DGame.MergeBoard.Screenshots`：PlayMode 截图在目录不存在时直接返回、少等一帧，联机用例的第二次拖拽会撞上表现锁格（#208 基线 402/403）。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
 - **延后**：依赖另一条线产出的票或入口，在 spec 里标为延后，等那条线合入 `main` 并把本线变基上去后再做。
 - **共用写入点**：
   - Luban 界面文本、音效等多线都加行的表，各线只用 spec 分到的 ID 区段。源表是 xlsx，合不了：后合入的线以 `main` 的表为准，重加本线的行（各票证据评论列出本票加的全部行，供重加）；生成产物也不手工合并，重加后重新走 preview → approve → apply。
