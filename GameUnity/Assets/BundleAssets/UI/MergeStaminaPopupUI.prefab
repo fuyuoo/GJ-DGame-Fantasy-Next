@@ -93,8 +93,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_components:
   - {fileID: 1297640533563902692}
-  - {fileID: 1757085305169182463}
-  - {fileID: 5318798074218201989}
+  - {fileID: 8041839997949934858}
+  - {fileID: 6087652537951046379}
   - {fileID: 6489046395809054362}
   - {fileID: 3540082540350127131}
   - {fileID: 1235974332984617339}
@@ -1739,8 +1739,9 @@ GameObject:
   - component: {fileID: 8296650043895911487}
   - component: {fileID: 3200088332958286721}
   - component: {fileID: 2373261404739729506}
+  - component: {fileID: 6087652537951046379}
   m_Layer: 5
-  m_Name: m_goStaminaMascotBody
+  m_Name: m_canvasGroupStaminaMascotBody
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1897,6 +1898,18 @@ MonoBehaviour:
   physicsRotationInheritanceFactorDeprecated: 1
   physicsMovementRelativeToDeprecated: {fileID: 0}
   maskInteractionDeprecated: 0
+--- !u!225 &6087652537951046379
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8548418307411506334}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &8797308796147101056
 GameObject:
   m_ObjectHideFlags: 0
@@ -2182,13 +2195,33 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3951335645247290082, guid: 53c5c5c6d0cf5c04faeafcfd1ad35781, type: 3}
       propertyPath: m_Name
-      value: m_goStaminaBlackPage
+      value: m_canvasGroupStaminaBlackPage
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 3951335645247290082, guid: 53c5c5c6d0cf5c04faeafcfd1ad35781, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8041839997949934858}
   m_SourcePrefab: {fileID: 100100000, guid: 53c5c5c6d0cf5c04faeafcfd1ad35781, type: 3}
+--- !u!1 &303391754119590799 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 3951335645247290082, guid: 53c5c5c6d0cf5c04faeafcfd1ad35781, type: 3}
+  m_PrefabInstance: {fileID: 3665978359081929069}
+  m_PrefabAsset: {fileID: 0}
+--- !u!225 &8041839997949934858
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 303391754119590799}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!224 &1757085305169182463 stripped
 RectTransform:
   m_CorrespondingSourceObject: {fileID: 3063081213384456082, guid: 53c5c5c6d0cf5c04faeafcfd1ad35781, type: 3}

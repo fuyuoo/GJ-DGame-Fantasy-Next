@@ -2,11 +2,10 @@ using System;
 using DG.Tweening;
 using DGame.SharedGameplay;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
-    /// <summary>提交一次买体力：先把体力图标的起飞点登记给表现层再提交，返回是否被接受，被拒时给出原因。</summary>
+    /// <summary>提交一次买体力，体力图标的起飞点随这次提交交给表现层；返回是否被接受，被拒时给出原因。</summary>
     internal delegate bool MergeStaminaBuy(Vector3 origin, out MergeRejection rejection);
 
     /// <summary>棋盘页打开体力不足弹窗时给的东西。</summary>
@@ -78,7 +77,7 @@ namespace GameLogic
                 return;
 
             SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
-            if (m_data.Buy(m_goStaminaMascotBody.transform.position, out var rejection))
+            if (m_data.Buy(m_canvasGroupStaminaMascotBody.transform.position, out var rejection))
                 PlayClose();
             else if (rejection == MergeRejection.NotEnoughDiamond)
                 SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
@@ -113,14 +112,14 @@ namespace GameLogic
             foreach (var target in Scaled())
                 sequence.Join(target.DOScale(new Vector3(0f, 0f, 1f), CLOSE_SECONDS));
             sequence.Join(m_btnCloseStaminaPopup.image.DOFade(0f, CLOSE_SECONDS))
-                .Join(m_goStaminaMascotBody.GetComponent<Graphic>().DOFade(0f, CLOSE_SECONDS))
-                .Join(m_goStaminaBlackPage.GetComponentInChildren<Image>().DOFade(0f, CLOSE_SECONDS))
+                .Join(m_canvasGroupStaminaMascotBody.DOFade(0f, CLOSE_SECONDS))
+                .Join(m_canvasGroupStaminaBlackPage.DOFade(0f, CLOSE_SECONDS))
                 .OnComplete(Close);
         }
 
         private Transform[] Scaled() => new[]
         {
-            m_rectStaminaPanel, m_goStaminaMascotBody.transform, m_goStaminaMascotPaw.transform
+            m_rectStaminaPanel, m_canvasGroupStaminaMascotBody.transform, m_goStaminaMascotPaw.transform
         };
 
         protected override void OnDestroy() => m_data.Changed = null;

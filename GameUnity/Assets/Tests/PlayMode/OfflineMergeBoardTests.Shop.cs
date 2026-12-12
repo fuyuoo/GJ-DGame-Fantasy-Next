@@ -76,7 +76,7 @@ public sealed partial class OfflineMergeBoardTests
     /// 商店按钮和体力“+”都打开商城；商城打开时商店按钮隐藏、顶栏排在商城之上，关闭后恢复；钻石“+”（来源 DiamondAddBtn）不显示。
     /// </summary>
     [UnityTest]
-    public IEnumerator ShopOpensFromTheTopBar() => Run(OnStaminaBoard(shop => shop, 0, ShopOpensFromTheTopBarSteps));
+    public IEnumerator ShopOpensFromTheTopBar() => Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, ShopOpensFromTheTopBarSteps));
 
     private static IEnumerator ShopOpensFromTheTopBarSteps(IMergeBoardSession session, int emitter)
     {
@@ -111,7 +111,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator ShopMatchesTheSourceLayoutSteps()
     {
-        yield return OnStaminaBoard(shop => shop, 0,
+        yield return OnStaminaBoard(shop => StaminaShop(shop, 1), 0,
             (session, emitter) => AssertShopState(session, "free", true, s_sourceShopFreeRects));
         yield return OnStaminaBoard(shop => StaminaShop(shop, 0), 0,
             (session, emitter) => AssertShopState(session, "priced", false, s_sourceShopPricedRects));
@@ -129,7 +129,7 @@ public sealed partial class OfflineMergeBoardTests
         foreach (var (node, id) in new[] { ("ShopNameText", TEXT_SHOP_TITLE), ("TitleText", TEXT_SHOP_ENERGY) })
             Assert.That(Find(shop, node).GetComponent<Text>().text, Is.EqualTo(G.R(id)), $"{state}：{node}");
         Assert.That(Shown("m_textShopStaminaAmount"), Is.EqualTo(session.Rules.Shop.StaminaPerPurchase.ToString()), "每次体力");
-        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(free ? G.R(Texts.Free) : "10"), $"{state}：价格");
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(free ? G.R(Texts.Free) : session.Rules.Shop.StaminaPrices[0].ToString()), $"{state}：价格");
         Assert.That(Exists("m_imgShopStaminaDiamond"), Is.EqualTo(!free), $"{state}：钻石图");
 
         var camera = shop.GetComponentInParent<GraphicRaycaster>().eventCamera;
@@ -156,7 +156,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     [UnityTest]
     public IEnumerator ShopStaminaPurchaseFliesToTheTopBar() =>
-        Run(OnStaminaBoard(shop => shop, 100, ShopStaminaPurchaseFliesToTheTopBarSteps));
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 100, ShopStaminaPurchaseFliesToTheTopBarSteps));
 
     private static IEnumerator ShopStaminaPurchaseFliesToTheTopBarSteps(IMergeBoardSession session, int emitter)
     {
@@ -216,10 +216,99 @@ public sealed partial class OfflineMergeBoardTests
         AssertTopBar(session.State);
     }
 
+    /// <summary>
+    /// 商城里连买（spec #191「飞行起点」：起点由紧接着的那一次提交消费）：第一份体力还在飞（表现队列忙）时再买一份，再点一次被拒
+    /// （买完超过上限）。两次被接受的购买各从商品图标处飞 4 枚；飞行期间奖励飞行层一直排在顶栏与商城之上，最后一条飞完才复原。
+    /// 被拒的那次不留下起飞点：之后不经商城、直接向会话提交的买体力不飞，直接兑现。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ShopConsecutivePurchasesFlyFromTheirOwnClicks() =>
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 5, perPurchase: 10, cap: 29), 0,
+            ShopConsecutivePurchasesFlyFromTheirOwnClicksSteps));
+
+    private static IEnumerator ShopConsecutivePurchasesFlyFromTheirOwnClicksSteps(IMergeBoardSession session, int emitter)
+    {
+        // 受控商城：免费 5 次、每次 10 体力、买完上限 29。体力 0 → 10 → 20，第三次买完会到 30，被拒。
+        yield return OpenShop("m_btnShop");
+        var buy = Find("m_btnBuyShopStamina");
+        var origin = Find("m_imgShopStaminaIcon").transform.position;
+        var target = Find("m_tfEnergyImg").transform.position;
+        var flyCanvas = Find("m_tfRewardFly").GetComponent<Canvas>();
+        var topBar = Find("m_canvasTopBar").GetComponent<Canvas>();
+        var shopCanvas = Find(nameof(MergeShopUI)).GetComponent<Canvas>();
+        var texture = RewardFlyTexture(RewardType.Stamina);
+        var unsorted = new List<int>();
+        bool capTip = false;
+        void OnFrame()
+        {
+            capTip |= TipText() == G.R(Texts.StaminaCap);
+            if (FlyingIcons().Length == 0)
+                return;
+            if (!flyCanvas.overrideSorting)
+            {
+                unsorted.Add(Time.frameCount);
+                return;
+            }
+            Assert.That(flyCanvas.sortingOrder > topBar.sortingOrder && topBar.sortingOrder > shopCanvas.sortingOrder, Is.True,
+                "飞行层在顶栏之上、顶栏在商城之上");
+        }
+
+        // 每次点购买后的下一帧记下新出现的图标位置：图标在起点处等错峰再弹出，此时还在起点附近。
+        var starts = new Dictionary<int, Vector3>();
+        int NoteStarts()
+        {
+            int added = 0;
+            foreach (var icon in FlyingIcons())
+            {
+                if (starts.ContainsKey(icon.GetInstanceID()))
+                    continue;
+                starts[icon.GetInstanceID()] = icon.position;
+                added++;
+            }
+            return added;
+        }
+
+        var flights = new List<Flight>();
+        yield return Click(buy);
+        Assert.That(NoteStarts(), Is.EqualTo(4), "第一次购买飞 4 枚");
+        yield return new WaitForSeconds(0.2f);
+        Assert.That(FlyingIcons().Length, Is.GreaterThan(0), "第二次购买时第一份体力还在飞");
+        yield return Click(buy);
+        Assert.That(NoteStarts(), Is.EqualTo(4), "第一份还在飞时再买一份，同样飞 4 枚");
+        yield return Click(buy);
+        Assert.That(NoteStarts(), Is.EqualTo(0), "被拒的那次不飞");
+        Assert.That(session.State.Stamina, Is.EqualTo(20), "前两次被接受，第三次买完超过上限被拒");
+        yield return TrackFlights(session, flights, OnFrame);
+        Assert.That(capTip, Is.True, "第三次提示体力已达上限");
+        var icons = flights.Where(flight => flight.Texture == texture).ToArray();
+        Assert.That(icons.Length, Is.EqualTo(8), "两次被接受的购买各飞 4 枚");
+        foreach (var start in starts.Values)
+            Assert.That(Vector3.Distance(start, origin), Is.LessThan(0.15f * Vector3.Distance(origin, target)),
+                "从商品图标处起飞");
+        int end = icons.Max(flight => flight.LastFrame);
+        Assert.That(unsorted.Where(frame => frame < end), Is.Empty, "最后一条飞完之前奖励飞行层一直排在商城之上");
+        Assert.That(flyCanvas.overrideSorting, Is.False, "最后一条飞完后回到随棋盘页排序");
+        Assert.That(Shown("m_textStamina"), Is.EqualTo("20"));
+
+        // 点一次发射器花掉体力，让直接提交的买体力能被接受。
+        yield return CloseShop();
+        yield return Tap(emitter);
+        yield return Tap(emitter);
+        yield return WaitForPresentation(session);
+        int stamina = session.State.Stamina;
+        Assert.That(stamina + 10, Is.LessThanOrEqualTo(29), "点发射器花掉了体力");
+        Assert.That(session.TrySubmit(MergeCommand.BuyStamina(session.Rules.Shop.StaminaProductId), out var rejection) &&
+            rejection == MergeRejection.None, Is.True, "直接提交买体力被接受");
+        var direct = new List<Flight>();
+        yield return TrackFlights(session, direct);
+        Assert.That(direct.Where(flight => flight.Texture == texture), Is.Empty, "被拒那次的起飞点没有留下：直接提交的不飞");
+        Assert.That(Shown("m_textStamina"), Is.EqualTo((stamina + 10).ToString()), "直接兑现");
+    }
+
     /// <summary>切后台不关商城，期间买过一次后回前台显示最新价格；快照恢复（棋盘页收到恢复事件）后商城关闭、顶栏复原。</summary>
     [UnityTest]
     public IEnumerator ShopSurvivesPauseAndClosesOnRestore() =>
-        Run(OnStaminaBoard(shop => shop, 0, ShopSurvivesPauseAndClosesOnRestoreSteps));
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, ShopSurvivesPauseAndClosesOnRestoreSteps));
 
     private static IEnumerator ShopSurvivesPauseAndClosesOnRestoreSteps(IMergeBoardSession session, int emitter)
     {
@@ -245,7 +334,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>商城开着、体力正在飞时关掉棋盘页：商城窗口、飞行层与飞行图标都不留下。</summary>
     [UnityTest]
     public IEnumerator ClosingTheBoardWithTheShopOpenLeavesNothing() =>
-        Run(OnStaminaBoard(shop => shop, 0, ClosingTheBoardWithTheShopOpenLeavesNothingSteps));
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, ClosingTheBoardWithTheShopOpenLeavesNothingSteps));
 
     private static IEnumerator ClosingTheBoardWithTheShopOpenLeavesNothingSteps(IMergeBoardSession session, int emitter)
     {

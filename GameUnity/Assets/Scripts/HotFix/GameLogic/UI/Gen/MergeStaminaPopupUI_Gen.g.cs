@@ -16,8 +16,8 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectDesign;
-		private GameObject m_goStaminaBlackPage;
-		private GameObject m_goStaminaMascotBody;
+		private CanvasGroup m_canvasGroupStaminaBlackPage;
+		private CanvasGroup m_canvasGroupStaminaMascotBody;
 		private RectTransform m_rectStaminaPanel;
 		private Text m_textStaminaRecovery;
 		private Button m_btnBuyStamina;
@@ -35,8 +35,8 @@ namespace GameLogic
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
-			m_goStaminaBlackPage = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
-			m_goStaminaMascotBody = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
+			m_canvasGroupStaminaBlackPage = m_bindComponent.GetComponent<CanvasGroup>(1);
+			m_canvasGroupStaminaMascotBody = m_bindComponent.GetComponent<CanvasGroup>(2);
 			m_rectStaminaPanel = m_bindComponent.GetComponent<RectTransform>(3);
 			m_textStaminaRecovery = m_bindComponent.GetComponent<Text>(4);
 			m_btnBuyStamina = m_bindComponent.GetComponent<Button>(5);

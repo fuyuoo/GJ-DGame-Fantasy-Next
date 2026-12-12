@@ -34,6 +34,7 @@ public sealed partial class OfflineMergeBoardTests
         public const int Charging = 51000018;
         public const int NoDiamond = 51000020;
         public const int StaminaRecovery = 51000046;
+        public const int StaminaCap = 51000045;
         public const int UndoSell = 51000022;
         public const int CannotStore = 51000027;
         public const int Restored = 51000035;

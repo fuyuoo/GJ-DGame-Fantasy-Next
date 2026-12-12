@@ -17,7 +17,7 @@ namespace GameLogic
     /// 飞行层 <c>m_tfFly</c>、奖励飞行层 <c>m_tfRewardFly</c> 与它下面的飞行模板、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、
     /// <c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c> 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// 领取日奖励时（spec #167 Q6、Q9）：奖励弹窗点下领取即放行，日奖励第 i 条收益从弹窗第 i 个奖励图标处起飞、多等 0.4i 秒，
-    /// 奖励飞行层在弹窗关闭前画在弹窗与压暗之上。买体力的体力从体力不足弹窗或商城登记的起飞点飞出（见 <see cref="SetStaminaOrigin"/>）。
+    /// 奖励飞行层在弹窗关闭前画在弹窗与压暗之上。买体力的体力从体力不足弹窗或商城随提交给出的起飞点飞出（见 <see cref="BuyStamina"/>）。
     /// </summary>
     internal sealed class MergeBoardPresenter
     {
@@ -93,8 +93,11 @@ namespace GameLogic
         private readonly Dictionary<int, RewardOrigins> m_orderOrigins = new();
         // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
         private RewardOrigins m_claimOrigins = new(Array.Empty<Vector3>());
-        // 买体力的起飞点：提交前由体力不足弹窗（来源取吉祥物身体节点）或商城（被点商品格的图标）登记，用掉即清空。
-        private Vector3? m_staminaOrigin;
+        // 买体力的起飞点，按提交顺序排队：体力不足弹窗（来源取吉祥物身体节点）或商城（被点商品格的图标）提交前排入，
+        // 被拒或被挡下时撤回；被接受的每条买体力指令播体力收益时取走队头。
+        private readonly List<Vector3> m_staminaOrigins = new();
+        // 正在飞、把奖励飞行层排到弹窗或商城之上的买体力表现条数：最后一条飞完才回到随棋盘页排序。
+        private int m_staminaFlightsAbove;
 
         /// <param name="host">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
         /// <param name="flyLayer">飞行层：产物、交付棋子、临时奖励仓领取的飞行图标画在棋盘上面。</param>
@@ -124,8 +127,19 @@ namespace GameLogic
             m_session = session;
         }
 
-        /// <summary>提交买体力之前登记这次体力图标的起飞点（世界坐标）。没登记时体力直接落地、不飞。</summary>
-        public void SetStaminaOrigin(Vector3 origin) => m_staminaOrigin = origin;
+        /// <summary>
+        /// 提交一次买体力，起飞点（世界坐标）绑定到这次提交：提交前排入队尾，没被接受时撤回。
+        /// 被接受的指令播体力收益时按提交顺序取走起飞点；没有起飞点的买体力（不经弹窗或商城提交）直接落地、不飞。
+        /// </summary>
+        /// <param name="submit">经界面逻辑提交，返回是否被接受。</param>
+        public bool BuyStamina(Vector3 origin, Func<bool> submit)
+        {
+            m_staminaOrigins.Add(origin);
+            bool accepted = submit();
+            if (!accepted)
+                m_staminaOrigins.RemoveAt(m_staminaOrigins.Count - 1);
+            return accepted;
+        }
 
         /// <inheritdoc cref="IMergeBoardView.Play"/>
         public async UniTask Play(MergeEvent item, MergeCommand command, Action land, CancellationToken token)
@@ -288,20 +302,22 @@ namespace GameLogic
         };
 
         /// <summary>
-        /// 买体力（来源 UI_Energy_Recharge_Logic 与 ShopViewAdapter）：扣钻不延迟；体力从登记的起飞点按奖励飞行编排飞向顶栏体力图标，
-        /// 每枚起飞播 1100038、到达播 1100092。体力不足弹窗（正在收起）或商城还开着时，奖励飞行层排到它和排在商城之上的顶栏之上，
-        /// 飞完回到随棋盘页排序。
+        /// 买体力（来源 UI_Energy_Recharge_Logic 与 ShopViewAdapter）：扣钻不延迟；体力从这次提交带的起飞点按奖励飞行编排飞向顶栏体力图标，
+        /// 每枚起飞播 1100038、到达播 1100092。体力不足弹窗（正在收起）或商城还开着时，奖励飞行层排到它和排在商城之上的顶栏之上；
+        /// 商城里连买时几条同时在飞，最后一条飞完才回到随棋盘页排序。
         /// </summary>
         private async UniTask PlayBuyStamina(MergeEvent item, Action land, CancellationToken token)
         {
-            if (item.Kind != MergeEventKind.ResourceChanged || item.Amount <= 0 || m_staminaOrigin is not Vector3 start)
+            if (item.Kind != MergeEventKind.ResourceChanged || item.Amount <= 0 || m_staminaOrigins.Count == 0)
                 return;
 
-            m_staminaOrigin = null;
+            var start = m_staminaOrigins[0];
+            m_staminaOrigins.RemoveAt(0);
             UIWindow cover = GameModule.UIModule.GetWindow<MergeStaminaPopupUI>();
             cover ??= GameModule.UIModule.GetWindow<MergeShopUI>();
             if (cover != null)
             {
+                m_staminaFlightsAbove++;
                 m_rewardFlyCanvas.overrideSorting = true;
                 m_rewardFlyCanvas.sortingOrder = cover.SortingOrder + 2;
             }
@@ -312,7 +328,8 @@ namespace GameLogic
             }
             finally
             {
-                m_rewardFlyCanvas.overrideSorting = false;
+                if (cover != null && --m_staminaFlightsAbove == 0)
+                    m_rewardFlyCanvas.overrideSorting = false;
             }
         }
 
@@ -480,7 +497,7 @@ namespace GameLogic
             m_grid.StopCellEffects();
             m_orderOrigins.Clear();
             m_claimOrigins = new RewardOrigins(Array.Empty<Vector3>());
-            m_staminaOrigin = null;
+            m_staminaOrigins.Clear();
             // 没播完的换天表现被丢掉：奖励弹窗不再留着（关窗时换天表现结束，奖励飞行层回到随棋盘页排序）。
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
         }

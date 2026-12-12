@@ -79,7 +79,6 @@ namespace GameLogic
         private const int TEXT_RESTORED_REPLAY = 51000036;
         private const int TEXT_STAMINA_CAP = 51000045;
         private const int TEXT_STAMINA_RECOVERY = 51000046;
-        private const long SECONDS_PER_DAY = 86400;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -170,7 +169,7 @@ namespace GameLogic
             m_staminaRecoverAt = now.Stamina < settings.StaminaMax ? now.StaminaAnchor + settings.StaminaRecoverSeconds : -1;
             // 下一个业务日起点：体力商品的阶梯价在那一刻回第一档，商城或弹窗开着时价格随之更新。
             var shop = rules.Shop;
-            long nextBusinessDay = (MergeGame.BusinessDay(shop, m_shownTime) + 1) * SECONDS_PER_DAY + shop.DayResetOffsetSeconds;
+            long nextBusinessDay = MergeGame.NextBusinessDayStart(shop, m_shownTime);
             m_nextChange = m_staminaRecoverAt >= 0 ? Math.Min(m_staminaRecoverAt, nextBusinessDay) : nextBusinessDay;
             if (m_staminaRecoverAt >= 0)
                 data.StaminaCountdown = m_staminaRecoverAt - m_shownTime;
@@ -433,7 +432,7 @@ namespace GameLogic
         public void ExpandBag() => Submit(MergeCommand.ExpandBag());
 
         /// <summary>
-        /// 买体力：商城体力格与体力不足弹窗共用。扣钻立即显示，体力随表现落地；飞行起点由调用方提交前向表现层登记。
+        /// 买体力：商城体力格与体力不足弹窗共用。扣钻立即显示，体力随表现落地；飞行起点由调用方随这次提交交给表现层。
         /// 返回是否被接受（弹窗买成功才关）；<paramref name="rejection"/> 是被拒的原因（钻石不足时弹窗另播不可购买音效），没提交时为 None。
         /// </summary>
         public bool BuyStamina(out MergeRejection rejection) =>

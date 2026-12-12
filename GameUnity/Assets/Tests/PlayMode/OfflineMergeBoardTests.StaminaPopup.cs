@@ -23,7 +23,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     private static readonly (string Node, Rect Source)[] s_sourceStaminaPopupRects =
     {
-        ("m_goStaminaMascotBody", Rect.MinMaxRect(441, 1322, 779, 1661)),
+        ("m_canvasGroupStaminaMascotBody", Rect.MinMaxRect(441, 1322, 779, 1661)),
         ("m_goStaminaMascotPaw", Rect.MinMaxRect(441, 1322, 779, 1661)),
         ("m_rectStaminaPanel", Rect.MinMaxRect(0, 854, 1220, 2192)),
         ("BigBg_p_shop_energy", Rect.MinMaxRect(0, 854, 1220, 2192)),
@@ -41,10 +41,15 @@ public sealed partial class OfflineMergeBoardTests
         ("m_btnCloseStaminaPopup", Rect.MinMaxRect(1047, 2037, 1183, 2173)),
     };
 
-    /// <summary>体力商品：免费 1 次、阶梯价按正式表；<paramref name="free"/> 为 0 时直接从第一档起价。</summary>
-    private static MergeShopSettings StaminaShop(MergeShopSettings production, int free, IReadOnlyList<int> prices = null) =>
-        new(production.StaminaProductId, production.StaminaPerPurchase, free, prices ?? production.StaminaPrices,
-            production.StaminaCapAfterPurchase, production.DayResetOffsetSeconds);
+    /// <summary>
+    /// 受控的体力商品（数值取 spec #191 示例）：免费 <paramref name="free"/> 次，阶梯价 <paramref name="prices"/>（默认 [10, 20, 30]，
+    /// 都是两位数，价格行矩形按两位数宽度比对），每次 <paramref name="perPurchase"/> 体力，购买后上限 <paramref name="cap"/>。
+    /// 商品 ID 与日重置偏移沿用正式表，用例不断言它们。
+    /// </summary>
+    private static MergeShopSettings StaminaShop(MergeShopSettings production, int free, IReadOnlyList<int> prices = null,
+        int perPurchase = 100, int cap = 999) =>
+        new(production.StaminaProductId, perPurchase, free, prices ?? new[] { 10, 20, 30 }, cap,
+            production.DayResetOffsetSeconds);
 
     /// <summary>体力为 0 的受控棋盘（手动发射器在 <c>Emitter</c>），打开棋盘页后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
     private static IEnumerator OnStaminaBoard(Func<MergeShopSettings, MergeShopSettings> shop, int diamond,
@@ -88,7 +93,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>体力为 0 时点手动发射器：弹出体力不足弹窗，不出现文字提示。</summary>
     [UnityTest]
     public IEnumerator StaminaPopupOpensWhenATapIsRejected() =>
-        Run(OnStaminaBoard(shop => shop, 0, StaminaPopupOpensWhenATapIsRejectedSteps));
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, StaminaPopupOpensWhenATapIsRejectedSteps));
 
     private static IEnumerator StaminaPopupOpensWhenATapIsRejectedSteps(IMergeBoardSession session, int emitter)
     {
@@ -109,8 +114,8 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator StaminaPopupMatchesTheSourceLayoutSteps()
     {
-        // 免费：正式表免费 1 次。有价：没有免费次数，第一档 10、原价取末档 30。末档：只有一档 30，没有原价。
-        yield return OnStaminaBoard(shop => shop, 0,
+        // 免费：受控商城免费 1 次。有价：没有免费次数，阶梯 [10, 20, 30]，第一档 10、原价取末档 30。末档：只有一档 30，没有原价。
+        yield return OnStaminaBoard(shop => StaminaShop(shop, 1), 0,
             (session, emitter) => AssertStaminaPopupState(session, emitter, "free", true, 0, -1));
         yield return OnStaminaBoard(shop => StaminaShop(shop, 0), 0,
             (session, emitter) => AssertStaminaPopupState(session, emitter, "priced", false, 10, 30));
@@ -162,12 +167,12 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>两个吉祥物 Spine（身体、爪子）有骨骼数据，经 <see cref="SkeletonGraphic.Animation"/> 取到的 idle 循环在播。</summary>
     [UnityTest]
-    public IEnumerator StaminaPopupPlaysItsSpine() => Run(OnStaminaBoard(shop => shop, 0, StaminaPopupPlaysItsSpineSteps));
+    public IEnumerator StaminaPopupPlaysItsSpine() => Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, StaminaPopupPlaysItsSpineSteps));
 
     private static IEnumerator StaminaPopupPlaysItsSpineSteps(IMergeBoardSession session, int emitter)
     {
         yield return OpenStaminaPopup(emitter);
-        var graphics = new[] { "m_goStaminaMascotBody", "m_goStaminaMascotPaw" }
+        var graphics = new[] { "m_canvasGroupStaminaMascotBody", "m_goStaminaMascotPaw" }
             .Select(node => (Node: node, Graphic: Find(node).GetComponent<SkeletonGraphic>())).ToArray();
         var before = new Dictionary<string, float>();
         foreach (var (node, graphic) in graphics)
@@ -193,13 +198,13 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     [UnityTest]
     public IEnumerator StaminaPopupBuysAndFliesToTheTopBar() =>
-        Run(OnStaminaBoard(shop => shop, 0, StaminaPopupBuysAndFliesToTheTopBarSteps));
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, StaminaPopupBuysAndFliesToTheTopBarSteps));
 
     private static IEnumerator StaminaPopupBuysAndFliesToTheTopBarSteps(IMergeBoardSession session, int emitter)
     {
         yield return OpenStaminaPopup(emitter);
         int stamina = int.Parse(Shown("m_textStamina"));
-        var origin = Find("m_goStaminaMascotBody").transform.position;
+        var origin = Find("m_canvasGroupStaminaMascotBody").transform.position;
         var target = Find("m_tfEnergyImg").transform.position;
         var flyCanvas = Find("m_tfRewardFly").GetComponent<Canvas>();
         var popupCanvas = Find(nameof(MergeStaminaPopupUI)).GetComponent<Canvas>();
@@ -257,7 +262,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     [UnityTest]
     public IEnumerator StaminaPopupSurvivesPauseAndClosesOnRestore() =>
-        Run(OnStaminaBoard(shop => shop, 0, StaminaPopupSurvivesPauseAndClosesOnRestoreSteps));
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, StaminaPopupSurvivesPauseAndClosesOnRestoreSteps));
 
     private static IEnumerator StaminaPopupSurvivesPauseAndClosesOnRestoreSteps(IMergeBoardSession session, int emitter)
     {

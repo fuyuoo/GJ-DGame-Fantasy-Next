@@ -277,11 +277,13 @@ namespace GameLogic
             GameModule.UIModule.ShowWindow<MergeStaminaPopupUI>(m_staminaPopup);
         }
 
-        // 弹窗或商城点购买：先把起飞点登记给表现层，再经界面逻辑提交。
+        // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
         private bool BuyStaminaFrom(Vector3 origin, out MergeRejection rejection)
         {
-            m_presenter.SetStaminaOrigin(origin);
-            return m_viewLogic.BuyStamina(out rejection);
+            var result = MergeRejection.None;
+            bool accepted = m_presenter.BuyStamina(origin, () => m_viewLogic.BuyStamina(out result));
+            rejection = result;
+            return accepted;
         }
     }
 
