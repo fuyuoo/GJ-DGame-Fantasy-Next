@@ -26,7 +26,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>在正式规则上摆出 <see cref="DetailCells"/> 的受控棋盘，打开棋盘页后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
-    private static IEnumerator OnDetailBoard(Func<IMergeBoardSession, DetailCells, IEnumerator> steps)
+    private static IEnumerator OnDetailBoard(Func<IMergeBoardSession, DetailCells, IEnumerator> steps, bool juiceOrder = false)
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -39,7 +39,7 @@ public sealed partial class OfflineMergeBoardTests
             var free = Enumerable.Range(0, initial.Count)
                 .Where(index => initial[index].State is CellState.Empty or CellState.Normal)
                 .Concat(Enumerable.Range(0, initial.Count).Where(index => initial[index].State == CellState.NormalMask))
-                .Take(8).ToArray();
+                .Take(juiceOrder ? 9 : 8).ToArray();
             var cells = new DetailCells
             {
                 Product = free[0], Emitter = free[1], Source = free[2], Resource = free[3], Seafood = free[4], Seafood2 = free[5],
@@ -53,6 +53,13 @@ public sealed partial class OfflineMergeBoardTests
                 [cells.Seafood] = 901, [cells.Seafood2] = 901, [cells.Juice] = 301, [cells.Truck] = 609
             };
             var tables = ControlledTables(production, "detail-test");
+            if (juiceOrder)
+            {
+                var order = new MergeOrder(1, new[] { new PieceCount(301, 1), new PieceCount(302, 1) },
+                    new[] { new RewardEntry(RewardType.Gold, 0, 1) });
+                tables.Orders = new[] { order };
+                tables.Days = new[] { new MergeDay(1, Array.Empty<RewardEntry>(), new[] { order.Id }) };
+            }
             tables.InitialCells = initial.Select((cell, index) => pieces.TryGetValue(index, out int piece)
                 ? new MergeInitialCell(cell.Id, cell.X, cell.Y, piece, CellState.Normal, 0, cell.Rewards)
                 : free.Contains(index) ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
@@ -330,6 +337,35 @@ public sealed partial class OfflineMergeBoardTests
             "抖动结束复原");
     }
 
+    /// <summary>订单缺少 302，只有 301 单项已够。打开详情时补齐，数量与底色一起刷新。</summary>
+    [UnityTest]
+    public IEnumerator DetailReflectsOrderReadiness() => Run(OnDetailBoard(DetailReflectsOrderReadinessSteps, juiceOrder: true));
+
+    private static IEnumerator DetailReflectsOrderReadinessSteps(IMergeBoardSession session, DetailCells cells)
+    {
+        yield return OpenDetailFromOrder(session, 301);
+        void AssertCard(int piece, string background, bool owned)
+        {
+            var card = ChainCard(piece);
+            var image = Find(card, "m_imgDetailCardBg").GetComponent<Image>();
+            Assert.That(image.isActiveAndEnabled, Is.True, $"{piece} 底图显示");
+            Assert.That(image.sprite.name, Is.EqualTo(background), $"{piece} 订单底色");
+            var badge = Find(card, "m_btnDetailCardCount");
+            Assert.That(badge.activeInHierarchy, Is.EqualTo(owned), $"{piece} 数量角标");
+            if (owned)
+                Assert.That(Find(badge, "m_textDetailCardCount").GetComponent<Text>().text, Is.EqualTo("1"));
+        }
+        AssertCard(301, "p_s_game_order_undone", true);
+        AssertCard(302, "MelodyDetailSlot", false);
+        yield return CaptureSettled("detail-order-partial");
+        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, 302, 0), out var put) &&
+            put == MergeRejection.None, Is.True, "补齐 302");
+        yield return WaitForPresentation(session);
+        AssertCard(301, "p_s_game_order_finish", true);
+        AssertCard(302, "p_s_game_order_finish", true);
+        yield return CaptureSettled("detail-order-ready");
+    }
+
     /// <summary>切后台再回来详情页仍在；快照恢复后详情页关闭且不发提示。</summary>
     [UnityTest]
     public IEnumerator DetailSurvivesPauseAndClosesOnRestore() => Run(OnDetailBoard(DetailSurvivesPauseAndClosesOnRestoreSteps));
@@ -337,11 +373,15 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator DetailSurvivesPauseAndClosesOnRestoreSteps(IMergeBoardSession session, DetailCells cells)
     {
         yield return OpenDetailFromInfoBar(cells.Seafood);
+        yield return Click(Find("m_btnDetailSource"));
         SimulatePause(true);
         yield return null;
         SimulatePause(false);
         yield return null;
-        Assert.That(DetailShown() && Shown("m_textDetailName") == PieceName(901), Is.True, "切后台再回来详情页仍在");
+        Assert.That(DetailShown() && Shown("m_textDetailName") == PieceName(405), Is.True, "切后台再回来仍在来源层");
+        yield return CloseDetailOnce();
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(901)), "保留返回栈");
+        yield return Click(Find("m_btnDetailSource"));
 
         DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
         yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)), "快照恢复后详情页关闭", 2);
@@ -358,6 +398,8 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ClosingTheBoardWithTheDetailOpenLeavesNothingSteps(IMergeBoardSession session, DetailCells cells)
     {
         yield return OpenDetailFromInfoBar(cells.Product);
+        yield return Click(Find("m_btnDetailSource"));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(604)), "来源层已打开");
         yield return Click(Find("m_btnCloseBoard"));
         yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && !Exists("MergeCell0"), "关棋盘页后详情页不留下", 2);
     }

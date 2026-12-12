@@ -10,7 +10,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 合成链详情页的订单与商城入口（#214）：订单需求图标与货架格“!”打开详情、“商城可购”角标、货架格订单关系底框、
+/// 合成链详情页的订单与商城入口（#214、#234）：订单需求图标与货架格“!”打开详情、“商城可购”角标、货架格订单关系底框、
 /// 链卡直购的飞行、“在商城中查看”。在售、直购提交、角标与底框的判定由 GameClientTests 的 DetailShopCases 覆盖，这里只看界面。
 /// 货架用规则覆盖在第 1 天解锁；货架生成时第 0 格取订单缺口棋子（spec #200 第 3 步），所以订单需求棋子必定在售。
 /// 正式兜底池就是第 1 天订单的那几颗棋子，这里换成订单表里没有的 6 颗可售棋子，需求不再是缺口后换批就不会再卖它。
@@ -86,7 +86,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 点订单需求图标打开的是需求棋子；从栈底关回棋盘时，棋盘上需求棋子来源链的发射器被提示。
-    /// 来源发射器（来源链里等级最低的发射器）用 GM 放到空格上。
+    /// 来源发射器（来源链里等级最低的发射器）用 GM 放到空格上。回到棋盘后从货架打开同一颗棋子并直购。
     /// </summary>
     [UnityTest]
     public IEnumerator DetailOpensFromAnOrderRequirement() => Run(OnOrderShelfBoard(DetailOpensFromAnOrderRequirementSteps));
@@ -106,9 +106,39 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenDetailFromOrder(session, piece);
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "打开的是需求棋子");
         yield return CaptureSettled("detail-from-order");
+        yield return Click(Find("m_btnDetailSource"));
+        var levels = DetailCards("m_gridDetailChain");
+        Assert.That(levels, Has.Length.GreaterThan(1), "来源链有多个等级");
+        var another = levels.First(card => !Find(card, "m_imgDetailCardSelected").activeSelf);
+        yield return Click(Find(another, "m_btnDetailCard"));
+        Assert.That(Find(another, "m_imgDetailCardSelected").activeInHierarchy, Is.True, "切换来源等级");
+        yield return CaptureSettled("detail-order-source-level");
+        yield return CloseDetailOnce();
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "切级不叠层，返回原订单需求");
         yield return CloseDetailOnce();
         yield return AssertHinted(new[] { cell }, new int[0], "detail-order-source-hint");
         yield return WaitDetailClosed("关回棋盘");
+
+        yield return OpenShop("m_btnShop");
+        yield return WaitForShelf(session);
+        int price = int.Parse(SlotText(0, "m_textShelfPrice"));
+        int diamond = session.State.Diamond;
+        int before = DepotCount();
+        yield return Click(Find(ShelfSlot(0), "m_btnShelfInfo"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "从货架重新进入详情");
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "仍是订单需求棋子");
+        Assert.That(Exists("m_btnDetailGoShop"), Is.False, "货架入口不沿用订单的跳转按钮");
+        yield return CaptureSettled("detail-order-reopened-from-shelf");
+        yield return Click(Find(ChainCard(piece), "m_btnDetailCardBuy"));
+        yield return WaitForPresentation(session);
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "按货架价扣钻");
+        Assert.That(session.State.ShelfRemaining[0], Is.Zero, "买完最后一件");
+        Assert.That(DepotCount(), Is.EqualTo(before + 1), "落地后入仓");
+        Assert.That(session.State.RewardDepot.Last(), Is.EqualTo(piece));
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("货架入口只关一次即回到商城");
+        yield return WaitForShelf(session);
+        yield return CaptureSettled("detail-order-purchased");
     }
 
     /// <summary>商城货架格的“!”打开这一格棋子的详情页，叠在商城与顶栏之上，没有“在商城中查看”；关掉后商城还在。</summary>
@@ -236,8 +266,13 @@ public sealed partial class OfflineMergeBoardTests
         Time.timeScale = REWARD_FLY_TIME_SCALE;
         yield return Click(buy);
         Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "钻石立即扣减");
+        Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "第一件还在飞行");
+        yield return Click(buy);
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "最后一件连点只扣一次");
+        bool rejected = false;
         yield return TrackFlightsWhileShooting(session, flights, () =>
         {
+            rejected |= TipText() == G.R(51000052);
             depots.Add((Time.frameCount, DepotCount(), buy.activeSelf));
             if (Exists("MergeRewardDepot"))
                 depot = Find(Find("MergeRewardDepot"), "m_imgDepotTop").transform.position;
@@ -249,6 +284,7 @@ public sealed partial class OfflineMergeBoardTests
         }, () => FlyingIcons().Length > 0, "detail-buy-fly", 8, 0.4f);
         Time.timeScale = 1f;
 
+        Assert.That(rejected, Is.True, "落地前再点提示售罄");
         var flight = flights.Single();
         Assert.That(flight.Layer, Is.EqualTo("m_tfRewardFly"));
         Assert.That(flight.Icon, Is.EqualTo(icon), "飞的是链卡上的棋子图标");
@@ -269,6 +305,46 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(session.State.RewardDepot.Last(), Is.EqualTo(piece), "棋子进临时奖励仓");
         Assert.That(DetailShown(), Is.True, "买完详情页不关");
         Assert.That(flyCanvas.overrideSorting, Is.False, "飞完回到随棋盘页排序");
+    }
+
+    /// <summary>货架进入，用受控限购两件的格子连续直购。每次按当前价扣钻，落地后返回同一批货架。</summary>
+    [UnityTest]
+    public IEnumerator DetailBuysBothPiecesFromTheShelf() =>
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1), DetailBuysBothPiecesFromTheShelfSteps));
+
+    private static IEnumerator DetailBuysBothPiecesFromTheShelfSteps(IMergeBoardSession session, int emitter)
+    {
+        int slot = System.Array.IndexOf(s_shelfLimits, 2);
+        int piece = session.State.ShelfPieces[slot];
+        int diamond = session.State.Diamond;
+        int before = DepotCount();
+        yield return Click(Find(ShelfSlot(slot), "m_btnShelfInfo"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "从货架进入详情");
+        var buy = Find(ChainCard(piece), "m_btnDetailCardBuy");
+        var camera = buy.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Assert.That(RaycastTop(RectTransformUtility.WorldToScreenPoint(camera, buy.transform.position))
+            .transform.IsChildOf(buy.transform), Is.True, "直购按钮可以命中");
+        Time.timeScale = REWARD_FLY_TIME_SCALE;
+        for (int i = 0; i < 2; i++)
+        {
+            diamond -= MergeGame.ShelfSlotPrice(session.Rules, session.State, slot).Price;
+            yield return Click(buy);
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo(diamond.ToString()), "按当前价扣钻");
+            Assert.That(session.State.ShelfRemaining[slot], Is.EqualTo(1 - i), "库存逐件扣除");
+            Assert.That(DepotCount(), Is.EqualTo(before), "尚未落地");
+        }
+        Assert.That(FlyingIcons(), Has.Length.EqualTo(2), "每次购买各飞一件");
+        yield return CaptureSequence("detail-buy-both", 3, 0.3f);
+        Time.timeScale = 1f;
+        yield return WaitForPresentation(session);
+        Assert.That(DepotCount(), Is.EqualTo(before + 2), "两件落地后仓角标加二");
+        Assert.That(session.State.RewardDepot.Skip(before), Is.EqualTo(new[] { piece, piece }), "两件均进临时奖励仓");
+        Assert.That(buy.activeSelf, Is.False, "落地后售罄");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关掉详情回到商城");
+        yield return WaitForShelf(session);
+        Assert.That(SlotText(slot, "m_textShelfPrice"), Is.EqualTo(G.R(TEXT_SHELF_SOLD_OUT)), "货架显示售罄");
+        yield return CaptureSettled("detail-shelf-sold-out");
     }
 
     /// <summary>订单入口、链上有在售时显示“在商城中查看”；点击关掉详情页并打开商城。截图：带按钮的详情页。</summary>

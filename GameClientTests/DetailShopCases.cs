@@ -13,6 +13,7 @@ internal static class DetailShopCases
     [
         (nameof(ChainCardShowsBuyWhenOnTheShelf), ChainCardShowsBuyWhenOnTheShelf),
         (nameof(BuyingFromTheDetailSubmitsAShelfPurchase), BuyingFromTheDetailSubmitsAShelfPurchase),
+        (nameof(DetailRapidPurchasesSettleEachAvailablePiece), DetailRapidPurchasesSettleEachAvailablePiece),
         (nameof(GoShopVisibility), GoShopVisibility),
         (nameof(OrderRequirementShowsTheShopBadge), OrderRequirementShowsTheShopBadge),
         (nameof(ShelfSlotMarksOrderPieces), ShelfSlotMarksOrderPieces)
@@ -113,6 +114,13 @@ internal static class DetailShopCases
         Check.Equal(diamond - slot.Price, board.View.Data.Diamond, "扣钻立即显示");
         Check.True(board.View.Data.ShelfSlots[0].SoldOut, "货架格按最新状态已售罄");
         Check.True(Card(board, slot.Piece, "落地前").OnSale, "入仓落地前链卡的购买按钮保留");
+        SubmitEntryCases.ExpectTip(board, "最后一件飞行中再次点击", () =>
+        {
+            Check.True(!board.Logic.BuyDetailPiece(slot.Piece, out var sold), "连点被拒");
+            Check.Equal(MergeRejection.SoldOut, sold, "提示售罄");
+        }, MergeRejection.SoldOut, "#51000052");
+        Check.Equal(diamond - slot.Price, board.View.Data.Diamond, "连点只扣一次钻石");
+        Check.True(Card(board, slot.Piece, "连点后").OnSale, "连点被拒不提前刷新链卡");
 
         var stored = board.View.Pending.Single(play => play.Event.Kind == MergeEventKind.RewardStored);
         stored.Land();
@@ -157,6 +165,41 @@ internal static class DetailShopCases
         var refreshed = Card(board, piece, "货架已变化");
         Check.Equal((true, 2, SlotOf(board, piece)), (refreshed.OnSale, refreshed.Sale.Revision, refreshed.Sale.Slot),
             "重算后链卡按第 2 版货架");
+    }
+
+    /// <summary>多件在库时连续直购，首件打折，后续按原价扣钻。每件落地分别兑现，最后一件落地才移除按钮。</summary>
+    private static void DetailRapidPurchasesSettleEachAvailablePiece()
+    {
+        var board = ShelfBoard(settings: Settings(initialDiamond: 1000));
+        var data = board.View.Data;
+        int index = Array.FindIndex(data.ShelfSlots, item => item.Discounted && item.Remaining > 1);
+        Check.True(index >= 0, "受控货架有可多次购买的打折格");
+        var slot = data.ShelfSlots[index];
+        int piece = slot.Piece;
+        int original = ShelfPrices[Array.IndexOf(ShelfPool, piece)];
+        int count = slot.Remaining;
+        int diamond = data.Diamond;
+        Open(board, piece, MergeDetailContext.Shop);
+        for (int i = 0; i < count; i++)
+        {
+            Check.True(board.Logic.BuyDetailPiece(piece, out _), $"库存内第 {i + 1} 次购买被接受");
+            diamond -= i == 0 ? slot.Price : original;
+            Check.Equal(diamond, data.Diamond, "每件按当前价格立即扣钻");
+            Check.Equal(count - i - 1, data.ShelfSlots[index].Remaining, "每次扣一件库存");
+        }
+        Check.Sequence(Enumerable.Repeat(piece, count), board.Session.State.RewardDepot, "逻辑已入仓");
+        Check.Equal(0, data.DepotCount, "飞行中仓角标尚未兑现");
+        var flights = board.View.Pending.Where(play => play.Event.Kind == MergeEventKind.RewardStored).ToArray();
+        Check.Equal(count, flights.Length, "每笔直购发起一次飞行");
+        for (int i = 0; i < count; i++)
+        {
+            Check.True(Card(board, piece, "飞行中").OnSale, "全部落地前保持链卡");
+            flights[i].Land();
+            Check.Equal(i + 1, data.DepotCount, "每件落地时仓角标加一");
+        }
+        ExpectNoBuy(Card(board, piece, "全部落地"), "售罄");
+        board.View.CompleteAll();
+        board.AssertShows(board.Session.State, "连购结算后");
     }
 
     /// <summary>
