@@ -78,6 +78,7 @@ public sealed partial class OfflineMergeBoardTests
 
         yield return Click(Find("m_btnClaimReward"));
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
+        yield return SkipNewDay();
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
@@ -284,6 +285,7 @@ public sealed partial class OfflineMergeBoardTests
             $"按 touch-close 时长（{closeEnd:0.00}s）关窗");
         Assert.That(RootMutes(timeline), Is.EqualTo(s_rewardTimelineMutes), "关窗后静音状态与打开前一致");
 
+        yield return SkipNewDay();
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
@@ -524,6 +526,7 @@ public sealed partial class OfflineMergeBoardTests
             else if (tracking)
                 yield return null;
         }
+        yield return SkipNewDay();
         yield return WaitFor(() =>
         {
             Observe();

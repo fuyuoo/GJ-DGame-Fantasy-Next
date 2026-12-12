@@ -1,11 +1,13 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Playables;
 using UnityEngine.TestTools;
 using UnityEngine.Timeline;
@@ -139,6 +141,158 @@ public sealed partial class OfflineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
+    }
+
+    // 来源 Timeline 的跳过按钮淡入（0.317 秒起）与两个音效时刻（照来源 UI_PopNewDay_Logic）。
+    private const double SKIP_VISIBLE_FROM = 0.31666666;
+    private const double CALENDAR_FLIP_TIME = 0.6;
+    private const double DAY_START_TIME = 1.833333333;
+    private const int SOUND_CALENDAR_FLIP = 1100062;
+    private const int SOUND_DAY_START = 1100063;
+
+    /// <summary>
+    /// 跳过按钮整体在屏幕内，淡入后按屏幕坐标射线命中的就是它；点弹窗其他位置（屏幕中心）弹窗照播；
+    /// 点跳过后同一帧 Timeline 停下、弹窗关闭，结束回报一次，随即换到新一天（不等 Timeline 原本的 2.83 秒）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator NewDayPopupSkipLandsImmediately() => Run(OnOrderRulesBoard(NewDayPopupSkipLandsImmediatelySteps));
+
+    private static IEnumerator NewDayPopupSkipLandsImmediatelySteps(IMergeBoardSession session)
+    {
+        var rules = session.Rules;
+        int day = session.State.Day;
+        yield return ClaimAndOpenNewDay(session);
+        var (_, _, finished) = WatchNewDayPopup();
+        var director = Find("m_goNewDayDirector").GetComponent<PlayableDirector>();
+        var skip = Find("m_btnSkipNewDay").GetComponent<Button>();
+        yield return WaitFor(() => skip.targetGraphic.color.a > 0.6f, "跳过按钮淡入到最高不透明度", 2);
+        Assert.That(director.time, Is.GreaterThan(SKIP_VISIBLE_FROM), "照 Timeline 曲线 0.317 秒后才可见");
+
+        var camera = skip.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var corners = new Vector3[4];
+        ((RectTransform)skip.transform).GetWorldCorners(corners);
+        var screen = new Rect(0, 0, Screen.width, Screen.height);
+        Assert.That(corners.Select(corner => RectTransformUtility.WorldToScreenPoint(camera, corner)).Where(point => !screen.Contains(point)),
+            Is.Empty, $"跳过按钮整体在屏幕（{Screen.width}×{Screen.height}）内");
+        yield return Capture("new-day-skip");
+
+        // 点其他位置：屏幕中心射线命中的节点收到点击，弹窗照播。
+        var elsewhere = RaycastTop(new Vector2(Screen.width / 2f, Screen.height / 2f));
+        Assert.That(elsewhere.transform.IsChildOf(skip.transform), Is.False, "屏幕中心不是跳过按钮");
+        ExecuteEvents.ExecuteHierarchy(elsewhere, Pointer(), ExecuteEvents.pointerClickHandler);
+        yield return null;
+        Assert.That(Exists(nameof(MergeNewDayPopupUI)) && director.state == PlayState.Playing, Is.True, "点其他位置弹窗仍在播");
+
+        // 点跳过：按屏幕坐标射线找到的就是跳过按钮，点击后同一帧关窗。
+        var center = RectTransformUtility.WorldToScreenPoint(camera, (corners[0] + corners[2]) / 2);
+        var hit = RaycastTop(center);
+        Assert.That(hit.transform.IsChildOf(skip.transform), Is.True, $"跳过按钮可点（射线命中 {hit.name}）");
+        double skippedAt = director.time;
+        Assert.That(skippedAt, Is.LessThan(director.duration - 0.5), "跳过时 Timeline 离播完还早");
+        ExecuteEvents.ExecuteHierarchy(hit, Pointer(), ExecuteEvents.pointerClickHandler);
+        yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "点跳过后弹窗关闭", 0.5f);
+        Assert.That(finished(), Is.EqualTo(1), "点跳过走结束回报");
+        yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "跳过后新一天的订单入场", 3);
+        Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()), "跳过后顶栏为新天数");
+        yield return WaitForIdle();
+        yield return WaitForIcons(session);
+        Assert.That(finished(), Is.EqualTo(1), "结束回报只有一次");
+        AssertBoard(session.State);
+        AssertTopBar(session.State);
+        AssertOrderBar(session);
+    }
+
+    /// <summary>
+    /// 自然播完：先后请求 1100062、1100063，请求时的 Timeline 时间分别在 0.6 与 1.833 秒 ±1 帧内；
+    /// 在 0.6 秒前点跳过：两个音效都不请求，之后也不补播。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator NewDayPopupPlaysItsTwoSounds() => Run(NewDayPopupPlaysItsTwoSoundsSteps());
+
+    private static IEnumerator NewDayPopupPlaysItsTwoSoundsSteps()
+    {
+        yield return OnOrderRulesBoard(NewDaySoundsPlayOnTheTimelineSteps);
+        yield return OnOrderRulesBoard(SkippingBeforeTheSoundsPlaysNoneSteps);
+    }
+
+    private static IEnumerator NewDaySoundsPlayOnTheTimelineSteps(IMergeBoardSession session)
+    {
+        yield return ClaimAndOpenNewDay(session);
+        // 逐帧记下上一帧看到的 Timeline 时间：音效请求那一帧的帧长 = 请求时的时间 − 上一帧的时间。
+        var director = Find("m_goNewDayDirector").GetComponent<PlayableDirector>();
+        double last = director.time;
+        var sounds = WatchNewDaySounds(() => last);
+        var deadline = Time.realtimeSinceStartup + 15;
+        while (Exists(nameof(MergeNewDayPopupUI)) && Time.realtimeSinceStartup < deadline)
+        {
+            last = director.time;
+            yield return null;
+        }
+        Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "Timeline 播完后弹窗关闭");
+        Assert.That(sounds.Select(sound => sound.Id), Is.EqualTo(new[] { SOUND_CALENDAR_FLIP, SOUND_DAY_START }), "按顺序各请求一次");
+        foreach (var (sound, expected) in sounds.Zip(new[] { CALENDAR_FLIP_TIME, DAY_START_TIME }, (sound, time) => (sound, time)))
+            Assert.That(sound.Time, Is.InRange(expected - sound.Frame, expected + sound.Frame),
+                $"音效 {sound.Id} 在 Timeline {sound.Time:0.000}s 请求，应在 {expected:0.000}s ±1 帧（{sound.Frame:0.000}s）内");
+        yield return WaitForIdle();
+    }
+
+    private static IEnumerator SkippingBeforeTheSoundsPlaysNoneSteps(IMergeBoardSession session)
+    {
+        yield return ClaimAndOpenNewDay(session);
+        var sounds = WatchNewDaySounds(() => 0);
+        var director = Find("m_goNewDayDirector").GetComponent<PlayableDirector>();
+        var skip = Find("m_btnSkipNewDay").GetComponent<Button>();
+        yield return WaitFor(() => skip.targetGraphic.color.a > 0f, "跳过按钮开始淡入", 2);
+        Assert.That(director.time, Is.LessThan(CALENDAR_FLIP_TIME), "在 0.6 秒前点跳过");
+        yield return Click(skip.gameObject);
+        yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "点跳过后弹窗关闭", 0.5f);
+        var until = Time.realtimeSinceStartup + (float)DAY_START_TIME + 0.5f;
+        while (Time.realtimeSinceStartup < until)
+            yield return null;
+        Assert.That(sounds, Is.Empty, "0.6 秒前跳过：两个音效都不播，也不补播");
+        yield return WaitForIdle();
+    }
+
+    /// <summary>
+    /// 给弹窗的音效请求 <c>PlaySound</c> 包一层（注入夹具，原回调照常调用），记下音效 ID、当时的 Timeline 时间，
+    /// 以及这一帧 Timeline 前进的时长（相对 <paramref name="lastSeen"/> 给出的上一帧时间）。
+    /// </summary>
+    private static List<(int Id, double Time, double Frame)> WatchNewDaySounds(Func<double> lastSeen)
+    {
+        var director = Find("m_goNewDayDirector").GetComponent<PlayableDirector>();
+        var data = GameModule.UIModule.GetWindow<MergeNewDayPopupUI>().UserData;
+        var field = data.GetType().GetField("PlaySound");
+        var play = (Action<int>)field.GetValue(data);
+        var sounds = new List<(int, double, double)>();
+        field.SetValue(data, (Action<int>)(id =>
+        {
+            sounds.Add((id, director.time, director.time - lastSeen()));
+            play(id);
+        }));
+        return sounds;
+    }
+
+    private static PointerEventData Pointer() => new(EventSystem.current) { button = PointerEventData.InputButton.Left };
+
+    /// <summary>按屏幕坐标做 UI 射线，返回最上层命中的节点。</summary>
+    private static GameObject RaycastTop(Vector2 position)
+    {
+        var hits = new List<RaycastResult>();
+        EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = position }, hits);
+        Assert.That(hits, Is.Not.Empty, $"屏幕 {position} 有可点的界面");
+        return hits[0].gameObject;
+    }
+
+    /// <summary>
+    /// 走领取流程的用例共用：等新一天弹窗出现、跳过按钮淡入后点跳过，等弹窗关闭（spec #216 Testing Decisions）。
+    /// </summary>
+    internal static IEnumerator SkipNewDay()
+    {
+        yield return WaitFor(() => Exists(nameof(MergeNewDayPopupUI)), "领取表现播完后新一天弹窗出现", 30);
+        var skip = Find("m_btnSkipNewDay").GetComponent<Button>();
+        yield return WaitFor(() => skip.targetGraphic.color.a > 0f, "跳过按钮淡入", 2);
+        yield return Click(skip.gameObject);
+        yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "点跳过后新一天弹窗关闭", 0.5f);
     }
 
     /// <summary>交完当天订单、点进度卡、点领取，等到新一天弹窗出现（领取表现约 3 秒）。</summary>

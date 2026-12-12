@@ -715,6 +715,7 @@ public sealed partial class OfflineMergeBoardTests
             var claimed = new List<Flight>();
             yield return Click(Find("m_btnClaimReward"));
             yield return TrackFlights(session, claimed);
+            yield return SkipNewDay();
             Assert.That(Diamonds(claimed), Is.EqualTo(3), "日奖励的钻石 3 飞 3 枚");
             flights.AddRange(claimed);
 
@@ -1542,7 +1543,8 @@ public sealed partial class OfflineMergeBoardTests
 
         yield return Click(Find("m_btnClaimReward"));
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
-        // 领取表现播完后：新一天的订单入场，遮罩解开，棋盘恢复操作。
+        yield return SkipNewDay();
+        // 领取表现与新一天弹窗之后：新一天的订单入场，遮罩解开，棋盘恢复操作。
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
         Assert.That(claimGlow.activeInHierarchy, Is.False, "领取后入口隐藏，礼包发光一起隐藏");
         Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()));
@@ -1870,6 +1872,7 @@ public sealed partial class OfflineMergeBoardTests
                 "奖励弹窗入场播完后可以点领取", 30);
             yield return Click(Find("m_btnClaimReward"));
             yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
+            yield return SkipNewDay();
         }
         yield return WaitForPresentation(session);
         yield return WaitForIdle();

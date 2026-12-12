@@ -13,12 +13,12 @@ GameObject:
   - component: {fileID: 6014116177536299125}
   - component: {fileID: 8924783601315285253}
   m_Layer: 5
-  m_Name: Img_skip
+  m_Name: m_btnSkipNewDay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &6985461050920338882
 RectTransform:
   m_ObjectHideFlags: 0
@@ -35,7 +35,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 408, y: -1201}
+  m_AnchoredPosition: {x: 372.5, y: -839.5}
   m_SizeDelta: {x: 249, y: 97}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &7557485168661098977
@@ -10656,6 +10656,7 @@ MonoBehaviour:
   m_components:
   - {fileID: 5822139025008126276}
   - {fileID: 1092879143008635733}
+  - {fileID: 8924783601315285253}
   - {fileID: 2334096973688682635}
   - {fileID: 2769985126507312295}
   - {fileID: 1322297339504528765}

@@ -18,6 +18,7 @@ namespace GameLogic
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectDesign;
 		private GameObject m_goNewDayDirector;
+		private Button m_btnSkipNewDay;
 		private TextMeshProUGUI m_tmpNewDayTitle;
 		private TextMeshProUGUI m_tmpNewDay;
 		private TextMeshProUGUI m_tmpOldDay;
@@ -27,14 +28,18 @@ namespace GameLogic
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
 			m_goNewDayDirector = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
-			m_tmpNewDayTitle = m_bindComponent.GetComponent<TextMeshProUGUI>(2);
-			m_tmpNewDay = m_bindComponent.GetComponent<TextMeshProUGUI>(3);
-			m_tmpOldDay = m_bindComponent.GetComponent<TextMeshProUGUI>(4);
+			m_btnSkipNewDay = m_bindComponent.GetComponent<Button>(2);
+			m_tmpNewDayTitle = m_bindComponent.GetComponent<TextMeshProUGUI>(3);
+			m_tmpNewDay = m_bindComponent.GetComponent<TextMeshProUGUI>(4);
+			m_tmpOldDay = m_bindComponent.GetComponent<TextMeshProUGUI>(5);
+			m_btnSkipNewDay.onClick.AddListener(OnClickSkipNewDayBtn);
 		}
 
 		#endregion
 
 		#region 事件
+
+		private partial void OnClickSkipNewDayBtn();
 
 		#endregion
 	}
