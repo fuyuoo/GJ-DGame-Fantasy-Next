@@ -4,7 +4,32 @@ namespace DGame
     {
         public static class PlayerPrefsUtil
         {
+#if UNITY_EDITOR
+            private static bool s_isolated;
+            public static int PersistentAccessCount { get; private set; }
+
+            [UnityEngine.RuntimeInitializeOnLoadMethod(UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
+            private static void ResetForPlaySession()
+            {
+                s_isolated = false;
+                PersistentAccessCount = 0;
+            }
+
+            public static void DisableForPlayModeTests() => s_isolated = true;
+
+            private static bool m_enable
+            {
+                get
+                {
+                    if (s_isolated)
+                        return false;
+                    PersistentAccessCount++;
+                    return true;
+                }
+            }
+#else
             private static bool m_enable = true;
+#endif
             private static string m_userID;
 
             public static void DeleteAll()
@@ -164,10 +189,12 @@ namespace DGame
                 => m_enable ? GetBool(GetUserKey(key), defaultValue) : defaultValue;
 
             public static bool HasSetting(string settingName)
-                => UnityEngine.PlayerPrefs.HasKey(settingName);
+                => HasKey(settingName);
 
             public static bool Save()
             {
+                if (!m_enable)
+                    return false;
                 UnityEngine.PlayerPrefs.Save();
                 return true;
             }

@@ -65,8 +65,17 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>从内到外 Dispose 失败时丢下的协程，执行它们挂起处外层的 finally；用例已经结束时什么也不做。</summary>
     internal static void DisposeAbandoned()
     {
-        while (s_running.Count > 0)
-            (s_running.Pop() as IDisposable)?.Dispose();
+        try
+        {
+            while (s_running.Count > 0)
+                (s_running.Pop() as IDisposable)?.Dispose();
+        }
+        finally
+        {
+#if UNITY_EDITOR
+            Assert.That(DGame.Utility.PlayerPrefsUtil.PersistentAccessCount, Is.Zero, "测试不得调用本地玩家存储");
+#endif
+        }
     }
 
     [TearDown]
@@ -1788,6 +1797,12 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static IEnumerator LoadLogin()
     {
+        // 整轮 Play 共用 GameStart 和登录单例。退出 Play 前一直隔离，包括异步清理和失败路径。
+#if UNITY_EDITOR
+        DGame.Utility.PlayerPrefsUtil.DisableForPlayModeTests();
+#else
+        Assert.Ignore("登录测试需要 Editor 隔离本地玩家存储");
+#endif
         if (SceneManager.GetActiveScene().name != "GameStart")
             yield return SceneManager.LoadSceneAsync("GameStart");
         yield return WaitFor(() => Exists("MergeGmEntry"), "默认打开登录窗口", 30);

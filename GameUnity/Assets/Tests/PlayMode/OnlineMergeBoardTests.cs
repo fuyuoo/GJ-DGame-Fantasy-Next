@@ -671,7 +671,6 @@ public sealed class OnlineMergeBoardTests
         private readonly FuncParamConfig m_config;
         private readonly string m_savedAddress;
         private readonly int m_savedPort;
-        private readonly string m_savedToken;
         private readonly CSServerInfo m_savedServer;
         private readonly bool m_savedLogging;
         private readonly float m_savedTimeScale;
@@ -728,7 +727,6 @@ public sealed class OnlineMergeBoardTests
             m_savedAddress = m_config.AuthenticationAddress;
             m_savedPort = m_config.AuthenticationPort;
             Auth = QuickAuthSaveData.Get;
-            m_savedToken = Auth.Token;
             LoginData = LoginDataMgr.Instance;
             m_savedServer = LoginData.CurServerInfo;
             LoginData.OnRoleLogout();
@@ -913,7 +911,7 @@ public sealed class OnlineMergeBoardTests
             m_replacement?.Dispose();
             m_config.AuthenticationAddress = m_savedAddress;
             m_config.AuthenticationPort = m_savedPort;
-            Auth.Token = m_savedToken;
+            Auth.Uid = Auth.Pwd = Auth.Token = null;
             LoginData.OnRoleLogout();
             LoginData.CurServerInfo = m_savedServer;
             typeof(GameModule).GetMethod("ResetOnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null); // redline-ok: 反射只用于重置联机会话夹具，不用于断言

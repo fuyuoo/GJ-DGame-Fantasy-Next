@@ -13,16 +13,10 @@ namespace GameLogic
 
 		protected override void BindMemberProperty()
 		{
-			m_goAccountNode.SetActive(false);
-			m_toggleUserPrivacy.isOn = LoginDataMgr.Instance.IsAgreeUserPrivacy;
-			
+			m_toggleUserPrivacy.SetIsOnWithoutNotify(LoginDataMgr.Instance.IsAgreeUserPrivacy);
 			m_quickAuthSaveData = QuickAuthSaveData.Get;
-			if (m_quickAuthSaveData != null)
-			{
-				m_inputAccount.text = m_quickAuthSaveData.Uid;
-				m_inputPassword.text = m_quickAuthSaveData.Pwd;
-			}
-			m_goAccountNode.SetActive(true);
+			m_inputAccount.SetTextWithoutNotify(m_quickAuthSaveData.Uid);
+			m_inputPassword.SetTextWithoutNotify(m_quickAuthSaveData.Pwd);
 		}
 
 		protected override void RegisterEvent()
@@ -33,12 +27,7 @@ namespace GameLogic
 
 		protected override void OnCreate()
 		{
-			SetUIFit(m_rectContainer);
-			if (!GameClient.Instance.IsStatusEnter)
-			{
-				m_autoLoginTimer = GameModule.GameTimerModule.CreateOnceGameTimer(0.2f, DoAutoLogin);
-			}
-
+			FitLogin();
 			ShowAssetBundleVersion();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
 			var gm = Object.Instantiate(m_btnNotify, m_btnNotify.transform.parent);
@@ -49,9 +38,10 @@ namespace GameLogic
 #endif
 		}
 
-		protected override void OnDestroy()
+		protected override void OnUpdate()
 		{
-			CancelTimer();
+			if (m_windowSize != rectTransform.rect.size)
+				FitLogin();
 		}
 
 		#endregion
@@ -59,7 +49,7 @@ namespace GameLogic
 		#region 字段
 
 		private QuickAuthSaveData m_quickAuthSaveData;
-		private GameTimer m_autoLoginTimer;
+		private Vector2 m_windowSize;
 		
 		#endregion
 
@@ -70,20 +60,19 @@ namespace GameLogic
 			m_textVersion.text = GameModule.ResourceModule.PackageVersion;
 		}
 
-		private void CancelTimer()
+		private void FitLogin()
 		{
-			GameModule.GameTimerModule.DestroyGameTimer(m_autoLoginTimer);
-			m_autoLoginTimer = null;
-		}
+			SetUIFit(m_rectContainer);
+			m_windowSize = rectTransform.rect.size;
+			var area = m_rectContainer.rect.size;
+			var design = m_rectLoginArt.sizeDelta;
+			// 原稿上下各留 120 像素可裁空间，短屏再整体缩小，保持五人、Logo 与按钮相对位置。
+			float scale = Mathf.Min(area.x / design.x, area.y / (design.y - 240f));
+			m_rectLoginArt.localScale = Vector3.one * scale;
 
-		private void DoAutoLogin(object[] args)
-		{
-			
-		}
-
-		private void DoLogin(bool isAutoLogin)
-		{
-			CancelTimer();
+			var background = m_rectLoginBackground.sizeDelta;
+			float cover = Mathf.Max(m_windowSize.x / background.x, m_windowSize.y / background.y);
+			m_rectLoginBackground.localScale = Vector3.one * Mathf.Max(scale, cover);
 		}
 
 		private void RefreshServerInfo()
@@ -112,6 +101,12 @@ namespace GameLogic
 		#endregion
 
 		#region 事件
+
+		private partial void OnClickOpenLoginBtn()
+		{
+			m_btnOpenLogin.gameObject.SetActive(false);
+			m_goAccountNode.SetActive(true);
+		}
 
 		private partial void OnClickAgeTipsBtn()
 		{
@@ -175,15 +170,11 @@ namespace GameLogic
 		private partial void OnClickCloseAccountBtn()
 		{
 			m_goAccountNode.SetActive(false);
+			m_btnOpenLogin.gameObject.SetActive(!m_goLoginReady.activeSelf);
 		}
 
 		private partial void OnClickLoginBtn()
 		{
-			if (m_quickAuthSaveData == null)
-			{
-				m_quickAuthSaveData = QuickAuthSaveData.Get;
-			}
-
 			if (string.IsNullOrWhiteSpace(m_inputAccount.text) || string.IsNullOrWhiteSpace(m_inputPassword.text))
 			{
 				GameModule.UIModule.ShowTipsUI(G.R("请输入帐号和密码"));
@@ -203,6 +194,9 @@ namespace GameLogic
 		private void OnLoginAuthSuccess()
 		{
 			m_goAccountNode.SetActive(false);
+			m_btnOpenLogin.gameObject.SetActive(false);
+			m_goLoginReady.SetActive(true);
+			m_btnUser.gameObject.SetActive(true);
 			RefreshServerInfo();
 		}
 
