@@ -64,7 +64,11 @@ namespace DGame.SharedGameplay
         /// <summary>买完体力会超过商城配置的购买后体力上限。</summary>
         StaminaCapReached,
         /// <summary>商城没有这个商品 ID。</summary>
-        ProductNotFound
+        ProductNotFound,
+        /// <summary>经营日还没到商城配置的货架解锁经营日。</summary>
+        ShelfLocked,
+        /// <summary>货架没过期（已生成过，且还在当前刷新点内），不需要商城结算。</summary>
+        NothingToSettle
     }
 
     /// <summary>
@@ -91,7 +95,8 @@ namespace DGame.SharedGameplay
         DeliverOrder = 16,
         ClaimDayReward = 17,
         AutoEmit = 18,
-        BuyStamina = 19
+        BuyStamina = 19,
+        SettleShop = 20
     }
 
     /// <summary>
@@ -128,6 +133,7 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.ExpandBag:
                 case MergeCommandType.ClaimDayReward:
                 case MergeCommandType.AutoEmit:
+                case MergeCommandType.SettleShop:
                     return 0;
                 case MergeCommandType.TapEmitter:
                 case MergeCommandType.SkipCharge:
@@ -244,6 +250,13 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static MergeCommand BuyStamina(int productId) => Create(MergeCommandType.BuyStamina, productId);
 
+        /// <summary>
+        /// 商城结算：货架已解锁且过期（<see cref="MergeGame.IsShelfExpired"/>）时按当天订单缺口重新生成货架，
+        /// 版本加 1、所属刷新点取当前值、付费刷新次数归零。离线跨多个刷新点也只生成一次。
+        /// 不是玩家输入：宿主在货架已解锁且过期时提交。
+        /// </summary>
+        public static MergeCommand SettleShop() => Create(MergeCommandType.SettleShop);
+
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
         public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C;
@@ -298,7 +311,9 @@ namespace DGame.SharedGameplay
         /// <summary>第 Value 个经营日的订单全部完成，日奖励可以领取。</summary>
         DayRewardReady = 21,
         /// <summary>领取了第 Source 个经营日的日奖励，经营日变为 Value；日奖励和遮罩解开的事件紧随其后，新订单取日奖励表。</summary>
-        DayAdvanced = 22
+        DayAdvanced = 22,
+        /// <summary>货架换成第 Value 版；Piece 为 1 是付费刷新，0 是商城结算（自动刷新）。</summary>
+        ShelfRefreshed = 23
     }
 
     /// <summary>
@@ -339,6 +354,10 @@ namespace DGame.SharedGameplay
         public int Day => Value;
         /// <summary>换天：领取日奖励的经营日。</summary>
         public int FinishedDay => Source;
+        /// <summary>货架刷新：新的货架版本。</summary>
+        public int ShelfRevision => Value;
+        /// <summary>货架刷新：付费刷新为 true，商城结算为 false。</summary>
+        public bool PaidRefresh => Piece == 1;
 
         public MergeEvent(MergeEventKind kind, int source, int target, int piece, int value)
         {

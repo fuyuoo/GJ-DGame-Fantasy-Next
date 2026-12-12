@@ -48,7 +48,7 @@ try
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
-            .. AutoEmitterCases.Run(rules), .. ShopCases.Run()],
+            .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }

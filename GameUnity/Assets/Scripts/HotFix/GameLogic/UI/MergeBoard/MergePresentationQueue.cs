@@ -398,7 +398,7 @@ namespace GameLogic
 
         /// <summary>
         /// 每种事件对表现意味着什么，新增事件类型只改这里；没有列出的类型直接报错。
-        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容不延迟；气泡到期在指令之前已经按时间显示出来了。
+        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新不延迟；气泡到期在指令之前已经按时间显示出来了。
         /// 其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
         /// </summary>
         private static EventPresentation Classify(MergeEvent item) => item.Kind switch
@@ -411,7 +411,7 @@ namespace GameLogic
             MergeEventKind.PieceCollected or MergeEventKind.PieceDisposed => Later(item.Source),
             MergeEventKind.PieceRestored or MergeEventKind.PieceTaken => Now(item.Target),
             MergeEventKind.PieceStored => Now(item.Source),
-            MergeEventKind.ChargeSkipped or MergeEventKind.BagExpanded => Now(),
+            MergeEventKind.ChargeSkipped or MergeEventKind.BagExpanded or MergeEventKind.ShelfRefreshed => Now(),
             // 交付从背包扣的棋子不涉及棋盘格。
             MergeEventKind.PieceDelivered => item.Source < 0 ? Later() : Later(item.Source),
             MergeEventKind.DayRewardReady or MergeEventKind.DayAdvanced => Later(),

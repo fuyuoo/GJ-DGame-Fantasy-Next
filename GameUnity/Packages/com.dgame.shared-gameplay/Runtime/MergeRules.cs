@@ -487,6 +487,8 @@ namespace DGame.SharedGameplay
         /// <summary>按经营日升序排列，下标 0 是第 1 天。</summary>
         public IReadOnlyList<MergeDay> Days { get; }
         public MergeShopSettings Shop { get; }
+        /// <summary>合成结果 → 合成出它的那颗棋子（唯一性由装配校验保证）。</summary>
+        private readonly Dictionary<int, int> _lowerLevels;
         /// <summary>棋盘表版本加全部规则数据的指纹，三端一致才算同一份配置。</summary>
         public string ConfigurationVersion { get; }
         public string PlayVersion { get; }
@@ -819,6 +821,8 @@ namespace DGame.SharedGameplay
             Orders = orderedOrders.ToDictionary(order => order.Id);
             Days = Array.AsReadOnly(orderedDays);
             Shop = shop;
+            _lowerLevels = orderedPieces.Where(piece => piece.MergeResultId != 0)
+                .ToDictionary(piece => piece.MergeResultId, piece => piece.Id);
 
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream);
@@ -910,5 +914,8 @@ namespace DGame.SharedGameplay
             ConfigurationVersion = board.Version + "-" + fingerprint;
             PlayVersion = $"merge-{MergeGame.RuleVersion}-{ConfigurationVersion}-{MergeGame.CommandVersion}";
         }
+
+        /// <summary>低一级：合成结果是 <paramref name="pieceId"/> 的那颗棋子；没有（链底）为 0。</summary>
+        public int LowerLevelOf(int pieceId) => _lowerLevels.TryGetValue(pieceId, out int lower) ? lower : 0;
     }
 }

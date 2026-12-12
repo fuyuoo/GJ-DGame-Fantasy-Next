@@ -116,7 +116,8 @@ internal static class RuleCases
             (MergeCommand.DeliverOrder(101), MergeCommand.Create(MergeCommandType.DeliverOrder, 101)),
             (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward)),
             (MergeCommand.AutoEmit(), MergeCommand.Create(MergeCommandType.AutoEmit)),
-            (MergeCommand.BuyStamina(1), MergeCommand.Create(MergeCommandType.BuyStamina, 1))
+            (MergeCommand.BuyStamina(1), MergeCommand.Create(MergeCommandType.BuyStamina, 1)),
+            (MergeCommand.SettleShop(), MergeCommand.Create(MergeCommandType.SettleShop))
         ];
         string Try(Func<MergeCommand> create)
         {
@@ -162,7 +163,8 @@ internal static class RuleCases
                 "ClaimDayReward 0 declared accepted extra rejected factory True",
                 "AutoEmit 0 declared accepted extra rejected factory True",
                 "BuyStamina 1 declared accepted extra rejected factory True",
-                "kinds 19", "factories 19", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "SettleShop 0 declared accepted extra rejected factory True",
+                "kinds 20", "factories 20", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
@@ -320,6 +322,7 @@ internal static class RuleCases
         MergeEventKind.OrderDelivered => $"Order #{item.OrderId} done at {item.OrderIndex}",
         MergeEventKind.DayRewardReady => $"DayReady {item.Day}",
         MergeEventKind.DayAdvanced => $"Day {item.FinishedDay}>{item.Day}",
+        MergeEventKind.ShelfRefreshed => $"Shelf r{item.ShelfRevision} {(item.PaidRefresh ? "paid" : "settle")}",
         _ => item.Kind.ToString()
     };
 }
