@@ -59,6 +59,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 1. 用资源导入命令复制源文件，保留源尺寸与 alpha。
 2. **读回** TextureImporter 的实际设置，再按来源工程同一资源的设置（纹理类型、过滤、压缩、最大尺寸、mipmap）用 `set_import_settings` 调整；不照搬其他项目的像素风参数。
 3. 修改图集或导入设置的序列化字段时，只改要改的字段。整体回写不完整的 `textureSettings` 会把其余字段清零。
+   - 透明区露出相邻图时检查 Sprite 网格。若 `asset_set_import_settings` 预检不支持 `spriteMeshType`，用 Unity CLI `script_eval` 对指定贴图调用 `TextureImporter.ReadTextureSettings`，仅将该字段改为 `FullRect`，再用 `SetTextureSettings`、`SaveAndReimport` 应用并回读，复查实际图集效果。
 4. 触发重新导入后，通过真实 `ResourceModule` 加载一次检查运行时纹理与 Sprite；Inspector 显示的值不证明打包后的结果。
 5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
    - 本工程取图用 PlayMode 测试辅助（`OfflineMergeBoardTests`，存到 `GameUnity/Library/DGame.MergeBoard.Screenshots`，目录存在才存）：`CaptureSettled(name, seconds = 10)` 等在播的非无限循环 DOTween 补间和在播的 `SpriteAnim` 帧动画都结束再拍，超时抛 `TimeoutException` 并列出仍在播的补间目标与帧动画节点；`CaptureSequence(prefix, count, interval)` 按真实时间间隔连拍 `<prefix>-01…`。Timeline 画面不用 `CaptureSettled` 等（弹窗循环特效让 Director 约 92 秒才停），用连拍或等到指定 Director 时刻再拍。只等一帧的 `Capture(name)` 留给不对照的附件。Editor 外的覆盖层窗口用 MCP `capture_game_view`，`script_eval` 调 `ScreenCapture` 拍不到覆盖层。

@@ -57,6 +57,8 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 `GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--filter-type testname`（MCP `test_run` 的 `filter`）按用例全名子串匹配，不支持 `A|B`；要跑多个类就分开调用，或按程序集跑（联机入口 `Run-UnityOnline.ps1 -TestFilter "A|B"` 在脚本里逐段调用）。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
 
+同步 EditMode 失败时，`test status` 可能返回 `no_tests` 或旧结果。若 MCP 只返回失败用例名，核对工程和测试空闲后，按需用项目 CLI 同步 `test run --mode editor --filter <失败用例> --format json` 复测并读取本次失败详情。只有异步轮次才从 `test status --detail failures` 取证。超时先查真实状态，不自动重放。
+
 ## 写入与结果
 
 先读取目标，明确工程、参数及影响范围；支持 `dry_run` 时直接预览，例如：
