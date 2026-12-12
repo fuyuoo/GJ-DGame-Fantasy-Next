@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -10,6 +11,28 @@ namespace DGame.Tests
     {
         private const string SOURCE_ROOT = "Assets/Scripts/HotFix/GameLogic/";
         private const string BASELINE_PATH = "Assets/Editor/Tests/PlayerTextBaseline.txt";
+
+        // #234 A2 固定双语标题，既有详情文案只约束格式参数。
+        [TestCase(LocalAreaType.CN, "棋子详情")]
+        [TestCase(LocalAreaType.EN, "Piece Details")]
+        public void PieceDetailTextsKeepTitleAndFormatArguments(LocalAreaType language, string expectedTitle)
+        {
+            byte[] bytes = File.ReadAllBytes(Path.Combine(Application.dataPath, "BundleAssets/Configs/Binary/tbtextconfig.bytes"));
+            var texts = new TbTextConfig(new Luban.ByteBuf(bytes));
+            int index = (int)language;
+            var level = texts.Get(51000100);
+            Assert.That(level.ArgNum, Is.EqualTo(1));
+            Assert.That(string.Format(level.Content[index], 15), Does.Contain("15"));
+
+            foreach (int id in new[] { 51000101, 51000102, 51000103, 51000200 })
+            {
+                var label = texts.GetOrDefaultNoStatic(id);
+                Assert.That(label, Is.Not.Null, $"缺少界面文本 {id}");
+                Assert.That(label.ArgNum, Is.Zero, $"界面文本 {id}");
+                Assert.That(string.Format(label.Content[index], System.Array.Empty<object>()), Is.Not.Empty, $"界面文本 {id}");
+            }
+            Assert.That(texts.Get(51000200).Content[index], Is.EqualTo(expectedTitle));
+        }
 
         // 基线每行“相对路径:文案”，同一文案出现几次就写几行；只许减少，不许新增。
         [Test]
