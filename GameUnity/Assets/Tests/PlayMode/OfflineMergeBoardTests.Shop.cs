@@ -87,6 +87,12 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Exists("DiamondAddBtn"), Is.False, "钻石“+”不显示");
             Assert.That(topBar.overrideSorting, Is.False, "商城关着时顶栏随棋盘页排序");
 
+            var button = Find(entry);
+            var camera = button.GetComponentInParent<GraphicRaycaster>().eventCamera;
+            var center = RectTransformUtility.WorldToScreenPoint(camera, button.transform.position);
+            Assert.That(Screen.safeArea.Contains(center), Is.True, $"{entry} 位于安全区");
+            var hit = RaycastTop(center);
+            Assert.That(hit.transform.IsChildOf(button.transform), Is.True, $"点 {entry} 命中了 {hit.name}");
             yield return OpenShop(entry);
             var shopCanvas = Find(nameof(MergeShopUI)).GetComponent<Canvas>();
             Assert.That(Exists("m_btnShop"), Is.False, $"{entry}：商城打开时商店按钮隐藏");
@@ -131,6 +137,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textShopStaminaAmount"), Is.EqualTo(session.Rules.Shop.StaminaPerPurchase.ToString()), "每次体力");
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(free ? G.R(Texts.Free) : session.Rules.Shop.StaminaPrices[0].ToString()), $"{state}：价格");
         Assert.That(Exists("m_imgShopStaminaDiamond"), Is.EqualTo(!free), $"{state}：钻石图");
+        if (!free)
+            Assert.That(Find("m_imgShopStaminaDiamond").GetComponent<Image>().sprite.name, Is.EqualTo(DiamondIcon));
 
         var camera = shop.GetComponentInParent<GraphicRaycaster>().eventCamera;
         var offsets = s_sourceShopRects.Concat(priceRects).Select(item =>

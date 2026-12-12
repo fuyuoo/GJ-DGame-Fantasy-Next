@@ -10,24 +10,23 @@ using UnityEngine;
 namespace GameLogic
 {
     /// <summary>
-    /// 棋盘页的订单栏，按来源工程 UI_ItemBoard 的 OrderPart 还原：横向列表，从左到右是临时奖励仓入口、进度卡和订单卡。
+    /// 棋盘页的横向订单栏，从左到右是临时奖励仓入口、进度卡和订单卡。
     /// 每个单元都是从窗口的模板 <c>m_itemOrderBarCell</c> 克隆的 <see cref="MergeOrderBarCell"/>，只打开其中一种子块。
     /// 显示内容全部来自 <see cref="MergeBoardViewData"/>。
     /// </summary>
     internal sealed class MergeOrderBar
     {
-        private const string ORDER_NEEDED = "p_s_decorate_order2";
-        // 这两张底板也垫在棋盘格上：被订单需要、所在订单已经凑齐。
+        private const string ORDER_NEEDED = "MelodyOrderNeeded";
+        private const string ORDER_SATISFIED = "MelodyOrderSatisfied";
+        // 棋盘格与详情页共用的订单状态底板。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
-        // 来源运行态（dump-order-01）：单元离左边 33、间距 25，临时奖励仓入口单元宽 187.6，进度卡单元宽 205，
-        // 订单卡单元宽 388，列表高 650。
-        private const float LEFT = 33f;
-        private const float GAP = 25f;
-        private const float DEPOT_WIDTH = 187.6f;
-        private const float PROGRESS_WIDTH = 205f;
-        private const float CARD_WIDTH = 388f;
-        private const float HEIGHT = 650f;
+        // 主稿 1080 宽度下，仓、礼盒、首单依次从 x=11、180、454 开始，订单步距 561。
+        private const float LEFT = 11f;
+        private const float GAP = 21f;
+        private const float DEPOT_WIDTH = 160f;
+        private const float PROGRESS_WIDTH = 270f;
+        private const float CARD_WIDTH = 540f;
         private const float SHIFT_SECONDS = 0.25f;
         private const float ENTER_SECONDS = 0.3f;
         private const float ENTER_STAGGER_SECONDS = 0.08f;
@@ -74,7 +73,7 @@ namespace GameLogic
         private bool m_depotIncoming;
 
         /// <param name="owner">棋盘页窗口：订单栏单元 Widget 挂在它下面。</param>
-        /// <param name="template">订单栏单元模板（窗口的 <c>m_itemOrderBarCell</c>），留在原处供布局量取。</param>
+        /// <param name="template">订单栏单元模板（窗口的 <c>m_itemOrderBarCell</c>）。</param>
         /// <param name="content">滚动列表的内容节点，单元克隆到它下面。</param>
         /// <param name="destroyToken">棋盘页的销毁令牌：图标异步加载，窗口销毁后不再设置。</param>
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
@@ -93,7 +92,7 @@ namespace GameLogic
             // 来源运行态：列表内容贴视口左下角。
             m_content.anchorMin = m_content.anchorMax = m_content.pivot = Vector2.zero;
             m_content.anchoredPosition = Vector2.zero;
-            m_content.sizeDelta = new Vector2(0f, HEIGHT);
+            m_content.sizeDelta = new Vector2(0f, m_template.rectTransform.rect.height);
             m_depot = CreateCell("MergeRewardDepot", DEPOT_WIDTH);
             m_depot.rectTransform.anchoredPosition = new Vector2(LEFT, 0f);
             m_depot.OpenDepot(claimReward);
@@ -102,9 +101,6 @@ namespace GameLogic
             m_progress.OpenProgressCard(tapProgress);
             m_progress.gameObject.SetActive(false);
         }
-
-        /// <summary>订单栏单元模板：布局适配从它量取订单卡的尺寸与位置。</summary>
-        public MergeOrderBarCell Template => m_template;
 
         /// <summary>
         /// 临时奖励仓入口的栈顶棋子图标：入仓的奖励棋子飞向它，领取的棋子从它飞出。不取入口单元本身：单元轴心在左下角。
@@ -115,7 +111,7 @@ namespace GameLogic
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
 
         /// <summary>
-        /// 订单卡上各奖励图标此刻的位置，按订单奖励顺序：订单完成时第 i 条奖励从第 i 个图标飞出（来源从卡片上沿的奖励图标弹出）。
+        /// 订单卡上各奖励图标此刻的位置，按订单奖励顺序：订单完成时第 i 条奖励从第 i 个图标飞出。
         /// 卡片不在栏里时为空。
         /// </summary>
         public Vector3[] RewardIconsOf(int orderId)
@@ -167,7 +163,7 @@ namespace GameLogic
             cell.gameObject.name = name;
             var rect = cell.rectTransform;
             rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.zero;
-            rect.sizeDelta = new Vector2(width, HEIGHT);
+            rect.sizeDelta = new Vector2(width, m_content.rect.height);
             return cell;
         }
 
@@ -186,7 +182,6 @@ namespace GameLogic
             bool depotVisible = data.DepotCount > 0 || incoming;
             m_depot.gameObject.SetActive(depotVisible);
             m_depot.DepotTop.gameObject.SetActive(!incoming);
-            m_depot.DepotCount.gameObject.SetActive(!incoming);
             if (data.DepotCount > 0)
             {
                 if (data.DepotTopPiece != m_depotTopPiece)
@@ -215,14 +210,14 @@ namespace GameLogic
             if (depotVisible)
             {
                 Place(m_depot.rectTransform, ref m_depotX, x, false);
-                x += DEPOT_WIDTH + GAP;
+                x += DEPOT_WIDTH + 9f;
             }
 
             if (data.ProgressCard != MergeProgressCard.Hidden)
             {
                 ShowProgress(data);
                 Place(m_progress.rectTransform, ref m_progressX, x, false);
-                x += PROGRESS_WIDTH + GAP;
+                x += PROGRESS_WIDTH + 4f;
             }
 
             int entering = 0;
@@ -264,7 +259,7 @@ namespace GameLogic
                 m_cards.Remove(orderId);
             }
 
-            m_content.sizeDelta = new Vector2(x - GAP + LEFT, HEIGHT);
+            m_content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, x - GAP + LEFT);
             // 来源：有订单刚变为可交付时，列表回到最前面露出它（首次渲染不滑）。
             if (scrollToFront)
             {
@@ -353,10 +348,8 @@ namespace GameLogic
                     continue;
 
                 var need = order.Requirements[i];
-                // 来源 OrderRequirementBackground：整单凑齐是绿色，只有这一项够了是部分满足，否则是蓝色。
-                requirements[i].Set(order.Ready ? ORDER_READY
-                    : order.Owned[i] >= need.Count ? ORDER_PARTIAL
-                    : ORDER_NEEDED, need.PieceId,
+                // 绿色需求槽表示该项已够，整单可交付另由交付按钮表示。
+                requirements[i].Set(order.Ready || order.Owned[i] >= need.Count ? ORDER_SATISFIED : ORDER_NEEDED, need.PieceId,
                     order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count), need.Count, order.ShopBadges[i],
                     m_destroyToken);
             }

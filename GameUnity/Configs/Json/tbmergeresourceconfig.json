@@ -1,14 +1,14 @@
 [
   {
     "Type": 1,
-    "Icon": "ci_s_energy_big"
+    "Icon": "i_s_Energy01"
   },
   {
     "Type": 2,
-    "Icon": "ci_s_coin_big"
+    "Icon": "i_s_Coin01"
   },
   {
     "Type": 3,
-    "Icon": "ci_s_diamond_big"
+    "Icon": "i_s_Gem01"
   }
 ]

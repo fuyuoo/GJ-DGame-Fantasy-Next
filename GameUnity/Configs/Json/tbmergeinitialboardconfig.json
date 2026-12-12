@@ -225,7 +225,7 @@
         "Count": 25
       }
     ],
-    "RewardIcon": "ci_s_energy_big"
+    "RewardIcon": "i_s_Energy01"
   },
   {
     "Id": 22,
@@ -481,7 +481,7 @@
         "Count": 50
       }
     ],
-    "RewardIcon": "ci_s_energy_big"
+    "RewardIcon": "i_s_Energy01"
   },
   {
     "Id": 47,
@@ -573,7 +573,7 @@
         "Count": 10
       }
     ],
-    "RewardIcon": "ci_s_energy_big"
+    "RewardIcon": "i_s_Energy01"
   },
   {
     "Id": 55,

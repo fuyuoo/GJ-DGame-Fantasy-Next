@@ -17,6 +17,103 @@ using UnityEngine.UI;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
+    /// <summary>主稿的 7×9 棋盘。用真实屏幕射线拖过四角和中心，覆盖移动、交换与合成。</summary>
+    [UnityTest]
+    public IEnumerator BoardCornersAndCenterAcceptScreenDrags() => Run(BoardCornersAndCenterAcceptScreenDragsSteps());
+
+    private static IEnumerator BoardCornersAndCenterAcceptScreenDragsSteps()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var tables = ControlledTables(production, "board-drag-test");
+            var product = production.Pieces.Values.OrderBy(piece => piece.Id)
+                .First(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0);
+            tables.InitialCells = production.InitialBoard.Select((cell, index) =>
+            {
+                int piece = index switch { 0 or 56 => product.Id, 6 => product.MergeResultId, _ => 0 };
+                return new MergeInitialCell(cell.Id, cell.X, cell.Y, piece,
+                    piece == 0 ? CellState.Empty : CellState.Normal, 0, Array.Empty<RewardEntry>());
+            }).ToArray();
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            yield return WaitForIdle();
+            Assert.That((session.State.Width, session.State.Cells.Count), Is.EqualTo((7, 63)));
+            var cells = Enumerable.Range(0, 63).Select(i => Find($"MergeCell{i}")).ToArray();
+            var raycaster = cells[0].GetComponentInParent<GraphicRaycaster>();
+            Vector2 ScreenPoint(Vector3 world) => RectTransformUtility.WorldToScreenPoint(raycaster.eventCamera, world);
+            var centers = cells.Select(cell => ScreenPoint(cell.transform.position)).ToArray();
+            float side = centers[1].x - centers[0].x;
+            // #247 主稿格距 150，长屏按 1080 设计宽铺开，短屏允许缩小。
+            if (Screen.safeArea.height * 1080 / Screen.width >= 2350)
+                Assert.That(side * 1080 / Screen.width, Is.EqualTo(150f).Within(0.1f));
+            for (int i = 0; i < cells.Length; i++)
+            {
+                var rect = (RectTransform)cells[i].transform;
+                var size = ScreenPoint(rect.TransformPoint(rect.rect.max)) - ScreenPoint(rect.TransformPoint(rect.rect.min));
+                Assert.That(Vector2.Distance(size, Vector2.one * side), Is.LessThan(0.1f), $"格 {i} 正方形且无缝");
+                var expected = centers[0] + new Vector2(i % 7, -(i / 7)) * side;
+                Assert.That(Vector2.Distance(centers[i], expected), Is.LessThan(0.1f), $"格 {i} 等距");
+                Assert.That(RaycastTop(expected).transform.IsChildOf(rect), Is.True, $"格 {i} 可点");
+                if (i is 0 or 6 or 31 or 56 or 62)
+                {
+                    foreach (var corner in new[] { new Vector2(-1, -1), new Vector2(-1, 1), new Vector2(1, -1), Vector2.one })
+                        Assert.That(RaycastTop(expected + corner * (side / 2 - 1)).transform.IsChildOf(rect),
+                            Is.True, $"格 {i} 距角点一像素处仍命中本格");
+                }
+            }
+            var viewport = (RectTransform)Find("m_rectOrderScroll").transform;
+            var bottom = (RectTransform)Find("m_rectBottomPart").transform;
+            Assert.That(centers[0].y + side / 2, Is.LessThan(ScreenPoint(viewport.TransformPoint(viewport.rect.min)).y));
+            Assert.That(centers[62].y - side / 2, Is.GreaterThan(ScreenPoint(bottom.TransformPoint(bottom.rect.max)).y));
+            yield return Tap(0);
+            Assert.That(Find("m_tfChooseFrame").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyBoardSelect"));
+            Assert.That(Vector2.Distance(ScreenPoint(Find("m_tfChooseFrame").transform.position), centers[0]),
+                Is.LessThan(0.1f), "左上角选中框对齐格心");
+            yield return CaptureSettled("board-selected-corner");
+
+            IEnumerator DragAcross(int source, int target)
+            {
+                var pointer = new PointerEventData(EventSystem.current)
+                {
+                    position = centers[source], pointerPressRaycast = new RaycastResult { module = raycaster }
+                };
+                var drag = ExecuteEvents.GetEventHandler<IDragHandler>(RaycastTop(pointer.position));
+                Assert.That(drag, Is.SameAs(cells[source]));
+                ExecuteEvents.Execute(drag, pointer, ExecuteEvents.beginDragHandler);
+                pointer.position = centers[target];
+                ExecuteEvents.Execute(drag, pointer, ExecuteEvents.dragHandler);
+                yield return null;
+                pointer.pointerCurrentRaycast = new RaycastResult { gameObject = RaycastTop(pointer.position) };
+                ExecuteEvents.Execute(drag, pointer, ExecuteEvents.endDragHandler);
+                yield return WaitForIdle();
+                AssertBoard(session.State);
+            }
+
+            yield return DragAcross(0, 31);
+            Assert.That(session.State.Cells[31], Is.EqualTo(product.Id));
+            yield return DragAcross(31, 6);
+            Assert.That(session.State.Cells[31], Is.EqualTo(product.MergeResultId), "交换");
+            Assert.That(session.State.Cells[6], Is.EqualTo(product.Id));
+            yield return DragAcross(6, 62);
+            Assert.That(session.State.Cells[62], Is.EqualTo(product.Id));
+            yield return DragAcross(62, 56);
+            Assert.That(session.State.Cells[56], Is.EqualTo(product.MergeResultId), "合成");
+            yield return Click(Find("m_btnCloseBoard"));
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
     /// <summary>
     /// GM 离线棋盘：链顶棋子格显示满级标、次顶级不显示；资源链顶另有前后两层满级光效在播，拖起时跟着棋子走，产品链顶没有；手动发射器显示星星和体力闪电，自动发射器只有星星，充能中都不显示；
     /// 点击发射器的产物落地后该格光环在播、播完收起；GM 生成的棋子和合成掉落不播光环；光环播到一半关闭棋盘页，重开后没有光环。

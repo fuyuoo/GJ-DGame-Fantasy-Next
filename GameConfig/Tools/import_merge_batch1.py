@@ -8,10 +8,10 @@
 
 重写范围：棋子配置表、棋子文本表、格子状态配置表、初始棋盘配置表、背包扩容配置表、订单配置表、日奖励配置表，
 每次运行整表重写。
-不在范围内、导入后手工维护的三张表（本脚本不读也不写，重跑不会动它们）：
+不在重写范围内、手工维护的三张表：
 - 界面文本表.xlsx：棋盘界面、提示和同步状态的固定文案，文本 ID 51000001 起，直接在表里增改。
 - GameConfig杂项配置表.xlsx：数值来自 spec #4，由策划在表里调整。
-- 资源配置表.xlsx：体力、金币、钻石的图标，只导客户端。
+- 资源配置表.xlsx：体力、金币、钻石的图标，只导客户端。本脚本只读体力图标。
 
 过滤、映射和修正规则
 - 棋子表（来源 ItemData）
@@ -40,8 +40,8 @@
   普通格的交付订单开关修正为可交付；可激活、可处置、可入包三列只有普通格为 true（来源 CanTap 沿用“可选中”
   的含义，7 行全为 true，不导入）；CanMatchOrder、CanUnlockMask_Level 不导入。
 - 初始棋盘表（来源 FirstBoard）：63 格全部导入；解锁天数只保留经营日遮罩格；奖励 `[ID, 图标, 数量, _]`
-  的 ID 1/2/3 映射为体力/金币/钻石，4（经验）不导入，其余 ID 视为棋子；奖励图标取第 2 项在
-  ItemResource 中的资源名（只导客户端，奖励遮罩格逐格显示）。
+  的 ID 1/2/3 映射为体力/金币/钻石，4（经验）不导入，其余 ID 视为棋子。体力奖励图标取本工程
+  资源配置表的体力 Icon（spec #247），其余奖励保留第 2 项在 ItemResource 中的专图（只导客户端）。
 - 背包扩容表（来源 ItemBackpackExpandConfig）：24 行全部导入，键为扩容后的格数。
 - 订单表（来源 OrderData）：只导入被日奖励表引用的订单，其余（旧版本）不导入。需求 `[棋子, 数量]` 1–2 项原样
   导入；奖励 `[ID, 数量]` 的 ID 1/2/3 映射为体力/金币/钻石，4（经验）剔除，其余 ID 视为棋子。OrderType、
@@ -55,6 +55,7 @@
 import re
 import struct
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import openpyxl
@@ -63,7 +64,8 @@ OUT = Path(__file__).resolve().parents[1] / "Datas" / "二合"
 TEXT_ID_BASE = 50000000
 KINDS = {1: "普通产品", 2: "发射器", 8: "前置物", 4: "资源棋子"}
 STATES = {1: "空格", 2: "普通格", 3: "气泡格", 4: "半遮罩格", 5: "经营日遮罩", 6: "普通遮罩", 7: "奖励遮罩"}
-RESOURCES = {1: "体力", 2: "金币", 3: "钻石"}
+STAMINA = 1
+RESOURCES = {STAMINA: "体力", 2: "金币", 3: "钻石"}
 DIAMOND, PRODUCT, MIN_SHOP_PRICE = 3, 1, 2
 # 导入报告核对的兜底池（spec #200 商城配置表 ShelfFallbackPool 的正式值）。
 SHELF_FALLBACK_POOL = (302, 303, 304, 305, 306, 307)
@@ -167,6 +169,17 @@ def read_order(r):
 def read_day(r):
     return {"ID": r.i32(), "DayRewards": [r.ints() for _ in range(r.take("h"))], "ServiceTarget": r.i32(),
             "OrderList": r.ints()}
+
+
+def read_stamina_icon():
+    with closing(openpyxl.load_workbook(OUT / "资源配置表.xlsx", read_only=True, data_only=True)) as book:
+        rows = book["资源配置表"].values
+        header = next(rows)
+        kind, icon = header.index("Type"), header.index("Icon")
+        matches = [row[icon] for row in rows if not row[0] and row[kind] == RESOURCES[STAMINA]]
+    if len(matches) != 1 or not matches[0]:
+        raise SystemExit("资源配置表[Type=体力].Icon 必须有且仅有一行且图标不能为空")
+    return matches[0]
 
 
 def write(name, sheet, header, rows):
@@ -303,13 +316,15 @@ def main(source):
 
     state_rows = [state_row(row) for row in statuses]
 
+    stamina_icon = read_stamina_icon()
     board_rows = []
     for cell in load("FirstBoard", read_board):
         reward = cell["Rewards"]
         if reward and reward[0] == 4:
             reward = []
-        reward_icon = icons[reward[1]] if reward else None
+        reward_icon = None
         if reward:
+            reward_icon = stamina_icon if reward[0] == STAMINA else icons[reward[1]]
             kind = RESOURCES.get(reward[0])
             reward = f"{kind},0,{reward[2]}" if kind else f"棋子,{known(reward[0], '初始棋盘奖励')},{reward[2]}"
         board_rows.append([cell["ID"], *cell["PositionXY"], known(cell["Item_Id"], f"初始棋盘 {cell['ID']}"),

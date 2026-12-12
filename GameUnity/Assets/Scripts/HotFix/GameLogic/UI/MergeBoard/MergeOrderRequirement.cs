@@ -14,7 +14,7 @@ namespace GameLogic
         public void Init(Action<int> clicked) => m_clicked = clicked;
 
         /// <summary>显示一项需求；只要一个的需求不写数量。</summary>
-        /// <param name="background">底板图：整单凑齐、这一项够了或还差。</param>
+        /// <param name="background">需求槽底图：这一项已够或还差。</param>
         /// <param name="pieceId">需求棋子，图标取它的。</param>
         /// <param name="owned">显示的已有数量。</param>
         /// <param name="need">需要的数量。</param>

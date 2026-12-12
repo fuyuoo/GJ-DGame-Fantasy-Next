@@ -24,7 +24,7 @@ namespace GameLogic
         DayReward
     }
 
-    /// <summary>链卡的订单状态，与订单卡需求底板同一判定；按优先级从低到高，多张订单需要同一棋子时取最高的。</summary>
+    /// <summary>详情链卡的订单状态按优先级从低到高分三档。订单卡的需求底图只区分数量已够和不足。</summary>
     internal enum MergeDetailOrderStatus
     {
         /// <summary>不足或没有订单需要：默认底图。</summary>
@@ -296,7 +296,7 @@ namespace GameLogic
             return false;
         }
 
-        /// <summary>订单卡需求底板的同一判定：整单凑齐优先，其次这一项已够。</summary>
+        /// <summary>多张订单需要同一棋子时取最高状态，整单凑齐优先，其次这一项已够。</summary>
         private static MergeDetailOrderStatus OrderStatus(int pieceId, IReadOnlyList<MergeOrderViewData> orders)
         {
             var status = MergeDetailOrderStatus.None;

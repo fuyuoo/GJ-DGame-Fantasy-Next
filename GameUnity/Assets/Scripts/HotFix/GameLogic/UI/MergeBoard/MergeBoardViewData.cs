@@ -17,6 +17,9 @@ namespace GameLogic
         public int Stamina;
         public int Gold;
         public int Diamond;
+        /// <summary>背包入口显示已用格数 / 已解锁容量。</summary>
+        public int BagCount;
+        public int BagCapacity;
         /// <summary>离下一点体力恢复还有多少秒；体力不低于上限时为 -1，不显示倒计时。</summary>
         public long StaminaCountdown = -1;
         /// <summary>每格发射器的剩余充能时间占一个充能周期的比例，0 为没有在充能；逐逻辑秒单独更新。</summary>
@@ -106,6 +109,7 @@ namespace GameLogic
                 Array.Clear(OrderBadges, 0, count);
             }
             Day = Stamina = Gold = Diamond = DepotCount = DepotTopPiece = StaminaPerPurchase = StaminaPrice = 0;
+            BagCount = BagCapacity = 0;
             StaminaCountdown = ShelfCountdown = -1;
             ProgressDone = ProgressTotal = 0;
             ProgressCard = MergeProgressCard.Hidden;

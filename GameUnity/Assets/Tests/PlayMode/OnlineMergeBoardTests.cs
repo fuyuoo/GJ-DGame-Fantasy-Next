@@ -414,6 +414,7 @@ public sealed class OnlineMergeBoardTests
         yield return online.EnterBoard();
         var session = online.BoardSession;
         var batches = online.Batches;
+        Assert.That(Exists("m_btnSave") || Exists("m_btnClear"), Is.False, "联机棋盘隐藏 GM 保存和清空");
 
         var first = FirstMergeablePair(session);
         yield return Drag(first.Source, first.Source);
@@ -425,7 +426,8 @@ public sealed class OnlineMergeBoardTests
         yield return MergeSecondPair(session, second);
         Assert.That(online.Confirmed, Is.Zero, "首条确认被暂扣，客户端还没有收到任何确认");
         yield return WaitFor(() => Feedback().Contains("操作尚未确认"), "确认超时后可以重试");
-        yield return Click(Find("m_btnRetry"));
+        yield return CaptureSettled("online-board-retry");
+        yield return ClickDetailButton(Find("m_btnRetry"));
         yield return WaitFor(() => online.Confirmed == 2, "原序号重试成功");
         Assert.That(batches[1].Branch, Is.EqualTo(batches[0].Branch));
         Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, MergeCommandType.Drag, first.Source, first.Target) }));
@@ -824,7 +826,7 @@ public sealed class OnlineMergeBoardTests
             Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble)), "气泡的说明是来源的固定文案");
         yield return Capture($"{prefix}-bubble-selected");
         var beforeRelease = session.State;
-        yield return Click(Find("m_btnReleaseBubble"));
+        yield return ClickDetailButton(Find("m_btnReleaseBubble"));
         Assert.That(session.State.States[bubble], Is.EqualTo(CellState.Normal));
         Assert.That(session.State.Cells[bubble], Is.EqualTo(putBubble.OrderID), "释放保留原棋子");
         Assert.That(session.State.Diamond, Is.EqualTo(beforeRelease.Diamond - releasePrice));

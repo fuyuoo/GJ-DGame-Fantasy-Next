@@ -82,15 +82,18 @@ internal static class DisposalCases
 
         board.Logic.StoreToBag(SellCell);
         Check.Sequence([Sellable], board.Session.State.Backpack, "棋子进背包");
+        Check.Equal((1, 1), (data.BagCount, data.BagCapacity), "入包即显示已用格数和当前容量");
         board.AssertShows(board.Session.State, "入包立即离开棋盘");
 
         board.Logic.ExpandBag();
         Check.Equal(2, board.Session.State.BackpackCapacity, "扩容加一格");
+        Check.Equal((1, 2), (data.BagCount, data.BagCapacity), "扩容即时更新，分母不取扩容上限");
         Check.Equal(opening.Diamond - SecondSlotPrice, board.Session.State.Diamond, "扩容按扩容表的价格扣钻石");
         Check.Equal(board.Session.State.Diamond, data.Diamond, "扩容花的钻石立即扣");
 
         board.Logic.TakeFromBag(0);
         Check.Equal(0, board.Session.State.Backpack.Count, "出包后背包为空");
+        Check.Equal((0, 2), (data.BagCount, data.BagCapacity), "出包后保留扩容后的容量");
         Check.Equal(Sellable, board.Session.State.Cells[SellCell], "取到行优先第一个空格");
         Check.Equal(0, board.View.Pending.Count(), "入包、扩容、出包都不播表现");
         board.AssertShows(board.Session.State, "出包立即显示");

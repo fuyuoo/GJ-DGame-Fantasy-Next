@@ -6,11 +6,12 @@ using DGame;
 using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GameLogic
 {
     /// <summary>
-    /// 棋盘页。布局与素材按来源工程 UI_ItemBoard、UI_TopBar 还原；显示内容全部来自 <see cref="MergeBoardViewLogic"/> 给的参数。
+    /// 棋盘页。显示内容来自 <see cref="MergeBoardViewLogic"/> 给的参数。
     /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
@@ -19,9 +20,12 @@ namespace GameLogic
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
+        private const int TEXT_SKIP = 51000006;
+        private const int TEXT_POP = 51000007;
+        private const int TEXT_SAVE = 51000008;
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
-        private const int TEXT_SKIP = 51000006;
+        private const int TEXT_RETRY = 51000011;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
         // 来源 TopBarViewAdapter：顶栏打开商城时播。
@@ -31,11 +35,10 @@ namespace GameLogic
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
         private MergeBoardPresenter m_presenter;
-        // 格子棋子图标与飞行图标共用，关闭时卸载。
+        // 顶栏、棋子与飞行图标共用，关闭时卸载。
         private readonly MergeIconCache m_icons = new();
         // 离线棋盘才有，保存、清空按钮只在离线时显示。
         private OfflineMergeBoardSession m_offline;
-        private UITextIDBinder m_clearLabel;
         private bool m_confirmClear;
         // 最近一次显示参数；体力不足弹窗、商城和进度弹窗打开时取它。
         private MergeBoardViewData m_viewData;
@@ -59,7 +62,6 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform, m_rectDesign);
             var session = (IMergeBoardSession)UserData;
             m_offline = session as OfflineMergeBoardSession;
-            m_clearLabel = m_btnClear.GetComponentInChildren<UITextIDBinder>(true);
             m_btnSave.gameObject.SetActive(m_offline != null);
             m_btnClear.gameObject.SetActive(m_offline != null);
             m_btnCloseBoard.gameObject.SetActive(CanEscClose);
@@ -87,22 +89,26 @@ namespace GameLogic
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
-            MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectOrders,
-                m_rectOrderScroll, m_orderBar.Template.rectTransform, m_orderBar.Template.Card, m_rectScenery,
-                m_rectWindowFrame);
+            MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,
+                m_rectOrderScroll, m_rectScenery,
+                m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
             m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, m_btnBag.transform,
-                m_viewLogic, m_icons);
+                m_viewLogic, m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite },
+                m_imgMaskCorner.sprite);
+            var resourceTargets = new Dictionary<RewardType, Transform>
+            {
+                [RewardType.Stamina] = m_tfEnergyImg,
+                [RewardType.Gold] = m_tfCoinImg,
+                [RewardType.Diamond] = m_tfDiamondImg
+            };
+            foreach (var target in resourceTargets)
+                target.Value.GetComponent<Image>().sprite = m_icons.Get(MergeIcons.Resource(target.Key).Icon);
             m_presenter = new MergeBoardPresenter(gameObject, m_tfFly, m_tfRewardFly, new Dictionary<RewardType, GameObject>
             {
                 [RewardType.Stamina] = m_goRewardFlyStamina,
                 [RewardType.Gold] = m_goRewardFlyGold,
                 [RewardType.Diamond] = m_goRewardFlyDiamond
-            }, m_goRewardFlyPiece, new Dictionary<RewardType, Transform>
-            {
-                [RewardType.Stamina] = m_tfEnergyImg,
-                [RewardType.Gold] = m_tfCoinImg,
-                [RewardType.Diamond] = m_tfDiamondImg
-            }, m_grid, m_orderBar, m_btnBag.transform, session, m_icons);
+            }, m_goRewardFlyPiece, resourceTargets, m_grid, m_orderBar, m_btnBag.transform, session, m_icons);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -176,7 +182,7 @@ namespace GameLogic
             if (m_confirmClear)
                 m_offline.Clear();
             m_confirmClear = !m_confirmClear;
-            m_clearLabel.TextID = m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR;
+            m_textBoardClear.text = G.R(m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
@@ -190,6 +196,7 @@ namespace GameLogic
 
         protected override void RegisterEvent()
         {
+            AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => m_viewLogic.Refresh());
             AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
                 (session, commit) => m_viewLogic.OnCommitted(session, commit));
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged,
@@ -256,6 +263,8 @@ namespace GameLogic
             m_btnPopBubble.gameObject.SetActive(data.CanPopBubble);
             m_btnReleaseBubble.gameObject.SetActive(data.ReleasePrice >= 0);
             m_btnSkipCharge.gameObject.SetActive(data.SkipPrice >= 0);
+            if (data.CanPopBubble)
+                m_textPopBubble.text = G.R(TEXT_POP);
             m_tmpReleasePrice.text = PriceLabel(data.ReleasePrice, TEXT_GET);
             m_tmpSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
 
@@ -270,7 +279,15 @@ namespace GameLogic
             m_btnPieceDetail.gameObject.SetActive(data.DetailPiece != 0);
             m_textInfoTitle.text = data.Title;
             m_textFeedback.text = data.Description;
+            m_textBagCount.text = data.BagCapacity > 0 ? $"{data.BagCount}/{data.BagCapacity}" : string.Empty;
+            if (m_offline != null)
+            {
+                m_textBoardSave.text = G.R(TEXT_SAVE);
+                m_textBoardClear.text = G.R(m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
+            }
             m_btnRetry.gameObject.SetActive(data.CanRetry);
+            if (data.CanRetry)
+                m_textBoardRetry.text = G.R(TEXT_RETRY);
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。
