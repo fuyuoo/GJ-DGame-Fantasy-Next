@@ -33,6 +33,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         BubbleReleasePrice = _buf.ReadInt();
         Disposal = (MergeDisposal)_buf.ReadInt();
         SellPrice = _buf.ReadInt();
+        ShopDiamondPrice = _buf.ReadInt();
         {int n0 = _buf.ReadSize(); AfterMergeDrops = new System.Collections.Generic.List<MergeDropWeight>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeDropWeight _e0;  _e0 = global::GameProto.MergeDropWeight.DeserializeMergeDropWeight(_buf); AfterMergeDrops.Add(_e0);}}
         {int n0 = _buf.ReadSize(); DropBag = new System.Collections.Generic.List<MergeBagEntry>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeBagEntry _e0;  _e0 = global::GameProto.MergeBagEntry.DeserializeMergeBagEntry(_buf); DropBag.Add(_e0);}}
         UsesPerLayer = _buf.ReadInt();
@@ -98,6 +99,10 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// 售价（金币），只在出售时有效
     /// </summary>
     public int SellPrice;
+    /// <summary>
+    /// 商城货架售价（钻石），0 为不上架；低于 2 的不上架
+    /// </summary>
+    public int ShopDiamondPrice;
     /// <summary>
     /// 合成出本棋子后的掉落：棋子,权重,气泡秒数；棋子 0 为不掉落
     /// </summary>
@@ -168,6 +173,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         other.BubbleReleasePrice = BubbleReleasePrice;
         other.Disposal = Disposal;
         other.SellPrice = SellPrice;
+        other.ShopDiamondPrice = ShopDiamondPrice;
         other.AfterMergeDrops = AfterMergeDrops == null ? null : new System.Collections.Generic.List<MergeDropWeight>(); if (AfterMergeDrops != null) foreach (var _e in AfterMergeDrops) { other.AfterMergeDrops.Add(_e == null ? null : (MergeDropWeight)_e.DeepCopyObject()); }
         other.DropBag = DropBag == null ? null : new System.Collections.Generic.List<MergeBagEntry>(); if (DropBag != null) foreach (var _e in DropBag) { other.DropBag.Add(_e == null ? null : (MergeBagEntry)_e.DeepCopyObject()); }
         other.UsesPerLayer = UsesPerLayer;
@@ -216,6 +222,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
         + "BubbleReleasePrice:" + BubbleReleasePrice + ","
         + "Disposal:" + Disposal + ","
         + "SellPrice:" + SellPrice + ","
+        + "ShopDiamondPrice:" + ShopDiamondPrice + ","
         + "AfterMergeDrops:" + Luban.StringUtil.CollectionToString(AfterMergeDrops) + ","
         + "DropBag:" + Luban.StringUtil.CollectionToString(DropBag) + ","
         + "UsesPerLayer:" + UsesPerLayer + ","

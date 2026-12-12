@@ -39,6 +39,7 @@ namespace GameLogic
             bubbleReleasePrice: row.BubbleReleasePrice,
             disposal: (PieceDisposal)row.Disposal,
             sellPrice: row.SellPrice,
+            shopDiamondPrice: row.ShopDiamondPrice,
             afterMergeDrops: row.AfterMergeDrops.ConvertAll(drop => new PieceDrop(drop.PieceId, drop.Weight, drop.BubbleSeconds)),
             // 非发射器行误填了发射器字段时也带上，交给共享核心照常校验并计入配置版本。
             emitter: (PieceKind)row.Kind == PieceKind.Emitter || row.EmitMode != null || row.DropBag.Count > 0 ||
@@ -73,7 +74,16 @@ namespace GameLogic
             staminaFreePurchases: row.StaminaFreePurchases,
             staminaPrices: row.StaminaPrices,
             staminaCapAfterPurchase: row.StaminaCapAfterPurchase,
-            dayResetOffsetSeconds: row.DayResetOffsetSeconds);
+            dayResetOffsetSeconds: row.DayResetOffsetSeconds,
+            shelfUnlockDay: row.ShelfUnlockDay,
+            shelfRefreshSeconds: row.ShelfRefreshSeconds,
+            shelfRefreshPrices: row.ShelfRefreshPrices,
+            shelfPurchaseLimits: row.ShelfPurchaseLimits,
+            shelfFallbackPool: row.ShelfFallbackPool,
+            shelfLastOneWeight: row.ShelfLastOneWeight,
+            shelfLowerLevelChance: row.ShelfLowerLevelChance,
+            shelfDiscountSlotWeights: row.ShelfDiscountSlotWeights,
+            shelfDiscounts: row.ShelfDiscounts.ConvertAll(discount => new ShelfDiscount(discount.Discount, discount.Weight)));
 
         public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
 

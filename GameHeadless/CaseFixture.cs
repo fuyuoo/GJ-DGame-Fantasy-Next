@@ -27,15 +27,30 @@ internal static class CaseFixture
             skipChargeMinPrice: skipChargeMinPrice, backpackInitialSlots: backpackInitialSlots,
             backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds);
 
+    /// <summary>默认货架解锁经营日：大于任何自建夹具的经营日数，货架走不到，兜底池可以留空。</summary>
+    public const int ShelfLockedDay = 99;
+
     /// <summary>
     /// 受控的商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
-    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。用例只写与默认值不同的项。
+    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。货架字段取 spec #200 的正式值（间隔 21600 秒、
+    /// 刷新价 [10,20,30,50]、限购 [1,2,2,3,3,3]、“只差一个”权重 3、卖低一级 5000、打折格数权重 [50,35,15]、
+    /// 折扣档 3000–6000），只有解锁经营日为 <see cref="ShelfLockedDay"/>、兜底池为空：自建棋子表凑不出 6 个可售棋子。
+    /// 用例只写与默认值不同的项。
     /// </summary>
     public static MergeShopSettings Shop(int staminaProductId = 1, int staminaPerPurchase = 100, int staminaFreePurchases = 1,
-        int[]? staminaPrices = null, int staminaCapAfterPurchase = 999, int dayResetOffsetSeconds = 72000) =>
+        int[]? staminaPrices = null, int staminaCapAfterPurchase = 999, int dayResetOffsetSeconds = 72000,
+        int shelfUnlockDay = ShelfLockedDay, int shelfRefreshSeconds = 21600, int[]? shelfRefreshPrices = null,
+        int[]? shelfPurchaseLimits = null, int[]? shelfFallbackPool = null, int shelfLastOneWeight = 3,
+        int shelfLowerLevelChance = 5000, int[]? shelfDiscountSlotWeights = null, ShelfDiscount[]? shelfDiscounts = null) =>
         new(staminaProductId: staminaProductId, staminaPerPurchase: staminaPerPurchase,
             staminaFreePurchases: staminaFreePurchases, staminaPrices: staminaPrices ?? [10, 10, 10, 20, 20, 30, 30],
-            staminaCapAfterPurchase: staminaCapAfterPurchase, dayResetOffsetSeconds: dayResetOffsetSeconds);
+            staminaCapAfterPurchase: staminaCapAfterPurchase, dayResetOffsetSeconds: dayResetOffsetSeconds,
+            shelfUnlockDay: shelfUnlockDay, shelfRefreshSeconds: shelfRefreshSeconds,
+            shelfRefreshPrices: shelfRefreshPrices ?? [10, 20, 30, 50],
+            shelfPurchaseLimits: shelfPurchaseLimits ?? [1, 2, 2, 3, 3, 3], shelfFallbackPool: shelfFallbackPool ?? [],
+            shelfLastOneWeight: shelfLastOneWeight, shelfLowerLevelChance: shelfLowerLevelChance,
+            shelfDiscountSlotWeights: shelfDiscountSlotWeights ?? [50, 35, 15],
+            shelfDiscounts: shelfDiscounts ?? [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]);
 
     /// <summary>
     /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；

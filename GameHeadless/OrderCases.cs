@@ -269,7 +269,7 @@ internal static class OrderCases
         var initial = InitialCells(width, cells, rewards);
         MergePiece Piece(int id, int chain, int level, int result) => new(id: id, kind: PieceKind.Product, resourceType: null,
             level: level, chainId: chain, mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0,
-            disposal: PieceDisposal.Delete, sellPrice: 0, afterMergeDrops: [], emitter: null);
+            disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [], emitter: null);
         MergeOrder Order(int id, (int Piece, int Count)[] needs, params RewardEntry[] gives) =>
             new(id, needs.Select(need => new PieceCount(need.Piece, need.Count)).ToArray(), gives);
         RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);

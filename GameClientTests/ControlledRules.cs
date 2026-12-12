@@ -42,11 +42,16 @@ internal static class ControlledRules
 
     /// <summary>
     /// 商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
-    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。
+    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。货架字段取 spec #200 的正式值，只有解锁经营日为 99
+    /// （大于用例会到达的天数，货架走不到）、兜底池为空：这张棋子表凑不出 6 个可售棋子。
     /// </summary>
     public static MergeShopSettings Shop() =>
         new(staminaProductId: StaminaProduct, staminaPerPurchase: 100, staminaFreePurchases: 1,
-            staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000);
+            staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000,
+            shelfUnlockDay: 99, shelfRefreshSeconds: 21600, shelfRefreshPrices: [10, 20, 30, 50],
+            shelfPurchaseLimits: [1, 2, 2, 3, 3, 3], shelfFallbackPool: [], shelfLastOneWeight: 3, shelfLowerLevelChance: 5000,
+            shelfDiscountSlotWeights: [50, 35, 15],
+            shelfDiscounts: [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]);
 
     /// <param name="cells">行优先的格子串，空格分隔。</param>
     /// <param name="rewards">奖励遮罩的奖励，键为格子下标。</param>
@@ -70,15 +75,15 @@ internal static class ControlledRules
         }).ToArray();
         MergePiece Product(int id, int chain, int level, int result, params PieceDrop[] drops) =>
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
-                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: drops, emitter: null);
         MergePiece Resource(int id, RewardType type, int chain, int level, int result, int value) =>
             new(id: id, kind: PieceKind.Resource, resourceType: type, level: level, chainId: chain, mergeResultId: result,
-                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [],
+                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: null);
         MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses) =>
             new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
-                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [],
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: mode, dropBag: [new PieceCount(bagPiece, 1)], usesPerLayer: uses,
                     layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: 0));
         return MergeRules.FromTables(new MergeRuleSources
@@ -92,7 +97,7 @@ internal static class ControlledRules
                 Product(8, 3, 2, 0), Product(Replacement, 4, 1, 0),
                 new MergePiece(id: Sellable, kind: PieceKind.Product, resourceType: null, level: 1, chainId: 8,
                     mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Sell,
-                    sellPrice: SellPrice, afterMergeDrops: [], emitter: null),
+                    sellPrice: SellPrice, shopDiamondPrice: 0, afterMergeDrops: [], emitter: null),
                 Resource(StaminaResource, RewardType.Stamina, 5, 1, 0, ResourceStamina),
                 Resource(GoldResource, RewardType.Gold, 9, 1, GoldResourceTop, 1),
                 Resource(GoldResourceTop, RewardType.Gold, 9, 2, 0, 2),

@@ -23,6 +23,9 @@
   - 发射方式：来源 (2, 1) 填“手动”，(2, 2) 填“自动”，其余留空。资源类型：资源棋子按 ItemType2 填体力 /
     金币 / 钻石，其余留空。
   - 资源收取值只取资源棋子的 ItemValue 数量；气泡释放价取 Cost。
+  - 商城钻石价（spec #200，货架售价）：取 ItemValue 里资源类型为钻石（3）的那一项的数量，只导入普通产品
+    （ItemType1=1）里值 ≥ 2 的，其余填 0（不上架）。资源棋子 12–16 的钻石项是收取值，不是售价，不导入；
+    普通产品里值为 1 的（301、501）也不导入。
   - 合成后掉落取 AfterMergeDrop，`[0, 权重]` 补成 `0,权重,0`；掉落袋取 DropItemPoint（DropItem 不用）。
   - 掉落袋、每层次数、层数、充能秒数、跳过系数、耗尽物只取发射器行（403 等前置物上的同名数据不导入）。
   - 名称与说明：文本 ID = 50000000 + 来源 ItemTipsTitle / ItemTipsDescription；中文取 LanguageCN，
@@ -56,6 +59,9 @@ TEXT_ID_BASE = 50000000
 KINDS = {1: "普通产品", 2: "发射器", 8: "前置物", 4: "资源棋子"}
 STATES = {1: "空格", 2: "普通格", 3: "气泡格", 4: "半遮罩格", 5: "经营日遮罩", 6: "普通遮罩", 7: "奖励遮罩"}
 RESOURCES = {1: "体力", 2: "金币", 3: "钻石"}
+DIAMOND, PRODUCT, MIN_SHOP_PRICE = 3, 1, 2
+# 导入报告核对的兜底池（spec #200 商城配置表 ShelfFallbackPool 的正式值）。
+SHELF_FALLBACK_POOL = (302, 303, 304, 305, 306, 307)
 DAY_MASK, NORMAL = 5, 2
 # 来源发射器 (ItemType1, ItemType2) → 本工程 MergeEmitMode 枚举里的别名。
 EMITTERS = {(2, 1): "手动", (2, 2): "自动"}
@@ -209,7 +215,7 @@ def main(source):
             raise SystemExit(f"{where} 引用了未导入的棋子 {piece_id}")
         return piece_id
 
-    piece_rows, text_rows, cut = [], [], []
+    piece_rows, text_rows, cut, shop_prices, lower = [], [], [], {}, {}
     for item in pieces:
         piece_id, kind = item["ID"], item["ItemType1"]
         emit_mode = EMITTERS.get((kind, item["ItemType2"]))
@@ -218,10 +224,16 @@ def main(source):
         if result and result not in ids:
             cut.append(f"{piece_id}→{result}")
             result = 0
+        if result:
+            lower.setdefault(result, []).append(piece_id)
         if resource and item["ItemValue"][0][0] != item["ItemType2"]:
             raise SystemExit(f"资源棋子 {piece_id} 的 ItemValue 类型与 ItemType2 不一致")
         price = item["SellPrice"]
-        drops = [(known(drop[0], f"棋子 {piece_id} 合成后掉落") if drop[0] else 0, drop[1],
+        diamond = next((value[1] for value in item["ItemValue"] if value and value[0] == DIAMOND), 0)
+        shop_price = diamond if kind == PRODUCT and diamond >= MIN_SHOP_PRICE else 0
+        if shop_price:
+            shop_prices[piece_id] = shop_price
+        drops =[(known(drop[0], f"棋子 {piece_id} 合成后掉落") if drop[0] else 0, drop[1],
                   drop[2] if len(drop) > 2 else 0) for drop in item["AfterMergeDrop"]]
         bag = [(known(entry[0], f"棋子 {piece_id} 掉落袋"), entry[1]) for entry in item["DropItemPoint"]] if emitter else []
         depleted = item["DropItemLastID"] if emitter else 0
@@ -230,7 +242,7 @@ def main(source):
             piece_id, KINDS[kind],
             emit_mode, RESOURCES[item["ItemType2"]] if resource else None, item["ItemLevel"],
             item["ItemTypeID"], result or None, item["ItemValue"][0][1] if resource else 0, item["Cost"],
-            "出售" if price > 0 else "删除" if price == 0 else "不可处置", max(price, 0),
+            "出售" if price > 0 else "删除" if price == 0 else "不可处置", max(price, 0), shop_price,
             ";".join(",".join(map(str, drop)) for drop in drops) or None,
             ";".join(",".join(map(str, entry)) for entry in bag) or None,
             item["NumberDropPerStack"] if emitter else 0, item["MaxStack"] if emitter else 0,
@@ -327,6 +339,7 @@ def main(source):
             ("BubbleReleasePrice", "int#range=[0,]", None, "气泡释放价（钻石）"),
             ("Disposal", "MergeDisposal", None, "处置方式"),
             ("SellPrice", "int#range=[0,]", None, "售价（金币），只在出售时有效"),
+            ("ShopDiamondPrice", "int#range=[0,]", None, "商城货架售价（钻石），0 为不上架；低于 2 的不上架"),
             ("AfterMergeDrops", "(list#sep=;),MergeDropWeight", None,
              "合成出本棋子后的掉落：棋子,权重,气泡秒数；棋子 0 为不掉落"),
             ("DropBag", "(list#sep=;),MergeBagEntry", None, "掉落袋：棋子,数量"),
@@ -381,6 +394,17 @@ def main(source):
     for name, count in counts.items():
         print(f"{name}：{count} 行")
     print("置空的合成结果：" + "、".join(cut))
+    needed = sorted({piece_id for row in order_rows for piece_id, _ in
+                     (map(int, need.split(",")) for need in row[1].split(";"))})
+    unsold = [piece_id for piece_id in needed if piece_id not in shop_prices]
+    unsold_lower = [f"{piece_id}←{source}" for piece_id in needed for source in lower.get(piece_id, [])
+                    if source not in shop_prices]
+    print(f"商城钻石价：导入 {len(shop_prices)} 个棋子；兜底池 "
+          + "、".join(f"{piece_id}={shop_prices.get(piece_id, 0)}" for piece_id in SHELF_FALLBACK_POOL)
+          + "；资源棋子带价：" + ("、".join(str(i) for i in shop_prices if by_id[i]["ItemType1"] == 4) or "无"))
+    print(f"订单需求 {len(needed)} 种棋子，不可售：{'、'.join(map(str, unsold)) or '无'}；"
+          f"低一级不可售：{'、'.join(unsold_lower) or '无'}；"
+          f"合成结果被多颗棋子共用：{'、'.join(f'{k}←{v}' for k, v in lower.items() if len(v) > 1) or '无'}")
     print(f"来源订单 {len(orders)} 行，未被日奖励引用而不导入 {len(orders) - len(order_rows)} 行；"
           f"剔除经验奖励 {experience} 条")
     print(f"来源日奖励 {sum(len(day['DayRewards']) for day in days)} 条，过滤："

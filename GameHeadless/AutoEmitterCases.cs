@@ -359,12 +359,12 @@ internal static class AutoEmitterCases
         var initial = InitialCells(width, cells);
         MergePiece Product(int id, int chain, int level, int result) =>
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
-                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: [], emitter: null);
         MergePiece Emitter(int id, int chain, EmitMode mode, int uses, PieceCount[] bag, int level = 1, int result = 0,
             int depleted = 0) =>
             new(id: id, kind: PieceKind.Emitter, resourceType: null, level: level, chainId: chain, mergeResultId: result,
-                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: mode, dropBag: bag, usesPerLayer: uses, layers: 1, chargeSeconds: 600,
                     skipChargeFactor: 2, depletedPieceId: depleted));

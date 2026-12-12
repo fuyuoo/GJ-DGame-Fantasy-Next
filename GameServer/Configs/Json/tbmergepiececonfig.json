@@ -10,6 +10,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -31,6 +32,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -52,6 +54,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -73,6 +76,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -94,6 +98,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -115,6 +120,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -136,6 +142,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -157,6 +164,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -178,6 +186,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -199,6 +208,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -220,6 +230,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -241,6 +252,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -262,6 +274,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -283,6 +296,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -304,6 +318,7 @@
     "BubbleReleasePrice": 100,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -324,6 +339,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -344,6 +360,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -364,6 +381,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -384,6 +402,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -404,6 +423,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 1,
     "SellPrice": 5,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -424,6 +444,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 1,
     "SellPrice": 6,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [
       {
         "PieceId": 106,
@@ -460,6 +481,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 1,
     "SellPrice": 7,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [
       {
         "PieceId": 107,
@@ -496,6 +518,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 1,
     "SellPrice": 8,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [
       {
         "PieceId": 108,
@@ -532,6 +555,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 1,
     "SellPrice": 9,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -552,6 +576,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -572,6 +597,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -592,6 +618,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -613,6 +640,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -643,6 +671,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -677,6 +706,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -711,6 +741,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -753,6 +784,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -799,6 +831,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -844,6 +877,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -864,6 +898,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 2,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -884,6 +919,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 4,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -904,6 +940,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 7,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -924,6 +961,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 1,
     "SellPrice": 5,
+    "ShopDiamondPrice": 15,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -944,6 +982,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 1,
     "SellPrice": 6,
+    "ShopDiamondPrice": 29,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -964,6 +1003,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 1,
     "SellPrice": 7,
+    "ShopDiamondPrice": 58,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -984,6 +1024,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 1,
     "SellPrice": 8,
+    "ShopDiamondPrice": 116,
     "AfterMergeDrops": [
       {
         "PieceId": 308,
@@ -1020,6 +1061,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 1,
     "SellPrice": 9,
+    "ShopDiamondPrice": 232,
     "AfterMergeDrops": [
       {
         "PieceId": 309,
@@ -1056,6 +1098,7 @@
     "BubbleReleasePrice": 256,
     "Disposal": 1,
     "SellPrice": 10,
+    "ShopDiamondPrice": 464,
     "AfterMergeDrops": [
       {
         "PieceId": 310,
@@ -1092,6 +1135,7 @@
     "BubbleReleasePrice": 512,
     "Disposal": 1,
     "SellPrice": 11,
+    "ShopDiamondPrice": 929,
     "AfterMergeDrops": [
       {
         "PieceId": 311,
@@ -1128,6 +1172,7 @@
     "BubbleReleasePrice": 1024,
     "Disposal": 1,
     "SellPrice": 12,
+    "ShopDiamondPrice": 1858,
     "AfterMergeDrops": [
       {
         "PieceId": 312,
@@ -1164,6 +1209,7 @@
     "BubbleReleasePrice": 2048,
     "Disposal": 1,
     "SellPrice": 13,
+    "ShopDiamondPrice": 3715,
     "AfterMergeDrops": [
       {
         "PieceId": 313,
@@ -1200,6 +1246,7 @@
     "BubbleReleasePrice": 4096,
     "Disposal": 1,
     "SellPrice": 14,
+    "ShopDiamondPrice": 7431,
     "AfterMergeDrops": [
       {
         "PieceId": 314,
@@ -1236,6 +1283,7 @@
     "BubbleReleasePrice": 8192,
     "Disposal": 1,
     "SellPrice": 15,
+    "ShopDiamondPrice": 14862,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1256,6 +1304,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1276,6 +1325,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1296,6 +1346,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1317,6 +1368,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -1347,6 +1399,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -1385,6 +1438,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -1427,6 +1481,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -1469,6 +1524,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -1515,6 +1571,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -1564,6 +1621,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1584,6 +1642,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 2,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1604,6 +1663,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 4,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1624,6 +1684,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 7,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1644,6 +1705,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 1,
     "SellPrice": 5,
+    "ShopDiamondPrice": 15,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1664,6 +1726,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 1,
     "SellPrice": 6,
+    "ShopDiamondPrice": 29,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1684,6 +1747,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 1,
     "SellPrice": 7,
+    "ShopDiamondPrice": 58,
     "AfterMergeDrops": [
       {
         "PieceId": 507,
@@ -1720,6 +1784,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 1,
     "SellPrice": 8,
+    "ShopDiamondPrice": 116,
     "AfterMergeDrops": [
       {
         "PieceId": 508,
@@ -1756,6 +1821,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 1,
     "SellPrice": 9,
+    "ShopDiamondPrice": 232,
     "AfterMergeDrops": [
       {
         "PieceId": 509,
@@ -1792,6 +1858,7 @@
     "BubbleReleasePrice": 256,
     "Disposal": 1,
     "SellPrice": 10,
+    "ShopDiamondPrice": 464,
     "AfterMergeDrops": [
       {
         "PieceId": 510,
@@ -1828,6 +1895,7 @@
     "BubbleReleasePrice": 512,
     "Disposal": 1,
     "SellPrice": 11,
+    "ShopDiamondPrice": 929,
     "AfterMergeDrops": [
       {
         "PieceId": 511,
@@ -1864,6 +1932,7 @@
     "BubbleReleasePrice": 1024,
     "Disposal": 1,
     "SellPrice": 12,
+    "ShopDiamondPrice": 1858,
     "AfterMergeDrops": [
       {
         "PieceId": 512,
@@ -1900,6 +1969,7 @@
     "BubbleReleasePrice": 2048,
     "Disposal": 1,
     "SellPrice": 13,
+    "ShopDiamondPrice": 3715,
     "AfterMergeDrops": [
       {
         "PieceId": 513,
@@ -1936,6 +2006,7 @@
     "BubbleReleasePrice": 4096,
     "Disposal": 1,
     "SellPrice": 14,
+    "ShopDiamondPrice": 7430,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1956,6 +2027,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1976,6 +2048,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -1996,6 +2069,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2017,6 +2091,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2055,6 +2130,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2093,6 +2169,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2139,6 +2216,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2185,6 +2263,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2231,6 +2310,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2288,6 +2368,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 5,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2308,6 +2389,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 11,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2328,6 +2410,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 22,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2348,6 +2431,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 43,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2368,6 +2452,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 115,
     "AfterMergeDrops": [
       {
         "PieceId": 705,
@@ -2404,6 +2489,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 301,
     "AfterMergeDrops": [
       {
         "PieceId": 706,
@@ -2440,6 +2526,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 645,
     "AfterMergeDrops": [
       {
         "PieceId": 707,
@@ -2476,6 +2563,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 1332,
     "AfterMergeDrops": [
       {
         "PieceId": 708,
@@ -2512,6 +2600,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 2721,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2532,6 +2621,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2552,6 +2642,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2572,6 +2663,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2593,6 +2685,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2623,6 +2716,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2657,6 +2751,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2691,6 +2786,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2725,6 +2821,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2763,6 +2860,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2801,6 +2899,7 @@
     "BubbleReleasePrice": 256,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -2838,6 +2937,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 9,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2858,6 +2958,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 17,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2878,6 +2979,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 35,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2898,6 +3000,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 70,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2918,6 +3021,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 1,
     "SellPrice": 5,
+    "ShopDiamondPrice": 139,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2938,6 +3042,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 9,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2958,6 +3063,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 17,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -2978,6 +3084,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 35,
     "AfterMergeDrops": [
       {
         "PieceId": 1003,
@@ -3014,6 +3121,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 70,
     "AfterMergeDrops": [
       {
         "PieceId": 1004,
@@ -3050,6 +3158,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 1,
     "SellPrice": 5,
+    "ShopDiamondPrice": 139,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3070,6 +3179,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3090,6 +3200,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3110,6 +3221,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3131,6 +3243,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -3157,6 +3270,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -3187,6 +3301,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -3217,6 +3332,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -3247,6 +3363,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -3281,6 +3398,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 0,
     "SellPrice": 0,
+    "ShopDiamondPrice": 0,
     "AfterMergeDrops": [],
     "DropBag": [
       {
@@ -3314,6 +3432,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 3,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3334,6 +3453,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 6,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3354,6 +3474,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 12,
     "AfterMergeDrops": [
       {
         "PieceId": 1203,
@@ -3390,6 +3511,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 23,
     "AfterMergeDrops": [
       {
         "PieceId": 1204,
@@ -3426,6 +3548,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 47,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3446,6 +3569,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 47,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3466,6 +3590,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 47,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3486,6 +3611,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 47,
     "AfterMergeDrops": [
       {
         "PieceId": 1304,
@@ -3522,6 +3648,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 1,
     "SellPrice": 5,
+    "ShopDiamondPrice": 47,
     "AfterMergeDrops": [
       {
         "PieceId": 1305,
@@ -3558,6 +3685,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 1,
     "SellPrice": 6,
+    "ShopDiamondPrice": 94,
     "AfterMergeDrops": [
       {
         "PieceId": 1306,
@@ -3594,6 +3722,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 1,
     "SellPrice": 7,
+    "ShopDiamondPrice": 187,
     "AfterMergeDrops": [
       {
         "PieceId": 1307,
@@ -3630,6 +3759,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 1,
     "SellPrice": 8,
+    "ShopDiamondPrice": 328,
     "AfterMergeDrops": [
       {
         "PieceId": 1308,
@@ -3666,6 +3796,7 @@
     "BubbleReleasePrice": 128,
     "Disposal": 1,
     "SellPrice": 9,
+    "ShopDiamondPrice": 656,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3686,6 +3817,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 2,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3706,6 +3838,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 5,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3726,6 +3859,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 10,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3746,6 +3880,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 20,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3766,6 +3901,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 1,
     "SellPrice": 5,
+    "ShopDiamondPrice": 40,
     "AfterMergeDrops": [
       {
         "PieceId": 1405,
@@ -3802,6 +3938,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 1,
     "SellPrice": 6,
+    "ShopDiamondPrice": 79,
     "AfterMergeDrops": [
       {
         "PieceId": 1406,
@@ -3838,6 +3975,7 @@
     "BubbleReleasePrice": 32,
     "Disposal": 1,
     "SellPrice": 7,
+    "ShopDiamondPrice": 159,
     "AfterMergeDrops": [
       {
         "PieceId": 1407,
@@ -3874,6 +4012,7 @@
     "BubbleReleasePrice": 64,
     "Disposal": 1,
     "SellPrice": 8,
+    "ShopDiamondPrice": 317,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3894,6 +4033,7 @@
     "BubbleReleasePrice": 0,
     "Disposal": 2,
     "SellPrice": 0,
+    "ShopDiamondPrice": 23,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3914,6 +4054,7 @@
     "BubbleReleasePrice": 1,
     "Disposal": 1,
     "SellPrice": 2,
+    "ShopDiamondPrice": 46,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3934,6 +4075,7 @@
     "BubbleReleasePrice": 2,
     "Disposal": 1,
     "SellPrice": 3,
+    "ShopDiamondPrice": 93,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,
@@ -3954,6 +4096,7 @@
     "BubbleReleasePrice": 4,
     "Disposal": 1,
     "SellPrice": 4,
+    "ShopDiamondPrice": 185,
     "AfterMergeDrops": [
       {
         "PieceId": 1504,
@@ -3990,6 +4133,7 @@
     "BubbleReleasePrice": 8,
     "Disposal": 1,
     "SellPrice": 5,
+    "ShopDiamondPrice": 370,
     "AfterMergeDrops": [
       {
         "PieceId": 1505,
@@ -4026,6 +4170,7 @@
     "BubbleReleasePrice": 16,
     "Disposal": 1,
     "SellPrice": 6,
+    "ShopDiamondPrice": 741,
     "AfterMergeDrops": [],
     "DropBag": [],
     "UsesPerLayer": 0,

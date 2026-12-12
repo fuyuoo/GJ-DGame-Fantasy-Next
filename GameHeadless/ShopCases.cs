@@ -205,7 +205,7 @@ internal static class ShopCases
             Pieces =
             [
                 new MergePiece(id: 1, kind: PieceKind.Product, resourceType: null, level: 1, chainId: 1, mergeResultId: 0,
-                    resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0,
+                    resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0,
                     afterMergeDrops: [], emitter: null)
             ],
             CellStates = CellStates(),

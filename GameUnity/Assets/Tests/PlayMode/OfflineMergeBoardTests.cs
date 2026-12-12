@@ -1756,7 +1756,7 @@ public sealed partial class OfflineMergeBoardTests
         id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
         mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
         bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
-        afterMergeDrops: drops, emitter: emitter);
+        shopDiamondPrice: piece.ShopDiamondPrice, afterMergeDrops: drops, emitter: emitter);
 
     /// <summary>正式规则还原成的一组表，棋盘行换成受控规则自己的初始状态 ID；调用方再替换要改的表。</summary>
     private static MergeRuleSources ControlledTables(MergeRules production, string stateId) => new MergeRuleSources

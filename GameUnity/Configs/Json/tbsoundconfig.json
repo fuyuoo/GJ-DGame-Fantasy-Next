@@ -68,6 +68,23 @@
     "MaxPlayCount": 0
   },
   {
+    "ID": 1100039,
+    "Location": "an_achievementwall_claim_reward.an_achievementwall_claim_reward",
+    "PlayMode": 0,
+    "VolumeMin": 1,
+    "VolumeMax": 1,
+    "PitchMin": 1,
+    "PitchMax": 1,
+    "FadeInTime": 0,
+    "FadeOutTime": 0.2,
+    "EndPauseTime": 0,
+    "SpatialBlend": 0,
+    "MinDistance": 1,
+    "MaxDistance": 500,
+    "Priority": 128,
+    "MaxPlayCount": 0
+  },
+  {
     "ID": 1100040,
     "Location": "Effect__SfxItemLocked__native",
     "PlayMode": 0,

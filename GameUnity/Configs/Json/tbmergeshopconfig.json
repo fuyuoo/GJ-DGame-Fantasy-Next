@@ -13,6 +13,55 @@
       30
     ],
     "StaminaCapAfterPurchase": 999,
-    "DayResetOffsetSeconds": 72000
+    "DayResetOffsetSeconds": 72000,
+    "ShelfUnlockDay": 4,
+    "ShelfRefreshSeconds": 21600,
+    "ShelfRefreshPrices": [
+      10,
+      20,
+      30,
+      50
+    ],
+    "ShelfPurchaseLimits": [
+      1,
+      2,
+      2,
+      3,
+      3,
+      3
+    ],
+    "ShelfFallbackPool": [
+      302,
+      303,
+      304,
+      305,
+      306,
+      307
+    ],
+    "ShelfLastOneWeight": 3,
+    "ShelfLowerLevelChance": 5000,
+    "ShelfDiscountSlotWeights": [
+      50,
+      35,
+      15
+    ],
+    "ShelfDiscounts": [
+      {
+        "Discount": 3000,
+        "Weight": 10
+      },
+      {
+        "Discount": 4000,
+        "Weight": 20
+      },
+      {
+        "Discount": 5000,
+        "Weight": 30
+      },
+      {
+        "Discount": 6000,
+        "Weight": 40
+      }
+    ]
   }
 ]

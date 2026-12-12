@@ -278,8 +278,107 @@ internal static class ConfigurationCases
                     "DayResetOffsetSeconds changed"
                 ],
                 ShopVersionChanges()),
+            // spec #200 列出的货架非法值，每组各自报出表、行、字段：间隔 ≤ 0、打折格数权重和为 0、折扣权重和为 0、
+            // 兜底池坏引用、兜底池可售棋子不足 6 个（有一颗价 1、一颗重复）、限购不是 6 项、两颗棋子合成结果相同。
+            Case("config-shelf-invalid",
+                [
+                    "MissingField TbMergeShopConfig.ShelfRefreshSeconds",
+                    "MissingField TbMergeShopConfig.ShelfRefreshSeconds",
+                    "MissingField TbMergeShopConfig.ShelfDiscountSlotWeights",
+                    "MissingField TbMergeShopConfig.ShelfDiscounts",
+                    "BadReference TbMergeShopConfig.ShelfFallbackPool[1]=99",
+                    "MissingField TbMergeShopConfig.ShelfFallbackPool",
+                    "MissingField TbMergeShopConfig.ShelfPurchaseLimits",
+                    "Duplicate TbMergePieceConfig[2].MergeResultId=3"
+                ],
+                Assemble(tables => tables.Shop = Shop(shelfRefreshSeconds: 0)),
+                Assemble(tables => tables.Shop = Shop(shelfRefreshSeconds: -1)),
+                Assemble(tables => tables.Shop = Shop(shelfDiscountSlotWeights: [0, 0, 0])),
+                Assemble(tables => tables.Shop = Shop(shelfDiscounts: [new(3000, 0), new(4000, 0)])),
+                Assemble(tables => tables.Shop = Shop(shelfFallbackPool: [1, 99])),
+                Shelf([3, 4, 5, 6, 7, 9, 3], unlockDay: 1),
+                Assemble(tables => tables.Shop = Shop(shelfPurchaseLimits: [1, 2, 2, 3, 3])),
+                Assemble(tables => tables.Pieces = [Piece(1, mergeResultId: 3), Piece(2, mergeResultId: 3), Piece(3)])),
+            // 其余货架字段与商城钻石价的合法范围。解锁经营日 0 时货架从第 1 天就走得到，受控表的空兜底池也一起报出。
+            Case("config-shelf-range",
+                [
+                    "MissingField TbMergeShopConfig.ShelfUnlockDay", "MissingField TbMergeShopConfig.ShelfFallbackPool",
+                    "MissingField TbMergeShopConfig.ShelfRefreshPrices",
+                    "MissingField TbMergeShopConfig.ShelfRefreshPrices[1]",
+                    "MissingField TbMergeShopConfig.ShelfPurchaseLimits[5]",
+                    "MissingField TbMergeShopConfig.ShelfLastOneWeight",
+                    "MissingField TbMergeShopConfig.ShelfLowerLevelChance",
+                    "MissingField TbMergeShopConfig.ShelfLowerLevelChance",
+                    "MissingField TbMergeShopConfig.ShelfDiscountSlotWeights",
+                    "MissingField TbMergeShopConfig.ShelfDiscountSlotWeights[0]",
+                    "MissingField TbMergeShopConfig.ShelfDiscounts",
+                    "MissingField TbMergeShopConfig.ShelfDiscounts[0].Discount",
+                    "MissingField TbMergeShopConfig.ShelfDiscounts[1].Discount",
+                    "MissingField TbMergeShopConfig.ShelfDiscounts[1].Weight",
+                    "MissingField TbMergePieceConfig[2].ShopDiamondPrice"
+                ],
+                Assemble(tables => tables.Shop = Shop(shelfUnlockDay: 0)),
+                Assemble(tables => tables.Shop = Shop(shelfRefreshPrices: [])),
+                Assemble(tables => tables.Shop = Shop(shelfRefreshPrices: [10, 0])),
+                Assemble(tables => tables.Shop = Shop(shelfPurchaseLimits: [1, 2, 2, 3, 3, 0])),
+                Assemble(tables => tables.Shop = Shop(shelfLastOneWeight: 0)),
+                Assemble(tables => tables.Shop = Shop(shelfLowerLevelChance: -1)),
+                Assemble(tables => tables.Shop = Shop(shelfLowerLevelChance: 10001)),
+                Assemble(tables => tables.Shop = Shop(shelfDiscountSlotWeights: [50, 35])),
+                Assemble(tables => tables.Shop = Shop(shelfDiscountSlotWeights: [-1, 1, 1])),
+                Assemble(tables => tables.Shop = Shop(shelfDiscounts: [])),
+                Assemble(tables => tables.Shop = Shop(shelfDiscounts: [new(0, 10)])),
+                Assemble(tables => tables.Shop = Shop(shelfDiscounts: [new(3000, 10), new(10001, -1)])),
+                Assemble(tables => tables.Pieces = [Piece(1, mergeResultId: 2), Piece(2, shopDiamondPrice: -1)])),
+            // 边界值都合法：兜底池正好 6 个可售（另有价 1 与重复的项）；货架走不到时（解锁经营日大于经营日表天数，
+            // 自建夹具的做法）不要求兜底池；概率 0 与 10000、折扣 1 与 10000、打折格数只有一项权重不为 0。
+            Case("config-shelf-bounds", [Accepted, Accepted, Accepted, Accepted],
+                Shelf([9, 3, 4, 5, 6, 7, 8, 3], unlockDay: 1),
+                Shelf([3, 4, 5, 6, 7, 9], unlockDay: 2),
+                Assemble(tables => tables.Shop = Shop(shelfLowerLevelChance: 0, shelfDiscounts: [new(1, 1), new(10000, 0)])),
+                Assemble(tables => tables.Shop = Shop(shelfLowerLevelChance: 10000, shelfDiscountSlotWeights: [0, 0, 1]))),
+            // 改任一货架字段或某颗棋子的商城钻石价后配置版本都变。
+            new FixedCase("config-shelf-version",
+                [
+                    "ShelfUnlockDay changed", "ShelfRefreshSeconds changed", "ShelfRefreshPrices changed",
+                    "ShelfPurchaseLimits changed", "ShelfFallbackPool changed", "ShelfLastOneWeight changed",
+                    "ShelfLowerLevelChance changed", "ShelfDiscountSlotWeights changed", "ShelfDiscounts changed",
+                    "ShelfDiscounts changed", "ShopDiamondPrice changed"
+                ],
+                VersionChanges(
+                    ("ShelfUnlockDay", tables => tables.Shop = Shop(shelfUnlockDay: 98)),
+                    ("ShelfRefreshSeconds", tables => tables.Shop = Shop(shelfRefreshSeconds: 21599)),
+                    ("ShelfRefreshPrices", tables => tables.Shop = Shop(shelfRefreshPrices: [10, 20, 30, 60])),
+                    ("ShelfPurchaseLimits", tables => tables.Shop = Shop(shelfPurchaseLimits: [1, 2, 2, 3, 3, 4])),
+                    ("ShelfFallbackPool", tables => tables.Shop = Shop(shelfFallbackPool: [2])),
+                    ("ShelfLastOneWeight", tables => tables.Shop = Shop(shelfLastOneWeight: 4)),
+                    ("ShelfLowerLevelChance", tables => tables.Shop = Shop(shelfLowerLevelChance: 4999)),
+                    ("ShelfDiscountSlotWeights", tables => tables.Shop = Shop(shelfDiscountSlotWeights: [50, 35, 16])),
+                    ("ShelfDiscounts", tables => tables.Shop =
+                        Shop(shelfDiscounts: [new(3500, 10), new(4000, 20), new(5000, 30), new(6000, 40)])),
+                    ("ShelfDiscounts", tables => tables.Shop =
+                        Shop(shelfDiscounts: [new(3000, 11), new(4000, 20), new(5000, 30), new(6000, 40)])),
+                    ("ShopDiamondPrice", tables => tables.Pieces = [Piece(1, mergeResultId: 2), Piece(2, shopDiamondPrice: 5)]))),
             Case("config-accepted", [Accepted], Assemble(_ => { }))
         ];
+    }
+
+    /// <summary>
+    /// 货架用的棋子表与商城表：棋子 3–8 商城钻石价 2（可售），棋子 9 价 1（低于最低上架价，不可售）；兜底池为
+    /// <paramref name="pool"/>。受控经营日表只有 1 天：解锁经营日 1 时货架走得到，2 时走不到。
+    /// </summary>
+    private static Func<MergeRules> Shelf(int[] pool, int unlockDay) => Assemble(tables =>
+    {
+        tables.Pieces = [.. Pieces(), .. Enumerable.Range(3, 6).Select(id => Piece(id, shopDiamondPrice: 2)), Piece(9, shopDiamondPrice: 1)];
+        tables.Shop = Shop(shelfUnlockDay: unlockDay, shelfFallbackPool: pool);
+    });
+
+    /// <summary>每组改动单独装配一次，逐个与受控表原样装配的配置版本比较。</summary>
+    private static string[] VersionChanges(params (string Field, Action<MergeRuleSources> Change)[] changes)
+    {
+        string baseline = Assemble(_ => { })().ConfigurationVersion;
+        return changes.Select(change =>
+            $"{change.Field} {(Assemble(change.Change)().ConfigurationVersion == baseline ? "unchanged" : "changed")}").ToArray();
     }
 
     /// <summary>每个商城字段单独改一次，逐个与默认商城配置的配置版本比较。阶梯价分别改一档的值和档数。</summary>
@@ -315,10 +414,11 @@ internal static class ConfigurationCases
 
     private static MergePiece Piece(int id, PieceKind kind = PieceKind.Product, EmitMode? emitMode = null,
         RewardType? resourceType = null, int mergeResultId = 0, PieceDisposal disposal = PieceDisposal.Delete,
-        int resourceValue = 0, PieceDrop[]? drops = null, PieceCount[]? bag = null, int uses = 0, int depletedPieceId = 0)
+        int resourceValue = 0, PieceDrop[]? drops = null, PieceCount[]? bag = null, int uses = 0, int depletedPieceId = 0,
+        int shopDiamondPrice = 0)
         => new(id: id, kind: kind, resourceType: resourceType, level: 1, chainId: 1, mergeResultId: mergeResultId,
             resourceValue: resourceValue, bubbleReleasePrice: 0, disposal: disposal, sellPrice: 0,
-            afterMergeDrops: drops ?? [],
+            shopDiamondPrice: shopDiamondPrice, afterMergeDrops: drops ?? [],
             emitter: kind == PieceKind.Emitter
                 ? new MergeEmitterRule(mode: emitMode, dropBag: bag ?? [], usesPerLayer: uses, layers: uses,
                     chargeSeconds: uses, skipChargeFactor: 0, depletedPieceId: depletedPieceId)

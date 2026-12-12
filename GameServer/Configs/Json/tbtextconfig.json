@@ -3302,5 +3302,61 @@
       "每{0}分钟，可自动恢复1点体力",
       "Recovers 1 energy every {0} min"
     ]
+  },
+  {
+    "ID": 51000047,
+    "ArgNum": 1,
+    "Content": [
+      "剩余：{0}",
+      "Left: {0}"
+    ]
+  },
+  {
+    "ID": 51000048,
+    "ArgNum": 0,
+    "Content": [
+      "售罄",
+      "Sold out"
+    ]
+  },
+  {
+    "ID": 51000049,
+    "ArgNum": 1,
+    "Content": [
+      "-{0}%",
+      "-{0}%"
+    ]
+  },
+  {
+    "ID": 51000050,
+    "ArgNum": 1,
+    "Content": [
+      "更换商品：{0}",
+      "Refresh: {0}"
+    ]
+  },
+  {
+    "ID": 51000051,
+    "ArgNum": 2,
+    "Content": [
+      "距离商品刷新：{0}时{1}分",
+      "Refreshes in {0}h {1}m"
+    ]
+  },
+  {
+    "ID": 51000052,
+    "ArgNum": 0,
+    "Content": [
+      "已售罄",
+      "This item is sold out"
+    ]
+  },
+  {
+    "ID": 51000053,
+    "ArgNum": 0,
+    "Content": [
+      "货架已刷新，请重试",
+      "The shelf has been refreshed. Please try again."
+    ]
   }
 ]

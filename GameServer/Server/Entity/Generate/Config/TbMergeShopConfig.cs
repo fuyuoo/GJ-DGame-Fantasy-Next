@@ -61,6 +61,42 @@ public partial class TbMergeShopConfig
     /// 日重置偏移（秒，相对 UTC 0 点）；72000 即 UTC+8 凌晨 4 点
     /// </summary>
      public static int DayResetOffsetSeconds => Instance._data.DayResetOffsetSeconds;
+    /// <summary>
+    /// 货架解锁经营日：经营日不小于它时货架出现
+    /// </summary>
+     public static int ShelfUnlockDay => Instance._data.ShelfUnlockDay;
+    /// <summary>
+    /// 货架自动刷新间隔（秒），刷新点对齐 Unix 时间网格
+    /// </summary>
+     public static int ShelfRefreshSeconds => Instance._data.ShelfRefreshSeconds;
+    /// <summary>
+    /// 付费刷新阶梯价（钻石），非空；按付费刷新次数逐档上涨，末档封顶，自动刷新后回第一档
+    /// </summary>
+     public static System.Collections.Generic.List<int> ShelfRefreshPrices => Instance._data.ShelfRefreshPrices;
+    /// <summary>
+    /// 货架 6 格各自的限购次数，恰好 6 项
+    /// </summary>
+     public static System.Collections.Generic.List<int> ShelfPurchaseLimits => Instance._data.ShelfPurchaseLimits;
+    /// <summary>
+    /// 兜底池：当天没有订单缺口时卖的棋子，也用于去重补位；可售且互不相同的不少于 6 个
+    /// </summary>
+     public static System.Collections.Generic.List<int> ShelfFallbackPool => Instance._data.ShelfFallbackPool;
+    /// <summary>
+    /// “只差一个”的候选在第 1–5 格抽取时的权重，其余候选为 1
+    /// </summary>
+     public static int ShelfLastOneWeight => Instance._data.ShelfLastOneWeight;
+    /// <summary>
+    /// 第 1–5 格改卖低一级的概率（万分比）
+    /// </summary>
+     public static int ShelfLowerLevelChance => Instance._data.ShelfLowerLevelChance;
+    /// <summary>
+    /// 打折格数 0、1、2 格的权重，恰好 3 项，和大于 0
+    /// </summary>
+     public static System.Collections.Generic.List<int> ShelfDiscountSlotWeights => Instance._data.ShelfDiscountSlotWeights;
+    /// <summary>
+    /// 首购折扣档：折扣万分比,权重；非空，权重和大于 0
+    /// </summary>
+     public static System.Collections.Generic.List<MergeShelfDiscount> ShelfDiscounts => Instance._data.ShelfDiscounts;
     
     public void ResolveRef(Tables tables)
     {
