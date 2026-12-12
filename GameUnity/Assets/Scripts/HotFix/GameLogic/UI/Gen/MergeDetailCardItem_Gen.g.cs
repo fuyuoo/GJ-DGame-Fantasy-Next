@@ -23,6 +23,7 @@ namespace GameLogic
 		private Text m_textDetailCardCount;
 		private Button m_btnDetailCardBuy;
 		private Text m_textDetailCardPrice;
+		private Image m_imgDetailCardDiamond;
 
 		protected override void ScriptGenerator()
 		{
@@ -35,6 +36,7 @@ namespace GameLogic
 			m_textDetailCardCount = m_bindComponent.GetComponent<Text>(5);
 			m_btnDetailCardBuy = m_bindComponent.GetComponent<Button>(6);
 			m_textDetailCardPrice = m_bindComponent.GetComponent<Text>(7);
+			m_imgDetailCardDiamond = m_bindComponent.GetComponent<Image>(8);
 			m_btnDetailCard.onClick.AddListener(OnClickDetailCardBtn);
 			m_btnDetailCardCount.onClick.AddListener(OnClickDetailCardCountBtn);
 			m_btnDetailCardBuy.onClick.AddListener(OnClickDetailCardBuyBtn);

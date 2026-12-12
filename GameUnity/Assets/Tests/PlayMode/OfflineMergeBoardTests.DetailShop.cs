@@ -25,12 +25,13 @@ public sealed partial class OfflineMergeBoardTests
         OnShelfBoard(shop => ShelfShop(shop, 1, fallbackPool: NonOrderPool()),
             (session, emitter) => OrderShelfSteps(session, steps, closeShop));
 
-    /// <summary>订单表里没有出现过的可售棋子，按 ID 取 6 颗。</summary>
-    private static int[] NonOrderPool()
+    /// <summary>订单表里没有出现过的可售棋子，按 ID 取 6 颗；<paramref name="priciest"/> 为真时按货架价从高到低取。</summary>
+    private static int[] NonOrderPool(bool priciest = false)
     {
         var ordered = TbMergeOrderConfig.DataList.SelectMany(order => order.Requirements).Select(need => need.PieceId).ToHashSet();
-        return TbMergePieceConfig.DataList.Where(piece => piece.ShopDiamondPrice > 0 && !ordered.Contains(piece.Id))
-            .Select(piece => piece.Id).OrderBy(id => id).Take(MergeShopSettings.ShelfSlots).ToArray();
+        var sellable = TbMergePieceConfig.DataList.Where(piece => piece.ShopDiamondPrice > 0 && !ordered.Contains(piece.Id));
+        return (priciest ? sellable.OrderByDescending(piece => piece.ShopDiamondPrice) : sellable.OrderBy(piece => piece.Id))
+            .Select(piece => piece.Id).Take(MergeShopSettings.ShelfSlots).ToArray();
     }
 
     private static IEnumerator OrderShelfSteps(IMergeBoardSession session, System.Func<IMergeBoardSession, int, IEnumerator> steps,
@@ -281,5 +282,49 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureSettled("detail-go-shop");
         yield return Click(Find("m_btnDetailGoShop"));
         yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && Exists(nameof(MergeShopUI)), "详情页关闭、商城打开", 3);
+    }
+
+    /// <summary>
+    /// 链卡价格放不下时缩小字号：兜底池换成货架价最高的几颗（含正式表最高价 14862 的链顶），付费换批到它上架，
+    /// 从“!”打开它的详情页，每个显示的购买按钮里价格与钻石图都在按钮内，五位价格的字号小于来源 55 号、三位以内保持 55 号。截图：五位价格。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator DetailBuyButtonFitsLongPrices() =>
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1, fallbackPool: NonOrderPool(priciest: true)), DetailBuyButtonFitsLongPricesSteps));
+
+    private static IEnumerator DetailBuyButtonFitsLongPricesSteps(IMergeBoardSession session, int emitter)
+    {
+        int priciest = TbMergePieceConfig.DataList.OrderByDescending(piece => piece.ShopDiamondPrice).First().Id;
+        for (int i = 0; i < 8 && !session.State.ShelfPieces.Contains(priciest); i++)
+            Assert.That(session.TrySubmit(MergeCommand.RefreshShelf(session.State.ShelfRevision), out var refreshed) &&
+                refreshed == MergeRejection.None, Is.True, "付费换批");
+        yield return WaitForPresentation(session);
+        int slot = session.State.ShelfPieces.ToList().IndexOf(priciest);
+        Assert.That(slot, Is.GreaterThanOrEqualTo(0), $"最高价棋子 {priciest} 上架");
+        int price = MergeGame.ShelfSlotPrice(session.Rules, session.State, slot).Price;
+        Assert.That(price, Is.GreaterThanOrEqualTo(10000), "五位价格");
+
+        yield return Click(Find(ShelfSlot(slot), "m_btnShelfInfo"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点“!”打开详情页、开窗动画播完");
+        var camera = Find(nameof(MergePieceDetailUI)).GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var buttons = DetailCards("m_gridDetailChain").Select(card => Find(card, "m_btnDetailCardBuy")).Where(buy => buy.activeSelf)
+            .ToArray();
+        Assert.That(buttons, Is.Not.Empty);
+        foreach (var buy in buttons)
+        {
+            var bounds = SourceScreenRect(buy, camera);
+            var text = Find(buy, "m_textDetailCardPrice").GetComponent<Text>();
+            foreach (var part in new[] { text.gameObject, Find(buy, "m_imgDetailCardDiamond") })
+            {
+                var rect = SourceScreenRect(part, camera);
+                Assert.That(rect.xMin >= bounds.xMin - 0.5f && rect.xMax <= bounds.xMax + 0.5f, Is.True,
+                    $"价格 {text.text}：{part.name} {RectText(rect)} 在按钮 {RectText(bounds)} 内");
+            }
+            Assert.That(text.fontSize, text.text.Length >= 5 ? Is.LessThan(55)
+                : text.text.Length <= 3 ? Is.EqualTo(55) : Is.LessThanOrEqualTo(55), $"价格 {text.text} 的字号");
+        }
+        Assert.That(buttons.Select(buy => Find(buy, "m_textDetailCardPrice").GetComponent<Text>().text), Does.Contain(price.ToString()),
+            "链顶显示五位价格");
+        yield return CaptureSettled("detail-buy-long-price");
     }
 }

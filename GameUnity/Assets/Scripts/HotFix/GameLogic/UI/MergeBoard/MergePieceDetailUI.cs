@@ -243,11 +243,29 @@ namespace GameLogic
         private MergePieceDetailPage m_page;
         private int m_pieceId;
         private bool m_clickable;
+        private int m_priceFontSize;
+        // 价格文字最多能占的宽度：购买按钮宽减去钻石图与布局间距。
+        private float m_priceMaxWidth;
 
         protected override void OnCreate()
         {
             m_defaultBackground = m_imgDetailCardBg.sprite;
             m_defaultArrow = m_imgDetailCardArrow.material;
+            m_priceFontSize = m_textDetailCardPrice.fontSize;
+            m_priceMaxWidth = ((RectTransform)m_btnDetailCardBuy.transform).rect.width -
+                              m_btnDetailCardBuy.GetComponent<HorizontalLayoutGroup>().spacing -
+                              m_imgDetailCardDiamond.rectTransform.rect.width;
+        }
+
+        // 来源 PriceText 是固定 55 号字、宽度随文字（ContentSizeFitter），四五位价会超出 160 宽的按钮；
+        // 这里照来源字号显示，放不下时按比例缩小字号，让价格和钻石图都留在按钮内。
+        private void ShowPrice(int price)
+        {
+            m_textDetailCardPrice.fontSize = m_priceFontSize;
+            m_textDetailCardPrice.text = price.ToString();
+            float width = m_textDetailCardPrice.preferredWidth;
+            if (width > m_priceMaxWidth)
+                m_textDetailCardPrice.fontSize = Mathf.FloorToInt(m_priceFontSize * m_priceMaxWidth / width);
         }
 
         internal void Show(MergeDetailCard card, MergeIconCache icons, bool selected, bool arrow, bool clickable,
@@ -262,7 +280,8 @@ namespace GameLogic
             m_btnDetailCardCount.gameObject.SetActive(card.Count > 0);
             m_textDetailCardCount.text = card.Count.ToString();
             m_btnDetailCardBuy.gameObject.SetActive(card.OnSale);
-            m_textDetailCardPrice.text = card.Sale.Price.ToString();
+            if (card.OnSale)
+                ShowPrice(card.Sale.Price);
 
             m_imgDetailCardBg.sprite = card.Order switch
             {

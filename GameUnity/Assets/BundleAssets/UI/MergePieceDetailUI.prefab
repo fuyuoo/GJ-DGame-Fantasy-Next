@@ -1913,6 +1913,7 @@ MonoBehaviour:
   - {fileID: 7600921397420196952}
   - {fileID: 4367872560621659185}
   - {fileID: 4350055253925568840}
+  - {fileID: 6416734475608216164}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
   className: MergeDetailCardItem
   widgetTypeName: 
@@ -3016,7 +3017,7 @@ GameObject:
   - component: {fileID: 2562307066560688449}
   - component: {fileID: 6416734475608216164}
   m_Layer: 5
-  m_Name: Diamond
+  m_Name: m_imgDetailCardDiamond
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
