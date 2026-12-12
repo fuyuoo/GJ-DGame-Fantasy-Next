@@ -29,7 +29,8 @@ function Resolve-MongoExe([string] $MongoExe) {
     throw "blocked: 找不到 mongod.exe。$hint"
 }
 
-# `test status --detail failures --format json` 的输出 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，去掉 ANSI 转义。
+# `test status --detail failures --format json` 的输出 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，
+# 堆栈里有 `Assets/` 的行时取第一条缩进两格跟在后面；去掉 ANSI 转义。
 function Format-TestFailures([string] $Json) {
     # 空串或非 JSON 时不输出，免得异常盖掉调用方的汇总句。
     $status = try { $Json | ConvertFrom-Json } catch { $null }
@@ -38,5 +39,7 @@ function Format-TestFailures([string] $Json) {
         $message = "$($result.message)" -replace '\x1b\[[0-9;?]*[ -/]*[@-~]', ''
         $firstLine = @($message -split '\r?\n' | Where-Object { $_.Trim() }) | Select-Object -First 1
         "FAIL $($result.fullName): $("$firstLine".Trim())"
+        $frame = @("$($result.stackTrace)" -split '\r?\n' | Where-Object { $_ -match 'Assets/' }) | Select-Object -First 1
+        if ($frame) { "  $("$frame".Trim())" }
     }
 }
