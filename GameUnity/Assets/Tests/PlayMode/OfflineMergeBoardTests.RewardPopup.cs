@@ -418,7 +418,8 @@ public sealed partial class OfflineMergeBoardTests
     private const float CLAIM_DEPARTURE_TOLERANCE = 0.15f;
 
     /// <summary>
-    /// 点领取即放行（spec #167 Q6–Q9）：点下即收起订单栏的领取入口（#178 第 2 条）；点下后的下一帧（0.3 秒内）入口仍隐藏、弹窗还在、Director 从 0 播 <c>touch-close</c>，
+    /// 点领取即放行（spec #167 Q6–Q9）：点之前进度卡是领取中（滑条满、完成长条已收起），点下即变成新一天的 0/N（spec #216 已放行）；
+    /// 点下后的下一帧（0.3 秒内）进度卡仍是已放行、弹窗还在、Director 从 0 播 <c>touch-close</c>，
     /// 奖励飞行层里已有飞行图标且排在弹窗与压暗之上，解锁格的桌布翻开帧动画在播；各条日奖励从弹窗里各自的奖励图标处起飞，
     /// 第 i 条比第一条晚约 0.4i 秒出发。整条领取表现播完前顶栏还是前一天、不显示新订单、棋盘不可操作；
     /// 最后一枚飞行图标消失后才换天：弹窗已关、新一天的订单从 0 弹出入场、棋盘可以操作。同时 0–2 秒每 0.2 秒连拍。
@@ -455,10 +456,11 @@ public sealed partial class OfflineMergeBoardTests
             : texture == RewardFlyTexture(reward.Type);
 
         // 放行在点击里同步发生：这一刻全部飞行图标都已生成、还在起点（补间下一帧才推进）。
-        Assert.That(Exists("MergeDayRewardEntry"), Is.True, "点领取前领取入口（礼包与「今日订单已完成」气泡）还在");
+        int total = rules.Days[day - 1].OrderIds.Count;
+        AssertProgressCard($"{total}/{total}", "点领取前进度卡是领取中：滑条满，完成长条已收起");
         float claimedAt = Time.time;
         ClickButton(claim);
-        Assert.That(Exists("MergeDayRewardEntry"), Is.False, "点领取即收起领取入口（来源同时收起）");
+        AssertProgressCard($"0/{rules.Days[day].OrderIds.Count}", "点领取即放行：进度卡是新一天的 0/N");
         var spawned = FlyingIcons().Where(icon => icon.parent.name == "m_tfRewardFly")
             .Select(icon => (Sprite: icon.GetComponent<Image>().sprite, Position: (Vector2)icon.position)).ToArray();
         for (int i = 0; i < rewards.Count; i++)
@@ -473,7 +475,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
         Assert.That(Time.time - claimedAt, Is.LessThan(0.3f), "点领取后 0.3 秒内");
         Assert.That(Exists(nameof(MergeRewardPopupUI)), Is.True, "弹窗还在");
-        Assert.That(Exists("MergeDayRewardEntry"), Is.False, "点领取后 0.3 秒内领取入口已隐藏");
+        AssertProgressCard($"0/{rules.Days[day].OrderIds.Count}", "点领取后 0.3 秒内进度卡仍是已放行");
         Assert.That(director.state, Is.EqualTo(PlayState.Playing));
         Assert.That(director.timeUpdateMode, Is.EqualTo(DirectorUpdateMode.UnscaledGameTime), "Director 在播 touch-close");
         Assert.That(director.time, Is.LessThan(0.3).And.LessThan(closeEnd), "touch-close 从 0 开始播");

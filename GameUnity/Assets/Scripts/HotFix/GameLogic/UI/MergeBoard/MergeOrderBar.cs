@@ -10,7 +10,7 @@ using UnityEngine;
 namespace GameLogic
 {
     /// <summary>
-    /// 棋盘页的订单栏，按来源工程 UI_ItemBoard 的 OrderPart 还原：横向列表，从左到右是临时奖励仓入口、领取日奖励入口和订单卡。
+    /// 棋盘页的订单栏，按来源工程 UI_ItemBoard 的 OrderPart 还原：横向列表，从左到右是临时奖励仓入口、进度卡和订单卡。
     /// 每个单元都是从窗口的模板 <c>m_itemOrderBarCell</c> 克隆的 <see cref="MergeOrderBarCell"/>，只打开其中一种子块。
     /// 显示内容全部来自 <see cref="MergeBoardViewData"/>。
     /// </summary>
@@ -20,12 +20,12 @@ namespace GameLogic
         // 这两张底板也垫在棋盘格上：被订单需要、所在订单已经凑齐。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
-        // 来源运行态（dump-order-01）：单元离左边 33、间距 25，临时奖励仓入口单元宽 187.6，礼包单元宽 205，
+        // 来源运行态（dump-order-01）：单元离左边 33、间距 25，临时奖励仓入口单元宽 187.6，进度卡单元宽 205，
         // 订单卡单元宽 388，列表高 650。
         private const float LEFT = 33f;
         private const float GAP = 25f;
         private const float DEPOT_WIDTH = 187.6f;
-        private const float CLAIM_WIDTH = 205f;
+        private const float PROGRESS_WIDTH = 205f;
         private const float CARD_WIDTH = 388f;
         private const float HEIGHT = 650f;
         private const float SHIFT_SECONDS = 0.25f;
@@ -33,8 +33,9 @@ namespace GameLogic
         private const float ENTER_STAGGER_SECONDS = 0.08f;
         private const float COMPLETE_POP_SECONDS = 0.2f;
         private const float COMPLETE_SHRINK_SECONDS = 0.2f;
-        private const float CLAIM_BREATH = 1.08f;
-        private const float CLAIM_BREATH_SECONDS = 0.6f;
+        // 来源音效（spec #216）：今日进度显示值加一、进入可领取。
+        private const int SOUND_PROGRESS = 1100057;
+        private const int SOUND_CLAIMABLE = 1100058;
 
         private sealed class Card
         {
@@ -56,13 +57,16 @@ namespace GameLogic
         private readonly Action<int> m_openRequirement;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
-        private readonly MergeOrderBarCell m_claim;
+        private readonly MergeOrderBarCell m_progress;
+        // 进度卡上次显示的状态与已完成数：变化时才刷新，并按它判断是否播音效。
+        private MergeProgressCard m_progressCard = MergeProgressCard.Hidden;
+        private int m_progressDone = -1;
         private int m_day;
         // 临时奖励仓入口上次显示的棋子，变了才换图。
         private int m_depotTopPiece;
-        // 临时奖励仓入口和领取入口上次排到的位置，见 Place。
+        // 临时奖励仓入口和进度卡上次排到的位置，见 Place。
         private float m_depotX = float.NaN;
-        private float m_claimX = float.NaN;
+        private float m_progressX = float.NaN;
         private bool m_rendered;
         // 上一次显示的数据，“将到”时按它重新排位。
         private MergeBoardViewData m_last;
@@ -75,10 +79,10 @@ namespace GameLogic
         /// <param name="destroyToken">棋盘页的销毁令牌：图标异步加载，窗口销毁后不再设置。</param>
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
         /// <param name="deliver">点订单卡上的交付按钮，参数是订单在当天序列里的位置。</param>
-        /// <param name="claim">点领取日奖励入口。</param>
+        /// <param name="tapProgress">点进度卡，去向由界面逻辑按进度卡状态决定。</param>
         /// <param name="openRequirement">点订单卡的需求图标，参数是需求棋子 ID（打开详情页）。</param>
         public MergeOrderBar(UIBase owner, GameObject template, RectTransform content, CancellationToken destroyToken,
-            Action claimReward, Action<int> deliver, Action claim, Action<int> openRequirement)
+            Action claimReward, Action<int> deliver, Action tapProgress, Action<int> openRequirement)
         {
             m_owner = owner;
             m_template = owner.CreateWidget<MergeOrderBarCell>(template);
@@ -94,9 +98,9 @@ namespace GameLogic
             m_depot.rectTransform.anchoredPosition = new Vector2(LEFT, 0f);
             m_depot.OpenDepot(claimReward);
             m_depot.gameObject.SetActive(false);
-            m_claim = CreateCell("MergeDayRewardEntry", CLAIM_WIDTH);
-            m_claim.OpenClaim(claim);
-            m_claim.gameObject.SetActive(false);
+            m_progress = CreateCell("MergeProgressCard", PROGRESS_WIDTH);
+            m_progress.OpenProgressCard(tapProgress);
+            m_progress.gameObject.SetActive(false);
         }
 
         /// <summary>订单栏单元模板：布局适配从它量取订单卡的尺寸与位置。</summary>
@@ -140,13 +144,13 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 订单栏自己启动的补间（入场、滑动补位、列表回滚、领取提示气泡）直接完成，可交付特效停下隐藏，下一次刷新各单元直接就位。
+        /// 订单栏自己启动的补间（入场、滑动补位、列表回滚、完成长条收起）直接完成，可交付特效停下隐藏，下一次刷新各单元直接就位。
         /// 切后台、快照恢复、读档时订单栏按完整状态重建，不再播过渡。
         /// </summary>
         public void CompleteAnimations()
         {
             DOTween.Complete(m_content);
-            DOTween.Complete(m_claim.ClaimBubble);
+            DOTween.Complete(m_progress.ProgressAllDone);
             foreach (var card in m_cards.Values)
             {
                 DOTween.Complete(card.Cell);
@@ -192,7 +196,8 @@ namespace GameLogic
                 }
                 m_depot.DepotCount.text = data.DepotCount.ToString();
             }
-            // 还没有棋盘状态时不排订单。
+            // 还没有棋盘状态时不排订单，也不显示进度卡。
+            m_progress.gameObject.SetActive(data.ProgressCard != MergeProgressCard.Hidden);
             if (data.Cells.Length == 0)
                 return;
 
@@ -213,13 +218,11 @@ namespace GameLogic
                 x += DEPOT_WIDTH + GAP;
             }
 
-            // 进度卡还没迁入（#221）：可领取与领取中（奖励弹窗开着）都显示旧的领取入口。
-            bool claim = data.ProgressCard is MergeProgressCard.Claimable or MergeProgressCard.Claiming;
-            ShowClaim(claim);
-            if (claim)
+            if (data.ProgressCard != MergeProgressCard.Hidden)
             {
-                Place(m_claim.rectTransform, ref m_claimX, x, false);
-                x += CLAIM_WIDTH + GAP;
+                ShowProgress(data);
+                Place(m_progress.rectTransform, ref m_progressX, x, false);
+                x += PROGRESS_WIDTH + GAP;
             }
 
             int entering = 0;
@@ -288,27 +291,41 @@ namespace GameLogic
                 cell.anchoredPosition = new Vector2(x, 0f);
         }
 
-        private void ShowClaim(bool visible)
+        /// <summary>
+        /// 进度卡（spec #216 状态表）：滑条与“已完成 / 总数”；可领取时完成长条、发光与礼盒循环，离开可领取时发光与礼盒停下，
+        /// 完成长条在领取中播收起（与奖励弹窗弹出同时开始），其余状态直接隐藏。
+        /// 首次显示和跳到终态后的重建不播动画和音效；之后显示值加一、进入可领取各播一次来源音效。
+        /// </summary>
+        private void ShowProgress(MergeBoardViewData data)
         {
-            if (visible == m_claim.gameObject.activeSelf)
+            var card = data.ProgressCard;
+            int done = data.ProgressDone;
+            if (card == m_progressCard && done == m_progressDone && m_rendered)
                 return;
 
-            var button = m_claim.ClaimButton;
-            var bubble = m_claim.ClaimBubble;
-            DOTween.Kill(button);
-            DOTween.Kill(bubble);
-            m_claim.gameObject.SetActive(visible);
-            if (!visible)
-                return;
-
-            // 来源：气泡弹出，礼包循环提示可以领取。
-            button.localScale = Vector3.one;
-            button.DOScale(CLAIM_BREATH, CLAIM_BREATH_SECONDS).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo)
-                .SetLink(button.gameObject);
-            bubble.localScale = m_rendered ? Vector3.zero : Vector3.one;
-            if (m_rendered)
-                bubble.DOScale(1f, ENTER_SECONDS).SetEase(Ease.OutBack).SetLink(bubble.gameObject);
+            bool animate = m_rendered && m_progressCard != MergeProgressCard.Hidden;
+            if (animate && done > m_progressDone && card != MergeProgressCard.Released)
+                PlaySound(SOUND_PROGRESS);
+            if (card == MergeProgressCard.Claimable)
+            {
+                if (m_progressCard != MergeProgressCard.Claimable || !m_rendered)
+                {
+                    if (animate)
+                        PlaySound(SOUND_CLAIMABLE);
+                    m_progress.ShowClaimable(true, animate);
+                }
+            }
+            else
+            {
+                m_progress.ShowClaimable(false, false);
+                m_progress.CollapseAllDone(animate && card == MergeProgressCard.Claiming);
+            }
+            m_progress.ShowProgress(done, data.ProgressTotal);
+            m_progressCard = card;
+            m_progressDone = done;
         }
+
+        private static void PlaySound(int soundId) => SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.UISound);
 
         private Card CreateCard(MergeOrderViewData order)
         {

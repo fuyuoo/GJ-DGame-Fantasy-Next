@@ -45,6 +45,8 @@ namespace GameLogic
         private const float REWARD_FLY_PIECE_SCALE = 0.7f;
         private const float REWARD_FLY_FPS = 60f;
         private const float REWARD_FLY_TILT = 28f;
+        // 来源：奖励弹窗点「领取」放行日奖励时的音效（spec #216）。
+        private const int SOUND_DAY_RELEASE = 1100061;
         private const float REWARD_FLY_TILT_JITTER = 8f;
         // 弧线中点：散开点到落点的 0.45 处再上拱 REWARD_FLY_ARC_RISE（来源 Lerp(popPos, targetPos, 0.45f) + up × 0.8）。
         private const float REWARD_FLY_ARC_AT = 0.45f;
@@ -235,6 +237,7 @@ namespace GameLogic
                         Day = item.FinishedDay, Rewards = m_session.Rules.Days[item.FinishedDay - 1].Rewards,
                         Claimed = origins =>
                         {
+                            SoundConfigMgr.Instance.Play(SOUND_DAY_RELEASE, DGame.AudioType.UISound);
                             m_claimOrigins = new RewardOrigins(origins);
                             // 弹窗没有子画布：排在它后面一位即画在弹窗与压暗之上。
                             m_rewardFlyCanvas.overrideSorting = true;
