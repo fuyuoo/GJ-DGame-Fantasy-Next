@@ -63,7 +63,7 @@ namespace GameLogic
         public int StaminaOriginalPrice = -1;
         /// <summary>弹窗说明“每 N 分钟可自动恢复 1 点体力”，分钟数取杂项表的体力恢复间隔。</summary>
         public string StaminaRecovery;
-        /// <summary>商城显示货架区：界面显示的经营日已到货架解锁经营日。为假时货架字段都是清空后的值。</summary>
+        /// <summary>商城显示货架区：界面显示的经营日已到货架解锁经营日，且货架生成过（版本不为 0）。为假时货架字段都是清空后的值。</summary>
         public bool ShelfShown;
         /// <summary>货架 6 格，按格下标；按最新逻辑状态显示（买下立即减剩余）。</summary>
         public MergeShelfSlotView[] ShelfSlots = new MergeShelfSlotView[MergeShopSettings.ShelfSlots];
@@ -104,23 +104,27 @@ namespace GameLogic
     /// <summary>货架一格的显示内容。</summary>
     internal readonly struct MergeShelfSlotView
     {
-        /// <summary>棋子 ID（图标）；货架还没生成过为 0。</summary>
+        // 角标按百分比显示：万分比 ÷ 100。
+        private const int BASIS_POINTS_PER_PERCENT = MergeShopSettings.BasisPoints / 100;
+
+        /// <summary>棋子 ID（图标）。</summary>
         public readonly int Piece;
         /// <summary>当前钻石价：首购折扣还在时为折后价。</summary>
         public readonly int Price;
         /// <summary>这一格的首购折扣还在，显示折扣角标。</summary>
         public readonly bool Discounted;
-        /// <summary>折扣角标“-{0}%”的参数：减去的比例 100 − 折扣万分比 / 100（3000 → 70）；没有折扣为 0。</summary>
+        /// <summary>折扣角标“-{0}%”的参数：减去的百分比 (10000 − 折扣万分比) / 100（3000 → 70）；没有折扣为 0。</summary>
         public readonly int DiscountOff;
         /// <summary>剩余可买数（“剩余：N”）。</summary>
         public readonly int Remaining;
 
-        public MergeShelfSlotView(int piece, int price, bool discounted, int discountOff, int remaining)
+        /// <param name="discount">首购折扣（万分比），0 为没有折扣。</param>
+        public MergeShelfSlotView(int piece, int price, int discount, int remaining)
         {
             Piece = piece;
             Price = price;
-            Discounted = discounted;
-            DiscountOff = discountOff;
+            Discounted = discount != 0;
+            DiscountOff = Discounted ? (MergeShopSettings.BasisPoints - discount) / BASIS_POINTS_PER_PERCENT : 0;
             Remaining = remaining;
         }
 

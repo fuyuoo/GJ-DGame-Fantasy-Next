@@ -144,14 +144,7 @@ namespace GameLogic
         /// 被接受的指令播体力收益时按提交顺序取走起飞点；没有起飞点的买体力（不经弹窗或商城提交）直接落地、不飞。
         /// </summary>
         /// <param name="submit">经界面逻辑提交，返回是否被接受。</param>
-        public bool BuyStamina(Vector3 origin, Func<bool> submit)
-        {
-            m_staminaOrigins.Add(origin);
-            bool accepted = submit();
-            if (!accepted)
-                m_staminaOrigins.RemoveAt(m_staminaOrigins.Count - 1);
-            return accepted;
-        }
+        public bool BuyStamina(Vector3 origin, Func<bool> submit) => SubmitWithOrigin(m_staminaOrigins, origin, submit);
 
         /// <summary>
         /// 提交一次买货架棋子，被点格子的图标（位置与大小）绑定到这次提交，规则同 <see cref="BuyStamina"/>：
@@ -160,10 +153,16 @@ namespace GameLogic
         public bool BuyShelfPiece(RectTransform icon, Func<bool> submit)
         {
             float scale = icon.lossyScale.x / m_tfRewardFly.lossyScale.x;
-            m_shelfOrigins.Add((icon.TransformPoint(icon.rect.center), icon.rect.size * scale));
+            return SubmitWithOrigin(m_shelfOrigins, (icon.TransformPoint(icon.rect.center), icon.rect.size * scale), submit);
+        }
+
+        // 起飞点在提交前排入队尾（提交内就可能开始播表现），没被接受时撤回。
+        private static bool SubmitWithOrigin<T>(List<T> origins, T origin, Func<bool> submit)
+        {
+            origins.Add(origin);
             bool accepted = submit();
             if (!accepted)
-                m_shelfOrigins.RemoveAt(m_shelfOrigins.Count - 1);
+                origins.RemoveAt(origins.Count - 1);
             return accepted;
         }
 

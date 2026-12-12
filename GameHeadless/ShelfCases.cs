@@ -3,13 +3,13 @@ using static CaseFixture;
 
 /// <summary>
 /// 货架（spec #200「规则」）的固定用例：商城结算与货架生成，买货架棋子与付费刷新。受控配置，解锁经营日用商城配置覆盖，不靠打到第 4 天。
-/// 自建棋子表（商城钻石价 0 或 1 的不可售）：
-/// 链 1：11（价 1）→ 12（4）→ 13（7）→ 14（15）；链 2：21（0）→ 22（5）→ 23（9）；链 4：41（2）→ 42（3）；
-/// 兜底棋子 51–56（价 2–7）、58（8）与不可售的 57（1）。兜底池 [57,51,52,53,54,55,56,58,51]：去重后可售 7 个。
-/// 订单 101 [13×2, 22×3]、102 [14×1, 41×2, 21×1]、201 [13×2, 22×2, 41×3]、301 [13×1]、302 [21×1]。
+/// 自建棋子表（商城钻石价 0 的不可售）：
+/// 链 1：11（价 0）→ 12（4）→ 13（7）→ 14（15）；链 2：21（0）→ 22（5）→ 23（9）；链 4：41（2）→ 42（3）；
+/// 兜底棋子 51–56（价 2–7）、58（8）与不可售的 57（0）。兜底池 [57,51,52,53,54,55,56,58,51]：去重后可售 7 个。
+/// 订单 101 [13×2, 22×3]、102 [14×1, 41×2, 21×1]、201 [13×2, 22×2, 41×2]、202 [22×2]、301 [13×1]、302 [21×1]。
 /// 刷新间隔 21600 秒：开局 1000 在刷新点 0，下一个刷新点 21600。钻石默认 100，付费刷新阶梯价 [10,20,30,50]。
 /// 状态行：r 货架版本 pt 所属刷新点 paid 付费刷新次数 [每格 棋子x剩余，打折的再加 @折扣]（完整状态再加 t 逻辑时间）。
-/// 生成结果由固定种子决定，逐格内容是实测值；它们满足的性质（第 0 格只差一个、互不相同、价 ≥ 2、剩余等于限购）另起一行写死。
+/// 生成结果由固定种子决定，逐格内容是实测值；它们满足的性质（第 0 格只差一个、互不相同、都可售、剩余等于限购）另起一行写死。
 /// 买和付费刷新的用例多数从同一个货架出发：订单 101、102，棋盘上一个 13、一个 41，开局后第 1 条指令结算，
 /// 货架 [14x1 13x2 51x2 41x3 52x3 12x3]（价 15、7、2、2、3、4，没有折扣）。
 /// </summary>
@@ -52,7 +52,7 @@ internal static class ShelfCases
 
     /// <summary>
     /// 订单 101、102，棋盘上有一个 13、一个 41。缺口：13 差 1（只差一个）、22 差 3、14 差 1（只差一个）、41 差 1（只差一个）、
-    /// 21 差 1 但不可售被去掉。候选 [13, 22, 14, 41]，第 0 格从 {13, 14, 41} 里取；6 格互不相同，价都 ≥ 2，剩余等于限购 [1,2,2,3,3,3]。
+    /// 21 差 1 但不可售被去掉。候选 [13, 22, 14, 41]，第 0 格从 {13, 14, 41} 里取；6 格互不相同，都可售，剩余等于限购 [1,2,2,3,3,3]。
     /// 结算后货架不再过期。
     /// </summary>
     private static FixedCase GeneratesFromOrderGaps()
@@ -67,7 +67,7 @@ internal static class ShelfCases
             "None r1 pt0 paid0 [14x1 13x2 51x2 41x3 52x3 12x3] t1001 Shelf r1 settle",
             "slot0 last-one True",
             "distinct 6",
-            "price 2+ True",
+            "sellable True",
             "remaining = limits True",
             "query unlocked True expired False next 21600");
     }
@@ -477,14 +477,14 @@ internal static class ShelfCases
                 $"next {MergeGame.NextShelfRefreshTime(Game.Rules.Shop, state.LogicalTime)}");
         }
 
-        /// <summary>生成结果应满足的性质：第 0 格是“只差一个”的棋子、6 格互不相同、价都 ≥ 2、剩余等于限购。</summary>
+        /// <summary>生成结果应满足的性质：第 0 格是“只差一个”的棋子、6 格互不相同、都可售（商城钻石价大于 0）、剩余等于限购。</summary>
         public void Properties(int[] lastOnes)
         {
             var shelf = Game.State.ShelfPieces;
             Note($"slot0 last-one {lastOnes.Contains(shelf[0])}");
             Note($"distinct {shelf.Distinct().Count()}");
-            Note($"price 2+ {shelf.All(piece => Game.Rules.Pieces[piece].ShopDiamondPrice >= 2)}");
-            Note($"remaining = limits {Game.State.ShelfRemaining.SequenceEqual(Game.Rules.Shop.ShelfPurchaseLimits)}");
+            Note($"sellable {shelf.All(piece => Game.Rules.Pieces[piece].ShopDiamondPrice > 0)}");
+            Note($"remaining = limits {Game.State.ShelfRemaining.SequenceEqual(Game.Rules.Shop.Shelf.PurchaseLimits)}");
         }
 
         public void Slots(string label) =>
@@ -498,7 +498,9 @@ internal static class ShelfCases
             var prices = Enumerable.Range(0, MergeShopSettings.ShelfSlots).Select(slot =>
             {
                 var price = MergeGame.ShelfSlotPrice(Game.Rules, Game.State, slot);
-                return price.Discounted ? $"{price.OriginalPrice}>{price.Price}" : $"{price.Price}";
+                return price.Discounted
+                    ? $"{Game.Rules.Pieces[Game.State.ShelfPieces[slot]].ShopDiamondPrice}>{price.Price}"
+                    : $"{price.Price}";
             });
             Note($"prices [{string.Join(" ", prices)}] refresh {MergeGame.ShelfRefreshPrice(Game.Rules, Game.State)}");
         }
@@ -543,11 +545,11 @@ internal static class ShelfCases
             Settings = Settings(bubbleExpirePieceId: 11, initialDiamond: initialDiamond),
             Pieces =
             [
-                Piece(11, 1, 1, 12, 1), Piece(12, 2, 1, 13, 4), Piece(13, 3, 1, 14, 7), Piece(14, 4, 1, 0, 15),
+                Piece(11, 1, 1, 12, 0), Piece(12, 2, 1, 13, 4), Piece(13, 3, 1, 14, 7), Piece(14, 4, 1, 0, 15),
                 Piece(21, 1, 2, 22, 0), Piece(22, 2, 2, 23, 5), Piece(23, 3, 2, 0, 9),
                 Piece(41, 1, 4, 42, 2), Piece(42, 2, 4, 0, 3),
                 Piece(51, 1, 51, 0, 2), Piece(52, 1, 52, 0, 3), Piece(53, 1, 53, 0, 4), Piece(54, 1, 54, 0, 5),
-                Piece(55, 1, 55, 0, 6), Piece(56, 1, 56, 0, 7), Piece(57, 1, 57, 0, 1), Piece(58, 1, 58, 0, 8)
+                Piece(55, 1, 55, 0, 6), Piece(56, 1, 56, 0, 7), Piece(57, 1, 57, 0, 0), Piece(58, 1, 58, 0, 8)
             ],
             CellStates = CellStates(),
             InitialCells = InitialCells(4, board),

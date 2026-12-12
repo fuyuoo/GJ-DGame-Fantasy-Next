@@ -56,15 +56,22 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 受控的货架：解锁经营日 <paramref name="unlockDay"/>，刷新间隔 <paramref name="refreshSeconds"/> 秒（不传照正式表），
-    /// <paramref name="twoDiscounts"/> 为真时打折格数固定为 2。其余字段（体力商品、限购、兜底池、折扣档）照正式表。
+    /// 限购固定为 <see cref="s_shelfLimits"/>，<paramref name="twoDiscounts"/> 为真时打折格数固定为 2。
+    /// 其余字段（体力商品、兜底池、折扣档）照正式表。
     /// </summary>
     private static MergeShopSettings ShelfShop(MergeShopSettings production, int unlockDay, int? refreshSeconds = null,
-        bool twoDiscounts = false) =>
-        new(production.StaminaProductId, production.StaminaPerPurchase, production.StaminaFreePurchases,
-            production.StaminaPrices, production.StaminaCapAfterPurchase, production.DayResetOffsetSeconds, unlockDay,
-            refreshSeconds ?? production.ShelfRefreshSeconds, production.ShelfRefreshPrices, production.ShelfPurchaseLimits,
-            production.ShelfFallbackPool, production.ShelfLastOneWeight, production.ShelfLowerLevelChance,
-            twoDiscounts ? new[] { 0, 0, 1 } : production.ShelfDiscountSlotWeights, production.ShelfDiscounts);
+        bool twoDiscounts = false)
+    {
+        var shelf = production.Shelf;
+        return new MergeShopSettings(production.StaminaProductId, production.StaminaPerPurchase, production.StaminaFreePurchases,
+            production.StaminaPrices, production.StaminaCapAfterPurchase, production.DayResetOffsetSeconds,
+            new MergeShelfSettings(unlockDay, refreshSeconds ?? shelf.RefreshSeconds, shelf.RefreshPrices, s_shelfLimits,
+                shelf.FallbackPool, shelf.LastOneWeight, shelf.LowerLevelChance,
+                twoDiscounts ? new[] { 0, 0, 1 } : shelf.DiscountSlotWeights, shelf.Discounts));
+    }
+
+    // 受控限购：第 1 格限购 1（买一次即售罄），其余格大于 1（打折格买一次后仍可买、显示原价）。
+    private static readonly int[] s_shelfLimits = { 1, 2, 2, 3, 3, 3 };
 
     /// <summary>货架在第 1 天就解锁、钻石 1000 的受控棋盘：打开棋盘页、等首次商城结算，再打开商城执行 <paramref name="steps"/>。</summary>
     private static IEnumerator OnShelfBoard(Func<MergeShopSettings, MergeShopSettings> shop,
@@ -300,7 +307,6 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator ShelfSlotSellsOutSteps(IMergeBoardSession session, int emitter)
     {
-        Assert.That(session.Rules.Shop.ShelfPurchaseLimits[0], Is.EqualTo(1), "正式表第 1 格限购 1");
         Assert.That(SoundConfigMgr.Instance.TryGetValue(SOUND_SHELF_ARRIVE, out var sound), Is.True, "音效表有 1100039");
         var clip = GameModule.ResourceModule.LoadAsset<AudioClip>(sound.Location);
         Assert.That(clip, Is.Not.Null, $"1100039 的音频 {sound.Location} 能加载");
@@ -354,7 +360,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator ShelfPaidRefreshReplacesTheShelfSteps(IMergeBoardSession session, int emitter)
     {
-        var prices = session.Rules.Shop.ShelfRefreshPrices;
+        var prices = session.Rules.Shop.Shelf.RefreshPrices;
         Assert.That(Shown("m_textShelfRefreshPrice"), Is.EqualTo(G.R(TEXT_SHELF_REFRESH, prices[0])), "刷新价第一档");
         int diamond = int.Parse(Shown("m_textDiamond"));
         int revision = session.State.ShelfRevision;
@@ -377,7 +383,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ShelfRefreshesWhenTheCountdownEndsSteps(IMergeBoardSession session, int emitter)
     {
         const int interval = 10;
-        var prices = session.Rules.Shop.ShelfRefreshPrices;
+        var prices = session.Rules.Shop.Shelf.RefreshPrices;
         // 离刷新点至少 3 秒时付费刷新，免得刚好过期被拒。
         yield return WaitFor(() => session.LogicalTime % interval is >= 1 and <= 6, "离下一个刷新点还有 4 秒以上", 15);
         int revision = session.State.ShelfRevision;

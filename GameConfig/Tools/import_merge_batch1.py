@@ -233,7 +233,7 @@ def main(source):
         shop_price = diamond if kind == PRODUCT and diamond >= MIN_SHOP_PRICE else 0
         if shop_price:
             shop_prices[piece_id] = shop_price
-        drops =[(known(drop[0], f"棋子 {piece_id} 合成后掉落") if drop[0] else 0, drop[1],
+        drops = [(known(drop[0], f"棋子 {piece_id} 合成后掉落") if drop[0] else 0, drop[1],
                   drop[2] if len(drop) > 2 else 0) for drop in item["AfterMergeDrop"]]
         bag = [(known(entry[0], f"棋子 {piece_id} 掉落袋"), entry[1]) for entry in item["DropItemPoint"]] if emitter else []
         depleted = item["DropItemLastID"] if emitter else 0

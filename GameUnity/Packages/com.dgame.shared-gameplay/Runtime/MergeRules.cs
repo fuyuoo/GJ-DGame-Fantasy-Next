@@ -124,15 +124,54 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>
+    /// 商城配置表的货架字段（spec #200），对应表里以 Shelf 开头的列（属性名去掉前缀）。
+    /// 价格单位为钻石，时间单位为秒，概率与折扣为万分比。
+    /// </summary>
+    public sealed class MergeShelfSettings
+    {
+        /// <summary>打折格数的选项数：0、1、2 格各一个权重。</summary>
+        public const int DiscountSlotOptions = 3;
+
+        /// <summary>经营日不小于它时货架出现。</summary>
+        public int UnlockDay { get; }
+        /// <summary>自动刷新间隔，刷新点序号 = 逻辑时间 / 间隔（对齐 Unix 时间网格）。</summary>
+        public int RefreshSeconds { get; }
+        /// <summary>付费刷新阶梯价，按付费刷新次数逐档上涨，末档封顶。</summary>
+        public IReadOnlyList<int> RefreshPrices { get; }
+        /// <summary>6 格各自的限购次数。</summary>
+        public IReadOnlyList<int> PurchaseLimits { get; }
+        /// <summary>没有订单缺口时卖的棋子，也用于去重补位，按配置顺序取用。</summary>
+        public IReadOnlyList<int> FallbackPool { get; }
+        /// <summary>“只差一个”的候选在第 1–5 格抽取时的权重，其余候选为 1。</summary>
+        public int LastOneWeight { get; }
+        /// <summary>第 1–5 格改卖低一级的概率（万分比）。</summary>
+        public int LowerLevelChance { get; }
+        /// <summary>打折 0、1、2 格的权重。</summary>
+        public IReadOnlyList<int> DiscountSlotWeights { get; }
+        public IReadOnlyList<ShelfDiscount> Discounts { get; }
+
+        public MergeShelfSettings(int unlockDay, int refreshSeconds, IReadOnlyList<int> refreshPrices,
+            IReadOnlyList<int> purchaseLimits, IReadOnlyList<int> fallbackPool, int lastOneWeight, int lowerLevelChance,
+            IReadOnlyList<int> discountSlotWeights, IReadOnlyList<ShelfDiscount> discounts)
+        {
+            UnlockDay = unlockDay;
+            RefreshSeconds = refreshSeconds;
+            RefreshPrices = refreshPrices;
+            PurchaseLimits = purchaseLimits;
+            FallbackPool = fallbackPool;
+            LastOneWeight = lastOneWeight;
+            LowerLevelChance = lowerLevelChance;
+            DiscountSlotWeights = discountSlotWeights;
+            Discounts = discounts;
+        }
+    }
+
     /// <summary>商城配置表（单行）：体力商品、日重置与货架。价格单位为钻石，时间单位为秒，概率为万分比。</summary>
     public sealed class MergeShopSettings
     {
         /// <summary>货架格数，每格限购各占一项。</summary>
         public const int ShelfSlots = 6;
-        /// <summary>打折格数的选项数：0、1、2 格各一个权重。</summary>
-        public const int ShelfDiscountSlotOptions = 3;
-        /// <summary>商城钻石价低于它的棋子不上货架（spec #200）。</summary>
-        public const int MinShelfPrice = 2;
         /// <summary>万分比的满值（100%）：概率与折扣的单位。</summary>
         public const int BasisPoints = 10000;
 
@@ -147,29 +186,10 @@ namespace DGame.SharedGameplay
         public int StaminaCapAfterPurchase { get; }
         /// <summary>业务日起点相对 UTC 0 点的秒数。</summary>
         public int DayResetOffsetSeconds { get; }
-        /// <summary>经营日不小于它时货架出现。</summary>
-        public int ShelfUnlockDay { get; }
-        /// <summary>自动刷新间隔，刷新点序号 = 逻辑时间 / 间隔（对齐 Unix 时间网格）。</summary>
-        public int ShelfRefreshSeconds { get; }
-        /// <summary>付费刷新阶梯价，按付费刷新次数逐档上涨，末档封顶。</summary>
-        public IReadOnlyList<int> ShelfRefreshPrices { get; }
-        /// <summary>6 格各自的限购次数。</summary>
-        public IReadOnlyList<int> ShelfPurchaseLimits { get; }
-        /// <summary>没有订单缺口时卖的棋子，也用于去重补位，按配置顺序取用。</summary>
-        public IReadOnlyList<int> ShelfFallbackPool { get; }
-        /// <summary>“只差一个”的候选在第 1–5 格抽取时的权重，其余候选为 1。</summary>
-        public int ShelfLastOneWeight { get; }
-        /// <summary>第 1–5 格改卖低一级的概率（万分比）。</summary>
-        public int ShelfLowerLevelChance { get; }
-        /// <summary>打折 0、1、2 格的权重。</summary>
-        public IReadOnlyList<int> ShelfDiscountSlotWeights { get; }
-        public IReadOnlyList<ShelfDiscount> ShelfDiscounts { get; }
+        public MergeShelfSettings Shelf { get; }
 
         public MergeShopSettings(int staminaProductId, int staminaPerPurchase, int staminaFreePurchases,
-            IReadOnlyList<int> staminaPrices, int staminaCapAfterPurchase, int dayResetOffsetSeconds, int shelfUnlockDay,
-            int shelfRefreshSeconds, IReadOnlyList<int> shelfRefreshPrices, IReadOnlyList<int> shelfPurchaseLimits,
-            IReadOnlyList<int> shelfFallbackPool, int shelfLastOneWeight, int shelfLowerLevelChance,
-            IReadOnlyList<int> shelfDiscountSlotWeights, IReadOnlyList<ShelfDiscount> shelfDiscounts)
+            IReadOnlyList<int> staminaPrices, int staminaCapAfterPurchase, int dayResetOffsetSeconds, MergeShelfSettings shelf)
         {
             StaminaProductId = staminaProductId;
             StaminaPerPurchase = staminaPerPurchase;
@@ -177,15 +197,7 @@ namespace DGame.SharedGameplay
             StaminaPrices = staminaPrices;
             StaminaCapAfterPurchase = staminaCapAfterPurchase;
             DayResetOffsetSeconds = dayResetOffsetSeconds;
-            ShelfUnlockDay = shelfUnlockDay;
-            ShelfRefreshSeconds = shelfRefreshSeconds;
-            ShelfRefreshPrices = shelfRefreshPrices;
-            ShelfPurchaseLimits = shelfPurchaseLimits;
-            ShelfFallbackPool = shelfFallbackPool;
-            ShelfLastOneWeight = shelfLastOneWeight;
-            ShelfLowerLevelChance = shelfLowerLevelChance;
-            ShelfDiscountSlotWeights = shelfDiscountSlotWeights;
-            ShelfDiscounts = shelfDiscounts;
+            Shelf = shelf;
         }
     }
 
@@ -275,8 +287,8 @@ namespace DGame.SharedGameplay
         public int SellPrice { get; }
         /// <summary>商城货架售价（钻石），0 为不上架。</summary>
         public int ShopDiamondPrice { get; }
-        /// <summary>商城钻石价不低于 <see cref="MergeShopSettings.MinShelfPrice"/> 才能上货架。</summary>
-        public bool ShelfSellable => ShopDiamondPrice >= MergeShopSettings.MinShelfPrice;
+        /// <summary>商城钻石价大于 0 才能上货架。来源里不是售价的值由导入脚本过滤成 0（见导表说明）。</summary>
+        public bool ShelfSellable => ShopDiamondPrice > 0;
         public IReadOnlyList<PieceDrop> AfterMergeDrops { get; }
         /// <summary>非发射器为 null；发射方式见 <see cref="MergeEmitterRule.Mode"/>。</summary>
         public MergeEmitterRule Emitter { get; }
@@ -585,7 +597,7 @@ namespace DGame.SharedGameplay
 
             var autoEmitterIds = new HashSet<int>((pieces ?? Array.Empty<MergePiece>())
                 .Where(piece => piece.Emitter?.Mode == EmitMode.Auto).Select(piece => piece.Id));
-            // 合成结果 → 第一颗合成出它的棋子：货架的“低一级”按合成结果反查，必须唯一。
+            // 合成结果 → 合成出它的棋子：货架的“低一级”按合成结果反查，必须唯一；装配通过后直接作为 LowerLevelOf 的映射。
             var mergeSources = new Dictionary<int, int>();
             foreach (var piece in pieces ?? Array.Empty<MergePiece>())
             {
@@ -748,57 +760,62 @@ namespace DGame.SharedGameplay
                 Require(shop.DayResetOffsetSeconds >= 0 && shop.DayResetOffsetSeconds < MergeGame.SecondsPerDay, ShopTable,
                     "." + nameof(shop.DayResetOffsetSeconds));
 
-                // 货架：间隔与权重和在共享核心里做除数或取模，必须为正。
-                void RequireList(IReadOnlyList<int> values, string field, bool listValid, int minimum)
+                // 货架：间隔与权重和在共享核心里做除数或取模，必须为正。缺项按表里的列名（Shelf 前缀加属性名）报。
+                var shelf = shop.Shelf;
+                string ShelfField(string name) => ".Shelf" + name;
+                void RequireItems(IReadOnlyList<int> values, string name, int minimum)
                 {
-                    Require(values != null && listValid, ShopTable, "." + field);
                     for (int i = 0; i < (values?.Count ?? 0); i++)
-                        Require(values[i] >= minimum, ShopTable, $".{field}[{i}]");
+                        Require(values[i] >= minimum, ShopTable, $"{ShelfField(name)}[{i}]");
                 }
-                Require(shop.ShelfUnlockDay >= 1, ShopTable, "." + nameof(shop.ShelfUnlockDay));
-                Require(shop.ShelfRefreshSeconds > 0, ShopTable, "." + nameof(shop.ShelfRefreshSeconds));
-                RequireList(shop.ShelfRefreshPrices, nameof(shop.ShelfRefreshPrices), shop.ShelfRefreshPrices?.Count > 0, 1);
-                RequireList(shop.ShelfPurchaseLimits, nameof(shop.ShelfPurchaseLimits),
-                    shop.ShelfPurchaseLimits?.Count == MergeShopSettings.ShelfSlots, 1);
-                Require(shop.ShelfLastOneWeight >= 1, ShopTable, "." + nameof(shop.ShelfLastOneWeight));
-                Require(shop.ShelfLowerLevelChance >= 0 && shop.ShelfLowerLevelChance <= MergeShopSettings.BasisPoints, ShopTable,
-                    "." + nameof(shop.ShelfLowerLevelChance));
-                var slotWeights = shop.ShelfDiscountSlotWeights;
-                RequireList(slotWeights, nameof(shop.ShelfDiscountSlotWeights),
-                    slotWeights?.Count == MergeShopSettings.ShelfDiscountSlotOptions && slotWeights.Sum(weight => (long)weight) > 0, 0);
-                var discounts = shop.ShelfDiscounts;
+                Require(shelf.UnlockDay >= 1, ShopTable, ShelfField(nameof(shelf.UnlockDay)));
+                Require(shelf.RefreshSeconds > 0, ShopTable, ShelfField(nameof(shelf.RefreshSeconds)));
+                Require(shelf.RefreshPrices?.Count > 0, ShopTable, ShelfField(nameof(shelf.RefreshPrices)));
+                RequireItems(shelf.RefreshPrices, nameof(shelf.RefreshPrices), 1);
+                Require(shelf.PurchaseLimits?.Count == MergeShopSettings.ShelfSlots, ShopTable,
+                    ShelfField(nameof(shelf.PurchaseLimits)));
+                RequireItems(shelf.PurchaseLimits, nameof(shelf.PurchaseLimits), 1);
+                Require(shelf.LastOneWeight >= 1, ShopTable, ShelfField(nameof(shelf.LastOneWeight)));
+                Require(shelf.LowerLevelChance >= 0 && shelf.LowerLevelChance <= MergeShopSettings.BasisPoints, ShopTable,
+                    ShelfField(nameof(shelf.LowerLevelChance)));
+                var slotWeights = shelf.DiscountSlotWeights;
+                Require(slotWeights?.Count == MergeShelfSettings.DiscountSlotOptions && slotWeights.Sum(weight => (long)weight) > 0,
+                    ShopTable, ShelfField(nameof(shelf.DiscountSlotWeights)));
+                RequireItems(slotWeights, nameof(shelf.DiscountSlotWeights), 0);
+                var discounts = shelf.Discounts;
                 Require(discounts?.Count > 0 && discounts.Sum(discount => (long)discount.Weight) > 0, ShopTable,
-                    "." + nameof(shop.ShelfDiscounts));
+                    ShelfField(nameof(shelf.Discounts)));
                 for (int i = 0; i < (discounts?.Count ?? 0); i++)
                 {
-                    string at = $".{nameof(shop.ShelfDiscounts)}[{i}].";
+                    string at = $"{ShelfField(nameof(shelf.Discounts))}[{i}].";
                     Require(discounts[i].Discount >= 1 && discounts[i].Discount <= MergeShopSettings.BasisPoints, ShopTable,
                         at + nameof(ShelfDiscount.Discount));
                     Require(discounts[i].Weight >= 0, ShopTable, at + nameof(ShelfDiscount.Weight));
                 }
-                var pool = shop.ShelfFallbackPool;
-                Require(pool != null, ShopTable, "." + nameof(shop.ShelfFallbackPool));
+                var pool = shelf.FallbackPool;
+                Require(pool != null, ShopTable, ShelfField(nameof(shelf.FallbackPool)));
                 for (int i = 0; i < (pool?.Count ?? 0); i++)
-                    RequirePiece(pool[i], false, ShopTable, $".{nameof(shop.ShelfFallbackPool)}[{i}]");
+                    RequirePiece(pool[i], false, ShopTable, $"{ShelfField(nameof(shelf.FallbackPool))}[{i}]");
                 // 兜底池要凑得出 6 个不同的可售棋子（货架去重补位靠它）。只在货架能解锁时要求：解锁经营日超过经营日表天数的
                 // 配置（如自建棋子表的夹具）永远走不到货架。
-                if (pool != null && pieces != null && days?.Count >= shop.ShelfUnlockDay)
+                if (pool != null && pieces != null && days?.Count >= shelf.UnlockDay)
                 {
                     var sellable = new HashSet<int>(pieces.Where(piece => piece.ShelfSellable).Select(piece => piece.Id));
                     Require(pool.Where(sellable.Contains).Distinct().Count() >= MergeShopSettings.ShelfSlots, ShopTable,
-                        "." + nameof(shop.ShelfFallbackPool));
+                        ShelfField(nameof(shelf.FallbackPool)));
                 }
             }
 
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
-            return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days, shop);
+            return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days, shop,
+                mergeSources);
         }
 
         private MergeRules(MergeBoardRow board, MergeSettings settings, IReadOnlyList<MergePiece> pieces,
             IReadOnlyList<MergeCellStateRule> cellStates, IReadOnlyList<MergeInitialCell> initialCells,
             IReadOnlyList<MergeBackpackExpansion> backpackExpansions, IReadOnlyList<MergeOrder> orders,
-            IReadOnlyList<MergeDay> days, MergeShopSettings shop)
+            IReadOnlyList<MergeDay> days, MergeShopSettings shop, Dictionary<int, int> mergeSources)
         {
             InitialStateId = board.StateId;
             Width = board.Width;
@@ -821,8 +838,7 @@ namespace DGame.SharedGameplay
             Orders = orderedOrders.ToDictionary(order => order.Id);
             Days = Array.AsReadOnly(orderedDays);
             Shop = shop;
-            _lowerLevels = orderedPieces.Where(piece => piece.MergeResultId != 0)
-                .ToDictionary(piece => piece.MergeResultId, piece => piece.Id);
+            _lowerLevels = mergeSources;
 
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream);
@@ -900,13 +916,14 @@ namespace DGame.SharedGameplay
             WriteAll(shop.StaminaProductId, shop.StaminaPerPurchase, shop.StaminaFreePurchases, shop.StaminaCapAfterPurchase,
                 shop.DayResetOffsetSeconds);
             WriteList(shop.StaminaPrices);
-            WriteAll(shop.ShelfUnlockDay, shop.ShelfRefreshSeconds, shop.ShelfLastOneWeight, shop.ShelfLowerLevelChance);
-            WriteList(shop.ShelfRefreshPrices);
-            WriteList(shop.ShelfPurchaseLimits);
-            WriteList(shop.ShelfFallbackPool);
-            WriteList(shop.ShelfDiscountSlotWeights);
-            writer.Write(shop.ShelfDiscounts.Count);
-            foreach (var discount in shop.ShelfDiscounts)
+            var shelf = shop.Shelf;
+            WriteAll(shelf.UnlockDay, shelf.RefreshSeconds, shelf.LastOneWeight, shelf.LowerLevelChance);
+            WriteList(shelf.RefreshPrices);
+            WriteList(shelf.PurchaseLimits);
+            WriteList(shelf.FallbackPool);
+            WriteList(shelf.DiscountSlotWeights);
+            writer.Write(shelf.Discounts.Count);
+            foreach (var discount in shelf.Discounts)
                 WriteAll(discount.Discount, discount.Weight);
 
             using var sha = SHA256.Create();

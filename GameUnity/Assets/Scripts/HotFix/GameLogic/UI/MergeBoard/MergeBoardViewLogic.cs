@@ -235,14 +235,14 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 货架区：界面显示的经营日到了解锁经营日才显示。每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余；
-        /// 下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。
+        /// 货架区：界面显示的经营日到了解锁经营日、且货架生成过（版本不为 0）才显示；解锁后第一次商城结算被接受前不显示。
+        /// 每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余；下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。
         /// </summary>
         private void ShowShelf(MergeBoardViewData data, IMergeQuery now)
         {
             var rules = m_session.Rules;
             m_shelfRefreshAt = -1;
-            if (m_shown.Day < rules.Shop.ShelfUnlockDay)
+            if (!MergeGame.IsShelfUnlocked(rules.Shop, m_shown.Day) || now.ShelfRevision == 0)
                 return;
 
             long next = MergeGame.NextShelfRefreshTime(rules.Shop, m_shownTime);
@@ -253,10 +253,8 @@ namespace GameLogic
             data.ShelfRefreshPrice = MergeGame.ShelfRefreshPrice(rules, now);
             for (int slot = 0; slot < data.ShelfSlots.Length; slot++)
             {
-                var price = MergeGame.ShelfSlotPrice(rules, now, slot);
-                int discountOff = price.Discounted ? 100 - now.ShelfFirstDiscounts[slot] / 100 : 0;
-                data.ShelfSlots[slot] = new MergeShelfSlotView(now.ShelfPieces[slot], price.Price, price.Discounted, discountOff,
-                    now.ShelfRemaining[slot]);
+                data.ShelfSlots[slot] = new MergeShelfSlotView(now.ShelfPieces[slot], MergeGame.ShelfSlotPrice(rules, now, slot).Price,
+                    now.ShelfFirstDiscounts[slot], now.ShelfRemaining[slot]);
             }
         }
 
@@ -486,7 +484,7 @@ namespace GameLogic
 
         /// <summary>
         /// 买货架第 <paramref name="slot"/> 格，带界面看到的货架版本。点的是显示为已售罄的格子时不提交、不提示，
-        /// <paramref name="rejection"/> 给 <see cref="MergeRejection.SoldOut"/>，由界面播不可购买音效。
+        /// <paramref name="rejection"/> 给 <see cref="MergeRejection.SoldOut"/>，由界面据此只播不可购买音效（售罄只在这里判定）。
         /// 扣钻立即显示，棋子随入仓表现落地；飞行起点由调用方随这次提交交给表现层。返回是否被接受。
         /// </summary>
         public bool BuyShelfPiece(int slot, out MergeRejection rejection)
@@ -502,6 +500,8 @@ namespace GameLogic
         /// <summary>付费刷新货架（“更换商品”），带界面看到的货架版本；扣钻立即显示，新的一批随即显示。返回是否被接受。</summary>
         public bool RefreshShelf(out MergeRejection rejection) => Submit(MergeCommand.RefreshShelf(ShelfRevision), out rejection);
 
+        // spec 要求带“界面看到的货架版本”。这里取最新逻辑状态的版本，前提是货架区按最新逻辑状态显示（见 ShowShelf），
+        // 两者相同；货架改为随表现延迟显示时，要改成取显示数据里的版本，否则“货架已变化”永远测不到。
         private int ShelfRevision => m_session.State?.ShelfRevision ?? 0;
 
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
@@ -540,6 +540,9 @@ namespace GameLogic
                 return false;
             }
             ShowRejection(rejection);
+            // 货架已变化：随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。
+            if (rejection == MergeRejection.ShelfChanged)
+                Refresh();
             return rejection == MergeRejection.None;
         }
 
@@ -555,7 +558,7 @@ namespace GameLogic
 
         /// <summary>
         /// 给玩家一句提示的拒绝原因：充能中、钻石或金币不足、满盘、满包、撤销的原格被占、不能入包、买完体力超过上限、
-        /// 货架已售罄、货架已变化。货架已变化时随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。
+        /// 货架已售罄、货架已变化（随后的整体重算在 <see cref="Submit(MergeCommand, out MergeRejection, int[])"/> 里）。
         /// 体力不足（只有点击发射器会因它被拒）不提示，改为打开体力不足弹窗；商城结算与自动补位不经这里，被拒也不打开。
         /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝，以及商品不存在、货架未解锁、无需结算）不提示。
         /// </summary>
@@ -583,8 +586,6 @@ namespace GameLogic
             };
             if (textId != 0)
                 m_view.ShowTip(m_texts.Text(textId));
-            if (rejection == MergeRejection.ShelfChanged)
-                Refresh();
         }
 
         /// <summary>这一格的棋子现在能不能拖起来：可拖起，且没有在播放表现。</summary>

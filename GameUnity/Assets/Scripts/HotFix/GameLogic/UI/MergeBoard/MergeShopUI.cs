@@ -33,11 +33,11 @@ namespace GameLogic
     /// <summary>
     /// 商城窗口，按来源工程 UI_Shop_Merge 的体力页还原（非全屏，底图盖满整屏，顶栏由棋盘页排在它之上）：标题、能量横幅和一个体力商品格，
     /// 以及货架区（取图说明 11.6 方案 A）：道具格只留标题横幅写刷新倒计时，6 个棋子格 <see cref="MergeShelfSlot"/> 和“更换商品”按钮，
-    /// 界面显示的经营日没到解锁日时整块隐藏；列表可纵向滚动。来源的页签栏、体力宝箱格、两个道具格不迁。
+    /// 界面显示的经营日没到解锁日、或解锁后货架还没生成时整块隐藏；列表可纵向滚动。来源的页签栏、体力宝箱格、两个道具格不迁。
     /// 开关动效照来源片段 fx_ani_shop_open_500 / _close_500 与 fx_ani_shop_tab_open_500 / _close_500 用 DOTween 重做；
     /// 打开音效由棋盘页的入口播（来源顶栏代码），关闭按钮播 1100051。
-    /// 点体力商品或有余量的货架格先播 1100037 和商品卡的按下反馈（来源 fx_ani_shop_buy_500），再以商品图标为起飞点提交；
-    /// 点售罄格只播 1100040、不提交；点“更换商品”播 1100037 与按钮按下（来源 fx_ani_shop_refresh_500）再提交；钻石不足另播 1100040，
+    /// 点体力商品或有余量的货架格播 1100037 和商品卡的按下反馈（来源 fx_ani_shop_buy_500），以商品图标为起飞点提交；
+    /// 点售罄格（界面逻辑判定）只播 1100040、不提交；点“更换商品”播 1100037 与按钮按下（来源 fx_ani_shop_refresh_500）再提交；钻石不足另播 1100040，
     /// 提示文字由棋盘页界面逻辑给出。显示参数由棋盘页给，切后台不关，快照恢复与关闭棋盘页时由棋盘页关掉。
     /// 节点引用来自生成的 <c>MergeShopUI_Gen.g.cs</c> 与 <c>MergeShelfSlot_Gen.g.cs</c>。
     /// </summary>
@@ -137,28 +137,22 @@ namespace GameLogic
             if (m_closing)
                 return;
 
-            SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
             PlayPress(m_btnBuyShopStamina.transform);
-            if (!m_data.Buy(m_imgShopStaminaIcon.transform.position, out var rejection) &&
-                rejection == MergeRejection.NotEnoughDiamond)
-                SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
+            m_data.Buy(m_imgShopStaminaIcon.transform.position, out var rejection);
+            PlayCannotBuy(rejection);
         }
 
-        // 来源 ShopInteractionAdapter：点售罄格只播不可购买音效，不提交、不提示。
+        // 来源 ShopInteractionAdapter：点售罄格只播不可购买音效，不提交、不提示。售罄由界面逻辑判定（给出已售罄、不提交），
+        // 所以先提交、再按结果选反馈。
         private void OnClickShelfSlot(MergeShelfSlot slot)
         {
             if (m_closing)
                 return;
 
-            if (m_data.View.ShelfSlots[slot.Index].SoldOut)
-            {
-                SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
-                return;
-            }
-            SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
-            PlayPress(slot.BuyButton);
-            if (!m_data.BuyShelf(slot.Index, slot.Icon, out var rejection) && rejection == MergeRejection.NotEnoughDiamond)
-                SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
+            m_data.BuyShelf(slot.Index, slot.Icon, out var rejection);
+            if (rejection != MergeRejection.SoldOut)
+                PlayPress(slot.BuyButton);
+            PlayCannotBuy(rejection);
         }
 
         private partial void OnClickRefreshShelfBtn()
@@ -166,9 +160,15 @@ namespace GameLogic
             if (m_closing)
                 return;
 
-            SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
             PlayPress(m_btnRefreshShelf.transform);
-            if (!m_data.RefreshShelf(out var rejection) && rejection == MergeRejection.NotEnoughDiamond)
+            m_data.RefreshShelf(out var rejection);
+            PlayCannotBuy(rejection);
+        }
+
+        // 钻石不足或点了售罄格时播不可购买音效；提示文字由界面逻辑给出（售罄格不提示）。
+        private static void PlayCannotBuy(MergeRejection rejection)
+        {
+            if (rejection is MergeRejection.NotEnoughDiamond or MergeRejection.SoldOut)
                 SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
         }
 
@@ -181,8 +181,10 @@ namespace GameLogic
             PlayClose();
         }
 
+        // 购买点击音效 1100037 加按下反馈。
         private void PlayPress(Transform button)
         {
+            SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
             button.DOKill(complete: true);
             button.localScale = Vector3.one;
             DOTween.Sequence().SetTarget(button).SetLink(gameObject)

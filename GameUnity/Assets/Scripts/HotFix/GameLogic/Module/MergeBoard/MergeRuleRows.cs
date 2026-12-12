@@ -75,15 +75,16 @@ namespace GameLogic
             staminaPrices: row.StaminaPrices,
             staminaCapAfterPurchase: row.StaminaCapAfterPurchase,
             dayResetOffsetSeconds: row.DayResetOffsetSeconds,
-            shelfUnlockDay: row.ShelfUnlockDay,
-            shelfRefreshSeconds: row.ShelfRefreshSeconds,
-            shelfRefreshPrices: row.ShelfRefreshPrices,
-            shelfPurchaseLimits: row.ShelfPurchaseLimits,
-            shelfFallbackPool: row.ShelfFallbackPool,
-            shelfLastOneWeight: row.ShelfLastOneWeight,
-            shelfLowerLevelChance: row.ShelfLowerLevelChance,
-            shelfDiscountSlotWeights: row.ShelfDiscountSlotWeights,
-            shelfDiscounts: row.ShelfDiscounts.ConvertAll(discount => new ShelfDiscount(discount.Discount, discount.Weight)));
+            shelf: new MergeShelfSettings(
+                unlockDay: row.ShelfUnlockDay,
+                refreshSeconds: row.ShelfRefreshSeconds,
+                refreshPrices: row.ShelfRefreshPrices,
+                purchaseLimits: row.ShelfPurchaseLimits,
+                fallbackPool: row.ShelfFallbackPool,
+                lastOneWeight: row.ShelfLastOneWeight,
+                lowerLevelChance: row.ShelfLowerLevelChance,
+                discountSlotWeights: row.ShelfDiscountSlotWeights,
+                discounts: row.ShelfDiscounts.ConvertAll(discount => new ShelfDiscount(discount.Discount, discount.Weight))));
 
         public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
 

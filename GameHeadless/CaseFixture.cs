@@ -45,12 +45,12 @@ internal static class CaseFixture
         new(staminaProductId: staminaProductId, staminaPerPurchase: staminaPerPurchase,
             staminaFreePurchases: staminaFreePurchases, staminaPrices: staminaPrices ?? [10, 10, 10, 20, 20, 30, 30],
             staminaCapAfterPurchase: staminaCapAfterPurchase, dayResetOffsetSeconds: dayResetOffsetSeconds,
-            shelfUnlockDay: shelfUnlockDay, shelfRefreshSeconds: shelfRefreshSeconds,
-            shelfRefreshPrices: shelfRefreshPrices ?? [10, 20, 30, 50],
-            shelfPurchaseLimits: shelfPurchaseLimits ?? [1, 2, 2, 3, 3, 3], shelfFallbackPool: shelfFallbackPool ?? [],
-            shelfLastOneWeight: shelfLastOneWeight, shelfLowerLevelChance: shelfLowerLevelChance,
-            shelfDiscountSlotWeights: shelfDiscountSlotWeights ?? [50, 35, 15],
-            shelfDiscounts: shelfDiscounts ?? [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]);
+            shelf: new MergeShelfSettings(unlockDay: shelfUnlockDay, refreshSeconds: shelfRefreshSeconds,
+                refreshPrices: shelfRefreshPrices ?? [10, 20, 30, 50],
+                purchaseLimits: shelfPurchaseLimits ?? [1, 2, 2, 3, 3, 3], fallbackPool: shelfFallbackPool ?? [],
+                lastOneWeight: shelfLastOneWeight, lowerLevelChance: shelfLowerLevelChance,
+                discountSlotWeights: shelfDiscountSlotWeights ?? [50, 35, 15],
+                discounts: shelfDiscounts ?? [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
 
     /// <summary>
     /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；

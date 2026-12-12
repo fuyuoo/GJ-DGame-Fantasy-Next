@@ -49,10 +49,7 @@ public sealed partial class OfflineMergeBoardTests
     private static MergeShopSettings StaminaShop(MergeShopSettings production, int free, IReadOnlyList<int> prices = null,
         int perPurchase = 100, int cap = 999) =>
         new(production.StaminaProductId, perPurchase, free, prices ?? new[] { 10, 20, 30 }, cap,
-            production.DayResetOffsetSeconds, production.ShelfUnlockDay, production.ShelfRefreshSeconds,
-            production.ShelfRefreshPrices, production.ShelfPurchaseLimits, production.ShelfFallbackPool,
-            production.ShelfLastOneWeight, production.ShelfLowerLevelChance, production.ShelfDiscountSlotWeights,
-            production.ShelfDiscounts);
+            production.DayResetOffsetSeconds, production.Shelf);
 
     /// <summary>体力为 0 的受控棋盘（手动发射器在 <c>Emitter</c>），打开棋盘页后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
     private static IEnumerator OnStaminaBoard(Func<MergeShopSettings, MergeShopSettings> shop, int diamond,

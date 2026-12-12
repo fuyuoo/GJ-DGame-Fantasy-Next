@@ -118,13 +118,20 @@ internal static class ShelfCases
         Check.True(board.View.Data.ShelfShown, "换天后显示货架区");
     }
 
-    /// <summary>6 格的棋子、当前价、折扣角标、剩余与售罄，付费刷新价，倒计时（到下一个刷新点，逐逻辑秒更新）。</summary>
+    /// <summary>
+    /// 未解锁或已解锁但货架还没生成（版本 0）时不显示货架区；6 格的棋子、当前价、折扣角标、剩余与售罄，付费刷新价，
+    /// 倒计时（到下一个刷新点，逐逻辑秒更新）。
+    /// </summary>
     private static void ShopShowsTheShelf()
     {
         var board = ShelfBoard(unlockDay: 2);
         Check.True(!board.View.Data.ShelfShown, "未解锁不显示货架区");
 
+        // 已解锁、商城结算还没提交（货架版本 0，没生成过）：不显示货架区，没有 -1 价格。
         board = ShelfBoard();
+        Check.Equal(0, board.Session.State.ShelfRevision, "还没结算");
+        Check.True(!board.View.Data.ShelfShown, "已解锁但货架还没生成不显示货架区");
+        Check.Equal(-1L, board.View.Data.ShelfCountdown, "货架还没生成没有倒计时");
         board.Tick();
         var state = board.Session.State;
         var data = board.View.Data;

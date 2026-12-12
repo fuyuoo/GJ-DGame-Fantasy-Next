@@ -49,27 +49,25 @@ internal static class ControlledRules
 
     /// <summary>
     /// 商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
-    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。货架字段取 spec #200 的正式值，只有解锁经营日为 99
+    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。货架字段默认取 spec #200 的正式值，只有解锁经营日为 99
     /// （大于用例会到达的天数，货架走不到）、兜底池为空。
     /// </summary>
-    public static MergeShopSettings Shop() =>
+    public static MergeShopSettings Shop(MergeShelfSettings? shelf = null) =>
         new(staminaProductId: StaminaProduct, staminaPerPurchase: 100, staminaFreePurchases: 1,
             staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000,
-            shelfUnlockDay: 99, shelfRefreshSeconds: ShelfRefreshSeconds, shelfRefreshPrices: [10, 20, 30, 50],
-            shelfPurchaseLimits: ShelfLimits, shelfFallbackPool: [], shelfLastOneWeight: 3, shelfLowerLevelChance: 5000,
-            shelfDiscountSlotWeights: [50, 35, 15],
-            shelfDiscounts: [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]);
+            shelf: shelf ?? new MergeShelfSettings(unlockDay: 99, refreshSeconds: ShelfRefreshSeconds,
+                refreshPrices: [10, 20, 30, 50], purchaseLimits: ShelfLimits, fallbackPool: [], lastOneWeight: 3,
+                lowerLevelChance: 5000, discountSlotWeights: [50, 35, 15],
+                discounts: [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
 
     /// <summary>
     /// 货架夹具的商城配置：第 <paramref name="unlockDay"/> 个经营日解锁，兜底池为 <see cref="ShelfPool"/>（受控订单要的棋子都不可售，
-    /// 货架总是兜底池洗牌后的 6 个）；每批恰好 2 格打折，折扣都是 3000（角标“-70%”）。其余同 <see cref="Shop"/>。
+    /// 货架总是兜底池洗牌后的 6 个）；每批恰好 2 格打折，折扣都是 3000（角标“-70%”）。体力商品同 <see cref="Shop"/>。
     /// </summary>
     public static MergeShopSettings ShelfShop(int unlockDay = 1) =>
-        new(staminaProductId: StaminaProduct, staminaPerPurchase: 100, staminaFreePurchases: 1,
-            staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000,
-            shelfUnlockDay: unlockDay, shelfRefreshSeconds: ShelfRefreshSeconds, shelfRefreshPrices: [10, 20, 30, 50],
-            shelfPurchaseLimits: ShelfLimits, shelfFallbackPool: ShelfPool, shelfLastOneWeight: 3, shelfLowerLevelChance: 5000,
-            shelfDiscountSlotWeights: [0, 0, 1], shelfDiscounts: [new(ShelfDiscountRate, 1)]);
+        Shop(new MergeShelfSettings(unlockDay: unlockDay, refreshSeconds: ShelfRefreshSeconds, refreshPrices: [10, 20, 30, 50],
+            purchaseLimits: ShelfLimits, fallbackPool: ShelfPool, lastOneWeight: 3, lowerLevelChance: 5000,
+            discountSlotWeights: [0, 0, 1], discounts: [new(ShelfDiscountRate, 1)]));
 
     /// <param name="cells">行优先的格子串，空格分隔。</param>
     /// <param name="rewards">奖励遮罩的奖励，键为格子下标。</param>

@@ -108,17 +108,17 @@ namespace DGame.SharedGameplay
     /// <summary>货架一格的当前价，由 <see cref="MergeGame.ShelfSlotPrice"/> 给出；买货架棋子指令按同一个价判定。</summary>
     public readonly struct MergeShelfPrice
     {
-        /// <summary>这次购买的钻石价：有首购折扣时 max(1, 原价 × 折扣 / 10000) 向下取整，否则为原价。货架还没生成过为 -1。</summary>
+        /// <summary>
+        /// 这次购买的钻石价：有首购折扣时 max(1, 原价 × 折扣 / 10000) 向下取整，否则为原价（棋子表的商城钻石价）。
+        /// 货架还没生成过为 -1。
+        /// </summary>
         public int Price { get; }
-        /// <summary>原价：棋子表的商城钻石价。货架还没生成过为 -1。</summary>
-        public int OriginalPrice { get; }
         /// <summary>这一格的首购折扣还在（<see cref="IMergeQuery.ShelfFirstDiscounts"/> 不为 0）。</summary>
         public bool Discounted { get; }
 
-        internal MergeShelfPrice(int price, int originalPrice, bool discounted)
+        internal MergeShelfPrice(int price, bool discounted)
         {
             Price = price;
-            OriginalPrice = originalPrice;
             Discounted = discounted;
         }
     }
@@ -247,12 +247,13 @@ namespace DGame.SharedGameplay
                 state.DayRewardReady != IsDayRewardReady(rules, state))
                 throw new InvalidDataException("The saved orders do not match the configured day.");
             var shop = rules.Shop;
+            var shelf = shop.Shelf;
             if ((uint)state.StaminaFreeUsed > (uint)shop.StaminaFreePurchases ||
                 (uint)state.StaminaPriceTier >= (uint)shop.StaminaPrices.Count ||
                 state.StaminaPriceDay > BusinessDay(shop, state.LogicalTime))
                 throw new InvalidDataException("The saved stamina shop state is out of range.");
             if (state.ShelfRevision < 0 || state.ShelfRefreshPoint > ShelfRefreshPoint(shop, state.LogicalTime) ||
-                (uint)state.ShelfPaidRefreshes >= (uint)shop.ShelfRefreshPrices.Count)
+                (uint)state.ShelfPaidRefreshes >= (uint)shelf.RefreshPrices.Count)
                 throw new InvalidDataException("The saved shelf state is out of range.");
             for (int slot = 0; slot < MergeShopSettings.ShelfSlots; slot++)
             {
@@ -262,8 +263,8 @@ namespace DGame.SharedGameplay
                 bool valid = state.ShelfRevision == 0
                     ? piece == 0 && remaining == 0 && discount == 0
                     : rules.Pieces.TryGetValue(piece, out var sold) && sold.ShelfSellable &&
-                      (uint)remaining <= (uint)shop.ShelfPurchaseLimits[slot] &&
-                      (discount == 0 || shop.ShelfDiscounts.Any(tier => tier.Discount == discount));
+                      (uint)remaining <= (uint)shelf.PurchaseLimits[slot] &&
+                      (discount == 0 || shelf.Discounts.Any(tier => tier.Discount == discount));
                 if (!valid)
                     throw new InvalidDataException($"The saved shelf slot {slot} is invalid.");
             }
@@ -488,14 +489,19 @@ namespace DGame.SharedGameplay
 
         /// <summary>逻辑时间所在的货架刷新点序号：floor(逻辑时间 / 刷新间隔)，对齐 Unix 时间网格。</summary>
         public static long ShelfRefreshPoint(MergeShopSettings shop, long logicalTime) =>
-            FloorDivide(logicalTime, shop.ShelfRefreshSeconds);
+            FloorDivide(logicalTime, shop.Shelf.RefreshSeconds);
 
         /// <summary>逻辑时间之后的下一个刷新点（Unix 秒）：货架在这一刻过期。</summary>
         public static long NextShelfRefreshTime(MergeShopSettings shop, long logicalTime) =>
-            (ShelfRefreshPoint(shop, logicalTime) + 1) * shop.ShelfRefreshSeconds;
+            (ShelfRefreshPoint(shop, logicalTime) + 1) * shop.Shelf.RefreshSeconds;
 
         /// <summary>货架已解锁：经营日不小于商城配置的货架解锁经营日。</summary>
-        public static bool IsShelfUnlocked(MergeRules rules, IMergeQuery state) => state.Day >= rules.Shop.ShelfUnlockDay;
+        public static bool IsShelfUnlocked(MergeRules rules, IMergeQuery state) => IsShelfUnlocked(rules.Shop, state.Day);
+
+        /// <summary>
+        /// 货架在经营日 <paramref name="day"/> 是否已解锁。界面按显示的经营日判定（换天表现落地前仍是前一天）时用这个重载。
+        /// </summary>
+        public static bool IsShelfUnlocked(MergeShopSettings shop, int day) => day >= shop.Shelf.UnlockDay;
 
         /// <summary>
         /// 货架过期（需要商城结算）：还没生成过，或所属刷新点早于当前刷新点。
@@ -526,19 +532,19 @@ namespace DGame.SharedGameplay
         {
             int piece = state.ShelfPieces[slot];
             if (piece == 0)
-                return new MergeShelfPrice(-1, -1, discounted: false);
+                return new MergeShelfPrice(-1, discounted: false);
 
             int original = rules.Pieces[piece].ShopDiamondPrice;
             int discount = state.ShelfFirstDiscounts[slot];
             int price = discount == 0
                 ? original
                 : (int)Math.Max(1, (long)original * discount / MergeShopSettings.BasisPoints);
-            return new MergeShelfPrice(price, original, discount != 0);
+            return new MergeShelfPrice(price, discount != 0);
         }
 
         /// <summary>付费刷新的当前价：刷新阶梯价的第“付费刷新次数”项（末档封顶，商城结算后回第一档）。</summary>
         public static int ShelfRefreshPrice(MergeRules rules, IMergeQuery state) =>
-            rules.Shop.ShelfRefreshPrices[state.ShelfPaidRefreshes];
+            rules.Shop.Shelf.RefreshPrices[state.ShelfPaidRefreshes];
 
         /// <summary>
         /// 棋子 <paramref name="pieceId"/> 是否在货架上在售：货架已解锁、没过期，有一格棋子相同且剩余可买数大于 0；
@@ -610,7 +616,7 @@ namespace DGame.SharedGameplay
                 return MergeRejection.NotEnoughDiamond;
 
             SpendResource(state, RewardType.Diamond, price, -1, events);
-            state.ShelfPaidRefreshes = Math.Min(state.ShelfPaidRefreshes + 1, Rules.Shop.ShelfRefreshPrices.Count - 1);
+            state.ShelfPaidRefreshes = Math.Min(state.ShelfPaidRefreshes + 1, Rules.Shop.Shelf.RefreshPrices.Count - 1);
             RegenerateShelf(state, paid: true, events, ref random);
             return MergeRejection.None;
         }
@@ -618,14 +624,13 @@ namespace DGame.SharedGameplay
         /// <summary>按 spec #200「货架生成」七步重新生成 6 格，版本加 1 并发出货架已刷新事件。随机数按步骤的书写顺序取用。</summary>
         private void RegenerateShelf(MergeState state, bool paid, List<MergeEvent> events, ref MergeRandom random)
         {
-            var shop = Rules.Shop;
+            var shelf = Rules.Shop.Shelf;
             const int slots = MergeShopSettings.ShelfSlots;
             var pieces = state.ShelfPieces;
 
             // 1. 候选：当天未完成订单的需求项按订单序列、需求顺序遍历，缺口 ≥ 1 的棋子按首次出现排列，同一棋子只留一条，
             // 任一处缺口为 1 就标“只差一个”；再去掉不可售的。不取随机数。
-            var candidates = new List<int>();
-            var lastOne = new List<bool>();
+            var candidates = new List<(int Piece, bool LastOne)>();
             var orderIds = Rules.Days[state.Day - 1].OrderIds;
             for (int index = 0; index < orderIds.Count; index++)
             {
@@ -638,46 +643,36 @@ namespace DGame.SharedGameplay
                     int gap = needs[i].Count - owned[i];
                     if (gap < 1)
                         continue;
-                    int at = candidates.IndexOf(needs[i].PieceId);
+                    int piece = needs[i].PieceId;
+                    int at = candidates.FindIndex(candidate => candidate.Piece == piece);
                     if (at < 0)
-                    {
-                        candidates.Add(needs[i].PieceId);
-                        lastOne.Add(gap == 1);
-                    }
+                        candidates.Add((piece, gap == 1));
                     else if (gap == 1)
-                    {
-                        lastOne[at] = true;
-                    }
+                        candidates[at] = (piece, true);
                 }
             }
-            for (int i = candidates.Count - 1; i >= 0; i--)
-            {
-                if (Rules.Pieces[candidates[i]].ShelfSellable)
-                    continue;
-                candidates.RemoveAt(i);
-                lastOne.RemoveAt(i);
-            }
+            candidates.RemoveAll(candidate => !IsShelfSellable(candidate.Piece));
 
             if (candidates.Count == 0)
             {
                 // 2. 没有候选：兜底池里可售的棋子（去重，按配置顺序）洗牌后取前 6 个。
-                var pool = shop.ShelfFallbackPool.Where(IsShelfSellable).Distinct().ToArray();
+                var pool = shelf.FallbackPool.Where(IsShelfSellable).Distinct().ToArray();
                 Shuffle(pool, ref random);
                 Array.Copy(pool, pieces, slots);
             }
             else
             {
                 // 3. 第 0 格：从“只差一个”的候选里等概率取一个，没有就从全部候选里取；1 次随机数。
-                var lastOnes = candidates.Where((_, i) => lastOne[i]).ToList();
+                var lastOnes = candidates.Where(candidate => candidate.LastOne).ToList();
                 var firstPick = lastOnes.Count > 0 ? lastOnes : candidates;
-                pieces[0] = firstPick[random.Next(firstPick.Count)];
+                pieces[0] = firstPick[random.Next(firstPick.Count)].Piece;
 
                 // 4. 第 1–5 格：按权重取候选（1 次），再取 1 次与卖低一级的概率比较（无论低一级是否存在都取）。
-                var weights = lastOne.Select(last => last ? shop.ShelfLastOneWeight : 1).ToArray();
+                var weights = candidates.Select(candidate => candidate.LastOne ? shelf.LastOneWeight : 1).ToArray();
                 for (int slot = 1; slot < slots; slot++)
                 {
-                    int candidate = candidates[PickWeighted(weights, ref random)];
-                    bool lower = random.Next(MergeShopSettings.BasisPoints) < shop.ShelfLowerLevelChance;
+                    int candidate = candidates[PickWeighted(weights, ref random)].Piece;
+                    bool lower = random.Next(MergeShopSettings.BasisPoints) < shelf.LowerLevelChance;
                     int below = Rules.LowerLevelOf(candidate);
                     pieces[slot] = lower && below != 0 && IsShelfSellable(below) ? below : candidate;
                 }
@@ -694,28 +689,28 @@ namespace DGame.SharedGameplay
             int next = 0;
             foreach (int slot in duplicates)
             {
-                while (!IsShelfSellable(shop.ShelfFallbackPool[next]) || shown.Contains(shop.ShelfFallbackPool[next]))
+                while (!IsShelfSellable(shelf.FallbackPool[next]) || shown.Contains(shelf.FallbackPool[next]))
                     next++;
-                pieces[slot] = shop.ShelfFallbackPool[next];
+                pieces[slot] = shelf.FallbackPool[next];
                 shown.Add(pieces[slot]);
             }
 
-            // 6. 剩余可买数取限购。
+            // 6. 剩余可买数取限购，首购折扣清零（第 7 步再抽）。
             for (int slot = 0; slot < slots; slot++)
             {
-                state.ShelfRemaining[slot] = shop.ShelfPurchaseLimits[slot];
+                state.ShelfRemaining[slot] = shelf.PurchaseLimits[slot];
                 state.ShelfFirstDiscounts[slot] = 0;
             }
 
             // 7. 折扣：按权重抽打折格数（1 次）；不为 0 时把 6 格下标洗牌取前几格，每格按权重抽一档折扣（各 1 次）。
-            int discounted = PickWeighted(shop.ShelfDiscountSlotWeights, ref random);
+            int discounted = PickWeighted(shelf.DiscountSlotWeights, ref random);
             if (discounted > 0)
             {
                 var order = Enumerable.Range(0, slots).ToArray();
                 Shuffle(order, ref random);
-                var tierWeights = shop.ShelfDiscounts.Select(tier => tier.Weight).ToArray();
+                var tierWeights = shelf.Discounts.Select(tier => tier.Weight).ToArray();
                 for (int i = 0; i < discounted; i++)
-                    state.ShelfFirstDiscounts[order[i]] = shop.ShelfDiscounts[PickWeighted(tierWeights, ref random)].Discount;
+                    state.ShelfFirstDiscounts[order[i]] = shelf.Discounts[PickWeighted(tierWeights, ref random)].Discount;
             }
 
             state.ShelfRevision = checked(state.ShelfRevision + 1);

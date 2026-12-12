@@ -279,7 +279,7 @@ internal static class ConfigurationCases
                 ],
                 ShopVersionChanges()),
             // spec #200 列出的货架非法值，每组各自报出表、行、字段：间隔 ≤ 0、打折格数权重和为 0、折扣权重和为 0、
-            // 兜底池坏引用、兜底池可售棋子不足 6 个（有一颗价 1、一颗重复）、限购不是 6 项、两颗棋子合成结果相同。
+            // 兜底池坏引用、兜底池可售棋子不足 6 个（有一颗价 0、一颗重复）、限购不是 6 项、两颗棋子合成结果相同。
             Case("config-shelf-invalid",
                 [
                     "MissingField TbMergeShopConfig.ShelfRefreshSeconds",
@@ -330,7 +330,7 @@ internal static class ConfigurationCases
                 Assemble(tables => tables.Shop = Shop(shelfDiscounts: [new(0, 10)])),
                 Assemble(tables => tables.Shop = Shop(shelfDiscounts: [new(3000, 10), new(10001, -1)])),
                 Assemble(tables => tables.Pieces = [Piece(1, mergeResultId: 2), Piece(2, shopDiamondPrice: -1)])),
-            // 边界值都合法：兜底池正好 6 个可售（另有价 1 与重复的项）；货架走不到时（解锁经营日大于经营日表天数，
+            // 边界值都合法：兜底池正好 6 个可售（另有价 0 与重复的项）；货架走不到时（解锁经营日大于经营日表天数，
             // 自建夹具的做法）不要求兜底池；概率 0 与 10000、折扣 1 与 10000、打折格数只有一项权重不为 0。
             Case("config-shelf-bounds", [Accepted, Accepted, Accepted, Accepted],
                 Shelf([9, 3, 4, 5, 6, 7, 8, 3], unlockDay: 1),
@@ -364,12 +364,12 @@ internal static class ConfigurationCases
     }
 
     /// <summary>
-    /// 货架用的棋子表与商城表：棋子 3–8 商城钻石价 2（可售），棋子 9 价 1（低于最低上架价，不可售）；兜底池为
+    /// 货架用的棋子表与商城表：棋子 3–8 商城钻石价 2（可售），棋子 9 价 0（不上架）；兜底池为
     /// <paramref name="pool"/>。受控经营日表只有 1 天：解锁经营日 1 时货架走得到，2 时走不到。
     /// </summary>
     private static Func<MergeRules> Shelf(int[] pool, int unlockDay) => Assemble(tables =>
     {
-        tables.Pieces = [.. Pieces(), .. Enumerable.Range(3, 6).Select(id => Piece(id, shopDiamondPrice: 2)), Piece(9, shopDiamondPrice: 1)];
+        tables.Pieces = [.. Pieces(), .. Enumerable.Range(3, 6).Select(id => Piece(id, shopDiamondPrice: 2)), Piece(9)];
         tables.Shop = Shop(shelfUnlockDay: unlockDay, shelfFallbackPool: pool);
     });
 
