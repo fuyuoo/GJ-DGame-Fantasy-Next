@@ -34,7 +34,7 @@
 - **延后**：依赖另一条线产出的票或入口，在 spec 里标为延后，等那条线合入 `main` 并把本线变基上去后再做。
 - **共用写入点**：
   - Luban 界面文本、音效等多线都加行的表，各线只用 spec 分到的 ID 区段。源表是 xlsx，合不了：后合入的线以 `main` 的表为准，重加本线的行（各票证据评论列出本票加的全部行，供重加）；生成产物也不手工合并，重加后重新走 preview → approve → apply。
-  - 棋盘页 Prefab 等 Unity 序列化文件不做文本合并。后合入的线以对方版本为准，在本线 Editor 里重做自己的改动并重新生成 UI 绑定（`_Gen.g.cs`），代码文件正常合并。
+  - `*.prefab`、`*.unity` 由 Unity Smart Merge 合并（`.gitattributes` 的 `merge=unityyamlmerge`，驱动是 [unity_yaml_merge.sh](../../.agents/scripts/unity_yaml_merge.sh)）。本机配置一次，所有 worktree 共用：`git config merge.unityyamlmerge.driver "bash .agents/scripts/unity_yaml_merge.sh %O %A %B %P"`。两边改的是不同对象或字段时自动合好；合并后在本线 Editor 打开 Prefab 核对，重新生成 UI 绑定（`_Gen.g.cs`）并跑 `CheckBindings`。同一字段两边都改时 git 报冲突，文件保留我方版本、没有冲突标记，不能直接 `git add`：以对方版本为准（`git checkout --theirs`，变基时是 `--ours`），在本线 Editor 里重做自己的改动。代码文件正常合并。
   - `GLOSSARY.md`、设计文档按文本合并，两边都保留。
 - **合入**：按 spec 写明的顺序逐条走 repo-maintain。后一条线合入前先变基到最新 `main`，在变基后的 HEAD 上跑合并门槛。
 - **联机测试**：`Run-Isolated.ps1` 与 `Run-UnityOnline.ps1` 每次用随机端口和临时 MongoDB，多条线可以同时跑，但会互相抢 CPU，单次时长会变长。
