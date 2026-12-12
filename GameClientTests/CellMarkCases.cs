@@ -15,7 +15,8 @@ internal static class CellMarkCases
         (nameof(FormalChainTopsShowTheMaxMark), FormalChainTopsShowTheMaxMark),
         (nameof(MaxResourceGlowOnlyOnResourceChainTops), MaxResourceGlowOnlyOnResourceChainTops),
         (nameof(FormalResourceChainTopsGlow), FormalResourceChainTopsGlow),
-        (nameof(EmitterBadgeHasThreeStatesAndHidesWhileCharging), EmitterBadgeHasThreeStatesAndHidesWhileCharging)
+        (nameof(EmitterBadgeHasThreeStatesAndHidesWhileCharging), EmitterBadgeHasThreeStatesAndHidesWhileCharging),
+        (nameof(ChargeFollowsTheEmitterAcrossASwap), ChargeFollowsTheEmitterAcrossASwap)
     ];
 
     /// <summary>
@@ -201,5 +202,19 @@ internal static class CellMarkCases
         Check.Equal(MergeCommandType.SkipCharge, board.Session.Committed[^1].Command.Kind, "跳过充能被接受");
         board.View.CompleteAll();
         Check.Equal(MergeEmitterBadge.StarAndStamina, data.Cells[manual].EmitterBadge, "跳过充能落地后角标恢复");
+    }
+
+    private static void ChargeFollowsTheEmitterAcrossASwap()
+    {
+        var board = new Board(Build(2, "20N 3N 0E 0E", chargeSeconds: 8));
+        board.ProduceTwice(0);
+        board.View.CompleteAll();
+        var data = board.View.Data;
+        Check.True(data.Charges[0] > 0 && HasMark(data.Cells[1]), "交换前左边充能、右边满级");
+        board.Logic.Drag(0, 1);
+        board.View.CompleteAll();
+        Check.True(data.Charges[0] == 0 && HasMark(data.Cells[0]), "满级棋子移到左侧，原充能遮罩已清除");
+        Check.True(data.Charges[1] > 0 && !HasMark(data.Cells[1]), "充能遮罩随发射器移到右侧");
+        Check.Equal(MergeEmitterBadge.None, data.Cells[1].EmitterBadge, "充能中不显示角标");
     }
 }

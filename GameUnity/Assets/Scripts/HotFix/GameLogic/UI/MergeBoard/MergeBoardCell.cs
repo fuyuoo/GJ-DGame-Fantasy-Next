@@ -60,6 +60,19 @@ namespace GameLogic
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
         }
 
+        /// <summary>建格时按行列设置音乐图案，四角只翻转底板，图案、天数和奖励保持正向。</summary>
+        internal void SetMaskArtwork(int index, int width, int count, Sprite[] patterns, Sprite corner)
+        {
+            int row = index / width, column = index % width;
+            m_imgMaskMotif.sprite = patterns[(row + column) % patterns.Length];
+            bool right = column == width - 1, bottom = index >= count - width;
+            if ((column == 0 || right) && (row == 0 || bottom))
+            {
+                m_imgMaskTile.sprite = corner;
+                m_imgMaskTile.rectTransform.localScale = new Vector3(right ? -1 : 1, bottom ? -1 : 1, 1);
+            }
+        }
+
         // 棋子图标由棋盘格从图标缓存同步取图（落地当帧就有图），加载失败时不显示。
         // 订单底板和奖励图标按地址异步设置：有没有图按地址判断显隐；不显示时只隐藏节点、不清图片，下次显示的请求替换旧图。
 
@@ -94,6 +107,7 @@ namespace GameLogic
             m_goHalfMask.SetActive(state == CellState.HalfMask);
             m_imgPiece.color = state == CellState.HalfMask ? s_halfMaskTint : Color.white;
             Mask.gameObject.SetActive(state is CellState.DayMask or CellState.NormalMask or CellState.RewardMask);
+            m_imgMaskMotif.gameObject.SetActive(state == CellState.NormalMask);
             m_goDayMask.SetActive(state == CellState.DayMask && view.UnlockDay > 0);
             m_textUnlockDay.text = view.UnlockDay.ToString();
             m_goRewardMask.SetActive(state == CellState.RewardMask && rewardIcon != null);

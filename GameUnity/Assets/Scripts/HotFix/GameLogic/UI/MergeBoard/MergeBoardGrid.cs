@@ -29,6 +29,8 @@ namespace GameLogic
         private readonly Transform m_tfBag;
         private readonly MergeBoardViewLogic m_viewLogic;
         private readonly MergeIconCache m_icons;
+        private readonly Sprite[] m_maskPatterns;
+        private readonly Sprite m_maskCorner;
         private readonly List<MergeBoardCell> m_cells = new();
         // 每格上次显示的内容、充能比例和订单底板；格子新建后为空，第一次必定显示。
         private MergeCellView?[] m_shownCells;
@@ -46,10 +48,15 @@ namespace GameLogic
         /// <param name="flyLayer">飞行层，拖动中的棋子画在其他格子上面。</param>
         /// <param name="bag">背包按钮：棋子拖到它上面是入包。</param>
         /// <param name="icons">棋盘页的图标缓存：棋子图标同步取图，落地当帧就有图。</param>
+        /// <param name="maskPatterns">普通遮罩沿棋盘对角线交替显示的音乐图案。</param>
+        /// <param name="maskCorner">左上角的圆角遮罩底板，其他角通过镜像复用。</param>
         public MergeBoardGrid(UIBase owner, GridLayoutGroup board, Transform choose, Transform chooseFrame,
-            Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic, MergeIconCache icons)
+            Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic, MergeIconCache icons, Sprite[] maskPatterns,
+            Sprite maskCorner)
         {
             m_icons = icons;
+            m_maskPatterns = maskPatterns;
+            m_maskCorner = maskCorner;
             m_owner = owner;
             m_gridBoard = board;
             m_tfChoose = choose;
@@ -62,9 +69,10 @@ namespace GameLogic
         /// <summary>第 <paramref name="index"/> 格。</summary>
         public MergeBoardCell Cell(int index) => m_cells[index];
 
-        /// <summary>停掉并收起各格正在播的一次性特效。</summary>
+        /// <summary>切后台或恢复快照时，取消未松手的拖动并收起格子的一次性特效。</summary>
         public void StopCellEffects()
         {
+            EndDrag();
             foreach (var cell in m_cells)
                 cell.StopEffects();
         }
@@ -158,6 +166,7 @@ namespace GameLogic
 
         private void CreateCells(int width, int count)
         {
+            EndDrag();
             foreach (var cell in m_cells)
             {
                 cell.gameObject.SetActive(false);
@@ -165,12 +174,6 @@ namespace GameLogic
             }
 
             m_cells.Clear();
-            // 重建格子时拖拽中的格子已销毁，收不到松手。
-            if (m_dragSource >= 0)
-            {
-                m_dragSource = -1;
-                m_viewLogic.SetDragging(false);
-            }
             m_shownCells = new MergeCellView?[count];
             m_shownCharges = new float[count];
             m_shownBadges = new MergeOrderBadge?[count];
@@ -181,6 +184,7 @@ namespace GameLogic
                 int index = i;
                 var cell = m_owner.CreateWidgetByPath<MergeBoardCell>(m_gridBoard.transform, nameof(MergeBoardCell));
                 cell.gameObject.name = $"MergeCell{i}";
+                cell.SetMaskArtwork(i, width, count, m_maskPatterns, m_maskCorner);
                 m_cells.Add(cell);
 
                 var listener = UIDragListener.Get(cell.gameObject);
@@ -215,15 +219,23 @@ namespace GameLogic
             }
         }
 
+        private void EndDrag()
+        {
+            if (m_dragSource < 0)
+                return;
+
+            m_cells[m_dragSource].EndDrag();
+            m_dragSource = -1;
+            m_viewLogic.SetDragging(false);
+        }
+
         private void OnDrop(int source, PointerEventData pointer)
         {
             if (pointer.button != PointerEventData.InputButton.Left || source != m_dragSource)
                 return;
 
-            m_dragSource = -1;
-            m_viewLogic.SetDragging(false);
             // 棋子回到自己的格子；移动、合成的结果由玩法结算后的刷新和表现显示。
-            m_cells[source].EndDrag();
+            EndDrag();
             var hit = pointer.pointerCurrentRaycast.gameObject;
             // 来源：棋子拖到背包按钮上是入包。
             if (hit != null && hit.transform.IsChildOf(m_tfBag))

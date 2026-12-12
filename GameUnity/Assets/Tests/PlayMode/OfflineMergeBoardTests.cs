@@ -405,6 +405,28 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(item.localScale, Is.EqualTo(Vector3.one));
             AssertBoard(opening);
 
+            // 指针还没松开就切后台或恢复快照：飞行层清空，迟到的抬手不能提交原来的合成。
+            int target = FirstMergeablePair(session).Target;
+            foreach (bool restore in new[] { false, true })
+            {
+                var pointer = PointerOver(target);
+                ExecuteEvents.Execute(cell, PointerOver(source), ExecuteEvents.beginDragHandler);
+                ExecuteEvents.Execute(cell, pointer, ExecuteEvents.dragHandler);
+                Assert.That(item.parent.name, Is.EqualTo("m_tfFly"));
+                if (restore)
+                    DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+                else
+                {
+                    SimulatePause(true);
+                    SimulatePause(false);
+                }
+                yield return null;
+                Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform), "中断拖动应把棋子放回原格");
+                pointer.pointerCurrentRaycast = new RaycastResult { gameObject = Find($"MergeCell{target}") };
+                ExecuteEvents.Execute(cell, pointer, ExecuteEvents.endDragHandler);
+                Assert.That(session.State, Is.SameAs(opening), "忽略已中断的拖动");
+            }
+
             var maskedCell = Find($"MergeCell{masked}");
             var maskedItem = Find(maskedCell, "m_rectItem").transform;
             ExecuteEvents.Execute(maskedCell, PointerOver(masked), ExecuteEvents.beginDragHandler);
@@ -470,6 +492,7 @@ public sealed partial class OfflineMergeBoardTests
 
             // 受控配置每层只有 2 次：角标换成按剩余时间填充的时钟遮罩，选中时跳过按钮写价格；点一次跳过后遮罩和按钮消失。
             yield return WaitFor(() => ChargeActive(emitter), "充能中的发射器显示时钟遮罩");
+            Assert.That(CellNode(emitter, "m_goCharge").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyBoardCharge"));
             Assert.That(EmitterStamina(emitter), Is.False, "充能中不显示体力角标");
             Assert.That(CellNode(emitter, "m_imgChargeMask").GetComponent<Image>().fillAmount, Is.InRange(0.9f, 1f),
                 "遮罩按剩余时间占比填充");
@@ -490,7 +513,10 @@ public sealed partial class OfflineMergeBoardTests
             int releasePrice = MergeGame.BubbleReleasePrice(rules, session.Project(), second);
             Assert.That(releasePrice, Is.Positive, "受控价格序列第一次释放要花钻石");
             AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
-            yield return Capture("gm-offline-bubble-selected");
+            var bubble = CellNode(second, "m_rectBubble");
+            Assert.That(bubble.activeInHierarchy, Is.True);
+            Assert.That(bubble.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyBoardBubble"));
+            yield return CaptureSettled("gm-offline-bubble-selected");
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
 
@@ -1093,6 +1119,12 @@ public sealed partial class OfflineMergeBoardTests
                 GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
                 yield return OpenBoard(session);
                 Assert.That(CellNode(config.DayCell, "m_goDayMask").activeInHierarchy, Is.True, "经营日遮罩显示解锁日");
+                Assert.That(CellNode(config.DayCell, "m_imgMaskMotif").activeInHierarchy, Is.False, "解锁日不叠音乐图案");
+                var patterns = Enumerable.Range(0, session.State.Cells.Count)
+                    .Where(i => session.State.States[i] == CellState.NormalMask)
+                    .Select(i => CellNode(i, "m_imgMaskMotif").GetComponent<Image>())
+                    .Where(image => image.isActiveAndEnabled).Select(image => image.sprite.name).Distinct();
+                Assert.That(patterns, Is.EquivalentTo(new[] { "MelodyBoardMic", "MelodyBoardNote", "MelodyBoardVinyl" }));
                 Assert.That(CellNode(config.DayCell, "m_textUnlockDay").GetComponent<Text>().text,
                     Is.EqualTo(config.UnlockDay.ToString()), $"受控解锁日（偏移 {offset}）");
                 var rewardCount = CellNode(config.RewardCell, "m_textRewardCount");
