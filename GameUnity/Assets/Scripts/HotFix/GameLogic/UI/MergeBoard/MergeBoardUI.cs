@@ -101,9 +101,12 @@ namespace GameLogic
         }
 
         // 来源 TopBarViewAdapter：商城打开期间隐藏商店按钮。来源顶栏在更高的画布上一直露在商城之上，这里让顶栏的子 Canvas 排到商城之上。
+        // 打开商城是商城结算的判定时机之一。
         private void OnShopShown(MergeShopUI shop)
         {
             m_shop = shop;
+            if (shop != null)
+                m_viewLogic.OnShopOpened();
             m_btnShop.gameObject.SetActive(shop == null);
             m_canvasTopBar.overrideSorting = shop != null;
             SortTopBar();

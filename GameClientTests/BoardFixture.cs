@@ -127,6 +127,14 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
         return true;
     }
 
+    /// <summary>提交一条必须被接受的指令但不通知界面逻辑：逻辑状态已变、界面显示的还是之前的值。</summary>
+    public void SubmitUnseen(MergeCommand command)
+    {
+        var outcome = Game.Submit(command, _sequence + 1, LogicalTime, allowGm: true);
+        Check.True(outcome.Accepted, $"不通知界面的 {command.Kind} 被接受（实际 {outcome.Rejection}）");
+        _sequence++;
+    }
+
     /// <summary>换成另一局（快照恢复、读档），通知界面逻辑。</summary>
     public void Restore(MergeGame game)
     {
