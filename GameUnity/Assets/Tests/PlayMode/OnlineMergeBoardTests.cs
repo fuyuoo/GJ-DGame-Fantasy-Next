@@ -21,6 +21,73 @@ using static OfflineMergeBoardTests;
 public sealed class OnlineMergeBoardTests
 {
     [UnityTest]
+    public IEnumerator LoginFormRejectsEmptyCredentials() => Run(PlayOnline(RejectEmptyCredentials));
+
+    private static IEnumerator RejectEmptyCredentials(OnlineFixture online)
+    {
+        yield return Click(Find("m_btnOpenLogin"));
+        foreach (var button in new[] { "m_btnRegister", "m_btnLogin" })
+        {
+            yield return Click(Find(button));
+            yield return WaitFor(() => TipText() == G.R(1010), button + " 提示补齐输入", 3);
+            Assert.That(Exists("m_goAccountNode"), Is.True);
+            Assert.That(online.AuthRequests, Is.Zero, "空输入不提交");
+            yield return WaitFor(() => TipText() == null, "提示消失", 3);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator LoginFormRegistersAndRetriesAfterFailure() => Run(PlayOnline(RegisterAndRetry));
+
+    private static IEnumerator RegisterAndRetry(OnlineFixture online)
+    {
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
+            yield return Click(Find("m_btnOpenLogin"));
+            var account = Find("m_inputAccount").GetComponent<InputField>();
+            var password = Find("m_inputPassword").GetComponent<InputField>();
+            string secret = Guid.NewGuid().ToString("N");
+            account.text = Guid.NewGuid().ToString("N").Substring(0, 20);
+            password.text = secret;
+            yield return null;
+            Assert.That(password.textComponent.text.Length, Is.Positive);
+            Assert.That(password.textComponent.text.All(c => c == password.asteriskChar), Is.True, "密码显示为掩码");
+
+            yield return Click(Find("m_btnRegister"));
+            yield return WaitFor(() => TipText() == G.R(1014), "注册成功提示使用当前语言", 5);
+            Assert.That(Exists("m_goAccountNode"), Is.True);
+            yield return Click(Find("m_btnRegister"));
+            yield return WaitFor(() => TipText() == G.R(1001), "重复注册有反馈", 5);
+            password.text = Guid.NewGuid().ToString("N");
+            yield return Click(Find("m_btnLogin"));
+            yield return WaitFor(() => TipText() == G.R(1006), "错误密码有反馈", 5);
+            Assert.That(Exists("m_btnStartGame"), Is.False);
+            Assert.That(password.isActiveAndEnabled && password.IsInteractable(), Is.True);
+            password.text = secret;
+            yield return Click(Find("m_btnLogin"));
+            yield return WaitFor(() => Exists("m_btnStartGame"), "更正密码后继续登录");
+            Assert.That(online.Authentications, Is.EqualTo(1));
+            Assert.That(Exists("m_goAccountNode"), Is.False);
+            online.Auth.Token = null;
+            Find("m_toggleUserPrivacy").GetComponent<Toggle>().SetIsOnWithoutNotify(true);
+            yield return Click(Find("m_btnStartGame"));
+            Assert.That(Exists("m_goAccountNode"), Is.False, "认证失效不自动展开表单");
+            Assert.That(online.GateLogins, Is.Zero);
+            yield return WaitFor(() => TipText() == G.R(51000235), "提示重新登录", 3);
+            yield return Click(Find("m_btnUser"));
+            Assert.That(Exists("m_goAccountNode"), Is.True);
+            yield return Click(Find("m_btnCloseAccount"));
+            Assert.That(Exists("m_goAccountNode"), Is.False);
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    [UnityTest]
     public IEnumerator LoginOpensOneBoardAfterSyncAndEscOnlyClosesTheBag() => Run(PlayOnline(LoginAndReturn));
 
     [UnityTest]
@@ -729,6 +796,7 @@ public sealed class OnlineMergeBoardTests
         public bool HoldOpening;
         public Action HeldOpening;
         public int GateLogins { get; private set; }
+        public int AuthRequests { get; private set; }
         public int Openings { get; private set; }
         public int FuncQueries { get; private set; }
         /// <summary>暂扣第一条成功的服务器确认，放行函数存进 <see cref="HeldConfirmation"/>，夹具清理时放行。</summary>
@@ -896,6 +964,8 @@ public sealed class OnlineMergeBoardTests
 
         private void OnSend(Session _, IMessage message)
         {
+            if (message is C2A_RegisterRequest or C2A_LoginRequest)
+                AuthRequests++;
             if (message is C2G_LoginRequest)
                 GateLogins++;
             if (message is C2G_QueryFuncOpenListRequest)
@@ -924,8 +994,9 @@ public sealed class OnlineMergeBoardTests
             if (message is A2C_LoginResponse loginResponse)
             {
                 m_authenticated = loginResponse.ErrorCode == 0;
-                if (m_authenticated)
-                    Authentications++;
+                if (!m_authenticated)
+                    return;
+                Authentications++;
                 foreach (var server in loginResponse.ServerInfoList)
                 {
                     server.Address = "127.0.0.1";

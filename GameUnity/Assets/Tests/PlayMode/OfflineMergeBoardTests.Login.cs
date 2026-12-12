@@ -1,7 +1,9 @@
 using System.Collections;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -24,6 +26,47 @@ public sealed partial class OfflineMergeBoardTests
         yield return Click(Find("m_btnCloseAccount"));
         Assert.That(Exists("m_goAccountNode"), Is.False);
         Assert.That(Exists("m_btnOpenLogin"), Is.True);
+    }
+
+    [UnityTest]
+    public IEnumerator LoginFormSupportsFocusAndReopeningInEnglish() => Run(LoginFocusSteps());
+
+    private static IEnumerator LoginFocusSteps()
+    {
+        yield return LoadLogin();
+        var camera = Find(nameof(MainLoginUI)).GetComponent<GraphicRaycaster>().eventCamera;
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                yield return Click(Find("m_btnOpenLogin"));
+                Assert.That(Find("m_textAccountTitle").GetComponent<Text>().text, Is.EqualTo(G.R(51000211)));
+                foreach (var name in new[] { "m_inputAccount", "m_inputPassword", "m_btnCloseAccount", "m_btnLogin", "m_btnRegister" })
+                {
+                    var target = Find(name);
+                    var point = SourceScreenRect(target, camera).center;
+                    Assert.That(RaycastTop(point).transform.IsChildOf(target.transform), Is.True, name);
+                    if (!target.TryGetComponent<InputField>(out var input))
+                        continue;
+                    Assert.That(string.IsNullOrEmpty(input.text), Is.True, "仅截取空表单");
+                    var pointer = new PointerEventData(EventSystem.current) { position = point };
+                    ExecuteEvents.Execute(target, pointer, ExecuteEvents.pointerDownHandler);
+                    ExecuteEvents.Execute(target, pointer, ExecuteEvents.pointerClickHandler);
+                    yield return WaitFor(() => input.isFocused, name + " 可聚焦", 2);
+                }
+                EventSystem.current.SetSelectedGameObject(null);
+                yield return CaptureSettled("login-form-" + locale);
+                yield return Click(Find("m_btnCloseAccount"));
+                Assert.That(Exists("m_goAccountNode"), Is.False);
+                Assert.That(Exists("m_btnOpenLogin"), Is.True);
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
     }
 
     [UnityTest]

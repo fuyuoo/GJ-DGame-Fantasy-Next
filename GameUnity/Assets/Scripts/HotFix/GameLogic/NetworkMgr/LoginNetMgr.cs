@@ -72,7 +72,7 @@ namespace GameLogic
                 return;
             }
 
-            GameModule.UIModule.ShowTipsUI(G.R("注册成功"));
+            GameModule.UIModule.ShowTipsUI(1014);
         }
 
         #endregion

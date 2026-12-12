@@ -21,6 +21,7 @@ namespace GameLogic
 
 		protected override void RegisterEvent()
 		{
+			AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => RefreshAccountText());
 			AddUIEvent(ILoginUI_Event.OnLoginAuthSuccess, OnLoginAuthSuccess);
 			AddUIEvent(ILoginUI_Event.OnLoginGateSuccess, Close);
 		}
@@ -28,6 +29,7 @@ namespace GameLogic
 		protected override void OnCreate()
 		{
 			FitLogin();
+			RefreshAccountText();
 			ShowAssetBundleVersion();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
 			var gm = Object.Instantiate(m_btnNotify, m_btnNotify.transform.parent);
@@ -60,6 +62,18 @@ namespace GameLogic
 			m_textVersion.text = GameModule.ResourceModule.PackageVersion;
 		}
 
+		private void RefreshAccountText()
+		{
+			m_textOpenLogin.text = m_textLogin.text = G.R(51000210);
+			m_textAccountTitle.text = G.R(51000211);
+			m_textAccountLabel.text = G.R(51000212);
+			m_textPasswordLabel.text = G.R(51000213);
+			m_textAccountHint.text = G.R(51000214);
+			m_textPasswordHint.text = G.R(51000215);
+			m_textRegister.text = G.R(51000216);
+			m_textSwitchAccount.text = G.R(51000217);
+		}
+
 		private void FitLogin()
 		{
 			SetUIFit(m_rectContainer);
@@ -69,6 +83,8 @@ namespace GameLogic
 			// 原稿上下各留 120 像素可裁空间，短屏再整体缩小，保持五人、Logo 与按钮相对位置。
 			float scale = Mathf.Min(area.x / design.x, area.y / (design.y - 240f));
 			m_rectLoginArt.localScale = Vector3.one * scale;
+			m_rectAccountPanel.localScale = Vector3.one * scale;
+			m_rectAccountPanel.anchoredPosition = Vector2.down * (40f * scale);
 
 			var background = m_rectLoginBackground.sizeDelta;
 			float cover = Mathf.Max(m_windowSize.x / background.x, m_windowSize.y / background.y);
@@ -138,7 +154,7 @@ namespace GameLogic
 
 			if (string.IsNullOrWhiteSpace(m_quickAuthSaveData.Token))
 			{
-				m_goAccountNode.SetActive(true);
+				GameModule.UIModule.ShowTipsUI(51000235);
 				return;
 			}
 
@@ -173,21 +189,26 @@ namespace GameLogic
 			m_btnOpenLogin.gameObject.SetActive(!m_goLoginReady.activeSelf);
 		}
 
+		private bool HasCredentials()
+		{
+			if (!string.IsNullOrWhiteSpace(m_inputAccount.text) && !string.IsNullOrWhiteSpace(m_inputPassword.text))
+				return true;
+			GameModule.UIModule.ShowTipsUI(1010);
+			return false;
+		}
+
 		private partial void OnClickLoginBtn()
 		{
-			if (string.IsNullOrWhiteSpace(m_inputAccount.text) || string.IsNullOrWhiteSpace(m_inputPassword.text))
-			{
-				GameModule.UIModule.ShowTipsUI(G.R("请输入帐号和密码"));
+			if (!HasCredentials())
 				return;
-			}
-
 			SaveQuickAuthData();
 			LoginNetMgr.Instance.LoginAuthRequest(m_inputAccount.text, m_inputPassword.text).Coroutine();
 		}
 
 		private partial void OnClickRegisterBtn()
 		{
-			SaveQuickAuthData();
+			if (!HasCredentials())
+				return;
 			LoginNetMgr.Instance.RegisterRequest(m_inputAccount.text, m_inputPassword.text).Coroutine();
 		}
 

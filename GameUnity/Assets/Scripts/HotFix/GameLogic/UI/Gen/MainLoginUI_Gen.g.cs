@@ -32,13 +32,22 @@ namespace GameLogic
 		private Text m_textServer;
 		private Text m_textBottom;
 		private Button m_btnUser;
+		private Text m_textSwitchAccount;
 		private Button m_btnNotify;
 		private GameObject m_goAccountNode;
-		private InputField m_inputAccount;
-		private InputField m_inputPassword;
+		private RectTransform m_rectAccountPanel;
+		private Text m_textAccountTitle;
 		private Button m_btnCloseAccount;
+		private Text m_textAccountLabel;
+		private InputField m_inputAccount;
+		private Text m_textAccountHint;
+		private Text m_textPasswordLabel;
+		private InputField m_inputPassword;
+		private Text m_textPasswordHint;
 		private Button m_btnRegister;
+		private Text m_textRegister;
 		private Button m_btnLogin;
+		private Text m_textLogin;
 
 		protected override void ScriptGenerator()
 		{
@@ -60,13 +69,22 @@ namespace GameLogic
 			m_textServer = m_bindComponent.GetComponent<Text>(14);
 			m_textBottom = m_bindComponent.GetComponent<Text>(15);
 			m_btnUser = m_bindComponent.GetComponent<Button>(16);
-			m_btnNotify = m_bindComponent.GetComponent<Button>(17);
-			m_goAccountNode = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
-			m_inputAccount = m_bindComponent.GetComponent<InputField>(19);
-			m_inputPassword = m_bindComponent.GetComponent<InputField>(20);
-			m_btnCloseAccount = m_bindComponent.GetComponent<Button>(21);
-			m_btnRegister = m_bindComponent.GetComponent<Button>(22);
-			m_btnLogin = m_bindComponent.GetComponent<Button>(23);
+			m_textSwitchAccount = m_bindComponent.GetComponent<Text>(17);
+			m_btnNotify = m_bindComponent.GetComponent<Button>(18);
+			m_goAccountNode = m_bindComponent.GetComponent<RectTransform>(19).gameObject;
+			m_rectAccountPanel = m_bindComponent.GetComponent<RectTransform>(20);
+			m_textAccountTitle = m_bindComponent.GetComponent<Text>(21);
+			m_btnCloseAccount = m_bindComponent.GetComponent<Button>(22);
+			m_textAccountLabel = m_bindComponent.GetComponent<Text>(23);
+			m_inputAccount = m_bindComponent.GetComponent<InputField>(24);
+			m_textAccountHint = m_bindComponent.GetComponent<Text>(25);
+			m_textPasswordLabel = m_bindComponent.GetComponent<Text>(26);
+			m_inputPassword = m_bindComponent.GetComponent<InputField>(27);
+			m_textPasswordHint = m_bindComponent.GetComponent<Text>(28);
+			m_btnRegister = m_bindComponent.GetComponent<Button>(29);
+			m_textRegister = m_bindComponent.GetComponent<Text>(30);
+			m_btnLogin = m_bindComponent.GetComponent<Button>(31);
+			m_textLogin = m_bindComponent.GetComponent<Text>(32);
 			m_btnOpenLogin.onClick.AddListener(OnClickOpenLoginBtn);
 			m_btnAgeTips.onClick.AddListener(OnClickAgeTipsBtn);
 			m_toggleUserPrivacy.onValueChanged.AddListener(OnToggleUserPrivacyChange);
