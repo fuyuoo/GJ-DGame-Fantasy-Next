@@ -575,8 +575,6 @@ namespace GameLogic
             Refresh();
         }
 
-        public void PopBubble() => Submit(MergeCommand.PopBubble(m_shown.Selected), m_shown.Selected);
-
         /// <summary>一次戳破的目标和回调。弹窗保留这次请求，迟到的回调不能操作下一个目标。</summary>
         public sealed class BubbleConfirmation
         {

@@ -48,6 +48,7 @@ namespace GameLogic
         private MergeShopUI m_shop;
         private MergePieceDetailPage m_detailPage;
         private MergeProgressPopupData m_progressPopup;
+        private MergeBoardViewLogic.BubbleConfirmation m_bubble;
 
         public override bool FullScreen => true;
         public override bool CanEscClose => false;
@@ -160,7 +161,7 @@ namespace GameLogic
 
         private partial void OnClickRetryBtn() => m_viewLogic.Retry();
 
-        private partial void OnClickPopBubbleBtn() => m_viewLogic.PopBubble();
+        private partial void OnClickPopBubbleBtn() => m_viewLogic.RequestPopBubble();
 
         private partial void OnClickReleaseBubbleBtn() => m_viewLogic.ReleaseBubble();
 
@@ -245,6 +246,7 @@ namespace GameLogic
             m_shopData.Changed?.Invoke(data);
             m_progressPopup.Changed?.Invoke(data.ProgressPopup);
             m_grid.Render(data);
+            ShowBubbleConfirmation(m_viewLogic.PendingBubble);
             ShowDetail(data.Detail);
             // 点数量角标或关回棋盘时要提示的格子：棋子抖动并播粒子。
             foreach (int cell in data.Hints)
@@ -327,11 +329,30 @@ namespace GameLogic
             complete(false);
         }
 
-        // 跳到终态（切后台、恢复、关页）：没播完的新一天弹窗直接关掉。
+        // 跳到终态（切后台、恢复、关页）：逻辑已撤销待确认请求，关窗时的取消回调不会再刷新棋盘。
         void IMergeBoardView.CompleteAnimations()
         {
+            ShowBubbleConfirmation(null);
             m_presenter.CompleteAnimations();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
+        }
+
+        private void ShowBubbleConfirmation(MergeBoardViewLogic.BubbleConfirmation request)
+        {
+            if (m_bubble == request)
+                return;
+
+            m_bubble = request;
+            if (request != null)
+            {
+                MergeBubblePopupUI.Open(m_icons.Get(MergeIcons.Piece(request.Piece)), request.Confirm, request.Cancel);
+                // 同步加载失败时框架直接移除窗口，OnCreate 还没接到取消回调。
+                if (GameModule.UIModule.GetWindow<MergeBubblePopupUI>() == null)
+                    request.Cancel();
+            }
+            // 取消回调在弹窗销毁过程中触发，此时窗口还没出栈。
+            else if (GameModule.UIModule.GetWindow<MergeBubblePopupUI>() is { IsDestroyed: false } popup)
+                popup.Close();
         }
 
         void IMergeBoardView.ShowTip(string text) => GameModule.UIModule.ShowTipsUI(text);
@@ -387,7 +408,7 @@ namespace GameLogic
 
         /// <summary>
         /// 棋盘页的弹窗：体力不足弹窗、商城、进度弹窗、详情页。恢复、纠正和关页时一起关掉；新增的棋盘页弹窗加在这里。
-        /// 新一天弹窗由跳到终态（<see cref="IMergeBoardView.CompleteAnimations"/>）关，不在这里。
+        /// 新一天弹窗和气泡确认由跳到终态（<see cref="IMergeBoardView.CompleteAnimations"/>）关，不在这里。
         /// </summary>
         private static void CloseBoardPopups()
         {

@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
 using NUnit.Framework;
@@ -11,6 +12,103 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
+    internal static IEnumerator PutBubble(IMergeBoardSession session, int cell, int seconds = 600)
+    {
+        int piece = TbGmConfig.DataList.First(row => row.GmOrder == "merge_put" && row.Num > 0).OrderID;
+        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(cell, piece, seconds), out var result)
+                    && result == MergeRejection.None, Is.True);
+        yield return WaitForIdle();
+        Assert.That(BubbleActive(cell), Is.True);
+        yield return Tap(cell);
+    }
+
+    internal static IEnumerator RequestCheckedBubble()
+    {
+        yield return ClickDetailButton(Find("m_btnPopBubble"));
+        Assert.That(Exists("m_goBubbleCheck"), Is.False);
+        yield return ClickDetailButton(Find("m_toggleBubbleSkip"));
+        Assert.That(Exists("m_goBubbleCheck"), Is.True);
+    }
+
+    [UnityTest]
+    public IEnumerator BubbleConfirmationEndsOnPauseMoveExpiryAndBoardClose() =>
+        Run(OnStaminaBoard(shop => shop, 0, InvalidateBubble));
+
+    private static IEnumerator InvalidateBubble(IMergeBoardSession session, int emitter)
+    {
+        int left = emitter - 1, right = emitter + 1;
+        yield return PutBubble(session, left);
+        yield return RequestCheckedBubble();
+        SimulatePause(true);
+        SimulatePause(false);
+        yield return null;
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
+        Assert.That(BubbleActive(left), Is.True);
+
+        yield return RequestCheckedBubble();
+        Assert.That(session.TrySubmit(MergeCommand.Drag(left, right), out var move)
+                    && move == MergeRejection.None, Is.True);
+        yield return WaitForIdle();
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
+        Assert.That(BubbleActive(right), Is.True);
+
+        yield return PutBubble(session, left, 4);
+        var before = session.State;
+        yield return RequestCheckedBubble();
+        yield return WaitFor(() => !Exists(nameof(MergeBubblePopupUI)) && !BubbleActive(left), "到期自动关窗", 10);
+        Assert.That(session.State, Is.SameAs(before), "计时只更新投影，没有提交新指令");
+        int coin = session.Rules.Settings.BubbleExpirePieceId;
+        Assert.That(session.Project().Cells[left], Is.EqualTo(coin));
+        Assert.That(IconName(left), Is.EqualTo(TbMergePieceConfig.DataMap[coin].Icon));
+        yield return CaptureSettled("gm-bubble-expired");
+
+        yield return Tap(right);
+        yield return RequestCheckedBubble();
+        GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+        yield return null;
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
+        Assert.That(session.State, Is.SameAs(before));
+    }
+
+    [UnityTest]
+    public IEnumerator BubbleConfirmationReturnsAfterGmClearAndReentry() =>
+        Run(OnStaminaBoard(shop => shop, 0, GmBubbleReminder));
+
+    private static IEnumerator GmBubbleReminder(IMergeBoardSession session, int emitter)
+    {
+        int left = emitter - 1, right = emitter + 1;
+        IEnumerator SkipAndPopTwice()
+        {
+            yield return PutBubble(session, left);
+            yield return RequestCheckedBubble();
+            yield return ClickDetailButton(Find("m_btnConfirmBubble"));
+            yield return WaitForIdle();
+            yield return PutBubble(session, right);
+            yield return ClickDetailButton(Find("m_btnPopBubble"));
+            Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
+            yield return WaitForIdle();
+            foreach (int cell in new[] { left, right })
+                Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
+        }
+
+        yield return SkipAndPopTwice();
+        yield return ClickDetailButton(Find("m_btnClear"));
+        yield return ClickDetailButton(Find("m_btnClear"));
+        yield return SkipAndPopTwice();
+        yield return ClickDetailButton(Find("m_btnSave"));
+        yield return Click(Find("m_btnCloseBoard"));
+        yield return OpenGmBoard(Find("MergeGmEntry"));
+        Assert.That(session.State.Cells[right], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId), "重进读到已保存的棋盘");
+        yield return Tap(right);
+        yield return Tap(right);
+        yield return WaitForIdle();
+        yield return PutBubble(session, right);
+        yield return RequestCheckedBubble();
+        yield return CaptureSettled("gm-bubble-after-load");
+        yield return ClickDetailButton(Find("m_btnCancelBubble"));
+        Assert.That(BubbleActive(right), Is.True);
+    }
+
     // 独立打开弹窗，用真实棋盘提供两种预览图。确认是否提交及目标失效由棋盘页另验。
     [UnityTest]
     public IEnumerator BubblePopupShowsTheTargetAndCancels() => Run(OnDetailBoard(BubblePopupPreview));
