@@ -88,6 +88,116 @@ public sealed class OnlineMergeBoardTests
     }
 
     [UnityTest]
+    public IEnumerator LoginRequiresConsentAndEntersFromAllServers() => Run(PlayOnline(LoginFromForm));
+
+    private static IEnumerator LoginFromForm(OnlineFixture online)
+    {
+        yield return RegisterThroughForm();
+        Assert.That(online.LoginData.RecentServerRoleInfoList.Count, Is.Zero);
+        var agreement = Find("m_toggleUserPrivacy").GetComponent<Toggle>();
+        agreement.isOn = false;
+        yield return TapLoginControl(Find("m_btnStartGame"));
+        yield return WaitFor(() => TipText() == G.R(51000233), "未同意协议时提示", 3);
+        Assert.That(online.GateLogins, Is.Zero);
+        yield return WaitFor(() => TipText() == null, "提示消失", 4);
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                yield return null;
+                Assert.That(Shown("m_textStartGame"), Is.EqualTo(G.R(10000027)));
+                Assert.That(Shown("m_textSwitchAccount"), Is.EqualTo(G.R(51000217)));
+                yield return CaptureSettled("login-ready-" + locale);
+                foreach (var (button, id) in new[] { ("m_btnNotify", 51000218), ("m_btnAgeTips", 51000219),
+                             ("m_btnUserAgreement", 51000230), ("m_btnUserPrivacy", 51000232) })
+                {
+                    yield return TapLoginControl(Find(button));
+                    yield return WaitFor(() => Exists("m_textContent") && Shown("m_textContent") == G.R(id), button);
+                    yield return WaitFor(() => PlayingAnimations().Length == 0, "弹窗展开", 3);
+                    Assert.That(Shown("m_textTitle"), Is.EqualTo(G.R(id)));
+                    if (id == 51000230)
+                        yield return CaptureSettled("login-agreement-" + locale);
+                    yield return TapLoginControl(Find("m_btnClose"));
+                    yield return WaitFor(() => !Exists("m_textContent"), "回到登录页");
+                    Assert.That(agreement.isOn, Is.False, "阅读不代表同意");
+                }
+                yield return TapLoginControl(agreement.gameObject);
+                Assert.That(online.LoginData.IsAgreeUserPrivacy, Is.True);
+                online.LoginData.CurServerInfo = null;
+                yield return TapLoginControl(Find("m_btnStartGame"));
+                yield return WaitFor(() => Exists("m_scrollRightScroll"), "未选服打开全部区服");
+                Assert.That(online.GateLogins, Is.Zero);
+                Assert.That(Shown("m_textSelectedText"), Is.EqualTo(G.R(51000222)));
+                var server = online.LoginData.ServerInfoList.First();
+                yield return CaptureSettled("login-servers-" + locale);
+                yield return ChooseServer("m_scrollRightScroll", server);
+                if (locale == LocalAreaType.CN)
+                    yield return TapLoginControl(agreement.gameObject);
+            }
+            yield return TapLoginControl(Find("m_btnStartGame"));
+            yield return online.EnterBoard();
+            Assert.That(online.GateLogins, Is.EqualTo(1));
+            yield return CaptureSettled("login-form-board");
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    private static IEnumerator ChooseServer(string list, CSServerInfo server)
+    {
+        var label = Find(list).GetComponentsInChildren<Text>().Single(t => t.text == server.Name);
+        yield return TapLoginControl(label.GetComponentInParent<Button>().gameObject);
+        yield return WaitFor(() => !Exists(list), "选服后返回登录页", 3);
+        Assert.That(Shown("m_textServer"), Is.EqualTo(server.Name));
+        Assert.That(LoginDataMgr.Instance.CurServerInfo.ServerID, Is.EqualTo(server.ServerID));
+    }
+
+    [UnityTest]
+    public IEnumerator LoginSwitchClearsAuthorizationEvenOnCancelOrFailure() => Run(PlayOnline(SwitchAccount));
+
+    private static IEnumerator RegisterThroughForm()
+    {
+        yield return Click(Find("m_btnOpenLogin"));
+        Find("m_inputAccount").GetComponent<InputField>().text = Guid.NewGuid().ToString("N").Substring(0, 20);
+        Find("m_inputPassword").GetComponent<InputField>().text = Guid.NewGuid().ToString("N");
+        yield return Click(Find("m_btnRegister"));
+        yield return WaitFor(() => TipText() == G.R(1014), "隔离账号注册完成", 5);
+        yield return Click(Find("m_btnLogin"));
+        yield return WaitFor(() => Exists("m_btnStartGame") && !Exists(nameof(WaitingUI)) && TipText() == null, "认证成功");
+        Assert.That(Exists("m_goAccountNode"), Is.False);
+    }
+
+    private static IEnumerator SwitchAccount(OnlineFixture online)
+    {
+        yield return RegisterThroughForm();
+        int serverCount = online.LoginData.ServerInfoList.Count;
+        Assert.That(serverCount, Is.Positive);
+        yield return Click(Find("m_btnUser"));
+        Assert.That(online.LoginData.ServerInfoList.Count, Is.Zero);
+        Assert.That(online.LoginData.CurServerInfo.ServerID, Is.Zero);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        yield return Click(Find("m_btnCloseAccount"));
+        Assert.That(Exists("m_btnStartGame") || Exists("m_btnUser"), Is.False);
+        yield return Click(Find("m_btnOpenLogin"));
+        Find("m_inputAccount").GetComponent<InputField>().text = Guid.NewGuid().ToString("N").Substring(0, 20);
+        Find("m_inputPassword").GetComponent<InputField>().text = Guid.NewGuid().ToString("N");
+        yield return Click(Find("m_btnLogin"));
+        yield return WaitFor(() => TipText() == G.R(1005), "新账号未注册", 5);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        yield return Click(Find("m_btnCloseAccount"));
+        Assert.That(Exists("m_btnStartGame") || Exists("m_btnSelectServer"), Is.False);
+        Assert.That(online.GateLogins, Is.Zero);
+        yield return RegisterThroughForm();
+        Assert.That(online.LoginData.ServerInfoList.Count, Is.EqualTo(serverCount));
+        Assert.That(online.LoginData.RecentServerRoleInfoList.Count, Is.Zero);
+        Assert.That(online.Authentications, Is.EqualTo(2));
+    }
+
+    [UnityTest]
     public IEnumerator LoginOpensOneBoardAfterSyncAndEscOnlyClosesTheBag() => Run(PlayOnline(LoginAndReturn));
 
     [UnityTest]
@@ -296,7 +406,7 @@ public sealed class OnlineMergeBoardTests
         yield return WaitFor(() => online.HeldConfirmation != null, "旧会话还有一条待确认指令");
         var oldSession = OnlineSession();
         Assert.That(oldSession.PendingCount, Is.EqualTo(1));
-        LogAssert.Expect(LogType.Error, new Regex("账号在别处登录"));
+        LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(G.R(51000234))));
         var login = online.LoginData;
         online.LoginFromAnotherSession(online.Auth.Token, login.CurServerInfo.ServerID).Coroutine();
         yield return WaitFor(() => online.ReplacementLoggedIn && Exists("m_btnOpenLogin"),

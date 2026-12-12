@@ -8,8 +8,15 @@ namespace GameLogic
 {
     public class LoginNetMgr : DataCenterModule<LoginNetMgr>
     {
-        private bool m_loggingIntoGame;
         private (string Username, string Password) m_authCredentials;
+        public bool LoggingIntoGame { get; private set; }
+
+        public void CancelLogin()
+        {
+            GameClient.Instance.Disconnect();
+            m_authCredentials = default;
+            LoginDataMgr.Instance.OnRoleLogout();
+        }
 
         public override void OnInit()
         {
@@ -21,9 +28,6 @@ namespace GameLogic
         private void OnRepeatLoginNotify(G2C_RepeatLogin message)
         {
             m_authCredentials = default;
-            var auth = QuickAuthSaveData.Get;
-            if (auth != null)
-                auth.Token = null;
 
             GameModule.ResetOnlineMergeBoard();
             GameClient.Instance.Disconnect();
@@ -33,9 +37,8 @@ namespace GameLogic
             if (data.CurPlayerData == null)
                 ui.CloseAllWindows();
             data.ClearClientData();
-            LoginDataMgr.Instance.CurServerInfo = new CSServerInfo();
             ui.ShowWindowAsync<MainLoginUI>();
-            ui.ShowErrorTipsUI(G.R("账号在别处登录"));
+            ui.ShowErrorTipsUI(51000234);
         }
 
         #endregion
@@ -119,9 +122,9 @@ namespace GameLogic
 
         public async FTask LoginGateRequest()
         {
-            if (m_loggingIntoGame)
+            if (LoggingIntoGame)
                 return;
-            m_loggingIntoGame = true;
+            LoggingIntoGame = true;
             try
             {
                 if (!await AuthenticateGateAsync())
@@ -134,12 +137,12 @@ namespace GameLogic
                 {
                     GameModule.ResetOnlineMergeBoard();
                     GameClient.Instance.Disconnect();
-                    GameModule.UIModule.ShowTipsUI(G.R("无法同步棋盘，请检查网络或玩法版本"));
+                    GameModule.UIModule.ShowTipsUI(51000236);
                 }
             }
             finally
             {
-                m_loggingIntoGame = false;
+                LoggingIntoGame = false;
             }
         }
 
@@ -155,15 +158,15 @@ namespace GameLogic
             if (quickAuthSaveData.Token == null)
             {
                 if (!quiet)
-                    GameModule.UIModule.ShowTipsUI(G.R("登录异常，请重新登录"));
+                    GameModule.UIModule.ShowTipsUI(51000235);
                 return false;
             }
 
             var curSveInfo = LoginDataMgr.Instance.CurServerInfo;
-            if (curSveInfo == null)
+            if (curSveInfo == null || curSveInfo.ServerID <= 0)
             {
                 if (!quiet)
-                    GameModule.UIModule.ShowTipsUI(G.R("请先选择服务器"));
+                    GameModule.UIModule.ShowTipsUI(51000228);
                 return false;
             }
 

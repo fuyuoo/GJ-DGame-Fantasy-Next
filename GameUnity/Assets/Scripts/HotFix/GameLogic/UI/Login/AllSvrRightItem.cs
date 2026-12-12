@@ -27,8 +27,9 @@ namespace GameLogic
 			}
 
 			m_textName.text = m_serverInfo.Name;
-			m_textLevel.text = roleLevel > 0 ? $"<color=#46981D>{roleLevel}</color>级" : string.Empty;
-			m_goNew.SetActive(m_serverInfo.Recommend);
+			m_textLevel.text = roleLevel > 0 ? G.R(51000100, roleLevel) : string.Empty;
+			m_textNew.text = G.R(51000225);
+			m_goNew.SetActive(m_serverInfo.State == StateTipsItem.NewServer);
 			m_onClickAction = onClickAction;
 
 			if (ServerStateConfigMgr.Instance.TryGetValue(m_serverInfo.State, out var stateCfg))

@@ -47,7 +47,6 @@ namespace GameLogic
 
 		#region 字段
 
-		private readonly List<string> switchTabNames = new List<string>() { G.R("推荐服务器"), G.R("所有服务器")};
 		private readonly List<StateTipsItem> m_serverStateTipsItems = new List<StateTipsItem>();
 		private List<ServerStateConfig> m_serverStates;
 		private SwitchPageMgr m_switchPageMgr;
@@ -60,12 +59,19 @@ namespace GameLogic
 		{
 			m_switchPageMgr = new SwitchPageMgr(m_tfTabNode, m_tfPageNode, this);
 			bool showRecommendSvr = LoginDataMgr.Instance.RecentServerRoleInfoList.Count > 0;
-			// 推荐服务器
-			m_switchPageMgr.BindChildPage<RecommendServerPage>((int)ServerTabType.RecommendSvr, switchTabNames[0]);
-			m_switchPageMgr.CreateTab<SwitchTabItem>((int)ServerTabType.RecommendSvr, m_itemSwitch, showRecommendSvr);
-			// 所有服务器
-			m_switchPageMgr.BindChildPage<AllServerPage>((int)ServerTabType.AllSvr, switchTabNames[1]);
-			m_switchPageMgr.CreateTab<SwitchTabItem>((int)ServerTabType.AllSvr, m_itemSwitch, !showRecommendSvr);
+			m_textTitle.text = G.R(51000220);
+			if (showRecommendSvr)
+				m_switchPageMgr.BindChildPage<RecommendServerPage>((int)ServerTabType.RecommendSvr, G.R(51000221));
+			m_switchPageMgr.BindChildPage<AllServerPage>((int)ServerTabType.AllSvr, G.R(51000222));
+			var initial = showRecommendSvr ? ServerTabType.RecommendSvr : ServerTabType.AllSvr;
+			m_switchPageMgr.CreateTab<SwitchTabItem>((int)initial, m_itemSwitch);
+		}
+
+		internal void SelectServer(Fantasy.CSServerInfo server)
+		{
+			LoginDataMgr.Instance.CurServerInfo = server;
+			(UserData as System.Action)?.Invoke();
+			Close();
 		}
 
 		private void RefreshUI()

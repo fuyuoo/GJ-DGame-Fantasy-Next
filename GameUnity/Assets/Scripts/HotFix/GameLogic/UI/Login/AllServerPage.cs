@@ -57,7 +57,7 @@ namespace GameLogic
 			RefreshRecentRoleLevelMap();
 			RefreshGroupDatas();
 			RefreshLeftList();
-			RefreshRightList(false);
+			RefreshRightList();
 		}
 
 		private void RefreshRecentRoleLevelMap()
@@ -129,8 +129,8 @@ namespace GameLogic
 					return left.ServerID.CompareTo(right.ServerID);
 				});
 				groupData.GroupName = groupData.MinServerId == groupData.MaxServerId
-					? $"{groupData.MinServerId}服"
-					: $"{groupData.MinServerId}-{groupData.MaxServerId}服";
+					? G.R(51000223, groupData.MinServerId)
+					: G.R(51000224, groupData.MinServerId, groupData.MaxServerId);
 			}
 
 			m_selectGroupIndex = GetDefaultGroupIndex();
@@ -146,11 +146,11 @@ namespace GameLogic
 			}
 		}
 
-		private void RefreshRightList(bool keepCurrentServer)
+		private void RefreshRightList()
 		{
 			var groupData = GetSelectGroupData();
 			int serverCount = groupData?.ServerInfos.Count ?? 0;
-			m_selectServerIndex = keepCurrentServer ? GetCurrentServerIndex(groupData) : GetDefaultServerIndex(groupData);
+			m_selectServerIndex = GetCurrentServerIndex(groupData);
 
 			m_rightLoopListView.LoopRectView.SetListItemCount(serverCount);
 			m_rightLoopListView.LoopRectView.RefreshAllShownItem();
@@ -177,17 +177,6 @@ namespace GameLogic
 			}
 
 			return m_groupDatas.Count > 0 ? 0 : -1;
-		}
-
-		private int GetDefaultServerIndex(AllServerGroupData groupData)
-		{
-			int curServerIndex = GetCurrentServerIndex(groupData);
-			if (curServerIndex >= 0)
-			{
-				return curServerIndex;
-			}
-
-			return groupData != null && groupData.ServerInfos.Count > 0 ? 0 : -1;
 		}
 
 		private int GetCurrentServerIndex(AllServerGroupData groupData)
@@ -232,33 +221,7 @@ namespace GameLogic
 
 			m_selectGroupIndex = groupIndex;
 			m_leftLoopListView.LoopRectView.RefreshAllShownItem();
-			RefreshRightList(false);
-		}
-
-		private void OnClickServerItem(CSServerInfo serverInfo)
-		{
-			if (serverInfo == null)
-			{
-				return;
-			}
-
-			var groupData = GetSelectGroupData();
-			if (groupData == null)
-			{
-				return;
-			}
-
-			m_selectServerIndex = GetServerIndex(groupData, serverInfo.ServerID);
-			m_rightLoopListView.LoopRectView.RefreshAllShownItem();
-
-			var curServerInfo = LoginDataMgr.Instance.CurServerInfo;
-			curServerInfo.Address = serverInfo.Address;
-			curServerInfo.Port = serverInfo.Port;
-			curServerInfo.Name = serverInfo.Name;
-			curServerInfo.State = serverInfo.State;
-			curServerInfo.Group = serverInfo.Group;
-			curServerInfo.Recommend = serverInfo.Recommend;
-			curServerInfo.ServerID = serverInfo.ServerID;
+			RefreshRightList();
 		}
 
 		private LoopListViewItem2 CreateLeftItem(LoopListView2 loopListView2, int index)
@@ -297,7 +260,7 @@ namespace GameLogic
 			item.SetItemIndex(index);
 			item.UpdateItem(index);
 			var serverInfo = groupData.ServerInfos[index];
-			item.Init(serverInfo, GetRecentRoleLevel(serverInfo.ServerID), index == m_selectServerIndex, OnClickServerItem);
+			item.Init(serverInfo, GetRecentRoleLevel(serverInfo.ServerID), index == m_selectServerIndex, ((SelectServerUI)ParentWindow).SelectServer);
 			return item.LoopItem;
 		}
 

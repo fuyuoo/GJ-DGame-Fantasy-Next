@@ -27,22 +27,22 @@ namespace GameLogic
 				return;
 			}
 
-			m_textLevel.text = $"<color=#46981D>{recommendSvr.Level}</color>级";
+			m_textLevel.text = G.R(51000100, recommendSvr.Level);
 			m_serverInfo = LoginDataMgr.Instance.GetServerInfo(recommendSvr.ServerID);
 			if (m_serverInfo == null)
 			{
 				return;
 			}
 			m_textName.text = m_serverInfo.Name;
-			if (ServerStateConfigMgr.Instance.TryGetValue(recommendSvr.ServerID, out var stateCfg))
+			if (ServerStateConfigMgr.Instance.TryGetValue(m_serverInfo.State, out var stateCfg))
 			{
 				m_imgState.color = stateCfg.Color.ParseColor();
 			}
 
-			if (m_serverInfo.Recommend)
-			{
-				
-			}
+			m_textNew.text = G.R(51000225);
+			m_goNew.SetActive(m_serverInfo.State == StateTipsItem.NewServer);
+			SetSelected(m_serverInfo.ServerID == LoginDataMgr.Instance.CurServerInfo?.ServerID);
+			BindClickEvent(_ => ((SelectServerUI)ParentWindow).SelectServer(m_serverInfo));
 		}
 
 		public override void UpdateSelectState()

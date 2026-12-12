@@ -1,4 +1,7 @@
 using System.Collections;
+using System.Linq;
+using DGame;
+using Fantasy;
 using GameLogic;
 using GameProto;
 using NUnit.Framework;
@@ -9,6 +12,100 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
+    internal static IEnumerator TapLoginControl(GameObject target)
+    {
+        var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var point = SourceScreenRect(target, camera).center;
+        var top = RaycastTop(point);
+        Assert.That(top.transform.IsChildOf(target.transform), Is.True, target.name + " 被 " + top.name + " 遮挡");
+        var pointer = new PointerEventData(EventSystem.current) { position = point };
+        ExecuteEvents.ExecuteHierarchy(top, pointer, ExecuteEvents.pointerClickHandler);
+        yield return null;
+    }
+
+    [UnityTest]
+    public IEnumerator LoginRecentRoleSelectsAndDisplaysAnotherServer() => Run(RecentRoleSteps());
+
+    private static IEnumerator RecentRoleSteps()
+    {
+        yield return LoadLogin();
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        var data = LoginDataMgr.Instance;
+        try
+        {
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                using (var response = A2C_LoginResponse.Create(false))
+                {
+                    response.ServerInfoList = new()
+                    {
+                        new CSServerInfo { ServerID = 8, Name = "Melody 8", State = 1 },
+                        new CSServerInfo { ServerID = 9, Name = "Melody 9", State = 3 }
+                    };
+                    response.RecentServerRoleInfoList = new()
+                    {
+                        new CSRecentServerRoleInfo { ServerID = 8, Level = 2 },
+                        new CSRecentServerRoleInfo { ServerID = 9, Level = 7 }
+                    };
+                    data.UpdateServerInfos(response);
+                }
+                GameEvent.Get<ILoginUI>().OnLoginAuthSuccess();
+                yield return WaitFor(() => PlayingAnimations().Length == 0, "登录页展开", 3);
+                yield return null;
+                Assert.That(Shown("m_textServer"), Is.EqualTo("Melody 8"));
+                yield return TapLoginControl(Find("m_btnSelectServer"));
+                yield return WaitFor(() => Exists("m_scrollServer"), "老号默认推荐最近角色");
+                yield return CaptureSettled("login-recent-" + locale);
+                var labels = Find("m_scrollServer").GetComponentsInChildren<Text>();
+                Assert.That(labels.Any(t => t.text == G.R(51000100, 7)), Is.True);
+                Assert.That(labels.Count(t => t.text == G.R(51000225)), Is.EqualTo(1), "仅新服标记");
+                yield return TapLoginControl(Find("m_textNoSelectText").GetComponentInParent<Button>().gameObject);
+                yield return WaitFor(() => Exists("m_scrollRightScroll"), "切到所有区服");
+                Assert.That(Shown("m_textSelectedText"), Is.EqualTo(G.R(51000222)));
+                yield return TapLoginControl(Find("m_textNoSelectText").GetComponentInParent<Button>().gameObject);
+                yield return WaitFor(() => Exists("m_scrollServer"), "返回推荐区服");
+                var row = labels.Single(t => t.text == "Melody 9").GetComponentInParent<Button>();
+                yield return TapLoginControl(row.gameObject);
+                yield return WaitFor(() => !Exists("m_scrollServer"), "推荐项返回登录页", 3);
+                Assert.That(Shown("m_textServer"), Is.EqualTo("Melody 9"));
+                Assert.That(data.CurServerInfo.ServerID, Is.EqualTo(9));
+                yield return TapLoginControl(Find("m_btnUser"));
+                Assert.That(data.RecentServerRoleInfoList.Count, Is.Zero);
+                yield return Click(Find("m_btnCloseAccount"));
+            }
+        }
+        finally
+        {
+            data.OnRoleLogout();
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator LoginUnknownErrorUsesTheCurrentLanguage() => Run(LoginErrorSteps());
+
+    private static IEnumerator LoginErrorSteps()
+    {
+        yield return LoadLogin();
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                GameModule.UIModule.ShowTipsUI(1007);
+                string expected = locale == LocalAreaType.CN ? "未知登录错误" : "An unknown login error occurred.";
+                yield return WaitFor(() => TipText() == expected, "登录异常提示 " + locale, 3);
+                yield return WaitFor(() => TipText() == null, "提示消失", 4);
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
     [UnityTest]
     public IEnumerator LoginOpensAndClosesAccountForm() => Run(LoginFormSteps());
 

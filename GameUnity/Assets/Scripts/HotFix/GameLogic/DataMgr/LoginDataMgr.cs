@@ -45,6 +45,8 @@ namespace GameLogic
         {
             ServerInfoList.Clear();
             RecentServerRoleInfoList.Clear();
+            CurServerInfo = new CSServerInfo();
+            m_quickAuthSaveData.Token = null;
         }
 
         #region 服务器相关
@@ -56,6 +58,7 @@ namespace GameLogic
                 return;
             }
 
+            OnRoleLogout();
             // 响应里的对象会被 Fantasy 回收并重复利用，这里保存一份自己的数据。
             if (response.ServerInfoList != null)
             {
@@ -83,7 +86,7 @@ namespace GameLogic
             {
                 foreach (var roleInfo in response.RecentServerRoleInfoList)
                 {
-                    if (roleInfo == null)
+                    if (roleInfo == null || GetServerInfo(roleInfo.ServerID) == null)
                     {
                         continue;
                     }
@@ -96,40 +99,11 @@ namespace GameLogic
                 }
             }
 
-            if (m_quickAuthSaveData != null)
-            {
-                m_quickAuthSaveData.Token = response.Token;
-            }
-
+            m_quickAuthSaveData.Token = response.Token;
             if (RecentServerRoleInfoList.Count > 0)
-            {
-                var recentServerRoleInfo = RecentServerRoleInfoList[0];
-                var recentServerInfo = GetServerInfo(recentServerRoleInfo.ServerID);
-                if (recentServerInfo != null)
-                {
-                    CurServerInfo.Address = recentServerInfo.Address;
-                    CurServerInfo.Port = recentServerInfo.Port;
-                    CurServerInfo.Name = recentServerInfo.Name;
-                    CurServerInfo.State = recentServerInfo.State;
-                    CurServerInfo.Group = recentServerInfo.Group;
-                    CurServerInfo.Recommend = recentServerInfo.Recommend;
-                    CurServerInfo.ServerID = recentServerInfo.ServerID;
-                }
-            }
+                CurServerInfo = GetServerInfo(RecentServerRoleInfoList[0].ServerID);
             else if (ServerInfoList.Count > 0)
-            {
-                var serverInfo = ServerInfoList[0];
-                if (serverInfo != null)
-                {
-                    CurServerInfo.Address = serverInfo.Address;
-                    CurServerInfo.Port = serverInfo.Port;
-                    CurServerInfo.Name = serverInfo.Name;
-                    CurServerInfo.State = serverInfo.State;
-                    CurServerInfo.Group = serverInfo.Group;
-                    CurServerInfo.Recommend = serverInfo.Recommend;
-                    CurServerInfo.ServerID = serverInfo.ServerID;
-                }
-            }
+                CurServerInfo = ServerInfoList[0];
         }
 
         #endregion

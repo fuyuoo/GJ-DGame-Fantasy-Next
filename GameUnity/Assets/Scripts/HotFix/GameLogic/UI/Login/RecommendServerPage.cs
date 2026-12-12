@@ -31,7 +31,6 @@ namespace GameLogic
 		
 		private UILoopListViewWidget<RecommendSvrItem> m_recommendSvrLoopListView;
 		private List<CSRecentServerRoleInfo> m_recommendSvrList;
-		private bool m_isInit = false;
 
 		#endregion
 		
@@ -58,14 +57,9 @@ namespace GameLogic
 				return null;
 			}
 
+			item.SetItemIndex(index);
+			item.UpdateItem(index);
 			item.Init(m_recommendSvrList[index]);
-
-			if (!m_isInit)
-			{
-				item.SetSelected(index == 0);
-				m_isInit = true;
-			}
-
 			return item.LoopItem;
 		}
 

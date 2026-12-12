@@ -21,7 +21,7 @@ namespace GameLogic
 
 		protected override void RegisterEvent()
 		{
-			AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => RefreshAccountText());
+			AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => RefreshLoginText());
 			AddUIEvent(ILoginUI_Event.OnLoginAuthSuccess, OnLoginAuthSuccess);
 			AddUIEvent(ILoginUI_Event.OnLoginGateSuccess, Close);
 		}
@@ -29,7 +29,7 @@ namespace GameLogic
 		protected override void OnCreate()
 		{
 			FitLogin();
-			RefreshAccountText();
+			RefreshLoginText();
 			ShowAssetBundleVersion();
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
 			var gm = Object.Instantiate(m_btnNotify, m_btnNotify.transform.parent);
@@ -62,7 +62,7 @@ namespace GameLogic
 			m_textVersion.text = GameModule.ResourceModule.PackageVersion;
 		}
 
-		private void RefreshAccountText()
+		private void RefreshLoginText()
 		{
 			m_textOpenLogin.text = m_textLogin.text = G.R(51000210);
 			m_textAccountTitle.text = G.R(51000211);
@@ -72,6 +72,16 @@ namespace GameLogic
 			m_textPasswordHint.text = G.R(51000215);
 			m_textRegister.text = G.R(51000216);
 			m_textSwitchAccount.text = G.R(51000217);
+			m_textNotify.text = G.R(51000218);
+			m_textAge.text = G.R(51000219);
+			m_textSelectServer.text = G.R(51000220);
+			m_textConsent.text = G.R(51000229);
+			m_textAgreement.text = G.R(51000230);
+			m_textAnd.text = G.R(51000231);
+			m_textPrivacy.text = G.R(51000232);
+			m_textStartGame.text = G.R(10000027);
+			if (m_goLoginReady.activeSelf)
+				RefreshServerInfo();
 		}
 
 		private void FitLogin()
@@ -95,8 +105,11 @@ namespace GameLogic
 		{
 			var curServerInfo = LoginDataMgr.Instance.CurServerInfo;
 
-			if (curServerInfo == null)
+			bool available = curServerInfo != null && curServerInfo.ServerID > 0;
+			m_imgServer.gameObject.SetActive(available);
+			if (!available)
 			{
+				m_textServer.text = G.R(51000228);
 				return;
 			}
 
@@ -109,6 +122,7 @@ namespace GameLogic
 
 		private void SaveQuickAuthData()
 		{
+			m_quickAuthSaveData.Token = null;
 			m_quickAuthSaveData.Uid = m_inputAccount.text;
 			m_quickAuthSaveData.Pwd = m_inputPassword.text;
 			m_quickAuthSaveData.Save();
@@ -126,7 +140,7 @@ namespace GameLogic
 
 		private partial void OnClickAgeTipsBtn()
 		{
-			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R("适龄提醒"), G.R("适龄提醒"));
+			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R(51000219), G.R(51000219));
 		}
 
 		private partial void OnToggleUserPrivacyChange(bool isOn)
@@ -136,19 +150,21 @@ namespace GameLogic
 
 		private partial void OnClickUserAgreementBtn()
 		{
-			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R("用户协议"), G.R("用户协议"), true);
+			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R(51000230), G.R(51000230), true);
 		}
 
 		private partial void OnClickUserPrivacyBtn()
 		{
-			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R("隐私保护指引"), G.R("隐私保护指引"), true);
+			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R(51000232), G.R(51000232), true);
 		}
 
 		private partial void OnClickStartGameBtn()
 		{
+			if (LoginNetMgr.Instance.LoggingIntoGame)
+				return;
 			if (!m_toggleUserPrivacy.isOn)
 			{
-				GameModule.UIModule.ShowTipsUI(G.R("请阅读并同意，服务协议和隐私保护指引"));
+				GameModule.UIModule.ShowTipsUI(51000233);
 				return;
 			}
 
@@ -158,10 +174,9 @@ namespace GameLogic
 				return;
 			}
 
-			if (LoginDataMgr.Instance.CurServerInfo == null 
-			    || LoginDataMgr.Instance.CurServerInfo.ServerID <= 0)
+			if (LoginDataMgr.Instance.CurServerInfo is not { ServerID: > 0 })
 			{
-				GameModule.UIModule.ShowWindowAsync<SelectServerUI>();
+				OnClickSelectServerBtn();
 				return;
 			}
 
@@ -170,23 +185,33 @@ namespace GameLogic
 
 		private partial void OnClickSelectServerBtn()
 		{
-			GameModule.UIModule.ShowWindowAsync<SelectServerUI>();
+			if (LoginNetMgr.Instance.LoggingIntoGame)
+				return;
+			GameModule.UIModule.ShowWindowAsync<SelectServerUI>((System.Action)RefreshServerInfo);
 		}
 
 		private partial void OnClickUserBtn()
 		{
+			if (LoginNetMgr.Instance.LoggingIntoGame)
+				return;
+			LoginNetMgr.Instance.CancelLogin();
+			m_goLoginReady.SetActive(false);
+			m_btnUser.gameObject.SetActive(false);
+			m_inputAccount.SetTextWithoutNotify(string.Empty);
+			m_inputPassword.SetTextWithoutNotify(string.Empty);
 			m_goAccountNode.SetActive(true);
 		}
 
 		private partial void OnClickNotifyBtn()
 		{
-			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R("公告"), G.R("公告"));
+			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R(51000218), G.R(51000218));
 		}
 
 		private partial void OnClickCloseAccountBtn()
 		{
+			LoginNetMgr.Instance.CancelLogin();
 			m_goAccountNode.SetActive(false);
-			m_btnOpenLogin.gameObject.SetActive(!m_goLoginReady.activeSelf);
+			m_btnOpenLogin.gameObject.SetActive(true);
 		}
 
 		private bool HasCredentials()
