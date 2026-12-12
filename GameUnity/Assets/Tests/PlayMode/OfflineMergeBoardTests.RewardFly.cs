@@ -37,7 +37,7 @@ public sealed partial class OfflineMergeBoardTests
         string before = Shown("m_textGold"), after = (int.Parse(before) + reward).ToString();
         var shown = new List<(int Frame, string Gold)>();
         var flights = new List<Flight>();
-        // 卡片收起前：金币奖励图标（卡片上沿的「+3」角标）与卡片中心。刚变为可交付时卡片抖一下（缩放），等它停了再量。
+        // 卡片收起前：金币奖励图标（卡片下沿的「+3」）与卡片中心。刚变为可交付时卡片抖一下（缩放），等它停了再量。
         var card = Find("MergeOrder1");
         var cardRect = Find(card, "m_rectCard").transform;
         yield return WaitFor(() => !DOTween.IsTweening(cardRect), "订单卡刚变为可交付的抖动结束");

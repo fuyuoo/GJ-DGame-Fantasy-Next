@@ -89,7 +89,7 @@ namespace GameLogic
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectOrders,
-                m_rectOrderScroll, m_orderBar.Template.rectTransform, m_orderBar.Template.Card, m_rectScenery,
+                m_rectOrderScroll, m_rectScenery,
                 m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
             m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, m_btnBag.transform,
                 m_viewLogic, m_icons);

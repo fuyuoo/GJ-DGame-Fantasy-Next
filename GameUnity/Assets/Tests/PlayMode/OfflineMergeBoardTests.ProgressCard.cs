@@ -7,33 +7,16 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
-/// <summary>订单栏进度卡（spec #216 进度卡状态表）：位置、来源布局、可领取表现与恢复后停下。状态与点击去向由 GameClientTests 覆盖。</summary>
+/// <summary>订单栏进度卡（spec #216 进度卡状态表）：顺序、礼盒和进度、可领取表现与恢复后停下。状态与点击去向由 GameClientTests 覆盖。</summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    // 来源订单栏的单元左边距（dump-order-01）。
-    private const float ORDER_BAR_LEFT = 33f;
-    // 来源进度卡节点矩形的屏幕像素换算到进度卡本地单位：页面根缩放 1.1296 × OrderPart 缩放 0.885。
-    private const float SOURCE_ORDER_PART_SCALE = 1.1296f * 0.885f;
     private const string GIFT_IDLE = "Img_daygift_idle";
     private const string ALL_DONE_CLOSE = "fx_bubble_b_close";
 
-    /// <summary>
-    /// 来源 dump-order-05b（进度 2/3）里 <c>TodayReward</c> 下各节点的屏幕矩形减去 <c>TodayReward</c> 左下角 [438,1754]，按本工程节点名（见节点改名对照）。
-    /// </summary>
-    private static readonly (string Node, Rect Source)[] s_sourceProgressCardRects =
-    {
-        ("BigBg_daygift", Rect.MinMaxRect(0, 0, 205, 265)),
-        ("m_btnProgressGift", Rect.MinMaxRect(17, 72, 194, 253)),
-        ("m_sliderProgress", Rect.MinMaxRect(11, 27, 194, 76)),
-        ("Img_green", Rect.MinMaxRect(15, 35, 125, 68)),
-        ("m_textProgress", Rect.MinMaxRect(25, 36, 183, 67)),
-        ("Img_player2", Rect.MinMaxRect(7, 24, 46, 83))
-    };
+    private static Rect OrderBounds(GameObject node) =>
+        SourceScreenRect(node, node.GetComponentInParent<GraphicRaycaster>().eventCamera);
 
-    /// <summary>
-    /// 进度卡排在临时奖励仓入口之后、订单卡之前：仓为空（入口隐藏）时在最左（左边距 33）、第一张订单卡之前；
-    /// 仓里有棋子时排在仓入口之后、订单卡之前。
-    /// </summary>
+    /// <summary>空仓时进度卡最左，有奖励时依次显示仓入口、进度卡和订单，各卡互不遮挡。</summary>
     [UnityTest]
     public IEnumerator ProgressCardSitsBetweenTheDepotAndTheOrders() =>
         Run(OnOrderRulesBoard((session, config) => ProgressCardSitsBetweenTheDepotAndTheOrdersSteps(session, config.Small)));
@@ -42,70 +25,82 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitForPresentation(session);
         Assert.That(Exists("MergeRewardDepot"), Is.False, "临时奖励仓为空时入口隐藏");
-        var card = (RectTransform)Find("MergeProgressCard").transform;
-        Assert.That(card.anchoredPosition.x, Is.EqualTo(ORDER_BAR_LEFT).Within(0.01f), "仓为空时进度卡排在最左");
-        Assert.That(OrderCards().Select(order => ((RectTransform)order).anchoredPosition.x), Is.All.GreaterThan(card.anchoredPosition.x),
-            "进度卡在第一张订单卡之前");
+        var card = Find("MergeProgressCard");
         yield return CaptureSettled("progress-card-first");
+        var first = OrderBounds(card);
+        Assert.That(first.xMin, Is.GreaterThanOrEqualTo(0), "首卡不被裁切");
+        var orders = OrderCards();
+        Assert.That(orders, Has.Length.EqualTo(2));
+        Assert.That(orders.Select(order => OrderBounds(order.gameObject).xMin), Is.All.GreaterThan(first.xMax));
+        foreach (var order in orders)
+        {
+            var slots = OrderSlots(order.gameObject, "m_itemRequirement");
+            Assert.That(slots, Has.Length.EqualTo(order.name == "MergeOrder0" ? 2 : 1));
+            var bounds = slots.Select(item => OrderBounds(Find(item, "m_imgBackground"))).ToArray();
+            var area = OrderBounds(Find(order.gameObject, "Requirements"));
+            Assert.That((bounds.First().xMin + bounds.Last().xMax) / 2, Is.EqualTo(area.center.x).Within(1),
+                "一项或两项需求在需求区居中");
+            if (bounds.Length == 2)
+                Assert.That(bounds[0].xMax, Is.LessThan(bounds[1].xMin), "两项需求之间留有空隙");
+        }
 
         Assert.That(session.TrySubmit(MergeCommand.GmStoreReward(small.Requirements[0].PieceId), out var stored) &&
             stored == MergeRejection.None, Is.True, "GM 往临时奖励仓放一枚棋子");
         yield return WaitForPresentation(session);
         yield return WaitFor(() => Exists("MergeRewardDepot"), "临时奖励仓入口出现");
-        var depot = (RectTransform)Find("MergeRewardDepot").transform;
-        yield return WaitFor(() => card.anchoredPosition.x > depot.anchoredPosition.x && OrderCards()
-                .All(order => ((RectTransform)order).anchoredPosition.x > card.anchoredPosition.x && !DG.Tweening.DOTween.IsTweening(order)),
-            "仓非空时进度卡排在仓入口之后、订单卡之前");
-        Assert.That(depot.anchoredPosition.x, Is.EqualTo(ORDER_BAR_LEFT).Within(0.01f), "仓入口在最左");
         yield return CaptureSettled("progress-card-after-depot");
-    }
+        var depot = OrderBounds(Find("MergeRewardDepot"));
+        var moved = OrderBounds(card);
+        Assert.That(depot.xMin, Is.EqualTo(first.xMin).Within(1), "仓入口接替进度卡占据首位");
+        Assert.That(depot.xMax, Is.LessThan(moved.xMin));
+        Assert.That(orders.Select(order => OrderBounds(order.gameObject).xMin), Is.All.GreaterThan(moved.xMax));
 
-    /// <summary>
-    /// 进行中（正式配置第 1 天交付 2 单，2/3，与来源 dump-order-05b 相同）：进度卡内各节点相对进度卡根节点 <c>m_goProgressCard</c>
-    /// 的矩形换算到来源像素后，各边与来源相差不超过 <see cref="SOURCE_LAYOUT_TOLERANCE"/>；文字是“已完成 / 总数”；
-    /// 完成长条、发光隐藏，礼盒不动。
-    /// </summary>
-    [UnityTest]
-    public IEnumerator ProgressCardMatchesTheSourceLayout() =>
-        Run(OnProgressPopupBoard(production => production.Days, ProgressCardMatchesTheSourceLayoutSteps));
-
-    private static IEnumerator ProgressCardMatchesTheSourceLayoutSteps(IMergeBoardSession session)
-    {
-        var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
-        // 依据：布局对照的前提是与来源截图同为 2/3（订单栏与奖励弹窗-取图说明 第 2 节 dump-order-05b）；策划改第 1 天单数时改用受控配置。
-        Assert.That(orderIds, Has.Count.EqualTo(3), "正式配置第 1 天 3 单，与来源相同");
+        Assert.That(session.TrySubmit(MergeCommand.GmStoreReward(small.Requirements[0].PieceId), out stored) &&
+            stored == MergeRejection.None, Is.True, "再放一件奖励");
         yield return WaitForPresentation(session);
-        foreach (int orderId in orderIds.Take(2))
+        for (int count = 2; count > 0; count--)
         {
-            PutOrderPieces(session, session.Rules.Orders[orderId]);
-            Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(orderId), out var delivered) &&
-                delivered == MergeRejection.None, Is.True, "交付订单");
+            var entry = Find("MergeRewardDepot");
+            Assert.That(Find(entry, "m_textDepotCount").GetComponent<Text>().text, Is.EqualTo(count.ToString()));
+            yield return ClickDetailButton(Find(entry, "m_btnDepot"));
+            Assert.That(session.State.RewardDepot, Has.Count.EqualTo(count - 1), "点击一次只领取一件");
             yield return WaitForPresentation(session);
         }
-        AssertProgressCard("2/3", "交付 2 单后进行中");
-        yield return CaptureSettled("progress-card-in-progress");
-
-        var root = (RectTransform)Find(Find("MergeProgressCard"), "m_goProgressCard").transform;
-        var offsets = s_sourceProgressCardRects.Select(item =>
-        {
-            var shown = LocalRect(root, Find(root.gameObject, item.Node));
-            float offset = new[] { shown.xMin - item.Source.xMin, shown.yMin - item.Source.yMin,
-                shown.xMax - item.Source.xMax, shown.yMax - item.Source.yMax }.Max(value => Mathf.Abs(value));
-            return (Text: $"{item.Node} {RectText(shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
-        }).ToArray();
-        Assert.That(offsets.Where(item => item.Offset > SOURCE_LAYOUT_TOLERANCE).Select(item => item.Text), Is.Empty,
-            $"与来源相对进度卡根节点的矩形偏差不超过 {SOURCE_LAYOUT_TOLERANCE} 像素");
+        Assert.That(Exists("MergeRewardDepot"), Is.False, "两次领取后仓入口隐藏");
     }
 
-    /// <summary>节点相对 <paramref name="root"/> 左下角的矩形，换算到来源屏幕像素。</summary>
-    private static Rect LocalRect(RectTransform root, GameObject node)
+    /// <summary>交付一单后，滑条和文字显示相同的进度，礼盒位于进度条上方。</summary>
+    [UnityTest]
+    public IEnumerator ProgressCardShowsTheGiftAndCurrentProgress() =>
+        Run(OnOrderRulesBoard(ProgressCardShowsTheGiftAndCurrentProgressSteps));
+
+    private static IEnumerator ProgressCardShowsTheGiftAndCurrentProgressSteps(IMergeBoardSession session)
     {
-        var corners = new Vector3[4];
-        ((RectTransform)node.transform).GetWorldCorners(corners);
-        Vector2 min = (Vector2)root.InverseTransformPoint(corners[0]) - root.rect.min;
-        Vector2 max = (Vector2)root.InverseTransformPoint(corners[2]) - root.rect.min;
-        return Rect.MinMaxRect(min.x * SOURCE_ORDER_PART_SCALE, min.y * SOURCE_ORDER_PART_SCALE,
-            max.x * SOURCE_ORDER_PART_SCALE, max.y * SOURCE_ORDER_PART_SCALE);
+        var order = Find("MergeOrder0");
+        var slots = OrderSlots(order, "m_itemRequirement");
+        Assert.That(slots, Has.Length.EqualTo(2));
+        string[] Backgrounds() => slots.Select(slot =>
+            Find(slot, "m_imgBackground").GetComponent<Image>().sprite.name).ToArray();
+        Assert.That(Backgrounds(), Is.All.EqualTo("MelodyOrderNeeded"));
+        PutOrderPieces(session, session.Rules.Orders[session.Rules.Days[0].OrderIds.First()]);
+        yield return WaitForPresentation(session);
+        yield return CaptureSettled("progress-card-ready-to-deliver");
+        Assert.That(Backgrounds(), Is.All.EqualTo("MelodyOrderSatisfied"));
+        yield return ClickDetailButton(Find(order, "m_btnDeliver"));
+        Assert.That(session.State.OrderDone[0], Is.True);
+        yield return WaitForPresentation(session);
+        yield return CaptureSettled("progress-card-in-progress");
+        AssertProgressCard("1/2", "受控订单交付一单");
+        var card = Find("MergeProgressCard");
+        var gift = Find(card, "m_btnProgressGift");
+        var slider = Find(card, "m_sliderProgress").GetComponent<Slider>();
+        Assert.That(gift.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyGift"));
+        Assert.That(slider.normalizedValue, Is.EqualTo(0.5f));
+        var track = OrderBounds(slider.gameObject);
+        Assert.That(track.yMax, Is.LessThan(OrderBounds(gift).yMin));
+        Assert.That(track.Contains(OrderBounds(Find(card, "m_textProgress")).center), Is.True);
+        var fill = OrderBounds(slider.fillRect.gameObject);
+        Assert.That(fill.xMax, Is.EqualTo(track.center.x).Within(1), "可见填充线到达一半");
     }
 
     /// <summary>
@@ -132,7 +127,10 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => allDone.transform.localScale.x > 0.99f, "完成长条展开完毕", 1);
         yield return Capture("progress-card-claimable");
 
-        ClickButton(Find(card, "m_btnProgressGift").GetComponent<Button>());
+        var camera = gift.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Assert.That(RaycastTop(RectTransformUtility.WorldToScreenPoint(camera, gift.transform.position)),
+            Is.EqualTo(gift.gameObject), "可领取时点礼盒中心命中按钮");
+        ClickButton(gift.GetComponent<Button>());
         Assert.That(allDone.GetComponent<Animation>().IsPlaying(ALL_DONE_CLOSE), Is.True, "点下即开始播完成长条收起");
         Assert.That(glow.activeInHierarchy, Is.False, "领取中发光停下");
         Assert.That(gift.isPlaying, Is.False, "领取中礼盒停下");
