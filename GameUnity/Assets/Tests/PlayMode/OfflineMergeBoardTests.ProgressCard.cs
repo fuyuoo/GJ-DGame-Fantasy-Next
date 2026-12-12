@@ -36,7 +36,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             var slots = OrderSlots(order.gameObject, "m_itemRequirement");
             Assert.That(slots, Has.Length.EqualTo(order.name == "MergeOrder0" ? 2 : 1));
-            var bounds = slots.Select(item => OrderBounds(Find(item, "m_imgBackground"))).ToArray();
+            var bounds = slots.Select(item => OrderBounds(EnabledGraphic<Image>(Find(item, "m_imgBackground")).gameObject)).ToArray();
             var area = OrderBounds(Find(order.gameObject, "Requirements"));
             Assert.That((bounds.First().xMin + bounds.Last().xMax) / 2, Is.EqualTo(area.center.x).Within(1),
                 "一项或两项需求在需求区居中");
@@ -61,7 +61,7 @@ public sealed partial class OfflineMergeBoardTests
         for (int count = 2; count > 0; count--)
         {
             var entry = Find("MergeRewardDepot");
-            Assert.That(Find(entry, "m_textDepotCount").GetComponent<Text>().text, Is.EqualTo(count.ToString()));
+            Assert.That(EnabledGraphic<Text>(Find(entry, "m_textDepotCount")).text, Is.EqualTo(count.ToString()));
             yield return ClickDetailButton(Find(entry, "m_btnDepot"));
             Assert.That(session.State.RewardDepot, Has.Count.EqualTo(count - 1), "点击一次只领取一件");
             yield return WaitForPresentation(session);
@@ -80,7 +80,7 @@ public sealed partial class OfflineMergeBoardTests
         var slots = OrderSlots(order, "m_itemRequirement");
         Assert.That(slots, Has.Length.EqualTo(2));
         string[] Backgrounds() => slots.Select(slot =>
-            Find(slot, "m_imgBackground").GetComponent<Image>().sprite.name).ToArray();
+            EnabledGraphic<Image>(Find(slot, "m_imgBackground")).sprite.name).ToArray();
         Assert.That(Backgrounds(), Is.All.EqualTo("MelodyOrderNeeded"));
         PutOrderPieces(session, session.Rules.Orders[session.Rules.Days[0].OrderIds.First()]);
         yield return WaitForPresentation(session);
@@ -94,7 +94,10 @@ public sealed partial class OfflineMergeBoardTests
         var card = Find("MergeProgressCard");
         var gift = Find(card, "m_btnProgressGift");
         var slider = Find(card, "m_sliderProgress").GetComponent<Slider>();
-        Assert.That(gift.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyGift"));
+        Assert.That(EnabledGraphic<Image>(gift).sprite.name, Is.EqualTo("MelodyGift"));
+        Assert.That(slider.isActiveAndEnabled, Is.True);
+        var fillImage = EnabledGraphic<Image>(slider.fillRect.gameObject);
+        Assert.That(fillImage.canvasRenderer.cull, Is.False, "进度条填充未被裁切隐藏");
         Assert.That(slider.normalizedValue, Is.EqualTo(0.5f));
         var track = OrderBounds(slider.gameObject);
         Assert.That(track.yMax, Is.LessThan(OrderBounds(gift).yMin));
@@ -119,7 +122,8 @@ public sealed partial class OfflineMergeBoardTests
         var glow = Find(card, "m_goProgressGlow");
         var gift = Find(card, "m_btnProgressGift").GetComponent<Animation>();
         var allDone = Find(card, "m_goProgressAllDone");
-        Assert.That(Find(card, "m_textProgress").GetComponent<Text>().text, Is.EqualTo($"{orderIds.Count}/{orderIds.Count}"));
+        Assert.That(EnabledGraphic<Text>(Find(card, "m_textProgress")).text, Is.EqualTo($"{orderIds.Count}/{orderIds.Count}"));
+        Assert.That(EnabledGraphic<Image>(gift.gameObject).sprite.name, Is.EqualTo("MelodyGift"));
         Assert.That(glow.activeInHierarchy, Is.True, "可领取时礼盒发光");
         yield return WaitFor(() => Particles(glow) > 0, "发光粒子在播", 1);
         Assert.That(gift.IsPlaying(GIFT_IDLE), Is.True, "礼盒循环片段在播");
@@ -173,10 +177,11 @@ public sealed partial class OfflineMergeBoardTests
     private static void AssertProgressCard(string text, string because)
     {
         var card = Find("MergeProgressCard");
-        Assert.That(Find(card, "m_textProgress").GetComponent<Text>().text, Is.EqualTo(text), because);
+        Assert.That(EnabledGraphic<Text>(Find(card, "m_textProgress")).text, Is.EqualTo(text), because);
         Assert.That(Find(card, "m_goProgressAllDone").activeSelf, Is.False, $"{because}：完成长条隐藏");
         Assert.That(Find(card, "m_goProgressGlow").activeSelf, Is.False, $"{because}：发光隐藏");
-        Assert.That(Find(card, "m_btnProgressGift").GetComponent<Animation>().isPlaying, Is.False, $"{because}：礼盒不动");
+        var gift = EnabledGraphic<Image>(Find(card, "m_btnProgressGift"));
+        Assert.That(gift.GetComponent<Animation>().isPlaying, Is.False, $"{because}：礼盒不动");
     }
 
     /// <summary>用 GM 指令摆出需求棋子，逐单直接交付（不经过订单卡）。</summary>

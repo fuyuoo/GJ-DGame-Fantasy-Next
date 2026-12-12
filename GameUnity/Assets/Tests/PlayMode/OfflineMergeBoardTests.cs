@@ -1170,16 +1170,20 @@ public sealed partial class OfflineMergeBoardTests
                 yield return OpenBoard(session);
                 Assert.That(CellNode(config.DayCell, "m_goDayMask").activeInHierarchy, Is.True, "经营日遮罩显示解锁日");
                 Assert.That(CellNode(config.DayCell, "m_imgMaskMotif").activeInHierarchy, Is.False, "解锁日不叠音乐图案");
-                var patterns = Enumerable.Range(0, session.State.Cells.Count)
-                    .Where(i => session.State.States[i] == CellState.NormalMask)
-                    .Select(i => CellNode(i, "m_imgMaskMotif").GetComponent<Image>())
-                    .Where(image => image.isActiveAndEnabled).Select(image => image.sprite.name).Distinct();
-                Assert.That(patterns, Is.EquivalentTo(new[] { "MelodyBoardMic", "MelodyBoardNote", "MelodyBoardVinyl" }));
-                Assert.That(CellNode(config.DayCell, "m_textUnlockDay").GetComponent<Text>().text,
+                var patterns = new[] { "MelodyBoardMic", "MelodyBoardNote", "MelodyBoardVinyl" };
+                var board = config.Rules.InitialBoard;
+                var normal = Enumerable.Range(0, board.Count).Where(i => board[i].State == CellState.NormalMask).ToArray();
+                Assert.That(normal, Is.Not.Empty);
+                var motifs = Enumerable.Range(0, board.Count)
+                    .Select(i => CellNode(i, "m_imgMaskMotif").GetComponent<Image>()).ToArray();
+                Assert.That(Enumerable.Range(0, board.Count).Where(i => motifs[i].isActiveAndEnabled),
+                    Is.EqualTo(normal), "每个普通遮罩格都显示音乐图案，其他格不显示");
+                foreach (int i in normal)
+                    Assert.That(motifs[i].sprite?.name, Is.EqualTo(patterns[(board[i].X + board[i].Y) % patterns.Length]),
+                        $"第 {i} 格沿对角线交替显示音乐图案");
+                Assert.That(EnabledGraphic<Text>(CellNode(config.DayCell, "m_textUnlockDay")).text,
                     Is.EqualTo(config.UnlockDay.ToString()), $"受控解锁日（偏移 {offset}）");
-                var rewardCount = CellNode(config.RewardCell, "m_textRewardCount");
-                Assert.That(rewardCount.activeInHierarchy, Is.True, "奖励遮罩显示数量");
-                Assert.That(rewardCount.GetComponent<Text>().text,
+                Assert.That(EnabledGraphic<Text>(CellNode(config.RewardCell, "m_textRewardCount")).text,
                     Is.EqualTo(config.RewardCount.ToString()), $"受控奖励数量（偏移 {offset}）");
                 yield return Capture($"gm-offline-controlled-masks-{offset}");
                 yield return Click(Find("m_btnCloseBoard"));
@@ -1668,7 +1672,15 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>订单卡上显示着的需求项或奖励项（<c>m_itemRequirement0</c>、<c>1</c>… 或 <c>m_itemReward0</c>、<c>1</c>…），按序号。</summary>
     internal static GameObject[] OrderSlots(GameObject card, string slot) => Enumerable.Range(0, int.MaxValue)
         .TakeWhile(i => Exists(card, $"{slot}{i}")).Select(i => Find(card, $"{slot}{i}"))
-        .Where(item => item.activeSelf).ToArray();
+        .Where(item => item.activeInHierarchy).ToArray();
+
+    // 订单列表中滚出视口的卡片仍参与排布，裁切在应当位于视口内的节点上单独检查。
+    private static T EnabledGraphic<T>(GameObject node) where T : Graphic
+    {
+        var graphic = node.GetComponent<T>();
+        Assert.That(graphic.isActiveAndEnabled, Is.True, $"{node.name} 图形和祖先节点均启用");
+        return graphic;
+    }
 
     /// <summary>
     /// 表现全部落地后的订单栏：每个未完成的订单一张卡，显示需求棋子图标、订单表的奖励图标和数量；
@@ -1694,26 +1706,25 @@ public sealed partial class OfflineMergeBoardTests
             var card = cards.Single(item => item.name == $"MergeOrder{index}");
             Assert.That(Find(card.gameObject, "m_btnDeliver").activeSelf, Is.EqualTo(Ready(index)), $"订单 {order.Id} 的交付按钮");
             var needs = OrderSlots(card.gameObject, "m_itemRequirement");
-            Assert.That(needs.Select(item => Find(item, "m_btnIcon").GetComponent<Image>().sprite.name),
+            Assert.That(needs.Select(item => EnabledGraphic<Image>(Find(item, "m_btnIcon")).sprite.name),
                 Is.EqualTo(order.Requirements.Select(need => TbMergePieceConfig.DataMap[need.PieceId].Icon)), $"订单 {order.Id} 的需求");
             for (int i = 0; i < order.Requirements.Count; i++)
             {
                 var need = order.Requirements[i];
                 if (need.Count == 1)
                     continue;
-                var count = Find(needs[i], "m_textCount").GetComponent<Text>();
-                Assert.That(count.gameObject.activeInHierarchy, Is.True, $"订单 {order.Id} 第 {i} 项需求显示数量");
+                var count = EnabledGraphic<Text>(Find(needs[i], "m_textCount"));
                 Assert.That(count.text, Is.EqualTo($"{Math.Min(Owned(need.PieceId), need.Count)}/{need.Count}"),
                     $"订单 {order.Id} 第 {i} 项需求的已有数量和需要数量");
             }
             var gives = OrderSlots(card.gameObject, "m_itemReward");
-            Assert.That(gives.Select(item => Find(item, "m_imgIcon").GetComponent<Image>().sprite.name),
+            Assert.That(gives.Select(item => EnabledGraphic<Image>(Find(item, "m_imgIcon")).sprite.name),
                 Is.EqualTo(order.Rewards.Select(RewardIcon)), $"订单 {order.Id} 的奖励图标");
-            Assert.That(gives.Select(item => Find(item, "m_textCount").GetComponent<Text>().text),
+            Assert.That(gives.Select(item => EnabledGraphic<Text>(Find(item, "m_textCount")).text),
                 Is.EqualTo(order.Rewards.Select(reward => $"+{reward.Count}")), $"订单 {order.Id} 的奖励");
         }
         Assert.That(ProgressClaimable(), Is.EqualTo(state.DayRewardReady), "进度卡可领取时显示完成长条");
-        Assert.That(Find(Find("MergeProgressCard"), "m_textProgress").GetComponent<Text>().text,
+        Assert.That(EnabledGraphic<Text>(Find(Find("MergeProgressCard"), "m_textProgress")).text,
             Is.EqualTo($"{state.OrderDone.Count(done => done)}/{state.OrderDone.Count}"), "进度卡显示今日进度");
     }
 
