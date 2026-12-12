@@ -37,7 +37,7 @@ namespace GameLogic
         private float[] m_shownCharges;
         private MergeOrderBadge?[] m_shownBadges;
         private int m_columns;
-        private int m_dragSource = -1;
+        private (int Cell, int PointerId)? m_drag;
         private int m_selected = -1;
         private bool m_canInteract;
 
@@ -144,7 +144,7 @@ namespace GameLogic
         /// <summary>选中框移到选中的格子上并呼吸缩放；拖动中不显示。</summary>
         private void ShowSelection(int selected)
         {
-            bool visible = selected >= 0 && selected < m_cells.Count && m_dragSource < 0;
+            bool visible = selected >= 0 && selected < m_cells.Count && m_drag == null;
             if (visible && (selected != m_selected || !m_tfChoose.gameObject.activeSelf))
             {
                 // 格子由布局组件排位，先排好再取位置。
@@ -190,21 +190,19 @@ namespace GameLogic
                 var listener = UIDragListener.Get(cell.gameObject);
                 listener.AddOnBeginDragListener(pointer =>
                 {
-                    if (m_canInteract && pointer.button == PointerEventData.InputButton.Left)
-                    {
-                        m_dragSource = index;
-                        ShowSelection(m_selected);
-                        // 来源：拖动中的棋子跟着手指走，画在其他格子上面。拿起棋子才算拖拽中。
-                        if (m_viewLogic.CanDrag(index))
-                        {
-                            m_viewLogic.SetDragging(true);
-                            cell.BeginDrag(m_tfFly);
-                        }
-                    }
+                    if (m_drag != null || !m_canInteract || pointer.button != PointerEventData.InputButton.Left ||
+                        !m_viewLogic.CanDrag(index))
+                        return;
+
+                    // 只接受首个拿起棋子的指针。中断后另一指可能从同一格重新拖起。
+                    m_drag = (index, pointer.pointerId);
+                    ShowSelection(m_selected);
+                    m_viewLogic.SetDragging(true);
+                    cell.BeginDrag(m_tfFly);
                 });
                 listener.AddOnDragListener(pointer =>
                 {
-                    if (index == m_dragSource &&
+                    if (m_drag == (index, pointer.pointerId) &&
                         RectTransformUtility.ScreenPointToWorldPointInRectangle((RectTransform)m_tfFly, pointer.position,
                             pointer.pressEventCamera, out var position))
                         cell.DragTo(position);
@@ -221,17 +219,17 @@ namespace GameLogic
 
         private void EndDrag()
         {
-            if (m_dragSource < 0)
+            if (m_drag == null)
                 return;
 
-            m_cells[m_dragSource].EndDrag();
-            m_dragSource = -1;
+            m_cells[m_drag.Value.Cell].EndDrag();
+            m_drag = null;
             m_viewLogic.SetDragging(false);
         }
 
         private void OnDrop(int source, PointerEventData pointer)
         {
-            if (pointer.button != PointerEventData.InputButton.Left || source != m_dragSource)
+            if (pointer.button != PointerEventData.InputButton.Left || m_drag != (source, pointer.pointerId))
                 return;
 
             // 棋子回到自己的格子；移动、合成的结果由玩法结算后的刷新和表现显示。

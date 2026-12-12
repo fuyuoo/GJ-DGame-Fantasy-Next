@@ -382,8 +382,9 @@ public sealed partial class OfflineMergeBoardTests
             var item = (RectTransform)Find(cell, "m_rectItem").transform;
             var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
             var camera = raycaster.eventCamera;
-            PointerEventData PointerOver(int index) => new(EventSystem.current)
+            PointerEventData PointerOver(int index, int id = 0) => new(EventSystem.current)
             {
+                pointerId = id,
                 button = PointerEventData.InputButton.Left,
                 // pressEventCamera 取自按下时命中的射线模块。
                 pointerPressRaycast = new RaycastResult { module = raycaster },
@@ -408,12 +409,19 @@ public sealed partial class OfflineMergeBoardTests
 
             // 指针还没松开就切后台或恢复快照：飞行层清空，迟到的抬手不能提交原来的合成。
             int target = FirstMergeablePair(session).Target;
+            var otherCell = Find($"MergeCell{target}");
+            var otherItem = Find(otherCell, "m_rectItem").transform;
             foreach (bool restore in new[] { false, true })
             {
                 var pointer = PointerOver(target);
                 ExecuteEvents.Execute(cell, PointerOver(source), ExecuteEvents.beginDragHandler);
                 ExecuteEvents.Execute(cell, pointer, ExecuteEvents.dragHandler);
                 Assert.That(item.parent.name, Is.EqualTo("m_tfFly"));
+                var second = PointerOver(target, 1);
+                ExecuteEvents.Execute(otherCell, second, ExecuteEvents.beginDragHandler);
+                Assert.That(otherItem.parent, Is.SameAs(Find(otherCell, "ItemRoot").transform), "第二根手指不能拿起另一枚棋子");
+                Assert.That(otherItem.GetComponent<CanvasGroup>().blocksRaycasts, Is.True);
+                ExecuteEvents.Execute(otherCell, second, ExecuteEvents.endDragHandler);
                 if (restore)
                     DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
                 else
@@ -423,9 +431,21 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 yield return null;
                 Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform), "中断拖动应把棋子放回原格");
-                pointer.pointerCurrentRaycast = new RaycastResult { gameObject = Find($"MergeCell{target}") };
+                Assert.That(item.GetComponent<CanvasGroup>().blocksRaycasts, Is.True);
+
+                // 第二根手指重新拖起同一格，第一根手指迟到的移动和松手都不能接管它。
+                var resumed = PointerOver(source, 1);
+                ExecuteEvents.Execute(cell, resumed, ExecuteEvents.beginDragHandler);
+                var position = item.position;
+                ExecuteEvents.Execute(cell, pointer, ExecuteEvents.dragHandler);
+                Assert.That(item.position, Is.EqualTo(position), "忽略旧指针的移动");
+                pointer.pointerCurrentRaycast = new RaycastResult { gameObject = otherCell };
                 ExecuteEvents.Execute(cell, pointer, ExecuteEvents.endDragHandler);
                 Assert.That(session.State, Is.SameAs(opening), "忽略已中断的拖动");
+                Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "旧指针松手不结束新拖动");
+                ExecuteEvents.Execute(cell, resumed, ExecuteEvents.endDragHandler);
+                Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform));
+                Assert.That(item.GetComponent<CanvasGroup>().blocksRaycasts, Is.True);
             }
 
             var maskedCell = Find($"MergeCell{masked}");
