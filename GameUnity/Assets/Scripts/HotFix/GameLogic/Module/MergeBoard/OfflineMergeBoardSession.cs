@@ -26,6 +26,7 @@ namespace GameLogic
         // 本地会话没有连接和待确认指令：一直可提交，没有可重试的失败，读档和清空后不显示恢复提示。
         public EMergeSessionStatus Status => EMergeSessionStatus.Ready;
         public bool CanSubmit => true;
+        public bool SkipBubbleConfirmation { get; set; }
         public bool CanRetry => false;
         public int PendingCount => 0;
         public bool? NeedsReplay => null;
@@ -118,6 +119,7 @@ namespace GameLogic
 
         private void SetGame(MergeGame game, long sequence)
         {
+            SkipBubbleConfirmation = false;
             m_game = game;
             m_sequence = sequence;
             m_clock.Anchor(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), game.State.LogicalTime);

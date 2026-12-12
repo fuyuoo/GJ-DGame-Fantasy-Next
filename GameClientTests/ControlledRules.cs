@@ -107,10 +107,11 @@ internal static class ControlledRules
     /// <param name="orders">订单表；与 <paramref name="days"/> 一起替换默认的一天一单。</param>
     /// <param name="expansions">背包扩容表。</param>
     /// <param name="shop">商城配置表，默认 <see cref="Shop"/>。</param>
+    /// <param name="bubbleAsTarget">允许两个气泡直接交换，验证同种、同截止时间的替换。</param>
     public static MergeRules Build(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int bubbleSeconds = 600, int autoUses = 16,
         Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
-        MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null)
+        MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null, bool bubbleAsTarget = false)
     {
         var initial = cells.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((token, index) =>
         {
@@ -174,7 +175,7 @@ internal static class ControlledRules
             [
                 new(CellState.Empty, false, false, false, false, false, false, true, false, null),
                 new(CellState.Normal, true, true, true, true, true, true, true, true, null),
-                new(CellState.Bubble, true, false, false, false, false, true, false, false, CellState.Normal),
+                new(CellState.Bubble, true, false, false, false, false, true, bubbleAsTarget, false, CellState.Normal),
                 new(CellState.HalfMask, false, true, false, false, false, false, true, false, CellState.Normal),
                 new(CellState.DayMask, false, false, false, false, false, false, false, false, CellState.HalfMask),
                 new(CellState.NormalMask, false, false, false, false, false, false, false, false, CellState.HalfMask),

@@ -150,7 +150,8 @@ namespace GameLogic
 
         public IMergeBoardSession Session => m_session;
 
-        private bool CanInteract => m_session.State != null && m_session.CanSubmit && !m_shown.Modal;
+        private bool CanBrowse => m_session.State != null && !m_shown.Modal && PendingBubble == null;
+        private bool CanInteract => CanBrowse && m_session.CanSubmit;
 
         /// <summary>空闲：表现任务全部播完（没有锁定的格子和订单卡），棋盘接受输入。只读，不影响显示和操作。</summary>
         public bool Idle => CanInteract && m_queue.Idle;
@@ -162,6 +163,7 @@ namespace GameLogic
             var state = m_session.State;
             if (state == null)
             {
+                PendingBubble = null;
                 m_detail.Clear();
                 m_hints.Clear();
                 data.Reset(0, 0);
@@ -176,6 +178,8 @@ namespace GameLogic
             var now = m_session.Project();
             if (m_queue.Idle || m_shown.Pieces.Length != state.Cells.Count)
                 m_shown.ShowLatest(now);
+            if (PendingBubble != null && (!m_session.CanSubmit || m_shown.Modal || !PendingBubble.Matches(now)))
+                PendingBubble = null;
 
             var pieces = m_shown.Pieces;
             var states = m_shown.States;
@@ -527,6 +531,9 @@ namespace GameLogic
         /// </summary>
         public void TapProgressCard()
         {
+            if (!CanBrowse)
+                return;
+
             switch (ProgressCard)
             {
                 case MergeProgressCard.InProgress or MergeProgressCard.Finished:
@@ -541,7 +548,7 @@ namespace GameLogic
         /// <summary>点头像星标打开进度弹窗，领取后到换天生效前整盘模态，无效。</summary>
         public void TapDay()
         {
-            if (m_session.State != null && !m_shown.Modal)
+            if (CanBrowse)
                 m_view.OpenProgressPopup();
         }
 
@@ -551,7 +558,7 @@ namespace GameLogic
         /// </summary>
         public void Tap(int cell)
         {
-            if (m_session.State == null || m_shown.Modal || (uint)cell >= (uint)m_shown.Pieces.Length)
+            if (!CanBrowse || (uint)cell >= (uint)m_shown.Pieces.Length)
                 return;
 
             // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
@@ -569,6 +576,69 @@ namespace GameLogic
         }
 
         public void PopBubble() => Submit(MergeCommand.PopBubble(m_shown.Selected), m_shown.Selected);
+
+        /// <summary>一次戳破的目标和回调。弹窗保留这次请求，迟到的回调不能操作下一个目标。</summary>
+        public sealed class BubbleConfirmation
+        {
+            private readonly MergeBoardViewLogic m_owner;
+            private readonly long m_endTime;
+            public int Cell { get; }
+            public int Piece { get; }
+
+            public BubbleConfirmation(MergeBoardViewLogic owner, int cell, IMergeQuery now)
+            {
+                m_owner = owner;
+                Cell = cell;
+                Piece = now.Cells[cell];
+                m_endTime = now.BubbleEndTime(cell);
+            }
+
+            // Project 已结算到当前逻辑时间，到期时状态不再是气泡，截止为零则一直有效。
+            internal bool Matches(IMergeQuery now) =>
+                m_owner.m_shown.Selected == Cell && now.States[Cell] == CellState.Bubble &&
+                now.Cells[Cell] == Piece && now.BubbleEndTime(Cell) == m_endTime;
+
+            internal bool AffectedBy(MergeEvent item) =>
+                Array.IndexOf(MergePresentationQueue.ChangedCells(item), Cell) >= 0;
+
+            public void Confirm(bool skipReminder) => m_owner.FinishBubble(this, true, skipReminder);
+            public void Cancel() => m_owner.FinishBubble(this, false, false);
+        }
+
+        public BubbleConfirmation PendingBubble { get; private set; }
+
+        public void RequestPopBubble()
+        {
+            int cell = m_shown.Selected;
+            if (!CanInteract || cell < 0 || m_queue.IsLocked(cell))
+                return;
+
+            var now = m_session.Project();
+            if (now.States[cell] != CellState.Bubble || !m_shown.ShowsLogic(now, cell))
+                return;
+
+            if (m_session.SkipBubbleConfirmation)
+            {
+                Submit(MergeCommand.PopBubble(cell), cell);
+                return;
+            }
+
+            PendingBubble = new BubbleConfirmation(this, cell, now);
+            Refresh();
+        }
+
+        private void FinishBubble(BubbleConfirmation request, bool confirm, bool skipReminder)
+        {
+            if (PendingBubble != request)
+                return;
+
+            PendingBubble = null;
+            if (confirm && CanInteract && request.Matches(m_session.Project()) &&
+                Submit(MergeCommand.PopBubble(request.Cell), request.Cell))
+                m_session.SkipBubbleConfirmation = skipReminder;
+            else
+                Refresh();
+        }
 
         public void ReleaseBubble() => Submit(MergeCommand.ReleaseBubble(m_shown.Selected), m_shown.Selected);
 
@@ -623,9 +693,8 @@ namespace GameLogic
         // 两者相同；货架改为随表现延迟显示时，要改成取显示数据里的版本，否则“货架已变化”永远测不到。
         private int ShelfRevision => m_session.State?.ShelfRevision ?? 0;
 
-        /// <summary>详情页入口可响应：有状态，不在换天模态，不在恢复中。</summary>
-        private bool CanOpenDetail => m_session.State != null && !m_shown.Modal &&
-                                      m_session.Status != EMergeSessionStatus.Recovering;
+        /// <summary>详情页入口可响应：有状态，不在换天或气泡确认模态，不在恢复中。</summary>
+        private bool CanOpenDetail => CanBrowse && m_session.Status != EMergeSessionStatus.Recovering;
 
         /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应时不打开。</summary>
         public void OpenDetail(int pieceId, MergeDetailContext context)
@@ -831,6 +900,10 @@ namespace GameLogic
             if (session != m_session)
                 return;
 
+            // 两个相同气泡交换时，原格的棋子和到期时间可能完全没变。按事件立即撤销旧目标。
+            if (PendingBubble != null && Array.Exists(commit.Events, PendingBubble.AffectedBy))
+                PendingBubble = null;
+
             if (commit.Command.Kind == MergeCommandType.Drag)
                 m_shown.Selected = commit.Command.B;
             else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
@@ -859,6 +932,7 @@ namespace GameLogic
         /// </summary>
         public void SkipToLatest()
         {
+            PendingBubble = null;
             m_queue.Skip();
             m_detailPurchases.Clear();
             m_shown.Modal = false;
@@ -885,7 +959,11 @@ namespace GameLogic
             Refresh();
         }
 
-        public void Dispose() => m_queue.Dispose();
+        public void Dispose()
+        {
+            PendingBubble = null;
+            m_queue.Dispose();
+        }
 
         private void DescribeSelection(MergeBoardViewData data, IMergeQuery now)
         {

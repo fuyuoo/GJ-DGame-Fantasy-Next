@@ -11,12 +11,49 @@ internal static class TimerCases
 {
     public static (string Name, Action Run)[] All() =>
     [
+        (nameof(BubbleConfirmationExpiresEvenBeforeTheNextTick), BubbleConfirmationExpiresEvenBeforeTheNextTick),
         (nameof(TimedChangesRefreshAtTheNextChangePoint), TimedChangesRefreshAtTheNextChangePoint),
         (nameof(SkippingAChargeRecomputesTheNextChangePoint), SkippingAChargeRecomputesTheNextChangePoint),
         (nameof(IdleTickUpdatesTimersWithoutAFullRender), IdleTickUpdatesTimersWithoutAFullRender)
     ];
 
     private const int EmitterCell = 0;
+
+    private static void BubbleConfirmationExpiresEvenBeforeTheNextTick()
+    {
+        foreach (bool tickFirst in new[] { true, false })
+        {
+            var board = new Board(Build(2, "0E 11B", Settings(initialStamina: 0, staminaRecoverSeconds: 10)));
+            Check.True(board.Session.TrySubmit(MergeCommand.GmPutPiece(0, StaminaResource, 5), out var result)
+                       && result == MergeRejection.None, "放入限时气泡");
+            board.View.CompleteAll();
+            board.Logic.Tap(0);
+            board.Logic.RequestPopBubble();
+            var request = board.Logic.PendingBubble;
+            board.Session.LogicalTime += 4;
+            board.Tick();
+            Check.True(request != null && request == board.Logic.PendingBubble, "截止前仍在确认");
+            Check.Equal(6L, board.View.Data.StaminaCountdown, "确认期间计时继续");
+            board.Session.LogicalTime++;
+            if (tickFirst)
+            {
+                board.Tick();
+                Check.True(board.Logic.PendingBubble == null, "到期立即关闭");
+            }
+            request.Confirm(skipReminder: true);
+            Check.Equal(1, board.Session.Submitted.Count, "截止时点确认不提交");
+            Check.Equal(Replacement, board.View.Data.Cells[0].Piece, "显示自动到期的替代棋子");
+
+            board.Logic.Tap(1);
+            board.Logic.RequestPopBubble();
+            board.Session.LogicalTime += 60;
+            board.Tick();
+            var initial = board.Logic.PendingBubble;
+            Check.True(initial != null, "失效未记住免提醒，初始气泡无期限");
+            initial.Confirm(skipReminder: false);
+            Check.Equal(MergeCommandType.PopBubble, board.Session.Committed[^1].Command.Kind, "无期限气泡可确认");
+        }
+    }
 
     /// <summary>
     /// 体力 3 秒恢复、充能 8 秒、气泡 5 秒。不操作时：体力到点加一，充能遮罩逐秒收起、结束时清零并显示体力角标，

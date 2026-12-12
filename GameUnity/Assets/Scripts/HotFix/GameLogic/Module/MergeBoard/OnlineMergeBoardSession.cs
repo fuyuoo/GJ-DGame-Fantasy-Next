@@ -39,6 +39,7 @@ namespace GameLogic
         public int PendingCount => m_ledger.PendingCount;
         public bool? NeedsReplay { get; private set; } = false;
         public string Notice => null;
+        public bool SkipBubbleConfirmation { get; set; }
         public bool CanSubmit => !m_disposed && m_ledger.CanSubmit &&
             Status is EMergeSessionStatus.Ready or EMergeSessionStatus.Disconnected or EMergeSessionStatus.Recovering
                 or EMergeSessionStatus.RecoveryFailed or EMergeSessionStatus.AwaitingCommandRetry;

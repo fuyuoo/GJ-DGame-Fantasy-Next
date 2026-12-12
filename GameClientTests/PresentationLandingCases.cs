@@ -145,7 +145,12 @@ internal static class PresentationLandingCases
         board.Logic.Tap(bubble);
         Check.True(board.View.Data.CanPopBubble, "选中的气泡显示戳破按钮");
 
-        board.Logic.PopBubble();
+        board.Logic.RequestPopBubble();
+        Check.Equal(0, board.Session.Submitted.Count, "首次点戳破只请求确认");
+        var request = board.Logic.PendingBubble;
+        Check.Equal(before.Cells[bubble], request.Piece, "预览显示原棋子");
+        board.AssertShows(before, "确认前");
+        request.Confirm(skipReminder: false);
         var popped = board.Session.State;
         Check.Equal(MergeRejection.None, board.Session.Submitted.Single().Rejection, "戳破被接受");
         Check.Equal(CellState.Normal, popped.States[bubble], "逻辑立即结束气泡");

@@ -12,6 +12,10 @@ internal static class SubmitEntryCases
 {
     public static (string Name, Action Run)[] All() =>
     [
+        (nameof(BubbleConfirmationIsConsumedOnce), BubbleConfirmationIsConsumedOnce),
+        (nameof(BubbleConfirmationFollowsTheOriginalTargetOnly), BubbleConfirmationFollowsTheOriginalTargetOnly),
+        (nameof(BubbleConfirmationEndsWithTheBoard), BubbleConfirmationEndsWithTheBoard),
+        (nameof(BubblePreferenceBelongsToOneLoginOrGmRun), BubblePreferenceBelongsToOneLoginOrGmRun),
         (nameof(RejectedEntriesShowTheirTips), RejectedEntriesShowTheirTips),
         (nameof(UnmappedRejectionsShowNoTip), UnmappedRejectionsShowNoTip),
         (nameof(EveryPlayerSubmitClearsTheRestoreNotice), EveryPlayerSubmitClearsTheRestoreNotice),
@@ -26,6 +30,133 @@ internal static class SubmitEntryCases
     internal const string TextRestored = "#51000035", TextRestoredReplay = "#51000036";
     // 存档里金币的字节位置，布局同 GameHeadless/CaseFixture.Changed。
     private const int SavedGoldOffset = 28;
+
+    private static MergeBoardViewLogic.BubbleConfirmation RequestBubble(Board board, int cell)
+    {
+        int before = board.Session.Submitted.Count;
+        board.Logic.Tap(cell);
+        board.Logic.RequestPopBubble();
+        Check.Equal(before, board.Session.Submitted.Count, "显示确认时没有提交");
+        return board.Logic.PendingBubble ?? throw new CheckFailed("应弹出打破气泡确认");
+    }
+
+    private static void BubblePreferenceBelongsToOneLoginOrGmRun()
+    {
+        var rules = Build(3, "11B 11B 11B");
+        var online = new Board(rules);
+        RequestBubble(online, 0).Confirm(skipReminder: true);
+        online.Session.Status = EMergeSessionStatus.Disconnected;
+        online.Logic.Tap(1);
+        online.Logic.RequestPopBubble();
+        Check.Equal(Replacement, online.Session.State.Cells[1], "断网续玩保留免提醒");
+
+        var gm = new Board(rules);
+        RequestBubble(gm, 0).Confirm(skipReminder: true);
+        gm.Logic.Tap(1);
+        gm.Logic.RequestPopBubble();
+        Check.Equal(Replacement, gm.Session.State.Cells[1], "本次 GM 试玩可以免提醒");
+        gm.Session.StartGmRun(MergeGame.Create(rules, Fixture.OpeningTime));
+        RequestBubble(gm, 0).Confirm(skipReminder: true);
+        gm.Session.StartGmRun(gm.Session.Game.Clone());
+        RequestBubble(gm, 1).Cancel();
+
+        online.Session.Status = EMergeSessionStatus.Ready;
+        online.Session.Restore(online.Session.Game.Clone());
+        online.Logic.Tap(2);
+        online.Logic.RequestPopBubble();
+        Check.Equal(Replacement, online.Session.State.Cells[2], "GM 清档、重进及联机快照恢复不影响本次登录");
+        var relogin = new Board(rules);
+        RequestBubble(relogin, 0).Confirm(skipReminder: true);
+        var anotherAccount = new Board(rules);
+        RequestBubble(anotherAccount, 0).Cancel();
+    }
+
+    private static void BubbleConfirmationEndsWithTheBoard()
+    {
+        var board = new Board(Build(2, "11B 0E"));
+        var pending = RequestBubble(board, 0);
+        board.Session.Restore(board.Session.Game.Clone());
+        Check.True(board.Logic.PendingBubble == null, "相同快照恢复也关闭确认");
+        board.Logic.Tap(0);
+        pending.Confirm(skipReminder: true);
+        pending = RequestBubble(board, 0);
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        Check.True(board.Logic.PendingBubble == null, "暂停后关闭确认");
+        pending.Confirm(skipReminder: true);
+        pending = RequestBubble(board, 0);
+        board.Logic.Dispose();
+        pending.Confirm(skipReminder: true);
+        Check.True(board.Logic.PendingBubble == null, "棋盘销毁后回调失效");
+        Check.Equal(0, board.Session.Submitted.Count, "恢复、暂停或销毁后都不提交");
+    }
+
+    private static void BubbleConfirmationFollowsTheOriginalTargetOnly()
+    {
+        var board = new Board(Build(4, "0E 0E 5N 0E", bubbleAsTarget: true));
+        PutByGm(board, MergeCommand.GmPutPiece(0, StaminaResource, 30));
+        PutByGm(board, MergeCommand.GmPutPiece(1, StaminaResource, 30));
+        long end = board.Session.State.BubbleEndTime(0);
+        var request = RequestBubble(board, 0);
+        PutByGm(board, MergeCommand.GmStoreReward(Other));
+        Check.True(board.Logic.PendingBubble == request, "无关指令不打断确认");
+        PutByGm(board, MergeCommand.Drag(1, 0));
+        Check.Equal(MergeEventKind.PiecesSwapped, board.Session.Committed[^1].Events.Single().Kind, "两气泡交换");
+        Check.Equal(0, board.View.Data.Selected, "交换后仍选中原格");
+        Check.Equal(StaminaResource, board.Session.State.Cells[0], "交换后同种");
+        Check.Equal(end, board.Session.State.BubbleEndTime(0), "交换后截止时间相同");
+        Check.True(board.Logic.PendingBubble == null, "交换即作废，不能按最终字段相同复用请求");
+        request.Confirm(skipReminder: true);
+
+        request = RequestBubble(board, 0);
+        PutByGm(board, MergeCommand.Drag(0, 3));
+        PutByGm(board, MergeCommand.Drag(3, 0));
+        Check.True(board.Logic.PendingBubble == null, "移出再移回不恢复旧确认");
+        request.Confirm(skipReminder: true);
+
+        request = RequestBubble(board, 0);
+        PutByGm(board, MergeCommand.Drag(2, 3));
+        Check.True(board.Logic.PendingBubble == null, "原格未变但失选也作废");
+        board.Logic.Tap(0);
+        request.Confirm(skipReminder: true);
+        Check.True(!board.Session.Submitted.Any(s => s.Command.Kind == MergeCommandType.PopBubble), "全部过期回调都不能提交");
+    }
+
+    private static void BubbleConfirmationIsConsumedOnce()
+    {
+        var board = new Board(Build(3, "11B 11B 11B"));
+        var cancelled = RequestBubble(board, 0);
+        board.Logic.RequestPopBubble();
+        board.Logic.Tap(2);
+        board.Logic.TapProgressCard();
+        board.Logic.TapDay();
+        board.Logic.ReleaseBubble();
+        Check.Equal(0, board.View.Data.Selected, "确认期间点击其他格无效");
+        Check.Equal(0, board.View.ProgressPopups, "确认期间不再打开进度弹窗");
+        Check.Equal(0, board.Session.Submitted.Count, "确认期间不能发起释放");
+        Check.True(cancelled == board.Logic.PendingBubble && !board.View.Data.CanInteract, "连点仍是同一弹窗，棋盘不可操作");
+        cancelled.Cancel();
+        Check.True(board.Logic.PendingBubble == null && board.View.Data.CanInteract, "取消恢复操作");
+        var first = RequestBubble(board, 0);
+        cancelled.Confirm(skipReminder: true);
+        Check.Equal(0, board.Session.Submitted.Count, "关闭后的回调不能确认新弹窗");
+        first.Confirm(skipReminder: false);
+        first.Confirm(skipReminder: true);
+        Check.Equal(MergeRejection.None, board.Session.Submitted.Single().Rejection, "未勾选连点只提交一次");
+
+        var rejected = RequestBubble(board, 1);
+        board.Session.LogicalTime--;
+        rejected.Confirm(skipReminder: true);
+        rejected.Confirm(skipReminder: true);
+        Check.Equal(2, board.Session.Submitted.Count, "被拒后连点不重试");
+        Check.Equal(MergeRejection.LogicalTimeRegressed, board.Session.Submitted[^1].Rejection, "指令被本地拒绝");
+        board.Session.LogicalTime++;
+        RequestBubble(board, 1).Confirm(skipReminder: true);
+        board.Logic.Tap(2);
+        board.Logic.RequestPopBubble();
+        Check.True(board.Logic.PendingBubble == null, "勾选且成功后不再弹窗");
+        Check.Sequence([0, 1, 2], board.Session.Committed.Select(commit => commit.Command.A), "只打破已确认和免提醒的目标");
+    }
 
     /// <summary>经 GM 指令直接从会话提交（不经界面入口），并让它的表现全部播完。</summary>
     private static void PutByGm(Board board, MergeCommand command)
