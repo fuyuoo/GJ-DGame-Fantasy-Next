@@ -79,13 +79,15 @@ public sealed partial class OfflineMergeBoardTests
         var order = Find("MergeOrder0");
         var slots = OrderSlots(order, "m_itemRequirement");
         Assert.That(slots, Has.Length.EqualTo(2));
-        string[] Backgrounds() => slots.Select(slot =>
-            EnabledGraphic<Image>(Find(slot, "m_imgBackground")).sprite.name).ToArray();
-        Assert.That(Backgrounds(), Is.All.EqualTo("MelodyOrderNeeded"));
+        var backgrounds = slots.Select(slot => Find(slot, "m_imgBackground").GetComponent<Image>()).ToArray();
+        IEnumerator WaitForBackgrounds(string expected) => WaitFor(
+            () => backgrounds.All(image => image.isActiveAndEnabled && image.sprite?.name == expected),
+            $"两项需求的底图均已显示 {expected}");
+        yield return WaitForBackgrounds("MelodyOrderNeeded");
         PutOrderPieces(session, session.Rules.Orders[session.Rules.Days[0].OrderIds.First()]);
         yield return WaitForPresentation(session);
+        yield return WaitForBackgrounds("MelodyOrderSatisfied");
         yield return CaptureSettled("progress-card-ready-to-deliver");
-        Assert.That(Backgrounds(), Is.All.EqualTo("MelodyOrderSatisfied"));
         yield return ClickDetailButton(Find(order, "m_btnDeliver"));
         Assert.That(session.State.OrderDone[0], Is.True);
         yield return WaitForPresentation(session);
