@@ -357,6 +357,27 @@ public sealed class OnlineMergeBoardTests
         yield return online.AssertConfirmedAsPredicted("腾出气泡格");
     }
 
+    [UnityTest]
+    public IEnumerator BubbleConfirmationIsIsolatedWhenGmOpensOverOnline() => Run(PlayOnline(SwitchToGm));
+
+    private static IEnumerator SwitchToGm(OnlineFixture online)
+    {
+        yield return PrepareBubbleCell(online);
+        var session = online.BoardSession;
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
+        yield return PutBubble(session, cell);
+        yield return online.AssertConfirmedAsPredicted("在线气泡");
+        int before = online.Sent.Count;
+        yield return RequestCheckedBubble();
+        yield return PopGmBubbleOverOnlineBoard(session);
+        Assert.That(online.Sent, Has.Count.EqualTo(before));
+        Assert.That(session.PendingCount, Is.Zero);
+        Assert.That(session.State.States[cell], Is.EqualTo(CellState.Bubble));
+        Assert.That(session.SkipBubbleConfirmation, Is.False);
+        yield return RequestCheckedBubble();
+        yield return ClickDetailButton(Find("m_btnCancelBubble"));
+    }
+
     private static IEnumerator CorrectBubble(OnlineFixture online)
     {
         yield return PrepareBubbleCell(online);

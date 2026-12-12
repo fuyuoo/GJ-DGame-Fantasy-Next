@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -28,6 +29,52 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_goBubbleCheck"), Is.False);
         yield return ClickDetailButton(Find("m_toggleBubbleSkip"));
         Assert.That(Exists("m_goBubbleCheck"), Is.True);
+    }
+
+    internal static IEnumerator PopGmBubbleOverOnlineBoard(IMergeBoardSession online)
+    {
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{System.Guid.NewGuid():N}.save");
+        var ui = GameModule.UIModule;
+        try
+        {
+            var config = ProductionRules(online.Rules);
+            var gm = (IMergeBoardSession)System.Activator.CreateInstance(s_sessionType, slot, config.Rules);
+            s_sessionField.SetValue(null, gm);
+            // 与开发环境 F9 相同的入口。在线棋盘仍在窗口栈中，格子和按钮按 GM 窗口查找。
+            ui.ShowWindowAsync<GMPanel>();
+            yield return SelectGmBoard();
+            yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 棋盘已打开");
+            var board = Find(nameof(GmMergeBoardUI));
+            int cell = config.Emitter - 1;
+            Assert.That(gm.TrySubmit(MergeCommand.GmPutPiece(cell, config.Produced, 600), out var result)
+                        && result == MergeRejection.None, Is.True);
+            yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 气泡已落地");
+            var target = Find(board, $"MergeCell{cell}");
+            ExecuteEvents.Execute(target, new PointerEventData(EventSystem.current), ExecuteEvents.pointerUpHandler);
+            yield return null;
+            var pop = Find(board, "m_btnPopBubble");
+            yield return ClickDetailButton(pop);
+            var icon = EnabledGraphic<Image>(Find(target, "m_imgPiece")).sprite;
+            Assert.That(EnabledGraphic<Image>(Find("m_imgBubbleTarget")).sprite, Is.SameAs(icon), "只预览 GM 棋子");
+            Assert.That(Exists("m_goBubbleCheck"), Is.False, "不继承在线勾选");
+            yield return ClickDetailButton(Find("m_btnCancelBubble"));
+            Assert.That(gm.State.States[cell], Is.EqualTo(CellState.Bubble));
+            yield return ClickDetailButton(pop);
+            yield return ClickDetailButton(Find("m_toggleBubbleSkip"));
+            yield return ClickDetailButton(Find("m_btnConfirmBubble"));
+            yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 确认后恢复操作");
+            Assert.That(gm.State.Cells[cell], Is.EqualTo(gm.Rules.Settings.BubbleExpirePieceId));
+            Assert.That(gm.SkipBubbleConfirmation, Is.True);
+            yield return ClickDetailButton(Find(board, "m_btnCloseBoard"));
+        }
+        finally
+        {
+            ui.CloseWindow<GMPanel>();
+            ui.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
     }
 
     [UnityTest]

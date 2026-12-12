@@ -1942,6 +1942,12 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OpenGmBoard(GameObject entry, string expected = "打开棋盘页")
     {
         ClickButton(entry.GetComponent<Button>());
+        yield return SelectGmBoard();
+        yield return OpenBoard(GameModule.OfflineMergeBoard, expected);
+    }
+
+    private static IEnumerator SelectGmBoard()
+    {
         string label = TbGmConfig.DataList.Single(row => row.GmOrder == "merge_offline").GmDesc;
         Button command = null;
         float deadline = Time.realtimeSinceStartup + 10;
@@ -1953,7 +1959,6 @@ public sealed partial class OfflineMergeBoardTests
         } while (command == null && Time.realtimeSinceStartup < deadline);
         Assert.That(command, Is.Not.Null, label);
         ClickButton(command);
-        yield return OpenBoard(GameModule.OfflineMergeBoard, expected);
     }
 
     private static void ClickButton(Button button)

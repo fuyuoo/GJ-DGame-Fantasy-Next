@@ -10,8 +10,12 @@ namespace GameLogic
         private Action<bool> m_confirm;
         private Action m_cancel;
 
-        public static void Open(Sprite icon, Action<bool> confirm, Action cancel) =>
+        public static void Open(Sprite icon, Action<bool> confirm, Action cancel)
+        {
+            // GM 和在线棋盘可能同时在栈中。先取消旧请求，避免复用同类型窗口时沿用旧预览和回调。
+            GameModule.UIModule.CloseWindow<MergeBubblePopupUI>();
             GameModule.UIModule.ShowWindow<MergeBubblePopupUI>(icon, confirm, cancel);
+        }
 
         protected override ModelType GetModelType() => ModelType.NormalType75;
 
