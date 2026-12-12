@@ -421,21 +421,24 @@
     "ID": 1001,
     "ArgNum": 0,
     "Content": [
-      "账号已存在"
+      "账号已存在",
+      "Account already exists."
     ]
   },
   {
     "ID": 1002,
     "ArgNum": 0,
     "Content": [
-      "未知错误"
+      "未知错误",
+      "Unknown error."
     ]
   },
   {
     "ID": 1003,
     "ArgNum": 0,
     "Content": [
-      "参数无效，账号或密码为空"
+      "参数无效，账号或密码为空",
+      "Enter your account and password."
     ]
   },
   {
@@ -449,42 +452,48 @@
     "ID": 1005,
     "ArgNum": 0,
     "Content": [
-      "账号不存在"
+      "账号不存在",
+      "Account not found."
     ]
   },
   {
     "ID": 1006,
     "ArgNum": 0,
     "Content": [
-      "账号已存在但密码错误"
+      "账号已存在但密码错误",
+      "Incorrect password for this account."
     ]
   },
   {
     "ID": 1007,
     "ArgNum": 0,
     "Content": [
-      "位置错误"
+      "未知登录错误",
+      "An unknown login error occurred."
     ]
   },
   {
     "ID": 1008,
     "ArgNum": 0,
     "Content": [
-      "参数无效，账号或密码为空"
+      "参数无效，账号或密码为空",
+      "Enter your account and password."
     ]
   },
   {
     "ID": 1009,
     "ArgNum": 0,
     "Content": [
-      "账号已在线"
+      "账号已在线",
+      "This account is already online."
     ]
   },
   {
     "ID": 1010,
     "ArgNum": 0,
     "Content": [
-      "账号或密码不能为空"
+      "账号或密码不能为空",
+      "Enter your account and password."
     ]
   },
   {
@@ -512,14 +521,16 @@
     "ID": 1014,
     "ArgNum": 0,
     "Content": [
-      "注册成功"
+      "注册成功",
+      "Registration successful."
     ]
   },
   {
     "ID": 1015,
     "ArgNum": 0,
     "Content": [
-      "登录Token验证失败"
+      "登录Token验证失败",
+      "Session verification failed. Please log in again."
     ]
   },
   {
@@ -3517,6 +3528,222 @@
     "Content": [
       "棋子详情",
       "Piece Details"
+    ]
+  },
+  {
+    "ID": 51000210,
+    "ArgNum": 0,
+    "Content": [
+      "登录",
+      "Log In"
+    ]
+  },
+  {
+    "ID": 51000211,
+    "ArgNum": 0,
+    "Content": [
+      "账号登录",
+      "Account Login"
+    ]
+  },
+  {
+    "ID": 51000212,
+    "ArgNum": 0,
+    "Content": [
+      "账号",
+      "Account"
+    ]
+  },
+  {
+    "ID": 51000213,
+    "ArgNum": 0,
+    "Content": [
+      "密码",
+      "Password"
+    ]
+  },
+  {
+    "ID": 51000214,
+    "ArgNum": 0,
+    "Content": [
+      "请输入账号",
+      "Enter your account"
+    ]
+  },
+  {
+    "ID": 51000215,
+    "ArgNum": 0,
+    "Content": [
+      "请输入密码",
+      "Enter your password"
+    ]
+  },
+  {
+    "ID": 51000216,
+    "ArgNum": 0,
+    "Content": [
+      "注册",
+      "Register"
+    ]
+  },
+  {
+    "ID": 51000217,
+    "ArgNum": 0,
+    "Content": [
+      "切换账号",
+      "Switch Account"
+    ]
+  },
+  {
+    "ID": 51000218,
+    "ArgNum": 0,
+    "Content": [
+      "公告",
+      "Notices"
+    ]
+  },
+  {
+    "ID": 51000219,
+    "ArgNum": 0,
+    "Content": [
+      "适龄提醒",
+      "Age Rating"
+    ]
+  },
+  {
+    "ID": 51000220,
+    "ArgNum": 0,
+    "Content": [
+      "选择区服",
+      "Select Server"
+    ]
+  },
+  {
+    "ID": 51000221,
+    "ArgNum": 0,
+    "Content": [
+      "推荐服务器",
+      "Recommended"
+    ]
+  },
+  {
+    "ID": 51000222,
+    "ArgNum": 0,
+    "Content": [
+      "所有服务器",
+      "All Servers"
+    ]
+  },
+  {
+    "ID": 51000223,
+    "ArgNum": 1,
+    "Content": [
+      "{0}服",
+      "Server {0}"
+    ]
+  },
+  {
+    "ID": 51000224,
+    "ArgNum": 2,
+    "Content": [
+      "{0}-{1}服",
+      "Servers {0}-{1}"
+    ]
+  },
+  {
+    "ID": 51000225,
+    "ArgNum": 0,
+    "Content": [
+      "新服",
+      "New"
+    ]
+  },
+  {
+    "ID": 51000226,
+    "ArgNum": 0,
+    "Content": [
+      "维护",
+      "Maintenance"
+    ]
+  },
+  {
+    "ID": 51000227,
+    "ArgNum": 0,
+    "Content": [
+      "火爆",
+      "Busy"
+    ]
+  },
+  {
+    "ID": 51000228,
+    "ArgNum": 0,
+    "Content": [
+      "请先选择服务器",
+      "Select a server first."
+    ]
+  },
+  {
+    "ID": 51000229,
+    "ArgNum": 0,
+    "Content": [
+      "我已阅读并同意",
+      "I’ve read and agree to the"
+    ]
+  },
+  {
+    "ID": 51000230,
+    "ArgNum": 0,
+    "Content": [
+      "用户协议",
+      "User Agreement"
+    ]
+  },
+  {
+    "ID": 51000231,
+    "ArgNum": 0,
+    "Content": [
+      "和",
+      "and"
+    ]
+  },
+  {
+    "ID": 51000232,
+    "ArgNum": 0,
+    "Content": [
+      "隐私保护指引",
+      "Privacy Policy"
+    ]
+  },
+  {
+    "ID": 51000233,
+    "ArgNum": 0,
+    "Content": [
+      "请阅读并同意用户协议和隐私保护指引",
+      "Please read and accept the User Agreement and Privacy Policy."
+    ]
+  },
+  {
+    "ID": 51000234,
+    "ArgNum": 0,
+    "Content": [
+      "账号在别处登录",
+      "Your account is in use on another device."
+    ]
+  },
+  {
+    "ID": 51000235,
+    "ArgNum": 0,
+    "Content": [
+      "登录异常，请重新登录",
+      "Login failed. Please log in again."
+    ]
+  },
+  {
+    "ID": 51000236,
+    "ArgNum": 0,
+    "Content": [
+      "无法同步棋盘，请检查网络或玩法版本",
+      "Board sync failed. Check your connection and game version."
     ]
   }
 ]

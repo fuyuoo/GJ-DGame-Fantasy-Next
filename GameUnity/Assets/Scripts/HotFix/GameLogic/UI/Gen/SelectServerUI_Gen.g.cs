@@ -16,6 +16,7 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectContainer;
+		private Text m_textTitle;
 		private Transform m_tfTabNode;
 		private GameObject m_itemSwitch;
 		private Button m_btnClose;
@@ -27,12 +28,13 @@ namespace GameLogic
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectContainer = m_bindComponent.GetComponent<RectTransform>(0);
-			m_tfTabNode = m_bindComponent.GetComponent<Transform>(1);
-			m_itemSwitch = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-			m_btnClose = m_bindComponent.GetComponent<Button>(3);
-			m_tfServerStateGroup = m_bindComponent.GetComponent<Transform>(4);
-			m_itemStateTips = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
-			m_tfPageNode = m_bindComponent.GetComponent<Transform>(6);
+			m_textTitle = m_bindComponent.GetComponent<Text>(1);
+			m_tfTabNode = m_bindComponent.GetComponent<Transform>(2);
+			m_itemSwitch = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
+			m_btnClose = m_bindComponent.GetComponent<Button>(4);
+			m_tfServerStateGroup = m_bindComponent.GetComponent<Transform>(5);
+			m_itemStateTips = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
+			m_tfPageNode = m_bindComponent.GetComponent<Transform>(7);
 			m_btnClose.onClick.AddListener(OnClickCloseBtn);
 		}
 

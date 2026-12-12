@@ -50,12 +50,6 @@ namespace GameLogic
 
         public IMergeQuery Project() => m_ledger.Project(LogicalTime);
 
-        public void Open()
-        {
-            if (Status == EMergeSessionStatus.Idle)
-                OpenAsync().Coroutine();
-        }
-
         public async FTask<bool> OpenForLoginAsync()
         {
             if (Status == EMergeSessionStatus.Idle)

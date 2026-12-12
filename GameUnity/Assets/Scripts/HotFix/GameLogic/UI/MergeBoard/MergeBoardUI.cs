@@ -47,6 +47,7 @@ namespace GameLogic
         private MergeProgressPopupData m_progressPopup;
 
         public override bool FullScreen => true;
+        public override bool CanEscClose => false;
 
         /// <summary>棋盘页空闲：表现播完、格子和订单卡都可操作（见 <see cref="MergeBoardViewLogic.Idle"/>）。供测试等待后再输入。</summary>
         public bool Idle => m_viewLogic != null && m_viewLogic.Idle;
@@ -61,6 +62,7 @@ namespace GameLogic
             m_clearLabel = m_btnClear.GetComponentInChildren<UITextIDBinder>(true);
             m_btnSave.gameObject.SetActive(m_offline != null);
             m_btnClear.gameObject.SetActive(m_offline != null);
+            m_btnCloseBoard.gameObject.SetActive(CanEscClose);
             m_staminaPopup = new MergeStaminaPopupData { Buy = BuyStaminaFrom };
             m_shopData = new MergeShopData
             {
@@ -205,13 +207,16 @@ namespace GameLogic
 
         protected override void OnDestroy()
         {
+            // 登录后异步加载棋盘期间，顶号可能先关闭还没执行 OnCreate 的窗口。
+            if (m_shopData == null)
+                return;
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
             // 关商城前清掉回调：棋盘页正在销毁，不再响应商城关闭。
             m_shopData.Shown = null;
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
-            m_viewLogic.Dispose();
-            m_grid.Dispose();
+            m_viewLogic?.Dispose();
+            m_grid?.Dispose();
             m_icons.Dispose();
         }
 
@@ -403,6 +408,7 @@ namespace GameLogic
     public sealed class GmMergeBoardUI : MergeBoardUI
     {
         public override string AssetLocation => nameof(MergeBoardUI);
+        public override bool CanEscClose => true;
     }
 
     /// <summary>棋盘页文本来源的正式实现：文本模块与棋子表。</summary>

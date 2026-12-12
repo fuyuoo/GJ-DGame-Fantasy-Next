@@ -18,6 +18,7 @@ namespace GameLogic
 		private GameObject m_goNoSelect;
 		private GameObject m_goSelect;
 		private GameObject m_goNew;
+		private Text m_textNew;
 		private Image m_imgState;
 		private Text m_textName;
 		private Text m_textLevel;
@@ -28,9 +29,10 @@ namespace GameLogic
 			m_goNoSelect = m_bindComponent.GetComponent<RectTransform>(0).gameObject;
 			m_goSelect = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
 			m_goNew = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-			m_imgState = m_bindComponent.GetComponent<Image>(3);
-			m_textName = m_bindComponent.GetComponent<Text>(4);
-			m_textLevel = m_bindComponent.GetComponent<Text>(5);
+			m_textNew = m_bindComponent.GetComponent<Text>(3);
+			m_imgState = m_bindComponent.GetComponent<Image>(4);
+			m_textName = m_bindComponent.GetComponent<Text>(5);
+			m_textLevel = m_bindComponent.GetComponent<Text>(6);
 		}
 
 		#endregion

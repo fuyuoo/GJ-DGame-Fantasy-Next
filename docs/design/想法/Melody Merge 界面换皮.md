@@ -24,7 +24,7 @@ issue: "#234 #240 #247 #254"
 
 - 四份原稿的 PSD 内嵌文件记录分别为详情 13、登录 3、棋盘 63、气泡 7。按 PSD 的 `lnk2` 块统计，四份的 `lnkE` 块均为空。切图后的实际视觉效果待核对。
 - 首批改动集中在 Unity 客户端 GameLogic、UI、相关素材和配置。沿用现有认证、Gate 与 Game Scene、协议和存档。界面文字和受配置管理的图标继续走 Luban。
-- [登录成功后打开主页](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/UIController/CommonUIController.cs#L19)，[主页按钮打开棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/Main/MainPage.cs#L7)。[登录页](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/Login/MainLoginUI.cs#L136)有协议、选服、账号登录与注册。
+- [登录页](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/Login/MainLoginUI.cs#L135)点击登录展开账号与注册表单。认证后可选服、确认协议。[首次快照校验通过](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs#L125)后激活角色，[直接打开联机棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/UIController/CommonUIController.cs#L19)。
 - [合成链详情](../系统/合成链详情/设计.md#内容)显示全链实图，支持订单状态、直购和发射器产物；稿中有问号示例。[棋盘顶栏](../系统/棋盘与生产/设计.md#表现)的日历可打开今日进度。详情排版用 301–315 验 15 级长链，用 609 验 9 级链和 9 种产物同屏滚动（`棋子配置表.xlsx` 第 38–52 行和第 84 行）。
 - [当前戳破入口](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewLogic.cs#L569)直接提交指令。[共享核心](../../../GameUnity/Packages/com.dgame.shared-gameplay/Runtime/MergeGame.cs#L1071)在原格放入替代棋子，收取时才计入资源。当前配置为 1 级金币棋子，见 `GameConfig/Datas/二合/GameConfig杂项配置表.xlsx` 第 10 行和 `棋子配置表.xlsx` 第 15 行。
 
@@ -40,7 +40,7 @@ issue: "#234 #240 #247 #254"
 
 ## 第二轮已确认（2026-12-12）
 
-1. 登录和返回。现有[棋盘关闭按钮](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardUI.cs#L104)直接关窗，[Esc 处理](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/UIModule/UIModule.cs#L364)检查是否可关闭。直达后联机棋盘不显示关闭按钮，Esc 只关闭可关闭的弹窗，GM 离线保留原返回路径。[联机测试](../../../GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs#L765)需改为验证同步后直达，并保留初始快照校验。
+1. 登录和返回。[联机棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardUI.cs#L50)隐藏关闭按钮，Esc 只关闭允许关闭的弹窗。[GM 离线棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardUI.cs#L411)保留原返回路径。[联机测试](../../../GameUnity/Assets/Tests/PlayMode/OnlineMergeBoardTests.cs#L365)验证首次快照就绪前保持登录页，同步后直达棋盘，Esc 能关背包且保留棋盘。
 2. 登录首屏。先展示完整立绘和 Logo，点登录再打开账号与注册弹窗。认证后显示区服与进入游戏按钮，沿用现有协议确认和选服流程，开发版 GM 入口保持可用。
 3. 订单。按 `GameUnity/Configs/Json/tbmergeorderconfig.json` 统计，共 147 个单需求和 173 个双需求订单，320 单都只奖励金币。沿用稿中人物，需求、奖励均按实际数据排版，不显示示例体力和占位飘字。
 4. 气泡。勾选且本地戳破成功后才启用免提醒，取消和关闭不生效。弹窗期间挡住棋盘输入，计时继续，确认前复核原格和气泡。目标变动、到期、切后台或[快照恢复](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardUI.cs#L195)时关闭，不代点确认。GM 离线单独记忆，每次进入或清空后重置。文案明确会得到金币棋子。

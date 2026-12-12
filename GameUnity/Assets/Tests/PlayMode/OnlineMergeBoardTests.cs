@@ -21,6 +21,294 @@ using static OfflineMergeBoardTests;
 public sealed class OnlineMergeBoardTests
 {
     [UnityTest]
+    public IEnumerator LoginFixtureRestoresEmptyFormAfterBoardAndServerPicker() => Run(CheckLoginIsolation());
+
+    private static IEnumerator CheckLoginIsolation()
+    {
+        yield return PlayOnline(online => online.Login());
+        yield return PlayOnline(InterruptServerPicker);
+        yield return PlayOnline(RejectEmptyCredentials);
+    }
+
+    private static IEnumerator InterruptServerPicker(OnlineFixture online)
+    {
+        Assert.That(online.LoginData.IsAgreeUserPrivacy, Is.False);
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        yield return RegisterThroughForm();
+        Assert.That(Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn, Is.False);
+        yield return Click(Find("m_btnSelectServer"));
+        yield return WaitFor(() => Exists("m_scrollRightScroll"), "在选服弹窗中结束本轮");
+    }
+
+    [UnityTest]
+    public IEnumerator LoginFormRejectsEmptyCredentials() => Run(PlayOnline(RejectEmptyCredentials));
+
+    private static IEnumerator RejectEmptyCredentials(OnlineFixture online)
+    {
+        Assert.That(GameModule.UIModule.GetWindow<SelectServerUI>(), Is.Null);
+        Assert.That(GameModule.UIModule.GetWindow<ComTipsUI>(), Is.Null);
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        Assert.That(online.LoginData.ServerInfoList, Is.Empty);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        yield return Click(Find("m_btnOpenLogin"));
+        foreach (string field in new[] { "m_inputAccount", "m_inputPassword" })
+            Assert.That(string.IsNullOrEmpty(Find(field).GetComponent<InputField>().text), Is.True);
+        foreach (var button in new[] { "m_btnRegister", "m_btnLogin" })
+        {
+            yield return Click(Find(button));
+            yield return WaitFor(() => TipText() == G.R(1010), button + " 提示补齐输入", 3);
+            Assert.That(Exists("m_goAccountNode"), Is.True);
+            Assert.That(online.AuthRequests, Is.Zero, "空输入不提交");
+            yield return WaitFor(() => TipText() == null, "提示消失", 3);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator LoginCancellationIgnoresLateRepliesAndAllowsRetry() => Run(PlayOnline(CancelAccountRequest));
+
+    private static IEnumerator CancelAccountRequest(OnlineFixture online)
+    {
+        yield return Click(Find("m_btnOpenLogin"));
+        var account = Find("m_inputAccount").GetComponent<InputField>();
+        string name = Guid.NewGuid().ToString("N").Substring(0, 20);
+        account.text = name;
+        Find("m_inputPassword").GetComponent<InputField>().text = Guid.NewGuid().ToString("N");
+        online.HoldAccountRequest = true;
+        yield return Click(Find("m_btnRegister"));
+        yield return WaitFor(() => online.HeldAccount != null, "暂扣注册响应");
+        yield return Click(Find("m_btnLogin"));
+        Assert.That(online.AuthRequests, Is.EqualTo(1), "注册未结束时不能交叉提交登录");
+        yield return Click(Find("m_btnCloseAccount"));
+        Release(ref online.HeldAccount);
+        yield return null;
+        Assert.That(TipText(), Is.Null, "取消后不弹出旧注册结果");
+        yield return Click(Find("m_btnOpenLogin"));
+        yield return Click(Find("m_btnLogin"));
+        yield return WaitFor(() => online.HeldAccount != null, "暂扣成功认证");
+        account.text = Guid.NewGuid().ToString("N").Substring(0, 20);
+        yield return Click(Find("m_btnLogin"));
+        yield return Click(Find("m_btnRegister"));
+        Assert.That(online.AuthRequests, Is.EqualTo(2), "认证中重复登录或注册不再提交");
+        Assert.That(online.Auth.Uid == name, Is.True, "未提交的输入不覆盖已保存账号");
+        yield return Click(Find("m_btnCloseAccount"));
+        Assert.That(Exists("m_btnOpenLogin"), Is.True);
+        Assert.That(online.LoginData.ServerInfoList, Is.Empty);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        online.LateAccount = online.HeldAccount;
+        online.HeldAccount = null;
+        yield return Click(Find("m_btnOpenLogin"));
+        account.text = name;
+        yield return Click(Find("m_btnLogin"));
+        yield return WaitFor(() => online.HeldAccount != null, "重开表单后重新认证");
+        Release(ref online.LateAccount);
+        yield return null;
+        Assert.That(Exists("m_goAccountNode"), Is.True);
+        Assert.That(Exists("m_btnStartGame"), Is.False);
+        Assert.That(online.LoginData.ServerInfoList, Is.Empty);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        yield return Click(Find("m_btnRegister"));
+        Assert.That(online.AuthRequests, Is.EqualTo(3), "旧回包不能解锁新一轮提交");
+        Release(ref online.HeldAccount);
+        yield return WaitFor(() => Exists("m_btnStartGame"), "新认证正常生效");
+        Assert.That(online.LoginData.ServerInfoList, Is.Not.Empty);
+    }
+
+    [UnityTest]
+    public IEnumerator LoginFormRegistersAndRetriesAfterFailure() => Run(PlayOnline(RegisterAndRetry));
+
+    private static IEnumerator RegisterAndRetry(OnlineFixture online)
+    {
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
+            yield return Click(Find("m_btnOpenLogin"));
+            var account = Find("m_inputAccount").GetComponent<InputField>();
+            var password = Find("m_inputPassword").GetComponent<InputField>();
+            string secret = Guid.NewGuid().ToString("N");
+            account.text = Guid.NewGuid().ToString("N").Substring(0, 20);
+            password.text = secret;
+            yield return null;
+            Assert.That(password.textComponent.text.Length, Is.Positive);
+            Assert.That(password.textComponent.text.All(c => c == password.asteriskChar), Is.True, "密码显示为掩码");
+
+            yield return Click(Find("m_btnRegister"));
+            yield return WaitFor(() => TipText() == G.R(1014), "注册成功提示使用当前语言", 5);
+            Assert.That(Exists("m_goAccountNode"), Is.True);
+            yield return Click(Find("m_btnRegister"));
+            yield return WaitFor(() => TipText() == G.R(1001), "重复注册有反馈", 5);
+            password.text = Guid.NewGuid().ToString("N");
+            yield return Click(Find("m_btnLogin"));
+            yield return WaitFor(() => TipText() == G.R(1006), "错误密码有反馈", 5);
+            Assert.That(Exists("m_btnStartGame"), Is.False);
+            Assert.That(password.isActiveAndEnabled && password.IsInteractable(), Is.True);
+            password.text = secret;
+            yield return Click(Find("m_btnLogin"));
+            yield return WaitFor(() => Exists("m_btnStartGame"), "更正密码后继续登录");
+            Assert.That(online.Authentications, Is.EqualTo(1));
+            Assert.That(Exists("m_goAccountNode"), Is.False);
+            online.Auth.Token = null;
+            Find("m_toggleUserPrivacy").GetComponent<Toggle>().SetIsOnWithoutNotify(true);
+            yield return Click(Find("m_btnStartGame"));
+            Assert.That(Exists("m_goAccountNode"), Is.False, "认证失效不自动展开表单");
+            Assert.That(online.GateLogins, Is.Zero);
+            yield return WaitFor(() => TipText() == G.R(51000235), "提示重新登录", 3);
+            yield return Click(Find("m_btnUser"));
+            Assert.That(Exists("m_goAccountNode"), Is.True);
+            yield return Click(Find("m_btnCloseAccount"));
+            Assert.That(Exists("m_goAccountNode"), Is.False);
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator LoginRequiresConsentAndEntersFromAllServers() => Run(PlayOnline(LoginFromForm));
+
+    private static IEnumerator LoginFromForm(OnlineFixture online)
+    {
+        yield return RegisterThroughForm();
+        Assert.That(online.LoginData.RecentServerRoleInfoList.Count, Is.Zero);
+        var agreement = Find("m_toggleUserPrivacy").GetComponent<Toggle>();
+        agreement.isOn = false;
+        yield return TapLoginControl(Find("m_btnStartGame"));
+        yield return WaitFor(() => TipText() == G.R(51000233), "未同意协议时提示", 3);
+        Assert.That(online.GateLogins, Is.Zero);
+        yield return WaitFor(() => TipText() == null, "提示消失", 4);
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                yield return null;
+                Assert.That(Shown("m_textStartGame"), Is.EqualTo(G.R(10000027)));
+                Assert.That(Shown("m_textSwitchAccount"), Is.EqualTo(G.R(51000217)));
+                yield return CaptureSettled("login-ready-" + locale);
+                foreach (var (button, id) in new[] { ("m_btnNotify", 51000218), ("m_btnAgeTips", 51000219),
+                             ("m_btnUserAgreement", 51000230), ("m_btnUserPrivacy", 51000232) })
+                {
+                    yield return TapLoginControl(Find(button));
+                    yield return WaitFor(() => Exists("m_textContent") && Shown("m_textContent") == G.R(id), button);
+                    yield return WaitFor(() => PlayingAnimations().Length == 0, "弹窗展开", 3);
+                    Assert.That(Shown("m_textTitle"), Is.EqualTo(G.R(id)));
+                    if (id == 51000230)
+                        yield return CaptureSettled("login-agreement-" + locale);
+                    yield return TapLoginControl(Find("m_btnClose"));
+                    yield return WaitFor(() => !Exists("m_textContent"), "回到登录页");
+                    Assert.That(agreement.isOn, Is.False, "阅读不代表同意");
+                }
+                yield return TapLoginControl(agreement.gameObject);
+                Assert.That(online.LoginData.IsAgreeUserPrivacy, Is.True);
+                online.LoginData.CurServerInfo = null;
+                yield return TapLoginControl(Find("m_btnStartGame"));
+                yield return WaitFor(() => Exists("m_scrollRightScroll"), "未选服打开全部区服");
+                Assert.That(online.GateLogins, Is.Zero);
+                Assert.That(Shown("m_textSelectedText"), Is.EqualTo(G.R(51000222)));
+                var server = online.LoginData.ServerInfoList.First();
+                yield return CaptureSettled("login-servers-" + locale);
+                yield return ChooseServer("m_scrollRightScroll", server);
+                if (locale == LocalAreaType.CN)
+                    yield return TapLoginControl(agreement.gameObject);
+            }
+            yield return TapLoginControl(Find("m_btnStartGame"));
+            yield return online.EnterBoard();
+            Assert.That(online.GateLogins, Is.EqualTo(1));
+            yield return CaptureSettled("login-form-board");
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    private static IEnumerator ChooseServer(string list, CSServerInfo server)
+    {
+        var label = Find(list).GetComponentsInChildren<Text>().Single(t => t.text == server.Name);
+        yield return TapLoginControl(label.GetComponentInParent<Button>().gameObject);
+        yield return WaitFor(() => !Exists(list), "选服后返回登录页", 3);
+        Assert.That(Shown("m_textServer"), Is.EqualTo(server.Name));
+        Assert.That(LoginDataMgr.Instance.CurServerInfo.ServerID, Is.EqualTo(server.ServerID));
+    }
+
+    [UnityTest]
+    public IEnumerator LoginSwitchClearsAuthorizationEvenOnCancelOrFailure() => Run(PlayOnline(SwitchAccount));
+
+    private static IEnumerator RegisterThroughForm()
+    {
+        yield return Click(Find("m_btnOpenLogin"));
+        Find("m_inputAccount").GetComponent<InputField>().text = Guid.NewGuid().ToString("N").Substring(0, 20);
+        Find("m_inputPassword").GetComponent<InputField>().text = Guid.NewGuid().ToString("N");
+        yield return Click(Find("m_btnRegister"));
+        yield return WaitFor(() => TipText() == G.R(1014), "隔离账号注册完成", 5);
+        yield return Click(Find("m_btnLogin"));
+        yield return WaitFor(() => Exists("m_btnStartGame") && !Exists(nameof(WaitingUI)) && TipText() == null, "认证成功");
+        Assert.That(Exists("m_goAccountNode"), Is.False);
+    }
+
+    private static IEnumerator SwitchAccount(OnlineFixture online)
+    {
+        yield return RegisterThroughForm();
+        int serverCount = online.LoginData.ServerInfoList.Count;
+        Assert.That(serverCount, Is.Positive);
+        online.WrongVersion = true;
+        Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn = true;
+        yield return Click(Find("m_btnStartGame"));
+        yield return WaitFor(() => online.Mismatch && !GameClient.Instance.IsStatusEnter, "首次同步失败后允许切号");
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        Assert.That(online.FuncQueries, Is.Zero);
+        Assert.That(online.GateLogins, Is.EqualTo(1));
+        yield return Click(Find("m_btnUser"));
+        Assert.That(online.LoginData.ServerInfoList.Count, Is.Zero);
+        Assert.That(online.LoginData.CurServerInfo.ServerID, Is.Zero);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        yield return Click(Find("m_btnCloseAccount"));
+        Assert.That(Exists("m_btnStartGame") || Exists("m_btnUser"), Is.False);
+        Assert.That(DataCenterSys.Instance.CurRoleID, Is.Zero);
+        yield return Click(Find("m_btnOpenLogin"));
+        Find("m_inputAccount").GetComponent<InputField>().text = Guid.NewGuid().ToString("N").Substring(0, 20);
+        Find("m_inputPassword").GetComponent<InputField>().text = Guid.NewGuid().ToString("N");
+        yield return Click(Find("m_btnLogin"));
+        yield return WaitFor(() => TipText() == G.R(1005), "新账号未注册", 5);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        yield return Click(Find("m_btnCloseAccount"));
+        Assert.That(Exists("m_btnStartGame") || Exists("m_btnSelectServer"), Is.False);
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        Assert.That(online.GateLogins, Is.EqualTo(1), "失败与取消不能重进旧区服");
+        yield return RegisterThroughForm();
+        Assert.That(online.LoginData.ServerInfoList.Count, Is.EqualTo(serverCount));
+        Assert.That(online.LoginData.RecentServerRoleInfoList.Count, Is.Zero);
+        Assert.That(online.Authentications, Is.EqualTo(2));
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null, "新号同步前无旧角色");
+        online.WrongVersion = false;
+        yield return Click(Find("m_btnStartGame"));
+        yield return online.EnterBoard();
+        Assert.That(DataCenterSys.Instance.CurRoleID, Is.Positive);
+    }
+
+    [UnityTest]
+    public IEnumerator LoginOpeningWaitsForItsOwnReplyWithAnotherRpcPending() => Run(PlayOnline(OverlapOpening));
+
+    private static IEnumerator OverlapOpening(OnlineFixture online)
+    {
+        online.HoldOpening = true;
+        online.OverlapQuery = true;
+        yield return online.StartLogin();
+        yield return WaitFor(() => online.HeldOpening != null && online.HeldQuery != null, "分别暂扣功能查询和首次快照");
+        Release(ref online.HeldQuery);
+        yield return null;
+        Assert.That(Exists("m_btnStartGame"), Is.True);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
+        Release(ref online.HeldOpening);
+        yield return online.EnterBoard();
+    }
+
+    [UnityTest]
+    public IEnumerator LoginOpensOneBoardAfterSyncAndEscOnlyClosesTheBag() => Run(PlayOnline(LoginAndReturn));
+
+    [UnityTest]
     public IEnumerator PlayerCanOpenPredictAndResendTheOnlineBoard() => Run(PlayOnline(OpenPredictAndResend));
 
     [UnityTest]
@@ -61,7 +349,8 @@ public sealed class OnlineMergeBoardTests
         var ports = File.ReadAllLines(fixture);
         Assert.That(ports.Length, Is.EqualTo(2));
         yield return LoadLogin();
-        Assert.That(Exists("m_btnOnlineMerge"), Is.False);
+        Assert.That(Exists("m_btnOpenLogin"), Is.True);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
         var online = new OnlineFixture(int.Parse(ports[0]), int.Parse(ports[1]));
         try
         {
@@ -71,6 +360,39 @@ public sealed class OnlineMergeBoardTests
         {
             online.Dispose();
         }
+    }
+
+    private static IEnumerator LoginAndReturn(OnlineFixture online)
+    {
+        online.HoldOpening = true;
+        yield return online.StartLogin();
+        yield return WaitFor(() => online.HeldOpening != null, "暂扣首次快照");
+        yield return Click(Find("m_btnStartGame"));
+        var ui = GameModule.UIModule;
+        Assert.That(ui.GetWindow<MainLoginUI>().IsVisible, Is.True);
+        Assert.That(ui.GetWindow<MergeBoardUI>(), Is.Null, "快照未就绪时不能打开棋盘");
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        Assert.That(online.FuncQueries, Is.Zero);
+        var session = OnlineSession();
+        Release(ref online.HeldOpening);
+        yield return online.EnterBoard();
+        Assert.That(online.GateLogins, Is.EqualTo(1));
+        Assert.That(online.Openings, Is.EqualTo(1));
+        Assert.That(online.FuncQueries, Is.EqualTo(1));
+        var board = ui.GetWindow<MergeBoardUI>();
+        Assert.That(board.UserData, Is.SameAs(session));
+        Assert.That(Exists("m_btnCloseBoard"), Is.False);
+        yield return CaptureSettled("login-online-board");
+
+        yield return Click(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "背包已打开");
+        yield return WaitFor(() => ui.GetTopWindow() == typeof(MergeBackpackUI).FullName, "注册提示消失，背包位于顶层");
+        Assert.That(ui.GetAndCloseTopWindow((int)UILayer.System), Is.True, "Esc 关闭背包");
+        yield return WaitFor(() => !Exists("MergeBagSlot0"), "回到棋盘");
+        Assert.That(ui.GetAndCloseTopWindow((int)UILayer.System), Is.False, "Esc 不关闭联机根页");
+        Assert.That(ui.GetWindow<MergeBoardUI>(), Is.SameAs(board));
+        Assert.That(board.IsVisible, Is.True);
+        AssertBoard(session.State);
     }
 
     /// <summary>
@@ -83,10 +405,12 @@ public sealed class OnlineMergeBoardTests
         online.HoldFirstConfirmation = true;
         yield return online.StartLogin();
         yield return WaitFor(() => online.Mismatch && !GameClient.Instance.IsStatusEnter, "版本不匹配时退出 Gate");
-        Assert.That(Exists("m_btnOnlineMerge"), Is.False);
-        Assert.That(Exists("MergeGmEntry"), Is.True);
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null, "同步失败不装载角色");
+        Assert.That(online.FuncQueries, Is.Zero, "同步失败不查询功能开放");
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
+        Assert.That(Exists("m_btnStartGame"), Is.True);
         online.WrongVersion = false;
-        LoginNetMgr.Instance.LoginGateRequest().Coroutine();
+        yield return Click(Find("m_btnStartGame"));
         yield return online.EnterBoard();
         var session = online.BoardSession;
         var batches = online.Batches;
@@ -120,13 +444,20 @@ public sealed class OnlineMergeBoardTests
     private static IEnumerator ReconnectAndResend(OnlineFixture online)
     {
         online.CorruptFirstRecoveryDigest = true;
-        yield return online.Login();
+        // 在登录成功事件刚发完时断线，让仍等回包的功能开放查询也走断线处理。
+        online.HoldOpening = true;
+        yield return online.StartLogin();
+        yield return WaitFor(() => online.HeldOpening != null, "暂扣首次快照");
+        int beforeLogin = online.FuncQueries;
+        Release(ref online.HeldOpening);
+        Assert.That(online.FuncQueries, Is.EqualTo(beforeLogin + 1), "登录成功发起功能开放查询");
+        online.Auth.Token = "expired-fixture-token";
+        GameClient.Instance.Disconnect();
+        yield return online.EnterBoard();
         var session = online.BoardSession;
         var batches = online.Batches;
 
         var first = FirstMergeablePair(session);
-        online.Auth.Token = "expired-fixture-token";
-        GameClient.Instance.Disconnect();
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         yield return MergeFirstPair(online, first);
         var second = FirstMergeablePair(session);
@@ -188,11 +519,13 @@ public sealed class OnlineMergeBoardTests
         yield return WaitFor(() => online.HeldConfirmation != null, "旧会话还有一条待确认指令");
         var oldSession = OnlineSession();
         Assert.That(oldSession.PendingCount, Is.EqualTo(1));
-        LogAssert.Expect(LogType.Error, new Regex("账号在别处登录"));
+        LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(G.R(51000234))));
         var login = online.LoginData;
         online.LoginFromAnotherSession(online.Auth.Token, login.CurServerInfo.ServerID).Coroutine();
-        yield return WaitFor(() => online.ReplacementLoggedIn && Exists("MergeGmEntry"),
+        yield return WaitFor(() => online.ReplacementLoggedIn && Exists("m_btnOpenLogin"),
             "另一会话登录后，旧会话返回登录页");
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
+        Assert.That(Exists("MergeCell0"), Is.False);
         Assert.That(GameClient.Instance.Status, Is.EqualTo(GameClientStatus.StatusClose));
         Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
         Assert.That(online.Auth.Token, Is.Null);
@@ -671,8 +1004,7 @@ public sealed class OnlineMergeBoardTests
         private readonly FuncParamConfig m_config;
         private readonly string m_savedAddress;
         private readonly int m_savedPort;
-        private readonly string m_savedToken;
-        private readonly CSServerInfo m_savedServer;
+        private readonly bool m_savedConsent;
         private readonly bool m_savedLogging;
         private readonly float m_savedTimeScale;
         private Session m_replacement;
@@ -684,6 +1016,17 @@ public sealed class OnlineMergeBoardTests
 
         /// <summary>打开玩法的请求带错误的玩法版本，服务器应回版本不匹配。</summary>
         public bool WrongVersion;
+        public bool HoldAccountRequest;
+        public Action HeldAccount;
+        public Action LateAccount;
+        public bool OverlapQuery;
+        public Action HeldQuery;
+        public bool HoldOpening;
+        public Action HeldOpening;
+        public int GateLogins { get; private set; }
+        public int AuthRequests { get; private set; }
+        public int Openings { get; private set; }
+        public int FuncQueries { get; private set; }
         /// <summary>暂扣第一条成功的服务器确认，放行函数存进 <see cref="HeldConfirmation"/>，夹具清理时放行。</summary>
         public bool HoldFirstConfirmation;
         /// <summary>把重连后第一份快照的摘要改坏，客户端应拒绝这份快照。</summary>
@@ -728,11 +1071,8 @@ public sealed class OnlineMergeBoardTests
             m_savedAddress = m_config.AuthenticationAddress;
             m_savedPort = m_config.AuthenticationPort;
             Auth = QuickAuthSaveData.Get;
-            m_savedToken = Auth.Token;
             LoginData = LoginDataMgr.Instance;
-            m_savedServer = LoginData.CurServerInfo;
-            LoginData.OnRoleLogout();
-            LoginData.CurServerInfo = new CSServerInfo();
+            m_savedConsent = LoginData.IsAgreeUserPrivacy;
             m_config.AuthenticationAddress = "127.0.0.1";
             m_config.AuthenticationPort = authPort;
             m_savedLogging = GameClient.Instance.EnableLogMessage;
@@ -758,18 +1098,21 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => m_registered, "Authentication 已注册隔离账号");
             LoginNetMgr.Instance.LoginAuthRequest(username, password).Coroutine();
             yield return WaitFor(() => m_authenticated && LoginData.CurServerInfo.ServerID > 0, "已认证并选择 Gate");
-            LoginNetMgr.Instance.LoginGateRequest().Coroutine();
+            Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn = true;
+            yield return Click(Find("m_btnStartGame"));
         }
 
-        /// <summary>等同步快照进入主页，点联机入口打开棋盘页，核对权威初始棋盘。</summary>
+        /// <summary>同步成功直达棋盘页，核对权威初始棋盘。</summary>
         public IEnumerator EnterBoard()
         {
-            yield return WaitFor(() => Exists("m_btnOnlineMerge"), "同步快照后进入主页");
+            yield return WaitFor(() => Exists("MergeCell0"), "同步快照后直接进入棋盘");
             Assert.That(OpenedSequence, Is.Zero, "新账号的权威快照从序号 0 开始");
-            yield return Click(Find("m_btnOnlineMerge"));
+            Assert.That(GameModule.UIModule.GetWindow<MainLoginUI>(), Is.Null);
+            Assert.That(GameModule.UIModule.GetWindow<GameMainUI>(), Is.Null);
             BoardSession = OnlineSession();
             yield return OpenBoard(BoardSession, "读取权威初始棋盘");
             var opening = BoardSession.State;
+            AssertServerMatchesPrediction(BoardSession, OpeningState, "棋盘与服务器初始快照一致");
             Assert.That(opening.Cells, Is.EqualTo(InitialBoard()));
             Assert.That(Math.Abs(opening.LogicalTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Is.LessThan(120),
                 "开局逻辑时间是服务器下发的 Unix 秒");
@@ -845,16 +1188,39 @@ public sealed class OnlineMergeBoardTests
             }
         }
 
-        private void OnSend(Session _, IMessage message)
+        private void OnSend(Session session, IMessage message)
         {
+            if (message is C2A_RegisterRequest or C2A_LoginRequest)
+            {
+                AuthRequests++;
+                if (HoldAccountRequest)
+                    DelayResponse(session, release => HeldAccount = release);
+            }
+            if (message is C2G_LoginRequest)
+                GateLogins++;
+            if (message is C2G_QueryFuncOpenListRequest)
+            {
+                FuncQueries++;
+                if (OverlapQuery && FuncQueries == 1)
+                    DelayResponse(session, release => HeldQuery = release);
+            }
             if (message is C2G_OpenMergeRequest open)
             {
+                Openings++;
                 PreviousBranch = open.PreviousBranch;
+                if (HoldOpening && string.IsNullOrEmpty(PreviousBranch))
+                {
+                    DelayResponse(session, release => HeldOpening = release);
+                    if (OverlapQuery)
+                        FuncOpenNetMgr.Instance.RequestFuncOpenList().Coroutine();
+                }
                 if (WrongVersion)
                     open.PlayVersion = "merge-fixture-version";
             }
             if (message is C2G_MergeCommandRequest command)
             {
+                if (HoldFirstConfirmation && ++m_confirmations == 1)
+                    DelayResponse(session, release => HeldConfirmation = release);
                 Batches.Add((command.Branch,
                     command.Commands.Select(item => (item.Sequence, (MergeCommandType)item.Kind, item.A, item.B)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
@@ -863,15 +1229,16 @@ public sealed class OnlineMergeBoardTests
             }
         }
 
-        private void OnReceive(Session session, IMessage message)
+        private void OnReceive(Session _, IMessage message)
         {
             if (message is A2C_RegisterResponse register)
                 m_registered = register.ErrorCode == 0;
             if (message is A2C_LoginResponse loginResponse)
             {
                 m_authenticated = loginResponse.ErrorCode == 0;
-                if (m_authenticated)
-                    Authentications++;
+                if (!m_authenticated)
+                    return;
+                Authentications++;
                 foreach (var server in loginResponse.ServerInfoList)
                 {
                     server.Address = "127.0.0.1";
@@ -882,7 +1249,9 @@ public sealed class OnlineMergeBoardTests
             {
                 Mismatch = opened.Status == MergePlayStatus.VersionMismatch && opened.Snapshot == null;
                 if (opened.Status == MergePlayStatus.Success && string.IsNullOrEmpty(PreviousBranch))
+                {
                     (OpenedSequence, OpeningState) = (opened.Snapshot.ConfirmedSequence, opened.Snapshot.State.ToArray());
+                }
                 if (opened.Status == MergePlayStatus.Success && !string.IsNullOrEmpty(PreviousBranch) &&
                     ++Recoveries == 1 && CorruptFirstRecoveryDigest)
                     opened.Snapshot.Digest = "bad-digest";
@@ -892,16 +1261,13 @@ public sealed class OnlineMergeBoardTests
                 foreach (var item in confirmation.Events)
                     ConfirmedEvents.Add(new MergeEvent((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value));
                 ServerRejections.AddRange(confirmation.Rejections);
-                if (HoldFirstConfirmation && ++m_confirmations == 1)
-                    DelayResponse(session, release => HeldConfirmation = release);
-                else
+                if (!HoldFirstConfirmation || m_confirmations != 1)
                     m_arriving = (confirmation.Sequence, confirmation.Snapshot.State.ToArray(), confirmation.Snapshot.Digest);
             }
         }
 
         public void Dispose()
         {
-            Release(ref HeldConfirmation);
             MessageLogger.OnSendMessage -= OnSend;
             MessageLogger.OnReceiveMessage -= OnReceive;
             Application.logMessageReceived -= OnLog;
@@ -913,30 +1279,39 @@ public sealed class OnlineMergeBoardTests
             m_replacement?.Dispose();
             m_config.AuthenticationAddress = m_savedAddress;
             m_config.AuthenticationPort = m_savedPort;
-            Auth.Token = m_savedToken;
-            LoginData.OnRoleLogout();
-            LoginData.CurServerInfo = m_savedServer;
-            typeof(GameModule).GetMethod("ResetOnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null); // redline-ok: 反射只用于重置联机会话夹具，不用于断言
-            if (GameClient.IsValid)
-                GameClient.Instance.Disconnect();
-            GameModule.UIModule.CloseWindow<MergeBoardUI>();
-            GameModule.UIModule.CloseWindow<GameMainUI>();
-            GameModule.UIModule.CloseWindow<MainLoginUI>();
-            GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+            Auth.Uid = Auth.Pwd = null;
+            LoginData.SetAgreeUserPrivacy(m_savedConsent);
+            LoginNetMgr.Instance.ReturnToLogin();
+            Release(ref LateAccount);
+            Release(ref HeldAccount);
+            Release(ref HeldQuery);
+            Release(ref HeldOpening);
+            Release(ref HeldConfirmation);
         }
     }
 
     private static void DelayResponse(Session session, Action<Action> hold)
     {
-        var callback = session.Callback.Single();
+        // Session.Call 先登记递增的 RPC ID，再同步通知 OnSend，此时最大 ID 对应当前请求。
+        long id = session.Callback.Keys.Max();
+        var callback = session.Callback[id];
         var delayed = FTask<IResponse>.Create();
-        session.Callback[callback.Key] = delayed;
+        session.Callback[id] = delayed;
         HoldResponse().Coroutine();
 
         async FTask HoldResponse()
         {
-            var response = await delayed;
-            hold(() => callback.Value.SetResult(response));
+            IResponse response;
+            try
+            {
+                response = await delayed;
+            }
+            catch (Exception error)
+            {
+                callback.SetException(error);
+                return;
+            }
+            hold(() => callback.SetResult(response));
         }
     }
 

@@ -15,54 +15,99 @@ namespace GameLogic
 		#region 脚本工具生成的代码
 
 		private UIBindComponent m_bindComponent;
+		private RectTransform m_rectLoginBackground;
 		private RectTransform m_rectContainer;
-		private Text m_textVersion;
-		private Button m_btnAgeTips;
+		private RectTransform m_rectLoginArt;
+		private Button m_btnOpenLogin;
+		private Text m_textOpenLogin;
+		private GameObject m_goLoginReady;
 		private Toggle m_toggleUserPrivacy;
+		private Text m_textConsent;
 		private Button m_btnUserAgreement;
+		private Text m_textAgreement;
+		private Text m_textAnd;
 		private Button m_btnUserPrivacy;
-		private Text m_textBottom;
+		private Text m_textPrivacy;
 		private Button m_btnStartGame;
+		private Text m_textStartGame;
 		private Button m_btnSelectServer;
 		private Image m_imgServer;
 		private Text m_textServer;
+		private Text m_textSelectServer;
+		private Text m_textVersion;
+		private Button m_btnAgeTips;
+		private Text m_textAge;
+		private Text m_textBottom;
 		private Button m_btnUser;
+		private Text m_textSwitchAccount;
 		private Button m_btnNotify;
+		private Text m_textNotify;
 		private GameObject m_goAccountNode;
-		private InputField m_inputAccount;
-		private InputField m_inputPassword;
+		private RectTransform m_rectAccountPanel;
+		private Text m_textAccountTitle;
 		private Button m_btnCloseAccount;
+		private Text m_textAccountLabel;
+		private InputField m_inputAccount;
+		private Text m_textAccountHint;
+		private Text m_textPasswordLabel;
+		private InputField m_inputPassword;
+		private Text m_textPasswordHint;
 		private Button m_btnRegister;
+		private Text m_textRegister;
 		private Button m_btnLogin;
+		private Text m_textLogin;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
-			m_rectContainer = m_bindComponent.GetComponent<RectTransform>(0);
-			m_textVersion = m_bindComponent.GetComponent<Text>(1);
-			m_btnAgeTips = m_bindComponent.GetComponent<Button>(2);
-			m_toggleUserPrivacy = m_bindComponent.GetComponent<Toggle>(3);
-			m_btnUserAgreement = m_bindComponent.GetComponent<Button>(4);
-			m_btnUserPrivacy = m_bindComponent.GetComponent<Button>(5);
-			m_textBottom = m_bindComponent.GetComponent<Text>(6);
-			m_btnStartGame = m_bindComponent.GetComponent<Button>(7);
-			m_btnSelectServer = m_bindComponent.GetComponent<Button>(8);
-			m_imgServer = m_bindComponent.GetComponent<Image>(9);
-			m_textServer = m_bindComponent.GetComponent<Text>(10);
-			m_btnUser = m_bindComponent.GetComponent<Button>(11);
-			m_btnNotify = m_bindComponent.GetComponent<Button>(12);
-			m_goAccountNode = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
-			m_inputAccount = m_bindComponent.GetComponent<InputField>(14);
-			m_inputPassword = m_bindComponent.GetComponent<InputField>(15);
-			m_btnCloseAccount = m_bindComponent.GetComponent<Button>(16);
-			m_btnRegister = m_bindComponent.GetComponent<Button>(17);
-			m_btnLogin = m_bindComponent.GetComponent<Button>(18);
-			m_btnAgeTips.onClick.AddListener(OnClickAgeTipsBtn);
+			m_rectLoginBackground = m_bindComponent.GetComponent<RectTransform>(0);
+			m_rectContainer = m_bindComponent.GetComponent<RectTransform>(1);
+			m_rectLoginArt = m_bindComponent.GetComponent<RectTransform>(2);
+			m_btnOpenLogin = m_bindComponent.GetComponent<Button>(3);
+			m_textOpenLogin = m_bindComponent.GetComponent<Text>(4);
+			m_goLoginReady = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
+			m_toggleUserPrivacy = m_bindComponent.GetComponent<Toggle>(6);
+			m_textConsent = m_bindComponent.GetComponent<Text>(7);
+			m_btnUserAgreement = m_bindComponent.GetComponent<Button>(8);
+			m_textAgreement = m_bindComponent.GetComponent<Text>(9);
+			m_textAnd = m_bindComponent.GetComponent<Text>(10);
+			m_btnUserPrivacy = m_bindComponent.GetComponent<Button>(11);
+			m_textPrivacy = m_bindComponent.GetComponent<Text>(12);
+			m_btnStartGame = m_bindComponent.GetComponent<Button>(13);
+			m_textStartGame = m_bindComponent.GetComponent<Text>(14);
+			m_btnSelectServer = m_bindComponent.GetComponent<Button>(15);
+			m_imgServer = m_bindComponent.GetComponent<Image>(16);
+			m_textServer = m_bindComponent.GetComponent<Text>(17);
+			m_textSelectServer = m_bindComponent.GetComponent<Text>(18);
+			m_textVersion = m_bindComponent.GetComponent<Text>(19);
+			m_btnAgeTips = m_bindComponent.GetComponent<Button>(20);
+			m_textAge = m_bindComponent.GetComponent<Text>(21);
+			m_textBottom = m_bindComponent.GetComponent<Text>(22);
+			m_btnUser = m_bindComponent.GetComponent<Button>(23);
+			m_textSwitchAccount = m_bindComponent.GetComponent<Text>(24);
+			m_btnNotify = m_bindComponent.GetComponent<Button>(25);
+			m_textNotify = m_bindComponent.GetComponent<Text>(26);
+			m_goAccountNode = m_bindComponent.GetComponent<RectTransform>(27).gameObject;
+			m_rectAccountPanel = m_bindComponent.GetComponent<RectTransform>(28);
+			m_textAccountTitle = m_bindComponent.GetComponent<Text>(29);
+			m_btnCloseAccount = m_bindComponent.GetComponent<Button>(30);
+			m_textAccountLabel = m_bindComponent.GetComponent<Text>(31);
+			m_inputAccount = m_bindComponent.GetComponent<InputField>(32);
+			m_textAccountHint = m_bindComponent.GetComponent<Text>(33);
+			m_textPasswordLabel = m_bindComponent.GetComponent<Text>(34);
+			m_inputPassword = m_bindComponent.GetComponent<InputField>(35);
+			m_textPasswordHint = m_bindComponent.GetComponent<Text>(36);
+			m_btnRegister = m_bindComponent.GetComponent<Button>(37);
+			m_textRegister = m_bindComponent.GetComponent<Text>(38);
+			m_btnLogin = m_bindComponent.GetComponent<Button>(39);
+			m_textLogin = m_bindComponent.GetComponent<Text>(40);
+			m_btnOpenLogin.onClick.AddListener(OnClickOpenLoginBtn);
 			m_toggleUserPrivacy.onValueChanged.AddListener(OnToggleUserPrivacyChange);
 			m_btnUserAgreement.onClick.AddListener(OnClickUserAgreementBtn);
 			m_btnUserPrivacy.onClick.AddListener(OnClickUserPrivacyBtn);
 			m_btnStartGame.onClick.AddListener(OnClickStartGameBtn);
 			m_btnSelectServer.onClick.AddListener(OnClickSelectServerBtn);
+			m_btnAgeTips.onClick.AddListener(OnClickAgeTipsBtn);
 			m_btnUser.onClick.AddListener(OnClickUserBtn);
 			m_btnNotify.onClick.AddListener(OnClickNotifyBtn);
 			m_btnCloseAccount.onClick.AddListener(OnClickCloseAccountBtn);
@@ -74,7 +119,7 @@ namespace GameLogic
 
 		#region 事件
 
-		private partial void OnClickAgeTipsBtn();
+		private partial void OnClickOpenLoginBtn();
 
 		private partial void OnToggleUserPrivacyChange(bool isOn);
 
@@ -85,6 +130,8 @@ namespace GameLogic
 		private partial void OnClickStartGameBtn();
 
 		private partial void OnClickSelectServerBtn();
+
+		private partial void OnClickAgeTipsBtn();
 
 		private partial void OnClickUserBtn();
 

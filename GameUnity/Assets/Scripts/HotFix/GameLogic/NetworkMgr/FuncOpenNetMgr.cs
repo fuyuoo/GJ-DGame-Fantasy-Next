@@ -28,7 +28,9 @@ namespace GameLogic
 
         private void OnMainPlayerLevelChange()
         {
-            RequestFuncOpenList().Coroutine();
+            // 首次装载等级时，紧接着的登录成功事件会查询一次。
+            if (DataCenterSys.Instance.CurPlayerData is { IsInit: true })
+                RequestFuncOpenList().Coroutine();
         }
 
         private void OnFuncOpenNotify(G2C_FuncOpenNotify message)
@@ -38,7 +40,9 @@ namespace GameLogic
 
         public async FTask RequestFuncOpenList()
         {
-            using var response = await GameClient.Instance.Call(C2G_QueryFuncOpenListRequest.Create());
+            using var request = C2G_QueryFuncOpenListRequest.Create(autoReturn: false);
+            var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: false);
+            using var response = result;
             if (response is not G2C_QueryFuncOpenListResponse funcOpenResponse)
             {
                 return;

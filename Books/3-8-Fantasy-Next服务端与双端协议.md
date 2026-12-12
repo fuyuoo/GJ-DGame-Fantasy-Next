@@ -2,7 +2,7 @@
 
 [← 3-7 · 实用模块与美术资产管线](3-7-实用模块与美术资产管线.md) · [手册目录](../README.md#books) · [4 · AI 协作开发工作流 →](4-AI协作开发工作流.md)
 
-Unity 打开登录页时还没有连接服务器。点登录才建立到 Authentication 的第一条 KCP 连接；选定区服后，客户端拿上一跳签发的凭据连 Gate。创建房间时，客户端仍只认识 Gate，真正的房间实体在 Game Scene。沿这三跳排查，比只看一条“连接成功”日志有效。
+首屏点击登录只展开表单。提交填好账号和密码的注册或登录表单时，客户端才通过 KCP 连接 Authentication。认证成功后确认区服、同意协议并点击进入游戏，客户端用认证凭据连接 Gate。首次快照通过校验后，玩家直接进入联机棋盘。建房是独立的历史示例，展示 Gate 如何将请求转发到持有房间的 Game Scene。
 
 <a id="server"></a>
 
@@ -25,7 +25,7 @@ dotnet bin/Debug/net10.0/Main.dll -m Develop
 Pop-Location
 ```
 
-`dotnet build` 只能证明代码和引用可编译。启动后看各进程的 `Startup Complete`，再用客户端实际注册、登录、选服和建房；退出本地服务用 Ctrl+C。认证失败时不要在 Console、截图或工单中记录密码、Token 或连接串。
+`dotnet build` 只能证明代码和引用可编译。启动后看各进程的 `Startup Complete`，再用客户端实际登录、确认区服、同意协议并验证首次同步和棋盘显示。退出本地服务用 Ctrl+C。认证失败时不要在 Console、截图或工单中记录密码、Token 或连接串。
 
 ## 部署地图：Scene 是业务边界，World 决定默认数据库
 
@@ -36,14 +36,14 @@ Pop-Location
 | Operations · 1000 | AuthWorld | 运维初始化；[DbMigration_V1](../GameServer/Server/Hotfix/Scene/Operations/Database/DbMigration/DbMigration_V1.cs) 为 Account.Username 建唯一索引。 |
 | Authentication · 1001–1004 | AuthWorld | KCP 20001–20004；校验账号，返回 JWT、区服及最近角色摘要。 |
 | Address · 1050 | GameWorld | 地址服务；V1 在这个 Scene 分支为 PlayerData.RoleName 建唯一索引。 |
-| Gate · 1051–1058 | GameWorld | KCP 20051–20058；验证选服登录，维护玩家会话，转发房间命令。 |
-| Game · 1101–1104 | GameWorld | 内网房间与战斗加载屏障。房间是 Scene 持有的实体，不分配一个新 Scene。 |
+| Gate · 1051–1058 | GameWorld | KCP 20051–20058；验证选服登录，维护玩家会话，转发棋盘请求。 |
+| Game · 1101–1104 | GameWorld | 处理棋盘开局和指令同步，返回权威快照与确认结果。 |
 
 第三个 World 是 **LogWorld**。配置定义了 `fantasy_auth / fantasy_game / fantasy_log` 三个 MongoDB 库，但没有给 LogWorld 分配上述五类 Scene 中的独立实例。配置了日志库不等于每条框架日志已经写进它。V1 也没有第三个建索引分支。
 
 <a id="login"></a>
 
-## 从账号密码到房间 ID
+## 从账号登录到联机棋盘
 
 ```mermaid
 sequenceDiagram
@@ -52,20 +52,28 @@ sequenceDiagram
     participant A as Authentication
     participant G as Gate
     participant R as Game
-    P->>U: 提交账号
+    P->>U: 展开表单，提交账号登录请求
     U->>A: KCP 连接并调用 C2A_LoginRequest
     A-->>U: Token 与区服列表
-    P->>U: SelectServerUI 选择区服
+    P->>U: 确认区服并同意协议，点击进入游戏
     U->>G: 连接选中端点并调用 C2G_LoginRequest
     G-->>U: 玩家数据
-    U-->>P: 进入 GameMainUI
-    U->>G: C2G_CreateRoomRequest
-    G->>R: G2Game_CreateRoomRequest
-    R-->>G: 房间号与成员快照
-    G-->>U: G2C_CreateRoomResponse
+    U->>G: C2G_OpenMergeRequest
+    G->>R: G2Game_MergeRequest（开局）
+    R-->>G: 权威快照
+    G-->>U: G2C_OpenMergeResponse
+    U-->>P: 校验成功后直达 MergeBoardUI，失败留在登录页
+    opt 历史建房示例，独立于登录流程
+        U->>G: C2G_CreateRoomRequest
+        G->>R: G2Game_CreateRoomRequest
+        R-->>G: 房间号与成员快照
+        G-->>U: G2C_CreateRoomResponse
+    end
 ```
 
-[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址；Gate 成功后把玩家数据交给 DataCenter，再派发登录事件。[建房处理器](../GameServer/Server/Hotfix/Scene/Gate/Handler/C2G_CreateRoomRequestHandler.cs) 检查会话玩家和当前房间，从可信玩家状态组装内网请求；客户端没有决定自己身份或目标 Game 的权力。
+[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址。Gate 返回玩家数据后，客户端先调用 `OpenForLoginAsync`。首次快照校验成功才调用 `SetCurPlayerData` 激活角色并派发 `OnLoginGateSuccess`，棋盘页沿用已同步的会话。同步失败会断开 Gate，保留认证和选服供重试。
+
+下文的房间协议和处理器均为历史示例。旧版 `C2G_CreateRoomRequestHandler` 检查会话玩家和当前房间，从可信玩家状态组装内网请求。客户端不能决定自己的身份或目标 Game。
 
 ## 协议先定边界，再一次导出
 
@@ -81,7 +89,7 @@ flowchart LR
 ```
 
 - [Outer](../GameServer/Tools/ProtocolExport/NetworkProtocol/Outer) 使用 ProtoBuf。文件头 `option (NetworkProtocol)` 声明目标 Scene；`// IRequest,响应名` 与 `// IResponse` 成对，`// IMessage` 是单向消息。已有字段保留编号，切勿复用删除字段的编号。
-- [Inner](../GameServer/Tools/ProtocolExport/NetworkProtocol/Inner) 使用 MemoryPack。例：`GateToGame.proto` 的范围是 `"Gate,Game"`，建房使用 `IPeerRequest / IPeerResponse`。Inner 不引用 Outer 的 DTO：在边界显式复制成员，避免穿透两种序列化布局。
+- [Inner](../GameServer/Tools/ProtocolExport/NetworkProtocol/Inner) 使用 MemoryPack。例：`MergeToGame.proto` 的范围是 `"Gate,Game"`，棋盘同步使用 `IPeerRequest / IPeerResponse`。Inner 不引用 Outer 的 DTO：在边界显式复制成员，避免穿透两种序列化布局。
 - Windows 桌面入口实际叫 [Fantasy-Next.ProtocolEditor.exe](../GameServer/Tools/ProtocolEditor/Fantasy-Next.ProtocolEditor.exe)。它与命令行导出共用协议工具逻辑。以 [launchSettings.json](../GameServer/Tools/ProtocolExport/ProtocolExport/Properties/launchSettings.json) 同一份源同时产生 `s:cs` 与 `c:cs` 输出；保留 `Outer.Cache`、`Inner.Cache` 维护稳定的协议号。
 
 需要**实际更新两端生成物**时，在下列目录运行。仅阅读手册或检查连接无需导出：
@@ -98,7 +106,7 @@ Pop-Location
 
 Scene 内业务在所属调度上下文中串行执行。`await` 让出执行权：同一用户名的第二个注册请求可以在第一次查库期间进入。项目的 [AccountManagerComponentSystem](../GameServer/Server/Hotfix/Scene/Authentication/System/AccountManagerComponentSystem.cs) 使用 `scene.CoroutineLockScheduler.Wait`，按账号键在临界区重新检查状态；跨进程还要依靠数据库唯一索引。不要把数据库 I/O 塞进 `lock`，也不要从线程池直接改 Scene 实体。
 
-[Game 侧建房](../GameServer/Server/Hotfix/Scene/Game/Room/Handler/G2Game_CreateRoomRequestHandler.cs) 接收的是 `PeerRPC<Scene,...>`；Gate 面对客户端的是 `MessageRPC<请求,响应>`，其 `Run` 接收 `Session`。处理器写回框架提供的 response 并结束 `FTask`。判断业务结果时先区分无响应、非预期响应类型、非零错误码和成功。超时并不能说明 Game 没创建房间，先核对会话与房间状态再决定是否重试。
+历史示例中，Game 侧的 `G2Game_CreateRoomRequestHandler` 接收的是 `PeerRPC<Scene,...>`；Gate 面对客户端的是 `MessageRPC<请求,响应>`，其 `Run` 接收 `Session`。处理器写回框架提供的 response 并结束 `FTask`。判断业务结果时先区分无响应、非预期响应类型、非零错误码和成功。超时并不能说明 Game 没创建房间，先核对会话与房间状态再决定是否重试。
 
 排查失败时先确定错误出现在哪一跳：
 
@@ -131,7 +139,7 @@ public static class RoomPeerExample
 
 ## Unity：NetMgr 只持有消息到回调结束，DataMgr 持有业务值
 
-下面两个类型放在同一个**客户端独立示例**中。推送和建房回包进入同一个快照更新点。示例教学用；项目已有 [RoomNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/RoomNetMgr.cs)，实际接入应扩展已有订阅，避免重复通知。
+下面两个类型属于同一个**客户端历史示例**。推送和建房回包进入同一个快照更新点。旧版 `RoomNetMgr` 负责订阅，接入已有玩法时应避免重复订阅。
 
 ```csharp
 using System.Collections.Generic;

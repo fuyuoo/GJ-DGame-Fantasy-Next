@@ -110,7 +110,7 @@ namespace GameLogic
     [EventInterface(EEventGroup.GroupUI)]
     public interface ICommonUI
     {
-        void ShowWaitingUI(uint waitFuncID, uint textID, System.Action callback);
+        void ShowWaitingUI(uint waitFuncID, string tips = "", System.Action callback = null);
     }
 }
 ```
@@ -127,9 +127,9 @@ namespace GameLogic
 
     public partial class ICommonUI_Gen : ICommonUI
     {
-        public void ShowWaitingUI(uint waitFuncID, uint textID, System.Action callback)
+        public void ShowWaitingUI(uint waitFuncID, string tips, System.Action callback)
         {
-            m_dispatcher.Send(ICommonUI_Event.ShowWaitingUI, waitFuncID, textID, callback);
+            m_dispatcher.Send(ICommonUI_Event.ShowWaitingUI, waitFuncID, tips, callback);
         }
     }
 
@@ -139,7 +139,7 @@ namespace GameLogic
         {
             public partial class CommonUI
             {
-                public static void ShowWaitingUI(System.Action<uint, uint, System.Action> action)
+                public static void ShowWaitingUI(System.Action<uint, string, System.Action> action)
                 {
                     GameEvent.AddEventListener(ICommonUI_Event.ShowWaitingUI, action);
                 }
@@ -150,7 +150,7 @@ namespace GameLogic
         {
             public partial class CommonUI
             {
-                public static void ShowWaitingUI(System.Action<uint, uint, System.Action> action)
+                public static void ShowWaitingUI(System.Action<uint, string, System.Action> action)
                 {
                     GameEvent.RemoveEventListener(ICommonUI_Event.ShowWaitingUI, action);
                 }
@@ -172,7 +172,7 @@ public static void Entrance(object[] objects)
 发送接口事件：
 
 ```csharp
-GameEvent.Get<ICommonUI>().ShowWaitingUI(waitFuncID, textID, callback);
+GameEvent.Get<ICommonUI>().ShowWaitingUI(waitFuncID, tips, callback);
 ```
 
 UI 内监听，优先使用 `AddUIEvent` 自动清理：
@@ -180,7 +180,7 @@ UI 内监听，优先使用 `AddUIEvent` 自动清理：
 ```csharp
 protected override void RegisterEvent()
 {
-    AddUIEvent<uint, uint, Action>(ICommonUI_Event.ShowWaitingUI, OnShowWaitingUI);
+    AddUIEvent<uint, string, Action>(ICommonUI_Event.ShowWaitingUI, OnShowWaitingUI);
 }
 ```
 
@@ -197,7 +197,7 @@ public void Destroy()
     GameEventHelper.RemoveEvent.CommonUI.ShowWaitingUI(OnShowWaitingUI);
 }
 
-private void OnShowWaitingUI(uint waitFuncID, uint textID, Action callback)
+private void OnShowWaitingUI(uint waitFuncID, string tips, Action callback)
 {
     // ...
 }
@@ -206,8 +206,8 @@ private void OnShowWaitingUI(uint waitFuncID, uint textID, Action callback)
 普通监听仍然可用，但非 UI 模块优先使用 `GameEventHelper.AddEvent.Xxx.Xxx` 与 `GameEventHelper.RemoveEvent.Xxx.Xxx`；只有生成门面不适用或框架底层场景才直接调用 `GameEvent.AddEventListener/RemoveEventListener`。
 
 ```csharp
-GameEvent.AddEventListener<uint, uint, Action>(ICommonUI_Event.ShowWaitingUI, OnShowWaitingUI);
-GameEvent.RemoveEventListener<uint, uint, Action>(ICommonUI_Event.ShowWaitingUI, OnShowWaitingUI);
+GameEvent.AddEventListener<uint, string, Action>(ICommonUI_Event.ShowWaitingUI, OnShowWaitingUI);
+GameEvent.RemoveEventListener<uint, string, Action>(ICommonUI_Event.ShowWaitingUI, OnShowWaitingUI);
 ```
 
 非 UI 类必须自己移除监听。
