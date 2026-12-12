@@ -331,6 +331,9 @@ namespace GameLogic
         {
         }
 
+        // 新一天弹窗在 #223 迁入；先立即回报完成，换天照旧在领取表现播完时生效。
+        void IMergeBoardView.PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token) => complete();
+
         // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
         private bool BuyStaminaFrom(Vector3 origin, out MergeRejection rejection)
         {

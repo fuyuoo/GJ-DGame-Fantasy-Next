@@ -5,7 +5,8 @@ using static ControlledRules;
 /// <summary>
 /// 领日奖励的表现时机（spec #167 Q6–Q8，取代原 <c>BoardStaysModalUntilTheDayAdvanceLands</c>）：领取后先只播换天（奖励弹窗）；
 /// 界面对换天调 land 即放行，同一次调用里起播其余全部事件（日奖励收益、经营日遮罩），各自落地时各自兑现或显示；
-/// 换天的显示变化（经营日、新一天订单与入场、解除模态）等换天与其余事件全部播完才生效，整个过程整盘不可操作。
+/// 换天与其余事件全部播完后请求新一天弹窗（spec #216），界面回报完成时换天的显示变化（经营日、新一天订单与入场、解除模态）才生效，
+/// 整个过程整盘不可操作。
 /// </summary>
 internal static class DayClaimCases
 {
@@ -13,7 +14,11 @@ internal static class DayClaimCases
     [
         (nameof(ClaimReleasesRewardsAndMasksTogether), ClaimReleasesRewardsAndMasksTogether),
         (nameof(ClaimRewardsLandOneByOne), ClaimRewardsLandOneByOne),
-        (nameof(DayAdvanceShowsAfterTheWholeClaim), DayAdvanceShowsAfterTheWholeClaim),
+        (nameof(NewDayPlaysAfterTheWholeClaim), NewDayPlaysAfterTheWholeClaim),
+        (nameof(DayAdvanceShowsAfterTheNewDayPopup), DayAdvanceShowsAfterTheNewDayPopup),
+        (nameof(NewDayFailureStillAdvancesTheDay), NewDayFailureStillAdvancesTheDay),
+        (nameof(InterruptingTheNewDayPopupShowsTheNextDay), InterruptingTheNewDayPopupShowsTheNextDay),
+        (nameof(RestoringDuringTheNewDayPopupShowsTheRestoredDay), RestoringDuringTheNewDayPopupShowsTheRestoredDay),
         (nameof(ClosedWithoutReleaseStillPlaysTheRest), ClosedWithoutReleaseStillPlaysTheRest),
         (nameof(SkippingMidClaimShowsTheNextDay), SkippingMidClaimShowsTheNextDay),
         (nameof(RestoringMidClaimShowsTheRestoredDay), RestoringMidClaimShowsTheRestoredDay),
@@ -177,40 +182,155 @@ internal static class DayClaimCases
         AssertStillThePreviousDay(board, "收益和遮罩都落地、表现没播完");
     }
 
-    /// <summary>
-    /// 换天完成在先、在后两种顺序：都要等换天与其余事件全部播完，才显示新一天、新订单入场、恢复操作；
-    /// 最后一条播完之前界面一直停在前一天。
-    /// </summary>
-    private static void DayAdvanceShowsAfterTheWholeClaim()
+    /// <summary>放行并播完领取的全部表现（奖励弹窗、收益、遮罩），返回随之而来的那一次新一天弹窗请求。</summary>
+    private static FakeNewDay PlayUntilTheNewDay(Board board)
     {
-        // 换天先播完（弹窗先关），其余事件后播完。
+        board.View.Pending.First().Land();
+        while (board.View.Pending.FirstOrDefault() is { } play)
+            play.Complete();
+        return board.View.PendingNewDays.Single();
+    }
+
+    /// <summary>
+    /// 奖励弹窗关闭在先、在后两种顺序：奖励飞行、遮罩翻开、奖励弹窗关闭全部完成之前都不请求新一天弹窗；
+    /// 最后一条完成的同一次调用里请求一次，带旧天数与新天数。
+    /// </summary>
+    private static void NewDayPlaysAfterTheWholeClaim()
+    {
+        foreach (bool popupFirst in new[] { true, false })
+        {
+            string what = popupFirst ? "奖励弹窗先关" : "奖励弹窗最后关";
+            var board = ClaimableDay();
+            Claim(board);
+            var dayAdvance = board.View.Pending.Single();
+            dayAdvance.Land();
+            Check.Equal(0, board.View.NewDays.Count, $"{what}：放行时不请求新一天弹窗");
+            var order = board.View.Pending.Where(play => play != dayAdvance).ToList();
+            if (popupFirst)
+                order.Insert(0, dayAdvance);
+            else
+                order.Add(dayAdvance);
+            foreach (var play in order.SkipLast(1))
+            {
+                play.Complete();
+                Check.Equal(0, board.View.NewDays.Count, $"{what}：{play.Event.Kind} 播完、还有没播完的，不请求");
+            }
+            order[^1].Complete();
+            var request = board.View.NewDays.Single();
+            Check.True(request is { OldDay: 1, NewDay: 2, Completed: false }, $"{what}：全部播完后请求一次，从第 1 天翻到第 2 天");
+        }
+    }
+
+    /// <summary>
+    /// 取代原 <c>DayAdvanceShowsAfterTheWholeClaim</c>：领取表现全部播完、新一天弹窗播放期间，经营日、订单栏仍是旧值、整盘模态，
+    /// 进度卡已是新一天；界面回报完成才显示新一天、新订单入场、恢复操作。
+    /// </summary>
+    private static void DayAdvanceShowsAfterTheNewDayPopup()
+    {
+        var board = ClaimableDay();
+        var data = board.View.Data;
+        var (_, advanced, _) = Claim(board);
+        var request = PlayUntilTheNewDay(board);
+        Check.Equal(advanced.Diamond, data.Diamond, "新一天弹窗播放时日奖励已入账");
+        Check.Equal(CellState.HalfMask, data.Cells[MaskA].State, "新一天弹窗播放时遮罩已解开");
+        Check.Equal(MergeProgressCard.Released, data.ProgressCard, "新一天弹窗播放时进度卡仍是已放行（新一天）");
+        Check.True(!board.Logic.Idle, "新一天弹窗播放时棋盘不空闲");
+        AssertStillThePreviousDay(board, "新一天弹窗还没结束");
+
+        request.Complete();
+        AssertTheNextDay(board, advanced, "新一天弹窗结束后");
+        Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "新一天弹窗结束后进度卡是新一天的进行中");
+    }
+
+    /// <summary>
+    /// 新一天弹窗打开失败或播放出错：界面在请求的同一次调用里直接回报完成，换天照样生效；重复回报被忽略。
+    /// </summary>
+    private static void NewDayFailureStillAdvancesTheDay()
+    {
         var board = ClaimableDay();
         var (_, advanced, _) = Claim(board);
-        var dayAdvance = board.View.Pending.Single();
-        dayAdvance.Land();
-        dayAdvance.Complete();
-        AssertStillThePreviousDay(board, "换天先播完");
+        board.View.Pending.Single().Land();
         while (board.View.Pending.Skip(1).Any())
-        {
             board.View.Pending.First().Complete();
-            AssertStillThePreviousDay(board, "其余事件还有没播完的");
-        }
+        // 失败的界面在请求里同步回报完成。
+        board.View.CompletesAtOnce = true;
         board.View.Pending.Single().Complete();
-        AssertTheNextDay(board, advanced, "换天在先、全部播完后");
+        board.View.CompletesAtOnce = false;
+        var request = board.View.NewDays.Single();
+        Check.True(request.Completed, "请求时已直接回报完成");
+        AssertTheNextDay(board, advanced, "直接回报完成后");
 
-        // 其余事件先播完，换天最后播完。
-        board = ClaimableDay();
+        int renders = board.View.Renders;
+        request.Complete();
+        Check.Equal(renders, board.View.Renders, "重复回报不重新显示");
+        Check.Equal(1, board.View.OrderEntrances, "重复回报不再播入场");
+    }
+
+    /// <summary>
+    /// 新一天弹窗播放中跳到终态（关页、切后台）：补间直接完成，显示等于逻辑状态（新一天），不播入场、可以操作；
+    /// 迟到的完成回报被忽略，也不再请求。
+    /// </summary>
+    private static void InterruptingTheNewDayPopupShowsTheNextDay()
+    {
+        var board = ClaimableDay();
         var data = board.View.Data;
-        (_, advanced, _) = Claim(board);
-        dayAdvance = board.View.Pending.Single();
-        dayAdvance.Land();
-        foreach (var play in board.View.Pending.Where(play => play != dayAdvance).ToArray())
-            play.Complete();
-        Check.Equal(advanced.Diamond, data.Diamond, "其余事件播完后日奖励已入账");
-        Check.Equal(CellState.HalfMask, data.Cells[MaskA].State, "其余事件播完后遮罩已解开");
-        AssertStillThePreviousDay(board, "换天还没播完");
-        dayAdvance.Complete();
-        AssertTheNextDay(board, advanced, "换天在后、全部播完后");
+        var (_, advanced, _) = Claim(board);
+        var request = PlayUntilTheNewDay(board);
+
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        Check.Equal(1, board.View.CompletedAnimations, "补间直接完成");
+        Check.True(board.Logic.Idle && data.CanInteract, "跳到终态后没有任务、可以操作");
+        board.AssertShows(advanced, "跳到终态后");
+        Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), "跳到终态后显示新一天的订单");
+        Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "跳到终态后进度卡是新一天的进行中");
+
+        int renders = board.View.Renders;
+        request.Complete();
+        Check.Equal(renders, board.View.Renders, "迟到的回报不重新显示");
+        Check.Equal(0, board.View.OrderEntrances, "跳到终态与迟到的回报都不播入场");
+        Check.Equal(1, board.View.NewDays.Count, "不再请求新一天弹窗");
+        board.AssertShows(advanced, "迟到的回报之后");
+    }
+
+    /// <summary>
+    /// 新一天弹窗播放中快照恢复：(a) 恢复回领取之前（积压被丢弃）：回到前一天、进度卡重新可领取，可以再领并再走一遍新一天弹窗；
+    /// (b) 恢复到含领取的快照：直接是新一天、不播入场。两种情况迟到的完成回报都被忽略。
+    /// </summary>
+    private static void RestoringDuringTheNewDayPopupShowsTheRestoredDay()
+    {
+        foreach (bool replay in new[] { true, false })
+        {
+            string what = replay ? "恢复回领取之前" : "恢复到含领取";
+            var board = ClaimableDay();
+            var data = board.View.Data;
+            var beforeClaim = board.Session.Game.Clone();
+            var (ready, advanced, _) = Claim(board);
+            var request = PlayUntilTheNewDay(board);
+
+            board.Session.NeedsReplay = replay;
+            board.Session.Restore(replay ? beforeClaim : board.Session.Game.Clone());
+            var restored = replay ? ready : advanced;
+            Check.True(board.Logic.Idle && data.CanInteract, $"{what}：没有任务、解除模态");
+            board.AssertShows(restored, $"{what}后");
+            Check.Equal(replay ? MergeProgressCard.Claimable : MergeProgressCard.InProgress, data.ProgressCard,
+                $"{what}：进度卡按恢复后的状态");
+
+            int renders = board.View.Renders;
+            request.Complete();
+            Check.Equal(renders, board.View.Renders, $"{what}：迟到的回报不重新显示");
+            Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
+            board.AssertShows(restored, $"{what}：迟到的回报之后");
+
+            if (replay)
+            {
+                Claim(board);
+                var again = PlayUntilTheNewDay(board);
+                Check.True(again is { OldDay: 1, NewDay: 2 }, $"{what}：再领一次又请求新一天弹窗");
+                again.Complete();
+                AssertTheNextDay(board, board.Session.State, $"{what}：再领一次、新一天弹窗结束后");
+            }
+        }
     }
 
     /// <summary>换天的表现没放行就播完（弹窗被关）：视为放行加播完，其余事件在这次调用里照常起播，全部播完后换天生效。</summary>

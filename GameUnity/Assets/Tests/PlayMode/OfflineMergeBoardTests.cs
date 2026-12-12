@@ -989,7 +989,7 @@ public sealed partial class OfflineMergeBoardTests
     /// 领取入口出现，奖励弹窗按传入的日奖励显示，领取表现播完后显示新一天的订单和解开的遮罩。
     /// 换天后的进度随 GM 存档读回；清空后从第 1 天重新开始。
     /// 落地前后的订单卡、金币、领取入口与领取表现期间不可操作由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c>、
-    /// <c>ClaimEntryAppearsAfterTheLastOrderLands</c>、<c>DayAdvanceShowsAfterTheWholeClaim</c> 覆盖。
+    /// <c>ProgressCardBecomesClaimableAfterTheLastOrderLands</c>、<c>DayAdvanceShowsAfterTheNewDayPopup</c> 覆盖。
     /// </summary>
     [UnityTest]
     public IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup() =>

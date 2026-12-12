@@ -72,7 +72,7 @@ namespace GameLogic
                 DayRewardReady = true;
             else if (item.Kind == MergeEventKind.DayAdvanced)
             {
-                // 换天和这条指令的其余表现都已播完：换到新一天的订单，棋盘恢复操作。
+                // 换天和这条指令的其余表现都已播完、新一天弹窗已结束：换到新一天的订单，棋盘恢复操作。
                 Day = item.Day;
                 Done = new bool[rules.Days[Day - 1].OrderIds.Count];
                 DayRewardReady = false;

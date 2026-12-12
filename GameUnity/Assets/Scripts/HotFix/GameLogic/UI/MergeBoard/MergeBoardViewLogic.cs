@@ -18,10 +18,17 @@ namespace GameLogic
         /// 取消后尽快结束，回调调不调都会被忽略。
         /// 换天（<see cref="MergeEventKind.DayAdvanced"/>，奖励弹窗）的 <paramref name="land"/> 是“放行”：玩家点下领取时调用，
         /// 队列在这次调用里起播这条指令的其余全部事件（日奖励收益、经营日遮罩）；没放行就 <paramref name="complete"/> 视为放行加播完。
-        /// 换天的显示变化不随它落地，等换天与其余事件全部播完才生效。
+        /// 换天的显示变化不随它落地：换天与其余事件全部播完后队列再请求 <see cref="PlayNewDay"/>，回报完成才生效。
         /// </summary>
         /// <param name="command">产生这条事件的指令：订单奖励从订单卡飞出，日奖励从奖励弹窗飞出。</param>
         void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token);
+
+        /// <summary>
+        /// 播放新一天弹窗（日历从 <paramref name="oldDay"/> 翻到 <paramref name="newDay"/>），立即返回。领日奖励的其余表现全部播完、
+        /// 奖励弹窗已关后由队列请求；自然结束、跳过、打开失败或播放出错都调用 <paramref name="complete"/>（可以在本方法返回前同步调用），
+        /// 换天的显示变化（经营日、新一天订单入场、解除整盘模态）这时才生效。取消（跳到终态）后直接关窗，回调调不调都会被忽略。
+        /// </summary>
+        void PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token);
 
         /// <summary>把正在播放的补间直接完成。</summary>
         void CompleteAnimations();
@@ -55,7 +62,7 @@ namespace GameLogic
     /// 每条指令的结果交给 <see cref="MergePresentationQueue"/> 播放，落地时才更新 <see cref="MergeBoardShownState"/>
     /// 里界面当前显示的内容（格子、顶栏资源、临时奖励仓）。花费不延迟。
     /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失、今日进度才加一，当天所有订单的表现都播完进度卡才可领取；
-    /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩）播完前整个棋盘不可操作，播完才显示新一天的订单。
+    /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩，之后的新一天弹窗）播完前整个棋盘不可操作，播完才显示新一天的订单。
     /// 棋盘空闲时自动提交非玩家输入的商城结算与自动补位（见 <see cref="SubmitIdleCommands"/>）。
     /// 商城和体力不足弹窗不算模态：开着时表现任务、商城结算与自动补位照常。
     /// </summary>

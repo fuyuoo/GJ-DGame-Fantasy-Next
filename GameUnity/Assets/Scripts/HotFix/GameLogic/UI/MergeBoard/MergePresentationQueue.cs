@@ -13,8 +13,8 @@ namespace GameLogic
     /// 同时交给界面、同时翻开，整批播完才播下一条，每格在自己那条播完后解锁。
     /// 换天（领日奖励）例外：它的 <c>land</c> 是“放行”（玩家在奖励弹窗点了领取），队列在同一次调用里按事件顺序
     /// 同时起播这条指令的其余全部事件（日奖励收益、经营日遮罩），各自落地时各自兑现或显示；换天的表现没放行就播完时
-    /// 视为放行加播完。放行即把进度卡切到新一天（<see cref="DayReleased"/>）；换天自己的其余显示变化（经营日、新一天订单与入场、解除模态）
-    /// 推迟到它和其余事件全部播完时才落地。
+    /// 视为放行加播完。放行即把进度卡切到新一天（<see cref="DayReleased"/>）；它和其余事件全部播完后请求界面播放新一天弹窗，
+    /// 界面回报完成时换天自己的其余显示变化（经营日、新一天订单与入场、解除模态）才落地。
     /// </summary>
     internal sealed class MergePresentationQueue : IDisposable
     {
@@ -231,7 +231,8 @@ namespace GameLogic
         /// <summary>
         /// 换天（第 <paramref name="index"/> 条）先单独播；放行（它的 <c>land</c>，或没放行就播完）时先重新显示（进度卡切到已放行），
         /// 再在同一次调用里按事件顺序起播其余全部事件，各自落地；刷新出错也照样起播。
-        /// 换天和其余事件全部播完、谁先谁后都一样，才落地换天并结束任务。
+        /// 换天和其余事件全部播完（谁先谁后都一样）后请求界面播放新一天弹窗，界面回报完成才落地换天并结束任务；
+        /// 只认第一次回报，任务结束或 <see cref="Skip"/> 之后的回报一律忽略。表现出错时按 <see cref="PlayEvent"/> 直接落地，不请求新一天弹窗。
         /// </summary>
         private void PlayDayAdvance(PresentationTask task, int index)
         {
@@ -267,8 +268,16 @@ namespace GameLogic
             {
                 if (--playing > 0 || !Running(task))
                     return;
-                LandOrAbort(task, index, () => LandOnce(task, index));
-                Finish(task);
+                var item = task.Events[index];
+                bool completed = false;
+                m_view.PlayNewDay(item.FinishedDay, item.Day, () =>
+                {
+                    if (completed || !Running(task))
+                        return;
+                    completed = true;
+                    LandOrAbort(task, index, () => LandOnce(task, index));
+                    Finish(task);
+                }, task.Token);
             }
 
             PlayEvent(task, index, index, StartRest, Done);
