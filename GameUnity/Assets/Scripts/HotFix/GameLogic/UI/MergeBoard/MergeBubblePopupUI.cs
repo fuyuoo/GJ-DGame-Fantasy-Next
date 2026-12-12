@@ -1,6 +1,7 @@
 using System;
 using DG.Tweening;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace GameLogic
 {
@@ -24,6 +25,8 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
+            // 遮罩只挡射线，方向键和提交键仍会派发给戳破按钮及其导航邻居。
+            EventSystem.current.SetSelectedGameObject(null);
             MergeDesign.Fit(rectTransform, m_rectDesign);
             m_imgBubbleTarget.sprite = (Sprite)UserData;
             m_confirm = (Action<bool>)UserDatas[1];

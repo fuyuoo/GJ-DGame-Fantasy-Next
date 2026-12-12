@@ -110,6 +110,53 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
+    public IEnumerator BubbleConfirmationBlocksBoardNavigation() =>
+        Run(OnStaminaBoard(shop => shop, 0, NavigateDuringConfirmation));
+
+    private static IEnumerator NavigateDuringConfirmation(IMergeBoardSession session, int emitter)
+    {
+        yield return PutBubble(session, emitter - 1);
+        var events = EventSystem.current;
+        var pop = Find("m_btnPopBubble");
+        var pointer = new PointerEventData(events) { position = ScreenCenter(pop) };
+        var hit = RaycastTop(pointer.position);
+        ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerDownHandler);
+        Assert.That(events.currentSelectedGameObject, Is.SameAs(pop));
+        ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerUpHandler);
+        yield return ClickDetailButton(pop);
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.True);
+
+        // 导航与提交只发给当前焦点，不经过遮罩射线。
+        var move = new AxisEventData(events) { moveDir = MoveDirection.Left, moveVector = Vector2.left };
+        ExecuteEvents.Execute(events.currentSelectedGameObject, move, ExecuteEvents.moveHandler);
+        ExecuteEvents.Execute(events.currentSelectedGameObject, move, ExecuteEvents.moveHandler);
+        var selected = events.currentSelectedGameObject;
+        ExecuteEvents.Execute(selected, new BaseEventData(events), ExecuteEvents.submitHandler);
+        yield return null;
+        Assert.That(Exists(nameof(MergeBackpackUI)), Is.False, $"导航穿透到 {selected?.name}");
+        Assert.That(Exists(nameof(MergePieceDetailUI)), Is.False);
+
+        var cancel = Find("m_btnCancelBubble").GetComponent<Button>();
+        cancel.Select();
+        Assert.That(events.currentSelectedGameObject, Is.SameAs(cancel.gameObject));
+        ExecuteEvents.Execute(events.currentSelectedGameObject, move, ExecuteEvents.moveHandler);
+        ExecuteEvents.Execute(events.currentSelectedGameObject, new BaseEventData(events), ExecuteEvents.submitHandler);
+        yield return null;
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False, "取消按钮获得焦点后，方向键与提交只触发取消");
+        Assert.That(Exists(nameof(MergeBackpackUI)), Is.False);
+        Assert.That(session.State.States[emitter - 1], Is.EqualTo(CellState.Bubble));
+
+        yield return ClickDetailButton(pop);
+        Assert.That(GameModule.UIModule.GetAndCloseTopWindow((int)UILayer.System), Is.True);
+        yield return null;
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
+        Find("m_btnBag").GetComponent<Button>().Select();
+        ExecuteEvents.Execute(events.currentSelectedGameObject, new BaseEventData(events), ExecuteEvents.submitHandler);
+        yield return WaitFor(() => Exists("m_btnCloseBag"), "Esc 关窗后可以用提交键打开背包");
+        yield return Click(Find("m_btnCloseBag"));
+    }
+
+    [UnityTest]
     public IEnumerator BubbleConfirmationEndsOnPauseMoveExpiryAndBoardClose() =>
         Run(OnStaminaBoard(shop => shop, 0, InvalidateBubble));
 
