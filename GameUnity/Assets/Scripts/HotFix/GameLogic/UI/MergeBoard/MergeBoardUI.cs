@@ -161,7 +161,12 @@ namespace GameLogic
 
         private partial void OnClickRetryBtn() => m_viewLogic.Retry();
 
-        private partial void OnClickPopBubbleBtn() => m_viewLogic.RequestPopBubble();
+        private partial void OnClickPopBubbleBtn()
+        {
+            // 另一指可能还拿着棋子。先归位并解除指针绑定，免提醒直接提交时也不接收旧拖动。
+            m_grid.EndDrag();
+            m_viewLogic.RequestPopBubble();
+        }
 
         private partial void OnClickReleaseBubbleBtn() => m_viewLogic.ReleaseBubble();
 

@@ -78,6 +78,38 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
+    public IEnumerator BubbleConfirmationCancelsAnEarlierDrag() =>
+        Run(OnStaminaBoard(shop => shop, 0, InterruptBubbleDrag));
+
+    private static IEnumerator InterruptBubbleDrag(IMergeBoardSession session, int emitter)
+    {
+        int left = emitter - 1, right = emitter + 1;
+        yield return PutBubble(session, left);
+        var source = Find($"MergeCell{left}");
+        var target = Find($"MergeCell{right}");
+        var item = Find(source, "m_rectItem").transform;
+        var pointer = new PointerEventData(EventSystem.current)
+        {
+            pointerId = 1, position = ScreenCenter(source),
+            pointerPressRaycast = new RaycastResult { module = source.GetComponentInParent<GraphicRaycaster>() }
+        };
+        ExecuteEvents.Execute(source, pointer, ExecuteEvents.beginDragHandler);
+        Assert.That(item.parent.name, Is.EqualTo("m_tfFly"));
+        yield return ClickDetailButton(Find("m_btnPopBubble"));
+        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.True);
+        pointer.position = ScreenCenter(target);
+        ExecuteEvents.Execute(source, pointer, ExecuteEvents.dragHandler);
+        Assert.That(item.parent, Is.SameAs(Find(source, "ItemRoot").transform), "弹窗期间原手指不能再移动棋子");
+        yield return ClickDetailButton(Find("m_btnCancelBubble"));
+        pointer.pointerCurrentRaycast = new RaycastResult { gameObject = target };
+        ExecuteEvents.Execute(source, pointer, ExecuteEvents.endDragHandler);
+        Assert.That(session.State.States[left], Is.EqualTo(CellState.Bubble), "取消后迟到的松手不能移动气泡");
+        yield return Drag(left, right);
+        yield return WaitForIdle();
+        Assert.That(session.State.States[right], Is.EqualTo(CellState.Bubble), "重新拖动生效");
+    }
+
+    [UnityTest]
     public IEnumerator BubbleConfirmationEndsOnPauseMoveExpiryAndBoardClose() =>
         Run(OnStaminaBoard(shop => shop, 0, InvalidateBubble));
 

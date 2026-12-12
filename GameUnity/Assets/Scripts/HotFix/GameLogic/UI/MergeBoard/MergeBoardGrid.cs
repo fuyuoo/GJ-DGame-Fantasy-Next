@@ -217,7 +217,7 @@ namespace GameLogic
             }
         }
 
-        private void EndDrag()
+        public void EndDrag()
         {
             if (m_drag == null)
                 return;
