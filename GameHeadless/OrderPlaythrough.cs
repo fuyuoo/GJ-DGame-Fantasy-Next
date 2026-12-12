@@ -6,6 +6,7 @@ using DGame.SharedGameplay;
 /// 脚本每一步按固定优先级选一条指令（见 <see cref="ProductionStepPicker.Next"/>，与 PlayMode 联机纯生产用例共用），没有可做的事时把逻辑时间推进到下一次充能或体力恢复。
 /// 固定时间变体 <c>orders-3days-fixed</c> 全部指令取开局逻辑时间，需要等待时停下并报告原因：
 /// 服务器拒绝晚于“收到时间 + 容差”的逻辑时间，原脚本每步推进 1 秒，3 天的指令无法在容差内提交给服务端权威验收。
+/// 固定时间变体打完 3 天后再接商城结算与买货架棋子两条。
 /// 报告逐步记录拒绝原因、事件和状态摘要，并按经营日汇总操作数与体力消耗；回放时重新执行记录的指令逐项比较。
 /// </summary>
 internal static class OrderPlaythrough
@@ -44,10 +45,25 @@ internal static class OrderPlaythrough
                 continue;
             }
 
+            Add(command.Value);
+        }
+
+        // 固定时间变体打完 3 天正好到货架解锁的第 4 个经营日：接一条商城结算和一条买货架棋子（当前价最低、下标最小的一格），
+        // 服务端权威验收借它确认这两条指令的摘要一致（联机 PlayMode 到不了第 4 天）。
+        if (fixedTime && stalled == null && game.State.Day > DaysToPlay)
+        {
+            Add(MergeCommand.SettleShop());
+            var shelf = game.State;
+            int cheapest = Enumerable.Range(0, MergeShopSettings.ShelfSlots)
+                .MinBy(slot => MergeGame.ShelfSlotPrice(rules, shelf, slot).Price);
+            Add(MergeCommand.BuyShelfPiece(shelf.ShelfRevision, cheapest));
+        }
+
+        void Add(MergeCommand command)
+        {
             long sequence = operations.Count + 1;
-            game.Submit(command.Value, sequence, now);
-            operations.Add(new ReplayOperation(sequence, now, command.Value.Kind, command.Value.A, command.Value.B,
-                command.Value.C));
+            game.Submit(command, sequence, now);
+            operations.Add(new ReplayOperation(sequence, now, command.Kind, command.A, command.B, command.C));
         }
 
         return Run(rules, fixedTime ? FixedTimeScenario : Scenario, opening.State.Seed, openingTime,

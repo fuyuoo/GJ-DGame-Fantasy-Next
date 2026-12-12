@@ -27,6 +27,15 @@ public sealed partial class MergeShopConfig : Luban.BeanBase
         {int n0 = _buf.ReadSize(); StaminaPrices = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); StaminaPrices.Add(_e0);}}
         StaminaCapAfterPurchase = _buf.ReadInt();
         DayResetOffsetSeconds = _buf.ReadInt();
+        ShelfUnlockDay = _buf.ReadInt();
+        ShelfRefreshSeconds = _buf.ReadInt();
+        {int n0 = _buf.ReadSize(); ShelfRefreshPrices = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); ShelfRefreshPrices.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); ShelfPurchaseLimits = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); ShelfPurchaseLimits.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); ShelfFallbackPool = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); ShelfFallbackPool.Add(_e0);}}
+        ShelfLastOneWeight = _buf.ReadInt();
+        ShelfLowerLevelChance = _buf.ReadInt();
+        {int n0 = _buf.ReadSize(); ShelfDiscountSlotWeights = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); ShelfDiscountSlotWeights.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); ShelfDiscounts = new System.Collections.Generic.List<MergeShelfDiscount>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeShelfDiscount _e0;  _e0 = global::GameProto.MergeShelfDiscount.DeserializeMergeShelfDiscount(_buf); ShelfDiscounts.Add(_e0);}}
     }
 
     public static MergeShopConfig DeserializeMergeShopConfig(ByteBuf _buf)
@@ -58,12 +67,53 @@ public sealed partial class MergeShopConfig : Luban.BeanBase
     /// 日重置偏移（秒，相对 UTC 0 点）；72000 即 UTC+8 凌晨 4 点
     /// </summary>
     public int DayResetOffsetSeconds;
+    /// <summary>
+    /// 货架解锁经营日：经营日不小于它时货架出现
+    /// </summary>
+    public int ShelfUnlockDay;
+    /// <summary>
+    /// 货架自动刷新间隔（秒），刷新点对齐 Unix 时间网格
+    /// </summary>
+    public int ShelfRefreshSeconds;
+    /// <summary>
+    /// 付费刷新阶梯价（钻石），非空；按付费刷新次数逐档上涨，末档封顶，自动刷新后回第一档
+    /// </summary>
+    public System.Collections.Generic.List<int> ShelfRefreshPrices;
+    /// <summary>
+    /// 货架 6 格各自的限购次数，恰好 6 项
+    /// </summary>
+    public System.Collections.Generic.List<int> ShelfPurchaseLimits;
+    /// <summary>
+    /// 兜底池：当天没有订单缺口时卖的棋子，也用于去重补位；可售且互不相同的不少于 6 个
+    /// </summary>
+    public System.Collections.Generic.List<int> ShelfFallbackPool;
+    public System.Collections.Generic.List<MergePieceConfig> ShelfFallbackPool_Ref;
+    /// <summary>
+    /// “只差一个”的候选在第 1–5 格抽取时的权重，其余候选为 1
+    /// </summary>
+    public int ShelfLastOneWeight;
+    /// <summary>
+    /// 第 1–5 格改卖低一级的概率（万分比）
+    /// </summary>
+    public int ShelfLowerLevelChance;
+    /// <summary>
+    /// 打折格数 0、1、2 格的权重，恰好 3 项，和大于 0
+    /// </summary>
+    public System.Collections.Generic.List<int> ShelfDiscountSlotWeights;
+    /// <summary>
+    /// 首购折扣档：折扣万分比,权重；非空，权重和大于 0
+    /// </summary>
+    public System.Collections.Generic.List<MergeShelfDiscount> ShelfDiscounts;
 
     public const int __ID__ = 1210715152;
     public override int GetTypeId() => __ID__;
 
     public  void ResolveRef(Tables tables)
     {
+        ShelfFallbackPool_Ref = new System.Collections.Generic.List<MergePieceConfig>();
+        foreach (var _v in ShelfFallbackPool) { ShelfFallbackPool_Ref.Add(tables.TbMergePieceConfig.GetOrDefaultNoStatic(_v)); }
+
+        foreach (var _e in ShelfDiscounts) { _e?.ResolveRef(tables); }
     }
 
     private void CopyToBase(MergeShopConfig other)
@@ -74,6 +124,15 @@ public sealed partial class MergeShopConfig : Luban.BeanBase
         other.StaminaPrices = StaminaPrices == null ? null : new System.Collections.Generic.List<int>(StaminaPrices);
         other.StaminaCapAfterPurchase = StaminaCapAfterPurchase;
         other.DayResetOffsetSeconds = DayResetOffsetSeconds;
+        other.ShelfUnlockDay = ShelfUnlockDay;
+        other.ShelfRefreshSeconds = ShelfRefreshSeconds;
+        other.ShelfRefreshPrices = ShelfRefreshPrices == null ? null : new System.Collections.Generic.List<int>(ShelfRefreshPrices);
+        other.ShelfPurchaseLimits = ShelfPurchaseLimits == null ? null : new System.Collections.Generic.List<int>(ShelfPurchaseLimits);
+        other.ShelfFallbackPool = ShelfFallbackPool == null ? null : new System.Collections.Generic.List<int>(ShelfFallbackPool);
+        other.ShelfLastOneWeight = ShelfLastOneWeight;
+        other.ShelfLowerLevelChance = ShelfLowerLevelChance;
+        other.ShelfDiscountSlotWeights = ShelfDiscountSlotWeights == null ? null : new System.Collections.Generic.List<int>(ShelfDiscountSlotWeights);
+        other.ShelfDiscounts = ShelfDiscounts == null ? null : new System.Collections.Generic.List<MergeShelfDiscount>(); if (ShelfDiscounts != null) foreach (var _e in ShelfDiscounts) { other.ShelfDiscounts.Add(_e == null ? null : (MergeShelfDiscount)_e.DeepCopyObject()); }
     }
 
 
@@ -107,6 +166,15 @@ public sealed partial class MergeShopConfig : Luban.BeanBase
         + "StaminaPrices:" + Luban.StringUtil.CollectionToString(StaminaPrices) + ","
         + "StaminaCapAfterPurchase:" + StaminaCapAfterPurchase + ","
         + "DayResetOffsetSeconds:" + DayResetOffsetSeconds + ","
+        + "ShelfUnlockDay:" + ShelfUnlockDay + ","
+        + "ShelfRefreshSeconds:" + ShelfRefreshSeconds + ","
+        + "ShelfRefreshPrices:" + Luban.StringUtil.CollectionToString(ShelfRefreshPrices) + ","
+        + "ShelfPurchaseLimits:" + Luban.StringUtil.CollectionToString(ShelfPurchaseLimits) + ","
+        + "ShelfFallbackPool:" + Luban.StringUtil.CollectionToString(ShelfFallbackPool) + ","
+        + "ShelfLastOneWeight:" + ShelfLastOneWeight + ","
+        + "ShelfLowerLevelChance:" + ShelfLowerLevelChance + ","
+        + "ShelfDiscountSlotWeights:" + Luban.StringUtil.CollectionToString(ShelfDiscountSlotWeights) + ","
+        + "ShelfDiscounts:" + Luban.StringUtil.CollectionToString(ShelfDiscounts) + ","
         + "}";
     }
 }

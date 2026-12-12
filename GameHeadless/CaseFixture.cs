@@ -27,15 +27,30 @@ internal static class CaseFixture
             skipChargeMinPrice: skipChargeMinPrice, backpackInitialSlots: backpackInitialSlots,
             backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds);
 
+    /// <summary>默认货架解锁经营日：大于任何自建夹具的经营日数，货架走不到，兜底池可以留空。</summary>
+    public const int ShelfLockedDay = 99;
+
     /// <summary>
     /// 受控的商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
-    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。用例只写与默认值不同的项。
+    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。货架字段取 spec #200 的正式值（间隔 21600 秒、
+    /// 刷新价 [10,20,30,50]、限购 [1,2,2,3,3,3]、“只差一个”权重 3、卖低一级 5000、打折格数权重 [50,35,15]、
+    /// 折扣档 3000–6000），只有解锁经营日为 <see cref="ShelfLockedDay"/>、兜底池为空：自建棋子表凑不出 6 个可售棋子。
+    /// 用例只写与默认值不同的项。
     /// </summary>
     public static MergeShopSettings Shop(int staminaProductId = 1, int staminaPerPurchase = 100, int staminaFreePurchases = 1,
-        int[]? staminaPrices = null, int staminaCapAfterPurchase = 999, int dayResetOffsetSeconds = 72000) =>
+        int[]? staminaPrices = null, int staminaCapAfterPurchase = 999, int dayResetOffsetSeconds = 72000,
+        int shelfUnlockDay = ShelfLockedDay, int shelfRefreshSeconds = 21600, int[]? shelfRefreshPrices = null,
+        int[]? shelfPurchaseLimits = null, int[]? shelfFallbackPool = null, int shelfLastOneWeight = 3,
+        int shelfLowerLevelChance = 5000, int[]? shelfDiscountSlotWeights = null, ShelfDiscount[]? shelfDiscounts = null) =>
         new(staminaProductId: staminaProductId, staminaPerPurchase: staminaPerPurchase,
             staminaFreePurchases: staminaFreePurchases, staminaPrices: staminaPrices ?? [10, 10, 10, 20, 20, 30, 30],
-            staminaCapAfterPurchase: staminaCapAfterPurchase, dayResetOffsetSeconds: dayResetOffsetSeconds);
+            staminaCapAfterPurchase: staminaCapAfterPurchase, dayResetOffsetSeconds: dayResetOffsetSeconds,
+            shelf: new MergeShelfSettings(unlockDay: shelfUnlockDay, refreshSeconds: shelfRefreshSeconds,
+                refreshPrices: shelfRefreshPrices ?? [10, 20, 30, 50],
+                purchaseLimits: shelfPurchaseLimits ?? [1, 2, 2, 3, 3, 3], fallbackPool: shelfFallbackPool ?? [],
+                lastOneWeight: shelfLastOneWeight, lowerLevelChance: shelfLowerLevelChance,
+                discountSlotWeights: shelfDiscountSlotWeights ?? [50, 35, 15],
+                discounts: shelfDiscounts ?? [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
 
     /// <summary>
     /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；
@@ -87,12 +102,18 @@ internal static class CaseFixture
     /// 存档的副本，其中一个字段改成 <paramref name="value"/>，用来摆出坏存档或指令到不了的局面。
     /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单完成情况用 <paramref name="index"/> 选第几个。
     /// 存档布局（<c>MergeState.Write</c>）只在这里出现。开头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4 + 金币 4。
-    /// 末尾往回：体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、可领取 1、各单是否完成各 1、订单数 4、扣回金币 4、
-    /// 撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。业务日是 8 字节整数，其余整数 4 字节。
+    /// 末尾往回：货架 6 格各 12（棋子 4、剩余可买数 4、首购折扣 4）、付费刷新次数 4、所属刷新点 8、货架版本 4、
+    /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、可领取 1、各单是否完成各 1、订单数 4、扣回金币 4、
+    /// 撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。业务日与刷新点是 8 字节整数，其余整数 4 字节。
+    /// 货架格用 <paramref name="index"/> 选第几格。
     /// </summary>
     public static byte[] Changed(byte[] saved, IMergeQuery state, SavedField field, long value, int index = 0)
     {
-        int priceDay = saved.Length - 8;
+        int shelfSlots = saved.Length - 12 * MergeShopSettings.ShelfSlots;
+        int paidRefreshes = shelfSlots - 4;
+        int refreshPoint = paidRefreshes - 8;
+        int revision = refreshPoint - 4;
+        int priceDay = revision - 8;
         int freeUsed = priceDay - 8;
         int ready = freeUsed - 1;
         int orderCount = ready - state.OrderDone.Count - 4;
@@ -113,12 +134,18 @@ internal static class CaseFixture
             SavedField.StaminaFreeUsed => freeUsed,
             SavedField.StaminaPriceTier => freeUsed + 4,
             SavedField.StaminaPriceDay => priceDay,
+            SavedField.ShelfRevision => revision,
+            SavedField.ShelfRefreshPoint => refreshPoint,
+            SavedField.ShelfPaidRefreshes => paidRefreshes,
+            SavedField.ShelfPiece => shelfSlots + 12 * index,
+            SavedField.ShelfRemaining => shelfSlots + 12 * index + 4,
+            SavedField.ShelfFirstDiscount => shelfSlots + 12 * index + 8,
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         };
         var bytes = (byte[])saved.Clone();
         if (field is SavedField.OrderDone or SavedField.DayRewardReady)
             bytes[at] = (byte)value;
-        else if (field == SavedField.StaminaPriceDay)
+        else if (field is SavedField.StaminaPriceDay or SavedField.ShelfRefreshPoint)
             BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(at), value);
         else
             BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at), checked((int)value));
@@ -126,11 +153,15 @@ internal static class CaseFixture
     }
 }
 
-/// <summary>固定用例会改的存档字段。完成情况和可领取标记是 1 字节的真假值（传 0 或 1），体力阶梯所属业务日是 8 字节整数，其余是 4 字节整数。</summary>
+/// <summary>
+/// 固定用例会改的存档字段。完成情况和可领取标记是 1 字节的真假值（传 0 或 1），体力阶梯所属业务日与货架所属刷新点是 8 字节整数，
+/// 其余是 4 字节整数。
+/// </summary>
 internal enum SavedField
 {
     Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, DayRewardReady,
-    StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay
+    StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay, ShelfRevision, ShelfRefreshPoint, ShelfPaidRefreshes, ShelfPiece,
+    ShelfRemaining, ShelfFirstDiscount
 }
 
 /// <summary>一局固定用例：按顺序提交指令并把每一步记成一行。状态打印哪些字段由各用例文件决定。</summary>
@@ -181,9 +212,9 @@ internal abstract class CaseScript(MergeRules rules)
     /// <summary>换成另一局的存档，用来在不同的规则配置下摆出同一局面。</summary>
     public void Load(byte[] saved) => Game = MergeGame.Restore(rules, saved);
 
-    /// <summary>存档改一个字段后再读回来，用来摆出指令到不了的局面。</summary>
-    public void Reload(SavedField field, int value) =>
-        Game = MergeGame.Restore(rules, CaseFixture.Changed(Game.SaveState(), Game.State, field, value));
+    /// <summary>存档改一个字段后再读回来，用来摆出指令到不了的局面；<paramref name="index"/> 同 <see cref="CaseFixture.Changed"/>。</summary>
+    public void Reload(SavedField field, int value, int index = 0) =>
+        Game = MergeGame.Restore(rules, CaseFixture.Changed(Game.SaveState(), Game.State, field, value, index));
 
     public FixedCase Case(string name, params string[] expected) => new(name, expected, _lines.ToArray());
 

@@ -63,6 +63,14 @@ namespace GameLogic
         public int StaminaOriginalPrice = -1;
         /// <summary>弹窗说明“每 N 分钟可自动恢复 1 点体力”，分钟数取杂项表的体力恢复间隔。</summary>
         public string StaminaRecovery;
+        /// <summary>商城显示货架区：界面显示的经营日已到货架解锁经营日，且货架生成过（版本不为 0）。为假时货架字段都是清空后的值。</summary>
+        public bool ShelfShown;
+        /// <summary>货架 6 格，按格下标；按最新逻辑状态显示（买下立即减剩余）。</summary>
+        public MergeShelfSlotView[] ShelfSlots = new MergeShelfSlotView[MergeShopSettings.ShelfSlots];
+        /// <summary>付费刷新（“更换商品”）的当前钻石价。</summary>
+        public int ShelfRefreshPrice;
+        /// <summary>离下次刷新还有多少秒，逐逻辑秒更新；货架已过期、等待结算时为 0，不显示货架时为 -1。</summary>
+        public long ShelfCountdown = -1;
 
         /// <summary>重新填写前清空上一次的值。逐格数组只在格子数变化时重建，否则原地清零。</summary>
         public void Reset(int width, int count)
@@ -81,14 +89,47 @@ namespace GameLogic
                 Array.Clear(OrderBadges, 0, count);
             }
             Day = Stamina = Gold = Diamond = DepotCount = DepotTopPiece = StaminaPerPurchase = StaminaPrice = 0;
-            StaminaCountdown = -1;
+            StaminaCountdown = ShelfCountdown = -1;
             Selected = -1;
             Title = Description = StaminaRecovery = null;
             ReleasePrice = SkipPrice = StaminaOriginalPrice = -1;
             CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = CanClaimDay = OrdersEntering =
-                StaminaFree = false;
+                StaminaFree = ShelfShown = false;
             Orders.Clear();
+            Array.Clear(ShelfSlots, 0, ShelfSlots.Length);
+            ShelfRefreshPrice = 0;
         }
+    }
+
+    /// <summary>货架一格的显示内容。</summary>
+    internal readonly struct MergeShelfSlotView
+    {
+        // 角标按百分比显示：万分比 ÷ 100。
+        private const int BASIS_POINTS_PER_PERCENT = MergeShopSettings.BasisPoints / 100;
+
+        /// <summary>棋子 ID（图标）。</summary>
+        public readonly int Piece;
+        /// <summary>当前钻石价：首购折扣还在时为折后价。</summary>
+        public readonly int Price;
+        /// <summary>这一格的首购折扣还在，显示折扣角标。</summary>
+        public readonly bool Discounted;
+        /// <summary>折扣角标“-{0}%”的参数：减去的百分比 (10000 − 折扣万分比) / 100（3000 → 70）；没有折扣为 0。</summary>
+        public readonly int DiscountOff;
+        /// <summary>剩余可买数（“剩余：N”）。</summary>
+        public readonly int Remaining;
+
+        /// <param name="discount">首购折扣（万分比），0 为没有折扣。</param>
+        public MergeShelfSlotView(int piece, int price, int discount, int remaining)
+        {
+            Piece = piece;
+            Price = price;
+            Discounted = discount != 0;
+            DiscountOff = Discounted ? (MergeShopSettings.BasisPoints - discount) / BASIS_POINTS_PER_PERCENT : 0;
+            Remaining = remaining;
+        }
+
+        /// <summary>已售罄：有棋子且剩余为 0。点它只播不可购买音效、不提交。</summary>
+        public bool SoldOut => Piece != 0 && Remaining == 0;
     }
 
     /// <summary>棋盘一格的显示内容；内容相同的格子不重新显示。</summary>

@@ -50,8 +50,8 @@ namespace GameLogic
     /// 里界面当前显示的内容（格子、顶栏资源、临时奖励仓）。花费不延迟。
     /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天所有订单的表现都播完才出现领取日奖励入口；
     /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩）播完前整个棋盘不可操作，播完才显示新一天的订单。
-    /// 棋盘空闲时自动提交非玩家输入的自动补位（见 <see cref="SubmitAutoEmit"/>）。
-    /// 商城和体力不足弹窗不算模态：开着时表现任务与自动补位照常。
+    /// 棋盘空闲时自动提交非玩家输入的商城结算与自动补位（见 <see cref="SubmitIdleCommands"/>）。
+    /// 商城和体力不足弹窗不算模态：开着时表现任务、商城结算与自动补位照常。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -79,6 +79,8 @@ namespace GameLogic
         private const int TEXT_RESTORED_REPLAY = 51000036;
         private const int TEXT_STAMINA_CAP = 51000045;
         private const int TEXT_STAMINA_RECOVERY = 51000046;
+        private const int TEXT_SOLD_OUT = 51000052;
+        private const int TEXT_SHELF_CHANGED = 51000053;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -97,9 +99,11 @@ namespace GameLogic
         private long m_staminaRecoverAt = -1;
         // 显示充能遮罩的格子的充能结束时间，0 为不显示。
         private long[] m_chargeEnds = Array.Empty<long>();
-        // 整体重算（或松手）后还没判过自动补位：下一帧的 Tick 里判一次，不在重算内部提交。
-        private bool m_autoEmitDue;
-        // 玩家拿着棋子拖拽中（拿起到松手之间），这期间不提交自动补位。
+        // 货架倒计时的目标时间：货架已过期时为整体重算时的逻辑时间（倒计时停在 0），不显示货架时为 -1。
+        private long m_shelfRefreshAt = -1;
+        // 整体重算（或松手、打开商城）后还没判过空闲提交：下一帧的 Tick 里判一次，不在重算内部提交。
+        private bool m_idleSubmitDue;
+        // 玩家拿着棋子拖拽中（拿起到松手之间），这期间不提交商城结算与自动补位。
         private bool m_dragging;
         // “刚变为可交付”的门禁（来源 OrderViewAdapter）：上一次整体重算里可交付或已交付的订单 ID，每次重算换成这次的。
         // 跳到终态不清空，恢复后仍可交付的不重标；第一次有状态的重算只登记。
@@ -179,6 +183,7 @@ namespace GameLogic
             data.StaminaPrice = offer.Price;
             data.StaminaOriginalPrice = offer.OriginalPrice;
             data.StaminaRecovery = m_texts.Text(TEXT_STAMINA_RECOVERY, settings.StaminaRecoverSeconds / 60);
+            ShowShelf(data, now);
             if (m_chargeEnds.Length != pieces.Length)
                 m_chargeEnds = new long[pieces.Length];
             else
@@ -226,12 +231,36 @@ namespace GameLogic
             if (!string.IsNullOrEmpty(status))
                 data.Description = status;
             m_view.Render(data);
-            m_autoEmitDue = true;
+            m_idleSubmitDue = true;
         }
 
         /// <summary>
-        /// 每帧调用。上一次整体重算后先判一次自动补位（每帧最多提交一条）。
-        /// 逻辑时间走到新的一秒时只更新体力倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
+        /// 货架区：界面显示的经营日到了解锁经营日、且货架生成过（版本不为 0）才显示；解锁后第一次商城结算被接受前不显示。
+        /// 每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余；下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。
+        /// </summary>
+        private void ShowShelf(MergeBoardViewData data, IMergeQuery now)
+        {
+            var rules = m_session.Rules;
+            m_shelfRefreshAt = -1;
+            if (!MergeGame.IsShelfUnlocked(rules.Shop, m_shown.Day) || now.ShelfRevision == 0)
+                return;
+
+            long next = MergeGame.NextShelfRefreshTime(rules.Shop, m_shownTime);
+            m_nextChange = Math.Min(m_nextChange, next);
+            m_shelfRefreshAt = MergeGame.IsShelfExpired(rules, now) ? m_shownTime : next;
+            data.ShelfShown = true;
+            data.ShelfCountdown = m_shelfRefreshAt - m_shownTime;
+            data.ShelfRefreshPrice = MergeGame.ShelfRefreshPrice(rules, now);
+            for (int slot = 0; slot < data.ShelfSlots.Length; slot++)
+            {
+                data.ShelfSlots[slot] = new MergeShelfSlotView(now.ShelfPieces[slot], MergeGame.ShelfSlotPrice(rules, now, slot).Price,
+                    now.ShelfFirstDiscounts[slot], now.ShelfRemaining[slot]);
+            }
+        }
+
+        /// <summary>
+        /// 每帧调用。上一次整体重算（或打开商城）后先判一次空闲提交（每帧最多提交一条）。
+        /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
         /// 到达下一个变化点时整体重算一次。
         /// </summary>
         public void Tick()
@@ -239,10 +268,10 @@ namespace GameLogic
             if (m_session.State == null)
                 return;
 
-            if (m_autoEmitDue)
+            if (m_idleSubmitDue)
             {
-                m_autoEmitDue = false;
-                SubmitAutoEmit();
+                m_idleSubmitDue = false;
+                SubmitIdleCommands();
             }
 
             long now = m_session.LogicalTime;
@@ -258,6 +287,8 @@ namespace GameLogic
             var data = m_data;
             if (m_staminaRecoverAt >= 0)
                 data.StaminaCountdown = m_staminaRecoverAt - now;
+            if (m_shelfRefreshAt >= 0)
+                data.ShelfCountdown = Math.Max(0, m_shelfRefreshAt - now);
             for (int cell = 0; cell < m_chargeEnds.Length; cell++)
                 data.Charges[cell] = ChargeLeft(cell);
             if (data.SkipPrice >= 0)
@@ -266,21 +297,34 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 自动补位不是玩家输入：棋盘空闲、玩家没有拿着棋子、结算到当前逻辑时间的状态里有可补位的自动发射器时提交一条。
-        /// 提交后产物表现让棋盘不空闲，全部落地后的那次重算再判；本地拒绝不提示、不重试，等下一次整体重算。
+        /// 商城结算与自动补位不是玩家输入（不清快照恢复提示，被拒不提示、不重试，等下一次整体重算）：
+        /// 棋盘空闲（表现播完、可操作）、玩家没有拿着棋子时，按结算到当前逻辑时间的状态最多提交一条——
+        /// 货架已解锁且过期时提交商城结算，否则有可补位的自动发射器时提交自动补位。
+        /// 结算不延迟，接受后的整体重算再判自动补位；补位的产物表现让棋盘不空闲，全部落地后的那次重算再判。
+        /// 判定时机是每次整体重算（进入棋盘页、表现落地与播完、到达货架刷新点）、松手和打开商城之后的下一帧。
         /// </summary>
-        private void SubmitAutoEmit()
+        private void SubmitIdleCommands()
         {
-            if (Idle && !m_dragging && MergeCellAccess.CanAutoEmit(m_session.Rules, m_session.Project()))
+            if (!Idle || m_dragging)
+                return;
+
+            var rules = m_session.Rules;
+            var now = m_session.Project();
+            if (MergeGame.IsShelfUnlocked(rules, now) && MergeGame.IsShelfExpired(rules, now))
+                m_session.TrySubmit(MergeCommand.SettleShop(), out _);
+            else if (MergeCellAccess.CanAutoEmit(rules, now))
                 m_session.TrySubmit(MergeCommand.AutoEmit(), out _);
         }
 
-        /// <summary>棋盘格的拖拽钩子：拿起时为真，松手时为假；松手后再判一次自动补位。</summary>
+        /// <summary>棋盘格的拖拽钩子：拿起时为真，松手时为假；松手后再判一次空闲提交。</summary>
         public void SetDragging(bool dragging)
         {
             m_dragging = dragging;
-            m_autoEmitDue |= !dragging;
+            m_idleSubmitDue |= !dragging;
         }
+
+        /// <summary>商城打开：下一帧判一次空闲提交（货架过期时提交商城结算）。</summary>
+        public void OnShopOpened() => m_idleSubmitDue = true;
 
         /// <summary>一格发射器的剩余充能时间占一个充能周期的比例，0 为没有在充能。</summary>
         private float ChargeLeft(int cell)
@@ -438,6 +482,28 @@ namespace GameLogic
         public bool BuyStamina(out MergeRejection rejection) =>
             Submit(MergeCommand.BuyStamina(m_session.Rules.Shop.StaminaProductId), out rejection);
 
+        /// <summary>
+        /// 买货架第 <paramref name="slot"/> 格，带界面看到的货架版本。点的是显示为已售罄的格子时不提交、不提示，
+        /// <paramref name="rejection"/> 给 <see cref="MergeRejection.SoldOut"/>，由界面据此只播不可购买音效（售罄只在这里判定）。
+        /// 扣钻立即显示，棋子随入仓表现落地；飞行起点由调用方随这次提交交给表现层。返回是否被接受。
+        /// </summary>
+        public bool BuyShelfPiece(int slot, out MergeRejection rejection)
+        {
+            if ((uint)slot < (uint)m_data.ShelfSlots.Length && m_data.ShelfSlots[slot].SoldOut)
+            {
+                rejection = MergeRejection.SoldOut;
+                return false;
+            }
+            return Submit(MergeCommand.BuyShelfPiece(ShelfRevision, slot), out rejection);
+        }
+
+        /// <summary>付费刷新货架（“更换商品”），带界面看到的货架版本；扣钻立即显示，新的一批随即显示。返回是否被接受。</summary>
+        public bool RefreshShelf(out MergeRejection rejection) => Submit(MergeCommand.RefreshShelf(ShelfRevision), out rejection);
+
+        // spec 要求带“界面看到的货架版本”。这里取最新逻辑状态的版本，前提是货架区按最新逻辑状态显示（见 ShowShelf），
+        // 两者相同；货架改为随表现延迟显示时，要改成取显示数据里的版本，否则“货架已变化”永远测不到。
+        private int ShelfRevision => m_session.State?.ShelfRevision ?? 0;
+
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
         public void ClaimReward()
         {
@@ -474,6 +540,9 @@ namespace GameLogic
                 return false;
             }
             ShowRejection(rejection);
+            // 货架已变化：随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。
+            if (rejection == MergeRejection.ShelfChanged)
+                Refresh();
             return rejection == MergeRejection.None;
         }
 
@@ -488,9 +557,10 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 给玩家一句提示的拒绝原因：充能中、钻石或金币不足、满盘、满包、撤销的原格被占、不能入包、买完体力超过上限。
-        /// 体力不足（只有点击发射器会因它被拒）不提示，改为打开体力不足弹窗；自动补位不经这里，被拒也不打开。
-        /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝，以及商品不存在）不提示。
+        /// 给玩家一句提示的拒绝原因：充能中、钻石或金币不足、满盘、满包、撤销的原格被占、不能入包、买完体力超过上限、
+        /// 货架已售罄、货架已变化（随后的整体重算在 <see cref="Submit(MergeCommand, out MergeRejection, int[])"/> 里）。
+        /// 体力不足（只有点击发射器会因它被拒）不提示，改为打开体力不足弹窗；商城结算与自动补位不经这里，被拒也不打开。
+        /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝，以及商品不存在、货架未解锁、无需结算）不提示。
         /// </summary>
         private void ShowRejection(MergeRejection rejection)
         {
@@ -510,6 +580,8 @@ namespace GameLogic
                 MergeRejection.CellOccupied => TEXT_UNDO_OCCUPIED,
                 MergeRejection.CannotStore => TEXT_CANNOT_STORE,
                 MergeRejection.StaminaCapReached => TEXT_STAMINA_CAP,
+                MergeRejection.SoldOut => TEXT_SOLD_OUT,
+                MergeRejection.ShelfChanged => TEXT_SHELF_CHANGED,
                 _ => 0
             };
             if (textId != 0)

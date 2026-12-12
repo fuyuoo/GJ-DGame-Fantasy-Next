@@ -55,7 +55,17 @@ namespace DGame.SharedGameplay
         public int StaminaFreeUsed { get; set; }
         public int StaminaPriceTier { get; set; }
         public long StaminaPriceDay { get; set; }
+        public int ShelfRevision { get; set; }
+        public long ShelfRefreshPoint { get; set; }
+        public int ShelfPaidRefreshes { get; set; }
+        /// <summary>货架每格的棋子 ID，固定 <see cref="MergeShopSettings.ShelfSlots"/> 格；没生成过为 0。</summary>
+        public int[] ShelfPieces { get; } = new int[MergeShopSettings.ShelfSlots];
+        public int[] ShelfRemaining { get; } = new int[MergeShopSettings.ShelfSlots];
+        public int[] ShelfFirstDiscounts { get; } = new int[MergeShopSettings.ShelfSlots];
 
+        IReadOnlyList<int> IMergeQuery.ShelfPieces => ShelfPieces;
+        IReadOnlyList<int> IMergeQuery.ShelfRemaining => ShelfRemaining;
+        IReadOnlyList<int> IMergeQuery.ShelfFirstDiscounts => ShelfFirstDiscounts;
         IReadOnlyList<bool> IMergeQuery.OrderDone => OrderDone;
         IReadOnlyList<int> IMergeQuery.Backpack => Backpack;
         IReadOnlyList<int> IMergeQuery.Cells => Pieces;
@@ -134,8 +144,14 @@ namespace DGame.SharedGameplay
                 DayRewardReady = DayRewardReady,
                 StaminaFreeUsed = StaminaFreeUsed,
                 StaminaPriceTier = StaminaPriceTier,
-                StaminaPriceDay = StaminaPriceDay
+                StaminaPriceDay = StaminaPriceDay,
+                ShelfRevision = ShelfRevision,
+                ShelfRefreshPoint = ShelfRefreshPoint,
+                ShelfPaidRefreshes = ShelfPaidRefreshes
             };
+            Array.Copy(ShelfPieces, copy.ShelfPieces, ShelfPieces.Length);
+            Array.Copy(ShelfRemaining, copy.ShelfRemaining, ShelfRemaining.Length);
+            Array.Copy(ShelfFirstDiscounts, copy.ShelfFirstDiscounts, ShelfFirstDiscounts.Length);
             copy.Backpack.AddRange(Backpack);
             Array.Copy(Pieces, copy.Pieces, Pieces.Length);
             Array.Copy(States, copy.States, States.Length);
@@ -203,6 +219,15 @@ namespace DGame.SharedGameplay
                 writer.Write(StaminaFreeUsed);
                 writer.Write(StaminaPriceTier);
                 writer.Write(StaminaPriceDay);
+                writer.Write(ShelfRevision);
+                writer.Write(ShelfRefreshPoint);
+                writer.Write(ShelfPaidRefreshes);
+                for (int slot = 0; slot < ShelfPieces.Length; slot++)
+                {
+                    writer.Write(ShelfPieces[slot]);
+                    writer.Write(ShelfRemaining[slot]);
+                    writer.Write(ShelfFirstDiscounts[slot]);
+                }
             }
 
             return buffer.ToArray();
@@ -277,6 +302,15 @@ namespace DGame.SharedGameplay
             state.StaminaFreeUsed = reader.ReadInt32();
             state.StaminaPriceTier = reader.ReadInt32();
             state.StaminaPriceDay = reader.ReadInt64();
+            state.ShelfRevision = reader.ReadInt32();
+            state.ShelfRefreshPoint = reader.ReadInt64();
+            state.ShelfPaidRefreshes = reader.ReadInt32();
+            for (int slot = 0; slot < state.ShelfPieces.Length; slot++)
+            {
+                state.ShelfPieces[slot] = reader.ReadInt32();
+                state.ShelfRemaining[slot] = reader.ReadInt32();
+                state.ShelfFirstDiscounts[slot] = reader.ReadInt32();
+            }
             if (Left() != 0)
                 throw new ArgumentException("The saved state has trailing bytes.", nameof(saved));
             return state;

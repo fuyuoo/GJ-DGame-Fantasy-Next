@@ -44,12 +44,12 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 受控的体力商品（数值取 spec #191 示例）：免费 <paramref name="free"/> 次，阶梯价 <paramref name="prices"/>（默认 [10, 20, 30]，
     /// 都是两位数，价格行矩形按两位数宽度比对），每次 <paramref name="perPurchase"/> 体力，购买后上限 <paramref name="cap"/>。
-    /// 商品 ID 与日重置偏移沿用正式表，用例不断言它们。
+    /// 商品 ID、日重置偏移与货架字段沿用正式表，用例不断言它们。
     /// </summary>
     private static MergeShopSettings StaminaShop(MergeShopSettings production, int free, IReadOnlyList<int> prices = null,
         int perPurchase = 100, int cap = 999) =>
         new(production.StaminaProductId, perPurchase, free, prices ?? new[] { 10, 20, 30 }, cap,
-            production.DayResetOffsetSeconds);
+            production.DayResetOffsetSeconds, production.Shelf);
 
     /// <summary>体力为 0 的受控棋盘（手动发射器在 <c>Emitter</c>），打开棋盘页后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
     private static IEnumerator OnStaminaBoard(Func<MergeShopSettings, MergeShopSettings> shop, int diamond,

@@ -1379,8 +1379,9 @@ public sealed partial class OfflineMergeBoardTests
     /// 订单 ID 接在正式订单表后面；棋子取正式棋子表里的普通产品（优先取初始棋盘上没有的），图标照常显示。
     /// </summary>
     /// <param name="oneOrderFirstDay">第 1 天只有 Small 一单。</param>
+    /// <param name="shop">商城配置；不传时照正式配置。</param>
     private static (MergeRules Rules, MergeOrder Big, MergeOrder Small) OrderRules(MergeRules production,
-        bool oneOrderFirstDay = false)
+        bool oneOrderFirstDay = false, MergeShopSettings shop = null)
     {
         var cells = production.InitialBoard;
         var emptied = Enumerable.Range(0, cells.Count).Where(index => cells[index].State == CellState.NormalMask).Take(4).ToArray();
@@ -1411,6 +1412,7 @@ public sealed partial class OfflineMergeBoardTests
         tables.InitialCells = changed;
         tables.Orders = new[] { big, small, next };
         tables.Days = days;
+        tables.Shop = shop ?? production.Shop;
         return (MergeRules.FromTables(tables), big, small);
     }
 
@@ -1756,7 +1758,7 @@ public sealed partial class OfflineMergeBoardTests
         id: piece.Id, kind: piece.Kind, resourceType: piece.ResourceType, level: piece.Level, chainId: piece.ChainId,
         mergeResultId: piece.MergeResultId, resourceValue: piece.ResourceValue,
         bubbleReleasePrice: piece.BubbleReleasePrice, disposal: piece.Disposal, sellPrice: piece.SellPrice,
-        afterMergeDrops: drops, emitter: emitter);
+        shopDiamondPrice: piece.ShopDiamondPrice, afterMergeDrops: drops, emitter: emitter);
 
     /// <summary>正式规则还原成的一组表，棋盘行换成受控规则自己的初始状态 ID；调用方再替换要改的表。</summary>
     private static MergeRuleSources ControlledTables(MergeRules production, string stateId) => new MergeRuleSources

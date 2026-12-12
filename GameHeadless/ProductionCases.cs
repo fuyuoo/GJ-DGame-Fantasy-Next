@@ -481,15 +481,15 @@ internal static class ProductionCases
         var initial = InitialCells(width, cells, rewards);
         MergePiece Product(int id, int chain, int level, int result, int releasePrice = 0, params PieceDrop[] drops) =>
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
-                resourceValue: 0, bubbleReleasePrice: releasePrice, disposal: PieceDisposal.Delete, sellPrice: 0,
+                resourceValue: 0, bubbleReleasePrice: releasePrice, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: drops, emitter: null);
         MergePiece Resource(int id, int chain, RewardType type, int value) =>
             new(id: id, kind: PieceKind.Resource, resourceType: type, level: 1, chainId: chain, mergeResultId: 0,
-                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
+                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: [], emitter: null);
         MergePiece Emitter(int id, int chain, int uses, int layers, int depleted = 0, params PieceCount[] bag) =>
             new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
-                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: EmitMode.Manual, dropBag: bag.Length == 0 ? [new PieceCount(1, 1)] : bag,
                     usesPerLayer: uses, layers: layers, chargeSeconds: 60, skipChargeFactor: 7,

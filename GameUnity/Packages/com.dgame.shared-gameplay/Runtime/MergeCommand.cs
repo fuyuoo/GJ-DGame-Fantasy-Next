@@ -64,7 +64,15 @@ namespace DGame.SharedGameplay
         /// <summary>买完体力会超过商城配置的购买后体力上限。</summary>
         StaminaCapReached,
         /// <summary>商城没有这个商品 ID。</summary>
-        ProductNotFound
+        ProductNotFound,
+        /// <summary>经营日还没到商城配置的货架解锁经营日。</summary>
+        ShelfLocked,
+        /// <summary>货架没过期（已生成过，且还在当前刷新点内），不需要商城结算。</summary>
+        NothingToSettle,
+        /// <summary>货架过期（含还没生成过），或指令带的货架版本不是当前版本：界面按最新状态重算，需要时先提交商城结算。</summary>
+        ShelfChanged,
+        /// <summary>货架这一格的剩余可买数为 0。</summary>
+        SoldOut
     }
 
     /// <summary>
@@ -91,7 +99,10 @@ namespace DGame.SharedGameplay
         DeliverOrder = 16,
         ClaimDayReward = 17,
         AutoEmit = 18,
-        BuyStamina = 19
+        BuyStamina = 19,
+        SettleShop = 20,
+        BuyShelfPiece = 21,
+        RefreshShelf = 22
     }
 
     /// <summary>
@@ -128,6 +139,7 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.ExpandBag:
                 case MergeCommandType.ClaimDayReward:
                 case MergeCommandType.AutoEmit:
+                case MergeCommandType.SettleShop:
                     return 0;
                 case MergeCommandType.TapEmitter:
                 case MergeCommandType.SkipCharge:
@@ -141,9 +153,11 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.GmStoreReward:
                 case MergeCommandType.DeliverOrder:
                 case MergeCommandType.BuyStamina:
+                case MergeCommandType.RefreshShelf:
                     return 1;
                 case MergeCommandType.Drag:
                 case MergeCommandType.TakeFromBag:
+                case MergeCommandType.BuyShelfPiece:
                     return 2;
                 case MergeCommandType.GmPutPiece:
                     return 3;
@@ -244,6 +258,28 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static MergeCommand BuyStamina(int productId) => Create(MergeCommandType.BuyStamina, productId);
 
+        /// <summary>
+        /// 商城结算：货架已解锁且过期（<see cref="MergeGame.IsShelfExpired"/>）时按当天订单缺口重新生成货架，
+        /// 版本加 1、所属刷新点取当前值、付费刷新次数归零。离线跨多个刷新点也只生成一次。
+        /// 不是玩家输入：宿主在货架已解锁且过期时提交。
+        /// </summary>
+        public static MergeCommand SettleShop() => Create(MergeCommandType.SettleShop);
+
+        /// <summary>
+        /// 用钻石买货架第 <paramref name="slot"/> 格（0–5）的棋子，<paramref name="revision"/> 是界面看到的货架版本：
+        /// 扣当前价（<see cref="MergeGame.ShelfSlotPrice"/>），剩余可买数减 1，首购折扣清零，棋子进临时奖励仓。
+        /// 判定顺序：货架未解锁 → 货架已变化（过期或版本不对）→ 商品不存在（格下标越界）→ 已售罄 → 钻石不足。
+        /// 某棋子在不在售、在哪一格用 <see cref="MergeGame.TryFindShelfSale"/>。
+        /// </summary>
+        public static MergeCommand BuyShelfPiece(int revision, int slot) => Create(MergeCommandType.BuyShelfPiece, revision, slot);
+
+        /// <summary>
+        /// 付费刷新货架，<paramref name="revision"/> 是界面看到的货架版本：扣当前刷新价（<see cref="MergeGame.ShelfRefreshPrice"/>），
+        /// 付费刷新次数加 1（末档封顶），重新生成货架（版本加 1，所属刷新点不变）。
+        /// 判定顺序：货架未解锁 → 货架已变化（过期或版本不对）→ 钻石不足。
+        /// </summary>
+        public static MergeCommand RefreshShelf(int revision) => Create(MergeCommandType.RefreshShelf, revision);
+
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
         public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C;
@@ -298,7 +334,9 @@ namespace DGame.SharedGameplay
         /// <summary>第 Value 个经营日的订单全部完成，日奖励可以领取。</summary>
         DayRewardReady = 21,
         /// <summary>领取了第 Source 个经营日的日奖励，经营日变为 Value；日奖励和遮罩解开的事件紧随其后，新订单取日奖励表。</summary>
-        DayAdvanced = 22
+        DayAdvanced = 22,
+        /// <summary>货架换成第 Value 版；Piece 为 1 是付费刷新，0 是商城结算（自动刷新）。</summary>
+        ShelfRefreshed = 23
     }
 
     /// <summary>
@@ -339,6 +377,10 @@ namespace DGame.SharedGameplay
         public int Day => Value;
         /// <summary>换天：领取日奖励的经营日。</summary>
         public int FinishedDay => Source;
+        /// <summary>货架刷新：新的货架版本。</summary>
+        public int ShelfRevision => Value;
+        /// <summary>货架刷新：付费刷新为 true，商城结算为 false。</summary>
+        public bool PaidRefresh => Piece == 1;
 
         public MergeEvent(MergeEventKind kind, int source, int target, int piece, int value)
         {

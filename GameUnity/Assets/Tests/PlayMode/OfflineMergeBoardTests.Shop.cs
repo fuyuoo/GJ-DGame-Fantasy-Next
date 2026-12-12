@@ -54,9 +54,8 @@ public sealed partial class OfflineMergeBoardTests
         ("m_imgShopStaminaDiamond", Rect.MinMaxRect(613, 1541, 693, 1621)),
     };
 
-    /// <summary>来源有、本 spec 隐藏且不迁的节点：页签栏、体力宝箱格、道具格整排、货架区、钻石页。</summary>
-    private static readonly string[] s_hiddenShopNodes =
-        { "BgTabGroup", "ShopItem_2", "EnergyGoodsItem_02", "EnergyGoodsItem_03", "DiamondPage", "LoadingMask" };
+    /// <summary>来源有、本工程不迁的节点：页签栏、体力宝箱格、钻石页（两个道具格与货架区见货架用例）。</summary>
+    private static readonly string[] s_hiddenShopNodes = { "BgTabGroup", "ShopItem_2", "DiamondPage", "LoadingMask" };
 
     /// <summary>点顶栏入口打开商城，等开窗动效播完。</summary>
     private static IEnumerator OpenShop(string entry)
@@ -104,7 +103,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 免费态与有价态：开窗动效播完后，预期矩形表里的节点屏幕矩形换算到来源屏幕尺寸，各边相差不超过
-    /// <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素；页签栏、体力宝箱格、道具格、货架区不存在；标题、横幅、数量与价格文字照来源。
+    /// <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素；页签栏、体力宝箱格、钻石页不存在，货架未解锁时货架区隐藏；标题、横幅、数量与价格文字照来源。
     /// </summary>
     [UnityTest]
     public IEnumerator ShopMatchesTheSourceLayout() => Run(ShopMatchesTheSourceLayoutSteps());
@@ -126,8 +125,9 @@ public sealed partial class OfflineMergeBoardTests
         var shop = Find(nameof(MergeShopUI));
         foreach (var node in s_hiddenShopNodes)
             Assert.That(Exists(shop, node), Is.False, $"{state}：{node} 不迁");
+        Assert.That(Exists("m_goShelfCountdown") || Exists("m_goShelf"), Is.False, $"{state}：货架未解锁，货架区隐藏");
         foreach (var (node, id) in new[] { ("ShopNameText", TEXT_SHOP_TITLE), ("TitleText", TEXT_SHOP_ENERGY) })
-            Assert.That(Find(shop, node).GetComponent<Text>().text, Is.EqualTo(G.R(id)), $"{state}：{node}");
+            Assert.That(ShopNode(shop, node).GetComponent<Text>().text, Is.EqualTo(G.R(id)), $"{state}：{node}");
         Assert.That(Shown("m_textShopStaminaAmount"), Is.EqualTo(session.Rules.Shop.StaminaPerPurchase.ToString()), "每次体力");
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(free ? G.R(Texts.Free) : session.Rules.Shop.StaminaPrices[0].ToString()), $"{state}：价格");
         Assert.That(Exists("m_imgShopStaminaDiamond"), Is.EqualTo(!free), $"{state}：钻石图");
@@ -135,7 +135,7 @@ public sealed partial class OfflineMergeBoardTests
         var camera = shop.GetComponentInParent<GraphicRaycaster>().eventCamera;
         var offsets = s_sourceShopRects.Concat(priceRects).Select(item =>
         {
-            var shown = Normalized(SourceScreenRect(Find(shop, item.Node), camera));
+            var shown = Normalized(SourceScreenRect(ShopNode(shop, item.Node), camera));
             float offset = new[] { shown.xMin - item.Source.xMin, shown.yMin - item.Source.yMin,
                 shown.xMax - item.Source.xMax, shown.yMax - item.Source.yMax }.Max(value => Mathf.Abs(value));
             return (Text: $"{item.Node} {RectText(shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
@@ -144,6 +144,13 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(offsets.Where(item => item.Offset > SOURCE_LAYOUT_TOLERANCE).Select(item => item.Text), Is.Empty,
             $"{state}：与来源屏幕矩形的偏差不超过 {SOURCE_LAYOUT_TOLERANCE} 像素（{Screen.width}×{Screen.height} 换算到 1220×2656）");
         yield return CloseShop();
+    }
+
+    // 能量块里的节点在能量块下找：货架区也有来源同名的 TitleImage 与 GoodsGrid。
+    private static GameObject ShopNode(GameObject shop, string node)
+    {
+        var energy = Find(shop, "EnergyGoodsItem_01");
+        return Find(Exists(energy, node) ? energy : shop, node);
     }
 
     // 水平翻转的分隔线世界角点左右颠倒，按最小、最大值重排。

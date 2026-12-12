@@ -116,7 +116,10 @@ internal static class RuleCases
             (MergeCommand.DeliverOrder(101), MergeCommand.Create(MergeCommandType.DeliverOrder, 101)),
             (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward)),
             (MergeCommand.AutoEmit(), MergeCommand.Create(MergeCommandType.AutoEmit)),
-            (MergeCommand.BuyStamina(1), MergeCommand.Create(MergeCommandType.BuyStamina, 1))
+            (MergeCommand.BuyStamina(1), MergeCommand.Create(MergeCommandType.BuyStamina, 1)),
+            (MergeCommand.SettleShop(), MergeCommand.Create(MergeCommandType.SettleShop)),
+            (MergeCommand.BuyShelfPiece(1, 2), MergeCommand.Create(MergeCommandType.BuyShelfPiece, 1, 2)),
+            (MergeCommand.RefreshShelf(1), MergeCommand.Create(MergeCommandType.RefreshShelf, 1))
         ];
         string Try(Func<MergeCommand> create)
         {
@@ -162,7 +165,10 @@ internal static class RuleCases
                 "ClaimDayReward 0 declared accepted extra rejected factory True",
                 "AutoEmit 0 declared accepted extra rejected factory True",
                 "BuyStamina 1 declared accepted extra rejected factory True",
-                "kinds 19", "factories 19", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "SettleShop 0 declared accepted extra rejected factory True",
+                "BuyShelfPiece 2 declared accepted extra rejected factory True",
+                "RefreshShelf 1 declared accepted extra rejected factory True",
+                "kinds 22", "factories 22", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
@@ -271,7 +277,7 @@ internal static class RuleCases
         var initial = InitialCells(width, cells, rewards);
         MergePiece Piece(int id, int chain, int level, int result) => new(id: id, kind: PieceKind.Product, resourceType: null,
             level: level, chainId: chain, mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0,
-            disposal: PieceDisposal.Delete, sellPrice: 0, afterMergeDrops: [], emitter: null);
+            disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [], emitter: null);
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "rule-case", "v1", 7)],
@@ -320,6 +326,7 @@ internal static class RuleCases
         MergeEventKind.OrderDelivered => $"Order #{item.OrderId} done at {item.OrderIndex}",
         MergeEventKind.DayRewardReady => $"DayReady {item.Day}",
         MergeEventKind.DayAdvanced => $"Day {item.FinishedDay}>{item.Day}",
+        MergeEventKind.ShelfRefreshed => $"Shelf r{item.ShelfRevision} {(item.PaidRefresh ? "paid" : "settle")}",
         _ => item.Kind.ToString()
     };
 }

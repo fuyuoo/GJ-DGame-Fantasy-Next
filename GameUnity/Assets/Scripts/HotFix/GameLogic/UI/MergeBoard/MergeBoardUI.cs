@@ -59,7 +59,11 @@ namespace GameLogic
             m_btnSave.gameObject.SetActive(m_offline != null);
             m_btnClear.gameObject.SetActive(m_offline != null);
             m_staminaPopup = new MergeStaminaPopupData { Buy = BuyStaminaFrom };
-            m_shopData = new MergeShopData { Buy = BuyStaminaFrom, Shown = OnShopShown };
+            m_shopData = new MergeShopData
+            {
+                Buy = BuyStaminaFrom, BuyShelf = BuyShelfPieceFrom,
+                RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown
+            };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts());
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
@@ -101,9 +105,12 @@ namespace GameLogic
         }
 
         // 来源 TopBarViewAdapter：商城打开期间隐藏商店按钮。来源顶栏在更高的画布上一直露在商城之上，这里让顶栏的子 Canvas 排到商城之上。
+        // 打开商城是商城结算的判定时机之一。
         private void OnShopShown(MergeShopUI shop)
         {
             m_shop = shop;
+            if (shop != null)
+                m_viewLogic.OnShopOpened();
             m_btnShop.gameObject.SetActive(shop == null);
             m_canvasTopBar.overrideSorting = shop != null;
             SortTopBar();
@@ -234,6 +241,7 @@ namespace GameLogic
         void IMergeBoardView.ShowTimers(MergeBoardViewData data)
         {
             ShowStaminaCountdown(data.StaminaCountdown);
+            m_shopData.Ticked?.Invoke(data);
             m_grid.ShowCharges(data);
             m_tmpSkipPrice.text = PriceLabel(data.SkipPrice, TEXT_SKIP);
         }
@@ -282,6 +290,15 @@ namespace GameLogic
         {
             var result = MergeRejection.None;
             bool accepted = m_presenter.BuyStamina(origin, () => m_viewLogic.BuyStamina(out result));
+            rejection = result;
+            return accepted;
+        }
+
+        // 商城点货架格：经界面逻辑提交，被点格的图标随这次提交交给表现层，入仓时从它克隆起飞（被拒或被挡下时不留下）。
+        private bool BuyShelfPieceFrom(int slot, RectTransform icon, out MergeRejection rejection)
+        {
+            var result = MergeRejection.None;
+            bool accepted = m_presenter.BuyShelfPiece(icon, () => m_viewLogic.BuyShelfPiece(slot, out result));
             rejection = result;
             return accepted;
         }

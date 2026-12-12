@@ -4,7 +4,7 @@ using DGame.SharedGameplay;
 /// 受控规则：小棋盘和自建棋子表，用来摆出边界与时序。数值只是测试输入，预期按这里的配置推导。
 /// 棋子表：
 /// 1→2→3（合成出 2 必掉一个带气泡的体力资源 11）；5→6、7→8 不掉落；9 是气泡破掉后的替换棋子（链顶）；
-/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）。
+/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）；货架棋子 40–45 见 <see cref="ShelfPool"/>。
 /// 杂项表：体力上限 100，手动发射器每件耗 1 体力、自动不耗，钻石释放气泡 3、跳过充能 2，其余见 <see cref="Settings"/>。
 /// 订单与经营日默认只有第 1 天一单（要 3，给 10 金币），用例可整张替换。
 /// </summary>
@@ -40,13 +40,34 @@ internal static class ControlledRules
             bubbleExpirePieceId: Replacement, bubbleReleasePrices: [ReleasePrice], skipChargePrices: [SkipPrice],
             skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: 10);
 
+    /// <summary>货架棋子 40–45：互不相关的单级产品，商城钻石价依次 2、4、7、15、29、58（同正式兜底池 302–307），只用作货架的兜底池。</summary>
+    public static readonly int[] ShelfPool = [40, 41, 42, 43, 44, 45];
+    public static readonly int[] ShelfPrices = [2, 4, 7, 15, 29, 58];
+    public static readonly int[] ShelfLimits = [1, 2, 2, 3, 3, 3];
+    public const int ShelfRefreshSeconds = 21600;
+    public const int ShelfDiscountRate = 3000;
+
     /// <summary>
     /// 商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
-    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。
+    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。货架字段默认取 spec #200 的正式值，只有解锁经营日为 99
+    /// （大于用例会到达的天数，货架走不到）、兜底池为空。
     /// </summary>
-    public static MergeShopSettings Shop() =>
+    public static MergeShopSettings Shop(MergeShelfSettings? shelf = null) =>
         new(staminaProductId: StaminaProduct, staminaPerPurchase: 100, staminaFreePurchases: 1,
-            staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000);
+            staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000,
+            shelf: shelf ?? new MergeShelfSettings(unlockDay: 99, refreshSeconds: ShelfRefreshSeconds,
+                refreshPrices: [10, 20, 30, 50], purchaseLimits: ShelfLimits, fallbackPool: [], lastOneWeight: 3,
+                lowerLevelChance: 5000, discountSlotWeights: [50, 35, 15],
+                discounts: [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
+
+    /// <summary>
+    /// 货架夹具的商城配置：第 <paramref name="unlockDay"/> 个经营日解锁，兜底池为 <see cref="ShelfPool"/>（受控订单要的棋子都不可售，
+    /// 货架总是兜底池洗牌后的 6 个）；每批恰好 2 格打折，折扣都是 3000（角标“-70%”）。体力商品同 <see cref="Shop"/>。
+    /// </summary>
+    public static MergeShopSettings ShelfShop(int unlockDay = 1) =>
+        Shop(new MergeShelfSettings(unlockDay: unlockDay, refreshSeconds: ShelfRefreshSeconds, refreshPrices: [10, 20, 30, 50],
+            purchaseLimits: ShelfLimits, fallbackPool: ShelfPool, lastOneWeight: 3, lowerLevelChance: 5000,
+            discountSlotWeights: [0, 0, 1], discounts: [new(ShelfDiscountRate, 1)]));
 
     /// <param name="cells">行优先的格子串，空格分隔。</param>
     /// <param name="rewards">奖励遮罩的奖励，键为格子下标。</param>
@@ -56,10 +77,11 @@ internal static class ControlledRules
     /// <param name="autoUses">自动发射器每层次数。</param>
     /// <param name="orders">订单表；与 <paramref name="days"/> 一起替换默认的一天一单。</param>
     /// <param name="expansions">背包扩容表。</param>
+    /// <param name="shop">商城配置表，默认 <see cref="Shop"/>。</param>
     public static MergeRules Build(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int bubbleSeconds = 600, int autoUses = 16,
         Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
-        MergeBackpackExpansion[]? expansions = null)
+        MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null)
     {
         var initial = cells.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((token, index) =>
         {
@@ -70,15 +92,15 @@ internal static class ControlledRules
         }).ToArray();
         MergePiece Product(int id, int chain, int level, int result, params PieceDrop[] drops) =>
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
-                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: drops, emitter: null);
         MergePiece Resource(int id, RewardType type, int chain, int level, int result, int value) =>
             new(id: id, kind: PieceKind.Resource, resourceType: type, level: level, chainId: chain, mergeResultId: result,
-                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [],
+                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: null);
         MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses) =>
             new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
-                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, afterMergeDrops: [],
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: mode, dropBag: [new PieceCount(bagPiece, 1)], usesPerLayer: uses,
                     layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: 0));
         return MergeRules.FromTables(new MergeRuleSources
@@ -92,12 +114,15 @@ internal static class ControlledRules
                 Product(8, 3, 2, 0), Product(Replacement, 4, 1, 0),
                 new MergePiece(id: Sellable, kind: PieceKind.Product, resourceType: null, level: 1, chainId: 8,
                     mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Sell,
-                    sellPrice: SellPrice, afterMergeDrops: [], emitter: null),
+                    sellPrice: SellPrice, shopDiamondPrice: 0, afterMergeDrops: [], emitter: null),
                 Resource(StaminaResource, RewardType.Stamina, 5, 1, 0, ResourceStamina),
                 Resource(GoldResource, RewardType.Gold, 9, 1, GoldResourceTop, 1),
                 Resource(GoldResourceTop, RewardType.Gold, 9, 2, 0, 2),
                 EmitterPiece(Emitter, 6, EmitMode.Manual, Produced, 2),
-                EmitterPiece(AutoEmitter, 7, EmitMode.Auto, Plain, autoUses)
+                EmitterPiece(AutoEmitter, 7, EmitMode.Auto, Plain, autoUses),
+                .. ShelfPool.Select((id, index) => new MergePiece(id: id, kind: PieceKind.Product, resourceType: null, level: 1,
+                    chainId: 10 + index, mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete,
+                    sellPrice: 0, shopDiamondPrice: ShelfPrices[index], afterMergeDrops: [], emitter: null))
             ],
             // 开关与正式格子状态表相同。列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
             CellStates =
@@ -114,7 +139,7 @@ internal static class ControlledRules
             BackpackExpansions = expansions ?? [],
             Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])],
             Days = days ?? [new MergeDay(1, [], [1])],
-            Shop = Shop()
+            Shop = shop ?? Shop()
         });
     }
 

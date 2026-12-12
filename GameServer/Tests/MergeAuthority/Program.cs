@@ -277,6 +277,7 @@ Client.Run(async () =>
 // 纯生产 3 个经营日：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless 跑固定时间脚本试玩，
 // 不用 GM，只靠发射器产出、合成、交付和换天。全部指令取开局逻辑时间：服务器拒绝晚于“收到时间 + 容差”的逻辑时间，
 // 原脚本每步推进 1 秒，3 天的指令会超出容差。逐条提交，每条的拒绝原因、事件和状态摘要都与 Headless 一致。
+// 到第 4 天后脚本再接商城结算与买货架棋子，同样逐条比较。
 async FTask ProductionOnlyThreeDays()
 {
     // 认证服务登录后会断开会话，新账号另连一次。
@@ -332,6 +333,15 @@ async FTask ProductionOnlyThreeDays()
         $"纯生产-{play.Operations.Length} 条指令逐条确认，拒绝原因、事件、状态摘要都与 Headless 一致，没有拒绝");
     Require(claims.Length == 3 && advanced.Length == 3 && advanced[^1].Day == 4,
         "纯生产-服务器确认 3 次领取日奖励并换天，经营日到 4");
+
+    // 第 4 天货架解锁：Headless 在 3 天之后接了商城结算和买货架棋子，上面逐条比较已覆盖它们的拒绝原因、事件和摘要。
+    var settle = play.Steps[^2].Events.Select(FromReplay).ToArray();
+    var bought = play.Steps[^1].Events.Select(FromReplay).ToArray();
+    Require(play.Operations[^2].Kind == MergeCommandType.SettleShop && play.Operations[^1].Kind == MergeCommandType.BuyShelfPiece &&
+        settle.Any(item => item.Kind == MergeEventKind.ShelfRefreshed && !item.PaidRefresh && item.ShelfRevision == 1) &&
+        bought.Any(item => item.Kind == MergeEventKind.ResourceChanged && item.ResourceType == RewardType.Diamond && item.Amount < 0) &&
+        bought.Any(item => item.Kind == MergeEventKind.RewardStored),
+        "纯生产-第 4 天接商城结算（生成第 1 版货架）与买货架棋子（扣钻、棋子入临时奖励仓），服务端确认与 Headless 一致");
 }
 
 // 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，

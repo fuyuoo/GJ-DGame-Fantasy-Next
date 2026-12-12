@@ -338,7 +338,7 @@ internal static class DisposalCases
             int price = 0) =>
             new(id: id, kind: kind, resourceType: kind == PieceKind.Resource ? RewardType.Gold : null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: kind == PieceKind.Resource ? 3 : 0, bubbleReleasePrice: 0, disposal: disposal,
-                sellPrice: price, afterMergeDrops: [],
+                sellPrice: price, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: kind == PieceKind.Emitter
                     ? new MergeEmitterRule(mode: EmitMode.Manual, dropBag: [new PieceCount(1, 1)], usesPerLayer: 3, layers: 1,
                         chargeSeconds: 60, skipChargeFactor: 0, depletedPieceId: 0)
