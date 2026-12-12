@@ -1199,7 +1199,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: fb02620a62736644b8f7ca780f3a653f, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 82c4e1fae0424024ab2457c1e1f791c1, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -2763,7 +2763,7 @@ MonoBehaviour:
     bottomLeft: {r: 1, g: 1, b: 1, a: 1}
     bottomRight: {r: 1, g: 1, b: 1, a: 1}
   m_fontColorGradientPreset: {fileID: 0}
-  m_spriteAsset: {fileID: 11400000, guid: 73e726e2461b44c4bb1611651be67779, type: 2}
+  m_spriteAsset: {fileID: 11400000, guid: 75010651c9e77104b82e100ee27af31c, type: 2}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
   m_TextStyleHashCode: 0
@@ -3419,7 +3419,7 @@ MonoBehaviour:
     bottomLeft: {r: 1, g: 1, b: 1, a: 1}
     bottomRight: {r: 1, g: 1, b: 1, a: 1}
   m_fontColorGradientPreset: {fileID: 0}
-  m_spriteAsset: {fileID: 11400000, guid: 73e726e2461b44c4bb1611651be67779, type: 2}
+  m_spriteAsset: {fileID: 11400000, guid: 75010651c9e77104b82e100ee27af31c, type: 2}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
   m_TextStyleHashCode: 0
@@ -11363,7 +11363,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: fb02620a62736644b8f7ca780f3a653f, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 82c4e1fae0424024ab2457c1e1f791c1, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1

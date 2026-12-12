@@ -123,6 +123,8 @@ public sealed partial class OfflineMergeBoardTests
             AssertTopBar(opening);
             Assert.That(Find("m_tfChoose", active: false).activeSelf, Is.False, "开局没有选中框");
             GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+            AssertResourceIcons(session);
+            yield return CaptureSettled("gm-offline-resource-icons");
 
             // 点选棋子：出现选中框，信息栏显示名称与说明。
             var merge = FirstMergeablePair(session);
@@ -2021,6 +2023,44 @@ public sealed partial class OfflineMergeBoardTests
 
     private static bool IsMasked(CellState state) =>
         state is CellState.DayMask or CellState.NormalMask or CellState.RewardMask;
+
+    // #247 A1 指定的美术映射。格号是初始棋盘的配置 ID，不能按显示顺序推断。
+    private static void AssertResourceIcons(IMergeBoardSession session)
+    {
+        foreach (var (type, expected) in new[]
+                 {
+                     (MergeRewardType.Stamina, "i_s_Energy01"), (MergeRewardType.Gold, "i_s_Coin01"),
+                     (MergeRewardType.Diamond, "i_s_Gem01")
+                 })
+        {
+            var icon = TbMergeResourceConfig.DataMap[type].Icon;
+            Assert.That(icon, Is.EqualTo(expected), $"资源配置表 {type}");
+            var sprite = GameModule.ResourceModule.LoadAsset<Sprite>(icon);
+            Assert.That(sprite, Is.Not.Null, icon);
+            try
+            {
+                Assert.That(sprite.name, Is.EqualTo(expected), $"{type} 实际加载的资源");
+            }
+            finally
+            {
+                GameModule.ResourceModule.UnloadAsset(sprite);
+            }
+        }
+
+        var energy = TbMergeResourceConfig.DataMap[MergeRewardType.Stamina].Icon;
+        var cells = session.Rules.InitialBoard;
+        foreach (var (id, expected) in new[]
+                 {
+                     (21, energy), (46, energy), (54, energy), (11, "i_s_orderscrazebox_base2_2"),
+                     (17, "i_s_diamond2"), (48, "i_s_diamond1")
+                 })
+        {
+            int index = Enumerable.Range(0, cells.Count).Single(i => cells[i].Id == id);
+            var reward = CellNode(index, "m_imgReward").GetComponent<Image>();
+            Assert.That(reward.isActiveAndEnabled, Is.True, $"奖励遮罩 {id} 图标可见");
+            Assert.That(reward.sprite.name, Is.EqualTo(expected), $"奖励遮罩 {id}");
+        }
+    }
 
     private static bool BoardShows(IMergeQuery state)
     {

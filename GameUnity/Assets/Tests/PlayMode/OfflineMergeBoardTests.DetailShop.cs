@@ -400,6 +400,7 @@ public sealed partial class OfflineMergeBoardTests
         var diamond = Find(buy, "m_imgDetailCardDiamond").GetComponent<Image>();
         Assert.That(text.isActiveAndEnabled && !text.canvasRenderer.cull, Is.True, "价格可见");
         Assert.That(diamond.isActiveAndEnabled && !diamond.canvasRenderer.cull && diamond.sprite != null, Is.True, "钻石图可见");
+        Assert.That(diamond.sprite.name, Is.EqualTo(DiamondIcon));
         Assert.That(text.text, Is.EqualTo("88888"));
         Assert.That(text.cachedTextGenerator.characterCountVisible, Is.EqualTo(text.text.Length), "完整显示所有价格数字");
         foreach (var part in new Graphic[] { text, diamond })

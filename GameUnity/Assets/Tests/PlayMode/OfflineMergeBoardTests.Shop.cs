@@ -131,6 +131,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textShopStaminaAmount"), Is.EqualTo(session.Rules.Shop.StaminaPerPurchase.ToString()), "每次体力");
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(free ? G.R(Texts.Free) : session.Rules.Shop.StaminaPrices[0].ToString()), $"{state}：价格");
         Assert.That(Exists("m_imgShopStaminaDiamond"), Is.EqualTo(!free), $"{state}：钻石图");
+        if (!free)
+            Assert.That(Find("m_imgShopStaminaDiamond").GetComponent<Image>().sprite.name, Is.EqualTo(DiamondIcon));
 
         var camera = shop.GetComponentInParent<GraphicRaycaster>().eventCamera;
         var offsets = s_sourceShopRects.Concat(priceRects).Select(item =>
