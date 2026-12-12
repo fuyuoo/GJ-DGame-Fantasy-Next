@@ -31,6 +31,9 @@ namespace GameLogic
 
         /// <summary>玩家点击发射器因体力不足被拒：打开体力不足弹窗（显示参数在 <see cref="MergeBoardViewData"/> 的体力商品字段）。</summary>
         void OpenStaminaPopup();
+
+        /// <summary>详情页点“前往商城”：详情页已随这次整体重算关闭，打开商城。</summary>
+        void OpenShop();
     }
 
     /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
@@ -110,15 +113,27 @@ namespace GameLogic
         private HashSet<int> m_deliverableOrders = new();
         private HashSet<int> m_nextDeliverableOrders = new();
         private bool m_ordersRegistered;
+        // 合成链详情页的返回栈与内容；开着时随每次整体重算重填。
+        private readonly MergePieceDetail m_detail;
+        // 待发出的提示格，下一次整体重算交给界面后清空。
+        private readonly List<int> m_hints = new();
+        // 正在从详情页直购（提交到收到提交回调之间）。
+        private bool m_buyingFromDetail;
+        // 详情页直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时链卡的在售与价格不重算。
+        private readonly HashSet<IMergeQuery> m_detailPurchases = new();
 
-        public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts)
+        public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
+            IMergePieceDetailConfig detailConfig)
         {
             m_session = session;
             m_view = view;
             m_texts = texts;
+            m_detail = new MergePieceDetail(detailConfig, texts);
             m_queue = new MergePresentationQueue(view, (after, item) =>
             {
                 m_shown.Land(after, item, m_session.Rules);
+                if (item.Kind == MergeEventKind.RewardStored)
+                    m_detailPurchases.Remove(after);
                 Refresh();
             }, Refresh);
         }
@@ -137,6 +152,8 @@ namespace GameLogic
             var state = m_session.State;
             if (state == null)
             {
+                m_detail.Clear();
+                m_hints.Clear();
                 data.Reset(0, 0);
                 data.Description = StatusText();
                 data.CanRetry = m_session.CanRetry;
@@ -227,6 +244,14 @@ namespace GameLogic
                 data.Cells[cell] = new MergeCellView(pieces[cell], states[cell], unlockDay, rewardCount, maxLevelMark, emitterBadge);
             }
             DescribeSelection(data, now);
+            // 详情页不暂停棋盘：开着时按最新逻辑状态重填当前这一层。
+            if (m_detail.IsOpen)
+            {
+                data.Detail = m_detail.Build(rules, now, data.Orders, new MergeDetailShelf(
+                    MergeGame.IsShelfUnlocked(shop, m_shown.Day), data.ShelfShown, m_detailPurchases.Count > 0));
+            }
+            data.Hints.AddRange(m_hints);
+            m_hints.Clear();
             string status = StatusText();
             if (!string.IsNullOrEmpty(status))
                 data.Description = status;
@@ -236,7 +261,8 @@ namespace GameLogic
 
         /// <summary>
         /// 货架区：界面显示的经营日到了解锁经营日、且货架生成过（版本不为 0）才显示；解锁后第一次商城结算被接受前不显示。
-        /// 每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余；下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。
+        /// 每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余，以及订单关系底框（棋子是订单栏里某张订单的需求棋子）；
+        /// 下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。订单栏需求项的“商城可购”角标也在这里按在售判定填上。
         /// </summary>
         private void ShowShelf(MergeBoardViewData data, IMergeQuery now)
         {
@@ -244,6 +270,17 @@ namespace GameLogic
             m_shelfRefreshAt = -1;
             if (!MergeGame.IsShelfUnlocked(rules.Shop, m_shown.Day) || now.ShelfRevision == 0)
                 return;
+
+            var needed = new HashSet<int>();
+            foreach (var order in data.Orders)
+            {
+                for (int i = 0; i < order.Requirements.Count; i++)
+                {
+                    int piece = order.Requirements[i].PieceId;
+                    needed.Add(piece);
+                    order.ShopBadges[i] = MergeGame.TryFindShelfSale(rules, now, piece, out _);
+                }
+            }
 
             long next = MergeGame.NextShelfRefreshTime(rules.Shop, m_shownTime);
             m_nextChange = Math.Min(m_nextChange, next);
@@ -253,8 +290,9 @@ namespace GameLogic
             data.ShelfRefreshPrice = MergeGame.ShelfRefreshPrice(rules, now);
             for (int slot = 0; slot < data.ShelfSlots.Length; slot++)
             {
-                data.ShelfSlots[slot] = new MergeShelfSlotView(now.ShelfPieces[slot], MergeGame.ShelfSlotPrice(rules, now, slot).Price,
-                    now.ShelfFirstDiscounts[slot], now.ShelfRemaining[slot]);
+                int piece = now.ShelfPieces[slot];
+                data.ShelfSlots[slot] = new MergeShelfSlotView(piece, MergeGame.ShelfSlotPrice(rules, now, slot).Price,
+                    now.ShelfFirstDiscounts[slot], now.ShelfRemaining[slot], needed.Contains(piece));
             }
         }
 
@@ -389,6 +427,7 @@ namespace GameLogic
                     OrderId = order.Id,
                     Requirements = order.Requirements,
                     Owned = owned,
+                    ShopBadges = new bool[order.Requirements.Count],
                     Rewards = order.Rewards,
                     Deliverable = deliverable,
                     BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
@@ -504,6 +543,119 @@ namespace GameLogic
         // 两者相同；货架改为随表现延迟显示时，要改成取显示数据里的版本，否则“货架已变化”永远测不到。
         private int ShelfRevision => m_session.State?.ShelfRevision ?? 0;
 
+        /// <summary>详情页入口可响应：有状态，不在换天模态，不在恢复中。</summary>
+        private bool CanOpenDetail => m_session.State != null && !m_shown.Modal &&
+                                      m_session.Status != EMergeSessionStatus.Recovering;
+
+        /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应时不打开。</summary>
+        public void OpenDetail(int pieceId, MergeDetailContext context)
+        {
+            if (!CanOpenDetail || !m_session.Rules.Pieces.ContainsKey(pieceId))
+                return;
+
+            m_detail.Open(pieceId, context);
+            Refresh();
+        }
+
+        /// <summary>信息栏的详情按钮：打开按钮对应的棋子（见 <see cref="MergeBoardViewData.DetailPiece"/>）。</summary>
+        public void OpenSelectedDetail()
+        {
+            if (m_data.DetailPiece != 0)
+                OpenDetail(m_data.DetailPiece, MergeDetailContext.InfoBar);
+        }
+
+        /// <summary>点链卡：当前这一层换成那颗棋子，不加层。</summary>
+        public void ShowDetailPiece(int pieceId)
+        {
+            if (!m_detail.IsOpen || !m_session.Rules.Pieces.ContainsKey(pieceId))
+                return;
+
+            m_detail.Replace(pieceId);
+            Refresh();
+        }
+
+        /// <summary>点来源发射器：压一层，进入它的详情。</summary>
+        public void OpenDetailSource()
+        {
+            int source = m_detail.IsOpen ? m_detail.SourceEmitter(m_session.Rules, m_detail.Current) : 0;
+            if (source == 0)
+                return;
+
+            m_detail.Push(source);
+            Refresh();
+        }
+
+        /// <summary>
+        /// 关一层；从栈底关回棋盘、且入口是信息栏或订单时，提示棋盘上来源链全部发射器的可用实例。
+        /// </summary>
+        public void CloseDetail()
+        {
+            if (!m_detail.IsOpen)
+                return;
+
+            int piece = m_detail.Current;
+            if (m_detail.Pop() && m_detail.Context is MergeDetailContext.InfoBar or MergeDetailContext.Order)
+            {
+                foreach (int emitter in m_detail.SourceEmitters(m_session.Rules, piece))
+                    AddHints(emitter);
+            }
+            Refresh();
+        }
+
+        /// <summary>点数量角标：关一层（不发关回棋盘的来源提示），提示棋盘上这种棋子的可用实例；全在背包时棋盘上不提示。</summary>
+        public void HintDetailPiece(int pieceId)
+        {
+            if (!m_detail.IsOpen)
+                return;
+
+            m_detail.Pop();
+            AddHints(pieceId);
+            Refresh();
+        }
+
+        /// <summary>
+        /// 链卡的购买按钮：按这张卡显示的在售格提交买货架棋子（货架版本、格下标）；飞行起点由调用方随这次提交交给表现层。
+        /// 被拒时按原因提示并整体重算，<paramref name="rejection"/> 给出原因（界面据此播不可购买音效）；
+        /// 被接受时扣钻立即显示，链卡的在售与价格等入仓落地后才重算。卡不在售时不提交。返回是否被接受。
+        /// </summary>
+        public bool BuyDetailPiece(int pieceId, out MergeRejection rejection)
+        {
+            rejection = MergeRejection.None;
+            var card = m_data.Detail?.Chain.Find(item => item.PieceId == pieceId) ?? default;
+            if (!card.OnSale)
+                return false;
+
+            m_buyingFromDetail = true;
+            bool accepted = Submit(MergeCommand.BuyShelfPiece(card.Sale.Revision, card.Sale.Slot), out rejection);
+            m_buyingFromDetail = false;
+            if (rejection != MergeRejection.None)
+                Refresh();
+            return accepted;
+        }
+
+        /// <summary>“前往商城”：关闭全部详情层（不发关闭后的提示），再打开商城。</summary>
+        public void GoShop()
+        {
+            if (m_data.Detail is not { GoShop: true })
+                return;
+
+            m_detail.Clear();
+            Refresh();
+            m_view.OpenShop();
+        }
+
+        /// <summary>把棋盘上这种棋子的可用实例（已经显示出来的）加进待发提示，保持下标升序。</summary>
+        private void AddHints(int pieceId)
+        {
+            var now = m_session.Project();
+            foreach (int cell in MergePieceDetail.UsableCells(m_session.Rules, now, pieceId))
+            {
+                if (m_shown.ShowsLogic(now, cell))
+                    m_hints.Add(cell);
+            }
+            m_hints.Sort();
+        }
+
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
         public void ClaimReward()
         {
@@ -615,6 +767,9 @@ namespace GameLogic
 
             // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
             m_shown.Modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
+            // 详情页直购：入队时的那次重算起，链卡的在售与价格保持到入仓落地。
+            if (m_buyingFromDetail && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
+                m_detailPurchases.Add(commit.After);
             m_queue.Enqueue(commit);
         }
 
@@ -625,6 +780,7 @@ namespace GameLogic
         public void SkipToLatest()
         {
             m_queue.Skip();
+            m_detailPurchases.Clear();
             m_shown.Modal = false;
             m_shown.OrdersEntering = false;
         }
@@ -642,6 +798,9 @@ namespace GameLogic
 
             SkipToLatest();
             m_shown.Selected = -1;
+            // 重连恢复、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
+            m_detail.Clear();
+            m_hints.Clear();
             m_notice = m_session.NeedsReplay is bool replay ? m_texts.Text(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
             Refresh();
         }
@@ -657,6 +816,7 @@ namespace GameLogic
                 if (now.UndoPiece != 0)
                 {
                     data.Title = m_texts.PieceName(now.UndoPiece);
+                    data.DetailPiece = now.UndoPiece;
                     data.Description = now.UndoGold > 0 ? m_texts.Text(TEXT_UNDO_SELL, now.UndoGold) : m_texts.Text(TEXT_UNDO_DELETE);
                     data.CanUndo = !m_queue.IsLocked(now.UndoCell);
                 }
@@ -687,6 +847,7 @@ namespace GameLogic
                 default:
                     int piece = m_shown.Pieces[selected];
                     data.Title = m_texts.PieceName(piece);
+                    data.DetailPiece = piece;
                     // 来源：气泡的说明是固定文案。
                     data.Description = state == CellState.Bubble ? m_texts.Text(TEXT_BUBBLE) : m_texts.PieceDescription(piece);
                     break;

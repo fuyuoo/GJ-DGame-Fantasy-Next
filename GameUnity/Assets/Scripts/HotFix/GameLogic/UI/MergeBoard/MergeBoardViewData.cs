@@ -43,6 +43,17 @@ namespace GameLogic
         public bool CanDelete;
         /// <summary>没有选中、有可撤销的处置：标题是被处置的棋子，显示撤销按钮。</summary>
         public bool CanUndo;
+        /// <summary>
+        /// 信息栏详情按钮打开的棋子，0 为不显示按钮：选中的格子看得到棋子（遮罩格不算），或可撤销状态下刚处置的那颗。
+        /// </summary>
+        public int DetailPiece;
+        /// <summary>合成链详情页栈顶这一层；为空时详情页关闭。</summary>
+        public MergePieceDetailData Detail;
+        /// <summary>
+        /// 这次重算要提示（抖动并闪光）的棋盘格，按下标升序：点数量角标的同种棋子，或关回棋盘时的来源发射器。
+        /// 只在发出提示的那一次重算里有值。
+        /// </summary>
+        public readonly List<int> Hints = new();
         public bool CanInteract;
         public bool CanRetry;
         /// <summary>订单栏里还没完成的订单，按显示顺序：可交付的在前，同类按当天订单序列。</summary>
@@ -92,6 +103,9 @@ namespace GameLogic
             StaminaCountdown = ShelfCountdown = -1;
             Selected = -1;
             Title = Description = StaminaRecovery = null;
+            DetailPiece = 0;
+            Detail = null;
+            Hints.Clear();
             ReleasePrice = SkipPrice = StaminaOriginalPrice = -1;
             CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = CanClaimDay = OrdersEntering =
                 StaminaFree = ShelfShown = false;
@@ -117,15 +131,18 @@ namespace GameLogic
         public readonly int DiscountOff;
         /// <summary>剩余可买数（“剩余：N”）。</summary>
         public readonly int Remaining;
+        /// <summary>订单关系底框：棋子是订单栏里某张订单（含正在播完成表现、尚未离栏的）的需求棋子，按当前订单栏现算。</summary>
+        public readonly bool OrderFrame;
 
         /// <param name="discount">首购折扣（万分比），0 为没有折扣。</param>
-        public MergeShelfSlotView(int piece, int price, int discount, int remaining)
+        public MergeShelfSlotView(int piece, int price, int discount, int remaining, bool orderFrame)
         {
             Piece = piece;
             Price = price;
             Discounted = discount != 0;
             DiscountOff = Discounted ? (MergeShopSettings.BasisPoints - discount) / BASIS_POINTS_PER_PERCENT : 0;
             Remaining = remaining;
+            OrderFrame = orderFrame;
         }
 
         /// <summary>已售罄：有棋子且剩余为 0。点它只播不可购买音效、不提交。</summary>
@@ -211,6 +228,11 @@ namespace GameLogic
         public IReadOnlyList<PieceCount> Requirements;
         /// <summary>每个需求项已有的数量，顺序同需求；见 <see cref="MergeOrderProgress.Owned"/>。</summary>
         public IReadOnlyList<int> Owned;
+        /// <summary>
+        /// 每个需求项的“商城可购”角标，顺序同需求：显示货架区且该棋子在售（<see cref="MergeGame.TryFindShelfSale"/>）。
+        /// 只看在售，需求已够或整单已齐时照样显示。
+        /// </summary>
+        public bool[] ShopBadges;
         public IReadOnlyList<RewardEntry> Rewards;
         /// <summary>需求都凑齐了，而且这张卡没有在播放完成动画。</summary>
         public bool Deliverable;

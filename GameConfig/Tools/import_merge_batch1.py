@@ -31,6 +31,11 @@
   - 名称与说明：文本 ID = 50000000 + 来源 ItemTipsTitle / ItemTipsDescription；中文取 LanguageCN，
     缺失取 Language，英文取 LanguageEN。
   - 图标：来源 ResourceId 在 ItemResource 中的资源名，即本工程 UIRaw/Atlas/MergePiece 下的资源地址。
+  - 生产来源链（合成链详情页用，spec #208，只导客户端）：取 OriginItemTypeIDId，0 为没有。来源链必须是本表里
+    含发射器的链；来源链没有发射器的已知清单（西式晚餐 1301–1309 → 链 16，靠未导入的一次性发射器 1205 产出）
+    填 0。来源链不存在、来源链没有发射器且不在已知清单、来源链等于自己的链时，列出棋子 ID 并停止，不写任何表。
+  - 详情说明文本（合成链详情页用，只导客户端）：文本 ID = 50000000 + 来源 ItemInfo，来源为 0 时留空（只有资源棋子
+    有值）；文本取法同名称，同一文本被多个棋子共用时只写一行。与说明列（ItemTipsDescription）不是同一段文本。
 - 格子状态表（来源 ItemStatus）：导入 7 行的移动、合成、拖拽、作为目标开关和下一状态；
   普通格的交付订单开关修正为可交付；可激活、可处置、可入包三列只有普通格为 true（来源 CanTap 沿用“可选中”
   的含义，7 行全为 true，不导入）；CanMatchOrder、CanUnlockMask_Level 不导入。
@@ -68,6 +73,8 @@ EMITTERS = {(2, 1): "手动", (2, 2): "自动"}
 # 日奖励里过滤掉的四类，键为 (ItemType1, ItemType2)；整类过滤写 (ItemType1, None)。
 DAY_REWARD_FILTERS = {(5, None): "宝箱", (3, None): "策略道具", (7, 1): "万能", (7, 2): "剪刀"}
 EXPERIENCE = 4
+# 来源链在本工程没有发射器的已知行：棋子 ID → 来源链。这些行的生产来源链填 0。
+SOURCELESS = dict.fromkeys(range(1301, 1310), 16)
 
 
 class Reader:
@@ -215,7 +222,29 @@ def main(source):
             raise SystemExit(f"{where} 引用了未导入的棋子 {piece_id}")
         return piece_id
 
-    piece_rows, text_rows, cut, shop_prices, lower = [], [], [], {}, {}
+    chains = {item["ItemTypeID"] for item in pieces}
+    emitter_chains = {item["ItemTypeID"] for item in pieces if (item["ItemType1"], item["ItemType2"]) in EMITTERS}
+    source_problems, sourceless, sourced = [], [], 0
+
+    def source_chain(item):
+        nonlocal sourced
+        piece_id, origin = item["ID"], item["OriginItemTypeIDId"]
+        if not origin:
+            return 0
+        if origin == item["ItemTypeID"]:
+            source_problems.append(f"棋子 {piece_id} 的来源链 {origin} 是自己的链")
+        elif origin not in chains:
+            source_problems.append(f"棋子 {piece_id} 的来源链 {origin} 不存在")
+        elif origin in emitter_chains:
+            sourced += 1
+            return origin
+        elif SOURCELESS.get(piece_id) == origin:
+            sourceless.append(piece_id)
+        else:
+            source_problems.append(f"棋子 {piece_id} 的来源链 {origin} 没有发射器，且不在已知清单")
+        return 0
+
+    piece_rows, text_rows, cut, shop_prices, lower, details = [], [], [], {}, {}, {}
     for item in pieces:
         piece_id, kind = item["ID"], item["ItemType1"]
         emit_mode = EMITTERS.get((kind, item["ItemType2"]))
@@ -238,6 +267,9 @@ def main(source):
         bag = [(known(entry[0], f"棋子 {piece_id} 掉落袋"), entry[1]) for entry in item["DropItemPoint"]] if emitter else []
         depleted = item["DropItemLastID"] if emitter else 0
         texts = [TEXT_ID_BASE + item[key] for key in ("ItemTipsTitle", "ItemTipsDescription")]
+        detail = TEXT_ID_BASE + item["ItemInfo"] if item["ItemInfo"] else None
+        if detail:
+            details.setdefault(detail, []).append(piece_id)
         piece_rows.append([
             piece_id, KINDS[kind],
             emit_mode, RESOURCES[item["ItemType2"]] if resource else None, item["ItemLevel"],
@@ -247,10 +279,17 @@ def main(source):
             ";".join(",".join(map(str, entry)) for entry in bag) or None,
             item["NumberDropPerStack"] if emitter else 0, item["MaxStack"] if emitter else 0,
             item["StackRecharge"] if emitter else 0, item["SpeedUpCost"] if emitter else 0,
-            known(depleted, f"棋子 {piece_id} 耗尽物") if depleted else None, *texts, icons[item["ResourceId"]]])
+            known(depleted, f"棋子 {piece_id} 耗尽物") if depleted else None, *texts, icons[item["ResourceId"]],
+            source_chain(item), detail])
         for text_id, note in zip(texts, ("名称", "说明")):
             source_id = text_id - TEXT_ID_BASE
             text_rows.append((text_id, f"棋子 {piece_id} {note}", chinese[source_id], english[source_id]))
+    if source_problems:
+        raise SystemExit("棋子生产来源链校验失败，未写任何表：\n" + "\n".join(source_problems))
+    for text_id, owners in details.items():
+        source_id = text_id - TEXT_ID_BASE
+        text_rows.append((text_id, f"棋子 {'、'.join(map(str, owners))} 详情说明", chinese[source_id],
+                          english[source_id]))
     text_rows = sorted(set(text_rows))
 
     statuses = load("ItemStatus", read_status)
@@ -351,6 +390,8 @@ def main(source):
             ("NameTextId", "int#ref=TbTextConfig", None, "名称文本 ID"),
             ("DescTextId", "int#ref=TbTextConfig", None, "说明文本 ID"),
             ("Icon", "string", "c", "图标资源地址（UIRaw/Atlas/MergePiece 下的文件名）"),
+            ("SourceChainId", "int", "c", "生产来源链：含发射器的链 ID，0 为没有（合成链详情页；导入脚本校验）"),
+            ("DetailTextId", "int#ref=TbTextConfig?", "c", "详情说明文本 ID，空为没有（合成链详情页，只有资源棋子有）"),
         ], piece_rows),
         "棋子文本": write_text(text_rows),
         "格子状态表": write("格子状态配置表.xlsx", "格子状态配置表", [
@@ -405,6 +446,9 @@ def main(source):
     print(f"订单需求 {len(needed)} 种棋子，不可售：{'、'.join(map(str, unsold)) or '无'}；"
           f"低一级不可售：{'、'.join(unsold_lower) or '无'}；"
           f"合成结果被多颗棋子共用：{'、'.join(f'{k}←{v}' for k, v in lower.items() if len(v) > 1) or '无'}")
+    print(f"生产来源链：有来源 {sourced} 行；来源链没有发射器而置 0 的 {len(sourceless)} 行："
+          + "、".join(map(str, sourceless)))
+    print(f"详情说明：{sum(map(len, details.values()))} 行棋子有值，共 {len(details)} 段文本")
     print(f"来源订单 {len(orders)} 行，未被日奖励引用而不导入 {len(orders) - len(order_rows)} 行；"
           f"剔除经验奖励 {experience} 条")
     print(f"来源日奖励 {sum(len(day['DayRewards']) for day in days)} 条，过滤："

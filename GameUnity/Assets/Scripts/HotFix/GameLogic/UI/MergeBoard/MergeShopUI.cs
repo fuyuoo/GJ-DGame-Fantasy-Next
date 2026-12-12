@@ -22,6 +22,8 @@ namespace GameLogic
         public MergeStaminaBuy Buy;
         public MergeShelfBuy BuyShelf;
         public MergeShelfRefresh RefreshShelf;
+        /// <summary>点货架格的“!”：打开这颗棋子的详情页（商城上下文）。</summary>
+        public Action<int> OpenDetail;
         /// <summary>商城打开期间由商城设置：棋盘页每次整体重算后用新的显示参数调用；关闭时清空。</summary>
         public Action<MergeBoardViewData> Changed;
         /// <summary>商城打开期间由商城设置：逻辑时间走到新的一秒、只更新倒计时时调用；关闭时清空。</summary>
@@ -32,7 +34,7 @@ namespace GameLogic
 
     /// <summary>
     /// 商城窗口，按来源工程 UI_Shop_Merge 的体力页还原（非全屏，底图盖满整屏，顶栏由棋盘页排在它之上）：标题、能量横幅和一个体力商品格，
-    /// 以及货架区（取图说明 11.6 方案 A）：道具格只留标题横幅写刷新倒计时，6 个棋子格 <see cref="MergeShelfSlot"/> 和“更换商品”按钮，
+    /// 以及货架区（取图说明 11.6 方案 A）：道具格只留标题横幅写刷新倒计时，6 个棋子格 <see cref="MergeShelfSlot"/>（“!”打开详情页）和“更换商品”按钮，
     /// 界面显示的经营日没到解锁日、或解锁后货架还没生成时整块隐藏；列表可纵向滚动。来源的页签栏、体力宝箱格、两个道具格不迁。
     /// 开关动效照来源片段 fx_ani_shop_open_500 / _close_500 与 fx_ani_shop_tab_open_500 / _close_500 用 DOTween 重做；
     /// 打开音效由棋盘页的入口播（来源顶栏代码），关闭按钮播 1100051。
@@ -95,7 +97,7 @@ namespace GameLogic
                 m_itemShelfSlot6 }.Select((node, index) =>
             {
                 var slot = CreateWidget<MergeShelfSlot>(node);
-                slot.Init(index, OnClickShelfSlot);
+                slot.Init(index, OnClickShelfSlot, OnClickShelfInfo);
                 return slot;
             }).ToArray();
             m_data = (MergeShopData)UserData;
@@ -110,6 +112,7 @@ namespace GameLogic
         // 货架区（道具格横幅与货架块）随解锁一起显隐。
         private void Show(MergeBoardViewData data)
         {
+            m_data.View = data;
             m_textShopStaminaAmount.gameObject.SetActive(data.StaminaPerPurchase > 1);
             m_textShopStaminaAmount.text = data.StaminaPerPurchase.ToString();
             m_textShopStaminaPrice.text = data.StaminaFree ? G.R(TEXT_FREE) : data.StaminaPrice.ToString();
@@ -153,6 +156,13 @@ namespace GameLogic
             if (rejection != MergeRejection.SoldOut)
                 PlayPress(slot.BuyButton);
             PlayCannotBuy(rejection);
+        }
+
+        // 来源 ShopInteractionAdapter：点“!”打开这一格棋子的详情页，详情页叠在商城之上。
+        private void OnClickShelfInfo(MergeShelfSlot slot)
+        {
+            if (!m_closing)
+                m_data.OpenDetail(m_data.View.ShelfSlots[slot.Index].Piece);
         }
 
         private partial void OnClickRefreshShelfBtn()

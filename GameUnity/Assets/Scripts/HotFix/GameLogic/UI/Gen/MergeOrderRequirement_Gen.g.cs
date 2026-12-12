@@ -16,20 +16,25 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private Image m_imgBackground;
-		private Image m_imgIcon;
+		private Button m_btnIcon;
+		private GameObject m_goShopBadge;
 		private Text m_textCount;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_imgBackground = m_bindComponent.GetComponent<Image>(0);
-			m_imgIcon = m_bindComponent.GetComponent<Image>(1);
-			m_textCount = m_bindComponent.GetComponent<Text>(2);
+			m_btnIcon = m_bindComponent.GetComponent<Button>(1);
+			m_goShopBadge = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
+			m_textCount = m_bindComponent.GetComponent<Text>(3);
+			m_btnIcon.onClick.AddListener(OnClickIconBtn);
 		}
 
 		#endregion
 
 		#region 事件
+
+		private partial void OnClickIconBtn();
 
 		#endregion
 	}

@@ -18,7 +18,8 @@ namespace GameLogic
     /// <c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c> 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// 领取日奖励时（spec #167 Q6、Q9）：奖励弹窗点下领取即放行，日奖励第 i 条收益从弹窗第 i 个奖励图标处起飞、多等 0.4i 秒，
     /// 奖励飞行层在弹窗关闭前画在弹窗与压暗之上。买体力的体力从体力不足弹窗或商城随提交给出的起飞点飞出（见 <see cref="BuyStamina"/>）；
-    /// 买货架棋子从商城被点格子的图标克隆一份飞向来源的固定视口点（见 <see cref="BuyShelfPiece"/>）。
+    /// 买货架棋子从商城被点格子的图标克隆一份飞向来源的固定视口点（见 <see cref="BuyShelfPiece"/>），
+    /// 详情页直购从链卡图标飞向临时奖励仓入口（见 <see cref="BuyDetailPiece"/>）。
     /// </summary>
     internal sealed class MergeBoardPresenter
     {
@@ -106,8 +107,9 @@ namespace GameLogic
         // 买体力的起飞点，按提交顺序排队：体力不足弹窗（来源取吉祥物身体节点）或商城（被点商品格的图标）提交前排入，
         // 被拒或被挡下时撤回；被接受的每条买体力指令播体力收益时取走队头。
         private readonly List<Vector3> m_staminaOrigins = new();
-        // 买货架棋子的起飞图标（奖励飞行层里的位置与大小），同样按提交顺序排队：商城点货架格提交前排入，被拒或被挡下时撤回。
-        private readonly List<(Vector3 Position, Vector2 Size)> m_shelfOrigins = new();
+        // 买货架棋子的起飞图标（奖励飞行层里的位置与大小），同样按提交顺序排队：商城点货架格或详情页点链卡购买提交前排入，
+        // 被拒或被挡下时撤回。ToDepot：详情页直购，落点是临时奖励仓入口（商城购买落在固定视口点）。
+        private readonly List<(Vector3 Position, Vector2 Size, bool ToDepot)> m_shelfOrigins = new();
         // 正在飞、把奖励飞行层排到弹窗或商城之上的买体力与买货架棋子表现条数：最后一条飞完才回到随棋盘页排序。
         private int m_flightsAbove;
 
@@ -150,10 +152,19 @@ namespace GameLogic
         /// 提交一次买货架棋子，被点格子的图标（位置与大小）绑定到这次提交，规则同 <see cref="BuyStamina"/>：
         /// 被接受的指令播棋子入仓时按提交顺序取走，从这里克隆一份图标起飞。
         /// </summary>
-        public bool BuyShelfPiece(RectTransform icon, Func<bool> submit)
+        public bool BuyShelfPiece(RectTransform icon, Func<bool> submit) => SubmitShelfPiece(icon, false, submit);
+
+        /// <summary>
+        /// 详情页链卡直购（同样是买货架棋子指令）：链卡图标绑定到这次提交，规则同 <see cref="BuyShelfPiece"/>，
+        /// 落点换成临时奖励仓入口（来源 UI_ItemDetail 飞向棋盘页临时奖励仓的领取锚点）。
+        /// </summary>
+        public bool BuyDetailPiece(RectTransform icon, Func<bool> submit) => SubmitShelfPiece(icon, true, submit);
+
+        private bool SubmitShelfPiece(RectTransform icon, bool toDepot, Func<bool> submit)
         {
             float scale = icon.lossyScale.x / m_tfRewardFly.lossyScale.x;
-            return SubmitWithOrigin(m_shelfOrigins, (icon.TransformPoint(icon.rect.center), icon.rect.size * scale), submit);
+            return SubmitWithOrigin(m_shelfOrigins, (icon.TransformPoint(icon.rect.center), icon.rect.size * scale, toDepot),
+                submit);
         }
 
         // 起飞点在提交前排入队尾（提交内就可能开始播表现），没被接受时撤回。
@@ -358,14 +369,15 @@ namespace GameLogic
         /// <summary>
         /// 买货架棋子（来源 ShopViewAdapter）：扣钻不延迟；棋子入仓时从这次提交带的格子图标克隆一份，照来源时序飞到固定视口点
         /// (0.04, 0.85)（临时奖励仓入口被商城底图盖住，来源同样不飞向入口），落地时仓角标加一并播到账音效。
-        /// 商城开着时奖励飞行层排到商城和顶栏之上。没有起飞图标（不经商城提交）时直接落地、不飞。
+        /// 详情页直购（来源 UI_ItemDetail，时序相同）从链卡图标起飞，落点是临时奖励仓入口。
+        /// 商城或详情页开着时奖励飞行层排到最上面那个窗口（及排在商城之上的顶栏）之上。没有起飞图标（不经界面提交）时直接落地、不飞。
         /// </summary>
         private async UniTask PlayBuyShelfPiece(MergeEvent item, Action land, CancellationToken token)
         {
             if (item.Kind != MergeEventKind.RewardStored || m_shelfOrigins.Count == 0 || token.IsCancellationRequested)
                 return;
 
-            var (from, size) = m_shelfOrigins[0];
+            var (from, size, toDepot) = m_shelfOrigins[0];
             m_shelfOrigins.RemoveAt(0);
             bool above = RaiseRewardFly();
             var flying = new GameObject(REWARD_FLY_NAME, typeof(RectTransform), typeof(Image));
@@ -378,9 +390,19 @@ namespace GameLogic
                 var image = flying.GetComponent<Image>();
                 image.sprite = m_icons.Get(MergeIcons.Piece(item.Piece));
                 image.raycastTarget = false;
-                var screen = Vector2.Scale(SHELF_FLY_VIEWPORT_TARGET, new Vector2(Screen.width, Screen.height));
-                RectTransformUtility.ScreenPointToWorldPointInRectangle((RectTransform)m_tfRewardFly, screen,
-                    m_rewardFlyCanvas.rootCanvas.worldCamera, out var target);
+                Vector3 target;
+                if (toDepot)
+                {
+                    // 仓空时入口以空仓外观先出现、就位，飞向它的栈顶图标。
+                    m_orderBar.ShowDepotIncoming();
+                    target = m_orderBar.Depot.position;
+                }
+                else
+                {
+                    var screen = Vector2.Scale(SHELF_FLY_VIEWPORT_TARGET, new Vector2(Screen.width, Screen.height));
+                    RectTransformUtility.ScreenPointToWorldPointInRectangle((RectTransform)m_tfRewardFly, screen,
+                        m_rewardFlyCanvas.rootCanvas.worldCamera, out target);
+                }
                 var sequence = DOTween.Sequence().SetTarget(rect)
                     .Append(rect.DOScale(SHELF_FLY_POP_SCALE, SHELF_FLY_POP_SECONDS).SetEase(Ease.OutQuad))
                     .AppendInterval(SHELF_FLY_HOLD_SECONDS)
@@ -400,11 +422,21 @@ namespace GameLogic
             }
         }
 
-        /// <summary>体力不足弹窗（正在收起）或商城开着时，奖励飞行层排到它和排在商城之上的顶栏之上；返回是否排上去了。</summary>
+        /// <summary>
+        /// 体力不足弹窗（正在收起）、商城或详情页开着时，奖励飞行层排到其中最上面那个和排在商城之上的顶栏之上；返回是否排上去了。
+        /// </summary>
         private bool RaiseRewardFly()
         {
-            UIWindow cover = GameModule.UIModule.GetWindow<MergeStaminaPopupUI>();
-            cover ??= GameModule.UIModule.GetWindow<MergeShopUI>();
+            UIWindow cover = null;
+            foreach (UIWindow window in new UIWindow[]
+                     {
+                         GameModule.UIModule.GetWindow<MergeStaminaPopupUI>(), GameModule.UIModule.GetWindow<MergeShopUI>(),
+                         GameModule.UIModule.GetWindow<MergePieceDetailUI>()
+                     })
+            {
+                if (window != null && (cover == null || window.SortingOrder > cover.SortingOrder))
+                    cover = window;
+            }
             if (cover == null)
                 return false;
             m_flightsAbove++;

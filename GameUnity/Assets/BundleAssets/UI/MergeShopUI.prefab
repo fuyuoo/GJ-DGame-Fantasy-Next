@@ -11,8 +11,9 @@ GameObject:
   - component: {fileID: 5507925431668151520}
   - component: {fileID: 3360167621827623889}
   - component: {fileID: 6941952871599771941}
+  - component: {fileID: 756460933688405194}
   m_Layer: 5
-  m_Name: InfoImage
+  m_Name: m_btnShelfInfo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -75,6 +76,50 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 1
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &756460933688405194
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 21316783598083605}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Navigation:
+    m_Mode: 3
+    m_WrapAround: 0
+    m_SelectOnUp: {fileID: 0}
+    m_SelectOnDown: {fileID: 0}
+    m_SelectOnLeft: {fileID: 0}
+    m_SelectOnRight: {fileID: 0}
+  m_Transition: 1
+  m_Colors:
+    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
+    m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
+    m_ColorMultiplier: 1
+    m_FadeDuration: 0.1
+  m_SpriteState:
+    m_HighlightedSprite: {fileID: 0}
+    m_PressedSprite: {fileID: 0}
+    m_SelectedSprite: {fileID: 0}
+    m_DisabledSprite: {fileID: 0}
+  m_AnimationTriggers:
+    m_NormalTrigger: Normal
+    m_HighlightedTrigger: Highlighted
+    m_PressedTrigger: Pressed
+    m_SelectedTrigger: Selected
+    m_DisabledTrigger: Disabled
+  m_Interactable: 1
+  m_TargetGraphic: {fileID: 6941952871599771941}
+  m_OnClick:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &116700784059125247
 GameObject:
   m_ObjectHideFlags: 0
@@ -247,11 +292,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_components:
+  - {fileID: 7946171036768084436}
   - {fileID: 6480310397039549143}
   - {fileID: 8774354784065142752}
   - {fileID: 228970457475519444}
   - {fileID: 4282319397391950578}
   - {fileID: 3064226578755545565}
+  - {fileID: 6738327778159469767}
   - {fileID: 2704427334683786337}
   - {fileID: 8364995582242814494}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
@@ -689,11 +736,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_components:
+  - {fileID: 3312470283550938981}
   - {fileID: 386592703753196725}
   - {fileID: 1140317865084282349}
   - {fileID: 2726044158789559445}
   - {fileID: 9109853946263627516}
   - {fileID: 2824667902379941164}
+  - {fileID: 756460933688405194}
   - {fileID: 8752890382622329182}
   - {fileID: 4470443541781100678}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
@@ -715,7 +764,7 @@ GameObject:
   - component: {fileID: 7455115375764498966}
   - component: {fileID: 58774783458710910}
   m_Layer: 5
-  m_Name: OrderLatticeBG
+  m_Name: m_goShelfOrderFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -768,7 +817,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 6b411e562cb344042a96757b795587ae, type: 3}
+  m_Sprite: {fileID: 21300000, guid: a6d8b31f814f2764eab1be28d1c17ebf, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -1098,11 +1147,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_components:
+  - {fileID: 6538659532205229477}
   - {fileID: 329005436949268325}
   - {fileID: 3625084154623404179}
   - {fileID: 6375458795867852145}
   - {fileID: 7414289636143047352}
   - {fileID: 639114150548979437}
+  - {fileID: 6748936119862346732}
   - {fileID: 1863280157343529680}
   - {fileID: 4717982581071830707}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
@@ -1207,11 +1258,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_components:
+  - {fileID: 697880119357306323}
   - {fileID: 6896435236107601045}
   - {fileID: 5670009618903014549}
   - {fileID: 1683272096970866629}
   - {fileID: 1983845907692078293}
   - {fileID: 3512372304063962245}
+  - {fileID: -1405702740794799191}
   - {fileID: 691535722309563677}
   - {fileID: 7616686313279785353}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
@@ -1528,7 +1581,7 @@ GameObject:
   - component: {fileID: 6388967702908489158}
   - component: {fileID: 4045609297547698996}
   m_Layer: 5
-  m_Name: OrderLatticeBG
+  m_Name: m_goShelfOrderFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1581,7 +1634,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 6b411e562cb344042a96757b795587ae, type: 3}
+  m_Sprite: {fileID: 21300000, guid: a6d8b31f814f2764eab1be28d1c17ebf, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -2194,7 +2247,7 @@ GameObject:
   - component: {fileID: 6890482499002618436}
   - component: {fileID: 5519160434285763769}
   m_Layer: 5
-  m_Name: OrderLatticeBG
+  m_Name: m_goShelfOrderFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2247,7 +2300,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 6b411e562cb344042a96757b795587ae, type: 3}
+  m_Sprite: {fileID: 21300000, guid: a6d8b31f814f2764eab1be28d1c17ebf, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -2340,8 +2393,9 @@ GameObject:
   - component: {fileID: 750127582501579531}
   - component: {fileID: 2125508773636679174}
   - component: {fileID: 1646691277744810973}
+  - component: {fileID: -7616192801628627354}
   m_Layer: 5
-  m_Name: InfoImage
+  m_Name: m_btnShelfInfo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2404,6 +2458,50 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 1
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &-7616192801628627354
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2525589182460879111}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Navigation:
+    m_Mode: 3
+    m_WrapAround: 0
+    m_SelectOnUp: {fileID: 0}
+    m_SelectOnDown: {fileID: 0}
+    m_SelectOnLeft: {fileID: 0}
+    m_SelectOnRight: {fileID: 0}
+  m_Transition: 1
+  m_Colors:
+    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
+    m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
+    m_ColorMultiplier: 1
+    m_FadeDuration: 0.1
+  m_SpriteState:
+    m_HighlightedSprite: {fileID: 0}
+    m_PressedSprite: {fileID: 0}
+    m_SelectedSprite: {fileID: 0}
+    m_DisabledSprite: {fileID: 0}
+  m_AnimationTriggers:
+    m_NormalTrigger: Normal
+    m_HighlightedTrigger: Highlighted
+    m_PressedTrigger: Pressed
+    m_SelectedTrigger: Selected
+    m_DisabledTrigger: Disabled
+  m_Interactable: 1
+  m_TargetGraphic: {fileID: 1646691277744810973}
+  m_OnClick:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &2631738659085311894
 GameObject:
   m_ObjectHideFlags: 0
@@ -2751,8 +2849,9 @@ GameObject:
   - component: {fileID: 160982182407350285}
   - component: {fileID: 5223532330999343116}
   - component: {fileID: 1765073118535139684}
+  - component: {fileID: 6748936119862346732}
   m_Layer: 5
-  m_Name: InfoImage
+  m_Name: m_btnShelfInfo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2815,6 +2914,50 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 1
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &6748936119862346732
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2970287519468254373}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Navigation:
+    m_Mode: 3
+    m_WrapAround: 0
+    m_SelectOnUp: {fileID: 0}
+    m_SelectOnDown: {fileID: 0}
+    m_SelectOnLeft: {fileID: 0}
+    m_SelectOnRight: {fileID: 0}
+  m_Transition: 1
+  m_Colors:
+    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
+    m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
+    m_ColorMultiplier: 1
+    m_FadeDuration: 0.1
+  m_SpriteState:
+    m_HighlightedSprite: {fileID: 0}
+    m_PressedSprite: {fileID: 0}
+    m_SelectedSprite: {fileID: 0}
+    m_DisabledSprite: {fileID: 0}
+  m_AnimationTriggers:
+    m_NormalTrigger: Normal
+    m_HighlightedTrigger: Highlighted
+    m_PressedTrigger: Pressed
+    m_SelectedTrigger: Selected
+    m_DisabledTrigger: Disabled
+  m_Interactable: 1
+  m_TargetGraphic: {fileID: 1765073118535139684}
+  m_OnClick:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &2995223378447193637
 GameObject:
   m_ObjectHideFlags: 0
@@ -3249,11 +3392,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_components:
+  - {fileID: 2628072619659404961}
   - {fileID: 2313071751334921012}
   - {fileID: 4904148799298377436}
   - {fileID: 8674610816135543031}
   - {fileID: 9216797343992336717}
   - {fileID: 2663037458649046060}
+  - {fileID: -5326023127241243380}
   - {fileID: 2778331464364768495}
   - {fileID: 6405209052918036722}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
@@ -3274,8 +3419,9 @@ GameObject:
   - component: {fileID: 4014080691342733177}
   - component: {fileID: 4984414189791073200}
   - component: {fileID: 2001137325201818861}
+  - component: {fileID: -5326023127241243380}
   m_Layer: 5
-  m_Name: InfoImage
+  m_Name: m_btnShelfInfo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3338,6 +3484,50 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 1
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &-5326023127241243380
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3083983125947001515}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Navigation:
+    m_Mode: 3
+    m_WrapAround: 0
+    m_SelectOnUp: {fileID: 0}
+    m_SelectOnDown: {fileID: 0}
+    m_SelectOnLeft: {fileID: 0}
+    m_SelectOnRight: {fileID: 0}
+  m_Transition: 1
+  m_Colors:
+    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
+    m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
+    m_ColorMultiplier: 1
+    m_FadeDuration: 0.1
+  m_SpriteState:
+    m_HighlightedSprite: {fileID: 0}
+    m_PressedSprite: {fileID: 0}
+    m_SelectedSprite: {fileID: 0}
+    m_DisabledSprite: {fileID: 0}
+  m_AnimationTriggers:
+    m_NormalTrigger: Normal
+    m_HighlightedTrigger: Highlighted
+    m_PressedTrigger: Pressed
+    m_SelectedTrigger: Selected
+    m_DisabledTrigger: Disabled
+  m_Interactable: 1
+  m_TargetGraphic: {fileID: 2001137325201818861}
+  m_OnClick:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &3231416715185357392
 GameObject:
   m_ObjectHideFlags: 0
@@ -4165,11 +4355,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_components:
+  - {fileID: 1680380163724947535}
   - {fileID: 570030549327623668}
   - {fileID: 1331639804496776674}
   - {fileID: 2588557688255040951}
   - {fileID: 4275229299134127114}
   - {fileID: 3848689954295327757}
+  - {fileID: -7616192801628627354}
   - {fileID: 6532122340516651618}
   - {fileID: 3878538629498402738}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
@@ -4286,7 +4478,7 @@ GameObject:
   - component: {fileID: 2008911516747574130}
   - component: {fileID: 1398631436584107670}
   m_Layer: 5
-  m_Name: OrderLatticeBG
+  m_Name: m_goShelfOrderFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4339,7 +4531,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 6b411e562cb344042a96757b795587ae, type: 3}
+  m_Sprite: {fileID: 21300000, guid: a6d8b31f814f2764eab1be28d1c17ebf, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -4625,7 +4817,7 @@ GameObject:
   - component: {fileID: 8029758172871097458}
   - component: {fileID: 1989800623640846905}
   m_Layer: 5
-  m_Name: OrderLatticeBG
+  m_Name: m_goShelfOrderFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4678,7 +4870,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 6b411e562cb344042a96757b795587ae, type: 3}
+  m_Sprite: {fileID: 21300000, guid: a6d8b31f814f2764eab1be28d1c17ebf, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -4699,8 +4891,9 @@ GameObject:
   - component: {fileID: 976730396558183795}
   - component: {fileID: 1464655225840969866}
   - component: {fileID: 792804757747276156}
+  - component: {fileID: 6738327778159469767}
   m_Layer: 5
-  m_Name: InfoImage
+  m_Name: m_btnShelfInfo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4763,6 +4956,50 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 1
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &6738327778159469767
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5266575547527262346}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Navigation:
+    m_Mode: 3
+    m_WrapAround: 0
+    m_SelectOnUp: {fileID: 0}
+    m_SelectOnDown: {fileID: 0}
+    m_SelectOnLeft: {fileID: 0}
+    m_SelectOnRight: {fileID: 0}
+  m_Transition: 1
+  m_Colors:
+    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
+    m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
+    m_ColorMultiplier: 1
+    m_FadeDuration: 0.1
+  m_SpriteState:
+    m_HighlightedSprite: {fileID: 0}
+    m_PressedSprite: {fileID: 0}
+    m_SelectedSprite: {fileID: 0}
+    m_DisabledSprite: {fileID: 0}
+  m_AnimationTriggers:
+    m_NormalTrigger: Normal
+    m_HighlightedTrigger: Highlighted
+    m_PressedTrigger: Pressed
+    m_SelectedTrigger: Selected
+    m_DisabledTrigger: Disabled
+  m_Interactable: 1
+  m_TargetGraphic: {fileID: 792804757747276156}
+  m_OnClick:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &5302833217327844742
 GameObject:
   m_ObjectHideFlags: 0
@@ -5039,7 +5276,7 @@ GameObject:
   - component: {fileID: 2864216370411775645}
   - component: {fileID: 8397733880933286374}
   m_Layer: 5
-  m_Name: OrderLatticeBG
+  m_Name: m_goShelfOrderFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -5092,7 +5329,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 6b411e562cb344042a96757b795587ae, type: 3}
+  m_Sprite: {fileID: 21300000, guid: a6d8b31f814f2764eab1be28d1c17ebf, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -7405,8 +7642,9 @@ GameObject:
   - component: {fileID: 241386015932867735}
   - component: {fileID: 2275363612610068692}
   - component: {fileID: 3996161188423480648}
+  - component: {fileID: -1405702740794799191}
   m_Layer: 5
-  m_Name: InfoImage
+  m_Name: m_btnShelfInfo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -7469,6 +7707,50 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 1
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &-1405702740794799191
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8202014607188226361}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Navigation:
+    m_Mode: 3
+    m_WrapAround: 0
+    m_SelectOnUp: {fileID: 0}
+    m_SelectOnDown: {fileID: 0}
+    m_SelectOnLeft: {fileID: 0}
+    m_SelectOnRight: {fileID: 0}
+  m_Transition: 1
+  m_Colors:
+    m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
+    m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
+    m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
+    m_ColorMultiplier: 1
+    m_FadeDuration: 0.1
+  m_SpriteState:
+    m_HighlightedSprite: {fileID: 0}
+    m_PressedSprite: {fileID: 0}
+    m_SelectedSprite: {fileID: 0}
+    m_DisabledSprite: {fileID: 0}
+  m_AnimationTriggers:
+    m_NormalTrigger: Normal
+    m_HighlightedTrigger: Highlighted
+    m_PressedTrigger: Pressed
+    m_SelectedTrigger: Selected
+    m_DisabledTrigger: Disabled
+  m_Interactable: 1
+  m_TargetGraphic: {fileID: 3996161188423480648}
+  m_OnClick:
+    m_PersistentCalls:
+      m_Calls: []
 --- !u!1 &8210960477148414763
 GameObject:
   m_ObjectHideFlags: 0

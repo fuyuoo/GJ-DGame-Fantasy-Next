@@ -14,7 +14,8 @@ namespace GameLogic
     /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
-    /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>。
+    /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
+    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -42,6 +43,7 @@ namespace GameLogic
         private MergeShopData m_shopData;
         // 打开着的商城；顶栏每帧排到它之上一层（商城的排序在创建之后才定，之后也可能随窗口栈重排）。
         private MergeShopUI m_shop;
+        private MergePieceDetailPage m_detailPage;
 
         public override bool FullScreen => true;
 
@@ -62,12 +64,19 @@ namespace GameLogic
             m_shopData = new MergeShopData
             {
                 Buy = BuyStaminaFrom, BuyShelf = BuyShelfPieceFrom,
-                RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown
+                RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown,
+                OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Shop)
             };
-            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts());
+            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig());
+            m_detailPage = new MergePieceDetailPage
+            {
+                Icons = m_icons, ShowPiece = m_viewLogic.ShowDetailPiece, OpenSource = m_viewLogic.OpenDetailSource,
+                Close = m_viewLogic.CloseDetail, Hint = m_viewLogic.HintDetailPiece, Buy = BuyDetailPieceFrom,
+                GoShop = m_viewLogic.GoShop
+            };
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
-                m_viewLogic.ClaimDayReward);
+                m_viewLogic.ClaimDayReward, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectOrders,
                 m_rectOrderScroll, m_orderBar.Template.rectTransform, m_orderBar.Template.Card, m_rectScenery,
                 m_rectWindowFrame);
@@ -93,6 +102,8 @@ namespace GameLogic
         private partial void OnClickShopBtn() => OpenShop();
 
         private partial void OnClickStaminaAddBtn() => OpenShop();
+
+        void IMergeBoardView.OpenShop() => OpenShop();
 
         private void OpenShop()
         {
@@ -140,6 +151,8 @@ namespace GameLogic
 
         private partial void OnClickSaveBtn() => m_offline.Save();
 
+        private partial void OnClickPieceDetailBtn() => m_viewLogic.OpenSelectedDetail();
+
         // 清空要连点两次：第一次把按钮文字换成确认。
         private partial void OnClickClearBtn()
         {
@@ -167,13 +180,14 @@ namespace GameLogic
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
         }
 
-        // 重连恢复、服务器纠正：体力不足弹窗和商城关掉，棋盘按完整状态重建。
+        // 重连恢复、服务器纠正：体力不足弹窗、商城与详情页直接关掉（详情页不播关闭动画），棋盘按完整状态重建。
         private void OnStateRestored(IMergeBoardSession session)
         {
             if (session == m_viewLogic.Session)
             {
                 GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
                 GameModule.UIModule.CloseWindow<MergeShopUI>();
+                GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
             }
             m_viewLogic.OnStateRestored(session);
         }
@@ -185,6 +199,7 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
             m_shopData.Shown = null;
             GameModule.UIModule.CloseWindow<MergeShopUI>();
+            GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
             m_viewLogic.Dispose();
             m_grid.Dispose();
             m_icons.Dispose();
@@ -207,6 +222,10 @@ namespace GameLogic
             m_staminaPopup.Changed?.Invoke(data);
             m_shopData.Changed?.Invoke(data);
             m_grid.Render(data);
+            ShowDetail(data.Detail);
+            // 点数量角标或关回棋盘时要提示的格子：棋子抖动并播粒子。
+            foreach (int cell in data.Hints)
+                m_grid.Cell(cell).PlayHint();
 
             // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
             m_goStaminaCountdown.SetActive(data.StaminaCountdown >= 0);
@@ -232,6 +251,7 @@ namespace GameLogic
 
             // 来源信息栏在没有选中时是空的。
             m_goInfoTitle.SetActive(!string.IsNullOrEmpty(data.Title));
+            m_btnPieceDetail.gameObject.SetActive(data.DetailPiece != 0);
             m_textInfoTitle.text = data.Title;
             m_textFeedback.text = data.Description;
             m_btnRetry.gameObject.SetActive(data.CanRetry);
@@ -285,6 +305,27 @@ namespace GameLogic
             GameModule.UIModule.ShowWindow<MergeStaminaPopupUI>(m_staminaPopup);
         }
 
+        // 详情页跟着界面逻辑的返回栈：有栈顶就打开或刷新，栈清空就播关闭动画后关窗；关闭动画中又打开时先直接关掉旧窗口。
+        private void ShowDetail(MergePieceDetailData detail)
+        {
+            var window = m_detailPage.Window;
+            if (detail == null)
+            {
+                window?.PlayClose();
+                return;
+            }
+
+            m_detailPage.Detail = detail;
+            if (window is { Closing: false })
+            {
+                window.Show(detail);
+                return;
+            }
+            if (window != null)
+                GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
+            GameModule.UIModule.ShowWindow<MergePieceDetailUI>(m_detailPage);
+        }
+
         // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
         private bool BuyStaminaFrom(Vector3 origin, out MergeRejection rejection)
         {
@@ -299,6 +340,15 @@ namespace GameLogic
         {
             var result = MergeRejection.None;
             bool accepted = m_presenter.BuyShelfPiece(icon, () => m_viewLogic.BuyShelfPiece(slot, out result));
+            rejection = result;
+            return accepted;
+        }
+
+        // 详情页链卡直购：同货架格购买，链卡图标随这次提交交给表现层，入仓时从它克隆起飞、飞向临时奖励仓入口。
+        private bool BuyDetailPieceFrom(int pieceId, RectTransform icon, out MergeRejection rejection)
+        {
+            var result = MergeRejection.None;
+            bool accepted = m_presenter.BuyDetailPiece(icon, () => m_viewLogic.BuyDetailPiece(pieceId, out result));
             rejection = result;
             return accepted;
         }
@@ -317,6 +367,18 @@ namespace GameLogic
         public string PieceName(int pieceId) => G.R(TbMergePieceConfig.DataMap[pieceId].NameTextId);
 
         public string PieceDescription(int pieceId) => G.R(TbMergePieceConfig.DataMap[pieceId].DescTextId);
+    }
+
+    /// <summary>详情页配置来源的正式实现：棋子表只导客户端的生产来源链与详情说明两列。</summary>
+    internal sealed class MergePieceDetailConfig : IMergePieceDetailConfig
+    {
+        public int SourceChainId(int pieceId) => TbMergePieceConfig.DataMap[pieceId].SourceChainId;
+
+        public string DetailText(int pieceId)
+        {
+            int textId = TbMergePieceConfig.DataMap[pieceId].DetailTextId;
+            return textId == 0 ? null : G.R(textId);
+        }
     }
 
     internal static class MergeDesign

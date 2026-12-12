@@ -28,10 +28,11 @@ internal sealed class Board
     public FakeView View { get; } = new();
     public MergeBoardViewLogic Logic { get; }
 
-    public Board(MergeRules rules, long openingTime = Fixture.OpeningTime)
+    /// <param name="details">详情页的生产来源链与说明；默认是 <see cref="ControlledRules.Details"/>。</param>
+    public Board(MergeRules rules, long openingTime = Fixture.OpeningTime, FakePieceDetails? details = null)
     {
         Session = new FakeSession(rules, openingTime);
-        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts());
+        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details());
         Session.Logic = Logic;
         Logic.Refresh();
     }
@@ -206,6 +207,11 @@ internal sealed class FakeView : IMergeBoardView
     public int StaminaPopups { get; private set; }
 
     public void OpenStaminaPopup() => StaminaPopups++;
+
+    /// <summary>收到“打开商城”的次数。</summary>
+    public int ShopOpens { get; private set; }
+
+    public void OpenShop() => ShopOpens++;
 }
 
 /// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>
@@ -233,4 +239,15 @@ internal sealed class FakeTexts : IMergeBoardTexts
     public string PieceName(int pieceId) => $"name{pieceId}";
 
     public string PieceDescription(int pieceId) => $"desc{pieceId}";
+}
+
+/// <summary>详情页配置的假实现：生产来源链与详情说明按棋子 ID 查字典，没填的是 0 与空。</summary>
+internal sealed class FakePieceDetails : IMergePieceDetailConfig
+{
+    public Dictionary<int, int> SourceChains { get; } = [];
+    public Dictionary<int, string> Texts { get; } = [];
+
+    public int SourceChainId(int pieceId) => SourceChains.GetValueOrDefault(pieceId);
+
+    public string DetailText(int pieceId) => Texts.GetValueOrDefault(pieceId);
 }

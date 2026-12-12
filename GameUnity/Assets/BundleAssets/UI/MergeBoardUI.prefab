@@ -1574,7 +1574,7 @@ GameObject:
   - component: {fileID: 8075428020630228259}
   - component: {fileID: 471326757469053201}
   m_Layer: 5
-  m_Name: Info
+  m_Name: m_btnPieceDetail
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1882,7 +1882,7 @@ GameObject:
   - component: {fileID: 3263044157376625694}
   - component: {fileID: 8597588170250066126}
   m_Layer: 5
-  m_Name: m_imgIcon
+  m_Name: m_btnIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2833,6 +2833,7 @@ MonoBehaviour:
   - {fileID: 66457785511742828}
   - {fileID: 5454794331078072503}
   - {fileID: 5931893843375786280}
+  - {fileID: 471326757469053201}
   - {fileID: 6615904614771499552}
   - {fileID: 8708791292152704420}
   - {fileID: 7922634262705386064}
@@ -5040,7 +5041,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_components:
   - {fileID: 4876523495359851017}
-  - {fileID: 6937794875891316137}
+  - {fileID: 5570251193561786460}
+  - {fileID: 150385737894871006}
   - {fileID: 8849293853068208480}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
   className: MergeOrderRequirement
@@ -5948,7 +5950,7 @@ GameObject:
   - component: {fileID: 6937794875891316137}
   - component: {fileID: 5570251193561786460}
   m_Layer: 5
-  m_Name: m_imgIcon
+  m_Name: m_btnIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9170,7 +9172,7 @@ GameObject:
   - component: {fileID: 496186176229237435}
   - component: {fileID: 4770630443707783470}
   m_Layer: 5
-  m_Name: OrderShopBadge
+  m_Name: m_goShopBadge
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9601,7 +9603,7 @@ GameObject:
   - component: {fileID: 8401994925580957424}
   - component: {fileID: 5727751910320421629}
   m_Layer: 5
-  m_Name: OrderShopBadge
+  m_Name: m_goShopBadge
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9715,7 +9717,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_components:
   - {fileID: 5792367057713603135}
-  - {fileID: 3263044157376625694}
+  - {fileID: 8597588170250066126}
+  - {fileID: 4370409482794021494}
   - {fileID: 3271962767151018581}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
   className: MergeOrderRequirement

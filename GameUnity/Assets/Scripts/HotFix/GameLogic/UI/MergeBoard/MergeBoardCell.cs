@@ -16,6 +16,12 @@ namespace GameLogic
         private static readonly Color s_halfMaskTint = new(0.666f, 0.666f, 0.666f, 1f);
         // 订单底板没有默认图：第一次加载完成前不画，免得空图显示成白块。
         private static readonly Action<Image> s_drawLoaded = image => image.enabled = true;
+        private const float HINT_PUNCH = 0.2f;
+        private const float HINT_PUNCH_SECONDS = 1f;
+        private const int HINT_PUNCH_VIBRATO = 6;
+        private const float HINT_SECONDS = 1.5f;
+        private Tween m_hintPunch;
+        private Tween m_hintTimer;
         private ParticleSystem[] m_landingRingParticles;
         private float m_landingRingSeconds;
         private Tween m_landingRingTimer;
@@ -114,11 +120,41 @@ namespace GameLogic
                 .SetTarget(m_goLandingRing).SetLink(gameObject);
         }
 
-        /// <summary>停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画）；没在播的不变。</summary>
+        /// <summary>
+        /// 来源 ItemViewMono.DoPunch：详情页点数量角标或关回棋盘时提示这一格的棋子，缩放抖动一次（幅度 0.2、1 秒、6 次）
+        /// 并播提示粒子 BoardItemOriginEmitterHintEffect，粒子 1.5 秒后收起（来源 HintDuration）；正在播时从头重播。
+        /// </summary>
+        public void PlayHint()
+        {
+            StopHint();
+            m_hintPunch = m_imgPiece.transform.DOPunchScale(Vector3.one * HINT_PUNCH, HINT_PUNCH_SECONDS, HINT_PUNCH_VIBRATO)
+                .SetLink(gameObject).OnKill(() => m_imgPiece.transform.localScale = Vector3.one);
+            // 提示粒子启用时自己起播。
+            m_goOriginHint.SetActive(true);
+            m_hintTimer = DOVirtual.DelayedCall(HINT_SECONDS, StopHintParticles, false).SetTarget(m_goOriginHint)
+                .SetLink(gameObject);
+        }
+
+        /// <summary>停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画、提示）；没在播的不变。</summary>
         public void StopEffects()
         {
             StopLandingRing();
             StopMaskUnlock();
+            StopHint();
+        }
+
+        private void StopHint()
+        {
+            m_hintPunch?.Kill();
+            m_hintPunch = null;
+            StopHintParticles();
+        }
+
+        private void StopHintParticles()
+        {
+            m_hintTimer?.Kill();
+            m_hintTimer = null;
+            m_goOriginHint.SetActive(false);
         }
 
         /// <summary>停掉并收起落地光环；没在播时不变。</summary>
