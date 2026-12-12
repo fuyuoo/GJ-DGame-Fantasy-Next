@@ -106,13 +106,20 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => DetailShown() && !DetailAnimating(), "打开详情页、开窗动画播完");
     }
 
-    /// <summary>从屏幕命中对象派发点击，避免直接调用按钮绕过遮挡、滚动裁切或安全区。</summary>
-    internal static IEnumerator ClickDetailButton(GameObject target)
+    /// <summary>点击与拖放射线使用当前屏幕像素坐标。</summary>
+    private static Vector2 ScreenCenter(GameObject target)
     {
         var rect = (RectTransform)target.transform;
         var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;
         var center = RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center));
         Assert.That(Screen.safeArea.Contains(center), Is.True, $"{target.name} 中心 {center} 位于安全区 {Screen.safeArea}");
+        return center;
+    }
+
+    /// <summary>从屏幕命中对象派发点击，避免直接调用按钮绕过遮挡、滚动裁切或安全区。</summary>
+    internal static IEnumerator ClickDetailButton(GameObject target)
+    {
+        var center = ScreenCenter(target);
         var hit = RaycastTop(center);
         Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(target),
             $"点 {target.name} 中心 {center} 命中 {hit.name}");

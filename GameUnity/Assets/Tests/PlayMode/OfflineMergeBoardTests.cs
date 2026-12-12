@@ -1798,10 +1798,15 @@ public sealed partial class OfflineMergeBoardTests
     internal static IEnumerator DragToBag(int cell)
     {
         var source = Find($"MergeCell{cell}");
-        var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+        var pointer = new PointerEventData(EventSystem.current)
+        {
+            button = PointerEventData.InputButton.Left,
+            pointerPressRaycast = new RaycastResult { module = source.GetComponentInParent<GraphicRaycaster>() },
+            position = ScreenCenter(source)
+        };
         ExecuteEvents.Execute(source, pointer, ExecuteEvents.beginDragHandler);
         var bag = Find("m_btnBag");
-        pointer.position = OrderBounds(bag).center;
+        pointer.position = ScreenCenter(bag);
         ExecuteEvents.Execute(source, pointer, ExecuteEvents.dragHandler);
         var hit = RaycastTop(pointer.position);
         Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(bag), "拖至背包中心可命中");
