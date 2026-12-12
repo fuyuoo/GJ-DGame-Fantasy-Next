@@ -54,6 +54,7 @@ namespace GameLogic
 		private GameObject m_goRewardFlyDiamond;
 		private GameObject m_goRewardFlyPiece;
 		private Canvas m_canvasTopBar;
+		private Button m_btnDay;
 		private Text m_textDay;
 		private Text m_textStamina;
 		private Button m_btnStaminaAdd;
@@ -107,17 +108,18 @@ namespace GameLogic
 			m_goRewardFlyDiamond = m_bindComponent.GetComponent<RectTransform>(35).gameObject;
 			m_goRewardFlyPiece = m_bindComponent.GetComponent<RectTransform>(36).gameObject;
 			m_canvasTopBar = m_bindComponent.GetComponent<Canvas>(37);
-			m_textDay = m_bindComponent.GetComponent<Text>(38);
-			m_textStamina = m_bindComponent.GetComponent<Text>(39);
-			m_btnStaminaAdd = m_bindComponent.GetComponent<Button>(40);
-			m_goStaminaCountdown = m_bindComponent.GetComponent<RectTransform>(41).gameObject;
-			m_textStaminaCountdown = m_bindComponent.GetComponent<Text>(42);
-			m_tfEnergyImg = m_bindComponent.GetComponent<Transform>(43);
-			m_textGold = m_bindComponent.GetComponent<Text>(44);
-			m_tfCoinImg = m_bindComponent.GetComponent<Transform>(45);
-			m_textDiamond = m_bindComponent.GetComponent<Text>(46);
-			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(47);
-			m_btnShop = m_bindComponent.GetComponent<Button>(48);
+			m_btnDay = m_bindComponent.GetComponent<Button>(38);
+			m_textDay = m_bindComponent.GetComponent<Text>(39);
+			m_textStamina = m_bindComponent.GetComponent<Text>(40);
+			m_btnStaminaAdd = m_bindComponent.GetComponent<Button>(41);
+			m_goStaminaCountdown = m_bindComponent.GetComponent<RectTransform>(42).gameObject;
+			m_textStaminaCountdown = m_bindComponent.GetComponent<Text>(43);
+			m_tfEnergyImg = m_bindComponent.GetComponent<Transform>(44);
+			m_textGold = m_bindComponent.GetComponent<Text>(45);
+			m_tfCoinImg = m_bindComponent.GetComponent<Transform>(46);
+			m_textDiamond = m_bindComponent.GetComponent<Text>(47);
+			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(48);
+			m_btnShop = m_bindComponent.GetComponent<Button>(49);
 			m_btnBag.onClick.AddListener(OnClickBagBtn);
 			m_btnCloseBoard.onClick.AddListener(OnClickCloseBoardBtn);
 			m_btnPieceDetail.onClick.AddListener(OnClickPieceDetailBtn);
@@ -130,6 +132,7 @@ namespace GameLogic
 			m_btnRetry.onClick.AddListener(OnClickRetryBtn);
 			m_btnSave.onClick.AddListener(OnClickSaveBtn);
 			m_btnClear.onClick.AddListener(OnClickClearBtn);
+			m_btnDay.onClick.AddListener(OnClickDayBtn);
 			m_btnStaminaAdd.onClick.AddListener(OnClickStaminaAddBtn);
 			m_btnShop.onClick.AddListener(OnClickShopBtn);
 		}
@@ -161,6 +164,8 @@ namespace GameLogic
 		private partial void OnClickSaveBtn();
 
 		private partial void OnClickClearBtn();
+
+		private partial void OnClickDayBtn();
 
 		private partial void OnClickStaminaAddBtn();
 
