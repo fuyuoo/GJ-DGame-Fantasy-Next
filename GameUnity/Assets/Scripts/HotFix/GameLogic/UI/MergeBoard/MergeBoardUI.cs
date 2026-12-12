@@ -64,7 +64,7 @@ namespace GameLogic
                 Buy = BuyStaminaFrom, BuyShelf = BuyShelfPieceFrom,
                 RefreshShelf = (out MergeRejection rejection) => m_viewLogic.RefreshShelf(out rejection), Shown = OnShopShown
             };
-            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts());
+            m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig());
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.ClaimDayReward);
@@ -317,6 +317,18 @@ namespace GameLogic
         public string PieceName(int pieceId) => G.R(TbMergePieceConfig.DataMap[pieceId].NameTextId);
 
         public string PieceDescription(int pieceId) => G.R(TbMergePieceConfig.DataMap[pieceId].DescTextId);
+    }
+
+    /// <summary>详情页配置来源的正式实现：棋子表只导客户端的生产来源链与详情说明两列。</summary>
+    internal sealed class MergePieceDetailConfig : IMergePieceDetailConfig
+    {
+        public int SourceChainId(int pieceId) => TbMergePieceConfig.DataMap[pieceId].SourceChainId;
+
+        public string DetailText(int pieceId)
+        {
+            int textId = TbMergePieceConfig.DataMap[pieceId].DetailTextId;
+            return textId == 0 ? null : G.R(textId);
+        }
     }
 
     internal static class MergeDesign

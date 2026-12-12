@@ -43,6 +43,17 @@ namespace GameLogic
         public bool CanDelete;
         /// <summary>没有选中、有可撤销的处置：标题是被处置的棋子，显示撤销按钮。</summary>
         public bool CanUndo;
+        /// <summary>
+        /// 信息栏详情按钮打开的棋子，0 为不显示按钮：选中的格子看得到棋子（遮罩格不算），或可撤销状态下刚处置的那颗。
+        /// </summary>
+        public int DetailPiece;
+        /// <summary>合成链详情页栈顶这一层；为空时详情页关闭。</summary>
+        public MergePieceDetailData Detail;
+        /// <summary>
+        /// 这次重算要提示（抖动并闪光）的棋盘格，按下标升序：点数量角标的同种棋子，或关回棋盘时的来源发射器。
+        /// 只在发出提示的那一次重算里有值。
+        /// </summary>
+        public readonly List<int> Hints = new();
         public bool CanInteract;
         public bool CanRetry;
         /// <summary>订单栏里还没完成的订单，按显示顺序：可交付的在前，同类按当天订单序列。</summary>
@@ -92,6 +103,9 @@ namespace GameLogic
             StaminaCountdown = ShelfCountdown = -1;
             Selected = -1;
             Title = Description = StaminaRecovery = null;
+            DetailPiece = 0;
+            Detail = null;
+            Hints.Clear();
             ReleasePrice = SkipPrice = StaminaOriginalPrice = -1;
             CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = CanClaimDay = OrdersEntering =
                 StaminaFree = ShelfShown = false;

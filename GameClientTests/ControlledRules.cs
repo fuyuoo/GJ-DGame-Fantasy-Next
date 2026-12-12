@@ -4,7 +4,9 @@ using DGame.SharedGameplay;
 /// 受控规则：小棋盘和自建棋子表，用来摆出边界与时序。数值只是测试输入，预期按这里的配置推导。
 /// 棋子表：
 /// 1→2→3（合成出 2 必掉一个带气泡的体力资源 11）；5→6、7→8 不掉落；9 是气泡破掉后的替换棋子（链顶）；
-/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）；货架棋子 40–45 见 <see cref="ShelfPool"/>。
+/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）；货架棋子 40–45 见 <see cref="ShelfPool"/>（链 10–15）。
+/// 详情页用的阶段链 20：前置物 61→62→63，再合成出手动发射器 64（4 级，袋 [5]）→65（5 级，袋 [71,5,70,71]）→66（6 级，链顶，袋 [70]）；
+/// 普通产品链 21：70→71（链顶），来源链是 20，最低可产出级是 65 而不是链里第一级发射器 64。来源与说明见 <see cref="Details"/>。
 /// 杂项表：体力上限 100，手动发射器每件耗 1 体力、自动不耗，钻石释放气泡 3、跳过充能 2，其余见 <see cref="Settings"/>。
 /// 订单与经营日默认只有第 1 天一单（要 3，给 10 金币），用例可整张替换。
 /// </summary>
@@ -28,6 +30,30 @@ internal static class ControlledRules
     public const int SkipPrice = 2;
     public const int SellPrice = 6;
     public const int StaminaProduct = 1;
+    public const int StageChain = 20;
+    public const int PrerequisiteLow = 61;
+    public const int FirstStageEmitter = 64;
+    public const int ProducingEmitter = 65;
+    public const int TopStageEmitter = 66;
+    public const int StageProductChain = 21;
+    public const int StageProduct = 70;
+    public const int StageProductTop = 71;
+    public const string GoldResourceText = "detail13";
+
+    /// <summary>
+    /// 详情页配置：产品链 1 的来源链是手动发射器 20 的链 6；产品链 21 的来源链是阶段链 20；
+    /// 产品链 3（7、8）也指向链 20，但链 20 没有发射器掉它（不显示来源）；资源 13 只有说明，没有来源。其余全是 0 与空。
+    /// </summary>
+    public static FakePieceDetails Details()
+    {
+        var details = new FakePieceDetails();
+        foreach (int piece in new[] { Produced, Merged, 3 })
+            details.SourceChains[piece] = 6;
+        foreach (int piece in new[] { StageProduct, StageProductTop, Other, 8 })
+            details.SourceChains[piece] = StageChain;
+        details.Texts[GoldResource] = GoldResourceText;
+        return details;
+    }
 
     /// <summary>格子写法同 Headless：棋子 ID 加状态字母（E 空、N 普通、B 气泡、H 半遮罩、D 经营日遮罩、M 普通遮罩、R 奖励遮罩）。</summary>
     private const string StateLetters = "?ENBHDMR";
@@ -103,6 +129,15 @@ internal static class ControlledRules
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: mode, dropBag: [new PieceCount(bagPiece, 1)], usesPerLayer: uses,
                     layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: 0));
+        MergePiece Prerequisite(int id, int level, int result) =>
+            new(id: id, kind: PieceKind.Prerequisite, resourceType: null, level: level, chainId: StageChain,
+                mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
+                shopDiamondPrice: 0, afterMergeDrops: [], emitter: null);
+        MergePiece StageEmitter(int id, int level, int result, params int[] bag) =>
+            new(id: id, kind: PieceKind.Emitter, resourceType: null, level: level, chainId: StageChain, mergeResultId: result,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
+                emitter: new MergeEmitterRule(mode: EmitMode.Manual, dropBag: bag.Select(piece => new PieceCount(piece, 1)).ToArray(),
+                    usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: 0));
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "client-test", "v1", 7)],
@@ -122,7 +157,13 @@ internal static class ControlledRules
                 EmitterPiece(AutoEmitter, 7, EmitMode.Auto, Plain, autoUses),
                 .. ShelfPool.Select((id, index) => new MergePiece(id: id, kind: PieceKind.Product, resourceType: null, level: 1,
                     chainId: 10 + index, mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete,
-                    sellPrice: 0, shopDiamondPrice: ShelfPrices[index], afterMergeDrops: [], emitter: null))
+                    sellPrice: 0, shopDiamondPrice: ShelfPrices[index], afterMergeDrops: [], emitter: null)),
+                Prerequisite(PrerequisiteLow, 1, PrerequisiteLow + 1), Prerequisite(PrerequisiteLow + 1, 2, PrerequisiteLow + 2),
+                Prerequisite(PrerequisiteLow + 2, 3, FirstStageEmitter),
+                StageEmitter(FirstStageEmitter, 4, ProducingEmitter, Plain),
+                StageEmitter(ProducingEmitter, 5, TopStageEmitter, StageProductTop, Plain, StageProduct, StageProductTop),
+                StageEmitter(TopStageEmitter, 6, 0, StageProduct),
+                Product(StageProduct, StageProductChain, 1, StageProductTop), Product(StageProductTop, StageProductChain, 2, 0)
             ],
             // 开关与正式格子状态表相同。列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
             CellStates =

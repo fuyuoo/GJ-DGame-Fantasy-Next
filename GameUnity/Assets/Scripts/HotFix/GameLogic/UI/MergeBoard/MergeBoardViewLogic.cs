@@ -110,12 +110,18 @@ namespace GameLogic
         private HashSet<int> m_deliverableOrders = new();
         private HashSet<int> m_nextDeliverableOrders = new();
         private bool m_ordersRegistered;
+        // 合成链详情页的返回栈与内容；开着时随每次整体重算重填。
+        private readonly MergePieceDetail m_detail;
+        // 待发出的提示格，下一次整体重算交给界面后清空。
+        private readonly List<int> m_hints = new();
 
-        public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts)
+        public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
+            IMergePieceDetailConfig detailConfig)
         {
             m_session = session;
             m_view = view;
             m_texts = texts;
+            m_detail = new MergePieceDetail(detailConfig, texts);
             m_queue = new MergePresentationQueue(view, (after, item) =>
             {
                 m_shown.Land(after, item, m_session.Rules);
@@ -137,6 +143,8 @@ namespace GameLogic
             var state = m_session.State;
             if (state == null)
             {
+                m_detail.Clear();
+                m_hints.Clear();
                 data.Reset(0, 0);
                 data.Description = StatusText();
                 data.CanRetry = m_session.CanRetry;
@@ -227,6 +235,11 @@ namespace GameLogic
                 data.Cells[cell] = new MergeCellView(pieces[cell], states[cell], unlockDay, rewardCount, maxLevelMark, emitterBadge);
             }
             DescribeSelection(data, now);
+            // 详情页不暂停棋盘：开着时按最新逻辑状态重填当前这一层。
+            if (m_detail.IsOpen)
+                data.Detail = m_detail.Build(rules, now, data.Orders);
+            data.Hints.AddRange(m_hints);
+            m_hints.Clear();
             string status = StatusText();
             if (!string.IsNullOrEmpty(status))
                 data.Description = status;
@@ -504,6 +517,88 @@ namespace GameLogic
         // 两者相同；货架改为随表现延迟显示时，要改成取显示数据里的版本，否则“货架已变化”永远测不到。
         private int ShelfRevision => m_session.State?.ShelfRevision ?? 0;
 
+        /// <summary>详情页入口可响应：有状态，不在换天模态，不在恢复中。</summary>
+        private bool CanOpenDetail => m_session.State != null && !m_shown.Modal &&
+                                      m_session.Status != EMergeSessionStatus.Recovering;
+
+        /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应时不打开。</summary>
+        public void OpenDetail(int pieceId, MergeDetailContext context)
+        {
+            if (!CanOpenDetail || !m_session.Rules.Pieces.ContainsKey(pieceId))
+                return;
+
+            m_detail.Open(pieceId, context);
+            Refresh();
+        }
+
+        /// <summary>信息栏的详情按钮：打开按钮对应的棋子（见 <see cref="MergeBoardViewData.DetailPiece"/>）。</summary>
+        public void OpenSelectedDetail()
+        {
+            if (m_data.DetailPiece != 0)
+                OpenDetail(m_data.DetailPiece, MergeDetailContext.InfoBar);
+        }
+
+        /// <summary>点链卡：当前这一层换成那颗棋子，不加层。</summary>
+        public void ShowDetailPiece(int pieceId)
+        {
+            if (!m_detail.IsOpen || !m_session.Rules.Pieces.ContainsKey(pieceId))
+                return;
+
+            m_detail.Replace(pieceId);
+            Refresh();
+        }
+
+        /// <summary>点来源发射器：压一层，进入它的详情。</summary>
+        public void OpenDetailSource()
+        {
+            int source = m_detail.IsOpen ? m_detail.SourceEmitter(m_session.Rules, m_detail.Current) : 0;
+            if (source == 0)
+                return;
+
+            m_detail.Push(source);
+            Refresh();
+        }
+
+        /// <summary>
+        /// 关一层；从栈底关回棋盘、且入口是信息栏或订单时，提示棋盘上来源链全部发射器的可用实例。
+        /// </summary>
+        public void CloseDetail()
+        {
+            if (!m_detail.IsOpen)
+                return;
+
+            int piece = m_detail.Current;
+            if (m_detail.Pop() && m_detail.Context is MergeDetailContext.InfoBar or MergeDetailContext.Order)
+            {
+                foreach (int emitter in m_detail.SourceEmitters(m_session.Rules, piece))
+                    AddHints(emitter);
+            }
+            Refresh();
+        }
+
+        /// <summary>点数量角标：关一层（不发关回棋盘的来源提示），提示棋盘上这种棋子的可用实例；全在背包时棋盘上不提示。</summary>
+        public void HintDetailPiece(int pieceId)
+        {
+            if (!m_detail.IsOpen)
+                return;
+
+            m_detail.Pop();
+            AddHints(pieceId);
+            Refresh();
+        }
+
+        /// <summary>把棋盘上这种棋子的可用实例（已经显示出来的）加进待发提示，保持下标升序。</summary>
+        private void AddHints(int pieceId)
+        {
+            var now = m_session.Project();
+            foreach (int cell in MergePieceDetail.UsableCells(m_session.Rules, now, pieceId))
+            {
+                if (m_shown.ShowsLogic(now, cell))
+                    m_hints.Add(cell);
+            }
+            m_hints.Sort();
+        }
+
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
         public void ClaimReward()
         {
@@ -642,6 +737,9 @@ namespace GameLogic
 
             SkipToLatest();
             m_shown.Selected = -1;
+            // 重连恢复、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
+            m_detail.Clear();
+            m_hints.Clear();
             m_notice = m_session.NeedsReplay is bool replay ? m_texts.Text(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
             Refresh();
         }
@@ -657,6 +755,7 @@ namespace GameLogic
                 if (now.UndoPiece != 0)
                 {
                     data.Title = m_texts.PieceName(now.UndoPiece);
+                    data.DetailPiece = now.UndoPiece;
                     data.Description = now.UndoGold > 0 ? m_texts.Text(TEXT_UNDO_SELL, now.UndoGold) : m_texts.Text(TEXT_UNDO_DELETE);
                     data.CanUndo = !m_queue.IsLocked(now.UndoCell);
                 }
@@ -687,6 +786,7 @@ namespace GameLogic
                 default:
                     int piece = m_shown.Pieces[selected];
                     data.Title = m_texts.PieceName(piece);
+                    data.DetailPiece = piece;
                     // 来源：气泡的说明是固定文案。
                     data.Description = state == CellState.Bubble ? m_texts.Text(TEXT_BUBBLE) : m_texts.PieceDescription(piece);
                     break;
