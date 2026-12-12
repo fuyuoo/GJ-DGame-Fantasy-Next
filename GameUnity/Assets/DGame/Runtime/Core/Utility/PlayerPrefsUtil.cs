@@ -54,7 +54,7 @@ namespace DGame
                 => m_enable ? UnityEngine.PlayerPrefs.GetFloat(key) : -1f;
 
             public static float GetFloat(string key, float defaultValue)
-                => m_enable ? UnityEngine.PlayerPrefs.GetFloat(key, defaultValue) : -1f;
+                => m_enable ? UnityEngine.PlayerPrefs.GetFloat(key, defaultValue) : defaultValue;
 
             public static int GetInt(string key)
                 => m_enable ? UnityEngine.PlayerPrefs.GetInt(key) : -1;

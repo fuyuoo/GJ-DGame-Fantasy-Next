@@ -271,7 +271,8 @@ namespace GameLogic
             }
             finally
             {
-                m_connecting = false;
+                if (generation == m_connectionGeneration)
+                    m_connecting = false;
             }
         }
 
@@ -290,7 +291,10 @@ namespace GameLogic
         {
             m_connectionGeneration++;
             if (m_connecting)
+            {
+                m_connecting = false;
                 GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
+            }
             bool wasInGame = IsStatusEnter;
             SetWatchReconnect(false);
             m_unansweredRpcSession = null;

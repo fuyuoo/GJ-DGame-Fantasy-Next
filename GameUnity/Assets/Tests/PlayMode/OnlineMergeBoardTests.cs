@@ -21,11 +21,38 @@ using static OfflineMergeBoardTests;
 public sealed class OnlineMergeBoardTests
 {
     [UnityTest]
+    public IEnumerator LoginFixtureRestoresEmptyFormAfterBoardAndServerPicker() => Run(CheckLoginIsolation());
+
+    private static IEnumerator CheckLoginIsolation()
+    {
+        yield return PlayOnline(online => online.Login());
+        yield return PlayOnline(InterruptServerPicker);
+        yield return PlayOnline(RejectEmptyCredentials);
+    }
+
+    private static IEnumerator InterruptServerPicker(OnlineFixture online)
+    {
+        Assert.That(online.LoginData.IsAgreeUserPrivacy, Is.False);
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        yield return RegisterThroughForm();
+        Assert.That(Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn, Is.False);
+        yield return Click(Find("m_btnSelectServer"));
+        yield return WaitFor(() => Exists("m_scrollRightScroll"), "在选服弹窗中结束本轮");
+    }
+
+    [UnityTest]
     public IEnumerator LoginFormRejectsEmptyCredentials() => Run(PlayOnline(RejectEmptyCredentials));
 
     private static IEnumerator RejectEmptyCredentials(OnlineFixture online)
     {
+        Assert.That(GameModule.UIModule.GetWindow<SelectServerUI>(), Is.Null);
+        Assert.That(GameModule.UIModule.GetWindow<ComTipsUI>(), Is.Null);
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        Assert.That(online.LoginData.ServerInfoList, Is.Empty);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
         yield return Click(Find("m_btnOpenLogin"));
+        foreach (string field in new[] { "m_inputAccount", "m_inputPassword" })
+            Assert.That(string.IsNullOrEmpty(Find(field).GetComponent<InputField>().text), Is.True);
         foreach (var button in new[] { "m_btnRegister", "m_btnLogin" })
         {
             yield return Click(Find(button));
@@ -34,6 +61,56 @@ public sealed class OnlineMergeBoardTests
             Assert.That(online.AuthRequests, Is.Zero, "空输入不提交");
             yield return WaitFor(() => TipText() == null, "提示消失", 3);
         }
+    }
+
+    [UnityTest]
+    public IEnumerator LoginCancellationIgnoresLateRepliesAndAllowsRetry() => Run(PlayOnline(CancelAccountRequest));
+
+    private static IEnumerator CancelAccountRequest(OnlineFixture online)
+    {
+        yield return Click(Find("m_btnOpenLogin"));
+        var account = Find("m_inputAccount").GetComponent<InputField>();
+        string name = Guid.NewGuid().ToString("N").Substring(0, 20);
+        account.text = name;
+        Find("m_inputPassword").GetComponent<InputField>().text = Guid.NewGuid().ToString("N");
+        online.HoldAccountRequest = true;
+        yield return Click(Find("m_btnRegister"));
+        yield return WaitFor(() => online.HeldAccount != null, "暂扣注册响应");
+        yield return Click(Find("m_btnLogin"));
+        Assert.That(online.AuthRequests, Is.EqualTo(1), "注册未结束时不能交叉提交登录");
+        yield return Click(Find("m_btnCloseAccount"));
+        Release(ref online.HeldAccount);
+        yield return null;
+        Assert.That(TipText(), Is.Null, "取消后不弹出旧注册结果");
+        yield return Click(Find("m_btnOpenLogin"));
+        yield return Click(Find("m_btnLogin"));
+        yield return WaitFor(() => online.HeldAccount != null, "暂扣成功认证");
+        account.text = Guid.NewGuid().ToString("N").Substring(0, 20);
+        yield return Click(Find("m_btnLogin"));
+        yield return Click(Find("m_btnRegister"));
+        Assert.That(online.AuthRequests, Is.EqualTo(2), "认证中重复登录或注册不再提交");
+        Assert.That(online.Auth.Uid == name, Is.True, "未提交的输入不覆盖已保存账号");
+        yield return Click(Find("m_btnCloseAccount"));
+        Assert.That(Exists("m_btnOpenLogin"), Is.True);
+        Assert.That(online.LoginData.ServerInfoList, Is.Empty);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        online.LateAccount = online.HeldAccount;
+        online.HeldAccount = null;
+        yield return Click(Find("m_btnOpenLogin"));
+        account.text = name;
+        yield return Click(Find("m_btnLogin"));
+        yield return WaitFor(() => online.HeldAccount != null, "重开表单后重新认证");
+        Release(ref online.LateAccount);
+        yield return null;
+        Assert.That(Exists("m_goAccountNode"), Is.True);
+        Assert.That(Exists("m_btnStartGame"), Is.False);
+        Assert.That(online.LoginData.ServerInfoList, Is.Empty);
+        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        yield return Click(Find("m_btnRegister"));
+        Assert.That(online.AuthRequests, Is.EqualTo(3), "旧回包不能解锁新一轮提交");
+        Release(ref online.HeldAccount);
+        yield return WaitFor(() => Exists("m_btnStartGame"), "新认证正常生效");
+        Assert.That(online.LoginData.ServerInfoList, Is.Not.Empty);
     }
 
     [UnityTest]
@@ -176,12 +253,20 @@ public sealed class OnlineMergeBoardTests
         yield return RegisterThroughForm();
         int serverCount = online.LoginData.ServerInfoList.Count;
         Assert.That(serverCount, Is.Positive);
+        online.WrongVersion = true;
+        Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn = true;
+        yield return Click(Find("m_btnStartGame"));
+        yield return WaitFor(() => online.Mismatch && !GameClient.Instance.IsStatusEnter, "首次同步失败后允许切号");
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        Assert.That(online.FuncQueries, Is.Zero);
+        Assert.That(online.GateLogins, Is.EqualTo(1));
         yield return Click(Find("m_btnUser"));
         Assert.That(online.LoginData.ServerInfoList.Count, Is.Zero);
         Assert.That(online.LoginData.CurServerInfo.ServerID, Is.Zero);
         Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
         yield return Click(Find("m_btnCloseAccount"));
         Assert.That(Exists("m_btnStartGame") || Exists("m_btnUser"), Is.False);
+        Assert.That(DataCenterSys.Instance.CurRoleID, Is.Zero);
         yield return Click(Find("m_btnOpenLogin"));
         Find("m_inputAccount").GetComponent<InputField>().text = Guid.NewGuid().ToString("N").Substring(0, 20);
         Find("m_inputPassword").GetComponent<InputField>().text = Guid.NewGuid().ToString("N");
@@ -190,11 +275,34 @@ public sealed class OnlineMergeBoardTests
         Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
         yield return Click(Find("m_btnCloseAccount"));
         Assert.That(Exists("m_btnStartGame") || Exists("m_btnSelectServer"), Is.False);
-        Assert.That(online.GateLogins, Is.Zero);
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        Assert.That(online.GateLogins, Is.EqualTo(1), "失败与取消不能重进旧区服");
         yield return RegisterThroughForm();
         Assert.That(online.LoginData.ServerInfoList.Count, Is.EqualTo(serverCount));
         Assert.That(online.LoginData.RecentServerRoleInfoList.Count, Is.Zero);
         Assert.That(online.Authentications, Is.EqualTo(2));
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null, "新号同步前无旧角色");
+        online.WrongVersion = false;
+        yield return Click(Find("m_btnStartGame"));
+        yield return online.EnterBoard();
+        Assert.That(DataCenterSys.Instance.CurRoleID, Is.Positive);
+    }
+
+    [UnityTest]
+    public IEnumerator LoginOpeningWaitsForItsOwnReplyWithAnotherRpcPending() => Run(PlayOnline(OverlapOpening));
+
+    private static IEnumerator OverlapOpening(OnlineFixture online)
+    {
+        online.HoldOpening = true;
+        online.OverlapQuery = true;
+        yield return online.StartLogin();
+        yield return WaitFor(() => online.HeldOpening != null && online.HeldQuery != null, "分别暂扣功能查询和首次快照");
+        Release(ref online.HeldQuery);
+        yield return null;
+        Assert.That(Exists("m_btnStartGame"), Is.True);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
+        Release(ref online.HeldOpening);
+        yield return online.EnterBoard();
     }
 
     [UnityTest]
@@ -263,11 +371,14 @@ public sealed class OnlineMergeBoardTests
         var ui = GameModule.UIModule;
         Assert.That(ui.GetWindow<MainLoginUI>().IsVisible, Is.True);
         Assert.That(ui.GetWindow<MergeBoardUI>(), Is.Null, "快照未就绪时不能打开棋盘");
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
+        Assert.That(online.FuncQueries, Is.Zero);
         var session = OnlineSession();
         Release(ref online.HeldOpening);
         yield return online.EnterBoard();
         Assert.That(online.GateLogins, Is.EqualTo(1));
         Assert.That(online.Openings, Is.EqualTo(1));
+        Assert.That(online.FuncQueries, Is.EqualTo(1));
         var board = ui.GetWindow<MergeBoardUI>();
         Assert.That(board.UserData, Is.SameAs(session));
         Assert.That(Exists("m_btnCloseBoard"), Is.False);
@@ -294,6 +405,8 @@ public sealed class OnlineMergeBoardTests
         online.HoldFirstConfirmation = true;
         yield return online.StartLogin();
         yield return WaitFor(() => online.Mismatch && !GameClient.Instance.IsStatusEnter, "版本不匹配时退出 Gate");
+        Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null, "同步失败不装载角色");
+        Assert.That(online.FuncQueries, Is.Zero, "同步失败不查询功能开放");
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
         Assert.That(Exists("m_btnStartGame"), Is.True);
         online.WrongVersion = false;
@@ -891,7 +1004,7 @@ public sealed class OnlineMergeBoardTests
         private readonly FuncParamConfig m_config;
         private readonly string m_savedAddress;
         private readonly int m_savedPort;
-        private readonly CSServerInfo m_savedServer;
+        private readonly bool m_savedConsent;
         private readonly bool m_savedLogging;
         private readonly float m_savedTimeScale;
         private Session m_replacement;
@@ -903,6 +1016,11 @@ public sealed class OnlineMergeBoardTests
 
         /// <summary>打开玩法的请求带错误的玩法版本，服务器应回版本不匹配。</summary>
         public bool WrongVersion;
+        public bool HoldAccountRequest;
+        public Action HeldAccount;
+        public Action LateAccount;
+        public bool OverlapQuery;
+        public Action HeldQuery;
         public bool HoldOpening;
         public Action HeldOpening;
         public int GateLogins { get; private set; }
@@ -954,9 +1072,7 @@ public sealed class OnlineMergeBoardTests
             m_savedPort = m_config.AuthenticationPort;
             Auth = QuickAuthSaveData.Get;
             LoginData = LoginDataMgr.Instance;
-            m_savedServer = LoginData.CurServerInfo;
-            LoginData.OnRoleLogout();
-            LoginData.CurServerInfo = new CSServerInfo();
+            m_savedConsent = LoginData.IsAgreeUserPrivacy;
             m_config.AuthenticationAddress = "127.0.0.1";
             m_config.AuthenticationPort = authPort;
             m_savedLogging = GameClient.Instance.EnableLogMessage;
@@ -1072,23 +1188,39 @@ public sealed class OnlineMergeBoardTests
             }
         }
 
-        private void OnSend(Session _, IMessage message)
+        private void OnSend(Session session, IMessage message)
         {
             if (message is C2A_RegisterRequest or C2A_LoginRequest)
+            {
                 AuthRequests++;
+                if (HoldAccountRequest)
+                    DelayResponse(session, release => HeldAccount = release);
+            }
             if (message is C2G_LoginRequest)
                 GateLogins++;
             if (message is C2G_QueryFuncOpenListRequest)
+            {
                 FuncQueries++;
+                if (OverlapQuery && FuncQueries == 1)
+                    DelayResponse(session, release => HeldQuery = release);
+            }
             if (message is C2G_OpenMergeRequest open)
             {
                 Openings++;
                 PreviousBranch = open.PreviousBranch;
+                if (HoldOpening && string.IsNullOrEmpty(PreviousBranch))
+                {
+                    DelayResponse(session, release => HeldOpening = release);
+                    if (OverlapQuery)
+                        FuncOpenNetMgr.Instance.RequestFuncOpenList().Coroutine();
+                }
                 if (WrongVersion)
                     open.PlayVersion = "merge-fixture-version";
             }
             if (message is C2G_MergeCommandRequest command)
             {
+                if (HoldFirstConfirmation && ++m_confirmations == 1)
+                    DelayResponse(session, release => HeldConfirmation = release);
                 Batches.Add((command.Branch,
                     command.Commands.Select(item => (item.Sequence, (MergeCommandType)item.Kind, item.A, item.B)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
@@ -1097,7 +1229,7 @@ public sealed class OnlineMergeBoardTests
             }
         }
 
-        private void OnReceive(Session session, IMessage message)
+        private void OnReceive(Session _, IMessage message)
         {
             if (message is A2C_RegisterResponse register)
                 m_registered = register.ErrorCode == 0;
@@ -1119,8 +1251,6 @@ public sealed class OnlineMergeBoardTests
                 if (opened.Status == MergePlayStatus.Success && string.IsNullOrEmpty(PreviousBranch))
                 {
                     (OpenedSequence, OpeningState) = (opened.Snapshot.ConfirmedSequence, opened.Snapshot.State.ToArray());
-                    if (HoldOpening)
-                        DelayResponse(session, release => HeldOpening = release);
                 }
                 if (opened.Status == MergePlayStatus.Success && !string.IsNullOrEmpty(PreviousBranch) &&
                     ++Recoveries == 1 && CorruptFirstRecoveryDigest)
@@ -1131,17 +1261,13 @@ public sealed class OnlineMergeBoardTests
                 foreach (var item in confirmation.Events)
                     ConfirmedEvents.Add(new MergeEvent((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value));
                 ServerRejections.AddRange(confirmation.Rejections);
-                if (HoldFirstConfirmation && ++m_confirmations == 1)
-                    DelayResponse(session, release => HeldConfirmation = release);
-                else
+                if (!HoldFirstConfirmation || m_confirmations != 1)
                     m_arriving = (confirmation.Sequence, confirmation.Snapshot.State.ToArray(), confirmation.Snapshot.Digest);
             }
         }
 
         public void Dispose()
         {
-            Release(ref HeldOpening);
-            Release(ref HeldConfirmation);
             MessageLogger.OnSendMessage -= OnSend;
             MessageLogger.OnReceiveMessage -= OnReceive;
             Application.logMessageReceived -= OnLog;
@@ -1153,29 +1279,39 @@ public sealed class OnlineMergeBoardTests
             m_replacement?.Dispose();
             m_config.AuthenticationAddress = m_savedAddress;
             m_config.AuthenticationPort = m_savedPort;
-            Auth.Uid = Auth.Pwd = Auth.Token = null;
-            LoginData.OnRoleLogout();
-            LoginData.CurServerInfo = m_savedServer;
-            typeof(GameModule).GetMethod("ResetOnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null); // redline-ok: 反射只用于重置联机会话夹具，不用于断言
-            if (GameClient.IsValid)
-                GameClient.Instance.Disconnect();
-            GameModule.UIModule.CloseWindow<MergeBoardUI>();
-            GameModule.UIModule.CloseWindow<MainLoginUI>();
-            GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+            Auth.Uid = Auth.Pwd = null;
+            LoginData.SetAgreeUserPrivacy(m_savedConsent);
+            LoginNetMgr.Instance.ReturnToLogin();
+            Release(ref LateAccount);
+            Release(ref HeldAccount);
+            Release(ref HeldQuery);
+            Release(ref HeldOpening);
+            Release(ref HeldConfirmation);
         }
     }
 
     private static void DelayResponse(Session session, Action<Action> hold)
     {
-        var callback = session.Callback.Single();
+        // Session.Call 先登记递增的 RPC ID，再同步通知 OnSend，此时最大 ID 对应当前请求。
+        long id = session.Callback.Keys.Max();
+        var callback = session.Callback[id];
         var delayed = FTask<IResponse>.Create();
-        session.Callback[callback.Key] = delayed;
+        session.Callback[id] = delayed;
         HoldResponse().Coroutine();
 
         async FTask HoldResponse()
         {
-            var response = await delayed;
-            hold(() => callback.Value.SetResult(response));
+            IResponse response;
+            try
+            {
+                response = await delayed;
+            }
+            catch (Exception error)
+            {
+                callback.SetException(error);
+                return;
+            }
+            hold(() => callback.SetResult(response));
         }
     }
 

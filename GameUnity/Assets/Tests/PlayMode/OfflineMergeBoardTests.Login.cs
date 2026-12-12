@@ -57,16 +57,16 @@ public sealed partial class OfflineMergeBoardTests
                 yield return TapLoginControl(Find("m_btnSelectServer"));
                 yield return WaitFor(() => Exists("m_scrollServer"), "老号默认推荐最近角色");
                 yield return CaptureSettled("login-recent-" + locale);
-                var labels = Find("m_scrollServer").GetComponentsInChildren<Text>();
-                Assert.That(labels.Any(t => t.text == G.R(51000100, 7)), Is.True);
-                Assert.That(labels.Count(t => t.text == G.R(51000225)), Is.EqualTo(1), "仅新服标记");
+                AssertRecommendedServer("Melody 8", 2, isNew: true, selected: true);
+                AssertRecommendedServer("Melody 9", 7, isNew: false, selected: false);
                 yield return TapLoginControl(Find("m_textNoSelectText").GetComponentInParent<Button>().gameObject);
                 yield return WaitFor(() => Exists("m_scrollRightScroll"), "切到所有区服");
                 Assert.That(Shown("m_textSelectedText"), Is.EqualTo(G.R(51000222)));
                 yield return TapLoginControl(Find("m_textNoSelectText").GetComponentInParent<Button>().gameObject);
                 yield return WaitFor(() => Exists("m_scrollServer"), "返回推荐区服");
-                var row = labels.Single(t => t.text == "Melody 9").GetComponentInParent<Button>();
-                yield return TapLoginControl(row.gameObject);
+                AssertRecommendedServer("Melody 8", 2, isNew: true, selected: true);
+                var row = AssertRecommendedServer("Melody 9", 7, isNew: false, selected: false);
+                yield return TapLoginControl(row);
                 yield return WaitFor(() => !Exists("m_scrollServer"), "推荐项返回登录页", 3);
                 Assert.That(Shown("m_textServer"), Is.EqualTo("Melody 9"));
                 Assert.That(data.CurServerInfo.ServerID, Is.EqualTo(9));
@@ -77,9 +77,26 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            data.OnRoleLogout();
+            LoginNetMgr.Instance.ReturnToLogin();
             GameModule.LocalizationModule.SetLanguage(language);
         }
+    }
+
+    private static GameObject AssertRecommendedServer(string name, int level, bool isNew, bool selected)
+    {
+        var label = Find("m_scrollServer").GetComponentsInChildren<Text>()
+            .Single(t => t.isActiveAndEnabled && t.text == name);
+        var row = label.GetComponentInParent<Button>().gameObject;
+        var levelLabel = Find(row, "m_textLevel").GetComponent<Text>();
+        Assert.That(levelLabel.isActiveAndEnabled, Is.True, name);
+        Assert.That(levelLabel.text, Is.EqualTo(G.R(51000100, level)), name);
+        var badge = Find(row, "m_textNew").GetComponent<Text>();
+        Assert.That(badge.isActiveAndEnabled, Is.EqualTo(isNew), name);
+        if (isNew)
+            Assert.That(badge.text, Is.EqualTo(G.R(51000225)), name);
+        Assert.That(Find(row, "m_goSelect").activeInHierarchy, Is.EqualTo(selected), name);
+        Assert.That(Find(row, "m_goNoSelect").activeInHierarchy, Is.EqualTo(!selected), name);
+        return row;
     }
 
     [UnityTest]
@@ -113,6 +130,11 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         Assert.That(Exists("m_goAccountNode"), Is.False, "首次进入账号框收起");
+        var debugger = DebuggerDriver.Instance;
+        Assert.That(debugger, Is.Not.Null);
+        Assert.That(debugger.WindowRect.width, Is.Positive);
+        Assert.That(debugger.WindowRect.height, Is.Positive);
+        Assert.That(debugger.WindowScale, Is.Positive);
         Assert.That(Exists("Guest_Group"), Is.False);
         Assert.That(Exists("m_btnSelectServer") || Exists("m_btnStartGame") || Exists("m_toggleUserPrivacy"), Is.False);
         yield return CaptureSettled("login-home");

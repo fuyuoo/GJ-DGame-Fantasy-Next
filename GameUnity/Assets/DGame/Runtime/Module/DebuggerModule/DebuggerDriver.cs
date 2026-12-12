@@ -411,7 +411,7 @@ namespace DGame
 
         private void OnDestroy()
         {
-            PlayerPrefs.Save();
+            Utility.PlayerPrefsUtil.Save();
         }
 
         private void Initialize()
@@ -426,14 +426,11 @@ namespace DGame
 
             m_fpsCounter = new FpsCounter(Constant.DEFAULT_DEBUGGER_WINDOW_FPS_UPDATE_INTERVAL);
 
-            var lastIconX = PlayerPrefs.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_ICON_X, DefaultIconRect.x);
-            var lastIconY = PlayerPrefs.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_ICON_Y, DefaultIconRect.y);
-            var lastWindowX = PlayerPrefs.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_X, DefaultWindowRect.x);
-            var lastWindowY = PlayerPrefs.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_Y, DefaultWindowRect.y);
-            var lastWindowWidth = PlayerPrefs.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_WIDTH, DefaultWindowRect.width);
-            var lastWindowHeight = PlayerPrefs.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_HEIGHT, DefaultWindowRect.height);
-            m_windowScale = PlayerPrefs.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_SCALE, DefaultWindowScale);
-            // m_windowRect = new Rect(lastIconX, lastIconY, DefaultIconRect.width, DefaultIconRect.height);
+            var lastWindowX = Utility.PlayerPrefsUtil.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_X, DefaultWindowRect.x);
+            var lastWindowY = Utility.PlayerPrefsUtil.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_Y, DefaultWindowRect.y);
+            var lastWindowWidth = Utility.PlayerPrefsUtil.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_WIDTH, DefaultWindowRect.width);
+            var lastWindowHeight = Utility.PlayerPrefsUtil.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_HEIGHT, DefaultWindowRect.height);
+            m_windowScale = Utility.PlayerPrefsUtil.GetFloat(Constant.DEFAULT_DEBUGGER_WINDOW_WINDOW_SCALE, DefaultWindowScale);
             m_windowRect = new Rect(lastWindowX, lastWindowY, lastWindowWidth, lastWindowHeight);
         }
 

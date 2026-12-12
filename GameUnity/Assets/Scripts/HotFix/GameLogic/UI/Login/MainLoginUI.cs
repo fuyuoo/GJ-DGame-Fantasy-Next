@@ -214,8 +214,10 @@ namespace GameLogic
 			m_btnOpenLogin.gameObject.SetActive(true);
 		}
 
-		private bool HasCredentials()
+		private bool CanSubmitForm()
 		{
+			if (!LoginNetMgr.Instance.CanSubmitAccount)
+				return false;
 			if (!string.IsNullOrWhiteSpace(m_inputAccount.text) && !string.IsNullOrWhiteSpace(m_inputPassword.text))
 				return true;
 			GameModule.UIModule.ShowTipsUI(1010);
@@ -224,7 +226,7 @@ namespace GameLogic
 
 		private partial void OnClickLoginBtn()
 		{
-			if (!HasCredentials())
+			if (!CanSubmitForm())
 				return;
 			SaveQuickAuthData();
 			LoginNetMgr.Instance.LoginAuthRequest(m_inputAccount.text, m_inputPassword.text).Coroutine();
@@ -232,7 +234,7 @@ namespace GameLogic
 
 		private partial void OnClickRegisterBtn()
 		{
-			if (!HasCredentials())
+			if (!CanSubmitForm())
 				return;
 			LoginNetMgr.Instance.RegisterRequest(m_inputAccount.text, m_inputPassword.text).Coroutine();
 		}

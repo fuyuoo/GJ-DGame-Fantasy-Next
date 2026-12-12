@@ -9,13 +9,25 @@ namespace GameLogic
     public class LoginNetMgr : DataCenterModule<LoginNetMgr>
     {
         private (string Username, string Password) m_authCredentials;
+        private IRequest m_accountRequest;
+        internal bool CanSubmitAccount => m_accountRequest == null && !LoggingIntoGame;
         public bool LoggingIntoGame { get; private set; }
 
         public void CancelLogin()
         {
-            GameClient.Instance.Disconnect();
+            m_accountRequest = null;
             m_authCredentials = default;
-            LoginDataMgr.Instance.OnRoleLogout();
+            GameModule.ResetOnlineMergeBoard();
+            GameClient.Instance.Disconnect();
+            DataCenterSys.Instance.ClearClientData();
+        }
+
+        public void ReturnToLogin()
+        {
+            if (DataCenterSys.Instance.CurPlayerData == null)
+                GameModule.UIModule.CloseAllWindows();
+            CancelLogin();
+            GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
         }
 
         public override void OnInit()
@@ -27,84 +39,62 @@ namespace GameLogic
 
         private void OnRepeatLoginNotify(G2C_RepeatLogin message)
         {
-            m_authCredentials = default;
-
-            GameModule.ResetOnlineMergeBoard();
-            GameClient.Instance.Disconnect();
-
-            var data = DataCenterSys.Instance;
-            var ui = GameModule.UIModule;
-            if (data.CurPlayerData == null)
-                ui.CloseAllWindows();
-            data.ClearClientData();
-            ui.ShowWindowAsync<MainLoginUI>();
-            ui.ShowErrorTipsUI(51000234);
+            ReturnToLogin();
+            GameModule.UIModule.ShowErrorTipsUI(51000234);
         }
 
         #endregion
 
-        #region RegisterRequest
+        #region 账号注册与认证
+
+        private async FTask<IResponse> SubmitAccountAsync<T>(T request, GameClientStatus status) where T : IRequest
+        {
+            if (!CanSubmitAccount)
+                return null;
+
+            m_accountRequest = request;
+            var client = GameClient.Instance;
+            try
+            {
+                if (!await client.ConnectAsync(TbFuncParamConfig.AuthenticationAddress, TbFuncParamConfig.AuthenticationPort))
+                    return null;
+
+                client.Status = status;
+                var (response, _) = await client.CallWithDeadlineAsync(request, disconnectOnTimeout: true);
+                return response;
+            }
+            finally
+            {
+                // 取消后可立即重新提交，迟到的请求不能断开新连接或解除新请求的防重。
+                if (ReferenceEquals(m_accountRequest, request))
+                {
+                    m_accountRequest = null;
+                    client.Disconnect();
+                }
+            }
+        }
 
         public async FTask RegisterRequest(string username, string password)
         {
-            GameClient.Instance.Disconnect();
-            if (!await GameClient.Instance.ConnectAsync(TbFuncParamConfig.AuthenticationAddress, TbFuncParamConfig.AuthenticationPort))
-            {
-                return;
-            }
-
-            GameClient.Instance.Status = GameClientStatus.StatusRegister;
-            var request = C2A_RegisterRequest.Create();
+            using var request = C2A_RegisterRequest.Create(autoReturn: false);
             request.UserName = username;
             request.Password = password;
-            using var response = await GameClient.Instance.Call(request);
-            OnRegisterResponse(response);
+            using var result = await SubmitAccountAsync(request, GameClientStatus.StatusRegister);
+            if (result is A2C_RegisterResponse response)
+                GameModule.UIModule.ShowTipsUI(response.ErrorCode == 0 ? 1014u : response.ErrorCode);
         }
-
-        private void OnRegisterResponse(IResponse message)
-        {
-            if (message is not A2C_RegisterResponse response)
-            {
-                return;
-            }
-
-            GameClient.Instance.Disconnect();
-            if (response.ErrorCode != 0)
-            {
-                GameModule.UIModule.ShowTipsUI(response.ErrorCode);
-                return;
-            }
-
-            GameModule.UIModule.ShowTipsUI(1014);
-        }
-
-        #endregion
-
-        #region LoginAuthRequest
 
         public async FTask LoginAuthRequest(string username, string password)
         {
-            if (!await GameClient.Instance.ConnectAsync(TbFuncParamConfig.AuthenticationAddress, TbFuncParamConfig.AuthenticationPort))
-            {
-                return;
-            }
-
-            GameClient.Instance.Status = GameClientStatus.StatusLogin;
-            var request = C2A_LoginRequest.Create();
+            using var request = C2A_LoginRequest.Create(autoReturn: false);
             request.UserName = username;
             request.Password = password;
-            using var response = await GameClient.Instance.Call(request);
-            OnLoginAuthResponse(response, username, password);
-        }
-
-        private void OnLoginAuthResponse(IResponse message, string username, string password)
-        {
-            if (message is not A2C_LoginResponse response)
+            using var result = await SubmitAccountAsync(request, GameClientStatus.StatusLogin);
+            if (result is not A2C_LoginResponse response)
             {
                 return;
             }
 
-            GameClient.Instance.Disconnect();
             if (response.ErrorCode != 0)
             {
                 GameModule.UIModule.ShowTipsUI(response.ErrorCode);
@@ -122,17 +112,22 @@ namespace GameLogic
 
         public async FTask LoginGateRequest()
         {
-            if (LoggingIntoGame)
+            if (!CanSubmitAccount)
                 return;
             LoggingIntoGame = true;
             try
             {
-                if (!await AuthenticateGateAsync())
+                using var login = await RequestGateLoginAsync();
+                if (login == null)
                     return;
 
                 GameModule.ResetOnlineMergeBoard();
                 if (await GameModule.OnlineMergeBoard.OpenForLoginAsync())
+                {
+                    // 首次快照通过后才激活角色，失败时只保留认证和选服供重试。
+                    DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
                     GameEvent.Get<ILoginUI>().OnLoginGateSuccess();
+                }
                 else
                 {
                     GameModule.ResetOnlineMergeBoard();
@@ -146,20 +141,29 @@ namespace GameLogic
             }
         }
 
-        internal async FTask<bool> AuthenticateGateAsync(bool reconnecting = false, bool quiet = false)
+        internal async FTask<bool> AuthenticateGateAsync(bool reconnecting)
+        {
+            using var login = await RequestGateLoginAsync(reconnecting);
+            if (login == null)
+                return false;
+            DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
+            return true;
+        }
+
+        private async FTask<G2C_LoginResponse> RequestGateLoginAsync(bool reconnecting = false, bool quiet = false)
         {
             quiet |= reconnecting;
             var quickAuthSaveData = QuickAuthSaveData.Get;
             if (quickAuthSaveData == null)
             {
-                return false;
+                return null;
             }
 
             if (quickAuthSaveData.Token == null)
             {
                 if (!quiet)
                     GameModule.UIModule.ShowTipsUI(51000235);
-                return false;
+                return null;
             }
 
             var curSveInfo = LoginDataMgr.Instance.CurServerInfo;
@@ -167,13 +171,13 @@ namespace GameLogic
             {
                 if (!quiet)
                     GameModule.UIModule.ShowTipsUI(51000228);
-                return false;
+                return null;
             }
 
             if (!await GameClient.Instance.ConnectAsync(curSveInfo.Address, curSveInfo.Port,
                     showProgress: !quiet))
             {
-                return false;
+                return null;
             }
 
             GameClient.Instance.Status = GameClientStatus.StatusLogin;
@@ -182,20 +186,19 @@ namespace GameLogic
             request.ServerID = curSveInfo.ServerID;
 
             var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: true);
-            using var response = result;
-            if (response is G2C_LoginResponse { ErrorCode: 0 } login)
+            if (result is G2C_LoginResponse { ErrorCode: 0 } login)
             {
                 GameClient.Instance.Status = GameClientStatus.StatusEnter;
-                DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
-                return true;
+                return login;
             }
 
+            using var response = result;
             GameClient.Instance.Disconnect();
             if (reconnecting && await RefreshAuthTokenAsync())
-                return await AuthenticateGateAsync(quiet: true);
+                return await RequestGateLoginAsync(quiet: true);
             if (!quiet && response is G2C_LoginResponse failure)
                 GameModule.UIModule.ShowTipsUI(failure.ErrorCode);
-            return false;
+            return null;
         }
 
         private async FTask<bool> RefreshAuthTokenAsync()

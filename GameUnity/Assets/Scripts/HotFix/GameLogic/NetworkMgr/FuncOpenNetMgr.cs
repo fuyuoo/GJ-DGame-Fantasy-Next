@@ -28,7 +28,9 @@ namespace GameLogic
 
         private void OnMainPlayerLevelChange()
         {
-            RequestFuncOpenList().Coroutine();
+            // 首次装载等级时，紧接着的登录成功事件会查询一次。
+            if (DataCenterSys.Instance.CurPlayerData is { IsInit: true })
+                RequestFuncOpenList().Coroutine();
         }
 
         private void OnFuncOpenNotify(G2C_FuncOpenNotify message)
