@@ -17,10 +17,10 @@
 | `BigBg_level_1`（左上日历）及其数字 | 常显；数字是**经营日**（不是等级），`ApplyDayProgress(day, …)` 写入 | `UILogic/UI_TopBar/UI_TopBar_Logic.cs:756-762`；图 01 |
 | `LevelPart`（圆形等级徽章） | 运行时始终隐藏（Prefab 默认隐藏，代码只写文字不打开） | `dump-23-topbar.txt` |
 | `EnergyPart/…/EnergyGrowthBG`（体力恢复倒计时） | 体力 < 恢复上限时显示并每秒刷新 `mm:ss`；体力 ≥ 上限（含 GM 加到超上限）隐藏 | `UI_TopBar_Logic.cs:836-851`；图 01（满，隐藏）、图 10（99，显示）、图 18（118，隐藏） |
-| `EnergyAddBtn`、`DiamondAddBtn` | 常显 | `UI_TopBar_Logic.cs:150-164`；图 01 |
+| `EnergyAddBtn`、`DiamondAddBtn` | 常显；本工程体力“+”（`m_btnStaminaAdd`）常显并打开商城体力页，钻石“+”隐藏（#191 无钻石页） | `UI_TopBar_Logic.cs:150-164`；图 01 |
 | `CoinAddBtn` | 始终隐藏（Prefab 默认隐藏） | `dump-23-topbar.txt` |
-| `Shop_Button` | 由商城开闭状态驱动 `SetShopEntryVisible`；离线第 1 天为显示 | `UI_TopBar_Logic.cs:226-231`；图 01 |
-| 体力为 0 时点发射器 | 弹「体力不足」窗口（UI_Energy_Recharge），不在本 spec 范围 | 图 20 |
+| `Shop_Button` | 由商城开闭状态驱动 `SetShopEntryVisible`；离线第 1 天为显示。本工程 `m_btnShop` 商城关着时显示、打开期间隐藏，点它打开体力页（来源打开钻石页，#198） | `UI_TopBar_Logic.cs:226-231`；图 01；`dump-shop-01b-topbar-shop-open.txt` |
+| 体力为 0 时点发射器 | 弹「体力不足」窗口（UI_Energy_Recharge），本工程见 #197 | 图 20 |
 
 ## 2. 棋盘格（Slot，`Game/Slot/SlotViewMono.cs`）
 

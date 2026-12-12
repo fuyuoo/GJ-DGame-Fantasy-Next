@@ -2861,8 +2861,10 @@ MonoBehaviour:
   - {fileID: 4088229268383643269}
   - {fileID: 7693183175371405553}
   - {fileID: 1422768224323090364}
+  - {fileID: 4980408270550811536}
   - {fileID: 1990942804444096605}
   - {fileID: 6210751414786879427}
+  - {fileID: 3242670387035981054}
   - {fileID: 8595097982412620977}
   - {fileID: 7854684253342918867}
   - {fileID: 264185385642388752}
@@ -2870,6 +2872,7 @@ MonoBehaviour:
   - {fileID: 8367567581184574888}
   - {fileID: 375169374432795085}
   - {fileID: 8121471802287782199}
+  - {fileID: 8598275103721712988}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
   className: MergeBoardUI
   widgetTypeName: 
@@ -2886,8 +2889,10 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2760337765554240839}
+  - component: {fileID: 4980408270550811536}
+  - component: {fileID: 7302984665907019416}
   m_Layer: 5
-  m_Name: TopBar
+  m_Name: m_canvasTopBar
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2918,6 +2923,46 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: -0.000061035156}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!223 &4980408270550811536
+Canvas:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2800142183768052585}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_RenderMode: 2
+  m_Camera: {fileID: 0}
+  m_PlaneDistance: 100
+  m_PixelPerfect: 0
+  m_ReceivesEvents: 1
+  m_OverrideSorting: 0
+  m_OverridePixelPerfect: 0
+  m_SortingBucketNormalizedSize: 0
+  m_VertexColorAlwaysGammaSpace: 0
+  m_AdditionalShaderChannelsFlag: 0
+  m_UpdateRectTransformForStandalone: 0
+  m_SortingLayerID: 0
+  m_SortingOrder: 0
+  m_TargetDisplay: 0
+--- !u!114 &7302984665907019416
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2800142183768052585}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dc42784cf147c0c48a680349fa168899, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_IgnoreReversedGraphics: 1
+  m_BlockingObjects: 0
+  m_BlockingMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
 --- !u!1 &2875093910102667992
 GameObject:
   m_ObjectHideFlags: 0
@@ -6420,12 +6465,12 @@ GameObject:
   - component: {fileID: 5754390350824498839}
   - component: {fileID: 3242670387035981054}
   m_Layer: 5
-  m_Name: EnergyAddBtn
+  m_Name: m_btnStaminaAdd
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &7556665881593240398
 RectTransform:
   m_ObjectHideFlags: 0
@@ -11001,12 +11046,12 @@ GameObject:
   - component: {fileID: 638839076982985184}
   - component: {fileID: 8598275103721712988}
   m_Layer: 5
-  m_Name: Shop_Button
+  m_Name: m_btnShop
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &1789037491766542506
 RectTransform:
   m_ObjectHideFlags: 0

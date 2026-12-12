@@ -14,7 +14,7 @@ namespace GameLogic
     /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
-    /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>。
+    /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -23,6 +23,8 @@ namespace GameLogic
         private const int TEXT_SKIP = 51000006;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
+        // 来源 TopBarViewAdapter：顶栏打开商城时播。
+        private const int SOUND_SHOP_OPEN = 1100042;
 
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
@@ -34,9 +36,12 @@ namespace GameLogic
         private OfflineMergeBoardSession m_offline;
         private UITextIDBinder m_clearLabel;
         private bool m_confirmClear;
-        // 最近一次显示参数；体力不足弹窗打开时取它。
+        // 最近一次显示参数；体力不足弹窗和商城打开时取它。
         private MergeBoardViewData m_viewData;
         private MergeStaminaPopupData m_staminaPopup;
+        private MergeShopData m_shopData;
+        // 打开着的商城；顶栏每帧排到它之上一层（商城的排序在创建之后才定，之后也可能随窗口栈重排）。
+        private MergeShopUI m_shop;
 
         public override bool FullScreen => true;
 
@@ -54,6 +59,7 @@ namespace GameLogic
             m_btnSave.gameObject.SetActive(m_offline != null);
             m_btnClear.gameObject.SetActive(m_offline != null);
             m_staminaPopup = new MergeStaminaPopupData { Buy = BuyStaminaFrom };
+            m_shopData = new MergeShopData { Buy = BuyStaminaFrom, Shown = OnShopShown };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts());
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
@@ -78,6 +84,36 @@ namespace GameLogic
         }
 
         private partial void OnClickCloseBoardBtn() => Close();
+
+        // 来源顶栏：商店按钮打开钻石页、体力“+”打开体力页；本工程没有钻石页，两者都打开体力页。商城已开时不再打开。
+        private partial void OnClickShopBtn() => OpenShop();
+
+        private partial void OnClickStaminaAddBtn() => OpenShop();
+
+        private void OpenShop()
+        {
+            if (m_shop != null)
+                return;
+
+            SoundConfigMgr.Instance.Play(SOUND_SHOP_OPEN, DGame.AudioType.UISound);
+            m_shopData.View = m_viewData;
+            GameModule.UIModule.ShowWindow<MergeShopUI>(m_shopData);
+        }
+
+        // 来源 TopBarViewAdapter：商城打开期间隐藏商店按钮。来源顶栏在更高的画布上一直露在商城之上，这里让顶栏的子 Canvas 排到商城之上。
+        private void OnShopShown(MergeShopUI shop)
+        {
+            m_shop = shop;
+            m_btnShop.gameObject.SetActive(shop == null);
+            m_canvasTopBar.overrideSorting = shop != null;
+            SortTopBar();
+        }
+
+        private void SortTopBar()
+        {
+            if (m_shop != null)
+                m_canvasTopBar.sortingOrder = m_shop.SortingOrder + 1;
+        }
 
         private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_viewLogic);
 
@@ -109,7 +145,11 @@ namespace GameLogic
         protected override void OnRefresh() => m_viewLogic.Refresh();
 
         // 体力倒计时、充能遮罩和气泡到期随逻辑时间变化。
-        protected override void OnUpdate() => m_viewLogic.Tick();
+        protected override void OnUpdate()
+        {
+            SortTopBar();
+            m_viewLogic.Tick();
+        }
 
         protected override void RegisterEvent()
         {
@@ -120,11 +160,14 @@ namespace GameLogic
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
         }
 
-        // 重连恢复、服务器纠正：体力不足弹窗关掉，棋盘按完整状态重建。
+        // 重连恢复、服务器纠正：体力不足弹窗和商城关掉，棋盘按完整状态重建。
         private void OnStateRestored(IMergeBoardSession session)
         {
             if (session == m_viewLogic.Session)
+            {
                 GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
+                GameModule.UIModule.CloseWindow<MergeShopUI>();
+            }
             m_viewLogic.OnStateRestored(session);
         }
 
@@ -133,6 +176,8 @@ namespace GameLogic
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
+            m_shopData.Shown = null;
+            GameModule.UIModule.CloseWindow<MergeShopUI>();
             m_viewLogic.Dispose();
             m_grid.Dispose();
             m_icons.Dispose();
@@ -153,6 +198,7 @@ namespace GameLogic
         {
             m_viewData = data;
             m_staminaPopup.Changed?.Invoke(data);
+            m_shopData.Changed?.Invoke(data);
             m_grid.Render(data);
 
             // 来源 UI_TopBar：体力低于上限时显示恢复倒计时 mm:ss。
@@ -231,7 +277,7 @@ namespace GameLogic
             GameModule.UIModule.ShowWindow<MergeStaminaPopupUI>(m_staminaPopup);
         }
 
-        // 弹窗点购买：先把起飞点登记给表现层，再经界面逻辑提交。
+        // 弹窗或商城点购买：先把起飞点登记给表现层，再经界面逻辑提交。
         private bool BuyStaminaFrom(Vector3 origin, out MergeRejection rejection)
         {
             m_presenter.SetStaminaOrigin(origin);

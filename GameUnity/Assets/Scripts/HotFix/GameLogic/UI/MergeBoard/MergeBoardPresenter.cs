@@ -17,7 +17,7 @@ namespace GameLogic
     /// 飞行层 <c>m_tfFly</c>、奖励飞行层 <c>m_tfRewardFly</c> 与它下面的飞行模板、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、
     /// <c>m_tfDiamondImg</c> 和背包按钮 <c>m_btnBag</c> 由窗口从生成字段给出，格子取自棋盘格，订单卡与临时奖励仓入口取自订单栏。
     /// 领取日奖励时（spec #167 Q6、Q9）：奖励弹窗点下领取即放行，日奖励第 i 条收益从弹窗第 i 个奖励图标处起飞、多等 0.4i 秒，
-    /// 奖励飞行层在弹窗关闭前画在弹窗与压暗之上。买体力的体力从体力不足弹窗登记的起飞点飞出（见 <see cref="SetStaminaOrigin"/>）。
+    /// 奖励飞行层在弹窗关闭前画在弹窗与压暗之上。买体力的体力从体力不足弹窗或商城登记的起飞点飞出（见 <see cref="SetStaminaOrigin"/>）。
     /// </summary>
     internal sealed class MergeBoardPresenter
     {
@@ -93,7 +93,7 @@ namespace GameLogic
         private readonly Dictionary<int, RewardOrigins> m_orderOrigins = new();
         // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
         private RewardOrigins m_claimOrigins = new(Array.Empty<Vector3>());
-        // 买体力的起飞点：提交前由体力不足弹窗登记（来源取吉祥物身体节点），用掉即清空。
+        // 买体力的起飞点：提交前由体力不足弹窗（来源取吉祥物身体节点）或商城（被点商品格的图标）登记，用掉即清空。
         private Vector3? m_staminaOrigin;
 
         /// <param name="host">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
@@ -289,7 +289,8 @@ namespace GameLogic
 
         /// <summary>
         /// 买体力（来源 UI_Energy_Recharge_Logic 与 ShopViewAdapter）：扣钻不延迟；体力从登记的起飞点按奖励飞行编排飞向顶栏体力图标，
-        /// 每枚起飞播 1100038、到达播 1100092。体力不足弹窗还开着（正在收起）时奖励飞行层排到它之上，飞完回到随棋盘页排序。
+        /// 每枚起飞播 1100038、到达播 1100092。体力不足弹窗（正在收起）或商城还开着时，奖励飞行层排到它和排在商城之上的顶栏之上，
+        /// 飞完回到随棋盘页排序。
         /// </summary>
         private async UniTask PlayBuyStamina(MergeEvent item, Action land, CancellationToken token)
         {
@@ -297,11 +298,12 @@ namespace GameLogic
                 return;
 
             m_staminaOrigin = null;
-            var popup = GameModule.UIModule.GetWindow<MergeStaminaPopupUI>();
-            if (popup != null)
+            UIWindow cover = GameModule.UIModule.GetWindow<MergeStaminaPopupUI>();
+            cover ??= GameModule.UIModule.GetWindow<MergeShopUI>();
+            if (cover != null)
             {
                 m_rewardFlyCanvas.overrideSorting = true;
-                m_rewardFlyCanvas.sortingOrder = popup.SortingOrder + 1;
+                m_rewardFlyCanvas.sortingOrder = cover.SortingOrder + 2;
             }
             try
             {
