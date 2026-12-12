@@ -5,7 +5,7 @@ using DGame.SharedGameplay;
 namespace GameLogic
 {
     /// <summary>
-    /// 棋盘页当前显示的状态：格子与格子状态、订单栏的经营日、各单是否完成、领取入口、选中格，
+    /// 棋盘页当前显示的状态：格子与格子状态、订单栏的经营日、各单是否完成、可领取、选中格，
     /// 以及领取日奖励的表现播完前的整盘不可操作。只在事件落地和按最新逻辑状态整体重建时改变，不一定是最新逻辑值。
     /// </summary>
     internal sealed class MergeBoardShownState
@@ -62,7 +62,7 @@ namespace GameLogic
             }
         }
 
-        /// <summary>一条事件落地后显示它的结果：格子、订单完成、领取入口和换天。</summary>
+        /// <summary>一条事件落地后显示它的结果：格子、订单完成、可领取和换天。</summary>
         public void Land(IMergeQuery after, MergeEvent item, MergeRules rules)
         {
             ShowCells(after, item);

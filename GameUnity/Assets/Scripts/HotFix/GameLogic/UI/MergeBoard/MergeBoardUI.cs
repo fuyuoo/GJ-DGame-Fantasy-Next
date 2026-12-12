@@ -76,7 +76,7 @@ namespace GameLogic
             };
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
-                m_viewLogic.ClaimDayReward, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
+                m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectOrders,
                 m_rectOrderScroll, m_orderBar.Template.rectTransform, m_orderBar.Template.Card, m_rectScenery,
                 m_rectWindowFrame);
@@ -324,6 +324,11 @@ namespace GameLogic
             if (window != null)
                 GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
             GameModule.UIModule.ShowWindow<MergePieceDetailUI>(m_detailPage);
+        }
+
+        // 进度弹窗在 #222 迁入。
+        void IMergeBoardView.OpenProgressPopup()
+        {
         }
 
         // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。

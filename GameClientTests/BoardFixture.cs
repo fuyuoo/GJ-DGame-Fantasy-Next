@@ -73,6 +73,15 @@ internal sealed class Board
         Check.Equal(state.RewardDepot.Count, data.DepotCount, $"{what}：临时奖励仓件数");
         Check.Equal(state.RewardDepot.Count == 0 ? 0 : state.RewardDepot[^1], data.DepotTopPiece, $"{what}：临时奖励仓入口的棋子");
     }
+
+    /// <summary>进度卡的状态与“已完成 / 总数”。</summary>
+    public void AssertProgress(MergeProgressCard card, int done, int total, string what)
+    {
+        var data = View.Data;
+        Check.Equal(card, data.ProgressCard, $"{what}：进度卡状态");
+        Check.Equal(done, data.ProgressDone, $"{what}：进度卡的已完成数");
+        Check.Equal(total, data.ProgressTotal, $"{what}：进度卡的总数");
+    }
 }
 
 /// <summary>
@@ -212,6 +221,11 @@ internal sealed class FakeView : IMergeBoardView
     public int ShopOpens { get; private set; }
 
     public void OpenShop() => ShopOpens++;
+
+    /// <summary>收到“打开进度弹窗”的次数。</summary>
+    public int ProgressPopups { get; private set; }
+
+    public void OpenProgressPopup() => ProgressPopups++;
 }
 
 /// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>

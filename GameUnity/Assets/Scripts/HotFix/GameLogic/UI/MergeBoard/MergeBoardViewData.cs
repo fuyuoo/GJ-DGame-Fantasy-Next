@@ -58,8 +58,14 @@ namespace GameLogic
         public bool CanRetry;
         /// <summary>订单栏里还没完成的订单，按显示顺序：可交付的在前，同类按当天订单序列。</summary>
         public List<MergeOrderViewData> Orders = new();
-        /// <summary>当天订单的完成动画都播完了，显示领取日奖励入口。</summary>
-        public bool CanClaimDay;
+        /// <summary>订单栏进度卡的状态；没有棋盘状态时为 <see cref="MergeProgressCard.Hidden"/>。</summary>
+        public MergeProgressCard ProgressCard;
+        /// <summary>进度卡上的今日进度：完成动画已落地的订单数；已放行时是新一天的 0。</summary>
+        public int ProgressDone;
+        /// <summary>进度卡上的当天订单总数；已放行时是新一天的总数。</summary>
+        public int ProgressTotal;
+        /// <summary>进度弹窗的显示参数（弹窗开着时随每次整体重算刷新）。</summary>
+        public MergeProgressPopupViewData ProgressPopup { get; } = new();
         /// <summary>这次刷新的订单是换天后新装入的，播放入场。</summary>
         public bool OrdersEntering;
         /// <summary>每格的订单底板；订单栏变化时单独比较。</summary>
@@ -101,17 +107,59 @@ namespace GameLogic
             }
             Day = Stamina = Gold = Diamond = DepotCount = DepotTopPiece = StaminaPerPurchase = StaminaPrice = 0;
             StaminaCountdown = ShelfCountdown = -1;
+            ProgressDone = ProgressTotal = 0;
+            ProgressCard = MergeProgressCard.Hidden;
             Selected = -1;
             Title = Description = StaminaRecovery = null;
             DetailPiece = 0;
             Detail = null;
             Hints.Clear();
             ReleasePrice = SkipPrice = StaminaOriginalPrice = -1;
-            CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = CanClaimDay = OrdersEntering =
+            CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = OrdersEntering =
                 StaminaFree = ShelfShown = false;
             Orders.Clear();
             Array.Clear(ShelfSlots, 0, ShelfSlots.Length);
             ShelfRefreshPrice = 0;
+            ProgressPopup.Reset();
+        }
+    }
+
+    /// <summary>
+    /// 订单栏进度卡的状态（spec #216 状态表），点击去向见 <see cref="MergeBoardViewLogic.TapProgressCard"/>。
+    /// 日奖励已可领取但还有订单表现在播时按进行中。
+    /// </summary>
+    internal enum MergeProgressCard
+    {
+        /// <summary>还没有棋盘状态：不显示。</summary>
+        Hidden,
+        /// <summary>滑条与“已完成 / 总数”，礼盒静止；点击打开进度弹窗。</summary>
+        InProgress,
+        /// <summary>日奖励可领取且全部订单表现播完：完成长条、发光、礼盒循环；点击提交领取日奖励。</summary>
+        Claimable,
+        /// <summary>已提交领取、奖励弹窗还没点领取放行：滑条满，完成长条已收起；点击无效。</summary>
+        Claiming,
+        /// <summary>已放行、换天还没生效：显示新一天的 0 / N；点击无效。</summary>
+        Released,
+        /// <summary>最后一个配置日全部完成：满进度，礼盒静止，不会可领取；点击打开进度弹窗。</summary>
+        Finished
+    }
+
+    /// <summary>进度弹窗的显示参数：订单栏显示的经营日与它的今日进度、日奖励。</summary>
+    internal sealed class MergeProgressPopupViewData
+    {
+        public int Day;
+        public int Done;
+        public int Total;
+        /// <summary>显示目标说明、奖励区和礼包按钮；最后一个配置日不发日奖励，为 false。</summary>
+        public bool ShowsReward;
+        /// <summary>当天的日奖励（与奖励弹窗同一来源）；<see cref="RewardType.Piece"/> 的是棋子奖励。不显示奖励时为空。</summary>
+        public IReadOnlyList<RewardEntry> Rewards = Array.Empty<RewardEntry>();
+
+        public void Reset()
+        {
+            Day = Done = Total = 0;
+            ShowsReward = false;
+            Rewards = Array.Empty<RewardEntry>();
         }
     }
 

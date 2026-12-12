@@ -213,8 +213,10 @@ namespace GameLogic
                 x += DEPOT_WIDTH + GAP;
             }
 
-            ShowClaim(data.CanClaimDay);
-            if (data.CanClaimDay)
+            // 进度卡还没迁入（#221）：可领取与领取中（奖励弹窗开着）都显示旧的领取入口。
+            bool claim = data.ProgressCard is MergeProgressCard.Claimable or MergeProgressCard.Claiming;
+            ShowClaim(claim);
+            if (claim)
             {
                 Place(m_claim.rectTransform, ref m_claimX, x, false);
                 x += CLAIM_WIDTH + GAP;

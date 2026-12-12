@@ -34,6 +34,9 @@ namespace GameLogic
 
         /// <summary>详情页点“前往商城”：详情页已随这次整体重算关闭，打开商城。</summary>
         void OpenShop();
+
+        /// <summary>点进行中或已完结的进度卡、或点顶栏日历：打开进度弹窗（显示参数在 <see cref="MergeBoardViewData.ProgressPopup"/>）。</summary>
+        void OpenProgressPopup();
     }
 
     /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
@@ -51,7 +54,7 @@ namespace GameLogic
     /// 棋盘页的界面逻辑：交互入口、拒绝提示、显示参数组装和同步状态文字。逻辑在提交时立即结算；
     /// 每条指令的结果交给 <see cref="MergePresentationQueue"/> 播放，落地时才更新 <see cref="MergeBoardShownState"/>
     /// 里界面当前显示的内容（格子、顶栏资源、临时奖励仓）。花费不延迟。
-    /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天所有订单的表现都播完才出现领取日奖励入口；
+    /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失、今日进度才加一，当天所有订单的表现都播完进度卡才可领取；
     /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩）播完前整个棋盘不可操作，播完才显示新一天的订单。
     /// 棋盘空闲时自动提交非玩家输入的商城结算与自动补位（见 <see cref="SubmitIdleCommands"/>）。
     /// 商城和体力不足弹窗不算模态：开着时表现任务、商城结算与自动补位照常。
@@ -180,7 +183,7 @@ namespace GameLogic
             data.Selected = m_shown.Selected;
             data.CanInteract = CanInteract;
             data.CanRetry = m_session.CanRetry;
-            data.CanClaimDay = ClaimShown;
+            ShowProgress(data);
             data.OrdersEntering = m_shown.OrdersEntering;
             m_shown.OrdersEntering = false;
             ShowOrders(data, now);
@@ -453,16 +456,74 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 领取入口是否显示：可领取已经落地，没有订单的表现还在播，也还没在奖励弹窗点领取（来源点领取即收起入口）。
-        /// 各单的表现并行播放，后交付的一单可能先播完，入口要等最慢的一单。
+        /// 进度卡状态，按显示状态给出：领取后整盘模态期间以放行为界分领取中与已放行；否则可领取已经落地、
+        /// 没有订单的表现还在播时可领取（各单并行播放，要等最慢的一单）；最后一个配置日的订单全部落地为已完结；其余为进行中。
         /// </summary>
-        private bool ClaimShown => m_shown.DayRewardReady && !m_queue.PlaysOrder && !m_queue.DayReleased;
-
-        /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
-        public void ClaimDayReward()
+        private MergeProgressCard ProgressCard
         {
-            if (ClaimShown)
-                Submit(MergeCommand.ClaimDayReward());
+            get
+            {
+                if (m_session.State == null)
+                    return MergeProgressCard.Hidden;
+                if (m_shown.Modal)
+                    return m_queue.DayReleased ? MergeProgressCard.Released : MergeProgressCard.Claiming;
+                if (m_shown.DayRewardReady && !m_queue.PlaysOrder)
+                    return MergeProgressCard.Claimable;
+                return m_shown.Day == m_session.Rules.Days.Count && Array.TrueForAll(m_shown.Done, done => done)
+                    ? MergeProgressCard.Finished
+                    : MergeProgressCard.InProgress;
+            }
+        }
+
+        /// <summary>
+        /// 今日进度按落地的订单完成计数；放行后进度卡已是新一天（逻辑经营日）的 0 / N，订单栏与经营日仍是旧值。
+        /// 进度弹窗跟订单栏显示的经营日，最后一个配置日不显示说明与奖励。
+        /// </summary>
+        private void ShowProgress(MergeBoardViewData data)
+        {
+            var days = m_session.Rules.Days;
+            int done = 0;
+            foreach (bool item in m_shown.Done)
+                done += item ? 1 : 0;
+            var popup = data.ProgressPopup;
+            popup.Day = m_shown.Day;
+            popup.Done = done;
+            popup.Total = m_shown.Done.Length;
+            popup.ShowsReward = m_shown.Day < days.Count;
+            if (popup.ShowsReward)
+                popup.Rewards = days[m_shown.Day - 1].Rewards;
+
+            data.ProgressCard = ProgressCard;
+            data.ProgressDone = done;
+            data.ProgressTotal = m_shown.Done.Length;
+            if (data.ProgressCard == MergeProgressCard.Released)
+            {
+                data.ProgressDone = 0;
+                data.ProgressTotal = days[m_session.State.Day - 1].OrderIds.Count;
+            }
+        }
+
+        /// <summary>
+        /// 点进度卡：进行中与已完结打开进度弹窗；可领取时提交领取日奖励（不可提交时无效）；领取中、已放行无效。
+        /// </summary>
+        public void TapProgressCard()
+        {
+            switch (ProgressCard)
+            {
+                case MergeProgressCard.InProgress or MergeProgressCard.Finished:
+                    m_view.OpenProgressPopup();
+                    break;
+                case MergeProgressCard.Claimable:
+                    Submit(MergeCommand.ClaimDayReward());
+                    break;
+            }
+        }
+
+        /// <summary>点顶栏日历：打开进度弹窗；领取后到换天生效前整盘模态，无效。</summary>
+        public void TapDay()
+        {
+            if (m_session.State != null && !m_shown.Modal)
+                m_view.OpenProgressPopup();
         }
 
         /// <summary>
