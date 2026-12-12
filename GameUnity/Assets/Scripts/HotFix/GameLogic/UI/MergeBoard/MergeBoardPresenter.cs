@@ -79,6 +79,19 @@ namespace GameLogic
         private const float SHELF_FLY_END_SCALE = 0.3f;
         private const int SOUND_SHELF_ARRIVE = 1100039;
 
+        /// <summary>奖励图标起飞、到达时各播的音效；<c>default</c>（两者为 0）不播。</summary>
+        private readonly struct FlySounds
+        {
+            public readonly int Launch;
+            public readonly int Arrive;
+
+            public FlySounds(int launch, int arrive)
+            {
+                Launch = launch;
+                Arrive = arrive;
+            }
+        }
+
         /// <summary>没有来源格的一组收益（一张订单或一次领日奖励）的起飞点与已收到的条数。</summary>
         private sealed class RewardOrigins
         {
@@ -112,7 +125,7 @@ namespace GameLogic
         // 买货架棋子的起飞图标（奖励飞行层里的位置与大小），同样按提交顺序排队：商城点货架格或详情页点链卡购买提交前排入，
         // 被拒或被挡下时撤回。ToDepot：详情页直购，落点是临时奖励仓入口（商城购买落在固定视口点）。
         private readonly List<(Vector3 Position, Vector2 Size, bool ToDepot)> m_shelfOrigins = new();
-        // 正在飞、把奖励飞行层排到弹窗或商城之上的买体力与买货架棋子表现条数：最后一条飞完才回到随棋盘页排序。
+        // 把奖励飞行层排到弹窗或商城之上、还没播完的表现条数（买体力、买货架棋子、领取日奖励）：最后一条播完才回到随棋盘页排序。
         private int m_flightsAbove;
 
         /// <param name="host">棋盘页窗口根节点；补间绑定在它上面，窗口销毁时一起回收。</param>
@@ -232,6 +245,7 @@ namespace GameLogic
                     // （没点领取就被关掉时队列视为放行加播完），换天在整条领取表现播完后才生效。取消时由 CompleteAnimations 关掉弹窗。
                     m_claimOrigins = new RewardOrigins(Array.Empty<Vector3>());
                     var closed = new UniTaskCompletionSource();
+                    bool raised = false;
                     GameModule.UIModule.ShowWindow<MergeRewardPopupUI>(new MergeRewardPopupData
                     {
                         Day = item.FinishedDay, Rewards = m_session.Rules.Days[item.FinishedDay - 1].Rewards,
@@ -240,8 +254,7 @@ namespace GameLogic
                             SoundConfigMgr.Instance.Play(SOUND_DAY_RELEASE, DGame.AudioType.UISound);
                             m_claimOrigins = new RewardOrigins(origins);
                             // 弹窗没有子画布：排在它后面一位即画在弹窗与压暗之上。
-                            m_rewardFlyCanvas.overrideSorting = true;
-                            m_rewardFlyCanvas.sortingOrder = GameModule.UIModule.GetWindow<MergeRewardPopupUI>().SortingOrder + 1;
+                            raised = RaiseRewardFlyTo(GameModule.UIModule.GetWindow<MergeRewardPopupUI>().SortingOrder + 1);
                             land();
                         },
                         Closed = () => closed.TrySetResult()
@@ -249,7 +262,7 @@ namespace GameLogic
                     using (token.Register(() => closed.TrySetResult()))
                         await closed.Task;
                     // 弹窗已关：奖励飞行层回到随棋盘页排序，没飞完的图标照常飞。
-                    m_rewardFlyCanvas.overrideSorting = false;
+                    LowerRewardFly(raised);
                     break;
                 }
                 case MergeEventKind.ResourceChanged when item.Amount > 0 && item.Source < 0 && rewardStart is Vector3 start:
@@ -361,7 +374,8 @@ namespace GameLogic
             try
             {
                 await FlyReward(m_rewardFlyTemplates[item.ResourceType], null, item.Amount, start,
-                    m_flyTargets[item.ResourceType], 0f, land, null, token, SOUND_STAMINA_LAUNCH, SOUND_STAMINA_ARRIVE);
+                    m_flyTargets[item.ResourceType], 0f, land, null, token,
+                    new FlySounds(SOUND_STAMINA_LAUNCH, SOUND_STAMINA_ARRIVE));
             }
             finally
             {
@@ -382,17 +396,10 @@ namespace GameLogic
 
             var (from, size, toDepot) = m_shelfOrigins[0];
             m_shelfOrigins.RemoveAt(0);
+            var rect = CreateFlyingIcon(m_tfRewardFly, MergeIcons.Piece(item.Piece), size, from);
             bool above = RaiseRewardFly();
-            var flying = new GameObject(REWARD_FLY_NAME, typeof(RectTransform), typeof(Image));
             try
             {
-                var rect = (RectTransform)flying.transform;
-                rect.SetParent(m_tfRewardFly, false);
-                rect.sizeDelta = size;
-                rect.position = from;
-                var image = flying.GetComponent<Image>();
-                image.sprite = m_icons.Get(MergeIcons.Piece(item.Piece));
-                image.raycastTarget = false;
                 Vector3 target;
                 if (toDepot)
                 {
@@ -420,7 +427,7 @@ namespace GameLogic
             }
             finally
             {
-                UnityEngine.Object.Destroy(flying);
+                UnityEngine.Object.Destroy(rect.gameObject);
                 LowerRewardFly(above);
             }
         }
@@ -440,15 +447,20 @@ namespace GameLogic
                 if (window != null && (cover == null || window.SortingOrder > cover.SortingOrder))
                     cover = window;
             }
-            if (cover == null)
-                return false;
+            // 排在它后面两位：越过排在商城之上一位的顶栏。
+            return cover != null && RaiseRewardFlyTo(cover.SortingOrder + 2);
+        }
+
+        /// <summary>奖励飞行层排到 <paramref name="sortingOrder"/>，计入正在排上去的条数；总是返回 true。</summary>
+        private bool RaiseRewardFlyTo(int sortingOrder)
+        {
             m_flightsAbove++;
             m_rewardFlyCanvas.overrideSorting = true;
-            m_rewardFlyCanvas.sortingOrder = cover.SortingOrder + 2;
+            m_rewardFlyCanvas.sortingOrder = sortingOrder;
             return true;
         }
 
-        /// <summary>排上去的那条飞完：最后一条飞完才回到随棋盘页排序。</summary>
+        /// <summary>排上去的那条播完：最后一条播完才回到随棋盘页排序。</summary>
         private void LowerRewardFly(bool above)
         {
             if (above && --m_flightsAbove == 0)
@@ -460,10 +472,10 @@ namespace GameLogic
         /// 第一枚到达时落地兑现，最后一枚到达时播完。第一枚到达前 0.2 秒调 <paramref name="approaching"/>（奖励棋子让临时奖励仓显示“将到”）。
         /// 资源图标是 <paramref name="template"/> 的序列帧；奖励棋子用棋子模板，图标取 <paramref name="pieceIcon"/>。
         /// 取消时全部图标立即销毁、不再落地；图标无论播完、取消还是出错都会销毁。
-        /// <paramref name="launchSound"/>、<paramref name="arriveSound"/> 不为 0 时每枚图标沿弧线起飞、到达时各播一次。
+        /// <paramref name="sounds"/> 的起飞、到达音效不为 0 时每枚图标沿弧线起飞、到达时各播一次。
         /// </summary>
         private async UniTask FlyReward(GameObject template, string pieceIcon, int amount, Vector3 from, Transform target,
-            float delay, Action land, Action approaching, CancellationToken token, int launchSound = 0, int arriveSound = 0)
+            float delay, Action land, Action approaching, CancellationToken token, FlySounds sounds = default)
         {
             if (token.IsCancellationRequested)
                 return;
@@ -486,7 +498,7 @@ namespace GameLogic
             var icons = new UniTask[count];
             for (int k = 0; k < count; k++)
                 icons[k] = FlyRewardIcon(template, sprite, k, count, start, end, delay, k == 0 ? approaching : null, Arrived,
-                    token, launchSound, arriveSound);
+                    token, sounds);
             await UniTask.WhenAll(icons);
         }
 
@@ -496,8 +508,7 @@ namespace GameLogic
         /// <paramref name="approaching"/>（可为空），到达时调 <paramref name="arrived"/>。
         /// </summary>
         private async UniTask FlyRewardIcon(GameObject template, Sprite pieceSprite, int index, int count, Vector3 start,
-            Vector3 end, float delay, Action approaching, Action arrived, CancellationToken token, int launchSound,
-            int arriveSound)
+            Vector3 end, float delay, Action approaching, Action arrived, CancellationToken token, FlySounds sounds)
         {
             var flying = UnityEngine.Object.Instantiate(template, m_tfRewardFly, false);
             try
@@ -527,7 +538,7 @@ namespace GameLogic
                 if (piece)
                     sequence.Join(rect.DOLocalRotate(Vector3.zero, REWARD_FLY_POP_SECONDS).SetEase(Ease.OutBack));
                 sequence.AppendInterval(REWARD_FLY_HOLD_SECONDS + stagger);
-                sequence.AppendCallback(() => PlaySound(launchSound));
+                sequence.AppendCallback(() => PlaySound(sounds.Launch));
                 sequence.Append(rect.DOLocalPath(new[] { pop, arc, end }, REWARD_FLY_SECONDS, PathType.CatmullRom).SetEase(Ease.InCubic))
                     .Join(rect.DOScale(scale * REWARD_FLY_END_SCALE, REWARD_FLY_SECONDS).SetEase(Ease.InQuad));
                 if (approaching != null)
@@ -541,7 +552,7 @@ namespace GameLogic
                 if (token.IsCancellationRequested)
                     return;
                 arrived();
-                PlaySound(arriveSound);
+                PlaySound(sounds.Arrive);
             }
             finally
             {
@@ -577,24 +588,33 @@ namespace GameLogic
             if (token.IsCancellationRequested)
                 return;
 
-            var flying = new GameObject(REWARD_FLY_NAME, typeof(RectTransform), typeof(Image));
+            var rect = CreateFlyingIcon(m_tfFly, icon, Vector2.one * FLY_SIZE, from);
             try
             {
-                var rect = (RectTransform)flying.transform;
-                rect.SetParent(m_tfFly, false);
-                rect.sizeDelta = Vector2.one * FLY_SIZE;
-                rect.position = from;
-                var image = flying.GetComponent<Image>();
-                image.sprite = m_icons.Get(icon);
-                image.raycastTarget = false;
                 var tween = rect.DOMove(target.position, seconds).SetEase(Ease.InOutQuad);
                 using (token.Register(() => tween.Kill()))
                     await Wait(tween);
             }
             finally
             {
-                UnityEngine.Object.Destroy(flying);
+                UnityEngine.Object.Destroy(rect.gameObject);
             }
+        }
+
+        /// <summary>
+        /// 临时飞行图标（名字固定为 <see cref="REWARD_FLY_NAME"/>，测试按名字找它）：挂到 <paramref name="parent"/> 下，
+        /// 世界坐标 <paramref name="position"/>、尺寸 <paramref name="size"/>，图标取自图标缓存，不挡点击。调用方负责销毁。
+        /// </summary>
+        private RectTransform CreateFlyingIcon(Transform parent, string icon, Vector2 size, Vector3 position)
+        {
+            var rect = (RectTransform)new GameObject(REWARD_FLY_NAME, typeof(RectTransform), typeof(Image)).transform;
+            rect.SetParent(parent, false);
+            rect.sizeDelta = size;
+            rect.position = position;
+            var image = rect.GetComponent<Image>();
+            image.sprite = m_icons.Get(icon);
+            image.raycastTarget = false;
+            return rect;
         }
 
         /// <summary>等补间结束或被杀掉。跳到终态时由 <see cref="CompleteAnimations"/> 直接完成。</summary>
