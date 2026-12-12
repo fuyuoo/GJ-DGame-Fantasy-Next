@@ -68,7 +68,11 @@ namespace DGame.SharedGameplay
         /// <summary>经营日还没到商城配置的货架解锁经营日。</summary>
         ShelfLocked,
         /// <summary>货架没过期（已生成过，且还在当前刷新点内），不需要商城结算。</summary>
-        NothingToSettle
+        NothingToSettle,
+        /// <summary>货架过期（含还没生成过），或指令带的货架版本不是当前版本：界面按最新状态重算，需要时先提交商城结算。</summary>
+        ShelfChanged,
+        /// <summary>货架这一格的剩余可买数为 0。</summary>
+        SoldOut
     }
 
     /// <summary>
@@ -96,7 +100,9 @@ namespace DGame.SharedGameplay
         ClaimDayReward = 17,
         AutoEmit = 18,
         BuyStamina = 19,
-        SettleShop = 20
+        SettleShop = 20,
+        BuyShelfPiece = 21,
+        RefreshShelf = 22
     }
 
     /// <summary>
@@ -147,9 +153,11 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.GmStoreReward:
                 case MergeCommandType.DeliverOrder:
                 case MergeCommandType.BuyStamina:
+                case MergeCommandType.RefreshShelf:
                     return 1;
                 case MergeCommandType.Drag:
                 case MergeCommandType.TakeFromBag:
+                case MergeCommandType.BuyShelfPiece:
                     return 2;
                 case MergeCommandType.GmPutPiece:
                     return 3;
@@ -256,6 +264,21 @@ namespace DGame.SharedGameplay
         /// 不是玩家输入：宿主在货架已解锁且过期时提交。
         /// </summary>
         public static MergeCommand SettleShop() => Create(MergeCommandType.SettleShop);
+
+        /// <summary>
+        /// 用钻石买货架第 <paramref name="slot"/> 格（0–5）的棋子，<paramref name="revision"/> 是界面看到的货架版本：
+        /// 扣当前价（<see cref="MergeGame.ShelfSlotPrice"/>），剩余可买数减 1，首购折扣清零，棋子进临时奖励仓。
+        /// 判定顺序：货架未解锁 → 货架已变化（过期或版本不对）→ 商品不存在（格下标越界）→ 已售罄 → 钻石不足。
+        /// 某棋子在不在售、在哪一格用 <see cref="MergeGame.TryFindShelfSale"/>。
+        /// </summary>
+        public static MergeCommand BuyShelfPiece(int revision, int slot) => Create(MergeCommandType.BuyShelfPiece, revision, slot);
+
+        /// <summary>
+        /// 付费刷新货架，<paramref name="revision"/> 是界面看到的货架版本：扣当前刷新价（<see cref="MergeGame.ShelfRefreshPrice"/>），
+        /// 付费刷新次数加 1（末档封顶），重新生成货架（版本加 1，所属刷新点不变）。
+        /// 判定顺序：货架未解锁 → 货架已变化（过期或版本不对）→ 钻石不足。
+        /// </summary>
+        public static MergeCommand RefreshShelf(int revision) => Create(MergeCommandType.RefreshShelf, revision);
 
         public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);

@@ -105,6 +105,42 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>货架一格的当前价，由 <see cref="MergeGame.ShelfSlotPrice"/> 给出；买货架棋子指令按同一个价判定。</summary>
+    public readonly struct MergeShelfPrice
+    {
+        /// <summary>这次购买的钻石价：有首购折扣时 max(1, 原价 × 折扣 / 10000) 向下取整，否则为原价。货架还没生成过为 -1。</summary>
+        public int Price { get; }
+        /// <summary>原价：棋子表的商城钻石价。货架还没生成过为 -1。</summary>
+        public int OriginalPrice { get; }
+        /// <summary>这一格的首购折扣还在（<see cref="IMergeQuery.ShelfFirstDiscounts"/> 不为 0）。</summary>
+        public bool Discounted { get; }
+
+        internal MergeShelfPrice(int price, int originalPrice, bool discounted)
+        {
+            Price = price;
+            OriginalPrice = originalPrice;
+            Discounted = discounted;
+        }
+    }
+
+    /// <summary>某棋子在货架上在售的那一格，由 <see cref="MergeGame.TryFindShelfSale"/> 给出；买它就提交 <c>MergeCommand.BuyShelfPiece(Revision, Slot)</c>。</summary>
+    public readonly struct MergeShelfSale
+    {
+        /// <summary>格下标（0–5）：棋子相同且还能买的格里下标最小的一格。</summary>
+        public int Slot { get; }
+        /// <summary>这一格的当前价，同 <see cref="MergeGame.ShelfSlotPrice"/>。</summary>
+        public int Price { get; }
+        /// <summary>查询时的货架版本。</summary>
+        public int Revision { get; }
+
+        internal MergeShelfSale(int slot, int price, int revision)
+        {
+            Slot = slot;
+            Price = price;
+            Revision = revision;
+        }
+    }
+
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
@@ -332,6 +368,8 @@ namespace DGame.SharedGameplay
                 MergeCommandType.AutoEmit => AutoEmit(working, events, ref random),
                 MergeCommandType.BuyStamina => BuyStamina(working, command.A, events),
                 MergeCommandType.SettleShop => SettleShop(working, events, ref random),
+                MergeCommandType.BuyShelfPiece => BuyShelfPiece(working, command.A, command.B, events),
+                MergeCommandType.RefreshShelf => RefreshShelf(working, command.A, events, ref random),
                 _ => throw new ArgumentOutOfRangeException(nameof(command), command.Kind, "Unknown command kind.")
             };
             if (rejection != MergeRejection.None)
@@ -477,6 +515,103 @@ namespace DGame.SharedGameplay
             state.ShelfRefreshPoint = ShelfRefreshPoint(Rules.Shop, state.LogicalTime);
             state.ShelfPaidRefreshes = 0;
             RegenerateShelf(state, paid: false, events, ref random);
+            return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 货架一格的当前价（<paramref name="slot"/> 为 0–5）：原价是棋子表的商城钻石价；首购折扣不为 0 时
+        /// max(1, 原价 × 折扣万分比 / 10000)，向下取整。货架还没生成过（这一格没有棋子）时价为 -1。
+        /// </summary>
+        public static MergeShelfPrice ShelfSlotPrice(MergeRules rules, IMergeQuery state, int slot)
+        {
+            int piece = state.ShelfPieces[slot];
+            if (piece == 0)
+                return new MergeShelfPrice(-1, -1, discounted: false);
+
+            int original = rules.Pieces[piece].ShopDiamondPrice;
+            int discount = state.ShelfFirstDiscounts[slot];
+            int price = discount == 0
+                ? original
+                : (int)Math.Max(1, (long)original * discount / MergeShopSettings.BasisPoints);
+            return new MergeShelfPrice(price, original, discount != 0);
+        }
+
+        /// <summary>付费刷新的当前价：刷新阶梯价的第“付费刷新次数”项（末档封顶，商城结算后回第一档）。</summary>
+        public static int ShelfRefreshPrice(MergeRules rules, IMergeQuery state) =>
+            rules.Shop.ShelfRefreshPrices[state.ShelfPaidRefreshes];
+
+        /// <summary>
+        /// 棋子 <paramref name="pieceId"/> 是否在货架上在售：货架已解锁、没过期，有一格棋子相同且剩余可买数大于 0；
+        /// 在售时给出下标最小的那一格、它的当前价与货架版本。<paramref name="state"/> 须已结算到要判定的时间（界面用 <see cref="Project"/>）。
+        /// </summary>
+        public static bool TryFindShelfSale(MergeRules rules, IMergeQuery state, int pieceId, out MergeShelfSale sale)
+        {
+            sale = default;
+            if (pieceId == 0 || !IsShelfUnlocked(rules, state) || IsShelfExpired(rules, state))
+                return false;
+
+            for (int slot = 0; slot < MergeShopSettings.ShelfSlots; slot++)
+            {
+                if (state.ShelfPieces[slot] != pieceId || state.ShelfRemaining[slot] == 0)
+                    continue;
+                sale = new MergeShelfSale(slot, ShelfSlotPrice(rules, state, slot).Price, state.ShelfRevision);
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>买货架棋子、付费刷新共用的前两条判定：货架未解锁 → 货架已变化（过期，或版本不是 <paramref name="revision"/>）。</summary>
+        private MergeRejection CheckShelf(MergeState state, int revision)
+        {
+            if (!IsShelfUnlocked(Rules, state))
+                return MergeRejection.ShelfLocked;
+            return IsShelfExpired(Rules, state) || revision != state.ShelfRevision
+                ? MergeRejection.ShelfChanged
+                : MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 买货架棋子，判定顺序：货架未解锁 → 货架已变化 → 商品不存在（格下标不在 0–5）→ 已售罄 → 钻石不足。
+        /// 成功时扣当前价，剩余可买数减 1，首购折扣清零，棋子进临时奖励仓（来源格 -1）。
+        /// </summary>
+        private MergeRejection BuyShelfPiece(MergeState state, int revision, int slot, List<MergeEvent> events)
+        {
+            var rejection = CheckShelf(state, revision);
+            if (rejection != MergeRejection.None)
+                return rejection;
+            if ((uint)slot >= MergeShopSettings.ShelfSlots)
+                return MergeRejection.ProductNotFound;
+            if (state.ShelfRemaining[slot] == 0)
+                return MergeRejection.SoldOut;
+            int price = ShelfSlotPrice(Rules, state, slot).Price;
+            if (state.Diamond < price)
+                return MergeRejection.NotEnoughDiamond;
+
+            SpendResource(state, RewardType.Diamond, price, -1, events);
+            state.ShelfRemaining[slot]--;
+            state.ShelfFirstDiscounts[slot] = 0;
+            int piece = state.ShelfPieces[slot];
+            state.RewardDepot.Add(piece);
+            events.Add(new MergeEvent(MergeEventKind.RewardStored, -1, -1, piece, 1));
+            return MergeRejection.None;
+        }
+
+        /// <summary>
+        /// 付费刷新货架，判定顺序：货架未解锁 → 货架已变化 → 钻石不足。
+        /// 成功时扣当前刷新价，付费刷新次数加 1（末档封顶），重新生成货架：版本加 1，所属刷新点不变。
+        /// </summary>
+        private MergeRejection RefreshShelf(MergeState state, int revision, List<MergeEvent> events, ref MergeRandom random)
+        {
+            var rejection = CheckShelf(state, revision);
+            if (rejection != MergeRejection.None)
+                return rejection;
+            int price = ShelfRefreshPrice(Rules, state);
+            if (state.Diamond < price)
+                return MergeRejection.NotEnoughDiamond;
+
+            SpendResource(state, RewardType.Diamond, price, -1, events);
+            state.ShelfPaidRefreshes = Math.Min(state.ShelfPaidRefreshes + 1, Rules.Shop.ShelfRefreshPrices.Count - 1);
+            RegenerateShelf(state, paid: true, events, ref random);
             return MergeRejection.None;
         }
 
