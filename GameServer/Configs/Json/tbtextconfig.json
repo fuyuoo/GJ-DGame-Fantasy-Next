@@ -3486,5 +3486,29 @@
       "在商城中查看",
       "View in Shop"
     ]
+  },
+  {
+    "ID": 51000150,
+    "ArgNum": 0,
+    "Content": [
+      "今日目标",
+      "Today's Goal"
+    ]
+  },
+  {
+    "ID": 51000151,
+    "ArgNum": 0,
+    "Content": [
+      "完成今日全部订单即可领取奖励",
+      "Complete all of today's orders to claim the reward"
+    ]
+  },
+  {
+    "ID": 51000152,
+    "ArgNum": 0,
+    "Content": [
+      "新的一天",
+      "A New Day"
+    ]
   }
 ]
