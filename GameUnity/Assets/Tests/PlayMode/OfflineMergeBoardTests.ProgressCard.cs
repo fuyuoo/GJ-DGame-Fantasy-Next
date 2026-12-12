@@ -4,6 +4,7 @@ using DGame.SharedGameplay;
 using GameLogic;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -67,6 +68,79 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitForPresentation(session);
         }
         Assert.That(Exists("MergeRewardDepot"), Is.False, "两次领取后仓入口隐藏");
+    }
+
+    /// <summary>横滑到末单，点可交付单需求的图标只打开详情，返回再滑回首项。</summary>
+    [UnityTest]
+    public IEnumerator OrderBarSwipesToTheLastRequirementAndBack() =>
+        Run(OnProgressPopupBoard(rules =>
+        {
+            // 短屏可以同时显示两单。取三张各需一件的订单，全部满足后仍按原顺序显示。
+            var orders = rules.Orders.Values.Where(order => order.Requirements.Count == 1 && order.Requirements[0].Count == 1)
+                .OrderBy(order => order.Id).Take(3).Select(order => order.Id).ToArray();
+            Assert.That(orders, Has.Length.EqualTo(3));
+            return new[] { new MergeDay(1, rules.Days[0].Rewards, orders) }.Concat(rules.Days.Skip(1)).ToArray();
+        }, SwipeOrders));
+
+    private static IEnumerator SwipeOrders(IMergeBoardSession session)
+    {
+        var ids = session.Rules.Days[0].OrderIds;
+        foreach (var id in ids)
+            PutOrderPieces(session, session.Rules.Orders[id]);
+        int piece = session.Rules.Orders[ids.Last()].Requirements.Single().PieceId;
+        yield return WaitForPresentation(session);
+        yield return CaptureSettled("order-swipe-start");
+        var first = Find("MergeProgressCard");
+        var last = Find($"MergeOrder{ids.Count - 1}");
+        var scroll = Find("m_rectOrderScroll").GetComponent<ScrollRect>();
+        var viewport = OrderBounds(scroll.viewport.gameObject);
+        var start = OrderBounds(first).xMin;
+        Assert.That(start, Is.GreaterThanOrEqualTo(viewport.xMin));
+        Assert.That(OrderBounds(last).xMax, Is.GreaterThan(viewport.xMax), "末单尚未完整露出");
+
+        IEnumerator Swipe(float direction)
+        {
+            var pointer = Pointer();
+            var half = Vector2.right * (direction * Screen.safeArea.width * 0.45f);
+            pointer.position = ScreenCenter(scroll.viewport.gameObject) - half;
+            var hit = RaycastTop(pointer.position);
+            var drag = ExecuteEvents.GetEventHandler<IDragHandler>(hit);
+            Assert.That(drag, Is.SameAs(scroll.gameObject), "滑动起点命中订单栏");
+            pointer.pointerPressRaycast = new RaycastResult { module = hit.GetComponentInParent<GraphicRaycaster>() };
+            ExecuteEvents.Execute(drag, pointer, ExecuteEvents.initializePotentialDrag);
+            ExecuteEvents.Execute(drag, pointer, ExecuteEvents.beginDragHandler);
+            for (int i = 0; i < 4; i++)
+            {
+                pointer.position += half / 2;
+                ExecuteEvents.Execute(drag, pointer, ExecuteEvents.dragHandler);
+                yield return null;
+            }
+            ExecuteEvents.Execute(drag, pointer, ExecuteEvents.endDragHandler);
+            yield return WaitFor(() => Mathf.Abs(scroll.velocity.x) < 1, "横滑松手后惯性滚动结束");
+        }
+
+        yield return Swipe(-1);
+        Assert.That(OrderBounds(last).xMax, Is.LessThanOrEqualTo(viewport.xMax));
+        Assert.That(OrderBounds(last).xMin, Is.GreaterThanOrEqualTo(viewport.xMin));
+        yield return CaptureSettled("order-swipe-last");
+        var deliver = Find(last, "m_btnDeliver");
+        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(RaycastTop(ScreenCenter(deliver))),
+            Is.SameAs(deliver), "交付按钮中心可点");
+        var need = OrderSlots(last, "m_itemRequirement").Single();
+        yield return ClickDetailButton(Find(need, "m_btnIcon"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "末单需求打开详情");
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)));
+        Assert.That(session.State.OrderDone, Is.All.False, "点需求未触发交付");
+        AssertDetailSafeArea();
+        yield return CaptureSettled("order-swipe-detail");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关闭末单需求详情");
+        Assert.That(OrderBounds(first).xMin, Is.LessThan(viewport.xMin), "关闭详情后仍在末端");
+        yield return Swipe(1);
+        Assert.That(OrderBounds(first).xMin, Is.EqualTo(start).Within(1), "反向横滑回到首项");
+        yield return CaptureSettled("order-swipe-back");
+        yield return ClickDetailButton(Find(first, "m_btnProgressGift"));
+        yield return WaitForProgressPopup();
     }
 
     /// <summary>交付一单后，滑条和文字显示相同的进度，礼盒位于进度条上方。</summary>
