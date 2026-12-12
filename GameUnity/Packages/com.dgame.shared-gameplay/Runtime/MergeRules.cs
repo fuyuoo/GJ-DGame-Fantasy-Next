@@ -411,8 +411,6 @@ namespace DGame.SharedGameplay
         public const string OrderTable = "TbMergeOrderConfig";
         public const string DayRewardTable = "TbMergeDayRewardConfig";
         public const string ShopTable = "TbMergeShopConfig";
-        /// <summary>日重置偏移的上界（不含）：一天的秒数。</summary>
-        private const int SecondsPerDay = 86400;
         /// <summary>棋子表里发射方式的列名，对应 <see cref="MergeEmitterRule.Mode"/>。</summary>
         private const string EmitModeField = "EmitMode";
 
@@ -684,7 +682,7 @@ namespace DGame.SharedGameplay
                     Require(shop.StaminaPrices[i] > 0, ShopTable, $".{nameof(shop.StaminaPrices)}[{i}]");
                 Require(shop.StaminaCapAfterPurchase >= shop.StaminaPerPurchase, ShopTable,
                     "." + nameof(shop.StaminaCapAfterPurchase));
-                Require(shop.DayResetOffsetSeconds >= 0 && shop.DayResetOffsetSeconds < SecondsPerDay, ShopTable,
+                Require(shop.DayResetOffsetSeconds >= 0 && shop.DayResetOffsetSeconds < MergeGame.SecondsPerDay, ShopTable,
                     "." + nameof(shop.DayResetOffsetSeconds));
             }
 

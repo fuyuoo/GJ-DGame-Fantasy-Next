@@ -357,17 +357,23 @@ namespace DGame.SharedGameplay
             }
         }
 
+        /// <summary>业务日的长度（秒）。</summary>
+        public const long SecondsPerDay = 86400;
+
         /// <summary>
         /// 逻辑时间所在的业务日序号：floor((逻辑时间 − 日重置偏移) / 86400)。被除数为负时同样向下取整，
         /// 每天在日重置偏移（相对 UTC 0 点）那一刻进入下一个业务日。
         /// </summary>
         public static long BusinessDay(MergeShopSettings shop, long logicalTime)
         {
-            const long secondsPerDay = 86400;
             long shifted = logicalTime - shop.DayResetOffsetSeconds;
-            long day = shifted / secondsPerDay;
-            return shifted % secondsPerDay < 0 ? day - 1 : day;
+            long day = shifted / SecondsPerDay;
+            return shifted % SecondsPerDay < 0 ? day - 1 : day;
         }
+
+        /// <summary>逻辑时间之后的下一个业务日起点（Unix 秒）：体力商品的阶梯在这一刻回第一档。</summary>
+        public static long NextBusinessDayStart(MergeShopSettings shop, long logicalTime) =>
+            (BusinessDay(shop, logicalTime) + 1) * SecondsPerDay + shop.DayResetOffsetSeconds;
 
         /// <summary>体力商品的当前报价。<paramref name="state"/> 须已结算到要报价的时间（业务日重置在结算里做）。</summary>
         public static MergeStaminaOffer StaminaOffer(MergeRules rules, IMergeQuery state)

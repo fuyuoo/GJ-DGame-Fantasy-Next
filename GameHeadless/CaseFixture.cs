@@ -28,7 +28,7 @@ internal static class CaseFixture
             backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds);
 
     /// <summary>
-    /// 受控的商城配置表，默认值与正式表相同：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
+    /// 受控的商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
     /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。用例只写与默认值不同的项。
     /// </summary>
     public static MergeShopSettings Shop(int staminaProductId = 1, int staminaPerPurchase = 100, int staminaFreePurchases = 1,

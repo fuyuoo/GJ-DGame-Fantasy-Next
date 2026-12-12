@@ -50,18 +50,12 @@ internal static class SubmitEntryCases
 
     /// <summary>
     /// 点击发射器、释放气泡、跳过充能、撤销、入包、出包、扩容、领临时奖励仓各造一个映射内的拒绝，提示为对应文本。
-    /// 点击发射器体力不足不提示，打开体力不足弹窗。
+    /// 点击发射器体力不足不提示、改为打开体力不足弹窗，见 ShopCases.StaminaShortageOpensThePopup。
     /// </summary>
     private static void RejectedEntriesShowTheirTips()
     {
-        // 点击发射器：体力不足（有空格、不在充能）。
-        var board = new Board(Build(2, "20N 0E", Settings(initialStamina: 0)));
-        board.Logic.Tap(0);
-        ExpectTip(board, "体力不足时点击发射器", () => board.Logic.Tap(0), MergeRejection.NotEnoughStamina, null);
-        Check.Equal(1, board.View.StaminaPopups, "体力不足时点击发射器：打开体力不足弹窗");
-
         // 点击发射器：满盘。
-        board = new Board(Build(2, "20N 5N"));
+        var board = new Board(Build(2, "20N 5N"));
         board.Logic.Tap(0);
         ExpectTip(board, "满盘时点击发射器", () => board.Logic.Tap(0), MergeRejection.BoardFull, TextBoardFull);
 

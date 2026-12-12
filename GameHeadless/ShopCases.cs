@@ -3,7 +3,7 @@ using static CaseFixture;
 
 /// <summary>
 /// 买体力的固定用例：受控配置，预期逐条按 spec #191「规则」手工推导。
-/// 商城配置默认同正式表（<see cref="CaseFixture.Shop"/>）：商品 1、每次 100、免费 1 次、阶梯价 [10,10,10,20,20,30,30]、
+/// 商城配置默认取 spec #191 的示例数值（<see cref="CaseFixture.Shop"/>）：商品 1、每次 100、免费 1 次、阶梯价 [10,10,10,20,20,30,30]、
 /// 购买后上限 999、日重置偏移 72000 秒。业务日序号 = floor((逻辑时间 − 72000) / 86400)：开局时间 1000 落在第 -1 天，
 /// 72000 起是第 0 天，158400 起是第 1 天。
 /// 状态行：体力/钻石 free 已用免费次数 tier 阶梯位置 day 阶梯所属业务日（完整状态再加 t 逻辑时间）。
@@ -14,7 +14,7 @@ internal static class ShopCases
     public static FixedCase[] Run() =>
     [
         FreeThenSteps(), DailyReset(), CapRejected(), NoDiamondRejected(), NoDiamondBeforeCap(), UnknownProductRejected(),
-        BadSaveRejected()
+        BadSaveRejected(), NextBusinessDayStart()
     ];
 
     private static readonly MergeCommand Buy = MergeCommand.BuyStamina(1);
@@ -158,6 +158,26 @@ internal static class ShopCases
             "negative free used rejected",
             "earlier business day restored",
             "later business day rejected");
+    }
+
+    /// <summary>
+    /// 下一个业务日起点。偏移 72000：开局 1000 与 71999 都在第 -1 天，下一天从 72000 起；正好 72000 已是第 0 天，下一天从 158400 起；
+    /// -14401 在第 -2 天（第 -1 天从 -14400 起），下一天从 -14400 起。偏移 0：0 是第 0 天，下一天从 86400 起；-1 在第 -1 天，下一天从 0 起。
+    /// </summary>
+    private static FixedCase NextBusinessDayStart()
+    {
+        var script = new Script(Rules(Settings()));
+        foreach (long time in new long[] { 1000, 71999, 72000, -14401 })
+            script.Note($"next {time} {MergeGame.NextBusinessDayStart(Shop(), time)}");
+        foreach (long time in new long[] { 0, -1 })
+            script.Note($"next {time} offset0 {MergeGame.NextBusinessDayStart(Shop(dayResetOffsetSeconds: 0), time)}");
+        return script.Case("shop-next-business-day-start",
+            "next 1000 72000",
+            "next 71999 72000",
+            "next 72000 158400",
+            "next -14401 -14400",
+            "next 0 offset0 86400",
+            "next -1 offset0 0");
     }
 
     private sealed class Script(MergeRules rules) : CaseScript(rules)
