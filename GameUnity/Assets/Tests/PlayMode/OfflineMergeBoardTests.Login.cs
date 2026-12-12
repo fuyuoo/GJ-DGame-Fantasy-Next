@@ -12,23 +12,23 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
-    private static Vector2 LoginControlCenter(GameObject target)
+    private static Rect LoginControlBounds(GameObject target)
     {
         var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;
         var rect = (RectTransform)target.transform;
         var corners = new Vector3[4];
         rect.GetWorldCorners(corners);
-        foreach (var corner in corners)
-        {
-            var point = RectTransformUtility.WorldToScreenPoint(camera, corner);
-            Assert.That(Screen.safeArea.Contains(point), Is.True, $"{target.name} 角点 {point} 位于安全区 {Screen.safeArea}");
-        }
-        return RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center));
+        var min = RectTransformUtility.WorldToScreenPoint(camera, corners[0]);
+        var max = RectTransformUtility.WorldToScreenPoint(camera, corners[2]);
+        var bounds = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+        Assert.That(Screen.safeArea.Contains(min) && Screen.safeArea.Contains(max), Is.True,
+            $"{target.name} 位置 {bounds} 位于安全区 {Screen.safeArea}");
+        return bounds;
     }
 
     internal static IEnumerator TapLoginControl(GameObject target)
     {
-        var point = LoginControlCenter(target);
+        var point = LoginControlBounds(target).center;
         var top = RaycastTop(point);
         Assert.That(top.transform.IsChildOf(target.transform), Is.True, target.name + " 被 " + top.name + " 遮挡");
         var pointer = new PointerEventData(EventSystem.current) { position = point };
@@ -167,6 +167,12 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("Guest_Group"), Is.False);
         Assert.That(Exists("m_btnSelectServer") || Exists("m_btnStartGame") || Exists("m_toggleUserPrivacy"), Is.False);
         yield return CaptureSettled("login-home");
+        // 调试器用左上角为原点的 IMGUI 绘制，不参与 UGUI 射线。
+        var icon = debugger.IconRect;
+        var scale = debugger.WindowScale;
+        var fps = new Rect(icon.x * scale, Screen.height - icon.yMax * scale, icon.width * scale, icon.height * scale);
+        foreach (string name in new[] { "m_btnAgeTips", "m_textVersion" })
+            Assert.That(LoginControlBounds(Find(name)).Overlaps(fps), Is.False, name + " 不能被 FPS 面板遮挡");
         yield return TapLoginControl(Find("m_btnOpenLogin"));
         foreach (string field in new[] { "m_inputAccount", "m_inputPassword" })
             Assert.That(string.IsNullOrEmpty(Find(field).GetComponent<InputField>().text), Is.True, "隔离表单应为空");
@@ -193,7 +199,7 @@ public sealed partial class OfflineMergeBoardTests
                 foreach (var name in new[] { "m_inputAccount", "m_inputPassword", "m_btnCloseAccount", "m_btnLogin", "m_btnRegister" })
                 {
                     var target = Find(name);
-                    var point = LoginControlCenter(target);
+                    var point = LoginControlBounds(target).center;
                     Assert.That(RaycastTop(point).transform.IsChildOf(target.transform), Is.True, name);
                     if (!target.TryGetComponent<InputField>(out var input))
                         continue;
