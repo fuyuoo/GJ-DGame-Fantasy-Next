@@ -192,28 +192,21 @@ namespace GameLogic
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
         }
 
-        // 重连恢复、服务器纠正：体力不足弹窗、商城、进度弹窗与详情页直接关掉（详情页不播关闭动画），棋盘按完整状态重建。
+        // 重连恢复、服务器纠正：棋盘页弹窗直接关掉（详情页不播关闭动画），棋盘按完整状态重建。
         private void OnStateRestored(IMergeBoardSession session)
         {
             if (session == m_viewLogic.Session)
-            {
-                GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
-                GameModule.UIModule.CloseWindow<MergeShopUI>();
-                GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
-                GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
-            }
+                CloseBoardPopups();
             m_viewLogic.OnStateRestored(session);
         }
 
         protected override void OnDestroy()
         {
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
-            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
-            GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
+            // 关商城前清掉回调：棋盘页正在销毁，不再响应商城关闭。
             m_shopData.Shown = null;
-            GameModule.UIModule.CloseWindow<MergeShopUI>();
-            GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
-            GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+            CloseBoardPopups();
             m_viewLogic.Dispose();
             m_grid.Dispose();
             m_icons.Dispose();
@@ -367,29 +360,38 @@ namespace GameLogic
                 GameModule.UIModule.CloseWindow(window);
         }
 
-        // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
-        private bool BuyStaminaFrom(Vector3 origin, out MergeRejection rejection)
+        /// <summary>
+        /// 棋盘页的弹窗：体力不足弹窗、商城、进度弹窗、详情页。恢复、纠正和关页时一起关掉；新增的棋盘页弹窗加在这里。
+        /// 新一天弹窗由跳到终态（<see cref="IMergeBoardView.CompleteAnimations"/>）关，不在这里。
+        /// </summary>
+        private static void CloseBoardPopups()
         {
-            var result = MergeRejection.None;
-            bool accepted = m_presenter.BuyStamina(origin, () => m_viewLogic.BuyStamina(out result));
-            rejection = result;
-            return accepted;
+            GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
+            GameModule.UIModule.CloseWindow<MergeShopUI>();
+            GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
+            GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
         }
+
+        // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
+        private bool BuyStaminaFrom(Vector3 origin, out MergeRejection rejection) => SubmitVia(
+            submit => m_presenter.BuyStamina(origin, submit),
+            (out MergeRejection result) => m_viewLogic.BuyStamina(out result), out rejection);
 
         // 商城点货架格：经界面逻辑提交，被点格的图标随这次提交交给表现层，入仓时从它克隆起飞（被拒或被挡下时不留下）。
-        private bool BuyShelfPieceFrom(int slot, RectTransform icon, out MergeRejection rejection)
-        {
-            var result = MergeRejection.None;
-            bool accepted = m_presenter.BuyShelfPiece(icon, () => m_viewLogic.BuyShelfPiece(slot, out result));
-            rejection = result;
-            return accepted;
-        }
+        private bool BuyShelfPieceFrom(int slot, RectTransform icon, out MergeRejection rejection) => SubmitVia(
+            submit => m_presenter.BuyShelfPiece(icon, submit),
+            (out MergeRejection result) => m_viewLogic.BuyShelfPiece(slot, out result), out rejection);
 
         // 详情页链卡直购：同货架格购买，链卡图标随这次提交交给表现层，入仓时从它克隆起飞、飞向临时奖励仓入口。
-        private bool BuyDetailPieceFrom(int pieceId, RectTransform icon, out MergeRejection rejection)
+        private bool BuyDetailPieceFrom(int pieceId, RectTransform icon, out MergeRejection rejection) => SubmitVia(
+            submit => m_presenter.BuyDetailPiece(icon, submit),
+            (out MergeRejection result) => m_viewLogic.BuyDetailPiece(pieceId, out result), out rejection);
+
+        /// <summary>经表现层包一层提交（<paramref name="present"/> 把起飞点绑定到这次提交），把界面逻辑给出的拒绝原因带出来。</summary>
+        private static bool SubmitVia(Func<Func<bool>, bool> present, MergeSubmit submit, out MergeRejection rejection)
         {
             var result = MergeRejection.None;
-            bool accepted = m_presenter.BuyDetailPiece(icon, () => m_viewLogic.BuyDetailPiece(pieceId, out result));
+            bool accepted = present(() => submit(out result));
             rejection = result;
             return accepted;
         }
