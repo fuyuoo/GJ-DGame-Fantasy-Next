@@ -236,7 +236,11 @@ protected override ModelType GetModelType() => ModelType.NormalHaveClose;
 - `TransparentHaveClose`
 - `NoneType`
 
-模态背景资源默认是 `ModelSprite`。
+模态背景资源默认是 `ModelSprite`。遮罩只挡射线。带确认操作的弹窗还要检查三种输入，参考以下 PlayMode 用例。
+
+- 弹窗打开前已有另一指拖动，关窗后松手不能提交旧操作（`BubbleConfirmationCancelsAnEarlierDrag`）。
+- 方向键和提交键不能触发底层按钮。关闭后底层恢复操作（`BubbleConfirmationBlocksBoardNavigation`）。
+- 同一窗口由不同棋盘发起时，预览和回调始终属于同一请求（`BubbleConfirmationIsIsolatedWhenGmOpensOverOnline`）。
 
 ---
 
