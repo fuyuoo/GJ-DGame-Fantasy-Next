@@ -193,6 +193,11 @@ internal sealed class FakeView : IMergeBoardView
     public void CompleteAnimations() => CompletedAnimations++;
 
     public void ShowTip(string text) => Tips.Add(text);
+
+    /// <summary>收到“打开体力不足弹窗”的次数。</summary>
+    public int StaminaPopups { get; private set; }
+
+    public void OpenStaminaPopup() => StaminaPopups++;
 }
 
 /// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>

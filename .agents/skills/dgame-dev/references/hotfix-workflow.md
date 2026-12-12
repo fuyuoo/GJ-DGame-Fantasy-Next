@@ -22,7 +22,7 @@
 | `LogicMainDllName` | `GameLogic.dll` |
 | `AssemblyTextAssetPath` | `BundleAssets/DLL` |
 | `AssemblyTextAssetExtension` | `.bytes` |
-| `AOTMetaAssemblies` | 11 项，与 Generate/All 生成的 `PatchedAOTAssemblyList` 取同一集合：`mscorlib.dll`、`System.dll`、`System.Core.dll`、`DGame.Runtime.dll`、`UniTask.dll`、`UnityEngine.CoreModule.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`DOTween.dll`、`Newtonsoft.Json.dll`、`Unity.InputSystem.dll`、`UnityEngine.UI.dll` |
+| `AOTMetaAssemblies` | 11 项，与 Generate/All 生成的 `PatchedAOTAssemblyList` 取同一集合：`mscorlib.dll`、`System.dll`、`System.Core.dll`、`DGame.Runtime.dll`、`UniTask.dll`、`UnityEngine.CoreModule.dll`、`System.Runtime.CompilerServices.Unsafe.dll`、`DOTween.dll`、`Newtonsoft.Json.dll`、`Unity.InputSystem.dll`、`UnityEngine.UI.dll`。迁入 Spine（#192）后未重跑 Generate/All，是否要补 Spine 程序集未验证 |
 
 **新增或删除热更程序集**要同步 4 处：`GameLogic.asmdef` 的引用、`ProjectSettings/HybridCLRSettings.asset` 的 `hotUpdateAssemblies`、`ProjectSettings/Obfuz.asset` 的 `assembliesToObfuscate`（当前含 `DGame.SharedGameplay`、`GameProto`、`GameBattle`、`GameLogic`）、`UpdateSettings.asset` 的 `HotUpdateAssemblies`，然后执行 `HybridCLR/Generate/All`。后三处属于设置修改，按仓库授权边界先说明变更并取得确认；有已注册的 Unity 命令就用命令，不直接改文本。
 
@@ -30,7 +30,8 @@
 
 - 设置：Standalone 脚本后端 IL2CPP，API 兼容 `NET_Unity_4_8`；`ENABLE_HYBRIDCLR` 加在 Standalone、iOS、Android、WSA、WebGL 五个平台组；`HybridCLRSettings.enable` 为 1。
 - 数据目录：HybridCLR 9.1.0 用 `GameUnity/Library/HybridCLR`（不入库）。换机器或清 `Library` 后先在 `HybridCLR/Installer` 核对已装版本等于包版本，不一致时安装会 git clone 下载，先取得授权。
-- 生成：`HybridCLR/Generate/All` 可在本机运行，裁剪后 AOT DLL 在 `Library/HybridCLR/AssembliesPostIl2CppStrip/StandaloneWindows64`。只被 AB 资源引用的 AOT 类型对裁剪器不可见，由手写入库的 `GameUnity/Assets/link.xml` 保留（当前为 `Unity.Timeline` 全部类型）。
+- 生成：`HybridCLR/Generate/All` 可在本机运行，裁剪后 AOT DLL 在 `Library/HybridCLR/AssembliesPostIl2CppStrip/StandaloneWindows64`。只被 AB 资源引用的 AOT 类型对裁剪器不可见，由手写入库的 `GameUnity/Assets/link.xml` 保留（当前为 `Unity.Timeline`、`spine-unity`、`spine-csharp` 全部类型）。
+- Spine：spine-unity 4.3.115 与 spine-csharp 4.3.41 以内嵌包放在 `GameUnity/Packages/`（#192），`GameLogic`、`DGame.Editor` 的 `versionDefines` 按包名定义 `SPINE_UNITY`、`SPINE_CSHARP`，`UISpineWidget` 与 `SpineModelHelper` 参与编译。
 - 产物：`BundleAssets/DLL` 有与两份清单一一对应的 bytes，`DGame.Tooling.Editor.Tests` 的 `HotUpdateAssemblyTests` 检查它们的元数据与地址。另有不在清单的旧 `YooAsset.dll.bytes`、`Assembly-CSharp.dll.bytes`，是否删除待定。
 - 混淆：不启用。`Obfuz.asset` 的 `buildPipelineSettings.enable` 为 0，与 `ENABLE_OBFUZ` 一起开关（`ProjectObfuzPipelineSwitchesWithDefine` 检查）。`HybridCLR/ObfuzExtension/CompileAndObfuscateDll` 检测要求 error 为 0；保留规则在 `Assets/Obfuz/PreserveConfigEnumNames.xml`，含 `GameLogic.GameMainBtnType` 的枚举成员名。该菜单会改写 `Assets/Obfuz/SymbolObfus/`，运行后还原，不提交。
 

@@ -361,7 +361,8 @@ internal static class DisposalCases
             InitialCells = initial,
             BackpackExpansions = [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)],
             Orders = Orders(),
-            Days = Days()
+            Days = Days(),
+            Shop = Shop()
         });
     }
 }

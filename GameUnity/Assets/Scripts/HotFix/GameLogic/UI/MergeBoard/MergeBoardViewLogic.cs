@@ -28,6 +28,9 @@ namespace GameLogic
 
         /// <summary>指令被拒绝时给玩家的一句提示。</summary>
         void ShowTip(string text);
+
+        /// <summary>玩家点击发射器因体力不足被拒：打开体力不足弹窗（显示参数在 <see cref="MergeBoardViewData"/> 的体力商品字段）。</summary>
+        void OpenStaminaPopup();
     }
 
     /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
@@ -48,6 +51,7 @@ namespace GameLogic
     /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天所有订单的表现都播完才出现领取日奖励入口；
     /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩）播完前整个棋盘不可操作，播完才显示新一天的订单。
     /// 棋盘空闲时自动提交非玩家输入的自动补位（见 <see cref="SubmitAutoEmit"/>）。
+    /// 商城和体力不足弹窗不算模态：开着时表现任务与自动补位照常。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -56,7 +60,6 @@ namespace GameLogic
         private const int TEXT_REWARD_MASK = 51000014;
         private const int TEXT_BUBBLE = 51000015;
         private const int TEXT_CHARGING = 51000018;
-        private const int TEXT_NO_STAMINA = 51000019;
         private const int TEXT_NO_DIAMOND = 51000020;
         private const int TEXT_BOARD_FULL = 51000021;
         private const int TEXT_UNDO_SELL = 51000022;
@@ -74,6 +77,8 @@ namespace GameLogic
         private const int TEXT_RECOVERY_FAILED = 51000034;
         private const int TEXT_RESTORED = 51000035;
         private const int TEXT_RESTORED_REPLAY = 51000036;
+        private const int TEXT_STAMINA_CAP = 51000045;
+        private const int TEXT_STAMINA_RECOVERY = 51000046;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -85,7 +90,7 @@ namespace GameLogic
         private string m_notice;
         // 上一次显示用的逻辑时间（秒）；逻辑时间走到新的一秒才更新倒计时。
         private long m_shownTime;
-        // 下一个时间驱动的变化点（体力恢复、最早的充能结束、最早的气泡到期），每次整体重算时求出；
+        // 下一个时间驱动的变化点（体力恢复、最早的充能结束、最早的气泡到期、下一个业务日起点），每次整体重算时求出；
         // 还没有按棋盘状态重算过时为最小值，有状态后的第一次计时就整体重算。
         private long m_nextChange = long.MinValue;
         // 下一点体力恢复的时间，体力不低于上限时为 -1。
@@ -162,9 +167,18 @@ namespace GameLogic
             var settings = rules.Settings;
             m_shownTime = now.LogicalTime;
             m_staminaRecoverAt = now.Stamina < settings.StaminaMax ? now.StaminaAnchor + settings.StaminaRecoverSeconds : -1;
-            m_nextChange = m_staminaRecoverAt >= 0 ? m_staminaRecoverAt : long.MaxValue;
+            // 下一个业务日起点：体力商品的阶梯价在那一刻回第一档，商城或弹窗开着时价格随之更新。
+            var shop = rules.Shop;
+            long nextBusinessDay = MergeGame.NextBusinessDayStart(shop, m_shownTime);
+            m_nextChange = m_staminaRecoverAt >= 0 ? Math.Min(m_staminaRecoverAt, nextBusinessDay) : nextBusinessDay;
             if (m_staminaRecoverAt >= 0)
                 data.StaminaCountdown = m_staminaRecoverAt - m_shownTime;
+            var offer = MergeGame.StaminaOffer(rules, now);
+            data.StaminaPerPurchase = shop.StaminaPerPurchase;
+            data.StaminaFree = offer.Free;
+            data.StaminaPrice = offer.Price;
+            data.StaminaOriginalPrice = offer.OriginalPrice;
+            data.StaminaRecovery = m_texts.Text(TEXT_STAMINA_RECOVERY, settings.StaminaRecoverSeconds / 60);
             if (m_chargeEnds.Length != pieces.Length)
                 m_chargeEnds = new long[pieces.Length];
             else
@@ -417,6 +431,13 @@ namespace GameLogic
 
         public void ExpandBag() => Submit(MergeCommand.ExpandBag());
 
+        /// <summary>
+        /// 买体力：商城体力格与体力不足弹窗共用。扣钻立即显示，体力随表现落地；飞行起点由调用方随这次提交交给表现层。
+        /// 返回是否被接受（弹窗买成功才关）；<paramref name="rejection"/> 是被拒的原因（钻石不足时弹窗另播不可购买音效），没提交时为 None。
+        /// </summary>
+        public bool BuyStamina(out MergeRejection rejection) =>
+            Submit(MergeCommand.BuyStamina(m_session.Rules.Shop.StaminaProductId), out rejection);
+
         /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
         public void ClaimReward()
         {
@@ -428,22 +449,32 @@ namespace GameLogic
 
         /// <summary>
         /// 玩家指令的唯一提交入口：可操作（有状态、可提交、无模态）且涉及的格子都不在播放时，
-        /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。
+        /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。返回指令是否被接受。
         /// </summary>
         /// <param name="cells">指令涉及的棋盘格；没有选中（-1）时不提交。</param>
-        private void Submit(MergeCommand command, params int[] cells)
+        private bool Submit(MergeCommand command, params int[] cells) => Submit(command, out _, cells);
+
+        /// <inheritdoc cref="Submit(MergeCommand, int[])"/>
+        /// <param name="rejection">被拒的原因；接受或没提交时为 None。</param>
+        private bool Submit(MergeCommand command, out MergeRejection rejection, params int[] cells)
         {
+            rejection = MergeRejection.None;
             if (!CanInteract)
-                return;
+                return false;
             foreach (int cell in cells)
             {
                 if (cell < 0 || m_queue.IsLocked(cell))
-                    return;
+                    return false;
             }
 
             ClearNotice();
-            if (m_session.TrySubmit(command, out var rejection))
-                ShowRejection(rejection);
+            if (!m_session.TrySubmit(command, out rejection))
+            {
+                rejection = MergeRejection.None;
+                return false;
+            }
+            ShowRejection(rejection);
+            return rejection == MergeRejection.None;
         }
 
         /// <summary>清掉快照恢复提示并立即重新显示：被拒绝的提交不会触发整体重算。</summary>
@@ -457,21 +488,28 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 给玩家一句提示的拒绝原因：充能中、资源不足、满盘、满包、撤销的原格被占、不能入包。
-        /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝）不提示。
+        /// 给玩家一句提示的拒绝原因：充能中、钻石或金币不足、满盘、满包、撤销的原格被占、不能入包、买完体力超过上限。
+        /// 体力不足（只有点击发射器会因它被拒）不提示，改为打开体力不足弹窗；自动补位不经这里，被拒也不打开。
+        /// 其余拒绝（含拖拽、交付订单、领日奖励的全部拒绝，以及商品不存在）不提示。
         /// </summary>
         private void ShowRejection(MergeRejection rejection)
         {
+            if (rejection == MergeRejection.NotEnoughStamina)
+            {
+                m_view.OpenStaminaPopup();
+                return;
+            }
+
             int textId = rejection switch
             {
                 MergeRejection.EmitterCharging => TEXT_CHARGING,
-                MergeRejection.NotEnoughStamina => TEXT_NO_STAMINA,
                 MergeRejection.NotEnoughDiamond => TEXT_NO_DIAMOND,
                 MergeRejection.BoardFull => TEXT_BOARD_FULL,
                 MergeRejection.BagFull => TEXT_BAG_FULL,
                 MergeRejection.NotEnoughGold => TEXT_NO_GOLD,
                 MergeRejection.CellOccupied => TEXT_UNDO_OCCUPIED,
                 MergeRejection.CannotStore => TEXT_CANNOT_STORE,
+                MergeRejection.StaminaCapReached => TEXT_STAMINA_CAP,
                 _ => 0
             };
             if (textId != 0)

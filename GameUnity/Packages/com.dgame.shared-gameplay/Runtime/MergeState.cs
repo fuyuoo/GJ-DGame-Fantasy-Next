@@ -52,6 +52,9 @@ namespace DGame.SharedGameplay
         /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
         public bool[] OrderDone { get; set; } = Array.Empty<bool>();
         public bool DayRewardReady { get; set; }
+        public int StaminaFreeUsed { get; set; }
+        public int StaminaPriceTier { get; set; }
+        public long StaminaPriceDay { get; set; }
 
         IReadOnlyList<bool> IMergeQuery.OrderDone => OrderDone;
         IReadOnlyList<int> IMergeQuery.Backpack => Backpack;
@@ -128,7 +131,10 @@ namespace DGame.SharedGameplay
                 UndoCell = UndoCell,
                 UndoGold = UndoGold,
                 OrderDone = (bool[])OrderDone.Clone(),
-                DayRewardReady = DayRewardReady
+                DayRewardReady = DayRewardReady,
+                StaminaFreeUsed = StaminaFreeUsed,
+                StaminaPriceTier = StaminaPriceTier,
+                StaminaPriceDay = StaminaPriceDay
             };
             copy.Backpack.AddRange(Backpack);
             Array.Copy(Pieces, copy.Pieces, Pieces.Length);
@@ -194,6 +200,9 @@ namespace DGame.SharedGameplay
                 foreach (bool done in OrderDone)
                     writer.Write(done);
                 writer.Write(DayRewardReady);
+                writer.Write(StaminaFreeUsed);
+                writer.Write(StaminaPriceTier);
+                writer.Write(StaminaPriceDay);
             }
 
             return buffer.ToArray();
@@ -265,6 +274,9 @@ namespace DGame.SharedGameplay
             for (int i = 0; i < state.OrderDone.Length; i++)
                 state.OrderDone[i] = reader.ReadBoolean();
             state.DayRewardReady = reader.ReadBoolean();
+            state.StaminaFreeUsed = reader.ReadInt32();
+            state.StaminaPriceTier = reader.ReadInt32();
+            state.StaminaPriceDay = reader.ReadInt64();
             if (Left() != 0)
                 throw new ArgumentException("The saved state has trailing bytes.", nameof(saved));
             return state;

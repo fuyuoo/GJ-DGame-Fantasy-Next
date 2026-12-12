@@ -52,8 +52,10 @@ namespace GameLogic
 		private GameObject m_goRewardFlyGold;
 		private GameObject m_goRewardFlyDiamond;
 		private GameObject m_goRewardFlyPiece;
+		private Canvas m_canvasTopBar;
 		private Text m_textDay;
 		private Text m_textStamina;
+		private Button m_btnStaminaAdd;
 		private GameObject m_goStaminaCountdown;
 		private Text m_textStaminaCountdown;
 		private Transform m_tfEnergyImg;
@@ -61,6 +63,7 @@ namespace GameLogic
 		private Transform m_tfCoinImg;
 		private Text m_textDiamond;
 		private Transform m_tfDiamondImg;
+		private Button m_btnShop;
 
 		protected override void ScriptGenerator()
 		{
@@ -101,15 +104,18 @@ namespace GameLogic
 			m_goRewardFlyGold = m_bindComponent.GetComponent<RectTransform>(33).gameObject;
 			m_goRewardFlyDiamond = m_bindComponent.GetComponent<RectTransform>(34).gameObject;
 			m_goRewardFlyPiece = m_bindComponent.GetComponent<RectTransform>(35).gameObject;
-			m_textDay = m_bindComponent.GetComponent<Text>(36);
-			m_textStamina = m_bindComponent.GetComponent<Text>(37);
-			m_goStaminaCountdown = m_bindComponent.GetComponent<RectTransform>(38).gameObject;
-			m_textStaminaCountdown = m_bindComponent.GetComponent<Text>(39);
-			m_tfEnergyImg = m_bindComponent.GetComponent<Transform>(40);
-			m_textGold = m_bindComponent.GetComponent<Text>(41);
-			m_tfCoinImg = m_bindComponent.GetComponent<Transform>(42);
-			m_textDiamond = m_bindComponent.GetComponent<Text>(43);
-			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(44);
+			m_canvasTopBar = m_bindComponent.GetComponent<Canvas>(36);
+			m_textDay = m_bindComponent.GetComponent<Text>(37);
+			m_textStamina = m_bindComponent.GetComponent<Text>(38);
+			m_btnStaminaAdd = m_bindComponent.GetComponent<Button>(39);
+			m_goStaminaCountdown = m_bindComponent.GetComponent<RectTransform>(40).gameObject;
+			m_textStaminaCountdown = m_bindComponent.GetComponent<Text>(41);
+			m_tfEnergyImg = m_bindComponent.GetComponent<Transform>(42);
+			m_textGold = m_bindComponent.GetComponent<Text>(43);
+			m_tfCoinImg = m_bindComponent.GetComponent<Transform>(44);
+			m_textDiamond = m_bindComponent.GetComponent<Text>(45);
+			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(46);
+			m_btnShop = m_bindComponent.GetComponent<Button>(47);
 			m_btnBag.onClick.AddListener(OnClickBagBtn);
 			m_btnCloseBoard.onClick.AddListener(OnClickCloseBoardBtn);
 			m_btnPopBubble.onClick.AddListener(OnClickPopBubbleBtn);
@@ -121,6 +127,8 @@ namespace GameLogic
 			m_btnRetry.onClick.AddListener(OnClickRetryBtn);
 			m_btnSave.onClick.AddListener(OnClickSaveBtn);
 			m_btnClear.onClick.AddListener(OnClickClearBtn);
+			m_btnStaminaAdd.onClick.AddListener(OnClickStaminaAddBtn);
+			m_btnShop.onClick.AddListener(OnClickShopBtn);
 		}
 
 		#endregion
@@ -148,6 +156,10 @@ namespace GameLogic
 		private partial void OnClickSaveBtn();
 
 		private partial void OnClickClearBtn();
+
+		private partial void OnClickStaminaAddBtn();
+
+		private partial void OnClickShopBtn();
 
 		#endregion
 	}

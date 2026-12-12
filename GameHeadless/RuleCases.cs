@@ -115,7 +115,8 @@ internal static class RuleCases
             (MergeCommand.GmStoreReward(5), MergeCommand.Create(MergeCommandType.GmStoreReward, 5)),
             (MergeCommand.DeliverOrder(101), MergeCommand.Create(MergeCommandType.DeliverOrder, 101)),
             (MergeCommand.ClaimDayReward(), MergeCommand.Create(MergeCommandType.ClaimDayReward)),
-            (MergeCommand.AutoEmit(), MergeCommand.Create(MergeCommandType.AutoEmit))
+            (MergeCommand.AutoEmit(), MergeCommand.Create(MergeCommandType.AutoEmit)),
+            (MergeCommand.BuyStamina(1), MergeCommand.Create(MergeCommandType.BuyStamina, 1))
         ];
         string Try(Func<MergeCommand> create)
         {
@@ -160,7 +161,8 @@ internal static class RuleCases
                 "DeliverOrder 1 declared accepted extra rejected factory True",
                 "ClaimDayReward 0 declared accepted extra rejected factory True",
                 "AutoEmit 0 declared accepted extra rejected factory True",
-                "kinds 18", "factories 18", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "BuyStamina 1 declared accepted extra rejected factory True",
+                "kinds 19", "factories 19", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
@@ -279,7 +281,8 @@ internal static class RuleCases
             InitialCells = initial,
             BackpackExpansions = [],
             Orders = Orders(),
-            Days = Days()
+            Days = Days(),
+            Shop = Shop()
         });
     }
 

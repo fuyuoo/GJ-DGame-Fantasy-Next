@@ -67,6 +67,14 @@ namespace GameLogic
         public static MergeOrder Order(MergeOrderConfig row) => new(row.Id,
             row.Requirements.ConvertAll(need => new PieceCount(need.PieceId, need.Count)), row.Rewards.ConvertAll(Reward));
 
+        public static MergeShopSettings Shop(MergeShopConfig row) => new(
+            staminaProductId: row.StaminaProductId,
+            staminaPerPurchase: row.StaminaPerPurchase,
+            staminaFreePurchases: row.StaminaFreePurchases,
+            staminaPrices: row.StaminaPrices,
+            staminaCapAfterPurchase: row.StaminaCapAfterPurchase,
+            dayResetOffsetSeconds: row.DayResetOffsetSeconds);
+
         public static MergeDay Day(MergeDayRewardConfig row) => new(row.Day, row.Rewards.ConvertAll(Reward), row.OrderIds);
 
         private static RewardEntry Reward(MergeReward reward) => new((RewardType)reward.Type, reward.Id, reward.Count);

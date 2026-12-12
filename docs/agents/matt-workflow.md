@@ -8,7 +8,7 @@
 
 后台运行的代理（被异步派出的入口编排、经 SendMessage 续跑的子代理）里，Bash 前台命令超过约 3 分钟会被转到后台；前台派出的实现子代理不受此限。子代理结束回复时，它启动的后台命令会被终止、也收不到完成通知，所以后台运行的代理跑超过 3 分钟的命令时统一这样等：输出重定向到 `.agents/runs/<run-id>/<名>.log` 并在末尾追加 `echo exit=$?`，用 `run_in_background` 启动；再用 `timeout 170 bash -c 'until grep -q ^exit= <log>; do sleep 5; done'` 阻塞等待，没等到就再发一次，直到出现 `exit=`。除此之外不自建 `sleep` / `ping` 轮询。全量 `Run-UnityOnline.ps1` 实测约 6 分钟（#167：42 条，Unity 测试 310–351 秒）和合并门槛 `verify --profile gate` 属于这类。
 
-写代码的子代理一次只派一个，等它提交并经主代理复核后再派下一个；只读子代理可以并行。只有写入配置源目录（`GameConfig/`）或生成产物目录的子代理才与导表冲突：Luban 审批指纹只覆盖导表输入与生产输出，取图、文档、运行报告等其他路径的写入不影响 approve / apply。
+一条开发线内，写代码的子代理一次只派一个，等它提交并经主代理复核后再派下一个；只读子代理可以并行。线与线之间的并行见「开发线」。只有写入配置源目录（`GameConfig/`）或生成产物目录的子代理才与导表冲突：Luban 审批指纹只覆盖导表输入与生产输出，取图、文档、运行报告等其他路径的写入不影响 approve / apply。
 
 ## 各步约定
 
@@ -22,8 +22,22 @@
   Implementation Decisions 注明所属技能和红线；测试接缝选可实际运行的 Headless 固定用例、Unity PlayMode、`dotnet build` 或 `GameServer/Tests`。验收每行写明环境、验证方式与是否必需。
 - **tickets**：按 `/to-tickets` 原文起草。纵向切片通常是“协议 → 服务端 Handler → 共享玩法 → 客户端表现”；每张 ticket 注明所需技能和验证命令，验收把 spec Testing Decisions 里属于本票的场景名和断言点逐条列出。一张票同时含“共享规则加服务端”和“客户端界面还原”时拆成两张：规则票以 Headless 固定用例和 MergeAuthority 验收，表现票以 PlayMode 和截图验收。协议导出或 Luban 导表单独成票并前置。需要用户确认或操作的票（草图、手感取舍、安装工具或模块、授权修改 ProjectSettings 或依赖）排在最前，只阻塞真正依赖其结论的票；起草时逐条核对验收所需的工具、模块和授权在本机是否现成；界面还原票还要核对来源工程能否运行取图。改界面脚本或 Prefab 的票固定带一条验收：“SCAN（`verify --profile pre-merge` 的红线规则 `ui node lookup by path`）对本票改动的文件无结果，`CheckBindings` 对本票改动的 Prefab 为空”（入口用法见 dgame-dev [ui-patterns.md](../../.agents/skills/dgame-dev/references/ui-patterns.md#生成器入口)）。验收里写“某命令无结果”的，起草时在当前 HEAD 先跑一次，把范围收到只剩本票要改的命中；引用基准图编号前先打开该图，确认画面与验收描述一致。最后一张固定为整局验收票，被其余全部 ticket 阻塞；只能在合并门槛里实跑的验收（门槛全量、后台等待写法、只改文档复用这类）写进整局验收票，前序票只验单测与快速路径。
 - **发布前评审**：spec 和 tickets 都起草完后，派一个只读子代理，只给两份草稿的路径和本条清单，不提供创作过程。逐项检查：目标与范围之外是否清楚；规则边界和失败情况是否写全；数值与开关是否走 Luban；依赖的系统、协议与配置是否列出；spec 与各票的每条验收是否可观察、可运行；验收中写死的检查命令是否已在当前 HEAD 跑过、命中都属于本票，引用的基准图是否与描述的画面一致（抽看）；来源表现的事实（循环、显隐、数量）是否核对过来源实例的覆盖项（抽看）；验收所需的工具、模块和授权在本机是否现成（可只读探测），不现成的是否已拆成需用户操作的前置票；核对读取拦截的验收与命令是否只用不存在的探针路径、不读真实用户级设置与凭据路径；是否有单票同时跨“共享规则加服务端”和“客户端界面还原”；前序票是否挂了只能在整局门槛里实跑的验收；未决项里只读脚本就能回答的引用和范围问题是否已跑出结果并写进 spec；「影响与取代」是否完整，被取代入口的调用点是否列全。意见交给用户逐条决定，采纳的改回草稿。
-- **实现适配**：本段覆盖上游 `/implement-spec` 的 worktree、并行实现、任务模板及 merger 步骤，也覆盖其中“动手工作（含调试）一律交给子代理”和“评审问题统一交一个子代理修”两句，委派范围按上面的「编排约定」。集成分支 `feat/<spec号>-<短名>` 从最新 `main` 在主 checkout 创建，按 frontier 串行委派全新上下文的实现子代理，票直接提交到集成分支。没有独立分支需要合并，由主代理核对每票的提交范围、工作区和验收证据，不再派合并代理。Standards / Spec 独立双轴评审保留，排在整局验收票之前；`code-review` 与 Claude Code 内置技能同名，只按 `.agents/skills/mattpocock/code-review/SKILL.md` 路径读取，不经 Skill 工具。
+- **实现适配**：本段覆盖上游 `/implement-spec` 的 worktree、并行实现、任务模板及 merger 步骤，也覆盖其中“动手工作（含调试）一律交给子代理”和“评审问题统一交一个子代理修”两句，委派范围按上面的「编排约定」。集成分支 `feat/<spec号>-<短名>` 从 spec 写明的起点（默认最新 `main`）在本线 checkout 创建，按 frontier 串行委派全新上下文的实现子代理，票直接提交到集成分支。没有独立分支需要合并，由主代理核对每票的提交范围、工作区和验收证据，不再派合并代理。Standards / Spec 独立双轴评审保留，排在整局验收票之前；`code-review` 与 Claude Code 内置技能同名，只按 `.agents/skills/mattpocock/code-review/SKILL.md` 路径读取，不经 Skill 工具。
 - **双轴评审**：按 `code-review` 原文执行，覆盖四点。① 两个评审子代理不受原文 400 词上限限制：完整发现写进 spec 评论或 `.agents/runs/` 下的报告，只返回路径和按严重程度排序的摘要（每条一句）。② 标准来源固定为[编码与评审约定](coding-standards.md)、根 AGENTS 的「共享玩法红线」「设计与实现原则」「通用编码准则」和改动涉及目录的 AGENTS，不再搜全库；`pre-merge` 已扫描的红线不重复检查。③ Spec 来源直接用本次的 spec issue 号。④ 本分支刚引入或改到的模块里的小问题在评审修复阶段直接修，“模块”按本分支 diff 触及的文件算，同文件里的既有缺口也算；判断题只收改与不改都说得通的取舍。纯风格项和判断题不开 issue，留在 spec 的评审评论里，由 repo-maintain 的架构优化取用。评审子代理先看 `git diff --stat`，再按文件分段读 diff，单段控制在 25 KB 以内。
+
+## 开发线
+
+用户确认把几个 spec 按线并行后才建 worktree 线；每条线在对应 spec 正文的「开发线」一节写明：所在 checkout、集成分支起点、延后的票或入口、合入顺序、Luban ID 区段。
+
+- **起点**：worktree 线的集成分支从 spec 写明的提交切出（可以是另一条线的集成分支），首次打开本线 Editor 完成导入和编译后再派第一张票。基线门槛照常跑。
+- **新 worktree 的环境**：以下文件被 gitignore，新 worktree 里没有，打开本线 Editor 前从主 checkout 复制过来：`GameUnity/Tools/unity.exe`、`GameConfig/Tools/LubanTools/`（导表与 `workflow-unit-tests`）、`GameConfig/GenerateTool_Binary/path_define.bat` 与 `.sh`（缺了它 `luban apply` 失败，`validate` 和 `preview` 查不出）、`GameUnity/UserSettings/Layouts/`（Game 视图 1220×2656），layout 要在本线 Editor 关闭时复制。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
+- **延后**：依赖另一条线产出的票或入口，在 spec 里标为延后，等那条线合入 `main` 并把本线变基上去后再做。
+- **共用写入点**：
+  - Luban 界面文本、音效等多线都加行的表，各线只用 spec 分到的 ID 区段。源表是 xlsx，合不了：后合入的线以 `main` 的表为准，重加本线的行（各票证据评论列出本票加的全部行，供重加）；生成产物也不手工合并，重加后重新走 preview → approve → apply。
+  - `*.prefab`、`*.unity` 由 Unity Smart Merge 合并（`.gitattributes` 的 `merge=unityyamlmerge`，驱动是 [unity_yaml_merge.sh](../../.agents/scripts/unity_yaml_merge.sh)）。本机配置一次，所有 worktree 共用：`git config merge.unityyamlmerge.driver "bash .agents/scripts/unity_yaml_merge.sh %O %A %B %P"`。两边改的是不同对象或字段时自动合好；合并后在本线 Editor 打开 Prefab 核对，重新生成 UI 绑定（`_Gen.g.cs`）并跑 `CheckBindings`。同一字段两边都改时 git 报冲突，文件保留我方版本、没有冲突标记，不能直接 `git add`：以对方版本为准（`git checkout --theirs`，变基时是 `--ours`），在本线 Editor 里重做自己的改动。代码文件正常合并。
+  - `GLOSSARY.md`、设计文档按文本合并，两边都保留。
+- **合入**：按 spec 写明的顺序逐条走 repo-maintain。后一条线合入前先变基到最新 `main`，在变基后的 HEAD 上跑合并门槛。
+- **联机测试**：`Run-Isolated.ps1` 与 `Run-UnityOnline.ps1` 每次用随机端口和临时 MongoDB，多条线可以同时跑，但会互相抢 CPU，单次时长会变长。
 
 ## 短委派
 
@@ -48,8 +62,8 @@
 
 每个实现子代理开始前读本节。
 
-1. **位置**：主 checkout 的当前集成分支，不建 worktree 或新分支。
-2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。
+1. **位置**：本线 checkout 的当前集成分支，不建 worktree 或新分支。
+2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对，`projectPath` 必须是本线的 `GameUnity`。`GameUnity/Tools/unity.exe` 被 gitignore，新 worktree 里没有，项目 MCP 也就起不来：先从主 checkout 复制同版本的 `unity.exe`，再用 CLI 带 `--project-path <本线 GameUnity 绝对路径>`。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
 5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。`Run-Isolated.ps1` 和 `Run-UnityOnline.ps1` 用 `pwsh.exe` 运行，命令行见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；`Run-Isolated.ps1` 和带 `-TestFilter` 的 `Run-UnityOnline.ps1` 前台运行，命令超时设到上限（Claude Code 为 600000 毫秒）；全量 `Run-UnityOnline.ps1` 实测约 6 分钟，同样前台运行，超时设到上限：前台派出的子代理不会被转到后台（#135 前台 246 秒正常返回）；只有自己处在后台运行时（例如被 SendMessage 续跑），才按「编排约定」的固定等待写法处理。

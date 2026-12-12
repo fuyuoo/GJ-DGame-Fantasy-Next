@@ -28,6 +28,16 @@ internal static class CaseFixture
             backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds);
 
     /// <summary>
+    /// 受控的商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
+    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。用例只写与默认值不同的项。
+    /// </summary>
+    public static MergeShopSettings Shop(int staminaProductId = 1, int staminaPerPurchase = 100, int staminaFreePurchases = 1,
+        int[]? staminaPrices = null, int staminaCapAfterPurchase = 999, int dayResetOffsetSeconds = 72000) =>
+        new(staminaProductId: staminaProductId, staminaPerPurchase: staminaPerPurchase,
+            staminaFreePurchases: staminaFreePurchases, staminaPrices: staminaPrices ?? [10, 10, 10, 20, 20, 30, 30],
+            staminaCapAfterPurchase: staminaCapAfterPurchase, dayResetOffsetSeconds: dayResetOffsetSeconds);
+
+    /// <summary>
     /// 7 种格子状态的标准规则行，开关与正式格子状态表相同；半遮罩和气泡的下一状态可以改，用来摆出坏配置；
     /// <paramref name="halfMaskActivates"/> 为 true 时半遮罩上的发射器可以激活（点击、领取资源、自动补位）。
     /// 列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
@@ -77,11 +87,14 @@ internal static class CaseFixture
     /// 存档的副本，其中一个字段改成 <paramref name="value"/>，用来摆出坏存档或指令到不了的局面。
     /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单完成情况用 <paramref name="index"/> 选第几个。
     /// 存档布局（<c>MergeState.Write</c>）只在这里出现。开头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4 + 金币 4。
-    /// 末尾往回：可领取 1、各单是否完成各 1、订单数 4、扣回金币 4、撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。
+    /// 末尾往回：体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、可领取 1、各单是否完成各 1、订单数 4、扣回金币 4、
+    /// 撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。业务日是 8 字节整数，其余整数 4 字节。
     /// </summary>
-    public static byte[] Changed(byte[] saved, IMergeQuery state, SavedField field, int value, int index = 0)
+    public static byte[] Changed(byte[] saved, IMergeQuery state, SavedField field, long value, int index = 0)
     {
-        int ready = saved.Length - 1;
+        int priceDay = saved.Length - 8;
+        int freeUsed = priceDay - 8;
+        int ready = freeUsed - 1;
         int orderCount = ready - state.OrderDone.Count - 4;
         int undoPiece = orderCount - 12;
         int backpack = undoPiece - 4 * state.Backpack.Count;
@@ -97,21 +110,27 @@ internal static class CaseFixture
             SavedField.OrderCount => orderCount,
             SavedField.OrderDone => orderCount + 4 + index,
             SavedField.DayRewardReady => ready,
+            SavedField.StaminaFreeUsed => freeUsed,
+            SavedField.StaminaPriceTier => freeUsed + 4,
+            SavedField.StaminaPriceDay => priceDay,
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         };
         var bytes = (byte[])saved.Clone();
         if (field is SavedField.OrderDone or SavedField.DayRewardReady)
             bytes[at] = (byte)value;
+        else if (field == SavedField.StaminaPriceDay)
+            BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(at), value);
         else
-            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at), value);
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at), checked((int)value));
         return bytes;
     }
 }
 
-/// <summary>固定用例会改的存档字段。完成情况和可领取标记是 1 字节的真假值（传 0 或 1），其余是整数。</summary>
+/// <summary>固定用例会改的存档字段。完成情况和可领取标记是 1 字节的真假值（传 0 或 1），体力阶梯所属业务日是 8 字节整数，其余是 4 字节整数。</summary>
 internal enum SavedField
 {
-    Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, DayRewardReady
+    Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, DayRewardReady,
+    StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay
 }
 
 /// <summary>一局固定用例：按顺序提交指令并把每一步记成一行。状态打印哪些字段由各用例文件决定。</summary>

@@ -459,6 +459,27 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 商城配置表
+        /// </summary>
+        private TbMergeShopConfig m_TbMergeShopConfig;
+        public TbMergeShopConfig TbMergeShopConfig 
+        {
+            get
+            {
+                if (m_TbMergeShopConfig == null)
+                {
+                    m_TbMergeShopConfig = new TbMergeShopConfig(m_defaultLoader("tbmergeshopconfig"));
+                    m_TbMergeShopConfig.ResolveRef(this);
+                }
+                return m_TbMergeShopConfig;
+            }
+            set
+            {
+                m_TbMergeShopConfig = value;
+                m_TbMergeShopConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -538,6 +559,8 @@ namespace GameProto
             m_TbMergeDayRewardConfig = null;
             global::GameProto.TbMergeResourceConfig.ResetCache();
             m_TbMergeResourceConfig = null;
+            global::GameProto.TbMergeShopConfig.ResetCache();
+            m_TbMergeShopConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
         }

@@ -20,6 +20,11 @@
 *.signal text eol=lf
 *.spriteatlasv2 text eol=lf
 
+# Prefab 与场景按 Unity 对象结构合并（Smart Merge）。驱动在本机 git 配置里定义，见 matt-workflow「开发线」；
+# 没定义驱动的机器退回普通文本合并
+*.prefab merge=unityyamlmerge
+*.unity merge=unityyamlmerge
+
 # Fantasy 构建时以 LF 重写
 GameServer/Server/Main/Fantasy.schema.json text eol=lf
 

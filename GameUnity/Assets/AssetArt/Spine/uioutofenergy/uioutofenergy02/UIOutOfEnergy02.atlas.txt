@@ -1,0 +1,12 @@
+UIOutOfEnergy02.png
+size:520,80
+filter:Linear,Linear
+hand_l
+bounds:314,4,104,71
+offsets:0,0,105,71
+hand_r
+bounds:420,2,98,73
+offsets:0,1,99,74
+hand_ty
+bounds:2,17,310,58
+offsets:0,6,312,67

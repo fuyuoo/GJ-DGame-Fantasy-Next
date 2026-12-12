@@ -40,6 +40,13 @@ public sealed class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator AutoEmitterFillsOnTheServer() => Run(PlayOnline(FillByAutoEmitter));
 
+    /// <summary>
+    /// 新账号从顶栏打开商城：在线免费买一次，服务器确认后与本地预测一致；断开后在断网续玩中再买一次（扣第一档价），
+    /// 自动重连恢复时商城关闭，补发得到确认后服务端状态与本地一致（#198）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ShopStaminaPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyStaminaOnline));
+
     /// <summary>失败路径也执行 <see cref="PlayOnline"/> 和沿途协程的 finally，见 <see cref="OfflineMergeBoardTests.Run"/>。</summary>
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();
@@ -316,6 +323,48 @@ public sealed class OnlineMergeBoardTests
             "邻格补满后不再自动补位");
     }
 
+    private static IEnumerator BuyStaminaOnline(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        var commits = online.Commits;
+        var shop = session.Rules.Shop;
+        var opening = session.State;
+        // 联机端到端用正式表，价格按配置推导（spec #191 规则：先用免费次数，再从阶梯第一档起，末档封顶），不写死正式表数值。
+        // 新账号开局没用过免费次数、阶梯在第一档。
+        Assert.That(opening.StaminaFreeUsed == 0 && opening.StaminaPriceTier == 0, Is.True, "新账号的体力商品从头开始");
+        int PriceOf(int purchase) => purchase < shop.StaminaFreePurchases
+            ? 0
+            : shop.StaminaPrices[Math.Min(purchase - shop.StaminaFreePurchases, shop.StaminaPrices.Count - 1)];
+
+        yield return Click(Find("m_btnStaminaAdd"));
+        yield return WaitFor(() => Exists(nameof(MergeShopUI)) && Exists("m_btnBuyShopStamina"), "打开商城");
+        yield return Click(Find("m_btnBuyShopStamina"));
+        Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.BuyStamina), "商城提交买体力");
+        yield return WaitForPresentation(session);
+        yield return online.AssertConfirmedAsPredicted("在线买第一次体力");
+        Assert.That(session.State.Stamina, Is.EqualTo(opening.Stamina + shop.StaminaPerPurchase));
+        Assert.That(session.State.Diamond, Is.EqualTo(opening.Diamond - PriceOf(0)), "第一次按配置扣钻（有免费次数时不扣）");
+        AssertTopBar(session.State);
+
+        int restores = online.Restores;
+        GameClient.Instance.Disconnect();
+        Assert.That(Feedback(), Does.Contain("断网续玩"));
+        yield return Click(Find("m_btnBuyShopStamina"));
+        Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.BuyStamina), "断网续玩中买体力");
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo((opening.Diamond - PriceOf(0) - PriceOf(1)).ToString()), "钻石立即扣减");
+        yield return WaitForRestoredPresentation(online, session, restores);
+        Assert.That(Exists(nameof(MergeShopUI)), Is.False, "自动重连恢复后商城关闭");
+        yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
+            "断网续玩中的购买补发后得到服务器确认", 60);
+        Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝");
+        AssertServerMatchesPrediction(session, online.ConfirmedState, "重连确认后服务端状态与本地预测相同");
+        Assert.That(session.State.Stamina, Is.EqualTo(opening.Stamina + 2 * shop.StaminaPerPurchase));
+        Assert.That(session.State.Diamond, Is.EqualTo(opening.Diamond - PriceOf(0) - PriceOf(1)));
+        AssertTopBar(session.State);
+        yield return Capture("online-shop-stamina-confirmed");
+    }
+
     /// <summary>第一对合成：结果取自棋子表，并解开相邻遮罩。合成后的结果与棋盘上另一个同 ID 棋子组成第二对。</summary>
     private static IEnumerator MergeFirstPair(OnlineFixture online, (int Source, int Target, int Result) pair)
     {
@@ -328,8 +377,10 @@ public sealed class OnlineMergeBoardTests
         AssertBoard(session.State);
     }
 
+    /// <summary>第二对合成：先等棋盘页空闲，第一次合成的表现锁格解除后再拖。</summary>
     private static IEnumerator MergeSecondPair(IMergeBoardSession session, (int Source, int Target, int Result) pair)
     {
+        yield return WaitForIdle();
         yield return Drag(pair.Source, pair.Target);
         Assert.That(session.State.Cells[pair.Target], Is.EqualTo(pair.Result));
         yield return WaitForPresentation(session);

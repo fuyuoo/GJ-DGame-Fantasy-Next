@@ -27,17 +27,26 @@ internal static class ControlledRules
     public const int ReleasePrice = 3;
     public const int SkipPrice = 2;
     public const int SellPrice = 6;
+    public const int StaminaProduct = 1;
 
     /// <summary>格子写法同 Headless：棋子 ID 加状态字母（E 空、N 普通、B 气泡、H 半遮罩、D 经营日遮罩、M 普通遮罩、R 奖励遮罩）。</summary>
     private const string StateLetters = "?ENBHDMR";
 
     /// <param name="backpackMaxSlots">背包上限；超出初始 1 格的每一格都要在 <see cref="Build"/> 的扩容表里有价格。</param>
     public static MergeSettings Settings(int initialStamina = StaminaMax, int staminaRecoverSeconds = 120,
-        int backpackMaxSlots = 1, int initialDiamond = 100) =>
+        int backpackMaxSlots = 1, int initialDiamond = 100, int autoEmitterStaminaCost = 0) =>
         new(staminaMax: StaminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: EmitterStaminaCost,
-            autoEmitterStaminaCost: 0, initialStamina: initialStamina, initialGold: 100, initialDiamond: initialDiamond,
+            autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: 100, initialDiamond: initialDiamond,
             bubbleExpirePieceId: Replacement, bubbleReleasePrices: [ReleasePrice], skipChargePrices: [SkipPrice],
             skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: 10);
+
+    /// <summary>
+    /// 商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
+    /// 购买后体力上限 999，日重置偏移 72000 秒（UTC+8 凌晨 4 点）。
+    /// </summary>
+    public static MergeShopSettings Shop() =>
+        new(staminaProductId: StaminaProduct, staminaPerPurchase: 100, staminaFreePurchases: 1,
+            staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000);
 
     /// <param name="cells">行优先的格子串，空格分隔。</param>
     /// <param name="rewards">奖励遮罩的奖励，键为格子下标。</param>
@@ -104,7 +113,8 @@ internal static class ControlledRules
             InitialCells = initial,
             BackpackExpansions = expansions ?? [],
             Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])],
-            Days = days ?? [new MergeDay(1, [], [1])]
+            Days = days ?? [new MergeDay(1, [], [1])],
+            Shop = Shop()
         });
     }
 

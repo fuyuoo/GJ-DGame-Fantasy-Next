@@ -37,6 +37,25 @@
       "source": "embedded",
       "dependencies": {}
     },
+    "com.esotericsoftware.spine.spine-csharp": {
+      "version": "file:com.esotericsoftware.spine.spine-csharp",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
+    },
+    "com.esotericsoftware.spine.spine-unity": {
+      "version": "file:com.esotericsoftware.spine.spine-unity",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {
+        "com.unity.ugui": "1.0.0",
+        "com.unity.modules.animation": "1.0.0",
+        "com.unity.modules.physics": "1.0.0",
+        "com.unity.modules.physics2d": "1.0.0",
+        "com.esotericsoftware.spine.spine-csharp": "4.3.36",
+        "com.unity.2d.sprite": "1.0.0"
+      }
+    },
     "com.tuyoogame.yooasset": {
       "version": "2.3.18",
       "depth": 0,

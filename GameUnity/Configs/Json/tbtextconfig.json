@@ -3270,5 +3270,37 @@
       "今日订单已完成 领取日奖励",
       "Today's orders are done. Claim the day reward"
     ]
+  },
+  {
+    "ID": 51000043,
+    "ArgNum": 0,
+    "Content": [
+      "商店",
+      "Shop"
+    ]
+  },
+  {
+    "ID": 51000044,
+    "ArgNum": 0,
+    "Content": [
+      "能量",
+      "Energy"
+    ]
+  },
+  {
+    "ID": 51000045,
+    "ArgNum": 0,
+    "Content": [
+      "体力过多，无法购买",
+      "Too much energy to buy more"
+    ]
+  },
+  {
+    "ID": 51000046,
+    "ArgNum": 1,
+    "Content": [
+      "每{0}分钟，可自动恢复1点体力",
+      "Recovers 1 energy every {0} min"
+    ]
   }
 ]

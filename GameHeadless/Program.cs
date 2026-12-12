@@ -48,7 +48,7 @@ try
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
         RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
-            .. AutoEmitterCases.Run(rules)],
+            .. AutoEmitterCases.Run(rules), .. ShopCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -75,7 +75,7 @@ return difference == null ? 0 : 1;
 // 之后是生产指令：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条其余生产指令；
 // 正式配置下这几条会被拒绝（没在充能、不是资源棋子、不是气泡、仓里没有），用来核对每种指令在各端得到同一结果。
 // 然后用 GM 指令摆出自动发射器走一遍自动补位（成功一条、NothingToEmit 一条），
-// 再用 GM 指令生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取。
+// 再用 GM 指令生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取，然后买两次体力（免费一次、付费一次）。
 static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 {
     long time = opening.State.LogicalTime;
@@ -182,6 +182,13 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
                  MergeCommand.ClaimReward(resource)
              })
         Add(command);
+
+    // 买体力：正式配置下第一次用掉免费次数（只有体力事件），第二次按第一档扣钻。
+    var buyStamina = MergeCommand.BuyStamina(rules.Shop.StaminaProductId);
+    var freeBuy = Add(buyStamina);
+    var paidBuy = Add(buyStamina);
+    if (!freeBuy.Accepted || !paidBuy.Accepted)
+        throw new InvalidOperationException($"买体力结果不符：免费 {freeBuy.Rejection}，付费 {paidBuy.Rejection}");
 
     // 处置与背包：领到的资源棋子落在第一个空格，收掉后在这一格用 GM 指令摆出可出售、可删除的棋子，
     // 走一遍出售 → 撤销 → 入包 → 出包 → 扩容，以及删除 → 撤销；删除用在出售棋子上被拒绝。

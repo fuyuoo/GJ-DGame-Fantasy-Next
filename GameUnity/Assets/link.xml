@@ -2,4 +2,7 @@
   <!-- 只被 AB 资源引用的 AOT 脚本类型对裁剪器不可见，在这里保留（#180 Q8）。HybridCLR 生成的 link.xml 只覆盖热更代码的引用，不要合并到这里。 -->
   <!-- 奖励弹窗等 Timeline 资源用到的轨道、片段与 TimelineAsset。 -->
   <assembly fullname="Unity.Timeline" preserve="all"/>
+  <!-- Spine 弹窗等资源用到的 SkeletonDataAsset、SpineAtlasAsset、SkeletonAnimation、SkeletonSubmeshGraphic（#192）。 -->
+  <assembly fullname="spine-unity" preserve="all"/>
+  <assembly fullname="spine-csharp" preserve="all"/>
 </linker>

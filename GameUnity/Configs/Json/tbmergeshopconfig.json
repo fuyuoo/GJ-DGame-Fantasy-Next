@@ -1,0 +1,18 @@
+[
+  {
+    "StaminaProductId": 1,
+    "StaminaPerPurchase": 100,
+    "StaminaFreePurchases": 1,
+    "StaminaPrices": [
+      10,
+      10,
+      10,
+      20,
+      20,
+      30,
+      30
+    ],
+    "StaminaCapAfterPurchase": 999,
+    "DayResetOffsetSeconds": 72000
+  }
+]

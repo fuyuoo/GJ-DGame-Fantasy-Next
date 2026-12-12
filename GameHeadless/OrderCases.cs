@@ -292,7 +292,8 @@ internal static class OrderCases
                 Order(107, [(1, 1), (1, 1)], Gold(4)),
                 Order(201, [(3, 1)], Gold(7))
             ],
-            Days = days
+            Days = days,
+            Shop = Shop()
         });
     }
 }

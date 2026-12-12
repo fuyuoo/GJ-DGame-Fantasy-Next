@@ -19,10 +19,11 @@ internal static class ConfigurationCases
             Case("config-missing-table",
                 [
                     "MissingTable TbGameConfig", "MissingTable TbMergeBackpackExpandConfig", "MissingTable TbMergeOrderConfig",
-                    "MissingTable TbMergeDayRewardConfig"
+                    "MissingTable TbMergeDayRewardConfig", "MissingTable TbMergeShopConfig"
                 ],
                 () => MergeRuleTables.Load(new Tables(file =>
                     file is "tbgameconfig" or "tbmergebackpackexpandconfig" or "tbmergeorderconfig" or "tbmergedayrewardconfig"
+                        or "tbmergeshopconfig"
                         ? throw new FileNotFoundException(file)
                         : loadTable(file)))),
             Case("config-missing-field",
@@ -245,8 +246,61 @@ internal static class ConfigurationCases
                     tables.Orders = [];
                     tables.Days = [];
                 })),
+            // 商城配置的合法范围：商品 ID、每次体力大于 0，免费次数不为负，阶梯价非空且每项大于 0，
+            // 购买后上限不小于每次体力，日重置偏移在 0–86399 秒。
+            Case("config-shop-range",
+                [
+                    "MissingField TbMergeShopConfig.StaminaPrices",
+                    "MissingField TbMergeShopConfig.StaminaPrices[1]", "MissingField TbMergeShopConfig.StaminaPrices[2]",
+                    "MissingField TbMergeShopConfig.DayResetOffsetSeconds",
+                    "MissingField TbMergeShopConfig.DayResetOffsetSeconds",
+                    "MissingField TbMergeShopConfig.StaminaCapAfterPurchase",
+                    "MissingField TbMergeShopConfig.StaminaFreePurchases",
+                    "MissingField TbMergeShopConfig.StaminaProductId", "MissingField TbMergeShopConfig.StaminaPerPurchase"
+                ],
+                Assemble(tables => tables.Shop = Shop(staminaPrices: [])),
+                Assemble(tables => tables.Shop = Shop(staminaPrices: [10, 0, -1])),
+                Assemble(tables => tables.Shop = Shop(dayResetOffsetSeconds: -1)),
+                Assemble(tables => tables.Shop = Shop(dayResetOffsetSeconds: 86400)),
+                Assemble(tables => tables.Shop = Shop(staminaCapAfterPurchase: 99)),
+                Assemble(tables => tables.Shop = Shop(staminaFreePurchases: -1)),
+                Assemble(tables => tables.Shop = Shop(staminaProductId: 0, staminaPerPurchase: 0))),
+            // 边界值都合法：日重置偏移 0 与 86399、上限等于每次体力、没有免费次数、阶梯只有一档。
+            Case("config-shop-bounds", [Accepted, Accepted, Accepted],
+                Assemble(tables => tables.Shop = Shop(dayResetOffsetSeconds: 0, staminaFreePurchases: 0)),
+                Assemble(tables => tables.Shop = Shop(dayResetOffsetSeconds: 86399, staminaPrices: [1])),
+                Assemble(tables => tables.Shop = Shop(staminaCapAfterPurchase: 100))),
+            // 改任一商城字段后配置版本都变：三端靠它发现商城配置不同。
+            new FixedCase("config-shop-version",
+                [
+                    "StaminaProductId changed", "StaminaPerPurchase changed", "StaminaFreePurchases changed",
+                    "StaminaPrices changed", "StaminaPrices changed", "StaminaCapAfterPurchase changed",
+                    "DayResetOffsetSeconds changed"
+                ],
+                ShopVersionChanges()),
             Case("config-accepted", [Accepted], Assemble(_ => { }))
         ];
+    }
+
+    /// <summary>每个商城字段单独改一次，逐个与默认商城配置的配置版本比较。阶梯价分别改一档的值和档数。</summary>
+    private static string[] ShopVersionChanges()
+    {
+        string baseline = Assemble(_ => { })().ConfigurationVersion;
+        (string Field, MergeShopSettings Shop)[] changes =
+        [
+            ("StaminaProductId", Shop(staminaProductId: 2)),
+            ("StaminaPerPurchase", Shop(staminaPerPurchase: 50)),
+            ("StaminaFreePurchases", Shop(staminaFreePurchases: 0)),
+            ("StaminaPrices", Shop(staminaPrices: [10, 10, 10, 20, 20, 30, 40])),
+            ("StaminaPrices", Shop(staminaPrices: [10, 10, 10, 20, 20, 30])),
+            ("StaminaCapAfterPurchase", Shop(staminaCapAfterPurchase: 998)),
+            ("DayResetOffsetSeconds", Shop(dayResetOffsetSeconds: 0))
+        ];
+        return changes.Select(change =>
+        {
+            string version = Assemble(tables => tables.Shop = change.Shop)().ConfigurationVersion;
+            return $"{change.Field} {(version == baseline ? "unchanged" : "changed")}";
+        }).ToArray();
     }
 
     private static MergeBoardRow[] Board() => [new(1, 2, 2, "case", "v1", 7)];
@@ -305,7 +359,7 @@ internal static class ConfigurationCases
         var tables = new MergeRuleSources
         {
             Boards = Board(), Settings = Settings(backpackMaxSlots: 2), Pieces = Pieces(), CellStates = CellStates(),
-            InitialCells = Cells(), BackpackExpansions = Expansions(), Orders = Orders(), Days = Days()
+            InitialCells = Cells(), BackpackExpansions = Expansions(), Orders = Orders(), Days = Days(), Shop = Shop()
         };
         change(tables);
         return MergeRules.FromTables(tables);
