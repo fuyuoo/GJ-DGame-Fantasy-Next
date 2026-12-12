@@ -251,7 +251,7 @@ namespace GameLogic
                         Day = item.FinishedDay, Rewards = m_session.Rules.Days[item.FinishedDay - 1].Rewards,
                         Claimed = origins =>
                         {
-                            SoundConfigMgr.Instance.Play(SOUND_DAY_RELEASE, DGame.AudioType.UISound);
+                            MergeSounds.PlayUI(SOUND_DAY_RELEASE);
                             m_claimOrigins = new RewardOrigins(origins);
                             // 弹窗没有子画布：排在它后面一位即画在弹窗与压暗之上。
                             raised = RaiseRewardFlyTo(GameModule.UIModule.GetWindow<MergeRewardPopupUI>().SortingOrder + 1);

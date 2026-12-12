@@ -45,8 +45,6 @@ namespace GameLogic
     /// </summary>
     public partial class MergePieceDetailUI
     {
-        private const int SOUND_OPEN = 1100046;
-        internal const int SOUND_CLOSE = 1100044;
         private const string ANIM_OPEN = "fx_Itemdetail_open";
         private const string ANIM_CLOSE = "fx_Itemdetail_close";
         // 来源 UI_ItemDetail_Logic 的分组高度：带标题的分组在网格之外加的余量，以及按钮与底部区的堆叠间距。
@@ -90,7 +88,7 @@ namespace GameLogic
             m_page.Window = this;
             Show(m_page.Detail);
             m_animation.Play(ANIM_OPEN);
-            SoundConfigMgr.Instance.Play(SOUND_OPEN, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(MergeSounds.PopupOpen);
         }
 
         private void CacheMetrics()
@@ -205,7 +203,7 @@ namespace GameLogic
             if (Closing)
                 return;
 
-            SoundConfigMgr.Instance.Play(SOUND_CLOSE, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(MergeSounds.PopupClose);
             m_page.Close();
         }
 
@@ -232,8 +230,6 @@ namespace GameLogic
     /// <summary>详情页的一张棋子卡（来源 ItemDetailItem）：链卡可点（当前棋子除外），产物卡不可点；数量角标点了提示棋盘上的同种棋子。</summary>
     public partial class MergeDetailCardItem
     {
-        private const int SOUND_BUY_CLICK = 1100037;
-        private const int SOUND_CANNOT_BUY = 1100040;
         // 来源 OrderRequirementBackground：箭头不改 Image.color，而是复制材质设 _Color（分量超过 1 的照原样写）。
         private static readonly Color s_arrowEnough = new(109f / 188f, 153f / 211f, 33f / 224f, 1f);
         private static readonly Color s_arrowReady = new(168f / 188f, 255f / 211f, 99f / 224f, 1f);
@@ -310,7 +306,7 @@ namespace GameLogic
             if (m_page.Window is not { Closing: false })
                 return;
 
-            SoundConfigMgr.Instance.Play(MergePieceDetailUI.SOUND_CLOSE, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(MergeSounds.PopupClose);
             m_page.Hint(m_pieceId);
         }
 
@@ -320,10 +316,10 @@ namespace GameLogic
             if (m_page.Window is not { Closing: false })
                 return;
 
-            SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(MergeSounds.BuyClick);
             m_page.Buy(m_pieceId, m_btnDetailCard.image.rectTransform, out var rejection);
             if (rejection != MergeRejection.None)
-                SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
+                MergeSounds.PlayUI(MergeSounds.CannotBuy);
         }
 
         protected override void OnDestroy()

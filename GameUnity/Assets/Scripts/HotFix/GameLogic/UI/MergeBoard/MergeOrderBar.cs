@@ -305,13 +305,13 @@ namespace GameLogic
 
             bool animate = m_rendered && m_progressCard != MergeProgressCard.Hidden;
             if (animate && done > m_progressDone && card != MergeProgressCard.Released)
-                PlaySound(SOUND_PROGRESS);
+                MergeSounds.PlayUI(SOUND_PROGRESS);
             if (card == MergeProgressCard.Claimable)
             {
                 if (m_progressCard != MergeProgressCard.Claimable || !m_rendered)
                 {
                     if (animate)
-                        PlaySound(SOUND_CLAIMABLE);
+                        MergeSounds.PlayUI(SOUND_CLAIMABLE);
                     m_progress.ShowClaimable(true, animate);
                 }
             }
@@ -324,8 +324,6 @@ namespace GameLogic
             m_progressCard = card;
             m_progressDone = done;
         }
-
-        private static void PlaySound(int soundId) => SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.UISound);
 
         private Card CreateCard(MergeOrderViewData order)
         {

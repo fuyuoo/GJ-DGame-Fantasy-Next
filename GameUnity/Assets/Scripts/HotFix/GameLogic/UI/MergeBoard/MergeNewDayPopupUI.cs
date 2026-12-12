@@ -16,7 +16,7 @@ namespace GameLogic
         /// <summary>棋盘页的取消令牌：取消（跳到终态）后关窗不回报。</summary>
         public CancellationToken Token;
         /// <summary>按音效 ID 请求播放过场音效（测试接缝：用例替换它来卡音效时刻）。</summary>
-        public Action<int> PlaySound = soundId => SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.UISound);
+        public Action<int> PlaySound = MergeSounds.PlayUI;
 
         private bool m_reported;
 

@@ -28,8 +28,6 @@ namespace GameLogic
     /// </summary>
     public partial class MergeProgressPopupUI
     {
-        private const int SOUND_OPEN = 1100046;
-        private const int SOUND_CLOSE = 1100044;
         private const string OPEN = "Recorded_2";
         private const string CLOSE = "Recorded_3";
         private const string REWARDS_OPEN = "Recorded_5";
@@ -70,7 +68,7 @@ namespace GameLogic
             m_itemProgressReward.SetActive(false);
             m_data.Changed = Show;
             Show(m_data.View);
-            SoundConfigMgr.Instance.Play(SOUND_OPEN, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(MergeSounds.PopupOpen);
             m_rootAnimation.Play(OPEN);
             m_rootAnimation.Sample();
         }
@@ -141,7 +139,7 @@ namespace GameLogic
                 return;
 
             m_closing = true;
-            SoundConfigMgr.Instance.Play(SOUND_CLOSE, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(MergeSounds.PopupClose);
             m_rewardsAnimation.Stop();
             m_rootAnimation.Play(CLOSE);
             m_pageAnimation.Play(PAGE_CLOSE);

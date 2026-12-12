@@ -120,7 +120,7 @@ namespace GameLogic
             if (m_shop != null)
                 return;
 
-            SoundConfigMgr.Instance.Play(SOUND_SHOP_OPEN, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(SOUND_SHOP_OPEN);
             m_shopData.View = m_viewData;
             GameModule.UIModule.ShowWindow<MergeShopUI>(m_shopData);
         }
@@ -431,5 +431,24 @@ namespace GameLogic
         /// <param name="design">窗口的 Design 节点（各窗口的生成字段 <c>m_rectDesign</c>）。</param>
         public static void Fit(RectTransform window, RectTransform design) =>
             design.sizeDelta = new Vector2(design.sizeDelta.x, window.rect.height / design.localScale.y);
+    }
+
+    /// <summary>棋盘页各窗口共用的界面音效（至少两处用到的 ID；各窗口独有的留在窗口里）与播放入口。</summary>
+    internal static class MergeSounds
+    {
+        /// <summary>购买点击：商城、体力不足弹窗、详情页链卡。</summary>
+        public const int BuyClick = 1100037;
+        /// <summary>
+        /// 不可购买。三处的播放条件照各自来源，有意不同：商城（来源 ShopInteractionAdapter）是钻石不足或点了售罄格，
+        /// 体力不足弹窗只有钻石不足，详情页链卡（来源 UI_ItemDetail）是任何拒绝。
+        /// </summary>
+        public const int CannotBuy = 1100040;
+        /// <summary>弹窗打开：详情页、进度弹窗。</summary>
+        public const int PopupOpen = 1100046;
+        /// <summary>弹窗关闭：详情页（含链卡数量角标）、进度弹窗。</summary>
+        public const int PopupClose = 1100044;
+
+        /// <summary>按界面音效播放。</summary>
+        public static void PlayUI(int soundId) => SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.UISound);
     }
 }
