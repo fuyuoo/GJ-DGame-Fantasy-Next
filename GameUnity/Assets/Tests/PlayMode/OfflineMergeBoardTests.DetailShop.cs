@@ -286,7 +286,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 链卡价格放不下时缩小字号：兜底池换成货架价最高的几颗（含正式表最高价 14862 的链顶），付费换批到它上架，
-    /// 从“!”打开它的详情页，每个显示的购买按钮里价格与钻石图都在按钮内，五位价格的字号小于来源 55 号、三位以内保持 55 号。截图：五位价格。
+    /// 从“!”打开它的详情页，每个显示的购买按钮里价格与钻石图都在按钮内，五位价格完整显示。截图：五位价格。
     /// </summary>
     [UnityTest]
     public IEnumerator DetailBuyButtonFitsLongPrices() =>
@@ -320,8 +320,9 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(rect.xMin >= bounds.xMin - 0.5f && rect.xMax <= bounds.xMax + 0.5f, Is.True,
                     $"价格 {text.text}：{part.name} {RectText(rect)} 在按钮 {RectText(bounds)} 内");
             }
-            Assert.That(text.fontSize, text.text.Length >= 5 ? Is.LessThan(55)
-                : text.text.Length <= 3 ? Is.EqualTo(55) : Is.LessThanOrEqualTo(55), $"价格 {text.text} 的字号");
+            var diamond = SourceScreenRect(Find(buy, "m_imgDetailCardDiamond"), camera);
+            Assert.That(SourceScreenRect(text.gameObject, camera).xMax, Is.LessThan(diamond.xMin), "价格与钻石图不重叠");
+            Assert.That(text.cachedTextGenerator.characterCountVisible, Is.EqualTo(text.text.Length), "完整显示所有价格数字");
         }
         Assert.That(buttons.Select(buy => Find(buy, "m_textDetailCardPrice").GetComponent<Text>().text), Does.Contain(price.ToString()),
             "链顶显示五位价格");

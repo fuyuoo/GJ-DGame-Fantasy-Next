@@ -12,41 +12,17 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 合成链详情页（#213，来源 UI_ItemDetail）：只看窗口、信息栏入口、布局、跳转与提示表现。
+/// 合成链详情页（#234，音乐主题）：只看窗口、信息栏入口、布局、跳转与提示表现。
 /// 链、数量、订单三态、来源与返回栈的计算由 GameClientTests 的 DetailCases 覆盖；这里用正式表验来源链与说明列。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
     private const int TEXT_DETAIL_LEVEL = 51000100;
 
-    /// <summary>受控棋盘上放好的格子：普通产品 504（4 级冰淇淋）、发射器 404 与 405、资源 13（2 级钻石）、两颗 901（1 级海鲜）、遮罩格。</summary>
+    /// <summary>受控棋盘上放好的格子：普通产品 504（4 级冰淇淋）、发射器 404 与 405、资源 13（2 级钻石）、两颗 901（1 级海鲜）、长链 301 和 609、遮罩格。</summary>
     private sealed class DetailCells
     {
-        public int Product, Emitter, Source, Resource, Seafood, Seafood2, Masked;
-    }
-
-    /// <summary>
-    /// 来源 dump-detail-01（4 级冰淇淋）、03（9 级链 + 一行产物）、04（2 级钻石）里的屏幕矩形（左下原点），按本工程节点名列出。
-    /// 01 的来源页显示了“在商城中查看”，受控棋盘第 1 天货架未解锁、不显示它，底部区与底板按来源算法上移按钮占位（170 × 1220/1080 像素）后再比。
-    /// </summary>
-    private static readonly float s_goShopFootprint = 170f * 1220f / 1080f;
-
-    private static (string Node, Rect Source)[] HeaderRects() => new[]
-    {
-        ("m_btnCloseDetail", Rect.MinMaxRect(1017, 2079, 1084, 2147)),
-        ("m_textDetailName", Rect.MinMaxRect(158, 2000, 1062, 2226)),
-        ("m_imgDetailIcon", Rect.MinMaxRect(470, 1709, 759, 1999)),
-        ("m_textDetailLevel", Rect.MinMaxRect(154, 1537, 1058, 1763)),
-    };
-
-    private static Rect Up(Rect rect, float dy) => Rect.MinMaxRect(rect.xMin, rect.yMin + dy, rect.xMax, rect.yMax + dy);
-
-    /// <summary>链卡下标 → 来源屏幕矩形（每行 4 个，列 x 169/406/643/881，行距 200）。</summary>
-    private static Rect CardRect(int index)
-    {
-        float[] left = { 169, 406, 643, 881 };
-        float top = 1492 - index / 4 * 199.7f;
-        return Rect.MinMaxRect(left[index % 4], top - 169, left[index % 4] + 169, top);
+        public int Product, Emitter, Source, Resource, Seafood, Seafood2, Juice, Truck, Masked;
     }
 
     /// <summary>在正式规则上摆出 <see cref="DetailCells"/> 的受控棋盘，打开棋盘页后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
@@ -63,19 +39,18 @@ public sealed partial class OfflineMergeBoardTests
             var free = Enumerable.Range(0, initial.Count)
                 .Where(index => initial[index].State is CellState.Empty or CellState.Normal)
                 .Concat(Enumerable.Range(0, initial.Count).Where(index => initial[index].State == CellState.NormalMask))
-                .Take(6).ToArray();
+                .Take(8).ToArray();
             var cells = new DetailCells
             {
                 Product = free[0], Emitter = free[1], Source = free[2], Resource = free[3], Seafood = free[4], Seafood2 = free[5],
+                Juice = free[6], Truck = free[7],
                 Masked = Enumerable.Range(0, initial.Count).First(index => !free.Contains(index) &&
                     initial[index].State is CellState.NormalMask or CellState.DayMask && initial[index].PieceId != 0)
             };
-            // 正式棋子与 #209 来源基准截图同一批（4 级冰淇淋、食品摊、冰淇淋车等，见 docs/design/系统/棋盘与生产/基准/详情页-取图说明.md 第 2 节），
-            // 布局矩形按第 4 节对照；依据 spec #208「详情页窗口：按来源 UI_ItemDetail 还原」与 #213 验收。
             var pieces = new Dictionary<int, int>
             {
                 [cells.Product] = 504, [cells.Emitter] = 404, [cells.Source] = 405, [cells.Resource] = 13,
-                [cells.Seafood] = 901, [cells.Seafood2] = 901
+                [cells.Seafood] = 901, [cells.Seafood2] = 901, [cells.Juice] = 301, [cells.Truck] = 609
             };
             var tables = ControlledTables(production, "detail-test");
             tables.InitialCells = initial.Select((cell, index) => pieces.TryGetValue(index, out int piece)
@@ -133,6 +108,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         Assert.That(Exists("m_btnPieceDetail"), Is.False, "没有选中时不显示详情按钮");
         yield return OpenDetailFromInfoBar(cells.Product);
+        Assert.That(Shown("DetailTitle"), Is.EqualTo(G.R(51000200)), "固定标题读取二合界面文本");
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(504)), "打开的是选中棋子的详情");
         yield return CaptureSettled("detail-open-product");
         yield return CloseDetailOnce();
@@ -143,64 +119,33 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_btnPieceDetail"), Is.False, "选中遮罩格时不显示详情按钮");
     }
 
-    /// <summary>
-    /// 普通产品、发射器、资源棋子三种：开窗动画播完后关键节点的屏幕矩形换算到来源屏幕尺寸，各边与来源 dump 相差不超过
-    /// <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素；显隐照来源（满级标、产物块、底部区的来源与说明）。
-    /// </summary>
+    /// <summary>#234 A3：对照音乐主题详情，检查真实可见内容及滚动范围，不依赖旧窗口的固定屏幕矩形。</summary>
     [UnityTest]
     public IEnumerator DetailMatchesTheSourceLayout() => Run(OnDetailBoard(DetailMatchesTheSourceLayoutSteps));
 
     private static IEnumerator DetailMatchesTheSourceLayoutSteps(IMergeBoardSession session, DetailCells cells)
     {
-        // 普通产品：链 14 格，当前是第 4 格（选中框、数量角标 1）；底部区“生产自”冰淇淋车。
         yield return OpenDetailFromInfoBar(cells.Product);
-        AssertDetailLayout("product", 504, products: false, source: true, HeaderRects().Concat(new[]
-        {
-            ("m_rectDetailMid", Rect.MinMaxRect(107, 640, 1107, 1521)),
-            ("m_imgDetailPanel", Up(Rect.MinMaxRect(59, 67, 1161, 2214), s_goShopFootprint).WithYMax(2214)),
-            ("bg", Up(Rect.MinMaxRect(99, 107, 1115, 448), s_goShopFootprint)),
-            ("m_imgDetailFrom", Up(Rect.MinMaxRect(340, 342, 873, 441), s_goShopFootprint)),
-            ("m_btnDetailSource", Up(Rect.MinMaxRect(505, 127, 708, 330), s_goShopFootprint)),
-            ("m_textDetailExplanation", Up(Rect.MinMaxRect(134, 150, 1079, 327), s_goShopFootprint)),
-        }).ToArray(), 3, Rect.MinMaxRect(849, 1425, 930, 1522));
+        AssertDetailLayout(504, products: false, source: true);
         Assert.That(Find("m_btnDetailSource").GetComponent<Image>().sprite.name,
-            Is.EqualTo(TbMergePieceConfig.DataMap[604].Icon), "来源发射器是最低可产出级的 4 级冰淇淋车（同来源截图）");
+            Is.EqualTo(TbMergePieceConfig.DataMap[604].Icon), "来源是最低可产出级的冰淇淋车");
         yield return CaptureSettled("detail-layout-product");
         yield return CloseDetailOnce();
         yield return WaitDetailClosed("关回棋盘");
 
-        // 发射器：链 9 格，一行产物（2 种），没有底部区。
         yield return OpenDetailFromInfoBar(cells.Emitter);
-        AssertDetailLayout("emitter", 404, products: true, source: false, HeaderRects().Concat(new[]
-        {
-            ("m_rectDetailMid", Rect.MinMaxRect(107, 388, 1107, 1521)),
-            ("m_imgDetailPanel", Rect.MinMaxRect(59, 348, 1161, 2214)),
-            ("ProductsTitle", Rect.MinMaxRect(234, 789, 1025, 1015)),
-        }).ToArray(), -1, default);
-        var products = DetailCards("m_gridDetailProducts");
-        Assert.That(products.Length, Is.EqualTo(2), "404 的掉落袋有两种棋子");
-        AssertRects("emitter", Find(nameof(MergePieceDetailUI)), new[]
-        {
-            (products[0], Rect.MinMaxRect(406, 641, 576, 811)), (products[1], Rect.MinMaxRect(643, 641, 813, 811))
-        });
+        AssertDetailLayout(404, products: true, source: false);
+        Assert.That(DetailCards("m_gridDetailProducts").Length, Is.EqualTo(2), "404 的掉落袋有两种棋子");
+        Assert.That(Exists("m_rectDetailBottom"), Is.False, "没有来源或说明时底部收起");
         yield return CaptureSettled("detail-layout-emitter");
         yield return CloseDetailOnce();
         yield return WaitDetailClosed("关回棋盘");
 
-        // 资源棋子：链 5 格，当前第 2 格；底部区只有说明。
         yield return OpenDetailFromInfoBar(cells.Resource);
-        AssertDetailLayout("resource", 13, products: false, source: false, HeaderRects().Concat(new[]
-        {
-            ("m_rectDetailMid", Rect.MinMaxRect(107, 1039, 1107, 1521)),
-            ("m_imgDetailPanel", Rect.MinMaxRect(59, 658, 1161, 2214)),
-            ("bg", Rect.MinMaxRect(99, 698, 1115, 1039)),
-            ("m_textDetailExplanation", Rect.MinMaxRect(134, 741, 1079, 918)),
-        }).ToArray(), 1, Rect.MinMaxRect(375, 1425, 456, 1522));
+        AssertDetailLayout(13, products: false, source: false);
         Assert.That(Shown("m_textDetailExplanation"), Is.EqualTo(G.R(TbMergePieceConfig.DataMap[13].DetailTextId)),
             "资源棋子底部区显示详情说明");
         yield return CaptureSettled("detail-layout-resource");
-
-        // 链顶：满级标。
         yield return Click(Find(DetailCards("m_gridDetailChain").Last(), "m_btnDetailCard"));
         yield return null;
         Assert.That(Exists("m_imgDetailMax"), Is.True, "链顶显示满级标");
@@ -209,46 +154,98 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitDetailClosed("关回棋盘");
     }
 
-    private static void AssertDetailLayout(string state, int piece, bool products, bool source,
-        (string Node, Rect Source)[] rects, int countCard, Rect countRect)
+    private static void AssertDetailLayout(int piece, bool products, bool source)
     {
-        var page = Find(nameof(MergePieceDetailUI));
         var rules = TbMergePieceConfig.DataMap[piece];
-        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), $"{state}：名称");
-        Assert.That(Shown("m_textDetailLevel"), Is.EqualTo(G.R(TEXT_DETAIL_LEVEL, rules.Level)), $"{state}：等级 n");
-        Assert.That(Exists("m_imgDetailMax"), Is.EqualTo(rules.MergeResultId == 0), $"{state}：满级标");
-        Assert.That(Exists("m_rectDetailProducts"), Is.EqualTo(products), $"{state}：产物块");
-        Assert.That(Exists("m_btnDetailSource") && Exists("m_imgDetailFrom"), Is.EqualTo(source), $"{state}：生产自");
-        Assert.That(Exists("m_btnDetailGoShop"), Is.False, $"{state}：货架未解锁，不显示“在商城中查看”");
+        var camera = Find(nameof(MergePieceDetailUI)).GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Rect Bounds(string name) => SourceScreenRect(Find(name), camera);
+        Assert.That(Shown("DetailTitle"), Is.EqualTo(G.R(51000200)), "固定标题");
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "名称");
+        Assert.That(Shown("m_textDetailLevel"), Is.EqualTo(G.R(TEXT_DETAIL_LEVEL, rules.Level)), "等级 n");
+        Assert.That(Find("m_imgDetailIcon").GetComponent<Image>().sprite.name, Is.EqualTo(rules.Icon), "当前棋子主图");
+        Assert.That(Find("m_imgDetailPanel").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyPopupPanel"));
+        Assert.That(Bounds("m_imgDetailPanel").yMin, Is.GreaterThan(0), "底板在屏幕内");
+        Assert.That(Bounds("DetailTitle").yMax, Is.LessThan(s_sourceScreen.y), "标题在屏幕内");
+        var stack = new[] { "DetailTitle", "m_imgDetailIcon", "m_textDetailName", "m_textDetailLevel", "m_rectDetailMid" };
+        for (int i = 1; i < stack.Length; i++)
+            Assert.That(Bounds(stack[i]).yMax, Is.LessThanOrEqualTo(Bounds(stack[i - 1]).yMin + 0.5f), stack[i] + " 不盖住上一项");
+        Assert.That(Exists("m_imgDetailMax"), Is.EqualTo(rules.MergeResultId == 0), "满级标");
+        Assert.That(Exists("m_rectDetailProducts"), Is.EqualTo(products), "产物块");
+        Assert.That(Exists("m_btnDetailSource"), Is.EqualTo(source), "来源按钮");
+        Assert.That(Exists("m_imgDetailFrom"), Is.EqualTo(source), "生产自");
+        Assert.That(Exists("m_btnDetailGoShop"), Is.False, "货架未解锁，没有商城入口");
         var chain = DetailCards("m_gridDetailChain");
-        Assert.That(chain.Length, Is.EqualTo(TbMergePieceConfig.DataList.Count(row => row.ChainId == rules.ChainId)),
-            $"{state}：链上全部等级");
-        Assert.That(chain.Select(card => Find(card, "m_imgDetailCardSelected").activeSelf).ToArray(),
-            Is.EqualTo(chain.Select((_, i) => i == rules.Level - 1).ToArray()), $"{state}：只有当前棋子有选中框");
-        Assert.That(chain.Select(card => Find(card, "m_imgDetailCardArrow").activeSelf).ToArray(),
-            Is.EqualTo(chain.Select((_, i) => i < chain.Length - 1).ToArray()), $"{state}：除链顶外都有箭头");
-        Assert.That(chain.All(card => !Find(card, "m_btnDetailCardBuy").activeSelf), Is.True, $"{state}：货架未解锁，没有购买按钮");
-
-        var items = rects.Select(item => (Find(page, item.Node), item.Source)).ToList();
-        items.AddRange(chain.Select((card, i) => (card, CardRect(i))));
-        if (countCard >= 0)
-            items.Add((Find(chain[countCard], "m_btnDetailCardCount"), countRect));
-        AssertRects(state, page, items.ToArray());
+        var pieces = TbMergePieceConfig.DataList.Where(row => row.ChainId == rules.ChainId).OrderBy(row => row.Level).ToArray();
+        Assert.That(chain.Select(card => Find(card, "m_btnDetailCard").GetComponent<Image>().sprite.name),
+            Is.EqualTo(pieces.Select(row => row.Icon)), "全链实图按等级排列");
+        Assert.That(chain.Select(card => Find(card, "m_imgDetailCardSelected").activeSelf),
+            Is.EqualTo(pieces.Select(row => row.Id == piece)), "只有当前棋子有选中框");
+        Assert.That(chain.Select(card => Find(card, "m_imgDetailCardArrow").activeSelf),
+            Is.EqualTo(chain.Select((_, i) => i < chain.Length - 1 && i % 4 != 3)), "同行相邻等级之间显示箭头");
+        Assert.That(chain.All(card => !Find(card, "m_btnDetailCardBuy").activeSelf), Is.True, "货架未解锁，没有购买按钮");
     }
 
-    private static void AssertRects(string state, GameObject page, (GameObject Node, Rect Source)[] items)
+    /// <summary>#234 A3 指定的 15 级果汁链与 9 种产物的冰淇淋车。切成英文后再打开，覆盖本地化组件首次启用。</summary>
+    [UnityTest]
+    public IEnumerator DetailReachesTheLastLevelAndProduct() => Run(OnDetailBoard(DetailReachesTheLastLevelAndProductSteps));
+
+    private static IEnumerator DetailReachesTheLastLevelAndProductSteps(IMergeBoardSession session, DetailCells cells)
     {
-        var camera = page.GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var offsets = items.Select(item =>
+        yield return OpenDetailFromInfoBar(cells.Juice);
+        AssertDetailLayout(301, products: false, source: true);
+        var chain = DetailCards("m_gridDetailChain");
+        Assert.That(chain.Length, Is.EqualTo(15));
+        Assert.That(chain.GroupBy(card => card.transform.position.y).Select(row => row.Count()),
+            Is.EqualTo(new[] { 4, 4, 4, 3 }), "每行四项，末行三项");
+        Assert.That(Find(chain.Last(), "m_btnDetailCardCount").activeSelf, Is.False, "零库存没有角标");
+        yield return CaptureSettled("detail-301");
+        var scroll = Find("m_scrollDetail").GetComponent<ScrollRect>();
+        scroll.verticalNormalizedPosition = 0;
+        yield return null;
+        var last = Find(chain.Last(), "m_btnDetailCard");
+        AssertDetailCardVisible(scroll, last, 315);
+        yield return Click(last);
+        AssertDetailLayout(315, products: false, source: true);
+        yield return CaptureSettled("detail-315");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("点链顶没有加层");
+
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
         {
-            Assert.That(item.Node.activeInHierarchy, Is.True, $"{state}：{item.Node.name} 显示");
-            var shown = SourceScreenRect(item.Node, camera);
-            float offset = new[] { shown.xMin - item.Source.xMin, shown.yMin - item.Source.yMin,
-                shown.xMax - item.Source.xMax, shown.yMax - item.Source.yMax }.Max(Mathf.Abs);
-            return (Text: $"{item.Node.name} {RectText(shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
-        }).ToArray();
-        Assert.That(offsets.Where(item => item.Offset > SOURCE_LAYOUT_TOLERANCE).Select(item => item.Text), Is.Empty,
-            $"{state}：与来源屏幕矩形的偏差不超过 {SOURCE_LAYOUT_TOLERANCE} 像素（{Screen.width}×{Screen.height} 换算到 1220×2656）");
+            GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
+            yield return OpenDetailFromInfoBar(cells.Truck);
+            AssertDetailLayout(609, products: true, source: false);
+            Assert.That(Shown("ProductsTitle"), Is.EqualTo(G.R(51000102)), "产物标题");
+            Assert.That(DetailCards("m_gridDetailChain").Length, Is.EqualTo(9));
+            var products = DetailCards("m_gridDetailProducts");
+            Assert.That(products.Length, Is.EqualTo(9));
+            scroll = Find("m_scrollDetail").GetComponent<ScrollRect>();
+            Assert.That(scroll.content.rect.height, Is.GreaterThan(scroll.viewport.rect.height), "长内容开启滚动");
+            AssertDetailCardVisible(scroll, Find(DetailCards("m_gridDetailChain").First(), "m_btnDetailCard"), 601);
+            yield return CaptureSettled("detail-609-top-en");
+            scroll.verticalNormalizedPosition = 0;
+            yield return null;
+            AssertDetailCardVisible(scroll, Find(products.Last(), "m_btnDetailCard"), 1003);
+            yield return CaptureSettled("detail-609-bottom-en");
+            yield return CloseDetailOnce();
+            yield return WaitDetailClosed("关闭英文详情");
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    private static void AssertDetailCardVisible(ScrollRect scroll, GameObject icon, int piece)
+    {
+        Assert.That(icon.GetComponent<Image>().sprite.name, Is.EqualTo(TbMergePieceConfig.DataMap[piece].Icon));
+        var camera = scroll.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var viewport = SourceScreenRect(scroll.viewport.gameObject, camera);
+        var bounds = SourceScreenRect(icon, camera);
+        Assert.That(viewport.Contains(bounds.min) && viewport.Contains(bounds.max), Is.True, $"{piece} 在滚动区内完整显示");
+        var center = RectTransformUtility.WorldToScreenPoint(camera, icon.transform.position);
+        Assert.That(RaycastTop(center).transform.IsChildOf(icon.transform), Is.True, $"{piece} 没有被遮住");
     }
 
     /// <summary>
@@ -364,9 +361,4 @@ public sealed partial class OfflineMergeBoardTests
         yield return Click(Find("m_btnCloseBoard"));
         yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && !Exists("MergeCell0"), "关棋盘页后详情页不留下", 2);
     }
-}
-
-internal static class DetailRectExtensions
-{
-    public static Rect WithYMax(this Rect rect, float yMax) => Rect.MinMaxRect(rect.xMin, rect.yMin, rect.xMax, yMax);
 }

@@ -19,9 +19,9 @@ namespace GameLogic
 		private GameObject m_goDetailPage;
 		private Image m_imgDetailPanel;
 		private Button m_btnCloseDetail;
-		private Text m_textDetailName;
 		private Image m_imgDetailIcon;
 		private Image m_imgDetailMax;
+		private Text m_textDetailName;
 		private Text m_textDetailLevel;
 		private RectTransform m_rectDetailMid;
 		private ScrollRect m_scrollDetail;
@@ -45,9 +45,9 @@ namespace GameLogic
 			m_goDetailPage = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
 			m_imgDetailPanel = m_bindComponent.GetComponent<Image>(2);
 			m_btnCloseDetail = m_bindComponent.GetComponent<Button>(3);
-			m_textDetailName = m_bindComponent.GetComponent<Text>(4);
-			m_imgDetailIcon = m_bindComponent.GetComponent<Image>(5);
-			m_imgDetailMax = m_bindComponent.GetComponent<Image>(6);
+			m_imgDetailIcon = m_bindComponent.GetComponent<Image>(4);
+			m_imgDetailMax = m_bindComponent.GetComponent<Image>(5);
+			m_textDetailName = m_bindComponent.GetComponent<Text>(6);
 			m_textDetailLevel = m_bindComponent.GetComponent<Text>(7);
 			m_rectDetailMid = m_bindComponent.GetComponent<RectTransform>(8);
 			m_scrollDetail = m_bindComponent.GetComponent<ScrollRect>(9);
