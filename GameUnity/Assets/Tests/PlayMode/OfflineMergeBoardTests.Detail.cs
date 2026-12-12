@@ -102,12 +102,44 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return Tap(cell);
         yield return WaitFor(() => Exists("m_btnPieceDetail"), "选中后信息栏显示详情按钮");
-        yield return Click(Find("m_btnPieceDetail"));
+        yield return ClickDetailButton(Find("m_btnPieceDetail"));
         yield return WaitFor(() => DetailShown() && !DetailAnimating(), "打开详情页、开窗动画播完");
     }
 
-    /// <summary>点详情页的关闭按钮一次。</summary>
-    private static IEnumerator CloseDetailOnce() => Click(Find("m_btnCloseDetail"));
+    /// <summary>从屏幕命中对象派发点击，避免直接调用按钮绕过遮挡、滚动裁切或安全区。</summary>
+    private static IEnumerator ClickDetailButton(GameObject target)
+    {
+        var rect = (RectTransform)target.transform;
+        var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var center = RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center));
+        Assert.That(Screen.safeArea.Contains(center), Is.True, $"{target.name} 中心 {center} 位于安全区 {Screen.safeArea}");
+        var hit = RaycastTop(center);
+        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(target),
+            $"点 {target.name} 中心 {center} 命中 {hit.name}");
+        var pointer = new PointerEventData(EventSystem.current) { position = center, button = PointerEventData.InputButton.Left };
+        ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerClickHandler);
+        yield return null;
+    }
+
+    private static IEnumerator CloseDetailOnce() => ClickDetailButton(Find("m_btnCloseDetail"));
+
+    private static void AssertDetailSafeArea()
+    {
+        var detail = Find(nameof(MergePieceDetailUI));
+        var camera = detail.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var corners = new Vector3[4];
+        foreach (string name in new[] { "Title_Group", "m_imgDetailPanel", "m_btnCloseDetail" })
+        {
+            var node = Find(detail, name);
+            Assert.That(node.activeInHierarchy, Is.True, name);
+            ((RectTransform)node.transform).GetWorldCorners(corners);
+            foreach (var corner in corners)
+            {
+                var point = RectTransformUtility.WorldToScreenPoint(camera, corner);
+                Assert.That(Screen.safeArea.Contains(point), Is.True, $"{name} 角点 {point} 位于安全区 {Screen.safeArea}");
+            }
+        }
+    }
 
     private static IEnumerator WaitDetailClosed(string expected) =>
         WaitFor(() => !Exists(nameof(MergePieceDetailUI)), expected, 3);
@@ -182,8 +214,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textDetailLevel"), Is.EqualTo(G.R(TEXT_DETAIL_LEVEL, rules.Level)), "等级 n");
         Assert.That(Find("m_imgDetailIcon").GetComponent<Image>().sprite.name, Is.EqualTo(rules.Icon), "当前棋子主图");
         Assert.That(Find("m_imgDetailPanel").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyPopupPanel"));
-        Assert.That(Bounds("m_imgDetailPanel").yMin, Is.GreaterThan(0), "底板在屏幕内");
-        Assert.That(Bounds("DetailTitle").yMax, Is.LessThan(s_sourceScreen.y), "标题在屏幕内");
+        AssertDetailSafeArea();
         var stack = new[] { "DetailTitle", "m_imgDetailIcon", "m_textDetailName", "m_textDetailLevel", "m_rectDetailMid" };
         for (int i = 1; i < stack.Length; i++)
             Assert.That(Bounds(stack[i]).yMax, Is.LessThanOrEqualTo(Bounds(stack[i - 1]).yMin + 0.5f), stack[i] + " 不盖住上一项");
@@ -222,7 +253,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return DragDetailToBottom(scroll);
         var last = Find(chain.Last(), "m_btnDetailCard");
         AssertDetailCardVisible(scroll, last, 315);
-        yield return Click(last);
+        yield return ClickDetailButton(last);
         AssertDetailLayout(315, products: false, source: true);
         yield return CaptureSettled("detail-315");
         yield return CloseDetailOnce();

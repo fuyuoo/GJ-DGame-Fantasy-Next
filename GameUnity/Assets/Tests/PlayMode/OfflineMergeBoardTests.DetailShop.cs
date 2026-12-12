@@ -75,14 +75,16 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>点订单卡上 <paramref name="piece"/> 的需求图标，等详情页开窗动画播完。</summary>
     private static IEnumerator OpenDetailFromOrder(IMergeBoardSession session, int piece)
     {
-        yield return Click(Find(OrderRequirement(session, piece).Item, "m_btnIcon"));
+        yield return ClickDetailButton(Find(OrderRequirement(session, piece).Item, "m_btnIcon"));
         yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点需求图标打开详情页、开窗动画播完");
+        AssertDetailSafeArea();
     }
 
     private static IEnumerator OpenDetailFromShelf(int slot)
     {
-        yield return Click(Find(ShelfSlot(slot), "m_btnShelfInfo"));
+        yield return ClickDetailButton(Find(ShelfSlot(slot), "m_btnShelfInfo"));
         yield return WaitFor(() => DetailShown() && !DetailAnimating(), "从货架进入详情、开窗动画播完");
+        AssertDetailSafeArea();
     }
 
     /// <summary>详情页里 <paramref name="piece"/> 的链卡。</summary>
@@ -111,11 +113,11 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenDetailFromOrder(session, piece);
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "打开的是需求棋子");
         yield return CaptureSettled("detail-from-order");
-        yield return Click(Find("m_btnDetailSource"));
+        yield return ClickDetailButton(Find("m_btnDetailSource"));
         var levels = DetailCards("m_gridDetailChain");
         Assert.That(levels, Has.Length.GreaterThan(1), "来源链有多个等级");
         var another = levels.First(card => !Find(card, "m_imgDetailCardSelected").activeSelf);
-        yield return Click(Find(another, "m_btnDetailCard"));
+        yield return ClickDetailButton(Find(another, "m_btnDetailCard"));
         Assert.That(Find(another, "m_imgDetailCardSelected").activeInHierarchy, Is.True, "切换来源等级");
         yield return CaptureSettled("detail-order-source-level");
         yield return CloseDetailOnce();
@@ -133,7 +135,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "仍是订单需求棋子");
         Assert.That(Exists("m_btnDetailGoShop"), Is.False, "货架入口不沿用订单的跳转按钮");
         yield return CaptureSettled("detail-order-reopened-from-shelf");
-        yield return Click(Find(ChainCard(piece), "m_btnDetailCardBuy"));
+        yield return ClickDetailButton(Find(ChainCard(piece), "m_btnDetailCardBuy"));
         yield return WaitForPresentation(session);
         Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "按货架价扣钻");
         Assert.That(session.State.ShelfRemaining[0], Is.Zero, "买完最后一件");
@@ -374,7 +376,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenDetailFromOrder(session, piece);
         Assert.That(Exists("m_btnDetailGoShop"), Is.True, "订单入口、链上有在售：显示“在商城中查看”");
         yield return CaptureSettled("detail-go-shop");
-        yield return Click(Find("m_btnDetailGoShop"));
+        yield return ClickDetailButton(Find("m_btnDetailGoShop"));
         yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && Exists(nameof(MergeShopUI)), "详情页关闭、商城打开", 3);
     }
 
