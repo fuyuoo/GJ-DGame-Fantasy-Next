@@ -129,7 +129,11 @@ public sealed partial class OfflineMergeBoardTests
             // 点选棋子：出现选中框，信息栏显示名称与说明。
             var merge = FirstMergeablePair(session);
             yield return Tap(merge.Source);
-            Assert.That(Find("m_tfChoose").transform.position, Is.EqualTo(Find($"MergeCell{merge.Source}").transform.position));
+            var selected = Find($"MergeCell{merge.Source}");
+            var boardCamera = selected.GetComponentInParent<GraphicRaycaster>().eventCamera;
+            var cellCenter = RectTransformUtility.WorldToScreenPoint(boardCamera, selected.transform.position);
+            var frameCenter = RectTransformUtility.WorldToScreenPoint(boardCamera, Find("m_tfChoose").transform.position);
+            Assert.That(Vector2.Distance(frameCenter, cellCenter), Is.LessThan(0.01f), "选中框与格心重合（屏幕像素）");
             var piece = TbMergePieceConfig.DataMap[opening.Cells[merge.Source]];
             Assert.That(Find("m_textInfoTitle").GetComponent<Text>().text, Is.EqualTo(G.R(piece.NameTextId)));
             Assert.That(Feedback(), Is.EqualTo(G.R(piece.DescTextId)));
@@ -2027,10 +2031,11 @@ public sealed partial class OfflineMergeBoardTests
     // #247 A1 指定的美术映射。格号是初始棋盘的配置 ID，不能按显示顺序推断。
     private static void AssertResourceIcons(IMergeBoardSession session)
     {
-        foreach (var (type, expected) in new[]
+        foreach (var (type, expected, target) in new[]
                  {
-                     (MergeRewardType.Stamina, "i_s_Energy01"), (MergeRewardType.Gold, "i_s_Coin01"),
-                     (MergeRewardType.Diamond, "i_s_Gem01")
+                     (MergeRewardType.Stamina, "i_s_Energy01", "m_tfEnergyImg"),
+                     (MergeRewardType.Gold, "i_s_Coin01", "m_tfCoinImg"),
+                     (MergeRewardType.Diamond, "i_s_Gem01", "m_tfDiamondImg")
                  })
         {
             var icon = TbMergeResourceConfig.DataMap[type].Icon;
@@ -2040,6 +2045,9 @@ public sealed partial class OfflineMergeBoardTests
             try
             {
                 Assert.That(sprite.name, Is.EqualTo(expected), $"{type} 实际加载的资源");
+                var image = Find(target).GetComponent<Image>();
+                Assert.That(image.isActiveAndEnabled, Is.True, $"{type} 飞行落点可见");
+                Assert.That(image.sprite.name, Is.EqualTo(icon), $"{type} 飞行落点使用资源配置图标");
             }
             finally
             {

@@ -443,8 +443,8 @@ internal static class DayClaimCases
     }
 
     /// <summary>
-    /// 点进度卡与顶栏日历：进行中与已完结打开进度弹窗（不可提交时照常）；可领取时提交领取并进入整盘模态，不可提交时无效；
-    /// 领取中、已放行点进度卡无效，模态期间点顶栏日历也无效。
+    /// 进度卡在进行中与已完结时打开进度弹窗，可领取时提交领取并进入整盘模态，不可提交时无效。
+    /// 头像星标只打开进度弹窗。领取中、已放行时两个入口都无效。
     /// </summary>
     private static void TappingTheProgressCardDependsOnItsState()
     {
@@ -455,7 +455,7 @@ internal static class DayClaimCases
         board.Logic.TapProgressCard();
         Check.Equal(1, view.ProgressPopups, "进行中：点进度卡打开进度弹窗");
         board.Logic.TapDay();
-        Check.Equal(2, view.ProgressPopups, "点顶栏日历打开进度弹窗");
+        Check.Equal(2, view.ProgressPopups, "点头像星标打开进度弹窗");
         board.Session.CanSubmit = false;
         board.Logic.TapProgressCard();
         Check.Equal(3, view.ProgressPopups, "不可提交时进行中照常打开进度弹窗");
@@ -472,7 +472,8 @@ internal static class DayClaimCases
         Check.Equal(3, view.ProgressPopups, "不可提交时点可领取的进度卡也不打开进度弹窗");
         board.Session.CanSubmit = true;
         board.Logic.TapDay();
-        Check.Equal(4, view.ProgressPopups, "可领取时（还没模态）点顶栏日历打开进度弹窗");
+        Check.Equal(4, view.ProgressPopups, "可领取时点头像星标打开进度弹窗");
+        Check.Equal(submitted, board.Session.Submitted.Count, "点头像星标不领取奖励");
 
         board.Logic.TapProgressCard();
         Check.Equal(MergeCommandType.ClaimDayReward, board.Session.Committed[^1].Command.Kind, "可领取：点进度卡提交领取");
@@ -496,7 +497,7 @@ internal static class DayClaimCases
         Check.Equal(submitted, board.Session.Submitted.Count, "已完结：点进度卡不提交");
     }
 
-    /// <summary>点进度卡和顶栏日历都不提交、不打开进度弹窗。</summary>
+    /// <summary>点进度卡和头像星标都不提交、不打开进度弹窗。</summary>
     private static void AssertTapsIgnored(Board board, string what)
     {
         int popups = board.View.ProgressPopups;
@@ -504,7 +505,7 @@ internal static class DayClaimCases
         board.Logic.TapProgressCard();
         board.Logic.TapDay();
         Check.Equal(submitted, board.Session.Submitted.Count, $"{what}：点进度卡不提交");
-        Check.Equal(popups, board.View.ProgressPopups, $"{what}：点进度卡和顶栏日历都不打开进度弹窗");
+        Check.Equal(popups, board.View.ProgressPopups, $"{what}：点进度卡和头像星标都不打开进度弹窗");
     }
 
     /// <summary>

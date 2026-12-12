@@ -42,7 +42,7 @@ namespace GameLogic
         /// <summary>详情页点“前往商城”：详情页已随这次整体重算关闭，打开商城。</summary>
         void OpenShop();
 
-        /// <summary>点进行中或已完结的进度卡、或点顶栏日历：打开进度弹窗（显示参数在 <see cref="MergeBoardViewData.ProgressPopup"/>）。</summary>
+        /// <summary>点进行中或已完结的进度卡、或点头像星标，打开进度弹窗（显示参数在 <see cref="MergeBoardViewData.ProgressPopup"/>）。</summary>
         void OpenProgressPopup();
     }
 
@@ -536,7 +536,7 @@ namespace GameLogic
             }
         }
 
-        /// <summary>点顶栏日历：打开进度弹窗；领取后到换天生效前整盘模态，无效。</summary>
+        /// <summary>点头像星标打开进度弹窗，领取后到换天生效前整盘模态，无效。</summary>
         public void TapDay()
         {
             if (m_session.State != null && !m_shown.Modal)

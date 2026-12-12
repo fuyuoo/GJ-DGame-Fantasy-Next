@@ -18,7 +18,7 @@ namespace GameLogic
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectDesign;
 		private RectTransform m_rectScenery;
-		private RectTransform m_rectWindowFrame;
+		private RectTransform m_rectFloor;
 		private RectTransform m_rectBoardTopMark;
 		private RectTransform m_rectBoardBottomMark;
 		private Button m_btnBag;
@@ -72,7 +72,7 @@ namespace GameLogic
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
 			m_rectScenery = m_bindComponent.GetComponent<RectTransform>(1);
-			m_rectWindowFrame = m_bindComponent.GetComponent<RectTransform>(2);
+			m_rectFloor = m_bindComponent.GetComponent<RectTransform>(2);
 			m_rectBoardTopMark = m_bindComponent.GetComponent<RectTransform>(3);
 			m_rectBoardBottomMark = m_bindComponent.GetComponent<RectTransform>(4);
 			m_btnBag = m_bindComponent.GetComponent<Button>(5);

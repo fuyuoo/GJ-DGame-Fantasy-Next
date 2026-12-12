@@ -8,6 +8,7 @@ using GameLogic;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -57,7 +58,7 @@ public sealed partial class OfflineMergeBoardTests
         }),
     };
 
-    /// <summary>点顶栏日历打开进度弹窗，关闭按钮播完关闭片段后移除；再点进行中的进度卡同样打开。</summary>
+    /// <summary>点头像星标打开进度弹窗，关闭按钮播完关闭片段后移除；再点进行中的进度卡同样打开。</summary>
     [UnityTest]
     public IEnumerator TopBarDayOpensTheProgressPopup() =>
         Run(OnProgressPopupBoard(production => production.Days, TopBarDayOpensTheProgressPopupSteps));
@@ -65,7 +66,16 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator TopBarDayOpensTheProgressPopupSteps(IMergeBoardSession session)
     {
         yield return WaitForPresentation(session);
-        yield return Click(Find("m_btnDay"));
+        var day = Find("m_btnDay");
+        Assert.That(day.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyDayAvatar"));
+        Assert.That(Exists("LevelPart"), Is.False, "不显示虚构等级");
+        var point = RectTransformUtility.WorldToScreenPoint(day.GetComponentInParent<GraphicRaycaster>().eventCamera,
+            Find("m_textDay").transform.position);
+        Assert.That(Screen.safeArea.Contains(point), Is.True, "经营日位于安全区");
+        var hit = RaycastTop(point);
+        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(day), "星标可点");
+        ExecuteEvents.ExecuteHierarchy(hit, new PointerEventData(EventSystem.current) { position = point },
+            ExecuteEvents.pointerClickHandler);
         yield return WaitForProgressPopup();
         Assert.That(ProgressPopupText("m_tmpProgressDay"), Is.EqualTo(session.State.Day.ToString()), "天数");
 

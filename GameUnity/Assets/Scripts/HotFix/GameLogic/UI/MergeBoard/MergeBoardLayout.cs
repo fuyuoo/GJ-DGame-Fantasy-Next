@@ -4,7 +4,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的布局适配，只在窗口创建时运行一次。节点都由窗口的生成字段传入：调整 <c>m_rectBoard</c>、<c>m_rectOrders</c>、
-    /// <c>m_rectScenery</c>、<c>m_rectWindowFrame</c>；只读量取 <c>m_rectDesign</c>、<c>m_rectBoardTopMark</c>、
+    /// <c>m_rectScenery</c>、<c>m_rectFloor</c> 和顶栏；只读量取 <c>m_rectDesign</c>、<c>m_rectBoardTopMark</c>、
     /// <c>m_rectBoardBottomMark</c>、<c>m_rectOrderScroll</c> 与订单栏模板单元及其订单卡。
     /// </summary>
     internal static class MergeBoardLayout
@@ -15,7 +15,7 @@ namespace GameLogic
 
         /// <summary>
         /// 来源 UI_ItemBoard.RefreshBoardScale 与 TryAlignBoardOrdersAndWindow 的移植：棋盘顶部在短屏标记和标准构图间过渡，
-        /// 放不下才等比缩小；订单卡底边贴棋盘上方，窗框和窗景跟随。信息栏标题对齐没有移植。
+        /// 放不下才等比缩小；订单卡底边贴棋盘上方，夜景与台面在订单底边交接。
         /// </summary>
         /// <param name="frame">Design 节点，棋盘、订单栏和窗景都在它的坐标系里量取。</param>
         /// <param name="board">棋盘。</param>
@@ -25,11 +25,13 @@ namespace GameLogic
         /// <param name="scroll">订单栏的滚动视口。</param>
         /// <param name="cell">订单栏模板单元。</param>
         /// <param name="card">模板单元里的订单卡。</param>
-        /// <param name="scenery">窗景。</param>
-        /// <param name="window">窗框。</param>
+        /// <param name="scenery">夜景。</param>
+        /// <param name="floor">台面。</param>
+        /// <param name="topBar">顶栏。</param>
+        /// <param name="avatar">经营日头像。</param>
         public static void Fit(RectTransform frame, RectTransform board, RectTransform topMark, RectTransform bottomMark,
             RectTransform orders, RectTransform scroll, RectTransform cell, RectTransform card, RectTransform scenery,
-            RectTransform window)
+            RectTransform floor, RectTransform topBar, RectTransform avatar)
         {
             Rect rect = frame.rect;
             float widthScale = rect.width / s_safeSize.x;
@@ -50,28 +52,26 @@ namespace GameLogic
             float cardBottomInOrders = scroll.anchoredPosition.y + scroll.rect.yMin + cell.rect.height * 0.5f +
                                        card.anchoredPosition.y + card.rect.yMin;
             float targetCardBottom = boardTop + topMark.rect.height * widthScale * Mathf.Min(1, rect.height / referenceHeight);
-            var windowY = VerticalRange(frame, window);
-            var sceneryY = VerticalRange(frame, scenery);
-            float windowTopBleed = windowY.y - rect.yMax;
-            float windowHeight = rect.yMax - targetCardBottom + windowTopBleed +
-                                 orders.localPosition.y + cardBottomInOrders - windowY.x;
-            float sceneryStart = (windowY.y - sceneryY.y) / (windowY.y - windowY.x) * windowHeight;
-            float sceneryHeight = (sceneryY.y - sceneryY.x) / (windowY.y - windowY.x) * windowHeight;
 
             orders.anchoredPosition += Vector2.up *
                                        (targetCardBottom - orders.localPosition.y - cardBottomInOrders * orders.localScale.y);
-            scenery.SetInsetAndSizeFromParentEdge(RectTransform.Edge.Top, sceneryStart - windowTopBleed, sceneryHeight);
-            window.SetInsetAndSizeFromParentEdge(RectTransform.Edge.Top, -sceneryStart, windowHeight);
+            float seam = rect.yMax - targetCardBottom;
+            float overlap = scenery.rect.height + floor.offsetMax.y;
+            scenery.SetInsetAndSizeFromParentEdge(RectTransform.Edge.Top, 0, seam + overlap);
+            floor.offsetMax = Vector2.down * seam;
+            // 左上角的 FPS 浮窗使用屏幕像素和 IMGUI 坐标，不参与 UGUI 的安全区适配。
+            float top = (Screen.height - Screen.safeArea.yMax) * rect.height / Screen.height;
+            var debugger = DGame.DebuggerDriver.Instance;
+            if (debugger != null && debugger.ActiveWindow && debugger.IconRect.yMin < debugger.IconRect.height)
+            {
+                float fpsBottom = debugger.IconRect.yMax * debugger.WindowScale * rect.height / Screen.height;
+                // 资源行在稿中自带 48 像素上边距，尽量利用它，给下方商城标题留出空间。
+                top = Mathf.Max(top, fpsBottom - 48);
+                avatar.anchoredPosition += Vector2.down * Mathf.Max(0, fpsBottom - top);
+            }
+            topBar.offsetMax = Vector2.down * top;
             board.localScale = new Vector3(scale, scale, 1);
             board.anchoredPosition = new Vector2(board.anchoredPosition.x, boardTop - board.rect.yMax * scale);
-        }
-
-        /// <summary>节点上下边在 frame 本地坐标中的 y（x 为下边，y 为上边）。</summary>
-        private static Vector2 VerticalRange(RectTransform frame, RectTransform target)
-        {
-            var corners = new Vector3[4];
-            target.GetWorldCorners(corners);
-            return new Vector2(frame.InverseTransformPoint(corners[0]).y, frame.InverseTransformPoint(corners[1]).y);
         }
     }
 }

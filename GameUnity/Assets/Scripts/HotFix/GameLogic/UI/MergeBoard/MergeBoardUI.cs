@@ -6,11 +6,12 @@ using DGame;
 using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GameLogic
 {
     /// <summary>
-    /// 棋盘页。布局与素材按来源工程 UI_ItemBoard、UI_TopBar 还原；显示内容全部来自 <see cref="MergeBoardViewLogic"/> 给的参数。
+    /// 棋盘页。显示内容来自 <see cref="MergeBoardViewLogic"/> 给的参数。
     /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
@@ -31,7 +32,7 @@ namespace GameLogic
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
         private MergeBoardPresenter m_presenter;
-        // 格子棋子图标与飞行图标共用，关闭时卸载。
+        // 顶栏、棋子与飞行图标共用，关闭时卸载。
         private readonly MergeIconCache m_icons = new();
         // 离线棋盘才有，保存、清空按钮只在离线时显示。
         private OfflineMergeBoardSession m_offline;
@@ -89,20 +90,23 @@ namespace GameLogic
                 m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectOrders,
                 m_rectOrderScroll, m_orderBar.Template.rectTransform, m_orderBar.Template.Card, m_rectScenery,
-                m_rectWindowFrame);
+                m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
             m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, m_btnBag.transform,
                 m_viewLogic, m_icons);
+            var resourceTargets = new Dictionary<RewardType, Transform>
+            {
+                [RewardType.Stamina] = m_tfEnergyImg,
+                [RewardType.Gold] = m_tfCoinImg,
+                [RewardType.Diamond] = m_tfDiamondImg
+            };
+            foreach (var target in resourceTargets)
+                target.Value.GetComponent<Image>().sprite = m_icons.Get(MergeIcons.Resource(target.Key).Icon);
             m_presenter = new MergeBoardPresenter(gameObject, m_tfFly, m_tfRewardFly, new Dictionary<RewardType, GameObject>
             {
                 [RewardType.Stamina] = m_goRewardFlyStamina,
                 [RewardType.Gold] = m_goRewardFlyGold,
                 [RewardType.Diamond] = m_goRewardFlyDiamond
-            }, m_goRewardFlyPiece, new Dictionary<RewardType, Transform>
-            {
-                [RewardType.Stamina] = m_tfEnergyImg,
-                [RewardType.Gold] = m_tfCoinImg,
-                [RewardType.Diamond] = m_tfDiamondImg
-            }, m_grid, m_orderBar, m_btnBag.transform, session, m_icons);
+            }, m_goRewardFlyPiece, resourceTargets, m_grid, m_orderBar, m_btnBag.transform, session, m_icons);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
