@@ -70,6 +70,8 @@ public sealed partial class OfflineMergeBoardTests
                 Masked = Enumerable.Range(0, initial.Count).First(index => !free.Contains(index) &&
                     initial[index].State is CellState.NormalMask or CellState.DayMask && initial[index].PieceId != 0)
             };
+            // 正式棋子与 #209 来源基准截图同一批（4 级冰淇淋、食品摊、冰淇淋车等，见 docs/design/系统/棋盘与生产/基准/详情页-取图说明.md 第 2 节），
+            // 布局矩形按第 4 节对照；依据 spec #208「详情页窗口：按来源 UI_ItemDetail 还原」与 #213 验收。
             var pieces = new Dictionary<int, int>
             {
                 [cells.Product] = 504, [cells.Emitter] = 404, [cells.Source] = 405, [cells.Resource] = 13,

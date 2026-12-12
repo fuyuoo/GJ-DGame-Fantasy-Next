@@ -131,7 +131,7 @@ namespace GameLogic
         public readonly int DiscountOff;
         /// <summary>剩余可买数（“剩余：N”）。</summary>
         public readonly int Remaining;
-        /// <summary>订单关系底框：棋子是订单栏里当天未完成订单的需求棋子，按当前订单现算。</summary>
+        /// <summary>订单关系底框：棋子是订单栏里某张订单（含正在播完成表现、尚未离栏的）的需求棋子，按当前订单栏现算。</summary>
         public readonly bool OrderFrame;
 
         /// <param name="discount">首购折扣（万分比），0 为没有折扣。</param>
