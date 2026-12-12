@@ -1574,7 +1574,7 @@ GameObject:
   - component: {fileID: 8075428020630228259}
   - component: {fileID: 471326757469053201}
   m_Layer: 5
-  m_Name: Info
+  m_Name: m_btnPieceDetail
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2833,6 +2833,7 @@ MonoBehaviour:
   - {fileID: 66457785511742828}
   - {fileID: 5454794331078072503}
   - {fileID: 5931893843375786280}
+  - {fileID: 471326757469053201}
   - {fileID: 6615904614771499552}
   - {fileID: 8708791292152704420}
   - {fileID: 7922634262705386064}
