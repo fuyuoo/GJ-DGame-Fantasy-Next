@@ -94,6 +94,10 @@ class GateTestCase(TempProjectTestCase):
         return types.SimpleNamespace(code=code, report=report, steps=steps, calls=tools.calls, first=first)
 
     def status(self, result, *names):
+        missing = [name for name in names if name not in result.steps]
+        if missing:
+            messages = {key: step.get("message") for key, step in result.steps.items()}
+            self.fail(f"Missing stages {missing}, exit {result.code}, reported stages {messages}")
         return [result.steps[name]["status"] for name in names]
 
 
