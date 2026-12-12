@@ -165,8 +165,8 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 收起完成长条：<paramref name="animate"/> 为真时播来源收起片段，播完隐藏（返回以完成长条为目标的补间，跳到终态时直接完成）；
-        /// 否则直接隐藏。已隐藏时不动。
+        /// 收起完成长条：<paramref name="animate"/> 为真时播来源收起片段，播完隐藏（以完成长条为目标挂一个按游戏时间计时的延时补间，
+        /// 跳到终态时由 <see cref="MergeOrderBar.CompleteAnimations"/> 直接完成）；否则直接隐藏。已隐藏时不动。
         /// </summary>
         public void CollapseAllDone(bool animate)
         {
@@ -181,7 +181,8 @@ namespace GameLogic
                 return;
             }
             m_allDoneAnimation.Play(ALL_DONE_CLOSE);
-            DOVirtual.DelayedCall(m_allDoneAnimation[ALL_DONE_CLOSE].length, () => m_goProgressAllDone.SetActive(false))
+            // 与 Legacy 片段一样按游戏时间计时（不忽略时间缩放），调速时也在片段播完时隐藏。
+            DOVirtual.DelayedCall(m_allDoneAnimation[ALL_DONE_CLOSE].length, () => m_goProgressAllDone.SetActive(false), false)
                 .SetTarget(allDone).SetLink(m_goProgressAllDone);
         }
 

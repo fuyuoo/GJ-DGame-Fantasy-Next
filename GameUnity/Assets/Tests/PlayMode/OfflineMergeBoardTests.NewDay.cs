@@ -74,7 +74,7 @@ public sealed partial class OfflineMergeBoardTests
             "弹窗期间棋盘不可操作");
     }
 
-    /// <summary>弹窗上翻走的是刚完成的一天、翻出的是新一天，标题是界面文本 51000152。</summary>
+    /// <summary>弹窗上翻走的是刚完成的一天、翻出的是新一天，标题是界面文本 51000152（spec #216「配置」文本行）。</summary>
     [UnityTest]
     public IEnumerator NewDayPopupShowsTheOldAndNewDay() => Run(OnOrderRulesBoard(NewDayPopupShowsTheOldAndNewDaySteps));
 
@@ -90,8 +90,8 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 弹窗播放中被打断：(a) 切后台，(b) 关掉棋盘页。两种情况弹窗、Director 与粒子都不留下，结束回报只有一次且不再生效，
-    /// Timeline 资源各轨道静音状态不变；之后按新一天重建。
+    /// 弹窗播放中被打断：(a) 切后台，(b) 关掉棋盘页，(c) 弹窗还在加载时切后台。三种情况弹窗、Director 与粒子都不留下，
+    /// 打断（队列已取消）后不回报结束，Timeline 资源各轨道静音状态不变；之后按新一天重建。
     /// </summary>
     [UnityTest]
     public IEnumerator InterruptingTheNewDayPopupLeavesNothingBehind() => Run(InterruptingTheNewDayPopupSteps());
@@ -100,6 +100,38 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return OnOrderRulesBoard(PausingDuringTheNewDayPopupSteps);
         yield return OnOrderRulesBoard(ClosingTheBoardDuringTheNewDayPopupSteps);
+        yield return OnOrderRulesBoard(PausingWhileTheNewDayPopupLoadsSteps);
+    }
+
+    // 弹窗已请求、预制体还在异步加载时切后台：加载完也不打开，不回报。
+    private static IEnumerator PausingWhileTheNewDayPopupLoadsSteps(IMergeBoardSession session)
+    {
+        int day = session.State.Day;
+        yield return DeliverDayAndOpenRewardPopup(session);
+        var claim = Find("m_btnClaimReward").GetComponent<Button>();
+        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", 30);
+        yield return Click(claim.gameObject);
+        yield return WaitFor(() => GameModule.UIModule.GetWindow<MergeNewDayPopupUI>() != null, "领取表现播完后请求新一天弹窗", 30);
+        Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "请求后的第一帧弹窗还在加载");
+        var finished = CountFinished(GameModule.UIModule.GetWindow<MergeNewDayPopupUI>().UserData);
+
+        SimulatePause(true);
+        SimulatePause(false);
+        var until = Time.realtimeSinceStartup + 3.2f;
+        while (Time.realtimeSinceStartup < until)
+        {
+            Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "加载中被打断的弹窗加载完也不打开");
+            yield return null;
+        }
+        Assert.That(finished(), Is.EqualTo(0), "打断后不回报");
+        Assert.That(Exists("fx_newday_group_001", false), Is.False, "粒子不留下");
+
+        yield return WaitForIcons(session);
+        Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()), "按新一天重建");
+        yield return WaitForIdle();
+        AssertBoard(session.State);
+        AssertTopBar(session.State);
+        AssertOrderBar(session);
     }
 
     private static IEnumerator PausingDuringTheNewDayPopupSteps(IMergeBoardSession session)
@@ -144,6 +176,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     // 来源 Timeline 的跳过按钮淡入（0.317 秒起）与两个音效时刻（照来源 UI_PopNewDay_Logic）。
+    // 音效 ID 依据 spec #216「配置」音效 7 行中的翻页、新一天两行。
     private const double SKIP_VISIBLE_FROM = 0.31666666;
     private const double CALENDAR_FLIP_TIME = 0.6;
     private const double DAY_START_TIME = 1.833333333;
@@ -311,7 +344,12 @@ public sealed partial class OfflineMergeBoardTests
     private static (TimelineAsset, bool[], Func<int>) WatchNewDayPopup()
     {
         var timeline = (TimelineAsset)Find("m_goNewDayDirector").GetComponent<PlayableDirector>().playableAsset;
-        var data = GameModule.UIModule.GetWindow<MergeNewDayPopupUI>().UserData;
+        return (timeline, Mutes(timeline), CountFinished(GameModule.UIModule.GetWindow<MergeNewDayPopupUI>().UserData));
+    }
+
+    /// <summary>给弹窗数据的结束回报 <c>Finished</c> 计数（注入夹具：只包一层，原回调照常调用）。</summary>
+    private static Func<int> CountFinished(object data)
+    {
         var field = data.GetType().GetField("Finished");
         var finished = (Action)field.GetValue(data);
         int count = 0;
@@ -320,7 +358,7 @@ public sealed partial class OfflineMergeBoardTests
             count++;
             finished();
         }));
-        return (timeline, Mutes(timeline), () => count);
+        return () => count;
     }
 
     private static bool[] Mutes(TimelineAsset timeline) => timeline.GetOutputTracks().Select(track => track.muted).ToArray();
@@ -334,7 +372,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 被打断后再等过 Timeline 本该结束的时刻：<c>Finished</c> 只回调一次，没有播这条 Timeline 的 Director，
+    /// 被打断后再等过 Timeline 本该结束的时刻：队列已取消，<c>Finished</c> 不回调，没有播这条 Timeline 的 Director，
     /// 粒子节点不在，静音状态与打开时一致。
     /// </summary>
     private static IEnumerator AssertNewDayPopupLeftNothing(TimelineAsset timeline, bool[] mutes, Func<int> finished)
@@ -342,7 +380,7 @@ public sealed partial class OfflineMergeBoardTests
         var until = Time.realtimeSinceStartup + (float)timeline.duration + 0.3f;
         while (Time.realtimeSinceStartup < until)
             yield return null;
-        Assert.That(finished(), Is.EqualTo(1), "Finished 只回调一次");
+        Assert.That(finished(), Is.EqualTo(0), "打断后不回报");
         Assert.That(UnityEngine.Object.FindObjectsOfType<PlayableDirector>(true).Where(item => item.playableAsset == timeline),
             Is.Empty, "没有留下播新一天 Timeline 的 Director");
         Assert.That(Exists("fx_newday_group_001", false), Is.False, "粒子不留下");

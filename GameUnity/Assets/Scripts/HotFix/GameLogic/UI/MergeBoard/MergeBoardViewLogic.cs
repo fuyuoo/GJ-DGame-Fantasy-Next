@@ -25,8 +25,8 @@ namespace GameLogic
 
         /// <summary>
         /// 播放新一天弹窗（日历从 <paramref name="oldDay"/> 翻到 <paramref name="newDay"/>），立即返回。领日奖励的其余表现全部播完、
-        /// 奖励弹窗已关后由队列请求；自然结束、跳过、打开失败或播放出错都调用 <paramref name="complete"/>（可以在本方法返回前同步调用），
-        /// 换天的显示变化（经营日、新一天订单入场、解除整盘模态）这时才生效。取消（跳到终态）后直接关窗，回调调不调都会被忽略。
+        /// 奖励弹窗已关后由队列请求；自然结束、跳过、打开失败或播放出错都调用一次 <paramref name="complete"/>（可以在本方法返回前同步调用），
+        /// 换天的显示变化（经营日、新一天订单入场、解除整盘模态）这时才生效。取消（跳到终态）后关窗、不再回报（迟到的回报也会被忽略）。
         /// </summary>
         void PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token);
 

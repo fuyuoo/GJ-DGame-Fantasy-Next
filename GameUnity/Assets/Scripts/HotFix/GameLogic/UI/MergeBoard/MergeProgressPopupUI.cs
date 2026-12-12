@@ -4,7 +4,6 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame.SharedGameplay;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace GameLogic
 {
@@ -93,7 +92,7 @@ namespace GameLogic
         private void ShowRewards(IReadOnlyList<RewardEntry> rewards)
         {
             m_shownRewards = rewards;
-            AdjustItemNum(m_rewards, rewards.Count, m_tfProgressRewardGrid, m_itemProgressReward);
+            AdjustItemNum(m_rewards, rewards.Count, m_gridProgressReward.transform, m_itemProgressReward);
             var token = gameObject.GetCancellationTokenOnDestroy();
             for (int i = 0; i < rewards.Count; i++)
             {
@@ -101,8 +100,7 @@ namespace GameLogic
                 m_rewards[i].Set(rewards[i], m_data.OpenDetail, token);
             }
 
-            var grid = m_tfProgressRewardGrid.GetComponent<GridLayoutGroup>();
-            float column = grid.cellSize.x + grid.spacing.x;
+            float column = m_gridProgressReward.cellSize.x + m_gridProgressReward.spacing.x;
             float rightEdge = m_rectProgressRewards.offsetMax.x;
             m_rectProgressRewards.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
                 rewards.Count == 1 ? m_fullRewardsWidth - column : m_fullRewardsWidth);

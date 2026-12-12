@@ -131,7 +131,7 @@ MonoBehaviour:
   - {fileID: 7816264598599548630}
   - {fileID: 5366609563943844186}
   - {fileID: 5140171350902017655}
-  - {fileID: 5232961531688669954}
+  - {fileID: 4139874657304266962}
   - {fileID: 8038116573026756085}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
   className: MergeProgressPopupUI
@@ -988,7 +988,7 @@ GameObject:
   - component: {fileID: 4139874657304266962}
   - component: {fileID: 3052064015628129287}
   m_Layer: 5
-  m_Name: m_tfProgressRewardGrid
+  m_Name: m_gridProgressReward
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

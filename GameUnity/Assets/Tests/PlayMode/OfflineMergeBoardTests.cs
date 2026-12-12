@@ -1546,7 +1546,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return SkipNewDay();
         // 领取表现与新一天弹窗之后：新一天的订单入场，遮罩解开，棋盘恢复操作。
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
-        Assert.That(claimGlow.activeInHierarchy, Is.False, "领取后入口隐藏，礼包发光一起隐藏");
+        Assert.That(claimGlow.activeInHierarchy, Is.False, "领取后进度卡不再可领取，礼盒发光隐藏");
         Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()));
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
@@ -1618,8 +1618,11 @@ public sealed partial class OfflineMergeBoardTests
             Is.EqualTo($"{state.OrderDone.Count(done => done)}/{state.OrderDone.Count}"), "进度卡显示今日进度");
     }
 
-    /// <summary>进度卡处于可领取状态：完成长条 <c>m_goProgressAllDone</c> 显示（只有进度卡这一份是激活的）。</summary>
-    internal static bool ProgressClaimable() => Exists("m_goProgressAllDone");
+    /// <summary>
+    /// 进度卡处于可领取状态：完成长条 <c>m_goProgressAllDone</c> 与发光 <c>m_goProgressGlow</c> 都显示。
+    /// 领取中收起片段播放期间完成长条还在，但发光已停，不算可领取。
+    /// </summary>
+    internal static bool ProgressClaimable() => Exists("m_goProgressAllDone") && Exists("m_goProgressGlow");
 
     /// <summary>一条奖励在界面上的图标：棋子取棋子表，资源取资源配置表。</summary>
     private static string RewardIcon(RewardEntry reward) => reward.Type == RewardType.Piece

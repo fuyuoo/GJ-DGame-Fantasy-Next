@@ -1,6 +1,4 @@
-using System;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -68,11 +66,13 @@ public sealed partial class OfflineMergeBoardTests
     /// 完成长条、发光隐藏，礼盒不动。
     /// </summary>
     [UnityTest]
-    public IEnumerator ProgressCardMatchesTheSourceLayout() => Run(OnProductionBoard(ProgressCardMatchesTheSourceLayoutSteps));
+    public IEnumerator ProgressCardMatchesTheSourceLayout() =>
+        Run(OnProgressPopupBoard(production => production.Days, ProgressCardMatchesTheSourceLayoutSteps));
 
     private static IEnumerator ProgressCardMatchesTheSourceLayoutSteps(IMergeBoardSession session)
     {
         var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
+        // 依据：布局对照的前提是与来源截图同为 2/3（订单栏与奖励弹窗-取图说明 第 2 节 dump-order-05b）；策划改第 1 天单数时改用受控配置。
         Assert.That(orderIds, Has.Count.EqualTo(3), "正式配置第 1 天 3 单，与来源相同");
         yield return WaitForPresentation(session);
         foreach (int orderId in orderIds.Take(2))
@@ -189,41 +189,6 @@ public sealed partial class OfflineMergeBoardTests
             PutOrderPieces(session, session.Rules.Orders[orderId]);
             Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(orderId), out var delivered) &&
                 delivered == MergeRejection.None, Is.True, $"交付订单 {orderId}");
-        }
-    }
-
-    /// <summary>
-    /// 用正式订单与日奖励打开 GM 离线棋盘页（初始棋盘清空 4 个普通遮罩格，留出摆订单棋子的空格），
-    /// 跑完 <paramref name="steps"/> 后关窗、清存档。
-    /// </summary>
-    private static IEnumerator OnProductionBoard(Func<IMergeBoardSession, IEnumerator> steps)
-    {
-        yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        try
-        {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var cells = production.InitialBoard;
-            var emptied = Enumerable.Range(0, cells.Count).Where(index => cells[index].State == CellState.NormalMask).Take(4).ToArray();
-            Assert.That(emptied, Has.Length.EqualTo(4), "初始棋盘上有 4 个普通遮罩格可以清空");
-            var tables = ControlledTables(production, "progress-test");
-            tables.InitialCells = cells.Select((cell, index) => emptied.Contains(index)
-                ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
-                : cell).ToArray();
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
-            s_sessionField.SetValue(null, session);
-            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
-            yield return OpenBoard(session);
-            yield return steps(session);
-            yield return Click(Find("m_btnCloseBoard"));
-        }
-        finally
-        {
-            GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
-            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
         }
     }
 }

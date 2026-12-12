@@ -45,8 +45,6 @@ namespace GameLogic
         private const float REWARD_FLY_PIECE_SCALE = 0.7f;
         private const float REWARD_FLY_FPS = 60f;
         private const float REWARD_FLY_TILT = 28f;
-        // 来源：奖励弹窗点「领取」放行日奖励时的音效（spec #216）。
-        private const int SOUND_DAY_RELEASE = 1100061;
         private const float REWARD_FLY_TILT_JITTER = 8f;
         // 弧线中点：散开点到落点的 0.45 处再上拱 REWARD_FLY_ARC_RISE（来源 Lerp(popPos, targetPos, 0.45f) + up × 0.8）。
         private const float REWARD_FLY_ARC_AT = 0.45f;
@@ -69,6 +67,8 @@ namespace GameLogic
         // 买体力的飞行音效（来源运行态日志）：每枚体力图标起飞、到达各一次。
         private const int SOUND_STAMINA_LAUNCH = 1100038;
         private const int SOUND_STAMINA_ARRIVE = 1100092;
+        // 来源：奖励弹窗点「领取」放行日奖励时的音效（spec #216）。
+        private const int SOUND_DAY_RELEASE = 1100061;
         // 买货架棋子的飞行（来源 ShopViewAdapter.cs:66-82、:163-250）：克隆图标放大到 1.2（0.12 秒，OutQuad）→ 停 0.2 秒 →
         // 0.45 秒内移到固定视口点 (0.04, 0.85) 并缩到 0.3（InOutQuad）；落地时播到账音效。
         private static readonly Vector2 SHELF_FLY_VIEWPORT_TARGET = new(0.04f, 0.85f);

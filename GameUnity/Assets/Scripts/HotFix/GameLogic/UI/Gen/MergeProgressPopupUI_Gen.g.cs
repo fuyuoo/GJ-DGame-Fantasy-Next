@@ -25,7 +25,7 @@ namespace GameLogic
 		private Text m_textProgressGoal;
 		private TextMeshProUGUI m_tmpProgressDay;
 		private RectTransform m_rectProgressRewards;
-		private Transform m_tfProgressRewardGrid;
+		private GridLayoutGroup m_gridProgressReward;
 		private GameObject m_itemProgressReward;
 
 		protected override void ScriptGenerator()
@@ -40,7 +40,7 @@ namespace GameLogic
 			m_textProgressGoal = m_bindComponent.GetComponent<Text>(6);
 			m_tmpProgressDay = m_bindComponent.GetComponent<TextMeshProUGUI>(7);
 			m_rectProgressRewards = m_bindComponent.GetComponent<RectTransform>(8);
-			m_tfProgressRewardGrid = m_bindComponent.GetComponent<Transform>(9);
+			m_gridProgressReward = m_bindComponent.GetComponent<GridLayoutGroup>(9);
 			m_itemProgressReward = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
 			m_sliderProgressPopup.onValueChanged.AddListener(OnSliderProgressPopupChange);
 			m_btnProgressPopupGift.onClick.AddListener(OnClickProgressPopupGiftBtn);

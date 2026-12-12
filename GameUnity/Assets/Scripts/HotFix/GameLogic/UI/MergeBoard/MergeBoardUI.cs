@@ -354,13 +354,17 @@ namespace GameLogic
         }
 
         void IMergeBoardView.PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token) =>
-            OpenNewDay(new MergeNewDayPopupData { OldDay = oldDay, NewDay = newDay, Finished = complete }).Forget();
+            OpenNewDay(new MergeNewDayPopupData { OldDay = oldDay, NewDay = newDay, Finished = complete, Token = token }).Forget();
 
-        // 弹窗关掉即回报完成；打开失败直接回报。打断时队列先取消再 CompleteAnimations 关窗，迟到的回报被队列忽略。
+        // 弹窗关掉即回报完成（含 OnCreate 出错被框架关窗）；打开失败直接回报，两条路径经 Report 只回报一次。
+        // 取消（跳到终态）后不回报；取消时窗口还在加载的，加载完就关掉。
         private static async UniTaskVoid OpenNewDay(MergeNewDayPopupData data)
         {
-            if (await GameModule.UIModule.ShowWindowAsyncAwait<MergeNewDayPopupUI>(data) == null)
-                data.Finished();
+            var window = await GameModule.UIModule.ShowWindowAsyncAwait<MergeNewDayPopupUI>(data);
+            if (window == null)
+                data.Report();
+            else if (data.Token.IsCancellationRequested)
+                GameModule.UIModule.CloseWindow(window);
         }
 
         // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。

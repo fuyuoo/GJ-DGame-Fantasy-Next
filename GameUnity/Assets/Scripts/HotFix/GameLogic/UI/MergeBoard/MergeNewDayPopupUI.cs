@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using UnityEngine.Playables;
 
 namespace GameLogic
@@ -10,10 +11,23 @@ namespace GameLogic
         public int OldDay;
         /// <summary>翻出来的新一天。</summary>
         public int NewDay;
-        /// <summary>弹窗关掉时调用一次：Timeline 自然播完、点跳过，或者被外部直接关闭。</summary>
+        /// <summary>结束回报，经 <see cref="Report"/> 只调一次：Timeline 自然播完、点跳过、播放出错或打开失败。</summary>
         public Action Finished;
-        /// <summary>按音效 ID 请求播放过场音效。</summary>
+        /// <summary>棋盘页的取消令牌：取消（跳到终态）后关窗不回报。</summary>
+        public CancellationToken Token;
+        /// <summary>按音效 ID 请求播放过场音效（测试接缝：用例替换它来卡音效时刻）。</summary>
         public Action<int> PlaySound = soundId => SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.UISound);
+
+        private bool m_reported;
+
+        /// <summary>回报结束：只回报一次，已取消时不回报。关窗与打开失败两条路径都调它。</summary>
+        public void Report()
+        {
+            if (m_reported || Token.IsCancellationRequested)
+                return;
+            m_reported = true;
+            Finished?.Invoke();
+        }
     }
 
     /// <summary>
@@ -22,7 +36,7 @@ namespace GameLogic
     /// 写完天数后从头播放，照来源按游戏时间、播完即停（约 2.83 秒），停下就关窗。
     /// 跳过按钮只在 Timeline 让它可见时可点，点了停止 Timeline，走与自然播完相同的关窗路径。
     /// 两个过场音效照来源在 Timeline 时间 0.6 与 1.833 秒请求播放；只在 Timeline 播放中推进，停止或关闭后不补播。
-    /// 不静音任何轨道，共享的 TimelineAsset 不被修改。打断由棋盘页直接关窗。节点引用来自生成的 <c>MergeNewDayPopupUI_Gen.g.cs</c>。
+    /// 不静音任何轨道，共享的 TimelineAsset 不被修改。打断由棋盘页直接关窗。Timeline 没起播或 OnCreate 中途出错时由框架关窗，照常回报。节点引用来自生成的 <c>MergeNewDayPopupUI_Gen.g.cs</c>。
     /// </summary>
     public partial class MergeNewDayPopupUI
     {
@@ -44,8 +58,8 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
-            MergeDesign.Fit(rectTransform, m_rectDesign);
             m_data = (MergeNewDayPopupData)UserData;
+            MergeDesign.Fit(rectTransform, m_rectDesign);
             m_tmpNewDayTitle.text = G.R(TEXT_NEW_DAY);
             m_tmpOldDay.text = m_data.OldDay.ToString();
             m_tmpNewDay.text = m_data.NewDay.ToString();
@@ -53,6 +67,9 @@ namespace GameLogic
             m_director.stopped += OnTimelineStopped;
             m_director.time = 0;
             m_director.Play();
+            // 没起播（资源缺失等）就永远不会停下关窗：视同播放出错，抛给框架关窗，经 OnDestroy 回报。
+            if (m_director.state != PlayState.Playing)
+                throw new InvalidOperationException("新一天弹窗的 Timeline 没有开始播放");
             // 立即求值首帧：跳过按钮按曲线从透明开始，不露出 Prefab 上的默认不透明度。
             m_director.Evaluate();
         }
@@ -83,14 +100,16 @@ namespace GameLogic
 
         private void OnTimelineStopped(PlayableDirector director) => Close();
 
-        // 加载中就被关掉时没有走过 OnCreate：不回报，由棋盘页在打开失败时回报。
+        // 关窗即回报：播完、跳过、被打断，以及 OnCreate 中途出错被框架关窗都走这里（Report 只回报一次、取消后不回报）。
+        // 加载中就被关掉时没有走过 OnCreate（m_data 为空），由棋盘页按打开失败回报。
         protected override void OnDestroy()
         {
-            if (m_director == null)
-                return;
-            m_director.stopped -= OnTimelineStopped;
-            m_director.Stop();
-            m_data.Finished?.Invoke();
+            if (m_director != null)
+            {
+                m_director.stopped -= OnTimelineStopped;
+                m_director.Stop();
+            }
+            m_data?.Report();
         }
     }
 }

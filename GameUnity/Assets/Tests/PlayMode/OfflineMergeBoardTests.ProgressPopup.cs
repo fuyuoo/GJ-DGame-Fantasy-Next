@@ -107,6 +107,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(ProgressPopupText("m_tmpProgressDay"), Is.EqualTo("1"), "天数");
         Assert.That(Shown("m_textProgressPopup"), Is.EqualTo($"0/{day.OrderIds.Count}"), "x/y");
         Assert.That(Find("m_sliderProgressPopup").GetComponent<Slider>().normalizedValue, Is.EqualTo(0), "进度条");
+        // 文本 ID 依据 spec #216「配置」文本行（取图说明 7.6 静态文本清单）。
         Assert.That(Shown("topdes_txt"), Is.EqualTo(G.R(51000150)), "今日目标");
         Assert.That(Shown("m_textProgressGoal"), Is.EqualTo(G.R(51000151)), "目标说明");
         var popup = Find(nameof(MergeProgressPopupUI));
@@ -313,7 +314,7 @@ public sealed partial class OfflineMergeBoardTests
     private static string ProgressPopupText(string node) => Find(node).GetComponent<TextMeshProUGUI>().text;
 
     /// <summary>弹窗里显示中的奖励项，按网格顺序。</summary>
-    private static GameObject[] ProgressRewardItems() => Find("m_tfProgressRewardGrid").transform.Cast<Transform>()
+    private static GameObject[] ProgressRewardItems() => Find("m_gridProgressReward").transform.Cast<Transform>()
         .Where(item => item.gameObject.activeSelf).Select(item => item.gameObject).ToArray();
 
     /// <summary>正式日奖励表换掉第 1 天的奖励：钻石 10 加 <paramref name="count"/> - 1 个棋子奖励（来源第 1、3、6 天的条数）。</summary>
@@ -360,6 +361,7 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
+            GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
