@@ -176,15 +176,12 @@ namespace GameLogic
         /// </summary>
         public int SourceEmitter(MergeRules rules, int pieceId)
         {
-            int sourceChain = m_config.SourceChainId(pieceId);
-            if (sourceChain == 0)
-                return 0;
-
             int chain = rules.Pieces[pieceId].ChainId;
             MergePiece best = null;
-            foreach (var piece in rules.Pieces.Values)
+            foreach (int id in SourceEmitters(rules, pieceId))
             {
-                if (piece.ChainId != sourceChain || piece.Kind != PieceKind.Emitter || !Produces(rules, piece, chain))
+                var piece = rules.Pieces[id];
+                if (!Produces(rules, piece, chain))
                     continue;
                 if (best == null || piece.Level < best.Level || (piece.Level == best.Level && piece.Id < best.Id))
                     best = piece;
@@ -192,7 +189,9 @@ namespace GameLogic
             return best?.Id ?? 0;
         }
 
-        /// <summary>来源链里全部发射器的 ID（关回棋盘时提示它们的可用实例）；没有来源链时为空。</summary>
+        /// <summary>
+        /// 来源链里全部发射器的 ID（关回棋盘时提示它们的可用实例，不论掉落袋是否含本链）；没有来源链时为空。
+        /// </summary>
         public IEnumerable<int> SourceEmitters(MergeRules rules, int pieceId)
         {
             int sourceChain = m_config.SourceChainId(pieceId);

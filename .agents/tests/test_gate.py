@@ -74,6 +74,11 @@ class GateTestCase(TempProjectTestCase):
         patch = mock.patch.object(gate, "POLL_SECONDS", 0)
         patch.start()
         self.addCleanup(patch.stop)
+        self.git("init", "-q")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
 
     def gate(self, **responses):
         """Runs `workflow.py verify --profile gate`; returns exit code, report.json, step map, tool calls and stdout."""
@@ -97,9 +102,11 @@ class GateTests(GateTestCase):
         result = self.gate()
         self.assertEqual(list(result.steps), [
             "workflow-structure", "workflow-unit-tests", "shared-gameplay-redlines", "headless-replay",
-            "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS])
+            "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS,
+            gate.WORKSPACE_STEP])
         self.assertTrue(Path(result.first.split("：", 1)[1]).is_dir())
-        self.assertEqual(self.status(result, "server-solution-build", *gate.UNITY_STEPS), ["passed"] * 4)
+        self.assertEqual(self.status(result, "server-solution-build", *gate.UNITY_STEPS, gate.WORKSPACE_STEP),
+                         ["passed"] * 5)
         self.assertEqual(result.steps["unity-editmode"]["result"]["tests"], 2)
         self.assertEqual(result.steps["unity-playmode-online"]["result"]["tests"], 36)
         self.assertEqual(result.steps["unity-compile"]["result"]["status"], "completed")
@@ -186,20 +193,39 @@ class GateTests(GateTestCase):
         self.assertEqual(self.status(result, "unity-editmode", "unity-playmode-online"), ["failed", "blocked"])
         self.assertEqual((result.code, result.report["status"]), (1, "failed"))
 
+    def test_tracked_asset_deleted_during_unity_steps_fails_workspace(self):
+        assets = self.project_path / "Assets"
+        names = ("UIRaw/Atlas/Shop/Img_close.png", "UIRaw/Old.png", "Atlas/A.spriteatlasv2")
+        files = {name: assets / name for name in names}
+        for path in files.values():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x\n", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "assets")
+        files["UIRaw/Old.png"].unlink()  # 门槛开始前就删了的不算
+
+        def import_deletes(run):
+            files["UIRaw/Atlas/Shop/Img_close.png"].unlink()
+            files["Atlas/A.spriteatlasv2"].write_text("rewritten\n", encoding="utf-8")  # 修改不算
+            return 0, "Unity 联机验收通过：1/1\n"
+
+        result = self.gate(**{"Run-UnityOnline.ps1": import_deletes})
+        self.assertEqual(result.steps[gate.WORKSPACE_STEP]["status"], "failed")
+        message = result.steps[gate.WORKSPACE_STEP]["message"]
+        self.assertIn("GameUnity/Assets/UIRaw/Atlas/Shop/Img_close.png", message)
+        self.assertNotIn("Old.png", message)
+        self.assertNotIn("spriteatlasv2", message)
+        self.assertEqual(result.code, 1)
+
 
 class GateReuseTests(GateTestCase):
     """Only *.md changed since the last passed gate on a clean tree → server and Unity steps cite that run."""
-
-    def git(self, *args):
-        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.repo,
-                              check=True, capture_output=True, text=True).stdout.strip()
 
     def setUp(self):
         super().setUp()
         (self.repo / ".gitignore").write_text("/.agents/runs/\n", encoding="utf-8")
         (self.repo / "README.md").write_text("v1\n", encoding="utf-8")
         (self.repo / "Code.cs").write_text("class A {}\n", encoding="utf-8")
-        self.git("init", "-q")
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
         self.passed_commit = self.git("rev-parse", "HEAD")

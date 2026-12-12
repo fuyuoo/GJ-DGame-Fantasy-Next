@@ -28,9 +28,6 @@ namespace GameLogic
     /// </summary>
     public partial class MergeStaminaPopupUI
     {
-        private const int SOUND_BUY_CLICK = 1100037;
-        private const int SOUND_CANNOT_BUY = 1100040;
-
         // 来源 fx_shop_energy_open：面板与两个 Spine 从 0 放大，0.2 秒到 (0.95, 1.05)，0.267 秒回到 1；关闭按钮 0.117 秒淡入。
         private const float OPEN_OVERSHOOT_SECONDS = 0.2f;
         private const float OPEN_SETTLE_SECONDS = 0.06666668f;
@@ -76,11 +73,11 @@ namespace GameLogic
             if (m_closing)
                 return;
 
-            SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(MergeSounds.BuyClick);
             if (m_data.Buy(m_canvasGroupStaminaMascotBody.transform.position, out var rejection))
                 PlayClose();
             else if (rejection == MergeRejection.NotEnoughDiamond)
-                SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
+                MergeSounds.PlayUI(MergeSounds.CannotBuy);
         }
 
         private partial void OnClickCloseStaminaPopupBtn()

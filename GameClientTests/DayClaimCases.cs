@@ -5,7 +5,8 @@ using static ControlledRules;
 /// <summary>
 /// 领日奖励的表现时机（spec #167 Q6–Q8，取代原 <c>BoardStaysModalUntilTheDayAdvanceLands</c>）：领取后先只播换天（奖励弹窗）；
 /// 界面对换天调 land 即放行，同一次调用里起播其余全部事件（日奖励收益、经营日遮罩），各自落地时各自兑现或显示；
-/// 换天的显示变化（经营日、新一天订单与入场、解除模态）等换天与其余事件全部播完才生效，整个过程整盘不可操作。
+/// 换天与其余事件全部播完后请求新一天弹窗（spec #216），界面回报完成时换天的显示变化（经营日、新一天订单与入场、解除模态）才生效，
+/// 整个过程整盘不可操作。
 /// </summary>
 internal static class DayClaimCases
 {
@@ -13,10 +14,16 @@ internal static class DayClaimCases
     [
         (nameof(ClaimReleasesRewardsAndMasksTogether), ClaimReleasesRewardsAndMasksTogether),
         (nameof(ClaimRewardsLandOneByOne), ClaimRewardsLandOneByOne),
-        (nameof(DayAdvanceShowsAfterTheWholeClaim), DayAdvanceShowsAfterTheWholeClaim),
+        (nameof(NewDayPlaysAfterTheWholeClaim), NewDayPlaysAfterTheWholeClaim),
+        (nameof(DayAdvanceShowsAfterTheNewDayPopup), DayAdvanceShowsAfterTheNewDayPopup),
+        (nameof(NewDayFailureStillAdvancesTheDay), NewDayFailureStillAdvancesTheDay),
+        (nameof(InterruptingTheNewDayPopupShowsTheNextDay), InterruptingTheNewDayPopupShowsTheNextDay),
+        (nameof(RestoringDuringTheNewDayPopupShowsTheRestoredDay), RestoringDuringTheNewDayPopupShowsTheRestoredDay),
         (nameof(ClosedWithoutReleaseStillPlaysTheRest), ClosedWithoutReleaseStillPlaysTheRest),
         (nameof(SkippingMidClaimShowsTheNextDay), SkippingMidClaimShowsTheNextDay),
-        (nameof(RestoringMidClaimShowsTheRestoredDay), RestoringMidClaimShowsTheRestoredDay)
+        (nameof(RestoringMidClaimShowsTheRestoredDay), RestoringMidClaimShowsTheRestoredDay),
+        (nameof(TappingTheProgressCardDependsOnItsState), TappingTheProgressCardDependsOnItsState),
+        (nameof(RestoringBeforeTheClaimShowsClaimableAgain), RestoringBeforeTheClaimShowsClaimableAgain)
     ];
 
     private const int DayOrder = 101, NextOrder = 102;
@@ -26,11 +33,10 @@ internal static class DayClaimCases
 
     /// <summary>
     /// 4×3：5 在格 0、8，9 在格 9。第 1 天一单要 5×1、给 3 金币；日奖励 4 钻石、棋子 7×2、6 体力（三条收益）。
-    /// 第 2 天一单要 5×1。开局体力 50，日奖励的体力不碰上限。交付并播完后停在领取入口出现。
+    /// 第 2 天（最后一个配置日）一单要 5×1。开局体力 50，日奖励的体力不碰上限。还没交付。
     /// </summary>
-    private static Board ClaimableDay()
-    {
-        var board = new Board(Build(4, "5N 9D 9D 9D 0E 0E 0E 0E 5N 9N 0E 0E", Settings(initialStamina: 50),
+    private static Board FirstDay() =>
+        new(Build(4, "5N 9D 9D 9D 0E 0E 0E 0E 5N 9N 0E 0E", Settings(initialStamina: 50),
             unlockDays: new() { [MaskA] = 2, [MaskB] = 2, [LaterMask] = 3 },
             orders: [new(DayOrder, [new(Plain, 1)], [Gold(3)]), new(NextOrder, [new(Plain, 1)], [Gold(5)])],
             days:
@@ -39,17 +45,22 @@ internal static class DayClaimCases
                     new(RewardType.Stamina, 0, DayStamina)], [DayOrder]),
                 new(2, [Gold(9)], [NextOrder])
             ]));
+
+    /// <summary><see cref="FirstDay"/> 交付并播完后，停在进度卡可领取。</summary>
+    private static Board ClaimableDay()
+    {
+        var board = FirstDay();
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();
-        Check.True(board.View.Data.CanClaimDay, "交付后出现领取入口");
+        board.AssertProgress(MergeProgressCard.Claimable, 1, 1, "交付后进度卡可领取");
         return board;
     }
 
-    /// <summary>领取日奖励：返回领取前与领取后的逻辑状态，以及这次领取的事件。</summary>
+    /// <summary>点可领取的进度卡领取日奖励：返回领取前与领取后的逻辑状态，以及这次领取的事件。</summary>
     private static (IMergeQuery Ready, IMergeQuery Advanced, MergeEvent[] Events) Claim(Board board)
     {
         var ready = board.Session.State;
-        board.Logic.ClaimDayReward();
+        board.Logic.TapProgressCard();
         var claim = board.Session.Committed[^1];
         Check.Equal(MergeCommandType.ClaimDayReward, claim.Command.Kind, "领取被接受");
         var advanced = board.Session.State;
@@ -101,7 +112,7 @@ internal static class DayClaimCases
     }
 
     /// <summary>
-    /// 领取后只有换天在播，界面停在前一天、领取入口还在；放行即收起领取入口，同一次调用里全部收益与两格遮罩按事件顺序都开始播放，
+    /// 领取后只有换天在播，界面停在前一天、进度卡是领取中；放行即切到已放行，同一次调用里全部收益与两格遮罩按事件顺序都开始播放，
     /// 经营日、订单栏、遮罩、钻石、体力、临时奖励仓仍是旧值，整盘不可操作。
     /// </summary>
     private static void ClaimReleasesRewardsAndMasksTogether()
@@ -111,11 +122,11 @@ internal static class DayClaimCases
         var (ready, _, events) = Claim(board);
         Check.Sequence([MergeEventKind.DayAdvanced], board.View.Pending.Select(play => play.Event.Kind), "领取后只有换天在播");
         AssertStillThePreviousDay(board, "放行前");
-        Check.True(data.CanClaimDay, "放行前（弹窗还没点领取）领取入口还在");
+        Check.Equal(MergeProgressCard.Claiming, data.ProgressCard, "放行前（弹窗还没点领取）进度卡是领取中");
 
         int plays = board.View.Plays.Count;
         board.View.Pending.Single().Land();
-        Check.True(!data.CanClaimDay, "放行即收起领取入口（来源点领取即收起）");
+        Check.Equal(MergeProgressCard.Released, data.ProgressCard, "放行即切到已放行（来源点领取即收起完成长条）");
         Check.Sequence(events, board.View.Plays.Skip(plays - 1).Select(play => play.Event),
             "放行的同一次调用里其余事件按事件顺序全部开始");
         Check.Sequence([MergeEventKind.DayAdvanced, MergeEventKind.ResourceChanged, MergeEventKind.RewardStored,
@@ -171,40 +182,155 @@ internal static class DayClaimCases
         AssertStillThePreviousDay(board, "收益和遮罩都落地、表现没播完");
     }
 
-    /// <summary>
-    /// 换天完成在先、在后两种顺序：都要等换天与其余事件全部播完，才显示新一天、新订单入场、恢复操作；
-    /// 最后一条播完之前界面一直停在前一天。
-    /// </summary>
-    private static void DayAdvanceShowsAfterTheWholeClaim()
+    /// <summary>放行并播完领取的全部表现（奖励弹窗、收益、遮罩），返回随之而来的那一次新一天弹窗请求。</summary>
+    private static FakeNewDay PlayUntilTheNewDay(Board board)
     {
-        // 换天先播完（弹窗先关），其余事件后播完。
+        board.View.Pending.First().Land();
+        while (board.View.Pending.FirstOrDefault() is { } play)
+            play.Complete();
+        return board.View.PendingNewDays.Single();
+    }
+
+    /// <summary>
+    /// 奖励弹窗关闭在先、在后两种顺序：奖励飞行、遮罩翻开、奖励弹窗关闭全部完成之前都不请求新一天弹窗；
+    /// 最后一条完成的同一次调用里请求一次，带旧天数与新天数。
+    /// </summary>
+    private static void NewDayPlaysAfterTheWholeClaim()
+    {
+        foreach (bool popupFirst in new[] { true, false })
+        {
+            string what = popupFirst ? "奖励弹窗先关" : "奖励弹窗最后关";
+            var board = ClaimableDay();
+            Claim(board);
+            var dayAdvance = board.View.Pending.Single();
+            dayAdvance.Land();
+            Check.Equal(0, board.View.NewDays.Count, $"{what}：放行时不请求新一天弹窗");
+            var order = board.View.Pending.Where(play => play != dayAdvance).ToList();
+            if (popupFirst)
+                order.Insert(0, dayAdvance);
+            else
+                order.Add(dayAdvance);
+            foreach (var play in order.SkipLast(1))
+            {
+                play.Complete();
+                Check.Equal(0, board.View.NewDays.Count, $"{what}：{play.Event.Kind} 播完、还有没播完的，不请求");
+            }
+            order[^1].Complete();
+            var request = board.View.NewDays.Single();
+            Check.True(request is { OldDay: 1, NewDay: 2, Completed: false }, $"{what}：全部播完后请求一次，从第 1 天翻到第 2 天");
+        }
+    }
+
+    /// <summary>
+    /// 取代原 <c>DayAdvanceShowsAfterTheWholeClaim</c>：领取表现全部播完、新一天弹窗播放期间，经营日、订单栏仍是旧值、整盘模态，
+    /// 进度卡已是新一天；界面回报完成才显示新一天、新订单入场、恢复操作。
+    /// </summary>
+    private static void DayAdvanceShowsAfterTheNewDayPopup()
+    {
+        var board = ClaimableDay();
+        var data = board.View.Data;
+        var (_, advanced, _) = Claim(board);
+        var request = PlayUntilTheNewDay(board);
+        Check.Equal(advanced.Diamond, data.Diamond, "新一天弹窗播放时日奖励已入账");
+        Check.Equal(CellState.HalfMask, data.Cells[MaskA].State, "新一天弹窗播放时遮罩已解开");
+        Check.Equal(MergeProgressCard.Released, data.ProgressCard, "新一天弹窗播放时进度卡仍是已放行（新一天）");
+        Check.True(!board.Logic.Idle, "新一天弹窗播放时棋盘不空闲");
+        AssertStillThePreviousDay(board, "新一天弹窗还没结束");
+
+        request.Complete();
+        AssertTheNextDay(board, advanced, "新一天弹窗结束后");
+        Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "新一天弹窗结束后进度卡是新一天的进行中");
+    }
+
+    /// <summary>
+    /// 新一天弹窗打开失败或播放出错：界面在请求的同一次调用里直接回报完成，换天照样生效；重复回报被忽略。
+    /// </summary>
+    private static void NewDayFailureStillAdvancesTheDay()
+    {
         var board = ClaimableDay();
         var (_, advanced, _) = Claim(board);
-        var dayAdvance = board.View.Pending.Single();
-        dayAdvance.Land();
-        dayAdvance.Complete();
-        AssertStillThePreviousDay(board, "换天先播完");
+        board.View.Pending.Single().Land();
         while (board.View.Pending.Skip(1).Any())
-        {
             board.View.Pending.First().Complete();
-            AssertStillThePreviousDay(board, "其余事件还有没播完的");
-        }
+        // 失败的界面在请求里同步回报完成。
+        board.View.CompletesAtOnce = true;
         board.View.Pending.Single().Complete();
-        AssertTheNextDay(board, advanced, "换天在先、全部播完后");
+        board.View.CompletesAtOnce = false;
+        var request = board.View.NewDays.Single();
+        Check.True(request.Completed, "请求时已直接回报完成");
+        AssertTheNextDay(board, advanced, "直接回报完成后");
 
-        // 其余事件先播完，换天最后播完。
-        board = ClaimableDay();
+        int renders = board.View.Renders;
+        request.Complete();
+        Check.Equal(renders, board.View.Renders, "重复回报不重新显示");
+        Check.Equal(1, board.View.OrderEntrances, "重复回报不再播入场");
+    }
+
+    /// <summary>
+    /// 新一天弹窗播放中跳到终态（关页、切后台）：补间直接完成，显示等于逻辑状态（新一天），不播入场、可以操作；
+    /// 迟到的完成回报被忽略，也不再请求。
+    /// </summary>
+    private static void InterruptingTheNewDayPopupShowsTheNextDay()
+    {
+        var board = ClaimableDay();
         var data = board.View.Data;
-        (_, advanced, _) = Claim(board);
-        dayAdvance = board.View.Pending.Single();
-        dayAdvance.Land();
-        foreach (var play in board.View.Pending.Where(play => play != dayAdvance).ToArray())
-            play.Complete();
-        Check.Equal(advanced.Diamond, data.Diamond, "其余事件播完后日奖励已入账");
-        Check.Equal(CellState.HalfMask, data.Cells[MaskA].State, "其余事件播完后遮罩已解开");
-        AssertStillThePreviousDay(board, "换天还没播完");
-        dayAdvance.Complete();
-        AssertTheNextDay(board, advanced, "换天在后、全部播完后");
+        var (_, advanced, _) = Claim(board);
+        var request = PlayUntilTheNewDay(board);
+
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        Check.Equal(1, board.View.CompletedAnimations, "补间直接完成");
+        Check.True(board.Logic.Idle && data.CanInteract, "跳到终态后没有任务、可以操作");
+        board.AssertShows(advanced, "跳到终态后");
+        Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), "跳到终态后显示新一天的订单");
+        Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "跳到终态后进度卡是新一天的进行中");
+
+        int renders = board.View.Renders;
+        request.Complete();
+        Check.Equal(renders, board.View.Renders, "迟到的回报不重新显示");
+        Check.Equal(0, board.View.OrderEntrances, "跳到终态与迟到的回报都不播入场");
+        Check.Equal(1, board.View.NewDays.Count, "不再请求新一天弹窗");
+        board.AssertShows(advanced, "迟到的回报之后");
+    }
+
+    /// <summary>
+    /// 新一天弹窗播放中快照恢复：(a) 恢复回领取之前（积压被丢弃）：回到前一天、进度卡重新可领取，可以再领并再走一遍新一天弹窗；
+    /// (b) 恢复到含领取的快照：直接是新一天、不播入场。两种情况迟到的完成回报都被忽略。
+    /// </summary>
+    private static void RestoringDuringTheNewDayPopupShowsTheRestoredDay()
+    {
+        foreach (bool replay in new[] { true, false })
+        {
+            string what = replay ? "恢复回领取之前" : "恢复到含领取";
+            var board = ClaimableDay();
+            var data = board.View.Data;
+            var beforeClaim = board.Session.Game.Clone();
+            var (ready, advanced, _) = Claim(board);
+            var request = PlayUntilTheNewDay(board);
+
+            board.Session.NeedsReplay = replay;
+            board.Session.Restore(replay ? beforeClaim : board.Session.Game.Clone());
+            var restored = replay ? ready : advanced;
+            Check.True(board.Logic.Idle && data.CanInteract, $"{what}：没有任务、解除模态");
+            board.AssertShows(restored, $"{what}后");
+            Check.Equal(replay ? MergeProgressCard.Claimable : MergeProgressCard.InProgress, data.ProgressCard,
+                $"{what}：进度卡按恢复后的状态");
+
+            int renders = board.View.Renders;
+            request.Complete();
+            Check.Equal(renders, board.View.Renders, $"{what}：迟到的回报不重新显示");
+            Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
+            board.AssertShows(restored, $"{what}：迟到的回报之后");
+
+            if (replay)
+            {
+                Claim(board);
+                var again = PlayUntilTheNewDay(board);
+                Check.True(again is { OldDay: 1, NewDay: 2 }, $"{what}：再领一次又请求新一天弹窗");
+                again.Complete();
+                AssertTheNextDay(board, board.Session.State, $"{what}：再领一次、新一天弹窗结束后");
+            }
+        }
     }
 
     /// <summary>换天的表现没放行就播完（弹窗被关）：视为放行加播完，其余事件在这次调用里照常起播，全部播完后换天生效。</summary>
@@ -218,7 +344,7 @@ internal static class DayClaimCases
         Check.Sequence(events.Skip(1), board.View.Plays.Skip(plays).Select(play => play.Event),
             "换天播完的同一次调用里其余事件按事件顺序全部开始");
         Check.Equal(events.Length - 1, board.View.Pending.Count(), "其余事件都在播");
-        Check.True(!data.CanClaimDay, "没放行就关窗也视为放行：领取入口收起");
+        Check.Equal(MergeProgressCard.Released, data.ProgressCard, "没放行就关窗也视为放行：进度卡已放行");
         Check.Equal(ready.Diamond, data.Diamond, "其余事件落地前钻石不变");
         AssertStillThePreviousDay(board, "其余事件还在播");
 
@@ -262,7 +388,7 @@ internal static class DayClaimCases
     /// <summary>
     /// 放行后、部分收益落地时快照恢复（自动重连恢复打断领取表现）：(a) 恢复到含领取的快照（补发已确认）：补间直接完成，
     /// 显示新一天（订单、遮罩、资源）、不播入场、解除模态，说明栏是恢复提示；(b) 恢复到领取前的快照（积压被丢弃、需要重放）：
-    /// 回到前一天，领取入口重新出现、可以再领，说明栏是需要重放的恢复提示。两种情况之后旧表现的落地与完成回调一律忽略。
+    /// 回到前一天，进度卡重新可领取、可以再领，说明栏是需要重放的恢复提示。两种情况之后旧表现的落地与完成回调一律忽略。
     /// </summary>
     private static void RestoringMidClaimShowsTheRestoredDay()
     {
@@ -288,13 +414,13 @@ internal static class DayClaimCases
             if (replay)
             {
                 Check.Equal(0, data.Orders.Count, $"{what}：订单栏是前一天的（已交付完）");
-                Check.True(data.CanClaimDay, $"{what}：领取入口重新出现");
+                Check.Equal(MergeProgressCard.Claimable, data.ProgressCard, $"{what}：进度卡重新可领取");
             }
             else
             {
                 Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), $"{what}：显示新一天的订单");
                 Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
-                Check.True(!data.CanClaimDay, $"{what}：没有领取入口");
+                Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, $"{what}：进度卡是新一天的进行中");
             }
 
             int renders = board.View.Renders;
@@ -314,5 +440,103 @@ internal static class DayClaimCases
                 Check.Equal(2, data.Day, $"{what}：再领一次后换天");
             }
         }
+    }
+
+    /// <summary>
+    /// 点进度卡与顶栏日历：进行中与已完结打开进度弹窗（不可提交时照常）；可领取时提交领取并进入整盘模态，不可提交时无效；
+    /// 领取中、已放行点进度卡无效，模态期间点顶栏日历也无效。
+    /// </summary>
+    private static void TappingTheProgressCardDependsOnItsState()
+    {
+        var board = FirstDay();
+        var data = board.View.Data;
+        var view = board.View;
+        Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "开局进行中");
+        board.Logic.TapProgressCard();
+        Check.Equal(1, view.ProgressPopups, "进行中：点进度卡打开进度弹窗");
+        board.Logic.TapDay();
+        Check.Equal(2, view.ProgressPopups, "点顶栏日历打开进度弹窗");
+        board.Session.CanSubmit = false;
+        board.Logic.TapProgressCard();
+        Check.Equal(3, view.ProgressPopups, "不可提交时进行中照常打开进度弹窗");
+        board.Session.CanSubmit = true;
+        Check.Equal(0, board.Session.Submitted.Count, "进行中点进度卡不提交");
+
+        board.Logic.DeliverOrder(0);
+        view.CompleteAll();
+        Check.Equal(MergeProgressCard.Claimable, data.ProgressCard, "交付后可领取");
+        int submitted = board.Session.Submitted.Count;
+        board.Session.CanSubmit = false;
+        board.Logic.TapProgressCard();
+        Check.Equal(submitted, board.Session.Submitted.Count, "不可提交时点可领取的进度卡不提交");
+        Check.Equal(3, view.ProgressPopups, "不可提交时点可领取的进度卡也不打开进度弹窗");
+        board.Session.CanSubmit = true;
+        board.Logic.TapDay();
+        Check.Equal(4, view.ProgressPopups, "可领取时（还没模态）点顶栏日历打开进度弹窗");
+
+        board.Logic.TapProgressCard();
+        Check.Equal(MergeCommandType.ClaimDayReward, board.Session.Committed[^1].Command.Kind, "可领取：点进度卡提交领取");
+        Check.True(!data.CanInteract, "提交领取后整盘模态");
+        Check.Equal(MergeProgressCard.Claiming, data.ProgressCard, "领取中");
+        AssertTapsIgnored(board, "领取中");
+
+        view.Pending.Single().Land();
+        Check.Equal(MergeProgressCard.Released, data.ProgressCard, "已放行");
+        AssertTapsIgnored(board, "已放行");
+
+        view.CompleteAll();
+        Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "换天生效后新一天进行中");
+        board.Logic.DeliverOrder(0);
+        view.CompleteAll();
+        Check.Equal(MergeProgressCard.Finished, data.ProgressCard, "最后一个配置日做完后已完结");
+        submitted = board.Session.Submitted.Count;
+        board.Session.CanSubmit = false;
+        board.Logic.TapProgressCard();
+        Check.Equal(5, view.ProgressPopups, "已完结：点进度卡打开进度弹窗（不可提交时照常）");
+        Check.Equal(submitted, board.Session.Submitted.Count, "已完结：点进度卡不提交");
+    }
+
+    /// <summary>点进度卡和顶栏日历都不提交、不打开进度弹窗。</summary>
+    private static void AssertTapsIgnored(Board board, string what)
+    {
+        int popups = board.View.ProgressPopups;
+        int submitted = board.Session.Submitted.Count;
+        board.Logic.TapProgressCard();
+        board.Logic.TapDay();
+        Check.Equal(submitted, board.Session.Submitted.Count, $"{what}：点进度卡不提交");
+        Check.Equal(popups, board.View.ProgressPopups, $"{what}：点进度卡和顶栏日历都不打开进度弹窗");
+    }
+
+    /// <summary>
+    /// 领取中、已放行时恢复到领取前（重连恢复、服务器纠正丢掉领取）：进度卡按逻辑状态重新可领取（满进度），点它可以再领；
+    /// 恢复到交付前则回到进行中。
+    /// </summary>
+    private static void RestoringBeforeTheClaimShowsClaimableAgain()
+    {
+        foreach (bool released in new[] { false, true })
+        {
+            string what = released ? "已放行时恢复" : "领取中恢复";
+            var board = ClaimableDay();
+            var data = board.View.Data;
+            var beforeClaim = board.Session.Game.Clone();
+            Claim(board);
+            if (released)
+                board.View.Pending.Single().Land();
+            Check.Equal(released ? MergeProgressCard.Released : MergeProgressCard.Claiming, data.ProgressCard, $"{what}前");
+
+            board.Session.Restore(beforeClaim.Clone());
+            board.AssertProgress(MergeProgressCard.Claimable, 1, 1, $"{what}到领取前");
+            Check.Equal(1, data.Day, $"{what}：经营日回到前一天");
+            Claim(board);
+            Check.Equal(MergeProgressCard.Claiming, data.ProgressCard, $"{what}：再点进度卡可以领取");
+        }
+
+        var day = FirstDay();
+        var beforeDelivery = day.Session.Game.Clone();
+        day.Logic.DeliverOrder(0);
+        day.View.CompleteAll();
+        Claim(day);
+        day.Session.Restore(beforeDelivery);
+        day.AssertProgress(MergeProgressCard.InProgress, 0, 1, "恢复到交付前回到进行中");
     }
 }

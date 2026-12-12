@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string] $ProjectPath,
     # 省略时按 MergeAuthority.Common.ps1 的 Resolve-MongoExe 查找。
     [string] $MongoExe = '',
-    [int] $TimeoutSeconds = 600,
+    # 全量 PlayMode 实测约 600 秒（#216），等待期限留一倍余量。
+    [int] $TimeoutSeconds = 1200,
     # 用例名片段（不区分大小写的部分匹配），只跑匹配的用例；多个片段用 | 分隔（加引号），逐段运行后合计，
     # 任一段零匹配即失败；留空跑整个 PlayMode 程序集。
     [string] $TestFilter = ''

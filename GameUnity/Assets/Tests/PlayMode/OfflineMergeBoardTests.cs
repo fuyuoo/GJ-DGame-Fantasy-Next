@@ -708,13 +708,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return TrackFlights(session, delivered);
             Assert.That(Diamonds(delivered), Is.EqualTo(4), "订单的钻石 10 飞 4 枚");
             flights.AddRange(delivered);
-            yield return WaitFor(() => Exists("MergeDayRewardEntry"), "出现领取日奖励入口", 30);
-            yield return Click(Find("m_btnClaim"));
+            yield return WaitFor(ProgressClaimable, "进度卡变为可领取", 30);
+            yield return Click(Find("m_btnProgressGift"));
             yield return WaitFor(() => Exists(nameof(MergeRewardPopupUI)), "弹出奖励弹窗");
             yield return WaitFor(() => Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(), "入场播完后可以点领取", 30);
             var claimed = new List<Flight>();
             yield return Click(Find("m_btnClaimReward"));
             yield return TrackFlights(session, claimed);
+            yield return SkipNewDay();
             Assert.That(Diamonds(claimed), Is.EqualTo(3), "日奖励的钻石 3 飞 3 枚");
             flights.AddRange(claimed);
 
@@ -986,10 +987,10 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// GM 离线棋盘用受控配置（第 1 天一单，见 <see cref="OrderRules"/>）完成第 1 天并换天：订单卡完成动画播完后消失，
-    /// 领取入口出现，奖励弹窗按传入的日奖励显示，领取表现播完后显示新一天的订单和解开的遮罩。
+    /// 进度卡变为可领取，奖励弹窗按传入的日奖励显示，领取表现播完后显示新一天的订单和解开的遮罩。
     /// 换天后的进度随 GM 存档读回；清空后从第 1 天重新开始。
-    /// 落地前后的订单卡、金币、领取入口与领取表现期间不可操作由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c>、
-    /// <c>ClaimEntryAppearsAfterTheLastOrderLands</c>、<c>DayAdvanceShowsAfterTheWholeClaim</c> 覆盖。
+    /// 落地前后的订单卡、金币、进度卡与领取表现期间不可操作由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c>、
+    /// <c>ProgressCardBecomesClaimableAfterTheLastOrderLands</c>、<c>DayAdvanceShowsAfterTheNewDayPopup</c> 覆盖。
     /// </summary>
     [UnityTest]
     public IEnumerator GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup() =>
@@ -1011,7 +1012,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return OpenBoard(session);
             Assert.That(session.State.Day, Is.EqualTo(MergeGame.FirstDay));
             AssertOrderBar(session);
-            Assert.That(Exists("MergeDayRewardEntry"), Is.False, "订单没有全部完成时没有领取入口");
+            Assert.That(ProgressClaimable(), Is.False, "订单没有全部完成时进度卡不可领取");
             yield return Capture("gm-offline-orders-day1");
 
             yield return CompleteDayAndClaim(session, "gm-offline");
@@ -1356,7 +1357,7 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>不经过订单卡，直接交付当天的全部订单，等领取入口出现后点它，停在奖励弹窗打开的时刻。</summary>
+    /// <summary>不经过订单卡，直接交付当天的全部订单，等进度卡变为可领取后点它，停在奖励弹窗打开的时刻。</summary>
     private static IEnumerator DeliverDayAndOpenRewardPopup(IMergeBoardSession session)
     {
         int day = session.State.Day;
@@ -1366,14 +1367,14 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(orderId), out var delivered) &&
                 delivered == MergeRejection.None, Is.True);
         }
-        yield return WaitFor(() => Exists("MergeDayRewardEntry"), "订单动画全部结束后出现领取入口", 30);
-        yield return Click(Find("m_btnClaim"));
+        yield return WaitFor(ProgressClaimable, "订单动画全部结束后进度卡变为可领取", 30);
+        yield return Click(Find("m_btnProgressGift"));
         Assert.That(session.State.Day, Is.EqualTo(day + 1), "领取时逻辑立即换天");
         yield return WaitFor(() => Exists(nameof(MergeRewardPopupUI)), "弹出奖励弹窗");
     }
 
     /// <summary>
-    /// 在正式配置上改出订单与日奖励（与正式数值不同，用来证明订单栏、领取入口和奖励弹窗读的是传入的配置）：
+    /// 在正式配置上改出订单与日奖励（与正式数值不同，用来证明订单栏、进度卡和奖励弹窗读的是传入的配置）：
     /// 把前 4 个普通遮罩格清空用来摆棋子。第 1 天两单：Big 要棋子 A×2 和棋子 B×1，给 7 金币和 1 个棋子 C；
     /// Small 要棋子 A×1，给 3 金币。第 1 天的日奖励是 4 钻石、2 个棋子 C、6 体力。第 2 天一单，要棋子 B×2，给 5 金币。
     /// 订单 ID 接在正式订单表后面；棋子取正式棋子表里的普通产品（优先取初始棋盘上没有的），图标照常显示。
@@ -1417,10 +1418,10 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 完成当前经营日的全部订单并领取日奖励，沿途核对订单栏、领取入口和奖励弹窗。在线、断网续玩和 GM 离线共用。
+    /// 完成当前经营日的全部订单并领取日奖励，沿途核对订单栏、进度卡和奖励弹窗。在线、断网续玩和 GM 离线共用。
     /// 需求棋子用 GM 指令摆到空格（最后一单的第一个棋子再放进背包，走一次从背包扣）；要求棋盘上至少有一个空格。
-    /// 订单完成动画落地前的订单卡、金币与领取入口由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c> 覆盖。
-    /// <paramref name="beforeClaim"/> 在点领取入口之前运行（断网续玩用它等自动重连恢复完，见调用处）。
+    /// 订单完成动画落地前的订单卡、金币与进度卡由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c> 覆盖。
+    /// <paramref name="beforeClaim"/> 在点可领取的进度卡之前运行（断网续玩用它等自动重连恢复完，见调用处）。
     /// </summary>
     internal static IEnumerator CompleteDayAndClaim(IMergeBoardSession session, string prefix,
         Func<IEnumerator> beforeClaim = null)
@@ -1481,12 +1482,12 @@ public sealed partial class OfflineMergeBoardTests
         }
 
         Assert.That(session.State.DayRewardReady, Is.True, "当天订单全部完成后日奖励可领取");
-        yield return WaitFor(() => Exists("MergeDayRewardEntry"), "最后一单的订单动画结束后出现领取入口", 30);
+        yield return WaitFor(ProgressClaimable, "最后一单的订单动画结束后进度卡变为可领取", 30);
         Assert.That(OrderCards(), Is.Empty);
-        Assert.That(Find(Find("MergeDayRewardEntry"), "TXT_tishi").GetComponent<Text>().text, Is.EqualTo(G.R(Texts.DayDone)));
-        yield return WaitFor(() => Find("m_tfClaimBubble").transform.localScale.x > 0.99f, "领取提示气泡弹出完毕");
-        var claimGlow = Find(Find("MergeDayRewardEntry"), "m_goClaimGlow");
-        Assert.That(claimGlow.activeInHierarchy, Is.True, "领取入口显示时礼包发光");
+        Assert.That(Find(Find("MergeProgressCard"), "TXT_tishi").GetComponent<Text>().text, Is.EqualTo(G.R(Texts.DayDone)));
+        yield return WaitFor(() => Find("m_goProgressAllDone").transform.localScale.x > 0.99f, "完成长条展开完毕");
+        var claimGlow = Find(Find("MergeProgressCard"), "m_goProgressGlow");
+        Assert.That(claimGlow.activeInHierarchy, Is.True, "进度卡可领取时礼包发光");
         yield return WaitFor(() => Particles(claimGlow) > 0, "礼包发光粒子在播放", 1);
         yield return Capture($"{prefix}-day-reward-entry");
         // 未领取期间棋盘照常可用。
@@ -1502,7 +1503,7 @@ public sealed partial class OfflineMergeBoardTests
             session.State.States[cell] == CellState.DayMask && rules.InitialBoard[cell].UnlockDay <= day + 1).ToArray();
         var ready = session.State;
         var rewards = rules.Days[day - 1].Rewards;
-        yield return Click(Find("m_btnClaim"));
+        yield return Click(Find("m_btnProgressGift"));
         var advanced = session.State;
         Assert.That(advanced.Day, Is.EqualTo(day + 1), "领取时逻辑立即换天");
         Assert.That(advanced.OrderDone, Is.EqualTo(new bool[rules.Days[day].OrderIds.Count]), "装入新一天的订单");
@@ -1542,9 +1543,10 @@ public sealed partial class OfflineMergeBoardTests
 
         yield return Click(Find("m_btnClaimReward"));
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
-        // 领取表现播完后：新一天的订单入场，遮罩解开，棋盘恢复操作。
+        yield return SkipNewDay();
+        // 领取表现与新一天弹窗之后：新一天的订单入场，遮罩解开，棋盘恢复操作。
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
-        Assert.That(claimGlow.activeInHierarchy, Is.False, "领取后入口隐藏，礼包发光一起隐藏");
+        Assert.That(claimGlow.activeInHierarchy, Is.False, "领取后进度卡不再可领取，礼盒发光隐藏");
         Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()));
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
@@ -1560,7 +1562,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForPresentation(session);
     }
 
-    /// <summary>订单栏里的订单卡，不含临时奖励仓和领取入口。</summary>
+    /// <summary>订单栏里的订单卡，不含临时奖励仓和进度卡。</summary>
     internal static Transform[] OrderCards() => Find("m_rectOrderContent").transform.Cast<Transform>()
         .Where(cell => cell.name.StartsWith("MergeOrder") && cell.gameObject.activeSelf).ToArray();
 
@@ -1611,8 +1613,16 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(gives.Select(item => Find(item, "m_textCount").GetComponent<Text>().text),
                 Is.EqualTo(order.Rewards.Select(reward => $"+{reward.Count}")), $"订单 {order.Id} 的奖励");
         }
-        Assert.That(Exists("MergeDayRewardEntry"), Is.EqualTo(state.DayRewardReady), "领取日奖励入口");
+        Assert.That(ProgressClaimable(), Is.EqualTo(state.DayRewardReady), "进度卡可领取时显示完成长条");
+        Assert.That(Find(Find("MergeProgressCard"), "m_textProgress").GetComponent<Text>().text,
+            Is.EqualTo($"{state.OrderDone.Count(done => done)}/{state.OrderDone.Count}"), "进度卡显示今日进度");
     }
+
+    /// <summary>
+    /// 进度卡处于可领取状态：完成长条 <c>m_goProgressAllDone</c> 与发光 <c>m_goProgressGlow</c> 都显示。
+    /// 领取中收起片段播放期间完成长条还在，但发光已停，不算可领取。
+    /// </summary>
+    internal static bool ProgressClaimable() => Exists("m_goProgressAllDone") && Exists("m_goProgressGlow");
 
     /// <summary>一条奖励在界面上的图标：棋子取棋子表，资源取资源配置表。</summary>
     private static string RewardIcon(RewardEntry reward) => reward.Type == RewardType.Piece
@@ -1836,7 +1846,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 只用界面输入执行一步，再等表现落地：拖拽合成；点两次发射器或资源棋子（先选中再生效，已选中时一次）；
-    /// 选中后点出售或删除；点订单卡的交付按钮；点临时奖励仓入口；点领取入口，等奖励弹窗可点后领取并关闭。
+    /// 选中后点出售或删除；点订单卡的交付按钮；点临时奖励仓入口；点可领取的进度卡，等奖励弹窗可点后领取并关闭。
     /// 格子要等表现播完才解锁，可能晚于落地：输入前后都等棋盘页空闲，输入一次就要生效。
     /// </summary>
     internal static IEnumerator PlayStep(IMergeBoardSession session, MergeCommand step)
@@ -1865,6 +1875,7 @@ public sealed partial class OfflineMergeBoardTests
                 "奖励弹窗入场播完后可以点领取", 30);
             yield return Click(Find("m_btnClaimReward"));
             yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
+            yield return SkipNewDay();
         }
         yield return WaitForPresentation(session);
         yield return WaitForIdle();
@@ -1892,8 +1903,8 @@ public sealed partial class OfflineMergeBoardTests
                     yield return Click(Find(Find($"MergeOrder{order}"), "m_btnDeliver"));
                     break;
                 case MergeCommandType.ClaimDayReward:
-                    yield return WaitFor(() => Exists("MergeDayRewardEntry"), "订单动画结束后出现领取入口", 30);
-                    yield return Click(Find("m_btnClaim"));
+                    yield return WaitFor(ProgressClaimable, "订单动画结束后进度卡变为可领取", 30);
+                    yield return Click(Find("m_btnProgressGift"));
                     break;
                 default:
                     Assert.Fail($"纯生产试玩不用 {step.Kind}");

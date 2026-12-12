@@ -729,16 +729,25 @@ namespace DGame.SharedGameplay
             }
         }
 
-        /// <summary>按权重抽一个下标，取 1 次随机数；权重和由规则配置校验保证为正。</summary>
-        private static int PickWeighted(IReadOnlyList<int> weights, ref MergeRandom random)
+        /// <summary>按权重抽一个下标；货架各处的权重和由规则配置校验保证为正，不会返回 -1。</summary>
+        private static int PickWeighted(IReadOnlyList<int> weights, ref MergeRandom random) =>
+            PickWeighted(weights, weight => weight, ref random);
+
+        /// <summary>
+        /// 加权抽取的唯一实现：权重和为 0 时返回 -1，不取随机数；否则取 1 次随机数，
+        /// 逐项减去权重直到落入区间，零权重项被跳过。权重都不为负。
+        /// </summary>
+        private static int PickWeighted<T>(IReadOnlyList<T> items, Func<T, int> weight, ref MergeRandom random)
         {
             int total = 0;
-            foreach (int weight in weights)
-                total = checked(total + weight);
+            foreach (var item in items)
+                total = checked(total + weight(item));
+            if (total <= 0)
+                return -1;
             int roll = random.Next(total);
             int index = 0;
-            while (roll >= weights[index])
-                roll -= weights[index++];
+            while (roll >= weight(items[index]))
+                roll -= weight(items[index++]);
             return index;
         }
 
@@ -839,39 +848,26 @@ namespace DGame.SharedGameplay
         private void DropAfterMerge(MergeState state, int target, MergePiece result, List<MergeEvent> events,
             ref MergeRandom random)
         {
-            int total = 0;
-            foreach (var drop in result.AfterMergeDrops)
-                total = checked(total + drop.Weight);
-            if (total <= 0)
+            int pick = PickWeighted(result.AfterMergeDrops, entry => entry.Weight, ref random);
+            if (pick < 0)
+                return;
+            var drop = result.AfterMergeDrops[pick];
+            if (drop.PieceId == 0)
                 return;
 
-            int roll = random.Next(total);
-            foreach (var drop in result.AfterMergeDrops)
+            int cell = MergeCellAccess.NearestEmpty(state, target);
+            if (cell < 0)
             {
-                if (roll >= drop.Weight)
-                {
-                    roll -= drop.Weight;
-                    continue;
-                }
-
-                if (drop.PieceId == 0)
-                    return;
-
-                int cell = MergeCellAccess.NearestEmpty(state, target);
-                if (cell < 0)
-                {
-                    state.RewardDepot.Add(drop.PieceId);
-                    events.Add(new MergeEvent(MergeEventKind.RewardStored, target, -1, drop.PieceId, 1));
-                    return;
-                }
-
-                bool bubble = drop.BubbleSeconds > 0;
-                state.Put(cell, drop.PieceId, bubble ? CellState.Bubble : CellState.Normal);
-                if (bubble)
-                    state.BubbleEnds[cell] = state.LogicalTime + drop.BubbleSeconds;
-                events.Add(new MergeEvent(MergeEventKind.PieceSpawned, target, cell, drop.PieceId, drop.BubbleSeconds));
+                state.RewardDepot.Add(drop.PieceId);
+                events.Add(new MergeEvent(MergeEventKind.RewardStored, target, -1, drop.PieceId, 1));
                 return;
             }
+
+            bool bubble = drop.BubbleSeconds > 0;
+            state.Put(cell, drop.PieceId, bubble ? CellState.Bubble : CellState.Normal);
+            if (bubble)
+                state.BubbleEnds[cell] = state.LogicalTime + drop.BubbleSeconds;
+            events.Add(new MergeEvent(MergeEventKind.PieceSpawned, target, cell, drop.PieceId, drop.BubbleSeconds));
         }
 
         /// <summary>格上的棋子；只在准入通过（格上有棋子）后调用。</summary>
@@ -977,15 +973,10 @@ namespace DGame.SharedGameplay
                     emitter.Bag[i] = rule.DropBag[i].Count;
             }
 
-            int left = 0;
-            foreach (int count in emitter.Bag)
-                left += count;
-            int roll = random.Next(left);
-            int entry = 0;
-            while (roll >= emitter.Bag[entry])
-                roll -= emitter.Bag[entry++];
+            // 恢复校验保证非空袋的剩余合计为正，抽空即置 null，所以不会返回 -1。
+            int entry = PickWeighted(emitter.Bag, ref random);
             emitter.Bag[entry]--;
-            if (left == 1)
+            if (Array.TrueForAll(emitter.Bag, count => count == 0))
                 emitter.Bag = null;
             return rule.DropBag[entry].PieceId;
         }

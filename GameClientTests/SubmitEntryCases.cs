@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using DGame.SharedGameplay;
+using GameLogic;
 using static ControlledRules;
 
 /// <summary>
@@ -148,9 +149,9 @@ internal static class SubmitEntryCases
         board.Session.LogicalTime = Fixture.OpeningTime + 10;
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();
-        Check.True(board.View.Data.CanClaimDay, "出现领取入口");
+        Check.Equal(MergeProgressCard.Claimable, board.View.Data.ProgressCard, "进度卡可领取");
         board.Session.LogicalTime = Fixture.OpeningTime;
-        board.Logic.ClaimDayReward();
+        board.Logic.TapProgressCard();
         Check.Equal(MergeRejection.LogicalTimeRegressed, board.Session.Submitted[^1].Rejection, "逻辑时间倒退时领日奖励被拒");
         Check.Equal(0, board.View.Tips.Count, "领日奖励被拒不提示");
     }
@@ -188,7 +189,7 @@ internal static class SubmitEntryCases
             ("领临时奖励仓", board => PutByGm(board, MergeCommand.GmStoreReward(Other)), board => board.Logic.ClaimReward(),
                 MergeRejection.None),
             ("交付订单", _ => { }, board => board.Logic.DeliverOrder(0), MergeRejection.None),
-            ("领日奖励", board => board.Logic.DeliverOrder(0), board => board.Logic.ClaimDayReward(), MergeRejection.None)
+            ("领日奖励", board => board.Logic.DeliverOrder(0), board => board.Logic.TapProgressCard(), MergeRejection.None)
         };
         for (int index = 0; index < entries.Length; index++)
         {
@@ -212,7 +213,7 @@ internal static class SubmitEntryCases
         }
     }
 
-    /// <summary>不可操作、格子锁定、订单卡锁定或已完成、换天表现未落地、领取入口未显示时调入口：不提交，恢复提示保留。</summary>
+    /// <summary>不可操作、格子锁定、订单卡锁定或已完成、换天表现未落地、进度卡不可领取时调入口：不提交，恢复提示保留。</summary>
     private static void BlockedEntriesKeepTheRestoreNotice()
     {
         void AssertKept(Board board, string notice, int submitted, string what)
@@ -262,13 +263,14 @@ internal static class SubmitEntryCases
         board.Logic.Tap(1);
         AssertKept(board, notice, submitted, "换天表现未落地");
 
-        // 领取入口未显示：当天订单还没交付。
+        // 进度卡不可领取：当天订单还没交付，点进度卡只打开进度弹窗。
         board = EntryBoard();
         notice = Restore(board, replay: true);
-        Check.True(!board.View.Data.CanClaimDay, "还没有领取入口");
+        Check.Equal(MergeProgressCard.InProgress, board.View.Data.ProgressCard, "进度卡是进行中");
         submitted = board.Session.Submitted.Count;
-        board.Logic.ClaimDayReward();
-        AssertKept(board, notice, submitted, "领取入口未显示");
+        board.Logic.TapProgressCard();
+        Check.Equal(1, board.View.ProgressPopups, "进行中点进度卡打开进度弹窗");
+        AssertKept(board, notice, submitted, "进度卡不可领取");
 
         // 订单卡已完成：交付落地后恢复，再点同一张订单。
         board = EntryBoard();

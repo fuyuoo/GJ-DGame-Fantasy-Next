@@ -33,6 +33,7 @@ timeout 120 "$tool" merge -p --fallback none "$work/base.$ext" "$work/theirs.$ex
 code=$?
 if [ $code -eq 0 ] && [ -s "$work/merged.$ext" ]; then
     cp "$work/merged.$ext" "$ours"
+    echo "unity_yaml_merge: $path 已按 Smart Merge 合并" >&2
     exit 0
 fi
 echo "unity_yaml_merge: $path 有 Smart Merge 解不开的冲突（退出码 $code），保留我方版本：" >&2

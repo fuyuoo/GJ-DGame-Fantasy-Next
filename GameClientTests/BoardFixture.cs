@@ -73,6 +73,15 @@ internal sealed class Board
         Check.Equal(state.RewardDepot.Count, data.DepotCount, $"{what}：临时奖励仓件数");
         Check.Equal(state.RewardDepot.Count == 0 ? 0 : state.RewardDepot[^1], data.DepotTopPiece, $"{what}：临时奖励仓入口的棋子");
     }
+
+    /// <summary>进度卡的状态与“已完成 / 总数”。</summary>
+    public void AssertProgress(MergeProgressCard card, int done, int total, string what)
+    {
+        var data = View.Data;
+        Check.Equal(card, data.ProgressCard, $"{what}：进度卡状态");
+        Check.Equal(done, data.ProgressDone, $"{what}：进度卡的已完成数");
+        Check.Equal(total, data.ProgressTotal, $"{what}：进度卡的总数");
+    }
 }
 
 /// <summary>
@@ -146,7 +155,7 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
 
 /// <summary>
 /// 记录显示参数与提示的假界面。<see cref="Play"/> 默认挂起，由测试决定何时落地、何时完成；
-/// <see cref="CompletesAtOnce"/> 为 true 时同步落地并以“未出错”完成。
+/// <see cref="CompletesAtOnce"/> 为 true 时同步落地并以“未出错”完成，新一天弹窗请求也同步回报完成。
 /// </summary>
 internal sealed class FakeView : IMergeBoardView
 {
@@ -192,11 +201,32 @@ internal sealed class FakeView : IMergeBoardView
         }
     }
 
-    /// <summary>逐条完成挂起的表现（完成可能开始新的表现），直到没有挂起的。</summary>
+    /// <summary>全部收到过的新一天弹窗请求，按请求顺序。</summary>
+    public List<FakeNewDay> NewDays { get; } = [];
+
+    /// <summary>还没回报完成的新一天弹窗请求。</summary>
+    public IEnumerable<FakeNewDay> PendingNewDays => NewDays.Where(request => !request.Completed);
+
+    public void PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token)
+    {
+        var request = new FakeNewDay(oldDay, newDay, complete);
+        NewDays.Add(request);
+        if (CompletesAtOnce)
+            request.Complete();
+    }
+
+    /// <summary>逐条完成挂起的表现与新一天弹窗请求（完成可能开始新的表现或请求），直到没有挂起的。</summary>
     public void CompleteAll()
     {
-        while (Pending.FirstOrDefault() is { } play)
-            play.Complete();
+        while (true)
+        {
+            if (Pending.FirstOrDefault() is { } play)
+                play.Complete();
+            else if (PendingNewDays.FirstOrDefault() is { } request)
+                request.Complete();
+            else
+                return;
+        }
     }
 
     public void CompleteAnimations() => CompletedAnimations++;
@@ -212,6 +242,11 @@ internal sealed class FakeView : IMergeBoardView
     public int ShopOpens { get; private set; }
 
     public void OpenShop() => ShopOpens++;
+
+    /// <summary>收到“打开进度弹窗”的次数。</summary>
+    public int ProgressPopups { get; private set; }
+
+    public void OpenProgressPopup() => ProgressPopups++;
 }
 
 /// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>
@@ -228,6 +263,20 @@ internal sealed class FakePlayback(MergeEvent item, MergeCommand command, Action
     {
         Completed = true;
         complete(faulted);
+    }
+}
+
+/// <summary>交给假界面的一次新一天弹窗请求：测试手动回报完成。</summary>
+internal sealed class FakeNewDay(int oldDay, int newDay, Action complete)
+{
+    public int OldDay => oldDay;
+    public int NewDay => newDay;
+    public bool Completed { get; private set; }
+
+    public void Complete()
+    {
+        Completed = true;
+        complete();
     }
 }
 

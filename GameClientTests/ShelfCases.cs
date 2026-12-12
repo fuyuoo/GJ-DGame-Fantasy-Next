@@ -107,7 +107,7 @@ internal static class ShelfCases
             days: [new MergeDay(1, [], [1]), new MergeDay(2, [], [2])]));
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();
-        board.Logic.ClaimDayReward();
+        board.Logic.TapProgressCard();
         Check.Equal(2, board.Session.State.Day, "逻辑已换到第 2 天");
         board.Tick(2);
         Check.Equal(0, Settles(board), "换天表现没落地不提交");

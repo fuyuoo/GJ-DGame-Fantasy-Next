@@ -28,10 +28,12 @@ namespace GameLogic
 		private Image m_imgDepotTop;
 		private Text m_textDepotCount;
 		private GameObject m_goDepotCountdown;
-		private GameObject m_goClaim;
-		private GameObject m_goClaimGlow;
-		private Button m_btnClaim;
-		private Transform m_tfClaimBubble;
+		private GameObject m_goProgressCard;
+		private GameObject m_goProgressGlow;
+		private Button m_btnProgressGift;
+		private Slider m_sliderProgress;
+		private Text m_textProgress;
+		private GameObject m_goProgressAllDone;
 
 		protected override void ScriptGenerator()
 		{
@@ -49,13 +51,16 @@ namespace GameLogic
 			m_imgDepotTop = m_bindComponent.GetComponent<Image>(10);
 			m_textDepotCount = m_bindComponent.GetComponent<Text>(11);
 			m_goDepotCountdown = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
-			m_goClaim = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
-			m_goClaimGlow = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
-			m_btnClaim = m_bindComponent.GetComponent<Button>(15);
-			m_tfClaimBubble = m_bindComponent.GetComponent<Transform>(16);
+			m_goProgressCard = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
+			m_goProgressGlow = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
+			m_btnProgressGift = m_bindComponent.GetComponent<Button>(15);
+			m_sliderProgress = m_bindComponent.GetComponent<Slider>(16);
+			m_textProgress = m_bindComponent.GetComponent<Text>(17);
+			m_goProgressAllDone = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
 			m_btnDeliver.onClick.AddListener(OnClickDeliverBtn);
 			m_btnDepot.onClick.AddListener(OnClickDepotBtn);
-			m_btnClaim.onClick.AddListener(OnClickClaimBtn);
+			m_btnProgressGift.onClick.AddListener(OnClickProgressGiftBtn);
+			m_sliderProgress.onValueChanged.AddListener(OnSliderProgressChange);
 		}
 
 		#endregion
@@ -66,7 +71,9 @@ namespace GameLogic
 
 		private partial void OnClickDepotBtn();
 
-		private partial void OnClickClaimBtn();
+		private partial void OnClickProgressGiftBtn();
+
+		private partial void OnSliderProgressChange(float value);
 
 		#endregion
 	}

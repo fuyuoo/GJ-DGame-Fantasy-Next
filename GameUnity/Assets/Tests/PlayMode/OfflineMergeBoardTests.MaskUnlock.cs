@@ -134,6 +134,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => !unlocking.Any(MaskUnlockActive), "各格帧动画播完收起", 2);
         Assert.That(Time.time - started, Is.InRange(MASK_UNLOCK_SECONDS - 0.1f, MASK_UNLOCK_SECONDS + 0.4f),
             "整批约 16 帧 / 25 fps 播完，不按格数累加");
+        yield return SkipNewDay();
         yield return WaitForPresentation(session);
         AssertBoard(session.State);
         yield return CaptureSettled("mask-day-unlock-settled");

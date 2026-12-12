@@ -8,7 +8,7 @@ using UnityEngine.UI;
 namespace GameLogic
 {
     /// <summary>
-    /// 订单栏单元：临时奖励仓入口、领取日奖励入口和订单卡共用一个模板，每个实例只打开其中一种子块（见 <see cref="MergeOrderBar"/>）。
+    /// 订单栏单元：临时奖励仓入口、进度卡和订单卡共用一个模板，每个实例只打开其中一种子块（见 <see cref="MergeOrderBar"/>）。
     /// 三种子块的按钮都转给同一个点击回调；订单卡的需求图标另有回调（打开详情页）。
     /// </summary>
     public partial class MergeOrderBarCell
@@ -19,7 +19,14 @@ namespace GameLogic
         private static readonly float[] s_deliverJumps = { 1.2f, 0.8f, 1.1f, 0.9f, 1.05f, 1f };
         private const float DELIVER_JUMP_PAUSE_SECONDS = 2f;
 
+        // 来源 TodayReward 的动画片段（#217 取图说明 7.4）：礼盒循环、完成长条展开与收起。
+        private const string GIFT_IDLE = "Img_daygift_idle";
+        private const string ALL_DONE_OPEN = "fx_bubble_b_open";
+        private const string ALL_DONE_CLOSE = "fx_bubble_b_close";
+
         private Action m_onClick;
+        private Animation m_giftAnimation;
+        private Animation m_allDoneAnimation;
         private MergeOrderRequirement[] m_requirements;
         private MergeOrderReward[] m_rewards;
         private ParticleSystem[] m_readyParticles;
@@ -39,11 +46,8 @@ namespace GameLogic
         /// <summary>临时奖励仓入口角标上的数量。</summary>
         public Text DepotCount => m_textDepotCount;
 
-        /// <summary>领取日奖励入口的礼包按钮，循环呼吸提示可以领取。</summary>
-        public Transform ClaimButton => m_btnClaim.transform;
-
-        /// <summary>领取日奖励入口的提示气泡。</summary>
-        public Transform ClaimBubble => m_tfClaimBubble;
+        /// <summary>进度卡的完成长条（来源 <c>alldone_Group_1</c>）：收起补间以它为目标，跳到终态时直接完成。</summary>
+        public Transform ProgressAllDone => m_goProgressAllDone.transform;
 
         protected override void OnCreate()
         {
@@ -120,12 +124,66 @@ namespace GameLogic
             m_goDepotCountdown.SetActive(false);
         }
 
-        /// <summary>打开领取日奖励入口；礼包发光（来源 fx_card_glow_001）随入口一起显隐。</summary>
-        public void OpenClaim(Action onClick)
+        /// <summary>打开进度卡（来源 TodayReward），点礼盒时回调。</summary>
+        public void OpenProgressCard(Action onClick)
         {
             m_onClick = onClick;
-            m_goClaim.SetActive(true);
-            m_goClaimGlow.SetActive(true);
+            m_goProgressCard.SetActive(true);
+            m_giftAnimation = m_btnProgressGift.GetComponent<Animation>();
+            m_allDoneAnimation = m_goProgressAllDone.GetComponent<Animation>();
+        }
+
+        /// <summary>来源 TodayReward_Logic：滑条与“已完成 / 总数”，进度夹在 0..总数。</summary>
+        public void ShowProgress(int done, int total)
+        {
+            m_sliderProgress.value = total > 0 ? Mathf.Clamp01((float)done / total) : 0f;
+            m_textProgress.text = $"{done}/{total}";
+        }
+
+        /// <summary>
+        /// 可领取表现：完成长条、礼盒发光与礼盒循环动画（来源片段 <c>Img_daygift_idle</c>）一起显隐。
+        /// <paramref name="animate"/> 为真时完成长条播来源展开片段，否则直接展开（恢复、重建）。
+        /// 关闭时发光与礼盒循环停下复位；完成长条由 <see cref="CollapseAllDone"/> 收起。
+        /// </summary>
+        public void ShowClaimable(bool claimable, bool animate)
+        {
+            m_goProgressGlow.SetActive(claimable);
+            var gift = m_btnProgressGift.transform;
+            if (claimable)
+            {
+                m_giftAnimation.Play(GIFT_IDLE);
+                DOTween.Kill(m_goProgressAllDone.transform);
+                m_goProgressAllDone.SetActive(true);
+                m_allDoneAnimation.Stop();
+                m_goProgressAllDone.transform.localScale = Vector3.one;
+                if (animate)
+                    m_allDoneAnimation.Play(ALL_DONE_OPEN);
+                return;
+            }
+            m_giftAnimation.Stop();
+            gift.localScale = Vector3.one;
+        }
+
+        /// <summary>
+        /// 收起完成长条：<paramref name="animate"/> 为真时播来源收起片段，播完隐藏（以完成长条为目标挂一个按游戏时间计时的延时补间，
+        /// 跳到终态时由 <see cref="MergeOrderBar.CompleteAnimations"/> 直接完成）；否则直接隐藏。已隐藏时不动。
+        /// </summary>
+        public void CollapseAllDone(bool animate)
+        {
+            var allDone = m_goProgressAllDone.transform;
+            if (!m_goProgressAllDone.activeSelf || DOTween.IsTweening(allDone))
+                return;
+
+            m_allDoneAnimation.Stop();
+            if (!animate)
+            {
+                m_goProgressAllDone.SetActive(false);
+                return;
+            }
+            m_allDoneAnimation.Play(ALL_DONE_CLOSE);
+            // 与 Legacy 片段一样按游戏时间计时（不忽略时间缩放），调速时也在片段播完时隐藏。
+            DOVirtual.DelayedCall(m_allDoneAnimation[ALL_DONE_CLOSE].length, () => m_goProgressAllDone.SetActive(false), false)
+                .SetTarget(allDone).SetLink(m_goProgressAllDone);
         }
 
         /// <summary>打开订单卡，点交付按钮时回调 <paramref name="onDeliver"/>，点需求图标时用需求棋子 ID 回调 <paramref name="onRequirement"/>。</summary>
@@ -141,6 +199,11 @@ namespace GameLogic
 
         private partial void OnClickDepotBtn() => m_onClick();
 
-        private partial void OnClickClaimBtn() => m_onClick();
+        private partial void OnClickProgressGiftBtn() => m_onClick();
+
+        // 滑条不可交互，只由 ShowProgress 设值。
+        private partial void OnSliderProgressChange(float value)
+        {
+        }
     }
 }

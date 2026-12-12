@@ -276,7 +276,7 @@ internal static class DetailCases
         board.View.CompleteAll();
         board.Logic.Tap(1);
         Check.Equal(Plain, board.View.Data.DetailPiece, "选中格显示详情按钮");
-        board.Logic.ClaimDayReward();
+        board.Logic.TapProgressCard();
         Check.Equal(MergeCommandType.ClaimDayReward, board.Session.Committed[^1].Command.Kind, "领日奖励进入模态");
 
         board.Logic.OpenSelectedDetail();

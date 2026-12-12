@@ -11,8 +11,8 @@ namespace GameLogic
     /// <summary>买货架一格：<paramref name="icon"/> 是被点格子的图标，购买飞行从它克隆起飞。</summary>
     internal delegate bool MergeShelfBuy(int slot, RectTransform icon, out MergeRejection rejection);
 
-    /// <summary>付费刷新货架。</summary>
-    internal delegate bool MergeShelfRefresh(out MergeRejection rejection);
+    /// <summary>经界面逻辑提交一条指令（如付费刷新货架）：返回是否被接受，<paramref name="rejection"/> 给出被拒原因。</summary>
+    internal delegate bool MergeSubmit(out MergeRejection rejection);
 
     /// <summary>棋盘页打开商城时给的东西。</summary>
     internal sealed class MergeShopData
@@ -21,7 +21,8 @@ namespace GameLogic
         public MergeBoardViewData View;
         public MergeStaminaBuy Buy;
         public MergeShelfBuy BuyShelf;
-        public MergeShelfRefresh RefreshShelf;
+        /// <summary>付费刷新货架。</summary>
+        public MergeSubmit RefreshShelf;
         /// <summary>点货架格的“!”：打开这颗棋子的详情页（商城上下文）。</summary>
         public Action<int> OpenDetail;
         /// <summary>商城打开期间由商城设置：棋盘页每次整体重算后用新的显示参数调用；关闭时清空。</summary>
@@ -49,8 +50,6 @@ namespace GameLogic
         private const int TEXT_REFRESH = 51000050;
         private const int TEXT_COUNTDOWN = 51000051;
         private const int SOUND_CLOSE = 1100051;
-        private const int SOUND_BUY_CLICK = 1100037;
-        private const int SOUND_CANNOT_BUY = 1100040;
 
         // 来源 fx_ani_shop_open_500（ShopPanel，0.433 秒）：标题从 y 162.7 经 109.8（0.1 秒）落到 90（0.333 秒）、0.267 秒淡入；
         // 两条分隔线 0.1 秒内从 0 放大并淡入。fx_ani_shop_tab_open_500（Viewport）：商品区 0.267 秒从 x −268 缓出滑到 0。
@@ -179,7 +178,7 @@ namespace GameLogic
         private static void PlayCannotBuy(MergeRejection rejection)
         {
             if (rejection is MergeRejection.NotEnoughDiamond or MergeRejection.SoldOut)
-                SoundConfigMgr.Instance.Play(SOUND_CANNOT_BUY, DGame.AudioType.UISound);
+                MergeSounds.PlayUI(MergeSounds.CannotBuy);
         }
 
         private partial void OnClickCloseShopBtn()
@@ -187,14 +186,14 @@ namespace GameLogic
             if (m_closing)
                 return;
 
-            SoundConfigMgr.Instance.Play(SOUND_CLOSE, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(SOUND_CLOSE);
             PlayClose();
         }
 
         // 购买点击音效 1100037 加按下反馈。
         private void PlayPress(Transform button)
         {
-            SoundConfigMgr.Instance.Play(SOUND_BUY_CLICK, DGame.AudioType.UISound);
+            MergeSounds.PlayUI(MergeSounds.BuyClick);
             button.DOKill(complete: true);
             button.localScale = Vector3.one;
             DOTween.Sequence().SetTarget(button).SetLink(gameObject)

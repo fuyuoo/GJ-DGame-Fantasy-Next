@@ -3,19 +3,21 @@ using GameLogic;
 using static ControlledRules;
 
 /// <summary>
-/// 订单栏、领取入口、领日奖励与恢复（原 PlayMode <c>ClaimEntryWaitsForAnEarlierOrderThatIsStillPlaying</c>、
+/// 订单栏、进度卡、领日奖励与恢复（原 PlayMode <c>ClaimEntryWaitsForAnEarlierOrderThatIsStillPlaying</c>、
 /// <c>DeliveringTheSelectedPieceClearsTheSelectionWhenItLands</c>、<c>OrderBarClaimEntryAndRewardPopupFollowTheRulesPassedIn</c>，
 /// 以及 <c>GmDeliversTheDaysOrdersAndClaimsTheDayRewardBehindAModalPopup</c>、<c>RestoringWhileOrderCardsSlideRebuildsTheOrderBarFromTheFullState</c>
-/// 的逻辑断言）。交付与领取在提交时立即结算，订单卡、领取入口和换天在表现落地时才变；领日奖励的表现时机见 <see cref="DayClaimCases"/>。
+/// 的逻辑断言）。交付与领取在提交时立即结算，订单卡、今日进度、进度卡状态和换天在表现落地时才变；领日奖励的表现时机见 <see cref="DayClaimCases"/>。
 /// </summary>
 internal static class OrderCases
 {
     public static (string Name, Action Run)[] All() =>
     [
-        (nameof(ClaimEntryWaitsForTheSlowestOrder), ClaimEntryWaitsForTheSlowestOrder),
+        (nameof(ProgressCardCountsFinishedOrders), ProgressCardCountsFinishedOrders),
+        (nameof(ProgressCardBecomesClaimableAfterTheLastOrderLands), ProgressCardBecomesClaimableAfterTheLastOrderLands),
+        (nameof(ProgressCardShowsTheNextDayOnceReleased), ProgressCardShowsTheNextDayOnceReleased),
+        (nameof(LastConfiguredDayNeverBecomesClaimable), LastConfiguredDayNeverBecomesClaimable),
         (nameof(DeliveringTheSelectedPieceClearsTheSelectionOnLanding), DeliveringTheSelectedPieceClearsTheSelectionOnLanding),
         (nameof(OrderCardStaysUntilItsCompletionLands), OrderCardStaysUntilItsCompletionLands),
-        (nameof(ClaimEntryAppearsAfterTheLastOrderLands), ClaimEntryAppearsAfterTheLastOrderLands),
         (nameof(OrderViewDataFollowsTheSessionRules), OrderViewDataFollowsTheSessionRules),
         (nameof(RestoreDropsTasksAndRebuildsOrdersFromTheFullState), RestoreDropsTasksAndRebuildsOrdersFromTheFullState),
         (nameof(OrderCardBecomesDeliverableOnce), OrderCardBecomesDeliverableOnce),
@@ -47,10 +49,57 @@ internal static class OrderCases
         ]));
 
     /// <summary>
-    /// 先交付 Big（最后落地的是进临时奖励仓的棋子），紧接着交付 Small（当天最后一单）。Small 先播完：只有它的金币落地，
-    /// Big 还在播，入口不出现；Big 的每一条表现播放期间都核对一次，全部播完才出现领取入口。
+    /// 今日进度按订单完成落地计数：交付后、完成落地前不变，落地即加一；进度弹窗的 x/y 与日奖励跟着订单栏显示的经营日。
+    /// 最后一单的完成落地后逻辑上已可领取，但它的表现还在播时进度卡仍是进行中（满进度），点它打开进度弹窗。
     /// </summary>
-    private static void ClaimEntryWaitsForTheSlowestOrder()
+    private static void ProgressCardCountsFinishedOrders()
+    {
+        var board = TwoOrderDay();
+        var data = board.View.Data;
+        var popup = data.ProgressPopup;
+        board.AssertProgress(MergeProgressCard.InProgress, 0, 2, "开局");
+        Check.Equal(1, popup.Day, "进度弹窗：第 1 天");
+        Check.True(popup.ShowsReward, "进度弹窗：不是最后一个配置日，显示说明与奖励");
+        Check.Sequence(board.Session.Rules.Days[0].Rewards, popup.Rewards, "进度弹窗：奖励取当天的日奖励");
+
+        board.Logic.DeliverOrder(Big);
+        while (board.View.Pending.First() is { Event.Kind: not MergeEventKind.OrderDelivered } play)
+        {
+            board.AssertProgress(MergeProgressCard.InProgress, 0, 2, $"Big 的 {play.Event.Kind} 播完前");
+            play.Complete();
+        }
+        board.AssertProgress(MergeProgressCard.InProgress, 0, 2, "Big 的完成落地前");
+        board.View.Pending.First().Land();
+        board.AssertProgress(MergeProgressCard.InProgress, 1, 2, "Big 的完成落地后加一");
+        Check.Equal(1, popup.Done, "进度弹窗的已完成数跟着加一");
+        Check.Equal(2, popup.Total, "进度弹窗的总数");
+        board.View.CompleteAll();
+        board.AssertProgress(MergeProgressCard.InProgress, 1, 2, "Big 播完");
+
+        board.Logic.DeliverOrder(Small);
+        Check.True(board.Session.State.DayRewardReady, "逻辑上已可领取");
+        while (board.View.Pending.First() is { Event.Kind: not MergeEventKind.OrderDelivered } play)
+            play.Complete();
+        board.View.Pending.First().Land();
+        board.AssertProgress(MergeProgressCard.InProgress, 2, 2, "最后一单的完成落地后满进度，表现还在播仍是进行中");
+        while (board.View.Pending.FirstOrDefault() is { } play)
+        {
+            play.Land();
+            board.AssertProgress(MergeProgressCard.InProgress, 2, 2, $"最后一单的 {play.Event.Kind} 播完前仍是进行中");
+            board.Logic.TapProgressCard();
+            play.Complete();
+        }
+        Check.Equal(2, board.Session.Submitted.Count, "进行中点进度卡不提交领取");
+        Check.True(board.View.ProgressPopups > 0, "进行中点进度卡打开进度弹窗");
+        board.AssertProgress(MergeProgressCard.Claimable, 2, 2, "全部播完后可领取");
+    }
+
+    /// <summary>
+    /// 取代原 <c>ClaimEntryWaitsForTheSlowestOrder</c> 与 <c>ClaimEntryAppearsAfterTheLastOrderLands</c>：
+    /// 只交付一单时不可领取；先交付 Big（最后落地的是进临时奖励仓的棋子），紧接着交付 Small（当天最后一单），Small 先播完，
+    /// Big 的每一条表现播放期间都核对一次，期间点进度卡不提交；全部播完才可领取。未领取期间棋盘照常可用。
+    /// </summary>
+    private static void ProgressCardBecomesClaimableAfterTheLastOrderLands()
     {
         var board = TwoOrderDay();
         var data = board.View.Data;
@@ -62,25 +111,87 @@ internal static class OrderCases
         Check.Equal(2, board.Session.Committed.Count, "两单都交付成功");
         Check.True(board.Session.State.OrderDone.All(done => done), "逻辑上两单都完成");
         Check.True(board.Session.State.DayRewardReady, "逻辑上已经可领取");
-        Check.True(!data.CanClaimDay, "表现播完前不出现领取入口");
+        Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "表现播完前不可领取");
 
         CompleteOrder(board, SmallOrder);
         Check.Equal(before.Gold + SmallGold, data.Gold, "后交付的最后一单先播完，只有它的金币落地");
         Check.Equal(0, data.DepotCount, "先交付的订单还没播完，它的奖励棋子没落地");
-        Check.True(!data.CanClaimDay, "先交付的订单还在播时不出现领取入口");
+        board.AssertProgress(MergeProgressCard.InProgress, 1, 2, "先交付的订单还在播时不可领取");
 
         int checkedPlays = 0;
         while (board.View.Pending.FirstOrDefault() is { } play)
         {
             play.Land();
-            Check.True(!data.CanClaimDay, $"先交付的订单第 {checkedPlays + 1} 条表现落地后、播完前不出现领取入口");
+            Check.Equal(MergeProgressCard.InProgress, data.ProgressCard,
+                $"先交付的订单第 {checkedPlays + 1} 条表现落地后、播完前不可领取");
+            board.Logic.TapProgressCard();
             play.Complete();
             checkedPlays++;
         }
         Check.True(checkedPlays > 1, "在先交付的订单播放期间核对过");
-        Check.True(data.CanClaimDay, "所有订单的表现播完后出现领取入口");
+        Check.Equal(2, board.Session.Submitted.Count, "可领取前点进度卡不提交");
+        board.AssertProgress(MergeProgressCard.Claimable, 2, 2, "所有订单的表现播完后可领取");
         Check.Equal(0, data.Orders.Count, "订单栏里没有订单卡");
         board.AssertShows(board.Session.State, "全部落地后");
+
+        board.Logic.Drag(LeftoverPlain, EmptyCell);
+        Check.Equal(MergeRejection.None, board.Session.Submitted[^1].Rejection, "未领取日奖励时棋盘照常可用");
+    }
+
+    /// <summary>
+    /// 点可领取的进度卡进入领取中（满进度）；放行后进度卡是新一天的 0 / N（第 2 天一单），经营日、订单栏和进度弹窗仍是旧值；
+    /// 换天生效后经营日与进度卡一致。
+    /// </summary>
+    private static void ProgressCardShowsTheNextDayOnceReleased()
+    {
+        var board = TwoOrderDay();
+        var data = board.View.Data;
+        board.Logic.DeliverOrder(Big);
+        board.Logic.DeliverOrder(Small);
+        board.View.CompleteAll();
+        board.AssertProgress(MergeProgressCard.Claimable, 2, 2, "两单播完");
+
+        board.Logic.TapProgressCard();
+        Check.Equal(MergeCommandType.ClaimDayReward, board.Session.Committed[^1].Command.Kind, "点可领取的进度卡提交领取");
+        board.AssertProgress(MergeProgressCard.Claiming, 2, 2, "放行前是领取中，满进度");
+
+        board.View.Pending.Single().Land();
+        board.AssertProgress(MergeProgressCard.Released, 0, 1, "放行后是新一天的 0 / 1");
+        Check.Equal(1, data.Day, "放行后经营日仍是旧值");
+        Check.Equal(0, data.Orders.Count, "放行后订单栏仍是前一天的（已交付完）");
+        Check.True(data.ProgressPopup is { Day: 1, Done: 2, Total: 2 }, "进度弹窗仍跟订单栏显示的前一天");
+
+        board.View.CompleteAll();
+        Check.Equal(2, data.Day, "换天生效");
+        board.AssertProgress(MergeProgressCard.InProgress, 0, 1, "换天生效后是新一天的进行中");
+        Check.True(data.ProgressPopup is { Day: 2, Done: 0, Total: 1 }, "进度弹窗换到新一天");
+    }
+
+    /// <summary>
+    /// 最后一个配置日（只配了 1 天）：进行中与做完后进度弹窗都没有说明和奖励；做完后满进度的已完结，不会可领取，
+    /// 点进度卡打开进度弹窗、不提交。
+    /// </summary>
+    private static void LastConfiguredDayNeverBecomesClaimable()
+    {
+        const int order = 301;
+        var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
+            orders: [new(order, [new(Plain, 1)], [Gold(1)])], days: [new(1, [Gold(9)], [order])]));
+        var data = board.View.Data;
+        board.AssertProgress(MergeProgressCard.InProgress, 0, 1, "开局");
+        Check.True(data.ProgressPopup is { Day: 1, Done: 0, Total: 1, ShowsReward: false, Rewards.Count: 0 },
+            "进行中：进度弹窗没有说明和奖励");
+
+        board.Logic.DeliverOrder(0);
+        board.View.CompleteAll();
+        Check.True(!board.Session.State.DayRewardReady, "逻辑上不可领取");
+        board.AssertProgress(MergeProgressCard.Finished, 1, 1, "做完后已完结");
+        Check.True(data.ProgressPopup is { Day: 1, Done: 1, Total: 1, ShowsReward: false, Rewards.Count: 0 },
+            "已完结：进度弹窗没有说明和奖励");
+
+        int submitted = board.Session.Submitted.Count;
+        board.Logic.TapProgressCard();
+        Check.Equal(submitted, board.Session.Submitted.Count, "点已完结的进度卡不提交");
+        Check.Equal(1, board.View.ProgressPopups, "点已完结的进度卡打开进度弹窗");
     }
 
     /// <summary>选中的棋子被订单交付扣走：扣除落地前仍选中，落地后取消选中，信息栏不再显示它。</summary>
@@ -108,7 +219,7 @@ internal static class OrderCases
 
     /// <summary>
     /// 交付后逻辑立即完成、发金币、按需求数量扣棋子（棋盘不够时从背包扣）。完成动画落地前订单卡留在原位、按凑齐显示但不能再点，
-    /// 金币是旧值、领取入口不出现；订单完成落地后卡片离开订单栏，金币落地后入账。
+    /// 金币是旧值、进度卡是进行中；订单完成落地后卡片离开订单栏，金币落地后入账。
     /// </summary>
     private static void OrderCardStaysUntilItsCompletionLands()
     {
@@ -131,7 +242,7 @@ internal static class OrderCases
         var card = data.Orders.Single(order => order.Index == Big);
         Check.True(card.Ready && !card.Deliverable, "完成动画播完前订单卡还在，按凑齐显示、不能再点");
         Check.Equal(before.Gold, data.Gold, "金币落地前显示旧值");
-        Check.True(!data.CanClaimDay, "订单动画结束前没有领取入口");
+        Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, "订单动画结束前进度卡是进行中");
         board.Logic.DeliverOrder(Big);
         Check.Equal(1, board.Session.Submitted.Count(item => item.Command.Kind == MergeCommandType.DeliverOrder),
             "正在播放完成动画的订单卡不能再点");
@@ -153,36 +264,6 @@ internal static class OrderCases
         Check.Equal(0, board.Session.State.Backpack.Count, "棋盘上没有 1 时从背包扣");
         board.View.CompleteAll();
         Check.Equal(0, data.Orders.Count, "两单都播完后订单栏为空");
-    }
-
-    /// <summary>当天还有订单没完成时没有领取入口、领不了；最后一单的表现全部播完才出现入口。未领取期间棋盘照常可用。</summary>
-    private static void ClaimEntryAppearsAfterTheLastOrderLands()
-    {
-        var board = TwoOrderDay();
-        var data = board.View.Data;
-        Check.True(!data.CanClaimDay, "订单没有全部完成时没有领取入口");
-
-        board.Logic.DeliverOrder(Big);
-        board.View.CompleteAll();
-        Check.True(!board.Session.State.DayRewardReady && !data.CanClaimDay, "还有一单没完成时不可领取");
-        board.Logic.ClaimDayReward();
-        Check.Equal(1, board.Session.Submitted.Count, "没有入口时领取不提交");
-
-        board.Logic.DeliverOrder(Small);
-        Check.True(board.Session.State.DayRewardReady, "当天订单全部完成后日奖励可领取");
-        while (board.View.Pending.FirstOrDefault() is { } play)
-        {
-            play.Land();
-            Check.True(!data.CanClaimDay, $"最后一单的 {play.Event.Kind} 播完前没有领取入口");
-            board.Logic.ClaimDayReward();
-            play.Complete();
-        }
-        Check.Equal(2, board.Session.Submitted.Count, "入口出现前点领取不提交");
-        Check.True(data.CanClaimDay, "最后一单的订单动画结束后出现领取入口");
-        Check.Equal(0, data.Orders.Count, "订单栏里没有订单卡");
-
-        board.Logic.Drag(LeftoverPlain, EmptyCell);
-        Check.Equal(MergeRejection.None, board.Session.Submitted[^1].Rejection, "未领取日奖励时棋盘照常可用");
     }
 
     /// <summary>
@@ -243,8 +324,8 @@ internal static class OrderCases
             $"{group}：第 1 天的订单都交付了");
         AssertGains(data, opening, afterOrders, $"{group}：订单奖励取会话规则的订单表");
 
-        Check.True(data.CanClaimDay, $"{group}：出现领取入口");
-        board.Logic.ClaimDayReward();
+        Check.Equal(MergeProgressCard.Claimable, data.ProgressCard, $"{group}：进度卡可领取");
+        board.Logic.TapProgressCard();
         var claim = board.Session.Committed[^1];
         Check.Equal(1, claim.Events.Single(item => item.Kind == MergeEventKind.DayAdvanced).FinishedDay,
             $"{group}：换天事件带刚完成的经营日（奖励弹窗按它取会话规则的日奖励）");
@@ -402,8 +483,8 @@ internal static class OrderCases
         board.Logic.DeliverOrder(0);
         board.Logic.DeliverOrder(1);
         view.CompleteAll();
-        Check.True(data.CanClaimDay, "两单交付后出现领取入口");
-        board.Logic.ClaimDayReward();
+        Check.Equal(MergeProgressCard.Claimable, data.ProgressCard, "两单交付后进度卡可领取");
+        board.Logic.TapProgressCard();
         Check.Sequence([MergeEventKind.DayAdvanced], view.Pending.Select(play => play.Event.Kind), "先只播换天");
         Check.Equal(0, data.Orders.Count, "放行前订单栏为空");
         Check.Sequence([], view.BecameDeliverable, "放行前不标");

@@ -18,10 +18,17 @@ namespace GameLogic
         /// 取消后尽快结束，回调调不调都会被忽略。
         /// 换天（<see cref="MergeEventKind.DayAdvanced"/>，奖励弹窗）的 <paramref name="land"/> 是“放行”：玩家点下领取时调用，
         /// 队列在这次调用里起播这条指令的其余全部事件（日奖励收益、经营日遮罩）；没放行就 <paramref name="complete"/> 视为放行加播完。
-        /// 换天的显示变化不随它落地，等换天与其余事件全部播完才生效。
+        /// 换天的显示变化不随它落地：换天与其余事件全部播完后队列再请求 <see cref="PlayNewDay"/>，回报完成才生效。
         /// </summary>
         /// <param name="command">产生这条事件的指令：订单奖励从订单卡飞出，日奖励从奖励弹窗飞出。</param>
         void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token);
+
+        /// <summary>
+        /// 播放新一天弹窗（日历从 <paramref name="oldDay"/> 翻到 <paramref name="newDay"/>），立即返回。领日奖励的其余表现全部播完、
+        /// 奖励弹窗已关后由队列请求；自然结束、跳过、打开失败或播放出错都调用一次 <paramref name="complete"/>（可以在本方法返回前同步调用），
+        /// 换天的显示变化（经营日、新一天订单入场、解除整盘模态）这时才生效。取消（跳到终态）后关窗、不再回报（迟到的回报也会被忽略）。
+        /// </summary>
+        void PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token);
 
         /// <summary>把正在播放的补间直接完成。</summary>
         void CompleteAnimations();
@@ -34,6 +41,9 @@ namespace GameLogic
 
         /// <summary>详情页点“前往商城”：详情页已随这次整体重算关闭，打开商城。</summary>
         void OpenShop();
+
+        /// <summary>点进行中或已完结的进度卡、或点顶栏日历：打开进度弹窗（显示参数在 <see cref="MergeBoardViewData.ProgressPopup"/>）。</summary>
+        void OpenProgressPopup();
     }
 
     /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
@@ -51,8 +61,8 @@ namespace GameLogic
     /// 棋盘页的界面逻辑：交互入口、拒绝提示、显示参数组装和同步状态文字。逻辑在提交时立即结算；
     /// 每条指令的结果交给 <see cref="MergePresentationQueue"/> 播放，落地时才更新 <see cref="MergeBoardShownState"/>
     /// 里界面当前显示的内容（格子、顶栏资源、临时奖励仓）。花费不延迟。
-    /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失，当天所有订单的表现都播完才出现领取日奖励入口；
-    /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩）播完前整个棋盘不可操作，播完才显示新一天的订单。
+    /// 订单栏同样延迟：订单在完成动画播完后才从栏里消失、今日进度才加一，当天所有订单的表现都播完进度卡才可领取；
+    /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩，之后的新一天弹窗）播完前整个棋盘不可操作，播完才显示新一天的订单。
     /// 棋盘空闲时自动提交非玩家输入的商城结算与自动补位（见 <see cref="SubmitIdleCommands"/>）。
     /// 商城和体力不足弹窗不算模态：开着时表现任务、商城结算与自动补位照常。
     /// </summary>
@@ -180,7 +190,7 @@ namespace GameLogic
             data.Selected = m_shown.Selected;
             data.CanInteract = CanInteract;
             data.CanRetry = m_session.CanRetry;
-            data.CanClaimDay = ClaimShown;
+            ShowProgress(data);
             data.OrdersEntering = m_shown.OrdersEntering;
             m_shown.OrdersEntering = false;
             ShowOrders(data, now);
@@ -262,7 +272,7 @@ namespace GameLogic
         /// <summary>
         /// 货架区：界面显示的经营日到了解锁经营日、且货架生成过（版本不为 0）才显示；解锁后第一次商城结算被接受前不显示。
         /// 每格按最新逻辑状态给出棋子、当前价、折扣角标与剩余，以及订单关系底框（棋子是订单栏里某张订单的需求棋子）；
-        /// 下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。订单栏需求项的“商城可购”角标也在这里按在售判定填上。
+        /// 下次刷新时间是时间变化点，到点整体重算，空闲时提交商城结算。货架区显示时同时填订单栏的商城可购角标（<see cref="ShowShopBadges"/>）。
         /// </summary>
         private void ShowShelf(MergeBoardViewData data, IMergeQuery now)
         {
@@ -271,15 +281,12 @@ namespace GameLogic
             if (!MergeGame.IsShelfUnlocked(rules.Shop, m_shown.Day) || now.ShelfRevision == 0)
                 return;
 
+            ShowShopBadges(data, now);
             var needed = new HashSet<int>();
             foreach (var order in data.Orders)
             {
-                for (int i = 0; i < order.Requirements.Count; i++)
-                {
-                    int piece = order.Requirements[i].PieceId;
-                    needed.Add(piece);
-                    order.ShopBadges[i] = MergeGame.TryFindShelfSale(rules, now, piece, out _);
-                }
+                foreach (var requirement in order.Requirements)
+                    needed.Add(requirement.PieceId);
             }
 
             long next = MergeGame.NextShelfRefreshTime(rules.Shop, m_shownTime);
@@ -293,6 +300,19 @@ namespace GameLogic
                 int piece = now.ShelfPieces[slot];
                 data.ShelfSlots[slot] = new MergeShelfSlotView(piece, MergeGame.ShelfSlotPrice(rules, now, slot).Price,
                     now.ShelfFirstDiscounts[slot], now.ShelfRemaining[slot], needed.Contains(piece));
+            }
+        }
+
+        /// <summary>
+        /// 订单栏需求项的“商城可购”角标：按最新逻辑状态的在售判定填上。只在货架区显示时调用（同 <see cref="ShowShelf"/> 的前提），
+        /// 否则角标保持不显示。
+        /// </summary>
+        private void ShowShopBadges(MergeBoardViewData data, IMergeQuery now)
+        {
+            foreach (var order in data.Orders)
+            {
+                for (int i = 0; i < order.Requirements.Count; i++)
+                    order.ShopBadges[i] = MergeGame.TryFindShelfSale(m_session.Rules, now, order.Requirements[i].PieceId, out _);
             }
         }
 
@@ -453,16 +473,74 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 领取入口是否显示：可领取已经落地，没有订单的表现还在播，也还没在奖励弹窗点领取（来源点领取即收起入口）。
-        /// 各单的表现并行播放，后交付的一单可能先播完，入口要等最慢的一单。
+        /// 进度卡状态，按显示状态给出：领取后整盘模态期间以放行为界分领取中与已放行；否则可领取已经落地、
+        /// 没有订单的表现还在播时可领取（各单并行播放，要等最慢的一单）；最后一个配置日的订单全部落地为已完结；其余为进行中。
         /// </summary>
-        private bool ClaimShown => m_shown.DayRewardReady && !m_queue.PlaysOrder && !m_queue.DayReleased;
-
-        /// <summary>领取日奖励并换天；入口显示出来之后才能领。</summary>
-        public void ClaimDayReward()
+        private MergeProgressCard ProgressCard
         {
-            if (ClaimShown)
-                Submit(MergeCommand.ClaimDayReward());
+            get
+            {
+                if (m_session.State == null)
+                    return MergeProgressCard.Hidden;
+                if (m_shown.Modal)
+                    return m_queue.DayReleased ? MergeProgressCard.Released : MergeProgressCard.Claiming;
+                if (m_shown.DayRewardReady && !m_queue.PlaysOrder)
+                    return MergeProgressCard.Claimable;
+                return m_shown.Day == m_session.Rules.Days.Count && Array.TrueForAll(m_shown.Done, done => done)
+                    ? MergeProgressCard.Finished
+                    : MergeProgressCard.InProgress;
+            }
+        }
+
+        /// <summary>
+        /// 今日进度按落地的订单完成计数；放行后进度卡已是新一天（逻辑经营日）的 0 / N，订单栏与经营日仍是旧值。
+        /// 进度弹窗跟订单栏显示的经营日，最后一个配置日不显示说明与奖励。
+        /// </summary>
+        private void ShowProgress(MergeBoardViewData data)
+        {
+            var days = m_session.Rules.Days;
+            int done = 0;
+            foreach (bool item in m_shown.Done)
+                done += item ? 1 : 0;
+            var popup = data.ProgressPopup;
+            popup.Day = m_shown.Day;
+            popup.Done = done;
+            popup.Total = m_shown.Done.Length;
+            popup.ShowsReward = m_shown.Day < days.Count;
+            if (popup.ShowsReward)
+                popup.Rewards = days[m_shown.Day - 1].Rewards;
+
+            data.ProgressCard = ProgressCard;
+            data.ProgressDone = done;
+            data.ProgressTotal = m_shown.Done.Length;
+            if (data.ProgressCard == MergeProgressCard.Released)
+            {
+                data.ProgressDone = 0;
+                data.ProgressTotal = days[m_session.State.Day - 1].OrderIds.Count;
+            }
+        }
+
+        /// <summary>
+        /// 点进度卡：进行中与已完结打开进度弹窗；可领取时提交领取日奖励（不可提交时无效）；领取中、已放行无效。
+        /// </summary>
+        public void TapProgressCard()
+        {
+            switch (ProgressCard)
+            {
+                case MergeProgressCard.InProgress or MergeProgressCard.Finished:
+                    m_view.OpenProgressPopup();
+                    break;
+                case MergeProgressCard.Claimable:
+                    Submit(MergeCommand.ClaimDayReward());
+                    break;
+            }
+        }
+
+        /// <summary>点顶栏日历：打开进度弹窗；领取后到换天生效前整盘模态，无效。</summary>
+        public void TapDay()
+        {
+            if (m_session.State != null && !m_shown.Modal)
+                m_view.OpenProgressPopup();
         }
 
         /// <summary>
@@ -656,7 +734,7 @@ namespace GameLogic
             m_hints.Sort();
         }
 
-        /// <summary>临时奖励仓是栈：领取入口上显示的那一个（最后入仓的）。</summary>
+        /// <summary>点临时奖励仓入口：把仓顶那一件（最后入仓、入口上正显示的，不含还在飞向仓的）领取到棋盘空格。</summary>
         public void ClaimReward()
         {
             var state = m_session.State;
