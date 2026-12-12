@@ -108,7 +108,7 @@
 | `Requirements/RequirementItem` ×2 | 按需求数量显示 1 或 2 个；需求满足时底板变绿 | `OrdeItem_Logic.cs:638`、`:670`；图 01、21 |
 | `GameButton`（绿色对勾，卡片上方） | 订单全部需求满足时显示 | `OrdeItem_Logic.cs:1226`；图 21 |
 | `Rewards/reward` ×2 | 按奖励数量显示，文字 `+N` | `OrdeItem_Logic.cs:565-600` |
-| `Fire` + 数字、`Smile`、`buffGroup`、`stargeReward`、`OrderTpye`、`OrderShopBadge` | 人气、好评、Buff、阶段奖励、可购买标记；离线第 1 天全部隐藏 | `OrdeItem_Logic.cs:1163-1165`、`:1177-1182`、`:1482`、`:1508`、`:242`；`dump-19-*.txt` |
+| `Fire` + 数字、`Smile`、`buffGroup`、`stargeReward`、`OrderTpye`、`OrderShopBadge` | 人气、好评、Buff、阶段奖励离线第 1 天隐藏；可购买标记 `OrderShopBadge`（本工程 `m_goShopBadge`）在需求棋子正在货架出售时显示，只看在售（[#214](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/214)） | `OrdeItem_Logic.cs:1163-1165`、`:1177-1182`、`:1482`、`:1508`、`:242`；`dump-19-*.txt` |
 | `dingdanwancheng`、`fx_guesscolor_correct`、`lihua` | 完成特效，默认隐藏 | `OrdeItem_Logic.cs:195-197` |
 
 ## 7. 背包（UI_Backpack）
