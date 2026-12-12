@@ -134,7 +134,7 @@ internal static class PresentationLandingCases
     }
 
     /// <summary>
-    /// 戳破气泡：逻辑立即换成替换棋子、不花钻石；落地前格子仍显示气泡和里面的棋子、格子锁定；
+    /// 戳破气泡：确认提交后逻辑立即换成替换棋子、不花钻石；落地前格子仍显示气泡和里面的棋子、格子锁定；
     /// 落地后显示替换棋子，气泡按钮隐藏。
     /// </summary>
     private static void PoppedBubbleShowsItsReplacementOnlyAfterLanding()

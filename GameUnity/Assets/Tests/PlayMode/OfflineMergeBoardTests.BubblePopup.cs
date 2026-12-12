@@ -53,21 +53,37 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(BubbleActive(right), Is.True);
 
         yield return PutBubble(session, left, 4);
-        var before = session.State;
-        yield return RequestCheckedBubble();
-        yield return WaitFor(() => !Exists(nameof(MergeBubblePopupUI)) && !BubbleActive(left), "到期自动关窗", 10);
-        Assert.That(session.State, Is.SameAs(before), "计时只更新投影，没有提交新指令");
-        int coin = session.Rules.Settings.BubbleExpirePieceId;
-        Assert.That(session.Project().Cells[left], Is.EqualTo(coin));
-        Assert.That(IconName(left), Is.EqualTo(TbMergePieceConfig.DataMap[coin].Icon));
-        yield return CaptureSettled("gm-bubble-expired");
+        int commits = 0;
+        void OnCommitted(IMergeBoardSession source, MergeCommitted commit)
+        {
+            if (source == session)
+                commits++;
+        }
 
-        yield return Tap(right);
-        yield return RequestCheckedBubble();
-        GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-        yield return null;
-        Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
-        Assert.That(session.State, Is.SameAs(before));
+        GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+        try
+        {
+            yield return RequestCheckedBubble();
+            yield return WaitFor(() => !Exists(nameof(MergeBubblePopupUI)) && !BubbleActive(left), "到期自动关窗", 10);
+            Assert.That(commits, Is.Zero, "计时只更新投影，没有提交新指令");
+            Assert.That(session.State.States[left], Is.EqualTo(CellState.Bubble));
+            int coin = session.Rules.Settings.BubbleExpirePieceId;
+            Assert.That(session.Project().Cells[left], Is.EqualTo(coin));
+            Assert.That(IconName(left), Is.EqualTo(TbMergePieceConfig.DataMap[coin].Icon));
+            yield return CaptureSettled("gm-bubble-expired");
+
+            yield return Tap(right);
+            yield return RequestCheckedBubble();
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            yield return null;
+            Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
+            Assert.That(commits, Is.Zero, "关闭棋盘不提交新指令");
+            Assert.That(session.State.States[right], Is.EqualTo(CellState.Bubble));
+        }
+        finally
+        {
+            GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
+        }
     }
 
     [UnityTest]
@@ -129,8 +145,8 @@ public sealed partial class OfflineMergeBoardTests
                 yield return CaptureSettled($"bubble-popup-{locale}");
 
                 var popup = Find(nameof(MergeBubblePopupUI));
-                Assert.That(Find("m_imgBubbleTarget").GetComponent<Image>().sprite, Is.SameAs(icon));
-                Assert.That(Find(popup, "i_s_BubbleReward01").GetComponent<Image>().sprite.name,
+                Assert.That(EnabledGraphic<Image>(Find(popup, "m_imgBubbleTarget")).sprite, Is.SameAs(icon));
+                Assert.That(EnabledGraphic<Image>(Find(popup, "i_s_BubbleReward01")).sprite.name,
                     Is.EqualTo("MelodyBubbleShell"));
                 Assert.That(Exists("m_goBubbleCheck"), Is.False);
                 var labels = popup.GetComponentsInChildren<UITextIDBinder>();
@@ -138,14 +154,14 @@ public sealed partial class OfflineMergeBoardTests
                 for (int id = 51000240; id <= 51000245; id++)
                 {
                     var label = labels.Single(item => item.TextID == id);
-                    var text = label.GetComponent<Text>();
+                    var text = EnabledGraphic<Text>(label.gameObject);
                     Assert.That(text.text, Is.Not.Empty.And.EqualTo(G.R(id)));
                     Assert.That(text.cachedTextGenerator.characterCountVisible, Is.GreaterThanOrEqualTo(text.text.Length),
                         $"文案截断 {id} {locale}");
                 }
 
                 yield return ClickDetailButton(Find("m_toggleBubbleSkip"));
-                Assert.That(Exists("m_goBubbleCheck"), Is.True);
+                Assert.That(EnabledGraphic<Image>(Find(popup, "m_goBubbleCheck")).sprite, Is.Not.Null);
                 yield return CaptureSettled($"bubble-popup-checked-{locale}");
                 yield return ClickDetailButton(Find("m_btnCancelBubble"));
                 Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);

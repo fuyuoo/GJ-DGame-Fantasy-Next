@@ -338,24 +338,41 @@ public sealed class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator BubbleConfirmationIsCancelledByServerCorrection() => Run(PlayOnline(CorrectBubble));
 
-    private static IEnumerator CorrectBubble(OnlineFixture online)
+    // 开局满盘时直接把可入包棋子拖入背包，合成后的掉落可能再次占满棋盘。
+    private static IEnumerator PrepareBubbleCell(OnlineFixture online)
     {
         yield return online.Login();
         var session = online.BoardSession;
-        var pair = FirstMergeablePair(session);
-        yield return PlayStep(session, MergeCommand.Drag(pair.Source, pair.Target));
+        var state = session.State;
+        if (state.States.Contains(CellState.Empty))
+            yield break;
+
+        int source = Enumerable.Range(0, state.Cells.Count).First(i =>
+            MergeCellAccess.CanDrag(session.Rules, state, i) &&
+            MergeCellAccess.Allows(session.Rules, state.States[i], CellAction.Store) &&
+            session.Rules.Pieces[state.Cells[i]].Kind != PieceKind.Emitter);
+        yield return DragToBag(source);
+        yield return WaitForIdle();
+        Assert.That(session.State.States, Does.Contain(CellState.Empty));
         yield return online.AssertConfirmedAsPredicted("腾出气泡格");
+    }
+
+    private static IEnumerator CorrectBubble(OnlineFixture online)
+    {
+        yield return PrepareBubbleCell(online);
+        var session = online.BoardSession;
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
         online.HoldFirstConfirmation = true;
         online.CorruptHeldDigest = true;
-        yield return PutBubble(session, pair.Source);
+        yield return PutBubble(session, cell);
         yield return WaitFor(() => online.HeldConfirmation != null, "暂扣放气泡的服务器确认");
         yield return RequestCheckedBubble();
         Release(ref online.HeldConfirmation);
         yield return WaitForRestoredPresentation(online, session, 0);
         Assert.That(session.NeedsReplay, Is.True, "确认摘要冲突触发快照纠正");
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
-        Assert.That(BubbleActive(pair.Source), Is.True);
-        yield return Tap(pair.Source);
+        Assert.That(BubbleActive(cell), Is.True);
+        yield return Tap(cell);
         yield return RequestCheckedBubble();
         yield return ClickDetailButton(Find("m_btnCancelBubble"));
         Assert.That(online.Commits.Any(item => item.Command.Kind == MergeCommandType.PopBubble), Is.False);
@@ -366,11 +383,9 @@ public sealed class OnlineMergeBoardTests
 
     private static IEnumerator BubbleLogin(OnlineFixture online)
     {
-        yield return online.Login();
+        yield return PrepareBubbleCell(online);
         var session = online.BoardSession;
-        var pair = FirstMergeablePair(session);
-        int cell = pair.Source;
-        yield return PlayStep(session, MergeCommand.Drag(cell, pair.Target));
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
         yield return PutBubble(session, cell);
         int before = online.Commits.Count;
         yield return RequestCheckedBubble();
