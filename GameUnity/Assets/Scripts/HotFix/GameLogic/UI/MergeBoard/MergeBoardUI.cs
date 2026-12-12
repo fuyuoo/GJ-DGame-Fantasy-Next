@@ -69,6 +69,9 @@ namespace GameLogic
                 OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Shop)
             };
             m_viewLogic = new MergeBoardViewLogic(session, this, new MergeBoardTexts(), new MergePieceDetailConfig());
+            // 链卡同步取订单底图。先缓存两种共用底图，避免同帧棋盘格的异步 SetSprite 尚未完成时重复注册。
+            m_icons.Get(MergeOrderBar.ORDER_PARTIAL);
+            m_icons.Get(MergeOrderBar.ORDER_READY);
             m_detailPage = new MergePieceDetailPage
             {
                 Icons = m_icons, ShowPiece = m_viewLogic.ShowDetailPiece, OpenSource = m_viewLogic.OpenDetailSource,

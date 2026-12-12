@@ -1,6 +1,6 @@
 {
     "name": "DGame.Tooling.Editor.Tests",
-    "references": ["YooAsset.Editor", "DGame.Runtime", "HybridCLR.Editor", "Obfuz.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "references": ["YooAsset.Editor", "DGame.Runtime", "GameProto", "HybridCLR.Editor", "Obfuz.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
     "includePlatforms": ["Editor"],
     "overrideReferences": true,
     "precompiledReferences": ["nunit.framework.dll", "dnlib.dll"],

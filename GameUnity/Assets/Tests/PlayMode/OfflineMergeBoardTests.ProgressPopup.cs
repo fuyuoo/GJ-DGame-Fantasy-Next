@@ -187,17 +187,19 @@ public sealed partial class OfflineMergeBoardTests
         var popup = Find(nameof(MergeProgressPopupUI));
         var camera = popup.GetComponentInParent<GraphicRaycaster>().eventCamera;
         var shown = SourceScreenRect(button, camera);
+        // 进度弹窗按屏宽等比缩放、垂直居中。把相对屏幕中心的高度也按宽度换算到来源坐标。
+        float mid = s_sourceScreen.y * 0.5f;
+        float scale = Screen.height * s_sourceScreen.x / (Screen.width * s_sourceScreen.y);
+        shown = Rect.MinMaxRect(shown.xMin, mid + (shown.yMin - mid) * scale, shown.xMax, mid + (shown.yMax - mid) * scale);
         float offset = new[] { shown.xMin - s_sourceRewardDetail.xMin, shown.yMin - s_sourceRewardDetail.yMin,
             shown.xMax - s_sourceRewardDetail.xMax, shown.yMax - s_sourceRewardDetail.yMax }.Max(Mathf.Abs);
         Assert.That(offset, Is.LessThanOrEqualTo(SOURCE_LAYOUT_TOLERANCE),
             $"详情按钮 {RectText(shown)} 与来源 {RectText(s_sourceRewardDetail)} 的偏差");
-        var rect = (RectTransform)button.transform;
-        var center = RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.center));
-        Assert.That(RaycastTop(center).transform.IsChildOf(button.transform), Is.True, "详情按钮在最上层、点得到");
         yield return CaptureSettled("progress-popup-reward-detail-button");
 
-        yield return Click(button);
+        yield return ClickDetailButton(button);
         yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点详情按钮打开详情页、开窗动画播完");
+        AssertDetailSafeArea();
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(rewards[1].PieceId)), "打开的是这颗奖励棋子");
         Assert.That(Find(nameof(MergePieceDetailUI)).GetComponent<Canvas>().sortingOrder,
             Is.GreaterThan(popup.GetComponent<Canvas>().sortingOrder), "详情页叠在进度弹窗之上");

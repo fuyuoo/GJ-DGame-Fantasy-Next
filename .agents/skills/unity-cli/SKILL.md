@@ -19,7 +19,7 @@ MCP 工具由客户端配置的 `unity mcp` 服务提供，Pipeline 为原生命
 |---|---|---|
 | 工程与场景查询 | `editor status`、`scene list_open` | `editor_status`、`scene_list_open` |
 | 脚本编译；导表或外部写入后刷新（`script recompile` 先执行 `AssetDatabase.Refresh`） | `test status` → `script recompile` → `script recompile_status` | `test_status` → `script_recompile` → `script_recompile_status` |
-| 测试 | `test list` → `test status` → `test run`（Editor 模式同步返回结果；PlayMode 须异步，之后轮询 `test status`） | `test_list` → `test_status` → `test_run`（PlayMode 也阻塞到结束才返回，不轮询）；有失败时只返回 400 和用例名，消息和堆栈改用 CLI `test status --detail failures --format json` 取；上一轮有失败时 `test_status` 的 400 表示已结束，不表示忙 |
+| 测试 | `test list` → `test status` → `test run`。Editor 同步读取本次结果，PlayMode 异步轮询 `test status` | `test_list` → `test_status` → `test_run`。PlayMode 也阻塞到结束。失败只返回 400 和用例名时，按[操作规程](references/operations.md#编译与测试)区分同步与异步取证。上轮失败后 `test_status` 的 400 表示该轮已结束 |
 | 界面绑定生成与一致性检查（改界面 Prefab 后必做） | `script eval` 调 `DGame.UIScriptGenerator.GenerateBindings` / `CheckAllBindings` → `script recompile` | `script_eval` 同左 → `script_recompile`；签名与用法见 dgame-dev [ui-patterns.md](../dgame-dev/references/ui-patterns.md#生成器入口) |
 | 执行耗时超过 60 秒的菜单（如 `HybridCLR/Generate/All` 约 215 秒） | `editor invoke_menu --path <菜单> --timeout 600` | `editor_invoke_menu` 固定 60 秒超时、没有 timeout 参数，超时返回 504 而菜单仍在执行：不重放，按产物时间戳或 console 游标确认结束；这类菜单是“MCP 已暴露就不改用 CLI”的例外 |
 | 读某次运行的日志 | 运行前取 console 游标，之后 `console get --since <游标> --level error` | 同左，`console_get` 带 `since`、`level`；`tail` 限条数不限字符，每条（含 `level=log`）都带堆栈，只确认有无问题时用 `level=warn`，不用大 `tail` 翻全量；按文本取（含测试打的标记）用 `grep -a '<标记>' "$LOCALAPPDATA/Unity/Editor/Editor.log" \| tail -n 40`；测试的诊断输出直接写到 `.agents/runs/<run-id>/` |

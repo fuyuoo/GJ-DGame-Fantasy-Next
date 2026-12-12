@@ -10,7 +10,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 合成链详情页的订单与商城入口（#214）：订单需求图标与货架格“!”打开详情、“商城可购”角标、货架格订单关系底框、
+/// 合成链详情页的订单与商城入口（#214、#234）：订单需求图标与货架格“!”打开详情、“商城可购”角标、货架格订单关系底框、
 /// 链卡直购的飞行、“在商城中查看”。在售、直购提交、角标与底框的判定由 GameClientTests 的 DetailShopCases 覆盖，这里只看界面。
 /// 货架用规则覆盖在第 1 天解锁；货架生成时第 0 格取订单缺口棋子（spec #200 第 3 步），所以订单需求棋子必定在售。
 /// 正式兜底池就是第 1 天订单的那几颗棋子，这里换成订单表里没有的 6 颗可售棋子，需求不再是缺口后换批就不会再卖它。
@@ -25,13 +25,12 @@ public sealed partial class OfflineMergeBoardTests
         OnShelfBoard(shop => ShelfShop(shop, 1, fallbackPool: NonOrderPool()),
             (session, emitter) => OrderShelfSteps(session, steps, closeShop));
 
-    /// <summary>订单表里没有出现过的可售棋子，按 ID 取 6 颗；<paramref name="priciest"/> 为真时按货架价从高到低取。</summary>
-    private static int[] NonOrderPool(bool priciest = false)
+    /// <summary>订单表里没有出现过的可售棋子，按 ID 取 6 颗。</summary>
+    private static int[] NonOrderPool()
     {
         var ordered = TbMergeOrderConfig.DataList.SelectMany(order => order.Requirements).Select(need => need.PieceId).ToHashSet();
-        var sellable = TbMergePieceConfig.DataList.Where(piece => piece.ShopDiamondPrice > 0 && !ordered.Contains(piece.Id));
-        return (priciest ? sellable.OrderByDescending(piece => piece.ShopDiamondPrice) : sellable.OrderBy(piece => piece.Id))
-            .Select(piece => piece.Id).Take(MergeShopSettings.ShelfSlots).ToArray();
+        return TbMergePieceConfig.DataList.Where(piece => piece.ShopDiamondPrice > 0 && !ordered.Contains(piece.Id))
+            .OrderBy(piece => piece.Id).Select(piece => piece.Id).Take(MergeShopSettings.ShelfSlots).ToArray();
     }
 
     private static IEnumerator OrderShelfSteps(IMergeBoardSession session, System.Func<IMergeBoardSession, int, IEnumerator> steps,
@@ -76,8 +75,16 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>点订单卡上 <paramref name="piece"/> 的需求图标，等详情页开窗动画播完。</summary>
     private static IEnumerator OpenDetailFromOrder(IMergeBoardSession session, int piece)
     {
-        yield return Click(Find(OrderRequirement(session, piece).Item, "m_btnIcon"));
+        yield return ClickDetailButton(Find(OrderRequirement(session, piece).Item, "m_btnIcon"));
         yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点需求图标打开详情页、开窗动画播完");
+        AssertDetailSafeArea();
+    }
+
+    private static IEnumerator OpenDetailFromShelf(int slot)
+    {
+        yield return ClickDetailButton(Find(ShelfSlot(slot), "m_btnShelfInfo"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "从货架进入详情、开窗动画播完");
+        AssertDetailSafeArea();
     }
 
     /// <summary>详情页里 <paramref name="piece"/> 的链卡。</summary>
@@ -86,7 +93,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 点订单需求图标打开的是需求棋子；从栈底关回棋盘时，棋盘上需求棋子来源链的发射器被提示。
-    /// 来源发射器（来源链里等级最低的发射器）用 GM 放到空格上。
+    /// 来源发射器（来源链里等级最低的发射器）用 GM 放到空格上。回到棋盘后从货架打开同一颗棋子并直购。
     /// </summary>
     [UnityTest]
     public IEnumerator DetailOpensFromAnOrderRequirement() => Run(OnOrderShelfBoard(DetailOpensFromAnOrderRequirementSteps));
@@ -106,9 +113,38 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenDetailFromOrder(session, piece);
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "打开的是需求棋子");
         yield return CaptureSettled("detail-from-order");
+        yield return ClickDetailButton(Find("m_btnDetailSource"));
+        var levels = DetailCards("m_gridDetailChain");
+        Assert.That(levels, Has.Length.GreaterThan(1), "来源链有多个等级");
+        var another = levels.First(card => !Find(card, "m_imgDetailCardSelected").activeSelf);
+        yield return ClickDetailButton(Find(another, "m_btnDetailCard"));
+        Assert.That(Find(another, "m_imgDetailCardSelected").activeInHierarchy, Is.True, "切换来源等级");
+        yield return CaptureSettled("detail-order-source-level");
+        yield return CloseDetailOnce();
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "切级不叠层，返回原订单需求");
         yield return CloseDetailOnce();
         yield return AssertHinted(new[] { cell }, new int[0], "detail-order-source-hint");
         yield return WaitDetailClosed("关回棋盘");
+
+        yield return OpenShop("m_btnShop");
+        yield return WaitForShelf(session);
+        int price = int.Parse(SlotText(0, "m_textShelfPrice"));
+        int diamond = session.State.Diamond;
+        int before = DepotCount();
+        yield return OpenDetailFromShelf(0);
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "仍是订单需求棋子");
+        Assert.That(Exists("m_btnDetailGoShop"), Is.False, "货架入口不沿用订单的跳转按钮");
+        yield return CaptureSettled("detail-order-reopened-from-shelf");
+        yield return ClickDetailButton(Find(ChainCard(piece), "m_btnDetailCardBuy"));
+        yield return WaitForPresentation(session);
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "按货架价扣钻");
+        Assert.That(session.State.ShelfRemaining[0], Is.Zero, "买完最后一件");
+        Assert.That(DepotCount(), Is.EqualTo(before + 1), "落地后入仓");
+        Assert.That(session.State.RewardDepot.Last(), Is.EqualTo(piece));
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("货架入口只关一次即回到商城");
+        yield return WaitForShelf(session);
+        yield return CaptureSettled("detail-order-purchased");
     }
 
     /// <summary>商城货架格的“!”打开这一格棋子的详情页，叠在商城与顶栏之上，没有“在商城中查看”；关掉后商城还在。</summary>
@@ -119,8 +155,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         const int slot = 2;
         int shelfPiece = session.State.ShelfPieces[slot];
-        yield return Click(Find(ShelfSlot(slot), "m_btnShelfInfo"));
-        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点“!”打开详情页、开窗动画播完");
+        yield return OpenDetailFromShelf(slot);
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(shelfPiece)), "打开的是这一格的棋子");
         Assert.That(Exists("m_btnDetailGoShop"), Is.False, "从商城进来没有“在商城中查看”");
         int detail = Find(nameof(MergePieceDetailUI)).GetComponent<Canvas>().sortingOrder;
@@ -229,30 +264,40 @@ public sealed partial class OfflineMergeBoardTests
         var originCenter = origin.TransformPoint(origin.rect.center);
         var flyCanvas = Find("m_tfRewardFly").GetComponent<Canvas>();
         var detailCanvas = Find(nameof(MergePieceDetailUI)).GetComponent<Canvas>();
-        var depots = new List<(int Frame, int Count, bool Buy)>();
-        bool above = false;
+        var depots = new List<(int Frame, int Count, bool Buy, bool Above)>();
         Vector3 depot = default;
         var flights = new List<Flight>();
-        Time.timeScale = REWARD_FLY_TIME_SCALE;
-        yield return Click(buy);
-        Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "钻石立即扣减");
-        yield return TrackFlightsWhileShooting(session, flights, () =>
+        bool rejected = false;
+        float savedTimeScale = Time.timeScale;
+        try
         {
-            depots.Add((Time.frameCount, DepotCount(), buy.activeSelf));
-            if (Exists("MergeRewardDepot"))
-                depot = Find(Find("MergeRewardDepot"), "m_imgDepotTop").transform.position;
-            if (FlyingIcons().Length == 0)
-                return;
-            Assert.That(flyCanvas.overrideSorting && flyCanvas.sortingOrder > detailCanvas.sortingOrder, Is.True,
-                "飞行层排在详情页之上");
-            above = true;
-        }, () => FlyingIcons().Length > 0, "detail-buy-fly", 8, 0.4f);
-        Time.timeScale = 1f;
+            Time.timeScale = REWARD_FLY_TIME_SCALE;
+            yield return Click(buy);
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "钻石立即扣减");
+            Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "第一件还在飞行");
+            yield return Click(buy);
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "最后一件连点只扣一次");
+            yield return TrackFlightsWhileShooting(session, flights, () =>
+            {
+                rejected |= TipText() == G.R(51000052);
+                depots.Add((Time.frameCount, DepotCount(), buy.activeSelf,
+                    flyCanvas.overrideSorting && flyCanvas.sortingOrder > detailCanvas.sortingOrder));
+                if (Exists("MergeRewardDepot"))
+                    depot = Find(Find("MergeRewardDepot"), "m_imgDepotTop").transform.position;
+            }, () => FlyingIcons().Length > 0, "detail-buy-fly", 8, 0.4f);
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+        }
 
+        Assert.That(rejected, Is.True, "落地前再点提示售罄");
         var flight = flights.Single();
         Assert.That(flight.Layer, Is.EqualTo("m_tfRewardFly"));
         Assert.That(flight.Icon, Is.EqualTo(icon), "飞的是链卡上的棋子图标");
-        Assert.That(above, Is.True, "飞行期间奖励飞行层在详情页之上");
+        // 落地时先兑现仓角标并恢复排序，Destroy 的图标到帧末才消失，不能用对象是否仍在判断飞行期。
+        Assert.That(depots.Where(item => item.Count == depotBefore).Select(item => item.Above),
+            Is.Not.Empty.And.All.True, "落地前每帧奖励飞行层都在详情页之上");
         var camera = detailCanvas.GetComponentInParent<GraphicRaycaster>().eventCamera;
         Vector2 ScreenOf(Vector3 world) => RectTransformUtility.WorldToScreenPoint(camera, world);
         Assert.That(Vector2.Distance(ScreenOf(flight.Start), ScreenOf(originCenter)), Is.LessThan(1f), "从链卡图标中心起飞");
@@ -271,6 +316,57 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(flyCanvas.overrideSorting, Is.False, "飞完回到随棋盘页排序");
     }
 
+    /// <summary>货架进入，用受控限购两件的格子连续直购。每次按当前价扣钻，落地后返回同一批货架。</summary>
+    [UnityTest]
+    public IEnumerator DetailBuysBothPiecesFromTheShelf() =>
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1), DetailBuysBothPiecesFromTheShelfSteps));
+
+    private static IEnumerator DetailBuysBothPiecesFromTheShelfSteps(IMergeBoardSession session, int emitter)
+    {
+        int slot = System.Array.IndexOf(s_shelfLimits, 2);
+        int piece = session.State.ShelfPieces[slot];
+        int diamond = session.State.Diamond;
+        int before = DepotCount();
+        int firstPrice = int.Parse(SlotText(slot, "m_textShelfPrice"));
+        int original = session.Rules.Pieces[piece].ShopDiamondPrice;
+        yield return OpenDetailFromShelf(slot);
+        var buy = Find(ChainCard(piece), "m_btnDetailCardBuy");
+        var camera = buy.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Assert.That(RaycastTop(RectTransformUtility.WorldToScreenPoint(camera, buy.transform.position))
+            .transform.IsChildOf(buy.transform), Is.True, "直购按钮可以命中");
+        var label = Find(buy, "m_textDetailCardPrice").GetComponent<Text>();
+        float savedTimeScale = Time.timeScale;
+        try
+        {
+            Time.timeScale = REWARD_FLY_TIME_SCALE;
+            for (int i = 0; i < 2; i++)
+            {
+                int price = i == 0 ? firstPrice : original;
+                Assert.That(label.text, Is.EqualTo(price.ToString()), $"第 {i + 1} 件点击前显示当前价");
+                diamond -= price;
+                yield return Click(buy);
+                Assert.That(Shown("m_textDiamond"), Is.EqualTo(diamond.ToString()), "按当前价扣钻");
+                Assert.That(session.State.ShelfRemaining[slot], Is.EqualTo(1 - i), "库存逐件扣除");
+                Assert.That(DepotCount(), Is.EqualTo(before), "尚未落地");
+            }
+            Assert.That(FlyingIcons(), Has.Length.EqualTo(2), "每次购买各飞一件");
+            yield return CaptureSequence("detail-buy-both", 3, 0.3f);
+        }
+        finally
+        {
+            Time.timeScale = savedTimeScale;
+        }
+        yield return WaitForPresentation(session);
+        Assert.That(DepotCount(), Is.EqualTo(before + 2), "两件落地后仓角标加二");
+        Assert.That(session.State.RewardDepot.Skip(before), Is.EqualTo(new[] { piece, piece }), "两件均进临时奖励仓");
+        Assert.That(buy.activeSelf, Is.False, "落地后售罄");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关掉详情回到商城");
+        yield return WaitForShelf(session);
+        Assert.That(SlotText(slot, "m_textShelfPrice"), Is.EqualTo(G.R(TEXT_SHELF_SOLD_OUT)), "货架显示售罄");
+        yield return CaptureSettled("detail-shelf-sold-out");
+    }
+
     /// <summary>订单入口、链上有在售时显示“在商城中查看”；点击关掉详情页并打开商城。截图：带按钮的详情页。</summary>
     [UnityTest]
     public IEnumerator GoShopClosesTheDetailAndOpensTheShop() => Run(OnOrderShelfBoard(GoShopClosesTheDetailAndOpensTheShopSteps));
@@ -280,51 +376,50 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenDetailFromOrder(session, piece);
         Assert.That(Exists("m_btnDetailGoShop"), Is.True, "订单入口、链上有在售：显示“在商城中查看”");
         yield return CaptureSettled("detail-go-shop");
-        yield return Click(Find("m_btnDetailGoShop"));
+        yield return ClickDetailButton(Find("m_btnDetailGoShop"));
         yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && Exists(nameof(MergeShopUI)), "详情页关闭、商城打开", 3);
     }
 
-    /// <summary>
-    /// 链卡价格放不下时缩小字号：兜底池换成货架价最高的几颗（含正式表最高价 14862 的链顶），付费换批到它上架，
-    /// 从“!”打开它的详情页，每个显示的购买按钮里价格与钻石图都在按钮内，五位价格的字号小于来源 55 号、三位以内保持 55 号。截图：五位价格。
-    /// </summary>
+    /// <summary>受控五位价与钻石在按钮内完整显示，购买按钮下沿与下一行数量角标分别命中。</summary>
     [UnityTest]
     public IEnumerator DetailBuyButtonFitsLongPrices() =>
-        Run(OnShelfBoard(shop => ShelfShop(shop, 1, fallbackPool: NonOrderPool(priciest: true)), DetailBuyButtonFitsLongPricesSteps));
+        Run(OnDetailBoard(DetailBuyButtonFitsLongPricesSteps, juicePrice: 88888));
 
-    private static IEnumerator DetailBuyButtonFitsLongPricesSteps(IMergeBoardSession session, int emitter)
+    private static IEnumerator DetailBuyButtonFitsLongPricesSteps(IMergeBoardSession session, DetailCells cells)
     {
-        int priciest = TbMergePieceConfig.DataList.OrderByDescending(piece => piece.ShopDiamondPrice).First().Id;
-        for (int i = 0; i < 8 && !session.State.ShelfPieces.Contains(priciest); i++)
-            Assert.That(session.TrySubmit(MergeCommand.RefreshShelf(session.State.ShelfRevision), out var refreshed) &&
-                refreshed == MergeRejection.None, Is.True, "付费换批");
-        yield return WaitForPresentation(session);
-        int slot = session.State.ShelfPieces.ToList().IndexOf(priciest);
-        Assert.That(slot, Is.GreaterThanOrEqualTo(0), $"最高价棋子 {priciest} 上架");
-        int price = MergeGame.ShelfSlotPrice(session.Rules, session.State, slot).Price;
-        Assert.That(price, Is.GreaterThanOrEqualTo(10000), "五位价格");
-
-        yield return Click(Find(ShelfSlot(slot), "m_btnShelfInfo"));
-        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点“!”打开详情页、开窗动画播完");
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "受控货架上架");
+        Assert.That(session.State.ShelfPieces[0], Is.EqualTo(302), "上架唯一缺口棋子");
+        yield return OpenDetailFromOrder(session, 302);
         var camera = Find(nameof(MergePieceDetailUI)).GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var buttons = DetailCards("m_gridDetailChain").Select(card => Find(card, "m_btnDetailCardBuy")).Where(buy => buy.activeSelf)
-            .ToArray();
-        Assert.That(buttons, Is.Not.Empty);
-        foreach (var buy in buttons)
+        var viewport = Find("m_scrollDetail").GetComponent<ScrollRect>().viewport;
+        var buy = Find(ChainCard(302), "m_btnDetailCardBuy");
+        var bounds = SourceScreenRect(buy, camera);
+        var view = SourceScreenRect(viewport.gameObject, camera);
+        Assert.That(buy.activeInHierarchy && view.Contains(bounds.min) && view.Contains(bounds.max), Is.True, "302 购买按钮在视口内");
+        var text = Find(buy, "m_textDetailCardPrice").GetComponent<Text>();
+        var diamond = Find(buy, "m_imgDetailCardDiamond").GetComponent<Image>();
+        Assert.That(text.isActiveAndEnabled && !text.canvasRenderer.cull, Is.True, "价格可见");
+        Assert.That(diamond.isActiveAndEnabled && !diamond.canvasRenderer.cull && diamond.sprite != null, Is.True, "钻石图可见");
+        Assert.That(text.text, Is.EqualTo("88888"));
+        Assert.That(text.cachedTextGenerator.characterCountVisible, Is.EqualTo(text.text.Length), "完整显示所有价格数字");
+        foreach (var part in new Graphic[] { text, diamond })
         {
-            var bounds = SourceScreenRect(buy, camera);
-            var text = Find(buy, "m_textDetailCardPrice").GetComponent<Text>();
-            foreach (var part in new[] { text.gameObject, Find(buy, "m_imgDetailCardDiamond") })
-            {
-                var rect = SourceScreenRect(part, camera);
-                Assert.That(rect.xMin >= bounds.xMin - 0.5f && rect.xMax <= bounds.xMax + 0.5f, Is.True,
-                    $"价格 {text.text}：{part.name} {RectText(rect)} 在按钮 {RectText(bounds)} 内");
-            }
-            Assert.That(text.fontSize, text.text.Length >= 5 ? Is.LessThan(55)
-                : text.text.Length <= 3 ? Is.EqualTo(55) : Is.LessThanOrEqualTo(55), $"价格 {text.text} 的字号");
+            var rect = SourceScreenRect(part.gameObject, camera);
+            Assert.That(rect.width > 0 && rect.height > 0 && rect.xMin >= bounds.xMin - 0.5f && rect.xMax <= bounds.xMax + 0.5f &&
+                rect.yMin >= bounds.yMin - 0.5f && rect.yMax <= bounds.yMax + 0.5f, Is.True,
+                $"{part.name} {RectText(rect)} 在按钮 {RectText(bounds)} 内");
         }
-        Assert.That(buttons.Select(buy => Find(buy, "m_textDetailCardPrice").GetComponent<Text>().text), Does.Contain(price.ToString()),
-            "链顶显示五位价格");
+        Assert.That(SourceScreenRect(text.gameObject, camera).xMax, Is.LessThan(SourceScreenRect(diamond.gameObject, camera).xMin),
+            "价格与钻石图不重叠");
         yield return CaptureSettled("detail-buy-long-price");
+
+        var count = Find(ChainCard(306), "m_btnDetailCardCount");
+        Assert.That(count.activeInHierarchy, Is.True, "下行拥有 306");
+        GameObject Hit(Vector3 world) =>
+            RaycastTop(RectTransformUtility.WorldToScreenPoint(camera, world)).GetComponentInParent<Button>()?.gameObject;
+        Assert.That(Hit(count.transform.position), Is.EqualTo(count), "数量角标中心提示 306");
+        var button = (RectTransform)buy.transform;
+        var edge = button.TransformPoint(new Vector2(button.rect.xMin + button.rect.width / 4f, button.rect.yMin + 4f));
+        Assert.That(Hit(edge), Is.EqualTo(buy), "上行购买按钮左下沿购买 302，不触发下行数量提示");
     }
 }

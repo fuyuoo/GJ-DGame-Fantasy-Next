@@ -3510,5 +3510,13 @@
       "新的一天",
       "A New Day"
     ]
+  },
+  {
+    "ID": 51000200,
+    "ArgNum": 0,
+    "Content": [
+      "棋子详情",
+      "Piece Details"
+    ]
   }
 ]
