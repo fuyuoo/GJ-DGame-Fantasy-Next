@@ -16,21 +16,16 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectContainer;
-		private Button m_btnOnlineMerge;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectContainer = m_bindComponent.GetComponent<RectTransform>(0);
-			m_btnOnlineMerge = m_bindComponent.GetComponent<Button>(1);
-			m_btnOnlineMerge.onClick.AddListener(OnClickOnlineMergeBtn);
 		}
 
 		#endregion
 
 		#region 事件
-
-		private partial void OnClickOnlineMergeBtn();
 
 		#endregion
 	}

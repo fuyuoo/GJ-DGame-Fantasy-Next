@@ -128,7 +128,7 @@ sequenceDiagram
     participant S as GameStart.unity
     participant L as AOT 流程
     participant H as GameLogic 热更入口
-    participant U as 登录与大厅
+    participant U as 客户端
     participant A as Authentication
     participant G as Gate
     participant R as Game
@@ -141,12 +141,19 @@ sequenceDiagram
     U->>A: KCP 账号认证
     A-->>U: JWT 与区服列表
     U->>G: SelectServerUI 选服后持 JWT 登录
-    G-->>U: 玩家数据，显示 GameMainUI
-    U->>G: 请求建房与战斗
-    G->>R: 内网房间调用与加载确认
-    R-->>G: 房间快照和进入参数
-    G-->>U: 推送战斗进入
-    Note over U,R: 逐帧输入与广播协议已定义，玩法收发待接入
+    G-->>U: 玩家数据
+    U->>G: C2G_OpenMergeRequest
+    G->>R: 转发玩法版本与分支
+    R-->>G: 开局快照
+    G-->>U: G2C_OpenMergeResponse
+    Note over U: 快照校验通过后直达 MergeBoardUI
+    opt 独立的房间流程
+        U->>G: 请求建房与战斗
+        G->>R: 内网房间调用与加载确认
+        R-->>G: 房间快照和进入参数
+        G-->>U: 推送战斗进入
+        Note over U,R: 逐帧输入与广播协议已定义，玩法收发待接入
+    end
 ```
 
 五个热更 DLL 是 `Fantasy-Next.Unity / DGame.SharedGameplay / GameProto / GameBattle / GameLogic`；[UpdateSettings](GameUnity/Assets/DGame/Runtime/Setting/UpdateSettings.asset) 另外列出 AOT 补充元数据，主入口是 GameLogic.dll。编辑器内不论资源模式都从当前域收集热更程序集，DLL 下载与字节加载只能在 Player 验证。
@@ -187,7 +194,7 @@ Push-Location GameServer/Server/Main
 try { dotnet bin/Debug/net10.0/Main.dll -m Develop } finally { Pop-Location }
 ```
 
-**4. 分两跳验收登录。** 看到各进程 `Startup Complete` 后，再用测试账号注册或登录，选择区服，确认 GameMainUI 收到玩家数据。建房验证 Gate 到 Game 的内网；登录首屏本身不能验证这一步。结束后 Ctrl+C 停掉自己启动的服务。
+**4. 验收登录与同步。** 看到各进程 `Startup Complete` 后，用测试账号注册或登录，选择区服并同意协议。点击进入游戏，确认同步成功后直接显示棋盘、棋子和顶栏资源。同步失败时留在登录页，可再次点击进入。结束后 Ctrl+C 停掉自己启动的服务。
 
 **5. 需要验证真热更时再打包。** `DGame Tools/Build/打包工具窗口` 串联客户端导表、HybridCLR/Obfuz、AB 与整包。[快速开始与编辑器工具](Books/1-快速开始与编辑器工具.md)列出检查顺序。
 

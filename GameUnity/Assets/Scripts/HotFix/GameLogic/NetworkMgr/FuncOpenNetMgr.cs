@@ -38,7 +38,9 @@ namespace GameLogic
 
         public async FTask RequestFuncOpenList()
         {
-            using var response = await GameClient.Instance.Call(C2G_QueryFuncOpenListRequest.Create());
+            using var request = C2G_QueryFuncOpenListRequest.Create(autoReturn: false);
+            var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: false);
+            using var response = result;
             if (response is not G2C_QueryFuncOpenListResponse funcOpenResponse)
             {
                 return;

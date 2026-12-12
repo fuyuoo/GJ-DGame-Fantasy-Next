@@ -58,14 +58,22 @@ sequenceDiagram
     P->>U: SelectServerUI 选择区服
     U->>G: 连接选中端点并调用 C2G_LoginRequest
     G-->>U: 玩家数据
-    U-->>P: 进入 GameMainUI
-    U->>G: C2G_CreateRoomRequest
-    G->>R: G2Game_CreateRoomRequest
-    R-->>G: 房间号与成员快照
-    G-->>U: G2C_CreateRoomResponse
+    U->>G: C2G_OpenMergeRequest
+    G->>R: G2Game_MergeRequest（开局）
+    R-->>G: 权威快照
+    G-->>U: G2C_OpenMergeResponse
+    U-->>P: 校验成功后直达 MergeBoardUI，失败留在登录页
+    opt 独立的建房示例
+        U->>G: C2G_CreateRoomRequest
+        G->>R: G2Game_CreateRoomRequest
+        R-->>G: 房间号与成员快照
+        G-->>U: G2C_CreateRoomResponse
+    end
 ```
 
-[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址；Gate 成功后把玩家数据交给 DataCenter，再派发登录事件。[建房处理器](../GameServer/Server/Hotfix/Scene/Gate/Handler/C2G_CreateRoomRequestHandler.cs) 检查会话玩家和当前房间，从可信玩家状态组装内网请求；客户端没有决定自己身份或目标 Game 的权力。
+[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址。Gate 登录成功后把玩家数据交给 DataCenter，等联机会话校验并加载快照后再派发登录成功事件。棋盘页直接使用这次会话。
+
+另以建房说明内网调用。[建房处理器](../GameServer/Server/Hotfix/Scene/Gate/Handler/C2G_CreateRoomRequestHandler.cs) 检查会话玩家和当前房间，从可信玩家状态组装内网请求。客户端不能决定自己的身份或目标 Game。
 
 ## 协议先定边界，再一次导出
 

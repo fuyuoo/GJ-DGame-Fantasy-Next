@@ -21,6 +21,9 @@ using static OfflineMergeBoardTests;
 public sealed class OnlineMergeBoardTests
 {
     [UnityTest]
+    public IEnumerator LoginOpensOneBoardAfterSyncAndEscOnlyClosesTheBag() => Run(PlayOnline(LoginAndReturn));
+
+    [UnityTest]
     public IEnumerator PlayerCanOpenPredictAndResendTheOnlineBoard() => Run(PlayOnline(OpenPredictAndResend));
 
     [UnityTest]
@@ -61,7 +64,8 @@ public sealed class OnlineMergeBoardTests
         var ports = File.ReadAllLines(fixture);
         Assert.That(ports.Length, Is.EqualTo(2));
         yield return LoadLogin();
-        Assert.That(Exists("m_btnOnlineMerge"), Is.False);
+        Assert.That(Exists("m_btnOpenLogin"), Is.True);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
         var online = new OnlineFixture(int.Parse(ports[0]), int.Parse(ports[1]));
         try
         {
@@ -71,6 +75,36 @@ public sealed class OnlineMergeBoardTests
         {
             online.Dispose();
         }
+    }
+
+    private static IEnumerator LoginAndReturn(OnlineFixture online)
+    {
+        online.HoldOpening = true;
+        yield return online.StartLogin();
+        yield return WaitFor(() => online.HeldOpening != null, "暂扣首次快照");
+        yield return Click(Find("m_btnStartGame"));
+        var ui = GameModule.UIModule;
+        Assert.That(ui.GetWindow<MainLoginUI>().IsVisible, Is.True);
+        Assert.That(ui.GetWindow<MergeBoardUI>(), Is.Null, "快照未就绪时不能打开棋盘");
+        var session = OnlineSession();
+        Release(ref online.HeldOpening);
+        yield return online.EnterBoard();
+        Assert.That(online.GateLogins, Is.EqualTo(1));
+        Assert.That(online.Openings, Is.EqualTo(1));
+        var board = ui.GetWindow<MergeBoardUI>();
+        Assert.That(board.UserData, Is.SameAs(session));
+        Assert.That(Exists("m_btnCloseBoard"), Is.False);
+        yield return CaptureSettled("login-online-board");
+
+        yield return Click(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "背包已打开");
+        yield return WaitFor(() => ui.GetTopWindow() == typeof(MergeBackpackUI).FullName, "注册提示消失，背包位于顶层");
+        Assert.That(ui.GetAndCloseTopWindow((int)UILayer.System), Is.True, "Esc 关闭背包");
+        yield return WaitFor(() => !Exists("MergeBagSlot0"), "回到棋盘");
+        Assert.That(ui.GetAndCloseTopWindow((int)UILayer.System), Is.False, "Esc 不关闭联机根页");
+        Assert.That(ui.GetWindow<MergeBoardUI>(), Is.SameAs(board));
+        Assert.That(board.IsVisible, Is.True);
+        AssertBoard(session.State);
     }
 
     /// <summary>
@@ -83,10 +117,10 @@ public sealed class OnlineMergeBoardTests
         online.HoldFirstConfirmation = true;
         yield return online.StartLogin();
         yield return WaitFor(() => online.Mismatch && !GameClient.Instance.IsStatusEnter, "版本不匹配时退出 Gate");
-        Assert.That(Exists("m_btnOnlineMerge"), Is.False);
-        Assert.That(Exists("MergeGmEntry"), Is.True);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
+        Assert.That(Exists("m_btnStartGame"), Is.True);
         online.WrongVersion = false;
-        LoginNetMgr.Instance.LoginGateRequest().Coroutine();
+        yield return Click(Find("m_btnStartGame"));
         yield return online.EnterBoard();
         var session = online.BoardSession;
         var batches = online.Batches;
@@ -120,13 +154,20 @@ public sealed class OnlineMergeBoardTests
     private static IEnumerator ReconnectAndResend(OnlineFixture online)
     {
         online.CorruptFirstRecoveryDigest = true;
-        yield return online.Login();
+        // 在登录成功事件刚发完时断线，让仍等回包的功能开放查询也走断线处理。
+        online.HoldOpening = true;
+        yield return online.StartLogin();
+        yield return WaitFor(() => online.HeldOpening != null, "暂扣首次快照");
+        int beforeLogin = online.FuncQueries;
+        Release(ref online.HeldOpening);
+        Assert.That(online.FuncQueries, Is.EqualTo(beforeLogin + 1), "登录成功发起功能开放查询");
+        online.Auth.Token = "expired-fixture-token";
+        GameClient.Instance.Disconnect();
+        yield return online.EnterBoard();
         var session = online.BoardSession;
         var batches = online.Batches;
 
         var first = FirstMergeablePair(session);
-        online.Auth.Token = "expired-fixture-token";
-        GameClient.Instance.Disconnect();
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         yield return MergeFirstPair(online, first);
         var second = FirstMergeablePair(session);
@@ -191,8 +232,10 @@ public sealed class OnlineMergeBoardTests
         LogAssert.Expect(LogType.Error, new Regex("账号在别处登录"));
         var login = online.LoginData;
         online.LoginFromAnotherSession(online.Auth.Token, login.CurServerInfo.ServerID).Coroutine();
-        yield return WaitFor(() => online.ReplacementLoggedIn && Exists("MergeGmEntry"),
+        yield return WaitFor(() => online.ReplacementLoggedIn && Exists("m_btnOpenLogin"),
             "另一会话登录后，旧会话返回登录页");
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
+        Assert.That(Exists("MergeCell0"), Is.False);
         Assert.That(GameClient.Instance.Status, Is.EqualTo(GameClientStatus.StatusClose));
         Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
         Assert.That(online.Auth.Token, Is.Null);
@@ -683,6 +726,11 @@ public sealed class OnlineMergeBoardTests
 
         /// <summary>打开玩法的请求带错误的玩法版本，服务器应回版本不匹配。</summary>
         public bool WrongVersion;
+        public bool HoldOpening;
+        public Action HeldOpening;
+        public int GateLogins { get; private set; }
+        public int Openings { get; private set; }
+        public int FuncQueries { get; private set; }
         /// <summary>暂扣第一条成功的服务器确认，放行函数存进 <see cref="HeldConfirmation"/>，夹具清理时放行。</summary>
         public bool HoldFirstConfirmation;
         /// <summary>把重连后第一份快照的摘要改坏，客户端应拒绝这份快照。</summary>
@@ -756,18 +804,21 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => m_registered, "Authentication 已注册隔离账号");
             LoginNetMgr.Instance.LoginAuthRequest(username, password).Coroutine();
             yield return WaitFor(() => m_authenticated && LoginData.CurServerInfo.ServerID > 0, "已认证并选择 Gate");
-            LoginNetMgr.Instance.LoginGateRequest().Coroutine();
+            Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn = true;
+            yield return Click(Find("m_btnStartGame"));
         }
 
-        /// <summary>等同步快照进入主页，点联机入口打开棋盘页，核对权威初始棋盘。</summary>
+        /// <summary>同步成功直达棋盘页，核对权威初始棋盘。</summary>
         public IEnumerator EnterBoard()
         {
-            yield return WaitFor(() => Exists("m_btnOnlineMerge"), "同步快照后进入主页");
+            yield return WaitFor(() => Exists("MergeCell0"), "同步快照后直接进入棋盘");
             Assert.That(OpenedSequence, Is.Zero, "新账号的权威快照从序号 0 开始");
-            yield return Click(Find("m_btnOnlineMerge"));
+            Assert.That(GameModule.UIModule.GetWindow<MainLoginUI>(), Is.Null);
+            Assert.That(GameModule.UIModule.GetWindow<GameMainUI>(), Is.Null);
             BoardSession = OnlineSession();
             yield return OpenBoard(BoardSession, "读取权威初始棋盘");
             var opening = BoardSession.State;
+            AssertServerMatchesPrediction(BoardSession, OpeningState, "棋盘与服务器初始快照一致");
             Assert.That(opening.Cells, Is.EqualTo(InitialBoard()));
             Assert.That(Math.Abs(opening.LogicalTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()), Is.LessThan(120),
                 "开局逻辑时间是服务器下发的 Unix 秒");
@@ -845,8 +896,13 @@ public sealed class OnlineMergeBoardTests
 
         private void OnSend(Session _, IMessage message)
         {
+            if (message is C2G_LoginRequest)
+                GateLogins++;
+            if (message is C2G_QueryFuncOpenListRequest)
+                FuncQueries++;
             if (message is C2G_OpenMergeRequest open)
             {
+                Openings++;
                 PreviousBranch = open.PreviousBranch;
                 if (WrongVersion)
                     open.PlayVersion = "merge-fixture-version";
@@ -880,7 +936,11 @@ public sealed class OnlineMergeBoardTests
             {
                 Mismatch = opened.Status == MergePlayStatus.VersionMismatch && opened.Snapshot == null;
                 if (opened.Status == MergePlayStatus.Success && string.IsNullOrEmpty(PreviousBranch))
+                {
                     (OpenedSequence, OpeningState) = (opened.Snapshot.ConfirmedSequence, opened.Snapshot.State.ToArray());
+                    if (HoldOpening)
+                        DelayResponse(session, release => HeldOpening = release);
+                }
                 if (opened.Status == MergePlayStatus.Success && !string.IsNullOrEmpty(PreviousBranch) &&
                     ++Recoveries == 1 && CorruptFirstRecoveryDigest)
                     opened.Snapshot.Digest = "bad-digest";
@@ -899,6 +959,7 @@ public sealed class OnlineMergeBoardTests
 
         public void Dispose()
         {
+            Release(ref HeldOpening);
             Release(ref HeldConfirmation);
             MessageLogger.OnSendMessage -= OnSend;
             MessageLogger.OnReceiveMessage -= OnReceive;
@@ -918,7 +979,6 @@ public sealed class OnlineMergeBoardTests
             if (GameClient.IsValid)
                 GameClient.Instance.Disconnect();
             GameModule.UIModule.CloseWindow<MergeBoardUI>();
-            GameModule.UIModule.CloseWindow<GameMainUI>();
             GameModule.UIModule.CloseWindow<MainLoginUI>();
             GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
         }

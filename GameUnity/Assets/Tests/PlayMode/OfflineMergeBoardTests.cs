@@ -174,7 +174,9 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()));
             yield return WaitForIcons(session);
             AssertBoard(session.State);
-            yield return Click(Find("m_btnCloseBoard"));
+            Assert.That(GameModule.UIModule.GetAndCloseTopWindow((int)UILayer.System), Is.True, "Esc 可退出 GM 棋盘");
+            yield return WaitFor(() => !Exists("GmMergeBoardUI"), "GM 棋盘已关闭");
+            Assert.That(GameModule.UIModule.GetWindow<MainLoginUI>().IsVisible, Is.True);
         }
         finally
         {

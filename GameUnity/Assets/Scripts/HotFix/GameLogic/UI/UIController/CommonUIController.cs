@@ -18,7 +18,7 @@ namespace GameLogic
 
         private void OnLoginGateSuccess()
         {
-            GameModule.UIModule.ShowWindowAsync<GameMainUI>();
+            GameModule.UIModule.ShowWindowAsync<MergeBoardUI>(GameModule.OnlineMergeBoard);
         }
 
         #endregion
