@@ -2090,15 +2090,16 @@ public sealed partial class OfflineMergeBoardTests
         UnityEngine.Object.FindObjectsOfType<MonoBehaviour>().Single(driver => driver.GetType().Name == "MainMonoBehaviour")
             .SendMessage("OnApplicationPause", paused);
 
-    /// <summary>目录 Library/DGame.MergeBoard.Screenshots 存在时把当前画面存进去，作为验收附件。</summary>
+    /// <summary>
+    /// 目录 Library/DGame.MergeBoard.Screenshots 存在时把当前画面存进去，作为验收附件。
+    /// 目录不存在时也照样等同样的帧，用例时序不随截图目录变化。
+    /// </summary>
     internal static IEnumerator Capture(string name)
     {
         const string directory = "Library/DGame.MergeBoard.Screenshots";
-        if (!Directory.Exists(directory))
-            yield break;
-
         yield return new WaitForEndOfFrame();
-        ScreenCapture.CaptureScreenshot($"{directory}/{name}.png");
+        if (Directory.Exists(directory))
+            ScreenCapture.CaptureScreenshot($"{directory}/{name}.png");
         yield return null;
     }
 

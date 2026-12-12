@@ -371,8 +371,10 @@ public sealed class OnlineMergeBoardTests
         AssertBoard(session.State);
     }
 
+    /// <summary>第二对合成：先等棋盘页空闲，第一次合成的表现锁格解除后再拖。</summary>
     private static IEnumerator MergeSecondPair(IMergeBoardSession session, (int Source, int Target, int Result) pair)
     {
+        yield return WaitForIdle();
         yield return Drag(pair.Source, pair.Target);
         Assert.That(session.State.Cells[pair.Target], Is.EqualTo(pair.Result));
         yield return WaitForPresentation(session);
