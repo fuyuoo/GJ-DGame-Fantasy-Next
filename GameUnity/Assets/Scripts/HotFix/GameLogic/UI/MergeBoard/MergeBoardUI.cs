@@ -15,7 +15,7 @@ namespace GameLogic
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
     /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
-    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>。
+    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -300,7 +300,12 @@ namespace GameLogic
             complete(false);
         }
 
-        void IMergeBoardView.CompleteAnimations() => m_presenter.CompleteAnimations();
+        // 跳到终态（切后台、恢复、关页）：没播完的新一天弹窗直接关掉。
+        void IMergeBoardView.CompleteAnimations()
+        {
+            m_presenter.CompleteAnimations();
+            GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
+        }
 
         void IMergeBoardView.ShowTip(string text) => GameModule.UIModule.ShowTipsUI(text);
 
@@ -339,8 +344,15 @@ namespace GameLogic
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 
-        // 新一天弹窗在 #223 迁入；先立即回报完成，换天照旧在领取表现播完时生效。
-        void IMergeBoardView.PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token) => complete();
+        void IMergeBoardView.PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token) =>
+            OpenNewDay(new MergeNewDayPopupData { OldDay = oldDay, NewDay = newDay, Finished = complete }).Forget();
+
+        // 弹窗关掉即回报完成；打开失败直接回报。打断时队列先取消再 CompleteAnimations 关窗，迟到的回报被队列忽略。
+        private static async UniTaskVoid OpenNewDay(MergeNewDayPopupData data)
+        {
+            if (await GameModule.UIModule.ShowWindowAsyncAwait<MergeNewDayPopupUI>(data) == null)
+                data.Finished();
+        }
 
         // 弹窗或商城点购买：经界面逻辑提交，起飞点随这次提交交给表现层（被拒或被挡下时不留下）。
         private bool BuyStaminaFrom(Vector3 origin, out MergeRejection rejection)
