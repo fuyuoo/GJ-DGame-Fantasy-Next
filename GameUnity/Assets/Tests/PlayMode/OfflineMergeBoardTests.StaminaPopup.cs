@@ -194,7 +194,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 免费买一次：弹窗关闭；体力图标在奖励飞行层、排在弹窗之上，从吉祥物身体节点处起飞，落到顶栏体力图标；
-    /// 落地前体力数字不变，表现播完后体力加一份。
+    /// 落地前体力数字不变，表现播完后体力加一份；同时连拍附件。
     /// </summary>
     [UnityTest]
     public IEnumerator StaminaPopupBuysAndFliesToTheTopBar() =>
@@ -210,8 +210,10 @@ public sealed partial class OfflineMergeBoardTests
         var popupCanvas = Find(nameof(MergeStaminaPopupUI)).GetComponent<Canvas>();
         bool aboveWhilePopupShown = false;
         var flights = new List<Flight>();
+        // 0.2 倍速播放，第一枚出现起每 0.4 秒连拍一张，盖过弹窗收起与起飞到落地。
+        Time.timeScale = REWARD_FLY_TIME_SCALE;
         yield return Click(Find("m_btnBuyStamina"));
-        yield return TrackFlights(session, flights, () =>
+        yield return TrackFlightsWhileShooting(session, flights, () =>
         {
             if (popupCanvas != null && FlyingIcons().Length > 0)
             {
@@ -219,7 +221,8 @@ public sealed partial class OfflineMergeBoardTests
                     "弹窗收起期间奖励飞行层排在弹窗之上");
                 aboveWhilePopupShown = true;
             }
-        });
+        }, () => FlyingIcons().Length > 0, "stamina-popup-fly", 20, 0.4f);
+        Time.timeScale = 1f;
         Assert.That(aboveWhilePopupShown, Is.True, "飞行开始时弹窗还在收起");
         Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.False, "买成功后弹窗关闭");
         var texture = RewardFlyTexture(RewardType.Stamina);

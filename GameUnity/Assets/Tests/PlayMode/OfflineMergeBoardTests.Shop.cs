@@ -152,7 +152,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 免费买一次：商城不关；体力图标在奖励飞行层，排在顶栏与商城之上，从商品图标处起飞、落到顶栏体力图标；
-    /// 第一枚到达前体力数字不变，播完后加一份。免费买过后显示第一档价格和钻石图；再买一次，钻石立即扣减，体力仍等飞行落地。
+    /// 第一枚到达前体力数字不变，播完后加一份；免费这次的飞行连拍附件。免费买过后显示第一档价格和钻石图；再买一次，钻石立即扣减，体力仍等飞行落地。
     /// </summary>
     [UnityTest]
     public IEnumerator ShopStaminaPurchaseFliesToTheTopBar() =>
@@ -172,8 +172,10 @@ public sealed partial class OfflineMergeBoardTests
         bool above = false;
         var shown = new List<(int Frame, string Stamina)>();
         var flights = new List<Flight>();
+        // 0.2 倍速播放，第一枚出现起每 0.4 秒连拍一张，盖过起飞到落地。
+        Time.timeScale = REWARD_FLY_TIME_SCALE;
         yield return Click(Find("m_btnBuyShopStamina"));
-        yield return TrackFlights(session, flights, () =>
+        yield return TrackFlightsWhileShooting(session, flights, () =>
         {
             shown.Add((Time.frameCount, Shown("m_textStamina")));
             // 最后一枚到达的那一帧排序已复原，图标要到帧末才销毁：只核对排序打开期间的层次。
@@ -182,7 +184,8 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(flyCanvas.sortingOrder > topBar.sortingOrder && topBar.sortingOrder > shopCanvas.sortingOrder, Is.True,
                 "飞行层在顶栏之上、顶栏在商城之上");
             above = true;
-        });
+        }, () => FlyingIcons().Length > 0, "shop-stamina-fly", 20, 0.4f);
+        Time.timeScale = 1f;
         Assert.That(above, Is.True, "飞行期间奖励飞行层排到顶栏与商城之上");
         Assert.That(Exists(nameof(MergeShopUI)), Is.True, "买成功后商城不关");
         var texture = RewardFlyTexture(RewardType.Stamina);

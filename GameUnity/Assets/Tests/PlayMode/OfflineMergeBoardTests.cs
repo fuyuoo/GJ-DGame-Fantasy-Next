@@ -818,6 +818,31 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// <see cref="TrackFlights"/> 逐帧记录的同时，<paramref name="shootWhen"/> 首次成立起用 <see cref="CaptureSequence"/> 连拍，
+    /// 记录和连拍都结束才返回。
+    /// </summary>
+    private static IEnumerator TrackFlightsWhileShooting(IMergeBoardSession session, List<Flight> flights, Action onFrame,
+        Func<bool> shootWhen, string prefix, int count, float interval)
+    {
+        var track = TrackFlights(session, flights, onFrame);
+        IEnumerator shots = null;
+        bool tracking = true, shooting = true;
+        while (tracking || shooting)
+        {
+            if (tracking)
+                tracking = track.MoveNext();
+            if (shots == null && shootWhen())
+                shots = CaptureSequence(prefix, count, interval);
+            if (shots != null && shooting && (shooting = shots.MoveNext()))
+                yield return shots.Current;
+            else if (tracking)
+                yield return null;
+            else
+                shooting = false;
+        }
+    }
+
+    /// <summary>
     /// GM 离线棋盘用受控配置核对处置按钮与背包面板（处置与背包的兑现时机、拒绝提示由 GameClientTests 的
     /// <c>SaleGoldLandsLaterWhileUndoAndDeleteShowAtOnce</c>、<c>DisposalRejectionsShowTheirTips</c> 覆盖）：
     /// 出售、撤销、删除按钮按选中与处置记录显隐，各点一次生效；背包面板的格数和扩容价取自传入的规则配置（初始 1 格、上限 3 格）。

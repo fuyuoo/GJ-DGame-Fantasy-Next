@@ -131,24 +131,10 @@ public sealed partial class OfflineMergeBoardTests
         Time.timeScale = REWARD_FLY_TIME_SCALE;
         yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
         // 逐帧记录的同时，奖励棋子图标出现后连拍“将到”前后（0.2 倍速，每 0.3 秒一张，盖过到达）。
-        var track = TrackFlights(session, flights, () => depots.Add(Depot()));
-        IEnumerator shots = null;
-        bool tracking = true, shooting = true;
-        while (tracking || shooting)
-        {
-            if (tracking)
-                tracking = track.MoveNext();
-            shots ??= FlyingIcons().Any(flying => flying.parent.name == "m_tfRewardFly" &&
-                                                  flying.GetComponent<Image>().sprite.name == icon)
-                ? CaptureSequence("reward-fly-depot-incoming", 16, 0.3f)
-                : null;
-            if (shots != null && shooting && (shooting = shots.MoveNext()))
-                yield return shots.Current;
-            else if (tracking)
-                yield return null;
-            else
-                shooting = false;
-        }
+        yield return TrackFlightsWhileShooting(session, flights, () => depots.Add(Depot()),
+            () => FlyingIcons().Any(flying => flying.parent.name == "m_tfRewardFly" &&
+                                              flying.GetComponent<Image>().sprite.name == icon),
+            "reward-fly-depot-incoming", 16, 0.3f);
         Time.timeScale = 1f;
 
         var pieces = flights.Where(flight => flight.Layer == "m_tfRewardFly" && flight.Icon == icon).ToArray();
