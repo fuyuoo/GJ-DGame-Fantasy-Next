@@ -15,7 +15,7 @@ namespace GameLogic
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
     /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
-    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>。
+    /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>。
     /// </summary>
     public partial class MergeBoardUI : IMergeBoardView
     {
@@ -37,13 +37,14 @@ namespace GameLogic
         private OfflineMergeBoardSession m_offline;
         private UITextIDBinder m_clearLabel;
         private bool m_confirmClear;
-        // 最近一次显示参数；体力不足弹窗和商城打开时取它。
+        // 最近一次显示参数；体力不足弹窗、商城和进度弹窗打开时取它。
         private MergeBoardViewData m_viewData;
         private MergeStaminaPopupData m_staminaPopup;
         private MergeShopData m_shopData;
         // 打开着的商城；顶栏每帧排到它之上一层（商城的排序在创建之后才定，之后也可能随窗口栈重排）。
         private MergeShopUI m_shop;
         private MergePieceDetailPage m_detailPage;
+        private readonly MergeProgressPopupData m_progressPopup = new();
 
         public override bool FullScreen => true;
 
@@ -133,6 +134,8 @@ namespace GameLogic
                 m_canvasTopBar.sortingOrder = m_shop.SortingOrder + 1;
         }
 
+        private partial void OnClickDayBtn() => m_viewLogic.TapDay();
+
         private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_viewLogic);
 
         private partial void OnClickRetryBtn() => m_viewLogic.Retry();
@@ -180,13 +183,14 @@ namespace GameLogic
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
         }
 
-        // 重连恢复、服务器纠正：体力不足弹窗、商城与详情页直接关掉（详情页不播关闭动画），棋盘按完整状态重建。
+        // 重连恢复、服务器纠正：体力不足弹窗、商城、进度弹窗与详情页直接关掉（详情页不播关闭动画），棋盘按完整状态重建。
         private void OnStateRestored(IMergeBoardSession session)
         {
             if (session == m_viewLogic.Session)
             {
                 GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
                 GameModule.UIModule.CloseWindow<MergeShopUI>();
+                GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
                 GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
             }
             m_viewLogic.OnStateRestored(session);
@@ -199,6 +203,7 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
             m_shopData.Shown = null;
             GameModule.UIModule.CloseWindow<MergeShopUI>();
+            GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
             GameModule.UIModule.CloseWindow<MergePieceDetailUI>();
             m_viewLogic.Dispose();
             m_grid.Dispose();
@@ -221,6 +226,7 @@ namespace GameLogic
             m_viewData = data;
             m_staminaPopup.Changed?.Invoke(data);
             m_shopData.Changed?.Invoke(data);
+            m_progressPopup.Changed?.Invoke(data.ProgressPopup);
             m_grid.Render(data);
             ShowDetail(data.Detail);
             // 点数量角标或关回棋盘时要提示的格子：棋子抖动并播粒子。
@@ -326,9 +332,11 @@ namespace GameLogic
             GameModule.UIModule.ShowWindow<MergePieceDetailUI>(m_detailPage);
         }
 
-        // 进度弹窗在 #222 迁入。
+        // 进度弹窗用最近一次显示参数，之后每次整体重算都转给它（今日进度变化时跟着刷新）。
         void IMergeBoardView.OpenProgressPopup()
         {
+            m_progressPopup.View = m_viewData.ProgressPopup;
+            GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 
         // 新一天弹窗在 #223 迁入；先立即回报完成，换天照旧在领取表现播完时生效。

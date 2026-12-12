@@ -2942,6 +2942,7 @@ MonoBehaviour:
   - {fileID: 4088229268383643269}
   - {fileID: 7693183175371405553}
   - {fileID: 1422768224323090364}
+  - {fileID: 5300902397710356814}
   - {fileID: 4980408270550811536}
   - {fileID: 1990942804444096605}
   - {fileID: 6210751414786879427}
@@ -9232,7 +9233,7 @@ GameObject:
   - component: {fileID: 8669876130529995205}
   - component: {fileID: 5300902397710356814}
   m_Layer: 5
-  m_Name: BigBg_level_1
+  m_Name: m_btnDay
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
