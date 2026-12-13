@@ -1,14 +1,17 @@
 """Workflow structure checks, validation profiles, process execution and report redaction."""
 
+import contextlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import types
 import unittest
+from unittest import mock
 
 from workflow_testing import TempProjectTestCase
-from workflow_lib.core import Context, Run, WorkflowError
+from workflow_lib.core import Context, Run, WorkflowError, read_json
 from workflow_lib import core
 from workflow_lib import checks
 
@@ -143,6 +146,122 @@ class StructureAndReportTests(TempProjectTestCase):
         self.assertEqual(len(errors), 3)
         self.assertTrue(any("CLAUDE.md" in error for error in errors))
         self.assertTrue(any("feature-build" in error for error in errors))
+
+
+def windows_error(cls, code, report):
+    """模拟 os.replace 在 Windows 上抛的错误：带 winerror、临时文件与目标两个路径。"""
+    return lambda: cls(13, "simulated", str(report) + ".tmp", code, str(report))
+
+
+class ReportReplaceTests(TempProjectTestCase):
+    """Run.save 只对 report.json 的原子替换在 Windows 占用错误码（5/32/33）上有界重试（#264 第 2 项）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.context = Context(self.project())
+
+    def new_run(self):
+        run = Run(self.context, "report-test")
+        return run, run.path / "report.json"
+
+    @contextlib.contextmanager
+    def faulty_replace(self, report, error=None, failures=0, skip=0):
+        """report.json 的替换先真实成功 skip 次，再抛 failures 次 error（每次记下此刻磁盘上的旧报告），之后真实替换。"""
+        real = os.replace
+        fake = types.SimpleNamespace(attempts=0, seen=[])
+
+        def replace(source, target):
+            if Path(target) == report:
+                fake.attempts += 1
+                if skip < fake.attempts <= skip + failures:
+                    fake.seen.append(json.loads(report.read_text(encoding="utf-8")))
+                    raise error()
+            return real(source, target)
+
+        with mock.patch.object(core.os, "replace", side_effect=replace), \
+                mock.patch.object(core.time, "sleep") as sleep:
+            fake.sleep = sleep
+            yield fake
+
+    def delays(self, fake):
+        return [call.args[0] for call in fake.sleep.call_args_list]
+
+    def test_busy_replace_recovers_with_complete_redacted_report(self):
+        for code in core.REPLACE_BUSY_WINERRORS:
+            with self.subTest(winerror=code):
+                run, report = self.new_run()
+                before = read_json(report)
+                running = []
+
+                def work():
+                    running.append(read_json(report)["steps"][-1])
+                    return {"token": "example-only", "count": 1}
+
+                with self.faulty_replace(report, windows_error(PermissionError, code, report), failures=2) as fake:
+                    run.step("work", work)
+                self.assertEqual(len(running), 1)  # 业务步骤只执行一次
+                self.assertEqual((running[0]["name"], running[0]["status"]), ("work", "blocked"))  # 运行中可见当前步骤
+                self.assertEqual(fake.seen, [before, before])  # 失败时旧报告仍是完整 JSON
+                self.assertEqual(fake.attempts, 4)  # 步骤开始 3 次（2 次失败），结束 1 次
+                self.assertEqual(len(fake.sleep.call_args_list), 2)
+                step = read_json(report)["steps"][0]
+                self.assertEqual((step["status"], step["result"]), ("passed", {"token": "[REDACTED]", "count": 1}))
+                self.assertNotIn("example-only", report.read_text(encoding="utf-8"))
+                self.assertFalse(report.with_suffix(".json.tmp").exists())
+
+    def test_persistent_busy_replace_raises_original_error_and_keeps_old_report(self):
+        for code in (5, 32):
+            with self.subTest(winerror=code):
+                run, report = self.new_run()
+                before = read_json(report)
+                error = windows_error(PermissionError, code, report)
+                run.data["status"] = "changed"
+                with self.faulty_replace(report, error, failures=100) as fake:
+                    with self.assertRaises(PermissionError) as raised:
+                        run.save()
+                self.assertEqual(fake.attempts, 6)  # 技术常量：最多替换 6 次
+                self.assertEqual(len(self.delays(fake)), 5)
+                self.assertAlmostEqual(sum(self.delays(fake)), 3.1)  # 技术常量：累计等待 3.1 秒
+                exc = raised.exception
+                self.assertEqual((exc.winerror, exc.filename, exc.filename2),
+                                 (code, str(report) + ".tmp", str(report)))
+                self.assertEqual(str(exc), str(error()))  # 原样抛出，不改写成“被占用”
+                self.assertEqual(read_json(report), before)
+
+    def test_other_errors_raise_at_once(self):
+        cases = {
+            "unrelated replace error": lambda run, report: windows_error(FileNotFoundError, 3, report),
+            "temporary file write": lambda run, report: report.with_suffix(".json.tmp").mkdir(),
+            "report directory": lambda run, report: (shutil.rmtree(run.path), run.path.write_text("x")),
+        }
+        for name, arrange in cases.items():
+            with self.subTest(name):
+                run, report = self.new_run()
+                error = arrange(run, report)
+                failing = callable(error)
+                with self.faulty_replace(report, error, failures=1 if failing else 0) as fake:
+                    with self.assertRaises(OSError):
+                        run.save()
+                self.assertEqual(fake.attempts, 1 if failing else 0)
+                fake.sleep.assert_not_called()
+
+    def test_failed_save_at_step_end_does_not_rerun_the_step(self):
+        run, report = self.new_run()
+        calls = []
+        with self.faulty_replace(report, windows_error(FileNotFoundError, 3, report), failures=1, skip=1) as fake:
+            with self.assertRaises(FileNotFoundError):
+                run.step("work", lambda: calls.append(1))
+        self.assertEqual((calls, fake.attempts), ([1], 2))
+        fake.sleep.assert_not_called()
+
+    def test_report_without_faults_is_replaced_once_per_save(self):
+        run, report = self.new_run()
+        with self.faulty_replace(report) as fake:
+            run.step("work", lambda: None)
+            self.assertEqual(run.finish(), 0)
+        self.assertEqual(fake.attempts, 3)  # 步骤开始、步骤结束、终态各一次
+        fake.sleep.assert_not_called()
+        self.assertEqual(read_json(report)["status"], "passed")
 
 
 if __name__ == "__main__":
