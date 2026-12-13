@@ -115,7 +115,7 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping <部署映射> -PackageVersion <版本> -Output <apk 路径>
 ```
 
-客户端包与服务端用同一套源表和注入白名单：Luban `--variant default=invite` 导出客户端 Binary，`InviteDeploy client-config` 核对其余客户端 Binary 与本提交逐字节相同，只注入认证地址（映射的 `entryHost`，没有时为连接地址）与拓扑里的认证端口，写回后按白名单读回比对。脚本把这一份功能参数表放进 `GameUnity/Assets/BundleAssets/Configs/Binary/`，经项目 CLI 在本线 Editor 里以 Release 调 `ReleaseTools.BuildAll`（Android、隔离输出），结束后（含失败）用 `git checkout` 还原该文件、导入并把活动平台切回 StandaloneWindows64（Android 活动平台下 PlayMode 布局用例会误报）。入口地址不进仓库与输出；包内调试器只在开发包打开（`GameEntry` 的 `DebuggerDriver` 为 `OnlyOpenWhenDevelopment`），定位调试页只编进 Editor 与开发包。
+客户端包与服务端用同一套源表和注入白名单：Luban `--variant default=invite` 导出客户端 Binary，`InviteDeploy client-config` 核对其余客户端 Binary 与本提交逐字节相同，只注入认证地址（映射的 `entryHost`，没有时为连接地址）与拓扑里的认证端口，写回后按白名单读回比对。脚本把这一份功能参数表放进 `GameUnity/Assets/BundleAssets/Configs/Binary/`，经项目 CLI 在本线 Editor 里以 Release 调 `ReleaseTools.BuildAll`（Android、隔离输出），切 Android 后等 Editor 稳定空闲，GenerateAll 与 BuildAll 在同一次脚本调用里完成（单独调菜单会被随后的脚本重载打断 CLI 连接）。结束后（含失败）用 `git checkout` 还原该文件和构建前干净的构建副产物（`BundleAssets/DLL` 的 bytes、图集排序），刷新资源库并把活动平台切回 StandaloneWindows64（Android 活动平台下 PlayMode 布局用例会误报）。入口地址不进仓库与输出；包内调试器只在开发包打开（`GameEntry` 的 `DebuggerDriver` 为 `OnlyOpenWhenDevelopment`），定位调试页只编进 Editor 与开发包。
 
 ## Unity 离线与联机 PlayMode
 
