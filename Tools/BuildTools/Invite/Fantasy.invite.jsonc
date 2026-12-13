@@ -1,6 +1,7 @@
 {
   // 云端内测部署拓扑（#287）：一台机器、一个启动组，用 `-m Release -g 1` 在一个系统进程里跑全部 Scene。
-  // 只有 Authentication 与 Gate 对外，监听地址由部署时的 DGAME_INVITE_BIND_IP（受保护隧道的本机地址）给出；
+  // 只有 Authentication 与 Gate 对外：部署时按映射的 bindAddress 写入 DGAME_INVITE_OUTER_IP（客户端连接地址）
+  // 与 DGAME_INVITE_BIND_IP（本机监听地址；隧道模式两者都是隧道地址，公网模式分别是公网地址和网卡内网地址）；
   // 内网端口和数据库只绑本机。Scene id 与 TbServerConfig 的区服对应，部署后不要改。
   "$schema": "../../../GameServer/Server/Main/Fantasy.schema.json",
 
@@ -18,7 +19,7 @@
   "machines": [
     {
       "id": 1,
-      "outerIP": "${DGAME_INVITE_BIND_IP}",
+      "outerIP": "${DGAME_INVITE_OUTER_IP}",
       "outerBindIP": "${DGAME_INVITE_BIND_IP}",
       "innerBindIP": "127.0.0.1",
       "processes": [

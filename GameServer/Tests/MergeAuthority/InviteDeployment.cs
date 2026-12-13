@@ -20,8 +20,9 @@ using Hotfix;
 static class InviteDeployment
 {
     public const string ConfigUsage = "用法：MergeAuthority --deployment-config <输出目录> <环境标识> <入口地址> <Fantasy.invite.jsonc>";
-    public const string ProbeUsage = "用法：MergeAuthority --probe <认证地址:端口> <read|merge> <Headless 程序> <运行目录>" +
-                                     "（账号、口令、PlayVersion 取自 DGAME_INVITE_PROBE_USER、DGAME_INVITE_PROBE_PASSWORD、DGAME_PLAY_VERSION）";
+    public const string ProbeUsage = "用法：MergeAuthority --probe <认证地址:端口> <read|merge|relogin> <Headless 程序> <运行目录>" +
+                                     "（账号、口令、PlayVersion 取自 DGAME_INVITE_PROBE_USER、DGAME_INVITE_PROBE_PASSWORD、DGAME_PLAY_VERSION；" +
+                                     "relogin 合成后保持在线 DGAME_INVITE_PROBE_HOLD 秒再重登比对）";
 
     /// <summary>入口端口与区服都取自部署拓扑：认证端口是 Authentication 的 outer，区服只保留拓扑里的 Gate。</summary>
     public static int WriteConfig(string[] args)
@@ -92,7 +93,7 @@ static class InviteDeployment
 
     public static async FTask Probe(string[] args)
     {
-        if (args is not [var authAddress, var mode and ("read" or "merge"), var headless, var runDir])
+        if (args is not [var authAddress, var mode and ("read" or "merge" or "relogin"), var headless, var runDir])
         {
             Console.Error.WriteLine(ProbeUsage);
             Environment.Exit(2);
@@ -105,19 +106,21 @@ static class InviteDeployment
         var user = Variable("DGAME_INVITE_PROBE_USER");
         var password = Variable("DGAME_INVITE_PROBE_PASSWORD");
         var version = Variable("DGAME_PLAY_VERSION");
+        int hold = int.TryParse(Environment.GetEnvironmentVariable("DGAME_INVITE_PROBE_HOLD"), out var seconds) ? seconds : 0;
         Directory.CreateDirectory(runDir);
         await new MergeAuthority_AssemblyInitializer().Initialize();
-        try
+
+        async FTask<(Session Gate, G2C_OpenMergeResponse Opened)> Enter(string prefix)
         {
-            Stage("认证");
+            Stage($"{prefix}认证");
             var authentication = await Session.Connect(authAddress, NetworkProtocolType.KCP);
             using var account = (A2C_LoginResponse)await authentication.Call(InviteCheck.Login(user, password));
             if (account.ErrorCode != 0 || account.ServerInfoList.Count == 0)
                 throw new InvalidOperationException($"认证返回 {account.ErrorCode}，区服 {account.ServerInfoList.Count} 个");
             var zone = account.ServerInfoList[0];
-            Console.WriteLine($"PASS 认证：取得授权与区服列表（区服 {zone.ServerID}，共 {account.ServerInfoList.Count} 个）");
+            Console.WriteLine($"PASS {prefix}认证：取得授权与区服列表（区服 {zone.ServerID}，共 {account.ServerInfoList.Count} 个）");
 
-            Stage("Gate");
+            Stage($"{prefix}Gate");
             var gate = await Session.Connect($"{zone.Address}:{zone.Port}", NetworkProtocolType.KCP);
             using (var entered = (G2C_LoginResponse)await gate.Call(InviteCheck.GateLogin(account.Token, zone.ServerID)))
             {
@@ -125,14 +128,22 @@ static class InviteDeployment
                     throw new InvalidOperationException($"Gate 登录返回 {entered.ErrorCode}");
             }
 
-            Console.WriteLine($"PASS Gate：按认证下发的区服 {zone.ServerID} 进入");
+            Console.WriteLine($"PASS {prefix}Gate：按认证下发的区服 {zone.ServerID} 进入");
 
-            Stage("开局");
-            using var opened = await InviteCheck.Open(gate, version);
+            Stage($"{prefix}开局");
+            var opened = await InviteCheck.Open(gate, version);
             if (opened.Status != MergePlayStatus.Success)
                 throw new InvalidOperationException($"开局状态 {opened.Status}");
+            Console.WriteLine($"PASS {prefix}开局：确认序号 {opened.Snapshot.ConfirmedSequence}，状态摘要 {Digest(opened.Snapshot.State)}");
+            return (gate, opened);
+        }
+
+        try
+        {
+            var online = DateTimeOffset.UtcNow;
+            var (gate, opened) = await Enter("");
+            using var _ = opened;
             long confirmed = opened.Snapshot.ConfirmedSequence;
-            Console.WriteLine($"PASS 开局：确认序号 {confirmed}，状态摘要 {Digest(opened.Snapshot.State)}");
             if (mode == "read")
                 return;
 
@@ -166,6 +177,23 @@ static class InviteDeployment
                 throw new InvalidOperationException($"确认与预期不一致（状态 {merged.Status}，序号 {merged.Sequence}）");
             Console.WriteLine($"PASS 合成：{operation.Kind} 确认到序号 {merged.Sequence}，结果 {expected.Rejection}，" +
                               $"事件 {merged.Events.Count} 条，与预期一致，状态摘要 {Digest(merged.Snapshot.State)}");
+            if (mode != "relogin")
+                return;
+
+            // 并发演练：保持 Gate 会话在线（框架心跳维持），断开后重登，云端确认点与状态必须等于刚才的确认结果。
+            Stage("在线保持", hold + 15);
+            await Task.Delay(TimeSpan.FromSeconds(hold));
+            gate.Dispose();
+            Console.WriteLine($"在线区间 {online.ToUnixTimeMilliseconds()} {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
+            var (again, reopened) = await Enter("重登");
+            using (reopened)
+            {
+                if (reopened.Snapshot.ConfirmedSequence != merged.Sequence || Digest(reopened.Snapshot.State) != Digest(merged.Snapshot.State))
+                    throw new InvalidOperationException($"重登确认点 {reopened.Snapshot.ConfirmedSequence} 与合成后的 {merged.Sequence} 或状态摘要不一致");
+            }
+
+            again.Dispose();
+            Console.WriteLine($"PASS 重登：确认点 {merged.Sequence} 与状态摘要和合成后一致");
         }
         catch (Exception error)
         {

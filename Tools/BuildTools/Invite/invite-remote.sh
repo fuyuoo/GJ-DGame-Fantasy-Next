@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # 云端内测服务的远端操作（#287），由 Tools/BuildTools/Deploy-Invite.ps1 经 ssh 以 sudo 调用。
 # 用法：invite-remote.sh <根目录> <游戏单元> <数据库单元> <数据库端口> <动作> [参数...]
-#   inspect                 只读核对：根目录、单元、端口占用、隧道地址（Preview 与部署前调用，不写任何东西）
-#   install <版本目录名>    从 /tmp/<版本目录名>.tgz 安装或切换版本并启动（数据库、签发材料已存在时保留）
+#   inspect <接入方式>      只读核对：根目录、单元、端口占用、能否取到对外绑定地址（Preview 与部署前调用，不写任何东西）
+#   install <版本目录名> <接入方式> <入口地址>
+#                           从 /tmp/<版本目录名>.tgz 安装或切换版本并启动（数据库、签发材料已存在时保留）
+#                           接入方式 tailscale 绑隧道地址；public 绑出网网卡的内网地址（公网经 NAT 映射，明文，#282 偏差）
 #   status                  服务状态、PID、内存、监听范围与当前版本
+#   sample <秒数>           每秒采样游戏与数据库进程的 CPU 节拍和常驻内存、主机可用内存，结束时报告期间的错误日志条数与重启次数
 #   backup                  导出内测库到备份目录，打印归档名、大小、摘要和各集合文档数
 #   restore-check <归档名>  把归档恢复到临时隔离实例的另一组库，与备份时的文档数和确认序号比对后删除临时实例
 #   stop | start            停止游戏单元（数据库单元保持运行）/ 启用并启动两个单元（撤回后恢复也用它）
 #   withdraw                撤回：停止并停用游戏与数据库单元，保留版本、数据和备份
-#   block <端口> | unblock  演练用：在隧道网卡上临时丢弃某个 UDP 端口 / 删除该规则
+#   block <端口> | unblock  演练用：在除回环外的网卡上临时丢弃某个 UDP 端口 / 删除该规则
 #   invite add|revoke|show <账号>  调邀请工具，口令从标准输入读一行
-# 输出不含地址、口令或签发材料；隧道地址只写进本机的 net.env。
+# 输出不含地址、口令或签发材料；入口与绑定地址只写进本机的 net.env。
 set -euo pipefail
 
 ROOT=$1 SERVICE=$2 MONGO_SERVICE=$3 MONGO_PORT=$4 ACTION=$5
@@ -35,6 +38,17 @@ say() { echo "$*"; }
 die() { echo "FAIL $*"; exit 1; }
 unit_owned() { [ ! -e "/etc/systemd/system/$1.service" ] || grep -q '^# dgame-invite' "/etc/systemd/system/$1.service"; }
 
+# 对外 KCP 的本机绑定地址：tailscale 取隧道地址；public 取默认出网网卡的内网地址（云主机公网地址经 NAT，不在网卡上）；其余按字面地址。
+# 不给接入方式时取已部署的 net.env。
+bind_address() {
+    case ${1:-} in
+        tailscale) tailscale ip -4 2>/dev/null | head -1 || true ;;
+        public) ip -4 route get 1.1.1.1 2>/dev/null | sed -nE 's/.* src ([0-9.]+).*/\1/p' ;;
+        '') sed -n 's/^DGAME_INVITE_BIND_IP=//p' "$ETC/net.env" 2>/dev/null || true ;;
+        *) echo "$1" ;;
+    esac
+}
+
 inspect() {
     if [ ! -e "$ROOT" ]; then say "root absent"
     elif [ -f "$MARKER" ]; then say "root ours"
@@ -49,17 +63,17 @@ inspect() {
         local pid; pid=$(systemctl show -p MainPID --value "$unit" 2>/dev/null || echo 0)
         [ "$pid" != 0 ] && ours+="$pid "
     done
-    # 端口占用：协议、端口、绑定范围（本机/隧道/全部/其他），以及是否属于本服务。
-    local tunnel; tunnel=$(tailscale ip -4 2>/dev/null | head -1 || true)
+    # 端口占用：协议、端口、绑定范围（本机/对外绑定地址/全部/其他），以及是否属于本服务。
+    local bind; bind=$(bind_address "${1:-}")
     ss -tulnpH | while read -r proto _ _ _ local _ users; do
         local address=${local%:*} port=${local##*:} scope=other owner=other
         case $address in 127.0.0.1|\[::1\]|*%lo) scope=loopback ;; 0.0.0.0|\*|\[::\]) scope=any ;; esac
-        [ -n "$tunnel" ] && [ "$address" = "$tunnel" ] && scope=tunnel
+        [ -n "$bind" ] && [ "$address" = "$bind" ] && scope=outer
         local pid; pid=$(sed -nE 's/.*pid=([0-9]+).*/\1/p' <<<"$users")
         [[ -n "$pid" && "$ours" == *" $pid "* ]] && owner=ours
         say "port $proto $port $scope $owner"
     done | sort -u
-    [ -n "$tunnel" ] && say "tunnel yes" || say "tunnel no"
+    [ -n "$bind" ] && say "bind yes" || say "bind no"
 }
 
 install_mongo() {
@@ -162,12 +176,13 @@ wait_started() {
 }
 
 install_release() {
-    local release=$1 archive="/tmp/$1.tgz"
+    local release=$1 mode=$2 entry=$3 archive="/tmp/$1.tgz"
     [ -f "$archive" ] || die "缺少上传的版本归档 $archive"
     [ -e "$ROOT" ] && [ ! -f "$MARKER" ] && die "根目录已存在且不属于本服务"
     unit_owned "$SERVICE" && unit_owned "$MONGO_SERVICE" || die "单元文件已存在且不属于本服务"
-    local tunnel; tunnel=$(tailscale ip -4 2>/dev/null | head -1 || true)
-    [ -n "$tunnel" ] || die "本机没有隧道地址"
+    [[ $entry =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "入口地址不是 IPv4"
+    local bind; bind=$(bind_address "$mode")
+    [ -n "$bind" ] || die "本机取不到 $mode 方式的绑定地址"
 
     id -u "$GAME_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$GAME_USER"
     id -u "$DB_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$DB_USER"
@@ -177,7 +192,8 @@ install_release() {
     touch "$MARKER"
     install_mongo
 
-    printf 'DGAME_INVITE_BIND_IP=%s\nDGAME_INVITE_MONGO=%s\n' "$tunnel" "$MONGO_URI" >"$ETC/net.env"
+    printf 'DGAME_INVITE_OUTER_IP=%s\nDGAME_INVITE_BIND_IP=%s\nDGAME_INVITE_MONGO=%s\n' "$entry" "$bind" "$MONGO_URI" >"$ETC/net.env"
+    say "对外 KCP 接入方式 $mode"
     if [ ! -s "$ETC/secret.env" ]; then
         # 本环境新生成的签发材料（PKCS#1 RSA 2048，Base64），只在这里，不复用旧值，不出本机。
         (umask 077; printf 'DGAME_ACCOUNT_TOKEN_KEY=%s\n' \
@@ -222,6 +238,22 @@ status() {
     free -m | awk 'NR==2{print "主机内存 MB：共 "$2"，可用 "$7}'
     df -h "$ROOT" | awk 'NR==2{print "磁盘：已用 "$3"，可用 "$4}'
     du -sh "$ROOT/mongo" "$ROOT/backup" 2>/dev/null | awk '{print "占用 "$2" "$1}'
+}
+
+sample() {
+    local seconds=$1 since; since=$(date '+%Y-%m-%d %H:%M:%S')
+    local game mongo; game=$(systemctl show -p MainPID --value "$SERVICE"); mongo=$(systemctl show -p MainPID --value "$MONGO_SERVICE")
+    [ "$game" != 0 ] && [ "$mongo" != 0 ] || die "服务未运行"
+    say "clk $(getconf CLK_TCK)"
+    # 每行：游戏 CPU 节拍 游戏常驻 KB 数据库 CPU 节拍 数据库常驻 KB 主机可用 MB
+    for _ in $(seq 1 "$seconds"); do
+        say "sample $(awk '{print $14+$15}' /proc/"$game"/stat) $(awk '/^VmRSS/{print $2}' /proc/"$game"/status)" \
+            "$(awk '{print $14+$15}' /proc/"$mongo"/stat) $(awk '/^VmRSS/{print $2}' /proc/"$mongo"/status)" \
+            "$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)"
+        sleep 1
+    done
+    say "errors $(journalctl -u "$SERVICE" --since "$since" -o cat --no-pager | grep -ciE 'error|exception' || true)"
+    say "restarts $(systemctl show -p NRestarts --value "$SERVICE")"
 }
 
 dump_counts() {
@@ -276,9 +308,10 @@ invite() {
 }
 
 case $ACTION in
-    inspect) inspect ;;
-    install) install_release "$1" ;;
+    inspect) inspect "${1:-}" ;;
+    install) install_release "$1" "$2" "$3" ;;
     status) status ;;
+    sample) sample "$1" ;;
     backup) backup ;;
     restore-check) restore_check "$1" ;;
     stop) systemctl stop "$SERVICE"; say "$SERVICE $(systemctl is-active "$SERVICE" || true)" ;;
@@ -295,8 +328,8 @@ case $ACTION in
     block)
         nft add table inet "$PROBE_TABLE"
         nft add chain inet "$PROBE_TABLE" input '{ type filter hook input priority -10; policy accept; }'
-        nft add rule inet "$PROBE_TABLE" input iifname tailscale0 udp dport "$1" drop
-        say "已在隧道网卡上临时丢弃 UDP $1" ;;
+        nft add rule inet "$PROBE_TABLE" input iifname != lo udp dport "$1" drop
+        say "已在对外网卡上临时丢弃 UDP $1" ;;
     unblock) nft delete table inet "$PROBE_TABLE" 2>/dev/null || true; say "演练规则已删除" ;;
     invite) invite "$@" ;;
     *) die "未知动作 $ACTION" ;;

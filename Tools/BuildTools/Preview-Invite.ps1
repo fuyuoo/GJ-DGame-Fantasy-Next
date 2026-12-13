@@ -14,7 +14,7 @@ if ($Mapping) {
     $stage = Join-Path $HOME ".dgame-invite/stage/preview"
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
     $binary = Join-Path $stage 'Configs/Binary'
-    $config = New-InviteConfig $map (Get-InviteTunnelAddress $map) $binary
+    $config = New-InviteConfig $map (Get-InviteEntryAddress $map) $binary
     $plan = Get-InvitePlan $map $binary $config (Get-InviteRemoteState $map)
     Write-InvitePlan $plan
     '远端写入      无（预览只读）'
@@ -25,7 +25,7 @@ $map = Read-InviteMapping (Join-Path $PSScriptRoot 'Invite/invite.sample.json')
 $work = Join-Path $InviteRoot ('.agents/runs/invite-preview-' + [Guid]::NewGuid().ToString('N'))
 $binary = Join-Path $work 'Configs/Binary'
 $sampleRemote = [pscustomobject]@{
-    Root = 'absent'; Units = @{}; Tunnel = $true
+    Root = 'absent'; Units = @{}; Bind = $true
     Occupied = @($map.occupiedPorts | ForEach-Object { $p = "$_".Split(' '); [pscustomobject]@{ Proto = $p[0]; Port = [int] $p[1]; Owner = 'other' } })
 }
 $config = New-InviteConfig $map $map.bindAddress $binary
@@ -44,7 +44,7 @@ $cases = [ordered]@{
     '缺表' = { Get-InvitePlan $map $missing ([pscustomobject]@{ PlayVersion = $config.PlayVersion; Problems = @(Test-InviteConfig $missing $map.environment $config.PlayVersion) }) $sampleRemote }
     '错环境' = { Get-InvitePlan $map $binary ([pscustomobject]@{ PlayVersion = $config.PlayVersion; Problems = @(Test-InviteConfig $binary 'loopback' $config.PlayVersion) }) $sampleRemote }
     '目录越界' = { Get-InvitePlan ($map | Select-Object * | ForEach-Object { $_.root = '/srv/dgame-invite/../../etc'; $_ }) $binary $config $sampleRemote }
-    '端口冲突' = { Get-InvitePlan $map $binary $config ([pscustomobject]@{ Root = 'absent'; Units = @{}; Tunnel = $true; Occupied = @([pscustomobject]@{ Proto = 'udp'; Port = 21001; Owner = 'other' }) }) }
+    '端口冲突' = { Get-InvitePlan $map $binary $config ([pscustomobject]@{ Root = 'absent'; Units = @{}; Bind = $true; Occupied = @([pscustomobject]@{ Proto = 'udp'; Port = 21001; Owner = 'other' }) }) }
 }
 foreach ($name in $cases.Keys) {
     $blocked = & $cases[$name]

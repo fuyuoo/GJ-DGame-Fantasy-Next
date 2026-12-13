@@ -1,5 +1,5 @@
-# Preview-Invite.ps1 与 Deploy-Invite.ps1 点源共用：读部署映射、生成部署配置目录、只读核对远端、组装并检查发布计划。
-# 输出不含隧道地址、口令和签发材料：地址只写进本机仓库外的暂存目录和远端 net.env。
+# Preview-Invite.ps1、Deploy-Invite.ps1 与 Run-Invite.ps1 云端模式点源共用：读部署映射、生成部署配置目录、只读核对远端、组装并检查发布计划。
+# 输出不含入口地址、口令和签发材料：地址只写进本机仓库外的暂存目录和远端 net.env。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -17,7 +17,13 @@ function Read-InviteMapping([string] $Path) {
     foreach ($name in 'alias', 'environment', 'bindAddress', 'root', 'service', 'mongoService', 'mongoPort') {
         if (-not $mapping.PSObject.Properties[$name] -or "$($mapping.$name)" -eq '') { throw "部署映射缺少 $name：$Path" }
     }
+    if ($mapping.bindAddress -eq 'public' -and -not $mapping.PSObject.Properties['publicAddress']) { throw "bindAddress 为 public 时部署映射须给出 publicAddress：$Path" }
     $mapping
+}
+
+# 对外接入方式：tailscale 经受保护隧道；public 是本轮内部测试的明文公网接入（#282 偏差），有外部玩家前须切回隧道。
+function Get-InviteEntryKind($Mapping) {
+    switch ($Mapping.bindAddress) { 'tailscale' { '隧道地址' } 'public' { '公网网卡内网地址（经 NAT，明文）' } default { '指定地址' } }
 }
 
 function Build-InviteTools {
@@ -27,14 +33,14 @@ function Build-InviteTools {
     }
 }
 
-# 部署拓扑里要用的端口：对外 KCP 只绑隧道地址，内网与数据库只绑本机；恢复核对的临时库用数据库端口 + 1。
+# 部署拓扑里要用的端口：对外 KCP 只绑对外地址（隧道或公网网卡），内网与数据库只绑本机；恢复核对的临时库用数据库端口 + 1。
 function Get-InvitePorts($Mapping) {
     $config = Get-Content -LiteralPath $InviteFantasy -Raw | ConvertFrom-Json -AsHashtable
     $ports = [System.Collections.Generic.List[object]]::new()
     foreach ($scene in $config.machines.processes.scenes) {
         $ports.Add([pscustomobject]@{ Proto = 'tcp'; Port = [int] $scene.innerPort; Scope = 'loopback'; Use = "$($scene.type) $($scene.id) 内网" })
         if ($scene.Contains('outer')) {
-            $ports.Add([pscustomobject]@{ Proto = 'udp'; Port = [int] $scene.outer.port; Scope = 'tunnel'; Use = "$($scene.type) $($scene.id) KCP" })
+            $ports.Add([pscustomobject]@{ Proto = 'udp'; Port = [int] $scene.outer.port; Scope = 'outer'; Use = "$($scene.type) $($scene.id) KCP" })
         }
     }
     $ports.Add([pscustomobject]@{ Proto = 'tcp'; Port = [int] $Mapping.mongoPort; Scope = 'loopback'; Use = 'MongoDB' })
@@ -42,30 +48,33 @@ function Get-InvitePorts($Mapping) {
     $ports
 }
 
-# 只读核对远端（ssh 免交互，sudo -n）：根目录、单元归属、端口占用、隧道地址。
+# 只读核对远端（ssh 免交互，sudo -n）：根目录、单元归属、端口占用、按接入方式能否取到对外绑定地址。
 function Get-InviteRemoteState($Mapping) {
     # PowerShell 往外部命令写文本时每行补 CRLF，远端先去掉 CR 再交给 bash。
     $lines = Get-Content -LiteralPath $InviteRemoteScript -Raw |
-        ssh -o BatchMode=yes -o ConnectTimeout=20 $Mapping.alias "tr -d '\r' | sudo -n bash -s -- $($Mapping.root) $($Mapping.service) $($Mapping.mongoService) $($Mapping.mongoPort) inspect"
+        ssh -o BatchMode=yes -o ConnectTimeout=20 $Mapping.alias "tr -d '\r' | sudo -n bash -s -- $($Mapping.root) $($Mapping.service) $($Mapping.mongoService) $($Mapping.mongoPort) inspect $($Mapping.bindAddress)"
     if ($LASTEXITCODE -ne 0) { throw "远端只读核对失败（ssh 退出码 $LASTEXITCODE）" }
-    $state = [ordered]@{ Root = ''; Units = @{}; Occupied = @(); Tunnel = $false }
+    $state = [ordered]@{ Root = ''; Units = @{}; Occupied = @(); Bind = $false }
     foreach ($line in $lines) {
         $parts = "$line".Split(' ')
         switch ($parts[0]) {
             'root' { $state.Root = $parts[1] }
             'unit' { $state.Units[$parts[1]] = $parts[2] }
             'port' { $state.Occupied += [pscustomobject]@{ Proto = $parts[1]; Port = [int] $parts[2]; Owner = $parts[4] } }
-            'tunnel' { $state.Tunnel = $parts[1] -eq 'yes' }
+            'bind' { $state.Bind = $parts[1] -eq 'yes' }
         }
     }
     [pscustomobject] $state
 }
 
-# 远端隧道地址（只读）。只用来生成本机暂存的部署配置，不打印。
-function Get-InviteTunnelAddress($Mapping) {
-    if ($Mapping.bindAddress -ne 'tailscale') { return $Mapping.bindAddress }
-    $address = ssh -o BatchMode=yes -o ConnectTimeout=20 $Mapping.alias 'tailscale ip -4' | Select-Object -First 1
-    if ($LASTEXITCODE -ne 0 -or "$address" -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw '取不到远端隧道地址' }
+# 客户端连接的入口地址（只读）：隧道模式取远端隧道地址，公网模式取映射的 publicAddress。只用来生成本机暂存的部署配置，不打印。
+function Get-InviteEntryAddress($Mapping) {
+    $address = switch ($Mapping.bindAddress) {
+        'tailscale' { ssh -o BatchMode=yes -o ConnectTimeout=20 $Mapping.alias 'tailscale ip -4' | Select-Object -First 1 }
+        'public' { $Mapping.publicAddress }
+        default { $Mapping.bindAddress }
+    }
+    if ("$address" -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw '取不到对外入口地址' }
     "$address"
 }
 
@@ -75,7 +84,7 @@ function New-InviteConfig($Mapping, [string] $Address, [string] $Target) {
     $version = ($output | Select-String '规则 (\S+)' | Select-Object -First 1)?.Matches[0].Groups[1].Value
     [pscustomobject]@{
         PlayVersion = $version
-        Problems = @(if ($LASTEXITCODE -ne 0) { $output | ForEach-Object { "$_".Replace($Address, '<隧道地址>') } })
+        Problems = @(if ($LASTEXITCODE -ne 0) { $output | ForEach-Object { "$_".Replace($Address, '<入口地址>') } })
     }
 }
 
@@ -105,7 +114,7 @@ function Get-InvitePlan($Mapping, [string] $Binary, $Config, $Remote, [string] $
     if ("$($Mapping.environment)" -notmatch '^invite-[a-z0-9-]+$') { $problems.Add("环境标识 $($Mapping.environment) 须为 invite-<名>，不能用回环环境") }
     if ($Remote.Root -eq 'foreign') { $problems.Add("目录越界：远端 $root 已存在且不属于本服务") }
     foreach ($unit in $Remote.Units.Keys) { if ($Remote.Units[$unit] -eq 'foreign') { $problems.Add("远端单元 $unit 已存在且不属于本服务") } }
-    if (-not $Remote.Tunnel) { $problems.Add('远端没有隧道地址，KCP 无处绑定') }
+    if (-not $Remote.Bind) { $problems.Add("远端取不到$(Get-InviteEntryKind $Mapping)，KCP 无处绑定") }
     $ports = Get-InvitePorts $Mapping
     foreach ($port in $ports) {
         $taken = @($Remote.Occupied | Where-Object { $_.Proto -eq $port.Proto -and $_.Port -eq $port.Port -and $_.Owner -ne 'ours' })
@@ -122,6 +131,8 @@ function Get-InvitePlan($Mapping, [string] $Binary, $Config, $Remote, [string] $
         Binary = if (Test-Path -LiteralPath $Binary) { Get-DirectoryDigest $Binary } else { $null }
         Publish = if ($Publish -and (Test-Path -LiteralPath $Publish)) { Get-DirectoryDigest $Publish } else { $null }
         Ports = $ports
+        Entry = Get-InviteEntryKind $Mapping
+        Plain = $Mapping.bindAddress -eq 'public'
         Root = $root
         Service = $Mapping.service
         MongoService = $Mapping.mongoService
@@ -137,7 +148,8 @@ function Write-InvitePlan($Plan) {
     "配置目录      $(if ($Plan.Binary) { "$($Plan.Binary.Files) 个文件，摘要 $($Plan.Binary.Digest)" } else { '未生成' })"
     "发布文件      $(if ($Plan.Publish) { "$($Plan.Publish.Files) 个文件，摘要 $($Plan.Publish.Digest)" } else { '部署时生成（dotnet publish linux-x64 自包含）' })"
     '待用端口'
-    foreach ($port in $Plan.Ports) { "  $($port.Proto) $($port.Port)  $(if ($port.Scope -eq 'tunnel') { '只绑隧道地址' } else { '只绑本机' })  $($port.Use)" }
+    foreach ($port in $Plan.Ports) { "  $($port.Proto) $($port.Port)  $(if ($port.Scope -eq 'outer') { "只绑$($Plan.Entry)" } else { '只绑本机' })  $($port.Use)" }
+    if ($Plan.Plain) { '接入方式      公网明文：口令与登录令牌不加密，仅限本轮内部测试（#282 偏差），云厂商防火墙只放两个 KCP UDP 端口' }
     "服务          $($Plan.MongoService)（私有 MongoDB，用户 dgame-invite-db）→ $($Plan.Service)（Release -g 1，用户 dgame-invite）"
     "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，补丁（只读，B2 用）$($Plan.Root)/patch，运行环境 /etc/dgame-invite"
     "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"

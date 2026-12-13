@@ -39,7 +39,8 @@ switch ($Action) {
         $release = "$(git -C $InviteRoot rev-parse --short=10 HEAD)-$([DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))"
         $stage = Join-Path $private "stage/$release"
         $binary = Join-Path $stage 'Configs/Binary'
-        $config = New-InviteConfig $map (Get-InviteTunnelAddress $map) $binary
+        $entry = Get-InviteEntryAddress $map
+        $config = New-InviteConfig $map $entry $binary
         foreach ($project in @(@('GameServer/Server/Main/Main.csproj', 'server'), @('GameServer/Tools/InviteAccess/InviteAccess.csproj', 'tools'))) {
             dotnet publish (Join-Path $InviteRoot $project[0]) -c Release -r linux-x64 --self-contained true --nologo -clp:ErrorsOnly -o (Join-Path $stage $project[1]) | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "发布失败 $($project[0])" }
@@ -62,7 +63,7 @@ switch ($Action) {
         scp -q -o BatchMode=yes $archive "$($map.alias):/tmp/$release.tgz"
         if ($LASTEXITCODE -ne 0) { throw '上传失败' }
         scp -q -o BatchMode=yes $InviteRemoteScript "$($map.alias):/tmp/$release.sh"
-        ssh -o BatchMode=yes $map.alias "sudo -n bash /tmp/$release.sh $remoteArgs install $release; code=`$?; rm -f /tmp/$release.sh; exit `$code"
+        ssh -o BatchMode=yes $map.alias "sudo -n bash /tmp/$release.sh $remoteArgs install $release $($map.bindAddress) $entry; code=`$?; rm -f /tmp/$release.sh; exit `$code"
         if ($LASTEXITCODE -ne 0) { throw "远端安装失败（退出码 $LASTEXITCODE），先用 -Action Status 查实际状态，不要直接重放" }
         "已部署 $release"
     }
@@ -96,9 +97,9 @@ switch ($Action) {
         $env:DGAME_PLAY_VERSION = ($release | Select-String '^DGAME_PLAY_VERSION=(.+)$').Matches[0].Groups[1].Value
         $env:DGAME_INVITE_PROBE_USER = $name
         $env:DGAME_INVITE_PROBE_PASSWORD = $accounts[$name]
-        $authPort = (Get-InvitePorts $map | Where-Object { $_.Scope -eq 'tunnel' -and $_.Use -like 'Authentication*' }).Port
+        $authPort = (Get-InvitePorts $map | Where-Object { $_.Scope -eq 'outer' -and $_.Use -like 'Authentication*' }).Port
         try {
-            & dotnet $MergeAuthorityDll --probe "$(Get-InviteTunnelAddress $map):$authPort" $Mode $HeadlessDll (Join-Path $private 'probe')
+            & dotnet $MergeAuthorityDll --probe "$(Get-InviteEntryAddress $map):$authPort" $Mode $HeadlessDll (Join-Path $private 'probe')
             $code = $LASTEXITCODE
         } finally {
             Remove-Item Env:DGAME_INVITE_PROBE_PASSWORD, Env:DGAME_INVITE_PROBE_USER -ErrorAction SilentlyContinue

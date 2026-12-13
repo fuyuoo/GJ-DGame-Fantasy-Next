@@ -1,10 +1,19 @@
 param(
     # 省略时按 MergeAuthority.Common.ps1 的 Resolve-MongoExe 查找。
-    [string] $MongoExe = ''
+    [string] $MongoExe = '',
+    # 云端模式：给出内测环境标识（如 invite-b1）时不起本机服务，改用部署映射里的云端服务做受邀并发演练。
+    [string] $Environment = '',
+    # 云端模式：独立客户端数（各用一个不同的受邀账号）、合成后保持在线的秒数、留给模拟器等人工客户端不分配的账号、部署映射路径。
+    [int] $Clients = 5,
+    [int] $HoldSeconds = 45,
+    [string[]] $Reserve = @(),
+    [string] $Mapping = ''
 )
 
 # 内测准入验收：临时端口、独立 MongoDB 数据目录、内测配置目录（InviteOnly）与临时签发材料，按正式部署方式以 Release 每个进程 id 一个系统进程启动。
 # 阶段：构建 → 内测配置 → 就绪拒绝（误用 Develop、缺签发材料）→ 启动 → 邀请验收（邀请开通和撤销、内测禁用在线 GM）→ 撤销确认日志 → 脱敏扫描。
+# 云端模式（-Environment）：N 个独立客户端各用一个受邀账号同时登录 → 合成一次 → 保持在线 → 重登比对确认点与状态摘要；
+# 同时采样云主机上游戏与数据库进程的 CPU、内存和错误日志。口令只取本机 ~/.dgame-invite/accounts.json，经环境变量交给子进程。
 # 退出码：0 通过；1 失败（打印失败阶段）；2 环境问题（blocked）。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -14,6 +23,110 @@ trap {
     if ($_.Exception.Message -like 'blocked: *') { $_.Exception.Message; exit 2 }
     "FAIL 阶段「$stage」：$($_.Exception.Message)"
     exit 1
+}
+
+if ($Environment) {
+    $stage = '云端准备'
+    . (Join-Path $PSScriptRoot '../../../Tools/BuildTools/Invite/Invite.Common.ps1')
+    $map = Read-InviteMapping $(if ($Mapping) { $Mapping } else { Join-Path $HOME '.dgame-invite/invite.json' })
+    if ($map.environment -ne $Environment) { throw "blocked: 部署映射的环境是 $($map.environment)，不是 $Environment" }
+    $accountsPath = Join-Path $HOME '.dgame-invite/accounts.json'
+    if (-not (Test-Path -LiteralPath $accountsPath)) { throw 'blocked: 本机没有受邀账号口令（先用 Deploy-Invite.ps1 -Action Invite 开通）' }
+    $accounts = Get-Content -LiteralPath $accountsPath -Raw | ConvertFrom-Json -AsHashtable
+    $Reserve = @($Reserve | ForEach-Object { "$_".Split(',', [StringSplitOptions]::RemoveEmptyEntries) })
+    $names = @($accounts.Keys | Sort-Object | Where-Object { $_ -notin $Reserve } | Select-Object -First $Clients)
+    if ($Clients -lt 1 -or $names.Count -lt $Clients) { throw "blocked: 可分配的受邀账号 $($names.Count) 个，不足 $Clients 个" }
+    Build-InviteTools
+    $releaseEnv = ssh -o BatchMode=yes $map.alias "cat $($map.root)/current/release.env"
+    if ($LASTEXITCODE -ne 0) { throw 'blocked: 读不到云端当前版本' }
+    $version = ($releaseEnv | Select-String '^DGAME_PLAY_VERSION=(.+)$').Matches[0].Groups[1].Value
+    $entry = Get-InviteEntryAddress $map
+    $authPort = (Get-InvitePorts $map | Where-Object { $_.Scope -eq 'outer' -and $_.Use -like 'Authentication*' }).Port
+    $cloudDir = Join-Path (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path (
+        '.agents/runs/invite-cloud-' + [DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))
+    New-Item -ItemType Directory -Path $cloudDir -Force | Out-Null
+    "云端并发演练记录 $cloudDir（环境 $Environment，接入 $(Get-InviteEntryKind $map)，独立客户端 $Clients 个，保持在线 $HoldSeconds 秒，规则 $version）"
+
+    $stage = '云端并发'
+    $sampleSeconds = $HoldSeconds + 60
+    $remote = "sudo -n bash $($map.root)/current/invite-remote.sh $($map.root) $($map.service) $($map.mongoService) $($map.mongoPort) sample $sampleSeconds"
+    $sampler = Start-Process ssh -ArgumentList @('-o', 'BatchMode=yes', $map.alias, "`"$remote`"") -NoNewWindow -PassThru `
+        -RedirectStandardOutput (Join-Path $cloudDir 'server-sample.txt') -RedirectStandardError (Join-Path $cloudDir 'server-sample.err')
+    Start-Sleep -Seconds 3
+    $runs = foreach ($name in $names) {
+        $start = [Diagnostics.ProcessStartInfo]::new('dotnet')
+        foreach ($argument in @($MergeAuthorityDll, '--probe', "${entry}:$authPort", 'relogin', $HeadlessDll, (Join-Path $cloudDir $name))) { $start.ArgumentList.Add($argument) }
+        $start.Environment['DGAME_INVITE_PROBE_USER'] = $name
+        $start.Environment['DGAME_INVITE_PROBE_PASSWORD'] = $accounts[$name]
+        $start.Environment['DGAME_PLAY_VERSION'] = $version
+        $start.Environment['DGAME_INVITE_PROBE_HOLD'] = "$HoldSeconds"
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+        $start.StandardErrorEncoding = [Text.Encoding]::UTF8
+        $process = [Diagnostics.Process]::Start($start)
+        [pscustomobject]@{ Name = $name; Process = $process; Out = $process.StandardOutput.ReadToEndAsync(); Err = $process.StandardError.ReadToEndAsync() }
+    }
+    $rows = foreach ($run in $runs) {
+        $run.Process.WaitForExit()
+        $text = $run.Out.Result + $run.Err.Result
+        Set-Content -LiteralPath (Join-Path $cloudDir "$($run.Name).log") -Value $text
+        $opened = [regex]::Match($text, '(?m)^PASS 开局：确认序号 (\d+)，状态摘要 (\w+)')
+        $merged = [regex]::Match($text, '(?m)^PASS 合成：.*确认到序号 (\d+)，.*状态摘要 (\w+)')
+        $again = [regex]::Match($text, '(?m)^PASS 重登开局：确认序号 (\d+)，状态摘要 (\w+)')
+        $online = [regex]::Match($text, '(?m)^在线区间 (\d+) (\d+)')
+        $fail = [regex]::Match($text, '(?m)^FAIL .*$')
+        [pscustomobject]@{
+            Name = $run.Name
+            Exit = $run.Process.ExitCode
+            Opened = if ($opened.Success) { [long] $opened.Groups[1].Value } else { -1 }
+            Merged = if ($merged.Success) { [long] $merged.Groups[1].Value } else { -1 }
+            Relogin = if ($again.Success) { [long] $again.Groups[1].Value } else { -1 }
+            Same = $merged.Success -and $again.Success -and $merged.Groups[2].Value -eq $again.Groups[2].Value
+            Digest = if ($again.Success) { $again.Groups[2].Value } else { '' }
+            From = if ($online.Success) { [long] $online.Groups[1].Value } else { 0 }
+            To = if ($online.Success) { [long] $online.Groups[2].Value } else { 0 }
+            Fail = if ($fail.Success) { $fail.Value } else { '' }
+        }
+    }
+    $sampler.WaitForExit()
+
+    '账号      开局确认点  合成后  重登后  重登摘要            在线时段（UTC）       结果'
+    $ok = $true
+    foreach ($row in $rows) {
+        $pass = $row.Exit -eq 0 -and $row.Merged -eq $row.Opened + 1 -and $row.Relogin -eq $row.Merged -and $row.Same
+        $ok = $ok -and $pass
+        $span = if ($row.From) { "$([DateTimeOffset]::FromUnixTimeMilliseconds($row.From).ToString('HH:mm:ss'))–$([DateTimeOffset]::FromUnixTimeMilliseconds($row.To).ToString('HH:mm:ss'))" } else { '-' }
+        "{0,-9} {1,10} {2,7} {3,7}  {4,-18} {5,-21} {6}" -f $row.Name, $row.Opened, $row.Merged, $row.Relogin, $row.Digest, $span, $(if ($pass) { 'PASS' } else { "FAIL $($row.Fail)" })
+    }
+    $timed = @($rows | Where-Object From)
+    $overlap = if ($timed.Count -eq $rows.Count) { (($timed.To | Measure-Object -Minimum).Minimum - ($timed.From | Measure-Object -Maximum).Maximum) / 1000 } else { 0 }
+    if ($overlap -le 0) { $ok = $false }
+    "在线重叠    $($rows.Count) 个账号同时在线 $([Math]::Round($overlap, 1)) 秒（各自登录后到合成并保持结束的区间取交集）"
+
+    # 每秒样本：游戏 CPU 节拍、游戏常驻 KB、数据库 CPU 节拍、数据库常驻 KB、主机可用 MB；CPU 按相邻样本差值折算（100% = 一个核）。
+    $sampleText = Get-Content -LiteralPath (Join-Path $cloudDir 'server-sample.txt')
+    $clk = [int] (($sampleText | Select-String '^clk (\d+)').Matches[0].Groups[1].Value)
+    $samples = @($sampleText | Select-String '^sample (.+)$' | ForEach-Object { , [long[]] $_.Matches[0].Groups[1].Value.Split(' ') })
+    $cpu = { param($i) ($(for ($k = 1; $k -lt $samples.Count; $k++) { ($samples[$k][$i] - $samples[$k - 1][$i]) * 100 / $clk }) | Measure-Object -Maximum).Maximum }
+    $peak = { param($i) ($samples | ForEach-Object { $_[$i] } | Measure-Object -Maximum).Maximum }
+    $errors = ($sampleText | Select-String '^errors (\d+)').Matches[0].Groups[1].Value
+    $restarts = ($sampleText | Select-String '^restarts (\d+)').Matches[0].Groups[1].Value
+    "云端峰值    游戏服务 CPU $(& $cpu 0)% 内存 $([int]((& $peak 1) / 1024)) MB；MongoDB CPU $(& $cpu 2)% 内存 $([int]((& $peak 3) / 1024)) MB；" +
+        "主机可用内存最低 $(($samples | ForEach-Object { $_[4] } | Measure-Object -Minimum).Minimum) MB（$($samples.Count) 个样本）"
+    "错误与重试  游戏服务日志 error/exception $errors 条，服务重启 $restarts 次；客户端失败 $(@($rows | Where-Object Fail).Count) 个，探测不自动重试"
+
+    $stage = '云端脱敏扫描'
+    $files = @(Get-ChildItem -LiteralPath $cloudDir -File -Recurse)
+    foreach ($secret in @($names | ForEach-Object { , @("账号 $_ 的口令", $accounts[$_]) }) + , @('入口地址', $entry)) {
+        $leaked = @($files | Where-Object { Select-String -LiteralPath $_.FullName -Pattern $secret[1] -SimpleMatch -Quiet })
+        if ($leaked.Count -gt 0) { throw "记录含$($secret[0])：$(($leaked | ForEach-Object Name) -join '、')" }
+    }
+    "PASS [脱敏] 记录不含口令和入口地址（$($files.Count) 个文件）"
+    if (-not $ok) { throw '有账号未通过或在线区间没有重叠' }
+    "PASS [受邀并发] $($rows.Count) 个独立客户端：每个账号合成确认一次、重登确认点与状态摘要一致，在线区间重叠"
+    exit 0
 }
 
 $mongoPath = Resolve-MongoExe $MongoExe
