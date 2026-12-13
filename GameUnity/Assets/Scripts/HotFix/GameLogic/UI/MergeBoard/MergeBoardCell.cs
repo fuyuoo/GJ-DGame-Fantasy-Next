@@ -31,6 +31,16 @@ namespace GameLogic
         private const float HINT_FRAME = 1f / 30f;
         private const float MERGE_HINT_SCALE = 1.1f;
         private const float MERGE_HINT_ANGLE = 10f;
+        // 来源 ItemViewMono.DoShake：以 30 帧每秒为基准，1、1、4、2 帧把棋子缩放 1 → 0.70 → 0.50 → 1.15 → 1
+        // （前两段线性、放大 OutQuad、回落 InQuad）；后层光晕与前层爆发各 1 秒、1.5 秒后收起（来源 BoardItemEffectPresentation）。
+        private const float REBOUND_SQUASH = 0.7f;
+        private const float REBOUND_PRESS = 0.5f;
+        private const float REBOUND_PEAK = 1.15f;
+        private const float MERGE_HALO_SECONDS = 1f;
+        private const float MERGE_BURST_SECONDS = 1.5f;
+        private Tween m_rebound;
+        private Tween m_haloTimer;
+        private Tween m_burstTimer;
         private Tween m_tapBounce;
         private Tween m_hintPunch;
         private Tween m_mergeHint;
@@ -54,7 +64,7 @@ namespace GameLogic
         private Vector2 m_dragCell;
         private CancellationToken m_destroyToken;
 
-        /// <summary>棋子节点，合成时飞向目标格。</summary>
+        /// <summary>棋子节点：拖起和收拢时挂到飞行层，合成落地时在目标格回弹。</summary>
         public RectTransform Item => m_rectItem;
         /// <summary>盖住整格的遮罩，解开时隐藏。</summary>
         public RectTransform Mask => m_rectMask;
@@ -171,12 +181,69 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画、提示、点击反馈、合成提示），
+        /// 来源 ItemViewMono.DoShake + PlayMergeFx：合成结果落地后棋子回弹，同时起播后层光晕与前层爆发；正在播的从头重播。
+        /// 返回回弹补间（调用方等它播完再继续队列），光晕与爆发到时各自收起，不随回弹结束。补间被杀掉时棋子回到 1 倍。
+        /// </summary>
+        public Tween PlayMergeRebound()
+        {
+            m_rebound?.Kill();
+            m_tapBounce?.Kill();
+            HideMergeHint();
+            StopMergeEffect(m_goMergeHalo, ref m_haloTimer);
+            StopMergeEffect(m_goMergeBurst, ref m_burstTimer);
+            m_haloTimer = PlayMergeEffect(m_goMergeHalo, MERGE_HALO_SECONDS, () => StopMergeEffect(m_goMergeHalo, ref m_haloTimer));
+            m_burstTimer = PlayMergeEffect(m_goMergeBurst, MERGE_BURST_SECONDS,
+                () => StopMergeEffect(m_goMergeBurst, ref m_burstTimer));
+
+            var item = Item;
+            item.localScale = Vector3.one;
+            Tween rebound = null;
+            rebound = m_rebound = DOTween.Sequence()
+                .Append(item.DOScale(REBOUND_SQUASH, HINT_FRAME).SetEase(Ease.Linear))
+                .Append(item.DOScale(REBOUND_PRESS, HINT_FRAME).SetEase(Ease.Linear))
+                .Append(item.DOScale(REBOUND_PEAK, 4 * HINT_FRAME).SetEase(Ease.OutQuad))
+                .Append(item.DOScale(1f, 2 * HINT_FRAME).SetEase(Ease.InQuad))
+                .SetTarget(item).SetLink(gameObject)
+                .OnKill(() =>
+                {
+                    item.localScale = Vector3.one;
+                    if (m_rebound == rebound)
+                        m_rebound = null;
+                });
+            return rebound;
+        }
+
+        // 一次性粒子从头起播（来源 ParticlePlayback.Activate：先清再播），到时收起。
+        private Tween PlayMergeEffect(GameObject effect, float seconds, TweenCallback stop)
+        {
+            effect.SetActive(true);
+            foreach (var particle in effect.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                particle.Clear(false);
+                particle.Play(false);
+            }
+            return DOVirtual.DelayedCall(seconds, stop, false).SetTarget(effect).SetLink(gameObject);
+        }
+
+        private static void StopMergeEffect(GameObject effect, ref Tween timer)
+        {
+            timer?.Kill();
+            timer = null;
+            foreach (var particle in effect.GetComponentsInChildren<ParticleSystem>(true))
+                particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            effect.SetActive(false);
+        }
+
+        /// <summary>
+        /// 停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画、提示、点击反馈、合成提示、合成回弹与光晕爆发），
         /// 收拢中的棋子立即回到格子；没在播的不变。
         /// </summary>
         public void StopEffects()
         {
             m_tapBounce?.Kill();
+            m_rebound?.Kill();
+            StopMergeEffect(m_goMergeHalo, ref m_haloTimer);
+            StopMergeEffect(m_goMergeBurst, ref m_burstTimer);
             StopLandingRing();
             StopMaskUnlock();
             StopHint();

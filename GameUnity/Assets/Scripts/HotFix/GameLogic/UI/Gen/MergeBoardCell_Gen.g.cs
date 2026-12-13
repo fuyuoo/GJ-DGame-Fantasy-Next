@@ -18,6 +18,7 @@ namespace GameLogic
 		private Image m_imgOrderBadge;
 		private RectTransform m_rectItem;
 		private GameObject m_goLandingRing;
+		private GameObject m_goMergeHalo;
 		private GameObject m_goMaxResourceRear;
 		private Image m_imgPiece;
 		private RectTransform m_rectBubble;
@@ -30,6 +31,7 @@ namespace GameLogic
 		private GameObject m_goMaxResourceFront;
 		private GameObject m_goOriginHint;
 		private GameObject m_goCanMerge;
+		private GameObject m_goMergeBurst;
 		private GameObject m_goMaskUnlockAnim;
 		private RectTransform m_rectMask;
 		private Image m_imgMaskTile;
@@ -46,27 +48,29 @@ namespace GameLogic
 			m_imgOrderBadge = m_bindComponent.GetComponent<Image>(0);
 			m_rectItem = m_bindComponent.GetComponent<RectTransform>(1);
 			m_goLandingRing = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-			m_goMaxResourceRear = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
-			m_imgPiece = m_bindComponent.GetComponent<Image>(4);
-			m_rectBubble = m_bindComponent.GetComponent<RectTransform>(5);
-			m_goHalfMask = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
-			m_goEmitterBadge = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
-			m_goEmitterStamina = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
-			m_goCharge = m_bindComponent.GetComponent<RectTransform>(9).gameObject;
-			m_imgChargeMask = m_bindComponent.GetComponent<Image>(10);
-			m_goMaxLevel = m_bindComponent.GetComponent<RectTransform>(11).gameObject;
-			m_goMaxResourceFront = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
-			m_goOriginHint = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
-			m_goCanMerge = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
-			m_goMaskUnlockAnim = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
-			m_rectMask = m_bindComponent.GetComponent<RectTransform>(16);
-			m_imgMaskTile = m_bindComponent.GetComponent<Image>(17);
-			m_imgMaskMotif = m_bindComponent.GetComponent<Image>(18);
-			m_goRewardMask = m_bindComponent.GetComponent<RectTransform>(19).gameObject;
-			m_imgReward = m_bindComponent.GetComponent<Image>(20);
-			m_textRewardCount = m_bindComponent.GetComponent<Text>(21);
-			m_goDayMask = m_bindComponent.GetComponent<RectTransform>(22).gameObject;
-			m_textUnlockDay = m_bindComponent.GetComponent<Text>(23);
+			m_goMergeHalo = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
+			m_goMaxResourceRear = m_bindComponent.GetComponent<RectTransform>(4).gameObject;
+			m_imgPiece = m_bindComponent.GetComponent<Image>(5);
+			m_rectBubble = m_bindComponent.GetComponent<RectTransform>(6);
+			m_goHalfMask = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_goEmitterBadge = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
+			m_goEmitterStamina = m_bindComponent.GetComponent<RectTransform>(9).gameObject;
+			m_goCharge = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
+			m_imgChargeMask = m_bindComponent.GetComponent<Image>(11);
+			m_goMaxLevel = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
+			m_goMaxResourceFront = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
+			m_goOriginHint = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
+			m_goCanMerge = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
+			m_goMergeBurst = m_bindComponent.GetComponent<RectTransform>(16).gameObject;
+			m_goMaskUnlockAnim = m_bindComponent.GetComponent<RectTransform>(17).gameObject;
+			m_rectMask = m_bindComponent.GetComponent<RectTransform>(18);
+			m_imgMaskTile = m_bindComponent.GetComponent<Image>(19);
+			m_imgMaskMotif = m_bindComponent.GetComponent<Image>(20);
+			m_goRewardMask = m_bindComponent.GetComponent<RectTransform>(21).gameObject;
+			m_imgReward = m_bindComponent.GetComponent<Image>(22);
+			m_textRewardCount = m_bindComponent.GetComponent<Text>(23);
+			m_goDayMask = m_bindComponent.GetComponent<RectTransform>(24).gameObject;
+			m_textUnlockDay = m_bindComponent.GetComponent<Text>(25);
 		}
 
 		#endregion

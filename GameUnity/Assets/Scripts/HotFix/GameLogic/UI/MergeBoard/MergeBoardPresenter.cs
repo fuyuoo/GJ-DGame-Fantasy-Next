@@ -11,7 +11,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
-    /// 奖励飞行、飞行、合成飞行与弹跳、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成时各奖励图标的位置（订单奖励从那里飞出）；
+    /// 奖励飞行、飞行、合成回弹（结果在目标格当帧落地）、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成时各奖励图标的位置（订单奖励从那里飞出）；
     /// 奖励棋子快到临时奖励仓时让仓入口显示“将到”；等待补间；
     /// 飞行图标取自窗口给出的图标缓存（与格子棋子图标共用）。
     /// 飞行层 <c>m_tfFly</c>、奖励飞行层 <c>m_tfRewardFly</c> 与它下面的飞行模板、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、
@@ -23,8 +23,6 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeBoardPresenter
     {
-        private const float MERGE_FLY_SECONDS = 0.18f;
-        private const float MERGE_POP_SECONDS = 0.2f;
         private const float DEPOT_CLAIM_FLY_SECONDS = 0.5f;
         private const float FLY_SIZE = 110f;
         private const float SPAWN_FLY_SECONDS = 0.25f;
@@ -274,22 +272,12 @@ namespace GameLogic
                         delay, land, m_orderBar.ShowDepotIncoming, token);
                     break;
                 case MergeEventKind.PiecesMerged:
-                {
-                    // 源格棋子飞到目标格，落地后目标格弹一下。
-                    var moving = m_grid.Cell(item.Source).Item;
-                    DOTween.Kill(moving);
-                    await Wait(moving.DOMove(m_grid.Cell(item.Target).rectTransform.position, MERGE_FLY_SECONDS)
-                        .SetEase(Ease.InQuad));
-                    moving.localPosition = Vector3.zero;
-                    if (token.IsCancellationRequested)
-                        return;
+                    // 来源 BoardPresentation 合成完成：任务开始当帧落地（源格清空、目标格显示结果），目标格回弹，
+                    // 回弹播完才继续这条指令的其余事件；光晕与爆发到时自己收起，不延长锁格。
                     land();
-                    var merged = m_grid.Cell(item.Target).Item;
-                    DOTween.Kill(merged);
-                    await Wait(merged.DOPunchScale(Vector3.one * 0.25f, MERGE_POP_SECONDS, 1, 0f));
-                    merged.localScale = Vector3.one;
+                    if (!token.IsCancellationRequested)
+                        await Wait(m_grid.Cell(item.Target).PlayMergeRebound());
                     break;
-                }
                 case MergeEventKind.CellStateChanged when m_grid.Cell(item.Target).Mask.gameObject.activeSelf:
                     // 来源 PlayMaskUnlockAnimations：遮罩解开先落地（遮罩隐藏、下面的棋子露出），再在格子上播一次桌布翻开帧动画，
                     // 播完这条表现才结束。跳到终态时由 CompleteAnimations 停下。
@@ -617,13 +605,17 @@ namespace GameLogic
             return rect;
         }
 
-        /// <summary>等补间结束或被杀掉。跳到终态时由 <see cref="CompleteAnimations"/> 直接完成。</summary>
+        /// <summary>
+        /// 等补间结束或被杀掉。跳到终态时由 <see cref="CompleteAnimations"/> 直接完成。补间原有的被杀回调（如格子回弹复位缩放）照常执行。
+        /// </summary>
         private UniTask Wait(Tween tween)
         {
             var finished = new UniTaskCompletionSource();
             m_playing.Add(tween);
+            var killed = tween.onKill;
             tween.SetLink(m_host).OnKill(() =>
             {
+                killed?.Invoke();
                 m_playing.Remove(tween);
                 finished.TrySetResult();
             });
