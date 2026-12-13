@@ -1,0 +1,387 @@
+[
+  {
+    "EmitterId": 205,
+    "PieceId": 1402,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 206,
+    "PieceId": 1402,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 207,
+    "PieceId": 1402,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 207,
+    "PieceId": 1403,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 207,
+    "PieceId": 1502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 208,
+    "PieceId": 1402,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 208,
+    "PieceId": 1403,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 208,
+    "PieceId": 1502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 208,
+    "PieceId": 1503,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 209,
+    "PieceId": 1402,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 209,
+    "PieceId": 1403,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 209,
+    "PieceId": 1502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 209,
+    "PieceId": 1503,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 404,
+    "PieceId": 302,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 405,
+    "PieceId": 302,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 405,
+    "PieceId": 303,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 406,
+    "PieceId": 302,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 406,
+    "PieceId": 303,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 406,
+    "PieceId": 902,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 407,
+    "PieceId": 302,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 407,
+    "PieceId": 303,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 407,
+    "PieceId": 902,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 408,
+    "PieceId": 302,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 408,
+    "PieceId": 303,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 408,
+    "PieceId": 304,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 408,
+    "PieceId": 902,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 409,
+    "PieceId": 302,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 409,
+    "PieceId": 303,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 409,
+    "PieceId": 304,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 409,
+    "PieceId": 902,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 409,
+    "PieceId": 903,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 604,
+    "PieceId": 502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 604,
+    "PieceId": 1002,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 605,
+    "PieceId": 502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 605,
+    "PieceId": 1002,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 606,
+    "PieceId": 502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 606,
+    "PieceId": 503,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 606,
+    "PieceId": 504,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 606,
+    "PieceId": 1002,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 607,
+    "PieceId": 502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 607,
+    "PieceId": 503,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 607,
+    "PieceId": 504,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 607,
+    "PieceId": 1002,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 608,
+    "PieceId": 502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 608,
+    "PieceId": 503,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 608,
+    "PieceId": 504,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 608,
+    "PieceId": 1002,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 609,
+    "PieceId": 502,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 609,
+    "PieceId": 503,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 609,
+    "PieceId": 504,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 609,
+    "PieceId": 505,
+    "Tier": 3
+  },
+  {
+    "EmitterId": 609,
+    "PieceId": 506,
+    "Tier": 3
+  },
+  {
+    "EmitterId": 609,
+    "PieceId": 1002,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 609,
+    "PieceId": 1003,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 804,
+    "PieceId": 702,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 805,
+    "PieceId": 702,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 805,
+    "PieceId": 703,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 806,
+    "PieceId": 702,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 806,
+    "PieceId": 703,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 807,
+    "PieceId": 702,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 807,
+    "PieceId": 703,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 808,
+    "PieceId": 702,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 808,
+    "PieceId": 703,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 808,
+    "PieceId": 704,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 809,
+    "PieceId": 702,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 809,
+    "PieceId": 703,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 809,
+    "PieceId": 704,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 810,
+    "PieceId": 702,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 810,
+    "PieceId": 703,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 810,
+    "PieceId": 704,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 1105,
+    "PieceId": 1202,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 1106,
+    "PieceId": 1202,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 1107,
+    "PieceId": 1202,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 1108,
+    "PieceId": 1202,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 1108,
+    "PieceId": 1203,
+    "Tier": 2
+  },
+  {
+    "EmitterId": 1109,
+    "PieceId": 1202,
+    "Tier": 1
+  },
+  {
+    "EmitterId": 1109,
+    "PieceId": 1203,
+    "Tier": 2
+  }
+]
