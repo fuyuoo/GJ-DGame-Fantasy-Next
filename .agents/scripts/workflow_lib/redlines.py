@@ -14,6 +14,9 @@ SHARED = "GameUnity/Packages/com.dgame.shared-gameplay/Runtime 下的 *.cs"
 TESTS = "Unity 测试程序集（asmdef 引用 TestAssemblies 或 UnityEngine.TestRunner）目录下的 *.cs"
 UI = "GameUnity/Assets/Scripts/HotFix/GameLogic/UI 与 GameUnity/Assets/Tests/PlayMode 下的 *.cs"
 UI_ROOTS = ("Assets/Scripts/HotFix/GameLogic/UI", "Assets/Tests/PlayMode")
+# 放在 `\.Find` 前：排除静态 Array.Find、System.Array.Find 本身（前面不接标识符或成员访问）；
+# MyArray.Find、obj.Array.Find、obj.System.Array.Find 照常匹配，参数里的节点查找另行匹配。
+NOT_STATIC_ARRAY = r"(?:(?<!Array)|(?<=[\w.]Array))(?:(?<!System\.Array)|(?<=[\w.]System\.Array))"
 
 
 @dataclass(frozen=True)
@@ -57,13 +60,15 @@ RULES = (
          True, TESTS, re.compile(r"(?=.*\bBindingFlags\s*\.\s*NonPublic\b)\S.*?\bGet(?:Field|Property|Method)\b")),
     Rule("ui node lookup by path",
          "业务界面与 PlayMode 测试不按路径、名字或子节点序号查找节点：匹配 FindChild、FindChildComponent、"
-         "FindChildByName、Transform.Find 与 GameObject.Find（第一个参数是 lambda 的 List.Find 不算，方法组谓词会被报出）、"
+         "FindChildByName、Transform.Find 与 GameObject.Find（第一个参数是 lambda 的 List.Find 和静态 Array.Find、"
+         "System.Array.Find 调用本身不算，其余方法组谓词会被报出，参数里和同一行其他位置的节点查找照常报出）、"
          "GetChild，以及参数里带字符串字面量的 CreateWidget。界面节点引用只来自生成的 _Gen.g.cs + UIBindComponent，"
          "改 Prefab 后用 UIScriptGenerator.GenerateBindings 重新生成；测试用按唯一节点名的 Find / Exists 辅助。"
          "按类型取组件（GetComponent、GetComponentsInChildren）不算。查不出、靠评审：foreach 遍历子节点、"
          "按 .name == 比较找节点、transform.parent 链。按配置名找任意窗口节点这类合法用法逐行豁免并写明原因。",
          True, UI, re.compile(
-             r"\bFindChild(?:Component|ByName)?\b|\.Find\s*\((?!\s*(?:\w+|\([^()]*\))\s*=>)|\.GetChild\s*\("
+             r"\bFindChild(?:Component|ByName)?\b|" + NOT_STATIC_ARRAY + r"\.Find\s*\((?!\s*(?:\w+|\([^()]*\))\s*=>)"
+             r"|\.GetChild\s*\("
              r'|\bCreateWidget\s*<.+?>\s*\([^)]*"')),
 )
 

@@ -107,6 +107,44 @@ class RedlineTests(TempProjectTestCase):
         self.assertNotIn("BoardTests.cs:3:", message)
         self.assertNotIn("UIBase.cs", message)
 
+    def test_redline_ui_node_lookup_passes_static_array_find_but_not_node_lookups_beside_it(self):
+        context, _, tests = self.redline_project()
+        ui = context.project / "Assets/Scripts/HotFix/GameLogic/UI/Board"
+        ui.mkdir(parents=True)
+        lines = (
+            "    void A() => Array.Find(labels, x => x.Ok);\n",
+            "    void B() => System.Array.Find(labels, IsReady);\n",
+            "    void C() => items.Find(x => x.Ready);\n",
+            '    void D() { Array.Find(labels, x => x.Ok); transform.Find("Title"); }\n',
+            '    void E() { transform.Find("Title"); System.Array.Find(labels, IsReady); }\n',
+            '    void F() => Array.Find(cells, c => c.transform.Find("Icon"));\n',
+            '    void G() => System.Array.Find(cells, c => GameObject.Find("Icon"));\n',
+            "    void H() => Array.Find(cells, c => c.GetChild(0));\n",
+            "    void I() => MyArray.Find(labels, x => x.Ok);\n",
+            '    void J() => obj.Array.Find("child");\n',
+            '    void K() => obj.System.Array.Find("child");\n',
+            "    void L() => items.Find(IsReady);\n",
+            '    void M() => CreateWidget<Cell>(m_tfRoot, "Cell");\n',
+            "    void N() => transform.GetChild(0);\n",
+            '    void O() => FindChildComponent<Text>("Design/Title");\n',
+            '    void P() => obj.Array.Find("child"); // redline-ok: 按配置名找窗口节点\n',
+            '    // obj.Array.Find("child") 只在注释里\n',
+            '    const string Note = "transform.Find(\\"x\\") System.Array.Find";\n',
+        )
+        passed = (2, 3, 4, 17, 18, 19)
+        reported = (5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+        for name, root in (("BoardUI.cs", ui), ("BoardTests.cs", tests)):
+            (root / name).write_text("partial class Board {\n" + "".join(lines) + "}\n", encoding="utf-8")
+        message = self.redline_report(context)
+        for path in ("GameUnity/Assets/Scripts/HotFix/GameLogic/UI/Board/BoardUI.cs",
+                     "GameUnity/Assets/Tests/PlayMode/BoardTests.cs"):
+            for line in reported:
+                self.assertIn(f"{path}:{line}: ui node lookup by path", message)
+            for line in passed:
+                self.assertNotIn(f"{path}:{line}:", message)
+        self.assertIn("BoardUI.cs:5: ui node lookup by path: .Find(", message)
+        self.assertIn("BoardUI.cs:6: ui node lookup by path: .Find(", message)
+
     def test_redline_rules_fallback_flags_literal_or_enum_constant(self):
         context, _, _ = self.redline_project(
             "class Core {\n"
