@@ -564,11 +564,12 @@ namespace GameLogic
         /// <summary>
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
         /// 再点一次已选中、显示已是最新的可激活棋子是激活它：发射器产出一件，资源棋子收取。
+        /// 返回这次点按是否有效（棋盘可浏览且格子在棋盘内），界面只给有效的点按播点击反馈。
         /// </summary>
-        public void Tap(int cell)
+        public bool Tap(int cell)
         {
             if (!CanBrowse || (uint)cell >= (uint)m_shown.Pieces.Length)
-                return;
+                return false;
 
             // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
             ClearNotice();
@@ -577,11 +578,12 @@ namespace GameLogic
             {
                 var piece = m_session.Rules.Pieces[now.Cells[cell]];
                 Submit(piece.Kind == PieceKind.Resource ? MergeCommand.CollectResource(cell) : MergeCommand.TapEmitter(cell), cell);
-                return;
+                return true;
             }
 
             m_shown.Selected = m_shown.States[cell] == CellState.Empty ? -1 : cell;
             Refresh();
+            return true;
         }
 
         /// <summary>一次戳破的目标和回调。弹窗保留这次请求，迟到的回调不能操作下一个目标。</summary>

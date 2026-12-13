@@ -4,6 +4,7 @@ using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -20,6 +21,13 @@ namespace GameLogic
         private const float HINT_PUNCH_SECONDS = 1f;
         private const int HINT_PUNCH_VIBRATO = 6;
         private const float HINT_SECONDS = 1.5f;
+        // 来源 fx_chesslauncher_jump_001.anim 的 m_LocalScale.x / .y 关键帧（时间、值、入切线、出切线）。
+        private const float TAP_SECONDS = 0.23333333f;
+        private static readonly AnimationCurve s_tapScaleX = new(new Keyframe(0f, 1f, 0f, 3.193836f),
+            new Keyframe(0.083333336f, 1.1f, 0f, -2.2572424f), new Keyframe(TAP_SECONDS, 1f, 0f, 0f));
+        private static readonly AnimationCurve s_tapScaleY = new(new Keyframe(0f, 1f, 0f, 3.3296008f),
+            new Keyframe(0.083333336f, 1.1f, 0f, -2.236165f), new Keyframe(TAP_SECONDS, 1f, 0f, 0f));
+        private Tween m_tapBounce;
         private Tween m_hintPunch;
         private Tween m_hintTimer;
         private ParticleSystem[] m_landingRingParticles;
@@ -32,6 +40,11 @@ namespace GameLogic
         // 棋子在格子里的父节点：拖起时棋子挂到飞行层，松手时放回这里。
         private Transform m_itemParent;
         private bool m_dragging;
+        // 本次拖动的参数、指针位置（飞行层局部坐标）、跟随速度和格子在飞行层里的宽高。
+        private BoardGestureConfig m_dragConfig;
+        private Vector2 m_dragTarget;
+        private Vector2 m_dragVelocity;
+        private Vector2 m_dragCell;
         private CancellationToken m_destroyToken;
 
         /// <summary>棋子节点，合成时飞向目标格。</summary>
@@ -140,6 +153,7 @@ namespace GameLogic
         /// </summary>
         public void PlayHint()
         {
+            m_tapBounce?.Kill();
             StopHint();
             m_hintPunch = m_imgPiece.transform.DOPunchScale(Vector3.one * HINT_PUNCH, HINT_PUNCH_SECONDS, HINT_PUNCH_VIBRATO)
                 .SetLink(gameObject).OnKill(() => m_imgPiece.transform.localScale = Vector3.one);
@@ -149,9 +163,10 @@ namespace GameLogic
                 .SetLink(gameObject);
         }
 
-        /// <summary>停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画、提示）；没在播的不变。</summary>
+        /// <summary>停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画、提示、点击反馈）；没在播的不变。</summary>
         public void StopEffects()
         {
+            m_tapBounce?.Kill();
             StopLandingRing();
             StopMaskUnlock();
             StopHint();
@@ -205,20 +220,72 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 拖起棋子：棋子挂到飞行层，画在其他格子上面；拖动中不挡住指针，松手时才能命中下面的格子。
+        /// 来源 Item.prefab 点击反馈 Play_3（fx_chesslauncher_jump_001）：图标缩放约 0.083 秒到 1.1 倍、约 0.233 秒回到 1 倍，
+        /// 每次有效点按从头播；正在播的提示抖动先停掉（两者都改图标缩放），提示粒子照常。
         /// </summary>
-        public void BeginDrag(Transform flyLayer)
+        public void PlayTap()
         {
-            m_dragging = true;
-            m_canvasGroup.blocksRaycasts = false;
-            Item.SetParent(flyLayer, true);
+            m_hintPunch?.Kill();
+            m_hintPunch = null;
+            m_tapBounce?.Kill();
+            var piece = m_imgPiece.transform;
+            m_tapBounce = DOVirtual.Float(0f, TAP_SECONDS, TAP_SECONDS,
+                    time => piece.localScale = new Vector3(s_tapScaleX.Evaluate(time), s_tapScaleY.Evaluate(time), 1f))
+                .SetEase(Ease.Linear).SetTarget(piece).SetLink(gameObject).OnKill(() => piece.localScale = Vector3.one);
         }
 
-        /// <summary>拖动中的棋子跟着指针走；没有拖起时不动。</summary>
-        public void DragTo(Vector3 position)
+        /// <summary>
+        /// 拿起棋子（来源 ItemViewMono.OnBeginDrag）：棋子挂到飞行层画在其他格子上面，按 <paramref name="config"/> 放大，
+        /// 拖动中不挡住指针，松手时才能命中下面的格子。参数只对这一次拖动生效。
+        /// </summary>
+        public void BeginDrag(RectTransform flyLayer, BoardGestureConfig config)
         {
-            if (m_dragging)
-                Item.position = position;
+            m_dragging = true;
+            m_dragConfig = config;
+            m_dragVelocity = Vector2.zero;
+            m_canvasGroup.blocksRaycasts = false;
+            Item.SetParent(flyLayer, true);
+            // 挂到飞行层后保持原来的显示大小（短屏棋盘整体缩小），再乘拿起倍数。
+            Item.localScale *= config.LiftScale;
+            var size = rectTransform.rect.size;
+            m_dragCell = new Vector2(flyLayer.InverseTransformVector(rectTransform.TransformVector(size.x, 0f, 0f)).magnitude,
+                flyLayer.InverseTransformVector(rectTransform.TransformVector(0f, size.y, 0f)).magnitude);
+        }
+
+        /// <summary>
+        /// 拖动中的棋子中心追向指针（飞行层局部坐标），不保留抓取偏移：每次立即把落后限制在最大落后格数内，
+        /// 其余由 <see cref="FollowDrag"/> 逐帧平滑。没有拖起时不动。
+        /// </summary>
+        public void DragTo(Vector2 pointer)
+        {
+            if (!m_dragging)
+                return;
+
+            m_dragTarget = pointer;
+            FollowDrag(0f);
+        }
+
+        /// <summary>
+        /// 来源 ItemViewMono.AdvanceDragVisual：按 SmoothDamp 平滑追向指针（平滑时间为 0 时直接跟手），
+        /// 落后量按格子宽高换算成格数后限制在最大落后格数内。没有拖起时不动。
+        /// </summary>
+        public void FollowDrag(float deltaTime)
+        {
+            if (!m_dragging)
+                return;
+
+            float smooth = m_dragConfig.FollowSmoothSeconds;
+            Vector2 next = m_dragTarget;
+            if (smooth > 0f)
+            {
+                Vector2 current = Item.localPosition;
+                next = deltaTime > 0f
+                    ? Vector2.SmoothDamp(current, m_dragTarget, ref m_dragVelocity, smooth, Mathf.Infinity, deltaTime)
+                    : current;
+                var lag = Vector2.ClampMagnitude((next - m_dragTarget) / m_dragCell, m_dragConfig.FollowMaxLagCells);
+                next = m_dragTarget + Vector2.Scale(lag, m_dragCell);
+            }
+            Item.localPosition = next;
         }
 
         /// <summary>棋子回到自己的格子；没有拖起时不动。</summary>
@@ -228,6 +295,7 @@ namespace GameLogic
                 return;
 
             m_dragging = false;
+            m_dragConfig = null;
             Item.SetParent(m_itemParent, false);
             Item.SetSiblingIndex(0);
             Item.localPosition = Vector3.zero;

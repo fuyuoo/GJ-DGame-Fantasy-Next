@@ -79,18 +79,10 @@ public sealed partial class OfflineMergeBoardTests
 
             IEnumerator DragAcross(int source, int target)
             {
-                var pointer = new PointerEventData(EventSystem.current)
-                {
-                    position = centers[source], pointerPressRaycast = new RaycastResult { module = raycaster }
-                };
-                var drag = ExecuteEvents.GetEventHandler<IDragHandler>(RaycastTop(pointer.position));
-                Assert.That(drag, Is.SameAs(cells[source]));
-                ExecuteEvents.Execute(drag, pointer, ExecuteEvents.beginDragHandler);
-                pointer.position = centers[target];
-                ExecuteEvents.Execute(drag, pointer, ExecuteEvents.dragHandler);
+                var pointer = ScreenPointer.Press(centers[source], cells[source]);
+                pointer.MoveTo(centers[target]);
                 yield return null;
-                pointer.pointerCurrentRaycast = new RaycastResult { gameObject = RaycastTop(pointer.position) };
-                ExecuteEvents.Execute(drag, pointer, ExecuteEvents.endDragHandler);
+                pointer.Release();
                 yield return WaitForIdle();
                 AssertBoard(session.State);
             }
@@ -171,20 +163,12 @@ public sealed partial class OfflineMergeBoardTests
             // 循环光效一明一暗，连拍挑帧与来源 src-33 对照。
             yield return CaptureSequence("cell-max-resource", 6, 0.25f);
 
-            // 拖起资源链顶棋子：两层光效跟着棋子挂到飞行层，仍在播放；松手没落在格子上，回到原格。
+            // 拖起资源链顶棋子：两层光效跟着棋子挂到飞行层，仍在播放，不挡住落点射线；松手没落在格子上，回到原格。
             {
                 var cell = Find($"MergeCell{resourceTop}");
                 var item = (RectTransform)Find(cell, "m_rectItem").transform;
-                var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
-                PointerEventData PointerOver(int index) => new(EventSystem.current)
-                {
-                    button = PointerEventData.InputButton.Left,
-                    pointerPressRaycast = new RaycastResult { module = raycaster },
-                    position = RectTransformUtility.WorldToScreenPoint(raycaster.eventCamera,
-                        Find($"MergeCell{index}").transform.position)
-                };
-                ExecuteEvents.Execute(cell, PointerOver(resourceTop), ExecuteEvents.beginDragHandler);
-                ExecuteEvents.Execute(cell, PointerOver(center), ExecuteEvents.dragHandler);
+                var pointer = ScreenPointer.Press(CellCenter(resourceTop), cell);
+                pointer.MoveTo(CellCenter(center));
                 yield return null;
                 Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "资源链顶棋子已拖起");
                 foreach (var layer in s_maxResourceLayers)
@@ -193,8 +177,11 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.That(glow.IsChildOf(item) && glow.gameObject.activeInHierarchy, Is.True, $"拖动中 {layer} 仍在棋子下、保持激活");
                 }
                 Assert.That(MaxResourceGlowPlaying(item.gameObject), Is.True, "拖动中光效仍在播放");
+                Assert.That(RaycastTop(CellCenter(center)).transform.IsChildOf(Find($"MergeCell{center}").transform), Is.True,
+                    "拿起的棋子和光效不挡住落点射线");
                 yield return Capture("cell-max-resource-dragging");
-                ExecuteEvents.Execute(cell, PointerOver(center), ExecuteEvents.endDragHandler);
+                pointer.MoveTo(CellCenter(center) + Vector2.left * 5000);
+                pointer.Release();
                 yield return null;
                 Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform), "松手后棋子回到原格");
                 Assert.That(MaxResourceGlowShown(resourceTop), Is.True, "回到原格后光效仍显示");

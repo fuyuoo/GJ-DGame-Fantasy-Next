@@ -198,6 +198,7 @@ namespace GameLogic
         {
             SortTopBar();
             m_viewLogic.Tick();
+            m_grid.Tick(Time.unscaledDeltaTime);
         }
 
         protected override void RegisterEvent()

@@ -152,16 +152,8 @@ public sealed partial class OfflineMergeBoardTests
 
             int held = neighbours[0], vacated = neighbours[7];
             var cell = Find($"MergeCell{held}");
-            var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
-            PointerEventData PointerOver(int index) => new(EventSystem.current)
-            {
-                button = PointerEventData.InputButton.Left,
-                pointerPressRaycast = new RaycastResult { module = raycaster },
-                pointerCurrentRaycast = new RaycastResult { gameObject = Find($"MergeCell{index}") },
-                position = RectTransformUtility.WorldToScreenPoint(raycaster.eventCamera, Find($"MergeCell{index}").transform.position)
-            };
-            ExecuteEvents.Execute(cell, PointerOver(held), ExecuteEvents.beginDragHandler);
-            ExecuteEvents.Execute(cell, PointerOver(outside), ExecuteEvents.dragHandler);
+            var pointer = ScreenPointer.Press(CellCenter(held), cell);
+            pointer.MoveTo(CellCenter(outside));
             yield return null;
             Assert.That(Exists(cell, "m_rectItem"), Is.False, "棋子被拿起");
 
@@ -176,7 +168,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Capture("auto-emit-waits-for-drag");
 
             // 松手：棋子移到八邻格外，移动落地后页面才提交，补上两格。
-            ExecuteEvents.Execute(cell, PointerOver(outside), ExecuteEvents.endDragHandler);
+            pointer.Release();
             Assert.That(session.State.Cells[held], Is.Zero, "松手后棋子移走");
             Assert.That(autoEmits, Has.Count.EqualTo(1), "松手当帧还没提交");
             yield return WaitFor(() => autoEmits.Count == 2, "松手后补位");
