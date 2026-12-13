@@ -283,10 +283,5 @@ namespace GameLogic
         private partial void OnClickDepotBtn() => m_onClick();
 
         private partial void OnClickProgressGiftBtn() => m_onClick();
-
-        // 滑条不可交互，只由 ShowProgress 设值。
-        private partial void OnSliderProgressChange(float value)
-        {
-        }
     }
 }

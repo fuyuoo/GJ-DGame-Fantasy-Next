@@ -159,6 +159,303 @@ namespace DGame.Tests
             Assert.That(Directory.Exists(m_genDir), Is.False, "生成目录未被写");
         }
 
+        /// <summary>
+        /// 组件列表先比长度再逐项比引用：尾部空引用、缺项、空表、换序、等长空引用都由两种 CheckBindings 报出且检查不写盘，
+        /// GenerateBindings 修正后重新加载列表正确，再生成零写入。
+        /// </summary>
+        [Test]
+        public void ListDifferencesAreReportedThenRepaired()
+        {
+            var root = Node("TestBindList");
+            AddBind(root, "TestBindList", "UIWindow", m_genDir);
+            var row = Node("m_itemRow", root);
+            AddBind(row, "TestBindRow", "UIWidget", m_genDir);
+            Node("m_textFirst", row, TextType);
+            Node("m_imgSecond", row, ImageType);
+            var path = AssetDatabase.GetAssetPath(Save(root, "TestBindList"));
+            GenerateBindings(path);
+            Assert.That(CheckBindings(path), Is.Empty, "生成后的正常列表通过");
+            string[] genFiles = { $"{m_genDir}/TestBindList_Gen.g.cs", $"{m_genDir}/TestBindRow_Gen.g.cs" };
+
+            // 列表按正确列表的序号重排，-1 为空引用；根绑定的正确列表只有 m_itemRow 一项
+            var cases = new (string Name, string Node, int[] List, string Difference)[]
+            {
+                ("一项加尾部空引用", "TestBindList", new[] { 0, -1 }, "长度不同：现 2 项，应 1 项"),
+                ("末端多个空引用", "TestBindList/m_itemRow", new[] { 0, 1, -1, -1 }, "长度不同：现 4 项，应 2 项"),
+                ("缺项", "TestBindList/m_itemRow", new[] { 0 }, "长度不同：现 1 项，应 2 项"),
+                ("整表为空", "TestBindList/m_itemRow", new int[0], "长度不同：现 0 项，应 2 项"),
+                ("等长换序", "TestBindList/m_itemRow", new[] { 1, 0 }, "第 0 项现为 m_imgSecond(Image)，应为 m_textFirst(Text)"),
+                ("等长空引用", "TestBindList/m_itemRow", new[] { 0, -1 }, "第 1 项现为 空，应为 m_imgSecond(Image)"),
+            };
+            foreach (var (name, node, list, difference) in cases)
+            {
+                var expected = SetList(path, node, list);
+                var prefabBefore = File.ReadAllText(path);
+                var genBefore = genFiles.Select(File.ReadAllText).ToArray();
+
+                var issues = CheckBindings(path);
+                Assert.That(issues, Has.Count.EqualTo(1), name);
+                Assert.That(issues[0], Does.StartWith($"{path} 节点 {node}：").And.Contain(difference), name);
+
+                var loaded = PrefabUtility.LoadPrefabContents(path);
+                try
+                {
+                    var bind = Named(loaded, node.Split('/').Last()).GetComponent(BindType);
+                    var namesBefore = BoundNames(bind);
+                    issues = CheckBindings(loaded);
+                    Assert.That(issues, Has.Count.EqualTo(1), name);
+                    Assert.That(issues[0], Does.StartWith($"TestBindList 节点 {node}：").And.Contain(difference), name);
+                    Assert.That(BoundNames(bind), Is.EqualTo(namesBefore), $"{name}：检查不改已加载的列表");
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(loaded);
+                }
+                Assert.That(File.ReadAllText(path), Is.EqualTo(prefabBefore), $"{name}：检查不写 Prefab");
+                Assert.That(genFiles.Select(File.ReadAllText), Is.EqualTo(genBefore), $"{name}：检查不写生成文件");
+
+                Assert.That(GenerateBindings(path), Is.EqualTo(new[] { path }), $"{name}：只重写 Prefab 列表，生成文件不变");
+                loaded = PrefabUtility.LoadPrefabContents(path);
+                try
+                {
+                    var bind = Named(loaded, node.Split('/').Last()).GetComponent(BindType);
+                    Assert.That(BoundNames(bind), Is.EqualTo(expected), $"{name}：重新加载后列表顺序正确且无空项");
+                    Assert.That(Enumerable.Range(0, expected.Length).Select(i => BoundComponent(bind, i).GetType().Name),
+                        Is.EqualTo(node == "TestBindList" ? new[] { "RectTransform" } : new[] { "Text", "Image" }), $"{name}：组件类型正确");
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(loaded);
+                }
+                Assert.That(GenerateBindings(path), Is.Empty, $"{name}：修正后再生成零写入");
+                Assert.That(CheckBindings(path), Is.Empty, $"{name}：修正后检查通过");
+            }
+        }
+
+        /// <summary>
+        /// 只读滑条（源 Prefab 序列化的 interactable 关闭）只生成字段、取值、列表项与序号，监听注册、回调声明、首次实现桩都省去；
+        /// 切换为交互后三处恢复。按钮、开关与交互滑条的运行时禁用、父级 CanvasGroup 与节点激活不改变生成结果。
+        /// </summary>
+        [Test]
+        public void ReadOnlySliderBindsOnlyTheField()
+        {
+            var root = Node("TestBindSlider");
+            AddBind(root, "TestBindSlider", "UIWindow", m_genDir);
+            SetInteractable(Node("m_sliderShow", root, SliderType), false);
+            var hidden = Node("Hidden", root, typeof(CanvasGroup));
+            hidden.GetComponent<CanvasGroup>().interactable = false;
+            hidden.SetActive(false);
+            Node("m_sliderDrag", hidden, SliderType);
+            SetInteractable(Node("m_btnGo", root, ImageType, ButtonType), false);
+            SetInteractable(Node("m_toggleOn", root, ToggleType), false);
+            var path = AssetDatabase.GetAssetPath(Save(root, "TestBindSlider"));
+            string genFile = $"{m_genDir}/TestBindSlider_Gen.g.cs";
+
+            Assert.That(GenerateBindings(path), Is.EquivalentTo(new[] { path, genFile }));
+            var loaded = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var bind = loaded.GetComponent(BindType);
+                Assert.That(BoundNames(bind), Is.EqualTo(new[] { "m_sliderShow", "m_sliderDrag", "m_btnGo", "m_toggleOn" }),
+                    "只读滑条照常进列表，序号不变");
+                AssertCodeMatchesList(genFile, bind);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(loaded);
+            }
+            var code = File.ReadAllText(genFile);
+            Assert.That(code, Does.Contain("private Slider m_sliderShow;"), "只读滑条保留字段");
+            AssertCallbacks(code, "生成文件", show: false, includeListener: true);
+
+            PointImpPathToTemp(path);
+            Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.True, "首次写实现类");
+            AssertCallbacks(File.ReadAllText(ImpFile()), "实现桩", show: false, includeListener: true, stub: true);
+            File.WriteAllText(ImpFile(), "// 手写实现");
+            Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.False, "实现类已存在时不写");
+            Assert.That(File.ReadAllText(ImpFile()), Is.EqualTo("// 手写实现"), "不覆盖已有实现");
+
+            EditPrefab(path, prefab =>
+            {
+                SetInteractable(Named(prefab, "m_btnGo").gameObject, true);
+                SetInteractable(Named(prefab, "m_toggleOn").gameObject, true);
+                Named(prefab, "Hidden").GetComponent<CanvasGroup>().interactable = true;
+                Named(prefab, "Hidden").gameObject.SetActive(true);
+            });
+            Assert.That(GenerateBindings(path), Is.Empty, "运行时禁用、父级 CanvasGroup 与节点激活不改变生成结果");
+
+            EditPrefab(path, prefab => SetInteractable(Named(prefab, "m_sliderShow").gameObject, true));
+            Assert.That(GenerateBindings(path), Is.EqualTo(new[] { genFile }), "切换为交互只改生成文件，列表不变");
+            AssertCallbacks(File.ReadAllText(genFile), "切换后的生成文件", show: true, includeListener: true);
+            File.Delete(ImpFile());
+            Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.True);
+            AssertCallbacks(File.ReadAllText(ImpFile()), "切换后的实现桩", show: true, includeListener: true, stub: true);
+        }
+
+        /// <summary>
+        /// 带监听与不带监听、标准与 UniTask 四个剪贴板入口（取 ClipboardScript 内容）与写文件共用判定；场景实例相对源 Prefab 开启或关闭交互时，
+        /// 剪贴板、Inspector 的生成与首次实现桩都按源 Prefab 判定。
+        /// </summary>
+        [Test]
+        public void SceneInstanceOverridesDoNotChangeTheListenerRule()
+        {
+            var root = Node("TestBindOverride");
+            AddBind(root, "TestBindOverride", "UIWindow", m_genDir);
+            SetInteractable(Node("m_sliderShow", root, SliderType), false);
+            Node("m_sliderDrag", root, SliderType);
+            Node("m_btnGo", root, ImageType, ButtonType);
+            Node("m_toggleOn", root, ToggleType);
+            var path = AssetDatabase.GetAssetPath(Save(root, "TestBindOverride"));
+            string genFile = $"{m_genDir}/TestBindOverride_Gen.g.cs";
+            PointImpPathToTemp(path);
+            GenerateBindings(path);
+
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+            try
+            {
+                foreach (var show in new[] { false, true })
+                {
+                    if (show)
+                    {
+                        EditPrefab(path, prefab =>
+                        {
+                            SetInteractable(Named(prefab, "m_sliderShow").gameObject, true);
+                            SetInteractable(Named(prefab, "m_sliderDrag").gameObject, false);
+                        });
+                        Assert.That(GenerateBindings(path), Is.EqualTo(new[] { genFile }), "源 Prefab 切换交互后重新生成");
+                    }
+                    // 实例上的覆盖与源相反
+                    SetInteractable(Named(instance, "m_sliderShow").gameObject, !show);
+                    SetInteractable(Named(instance, "m_sliderDrag").gameObject, show);
+                    string label = show ? "源开启、实例关闭" : "源关闭、实例开启";
+
+                    var instanceBind = instance.GetComponent(BindType);
+                    Assert.That(GenerateBindings(instanceBind), Is.Empty, $"{label}：Inspector 生成按源 Prefab，不改写");
+                    AssertCallbacks(File.ReadAllText(genFile), $"{label}：生成文件", show, includeListener: true, drag: !show);
+                    if (show)
+                    {
+                        File.Delete(ImpFile("TestBindOverride"));
+                    }
+                    Assert.That(GenerateImpCSharpScript(instanceBind), Is.True);
+                    AssertCallbacks(File.ReadAllText(ImpFile("TestBindOverride")), $"{label}：实现桩", show, includeListener: true,
+                        stub: true, drag: !show);
+
+                    foreach (var (includeListener, isUniTask) in new[] { (false, false), (false, true), (true, false), (true, true) })
+                    {
+                        var copied = ClipboardScript(instance.transform, includeListener, isUniTask);
+                        string entry = $"{label}：剪贴板（{(includeListener ? "带监听" : "不带监听")}，{(isUniTask ? "UniTask" : "标准")}）";
+                        AssertCallbacks(copied, entry, show, includeListener, drag: !show);
+                        Assert.That(copied, Does.Contain(isUniTask ? "AddListener(UniTask.UnityAction(OnClickGoBtn))" : "AddListener(OnClickGoBtn)"), entry);
+                        if (includeListener && !isUniTask)
+                        {
+                            Assert.That(copied, Is.EqualTo(File.ReadAllText(genFile)), $"{entry}与写出的生成文件相同");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
+        /// <summary>
+        /// 回调的三处（监听注册、回调声明、实现桩）：只读滑条 m_sliderShow 按 show、交互滑条 m_sliderDrag 按 drag 出现，按钮与开关总在；
+        /// 不带监听时只省回调声明，监听注册照旧。
+        /// </summary>
+        private static void AssertCallbacks(string code, string label, bool show, bool includeListener, bool stub = false, bool drag = true)
+        {
+            var expected = new (string Name, string Parameters, bool Present)[]
+            {
+                ("OnSliderShowChange", "float value", show),
+                ("OnSliderDragChange", "float value", drag),
+                ("OnClickGoBtn", "", true),
+                ("OnToggleOnChange", "bool isOn", true),
+            };
+            foreach (var (name, parameters, present) in expected)
+            {
+                if (!stub)
+                {
+                    Assert.That(code.Contains($"AddListener({name})") || code.Contains($"AddListener(UniTask.UnityAction({name}))"),
+                        Is.EqualTo(present), $"{label}：{name} 的监听注册");
+                }
+                if (!stub && !includeListener)
+                {
+                    Assert.That(code, Does.Not.Contain("private partial"), $"{label}：不带监听时不写回调声明");
+                    continue;
+                }
+                var declaration = new Regex($@"private partial (?:void|UniTaskVoid) {name}\({parameters}\)");
+                Assert.That(declaration.IsMatch(code), Is.EqualTo(present), $"{label}：{name} 的{(stub ? "实现桩" : "回调声明")}");
+            }
+            if (!show)
+            {
+                Assert.That(code, Does.Not.Contain("OnSliderShowChange"), $"{label}：只读滑条没有任何回调代码");
+            }
+        }
+
+        private string ImpFile(string className = "TestBindSlider") => $"{m_genDir}/imp/{className}.cs";
+
+        /// <summary>改写并保存 Prefab 资源根绑定组件的实现类路径，指向临时目录。</summary>
+        private void PointImpPathToTemp(string path)
+        {
+            EditPrefab(path, prefab =>
+            {
+                var so = new SerializedObject(prefab.GetComponent(BindType));
+                so.FindProperty("impCodePath").stringValue = $"{m_genDir}/imp";
+                so.ApplyModifiedPropertiesWithoutUndo();
+            });
+        }
+
+        /// <summary>Prefab 资源上的根绑定组件。</summary>
+        private static Component RootBind(string path) => AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent(BindType);
+
+        private static void SetInteractable(GameObject node, bool interactable)
+        {
+            var so = new SerializedObject(node.GetComponents<Component>().Single(c => c.GetType() == SliderType ||
+                c.GetType() == ButtonType || c.GetType() == ToggleType));
+            so.FindProperty("m_Interactable").boolValue = interactable;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void EditPrefab(string path, Action<GameObject> edit)
+        {
+            var root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                edit(root);
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        /// <summary>把 node 上绑定组件的列表改成正确列表按 order 重排（-1 为空引用）并保存，返回正确列表的节点名。</summary>
+        private static string[] SetList(string path, string node, int[] order)
+        {
+            var root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var bind = Named(root, node.Split('/').Last()).GetComponent(BindType);
+                var correct = Enumerable.Range(0, BoundNames(bind).Length).Select(i => BoundComponent(bind, i)).ToArray();
+                var so = new SerializedObject(bind);
+                var list = so.FindProperty("m_components");
+                list.arraySize = order.Length;
+                for (int i = 0; i < order.Length; i++)
+                {
+                    list.GetArrayElementAtIndex(i).objectReferenceValue = order[i] < 0 ? null : correct[order[i]];
+                }
+                so.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                return correct.Select(component => component.gameObject.name).ToArray();
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
         /// <summary>生成文件里每个字段取的序号，正好指向列表里同名节点上的同类组件，且字段数等于列表长度。</summary>
         private static void AssertCodeMatchesList(string file, Component bind)
         {

@@ -1,11 +1,15 @@
 """Approval plans: per-file fingerprints bind the export inputs and the production outputs."""
 
+import os
+from pathlib import Path
 import subprocess
 import unittest
+from unittest import mock
 
 from workflow_testing import TempProjectTestCase
 from workflow_lib.core import Context, Run, WorkflowError, read_json, write_json
 from workflow_lib import approval
+from workflow_lib import core
 from workflow_lib import luban
 
 
@@ -134,6 +138,34 @@ class ApprovalFingerprintTests(TempProjectTestCase):
                 self.assertIn("入口名", message)
                 self.assertIn('--by "feature-build #156"', message)
                 self.assertIn("repo-maintain 中经用户在对话里确认的导表写 对话 #<号>", message)
+
+    def test_plan_and_approval_writes_are_not_retried(self):
+        """报告替换的占用重试不扩到计划与审批：同样的 WinError 32 只尝试一次、不等待，直接抛出。"""
+        context = self.approval_context()
+        path = self.plan_file(context)
+        actions = {
+            "preview.json": lambda run: approval.make_plan(run, {}, luban.approval_scope("all"), preview=None),
+            "approval.json": lambda run: approval.approve(run, path, "feature-build #1", "unit test"),
+        }
+        real = os.replace
+        for name, action in actions.items():
+            with self.subTest(name):
+                run = Run(context, "approval-replace")
+                attempts = []
+
+                def replace(source, target):
+                    if Path(target).name == name:
+                        attempts.append(target)
+                        raise PermissionError(13, "simulated", str(source), 32, str(target))
+                    return real(source, target)
+
+                with mock.patch.object(core.os, "replace", side_effect=replace), \
+                        mock.patch.object(core.time, "sleep") as sleep:
+                    with self.assertRaises(PermissionError):
+                        action(run)
+                self.assertEqual(len(attempts), 1)
+                sleep.assert_not_called()
+                self.assertFalse((run.path / name).exists())
 
 
 if __name__ == "__main__":

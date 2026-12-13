@@ -1,0 +1,535 @@
+"""Run-UnityOnline.ps1 预检与诊断：在临时检出里用 pwsh.exe 跑真实脚本，Unity CLI、dotnet、mongod 换成命令替身。
+
+替身是一个编译出来的小程序，按文件名扮演三种命令：unity 按规则表回答并记下每次调用，dotnet build 直接成功，
+dotnet 启服与 mongod 打印就绪后常驻，由脚本原有的收尾流程结束。测试只看脚本调用过什么、输出和退出码。
+"""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import types
+import unittest
+
+from workflow_testing import REPO
+
+SCRIPTS = REPO / "GameServer" / "Tests" / "MergeAuthority"
+CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
+SECRET = "stub-secret-token"
+ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
+STUB_SOURCE = r"""
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+
+static class Stub
+{
+    static int Main(string[] args)
+    {
+        string name = Path.GetFileNameWithoutExtension(Process.GetCurrentProcess().MainModule.FileName).ToLowerInvariant();
+        string dir = Environment.GetEnvironmentVariable("DGAME_STUB_DIR");
+        if (name == "unity") return Unity(args, dir);
+        string kind = name == "mongod" ? "start" : (args.Length > 0 && args[0] == "build" ? "build" : "run");
+        File.AppendAllText(Path.Combine(dir, name + ".log"), name + "\t" + kind + "\n");
+        if (kind == "build") return 0;
+        if (name == "mongod")
+        {
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (args[i] == "--logpath") File.AppendAllText(args[i + 1], "{\"msg\":\"Waiting for connections\"}\n");
+        }
+        else Console.WriteLine("Startup Complete");
+        Thread.Sleep(120000);  // 由脚本的 Stop-Process 结束；测试中途失败时两分钟后自行退出
+        return 0;
+    }
+
+    static int Unity(string[] args, string dir)
+    {
+        int at = Array.IndexOf(args, "--project-path");
+        string project = args[at + 1];
+        var positional = new List<string>();
+        var options = new Dictionary<string, string>();
+        for (int i = at + 2; i < args.Length; i++)
+        {
+            if (args[i] == "--no-log-proxy") continue;
+            if (args[i].StartsWith("--")) { options[args[i].Substring(2)] = args[i + 1]; i++; }
+            else positional.Add(args[i]);
+        }
+        string key = string.Join(" ", positional.Take(2).ToArray());
+        string detail, filter;
+        options.TryGetValue("detail", out detail);
+        options.TryGetValue("filter", out filter);
+
+        string log = Path.Combine(dir, "unity.log");
+        var calls = File.Exists(log) ? File.ReadAllLines(log).Select(l => l.Split('\t')[1]).ToList() : new List<string>();
+        var counts = new Dictionary<string, int>();
+        foreach (string file in Directory.GetFiles(dir, "*.log"))
+            foreach (string line in File.ReadAllLines(file))
+            {
+                string[] parts = line.Split('\t');
+                string evt = parts[0] + ":" + parts[1];
+                int count;
+                counts.TryGetValue(evt, out count);
+                counts[evt] = count + 1;
+            }
+        File.AppendAllText(log, "unity\t" + key + "\t" + (detail ?? "") + "\t" + (filter ?? "") + "\n");
+
+        // 规则表每行：命令、detail、after（事件=次数,…）、since（事件=次数）、退出码、是否写测试状态文件、输出文件；取最后一条满足的。
+        string[] chosen = null;
+        foreach (string line in File.ReadAllLines(Path.Combine(dir, "rules.tsv")))
+        {
+            string[] rule = line.Split('\t');
+            if (rule[0] != key || (rule[1] != "" && rule[1] != (detail ?? ""))) continue;
+            bool ok = true;
+            foreach (string cond in rule[2].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] pair = cond.Split('=');
+                int count;
+                counts.TryGetValue(pair[0], out count);
+                ok &= count >= int.Parse(pair[1]);
+            }
+            if (rule[3] != "")
+            {
+                string[] pair = rule[3].Split('=');
+                int last = calls.LastIndexOf(pair[0]);
+                ok &= last >= 0 && calls.Skip(last + 1).Count(c => c == key) >= int.Parse(pair[1]);
+            }
+            if (ok) chosen = rule;
+        }
+        Console.Error.WriteLine("Authorization: Bearer stub-secret-token");
+        if (chosen == null) return 99;
+        if (chosen[5] == "1")
+        {
+            Directory.CreateDirectory(Path.Combine(project, "Temp"));
+            File.WriteAllText(Path.Combine(project, "Temp", "pipeline_test_status.json"), "{}");
+        }
+        byte[] bytes = File.ReadAllBytes(Path.Combine(dir, chosen[6]));
+        using (Stream stdout = Console.OpenStandardOutput()) stdout.Write(bytes, 0, bytes.Length);
+        return int.Parse(chosen[4]);
+    }
+}
+"""
+FANTASY = {
+    "worlds": [{"id": 1, "databases": [{"connection": "unused"}]}],
+    "machines": [{"id": 1, "outerIP": "", "outerBindIP": "", "innerBindIP": "", "processes": [{"id": 1, "scenes": [
+        {"type": "Authentication", "innerPort": 0, "outer": {"port": 0, "protocol": "KCP"}},
+        {"type": "Gate", "innerPort": 0, "outer": {"port": 0, "protocol": "KCP"}},
+    ]}]}],
+}
+BIN = None
+
+
+def setUpModule():
+    global BIN
+    if not CSC.is_file():
+        raise unittest.SkipTest(f"缺少 {CSC}，无法编译命令替身")
+    BIN = tempfile.TemporaryDirectory()
+    folder = Path(BIN.name)
+    (folder / "stub.cs").write_text(STUB_SOURCE, encoding="utf-8")
+    subprocess.run([str(CSC), "/nologo", f"/out:{folder / 'unity.exe'}", str(folder / "stub.cs")],
+                   check=True, capture_output=True)
+    (folder / "path").mkdir()
+    shutil.copy(folder / "unity.exe", folder / "path" / "dotnet.exe")
+    shutil.copy(folder / "unity.exe", folder / "mongod.exe")
+
+
+def tearDownModule():
+    if BIN:
+        BIN.cleanup()
+
+
+def rule(stdout="", exit=0, detail="", after=None, since=None, touch=False):
+    return {"stdout": stdout, "exit": exit, "detail": detail, "after": after or {}, "since": since, "touch": touch}
+
+
+def scene(path="Assets/Scenes/GameStart/GameStart.unity", dirty=False, name=None):
+    return {"name": Path(path).stem if name is None else name, "path": path, "isLoaded": True,
+            "isDirty": dirty, "isActive": True, "rootCount": 2}
+
+
+def editor(project="{project}", status="ready"):
+    return {"status": status, "projectPath": project, "playMode": "stopped", "compiling": False,
+            "domainReloadInProgress": False, "role": "main"}
+
+
+def finished(*results, total=None):
+    """test status 的结束轮次；results 是 (全名, Passed/Failed/Skipped)。"""
+    count = lambda status: sum(1 for _, s in results if s == status)
+    summary = {"total": len(results) if total is None else total, "passed": count("Passed"), "failed": count("Failed"),
+               "skipped": count("Skipped"), "inconclusive": 0}
+    return {"status": "completed", "summary": summary,
+            "results": [{"fullName": name, "status": status, "duration": 1.5,
+                         "message": "expected 1\n  but was 2" if status == "Failed" else None,
+                         "stackTrace": "at Case () [0x0] in Assets/Tests/Case.cs:12" if status == "Failed" else None}
+                        for name, status in results]}
+
+
+PASSED = finished(("OnlineMergeBoardTests.LoginOpensOneBoard", "Passed"))
+DEFAULTS = {
+    "editor status": [rule(editor())],
+    "test status": [rule({"status": "no_tests"}), rule(PASSED, after={"unity:test run": 1})],
+    "scene list_open": [rule(scene())],
+    "script recompile": [rule({"status": "compiling"})],
+    "script recompile_status": [rule({"status": "completed", "failed": False, "errors": [], "compilationFailed": False})],
+    "test run": [rule(touch=True)],
+    "test list": [rule([{"FullName": "OnlineMergeBoardTests.LoginOpensOneBoard", "Mode": "PlayMode",
+                         "Assembly": ASSEMBLY, "Explicit": False}])],
+}
+READS = {"editor status", "test status", "scene list_open", "script recompile_status", "test list"}
+TRIGGERS = {"script recompile", "test run"}
+LOST = {"errors": [{"code": "EDITOR_CONNECTION_LOST", "message": "Editor 连接中断"}], "token": SECRET}
+
+
+class OnlineScriptTestCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        self.repo = base / "repo"
+        scripts = self.repo / "GameServer" / "Tests" / "MergeAuthority"
+        scripts.mkdir(parents=True)
+        for name in ("Run-UnityOnline.ps1", "Run-Isolated.ps1", "MergeAuthority.Common.ps1"):
+            shutil.copy(SCRIPTS / name, scripts / name)
+        self.script = scripts / "Run-UnityOnline.ps1"
+        self.project = self.repo / "GameUnity"
+        for folder in ("Tools", "Library", "Temp"):
+            (self.project / folder).mkdir(parents=True)
+        shutil.copy(Path(BIN.name) / "unity.exe", self.project / "Tools" / "unity.exe")
+        main = self.repo / "GameServer" / "Server" / "Main" / "bin" / "Debug" / "net10.0"
+        main.mkdir(parents=True)
+        (main / "Fantasy.jsonc").write_text(json.dumps(FANTASY), encoding="utf-8")
+        self.fixture = self.project / "Library" / "DGame.MergeBoard.OnlineFixture"
+        self.stub = base / "stub"
+        self.stub.mkdir()
+        self.env = dict(os.environ, DGAME_STUB_DIR=str(self.stub), DGAME_MONGOD=str(Path(BIN.name) / "mongod.exe"),
+                        PATH=str(Path(BIN.name) / "path") + os.pathsep + os.environ.get("PATH", ""))
+
+    def render_rules(self, overrides):
+        project = json.dumps(str(self.project))[1:-1]
+        lines = []
+        for index, (key, rules) in enumerate({**DEFAULTS, **overrides}.items()):
+            for number, item in enumerate(rules):
+                out = item["stdout"]
+                text = out if isinstance(out, str) else (
+                    "\n".join(json.dumps(r, ensure_ascii=False) for r in out) if isinstance(out, list)
+                    else json.dumps(out, ensure_ascii=False))
+                name = f"out-{index}-{number}.txt"
+                (self.stub / name).write_text(text.replace("{project}", project) + ("\n" if text else ""), encoding="utf-8")
+                after = ",".join(f"{event}={count}" for event, count in item["after"].items())
+                since = "=".join(map(str, item["since"])) if item["since"] else ""
+                lines.append("\t".join([key, item["detail"], after, since, str(item["exit"]),
+                                        "1" if item["touch"] else "0", name]))
+        (self.stub / "rules.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def write_rules(self, overrides):
+        """每次运行前清空调用记录和上一轮的运行目录，再写规则表。"""
+        for log in self.stub.glob("*.log"):
+            log.unlink()
+        shutil.rmtree(self.repo / ".agents", ignore_errors=True)
+        self.render_rules(overrides)
+
+    def online(self, overrides=None, *args, project="GameUnity"):
+        self.write_rules(overrides or {})
+        completed = subprocess.run(["pwsh.exe", "-NoProfile", "-File", str(self.script), "-ProjectPath", project, *args],
+                                   cwd=self.repo, env=self.env, capture_output=True, stdin=subprocess.DEVNULL, timeout=180)
+        output = (completed.stdout.decode("utf-8", "replace") + "\n" + completed.stderr.decode("utf-8", "replace"))
+        log = lambda name: [line.split("\t") for line in (self.stub / f"{name}.log").read_text(encoding="utf-8").splitlines()] \
+            if (self.stub / f"{name}.log").exists() else []
+        unity = log("unity")
+        databases = list((self.repo / ".agents" / "runs").glob("merge-authority-*/database"))
+        return types.SimpleNamespace(code=completed.returncode, output=output, lines=output.splitlines(),
+                                     calls=[entry[1] for entry in unity], unity=unity,
+                                     started=[f"{entry[0]} {entry[1]}" for entry in log("dotnet") + log("mongod")],
+                                     databases=databases)
+
+    def first_blocked(self, result):
+        return next((line for line in result.lines if line.startswith("blocked:")), None)
+
+    def assertBlocked(self, result, stage):
+        line = self.first_blocked(result)
+        self.assertEqual(result.code, 2, result.output)
+        self.assertIsNotNone(line, result.output)
+        self.assertTrue(line.startswith(f"blocked: [{stage}] "), line)
+        for part in ("已知状态：", "下一步：", "projectPath", "test status", "isDirty", "联机夹具"):
+            self.assertIn(part, line)
+        self.assertIn("阶段诊断：", result.output)
+        self.assertNoLeak(result)
+        self.assertNoReplay(result)
+        return line
+
+    def assertNoLeak(self, result):
+        for raw in (SECRET, "--project-path", "--no-log-proxy", "Authorization"):
+            self.assertNotIn(raw, result.output)
+
+    def assertNoReplay(self, result):
+        """只读查询加每个触发至多一次：没有重发、取消、保存场景或重启 Editor。"""
+        self.assertLessEqual(set(result.calls), READS | TRIGGERS, result.calls)
+        self.assertLessEqual(result.calls.count("script recompile"), 1)
+
+    def assertNotIsolated(self, result):
+        self.assertNotIn("script recompile", result.calls)
+        self.assertEqual(result.started, [])
+        self.assertEqual(result.databases, [])
+        self.assertIn("下一步：本轮未启动隔离库、服务和 PlayMode", self.first_blocked(result))
+
+    def assertIsolationKept(self, result):
+        """自建夹具与服务进程已收尾，失败轮数据库保留，blocked 行指向上方的保留位置。"""
+        self.assertFalse(self.fixture.exists())
+        self.assertIn("mongod start", result.started)
+        self.assertEqual(len(result.databases), 1)
+        self.assertTrue(result.databases[0].is_dir())
+        self.assertIn("保留 MongoDB 数据目录", result.output)
+        self.assertIn("失败轮 MongoDB 数据目录保留在上方", self.first_blocked(result))
+
+    def assertPassed(self, result, passed, total):
+        self.assertEqual(result.code, 0, result.output)
+        self.assertIn(f"Unity 联机验收通过：{passed}/{total}", result.output)
+        self.assertFalse(self.fixture.exists())
+        self.assertEqual(result.databases, [])
+
+
+class DirtySceneTests(OnlineScriptTestCase):
+    def test_dirty_scenes_block_before_compile_and_list_every_one(self):
+        cases = {
+            "单条": (scene(dirty=True), ["Assets/Scenes/GameStart/GameStart.unity"], []),
+            "逐行多场景仅末项脏": ([scene("Assets/A.unity"), scene("Assets/B.unity"), scene("Assets/C.unity", dirty=True)],
+                           ["Assets/C.unity"], ["Assets/A.unity", "Assets/B.unity"]),
+            "数组含未命名场景": (json.dumps([scene("Assets/A.unity", dirty=True), scene("", dirty=True, name="")]),
+                         ["Assets/A.unity", "未命名场景"], []),
+            "path 为 null 或缺失": ([dict(scene("", dirty=True, name=""), path=None),
+                                 {"name": "B", "isLoaded": True, "isDirty": True}], ["未命名场景", "B"], []),
+        }
+        for label, (stdout, listed, clean) in cases.items():
+            with self.subTest(label):
+                result = self.online({"scene list_open": [rule(stdout)]})
+                line = self.assertBlocked(result, "预检")
+                for name in listed:
+                    self.assertIn(name, line)
+                for name in clean:
+                    self.assertNotIn(name, line)
+                self.assertNotIsolated(result)
+                self.assertIn("编译 0.0 s，轮询 0，超时 0", result.output)
+
+    def test_clean_scenes_pass_as_one_record_an_array_or_lines(self):
+        two = [scene("Assets/A.unity"), scene("", name="")]
+        cases = {"单条": scene(), "数组": json.dumps(two), "逐行": two, "path 为 null": dict(scene("", name=""), path=None)}
+        for label, stdout in cases.items():
+            with self.subTest(label):
+                self.assertPassed(self.online({"scene list_open": [rule(stdout)]}), 1, 1)
+
+
+class UnknownStateTests(OnlineScriptTestCase):
+    def test_unknown_editor_test_or_fixture_state_blocks_before_compile(self):
+        cases = {
+            "工程不符": ({"editor status": [rule(editor(project=r"D:\Other\GameUnity"))]}, "工程不符"),
+            "测试忙": ({"test status": [rule({"status": "running"})]}, "已有 Unity 测试在运行"),
+            "缺状态": ({"test status": [rule({"summary": {}})]}, "无法确定 Unity 测试状态"),
+            "未知状态": ({"test status": [rule({"status": "paused"})]}, "测试状态未知"),
+            "已有夹具": ({}, "已存在联机夹具"),
+        }
+        for label, (overrides, reason) in cases.items():
+            with self.subTest(label):
+                if label == "已有夹具":
+                    self.fixture.write_text("1\n2\n", encoding="utf-8")
+                result = self.online(overrides)
+                self.assertIn(reason, self.assertBlocked(result, "预检"))
+                self.assertNotIsolated(result)
+                if label == "已有夹具":
+                    self.assertEqual(self.fixture.read_text(encoding="utf-8"), "1\n2\n")
+                    self.fixture.unlink()
+
+    def test_empty_or_broken_scene_responses_block(self):
+        cases = {"空输出": rule(""), "损坏": rule("{not json"), "空数组": rule("[]"),
+                 "缺 isDirty": rule({"name": "A", "path": "Assets/A.unity"}),
+                 "isDirty 非布尔": rule([scene("Assets/A.unity"), dict(scene("Assets/B.unity"), isDirty="false")]),
+                 "非零退出": rule(LOST, exit=1)}
+        for label, response in cases.items():
+            with self.subTest(label):
+                result = self.online({"scene list_open": [response]})
+                self.assertIn("scene list_open 响应为空或无法解析", self.assertBlocked(result, "预检"))
+                self.assertNotIsolated(result)
+
+    def test_project_path_outside_this_checkout_blocks_on_the_first_line(self):
+        (self.repo / "Other").mkdir()
+        for project in ("Other", "Missing"):
+            with self.subTest(project):
+                result = self.online({}, project=project)
+                self.assertEqual(result.code, 2, result.output)
+                self.assertTrue(result.lines[0].startswith("blocked: [预检] -ProjectPath"), result.output)
+                self.assertEqual(result.calls, [])
+                self.assertNotIsolated(result)
+
+    def test_previous_failed_run_only_means_idle(self):
+        old = finished(("OnlineMergeBoardTests.OldFailure", "Failed"))
+        result = self.online({"test status": [rule(old, exit=6), rule(PASSED, after={"unity:test run": 1})]})
+        self.assertPassed(result, 1, 1)
+        self.assertNotIn("OldFailure", result.output)
+
+    def test_old_status_file_is_never_taken_as_this_run(self):
+        old = finished(("OnlineMergeBoardTests.OldPass", "Passed"))
+        result = self.online({"test status": [rule(old)], "test run": [rule()]}, "-TimeoutSeconds", "1")
+        self.assertIn("不能采信旧结果", self.assertBlocked(result, "PlayMode"))
+        self.assertEqual(result.calls.count("test run"), 1)
+        self.assertIsolationKept(result)
+
+    def test_dirty_scene_after_the_reload_blocks_before_the_isolated_fixture(self):
+        dirty = [scene("Assets/A.unity"), scene("Assets/B.unity", dirty=True)]
+        result = self.online({"scene list_open": [rule(scene()), rule(dirty, after={"unity:script recompile": 1})]})
+        self.assertIn("Assets/B.unity", self.assertBlocked(result, "编译后核对"))
+        self.assertEqual(result.calls.count("script recompile"), 1)
+        self.assertEqual(result.started, [])
+
+    def test_busy_tests_right_after_the_server_starts_block_and_keep_the_database(self):
+        result = self.online({"test status": [rule({"status": "no_tests"}),
+                                              rule({"status": "running"}, after={"dotnet:run": 1})]})
+        self.assertIn("已有 Unity 测试在运行", self.assertBlocked(result, "服务启动后核对"))
+        self.assertNotIn("test run", result.calls)
+        self.assertIsolationKept(result)
+
+    def test_changes_after_the_first_segment_stop_the_second(self):
+        cases = {
+            "末场景脏": ({"scene list_open": [rule(scene()), rule([scene("Assets/A.unity"), scene("Assets/B.unity", dirty=True)],
+                                                                  after={"unity:test run": 1})]}, "Assets/B.unity"),
+            "测试忙": ({"test status": [rule({"status": "no_tests"}), rule(PASSED, after={"unity:test run": 1}),
+                                      rule({"status": "running"}, since=("test run", 1))]}, "已有 Unity 测试在运行"),
+            "路径变化": ({"editor status": [rule(editor()), rule(editor(project=r"D:\Moved\GameUnity"),
+                                                               after={"unity:test run": 1})]}, "工程不符"),
+        }
+        for label, (overrides, reason) in cases.items():
+            with self.subTest(label):
+                result = self.online(overrides, "-TestFilter", "LoginOpens|ReconnectResends")
+                line = self.assertBlocked(result, "PlayMode")
+                self.assertIn(reason, line)
+                self.assertIn("PlayMode=已结束 1/2 段", line)
+                self.assertEqual([entry[3] for entry in result.unity if entry[1] == "test run"], ["LoginOpens"])
+                self.assertIsolationKept(result)
+
+
+class DisconnectTests(OnlineScriptTestCase):
+    def test_disconnects_and_timeouts_block_with_the_stage_and_next_step(self):
+        cases = {
+            "预检断连": ({"editor status": [rule(LOST, exit=1)]}, [], "预检", "EDITOR_CONNECTION_LOST"),
+            "编译触发超时": ({"script recompile": [rule({"errors": [{"code": "REQUEST_TIMEOUT", "message": "超时"}]}, exit=1)]},
+                       [], "编译", "REQUEST_TIMEOUT"),
+            "编译轮询断连": ({"script recompile_status": [rule(LOST, exit=1)]}, [], "编译", "连续 6 次查询失败"),
+            "测试启动断连": ({"test run": [rule(LOST, exit=1)]}, [], "PlayMode", "test run 未确认启动"),
+            "测试轮询超时": ({"test status": [rule({"status": "no_tests"}),
+                                          rule({"status": "running"}, after={"unity:test run": 1})]},
+                       ["-TimeoutSeconds", "1"], "PlayMode", "超过 1 秒"),
+        }
+        for label, (overrides, args, stage, reason) in cases.items():
+            with self.subTest(label):
+                result = self.online(overrides, *args)
+                self.assertIn(reason, self.assertBlocked(result, stage))
+                self.assertLessEqual(result.calls.count("test run"), 1)
+                if stage == "PlayMode":
+                    self.assertIsolationKept(result)
+                else:
+                    self.assertEqual(result.started, [])
+
+
+class DiagnosticsTests(OnlineScriptTestCase):
+    def test_success_reports_every_stage_including_zeros_without_raw_output(self):
+        result = self.online({}, "-TestFilter", "LoginOpens|ReconnectResends")
+        self.assertPassed(result, 2, 2)
+        report = next(line for line in result.lines if line.startswith("阶段诊断："))
+        stages = [part.split(" ")[0] for part in report.removeprefix("阶段诊断：").split("；")]
+        self.assertEqual(stages, ["预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode"])
+        self.assertRegex(report, r"服务启动 \d+\.\d s，轮询 0，超时 0")
+        self.assertRegex(report, r"PlayMode \d+\.\d s，轮询 \d+，超时 0")
+        self.assertNoLeak(result)
+        self.assertEqual(result.calls.count("test run"), 2)
+
+
+class FailureTests(OnlineScriptTestCase):
+    def test_compile_failures_exit_1_before_the_fixture(self):
+        errors = {"status": "completed", "failed": True, "errors": ["Assets/A.cs(1,1): error CS1002: ; expected"],
+                  "compilationFailed": True}
+        cases = {"非零退出且 failed": {"script recompile": [rule({"status": "failed"}, exit=6)],
+                                    "script recompile_status": [rule(errors)]},
+                 "触发后确认失败": {"script recompile_status": [rule(errors)]}}
+        for label, overrides in cases.items():
+            with self.subTest(label):
+                result = self.online(overrides)
+                self.assertEqual(result.code, 1, result.output)
+                self.assertIn("Unity 编译未通过（1 个错误）", result.output)
+                self.assertIn("error CS1002", result.output)
+                self.assertIsNone(self.first_blocked(result))
+                self.assertEqual(result.started, [])
+                self.assertEqual(result.calls.count("script recompile"), 1)
+
+    def test_stale_compilation_failed_is_rechecked_read_only(self):
+        stale = {"status": "completed", "failed": False, "errors": [], "compilationFailed": True}
+        clean = {"status": "completed", "failed": False, "errors": [], "compilationFailed": False}
+        cleared = self.online({"script recompile_status": [rule(stale), rule(clean, since=("script recompile", 2))]})
+        self.assertPassed(cleared, 1, 1)
+        self.assertEqual(cleared.calls.count("script recompile"), 1)
+        stuck = self.online({"script recompile_status": [rule(stale)]})
+        self.assertEqual(stuck.code, 1, stuck.output)
+        self.assertIn("errors 为空", stuck.output)
+        self.assertEqual(stuck.calls.count("script recompile"), 1)
+        self.assertEqual(stuck.started, [])
+
+    def test_unknown_or_unparsable_non_zero_compile_responses_are_blocked(self):
+        for label, response in {"无法解析": rule("garbage", exit=1), "未知状态": rule({"status": "weird"}, exit=6)}.items():
+            with self.subTest(label):
+                result = self.online({"script recompile": [response]})
+                self.assertIn("script recompile 未确认启动", self.assertBlocked(result, "编译"))
+                self.assertEqual(result.started, [])
+
+    def test_failed_skipped_or_unmatched_runs_fail(self):
+        broken = finished(("OnlineMergeBoardTests.Broken", "Failed"), ("OnlineMergeBoardTests.Fine", "Passed"))
+        skipped = finished(("OnlineMergeBoardTests.Skipped", "Skipped"))
+        cases = {
+            "失败": (broken, 6, "FAIL OnlineMergeBoardTests.Broken: expected 1"),
+            "跳过": (skipped, 0, "跳过 1"),
+            "零匹配": (finished(total=0), 2, "未匹配任何 PlayMode 用例"),
+        }
+        for label, (status, code, text) in cases.items():
+            with self.subTest(label):
+                result = self.online({"test status": [rule({"status": "no_tests"}),
+                                                      rule(status, exit=code, after={"unity:test run": 1}),
+                                                      rule(status, exit=code, detail="failures", after={"unity:test run": 1})]},
+                                     "-TestFilter", "Online")
+                self.assertEqual(result.code, 1, result.output)
+                self.assertIn(text, result.output)
+                self.assertIsNone(self.first_blocked(result))
+                if label == "失败":
+                    self.assertIn("  at Case () [0x0] in Assets/Tests/Case.cs:12", result.output)
+
+    def test_gate_reads_the_first_blocked_line_and_the_failure_details(self):
+        from workflow_lib import core, gate
+
+        class Run:
+            def __init__(self, case):
+                self.context = types.SimpleNamespace(repo=case.repo, project=case.project)
+                self.env = case.env
+
+            def execute(self, args, cwd=None, timeout=60, env=None, mutating=False):
+                completed = subprocess.run([str(arg) for arg in args], cwd=cwd, env=self.env, capture_output=True,
+                                           stdin=subprocess.DEVNULL, timeout=timeout)
+                return types.SimpleNamespace(returncode=completed.returncode,
+                                             stdout=completed.stdout.decode("utf-8", "replace"),
+                                             stderr=completed.stderr.decode("utf-8", "replace"))
+
+        dirty = {"scene list_open": [rule(scene(dirty=True))]}
+        direct = self.first_blocked(self.online(dirty))
+        self.write_rules(dirty)
+        with self.assertRaises(core.WorkflowError) as blocked:
+            gate.UnityEditor(Run(self)).playmode_online()
+        self.assertEqual((blocked.exception.status, str(blocked.exception)), ("blocked", direct))
+
+        broken = finished(("OnlineMergeBoardTests.Broken", "Failed"))
+        self.write_rules({"test status": [rule({"status": "no_tests"}), rule(broken, exit=6, after={"unity:test run": 1})]})
+        with self.assertRaises(core.WorkflowError) as failed:
+            gate.UnityEditor(Run(self)).playmode_online()
+        self.assertEqual(failed.exception.status, "failed")
+        self.assertIn("FAIL OnlineMergeBoardTests.Broken: expected 1", str(failed.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
