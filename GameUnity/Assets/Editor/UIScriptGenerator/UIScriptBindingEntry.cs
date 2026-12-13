@@ -149,9 +149,10 @@ namespace DGame
         }
 
         /// <summary>
-        /// Inspector 按钮用：在 Prefab Mode 里就地生成并标脏（由用户保存）；选中 Prefab 资源或其场景实例时按资源路径生成。
+        /// Inspector 按钮用：在 Prefab Mode 里就地生成并标脏（由用户保存）；选中 Prefab 资源或其场景实例时按资源路径生成，
+        /// 场景实例上的覆盖不参与（见 <see cref="BindingSource"/>）。
         /// </summary>
-        internal static IReadOnlyList<string> GenerateBindings(UIBindComponent bind)
+        public static IReadOnlyList<string> GenerateBindings(UIBindComponent bind)
         {
             var stage = PrefabStageUtility.GetPrefabStage(bind.gameObject);
             GameObject root;
@@ -163,11 +164,7 @@ namespace DGame
             }
             else
             {
-                var assetPath = AssetDatabase.GetAssetPath(bind);
-                if (string.IsNullOrEmpty(assetPath) && PrefabUtility.IsPartOfPrefabInstance(bind))
-                {
-                    assetPath = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(bind);
-                }
+                var assetPath = SourceAssetPath(bind);
                 if (!string.IsNullOrEmpty(assetPath))
                 {
                     return GenerateBindings(assetPath);
@@ -182,6 +179,31 @@ namespace DGame
                 EditorSceneManager.MarkSceneDirty(root.scene);
             }
             return written;
+        }
+
+        /// <summary>Prefab Mode 外，节点所在 Prefab 资源的路径（资源本身或场景实例的最近实例根）；不属于任何 Prefab 时为空。</summary>
+        private static string SourceAssetPath(Component node)
+        {
+            if (PrefabStageUtility.GetPrefabStage(node.gameObject) != null)
+            {
+                return null;
+            }
+            var assetPath = AssetDatabase.GetAssetPath(node);
+            return string.IsNullOrEmpty(assetPath) && PrefabUtility.IsPartOfPrefabInstance(node)
+                ? PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(node)
+                : assetPath;
+        }
+
+        /// <summary>
+        /// 生成实际读取的节点：场景里的 Prefab 实例取源 Prefab 资源里的对应节点（实例上的覆盖不算），
+        /// Prefab Mode、Prefab 资源和不属于 Prefab 的节点取自身。
+        /// </summary>
+        private static Transform BindingSource(Transform node)
+        {
+            var assetPath = SourceAssetPath(node);
+            return string.IsNullOrEmpty(assetPath) || !string.IsNullOrEmpty(AssetDatabase.GetAssetPath(node))
+                ? node
+                : PrefabUtility.GetCorrespondingObjectFromSourceAtPath(node, assetPath) ?? node;
         }
 
         private static List<BindingPlan> PlanOrThrow(GameObject root, string label)

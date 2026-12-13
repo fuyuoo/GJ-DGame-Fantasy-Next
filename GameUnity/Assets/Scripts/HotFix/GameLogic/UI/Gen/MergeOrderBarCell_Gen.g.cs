@@ -62,7 +62,6 @@ namespace GameLogic
 			m_btnDeliver.onClick.AddListener(OnClickDeliverBtn);
 			m_btnDepot.onClick.AddListener(OnClickDepotBtn);
 			m_btnProgressGift.onClick.AddListener(OnClickProgressGiftBtn);
-			m_sliderProgress.onValueChanged.AddListener(OnSliderProgressChange);
 		}
 
 		#endregion
@@ -74,8 +73,6 @@ namespace GameLogic
 		private partial void OnClickDepotBtn();
 
 		private partial void OnClickProgressGiftBtn();
-
-		private partial void OnSliderProgressChange(float value);
 
 		#endregion
 	}

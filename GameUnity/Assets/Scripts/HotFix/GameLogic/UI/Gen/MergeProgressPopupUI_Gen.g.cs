@@ -42,7 +42,6 @@ namespace GameLogic
 			m_rectProgressRewards = m_bindComponent.GetComponent<RectTransform>(8);
 			m_gridProgressReward = m_bindComponent.GetComponent<GridLayoutGroup>(9);
 			m_itemProgressReward = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
-			m_sliderProgressPopup.onValueChanged.AddListener(OnSliderProgressPopupChange);
 			m_btnProgressPopupGift.onClick.AddListener(OnClickProgressPopupGiftBtn);
 			m_btnCloseProgressPopup.onClick.AddListener(OnClickCloseProgressPopupBtn);
 		}
@@ -50,8 +49,6 @@ namespace GameLogic
 		#endregion
 
 		#region 事件
-
-		private partial void OnSliderProgressPopupChange(float value);
 
 		private partial void OnClickProgressPopupGiftBtn();
 

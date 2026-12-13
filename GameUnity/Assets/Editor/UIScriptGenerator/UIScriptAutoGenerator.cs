@@ -89,7 +89,7 @@ namespace DGame
             return !uiGenType.isGeneric ? uiGenType.uiTypeName : $"{uiGenType.uiTypeName}<{fileName}>";
         }
 
-        /// <summary>选中节点的绑定代码进剪贴板（人工粘贴用；写文件走 <see cref="GenerateBindings(string)"/>）。</summary>
+        /// <summary>选中节点的绑定代码进剪贴板（人工粘贴用；写文件走 <see cref="GenerateBindings(string)"/>），内容见 <see cref="ClipboardScript"/>。</summary>
         public static bool GenerateCSharpScript(bool includeListener, bool isUniTask = false)
         {
             var root = Selection.activeTransform;
@@ -98,6 +98,22 @@ namespace DGame
                 return false;
             }
 
+            string code = ClipboardScript(root, includeListener, isUniTask);
+            m_textEditor.Delete();
+            m_textEditor.text = code;
+            m_textEditor.SelectAll();
+            m_textEditor.Copy();
+            Debug.Log($"<color=#1E90FF>脚本已生成到剪贴板，请自行Ctl+V粘贴</color>");
+            return true;
+        }
+
+        /// <summary>
+        /// 剪贴板代码的内容：includeListener 为 false 时只省回调声明，监听注册照旧。
+        /// 场景里的 Prefab 实例按源 Prefab 的对应节点生成，与写文件读同一份。节点问题记进 Console，不中断。
+        /// </summary>
+        public static string ClipboardScript(Transform root, bool includeListener, bool isUniTask)
+        {
+            root = BindingSource(root);
             var widgetPrefix = GetUIWidgetName();
             bool isWidget = root.name.StartsWith(widgetPrefix);
             string className = isWidget ? root.name.Replace(widgetPrefix, string.Empty) : root.name;
@@ -108,13 +124,7 @@ namespace DGame
             {
                 Debug.LogError(error, root);
             }
-
-            m_textEditor.Delete();
-            m_textEditor.text = code;
-            m_textEditor.SelectAll();
-            m_textEditor.Copy();
-            Debug.Log($"<color=#1E90FF>脚本已生成到剪贴板，请自行Ctl+V粘贴</color>");
-            return true;
+            return code;
         }
 
         /// <summary>
@@ -275,6 +285,11 @@ namespace DGame
                 script.Bind.AppendLine($"\t\t\t{varName} = m_bindComponent.GetComponent<{componentName}>({index});");
             }
 
+            if (!HasListener(component))
+            {
+                return;
+            }
+
             switch (rule.componentName)
             {
                 case UIComponentName.Button:
@@ -311,6 +326,12 @@ namespace DGame
             }
         }
 
+        /// <summary>
+        /// 是否生成监听与回调（声明、监听注册、首次实现桩共用）：按钮、开关总是生成；滑条看读取到的 Prefab 里序列化的
+        /// interactable，关闭表示只由代码设值，只生成字段。运行时禁用、父级 CanvasGroup 与节点激活都不参与判定。
+        /// </summary>
+        private static bool HasListener(Component component) => component is not Slider slider || slider.interactable;
+
         /// <summary>前缀规则对应的组件：GameObject 与 Widget 绑 RectTransform，其余按组件类型取。</summary>
         private static Component FindBoundComponent(Transform child, UIScriptGenerateRuler rule)
         {
@@ -341,8 +362,19 @@ namespace DGame
 
         #region GenerateImpCSharp
 
-        /// <summary>实现类不存在时按 root 的按钮、开关、滑条写出空的事件实现。</summary>
-        internal static bool GenerateImpCSharpScript(Transform root, string className, string impSavePath)
+        /// <summary>
+        /// 实现类不存在时写出空的事件实现，与生成文件里的回调声明同一判定（<see cref="HasListener"/>）；已存在时不写，返回 false。
+        /// 与 <see cref="GenerateBindings(UIBindComponent)"/> 读同一份绑定源：场景实例取源 Prefab 里的对应节点，类名与路径也从那里取。
+        /// </summary>
+        public static bool GenerateImpCSharpScript(UIBindComponent bind)
+        {
+            var source = BindingSource(bind.transform).GetComponent<UIBindComponent>();
+            var so = new SerializedObject(source);
+            return GenerateImpCSharpScript(source.transform, so.FindProperty("className").stringValue,
+                so.FindProperty("impCodePath").stringValue);
+        }
+
+        private static bool GenerateImpCSharpScript(Transform root, string className, string impSavePath)
         {
             string path = impSavePath?.Replace("\\", "/");
             if (root == null || string.IsNullOrEmpty(className) || string.IsNullOrEmpty(path))
@@ -417,7 +449,7 @@ namespace DGame
 
             varName = GetVariableName(varName);
 
-            if (string.IsNullOrEmpty(varName))
+            if (string.IsNullOrEmpty(varName) || !HasListener(FindBoundComponent(child, rule)))
             {
                 return;
             }

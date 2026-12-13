@@ -20,14 +20,26 @@ namespace DGame.Tests
         public static readonly Type ImageType = Type.GetType("UnityEngine.UI.Image, UnityEngine.UI", true);
         public static readonly Type ButtonType = Type.GetType("UnityEngine.UI.Button, UnityEngine.UI", true);
         public static readonly Type TmpType = Type.GetType("TMPro.TextMeshProUGUI, Unity.TextMeshPro", true);
+        public static readonly Type SliderType = Type.GetType("UnityEngine.UI.Slider, UnityEngine.UI", true);
+        public static readonly Type ToggleType = Type.GetType("UnityEngine.UI.Toggle, UnityEngine.UI", true);
 
-        public static IReadOnlyList<string> GenerateBindings(string prefabPath) => Invoke("GenerateBindings", prefabPath);
+        public static IReadOnlyList<string> GenerateBindings(string prefabPath) => Invoke<IReadOnlyList<string>>("GenerateBindings", prefabPath);
 
-        public static IReadOnlyList<string> CheckBindings(string prefabPath) => Invoke("CheckBindings", prefabPath);
+        /// <summary>Inspector 按钮的生成入口（Prefab Mode 就地生成，Prefab 资源与场景实例按资源路径生成）。</summary>
+        public static IReadOnlyList<string> GenerateBindings(Component bind) => Invoke<IReadOnlyList<string>>("GenerateBindings", bind);
 
-        public static IReadOnlyList<string> CheckBindings(GameObject prefabRoot) => Invoke("CheckBindings", prefabRoot);
+        /// <summary>Inspector「生成实现类」：实现类不存在时写出空的事件实现，返回是否写了。</summary>
+        public static bool GenerateImpCSharpScript(Component bind) => Invoke<bool>("GenerateImpCSharpScript", bind);
 
-        public static IReadOnlyList<string> CheckAllBindings() => Invoke("CheckAllBindings");
+        /// <summary>GameObject/ScriptGenerator 四个绑定菜单与 Inspector 粘贴板按钮写进剪贴板的代码（系统剪贴板读回不稳定，测试取内容）。</summary>
+        public static string ClipboardScript(Transform root, bool includeListener, bool isUniTask) =>
+            Invoke<string>("ClipboardScript", root, includeListener, isUniTask);
+
+        public static IReadOnlyList<string> CheckBindings(string prefabPath) => Invoke<IReadOnlyList<string>>("CheckBindings", prefabPath);
+
+        public static IReadOnlyList<string> CheckBindings(GameObject prefabRoot) => Invoke<IReadOnlyList<string>>("CheckBindings", prefabRoot);
+
+        public static IReadOnlyList<string> CheckAllBindings() => Invoke<IReadOnlyList<string>>("CheckAllBindings");
 
         /// <summary>绑定组件列表里各组件所在节点的名字（按序号）。</summary>
         public static string[] BoundNames(Component bind)
@@ -53,13 +65,13 @@ namespace DGame.Tests
             return bind;
         }
 
-        private static IReadOnlyList<string> Invoke(string name, params object[] args)
+        private static T Invoke<T>(string name, params object[] args)
         {
             var method = s_generator.GetMethod(name, BindingFlags.Public | BindingFlags.Static, null,
                 args.Select(arg => arg.GetType()).ToArray(), null);
             try
             {
-                return (IReadOnlyList<string>)method.Invoke(null, args);
+                return (T)method.Invoke(null, args);
             }
             catch (TargetInvocationException e)
             {
