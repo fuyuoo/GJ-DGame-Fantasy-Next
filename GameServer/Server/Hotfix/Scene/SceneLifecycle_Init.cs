@@ -66,6 +66,8 @@ public sealed class GateSceneLifecycle : SceneLifecycle
         scene.AddComponent<AccountJwtComponent>();
         // 账号数据管理组件
         scene.AddComponent<PlayerManagerComponent>();
+        // 邀请撤销确认后关闭该账号的现有会话
+        scene.AddComponent<AccountRevocationGateComponent>();
         await FTask.CompletedTask;
     }
 }
