@@ -30,7 +30,7 @@ Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`。MCP
 
 - 数据源：`GameConfig/Datas/`；表、Bean、Enum 注册位于 `GameConfig/Datas/Defines/`。具体文件以 `GameConfig/luban.conf` 为准。
 - XML 类型定义：`GameConfig/Defines/`；生成模板：`GameConfig/CustomTemplate/`。
-- 默认导表：客户端与服务端一起导出（先客户端后服务端），各端 `cs-bin` + `bin/json`，脚本为 `GenerateTool_Binary/gen_bin.{bat,sh} <client|server|all> <standard|lazyload>`；Workflow 的 `--target client|server` 只导一端。
+- 默认导表：客户端与服务端一起导出（先客户端后服务端），各端 `cs-bin` + `bin/json`，脚本为 `GenerateTool_Binary/gen_bin.{bat,sh} <client|server|all> <standard|lazyload>`，两端带 `--strict`（校验错误非零退出，产物可能已写出）；Workflow 的 `--target client|server` 只导一端。
 - 客户端输出：代码 `GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/`，Binary `GameUnity/Assets/BundleAssets/Configs/Binary/`，JSON `GameUnity/Configs/Json/`。服务端输出：代码 `GameServer/Server/Entity/Generate/Config/`，Binary `GameServer/Configs/Binary/`，JSON `GameServer/Configs/Json/`。输出路径以 `path_define.*` 为准。
 - 桥接文件来源于模板，改动应落在模板：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 来自 `CustomTemplate/Client/Bin/`，服务端 `ConfigSystem.cs` 来自 `CustomTemplate/Server/Bin/`。生成代码不手改。
 - 命名空间为 `GameProto`，总表为 `Tables`。业务访问通过 `GameLogic/ConfigMgr/XxxConfigMgr` 封装；运行时沿用 ConfigSystem、LazyLoad 和 DGame 资源加载规则。

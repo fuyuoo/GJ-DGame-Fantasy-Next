@@ -34,6 +34,6 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 热更与出包 · Android 内测首包与受邀云登录 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#282](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/282) | 规划 |
 | 热更与出包 · Android 同包整版热更与回退 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#291](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/291) | 规划 |
 | 热更与出包 · Game 玩法同进程热更与规则切换 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#301](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/301) | 规划 |
-| 订单与经营日 · 订单角色 Spine | [设计](系统/订单与经营日/设计.md#表现) | [#312](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/312) | 规划 |
+| 订单与经营日 · 订单角色 Spine | [设计](系统/订单与经营日/设计.md#表现) | [#312](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/312) | 已验收 |
 | 界面绑定 · 绑定检查与工具修复 | [设计](系统/界面绑定/设计.md#状态) | [#318](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/318) | 规划 |
 | 合成链详情 · 直购状态集中管理 | [设计](系统/合成链详情/设计.md#状态) | [#326](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/326) | 规划 |
