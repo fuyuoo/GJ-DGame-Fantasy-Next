@@ -1225,6 +1225,59 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// GM 表的「摆当天订单棋子」快捷项（触屏设备走完一天、领日奖励用）：按当天订单顺序在空格上摆出未交付订单还缺的棋子，
+    /// 已凑齐时再执行不多摆；交付一单后再执行，补上共用棋子被扣掉的那一单。受控配置见 <see cref="OrderRules"/>（大单 a×2+b，小单 a）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator GmQuickItemPutsTheMissingOrderPiecesOfTheDay() =>
+        Run(GmQuickItemPutsTheMissingOrderPiecesOfTheDaySteps());
+
+    private static IEnumerator GmQuickItemPutsTheMissingOrderPiecesOfTheDaySteps()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var (rules, big, small) = OrderRules(production);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            var row = TbGmConfig.DataList.Single(item => item.GmOrder == "merge_put_orders");
+            var wanted = big.Requirements.Select(need => need.PieceId).ToHashSet();
+            // 只数订单要的棋子：自动发射器空闲时会往空格补别的棋子。
+            int Placed() => session.State.Cells.Count(wanted.Contains);
+            bool Deliverable(MergeOrder order) => MergeGame.OrderProgress(rules, session.State, order.Id).Deliverable;
+
+            int before = Placed();
+            Assert.That(Deliverable(big) || Deliverable(small), Is.False, "开局两单都凑不齐");
+            ClientGM.Instance.HandleClientGm(row.GmOrder);
+            Assert.That(Placed() - before, Is.EqualTo(3), "大单缺 a×2、b×1，小单与它共用 a，只摆 3 个");
+            Assert.That(Deliverable(big) && Deliverable(small), Is.True, "两单各自凑齐");
+            yield return WaitForPresentation(session);
+            Assert.That(Find(Find("MergeOrder0"), "m_btnDeliver").activeSelf, Is.True, "凑齐后订单卡显示交付按钮");
+
+            ClientGM.Instance.HandleClientGm(row.GmOrder);
+            Assert.That(Placed() - before, Is.EqualTo(3), "都凑齐时再执行不多摆");
+
+            Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(big.Id), out var delivered) &&
+                        delivered == MergeRejection.None, Is.True, "交付大单");
+            Assert.That(Deliverable(small), Is.False, "大单扣走了共用的 a");
+            ClientGM.Instance.HandleClientGm(row.GmOrder);
+            Assert.That(Deliverable(small), Is.True, "再执行补上小单的 a");
+            yield return WaitForPresentation(session);
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
     /// 遮罩上的解锁日和奖励数量读的是传入的规则配置：两组受控配置（见 <see cref="MaskRules"/>）把一个经营日遮罩格的解锁日、
     /// 一个奖励遮罩格的奖励数量改成与正式表不同、两组之间也不同的值，棋盘页各自显示受控值。
     /// </summary>

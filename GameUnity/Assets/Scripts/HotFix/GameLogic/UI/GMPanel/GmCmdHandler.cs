@@ -13,6 +13,7 @@ namespace GameLogic
             RegisterGmCmd("merge_offline", OpenMergeBoard);
             RegisterGmCmd("merge_put", PutMergePiece);
             RegisterGmCmd("merge_store", StoreMergeReward);
+            RegisterGmCmd("merge_put_orders", PutOrderPieces);
         }
 
         public void RegisterGmCmd(string cmd, HandleGM func)
@@ -72,6 +73,36 @@ namespace GameLogic
             if (parameters.Count > 2 && !int.TryParse(parameters[2], out cell))
                 return;
             session.TrySubmit(MergeCommand.GmPutPiece(cell, piece, seconds), out _);
+        }
+
+        /// <summary>
+        /// merge_put_orders：按当天订单顺序，在空格上摆出未交付订单还缺的棋子，每个一条 merge_put 指令；空格用完即停，交付后可再执行。
+        /// 用来在触屏设备上走完一天并领取日奖励。
+        /// </summary>
+        private void PutOrderPieces(List<string> parameters)
+        {
+            var session = OpenBoardSession();
+            var state = session?.State;
+            if (state == null || state.Day > session.Rules.Days.Count)
+                return;
+
+            var orderIds = session.Rules.Days[state.Day - 1].OrderIds;
+            for (int index = 0; index < orderIds.Count; index++)
+            {
+                if (session.State.OrderDone[index])
+                    continue;
+                var needs = session.Rules.Orders[orderIds[index]].Requirements;
+                var owned = MergeGame.OrderProgress(session.Rules, session.State, orderIds[index]).Owned;
+                for (int i = 0; i < needs.Count; i++)
+                {
+                    for (int gap = needs[i].Count - owned[i]; gap > 0; gap--)
+                    {
+                        var put = MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, needs[i].PieceId, 0);
+                        if (!session.TrySubmit(put, out var rejection) || rejection != MergeRejection.None)
+                            return;
+                    }
+                }
+            }
         }
 
         /// <summary>merge_store 棋子ID：往临时奖励仓放一个棋子。</summary>
