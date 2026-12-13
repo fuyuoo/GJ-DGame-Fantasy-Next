@@ -501,6 +501,27 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 棋盘操作配置表
+        /// </summary>
+        private TbBoardGestureConfig m_TbBoardGestureConfig;
+        public TbBoardGestureConfig TbBoardGestureConfig 
+        {
+            get
+            {
+                if (m_TbBoardGestureConfig == null)
+                {
+                    m_TbBoardGestureConfig = new TbBoardGestureConfig(m_defaultLoader("tbboardgestureconfig"));
+                    m_TbBoardGestureConfig.ResolveRef(this);
+                }
+                return m_TbBoardGestureConfig;
+            }
+            set
+            {
+                m_TbBoardGestureConfig = value;
+                m_TbBoardGestureConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -584,6 +605,8 @@ namespace GameProto
             m_TbMergeShopConfig = null;
             global::GameProto.TbMergeOrderRoleConfig.ResetCache();
             m_TbMergeOrderRoleConfig = null;
+            global::GameProto.TbBoardGestureConfig.ResetCache();
+            m_TbBoardGestureConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
         }

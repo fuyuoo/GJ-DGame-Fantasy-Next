@@ -51,7 +51,7 @@ public sealed partial class OfflineMergeBoardTests
                         && result == MergeRejection.None, Is.True);
             yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 气泡已落地");
             var target = Find(board, $"MergeCell{cell}");
-            ExecuteEvents.Execute(target, new PointerEventData(EventSystem.current), ExecuteEvents.pointerUpHandler);
+            ScreenPointer.Press(ScreenCenter(target), target).Release();
             yield return null;
             var pop = Find(board, "m_btnPopBubble");
             yield return ClickDetailButton(pop);
@@ -88,21 +88,15 @@ public sealed partial class OfflineMergeBoardTests
         var source = Find($"MergeCell{left}");
         var target = Find($"MergeCell{right}");
         var item = Find(source, "m_rectItem").transform;
-        var pointer = new PointerEventData(EventSystem.current)
-        {
-            pointerId = 1, position = ScreenCenter(source),
-            pointerPressRaycast = new RaycastResult { module = source.GetComponentInParent<GraphicRaycaster>() }
-        };
-        ExecuteEvents.Execute(source, pointer, ExecuteEvents.beginDragHandler);
+        var pointer = ScreenPointer.Press(ScreenCenter(source), source, 1);
+        pointer.MoveTo(ScreenCenter(source) + Vector2.down * 30);
         Assert.That(item.parent.name, Is.EqualTo("m_tfFly"));
         yield return ClickDetailButton(Find("m_btnPopBubble"));
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.True);
-        pointer.position = ScreenCenter(target);
-        ExecuteEvents.Execute(source, pointer, ExecuteEvents.dragHandler);
+        pointer.MoveTo(ScreenCenter(target));
         Assert.That(item.parent, Is.SameAs(Find(source, "ItemRoot").transform), "弹窗期间原手指不能再移动棋子");
         yield return ClickDetailButton(Find("m_btnCancelBubble"));
-        pointer.pointerCurrentRaycast = new RaycastResult { gameObject = target };
-        ExecuteEvents.Execute(source, pointer, ExecuteEvents.endDragHandler);
+        pointer.Release();
         Assert.That(session.State.States[left], Is.EqualTo(CellState.Bubble), "取消后迟到的松手不能移动气泡");
         yield return Drag(left, right);
         yield return WaitForIdle();

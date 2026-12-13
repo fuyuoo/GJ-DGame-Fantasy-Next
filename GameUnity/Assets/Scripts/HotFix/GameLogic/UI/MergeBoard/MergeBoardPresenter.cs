@@ -11,7 +11,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
-    /// 奖励飞行、飞行、合成飞行与弹跳、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成时各奖励图标的位置（订单奖励从那里飞出）；
+    /// 奖励飞行、飞行、合成回弹（结果在目标格当帧落地）、产物飞入（发射弧线与合成额外掉落，见 <see cref="MergeBoardFlight"/>）、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环与回弹；记住订单卡完成时各奖励图标的位置（订单奖励从那里飞出）；
     /// 奖励棋子快到临时奖励仓时让仓入口显示“将到”；等待补间；
     /// 飞行图标取自窗口给出的图标缓存（与格子棋子图标共用）。
     /// 飞行层 <c>m_tfFly</c>、奖励飞行层 <c>m_tfRewardFly</c> 与它下面的飞行模板、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、
@@ -23,11 +23,8 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeBoardPresenter
     {
-        private const float MERGE_FLY_SECONDS = 0.18f;
-        private const float MERGE_POP_SECONDS = 0.2f;
         private const float DEPOT_CLAIM_FLY_SECONDS = 0.5f;
         private const float FLY_SIZE = 110f;
-        private const float SPAWN_FLY_SECONDS = 0.25f;
         private const float BUBBLE_POP_SECONDS = 0.2f;
         private const float DISPOSE_SECONDS = 0.15f;
         private const float ORDER_FLY_SECONDS = 0.35f;
@@ -218,8 +215,8 @@ namespace GameLogic
             {
                 case MergeEventKind.PieceDelivered:
                 {
-                    // 棋子离开格子（或背包按钮）飞向订单卡；格子在起飞时就空出来。
-                    var from = item.Source >= 0 ? m_grid.Cell(item.Source).rectTransform.position : m_tfBag.position;
+                    // 棋子从格子里的可见位置（交换后可能仍在收拢）或背包按钮飞向订单卡；格子在起飞时就空出来，只剩飞行的这一枚。
+                    var from = item.Source >= 0 ? m_grid.Cell(item.Source).Item.position : m_tfBag.position;
                     land();
                     var card = m_orderBar.CardOf(item.OrderId);
                     if (card != null)
@@ -274,22 +271,12 @@ namespace GameLogic
                         delay, land, m_orderBar.ShowDepotIncoming, token);
                     break;
                 case MergeEventKind.PiecesMerged:
-                {
-                    // 源格棋子飞到目标格，落地后目标格弹一下。
-                    var moving = m_grid.Cell(item.Source).Item;
-                    DOTween.Kill(moving);
-                    await Wait(moving.DOMove(m_grid.Cell(item.Target).rectTransform.position, MERGE_FLY_SECONDS)
-                        .SetEase(Ease.InQuad));
-                    moving.localPosition = Vector3.zero;
-                    if (token.IsCancellationRequested)
-                        return;
+                    // 来源 BoardPresentation 合成完成：任务开始当帧落地（源格清空、目标格显示结果），目标格回弹，
+                    // 回弹播完才继续这条指令的其余事件；光晕与爆发到时自己收起，不延长锁格。
                     land();
-                    var merged = m_grid.Cell(item.Target).Item;
-                    DOTween.Kill(merged);
-                    await Wait(merged.DOPunchScale(Vector3.one * 0.25f, MERGE_POP_SECONDS, 1, 0f));
-                    merged.localScale = Vector3.one;
+                    if (!token.IsCancellationRequested)
+                        await WaitLinked(m_grid.Cell(item.Target).PlayMergeRebound());
                     break;
-                }
                 case MergeEventKind.CellStateChanged when m_grid.Cell(item.Target).Mask.gameObject.activeSelf:
                     // 来源 PlayMaskUnlockAnimations：遮罩解开先落地（遮罩隐藏、下面的棋子露出），再在格子上播一次桌布翻开帧动画，
                     // 播完这条表现才结束。跳到终态时由 CompleteAnimations 停下。
@@ -306,17 +293,22 @@ namespace GameLogic
                         m_orderBar.ShowDepotIncoming, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
-                    // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
-                    await Fly(MergeIcons.Piece(item.Piece), m_grid.Cell(item.Source).rectTransform.position,
-                        m_grid.Cell(item.Target).rectTransform, SPAWN_FLY_SECONDS, token);
-                    // 来源：发射器产物（点击发射器、自动补位）落地时在落点格播一圈光环；合成掉落不播。
-                    if (!token.IsCancellationRequested &&
-                        command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit)
-                    {
-                        land();
-                        m_grid.Cell(item.Target).PlayLandingRing();
-                    }
+                {
+                    // 发射器产出（点击发射器、自动补位）沿弧线飞到落点，合成后掉落直线飞入；回中即落地、这条表现播完，
+                    // 发射器产物再在落点播光环和普通落地回弹，不锁格、不挡下一枚。GM 生成的没有来源格，直接出现。
+                    if (token.IsCancellationRequested)
+                        break;
+                    bool emitter = command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit;
+                    var cell = m_grid.Cell(item.Target);
+                    await WaitLinked(cell.FlyIn(m_grid.Cell(item.Source).rectTransform.position, emitter,
+                        m_icons.Get(MergeIcons.Piece(item.Piece)), item.BubbleSeconds > 0, (RectTransform)m_tfFly));
+                    if (token.IsCancellationRequested)
+                        break;
+                    land();
+                    if (emitter)
+                        cell.PlayEmitterLanded();
                     break;
+                }
                 case MergeEventKind.RewardClaimed:
                     await Fly(MergeIcons.Piece(item.Piece), m_orderBar.Depot.position,
                         m_grid.Cell(item.Target).rectTransform, DEPOT_CLAIM_FLY_SECONDS, token);
@@ -580,7 +572,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 图标从一处飞到另一处：产出和领取的棋子飞向落点格，交付的棋子飞向订单卡。
+        /// 图标从一处飞到另一处：从临时奖励仓领取的棋子飞向落点格，交付的棋子飞向订单卡。
         /// 取消后停止飞行；飞行对象无论播完、取消还是出错都会销毁。
         /// </summary>
         private async UniTask Fly(string icon, Vector3 from, Transform target, float seconds, CancellationToken token)
@@ -617,13 +609,21 @@ namespace GameLogic
             return rect;
         }
 
-        /// <summary>等补间结束或被杀掉。跳到终态时由 <see cref="CompleteAnimations"/> 直接完成。</summary>
-        private UniTask Wait(Tween tween)
+        /// <summary>等本窗口起的补间：绑定到窗口，窗口销毁时一起回收；其余见 <see cref="WaitLinked"/>。</summary>
+        private UniTask Wait(Tween tween) => WaitLinked(tween.SetLink(m_host));
+
+        /// <summary>
+        /// 等已绑定宿主的补间结束或被杀掉，不改它的宿主（格子的回弹、飞入随格子销毁而被杀）。跳到终态时由
+        /// <see cref="CompleteAnimations"/> 直接完成。补间原有的被杀回调（如格子回弹复位缩放）照常执行。
+        /// </summary>
+        private UniTask WaitLinked(Tween tween)
         {
             var finished = new UniTaskCompletionSource();
             m_playing.Add(tween);
-            tween.SetLink(m_host).OnKill(() =>
+            var killed = tween.onKill;
+            tween.OnKill(() =>
             {
+                killed?.Invoke();
                 m_playing.Remove(tween);
                 finished.TrySetResult();
             });

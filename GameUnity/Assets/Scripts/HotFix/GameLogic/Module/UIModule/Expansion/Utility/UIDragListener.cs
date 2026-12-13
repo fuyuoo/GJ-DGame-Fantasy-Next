@@ -8,8 +8,10 @@ namespace GameLogic
     /// UI拖拽监听器，用于监听UI元素的拖拽、按下、抬起等事件
     /// </summary>
     public class UIDragListener : MonoBehaviour, IBeginDragHandler, IEndDragHandler, IDragHandler, IPointerDownHandler,
-        IPointerUpHandler
+        IPointerUpHandler, IInitializePotentialDragHandler
     {
+        private event Action<PointerEventData> OnInitializePotentialDragAction;
+
         private event Action<PointerEventData> OnBeginDragAction;
 
         private event Action<PointerEventData> OnEndDragAction;
@@ -109,6 +111,33 @@ namespace GameLogic
         public void OnPointerUp(PointerEventData eventData)
         {
             OnPointerUpAction?.Invoke(eventData);
+        }
+
+        /// <summary>
+        /// 按下后、开始拖拽前的回调（IInitializePotentialDragHandler接口实现），可在这里关掉输入模块的全局拖拽阈值
+        /// </summary>
+        /// <param name="eventData">指针事件数据</param>
+        public void OnInitializePotentialDrag(PointerEventData eventData)
+        {
+            OnInitializePotentialDragAction?.Invoke(eventData);
+        }
+
+        /// <summary>
+        /// 添加按下后、开始拖拽前的事件监听
+        /// </summary>
+        /// <param name="action">事件回调</param>
+        public void AddOnInitializePotentialDragListener(Action<PointerEventData> action)
+        {
+            OnInitializePotentialDragAction += action;
+        }
+
+        /// <summary>
+        /// 移除按下后、开始拖拽前的事件监听
+        /// </summary>
+        /// <param name="action">要移除的事件回调</param>
+        public void RemoveOnInitializePotentialDragListener(Action<PointerEventData> action)
+        {
+            OnInitializePotentialDragAction -= action;
         }
 
         #region AddListener
@@ -224,6 +253,7 @@ namespace GameLogic
             OnDragAction = null;
             OnPointerDownAction = null;
             OnPointerUpAction = null;
+            OnInitializePotentialDragAction = null;
         }
     }
 }

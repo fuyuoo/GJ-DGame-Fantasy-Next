@@ -142,9 +142,9 @@ namespace GameLogic
             m_view = view;
             m_texts = texts;
             m_detail = new MergePieceDetail(detailConfig, texts);
-            m_queue = new MergePresentationQueue(view, (after, item) =>
+            m_queue = new MergePresentationQueue(view, (after, item, spawnedLater) =>
             {
-                m_shown.Land(after, item, m_session.Rules);
+                m_shown.Land(after, item, m_session.Rules, spawnedLater);
                 if (item.Kind == MergeEventKind.RewardStored)
                     m_detailPurchases.Remove(after);
                 Refresh();
@@ -564,11 +564,12 @@ namespace GameLogic
         /// <summary>
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
         /// 再点一次已选中、显示已是最新的可激活棋子是激活它：发射器产出一件，资源棋子收取。
+        /// 返回这次点按是否有效（棋盘可浏览且格子在棋盘内），界面只给有效的点按播点击反馈。
         /// </summary>
-        public void Tap(int cell)
+        public bool Tap(int cell)
         {
             if (!CanBrowse || (uint)cell >= (uint)m_shown.Pieces.Length)
-                return;
+                return false;
 
             // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
             ClearNotice();
@@ -577,11 +578,12 @@ namespace GameLogic
             {
                 var piece = m_session.Rules.Pieces[now.Cells[cell]];
                 Submit(piece.Kind == PieceKind.Resource ? MergeCommand.CollectResource(cell) : MergeCommand.TapEmitter(cell), cell);
-                return;
+                return true;
             }
 
             m_shown.Selected = m_shown.States[cell] == CellState.Empty ? -1 : cell;
             Refresh();
+            return true;
         }
 
         /// <summary>一次戳破的目标和回调。弹窗保留这次请求，迟到的回调不能操作下一个目标。</summary>
@@ -663,8 +665,8 @@ namespace GameLogic
                 Submit(MergeCommand.Undo(), state.UndoCell);
         }
 
-        /// <summary>把棋盘上的棋子拖进背包。</summary>
-        public void StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
+        /// <summary>把棋盘上的棋子拖进背包；返回是否入包（满包、不能入包或格子在播放时为假，棋子留在原格）。</summary>
+        public bool StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
 
         /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
         public void TakeFromBag(int bagIndex) => Submit(MergeCommand.TakeFromBag(bagIndex));
@@ -900,7 +902,15 @@ namespace GameLogic
         public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) &&
             MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell);
 
-        public void Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
+        /// <summary>
+        /// 把 <paramref name="source"/> 拖到 <paramref name="target"/> 现在会合成：可操作，两格都没有在播放表现，且共享核心判定会合成
+        /// （半遮罩格可作目标，链顶、气泡目标、遮罩不合成）。拖动中的合成提示与松手提交用同一个判定。
+        /// </summary>
+        public bool CanMerge(int source, int target) => CanInteract && !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&
+            MergeCellAccess.CanMerge(m_session.Rules, m_session.Project(), source, target);
+
+        /// <summary>提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。</summary>
+        public bool Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
 
         public void OnCommitted(IMergeBoardSession session, MergeCommitted commit)
         {

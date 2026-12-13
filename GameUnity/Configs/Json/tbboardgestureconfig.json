@@ -1,0 +1,13 @@
+[
+  {
+    "DragThresholdPixels": 10,
+    "FollowSmoothSeconds": 1,
+    "FollowMaxLagCells": 0.1,
+    "LiftScale": 1.1,
+    "TargetResponseRatio": 1,
+    "TargetEdgePadding": 5,
+    "MergeExtraDistance": 30,
+    "SettleSpeed": 10,
+    "SettleEndDistance": 1
+  }
+]

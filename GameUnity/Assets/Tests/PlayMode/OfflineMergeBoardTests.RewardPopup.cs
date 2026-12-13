@@ -488,7 +488,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(flyCanvas.overrideSorting && flyCanvas.sortingOrder > popupOrder, Is.True,
             $"奖励飞行层（{flyCanvas.sortingOrder}）排在弹窗与压暗（{popupOrder}）之上");
         var blocked = FirstMove(session);
-        yield return Drag(blocked.Source, blocked.Target);
+        yield return Drag(blocked.Source, blocked.Target, covered: true);
         Assert.That(session.State, Is.SameAs(advanced), "领取表现播完前棋盘不可操作");
 
         // 逐帧记录飞行图标与时刻，同时连拍；新一天的订单第一次出现时记下那一帧的情况。

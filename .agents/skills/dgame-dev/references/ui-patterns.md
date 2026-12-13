@@ -27,7 +27,7 @@ private partial void OnClickCloseBagBtn();   // 由手写分部实现
 
 ### 生成器入口
 
-`DGame.UIScriptGenerator`（`Assets/Editor/UIScriptGenerator/UIScriptBindingEntry.cs`）的公开静态方法，经 `script_eval` 调用，不经菜单、不写剪贴板：
+`DGame.UIScriptGenerator`（`Assets/Editor/UIScriptGenerator/UIScriptBindingEntry.cs`）的公开静态方法，经 `script_eval` 调用，不经菜单、不写剪贴板。类名是 `DGame.UIScriptGenerator`，`UIScriptBindingEntry` 只是文件名。可直接粘贴：`var r = DGame.UIScriptGenerator.CheckAllBindings(); return r.Count == 0 ? "EMPTY" : string.Join("\n", r);`
 
 ```csharp
 // 给 Prefab 内名为 nodeName 的节点（根节点用自身名字）加 UIBindComponent（已有则复用），写入类名与 UI 类型（取设置里的 uiGenTypes）。
