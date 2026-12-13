@@ -99,7 +99,7 @@ namespace GameLogic
             m_content.sizeDelta = new Vector2(0f, m_template.rectTransform.rect.height);
             // 滚动（手滑、惯性、回到最前）时给新进入视口的订单卡加载角色。
             m_scroll = content.GetComponentInParent<ScrollRect>();
-            m_scroll.onValueChanged.AddListener(_ => ShowVisibleRoles());
+            m_scroll.onValueChanged.AddListener(_ => ShowVisibleRoles(m_content.anchoredPosition.x));
             m_depot = CreateCell("MergeRewardDepot", DEPOT_WIDTH);
             m_depot.rectTransform.anchoredPosition = new Vector2(LEFT, 0f);
             m_depot.OpenDepot(claimReward);
@@ -159,6 +159,7 @@ namespace GameLogic
                 DOTween.Complete(card.Cell);
                 DOTween.Complete(card.Body);
                 card.Widget.StopDeliverableEffects();
+                card.Widget.StopRoleFeedback();
             }
             m_rendered = false;
             m_depotIncoming = false;
@@ -229,6 +230,8 @@ namespace GameLogic
 
             int entering = 0;
             bool scrollToFront = false;
+            // 这次重算里刚变为可交付或交付刚被接受的卡：排位定下后，本次自动排位途中进入视口的让角色笑一次。
+            var smiles = new List<Card>();
             foreach (var order in data.Orders)
             {
                 shown.Add(order.OrderId);
@@ -251,6 +254,8 @@ namespace GameLogic
                 // 刚变为可交付只在这一次重算里为真：在这里播一次（弹出中的卡不抖）。
                 if (became)
                     card.Widget.PlayBecameDeliverable();
+                if (became || (fresh && order.DeliveryAccepted))
+                    smiles.Add(card);
                 x += CARD_WIDTH + GAP;
             }
 
@@ -274,27 +279,43 @@ namespace GameLogic
                 m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
             }
             m_rendered = true;
-            ShowVisibleRoles();
+            float contentTarget = scrollToFront ? 0f : m_content.anchoredPosition.x;
+            ShowVisibleRoles(contentTarget);
+            // 本次自动排位途中进不了视口的卡放弃这次微笑，之后手动滑入只待机；进得了的角色已请求加载，没加载完就在加载完成时笑。
+            foreach (var card in smiles)
+            {
+                if (InView(card, contentTarget))
+                    card.Widget.PlayRoleFeedback();
+            }
         }
 
         /// <summary>
-        /// 只为进入订单视口的订单卡加载顾客角色（模板、仓、进度卡和从未进入视口的卡不加载）。卡片的横向范围取当前位置到
-        /// 排位目标之间，正滑进视口的卡提前加载；内容节点贴视口左下角，视口在内容坐标里是 [-内容 x, -内容 x + 视口宽]。
+        /// 只为进入订单视口的订单卡加载顾客角色（模板、仓、进度卡和从未进入视口的卡不加载），视口范围见 <see cref="InView"/>。
         /// </summary>
-        private void ShowVisibleRoles()
+        private void ShowVisibleRoles(float contentTarget)
         {
-            float left = -m_content.anchoredPosition.x;
-            float right = left + m_scroll.viewport.rect.width;
             foreach (var pair in m_cards)
             {
                 var card = pair.Value;
-                float x = card.Cell.anchoredPosition.x;
-                if (card.RoleRequested || Mathf.Max(x, card.X) + CARD_WIDTH <= left || Mathf.Min(x, card.X) >= right)
+                if (card.RoleRequested || !InView(card, contentTarget))
                     continue;
 
                 card.RoleRequested = true;
                 card.Widget.ShowRole(pair.Key);
             }
+        }
+
+        /// <summary>
+        /// 订单卡在本次排位途中会进入视口：卡片的横向范围取当前位置到排位目标之间，内容节点的范围取当前位置到
+        /// <paramref name="contentTarget"/>（列表回滚的终点）之间。内容节点贴视口左下角，视口在内容坐标里是 [-内容 x, -内容 x + 视口宽]。
+        /// </summary>
+        private bool InView(Card card, float contentTarget)
+        {
+            float content = m_content.anchoredPosition.x;
+            float left = -Mathf.Max(content, contentTarget);
+            float right = -Mathf.Min(content, contentTarget) + m_scroll.viewport.rect.width;
+            float x = card.Cell.anchoredPosition.x;
+            return Mathf.Max(x, card.X) + CARD_WIDTH > left && Mathf.Min(x, card.X) < right;
         }
 
         /// <summary>

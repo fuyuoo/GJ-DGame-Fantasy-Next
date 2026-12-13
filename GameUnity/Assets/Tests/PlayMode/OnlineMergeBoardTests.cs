@@ -754,6 +754,10 @@ public sealed class OnlineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
+        // 订单角色（#316）：服务端确认后的第 2 天，视口内的卡显示当天订单的角色，没有第 1 天的角色留下。
+        yield return WaitFor(() => OrderCards().Any(card => CardRole(card.gameObject) != null), "第 2 天订单卡显示角色");
+        AssertOrderRoleIdentity(session, "联机第 2 天");
+        Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(OrderCards().Length), "没有第 1 天的角色留下");
         Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
         yield return Capture("online-production-day-one");
     }

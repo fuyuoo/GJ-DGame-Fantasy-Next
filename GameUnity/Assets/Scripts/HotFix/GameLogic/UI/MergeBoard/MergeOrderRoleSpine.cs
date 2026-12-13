@@ -85,6 +85,14 @@ namespace GameLogic
             return true;
         }
 
+        /// <summary>反馈还没播完时停下，直接回待机循环；已在待机或没有角色时不动（待机不从头重开）。</summary>
+        public void StopFeedback()
+        {
+            if (Role == null || Animation.AnimationState.GetTrack(0)?.Animation.Name == Role.IdleAnimation)
+                return;
+            Animation.AnimationState.SetAnimation(0, Role.IdleAnimation, true);
+        }
+
         /// <summary>销毁角色节点并归还骨骼数据引用；未完成的加载完成后也会归还。</summary>
         public void Clear()
         {

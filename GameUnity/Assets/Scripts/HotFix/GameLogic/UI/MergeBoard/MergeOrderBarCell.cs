@@ -34,6 +34,9 @@ namespace GameLogic
         private ParticleSystem[] m_readyParticles;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
+        // 角色还在加载：这期间的反馈记下最新一次，加载完成时兑现。
+        private bool m_roleLoading;
+        private bool m_feedbackPending;
         private bool m_destroyed;
 
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
@@ -82,6 +85,8 @@ namespace GameLogic
             if (!deliverable)
             {
                 StopDeliverableEffects();
+                // 失去可交付（含交付锁定）：凑齐的微笑停下回待机；交付锁定时订单栏随后让角色再笑一次。
+                StopRoleFeedback();
                 return;
             }
 
@@ -214,9 +219,40 @@ namespace GameLogic
             if (role == null)
                 return;
 
+            m_roleLoading = true;
             // 只有销毁会让这次加载失效（OnDestroy 清空角色），其余返回 false 都是配置或资源错误。
-            if (!await m_role.LoadAsync(role, gameObject.GetCancellationTokenOnDestroy()) && !m_destroyed)
-                DLogger.Error($"订单 {orderId} 的角色 {role.Id} 未显示（原因见上一条错误），订单卡照常可用");
+            bool loaded = await m_role.LoadAsync(role, gameObject.GetCancellationTokenOnDestroy());
+            m_roleLoading = false;
+            if (!loaded)
+            {
+                if (!m_destroyed)
+                    DLogger.Error($"订单 {orderId} 的角色 {role.Id} 未显示（原因见上一条错误），订单卡照常可用");
+                return;
+            }
+            if (m_feedbackPending)
+            {
+                m_feedbackPending = false;
+                m_role.PlayFeedback();
+            }
+        }
+
+        /// <summary>
+        /// 顾客角色从头播一次反馈（微笑），播完回待机：订单刚变为可交付、交付刚被本地接受时由订单栏调用。
+        /// 角色还在加载时只记下这一次，加载完成时播；没有请求加载或加载失败时不播。
+        /// </summary>
+        public void PlayRoleFeedback()
+        {
+            if (m_role.Role != null)
+                m_role.PlayFeedback();
+            else
+                m_feedbackPending = m_roleLoading;
+        }
+
+        /// <summary>停下没播完的反馈并回待机，丢掉加载中记下的反馈：失去可交付、跳到终态（恢复、切后台、纠正）时。</summary>
+        public void StopRoleFeedback()
+        {
+            m_feedbackPending = false;
+            m_role?.StopFeedback();
         }
 
         protected override void OnDestroy()

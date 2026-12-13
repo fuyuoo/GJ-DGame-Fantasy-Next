@@ -1291,6 +1291,8 @@ public sealed partial class OfflineMergeBoardTests
             }
             foreach (var card in cards)
                 Assert.That(Find(card.gameObject, "m_rectCard").transform.localScale, Is.EqualTo(Vector3.one), $"{card.name} 没有停在完成动画中途");
+            AssertNoRoleFeedbackLeft("恢复后");
+            AssertOrderRoleIdentity(session, "恢复后");
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1503,8 +1505,9 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     /// <param name="oneOrderFirstDay">第 1 天只有 Small 一单。</param>
     /// <param name="shop">商城配置；不传时照正式配置。</param>
+    /// <param name="extraFirstDayOrder">第 1 天在 Big、Small 后面再加第三单 Extra：要棋子 B×1，给 2 金币。</param>
     private static (MergeRules Rules, MergeOrder Big, MergeOrder Small) OrderRules(MergeRules production,
-        bool oneOrderFirstDay = false, MergeShopSettings shop = null)
+        bool oneOrderFirstDay = false, MergeShopSettings shop = null, bool extraFirstDayOrder = false)
     {
         var cells = production.InitialBoard;
         var emptied = Enumerable.Range(0, cells.Count).Where(index => cells[index].State == CellState.NormalMask).Take(4).ToArray();
@@ -1522,18 +1525,19 @@ public sealed partial class OfflineMergeBoardTests
             new[] { Gold(7), new RewardEntry(RewardType.Piece, c, 1) });
         var small = new MergeOrder(firstId + 1, new[] { new PieceCount(a, 1) }, new[] { Gold(3) });
         var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, new[] { Gold(5) });
+        var extra = new MergeOrder(firstId + 3, new[] { new PieceCount(b, 1) }, new[] { Gold(2) });
         var days = new[]
         {
             new MergeDay(1, new[]
             {
                 new RewardEntry(RewardType.Diamond, 0, 4), new RewardEntry(RewardType.Piece, c, 2),
                 new RewardEntry(RewardType.Stamina, 0, 6)
-            }, oneOrderFirstDay ? new[] { small.Id } : new[] { big.Id, small.Id }),
+            }, oneOrderFirstDay ? new[] { small.Id } : extraFirstDayOrder ? new[] { big.Id, small.Id, extra.Id } : new[] { big.Id, small.Id }),
             new MergeDay(2, new[] { Gold(9) }, new[] { next.Id })
         };
         var tables = ControlledTables(production, "order-test");
         tables.InitialCells = changed;
-        tables.Orders = new[] { big, small, next };
+        tables.Orders = extraFirstDayOrder ? new[] { big, small, next, extra } : new[] { big, small, next };
         tables.Days = days;
         tables.Shop = shop ?? production.Shop;
         return (MergeRules.FromTables(tables), big, small);

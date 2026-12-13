@@ -132,6 +132,16 @@ public sealed partial class OfflineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
+        yield return AssertNewDayRoles(session, "加载中打断后");
+    }
+
+    /// <summary>新一天的视口内订单卡显示当天这一单的角色，循环待机，没有前一天的角色或反馈残留（#316）。</summary>
+    private static IEnumerator AssertNewDayRoles(IMergeBoardSession session, string what)
+    {
+        yield return WaitFor(() => CardRole(Find("MergeOrder0")) != null, $"{what}首单显示角色");
+        Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(OrderCards().Length), $"{what}没有前一天的角色留下");
+        AssertOrderRoleIdentity(session, what);
+        AssertNoRoleFeedbackLeft(what);
     }
 
     private static IEnumerator PausingDuringTheNewDayPopupSteps(IMergeBoardSession session)
@@ -152,6 +162,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
+        yield return AssertNewDayRoles(session, "切后台打断后");
     }
 
     private static IEnumerator ClosingTheBoardDuringTheNewDayPopupSteps(IMergeBoardSession session)
@@ -173,6 +184,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
+        yield return AssertNewDayRoles(session, "关页打断后重开");
     }
 
     // 来源 Timeline 的跳过按钮淡入（0.317 秒起）与两个音效时刻（照来源 UI_PopNewDay_Logic）。

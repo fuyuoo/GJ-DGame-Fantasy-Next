@@ -293,6 +293,11 @@ namespace GameLogic
         /// 打开页面时、跳到终态（含快照恢复）后仍可交付的不标，不补播。
         /// </summary>
         public bool BecameDeliverable;
+        /// <summary>
+        /// 交付刚被本地接受：这张卡在这次重算里第一次锁定（完成动画排队或在播），只在这一次重算为真，订单栏据此让顾客角色从头再笑一次。
+        /// 被拒绝、重复点击、打开页面和跳到终态都不标。
+        /// </summary>
+        public bool DeliveryAccepted;
         /// <summary>需求底板按凑齐显示：可交付，或已经交付、正在播放完成动画。</summary>
         public bool Ready;
     }

@@ -352,12 +352,12 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>订单卡角色挂点下的角色节点；还没加载或没有角色时为空。</summary>
-    private static SkeletonGraphic CardRole(GameObject card) => CardRolesIn(Find(card, "m_imgRole")).SingleOrDefault();
+    internal static SkeletonGraphic CardRole(GameObject card) => CardRolesIn(Find(card, "m_imgRole")).SingleOrDefault();
 
     private static SkeletonGraphic[] CardRolesIn(GameObject root) => root.GetComponentsInChildren<SkeletonGraphic>(true);
 
     /// <summary>场景里所有订单角色节点（骨骼数据名以 ani_role_ 开头）。</summary>
-    private static SkeletonGraphic[] SceneOrderRoles() => UnityEngine.Object.FindObjectsByType<SkeletonGraphic>(FindObjectsSortMode.None)
+    internal static SkeletonGraphic[] SceneOrderRoles() => UnityEngine.Object.FindObjectsByType<SkeletonGraphic>(FindObjectsSortMode.None)
         .Where(graphic => graphic.skeletonDataAsset != null && graphic.skeletonDataAsset.name.StartsWith("ani_role_")).ToArray();
 
     private static Dictionary<string, int> OrderRoleRefs() =>
