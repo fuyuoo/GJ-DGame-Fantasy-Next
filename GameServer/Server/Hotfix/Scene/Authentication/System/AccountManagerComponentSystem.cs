@@ -26,7 +26,7 @@ public static class AccountManagerComponentSystem
             return ErrorCode.REGISTER_INVALID_PARAMETER;
         }
 
-        // 内测只接纳受控邀请流程开通的账号，公开注册一律拒绝。
+        // 内测只接纳受控邀请流程开通的账号，公开注册一律拒绝。有意沿用通用的注册失败码，不向客户端说明原因（#282 不透露账号状态）。
         if (TbFuncParamConfig.InviteOnly)
         {
             return ErrorCode.REGISTER_UNKNOW_EORROR;

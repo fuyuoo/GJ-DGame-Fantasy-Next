@@ -1,6 +1,7 @@
 // 内测邀请工具：开通、撤销与核验受邀账号。连接取自部署的 Fantasy.jsonc，连接串里的 ${变量} 从运行环境读取。
-// 口令只从标准输入读一行，不进命令行和输出。退出码：0 成功；1 失败（账号已存在、不存在、确认超时等）；2 用法错误。
-const string usage = "用法：InviteAccess --fantasy <Fantasy.jsonc> add <账号>（口令从标准输入读一行）\n" +
+// 开通时口令由本工具随机生成，不接受自设口令；生成的口令只在 add 的输出里单独一行（「受邀口令 」开头），供 Deploy-Invite 取走保存。
+// 退出码：0 成功；1 失败（账号已存在、不存在、确认超时等）；2 用法错误。
+const string usage = "用法：InviteAccess --fantasy <Fantasy.jsonc> add <账号>（口令随机生成）\n" +
                      "      InviteAccess --fantasy <Fantasy.jsonc> revoke <账号> [--wait-seconds <秒，默认 30>]\n" +
                      "      InviteAccess --fantasy <Fantasy.jsonc> show <账号>";
 
@@ -25,9 +26,9 @@ try
     {
         case "add":
         {
-            var password = Console.In.ReadLine() ?? "";
-            var id = await store.Add(username, password);
-            Console.WriteLine($"已开通受邀账号 {username}（账号 {id}）");
+            var (id, password) = await store.Add(username);
+            Console.WriteLine($"已开通受邀账号 {username}（账号 {id}），口令已随机生成");
+            Console.WriteLine(InviteStore.PasswordLinePrefix + password);
             return 0;
         }
         case "revoke":

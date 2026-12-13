@@ -18,10 +18,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         new(() => MergeRuleTables.Load(ConfigSystem.Instance.Tables));
     private static MergeRules Rules => ConfiguredRules.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
-    /// <summary>开发环境的启动参数：-m Develop。</summary>
-    private const string DevelopRuntimeMode = "Develop";
-    // GM 指令只在开发环境的回环服务接受；内测（TbFuncParamConfig.InviteOnly）与其余环境按 GmNotAllowed 拒绝并确认序号。
-    private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == DevelopRuntimeMode && !TbFuncParamConfig.InviteOnly;
+    // GM 指令只在开发环境（-m Develop）的回环服务接受；内测（TbFuncParamConfig.InviteOnly）与其余环境按 GmNotAllowed 拒绝并确认序号。
+    private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == DeploymentBinding.DevelopRuntimeMode && !TbFuncParamConfig.InviteOnly;
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {

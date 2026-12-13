@@ -1,8 +1,9 @@
 {
-  "_说明": "脱敏样例：Preview-Invite.ps1 默认只读它，不连远端。实际映射放仓库外（如 ~/.dgame-invite/invite.json），alias 填 ssh 别名；bindAddress 填 tailscale（KCP 绑远端隧道地址，客户端经隧道接入）或 public（明文公网：KCP 绑远端出网网卡的内网地址，客户端连 publicAddress，云厂商防火墙只放两个 KCP 端口），填 IP 时直接用它。occupiedPorts 只在样例里代替远端只读核对。",
+  "_说明": "脱敏样例：Preview-Invite.ps1 默认只读它，不连远端。实际映射放仓库外（如 ~/.dgame-invite/invite.json），alias 填 ssh 别名；environment 须等于功能参数配置表 EnvironmentId@invite（内测变体导出的环境标识）；bindAddress 填 tailscale（KCP 绑远端隧道地址，客户端经隧道接入）或 public（明文公网：KCP 绑远端出网网卡的内网地址，publicAddress 填公网 IPv4，云厂商防火墙只放两个 KCP 端口），填 IP 时直接用它。可选 entryHost：客户端入口用主机名（认证地址与认证下发的 Gate 地址都写它，由客户端 DNS 解析），不填时客户端入口就是连接地址。occupiedPorts 只在样例里代替远端只读核对。",
   "alias": "invite-sample-host",
-  "environment": "invite-sample",
+  "environment": "invite-b1",
   "bindAddress": "192.0.2.10",
+  "entryHost": "entry.invite-sample.invalid",
   "root": "/srv/dgame-invite",
   "service": "dgame-invite",
   "mongoService": "dgame-invite-mongod",

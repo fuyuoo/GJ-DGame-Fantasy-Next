@@ -16,7 +16,7 @@ param(
 )
 
 # 云端内测部署与运维（#287）。Deploy 先跑与 Preview-Invite.ps1 相同的检查，不通过不写远端；
-# 其余动作经 ssh 调远端 current 版本里的 invite-remote.sh。账号口令只存本机 ~/.dgame-invite/accounts.json，经标准输入传给邀请工具。
+# 其余动作经 ssh 调远端 current 版本里的 invite-remote.sh。受邀口令由远端邀请工具随机生成，只存本机 ~/.dgame-invite/accounts.json。
 . (Join-Path $PSScriptRoot 'Invite/Invite.Common.ps1')
 $map = Read-InviteMapping $Mapping
 # pwsh -File 不把 a,b 解析成数组，这里统一按逗号拆开。
@@ -42,7 +42,7 @@ switch ($Action) {
         $stage = Join-Path $private "stage/$release"
         $binary = Join-Path $stage 'Configs/Binary'
         $entry = Get-InviteEntryAddress $map
-        $config = New-InviteConfig $map $entry $binary
+        $config = New-InviteConfig $map (Get-InviteClientEntry $map $entry) $binary (Join-Path $private "stage/$release.luban")
         foreach ($project in @(@('GameServer/Server/Main/Main.csproj', 'server'), @('GameServer/Tools/InviteAccess/InviteAccess.csproj', 'tools'))) {
             dotnet publish (Join-Path $InviteRoot $project[0]) -c Release -r linux-x64 --self-contained true --nologo -clp:ErrorsOnly -o (Join-Path $stage $project[1]) | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "发布失败 $($project[0])" }
@@ -78,14 +78,16 @@ switch ($Action) {
     'Block' { Invoke-Remote "block $Port" }
     'Unblock' { Invoke-Remote 'unblock' }
     'Invite' {
+        # 口令由远端邀请工具随机生成（不接受自设），从它的输出里取走保存到本机，不显示。
         $accounts = Read-Accounts
         foreach ($name in $Account) {
-            if (-not $accounts.ContainsKey($name)) {
-                $accounts[$name] = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(18)).Replace('+', 'A').Replace('/', 'B')
-                New-Item -ItemType Directory -Path $private -Force | Out-Null
-                $accounts | ConvertTo-Json | Set-Content -LiteralPath $accountsPath
-            }
-            Invoke-Remote "invite add $name" $accounts[$name]
+            $lines = @(Invoke-Remote "invite add $name")
+            $secret = @($lines | Where-Object { "$_".StartsWith('受邀口令 ') })
+            if ($secret.Count -ne 1) { throw "邀请工具没有返回 $name 的口令" }
+            $accounts[$name] = "$($secret[0])".Substring('受邀口令 '.Length).Trim()
+            New-Item -ItemType Directory -Path $private -Force | Out-Null
+            $accounts | ConvertTo-Json | Set-Content -LiteralPath $accountsPath
+            $lines | Where-Object { -not "$_".StartsWith('受邀口令 ') }
         }
     }
     'Revoke' { foreach ($name in $Account) { Invoke-Remote "invite revoke $name" } }
@@ -100,12 +102,14 @@ switch ($Action) {
         $env:DGAME_INVITE_PROBE_USER = $name
         $env:DGAME_INVITE_PROBE_PASSWORD = $accounts[$name]
         $env:DGAME_INVITE_PROBE_HOLD = "$Hold"
+        # 入口是主机名时，探测核对认证下发的 Gate 地址就是它，连接仍直连部署地址（本机 DNS 可能被代理改写）。
+        if ($map.PSObject.Properties['entryHost']) { $env:DGAME_INVITE_PROBE_HOST = $map.entryHost }
         $authPort = (Get-InvitePorts $map | Where-Object { $_.Scope -eq 'outer' -and $_.Use -like 'Authentication*' }).Port
         try {
-            & dotnet $MergeAuthorityDll --probe "$(Get-InviteEntryAddress $map):$authPort" $Mode $HeadlessDll (Join-Path $private 'probe')
+            & dotnet $InviteDeployDll probe "$(Get-InviteEntryAddress $map):$authPort" $Mode $HeadlessDll (Join-Path $private 'probe')
             $code = $LASTEXITCODE
         } finally {
-            Remove-Item Env:DGAME_INVITE_PROBE_PASSWORD, Env:DGAME_INVITE_PROBE_USER, Env:DGAME_INVITE_PROBE_HOLD -ErrorAction SilentlyContinue
+            Remove-Item Env:DGAME_INVITE_PROBE_PASSWORD, Env:DGAME_INVITE_PROBE_USER, Env:DGAME_INVITE_PROBE_HOLD, Env:DGAME_INVITE_PROBE_HOST -ErrorAction SilentlyContinue
         }
         exit $code
     }

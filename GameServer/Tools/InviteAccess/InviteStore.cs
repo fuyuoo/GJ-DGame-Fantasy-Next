@@ -74,11 +74,24 @@ public sealed class InviteStore
         return new MongoClient(connection).GetDatabase(name);
     }
 
-    /// <summary>开通受邀账号，口令按独立盐哈希保存。返回账号 Id。</summary>
-    public Task<long> Add(string username, string password) => Insert(username, password, invited: true);
+    /// <summary>随机口令的字节数（Base64 后 24 位）。</summary>
+    private const int GeneratedPasswordBytes = 18;
+    public const int GeneratedPasswordLength = GeneratedPasswordBytes / 3 * 4;
+    /// <summary>开通时把生成的口令单独输出一行，由调用方（Deploy-Invite）取走保存，不显示。</summary>
+    public const string PasswordLinePrefix = "受邀口令 ";
 
-    /// <summary>写入账号文档。<paramref name="invited"/> 为 false 只供验收构造未受邀账号。</summary>
-    public async Task<long> Insert(string username, string password, bool invited)
+    /// <summary>
+    /// 开通受邀账号：口令只由本工具随机生成（测试账号不让测试者自设），按独立盐哈希保存。返回账号 Id 与生成的口令。
+    /// </summary>
+    public async Task<(long Id, string Password)> Add(string username)
+    {
+        // 只取字母数字：Base64 的 + / 换成固定字母，便于在终端与输入框里转录。
+        var password = Convert.ToBase64String(RandomNumberGenerator.GetBytes(GeneratedPasswordBytes)).Replace('+', 'A').Replace('/', 'B');
+        return (await Insert(username, password, invited: true), password);
+    }
+
+    /// <summary>写入账号文档。只给 <see cref="Add"/> 与验收（构造未受邀账号）使用，不对外接受自设口令。</summary>
+    internal async Task<long> Insert(string username, string password, bool invited)
     {
         if (string.IsNullOrWhiteSpace(username) || username.Trim() != username)
             throw new InviteException("账号名为空或首尾有空白");

@@ -23,6 +23,10 @@
     <Compile Include="../../Server/Hotfix/Scene/Shared/Helper/DeploymentCheck.cs" Link="Config/DeploymentCheck.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Config/MergeRuleRows.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/AuthEntry.cs" Link="Config/AuthEntry.cs" />
+    <!-- 二合 KCP 请求、Headless 回放记录与 Binary 写回器：与部署工具 InviteDeploy 同一份。 -->
+    <Compile Include="../../Tools/InviteDeploy/MergeRpc.cs" Link="Shared/MergeRpc.cs" />
+    <Compile Include="../../Tools/InviteDeploy/LubanRowWriter.cs" Link="Shared/LubanRowWriter.cs" />
+    <Compile Include="../../Tools/InviteDeploy/Topology.cs" Link="Shared/Topology.cs" />
     <!-- 内测准入验收（Run-Invite.ps1）：在进程内调用邀请工具的同一份存取代码，撤销时机可控。 -->
     <PackageReference Include="MongoDB.Driver" Version="3.14.1" />
     <Compile Include="../../Tools/InviteAccess/InviteStore.cs" Link="Invite/InviteStore.cs" />

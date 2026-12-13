@@ -39,8 +39,9 @@ dotnet run --project GameServer/Tests/MergeAuthority -- --check-deployment-confi
 - 非法端口、区服重复、空入口、配置目录缺失、缺表、错版本（含非同批导出的 Binary）、错环境和空环境标识都报出表、行、字段或缺失文件，不回落到其他目录。
 - 内测配置（`InviteOnly`）缺部署绑定、以 `-m Develop` 启动或缺签发材料时不得就绪；无法解析的签发材料只报变量名。
 - 区服 ID 都是 `Fantasy.jsonc` 里的 Gate Scene；客户端生成代码、Binary、JSON 不含签发字段或 RSA 密钥。
+- 部署注入白名单（`DeploymentCheck.InjectableFields`）：相对同批导出只改入口地址与端口、只保留部分区服时通过；改了其他字段（含 `InviteOnly`）、其他表或多出文件都报出表与字段。
 
-检查一个实际发布目录时加 `--root <Binary 目录> --environment <环境标识> --play-version <PlayVersion> [--fantasy <Fantasy.jsonc>]`，通过时打印认证入口与各区服的 Gate。服务端启动时按同一份检查读取部署绑定（未绑定时为开发约定）：
+实际部署目录的检查在部署工具 `GameServer/Tools/InviteDeploy`：`dotnet GameServer/Tools/InviteDeploy/bin/Release/net10.0/InviteDeploy.dll check --root <Binary 目录> --environment <环境标识> --play-version <PlayVersion> [--fantasy <Fantasy.jsonc>] [--exported <同批 Luban 导出>]`，通过时只打印端口与区服，不打印入口地址。服务端启动时按同一份检查读取部署绑定（未绑定时为开发约定），并核对每个区服都是本进程 Fantasy 配置里的 Gate Scene：
 
 | 环境变量 | 内容 |
 |---|---|
@@ -57,10 +58,10 @@ dotnet run --project GameServer/Tests/MergeAuthority -- --check-deployment-confi
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Invite.ps1
 ```
 
-`mongod.exe` 查找与退出码同上；失败时打印 `FAIL 阶段「<阶段>」：<原因>`。与 `Run-Isolated.ps1` 一样用临时端口、独立 MongoDB 数据目录和临时签发材料，另把本批 Binary 复制成内测配置目录（环境 `invite-check`、`InviteOnly`），以部署绑定和 `-m Release` 每个进程 id 一个系统进程启动。逐行打印 `PASS [场景] 说明`，最后一行按场景汇总通过数：
+`mongod.exe` 查找与退出码同上；失败时打印 `FAIL 阶段「<阶段>」：<原因>`。与 `Run-Isolated.ps1` 一样用临时端口、独立 MongoDB 数据目录和临时签发材料，另把本批 Binary 复制成隔离的内测配置目录（测试夹具：环境 `invite-check`、`InviteOnly`，与云端环境区分开；云端的内测配置走 Luban 内测变体，见「云端内测部署」），以部署绑定和 `-m Release` 每个进程 id 一个系统进程启动。逐行打印 `PASS [场景] 说明`，最后一行按场景汇总通过数：
 
 - **就绪拒绝**：同一内测配置以 `-m Develop` 启动、缺 `DGAME_ACCOUNT_TOKEN_KEY` 启动，都报 `部署未就绪` 且没有 `Startup Complete`。
-- **邀请开通和撤销**：KCP 注册被拒且不建账号；没有开通、`Invited=false` 的账号登录返回 `LOGIN_ACCOUNT_NOT_EXIST`，不签发授权。邀请工具开通的账号口令按独立盐的 PBKDF2-SHA512 保存，完成认证、选服、开局、合成（与 Headless 一致）与重登；最近区服只接受本认证会话的账号和配置里的区服，未配置区服的 Gate 登录不建角色。撤销时连发 4 批（每批 64 条），在第一批开始落库后写入撤销：持锁的批次完整结清一次，其余已转发的批次在 Game 玩家锁内被拒（服务端日志 `二合拒绝写档：角色 … 的邀请已撤销`），Game 排过锁后确认撤销；之后既有会话重发、断网补发、旧分支恢复、旧授权进 Gate（`RLOGIN_TOKEN_ERROR`）和再认证都被拒，存档序号与状态字节不变。邀请工具的诊断不含连接串里的合成标记。
+- **邀请开通和撤销**：KCP 注册被拒且不建账号；没有开通、`Invited=false` 的账号登录返回 `LOGIN_ACCOUNT_NOT_EXIST`，不签发授权。邀请工具随机生成口令（标准输入给的自设口令不被采用），按独立盐的 PBKDF2-SHA512 保存，完成认证、选服、开局、合成（与 Headless 一致）与重登；最近区服只接受本认证会话的账号和配置里的区服，未配置区服的 Gate 登录不建角色。撤销时连发 4 批（每批 64 条），在第一批开始落库后写入撤销：持锁的批次完整结清一次，其余已转发的批次在 Game 玩家锁内被拒（服务端日志 `二合拒绝写档：角色 … 的邀请已撤销`），Game 排过锁后确认撤销；之后既有会话重发、断网补发、旧分支恢复被拒或因会话已关闭无法送达，Gate 在下一轮检查关闭该账号的既有会话，旧授权进 Gate（`RLOGIN_TOKEN_ERROR`）和再认证都被拒，存档序号与状态字节不变。邀请工具的诊断不含连接串里的合成标记。
 - **内测禁用在线 GM**：服务端直接收到 `GmPutPiece` 与 `GmStoreReward`，按序确认，两条均 `GmNotAllowed`、零事件、快照状态字节不变。
 - **脱敏**：运行目录的日志与报告不含签发材料和测试口令。
 
@@ -70,19 +71,19 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Invite.ps1
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Invite.ps1 -Environment <内测环境标识> -Clients <独立客户端数> [-HoldSeconds 45] [-Reserve <留给模拟器的账号>]
 ```
 
-不起本机服务，按部署映射（默认 `~/.dgame-invite/invite.json`，环境须与 `-Environment` 一致）连云端。从本机 `~/.dgame-invite/accounts.json` 按名排序取 `-Clients` 个未保留的受邀账号，每个账号一个独立进程同时跑 `MergeAuthority --probe … relogin`：认证 → Gate → 开局 → 合成一次（与 Headless 或共享核心预期逐字节一致）→ 保持在线 `-HoldSeconds` 秒 → 断开重登，确认点与状态摘要必须等于合成结果。同时在云主机上每秒采样游戏与数据库进程的 CPU、常驻内存和主机可用内存，结束时统计期间的错误日志与服务重启次数。打印逐账号的确认点与在线时段、在线重叠秒数和云端峰值；任一账号失败、重复结算（确认点不是开局 +1）、重登不一致或在线区间不重叠都判失败。记录放 `.agents/runs/invite-cloud-<UTC 时间>/`，结束前扫描不含口令和入口地址。
+不起本机服务，按部署映射（默认 `~/.dgame-invite/invite.json`，环境须与 `-Environment` 一致）连云端。从本机 `~/.dgame-invite/accounts.json` 按名排序取 `-Clients` 个未保留的受邀账号，每个账号一个独立进程同时跑 `InviteDeploy probe … relogin`：认证 → Gate → 开局 → 合成一次（与 Headless 或共享核心预期逐字节一致）→ 保持在线 `-HoldSeconds` 秒 → 断开重登，确认点与状态摘要必须等于合成结果。同时在云主机上每秒采样游戏与数据库进程的 CPU、常驻内存和主机可用内存，结束时统计期间的错误日志与服务重启次数。打印逐账号的确认点与在线时段、在线重叠秒数和云端峰值；任一账号失败、重复结算（确认点不是开局 +1）、重登不一致或在线区间不重叠都判失败。记录放 `.agents/runs/invite-cloud-<UTC 时间>/`，结束前扫描不含口令和入口地址。
 
 ### 邀请工具
 
 内测账号只由 `GameServer/Tools/InviteAccess` 开通和撤销，按部署的 Fantasy 配置连接 Authentication 所在 World 的账号库与 Game 所在 World 的玩家库，连接串里的 `${变量}` 从运行环境读取：
 
 ```powershell
-dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> add <账号>      # 口令从标准输入读一行
+dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> add <账号>      # 口令随机生成，单独一行以「受邀口令 」输出
 dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> revoke <账号> [--wait-seconds 30]
 dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> show <账号>
 ```
 
-撤销先写玩家库、再写账号库的 `AccountRevocation`：认证、Gate 与 Game 即时拒绝；二合权威 Game（Gate 转发的那个）按 `TbFuncParamConfig.AccountRevokeCheckInterval` 取未确认的撤销，依次取得该账号各角色的玩家锁、等锁内批次结清后写确认时间，`revoke` 等到确认才以 0 退出。输出只有账号名、账号 Id 与时间，不含口令、哈希或连接串。
+测试账号一律用工具随机生成的口令，不接受自设口令；云端只经 `Deploy-Invite.ps1 -Action Invite` 开通，它取走口令存本机、不显示。撤销先写玩家库、再写账号库的 `AccountRevocation`：认证、Gate 与 Game 即时拒绝；二合权威 Game（Gate 转发的那个）按 `TbFuncParamConfig.AccountRevokeCheckInterval` 取未确认的撤销，依次取得该账号各角色的玩家锁、等锁内批次结清后写确认时间，`revoke` 等到确认才以 0 退出；Gate 按同一间隔查在线账号里已确认撤销的，关闭其会话（`AccountRevocationGateComponent`），终止现有访问。除开通时那一行口令外，输出只有账号名、账号 Id 与时间，不含哈希或连接串。
 
 ## 云端内测部署
 
@@ -94,17 +95,27 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 
 部署映射放仓库外，字段见 `Tools/BuildTools/Invite/invite.sample.json`：`alias` 是 ssh 别名（密钥免交互、远端 `sudo -n` 可用），`bindAddress` 选对外接入方式：`tailscale` 时 KCP 绑远端隧道地址、客户端经隧道接入；`public` 时 KCP 绑远端出网网卡的内网地址、客户端连映射里的 `publicAddress`（云主机公网地址经 NAT 映射），只在云厂商防火墙放行两个 KCP UDP 端口，口令与登录令牌明文传输，只用于本轮内部测试（#282 偏差），有外部玩家前改回 `tailscale` 重新部署。计划列出目标别名、源提交、拓扑与配置目录摘要、待用端口、服务、目录、备份位置和撤回顺序；有任一 `BLOCK` 时退出码 1，`Deploy` 也不写远端。
 
-拓扑是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑对外地址（`DGAME_INVITE_BIND_IP`，客户端连接地址为 `DGAME_INVITE_OUTER_IP`，都由部署写进远端 `net.env`），内网端口和私有 MongoDB 只绑本机。部署配置目录由 `MergeAuthority --deployment-config` 从本批导出生成（环境标识、`InviteOnly`、入口地址上的认证入口和区服），并按部署预检核对；它含入口地址，只放在本机 `~/.dgame-invite/stage/` 和远端。
+拓扑是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑对外地址（`DGAME_INVITE_BIND_IP`，客户端连接地址为 `DGAME_INVITE_OUTER_IP`，都由部署写进远端 `net.env`），内网端口和私有 MongoDB 只绑本机。
+
+部署配置不改业务值：`InviteOnly` 与环境标识写在功能参数配置表的内测变体（`EnvironmentId@invite`、`InviteOnly@invite`），部署时用 Luban `--variant default=invite` 把服务端 Binary 导到本机暂存目录（只导数据，代码沿用本提交的生成代码）；`InviteDeploy server-config` 只注入白名单字段（`DeploymentCheck.InjectableFields`：认证地址与端口、区服地址与端口），端口与区服取自拓扑，区服只保留拓扑里的 Gate，再用 `check --exported` 与同批导出逐表比对。映射的 `environment` 须等于 `EnvironmentId@invite`。客户端入口：映射给了 `entryHost` 时认证地址与认证下发的 Gate 地址都写主机名（客户端 DNS 解析，Fantasy KCP 客户端按主机名连接），远端 `net.env` 的连接地址仍是 IPv4；探测直连 IPv4 并核对下发的 Gate 地址就是该主机名（本机 DNS 可能被代理改写）。部署配置含入口地址，只放在本机 `~/.dgame-invite/stage/` 和远端。
 
 | 动作 | 做什么 |
 |---|---|
 | `Deploy` | 检查 → `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 带摘要清单上传 → 远端 `invite-remote.sh install`：建 `dgame-invite`、`dgame-invite-db` 两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成签发材料，切 `current` 后启动两个单元，等到 `Startup Complete` |
 | `Status` | 单元状态、`MainPID`、`MemoryCurrent`、重启次数、本服务端口的绑定范围、主机内存与磁盘 |
-| `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；口令首次随机生成，只存本机 `~/.dgame-invite/accounts.json`，经标准输入传过去 |
+| `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；`Invite` 的口令由远端工具随机生成，取回后只存本机 `~/.dgame-invite/accounts.json`，不显示 |
 | `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局，`merge` 再合成一次并与 Headless（或共享核心）预期逐字节比对，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点与状态摘要；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
-| `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
+| `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 先备份内测库（数据库在运行时，备份失败即停止撤回），再停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
+
+### 内测 Android 包
+
+```powershell
+pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping <部署映射> -PackageVersion <版本> -Output <apk 路径>
+```
+
+客户端包与服务端用同一套源表和注入白名单：Luban `--variant default=invite` 导出客户端 Binary，`InviteDeploy client-config` 核对其余客户端 Binary 与本提交逐字节相同，只注入认证地址（映射的 `entryHost`，没有时为连接地址）与拓扑里的认证端口，写回后按白名单读回比对。脚本把这一份功能参数表放进 `GameUnity/Assets/BundleAssets/Configs/Binary/`，经项目 CLI 在本线 Editor 里以 Release 调 `ReleaseTools.BuildAll`（Android、隔离输出），结束后（含失败）用 `git checkout` 还原该文件、导入并把活动平台切回 StandaloneWindows64（Android 活动平台下 PlayMode 布局用例会误报）。入口地址不进仓库与输出；包内调试器只在开发包打开（`GameEntry` 的 `DebuggerDriver` 为 `OnlyOpenWhenDevelopment`），定位调试页只编进 Editor 与开发包。
 
 ## Unity 离线与联机 PlayMode
 
@@ -127,7 +138,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 - 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind`（共享核心 `MergeCommandType` 的整数值）和三个整数参数 `A`、`B`、`C`，参数含义与个数由共享核心按类型定义，客户端编码、Gate、Game 原样透传；回包按输入顺序返回每条拒绝码、领域事件（`CSMergeEvent`，字段同共享规则 `MergeEvent`）和最终快照。快照 `CSMergeSnapshot.State` 是完整玩法状态的字节，用 `MergeGame.Restore` 读取。
 - 逻辑时间由客户端用开局锚点加本机单调时钟生成，断网期间照常前进，每次打开玩法重新对时。服务端按指令携带的逻辑时间结算：晚于收到时间加容差（GameConfig `CommandTimeToleranceSeconds`）返回 `LogicalTimeAhead`，早于上一条已生效指令返回 `LogicalTimeRegressed`；两者都确认序号、状态不变，客户端重放对不上，按数据不一致走快照恢复。
 - 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`Sell`、`Delete`、`Undo`、`StoreToBag`、`TakeFromBag`、`ExpandBag`、`ClaimReward`、`DeliverOrder`、`ClaimDayReward`、`AutoEmit`（无参数）、`BuyStamina`（体力商品 ID）、`SettleShop`（无参数）、`BuyShelfPiece`（货架版本、格下标）、`RefreshShelf`（货架版本），以及 GM 生成 `GmPutPiece`、`GmStoreReward`。参数按 `MergeCommand` 工厂方法依次放在 `A`、`B`、`C`：`TakeFromBag` 为背包位置、目标格（`-1` 为行优先第一个空格），`DeliverOrder` 为订单 ID，`GmPutPiece` 为格子（`-1` 为行优先第一个空格）、棋子 ID、气泡秒数，`GmStoreReward` 为棋子 ID，其余见共享核心工厂方法。一批最多 `MergeGame.MaxCommandsPerBatch` 条，超出返回 `InvalidSequence`。
-- GM 生成是普通的批同步指令：客户端本地照常执行并上报，服务端只在开发环境的回环服务（启动参数 `-m Develop`，`Host.CommandLineOptions.RuntimeMode`，且 `TbFuncParamConfig.InviteOnly` 为 false）用同一套规则结算；其余环境返回 `GmNotAllowed` 并确认序号，客户端重放对不上，按数据不一致走快照恢复。客户端入口是 GM 面板的快捷项（GM 配置表 `merge_put`、`merge_store`），只在 Editor 和开发包注册。未知类型或带了多余参数（`MergeCommand.TryCreate` 不通过）时返回 `UnsupportedCommand`，不确认序号、不改存档。
+- GM 生成是普通的批同步指令：客户端本地照常执行并上报，服务端只在开发环境的回环服务（启动参数 `-m Develop`，`Host.CommandLineOptions.RuntimeMode`，且 `TbFuncParamConfig.InviteOnly` 为 false）用同一套规则结算；其余环境返回 `GmNotAllowed` 并确认序号，客户端重放对不上，按数据不一致走快照恢复。客户端入口是 GM 面板的快捷项（GM 配置表 `merge_put`、`merge_store`、`merge_put_orders`），所有包都注册：登录页与离线棋盘的 GM 入口由 `ClientGM.EntryEnabled` 控制，在线棋盘只在 `ClientGM.OnlineAllowed`（开发包且非内测）时接受。未知类型或带了多余参数（`MergeCommand.TryCreate` 不通过）时返回 `UnsupportedCommand`，不确认序号、不改存档。
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。同一分支内最近 `MaxCommandsPerBatch`（64）条已确认序号重发会返回原确认，批次内已确认的前缀也可安全重发；更早的序号返回 `BranchClosed`，客户端握手后按快照恢复。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
 - Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，并在业务成功时读取快照。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，保留当前原始待确认指令以便重试。

@@ -17,6 +17,8 @@ public sealed record DeploymentBinding(string? EnvironmentId, string? ConfigRoot
     public const string PlayVersionVariable = "DGAME_PLAY_VERSION";
     /// <summary>账号令牌签发材料：Base64 编码的 PKCS#1 RSA 私钥。</summary>
     public const string SigningKeyVariable = "DGAME_ACCOUNT_TOKEN_KEY";
+    /// <summary>Fantasy 命令行的开发运行模式（<c>-m Develop</c>）。</summary>
+    public const string DevelopRuntimeMode = "Develop";
 
     public static DeploymentBinding FromProcess(bool develop) => new(
         Environment.GetEnvironmentVariable(EnvironmentVariable),
@@ -201,6 +203,95 @@ public static class DeploymentCheck
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 部署期可注入的字段白名单：只有入口地址与端口。内测的业务开关和环境标识由 Luban 内测变体导出（<c>--variant default=invite</c>），
+    /// 部署配置与同批导出相比只允许这些字段不同；区服表另外只保留部署拓扑里的 Gate（见 <see cref="CheckZones"/>）。
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string[]> InjectableFields = new Dictionary<string, string[]>
+    {
+        [nameof(TbFuncParamConfig)] = [nameof(FuncParamConfig.AuthenticationAddress), nameof(FuncParamConfig.AuthenticationPort)],
+        [nameof(TbServerConfig)] = [nameof(ServerConfig.Address), nameof(ServerConfig.Port)],
+    };
+
+    /// <summary>
+    /// 核对一行部署值与同批导出：白名单以外的公开字段必须逐值相同。客户端与服务端的生成类型都可传入（按字段名比较）。
+    /// </summary>
+    public static void CheckInjected<T>(string table, string at, T exported, T deployed, List<string> problems) where T : class
+    {
+        var allowed = InjectableFields.TryGetValue(table, out var fields) ? fields : [];
+        foreach (var field in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (!allowed.Contains(field.Name) && !Equals(field.GetValue(exported), field.GetValue(deployed)))
+            {
+                problems.Add($"{table}{at}.{field.Name} 与 Luban 导出不同，只有 {string.Join("、", allowed)} 允许部署期注入");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 服务端部署配置目录与同批 Luban 导出逐表比对：两张入口表按白名单比较，其余文件必须逐字节相同，不多不少。
+    /// </summary>
+    public static void CheckInjection(string exportedRoot, string deployedRoot, List<string> problems)
+    {
+        string[] injectable = ["tbfuncparamconfig.bytes", "tbserverconfig.bytes"];
+        var exported = Directory.EnumerateFiles(exportedRoot, "*.bytes").Select(Path.GetFileName).ToHashSet();
+        var deployed = Directory.EnumerateFiles(deployedRoot, "*.bytes").Select(Path.GetFileName).ToHashSet();
+        foreach (var file in deployed.Except(exported).Order())
+        {
+            problems.Add($"部署配置多出 Luban 导出里没有的 {file}");
+        }
+
+        foreach (var file in exported.Except(deployed).Order())
+        {
+            problems.Add($"部署配置缺少 Luban 导出的 {file}");
+        }
+
+        foreach (var file in exported.Intersect(deployed).Except(injectable).Order())
+        {
+            if (!File.ReadAllBytes(Path.Combine(exportedRoot, file!)).AsSpan()
+                    .SequenceEqual(File.ReadAllBytes(Path.Combine(deployedRoot, file!))))
+            {
+                problems.Add($"{file} 与 Luban 导出不同，部署期只允许注入入口地址与端口");
+            }
+        }
+
+        if (problems.Count > 0)
+        {
+            return;
+        }
+
+        var source = ConfigSystem.CreateLoader(exportedRoot);
+        var target = ConfigSystem.CreateLoader(deployedRoot);
+        CheckInjected(nameof(TbFuncParamConfig), "", new TbFuncParamConfig(source("tbfuncparamconfig")).Data,
+            new TbFuncParamConfig(target("tbfuncparamconfig")).Data, problems);
+        var servers = new TbServerConfig(source("tbserverconfig")).dataList.ToDictionary(server => server.ID);
+        foreach (var server in new TbServerConfig(target("tbserverconfig")).dataList)
+        {
+            if (servers.TryGetValue(server.ID, out var origin))
+            {
+                CheckInjected(nameof(TbServerConfig), $"（ID {server.ID}）", origin, server, problems);
+            }
+            else
+            {
+                problems.Add($"TbServerConfig（ID {server.ID}）不在 Luban 导出的区服里");
+            }
+        }
+    }
+
+    /// <summary>区服须与部署一致：每个区服 ID 都是部署拓扑里的 Gate Scene。启动就绪检查与部署预检共用。</summary>
+    public static void CheckZones(Tables tables, IReadOnlyCollection<int> gates, string deployment, List<string> problems)
+    {
+        var row = 0;
+        foreach (var server in tables.TbServerConfig.dataList)
+        {
+            row++;
+            if (!gates.Contains(server.ID))
+            {
+                problems.Add($"TbServerConfig 第 {row} 行（ID {server.ID}）：部署 {deployment} 没有这个 Gate Scene");
+            }
+        }
     }
 
     /// <summary>逐行检查区服；返回区服 ID 是否唯一。</summary>

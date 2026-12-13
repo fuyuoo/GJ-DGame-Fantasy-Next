@@ -1,79 +1,22 @@
 using System.Security.Cryptography;
-using System.Text.Json;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
-using GameLogic;
 using GameProto;
 using Hotfix;
 
 /// <summary>
-/// 云端内测部署（#287，Tools/BuildTools/Deploy-Invite.ps1 调用）：
-/// <list type="bullet">
-/// <item><c>--deployment-config</c>：从本批导出生成部署配置目录（环境标识、InviteOnly、受保护隧道上的认证与 Gate 入口），再按部署预检核对。</item>
-/// <item><c>--probe</c>：受控 KCP 探测，走客户端同一条路径（认证 → 认证下发的 Gate → 开局 → 合成），逐阶段打印，失败报出阶段。</item>
-/// </list>
-/// 账号与口令只从环境变量读，输出只有阶段、区服 ID、确认序号和状态摘要，不含地址与凭据。
+/// 受控 KCP 探测（Tools/BuildTools/Deploy-Invite.ps1 -Action Probe 调用）：走客户端同一条路径（认证 → 认证下发的 Gate → 开局 → 合成），
+/// 逐阶段打印，失败报出阶段。账号与口令只从环境变量读，输出只有阶段、区服 ID、确认序号和状态摘要，不含地址与凭据。
 /// </summary>
-static class InviteDeployment
+static class InviteProbe
 {
-    public const string ConfigUsage = "用法：MergeAuthority --deployment-config <输出目录> <环境标识> <入口地址> <Fantasy.invite.jsonc>";
-    public const string ProbeUsage = "用法：MergeAuthority --probe <认证地址:端口> <read|merge|relogin|revoked> <Headless 程序> <运行目录>" +
-                                     "（账号、口令、PlayVersion 取自 DGAME_INVITE_PROBE_USER、DGAME_INVITE_PROBE_PASSWORD、DGAME_PLAY_VERSION；" +
-                                     "relogin 合成后保持在线 DGAME_INVITE_PROBE_HOLD 秒再重登比对，revoked 开局后在线等同样秒数供撤销后核对拒绝）";
-
-    /// <summary>入口端口与区服都取自部署拓扑：认证端口是 Authentication 的 outer，区服只保留拓扑里的 Gate。</summary>
-    public static int WriteConfig(string[] args)
-    {
-        if (args is not [var target, var environment, var address, var fantasy])
-        {
-            Console.Error.WriteLine(ConfigUsage);
-            return 2;
-        }
-
-        using var document = JsonDocument.Parse(File.ReadAllText(fantasy),
-            new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-        var outer = document.RootElement.GetProperty("machines").EnumerateArray()
-            .SelectMany(machine => machine.GetProperty("processes").EnumerateArray())
-            .SelectMany(process => process.GetProperty("scenes").EnumerateArray())
-            .Where(scene => scene.TryGetProperty("outer", out _))
-            .Select(scene => (Id: scene.GetProperty("id").GetInt32(), Type: scene.GetProperty("type").GetString(),
-                Port: scene.GetProperty("outer").GetProperty("port").GetInt32()))
-            .ToList();
-        var auth = outer.Where(scene => scene.Type == "Authentication").ToList();
-        var gates = outer.Where(scene => scene.Type == "Gate").ToDictionary(scene => scene.Id, scene => scene.Port);
-        if (auth.Count != 1 || gates.Count == 0)
-        {
-            Console.Error.WriteLine($"部署拓扑应有 1 个对外 Authentication 和至少 1 个对外 Gate，实际 {auth.Count} 和 {gates.Count}");
-            return 1;
-        }
-
-        var source = ConfigSystem.DevelopmentConfigRoot;
-        Directory.CreateDirectory(target);
-        foreach (var file in Directory.EnumerateFiles(source, "*.bytes"))
-            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
-        var load = ConfigSystem.CreateLoader(source);
-        var param = new TbFuncParamConfig(load("tbfuncparamconfig")).Data;
-        param.EnvironmentId = environment;
-        param.InviteOnly = true;
-        param.AuthenticationAddress = address;
-        param.AuthenticationPort = auth[0].Port;
-        File.WriteAllBytes(Path.Combine(target, "tbfuncparamconfig.bytes"),
-            LubanRowWriter.One(param, FuncParamConfig.DeserializeFuncParamConfig));
-        var servers = new TbServerConfig(load("tbserverconfig")).dataList.Where(server => gates.ContainsKey(server.ID)).ToList();
-        foreach (var server in servers)
-        {
-            server.Address = address;
-            server.Port = gates[server.ID];
-        }
-
-        File.WriteAllBytes(Path.Combine(target, "tbserverconfig.bytes"),
-            LubanRowWriter.Map(servers, ServerConfig.DeserializeServerConfig));
-        var version = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(target))).PlayVersion;
-        return DeploymentConfigCheck.Run(["--root", target, "--environment", environment, "--play-version", version, "--fantasy", fantasy]);
-    }
+    public const string Usage = "用法：InviteDeploy probe <认证地址:端口> <read|merge|relogin|revoked> <Headless 程序> <运行目录>" +
+                                "（账号、口令、PlayVersion 取自 DGAME_INVITE_PROBE_USER、DGAME_INVITE_PROBE_PASSWORD、DGAME_PLAY_VERSION；" +
+                                "relogin 合成后保持在线 DGAME_INVITE_PROBE_HOLD 秒再重登比对，revoked 开局后在线等同样秒数供撤销后核对拒绝；" +
+                                "入口是主机名时设 DGAME_INVITE_PROBE_HOST：核对认证下发的 Gate 地址就是它，连接仍用命令行给的地址，不依赖本机 DNS）";
 
     private static string s_stage = "";
     private static Timer? s_watchdog;
@@ -91,11 +34,11 @@ static class InviteDeployment
         }, null, seconds * 1000, Timeout.Infinite);
     }
 
-    public static async FTask Probe(string[] args)
+    public static async FTask Run(string[] args)
     {
         if (args is not [var authAddress, var mode and ("read" or "merge" or "relogin" or "revoked"), var headless, var runDir])
         {
-            Console.Error.WriteLine(ProbeUsage);
+            Console.Error.WriteLine(Usage);
             Environment.Exit(2);
             return;
         }
@@ -106,9 +49,10 @@ static class InviteDeployment
         var user = Variable("DGAME_INVITE_PROBE_USER");
         var password = Variable("DGAME_INVITE_PROBE_PASSWORD");
         var version = Variable("DGAME_PLAY_VERSION");
+        var entryHost = Environment.GetEnvironmentVariable("DGAME_INVITE_PROBE_HOST") is { Length: > 0 } named ? named : null;
         int hold = int.TryParse(Environment.GetEnvironmentVariable("DGAME_INVITE_PROBE_HOLD"), out var seconds) ? seconds : 0;
         Directory.CreateDirectory(runDir);
-        await new MergeAuthority_AssemblyInitializer().Initialize();
+        await new InviteDeploy_AssemblyInitializer().Initialize();
 
         // 最近一次认证签发的授权与 Gate，revoked 模式在撤销后拿它们核对旧授权被拒。
         string token = "", gateAddress = "";
@@ -118,16 +62,24 @@ static class InviteDeployment
         {
             Stage($"{prefix}认证");
             var authentication = await Session.Connect(authAddress, NetworkProtocolType.KCP);
-            using var account = (A2C_LoginResponse)await authentication.Call(InviteCheck.Login(user, password));
+            using var account = (A2C_LoginResponse)await authentication.Call(MergeRpc.Login(user, password));
             if (account.ErrorCode != 0 || account.ServerInfoList.Count == 0)
                 throw new InvalidOperationException($"认证返回 {account.ErrorCode}，区服 {account.ServerInfoList.Count} 个");
             var zone = account.ServerInfoList[0];
             (token, gateAddress, zoneId) = (account.Token, $"{zone.Address}:{zone.Port}", zone.ServerID);
             Console.WriteLine($"PASS {prefix}认证：取得授权与区服列表（区服 {zone.ServerID}，共 {account.ServerInfoList.Count} 个）");
+            if (entryHost != null)
+            {
+                // 客户端按主机名解析；本机 DNS 不可信（代理改写），这里核对下发的就是入口主机名，再按命令行给的地址连接。
+                if (zone.Address != entryHost)
+                    throw new InvalidOperationException("认证下发的 Gate 地址不是入口主机名");
+                gateAddress = $"{authAddress[..authAddress.LastIndexOf(':')]}:{zone.Port}";
+                Console.WriteLine($"PASS {prefix}认证下发的 Gate 地址是入口主机名（端口 {zone.Port}）");
+            }
 
             Stage($"{prefix}Gate");
             var gate = await Session.Connect(gateAddress, NetworkProtocolType.KCP);
-            using (var entered = (G2C_LoginResponse)await gate.Call(InviteCheck.GateLogin(account.Token, zone.ServerID)))
+            using (var entered = (G2C_LoginResponse)await gate.Call(MergeRpc.GateLogin(account.Token, zone.ServerID)))
             {
                 if (entered.ErrorCode != 0 || entered.PlayerData == null)
                     throw new InvalidOperationException($"Gate 登录返回 {entered.ErrorCode}");
@@ -136,7 +88,7 @@ static class InviteDeployment
             Console.WriteLine($"PASS {prefix}Gate：按认证下发的区服 {zone.ServerID} 进入");
 
             Stage($"{prefix}开局");
-            var opened = await InviteCheck.Open(gate, version);
+            var opened = await MergeRpc.Open(gate, version);
             if (opened.Status != MergePlayStatus.Success)
                 throw new InvalidOperationException($"开局状态 {opened.Status}");
             Console.WriteLine($"PASS {prefix}开局：确认序号 {opened.Snapshot.ConfirmedSequence}，状态摘要 {Digest(opened.Snapshot.State)}");
@@ -166,7 +118,7 @@ static class InviteDeployment
             (MergeRejection Rejection, int Events, string State) expected;
             try
             {
-                var replay = InviteCheck.Headless(headless, statePath);
+                var replay = MergeRpc.Headless(headless, statePath);
                 operation = replay.Input.Operations[0] with { Sequence = confirmed + 1 };
                 expected = (replay.Steps[0].Rejection, replay.Steps[0].Events.Length, replay.Steps[0].State.Saved);
             }
@@ -180,7 +132,7 @@ static class InviteDeployment
                 expected = (outcome.Rejection, outcome.Events.Length, Convert.ToBase64String(game.SaveState()));
             }
 
-            using var merged = await InviteCheck.Submit(gate, version, opened.Branch, operation);
+            using var merged = await MergeRpc.Submit(gate, version, opened.Branch, operation);
             if (merged.Status != MergePlayStatus.Success || merged.Sequence != confirmed + 1 ||
                 !merged.Rejections.SequenceEqual([(int)expected.Rejection]) || merged.Events.Count != expected.Events ||
                 Convert.ToBase64String(merged.Snapshot.State) != expected.State)
@@ -191,6 +143,7 @@ static class InviteDeployment
                 return;
 
             // 并发演练：保持 Gate 会话在线（框架心跳维持），断开后重登，云端确认点与状态必须等于刚才的确认结果。
+            // 探测是独立的 .NET 客户端，没有 Scene 计时器，按墙钟等待。
             Stage("在线保持", hold + 15);
             await Task.Delay(TimeSpan.FromSeconds(hold));
             gate.Dispose();
@@ -208,8 +161,11 @@ static class InviteDeployment
         catch (Exception error)
         {
             // 连接错误带着地址，输出前换成入口名。
-            var host = authAddress.Split(':')[0];
-            Console.WriteLine($"FAIL 阶段「{s_stage}」：{error.Message.Replace(host, "<入口地址>")}");
+            var host = authAddress[..authAddress.LastIndexOf(':')];
+            var message = error.Message.Replace(host, "<入口地址>");
+            if (entryHost != null)
+                message = message.Replace(entryHost, "<入口主机名>");
+            Console.WriteLine($"FAIL 阶段「{s_stage}」：{message}");
             Environment.Exit(1);
         }
         finally
@@ -219,7 +175,7 @@ static class InviteDeployment
     }
 
     /// <summary>
-    /// 撤销演练：开局后保持在线 <paramref name="hold"/> 秒，期间由邀请工具撤销本账号；之后既有会话提交、
+    /// 撤销演练：开局后保持在线 <paramref name="hold"/> 秒，期间由邀请工具撤销本账号；之后既有会话应已被 Gate 关闭（或提交被拒）、
     /// 撤销前的旧授权进 Gate、同一口令再认证都必须被明确拒绝，另核对未开通的账号与公开注册被拒。
     /// </summary>
     private static async FTask Revoked(string authAddress, string user, string password, string version,
@@ -231,13 +187,13 @@ static class InviteDeployment
 
         Stage("既有会话");
         if (gate.IsDisposed)
-            Console.WriteLine("PASS 既有会话：撤销后已被服务端断开");
+            Console.WriteLine("PASS 既有会话：撤销确认后已被 Gate 关闭");
         else
         {
             var operation = new Operation(opened.Snapshot.ConfirmedSequence + 1, 0, MergeCommandType.ClaimDayReward, 0, 0);
             try
             {
-                using var submitted = await InviteCheck.Submit(gate, version, opened.Branch, operation);
+                using var submitted = await MergeRpc.Submit(gate, version, opened.Branch, operation);
                 if (submitted.Status == MergePlayStatus.Success)
                     throw new InvalidOperationException($"撤销后既有会话的指令仍被受理（序号 {submitted.Sequence}）");
                 Console.WriteLine($"PASS 既有会话：撤销后提交被拒（{submitted.Status}，不下发快照 {submitted.Snapshot == null}）");
@@ -250,7 +206,7 @@ static class InviteDeployment
 
         Stage("旧授权");
         var reconnect = await Session.Connect(gateAddress, NetworkProtocolType.KCP);
-        using (var stale = (G2C_LoginResponse)await reconnect.Call(InviteCheck.GateLogin(token, zone)))
+        using (var stale = (G2C_LoginResponse)await reconnect.Call(MergeRpc.GateLogin(token, zone)))
         {
             if (stale.ErrorCode != ErrorCode.RLOGIN_TOKEN_ERROR || stale.PlayerData != null)
                 throw new InvalidOperationException($"撤销前的授权进 Gate 返回 {stale.ErrorCode}");
@@ -265,7 +221,7 @@ static class InviteDeployment
         {
             Stage(check);
             var authentication = await Session.Connect(authAddress, NetworkProtocolType.KCP);
-            using var refused = (A2C_LoginResponse)await authentication.Call(InviteCheck.Login(name, secret));
+            using var refused = (A2C_LoginResponse)await authentication.Call(MergeRpc.Login(name, secret));
             if (refused.ErrorCode != ErrorCode.LOGIN_ACCOUNT_NOT_EXIST || !string.IsNullOrEmpty(refused.Token))
                 throw new InvalidOperationException($"{check}返回 {refused.ErrorCode}");
             Console.WriteLine($"PASS {check}被拒（LOGIN_ACCOUNT_NOT_EXIST），不签发授权");
@@ -274,7 +230,7 @@ static class InviteDeployment
         Stage("公开注册");
         var register = await Session.Connect(authAddress, NetworkProtocolType.KCP);
         using var registered = (A2C_RegisterResponse)await register.Call(
-            InviteCheck.Register("uninvited_" + Guid.NewGuid().ToString("N")[..10], Guid.NewGuid().ToString("N")));
+            MergeRpc.Register("uninvited_" + Guid.NewGuid().ToString("N")[..10], Guid.NewGuid().ToString("N")));
         if (registered.ErrorCode == 0)
             throw new InvalidOperationException("云端公开注册被受理");
         Console.WriteLine($"PASS 公开注册：云端注册被拒（错误码 {registered.ErrorCode}）");

@@ -9,17 +9,10 @@ using Fantasy.Tasks;
 using GameLogic;
 using GameProto;
 
-if (args is ["--check-deployment-config", .. var check])
-    Environment.Exit(DeploymentConfigCheck.Run(check));
+if (args is ["--check-deployment-config"])
+    Environment.Exit(DeploymentConfigCheck.SelfTest());
 if (args is ["--invite-config", var inviteRoot])
     Environment.Exit(InviteCheck.WriteConfig(inviteRoot));
-if (args is ["--deployment-config", .. var deployment])
-    Environment.Exit(InviteDeployment.WriteConfig(deployment));
-if (args is ["--probe", .. var probe])
-{
-    Client.Run(async () => await InviteDeployment.Probe(probe));
-    return;
-}
 if (args is ["--invite", .. var invite] && invite.Length == 6)
 {
     Client.Run(async () => await InviteCheck.Run(invite));
@@ -537,18 +530,7 @@ static void Require(bool condition, string check)
     Console.WriteLine($"PASS {check}");
 }
 
-sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
-    Playthrough Playthrough, string? FirstDifference);
-sealed record Playthrough(string Scenario, string InitialState, Operation[] Operations, PlaythroughStep[] Steps,
-    PlaythroughEnd End);
-sealed record PlaythroughStep(MergeRejection Rejection, ReplayEvent[] Events, string Digest);
-sealed record PlaythroughEnd(int Day);
-sealed record ReplayVersion(string PlayVersion);
-sealed record ReplayInput(Operation[] Operations);
-sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
-sealed record ReplayState(long LogicalTime, int Stamina, int[] RewardDepot, string Saved, string Digest);
-sealed record ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
-readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C = 0);
+// Replay 与 Operation 记录定义在链接的 GameServer/Tools/InviteDeploy/MergeRpc.cs。
 
 [Message]
 public sealed class RepeatLoginHandler : Message<G2C_RepeatLogin>

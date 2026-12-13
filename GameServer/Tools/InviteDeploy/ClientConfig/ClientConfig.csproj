@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    客户端功能参数表的生成类型：客户端只导出部分字段，Binary 布局与服务端不同，所以单独编译客户端生成的那一份。
+    与服务端生成代码同为 GameProto 命名空间，InviteDeploy 用别名 client 引用本程序集。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/FuncParamConfig.cs" Link="Client/FuncParamConfig.cs" />
+    <Compile Include="../../../Server/Entity/Luban/BeanBase.cs" Link="Luban/BeanBase.cs" />
+    <Compile Include="../../../Server/Entity/Luban/ByteBuf.cs" Link="Luban/ByteBuf.cs" />
+    <Compile Include="../../../Server/Entity/Luban/StringUtil.cs" Link="Luban/StringUtil.cs" />
+  </ItemGroup>
+</Project>

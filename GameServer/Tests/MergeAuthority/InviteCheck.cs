@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Generated;
@@ -11,6 +9,7 @@ using GameProto;
 using Hotfix;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using static MergeRpc;
 
 /// <summary>
 /// 内测准入验收（Run-Invite.ps1 调用）：真实 Fantasy 以内测配置（InviteOnly、Release、部署绑定）启动，
@@ -19,18 +18,15 @@ using MongoDB.Driver;
 /// </summary>
 static class InviteCheck
 {
-    public const string Environment = "invite-check";
+    public const string InviteEnvironment = "invite-check";
     private const string InviteScene = "邀请开通和撤销";
     private const string GmScene = "内测禁用在线 GM";
     private const int Batch = MergeGame.MaxCommandsPerBatch;
 
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
-
-    /// <summary>复制本批导出为内测配置目录（独立环境标识、InviteOnly），打印目录装配出的 PlayVersion。</summary>
+    /// <summary>
+    /// 测试夹具：复制本批回环导出为隔离的内测配置目录（独立环境标识、InviteOnly），打印目录装配出的 PlayVersion。
+    /// 真实部署的内测配置走 Luban 内测变体导出（InviteDeploy server-config），这里只为本机准入验收造一个与云端环境区分开的目录。
+    /// </summary>
     public static int WriteConfig(string target)
     {
         var source = ConfigSystem.DevelopmentConfigRoot;
@@ -38,12 +34,12 @@ static class InviteCheck
         foreach (var file in Directory.EnumerateFiles(source, "*.bytes"))
             File.Copy(file, Path.Combine(target, Path.GetFileName(file)), true);
         var param = new TbFuncParamConfig(ConfigSystem.CreateLoader(source)("tbfuncparamconfig")).Data;
-        param.EnvironmentId = Environment;
+        param.EnvironmentId = InviteEnvironment;
         param.InviteOnly = true;
         File.WriteAllBytes(Path.Combine(target, "tbfuncparamconfig.bytes"),
             LubanRowWriter.One(param, FuncParamConfig.DeserializeFuncParamConfig));
         var version = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(target))).PlayVersion;
-        var config = DeploymentCheck.CheckConfig(new DeploymentBinding(Environment, target, version, null, false));
+        var config = DeploymentCheck.CheckConfig(new DeploymentBinding(InviteEnvironment, target, version, null, false));
         if (config.Problems.Count > 0 || !config.InviteOnly)
         {
             Console.Error.WriteLine("内测配置目录未就绪：" + string.Join("；", config.Problems));
@@ -59,10 +55,11 @@ static class InviteCheck
     {
         await new MergeAuthority_AssemblyInitializer().Initialize();
         var (authAddress, gateAddress, headless, runDir, fantasy, tool) = (args[0], args[1], args[2], args[3], args[4], args[5]);
-        string Variable(string name) => System.Environment.GetEnvironmentVariable(name)
+        string Variable(string name) => Environment.GetEnvironmentVariable(name)
                                         ?? throw new InvalidOperationException($"缺少 {name}");
         var version = Variable("DGAME_PLAY_VERSION");
         var invited = Variable("DGAME_INVITE_TEST_USER");
+        // 未开通与未受邀账号用的测试口令；受邀账号的口令由邀请工具生成。
         var password = Variable("DGAME_INVITE_TEST_PASSWORD");
         var store = InviteStore.FromFantasyConfig(fantasy);
         var (authDb, gameDb) = InviteStore.OpenDatabases(fantasy);
@@ -85,10 +82,15 @@ static class InviteCheck
                     await players.CountDocumentsAsync(new BsonDocument("AccountID", uninvitedId)) == 0,
                 InviteScene, "未受邀账号（Invited=false）登录被拒，没有授权也就没有进入 Gate 建角色");
 
-        // 邀请工具开通：口令从标准输入读入，输出不含口令。
+        // 邀请工具开通：口令只由工具随机生成，标准输入给的自设口令不被采用；口令单独一行交给调用方保存，验收不打印它。
         var (addCode, addOutput) = Tool(tool, fantasy, password, "add", invited);
-        Require(addCode == 0 && addOutput.Contains("已开通受邀账号") && !addOutput.Contains(password),
-            InviteScene, $"邀请工具开通受邀账号：{addOutput.Trim()}");
+        var lines = addOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var generated = lines.FirstOrDefault(line => line.StartsWith(InviteStore.PasswordLinePrefix, StringComparison.Ordinal))?
+            [InviteStore.PasswordLinePrefix.Length..] ?? "";
+        Require(addCode == 0 && lines.Any(line => line.StartsWith("已开通受邀账号", StringComparison.Ordinal)) &&
+                generated.Length >= InviteStore.GeneratedPasswordLength && generated != password && !addOutput.Contains(password),
+            InviteScene, $"邀请工具开通受邀账号并随机生成口令（{generated.Length} 位），不采用标准输入给的自设口令：{lines[0]}");
+        password = generated;
         var stored = await accounts.Find(new BsonDocument("Username", invited)).FirstAsync();
         var hash = stored["PasswordHash"].AsString;
         Require(hash.StartsWith("pbkdf2-sha512$", StringComparison.Ordinal) && !hash.Contains(password) &&
@@ -118,14 +120,14 @@ static class InviteCheck
         var gate = await Session.Connect(gateAddress, NetworkProtocolType.KCP);
         await EnterGate(gate, account.Token, zone);
 
-        using var opened = await Open(gate, version);
+        using var opened = await MergeRpc.Open(gate, version);
         Require(opened is { Status: MergePlayStatus.Success, Snapshot: { ConfirmedSequence: 0, State.Length: > 0 } },
             InviteScene, "受邀账号选服进入 Gate 并开局");
         string openingPath = Path.Combine(runDir, "invite-opening.txt");
         File.WriteAllText(openingPath, Convert.ToBase64String(opened.Snapshot.State));
-        var replay = Headless(headless, openingPath);
+        var replay = MergeRpc.Headless(headless, openingPath);
         var first = replay.Input.Operations[0];
-        using (var merged = await Submit(gate, version, opened.Branch, first with { Sequence = 1 }))
+        using (var merged = await MergeRpc.Submit(gate, version, opened.Branch, first with { Sequence = 1 }))
             Require(merged is { Status: MergePlayStatus.Success, Sequence: 1 } &&
                     merged.Rejections.SequenceEqual([(int)replay.Steps[0].Rejection]) && replay.Steps[0].Rejection == MergeRejection.None &&
                     merged.Events.Count == replay.Steps[0].Events.Length &&
@@ -135,7 +137,7 @@ static class InviteCheck
         // ── 内测禁用在线 GM：两条 GM 指令照常确认序号，均 GmNotAllowed、零事件、状态字节不变 ──
         int piece = new TbMergePieceConfig(ConfigSystem.CreateLoader(Variable("DGAME_CONFIG_ROOT"))("tbmergepiececonfig")).dataList[0].Id;
         var before = replay.Steps[0].State.Saved;
-        using (var gm = await SubmitBatch(gate, version, opened.Branch,
+        using (var gm = await MergeRpc.SubmitBatch(gate, version, opened.Branch,
                    new Operation(2, first.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
                    new Operation(3, first.LogicalTime, MergeCommandType.GmStoreReward, piece, 0)))
             Require(gm is { Status: MergePlayStatus.Success, Sequence: 3, ExpectedSequence: 4, Events.Count: 0 } &&
@@ -150,7 +152,7 @@ static class InviteCheck
                 InviteScene, $"最近区服只记下本会话账号的有效区服 {zone}：他人账号与未配置区服 999999 的写入无效");
         var relogged = await Session.Connect(gateAddress, NetworkProtocolType.KCP);
         await EnterGate(relogged, account.Token, zone);
-        using var resumed = await Open(relogged, version, opened.Branch);
+        using var resumed = await MergeRpc.Open(relogged, version, opened.Branch);
         Require(resumed is { Status: MergePlayStatus.Success, Snapshot.ConfirmedSequence: 3 } &&
                 Convert.ToBase64String(resumed.Snapshot.State) == before,
             InviteScene, "受邀账号重登后恢复到已确认序号 3 的进度");
@@ -183,12 +185,14 @@ static class InviteCheck
         for (int index = 0; index < batches; index++)
         {
             var operations = Enumerable.Range(4 + index * Batch, Batch).Select(sequence => Filler(sequence)).ToArray();
-            sent.Add((operations, SubmitBatch(relogged, version, branch, operations)));
+            sent.Add((operations, MergeRpc.SubmitBatch(relogged, version, branch, operations)));
         }
 
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (await Confirmed(saves, role) <= 3 && DateTime.UtcNow < deadline)
         {
+            // 验收客户端没有 Scene 计时器，按墙钟间隔轮询，不空转打库。
+            await Task.Delay(5);
         }
 
         long revokedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -215,15 +219,26 @@ static class InviteCheck
         var inFlight = sent[settledBatches - 1].Operations;
         var queued = sent[settledBatches].Operations;
 
-        using (var resent = await SubmitBatch(relogged, version, branch, inFlight))
-            Require(resent is { Status: MergePlayStatus.NotAuthenticated, Snapshot: null }, InviteScene,
-                "撤销确认后，既有会话重发已受理的批次被拒");
-        using (var backlog = await SubmitBatch(relogged, version, branch, queued))
-            Require(backlog is { Status: MergePlayStatus.NotAuthenticated, Snapshot: null }, InviteScene,
-                "断网补发：既有会话补发积压批次被拒");
-        using (var recover = await Open(relogged, version, branch))
-            Require(recover is { Status: MergePlayStatus.NotAuthenticated, Snapshot: null }, InviteScene,
-                "旧分支恢复被拒，不下发快照");
+        // Gate 在撤销确认后的下一轮检查关闭既有会话；关闭之前发出的请求必须被拒，关闭之后会话不可再用，两种都不推进序号。
+        await RejectedOrClosed(relogged, "撤销确认后，既有会话重发已受理的批次", async () =>
+        {
+            using var resent = await MergeRpc.SubmitBatch(relogged, version, branch, inFlight);
+            return resent is { Status: MergePlayStatus.NotAuthenticated, Snapshot: null };
+        });
+        await RejectedOrClosed(relogged, "断网补发：既有会话补发积压批次", async () =>
+        {
+            using var backlog = await MergeRpc.SubmitBatch(relogged, version, branch, queued);
+            return backlog is { Status: MergePlayStatus.NotAuthenticated, Snapshot: null };
+        });
+        await RejectedOrClosed(relogged, "旧分支恢复", async () =>
+        {
+            using var recover = await MergeRpc.Open(relogged, version, branch);
+            return recover is { Status: MergePlayStatus.NotAuthenticated, Snapshot: null };
+        });
+        var closeDeadline = DateTime.UtcNow.AddSeconds(10);
+        while (!relogged.IsDisposed && DateTime.UtcNow < closeDeadline)
+            await Task.Delay(50);
+        Require(relogged.IsDisposed, InviteScene, "撤销确认后 Gate 关闭该账号的既有会话（终止现有访问）");
         var reconnect = await Session.Connect(gateAddress, NetworkProtocolType.KCP);
         using (var stale = (G2C_LoginResponse)await reconnect.Call(GateLogin(account.Token, zone)))
             Require(stale is { ErrorCode: ErrorCode.RLOGIN_TOKEN_ERROR, PlayerData: null }, InviteScene,
@@ -252,6 +267,25 @@ static class InviteCheck
             InviteScene, "邀请工具诊断只报缺失的变量名，不含连接串里的合成标记");
     }
 
+    /// <summary>既有会话上的请求：会话还开着时必须被拒（<paramref name="rejected"/>），已被 Gate 关闭则请求无法送达，同样算终止访问。</summary>
+    private static async FTask RejectedOrClosed(Session session, string check, Func<FTask<bool>> rejected)
+    {
+        if (session.IsDisposed)
+        {
+            Require(true, InviteScene, $"{check}：会话已被 Gate 关闭，无法送达");
+            return;
+        }
+
+        try
+        {
+            Require(await rejected(), InviteScene, $"{check}被拒（NotAuthenticated），不下发快照");
+        }
+        catch (ObjectDisposedException)
+        {
+            Require(true, InviteScene, $"{check}：请求途中会话被 Gate 关闭");
+        }
+    }
+
     private static async FTask<long> Confirmed(IMongoCollection<BsonDocument> saves, long role)
     {
         var save = await saves.Find(new BsonDocument("_id", role)).FirstOrDefaultAsync();
@@ -276,90 +310,10 @@ static class InviteCheck
         return (process.ExitCode, output);
     }
 
-    internal static Replay Headless(string headless, string openingPath)
-    {
-        var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        foreach (var argument in new[] { headless, "--from-state", openingPath })
-            start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 Headless");
-        // Headless 摘要写在标准错误流，存到运行目录，不混进验收输出。
-        var summary = process.StandardError.ReadToEndAsync();
-        string output = process.StandardOutput.ReadToEnd();
-        File.WriteAllText(Path.ChangeExtension(openingPath, ".headless.log"), summary.Result);
-        process.WaitForExit();
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException($"Headless 退出码 {process.ExitCode}");
-        return JsonSerializer.Deserialize<Replay>(output, Json) ?? throw new InvalidOperationException("Headless 报告为空");
-    }
-
-    internal static C2A_RegisterRequest Register(string user, string password)
-    {
-        var request = C2A_RegisterRequest.Create();
-        request.UserName = user;
-        request.Password = password;
-        return request;
-    }
-
-    internal static C2A_LoginRequest Login(string user, string password)
-    {
-        var request = C2A_LoginRequest.Create();
-        request.UserName = user;
-        request.Password = password;
-        return request;
-    }
-
-    internal static C2G_LoginRequest GateLogin(string token, int zone)
-    {
-        var request = C2G_LoginRequest.Create();
-        request.Token = token;
-        request.ServerID = zone;
-        return request;
-    }
-
-    /// <summary>认证服务回复后会关闭会话，每次请求另连一次。</summary>
-    private static async FTask<IResponse> Call<T>(string address, T request) where T : IRequest
-    {
-        var session = await Session.Connect(address, NetworkProtocolType.KCP);
-        return await session.Call(request);
-    }
-
     private static async FTask EnterGate(Session gate, string token, int zone)
     {
         using var response = await gate.Call(GateLogin(token, zone));
         Require(response is G2C_LoginResponse { ErrorCode: 0, PlayerData: not null }, InviteScene, "KCP 进入 Gate");
-    }
-
-    internal static async FTask<G2C_OpenMergeResponse> Open(Session gate, string version, string previousBranch = "")
-    {
-        var request = C2G_OpenMergeRequest.Create();
-        request.PlayVersion = version;
-        request.PreviousBranch = previousBranch;
-        var response = (G2C_OpenMergeResponse)await gate.Call(request);
-        if (response.ErrorCode == 0)
-            return response;
-        var code = response.ErrorCode;
-        response.Dispose();
-        throw new InvalidOperationException($"开局 RPC 返回 {code}");
-    }
-
-    internal static FTask<G2C_MergeCommandResponse> Submit(Session gate, string version, string branch, Operation operation)
-        => SubmitBatch(gate, version, branch, operation);
-
-    private static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,
-        params Operation[] operations)
-    {
-        var request = C2G_MergeCommandRequest.Create();
-        request.PlayVersion = version;
-        request.Branch = branch;
-        foreach (var operation in operations)
-            request.Commands.Add(MergeCommandEncoder.Encode(operation.Sequence, operation.LogicalTime,
-                MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C)));
-        var response = (G2C_MergeCommandResponse)await gate.Call(request);
-        if (response.ErrorCode == 0)
-            return response;
-        var code = response.ErrorCode;
-        response.Dispose();
-        throw new InvalidOperationException($"指令 RPC 返回 {code}");
     }
 
     private static void Require(bool condition, string scene, string check)

@@ -7,73 +7,13 @@ using Hotfix;
 using Luban;
 
 /// <summary>
-/// 独立配置预检，不启动 Fantasy，也不经 PlayMode 夹具的地址覆盖。
-/// <list type="bullet">
-/// <item>不带参数：在隔离目录里生成两组受控入口和各类错误配置，逐个场景核对服务端就绪检查、客户端认证入口解析和认证响应的区服列表。</item>
-/// <item>带 --root：检查一个实际发布目录（供部署票使用），签发材料由运行环境在启动时检查。</item>
-/// </list>
+/// 独立配置预检自检（<c>MergeAuthority --check-deployment-config</c>），不启动 Fantasy，也不经 PlayMode 夹具的地址覆盖：
+/// 在隔离目录里生成两组受控入口和各类错误配置，逐个场景核对服务端就绪检查、部署注入白名单、客户端认证入口解析和认证响应的区服列表。
+/// 实际部署目录的检查在部署工具 <c>GameServer/Tools/InviteDeploy</c>（<c>check</c>）。
 /// 服务端检查、客户端解析和区服列表都编译服务端与客户端的同一份源码（见 MergeAuthority.csproj）。
 /// </summary>
 static class DeploymentConfigCheck
 {
-    public const string Usage = "用法：MergeAuthority --check-deployment-config [--root <Binary 目录> --environment <环境标识> " +
-                                "--play-version <PlayVersion> [--fantasy <Fantasy.jsonc>]]";
-
-    public static int Run(string[] args) => args.Length == 0 ? SelfTest() : CheckDeployment(args);
-
-    private static int CheckDeployment(string[] args)
-    {
-        var options = new Dictionary<string, string>();
-        for (int i = 0; i + 1 < args.Length && args[i].StartsWith("--", StringComparison.Ordinal); i += 2)
-            options[args[i]] = args[i + 1];
-        if (options.Count * 2 != args.Length || !options.ContainsKey("--root") || !options.ContainsKey("--environment") ||
-            !options.ContainsKey("--play-version") || options.Keys.Except(["--root", "--environment", "--play-version", "--fantasy"]).Any())
-        {
-            Console.Error.WriteLine(Usage);
-            return 2;
-        }
-
-        var binding = new DeploymentBinding(options["--environment"], options["--root"], options["--play-version"], null, false);
-        var config = DeploymentCheck.CheckConfig(binding);
-        var problems = config.Problems.ToList();
-        if (config.Tables != null && options.TryGetValue("--fantasy", out var fantasy))
-            problems.AddRange(ZonesOutsideDeployment(config.Tables, fantasy));
-        if (config.Tables != null && problems.Count == 0)
-        {
-            var param = config.Tables.TbFuncParamConfig.Data;
-            AuthEntry.TryResolve(param.EnvironmentId, param.AuthenticationAddress, param.AuthenticationPort, out var entry, out _);
-            Console.WriteLine($"配置目录 {config.ConfigRoot}，环境 {entry.EnvironmentId}，内测 {config.InviteOnly}，规则 {config.PlayVersion}");
-            Console.WriteLine($"认证入口 {entry.Address}:{entry.Port}");
-            foreach (var server in config.Tables.TbServerConfig.GetServerInfoList())
-                Console.WriteLine($"区服 {server.ServerID} {server.Name} → Gate {server.Address}:{server.Port}");
-            Console.WriteLine($"签发材料 {DeploymentBinding.SigningKeyVariable} 由运行环境提供，服务启动时检查");
-            return 0;
-        }
-
-        foreach (var problem in problems)
-            Console.WriteLine($"FAIL {problem}");
-        return 1;
-    }
-
-    /// <summary>区服 ID 须是部署 Fantasy 配置里的 Gate Scene。</summary>
-    private static IEnumerable<string> ZonesOutsideDeployment(Tables tables, string fantasyPath)
-    {
-        if (!File.Exists(fantasyPath))
-            return [$"部署配置不存在：{fantasyPath}"];
-        using var document = JsonDocument.Parse(File.ReadAllText(fantasyPath),
-            new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-        var gates = document.RootElement.GetProperty("machines").EnumerateArray()
-            .SelectMany(machine => machine.GetProperty("processes").EnumerateArray())
-            .SelectMany(process => process.GetProperty("scenes").EnumerateArray())
-            .Where(scene => scene.GetProperty("type").GetString() == "Gate")
-            .Select(scene => scene.GetProperty("id").GetInt32())
-            .ToHashSet();
-        return tables.TbServerConfig.dataList
-            .Select((server, index) => (server, row: index + 1))
-            .Where(item => !gates.Contains(item.server.ID))
-            .Select(item => $"TbServerConfig 第 {item.row} 行（ID {item.server.ID}）：部署 {fantasyPath} 没有这个 Gate Scene");
-    }
-
     #region 隔离场景
 
     private const string InviteEnvironment = "invite-check";
@@ -86,7 +26,7 @@ static class DeploymentConfigCheck
     private static string s_signingKey = "";
     private static string s_loopbackVersion = "";
 
-    private static int SelfTest()
+    public static int SelfTest()
     {
         s_source = ConfigSystem.DevelopmentConfigRoot;
         var repository = Path.GetFullPath(Path.Combine(s_source, "../../.."));
@@ -112,6 +52,7 @@ static class DeploymentConfigCheck
             ("InviteNeedsDeploymentBinding", InviteNeedsDeploymentBinding),
             ("MissingSigningMaterial", MissingSigningMaterial),
             ("ZonesMatchDeployment", ZonesMatchDeployment),
+            ("InjectionOnlyTouchesEntryFields", InjectionOnlyTouchesEntryFields),
             ("ClientArtifactsCarryNoServerMaterial", ClientArtifactsCarryNoServerMaterial),
         };
         int failed = 0;
@@ -308,11 +249,15 @@ static class DeploymentConfigCheck
         Require(problems.All(problem => !problem.Contains(marker)), "诊断信息不含签发材料原值");
     }
 
+    /// <summary>区服须与部署一致：启动就绪检查与部署预检用同一段核对，拓扑里没有的区服报出行号。</summary>
     private static void ZonesMatchDeployment()
     {
         var fantasy = Path.GetFullPath(Path.Combine(s_source, "../../Server/Main/Fantasy.jsonc"));
+        var gates = Topology.Read(fantasy).Gates.Keys.ToList();
         var config = Ready(new DeploymentBinding("loopback", Root("zones"), null, s_signingKey, false));
-        Require(!ZonesOutsideDeployment(config.Tables!, fantasy).Any(), "区服 ID 都是部署里的 Gate Scene");
+        var problems = new List<string>();
+        DeploymentCheck.CheckZones(config.Tables!, gates, fantasy, problems);
+        Require(problems.Count == 0, "区服 ID 都是部署里的 Gate Scene：" + string.Join("；", problems));
 
         var root = Root("zones-outside", null, servers =>
         {
@@ -320,7 +265,65 @@ static class DeploymentConfigCheck
             return servers;
         });
         config = Ready(new DeploymentBinding("loopback", root, null, s_signingKey, false));
-        Expect(ZonesOutsideDeployment(config.Tables!, fantasy).ToList(), "TbServerConfig 第 1 行（ID 1999）：部署");
+        DeploymentCheck.CheckZones(config.Tables!, gates, fantasy, problems);
+        Expect(problems, "TbServerConfig 第 1 行（ID 1999）：部署");
+    }
+
+    /// <summary>
+    /// 部署注入白名单：相对同批导出只改入口地址与端口、只保留部分区服时通过；改了其他字段、其他表或多出文件都报出表和字段。
+    /// </summary>
+    private static void InjectionOnlyTouchesEntryFields()
+    {
+        var exported = Root("injection-exported", param =>
+        {
+            param.EnvironmentId = InviteEnvironment;
+            param.InviteOnly = true;
+        });
+        var deployed = Root("injection-deployed", param =>
+        {
+            param.EnvironmentId = InviteEnvironment;
+            param.InviteOnly = true;
+            param.AuthenticationAddress = InviteAuthAddress;
+            param.AuthenticationPort = InviteAuthPort;
+        }, servers =>
+        {
+            servers[0].Address = InviteGateAddress;
+            servers[0].Port += 1000;
+            return servers.Take(1).ToList();
+        });
+        var problems = new List<string>();
+        DeploymentCheck.CheckInjection(exported, deployed, problems);
+        Require(problems.Count == 0, "只注入入口地址与端口应通过：" + string.Join("；", problems));
+
+        var business = Root("injection-business", param => param.EnvironmentId = InviteEnvironment);
+        DeploymentCheck.CheckInjection(exported, business, problems);
+        Expect(problems, "TbFuncParamConfig.InviteOnly 与 Luban 导出不同");
+
+        problems.Clear();
+        var renamed = Root("injection-zone-name", param =>
+        {
+            param.EnvironmentId = InviteEnvironment;
+            param.InviteOnly = true;
+        }, servers =>
+        {
+            servers[0].Name += "x";
+            return servers;
+        });
+        DeploymentCheck.CheckInjection(exported, renamed, problems);
+        Expect(problems, $"TbServerConfig（ID {Rows(s_source).Servers[0].ID}）.Name 与 Luban 导出不同");
+
+        problems.Clear();
+        var other = Root("injection-other-table", param =>
+        {
+            param.EnvironmentId = InviteEnvironment;
+            param.InviteOnly = true;
+        });
+        var order = Path.Combine(other, "tbmergeorderconfig.bytes");
+        File.WriteAllBytes(order, [.. File.ReadAllBytes(order), 0]);
+        File.WriteAllBytes(Path.Combine(other, "tbextra.bytes"), [0]);
+        DeploymentCheck.CheckInjection(exported, other, problems);
+        Expect(problems, "tbmergeorderconfig.bytes 与 Luban 导出不同");
+        Expect(problems, "部署配置多出 Luban 导出里没有的 tbextra.bytes");
     }
 
     /// <summary>客户端生成代码、Binary 和 JSON 不含签发材料字段或 RSA 密钥；服务端产物也不再携带密钥。</summary>

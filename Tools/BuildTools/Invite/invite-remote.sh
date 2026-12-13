@@ -10,9 +10,9 @@
 #   backup                  导出内测库到备份目录，打印归档名、大小、摘要和各集合文档数
 #   restore-check <归档名>  把归档恢复到临时隔离实例的另一组库，与备份时的文档数和确认序号比对后删除临时实例
 #   stop | start            停止游戏单元（数据库单元保持运行）/ 启用并启动两个单元（撤回后恢复也用它）
-#   withdraw                撤回：停止并停用游戏与数据库单元，保留版本、数据和备份
+#   withdraw                撤回：先备份内测库（数据库在运行时），再停止并停用游戏与数据库单元，保留版本、数据和备份
 #   block <端口> | unblock  演练用：在除回环外的网卡上临时丢弃某个 UDP 端口 / 删除该规则
-#   invite add|revoke|show <账号>  调邀请工具，口令从标准输入读一行
+#   invite add|revoke|show <账号>  调邀请工具；add 的口令由工具随机生成，单独一行返回给调用方
 # 输出不含地址、口令或签发材料；入口与绑定地址只写进本机的 net.env。
 set -euo pipefail
 
@@ -323,6 +323,8 @@ case $ACTION in
         systemctl start "$SERVICE"
         wait_started "$since" ;;
     withdraw)
+        # 撤回顺序第 1 步：数据库在运行就先备份，备份失败即停止撤回；数据库已停时数据目录原样保留。
+        if systemctl is-active -q "$MONGO_SERVICE"; then backup; else say "$MONGO_SERVICE 未运行，跳过备份（数据目录保留在 $ROOT/mongo）"; fi
         systemctl disable --now "$SERVICE" "$MONGO_SERVICE" >/dev/null 2>&1
         say "$SERVICE $(systemctl is-active "$SERVICE" || true)，$MONGO_SERVICE $(systemctl is-active "$MONGO_SERVICE" || true)；版本、数据与备份保留在 $ROOT" ;;
     block)

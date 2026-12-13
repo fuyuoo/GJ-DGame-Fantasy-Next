@@ -1,4 +1,6 @@
-# Preview-Invite.ps1、Deploy-Invite.ps1 与 Run-Invite.ps1 云端模式点源共用：读部署映射、生成部署配置目录、只读核对远端、组装并检查发布计划。
+# Preview-Invite.ps1、Deploy-Invite.ps1、Build-InviteAndroid.ps1 与 Run-Invite.ps1 云端模式点源共用：
+# 读部署映射、Luban 内测变体导出、生成部署配置目录、只读核对远端、组装并检查发布计划。
+# 业务开关与环境标识只来自 GameConfig 源表的内测变体（导表 --variant default=invite）；部署期只注入入口地址与端口（白名单见 DeploymentCheck.InjectableFields）。
 # 输出不含入口地址、口令和签发材料：地址只写进本机仓库外的暂存目录和远端 net.env。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -8,8 +10,12 @@ $PSStyle.OutputRendering = 'PlainText'
 $InviteRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $InviteFantasy = Join-Path $PSScriptRoot 'Fantasy.invite.jsonc'
 $InviteRemoteScript = Join-Path $PSScriptRoot 'invite-remote.sh'
-$MergeAuthorityDll = Join-Path $InviteRoot 'GameServer/Tests/MergeAuthority/bin/Debug/net10.0/MergeAuthority.dll'
+$InviteDeployDll = Join-Path $InviteRoot 'GameServer/Tools/InviteDeploy/bin/Release/net10.0/InviteDeploy.dll'
 $HeadlessDll = Join-Path $InviteRoot 'GameHeadless/bin/Debug/net10.0/GameHeadless.dll'
+$LubanDll = Join-Path $InviteRoot 'GameConfig/Tools/LubanTools/Luban/Luban.dll'
+$LubanConf = Join-Path $InviteRoot 'GameConfig/luban.conf'
+# 内测变体名：功能参数配置表里 EnvironmentId@invite、InviteOnly@invite 两行。
+$InviteVariant = 'invite'
 
 function Read-InviteMapping([string] $Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "部署映射不存在：$Path" }
@@ -18,7 +24,22 @@ function Read-InviteMapping([string] $Path) {
         if (-not $mapping.PSObject.Properties[$name] -or "$($mapping.$name)" -eq '') { throw "部署映射缺少 $name：$Path" }
     }
     if ($mapping.bindAddress -eq 'public' -and -not $mapping.PSObject.Properties['publicAddress']) { throw "bindAddress 为 public 时部署映射须给出 publicAddress：$Path" }
+    if ($mapping.PSObject.Properties['entryHost'] -and "$($mapping.entryHost)" -notmatch '^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$') {
+        throw "entryHost 不是合法的主机名：$Path"
+    }
     $mapping
+}
+
+# Luban 内测变体导出（只导 Binary，代码沿用本提交已生成的那份）到仓库外的暂存目录，不碰生产导表目录。
+function Export-InviteLuban([ValidateSet('client', 'server')] [string] $Side, [string] $Target) {
+    Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction SilentlyContinue
+    $output = @(& dotnet $LubanDll -t $Side -d bin --conf $LubanConf -x tableImporter.name=default -x "bin.outputDataDir=$Target" --variant "default=$InviteVariant" 2>&1)
+    if ($LASTEXITCODE -ne 0) { $output | Select-Object -Last 20 | Out-Host; throw "Luban 内测变体导出失败（$Side）" }
+}
+
+# 客户端（认证入口、认证下发的 Gate 地址）用的入口：映射给了 entryHost 时用主机名，否则用连接地址。
+function Get-InviteClientEntry($Mapping, [string] $Address) {
+    if ($Mapping.PSObject.Properties['entryHost']) { "$($Mapping.entryHost)" } else { $Address }
 }
 
 # 对外接入方式：tailscale 经受保护隧道；public 是本轮内部测试的明文公网接入（#282 偏差），有外部玩家前须切回隧道。
@@ -27,9 +48,9 @@ function Get-InviteEntryKind($Mapping) {
 }
 
 function Build-InviteTools {
-    foreach ($project in 'GameServer/Tests/MergeAuthority', 'GameHeadless') {
-        dotnet build (Join-Path $InviteRoot $project) --nologo -clp:ErrorsOnly | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
+    foreach ($project in @(@('GameServer/Tools/InviteDeploy', 'Release'), @('GameHeadless', 'Debug'))) {
+        dotnet build (Join-Path $InviteRoot $project[0]) -c $project[1] --nologo -clp:ErrorsOnly | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "构建失败 $($project[0])" }
     }
 }
 
@@ -67,7 +88,8 @@ function Get-InviteRemoteState($Mapping) {
     [pscustomobject] $state
 }
 
-# 客户端连接的入口地址（只读）：隧道模式取远端隧道地址，公网模式取映射的 publicAddress。只用来生成本机暂存的部署配置，不打印。
+# 对外连接地址（只读，IPv4）：隧道模式取远端隧道地址，公网模式取映射的 publicAddress。写进远端 net.env（Fantasy outerIP），
+# 探测也直连它（本机 DNS 可能被代理改写）；客户端入口另见 Get-InviteClientEntry。不打印。
 function Get-InviteEntryAddress($Mapping) {
     $address = switch ($Mapping.bindAddress) {
         'tailscale' { ssh -o BatchMode=yes -o ConnectTimeout=20 $Mapping.alias 'tailscale ip -4' | Select-Object -First 1 }
@@ -78,19 +100,22 @@ function Get-InviteEntryAddress($Mapping) {
     "$address"
 }
 
-# 生成部署配置目录并按部署预检核对（缺表、错环境、端口、区服与拓扑），返回 PlayVersion 与问题。
-function New-InviteConfig($Mapping, [string] $Address, [string] $Target) {
-    $output = @(& dotnet $MergeAuthorityDll --deployment-config $Target $Mapping.environment $Address $InviteFantasy 2>&1)
+# 生成部署配置目录：服务端 Luban 内测变体导出到 $Exported，注入入口地址与拓扑端口写到 $Target，
+# 再按部署检查核对（缺表、错环境、端口、区服与拓扑、注入白名单），返回 PlayVersion 与问题。
+function New-InviteConfig($Mapping, [string] $Address, [string] $Target, [string] $Exported) {
+    Export-InviteLuban server $Exported
+    $output = @(& dotnet $InviteDeployDll server-config $Target $Exported $Mapping.environment $Address $InviteFantasy 2>&1)
+    $code = $LASTEXITCODE
     $version = ($output | Select-String '规则 (\S+)' | Select-Object -First 1)?.Matches[0].Groups[1].Value
     [pscustomobject]@{
         PlayVersion = $version
-        Problems = @(if ($LASTEXITCODE -ne 0) { $output | ForEach-Object { "$_".Replace($Address, '<入口地址>') } })
+        Problems = @(if ($code -ne 0) { $output | ForEach-Object { "$_".Replace($Address, '<入口地址>') } })
     }
 }
 
 # 核对一个已有的部署配置目录（供错环境、缺表等检查复用）。
 function Test-InviteConfig([string] $Binary, [string] $Environment, [string] $PlayVersion) {
-    $output = @(& dotnet $MergeAuthorityDll --check-deployment-config --root $Binary --environment $Environment --play-version $PlayVersion --fantasy $InviteFantasy 2>&1)
+    $output = @(& dotnet $InviteDeployDll check --root $Binary --environment $Environment --play-version $PlayVersion --fantasy $InviteFantasy 2>&1)
     @(if ($LASTEXITCODE -ne 0) { $output | Where-Object { "$_" -like 'FAIL *' } | ForEach-Object { "$_".Substring(5) } })
 }
 
@@ -132,6 +157,7 @@ function Get-InvitePlan($Mapping, [string] $Binary, $Config, $Remote, [string] $
         Publish = if ($Publish -and (Test-Path -LiteralPath $Publish)) { Get-DirectoryDigest $Publish } else { $null }
         Ports = $ports
         Entry = Get-InviteEntryKind $Mapping
+        ClientEntry = if ($Mapping.PSObject.Properties['entryHost']) { '主机名（客户端按 DNS 解析）' } else { '连接地址' }
         Plain = $Mapping.bindAddress -eq 'public'
         Root = $root
         Service = $Mapping.service
@@ -146,6 +172,7 @@ function Write-InvitePlan($Plan) {
     "规则版本      $($Plan.PlayVersion)"
     "拓扑配置      Fantasy.invite.jsonc sha256 $($Plan.Fantasy)"
     "配置目录      $(if ($Plan.Binary) { "$($Plan.Binary.Files) 个文件，摘要 $($Plan.Binary.Digest)" } else { '未生成' })"
+    "业务开关      GameConfig 源表的内测变体导出（--variant default=$InviteVariant）；部署期只注入入口地址与端口，客户端入口用$($Plan.ClientEntry)"
     "发布文件      $(if ($Plan.Publish) { "$($Plan.Publish.Files) 个文件，摘要 $($Plan.Publish.Digest)" } else { '部署时生成（dotnet publish linux-x64 自包含）' })"
     '待用端口'
     foreach ($port in $Plan.Ports) { "  $($port.Proto) $($port.Port)  $(if ($port.Scope -eq 'outer') { "只绑$($Plan.Entry)" } else { '只绑本机' })  $($port.Use)" }
@@ -153,7 +180,7 @@ function Write-InvitePlan($Plan) {
     "服务          $($Plan.MongoService)（私有 MongoDB，用户 dgame-invite-db）→ $($Plan.Service)（Release -g 1，用户 dgame-invite）"
     "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，补丁（只读，B2 用）$($Plan.Root)/patch，运行环境 /etc/dgame-invite"
     "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"
-    '撤回顺序      1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：current 指回上一版本后重启游戏单元，存档不回滚'
+    '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：current 指回上一版本后重启游戏单元，存档不回滚'
     if ($Plan.Problems.Count -eq 0) { '结论          可以部署' }
     else { '结论          阻止部署'; foreach ($problem in $Plan.Problems) { "  BLOCK $problem" } }
 }

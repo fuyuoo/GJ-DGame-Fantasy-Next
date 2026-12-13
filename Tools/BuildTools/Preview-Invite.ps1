@@ -14,7 +14,7 @@ if ($Mapping) {
     $stage = Join-Path $HOME ".dgame-invite/stage/preview"
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
     $binary = Join-Path $stage 'Configs/Binary'
-    $config = New-InviteConfig $map (Get-InviteEntryAddress $map) $binary
+    $config = New-InviteConfig $map (Get-InviteClientEntry $map (Get-InviteEntryAddress $map)) $binary (Join-Path $stage 'luban')
     $plan = Get-InvitePlan $map $binary $config (Get-InviteRemoteState $map)
     Write-InvitePlan $plan
     '远端写入      无（预览只读）'
@@ -28,7 +28,7 @@ $sampleRemote = [pscustomobject]@{
     Root = 'absent'; Units = @{}; Bind = $true
     Occupied = @($map.occupiedPorts | ForEach-Object { $p = "$_".Split(' '); [pscustomobject]@{ Proto = $p[0]; Port = [int] $p[1]; Owner = 'other' } })
 }
-$config = New-InviteConfig $map $map.bindAddress $binary
+$config = New-InviteConfig $map (Get-InviteClientEntry $map $map.bindAddress) $binary (Join-Path $work 'luban')
 $plan = Get-InvitePlan $map $binary $config $sampleRemote
 '== 脱敏样例的发布计划'
 Write-InvitePlan $plan

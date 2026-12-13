@@ -55,7 +55,8 @@ if ($Environment) {
     Start-Sleep -Seconds 3
     $runs = foreach ($name in $names) {
         $start = [Diagnostics.ProcessStartInfo]::new('dotnet')
-        foreach ($argument in @($MergeAuthorityDll, '--probe', "${entry}:$authPort", 'relogin', $HeadlessDll, (Join-Path $cloudDir $name))) { $start.ArgumentList.Add($argument) }
+        foreach ($argument in @($InviteDeployDll, 'probe', "${entry}:$authPort", 'relogin', $HeadlessDll, (Join-Path $cloudDir $name))) { $start.ArgumentList.Add($argument) }
+        if ($map.PSObject.Properties['entryHost']) { $start.Environment['DGAME_INVITE_PROBE_HOST'] = $map.entryHost }
         $start.Environment['DGAME_INVITE_PROBE_USER'] = $name
         $start.Environment['DGAME_INVITE_PROBE_PASSWORD'] = $accounts[$name]
         $start.Environment['DGAME_PLAY_VERSION'] = $version
@@ -119,7 +120,7 @@ if ($Environment) {
 
     $stage = '云端脱敏扫描'
     $files = @(Get-ChildItem -LiteralPath $cloudDir -File -Recurse)
-    foreach ($secret in @($names | ForEach-Object { , @("账号 $_ 的口令", $accounts[$_]) }) + , @('入口地址', $entry)) {
+    foreach ($secret in @($names | ForEach-Object { , @("账号 $_ 的口令", $accounts[$_]) }) + , @('入口地址', $entry) + , @('入口主机名', (Get-InviteClientEntry $map $entry))) {
         $leaked = @($files | Where-Object { Select-String -LiteralPath $_.FullName -Pattern $secret[1] -SimpleMatch -Quiet })
         if ($leaked.Count -gt 0) { throw "记录含$($secret[0])：$(($leaked | ForEach-Object Name) -join '、')" }
     }
@@ -205,7 +206,8 @@ $mongo = $null
 $rsa = [System.Security.Cryptography.RSA]::Create(2048)
 try { $signingKey = [Convert]::ToBase64String($rsa.ExportRSAPrivateKey()) } finally { $rsa.Dispose() }
 $password = [Guid]::NewGuid().ToString('N')
-$environment = @{
+# 不叫 $environment：PowerShell 变量名不分大小写，会撞上 [string] 型的 -Environment 参数而被转成字符串。
+$fixtureVariables = @{
     DGAME_MERGE_TEST_MONGO = "mongodb://127.0.0.1:$mongoPort/?serverSelectionTimeoutMS=5000"
     DGAME_INVITE_TEST_USER = ('invite_' + [Guid]::NewGuid().ToString('N')).Substring(0, 24)
     DGAME_INVITE_TEST_PASSWORD = $password
@@ -221,9 +223,9 @@ function Set-ProcessVariable([string] $Name, $Value) {
     if ($null -eq $Value) { [Environment]::SetEnvironmentVariable($Name, [NullString]::Value) }
     else { [Environment]::SetEnvironmentVariable($Name, $Value) }
 }
-foreach ($name in @($environment.Keys)) {
+foreach ($name in @($fixtureVariables.Keys)) {
     $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
-    Set-ProcessVariable $name $environment[$name]
+    Set-ProcessVariable $name $fixtureVariables[$name]
 }
 
 function Start-Server([string] $Log, [string] $Mode, [string[]] $ExtraArgs) {
