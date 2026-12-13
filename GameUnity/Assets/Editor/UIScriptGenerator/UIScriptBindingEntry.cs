@@ -319,17 +319,19 @@ namespace DGame
             return result;
         }
 
-        /// <summary>现有列表与期望列表的第一处差异，一致时为 null。</summary>
+        /// <summary>现有列表与期望列表的第一处差异，一致时为 null：先比长度（尾部空引用也算一项），等长再逐项比引用。</summary>
         private static string FirstListDifference(SerializedProperty list, List<Component> expected)
         {
-            int count = Math.Max(list.arraySize, expected.Count);
-            for (int i = 0; i < count; i++)
+            if (list.arraySize != expected.Count)
             {
-                var actual = i < list.arraySize ? list.GetArrayElementAtIndex(i).objectReferenceValue as Component : null;
-                var wanted = i < expected.Count ? expected[i] : null;
-                if (actual != wanted)
+                return $"长度不同：现 {list.arraySize} 项，应 {expected.Count} 项";
+            }
+            for (int i = 0; i < expected.Count; i++)
+            {
+                var actual = list.GetArrayElementAtIndex(i).objectReferenceValue as Component;
+                if (actual != expected[i])
                 {
-                    return $"第 {i} 项现为 {Describe(actual)}，应为 {Describe(wanted)}（现 {list.arraySize} 项，应 {expected.Count} 项）";
+                    return $"第 {i} 项现为 {Describe(actual)}，应为 {Describe(expected[i])}";
                 }
             }
             return null;

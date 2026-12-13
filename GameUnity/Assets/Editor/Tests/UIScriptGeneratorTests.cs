@@ -159,6 +159,104 @@ namespace DGame.Tests
             Assert.That(Directory.Exists(m_genDir), Is.False, "生成目录未被写");
         }
 
+        /// <summary>
+        /// 组件列表先比长度再逐项比引用：尾部空引用、缺项、空表、换序、等长空引用都由两种 CheckBindings 报出且检查不写盘，
+        /// GenerateBindings 修正后重新加载列表正确，再生成零写入。
+        /// </summary>
+        [Test]
+        public void ListDifferencesAreReportedThenRepaired()
+        {
+            var root = Node("TestBindList");
+            AddBind(root, "TestBindList", "UIWindow", m_genDir);
+            var row = Node("m_itemRow", root);
+            AddBind(row, "TestBindRow", "UIWidget", m_genDir);
+            Node("m_textFirst", row, TextType);
+            Node("m_imgSecond", row, ImageType);
+            var path = AssetDatabase.GetAssetPath(Save(root, "TestBindList"));
+            GenerateBindings(path);
+            Assert.That(CheckBindings(path), Is.Empty, "生成后的正常列表通过");
+            string[] genFiles = { $"{m_genDir}/TestBindList_Gen.g.cs", $"{m_genDir}/TestBindRow_Gen.g.cs" };
+
+            // 列表按正确列表的序号重排，-1 为空引用；根绑定的正确列表只有 m_itemRow 一项
+            var cases = new (string Name, string Node, int[] List, string Difference)[]
+            {
+                ("一项加尾部空引用", "TestBindList", new[] { 0, -1 }, "长度不同：现 2 项，应 1 项"),
+                ("末端多个空引用", "TestBindList/m_itemRow", new[] { 0, 1, -1, -1 }, "长度不同：现 4 项，应 2 项"),
+                ("缺项", "TestBindList/m_itemRow", new[] { 0 }, "长度不同：现 1 项，应 2 项"),
+                ("整表为空", "TestBindList/m_itemRow", new int[0], "长度不同：现 0 项，应 2 项"),
+                ("等长换序", "TestBindList/m_itemRow", new[] { 1, 0 }, "第 0 项现为 m_imgSecond(Image)，应为 m_textFirst(Text)"),
+                ("等长空引用", "TestBindList/m_itemRow", new[] { 0, -1 }, "第 1 项现为 空，应为 m_imgSecond(Image)"),
+            };
+            foreach (var (name, node, list, difference) in cases)
+            {
+                var expected = SetList(path, node, list);
+                var prefabBefore = File.ReadAllText(path);
+                var genBefore = genFiles.Select(File.ReadAllText).ToArray();
+
+                var issues = CheckBindings(path);
+                Assert.That(issues, Has.Count.EqualTo(1), name);
+                Assert.That(issues[0], Does.StartWith($"{path} 节点 {node}：").And.Contain(difference), name);
+
+                var loaded = PrefabUtility.LoadPrefabContents(path);
+                try
+                {
+                    var bind = Named(loaded, node.Split('/').Last()).GetComponent(BindType);
+                    var namesBefore = BoundNames(bind);
+                    issues = CheckBindings(loaded);
+                    Assert.That(issues, Has.Count.EqualTo(1), name);
+                    Assert.That(issues[0], Does.StartWith($"TestBindList 节点 {node}：").And.Contain(difference), name);
+                    Assert.That(BoundNames(bind), Is.EqualTo(namesBefore), $"{name}：检查不改已加载的列表");
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(loaded);
+                }
+                Assert.That(File.ReadAllText(path), Is.EqualTo(prefabBefore), $"{name}：检查不写 Prefab");
+                Assert.That(genFiles.Select(File.ReadAllText), Is.EqualTo(genBefore), $"{name}：检查不写生成文件");
+
+                Assert.That(GenerateBindings(path), Is.EqualTo(new[] { path }), $"{name}：只重写 Prefab 列表，生成文件不变");
+                loaded = PrefabUtility.LoadPrefabContents(path);
+                try
+                {
+                    var bind = Named(loaded, node.Split('/').Last()).GetComponent(BindType);
+                    Assert.That(BoundNames(bind), Is.EqualTo(expected), $"{name}：重新加载后列表顺序正确且无空项");
+                    Assert.That(Enumerable.Range(0, expected.Length).Select(i => BoundComponent(bind, i).GetType().Name),
+                        Is.EqualTo(node == "TestBindList" ? new[] { "RectTransform" } : new[] { "Text", "Image" }), $"{name}：组件类型正确");
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(loaded);
+                }
+                Assert.That(GenerateBindings(path), Is.Empty, $"{name}：修正后再生成零写入");
+                Assert.That(CheckBindings(path), Is.Empty, $"{name}：修正后检查通过");
+            }
+        }
+
+        /// <summary>把 node 上绑定组件的列表改成正确列表按 order 重排（-1 为空引用）并保存，返回正确列表的节点名。</summary>
+        private static string[] SetList(string path, string node, int[] order)
+        {
+            var root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var bind = Named(root, node.Split('/').Last()).GetComponent(BindType);
+                var correct = Enumerable.Range(0, BoundNames(bind).Length).Select(i => BoundComponent(bind, i)).ToArray();
+                var so = new SerializedObject(bind);
+                var list = so.FindProperty("m_components");
+                list.arraySize = order.Length;
+                for (int i = 0; i < order.Length; i++)
+                {
+                    list.GetArrayElementAtIndex(i).objectReferenceValue = order[i] < 0 ? null : correct[order[i]];
+                }
+                so.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                return correct.Select(component => component.gameObject.name).ToArray();
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
         /// <summary>生成文件里每个字段取的序号，正好指向列表里同名节点上的同类组件，且字段数等于列表长度。</summary>
         private static void AssertCodeMatchesList(string file, Component bind)
         {

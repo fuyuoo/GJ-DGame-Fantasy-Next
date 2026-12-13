@@ -23,6 +23,8 @@ namespace DGame.Tests
 
         public static IReadOnlyList<string> GenerateBindings(string prefabPath) => Invoke("GenerateBindings", prefabPath);
 
+        public static IReadOnlyList<string> CheckBindings(string prefabPath) => Invoke("CheckBindings", prefabPath);
+
         public static IReadOnlyList<string> CheckBindings(GameObject prefabRoot) => Invoke("CheckBindings", prefabRoot);
 
         public static IReadOnlyList<string> CheckAllBindings() => Invoke("CheckAllBindings");
