@@ -58,6 +58,7 @@ script_eval: return string.Join("\n", DGame.UIScriptGenerator.CheckAllBindings()
 
 - `script_eval` 里引用绑定组件写全名 `GameLogic.UIBindComponent`，否则报 CS0246。
 - **给已有手写界面首次生成**：先删手写分部里的字段声明再调 `GenerateBindings`；否则生成文件导入时触发的编译会报 CS0102 重名，随后 `script_recompile` 返回 `compilationFailed: true` 而 `errors` 为空（见 unity-cli）。
+- **在 Editor 外改了手写分部（增删回调）**：autoRefresh 关闭时，`GenerateBindings` 写出的生成文件会先于手写文件导入并触发编译，同样报 `compilationFailed: true` 而 `errors` 为空。先 `script_eval` 执行 `UnityEditor.AssetDatabase.Refresh()`，再调 `GenerateBindings`（#320 遇到 3 次）。
 - **改 Prefab 后必须重新生成**：增删、改名、移动带前缀的节点后调 `GenerateBindings`，再 `script_recompile`。组件列表与生成文件不一致时 EditMode `UIBindingConsistencyTests` 失败并报出 Prefab 与节点。
 - **控件回调**：按钮、开关总是生成监听和 `private partial` 回调；滑条只在 Prefab 里序列化的 `interactable` 开启时生成，关闭（只由代码设值，如进度条）只生成字段和取值。运行时禁用、父级 `CanvasGroup`、节点激活不参与判定。生成文件、剪贴板代码和 Inspector“生成实现类”的首次实现桩共用这条规则；场景实例按源 Prefab 判定，实例上的覆盖不算。切换滑条的 `interactable` 后重新生成，手写分部里的回调实现同步增删再 `script_recompile`（实现桩只在实现类不存在时写）。
 - 出错时不写任何文件，异常信息以“生成绑定失败，未写任何文件：”开头，每行一处，含 Prefab 路径与节点层级路径：前缀命中但节点上没有对应组件、同一绑定内字段重名、同一类名的多份模板生成结果不同、缺类名或 UI 类型。

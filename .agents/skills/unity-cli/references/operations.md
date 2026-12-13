@@ -49,9 +49,11 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 `script recompile` 和 `test run` 前分别检查 `test status`（MCP 为 `test_status`）。返回 `running` 时只轮询已有测试，不发送新编译或测试，不调用 `test cancel`；已有测试结束后重新核对工程身份和 Editor 状态，再继续自己的验证。无法确定测试状态时报告 blocked。`editor_status=ready` 不表示测试空闲，新 `test run` 会使旧收集器失效。
 
-每个阶段完成后才开始下一阶段。调用方记录总体截止时间：编译、单轮测试或等待已有测试默认各 300 秒，从触发阶段开始（等待已有测试从首次观察到 running 开始）计时；任务明确需要更长时间时提前确定期限。每次查询成功或收到相同状态不重置期限，轮询间隔 1–5 秒。编译需 `completed` / `up_to_date` 且无编译错误；明确失败、取消或错误时立即记录对应结果并停止依赖阶段。域重载期间仅重试查询，最多连续 5 次连接失败且仍受总体期限约束，重连后核对工程身份，不重发触发命令。编译返回后紧接着的 `test run` 报 “No Pipeline instance found” 表示域重载还没结束：查 `editor_status` 到 `domainReloadInProgress=false` 后重试一次。新增内嵌包或在 Editor 外改了 `Packages/` 后，`script_recompile` 带 `focus: true`（CLI `--focus true`），否则会一直返回 `up_to_date`。
+每个阶段完成后才开始下一阶段。调用方记录总体截止时间：编译、单轮测试或等待已有测试默认各 300 秒，从触发阶段开始（等待已有测试从首次观察到 running 开始）计时；任务明确需要更长时间时提前确定期限。每次查询成功或收到相同状态不重置期限，轮询间隔 1–5 秒。编译需 `completed` / `up_to_date` 且无编译错误；明确失败、取消或错误时立即记录对应结果并停止依赖阶段。域重载期间仅重试查询，最多连续 5 次连接失败且仍受总体期限约束，重连后核对工程身份，不重发触发命令。编译返回后紧接着的 `test run` 报 “No Pipeline instance found” 表示域重载还没结束：查 `editor_status` 到 `domainReloadInProgress=false` 后重试一次。新增内嵌包或在 Editor 外改了 `Packages/` 后，`script_recompile` 带 `focus: true`（CLI `--focus true`），否则会一直返回 `up_to_date`。CLI `script recompile` 只返回 `up_to_date`（无改动）、`compiling`（已触发）或 `failed`（上次编译错误仍在，退出码 6）；`triggered` 只出现在 `script recompile_status` 里（#318 实测）。
 
-启动 PlayMode 或联机夹具前用 `scene_list_open` 核对 `isDirty`，尤其留意临时实例移除后的未命名场景（`Run-UnityOnline.ps1` 自动核对，有未保存场景时 blocked）。优先独立加载和保存 Prefab。场景有未保存改动时先保护现场，避免保存对话框阻塞测试。关闭对话框后重新核对 Editor、测试和夹具状态。
+进出 Play 都会重载域：`editor_playmode_start` 之后先轮询 `editor_status` 到 `playMode=playing` 且 `domainReloadInProgress=false`，再发 `script_eval` 等调用；Editor 调用一次发一个，不在同一批里并行发出（#324 并行发出时断连 2 次、Invalid response 3 次）。
+
+启动 PlayMode 或联机夹具前用 `scene_list_open` 核对 `isDirty`，尤其留意临时实例移除后的未命名场景（`path`、`name` 为空字符串，不是 null；`Run-UnityOnline.ps1` 自动核对，有未保存场景时 blocked）。优先独立加载和保存 Prefab。场景有未保存改动时先保护现场，避免保存对话框阻塞测试。关闭对话框后重新核对 Editor、测试和夹具状态。
 
 读配置表单例（`SoundConfigMgr` 等 `*ConfigMgr`）或进 Play 走启动流程时，先 `scene_open` `Assets/Scenes/GameStart/GameStart.unity` 再进 Play：Edit 模式下 `script_eval` 取单例会因 `DontDestroyOnLoad` 抛异常，未命名场景里 `editor_playmode_start` 不走启动流程。
 
