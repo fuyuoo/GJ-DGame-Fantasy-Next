@@ -7,7 +7,10 @@ using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
 using GameLogic;
+using GameProto;
 
+if (args is ["--check-deployment-config", .. var check])
+    Environment.Exit(DeploymentConfigCheck.Run(check));
 if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
     throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
 bool exercise = args[4] == "exercise";
@@ -53,6 +56,12 @@ Client.Run(async () =>
     using var loginResponse = await authentication.Call(login);
     Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, "KCP 认证");
     var account = (A2C_LoginResponse)loginResponse!;
+    // 不改写响应里的地址：认证下发的区服与 Gate 必须是服务端所读配置目录（部署绑定或开发约定）里的区服表。
+    var configRoot = ConfigSystem.ResolveConfigRoot();
+    var zones = new TbServerConfig(ConfigSystem.CreateLoader(configRoot)("tbserverconfig")).dataList
+        .Select(server => (server.ID, server.Address, server.Port)).ToList();
+    var delivered = account.ServerInfoList.Select(server => (server.ServerID, server.Address, server.Port)).ToList();
+    Require(delivered.SequenceEqual(zones), $"认证响应下发 {configRoot} 的区服与 Gate 入口（{string.Join(",", delivered)}）");
     await LoginGate(gate, account);
 
     if (!exercise)

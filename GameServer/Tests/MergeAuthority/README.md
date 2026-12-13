@@ -12,19 +12,44 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 
 脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启两个阶段：
 
-- **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
+- **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
+- **认证响应**：两个阶段都不改写认证响应，逐条核对下发的区服 ID 与 Gate 地址、端口就是服务端所读配置目录里的 `TbServerConfig`。
 - **演练阶段（`-m Develop`）**：一个系统进程启动配置里的全部进程。
   - 开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件、完整状态字节和状态摘要。
   - 覆盖合法合成并解开遮罩、空源格拒绝、重复批次只结算一次、逻辑时间超前与倒退被拒后按快照恢复；测试丢弃首次确认作为应用层丢包模拟。
   - 之后逐条提交预设场景里的生产指令（合成出发射器、点击发射器、跳过充能、收取、释放、戳破、领取），用 GM 指令摆出自动发射器后提交两条自动补位（第一条补满八邻空格，第二条 `NothingToEmit`），再用 GM 指令生成气泡和临时奖励仓棋子，走通释放、收取、领取的成功路径，再买两次体力（免费一次只加体力、付费一次扣钻），然后是出售、删除、撤销、入包、出包、扩容，最后交付第 1 天的全部订单并领取日奖励换天，每条确认都与 Headless 一致。
   - 其中最后 8 条（含交付订单和领取日奖励）按断网积压处理：握手换支后一批补发，逐条拒绝原因、全部事件和最终状态与客户端本地预测（Headless）一致；再把同一批原样重发一次，交付和领取只结算一次。
   - 纯生产 3 个经营日（`ProductionOnlyThreeDays`）：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless（`--from-state`）跑固定时间脚本试玩 `orders-3days-fixed`，逐条提交，每条的拒绝原因、事件和状态摘要与 Headless 一致；断言指令里没有 GM 类型，3 个日奖励都领取、经营日到 4；到第 4 天（货架解锁日）后脚本再接商城结算与买货架棋子各一条，同样逐条比较（联机 PlayMode 到不了第 4 天，买货架棋子的服务端确认由这里覆盖）。只靠发射器产出、合成、交付和换天，证明服务端权威在纯生产下与共享规则一致。全部指令取开局逻辑时间，因为服务器拒绝晚于“收到时间 + 容差”（`CommandTimeToleranceSeconds`）的逻辑时间，而原脚本每步推进 1 秒。
-- **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。
+- **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。本版 Binary 复制到 `release/Configs/Binary`，由部署绑定 `DGAME_CONFIG_ROOT`、`DGAME_ENVIRONMENT`、`DGAME_PLAY_VERSION` 显式指定；演练阶段不绑定，沿用开发目录约定。
   - 持久化：通过正式登录和握手验证重启前的状态。
   - GM 拒绝：一批提交 `GmPutPiece` 与 `GmStoreReward`，断言非开发模式下业务成功、序号确认、两条都是 `GmNotAllowed`、零事件、快照字节不变。
   - 回执窗口：连续确认超过一个回执窗口的指令，重发窗口内最早的序号得到原确认，早一个序号得到 `BranchClosed`，再握手换支取得最后确认的快照。
 - **编码同源**：发送的指令由共享玩法指令经客户端同一份编码生成（项目文件链接 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs`），只有类型 99、多余参数这类故意构造的坏指令在测试里手写。`workflow.py verify --profile pre-merge` 的 `merge-authority-build` 步骤脱离 Unity 编译本工程，守住编码器只引用协议与共享玩法。
 - **日志**：日志与报告位于 `.agents/runs/merge-authority-<guid>/`，始终保留。MongoDB 数据目录 `database/`（约 200 MB）在 MongoDB 退出后按结果处理：通过即删；失败、blocked 或中断时保留，并打印“保留 MongoDB 数据目录：<路径>”和历史清理命令。删除失败只打印警告，不改退出码。历史目录用 `python -X utf8 .agents/scripts/workflow.py clean-fixture-db` 预览，删除见 [.agents/README.md](../../../.agents/README.md#联机夹具数据目录)。
+
+## 部署配置预检
+
+```powershell
+dotnet run --project GameServer/Tests/MergeAuthority -- --check-deployment-config
+```
+
+不启动 Fantasy、不连 Unity，也不经 PlayMode 夹具的地址覆盖。服务端就绪检查（`Hotfix/Scene/Shared/Helper/DeploymentCheck.cs`）、客户端认证入口解析（`GameLogic/NetworkMgr/AuthEntry.cs`）和认证响应的区服列表都编译同一份源码。不带参数时在 `.agents/runs/deployment-config-<guid>/` 复制本批导出，生成两组受控入口（回环、合成的内测组）和各类错误配置，逐场景打印 `PASS` / `FAIL`，通过后删除隔离目录：
+
+- 两组入口各在自己的版本目录：服务端就绪，客户端解析出各自的认证入口，认证响应下发各自的区服与 Gate，PlayVersion 不变；未绑定目录时仍按开发约定读取。
+- 非法端口、区服重复、空入口、配置目录缺失、缺表、错版本（含非同批导出的 Binary）、错环境和空环境标识都报出表、行、字段或缺失文件，不回落到其他目录。
+- 内测配置（`InviteOnly`）缺部署绑定、以 `-m Develop` 启动或缺签发材料时不得就绪；无法解析的签发材料只报变量名。
+- 区服 ID 都是 `Fantasy.jsonc` 里的 Gate Scene；客户端生成代码、Binary、JSON 不含签发字段或 RSA 密钥。
+
+检查一个实际发布目录时加 `--root <Binary 目录> --environment <环境标识> --play-version <PlayVersion> [--fantasy <Fantasy.jsonc>]`，通过时打印认证入口与各区服的 Gate。服务端启动时按同一份检查读取部署绑定（未绑定时为开发约定）：
+
+| 环境变量 | 内容 |
+|---|---|
+| `DGAME_CONFIG_ROOT` | 本版 Binary 目录，设置后只读这里 |
+| `DGAME_ENVIRONMENT` | 环境标识，须等于 `TbFuncParamConfig.EnvironmentId` |
+| `DGAME_PLAY_VERSION` | 本版 PlayVersion，须等于目录里规则装配出的版本 |
+| `DGAME_ACCOUNT_TOKEN_KEY` | 签发材料：Base64 编码的 PKCS#1 RSA 私钥（至少 2048 位），只由运行环境提供 |
+
+内测配置四项都必须提供。回环 `-m Develop` 未提供签发材料时用进程内临时材料；`-m Release` 缺材料不就绪。不通过时 `SceneLifecycle.OnCreate` 抛出，整个服务器启动失败。
 
 ## Unity 离线与联机 PlayMode
 

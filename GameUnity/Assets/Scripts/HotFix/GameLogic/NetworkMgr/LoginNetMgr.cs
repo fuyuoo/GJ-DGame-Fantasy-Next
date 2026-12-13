@@ -47,6 +47,16 @@ namespace GameLogic
 
         #region 账号注册与认证
 
+        /// <summary>认证入口只取功能参数表；不合法时记错误并按连接失败处理。</summary>
+        private static bool TryGetAuthEntry(out AuthEntry entry)
+        {
+            if (AuthEntry.TryResolve(TbFuncParamConfig.EnvironmentId, TbFuncParamConfig.AuthenticationAddress,
+                    TbFuncParamConfig.AuthenticationPort, out entry, out var error))
+                return true;
+            DLogger.Error($"认证入口配置无效：{error}");
+            return false;
+        }
+
         private async FTask<IResponse> SubmitAccountAsync<T>(T request, GameClientStatus status) where T : IRequest
         {
             if (!CanSubmitAccount)
@@ -56,7 +66,7 @@ namespace GameLogic
             var client = GameClient.Instance;
             try
             {
-                if (!await client.ConnectAsync(TbFuncParamConfig.AuthenticationAddress, TbFuncParamConfig.AuthenticationPort))
+                if (!TryGetAuthEntry(out var entry) || !await client.ConnectAsync(entry.Address, entry.Port))
                     return null;
 
                 client.Status = status;
@@ -204,8 +214,8 @@ namespace GameLogic
         private async FTask<bool> RefreshAuthTokenAsync()
         {
             var (username, password) = m_authCredentials;
-            if (string.IsNullOrEmpty(username) || !await GameClient.Instance.ConnectAsync(
-                    TbFuncParamConfig.AuthenticationAddress, TbFuncParamConfig.AuthenticationPort, showProgress: false))
+            if (string.IsNullOrEmpty(username) || !TryGetAuthEntry(out var entry) ||
+                !await GameClient.Instance.ConnectAsync(entry.Address, entry.Port, showProgress: false))
             {
                 return false;
             }

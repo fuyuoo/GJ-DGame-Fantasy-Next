@@ -21,8 +21,6 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
     
     public FuncParamConfig(ByteBuf _buf) 
     {
-        AccountTokenPublicKeyPem = _buf.ReadString();
-        AccountTokenPrivateKeyPem = _buf.ReadString();
         AccountTokenExpireTime = _buf.ReadInt();
         AccountValidIssuer = _buf.ReadString();
         AccountValidAudience = _buf.ReadString();
@@ -39,6 +37,8 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         RoleNameMixedMaxCount = _buf.ReadInt();
         RoleNameDigitMinCount = _buf.ReadInt();
         RoleNameDigitMaxCount = _buf.ReadInt();
+        EnvironmentId = _buf.ReadString();
+        InviteOnly = _buf.ReadBool();
         AuthenticationAddress = _buf.ReadString();
         AuthenticationPort = _buf.ReadInt();
         DefaultMaleModelID = _buf.ReadInt();
@@ -51,14 +51,6 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         return new FuncParamConfig(_buf);
     }
 
-    /// <summary>
-    /// 账号Token公钥
-    /// </summary>
-    public string AccountTokenPublicKeyPem;
-    /// <summary>
-    /// 账号Token私钥
-    /// </summary>
-    public string AccountTokenPrivateKeyPem;
     /// <summary>
     /// 账号Token过期时间(毫秒)
     /// </summary>
@@ -124,6 +116,14 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
     /// </summary>
     public int RoleNameDigitMaxCount;
     /// <summary>
+    /// 环境标识（非空），服务端启动时须与部署绑定一致
+    /// </summary>
+    public string EnvironmentId;
+    /// <summary>
+    /// 内测开关：只接纳受邀账号
+    /// </summary>
+    public bool InviteOnly;
+    /// <summary>
     /// 鉴权服务器地址
     /// </summary>
     public string AuthenticationAddress;
@@ -153,8 +153,6 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
 
     private void CopyToBase(FuncParamConfig other)
     {
-        other.AccountTokenPublicKeyPem = AccountTokenPublicKeyPem;
-        other.AccountTokenPrivateKeyPem = AccountTokenPrivateKeyPem;
         other.AccountTokenExpireTime = AccountTokenExpireTime;
         other.AccountValidIssuer = AccountValidIssuer;
         other.AccountValidAudience = AccountValidAudience;
@@ -171,6 +169,8 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         other.RoleNameMixedMaxCount = RoleNameMixedMaxCount;
         other.RoleNameDigitMinCount = RoleNameDigitMinCount;
         other.RoleNameDigitMaxCount = RoleNameDigitMaxCount;
+        other.EnvironmentId = EnvironmentId;
+        other.InviteOnly = InviteOnly;
         other.AuthenticationAddress = AuthenticationAddress;
         other.AuthenticationPort = AuthenticationPort;
         other.DefaultMaleModelID = DefaultMaleModelID;
@@ -203,8 +203,6 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
     public override string ToString()
     {
         return "{ "
-        + "AccountTokenPublicKeyPem:" + AccountTokenPublicKeyPem + ","
-        + "AccountTokenPrivateKeyPem:" + AccountTokenPrivateKeyPem + ","
         + "AccountTokenExpireTime:" + AccountTokenExpireTime + ","
         + "AccountValidIssuer:" + AccountValidIssuer + ","
         + "AccountValidAudience:" + AccountValidAudience + ","
@@ -221,6 +219,8 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         + "RoleNameMixedMaxCount:" + RoleNameMixedMaxCount + ","
         + "RoleNameDigitMinCount:" + RoleNameDigitMinCount + ","
         + "RoleNameDigitMaxCount:" + RoleNameDigitMaxCount + ","
+        + "EnvironmentId:" + EnvironmentId + ","
+        + "InviteOnly:" + InviteOnly + ","
         + "AuthenticationAddress:" + AuthenticationAddress + ","
         + "AuthenticationPort:" + AuthenticationPort + ","
         + "DefaultMaleModelID:" + DefaultMaleModelID + ","

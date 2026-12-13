@@ -26,6 +26,9 @@
     <Compile Include="../GameServer/Server/Entity/Luban/*.cs" Link="Luban/Runtime/%(Filename)%(Extension)" />
     <Compile Include="../GameServer/Server/Hotfix/Scene/Game/Merge/MergeRuleTables.cs" Link="Luban/MergeRuleTables.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Luban/MergeRuleRows.cs" />
+    <!-- 认证入口解析与客户端同一份；受控 Binary 夹具与配置预检（MergeAuthority）同一份。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/AuthEntry.cs" Link="Client/AuthEntry.cs" />
+    <Compile Include="../GameServer/Tests/MergeAuthority/LubanRowWriter.cs" Link="Luban/LubanRowWriter.cs" />
     <!-- 局面查找与 PlayMode 用例、Headless 是同一份。 -->
     <Compile Include="../GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs" Link="ProductionStepPicker.cs" />
   </ItemGroup>

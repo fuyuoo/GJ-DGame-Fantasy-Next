@@ -38,14 +38,6 @@ public partial class TbFuncParamConfig
     #endregion
 
     /// <summary>
-    /// 账号Token公钥
-    /// </summary>
-     public static string AccountTokenPublicKeyPem => Instance._data.AccountTokenPublicKeyPem;
-    /// <summary>
-    /// 账号Token私钥
-    /// </summary>
-     public static string AccountTokenPrivateKeyPem => Instance._data.AccountTokenPrivateKeyPem;
-    /// <summary>
     /// 账号Token过期时间(毫秒)
     /// </summary>
      public static int AccountTokenExpireTime => Instance._data.AccountTokenExpireTime;
@@ -109,6 +101,14 @@ public partial class TbFuncParamConfig
     /// 纯数字模式下最多字符数
     /// </summary>
      public static int RoleNameDigitMaxCount => Instance._data.RoleNameDigitMaxCount;
+    /// <summary>
+    /// 环境标识（非空），服务端启动时须与部署绑定一致
+    /// </summary>
+     public static string EnvironmentId => Instance._data.EnvironmentId;
+    /// <summary>
+    /// 内测开关：只接纳受邀账号
+    /// </summary>
+     public static bool InviteOnly => Instance._data.InviteOnly;
     /// <summary>
     /// 鉴权服务器地址
     /// </summary>

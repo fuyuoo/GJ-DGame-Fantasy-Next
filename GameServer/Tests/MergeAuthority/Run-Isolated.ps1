@@ -84,15 +84,26 @@ $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $configPath -Encod
 $dotnetPath = (Get-Command dotnet).Source
 $mongoLog = Join-Path $runDir 'mongo.log'
 $mongo = $null
+# 每次运行独立生成的临时签发材料，所有进程共用（Release 阶段 Authentication 与 Gate 分属不同进程），不写日志。
+$rsa = [System.Security.Cryptography.RSA]::Create(2048)
+try { $signingKey = [Convert]::ToBase64String($rsa.ExportRSAPrivateKey()) } finally { $rsa.Dispose() }
 $environment = @{
     DGAME_MERGE_TEST_MONGO = "mongodb://127.0.0.1:$mongoPort/?serverSelectionTimeoutMS=5000"
     DGAME_MERGE_TEST_USER = ('merge_' + [Guid]::NewGuid().ToString('N')).Substring(0, 24)
     DGAME_MERGE_TEST_PASSWORD = [Guid]::NewGuid().ToString('N')
+    DGAME_ACCOUNT_TOKEN_KEY = $signingKey
 }
+# 重启阶段按发布方式绑定版本目录、环境标识和 PlayVersion；演练阶段沿用开发目录约定。
+$releaseBinding = @('DGAME_CONFIG_ROOT', 'DGAME_ENVIRONMENT', 'DGAME_PLAY_VERSION')
 $previousEnvironment = @{}
-foreach ($name in $environment.Keys) {
+# PowerShell 把 $null 实参转成空串，会留下值为空的变量；未设置的用 [NullString] 删除。
+function Set-ProcessVariable([string] $Name, $Value) {
+    if ($null -eq $Value) { [Environment]::SetEnvironmentVariable($Name, [NullString]::Value) }
+    else { [Environment]::SetEnvironmentVariable($Name, $Value) }
+}
+foreach ($name in @($environment.Keys) + $releaseBinding) {
     $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
-    [Environment]::SetEnvironmentVariable($name, $environment[$name])
+    Set-ProcessVariable $name $environment[$name]
 }
 
 $passed = $false
@@ -118,6 +129,17 @@ try {
     $startupSeconds = 40
     foreach ($phase in $phases) {
         $mode = if ($phase -eq 'reload') { 'Release' } else { 'Develop' }
+        if ($phase -eq 'reload') {
+            # 发布方式：本版 Binary 复制到独立版本目录，由部署绑定显式指定；验收程序继承同一绑定，核对认证响应的区服来自该目录。
+            $releaseConfig = Join-Path $runDir 'release/Configs/Binary'
+            New-Item -ItemType Directory -Path $releaseConfig -Force | Out-Null
+            Copy-Item -Path (Join-Path $root 'GameServer/Configs/Binary/*.bytes') -Destination $releaseConfig
+            $funcParam = Get-Content -LiteralPath (Join-Path $root 'GameServer/Configs/Json/tbfuncparamconfig.json') -Raw | ConvertFrom-Json
+            $baseline = Get-Content -LiteralPath (Join-Path $runDir 'headless-baseline.json') -Raw | ConvertFrom-Json
+            [Environment]::SetEnvironmentVariable('DGAME_CONFIG_ROOT', $releaseConfig)
+            [Environment]::SetEnvironmentVariable('DGAME_ENVIRONMENT', @($funcParam)[0].EnvironmentId)
+            [Environment]::SetEnvironmentVariable('DGAME_PLAY_VERSION', $baseline.Version.PlayVersion)
+        }
         # 启动计划：每项一个系统进程及其日志，Expected 是该日志里应有的 Startup Complete 条数。
         $plan = @(if ($mode -eq 'Release') {
             foreach ($id in $processIds) {
@@ -176,6 +198,12 @@ try {
             }
         }
     }
+    # 日志与报告不得含签发材料：取临时私钥中段（各密钥开头相同）逐文件查找。
+    $marker = $signingKey.Substring(16, 64)
+    $leaked = @(Get-ChildItem -LiteralPath $runDir -File -Recurse | Where-Object { $_.FullName -notlike "$dbDir*" } |
+        Where-Object { Select-String -LiteralPath $_.FullName -Pattern $marker -SimpleMatch -Quiet })
+    if ($leaked.Count -gt 0) { throw "日志含签发材料：$(($leaked | ForEach-Object Name) -join '、')" }
+    "PASS 日志与报告不含签发材料（$(@(Get-ChildItem -LiteralPath $runDir -File -Recurse | Where-Object { $_.FullName -notlike "$dbDir*" }).Count) 个文件）"
     $passed = $true
 } finally {
     $mongoStopped = $false
@@ -187,7 +215,7 @@ try {
         $mongoStopped = $true
     } finally {
         foreach ($name in $previousEnvironment.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+            Set-ProcessVariable $name $previousEnvironment[$name]
         }
         # 通过的数据库没有排查价值，MongoDB 退出后删除；失败、blocked 或中断时保留现场。日志与报告都不删。
         if ($passed -and $mongoStopped) {

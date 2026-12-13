@@ -8,6 +8,7 @@ using Fantasy.Tasks;
 namespace Hotfix;
 
 // Scene 创建完成、开始对外服务之前执行。每种 Scene 一个生命周期类，用 [Collectible] 指定生效的 Scene 类型。
+// 每个生命周期先做本进程的部署就绪检查（DeploymentReadiness），不通过即抛出，整个服务器启动失败。
 
 /// <summary>
 /// Operations 场景是 AuthWorld 的单例入口，用于驱动账号库迁移。
@@ -17,6 +18,7 @@ public sealed class OperationsSceneLifecycle : SceneLifecycle
 {
     protected override async FTask OnCreate(Scene scene)
     {
+        DeploymentReadiness.Ensure();
         await scene.AddComponent<DatabaseComponent>().MigrateAsync();
     }
 }
@@ -29,6 +31,7 @@ public sealed class AddressSceneLifecycle : SceneLifecycle
 {
     protected override async FTask OnCreate(Scene scene)
     {
+        DeploymentReadiness.Ensure();
         await scene.AddComponent<DatabaseComponent>().MigrateAsync();
     }
 }
@@ -41,6 +44,7 @@ public sealed class AuthenticationSceneLifecycle : SceneLifecycle
 {
     protected override async FTask OnCreate(Scene scene)
     {
+        DeploymentReadiness.Ensure();
         // 账号管理组件，用于注册和登录
         scene.AddComponent<AccountManagerComponent>();
         // 账号 Jwt Token 组件，用于生成和验证 Token
@@ -57,10 +61,24 @@ public sealed class GateSceneLifecycle : SceneLifecycle
 {
     protected override async FTask OnCreate(Scene scene)
     {
+        DeploymentReadiness.Ensure();
         // 账号 Jwt Token 组件，用于生成和验证 Token
         scene.AddComponent<AccountJwtComponent>();
         // 账号数据管理组件
         scene.AddComponent<PlayerManagerComponent>();
+        await FTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// Game 场景按玩家结算二合指令，规则取自部署绑定的本版配置目录。
+/// </summary>
+[Collectible("Game")]
+public sealed class GameSceneLifecycle : SceneLifecycle
+{
+    protected override async FTask OnCreate(Scene scene)
+    {
+        DeploymentReadiness.Ensure();
         await FTask.CompletedTask;
     }
 }
