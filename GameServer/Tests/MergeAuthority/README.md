@@ -51,6 +51,31 @@ dotnet run --project GameServer/Tests/MergeAuthority -- --check-deployment-confi
 
 内测配置四项都必须提供。回环 `-m Develop` 未提供签发材料时用进程内临时材料；`-m Release` 缺材料不就绪。不通过时 `SceneLifecycle.OnCreate` 抛出，整个服务器启动失败。
 
+## 内测准入
+
+```powershell
+pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Invite.ps1
+```
+
+`mongod.exe` 查找与退出码同上；失败时打印 `FAIL 阶段「<阶段>」：<原因>`。与 `Run-Isolated.ps1` 一样用临时端口、独立 MongoDB 数据目录和临时签发材料，另把本批 Binary 复制成内测配置目录（环境 `invite-check`、`InviteOnly`），以部署绑定和 `-m Release` 每个进程 id 一个系统进程启动。逐行打印 `PASS [场景] 说明`，最后一行按场景汇总通过数：
+
+- **就绪拒绝**：同一内测配置以 `-m Develop` 启动、缺 `DGAME_ACCOUNT_TOKEN_KEY` 启动，都报 `部署未就绪` 且没有 `Startup Complete`。
+- **邀请开通和撤销**：KCP 注册被拒且不建账号；没有开通、`Invited=false` 的账号登录返回 `LOGIN_ACCOUNT_NOT_EXIST`，不签发授权。邀请工具开通的账号口令按独立盐的 PBKDF2-SHA512 保存，完成认证、选服、开局、合成（与 Headless 一致）与重登；最近区服只接受本认证会话的账号和配置里的区服，未配置区服的 Gate 登录不建角色。撤销时连发 4 批（每批 64 条），在第一批开始落库后写入撤销：持锁的批次完整结清一次，其余已转发的批次在 Game 玩家锁内被拒（服务端日志 `二合拒绝写档：角色 … 的邀请已撤销`），Game 排过锁后确认撤销；之后既有会话重发、断网补发、旧分支恢复、旧授权进 Gate（`RLOGIN_TOKEN_ERROR`）和再认证都被拒，存档序号与状态字节不变。邀请工具的诊断不含连接串里的合成标记。
+- **内测禁用在线 GM**：服务端直接收到 `GmPutPiece` 与 `GmStoreReward`，按序确认，两条均 `GmNotAllowed`、零事件、快照状态字节不变。
+- **脱敏**：运行目录的日志与报告不含签发材料和测试口令。
+
+### 邀请工具
+
+内测账号只由 `GameServer/Tools/InviteAccess` 开通和撤销，按部署的 Fantasy 配置连接 Authentication 所在 World 的账号库与 Game 所在 World 的玩家库，连接串里的 `${变量}` 从运行环境读取：
+
+```powershell
+dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> add <账号>      # 口令从标准输入读一行
+dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> revoke <账号> [--wait-seconds 30]
+dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> show <账号>
+```
+
+撤销先写玩家库、再写账号库的 `AccountRevocation`：认证、Gate 与 Game 即时拒绝；二合权威 Game（Gate 转发的那个）按 `TbFuncParamConfig.AccountRevokeCheckInterval` 取未确认的撤销，依次取得该账号各角色的玩家锁、等锁内批次结清后写确认时间，`revoke` 等到确认才以 0 退出。输出只有账号名、账号 Id 与时间，不含口令、哈希或连接串。
+
 ## Unity 离线与联机 PlayMode
 
 准备 .NET 10 SDK 与 MongoDB，确认 [项目 Unity CLI](../../../.agents/skills/unity-cli/references/operations.md#安装与验收) 可用。在本检出打开 `GameUnity` 的 Editor，从仓库根目录运行：
@@ -72,7 +97,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 - 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind`（共享核心 `MergeCommandType` 的整数值）和三个整数参数 `A`、`B`、`C`，参数含义与个数由共享核心按类型定义，客户端编码、Gate、Game 原样透传；回包按输入顺序返回每条拒绝码、领域事件（`CSMergeEvent`，字段同共享规则 `MergeEvent`）和最终快照。快照 `CSMergeSnapshot.State` 是完整玩法状态的字节，用 `MergeGame.Restore` 读取。
 - 逻辑时间由客户端用开局锚点加本机单调时钟生成，断网期间照常前进，每次打开玩法重新对时。服务端按指令携带的逻辑时间结算：晚于收到时间加容差（GameConfig `CommandTimeToleranceSeconds`）返回 `LogicalTimeAhead`，早于上一条已生效指令返回 `LogicalTimeRegressed`；两者都确认序号、状态不变，客户端重放对不上，按数据不一致走快照恢复。
 - 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`Sell`、`Delete`、`Undo`、`StoreToBag`、`TakeFromBag`、`ExpandBag`、`ClaimReward`、`DeliverOrder`、`ClaimDayReward`、`AutoEmit`（无参数）、`BuyStamina`（体力商品 ID）、`SettleShop`（无参数）、`BuyShelfPiece`（货架版本、格下标）、`RefreshShelf`（货架版本），以及 GM 生成 `GmPutPiece`、`GmStoreReward`。参数按 `MergeCommand` 工厂方法依次放在 `A`、`B`、`C`：`TakeFromBag` 为背包位置、目标格（`-1` 为行优先第一个空格），`DeliverOrder` 为订单 ID，`GmPutPiece` 为格子（`-1` 为行优先第一个空格）、棋子 ID、气泡秒数，`GmStoreReward` 为棋子 ID，其余见共享核心工厂方法。一批最多 `MergeGame.MaxCommandsPerBatch` 条，超出返回 `InvalidSequence`。
-- GM 生成是普通的批同步指令：客户端本地照常执行并上报，服务端只在开发环境（启动参数 `-m Develop`，`Host.CommandLineOptions.RuntimeMode`）用同一套规则结算；其余环境返回 `GmNotAllowed` 并确认序号，客户端重放对不上，按数据不一致走快照恢复。客户端入口是 GM 面板的快捷项（GM 配置表 `merge_put`、`merge_store`），只在 Editor 和开发包注册。未知类型或带了多余参数（`MergeCommand.TryCreate` 不通过）时返回 `UnsupportedCommand`，不确认序号、不改存档。
+- GM 生成是普通的批同步指令：客户端本地照常执行并上报，服务端只在开发环境的回环服务（启动参数 `-m Develop`，`Host.CommandLineOptions.RuntimeMode`，且 `TbFuncParamConfig.InviteOnly` 为 false）用同一套规则结算；其余环境返回 `GmNotAllowed` 并确认序号，客户端重放对不上，按数据不一致走快照恢复。客户端入口是 GM 面板的快捷项（GM 配置表 `merge_put`、`merge_store`），只在 Editor 和开发包注册。未知类型或带了多余参数（`MergeCommand.TryCreate` 不通过）时返回 `UnsupportedCommand`，不确认序号、不改存档。
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。同一分支内最近 `MaxCommandsPerBatch`（64）条已确认序号重发会返回原确认，批次内已确认的前缀也可安全重发；更早的序号返回 `BranchClosed`，客户端握手后按快照恢复。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
 - Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，并在业务成功时读取快照。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，保留当前原始待确认指令以便重试。

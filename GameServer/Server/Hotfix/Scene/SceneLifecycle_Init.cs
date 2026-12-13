@@ -79,6 +79,12 @@ public sealed class GameSceneLifecycle : SceneLifecycle
     protected override async FTask OnCreate(Scene scene)
     {
         DeploymentReadiness.Ensure();
+        // 撤销确认要排玩家锁，只在 Gate 实际转发的那个 Game 上运行。
+        if (MergeAuthorityScene.Is(scene))
+        {
+            scene.AddComponent<AccountRevocationComponent>();
+        }
+
         await FTask.CompletedTask;
     }
 }

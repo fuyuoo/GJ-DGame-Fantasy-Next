@@ -50,6 +50,10 @@ public partial class TbFuncParamConfig
     /// </summary>
      public static string AccountValidAudience => Instance._data.AccountValidAudience;
     /// <summary>
+    /// 撤销邀请的确认间隔(毫秒)：Game 按此间隔在玩家锁内确认撤销
+    /// </summary>
+     public static int AccountRevokeCheckInterval => Instance._data.AccountRevokeCheckInterval;
+    /// <summary>
     /// 注册Session的延迟销毁时间(毫秒)(短链接)
     /// </summary>
      public static int AccountRegisterSessionLifeTime => Instance._data.AccountRegisterSessionLifeTime;

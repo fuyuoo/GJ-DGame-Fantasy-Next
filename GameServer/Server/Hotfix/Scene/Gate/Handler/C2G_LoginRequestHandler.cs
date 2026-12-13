@@ -38,6 +38,14 @@ public sealed class C2G_LoginRequestHandler : MessageRPC<C2G_LoginRequest, G2C_L
             return;
         }
 
+        // 邀请已撤销：撤销前签发的旧授权不得再进入 Gate。回复明确拒绝供客户端返回登录，会话稍后关闭。
+        if (await AccountAccess.IsRevoked(scene.World.Database, accountId))
+        {
+            response.ErrorCode = ErrorCode.RLOGIN_TOKEN_ERROR;
+            session.SetLifeTime(TbFuncParamConfig.OldSessionLifeTime);
+            return;
+        }
+
         var playerManagerComponent = scene.GetComponent<PlayerManagerComponent>();
 
         if (playerManagerComponent.TryGet(accountId, request.ServerID, out var playerData))

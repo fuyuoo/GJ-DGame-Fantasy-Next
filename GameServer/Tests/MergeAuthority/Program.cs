@@ -11,6 +11,13 @@ using GameProto;
 
 if (args is ["--check-deployment-config", .. var check])
     Environment.Exit(DeploymentConfigCheck.Run(check));
+if (args is ["--invite-config", var inviteRoot])
+    Environment.Exit(InviteCheck.WriteConfig(inviteRoot));
+if (args is ["--invite", .. var invite] && invite.Length == 6)
+{
+    Client.Run(async () => await InviteCheck.Run(invite));
+    return;
+}
 if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
     throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
 bool exercise = args[4] == "exercise";

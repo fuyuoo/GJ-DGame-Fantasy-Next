@@ -3,6 +3,7 @@
     "AccountTokenExpireTime": 300000,
     "AccountValidIssuer": "Fantasy",
     "AccountValidAudience": "Fantasy",
+    "AccountRevokeCheckInterval": 1000,
     "AccountRegisterSessionLifeTime": 2000,
     "RecentServerMaxCount": 4,
     "OldSessionLifeTime": 3000,

@@ -1,6 +1,4 @@
-﻿using System.Security.Cryptography;
-using System.Text;
-using Fantasy;
+﻿using Fantasy;
 using Fantasy.Tasks;
 using Fantasy.Entitas;
 using Fantasy.Helper;
@@ -28,6 +26,12 @@ public static class AccountManagerComponentSystem
             return ErrorCode.REGISTER_INVALID_PARAMETER;
         }
 
+        // 内测只接纳受控邀请流程开通的账号，公开注册一律拒绝。
+        if (TbFuncParamConfig.InviteOnly)
+        {
+            return ErrorCode.REGISTER_UNKNOW_EORROR;
+        }
+
         try
         {
             var scene = self.Scene;
@@ -43,14 +47,11 @@ public static class AccountManagerComponentSystem
                     return ErrorCode.REGISTER_ACCOUNT_EXISTS;
                 }
                 
-                // MD5加密密码 转为全小写
-                var hashPassword = Md5Format(password);
-
                 // 创角新账号 并持久化到数据库
                 using var account = Entity.Create<Account>(scene, isPool: false);
 
                 account.Username = username;
-                account.Password = hashPassword;
+                account.PasswordHash = PasswordHash.Create(password);
                 account.CreateTime = TimeHelper.Now;
                 // 插入数据库 如果存在则不插入
                 await worldDataBase.Insert(account);
@@ -91,16 +92,14 @@ public static class AccountManagerComponentSystem
             // 从数据库查询账号
             var account = await worldDataBase.First<Account>(d => d.Username == username);
 
-            if (account == null)
+            // 内测未受邀、已撤销的账号按不存在处理，不透露账号状态。
+            if (account == null || (TbFuncParamConfig.InviteOnly && !account.Invited) ||
+                await AccountAccess.IsRevoked(worldDataBase, account.Id))
             {
-                // 账号不存在
                 return new AccountLoginResult(ErrorCode.LOGIN_ACCOUNT_NOT_EXIST);
             }
 
-            // 校验密码 MD5加密密码 转为全小写
-            var hashPassword = Md5Format(password);
-
-            if (hashPassword != account.Password)
+            if (!PasswordHash.Verify(password, account.PasswordHash))
             {
                 // 密码错误
                 return new AccountLoginResult(ErrorCode.LOGIN_ACCOUNT_EXISTS_PASSWORD_ERROR);
@@ -144,7 +143,8 @@ public static class AccountManagerComponentSystem
         var worldDataBase = scene.World.Database;
         var account = await worldDataBase.Query<Account>(roleId);
 
-        if (account == null)
+        if (account == null || (TbFuncParamConfig.InviteOnly && !account.Invited) ||
+            await AccountAccess.IsRevoked(worldDataBase, roleId))
         {
             return;
         }
@@ -198,7 +198,4 @@ public static class AccountManagerComponentSystem
 
         return result;
     }
-
-    private static string Md5Format(string password)
-        => Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(password))).ToLower();
 }

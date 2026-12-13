@@ -1,8 +1,8 @@
 using Fantasy;
-using Fantasy.ConfigTable;
 using Fantasy.Exceptions;
 using Fantasy.Network;
 using Fantasy.Tasks;
+using MongoDB.Driver;
 
 namespace Hotfix;
 
@@ -82,7 +82,7 @@ internal static class MergeGate
             return unauthorized;
         }
 
-        var game = Config.Server.GetSceneBySceneType(session.Scene.SceneConfig.WorldConfigId, "Game").FirstOrDefault();
+        var game = MergeAuthorityScene.Of(session.Scene.SceneConfig.WorldConfigId);
         if (game == null)
         {
             request.Dispose();
@@ -94,6 +94,15 @@ internal static class MergeGate
 
         try
         {
+            // 邀请已撤销的账号不再转发；已转发的由 Game 在玩家锁内再查一次。
+            if (await AccountAccess.IsRevoked(session.Scene.World.Database, player.AccountID))
+            {
+                request.Dispose();
+                var revoked = G2Game_MergeResponse.Create();
+                revoked.Status = (int)MergePlayStatus.NotAuthenticated;
+                return revoked;
+            }
+
             var response = await session.Scene.PeerMessenger.Call(game.PeerId, request);
             if (response.ErrorCode == 0 && response is G2Game_MergeResponse merge)
                 return merge;
@@ -101,7 +110,7 @@ internal static class MergeGate
             using (response)
                 return Unavailable(response.ErrorCode);
         }
-        catch (Exception error) when (error is TimeoutException or PeerDisconnectedException)
+        catch (Exception error) when (error is TimeoutException or PeerDisconnectedException or MongoException)
         {
             return Unavailable();
         }

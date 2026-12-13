@@ -24,6 +24,7 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         AccountTokenExpireTime = _buf.ReadInt();
         AccountValidIssuer = _buf.ReadString();
         AccountValidAudience = _buf.ReadString();
+        AccountRevokeCheckInterval = _buf.ReadInt();
         AccountRegisterSessionLifeTime = _buf.ReadInt();
         RecentServerMaxCount = _buf.ReadInt();
         OldSessionLifeTime = _buf.ReadInt();
@@ -63,6 +64,10 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
     /// 受众
     /// </summary>
     public string AccountValidAudience;
+    /// <summary>
+    /// 撤销邀请的确认间隔(毫秒)：Game 按此间隔在玩家锁内确认撤销
+    /// </summary>
+    public int AccountRevokeCheckInterval;
     /// <summary>
     /// 注册Session的延迟销毁时间(毫秒)(短链接)
     /// </summary>
@@ -156,6 +161,7 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         other.AccountTokenExpireTime = AccountTokenExpireTime;
         other.AccountValidIssuer = AccountValidIssuer;
         other.AccountValidAudience = AccountValidAudience;
+        other.AccountRevokeCheckInterval = AccountRevokeCheckInterval;
         other.AccountRegisterSessionLifeTime = AccountRegisterSessionLifeTime;
         other.RecentServerMaxCount = RecentServerMaxCount;
         other.OldSessionLifeTime = OldSessionLifeTime;
@@ -206,6 +212,7 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         + "AccountTokenExpireTime:" + AccountTokenExpireTime + ","
         + "AccountValidIssuer:" + AccountValidIssuer + ","
         + "AccountValidAudience:" + AccountValidAudience + ","
+        + "AccountRevokeCheckInterval:" + AccountRevokeCheckInterval + ","
         + "AccountRegisterSessionLifeTime:" + AccountRegisterSessionLifeTime + ","
         + "RecentServerMaxCount:" + RecentServerMaxCount + ","
         + "OldSessionLifeTime:" + OldSessionLifeTime + ","
