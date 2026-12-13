@@ -239,7 +239,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return SkipAndPopTwice();
         yield return ClickDetailButton(Find("m_btnSave"));
         yield return Click(Find("m_btnCloseBoard"));
-        yield return OpenGmBoard(Find("MergeGmEntry"));
+        yield return OpenGmBoard(Find("m_btnGm"));
         Assert.That(session.State.Cells[right], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId), "重进读到已保存的棋盘");
         yield return Tap(right);
         yield return Tap(right);

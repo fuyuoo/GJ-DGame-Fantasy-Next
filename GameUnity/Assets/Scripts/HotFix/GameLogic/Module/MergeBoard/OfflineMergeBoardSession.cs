@@ -19,6 +19,8 @@ namespace GameLogic
         private MergeGame m_game;
         // 已生效的指令数；下一条指令的序号是它加 1，和存档一起保存。
         private long m_sequence;
+        // 存档读不出来：原件留着，保存不覆盖它，只有确认清空才删掉。
+        private bool m_unreadable;
 
         public MergeRules Rules { get; }
         public IMergeQuery State => m_game.State;
@@ -65,6 +67,7 @@ namespace GameLogic
                     Reset();
                 }
                 Notice = null;
+                m_unreadable = false;
             }
             // 存档版本含配置指纹，改表后旧档对不上；版本不符和内容损坏都是 InvalidDataException。
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException
@@ -73,12 +76,21 @@ namespace GameLogic
                 DLogger.Error("GM 离线棋盘读档失败：{0}", error.Message);
                 Reset();
                 Notice = G.R(TEXT_LOAD_FAILED);
+                m_unreadable = true;
             }
             GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
         }
 
+        /// <summary>写到临时文件再替换原档，写入失败时原档不变；读不出的原档不覆盖，提示先清空。</summary>
         public void Save()
         {
+            if (m_unreadable)
+            {
+                Notice = G.R(TEXT_LOAD_FAILED);
+                GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
+                return;
+            }
+
             Write(() =>
             {
                 string directory = Path.GetDirectoryName(m_path);
@@ -104,12 +116,14 @@ namespace GameLogic
             GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
         }
 
+        /// <summary>界面确认后才调用；删除失败时原档和当前棋盘都不变。</summary>
         public void Clear()
         {
             Write(() =>
             {
                 File.Delete(m_path);
                 Reset();
+                m_unreadable = false;
             }, TEXT_CLEARED, TEXT_CLEAR_FAILED);
             GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(this);
         }

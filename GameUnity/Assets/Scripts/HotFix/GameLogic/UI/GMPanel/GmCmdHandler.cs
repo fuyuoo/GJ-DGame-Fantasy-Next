@@ -9,11 +9,10 @@ namespace GameLogic
         public void Init()
         {
             RegisterGmCmd("gc", Gc);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // 二合命令在内测包里也要用（登录页 GM 入口进离线棋盘）；在线棋盘是否接受见 OpenBoardSession。
             RegisterGmCmd("merge_offline", OpenMergeBoard);
             RegisterGmCmd("merge_put", PutMergePiece);
             RegisterGmCmd("merge_store", StoreMergeReward);
-#endif
         }
 
         public void RegisterGmCmd(string cmd, HandleGM func)
@@ -33,7 +32,6 @@ namespace GameLogic
             GameModule.ResourceModule.ForceUnloadUnusedAssets(true);
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
         private void OpenMergeBoard(List<string> parameters)
         {
             var ui = GameModule.UIModule;
@@ -44,13 +42,16 @@ namespace GameLogic
             ui.ShowWindow<GmMergeBoardUI>(session);
         }
 
-        /// <summary>当前打开的棋盘页的会话：GM 离线棋盘或在线棋盘；没有打开棋盘页为空。</summary>
+        /// <summary>
+        /// 当前打开的棋盘页的会话：GM 离线棋盘，或在线棋盘（仅 <see cref="ClientGM.OnlineAllowed"/>）；没有可用的棋盘为空。
+        /// 内测在线时为空：面板快捷项、快捷键和直接分发都不会往确认账本加 GM 指令。
+        /// </summary>
         private static IMergeBoardSession OpenBoardSession()
         {
             var ui = GameModule.UIModule;
             if (ui.GetWindow<GmMergeBoardUI>() != null)
                 return GameModule.OfflineMergeBoard;
-            return ui.GetWindow<MergeBoardUI>() != null ? GameModule.OnlineMergeBoard : null;
+            return ClientGM.OnlineAllowed && ui.GetWindow<MergeBoardUI>() != null ? GameModule.OnlineMergeBoard : null;
         }
 
         /// <summary>
@@ -80,6 +81,5 @@ namespace GameLogic
             if (session?.State != null && parameters.Count > 0 && int.TryParse(parameters[0], out int piece))
                 session.TrySubmit(MergeCommand.GmStoreReward(piece), out _);
         }
-#endif
     }
 }

@@ -3793,5 +3793,13 @@
       "打破",
       "Pop"
     ]
+  },
+  {
+    "ID": 51000400,
+    "ArgNum": 0,
+    "Content": [
+      "账号或密码错误",
+      "Incorrect account or password."
+    ]
   }
 ]

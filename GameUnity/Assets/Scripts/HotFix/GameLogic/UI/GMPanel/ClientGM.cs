@@ -12,6 +12,18 @@ namespace GameLogic
 
     public class ClientGM : Singleton<ClientGM>, IUpdate
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private static readonly bool s_development = true;
+#else
+        private static readonly bool s_development = false;
+#endif
+
+        /// <summary>登录页显示 GM 入口：开发环境和内测包（内测只开本地离线棋盘与快捷项）。</summary>
+        public static bool EntryEnabled => s_development || GameProto.TbFuncParamConfig.InviteOnly;
+
+        /// <summary>在线棋盘接受 GM 指令：与服务端 AllowGm 同一条件，开发环境且不是内测。</summary>
+        public static bool OnlineAllowed => s_development && !GameProto.TbFuncParamConfig.InviteOnly;
+
         private readonly Dictionary<string, HandleGM> m_cmdDict = new Dictionary<string, HandleGM>();
 
         private readonly List<CacheGm> m_commendCfgList = new List<CacheGm>();

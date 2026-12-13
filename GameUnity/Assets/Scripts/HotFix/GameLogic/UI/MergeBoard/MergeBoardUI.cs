@@ -26,6 +26,7 @@ namespace GameLogic
         private const int TEXT_CLEAR = 51000009;
         private const int TEXT_CONFIRM_CLEAR = 51000010;
         private const int TEXT_RETRY = 51000011;
+        private const int TEXT_CANCEL = 51000244;
         private const int TEXT_FREE = 51000016;
         private const int TEXT_GET = 51000017;
         // 来源 TopBarViewAdapter：顶栏打开商城时播。
@@ -65,6 +66,8 @@ namespace GameLogic
             m_offline = session as OfflineMergeBoardSession;
             m_btnSave.gameObject.SetActive(m_offline != null);
             m_btnClear.gameObject.SetActive(m_offline != null);
+            // 离线棋盘的触屏 GM 入口：打开本地快捷项；在线棋盘没有。
+            m_btnBoardGm.gameObject.SetActive(m_offline != null);
             m_btnCloseBoard.gameObject.SetActive(CanEscClose);
             m_staminaPopup = new MergeStaminaPopupData { Buy = BuyStaminaFrom };
             m_shopData = new MergeShopData
@@ -145,6 +148,7 @@ namespace GameLogic
             if (shop != null)
                 m_viewLogic.OnShopOpened();
             m_btnShop.gameObject.SetActive(shop == null);
+            m_btnBoardGm.gameObject.SetActive(m_offline != null && shop == null);
             m_canvasTopBar.overrideSorting = shop != null;
             SortTopBar();
         }
@@ -178,17 +182,36 @@ namespace GameLogic
 
         private partial void OnClickUndoBtn() => m_viewLogic.Undo();
 
-        private partial void OnClickSaveBtn() => m_offline.Save();
+        // 等待确认清空时，保存按钮是“取消”：保存和清空不穿插。
+        private partial void OnClickSaveBtn()
+        {
+            if (m_confirmClear)
+                SetConfirmClear(false);
+            else
+                m_offline.Save();
+        }
+
+        private partial void OnClickBoardGmBtn()
+        {
+            SetConfirmClear(false);
+            GameModule.UIModule.ShowWindowAsync<GMPanel>();
+        }
 
         private partial void OnClickPieceDetailBtn() => m_viewLogic.OpenSelectedDetail();
 
-        // 清空要连点两次：第一次把按钮文字换成确认。
+        // 清空要确认：第一次点把清空换成“确认清空”、保存换成“取消”，再点清空才删存档。
         private partial void OnClickClearBtn()
         {
             if (m_confirmClear)
                 m_offline.Clear();
-            m_confirmClear = !m_confirmClear;
-            m_textBoardClear.text = G.R(m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
+            SetConfirmClear(!m_confirmClear);
+        }
+
+        private void SetConfirmClear(bool confirm)
+        {
+            m_confirmClear = confirm;
+            m_textBoardSave.text = G.R(confirm ? TEXT_CANCEL : TEXT_SAVE);
+            m_textBoardClear.text = G.R(confirm ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
@@ -288,10 +311,7 @@ namespace GameLogic
             m_textFeedback.text = data.Description;
             m_textBagCount.text = data.BagCapacity > 0 ? $"{data.BagCount}/{data.BagCapacity}" : string.Empty;
             if (m_offline != null)
-            {
-                m_textBoardSave.text = G.R(TEXT_SAVE);
-                m_textBoardClear.text = G.R(m_confirmClear ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
-            }
+                SetConfirmClear(m_confirmClear);
             m_btnRetry.gameObject.SetActive(data.CanRetry);
             if (data.CanRetry)
                 m_textBoardRetry.text = G.R(TEXT_RETRY);

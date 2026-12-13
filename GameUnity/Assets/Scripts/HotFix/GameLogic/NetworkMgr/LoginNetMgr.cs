@@ -6,8 +6,26 @@ using GameProto;
 
 namespace GameLogic
 {
+    /// <summary>断线后重新进入 Gate 的结果。</summary>
+    internal enum GateEntry
+    {
+        Entered,
+        /// <summary>连不上或暂时失败，按原有续玩路径继续重试。</summary>
+        Failed,
+        /// <summary>Gate 不认授权，用本次登录的口令重新认证也被明确拒绝（邀请撤销、账号失效）：不再重试。</summary>
+        Rejected
+    }
+
     public class LoginNetMgr : DataCenterModule<LoginNetMgr>
     {
+        // 认证服务的账号错误码：账号不存在（内测下未受邀、已撤销、口令错误也回它）、口令错误。
+        private const uint ACCOUNT_NOT_EXIST = 1005;
+        private const uint WRONG_PASSWORD = 1006;
+        // 登录页对账号错误只给一句提示，不区分原因。
+        private const uint TEXT_WRONG_ACCOUNT = 51000400;
+        private const uint TEXT_LOGIN_EXPIRED = 51000235;
+
+        // 本次登录的口令只留在内存里供断线重连时静默重新认证；退出、取消、换号或被拒时清掉。
         private (string Username, string Password) m_authCredentials;
         private IRequest m_accountRequest;
         internal bool CanSubmitAccount => m_accountRequest == null && !LoggingIntoGame;
@@ -28,6 +46,13 @@ namespace GameLogic
                 GameModule.UIModule.CloseAllWindows();
             CancelLogin();
             GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+        }
+
+        /// <summary>授权被服务器明确拒绝：停止重连、清掉授权和待确认指令，回到登录页并提示重新登录。</summary>
+        internal void ExpireLogin()
+        {
+            ReturnToLogin();
+            GameModule.UIModule.ShowErrorTipsUI(TEXT_LOGIN_EXPIRED);
         }
 
         public override void OnInit()
@@ -84,8 +109,11 @@ namespace GameLogic
             }
         }
 
+        /// <summary>内测只接纳预置的受邀账号，客户端不发注册（服务端也拒绝）。</summary>
         public async FTask RegisterRequest(string username, string password)
         {
+            if (TbFuncParamConfig.InviteOnly)
+                return;
             using var request = C2A_RegisterRequest.Create(autoReturn: false);
             request.UserName = username;
             request.Password = password;
@@ -107,7 +135,8 @@ namespace GameLogic
 
             if (response.ErrorCode != 0)
             {
-                GameModule.UIModule.ShowTipsUI(response.ErrorCode);
+                GameModule.UIModule.ShowTipsUI(response.ErrorCode is ACCOUNT_NOT_EXIST or WRONG_PASSWORD
+                    ? TEXT_WRONG_ACCOUNT : response.ErrorCode);
                 return;
             }
 
@@ -127,7 +156,8 @@ namespace GameLogic
             LoggingIntoGame = true;
             try
             {
-                using var login = await RequestGateLoginAsync();
+                var (gateLogin, _) = await RequestGateLoginAsync();
+                using var login = gateLogin;
                 if (login == null)
                     return;
 
@@ -151,29 +181,27 @@ namespace GameLogic
             }
         }
 
-        internal async FTask<bool> AuthenticateGateAsync(bool reconnecting)
+        internal async FTask<GateEntry> AuthenticateGateAsync(bool reconnecting)
         {
-            using var login = await RequestGateLoginAsync(reconnecting);
+            var (gateLogin, rejected) = await RequestGateLoginAsync(reconnecting);
+            using var login = gateLogin;
             if (login == null)
-                return false;
+                return rejected ? GateEntry.Rejected : GateEntry.Failed;
             DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
-            return true;
+            return GateEntry.Entered;
         }
 
-        private async FTask<G2C_LoginResponse> RequestGateLoginAsync(bool reconnecting = false, bool quiet = false)
+        /// <returns>Gate 登录成功时的响应；重连时授权和重新认证都被明确拒绝则 Rejected 为 true。</returns>
+        private async FTask<(G2C_LoginResponse Login, bool Rejected)> RequestGateLoginAsync(bool reconnecting = false,
+            bool quiet = false)
         {
             quiet |= reconnecting;
-            var quickAuthSaveData = QuickAuthSaveData.Get;
-            if (quickAuthSaveData == null)
-            {
-                return null;
-            }
-
-            if (quickAuthSaveData.Token == null)
+            string token = LoginDataMgr.Instance.Token;
+            if (token == null)
             {
                 if (!quiet)
                     GameModule.UIModule.ShowTipsUI(51000235);
-                return null;
+                return (null, false);
             }
 
             var curSveInfo = LoginDataMgr.Instance.CurServerInfo;
@@ -181,37 +209,44 @@ namespace GameLogic
             {
                 if (!quiet)
                     GameModule.UIModule.ShowTipsUI(51000228);
-                return null;
+                return (null, false);
             }
 
             if (!await GameClient.Instance.ConnectAsync(curSveInfo.Address, curSveInfo.Port,
                     showProgress: !quiet))
             {
-                return null;
+                return (null, false);
             }
 
             GameClient.Instance.Status = GameClientStatus.StatusLogin;
             using var request = C2G_LoginRequest.Create(autoReturn: false);
-            request.Token = quickAuthSaveData.Token;
+            request.Token = token;
             request.ServerID = curSveInfo.ServerID;
 
             var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: true);
             if (result is G2C_LoginResponse { ErrorCode: 0 } login)
             {
                 GameClient.Instance.Status = GameClientStatus.StatusEnter;
-                return login;
+                return (login, false);
             }
 
             using var response = result;
             GameClient.Instance.Disconnect();
-            if (reconnecting && await RefreshAuthTokenAsync())
-                return await RequestGateLoginAsync(quiet: true);
+            // 授权失效时 Gate 可能直接断开而不回包，重连时一律用本次登录的口令重新认证一次。
+            if (reconnecting)
+            {
+                bool? refreshed = await RefreshAuthTokenAsync();
+                if (refreshed == true)
+                    return await RequestGateLoginAsync(quiet: true);
+                return (null, refreshed == null);
+            }
             if (!quiet && response is G2C_LoginResponse failure)
                 GameModule.UIModule.ShowTipsUI(failure.ErrorCode);
-            return null;
+            return (null, false);
         }
 
-        private async FTask<bool> RefreshAuthTokenAsync()
+        /// <returns>取得新授权为 true；连不上或暂时失败为 false；账号被明确拒绝为 null（同时清掉本次登录的口令和授权）。</returns>
+        private async FTask<bool?> RefreshAuthTokenAsync()
         {
             var (username, password) = m_authCredentials;
             if (string.IsNullOrEmpty(username) || !TryGetAuthEntry(out var entry) ||
@@ -227,10 +262,19 @@ namespace GameLogic
             var (result, _) = await GameClient.Instance.CallWithDeadlineAsync(request, disconnectOnTimeout: true);
             using var response = result;
             GameClient.Instance.Disconnect();
-            if (response is not A2C_LoginResponse { ErrorCode: 0 } login)
-                return false;
-            QuickAuthSaveData.Get.Token = login.Token;
-            return true;
+            if (response is A2C_LoginResponse { ErrorCode: 0 } login)
+            {
+                LoginDataMgr.Instance.Token = login.Token;
+                return true;
+            }
+
+            if (response is A2C_LoginResponse { ErrorCode: ACCOUNT_NOT_EXIST or WRONG_PASSWORD })
+            {
+                m_authCredentials = default;
+                LoginDataMgr.Instance.Token = null;
+                return null;
+            }
+            return false;
         }
 
         #endregion

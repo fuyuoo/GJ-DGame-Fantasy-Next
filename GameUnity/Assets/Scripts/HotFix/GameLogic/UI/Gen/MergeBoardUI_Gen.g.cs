@@ -76,6 +76,7 @@ namespace GameLogic
 		private Text m_textDiamond;
 		private Transform m_tfDiamondImg;
 		private Button m_btnShop;
+		private Button m_btnBoardGm;
 
 		protected override void ScriptGenerator()
 		{
@@ -140,6 +141,7 @@ namespace GameLogic
 			m_textDiamond = m_bindComponent.GetComponent<Text>(57);
 			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(58);
 			m_btnShop = m_bindComponent.GetComponent<Button>(59);
+			m_btnBoardGm = m_bindComponent.GetComponent<Button>(60);
 			m_btnBag.onClick.AddListener(OnClickBagBtn);
 			m_btnCloseBoard.onClick.AddListener(OnClickCloseBoardBtn);
 			m_btnPieceDetail.onClick.AddListener(OnClickPieceDetailBtn);
@@ -155,6 +157,7 @@ namespace GameLogic
 			m_btnDay.onClick.AddListener(OnClickDayBtn);
 			m_btnStaminaAdd.onClick.AddListener(OnClickStaminaAddBtn);
 			m_btnShop.onClick.AddListener(OnClickShopBtn);
+			m_btnBoardGm.onClick.AddListener(OnClickBoardGmBtn);
 		}
 
 		#endregion
@@ -190,6 +193,8 @@ namespace GameLogic
 		private partial void OnClickStaminaAddBtn();
 
 		private partial void OnClickShopBtn();
+
+		private partial void OnClickBoardGmBtn();
 
 		#endregion
 	}
