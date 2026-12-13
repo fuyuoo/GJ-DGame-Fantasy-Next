@@ -6,8 +6,8 @@
 只写源表，不导表；表、Bean、枚举的登记在 Datas/Defines/ 手工维护。导入后走
 `python .agents/scripts/workflow.py luban preview` → 审批 → `apply`。
 
-重写范围：棋子配置表、棋子文本表、格子状态配置表、初始棋盘配置表、背包扩容配置表、订单配置表、日奖励配置表，
-每次运行整表重写。
+重写范围：棋子配置表、棋子文本表、格子状态配置表、初始棋盘配置表、背包扩容配置表、订单配置表、订单角色配置表、
+日奖励配置表，每次运行整表重写。
 不在重写范围内、手工维护的三张表：
 - 界面文本表.xlsx：棋盘界面、提示和同步状态的固定文案，文本 ID 51000001 起，直接在表里增改。
 - GameConfig杂项配置表.xlsx：数值来自 spec #4，由策划在表里调整。
@@ -44,17 +44,22 @@
   资源配置表的体力 Icon（spec #247），其余奖励保留第 2 项在 ItemResource 中的专图（只导客户端）。
 - 背包扩容表（来源 ItemBackpackExpandConfig）：24 行全部导入，键为扩容后的格数。
 - 订单表（来源 OrderData）：只导入被日奖励表引用的订单，其余（旧版本）不导入。需求 `[棋子, 数量]` 1–2 项原样
-  导入；奖励 `[ID, 数量]` 的 ID 1/2/3 映射为体力/金币/钻石，4（经验）剔除，其余 ID 视为棋子。OrderType、
-  SpineResId 不导入。
+  导入；奖励 `[ID, 数量]` 的 ID 1/2/3 映射为体力/金币/钻石，4（经验）剔除，其余 ID 视为棋子。OrderType
+  不导入；SpineResId 原样导入为订单角色（spec #312，只导客户端）。
+- 订单角色表（来源 SpineRes，spec #312，整表只导客户端）：导入来源 OrderData 全部行引用的角色，含当前订单未投放的
+  （12–14）；来源缺号（9）不补。骨骼数据地址取 Path 的文件名（本工程收集目录按文件名寻址），待机动作取 Idle，
+  反馈动作取 active。
 - 日奖励表（来源 DayReward）：全部经营日导入，订单序列保持来源顺序；ServiceTarget（服务目标）不导入。奖励里
   第 1 批之外的四类棋子过滤掉：宝箱（ItemType1=5）、策略道具（ItemType1=3）、万能（ItemType1=7 且
   ItemType2=1）、剪刀（ItemType1=7 且 ItemType2=2）；其余映射同订单奖励。
-- 引用校验：日奖励引用的订单必须存在；订单需求、订单奖励和过滤后的日奖励里的棋子必须在棋子表。不满足时
-  列出全部问题并停止，不写任何表、不静默剔除。
+- 引用校验：日奖励引用的订单必须存在；订单需求、订单奖励和过滤后的日奖励里的棋子必须在棋子表。OrderData、
+  SpineRes 的 ID 不能重复；订单角色必须是正整数且在 SpineRes 中存在，角色的 Path、Idle、active 不能为空。不满足时
+  按「来源表 ID=行 字段」列出全部问题并停止，不写任何表、不静默剔除。
 """
 import re
 import struct
 import sys
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -164,6 +169,13 @@ def read_order(r):
     return {"ID": r.i32(), "OrderType": r.i32(), "SpineResId": r.i32(),
             "OrderRequirements": [r.ints() for _ in range(r.take("h"))],
             "OrderRewards": [r.ints() for _ in range(r.take("h"))]}
+
+
+def read_spine(r):
+    row = {"ID": r.i32()}
+    for name in ("Path", "StaticPath", "Static2Path", "Idle", "active", "Appear", "Disappear"):
+        row[name] = r.text()
+    return row
 
 
 def read_day(r):
@@ -334,9 +346,37 @@ def main(source):
     expand_rows = load("ItemBackpackExpandConfig", lambda r: [r.i32(), r.i32()])
 
     by_id = {item["ID"]: item for item in items}
-    orders = {order["ID"]: order for order in load("OrderData", read_order)}
-    days = load("DayReward", read_day)
     problems, filtered, experience = [], dict.fromkeys(DAY_REWARD_FILTERS.values(), 0), 0
+
+    def keyed(table, read):
+        # 先查重再建字典：重复 ID 不能让后一行悄悄覆盖前一行。
+        result = {}
+        for row in load(table, read):
+            if row["ID"] in result:
+                problems.append(f"{table} ID={row['ID']}：主键重复")
+            else:
+                result[row["ID"]] = row
+        return result
+
+    orders = keyed("OrderData", read_order)
+    spines = keyed("SpineRes", read_spine)
+    days = load("DayReward", read_day)
+    role_ids = set()
+    for order in orders.values():
+        role = order["SpineResId"]
+        if role <= 0:
+            problems.append(f"OrderData ID={order['ID']} SpineResId={role}：角色 ID 必须是正整数")
+        elif role not in spines:
+            problems.append(f"OrderData ID={order['ID']} SpineResId={role}：SpineRes 中没有这个角色")
+        else:
+            role_ids.add(role)
+    role_rows = []
+    for role in sorted(role_ids):
+        spine = spines[role]
+        for field in ("Path", "Idle", "active"):
+            if not spine[field]:
+                problems.append(f"SpineRes ID={role} {field}：不能为空")
+        role_rows.append([role, Path(spine["Path"]).stem, spine["Idle"], spine["active"]])
 
     def rewards(entries, where):
         result = []
@@ -374,9 +414,9 @@ def main(source):
         granted = [reward for reward in order["OrderRewards"] if reward[0] != EXPERIENCE]
         experience += len(order["OrderRewards"]) - len(granted)
         order_rows.append([order_id, ";".join(f"{piece_id},{count}" for piece_id, count in order["OrderRequirements"]),
-                           rewards(granted, f"订单 {order_id}")])
+                           rewards(granted, f"订单 {order_id}"), order["SpineResId"]])
     if problems:
-        raise SystemExit("订单与日奖励引用校验失败，未写任何表：\n" + "\n".join(problems))
+        raise SystemExit("订单、订单角色与日奖励引用校验失败，未写任何表：\n" + "\n".join(problems))
 
     OUT.mkdir(parents=True, exist_ok=True)
     piece = "int#ref=TbMergePieceConfig?"
@@ -439,7 +479,14 @@ def main(source):
             ("Id", "int", None, "订单 ID"),
             ("Requirements", "(list#sep=;),MergeOrderRequirement", None, "需求：棋子,数量；1–2 项"),
             ("Rewards", "(list#sep=;),MergeReward", None, "交付奖励：类型,棋子 ID,数量"),
+            ("SpineResId", "int#ref=TbMergeOrderRoleConfig", "c", "订单角色 ID（来源 OrderData.SpineResId，订单卡顾客 Spine）"),
         ], order_rows),
+        "订单角色表": write("订单角色配置表.xlsx", "订单角色配置表", [
+            ("Id", "int#range=[1,]", "c", "角色 ID（来源 SpineRes.ID，缺号不补）"),
+            ("SkeletonData", "string!", "c", "骨骼数据资源地址（SkeletonDataAsset 文件名）"),
+            ("IdleAnimation", "string!", "c", "待机动作名，循环播放"),
+            ("FeedbackAnimation", "string!", "c", "反馈动作名：订单凑齐、有效交付时各从头播一次"),
+        ], role_rows),
         "日奖励表": write("日奖励配置表.xlsx", "日奖励配置表", [
             ("Day", "int#range=[1,]", None, "经营日，从 1 起连续"),
             ("Rewards", "(list#sep=;),MergeReward", None, "领取日奖励时发放：类型,棋子 ID,数量"),
@@ -466,6 +513,9 @@ def main(source):
     print(f"详情说明：{sum(map(len, details.values()))} 行棋子有值，共 {len(details)} 段文本")
     print(f"来源订单 {len(orders)} 行，未被日奖励引用而不导入 {len(orders) - len(order_rows)} 行；"
           f"剔除经验奖励 {experience} 条")
+    placed = Counter(row[3] for row in order_rows)
+    print("订单角色投放：" + "、".join(f"{row[0]}={placed[row[0]]}" for row in role_rows)
+          + "；未投放：" + ("、".join(str(row[0]) for row in role_rows if not placed[row[0]]) or "无"))
     print(f"来源日奖励 {sum(len(day['DayRewards']) for day in days)} 条，过滤："
           + "、".join(f"{name} {count}" for name, count in filtered.items()))
 
