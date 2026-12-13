@@ -438,6 +438,10 @@ public sealed class OnlineMergeBoardTests
         Release(ref online.HeldConfirmation);
         yield return WaitForRestoredPresentation(online, session, 0);
         Assert.That(session.NeedsReplay, Is.True, "确认摘要冲突触发快照纠正");
+        // 订单角色（#316）：纠正后按当前订单显示，没有残留的反馈。
+        AssertNoRoleFeedbackLeft("服务器纠正后");
+        yield return WaitForVisibleOrderRoles("服务器纠正后");
+        AssertOrderRoleIdentity(session, "服务器纠正后");
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
         Assert.That(BubbleActive(cell), Is.True);
         yield return Tap(cell);
@@ -657,6 +661,10 @@ public sealed class OnlineMergeBoardTests
         GameClient.Instance.Disconnect();
         yield return WaitFor(() => online.Recoveries == recoveries + 1 && Feedback() == G.R(Texts.Restored),
             "重连恢复后说明栏为恢复提示");
+        // 订单角色（#316）：重连恢复后按当前订单显示，没有残留的反馈。
+        AssertNoRoleFeedbackLeft("重连恢复后");
+        yield return WaitForVisibleOrderRoles("重连恢复后");
+        AssertOrderRoleIdentity(session, "重连恢复后");
         yield return Click(Find("m_btnBag"));
         yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
         yield return Click(BagSlot(session.State.BackpackCapacity, "m_btnExpand").gameObject);
@@ -754,6 +762,10 @@ public sealed class OnlineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
+        // 订单角色（#316）：服务端确认后的第 2 天，视口内的卡显示当天订单的角色，没有第 1 天的角色留下。
+        yield return WaitForVisibleOrderRoles("联机第 2 天");
+        AssertOrderRoleIdentity(session, "联机第 2 天");
+        Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(OrderCards().Length), "没有第 1 天的角色留下");
         Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
         yield return Capture("online-production-day-one");
     }

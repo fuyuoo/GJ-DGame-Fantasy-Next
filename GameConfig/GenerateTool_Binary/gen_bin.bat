@@ -60,6 +60,7 @@ dotnet "%LUBAN_DLL%" ^
     -d bin ^
     -d json ^
     --conf "%CONF_ROOT%\luban.conf" ^
+    --strict ^
     --customTemplateDir "%CONF_ROOT%\CustomTemplate\Client\CustomTemplate_Client%TEMPLATE_SUFFIX%" ^
     -x tableImporter.name=default ^
     -x code.lineEnding=lf ^
@@ -88,6 +89,7 @@ dotnet "%LUBAN_DLL%" ^
     -d bin ^
     -d json ^
     --conf "%CONF_ROOT%\luban.conf" ^
+    --strict ^
     --customTemplateDir "%CONF_ROOT%\CustomTemplate\Server\CustomTemplate_Server%TEMPLATE_SUFFIX%" ^
     -x tableImporter.name=default ^
     -x code.lineEnding=lf ^

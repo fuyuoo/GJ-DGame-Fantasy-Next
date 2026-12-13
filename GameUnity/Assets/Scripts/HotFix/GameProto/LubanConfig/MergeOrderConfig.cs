@@ -24,6 +24,8 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
         Id = _buf.ReadInt();
         {int n0 = _buf.ReadSize(); Requirements = new System.Collections.Generic.List<MergeOrderRequirement>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeOrderRequirement _e0;  _e0 = global::GameProto.MergeOrderRequirement.DeserializeMergeOrderRequirement(_buf); Requirements.Add(_e0);}}
         {int n0 = _buf.ReadSize(); Rewards = new System.Collections.Generic.List<MergeReward>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeReward _e0;  _e0 = global::GameProto.MergeReward.DeserializeMergeReward(_buf); Rewards.Add(_e0);}}
+        SpineResId = _buf.ReadInt();
+        SpineResId_Ref = null;
     }
 
     public static MergeOrderConfig DeserializeMergeOrderConfig(ByteBuf _buf)
@@ -43,6 +45,11 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
     /// 交付奖励：类型,棋子 ID,数量
     /// </summary>
     public System.Collections.Generic.List<MergeReward> Rewards;
+    /// <summary>
+    /// 订单角色 ID（来源 OrderData.SpineResId，订单卡顾客 Spine）
+    /// </summary>
+    public int SpineResId;
+    public MergeOrderRoleConfig SpineResId_Ref;
 
     public const int __ID__ = -1979270920;
     public override int GetTypeId() => __ID__;
@@ -51,6 +58,7 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
     {
         foreach (var _e in Requirements) { _e?.ResolveRef(tables); }
         foreach (var _e in Rewards) { _e?.ResolveRef(tables); }
+        SpineResId_Ref = tables.TbMergeOrderRoleConfig.GetOrDefaultNoStatic(SpineResId);
     }
 
     private void CopyToBase(MergeOrderConfig other)
@@ -58,6 +66,7 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
         other.Id = Id;
         other.Requirements = Requirements == null ? null : new System.Collections.Generic.List<MergeOrderRequirement>(); if (Requirements != null) foreach (var _e in Requirements) { other.Requirements.Add(_e == null ? null : (MergeOrderRequirement)_e.DeepCopyObject()); }
         other.Rewards = Rewards == null ? null : new System.Collections.Generic.List<MergeReward>(); if (Rewards != null) foreach (var _e in Rewards) { other.Rewards.Add(_e == null ? null : (MergeReward)_e.DeepCopyObject()); }
+        other.SpineResId = SpineResId;
     }
 
 
@@ -88,6 +97,7 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
         + "Id:" + Id + ","
         + "Requirements:" + Luban.StringUtil.CollectionToString(Requirements) + ","
         + "Rewards:" + Luban.StringUtil.CollectionToString(Rewards) + ","
+        + "SpineResId:" + SpineResId + ","
         + "}";
     }
 }

@@ -122,6 +122,9 @@ namespace GameLogic
         // 跳到终态不清空，恢复后仍可交付的不重标；第一次有状态的重算只登记。
         private HashSet<int> m_deliverableOrders = new();
         private HashSet<int> m_nextDeliverableOrders = new();
+        // “交付刚被接受”的门禁：上一次整体重算里锁定（完成动画排队或在播）的订单 ID，每次重算换成这次的。
+        private HashSet<int> m_lockedOrders = new();
+        private HashSet<int> m_nextLockedOrders = new();
         private bool m_ordersRegistered;
         // 合成链详情页的返回栈与内容；开着时随每次整体重算重填。
         private readonly MergePieceDetail m_detail;
@@ -404,6 +407,7 @@ namespace GameLogic
         /// 订单栏显示的是 <see cref="MergeBoardShownState.Done"/> 里还没完成的订单；已有数量和能否交付按最新逻辑状态算，
         /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
+        /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -436,6 +440,8 @@ namespace GameLogic
                 bool deliverable = complete && !locked;
                 if (deliverable || locked)
                     m_nextDeliverableOrders.Add(order.Id);
+                if (locked)
+                    m_nextLockedOrders.Add(order.Id);
                 var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
                 foreach (var need in order.Requirements)
                 {
@@ -457,11 +463,14 @@ namespace GameLogic
                     Rewards = order.Rewards,
                     Deliverable = deliverable,
                     BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
+                    DeliveryAccepted = locked && m_ordersRegistered && !m_lockedOrders.Contains(order.Id),
                     Ready = complete || locked
                 });
             }
             (m_deliverableOrders, m_nextDeliverableOrders) = (m_nextDeliverableOrders, m_deliverableOrders);
             m_nextDeliverableOrders.Clear();
+            (m_lockedOrders, m_nextLockedOrders) = (m_nextLockedOrders, m_lockedOrders);
+            m_nextLockedOrders.Clear();
             m_ordersRegistered = true;
 
             // 可交付的排在前面，同类内保持当天订单序列。List.Sort 不稳定，用位置作第二键。

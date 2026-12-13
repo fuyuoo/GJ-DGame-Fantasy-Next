@@ -22,7 +22,8 @@ internal static class OrderCases
         (nameof(RestoreDropsTasksAndRebuildsOrdersFromTheFullState), RestoreDropsTasksAndRebuildsOrdersFromTheFullState),
         (nameof(OrderCardBecomesDeliverableOnce), OrderCardBecomesDeliverableOnce),
         (nameof(DeliverableCardsAreNotReplayedOnOpenOrRestore), DeliverableCardsAreNotReplayedOnOpenOrRestore),
-        (nameof(DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery), DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery)
+        (nameof(DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery), DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery),
+        (nameof(OrderDeliveryIsAcceptedOncePerValidDelivery), OrderDeliveryIsAcceptedOncePerValidDelivery)
     ];
 
     // 第 1 天两单：Big 要 1×2、5×1，给 7 金币和棋子 7；Small 要 1×1，给 3 金币。日奖励 4 钻石、棋子 7×2、6 体力。
@@ -532,6 +533,51 @@ internal static class OrderCases
         board.Session.Restore(beforeDelivery.Clone());
         Check.True(view.Data.Orders.Single().Deliverable, "离栏后恢复到交付前，订单可交付");
         Check.Sequence([], view.BecameDeliverable, "离栏后恢复不重标");
+    }
+
+    /// <summary>
+    /// spec #312「触发」：有效交付在本地接受、卡片锁定的那次重算标一次“交付刚被接受”（顾客角色从头再笑一次），不逐件、不等表现。
+    /// 打开页面、被拒绝的交付、锁定中重复点击、需求逐件飞行与落地、完成落地都不标；另一单在前一单播放中交付时只标它自己；
+    /// 交付表现中途恢复到交付前不标，再交付是新的一次有效交付，再标一次。
+    /// </summary>
+    private static void OrderDeliveryIsAcceptedOncePerValidDelivery()
+    {
+        var board = TwoOrderDay();
+        var view = board.View;
+        Check.True(view.Data.Orders.All(order => order.Deliverable), "开局两单都可交付");
+        Check.Sequence([], view.DeliveryAccepted, "打开页面不标");
+        var beforeDelivery = board.Session.Game.Clone();
+
+        board.Logic.DeliverOrder(Big);
+        Check.Sequence([BigOrder], view.DeliveryAccepted, "本地接受、卡片锁定的那次重算标 Big 一次");
+        Check.True(view.Data.Orders.Single(order => order.OrderId == BigOrder) is { Ready: true, Deliverable: false },
+            "Big 锁定");
+        Check.True(view.Pending.Any(), "标的时候表现还没播完");
+        board.Logic.DeliverOrder(Big);
+        Check.Equal(1, board.Session.Committed.Count(commit => commit.Command.Kind == MergeCommandType.DeliverOrder),
+            "锁定中重复点击不提交");
+        while (view.Pending.First() is { Event.Kind: MergeEventKind.PieceDelivered } play)
+            play.Complete();
+        Check.Sequence([BigOrder], view.DeliveryAccepted, "需求逐件飞行、落地不再标");
+
+        board.Logic.DeliverOrder(Small);
+        Check.Sequence([BigOrder, SmallOrder], view.DeliveryAccepted, "Big 还在播时交付 Small，只标 Small");
+        board.Session.Restore(beforeDelivery.Clone());
+        Check.True(view.Data.Orders.All(order => order.Deliverable), "表现中途恢复到交付前，两单都可交付");
+        Check.Sequence([BigOrder, SmallOrder], view.DeliveryAccepted, "恢复不标");
+
+        board.Logic.DeliverOrder(Small);
+        Check.Sequence([BigOrder, SmallOrder, SmallOrder], view.DeliveryAccepted, "恢复后再交付是新的一次，再标");
+        view.CompleteAll();
+        Check.Sequence([BigOrder, SmallOrder, SmallOrder], view.DeliveryAccepted, "完成落地不标");
+
+        // 缺棋子的单交付被拒绝：不锁定、不标。
+        const int order = 301;
+        var missing = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
+            orders: [new(order, [new(Sellable, 1)], [Gold(1)])], days: [new(1, [], [order])]));
+        missing.Logic.DeliverOrder(0);
+        Check.True(!missing.Session.State.OrderDone[0], "缺棋子的交付被拒绝");
+        Check.Sequence([], missing.View.DeliveryAccepted, "被拒绝的交付不标");
     }
 
     private static void PutSellable(Board board) =>

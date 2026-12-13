@@ -44,6 +44,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 - Timeline 迁入：`.playable` 与 Legacy `.anim` 直接复制；Director 的 `m_PlayableAsset` 与 `m_SceneBindings` 键（轨道在 Timeline 文件内的 fileID 不变）在上一步里用 `SerializedObject` 按来源顺序重填，Control 轨道的 `m_ExposedReferences` 是 Prefab 内引用，原样保留。曲线绑定用 `AnimationUtility` 改：`GetCurveBindings` 里来源自定义脚本的类型是 `MonoBehaviour`，按属性名换成等价组件（`m_Color.a` → `Image`，`m_fontColor.a` → `Text.m_Color.a`；节点换成 TMP 时保留 `m_fontColor.a`，组件换 `TextMeshProUGUI`），代码要绑定的节点改名时同步改路径；`SetEditorCurve(旧, null)` 再 `SetEditorCurve(新, 曲线)`。读回时对来源与本工程各跑一次 `unity_yaml.py timeline`，比较末尾汇总的空绑定与未解析曲线。
 - 序列帧迁入：帧图放 `AssetArt/Effects/Textures/`，导入设置照来源（Sprite / Multiple，切片 rect 与 internalID 照来源 `.meta`）；来源 `SpriteRenderer` 节点改成 UGUI `Image`（不接射线）加 `GameLogic.SpriteAnim`，帧序与 `fps` 照来源 Prefab 的 `SpriteAnim` 序列化值，`sizeDelta` 按来源画面大小换算（如格子遮罩翻开 `tablecloth_01`，16 帧、25 fps）。`SpriteAnim` 在 Prefab 上默认不启用，由代码 `PlayOnce` / `Stop`。
 - 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
+- Spine 多页图集用 `SkeletonGraphic` 绘制时，`TexturesMultipleCanvasRenderers` 只增不减：核对本帧画了哪些页，贴图列表截到 `MaterialsMultipleCanvasRenderers.Length`，后面是旧页。
 - 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `particleCount > 0`，启用当帧为 0，等一帧再断言。显隐切整个特效实例。
 
 ### TMP 迁入

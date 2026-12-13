@@ -176,7 +176,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--fields`: 字段定义，格式 `name:type:comment:group`（group 可选）
 - `--value-type`: 值类型
 - `--input`: 数据文件名
-- `--sheet`: Sheet名称
+- `--sheet`: Sheet名称。单 Sheet 表不要传，传了会登记成 `<目录>/<sheet>@<文件>`，与同目录其他表的纯路径不一致
 - `--mode`: 模式
 - `--comment`: 表注释
 - `--index`: 主键定义（如 `id` 或 `id1+id2`）

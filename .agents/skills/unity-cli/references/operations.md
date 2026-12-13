@@ -74,6 +74,9 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 Prefab 资产写入后核对落盘：
 
 - `component_add`、`component_set_properties` 改 Prefab 资产只改内存，`editor_save_all` 只存场景，Pipeline 没有保存资源的命令。落盘只用 `script_eval` 执行 `AssetDatabase.SaveAssets()` 这一句，不夹带其他写入。
+- `prefab_save_contents` 从磁盘重新加载 Prefab，之前未落盘的字段改动会丢掉：先 `SaveAssets()` 再调它；改后回读或看 `git diff` 确认。
+- 清空对象引用用 `component_set_properties {"<字段>": null}`；`component_set_field` 的 value 传 `null` 会被当成层级路径 `'null'`。
+- `job_batch` 每项的 `params` 传 JSON 对象，传字符串报 `JValue is not compatible with JObject`。
 - `prefab_save_contents` 保存时，Unity 会把 Button 空着的 `m_TargetGraphic` 自动补成按钮自身的 `Image`，按下变色随之改变。
 - 落盘后看目标 Prefab 的 `git diff`，只应有本次改动；多出的 `m_TargetGraphic` 用 `component_set_properties` 改回空值，再落盘一次。
 
