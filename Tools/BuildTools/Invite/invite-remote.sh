@@ -237,7 +237,9 @@ dump_counts() {
 backup() {
     local stamp; stamp=$(date -u +%Y%m%dT%H%M%SZ)
     local archive="$ROOT/backup/$stamp.archive.gz"
-    "$TOOLS_BIN/mongodump" --uri "$MONGO_URI" --nsInclude 'dgame_invite_*.*' --archive="$archive" --gzip 2>"$ROOT/backup/$stamp.log"
+    # 私有实例只有内测库，整库导出；恢复时再按 dgame_invite_* 过滤。
+    "$TOOLS_BIN/mongodump" --uri "$MONGO_URI" --archive="$archive" --gzip 2>"$ROOT/backup/$stamp.log" ||
+        { tail -n 3 "$ROOT/backup/$stamp.log"; die "导出失败"; }
     dump_counts "$MONGO_URI" dgame_invite >"$ROOT/backup/$stamp.saves"
     chmod 600 "$archive" "$ROOT/backup/$stamp.log" "$ROOT/backup/$stamp.saves"
     say "备份 $stamp.archive.gz $(stat -c %s "$archive") 字节 sha256 $(sha256sum "$archive" | cut -c1-16)"
@@ -250,12 +252,13 @@ restore_check() {
     [ -f "$archive" ] || die "备份不存在 $name"
     local port=$((MONGO_PORT + 1)) dir="$ROOT/restore-check"
     rm -rf "$dir" && install -d -m 700 -o "$DB_USER" -g "$DB_USER" "$dir"
-    # 另起隔离实例：独立数据目录与端口，只绑本机，缓存 0.1G；不碰在用的库。
+    # 另起隔离实例：独立数据目录与端口，只绑本机，缓存取下限 0.25G；不碰在用的库。
     sudo -u "$DB_USER" "$MONGO_BIN/mongod" --dbpath "$dir" --bind_ip 127.0.0.1 --port "$port" \
-        --wiredTigerCacheSizeGB 0.1 --fork --logpath "$dir/mongod.log" >/dev/null
+        --wiredTigerCacheSizeGB 0.25 --fork --logpath "$dir/mongod.log" >/dev/null || die "临时隔离实例启动失败"
     local uri="mongodb://127.0.0.1:$port"
-    "$TOOLS_BIN/mongorestore" --uri "$uri" --archive="$archive" --gzip --nsFrom 'dgame_invite_$x$.$y$' --nsTo 'dgame_restore_$x$.$y$' 2>"$dir/restore.log"
-    grep -oE '[0-9]+ document\(s\) restored successfully.*' "$dir/restore.log" | head -1 | sed 's/^/恢复 /'
+    "$TOOLS_BIN/mongorestore" --uri "$uri" --archive="$archive" --gzip --nsInclude 'dgame_invite_*.*' --nsFrom 'dgame_invite_$x$.$y$' --nsTo 'dgame_restore_$x$.$y$' 2>"$dir/restore.log" ||
+        { tail -n 3 "$dir/restore.log"; die "恢复失败"; }
+    grep -oE '[0-9]+ document\(s\) restored successfully.*' "$dir/restore.log" | head -n 1 | sed 's/^/恢复 /' || true
     dump_counts "$uri" dgame_restore >"$dir/restored.saves"
     local saves="${archive%.archive.gz}.saves" result=FAIL
     if [ -s "$saves" ] && diff -q "$saves" "$dir/restored.saves" >/dev/null; then result=PASS; fi
