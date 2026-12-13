@@ -1,0 +1,39 @@
+{
+  // 云端内测部署拓扑（#287）：一台机器、一个启动组，用 `-m Release -g 1` 在一个系统进程里跑全部 Scene。
+  // 只有 Authentication 与 Gate 对外，监听地址由部署时的 DGAME_INVITE_BIND_IP（受保护隧道的本机地址）给出；
+  // 内网端口和数据库只绑本机。Scene id 与 TbServerConfig 的区服对应，部署后不要改。
+  "$schema": "../../../GameServer/Server/Main/Fantasy.schema.json",
+
+  "entityIdEpoch": "2026-01-01",
+
+  "network": { "maxMessageSize": 1048560 },
+  "session": { "idleTimeout": 8000, "idleInterval": 5000 },
+
+  "worlds": [
+    { "id": 1, "name": "AuthWorld", "databases": [ { "name": "dgame_invite_auth", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] },
+    { "id": 2, "name": "GameWorld", "databases": [ { "name": "dgame_invite_game", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] },
+    { "id": 3, "name": "LogWorld", "databases": [ { "name": "dgame_invite_log", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] }
+  ],
+
+  "machines": [
+    {
+      "id": 1,
+      "outerIP": "${DGAME_INVITE_BIND_IP}",
+      "outerBindIP": "${DGAME_INVITE_BIND_IP}",
+      "innerBindIP": "127.0.0.1",
+      "processes": [
+        {
+          "id": 1,
+          "startupGroup": 1,
+          "scenes": [
+            { "id": 1000, "world": 1, "type": "Operations", "innerPort": 12100 },
+            { "id": 1001, "world": 1, "type": "Authentication", "innerPort": 12101, "outer": { "protocol": "KCP", "port": 21001 } }
+          ]
+        },
+        { "id": 2000, "startupGroup": 1, "scenes": [ { "id": 1050, "world": 2, "type": "Address", "innerPort": 12150 } ] },
+        { "id": 2001, "startupGroup": 1, "scenes": [ { "id": 1051, "world": 2, "type": "Gate", "innerPort": 12151, "outer": { "protocol": "KCP", "port": 21051 } } ] },
+        { "id": 3001, "startupGroup": 1, "scenes": [ { "id": 1101, "world": 2, "type": "Game", "innerPort": 12201 } ] }
+      ]
+    }
+  ]
+}

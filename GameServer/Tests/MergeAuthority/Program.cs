@@ -13,6 +13,13 @@ if (args is ["--check-deployment-config", .. var check])
     Environment.Exit(DeploymentConfigCheck.Run(check));
 if (args is ["--invite-config", var inviteRoot])
     Environment.Exit(InviteCheck.WriteConfig(inviteRoot));
+if (args is ["--deployment-config", .. var deployment])
+    Environment.Exit(InviteDeployment.WriteConfig(deployment));
+if (args is ["--probe", .. var probe])
+{
+    Client.Run(async () => await InviteDeployment.Probe(probe));
+    return;
+}
 if (args is ["--invite", .. var invite] && invite.Length == 6)
 {
     Client.Run(async () => await InviteCheck.Run(invite));

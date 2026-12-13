@@ -276,7 +276,7 @@ static class InviteCheck
         return (process.ExitCode, output);
     }
 
-    private static Replay Headless(string headless, string openingPath)
+    internal static Replay Headless(string headless, string openingPath)
     {
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var argument in new[] { headless, "--from-state", openingPath })
@@ -300,7 +300,7 @@ static class InviteCheck
         return request;
     }
 
-    private static C2A_LoginRequest Login(string user, string password)
+    internal static C2A_LoginRequest Login(string user, string password)
     {
         var request = C2A_LoginRequest.Create();
         request.UserName = user;
@@ -308,7 +308,7 @@ static class InviteCheck
         return request;
     }
 
-    private static C2G_LoginRequest GateLogin(string token, int zone)
+    internal static C2G_LoginRequest GateLogin(string token, int zone)
     {
         var request = C2G_LoginRequest.Create();
         request.Token = token;
@@ -329,7 +329,7 @@ static class InviteCheck
         Require(response is G2C_LoginResponse { ErrorCode: 0, PlayerData: not null }, InviteScene, "KCP 进入 Gate");
     }
 
-    private static async FTask<G2C_OpenMergeResponse> Open(Session gate, string version, string previousBranch = "")
+    internal static async FTask<G2C_OpenMergeResponse> Open(Session gate, string version, string previousBranch = "")
     {
         var request = C2G_OpenMergeRequest.Create();
         request.PlayVersion = version;
@@ -342,7 +342,7 @@ static class InviteCheck
         throw new InvalidOperationException($"开局 RPC 返回 {code}");
     }
 
-    private static FTask<G2C_MergeCommandResponse> Submit(Session gate, string version, string branch, Operation operation)
+    internal static FTask<G2C_MergeCommandResponse> Submit(Session gate, string version, string branch, Operation operation)
         => SubmitBatch(gate, version, branch, operation);
 
     private static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,

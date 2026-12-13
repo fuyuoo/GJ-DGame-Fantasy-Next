@@ -1,0 +1,11 @@
+{
+  "_说明": "脱敏样例：Preview-Invite.ps1 默认只读它，不连远端。实际映射放仓库外（如 ~/.dgame-invite/invite.json），alias 填 ssh 别名，bindAddress 填 tailscale（部署时取远端隧道地址）。occupiedPorts 只在样例里代替远端只读核对。",
+  "alias": "invite-sample-host",
+  "environment": "invite-sample",
+  "bindAddress": "192.0.2.10",
+  "root": "/srv/dgame-invite",
+  "service": "dgame-invite",
+  "mongoService": "dgame-invite-mongod",
+  "mongoPort": 27117,
+  "occupiedPorts": [ "tcp 22", "udp 53", "udp 41641", "tcp 47733" ]
+}

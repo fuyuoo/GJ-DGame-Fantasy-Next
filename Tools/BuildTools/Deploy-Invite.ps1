@@ -1,0 +1,108 @@
+param(
+    # 实际部署映射，放仓库外（见 Invite/invite.sample.json）。
+    [Parameter(Mandatory)] [string] $Mapping,
+    [Parameter(Mandatory)]
+    [ValidateSet('Deploy', 'Status', 'Backup', 'RestoreCheck', 'Stop', 'Start', 'Withdraw', 'Block', 'Unblock', 'Invite', 'Revoke', 'Show', 'Probe')]
+    [string] $Action,
+    # Invite / Revoke / Show / Probe 的账号；Invite 可给多个。
+    [string[]] $Account = @(),
+    # Probe：read 只读确认点，merge 再合成一次。
+    [ValidateSet('read', 'merge')] [string] $Mode = 'read',
+    # RestoreCheck 的备份归档名；Block 的 UDP 端口。
+    [string] $Archive = '',
+    [int] $Port = 0
+)
+
+# 云端内测部署与运维（#287）。Deploy 先跑与 Preview-Invite.ps1 相同的检查，不通过不写远端；
+# 其余动作经 ssh 调远端 current 版本里的 invite-remote.sh。账号口令只存本机 ~/.dgame-invite/accounts.json，经标准输入传给邀请工具。
+. (Join-Path $PSScriptRoot 'Invite/Invite.Common.ps1')
+$map = Read-InviteMapping $Mapping
+# pwsh -File 不把 a,b 解析成数组，这里统一按逗号拆开。
+$Account = @($Account | ForEach-Object { "$_".Split(',', [StringSplitOptions]::RemoveEmptyEntries) })
+$private = Join-Path $HOME '.dgame-invite'
+$accountsPath = Join-Path $private 'accounts.json'
+$remoteArgs = "$($map.root) $($map.service) $($map.mongoService) $($map.mongoPort)"
+
+function Invoke-Remote([string] $Command, [string] $InputText = $null) {
+    $call = "sudo -n bash $($map.root)/current/invite-remote.sh $remoteArgs $Command"
+    if ($null -ne $InputText) { $InputText | ssh -o BatchMode=yes $map.alias $call } else { ssh -o BatchMode=yes $map.alias $call }
+    if ($LASTEXITCODE -ne 0) { throw "远端 $Command 失败（退出码 $LASTEXITCODE）" }
+}
+
+function Read-Accounts {
+    if (Test-Path -LiteralPath $accountsPath) { Get-Content -LiteralPath $accountsPath -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+}
+
+switch ($Action) {
+    'Deploy' {
+        Build-InviteTools
+        $release = "$(git -C $InviteRoot rev-parse --short=10 HEAD)-$([DateTime]::UtcNow.ToString('yyyyMMddHHmmss'))"
+        $stage = Join-Path $private "stage/$release"
+        $binary = Join-Path $stage 'Configs/Binary'
+        $config = New-InviteConfig $map (Get-InviteTunnelAddress $map) $binary
+        foreach ($project in @(@('GameServer/Server/Main/Main.csproj', 'server'), @('GameServer/Tools/InviteAccess/InviteAccess.csproj', 'tools'))) {
+            dotnet publish (Join-Path $InviteRoot $project[0]) -c Release -r linux-x64 --self-contained true --nologo -clp:ErrorsOnly -o (Join-Path $stage $project[1]) | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "发布失败 $($project[0])" }
+        }
+        $plan = Get-InvitePlan $map $binary $config (Get-InviteRemoteState $map) (Join-Path $stage 'server')
+        Write-InvitePlan $plan
+        if ($plan.Problems.Count -gt 0) { throw '检查未通过，未写远端' }
+
+        Copy-Item -LiteralPath $InviteFantasy, $InviteRemoteScript -Destination $stage
+        Set-Content -LiteralPath (Join-Path $stage 'release.env') -NoNewline -Value (
+            "DGAME_ENVIRONMENT=$($map.environment)`nDGAME_PLAY_VERSION=$($config.PlayVersion)`nDGAME_CONFIG_ROOT=$($map.root)/current/Configs/Binary`n")
+        $manifest = Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\', '/'))"
+        }
+        Set-Content -LiteralPath (Join-Path $stage 'manifest.sha256') -NoNewline -Value (($manifest -join "`n") + "`n")
+        $archive = Join-Path $private "stage/$release.tgz"
+        # 用 Windows 自带的 bsdtar：从 Git Bash 启动时 PATH 里的 GNU tar 会把 C: 当成远程主机。
+        & (Join-Path $env:SystemRoot 'System32/tar.exe') -czf $archive -C (Join-Path $private 'stage') $release
+        if ($LASTEXITCODE -ne 0) { throw '打包失败' }
+        scp -q -o BatchMode=yes $archive "$($map.alias):/tmp/$release.tgz"
+        if ($LASTEXITCODE -ne 0) { throw '上传失败' }
+        scp -q -o BatchMode=yes $InviteRemoteScript "$($map.alias):/tmp/$release.sh"
+        ssh -o BatchMode=yes $map.alias "sudo -n bash /tmp/$release.sh $remoteArgs install $release; code=`$?; rm -f /tmp/$release.sh; exit `$code"
+        if ($LASTEXITCODE -ne 0) { throw "远端安装失败（退出码 $LASTEXITCODE），先用 -Action Status 查实际状态，不要直接重放" }
+        "已部署 $release"
+    }
+    'Status' { Invoke-Remote 'status' }
+    'Backup' { Invoke-Remote 'backup' }
+    'RestoreCheck' { Invoke-Remote "restore-check $Archive" }
+    'Stop' { Invoke-Remote 'stop' }
+    'Start' { Invoke-Remote 'start' }
+    'Withdraw' { Invoke-Remote 'withdraw' }
+    'Block' { Invoke-Remote "block $Port" }
+    'Unblock' { Invoke-Remote 'unblock' }
+    'Invite' {
+        $accounts = Read-Accounts
+        foreach ($name in $Account) {
+            if (-not $accounts.ContainsKey($name)) {
+                $accounts[$name] = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(18)).Replace('+', 'A').Replace('/', 'B')
+                New-Item -ItemType Directory -Path $private -Force | Out-Null
+                $accounts | ConvertTo-Json | Set-Content -LiteralPath $accountsPath
+            }
+            Invoke-Remote "invite add $name" $accounts[$name]
+        }
+    }
+    'Revoke' { foreach ($name in $Account) { Invoke-Remote "invite revoke $name" } }
+    'Show' { foreach ($name in $Account) { Invoke-Remote "invite show $name" } }
+    'Probe' {
+        Build-InviteTools
+        $accounts = Read-Accounts
+        $name = $Account[0]
+        if (-not $accounts.ContainsKey($name)) { throw "本机没有账号 $name 的口令" }
+        $release = ssh -o BatchMode=yes $map.alias "cat $($map.root)/current/release.env"
+        $env:DGAME_PLAY_VERSION = ($release | Select-String '^DGAME_PLAY_VERSION=(.+)$').Matches[0].Groups[1].Value
+        $env:DGAME_INVITE_PROBE_USER = $name
+        $env:DGAME_INVITE_PROBE_PASSWORD = $accounts[$name]
+        $authPort = (Get-InvitePorts $map | Where-Object { $_.Scope -eq 'tunnel' -and $_.Use -like 'Authentication*' }).Port
+        try {
+            & dotnet $MergeAuthorityDll --probe "$(Get-InviteTunnelAddress $map):$authPort" $Mode $HeadlessDll (Join-Path $private 'probe')
+            $code = $LASTEXITCODE
+        } finally {
+            Remove-Item Env:DGAME_INVITE_PROBE_PASSWORD, Env:DGAME_INVITE_PROBE_USER -ErrorAction SilentlyContinue
+        }
+        exit $code
+    }
+}

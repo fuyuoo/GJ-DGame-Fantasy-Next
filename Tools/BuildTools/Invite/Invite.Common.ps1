@@ -1,0 +1,147 @@
+# Preview-Invite.ps1 与 Deploy-Invite.ps1 点源共用：读部署映射、生成部署配置目录、只读核对远端、组装并检查发布计划。
+# 输出不含隧道地址、口令和签发材料：地址只写进本机仓库外的暂存目录和远端 net.env。
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$PSStyle.OutputRendering = 'PlainText'
+
+$InviteRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
+$InviteFantasy = Join-Path $PSScriptRoot 'Fantasy.invite.jsonc'
+$InviteRemoteScript = Join-Path $PSScriptRoot 'invite-remote.sh'
+$MergeAuthorityDll = Join-Path $InviteRoot 'GameServer/Tests/MergeAuthority/bin/Debug/net10.0/MergeAuthority.dll'
+$HeadlessDll = Join-Path $InviteRoot 'GameHeadless/bin/Debug/net10.0/GameHeadless.dll'
+
+function Read-InviteMapping([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "部署映射不存在：$Path" }
+    $mapping = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    foreach ($name in 'alias', 'environment', 'bindAddress', 'root', 'service', 'mongoService', 'mongoPort') {
+        if (-not $mapping.PSObject.Properties[$name] -or "$($mapping.$name)" -eq '') { throw "部署映射缺少 $name：$Path" }
+    }
+    $mapping
+}
+
+function Build-InviteTools {
+    foreach ($project in 'GameServer/Tests/MergeAuthority', 'GameHeadless') {
+        dotnet build (Join-Path $InviteRoot $project) --nologo -clp:ErrorsOnly | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
+    }
+}
+
+# 部署拓扑里要用的端口：对外 KCP 只绑隧道地址，内网与数据库只绑本机；恢复核对的临时库用数据库端口 + 1。
+function Get-InvitePorts($Mapping) {
+    $config = Get-Content -LiteralPath $InviteFantasy -Raw | ConvertFrom-Json -AsHashtable
+    $ports = [System.Collections.Generic.List[object]]::new()
+    foreach ($scene in $config.machines.processes.scenes) {
+        $ports.Add([pscustomobject]@{ Proto = 'tcp'; Port = [int] $scene.innerPort; Scope = 'loopback'; Use = "$($scene.type) $($scene.id) 内网" })
+        if ($scene.Contains('outer')) {
+            $ports.Add([pscustomobject]@{ Proto = 'udp'; Port = [int] $scene.outer.port; Scope = 'tunnel'; Use = "$($scene.type) $($scene.id) KCP" })
+        }
+    }
+    $ports.Add([pscustomobject]@{ Proto = 'tcp'; Port = [int] $Mapping.mongoPort; Scope = 'loopback'; Use = 'MongoDB' })
+    $ports.Add([pscustomobject]@{ Proto = 'tcp'; Port = [int] $Mapping.mongoPort + 1; Scope = 'loopback'; Use = '备份恢复核对的临时隔离库' })
+    $ports
+}
+
+# 只读核对远端（ssh 免交互，sudo -n）：根目录、单元归属、端口占用、隧道地址。
+function Get-InviteRemoteState($Mapping) {
+    # PowerShell 往外部命令写文本时每行补 CRLF，远端先去掉 CR 再交给 bash。
+    $lines = Get-Content -LiteralPath $InviteRemoteScript -Raw |
+        ssh -o BatchMode=yes -o ConnectTimeout=20 $Mapping.alias "tr -d '\r' | sudo -n bash -s -- $($Mapping.root) $($Mapping.service) $($Mapping.mongoService) $($Mapping.mongoPort) inspect"
+    if ($LASTEXITCODE -ne 0) { throw "远端只读核对失败（ssh 退出码 $LASTEXITCODE）" }
+    $state = [ordered]@{ Root = ''; Units = @{}; Occupied = @(); Tunnel = $false }
+    foreach ($line in $lines) {
+        $parts = "$line".Split(' ')
+        switch ($parts[0]) {
+            'root' { $state.Root = $parts[1] }
+            'unit' { $state.Units[$parts[1]] = $parts[2] }
+            'port' { $state.Occupied += [pscustomobject]@{ Proto = $parts[1]; Port = [int] $parts[2]; Owner = $parts[4] } }
+            'tunnel' { $state.Tunnel = $parts[1] -eq 'yes' }
+        }
+    }
+    [pscustomobject] $state
+}
+
+# 远端隧道地址（只读）。只用来生成本机暂存的部署配置，不打印。
+function Get-InviteTunnelAddress($Mapping) {
+    if ($Mapping.bindAddress -ne 'tailscale') { return $Mapping.bindAddress }
+    $address = ssh -o BatchMode=yes -o ConnectTimeout=20 $Mapping.alias 'tailscale ip -4' | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0 -or "$address" -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw '取不到远端隧道地址' }
+    "$address"
+}
+
+# 生成部署配置目录并按部署预检核对（缺表、错环境、端口、区服与拓扑），返回 PlayVersion 与问题。
+function New-InviteConfig($Mapping, [string] $Address, [string] $Target) {
+    $output = @(& dotnet $MergeAuthorityDll --deployment-config $Target $Mapping.environment $Address $InviteFantasy 2>&1)
+    $version = ($output | Select-String '规则 (\S+)' | Select-Object -First 1)?.Matches[0].Groups[1].Value
+    [pscustomobject]@{
+        PlayVersion = $version
+        Problems = @(if ($LASTEXITCODE -ne 0) { $output | ForEach-Object { "$_".Replace($Address, '<隧道地址>') } })
+    }
+}
+
+# 核对一个已有的部署配置目录（供错环境、缺表等检查复用）。
+function Test-InviteConfig([string] $Binary, [string] $Environment, [string] $PlayVersion) {
+    $output = @(& dotnet $MergeAuthorityDll --check-deployment-config --root $Binary --environment $Environment --play-version $PlayVersion --fantasy $InviteFantasy 2>&1)
+    @(if ($LASTEXITCODE -ne 0) { $output | Where-Object { "$_" -like 'FAIL *' } | ForEach-Object { "$_".Substring(5) } })
+}
+
+function Get-DirectoryDigest([string] $Path) {
+    $lines = Get-ChildItem -LiteralPath $Path -File -Recurse | Sort-Object FullName | ForEach-Object {
+        "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash) $([IO.Path]::GetRelativePath($Path, $_.FullName).Replace('\', '/'))"
+    }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))
+    [pscustomobject]@{ Files = @($lines).Count; Digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 16) }
+}
+
+# 组装发布计划并检查：目录与单元名必须在本服务的独立位置，远端已有的同名目录、单元必须属于本服务，端口不得与他人冲突。
+function Get-InvitePlan($Mapping, [string] $Binary, $Config, $Remote, [string] $Publish = '') {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    foreach ($item in $Config.Problems) { $problems.Add("配置：$item") }
+    $root = "$($Mapping.root)"
+    if ($root -notmatch '^/srv/dgame-invite[a-z0-9-]*$') { $problems.Add("目录越界：根目录 $root 须是 /srv/dgame-invite 或 /srv/dgame-invite-<名>") }
+    foreach ($unit in $Mapping.service, $Mapping.mongoService) {
+        if ("$unit" -notmatch '^dgame-invite[a-z0-9-]*$') { $problems.Add("单元名 $unit 须以 dgame-invite 开头") }
+    }
+    if ("$($Mapping.environment)" -notmatch '^invite-[a-z0-9-]+$') { $problems.Add("环境标识 $($Mapping.environment) 须为 invite-<名>，不能用回环环境") }
+    if ($Remote.Root -eq 'foreign') { $problems.Add("目录越界：远端 $root 已存在且不属于本服务") }
+    foreach ($unit in $Remote.Units.Keys) { if ($Remote.Units[$unit] -eq 'foreign') { $problems.Add("远端单元 $unit 已存在且不属于本服务") } }
+    if (-not $Remote.Tunnel) { $problems.Add('远端没有隧道地址，KCP 无处绑定') }
+    $ports = Get-InvitePorts $Mapping
+    foreach ($port in $ports) {
+        $taken = @($Remote.Occupied | Where-Object { $_.Proto -eq $port.Proto -and $_.Port -eq $port.Port -and $_.Owner -ne 'ours' })
+        if ($taken.Count -gt 0) { $problems.Add("端口冲突：$($port.Proto) $($port.Port)（$($port.Use)）已被其他进程占用") }
+    }
+    $commit = (git -C $InviteRoot rev-parse --short=10 HEAD)
+    $dirty = @(git -C $InviteRoot status --porcelain --untracked-files=no).Count -gt 0
+    [pscustomobject]@{
+        Alias = $Mapping.alias
+        Environment = $Mapping.environment
+        Commit = $commit + $(if ($dirty) { '（工作区有未提交改动）' } else { '' })
+        PlayVersion = $Config.PlayVersion
+        Fantasy = (Get-FileHash -LiteralPath $InviteFantasy -Algorithm SHA256).Hash.Substring(0, 16)
+        Binary = if (Test-Path -LiteralPath $Binary) { Get-DirectoryDigest $Binary } else { $null }
+        Publish = if ($Publish -and (Test-Path -LiteralPath $Publish)) { Get-DirectoryDigest $Publish } else { $null }
+        Ports = $ports
+        Root = $root
+        Service = $Mapping.service
+        MongoService = $Mapping.mongoService
+        Problems = $problems
+    }
+}
+
+function Write-InvitePlan($Plan) {
+    "目标别名      $($Plan.Alias)（环境 $($Plan.Environment)）"
+    "源提交        $($Plan.Commit)"
+    "规则版本      $($Plan.PlayVersion)"
+    "拓扑配置      Fantasy.invite.jsonc sha256 $($Plan.Fantasy)"
+    "配置目录      $(if ($Plan.Binary) { "$($Plan.Binary.Files) 个文件，摘要 $($Plan.Binary.Digest)" } else { '未生成' })"
+    "发布文件      $(if ($Plan.Publish) { "$($Plan.Publish.Files) 个文件，摘要 $($Plan.Publish.Digest)" } else { '部署时生成（dotnet publish linux-x64 自包含）' })"
+    '待用端口'
+    foreach ($port in $Plan.Ports) { "  $($port.Proto) $($port.Port)  $(if ($port.Scope -eq 'tunnel') { '只绑隧道地址' } else { '只绑本机' })  $($port.Use)" }
+    "服务          $($Plan.MongoService)（私有 MongoDB，用户 dgame-invite-db）→ $($Plan.Service)（Release -g 1，用户 dgame-invite）"
+    "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，补丁（只读，B2 用）$($Plan.Root)/patch，运行环境 /etc/dgame-invite"
+    "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"
+    '撤回顺序      1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：current 指回上一版本后重启游戏单元，存档不回滚'
+    if ($Plan.Problems.Count -eq 0) { '结论          可以部署' }
+    else { '结论          阻止部署'; foreach ($problem in $Plan.Problems) { "  BLOCK $problem" } }
+}

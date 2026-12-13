@@ -76,6 +76,28 @@ dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> 
 
 撤销先写玩家库、再写账号库的 `AccountRevocation`：认证、Gate 与 Game 即时拒绝；二合权威 Game（Gate 转发的那个）按 `TbFuncParamConfig.AccountRevokeCheckInterval` 取未确认的撤销，依次取得该账号各角色的玩家锁、等锁内批次结清后写确认时间，`revoke` 等到确认才以 0 退出。输出只有账号名、账号 Id 与时间，不含口令、哈希或连接串。
 
+## 云端内测部署
+
+```powershell
+pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1                      # 脱敏样例的发布计划，另造缺表、错环境、目录越界、端口冲突各一例，须全部阻止
+pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1 -Mapping <部署映射>  # 只读核对远端后列出发布计划
+pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映射> -Action <动作>
+```
+
+部署映射放仓库外，字段见 `Tools/BuildTools/Invite/invite.sample.json`：`alias` 是 ssh 别名（密钥免交互、远端 `sudo -n` 可用），`bindAddress` 写 `tailscale` 时部署取远端的隧道地址。计划列出目标别名、源提交、拓扑与配置目录摘要、待用端口、服务、目录、备份位置和撤回顺序；有任一 `BLOCK` 时退出码 1，`Deploy` 也不写远端。
+
+拓扑是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑隧道地址，内网端口和私有 MongoDB 只绑本机。部署配置目录由 `MergeAuthority --deployment-config` 从本批导出生成（环境标识、`InviteOnly`、隧道上的认证入口和区服），并按部署预检核对；它含隧道地址，只放在本机 `~/.dgame-invite/stage/` 和远端。
+
+| 动作 | 做什么 |
+|---|---|
+| `Deploy` | 检查 → `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 带摘要清单上传 → 远端 `invite-remote.sh install`：建 `dgame-invite`、`dgame-invite-db` 两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成签发材料，切 `current` 后启动两个单元，等到 `Startup Complete` |
+| `Status` | 单元状态、`MainPID`、`MemoryCurrent`、重启次数、本服务端口的绑定范围、主机内存与磁盘 |
+| `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；口令首次随机生成，只存本机 `~/.dgame-invite/accounts.json`，经标准输入传过去 |
+| `Probe -Account <账号> [-Mode read\|merge]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局，`merge` 再合成一次并与 Headless（或共享核心）预期逐字节比对；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
+| `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
+| `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
+| `Block -Port <UDP 端口>` / `Unblock` | 演练用：只在隧道网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
+
 ## Unity 离线与联机 PlayMode
 
 准备 .NET 10 SDK 与 MongoDB，确认 [项目 Unity CLI](../../../.agents/skills/unity-cli/references/operations.md#安装与验收) 可用。在本检出打开 `GameUnity` 的 Editor，从仓库根目录运行：
