@@ -24,7 +24,7 @@ issue: "#234 #240 #247 #254"
 
 - 四份原稿的 PSD 内嵌文件记录分别为详情 13、登录 3、棋盘 63、气泡 7。按 PSD 的 `lnk2` 块统计，四份的 `lnkE` 块均为空。切图后的实际视觉效果待核对。
 - 首批改动集中在 Unity 客户端 GameLogic、UI、相关素材和配置。沿用现有认证、Gate 与 Game Scene、协议和存档。界面文字和受配置管理的图标继续走 Luban。
-- [登录页](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/Login/MainLoginUI.cs#L135)点击登录展开账号与注册表单。认证后可选服、确认协议。[首次快照校验通过](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs#L125)后激活角色，[直接打开联机棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/UIController/CommonUIController.cs#L19)。
+- [登录页](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/Login/MainLoginUI.cs#L128)点击登录展开账号与注册表单（#282 起内测包隐藏注册）。认证后可选服、确认协议。[首次快照校验通过](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs#L167)后激活角色，[直接打开联机棋盘](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/UIController/CommonUIController.cs#L19)。
 - [合成链详情](../系统/合成链详情/设计.md#内容)显示全链实图，支持订单状态、直购和发射器产物；稿中有问号示例。首轮核对时，今日进度从顶栏日历打开。[#247](../系统/Melody%20Merge%20界面换皮/设计.md#棋盘主界面) 已将入口改为头像星标。详情排版用 301–315 验 15 级长链，用 609 验 9 级链和 9 种产物同屏滚动（`棋子配置表.xlsx` 第 38–52 行和第 84 行）。
 - 首轮核对时，戳破直接提交指令。[#254](../系统/Melody%20Merge%20界面换皮/设计.md#戳破气泡确认) 已接入[确认与本次登录免提醒](../../../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewLogic.cs#L608)。[共享核心](../../../GameUnity/Packages/com.dgame.shared-gameplay/Runtime/MergeGame.cs#L1071)在原格放入替代棋子，收取时才计入资源。当前配置为 1 级金币棋子，见 `GameConfig/Datas/二合/GameConfig杂项配置表.xlsx` 第 10 行和 `棋子配置表.xlsx` 第 15 行。
 

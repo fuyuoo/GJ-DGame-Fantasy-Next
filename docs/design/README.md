@@ -31,7 +31,7 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | Melody Merge · 戳破气泡确认 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#戳破气泡确认) | [#254](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/254) | 已验收 |
 | 棋盘与生产 · 棋盘操作手感与棋子动效 | [设计](系统/棋盘与生产/设计.md#棋盘操作手感与声震反馈规划) | [#266](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/266) | 规划 |
 | 棋盘与生产 · 棋盘音效、Android 触感与特殊落地 | [设计](系统/棋盘与生产/设计.md#棋盘操作手感与声震反馈规划) | [#274](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/274) | 规划 |
-| 热更与出包 · Android 内测首包与受邀云登录 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#282](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/282) | 规划 |
+| 热更与出包 · Android 内测首包与受邀云登录 | [设计](系统/热更与出包/设计.md#android-内测首包) | [#282](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/282) | 已验收 |
 | 热更与出包 · Android 同包整版热更与回退 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#291](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/291) | 规划 |
 | 热更与出包 · Game 玩法同进程热更与规则切换 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#301](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/301) | 规划 |
 | 订单与经营日 · 订单角色 Spine | [设计](系统/订单与经营日/设计.md#表现) | [#312](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/312) | 规划 |

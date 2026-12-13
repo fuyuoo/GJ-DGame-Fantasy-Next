@@ -74,6 +74,8 @@ cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\g
 5. `.sh` 不暂停。`.bat` 设置 `AUTO_CONTINUE` 时不暂停；未设置时只在结束时暂停一次。
 6. `Tools\split_sheets.py` 的前置拆表与后置清理已注释；需要 Sheet 级 `#xxx-xxx` 拆表时手动执行。
 
+内测变体：功能参数配置表的 `EnvironmentId@invite`、`InviteOnly@invite` 只由内测部署与出包脚本经 `--variant default=invite` 导出 Binary 到仓库外暂存目录（代码沿用已生成的），不写生产目录，默认导出不受影响；见 [云端内测部署](../../../../GameServer/Tests/MergeAuthority/README.md#云端内测部署)。
+
 ## 运行时加载
 
 `ConfigSystem` 位于 `GameUnity/Assets/Scripts/HotFix/GameProto/ConfigSystem.cs`。

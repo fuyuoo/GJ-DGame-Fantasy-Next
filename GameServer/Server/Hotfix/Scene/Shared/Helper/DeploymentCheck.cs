@@ -34,7 +34,7 @@ public sealed record DeploymentBinding(string? EnvironmentId, string? ConfigRoot
 public sealed record DeploymentConfig(string ConfigRoot, Tables? Tables, string? PlayVersion, bool InviteOnly, IReadOnlyList<string> Problems);
 
 /// <summary>
-/// 部署就绪检查：服务端启动（<see cref="DeploymentReadiness"/>）与独立配置预检（MergeAuthority --check-deployment-config）共用。
+/// 部署就绪检查：服务端启动（<see cref="DeploymentReadiness"/>）、部署工具检查（InviteDeploy check）与配置预检自检（MergeAuthority --check-deployment-config）共用。
 /// 只读部署绑定指定的配置目录，出错即报，不回落到其他环境或开发目录。
 /// </summary>
 public static class DeploymentCheck
