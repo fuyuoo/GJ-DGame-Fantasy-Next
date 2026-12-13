@@ -6,6 +6,7 @@ using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GameLogic
 {
@@ -45,11 +46,14 @@ namespace GameLogic
             public float X = float.NaN;
             /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度、可交付和「商城可购」角标。</summary>
             public MergeOrderViewData Shown;
+            /// <summary>已开始加载顾客角色：卡片第一次进入视口时加载一次，之后移位、滚出视口都保留到卡片销毁。</summary>
+            public bool RoleRequested;
         }
 
         private readonly UIBase m_owner;
         private readonly MergeOrderBarCell m_template;
         private readonly RectTransform m_content;
+        private readonly ScrollRect m_scroll;
         private readonly MergeOrderBarCell m_depot;
         private readonly CancellationToken m_destroyToken;
         private readonly Action<int> m_deliver;
@@ -93,6 +97,9 @@ namespace GameLogic
             m_content.anchorMin = m_content.anchorMax = m_content.pivot = Vector2.zero;
             m_content.anchoredPosition = Vector2.zero;
             m_content.sizeDelta = new Vector2(0f, m_template.rectTransform.rect.height);
+            // 滚动（手滑、惯性、回到最前）时给新进入视口的订单卡加载角色。
+            m_scroll = content.GetComponentInParent<ScrollRect>();
+            m_scroll.onValueChanged.AddListener(_ => ShowVisibleRoles());
             m_depot = CreateCell("MergeRewardDepot", DEPOT_WIDTH);
             m_depot.rectTransform.anchoredPosition = new Vector2(LEFT, 0f);
             m_depot.OpenDepot(claimReward);
@@ -267,6 +274,27 @@ namespace GameLogic
                 m_content.DOAnchorPosX(0f, SHIFT_SECONDS).SetLink(m_content.gameObject);
             }
             m_rendered = true;
+            ShowVisibleRoles();
+        }
+
+        /// <summary>
+        /// 只为进入订单视口的订单卡加载顾客角色（模板、仓、进度卡和从未进入视口的卡不加载）。卡片的横向范围取当前位置到
+        /// 排位目标之间，正滑进视口的卡提前加载；内容节点贴视口左下角，视口在内容坐标里是 [-内容 x, -内容 x + 视口宽]。
+        /// </summary>
+        private void ShowVisibleRoles()
+        {
+            float left = -m_content.anchoredPosition.x;
+            float right = left + m_scroll.viewport.rect.width;
+            foreach (var pair in m_cards)
+            {
+                var card = pair.Value;
+                float x = card.Cell.anchoredPosition.x;
+                if (card.RoleRequested || Mathf.Max(x, card.X) + CARD_WIDTH <= left || Mathf.Min(x, card.X) >= right)
+                    continue;
+
+                card.RoleRequested = true;
+                card.Widget.ShowRole(pair.Key);
+            }
         }
 
         /// <summary>

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -122,6 +123,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return Swipe(-1);
         Assert.That(OrderBounds(last).xMax, Is.LessThanOrEqualTo(viewport.xMax));
         Assert.That(OrderBounds(last).xMin, Is.GreaterThanOrEqualTo(viewport.xMin));
+        // 末单的顾客角色随卡滑入（#315），按订单表的来源角色显示。
+        yield return WaitFor(() => CardRole(last) != null, "滑入视口的末单显示角色");
+        AssertIdleRole(last, TbMergeOrderRoleConfig.DataMap[TbMergeOrderConfig.DataMap[ids.Last()].SpineResId], "末单");
         yield return CaptureSettled("order-swipe-last");
         var deliver = Find(last, "m_btnDeliver");
         Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(RaycastTop(ScreenCenter(deliver))),

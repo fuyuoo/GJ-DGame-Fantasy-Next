@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using DG.Tweening;
+using DGame;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -30,6 +32,9 @@ namespace GameLogic
         private MergeOrderRequirement[] m_requirements;
         private MergeOrderReward[] m_rewards;
         private ParticleSystem[] m_readyParticles;
+        // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
+        private MergeOrderRoleSpine m_role;
+        private bool m_destroyed;
 
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
@@ -192,7 +197,32 @@ namespace GameLogic
             m_onClick = onDeliver;
             foreach (var requirement in m_requirements)
                 requirement.Init(onRequirement);
+            // 挂点上停用的 Image 不绘制，只由模板带上 SkeletonGraphic 材质（直通 alpha）；骨骼数据按订单运行时加载。
+            m_role = new MergeOrderRoleSpine(m_imgRole.rectTransform, m_imgRole.material);
             m_rectCard.gameObject.SetActive(true);
+        }
+
+        /// <summary>
+        /// 加载订单 <paramref name="orderId"/> 的顾客角色并循环待机，每张卡只调一次（订单栏在卡片第一次进入视口时调用）。
+        /// 配置或资源有错时不显示角色，记下订单、角色与失败项，需求与交付照常可用；卡片销毁后晚到的加载结果直接归还。
+        /// </summary>
+        public void ShowRole(int orderId) => LoadRole(orderId).Forget();
+
+        private async UniTaskVoid LoadRole(int orderId)
+        {
+            var role = MergeOrderRoles.Of(orderId);
+            if (role == null)
+                return;
+
+            // 只有销毁会让这次加载失效（OnDestroy 清空角色），其余返回 false 都是配置或资源错误。
+            if (!await m_role.LoadAsync(role, gameObject.GetCancellationTokenOnDestroy()) && !m_destroyed)
+                DLogger.Error($"订单 {orderId} 的角色 {role.Id} 未显示（原因见上一条错误），订单卡照常可用");
+        }
+
+        protected override void OnDestroy()
+        {
+            m_destroyed = true;
+            m_role?.Clear();
         }
 
         private partial void OnClickDeliverBtn() => m_onClick();
