@@ -275,7 +275,7 @@ namespace GameLogic
                     // 回弹播完才继续这条指令的其余事件；光晕与爆发到时自己收起，不延长锁格。
                     land();
                     if (!token.IsCancellationRequested)
-                        await Wait(m_grid.Cell(item.Target).PlayMergeRebound());
+                        await WaitLinked(m_grid.Cell(item.Target).PlayMergeRebound());
                     break;
                 case MergeEventKind.CellStateChanged when m_grid.Cell(item.Target).Mask.gameObject.activeSelf:
                     // 来源 PlayMaskUnlockAnimations：遮罩解开先落地（遮罩隐藏、下面的棋子露出），再在格子上播一次桌布翻开帧动画，
@@ -300,7 +300,7 @@ namespace GameLogic
                         break;
                     bool emitter = command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit;
                     var cell = m_grid.Cell(item.Target);
-                    await Wait(cell.FlyIn(m_grid.Cell(item.Source).rectTransform.position, emitter,
+                    await WaitLinked(cell.FlyIn(m_grid.Cell(item.Source).rectTransform.position, emitter,
                         m_icons.Get(MergeIcons.Piece(item.Piece)), item.BubbleSeconds > 0, (RectTransform)m_tfFly));
                     if (token.IsCancellationRequested)
                         break;
@@ -609,15 +609,19 @@ namespace GameLogic
             return rect;
         }
 
+        /// <summary>等本窗口起的补间：绑定到窗口，窗口销毁时一起回收；其余见 <see cref="WaitLinked"/>。</summary>
+        private UniTask Wait(Tween tween) => WaitLinked(tween.SetLink(m_host));
+
         /// <summary>
-        /// 等补间结束或被杀掉。跳到终态时由 <see cref="CompleteAnimations"/> 直接完成。补间原有的被杀回调（如格子回弹复位缩放）照常执行。
+        /// 等已绑定宿主的补间结束或被杀掉，不改它的宿主（格子的回弹、飞入随格子销毁而被杀）。跳到终态时由
+        /// <see cref="CompleteAnimations"/> 直接完成。补间原有的被杀回调（如格子回弹复位缩放）照常执行。
         /// </summary>
-        private UniTask Wait(Tween tween)
+        private UniTask WaitLinked(Tween tween)
         {
             var finished = new UniTaskCompletionSource();
             m_playing.Add(tween);
             var killed = tween.onKill;
-            tween.SetLink(m_host).OnKill(() =>
+            tween.OnKill(() =>
             {
                 killed?.Invoke();
                 m_playing.Remove(tween);

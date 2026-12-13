@@ -35,11 +35,11 @@ namespace GameLogic
         private static readonly AnimationCurve s_landedScaleY = new(new Keyframe(0f, 1f, 0f, -1.6780765f),
             new Keyframe(0.13333334f, 0.91112673f, 0f, 0.7552025f), new Keyframe(0.3f, 1.023579f, 0f, -0.08216092f),
             new Keyframe(0.55f, 1f, 0f, 0f), new Keyframe(LANDED_SECONDS, 1f, 0f, 0f));
-        // 来源 ItemViewMono.PlayMergeHintShake：以 30 帧每秒为基准，2 帧放到 1.1 倍并转到 −10°，4 帧转到 +10°，1 帧回 0°，七帧一轮循环。
-        private const float HINT_FRAME = 1f / 30f;
+        // 来源 ItemViewMono.PlayMergeHintShake：以 30 帧每秒（MergeBoardFlight.SOURCE_FRAME）为基准，2 帧放到 1.1 倍并转到 −10°，
+        // 4 帧转到 +10°，1 帧回 0°，七帧一轮循环。
         private const float MERGE_HINT_SCALE = 1.1f;
         private const float MERGE_HINT_ANGLE = 10f;
-        // 来源 ItemViewMono.DoShake：以 30 帧每秒为基准，1、1、4、2 帧把棋子缩放 1 → 0.70 → 0.50 → 1.15 → 1
+        // 来源 ItemViewMono.DoShake：以 30 帧每秒（MergeBoardFlight.SOURCE_FRAME）为基准，1、1、4、2 帧把棋子缩放 1 → 0.70 → 0.50 → 1.15 → 1
         // （前两段线性、放大 OutQuad、回落 InQuad）；后层光晕与前层爆发各 1 秒、1.5 秒后收起（来源 BoardItemEffectPresentation）。
         private const float REBOUND_SQUASH = 0.7f;
         private const float REBOUND_PRESS = 0.5f;
@@ -54,9 +54,8 @@ namespace GameLogic
         private Tween m_hintPunch;
         private Tween m_mergeHint;
         // 棋子挂在飞行层上的补间：松手后从可见位置收拢回格子中心，或产物飞入这一格；都没有为空。
-        private Tween m_settle;
+        private Tween m_detachedMotion;
         private Tween m_hintTimer;
-        private ParticleSystem[] m_landingRingParticles;
         private float m_landingRingSeconds;
         private Tween m_landingRingTimer;
         private SpriteAnim m_maskUnlockAnim;
@@ -66,6 +65,8 @@ namespace GameLogic
         // 棋子在格子里的父节点：拖起时棋子挂到飞行层，松手时放回这里。
         private Transform m_itemParent;
         private bool m_dragging;
+        // 这一格最近一次显示的内容有棋子（棋子节点不借给飞入时，节点按它显隐）。
+        private bool m_pieceShown;
         // 本次拖动的参数、指针位置（飞行层局部坐标）、跟随速度和格子在飞行层里的宽高。
         private BoardGestureConfig m_dragConfig;
         private Vector2 m_dragTarget;
@@ -84,9 +85,8 @@ namespace GameLogic
         {
             // 来源运行时把角标粒子、落地光环和资源满级光效从池里挂到格子上，这里直接嵌在 Prefab 里（默认隐藏）。
             // 角标粒子里来源名 lizi 是星星、m_goEmitterStamina（来源名 dianli）是体力闪电；光环在棋子后层。
-            m_landingRingParticles = m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true);
             // 来源 BoardItemEffectPresentation：一次性粒子播放 延迟 + 时长 + 寿命 后收起。
-            foreach (var particle in m_landingRingParticles)
+            foreach (var particle in m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true))
             {
                 var main = particle.main;
                 m_landingRingSeconds = Mathf.Max(m_landingRingSeconds,
@@ -139,7 +139,8 @@ namespace GameLogic
             m_goMaxResourceFront.SetActive(glow);
             m_goMaxResourceRear.SetActive(glow);
             ShowCharge(charge);
-            Item.gameObject.SetActive(view.Piece != 0);
+            m_pieceShown = view.Piece != 0;
+            Item.gameObject.SetActive(m_pieceShown);
             m_imgPiece.sprite = icon;
             m_imgPiece.enabled = icon != null;
             m_rectBubble.gameObject.SetActive(state == CellState.Bubble);
@@ -164,14 +165,11 @@ namespace GameLogic
         }
 
         /// <summary>来源 ShowLandingRingFx：发射器产物落到这一格时在棋子后层播一圈光环，播完收起；正在播时从头重播。</summary>
-        public void PlayLandingRing()
-        {
-            StopLandingRing();
-            // 光环粒子启用时自己起播。
-            m_goLandingRing.SetActive(true);
-            m_landingRingTimer = DOVirtual.DelayedCall(m_landingRingSeconds, StopLandingRing, false)
-                .SetTarget(m_goLandingRing).SetLink(gameObject);
-        }
+        public void PlayLandingRing() =>
+            PlayOnce(m_goLandingRing, ref m_landingRingTimer, m_landingRingSeconds, StopLandingRing);
+
+        /// <summary>停掉并收起落地光环；没在播时不变。</summary>
+        private void StopLandingRing() => StopOnce(m_goLandingRing, ref m_landingRingTimer);
 
         /// <summary>
         /// 来源 ItemViewMono.DoPunch：详情页点数量角标或关回棋盘时提示这一格的棋子，缩放抖动一次（幅度 0.2、1 秒、6 次）
@@ -199,18 +197,16 @@ namespace GameLogic
             m_iconBounce?.Kill();
             HideMergeHint();
             PlayHalo();
-            StopMergeEffect(m_goMergeBurst, ref m_burstTimer);
-            m_burstTimer = PlayMergeEffect(m_goMergeBurst, MERGE_BURST_SECONDS,
-                () => StopMergeEffect(m_goMergeBurst, ref m_burstTimer));
+            PlayOnce(m_goMergeBurst, ref m_burstTimer, MERGE_BURST_SECONDS, StopBurst);
 
             var item = Item;
             item.localScale = Vector3.one;
             Tween rebound = null;
             rebound = m_rebound = DOTween.Sequence()
-                .Append(item.DOScale(REBOUND_SQUASH, HINT_FRAME).SetEase(Ease.Linear))
-                .Append(item.DOScale(REBOUND_PRESS, HINT_FRAME).SetEase(Ease.Linear))
-                .Append(item.DOScale(REBOUND_PEAK, 4 * HINT_FRAME).SetEase(Ease.OutQuad))
-                .Append(item.DOScale(1f, 2 * HINT_FRAME).SetEase(Ease.InQuad))
+                .Append(item.DOScale(REBOUND_SQUASH, MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.Linear))
+                .Append(item.DOScale(REBOUND_PRESS, MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.Linear))
+                .Append(item.DOScale(REBOUND_PEAK, 4 * MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.OutQuad))
+                .Append(item.DOScale(1f, 2 * MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.InQuad))
                 .SetTarget(item).SetLink(gameObject)
                 .OnKill(() =>
                 {
@@ -222,25 +218,30 @@ namespace GameLogic
         }
 
         // 后层光晕从头起播，1 秒后收起（来源 PlayGuangyunFx）。
-        private void PlayHalo()
-        {
-            StopMergeEffect(m_goMergeHalo, ref m_haloTimer);
-            m_haloTimer = PlayMergeEffect(m_goMergeHalo, MERGE_HALO_SECONDS, () => StopMergeEffect(m_goMergeHalo, ref m_haloTimer));
-        }
+        private void PlayHalo() => PlayOnce(m_goMergeHalo, ref m_haloTimer, MERGE_HALO_SECONDS, StopHalo);
 
-        // 一次性粒子从头起播（来源 ParticlePlayback.Activate：先清再播），到时收起。
-        private Tween PlayMergeEffect(GameObject effect, float seconds, TweenCallback stop)
+        private void StopHalo() => StopOnce(m_goMergeHalo, ref m_haloTimer);
+
+        private void StopBurst() => StopOnce(m_goMergeBurst, ref m_burstTimer);
+
+        /// <summary>
+        /// 一次性粒子从头起播（来源 ParticlePlayback.Activate：先清再播），<paramref name="seconds"/> 秒后由 <paramref name="stop"/> 收起；
+        /// 正在播的先停掉。计时补间记在 <paramref name="timer"/>。
+        /// </summary>
+        private void PlayOnce(GameObject effect, ref Tween timer, float seconds, TweenCallback stop)
         {
+            StopOnce(effect, ref timer);
             effect.SetActive(true);
             foreach (var particle in effect.GetComponentsInChildren<ParticleSystem>(true))
             {
                 particle.Clear(false);
                 particle.Play(false);
             }
-            return DOVirtual.DelayedCall(seconds, stop, false).SetTarget(effect).SetLink(gameObject);
+            timer = DOVirtual.DelayedCall(seconds, stop, false).SetTarget(effect).SetLink(gameObject);
         }
 
-        private static void StopMergeEffect(GameObject effect, ref Tween timer)
+        /// <summary>停掉计时、清掉粒子并收起；没在播时不变。</summary>
+        private static void StopOnce(GameObject effect, ref Tween timer)
         {
             timer?.Kill();
             timer = null;
@@ -257,20 +258,26 @@ namespace GameLogic
         {
             m_iconBounce?.Kill();
             m_rebound?.Kill();
-            StopMergeEffect(m_goMergeHalo, ref m_haloTimer);
-            StopMergeEffect(m_goMergeBurst, ref m_burstTimer);
+            StopHalo();
+            StopBurst();
             StopLandingRing();
             StopMaskUnlock();
             StopHint();
             HideMergeHint();
             ReturnHome();
+            Item.gameObject.SetActive(m_pieceShown);
         }
 
         private void StopHint()
         {
+            StopHintPunch();
+            StopHintParticles();
+        }
+
+        private void StopHintPunch()
+        {
             m_hintPunch?.Kill();
             m_hintPunch = null;
-            StopHintParticles();
         }
 
         private void StopHintParticles()
@@ -278,16 +285,6 @@ namespace GameLogic
             m_hintTimer?.Kill();
             m_hintTimer = null;
             m_goOriginHint.SetActive(false);
-        }
-
-        /// <summary>停掉并收起落地光环；没在播时不变。</summary>
-        private void StopLandingRing()
-        {
-            m_landingRingTimer?.Kill();
-            m_landingRingTimer = null;
-            foreach (var particle in m_landingRingParticles)
-                particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            m_goLandingRing.SetActive(false);
         }
 
         /// <summary>
@@ -315,13 +312,15 @@ namespace GameLogic
 
         /// <summary>
         /// 来源 Item.prefab 点击反馈 Play_3（fx_chesslauncher_jump_001）：图标缩放约 0.083 秒到 1.1 倍、约 0.233 秒回到 1 倍，
-        /// 每次有效点按从头播；正在播的提示抖动先停掉（两者都改图标缩放），提示粒子照常。
+        /// 每次有效点按从头播；正在播的提示抖动先停掉（两者都改图标缩放），提示粒子照常。没有棋子或被遮罩盖住时不弹。
         /// </summary>
         public void PlayTap()
         {
+            if (!m_pieceShown || Mask.gameObject.activeSelf)
+                return;
+
             HideMergeHint();
-            m_hintPunch?.Kill();
-            m_hintPunch = null;
+            StopHintPunch();
             PlayIconBounce(s_tapScaleX, s_tapScaleY, TAP_SECONDS);
         }
 
@@ -363,7 +362,7 @@ namespace GameLogic
                 : MergeBoardFlight.Drop(start.x, start.y, flyLayer.lossyScale.x / rectTransform.lossyScale.x);
 
             var piece = m_imgPiece.transform;
-            bool shown = Item.gameObject.activeSelf, iconShown = m_imgPiece.enabled, bubbleShown = m_rectBubble.gameObject.activeSelf;
+            bool iconShown = m_imgPiece.enabled, bubbleShown = m_rectBubble.gameObject.activeSelf;
             var shownIcon = m_imgPiece.sprite;
             var shownColor = m_imgPiece.color;
             Item.gameObject.SetActive(true);
@@ -372,18 +371,18 @@ namespace GameLogic
             m_imgPiece.color = Color.white;
             m_rectBubble.gameObject.SetActive(bubble);
             m_canvasGroup.blocksRaycasts = false;
-            Item.SetParent(flyLayer, true);
-            Item.SetAsLastSibling();
+            AttachFly(flyLayer);
 
-            bool halo = flight.HaloSeconds < 0f;
+            // 光晕已起播或这次飞行没有光晕。
+            bool haloDone = flight.HaloSeconds < 0f;
             void Pose(float time)
             {
                 var pose = flight.Sample(time);
                 Item.position = m_itemParent.position + rectTransform.TransformVector(pose.X, pose.Y, 0f);
                 piece.localScale = new Vector3(pose.Scale, pose.Scale, 1f);
-                if (halo || time < flight.HaloSeconds)
+                if (haloDone || time < flight.HaloSeconds)
                     return;
-                halo = true;
+                haloDone = true;
                 PlayHalo();
             }
 
@@ -393,18 +392,20 @@ namespace GameLogic
                 .SetEase(Ease.Linear).SetTarget(m_itemParent).SetLink(gameObject)
                 .OnKill(() =>
                 {
-                    if (m_settle == flying)
-                        m_settle = null;
+                    if (m_detachedMotion == flying)
+                        m_detachedMotion = null;
                     piece.localScale = Vector3.one;
                     AttachHome();
                     m_canvasGroup.blocksRaycasts = true;
-                    Item.gameObject.SetActive(shown);
+                    // 光晕挂在棋子节点下、落地后接着播：在播时不收起节点，免得同帧再显示时粒子从头重播（落地的显示随后接手；
+                    // 没有落地时由 StopEffects 按显示内容收起）。
+                    Item.gameObject.SetActive(m_pieceShown || m_haloTimer != null);
                     m_imgPiece.sprite = shownIcon;
                     m_imgPiece.enabled = iconShown;
                     m_imgPiece.color = shownColor;
                     m_rectBubble.gameObject.SetActive(bubbleShown);
                 });
-            m_settle = flying;
+            m_detachedMotion = flying;
             return flying;
         }
 
@@ -418,17 +419,16 @@ namespace GameLogic
                 return;
 
             m_iconBounce?.Kill();
-            m_hintPunch?.Kill();
-            m_hintPunch = null;
+            StopHintPunch();
             var piece = m_imgPiece.transform;
             piece.localScale = Vector3.one;
             piece.localEulerAngles = Vector3.zero;
             m_goCanMerge.SetActive(true);
             m_mergeHint = DOTween.Sequence()
-                .Append(piece.DOScale(MERGE_HINT_SCALE, 2 * HINT_FRAME).SetEase(Ease.Linear))
-                .Join(piece.DOLocalRotate(new Vector3(0f, 0f, -MERGE_HINT_ANGLE), 2 * HINT_FRAME).SetEase(Ease.Linear))
-                .Append(piece.DOLocalRotate(new Vector3(0f, 0f, MERGE_HINT_ANGLE), 4 * HINT_FRAME).SetEase(Ease.Linear))
-                .Append(piece.DOLocalRotate(Vector3.zero, HINT_FRAME).SetEase(Ease.Linear))
+                .Append(piece.DOScale(MERGE_HINT_SCALE, 2 * MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.Linear))
+                .Join(piece.DOLocalRotate(new Vector3(0f, 0f, -MERGE_HINT_ANGLE), 2 * MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.Linear))
+                .Append(piece.DOLocalRotate(new Vector3(0f, 0f, MERGE_HINT_ANGLE), 4 * MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.Linear))
+                .Append(piece.DOLocalRotate(Vector3.zero, MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.Linear))
                 .SetLoops(-1, LoopType.Restart).SetTarget(piece).SetLink(gameObject)
                 .OnKill(() =>
                 {
@@ -458,8 +458,7 @@ namespace GameLogic
             m_dragConfig = config;
             m_dragVelocity = Vector2.zero;
             m_canvasGroup.blocksRaycasts = false;
-            Item.SetParent(flyLayer, true);
-            Item.SetAsLastSibling();
+            AttachFly(flyLayer);
             // 挂到飞行层后保持原来的显示大小（短屏棋盘整体缩小），再乘拿起倍数。
             Item.localScale *= config.LiftScale;
             var size = rectTransform.rect.size;
@@ -519,8 +518,7 @@ namespace GameLogic
             m_canvasGroup.blocksRaycasts = true;
             // 先回到格子取原大小，再挂到飞行层保持显示大小。
             AttachHome();
-            Item.SetParent(flyLayer, true);
-            Item.SetAsLastSibling();
+            AttachFly(flyLayer);
             Item.position = from;
             Vector2 start = m_itemParent.InverseTransformPoint(from);
             float speed = config.SettleSpeed;
@@ -538,16 +536,16 @@ namespace GameLogic
                 .OnComplete(() =>
                 {
                     // 只有仍是当前收拢时才挂回：被新手势停掉或被新一次收拢替换的旧补间不再改动棋子。
-                    if (m_settle == settle)
+                    if (m_detachedMotion == settle)
                         ReturnHome();
                 });
-            m_settle = settle;
+            m_detachedMotion = settle;
         }
 
         private void StopSettle()
         {
-            var settle = m_settle;
-            m_settle = null;
+            var settle = m_detachedMotion;
+            m_detachedMotion = null;
             settle?.Kill();
         }
 
@@ -575,6 +573,13 @@ namespace GameLogic
             Item.anchoredPosition = Vector2.zero;
             Item.sizeDelta = Vector2.zero;
             Item.localScale = Vector3.one;
+        }
+
+        /// <summary>棋子挂到飞行层最上面，保持世界位置与大小。</summary>
+        private void AttachFly(RectTransform flyLayer)
+        {
+            Item.SetParent(flyLayer, true);
+            Item.SetAsLastSibling();
         }
     }
 }

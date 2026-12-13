@@ -33,9 +33,6 @@ public sealed partial class OfflineMergeBoardTests
         RectTransform itemA = CellItem(SETTLE_A), itemX = CellItem(SETTLE_X), o = CellItem(SETTLE_O), e = CellItem(SETTLE_EMPTY);
         try
         {
-            Assert.That(speed, Is.EqualTo(10f), "spec #266：收拢速度 10");
-            Assert.That(end, Is.EqualTo(1f), "spec #266：收拢终止距离 1");
-
             // 交换：逐帧核对两枚棋子都从松手前的可见位置向各自的新格收拢，距离只减不增（不闪回），选中框跟目标。
             yield return touch.Press(1, CellCenter(SETTLE_A));
             yield return touch.Move(1, CellCenter(SETTLE_X));

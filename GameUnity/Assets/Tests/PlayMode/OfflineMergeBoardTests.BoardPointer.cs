@@ -25,7 +25,7 @@ public sealed partial class OfflineMergeBoardTests
     private const int POINTER_A = 22, POINTER_B = 24, POINTER_EMITTER = 26, POINTER_MASKED = 36, POINTER_EMPTY = 30;
 
     /// <summary>
-    /// 起拖阈值取生产配置与低于、高于 10 的两组受控值：位移差一像素不拿起，抬手是点选；刚达到和超过都拿起，抬手不点选。
+    /// 起拖阈值取生产配置与 6、14 两组受控值：位移差一像素不拿起，抬手是点选；刚达到和超过都拿起，抬手不点选。
     /// 零阈值时静止点按仍是点选，移动一像素就拿起。发射器短按只选中，拿起后原地抬手不发射，复点才发射一次；点空格清选。
     /// 订单栏横滑仍按输入模块的全局阈值。
     /// </summary>
@@ -73,8 +73,8 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(commits.Where(commit => commit.Command.Kind != MergeCommandType.Drag), Is.Empty, $"{what}：没有其他指令");
             }
 
-            Assert.That(production, Is.EqualTo(10), "spec #266：生产起拖阈值 10 屏幕像素");
-            foreach (int threshold in new[] { production, 6, 14 })
+            // 生产阈值随调数变化，只取正数时测它两侧（零阈值单独测）。
+            foreach (int threshold in new[] { production, 6, 14 }.Where(threshold => threshold > 0).Distinct())
             {
                 yield return Gesture(threshold, threshold - 1, false);
                 yield return Gesture(threshold, threshold, true);

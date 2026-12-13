@@ -164,7 +164,7 @@ namespace GameLogic
         private partial void OnClickPopBubbleBtn()
         {
             // 另一指可能还拿着棋子。先归位并解除指针绑定，免提醒直接提交时也不接收旧拖动。
-            m_grid.EndDrag();
+            m_grid.CancelGesture();
             m_viewLogic.RequestPopBubble();
         }
 

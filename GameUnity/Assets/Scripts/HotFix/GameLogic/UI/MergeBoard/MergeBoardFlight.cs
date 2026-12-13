@@ -28,19 +28,20 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeBoardFlight
     {
-        private const float FRAME = 1f / 30f;
+        /// <summary>来源动画的一帧（30 帧每秒）：飞行、合成回弹与合成提示的帧数都按它换算成秒。</summary>
+        internal const float SOURCE_FRAME = 1f / 30f;
         private const float EMITTER_BASE_SECONDS = 0.41f;
         private const float EMITTER_SECONDS_PER_CELL = 0.04f;
         private const float EMITTER_ARC_CELLS = 0.5f;
         private const float DROP_SECONDS = 0.5f;
         private const float LAND_OFFSET = 30f;
         private const float HALO_REMAIN = 0.25f;
-        private const float UP_SECONDS = 10 * FRAME;
-        private const float DOWN_SECONDS = 6 * FRAME;
-        private const float PRESS_SECONDS = 2 * FRAME;
-        private const float GROW_SECONDS = 5 * FRAME;
+        private const float UP_SECONDS = 10 * SOURCE_FRAME;
+        private const float DOWN_SECONDS = 6 * SOURCE_FRAME;
+        private const float PRESS_SECONDS = 2 * SOURCE_FRAME;
+        private const float GROW_SECONDS = 5 * SOURCE_FRAME;
         // 来源 BoardEmitterFlight._centerDuration（0.1666667）；掉落用恢复时长 5 帧，两者相同。
-        private const float CENTER_SECONDS = 5 * FRAME;
+        private const float CENTER_SECONDS = 5 * SOURCE_FRAME;
         private const float PEAK_SCALE = 1.2f;
         private const float LAND_SCALE = 0.8f;
         private const float PRESS_SCALE = 0.42f;

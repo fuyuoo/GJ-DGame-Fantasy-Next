@@ -35,7 +35,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardSnapRangesSteps(IMergeBoardSession session)
     {
         var config = BoardGestureConfigMgr.Instance.Config;
-        float extra = config.MergeExtraDistance;
+        float padding = config.TargetEdgePadding, ratio = config.TargetResponseRatio, extra = config.MergeExtraDistance;
         var board = (RectTransform)Find("m_rectBoard").transform;
         var boardScale = board.localScale;
         using var log = new CommitLog(session);
@@ -43,9 +43,10 @@ public sealed partial class OfflineMergeBoardTests
         Vector2 seam = (CellCenter(SNAP_UP2) + CellCenter(SNAP_UP)) / 2;
         try
         {
-            Assert.That(config.TargetEdgePadding, Is.EqualTo(5f), "spec #266：边缘扩展 5");
-            Assert.That(config.TargetResponseRatio, Is.EqualTo(1f), "spec #266：响应比 1");
-            Assert.That(extra, Is.EqualTo(30f), "spec #266：合成额外范围 30");
+            // 受控范围（与 spec #266 的生产值相同）：普通范围半格 75 + 5，合成范围再加 30，下面的边界偏移按它算，生产调数不影响本用例。
+            config.TargetEdgePadding = 5;
+            config.TargetResponseRatio = 1;
+            config.MergeExtraDistance = 30;
 
             var pointer = ScreenPointer.Press(CellCenter(SNAP_S), Find($"MergeCell{SNAP_S}"));
             pointer.MoveTo(seam);
@@ -95,7 +96,7 @@ public sealed partial class OfflineMergeBoardTests
             pointer.Release();
             yield return WaitSettled();
             Assert.That(log.Drags.Last(), Is.EqualTo((SNAP_S, SNAP_RIGHT)), "合成额外范围 0：落到最近的空格");
-            config.MergeExtraDistance = extra;
+            config.MergeExtraDistance = 30;
             yield return Drag(SNAP_RIGHT, SNAP_S);
 
             // 格缝松手合成到显示顺序靠前的一格；合成格更远时仍合成到它。
@@ -111,6 +112,8 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
+            config.TargetEdgePadding = padding;
+            config.TargetResponseRatio = ratio;
             config.MergeExtraDistance = extra;
             board.localScale = boardScale;
         }
@@ -142,10 +145,15 @@ public sealed partial class OfflineMergeBoardTests
         yield return touch.Release(1);
         yield return WaitSettled();
 
-        // 拦截输入的窗口：拿起后打开背包窗口，在被盖住的格子上松手不穿透。
+        // 拦截输入的窗口：拿起后打开背包窗口，在被盖住的合成格上悬停不提示（与松手同一判定），在被盖住的格子上松手不穿透。
         yield return touch.Press(1, CellCenter(SNAP_S));
         yield return touch.Move(1, CellCenter(SNAP_RIGHT));
         yield return Click(Find("m_btnBag"));
+        Assert.That(RaycastTop(CellCenter(SNAP_UP)).transform.IsChildOf(Find("m_gridBoard").transform), Is.False,
+            "背包窗口盖住了合成格");
+        yield return touch.Move(1, CellCenter(SNAP_UP));
+        Assert.That(MergeHints(), Is.Empty, "窗口下的合成格不提示");
+        yield return touch.Move(1, CellCenter(SNAP_RIGHT));
         Assert.That(RaycastTop(CellCenter(SNAP_RIGHT)).transform.IsChildOf(Find("m_gridBoard").transform), Is.False,
             "背包窗口盖住了落点");
         yield return touch.Release(1);
@@ -256,6 +264,20 @@ public sealed partial class OfflineMergeBoardTests
         yield return HoverAndRelease(touch, SNAP_S, ScreenCenter(Find("m_btnBag")), "满包");
         Assert.That(session.State, Is.SameAs(before), "满包时入包被拒");
         Assert.That(session.State.Cells[SNAP_S], Is.EqualTo(p), "满包回源");
+
+        // 背包按钮与合法合成格重叠（按钮临时挪到 UP2 上）：悬停与松手同一判定，背包优先，不提示合成，松手只尝试入包（满包回源）。
+        var bag = Find("m_btnBag").transform;
+        var bagPosition = bag.position;
+        try
+        {
+            bag.position = Find($"MergeCell{SNAP_UP2}").transform.position;
+            yield return HoverAndRelease(touch, SNAP_S, CellCenter(SNAP_UP2), "背包压在合成格上");
+            Assert.That(session.State, Is.SameAs(before), "背包优先：没有合成，满包入包被拒");
+        }
+        finally
+        {
+            bag.position = bagPosition;
+        }
         yield return CaptureSettled("board-snap-after");
     }
 

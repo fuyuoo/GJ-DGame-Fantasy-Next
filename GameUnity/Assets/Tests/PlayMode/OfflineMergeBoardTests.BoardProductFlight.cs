@@ -205,6 +205,10 @@ public sealed partial class OfflineMergeBoardTests
             Debug.Log($"[BoardProductFlight] 掉落光晕 before={drop.HaloBefore:0.000} at={drop.HaloAt:0.000}");
             Assert.That(drop.HaloBefore, Is.LessThan(0.25f), "余程 25%（0.25 秒）前光晕未起播");
             Assert.That(drop.HaloAt, Is.InRange(0.25f, 0.25f + 0.1f), "余程 25%（0.25 秒）的那一帧起播光晕");
+            // 落地帧棋子节点从飞行层挂回源格：光晕接着播，不因节点显隐重新起播。
+            Debug.Log($"[BoardProductFlight] 掉落光晕粒子进度 flying={drop.HaloPlayedFlying:0.000} landed={drop.HaloPlayedLanded:0.000}");
+            Assert.That(drop.HaloPlayedFlying, Is.GreaterThan(0f), "飞行中光晕在播");
+            Assert.That(drop.HaloPlayedLanded, Is.GreaterThanOrEqualTo(drop.HaloPlayedFlying), "落地帧光晕接着播、不重播");
             Assert.That(drop.BubbleAlways, Is.True, "气泡全程罩着");
             Assert.That(drop.RingSeen, Is.False, "掉落没有落地光环");
             Assert.That(drop.Path.Min(sample => sample.Scale), Is.EqualTo(0.42f).Within(0.03f), "压到约 0.42");
@@ -381,6 +385,8 @@ public sealed partial class OfflineMergeBoardTests
         public string Icon;
         // HaloAt：第一次看到光晕激活那帧的飞行进度时间；HaloBefore：它前一帧（光晕还没激活）的进度时间。
         public float Duration = -1f, HaloAt = -1f, HaloBefore = -1f, Started = -1f, End = -1f;
+        // 光晕粒子的播放进度：飞行中最后一帧与落地那一帧（没在播为 -1），用来确认落地不重播。
+        public float HaloPlayedFlying = -1f, HaloPlayedLanded = -1f;
         public bool RingSeen, RingAtLanding, BubbleAlways = true, Bounced;
 
         public ProductFlight(Dictionary<int, GameObject> parts, int target)
@@ -426,6 +432,7 @@ public sealed partial class OfflineMergeBoardTests
                     HaloAt = time;
                 else if (HaloAt < 0f)
                     HaloBefore = time;
+                HaloPlayedFlying = HaloPlayed();
                 return;
             }
             if (Started < 0f || Bounced)
@@ -434,6 +441,7 @@ public sealed partial class OfflineMergeBoardTests
             {
                 End = Time.time;
                 RingAtLanding = Ring.activeInHierarchy;
+                HaloPlayedLanded = HaloPlayed();
             }
             bool bouncing = (DOTween.TweensByTarget(Piece)?.Count ?? 0) > 0;
             if (bouncing)
@@ -441,6 +449,10 @@ public sealed partial class OfflineMergeBoardTests
             else if (Bounce.Count > 0 || Time.time - End > 0.2f)
                 Bounced = true;
         }
+
+        private float HaloPlayed() => m_halo.activeInHierarchy
+            ? m_halo.GetComponentsInChildren<ParticleSystem>().Max(particle => particle.time)
+            : -1f;
     }
 
     /// <summary>逐帧记录一组产物飞入，直到都飞完（挂回格子）。</summary>
