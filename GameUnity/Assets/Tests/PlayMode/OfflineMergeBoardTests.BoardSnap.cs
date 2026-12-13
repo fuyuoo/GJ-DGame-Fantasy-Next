@@ -312,7 +312,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>正在显示合成提示的格子（提示粒子激活），按下标。</summary>
-    private static int[] MergeHints()
+    internal static int[] MergeHints()
     {
         int count = Find("m_gridBoard").transform.childCount;
         return Enumerable.Range(0, count).Where(cell => Exists($"MergeCell{cell}") &&
@@ -320,7 +320,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>格子 <paramref name="cell"/> 中心偏移 <paramref name="local"/>（格子局部 UI 单位）处的屏幕坐标。</summary>
-    private static Vector2 LocalPoint(int cell, Vector2 local)
+    internal static Vector2 LocalPoint(int cell, Vector2 local)
     {
         var rect = (RectTransform)Find($"MergeCell{cell}").transform;
         var camera = rect.GetComponentInParent<GraphicRaycaster>().eventCamera;
