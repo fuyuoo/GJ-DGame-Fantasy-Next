@@ -292,7 +292,7 @@ static class InviteCheck
         return JsonSerializer.Deserialize<Replay>(output, Json) ?? throw new InvalidOperationException("Headless 报告为空");
     }
 
-    private static C2A_RegisterRequest Register(string user, string password)
+    internal static C2A_RegisterRequest Register(string user, string password)
     {
         var request = C2A_RegisterRequest.Create();
         request.UserName = user;

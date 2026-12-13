@@ -6,8 +6,10 @@ param(
     [string] $Action,
     # Invite / Revoke / Show / Probe 的账号；Invite 可给多个。
     [string[]] $Account = @(),
-    # Probe：read 只读确认点，merge 再合成一次。
-    [ValidateSet('read', 'merge')] [string] $Mode = 'read',
+    # Probe：read 只读确认点，merge 再合成一次，relogin 合成后保持在线 Hold 秒再重登比对，
+    # revoked 开局后在线等 Hold 秒（期间另行撤销该账号）再核对既有会话、旧授权、再认证、未开通账号与公开注册都被拒。
+    [ValidateSet('read', 'merge', 'relogin', 'revoked')] [string] $Mode = 'read',
+    [int] $Hold = 0,
     # RestoreCheck 的备份归档名；Block 的 UDP 端口。
     [string] $Archive = '',
     [int] $Port = 0
@@ -97,12 +99,13 @@ switch ($Action) {
         $env:DGAME_PLAY_VERSION = ($release | Select-String '^DGAME_PLAY_VERSION=(.+)$').Matches[0].Groups[1].Value
         $env:DGAME_INVITE_PROBE_USER = $name
         $env:DGAME_INVITE_PROBE_PASSWORD = $accounts[$name]
+        $env:DGAME_INVITE_PROBE_HOLD = "$Hold"
         $authPort = (Get-InvitePorts $map | Where-Object { $_.Scope -eq 'outer' -and $_.Use -like 'Authentication*' }).Port
         try {
             & dotnet $MergeAuthorityDll --probe "$(Get-InviteEntryAddress $map):$authPort" $Mode $HeadlessDll (Join-Path $private 'probe')
             $code = $LASTEXITCODE
         } finally {
-            Remove-Item Env:DGAME_INVITE_PROBE_PASSWORD, Env:DGAME_INVITE_PROBE_USER -ErrorAction SilentlyContinue
+            Remove-Item Env:DGAME_INVITE_PROBE_PASSWORD, Env:DGAME_INVITE_PROBE_USER, Env:DGAME_INVITE_PROBE_HOLD -ErrorAction SilentlyContinue
         }
         exit $code
     }

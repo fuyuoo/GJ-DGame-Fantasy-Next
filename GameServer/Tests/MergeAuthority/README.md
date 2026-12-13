@@ -101,7 +101,7 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 | `Deploy` | 检查 → `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 带摘要清单上传 → 远端 `invite-remote.sh install`：建 `dgame-invite`、`dgame-invite-db` 两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成签发材料，切 `current` 后启动两个单元，等到 `Startup Complete` |
 | `Status` | 单元状态、`MainPID`、`MemoryCurrent`、重启次数、本服务端口的绑定范围、主机内存与磁盘 |
 | `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；口令首次随机生成，只存本机 `~/.dgame-invite/accounts.json`，经标准输入传过去 |
-| `Probe -Account <账号> [-Mode read\|merge\|relogin]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局，`merge` 再合成一次并与 Headless（或共享核心）预期逐字节比对，`relogin` 再断开重登比对确认点与状态摘要；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
+| `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局，`merge` 再合成一次并与 Headless（或共享核心）预期逐字节比对，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点与状态摘要；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
 | `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |

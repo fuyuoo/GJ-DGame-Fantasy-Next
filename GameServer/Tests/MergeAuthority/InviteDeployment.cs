@@ -20,9 +20,9 @@ using Hotfix;
 static class InviteDeployment
 {
     public const string ConfigUsage = "用法：MergeAuthority --deployment-config <输出目录> <环境标识> <入口地址> <Fantasy.invite.jsonc>";
-    public const string ProbeUsage = "用法：MergeAuthority --probe <认证地址:端口> <read|merge|relogin> <Headless 程序> <运行目录>" +
+    public const string ProbeUsage = "用法：MergeAuthority --probe <认证地址:端口> <read|merge|relogin|revoked> <Headless 程序> <运行目录>" +
                                      "（账号、口令、PlayVersion 取自 DGAME_INVITE_PROBE_USER、DGAME_INVITE_PROBE_PASSWORD、DGAME_PLAY_VERSION；" +
-                                     "relogin 合成后保持在线 DGAME_INVITE_PROBE_HOLD 秒再重登比对）";
+                                     "relogin 合成后保持在线 DGAME_INVITE_PROBE_HOLD 秒再重登比对，revoked 开局后在线等同样秒数供撤销后核对拒绝）";
 
     /// <summary>入口端口与区服都取自部署拓扑：认证端口是 Authentication 的 outer，区服只保留拓扑里的 Gate。</summary>
     public static int WriteConfig(string[] args)
@@ -93,7 +93,7 @@ static class InviteDeployment
 
     public static async FTask Probe(string[] args)
     {
-        if (args is not [var authAddress, var mode and ("read" or "merge" or "relogin"), var headless, var runDir])
+        if (args is not [var authAddress, var mode and ("read" or "merge" or "relogin" or "revoked"), var headless, var runDir])
         {
             Console.Error.WriteLine(ProbeUsage);
             Environment.Exit(2);
@@ -110,6 +110,10 @@ static class InviteDeployment
         Directory.CreateDirectory(runDir);
         await new MergeAuthority_AssemblyInitializer().Initialize();
 
+        // 最近一次认证签发的授权与 Gate，revoked 模式在撤销后拿它们核对旧授权被拒。
+        string token = "", gateAddress = "";
+        int zoneId = 0;
+
         async FTask<(Session Gate, G2C_OpenMergeResponse Opened)> Enter(string prefix)
         {
             Stage($"{prefix}认证");
@@ -118,10 +122,11 @@ static class InviteDeployment
             if (account.ErrorCode != 0 || account.ServerInfoList.Count == 0)
                 throw new InvalidOperationException($"认证返回 {account.ErrorCode}，区服 {account.ServerInfoList.Count} 个");
             var zone = account.ServerInfoList[0];
+            (token, gateAddress, zoneId) = (account.Token, $"{zone.Address}:{zone.Port}", zone.ServerID);
             Console.WriteLine($"PASS {prefix}认证：取得授权与区服列表（区服 {zone.ServerID}，共 {account.ServerInfoList.Count} 个）");
 
             Stage($"{prefix}Gate");
-            var gate = await Session.Connect($"{zone.Address}:{zone.Port}", NetworkProtocolType.KCP);
+            var gate = await Session.Connect(gateAddress, NetworkProtocolType.KCP);
             using (var entered = (G2C_LoginResponse)await gate.Call(InviteCheck.GateLogin(account.Token, zone.ServerID)))
             {
                 if (entered.ErrorCode != 0 || entered.PlayerData == null)
@@ -146,6 +151,11 @@ static class InviteDeployment
             long confirmed = opened.Snapshot.ConfirmedSequence;
             if (mode == "read")
                 return;
+            if (mode == "revoked")
+            {
+                await Revoked(authAddress, user, password, version, gate, opened, token, gateAddress, zoneId, hold);
+                return;
+            }
 
             // 棋盘上还有可合成的一对时，由 Headless 从当前存档生成并预期一次合成；
             // 没有时改提交领取日奖励，用共享核心在同一存档上算出预期。两种都核对确认序号、结果、事件数和状态字节。
@@ -206,6 +216,68 @@ static class InviteDeployment
         {
             s_watchdog?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// 撤销演练：开局后保持在线 <paramref name="hold"/> 秒，期间由邀请工具撤销本账号；之后既有会话提交、
+    /// 撤销前的旧授权进 Gate、同一口令再认证都必须被明确拒绝，另核对未开通的账号与公开注册被拒。
+    /// </summary>
+    private static async FTask Revoked(string authAddress, string user, string password, string version,
+        Session gate, G2C_OpenMergeResponse opened, string token, string gateAddress, int zone, int hold)
+    {
+        Stage("等待撤销", hold + 15);
+        Console.WriteLine($"在线等待撤销 {hold} 秒");
+        await Task.Delay(TimeSpan.FromSeconds(hold));
+
+        Stage("既有会话");
+        if (gate.IsDisposed)
+            Console.WriteLine("PASS 既有会话：撤销后已被服务端断开");
+        else
+        {
+            var operation = new Operation(opened.Snapshot.ConfirmedSequence + 1, 0, MergeCommandType.ClaimDayReward, 0, 0);
+            try
+            {
+                using var submitted = await InviteCheck.Submit(gate, version, opened.Branch, operation);
+                if (submitted.Status == MergePlayStatus.Success)
+                    throw new InvalidOperationException($"撤销后既有会话的指令仍被受理（序号 {submitted.Sequence}）");
+                Console.WriteLine($"PASS 既有会话：撤销后提交被拒（{submitted.Status}，不下发快照 {submitted.Snapshot == null}）");
+            }
+            catch (InvalidOperationException error) when (error.Message.StartsWith("指令 RPC 返回"))
+            {
+                Console.WriteLine($"PASS 既有会话：撤销后提交被拒（{error.Message}）");
+            }
+        }
+
+        Stage("旧授权");
+        var reconnect = await Session.Connect(gateAddress, NetworkProtocolType.KCP);
+        using (var stale = (G2C_LoginResponse)await reconnect.Call(InviteCheck.GateLogin(token, zone)))
+        {
+            if (stale.ErrorCode != ErrorCode.RLOGIN_TOKEN_ERROR || stale.PlayerData != null)
+                throw new InvalidOperationException($"撤销前的授权进 Gate 返回 {stale.ErrorCode}");
+            Console.WriteLine("PASS 旧授权：撤销前签发的授权进 Gate 被拒（RLOGIN_TOKEN_ERROR）");
+        }
+
+        foreach (var (name, secret, check) in new[]
+                 {
+                     (user, password, "撤销后同一口令再认证"),
+                     ("uninvited_" + Guid.NewGuid().ToString("N")[..10], Guid.NewGuid().ToString("N"), "未开通的账号认证"),
+                 })
+        {
+            Stage(check);
+            var authentication = await Session.Connect(authAddress, NetworkProtocolType.KCP);
+            using var refused = (A2C_LoginResponse)await authentication.Call(InviteCheck.Login(name, secret));
+            if (refused.ErrorCode != ErrorCode.LOGIN_ACCOUNT_NOT_EXIST || !string.IsNullOrEmpty(refused.Token))
+                throw new InvalidOperationException($"{check}返回 {refused.ErrorCode}");
+            Console.WriteLine($"PASS {check}被拒（LOGIN_ACCOUNT_NOT_EXIST），不签发授权");
+        }
+
+        Stage("公开注册");
+        var register = await Session.Connect(authAddress, NetworkProtocolType.KCP);
+        using var registered = (A2C_RegisterResponse)await register.Call(
+            InviteCheck.Register("uninvited_" + Guid.NewGuid().ToString("N")[..10], Guid.NewGuid().ToString("N")));
+        if (registered.ErrorCode == 0)
+            throw new InvalidOperationException("云端公开注册被受理");
+        Console.WriteLine($"PASS 公开注册：云端注册被拒（错误码 {registered.ErrorCode}）");
     }
 
     private static string Digest(byte[] state) => Convert.ToHexString(SHA256.HashData(state))[..16];
