@@ -66,3 +66,5 @@ python -X utf8 .agents/skills/feature-design/scripts/publish_issues.py --spec .a
 ```
 
 并说明：实现在新对话里进行，只依赖 spec、tickets 和仓库文档。
+
+完成条件：每个已发布的 spec 都有一条首行为 `交接：feature-design #<spec号>` 的评论，一次发布多个 spec 时逐个写；复盘靠这一行定位设计会话。
