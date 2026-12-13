@@ -438,6 +438,9 @@ public sealed class OnlineMergeBoardTests
         Release(ref online.HeldConfirmation);
         yield return WaitForRestoredPresentation(online, session, 0);
         Assert.That(session.NeedsReplay, Is.True, "确认摘要冲突触发快照纠正");
+        // 订单角色（#316）：纠正后按当前订单显示，没有残留的反馈。
+        AssertOrderRoleIdentity(session, "服务器纠正后");
+        AssertNoRoleFeedbackLeft("服务器纠正后");
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
         Assert.That(BubbleActive(cell), Is.True);
         yield return Tap(cell);
@@ -657,6 +660,9 @@ public sealed class OnlineMergeBoardTests
         GameClient.Instance.Disconnect();
         yield return WaitFor(() => online.Recoveries == recoveries + 1 && Feedback() == G.R(Texts.Restored),
             "重连恢复后说明栏为恢复提示");
+        // 订单角色（#316）：重连恢复后按当前订单显示，没有残留的反馈。
+        AssertOrderRoleIdentity(session, "重连恢复后");
+        AssertNoRoleFeedbackLeft("重连恢复后");
         yield return Click(Find("m_btnBag"));
         yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
         yield return Click(BagSlot(session.State.BackpackCapacity, "m_btnExpand").gameObject);
