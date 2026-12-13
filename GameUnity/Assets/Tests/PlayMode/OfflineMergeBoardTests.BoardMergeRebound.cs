@@ -280,6 +280,10 @@ public sealed partial class OfflineMergeBoardTests
         var p = products.First(piece => piece.MergeResultId != 0 && piece.AfterMergeDrops.Count == 0 &&
             production.Pieces[piece.MergeResultId].MergeResultId != 0 &&
             production.Pieces[piece.MergeResultId].AfterMergeDrops.Count == 0);
+        // 同格再合成（R + B）的结果去掉额外掉落：掉落飞行（约 0.73 秒）由 BoardProductFlight 覆盖，这里只看回弹与尾效的时序。
+        int again = production.Pieces[p.MergeResultId].MergeResultId;
+        tables.Pieces = tables.Pieces.Select(piece =>
+            piece.Id == again ? WithRules(piece, new PieceDrop[0], piece.Emitter) : piece).ToArray();
         ArrangeCells(production, tables, index => index switch
         {
             REBOUND_A or REBOUND_B or REBOUND_HS or REBOUND_MS or REBOUND_MT or REBOUND_U1 or REBOUND_U2 => (p.Id, CellState.Normal),

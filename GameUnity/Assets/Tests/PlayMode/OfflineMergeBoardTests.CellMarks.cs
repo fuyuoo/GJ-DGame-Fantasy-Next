@@ -322,7 +322,9 @@ public sealed partial class OfflineMergeBoardTests
 
     private static GameObject LandingRing(int cell) => CellNode(cell, "m_goLandingRing");
 
-    private static bool LandingRingActive(int cell) => LandingRing(cell).activeInHierarchy;
+    // 产物飞入中棋子节点挂在飞行层、不在格子下面：这时还没落地，光环不算在播。
+    private static bool LandingRingActive(int cell) =>
+        Exists(Find($"MergeCell{cell}"), "m_goLandingRing") && LandingRing(cell).activeInHierarchy;
 
     private static ParticleSystem StarParticles(int cell) => EmitterStarNode(cell).GetComponent<ParticleSystem>();
 }

@@ -11,7 +11,7 @@ namespace GameLogic
 {
     /// <summary>
     /// 棋盘页的表现播放：<see cref="IMergeBoardView.Play"/> 与 <see cref="IMergeBoardView.CompleteAnimations"/> 的实现。
-    /// 奖励飞行、飞行、合成回弹（结果在目标格当帧落地）、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环；记住订单卡完成时各奖励图标的位置（订单奖励从那里飞出）；
+    /// 奖励飞行、飞行、合成回弹（结果在目标格当帧落地）、产物飞入（发射弧线与合成额外掉落，见 <see cref="MergeBoardFlight"/>）、遮罩翻开帧动画、处置缩小、气泡破裂、订单卡完成、换天奖励弹窗、发射器产物落地光环与回弹；记住订单卡完成时各奖励图标的位置（订单奖励从那里飞出）；
     /// 奖励棋子快到临时奖励仓时让仓入口显示“将到”；等待补间；
     /// 飞行图标取自窗口给出的图标缓存（与格子棋子图标共用）。
     /// 飞行层 <c>m_tfFly</c>、奖励飞行层 <c>m_tfRewardFly</c> 与它下面的飞行模板、顶栏资源落点 <c>m_tfEnergyImg</c>、<c>m_tfCoinImg</c>、
@@ -25,7 +25,6 @@ namespace GameLogic
     {
         private const float DEPOT_CLAIM_FLY_SECONDS = 0.5f;
         private const float FLY_SIZE = 110f;
-        private const float SPAWN_FLY_SECONDS = 0.25f;
         private const float BUBBLE_POP_SECONDS = 0.2f;
         private const float DISPOSE_SECONDS = 0.15f;
         private const float ORDER_FLY_SECONDS = 0.35f;
@@ -294,17 +293,22 @@ namespace GameLogic
                         m_orderBar.ShowDepotIncoming, token);
                     break;
                 case MergeEventKind.PieceSpawned when item.Source >= 0:
-                    // 发射器产出、合成后掉落：棋子从来源格飞到落点。GM 生成的没有来源格，直接出现。
-                    await Fly(MergeIcons.Piece(item.Piece), m_grid.Cell(item.Source).rectTransform.position,
-                        m_grid.Cell(item.Target).rectTransform, SPAWN_FLY_SECONDS, token);
-                    // 来源：发射器产物（点击发射器、自动补位）落地时在落点格播一圈光环；合成掉落不播。
-                    if (!token.IsCancellationRequested &&
-                        command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit)
-                    {
-                        land();
-                        m_grid.Cell(item.Target).PlayLandingRing();
-                    }
+                {
+                    // 发射器产出（点击发射器、自动补位）沿弧线飞到落点，合成后掉落直线飞入；回中即落地、这条表现播完，
+                    // 发射器产物再在落点播光环和普通落地回弹，不锁格、不挡下一枚。GM 生成的没有来源格，直接出现。
+                    if (token.IsCancellationRequested)
+                        break;
+                    bool emitter = command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit;
+                    var cell = m_grid.Cell(item.Target);
+                    await Wait(cell.FlyIn(m_grid.Cell(item.Source).rectTransform.position, emitter,
+                        m_icons.Get(MergeIcons.Piece(item.Piece)), item.BubbleSeconds > 0, (RectTransform)m_tfFly));
+                    if (token.IsCancellationRequested)
+                        break;
+                    land();
+                    if (emitter)
+                        cell.PlayEmitterLanded();
                     break;
+                }
                 case MergeEventKind.RewardClaimed:
                     await Fly(MergeIcons.Piece(item.Piece), m_orderBar.Depot.position,
                         m_grid.Cell(item.Target).rectTransform, DEPOT_CLAIM_FLY_SECONDS, token);
@@ -568,7 +572,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 图标从一处飞到另一处：产出和领取的棋子飞向落点格，交付的棋子飞向订单卡。
+        /// 图标从一处飞到另一处：从临时奖励仓领取的棋子飞向落点格，交付的棋子飞向订单卡。
         /// 取消后停止飞行；飞行对象无论播完、取消还是出错都会销毁。
         /// </summary>
         private async UniTask Fly(string icon, Vector3 from, Transform target, float seconds, CancellationToken token)

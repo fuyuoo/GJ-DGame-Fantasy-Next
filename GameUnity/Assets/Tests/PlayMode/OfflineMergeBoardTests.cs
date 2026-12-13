@@ -2111,8 +2111,11 @@ public sealed partial class OfflineMergeBoardTests
         return sentinel;
     }
 
+    /// <summary>这一格显示的棋子图标名；没有显示、或产物正飞入（棋子节点挂在飞行层，还没落地）时为空。</summary>
     internal static string IconName(int cell)
     {
+        if (!Exists(Find($"MergeCell{cell}"), "m_imgPiece"))
+            return null;
         var icon = CellNode(cell, "m_imgPiece").GetComponent<Image>();
         return icon.gameObject.activeInHierarchy ? icon.sprite.name : null;
     }

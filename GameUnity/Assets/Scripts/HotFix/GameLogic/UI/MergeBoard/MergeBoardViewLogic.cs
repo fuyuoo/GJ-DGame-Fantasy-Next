@@ -142,9 +142,9 @@ namespace GameLogic
             m_view = view;
             m_texts = texts;
             m_detail = new MergePieceDetail(detailConfig, texts);
-            m_queue = new MergePresentationQueue(view, (after, item) =>
+            m_queue = new MergePresentationQueue(view, (after, item, spawnedLater) =>
             {
-                m_shown.Land(after, item, m_session.Rules);
+                m_shown.Land(after, item, m_session.Rules, spawnedLater);
                 if (item.Kind == MergeEventKind.RewardStored)
                     m_detailPurchases.Remove(after);
                 Refresh();

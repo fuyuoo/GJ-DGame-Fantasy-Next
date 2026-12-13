@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DGame.SharedGameplay;
 
@@ -49,23 +50,27 @@ namespace GameLogic
             DayRewardReady = state.DayRewardReady;
         }
 
-        /// <summary>把事件改变的格子显示成该指令生效后的样子。</summary>
-        public void ShowCells(IMergeQuery after, MergeEvent item)
+        /// <summary>
+        /// 把事件改变的格子显示成该指令生效后的样子；<paramref name="spawnedLater"/> 里的格子由同一指令后面的生成事件填上，
+        /// 在那之前显示为空格（例如合成掉落落在腾空的源格）。
+        /// </summary>
+        public void ShowCells(IMergeQuery after, MergeEvent item, IReadOnlyCollection<int> spawnedLater = null)
         {
             foreach (int cell in MergePresentationQueue.ChangedCells(item))
             {
-                Pieces[cell] = after.Cells[cell];
-                States[cell] = after.States[cell];
+                bool empty = spawnedLater != null && spawnedLater.Contains(cell);
+                Pieces[cell] = empty ? 0 : after.Cells[cell];
+                States[cell] = empty ? CellState.Empty : after.States[cell];
                 // 选中的棋子被这条事件拿走（例如订单交付扣除）：取消选中。
                 if (cell == Selected && States[cell] == CellState.Empty)
                     Selected = -1;
             }
         }
 
-        /// <summary>一条事件落地后显示它的结果：格子、订单完成、可领取和换天。</summary>
-        public void Land(IMergeQuery after, MergeEvent item, MergeRules rules)
+        /// <summary>一条事件落地后显示它的结果：格子（<paramref name="spawnedLater"/> 见 <see cref="ShowCells"/>）、订单完成、可领取和换天。</summary>
+        public void Land(IMergeQuery after, MergeEvent item, MergeRules rules, IReadOnlyCollection<int> spawnedLater)
         {
-            ShowCells(after, item);
+            ShowCells(after, item, spawnedLater);
             if (item.Kind == MergeEventKind.OrderDelivered)
                 Done[item.OrderIndex] = true;
             else if (item.Kind == MergeEventKind.DayRewardReady)
