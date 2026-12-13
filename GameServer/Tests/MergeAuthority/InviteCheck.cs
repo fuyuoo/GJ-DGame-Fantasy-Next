@@ -95,6 +95,9 @@ static class InviteCheck
                 PasswordHash.Verify(password, hash) && !PasswordHash.Verify(password + "x", hash) &&
                 hash != PasswordHash.Create(password) && !stored.Contains("Password"),
             InviteScene, "口令按独立盐的 PBKDF2-SHA512 保存，同一口令两次哈希不同，库里没有明文或旧 MD5 字段");
+        using (var wrong = await Call(authAddress, Login(invited, password + "x")))
+            Require(wrong is A2C_LoginResponse { ErrorCode: ErrorCode.LOGIN_ACCOUNT_NOT_EXIST, Token: null or "" },
+                InviteScene, "受邀账号口令错误与账号不存在回同一错误码，不能借此枚举账号");
 
         // ── 受邀账号：认证、选服、开局、合成与重登 ──
         var authentication = await Session.Connect(authAddress, NetworkProtocolType.KCP);

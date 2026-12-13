@@ -101,8 +101,10 @@ public static class AccountManagerComponentSystem
 
             if (!PasswordHash.Verify(password, account.PasswordHash))
             {
-                // 密码错误
-                return new AccountLoginResult(ErrorCode.LOGIN_ACCOUNT_EXISTS_PASSWORD_ERROR);
+                // 内测口令错误与账号不存在同码，避免枚举账号；回环保留原错误码供注册流程回归。
+                return new AccountLoginResult(TbFuncParamConfig.InviteOnly
+                    ? ErrorCode.LOGIN_ACCOUNT_NOT_EXIST
+                    : ErrorCode.LOGIN_ACCOUNT_EXISTS_PASSWORD_ERROR);
             }
 
             // 更新登录时间
