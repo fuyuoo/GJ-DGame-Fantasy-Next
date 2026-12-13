@@ -479,7 +479,7 @@ def main(source):
             ("Id", "int", None, "订单 ID"),
             ("Requirements", "(list#sep=;),MergeOrderRequirement", None, "需求：棋子,数量；1–2 项"),
             ("Rewards", "(list#sep=;),MergeReward", None, "交付奖励：类型,棋子 ID,数量"),
-            ("SpineResId", "int#ref=TbMergeOrderRoleConfig", "c", "订单角色 ID（来源 OrderData.SpineResId，订单卡顾客 Spine）"),
+            ("SpineResId", "int#ref=TbMergeOrderRoleConfig#range=[1,]", "c", "订单角色 ID（来源 OrderData.SpineResId，订单卡顾客 Spine）"),
         ], order_rows),
         "订单角色表": write("订单角色配置表.xlsx", "订单角色配置表", [
             ("Id", "int#range=[1,]", "c", "角色 ID（来源 SpineRes.ID，缺号不补）"),

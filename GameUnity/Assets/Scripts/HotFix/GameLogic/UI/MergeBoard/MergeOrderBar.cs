@@ -46,8 +46,6 @@ namespace GameLogic
             public float X = float.NaN;
             /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度、可交付和「商城可购」角标。</summary>
             public MergeOrderViewData Shown;
-            /// <summary>已开始加载顾客角色：卡片第一次进入视口时加载一次，之后移位、滚出视口都保留到卡片销毁。</summary>
-            public bool RoleRequested;
         }
 
         private readonly UIBase m_owner;
@@ -78,13 +76,14 @@ namespace GameLogic
 
         /// <param name="owner">棋盘页窗口：订单栏单元 Widget 挂在它下面。</param>
         /// <param name="template">订单栏单元模板（窗口的 <c>m_itemOrderBarCell</c>）。</param>
+        /// <param name="scroll">订单栏的滚动列表（窗口的 <c>m_rectOrderScroll</c>）：滚动时给新进入视口的卡加载角色，视口宽度取它。</param>
         /// <param name="content">滚动列表的内容节点，单元克隆到它下面。</param>
         /// <param name="destroyToken">棋盘页的销毁令牌：图标异步加载，窗口销毁后不再设置。</param>
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
         /// <param name="deliver">点订单卡上的交付按钮，参数是订单在当天序列里的位置。</param>
         /// <param name="tapProgress">点进度卡，去向由界面逻辑按进度卡状态决定。</param>
         /// <param name="openRequirement">点订单卡的需求图标，参数是需求棋子 ID（打开详情页）。</param>
-        public MergeOrderBar(UIBase owner, GameObject template, RectTransform content, CancellationToken destroyToken,
+        public MergeOrderBar(UIBase owner, GameObject template, ScrollRect scroll, RectTransform content, CancellationToken destroyToken,
             Action claimReward, Action<int> deliver, Action tapProgress, Action<int> openRequirement)
         {
             m_owner = owner;
@@ -98,7 +97,7 @@ namespace GameLogic
             m_content.anchoredPosition = Vector2.zero;
             m_content.sizeDelta = new Vector2(0f, m_template.rectTransform.rect.height);
             // 滚动（手滑、惯性、回到最前）时给新进入视口的订单卡加载角色。
-            m_scroll = content.GetComponentInParent<ScrollRect>();
+            m_scroll = scroll;
             m_scroll.onValueChanged.AddListener(_ => ShowVisibleRoles(m_content.anchoredPosition.x));
             m_depot = CreateCell("MergeRewardDepot", DEPOT_WIDTH);
             m_depot.rectTransform.anchoredPosition = new Vector2(LEFT, 0f);
@@ -291,17 +290,15 @@ namespace GameLogic
 
         /// <summary>
         /// 只为进入订单视口的订单卡加载顾客角色（模板、仓、进度卡和从未进入视口的卡不加载），视口范围见 <see cref="InView"/>。
+        /// 卡片第一次进入视口时请求一次，之后移位、滚出视口都保留到卡片销毁。
         /// </summary>
         private void ShowVisibleRoles(float contentTarget)
         {
             foreach (var pair in m_cards)
             {
                 var card = pair.Value;
-                if (card.RoleRequested || !InView(card, contentTarget))
-                    continue;
-
-                card.RoleRequested = true;
-                card.Widget.ShowRole(pair.Key);
+                if (!card.Widget.RoleRequested && InView(card, contentTarget))
+                    card.Widget.ShowRole(pair.Key);
             }
         }
 

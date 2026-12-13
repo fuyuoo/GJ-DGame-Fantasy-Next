@@ -125,7 +125,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(OrderBounds(last).xMin, Is.GreaterThanOrEqualTo(viewport.xMin));
         // 末单的顾客角色随卡滑入（#315），按订单表的来源角色显示。
         yield return WaitFor(() => CardRole(last) != null, "滑入视口的末单显示角色");
-        AssertIdleRole(last, TbMergeOrderRoleConfig.DataMap[TbMergeOrderConfig.DataMap[ids.Last()].SpineResId], "末单");
+        AssertIdleRole(last, RoleOf(ids.Last()), "末单");
         yield return CaptureSettled("order-swipe-last");
         var deliver = Find(last, "m_btnDeliver");
         Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(RaycastTop(ScreenCenter(deliver))),

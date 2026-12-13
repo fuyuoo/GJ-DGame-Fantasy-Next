@@ -14,8 +14,10 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 订单角色 Spine 资源（#314）：按订单角色配置经资源模块加载全部角色，检查页面映射、待机与反馈、多页绘制、
+/// 订单角色 Spine 资源（#314）：按订单角色配置经资源模块加载全部角色，检查图集页与贴图、待机与反馈、多页绘制、
 /// 双实例与引用归还、坏配置定位。只用临时画布，不打开棋盘页；订单卡接入见 #315。
+/// 常驻用例只守通用约束，正常换图、重导出或加角色不应失败；本次迁入的具体值（角色清单、页数、页名、眨眼帧）
+/// 在 Explicit 的迁入核对用例里。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -23,12 +25,12 @@ public sealed partial class OfflineMergeBoardTests
     private const string ORDER_ROLE_MATERIAL =
         "Packages/com.esotericsoftware.spine.spine-unity/Runtime/spine-unity/Materials/SkeletonGraphicDefault.mat";
     private const string ASSET_POOL = "Asset Object Pool";
-    private const int ORDER_ROLE_PAGE_SIZE = 1254;
+    private const string ORDER_ROLE_CONTEXT = "资源核对";
 
     /// <summary>
-    /// 配置里的 13 个角色按 ID 串行加载：骨骼数据可按配置地址独立寻址，图集页与贴图一一对应（共 28 页、贴图未缩小），
-    /// 待机循环；随后同时播一次反馈，每人恰好开始、完成各一次并回到待机循环，反馈期间画的是 xiao 页；
-    /// 01、07 待机眨眼帧画出 blink 页，绘制节点都不接射线；清空后引用回到基线。连拍附件记录待机、反馈与眨眼。
+    /// 配置里的每个角色按 ID 串行加载：骨骼数据可按配置地址独立寻址，图集页与贴图一一对应（页数等于材质数、贴图未缩小），
+    /// 待机循环；随后同时播一次反馈，每人恰好开始、完成各一次并回到待机循环；绘制节点都不接射线；清空后引用回到基线。
+    /// 连拍附件记录待机与反馈。
     /// </summary>
     [UnityTest]
     public IEnumerator OrderRoleAssetPlaysEveryConfiguredRole() => Run(OrderRoleAssetPlaysEveryConfiguredRoleSteps());
@@ -37,30 +39,13 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         var roles = TbMergeOrderRoleConfig.DataList.OrderBy(role => role.Id).ToArray();
-        Assert.That(roles.Select(role => role.Id), Is.EqualTo(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14 }),
-            "角色表 1–8、10–14");
+        Assert.That(roles, Is.Not.Empty, "角色表有角色");
         var baseline = roles.ToDictionary(role => role.Id, role => SkeletonDataRefs(role.SkeletonData));
         var stage = OrderRoleStage(roles.Length);
         var spines = roles.Select((_, i) => new MergeOrderRoleSpine(stage.Mounts[i], OrderRoleMaterial())).ToArray();
         try
         {
-            int pages = 0;
-            for (int i = 0; i < roles.Length; i++)
-            {
-                var role = roles[i];
-                bool loaded = false;
-                yield return spines[i].LoadAsync(role, default).ToCoroutine(result => loaded = result);
-                Assert.That(loaded, Is.True, $"角色 {role.Id} 按 {role.SkeletonData} 加载");
-                var graphic = spines[i].Graphic;
-                Assert.That(graphic.skeletonDataAsset.name, Is.EqualTo(role.SkeletonData), $"角色 {role.Id} 的骨骼数据");
-                Assert.That(graphic.IsValid && graphic.Skeleton != null, Is.True, $"角色 {role.Id} 骨骼有效");
-                pages += AssertOrderRolePages(role, graphic.skeletonDataAsset);
-                var track = OrderRoleTrack(graphic);
-                Assert.That(track.Animation.Name, Is.EqualTo(role.IdleAnimation), $"角色 {role.Id} 加载后待机");
-                Assert.That(track.Loop, Is.True, $"角色 {role.Id} 待机循环");
-                Assert.That(SkeletonDataRefs(role.SkeletonData), Is.EqualTo(baseline[role.Id] + 1), $"角色 {role.Id} 持有一份引用");
-            }
-            Assert.That(pages, Is.EqualTo(28), "13 个角色共 28 页");
+            yield return LoadOrderRoles(roles, spines, baseline);
 
             // 待机走满一轮仍是同一段循环。
             var idleEntries = spines.Select(spine => OrderRoleTrack(spine.Graphic)).ToArray();
@@ -86,16 +71,13 @@ public sealed partial class OfflineMergeBoardTests
                 var state = OrderRoleState(spines[i].Graphic);
                 state.Start += entry => Record(events[id], id, "start", entry, start);
                 state.Complete += entry => Record(events[id], id, "complete", entry, start);
-                Assert.That(spines[i].PlayFeedback(), Is.True);
+                spines[i].PlayFeedback();
             }
             yield return new WaitForSeconds(0.5f);
             for (int i = 0; i < roles.Length; i++)
-            {
-                var role = roles[i];
-                Assert.That(OrderRoleTrack(spines[i].Graphic).Animation.Name, Is.EqualTo(role.FeedbackAnimation), $"角色 {role.Id} 在播反馈");
-                Assert.That(DrawnTextures(spines[i].Graphic).Distinct(), Is.EqualTo(new[] { $"ani_role_{role.Id}_xiao" }), $"角色 {role.Id} 反馈只画 xiao 页");
-            }
-            yield return CaptureSequence("order-role-asset-xiao", 5, 0.4f);
+                Assert.That(OrderRoleTrack(spines[i].Graphic).Animation.Name, Is.EqualTo(roles[i].FeedbackAnimation),
+                    $"角色 {roles[i].Id} 在播反馈");
+            yield return CaptureSequence("order-role-asset-feedback", 5, 0.4f);
             float feedbackLength = spines.Max(spine => spine.Graphic.Skeleton.Data.FindAnimation(spine.Role.FeedbackAnimation).Duration);
             yield return new WaitForSeconds(feedbackLength + 0.6f - (Time.realtimeSinceStartup - start));
             for (int i = 0; i < roles.Length; i++)
@@ -109,13 +91,68 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(track.Animation.Name == role.IdleAnimation && track.Loop, Is.True, $"角色 {role.Id} 反馈后回待机循环");
             }
 
-            // 01、07 定在待机眨眼帧（25–27、44–46 帧，30 帧/秒）：画出 blink 页，眼睛附件可见；第 10 帧睁眼不画。
+            Assert.That(stage.Root.GetComponentsInChildren<SkeletonGraphic>(true).SelectMany(graphic => graphic.GetComponentsInChildren<Graphic>(true))
+                .Where(graphic => graphic.raycastTarget).Select(graphic => graphic.name), Is.Empty, "角色绘制节点都不接射线");
+        }
+        finally
+        {
+            foreach (var spine in spines)
+                spine.Clear();
+            UnityEngine.Object.Destroy(stage.Root);
+        }
+        foreach (var role in roles)
+            Assert.That(SkeletonDataRefs(role.SkeletonData), Is.EqualTo(baseline[role.Id]), $"角色 {role.Id} 清空后引用回到基线");
+    }
+
+    /// <summary>
+    /// 迁入核对（#314 的验收证据，spec #312「整表分布用于本次迁入核对」）：角色表为来源 1–8、10–14，共 28 页；
+    /// 每人有 daiji、xiao 页，01、07 另有 blink 页；反馈期间只画 xiao 页；01、07 待机眨眼帧（25–27、44–46 帧，30 帧/秒）
+    /// 画出 blink 页，第 10 帧睁眼不画。锁定的是这次迁入的美术产出，换图或加角色后按新产出改写或不再运行。
+    /// </summary>
+    [UnityTest, Explicit("迁入核对：锁定 #314 迁入的角色清单、页名与眨眼帧，手动运行")]
+    public IEnumerator OrderRoleAssetMatchesTheMigratedSource() => Run(OrderRoleAssetMatchesTheMigratedSourceSteps());
+
+    private static IEnumerator OrderRoleAssetMatchesTheMigratedSourceSteps()
+    {
+        yield return LoadLogin();
+        var roles = TbMergeOrderRoleConfig.DataList.OrderBy(role => role.Id).ToArray();
+        Assert.That(roles.Select(role => role.Id), Is.EqualTo(new[] { 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14 }),
+            "角色表 1–8、10–14");
+        var baseline = roles.ToDictionary(role => role.Id, role => SkeletonDataRefs(role.SkeletonData));
+        var stage = OrderRoleStage(roles.Length);
+        var spines = roles.Select((_, i) => new MergeOrderRoleSpine(stage.Mounts[i], OrderRoleMaterial())).ToArray();
+        try
+        {
+            yield return LoadOrderRoles(roles, spines, baseline);
+            int pages = 0;
+            for (int i = 0; i < roles.Length; i++)
+            {
+                int id = roles[i].Id;
+                var names = spines[i].Graphic.skeletonDataAsset.atlasAssets[0].GetAtlas().Pages
+                    .Select(page => Path.GetFileNameWithoutExtension(page.name)).OrderBy(name => name).ToArray();
+                var expected = new[] { "daiji", "xiao" }.Concat(id is 1 or 7 ? new[] { "blink" } : Array.Empty<string>())
+                    .Select(page => $"ani_role_{id}_{page}").OrderBy(name => name).ToArray();
+                Assert.That(names, Is.EqualTo(expected), $"角色 {id} 的图集页");
+                pages += names.Length;
+            }
+            Assert.That(pages, Is.EqualTo(28), "13 个角色共 28 页");
+
+            // 反馈期间只画 xiao 页。
+            foreach (var spine in spines)
+                spine.PlayFeedback();
+            yield return new WaitForSeconds(0.5f);
+            for (int i = 0; i < roles.Length; i++)
+                Assert.That(DrawnTextures(spines[i].Graphic).Distinct(), Is.EqualTo(new[] { $"ani_role_{roles[i].Id}_xiao" }),
+                    $"角色 {roles[i].Id} 反馈只画 xiao 页");
+            yield return CaptureSequence("order-role-asset-xiao", 5, 0.4f);
+
+            // 01、07 定在待机眨眼帧：画出 blink 页，眼睛附件可见；第 10 帧睁眼不画。
+            foreach (var spine in spines)
+                spine.StopFeedback();
             foreach (var (id, frame) in new[] { (1, 26), (7, 45) })
             {
-                int index = Array.FindIndex(roles, role => role.Id == id);
-                var graphic = spines[index].Graphic;
-                var animation = (SkeletonAnimation)graphic.Animation;
-                animation.timeScale = 0;
+                var graphic = spines[Array.FindIndex(roles, role => role.Id == id)].Graphic;
+                ((SkeletonAnimation)graphic.Animation).timeScale = 0;
                 OrderRoleTrack(graphic).TrackTime = 10 / 30f;
                 yield return null;
                 yield return null;
@@ -130,9 +167,6 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.That(graphic.Skeleton.FindSlot(slot).AppliedPose.Attachment, Is.Not.Null, $"角色 {id} 第 {frame} 帧 {slot} 可见");
             }
             yield return CaptureSettled("order-role-asset-blink");
-
-            Assert.That(stage.Root.GetComponentsInChildren<SkeletonGraphic>(true).SelectMany(graphic => graphic.GetComponentsInChildren<Graphic>(true))
-                .Where(graphic => graphic.raycastTarget).Select(graphic => graphic.name), Is.Empty, "角色绘制节点都不接射线");
         }
         finally
         {
@@ -163,14 +197,14 @@ public sealed partial class OfflineMergeBoardTests
         var second = new MergeOrderRoleSpine(stage.Mounts[1], OrderRoleMaterial());
         try
         {
-            yield return first.LoadAsync(role, default).ToCoroutine();
-            yield return second.LoadAsync(role, default).ToCoroutine();
+            yield return first.LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
+            yield return second.LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine();
             Assert.That(first.Graphic, Is.Not.Null.And.Not.SameAs(second.Graphic), "两个实例各有节点");
             Assert.That(first.Graphic.skeletonDataAsset, Is.SameAs(second.Graphic.skeletonDataAsset), "共用一份骨骼数据");
             Assert.That(SkeletonDataRefs(role.SkeletonData), Is.EqualTo(baseline[role.Id] + 2), "两个实例各持一份引用");
 
             yield return new WaitForSeconds(0.3f);
-            Assert.That(first.PlayFeedback(), Is.True);
+            first.PlayFeedback();
             yield return new WaitForSeconds(0.4f);
             var firstTrack = OrderRoleTrack(first.Graphic);
             var secondTrack = OrderRoleTrack(second.Graphic);
@@ -193,7 +227,7 @@ public sealed partial class OfflineMergeBoardTests
 
             // 加载未完成就清空：结果晚到也不显示、不占引用。
             bool loaded = true;
-            var pending = first.LoadAsync(other, default);
+            var pending = first.LoadAsync(other, ORDER_ROLE_CONTEXT, default);
             first.Clear();
             yield return pending.ToCoroutine(result => loaded = result);
             Assert.That(loaded, Is.False, "清空后的旧加载不生效");
@@ -201,8 +235,8 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(SkeletonDataRefs(other.SkeletonData), Is.EqualTo(baseline[other.Id]), "旧加载的引用已归还");
 
             // 加载未完成就换人：只显示后一个。
-            var stale = first.LoadAsync(other, default);
-            var latest = first.LoadAsync(third, default);
+            var stale = first.LoadAsync(other, ORDER_ROLE_CONTEXT, default);
+            var latest = first.LoadAsync(third, ORDER_ROLE_CONTEXT, default);
             yield return stale.ToCoroutine(result => loaded = result);
             Assert.That(loaded, Is.False, "被换掉的加载不生效");
             yield return latest.ToCoroutine(result => loaded = result);
@@ -221,7 +255,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(SkeletonDataRefs(item.SkeletonData), Is.EqualTo(baseline[item.Id]), $"角色 {item.Id} 引用回到基线");
     }
 
-    /// <summary>缺资源、缺待机或缺反馈动作：不生成节点、不占引用，错误日志写明角色 ID、字段和值。</summary>
+    /// <summary>缺资源、缺待机或缺反馈动作：不生成节点、不占引用，一条错误日志写明上下文、角色 ID、字段和值。</summary>
     [UnityTest]
     public IEnumerator OrderRoleAssetReportsBrokenRoles() => Run(OrderRoleAssetReportsBrokenRolesSteps());
 
@@ -243,14 +277,15 @@ public sealed partial class OfflineMergeBoardTests
         };
         try
         {
-            Assert.That(spine.PlayFeedback(), Is.False, "没有角色时不播反馈");
+            spine.PlayFeedback();
+            Assert.That(stage.Mounts[0].GetComponentsInChildren<SkeletonGraphic>(true), Is.Empty, "没有角色时不播反馈、不生成节点");
             foreach (var (role, field, value) in broken)
             {
                 if (field == "SkeletonData")
                     LogAssert.Expect(LogType.Error, new Regex(Regex.Escape($"[{value}]")));
-                LogAssert.Expect(LogType.Error, new Regex(Regex.Escape($"订单角色 {role.Id} 的 {field}=\"{value}\"")));
+                LogAssert.Expect(LogType.Error, new Regex(Regex.Escape($"{ORDER_ROLE_CONTEXT}：订单角色 {role.Id} 的 {field}=\"{value}\"")));
                 bool loaded = true;
-                yield return spine.LoadAsync(role, default).ToCoroutine(result => loaded = result);
+                yield return spine.LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine(result => loaded = result);
                 Assert.That(loaded, Is.False, $"角色 {role.Id} 的 {field} 有错时不加载");
                 Assert.That(spine.Role, Is.Null);
                 Assert.That(stage.Mounts[0].GetComponentsInChildren<SkeletonGraphic>(true), Is.Empty, $"角色 {role.Id} 不留节点");
@@ -261,6 +296,29 @@ public sealed partial class OfflineMergeBoardTests
         {
             spine.Clear();
             UnityEngine.Object.Destroy(stage.Root);
+        }
+    }
+
+    /// <summary>
+    /// 按顺序把 <paramref name="roles"/> 串行加载进 <paramref name="spines"/>：每人按配置地址加载出有效骨骼，图集页与贴图对应，
+    /// 循环待机，并比 <paramref name="baseline"/> 多持一份骨骼数据引用。
+    /// </summary>
+    private static IEnumerator LoadOrderRoles(MergeOrderRoleConfig[] roles, MergeOrderRoleSpine[] spines, Dictionary<int, int> baseline)
+    {
+        for (int i = 0; i < roles.Length; i++)
+        {
+            var role = roles[i];
+            bool loaded = false;
+            yield return spines[i].LoadAsync(role, ORDER_ROLE_CONTEXT, default).ToCoroutine(result => loaded = result);
+            Assert.That(loaded, Is.True, $"角色 {role.Id} 按 {role.SkeletonData} 加载");
+            var graphic = spines[i].Graphic;
+            Assert.That(graphic.skeletonDataAsset.name, Is.EqualTo(role.SkeletonData), $"角色 {role.Id} 的骨骼数据");
+            Assert.That(graphic.IsValid && graphic.Skeleton != null, Is.True, $"角色 {role.Id} 骨骼有效");
+            AssertOrderRolePages(role, graphic.skeletonDataAsset);
+            var track = OrderRoleTrack(graphic);
+            Assert.That(track.Animation.Name, Is.EqualTo(role.IdleAnimation), $"角色 {role.Id} 加载后待机");
+            Assert.That(track.Loop, Is.True, $"角色 {role.Id} 待机循环");
+            Assert.That(SkeletonDataRefs(role.SkeletonData), Is.EqualTo(baseline[role.Id] + 1), $"角色 {role.Id} 持有一份引用");
         }
     }
 
@@ -326,25 +384,20 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 图集每页对应一个材质，材质贴图名等于页名、尺寸未缩小；返回页数。页名形如 <c>ani_role_N_daiji.png</c>，
-    /// 01、07 另有 blink 页。
+    /// 一个图集，每页一个材质：页数等于材质数，材质贴图名等于页名，贴图尺寸等于图集页声明的尺寸（未缩小）。
     /// </summary>
-    private static int AssertOrderRolePages(MergeOrderRoleConfig role, SkeletonDataAsset asset)
+    private static void AssertOrderRolePages(MergeOrderRoleConfig role, SkeletonDataAsset asset)
     {
         Assert.That(asset.atlasAssets.Length, Is.EqualTo(1), $"角色 {role.Id} 一个图集");
-        var pages = asset.atlasAssets[0].GetAtlas().Pages;
-        var expected = new[] { "daiji", "xiao" }.Concat(role.Id is 1 or 7 ? new[] { "blink" } : Array.Empty<string>())
-            .Select(page => $"ani_role_{role.Id}_{page}").OrderBy(name => name).ToArray();
-        Assert.That(pages.Select(page => Path.GetFileNameWithoutExtension(page.name)).OrderBy(name => name), Is.EqualTo(expected),
-            $"角色 {role.Id} 的图集页");
+        var atlas = asset.atlasAssets[0];
+        var pages = atlas.GetAtlas().Pages;
+        Assert.That(pages.Count, Is.EqualTo(atlas.MaterialCount), $"角色 {role.Id} 页数等于材质数");
         foreach (var page in pages)
         {
             var texture = ((Material)page.rendererObject).mainTexture;
             Assert.That(texture.name, Is.EqualTo(Path.GetFileNameWithoutExtension(page.name)), $"角色 {role.Id} 页 {page.name} 的贴图");
-            Assert.That((texture.width, texture.height), Is.EqualTo((ORDER_ROLE_PAGE_SIZE, ORDER_ROLE_PAGE_SIZE)),
-                $"角色 {role.Id} 页 {page.name} 未缩小");
+            Assert.That((texture.width, texture.height), Is.EqualTo((page.width, page.height)), $"角色 {role.Id} 页 {page.name} 未缩小");
         }
-        return pages.Count;
     }
 
     private static Spine.AnimationState OrderRoleState(SkeletonGraphic graphic) =>

@@ -241,10 +241,9 @@ public sealed partial class OfflineMergeBoardTests
             int a = small.Requirements[0].PieceId, b = extra.Requirements[0].PieceId;
             var cards = orderIds.Select((_, i) => Find($"MergeOrder{i}")).ToArray();
             var scroll = Find("m_rectOrderScroll").GetComponent<ScrollRect>();
-            bool Visible(GameObject card) => OrderBounds(Find(card, "m_rectCard")).Overlaps(OrderBounds(scroll.viewport.gameObject));
 
             // 读档前：Big、Small、Extra 依次排开。先做同时凑齐，Extra 若在视口外就从没加载过角色。
-            yield return WaitFor(() => cards.Where(Visible).All(card => CardRole(card) != null), "视口内的卡显示角色");
+            yield return WaitForVisibleOrderRoles("读档前");
             var watches = cards.Select((card, i) => CardRole(card) != null ? new RoleWatch(card, RoleOf(orderIds[i])) : null).ToArray();
             Put(session, a);
             Put(session, a);
@@ -254,7 +253,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitForPlacement();
             Assert.That(OrderCards().OrderBy(card => ((RectTransform)card).anchoredPosition.x).Select(card => card.name),
                 Is.EqualTo(new[] { "MergeOrder0", "MergeOrder1", "MergeOrder2" }), "三单都可交付，按当天顺序");
-            bool extraShown = Visible(cards[2]);
+            bool extraShown = OrderCardVisible(cards[2]);
             Debug.Log($"[OrderRoleFeedback] screen={Screen.width}x{Screen.height} 排位结束 Extra 可见={extraShown}");
             if (extraShown)
             {
@@ -268,9 +267,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return WaitFor(() => CardRole(cards[2]) != null, "手动滑到末端，Extra 加载角色");
                 watches[2] = new RoleWatch(cards[2], RoleOf(extra.Id));
                 Assert.That(watches[2].Idle, Is.True, "手动滑入只待机");
-                var until = Time.realtimeSinceStartup + 1;
-                while (Time.realtimeSinceStartup < until)
-                    yield return null;
+                yield return WaitRealtime(1);
                 Assert.That(watches[2].Count, Is.EqualTo(0), "之后也不补笑");
                 yield return CaptureSettled("order-role-extra-swiped-in");
                 scroll.horizontalNormalizedPosition = 0;
@@ -316,11 +313,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        var report = new List<string>
-        {
-            $"time={DateTime.Now:yyyy-MM-dd HH:mm:ss} unity={Application.unityVersion} screen={Screen.width}x{Screen.height} " +
-            $"targetFrameRate={Application.targetFrameRate} vSync={QualitySettings.vSyncCount}"
-        };
+        var report = PerfReport();
         var baseline = OrderRoleRefs();
         try
         {
@@ -341,8 +334,7 @@ public sealed partial class OfflineMergeBoardTests
                     yield return CompleteDayAndClaim(session, "order-role-rounds");
                     yield return WaitForIdle();
                     Assert.That(session.State.Day, Is.EqualTo(2), "进入第 2 天");
-                    yield return WaitFor(() => OrderCards().All(card => CardRole(card.gameObject) != null || !Visible(card.gameObject)),
-                        "第 2 天视口内的卡显示角色");
+                    yield return WaitForVisibleOrderRoles("第 2 天");
                     AssertOrderRoleIdentity(session, "换天后");
                     AssertOrderRoleRefs(baseline, SceneOrderRoles().Length, "换天后旧卡的引用全部归还");
                     AssertNoRoleFeedbackLeft("换天后");
@@ -363,19 +355,7 @@ public sealed partial class OfflineMergeBoardTests
             s_sessionField.SetValue(null, previous);
             File.Delete(slot);
             if (sample)
-            {
-                foreach (string line in report)
-                    Debug.Log($"[OrderRolePerf] {line}");
-                const string directory = "Library/DGame.MergeBoard.Screenshots";
-                if (Directory.Exists(directory))
-                    File.WriteAllLines($"{directory}/order-role-rounds-perf-{DateTime.Now:HHmmss}.txt", report);
-            }
-        }
-
-        static bool Visible(GameObject card)
-        {
-            var scroll = Find("m_rectOrderScroll").GetComponent<ScrollRect>();
-            return OrderBounds(Find(card, "m_rectCard")).Overlaps(OrderBounds(scroll.viewport.gameObject));
+                WritePerfReport("order-role-rounds-perf", report);
         }
     }
 
@@ -395,9 +375,16 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>每张显示了角色的订单卡，角色都是当天这一单在订单表里的角色（受控订单按测试映射）。</summary>
+    /// <summary>
+    /// 视口里至少有一张订单卡，且都显示了角色；每张显示了角色的订单卡（含滚出视口后保留的），角色都是当天这一单在订单表里的
+    /// 角色（受控订单按测试映射）。角色异步加载，刚重建的卡先用 <see cref="WaitForVisibleOrderRoles"/> 等。
+    /// </summary>
     internal static void AssertOrderRoleIdentity(IMergeBoardSession session, string what)
     {
+        var visible = OrderCards().Where(card => OrderCardVisible(card.gameObject)).ToArray();
+        Assert.That(visible, Is.Not.Empty, $"{what}视口里有订单卡");
+        Assert.That(visible.Where(card => CardRole(card.gameObject) == null).Select(card => card.name), Is.Empty,
+            $"{what}视口内的订单卡都显示角色");
         var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
         foreach (var card in OrderCards())
         {
@@ -409,11 +396,48 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>场景里所有订单角色都在循环待机，没有残留的反馈。</summary>
+    /// <summary>场景里有订单角色，且都在循环待机，没有残留的反馈。</summary>
     internal static void AssertNoRoleFeedbackLeft(string what)
     {
-        foreach (var graphic in SceneOrderRoles())
+        var roles = SceneOrderRoles();
+        Assert.That(roles, Is.Not.Empty, $"{what}场景里有订单角色");
+        foreach (var graphic in roles)
             Assert.That(OrderRoleTrack(graphic).Loop, Is.True, $"{what}角色 {graphic.name} 在循环待机，没有残留的反馈");
+    }
+
+    /// <summary>等视口内的订单卡（至少一张）都显示角色。</summary>
+    internal static IEnumerator WaitForVisibleOrderRoles(string what) => WaitFor(() =>
+    {
+        var visible = OrderCards().Where(card => OrderCardVisible(card.gameObject)).ToArray();
+        return visible.Length > 0 && visible.All(card => CardRole(card.gameObject) != null);
+    }, $"{what}视口内的订单卡显示角色");
+
+    /// <summary>订单卡的卡面与订单栏视口在屏幕上有重叠。</summary>
+    internal static bool OrderCardVisible(GameObject card) =>
+        OrderBounds(Find(card, "m_rectCard")).Overlaps(OrderBounds(Find("m_rectOrderScroll").GetComponent<ScrollRect>().viewport.gameObject));
+
+    /// <summary>按真实时间等 <paramref name="seconds"/> 秒，不受时间缩放影响。</summary>
+    private static IEnumerator WaitRealtime(float seconds)
+    {
+        float until = Time.realtimeSinceStartup + seconds;
+        while (Time.realtimeSinceStartup < until)
+            yield return null;
+    }
+
+    /// <summary>帧耗与内存取样报告，首行记下运行环境。</summary>
+    private static List<string> PerfReport() => new()
+    {
+        $"time={DateTime.Now:yyyy-MM-dd HH:mm:ss} unity={Application.unityVersion} screen={Screen.width}x{Screen.height} " +
+        $"targetFrameRate={Application.targetFrameRate} vSync={QualitySettings.vSyncCount} runInBackground={Application.runInBackground}"
+    };
+
+    /// <summary>取样报告逐行写日志；截图目录存在时另存为 <c>{name}-时分秒.txt</c>。</summary>
+    private static void WritePerfReport(string name, List<string> report)
+    {
+        foreach (string line in report)
+            Debug.Log($"[OrderRolePerf] {line}");
+        if (Directory.Exists(SCREENSHOT_DIRECTORY))
+            File.WriteAllLines($"{SCREENSHOT_DIRECTORY}/{name}-{DateTime.Now:HHmmss}.txt", report);
     }
 
     /// <summary>订单 ID 的角色配置：受控订单按测试映射，正式订单查订单表的 SpineResId。</summary>

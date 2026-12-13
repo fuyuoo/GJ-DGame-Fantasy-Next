@@ -87,7 +87,7 @@ namespace GameLogic
             {
                 OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.DayReward)
             };
-            m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
+            m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderScroll.GetComponent<ScrollRect>(), m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,

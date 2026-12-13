@@ -34,10 +34,19 @@ namespace GameLogic
         private ParticleSystem[] m_readyParticles;
         // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
         private MergeOrderRoleSpine m_role;
-        // 角色还在加载：这期间的反馈记下最新一次，加载完成时兑现。
-        private bool m_roleLoading;
+        private RoleState m_roleState;
+        // 角色属于哪一单：异步加载完成时据此核对身份。
+        private int m_roleOrderId;
+        // 角色加载中收到的反馈只记最新一次，加载完成时兑现。
         private bool m_feedbackPending;
-        private bool m_destroyed;
+
+        private enum RoleState
+        {
+            None,
+            Loading,
+            Ready,
+            Failed
+        }
 
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
@@ -207,29 +216,40 @@ namespace GameLogic
             m_rectCard.gameObject.SetActive(true);
         }
 
+        /// <summary>已为某一单请求过角色（加载中、已显示或失败）：订单栏据此只在卡片第一次进入视口时请求。</summary>
+        public bool RoleRequested => m_roleState != RoleState.None;
+
         /// <summary>
-        /// 加载订单 <paramref name="orderId"/> 的顾客角色并循环待机，每张卡只调一次（订单栏在卡片第一次进入视口时调用）。
-        /// 配置或资源有错时不显示角色，记下订单、角色与失败项，需求与交付照常可用；卡片销毁后晚到的加载结果直接归还。
+        /// 加载订单 <paramref name="orderId"/> 的顾客角色并循环待机；同一单重复调用不重载，换成别的单时旧结果作废。
+        /// 配置或资源有错时不显示角色（错误日志由查表或加载处记一条，写明订单、角色与失败项），需求与交付照常可用；
+        /// 卡片销毁后晚到的加载结果直接归还。
         /// </summary>
-        public void ShowRole(int orderId) => LoadRole(orderId).Forget();
+        public void ShowRole(int orderId)
+        {
+            if (RoleRequested && orderId == m_roleOrderId)
+                return;
+            m_roleOrderId = orderId;
+            LoadRole(orderId).Forget();
+        }
 
         private async UniTaskVoid LoadRole(int orderId)
         {
+            m_feedbackPending = false;
             var role = MergeOrderRoles.Of(orderId);
             if (role == null)
-                return;
-
-            m_roleLoading = true;
-            // 只有销毁会让这次加载失效（OnDestroy 清空角色），其余返回 false 都是配置或资源错误。
-            bool loaded = await m_role.LoadAsync(role, gameObject.GetCancellationTokenOnDestroy());
-            m_roleLoading = false;
-            if (!loaded)
             {
-                if (!m_destroyed)
-                    DLogger.Error($"订单 {orderId} 的角色 {role.Id} 未显示（原因见上一条错误），订单卡照常可用");
+                m_role.Clear();
+                m_roleState = RoleState.Failed;
                 return;
             }
-            if (m_feedbackPending)
+
+            m_roleState = RoleState.Loading;
+            bool loaded = await m_role.LoadAsync(role, $"订单 {orderId}", gameObject.GetCancellationTokenOnDestroy());
+            // 异步完成后核对身份：卡片期间换成了别的单，这次结果已由 LoadAsync 归还，状态归新的请求。
+            if (orderId != m_roleOrderId)
+                return;
+            m_roleState = loaded ? RoleState.Ready : RoleState.Failed;
+            if (loaded && m_feedbackPending)
             {
                 m_feedbackPending = false;
                 m_role.PlayFeedback();
@@ -242,24 +262,21 @@ namespace GameLogic
         /// </summary>
         public void PlayRoleFeedback()
         {
-            if (m_role.Role != null)
+            if (m_roleState == RoleState.Ready)
                 m_role.PlayFeedback();
             else
-                m_feedbackPending = m_roleLoading;
+                m_feedbackPending = m_roleState == RoleState.Loading;
         }
 
-        /// <summary>停下没播完的反馈并回待机，丢掉加载中记下的反馈：失去可交付、跳到终态（恢复、切后台、纠正）时。</summary>
+        /// <summary>停下没播完的反馈并回待机，丢掉加载中记下的反馈：失去可交付、跳到终态（恢复、切后台、纠正）时。只用于订单卡。</summary>
         public void StopRoleFeedback()
         {
             m_feedbackPending = false;
-            m_role?.StopFeedback();
+            m_role.StopFeedback();
         }
 
-        protected override void OnDestroy()
-        {
-            m_destroyed = true;
-            m_role?.Clear();
-        }
+        // 仓入口、进度卡和模板没有角色。
+        protected override void OnDestroy() => m_role?.Clear();
 
         private partial void OnClickDeliverBtn() => m_onClick();
 

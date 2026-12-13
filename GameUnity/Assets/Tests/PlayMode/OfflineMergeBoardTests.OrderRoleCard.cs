@@ -25,23 +25,7 @@ public sealed partial class OfflineMergeBoardTests
     private const int PERF_SAMPLE_FRAMES = 300;
     private const int PERF_REOPEN_ROUNDS = 3;
 
-    /// <summary>
-    /// 受控订单不在正式订单表里（<c>受控订单不在正式订单表里</c> 的断言保留），由这份独立的测试映射按订单 ID 依次分给正式角色；
-    /// 正式订单返回 null，照常查正式表。表在用到时才读：SetUp 时配置可能还没加载。
-    /// </summary>
-    [SetUp]
-    public void UseControlledOrderRoles() => MergeOrderRoles.UseTestRoles(ControlledOrderRole);
-
-    [TearDown]
-    public void RestoreOrderRoles() => MergeOrderRoles.UseTestRoles(null);
-
-    private static MergeOrderRoleConfig ControlledOrderRole(int orderId)
-    {
-        if (TbMergeOrderConfig.ContainsKey(orderId))
-            return null;
-        var roles = TbMergeOrderRoleConfig.DataList;
-        return roles[orderId % roles.Count];
-    }
+    // 受控订单的角色映射（夹具级 SetUp / TearDown）在 OfflineMergeBoardTests.cs。
 
     /// <summary>
     /// 首日认单：正式配置开局，1001、1002、1003 显示来源角色 01、02、03 的待机循环。只有进入视口的订单卡加载角色，
@@ -63,18 +47,18 @@ public sealed partial class OfflineMergeBoardTests
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
             s_sessionField.SetValue(null, session);
             var orderIds = session.Rules.Days[0].OrderIds;
+            // spec #312「投放基准」：首日 1001、1002、1003 对应角色 1、2、3。
             Assert.That(orderIds, Is.EqualTo(new[] { 1001, 1002, 1003 }), "首日三单");
             Assert.That(orderIds.Select(id => TbMergeOrderConfig.DataMap[id].SpineResId), Is.EqualTo(new[] { 1, 2, 3 }),
                 "首日三单的来源角色");
-            var expected = orderIds.Select(id => TbMergeOrderRoleConfig.DataMap[TbMergeOrderConfig.DataMap[id].SpineResId]).ToArray();
+            var expected = orderIds.Select(RoleOf).ToArray();
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
 
             var scroll = Find("m_rectOrderScroll").GetComponent<ScrollRect>();
             var cards = orderIds.Select((_, i) => Find($"MergeOrder{i}")).ToArray();
-            var viewport = OrderBounds(scroll.viewport.gameObject);
-            var visible = cards.Select(card => OrderBounds(Find(card, "m_rectCard")).Overlaps(viewport)).ToArray();
+            var visible = cards.Select(OrderCardVisible).ToArray();
             Assert.That(visible[0], Is.True, "首单在视口内");
             // 短屏（1080×1920）订单栏等比缩小，首日三单都露出一部分；其余尺寸末单在视口外，用来核对按视口加载。
             bool lastHidden = !visible.Last();
@@ -172,7 +156,7 @@ public sealed partial class OfflineMergeBoardTests
         };
         foreach (var role in configurations)
         {
-            MergeOrderRoles.UseTestRoles(id => TbMergeOrderConfig.ContainsKey(id) ? null : role);
+            MergeOrderRoles.OverrideForTests(id => TbMergeOrderConfig.ContainsKey(id) ? null : role);
             yield return ReopenBoard(session);
             var card = Find("MergeOrder0");
             yield return WaitFor(() => CardRole(card) != null, $"订单卡显示配置 {role.Id} 的角色");
@@ -181,7 +165,6 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled($"order-role-config-{role.Id}");
         }
         Assert.That(Production(), Is.EqualTo(production), "正式角色表不变");
-        Assert.That(TbMergeOrderConfig.DataMap[1001].SpineResId, Is.EqualTo(1), "正式订单表不变");
     }
 
     /// <summary>
@@ -198,19 +181,18 @@ public sealed partial class OfflineMergeBoardTests
         {
             Id = 9003, SkeletonData = "ani_role_1_SkeletonData", IdleAnimation = "idle_missing", FeedbackAnimation = "xiao"
         };
-        MergeOrderRoles.UseTestRoles(id => id == big.Id ? broken : null);
+        MergeOrderRoles.OverrideForTests(id => id == big.Id ? broken : null);
         GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
         yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
         var baseline = OrderRoleRefs();
+        // 每张卡一条错误，写明订单、角色与失败项。
         LogAssert.Expect(LogType.Error, new Regex($"订单 {small.Id} 不在订单表（TbMergeOrderConfig）"));
-        LogAssert.Expect(LogType.Error, new Regex("订单角色 9003 的 IdleAnimation=\"idle_missing\"：ani_role_1_SkeletonData 没有这个动作"));
-        LogAssert.Expect(LogType.Error, new Regex($"订单 {big.Id} 的角色 9003 未显示"));
+        LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(
+            $"订单 {big.Id}：订单角色 9003 的 IdleAnimation=\"idle_missing\"：ani_role_1_SkeletonData 没有这个动作")));
         GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
         yield return OpenBoard(session, "重新打开棋盘页");
         yield return WaitForIdle();
-        var settle = Time.realtimeSinceStartup + 1;
-        while (Time.realtimeSinceStartup < settle)
-            yield return null;
+        yield return WaitRealtime(1);
         var card = Find("MergeOrder0");
         Assert.That(CardRole(card), Is.Null, "缺动作的角色不显示");
         Assert.That(CardRole(Find("MergeOrder1")), Is.Null, "查不到角色的订单不显示角色");
@@ -251,9 +233,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(CardRole(Find("MergeOrder0")), Is.Null, "关页时角色还在加载");
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
-            var settle = Time.realtimeSinceStartup + 1;
-            while (Time.realtimeSinceStartup < settle)
-                yield return null;
+            yield return WaitRealtime(1);
             Assert.That(SceneOrderRoles(), Is.Empty, "晚到的角色不挂到任何节点");
             AssertOrderRoleRefs(baseline, 0, "晚到的加载结果归还引用");
 
@@ -261,7 +241,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return OpenBoard(session, "重新打开棋盘页");
             var card = Find("MergeOrder0");
             yield return WaitFor(() => CardRole(card) != null, "重开后首单显示角色");
-            var role = TbMergeOrderRoleConfig.DataMap[TbMergeOrderConfig.DataMap[session.Rules.Days[0].OrderIds[0]].SpineResId];
+            var role = RoleOf(session.Rules.Days[0].OrderIds[0]);
             AssertIdleRole(card, role, "重开后的首单");
             Assert.That(SceneOrderRoles().Count(graphic => graphic.skeletonDataAsset.name == role.SkeletonData), Is.EqualTo(1),
                 "首单角色只有一份");
@@ -286,11 +266,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
-        var report = new List<string>
-        {
-            $"time={DateTime.Now:yyyy-MM-dd HH:mm:ss} unity={Application.unityVersion} screen={Screen.width}x{Screen.height} " +
-            $"targetFrameRate={Application.targetFrameRate} vSync={QualitySettings.vSyncCount} runInBackground={Application.runInBackground}"
-        };
+        var report = PerfReport();
         try
         {
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
@@ -315,11 +291,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
             File.Delete(slot);
-            foreach (string line in report)
-                Debug.Log($"[OrderRolePerf] {line}");
-            const string directory = "Library/DGame.MergeBoard.Screenshots";
-            if (Directory.Exists(directory))
-                File.WriteAllLines($"{directory}/order-role-perf-{DateTime.Now:HHmmss}.txt", report);
+            WritePerfReport("order-role-perf", report);
         }
     }
 

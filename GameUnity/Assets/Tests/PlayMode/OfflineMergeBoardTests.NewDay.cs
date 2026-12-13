@@ -138,7 +138,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>新一天的视口内订单卡显示当天这一单的角色，循环待机，没有前一天的角色或反馈残留（#316）。</summary>
     private static IEnumerator AssertNewDayRoles(IMergeBoardSession session, string what)
     {
-        yield return WaitFor(() => CardRole(Find("MergeOrder0")) != null, $"{what}首单显示角色");
+        yield return WaitForVisibleOrderRoles(what);
         Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(OrderCards().Length), $"{what}没有前一天的角色留下");
         AssertOrderRoleIdentity(session, what);
         AssertNoRoleFeedbackLeft(what);
