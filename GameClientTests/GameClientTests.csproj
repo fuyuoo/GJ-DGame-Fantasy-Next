@@ -14,6 +14,7 @@
     <!-- 棋盘页界面逻辑与表现任务队列：脱离 Unity 编译，源文件里不能再引用 Unity、UniTask、Luban 生成类型和文本模块。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewLogic.cs" Link="Client/MergeBoardViewLogic.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardPointer.cs" Link="Client/MergeBoardPointer.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardSnap.cs" Link="Client/MergeBoardSnap.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePresentationQueue.cs" Link="Client/MergePresentationQueue.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardShownState.cs" Link="Client/MergeBoardShownState.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewData.cs" Link="Client/MergeBoardViewData.cs" />

@@ -589,7 +589,11 @@ public sealed class OnlineMergeBoardTests
         Assert.That(Exists("m_btnSave") || Exists("m_btnClear"), Is.False, "联机棋盘隐藏 GM 保存和清空");
 
         var first = FirstMergeablePair(session);
+        var opened = session.State;
+        // 先越过阈值拿起（Drag 内断言），再回到格心松手：落点是源格，同格拖拽按原规则本地拒绝，不激活、不上报。
         yield return Drag(first.Source, first.Source);
+        Assert.That(session.State, Is.SameAs(opened), "同格松手不改玩法、不激活");
+        Assert.That(online.Commits, Is.Empty, "同格松手没有被接受的指令");
         Assert.That(batches, Is.Empty, "本地拒绝之外无待同步指令");
         yield return MergeFirstPair(online, first);
         var second = FirstMergeablePair(session);

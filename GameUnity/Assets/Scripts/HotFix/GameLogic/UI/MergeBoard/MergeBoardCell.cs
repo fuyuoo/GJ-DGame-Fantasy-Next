@@ -27,8 +27,15 @@ namespace GameLogic
             new Keyframe(0.083333336f, 1.1f, 0f, -2.2572424f), new Keyframe(TAP_SECONDS, 1f, 0f, 0f));
         private static readonly AnimationCurve s_tapScaleY = new(new Keyframe(0f, 1f, 0f, 3.3296008f),
             new Keyframe(0.083333336f, 1.1f, 0f, -2.236165f), new Keyframe(TAP_SECONDS, 1f, 0f, 0f));
+        // 来源 ItemViewMono.PlayMergeHintShake：以 30 帧每秒为基准，2 帧放到 1.1 倍并转到 −10°，4 帧转到 +10°，1 帧回 0°，七帧一轮循环。
+        private const float HINT_FRAME = 1f / 30f;
+        private const float MERGE_HINT_SCALE = 1.1f;
+        private const float MERGE_HINT_ANGLE = 10f;
         private Tween m_tapBounce;
         private Tween m_hintPunch;
+        private Tween m_mergeHint;
+        // 松手后从可见位置收拢回格子中心的补间，没在收拢为空。
+        private Tween m_settle;
         private Tween m_hintTimer;
         private ParticleSystem[] m_landingRingParticles;
         private float m_landingRingSeconds;
@@ -163,13 +170,18 @@ namespace GameLogic
                 .SetLink(gameObject);
         }
 
-        /// <summary>停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画、提示、点击反馈）；没在播的不变。</summary>
+        /// <summary>
+        /// 停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画、提示、点击反馈、合成提示），
+        /// 收拢中的棋子立即回到格子；没在播的不变。
+        /// </summary>
         public void StopEffects()
         {
             m_tapBounce?.Kill();
             StopLandingRing();
             StopMaskUnlock();
             StopHint();
+            HideMergeHint();
+            ReturnHome();
         }
 
         private void StopHint()
@@ -225,6 +237,7 @@ namespace GameLogic
         /// </summary>
         public void PlayTap()
         {
+            HideMergeHint();
             m_hintPunch?.Kill();
             m_hintPunch = null;
             m_tapBounce?.Kill();
@@ -235,16 +248,56 @@ namespace GameLogic
         }
 
         /// <summary>
+        /// 来源 ItemViewMono.ShowCanMergeFx：拖动中的棋子悬停在这一格、松手会合成时，显示合成提示粒子，
+        /// 图标放大到 1.1 倍并左右摆动循环；已在提示时不重播。
+        /// </summary>
+        public void ShowMergeHint()
+        {
+            if (m_mergeHint != null)
+                return;
+
+            m_tapBounce?.Kill();
+            m_hintPunch?.Kill();
+            m_hintPunch = null;
+            var piece = m_imgPiece.transform;
+            piece.localScale = Vector3.one;
+            piece.localEulerAngles = Vector3.zero;
+            m_goCanMerge.SetActive(true);
+            m_mergeHint = DOTween.Sequence()
+                .Append(piece.DOScale(MERGE_HINT_SCALE, 2 * HINT_FRAME).SetEase(Ease.Linear))
+                .Join(piece.DOLocalRotate(new Vector3(0f, 0f, -MERGE_HINT_ANGLE), 2 * HINT_FRAME).SetEase(Ease.Linear))
+                .Append(piece.DOLocalRotate(new Vector3(0f, 0f, MERGE_HINT_ANGLE), 4 * HINT_FRAME).SetEase(Ease.Linear))
+                .Append(piece.DOLocalRotate(Vector3.zero, HINT_FRAME).SetEase(Ease.Linear))
+                .SetLoops(-1, LoopType.Restart).SetTarget(piece).SetLink(gameObject)
+                .OnKill(() =>
+                {
+                    piece.localScale = Vector3.one;
+                    piece.localEulerAngles = Vector3.zero;
+                });
+        }
+
+        /// <summary>撤销合成提示：收起粒子，图标回到 1 倍、不旋转；没在提示时不变。</summary>
+        public void HideMergeHint()
+        {
+            m_mergeHint?.Kill();
+            m_mergeHint = null;
+            m_goCanMerge.SetActive(false);
+        }
+
+        /// <summary>
         /// 拿起棋子（来源 ItemViewMono.OnBeginDrag）：棋子挂到飞行层画在其他格子上面，按 <paramref name="config"/> 放大，
         /// 拖动中不挡住指针，松手时才能命中下面的格子。参数只对这一次拖动生效。
+        /// 收拢途中再抓时停掉收拢，从当前可见位置接手；停掉的收拢不再改动棋子。
         /// </summary>
         public void BeginDrag(RectTransform flyLayer, BoardGestureConfig config)
         {
+            StopSettle();
             m_dragging = true;
             m_dragConfig = config;
             m_dragVelocity = Vector2.zero;
             m_canvasGroup.blocksRaycasts = false;
             Item.SetParent(flyLayer, true);
+            Item.SetAsLastSibling();
             // 挂到飞行层后保持原来的显示大小（短屏棋盘整体缩小），再乘拿起倍数。
             Item.localScale *= config.LiftScale;
             var size = rectTransform.rect.size;
@@ -288,19 +341,78 @@ namespace GameLogic
             Item.localPosition = next;
         }
 
-        /// <summary>棋子回到自己的格子；没有拖起时不动。</summary>
-        public void EndDrag()
+        /// <summary>棋子在格子外（拖动中或收拢中，挂在飞行层）。</summary>
+        public bool Detached => Item.parent != m_itemParent;
+
+        /// <summary>
+        /// 松手后的收拢（来源 ItemViewMono.StartSlotSettle）：棋子以原大小从世界坐标 <paramref name="from"/>（松手前最后的可见位置）出发，
+        /// 到格子中心的剩余距离按 <see cref="MergeBoardSettle"/> 衰减，到终止距离内对齐并挂回格子；起点已在终止距离内直接对齐。
+        /// 收拢中画在飞行层、可以再抓（<see cref="BeginDrag"/> 接手）。速度和终止距离取开始时的 <paramref name="config"/>。
+        /// </summary>
+        public void SettleFrom(Vector3 from, RectTransform flyLayer, BoardGestureConfig config)
         {
-            if (!m_dragging)
+            StopSettle();
+            m_dragging = false;
+            m_dragConfig = null;
+            m_canvasGroup.blocksRaycasts = true;
+            // 先回到格子取原大小，再挂到飞行层保持显示大小。
+            AttachHome();
+            Item.SetParent(flyLayer, true);
+            Item.SetAsLastSibling();
+            Item.position = from;
+            Vector2 start = m_itemParent.InverseTransformPoint(from);
+            float speed = config.SettleSpeed;
+            float seconds = MergeBoardSettle.Seconds(start.magnitude, speed, config.SettleEndDistance);
+            if (seconds <= 0f)
+            {
+                ReturnHome();
+                return;
+            }
+
+            Tween settle = null;
+            settle = DOVirtual.Float(0f, seconds, seconds,
+                    time => Item.position = m_itemParent.TransformPoint(start * MergeBoardSettle.Remaining(speed, time)))
+                .SetEase(Ease.Linear).SetTarget(m_itemParent).SetLink(gameObject)
+                .OnComplete(() =>
+                {
+                    // 只有仍是当前收拢时才挂回：被新手势停掉或被新一次收拢替换的旧补间不再改动棋子。
+                    if (m_settle == settle)
+                        ReturnHome();
+                });
+            m_settle = settle;
+        }
+
+        private void StopSettle()
+        {
+            var settle = m_settle;
+            m_settle = null;
+            settle?.Kill();
+        }
+
+        /// <summary>棋子立即回到自己的格子中心，恢复原大小并接收射线（拿起或收拢都结束）；已在格子里时不动。</summary>
+        public void ReturnHome()
+        {
+            StopSettle();
+            if (!m_dragging && !Detached)
                 return;
 
             m_dragging = false;
             m_dragConfig = null;
+            AttachHome();
+            m_canvasGroup.blocksRaycasts = true;
+        }
+
+        /// <summary>
+        /// 棋子挂回格子并铺满（Prefab 里是拉伸锚点、零偏移）：挂到飞行层时保持世界大小改过尺寸差，
+        /// 不恢复的话棋子的点击区会变成负尺寸或铺满飞行层。
+        /// </summary>
+        private void AttachHome()
+        {
             Item.SetParent(m_itemParent, false);
             Item.SetSiblingIndex(0);
-            Item.localPosition = Vector3.zero;
+            Item.anchoredPosition = Vector2.zero;
+            Item.sizeDelta = Vector2.zero;
             Item.localScale = Vector3.one;
-            m_canvasGroup.blocksRaycasts = true;
         }
     }
 }

@@ -418,11 +418,13 @@ public sealed partial class OfflineMergeBoardTests
                 "拖动中的棋子落后指针不超过最大落后格数");
             Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "拖动中的棋子画在棋盘上面一层");
             yield return Capture("dragging-follows-pointer");
-            // 松手时没有落在任何格子上。
-            drag.MoveTo(CellCenter(over) + Vector2.left * 5000);
+            // 在棋盘上方的盘外松手：没有落点，从松手位置收拢回原格。
+            drag.MoveTo(OffBoard());
             drag.Release();
             yield return null;
             Assert.That(session.State, Is.SameAs(opening), "没有落在格子上不产生指令");
+            Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "盘外松手后先从松手位置收拢");
+            yield return WaitSettled();
             Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform));
             Assert.That(item.localPosition, Is.EqualTo(Vector3.zero), "棋子回到原格");
             Assert.That(item.localScale, Is.EqualTo(Vector3.one));
@@ -462,8 +464,9 @@ public sealed partial class OfflineMergeBoardTests
                 pointer.Release();
                 Assert.That(session.State, Is.SameAs(opening), "忽略已中断的拖动");
                 Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "旧指针松手不结束新拖动");
-                resumed.MoveTo(CellCenter(over) + Vector2.left * 5000);
+                resumed.MoveTo(OffBoard());
                 resumed.Release();
+                yield return WaitSettled();
                 Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform));
                 Assert.That(item.GetComponent<CanvasGroup>().blocksRaycasts, Is.True);
             }
@@ -1860,6 +1863,7 @@ public sealed partial class OfflineMergeBoardTests
             Is.EqualTo(bag), "拖至背包中心可命中");
         pointer.Release();
         yield return null;
+        yield return WaitSettled();
     }
 
     /// <summary>
@@ -2120,8 +2124,11 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>角标粒子的体力闪电（来源名 dianli）在显示：可激活、不在充能的手动发射器。</summary>
     internal static bool EmitterStamina(int cell) => CellNode(cell, "m_goEmitterStamina").activeInHierarchy;
 
-    /// <summary>角标粒子的星星（格子内唯一的来源名 lizi）在显示：可激活、不在充能的发射器。</summary>
-    internal static bool EmitterStars(int cell) => CellNode(cell, "lizi").activeInHierarchy;
+    /// <summary>角标粒子的星星（角标特效 m_goEmitterBadge 下的来源名 lizi）在显示：可激活、不在充能的发射器。</summary>
+    internal static bool EmitterStars(int cell) => EmitterStarNode(cell).activeInHierarchy;
+
+    /// <summary>角标特效下的星星粒子节点；合成提示特效里也有同名的 lizi，限定在角标特效下找。</summary>
+    internal static GameObject EmitterStarNode(int cell) => Find(CellNode(cell, "m_goEmitterBadge"), "lizi");
 
     /// <summary>特效实例下的活粒子数；UIParticle 下 <c>isPlaying</c> 恒为假，“在播放”按粒子数判定，启用当帧为 0。</summary>
     internal static int Particles(GameObject effect) =>
@@ -2321,7 +2328,8 @@ public sealed partial class OfflineMergeBoardTests
     private static bool PresentationLanded(IMergeBoardSession session)
     {
         var state = session.State;
-        return BoardShows(state) && Shown("m_textStamina") == state.Stamina.ToString() &&
+        // 松手后还在收拢的棋子不在格子里，收拢完才算落定。
+        return !Settling() && BoardShows(state) && Shown("m_textStamina") == state.Stamina.ToString() &&
             Shown("m_textGold") == state.Gold.ToString() && Shown("m_textDiamond") == state.Diamond.ToString() &&
             Exists("MergeRewardDepot") == (state.RewardDepot.Count > 0);
     }
@@ -2418,17 +2426,40 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    /// <summary>从源格中心按下，一步移到目标格中心后抬手；按下点须命中源格。拖回原格时先移出四分之一格把棋子拿起。</summary>
+    /// <summary>
+    /// 从源格中心按下，一步移到目标格中心后抬手，等松手后的收拢结束；按下点须命中源格。
+    /// 拖回原格时先移出四分之一格把棋子拿起，并确认已拿起。
+    /// </summary>
     /// <param name="covered">同 <see cref="Tap"/>。</param>
     internal static IEnumerator Drag(int sourceCell, int targetCell, bool covered = false)
     {
         var source = Find($"MergeCell{sourceCell}");
         var pointer = PressCell(sourceCell, covered);
         if (sourceCell == targetCell)
+        {
             pointer.MoveTo(CellCenter(sourceCell) + Vector2.up * ScreenSize(source).y / 4);
+            Assert.That(Settling(), Is.EqualTo(!covered), "拖回原格前已越过阈值拿起");
+        }
         pointer.MoveTo(CellCenter(targetCell));
         pointer.Release();
         yield return null;
+        yield return WaitSettled();
+    }
+
+    /// <summary>飞行层里有棋子：拿起中或松手后还在收拢（收拢不锁格，<see cref="WaitForIdle"/> 不等它）。</summary>
+    internal static bool Settling() =>
+        Find("m_tfFly").GetComponentsInChildren<Transform>(true).Any(node => node.name == "m_rectItem");
+
+    /// <summary>等松手后的收拢都结束，棋子都回到格子里。</summary>
+    internal static IEnumerator WaitSettled() => WaitFor(() => !Settling(), "松手后的棋子都收拢回格子");
+
+    /// <summary>棋盘上方、离第一行一格半的屏幕点：在棋盘页内、不在任何格子的合成范围里（真实的盘外松手坐标）。</summary>
+    internal static Vector2 OffBoard()
+    {
+        var board = (RectTransform)Find("m_gridBoard").transform;
+        var camera = board.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var top = RectTransformUtility.WorldToScreenPoint(camera, board.TransformPoint(new Vector2(board.rect.center.x, board.rect.yMax)));
+        return top + Vector2.up * ScreenSize(Find("MergeCell0")).y * 1.5f;
     }
 
     private static ScreenPointer PressCell(int cell, bool covered)
@@ -2489,8 +2520,10 @@ public sealed partial class OfflineMergeBoardTests
             data.pointerClick = click;
             data.rawPointerPress = target;
             data.pointerDrag = ExecuteEvents.GetEventHandler<IDragHandler>(target);
+            // 格子和其中的棋子各有一份手势监听：按在棋子上由棋子接收，算命中这一格。
             if (expected != null)
-                Assert.That(data.pointerDrag == expected || click == expected, Is.True,
+                Assert.That(new[] { data.pointerDrag, click }.Any(handler =>
+                        handler != null && handler.transform.IsChildOf(expected.transform)), Is.True,
                     $"按下点 {position} 应命中 {expected.name}，实际命中 {target?.name}");
             if (data.pointerDrag != null)
                 ExecuteEvents.Execute(data.pointerDrag, data, ExecuteEvents.initializePotentialDrag);

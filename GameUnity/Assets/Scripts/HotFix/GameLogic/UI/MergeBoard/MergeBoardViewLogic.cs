@@ -665,8 +665,8 @@ namespace GameLogic
                 Submit(MergeCommand.Undo(), state.UndoCell);
         }
 
-        /// <summary>把棋盘上的棋子拖进背包。</summary>
-        public void StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
+        /// <summary>把棋盘上的棋子拖进背包；返回是否入包（满包、不能入包或格子在播放时为假，棋子留在原格）。</summary>
+        public bool StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
 
         /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
         public void TakeFromBag(int bagIndex) => Submit(MergeCommand.TakeFromBag(bagIndex));
@@ -902,7 +902,15 @@ namespace GameLogic
         public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) &&
             MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell);
 
-        public void Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
+        /// <summary>
+        /// 把 <paramref name="source"/> 拖到 <paramref name="target"/> 现在会合成：可操作，两格都没有在播放表现，且共享核心判定会合成
+        /// （半遮罩格可作目标，链顶、气泡目标、遮罩不合成）。拖动中的合成提示与松手提交用同一个判定。
+        /// </summary>
+        public bool CanMerge(int source, int target) => CanInteract && !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&
+            MergeCellAccess.CanMerge(m_session.Rules, m_session.Project(), source, target);
+
+        /// <summary>提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。</summary>
+        public bool Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
 
         public void OnCommitted(IMergeBoardSession session, MergeCommitted commit)
         {

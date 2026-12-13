@@ -84,6 +84,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return null;
                 pointer.Release();
                 yield return WaitForIdle();
+                yield return WaitSettled();
                 AssertBoard(session.State);
             }
 
@@ -163,7 +164,7 @@ public sealed partial class OfflineMergeBoardTests
             // 循环光效一明一暗，连拍挑帧与来源 src-33 对照。
             yield return CaptureSequence("cell-max-resource", 6, 0.25f);
 
-            // 拖起资源链顶棋子：两层光效跟着棋子挂到飞行层，仍在播放，不挡住落点射线；松手没落在格子上，回到原格。
+            // 拖起资源链顶棋子：两层光效跟着棋子挂到飞行层，仍在播放，不挡住落点射线；在盘外松手，收拢回原格。
             {
                 var cell = Find($"MergeCell{resourceTop}");
                 var item = (RectTransform)Find(cell, "m_rectItem").transform;
@@ -180,10 +181,13 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(RaycastTop(CellCenter(center)).transform.IsChildOf(Find($"MergeCell{center}").transform), Is.True,
                     "拿起的棋子和光效不挡住落点射线");
                 yield return Capture("cell-max-resource-dragging");
-                pointer.MoveTo(CellCenter(center) + Vector2.left * 5000);
+                pointer.MoveTo(OffBoard());
                 pointer.Release();
                 yield return null;
-                Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform), "松手后棋子回到原格");
+                Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "盘外松手后从松手位置收拢");
+                Assert.That(MaxResourceGlowPlaying(item.gameObject), Is.True, "收拢中光效仍在播放");
+                yield return WaitSettled();
+                Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform), "收拢完成后棋子回到原格");
                 Assert.That(MaxResourceGlowShown(resourceTop), Is.True, "回到原格后光效仍显示");
             }
 
@@ -320,5 +324,5 @@ public sealed partial class OfflineMergeBoardTests
 
     private static bool LandingRingActive(int cell) => LandingRing(cell).activeInHierarchy;
 
-    private static ParticleSystem StarParticles(int cell) => CellNode(cell, "lizi").GetComponent<ParticleSystem>();
+    private static ParticleSystem StarParticles(int cell) => EmitterStarNode(cell).GetComponent<ParticleSystem>();
 }

@@ -218,8 +218,8 @@ namespace GameLogic
             {
                 case MergeEventKind.PieceDelivered:
                 {
-                    // 棋子离开格子（或背包按钮）飞向订单卡；格子在起飞时就空出来。
-                    var from = item.Source >= 0 ? m_grid.Cell(item.Source).rectTransform.position : m_tfBag.position;
+                    // 棋子从格子里的可见位置（交换后可能仍在收拢）或背包按钮飞向订单卡；格子在起飞时就空出来，只剩飞行的这一枚。
+                    var from = item.Source >= 0 ? m_grid.Cell(item.Source).Item.position : m_tfBag.position;
                     land();
                     var card = m_orderBar.CardOf(item.OrderId);
                     if (card != null)

@@ -29,6 +29,7 @@ namespace GameLogic
 		private GameObject m_goMaxLevel;
 		private GameObject m_goMaxResourceFront;
 		private GameObject m_goOriginHint;
+		private GameObject m_goCanMerge;
 		private GameObject m_goMaskUnlockAnim;
 		private RectTransform m_rectMask;
 		private Image m_imgMaskTile;
@@ -56,15 +57,16 @@ namespace GameLogic
 			m_goMaxLevel = m_bindComponent.GetComponent<RectTransform>(11).gameObject;
 			m_goMaxResourceFront = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
 			m_goOriginHint = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
-			m_goMaskUnlockAnim = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
-			m_rectMask = m_bindComponent.GetComponent<RectTransform>(15);
-			m_imgMaskTile = m_bindComponent.GetComponent<Image>(16);
-			m_imgMaskMotif = m_bindComponent.GetComponent<Image>(17);
-			m_goRewardMask = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
-			m_imgReward = m_bindComponent.GetComponent<Image>(19);
-			m_textRewardCount = m_bindComponent.GetComponent<Text>(20);
-			m_goDayMask = m_bindComponent.GetComponent<RectTransform>(21).gameObject;
-			m_textUnlockDay = m_bindComponent.GetComponent<Text>(22);
+			m_goCanMerge = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
+			m_goMaskUnlockAnim = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
+			m_rectMask = m_bindComponent.GetComponent<RectTransform>(16);
+			m_imgMaskTile = m_bindComponent.GetComponent<Image>(17);
+			m_imgMaskMotif = m_bindComponent.GetComponent<Image>(18);
+			m_goRewardMask = m_bindComponent.GetComponent<RectTransform>(19).gameObject;
+			m_imgReward = m_bindComponent.GetComponent<Image>(20);
+			m_textRewardCount = m_bindComponent.GetComponent<Text>(21);
+			m_goDayMask = m_bindComponent.GetComponent<RectTransform>(22).gameObject;
+			m_textUnlockDay = m_bindComponent.GetComponent<Text>(23);
 		}
 
 		#endregion

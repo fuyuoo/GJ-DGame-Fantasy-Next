@@ -67,6 +67,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return touch.Move(1, start + Vector2.right * distance);
                 Assert.That(item.parent.name == "m_tfFly", Is.EqualTo(lifts), $"{what}：是否拿起");
                 yield return touch.Release(1);
+                yield return WaitSettled();
                 Assert.That(item.parent, Is.SameAs(Find(Find($"MergeCell{POINTER_A}"), "ItemRoot").transform), $"{what}：抬手后回到原格");
                 Assert.That(choose.activeSelf, Is.EqualTo(!lifts), lifts ? $"{what}：拿起后抬手不点选" : $"{what}：未达阈值的抖动仍是点选");
                 Assert.That(commits.Where(commit => commit.Command.Kind != MergeCommandType.Drag), Is.Empty, $"{what}：没有其他指令");
@@ -228,6 +229,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return touch.Move(1, new Vector2(Screen.width / 2f, Screen.height - 2));
                 yield return touch.Release(1);
                 Assert.That(session.State, Is.SameAs(state), "棋盘外抬手不产生指令");
+                yield return WaitSettled();
                 Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform));
                 Assert.That(item.localScale, Is.EqualTo(Vector3.one));
                 Assert.That(Find("m_tfChoose", active: false).activeSelf, Is.True, "放回后选中框回来");
@@ -265,6 +267,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Lifted(POINTER_A), Is.True, "首指照常拿起");
         yield return touch.Move(1, new Vector2(Screen.width / 2f, Screen.height - 2));
         yield return touch.Release(1);
+        yield return WaitSettled();
         Assert.That(Lifted(POINTER_A), Is.False);
 
         // 合成后目标格播放中锁定，越过阈值也拿不起；遮罩格拿不起。
@@ -325,13 +328,18 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Lifted(piece), Is.True, $"{interrupt}：新指针拿起");
             yield return touch.Release(2);
             Assert.That(session.State.Cells[empty], Is.Not.Zero, $"{interrupt}：新指针移动棋子");
+            yield return WaitSettled();
             piece = empty;
         }
         yield return CaptureSettled("board-pointer-after-interrupts");
     }
 
-    /// <summary>受控棋盘打开后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
-    private static IEnumerator OnPointerBoard(Func<IMergeBoardSession, IEnumerator> steps)
+    /// <summary>
+    /// 受控棋盘打开后执行 <paramref name="steps"/>，最后关棋盘页并清理。<paramref name="arrange"/> 在正式配置上改出受控表
+    /// （不传时摆 BoardPointer 的棋盘），参数为正式规则和待改的表。
+    /// </summary>
+    private static IEnumerator OnPointerBoard(Func<IMergeBoardSession, IEnumerator> steps,
+        Action<MergeRules, MergeRuleSources> arrange = null)
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -340,20 +348,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
             var tables = ControlledTables(production, "board-pointer-test");
-            var pieces = production.Pieces.Values.OrderBy(piece => piece.Id).ToArray();
-            var product = pieces.First(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0);
-            var emitter = pieces.First(piece => piece.Emitter?.Mode == EmitMode.Manual);
-            tables.InitialCells = production.InitialBoard.Select((cell, index) =>
-            {
-                var (piece, state) = index switch
-                {
-                    POINTER_A or POINTER_B => (product.Id, CellState.Normal),
-                    POINTER_EMITTER => (emitter.Id, CellState.Normal),
-                    POINTER_MASKED => (product.Id, CellState.NormalMask),
-                    _ => (0, CellState.Empty)
-                };
-                return new MergeInitialCell(cell.Id, cell.X, cell.Y, piece, state, 0, Array.Empty<RewardEntry>());
-            }).ToArray();
+            (arrange ?? ArrangePointerBoard)(production, tables);
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -372,6 +367,29 @@ public sealed partial class OfflineMergeBoardTests
             File.Delete(slot);
         }
     }
+
+    /// <summary>BoardPointer 的受控棋盘（7 列）：两枚同种可合成产品、一个手动发射器、一枚普通遮罩下的产品，其余为空格。</summary>
+    private static void ArrangePointerBoard(MergeRules production, MergeRuleSources tables)
+    {
+        var pieces = production.Pieces.Values.OrderBy(piece => piece.Id).ToArray();
+        var product = pieces.First(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0);
+        var emitter = pieces.First(piece => piece.Emitter?.Mode == EmitMode.Manual);
+        ArrangeCells(production, tables, index => index switch
+        {
+            POINTER_A or POINTER_B => (product.Id, CellState.Normal),
+            POINTER_EMITTER => (emitter.Id, CellState.Normal),
+            POINTER_MASKED => (product.Id, CellState.NormalMask),
+            _ => (0, CellState.Empty)
+        });
+    }
+
+    /// <summary>按 <paramref name="cellAt"/> 摆初始棋盘（棋子与格子状态），没有遮罩奖励。</summary>
+    private static void ArrangeCells(MergeRules production, MergeRuleSources tables, Func<int, (int Piece, CellState State)> cellAt) =>
+        tables.InitialCells = production.InitialBoard.Select((cell, index) =>
+        {
+            var (piece, state) = cellAt(index);
+            return new MergeInitialCell(cell.Id, cell.X, cell.Y, piece, state, 0, Array.Empty<RewardEntry>());
+        }).ToArray();
 
     /// <summary>记下输入模块送来的开始拖拽次数，挂在订单栏上核对它仍按全局阈值开始横滑。</summary>
     private sealed class BeginDragProbe : MonoBehaviour, IBeginDragHandler

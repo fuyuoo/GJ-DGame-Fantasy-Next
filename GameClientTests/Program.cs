@@ -23,6 +23,8 @@ var cases = PresentationQueueCases.All()
     .Concat(DetailShopCases.All())
     .Concat(LedgerCases.All())
     .Concat(BoardPointerCases.All())
+    .Concat(BoardSnapCases.All())
+    .Concat(BoardSettleCases.All())
     .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
     .ToArray();
 if (cases.Length == 0)
