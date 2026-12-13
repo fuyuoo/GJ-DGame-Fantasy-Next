@@ -268,10 +268,11 @@ namespace DGame.Tests
             Assert.That(code, Does.Contain("private Slider m_sliderShow;"), "只读滑条保留字段");
             AssertCallbacks(code, "生成文件", show: false, includeListener: true);
 
-            Assert.That(GenerateImpCSharpScript(BindOf(path)), Is.True, "首次写实现类");
+            PointImpPathToTemp(path);
+            Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.True, "首次写实现类");
             AssertCallbacks(File.ReadAllText(ImpFile()), "实现桩", show: false, includeListener: true, stub: true);
             File.WriteAllText(ImpFile(), "// 手写实现");
-            Assert.That(GenerateImpCSharpScript(BindOf(path)), Is.False, "实现类已存在时不写");
+            Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.False, "实现类已存在时不写");
             Assert.That(File.ReadAllText(ImpFile()), Is.EqualTo("// 手写实现"), "不覆盖已有实现");
 
             EditPrefab(path, prefab =>
@@ -287,7 +288,7 @@ namespace DGame.Tests
             Assert.That(GenerateBindings(path), Is.EqualTo(new[] { genFile }), "切换为交互只改生成文件，列表不变");
             AssertCallbacks(File.ReadAllText(genFile), "切换后的生成文件", show: true, includeListener: true);
             File.Delete(ImpFile());
-            Assert.That(GenerateImpCSharpScript(BindOf(path)), Is.True);
+            Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.True);
             AssertCallbacks(File.ReadAllText(ImpFile()), "切换后的实现桩", show: true, includeListener: true, stub: true);
         }
 
@@ -306,7 +307,7 @@ namespace DGame.Tests
             Node("m_toggleOn", root, ToggleType);
             var path = AssetDatabase.GetAssetPath(Save(root, "TestBindOverride"));
             string genFile = $"{m_genDir}/TestBindOverride_Gen.g.cs";
-            BindOf(path);
+            PointImpPathToTemp(path);
             GenerateBindings(path);
 
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
@@ -394,8 +395,8 @@ namespace DGame.Tests
 
         private string ImpFile(string className = "TestBindSlider") => $"{m_genDir}/imp/{className}.cs";
 
-        /// <summary>Prefab 资源上的根绑定组件，实现类路径指向临时目录。</summary>
-        private Component BindOf(string path)
+        /// <summary>改写并保存 Prefab 资源根绑定组件的实现类路径，指向临时目录。</summary>
+        private void PointImpPathToTemp(string path)
         {
             EditPrefab(path, prefab =>
             {
@@ -403,8 +404,10 @@ namespace DGame.Tests
                 so.FindProperty("impCodePath").stringValue = $"{m_genDir}/imp";
                 so.ApplyModifiedPropertiesWithoutUndo();
             });
-            return AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent(BindType);
         }
+
+        /// <summary>Prefab 资源上的根绑定组件。</summary>
+        private static Component RootBind(string path) => AssetDatabase.LoadAssetAtPath<GameObject>(path).GetComponent(BindType);
 
         private static void SetInteractable(GameObject node, bool interactable)
         {

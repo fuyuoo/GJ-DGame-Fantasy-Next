@@ -38,6 +38,14 @@ public static IReadOnlyList<string> GenerateBindings(string prefabPath);
 public static IReadOnlyList<string> CheckBindings(string prefabPath);
 public static IReadOnlyList<string> CheckBindings(GameObject prefabRoot);
 public static IReadOnlyList<string> CheckAllBindings();   // Assets/BundleAssets 下全部带 UIBindComponent 的 Prefab
+
+// 以下三个是 Inspector 按钮与剪贴板菜单的核心，公开供 EditMode 测试调用，Agent 不经 script_eval 用：
+// Inspector 生成：Prefab Mode 里就地生成并标脏；Prefab 资源或其场景实例按资源路径生成，实例覆盖不参与。
+public static IReadOnlyList<string> GenerateBindings(UIBindComponent bind);
+// Inspector“生成实现类”：实现类不存在时写首次实现桩，已存在返回 false；场景实例从源 Prefab 取类名、路径与回调。
+public static bool GenerateImpCSharpScript(UIBindComponent bind);
+// 剪贴板代码的内容（不写剪贴板）：includeListener 为 false 时只省回调声明；场景实例按源 Prefab 生成。
+public static string ClipboardScript(Transform root, bool includeListener, bool isUniTask);
 ```
 
 ```text

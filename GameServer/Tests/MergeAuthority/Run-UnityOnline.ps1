@@ -143,7 +143,8 @@ $wait = {
     }
 }.GetNewClosure()
 
-# 场景：单条、数组或逐行记录都要逐条带布尔 isDirty；空白、无法解析或缺字段都不能当成干净。
+# 场景：单条、数组或逐行记录都要逐条带布尔 isDirty；空白、无法解析或缺 isDirty 都不能当成干净。
+# path、name 只用于列出脏场景（未命名场景实测两者都是空字符串），缺失或为 null 不影响判定。
 $checkScenes = {
     $diag.Stages[$diag.Current].Polls++
     $result = & $query @('scene', 'list_open')
@@ -155,14 +156,14 @@ $checkScenes = {
         if ($null -ne $records) { $records = @($records) }
     }
     $invalid = if ($null -eq $records) { 1 } else {
-        @($records | Where-Object { $null -eq $_ -or (& $prop $_ 'isDirty') -isnot [bool] -or $null -eq (& $prop $_ 'path') }).Count
+        @($records | Where-Object { $null -eq $_ -or (& $prop $_ 'isDirty') -isnot [bool] }).Count
     }
     if ($invalid -or $records.Count -eq 0) {
         $diag.Stages[$diag.Current].Timeouts++
         throw "blocked: scene list_open 响应为空或无法解析（$(& $why $result)），不能确认场景已保存"
     }
     $dirty = @($records | Where-Object isDirty | ForEach-Object {
-        if ($_.path) { $_.path } elseif (& $prop $_ 'name') { $_.name } else { '未命名场景' }
+        if (& $prop $_ 'path') { $_.path } elseif (& $prop $_ 'name') { $_.name } else { '未命名场景' }
     })
     $diag.Last['scenes'] = "打开 $($records.Count)，未保存 $($dirty.Count)"
     if ($dirty.Count) {
@@ -206,6 +207,8 @@ if ($trigger.Code -and $triggered -eq 'failed') {
     # 没有可编译的改动但仍有编译错误：recompile 非零退出并回 failed，错误在 recompile_status 里，只读一次。
     throw (& $compileFailure (& $read @('script', 'recompile_status')))
 }
+# 触发命令只回 compiling、up_to_date 或 failed（com.unity.pipeline RecompileCommand.Recompile，#318 实测）；
+# triggered 只写进状态文件，由下面的 recompile_status 轮询读到。
 if ($trigger.Code -or $triggered -notin 'compiling', 'up_to_date') {
     throw "blocked: script recompile 未确认启动（$(& $why $trigger)），编译是否开始未知"
 }
@@ -239,6 +242,8 @@ $formatFailures = ${function:Format-TestFailures}
 $exercise = {
     param([int] $AuthPort, [int] $GatePort)
 
+    # Run-Isolated 回调到这里时 MongoDB 数据目录和服务都已创建；之前抛出的 blocked 只来自 MongoDB 查找，此时什么都还没建。
+    $diag.Isolated = $true
     & $enter '服务启动后核对'
     & $check
     # CreateNew 确保只清理本次运行创建的夹具。
@@ -295,7 +300,7 @@ $exercise = {
             } else { @() }
             [pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = @(& $prop $result 'results'); Failures = $failures }
         }
-        $sum ={ param($key) (@($runs | Where-Object Summary | ForEach-Object { $_.Summary.$key }) | Measure-Object -Sum).Sum }
+        $sum = { param($key) (@($runs | Where-Object Summary | ForEach-Object { $_.Summary.$key }) | Measure-Object -Sum).Sum }
         if ($runs.Ok -contains $false) {
             $runs | ForEach-Object { $_.Failures } | Write-Output
             throw "Unity 联机验收未通过：通过 $(& $sum passed)/$(& $sum total)，失败 $(& $sum failed)，跳过 $(& $sum skipped)，不确定 $(& $sum inconclusive)（状态 $(($runs.Status | Select-Object -Unique) -join '、')）"
@@ -310,6 +315,5 @@ $exercise = {
 }.GetNewClosure()
 
 & $enter '服务启动'
-$diag.Isolated = $true
 & (Join-Path $PSScriptRoot 'Run-Isolated.ps1') -MongoExe $mongoPath -Exercise $exercise
 & $report

@@ -274,14 +274,16 @@ class OnlineScriptTestCase(unittest.TestCase):
         self.assertNotIn("script recompile", result.calls)
         self.assertEqual(result.started, [])
         self.assertEqual(result.databases, [])
+        self.assertIn("下一步：本轮未启动隔离库、服务和 PlayMode", self.first_blocked(result))
 
     def assertIsolationKept(self, result):
-        """自建夹具与服务进程已收尾，失败轮数据库保留。"""
+        """自建夹具与服务进程已收尾，失败轮数据库保留，blocked 行指向上方的保留位置。"""
         self.assertFalse(self.fixture.exists())
         self.assertIn("mongod start", result.started)
         self.assertEqual(len(result.databases), 1)
         self.assertTrue(result.databases[0].is_dir())
         self.assertIn("保留 MongoDB 数据目录", result.output)
+        self.assertIn("失败轮 MongoDB 数据目录保留在上方", self.first_blocked(result))
 
     def assertPassed(self, result, passed, total):
         self.assertEqual(result.code, 0, result.output)
@@ -298,6 +300,8 @@ class DirtySceneTests(OnlineScriptTestCase):
                            ["Assets/C.unity"], ["Assets/A.unity", "Assets/B.unity"]),
             "数组含未命名场景": (json.dumps([scene("Assets/A.unity", dirty=True), scene("", dirty=True, name="")]),
                          ["Assets/A.unity", "未命名场景"], []),
+            "path 为 null 或缺失": ([dict(scene("", dirty=True, name=""), path=None),
+                                 {"name": "B", "isLoaded": True, "isDirty": True}], ["未命名场景", "B"], []),
         }
         for label, (stdout, listed, clean) in cases.items():
             with self.subTest(label):
@@ -312,7 +316,8 @@ class DirtySceneTests(OnlineScriptTestCase):
 
     def test_clean_scenes_pass_as_one_record_an_array_or_lines(self):
         two = [scene("Assets/A.unity"), scene("", name="")]
-        for label, stdout in {"单条": scene(), "数组": json.dumps(two), "逐行": two}.items():
+        cases = {"单条": scene(), "数组": json.dumps(two), "逐行": two, "path 为 null": dict(scene("", name=""), path=None)}
+        for label, stdout in cases.items():
             with self.subTest(label):
                 self.assertPassed(self.online({"scene list_open": [rule(stdout)]}), 1, 1)
 
