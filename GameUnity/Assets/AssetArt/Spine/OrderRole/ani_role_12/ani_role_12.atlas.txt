@@ -1,0 +1,13 @@
+ani_role_12_daiji.png
+size:1254,1254
+filter:Linear,Linear
+pma:false
+ani_role_12_daiji
+bounds:0,0,1254,1254
+
+ani_role_12_xiao.png
+size:1254,1254
+filter:Linear,Linear
+pma:false
+ani_role_12_xiao
+bounds:0,0,1254,1254
