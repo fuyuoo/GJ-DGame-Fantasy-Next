@@ -1044,13 +1044,13 @@ public sealed partial class OfflineMergeBoardTests
             AssertBag(session);
             Assert.That(BagSlot(1, "m_textExpandPrice").GetComponent<Text>().text,
                 Is.EqualTo(rules.BackpackExpandPrices[2].ToString()));
-            yield return Capture("gm-offline-bag-stored");
+            yield return CaptureSettled("gm-offline-bag-stored");
             yield return Click(BagSlot(1, "m_btnExpand").gameObject);
             Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
             AssertBag(session);
             Assert.That(BagSlot(2, "m_textExpandPrice").GetComponent<Text>().text,
                 Is.EqualTo(rules.BackpackExpandPrices[3].ToString()));
-            yield return Capture("gm-offline-bag-expanded");
+            yield return CaptureSettled("gm-offline-bag-expanded");
             yield return Click(Find("m_btnCloseBag"));
             Assert.That(Shown("m_textBagCount"), Is.EqualTo("1/2"));
             yield return Click(Find("m_btnCloseBoard"));
