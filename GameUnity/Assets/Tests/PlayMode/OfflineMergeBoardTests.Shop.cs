@@ -9,7 +9,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 商城窗口（#198，来源 UI_Shop_Merge 体力页）与顶栏入口：只看界面节点、动效、排序与飞行。买体力的判定、扣钻与落地时机、
+/// 商城体力舞台（#349）与顶栏入口：只看界面节点、动效、排序与飞行。买体力的判定、扣钻与落地时机、
 /// 提示文字由共享玩法与 GameClientTests 的 ShopCases 覆盖。棋盘夹具与体力不足弹窗共用 <see cref="OnStaminaBoard"/>（体力 0）。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
@@ -75,9 +75,9 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator ShopMatchesTheSourceLayoutSteps()
     {
-        yield return OnStaminaBoard(shop => StaminaShop(shop, 1), 0,
+        yield return OnStaminaBoard(shop => StaminaShop(ShelfShop(shop, 2), 1), 0,
             (session, emitter) => AssertShopState(session, "free", true));
-        yield return OnStaminaBoard(shop => StaminaShop(shop, 0), 0,
+        yield return OnStaminaBoard(shop => StaminaShop(ShelfShop(shop, 2), 0), 0,
             (session, emitter) => AssertShopState(session, "priced", false));
     }
 

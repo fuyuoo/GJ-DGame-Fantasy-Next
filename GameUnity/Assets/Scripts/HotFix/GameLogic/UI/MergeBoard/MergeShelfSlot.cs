@@ -17,7 +17,7 @@ namespace GameLogic
 
         private Action<MergeShelfSlot> m_clicked;
         private Action<MergeShelfSlot> m_infoClicked;
-        /// <summary>上次显示的棋子，变了才换图。</summary>
+        /// <summary>本格当前请求的棋子。</summary>
         private int m_piece;
 
         /// <summary>货架格下标（0–5）。</summary>
@@ -41,17 +41,26 @@ namespace GameLogic
         /// <param name="token">窗口销毁时终止图标加载。</param>
         internal void Show(in MergeShelfSlotView view, CancellationToken token)
         {
-            m_imgShelfIcon.gameObject.SetActive(view.Piece != 0);
-            m_btnShelfInfo.gameObject.SetActive(view.Piece != 0);
+            int piece = view.Piece;
+            m_imgShelfIcon.gameObject.SetActive(piece != 0);
+            m_btnShelfInfo.gameObject.SetActive(piece != 0);
             m_goShelfOrderFrame.SetActive(view.OrderFrame);
-            if (view.Piece != 0 && view.Piece != m_piece)
+            if (piece != m_piece)
             {
-                m_piece = view.Piece;
-                // SetSprite 只接受该 Image 的最后一次请求。加载期间不展示上一批的图标。
+                m_piece = piece;
+                // SetSprite 只接受该 Image 的最后一次请求，同一棋子的报价刷新不重启加载。
                 m_imgShelfIcon.enabled = false;
-                m_imgShelfIcon.SetSprite(MergeIcons.Piece(view.Piece), callback: image => image.enabled = true,
-                    cancellationToken: token);
+                if (piece != 0)
+                    m_imgShelfIcon.SetSprite(MergeIcons.Piece(piece), callback: image =>
+                    {
+                        if (m_piece != piece || image.sprite == null)
+                            return;
+                        image.enabled = true;
+                        m_btnBuyShelf.interactable = true;
+                    }, cancellationToken: token);
             }
+            // 换图期间不可盲买；售罄格只播不可购买音效。
+            m_btnBuyShelf.interactable = view.SoldOut || (piece != 0 && m_imgShelfIcon.enabled);
             m_textShelfRemaining.text = G.R(TEXT_REMAINING, view.Remaining);
             m_goShelfDiscount.SetActive(view.Discounted);
             m_textShelfDiscount.text = G.R(TEXT_DISCOUNT, view.DiscountOff);
