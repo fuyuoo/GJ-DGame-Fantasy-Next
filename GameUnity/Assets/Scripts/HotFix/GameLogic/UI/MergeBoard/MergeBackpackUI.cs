@@ -27,6 +27,7 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform, m_rectDesign);
             m_viewLogic = (MergeBoardViewLogic)UserData;
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
+            m_scrollBagSlots.onValueChanged.AddListener(_ => StopHints());
             int slots = m_viewLogic.Session.Rules.Settings.BackpackMaxSlots;
             for (int i = 0; i < slots; i++)
             {
@@ -45,7 +46,12 @@ namespace GameLogic
             AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
                 (session, _) => Show(session));
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged, Show);
-            AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, Show);
+            AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, session =>
+            {
+                if (session == m_viewLogic.Session)
+                    StopHints();
+                Show(session);
+            });
         }
 
         protected override void OnRefresh()
@@ -58,8 +64,21 @@ namespace GameLogic
 
         private void OpenDetail(int piece)
         {
+            StopHints();
             m_scrollBagSlots.StopMovement();
             m_viewLogic.OpenDetail(piece, MergeDetailContext.Backpack);
+        }
+
+        internal void HintPiece(int pieceId)
+        {
+            foreach (var slot in m_slots)
+                slot.HintIfVisible(pieceId, m_scrollBagSlots.viewport);
+        }
+
+        private void StopHints()
+        {
+            foreach (var slot in m_slots)
+                slot.StopHint();
         }
 
         // 详情遮罩拦截新射线，禁用滚动和按钮还要挡住先前按下的拖动、键盘提交。

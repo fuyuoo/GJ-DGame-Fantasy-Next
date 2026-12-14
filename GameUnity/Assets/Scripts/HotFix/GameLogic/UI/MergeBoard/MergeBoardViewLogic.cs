@@ -760,14 +760,15 @@ namespace GameLogic
             Refresh();
         }
 
-        /// <summary>点数量角标：关一层（不发关回棋盘的来源提示），提示棋盘上这种棋子的可用实例；全在背包时棋盘上不提示。</summary>
+        /// <summary>点数量角标只退一层。背包入口由背包在详情关窗后提示，其他入口提示棋盘上的可用实例。</summary>
         public void HintDetailPiece(int pieceId)
         {
             if (!m_detail.IsOpen)
                 return;
 
             m_detail.Pop();
-            AddHints(pieceId);
+            if (m_detail.Context != MergeDetailContext.Backpack)
+                AddHints(pieceId);
             Refresh();
         }
 

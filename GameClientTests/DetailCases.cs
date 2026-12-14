@@ -17,6 +17,7 @@ internal static class DetailCases
         (nameof(DetailShowsTheSourceEmitter), DetailShowsTheSourceEmitter),
         (nameof(DetailNavigationStack), DetailNavigationStack),
         (nameof(BackpackDetailReturnsWithoutTakingOrHinting), BackpackDetailReturnsWithoutTakingOrHinting),
+        (nameof(BackpackCountBadgeHintsOnlyWhenReturningToTheBag), BackpackCountBadgeHintsOnlyWhenReturningToTheBag),
         (nameof(CountBadgeClosesOneLayerAndHintsPieces), CountBadgeClosesOneLayerAndHintsPieces),
         (nameof(ClosingToTheBoardHintsSourceEmitters), ClosingToTheBoardHintsSourceEmitters),
         (nameof(DetailClosesWhenTheBoardIsRestored), DetailClosesWhenTheBoardIsRestored),
@@ -201,6 +202,26 @@ internal static class DetailCases
         ExpectClosed(board, "返回背包");
         Check.Equal(0, board.View.Data.Hints.Count, "不在底层棋盘提示发射器");
         Check.Sequence([StageProduct], board.Session.State.Backpack, "浏览不取出");
+    }
+
+    private static void BackpackCountBadgeHintsOnlyWhenReturningToTheBag()
+    {
+        var board = new Board(Build(3, "70N 70N 70B 71N 65N 0E 0E 0E 0E"));
+        board.Logic.StoreToBag(0);
+        Open(board, StageProduct, MergeDetailContext.Backpack);
+        board.Logic.ShowDetailPiece(StageProductTop);
+        board.Logic.OpenDetailSource();
+        var source = Shown(board, "来源层");
+        Check.Equal(2, source.Products.Single(card => card.PieceId == StageProduct).Count, "产物数量合计普通格与背包");
+        board.Logic.HintDetailPiece(StageProduct);
+        var detail = Shown(board, "产物角标只退一层");
+        Check.Equal((StageProductTop, 1), (detail.PieceId, detail.Depth), "回到原等级");
+        Check.Equal(0, board.View.Data.Hints.Count, "不提前提示棋盘");
+        Check.Equal(2, CountOf(detail, StageProduct), "链卡数量与产物一致，排除气泡");
+        board.Logic.HintDetailPiece(StageProduct);
+        ExpectClosed(board, "链卡数量返回背包");
+        Check.Equal(0, board.View.Data.Hints.Count, "不提示棋盘上的同 ID 棋子");
+        Check.Sequence([StageProduct], board.Session.State.Backpack, "点击数量不取出");
     }
 
     /// <summary>点数量角标：栈深 2 时回上一页并提示该棋子的可用实例（气泡格不算）；栈底时关回棋盘，只提示该棋子、不提示来源；全在背包时不提示。</summary>

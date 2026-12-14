@@ -306,6 +306,175 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
+    public IEnumerator BackpackCountHintsVisiblePiecesOnly() =>
+        Run(OnPointerBoard(CheckBagCountHints, ArrangeBagCounts));
+
+    // 901 在首排两格、末格与棋盘，903 只在末排，904 只在棋盘，905 没有。
+    private static void ArrangeBagCounts(MergeRules production, MergeRuleSources tables)
+    {
+        tables.Settings = BagSettings(production.Settings, 32, 32, 0);
+        tables.BackpackExpansions = new MergeBackpackExpansion[0];
+        ArrangeCells(production, tables, i => i switch
+        {
+            0 or 2 or 31 or 32 => (901, CellState.Normal),
+            1 => (902, CellState.Normal),
+            3 => (401, CellState.Normal),
+            30 => (903, CellState.Normal),
+            33 => (904, CellState.Normal),
+            < 32 => (504, CellState.Normal),
+            _ => (0, CellState.Empty)
+        });
+    }
+
+    private static IEnumerator OpenCountBag(IMergeBoardSession session)
+    {
+        for (int i = 0; i < 32; i++)
+            Assert.That(session.TrySubmit(MergeCommand.StoreToBag(i), out var result) && result == MergeRejection.None,
+                Is.True, $"准备第 {i} 格");
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot31"), "打开满包");
+        yield return WaitForIcons(session);
+        AssertBag(session);
+    }
+
+    private static GameObject CountBadge(GameObject card, int expected)
+    {
+        var badge = Find(card, "m_btnDetailCardCount");
+        Assert.That(badge.activeInHierarchy, Is.EqualTo(expected > 0));
+        if (expected > 0)
+            Assert.That(Find(badge, "m_textDetailCardCount").GetComponent<Text>().text, Is.EqualTo(expected.ToString()));
+        return badge;
+    }
+
+    private static Image BagIcon(int slot) => BagSlot(slot, "m_btnPiece").GetComponent<Image>();
+
+    private static void AssertBagHints(params int[] expected)
+    {
+        for (int i = 0; i < 32; i++)
+        {
+            var icon = BagIcon(i);
+            bool hinted = expected.Contains(i);
+            if (hinted)
+                Assert.That(icon.isActiveAndEnabled, Is.True, $"格 {i} 棋子可见");
+            Assert.That(icon.color != Color.white, Is.EqualTo(hinted), $"格 {i} 提示色");
+            Assert.That(icon.transform.localScale != Vector3.one, Is.EqualTo(hinted), $"格 {i} 缩放");
+        }
+        foreach (int cell in new[] { 32, 33 })
+            Assert.That(CellNode(cell, "m_goOriginHint").activeInHierarchy, Is.False, $"棋盘格 {cell} 不提示");
+    }
+
+    private static IEnumerator CheckBagCountHints(IMergeBoardSession session)
+    {
+        yield return OpenCountBag(session);
+        var stored = session.State.Backpack.ToArray();
+        var scroll = Find("m_scrollBagSlots").GetComponent<ScrollRect>();
+        SwipeBag(BagSlot(1, "m_btnPiece"), 20f);
+        yield return null;
+        var position = scroll.content.anchoredPosition;
+        Assert.That(position.y, Is.GreaterThan(0));
+        var camera = scroll.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var viewport = ScreenRect(scroll.viewport.gameObject, camera);
+        Assert.That(viewport.Overlaps(ScreenRect(BagIcon(31).gameObject, camera)), Is.False);
+        IEnumerator ClickProductCount()
+        {
+            yield return DragDetailToBottom(Find("m_scrollDetail").GetComponent<ScrollRect>());
+            var product = DetailCards("m_gridDetailProducts").Single(card =>
+                Find(card, "m_btnDetailCard").GetComponent<Image>().sprite.name == TbMergePieceConfig.DataMap[901].Icon);
+            yield return ClickDetailButton(CountBadge(product, 4));
+        }
+
+        yield return OpenBagDetail(1, 902);
+        CountBadge(ChainCard(905), 0);
+        yield return ClickDetailButton(Find("m_btnDetailSource"));
+        yield return ClickProductCount();
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(902)), "产物角标只退一层");
+        AssertBagHints();
+        yield return ClickDetailButton(CountBadge(ChainCard(901), 4));
+        AssertBagHints();
+        yield return WaitDetailClosed("链卡角标回背包");
+        yield return WaitFor(() => BagIcon(0).transform.localScale.x > 1.03f, "同 ID 棋子放大提示", 2);
+        AssertBagHints(0, 2);
+        yield return CaptureSequence("bag-count-hint", 6, .2f);
+        yield return CaptureSettled("bag-count-end");
+        AssertBagHints();
+        Assert.That(scroll.content.anchoredPosition, Is.EqualTo(position));
+
+        // 发射器本身不能入包，从同链前置物切到发射器，点产物也能直接回背包。
+        yield return OpenBagDetail(3, 401);
+        yield return ClickDetailButton(Find(ChainCard(405), "m_btnDetailCard"));
+        yield return ClickProductCount();
+        yield return WaitDetailClosed("栈底产物角标回背包");
+        yield return WaitFor(() => BagIcon(2).transform.localScale.x > 1.03f, "提示所点产物", 2);
+        AssertBagHints(0, 2);
+        foreach (int piece in new[] { 903, 904 })
+        {
+            yield return OpenBagDetail(1, 902);
+            yield return ClickDetailButton(CountBadge(ChainCard(piece), 1));
+            yield return WaitDetailClosed($"仅屏外或棋盘有 {piece}，仍原地返回");
+            yield return null;
+            AssertBagHints();
+            Assert.That(scroll.content.anchoredPosition, Is.EqualTo(position));
+        }
+        SwipeBag(scroll.gameObject, viewport.height * .55f);
+        yield return null;
+        Assert.That(viewport.Overlaps(ScreenRect(BagIcon(0).gameObject, camera)), Is.False);
+        yield return OpenBagDetail(31, 901);
+        yield return ClickDetailButton(CountBadge(ChainCard(901), 4));
+        yield return WaitDetailClosed("从末排返回背包");
+        yield return WaitFor(() => BagIcon(31).transform.localScale.x > 1.03f, "提示末排", 2);
+        AssertBagHints(31);
+        Assert.That(session.State.Backpack, Is.EqualTo(stored));
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+    }
+
+    [UnityTest]
+    public IEnumerator BackpackCountHintsStopOnReuseScrollRestoreAndClose() =>
+        Run(OnPointerBoard(InterruptBagHints, ArrangeBagCounts));
+
+    private static IEnumerator InterruptBagHints(IMergeBoardSession session)
+    {
+        yield return OpenCountBag(session);
+        IEnumerator StartHint()
+        {
+            yield return OpenBagDetail(1, 902);
+            AssertBagHints();
+            yield return ClickDetailButton(CountBadge(ChainCard(901), 4));
+            yield return WaitDetailClosed("点数量回背包");
+            yield return WaitFor(() => BagIcon(0).transform.localScale.x > 1.03f, "放大提示开始", 2);
+            AssertBagHints(0, 2);
+        }
+
+        yield return StartHint();
+        yield return StartHint();
+        var scroll = Find("m_scrollBagSlots").GetComponent<ScrollRect>();
+        SwipeBag(BagIcon(0).gameObject, 20f);
+        yield return null;
+        Assert.That(scroll.content.anchoredPosition.y, Is.GreaterThan(0));
+        AssertBagHints();
+
+        yield return StartHint();
+        DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+        AssertBagHints();
+        yield return StartHint();
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+        Assert.That(Exists("MergeBagSlot0"), Is.False);
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot31"), "重新打开无提示");
+        yield return WaitForIcons(session);
+        AssertBagHints();
+
+        yield return StartHint();
+        yield return ClickDetailButton(BagIcon(0).gameObject);
+        Assert.That(session.State.Backpack[0], Is.EqualTo(902), "提示期间取出，下一格补位");
+        AssertBagHints();
+        yield return WaitFor(() => BagIcon(0).enabled, "复用后新图标已显示");
+        Assert.That(BagIcon(0).sprite.name, Is.EqualTo(TbMergePieceConfig.DataMap[902].Icon));
+        yield return new WaitForSeconds(.15f);
+        AssertBagHints();
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+    }
+
+    [UnityTest]
     public IEnumerator BackpackRejectsFullBoardsFullBagsAndEmitters() =>
         Run(OnPointerBoard(CheckBagRejections, ArrangeFullBagBoard));
 

@@ -23,7 +23,7 @@ namespace GameLogic
         public Action OpenSource;
         /// <summary>点关闭：关一层。</summary>
         public Action Close;
-        /// <summary>点数量角标：关一层并提示棋盘上的这种棋子。</summary>
+        /// <summary>点数量角标：关一层，按来源提示同种棋子。</summary>
         public Action<int> Hint;
         /// <summary>点链卡的购买按钮：直购这颗棋子，链卡图标是飞行起点。</summary>
         public MergeDetailBuy Buy;
@@ -52,6 +52,7 @@ namespace GameLogic
 
         private MergePieceDetailPage m_page;
         private MergeBackpackUI m_backpack;
+        private int m_bagHintPiece;
         private Animation m_animation;
         private readonly List<MergeDetailCardItem> m_chainCards = new();
         private readonly List<MergeDetailCardItem> m_productCards = new();
@@ -190,7 +191,23 @@ namespace GameLogic
 
             Closing = true;
             m_animation.Play(ANIM_CLOSE);
-            m_closeTimer = DOVirtual.DelayedCall(m_animation[ANIM_CLOSE].length, Close, false).SetLink(gameObject);
+            m_closeTimer = DOVirtual.DelayedCall(m_animation[ANIM_CLOSE].length, FinishClose, false).SetLink(gameObject);
+        }
+
+        internal void HintPiece(int pieceId)
+        {
+            m_page.Hint(pieceId);
+            // 退回上一层只刷新卡片，退回背包才会开始关窗。
+            if (Closing && m_backpack != null)
+                m_bagHintPiece = pieceId;
+        }
+
+        // 只有正常播完关窗动画才提示。快照恢复、销毁棋盘直接关窗，不走这里。
+        private void FinishClose()
+        {
+            if (m_bagHintPiece != 0 && m_backpack is { IsDestroyed: false })
+                m_backpack.HintPiece(m_bagHintPiece);
+            Close();
         }
 
         private partial void OnClickCloseDetailBtn()
@@ -224,7 +241,7 @@ namespace GameLogic
         }
     }
 
-    /// <summary>详情页的一张棋子卡（来源 ItemDetailItem）：链卡可点（当前棋子除外），产物卡不可点；数量角标点了提示棋盘上的同种棋子。</summary>
+    /// <summary>详情页的一张棋子卡（来源 ItemDetailItem）：链卡可点（当前棋子除外），产物卡不可点；两者均可点数量提示同种棋子。</summary>
     public partial class MergeDetailCardItem
     {
         // 来源 OrderRequirementBackground：箭头不改 Image.color，而是复制材质设 _Color（分量超过 1 的照原样写）。
@@ -286,7 +303,7 @@ namespace GameLogic
                 return;
 
             MergeSounds.PlayUI(MergeSounds.PopupClose);
-            m_page.Hint(m_pieceId);
+            m_page.Window.HintPiece(m_pieceId);
         }
 
         // 来源 UI_ItemDetail：点购买播购买点击音效直购，链卡图标是飞行起点；被拒时播不可购买音效（提示文字由界面逻辑给出）。

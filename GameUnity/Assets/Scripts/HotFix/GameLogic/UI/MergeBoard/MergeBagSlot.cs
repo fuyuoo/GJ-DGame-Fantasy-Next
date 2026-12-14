@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using DG.Tweening;
 using DGame;
 using UnityEngine;
 
@@ -13,6 +14,7 @@ namespace GameLogic
         private Action<int> m_onDetail;
         /// <summary>上次显示的棋子，变了才换图。</summary>
         private int m_piece;
+        private Tween m_hint;
 
         /// <param name="firstInRow">首列负责显示随列表滚动的层板。</param>
         /// <param name="onTake">点棋子：取回棋盘。</param>
@@ -35,6 +37,8 @@ namespace GameLogic
         /// <param name="token">图标异步加载，窗口销毁后不再设置。</param>
         public void Show(bool unlocked, bool filled, int piece, bool expandable, int price, CancellationToken token)
         {
+            if (!filled || m_piece != piece)
+                StopHint();
             m_goUnlocked.SetActive(unlocked);
             m_goLocked.SetActive(!unlocked);
             m_btnPiece.gameObject.SetActive(filled);
@@ -54,6 +58,30 @@ namespace GameLogic
                 m_textExpandPrice.text = price.ToString();
             }
         }
+
+        internal void HintIfVisible(int pieceId, RectTransform viewport)
+        {
+            StopHint();
+            var image = m_btnPiece.image;
+            if (m_piece != pieceId || !image.isActiveAndEnabled)
+                return;
+
+            var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(viewport, image.rectTransform);
+            if (!viewport.rect.Overlaps(new Rect(bounds.min, bounds.size)))
+                return;
+
+            // 棋子宽 139，格宽 148。金色脉冲峰值仍在本格内。
+            m_hint = DOTween.Sequence()
+                .Append(image.rectTransform.DOScale(1.06f, .25f))
+                .Join(image.DOColor(new Color(1f, .81f, .45f), .25f))
+                .SetLoops(4, LoopType.Yoyo).SetTarget(image).SetLink(gameObject)
+                .OnKill(() => m_hint = null);
+        }
+
+        // 偶数次往返的终点就是初始颜色和缩放，复用前同步还原。
+        internal void StopHint() => m_hint?.Kill(complete: true);
+
+        protected override void OnDestroy() => StopHint();
 
         private partial void OnClickPieceBtn() => m_onTake();
 
