@@ -341,7 +341,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>交完当天订单、点进度卡、点领取，等到新一天弹窗出现（领取表现约 3 秒）。</summary>
-    private static IEnumerator ClaimAndOpenNewDay(IMergeBoardSession session)
+    internal static IEnumerator ClaimAndOpenNewDay(IMergeBoardSession session)
     {
         yield return DeliverDayAndOpenRewardPopup(session);
         var claim = Find("m_btnClaimReward").GetComponent<Button>();

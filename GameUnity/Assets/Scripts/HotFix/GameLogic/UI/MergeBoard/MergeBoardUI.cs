@@ -126,10 +126,11 @@ namespace GameLogic
                 OpenShop();
         }
 
-        // 详情页“前往商城”：从进度弹窗的奖励进来时弹窗一并关掉。
+        // 详情页“前往商城”：一并关闭来源窗口，关店后直接回到棋盘。
         void IMergeBoardView.OpenShop()
         {
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             OpenShop();
         }
 
@@ -262,7 +263,7 @@ namespace GameLogic
             m_progressPopup.Changed?.Invoke(data.ProgressPopup);
             m_grid.Render(data);
             ShowBubbleConfirmation(m_viewLogic.PendingBubble);
-            ShowDetail(data.Detail);
+            ShowDetail(data.Detail, data.BagHintPiece);
             // 点数量角标或关回棋盘时要提示的格子：棋子抖动并播粒子。
             foreach (int cell in data.Hints)
                 m_grid.Cell(cell).PlayHint();
@@ -380,12 +381,12 @@ namespace GameLogic
         }
 
         // 详情页跟着界面逻辑的返回栈：有栈顶就打开或刷新，栈清空就播关闭动画后关窗；关闭动画中又打开时先直接关掉旧窗口。
-        private void ShowDetail(MergePieceDetailData detail)
+        private void ShowDetail(MergePieceDetailData detail, int bagHintPiece)
         {
             var window = m_detailPage.Window;
             if (detail == null)
             {
-                window?.PlayClose();
+                window?.PlayClose(bagHintPiece);
                 return;
             }
 

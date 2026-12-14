@@ -49,7 +49,7 @@ internal static class OrderPlaythrough
         }
 
         // 固定时间变体打完 3 天正好到货架解锁的第 4 个经营日：接一条商城结算和一条买货架棋子（当前价最低、下标最小的一格），
-        // 服务端权威验收借它确认这两条指令的摘要一致（联机 PlayMode 到不了第 4 天）。
+        // 服务端权威验收用纯生产回放确认这两条指令的摘要一致，不依赖联机 PlayMode 推进经营日时用的 GM 辅助。
         if (fixedTime && stalled == null && game.State.Day > DaysToPlay)
         {
             Add(MergeCommand.SettleShop());

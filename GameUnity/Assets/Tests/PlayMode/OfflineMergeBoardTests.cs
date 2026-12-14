@@ -974,6 +974,33 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    [UnityTest]
+    public IEnumerator BackpackLabelsFollowTheCurrentLanguage() => Run(BackpackLabelSteps());
+
+    private static IEnumerator BackpackLabelSteps()
+    {
+        yield return LoadLogin();
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            // #343 明确了两种语言的成文，不带格式参数。
+            foreach (var (locale, title, expand) in new[]
+            {
+                (LocalAreaType.CN, "仓库背包", "扩容"),
+                (LocalAreaType.EN, "Backpack", "Expand")
+            })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                Assert.That(G.R(51000001), Is.EqualTo(title));
+                Assert.That(G.R(51000300), Is.EqualTo(expand));
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
     /// <summary>
     /// GM 离线棋盘用受控配置核对处置按钮与背包面板（处置与背包的兑现时机、拒绝提示由 GameClientTests 的
     /// <c>SaleGoldLandsLaterWhileUndoAndDeleteShowAtOnce</c>、<c>DisposalRejectionsShowTheirTips</c> 覆盖）：
@@ -1049,6 +1076,20 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled("gm-offline-bag-expanded");
             yield return Click(Find("m_btnCloseBag"));
             Assert.That(Shown("m_textBagCount"), Is.EqualTo("1/2"));
+            yield return ClickDetailButton(Find("m_btnBag"));
+            yield return WaitFor(() => Exists("MergeBagSlot0"), "重新打开背包");
+            yield return WaitForIcons(session);
+            yield return ClickDetailButton(BagSlot(2, "m_btnExpand"));
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(3));
+            AssertBag(session);
+            int firstEmpty = session.State.States.ToList().IndexOf(CellState.Empty);
+            yield return ClickDetailButton(BagSlot(0, "m_btnPiece"));
+            Assert.That(session.State.Cells[firstEmpty], Is.EqualTo(sold), "取回首个空格");
+            Assert.That(session.State.Backpack, Is.Empty);
+            AssertBag(session);
+            Assert.That(GameModule.UIModule.GetAndCloseTopWindow((int)UILayer.System), Is.True, "Esc 关闭背包");
+            yield return WaitFor(() => !Exists("m_btnCloseBag"), "Esc 回到棋盘");
+            Assert.That(Shown("m_textBagCount"), Is.EqualTo("0/3"));
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1803,14 +1844,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     private static (MergeRules Rules, int SellCell, int DeleteCell, int Empty) DisposalRules(MergeRules production)
     {
-        var defaults = production.Settings;
-        var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
-            staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
-            autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost, initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
-            initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
-            bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
-            skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: 1, backpackMaxSlots: 3,
-            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
+        var settings = BagSettings(production.Settings, 1, 3, 16);
         var cells = production.InitialBoard;
         int first = Enumerable.Range(0, cells.Count - 2).First(index =>
             index % production.Width < production.Width - 2 &&
@@ -1841,15 +1875,28 @@ public sealed partial class OfflineMergeBoardTests
         {
             bool unlocked = i < state.BackpackCapacity;
             bool filled = i < state.Backpack.Count;
-            Assert.That(BagSlot(i, "m_goUnlocked").activeSelf, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
-            Assert.That(BagSlot(i, "m_goLocked").activeSelf, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
+            Assert.That(BagSlot(i, "m_goUnlocked").activeInHierarchy, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
+            Assert.That(BagSlot(i, "m_goLocked").activeInHierarchy, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
             var item = BagSlot(i, "m_btnPiece");
-            Assert.That(item.gameObject.activeSelf, Is.EqualTo(filled), $"背包第 {i} 格棋子");
+            Assert.That(item.activeInHierarchy, Is.EqualTo(filled), $"背包第 {i} 格棋子");
+            var info = BagSlot(i, "m_btnBagInfo");
+            Assert.That(info.activeInHierarchy, Is.EqualTo(filled), $"背包第 {i} 格详情入口");
             if (filled)
-                Assert.That(item.GetComponent<Image>().sprite.name,
+            {
+                Assert.That(EnabledGraphic<Image>(info).sprite.name, Is.EqualTo("MelodyBagInfo"));
+                var icon = EnabledGraphic<Image>(item);
+                Assert.That(icon.color.a, Is.GreaterThan(0), $"背包第 {i} 格棋子可见");
+                Assert.That(icon.sprite.name,
                     Is.EqualTo(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon), $"背包第 {i} 格图标");
-            Assert.That(BagSlot(i, "m_btnExpand").gameObject.activeSelf,
-                Is.EqualTo(i == state.BackpackCapacity), $"背包第 {i} 格扩容按钮");
+            }
+            bool expandable = i == state.BackpackCapacity && session.Rules.BackpackExpandPrices.ContainsKey(i + 1);
+            Assert.That(BagSlot(i, "m_btnExpand").activeInHierarchy, Is.EqualTo(expandable), $"背包第 {i} 格扩容按钮");
+            if (expandable)
+            {
+                Assert.That(EnabledGraphic<Text>(BagSlot(i, "m_textBagExpandLabel")).text, Is.EqualTo(G.R(51000300)));
+                Assert.That(EnabledGraphic<Text>(BagSlot(i, "m_textExpandPrice")).text,
+                    Is.EqualTo(session.Rules.BackpackExpandPrices[i + 1].ToString()));
+            }
         }
     }
 
@@ -2287,7 +2334,8 @@ public sealed partial class OfflineMergeBoardTests
 
         for (int i = 0; i < state.Backpack.Count && Exists($"MergeBagSlot{i}"); i++)
         {
-            if (BagSlot(i, "m_btnPiece").GetComponent<Image>().sprite.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
+            var icon = BagSlot(i, "m_btnPiece").GetComponent<Image>();
+            if (!icon.isActiveAndEnabled || icon.sprite?.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
                 return false;
         }
         return true;
@@ -2371,7 +2419,7 @@ public sealed partial class OfflineMergeBoardTests
     /// Timeline 画面用 <see cref="CaptureSequence"/>。超过 <paramref name="seconds"/> 秒（真实时间）
     /// 抛 <see cref="TimeoutException"/>，列出仍在播的补间目标与帧动画节点。
     /// </summary>
-    internal static IEnumerator CaptureSettled(string name, float seconds = 10)
+    internal static IEnumerator CaptureSettled(string name, float seconds = 10, RenderTexture target = null)
     {
         var deadline = Time.realtimeSinceStartup + seconds;
         string[] playing;
@@ -2379,7 +2427,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
         if (playing.Length > 0)
             throw new TimeoutException($"等动效结束超时（{seconds} 秒），仍在播：{string.Join("；", playing)}");
-        yield return Capture(name);
+        yield return target == null ? Capture(name) : CaptureTarget(target, name);
     }
 
     /// <summary>

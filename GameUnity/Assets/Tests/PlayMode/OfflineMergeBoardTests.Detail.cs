@@ -28,7 +28,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>在正式规则上摆出 <see cref="DetailCells"/> 的受控棋盘，打开棋盘页后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
     private static IEnumerator OnDetailBoard(Func<IMergeBoardSession, DetailCells, IEnumerator> steps, bool juiceOrder = false,
-        int? juicePrice = null)
+        int? juicePrice = null, bool scrollableBag = false)
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -56,6 +56,8 @@ public sealed partial class OfflineMergeBoardTests
                 [cells.Seafood] = 901, [cells.Seafood2] = 901, [cells.Juice] = 301, [cells.Truck] = 609
             };
             var tables = ControlledTables(production, "detail-test");
+            if (scrollableBag)
+                ArrangeScrollableBag(production, tables);
             if (juiceOrder)
             {
                 var order = new MergeOrder(1, new[] { new PieceCount(301, 1), new PieceCount(302, 1) },

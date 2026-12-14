@@ -160,7 +160,9 @@ namespace GameLogic
         public bool Idle => CanInteract && m_queue.Idle;
 
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
-        public void Refresh()
+        public void Refresh() => Refresh(bagHintPiece: 0);
+
+        private void Refresh(int bagHintPiece)
         {
             var data = m_data;
             var state = m_session.State;
@@ -269,6 +271,7 @@ namespace GameLogic
                 data.Detail = m_detail.Build(rules, now, data.Orders, new MergeDetailShelf(
                     MergeGame.IsShelfUnlocked(shop, m_shown.Day), data.ShelfShown, m_detailPurchases.Count > 0));
             }
+            data.BagHintPiece = bagHintPiece;
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
             string status = StatusText();
@@ -758,15 +761,17 @@ namespace GameLogic
             Refresh();
         }
 
-        /// <summary>点数量角标：关一层（不发关回棋盘的来源提示），提示棋盘上这种棋子的可用实例；全在背包时棋盘上不提示。</summary>
+        /// <summary>点数量角标只退一层。背包入口由背包在详情关窗后提示，其他入口提示棋盘上的可用实例。</summary>
         public void HintDetailPiece(int pieceId)
         {
             if (!m_detail.IsOpen)
                 return;
 
-            m_detail.Pop();
-            AddHints(pieceId);
-            Refresh();
+            bool returned = m_detail.Pop();
+            bool fromBag = m_detail.Context == MergeDetailContext.Backpack;
+            if (!fromBag)
+                AddHints(pieceId);
+            Refresh(bagHintPiece: fromBag && returned ? pieceId : 0);
         }
 
         /// <summary>
