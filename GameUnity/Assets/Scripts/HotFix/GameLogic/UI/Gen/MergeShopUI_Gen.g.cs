@@ -18,8 +18,9 @@ namespace GameLogic
 		private RectTransform m_rectDesign;
 		private Button m_btnCloseShop;
 		private RectTransform m_rectShopPanel;
+		private ScrollRect m_scrollShop;
 		private CanvasGroup m_canvasGroupShopGoods;
-		private RectTransform m_rectShopStaminaItem;
+		private CanvasGroup m_canvasGroupEnergyTitle;
 		private Image m_imgShopStaminaIcon;
 		private Text m_textShopStaminaAmount;
 		private Button m_btnBuyShopStamina;
@@ -36,9 +37,6 @@ namespace GameLogic
 		private GameObject m_itemShelfSlot6;
 		private Button m_btnRefreshShelf;
 		private Text m_textShelfRefreshPrice;
-		private Image m_imgShopLineRight;
-		private Image m_imgShopLineLeft;
-		private CanvasGroup m_canvasGroupShopName;
 
 		protected override void ScriptGenerator()
 		{
@@ -46,27 +44,25 @@ namespace GameLogic
 			m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
 			m_btnCloseShop = m_bindComponent.GetComponent<Button>(1);
 			m_rectShopPanel = m_bindComponent.GetComponent<RectTransform>(2);
-			m_canvasGroupShopGoods = m_bindComponent.GetComponent<CanvasGroup>(3);
-			m_rectShopStaminaItem = m_bindComponent.GetComponent<RectTransform>(4);
-			m_imgShopStaminaIcon = m_bindComponent.GetComponent<Image>(5);
-			m_textShopStaminaAmount = m_bindComponent.GetComponent<Text>(6);
-			m_btnBuyShopStamina = m_bindComponent.GetComponent<Button>(7);
-			m_textShopStaminaPrice = m_bindComponent.GetComponent<Text>(8);
-			m_imgShopStaminaDiamond = m_bindComponent.GetComponent<Image>(9);
-			m_goShelfCountdown = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
-			m_textShelfCountdown = m_bindComponent.GetComponent<Text>(11);
-			m_goShelf = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
-			m_itemShelfSlot1 = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
-			m_itemShelfSlot2 = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
-			m_itemShelfSlot3 = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
-			m_itemShelfSlot4 = m_bindComponent.GetComponent<RectTransform>(16).gameObject;
-			m_itemShelfSlot5 = m_bindComponent.GetComponent<RectTransform>(17).gameObject;
-			m_itemShelfSlot6 = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
-			m_btnRefreshShelf = m_bindComponent.GetComponent<Button>(19);
-			m_textShelfRefreshPrice = m_bindComponent.GetComponent<Text>(20);
-			m_imgShopLineRight = m_bindComponent.GetComponent<Image>(21);
-			m_imgShopLineLeft = m_bindComponent.GetComponent<Image>(22);
-			m_canvasGroupShopName = m_bindComponent.GetComponent<CanvasGroup>(23);
+			m_scrollShop = m_bindComponent.GetComponent<ScrollRect>(3);
+			m_canvasGroupShopGoods = m_bindComponent.GetComponent<CanvasGroup>(4);
+			m_canvasGroupEnergyTitle = m_bindComponent.GetComponent<CanvasGroup>(5);
+			m_imgShopStaminaIcon = m_bindComponent.GetComponent<Image>(6);
+			m_textShopStaminaAmount = m_bindComponent.GetComponent<Text>(7);
+			m_btnBuyShopStamina = m_bindComponent.GetComponent<Button>(8);
+			m_textShopStaminaPrice = m_bindComponent.GetComponent<Text>(9);
+			m_imgShopStaminaDiamond = m_bindComponent.GetComponent<Image>(10);
+			m_goShelfCountdown = m_bindComponent.GetComponent<RectTransform>(11).gameObject;
+			m_textShelfCountdown = m_bindComponent.GetComponent<Text>(12);
+			m_goShelf = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
+			m_itemShelfSlot1 = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
+			m_itemShelfSlot2 = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
+			m_itemShelfSlot3 = m_bindComponent.GetComponent<RectTransform>(16).gameObject;
+			m_itemShelfSlot4 = m_bindComponent.GetComponent<RectTransform>(17).gameObject;
+			m_itemShelfSlot5 = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
+			m_itemShelfSlot6 = m_bindComponent.GetComponent<RectTransform>(19).gameObject;
+			m_btnRefreshShelf = m_bindComponent.GetComponent<Button>(20);
+			m_textShelfRefreshPrice = m_bindComponent.GetComponent<Text>(21);
 			m_btnCloseShop.onClick.AddListener(OnClickCloseShopBtn);
 			m_btnBuyShopStamina.onClick.AddListener(OnClickBuyShopStaminaBtn);
 			m_btnRefreshShelf.onClick.AddListener(OnClickRefreshShelfBtn);

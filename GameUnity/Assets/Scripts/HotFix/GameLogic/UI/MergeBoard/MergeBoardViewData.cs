@@ -87,6 +87,8 @@ namespace GameLogic
         public string StaminaRecovery;
         /// <summary>商城显示货架区：界面显示的经营日已到货架解锁经营日，且货架生成过（版本不为 0）。为假时货架字段都是清空后的值。</summary>
         public bool ShelfShown;
+        /// <summary>当前显示的货架批次，购买和刷新只操作这一批。隐藏时为 0。</summary>
+        public int ShelfRevision;
         /// <summary>货架 6 格，按格下标；按最新逻辑状态显示（买下立即减剩余）。</summary>
         public MergeShelfSlotView[] ShelfSlots = new MergeShelfSlotView[MergeShopSettings.ShelfSlots];
         /// <summary>付费刷新（“更换商品”）的当前钻石价。</summary>
@@ -126,7 +128,7 @@ namespace GameLogic
                 StaminaFree = ShelfShown = false;
             Orders.Clear();
             Array.Clear(ShelfSlots, 0, ShelfSlots.Length);
-            ShelfRefreshPrice = 0;
+            ShelfRevision = ShelfRefreshPrice = 0;
             ProgressPopup.Reset();
         }
     }

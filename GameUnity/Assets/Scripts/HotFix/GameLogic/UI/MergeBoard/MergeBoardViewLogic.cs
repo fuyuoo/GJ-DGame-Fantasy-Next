@@ -305,6 +305,7 @@ namespace GameLogic
             m_nextChange = Math.Min(m_nextChange, next);
             m_shelfRefreshAt = MergeGame.IsShelfExpired(rules, now) ? m_shownTime : next;
             data.ShelfShown = true;
+            data.ShelfRevision = now.ShelfRevision;
             data.ShelfCountdown = m_shelfRefreshAt - m_shownTime;
             data.ShelfRefreshPrice = MergeGame.ShelfRefreshPrice(rules, now);
             for (int slot = 0; slot < data.ShelfSlots.Length; slot++)
@@ -695,15 +696,12 @@ namespace GameLogic
                 rejection = MergeRejection.SoldOut;
                 return false;
             }
-            return Submit(MergeCommand.BuyShelfPiece(ShelfRevision, slot), out rejection);
+            return Submit(MergeCommand.BuyShelfPiece(m_data.ShelfRevision, slot), out rejection);
         }
 
         /// <summary>付费刷新货架（“更换商品”），带界面看到的货架版本；扣钻立即显示，新的一批随即显示。返回是否被接受。</summary>
-        public bool RefreshShelf(out MergeRejection rejection) => Submit(MergeCommand.RefreshShelf(ShelfRevision), out rejection);
-
-        // spec 要求带“界面看到的货架版本”。这里取最新逻辑状态的版本，前提是货架区按最新逻辑状态显示（见 ShowShelf），
-        // 两者相同；货架改为随表现延迟显示时，要改成取显示数据里的版本，否则“货架已变化”永远测不到。
-        private int ShelfRevision => m_session.State?.ShelfRevision ?? 0;
+        public bool RefreshShelf(out MergeRejection rejection) =>
+            Submit(MergeCommand.RefreshShelf(m_data.ShelfRevision), out rejection);
 
         /// <summary>详情页入口可响应：有状态，不在换天或气泡确认模态，不在恢复中。</summary>
         private bool CanOpenDetail => CanBrowse && m_session.Status != EMergeSessionStatus.Recovering;

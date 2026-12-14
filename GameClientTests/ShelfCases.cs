@@ -12,6 +12,8 @@ internal static class ShelfCases
         (nameof(ShopSettlesWhenTheShelfIsDue), ShopSettlesWhenTheShelfIsDue),
         (nameof(ShopShowsTheShelf), ShopShowsTheShelf),
         (nameof(ShelfRejectionsShowTips), ShelfRejectionsShowTips),
+        (nameof(ShelfRejectsClicksOnAnOldBatch), ShelfRejectsClicksOnAnOldBatch),
+        (nameof(ShelfAcceptsTheCurrentPriceWithinTheSameBatch), ShelfAcceptsTheCurrentPriceWithinTheSameBatch),
         (nameof(ShelfPurchaseSpendsNowAndLandsLater), ShelfPurchaseSpendsNowAndLandsLater)
     ];
 
@@ -236,6 +238,44 @@ internal static class ShelfCases
         Check.Equal(2, AcceptedSettles(board), "重算后空闲时提交结算");
         Check.Equal(2, board.Session.State.ShelfRevision, "换成第 2 版");
         Check.Equal((long)ShelfRefreshSeconds, board.View.Data.ShelfCountdown, "新的一批倒计时到下一个刷新点");
+    }
+
+    /// <summary>状态已换批而画面还停在上一批时，购买和付费刷新都不能操作新一批。</summary>
+    private static void ShelfRejectsClicksOnAnOldBatch()
+    {
+        var board = ShelfBoard(settings: Settings(initialDiamond: 1000));
+        board.Tick();
+        board.Session.SubmitUnseen(MergeCommand.RefreshShelf(1));
+        SubmitEntryCases.ExpectTip(board, "购买旧批次", () => board.Logic.BuyShelfPiece(0, out _),
+            MergeRejection.ShelfChanged, TextShelfChanged);
+        Check.Equal(20, board.View.Data.ShelfRefreshPrice, "被拒后按第二批重算报价");
+        Check.Sequence(board.Session.State.ShelfPieces, board.View.Data.ShelfSlots.Select(slot => slot.Piece), "同步第二批商品");
+
+        board.Session.SubmitUnseen(MergeCommand.RefreshShelf(2));
+        SubmitEntryCases.ExpectTip(board, "刷新旧批次", () => board.Logic.RefreshShelf(out _),
+            MergeRejection.ShelfChanged, TextShelfChanged);
+        Check.True(!board.View.Pending.Any(), "拒绝不触发飞行");
+        Check.True(board.Logic.BuyShelfPiece(0, out _), "显示第三批后重试成功");
+        Check.Equal(3, board.Session.Submitted[^1].Command.A, "购买使用当前显示的第三批");
+    }
+
+    /// <summary>同批首购已消耗、画面还显示折扣时，按当前原价结算，不触发换批拒绝。</summary>
+    private static void ShelfAcceptsTheCurrentPriceWithinTheSameBatch()
+    {
+        var board = ShelfBoard(settings: Settings(initialDiamond: 1000));
+        board.Tick();
+        int index = Array.FindIndex(board.View.Data.ShelfSlots, slot => slot.Discounted && slot.Remaining > 1);
+        Check.True(index >= 0, "受控货架存在可连买的折扣格");
+        var offer = board.View.Data.ShelfSlots[index];
+        int original = ShelfPrices[Array.IndexOf(ShelfPool, offer.Piece)];
+        board.Session.SubmitUnseen(MergeCommand.BuyShelfPiece(1, index));
+        int balance = board.Session.State.Diamond;
+        Check.True(board.Logic.BuyShelfPiece(index, out _), "同批变价不拒绝");
+        Check.Equal(balance - original, board.View.Data.Diamond, "第二件扣原价");
+        Check.Equal(offer.Remaining - 2, board.View.Data.ShelfSlots[index].Remaining, "两件均从本格扣除");
+        Check.True(!board.View.Tips.Any(), "未提示换批");
+        board.View.CompleteAll();
+        board.AssertShows(board.Session.State, "第二件落地");
     }
 
     /// <summary>买货架棋子：钻石在提交时立即扣减显示，临时奖励仓角标在入仓表现落地后才变。</summary>
