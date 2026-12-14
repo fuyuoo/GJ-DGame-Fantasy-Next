@@ -21,7 +21,7 @@ using UnityEngine.UI;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    // 与体力弹窗吉祥物相同的 SkeletonGraphic 材质（直通 alpha）；订单卡模板接入后由模板提供。
+    // 订单角色使用直通 alpha 的 SkeletonGraphic 材质，订单卡模板接入后由模板提供。
     private const string ORDER_ROLE_MATERIAL =
         "Packages/com.esotericsoftware.spine.spine-unity/Runtime/spine-unity/Materials/SkeletonGraphicDefault.mat";
     private const string ASSET_POOL = "Asset Object Pool";

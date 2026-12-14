@@ -339,6 +339,25 @@ public sealed class OnlineMergeBoardTests
     public IEnumerator StaminaPopupPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyFromStaminaPopupOnline));
 
     [UnityTest]
+    public IEnumerator StaminaPopupBlocksOnlinePurchasesWhenGmTakesOver() => Run(PlayOnline(SwitchStaminaPopupToGm));
+
+    private static IEnumerator SwitchStaminaPopupToGm(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        var board = (IMergeBoardView)GameModule.UIModule.GetWindow<MergeBoardUI>();
+        board.OpenStaminaPopup();
+        yield return WaitFor(() => Exists("m_btnBuyStamina") && PlayingAnimations().Length == 0, "在线体力弹窗已打开");
+        Assert.That(Shown("m_textStaminaAmount"), Is.EqualTo($"+{session.Rules.Shop.StaminaPerPurchase}"));
+        var opening = session.State;
+        int sent = online.Sent.Count;
+        yield return BuyGmStaminaOverOnlineBoard(session);
+        Assert.That(online.Sent, Has.Count.EqualTo(sent), "GM 购买不发送在线指令");
+        Assert.That(session.State, Is.SameAs(opening));
+        Assert.That(session.PendingCount, Is.Zero);
+    }
+
+    [UnityTest]
     public IEnumerator StaminaPopupClosesOnCorrectionAndReconnect() => Run(PlayOnline(RestoreStaminaPopup));
 
     private static IEnumerator RestoreStaminaPopup(OnlineFixture online)

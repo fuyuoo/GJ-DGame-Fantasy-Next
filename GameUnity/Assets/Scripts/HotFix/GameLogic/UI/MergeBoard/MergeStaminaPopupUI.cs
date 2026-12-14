@@ -2,6 +2,7 @@ using System;
 using DG.Tweening;
 using DGame.SharedGameplay;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace GameLogic
@@ -39,6 +40,7 @@ namespace GameLogic
 
         private MergeStaminaPopupData m_data;
         private bool m_closing;
+        private float m_coverAlpha;
 
         protected override bool NeedTweenPop => false;
 
@@ -46,10 +48,33 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
+            // 遮罩只拦射线，方向键只能在两个按钮之间移动。
+            m_btnBuyStamina.navigation = new Navigation
+            {
+                mode = Navigation.Mode.Explicit, selectOnUp = m_btnCloseStaminaPopup, selectOnRight = m_btnCloseStaminaPopup
+            };
+            m_btnCloseStaminaPopup.navigation = new Navigation
+            {
+                mode = Navigation.Mode.Explicit, selectOnDown = m_btnBuyStamina, selectOnLeft = m_btnBuyStamina
+            };
             MergeDesign.Fit(rectTransform, m_rectDesign);
+            m_coverAlpha = m_canvasGroupStaminaBlackPage.alpha;
+            DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
+        }
+
+        protected override void OnRefresh()
+        {
+            // GM 棋盘可以盖在在线棋盘之上。复用时，报价、刷新和购买都归本次开窗的棋盘。
+            EventSystem.current.SetSelectedGameObject(null);
+            if (m_data != null)
+            {
+                m_data.Changed = null;
+                DOTween.Kill(rectTransform);
+                m_closing = false;
+                m_canvasGroupStaminaBlackPage.alpha = m_coverAlpha;
+            }
             m_data = (MergeStaminaPopupData)UserData;
             m_data.Changed = Show;
-            DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
             m_textStaminaTitle.text = G.R(m_textStaminaTitle.GetComponent<UITextIDBinder>().TextID);
             Show(m_data.View);
             PlayOpen();
@@ -149,11 +174,11 @@ namespace GameLogic
 
         protected override void OnDestroy()
         {
-            if (m_data == null)
-                return;
-
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
-            m_data.Changed = null;
+            if (m_data != null)
+                m_data.Changed = null;
+            if (m_btnBuyStamina == null)
+                return;
             m_btnBuyStamina.onClick.RemoveListener(OnClickBuyStaminaBtn);
             m_btnCloseStaminaPopup.onClick.RemoveListener(OnClickCloseStaminaPopupBtn);
         }
