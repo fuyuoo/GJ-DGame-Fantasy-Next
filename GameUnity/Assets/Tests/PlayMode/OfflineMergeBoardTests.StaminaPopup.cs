@@ -14,8 +14,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 体力不足弹窗（#356）：只看界面节点、动效与飞行。买体力的判定、扣钻与落地时机、提示文字由
-/// 共享玩法与 GameClientTests 的 ShopCases 覆盖。
+/// 体力不足弹窗（#356）的界面、飞行、购买与商城共享报价。规则另由共享玩法和 ShopCases 覆盖。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -355,15 +354,26 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return ClickDetailButton(Find("m_btnStaminaAdd"));
         yield return WaitFor(() => Exists("m_btnBuyShopStamina") && PlayingAnimations().Length == 0, "商城开窗动效播完");
+        yield return ClaimFreeShopStamina(session);
+        yield return CloseShopToBoard(session, "领完免费体力关闭商城");
+        yield return SpendStaminaAndReopenOffer(session, emitter);
+    }
+
+    private static IEnumerator ClaimFreeShopStamina(IMergeBoardSession session)
+    {
+        int diamond = session.State.Diamond;
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(G.R(Texts.Free)));
         yield return ClickDetailButton(Find("m_btnBuyShopStamina"));
         yield return WaitForPresentation(session);
         Assert.That(Exists(nameof(MergeShopUI)), Is.True, "商城购买后留页");
         Assert.That(session.State.Stamina, Is.EqualTo(session.Rules.Settings.EmitterStaminaCost));
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("10"));
-        yield return ClickDetailButton(Find("m_btnCloseShop"));
-        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "领完免费体力关闭商城");
+        Assert.That((session.State.Diamond, session.State.StaminaFreeUsed, session.State.StaminaPriceTier),
+            Is.EqualTo((diamond, 1, 0)));
+    }
 
+    private static IEnumerator SpendStaminaAndReopenOffer(IMergeBoardSession session, int emitter)
+    {
         // 一份正好够一次发射。选中、产出后再点同一个手动发射器。
         yield return Tap(emitter);
         yield return Tap(emitter);
@@ -418,15 +428,76 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ShareStaminaOffer(IMergeBoardSession session, int emitter)
     {
         yield return SpendFreeShopStaminaAndOpenPopup(session, emitter);
-        yield return CaptureSettled("stamina-popup-after-shop");
+        yield return BuyFromPopupAndCheckShop(session, "stamina");
+    }
+
+    private static IEnumerator BuyFromPopupAndCheckShop(IMergeBoardSession session, string prefix)
+    {
+        yield return CaptureSettled($"{prefix}-popup-after-shop");
+        int balance = session.State.Diamond - session.Rules.Shop.StaminaPrices[0];
         yield return ClickDetailButton(Find("m_btnBuyStamina"));
         yield return WaitForPresentation(session);
         Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.False);
         Assert.That((session.State.StaminaFreeUsed, session.State.StaminaPriceTier), Is.EqualTo((1, 1)));
+        Assert.That((session.State.Diamond, session.State.Stamina),
+            Is.EqualTo((balance, session.Rules.Shop.StaminaPerPurchase)), "按首档扣钻，到账一份");
+        AssertTopBar(session.State);
         yield return OpenShop("m_btnStaminaAdd");
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("20"), "弹窗买过后商城进入下一档");
-        yield return CaptureSettled("stamina-shop-after-popup");
+        yield return CaptureSettled($"{prefix}-shop-after-popup");
         yield return CloseShop();
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupSharesPurchasesFromBackpackToShopAndBack() =>
+        Run(OnStaminaBoardWithRecovery(shop => ShelfShop(
+            StaminaShop(shop, 1, new[] { 10, 20, 20 }, TbGameConfig.EmitterStaminaCost), 1, fallbackPool: NonOrderPool()),
+            1000, BuyThroughBackpackAndShop, recoverSeconds: 120));
+
+    private static IEnumerator BuyThroughBackpackAndShop(IMergeBoardSession session, int emitter)
+    {
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "首批货架已生成");
+        yield return WaitForPresentation(session);
+        int piece = session.State.ShelfPieces[0];
+        int index = session.State.Backpack.Count;
+        yield return StoreAndInspect(session, piece);
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("退回背包，原格仍能再次进店");
+        Assert.That(Exists(nameof(MergeBackpackUI)), Is.True);
+        var button = BagSlot(index, "m_btnPiece").GetComponent<Button>();
+        yield return WaitFor(() => button.IsInteractable() && button.image.canvasRenderer.GetColor().a >= .999f,
+            "详情关闭后背包格恢复可操作且颜色复原");
+        yield return CaptureSettled("energy-chain-bag");
+        yield return OpenBagDetail(index, piece);
+        yield return CaptureSettled("energy-chain-detail");
+        yield return ClickDetailButton(Find("m_btnDetailGoShop"));
+        yield return WaitFor(() => !DetailShown() && !Exists(nameof(MergeBackpackUI)) && Exists(nameof(MergeShopUI)),
+            "背包与详情退出，进入商城");
+        yield return WaitForShelf(session);
+        yield return CaptureSettled("energy-chain-shop");
+
+        var before = session.State;
+        int price = MergeGame.ShelfSlotPrice(session.Rules, before, 0).Price;
+        Assert.That(before.ShelfPieces[0], Is.EqualTo(piece));
+        yield return ClickDetailButton(Find(ShelfSlot(0), "m_btnBuyShelf"));
+        yield return WaitForPresentation(session);
+        Assert.That(session.State.Diamond, Is.EqualTo(before.Diamond - price));
+        Assert.That(session.State.RewardDepot, Is.EqualTo(before.RewardDepot.Append(piece)));
+        Assert.That(DepotCount(), Is.EqualTo(before.RewardDepot.Count + 1));
+        yield return CaptureSettled("energy-chain-depot");
+
+        yield return ClaimFreeShopStamina(session);
+        yield return CaptureSettled("energy-chain-claimed");
+        yield return CloseShopToBoard(session, "从背包进店领体力后直接返回棋盘");
+        Assert.That(GameModule.UIModule.GetWindow<MergeBackpackUI>(), Is.Null);
+        yield return CaptureSettled("energy-chain-ready");
+        yield return SpendStaminaAndReopenOffer(session, emitter);
+        yield return BuyFromPopupAndCheckShop(session, "energy-chain");
+        Assert.That(GameModule.UIModule.GetTopWindow(), Is.EqualTo(typeof(GmMergeBoardUI).FullName));
+        Assert.That(session.State.Backpack, Is.EqualTo(before.Backpack));
+        Assert.That(session.State.RewardDepot, Is.EqualTo(before.RewardDepot.Append(piece)));
+        AssertTopBar(session.State);
+        yield return CaptureSettled("energy-chain-board");
     }
 
     [UnityTest]
