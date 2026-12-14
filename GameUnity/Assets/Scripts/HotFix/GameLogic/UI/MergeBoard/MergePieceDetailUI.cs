@@ -52,7 +52,6 @@ namespace GameLogic
 
         private MergePieceDetailPage m_page;
         private MergeBackpackUI m_backpack;
-        private int m_bagHintPiece;
         private Animation m_animation;
         private readonly List<MergeDetailCardItem> m_chainCards = new();
         private readonly List<MergeDetailCardItem> m_productCards = new();
@@ -184,30 +183,24 @@ namespace GameLogic
         }
 
         /// <summary>播关闭动画，播完关窗；棋盘页在返回栈清空时调用。</summary>
-        internal void PlayClose()
+        internal void PlayClose(int bagHintPiece)
         {
             if (Closing)
                 return;
 
             Closing = true;
             m_animation.Play(ANIM_CLOSE);
-            m_closeTimer = DOVirtual.DelayedCall(m_animation[ANIM_CLOSE].length, FinishClose, false).SetLink(gameObject);
+            m_closeTimer = DOVirtual.DelayedCall(m_animation[ANIM_CLOSE].length, () => FinishClose(bagHintPiece), false)
+                .SetLink(gameObject);
         }
 
-        internal void HintPiece(int pieceId)
+        // 只有正常播完关窗动画才提示。恢复、重开或销毁时直接关窗，取消这次回调。
+        private void FinishClose(int bagHintPiece)
         {
-            m_page.Hint(pieceId);
-            // 退回上一层只刷新卡片，退回背包才会开始关窗。
-            if (Closing && m_backpack != null)
-                m_bagHintPiece = pieceId;
-        }
-
-        // 只有正常播完关窗动画才提示。快照恢复、销毁棋盘直接关窗，不走这里。
-        private void FinishClose()
-        {
-            if (m_bagHintPiece != 0 && m_backpack is { IsDestroyed: false })
-                m_backpack.HintPiece(m_bagHintPiece);
+            var backpack = m_backpack;
             Close();
+            if (bagHintPiece != 0 && backpack is { IsDestroyed: false })
+                backpack.HintPiece(bagHintPiece);
         }
 
         private partial void OnClickCloseDetailBtn()
@@ -303,7 +296,7 @@ namespace GameLogic
                 return;
 
             MergeSounds.PlayUI(MergeSounds.PopupClose);
-            m_page.Window.HintPiece(m_pieceId);
+            m_page.Hint(m_pieceId);
         }
 
         // 来源 UI_ItemDetail：点购买播购买点击音效直购，链卡图标是飞行起点；被拒时播不可购买音效（提示文字由界面逻辑给出）。

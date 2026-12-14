@@ -487,6 +487,17 @@ public sealed partial class OfflineMergeBoardTests
             AssertBagHints(0, 2);
         }
 
+        yield return OpenBagDetail(1, 902);
+        yield return ClickDetailButton(CountBadge(ChainCard(901), 4));
+        var animation = Find("m_goDetailPage").GetComponent<Animation>();
+        Assert.That(animation.IsPlaying("fx_Itemdetail_close"), Is.True, "在关窗动画中恢复");
+        float closeDuration = animation["fx_Itemdetail_close"].length;
+        AssertBagHints();
+        DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+        yield return WaitDetailClosed("快照恢复中断关窗");
+        yield return new WaitForSeconds(closeDuration);
+        AssertBagHints();
+
         yield return StartHint();
         yield return StartHint();
         var scroll = Find("m_scrollBagSlots").GetComponent<ScrollRect>();

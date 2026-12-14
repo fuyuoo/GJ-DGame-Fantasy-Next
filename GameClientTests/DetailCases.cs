@@ -201,6 +201,7 @@ internal static class DetailCases
         board.Logic.CloseDetail();
         ExpectClosed(board, "返回背包");
         Check.Equal(0, board.View.Data.Hints.Count, "不在底层棋盘提示发射器");
+        Check.Equal(0, board.View.Data.BagHintPiece, "普通关闭不提示背包棋子");
         Check.Sequence([StageProduct], board.Session.State.Backpack, "浏览不取出");
     }
 
@@ -217,10 +218,14 @@ internal static class DetailCases
         var detail = Shown(board, "产物角标只退一层");
         Check.Equal((StageProductTop, 1), (detail.PieceId, detail.Depth), "回到原等级");
         Check.Equal(0, board.View.Data.Hints.Count, "不提前提示棋盘");
+        Check.Equal(0, board.View.Data.BagHintPiece, "退到上一层详情不提示背包");
         Check.Equal(2, CountOf(detail, StageProduct), "链卡数量与产物一致，排除气泡");
         board.Logic.HintDetailPiece(StageProduct);
         ExpectClosed(board, "链卡数量返回背包");
+        Check.Equal(StageProduct, board.View.Data.BagHintPiece, "退回背包时提示点中的棋子");
         Check.Equal(0, board.View.Data.Hints.Count, "不提示棋盘上的同 ID 棋子");
+        board.Logic.Refresh();
+        Check.Equal(0, board.View.Data.BagHintPiece, "再次刷新不重发背包提示");
         Check.Sequence([StageProduct], board.Session.State.Backpack, "点击数量不取出");
     }
 
@@ -241,6 +246,7 @@ internal static class DetailCases
         board.Logic.HintDetailPiece(StageProduct);
         ExpectClosed(board, "栈底点角标");
         Check.Sequence([0, 4], board.View.Data.Hints, "关回棋盘只提示该棋子，不提示来源发射器 65");
+        Check.Equal(0, board.View.Data.BagHintPiece, "关回棋盘不提示背包");
 
         board = new Board(Build(2, "71N 0E 0E 0E"));
         board.Logic.StoreToBag(0);

@@ -160,7 +160,9 @@ namespace GameLogic
         public bool Idle => CanInteract && m_queue.Idle;
 
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
-        public void Refresh()
+        public void Refresh() => Refresh(bagHintPiece: 0);
+
+        private void Refresh(int bagHintPiece)
         {
             var data = m_data;
             var state = m_session.State;
@@ -269,6 +271,7 @@ namespace GameLogic
                 data.Detail = m_detail.Build(rules, now, data.Orders, new MergeDetailShelf(
                     MergeGame.IsShelfUnlocked(shop, m_shown.Day), data.ShelfShown, m_detailPurchases.Count > 0));
             }
+            data.BagHintPiece = bagHintPiece;
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
             string status = StatusText();
@@ -766,10 +769,11 @@ namespace GameLogic
             if (!m_detail.IsOpen)
                 return;
 
-            m_detail.Pop();
-            if (m_detail.Context != MergeDetailContext.Backpack)
+            bool returned = m_detail.Pop();
+            bool fromBag = m_detail.Context == MergeDetailContext.Backpack;
+            if (!fromBag)
                 AddHints(pieceId);
-            Refresh();
+            Refresh(bagHintPiece: fromBag && returned ? pieceId : 0);
         }
 
         /// <summary>
