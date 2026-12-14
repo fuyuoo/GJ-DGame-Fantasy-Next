@@ -49,6 +49,7 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform, m_rectDesign);
             m_data = (MergeStaminaPopupData)UserData;
             m_data.Changed = Show;
+            DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
             m_textStaminaTitle.text = G.R(m_textStaminaTitle.GetComponent<UITextIDBinder>().TextID);
             Show(m_data.View);
             PlayOpen();
@@ -139,6 +140,22 @@ namespace GameLogic
                 .OnComplete(Close);
         }
 
-        protected override void OnDestroy() => m_data.Changed = null;
+        // 切后台时只完成当前开关动效。开窗保留报价，已购买的收起动效完成后立即关窗。
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                DOTween.Complete(rectTransform);
+        }
+
+        protected override void OnDestroy()
+        {
+            if (m_data == null)
+                return;
+
+            DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
+            m_data.Changed = null;
+            m_btnBuyStamina.onClick.RemoveListener(OnClickBuyStaminaBtn);
+            m_btnCloseStaminaPopup.onClick.RemoveListener(OnClickCloseStaminaPopupBtn);
+        }
     }
 }

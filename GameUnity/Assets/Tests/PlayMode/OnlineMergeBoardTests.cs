@@ -339,6 +339,51 @@ public sealed class OnlineMergeBoardTests
     public IEnumerator StaminaPopupPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyFromStaminaPopupOnline));
 
     [UnityTest]
+    public IEnumerator StaminaPopupClosesOnCorrectionAndReconnect() => Run(PlayOnline(RestoreStaminaPopup));
+
+    private static IEnumerator RestoreStaminaPopup(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        var board = (IMergeBoardView)GameModule.UIModule.GetWindow<MergeBoardUI>();
+        IEnumerator Open()
+        {
+            board.OpenStaminaPopup();
+            yield return WaitFor(() => Exists("m_btnBuyStamina") && PlayingAnimations().Length == 0, "打开在线体力弹窗");
+        }
+
+        online.HoldFirstConfirmation = true;
+        online.CorruptHeldDigest = true;
+        yield return Open();
+        yield return ClickDetailButton(Find("m_btnBuyStamina"));
+        yield return WaitFor(() => online.HeldConfirmation != null, "暂扣购买确认");
+        yield return WaitForPresentation(session);
+        var paid = (session.State.Stamina, session.State.Diamond, session.State.StaminaFreeUsed);
+        foreach (bool correction in new[] { true, false })
+        {
+            yield return Open();
+            var popup = Find(nameof(MergeStaminaPopupUI));
+            var cover = Find(popup, "Bigbg_cover");
+            var glow = Find(popup, "fx_shop_diamond_glow");
+            int restores = online.Restores;
+            if (correction)
+                Release(ref online.HeldConfirmation);
+            else
+                GameClient.Instance.Disconnect();
+            yield return WaitForRestoredPresentation(online, session, restores);
+            yield return null;
+            Assert.That(online.Restores, Is.EqualTo(restores + 1));
+            Assert.That(session.NeedsReplay, Is.EqualTo(correction), "摘要冲突纠正与正常重连分别恢复");
+            Assert.That(popup == null && cover == null && glow == null, Is.True, "弹窗、遮罩与光效一起销毁");
+            Assert.That(GameModule.UIModule.GetWindow<MergeStaminaPopupUI>(), Is.Null);
+            Assert.That(online.Commits.Count(item => item.Command.Kind == MergeCommandType.BuyStamina), Is.EqualTo(1));
+            Assert.That((session.State.Stamina, session.State.Diamond, session.State.StaminaFreeUsed), Is.EqualTo(paid));
+            AssertTopBar(session.State);
+            yield return CaptureSettled(correction ? "stamina-popup-corrected" : "stamina-popup-reconnected");
+        }
+    }
+
+    [UnityTest]
     public IEnumerator BubbleConfirmationIsCancelledByServerCorrection() => Run(PlayOnline(CorrectBubble));
 
     [UnityTest]

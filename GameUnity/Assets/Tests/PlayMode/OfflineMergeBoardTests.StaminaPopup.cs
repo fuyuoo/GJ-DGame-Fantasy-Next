@@ -486,6 +486,101 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureSequence($"stamina-popup-over-{opening.Diamond}", 1, 0);
     }
 
+    [UnityTest]
+    public IEnumerator StaminaPopupResetsOnlyPaidPricesAcrossPause() =>
+        Run(OnStaminaBoardWithRecovery(shop =>
+        {
+            // 只移动临时档的业务日起点，真实时钟和正式表不动。
+            int offset = (int)((DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 10) % MergeGame.SecondsPerDay);
+            return new MergeShopSettings(shop.StaminaProductId, 3, 1, new[] { 12, 24 }, 100, offset, shop.Shelf);
+        }, 60, ResetPaidStaminaPrice, recoverSeconds: 120));
+
+    private static IEnumerator ResetPaidStaminaPrice(IMergeBoardSession session, int emitter)
+    {
+        var shop = session.Rules.Shop;
+        long reset = MergeGame.NextBusinessDayStart(shop, session.LogicalTime);
+        // 在同一会话用掉一次免费和一次首档，随后只观察未购买的弹窗。
+        for (int i = 0; i < 2; i++)
+            Assert.That(session.TrySubmit(MergeCommand.BuyStamina(shop.StaminaProductId), out var result) &&
+                result == MergeRejection.None, Is.True);
+        yield return WaitForPresentation(session);
+        var board = (IMergeBoardView)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
+        board.OpenStaminaPopup();
+        yield return WaitFor(() => Exists("m_btnBuyStamina"), "打开末档报价");
+        yield return CaptureSettled("stamina-popup-before-reset");
+        var popup = Find(nameof(MergeStaminaPopupUI));
+        string countdown = Shown("m_textStaminaCountdown");
+        yield return WaitFor(() => Shown("m_textStaminaCountdown") != countdown, "弹窗下方仍在计时");
+        Assert.That(session.LogicalTime, Is.LessThan(reset));
+        Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("24"));
+        Assert.That(Exists("m_imgStaminaStrike") || Exists("m_textStaminaOriginalPrice"), Is.False);
+        SimulatePause(true);
+        yield return WaitFor(() => session.LogicalTime >= reset, "跨过受控业务日起点");
+        SimulatePause(false);
+        yield return null;
+        Assert.That(Find(nameof(MergeStaminaPopupUI)), Is.SameAs(popup));
+        Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("12"));
+        Assert.That(Shown("m_textStaminaOriginalPrice"), Is.EqualTo("24"));
+        Assert.That(Exists("m_imgStaminaStrike") && Exists("m_imgStaminaOriginalDiamond"), Is.True);
+        Assert.That(Exists("m_textStaminaFree"), Is.False);
+        var now = session.Project();
+        Assert.That((now.StaminaFreeUsed, now.StaminaPriceTier), Is.EqualTo((1, 0)));
+        yield return CaptureSettled("stamina-popup-after-reset");
+        yield return ClickDetailButton(Find("m_btnCloseStaminaPopup"));
+        yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)), "关闭跨日弹窗");
+        board.OpenStaminaPopup();
+        yield return WaitFor(() => Exists("m_btnBuyStamina") && PlayingAnimations().Length == 0, "重开首档报价");
+        Assert.That(Shown("m_textStaminaAmount"), Is.EqualTo("+3"));
+        Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("12"));
+        yield return ClickDetailButton(Find("m_btnBuyStamina"));
+        yield return WaitForPresentation(session);
+        Assert.That((session.State.Diamond, session.State.Stamina, session.State.StaminaFreeUsed), Is.EqualTo((36, 9, 1)));
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupPausesDuringPurchaseWithoutRepeatingIt() =>
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 0), 60, PauseStaminaPurchase));
+
+    private static IEnumerator PauseStaminaPurchase(IMergeBoardSession session, int emitter)
+    {
+        yield return OpenStaminaPopup(emitter);
+        int purchases = 0;
+        void Count(IMergeBoardSession source, MergeCommitted commit)
+        {
+            if (source == session && commit.Command.Kind == MergeCommandType.BuyStamina)
+                purchases++;
+        }
+
+        GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(Count);
+        try
+        {
+            var button = Find("m_btnBuyStamina");
+            ScreenPointer.Press(ScreenCenter(button), button).Release();
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo("50"));
+            Assert.That(Shown("m_textStamina"), Is.EqualTo("0"));
+            Assert.That(FlyingIcons(), Is.Not.Empty, "奖励已起飞，收起动画尚未结束");
+            SimulatePause(true);
+            Assert.That(GameModule.UIModule.GetWindow<MergeStaminaPopupUI>(), Is.Null, "切后台当帧完成收起");
+            Assert.That(Shown("m_textStamina"), Is.EqualTo("100"), "跳过飞行直接到账");
+            yield return null;
+            SimulatePause(false);
+            yield return CaptureSettled("stamina-popup-resumed");
+            Assert.That(Exists(nameof(MergeStaminaPopupUI), false), Is.False);
+            Assert.That(FlyingIcons(), Is.Empty);
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo("50"));
+            Assert.That(Shown("m_textStamina"), Is.EqualTo("100"));
+            Assert.That((session.State.Diamond, session.State.Stamina, purchases), Is.EqualTo((50, 100, 1)));
+            yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+            yield return WaitFor(() => Exists("m_btnBuyShopStamina"), "回前台可以从顶栏打开商城");
+            Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("20"));
+            yield return CloseShop();
+        }
+        finally
+        {
+            GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(Count);
+        }
+    }
+
     /// <summary>
     /// 切后台再回来弹窗仍在；快照恢复（棋盘页收到恢复事件）后弹窗关闭；再打开后关掉棋盘页，弹窗不留下。
     /// </summary>
@@ -502,12 +597,38 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
         Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.True, "切后台再回来弹窗仍在");
 
+        var buy = Find("m_btnBuyStamina").GetComponent<Button>().onClick;
+        var close = Find("m_btnCloseStaminaPopup").GetComponent<Button>().onClick;
         DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
         yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)), "快照恢复后弹窗关闭", 2);
 
         yield return WaitForIdle();
         yield return OpenStaminaPopup(emitter);
+        var current = Find(nameof(MergeStaminaPopupUI));
+        // 模拟中断前已排队、到新窗口打开后才送达的按钮事件。
+        buy.Invoke();
+        close.Invoke();
+        yield return CaptureSettled("stamina-popup-reopened");
+        Assert.That(Find(nameof(MergeStaminaPopupUI)), Is.SameAs(current));
+        Assert.That(session.State.StaminaFreeUsed, Is.Zero, "旧按钮不再提交");
+        Assert.That(Exists("m_textStaminaFree"), Is.True);
+        var glow = Find(current, "fx_shop_diamond_glow");
+        var cover = Find(current, "Bigbg_cover");
+        var button = Find("m_btnCloseStaminaPopup");
+        ScreenPointer.Press(ScreenCenter(button), button).Release();
+        DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+        yield return null;
+        Assert.That(current == null && glow == null && cover == null, Is.True, "收起中恢复，光效与遮罩也被销毁");
+        yield return WaitForIdle();
+        yield return OpenStaminaPopup(emitter);
         yield return Click(Find("m_btnCloseBoard"));
         yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)) && !Exists("MergeCell0"), "关棋盘页后弹窗不留下", 2);
+        Assert.That(Exists(nameof(MergeStaminaPopupUI), false), Is.False);
+        GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+        yield return OpenBoard(session, "重新进入棋盘");
+        yield return ClickDetailButton(Find("m_btnShop"));
+        yield return WaitFor(() => Exists("m_btnBuyShopStamina"), "重新进入后商店按钮可操作");
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(G.R(Texts.Free)));
+        yield return CloseShop();
     }
 }
