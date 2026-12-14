@@ -15,25 +15,25 @@ namespace GameLogic
 		#region 脚本工具生成的代码
 
 		private UIBindComponent m_bindComponent;
+		private GameObject m_goShelf;
 		private GameObject m_goUnlocked;
 		private GameObject m_goLocked;
 		private Button m_btnPiece;
-		private GameObject m_goLockText;
-		private GameObject m_goCountText;
 		private Button m_btnExpand;
 		private Text m_textExpandPrice;
+		private Text m_textBagExpandLabel;
 		private GameObject m_goInfo;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
-			m_goUnlocked = m_bindComponent.GetComponent<RectTransform>(0).gameObject;
-			m_goLocked = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
-			m_btnPiece = m_bindComponent.GetComponent<Button>(2);
-			m_goLockText = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
-			m_goCountText = m_bindComponent.GetComponent<RectTransform>(4).gameObject;
-			m_btnExpand = m_bindComponent.GetComponent<Button>(5);
-			m_textExpandPrice = m_bindComponent.GetComponent<Text>(6);
+			m_goShelf = m_bindComponent.GetComponent<RectTransform>(0).gameObject;
+			m_goUnlocked = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
+			m_goLocked = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
+			m_btnPiece = m_bindComponent.GetComponent<Button>(3);
+			m_btnExpand = m_bindComponent.GetComponent<Button>(4);
+			m_textExpandPrice = m_bindComponent.GetComponent<Text>(5);
+			m_textBagExpandLabel = m_bindComponent.GetComponent<Text>(6);
 			m_goInfo = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
 			m_btnPiece.onClick.AddListener(OnClickPieceBtn);
 			m_btnExpand.onClick.AddListener(OnClickExpandBtn);

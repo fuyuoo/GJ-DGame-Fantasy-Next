@@ -4,7 +4,7 @@ using DGame;
 
 namespace GameLogic
 {
-    /// <summary>背包格：已解锁或未解锁底、棋子和扩容按钮。来源格上的锁文字、数量和信息按钮不用。</summary>
+    /// <summary>背包格，解锁后露出格影，未解锁时显示玻璃。下一格有报价才显示扩容按钮。</summary>
     public partial class MergeBagSlot
     {
         private Action m_onTake;
@@ -12,17 +12,12 @@ namespace GameLogic
         /// <summary>上次显示的棋子，变了才换图。</summary>
         private int m_piece;
 
-        protected override void OnCreate()
-        {
-            m_goLockText.SetActive(false);
-            m_goCountText.SetActive(false);
-            m_goInfo.SetActive(false);
-        }
-
+        /// <param name="firstInRow">首列负责显示随列表滚动的层板。</param>
         /// <param name="onTake">点棋子：取回棋盘。</param>
         /// <param name="onExpand">点扩容价：扩容一格。</param>
-        public void Init(Action onTake, Action onExpand)
+        public void Init(bool firstInRow, Action onTake, Action onExpand)
         {
+            m_goShelf.SetActive(firstInRow);
             m_onTake = onTake;
             m_onExpand = onExpand;
         }
@@ -41,10 +36,17 @@ namespace GameLogic
             if (filled && m_piece != piece)
             {
                 m_piece = piece;
-                m_btnPiece.image.SetSprite(MergeIcons.Piece(piece), cancellationToken: token);
+                // SetSprite 只兑现最后一次请求，等待期间隐藏上一枚棋子的图标。
+                m_btnPiece.image.enabled = false;
+                m_btnPiece.image.SetSprite(MergeIcons.Piece(piece),
+                    callback: image => image.enabled = true, cancellationToken: token);
             }
             m_btnExpand.gameObject.SetActive(expandable);
-            m_textExpandPrice.text = price.ToString();
+            if (expandable)
+            {
+                m_textBagExpandLabel.text = G.R(51000300);
+                m_textExpandPrice.text = price.ToString();
+            }
         }
 
         private partial void OnClickPieceBtn() => m_onTake();

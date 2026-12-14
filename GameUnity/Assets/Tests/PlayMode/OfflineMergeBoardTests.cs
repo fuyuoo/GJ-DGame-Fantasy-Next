@@ -1076,6 +1076,20 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled("gm-offline-bag-expanded");
             yield return Click(Find("m_btnCloseBag"));
             Assert.That(Shown("m_textBagCount"), Is.EqualTo("1/2"));
+            yield return ClickDetailButton(Find("m_btnBag"));
+            yield return WaitFor(() => Exists("MergeBagSlot0"), "重新打开背包");
+            yield return WaitForIcons(session);
+            yield return ClickDetailButton(BagSlot(2, "m_btnExpand"));
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(3));
+            AssertBag(session);
+            int firstEmpty = session.State.States.ToList().IndexOf(CellState.Empty);
+            yield return ClickDetailButton(BagSlot(0, "m_btnPiece"));
+            Assert.That(session.State.Cells[firstEmpty], Is.EqualTo(sold), "取回首个空格");
+            Assert.That(session.State.Backpack, Is.Empty);
+            AssertBag(session);
+            Assert.That(GameModule.UIModule.GetAndCloseTopWindow((int)UILayer.System), Is.True, "Esc 关闭背包");
+            yield return WaitFor(() => !Exists("m_btnCloseBag"), "Esc 回到棋盘");
+            Assert.That(Shown("m_textBagCount"), Is.EqualTo("0/3"));
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1830,14 +1844,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     private static (MergeRules Rules, int SellCell, int DeleteCell, int Empty) DisposalRules(MergeRules production)
     {
-        var defaults = production.Settings;
-        var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
-            staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
-            autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost, initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
-            initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
-            bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
-            skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: 1, backpackMaxSlots: 3,
-            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
+        var settings = BagSettings(production.Settings, 1, 3, 16);
         var cells = production.InitialBoard;
         int first = Enumerable.Range(0, cells.Count - 2).First(index =>
             index % production.Width < production.Width - 2 &&
@@ -2314,7 +2321,8 @@ public sealed partial class OfflineMergeBoardTests
 
         for (int i = 0; i < state.Backpack.Count && Exists($"MergeBagSlot{i}"); i++)
         {
-            if (BagSlot(i, "m_btnPiece").GetComponent<Image>().sprite.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
+            var icon = BagSlot(i, "m_btnPiece").GetComponent<Image>();
+            if (!icon.enabled || icon.sprite?.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
                 return false;
         }
         return true;
@@ -2398,7 +2406,7 @@ public sealed partial class OfflineMergeBoardTests
     /// Timeline 画面用 <see cref="CaptureSequence"/>。超过 <paramref name="seconds"/> 秒（真实时间）
     /// 抛 <see cref="TimeoutException"/>，列出仍在播的补间目标与帧动画节点。
     /// </summary>
-    internal static IEnumerator CaptureSettled(string name, float seconds = 10)
+    internal static IEnumerator CaptureSettled(string name, float seconds = 10, RenderTexture target = null)
     {
         var deadline = Time.realtimeSinceStartup + seconds;
         string[] playing;
@@ -2406,7 +2414,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
         if (playing.Length > 0)
             throw new TimeoutException($"等动效结束超时（{seconds} 秒），仍在播：{string.Join("；", playing)}");
-        yield return Capture(name);
+        yield return target == null ? Capture(name) : CaptureTarget(target, name);
     }
 
     /// <summary>

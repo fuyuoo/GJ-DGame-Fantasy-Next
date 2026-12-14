@@ -7,7 +7,7 @@ using DGame.SharedGameplay;
 namespace GameLogic
 {
     /// <summary>
-    /// 背包面板，按来源工程 UI_Backpack 还原：列出到上限为止的全部格子，已解锁的是实底，
+    /// 背包面板按存档顺序列出到上限为止的全部格子，每行首格携带一整块层板。
     /// 只有下一格显示扩容价。点棋子取回棋盘的第一个空格，点扩容价花钻石加一格。由棋盘页打开，指令经它的
     /// <see cref="MergeBoardViewLogic"/> 提交；存取和扩容不延迟，直接显示最新逻辑状态。
     /// 节点引用来自生成的 <c>MergeBackpackUI_Gen.g.cs</c>，背包格见 <see cref="MergeBagSlot"/>。
@@ -27,27 +27,32 @@ namespace GameLogic
             MergeDesign.Fit(rectTransform, m_rectDesign);
             m_viewLogic = (MergeBoardViewLogic)UserData;
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
-            // 来源把未解锁格全部列出。
             int slots = m_viewLogic.Session.Rules.Settings.BackpackMaxSlots;
             for (int i = 0; i < slots; i++)
             {
                 int index = i;
-                var slot = CreateWidgetByPrefab<MergeBagSlot>(m_itemBagSlot, m_tfSlots);
+                var slot = CreateWidgetByPrefab<MergeBagSlot>(m_itemBagSlot, m_gridBagSlots.transform);
                 slot.gameObject.name = $"MergeBagSlot{i}";
-                slot.Init(() => m_viewLogic.TakeFromBag(index), m_viewLogic.ExpandBag);
+                slot.Init(i % m_gridBagSlots.constraintCount == 0,
+                    () => m_viewLogic.TakeFromBag(index), m_viewLogic.ExpandBag);
                 m_slots.Add(slot);
             }
         }
 
         protected override void RegisterEvent()
         {
+            AddUIEvent<int>(ILocalization_Event.OnLanguageChanged, _ => OnRefresh());
             AddUIEvent<IMergeBoardSession, MergeCommitted>(IMergeBoardEvent_Event.OnMergeBoardCommitted,
                 (session, _) => Show(session));
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardChanged, Show);
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, Show);
         }
 
-        protected override void OnRefresh() => Show(m_viewLogic.Session);
+        protected override void OnRefresh()
+        {
+            m_textBagName.text = G.R(51000001);
+            Show(m_viewLogic.Session);
+        }
 
         private partial void OnClickCloseBagBtn() => Close();
 

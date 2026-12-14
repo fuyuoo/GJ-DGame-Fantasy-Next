@@ -16,17 +16,19 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectDesign;
-		private Transform m_tfSlots;
+		private GridLayoutGroup m_gridBagSlots;
 		private GameObject m_itemBagSlot;
+		private Text m_textBagName;
 		private Button m_btnCloseBag;
 
 		protected override void ScriptGenerator()
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
-			m_tfSlots = m_bindComponent.GetComponent<Transform>(1);
+			m_gridBagSlots = m_bindComponent.GetComponent<GridLayoutGroup>(1);
 			m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-			m_btnCloseBag = m_bindComponent.GetComponent<Button>(3);
+			m_textBagName = m_bindComponent.GetComponent<Text>(3);
+			m_btnCloseBag = m_bindComponent.GetComponent<Button>(4);
 			m_btnCloseBag.onClick.AddListener(OnClickCloseBagBtn);
 		}
 

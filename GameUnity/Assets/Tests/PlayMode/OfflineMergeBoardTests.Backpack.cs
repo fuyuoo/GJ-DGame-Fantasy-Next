@@ -1,0 +1,242 @@
+using System.Collections;
+using System.Linq;
+using DGame.SharedGameplay;
+using GameLogic;
+using GameProto;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+public sealed partial class OfflineMergeBoardTests
+{
+    [UnityTest]
+    public IEnumerator BackpackShelvesKeepTheLastSlotReachable() => Run(BackpackScreens());
+
+    private static IEnumerator BackpackScreens()
+    {
+        yield return LoadLogin();
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        foreach (var size in s_boardScreens)
+        {
+            var target = new RenderTexture(size.x, size.y, 24) { name = $"bag-{size.x}x{size.y}" };
+            var cameras = Camera.allCameras;
+            try
+            {
+                foreach (var camera in cameras)
+                    camera.targetTexture = target;
+                yield return null;
+                yield return OnPointerBoard(session => CheckBackpackScreen(session, target), ArrangeBag);
+            }
+            finally
+            {
+                GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+                GameModule.LocalizationModule.SetLanguage(language);
+                foreach (var camera in cameras.Where(camera => camera != null))
+                    camera.targetTexture = null;
+                target.Release();
+                Object.Destroy(target);
+            }
+        }
+    }
+
+    private static void ArrangeBag(MergeRules production, MergeRuleSources tables)
+    {
+        var pieces = production.Pieces.Values.Where(p => p.Kind == PieceKind.Product)
+            .OrderBy(p => p.Id).Take(3).ToArray();
+        ArrangeCells(production, tables, i => i < pieces.Length
+            ? (pieces[i].Id, CellState.Normal) : (0, CellState.Empty));
+    }
+
+    private static IEnumerator CheckBackpackScreen(IMergeBoardSession session, RenderTexture target)
+    {
+        for (int i = 0; i < 3; ++i)
+            yield return DragToBag(i);
+        var state = session.State;
+        Assert.That(state.Backpack.Count, Is.EqualTo(3));
+        Assert.That(Shown("m_textBagCount"), Is.EqualTo($"3/{state.BackpackCapacity}"));
+        GameModule.LocalizationModule.SetLanguage(LocalAreaType.EN);
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "从棋盘打开背包");
+        yield return WaitForIdle();
+        var first = ScreenCenter(Find("MergeBagSlot0"));
+        var fifth = ScreenCenter(Find("MergeBagSlot4"));
+        Assert.That(fifth.y, Is.EqualTo(first.y).Within(1), "第一排放满五格");
+        Assert.That(fifth.x, Is.GreaterThan(first.x));
+        var sixth = ScreenCenter(Find("MergeBagSlot5"));
+        Assert.That(sixth.x, Is.EqualTo(first.x).Within(1), "第六格换行");
+        Assert.That(sixth.y, Is.LessThan(first.y));
+        yield return WaitFor(() => Enumerable.Range(0, 3).All(i =>
+            BagSlot(i, "m_btnPiece").GetComponent<Image>().enabled), "三枚真实棋子加载完成");
+        AssertBag(session);
+        int max = session.Rules.Settings.BackpackMaxSlots;
+        Assert.That(Exists($"MergeBagSlot{max}"), Is.False, "末排不补格");
+        var window = Find(nameof(MergeBackpackUI));
+        var camera = window.GetComponent<GraphicRaycaster>().eventCamera;
+        var screen = new Rect(0, 0, target.width, target.height);
+        Assert.That(camera.pixelRect.size, Is.EqualTo(screen.size));
+        Assert.That(Contains(screen, ScreenRect(Find("BagCabinet"), camera)), Is.True);
+        Assert.That(Find(window, "Bottom").activeInHierarchy, Is.False, "双页签触区隐藏");
+        Assert.That(Find("BagLamp").activeInHierarchy, Is.True, "柜顶单灯");
+        var entry = ScreenCenter(Find("m_btnBag"));
+        Assert.That(RaycastTop(entry).transform.IsChildOf(window.transform), Is.True, "遮罩拦截底层背包入口");
+        var viewport = window.GetComponentInChildren<ScrollRect>().viewport.gameObject;
+        var bounds = ScreenRect(viewport, camera);
+        Assert.That(Contains(bounds, ScreenRect(BagSlot(0, "m_btnPiece"), camera)), Is.True, "第一排棋子完整");
+        Assert.That(bounds.Contains(ScreenCenter(Find("BagLamp"))), Is.True);
+        var last = Find($"MergeBagSlot{max - 1}");
+        Assert.That(bounds.Overlaps(ScreenRect(last, camera)), Is.False, "末格初始在视口外");
+        var expand = BagSlot(state.BackpackCapacity, "m_btnExpand");
+        Assert.That(Shown("m_textBagName"), Is.EqualTo("Backpack"), "英文环境首次打开");
+        Assert.That(Find(expand, "m_textBagExpandLabel").GetComponent<Text>().text, Is.EqualTo("Expand"));
+        foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+        {
+            GameModule.LocalizationModule.SetLanguage(locale);
+            yield return null;
+            Assert.That(Shown("m_textBagName"), Is.EqualTo(G.R(51000001)));
+            var label = Find(expand, "m_textBagExpandLabel");
+            Assert.That(label.activeInHierarchy, Is.True);
+            Assert.That(label.GetComponent<Text>().text, Is.EqualTo(G.R(51000300)));
+            Assert.That(BagSlot(state.BackpackCapacity, "m_textExpandPrice").GetComponent<Text>().text,
+                Is.EqualTo(session.Rules.BackpackExpandPrices[state.BackpackCapacity + 1].ToString()));
+            yield return CaptureSettled($"{target.name}-{locale}", target: target);
+        }
+
+        // 从棋子和价格按钮上分别起拖，抬手都不能提交指令。
+        var piece = BagSlot(0, "m_btnPiece");
+        SwipeBag(piece, bounds.height * .08f);
+        yield return null;
+        Assert.That(ScreenCenter(piece).y, Is.GreaterThan(first.y), "从棋子本体起拖");
+        SwipeBag(expand, bounds.height * .55f);
+        yield return null;
+        Assert.That(session.State.Backpack, Is.EqualTo(state.Backpack));
+        Assert.That(session.State.Diamond, Is.EqualTo(state.Diamond));
+        Assert.That(session.State.BackpackCapacity, Is.EqualTo(state.BackpackCapacity));
+        Assert.That(Contains(bounds, ScreenRect(last, camera)), Is.True, "末排完整可见");
+        Assert.That(bounds.Overlaps(ScreenRect(piece, camera)), Is.False);
+        Assert.That(RaycastTop(ScreenCenter(piece)), Is.Not.EqualTo(piece), "裁剪区外棋子不可点");
+        yield return CaptureSettled($"{target.name}-bottom", target: target);
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+        Assert.That(Exists("m_btnCloseBag"), Is.False);
+    }
+
+    private static void SwipeBag(GameObject start, float distance)
+    {
+        var center = ScreenCenter(start);
+        var pointer = ScreenPointer.Press(center, start);
+        pointer.MoveTo(center + Vector2.up * 24);
+        pointer.MoveTo(center + Vector2.up * (24 + distance));
+        pointer.Release();
+    }
+
+    [UnityTest]
+    public IEnumerator BackpackRejectsFullBoardsFullBagsAndEmitters() =>
+        Run(OnPointerBoard(CheckBagRejections, ArrangeFullBagBoard));
+
+    [UnityTest]
+    public IEnumerator BackpackLastOfferChargesOnceAtTheBottom() =>
+        Run(OnPointerBoard(CheckLastOffer, (production, tables) =>
+        {
+            tables.Settings = BagSettings(production.Settings, 31, 32, 28);
+            tables.BackpackExpansions = new[] { new MergeBackpackExpansion(32, 23) };
+        }));
+
+    private static IEnumerator CheckLastOffer(IMergeBoardSession session)
+    {
+        yield return ClickDetailButton(Find("m_btnBag"));
+        try
+        {
+            yield return WaitFor(() => Exists("MergeBagSlot31"), "末排两格");
+            yield return null;
+            var scroll = Find(nameof(MergeBackpackUI)).GetComponentInChildren<ScrollRect>();
+            var last = BagSlot(31, "m_btnExpand");
+            Assert.That(last.activeInHierarchy, Is.True);
+            Assert.That(BagSlot(31, "m_textExpandPrice").GetComponent<Text>().text, Is.EqualTo("23"));
+            SwipeBag(scroll.gameObject, ScreenSize(scroll.gameObject).y * .55f);
+            yield return null;
+            Assert.That(session.State.Diamond, Is.EqualTo(28), "滑到底不消费");
+            yield return CaptureSettled("bag-last-offer");
+            yield return ClickDetailButton(last);
+            Assert.That(session.State.Diamond, Is.EqualTo(5));
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo("5"));
+            Assert.That(Shown("m_textBagCount"), Is.EqualTo("0/32"));
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(32));
+            AssertBag(session);
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+        }
+        yield return null;
+    }
+
+    private static MergeSettings BagSettings(MergeSettings defaults, int initial, int max, int diamonds) =>
+        new(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
+            defaults.AutoEmitterStaminaCost, defaults.InitialStamina, defaults.InitialGold, diamonds,
+            defaults.BubbleExpirePieceId, defaults.BubbleReleasePrices, defaults.SkipChargePrices,
+            defaults.SkipChargeMinPrice, initial, max, defaults.CommandTimeToleranceSeconds);
+
+    // 满盘、单格背包，钻石刚好够第一次扩容。
+    private static void ArrangeFullBagBoard(MergeRules production, MergeRuleSources tables)
+    {
+        tables.Settings = BagSettings(production.Settings, 1, 3, 7);
+        tables.BackpackExpansions = new[] { new MergeBackpackExpansion(2, 7), new MergeBackpackExpansion(3, 9) };
+        int product = production.Pieces.Values.Where(p => p.Kind == PieceKind.Product).Min(p => p.Id);
+        int emitter = production.Pieces.Values.Where(p => p.Emitter?.Mode == EmitMode.Manual).Min(p => p.Id);
+        ArrangeCells(production, tables, i => (i == POINTER_EMITTER ? emitter : product, CellState.Normal));
+    }
+
+    private static IEnumerator CheckBagRejections(IMergeBoardSession session)
+    {
+        var start = session.State;
+        yield return DragToBag(POINTER_EMITTER);
+        Assert.That(TipText(), Is.EqualTo(G.R(Texts.CannotStore)));
+        Assert.That(session.State.Cells, Is.EqualTo(start.Cells));
+        Assert.That(session.State.Backpack, Is.Empty);
+        int stored = start.Cells[POINTER_A];
+        yield return DragToBag(POINTER_A);
+        Assert.That(session.State.Backpack, Is.EqualTo(new[] { stored }));
+        yield return DragToBag(POINTER_B);
+        Assert.That(TipText(), Is.EqualTo(G.R(51000024)), "背包满");
+        Assert.That(session.State.Cells[POINTER_B], Is.EqualTo(start.Cells[POINTER_B]));
+        Assert.That(session.State.Backpack, Is.EqualTo(new[] { stored }));
+        yield return PutPiece(session, POINTER_A, stored);
+        yield return ClickDetailButton(Find("m_btnBag"));
+        try
+        {
+            yield return WaitFor(() => Exists("MergeBagSlot0"), "打开满包");
+            yield return WaitForIcons(session);
+            yield return ClickDetailButton(BagSlot(0, "m_btnPiece"));
+            Assert.That(TipText(), Is.EqualTo(G.R(51000021)), "棋盘满");
+            Assert.That(session.State.Cells, Is.EqualTo(start.Cells));
+            Assert.That(session.State.Backpack, Is.EqualTo(new[] { stored }));
+            Assert.That(session.State.Diamond, Is.EqualTo(7));
+            yield return ClickDetailButton(BagSlot(1, "m_btnExpand"));
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo("0"));
+            Assert.That(BagSlot(2, "m_textExpandPrice").GetComponent<Text>().text, Is.EqualTo("9"));
+            yield return ClickDetailButton(BagSlot(2, "m_btnExpand"));
+            Assert.That(TipText(), Is.EqualTo(G.R(Texts.NoDiamond)));
+            Assert.That(session.State.Diamond, Is.Zero);
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
+            AssertBag(session);
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+        }
+        yield return null;
+        yield return ClickDetailButton(Find("m_btnSave"));
+        Assert.That(session.Notice, Is.EqualTo(G.R(Texts.Saved)));
+        // 再入一枚但不保存。经 GM 入口重新读档，必须回到扣钻后、第二次存入前。
+        yield return DragToBag(POINTER_B);
+        Assert.That(session.State.Backpack, Has.Count.EqualTo(2));
+        yield return ClickDetailButton(Find("m_btnCloseBoard"));
+        yield return OpenGmBoard(Find("MergeGmEntry"));
+        Assert.That(session.Notice, Is.Null);
+        Assert.That(session.State.Cells, Is.EqualTo(start.Cells));
+        Assert.That(session.State.Backpack, Is.EqualTo(new[] { stored }));
+        Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
+        Assert.That(session.State.Diamond, Is.Zero);
+    }
+}
