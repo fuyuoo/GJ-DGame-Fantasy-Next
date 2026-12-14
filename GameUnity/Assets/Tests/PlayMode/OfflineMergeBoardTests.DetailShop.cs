@@ -374,10 +374,8 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator GoShopClosesTheDetailAndOpensTheShopSteps(IMergeBoardSession session, int piece)
     {
         yield return OpenDetailFromOrder(session, piece);
-        Assert.That(Exists("m_btnDetailGoShop"), Is.True, "订单入口、链上有在售：显示“在商城中查看”");
         yield return CaptureSettled("detail-go-shop");
-        yield return ClickDetailButton(Find("m_btnDetailGoShop"));
-        yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && Exists(nameof(MergeShopUI)), "详情页关闭、商城打开", 3);
+        yield return VisitShopFromDetail(session, piece, "order");
     }
 
     /// <summary>受控五位价与钻石在按钮内完整显示，购买按钮下沿与下一行数量角标分别命中。</summary>

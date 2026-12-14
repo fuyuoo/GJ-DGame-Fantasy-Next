@@ -33,6 +33,37 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "商城关闭", 3);
     }
 
+    // #355 只点一次关闭，确认商城及来源弹窗已退出，顶栏和棋盘都能直接接收输入。
+    private static IEnumerator CloseShopToBoard(IMergeBoardSession session, string source)
+    {
+        yield return ClickDetailButton(Find("m_btnCloseShop"));
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "商城关闭", 3);
+        yield return null; // 顶栏排序恢复后等待 Canvas 重建。
+        Assert.That(GameModule.UIModule.GetWindow<MergeShopUI>(), Is.Null);
+        Assert.That(GameModule.UIModule.GetWindow<MergePieceDetailUI>(), Is.Null);
+        Assert.That(GameModule.UIModule.GetWindow<MergeProgressPopupUI>(), Is.Null);
+        Assert.That(Find("m_canvasTopBar").GetComponent<Canvas>().overrideSorting, Is.False);
+        var entry = Find("m_btnShop");
+        Assert.That(RaycastTop(ScreenCenter(entry)).transform.IsChildOf(entry.transform), Is.True, source);
+        int cell = FirstMove(session).Source;
+        Assert.That(RaycastTop(CellCenter(cell)).transform.IsChildOf(Find($"MergeCell{cell}").transform), Is.True, source);
+        AssertTopBar(session.State);
+    }
+
+    private static IEnumerator VisitShopFromDetail(IMergeBoardSession session, int piece, string source)
+    {
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)));
+        Assert.That(Exists("m_btnDetailGoShop"), Is.True, "链上有在售：显示“在商城中查看”");
+        yield return ClickDetailButton(Find("m_btnDetailGoShop"));
+        yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && !Exists(nameof(MergeProgressPopupUI)) &&
+                                   Exists(nameof(MergeShopUI)), "详情与来源弹窗退出，只打开一个商城", 3);
+        yield return WaitForShelf(session);
+        yield return CaptureSettled($"shop-round-{source}-shop");
+        AssertShopStage(true);
+        yield return CloseShopToBoard(session, source);
+        yield return CaptureSettled($"shop-round-{source}-board");
+    }
+
     /// <summary>
     /// 商店按钮和体力“+”都打开商城；商城打开时商店按钮隐藏、顶栏排在商城之上，关闭后恢复；钻石“+”（来源 DiamondAddBtn）不显示。
     /// </summary>

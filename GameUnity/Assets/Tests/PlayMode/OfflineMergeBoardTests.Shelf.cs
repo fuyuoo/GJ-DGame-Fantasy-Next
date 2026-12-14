@@ -13,7 +13,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// #352–#354 棋子货架。以受控经营日和库存检查显示、触摸滚动、点击、飞行及换批复用。
+/// #352–#355 棋子货架。以受控经营日和库存检查显示、触摸滚动、点击、飞行及换批复用。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -288,9 +288,10 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
-    public IEnumerator ShopSwipesAndReturnsFromDetail() => Run(ShopShortScreen());
+    public IEnumerator ShopSwipesAndReturnsFromDetail() =>
+        Run(OnShortShopScreen(_ => OnShelfBoard(shop => ShelfShop(shop, 1), ShopSwipeSteps)));
 
-    private static IEnumerator ShopShortScreen()
+    private static IEnumerator OnShortShopScreen(Func<RenderTexture, IEnumerator> steps)
     {
         yield return LoadLogin();
         var targets = Camera.allCameras.ToDictionary(camera => camera, camera => camera.targetTexture);
@@ -300,7 +301,7 @@ public sealed partial class OfflineMergeBoardTests
             foreach (var camera in targets.Keys)
                 camera.targetTexture = target;
             yield return null;
-            yield return OnShelfBoard(shop => ShelfShop(shop, 1), ShopSwipeSteps);
+            yield return steps(target);
         }
         finally
         {
@@ -459,6 +460,106 @@ public sealed partial class OfflineMergeBoardTests
             s_sessionField.SetValue(null, previous);
             File.Delete(save);
         }
+    }
+
+    /// <summary>#355 同一临时档从锁定到首批，再购买、换批、补体力。日奖励提供本局的购物预算。</summary>
+    [UnityTest]
+    public IEnumerator ShopUnlocksAndCompletesPurchasesInOneSession() =>
+        Run(OnShortShopScreen(target => OnProgressPopupBoard(ShopRoundDays, session => ShopRound(session, target),
+            shop => StaminaShop(ShelfShop(shop, MergeGame.FirstDay + 1), free: 0))));
+
+    private static IReadOnlyList<MergeDay> ShopRoundDays(MergeRules rules)
+    {
+        var first = rules.Days[0];
+        var rewards = new[] { new RewardEntry(RewardType.Diamond, 0, 1000) }
+            .Concat(first.Rewards.Where(reward => reward.Type == RewardType.Piece)).ToArray();
+        return new[] { new MergeDay(first.Day, rewards, first.OrderIds) }.Concat(rules.Days.Skip(1)).ToArray();
+    }
+
+    private static IEnumerator ShopRound(IMergeBoardSession session, RenderTexture target)
+    {
+        yield return OpenShop("m_btnShop");
+        AssertShopStage(false);
+        Assert.That(session.State.ShelfRevision, Is.Zero);
+        yield return CaptureTarget(target, "shop-round-locked");
+        yield return CloseShop();
+
+        using var log = new CommitLog(session);
+        yield return CompleteDayAndClaim(session, "shop-day");
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "换天后生成首批");
+        Assert.That(Shown("m_textDay"), Is.EqualTo(session.Rules.Shop.Shelf.UnlockDay.ToString()));
+        Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
+        yield return CaptureTarget(target, "shop-round-new-day");
+        var before = session.State;
+        const int slot = 5;
+        yield return ShopRoundPurchases(session, target, slot);
+        yield return CloseShopToBoard(session, "purchases");
+        Assert.That(log.Commits.Select(commit => commit.Command.Kind).Where(kind =>
+                kind is MergeCommandType.SettleShop or MergeCommandType.BuyShelfPiece or
+                    MergeCommandType.RefreshShelf or MergeCommandType.BuyStamina),
+            Is.EqualTo(new[] { MergeCommandType.SettleShop, MergeCommandType.BuyShelfPiece,
+                MergeCommandType.RefreshShelf, MergeCommandType.BuyStamina }), "每步只提交一次");
+        Assert.That(session.State.RewardDepot, Is.EqualTo(before.RewardDepot.Append(before.ShelfPieces[slot])));
+        Assert.That(DepotCount(), Is.EqualTo(before.RewardDepot.Count + 1));
+        yield return CaptureTarget(target, "shop-round-purchases-board");
+    }
+
+    private static IEnumerator ShopRoundPurchases(IMergeBoardSession session, RenderTexture target, int slot)
+    {
+        yield return OpenShop("m_btnShop");
+        yield return WaitForShelf(session);
+        AssertShopStage(true);
+        yield return CaptureTarget(target, "shop-round-first");
+        var shop = Find(nameof(MergeShopUI));
+        var scroll = Find("m_scrollShop").GetComponent<ScrollRect>();
+        // 整局沿用换天用的射线指针。输入模块的分帧触摸与惯性另由 ShopSwipesAndReturnsFromDetail 验证。
+        var price = Find(ShelfSlot(0), "m_btnBuyShelf");
+        var start = ScreenCenter(price);
+        var pointer = ScreenPointer.Press(start, price);
+        pointer.MoveTo(start + Vector2.up * 40);
+        pointer.MoveTo(start + Vector2.up * 500);
+        pointer.Release();
+        yield return null;
+        float offset = scroll.content.anchoredPosition.y;
+        Assert.That(offset, Is.GreaterThan(0), "从价格处上拖后货架应向上滚动");
+        Assert.That(scroll.verticalNormalizedPosition, Is.EqualTo(0).Within(0.01f));
+        yield return CaptureTarget(target, "shop-round-bottom");
+
+        yield return OpenDetailFromShelf(slot);
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(session.State.ShelfPieces[slot])));
+        Assert.That(Exists("m_btnDetailGoShop"), Is.False);
+        yield return CaptureTarget(target, "shop-round-detail");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关闭末行详情");
+        Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(offset).Within(1), "关详情后保留末行位置");
+        var before = session.State;
+        int balance = before.Diamond - int.Parse(SlotText(slot, "m_textShelfPrice"));
+        yield return BuyShelfOnce(session, slot);
+        Assert.That(DepotCount(), Is.EqualTo(before.RewardDepot.Count + 1));
+        yield return CaptureTarget(target, "shop-round-piece");
+
+        balance -= session.Rules.Shop.Shelf.RefreshPrices[0];
+        yield return ClickDetailButton(Find("m_btnRefreshShelf"));
+        Assert.That(session.State.ShelfRevision, Is.EqualTo(before.ShelfRevision + 1));
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(balance.ToString()));
+        yield return WaitForShelf(session);
+        Assert.That(session.State.ShelfRemaining, Is.EqualTo(s_shelfLimits));
+        yield return WaitFor(() => PlayingAnimations().Length == 0, "刷新按钮反馈播完");
+        yield return CaptureTarget(target, "shop-round-refresh");
+
+        yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+        Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(0).Within(1));
+        AssertShopStage(true);
+        balance -= session.Rules.Shop.StaminaPrices[0];
+        yield return ClickDetailButton(Find("m_btnBuyShopStamina"));
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(balance.ToString()));
+        yield return WaitForPresentation(session);
+        Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        Assert.That(session.State.Stamina, Is.EqualTo(before.Stamina + session.Rules.Shop.StaminaPerPurchase));
+        Assert.That(session.State.Diamond, Is.EqualTo(balance));
+        AssertTopBar(session.State);
+        yield return CaptureTarget(target, "shop-round-stamina");
     }
 
     // 对照原稿 1080 宽三列两行，生产商品、余量和订单关系仍随当前批次变化。
