@@ -12,6 +12,7 @@ internal static class DetailShopCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(ChainCardShowsBuyWhenOnTheShelf), ChainCardShowsBuyWhenOnTheShelf),
+        (nameof(BackpackShopTracksEachCardAcrossShelfChanges), BackpackShopTracksEachCardAcrossShelfChanges),
         (nameof(BuyingFromTheDetailSubmitsAShelfPurchase), BuyingFromTheDetailSubmitsAShelfPurchase),
         (nameof(DetailRapidPurchasesSettleEachAvailablePiece), DetailRapidPurchasesSettleEachAvailablePiece),
         (nameof(GoShopVisibility), GoShopVisibility),
@@ -95,6 +96,54 @@ internal static class DetailShopCases
             Open(board, pooled);
             ExpectNoBuy(Card(board, pooled, $"未解锁 {pooled}"), $"未解锁：{pooled}");
         }
+    }
+
+    private static void BackpackShopTracksEachCardAcrossShelfChanges()
+    {
+        const MergeDetailContext bag = MergeDetailContext.Backpack;
+        foreach (var unavailable in new[] { ShelfBoard(unlockDay: 2), ShelfBoard(settle: false) })
+        {
+            var detail = Open(unavailable, ShelfChainLow, bag);
+            Check.True(!detail.GoShop, "未解锁或首批未生成：不能转入商城");
+            foreach (var card in detail.Chain)
+                ExpectNoBuy(card, "未解锁或首批未生成");
+        }
+
+        var board = ShelfBoard(cells: "46N 0E 0E 0E", settings: Settings(initialDiamond: 1000));
+        Check.True(board.Logic.StoreToBag(0), "背包仅有一格，存入同链下级");
+        Check.True(!Open(board, Plain, bag).GoShop, "同链无在售时不跳转");
+        Check.True(Open(board, ShelfChainLow, bag).GoShop, "同链上级在售时可跳转");
+        ExpectNoBuy(Card(board, ShelfChainLow, "同链下级"), "同链下级不在售");
+        Check.True(Card(board, ShelfChainTop, "同链上级").OnSale, "同链上级可买");
+
+        board.Session.SubmitUnseen(MergeCommand.RefreshShelf(1));
+        var before = board.Session.State;
+        SubmitEntryCases.ExpectTip(board, "旧批次", () =>
+            Check.True(!board.Logic.BuyDetailPiece(ShelfChainTop, out _), "换批后旧报价被拒"),
+            MergeRejection.ShelfChanged, TextShelfChanged);
+        var data = board.View.Data;
+        Check.True(data.Detail is { Context: bag, PieceId: ShelfChainLow, Depth: 1 }, "仍在背包原棋子");
+        Check.Equal(before.Diamond, board.Session.State.Diamond, "过期购买不扣钻");
+        Check.Sequence(before.ShelfRemaining, board.Session.State.ShelfRemaining, "过期购买不扣库存");
+        Check.Sequence(Array.Empty<int>(), board.Session.State.RewardDepot, "过期购买不入仓");
+        var sale = Card(board, ShelfChainTop, "新批次").Sale;
+        Check.Equal((2, SlotOf(board, ShelfChainTop)), (sale.Revision, sale.Slot), "重算后使用新批次与格位");
+        Check.Equal(data.ShelfSlots[sale.Slot].Price, sale.Price, "重算后使用新价");
+        board.Logic.GoShop();
+        board.Logic.GoShop();
+        Check.Equal(1, board.View.ShopOpens, "清栈后重复点击不再开店");
+        Check.Equal(null, data.Detail, "背包详情栈已清空");
+
+        var discounted = data.ShelfSlots.First(slot => slot.Discounted && slot.Remaining > 1);
+        int piece = discounted.Piece;
+        int original = ShelfPrices[Array.IndexOf(ShelfPool, piece)];
+        Open(board, piece, bag);
+        Check.Equal(Math.Max(1, original * ShelfDiscountRate / 10000), Card(board, piece, "首购").Sale.Price, "折扣价");
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), "满包也能直购");
+        Check.Equal(original, Card(board, piece, "下一件").Sale.Price, "下一件立即恢复原价");
+        board.View.CompleteAll();
+        Check.Sequence([ShelfChainLow], board.Session.State.Backpack, "不占存物格");
+        Check.Sequence([piece], board.Session.State.RewardDepot, "只入仓一次");
     }
 
     /// <summary>

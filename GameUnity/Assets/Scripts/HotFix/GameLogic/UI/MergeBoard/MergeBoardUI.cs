@@ -120,10 +120,11 @@ namespace GameLogic
 
         private partial void OnClickStaminaAddBtn() => OpenShop();
 
-        // 详情页“前往商城”：从进度弹窗的奖励进来时弹窗一并关掉。
+        // 详情页“前往商城”：一并关闭来源窗口，关店后直接回到棋盘。
         void IMergeBoardView.OpenShop()
         {
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             OpenShop();
         }
 
