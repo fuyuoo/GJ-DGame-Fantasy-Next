@@ -295,13 +295,80 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textStamina"), Is.EqualTo(amount.ToString()));
     }
 
+    [UnityTest]
+    public IEnumerator StaminaPopupSharesTheShopOfferInBothDirections() =>
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1, new[] { 10, 20, 20 }, TbGameConfig.EmitterStaminaCost),
+            50, ShareStaminaOffer));
+
+    private static IEnumerator ShareStaminaOffer(IMergeBoardSession session, int emitter)
+    {
+        yield return OpenShop("m_btnStaminaAdd");
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(G.R(Texts.Free)));
+        yield return ClickDetailButton(Find("m_btnBuyShopStamina"));
+        yield return WaitForPresentation(session);
+        Assert.That(Exists(nameof(MergeShopUI)), Is.True, "商城购买后留页");
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("10"));
+        yield return CloseShop();
+
+        // 一份正好够一次发射。选中、产出后再点同一个手动发射器。
+        yield return Tap(emitter);
+        yield return Tap(emitter);
+        yield return WaitForIdle();
+        Assert.That(session.State.Stamina, Is.Zero);
+        yield return ActivateStaminaEmitter(emitter);
+        Assert.That(Exists("m_textStaminaFree"), Is.False, "商城已领免费");
+        Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("10"));
+        Assert.That(Shown("m_textStaminaOriginalPrice"), Is.EqualTo("20"));
+        yield return CaptureSettled("stamina-popup-after-shop");
+        yield return ClickDetailButton(Find("m_btnBuyStamina"));
+        yield return WaitForPresentation(session);
+        Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.False);
+        Assert.That((session.State.StaminaFreeUsed, session.State.StaminaPriceTier), Is.EqualTo((1, 1)));
+        yield return OpenShop("m_btnStaminaAdd");
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("20"), "弹窗买过后商城进入下一档");
+        yield return CaptureSettled("stamina-shop-after-popup");
+        yield return CloseShop();
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupPaidPurchaseLandsOnceAtTheCap() =>
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 0, new[] { 20, 20 }, cap: 100), 60, BuyAtStaminaCap));
+
+    private static IEnumerator BuyAtStaminaCap(IMergeBoardSession session, int emitter)
+    {
+        yield return OpenStaminaPopup(emitter);
+        Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("20"));
+        Assert.That(Exists("m_imgStaminaStrike") || Exists("m_textStaminaOriginalPrice"), Is.False,
+            "连续同价，当前虽非末档但价格已等于末档");
+        var button = Find("m_btnBuyStamina");
+        Time.timeScale = REWARD_FLY_TIME_SCALE;
+        ScreenPointer.Press(ScreenCenter(button), button).Release();
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo("40"), "点击时立即扣钻");
+        Assert.That(Shown("m_textStamina"), Is.EqualTo("0"));
+        var flights = new List<Flight>();
+        var readings = new List<(int Frame, string Stamina)>();
+        yield return TrackFlightsWhileShooting(session, flights,
+            () => readings.Add((Time.frameCount, Shown("m_textStamina"))),
+            () => FlyingIcons().Length > 0, "stamina-paid-fly", 20, 0.4f);
+        Time.timeScale = 1f;
+        Assert.That(flights.Count, Is.EqualTo(4));
+        int first = flights.Min(icon => icon.LastFrame);
+        int last = flights.Max(icon => icon.LastFrame);
+        Assert.That(readings.Where(r => r.Frame < first).Select(r => r.Stamina), Is.Not.Empty.And.All.EqualTo("0"));
+        Assert.That(readings.Where(r => r.Frame > first && r.Frame <= last).Select(r => r.Stamina),
+            Is.Not.Empty.And.All.EqualTo("100"), "首枚消失时已到账，后续图标仍在飞");
+        Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.False);
+        Assert.That((session.State.Stamina, session.State.Diamond, session.State.StaminaPriceTier), Is.EqualTo((100, 40, 1)));
+        AssertTopBar(session.State);
+    }
+
     /// <summary>
     /// 免费买一次：弹窗关闭；体力图标在奖励飞行层、排在弹窗之上，从前景闪电主图中心起飞，落到顶栏体力图标；
     /// 落地前体力数字不变，表现播完后体力加一份；同时连拍附件。
     /// </summary>
     [UnityTest]
     public IEnumerator StaminaPopupBuysAndFliesToTheTopBar() =>
-        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, StaminaPopupBuysAndFliesToTheTopBarSteps));
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 50, StaminaPopupBuysAndFliesToTheTopBarSteps));
 
     private static IEnumerator StaminaPopupBuysAndFliesToTheTopBarSteps(IMergeBoardSession session, int emitter)
     {
@@ -322,6 +389,10 @@ public sealed partial class OfflineMergeBoardTests
         ScreenPointer.Press(ScreenRect(buy, camera).center, buy).Release();
         Assert.That(Exists("m_textStaminaFree") && !Exists("m_imgStaminaPriceDiamond"), Is.True,
             "领取免费体力后的收起帧仍显示本次报价");
+        // 余额足够下第二单，收起期间连点仍只领取一次。
+        ScreenPointer.Press(ScreenRect(buy, camera).center, buy).Release();
+        Assert.That((session.State.StaminaFreeUsed, session.State.StaminaPriceTier, session.State.Diamond),
+            Is.EqualTo((1, 0, 50)));
         yield return TrackFlightsWhileShooting(session, flights, () =>
         {
             readings.Add((Time.frameCount, Shown("m_textStamina")));
@@ -353,6 +424,12 @@ public sealed partial class OfflineMergeBoardTests
             "到达后体力数字增加");
         Assert.That(flyCanvas.overrideSorting, Is.False, "飞完回到随棋盘页排序");
         AssertTopBar(session.State);
+
+        yield return OpenShop("m_btnStaminaAdd");
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("10"), "弹窗先领免费，商城显示第一档付费价");
+        Assert.That(Exists("m_imgShopStaminaDiamond"), Is.True);
+        yield return CaptureSettled("stamina-shop-after-free-popup");
+        yield return CloseShop();
     }
 
     /// <summary>钻石不足时点购买：弹窗不关，提示“钻石不足”，体力与钻石不变。</summary>
@@ -364,13 +441,49 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return OpenStaminaPopup(emitter);
         var opening = session.State;
-        yield return Click(Find("m_btnBuyStamina"));
+        Assert.That(SoundConfigMgr.Instance.TryGetValue(MergeSounds.CannotBuy, out var sound), Is.True);
+        bool CannotBuyPlaying() => UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)
+            .Any(source => source.isPlaying && source.clip != null && source.clip.name == sound.Location);
+        Assert.That(CannotBuyPlaying(), Is.False);
+        yield return ClickDetailButton(Find("m_btnBuyStamina"));
+        yield return WaitFor(CannotBuyPlaying, "钻石不足播放不可购买音效", 2);
         yield return WaitFor(() => TipText() == G.R(Texts.NoDiamond), "提示“钻石不足”");
+        Assert.That(FlyingIcons(), Is.Empty);
         yield return new WaitForSeconds(0.5f);
         Assert.That(Exists(nameof(MergeStaminaPopupUI)) && Exists("m_btnBuyStamina"), Is.True, "弹窗不关");
         Assert.That(Find("m_rectStaminaPanel").transform.localScale, Is.EqualTo(Vector3.one), "没有播关窗动效");
         Assert.That(session.State, Is.SameAs(opening), "被拒不改状态");
         yield return CaptureSettled("stamina-popup-no-diamond");
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupRejectsOverCapWithoutUsingTheOffer() => Run(RejectOverCap());
+
+    private static IEnumerator RejectOverCap()
+    {
+        // 开窗时恰好能买，窗口内恢复一点后超限。分别验证付费、免费和同时缺钻。
+        foreach (var (free, diamonds) in new[] { (0, 10), (1, 0), (0, 9) })
+            yield return OnStaminaBoardWithRecovery(shop => StaminaShop(shop, free, cap: 100), diamonds,
+                RejectAfterRecovery, recoverSeconds: 4);
+    }
+
+    private static IEnumerator RejectAfterRecovery(IMergeBoardSession session, int emitter)
+    {
+        yield return OpenStaminaPopup(emitter);
+        var opening = session.State;
+        bool noDiamond = session.Rules.Shop.StaminaFreePurchases == 0 && opening.Diamond < 10;
+        yield return WaitFor(() => Shown("m_textStamina") == "1", "开窗后自然恢复一点");
+        yield return ClickDetailButton(Find("m_btnBuyStamina"));
+        string expected = G.R(noDiamond ? Texts.NoDiamond : Texts.StaminaCap);
+        yield return WaitFor(() => TipText() == expected, $"优先判钻石，再判购买后上限，提示 {expected}");
+        Assert.That(FlyingIcons(), Is.Empty);
+        Assert.That(session.State, Is.SameAs(opening), "拒绝不变更存档");
+        Assert.That((session.State.StaminaFreeUsed, session.State.StaminaPriceTier), Is.EqualTo((0, 0)));
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(opening.Diamond.ToString()));
+        yield return new WaitForSeconds(0.3f);
+        Assert.That(Exists(nameof(MergeStaminaPopupUI)) && Exists("m_btnBuyStamina"), Is.True);
+        Assert.That(Exists("m_textStaminaFree"), Is.EqualTo(session.Rules.Shop.StaminaFreePurchases > 0));
+        yield return CaptureSequence($"stamina-popup-over-{opening.Diamond}", 1, 0);
     }
 
     /// <summary>

@@ -336,6 +336,9 @@ public sealed class OnlineMergeBoardTests
     public IEnumerator ShopStaminaPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyStaminaOnline));
 
     [UnityTest]
+    public IEnumerator StaminaPopupPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyFromStaminaPopupOnline));
+
+    [UnityTest]
     public IEnumerator BubbleConfirmationIsCancelledByServerCorrection() => Run(PlayOnline(CorrectBubble));
 
     [UnityTest]
@@ -1074,6 +1077,40 @@ public sealed class OnlineMergeBoardTests
         yield return online.AssertConfirmedAsPredicted("点 804 的产出");
         Assert.That(commits.Count(commit => commit.Command.Kind == MergeCommandType.AutoEmit), Is.EqualTo(1),
             "邻格补满后不再自动补位");
+    }
+
+    // 正式表与新账号。发射器耗尽体力的触发另由离线用例验证，这里从棋盘的真实开窗入口购买。
+    private static IEnumerator BuyFromStaminaPopupOnline(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        var shop = session.Rules.Shop;
+        var board = (IMergeBoardView)GameModule.UIModule.GetWindow<MergeBoardUI>();
+        var opening = session.State;
+        Assert.That((opening.StaminaFreeUsed, opening.StaminaPriceTier), Is.EqualTo((0, 0)));
+        for (int i = 0; i < 2; i++)
+        {
+            board.OpenStaminaPopup();
+            yield return WaitFor(() => Exists("m_btnBuyStamina") && PlayingAnimations().Length == 0, "在线弹窗已打开");
+            int before = online.Commits.Count(commit => commit.Command.Kind == MergeCommandType.BuyStamina);
+            yield return ClickDetailButton(Find("m_btnBuyStamina"));
+            yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)), "购买后弹窗关闭");
+            yield return WaitForPresentation(session);
+            Assert.That(online.Commits.Count(commit => commit.Command.Kind == MergeCommandType.BuyStamina),
+                Is.EqualTo(before + 1), "一次点击只提交一条购买指令");
+            yield return online.AssertConfirmedAsPredicted($"弹窗第 {i + 1} 次购买");
+            var server = MergeGame.Restore(session.Rules, online.ConfirmedState).State;
+            int free = Math.Min(i + 1, shop.StaminaFreePurchases);
+            int paid = i + 1 - free;
+            int cost = Enumerable.Range(0, paid).Sum(index => shop.StaminaPrices[Math.Min(index, shop.StaminaPrices.Count - 1)]);
+            var expected = (opening.Stamina + (i + 1) * shop.StaminaPerPurchase, opening.Diamond - cost,
+                free, Math.Min(paid, shop.StaminaPrices.Count - 1));
+            foreach (var state in new[] { server, session.State })
+                Assert.That((state.Stamina, state.Diamond, state.StaminaFreeUsed, state.StaminaPriceTier),
+                    Is.EqualTo(expected), "确认快照和本地的体力、钻石、已用免费次数及阶梯");
+            AssertTopBar(session.State);
+        }
+        yield return CaptureSettled("online-stamina-popup-confirmed");
     }
 
     private static IEnumerator BuyStaminaOnline(OnlineFixture online)
