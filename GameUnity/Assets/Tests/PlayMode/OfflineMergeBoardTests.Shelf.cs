@@ -13,7 +13,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// #352 棋子货架。以受控经营日和库存检查显示、点击、飞行及换批复用。
+/// #352、#353 棋子货架。以受控经营日和库存检查显示、触摸滚动、点击、飞行及换批复用。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -148,6 +148,12 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.That(session.State.ShelfRevision, Is.Zero);
                     Assert.That(Shown("m_canvasGroupEnergyTitle"), Is.EqualTo(G.R(TEXT_SHOP_ENERGY)));
                     AssertShopStage(false);
+                    AssertShopViewport(target);
+                    var shop = Find(nameof(MergeShopUI));
+                    yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+                    Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+                    Assert.That(session.State.ShelfRevision, Is.Zero);
+                    AssertShopStage(false);
                     yield return CaptureTarget(target, $"{target.name}-zero");
 
                     Assert.That(source.TrySubmit(MergeCommand.SettleShop(), out var result) && result == MergeRejection.None, Is.True);
@@ -161,9 +167,11 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.That(RaycastTop(slotCenter).transform.IsChildOf(ShelfSlot(0).transform), Is.True);
                     yield return CaptureTarget(target, $"{target.name}-shelf");
 
-                    var scroll = Find("EnergyScrollView").GetComponent<ScrollRect>();
-                    scroll.verticalNormalizedPosition = 0;
-                    yield return null;
+                    var scroll = Find("m_scrollShop").GetComponent<ScrollRect>();
+                    using var touch = new VirtualTouch();
+                    yield return SwipeShelf(touch, "m_btnBuyShelf", 500);
+                    if (scroll.content.rect.height > scroll.viewport.rect.height)
+                        Assert.That(scroll.verticalNormalizedPosition, Is.EqualTo(0).Within(0.01f), "滚动到末尾");
                     var refresh = Find("m_btnRefreshShelf");
                     var refreshCenter = ScreenCenter(refresh);
                     Assert.That(RaycastTop(refreshCenter).transform.IsChildOf(refresh.transform), Is.True, "到底后刷新按钮可达");
@@ -173,6 +181,12 @@ public sealed partial class OfflineMergeBoardTests
                         Assert.That(RaycastTop(ScreenCenter(buy)).transform.IsChildOf(buy.transform), Is.True, "末行价格可达");
                     }
                     yield return CaptureTarget(target, $"{target.name}-bottom");
+                    yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+                    yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+                    Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+                    Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
+                    Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(0).Within(1), "店内体力加号滚回舞台");
+                    AssertShopStage(true);
 
                     // 同一批、同一个显示日，换成解锁日 2 的规则，再恢复并重开。
                     session.Rules = locked;
@@ -217,6 +231,116 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.LocalizationModule.SetLanguage(language);
             File.Delete(save);
         }
+    }
+
+    private static IEnumerator SwipeShelf(VirtualTouch touch, string node, float distance)
+    {
+        var start = ScreenCenter(Find(ShelfSlot(0), node));
+        var button = Find(ShelfSlot(0), node == "m_btnBuyShelf" ? node : "m_btnShelfInfo");
+        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(RaycastTop(start)), Is.EqualTo(button), node);
+        yield return touch.Press(1, start);
+        yield return touch.Move(1, start + Vector2.up * 40);
+        yield return touch.Move(1, start + Vector2.up * distance);
+        yield return touch.Release(1);
+        Assert.That(DetailShown() || Settling(), Is.False, $"{node} 起拖不能弹详情或拿起棋子");
+    }
+
+    private static void AssertShopViewport(RenderTexture target)
+    {
+        var shop = Find(nameof(MergeShopUI));
+        var camera = shop.GetComponent<GraphicRaycaster>().eventCamera;
+        var viewport = ScreenRect(Find(shop, "Viewport"), camera);
+        var close = ScreenRect(Find("m_btnCloseShop"), camera);
+        float scale = (float)target.height / Screen.height;
+        Assert.That(viewport.yMin, Is.GreaterThanOrEqualTo(Screen.safeArea.yMin * scale - 1), target.name);
+        Assert.That(close.yMax, Is.LessThanOrEqualTo(Screen.safeArea.yMax * scale + 1), target.name);
+        Assert.That(viewport.yMax, Is.LessThanOrEqualTo(close.yMin + 1), "关闭键不压滚动区域");
+        foreach (var node in new[] { "m_btnDay", "m_btnStaminaAdd", "m_textStamina", "m_textGold", "m_textDiamond" })
+        {
+            var bounds = ScreenRect(Find(node), camera);
+            Assert.That(close.Overlaps(bounds), Is.False, $"关闭键避开 {node}");
+            Assert.That(viewport.yMax, Is.LessThanOrEqualTo(bounds.yMin + 1), $"滚动区域避开 {node}");
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator ShopSwipesAndReturnsFromDetail() => Run(ShopShortScreen());
+
+    private static IEnumerator ShopShortScreen()
+    {
+        yield return LoadLogin();
+        var cameras = Camera.allCameras;
+        var target = new RenderTexture(1080, 1920, 24);
+        try
+        {
+            foreach (var camera in cameras)
+                camera.targetTexture = target;
+            yield return null;
+            yield return OnShelfBoard(shop => ShelfShop(shop, 1), ShopSwipeSteps);
+        }
+        finally
+        {
+            foreach (var camera in cameras.Where(camera => camera != null))
+                camera.targetTexture = null;
+            target.Release();
+            UnityEngine.Object.Destroy(target);
+        }
+    }
+
+    private static IEnumerator ShopSwipeSteps(IMergeBoardSession session, int emitter)
+    {
+        var shop = Find(nameof(MergeShopUI));
+        var scroll = Find("m_scrollShop").GetComponent<ScrollRect>();
+        var plus = Find("m_btnStaminaAdd");
+        using var log = new CommitLog(session);
+        using var touch = new VirtualTouch();
+        foreach (var node in new[] { "m_imgShelfIcon", "m_btnShelfInfo", "m_btnBuyShelf" })
+        {
+            yield return SwipeShelf(touch, node, 90);
+            Assert.That(scroll.velocity.y, Is.GreaterThan(0), $"{node} 起拖后有惯性");
+            Assert.That(scroll.content.anchoredPosition.y, Is.GreaterThan(0));
+            yield return touch.Tap(2, ScreenCenter(plus));
+            yield return null;
+            Assert.That(scroll.velocity.y, Is.Zero, "回舞台时停止惯性");
+            Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(0).Within(1));
+            Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        }
+
+        yield return SwipeShelf(touch, "m_imgShelfIcon", 90);
+        float offset = scroll.content.anchoredPosition.y;
+        Assert.That(offset, Is.GreaterThan(0));
+        var info = Find(ShelfSlot(1), "m_btnShelfInfo");
+        yield return ClickDetailButton(info);
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "货架详情已打开");
+        var detail = Find(nameof(MergePieceDetailUI));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(session.State.ShelfPieces[1])));
+        foreach (var point in new[] { ScreenCenter(plus), ScreenCenter(Find("m_btnDay")), ScreenCenter(Find("m_btnCloseShop")),
+                     ScreenCenter(Find(ShelfSlot(1), "m_btnBuyShelf")), CellCenter(emitter) })
+        {
+            var hit = RaycastTop(point);
+            Assert.That(hit.transform.IsChildOf(detail.transform), Is.True, $"详情应遮住 {point}，实际命中 {hit.name}");
+        }
+        yield return touch.Tap(3, ScreenCenter(plus));
+        Assert.That(DetailShown(), Is.True, "点击遮罩不会穿透至顶栏");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("回到原货架位置");
+        Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        Assert.That(scroll.content.anchoredPosition.y, Is.EqualTo(offset).Within(1), "开关详情保留滚动位置");
+        Assert.That(RaycastTop(ScreenCenter(info)).transform.IsChildOf(info.transform), Is.True, "关闭详情后货架可点");
+        Assert.That(log.Commits, Is.Empty, "浏览期间没有购买、刷新、结算或棋盘操作");
+        AssertTopBar(session.State);
+        yield return ClickDetailButton(Find("m_btnDay"));
+        yield return WaitForProgressPopup();
+        Assert.That(ProgressPopupText("m_tmpProgressDay"), Is.EqualTo(session.State.Day.ToString()));
+        yield return ClickDetailButton(Find("m_btnCloseProgressPopup"));
+        yield return WaitFor(() => !Exists(nameof(MergeProgressPopupUI)), "关进度弹窗回到商城");
+        yield return ClickDetailButton(Find("m_btnCloseShop"));
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "商城关闭");
+        yield return null; // 顶栏恢复排序后，等 Canvas 在帧末重建商店按钮的射线区域。
+        Assert.That(RaycastTop(CellCenter(emitter)).transform.IsChildOf(Find($"MergeCell{emitter}").transform), Is.True);
+        var entry = Find("m_btnShop");
+        yield return ClickDetailButton(entry);
+        yield return WaitFor(() => Exists(nameof(MergeShopUI)), "恢复后的商店入口可以再次开店");
     }
 
     [UnityTest]
@@ -384,7 +508,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertShelfCards(session);
 
         yield return CaptureSettled("shelf-top");
-        Find("EnergyScrollView").GetComponent<ScrollRect>().verticalNormalizedPosition = 0;
+        Find("m_scrollShop").GetComponent<ScrollRect>().verticalNormalizedPosition = 0;
         yield return null;
         yield return CaptureSettled("shelf-bottom");
     }
@@ -530,7 +654,7 @@ public sealed partial class OfflineMergeBoardTests
         GameModule.ResourceModule.UnloadAsset(clip);
 
         int discounted = Enumerable.Range(1, MergeShopSettings.ShelfSlots - 1).First(slot => session.State.ShelfFirstDiscounts[slot] != 0);
-        var scroll = Find("EnergyScrollView").GetComponent<ScrollRect>();
+        var scroll = Find("m_scrollShop").GetComponent<ScrollRect>();
         scroll.verticalNormalizedPosition = discounted >= 3 ? 0 : 1;
         yield return CaptureSettled("shelf-discount");
 
@@ -581,7 +705,7 @@ public sealed partial class OfflineMergeBoardTests
         var button = Find(ShelfSlot(0), "m_btnBuyShelf").GetComponent<Image>();
         Assert.That(button.material.IsKeywordEnabled("GRAY_ON"), Is.True);
         int revision = session.State.ShelfRevision;
-        var scroll = Find("EnergyScrollView").GetComponent<ScrollRect>();
+        var scroll = Find("m_scrollShop").GetComponent<ScrollRect>();
         scroll.verticalNormalizedPosition = 0;
         yield return null;
         for (int i = 0; i < 2; ++i)

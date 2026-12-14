@@ -115,10 +115,16 @@ namespace GameLogic
 
         private partial void OnClickCloseBoardBtn() => Close();
 
-        // 来源顶栏：商店按钮打开钻石页、体力“+”打开体力页；本工程没有钻石页，两者都打开体力页。商城已开时不再打开。
+        // 两个入口共用商城。在店内点体力“+”只回到舞台，不再触发开店结算。
         private partial void OnClickShopBtn() => OpenShop();
 
-        private partial void OnClickStaminaAddBtn() => OpenShop();
+        private partial void OnClickStaminaAddBtn()
+        {
+            if (m_shop != null)
+                m_shop.ReturnToStage();
+            else
+                OpenShop();
+        }
 
         // 详情页“前往商城”：从进度弹窗的奖励进来时弹窗一并关掉。
         void IMergeBoardView.OpenShop()
@@ -134,6 +140,9 @@ namespace GameLogic
 
             MergeSounds.PlayUI(SOUND_SHOP_OPEN);
             m_shopData.View = m_viewData;
+            // 顶栏和商城同以 1080 为设计宽。头像是顶栏最低的触点，位置已经过安全区和调试浮窗适配。
+            var topBar = (RectTransform)m_canvasTopBar.transform;
+            m_shopData.TopBarHeight = -topBar.offsetMax.y - ((RectTransform)m_btnDay.transform).offsetMin.y;
             GameModule.UIModule.ShowWindow<MergeShopUI>(m_shopData);
         }
 

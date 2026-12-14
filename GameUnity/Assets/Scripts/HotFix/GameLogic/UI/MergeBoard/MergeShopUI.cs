@@ -19,6 +19,7 @@ namespace GameLogic
     {
         /// <summary>棋盘页最近一次的显示参数，商城只用其中的体力商品与货架字段。</summary>
         public MergeBoardViewData View;
+        public float TopBarHeight;
         public MergeStaminaBuy Buy;
         public MergeShelfBuy BuyShelf;
         /// <summary>付费刷新货架。</summary>
@@ -81,7 +82,14 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
+            m_data = (MergeShopData)UserData;
             MergeDesign.Fit(rectTransform, m_rectDesign);
+            var safe = Screen.safeArea;
+            float scale = m_rectDesign.rect.height / Screen.height;
+            var close = (RectTransform)m_btnCloseShop.transform;
+            close.anchoredPosition += Vector2.down * ((Screen.height - safe.yMax) * scale);
+            m_rectShopPanel.offsetMax = Vector2.down * Mathf.Max(m_data.TopBarHeight, -close.offsetMin.y);
+            m_rectShopPanel.offsetMin += Vector2.up * (safe.yMin * scale);
             // 语言可能在开店前已切换，初次显示按当前语言刷新分区标题。
             m_canvasGroupEnergyTitle.GetComponent<UITextIDBinder>().SetText(Array.Empty<object>());
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
@@ -92,12 +100,20 @@ namespace GameLogic
                 slot.Init(index, OnClickShelfSlot, OnClickShelfInfo);
                 return slot;
             }).ToArray();
-            m_data = (MergeShopData)UserData;
             m_data.Changed = Show;
             m_data.Ticked = ShowCountdown;
             Show(m_data.View);
             m_data.Shown?.Invoke(this);
             PlayOpen();
+        }
+
+        internal void ReturnToStage()
+        {
+            if (m_closing || !m_data.View.ShelfShown)
+                return;
+
+            m_scrollShop.StopMovement();
+            m_scrollShop.verticalNormalizedPosition = 1f;
         }
 
         // 数量和价格来自当前报价。货架是否展示由棋盘页按显示经营日和批次统一判定。
@@ -113,6 +129,7 @@ namespace GameLogic
             float y = data.ShelfShown ? 1f : 0.5f;
             if (goods.pivot.y != y)
             {
+                m_scrollShop.StopMovement();
                 goods.anchorMin = new Vector2(0f, y);
                 goods.anchorMax = new Vector2(1f, y);
                 goods.pivot = new Vector2(0.5f, y);
@@ -167,8 +184,11 @@ namespace GameLogic
         // 图片和信息按钮共用入口，按当前批次取被点击的棋子。
         private void OnClickShelfInfo(MergeShelfSlot slot)
         {
-            if (!m_closing)
-                m_data.OpenDetail(m_data.View.ShelfSlots[slot.Index].Piece);
+            if (m_closing)
+                return;
+
+            m_scrollShop.StopMovement();
+            m_data.OpenDetail(m_data.View.ShelfSlots[slot.Index].Piece);
         }
 
         private partial void OnClickRefreshShelfBtn()

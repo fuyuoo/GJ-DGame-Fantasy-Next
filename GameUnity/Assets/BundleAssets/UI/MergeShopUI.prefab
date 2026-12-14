@@ -8463,6 +8463,7 @@ MonoBehaviour:
   - {fileID: 607114010484207314}
   - {fileID: 5994209222684554614}
   - {fileID: 382957618239607514}
+  - {fileID: 3224342472651196160}
   - {fileID: 252473074899327371}
   - {fileID: 2624601776726760749}
   - {fileID: 8659394078788823366}
@@ -8837,7 +8838,7 @@ GameObject:
   - component: {fileID: 457142438270938952}
   - component: {fileID: 3224342472651196160}
   m_Layer: 5
-  m_Name: EnergyScrollView
+  m_Name: m_scrollShop
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
