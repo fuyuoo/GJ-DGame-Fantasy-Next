@@ -974,6 +974,33 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    [UnityTest]
+    public IEnumerator BackpackLabelsFollowTheCurrentLanguage() => Run(BackpackLabelSteps());
+
+    private static IEnumerator BackpackLabelSteps()
+    {
+        yield return LoadLogin();
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            // #343 明确了两种语言的成文，不带格式参数。
+            foreach (var (locale, title, expand) in new[]
+            {
+                (LocalAreaType.CN, "仓库背包", "扩容"),
+                (LocalAreaType.EN, "Backpack", "Expand")
+            })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                Assert.That(G.R(51000001), Is.EqualTo(title));
+                Assert.That(G.R(51000300), Is.EqualTo(expand));
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
     /// <summary>
     /// GM 离线棋盘用受控配置核对处置按钮与背包面板（处置与背包的兑现时机、拒绝提示由 GameClientTests 的
     /// <c>SaleGoldLandsLaterWhileUndoAndDeleteShowAtOnce</c>、<c>DisposalRejectionsShowTheirTips</c> 覆盖）：
