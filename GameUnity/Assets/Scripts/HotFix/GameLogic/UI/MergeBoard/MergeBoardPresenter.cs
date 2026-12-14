@@ -116,7 +116,7 @@ namespace GameLogic
         private readonly Dictionary<int, RewardOrigins> m_orderOrigins = new();
         // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
         private RewardOrigins m_claimOrigins = new(Array.Empty<Vector3>());
-        // 买体力的起飞点，按提交顺序排队：体力不足弹窗（来源取吉祥物身体节点）或商城（被点商品格的图标）提交前排入，
+        // 买体力的起飞点，按提交顺序排队：体力不足弹窗（收起前的前景闪电主图）或商城（被点商品格的图标）提交前排入，
         // 被拒或被挡下时撤回；被接受的每条买体力指令播体力收益时取走队头。
         private readonly List<Vector3> m_staminaOrigins = new();
         // 买货架棋子的起飞图标（奖励飞行层里的位置与大小），同样按提交顺序排队：商城点货架格或详情页点链卡购买提交前排入，

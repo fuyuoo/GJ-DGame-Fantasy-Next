@@ -421,9 +421,16 @@ public sealed partial class OfflineMergeBoardTests
         private readonly InputSettings.EditorInputBehaviorInPlayMode m_editor;
 #endif
         private readonly Dictionary<int, Vector2> m_positions = new();
+        private readonly InputActionMap m_uiActions;
+        private readonly UnityEngine.InputSystem.Utilities.ReadOnlyArray<InputDevice>? m_previousDevices;
 
         public VirtualTouch()
         {
+            var module = (UnityEngine.InputSystem.UI.InputSystemUIInputModule)EventSystem.current.currentInputModule;
+            m_uiActions = module.point.action.actionMap;
+            if (m_uiActions.devices is { } devices)
+                m_previousDevices = devices.ToArray();
+
             var settings = InputSystem.settings;
             m_background = settings.backgroundBehavior;
             settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
@@ -432,6 +439,8 @@ public sealed partial class OfflineMergeBoardTests
             settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
 #endif
             m_screen = InputSystem.AddDevice<Touchscreen>("BoardPointerTouch");
+            // 同帧的鼠标移动会使 UI 模块丢弃触摸。只隔离设备，保留虚拟触屏的所有触点和原指针策略。
+            m_uiActions.devices = new InputDevice[] { m_screen };
         }
 
         public IEnumerator Press(int touch, Vector2 position) => Send(touch, UnityEngine.InputSystem.TouchPhase.Began, position);
@@ -456,6 +465,7 @@ public sealed partial class OfflineMergeBoardTests
 
         public void Dispose()
         {
+            m_uiActions.devices = m_previousDevices;
             InputSystem.RemoveDevice(m_screen);
             var settings = InputSystem.settings;
             settings.backgroundBehavior = m_background;
