@@ -13,7 +13,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// #352、#353 棋子货架。以受控经营日和库存检查显示、触摸滚动、点击、飞行及换批复用。
+/// #352–#354 棋子货架。以受控经营日和库存检查显示、触摸滚动、点击、飞行及换批复用。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -627,6 +627,119 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(session.State.RewardDepot.Last(), Is.EqualTo(piece), "棋子进临时奖励仓");
         Assert.That(flyCanvas.overrideSorting, Is.False, "飞完回到随棋盘页排序");
         Assert.That(Exists(nameof(MergeShopUI)), Is.True, "买完商城不关");
+    }
+
+    [UnityTest]
+    public IEnumerator ShelfConsecutivePurchasesSurviveRestore() =>
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1), ShelfConsecutivePurchasesSteps));
+
+    private static IEnumerator ShelfConsecutivePurchasesSteps(IMergeBoardSession session, int emitter)
+    {
+        int before = DepotCount();
+        int diamond = session.State.Diamond;
+        var pieces = session.State.ShelfPieces.Take(2).ToArray();
+        var scale = Time.timeScale;
+        try
+        {
+            Time.timeScale = REWARD_FLY_TIME_SCALE;
+            for (int slot = 0; slot < pieces.Length; slot++)
+            {
+                var icon = Find(ShelfSlot(slot), "m_imgShelfIcon");
+                var origin = ScreenCenter(icon);
+                diamond -= int.Parse(SlotText(slot, "m_textShelfPrice"));
+                yield return ClickDetailButton(Find(ShelfSlot(slot), "m_btnBuyShelf"));
+                Assert.That(Shown("m_textDiamond"), Is.EqualTo(diamond.ToString()));
+                Assert.That(SlotText(slot, "m_textShelfRemaining"), Is.EqualTo(G.R(TEXT_SHELF_REMAINING, s_shelfLimits[slot] - 1)));
+                Assert.That(FlyingIcons(), Has.Length.EqualTo(slot + 1));
+                var flight = FlyingIcons().Single(item => item.GetComponent<Image>().sprite.name == TbMergePieceConfig.DataMap[pieces[slot]].Icon);
+                Assert.That(Vector2.Distance(ScreenCenter(flight.gameObject), origin), Is.LessThan(1f), "每件从对应格子起飞");
+                Assert.That(DepotCount(), Is.EqualTo(before), "飞行中不提前显示到账");
+            }
+            Assert.That(session.State.RewardDepot.Skip(before), Is.EqualTo(pieces));
+            DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+        }
+        finally
+        {
+            Time.timeScale = scale;
+        }
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)) && FlyingIcons().Length == 0, "恢复时关闭商城、清理两条飞行");
+        Assert.That(Find("m_tfRewardFly").GetComponent<Canvas>().overrideSorting, Is.False);
+        Assert.That(DepotCount(), Is.EqualTo(before + 2), "按恢复后的状态显示两件");
+        yield return OpenShop("m_btnShop");
+        yield return WaitForShelf(session);
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(diamond.ToString()));
+        yield return BuyShelfOnce(session, 1);
+        Assert.That(DepotCount(), Is.EqualTo(before + 3), "重开后可点击，旧回调不重复入仓");
+        Assert.That(session.State.RewardDepot.Skip(before), Is.EqualTo(new[] { pieces[0], pieces[1], pieces[1] }));
+        Assert.That(FlyingIcons(), Is.Empty);
+    }
+
+    [UnityTest]
+    public IEnumerator ShelfRejectsAnExpiredPurchaseDuringFlight() =>
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1, refreshSeconds: 8), ShelfExpiresDuringFlightSteps));
+
+    private static IEnumerator ShelfExpiresDuringFlightSteps(IMergeBoardSession session, int emitter)
+    {
+        // 真实逻辑时钟继续走，放慢飞行跨过刷新点。表现未落地前，空闲结算不会抢先换批。
+        int interval = session.Rules.Shop.Shelf.RefreshSeconds;
+        yield return WaitFor(() => session.LogicalTime % interval is >= 2 and <= 5, "离刷新点还剩 3–6 秒");
+        int revision = session.State.ShelfRevision;
+        int before = DepotCount();
+        var scale = Time.timeScale;
+        try
+        {
+            Time.timeScale = 0.05f;
+            yield return ClickDetailButton(Find(ShelfSlot(0), "m_btnBuyShelf"));
+            var purchased = session.State;
+            Assert.That(purchased.RewardDepot.Count, Is.EqualTo(before + 1));
+            yield return WaitFor(() => MergeGame.IsShelfExpired(session.Rules, session.Project()), "第一件在飞时货架到期");
+            yield return ClickDetailButton(Find(ShelfSlot(1), "m_btnBuyShelf"));
+            yield return WaitFor(() => TipText() == G.R(51000053), "过期购买提示货架已刷新");
+            Assert.That(session.State, Is.SameAs(purchased), "不再扣钻、不扣库存、不发第二件");
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo(purchased.Diamond.ToString()));
+            Assert.That(FlyingIcons(), Has.Length.EqualTo(1));
+            Assert.That(DepotCount(), Is.EqualTo(before));
+            Assert.That(Exists(nameof(MergeShopUI)), Is.True);
+        }
+        finally
+        {
+            Time.timeScale = scale;
+        }
+        yield return WaitForPresentation(session);
+        yield return WaitFor(() => session.State.ShelfRevision == revision + 1, "首件落地后自动结算新一批");
+        yield return WaitForShelf(session);
+        Assert.That(DepotCount(), Is.EqualTo(before + 1));
+    }
+
+    [UnityTest]
+    public IEnumerator ShelfRefreshUpdatesTheOpenDetail() =>
+        Run(OnOrderShelfBoard(ShelfRefreshUpdatesTheOpenDetailSteps, closeShop: false));
+
+    private static IEnumerator ShelfRefreshUpdatesTheOpenDetailSteps(IMergeBoardSession session, int piece)
+    {
+        yield return OpenDetailFromShelf(0);
+        var card = ChainCard(piece);
+        Assert.That(Find(card, "m_btnDetailCardBuy").activeInHierarchy, Is.True);
+        Assert.That(Find(card, "m_textDetailCardPrice").GetComponent<Text>().text, Is.EqualTo(SlotText(0, "m_textShelfPrice")));
+
+        // 填上订单缺口，受控兜底池没有这枚棋子。由会话换批，详情始终在最上层。
+        var (_, need) = OrderRequirement(session, piece);
+        for (int i = 0; i < need; i++)
+            Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, piece, 0), out var placed)
+                && placed == MergeRejection.None, Is.True);
+        yield return WaitForPresentation(session);
+        Assert.That(Find(ChainCard(piece), "m_btnDetailCardBuy").activeInHierarchy, Is.True, "换批前仍在售");
+        int revision = session.State.ShelfRevision;
+        Assert.That(session.TrySubmit(MergeCommand.RefreshShelf(revision), out var result) && result == MergeRejection.None, Is.True);
+        yield return WaitForShelf(session);
+        Assert.That(session.State.ShelfRevision, Is.EqualTo(revision + 1));
+        Assert.That(session.State.ShelfPieces, Has.No.Member(piece));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)));
+        Assert.That(Find(ChainCard(piece), "m_btnDetailCardBuy").activeSelf, Is.False, "下架后详情撤下直购");
+        yield return CaptureSettled("shelf-detail-after-refresh");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关闭详情，显示新一批");
+        yield return WaitForShelf(session);
     }
 
     /// <summary>临时奖励仓角标：入口不显示时为 0。</summary>

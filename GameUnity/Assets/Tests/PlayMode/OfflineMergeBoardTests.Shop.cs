@@ -290,6 +290,35 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Shown("m_textStamina"), Is.EqualTo((stamina + 10).ToString()), "直接兑现");
     }
 
+    [UnityTest]
+    public IEnumerator ShopUsesEachStaminaTierAndStaysOpenOnRejection() =>
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1, new[] { 10, 20, 30 }), 60, ShopStaminaTierSteps));
+
+    private static IEnumerator ShopStaminaTierSteps(IMergeBoardSession session, int emitter)
+    {
+        yield return OpenShop("m_btnShop");
+        int diamond = 60;
+        var shop = Find(nameof(MergeShopUI));
+        foreach (int price in new[] { 0, 10, 20, 30 })
+        {
+            Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(price == 0 ? G.R(Texts.Free) : price.ToString()));
+            yield return ClickDetailButton(Find("m_btnBuyShopStamina"));
+            diamond -= price;
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo(diamond.ToString()));
+            Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        }
+        yield return WaitForPresentation(session);
+        Assert.That(Shown("m_textStamina"), Is.EqualTo("400"));
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("30"), "末档重复");
+        var before = session.State;
+        yield return ClickDetailButton(Find("m_btnBuyShopStamina"));
+        yield return WaitFor(() => TipText() == G.R(Texts.NoDiamond), "钻石不足时保留商城并提示");
+        Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        Assert.That(session.State, Is.SameAs(before));
+        Assert.That(FlyingIcons(), Is.Empty);
+        AssertTopBar(session.State);
+    }
+
     /// <summary>切后台不关商城，期间买过一次后回前台显示最新价格；快照恢复（棋盘页收到恢复事件）后商城关闭、顶栏复原。</summary>
     [UnityTest]
     public IEnumerator ShopSurvivesPauseAndClosesOnRestore() =>
