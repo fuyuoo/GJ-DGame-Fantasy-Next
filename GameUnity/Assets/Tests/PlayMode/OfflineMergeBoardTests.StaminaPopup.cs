@@ -307,19 +307,62 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
-    public IEnumerator StaminaPopupSharesTheShopOfferInBothDirections() =>
-        Run(OnStaminaBoard(shop => StaminaShop(shop, 1, new[] { 10, 20, 20 }, TbGameConfig.EmitterStaminaCost),
-            50, ShareStaminaOffer));
+    public IEnumerator StaminaPopupRoundTripBuysFreeThenPaid() =>
+        Run(OnStaminaBoardWithRecovery(shop => StaminaShop(shop, 1, perPurchase: TbGameConfig.EmitterStaminaCost),
+            50, BuyFreeThenPaid, recoverSeconds: 120));
 
-    private static IEnumerator ShareStaminaOffer(IMergeBoardSession session, int emitter)
+    private static IEnumerator BuyFreeThenPaid(IMergeBoardSession session, int emitter)
     {
-        yield return OpenShop("m_btnStaminaAdd");
+        int amount = session.Rules.Settings.EmitterStaminaCost;
+        yield return OpenStaminaPopup(emitter);
+        Assert.That(Shown("m_textStaminaFree"), Is.EqualTo(G.R(Texts.Free)));
+        Assert.That(Shown("m_textStaminaAmount"), Is.EqualTo($"+{amount}"));
+        yield return CaptureSettled("stamina-roundtrip-1-free");
+        yield return ClickDetailButton(Find("m_btnBuyStamina"));
+        yield return WaitForPresentation(session);
+        Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.False);
+        Assert.That((session.State.Stamina, session.State.Diamond, session.State.StaminaFreeUsed,
+            session.State.StaminaPriceTier), Is.EqualTo((amount, 50, 1, 0)));
+        yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+        yield return WaitFor(() => Exists("m_btnBuyShopStamina"), "顶栏加号进入商城");
+        yield return CaptureSettled("stamina-roundtrip-2-shop");
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("10"));
+        yield return ClickDetailButton(Find("m_btnCloseShop"));
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "核价后关闭商城");
+
+        // 仍选中首次缺体力的发射器。一份刚好够发射一次，再点才会再次缺体力。
+        yield return Tap(emitter);
+        yield return WaitForIdle();
+        Assert.That(session.State.Stamina, Is.Zero);
+        AssertTopBar(session.State);
+        yield return ActivateStaminaEmitter(emitter);
+        Assert.That(Exists("m_textStaminaFree"), Is.False);
+        Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("10"));
+        yield return CaptureSettled("stamina-roundtrip-3-paid");
+        var buy = Find("m_btnBuyStamina");
+        ScreenPointer.Press(ScreenCenter(buy), buy).Release();
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo("40"), "购买当帧扣钻");
+        Assert.That(Shown("m_textStamina"), Is.EqualTo("0"), "到账前顶栏不变");
+        yield return WaitForPresentation(session);
+        Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.False);
+        Assert.That((session.State.Stamina, session.State.Diamond, session.State.StaminaFreeUsed,
+            session.State.StaminaPriceTier), Is.EqualTo((amount, 40, 1, 1)));
+        AssertTopBar(session.State);
+        yield return CaptureSettled("stamina-roundtrip-4-landed");
+    }
+
+    private static IEnumerator SpendFreeShopStaminaAndOpenPopup(IMergeBoardSession session, int emitter)
+    {
+        yield return ClickDetailButton(Find("m_btnStaminaAdd"));
+        yield return WaitFor(() => Exists("m_btnBuyShopStamina") && PlayingAnimations().Length == 0, "商城开窗动效播完");
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(G.R(Texts.Free)));
         yield return ClickDetailButton(Find("m_btnBuyShopStamina"));
         yield return WaitForPresentation(session);
         Assert.That(Exists(nameof(MergeShopUI)), Is.True, "商城购买后留页");
+        Assert.That(session.State.Stamina, Is.EqualTo(session.Rules.Settings.EmitterStaminaCost));
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("10"));
-        yield return CloseShop();
+        yield return ClickDetailButton(Find("m_btnCloseShop"));
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "领完免费体力关闭商城");
 
         // 一份正好够一次发射。选中、产出后再点同一个手动发射器。
         yield return Tap(emitter);
@@ -330,6 +373,51 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_textStaminaFree"), Is.False, "商城已领免费");
         Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("10"));
         Assert.That(Shown("m_textStaminaOriginalPrice"), Is.EqualTo("20"));
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupRoundTripKeepsShopPriceAfterRejection() =>
+        Run(OnStaminaBoardWithRecovery(shop => StaminaShop(shop, 1, new[] { 10, 20 }, TbGameConfig.EmitterStaminaCost),
+            9, RejectAfterShopPurchase, recoverSeconds: 120));
+
+    private static IEnumerator RejectAfterShopPurchase(IMergeBoardSession session, int emitter)
+    {
+        yield return SpendFreeShopStaminaAndOpenPopup(session, emitter);
+        var popup = Find(nameof(MergeStaminaPopupUI));
+        var before = session.State;
+        yield return ClickDetailButton(Find("m_btnBuyStamina"));
+        yield return WaitFor(() => TipText() == G.R(Texts.NoDiamond), "余额 9 钻不足以购买首档");
+        Assert.That(FlyingIcons(), Is.Empty);
+        yield return CaptureSequence("stamina-roundtrip-rejected", 1, 0);
+        SimulatePause(true);
+        yield return null;
+        SimulatePause(false);
+        yield return null;
+        Assert.That(Find(nameof(MergeStaminaPopupUI)), Is.SameAs(popup));
+        Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("10"));
+        yield return ClickDetailButton(Find("m_btnCloseStaminaPopup"));
+        yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)), "拒绝后可手动关闭弹窗");
+        yield return ActivateStaminaEmitter(emitter);
+        yield return WaitFor(() => TipText() == null, "重开后缺钻提示正常消失", 4);
+        Assert.That(Exists("m_textStaminaFree"), Is.False);
+        Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo("10"));
+        Assert.That(session.State, Is.SameAs(before), "拒绝、暂停与重开不改余额和报价");
+        Assert.That((before.Stamina, before.Diamond, before.StaminaFreeUsed, before.StaminaPriceTier),
+            Is.EqualTo((0, 9, 1, 0)));
+        AssertTopBar(before);
+        yield return CaptureSettled("stamina-roundtrip-reopened");
+        yield return ClickDetailButton(Find("m_btnCloseStaminaPopup"));
+        yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)), "关闭重开后的弹窗");
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupSharesTheShopOfferInBothDirections() =>
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1, new[] { 10, 20, 20 }, TbGameConfig.EmitterStaminaCost),
+            50, ShareStaminaOffer));
+
+    private static IEnumerator ShareStaminaOffer(IMergeBoardSession session, int emitter)
+    {
+        yield return SpendFreeShopStaminaAndOpenPopup(session, emitter);
         yield return CaptureSettled("stamina-popup-after-shop");
         yield return ClickDetailButton(Find("m_btnBuyStamina"));
         yield return WaitForPresentation(session);
