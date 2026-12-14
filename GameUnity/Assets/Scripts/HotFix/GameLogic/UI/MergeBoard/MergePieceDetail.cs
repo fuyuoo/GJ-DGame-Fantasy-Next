@@ -21,7 +21,8 @@ namespace GameLogic
         Order,
         Shop,
         /// <summary>经营日奖励（进度弹窗，今日进度 spec 接入）。</summary>
-        DayReward
+        DayReward,
+        Backpack
     }
 
     /// <summary>详情链卡的订单状态按优先级从低到高分三档。订单卡的需求底图只区分数量已够和不足。</summary>
@@ -161,7 +162,7 @@ namespace GameLogic
         /// <summary>点来源发射器：压一层。</summary>
         public void Push(int pieceId) => m_stack.Add(pieceId);
 
-        /// <summary>关一层；返回是否关回了棋盘（栈空）。</summary>
+        /// <summary>关一层，返回是否已退回来源界面（栈空）。</summary>
         public bool Pop()
         {
             m_stack.RemoveAt(m_stack.Count - 1);
@@ -236,9 +237,14 @@ namespace GameLogic
             foreach (var other in chain)
             {
                 if (shelf.Shown && MergeGame.TryFindShelfSale(rules, state, other.Id, out var current))
+                {
                     m_sales[other.Id] = current;
+                    chainOnSale = true;
+                }
                 bool onSale = m_sales.TryGetValue(other.Id, out var sale);
-                chainOnSale |= onSale;
+                // 背包入口只按真实库存跳转，末件落地前暂留的报价仍可用于连点反馈。
+                if (Context != MergeDetailContext.Backpack)
+                    chainOnSale |= onSale;
                 data.Chain.Add(new MergeDetailCard(other.Id, UsableCount(rules, state, other.Id), OrderStatus(other.Id, orders),
                     onSale, sale));
             }

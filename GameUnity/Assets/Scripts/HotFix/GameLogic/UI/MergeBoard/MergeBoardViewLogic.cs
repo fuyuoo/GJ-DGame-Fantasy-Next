@@ -160,7 +160,9 @@ namespace GameLogic
         public bool Idle => CanInteract && m_queue.Idle;
 
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
-        public void Refresh()
+        public void Refresh() => Refresh(bagHintPiece: 0);
+
+        private void Refresh(int bagHintPiece)
         {
             var data = m_data;
             var state = m_session.State;
@@ -269,6 +271,7 @@ namespace GameLogic
                 data.Detail = m_detail.Build(rules, now, data.Orders, new MergeDetailShelf(
                     MergeGame.IsShelfUnlocked(shop, m_shown.Day), data.ShelfShown, m_detailPurchases.Count > 0));
             }
+            data.BagHintPiece = bagHintPiece;
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
             string status = StatusText();
@@ -302,6 +305,7 @@ namespace GameLogic
             m_nextChange = Math.Min(m_nextChange, next);
             m_shelfRefreshAt = MergeGame.IsShelfExpired(rules, now) ? m_shownTime : next;
             data.ShelfShown = true;
+            data.ShelfRevision = now.ShelfRevision;
             data.ShelfCountdown = m_shelfRefreshAt - m_shownTime;
             data.ShelfRefreshPrice = MergeGame.ShelfRefreshPrice(rules, now);
             for (int slot = 0; slot < data.ShelfSlots.Length; slot++)
@@ -692,15 +696,12 @@ namespace GameLogic
                 rejection = MergeRejection.SoldOut;
                 return false;
             }
-            return Submit(MergeCommand.BuyShelfPiece(ShelfRevision, slot), out rejection);
+            return Submit(MergeCommand.BuyShelfPiece(m_data.ShelfRevision, slot), out rejection);
         }
 
         /// <summary>付费刷新货架（“更换商品”），带界面看到的货架版本；扣钻立即显示，新的一批随即显示。返回是否被接受。</summary>
-        public bool RefreshShelf(out MergeRejection rejection) => Submit(MergeCommand.RefreshShelf(ShelfRevision), out rejection);
-
-        // spec 要求带“界面看到的货架版本”。这里取最新逻辑状态的版本，前提是货架区按最新逻辑状态显示（见 ShowShelf），
-        // 两者相同；货架改为随表现延迟显示时，要改成取显示数据里的版本，否则“货架已变化”永远测不到。
-        private int ShelfRevision => m_session.State?.ShelfRevision ?? 0;
+        public bool RefreshShelf(out MergeRejection rejection) =>
+            Submit(MergeCommand.RefreshShelf(m_data.ShelfRevision), out rejection);
 
         /// <summary>详情页入口可响应：有状态，不在换天或气泡确认模态，不在恢复中。</summary>
         private bool CanOpenDetail => CanBrowse && m_session.Status != EMergeSessionStatus.Recovering;
@@ -760,15 +761,17 @@ namespace GameLogic
             Refresh();
         }
 
-        /// <summary>点数量角标：关一层（不发关回棋盘的来源提示），提示棋盘上这种棋子的可用实例；全在背包时棋盘上不提示。</summary>
+        /// <summary>点数量角标只退一层。背包入口由背包在详情关窗后提示，其他入口提示棋盘上的可用实例。</summary>
         public void HintDetailPiece(int pieceId)
         {
             if (!m_detail.IsOpen)
                 return;
 
-            m_detail.Pop();
-            AddHints(pieceId);
-            Refresh();
+            bool returned = m_detail.Pop();
+            bool fromBag = m_detail.Context == MergeDetailContext.Backpack;
+            if (!fromBag)
+                AddHints(pieceId);
+            Refresh(bagHintPiece: fromBag && returned ? pieceId : 0);
         }
 
         /// <summary>

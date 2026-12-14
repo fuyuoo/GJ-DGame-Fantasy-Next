@@ -11,9 +11,12 @@
 protected override void ScriptGenerator()
 {
     m_bindComponent = gameObject.GetComponent<UIBindComponent>();
-    m_tfSlots = m_bindComponent.GetComponent<Transform>(1);
-    m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-    m_btnCloseBag = m_bindComponent.GetComponent<Button>(3);
+    m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
+    m_scrollBagSlots = m_bindComponent.GetComponent<ScrollRect>(1);
+    m_gridBagSlots = m_bindComponent.GetComponent<GridLayoutGroup>(2);
+    m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
+    m_textBagName = m_bindComponent.GetComponent<Text>(4);
+    m_btnCloseBag = m_bindComponent.GetComponent<Button>(5);
     m_btnCloseBag.onClick.AddListener(OnClickCloseBagBtn);
 }
 private partial void OnClickCloseBagBtn();   // 由手写分部实现

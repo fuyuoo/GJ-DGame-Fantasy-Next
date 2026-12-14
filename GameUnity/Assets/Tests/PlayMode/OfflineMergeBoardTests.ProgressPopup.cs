@@ -237,14 +237,12 @@ public sealed partial class OfflineMergeBoardTests
         int index = session.Rules.Days[0].Rewards.ToList().FindIndex(reward => reward.PieceId == piece);
         Assert.That(index, Is.GreaterThan(0), $"货架第 0 格的棋子 {piece} 在第 1 天奖励里");
 
-        yield return Click(Find("m_btnDay"));
+        yield return ClickDetailButton(Find("m_btnDay"));
         yield return WaitForProgressPopup();
-        yield return Click(Find(ProgressRewardItems()[index], "m_btnRewardDetail"));
+        yield return ClickDetailButton(Find(ProgressRewardItems()[index], "m_btnRewardDetail"));
         yield return WaitFor(() => DetailShown() && !DetailAnimating(), "点详情按钮打开详情页、开窗动画播完");
-        Assert.That(Exists("m_btnDetailGoShop"), Is.True, "链上有在售：显示“在商城中查看”");
-        yield return Click(Find("m_btnDetailGoShop"));
-        yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && !Exists(nameof(MergeProgressPopupUI)) &&
-                                   Exists(nameof(MergeShopUI)), "详情页与进度弹窗关闭、商城打开", 3);
+        yield return CaptureSettled("shop-round-progress-detail");
+        yield return VisitShopFromDetail(session, piece, "progress");
     }
 
     /// <summary>第 1 天奖励换成钻石 10 加当天订单里每种可售的成品需求棋子各 1 个（按首次出现）。</summary>

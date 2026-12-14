@@ -37,6 +37,6 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 订单与经营日 · 订单角色 Spine | [设计](系统/订单与经营日/设计.md#表现) | [#312](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/312) | 已验收 |
 | 界面绑定 · 绑定检查与工具修复 | [设计](系统/界面绑定/设计.md#状态) | [#318](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/318) | 已验收 |
 | 合成链详情 · 直购状态集中管理 | [设计](系统/合成链详情/设计.md#状态) | [#326](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/326) | 规划 |
-| Melody Merge · 仓库背包与详情入口 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#仓库背包与详情入口) | [#342](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/342) | 规划 |
-| Melody Merge · 体力舞台与棋子货架 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#体力舞台与棋子货架) | [#349](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/349) | 规划 |
+| Melody Merge · 仓库背包与详情入口 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#仓库背包与详情入口) | [#342](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/342) | 已验收 |
+| Melody Merge · 体力舞台与棋子货架 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#体力舞台与棋子货架) | [#349](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/349) | 已验收 |
 | Melody Merge · 体力不足弹窗 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#体力不足弹窗) | [#356](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/356) | 已验收 |

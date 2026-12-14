@@ -19,11 +19,12 @@ namespace GameLogic
     {
         /// <summary>棋盘页最近一次的显示参数，商城只用其中的体力商品与货架字段。</summary>
         public MergeBoardViewData View;
+        public float TopBarHeight;
         public MergeStaminaBuy Buy;
         public MergeShelfBuy BuyShelf;
         /// <summary>付费刷新货架。</summary>
         public MergeSubmit RefreshShelf;
-        /// <summary>点货架格的“!”：打开这颗棋子的详情页（商城上下文）。</summary>
+        /// <summary>点货架图片或信息按钮打开商城来源的棋子详情。</summary>
         public Action<int> OpenDetail;
         /// <summary>商城打开期间由商城设置：棋盘页每次整体重算后用新的显示参数调用；关闭时清空。</summary>
         public Action<MergeBoardViewData> Changed;
@@ -34,10 +35,7 @@ namespace GameLogic
     }
 
     /// <summary>
-    /// 商城窗口，按来源工程 UI_Shop_Merge 的体力页还原（非全屏，底图盖满整屏，顶栏由棋盘页排在它之上）：标题、能量横幅和一个体力商品格，
-    /// 以及货架区（取图说明 11.6 方案 A）：道具格只留标题横幅写刷新倒计时，6 个棋子格 <see cref="MergeShelfSlot"/>（“!”打开详情页）和“更换商品”按钮，
-    /// 界面显示的经营日没到解锁日、或解锁后货架还没生成时整块隐藏；列表可纵向滚动。来源的页签栏、体力宝箱格、两个道具格不迁。
-    /// 开关动效照来源片段 fx_ani_shop_open_500 / _close_500 与 fx_ani_shop_tab_open_500 / _close_500 用 DOTween 重做；
+    /// 顶栏下的商城。体力舞台单独展示时居中，货架可见时随列表上移，购买和详情仍由棋盘页处理。
     /// 打开音效由棋盘页的入口播（来源顶栏代码），关闭按钮播 1100051。
     /// 点体力商品或有余量的货架格播 1100037 和商品卡的按下反馈（来源 fx_ani_shop_buy_500），以商品图标为起飞点提交；
     /// 点售罄格（界面逻辑判定）只播 1100040、不提交；点“更换商品”播 1100037 与按钮按下（来源 fx_ani_shop_refresh_500）再提交；钻石不足另播 1100040，
@@ -51,25 +49,19 @@ namespace GameLogic
         private const int TEXT_COUNTDOWN = 51000051;
         private const int SOUND_CLOSE = 1100051;
 
-        // 来源 fx_ani_shop_open_500（ShopPanel，0.433 秒）：标题从 y 162.7 经 109.8（0.1 秒）落到 90（0.333 秒）、0.267 秒淡入；
-        // 两条分隔线 0.1 秒内从 0 放大并淡入。fx_ani_shop_tab_open_500（Viewport）：商品区 0.267 秒从 x −268 缓出滑到 0。
-        private const float SHOP_NAME_Y = 90f;
-        private const float OPEN_NAME_START_Y = 162.69995f;
-        private const float OPEN_NAME_MID_Y = 109.83716f;
+        // 沿用 fx_ani_shop_open_500 / close_500 的标题位移与淡入淡出节奏，终点取舞台标题的排版位置。
+        private const float OPEN_NAME_START_Y = 72.69995f;
+        private const float OPEN_NAME_MID_Y = 19.83716f;
         private const float OPEN_NAME_DROP_SECONDS = 0.1f;
         private const float OPEN_NAME_SETTLE_SECONDS = 0.23333334f;
         private const float OPEN_NAME_FADE_SECONDS = 0.26666668f;
-        private const float OPEN_LINE_SECONDS = 0.1f;
         private const float OPEN_GOODS_FROM_X = -268f;
         private const float OPEN_GOODS_SECONDS = 0.26666668f;
-        // 来源 fx_ani_shop_close_500（0.3 秒，播完移除页面）：标题升到 y 129，0.067–0.267 秒淡出；分隔线 0.033–0.267 秒淡出。
-        // fx_ani_shop_tab_close_500（0.233 秒）：商品区缩到 0.9，透明度 0.1 秒到 0.2、0.233 秒到 0。
+        // 商品区缩到 0.9，透明度 0.1 秒到 0.2、0.233 秒到 0。
         private const float CLOSE_SECONDS = 0.3f;
-        private const float CLOSE_NAME_TO_Y = 129f;
+        private const float CLOSE_NAME_RISE = 39f;
         private const float CLOSE_NAME_FADE_DELAY = 0.06666667f;
         private const float CLOSE_NAME_FADE_SECONDS = 0.2f;
-        private const float CLOSE_LINE_FADE_DELAY = 0.033333335f;
-        private const float CLOSE_LINE_FADE_SECONDS = 0.23333333f;
         private const float CLOSE_GOODS_SECONDS = 0.23333333f;
         private const float CLOSE_GOODS_DIM_SECONDS = 0.1f;
         private const float CLOSE_GOODS_DIM_ALPHA = 0.2f;
@@ -90,7 +82,16 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
+            m_data = (MergeShopData)UserData;
             MergeDesign.Fit(rectTransform, m_rectDesign);
+            var safe = Screen.safeArea;
+            float scale = m_rectDesign.rect.height / Screen.height;
+            var close = (RectTransform)m_btnCloseShop.transform;
+            close.anchoredPosition += Vector2.down * ((Screen.height - safe.yMax) * scale);
+            m_rectShopPanel.offsetMax = Vector2.down * Mathf.Max(m_data.TopBarHeight, -close.offsetMin.y);
+            m_rectShopPanel.offsetMin += Vector2.up * (safe.yMin * scale);
+            // 语言可能在开店前已切换，初次显示按当前语言刷新分区标题。
+            m_canvasGroupEnergyTitle.GetComponent<UITextIDBinder>().SetText(Array.Empty<object>());
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
             m_slots = new[] { m_itemShelfSlot1, m_itemShelfSlot2, m_itemShelfSlot3, m_itemShelfSlot4, m_itemShelfSlot5,
                 m_itemShelfSlot6 }.Select((node, index) =>
@@ -99,7 +100,6 @@ namespace GameLogic
                 slot.Init(index, OnClickShelfSlot, OnClickShelfInfo);
                 return slot;
             }).ToArray();
-            m_data = (MergeShopData)UserData;
             m_data.Changed = Show;
             m_data.Ticked = ShowCountdown;
             Show(m_data.View);
@@ -107,18 +107,42 @@ namespace GameLogic
             PlayOpen();
         }
 
-        // 来源 ShopViewAdapter：免费时按钮写“免费”、隐藏钻石图；有价写当前价；数量大于 1 才显示数量。
-        // 货架区（道具格横幅与货架块）随解锁一起显隐。
+        internal void ReturnToStage()
+        {
+            if (m_closing || !m_data.View.ShelfShown)
+                return;
+
+            m_scrollShop.StopMovement();
+            m_scrollShop.verticalNormalizedPosition = 1f;
+        }
+
+        // 数量和价格来自当前报价。货架是否展示由棋盘页按显示经营日和批次统一判定。
         private void Show(MergeBoardViewData data)
         {
             m_data.View = data;
-            m_textShopStaminaAmount.gameObject.SetActive(data.StaminaPerPurchase > 1);
             m_textShopStaminaAmount.text = data.StaminaPerPurchase.ToString();
             m_textShopStaminaPrice.text = data.StaminaFree ? G.R(TEXT_FREE) : data.StaminaPrice.ToString();
             m_imgShopStaminaDiamond.gameObject.SetActive(!data.StaminaFree);
 
-            m_goShelfCountdown.SetActive(data.ShelfShown);
-            m_goShelf.SetActive(data.ShelfShown);
+            // 切换时同时改变锚点和轴心，让内容自适应视口高度。相同布局下的报价刷新保留滚动位置。
+            var goods = (RectTransform)m_canvasGroupShopGoods.transform;
+            float y = data.ShelfShown ? 1f : 0.5f;
+            if (goods.pivot.y != y)
+            {
+                m_scrollShop.StopMovement();
+                goods.anchorMin = new Vector2(0f, y);
+                goods.anchorMax = new Vector2(1f, y);
+                goods.pivot = new Vector2(0.5f, y);
+                goods.anchoredPosition = new Vector2(goods.anchoredPosition.x, 0f);
+            }
+            if (m_goShelf.activeSelf != data.ShelfShown)
+            {
+                m_goShelfCountdown.SetActive(data.ShelfShown);
+                m_goShelf.SetActive(data.ShelfShown);
+                // 隐藏时收不到语言事件，且首次激活时 Binder.Awake 会写入默认语言。
+                if (data.ShelfShown)
+                    m_goShelfCountdown.GetComponentInChildren<UITextIDBinder>().SetText(Array.Empty<object>());
+            }
             if (!data.ShelfShown)
                 return;
             ShowCountdown(data);
@@ -157,11 +181,14 @@ namespace GameLogic
             PlayCannotBuy(rejection);
         }
 
-        // 来源 ShopInteractionAdapter：点“!”打开这一格棋子的详情页，详情页叠在商城之上。
+        // 图片和信息按钮共用入口，按当前批次取被点击的棋子。
         private void OnClickShelfInfo(MergeShelfSlot slot)
         {
-            if (!m_closing)
-                m_data.OpenDetail(m_data.View.ShelfSlots[slot.Index].Piece);
+            if (m_closing)
+                return;
+
+            m_scrollShop.StopMovement();
+            m_data.OpenDetail(m_data.View.ShelfSlots[slot.Index].Piece);
         }
 
         private partial void OnClickRefreshShelfBtn()
@@ -203,24 +230,18 @@ namespace GameLogic
 
         private void PlayOpen()
         {
-            var name = (RectTransform)m_canvasGroupShopName.transform;
+            var title = (RectTransform)m_canvasGroupEnergyTitle.transform;
+            float rest = title.anchoredPosition.y;
             var goods = (RectTransform)m_canvasGroupShopGoods.transform;
-            name.anchoredPosition = new Vector2(name.anchoredPosition.x, OPEN_NAME_START_Y);
-            m_canvasGroupShopName.alpha = 0f;
+            title.anchoredPosition = new Vector2(title.anchoredPosition.x, rest + OPEN_NAME_START_Y);
+            m_canvasGroupEnergyTitle.alpha = 0f;
             goods.anchoredPosition = new Vector2(OPEN_GOODS_FROM_X, goods.anchoredPosition.y);
-            var sequence = DOTween.Sequence().SetTarget(rectTransform).SetLink(gameObject)
+            DOTween.Sequence().SetTarget(rectTransform).SetLink(gameObject)
                 .Join(DOTween.Sequence()
-                    .Append(name.DOAnchorPosY(OPEN_NAME_MID_Y, OPEN_NAME_DROP_SECONDS))
-                    .Append(name.DOAnchorPosY(SHOP_NAME_Y, OPEN_NAME_SETTLE_SECONDS).SetEase(Ease.OutQuad)))
-                .Join(m_canvasGroupShopName.DOFade(1f, OPEN_NAME_FADE_SECONDS))
+                    .Append(title.DOAnchorPosY(rest + OPEN_NAME_MID_Y, OPEN_NAME_DROP_SECONDS))
+                    .Append(title.DOAnchorPosY(rest, OPEN_NAME_SETTLE_SECONDS).SetEase(Ease.OutQuad)))
+                .Join(m_canvasGroupEnergyTitle.DOFade(1f, OPEN_NAME_FADE_SECONDS))
                 .Join(goods.DOAnchorPosX(0f, OPEN_GOODS_SECONDS).SetEase(Ease.OutQuad));
-            foreach (var line in new[] { m_imgShopLineRight, m_imgShopLineLeft })
-            {
-                var scale = line.rectTransform.localScale;
-                line.rectTransform.localScale = Vector3.zero;
-                line.color = new Color(line.color.r, line.color.g, line.color.b, 0f);
-                sequence.Join(line.rectTransform.DOScale(scale, OPEN_LINE_SECONDS)).Join(line.DOFade(1f, OPEN_LINE_SECONDS));
-            }
         }
 
         private void PlayClose()
@@ -228,12 +249,10 @@ namespace GameLogic
             m_closing = true;
             DOTween.Kill(rectTransform, complete: true);
             var goods = m_canvasGroupShopGoods.transform;
+            var title = (RectTransform)m_canvasGroupEnergyTitle.transform;
             var sequence = DOTween.Sequence().SetTarget(rectTransform).SetLink(gameObject)
-                .Join(((RectTransform)m_canvasGroupShopName.transform).DOAnchorPosY(CLOSE_NAME_TO_Y, CLOSE_SECONDS)
-                    .SetEase(Ease.InQuad))
-                .Insert(CLOSE_NAME_FADE_DELAY, m_canvasGroupShopName.DOFade(0f, CLOSE_NAME_FADE_SECONDS))
-                .Insert(CLOSE_LINE_FADE_DELAY, m_imgShopLineRight.DOFade(0f, CLOSE_LINE_FADE_SECONDS))
-                .Insert(CLOSE_LINE_FADE_DELAY, m_imgShopLineLeft.DOFade(0f, CLOSE_LINE_FADE_SECONDS))
+                .Join(title.DOAnchorPosY(title.anchoredPosition.y + CLOSE_NAME_RISE, CLOSE_SECONDS).SetEase(Ease.InQuad))
+                .Insert(CLOSE_NAME_FADE_DELAY, m_canvasGroupEnergyTitle.DOFade(0f, CLOSE_NAME_FADE_SECONDS))
                 .Insert(0f, goods.DOScale(CLOSE_GOODS_SCALE, CLOSE_GOODS_SECONDS))
                 .Insert(0f, DOTween.Sequence()
                     .Append(m_canvasGroupShopGoods.DOFade(CLOSE_GOODS_DIM_ALPHA, CLOSE_GOODS_DIM_SECONDS))
