@@ -21,7 +21,8 @@ namespace GameLogic
         Order,
         Shop,
         /// <summary>经营日奖励（进度弹窗，今日进度 spec 接入）。</summary>
-        DayReward
+        DayReward,
+        Backpack
     }
 
     /// <summary>详情链卡的订单状态按优先级从低到高分三档。订单卡的需求底图只区分数量已够和不足。</summary>

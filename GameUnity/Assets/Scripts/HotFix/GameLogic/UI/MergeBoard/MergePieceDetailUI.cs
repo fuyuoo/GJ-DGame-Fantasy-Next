@@ -51,6 +51,7 @@ namespace GameLogic
         private const float PANEL_PADDING = 76f;
 
         private MergePieceDetailPage m_page;
+        private MergeBackpackUI m_backpack;
         private Animation m_animation;
         private readonly List<MergeDetailCardItem> m_chainCards = new();
         private readonly List<MergeDetailCardItem> m_productCards = new();
@@ -78,6 +79,12 @@ namespace GameLogic
             m_productRowHeight = m_rectDetailProducts.rect.height;
             m_page = (MergePieceDetailPage)UserData;
             m_page.Window = this;
+            if (m_page.Detail.Context == MergeDetailContext.Backpack)
+            {
+                m_backpack = GameModule.UIModule.GetWindow<MergeBackpackUI>() as MergeBackpackUI;
+                m_backpack?.SetDetailOpen(true);
+                SetEscCloseLastOneWindowCallback(OnClickCloseDetailBtn);
+            }
             // 窗口可能在语言切换后才创建，初次打开也按当前语言刷新固定标题和操作文案。
             foreach (var label in m_goDetailPage.GetComponentsInChildren<UITextIDBinder>(true))
                 label.SetText(Array.Empty<object>());
@@ -210,6 +217,8 @@ namespace GameLogic
         protected override void OnDestroy()
         {
             m_closeTimer?.Kill();
+            if (m_backpack is { IsDestroyed: false })
+                m_backpack.SetDetailOpen(false);
             if (m_page.Window == this)
                 m_page.Window = null;
         }

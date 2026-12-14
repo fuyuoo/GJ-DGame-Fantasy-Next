@@ -1879,9 +1879,14 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(BagSlot(i, "m_goLocked").activeSelf, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
             var item = BagSlot(i, "m_btnPiece");
             Assert.That(item.gameObject.activeSelf, Is.EqualTo(filled), $"背包第 {i} 格棋子");
+            var info = BagSlot(i, "m_btnBagInfo");
+            Assert.That(info.activeInHierarchy, Is.EqualTo(filled), $"背包第 {i} 格详情入口");
             if (filled)
+            {
+                Assert.That(info.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyBagInfo"));
                 Assert.That(item.GetComponent<Image>().sprite.name,
                     Is.EqualTo(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon), $"背包第 {i} 格图标");
+            }
             Assert.That(BagSlot(i, "m_btnExpand").gameObject.activeSelf,
                 Is.EqualTo(i == state.BackpackCapacity), $"背包第 {i} 格扩容按钮");
         }

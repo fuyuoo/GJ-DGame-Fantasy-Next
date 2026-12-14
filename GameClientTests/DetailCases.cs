@@ -16,6 +16,7 @@ internal static class DetailCases
         (nameof(EmitterDetailListsItsProducts), EmitterDetailListsItsProducts),
         (nameof(DetailShowsTheSourceEmitter), DetailShowsTheSourceEmitter),
         (nameof(DetailNavigationStack), DetailNavigationStack),
+        (nameof(BackpackDetailReturnsWithoutTakingOrHinting), BackpackDetailReturnsWithoutTakingOrHinting),
         (nameof(CountBadgeClosesOneLayerAndHintsPieces), CountBadgeClosesOneLayerAndHintsPieces),
         (nameof(ClosingToTheBoardHintsSourceEmitters), ClosingToTheBoardHintsSourceEmitters),
         (nameof(DetailClosesWhenTheBoardIsRestored), DetailClosesWhenTheBoardIsRestored),
@@ -182,6 +183,24 @@ internal static class DetailCases
         Check.Equal((StageProductTop, 1), (detail.PieceId, detail.Depth), "关闭回到上一颗棋子");
         board.Logic.CloseDetail();
         ExpectClosed(board, "再关");
+    }
+
+    private static void BackpackDetailReturnsWithoutTakingOrHinting()
+    {
+        var board = new Board(Build(2, "70N 65N 0E 0E", Settings(backpackMaxSlots: 1)));
+        board.Logic.StoreToBag(0);
+        Open(board, StageProduct, MergeDetailContext.Backpack);
+        board.Logic.ShowDetailPiece(StageProductTop);
+        board.Logic.OpenDetailSource();
+        var source = Shown(board, "背包中查看来源");
+        Check.Equal((MergeDetailContext.Backpack, ProducingEmitter, 2), (source.Context, source.PieceId, source.Depth),
+            "切换链卡不加层，下钻保留背包入口");
+        board.Logic.CloseDetail();
+        Check.Equal(StageProductTop, Shown(board, "退一层").PieceId, "回到切换后的棋子");
+        board.Logic.CloseDetail();
+        ExpectClosed(board, "返回背包");
+        Check.Equal(0, board.View.Data.Hints.Count, "不在底层棋盘提示发射器");
+        Check.Sequence([StageProduct], board.Session.State.Backpack, "浏览不取出");
     }
 
     /// <summary>点数量角标：栈深 2 时回上一页并提示该棋子的可用实例（气泡格不算）；栈底时关回棋盘，只提示该棋子、不提示来源；全在背包时不提示。</summary>

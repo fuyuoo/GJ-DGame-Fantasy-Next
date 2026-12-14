@@ -2084,6 +2084,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   m_components:
   - {fileID: 6096085162433394800}
+  - {fileID: 4335358433569475505}
   - {fileID: 5369206341457830862}
   - {fileID: 8784921759588587604}
   - {fileID: 4337388924926745307}
@@ -2146,7 +2147,7 @@ GameObject:
   - component: {fileID: 1620951365089514875}
   - component: {fileID: 4335358433569475505}
   m_Layer: 5
-  m_Name: ItemLayoutGird
+  m_Name: m_scrollBagSlots
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3160,7 +3161,7 @@ GameObject:
   - component: {fileID: 4323283191915534999}
   - component: {fileID: 1527158024657114800}
   m_Layer: 5
-  m_Name: m_goInfo
+  m_Name: m_btnBagInfo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -3366,7 +3367,7 @@ MonoBehaviour:
   - {fileID: 6103843134385942949}
   - {fileID: 2634626673701256719}
   - {fileID: 4117101348120363653}
-  - {fileID: 89398749962444149}
+  - {fileID: 1527158024657114800}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen
   className: MergeBagSlot
   widgetTypeName: 

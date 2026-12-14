@@ -22,7 +22,7 @@ namespace GameLogic
 		private Button m_btnExpand;
 		private Text m_textExpandPrice;
 		private Text m_textBagExpandLabel;
-		private GameObject m_goInfo;
+		private Button m_btnBagInfo;
 
 		protected override void ScriptGenerator()
 		{
@@ -34,9 +34,10 @@ namespace GameLogic
 			m_btnExpand = m_bindComponent.GetComponent<Button>(4);
 			m_textExpandPrice = m_bindComponent.GetComponent<Text>(5);
 			m_textBagExpandLabel = m_bindComponent.GetComponent<Text>(6);
-			m_goInfo = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_btnBagInfo = m_bindComponent.GetComponent<Button>(7);
 			m_btnPiece.onClick.AddListener(OnClickPieceBtn);
 			m_btnExpand.onClick.AddListener(OnClickExpandBtn);
+			m_btnBagInfo.onClick.AddListener(OnClickBagInfoBtn);
 		}
 
 		#endregion
@@ -46,6 +47,8 @@ namespace GameLogic
 		private partial void OnClickPieceBtn();
 
 		private partial void OnClickExpandBtn();
+
+		private partial void OnClickBagInfoBtn();
 
 		#endregion
 	}

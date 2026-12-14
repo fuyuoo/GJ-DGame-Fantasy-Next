@@ -386,19 +386,23 @@ public sealed class OnlineMergeBoardTests
         yield return MakeRoomForBubble(online);
     }
 
+    private static int FirstStorableCell(IMergeBoardSession session)
+    {
+        var state = session.State;
+        return Enumerable.Range(0, state.Cells.Count).First(i =>
+            MergeCellAccess.CanDrag(session.Rules, state, i) &&
+            MergeCellAccess.Allows(session.Rules, state.States[i], CellAction.Store) &&
+            session.Rules.Pieces[state.Cells[i]].Kind != PieceKind.Emitter);
+    }
+
     // 开局满盘时直接把可入包棋子拖入背包，合成后的掉落可能再次占满棋盘。
     private static IEnumerator MakeRoomForBubble(OnlineFixture online)
     {
         var session = online.BoardSession;
-        var state = session.State;
-        if (state.States.Contains(CellState.Empty))
+        if (session.State.States.Contains(CellState.Empty))
             yield break;
 
-        int source = Enumerable.Range(0, state.Cells.Count).First(i =>
-            MergeCellAccess.CanDrag(session.Rules, state, i) &&
-            MergeCellAccess.Allows(session.Rules, state.States[i], CellAction.Store) &&
-            session.Rules.Pieces[state.Cells[i]].Kind != PieceKind.Emitter);
-        yield return DragToBag(source);
+        yield return DragToBag(FirstStorableCell(session));
         yield return WaitForIdle();
         Assert.That(session.State.States, Does.Contain(CellState.Empty));
         yield return online.AssertConfirmedAsPredicted("腾出气泡格");
@@ -423,6 +427,37 @@ public sealed class OnlineMergeBoardTests
         Assert.That(session.SkipBubbleConfirmation, Is.False);
         yield return RequestCheckedBubble();
         yield return ClickDetailButton(Find("m_btnCancelBubble"));
+    }
+
+    [UnityTest]
+    public IEnumerator BackpackDetailClosesOnServerCorrection() => Run(PlayOnline(CorrectBackpackDetail));
+
+    private static IEnumerator CorrectBackpackDetail(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        int source = FirstStorableCell(session);
+        int piece = session.State.Cells[source];
+        online.HoldFirstConfirmation = true;
+        online.CorruptHeldDigest = true;
+        yield return DragToBag(source);
+        yield return WaitFor(() => online.HeldConfirmation != null, "暂扣入包的服务器确认");
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "查看预测入包的棋子");
+        yield return OpenBagDetail(0, piece);
+        Release(ref online.HeldConfirmation);
+        yield return WaitForRestoredPresentation(online, session, 0);
+        Assert.That(session.NeedsReplay, Is.True, "确认摘要冲突触发快照纠正");
+        Assert.That(Exists(nameof(MergePieceDetailUI)), Is.False);
+        Assert.That(session.State.Backpack, Is.EqualTo(new[] { piece }));
+        AssertBag(session);
+        yield return OpenBagDetail(0, piece);
+        yield return PressBoardEscape();
+        yield return WaitDetailClosed("纠正后重新打开只有一层");
+        Assert.That(Exists("MergeBagSlot0"), Is.True);
+        yield return PressBoardEscape();
+        Assert.That(Exists("MergeBagSlot0"), Is.False, "键盘 Esc 只关背包");
+        Assert.That(Exists("MergeCell0"), Is.True);
     }
 
     private static IEnumerator CorrectBubble(OnlineFixture online)

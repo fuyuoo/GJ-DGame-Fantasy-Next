@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using DGame;
+using UnityEngine;
 
 namespace GameLogic
 {
@@ -9,17 +10,21 @@ namespace GameLogic
     {
         private Action m_onTake;
         private Action m_onExpand;
+        private Action<int> m_onDetail;
         /// <summary>上次显示的棋子，变了才换图。</summary>
         private int m_piece;
 
         /// <param name="firstInRow">首列负责显示随列表滚动的层板。</param>
         /// <param name="onTake">点棋子：取回棋盘。</param>
         /// <param name="onExpand">点扩容价：扩容一格。</param>
-        public void Init(bool firstInRow, Action onTake, Action onExpand)
+        /// <param name="onDetail">点感叹号：查看本格当前棋子。</param>
+        public void Init(bool firstInRow, Action onTake, Action onExpand, Action<int> onDetail)
         {
             m_goShelf.SetActive(firstInRow);
+            m_btnPiece.gameObject.AddComponent<MergeBagPieceHit>().Info = m_btnBagInfo.image.rectTransform;
             m_onTake = onTake;
             m_onExpand = onExpand;
+            m_onDetail = onDetail;
         }
 
         /// <param name="unlocked">格子已解锁。</param>
@@ -33,6 +38,7 @@ namespace GameLogic
             m_goUnlocked.SetActive(unlocked);
             m_goLocked.SetActive(!unlocked);
             m_btnPiece.gameObject.SetActive(filled);
+            m_btnBagInfo.gameObject.SetActive(filled);
             if (filled && m_piece != piece)
             {
                 m_piece = piece;
@@ -51,6 +57,17 @@ namespace GameLogic
 
         private partial void OnClickPieceBtn() => m_onTake();
 
+        private partial void OnClickBagInfoBtn() => m_onDetail(m_piece);
+
         private partial void OnClickExpandBtn() => m_onExpand();
+    }
+
+    /// <summary>原稿的感叹号盖在棋子右上角。取出触区只扣掉它的矩形，保留其余棋子区域。</summary>
+    internal sealed class MergeBagPieceHit : MonoBehaviour, ICanvasRaycastFilter
+    {
+        public RectTransform Info { private get; set; }
+
+        public bool IsRaycastLocationValid(Vector2 point, Camera eventCamera) =>
+            !RectTransformUtility.RectangleContainsScreenPoint(Info, point, eventCamera);
     }
 }

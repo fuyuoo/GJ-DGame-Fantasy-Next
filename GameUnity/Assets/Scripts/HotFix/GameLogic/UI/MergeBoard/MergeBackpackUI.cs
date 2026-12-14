@@ -34,7 +34,7 @@ namespace GameLogic
                 var slot = CreateWidgetByPrefab<MergeBagSlot>(m_itemBagSlot, m_gridBagSlots.transform);
                 slot.gameObject.name = $"MergeBagSlot{i}";
                 slot.Init(i % m_gridBagSlots.constraintCount == 0,
-                    () => m_viewLogic.TakeFromBag(index), m_viewLogic.ExpandBag);
+                    () => m_viewLogic.TakeFromBag(index), m_viewLogic.ExpandBag, OpenDetail);
                 m_slots.Add(slot);
             }
         }
@@ -55,6 +55,19 @@ namespace GameLogic
         }
 
         private partial void OnClickCloseBagBtn() => Close();
+
+        private void OpenDetail(int piece)
+        {
+            m_scrollBagSlots.StopMovement();
+            m_viewLogic.OpenDetail(piece, MergeDetailContext.Backpack);
+        }
+
+        // 详情遮罩拦截新射线，禁用滚动和按钮还要挡住先前按下的拖动、键盘提交。
+        internal void SetDetailOpen(bool open)
+        {
+            m_scrollBagSlots.enabled = !open;
+            CanvasGroup.interactable = !open;
+        }
 
         private void Show(IMergeBoardSession session)
         {

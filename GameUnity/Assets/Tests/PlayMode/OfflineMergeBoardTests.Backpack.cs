@@ -1,10 +1,14 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -83,6 +87,13 @@ public sealed partial class OfflineMergeBoardTests
         var viewport = window.GetComponentInChildren<ScrollRect>().viewport.gameObject;
         var bounds = ScreenRect(viewport, camera);
         Assert.That(Contains(bounds, ScreenRect(BagSlot(0, "m_btnPiece"), camera)), Is.True, "第一排棋子完整");
+        var info = BagSlot(0, "m_btnBagInfo");
+        Assert.That(Contains(bounds, ScreenRect(info, camera)), Is.True, "第一排感叹号完整");
+        var hits = new List<RaycastResult>();
+        EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = ScreenCenter(info) }, hits);
+        Assert.That(hits.First().gameObject, Is.EqualTo(info));
+        Assert.That(hits.Select(hit => hit.gameObject), Has.No.Member(BagSlot(0, "m_btnPiece")),
+            "感叹号触区排除取出按钮");
         Assert.That(bounds.Contains(ScreenCenter(Find("BagLamp"))), Is.True);
         var last = Find($"MergeBagSlot{max - 1}");
         Assert.That(bounds.Overlaps(ScreenRect(last, camera)), Is.False, "末格初始在视口外");
@@ -127,6 +138,171 @@ public sealed partial class OfflineMergeBoardTests
         pointer.MoveTo(center + Vector2.up * 24);
         pointer.MoveTo(center + Vector2.up * (24 + distance));
         pointer.Release();
+    }
+
+    // 由输入系统投递按下和抬起，走 UIModule 的真实逐帧 Esc 分发。
+    internal static IEnumerator PressBoardEscape()
+    {
+        var settings = InputSystem.settings;
+        var background = settings.backgroundBehavior;
+#if UNITY_EDITOR
+        var editor = settings.editorInputBehaviorInPlayMode;
+#endif
+        var keyboard = InputSystem.AddDevice<Keyboard>("BackpackEscape");
+        try
+        {
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+#if UNITY_EDITOR
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+#endif
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+            yield return null;
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            yield return null;
+        }
+        finally
+        {
+            InputSystem.RemoveDevice(keyboard);
+            settings.backgroundBehavior = background;
+#if UNITY_EDITOR
+            settings.editorInputBehaviorInPlayMode = editor;
+#endif
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator BackpackDetailReturnsLayerByLayer() => Run(OnDetailBoard(BackpackDetailNavigation));
+
+    private static IEnumerator BackpackDetailNavigation(IMergeBoardSession session, DetailCells cells)
+    {
+        yield return DragToBag(cells.Seafood);
+        yield return DragToBag(cells.Product);
+        var stored = new[] { 901, 504 };
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot1"), "打开背包");
+        yield return WaitForIcons(session);
+        var scroll = Find("m_scrollBagSlots").GetComponent<ScrollRect>();
+        var first = BagSlot(0, "m_btnBagInfo");
+        var body = BagSlot(0, "m_btnPiece");
+        float scale = ScreenSize(body).y / ((RectTransform)body.transform).rect.height;
+        foreach (var start in new[] { body, first })
+        {
+            float before = scroll.content.anchoredPosition.y;
+            SwipeBag(start, 16f * scale);
+            yield return null;
+            Assert.That(scroll.content.anchoredPosition.y, Is.GreaterThan(before), start.name);
+            Assert.That(DetailShown(), Is.False);
+            Assert.That(session.State.Backpack, Is.EqualTo(stored), "只滚动，不取出");
+        }
+        var position = scroll.content.anchoredPosition;
+        Assert.That(position.y, Is.EqualTo(32f).Within(.1f), "两个触点各上滑 16 个设计单位");
+        var button = body.GetComponent<Button>();
+        yield return new WaitForSecondsRealtime(button.colors.fadeDuration);
+        yield return CaptureSettled("bag-detail-before");
+        scroll.velocity = Vector2.up * 80;
+        yield return OpenBagDetail(0, 901);
+        Assert.That(scroll.velocity, Is.EqualTo(Vector2.zero));
+        Assert.That(scroll.content.anchoredPosition, Is.EqualTo(position));
+        Assert.That(RaycastTop(ScreenCenter(body)).transform.IsChildOf(Find(nameof(MergePieceDetailUI)).transform),
+            Is.True, "详情遮住本体");
+        Assert.That(button.IsInteractable(), Is.False, "不接受底层提交");
+        yield return ClickDetailButton(Find(ChainCard(902), "m_btnDetailCard"));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(902)));
+        yield return ClickDetailButton(Find("m_btnDetailSource"));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(405)));
+        Assert.That(Exists("m_rectDetailProducts"), Is.True);
+        yield return CaptureSettled("bag-detail-source");
+        yield return PressBoardEscape();
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(902)), "Esc 只退来源层");
+        yield return PressBoardEscape();
+        yield return WaitDetailClosed("第二次 Esc 回到背包");
+        Assert.That(Exists("m_btnCloseBag"), Is.True);
+        Assert.That(scroll.content.anchoredPosition, Is.EqualTo(position));
+        Assert.That(session.State.Backpack, Is.EqualTo(stored));
+        yield return WaitFor(() => button.IsInteractable() && button.image.canvasRenderer.GetColor().a >= .999f,
+            "返回背包后棋子可操作，按钮颜色恢复");
+        yield return CaptureSettled("bag-detail-return");
+
+        yield return OpenBagDetail(1, 504);
+        yield return ClickDetailButton(Find("m_btnDetailSource"));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(604)));
+        yield return CloseDetailOnce();
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(504)));
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关闭键退回背包");
+        Assert.That(scroll.content.anchoredPosition, Is.EqualTo(position));
+        Assert.That(session.State.Backpack, Is.EqualTo(stored));
+        yield return ClickDetailButton(body);
+        Assert.That(session.State.Backpack, Is.EqualTo(new[] { 504 }));
+        yield return WaitFor(() => body.GetComponent<Image>().enabled, "前移后的棋子已加载");
+        AssertBag(session);
+        yield return OpenBagDetail(0, 504);
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("复用后没有旧层");
+        yield return PressBoardEscape();
+        Assert.That(Exists("m_btnCloseBag"), Is.False, "只开背包时 Esc 只关背包");
+        Assert.That(Exists("MergeCell0"), Is.True);
+    }
+
+    [UnityTest]
+    public IEnumerator BackpackDetailResetsOnRestoreAndBoardClose() => Run(OnDetailBoard(BackpackDetailRecovery));
+
+    private static IEnumerator BackpackDetailRecovery(IMergeBoardSession session, DetailCells cells)
+    {
+        yield return DragToBag(cells.Seafood);
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "背包已打开");
+        yield return WaitForIcons(session);
+        var scroll = Find("m_scrollBagSlots").GetComponent<ScrollRect>();
+        SwipeBag(BagSlot(0, "m_btnBagInfo"), ScreenSize(BagSlot(0, "m_btnPiece")).y * .2f);
+        yield return null;
+        Assert.That(scroll.content.anchoredPosition.y, Is.GreaterThan(0));
+        yield return OpenBagDetail(0, 901);
+        yield return ClickDetailButton(Find("m_btnDetailSource"));
+        SimulatePause(true);
+        yield return null;
+        SimulatePause(false);
+        yield return null;
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(405)));
+        Assert.That(Exists("m_btnCloseBag"), Is.True);
+
+        DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+        yield return WaitDetailClosed("权威恢复清空全部详情层");
+        AssertBag(session);
+        yield return OpenBagDetail(0, 901);
+        yield return PressBoardEscape();
+        yield return WaitDetailClosed("恢复后只剩重新打开的一层");
+        yield return OpenBagDetail(0, 901);
+        yield return ClickDetailButton(Find("m_btnDetailSource"));
+        GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+        yield return WaitFor(() => !Exists("MergeCell0") && !Exists(nameof(MergeBackpackUI)) &&
+            !Exists(nameof(MergePieceDetailUI)), "关闭棋盘同时释放背包与详情");
+        GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+        yield return OpenBoard(session);
+        yield return OpenDetailFromInfoBar(cells.Product);
+        yield return PressBoardEscape();
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(504)), "信息栏详情不继承背包 Esc");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("信息栏详情关闭");
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "重新打开背包");
+        yield return null;
+        Assert.That(Find("m_scrollBagSlots").GetComponent<ScrollRect>().content.anchoredPosition.y,
+            Is.EqualTo(0).Within(.01f), "重新进入从柜顶开始");
+        yield return OpenBagDetail(0, 901);
+        yield return PressBoardEscape();
+        yield return WaitDetailClosed("新背包只响应一次 Esc");
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+    }
+
+    internal static IEnumerator OpenBagDetail(int index, int piece)
+    {
+        yield return ClickDetailButton(BagSlot(index, "m_btnBagInfo"));
+        yield return WaitFor(() => DetailShown() && !DetailAnimating(), "背包右上角打开详情");
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)));
+        Assert.That(Find("m_imgDetailIcon").GetComponent<Image>().sprite.name,
+            Is.EqualTo(TbMergePieceConfig.DataMap[piece].Icon));
+        Assert.That(Find(ChainCard(piece), "m_imgDetailCardSelected").activeInHierarchy, Is.True);
     }
 
     [UnityTest]

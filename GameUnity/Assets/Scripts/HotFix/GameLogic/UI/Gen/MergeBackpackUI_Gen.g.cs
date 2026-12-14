@@ -16,6 +16,7 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectDesign;
+		private ScrollRect m_scrollBagSlots;
 		private GridLayoutGroup m_gridBagSlots;
 		private GameObject m_itemBagSlot;
 		private Text m_textBagName;
@@ -25,10 +26,11 @@ namespace GameLogic
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
-			m_gridBagSlots = m_bindComponent.GetComponent<GridLayoutGroup>(1);
-			m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-			m_textBagName = m_bindComponent.GetComponent<Text>(3);
-			m_btnCloseBag = m_bindComponent.GetComponent<Button>(4);
+			m_scrollBagSlots = m_bindComponent.GetComponent<ScrollRect>(1);
+			m_gridBagSlots = m_bindComponent.GetComponent<GridLayoutGroup>(2);
+			m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
+			m_textBagName = m_bindComponent.GetComponent<Text>(4);
+			m_btnCloseBag = m_bindComponent.GetComponent<Button>(5);
 			m_btnCloseBag.onClick.AddListener(OnClickCloseBagBtn);
 		}
 
