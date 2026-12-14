@@ -23,7 +23,7 @@ namespace GameLogic
         public MergeShelfBuy BuyShelf;
         /// <summary>付费刷新货架。</summary>
         public MergeSubmit RefreshShelf;
-        /// <summary>点货架格的“!”：打开这颗棋子的详情页（商城上下文）。</summary>
+        /// <summary>点货架图片或信息按钮打开商城来源的棋子详情。</summary>
         public Action<int> OpenDetail;
         /// <summary>商城打开期间由商城设置：棋盘页每次整体重算后用新的显示参数调用；关闭时清空。</summary>
         public Action<MergeBoardViewData> Changed;
@@ -83,8 +83,7 @@ namespace GameLogic
         {
             MergeDesign.Fit(rectTransform, m_rectDesign);
             // 语言可能在开店前已切换，初次显示按当前语言刷新分区标题。
-            foreach (var label in m_rectShopPanel.GetComponentsInChildren<UITextIDBinder>(true))
-                label.SetText(Array.Empty<object>());
+            m_canvasGroupEnergyTitle.GetComponent<UITextIDBinder>().SetText(Array.Empty<object>());
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
             m_slots = new[] { m_itemShelfSlot1, m_itemShelfSlot2, m_itemShelfSlot3, m_itemShelfSlot4, m_itemShelfSlot5,
                 m_itemShelfSlot6 }.Select((node, index) =>
@@ -119,8 +118,14 @@ namespace GameLogic
                 goods.pivot = new Vector2(0.5f, y);
                 goods.anchoredPosition = new Vector2(goods.anchoredPosition.x, 0f);
             }
-            m_goShelfCountdown.SetActive(data.ShelfShown);
-            m_goShelf.SetActive(data.ShelfShown);
+            if (m_goShelf.activeSelf != data.ShelfShown)
+            {
+                m_goShelfCountdown.SetActive(data.ShelfShown);
+                m_goShelf.SetActive(data.ShelfShown);
+                // 隐藏时收不到语言事件，且首次激活时 Binder.Awake 会写入默认语言。
+                if (data.ShelfShown)
+                    m_goShelfCountdown.GetComponentInChildren<UITextIDBinder>().SetText(Array.Empty<object>());
+            }
             if (!data.ShelfShown)
                 return;
             ShowCountdown(data);
@@ -159,7 +164,7 @@ namespace GameLogic
             PlayCannotBuy(rejection);
         }
 
-        // 来源 ShopInteractionAdapter：点“!”打开这一格棋子的详情页，详情页叠在商城之上。
+        // 图片和信息按钮共用入口，按当前批次取被点击的棋子。
         private void OnClickShelfInfo(MergeShelfSlot slot)
         {
             if (!m_closing)

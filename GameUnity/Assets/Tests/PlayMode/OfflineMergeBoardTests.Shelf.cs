@@ -8,12 +8,12 @@ using GameLogic;
 using GameProto;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 商城货架区（#206，来源 UI_Shop_Merge 的 EnergyGoodsItem_02 横幅与 EnergyGoodsItem_03）：只看界面节点、布局、飞行与显示。
-/// 结算时机、价格、提示与兑现时机由共享玩法和 GameClientTests 的货架用例覆盖。解锁日与刷新间隔用规则覆盖，不打到第 4 天、不等 6 小时。
+/// #352 棋子货架。以受控经营日和库存检查显示、点击、飞行及换批复用。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -26,33 +26,8 @@ public sealed partial class OfflineMergeBoardTests
     // 来源飞行落点：固定视口点 (0.04, 0.85)，1220×2656 下为 (48.8, 2257.6)。
     private static readonly Vector2 s_shelfFlyTarget = new(0.04f * 1220, 0.85f * 2656);
 
-    /// <summary>
-    /// 取图说明 11.6 方案 A 的预期矩形表（来源 1220×2656 屏幕像素，左下原点，列表未滚动）；格 1 的子节点按表后列出的相对偏移换算。
-    /// 本工程节点名见节点改名对照。
-    /// </summary>
-    private static readonly (string Node, Rect Source)[] s_sourceShelfRects =
-    {
-        ("m_textShelfCountdown", Rect.MinMaxRect(155, 1290, 1059, 1406)),
-        ("lineImage", Rect.MinMaxRect(134, 1199, 1039, 1204)),
-        ("m_itemShelfSlot1", Rect.MinMaxRect(52, 583, 402, 1143)),
-        ("m_itemShelfSlot2", Rect.MinMaxRect(432, 583, 782, 1143)),
-        ("m_itemShelfSlot3", Rect.MinMaxRect(812, 583, 1162, 1143)),
-        ("m_itemShelfSlot4", Rect.MinMaxRect(52, -37, 402, 523)),
-        ("m_itemShelfSlot5", Rect.MinMaxRect(432, -37, 782, 523)),
-        ("m_itemShelfSlot6", Rect.MinMaxRect(812, -37, 1162, 523)),
-        ("m_btnRefreshShelf", Rect.MinMaxRect(379, -265, 879, -105)),
-    };
-
-    /// <summary>格 1 内的节点（相对格子左下角：图标与底框 (62,288)–(292,518)，剩余 (0,186)–(325,263)，按钮 (25,22)–(325,147)，角标 (0,423)–(168,560)）。</summary>
-    private static readonly (string Node, Rect Source)[] s_sourceShelfSlotRects =
-    {
-        ("m_imgShelfIcon", Rect.MinMaxRect(114, 871, 344, 1101)),
-        ("m_goShelfOrderFrame", Rect.MinMaxRect(114, 871, 344, 1101)),
-        ("m_textShelfRemaining", Rect.MinMaxRect(52, 769, 377, 846)),
-        ("m_btnBuyShelf", Rect.MinMaxRect(77, 605, 377, 730)),
-        ("m_btnShelfInfo", Rect.MinMaxRect(334, 1073, 404, 1143)),
-        ("m_goShelfDiscount", Rect.MinMaxRect(52, 1006, 220, 1143)),
-    };
+    private const int TEXT_PIECES = 51000310;
+    private const int SOUND_CANNOT_BUY = 1100040;
 
     /// <summary>
     /// 受控的货架：解锁经营日 <paramref name="unlockDay"/>，刷新间隔 <paramref name="refreshSeconds"/> 秒（不传照正式表），
@@ -105,6 +80,7 @@ public sealed partial class OfflineMergeBoardTests
             bool soldOut = state.ShelfRemaining[slot] == 0;
             var icon = SlotIcon(slot);
             if (icon == null || icon.name != TbMergePieceConfig.DataMap[piece].Icon ||
+                !Find(ShelfSlot(slot), "m_imgShelfIcon").GetComponent<Image>().isActiveAndEnabled ||
                 SlotText(slot, "m_textShelfRemaining") != G.R(TEXT_SHELF_REMAINING, state.ShelfRemaining[slot]) ||
                 SlotText(slot, "m_textShelfPrice") != (soldOut ? G.R(TEXT_SHELF_SOLD_OUT) : price.Price.ToString()) ||
                 Find(ShelfSlot(slot), "m_goShelfDiscount").activeSelf != price.Discounted)
@@ -146,7 +122,8 @@ public sealed partial class OfflineMergeBoardTests
         var language = GameModule.LocalizationModule.CurrentLanguage;
         var save = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         var production = new OfflineMergeBoardSession(save).Rules;
-        MergeRules Rules(int day) => ProductionRules(production, shop: ShelfShop(production.Shop, day)).Rules;
+        MergeRules Rules(int day) => ProductionRules(production,
+            shop: ShelfShop(production.Shop, day, discountSlotWeights: new[] { 0, 0, 1 })).Rules;
         var unlocked = Rules(1);
         var locked = Rules(2);
         try
@@ -179,6 +156,7 @@ public sealed partial class OfflineMergeBoardTests
                     yield return null;
                     Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
                     AssertShopStage(true);
+                    AssertShelfCards(session);
                     var slotCenter = ScreenCenter(Find(ShelfSlot(0), "m_btnBuyShelf"));
                     Assert.That(RaycastTop(slotCenter).transform.IsChildOf(ShelfSlot(0).transform), Is.True);
                     yield return CaptureTarget(target, $"{target.name}-shelf");
@@ -189,6 +167,11 @@ public sealed partial class OfflineMergeBoardTests
                     var refresh = Find("m_btnRefreshShelf");
                     var refreshCenter = ScreenCenter(refresh);
                     Assert.That(RaycastTop(refreshCenter).transform.IsChildOf(refresh.transform), Is.True, "到底后刷新按钮可达");
+                    foreach (int slot in new[] { 3, 4, 5 })
+                    {
+                        var buy = Find(ShelfSlot(slot), "m_btnBuyShelf");
+                        Assert.That(RaycastTop(ScreenCenter(buy)).transform.IsChildOf(buy.transform), Is.True, "末行价格可达");
+                    }
                     yield return CaptureTarget(target, $"{target.name}-bottom");
 
                     // 同一批、同一个显示日，换成解锁日 2 的规则，再恢复并重开。
@@ -206,6 +189,16 @@ public sealed partial class OfflineMergeBoardTests
                         Assert.That(hit.GetComponentInParent<Button>(), Is.Null, "隐藏后原货架位置不再响应按钮");
                     }
                     yield return CaptureTarget(target, $"{target.name}-locked");
+
+                    var other = locale == LocalAreaType.CN ? LocalAreaType.EN : LocalAreaType.CN;
+                    GameModule.LocalizationModule.SetLanguage(other);
+                    session.Rules = unlocked;
+                    DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(session);
+                    yield return WaitForShelf(session);
+                    Assert.That(Shown("PiecesTitle"), Is.EqualTo(G.R(TEXT_PIECES)), "隐藏期间切换语言后重新显示");
+                    GameModule.LocalizationModule.SetLanguage(locale);
+                    yield return null;
+                    Assert.That(Shown("PiecesTitle"), Is.EqualTo(G.R(TEXT_PIECES)), "货架可见时切换语言");
                 }
                 finally
                 {
@@ -320,11 +313,47 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>
-    /// 方案 A 布局：预期矩形表里的节点（倒计时横幅、分隔线、6 格、更换商品按钮，及格 1 的图标、底框、剩余、按钮、“!”、角标）屏幕矩形
-    /// 换算到来源屏幕尺寸后各边相差不超过 <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素；两个道具格不迁，每格都显示“!”；
-    /// 倒计时横幅显示“距离商品刷新：X时X分”；打折格的角标写减去的比例。截图：列表顶部与滚到底部各一张。
-    /// </summary>
+    // 对照原稿 1080 宽三列两行，生产商品、余量和订单关系仍随当前批次变化。
+    private static void AssertShelfCards(IMergeBoardSession session)
+    {
+        var shop = Find(nameof(MergeShopUI));
+        var camera = shop.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var viewport = ScreenRect(Find(shop, "Viewport"), camera);
+        float unit = viewport.width / 1080;
+        var first = ScreenRect(ShelfSlot(0), camera);
+        Assert.That(Shown("PiecesTitle"), Is.EqualTo(G.R(TEXT_PIECES)));
+        Assert.That(ScreenRect(Find("PiecesTitle"), camera).yMin, Is.GreaterThan(first.yMax));
+        var needed = OrderPieces(session);
+        for (int slot = 0; slot < MergeShopSettings.ShelfSlots; ++slot)
+        {
+            var card = ShelfSlot(slot);
+            var rect = ScreenRect(card, camera);
+            Assert.That(card.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyShopBase"));
+            Assert.That(Find(card, "m_btnShelfInfo").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyDetailInfo"));
+            Assert.That(rect.width, Is.EqualTo(313 * unit).Within(2));
+            Assert.That(rect.height, Is.EqualTo(422 * unit).Within(2));
+            Assert.That(rect.xMin, Is.EqualTo(viewport.xMin + (58 + 330 * (slot % 3)) * unit).Within(2));
+            Assert.That(rect.yMax, Is.EqualTo(first.yMax - 445 * (slot / 3) * unit).Within(2));
+            var icon = ScreenRect(Find(card, "m_imgShelfIcon"), camera);
+            var remaining = ScreenRect(Find(card, "m_textShelfRemaining"), camera);
+            var buy = Find(card, "m_btnBuyShelf");
+            var button = ScreenRect(buy, camera);
+            Assert.That(button.width, Is.EqualTo(258 * unit).Within(2));
+            Assert.That(button.height, Is.EqualTo(92 * unit).Within(2));
+            Assert.That(icon.yMin, Is.GreaterThan(remaining.yMax));
+            Assert.That(remaining.yMin, Is.GreaterThan(button.yMax));
+            Assert.That(Find(card, "m_goShelfOrderFrame").activeInHierarchy, Is.EqualTo(needed.Contains(session.State.ShelfPieces[slot])));
+            Assert.That(Find(card, "m_imgShelfDiamond").GetComponent<Image>().sprite.name, Is.EqualTo(DiamondIcon));
+            Assert.That(buy.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyShopBuyPiece"));
+            Assert.That(Find(card, "m_goShelfDiscount").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyShopHotBadge"));
+            foreach (var text in card.GetComponentsInChildren<Text>())
+                Assert.That(text.cachedTextGenerator.characterCountVisible, Is.EqualTo(text.text.Length), text.name);
+        }
+        var countdown = ScreenRect(Find("m_textShelfCountdown"), camera);
+        Assert.That(countdown.yMax, Is.LessThan(ScreenRect(ShelfSlot(5), camera).yMin));
+        Assert.That(countdown.yMin, Is.GreaterThan(ScreenRect(Find("m_btnRefreshShelf"), camera).yMax));
+    }
+
     [UnityTest]
     public IEnumerator ShelfMatchesTheSourceLayout() =>
         Run(OnShelfBoard(shop => ShelfShop(shop, 1, discountSlotWeights: new[] { 0, 0, 1 }), ShelfMatchesTheSourceLayoutSteps));
@@ -335,7 +364,7 @@ public sealed partial class OfflineMergeBoardTests
         var countdown = Find("m_goShelfCountdown");
         Assert.That(Exists(countdown, "GoodsGrid") || Exists(shop, "ShopItem_1") || Exists(shop, "ShopItem_2"), Is.False,
             "两个道具格不迁");
-        Assert.That(Find(countdown, "TitleImage").activeInHierarchy, Is.True, "倒计时横幅显示");
+        Assert.That(Find(countdown, "m_textShelfCountdown").activeInHierarchy, Is.True, "刷新倒计时显示");
         long left = MergeGame.NextShelfRefreshTime(session.Rules.Shop, session.LogicalTime) - session.LogicalTime;
         Assert.That(Shown("m_textShelfCountdown"),
             Is.EqualTo(G.R(TEXT_SHELF_COUNTDOWN, left / 3600, left % 3600 / 60)).Or.EqualTo(
@@ -351,33 +380,66 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Enumerable.Range(0, MergeShopSettings.ShelfSlots).Count(slot => state.ShelfFirstDiscounts[slot] != 0),
             Is.EqualTo(2), "受控货架打折 2 格");
 
-        var camera = shop.GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var first = ShelfSlot(0);
-        var measured = new List<(string Node, Rect Shown, Rect Source)>
-        {
-            ("倒计时 TitleImage", SourceScreenRect(Find(countdown, "TitleImage"), camera), Rect.MinMaxRect(155, 1244, 1059, 1408))
-        };
-        measured.AddRange(s_sourceShelfRects.Select(item => (item.Node, SourceScreenRect(Find(shop, item.Node), camera), item.Source)));
-        measured.AddRange(s_sourceShelfSlotRects.Select(item =>
-            ($"格 1 {item.Node}", SourceScreenRect(Find(first, item.Node), camera), item.Source)));
-        // 舞台替换后，货架整体以上方的倒计时横幅为参照，格子与按钮沿用原相对矩形。
         AssertShopStage(true);
-        var translation = measured[0].Shown.center - measured[0].Source.center;
-        var offsets = measured.Select(item =>
-            {
-                item.Source.position += translation;
-                float offset = new[] { item.Shown.xMin - item.Source.xMin, item.Shown.yMin - item.Source.yMin,
-                    item.Shown.xMax - item.Source.xMax, item.Shown.yMax - item.Source.yMax }.Max(value => Mathf.Abs(value));
-                return (Text: $"{item.Node} {RectText(item.Shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
-            }).ToArray();
-        Debug.Log($"[ShelfLayout]\n{string.Join("\n", offsets.Select(item => item.Text))}");
-        Assert.That(offsets.Where(item => item.Offset > SOURCE_LAYOUT_TOLERANCE).Select(item => item.Text), Is.Empty,
-            $"与来源屏幕矩形的偏差不超过 {SOURCE_LAYOUT_TOLERANCE} 像素（{Screen.width}×{Screen.height} 换算到 1220×2656）");
+        AssertShelfCards(session);
 
         yield return CaptureSettled("shelf-top");
         Find("EnergyScrollView").GetComponent<ScrollRect>().verticalNormalizedPosition = 0;
         yield return null;
         yield return CaptureSettled("shelf-bottom");
+    }
+
+    [UnityTest]
+    public IEnumerator ShelfCardSeparatesDetailsAndPurchase() =>
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1), ShelfCardClicks));
+
+    private static IEnumerator ShelfCardClicks(IMergeBoardSession session, int emitter)
+    {
+        var stock = session.State.ShelfRemaining.ToArray();
+        int diamond = int.Parse(Shown("m_textDiamond"));
+        var gap = (ScreenCenter(ShelfSlot(0)) + ScreenCenter(ShelfSlot(1))) / 2;
+        var hit = RaycastTop(gap);
+        Assert.That(hit.transform.IsChildOf(Find(nameof(MergeShopUI)).transform), Is.True);
+        Assert.That(hit.GetComponentInParent<Button>(), Is.Null);
+        ExecuteEvents.ExecuteHierarchy(hit, new PointerEventData(EventSystem.current) { position = gap }, ExecuteEvents.pointerClickHandler);
+        yield return null;
+        Assert.That(DetailShown(), Is.False);
+        yield return CheckShelfDetails(session, 1);
+        Assert.That(session.State.ShelfRemaining, Is.EqualTo(stock));
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(diamond.ToString()));
+        yield return BuyShelfOnce(session, 1);
+    }
+
+    private static IEnumerator CheckShelfDetails(IMergeBoardSession session, int slot)
+    {
+        foreach (string node in new[] { "m_imgShelfIcon", "m_btnShelfInfo" })
+        {
+            var point = ScreenCenter(Find(ShelfSlot(slot), node));
+            var hit = RaycastTop(point);
+            Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit),
+                Is.EqualTo(Find(ShelfSlot(slot), "m_btnShelfInfo")), node);
+            var pointer = new PointerEventData(EventSystem.current) { position = point };
+            ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerClickHandler);
+            yield return WaitFor(() => DetailShown() && !DetailAnimating(), node);
+            Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(session.State.ShelfPieces[slot])));
+            Assert.That(Exists("m_btnDetailGoShop"), Is.False);
+            yield return CloseDetailOnce();
+            yield return WaitDetailClosed("关闭货架详情");
+        }
+    }
+
+    private static IEnumerator BuyShelfOnce(IMergeBoardSession session, int slot)
+    {
+        var stock = session.State.ShelfRemaining.ToArray();
+        int diamond = int.Parse(Shown("m_textDiamond"));
+        int price = int.Parse(SlotText(slot, "m_textShelfPrice"));
+        yield return ClickDetailButton(Find(ShelfSlot(slot), "m_btnBuyShelf"));
+        stock[slot]--;
+        Assert.That(session.State.ShelfRemaining, Is.EqualTo(stock), "只购买该格一次");
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()));
+        Assert.That(DetailShown(), Is.False);
+        yield return WaitForPresentation(session);
+        yield return WaitForShelf(session);
     }
 
     /// <summary>
@@ -472,21 +534,25 @@ public sealed partial class OfflineMergeBoardTests
         scroll.verticalNormalizedPosition = discounted >= 3 ? 0 : 1;
         yield return CaptureSettled("shelf-discount");
 
-        yield return Click(Find(ShelfSlot(0), "m_btnBuyShelf"));
+        yield return ClickDetailButton(Find(ShelfSlot(0), "m_btnBuyShelf"));
         yield return WaitForPresentation(session);
         yield return WaitForShelf(session);
         var sold = ShelfSlot(0);
         Assert.That(SlotText(0, "m_textShelfPrice"), Is.EqualTo(G.R(TEXT_SHELF_SOLD_OUT)), "售罄");
         Assert.That(SlotText(0, "m_textShelfRemaining"), Is.EqualTo(G.R(TEXT_SHELF_REMAINING, 0)), "剩余：0");
         Assert.That(Find(sold, "m_imgShelfDiamond").activeSelf, Is.False, "售罄隐藏钻石图");
-        yield return WaitFor(() => Find(sold, "m_btnBuyShelf").GetComponent<Image>().sprite.name == "bt_s_game_grey", "售罄换灰按钮");
+        var button = Find(sold, "m_btnBuyShelf");
+        Assert.That(button.GetComponent<Image>().material.IsKeywordEnabled("GRAY_ON"), Is.True, "售罄价格按钮灰显");
         Assert.That(Find(sold, "m_imgShelfIcon").activeSelf, Is.True, "售罄格图标照常显示");
 
         int diamond = int.Parse(Shown("m_textDiamond"));
         int depot = session.State.RewardDepot.Count;
         int revision = session.State.ShelfRevision;
-        yield return Click(Find(sold, "m_btnBuyShelf"));
-        yield return null;
+        var soundPath = SoundConfigMgr.Instance.GetOrDefault(SOUND_CANNOT_BUY).Location;
+        yield return ClickDetailButton(button);
+        yield return WaitFor(() => UnityEngine.Object.FindObjectsOfType<AudioSource>().Any(source =>
+            source.isPlaying && source.clip != null && source.clip.name == soundPath), "售罄点击播放不可购买音效", 3);
+        yield return CheckShelfDetails(session, 0);
         Assert.That(Shown("m_textDiamond"), Is.EqualTo(diamond.ToString()), "再点售罄格钻石不变");
         Assert.That(session.State.RewardDepot.Count, Is.EqualTo(depot), "不提交，仓不变");
         Assert.That(session.State.ShelfRevision, Is.EqualTo(revision));
@@ -496,13 +562,63 @@ public sealed partial class OfflineMergeBoardTests
         int original = session.Rules.Pieces[piece].ShopDiamondPrice;
         Assert.That(Find(ShelfSlot(discounted), "m_goShelfDiscount").activeSelf, Is.True, "打折格显示角标");
         Assert.That(SlotText(discounted, "m_textShelfPrice"), Is.Not.EqualTo(original.ToString()), "首购是折后价");
-        yield return Click(Find(ShelfSlot(discounted), "m_btnBuyShelf"));
+        yield return ClickDetailButton(Find(ShelfSlot(discounted), "m_btnBuyShelf"));
         yield return WaitForPresentation(session);
         yield return WaitForShelf(session);
         Assert.That(Find(ShelfSlot(discounted), "m_goShelfDiscount").activeSelf, Is.False, "买过一次角标消失");
         Assert.That(SlotText(discounted, "m_textShelfPrice"), Is.EqualTo(original.ToString()), "买过一次显示原价");
         scroll.verticalNormalizedPosition = 1;
         yield return CaptureSettled("shelf-sold-out");
+    }
+
+    [UnityTest]
+    public IEnumerator ShelfReusesSoldCardsForTheNextBatch() =>
+        Run(OnShelfBoard(shop => ShelfShop(shop, 1), ShelfReusesSoldCardsSteps));
+
+    private static IEnumerator ShelfReusesSoldCardsSteps(IMergeBoardSession session, int emitter)
+    {
+        yield return BuyShelfOnce(session, 0);
+        var button = Find(ShelfSlot(0), "m_btnBuyShelf").GetComponent<Image>();
+        Assert.That(button.material.IsKeywordEnabled("GRAY_ON"), Is.True);
+        int revision = session.State.ShelfRevision;
+        var scroll = Find("EnergyScrollView").GetComponent<ScrollRect>();
+        scroll.verticalNormalizedPosition = 0;
+        yield return null;
+        for (int i = 0; i < 2; ++i)
+        {
+            yield return ClickDetailButton(Find("m_btnRefreshShelf"));
+            Assert.That(session.State.ShelfRevision, Is.EqualTo(++revision));
+        }
+        yield return WaitForShelf(session);
+        scroll.verticalNormalizedPosition = 1;
+        yield return CaptureSettled("shelf-restored");
+        Assert.That(button.material.IsKeywordEnabled("GRAY_ON"), Is.False);
+        AssertShelfCards(session);
+        yield return CheckShelfDetails(session, 0);
+        yield return BuyShelfOnce(session, 1);
+    }
+
+    [UnityTest]
+    public IEnumerator ShelfFitsLongPrices() => Run(OnDetailBoard(ShelfLongPriceSteps, juicePrice: 88888));
+
+    private static IEnumerator ShelfLongPriceSteps(IMergeBoardSession session, DetailCells cells)
+    {
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "受控货架上架");
+        yield return OpenShop("m_btnShop");
+        yield return WaitForShelf(session);
+        yield return CaptureSettled("shelf-long-price");
+        var buy = Find(ShelfSlot(0), "m_btnBuyShelf");
+        var text = Find(buy, "m_textShelfPrice").GetComponent<Text>();
+        Assert.That(text.text, Is.EqualTo("88888"));
+        Assert.That(text.cachedTextGenerator.characterCountVisible, Is.EqualTo(5));
+        var camera = buy.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var button = ScreenRect(buy, camera);
+        var diamond = ScreenRect(Find(buy, "m_imgShelfDiamond"), camera);
+        var price = ScreenRect(text.gameObject, camera);
+        Assert.That(price.xMin, Is.GreaterThan(button.xMin));
+        Assert.That(price.xMax, Is.LessThan(diamond.xMin));
+        Assert.That(diamond.xMax, Is.LessThan(button.xMax));
+        yield return CloseShop();
     }
 
     /// <summary>
