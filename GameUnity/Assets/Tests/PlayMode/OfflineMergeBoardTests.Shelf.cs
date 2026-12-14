@@ -71,31 +71,56 @@ public sealed partial class OfflineMergeBoardTests
         return text.text;
     }
 
-    private static Sprite SlotIcon(int slot) => Find(ShelfSlot(slot), "m_imgShelfIcon").GetComponent<Image>().sprite;
-
-    /// <summary>6 格的图标（异步加载）、剩余、价格与售罄显示都和逻辑状态一致；付费刷新价同样。</summary>
-    private static bool ShelfShowsState(IMergeBoardSession session)
+    /// <summary>只保留本轮首个差异。图标异步加载时逐帧重查，超时才拼接诊断。</summary>
+    private static (int? Slot, string Field, string Expected, string Actual)? ShelfMismatch(IMergeBoardSession session)
     {
         var state = session.State;
         var rules = session.Rules;
         for (int slot = 0; slot < MergeShopSettings.ShelfSlots; slot++)
         {
-            int piece = state.ShelfPieces[slot];
+            var image = Find(ShelfSlot(slot), "m_imgShelfIcon").GetComponent<Image>();
+            var icon = image.sprite == null ? null : image.sprite.name;
+            var expectedIcon = TbMergePieceConfig.DataMap[state.ShelfPieces[slot]].Icon;
+            if (icon == null || icon != expectedIcon)
+                return (slot + 1, "图标", expectedIcon, icon ?? "<空>");
+            if (!image.isActiveAndEnabled)
+                return (slot + 1, "图标显隐", "显示", "隐藏");
+
+            var remaining = SlotText(slot, "m_textShelfRemaining");
+            var expectedRemaining = G.R(TEXT_SHELF_REMAINING, state.ShelfRemaining[slot]);
+            if (remaining != expectedRemaining)
+                return (slot + 1, "余量", expectedRemaining, remaining);
+
             var price = MergeGame.ShelfSlotPrice(rules, state, slot);
             bool soldOut = state.ShelfRemaining[slot] == 0;
-            var icon = SlotIcon(slot);
-            if (icon == null || icon.name != TbMergePieceConfig.DataMap[piece].Icon ||
-                !Find(ShelfSlot(slot), "m_imgShelfIcon").GetComponent<Image>().isActiveAndEnabled ||
-                SlotText(slot, "m_textShelfRemaining") != G.R(TEXT_SHELF_REMAINING, state.ShelfRemaining[slot]) ||
-                SlotText(slot, "m_textShelfPrice") != (soldOut ? G.R(TEXT_SHELF_SOLD_OUT) : price.Price.ToString()))
-                return false;
+            var expectedPrice = soldOut ? G.R(TEXT_SHELF_SOLD_OUT) : price.Price.ToString();
+            var actualPrice = SlotText(slot, "m_textShelfPrice");
+            if (actualPrice != expectedPrice)
+                return (slot + 1, "售价", expectedPrice, actualPrice);
         }
-        return Shown("m_textShelfRefreshPrice") == G.R(TEXT_SHELF_REFRESH, MergeGame.ShelfRefreshPrice(rules, state));
+        var refreshPrice = Shown("m_textShelfRefreshPrice");
+        var expectedRefreshPrice = G.R(TEXT_SHELF_REFRESH, MergeGame.ShelfRefreshPrice(rules, state));
+        if (refreshPrice != expectedRefreshPrice)
+            return (null, "付费刷新价", expectedRefreshPrice, refreshPrice);
+        return null;
+    }
+
+    private static IEnumerator WaitForShelfState(IMergeBoardSession session)
+    {
+        // 与 WaitFor 保持相同的等待时长和最后一次复查，按最后一轮的当前批次报告差异。
+        var deadline = Time.realtimeSinceStartup + 15;
+        while (ShelfMismatch(session) != null && Time.realtimeSinceStartup < deadline)
+            yield return null;
+        if (ShelfMismatch(session) is { } mismatch)
+        {
+            var location = mismatch.Slot.HasValue ? $"货架第 {mismatch.Slot} 格" : "整架";
+            Assert.Fail($"{location} · {mismatch.Field} · 期望「{mismatch.Expected}」 · 实际「{mismatch.Actual}」");
+        }
     }
 
     private static IEnumerator WaitForShelf(IMergeBoardSession session)
     {
-        yield return WaitFor(() => ShelfShowsState(session), "货架 6 格与付费刷新价按逻辑状态显示");
+        yield return WaitForShelfState(session);
         for (int slot = 0; slot < MergeShopSettings.ShelfSlots; ++slot)
         {
             var card = ShelfSlot(slot);
