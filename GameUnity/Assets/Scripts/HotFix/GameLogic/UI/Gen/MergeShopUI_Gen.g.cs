@@ -19,7 +19,7 @@ namespace GameLogic
 		private Button m_btnCloseShop;
 		private RectTransform m_rectShopPanel;
 		private CanvasGroup m_canvasGroupShopGoods;
-		private RectTransform m_rectShopStaminaItem;
+		private CanvasGroup m_canvasGroupEnergyTitle;
 		private Image m_imgShopStaminaIcon;
 		private Text m_textShopStaminaAmount;
 		private Button m_btnBuyShopStamina;
@@ -36,9 +36,6 @@ namespace GameLogic
 		private GameObject m_itemShelfSlot6;
 		private Button m_btnRefreshShelf;
 		private Text m_textShelfRefreshPrice;
-		private Image m_imgShopLineRight;
-		private Image m_imgShopLineLeft;
-		private CanvasGroup m_canvasGroupShopName;
 
 		protected override void ScriptGenerator()
 		{
@@ -47,7 +44,7 @@ namespace GameLogic
 			m_btnCloseShop = m_bindComponent.GetComponent<Button>(1);
 			m_rectShopPanel = m_bindComponent.GetComponent<RectTransform>(2);
 			m_canvasGroupShopGoods = m_bindComponent.GetComponent<CanvasGroup>(3);
-			m_rectShopStaminaItem = m_bindComponent.GetComponent<RectTransform>(4);
+			m_canvasGroupEnergyTitle = m_bindComponent.GetComponent<CanvasGroup>(4);
 			m_imgShopStaminaIcon = m_bindComponent.GetComponent<Image>(5);
 			m_textShopStaminaAmount = m_bindComponent.GetComponent<Text>(6);
 			m_btnBuyShopStamina = m_bindComponent.GetComponent<Button>(7);
@@ -64,9 +61,6 @@ namespace GameLogic
 			m_itemShelfSlot6 = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
 			m_btnRefreshShelf = m_bindComponent.GetComponent<Button>(19);
 			m_textShelfRefreshPrice = m_bindComponent.GetComponent<Text>(20);
-			m_imgShopLineRight = m_bindComponent.GetComponent<Image>(21);
-			m_imgShopLineLeft = m_bindComponent.GetComponent<Image>(22);
-			m_canvasGroupShopName = m_bindComponent.GetComponent<CanvasGroup>(23);
 			m_btnCloseShop.onClick.AddListener(OnClickCloseShopBtn);
 			m_btnBuyShopStamina.onClick.AddListener(OnClickBuyShopStaminaBtn);
 			m_btnRefreshShelf.onClick.AddListener(OnClickRefreshShelfBtn);

@@ -116,10 +116,145 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator WaitForShelf(IMergeBoardSession session) =>
         WaitFor(() => ShelfShowsState(session), "货架 6 格与付费刷新价按逻辑状态显示");
 
-    /// <summary>
-    /// 解锁经营日 2：第 1 天打开商城没有货架区（倒计时横幅与货架块都不显示，货架没生成）；
-    /// 交完第 1 天的订单领日奖励到第 2 天后，空闲时自动结算，再打开商城有 6 格，倒计时横幅显示。
-    /// </summary>
+    // 用真实离线会话的状态与投影，暂停自动提交，便于观察首批生成前的短暂窗口。
+    private sealed class ShelfPreview : IMergeBoardSession
+    {
+        private readonly IMergeBoardSession m_source;
+        public ShelfPreview(IMergeBoardSession source) { m_source = source; Rules = source.Rules; }
+        public MergeRules Rules { get; set; }
+        public IMergeQuery State => m_source.State;
+        public long LogicalTime => m_source.LogicalTime;
+        public IMergeQuery Project() => m_source.Project();
+        public bool CanSubmit => false;
+        public EMergeSessionStatus Status => EMergeSessionStatus.Ready;
+        public bool SkipBubbleConfirmation { get; set; }
+        public bool CanRetry => false;
+        public int PendingCount => 0;
+        public bool? NeedsReplay => null;
+        public string Notice => null;
+        public void Retry() => throw new InvalidOperationException();
+        public bool TrySubmit(MergeCommand command, out MergeRejection rejection) =>
+            throw new InvalidOperationException("禁止在不可提交状态发指令");
+    }
+
+    [UnityTest]
+    public IEnumerator ShopStageFollowsShelfUnlockDayAndFirstBatch() => Run(ShopStageScreens());
+
+    private static IEnumerator ShopStageScreens()
+    {
+        yield return LoadLogin();
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        var save = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        var production = new OfflineMergeBoardSession(save).Rules;
+        MergeRules Rules(int day) => ProductionRules(production, shop: ShelfShop(production.Shop, day)).Rules;
+        var unlocked = Rules(1);
+        var locked = Rules(2);
+        try
+        {
+            foreach (var size in s_boardScreens)
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                var target = new RenderTexture(size.x, size.y, 24) { name = $"shop-{size.x}x{size.y}-{locale}" };
+                var cameras = Camera.allCameras;
+                try
+                {
+                    foreach (var camera in cameras)
+                        camera.targetTexture = target;
+                    yield return null;
+                    var source = new OfflineMergeBoardSession(save, unlocked);
+                    var session = new ShelfPreview(source);
+                    GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+                    yield return OpenBoard(session);
+                    yield return OpenShop("m_btnShop");
+                    Assert.That(Shown("m_textDay"), Is.EqualTo("1"));
+                    Assert.That(session.State.ShelfRevision, Is.Zero);
+                    Assert.That(Shown("m_canvasGroupEnergyTitle"), Is.EqualTo(G.R(TEXT_SHOP_ENERGY)));
+                    AssertShopStage(false);
+                    yield return CaptureTarget(target, $"{target.name}-zero");
+
+                    Assert.That(source.TrySubmit(MergeCommand.SettleShop(), out var result) && result == MergeRejection.None, Is.True);
+                    DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(session);
+                    yield return WaitForShelf(session);
+                    yield return null;
+                    Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
+                    AssertShopStage(true);
+                    var slotCenter = ScreenCenter(Find(ShelfSlot(0), "m_btnBuyShelf"));
+                    Assert.That(RaycastTop(slotCenter).transform.IsChildOf(ShelfSlot(0).transform), Is.True);
+                    yield return CaptureTarget(target, $"{target.name}-shelf");
+
+                    var scroll = Find("EnergyScrollView").GetComponent<ScrollRect>();
+                    scroll.verticalNormalizedPosition = 0;
+                    yield return null;
+                    var refresh = Find("m_btnRefreshShelf");
+                    var refreshCenter = ScreenCenter(refresh);
+                    Assert.That(RaycastTop(refreshCenter).transform.IsChildOf(refresh.transform), Is.True, "到底后刷新按钮可达");
+                    yield return CaptureTarget(target, $"{target.name}-bottom");
+
+                    // 同一批、同一个显示日，换成解锁日 2 的规则，再恢复并重开。
+                    session.Rules = locked;
+                    DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+                    yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "恢复时商城关闭");
+                    yield return OpenShop("m_btnShop");
+                    Assert.That(Shown("m_textDay"), Is.EqualTo("1"));
+                    Assert.That(session.State.ShelfRevision, Is.EqualTo(1));
+                    AssertShopStage(false);
+                    foreach (var center in new[] { slotCenter, refreshCenter })
+                    {
+                        var hit = RaycastTop(center);
+                        Assert.That(hit.transform.IsChildOf(Find(nameof(MergeShopUI)).transform), Is.True, "原货架位置仍被商城遮挡");
+                        Assert.That(hit.GetComponentInParent<Button>(), Is.Null, "隐藏后原货架位置不再响应按钮");
+                    }
+                    yield return CaptureTarget(target, $"{target.name}-locked");
+                }
+                finally
+                {
+                    GameModule.UIModule.CloseWindow<MergeShopUI>();
+                    GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+                    foreach (var camera in cameras.Where(camera => camera != null))
+                        camera.targetTexture = null;
+                    target.Release();
+                    UnityEngine.Object.Destroy(target);
+                }
+                yield return null;
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+            File.Delete(save);
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator ShopKeepsSoldOutShelfAfterReopen() =>
+        Run(OnStaminaBoard(shop => ShelfShop(shop, 1), 10000, ShopSoldOutSteps));
+
+    private static IEnumerator ShopSoldOutSteps(IMergeBoardSession session, int emitter)
+    {
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "首批生成");
+        int revision = session.State.ShelfRevision;
+        for (int i = 0; i < MergeShopSettings.ShelfSlots; ++i)
+        {
+            int stock = session.State.ShelfRemaining[i];
+            for (int n = 0; n < stock; ++n)
+                Assert.That(session.TrySubmit(MergeCommand.BuyShelfPiece(revision, i), out var result) &&
+                    result == MergeRejection.None, Is.True, $"买完第 {i + 1} 格");
+        }
+        yield return WaitForPresentation(session);
+        Assert.That(session.State.ShelfRemaining, Is.All.EqualTo(0));
+        for (int i = 0; i < 2; ++i)
+        {
+            yield return OpenShop("m_btnShop");
+            yield return WaitForShelf(session);
+            AssertShopStage(true);
+            Assert.That(session.State.ShelfRevision, Is.EqualTo(revision));
+            Assert.That(Find("m_btnRefreshShelf").GetComponent<Button>().IsInteractable(), Is.True);
+            yield return CloseShop();
+        }
+    }
+
+    /// <summary>真实换天表现完成后，自动提交一次首批结算。</summary>
     [UnityTest]
     public IEnumerator ShopHidesTheShelfBeforeUnlockDay() => Run(ShopHidesTheShelfBeforeUnlockDaySteps());
 
@@ -144,15 +279,32 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled("shelf-locked");
             yield return CloseShop();
 
-            yield return CompleteDayAndClaim(session, "shelf-unlock");
+            var settlementDays = new List<string>();
+            void RecordDay(IMergeBoardSession owner, MergeCommitted commit)
+            {
+                if (owner == session && commit.Command.Kind == MergeCommandType.SettleShop)
+                    settlementDays.Add(Shown("m_textDay"));
+            }
+
+            GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(RecordDay);
+            try
+            {
+                yield return CompleteDayAndClaim(session, "shelf-unlock");
+                yield return WaitFor(() => session.State.ShelfRevision > 0, "到解锁日后空闲时提交商城结算");
+                yield return WaitForPresentation(session);
+                yield return OpenShop("m_btnShop");
+            }
+            finally
+            {
+                GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(RecordDay);
+            }
             Assert.That(session.State.Day, Is.EqualTo(2));
-            yield return WaitFor(() => session.State.ShelfRevision > 0, "到解锁日后空闲时提交商城结算");
-            yield return WaitForPresentation(session);
-            yield return OpenShop("m_btnShop");
+            Assert.That(settlementDays, Is.EqualTo(new[] { "2" }), "显示经营日切换后只结算一次");
             Assert.That(Exists("m_goShelfCountdown") && Exists("m_goShelf"), Is.True, "到解锁日有货架区");
             yield return WaitForShelf(session);
             Assert.That(Enumerable.Range(0, MergeShopSettings.ShelfSlots).Count(slot => Find(ShelfSlot(slot), "m_imgShelfIcon").activeSelf),
                 Is.EqualTo(6), "6 格都有棋子");
+            AssertShopStage(true);
             yield return CaptureSettled("shelf-unlocked");
             yield return CloseShop();
             yield return Click(Find("m_btnCloseBoard"));
@@ -208,8 +360,12 @@ public sealed partial class OfflineMergeBoardTests
         measured.AddRange(s_sourceShelfRects.Select(item => (item.Node, SourceScreenRect(Find(shop, item.Node), camera), item.Source)));
         measured.AddRange(s_sourceShelfSlotRects.Select(item =>
             ($"格 1 {item.Node}", SourceScreenRect(Find(first, item.Node), camera), item.Source)));
+        // 舞台替换后，货架整体以上方的倒计时横幅为参照，格子与按钮沿用原相对矩形。
+        AssertShopStage(true);
+        var translation = measured[0].Shown.center - measured[0].Source.center;
         var offsets = measured.Select(item =>
             {
+                item.Source.position += translation;
                 float offset = new[] { item.Shown.xMin - item.Source.xMin, item.Shown.yMin - item.Source.yMin,
                     item.Shown.xMax - item.Source.xMax, item.Shown.yMax - item.Source.yMax }.Max(value => Mathf.Abs(value));
                 return (Text: $"{item.Node} {RectText(item.Shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
