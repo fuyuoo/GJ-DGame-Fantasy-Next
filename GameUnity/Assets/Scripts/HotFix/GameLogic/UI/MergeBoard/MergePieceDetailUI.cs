@@ -236,7 +236,7 @@ namespace GameLogic
             m_closeTimer?.Kill();
             if (m_backpack is { IsDestroyed: false })
                 m_backpack.SetDetailOpen(false);
-            if (m_page.Window == this)
+            if (m_page?.Window == this)
                 m_page.Window = null;
         }
     }

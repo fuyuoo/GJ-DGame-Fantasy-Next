@@ -249,6 +249,54 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
+    public IEnumerator BackpackShopHidesNavigationWhileTheLastPieceFlies() =>
+        Run(OnPointerBoard(CheckLastChainSale, ArrangeLastChainSale));
+
+    // 只缺一种产品，选该链最低在售等级，其余货架格用别的链补齐。
+    private static void ArrangeLastChainSale(MergeRules production, MergeRuleSources tables)
+    {
+        var products = production.Pieces.Values.Where(p => p.Kind == PieceKind.Product && p.ShelfSellable)
+            .OrderBy(p => p.Level).ThenBy(p => p.Id).ToArray();
+        var product = products.First();
+        var pool = products.Where(p => p.ChainId != product.ChainId).Take(MergeShopSettings.ShelfSlots)
+            .Select(p => p.Id).ToArray();
+        tables.Shop = ShelfShop(production.Shop, 1, fallbackPool: pool);
+        tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(product.Id, 1) },
+            new[] { new RewardEntry(RewardType.Gold, 0, 1) }) };
+        tables.Days = new[] { new MergeDay(1, System.Array.Empty<RewardEntry>(), new[] { 1 }) };
+        tables.Settings = BagSettings(production.Settings, 1, 1, product.ShopDiamondPrice);
+        tables.BackpackExpansions = System.Array.Empty<MergeBackpackExpansion>();
+        ArrangeCells(production, tables, _ => (0, CellState.Empty));
+    }
+
+    private static IEnumerator CheckLastChainSale(IMergeBoardSession session)
+    {
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "首批货架已生成");
+        int piece = session.State.ShelfPieces[0];
+        yield return StoreAndInspect(session, piece);
+        Assert.That(Exists("m_btnDetailGoShop"), Is.True);
+        var buy = Find(ChainCard(piece), "m_btnDetailCardBuy");
+        float speed = Time.timeScale;
+        try
+        {
+            Time.timeScale = REWARD_FLY_TIME_SCALE;
+            yield return ClickDetailButton(buy);
+            Assert.That(FlyingIcons(), Has.Length.EqualTo(1));
+            Assert.That(buy.activeInHierarchy, Is.True, "飞行中暂留直购按钮");
+            Assert.That(Exists("m_btnDetailGoShop"), Is.False, "同链售罄立即隐藏商城入口");
+        }
+        finally
+        {
+            Time.timeScale = speed;
+        }
+        yield return WaitForPresentation(session);
+        Assert.That(buy.activeInHierarchy, Is.False, "落地后移除直购按钮");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("仍能正常退回背包");
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+    }
+
+    [UnityTest]
     public IEnumerator BackpackShopBuysTheLastPieceWithAFullBag() => Run(OnOrderShelfBoard(BuyWithFullBag));
 
     private static IEnumerator BuyWithFullBag(IMergeBoardSession session, int piece)
@@ -282,14 +330,21 @@ public sealed partial class OfflineMergeBoardTests
         var card = ChainCard(piece);
         var buy = Find(card, "m_btnDetailCardBuy");
         int price = MergeGame.ShelfSlotPrice(session.Rules, session.State, 0).Price;
-        Assert.That(buy.activeSelf, Is.True, "在售的链卡显示购买按钮");
+        Assert.That(buy.activeInHierarchy, Is.True, "在售的链卡显示购买按钮");
         var shelf = session.State.ShelfPieces.ToList();
-        foreach (var item in DetailCards("m_gridDetailChain"))
+        var cards = DetailCards("m_gridDetailChain");
+        var chain = session.Rules.Pieces.Values.Where(p => p.ChainId == session.Rules.Pieces[piece].ChainId)
+            .OrderBy(p => p.Level).ThenBy(p => p.Id).ToArray();
+        Assert.That(cards, Has.Length.EqualTo(chain.Length), "每级一张链卡");
+        for (int i = 0; i < cards.Length; i++)
         {
-            string cardIcon = Find(item, "m_btnDetailCard").GetComponent<Image>().sprite.name;
-            int slot = shelf.FindIndex(id => TbMergePieceConfig.DataMap[id].Icon == cardIcon);
+            var item = cards[i];
+            string cardIcon = EnabledGraphic<Image>(Find(item, "m_btnDetailCard")).sprite.name;
+            Assert.That(cardIcon, Is.EqualTo(TbMergePieceConfig.DataMap[chain[i].Id].Icon), $"链卡 {i}");
+            int slot = shelf.IndexOf(chain[i].Id);
             bool onSale = slot >= 0 && session.State.ShelfRemaining[slot] > 0;
-            Assert.That(Find(item, "m_btnDetailCardBuy").activeSelf, Is.EqualTo(onSale), $"链卡 {cardIcon} 单独判断在售");
+            Assert.That(Find(item, "m_btnDetailCardBuy").activeInHierarchy, Is.EqualTo(onSale), $"链卡 {cardIcon} 单独判断在售");
+            Assert.That(Find(item, "m_textDetailCardPrice").GetComponent<Text>().isActiveAndEnabled, Is.EqualTo(onSale));
             if (onSale)
                 Assert.That(Find(item, "m_textDetailCardPrice").GetComponent<Text>().text,
                     Is.EqualTo(MergeGame.ShelfSlotPrice(session.Rules, session.State, slot).Price.ToString()), cardIcon);
@@ -319,7 +374,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return TrackFlightsWhileShooting(session, flights, () =>
             {
                 rejected |= TipText() == G.R(51000052);
-                depots.Add((Time.frameCount, DepotCount(), buy.activeSelf,
+                depots.Add((Time.frameCount, DepotCount(), buy.activeInHierarchy,
                     flyCanvas.overrideSorting && flyCanvas.sortingOrder > detailCanvas.sortingOrder &&
                     (bag == null || flyCanvas.sortingOrder > bag.sortingOrder)));
                 if (Exists("MergeRewardDepot"))

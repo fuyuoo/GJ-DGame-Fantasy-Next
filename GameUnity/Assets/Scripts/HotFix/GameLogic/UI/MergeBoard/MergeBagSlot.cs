@@ -46,10 +46,12 @@ namespace GameLogic
             if (filled && m_piece != piece)
             {
                 m_piece = piece;
-                // SetSprite 只兑现最后一次请求，等待期间隐藏上一枚棋子的图标。
-                m_btnPiece.image.enabled = false;
-                m_btnPiece.image.SetSprite(MergeIcons.Piece(piece),
-                    callback: image => image.enabled = true, cancellationToken: token);
+                // SetSprite 只兑现最后一次请求，失败时不会回调。清掉旧图并保留透明射线区，仍能点按取出。
+                var icon = m_btnPiece.image;
+                icon.sprite = null;
+                icon.color = Color.clear;
+                icon.SetSprite(MergeIcons.Piece(piece), callback: image => image.color = Color.white,
+                    cancellationToken: token);
             }
             m_btnExpand.gameObject.SetActive(expandable);
             if (expandable)
@@ -63,7 +65,7 @@ namespace GameLogic
         {
             StopHint();
             var image = m_btnPiece.image;
-            if (m_piece != pieceId || !image.isActiveAndEnabled)
+            if (m_piece != pieceId || !image.isActiveAndEnabled || image.sprite == null)
                 return;
 
             var bounds = RectTransformUtility.CalculateRelativeRectTransformBounds(viewport, image.rectTransform);

@@ -46,10 +46,55 @@ public sealed partial class OfflineMergeBoardTests
 
     private static void ArrangeBag(MergeRules production, MergeRuleSources tables)
     {
+        ArrangeScrollableBag(production, tables);
         var pieces = production.Pieces.Values.Where(p => p.Kind == PieceKind.Product)
             .OrderBy(p => p.Id).Take(3).ToArray();
         ArrangeCells(production, tables, i => i < pieces.Length
             ? (pieces[i].Id, CellState.Normal) : (0, CellState.Empty));
+    }
+
+    // 五列七排，第二排有一个可见报价。容量和价表均由临时档提供，调正式表不改变滚动条件。
+    private static void ArrangeScrollableBag(MergeRules production, MergeRuleSources tables)
+    {
+        tables.Settings = BagSettings(production.Settings, 8, 32, production.Settings.InitialDiamond);
+        tables.BackpackExpansions = Enumerable.Range(9, 24)
+            .Select(slots => new MergeBackpackExpansion(slots, 10)).ToArray();
+    }
+
+    [UnityTest]
+    public IEnumerator BackpackMissingIconStillAllowsTakingThePiece() =>
+        Run(OnPointerBoard(CheckMissingBagIcon, ArrangeBag));
+
+    private static IEnumerator CheckMissingBagIcon(IMergeBoardSession session)
+    {
+        int previous = session.State.Cells[0];
+        int current = session.State.Cells[1];
+        yield return DragToBag(1);
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包");
+        var bag = GameModule.UIModule.GetWindow<MergeBackpackUI>();
+        var slot = bag.CreateWidgetByPrefab<MergeBagSlot>(Find(bag.gameObject, "m_itemBagSlot"));
+        try
+        {
+            slot.Init(false, () => session.TrySubmit(MergeCommand.TakeFromBag(0), out _), null, null);
+            var body = Find(slot.gameObject, "m_btnPiece");
+            var icon = body.GetComponent<Image>();
+            slot.Show(true, true, previous, false, 0, default);
+            yield return WaitFor(() => icon.sprite?.name == TbMergePieceConfig.DataMap[previous].Icon, "旧棋子已显示");
+            // 取消和失败都不会回调 SetSprite，复用格子后不能露出旧图或丢失取出触区。
+            slot.Show(true, true, current, false, 0, new System.Threading.CancellationToken(true));
+            yield return null;
+            yield return ClickDetailButton(body);
+            Assert.That(session.State.Backpack, Is.Empty);
+            Assert.That(session.State.Cells[1], Is.EqualTo(current));
+            Assert.That(icon.sprite, Is.Null);
+            Assert.That(icon.color.a, Is.Zero);
+        }
+        finally
+        {
+            slot.Destroy();
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+        }
     }
 
     private static IEnumerator CheckBackpackScreen(IMergeBoardSession session, RenderTexture target)
@@ -70,8 +115,7 @@ public sealed partial class OfflineMergeBoardTests
         var sixth = ScreenCenter(Find("MergeBagSlot5"));
         Assert.That(sixth.x, Is.EqualTo(first.x).Within(1), "第六格换行");
         Assert.That(sixth.y, Is.LessThan(first.y));
-        yield return WaitFor(() => Enumerable.Range(0, 3).All(i =>
-            BagSlot(i, "m_btnPiece").GetComponent<Image>().enabled), "三枚真实棋子加载完成");
+        yield return WaitForIcons(session);
         AssertBag(session);
         int max = session.Rules.Settings.BackpackMaxSlots;
         Assert.That(Exists($"MergeBagSlot{max}"), Is.False, "末排不补格");
@@ -84,7 +128,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Find("BagLamp").activeInHierarchy, Is.True, "柜顶单灯");
         var entry = ScreenCenter(Find("m_btnBag"));
         Assert.That(RaycastTop(entry).transform.IsChildOf(window.transform), Is.True, "遮罩拦截底层背包入口");
-        var viewport = window.GetComponentInChildren<ScrollRect>().viewport.gameObject;
+        var viewport = Find("m_scrollBagSlots").GetComponent<ScrollRect>().viewport.gameObject;
         var bounds = ScreenRect(viewport, camera);
         Assert.That(Contains(bounds, ScreenRect(BagSlot(0, "m_btnPiece"), camera)), Is.True, "第一排棋子完整");
         var info = BagSlot(0, "m_btnBagInfo");
@@ -99,16 +143,14 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(bounds.Overlaps(ScreenRect(last, camera)), Is.False, "末格初始在视口外");
         var expand = BagSlot(state.BackpackCapacity, "m_btnExpand");
         Assert.That(Shown("m_textBagName"), Is.EqualTo("Backpack"), "英文环境首次打开");
-        Assert.That(Find(expand, "m_textBagExpandLabel").GetComponent<Text>().text, Is.EqualTo("Expand"));
+        Assert.That(EnabledGraphic<Text>(Find(expand, "m_textBagExpandLabel")).text, Is.EqualTo("Expand"));
         foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
         {
             GameModule.LocalizationModule.SetLanguage(locale);
             yield return null;
             Assert.That(Shown("m_textBagName"), Is.EqualTo(G.R(51000001)));
-            var label = Find(expand, "m_textBagExpandLabel");
-            Assert.That(label.activeInHierarchy, Is.True);
-            Assert.That(label.GetComponent<Text>().text, Is.EqualTo(G.R(51000300)));
-            Assert.That(BagSlot(state.BackpackCapacity, "m_textExpandPrice").GetComponent<Text>().text,
+            Assert.That(EnabledGraphic<Text>(Find(expand, "m_textBagExpandLabel")).text, Is.EqualTo(G.R(51000300)));
+            Assert.That(EnabledGraphic<Text>(BagSlot(state.BackpackCapacity, "m_textExpandPrice")).text,
                 Is.EqualTo(session.Rules.BackpackExpandPrices[state.BackpackCapacity + 1].ToString()));
             yield return CaptureSettled($"{target.name}-{locale}", target: target);
         }
@@ -171,7 +213,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
-    public IEnumerator BackpackDetailReturnsLayerByLayer() => Run(OnDetailBoard(BackpackDetailNavigation));
+    public IEnumerator BackpackDetailReturnsLayerByLayer() => Run(OnDetailBoard(BackpackDetailNavigation, scrollableBag: true));
 
     private static IEnumerator BackpackDetailNavigation(IMergeBoardSession session, DetailCells cells)
     {
@@ -234,7 +276,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(session.State.Backpack, Is.EqualTo(stored));
         yield return ClickDetailButton(body);
         Assert.That(session.State.Backpack, Is.EqualTo(new[] { 504 }));
-        yield return WaitFor(() => body.GetComponent<Image>().enabled, "前移后的棋子已加载");
+        yield return WaitForIcons(session);
         AssertBag(session);
         yield return OpenBagDetail(0, 504);
         yield return CloseDetailOnce();
@@ -245,7 +287,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
-    public IEnumerator BackpackDetailResetsOnRestoreAndBoardClose() => Run(OnDetailBoard(BackpackDetailRecovery));
+    public IEnumerator BackpackDetailResetsOnRestoreAndBoardClose() => Run(OnDetailBoard(BackpackDetailRecovery, scrollableBag: true));
 
     private static IEnumerator BackpackDetailRecovery(IMergeBoardSession session, DetailCells cells)
     {
@@ -300,7 +342,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(BagSlot(index, "m_btnBagInfo"));
         yield return WaitFor(() => DetailShown() && !DetailAnimating(), "背包右上角打开详情");
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)));
-        Assert.That(Find("m_imgDetailIcon").GetComponent<Image>().sprite.name,
+        Assert.That(EnabledGraphic<Image>(Find("m_imgDetailIcon")).sprite.name,
             Is.EqualTo(TbMergePieceConfig.DataMap[piece].Icon));
         Assert.That(Find(ChainCard(piece), "m_imgDetailCardSelected").activeInHierarchy, Is.True);
     }
@@ -342,7 +384,7 @@ public sealed partial class OfflineMergeBoardTests
         var badge = Find(card, "m_btnDetailCardCount");
         Assert.That(badge.activeInHierarchy, Is.EqualTo(expected > 0));
         if (expected > 0)
-            Assert.That(Find(badge, "m_textDetailCardCount").GetComponent<Text>().text, Is.EqualTo(expected.ToString()));
+            Assert.That(EnabledGraphic<Text>(Find(badge, "m_textDetailCardCount")).text, Is.EqualTo(expected.ToString()));
         return badge;
     }
 
@@ -356,7 +398,8 @@ public sealed partial class OfflineMergeBoardTests
             bool hinted = expected.Contains(i);
             if (hinted)
                 Assert.That(icon.isActiveAndEnabled, Is.True, $"格 {i} 棋子可见");
-            Assert.That(icon.color != Color.white, Is.EqualTo(hinted), $"格 {i} 提示色");
+            var normal = icon.sprite == null ? Color.clear : Color.white;
+            Assert.That(icon.color != normal, Is.EqualTo(hinted), $"格 {i} 提示色");
             Assert.That(icon.transform.localScale != Vector3.one, Is.EqualTo(hinted), $"格 {i} 缩放");
         }
         foreach (int cell in new[] { 32, 33 })
@@ -379,7 +422,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return DragDetailToBottom(Find("m_scrollDetail").GetComponent<ScrollRect>());
             var product = DetailCards("m_gridDetailProducts").Single(card =>
-                Find(card, "m_btnDetailCard").GetComponent<Image>().sprite.name == TbMergePieceConfig.DataMap[901].Icon);
+                EnabledGraphic<Image>(Find(card, "m_btnDetailCard")).sprite.name == TbMergePieceConfig.DataMap[901].Icon);
             yield return ClickDetailButton(CountBadge(product, 4));
         }
 
@@ -467,7 +510,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(BagIcon(0).gameObject);
         Assert.That(session.State.Backpack[0], Is.EqualTo(902), "提示期间取出，下一格补位");
         AssertBagHints();
-        yield return WaitFor(() => BagIcon(0).enabled, "复用后新图标已显示");
+        yield return WaitForIcons(session);
         Assert.That(BagIcon(0).sprite.name, Is.EqualTo(TbMergePieceConfig.DataMap[902].Icon));
         yield return new WaitForSeconds(.15f);
         AssertBagHints();
@@ -493,10 +536,10 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return WaitFor(() => Exists("MergeBagSlot31"), "末排两格");
             yield return null;
-            var scroll = Find(nameof(MergeBackpackUI)).GetComponentInChildren<ScrollRect>();
+            var scroll = Find("m_scrollBagSlots").GetComponent<ScrollRect>();
             var last = BagSlot(31, "m_btnExpand");
             Assert.That(last.activeInHierarchy, Is.True);
-            Assert.That(BagSlot(31, "m_textExpandPrice").GetComponent<Text>().text, Is.EqualTo("23"));
+            Assert.That(EnabledGraphic<Text>(BagSlot(31, "m_textExpandPrice")).text, Is.EqualTo("23"));
             SwipeBag(scroll.gameObject, ScreenSize(scroll.gameObject).y * .55f);
             yield return null;
             Assert.That(session.State.Diamond, Is.EqualTo(28), "滑到底不消费");
@@ -559,7 +602,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return ClickDetailButton(BagSlot(1, "m_btnExpand"));
             Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
             Assert.That(Shown("m_textDiamond"), Is.EqualTo("0"));
-            Assert.That(BagSlot(2, "m_textExpandPrice").GetComponent<Text>().text, Is.EqualTo("9"));
+            Assert.That(EnabledGraphic<Text>(BagSlot(2, "m_textExpandPrice")).text, Is.EqualTo("9"));
             yield return ClickDetailButton(BagSlot(2, "m_btnExpand"));
             Assert.That(TipText(), Is.EqualTo(G.R(Texts.NoDiamond)));
             Assert.That(session.State.Diamond, Is.Zero);

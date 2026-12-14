@@ -53,7 +53,7 @@ namespace GameLogic
         /// <summary>合成链详情页栈顶这一层；为空时详情页关闭。</summary>
         public MergePieceDetailData Detail;
         /// <summary>
-        /// 这次重算要提示（抖动并闪光）的棋盘格，按下标升序：点数量角标的同种棋子，或关回棋盘时的来源发射器。
+        /// 这次重算要提示（抖动并闪光）的棋盘格，按下标升序，包括非背包入口点数量角标的同种棋子，或关回棋盘时的来源发射器。
         /// 只在发出提示的那一次重算里有值。
         /// </summary>
         public readonly List<int> Hints = new();

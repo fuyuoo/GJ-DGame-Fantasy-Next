@@ -446,9 +446,10 @@ public sealed class OnlineMergeBoardTests
             yield return WaitForIdle();
         }
         yield return WaitFor(() => session.State.ShelfRevision > 0, "经营日已解锁，货架结算完成");
-        int slot = Enumerable.Range(0, MergeShopSettings.ShelfSlots)
-            .Where(i => session.State.ShelfRemaining[i] >= 2)
+        int CheapestSlot() => Enumerable.Range(0, MergeShopSettings.ShelfSlots)
+            .Where(i => session.State.ShelfRemaining[i] > 0)
             .OrderBy(i => MergeGame.ShelfSlotPrice(session.Rules, session.State, i).Price).First();
+        int slot = CheapestSlot();
         int piece = session.State.ShelfPieces[slot];
         yield return StoreAndInspect(session, piece);
         var before = session.State;
@@ -463,15 +464,27 @@ public sealed class OnlineMergeBoardTests
         Assert.That(session.State.RewardDepot, Is.EqualTo(before.RewardDepot.Append(piece)));
         yield return CaptureSettled("bag-buy-confirmed");
 
+        // 按首单后的可售库存和价格重新挑选，不要求同一格能买两次。
+        int nextSlot = CheapestSlot();
+        int nextPiece = session.State.ShelfPieces[nextSlot];
+        if (nextPiece != piece)
+        {
+            yield return CloseDetailOnce();
+            yield return WaitDetailClosed("返回背包，准备另一件在售商品");
+            yield return ClickDetailButton(Find("m_btnCloseBag"));
+            yield return StoreAndInspect(session, nextPiece);
+            yield return online.AssertConfirmedAsPredicted("第二笔直购前入包");
+        }
+        var second = session.State;
+        int nextPrice = MergeGame.ShelfSlotPrice(session.Rules, second, nextSlot).Price;
         // 第二件在飞行时放行一条确认摘要冲突的回执，客户端应按服务器真实存档恢复。
         online.HoldFirstConfirmation = true;
         online.CorruptHeldDigest = true;
         float speed = Time.timeScale;
-        int nextPrice = MergeGame.ShelfSlotPrice(session.Rules, session.State, slot).Price;
         try
         {
             Time.timeScale = 0.05f;
-            yield return ClickDetailButton(Find(ChainCard(piece), "m_btnDetailCardBuy"));
+            yield return ClickDetailButton(Find(ChainCard(nextPiece), "m_btnDetailCardBuy"));
             yield return WaitFor(() => online.HeldConfirmation != null, "暂扣第二笔购买确认");
             Assert.That(FlyingIcons(), Has.Length.EqualTo(1));
             Release(ref online.HeldConfirmation);
@@ -485,9 +498,10 @@ public sealed class OnlineMergeBoardTests
         Assert.That(Exists(nameof(MergePieceDetailUI)), Is.False);
         Assert.That(Find("m_tfRewardFly").GetComponent<Canvas>().overrideSorting, Is.False);
         Assert.That(session.State.Diamond, Is.EqualTo(before.Diamond - price - nextPrice));
-        Assert.That(session.State.ShelfRemaining[slot], Is.EqualTo(before.ShelfRemaining[slot] - 2));
-        Assert.That(session.State.Backpack, Is.EqualTo(before.Backpack));
-        Assert.That(session.State.RewardDepot, Is.EqualTo(before.RewardDepot.Append(piece).Append(piece)));
+        Assert.That(session.State.ShelfRemaining, Is.EqualTo(second.ShelfRemaining
+            .Select((count, i) => i == nextSlot ? count - 1 : count)));
+        Assert.That(session.State.Backpack, Is.EqualTo(second.Backpack));
+        Assert.That(session.State.RewardDepot, Is.EqualTo(before.RewardDepot.Append(piece).Append(nextPiece)));
         AssertBag(session);
         yield return CaptureSettled("bag-buy-restored");
         yield return ClickDetailButton(Find("m_btnCloseBag"));

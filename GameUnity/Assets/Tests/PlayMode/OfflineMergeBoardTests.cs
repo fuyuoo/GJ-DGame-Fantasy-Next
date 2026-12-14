@@ -1875,20 +1875,28 @@ public sealed partial class OfflineMergeBoardTests
         {
             bool unlocked = i < state.BackpackCapacity;
             bool filled = i < state.Backpack.Count;
-            Assert.That(BagSlot(i, "m_goUnlocked").activeSelf, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
-            Assert.That(BagSlot(i, "m_goLocked").activeSelf, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
+            Assert.That(BagSlot(i, "m_goUnlocked").activeInHierarchy, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
+            Assert.That(BagSlot(i, "m_goLocked").activeInHierarchy, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
             var item = BagSlot(i, "m_btnPiece");
-            Assert.That(item.gameObject.activeSelf, Is.EqualTo(filled), $"背包第 {i} 格棋子");
+            Assert.That(item.activeInHierarchy, Is.EqualTo(filled), $"背包第 {i} 格棋子");
             var info = BagSlot(i, "m_btnBagInfo");
             Assert.That(info.activeInHierarchy, Is.EqualTo(filled), $"背包第 {i} 格详情入口");
             if (filled)
             {
-                Assert.That(info.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyBagInfo"));
-                Assert.That(item.GetComponent<Image>().sprite.name,
+                Assert.That(EnabledGraphic<Image>(info).sprite.name, Is.EqualTo("MelodyBagInfo"));
+                var icon = EnabledGraphic<Image>(item);
+                Assert.That(icon.color.a, Is.GreaterThan(0), $"背包第 {i} 格棋子可见");
+                Assert.That(icon.sprite.name,
                     Is.EqualTo(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon), $"背包第 {i} 格图标");
             }
-            Assert.That(BagSlot(i, "m_btnExpand").gameObject.activeSelf,
-                Is.EqualTo(i == state.BackpackCapacity), $"背包第 {i} 格扩容按钮");
+            bool expandable = i == state.BackpackCapacity && session.Rules.BackpackExpandPrices.ContainsKey(i + 1);
+            Assert.That(BagSlot(i, "m_btnExpand").activeInHierarchy, Is.EqualTo(expandable), $"背包第 {i} 格扩容按钮");
+            if (expandable)
+            {
+                Assert.That(EnabledGraphic<Text>(BagSlot(i, "m_textBagExpandLabel")).text, Is.EqualTo(G.R(51000300)));
+                Assert.That(EnabledGraphic<Text>(BagSlot(i, "m_textExpandPrice")).text,
+                    Is.EqualTo(session.Rules.BackpackExpandPrices[i + 1].ToString()));
+            }
         }
     }
 
@@ -2327,7 +2335,7 @@ public sealed partial class OfflineMergeBoardTests
         for (int i = 0; i < state.Backpack.Count && Exists($"MergeBagSlot{i}"); i++)
         {
             var icon = BagSlot(i, "m_btnPiece").GetComponent<Image>();
-            if (!icon.enabled || icon.sprite?.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
+            if (!icon.isActiveAndEnabled || icon.sprite?.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
                 return false;
         }
         return true;

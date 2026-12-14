@@ -13,6 +13,7 @@ internal static class DetailShopCases
     [
         (nameof(ChainCardShowsBuyWhenOnTheShelf), ChainCardShowsBuyWhenOnTheShelf),
         (nameof(BackpackShopTracksEachCardAcrossShelfChanges), BackpackShopTracksEachCardAcrossShelfChanges),
+        (nameof(BackpackLastSaleStopsShopNavigationBeforeLanding), BackpackLastSaleStopsShopNavigationBeforeLanding),
         (nameof(BuyingFromTheDetailSubmitsAShelfPurchase), BuyingFromTheDetailSubmitsAShelfPurchase),
         (nameof(DetailRapidPurchasesSettleEachAvailablePiece), DetailRapidPurchasesSettleEachAvailablePiece),
         (nameof(GoShopVisibility), GoShopVisibility),
@@ -144,6 +145,22 @@ internal static class DetailShopCases
         board.View.CompleteAll();
         Check.Sequence([ShelfChainLow], board.Session.State.Backpack, "不占存物格");
         Check.Sequence([piece], board.Session.State.RewardDepot, "只入仓一次");
+    }
+
+    private static void BackpackLastSaleStopsShopNavigationBeforeLanding()
+    {
+        var board = ShelfBoard();
+        int piece = board.View.Data.ShelfSlots[0].Piece;
+        var detail = Open(board, piece, MergeDetailContext.Backpack);
+        Check.True(detail.GoShop, "同链仍有货时能前往商城");
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), "买走第 0 格唯一一件");
+        Check.True(Card(board, piece, "落地前").OnSale, "售罄后保留连点报价");
+        Check.True(!detail.GoShop, "同链售罄立即隐藏前往商城");
+        board.Logic.GoShop();
+        Check.Equal(0, board.View.ShopOpens, "暂留报价不能跳转商城");
+        Check.True(board.View.Data.Detail is { Context: MergeDetailContext.Backpack }, "仍在背包详情");
+        board.View.CompleteAll();
+        ExpectNoBuy(Card(board, piece, "落地后"), "落地后移除暂留报价");
     }
 
     /// <summary>
