@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using Spine.Unity;
 using UnityEngine;
@@ -12,38 +13,27 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 体力不足弹窗（#197，来源 UI_Energy_Recharge）：只看界面节点、动效与飞行。买体力的判定、扣钻与落地时机、提示文字由
+/// 体力不足弹窗（#356）：只看界面节点、动效与飞行。买体力的判定、扣钻与落地时机、提示文字由
 /// 共享玩法与 GameClientTests 的 ShopCases 覆盖。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    /// <summary>
-    /// 来源 <c>dump-shop-08-popup-priced.txt</c>（有价态）里的屏幕矩形（左下原点），按本工程节点名列出；
-    /// 末档态 <c>dump-shop-09</c> 除划线原价一排隐藏外相同。来源名见节点改名对照。
-    /// </summary>
+    // #356 桌面 PSD，左上原点。面板和标题装饰的边界包含图层效果，文字与价格另验。
     private static readonly (string Node, Rect Source)[] s_sourceStaminaPopupRects =
     {
-        ("m_canvasGroupStaminaMascotBody", Rect.MinMaxRect(441, 1322, 779, 1661)),
-        ("m_goStaminaMascotPaw", Rect.MinMaxRect(441, 1322, 779, 1661)),
-        ("m_rectStaminaPanel", Rect.MinMaxRect(0, 854, 1220, 2192)),
-        ("BigBg_p_shop_energy", Rect.MinMaxRect(0, 854, 1220, 2192)),
-        ("m_textStaminaRecovery", Rect.MinMaxRect(99, 1868, 1115, 1922)),
-        ("TXT_1_23_90_25_2", Rect.MinMaxRect(238, 2043, 972, 2144)),
-        ("fx_shop_diamond_glow", Rect.MinMaxRect(548, 1466, 672, 1579)),
-        ("BigBg_shop_outofenergy_pic", Rect.MinMaxRect(224, 1246, 995, 1817)),
-        ("m_btnBuyStamina", Rect.MinMaxRect(310, 915, 910, 1125)),
-        ("m_imgStaminaPriceDiamond", Rect.MinMaxRect(665, 981, 774, 1070)),
-        ("m_textStaminaPrice", Rect.MinMaxRect(413, 925, 642, 1135)),
-        ("m_imgStaminaOriginalDiamond", Rect.MinMaxRect(647, 1136, 733, 1207)),
-        ("m_textStaminaOriginalPrice", Rect.MinMaxRect(505, 1134, 636, 1214)),
-        ("m_imgStaminaStrike", Rect.MinMaxRect(469, 1150, 747, 1194)),
-        ("m_textStaminaAmount", Rect.MinMaxRect(450, 1223, 755, 1358)),
-        ("m_btnCloseStaminaPopup", Rect.MinMaxRect(1047, 2037, 1183, 2173)),
+        ("Panel_Group", new Rect(24, 710, 1032, 1066)),
+        ("Bg_title_tip", new Rect(0, 410, 1080, 450)),
+        ("BigBg_s_paint01", new Rect(248, 1069, 559, 285)),
+        ("EnergyBoltLeft", new Rect(348, 1079, 212, 253)),
+        ("EnergyBoltRight", new Rect(527, 1099, 204, 227)),
+        ("m_imgStaminaBolt", new Rect(449, 1068, 194, 232)),
+        ("m_btnBuyStamina", new Rect(278, 1487, 526, 174)),
+        ("m_btnCloseStaminaPopup", new Rect(927, 723, 120, 120)),
     };
 
     /// <summary>
     /// 受控的体力商品（数值取 spec #191 示例）：免费 <paramref name="free"/> 次，阶梯价 <paramref name="prices"/>（默认 [10, 20, 30]，
-    /// 都是两位数，价格行矩形按两位数宽度比对），每次 <paramref name="perPurchase"/> 体力，购买后上限 <paramref name="cap"/>。
+    /// 用例可另外指定长价），每次 <paramref name="perPurchase"/> 体力，购买后上限 <paramref name="cap"/>。
     /// 商品 ID、日重置偏移与货架字段沿用正式表，用例不断言它们。
     /// </summary>
     private static MergeShopSettings StaminaShop(MergeShopSettings production, int free, IReadOnlyList<int> prices = null,
@@ -53,7 +43,10 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>体力为 0 的受控棋盘（手动发射器在 <c>Emitter</c>），打开棋盘页后执行 <paramref name="steps"/>，最后关棋盘页并清理。</summary>
     private static IEnumerator OnStaminaBoard(Func<MergeShopSettings, MergeShopSettings> shop, int diamond,
-        Func<IMergeBoardSession, int, IEnumerator> steps)
+        Func<IMergeBoardSession, int, IEnumerator> steps) => OnStaminaBoardWithRecovery(shop, diamond, steps, null);
+
+    private static IEnumerator OnStaminaBoardWithRecovery(Func<MergeShopSettings, MergeShopSettings> shop, int diamond,
+        Func<IMergeBoardSession, int, IEnumerator> steps, int? recoverSeconds)
     {
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
@@ -61,7 +54,8 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var config = ProductionRules(production, stamina: 0, diamond: diamond, shop: shop(production.Shop));
+            var config = ProductionRules(production, stamina: 0, diamond: diamond, shop: shop(production.Shop),
+                staminaRecoverSeconds: recoverSeconds);
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, config.Rules);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -85,6 +79,11 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OpenStaminaPopup(int emitter)
     {
         yield return Tap(emitter);
+        yield return ActivateStaminaEmitter(emitter);
+    }
+
+    private static IEnumerator ActivateStaminaEmitter(int emitter)
+    {
         yield return Tap(emitter);
         yield return WaitFor(() => Exists(nameof(MergeStaminaPopupUI)) && Exists("m_btnBuyStamina"), "弹出体力不足弹窗");
         yield return WaitFor(() => PlayingAnimations().Length == 0, "开窗动效播完");
@@ -104,11 +103,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureSettled("stamina-popup-open");
     }
 
-    /// <summary>
-    /// 弹窗按来源 1080 宽适配：免费、有价、末档三种状态下，开窗动效播完后关键节点的屏幕矩形换算到来源屏幕尺寸，
-    /// 各边与来源 dump 相差不超过 <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素（只比显示的节点）；全屏压暗盖满屏幕；
-    /// 文字与显隐照来源 UI_Energy_Recharge_Logic：免费只显示“免费”，有价显示当前价与钻石，有原价时显示划线原价一排。
-    /// </summary>
+    /// <summary>按 PSD 比较图层矩形，同时验证免费、现价与原价、末档以及长价的可见性。</summary>
     [UnityTest]
     public IEnumerator StaminaPopupMatchesTheSourceLayout() => Run(StaminaPopupMatchesTheSourceLayoutSteps());
 
@@ -121,6 +116,8 @@ public sealed partial class OfflineMergeBoardTests
             (session, emitter) => AssertStaminaPopupState(session, emitter, "priced", false, 10, 30));
         yield return OnStaminaBoard(shop => StaminaShop(shop, 0, new[] { 30 }), 0,
             (session, emitter) => AssertStaminaPopupState(session, emitter, "last-tier", false, 30, -1));
+        yield return OnStaminaBoard(shop => StaminaShop(shop, 0, new[] { 123456789, 1234567890 }), 0,
+            (session, emitter) => AssertStaminaPopupState(session, emitter, "long", false, 123456789, 1234567890));
     }
 
     private static IEnumerator AssertStaminaPopupState(IMergeBoardSession session, int emitter, string state, bool free,
@@ -131,7 +128,7 @@ public sealed partial class OfflineMergeBoardTests
 
         var popup = Find(nameof(MergeStaminaPopupUI));
         var rules = session.Rules;
-        var title = Find(popup, "TXT_1_23_90_25_2");
+        var title = Find(popup, "m_textStaminaTitle");
         Assert.That(title.GetComponent<Text>().text, Is.EqualTo(G.R(title.GetComponent<UITextIDBinder>().TextID)), "标题");
         Assert.That(Shown("m_textStaminaRecovery"),
             Is.EqualTo(G.R(Texts.StaminaRecovery, rules.Settings.StaminaRecoverSeconds / 60)), "说明文字的分钟数取配置");
@@ -139,8 +136,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_textStaminaFree"), Is.EqualTo(free), $"{state}：免费文字");
         if (free)
             Assert.That(Shown("m_textStaminaFree"), Is.EqualTo(G.R(Texts.Free)));
-        Assert.That(Exists("m_textStaminaPrice") && Exists("m_imgStaminaPriceDiamond"), Is.EqualTo(!free),
-            $"{state}：当前价与钻石图标");
+        foreach (var node in new[] { "m_textStaminaPrice", "m_imgStaminaPriceDiamond" })
+            Assert.That(Exists(node), Is.EqualTo(!free), $"{state}：当前价与钻石图标 {node}");
         if (!free)
             Assert.That(Shown("m_textStaminaPrice"), Is.EqualTo(price.ToString()), $"{state}：当前价");
         bool original = originalPrice >= 0;
@@ -150,50 +147,156 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Shown("m_textStaminaOriginalPrice"), Is.EqualTo(originalPrice.ToString()), $"{state}：划线原价");
 
         var camera = popup.GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var offsets = s_sourceStaminaPopupRects.Where(item => Find(popup, item.Node).activeInHierarchy).Select(item =>
+        AssertStaminaLayout(popup, camera);
+        var priceNode = Find(popup, "m_textStaminaPrice").GetComponent<Text>();
+        var originalNode = Find(popup, "m_textStaminaOriginalPrice").GetComponent<Text>();
+        if (free)
+            Assert.That(priceNode.text, Is.Empty, "免费时清空当前价");
+        if (!original)
+            Assert.That(originalNode.text, Is.Empty, "无原价时清空划线价");
+        if (!free)
         {
-            var shown = SourceScreenRect(Find(popup, item.Node), camera);
-            float offset = new[] { shown.xMin - item.Source.xMin, shown.yMin - item.Source.yMin,
-                shown.xMax - item.Source.xMax, shown.yMax - item.Source.yMax }.Max(value => Mathf.Abs(value));
-            return (Text: $"{item.Node} {RectText(shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
-        }).ToArray();
-        Assert.That(offsets.Length, Is.GreaterThanOrEqualTo(10), $"{state}：比较的节点数");
-        Assert.That(offsets.Where(item => item.Offset > SOURCE_LAYOUT_TOLERANCE).Select(item => item.Text), Is.Empty,
-            $"{state}：与来源屏幕矩形的偏差不超过 {SOURCE_LAYOUT_TOLERANCE} 像素（{Screen.width}×{Screen.height} 换算到 1220×2656）");
-        var dim = SourceScreenRect(Find(popup, "Bigbg_cover"), camera);
-        Assert.That(dim.xMin <= 0 && dim.yMin <= 0 && dim.xMax >= s_sourceScreen.x && dim.yMax >= s_sourceScreen.y, Is.True,
-            $"全屏压暗 {RectText(dim)} 盖满屏幕");
+            var button = ScreenRect(Find("m_btnBuyStamina"), camera);
+            Assert.That(Contains(button, ScreenRect(priceNode.gameObject, camera)), Is.True);
+            Assert.That(Contains(button, ScreenRect(Find("m_imgStaminaPriceDiamond"), camera)), Is.True);
+            AssertSingleLine(priceNode);
+        }
+        if (original)
+            AssertSingleLine(originalNode);
     }
 
-    /// <summary>两个吉祥物 Spine（身体、爪子）有骨骼数据，经 <see cref="SkeletonGraphic.Animation"/> 取到的 idle 循环在播。</summary>
-    [UnityTest]
-    public IEnumerator StaminaPopupPlaysItsSpine() => Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, StaminaPopupPlaysItsSpineSteps));
+    private static void AssertSingleLine(Text text)
+    {
+        Assert.That(text.isActiveAndEnabled, Is.True, text.name);
+        Assert.That(text.cachedTextGenerator.lineCount, Is.EqualTo(1), text.name);
+        Assert.That(text.cachedTextGenerator.characterCountVisible, Is.EqualTo(text.text.Length), text.name);
+    }
 
-    private static IEnumerator StaminaPopupPlaysItsSpineSteps(IMergeBoardSession session, int emitter)
+    private static void AssertStaminaLayout(GameObject popup, Camera camera)
+    {
+        var viewport = new Rect(0, 0, camera.pixelWidth, camera.pixelHeight);
+        var cover = Find(popup, "Bigbg_cover");
+        var dim = ScreenRect(cover, camera);
+        Assert.That(cover.GetComponent<CanvasRenderer>().GetInheritedAlpha(), Is.EqualTo(191f / 255f).Within(0.01f),
+            "遮罩保持原稿约 75% 压暗，透出棋盘");
+        Assert.That(Contains(dim, viewport), Is.True, $"全屏压暗 {dim} 盖满屏幕");
+        float scale = 1080f / viewport.width;
+        foreach (var (name, source) in s_sourceStaminaPopupRects)
+        {
+            var node = Find(popup, name);
+            var image = node.GetComponent<Image>();
+            Assert.That(image.isActiveAndEnabled && image.sprite != null && image.color.a > 0, Is.True, name);
+            var rect = ScreenRect(node, camera);
+            var center = (rect.center - viewport.center) * scale;
+            var psd = new Vector2(540 + center.x, 1200 - center.y);
+            Assert.That(Vector2.Distance(psd, source.center), Is.LessThan(SOURCE_LAYOUT_TOLERANCE), $"{name} 中心 {psd}");
+            Assert.That(Vector2.Distance(rect.size * scale, source.size), Is.LessThan(SOURCE_LAYOUT_TOLERANCE), $"{name} 尺寸");
+        }
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupShowsLightningAndGlow() =>
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, StaminaPopupShowsLightningAndGlowSteps));
+
+    private static IEnumerator StaminaPopupShowsLightningAndGlowSteps(IMergeBoardSession session, int emitter)
     {
         yield return OpenStaminaPopup(emitter);
-        var graphics = new[] { "m_canvasGroupStaminaMascotBody", "m_goStaminaMascotPaw" }
-            .Select(node => (Node: node, Graphic: Find(node).GetComponent<SkeletonGraphic>())).ToArray();
-        var before = new Dictionary<string, float>();
-        foreach (var (node, graphic) in graphics)
+        var popup = Find(nameof(MergeStaminaPopupUI));
+        Assert.That(popup.GetComponentsInChildren<SkeletonGraphic>(true), Is.Empty, "不再驱动吉祥物");
+        var main = Find(popup, "m_imgStaminaBolt").GetComponent<Image>();
+        Assert.That(main.isActiveAndEnabled, Is.True);
+        Assert.That(main.sprite.name, Is.EqualTo("MelodyEnergyBolt"));
+        var glow = Find(popup, "fx_shop_diamond_glow");
+        yield return WaitFor(() => glow.GetComponentsInChildren<ParticleSystem>().Any(p => p.particleCount > 0),
+            "闪电背后的粒子光效在播");
+        yield return CaptureSettled("stamina-popup-glow");
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupFitsScreensAndReadsBothLanguages() => Run(StaminaPopupScreens());
+
+    private static IEnumerator StaminaPopupScreens()
+    {
+        yield return LoadLogin();
+        var previous = GameModule.LocalizationModule.CurrentLanguage;
+        try
         {
-            Assert.That(graphic, Is.Not.Null, $"{node} 是 SkeletonGraphic");
-            Assert.That(graphic.SkeletonDataAsset.GetSkeletonData(true), Is.Not.Null, $"{node} 有骨骼数据");
-            var track = ((IAnimationStateComponent)graphic.Animation).AnimationState.GetTrack(0);
-            Assert.That(track, Is.Not.Null, $"{node} 第 0 轨有动画");
-            Assert.That(track.Animation.Name, Is.EqualTo("idle"), $"{node} 播 idle");
-            Assert.That(track.Loop, Is.True, $"{node} 循环");
-            before[node] = track.TrackTime;
+            foreach (var locale in new[] { LocalAreaType.EN, LocalAreaType.CN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                int minutes = locale == LocalAreaType.EN ? 7 : 2;
+                int amount = locale == LocalAreaType.EN ? 135 : 80;
+                foreach (var size in s_boardScreens)
+                {
+                    var target = new RenderTexture(size.x, size.y, 24) { name = $"stamina-{size.x}x{size.y}-{locale}" };
+                    var cameras = Camera.allCameras;
+                    try
+                    {
+                        foreach (var camera in cameras)
+                            camera.targetTexture = target;
+                        yield return null;
+                        yield return OnStaminaBoardWithRecovery(shop => StaminaShop(shop, 1, perPurchase: amount), 0,
+                            (session, emitter) => CheckStaminaScreen(session, emitter, target, amount, minutes), minutes * 60);
+                    }
+                    finally
+                    {
+                        foreach (var camera in cameras.Where(c => c != null))
+                            camera.targetTexture = null;
+                        target.Release();
+                        UnityEngine.Object.Destroy(target);
+                    }
+                }
+            }
         }
-        yield return new WaitForSeconds(0.3f);
-        foreach (var (node, graphic) in graphics)
-            Assert.That(((IAnimationStateComponent)graphic.Animation).AnimationState.GetTrack(0).TrackTime,
-                Is.GreaterThan(before[node]), $"{node} 的动画在推进");
-        yield return CaptureSettled("stamina-popup-spine");
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(previous);
+        }
+    }
+
+    private static IEnumerator CheckStaminaScreen(IMergeBoardSession session, int emitter, RenderTexture target, int amount, int minutes)
+    {
+        yield return OpenStaminaPopup(emitter);
+        var popup = Find(nameof(MergeStaminaPopupUI));
+        var camera = popup.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var viewport = new Rect(0, 0, target.width, target.height);
+        Assert.That(new Vector2(camera.pixelWidth, camera.pixelHeight), Is.EqualTo(viewport.size));
+        AssertStaminaLayout(popup, camera);
+        Assert.That(Shown("m_textStaminaTitle"), Is.EqualTo(G.R(51000019)));
+        Assert.That(Shown("m_textStaminaRecovery"), Is.EqualTo(G.R(Texts.StaminaRecovery, minutes)));
+        Assert.That(Shown("m_textStaminaAmount"), Is.EqualTo($"+{amount}"));
+        Assert.That(Shown("m_textStaminaFree"), Is.EqualTo(G.R(Texts.Free)));
+        foreach (var name in new[] { "m_textStaminaTitle", "m_textStaminaRecovery", "m_textStaminaAmount", "m_textStaminaFree" })
+            AssertSingleLine(Find(name).GetComponent<Text>());
+        yield return CaptureTarget(target, target.name);
+
+        void Press(string name)
+        {
+            var button = Find(name);
+            var rect = ScreenRect(button, camera);
+            Assert.That(Contains(viewport, rect), Is.True, name);
+            ScreenPointer.Press(rect.center, button).Release();
+        }
+
+        var before = session.State;
+        var plus = ScreenRect(Find("m_btnStaminaAdd"), camera).center;
+        Assert.That(RaycastTop(plus).transform.IsChildOf(popup.transform), Is.True, "遮罩挡住顶栏");
+        ScreenPointer.Press(plus).Release();
+        yield return new WaitForSeconds(0.25f);
+        Assert.That(Exists(nameof(MergeStaminaPopupUI)), Is.True, "点空白不关窗");
+        Assert.That(Exists(nameof(MergeShopUI)), Is.False, "点空白不穿透");
+        Press("m_btnCloseStaminaPopup");
+        yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)), "关闭按钮关窗");
+        Assert.That(session.State, Is.SameAs(before), "遮罩和关闭按钮不购买");
+        // 关闭未改变棋盘选中状态，已选中的发射器再点一次直接生产。
+        yield return ActivateStaminaEmitter(emitter);
+        Press("m_btnBuyStamina");
+        yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)) && PresentationLanded(session), "购买关窗并到账");
+        Assert.That(Shown("m_textStamina"), Is.EqualTo(amount.ToString()));
     }
 
     /// <summary>
-    /// 免费买一次：弹窗关闭；体力图标在奖励飞行层、排在弹窗之上，从吉祥物身体节点处起飞，落到顶栏体力图标；
+    /// 免费买一次：弹窗关闭；体力图标在奖励飞行层、排在弹窗之上，从前景闪电主图中心起飞，落到顶栏体力图标；
     /// 落地前体力数字不变，表现播完后体力加一份；同时连拍附件。
     /// </summary>
     [UnityTest]
@@ -204,17 +307,24 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return OpenStaminaPopup(emitter);
         int stamina = int.Parse(Shown("m_textStamina"));
-        var origin = Find("m_canvasGroupStaminaMascotBody").transform.position;
+        var bolt = Find("m_imgStaminaBolt");
+        var camera = bolt.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var origin = ScreenRect(bolt, camera).center;
         var target = Find("m_tfEnergyImg").transform.position;
         var flyCanvas = Find("m_tfRewardFly").GetComponent<Canvas>();
         var popupCanvas = Find(nameof(MergeStaminaPopupUI)).GetComponent<Canvas>();
         bool aboveWhilePopupShown = false;
         var flights = new List<Flight>();
+        var readings = new List<(int Frame, string Stamina)>();
         // 0.2 倍速播放，第一枚出现起每 0.4 秒连拍一张，盖过弹窗收起与起飞到落地。
         Time.timeScale = REWARD_FLY_TIME_SCALE;
-        yield return Click(Find("m_btnBuyStamina"));
+        var buy = Find("m_btnBuyStamina");
+        ScreenPointer.Press(ScreenRect(buy, camera).center, buy).Release();
+        Assert.That(Exists("m_textStaminaFree") && !Exists("m_imgStaminaPriceDiamond"), Is.True,
+            "领取免费体力后的收起帧仍显示本次报价");
         yield return TrackFlightsWhileShooting(session, flights, () =>
         {
+            readings.Add((Time.frameCount, Shown("m_textStamina")));
             if (popupCanvas != null && FlyingIcons().Length > 0)
             {
                 Assert.That(flyCanvas.overrideSorting && flyCanvas.sortingOrder > popupCanvas.sortingOrder, Is.True,
@@ -231,11 +341,14 @@ public sealed partial class OfflineMergeBoardTests
         foreach (var flight in icons)
         {
             Assert.That(flight.Layer, Is.EqualTo("m_tfRewardFly"));
-            Assert.That(Vector3.Distance(flight.Start, origin), Is.LessThan(0.15f * Vector3.Distance(origin, target)),
-                "从吉祥物身体节点处起飞");
+            Assert.That(Vector2.Distance(RectTransformUtility.WorldToScreenPoint(camera, flight.Start), origin), Is.LessThan(1f),
+                "从前景闪电主图中心起飞");
             Assert.That(Vector3.Distance(flight.Last, target), Is.LessThan(0.1f * Vector3.Distance(flight.Start, target)),
                 "落在顶栏体力图标");
         }
+        int first = icons.Min(icon => icon.LastFrame);
+        Assert.That(readings.Where(item => item.Frame < first).Select(item => item.Stamina), Is.Not.Empty.And.All.EqualTo(stamina.ToString()),
+            "首枚到达前体力数字不变");
         Assert.That(Shown("m_textStamina"), Is.EqualTo((stamina + session.Rules.Shop.StaminaPerPurchase).ToString()),
             "到达后体力数字增加");
         Assert.That(flyCanvas.overrideSorting, Is.False, "飞完回到随棋盘页排序");
