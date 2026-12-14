@@ -329,7 +329,7 @@ public sealed class OnlineMergeBoardTests
     public IEnumerator AutoEmitterFillsOnTheServer() => Run(PlayOnline(FillByAutoEmitter));
 
     /// <summary>
-    /// 新账号从顶栏打开商城：在线免费买一次，服务器确认后与本地预测一致；断开后在断网续玩中再买一次（扣第一档价），
+    /// 新账号从顶栏打开商城，在线买一次体力，服务器确认后与本地预测一致。断网续玩中再买一次，按配置即时扣钻，
     /// 自动重连恢复时商城关闭，补发得到确认后服务端状态与本地一致（#198）。
     /// </summary>
     [UnityTest]
@@ -1143,16 +1143,45 @@ public sealed class OnlineMergeBoardTests
             "邻格补满后不再自动补位");
     }
 
+    // 按 #191 从开局快照独立推算，先用免费次数，再按付费次数取阶梯价，末档封顶。
+    private static (int Stamina, int Diamond, int FreeUsed, int PriceTier)[] ExpectedStaminaPurchases(
+        IMergeBoardSession session)
+    {
+        var opening = session.State;
+        var shop = session.Rules.Shop;
+        Assert.That((opening.StaminaFreeUsed, opening.StaminaPriceTier), Is.EqualTo((0, 0)),
+            "联机新档应未使用免费次数，体力商品从第一档开始");
+
+        var expected = new (int, int, int, int)[2];
+        int diamond = opening.Diamond;
+        int cap = shop.StaminaCapAfterPurchase;
+        int lastTier = shop.StaminaPrices.Count - 1;
+        for (int i = 0; i < expected.Length; i++)
+        {
+            int count = i + 1;
+            int free = Math.Min(count, shop.StaminaFreePurchases);
+            int paid = count - free;
+            int price = paid == 0 ? 0 : shop.StaminaPrices[Math.Min(paid - 1, lastTier)];
+            if (diamond < price)
+                Assert.Fail($"联机新档第 {count} 次买体力钻石不足，需 {price}，剩余 {diamond}，还差 {price - diamond}");
+            long stamina = opening.Stamina + (long)count * shop.StaminaPerPurchase;
+            if (stamina > cap)
+                Assert.Fail($"联机新档第 {count} 次购买后体力为 {stamina}，上限 {cap}，超出 {stamina - cap}");
+
+            diamond -= price;
+            expected[i] = ((int)stamina, diamond, free, Math.Min(paid, lastTier));
+        }
+        return expected;
+    }
+
     // 正式表与新账号。发射器耗尽体力的触发另由离线用例验证，这里从棋盘的真实开窗入口购买。
     private static IEnumerator BuyFromStaminaPopupOnline(OnlineFixture online)
     {
         yield return online.Login();
         var session = online.BoardSession;
-        var shop = session.Rules.Shop;
+        var expected = ExpectedStaminaPurchases(session);
         var board = (IMergeBoardView)GameModule.UIModule.GetWindow<MergeBoardUI>();
-        var opening = session.State;
-        Assert.That((opening.StaminaFreeUsed, opening.StaminaPriceTier), Is.EqualTo((0, 0)));
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < expected.Length; i++)
         {
             board.OpenStaminaPopup();
             yield return WaitFor(() => Exists("m_btnBuyStamina") && PlayingAnimations().Length == 0, "在线弹窗已打开");
@@ -1164,14 +1193,9 @@ public sealed class OnlineMergeBoardTests
                 Is.EqualTo(before + 1), "一次点击只提交一条购买指令");
             yield return online.AssertConfirmedAsPredicted($"弹窗第 {i + 1} 次购买");
             var server = MergeGame.Restore(session.Rules, online.ConfirmedState).State;
-            int free = Math.Min(i + 1, shop.StaminaFreePurchases);
-            int paid = i + 1 - free;
-            int cost = Enumerable.Range(0, paid).Sum(index => shop.StaminaPrices[Math.Min(index, shop.StaminaPrices.Count - 1)]);
-            var expected = (opening.Stamina + (i + 1) * shop.StaminaPerPurchase, opening.Diamond - cost,
-                free, Math.Min(paid, shop.StaminaPrices.Count - 1));
             foreach (var state in new[] { server, session.State })
                 Assert.That((state.Stamina, state.Diamond, state.StaminaFreeUsed, state.StaminaPriceTier),
-                    Is.EqualTo(expected), "确认快照和本地的体力、钻石、已用免费次数及阶梯");
+                    Is.EqualTo(expected[i]), "确认快照和本地的体力、钻石、已用免费次数及阶梯");
             AssertTopBar(session.State);
         }
         yield return CaptureSettled("online-stamina-popup-confirmed");
@@ -1182,14 +1206,7 @@ public sealed class OnlineMergeBoardTests
         yield return online.Login();
         var session = online.BoardSession;
         var commits = online.Commits;
-        var shop = session.Rules.Shop;
-        var opening = session.State;
-        // 联机端到端用正式表，价格按配置推导（spec #191 规则：先用免费次数，再从阶梯第一档起，末档封顶），不写死正式表数值。
-        // 新账号开局没用过免费次数、阶梯在第一档。
-        Assert.That(opening.StaminaFreeUsed == 0 && opening.StaminaPriceTier == 0, Is.True, "新账号的体力商品从头开始");
-        int PriceOf(int purchase) => purchase < shop.StaminaFreePurchases
-            ? 0
-            : shop.StaminaPrices[Math.Min(purchase - shop.StaminaFreePurchases, shop.StaminaPrices.Count - 1)];
+        var expected = ExpectedStaminaPurchases(session);
 
         yield return Click(Find("m_btnStaminaAdd"));
         yield return WaitFor(() => Exists(nameof(MergeShopUI)) && Exists("m_btnBuyShopStamina"), "打开商城");
@@ -1197,8 +1214,8 @@ public sealed class OnlineMergeBoardTests
         Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.BuyStamina), "商城提交买体力");
         yield return WaitForPresentation(session);
         yield return online.AssertConfirmedAsPredicted("在线买第一次体力");
-        Assert.That(session.State.Stamina, Is.EqualTo(opening.Stamina + shop.StaminaPerPurchase));
-        Assert.That(session.State.Diamond, Is.EqualTo(opening.Diamond - PriceOf(0)), "第一次按配置扣钻（有免费次数时不扣）");
+        Assert.That(session.State.Stamina, Is.EqualTo(expected[0].Stamina));
+        Assert.That(session.State.Diamond, Is.EqualTo(expected[0].Diamond), "第一次按配置扣钻（有免费次数时不扣）");
         AssertTopBar(session.State);
 
         int restores = online.Restores;
@@ -1206,15 +1223,15 @@ public sealed class OnlineMergeBoardTests
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         yield return Click(Find("m_btnBuyShopStamina"));
         Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.BuyStamina), "断网续玩中买体力");
-        Assert.That(Shown("m_textDiamond"), Is.EqualTo((opening.Diamond - PriceOf(0) - PriceOf(1)).ToString()), "钻石立即扣减");
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(expected[1].Diamond.ToString()), "钻石立即扣减");
         yield return WaitForRestoredPresentation(online, session, restores);
         Assert.That(Exists(nameof(MergeShopUI)), Is.False, "自动重连恢复后商城关闭");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
             "断网续玩中的购买补发后得到服务器确认", 60);
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝");
         AssertServerMatchesPrediction(session, online.ConfirmedState, "重连确认后服务端状态与本地预测相同");
-        Assert.That(session.State.Stamina, Is.EqualTo(opening.Stamina + 2 * shop.StaminaPerPurchase));
-        Assert.That(session.State.Diamond, Is.EqualTo(opening.Diamond - PriceOf(0) - PriceOf(1)));
+        Assert.That(session.State.Stamina, Is.EqualTo(expected[1].Stamina));
+        Assert.That(session.State.Diamond, Is.EqualTo(expected[1].Diamond));
         AssertTopBar(session.State);
         yield return Capture("online-shop-stamina-confirmed");
     }
