@@ -108,7 +108,7 @@ python -X utf8 .agents/scripts/git_hooks.py uninstall
 python -X utf8 .agents/scripts/git_hooks.py status
 ```
 
-- `pre-commit` 跑 `verify --profile commit`，`pre-push` 跑 `verify --profile pre-merge`（约 1 分钟）；都不跑 Unity。非零退出即拦下提交或推送，输出首行是报告目录。
+- `pre-commit` 跑 `verify --profile commit`，`pre-push` 跑 `verify --profile pre-merge`（超过 3 分钟，实测见[开发工具链设计](../docs/design/系统/开发工具链/设计.md)）；都不跑 Unity。非零退出即拦下提交或推送，输出首行是报告目录。
 - 钩子写在 `git rev-parse --git-path hooks`（已设 `core.hooksPath` 时用它，脚本不改这项配置），带标记行，记录安装时 Python 解释器的绝对路径；换解释器后重新 `install`。
 - 已有不是本脚本写的钩子时 `install` 拒绝覆盖（退出码 2，文件不变）；`uninstall` 只删带标记的钩子。`status` 对两个钩子各报“未安装 / 本脚本安装（解释器路径）/ 其他钩子”。
 - 局限：检查的是工作区而非暂存区，未暂存的无关改动也可能让提交被拦。人可以卸载或自行 `--no-verify`；代理不用 `--no-verify` 绕过。
