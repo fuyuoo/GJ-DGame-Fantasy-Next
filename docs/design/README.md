@@ -40,4 +40,8 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | Melody Merge · 仓库背包与详情入口 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#仓库背包与详情入口) | [#342](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/342) | 已验收 |
 | Melody Merge · 体力舞台与棋子货架 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#体力舞台与棋子货架) | [#349](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/349) | 已验收 |
 | Melody Merge · 体力不足弹窗 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#体力不足弹窗) | [#356](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/356) | 已验收 |
-| 开发工具链 · D1 导表与工具脚本 | [设计](系统/开发工具链/设计.md#规划369) | [#369](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/369) | 规划 |
+| 开发工具链 · D1 导表与工具脚本 | [设计](系统/开发工具链/设计.md#规则369) | [#369](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/369) | 已验收 |
+| Melody Merge · 背包入口状态与光效 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#背包入口状态与光效规划) | [#382](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/382) | 规划 |
+| 开发工具链 · D2 导表缺陷与 Editor 工具 | [设计](系统/开发工具链/设计.md#规划388) | [#388](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/388) | 规划 |
+| 开发工具链 · D3 门槛与联机脚本 | [设计](系统/开发工具链/设计.md#规划398) | [#398](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/398) | 规划 |
+| 开发工具链 · D4 PlayMode 用例 | [设计](系统/开发工具链/设计.md#规划406) | [#406](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/406) | 规划 |

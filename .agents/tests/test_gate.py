@@ -4,16 +4,18 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import types
 import unittest
 from unittest import mock
 
-from workflow_testing import TempProjectTestCase
+from workflow_testing import MAIN_ENV, TempProjectTestCase, git_worktree, write_files
 from workflow_lib import core, gate
 
 REAL_EXECUTE = core.Run.execute
 EDITOR_ASSEMBLY = "DGame.Tooling.Editor.Tests"
+GATE_ENV = ("GameUnity/Tools/", "GameConfig/Tools/LubanTools/")
 
 
 def ndjson(*records):
@@ -105,8 +107,8 @@ class GateTests(GateTestCase):
     def test_steps_are_named_in_spec_order_and_first_line_is_the_report_directory(self):
         result = self.gate()
         self.assertEqual(list(result.steps), [
-            "workflow-structure", "workflow-unit-tests", "shared-gameplay-redlines", "headless-replay",
-            "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS,
+            gate.ENV_STEP, "workflow-structure", "workflow-unit-tests", "shared-gameplay-redlines", "python-unused",
+            "headless-replay", "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS,
             gate.WORKSPACE_STEP])
         self.assertTrue(Path(result.first.split("：", 1)[1]).is_dir())
         self.assertEqual(self.status(result, "server-solution-build", *gate.UNITY_STEPS, gate.WORKSPACE_STEP),
@@ -220,6 +222,38 @@ class GateTests(GateTestCase):
         self.assertNotIn("Old.png", message)
         self.assertNotIn("spriteatlasv2", message)
         self.assertEqual(result.code, 1)
+
+
+class GateBlocksOnMissingEnvTests(GateTestCase):
+    """In a worktree the gate first runs the read-only worktree-env check; only unity.exe / LubanTools block."""
+
+    def setUp(self):
+        super().setUp()
+        self.main, worktree = git_worktree(Path(self.tmp.name) / "lines")
+        self.project_path = worktree / "GameUnity"
+        write_files(worktree, {name: text for name, text in MAIN_ENV.items() if name.startswith(GATE_ENV)})
+
+    def test_missing_gate_dependency_blocks_the_first_step_and_runs_nothing_else(self):
+        worktree = self.project_path.parent
+        for name in ("GameUnity/Tools/unity.exe", "GameConfig/Tools/LubanTools"):
+            with self.subTest(name):
+                path = worktree / name
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                result = self.gate()
+                write_files(worktree, {key: text for key, text in MAIN_ENV.items() if key.startswith(name)})
+                self.assertEqual(list(result.steps), [gate.ENV_STEP])
+                self.assertEqual((result.steps[gate.ENV_STEP]["status"], result.code), ("blocked", 2))
+                self.assertIn(name, result.steps[gate.ENV_STEP]["message"])
+                self.assertIn("worktree-env --apply", result.steps[gate.ENV_STEP]["message"])
+                self.assertEqual(result.calls, [])
+
+    def test_missing_layouts_skills_or_path_define_only_hint(self):
+        result = self.gate()
+        self.assertEqual(result.steps[gate.ENV_STEP]["status"], "passed")
+        hints = "\n".join(result.steps[gate.ENV_STEP]["result"]["hints"])
+        for name in ("UserSettings/Layouts", ".claude/skills", "path_define.bat", "path_define.sh"):
+            self.assertIn(name, hints)
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed"] * 3)
 
 
 class GateReuseTests(GateTestCase):

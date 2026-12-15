@@ -10,7 +10,7 @@ import tomllib
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
-from . import redlines
+from . import python_unused, redlines
 from .core import WorkflowError, blocked, file_hash, read_json, require_success
 
 # skill-creator is a bundled auxiliary skill used to maintain skills; it is not a
@@ -247,10 +247,12 @@ def verify(run, profile):
     if profile == "commit":
         # 提交前钩子用：不跑单测（约 30 秒），单测留给 pre-push 的 pre-merge 与合并门槛。
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
+        run.step("python-unused", lambda: python_unused.scan(run.context))
         return
     run.step("workflow-unit-tests", lambda: unit_tests(run))
     if profile == "pre-merge":
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
+        run.step("python-unused", lambda: python_unused.scan(run.context))
         run.step("headless-replay", lambda: headless_replay(run))
         run.step("merge-authority-build", lambda: merge_authority_build(run))
         run.step("client-logic-tests", lambda: client_logic_tests(run))

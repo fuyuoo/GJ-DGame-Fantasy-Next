@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from workflow_testing import REPO, TempProjectTestCase
+from workflow_testing import REPO, TempProjectTestCase, write_files
 from workflow_lib.core import Context, Run, WorkflowError
 from workflow_lib import approval
 from workflow_lib import core
@@ -112,6 +112,50 @@ class LubanManifestTests(TempProjectTestCase):
         root = self.server_export()
         (root / "GameServer/Configs/Json/tbstale.json").write_text("{}", encoding="utf-8")
         self.assertIn("tbstale.json", self.server_manifest_error(root))
+
+
+class PreviewFileDiffTests(TempProjectTestCase):
+    """preview 的文件差异：生产目录现有文件取审批指纹里该端输出路径下的条目，与隔离清单逐文件比较。"""
+
+    JSON = "GameServer/Configs/Json"
+
+    def production(self, files):
+        root = Path(self.tmp.name)
+        write_files(root, files)
+        return approval.fingerprint(root, luban.approval_scope("server"))
+
+    def isolated(self, files):
+        root = Path(self.tmp.name) / "isolated"
+        write_files(root, files)
+        return {path: core.file_hash(root / path) for path in files}
+
+    def test_diff_lists_added_modified_and_deleted(self):
+        current = self.production({f"{self.JSON}/same.json": "same", f"{self.JSON}/changed.json": "old",
+                                   f"{self.JSON}/gone.json": "gone", f"{self.JSON}/gone.json.meta": "meta",
+                                   "GameConfig/Datas/item.xlsx": "input",
+                                   "GameUnity/Configs/Json/client.json": "client"})
+        isolated = self.isolated({f"{self.JSON}/same.json": "same", f"{self.JSON}/changed.json": "new",
+                                  f"{self.JSON}/new.json": "new"})
+        diff = luban.file_diff(current, luban.SERVER, isolated)
+        self.assertEqual(diff, {"added": [f"{self.JSON}/new.json"], "modified": [f"{self.JSON}/changed.json"],
+                                "deleted": [f"{self.JSON}/gone.json"]})
+        summary = luban.diff_summary({"server": diff})
+        self.assertIn("服务端：新增 1，修改 1，删除 1", summary)
+        self.assertIn(f"删除 {self.JSON}/gone.json", summary)
+
+    def test_missing_or_empty_production_counts_everything_as_added(self):
+        isolated = self.isolated({f"{self.JSON}/a.json": "a", "GameServer/Server/Entity/Generate/ConfigSystem.cs": "c"})
+        for current in (self.production({}), self.production({f"{self.JSON}/.keep.meta": ""})):
+            self.assertEqual(luban.file_diff(current, luban.SERVER, isolated),
+                             {"added": sorted(isolated), "modified": [], "deleted": []})
+
+    def test_summary_lists_at_most_twenty_paths_per_side(self):
+        diff = {"client": {"added": [f"a{i}" for i in range(25)], "modified": [], "deleted": ["d"]}}
+        lines = luban.diff_summary(diff).splitlines()
+        self.assertEqual(lines[1], "  客户端：新增 25，修改 0，删除 1")
+        self.assertEqual(lines[2], "    删除 d")
+        self.assertEqual(len(lines), 2 + 20 + 1)
+        self.assertEqual(lines[-1], "    还有 6 条未列出")
 
 
 class LubanIsolatedExportTests(TempProjectTestCase):
@@ -320,8 +364,8 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         copy_game_config(root)
         cls.context = Context(unity_project(root))
         cls.reset_outputs()
-        cls.plan_file = cls.command_preview()
-        cls.server_plan_file = cls.command_preview("--target", "server")
+        cls.plan_file, cls.preview_output = cls.command_preview()
+        cls.server_plan_file, _ = cls.command_preview("--target", "server")
         cls.approval = approval.approve(Run(cls.context, "approve"), cls.plan_file, "feature-build #1", "unit test")["approval"]
 
     @classmethod
@@ -341,7 +385,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
 
     @classmethod
     def command_preview(cls, *target):
-        """经命令行跑 luban preview，返回落盘的 plan 文件。"""
+        """经命令行跑 luban preview，返回落盘的 plan 文件和终端输出。"""
         import workflow
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
@@ -349,7 +393,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         text = output.getvalue()
         if code:
             raise AssertionError(text)
-        return Path(text.splitlines()[0].split("：", 1)[1]) / "preview.json"
+        return Path(text.splitlines()[0].split("：", 1)[1]) / "preview.json", text
 
     def setUp(self):
         super().setUp()
@@ -364,6 +408,19 @@ class LubanPreviewApplyTests(TempProjectTestCase):
                      "GameServer/Configs/Binary", "GameServer/Configs/Json"):
             self.assertIn(path, writes)
         self.assertEqual(set(plan["preview"]["isolatedManifest"]["manifest"]), {"client", "server"})
+
+    def test_preview_reports_file_diff_without_changing_the_plan(self):
+        plan = core.read_json(self.plan_file)
+        self.assertEqual(plan["fingerprint"]["scope"], list(luban.approval_scope("all")))
+        self.assertNotIn("fileDiff", plan["preview"])
+        step = core.read_json(self.plan_file.parent / "report.json")["steps"][0]
+        diff = step["result"]["fileDiff"]
+        manifest = plan["preview"]["isolatedManifest"]["manifest"]
+        for side, stale in (("client", self.OUTPUTS[0]), ("server", self.OUTPUTS[1])):
+            # 夹具生产目录只有一个不属于导出的 JSON：它记删除，隔离清单全部记新增。
+            self.assertEqual(diff[side], {"added": sorted(manifest[side]), "modified": [], "deleted": [stale]})
+        self.assertIn(f"客户端：新增 {len(manifest['client'])}，修改 0，删除 1", self.preview_output)
+        self.assertIn(f"删除 {self.OUTPUTS[1]}", self.preview_output)
 
     def test_server_target_preview_binds_only_server_outputs(self):
         plan = core.read_json(self.server_plan_file)

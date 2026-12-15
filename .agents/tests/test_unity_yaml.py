@@ -8,7 +8,6 @@ track, and an unbound Animation track with an infinite clip.
 
 from contextlib import redirect_stdout
 import io
-from pathlib import Path
 
 from workflow_testing import TempProjectTestCase
 import unity_yaml
