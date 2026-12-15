@@ -14,7 +14,7 @@ from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_js
 
 LUBAN_NEXT_STEP = ("在 Unity Editor 依次执行 test_status → script_recompile（含资源刷新）→ script_recompile_status，"
                    "再运行 python -X utf8 .agents/scripts/workflow.py editor-wait 等域重载结束，"
-                   "最后运行 python .agents/scripts/workflow.py verify --profile code")
+                   "最后运行 python -X utf8 .agents/scripts/workflow.py verify --profile code")
 
 
 def non_negative(text):
