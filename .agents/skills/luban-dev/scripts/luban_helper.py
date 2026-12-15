@@ -1590,6 +1590,23 @@ class LubanConfigHelper:
             selected = default
         return TableLocations(table_name, table, default, locations, selected, sheet_name, target)
 
+    def _locate_or_report(self, table_name: str, sheet_name: str = None,
+                          target: str = None) -> Optional[TableLocations]:
+        """_locate；表或数据文件找不到时打印“未找到表”并返回 None。"""
+        located = self._locate(table_name, sheet_name, target)
+        if not located:
+            print(f"错误: 未找到表 {table_name} 的数据文件")
+        return located
+
+    def _open_sheet(self, location: DataLocation):
+        """可写打开位置所在的工作簿，返回 (工作簿, Sheet)；Sheet 不存在时打印、关闭工作簿并返回 None。"""
+        wb = self._load_writable_workbook(location.path)
+        if location.sheet not in wb.sheetnames:
+            print(f"错误: Sheet '{location.sheet}' 不存在")
+            wb.close()
+            return None
+        return wb, wb[location.sheet]
+
     def list_fields(self, table_name: str, sheet_name: str = None) -> List[Dict[str, Any]]:
         """列出表的所有字段
 
@@ -1744,25 +1761,16 @@ class LubanConfigHelper:
         if not field_group:
             field_group = self._infer_field_group(field_name, field_type)
 
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
-
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            # 确定 sheet
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             if self._is_vertical_sheet(sheet):
                 # 竖表一字段一行：追加或插到第 position 个字段前，值列留空，用 row update --key 填
@@ -1890,24 +1898,16 @@ class LubanConfigHelper:
             new_group: 新分组（可选）
             sheet_name: Sheet名（多 sheet 文件需要指定）
         """
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
-
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             # 找到字段列
             field_col = None
@@ -2008,24 +2008,16 @@ class LubanConfigHelper:
             sheet_name: Sheet名（多 sheet 文件需要指定）
             force: 强制删除，跳过确认
         """
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
-
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             if self._is_vertical_sheet(sheet):
                 # 竖表一字段一行：删除该字段所在行
@@ -2101,24 +2093,16 @@ class LubanConfigHelper:
             field_name: 字段名
             sheet_name: Sheet名（多 sheet 文件需要指定）
         """
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
-
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             # 找到字段列
             field_col = None
@@ -2163,24 +2147,16 @@ class LubanConfigHelper:
             field_name: 字段名（可以带 ## 前缀或不带）
             sheet_name: Sheet名（多 sheet 文件需要指定）
         """
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
-
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             # 找到字段列（支持带 ## 前缀或不带）
             field_col = None
@@ -2472,20 +2448,20 @@ class LubanConfigHelper:
 
         return result
 
-    def _read_sheet(self, path: Path, sheet_name: Optional[str] = None):
+    def _read_sheet(self, path: Path, sheet_name: str):
         """读入口：横表返回横表模型，竖表返回竖表数据（dict，见 _parse_vertical_data），Sheet 不存在返回 None。"""
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
         try:
-            if sheet_name and sheet_name not in wb.sheetnames:
+            if sheet_name not in wb.sheetnames:
                 return None
-            sheet = wb[sheet_name] if sheet_name else wb.active
+            sheet = wb[sheet_name]
             if self._is_vertical_sheet(sheet):
                 return self._parse_vertical_data(sheet, path)
             return self._parse_luban_sheet(sheet)
         finally:
             wb.close()
 
-    def _sheet_data(self, path: Path, sheet_name: Optional[str] = None, all_langs: bool = False) -> Dict[str, Any]:
+    def _sheet_data(self, path: Path, sheet_name: str, all_langs: bool = False) -> Dict[str, Any]:
         """横表模型的投影 {"file", "fields", "rows"}；竖表原样返回竖表数据。
 
         有横向续列的数组字段在 fields 里带 columns / langs；行值默认只取首列（row list、export、query、
@@ -2617,13 +2593,13 @@ class LubanConfigHelper:
             pairs += [(f"{name}[{langs[index]}]", old[index], value) for index, value in values.items()]
         return [pair for pair in pairs if not same(pair[1], pair[2])]
 
-    def _write_row_cells(self, path: Path, sheet_name: Optional[str], row_num: int, data: Dict[str, Any],
+    def _write_row_cells(self, path: Path, sheet_name: str, row_num: int, data: Dict[str, Any],
                          lang: Any = None) -> List[str]:
         """按主键覆盖已有行：把给出的已知字段写进指定 Excel 行（null 清空该格），返回写入的字段名；
         续列校验失败抛 ValueError 且不写。"""
         wb = self._load_writable_workbook(path)
         try:
-            sheet = wb[sheet_name] if sheet_name else wb.active
+            sheet = wb[sheet_name]
             fields = self._parse_luban_sheet(sheet).fields
             written = [field["name"] for field in fields if field["name"] in data]
             for column, value in self._row_cells(fields, data, lang, clear_null=True):
@@ -2641,9 +2617,8 @@ class LubanConfigHelper:
             raise ValueError("分页参数不能为负数")
         if limit == 0:
             return []
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return None
 
         try:
@@ -2671,9 +2646,8 @@ class LubanConfigHelper:
     def get_row(self, table_name: str, field: str, value: Any,
                 sheet_name: str = None) -> Optional[Dict[str, Any]]:
         """按字段值查询数据行。"""
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return None
 
         selected = located.selected
@@ -2708,7 +2682,7 @@ class LubanConfigHelper:
             print(f"错误: {e}")
             return None
 
-    def _get_vertical_table_value(self, excel_path: Path, sheet_name: Optional[str],
+    def _get_vertical_table_value(self, excel_path: Path, sheet_name: str,
                                   field_name: str) -> Optional[Dict[str, Any]]:
         """从竖表取一个字段的类型、注释、分组和值（版式见 ``_parse_vertical_data``）。"""
         fields = self._sheet_data(excel_path, sheet_name)["fields"]
@@ -2750,9 +2724,8 @@ class LubanConfigHelper:
             raise ValueError("分页参数不能为负数")
         if limit == 0:
             return []
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return None
 
         try:
@@ -2794,9 +2767,8 @@ class LubanConfigHelper:
         target 为 "<相对路径>[@Sheet]"，也接受 __tables__.xlsx input 列的 "Sheet@<相对路径>"；
         缺省写入 helper 解析到的位置，多位置表打印一次提示。
         """
-        located = self._locate(table_name, sheet_name, target)
+        located = self._locate_or_report(table_name, sheet_name, target)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
         self._print_location_hint(located)
         return self._report_upsert(located, data, smart_insert, update, lang)
@@ -2875,24 +2847,25 @@ class LubanConfigHelper:
                     except ValueError as error:
                         raise RowWriteError(str(error)) from None
                     return UpsertOutcome("updated", key_text, where, written=written)
-        self._append_row(selected.path, selected.sheet, data, smart_insert, lang)
+        self._append_row(selected, data, smart_insert, lang)
         return UpsertOutcome("appended")
 
-    def _append_row(self, excel_path: Path, actual_sheet: Optional[str], data: Dict[str, Any],
+    def _append_row(self, location: DataLocation, data: Dict[str, Any],
                     smart_insert: bool = True, lang: Any = None) -> None:
-        """在指定文件和 Sheet 加一行（不查重），失败抛 RowWriteError。
+        """在指定位置加一行（不查重），失败抛 RowWriteError。
 
         位置取自横表模型：smart_insert 且给了整数 id 时插在第一个 id 更大的数据行之前，否则写在最后一个
         非空行之后（表尾预格式化的空白行不算）。
         """
+        excel_path = location.path
         try:
             wb = self._load_writable_workbook(excel_path)
         except Exception as error:
             raise RowWriteError(str(error)) from None
         try:
-            if actual_sheet and actual_sheet not in wb.sheetnames:
-                raise RowWriteError(f"Sheet '{actual_sheet}' 不存在")
-            sheet = wb[actual_sheet] if actual_sheet else wb.active
+            if location.sheet not in wb.sheetnames:
+                raise RowWriteError(f"Sheet '{location.sheet}' 不存在")
+            sheet = wb[location.sheet]
             structure = self._parse_luban_sheet(sheet)
             cells = self._row_cells(structure.fields, data, lang)
 
@@ -2952,9 +2925,8 @@ class LubanConfigHelper:
         if (row_index is None) == (key is None):
             print("错误: 行索引与 --key 必须且只能给出一个")
             return False
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
         selected = located.selected
         if selected.vertical:
@@ -2977,19 +2949,13 @@ class LubanConfigHelper:
             print(f"✓ 已更新 {hit.location.target} 第 {hit.row} 行（主键 {key}，写入 {', '.join(written)}）")
             return True
 
-        excel_path, actual_sheet = selected.path, selected.sheet
+        excel_path = selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             structure = self._parse_luban_sheet(sheet)
             target_row = self._data_row_num(structure, row_index)
@@ -3017,7 +2983,7 @@ class LubanConfigHelper:
             print(f"错误: {e}")
             return False
 
-    def _update_vertical_value(self, path: Path, sheet_name: Optional[str], field_name: str,
+    def _update_vertical_value(self, path: Path, sheet_name: str, field_name: str,
                                data: Dict[str, Any]) -> bool:
         """竖表按字段名只改值列；--data 写 {"value": 值} 或 {"<字段名>": 值}。"""
         if not isinstance(data, dict) or len(data) != 1 or next(iter(data)) not in ("value", field_name):
@@ -3029,7 +2995,7 @@ class LubanConfigHelper:
             print(f"错误: {error}")
             return False
         try:
-            sheet = wb[sheet_name] if sheet_name else wb.active
+            sheet = wb[sheet_name]
             fields = self._parse_vertical_data(sheet, path)["fields"]
             field = next((item for item in fields if item["name"] == field_name), None)
             if not field:
@@ -3056,9 +3022,8 @@ class LubanConfigHelper:
         if (row_index is None) == (key is None):
             print("错误: 行索引与 --key 必须且只能给出一个")
             return False
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
         if located.selected.vertical:
             print(f"错误: {self.VERTICAL_ROW_HINT}")
@@ -3084,19 +3049,13 @@ class LubanConfigHelper:
             print(f"✓ 已删除 {where}（主键 {key}）")
             return True
 
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
             if target_row is None:
@@ -3135,8 +3094,7 @@ class LubanConfigHelper:
             fields: 字段列表，格式 [{"name": "field1", "type": "int", "comment": "注释"}, ...]
             sheet_name: Sheet名
         """
-        if not self._locate(table_name, sheet_name):
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        if not self._locate_or_report(table_name, sheet_name):
             return False
 
         success_count = 0
@@ -3162,9 +3120,8 @@ class LubanConfigHelper:
             rows: 数据行列表
             sheet_name: Sheet名
         """
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
 
         if rows:
@@ -3239,9 +3196,8 @@ class LubanConfigHelper:
                 "replace 模式未实现；拒绝悄悄追加。请先确认明确的逐行修改范围。"
             )
 
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
 
         self._print_location_hint(located)
@@ -3388,17 +3344,16 @@ class LubanConfigHelper:
     def cleanup_trailing_blank_rows(self, table_name: str, sheet_name: str = None,
                                     apply: bool = False) -> bool:
         """只删表尾空行：最后一个非空行（数据行、## 注释行或任何有值的行）之后、各列都为空的行。"""
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
         if excel_path.suffix.lower() == ".xlsm":
             print("错误: .xlsm 必须使用 Excel COM 流程清理，不能用 openpyxl 删除行")
             return False
         try:
             wb = self._load_writable_workbook(excel_path)
-            sheet = wb[actual_sheet] if actual_sheet else wb.active
+            sheet = wb[located.selected.sheet]
             last_data = self._parse_luban_sheet(sheet).last_row
             remove_count = max(0, sheet.max_row - last_data)
             print(json.dumps({"table": table_name, "sheet": sheet.title,
@@ -4179,17 +4134,14 @@ class LubanConfigHelper:
             row_index: 行索引
             tag: 标签名（不含 #）
         """
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
-
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
-        wb = self._load_writable_workbook(excel_path)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
+        excel_path = located.selected.path
+        opened = self._open_sheet(located.selected)
+        if not opened:
+            return False
+        wb, sheet = opened
 
         target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
         if target_row is None:
@@ -4215,17 +4167,14 @@ class LubanConfigHelper:
     def untag_row(self, table_name: str, row_index: int,
                   sheet_name: str = None) -> bool:
         """移除数据行的标签"""
-        located = self._locate(table_name, sheet_name)
+        located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
-
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
-        wb = self._load_writable_workbook(excel_path)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
+        excel_path = located.selected.path
+        opened = self._open_sheet(located.selected)
+        if not opened:
+            return False
+        wb, sheet = opened
 
         target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
         if target_row is None:
@@ -4250,13 +4199,8 @@ class LubanConfigHelper:
         if not located:
             return []
 
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
-        wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
+        wb = openpyxl.load_workbook(located.selected.path, read_only=True, data_only=True)
+        sheet = wb[located.selected.sheet]
 
         # 在标题行查找变体字段
         var_row = list(sheet.iter_rows(min_row=1, max_row=1, values_only=True))[0]
@@ -4292,13 +4236,9 @@ class LubanConfigHelper:
         if not located:
             return False
 
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
         wb = self._load_writable_workbook(excel_path)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
+        sheet = wb[located.selected.sheet]
 
         # 找到原字段列
         var_row = list(sheet.iter_rows(min_row=1, max_row=1, values_only=True))[0]
@@ -4354,13 +4294,9 @@ class LubanConfigHelper:
         if not located:
             return False
 
-        excel_path, actual_sheet = located.selected.path, located.selected.sheet
+        excel_path = located.selected.path
         wb = self._load_writable_workbook(excel_path)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
+        sheet = wb[located.selected.sheet]
 
         # 找到字段列
         var_row_num = 1

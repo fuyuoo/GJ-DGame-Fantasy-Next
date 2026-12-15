@@ -914,6 +914,15 @@ class SheetModelTests(RegistryTestCase):
                 self.assertIn("0..1", output, args)
         self.assertEqual((self.data / "TbItem.xlsx").read_bytes(), before)
 
+    def test_tag_reports_missing_location(self):
+        """tag add / remove 找不到表或 Sheet 时打印原因并以 1 结束。"""
+        self.write_item((None, 1, "一"))
+        for extra, reason in (((), "未找到表 TbNone 的数据文件"), (("--sheet", "无此页"), "Sheet '无此页' 不存在")):
+            table = "TbNone" if not extra else "TbItem"
+            for args in (("tag", "add", table, "0", "T", *extra), ("tag", "remove", table, "0", *extra)):
+                code, output = self.run_helper(*args)
+                self.assertEqual((code, output.strip()), (1, f"错误: {reason}"), args)
+
     def test_cleanup_validate_same_view(self):
         """中间空行、`##` 行（含表尾只有 A 列的 `##` 行）都保留，只清表尾空行；类型校验只看数据行。"""
         path = self.write_sheet("TbCount.xlsx", "计数", [
