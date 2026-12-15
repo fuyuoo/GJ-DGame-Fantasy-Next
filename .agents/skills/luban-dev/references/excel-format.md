@@ -181,7 +181,7 @@ Excel 数据：`1,2,3` 表示 `x=1, y=2, z=3`
 | Prices       | (list#sep=;),int| 10;20;30 |         | 阶梯价    |
 ```
 
-helper 也能读 A1 为 `##column` / `##vertical` 的旧版式（A–E 为字段、类型、注释、分组、值），新表不再用。
+A1 的 `##column#var`、`##column`、`##vertical` 都是 Luban 原生的纵表写法，helper 三种都认，类型、分组、注释、值所在列一律按行 1 的 `##type`、`##group`、`##` 标记定位（第一个空标记列是值）；行 1 没有 `##type` 时报错。
 
 ### 数组横向续列
 
