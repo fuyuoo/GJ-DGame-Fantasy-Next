@@ -83,33 +83,43 @@ namespace DGame.Patch
         }
     }
 
-    /// <summary>UnityWebRequest 读取补丁站：不跟随重定向，超时与取消都会中止请求。</summary>
+    /// <summary>
+    /// UnityWebRequest 读取补丁站：不跟随重定向，超时与取消都会中止请求。请求没能发出（明文被禁、地址不合法等）也返回失败结果，
+    /// 由调用方换下一个来源或提示重试；只有取消向外抛出。
+    /// </summary>
     public sealed class UnityPatchTransport : IPatchTransport
     {
         public async UniTask<PatchResponse> GetAsync(string url, int timeoutSeconds, CancellationToken cancellationToken)
         {
-            using (var request = UnityWebRequest.Get(url))
+            try
             {
-                request.timeout = timeoutSeconds;
-                request.redirectLimit = 0;
-                try
+                using (var request = UnityWebRequest.Get(url))
                 {
-                    await request.SendWebRequest().WithCancellation(cancellationToken);
+                    request.timeout = timeoutSeconds;
+                    request.redirectLimit = 0;
+                    try
+                    {
+                        await request.SendWebRequest().WithCancellation(cancellationToken);
+                    }
+                    catch (UnityWebRequestException)
+                    {
+                        // 结果在下面按 request.result 分类。
+                    }
+                    switch (request.result)
+                    {
+                        case UnityWebRequest.Result.Success:
+                            return PatchResponse.Of(request.downloadHandler.data);
+                        case UnityWebRequest.Result.ProtocolError:
+                            return PatchResponse.Fail(request.responseCode == 404 ? PatchNetError.NotFound : PatchNetError.Http, $"HTTP {request.responseCode}");
+                        default:
+                            bool timeout = request.error != null && request.error.IndexOf("timeout", StringComparison.OrdinalIgnoreCase) >= 0;
+                            return PatchResponse.Fail(timeout ? PatchNetError.Timeout : PatchNetError.Offline, request.error);
+                    }
                 }
-                catch (UnityWebRequestException)
-                {
-                    // 结果在下面按 request.result 分类。
-                }
-                switch (request.result)
-                {
-                    case UnityWebRequest.Result.Success:
-                        return PatchResponse.Of(request.downloadHandler.data);
-                    case UnityWebRequest.Result.ProtocolError:
-                        return PatchResponse.Fail(request.responseCode == 404 ? PatchNetError.NotFound : PatchNetError.Http, $"HTTP {request.responseCode}");
-                    default:
-                        bool timeout = request.error != null && request.error.IndexOf("timeout", StringComparison.OrdinalIgnoreCase) >= 0;
-                        return PatchResponse.Fail(timeout ? PatchNetError.Timeout : PatchNetError.Offline, request.error);
-                }
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                return PatchResponse.Fail(PatchNetError.Http, $"请求未发出：{e.GetType().Name} {e.Message}");
             }
         }
     }

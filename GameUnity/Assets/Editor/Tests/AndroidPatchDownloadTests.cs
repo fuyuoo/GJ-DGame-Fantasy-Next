@@ -384,6 +384,19 @@ namespace DGame.Tests
             Assert.That(settings.GetResDownloadPath(), Does.EndWith("/Android").Or.EndWith("/Windows64"), "请求根固定为 <地址>/<projectName>/<平台>");
         }
 
+        [Test]
+        public void PlayerAllowsCleartextPatchSourcesAndUnsentRequestsBecomeFailures()
+        {
+            // 补丁站是 http://；Player 默认禁止明文，UnityWebRequest 发请求时抛 InvalidOperationException（Editor 不拦，只能核设置）。
+            Assert.That(UnityEditor.PlayerSettings.insecureHttpOption, Is.EqualTo(UnityEditor.InsecureHttpOption.AlwaysAllowed));
+
+            // 请求没能发出的异常（这里用不合法的地址触发）转成失败结果，调用方照常换来源、提示重试，不让启动流程卡住。
+            var response = Run(new UnityPatchTransport().GetAsync("http://[bad/entry.json", 5, CancellationToken.None));
+            Assert.That(response.Ok, Is.False);
+            Assert.That(response.Error, Is.EqualTo(PatchNetError.Http));
+            Assert.That(response.Detail, Does.Contain("UriFormatException"));
+        }
+
         private void Prepare(string running)
         {
             var preparer = m_fx.NewPreparer(running);
