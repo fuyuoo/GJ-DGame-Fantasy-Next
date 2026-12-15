@@ -4,58 +4,23 @@ namespace DGame
 {
     public partial class UIScriptGenerator
     {
-        private static string[] VARIABLE_NAME_REGEX;
+        private static string[] s_variableNamePrefixes;
         private const string GAP = "/";
-        private static TextEditor m_textEditor = new TextEditor();
+        private static readonly TextEditor s_textEditor = new TextEditor();
 
-        private static object GetButtonFuncName(string varName)
+        /// <summary>控件回调名：字段名去掉代码风格前缀与组件名，前后加 prefix、suffix；字段名不带任何前缀时原样返回。</summary>
+        private static string CallbackName(string varName, UIComponentName componentName, string prefix, string suffix)
         {
             if (string.IsNullOrEmpty(varName))
             {
                 return varName;
             }
-            for (int i = 0; i < VARIABLE_NAME_REGEX.Length; i++)
+            foreach (var namePrefix in s_variableNamePrefixes)
             {
-                var prefix = VARIABLE_NAME_REGEX[i];
-                if (varName.StartsWith(prefix))
+                if (varName.StartsWith(namePrefix))
                 {
-                    return $"OnClick{varName.Replace(prefix + UIScriptGeneratorSettings.GetUIComponentWithoutPrefixName(UIComponentName.Button), string.Empty)}Btn";
-                }
-            }
-            return varName;
-        }
-
-        private static object GetToggleFuncName(string varName)
-        {
-            if (string.IsNullOrEmpty(varName))
-            {
-                return varName;
-            }
-            for (int i = 0; i < VARIABLE_NAME_REGEX.Length; i++)
-            {
-                var prefix = VARIABLE_NAME_REGEX[i];
-                if (varName.StartsWith(prefix))
-                {
-                    return
-                        $"OnToggle{varName.Replace(prefix + UIScriptGeneratorSettings.GetUIComponentWithoutPrefixName(UIComponentName.Toggle), string.Empty)}Change";
-                }
-            }
-            return varName;
-        }
-
-        private static object GetSliderFuncName(string varName)
-        {
-            if (string.IsNullOrEmpty(varName))
-            {
-                return varName;
-            }
-            for (int i = 0; i < VARIABLE_NAME_REGEX.Length; i++)
-            {
-                var prefix = VARIABLE_NAME_REGEX[i];
-                if (varName.StartsWith(prefix))
-                {
-                    return
-                        $"OnSlider{varName.Replace(prefix + UIScriptGeneratorSettings.GetUIComponentWithoutPrefixName(UIComponentName.Slider), string.Empty)}Change";
+                    var componentPart = namePrefix + UIScriptGeneratorSettings.GetUIComponentWithoutPrefixName(componentName);
+                    return $"{prefix}{varName.Replace(componentPart, string.Empty)}{suffix}";
                 }
             }
             return varName;
@@ -68,9 +33,8 @@ namespace DGame
                 return varName;
             }
 
-            for (int i = 0; i < VARIABLE_NAME_REGEX.Length; i++)
+            foreach (var prefix in s_variableNamePrefixes)
             {
-                var prefix = VARIABLE_NAME_REGEX[i];
                 if (varName.StartsWith(prefix))
                 {
                     varName = varName.Replace(prefix, string.Empty);
@@ -89,11 +53,6 @@ namespace DGame
         private static string GetPrefixName()
         {
             return UIScriptGeneratorSettings.GetPrefixNameByCodeStyle(UIScriptGeneratorSettings.Instance.CodeStyle);
-        }
-
-        private static string GetPrefixNameByCodeStyle(UIFieldCodeStyle style)
-        {
-            return UIScriptGeneratorSettings.GetPrefixNameByCodeStyle(style);
         }
 
         private static string GetUIWidgetName()

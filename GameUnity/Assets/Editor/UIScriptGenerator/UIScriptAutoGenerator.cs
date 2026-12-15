@@ -16,11 +16,11 @@ namespace DGame
         private static void CheckVariableNames()
         {
             var cnt = (int)UIFieldCodeStyle.Max;
-            VARIABLE_NAME_REGEX = new string[cnt];
+            s_variableNamePrefixes = new string[cnt];
 
             for (int i = 0; i < cnt; i++)
             {
-                VARIABLE_NAME_REGEX[i] = GetPrefixNameByCodeStyle((UIFieldCodeStyle)i);
+                s_variableNamePrefixes[i] = UIScriptGeneratorSettings.GetPrefixNameByCodeStyle((UIFieldCodeStyle)i);
             }
         }
 
@@ -208,9 +208,9 @@ namespace DGame
 
         private static BindingCallback Callback(UIScriptGenerateRuler rule, string varName) => rule.componentName switch
         {
-            UIComponentName.Button => new BindingCallback("onClick", GetButtonFuncName(varName).ToString(), string.Empty, true),
-            UIComponentName.Toggle => new BindingCallback("onValueChanged", GetToggleFuncName(varName).ToString(), "bool isOn", false),
-            UIComponentName.Slider => new BindingCallback("onValueChanged", GetSliderFuncName(varName).ToString(), "float value", false),
+            UIComponentName.Button => new BindingCallback("onClick", CallbackName(varName, UIComponentName.Button, "OnClick", "Btn"), string.Empty, true),
+            UIComponentName.Toggle => new BindingCallback("onValueChanged", CallbackName(varName, UIComponentName.Toggle, "OnToggle", "Change"), "bool isOn", false),
+            UIComponentName.Slider => new BindingCallback("onValueChanged", CallbackName(varName, UIComponentName.Slider, "OnSlider", "Change"), "float value", false),
             _ => null,
         };
 
@@ -405,10 +405,10 @@ namespace DGame
             }
 
             string code = ClipboardScript(root, includeListener, isUniTask);
-            m_textEditor.Delete();
-            m_textEditor.text = code;
-            m_textEditor.SelectAll();
-            m_textEditor.Copy();
+            s_textEditor.Delete();
+            s_textEditor.text = code;
+            s_textEditor.SelectAll();
+            s_textEditor.Copy();
             Debug.Log($"<color=#1E90FF>脚本已生成到剪贴板，请自行Ctl+V粘贴</color>");
             return true;
         }
