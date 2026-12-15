@@ -24,7 +24,7 @@ import json
 import hashlib
 import copy
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Optional, List, Dict, Any, Tuple, Union
 from dataclasses import dataclass, field
 
 try:
@@ -4101,8 +4101,8 @@ class LubanConfigHelper:
 
     # ==================== 数据标签过滤 ====================
 
-    def list_data_tags(self, table_name: str, sheet_name: str = None) -> List[Dict[str, Any]]:
-        """列出表中所有使用的数据标签"""
+    def list_data_tags(self, table_name: str, sheet_name: str = None) -> Union[Dict[str, Any], List[Any]]:
+        """列出表中所有使用的数据标签：{"table", "tags", "tagged_rows"}；找不到表时为空列表。"""
         located = self._locate(table_name, sheet_name)
         if not located:
             return []
