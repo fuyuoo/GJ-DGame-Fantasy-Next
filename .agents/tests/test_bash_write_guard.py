@@ -143,12 +143,14 @@ SESSION_DENY = [
     ("claude-p", "claude -p x"),
     ("and-chain-print", "echo a && claude --print b"),
     ("pipe-into-claude", "cat f | claude -p"),
+    ("before-double-dash", "claude -p x -- y"),
 ]
 SESSION_ALLOW = [
     ("claude-help", "claude --help"),
     ("claude-bare", "claude"),
     ("echo-mention", "echo claude -p"),
     ("rg-mention", 'rg "claude -p" docs'),
+    ("after-double-dash", "claude mcp add srv -- node server.js -p 3000"),
 ]
 
 

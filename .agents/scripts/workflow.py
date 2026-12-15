@@ -67,7 +67,7 @@ def parser():
                          help=f"Seconds, at most {wait.LIMIT} (larger values count as {wait.LIMIT}); "
                               f"exit {wait.UNFINISHED} when still unfinished.")
     env = commands.add_parser("worktree-env", help="List gitignored environment files this worktree lacks "
-                              "(unity.exe, LubanTools, Layouts, path_define, .claude/skills).")
+                              "(the fixed list is worktree_env.ITEMS).")
     env.add_argument("--apply", action="store_true",
                      help="Copy from the main checkout or generate from tracked templates; never overwrites.")
     return root

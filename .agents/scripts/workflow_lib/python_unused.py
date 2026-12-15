@@ -112,9 +112,9 @@ def test_cases(trees):
     return found
 
 
-def find(root):
+def find(root, files=None):
     """'<path relative to root's parent>:<line> <name> <kind>' for each hit, sorted by file and line."""
-    files = sources(root)
+    files = sources(root) if files is None else files
     texts = {path: path.read_text(encoding="utf-8-sig") for path in files}
     trees = {path: ast.parse(text, filename=str(path)) for path, text in texts.items()}
     everywhere = Counter()
@@ -128,7 +128,7 @@ def find(root):
 
         def report(name, line, kind):
             reason = waived.get(line)
-            if reason is None or not reason:
+            if not reason:
                 note = "（unused-ok 缺原因）" if reason == "" else ""
                 hits.append((shown, line, f"{shown}:{line} {name} {kind}{note}"))
 
@@ -148,8 +148,9 @@ def find(root):
 def scan(context):
     started = time.perf_counter()
     root = context.scripts.parent
-    hits = find(root)
+    files = sources(root)
+    hits = find(root, files)
     if hits:
         raise WorkflowError("Unused Python names under .agents/ (删掉，或在定义行末加 `# unused-ok: <原因>`):\n"
                             + "\n".join(hits))
-    return {"files": len(sources(root)), "seconds": round(time.perf_counter() - started, 3)}
+    return {"files": len(files), "seconds": round(time.perf_counter() - started, 3)}

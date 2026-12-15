@@ -10,8 +10,9 @@ R5 Python that would open the interactive interpreter. Protected: everything und
 git worktrees of the same repository, except each checkout's own `.agents/runs/`; a worktree nested inside the
 main checkout (`.claude/worktrees/`) is judged against itself. R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
 an input redirection, a path inside interpreter code, or a recursive search of `~/.claude` or a parent directory;
-the home directory comes from the environment. R7 (#376): a command named `claude` with `-p` or `--print`, in any
-segment of a pipe or `&&` chain; other `claude` uses and the text `claude -p` inside arguments are allowed.
+the home directory comes from the environment. R7 (#376): a command named `claude` with `-p` or `--print` before any
+`--`, in any segment of a pipe or `&&` chain; other `claude` uses, arguments after `--` (`claude mcp add s -- node x -p 1`)
+and the text `claude -p` inside arguments are allowed.
 Anything that cannot be resolved statically is allowed. Any
 internal error prints one line to stderr and exits 1, which Claude Code treats as a non-blocking error, so the
 command still runs. Rollback: delete the `hooks` key from `.claude/settings.json`.
@@ -655,7 +656,8 @@ def check_command(cmd, name, args, cwd):
     reason = check_secret(cmd, name, args, cwd)
     if reason:
         return reason
-    if name == "claude" and any(word.text in ("-p", "--print") for word in args):
+    options = [word.text for word in args]
+    if name == "claude" and {"-p", "--print"} & set(options[:options.index("--")] if "--" in options else options):
         return deny("R7", "Bash 里启动嵌套的 claude -p / --print 会话")
     for redir in cmd.redirs:
         if redir.op in WRITE_OPS and not (redir.op == ">&" and re.fullmatch(r"\d+-?|-", redir.target.text)):

@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from workflow_testing import REPO, TempProjectTestCase
+from workflow_testing import REPO, TempProjectTestCase, write_files
 from workflow_lib.core import Context, Run, WorkflowError
 from workflow_lib import approval
 from workflow_lib import core
@@ -121,16 +121,12 @@ class PreviewFileDiffTests(TempProjectTestCase):
 
     def production(self, files):
         root = Path(self.tmp.name)
-        for path, text in files.items():
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(text, encoding="utf-8")
+        write_files(root, files)
         return approval.fingerprint(root, luban.approval_scope("server"))
 
     def isolated(self, files):
         root = Path(self.tmp.name) / "isolated"
-        for path, text in files.items():
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(text, encoding="utf-8")
+        write_files(root, files)
         return {path: core.file_hash(root / path) for path in files}
 
     def test_diff_lists_added_modified_and_deleted(self):

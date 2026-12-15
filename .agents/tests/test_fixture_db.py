@@ -186,6 +186,7 @@ class CleanFixtureDbTests(TempProjectTestCase):
         self.assertEqual(self.paths(both.step["result"]["kept"]), [self.database(SECOND)])
         self.assertEqual(self.paths(both.step["result"]["paths"]), [self.database(GUID)])
         self.assertIn(f"--run {GUID} --run {SECOND} --keep-latest 1 --apply", both.output)
+        self.assertIn("apply 时按当时的目录重新计算保留项", both.output)
         self.assertEqual(self.files(), before)
 
         applied = self.clean("--keep-latest", "1", "--apply").step["result"]

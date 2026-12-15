@@ -122,7 +122,7 @@ python -X utf8 .agents/scripts/workflow.py clean-fixture-db [--run <guid> ...] [
 python -X utf8 .agents/scripts/workflow.py clean-fixture-db [同上参数] --apply
 ```
 
-预览随时可跑，报告列出候选数、总字节、最早与最新时间、逐个路径与大小和跳过原因。`--run`（可重复）只看 `merge-authority-<guid>` 这几次运行，`<guid>` 为 32 位小写十六进制，找不到的列在 `notFound`；`--keep-latest N` 按目录内文件的最近写入时间保留最新 N 个（列在 `kept`，0 即不保留）；两者同给时先过滤再保留。预览的“下一步”给出带同样参数的删除命令。范围写死为 `.agents/runs/merge-authority-<32 位小写十六进制>/database`；目录联接、符号链接和运行中 `mongod` 正在用的目录跳过；日志、报告、截图等其他运行记录不动。`--apply` 是删除，每次须用户在对话里确认，`/feature-build` 不授权。查询 `mongod` 进程失败时 blocked、不删除；单个目录删除失败记 failed，其余照删。
+预览随时可跑，报告列出候选数、总字节、最早与最新时间、逐个路径与大小和跳过原因。`--run`（可重复）只看 `merge-authority-<guid>` 这几次运行，`<guid>` 为 32 位小写十六进制，找不到的列在 `notFound`；`--keep-latest N` 按目录内文件的最近写入时间保留最新 N 个（列在 `kept`，0 即不保留；apply 时按当时的目录重新计算保留项，预览后又多出的运行会挤掉预览里的保留项）；两者同给时先过滤再保留。预览的“下一步”给出带同样参数的删除命令。范围写死为 `.agents/runs/merge-authority-<32 位小写十六进制>/database`；目录联接、符号链接和运行中 `mongod` 正在用的目录跳过；日志、报告、截图等其他运行记录不动。`--apply` 是删除，每次须用户在对话里确认，`/feature-build` 不授权。查询 `mongod` 进程失败时 blocked、不删除；单个目录删除失败记 failed，其余照删。
 
 ### 新 worktree 的环境
 
@@ -169,7 +169,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 
 - 改 MCP 时两个文件一起改，服务名保持一致；`workflow.py check` 会比对两边的服务名。
 - Luban 只开放查询工具：Codex 用 `enabled_tools`，Claude 用 `permissions.deny` 禁用 `generate`、`search_docs`。生产导表走 Workflow 审批。
-- `.claude/settings.json` 的 `hooks.PreToolUse` 是 Bash 写入守卫（`.agents/scripts/bash_write_guard.py`），对本仓库 Claude Code 的主对话与子代理生效，Codex 不读、不受影响。规则：Bash 经重定向、`tee`、`sed -i` / `perl -i`、内联 Python 写文件调用往仓库里 `.agents/runs/` 之外写，或起没有输入的交互 Python 时拒绝，原因里给出命中规则（R1–R5）与目标路径；R7（[#376](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/376)）拒绝命令名为 `claude` 且带 `-p` / `--print` 的调用（管道、`&&` 链任一段都算），原因指向“全新会话类验收记为用户操作”，`claude` 的其他用法和参数文本里的 `claude -p` 放行；只判能静态确定的目标，判不准和守卫自身出错都放行。规则细节与样例见 [#156](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/156)「守卫判定」，单测 `.agents/tests/test_bash_write_guard.py`。回退删掉 `hooks` 键。
+- `.claude/settings.json` 的 `hooks.PreToolUse` 是 Bash 写入守卫（`.agents/scripts/bash_write_guard.py`），对本仓库 Claude Code 的主对话与子代理生效，Codex 不读、不受影响。规则：Bash 经重定向、`tee`、`sed -i` / `perl -i`、内联 Python 写文件调用往仓库里 `.agents/runs/` 之外写，或起没有输入的交互 Python 时拒绝，原因里给出命中规则（R1–R5）与目标路径；R7（[#376](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/376)）拒绝命令名为 `claude` 且在 `--` 之前带 `-p` / `--print` 的调用（管道、`&&` 链任一段都算），原因指向“全新会话类验收记为用户操作”，`claude` 的其他用法、`--` 之后的参数和参数文本里的 `claude -p` 放行；只判能静态确定的目标，判不准和守卫自身出错都放行。规则细节与样例见 [#156](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/156)「守卫判定」，单测 `.agents/tests/test_bash_write_guard.py`。回退删掉 `hooks` 键。
 - 用户级设置与凭据不可读（[#163](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/163)）：`permissions.deny` 的 `Read(~/.claude/settings*.json)`、`Read(~/.claude/.credentials*)` 拦 Read / Grep / Glob（同路径的 Edit / Write 也被拦，改用户级设置由用户自己动手）；守卫 R6 拦 Bash 用 `cat`、`grep`、`rg`、`cp`、输入重定向、`python` / `pwsh` 代码串等读这些文件，或递归搜索 `~/.claude` 及其上级目录。本仓库会话日志与 `memory/` 照常可读；提交说明、`gh` 正文里提到这些路径不拦。
 - `rider` 在 Codex 中经 `python -m mcp_proxy` 转接 SSE，需要本机安装 `mcp-proxy`；Claude 直接连 SSE。
 - 技能是否自动调用：SKILL.md 的 `disable-model-invocation` 与 `agents/openai.yaml` 的 `allow_implicit_invocation` 保持相反取值。

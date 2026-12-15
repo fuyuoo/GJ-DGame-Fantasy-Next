@@ -18,7 +18,7 @@ from .core import WorkflowError, blocked
 
 GUID = re.compile(r"[0-9a-f]{32}")
 RUN_NAME = re.compile(r"merge-authority-(" + GUID.pattern + ")")
-APPLY_COMMAND = "python -X utf8 .agents/scripts/workflow.py clean-fixture-db"
+CLEAN_COMMAND = "python -X utf8 .agents/scripts/workflow.py clean-fixture-db"
 # 本机没有 wmic；夹具的 mongod 由当前用户启动，命令行可读。系统服务或其他用户的 mongod 命令行为 null。
 MONGOD_QUERY = ("ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process "
                 "-Filter \"Name='mongod.exe'\" -ErrorAction Stop | Select-Object ProcessId, CommandLine)")
@@ -53,19 +53,21 @@ def clean(run, apply, guids=None, keep_latest=None):
         "paths": candidates,
     }
     if guids:
-        found = {RUN_NAME.search(item["path"].replace("\\", "/")).group(1) for item in candidates + kept + skipped}
+        found = {item["run"] for item in candidates + kept + skipped}
         result["runs"] = sorted(set(guids))
         result["notFound"] = sorted(set(guids) - found)
     if keep_latest is not None:
         result["kept"] = kept
+    kept_text = f"保留最新 {len(kept)} 个，" if keep_latest is not None else ""
     scope = "".join(f" --run {guid}" for guid in guids or ()) + (f" --keep-latest {keep_latest}" if keep_latest is not None else "")
     if not apply:
         run.data["summary"] = (f"预览：候选 {result['candidates']} 个，共 {gigabytes(result['bytes'])}"
                                f"（{result['oldest'] or '-'} 至 {result['newest'] or '-'}），"
-                               + (f"保留最新 {len(kept)} 个，" if keep_latest is not None else "")
+                               + kept_text
                                + f"跳过 {len(skipped)} 个，命令行读不到的 mongod {unreadable} 个；逐个路径见报告。"
+                               + ("\napply 时按当时的目录重新计算保留项。" if keep_latest is not None else "")
                                + (f"\n没有找到这些运行的夹具库：{'、'.join(result['notFound'])}" if result.get("notFound") else ""))
-        run.data["next"] = f"删除须用户在对话里确认后运行 {APPLY_COMMAND}{scope} --apply"
+        run.data["next"] = f"删除须用户在对话里确认后运行 {CLEAN_COMMAND}{scope} --apply"
         return result
     deleted, failed = [], []
     for item in candidates:
@@ -76,7 +78,7 @@ def clean(run, apply, guids=None, keep_latest=None):
             failed.append({**item, "error": f"{type(exc).__name__}: {exc}"})
     result.update(deleted=len(deleted), freedBytes=sum(item["bytes"] for item in deleted), failed=failed)
     run.data["summary"] = (f"删除 {len(deleted)}/{len(candidates)} 个，释放 {gigabytes(result['freedBytes'])}，"
-                           f"失败 {len(failed)} 个，" + (f"保留最新 {len(kept)} 个，" if keep_latest is not None else "")
+                           f"失败 {len(failed)} 个，" + kept_text
                            + f"跳过 {len(skipped)} 个。")
     if failed:
         run.data["result"] = result
@@ -107,18 +109,18 @@ def scan(runs, command_lines, guids):
         match = RUN_NAME.fullmatch(entry.name)
         if not match or guids and match.group(1) not in guids:
             continue
-        database = entry / "database"
+        database, guid = entry / "database", match.group(1)
         if is_link(entry) or not entry.is_dir() or not os.path.lexists(database):
             continue
         if is_link(database):
-            skipped.append({"path": str(database), "reason": "目录联接或符号链接"})
+            skipped.append({"path": str(database), "run": guid, "reason": "目录联接或符号链接"})
         elif not database.is_dir():
-            skipped.append({"path": str(database), "reason": "不是目录"})
+            skipped.append({"path": str(database), "run": guid, "reason": "不是目录"})
         elif any(normalize(database) in line for line in command_lines):
-            skipped.append({"path": str(database), "reason": "运行中的 mongod 正在使用"})
+            skipped.append({"path": str(database), "run": guid, "reason": "运行中的 mongod 正在使用"})
         else:
             size, modified = measure(database)
-            candidates.append({"path": str(database), "bytes": size, "modified": modified})
+            candidates.append({"path": str(database), "run": guid, "bytes": size, "modified": modified})
     return candidates, skipped
 
 

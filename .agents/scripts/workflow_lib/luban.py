@@ -195,16 +195,17 @@ def file_diff(current, side, isolated):
     }
 
 
-DIFF_KINDS = (("added", "新增"), ("modified", "修改"), ("deleted", "删除"))
+DIFF_LABELS = {"added": "新增", "modified": "修改", "deleted": "删除"}
 
 
 def diff_summary(diff, limit=20):
     """终端摘要：每端三类计数和前 `limit` 条路径，完整列表在 report.json。"""
     lines = ["生产目录文件差异（完整列表见 report.json 的 fileDiff）："]
     for name, changes in diff.items():
-        lines.append(f"  {SIDES[name].label}：" + "，".join(f"{label} {len(changes[kind])}" for kind, label in DIFF_KINDS))
+        lines.append(f"  {SIDES[name].label}：" + "，".join(f"{DIFF_LABELS[kind]} {len(changes[kind])}"
+                                                           for kind in ("added", "modified", "deleted")))
         # 修改与删除先列，新增风险最低放最后。
-        entries = [f"    {label} {path}" for kind, label in (DIFF_KINDS[1], DIFF_KINDS[2], DIFF_KINDS[0])
+        entries = [f"    {DIFF_LABELS[kind]} {path}" for kind in ("modified", "deleted", "added")
                    for path in changes[kind]]
         lines += entries[:limit]
         if len(entries) > limit:

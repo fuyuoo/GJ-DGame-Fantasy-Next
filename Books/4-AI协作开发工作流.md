@@ -139,7 +139,7 @@ python .agents/scripts/workflow.py luban test
 | `commit` | 结构检查、红线扫描加 `.agents/` 下 Python 未用名字检查（约 2 秒），可选 pre-commit 钩子跑它，安装见 [.agents/README.md](../.agents/README.md)。 |
 | `docs` / `code` | docs 检查项目技能并运行 Python 回归；code 再构建生成的完整解决方案。docs 不会全量核对 Books 的链接或图片。 |
 | `pre-merge` / `luban test` | pre-merge 叠加红线扫描（共享玩法四条，加测试反射读私有成员、规则配置硬编码兜底两条）、Python 未用名字检查、Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
-| `gate` | 合并门槛：pre-merge 全部阶段，加 `Server.sln` 构建、Unity 编译、全部 EditMode 和联机 PlayMode 全量，见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。 |
+| `gate` | 合并门槛：首步 `worktree-env` 只读检查环境（worktree 里缺 `unity.exe` / `LubanTools` 即 blocked），再跑 pre-merge 全部阶段，加 `Server.sln` 构建、Unity 编译、全部 EditMode 和联机 PlayMode 全量，见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。 |
 
 ### 双端验证按问题选择
 

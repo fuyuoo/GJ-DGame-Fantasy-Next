@@ -62,13 +62,13 @@ def inspect(run):
             status = "present"
         else:
             status = "missing" if source is None or present(source) else "source-missing"
-        items.append({"path": item.path, "status": status, "source": str(source) if source else LINK_COMMAND,
-                      "gate": item.gate, "note": item.note})
+        items.append({"path": item.path, "origin": item.origin, "status": status,
+                      "source": str(source) if source else LINK_COMMAND, "gate": item.gate, "note": item.note})
     return main, items
 
 
 def hint(entry):
-    fix = LINK_COMMAND if entry["path"] == ".claude/skills" else APPLY_COMMAND
+    fix = LINK_COMMAND if entry["origin"] == "link" else APPLY_COMMAND
     return f"缺 {entry['path']}（{entry['note']}）：运行 {fix}"
 
 
@@ -85,7 +85,7 @@ def sync(run, apply):
     running = editor_running(run)
     if apply:
         for entry in items:
-            if entry["status"] != "missing" or entry["path"] == ".claude/skills":
+            if entry["status"] != "missing" or entry["origin"] == "link":
                 continue
             if entry["path"] == LAYOUTS and running:
                 entry["status"] = "skipped"
@@ -96,9 +96,9 @@ def sync(run, apply):
     if running and any(entry["path"] == LAYOUTS and entry["status"] in ("missing", "skipped") for entry in items):
         lines.append(f"本线 Editor 运行中（GameUnity/Temp/UnityLockfile 存在）：{'已跳过' if apply else '--apply 会跳过'} "
                      f"{LAYOUTS}，关闭 Editor 后再运行 {APPLY_COMMAND}")
-    if not apply and any(entry["status"] == "missing" and entry["path"] != ".claude/skills" for entry in items):
+    if not apply and any(entry["status"] == "missing" and entry["origin"] != "link" for entry in items):
         run.data["next"] = APPLY_COMMAND
-    lines += [hint(entry) for entry in items if entry["path"] == ".claude/skills" and entry["status"] == "missing"]
+    lines += [hint(entry) for entry in items if entry["origin"] == "link" and entry["status"] == "missing"]
     run.data["summary"] = "\n".join(lines)
     result = {"main": str(main), "mainCheckout": False, "editorRunning": running, "items": items}
     unresolved = [entry for entry in items if entry["status"] == "source-missing"]
