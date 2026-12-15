@@ -7,13 +7,20 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, fixture_db, gate, luban, worktree_env
+from workflow_lib import checks, fixture_db, gate, luban, wait, worktree_env
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
 
 LUBAN_NEXT_STEP = ("在 Unity Editor 依次执行 test_status → script_recompile（含资源刷新）→ script_recompile_status，"
                    "再运行 python .agents/scripts/workflow.py verify --profile code")
+
+
+def non_negative(text):
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"must be 0 or greater: {text}")
+    return value
 
 
 def parser():
@@ -49,6 +56,16 @@ def parser():
                                   help="Preview MergeAuthority fixture MongoDB data directories under .agents/runs.")
     fixture.add_argument("--apply", action="store_true",
                          help="Delete them; each run needs the user's confirmation in chat.")
+    fixture.add_argument("--run", action="append", type=fixture_db.run_guid, metavar="GUID",
+                         help="Only this run (32 lowercase hex of merge-authority-<guid>); repeatable.")
+    fixture.add_argument("--keep-latest", type=non_negative, metavar="N",
+                         help="Keep the N candidates with the latest file writes; applied after --run.")
+    waiting = commands.add_parser("wait", help="Wait for the `exit=` line of a background command's log "
+                                  "(no report directory, no lock).")
+    waiting.add_argument("log", type=Path)
+    waiting.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
+                         help=f"Seconds, at most {wait.LIMIT} (larger values count as {wait.LIMIT}); "
+                              f"exit {wait.UNFINISHED} when still unfinished.")
     env = commands.add_parser("worktree-env", help="List gitignored environment files this worktree lacks "
                               "(unity.exe, LubanTools, Layouts, path_define, .claude/skills).")
     env.add_argument("--apply", action="store_true",
@@ -69,7 +86,7 @@ def dispatch(run, args):
         run.step("approval-record", lambda: approve(run, args.plan, args.by, args.reason))
     elif args.command == "clean-fixture-db":
         run.step("fixture-db-clean" if args.apply else "fixture-db-preview",
-                 lambda: fixture_db.clean(run, args.apply))
+                 lambda: fixture_db.clean(run, args.apply, args.run, args.keep_latest))
     elif args.command == "worktree-env":
         run.step("worktree-env", lambda: worktree_env.sync(run, args.apply))
     elif args.command == "luban":
@@ -98,6 +115,8 @@ def main(argv=None):
     if sys.version_info < (3, 11):
         print("Python 3.11 or newer is required.", file=sys.stderr)
         return 2
+    if args.command == "wait":
+        return wait.wait(args.log, args.timeout)
     try:
         context = Context(args.project)
     except WorkflowError as exc:
