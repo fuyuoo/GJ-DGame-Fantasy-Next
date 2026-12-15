@@ -2757,6 +2757,7 @@ class LubanConfigHelper:
             print(f"错误: {e}")
             return None
 
+    ID_FIELD = "id"  # 智能插入按这个字段名（不分大小写）排序
     VERTICAL_ROW_HINT = "竖表（单例表）没有数据行：加字段用 field add，删字段用 field delete，改值用 row update --key <字段名>"
 
     def add_row(self, table_name: str, data: Dict[str, Any], sheet_name: str = None,
@@ -2804,7 +2805,7 @@ class LubanConfigHelper:
         elif outcome.kind == "updated":
             print(f"✓ 已覆盖: {outcome.key_text}（{outcome.where}，写入 {', '.join(outcome.written)}）")
         else:
-            id_key = next((key for key in data if str(key).lower() == "id"), None)
+            id_key = self._id_key(data)
             print(f"✓ 已添加数据行（ID: {data[id_key]}）" if smart_insert and id_key is not None else "✓ 已添加数据行")
         return True
 
@@ -2895,12 +2896,17 @@ class LubanConfigHelper:
         finally:
             wb.close()
 
-    @staticmethod
-    def _id_insert_row(structure: LubanSheetStructure, data: Dict[str, Any]) -> Optional[int]:
+    @classmethod
+    def _id_key(cls, names) -> Optional[Any]:
+        """名字里不分大小写等于 id 的第一个（智能插入与“已添加数据行（ID: …）”按它取 id）。"""
+        return next((name for name in names if str(name).lower() == cls.ID_FIELD), None)
+
+    @classmethod
+    def _id_insert_row(cls, structure: LubanSheetStructure, data: Dict[str, Any]) -> Optional[int]:
         """按 id 有序插入的 Excel 行号：第一个 id 大于给出 id 的数据行；表没有 id 字段、没给整数 id
         或给出的 id 不小于全部已有 id 时返回 None（追加到表尾）。"""
-        id_field = {str(item["name"]).lower(): item for item in structure.fields}.get("id")
-        id_key = next((key for key in data if str(key).lower() == "id"), None)
+        id_field = {str(item["name"]).lower(): item for item in structure.fields}.get(cls.ID_FIELD)
+        id_key = cls._id_key(data)
         if id_field is None or id_key is None:
             return None
         try:
