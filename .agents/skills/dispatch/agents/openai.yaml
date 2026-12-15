@@ -1,0 +1,6 @@
+interface:
+  display_name: "多线调度"
+  short_description: "多条开发线并行时在主 checkout 盘点现状、开线、转达、拍板与交接"
+  default_prompt: "使用 $dispatch 进入调度，先给出各开发线的现状表。"
+policy:
+  allow_implicit_invocation: false

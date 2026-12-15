@@ -52,7 +52,7 @@ Codex 与 Claude Code 共用 [AGENTS.md](../AGENTS.md)、[.agents/skills](../.ag
 | L3 | 跨文件功能、新事件或资源 | 读完整相关技能，配置先读 Luban；说明各阶段如何验证。 |
 | L4 | 模块设计、重构、跨模块架构决定 | 读技能与参考资料，记录目标、授权、技术决策和剩余风险。 |
 
-功能开发走 `/feature-design` → `/feature-build` → `/repo-maintain` 三个入口，约定见 [matt-workflow](../docs/agents/matt-workflow.md)，记录写在 GitHub issue 与 PR；不走入口的跨模块、L4、配置导表、Unity 写入、构建与发布类任务使用[任务模板](../.agents/templates/task.md)。评审写清三点：1. 使用者能否完成目标；2. 后续开发者到哪里维护和验证；3. Agent 能否按明确的入口复现。不要回滚任务开始前已有的工作。
+功能开发走 `/feature-design` → `/feature-build` → `/repo-maintain` 三个功能入口，多条开发线并行时由 `/dispatch` 调度，约定见 [matt-workflow](../docs/agents/matt-workflow.md)，记录写在 GitHub issue 与 PR；不走入口的跨模块、L4、配置导表、Unity 写入、构建与发布类任务使用[任务模板](../.agents/templates/task.md)。评审写清三点：1. 使用者能否完成目标；2. 后续开发者到哪里维护和验证；3. Agent 能否按明确的入口复现。不要回滚任务开始前已有的工作。
 
 普通源码、文档和只读检查可按任务执行。删除、覆盖已有配置或资源、变更依赖或 ProjectSettings、切平台、真实构建、生产导表、提交推送与发布必须明确目标和范围并获得相应授权。技术参数 `confirm` 和审批文件不等于用户授权；执行超时先查询实际状态，不自动重放。不要把鉴权材料写进文档、终端回显或报告。
 
@@ -158,7 +158,7 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 
 ### Luban：从校验到生产写入
 
-先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件、入口名和授权来源。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`--by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](../.agents/skills/luban-dev/references/dgame-integration.md#workflow-导表)。
+先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件、入口名和授权来源。审批记录对应一次用户授权：用户在对话中确认，调用 `/feature-build` 时 spec 与 tickets 范围内的导表，或调度代用户确认（`对话 #<issue>`，issue 里注明）；`--by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](../.agents/skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
 ```powershell
 python .agents/scripts/workflow.py luban preview --mode lazyload

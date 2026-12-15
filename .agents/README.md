@@ -9,7 +9,8 @@
 - `skills/fantasy-setup/SKILL.md`：.NET 项目接入 Fantasy
 - `skills/fantasy-add-message/SKILL.md`：新增协议消息与双端导出
 - `skills/fantasy-unity/SKILL.md`：Unity 客户端连接、请求与推送订阅
-- `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`、`skills/repo-maintain/SKILL.md`：功能设计、串行实现、维护收尾三个用户入口，共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
+- `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`、`skills/repo-maintain/SKILL.md`：功能设计、串行实现、维护收尾三个功能入口
+- `skills/dispatch/SKILL.md`：多线并行时的调度入口，在主 checkout 的 `main` 上运行；四个用户入口共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
 
 技能目录遵循 Agent Skills 结构：入口为 `SKILL.md`，详细资料放在 `references/`，可执行辅助脚本放在 `scripts/`。`agents/openai.yaml` 只提供 Codex 的界面元数据，不影响 Claude Code 读取 `SKILL.md`。
 
@@ -141,7 +142,7 @@ python -X utf8 .agents/scripts/workflow.py worktree-env --apply
 
 原生 Unity 写入先读取目标，明确工程、命令、输入和影响路径；支持 `dry_run` 时直接预览，无该参数时展示具体变更范围。普通任务内操作使用已有授权，删除、覆盖、设置、依赖、平台和真实构建遵守仓库授权要求。
 
-Luban 生产导表继续使用 preview、approve、apply。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`approve --by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
+Luban 生产导表继续使用 preview、approve、apply。审批记录对应一次用户授权：用户在对话中确认，调用 `/feature-build` 时 spec 与 tickets 范围内的导表，或调度代用户确认（`对话 #<issue>`，issue 里注明）；`approve --by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
 
 Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)；目标、隔离、审批指纹、逐端失败、退出码与下一步见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
