@@ -9,5 +9,11 @@ namespace Fantasy
 
         public const uint G2Game_MergeResponse = 2172659477;
 
+        public const uint G2Game_MergeSettleRequest = 2164270865;
+
+        public const uint G2Game_MergeSettleResponse = 2172659473;
+
+        public const uint Game2G_MergeSwitchNotify = 2155882257;
+
     }
 }

@@ -13,6 +13,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启两个阶段：
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
+- **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
 - **认证响应**：两个阶段都不改写认证响应，逐条核对下发的区服 ID 与 Gate 地址、端口就是服务端所读配置目录里的 `TbServerConfig`。
 - **演练阶段（`-m Develop`）**：一个系统进程启动配置里的全部进程。
   - 开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件、完整状态字节和状态摘要。
@@ -138,8 +139,9 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 ## 客户端协议
 
-- 通过 Gate 登录后，`C2G_OpenMergeRequest` 发送实际加载的 `PlayVersion`。首次开局将 `PreviousBranch` 留空。恢复已有会话时，填入需关闭的旧分支。版本不匹配时响应含服务端目标 `PlayVersion`。成功响应含分支及完整快照。
+- 通过 Gate 登录后，`C2G_OpenMergeRequest` 发送实际加载的 `PlayVersion`。首次开局将 `PreviousBranch` 留空。恢复已有会话时，填入需关闭的旧分支。版本不匹配时响应含服务端实际装载的 `PlayVersion`。成功响应含分支及完整快照。
 - 成功的开局响应另带 `ServerTime`（服务器当前 Unix 秒），供客户端作逻辑时间锚点。
+- 版本协商（#291）：开局与续接另报实际装载的 `ReleaseId`、`HostVersion`、`ProtocolVersion`，已下载的候选不算。两种响应的 `PlayVersion` 是实际执行或装载的版本，确认结果属于它；云端目标放在 `Target`（`CSMergeVersionTarget`：目标 `PlayVersion`、`ReleaseId`、`MinHostVersion`、`Generation` 和处置 `Action`）。`Target` 为空或 `Action` 为 `Unknown` 时暂停新开局并提示重试，不当作放行。规则切换的 `G2C_MergeSwitchNotify`（Game 以 `Game2G_MergeSwitchNotify` 发给 Gate Scene 再转发）与结清回执 `C2G_MergeSettleRequest` 共用 `CSMergeSwitchState`；回执里的确认点和待补上界只是客户端声明，结清与否只看响应的 `MergeSettleDisposition`（个人结清 `SettledAwaitBatch` 与整批放行 `TargetEffective` 分开）。Gate 的转发处理器与实际行为归 #296、B3。
 - 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind`（共享核心 `MergeCommandType` 的整数值）和三个整数参数 `A`、`B`、`C`，参数含义与个数由共享核心按类型定义，客户端编码、Gate、Game 原样透传；回包按输入顺序返回每条拒绝码、领域事件（`CSMergeEvent`，字段同共享规则 `MergeEvent`）和最终快照。快照 `CSMergeSnapshot.State` 是完整玩法状态的字节，用 `MergeGame.Restore` 读取。
 - 逻辑时间由客户端用开局锚点加本机单调时钟生成，断网期间照常前进，每次打开玩法重新对时。服务端按指令携带的逻辑时间结算：晚于收到时间加容差（GameConfig `CommandTimeToleranceSeconds`）返回 `LogicalTimeAhead`，早于上一条已生效指令返回 `LogicalTimeRegressed`；两者都确认序号、状态不变，客户端重放对不上，按数据不一致走快照恢复。
 - 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`Sell`、`Delete`、`Undo`、`StoreToBag`、`TakeFromBag`、`ExpandBag`、`ClaimReward`、`DeliverOrder`、`ClaimDayReward`、`AutoEmit`（无参数）、`BuyStamina`（体力商品 ID）、`SettleShop`（无参数）、`BuyShelfPiece`（货架版本、格下标）、`RefreshShelf`（货架版本），以及 GM 生成 `GmPutPiece`、`GmStoreReward`。参数按 `MergeCommand` 工厂方法依次放在 `A`、`B`、`C`：`TakeFromBag` 为背包位置、目标格（`-1` 为行优先第一个空格），`DeliverOrder` 为订单 ID，`GmPutPiece` 为格子（`-1` 为行优先第一个空格）、棋子 ID、气泡秒数，`GmStoreReward` 为棋子 ID，其余见共享核心工厂方法。一批最多 `MergeGame.MaxCommandsPerBatch` 条，超出返回 `InvalidSequence`。

@@ -11,18 +11,8 @@ public sealed class C2G_OpenMergeRequestHandler : MessageRPC<C2G_OpenMergeReques
 {
     protected override async FTask Run(Session session, C2G_OpenMergeRequest request, G2C_OpenMergeResponse response, Action reply)
     {
-        var inner = G2Game_MergeRequest.Create();
-        inner.Open = true;
-        inner.PlayVersion = request.PlayVersion;
-        inner.Branch = request.PreviousBranch;
-        using var result = await MergeGate.Forward(session, inner);
-        response.ErrorCode = result.ErrorCode;
-        response.Status = (MergePlayStatus)result.Status;
-        response.PlayVersion = result.PlayVersion;
-        response.Branch = result.Branch;
-        response.ServerTime = result.ServerTime;
-        if (result.Snapshot != null)
-            response.Snapshot = MergeGate.CopySnapshot(result.Snapshot);
+        using var result = await MergeGate.Forward(session, MergeGate.ToInner(request));
+        MergeGate.Fill(response, result);
     }
 }
 
@@ -31,45 +21,15 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
 {
     protected override async FTask Run(Session session, C2G_MergeCommandRequest request, G2C_MergeCommandResponse response, Action reply)
     {
-        var inner = G2Game_MergeRequest.Create();
-        inner.PlayVersion = request.PlayVersion;
-        inner.Branch = request.Branch;
-        foreach (var command in request.Commands)
-        {
-            var item = InnerMergeOperation.Create();
-            item.Sequence = command.Sequence;
-            item.LogicalTime = command.LogicalTime;
-            // 原样透传，类型和参数由 Game 按共享核心校验。
-            item.Kind = command.Kind;
-            item.A = command.A;
-            item.B = command.B;
-            item.C = command.C;
-            inner.Commands.Add(item);
-        }
-        using var result = await MergeGate.Forward(session, inner);
-        response.ErrorCode = result.ErrorCode;
-        response.Status = (MergePlayStatus)result.Status;
-        response.PlayVersion = result.PlayVersion;
-        response.Sequence = result.Sequence;
-        response.ExpectedSequence = result.ExpectedSequence;
-        response.Rejections.AddRange(result.Rejections);
-        if (result.Snapshot != null)
-            response.Snapshot = MergeGate.CopySnapshot(result.Snapshot);
-
-        foreach (var innerEvent in result.Events)
-        {
-            var item = CSMergeEvent.Create();
-            item.Kind = innerEvent.Kind;
-            item.Source = innerEvent.Source;
-            item.Target = innerEvent.Target;
-            item.Piece = innerEvent.Piece;
-            item.Value = innerEvent.Value;
-            response.Events.Add(item);
-        }
+        using var result = await MergeGate.Forward(session, MergeGate.ToInner(request));
+        MergeGate.Fill(response, result);
     }
 }
 
-internal static class MergeGate
+/// <summary>
+/// Gate 的二合转发：可信会话校验、Outer 与 Inner 副本互转。互转逐字段复制，由 MergeContract 隔离用例核对不串值。
+/// </summary>
+public static class MergeGate
 {
     public static async FTask<G2Game_MergeResponse> Forward(Session session, G2Game_MergeRequest request)
     {
@@ -124,6 +84,98 @@ internal static class MergeGate
         return response;
     }
 
+    /// <summary>开局与恢复：RoleId、SessionPeerId 由 Forward 从可信会话填写，不取客户端值。</summary>
+    public static G2Game_MergeRequest ToInner(C2G_OpenMergeRequest request)
+    {
+        var inner = G2Game_MergeRequest.Create();
+        inner.Open = true;
+        inner.PlayVersion = request.PlayVersion;
+        inner.Branch = request.PreviousBranch;
+        inner.ReleaseId = request.ReleaseId;
+        inner.HostVersion = request.HostVersion;
+        inner.ProtocolVersion = request.ProtocolVersion;
+        return inner;
+    }
+
+    public static G2Game_MergeRequest ToInner(C2G_MergeCommandRequest request)
+    {
+        var inner = G2Game_MergeRequest.Create();
+        inner.PlayVersion = request.PlayVersion;
+        inner.Branch = request.Branch;
+        foreach (var command in request.Commands)
+        {
+            var item = InnerMergeOperation.Create();
+            item.Sequence = command.Sequence;
+            item.LogicalTime = command.LogicalTime;
+            // 原样透传，类型和参数由 Game 按共享核心校验。
+            item.Kind = command.Kind;
+            item.A = command.A;
+            item.B = command.B;
+            item.C = command.C;
+            inner.Commands.Add(item);
+        }
+        return inner;
+    }
+
+    public static void Fill(G2C_OpenMergeResponse response, G2Game_MergeResponse result)
+    {
+        response.ErrorCode = result.ErrorCode;
+        response.Status = (MergePlayStatus)result.Status;
+        response.PlayVersion = result.PlayVersion;
+        response.Branch = result.Branch;
+        response.ServerTime = result.ServerTime;
+        if (result.Snapshot != null)
+            response.Snapshot = CopySnapshot(result.Snapshot);
+        response.Target = CopyTarget(result.Target);
+    }
+
+    public static void Fill(G2C_MergeCommandResponse response, G2Game_MergeResponse result)
+    {
+        response.ErrorCode = result.ErrorCode;
+        response.Status = (MergePlayStatus)result.Status;
+        response.PlayVersion = result.PlayVersion;
+        response.Sequence = result.Sequence;
+        response.ExpectedSequence = result.ExpectedSequence;
+        response.Rejections.AddRange(result.Rejections);
+        if (result.Snapshot != null)
+            response.Snapshot = CopySnapshot(result.Snapshot);
+        response.Target = CopyTarget(result.Target);
+
+        foreach (var innerEvent in result.Events)
+        {
+            var item = CSMergeEvent.Create();
+            item.Kind = innerEvent.Kind;
+            item.Source = innerEvent.Source;
+            item.Target = innerEvent.Target;
+            item.Piece = innerEvent.Piece;
+            item.Value = innerEvent.Value;
+            response.Events.Add(item);
+        }
+    }
+
+    /// <summary>结清回执：客户端的状态只作声明转给 Game，RoleId、SessionPeerId 由转发方从可信会话填写。</summary>
+    public static G2Game_MergeSettleRequest ToInner(C2G_MergeSettleRequest request)
+    {
+        var inner = G2Game_MergeSettleRequest.Create();
+        inner.State = CopyState(request.State);
+        return inner;
+    }
+
+    public static void Fill(G2C_MergeSettleResponse response, G2Game_MergeSettleResponse result)
+    {
+        response.ErrorCode = result.ErrorCode;
+        response.Disposition = (MergeSettleDisposition)result.Disposition;
+        response.State = CopyState(result.State);
+    }
+
+    public static G2C_MergeSwitchNotify ToOuter(Game2G_MergeSwitchNotify notify)
+    {
+        var outer = G2C_MergeSwitchNotify.Create();
+        outer.State = CopyState(notify.State);
+        outer.Disposition = (MergeSettleDisposition)notify.Disposition;
+        return outer;
+    }
+
     public static CSMergeSnapshot CopySnapshot(InnerMergeSnapshot source)
     {
         var snapshot = CSMergeSnapshot.Create();
@@ -131,5 +183,72 @@ internal static class MergeGate
         snapshot.State = source.State;
         snapshot.Digest = source.Digest;
         return snapshot;
+    }
+
+    // 目标为空时保持为空，客户端按 Unknown 处理，不补默认值。
+    private static CSMergeVersionTarget? CopyTarget(InnerMergeVersionTarget? source)
+    {
+        if (source == null)
+            return null;
+        var target = CSMergeVersionTarget.Create();
+        target.PlayVersion = source.PlayVersion;
+        target.ReleaseId = source.ReleaseId;
+        target.MinHostVersion = source.MinHostVersion;
+        target.Generation = source.Generation;
+        target.Action = (MergeVersionAction)source.Action;
+        return target;
+    }
+
+    private static InnerMergeVersionTarget? CopyTarget(CSMergeVersionTarget? source)
+    {
+        if (source == null)
+            return null;
+        var target = InnerMergeVersionTarget.Create();
+        target.PlayVersion = source.PlayVersion;
+        target.ReleaseId = source.ReleaseId;
+        target.MinHostVersion = source.MinHostVersion;
+        target.Generation = source.Generation;
+        target.Action = (int)source.Action;
+        return target;
+    }
+
+    private static CSMergeSwitchState? CopyState(InnerMergeSwitchState? source)
+    {
+        if (source == null)
+            return null;
+        var state = CSMergeSwitchState.Create();
+        state.Branch = source.Branch;
+        state.PreviousBranch = source.PreviousBranch;
+        state.LoadedReleaseId = source.LoadedReleaseId;
+        state.PlayVersion = source.PlayVersion;
+        state.ReleaseId = source.ReleaseId;
+        state.Target = CopyTarget(source.Target);
+        state.CanSettle = source.CanSettle;
+        state.Entry = (MergeSwitchEntry)source.Entry;
+        state.HasPendingQueue = source.HasPendingQueue;
+        state.ConfirmedSequence = source.ConfirmedSequence;
+        state.ConfirmedDigest = source.ConfirmedDigest;
+        state.PendingUpperSequence = source.PendingUpperSequence;
+        return state;
+    }
+
+    private static InnerMergeSwitchState? CopyState(CSMergeSwitchState? source)
+    {
+        if (source == null)
+            return null;
+        var state = InnerMergeSwitchState.Create();
+        state.Branch = source.Branch;
+        state.PreviousBranch = source.PreviousBranch;
+        state.LoadedReleaseId = source.LoadedReleaseId;
+        state.PlayVersion = source.PlayVersion;
+        state.ReleaseId = source.ReleaseId;
+        state.Target = CopyTarget(source.Target);
+        state.CanSettle = source.CanSettle;
+        state.Entry = (int)source.Entry;
+        state.HasPendingQueue = source.HasPendingQueue;
+        state.ConfirmedSequence = source.ConfirmedSequence;
+        state.ConfirmedDigest = source.ConfirmedDigest;
+        state.PendingUpperSequence = source.PendingUpperSequence;
+        return state;
     }
 }

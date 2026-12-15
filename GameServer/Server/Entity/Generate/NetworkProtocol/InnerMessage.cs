@@ -55,6 +55,9 @@ namespace Fantasy
                 }
                 Commands.Clear();
             }
+            ReleaseId = default;
+            HostVersion = default;
+            ProtocolVersion = default;
             AutoReturn = true;
             ObjectPool<G2Game_MergeRequest>.Return(this);
         }
@@ -65,6 +68,9 @@ namespace Fantasy
 
         public bool Open { get; set; }
 
+        /// <summary>
+        /// 客户端实际已加载的玩法版本
+        /// </summary>
         public string PlayVersion { get; set; }
 
         /// <summary>
@@ -73,6 +79,21 @@ namespace Fantasy
         public string Branch { get; set; }
 
         public List<InnerMergeOperation> Commands { get; set; } = new();
+
+        /// <summary>
+        /// 开局时客户端实际装载的发布号
+        /// </summary>
+        public string ReleaseId { get; set; }
+
+        /// <summary>
+        /// 开局时客户端宿主版本
+        /// </summary>
+        public string HostVersion { get; set; }
+
+        /// <summary>
+        /// 开局时客户端协议版本
+        /// </summary>
+        public int ProtocolVersion { get; set; }
     }
 
     [MemoryPackable]
@@ -122,6 +143,8 @@ namespace Fantasy
             }
             Rejections?.Clear();
             ServerTime = default;
+            Target?.Dispose();
+            Target = default;
             AutoReturn = true;
             ObjectPool<G2Game_MergeResponse>.Return(this);
         }
@@ -130,6 +153,9 @@ namespace Fantasy
 
         public int Status { get; set; }
 
+        /// <summary>
+        /// 实际执行或装载的玩法版本
+        /// </summary>
         public string PlayVersion { get; set; }
 
         public string Branch { get; set; }
@@ -148,6 +174,269 @@ namespace Fantasy
         /// 开局时下发的服务器当前 Unix 秒
         /// </summary>
         public long ServerTime { get; set; }
+
+        /// <summary>
+        /// 云端目标与处置
+        /// </summary>
+        public InnerMergeVersionTarget Target { get; set; }
+    }
+
+    /// <summary>
+    /// Game 发给 Gate Scene 的规则切换通知，Gate 按 RoleId 转给在线会话
+    /// </summary>
+    [MemoryPackable]
+    [NetworkProtocol("Gate,Game")]
+    public sealed partial class Game2G_MergeSwitchNotify : IPeerMessage
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        [MemoryPackIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        public static Game2G_MergeSwitchNotify Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<Game2G_MergeSwitchNotify>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return InnerOpcode.Game2G_MergeSwitchNotify;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            RoleId = default;
+            State?.Dispose();
+            State = default;
+            Disposition = default;
+            AutoReturn = true;
+            ObjectPool<Game2G_MergeSwitchNotify>.Return(this);
+        }
+
+        public long RoleId { get; set; }
+
+        public InnerMergeSwitchState State { get; set; }
+
+        /// <summary>
+        /// Outer MergeSettleDisposition 的整数值，服务器当前裁决
+        /// </summary>
+        public int Disposition { get; set; }
+    }
+
+    /// <summary>
+    /// Gate 转给 Game 的结清回执，RoleId 与 SessionPeerId 取自 Gate 的可信会话
+    /// </summary>
+    [MemoryPackable]
+    [NetworkProtocol("Gate,Game")]
+    public sealed partial class G2Game_MergeSettleRequest : IPeerRequest
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        [MemoryPackIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        [MemoryPackIgnore]
+        public G2Game_MergeSettleResponse ResponseType { get; set; }
+
+        public static G2Game_MergeSettleRequest Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<G2Game_MergeSettleRequest>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return InnerOpcode.G2Game_MergeSettleRequest;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ResponseType = default;
+            RoleId = default;
+            SessionPeerId = default;
+            State?.Dispose();
+            State = default;
+            AutoReturn = true;
+            ObjectPool<G2Game_MergeSettleRequest>.Return(this);
+        }
+
+        public long RoleId { get; set; }
+
+        public UInt128 SessionPeerId { get; set; }
+
+        /// <summary>
+        /// 客户端声明
+        /// </summary>
+        public InnerMergeSwitchState State { get; set; }
+    }
+
+    [MemoryPackable]
+    [NetworkProtocol("Gate,Game")]
+    public sealed partial class G2Game_MergeSettleResponse : IPeerResponse
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        [MemoryPackIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        public static G2Game_MergeSettleResponse Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<G2Game_MergeSettleResponse>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return InnerOpcode.G2Game_MergeSettleResponse;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ErrorCode = 0;
+            Disposition = default;
+            State?.Dispose();
+            State = default;
+            AutoReturn = true;
+            ObjectPool<G2Game_MergeSettleResponse>.Return(this);
+        }
+
+        public uint ErrorCode { get; set; }
+
+        /// <summary>
+        /// Outer MergeSettleDisposition 的整数值，按持久化记录和关闭结果裁决
+        /// </summary>
+        public int Disposition { get; set; }
+
+        /// <summary>
+        /// 服务器记录的状态
+        /// </summary>
+        public InnerMergeSwitchState State { get; set; }
+    }
+
+    /// <summary>
+    /// Outer CSMergeVersionTarget 的内网副本，Action 是 Outer MergeVersionAction 的整数值
+    /// </summary>
+    [MemoryPackable]
+    public sealed partial class InnerMergeVersionTarget : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeVersionTarget Create()
+        {
+            var message = ObjectPool<InnerMergeVersionTarget>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            PlayVersion = default;
+            ReleaseId = default;
+            MinHostVersion = default;
+            Generation = default;
+            Action = default;
+            ObjectPool<InnerMergeVersionTarget>.Return(this);
+        }
+
+        public string PlayVersion { get; set; }
+
+        public string ReleaseId { get; set; }
+
+        public string MinHostVersion { get; set; }
+
+        public long Generation { get; set; }
+
+        public int Action { get; set; }
+    }
+
+    /// <summary>
+    /// Outer CSMergeSwitchState 的内网副本，Entry 是 Outer MergeSwitchEntry 的整数值
+    /// </summary>
+    [MemoryPackable]
+    public sealed partial class InnerMergeSwitchState : IDisposable, IObjectPool
+    {
+        [MemoryPackIgnore]
+        public bool IsRented { get; set; }
+
+        public static InnerMergeSwitchState Create()
+        {
+            var message = ObjectPool<InnerMergeSwitchState>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Branch = default;
+            PreviousBranch = default;
+            LoadedReleaseId = default;
+            PlayVersion = default;
+            ReleaseId = default;
+            Target?.Dispose();
+            Target = default;
+            CanSettle = default;
+            Entry = default;
+            HasPendingQueue = default;
+            ConfirmedSequence = default;
+            ConfirmedDigest = default;
+            PendingUpperSequence = default;
+            ObjectPool<InnerMergeSwitchState>.Return(this);
+        }
+
+        public string Branch { get; set; }
+
+        public string PreviousBranch { get; set; }
+
+        public string LoadedReleaseId { get; set; }
+
+        public string PlayVersion { get; set; }
+
+        public string ReleaseId { get; set; }
+
+        public InnerMergeVersionTarget Target { get; set; }
+
+        public bool CanSettle { get; set; }
+
+        public int Entry { get; set; }
+
+        public bool HasPendingQueue { get; set; }
+
+        public long ConfirmedSequence { get; set; }
+
+        public string ConfirmedDigest { get; set; }
+
+        public long PendingUpperSequence { get; set; }
     }
 
     /// <summary>
