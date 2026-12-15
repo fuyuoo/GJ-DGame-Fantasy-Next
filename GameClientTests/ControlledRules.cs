@@ -108,10 +108,12 @@ internal static class ControlledRules
     /// <param name="expansions">背包扩容表。</param>
     /// <param name="shop">商城配置表，默认 <see cref="Shop"/>。</param>
     /// <param name="bubbleAsTarget">允许两个气泡直接交换，验证同种、同截止时间的替换。</param>
+    /// <param name="emitterDepleted">手动发射器 20 的 2 次用完后换成的棋子，0 为不耗尽（照常充能）。</param>
     public static MergeRules Build(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int bubbleSeconds = 600, int autoUses = 16,
         Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
-        MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null, bool bubbleAsTarget = false)
+        MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null, bool bubbleAsTarget = false,
+        int emitterDepleted = 0)
     {
         var initial = cells.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((token, index) =>
         {
@@ -128,11 +130,11 @@ internal static class ControlledRules
             new(id: id, kind: PieceKind.Resource, resourceType: type, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: null);
-        MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses) =>
+        MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses, int depleted = 0) =>
             new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: mode, dropBag: [new PieceCount(bagPiece, 1)], usesPerLayer: uses,
-                    layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: 0));
+                    layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: depleted));
         MergePiece Prerequisite(int id, int level, int result) =>
             new(id: id, kind: PieceKind.Prerequisite, resourceType: null, level: level, chainId: StageChain,
                 mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
@@ -157,7 +159,7 @@ internal static class ControlledRules
                 Resource(StaminaResource, RewardType.Stamina, 5, 1, 0, ResourceStamina),
                 Resource(GoldResource, RewardType.Gold, 9, 1, GoldResourceTop, 1),
                 Resource(GoldResourceTop, RewardType.Gold, 9, 2, 0, 2),
-                EmitterPiece(Emitter, 6, EmitMode.Manual, Produced, 2),
+                EmitterPiece(Emitter, 6, EmitMode.Manual, Produced, 2, emitterDepleted),
                 EmitterPiece(AutoEmitter, 7, EmitMode.Auto, Plain, autoUses),
                 .. ShelfPool.Select((id, index) => new MergePiece(id: id, kind: PieceKind.Product, resourceType: null,
                     level: id == ShelfChainTop ? 2 : 1, chainId: 10 + index, mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0,

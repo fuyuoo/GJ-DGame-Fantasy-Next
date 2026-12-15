@@ -27,6 +27,8 @@ namespace GameLogic
             /// <summary>每条事件的表现分类，顺序同 <see cref="Events"/>。</summary>
             public EventPresentation[] Presentations;
             public IMergeQuery After;
+            /// <summary>每条事件的反馈，顺序同 <see cref="Events"/>；整条没有反馈时为 null。</summary>
+            public MergeFeedback?[] Feedback;
             public readonly HashSet<int> Cells = new();
             /// <summary>开始播放时的取消令牌，没开始时为默认值；<see cref="Skip"/> 后它被取消，这个任务的回调全部作废。</summary>
             public CancellationToken Token;
@@ -138,13 +140,17 @@ namespace GameLogic
             return presentation.Immediate && !Array.Exists(presentation.Cells, IsLocked);
         });
 
-        /// <summary>把一条已提交的指令排成任务：锁格、锁订单卡、记下未落地收益，重新显示后开始播放。</summary>
-        public void Enqueue(MergeCommitted commit)
+        /// <summary>
+        /// 把一条已提交的指令排成任务：锁格、锁订单卡、记下未落地收益，重新显示后开始播放。
+        /// <paramref name="feedback"/> 是各条事件的反馈（顺序同事件，可为 null），在那条事件开始播放时交给界面。
+        /// </summary>
+        public void Enqueue(MergeCommitted commit, MergeFeedback?[] feedback = null)
         {
             var task = new PresentationTask
             {
                 Command = commit.Command, Events = commit.Events, Presentations = Array.ConvertAll(commit.Events, Classify),
-                After = commit.After, Landed = new bool[commit.Events.Length], Played = new bool[commit.Events.Length]
+                After = commit.After, Feedback = feedback, Landed = new bool[commit.Events.Length],
+                Played = new bool[commit.Events.Length]
             };
             foreach (var presentation in task.Presentations)
             {
@@ -291,9 +297,12 @@ namespace GameLogic
         /// 把第 <paramref name="current"/> 条事件交给界面：界面的落地回调和正常播完都执行 <paramref name="land"/>，
         /// 播完后遮罩格按 <see cref="Release"/> 解锁，再执行 <paramref name="done"/>。表现出错或 <paramref name="land"/> 在播完时出错，
         /// 从本批第 <paramref name="batchStart"/> 条起还没落地的事件直接落地、任务结束，异常照旧抛出。
+        /// 这条事件有反馈时先交给界面（起飞、回弹的时点）。
         /// </summary>
         private void PlayEvent(PresentationTask task, int current, int batchStart, Action land, Action done)
         {
+            if (task.Feedback?[current] is { } feedback)
+                m_view.Feedback(feedback);
             bool completed = false;
             m_view.Play(task.Events[current], task.Command, land, faulted =>
             {

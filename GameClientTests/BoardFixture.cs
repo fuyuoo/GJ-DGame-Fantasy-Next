@@ -212,6 +212,11 @@ internal sealed class FakeView : IMergeBoardView
         }
     }
 
+    /// <summary>收到的反馈，按收到的顺序；每条带收到时已开始的表现条数（反馈先于它那条表现）。</summary>
+    public List<(MergeFeedback Feedback, int PlaysBefore)> Feedbacks { get; } = [];
+
+    public void Feedback(MergeFeedback feedback) => Feedbacks.Add((feedback, Plays.Count));
+
     /// <summary>全部收到过的新一天弹窗请求，按请求顺序。</summary>
     public List<FakeNewDay> NewDays { get; } = [];
 

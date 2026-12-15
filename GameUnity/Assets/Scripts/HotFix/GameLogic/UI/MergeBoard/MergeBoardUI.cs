@@ -38,6 +38,8 @@ namespace GameLogic
         private MergeBoardPresenter m_presenter;
         // 顶栏、棋子与飞行图标共用，关闭时卸载。
         private readonly MergeIconCache m_icons = new();
+        // 成功发射与合成的音效与触感；加载过的音频关页时卸载。
+        private readonly MergeFeedbackOutput m_feedback = new();
         // 离线棋盘才有，保存、清空按钮只在离线时显示。
         private OfflineMergeBoardSession m_offline;
         private bool m_confirmClear;
@@ -232,6 +234,7 @@ namespace GameLogic
             SortTopBar();
             m_viewLogic.Tick();
             m_grid.Tick(Time.unscaledDeltaTime);
+            m_feedback.Tick();
         }
 
         protected override void RegisterEvent()
@@ -264,6 +267,7 @@ namespace GameLogic
             CloseBoardPopups();
             m_viewLogic?.Dispose();
             m_grid?.Dispose();
+            m_feedback.Dispose();
             m_icons.Dispose();
         }
 
@@ -365,10 +369,13 @@ namespace GameLogic
             complete(false);
         }
 
-        // 跳到终态（切后台、恢复、关页）：逻辑已撤销待确认请求，关窗时的取消回调不会再刷新棋盘。
+        void IMergeBoardView.Feedback(MergeFeedback feedback) => m_feedback.Play(feedback);
+
+        // 跳到终态（切后台、恢复、关页）：逻辑已撤销待确认请求，关窗时的取消回调不会再刷新棋盘；还在加载的反馈音效不再播。
         void IMergeBoardView.CompleteAnimations()
         {
             ShowBubbleConfirmation(null);
+            m_feedback.Cancel();
             m_presenter.CompleteAnimations();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
         }

@@ -24,6 +24,12 @@ namespace GameLogic
         void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token);
 
         /// <summary>
+        /// 成功操作的反馈时点：表现队列在把发射器产物（起飞）或合成结果（回弹）交给 <see cref="Play"/> 之前调用，每条事件最多一次；
+        /// 界面按客户端配置播音效、请求触感，声音或设备出错自己兜住、不抛出（调用发生在会话提交的回调里）。
+        /// </summary>
+        void Feedback(MergeFeedback feedback);
+
+        /// <summary>
         /// 播放新一天弹窗（日历从 <paramref name="oldDay"/> 翻到 <paramref name="newDay"/>），立即返回。领日奖励的其余表现全部播完、
         /// 奖励弹窗已关后由队列请求；自然结束、跳过、打开失败或播放出错都调用一次 <paramref name="complete"/>（可以在本方法返回前同步调用），
         /// 换天的显示变化（经营日、新一天订单入场、解除整盘模态）这时才生效。取消（跳到终态）后关窗、不再回报（迟到的回报也会被忽略）。
@@ -65,6 +71,7 @@ namespace GameLogic
     /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩，之后的新一天弹窗）播完前整个棋盘不可操作，播完才显示新一天的订单。
     /// 棋盘空闲时自动提交非玩家输入的商城结算与自动补位（见 <see cref="SubmitIdleCommands"/>）。
     /// 商城和体力不足弹窗不算模态：开着时表现任务、商城结算与自动补位照常。
+    /// 本页自己提交的点击发射器、自动补位和拖拽合成按提交前的状态推算反馈意图（<see cref="MergeFeedback"/>），随任务在起飞、回弹时交给界面。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -134,6 +141,10 @@ namespace GameLogic
         private bool m_buyingFromDetail;
         // 详情页直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时保留售罄按钮。
         private readonly HashSet<IMergeQuery> m_detailPurchases = new();
+        // 本页自己提交期间的提交前状态（会话在提交内同步回调 OnCommitted），推算这次操作的反馈；不在提交中为空。
+        private IMergeQuery m_before;
+        // 本页被本地接受的操作数，作反馈的操作序号。
+        private long m_operations;
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
             IMergePieceDetailConfig detailConfig)
@@ -382,9 +393,23 @@ namespace GameLogic
             var rules = m_session.Rules;
             var now = m_session.Project();
             if (MergeGame.IsShelfUnlocked(rules, now) && MergeGame.IsShelfExpired(rules, now))
-                m_session.TrySubmit(MergeCommand.SettleShop(), out _);
+                TrySubmit(MergeCommand.SettleShop(), out _);
             else if (MergeCellAccess.CanAutoEmit(rules, now))
-                m_session.TrySubmit(MergeCommand.AutoEmit(), out _);
+                TrySubmit(MergeCommand.AutoEmit(), out _);
+        }
+
+        /// <summary>交给会话提交；提交期间记下提交前的状态，供这次提交的反馈推算发射器与合成源。返回值同会话。</summary>
+        private bool TrySubmit(MergeCommand command, out MergeRejection rejection)
+        {
+            m_before = m_session.Project();
+            try
+            {
+                return m_session.TrySubmit(command, out rejection);
+            }
+            finally
+            {
+                m_before = null;
+            }
         }
 
         /// <summary>棋盘格的拖拽钩子：拿起时为真，松手时为假；松手后再判一次空闲提交。</summary>
@@ -847,7 +872,7 @@ namespace GameLogic
             }
 
             ClearNotice();
-            if (!m_session.TrySubmit(command, out rejection))
+            if (!TrySubmit(command, out rejection))
             {
                 rejection = MergeRejection.None;
                 return false;
@@ -920,6 +945,9 @@ namespace GameLogic
             if (session != m_session)
                 return;
 
+            // 本页自己提交的操作才有序号与反馈（GM 等直接经会话提交的没有提交前状态）。
+            long operation = m_before == null ? 0 : ++m_operations;
+
             // 两个相同气泡交换时，原格的棋子和到期时间可能完全没变。按事件立即撤销旧目标。
             if (PendingBubble != null && Array.Exists(commit.Events, PendingBubble.AffectedBy))
                 PendingBubble = null;
@@ -943,7 +971,7 @@ namespace GameLogic
             // 详情页直购：入队时的那次重算起，售罄按钮保持到入仓落地。
             if (m_buyingFromDetail && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
                 m_detailPurchases.Add(commit.After);
-            m_queue.Enqueue(commit);
+            m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation));
         }
 
         /// <summary>

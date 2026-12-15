@@ -329,6 +329,58 @@ public sealed partial class OnlineMergeBoardTests
     public IEnumerator AutoEmitterFillsOnTheServer() => Run(PlayOnline(FillByAutoEmitter));
 
     /// <summary>
+    /// 联机棋盘的合成反馈（spec #274 BoardSuccessFeedback）：在线合成一次，回弹当帧中震、合成音效实际起播；断网续玩再合成一次，
+    /// 反馈在本地提交当下给出。自动重连补发、服务器确认、之后再断开重连的快照恢复，都没有补播的声音或触感。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BoardSuccessFeedbackOnlineNeverReplays() => Run(PlayOnline(FeedbackWithoutReplays));
+
+    private static IEnumerator FeedbackWithoutReplays(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        using var log = new FeedbackLog();
+        var mark = log.Mark();
+        // 合成音效按并入前源棋子的等级取。
+        int MergeSound((int Source, int Target, int Result) pair) => BoardFeedbackConfigMgr.Instance.Settings.MergeSound(
+            TbMergePieceConfig.DataMap[session.State.Cells[pair.Source]].Level);
+
+        var first = FirstMergeablePair(session);
+        int sound = MergeSound(first);
+        yield return Drag(first.Source, first.Target);
+        yield return AssertOutput(log, mark, sound, 1, 1, (40, 120), "在线合成");
+        yield return WaitForPresentation(session);
+        yield return online.AssertConfirmedAsPredicted("在线合成");
+
+        yield return WaitForIdle();
+        var second = FirstMergeablePair(session);
+        sound = MergeSound(second);
+        GameClient.Instance.Disconnect();
+        Assert.That(Feedback(), Does.Contain("断网续玩"));
+        mark = log.Mark();
+        yield return Drag(second.Source, second.Target);
+        Assert.That(Feedback(), Does.Contain("待同步 1"), "合成留在本地等待补发");
+        Assert.That(log.HapticsSince(mark), Has.Length.EqualTo(1), "断网续玩：合成当下就震");
+        yield return AssertOutput(log, mark, sound, 1, 1, (40, 120), "断网续玩合成");
+        var offline = log.Mark();
+        // 自动重连按服务器快照校验并恢复，再补发积压的合成。
+        yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
+            "自动重连补发并得到确认", 60);
+        yield return WaitForPresentation(session);
+        Assert.That(online.ConfirmedEvents, Is.EqualTo(online.Commits.SelectMany(commit => commit.Events)),
+            "服务器确认的事件与本地预测逐条相同");
+        Assert.That(log.CountSince(offline), Is.Zero, "重连恢复、补发与确认没有补播");
+
+        int restores = online.Restores;
+        GameClient.Instance.Disconnect();
+        yield return WaitForRestoredPresentation(online, session, restores);
+        yield return new WaitForSeconds(0.5f);
+        Assert.That(log.CountSince(offline), Is.Zero, "快照恢复没有补播");
+        AssertBoard(session.State);
+        yield return CaptureSettled("board-success-feedback-online");
+    }
+
+    /// <summary>
     /// 新账号从顶栏打开商城，在线买一次体力，服务器确认后与本地预测一致。断网续玩中再买一次，按配置即时扣钻，
     /// 自动重连恢复时商城关闭，补发得到确认后服务端状态与本地一致（#198）。
     /// </summary>
