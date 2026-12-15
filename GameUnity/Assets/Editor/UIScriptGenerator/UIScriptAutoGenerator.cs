@@ -277,9 +277,6 @@ namespace DGame
         {
             StringBuilder strFile = new StringBuilder();
 
-#if TextMeshPro
-            strFile.AppendLine("using TMPro;");
-#endif
             strFile.AppendLine("using UnityEngine;");
             strFile.AppendLine("using UnityEngine.UI;");
             strFile.AppendLine("using DGame;");
