@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # 功能实现段
 
+**调度**：消息里有调度标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给调度。
+
 输入是 spec issue 号，由 [feature-design](../feature-design/SKILL.md) 交接，在新对话中运行，只依赖 spec、tickets 和仓库文档。
 
 开始前读 [matt-workflow](../../../docs/agents/matt-workflow.md)：本技能按其中的「编排约定」运行，实现和验收的仓库约定也以它为准。
