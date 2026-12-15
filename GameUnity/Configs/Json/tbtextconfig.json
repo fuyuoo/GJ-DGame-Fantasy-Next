@@ -3809,5 +3809,21 @@
       "棋子",
       "Pieces"
     ]
+  },
+  {
+    "ID": 51000400,
+    "ArgNum": 0,
+    "Content": [
+      "账号或密码错误",
+      "Incorrect account or password."
+    ]
+  },
+  {
+    "ID": 51000401,
+    "ArgNum": 0,
+    "Content": [
+      "网络不可用，请联网后重试",
+      "No network connection. Please connect and try again."
+    ]
   }
 ]

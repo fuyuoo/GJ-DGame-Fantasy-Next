@@ -10,17 +10,12 @@ namespace GameLogic
 {
     internal sealed class OnlineMergeBoardSession : IMergeBoardSession, IDisposable
     {
-        // 与 GM 面板的入口（GmCmdHandler）用同一个编译条件：Editor 和开发包本地照常预测 GM 指令，
-        // 服务器不在开发环境时会拒绝，重放对不上，按数据不一致恢复快照；正式包直接拒绝。
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        private const bool ALLOW_GM = true;
-#else
-        private const bool ALLOW_GM = false;
-#endif
         private readonly GameClient m_client;
         private readonly MergeClock m_clock = new();
         private string PlayVersion => Rules.PlayVersion;
-        private readonly MergeConfirmationLedger m_ledger = new(ALLOW_GM);
+        // 与 GM 面板的入口（GmCmdHandler）同一条件 ClientGM.OnlineAllowed：开发环境且非内测时本地照常预测 GM 指令；
+        // 内测和正式包在预测前拒绝，不进待确认。服务器不在开发环境时也会拒绝，重放对不上，按数据不一致恢复快照。
+        private readonly MergeConfirmationLedger m_ledger = new(ClientGM.OnlineAllowed);
         private string m_branch;
         private bool m_commandTimedOut;
         private bool m_openTimedOut;
@@ -190,7 +185,14 @@ namespace GameLogic
             {
                 m_commandTimedOut = false;
                 m_openTimedOut = false;
-                if (!await LoginNetMgr.Instance.AuthenticateGateAsync(reconnecting: recovering))
+                var entry = await LoginNetMgr.Instance.AuthenticateGateAsync(reconnecting: recovering);
+                // 授权被明确拒绝（邀请撤销等）：回登录页，会话随之释放，不再重连、不再预测，积压一并丢弃。
+                if (entry == GateEntry.Rejected && !m_disposed)
+                {
+                    LoginNetMgr.Instance.ExpireLogin();
+                    return;
+                }
+                if (entry != GateEntry.Entered)
                 {
                     SetStatus(failed);
                     return;

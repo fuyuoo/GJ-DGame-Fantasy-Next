@@ -1,0 +1,338 @@
+#!/usr/bin/env bash
+# 云端内测服务的远端操作（#287），由 Tools/BuildTools/Deploy-Invite.ps1 经 ssh 以 sudo 调用。
+# 用法：invite-remote.sh <根目录> <游戏单元> <数据库单元> <数据库端口> <动作> [参数...]
+#   inspect <接入方式>      只读核对：根目录、单元、端口占用、能否取到对外绑定地址（Preview 与部署前调用，不写任何东西）
+#   install <版本目录名> <接入方式> <入口地址>
+#                           从 /tmp/<版本目录名>.tgz 安装或切换版本并启动（数据库、签发材料已存在时保留）
+#                           接入方式 tailscale 绑隧道地址；public 绑出网网卡的内网地址（公网经 NAT 映射，明文，#282 偏差）
+#   status                  服务状态、PID、内存、监听范围与当前版本
+#   sample <秒数>           每秒采样游戏与数据库进程的 CPU 节拍和常驻内存、主机可用内存，结束时报告期间的错误日志条数与重启次数
+#   backup                  导出内测库到备份目录，打印归档名、大小、摘要和各集合文档数
+#   restore-check <归档名>  把归档恢复到临时隔离实例的另一组库，与备份时的文档数和确认序号比对后删除临时实例
+#   stop | start            停止游戏单元（数据库单元保持运行）/ 启用并启动两个单元（撤回后恢复也用它）
+#   withdraw                撤回：先备份内测库（数据库在运行时），再停止并停用游戏与数据库单元，保留版本、数据和备份
+#   block <端口> | unblock  演练用：在除回环外的网卡上临时丢弃某个 UDP 端口 / 删除该规则
+#   invite add|revoke|show <账号>  调邀请工具；add 的口令由工具随机生成，单独一行返回给调用方
+# 输出不含地址、口令或签发材料；入口与绑定地址只写进本机的 net.env。
+set -euo pipefail
+
+ROOT=$1 SERVICE=$2 MONGO_SERVICE=$3 MONGO_PORT=$4 ACTION=$5
+shift 5
+MARKER="$ROOT/.dgame-invite"
+ETC=/etc/dgame-invite
+OPT=/opt/dgame-invite
+GAME_USER=dgame-invite
+DB_USER=dgame-invite-db
+MONGO_VERSION=8.0.40
+MONGO_TGZ=mongodb-linux-x86_64-ubuntu2404-$MONGO_VERSION
+TOOLS_VERSION=100.20.1
+TOOLS_DEB=mongodb-database-tools_${TOOLS_VERSION}_amd64.deb
+TOOLS_REPO=https://repo.mongodb.org/apt/ubuntu/dists/resolute/mongodb-org/8.0/multiverse/binary-amd64
+MONGO_BIN=$OPT/$MONGO_TGZ/bin
+TOOLS_BIN=$OPT/mongodb-database-tools-$TOOLS_VERSION/usr/bin
+MONGO_URI="mongodb://127.0.0.1:$MONGO_PORT"
+DATABASES=(dgame_invite_auth dgame_invite_game dgame_invite_log)
+PROBE_TABLE=dgame_invite_probe
+
+say() { echo "$*"; }
+die() { echo "FAIL $*"; exit 1; }
+unit_owned() { [ ! -e "/etc/systemd/system/$1.service" ] || grep -q '^# dgame-invite' "/etc/systemd/system/$1.service"; }
+
+# 对外 KCP 的本机绑定地址：tailscale 取隧道地址；public 取默认出网网卡的内网地址（云主机公网地址经 NAT，不在网卡上）；其余按字面地址。
+# 不给接入方式时取已部署的 net.env。
+bind_address() {
+    case ${1:-} in
+        tailscale) tailscale ip -4 2>/dev/null | head -1 || true ;;
+        public) ip -4 route get 1.1.1.1 2>/dev/null | sed -nE 's/.* src ([0-9.]+).*/\1/p' ;;
+        '') sed -n 's/^DGAME_INVITE_BIND_IP=//p' "$ETC/net.env" 2>/dev/null || true ;;
+        *) echo "$1" ;;
+    esac
+}
+
+inspect() {
+    if [ ! -e "$ROOT" ]; then say "root absent"
+    elif [ -f "$MARKER" ]; then say "root ours"
+    else say "root foreign"; fi
+    for unit in "$SERVICE" "$MONGO_SERVICE"; do
+        if [ ! -e "/etc/systemd/system/$unit.service" ]; then say "unit $unit absent"
+        elif unit_owned "$unit"; then say "unit $unit ours $(systemctl is-active "$unit" || true)"
+        else say "unit $unit foreign"; fi
+    done
+    local ours=" "
+    for unit in "$SERVICE" "$MONGO_SERVICE"; do
+        local pid; pid=$(systemctl show -p MainPID --value "$unit" 2>/dev/null || echo 0)
+        [ "$pid" != 0 ] && ours+="$pid "
+    done
+    # 端口占用：协议、端口、绑定范围（本机/对外绑定地址/全部/其他），以及是否属于本服务。
+    local bind; bind=$(bind_address "${1:-}")
+    ss -tulnpH | while read -r proto _ _ _ local _ users; do
+        local address=${local%:*} port=${local##*:} scope=other owner=other
+        case $address in 127.0.0.1|\[::1\]|*%lo) scope=loopback ;; 0.0.0.0|\*|\[::\]) scope=any ;; esac
+        [ -n "$bind" ] && [ "$address" = "$bind" ] && scope=outer
+        local pid; pid=$(sed -nE 's/.*pid=([0-9]+).*/\1/p' <<<"$users")
+        [[ -n "$pid" && "$ours" == *" $pid "* ]] && owner=ours
+        say "port $proto $port $scope $owner"
+    done | sort -u
+    [ -n "$bind" ] && say "bind yes" || say "bind no"
+}
+
+install_mongo() {
+    if [ ! -x "$MONGO_BIN/mongod" ]; then
+        local work; work=$(mktemp -d)
+        curl -fsS --max-time 600 -o "$work/m.tgz" "https://fastdl.mongodb.org/linux/$MONGO_TGZ.tgz"
+        local expected; expected=$(curl -fsS --max-time 60 "https://fastdl.mongodb.org/linux/$MONGO_TGZ.tgz.sha256" | awk '{print $1}')
+        echo "$expected  $work/m.tgz" | sha256sum -c --quiet || die "MongoDB 归档摘要不符"
+        mkdir -p "$OPT" && tar -xzf "$work/m.tgz" -C "$OPT"
+        rm -rf "$work"
+        say "MongoDB $MONGO_VERSION 已解压到 $OPT（官方归档 sha256 $expected）"
+    fi
+    if [ ! -x "$TOOLS_BIN/mongodump" ]; then
+        local work; work=$(mktemp -d)
+        curl -fsS --max-time 600 -o "$work/t.deb" "$TOOLS_REPO/$TOOLS_DEB"
+        local expected; expected=$(curl -fsS --max-time 60 "$TOOLS_REPO/Packages.gz" | gunzip |
+            awk -v f="Filename: dists/resolute/mongodb-org/8.0/multiverse/binary-amd64/$TOOLS_DEB" '$0==f{hit=1} hit&&/^SHA256:/{print $2; exit}')
+        echo "$expected  $work/t.deb" | sha256sum -c --quiet || die "数据库工具包摘要不符"
+        dpkg-deb -x "$work/t.deb" "$OPT/mongodb-database-tools-$TOOLS_VERSION"
+        rm -rf "$work"
+        say "数据库工具 $TOOLS_VERSION 已解压到 $OPT（官方仓库索引 sha256 $expected）"
+    fi
+}
+
+write_units() {
+    cat >"$ETC/mongod.conf" <<EOF
+# dgame-invite：内测私有库，只绑本机；2G 内存主机，WiredTiger 缓存上限 0.25G。
+storage:
+  dbPath: $ROOT/mongo
+  wiredTiger:
+    engineConfig:
+      cacheSizeGB: 0.25
+net:
+  bindIp: 127.0.0.1
+  port: $MONGO_PORT
+systemLog:
+  destination: syslog
+EOF
+    cat >"/etc/systemd/system/$MONGO_SERVICE.service" <<EOF
+# dgame-invite：内测私有 MongoDB（#287）
+[Unit]
+Description=DGame invite MongoDB
+After=network.target
+
+[Service]
+User=$DB_USER
+Group=$DB_USER
+ExecStart=$MONGO_BIN/mongod --config $ETC/mongod.conf
+LimitNOFILE=64000
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=$ROOT/mongo
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    cat >"/etc/systemd/system/$SERVICE.service" <<EOF
+# dgame-invite：内测游戏服务（#287），Release 启动组 1，一个系统进程跑全部 Scene
+[Unit]
+Description=DGame invite server
+Requires=$MONGO_SERVICE.service
+After=network-online.target tailscaled.service $MONGO_SERVICE.service
+Wants=network-online.target
+
+[Service]
+User=$GAME_USER
+Group=$GAME_USER
+EnvironmentFile=$ETC/net.env
+EnvironmentFile=$ETC/secret.env
+EnvironmentFile=$ROOT/current/release.env
+WorkingDirectory=$ROOT/current
+ExecStart=$ROOT/current/server/Main -m Release -g 1 -c $ROOT/current/Fantasy.invite.jsonc
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+wait_started() {
+    local since=$1
+    for _ in $(seq 1 60); do
+        if journalctl -u "$SERVICE" --since "$since" -o cat --no-pager | grep -q 'Startup Complete'; then
+            say "$SERVICE 已启动：$(journalctl -u "$SERVICE" --since "$since" -o cat --no-pager | grep -c 'Startup Complete') 条 Startup Complete"
+            return 0
+        fi
+        systemctl is-failed -q "$SERVICE" && break
+        sleep 1
+    done
+    journalctl -u "$SERVICE" --since "$since" -o cat --no-pager | grep -E '部署未就绪|Exception|缺少|不符' | head -5
+    die "$SERVICE 60 秒内未就绪"
+}
+
+install_release() {
+    local release=$1 mode=$2 entry=$3 archive="/tmp/$1.tgz"
+    [ -f "$archive" ] || die "缺少上传的版本归档 $archive"
+    [ -e "$ROOT" ] && [ ! -f "$MARKER" ] && die "根目录已存在且不属于本服务"
+    unit_owned "$SERVICE" && unit_owned "$MONGO_SERVICE" || die "单元文件已存在且不属于本服务"
+    [[ $entry =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "入口地址不是 IPv4"
+    local bind; bind=$(bind_address "$mode")
+    [ -n "$bind" ] || die "本机取不到 $mode 方式的绑定地址"
+
+    id -u "$GAME_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$GAME_USER"
+    id -u "$DB_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$DB_USER"
+    install -d -m 755 -o root -g root "$ROOT" "$ROOT/releases" "$ROOT/patch" "$ETC"
+    install -d -m 700 -o "$DB_USER" -g "$DB_USER" "$ROOT/mongo"
+    install -d -m 700 -o root -g root "$ROOT/backup"
+    touch "$MARKER"
+    install_mongo
+
+    printf 'DGAME_INVITE_OUTER_IP=%s\nDGAME_INVITE_BIND_IP=%s\nDGAME_INVITE_MONGO=%s\n' "$entry" "$bind" "$MONGO_URI" >"$ETC/net.env"
+    say "对外 KCP 接入方式 $mode"
+    if [ ! -s "$ETC/secret.env" ]; then
+        # 本环境新生成的签发材料（PKCS#1 RSA 2048，Base64），只在这里，不复用旧值，不出本机。
+        (umask 077; printf 'DGAME_ACCOUNT_TOKEN_KEY=%s\n' \
+            "$(openssl genrsa 2048 2>/dev/null | openssl rsa -traditional -outform DER 2>/dev/null | base64 -w0)" >"$ETC/secret.env")
+        say "已生成本环境签发材料"
+    fi
+    chown root:"$GAME_USER" "$ETC/net.env" "$ETC/secret.env"
+    chmod 640 "$ETC/net.env" "$ETC/secret.env"
+
+    rm -rf "${ROOT:?}/releases/$release"
+    tar -xzf "$archive" -C "$ROOT/releases"
+    # 开发机（Windows）打的包不带执行位：版本目录统一只读，两个程序入口加执行位。
+    chown -R root:root "$ROOT/releases/$release"
+    chmod -R u=rwX,go=rX "$ROOT/releases/$release"
+    chmod 755 "$ROOT/releases/$release/server/Main" "$ROOT/releases/$release/tools/InviteAccess"
+    rm -f "$archive"
+    (cd "$ROOT/releases/$release" && sha256sum -c --quiet manifest.sha256) || die "版本文件摘要与清单不符"
+    local previous; previous=$(readlink "$ROOT/current" 2>/dev/null || echo 无)
+    ln -sfn "releases/$release" "$ROOT/current"
+    say "当前版本 $release（上一版本 ${previous#releases/}）"
+
+    write_units
+    systemctl daemon-reload
+    systemctl enable --now "$MONGO_SERVICE" >/dev/null 2>&1
+    for _ in $(seq 1 30); do
+        "$MONGO_BIN/mongod" --version >/dev/null && (exec 3<>/dev/tcp/127.0.0.1/"$MONGO_PORT") 2>/dev/null && break
+        sleep 1
+    done
+    local since; since=$(date '+%Y-%m-%d %H:%M:%S')
+    systemctl enable "$SERVICE" >/dev/null 2>&1
+    systemctl restart "$SERVICE"
+    wait_started "$since"
+}
+
+status() {
+    say "当前版本 $(readlink "$ROOT/current" | sed 's#releases/##')"
+    for unit in "$MONGO_SERVICE" "$SERVICE"; do
+        say "$unit $(systemctl is-active "$unit" || true) $(systemctl is-enabled "$unit" 2>/dev/null || true) $(systemctl show "$unit" -p MainPID -p MemoryCurrent -p NRestarts | paste -sd' ')"
+    done
+    say "MongoDB $("$MONGO_BIN/mongod" --version | sed -n 's/^db version //p')"
+    inspect | grep -E '^port .* ours$' || true
+    free -m | awk 'NR==2{print "主机内存 MB：共 "$2"，可用 "$7}'
+    df -h "$ROOT" | awk 'NR==2{print "磁盘：已用 "$3"，可用 "$4}'
+    du -sh "$ROOT/mongo" "$ROOT/backup" 2>/dev/null | awk '{print "占用 "$2" "$1}'
+}
+
+sample() {
+    local seconds=$1 since; since=$(date '+%Y-%m-%d %H:%M:%S')
+    local game mongo; game=$(systemctl show -p MainPID --value "$SERVICE"); mongo=$(systemctl show -p MainPID --value "$MONGO_SERVICE")
+    [ "$game" != 0 ] && [ "$mongo" != 0 ] || die "服务未运行"
+    say "clk $(getconf CLK_TCK)"
+    # 每行：游戏 CPU 节拍 游戏常驻 KB 数据库 CPU 节拍 数据库常驻 KB 主机可用 MB
+    for _ in $(seq 1 "$seconds"); do
+        say "sample $(awk '{print $14+$15}' /proc/"$game"/stat) $(awk '/^VmRSS/{print $2}' /proc/"$game"/status)" \
+            "$(awk '{print $14+$15}' /proc/"$mongo"/stat) $(awk '/^VmRSS/{print $2}' /proc/"$mongo"/status)" \
+            "$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)"
+        sleep 1
+    done
+    say "errors $(journalctl -u "$SERVICE" --since "$since" -o cat --no-pager | grep -ciE 'error|exception' || true)"
+    say "restarts $(systemctl show -p NRestarts --value "$SERVICE")"
+}
+
+dump_counts() {
+    # 每个集合的文档数与 MergeSaveData 的确认序号（导出后排序），供恢复后比对。
+    local uri=$1 prefix=$2
+    for db in "${DATABASES[@]}"; do
+        local name=${db/dgame_invite/$prefix}
+        "$TOOLS_BIN/mongoexport" --quiet --uri "$uri" --db "$name" --collection MergeSaveData --fields _id,ConfirmedSequence --type csv 2>/dev/null |
+            tail -n +2 | sort | sed "s/^/$db MergeSaveData /" || true
+    done
+}
+
+backup() {
+    local stamp; stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    local archive="$ROOT/backup/$stamp.archive.gz"
+    # 私有实例只有内测库，整库导出；恢复时再按 dgame_invite_* 过滤。
+    "$TOOLS_BIN/mongodump" --uri "$MONGO_URI" --archive="$archive" --gzip 2>"$ROOT/backup/$stamp.log" ||
+        { tail -n 3 "$ROOT/backup/$stamp.log"; die "导出失败"; }
+    dump_counts "$MONGO_URI" dgame_invite >"$ROOT/backup/$stamp.saves"
+    chmod 600 "$archive" "$ROOT/backup/$stamp.log" "$ROOT/backup/$stamp.saves"
+    say "备份 $stamp.archive.gz $(stat -c %s "$archive") 字节 sha256 $(sha256sum "$archive" | cut -c1-16)"
+    grep -oE 'done dumping [^ ]+ \([0-9]+ documents?\)' "$ROOT/backup/$stamp.log" | sed 's/^done dumping /集合 /'
+    say "存档确认点 $(wc -l <"$ROOT/backup/$stamp.saves") 个"
+}
+
+restore_check() {
+    local name=$1 archive="$ROOT/backup/$1"
+    [ -f "$archive" ] || die "备份不存在 $name"
+    local port=$((MONGO_PORT + 1)) dir="$ROOT/restore-check"
+    rm -rf "$dir" && install -d -m 700 -o "$DB_USER" -g "$DB_USER" "$dir"
+    # 另起隔离实例：独立数据目录与端口，只绑本机，缓存取下限 0.25G；不碰在用的库。
+    sudo -u "$DB_USER" "$MONGO_BIN/mongod" --dbpath "$dir" --bind_ip 127.0.0.1 --port "$port" \
+        --wiredTigerCacheSizeGB 0.25 --fork --logpath "$dir/mongod.log" >/dev/null || die "临时隔离实例启动失败"
+    local uri="mongodb://127.0.0.1:$port"
+    "$TOOLS_BIN/mongorestore" --uri "$uri" --archive="$archive" --gzip --nsInclude 'dgame_invite_*.*' --nsFrom 'dgame_invite_$x$.$y$' --nsTo 'dgame_restore_$x$.$y$' 2>"$dir/restore.log" ||
+        { tail -n 3 "$dir/restore.log"; die "恢复失败"; }
+    grep -oE '[0-9]+ document\(s\) restored successfully.*' "$dir/restore.log" | head -n 1 | sed 's/^/恢复 /' || true
+    dump_counts "$uri" dgame_restore >"$dir/restored.saves"
+    local saves="${archive%.archive.gz}.saves" result=FAIL
+    if [ -s "$saves" ] && diff -q "$saves" "$dir/restored.saves" >/dev/null; then result=PASS; fi
+    say "$result 隔离库 dgame_restore_* 的存档确认点与备份时一致（$(wc -l <"$dir/restored.saves") 个）"
+    sudo -u "$DB_USER" "$MONGO_BIN/mongod" --dbpath "$dir" --shutdown >/dev/null
+    rm -rf "$dir"
+    say "临时隔离实例已停止并删除"
+    [ "$result" = PASS ]
+}
+
+invite() {
+    local fantasy="$ROOT/current/Fantasy.invite.jsonc"
+    # 邀请工具只需库连接：以游戏服务账号运行，环境取 net.env（不读签发材料）。
+    sudo -u "$GAME_USER" env $(cat "$ETC/net.env") "$ROOT/current/tools/InviteAccess" --fantasy "$fantasy" "$@"
+}
+
+case $ACTION in
+    inspect) inspect "${1:-}" ;;
+    install) install_release "$1" "$2" "$3" ;;
+    status) status ;;
+    sample) sample "$1" ;;
+    backup) backup ;;
+    restore-check) restore_check "$1" ;;
+    stop) systemctl stop "$SERVICE"; say "$SERVICE $(systemctl is-active "$SERVICE" || true)" ;;
+    start)
+        since=$(date '+%Y-%m-%d %H:%M:%S')
+        # 撤回后恢复也走这里：重新启用两个单元。
+        systemctl enable --now "$MONGO_SERVICE" >/dev/null 2>&1
+        systemctl enable "$SERVICE" >/dev/null 2>&1
+        systemctl start "$SERVICE"
+        wait_started "$since" ;;
+    withdraw)
+        # 撤回顺序第 1 步：数据库在运行就先备份，备份失败即停止撤回；数据库已停时数据目录原样保留。
+        if systemctl is-active -q "$MONGO_SERVICE"; then backup; else say "$MONGO_SERVICE 未运行，跳过备份（数据目录保留在 $ROOT/mongo）"; fi
+        systemctl disable --now "$SERVICE" "$MONGO_SERVICE" >/dev/null 2>&1
+        say "$SERVICE $(systemctl is-active "$SERVICE" || true)，$MONGO_SERVICE $(systemctl is-active "$MONGO_SERVICE" || true)；版本、数据与备份保留在 $ROOT" ;;
+    block)
+        nft add table inet "$PROBE_TABLE"
+        nft add chain inet "$PROBE_TABLE" input '{ type filter hook input priority -10; policy accept; }'
+        nft add rule inet "$PROBE_TABLE" input iifname != lo udp dport "$1" drop
+        say "已在对外网卡上临时丢弃 UDP $1" ;;
+    unblock) nft delete table inet "$PROBE_TABLE" 2>/dev/null || true; say "演练规则已删除" ;;
+    invite) invite "$@" ;;
+    *) die "未知动作 $ACTION" ;;
+esac

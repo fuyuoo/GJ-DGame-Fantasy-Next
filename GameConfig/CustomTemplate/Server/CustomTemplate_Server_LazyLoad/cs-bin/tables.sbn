@@ -35,6 +35,16 @@ using Luban;
 
         #endregion
 
+        /// <summary>
+        /// 本批导出的全部 Binary 文件名（不含扩展名），供配置预检核对缺表。
+        /// </summary>
+        public static readonly string[] DataFiles =
+        {
+            {{~for table in __tables ~}}
+            "{{table.output_data_file}}",
+            {{~end~}}
+        };
+
         public {{__name}}(System.Func<string, ByteBuf> loader)
         {
             SetDefaultLoader(loader);

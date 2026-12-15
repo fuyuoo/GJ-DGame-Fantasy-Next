@@ -20,8 +20,10 @@ public sealed class C2A_LoginRequestHandler : MessageRPC<C2A_LoginRequest, A2C_L
             response.RoleID = result.AccountId;
             response.ServerInfoList = TbServerConfig.ServerInfoList;
             response.RecentServerList = new List<int>();
-            response.RecentServerList.AddRange(result.RecentServerList); 
+            response.RecentServerList.AddRange(result.RecentServerList);
             response.RecentServerRoleInfoList = await scene.GetComponent<AccountManagerComponent>().GetRecentServerRoleInfos(result.AccountId, result.RecentServerList);
+            (session.GetComponent<AuthenticatedAccountComponent>() ?? session.AddComponent<AuthenticatedAccountComponent>())
+                .AccountId = result.AccountId;
         }
         response.ErrorCode = result.ErrorCode;
         session.SetLifeTime(TbFuncParamConfig.AccountRegisterSessionLifeTime);

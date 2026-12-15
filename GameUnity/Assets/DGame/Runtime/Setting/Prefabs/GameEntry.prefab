@@ -45,7 +45,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   reporterScrollerSkin: {fileID: 11400000, guid: 80dba04821e0a554eafe33094f3e745e, type: 2}
-  activeWindowType: 0
+  activeWindowType: 1
   m_showFullWindow: 0
   m_consoleWindow:
     needPrintLog: 0
@@ -239,7 +239,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 46222450bca5b634fb11b9dd0c96853a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  editorLanguage: 0
   stringUtilHelperTypeName: DGame.DGameStringUtilHelper
   logHelperTypeName: DGame.DGameLogHelper
   jsonHelperTypeName: DGame.NewtonsoftJsonHelper
@@ -247,6 +246,7 @@ MonoBehaviour:
   gameSpeed: 1
   runInBackground: 1
   neverSleep: 1
+  screenOrientation: 1
   m_memoryStrictCheckType: 2
 --- !u!1 &8901822936673353119
 GameObject:

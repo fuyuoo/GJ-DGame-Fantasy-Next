@@ -1,6 +1,6 @@
 # DGame Unity CLI 操作规程
 
-从 DGame 仓库根目录执行以下 CLI 示例。已提供对应 MCP 工具时直接调用工具。按任务读取查询、编译与测试、写入、Player 或安装与 MCP 接入章节。
+从 DGame 仓库根目录执行以下 CLI 示例。已提供对应 MCP 工具时直接调用工具。按任务读取查询、编译与测试、写入、Player、MuMu 设备或安装与 MCP 接入章节。
 
 ## MCP 查询
 
@@ -57,6 +57,8 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 读配置表单例（`SoundConfigMgr` 等 `*ConfigMgr`）或进 Play 走启动流程时，先 `scene_open` `Assets/Scenes/GameStart/GameStart.unity` 再进 Play：Edit 模式下 `script_eval` 取单例会因 `DontDestroyOnLoad` 抛异常，未命名场景里 `editor_playmode_start` 不走启动流程。
 
+`script_eval` 的编译上下文不引用 `HybridCLR.Editor`、`UnityEditor.Android` 等编辑器扩展程序集，直接写类型名报 CS0234 / CS0103：按程序集限定名反射取类型，如 `Type.GetType("HybridCLR.Installer.InstallerController, HybridCLR.Editor")`（#283、#288 共 5 次）。
+
 异步测试使用调用方的总体期限；CLI 请求超时不能当作后台测试已结束。总体期限到期后报告 blocked/结果未知，记录最后状态与耗时，保留现场；不自动取消测试、删除状态文件或换入口重放。无需为此新增执行脚本。
 
 `GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--filter-type testname`（MCP `test_run` 的 `filter`）按用例全名子串匹配，不支持 `A|B`；要跑多个类就分开调用，或按程序集跑（联机入口 `Run-UnityOnline.ps1 -TestFilter "A|B"` 在脚本里逐段调用）。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
@@ -95,6 +97,17 @@ Player 使用明确工作目录，macOS 使用 `.app` 路径：
 ```
 
 核对该目录实例描述的 `workingDirectory`，必要时以 `buildGuid` 核对构建；只保留身份字段，不输出鉴权信息或完整运行时响应。业务响应不保证包含路径。MCP 须单独绑定目标 Player，不能把 Editor 服务或其他构建结果代替当前 DGame 验证。
+
+## MuMu 设备
+
+Android 包在 MuMu 模拟器上验收（#288、#289）：
+
+- **入口**：`"/c/Program Files/Netease/MuMu/nx_main/MuMuManager.exe"`。`info -v all` 查实例号与名称；`sh -v <实例> -c "<命令>"` 以 root 走宿主通道，不依赖模拟器网络，Git Bash 里外包 `timeout 60`。adb 走模拟器网络，断网后只能用 `sh`。
+- **断网**：`cmd connectivity airplane-mode enable|disable`，再 `settings get global airplane_mode_on` 回读、`ping` 确认不通。
+- **截图与取回**：`screencap -p /mnt/shared/MuMuShared/<名>.png`，对应宿主「文档/MuMu共享文件夹」，取回到 `.agents/runs/<run-id>/`；多张先用 `compare_shots.py sheet` 拼图缩小再读，不逐张读原图。
+- **输入**：`input tap/swipe` 用设备坐标，与截图像素比例不一致时先换算；Unity 输入框点中后 `input text`，再 `input keyevent 66`。界面登录口令由用户亲手输入，代理不代输。
+- **路径**：Git Bash 调 `adb shell` 或 `sh` 时，以 `/` 开头的设备路径会被改写，加 `MSYS_NO_PATHCONV=1`。
+- **联网验收前**：先在 MuMu 内 `ping -c1 <测试主机名>` 看解析结果。得到 `198.18.x.x` 说明开发机代理的假 IP（fake-ip）模式改写了 DNS，模拟器连不上测试服：请用户把该主机名加入代理的 fake-ip 过滤或直连规则，或临时关掉假 IP 模式，再开始验收（#290 两项因此 blocked）。
 
 ## 可选 Workflow
 

@@ -482,6 +482,35 @@ namespace GameProto
 
         #endregion
 
+        /// <summary>
+        /// 本批导出的全部 Binary 文件名（不含扩展名），供配置预检核对缺表。
+        /// </summary>
+        public static readonly string[] DataFiles =
+        {
+            "tbtextconfig",
+            "tbitemconfig",
+            "tbcurrencyconfig",
+            "tbgetwayconfig",
+            "tbeffectconfig",
+            "tbgmconfig",
+            "tbfuncopenconfig",
+            "tbfuncparamconfig",
+            "tbserverconfig",
+            "tbserverstateconfig",
+            "tbactivityopenconfig",
+            "tbplayerinitconfig",
+            "tbrandomnameconfig",
+            "tbgameconfig",
+            "tbmergepiececonfig",
+            "tbmergecellstateconfig",
+            "tbmergeinitialboardconfig",
+            "tbmergebackpackexpandconfig",
+            "tbmergeorderconfig",
+            "tbmergedayrewardconfig",
+            "tbmergeshopconfig",
+            "tbmergeboardconfig",
+        };
+
         public Tables(System.Func<string, ByteBuf> loader)
         {
             SetDefaultLoader(loader);

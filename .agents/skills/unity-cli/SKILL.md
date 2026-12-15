@@ -13,7 +13,7 @@ Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <
 
 MCP 工具由客户端配置的 `unity mcp` 服务提供，Pipeline 为原生命令提供描述和参数 Schema；技能不注册工具；Workflow 只有合并门槛 `verify --profile gate` 经项目 CLI 调编译与测试，日常 Unity 操作不经 Workflow。`agents/openai.yaml` 的自动调用策略用于技能选择，不设置工具优先级。
 
-查询、验证、安装与 MCP 接入统一见 [操作规程](references/operations.md)，按任务读取对应章节。组合验证、CI 和报告按需使用 [项目 Workflow](../../README.md)，Luban 生产导表使用 [luban-dev](../luban-dev/SKILL.md)。
+查询、验证、安装、MCP 接入与 [MuMu 设备](references/operations.md#mumu-设备)统一见 [操作规程](references/operations.md)，按任务读取对应章节。组合验证、CI 和报告按需使用 [项目 Workflow](../../README.md)，Luban 生产导表使用 [luban-dev](../luban-dev/SKILL.md)。
 
 | 操作 | CLI 命令 | MCP 工具 |
 |---|---|---|

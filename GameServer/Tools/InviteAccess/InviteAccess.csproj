@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 与 Fantasy-Next.Server 依赖的驱动同版本。 -->
+    <PackageReference Include="MongoDB.Driver" Version="3.14.1" />
+    <!-- 撤销记录与口令哈希编译服务端同一份源码，两端字段和格式一致。 -->
+    <Compile Include="../../Server/Entity/Shared/AccountRevocation.cs" Link="Shared/AccountRevocation.cs" />
+    <Compile Include="../../Server/Hotfix/Scene/Authentication/Helper/PasswordHash.cs" Link="Shared/PasswordHash.cs" />
+  </ItemGroup>
+</Project>

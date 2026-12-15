@@ -1,3 +1,5 @@
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+// 引用 Input.location 会让 Android 构建加定位权限，只编进 Editor 与开发包（见 DebuggerDriver 的注册处）。
 using UnityEngine;
 
 namespace DGame
@@ -104,3 +106,4 @@ namespace DGame
         }
     }
 }
+#endif
