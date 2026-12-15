@@ -17,13 +17,13 @@ param(
 )
 
 # 云端内测部署与运维（#287）。Deploy 先跑与 Preview-Invite.ps1 相同的检查，不通过不写远端；
-# 其余动作经 ssh 调远端 current 版本里的 invite-remote.sh。受邀口令由远端邀请工具随机生成，只存本机 ~/.dgame-invite/accounts.json。
+# 其余动作经 ssh 调远端 current 版本里的 invite-remote.sh。受邀口令由远端邀请工具随机生成，只存本机 ~/.dgame-invite 下映射的 accounts 文件（默认 accounts.json）。
 . (Join-Path $PSScriptRoot 'Invite/Invite.Common.ps1')
 $map = Read-InviteMapping $Mapping
 # pwsh -File 不把 a,b 解析成数组，这里统一按逗号拆开。
 $Account = @($Account | ForEach-Object { "$_".Split(',', [StringSplitOptions]::RemoveEmptyEntries) })
 $private = Join-Path $HOME '.dgame-invite'
-$accountsPath = Join-Path $private 'accounts.json'
+$accountsPath = Get-InviteAccountsPath $map
 $remoteArgs = "$($map.root) $($map.service) $($map.mongoService) $($map.mongoPort)"
 
 function Invoke-Remote([string] $Command, [string] $InputText = $null) {

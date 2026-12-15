@@ -76,7 +76,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Invite.ps1
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Invite.ps1 -Environment <内测环境标识> -Clients <独立客户端数> [-HoldSeconds 45] [-Reserve <留给模拟器的账号>]
 ```
 
-不起本机服务，按部署映射（默认 `~/.dgame-invite/invite.json`，环境须与 `-Environment` 一致）连云端。从本机 `~/.dgame-invite/accounts.json` 按名排序取 `-Clients` 个未保留的受邀账号，每个账号一个独立进程同时跑 `InviteDeploy probe … relogin`：认证 → Gate → 开局 → 合成一次（与 Headless 或共享核心预期逐字节一致）→ 保持在线 `-HoldSeconds` 秒 → 断开重登，确认点与状态摘要必须等于合成结果。同时在云主机上每秒采样游戏与数据库进程的 CPU、常驻内存和主机可用内存，结束时统计期间的错误日志与服务重启次数。打印逐账号的确认点与在线时段、在线重叠秒数和云端峰值；任一账号失败、重复结算（确认点不是开局 +1）、重登不一致或在线区间不重叠都判失败。记录放 `.agents/runs/invite-cloud-<UTC 时间>/`，结束前扫描不含口令和入口地址。
+不起本机服务，按部署映射（默认 `~/.dgame-invite/invite.json`，环境须与 `-Environment` 一致）连云端，开局报告映射的 `hostVersion`。从映射的本机口令文件（`accounts`，默认 `~/.dgame-invite/accounts.json`）按名排序取 `-Clients` 个未保留的受邀账号，每个账号一个独立进程同时跑 `InviteDeploy probe … relogin`：认证 → Gate → 开局 → 合成一次（与 Headless 或共享核心预期逐字节一致）→ 保持在线 `-HoldSeconds` 秒 → 断开重登，确认点与状态摘要必须等于合成结果。同时在云主机上每秒采样游戏与数据库进程的 CPU、常驻内存和主机可用内存，结束时统计期间的错误日志与服务重启次数。打印逐账号的确认点与在线时段、在线重叠秒数和云端峰值；任一账号失败、重复结算（确认点不是开局 +1）、重登不一致或在线区间不重叠都判失败。记录放 `.agents/runs/invite-cloud-<UTC 时间>/`，结束前扫描不含口令和入口地址。
 
 ### 邀请工具
 
@@ -100,16 +100,18 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 
 部署映射放仓库外，字段见 `Tools/BuildTools/Invite/invite.sample.json`：`alias` 是 ssh 别名（密钥免交互、远端 `sudo -n` 可用），`bindAddress` 选对外接入方式：`tailscale` 时 KCP 绑远端隧道地址、客户端经隧道接入；`public` 时 KCP 绑远端出网网卡的内网地址、客户端连映射里的 `publicAddress`（云主机公网地址经 NAT 映射），只在云厂商防火墙放行两个 KCP UDP 端口，口令与登录令牌明文传输，只用于本轮内部测试（#282 偏差），有外部玩家前改回 `tailscale` 重新部署。计划列出目标别名、源提交、拓扑与配置目录摘要、待用端口、服务、目录、备份位置和撤回顺序；有任一 `BLOCK` 时退出码 1，`Deploy` 也不写远端。
 
-拓扑是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑对外地址（`DGAME_INVITE_BIND_IP`，客户端连接地址为 `DGAME_INVITE_OUTER_IP`，都由部署写进远端 `net.env`），内网端口和私有 MongoDB 只绑本机。
+拓扑默认是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`（B1），映射的 `fantasy` 可换成别的拓扑（B2 演练服用 `Invite/Fantasy.invite-b2.jsonc`，KCP 21101/21151），部署时复制成版本目录里的 `Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑对外地址（`DGAME_INVITE_BIND_IP`，客户端连接地址为 `DGAME_INVITE_OUTER_IP`，都由部署写进远端 `net.env`），内网端口和私有 MongoDB 只绑本机。
+
+同一台主机可并行多个实例：远端运行环境与签发材料在 `/etc/<游戏单元名>/`，系统用户为 `<游戏单元名>` 与 `<游戏单元名>-db`，演练规则表、根目录标记（记所属单元）也按单元名区分，只共用 `/opt/dgame-invite` 下的 MongoDB 程序；B1（`dgame-invite`）推出的名字与原先相同。第二个实例的映射换掉 `root`、`service`、`mongoService`、`mongoPort`、`fantasy`，口令文件用 `accounts` 另起一份（同名账号在各自库里口令不同）。版本协商的部署绑定（#296）来自映射的可选字段：`minHostVersion` → `DGAME_MIN_HOST_VERSION`、`targetRelease` → `DGAME_TARGET_RELEASE`、`generation` → `DGAME_RELEASE_GENERATION`，没给的不绑定；补丁 Switch 或 Withdraw 后要改目标时改映射再 `Deploy`（只重启该实例）。
 
 部署配置不改业务值：`InviteOnly` 与环境标识写在功能参数配置表的内测变体（`EnvironmentId@invite`、`InviteOnly@invite`），部署时用 Luban `--variant default=invite` 把服务端 Binary 导到本机暂存目录（只导数据，代码沿用本提交的生成代码）；`InviteDeploy server-config` 只注入白名单字段（`DeploymentCheck.InjectableFields`：认证地址与端口、区服地址与端口），端口与区服取自拓扑，区服只保留拓扑里的 Gate，再用 `check --exported` 与同批导出逐表比对。映射的 `environment` 须等于 `EnvironmentId@invite`。客户端入口：映射给了 `entryHost` 时认证地址与认证下发的 Gate 地址都写主机名（客户端 DNS 解析，Fantasy KCP 客户端按主机名连接），远端 `net.env` 的连接地址仍是 IPv4；探测直连 IPv4 并核对下发的 Gate 地址就是该主机名（本机 DNS 可能被代理改写）。部署配置含入口地址，只放在本机 `~/.dgame-invite/stage/` 和远端。
 
 | 动作 | 做什么 |
 |---|---|
-| `Deploy` | 检查 → `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 带摘要清单上传 → 远端 `invite-remote.sh install`：建 `dgame-invite`、`dgame-invite-db` 两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成签发材料，切 `current` 后启动两个单元，等到 `Startup Complete` |
+| `Deploy` | 检查 → `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 带摘要清单上传 → 远端 `invite-remote.sh install`：建该实例的两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成该实例的签发材料，切 `current` 后启动两个单元，等到 `Startup Complete` |
 | `Status` | 单元状态、`MainPID`、`MemoryCurrent`、重启次数、本服务端口的绑定范围、主机内存与磁盘 |
-| `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；`Invite` 的口令由远端工具随机生成，取回后只存本机 `~/.dgame-invite/accounts.json`，不显示 |
-| `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局，`merge` 再合成一次并与 Headless（或共享核心）预期逐字节比对，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点与状态摘要；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
+| `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；`Invite` 的口令由远端工具随机生成，取回后只存本机映射的口令文件，不显示 |
+| `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked\|stale-host] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局（报告映射的 `hostVersion`，打印服务端目标的发布号、代次、最低宿主与处置），`stale-host` 再以空宿主开局，须得 `UpgradeHost`、不建分支、不下发快照，随后原宿主再开局的分支与确认点不变；`merge` 再合成一次并与 Headless（或共享核心）预期逐字节比对，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点与状态摘要；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
 | `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 先备份内测库（数据库在运行时，备份失败即停止撤回），再停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
