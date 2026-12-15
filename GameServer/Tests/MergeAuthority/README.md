@@ -131,7 +131,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 | 模式 | 做什么 |
 |---|---|
 | `Full`（缺省） | 预检 → 编译并等域重载 → 编译后核对 → 服务启动 → PlayMode |
-| `CompileOnly` | 预检 → 编译并等域重载 → 编译后核对，打印 `Unity 编译通过：codeLoadCount=<n>` 后退出；编译有错退出码 1 |
+| `CompileOnly` | 预检 → 编译并等域重载 → 编译后核对，打印 `Unity 编译通过：codeLoadCount=<n>` 后退出；编译有错时（`Full` 同样）先在标准输出打印 `Unity 编译未通过（N 个错误）：` 和最多 20 条错误，门槛从这里取详情，再以退出码 1 结束 |
 | `PrecheckOnly` | 只预检（工程、Editor ready、测试空闲、场景已保存、夹具），打印 `Unity 预检通过` 后退出 |
 | `SkipCompile` | 仅供门槛内部使用，须带 `-ExpectCodeLoadCount <n>`：不调 `script recompile`，只读核对 `editor status` 的 `codeLoadCount` 等于 n 且不在编译，`recompile_status` 为 completed 或 up_to_date、`errors` 为空、`compilationFailed` 为 false（短暂残留按规则重查）；任一项不符 blocked 并提示先以 `CompileOnly` 编译，核对通过后接着服务启动与 PlayMode |
 

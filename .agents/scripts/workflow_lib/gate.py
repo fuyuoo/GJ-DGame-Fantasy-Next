@@ -4,9 +4,9 @@ that the Unity steps deleted no tracked asset, in one report."""
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
+import uuid
 
 from . import checks, worktree_env
 from .core import WorkflowError, blocked, output_tail, read_json
@@ -16,10 +16,9 @@ PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
 UNITY_STEPS = ("unity-compile", "unity-editmode", "unity-playmode-online")
 WORKSPACE_STEP = "unity-workspace"
 REUSABLE_STEPS = ("server-solution-build", *UNITY_STEPS, WORKSPACE_STEP)
-UNITY_DEADLINE_SECONDS = 300  # unity-cli：编译与单轮测试每阶段 300 秒
-ONLINE_TIMEOUT_SECONDS = 3000  # Run-UnityOnline.ps1 自带 2400 秒等待期限；这里只防进程挂死
-POLL_SECONDS = 2
-MAX_QUERY_FAILURES = 5  # 域重载期间查询会连不上，连续失败超过这个数才算断开
+# 门槛从联机脚本的规则文件里读的期限与进程余量（秒）；其余规则只有脚本用。
+RULE_KEYS = ("compileDeadlineSeconds", "editModeDeadlineSeconds", "onlineDeadlineSeconds", "processMarginSeconds")
+NO_DATA = "无数据"
 
 
 def verify_gate(run):
@@ -143,76 +142,93 @@ def first_line(text):
     return lines[0] if lines else ""
 
 
+def script_diagnostics(directory):
+    """The script's diagnostics.json as report fields; every field is 无数据 with the reason when it cannot be read."""
+    path = directory / "diagnostics.json"
+    try:
+        data = read_json(path)
+    except WorkflowError as exc:
+        data, reason = None, str(exc)
+    else:
+        reason = f"{path} 缺少 stages"
+    if not isinstance(data, dict) or not isinstance(data.get("stages"), dict):
+        return {"stages": NO_DATA, "scriptRecompileCalls": NO_DATA, "codeLoadCount": NO_DATA, "noDataReason": reason}
+    return {key: data.get(key, NO_DATA) for key in ("stages", "scriptRecompileCalls", "codeLoadCount")}
+
+
+def output_section(output, start):
+    """Script lines from the first one starting with `start` up to the stage diagnostics line."""
+    lines = [line.rstrip() for line in output.splitlines()]
+    begin = next((index for index, line in enumerate(lines) if line.startswith(start)), len(lines))
+    section = []
+    for line in lines[begin:]:
+        if line.startswith("阶段诊断："):
+            break
+        section.append(line)
+    return section
+
+
 class UnityEditor:
-    """Project CLI calls for the gate; serial, bound to this checkout's GameUnity."""
+    """The gate's Unity steps: Run-UnityOnline.ps1 modes drive the Editor; only EditMode's test list / run use the CLI directly."""
 
     def __init__(self, run):
         self.run = run
         self.project = run.context.project
         self.cli = self.project / "Tools" / "unity.exe"
+        self.scripts = run.context.repo / "GameServer" / "Tests" / "MergeAuthority"
+        self.code_load_count = None  # unity-compile 编译出的版本，交给联机步骤只读核对
 
     def command(self, *args, timeout=60):
         return self.run.execute([self.cli, "command", "--project-path", self.project, *args,
                                  "--format", "json", "--no-log-proxy"], cwd=self.run.context.repo, timeout=timeout)
 
-    def wait(self, args, done, deadline, what):
-        """Poll a status query until done(state); connection drops during domain reload are tolerated."""
-        failures, state = 0, None
-        while True:
-            completed = self.command(*args)
-            parsed = parse_json(completed.stdout)
-            if not completed.returncode and isinstance(parsed, dict):
-                failures, state = 0, parsed
-                if done(state):
-                    return state
-            else:
-                failures += 1
-                if failures > MAX_QUERY_FAILURES:
-                    blocked(f"{what}：{' '.join(args)} 连续 {failures} 次失败，Editor 可能已断开。"
-                            f"输出尾部：\n{output_tail(completed, 5)}")
-            if time.monotonic() > deadline:
-                blocked(f"{what}超过 {UNITY_DEADLINE_SECONDS} 秒期限，最后状态：{json.dumps(state, ensure_ascii=False)}；"
-                        "保留现场，不自动取消")
-            time.sleep(POLL_SECONDS)
+    def rules(self):
+        """Deadlines and the process margin from the script's rules file; missing or broken blocks."""
+        path = self.scripts / "EditorRules.json"
+        try:
+            rules = read_json(path)
+        except WorkflowError:
+            rules = None
+        bad = [key for key in RULE_KEYS
+               if not isinstance(rules, dict) or type(rules.get(key)) is not int or rules[key] < 0]
+        if bad:
+            blocked(f"规则文件缺失或损坏：{path}（{'、'.join(bad)} 缺失或无效）")
+        return rules
 
-    def ensure_ready(self):
-        """Editor online, bound to this project, ready, and no test run in progress."""
-        if not self.cli.is_file():
-            blocked(f"缺少项目 Unity CLI：{self.cli}，按 unity-cli 技能的安装与验收准备")
-        status = self.command("editor", "status")
-        editor = parse_json(status.stdout)
-        if status.returncode or not isinstance(editor, dict):
-            blocked(f"Unity Editor 未连接（editor status 退出码 {status.returncode}）：{first_line(status.stdout + status.stderr)}")
-        if (os.path.normcase(str(editor.get("projectPath", ""))) != os.path.normcase(str(self.project))
-                or editor.get("status") != "ready"):
-            blocked(f"Unity Editor 工程身份或状态不符：{editor.get('projectPath')} / {editor.get('status')}，应为 {self.project} / ready")
-        # test status 在上一轮有失败时以非零退出，但 stdout 仍是完整状态。
-        tests = parse_json(self.command("test", "status").stdout)
-        if not isinstance(tests, dict) or "status" not in tests:
-            blocked("无法确定 Unity 测试状态（test status 无有效输出）")
-        if tests["status"] in ("running", "pending", "starting"):
-            blocked("已有 Unity 测试在运行，等它结束后再执行门槛")
+    def script(self, mode, deadline, *extra):
+        """One Run-UnityOnline.ps1 call in a new run directory; the process limit is its deadline plus the rules margin.
+
+        Returns (report fields, output); exit 2 is blocked on the script's first `blocked:` line, 1 is failed, and both
+        keep the stage diagnostics in the step's result."""
+        margin = self.rules()["processMarginSeconds"]
+        directory = self.run.context.runs / f"merge-authority-{uuid.uuid4().hex}"
+        started = time.monotonic()
+        completed = self.run.execute(
+            ["pwsh.exe", "-NoProfile", "-File", self.scripts / "Run-UnityOnline.ps1", "-ProjectPath", self.project,
+             "-Mode", mode, *extra, "-RunDirectory", directory, "-TimeoutSeconds", deadline],
+            cwd=self.run.context.repo, timeout=deadline + margin)
+        result = {"mode": mode, **script_diagnostics(directory), "runDirectory": str(directory),
+                  "seconds": elapsed(started)}
+        output = f"{completed.stdout}\n{completed.stderr}"
+        if completed.returncode == 2:
+            line = next((line.strip() for line in output.splitlines() if line.strip().startswith("blocked:")), None)
+            blocked(line or f"Run-UnityOnline.ps1 -Mode {mode} 以退出码 2 结束，输出里没有 blocked: 行：\n"
+                    f"{output_tail(completed, 5)}", result)
+        if completed.returncode:
+            details = [line.strip() for line in output.splitlines() if line.strip().startswith("FAIL ")]
+            details += output_section(completed.stdout, "Unity 编译未通过")
+            raise WorkflowError("\n".join([f"Run-UnityOnline.ps1 -Mode {mode} 以退出码 {completed.returncode} 结束",
+                                           *details, "输出尾部：", output_tail(completed, 5)]), result=result)
+        return result, output
 
     def compile(self):
-        self.ensure_ready()
-        started = time.monotonic()
-        deadline = started + UNITY_DEADLINE_SECONDS
-        trigger = self.command("script", "recompile")
-        # 没有可编译的改动但仍有编译错误时，recompile 以非零退出并回 {"status": "failed"}，错误在 recompile_status 里。
-        if trigger.returncode and (parse_json(trigger.stdout) or {}).get("status") != "failed":
-            blocked(f"script recompile 退出码 {trigger.returncode}：\n{output_tail(trigger, 5)}")
-        state = self.wait(("script", "recompile_status"), lambda s: s.get("status") in ("completed", "up_to_date"),
-                          deadline, "等待编译")
-        errors = state.get("errors") or []
-        if errors or state.get("failed") or state.get("compilationFailed"):
-            detail = "\n".join(str(error) for error in errors[:20]) or (
-                "errors 为空：调用前由导入触发的那次编译失败了，按 unity-cli 带 since 游标读 console 的 error")
-            more = f"\n（另有 {len(errors) - 20} 条）" if len(errors) > 20 else ""
-            raise WorkflowError(f"Unity 编译未通过（{len(errors)} 个错误）：\n{detail}{more}")
-        self.wait(("editor", "status"),
-                  lambda s: s.get("status") == "ready" and not s.get("domainReloadInProgress") and not s.get("compiling"),
-                  deadline, "等待编译后的域重载")
-        return {"status": state["status"], "seconds": elapsed(started)}
+        """CompileOnly: the script compiles and waits for the reload; its codeLoadCount is handed to the online step."""
+        result, _ = self.script("CompileOnly", self.rules()["compileDeadlineSeconds"])
+        if type(result["codeLoadCount"]) is not int:
+            blocked(f"编译通过但诊断文件没有 codeLoadCount（{result.get('noDataReason', result['codeLoadCount'])}），"
+                    "联机步骤无法核对代码版本", result)
+        self.code_load_count = result["codeLoadCount"]
+        return result
 
     def listed(self, mode):
         completed = self.command("test", "list", "--mode", mode)
@@ -221,47 +237,47 @@ class UnityEditor:
         return [record for record in parse_records(completed.stdout) if not record.get("Explicit")]
 
     def editmode(self):
-        """All EditMode tests, unfiltered; zero, failed, skipped, inconclusive or a count mismatch fail."""
+        """PrecheckOnly, then all EditMode tests unfiltered; zero, failed, skipped, inconclusive or a count mismatch fail.
+
+        Stages: 预检 from the script's diagnostics, EditMode 运行 timed here as one synchronous call."""
+        rules = self.rules()
+        precheck, _ = self.script("PrecheckOnly", rules["compileDeadlineSeconds"])
+        stages = precheck["stages"]
+        result = {**precheck, "stages": {"预检": stages["预检"] if isinstance(stages, dict) else NO_DATA}}
         listed = self.listed("editor")
         started = time.monotonic()
-        completed = self.command("test", "run", "--mode", "editor", "--timeout", UNITY_DEADLINE_SECONDS,
-                                 timeout=UNITY_DEADLINE_SECONDS + 30)
+        deadline = rules["editModeDeadlineSeconds"]
+        completed = self.command("test", "run", "--mode", "editor", "--timeout", deadline,
+                                 timeout=deadline + rules["processMarginSeconds"])
+        result["stages"]["EditMode 运行"] = {"seconds": elapsed(started), "polls": 0, "queryFailures": 0, "expired": 0}
+        result["seconds"] = round(precheck["seconds"] + result["stages"]["EditMode 运行"]["seconds"], 1)
         results = [record for record in parse_records(completed.stdout) if "fullName" in record]
         if completed.returncode and not results:
-            blocked(f"EditMode test run 未返回用例结果（退出码 {completed.returncode}）：\n{output_tail(completed, 5)}")
+            blocked(f"EditMode test run 未返回用例结果（退出码 {completed.returncode}）：\n{output_tail(completed, 5)}",
+                    result)
         if not results:
-            raise WorkflowError("EditMode 零用例，不能通过")
+            raise WorkflowError("EditMode 零用例，不能通过", result=result)
         bad = [record for record in results if record.get("status") != "Passed"]
         if bad:
             lines = [f"FAIL {record['fullName']}: {record.get('status')} {first_line(record.get('message'))}".rstrip()
                      for record in bad]
-            raise WorkflowError(f"EditMode 未通过：{len(results) - len(bad)}/{len(results)} 通过\n" + "\n".join(lines))
+            raise WorkflowError(f"EditMode 未通过：{len(results) - len(bad)}/{len(results)} 通过\n" + "\n".join(lines),
+                                result=result)
         if len(results) != len(listed):
-            raise WorkflowError(f"EditMode 执行 {len(results)} 条，与 test list 的 {len(listed)} 条不符")
+            raise WorkflowError(f"EditMode 执行 {len(results)} 条，与 test list 的 {len(listed)} 条不符", result=result)
         assemblies = sorted({record.get("Assembly") for record in listed})
-        return {"tests": len(results), "passed": len(results), "assemblies": assemblies, "seconds": elapsed(started)}
+        return {**result, "tests": len(results), "passed": len(results), "assemblies": assemblies}
 
     def playmode_online(self):
-        """Run-UnityOnline.ps1 unfiltered; its exit code 2 is blocked, 1 failed with one FAIL line per case."""
+        """SkipCompile on the compiled codeLoadCount, unfiltered; exit 2 is blocked, 1 failed with one FAIL line per case."""
         assemblies = sorted({record.get("Assembly") for record in self.listed("playmode")})
         extra = [name for name in assemblies if name != PLAYMODE_ASSEMBLY]
         if extra:
             raise WorkflowError(f"PlayMode 测试程序集超出 {PLAYMODE_ASSEMBLY}：{', '.join(map(str, extra))}；"
                                 "门槛只跑联机入口，新程序集须先接入 Run-UnityOnline.ps1")
-        repo = self.run.context.repo
-        script = repo / "GameServer" / "Tests" / "MergeAuthority" / "Run-UnityOnline.ps1"
-        started = time.monotonic()
-        completed = self.run.execute(["pwsh.exe", "-NoProfile", "-File", script, "-ProjectPath", self.project],
-                                     cwd=repo, timeout=ONLINE_TIMEOUT_SECONDS)
-        output = f"{completed.stdout}\n{completed.stderr}"
-        if completed.returncode == 2:
-            blocked(next((line.strip() for line in output.splitlines() if line.strip().startswith("blocked:")),
-                         first_line(output)) or "Run-UnityOnline.ps1 以退出码 2 结束")
-        if completed.returncode:
-            failures = [line.strip() for line in output.splitlines() if line.strip().startswith("FAIL ")]
-            raise WorkflowError("\n".join([f"Run-UnityOnline.ps1 以退出码 {completed.returncode} 结束", *failures,
-                                           "输出尾部：", output_tail(completed, 5)]))
+        result, output = self.script("SkipCompile", self.rules()["onlineDeadlineSeconds"],
+                                     "-ExpectCodeLoadCount", self.code_load_count)
         match = re.search(r"Unity 联机验收通过：(\d+)/(\d+)", output)
         if not match or int(match[2]) == 0:
-            raise WorkflowError("Run-UnityOnline.ps1 退出码 0 但没有“Unity 联机验收通过：N/N”汇总")
-        return {"tests": int(match[2]), "passed": int(match[1]), "seconds": elapsed(started)}
+            raise WorkflowError("Run-UnityOnline.ps1 退出码 0 但没有“Unity 联机验收通过：N/N”汇总", result=result)
+        return {**result, "tests": int(match[2]), "passed": int(match[1])}

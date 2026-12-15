@@ -73,7 +73,7 @@ python .agents/scripts/workflow.py luban test
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
 | pre-merge | docs 阶段加红线扫描、Python 未用名字检查、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
-| gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`，经项目 CLI 驱动本工程 Editor；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
+| gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`；三个 Unity 步骤依次调 `Run-UnityOnline.ps1` 的 `CompileOnly`、`PrecheckOnly`（之后经项目 CLI 跑 EditMode）、`SkipCompile` 模式；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 
@@ -85,7 +85,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 ### 合并前检查与联机验收
 
-`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor；每步查什么、何时 blocked 与只改文档时的复用见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。
+`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor。Unity 步骤的期限与进程余量读联机脚本旁的规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json`，每次调用的运行目录 `.agents/runs/merge-authority-<guid>/` 留有 `diagnostics.json`，分阶段计数同时并进门槛 `report.json`。每步查什么、何时 blocked 与只改文档时的复用见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。
 
 ### 后台命令的等待
 

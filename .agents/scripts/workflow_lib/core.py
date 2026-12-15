@@ -16,13 +16,16 @@ from datetime import datetime, timezone
 
 
 class WorkflowError(Exception):
-    def __init__(self, message, status="failed"):
+    """result: what the step already knows (e.g. stage diagnostics), kept in the report next to the message."""
+
+    def __init__(self, message, status="failed", result=None):
         super().__init__(message)
         self.status = status
+        self.result = result
 
 
-def blocked(message):
-    raise WorkflowError(message, "blocked")
+def blocked(message, result=None):
+    raise WorkflowError(message, "blocked", result)
 
 
 def utcnow():
@@ -149,6 +152,8 @@ class Run:
             entry.update(status="passed", result=redact(result))
         except WorkflowError as exc:
             entry.update(status=exc.status, message=str(exc))
+            if exc.result is not None:
+                entry["result"] = redact(exc.result)
         except Exception as exc:
             entry.update(status="failed", message=f"{type(exc).__name__}: {exc}")
         entry["finishedAt"] = utcnow()

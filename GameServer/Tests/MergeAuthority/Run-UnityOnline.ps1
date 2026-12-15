@@ -254,12 +254,14 @@ $check = {
     & $checkScenes
 }.GetNewClosure()
 
+# 编译错误逐行打到标准输出（异常消息在 pwsh 的错误视图里会被压成一行，门槛也从标准输出取这一段），再以失败结束。
 $compileFailure = {
     param($State)
     $errors = @(& $prop $State 'errors' | Where-Object { $_ })
-    $detail = if ($errors.Count) { ($errors | Select-Object -First 20) -join "`n" }
-              else { 'errors 为空：调用前由导入触发的那次编译失败了，按 unity-cli 带 since 游标读 console 的 error' }
-    "Unity 编译未通过（$($errors.Count) 个错误）：`n$detail"
+    "Unity 编译未通过（$($errors.Count) 个错误）："
+    if ($errors.Count) { $errors | Select-Object -First 20 }
+    else { 'errors 为空：调用前由导入触发的那次编译失败了，按 unity-cli 带 since 游标读 console 的 error' }
+    throw "Unity 编译未通过（$($errors.Count) 个错误），错误见上方"
 }.GetNewClosure()
 
 $failed = { param($State) [bool](@(& $prop $State 'errors' | Where-Object { $_ }).Count -or (& $prop $State 'failed')) }.GetNewClosure()
@@ -309,7 +311,7 @@ if ($Mode -eq 'SkipCompile') {
     $diag.Last['compile'] = "recompile=$triggered"
     if ($trigger.Code -and $triggered -eq 'failed') {
         # 没有可编译的改动但仍有编译错误：recompile 非零退出并回 failed，错误在 recompile_status 里，只读一次。
-        throw (& $compileFailure (& $read @('script', 'recompile_status')))
+        & $compileFailure (& $read @('script', 'recompile_status'))
     }
     # 触发命令只回 compiling、up_to_date 或 failed（com.unity.pipeline RecompileCommand.Recompile，#318 实测）；
     # triggered 只写进状态文件，由下面的 recompile_status 轮询读到。
@@ -324,7 +326,7 @@ if ($Mode -eq 'SkipCompile') {
         throw "blocked: 编译状态未知：$($State.status)"
     } '等待编译'
     $broken = & $compileBroken $compile
-    if ($broken) { throw (& $compileFailure $broken) }
+    if ($broken) { & $compileFailure $broken }
     & $wait @('editor', 'status') {
         param($State)
         & $assertProject $State

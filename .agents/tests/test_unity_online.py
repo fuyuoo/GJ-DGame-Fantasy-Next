@@ -711,12 +711,16 @@ class FailureTests(OnlineScriptTestCase):
                 if label == "失败":
                     self.assertIn("  at Case () [0x0] in Assets/Tests/Case.cs:12", result.output)
 
-    def test_gate_reads_the_first_blocked_line_and_the_failure_details(self):
-        from workflow_lib import core, gate
+
+class GateSeamTests(OnlineScriptTestCase):
+    """门槛经 gate.UnityEditor 调真实脚本（真实 pwsh 加替身 CLI）。"""
+
+    def editor(self, loads=None):
+        from workflow_lib import gate
 
         class Run:
             def __init__(self, case):
-                self.context = types.SimpleNamespace(repo=case.repo, project=case.project)
+                self.context = types.SimpleNamespace(repo=case.repo, project=case.project, runs=case.repo / ".agents" / "runs")
                 self.env = case.env
 
             def execute(self, args, cwd=None, timeout=60, env=None, mutating=False):
@@ -726,19 +730,47 @@ class FailureTests(OnlineScriptTestCase):
                                              stdout=completed.stdout.decode("utf-8", "replace"),
                                              stderr=completed.stderr.decode("utf-8", "replace"))
 
+        editor = gate.UnityEditor(Run(self))
+        editor.code_load_count = loads
+        return editor
+
+    def test_gate_reads_the_first_blocked_line_and_the_failure_details(self):
+        from workflow_lib import core
+
         dirty = {"scene list_open": [rule(scene(dirty=True))]}
         direct = self.first_blocked(self.online(dirty))
         self.write_rules(dirty)
         with self.assertRaises(core.WorkflowError) as blocked:
-            gate.UnityEditor(Run(self)).playmode_online()
+            self.editor(loads=7).playmode_online()
         self.assertEqual((blocked.exception.status, str(blocked.exception)), ("blocked", direct))
+        self.assertEqual(blocked.exception.result["mode"], "SkipCompile")
+        self.assertEqual(blocked.exception.result["stages"]["预检"]["polls"], 3)
 
         broken = finished(("OnlineMergeBoardTests.Broken", "Failed"))
         self.write_rules({"test status": [rule({"status": "no_tests"}), rule(broken, exit=6, after={"unity:test run": 1})]})
         with self.assertRaises(core.WorkflowError) as failed:
-            gate.UnityEditor(Run(self)).playmode_online()
+            self.editor(loads=7).playmode_online()
         self.assertEqual(failed.exception.status, "failed")
         self.assertIn("FAIL OnlineMergeBoardTests.Broken: expected 1", str(failed.exception))
+
+    def test_gate_compile_rechecks_a_stale_compilation_failed(self):
+        """CompileFailedTransient（跨接缝）：残留后恢复判通过并交出 codeLoadCount；一直为 true 判失败并提示读 console。"""
+        from workflow_lib import core
+
+        self.write_rules({"script recompile_status": [rule(STALE), rule(CLEAN, after={"unity:script recompile_status": 2})]})
+        editor = self.editor()
+        result = editor.compile()
+        self.assertEqual((result["mode"], result["scriptRecompileCalls"], editor.code_load_count), ("CompileOnly", 1, 7))
+        self.assertEqual(result["stages"]["编译"]["polls"], 4)  # 编译状态 1 次加重查 2 次，再等重载 1 次
+
+        self.write_rules({"script recompile_status": [rule(STALE)]})
+        with self.assertRaises(core.WorkflowError) as stuck:
+            self.editor().compile()
+        message = str(stuck.exception)
+        self.assertEqual(stuck.exception.status, "failed")
+        self.assertIn("Unity 编译未通过（0 个错误）：\nerrors 为空：", message)
+        self.assertIn("读 console 的 error", message)
+        self.assertEqual(stuck.exception.result["stages"]["编译"]["polls"], 6)
 
 
 if __name__ == "__main__":

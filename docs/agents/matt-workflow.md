@@ -124,9 +124,11 @@ python -X utf8 .agents/scripts/workflow.py verify --profile gate
 1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤，消息给出 `worktree-env --apply`；缺 `path_define.*`、Layouts，或 `.claude/skills/` 下的技能入口缺失、是旧副本、指向别的 checkout，只在报告里提示。
 2. pre-merge 全部阶段（`workflow-structure` 至 `client-logic-tests`）。
 3. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
-4. `unity-compile`：经项目 CLI 重新编译本工程，`errors` 非空或返回编译失败为 failed；Editor 未连接、不是本工程、已有测试在跑或超过 300 秒期限为 blocked。编译 failed 或 blocked 时后两步记 blocked、不执行。
-5. `unity-editmode`：全部 EditMode，不加筛选；失败、跳过、零用例或执行数与 `test list` 不符为 failed，`test list` 出错或 `test run` 没有返回结果为 blocked。
-6. `unity-playmode-online`：不带过滤的 `Run-UnityOnline.ps1`（联机用例缺夹具会被跳过，所以只走这个入口；需要本机 MongoDB，`mongod.exe` 查找顺序见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md)）。`test list` 出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；脚本退出码 2 为 blocked，1 为 failed，失败用例逐行 `FAIL <全名>: <首行消息>` 写进该步。
+4. `unity-compile`：调 `Run-UnityOnline.ps1 -Mode CompileOnly`，由脚本预检、编译并等编译后的域重载，从它的诊断文件取 `codeLoadCount`。脚本退出码 1（编译有错，含 `compilationFailed` 重查后仍为 true）为 failed；2（Editor 未连接、不是本工程、已有测试在跑、有未保存场景、期限用尽）为 blocked，消息取脚本首个 `blocked:` 行。编译 failed 或 blocked 时后两步记 blocked、不执行。
+5. `unity-editmode`：先调 `-Mode PrecheckOnly`，blocked 时不跑测试；再经项目 CLI 跑全部 EditMode，不加筛选。失败、跳过、零用例或执行数与 `test list` 不符为 failed，`test list` 出错或 `test run` 没有返回结果为 blocked。
+6. `unity-playmode-online`：调 `-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤（联机用例缺夹具会被跳过，所以只走这个入口；需要本机 MongoDB，`mongod.exe` 查找顺序见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md)）。脚本不再编译，只读核对代码仍是第 4 步那一版，不符为 blocked；第 4 步与本步之间不能有 PlayMode 运行（进一次 Play 会让 `codeLoadCount` 加 1）。`test list` 出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；脚本退出码 2 为 blocked，1 为 failed，失败用例逐行 `FAIL <全名>: <首行消息>` 写进该步。
 7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下新出现已跟踪文件被删为 failed，列出路径（常见原因是 `SpritePostprocessor` 删了 `UIRaw/Atlas` 下的同名图，见「开发线」的来源素材一条）；只看删除，不看导入改写的 `.spriteatlasv2` 等修改。`git status` 失败为 blocked。
 
-除 `worktree-env` 和编译外，一步失败不阻止后续步骤，一次拿到完整清单。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。首行打印报告目录，每步开始与结束都更新 `report.json`。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明“引用 <run-id>（<提交>）”，pre-merge 照跑。blocked 时停下报告原因，不合并。
+第 4–6 步每次调脚本都传新的 `-RunDirectory .agents/runs/merge-authority-<guid>` 和期限：编译与预检取规则文件 `EditorRules.json` 的 `compileDeadlineSeconds`，联机取 `onlineDeadlineSeconds`，EditMode 的 `test run --timeout` 取 `editModeDeadlineSeconds`；进程上限是期限加 `processMarginSeconds`。规则文件缺失或损坏时三步都 blocked。三步的 `result` 都带 `mode`、`scriptRecompileCalls`（联机步骤为 0）和 `stages`（每阶段耗时、轮询、查询失败、到期四个数，取自脚本的 `diagnostics.json`；EditMode 一步只有“预检”和门槛自己计时的“EditMode 运行”），failed、blocked 的步骤也带；读不到诊断文件时 `stages`、`scriptRecompileCalls` 写“无数据”，`noDataReason` 写原因。
+
+除 `worktree-env` 和编译外，一步失败不阻止后续步骤，一次拿到完整清单。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。首行打印报告目录，每步开始与结束都更新 `report.json`。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明“引用 <run-id>（<提交>）”，不复制那次的计数，pre-merge 照跑。blocked 时停下报告原因，不合并。
