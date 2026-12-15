@@ -43,9 +43,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertBagIdle("打开棋盘");
         using var touch = new VirtualTouch();
 
-        yield return touch.Press(1, CellCenter(piece));
-        yield return touch.Move(1, CellCenter(piece) + Vector2.down * ScreenSize(Find($"MergeCell{piece}")).y / 2);
-        Assert.That(Settling(), Is.True, "拿起棋子");
+        yield return LiftPiece(touch, piece, "拖到背包前");
         AssertBagIdle("拿起后还在棋盘上");
 
         yield return touch.Move(1, center);
@@ -244,19 +242,29 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BagGlowScreens()
     {
         yield return LoadLogin();
+        yield return OnEveryScreen("bag-fx", target => OnPointerBoard(_ => BagGlowScreenSteps(target), ArrangeBagFxBoard));
+    }
+
+    /// <summary>
+    /// 依次在每档屏幕上把全部相机画到 RenderTexture（名为 <c>{prefix}-{宽}x{高}</c>）并执行 <paramref name="steps"/>；
+    /// 每档结束先执行 <paramref name="cleanup"/>，再还原相机、释放纹理。
+    /// </summary>
+    private static IEnumerator OnEveryScreen(string prefix, Func<RenderTexture, IEnumerator> steps, Action cleanup = null)
+    {
         foreach (var size in s_boardScreens)
         {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"bag-fx-{size.x}x{size.y}" };
+            var target = new RenderTexture(size.x, size.y, 24) { name = $"{prefix}-{size.x}x{size.y}" };
             var cameras = Camera.allCameras;
             try
             {
                 foreach (var camera in cameras)
                     camera.targetTexture = target;
                 yield return null;
-                yield return OnPointerBoard(_ => BagGlowScreenSteps(target), ArrangeBagFxBoard);
+                yield return steps(target);
             }
             finally
             {
+                cleanup?.Invoke();
                 foreach (var camera in cameras.Where(camera => camera != null))
                     camera.targetTexture = null;
                 target.Release();
@@ -310,26 +318,8 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BagEntryScreens()
     {
         yield return LoadLogin();
-        foreach (var size in s_boardScreens)
-        {
-            var target = new RenderTexture(size.x, size.y, 24) { name = $"bag-entry-{size.x}x{size.y}" };
-            var cameras = Camera.allCameras;
-            try
-            {
-                foreach (var camera in cameras)
-                    camera.targetTexture = target;
-                yield return null;
-                yield return OnPointerBoard(_ => BagEntryScreenSteps(target), ArrangeBagFxBoard);
-            }
-            finally
-            {
-                GameModule.UIModule.CloseWindow<MergeBackpackUI>();
-                foreach (var camera in cameras.Where(camera => camera != null))
-                    camera.targetTexture = null;
-                target.Release();
-                Object.Destroy(target);
-            }
-        }
+        yield return OnEveryScreen("bag-entry", target => OnPointerBoard(_ => BagEntryScreenSteps(target), ArrangeBagFxBoard),
+            () => GameModule.UIModule.CloseWindow<MergeBackpackUI>());
     }
 
     private static IEnumerator BagEntryScreenSteps(RenderTexture target)
@@ -480,12 +470,18 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>按下第 <paramref name="cell"/> 格的棋子，越过阈值拿起，再移到背包按钮中心：开门、悬停光效在播。</summary>
-    private static IEnumerator HoverBag(VirtualTouch touch, int cell, string what)
+    /// <summary>按下第 <paramref name="cell"/> 格的棋子，下移半格越过阈值拿起。</summary>
+    private static IEnumerator LiftPiece(VirtualTouch touch, int cell, string what)
     {
         yield return touch.Press(1, CellCenter(cell));
         yield return touch.Move(1, CellCenter(cell) + Vector2.down * ScreenSize(Find($"MergeCell{cell}")).y / 2);
         Assert.That(Settling(), Is.True, $"{what}：拿起棋子");
+    }
+
+    /// <summary>拿起第 <paramref name="cell"/> 格的棋子，再移到背包按钮中心：开门、悬停光效在播。</summary>
+    private static IEnumerator HoverBag(VirtualTouch touch, int cell, string what)
+    {
+        yield return LiftPiece(touch, cell, what);
         yield return touch.Move(1, ScreenCenter(Find("m_btnBag")));
         AssertBagHover($"{what}：拖到背包上");
     }
