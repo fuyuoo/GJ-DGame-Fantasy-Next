@@ -29,7 +29,6 @@ from dataclasses import dataclass, field
 
 try:
     import openpyxl
-    from openpyxl import Workbook
     from openpyxl.utils import get_column_letter
 except ImportError:
     print("错误: 请先安装 openpyxl: pip install openpyxl")

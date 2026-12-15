@@ -30,7 +30,7 @@ def parser():
     commands.add_parser("check", help="Validate DGame workflow structure and references.")
     verify = commands.add_parser("verify", help="Run a validation profile.")
     verify.add_argument("--profile", choices=("commit", "docs", "code", "pre-merge", "gate"), required=True,
-                        help="commit: structure and red lines only (pre-commit hook); "
+                        help="commit: structure, red lines and unused Python names only (pre-commit hook); "
                              "gate: the merge gate (pre-merge, Server.sln, Unity compile, EditMode, online PlayMode).")
     approval = commands.add_parser("approve", help="Record reviewed approval for a Luban preview plan.")
     approval.add_argument("--plan", required=True, type=Path)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Claude Code PreToolUse guard: deny Bash commands that write repository files outside `.agents/runs/` or read
-the user-level Claude Code settings and credentials files.
+the user-level Claude Code settings and credentials files, or start a nested `claude -p` session.
 
 Registered in the project `.claude/settings.json` (`hooks.PreToolUse`, matcher `Bash`). Reads one hook input JSON
 on stdin (`tool_name`, `tool_input.command`, `cwd`) and prints at most one decision JSON on stdout.
@@ -10,7 +10,9 @@ R5 Python that would open the interactive interpreter. Protected: everything und
 git worktrees of the same repository, except each checkout's own `.agents/runs/`; a worktree nested inside the
 main checkout (`.claude/worktrees/`) is judged against itself. R6 (#163): reading `~/.claude/settings*.json` or `~/.claude/.credentials*` with a file command,
 an input redirection, a path inside interpreter code, or a recursive search of `~/.claude` or a parent directory;
-the home directory comes from the environment. Anything that cannot be resolved statically is allowed. Any
+the home directory comes from the environment. R7 (#376): a command named `claude` with `-p` or `--print`, in any
+segment of a pipe or `&&` chain; other `claude` uses and the text `claude -p` inside arguments are allowed.
+Anything that cannot be resolved statically is allowed. Any
 internal error prints one line to stderr and exits 1, which Claude Code treats as a non-blocking error, so the
 command still runs. Rollback: delete the `hooks` key from `.claude/settings.json`.
 """
@@ -27,6 +29,8 @@ from pathlib import Path
 REPO = os.path.normpath(str(Path(__file__).resolve().parents[2]))
 HINT = "仓库文件用 Edit（多处相同改动用 replace_all）或整份 Write；Bash 只往 .agents/runs/ 写临时文件（matt-workflow 须知 6）。"
 SECRET_HINT = "不读取、不打印用户级配置和任何令牌、密钥（AGENTS.md 授权边界）。"
+SESSION_HINT = "“全新会话”类验收记为用户操作，写进给用户的操作清单（matt-workflow 整局验收票）。"
+RULE_HINTS = {"R6": SECRET_HINT, "R7": SESSION_HINT}
 WINDOWS = os.name == "nt"
 
 WORD_BREAKS = " \t\n;&|()<>"
@@ -466,7 +470,7 @@ def check_secret(cmd, name, args, cwd):
 
 
 def deny(rule, detail):
-    return f"守卫 {rule}：{detail}。{SECRET_HINT if rule == 'R6' else HINT}"
+    return f"守卫 {rule}：{detail}。{RULE_HINTS.get(rule, HINT)}"
 
 
 def arguments(cmd):
@@ -651,6 +655,8 @@ def check_command(cmd, name, args, cwd):
     reason = check_secret(cmd, name, args, cwd)
     if reason:
         return reason
+    if name == "claude" and any(word.text in ("-p", "--print") for word in args):
+        return deny("R7", "Bash 里启动嵌套的 claude -p / --print 会话")
     for redir in cmd.redirs:
         if redir.op in WRITE_OPS and not (redir.op == ">&" and re.fullmatch(r"\d+-?|-", redir.target.text)):
             hit = target(redir.target, cwd)

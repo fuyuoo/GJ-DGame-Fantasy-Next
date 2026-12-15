@@ -107,8 +107,8 @@ class GateTests(GateTestCase):
     def test_steps_are_named_in_spec_order_and_first_line_is_the_report_directory(self):
         result = self.gate()
         self.assertEqual(list(result.steps), [
-            gate.ENV_STEP, "workflow-structure", "workflow-unit-tests", "shared-gameplay-redlines", "headless-replay",
-            "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS,
+            gate.ENV_STEP, "workflow-structure", "workflow-unit-tests", "shared-gameplay-redlines", "python-unused",
+            "headless-replay", "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS,
             gate.WORKSPACE_STEP])
         self.assertTrue(Path(result.first.split("：", 1)[1]).is_dir())
         self.assertEqual(self.status(result, "server-solution-build", *gate.UNITY_STEPS, gate.WORKSPACE_STEP),

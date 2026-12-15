@@ -1,5 +1,5 @@
 """Bash write guard (PreToolUse hook): every allow and deny sample of spec #156「守卫判定」, the R6 user-settings reads
-of #163, malformed input, other tools.
+of #163, the R7 nested `claude -p` sessions of #376, malformed input, other tools.
 
 Each case pipes one hook input JSON into a copy of the guard inside a temporary checkout, once with `cwd` at the
 checkout root and once at its `.agents/runs/x`; a relative target written from `.agents/runs/x` is a temporary file.
@@ -18,6 +18,7 @@ from workflow_testing import REPO, TempProjectTestCase
 GUARD = REPO / ".agents" / "scripts" / "bash_write_guard.py"
 HINT = "仓库文件用 Edit（多处相同改动用 replace_all）或整份 Write；Bash 只往 .agents/runs/ 写临时文件（matt-workflow 须知 6）。"
 SECRET_HINT = "不读取、不打印用户级配置和任何令牌、密钥（AGENTS.md 授权边界）。"
+SESSION_HINT = "“全新会话”类验收记为用户操作，写进给用户的操作清单（matt-workflow 整局验收票）。"
 
 # (name, command, rule expected with cwd at the checkout root, rule expected with cwd at .agents/runs/x)
 ALLOW = [
@@ -137,6 +138,19 @@ SECRET_ALLOW = [
     ("grep-not-recursive-home", "grep token ~"),
 ]
 
+# R7 (#376): nested `claude -p` / `--print` sessions, in any segment of a pipe or `&&` chain.
+SESSION_DENY = [
+    ("claude-p", "claude -p x"),
+    ("and-chain-print", "echo a && claude --print b"),
+    ("pipe-into-claude", "cat f | claude -p"),
+]
+SESSION_ALLOW = [
+    ("claude-help", "claude --help"),
+    ("claude-bare", "claude"),
+    ("echo-mention", "echo claude -p"),
+    ("rg-mention", 'rg "claude -p" docs'),
+]
+
 
 class BashWriteGuardTests(TempProjectTestCase):
     def setUp(self):
@@ -173,7 +187,7 @@ class BashWriteGuardTests(TempProjectTestCase):
                 self.assertEqual(output["permissionDecision"], "deny")
                 reason = output["permissionDecisionReason"]
                 self.assertTrue(reason.startswith(f"守卫 {rule}："), reason)
-                self.assertTrue(reason.endswith(SECRET_HINT if rule == "R6" else HINT), reason)
+                self.assertTrue(reason.endswith({"R6": SECRET_HINT, "R7": SESSION_HINT}.get(rule, HINT)), reason)
 
     def test_allow_samples(self):
         self.assert_decisions(ALLOW)
@@ -186,6 +200,12 @@ class BashWriteGuardTests(TempProjectTestCase):
 
     def test_user_settings_mentions_and_session_logs_allowed(self):
         self.assert_decisions([(name, command, None, None) for name, command in SECRET_ALLOW])
+
+    def test_nested_claude_print_session_denied(self):
+        self.assert_decisions([(name, command, "R7", "R7") for name, command in SESSION_DENY])
+
+    def test_other_claude_uses_and_mentions_allowed(self):
+        self.assert_decisions([(name, command, None, None) for name, command in SESSION_ALLOW])
 
     def test_secret_reason_hides_home_directory(self):
         result = self.bash("cat /c/Users/probe/.claude/.credentials.json", self.cwds[0])
