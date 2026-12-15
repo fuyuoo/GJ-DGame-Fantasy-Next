@@ -68,6 +68,10 @@ namespace Procedure
                     break;
 
                 default:
+                    if (check.Entry.IsBuiltin && PatchRuntime.Boot is { IsBuiltin: false })
+                    {
+                        DLogger.Info($"======== 入口（代次 {check.Entry.Generation}）已指向 builtin，下次启动回到内置版本 ========");
+                    }
                     SwitchState<PreloadProcedure>();
                     break;
             }

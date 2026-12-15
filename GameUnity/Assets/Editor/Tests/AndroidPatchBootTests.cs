@@ -285,6 +285,59 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void AndroidPatchBootWithdrawToBuiltinReturnsToBuiltin()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            Prepare("r1");
+            var first = NewProcess();
+            Run(first.SelectAsync(CancellationToken.None));
+            Assert.That(first.Commit(), Is.True);
+
+            // 撤回到内置基线：入口代次 2 指向 builtin，撤回 r2；上个可用 r1 不在撤回列表里，也不再选它。
+            m_fx.SetEntry(2, PatchProtocol.BUILTIN, action: "withdraw", withdrawn: new[] { "r2" }, manifestSha: string.Empty);
+            var running = NewProcess();
+            Assert.That(Run(running.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r2"), "入口在启动后才读，本次仍是 r2");
+            Assert.That(Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate), "回内置不下载");
+            var state = m_fx.Store.Load();
+            Assert.That(state.Target.Release, Is.EqualTo(PatchProtocol.BUILTIN));
+            Assert.That(state.Withdrawn, Does.Contain("r2"));
+
+            var back = NewProcess();
+            var boot = Run(back.SelectAsync(CancellationToken.None));
+            Assert.That(boot.IsBuiltin, Is.True, boot.Reason);
+            Assert.That(boot.Reason, Does.Contain(PatchProtocol.BUILTIN));
+            Assert.That(back.Commit(), Is.False, "内置基线不是试用，不改记录");
+
+            // 断网冷启：已验真的入口记录仍指向 builtin，不退回被撤回的版本。
+            m_fx.Transport.FailAll = PatchNetError.Offline;
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True);
+            Assert.That(m_fx.Store.VerifyRelease(Record("r1")), Is.Empty, "撤回不删本机文件");
+        }
+
+        [Test]
+        public void AndroidPatchBootSkipsAWithdrawnActiveVersionBeforeTheRetainedOneIsPrepared()
+        {
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            m_fx.SetEntry(2, "r1", action: "withdraw", withdrawn: new[] { "r2" });
+            var check = Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download));
+
+            // 用户没点下载：下次冷启动也不再选被撤回的当前可用 r2，退到上个可用 r1。
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"), boot.Reason);
+            Assert.That(boot.Reason, Does.Contain("r2"));
+
+            // r1 也被撤回时回内置基线。
+            var state = m_fx.Store.Load();
+            state.Withdrawn.Add("r1");
+            m_fx.Store.Save(state);
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True);
+        }
+
+        [Test]
         public void AndroidPatchBootStartupTextsShipWithThePackage()
         {
             string path = Path.Combine(Application.dataPath, "Resources/Config/UpdateUIDefine.json");

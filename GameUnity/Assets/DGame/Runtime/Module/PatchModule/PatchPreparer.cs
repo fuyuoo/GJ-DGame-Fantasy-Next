@@ -57,7 +57,7 @@ namespace DGame.Patch
     {
         /// <summary>入口读不到或不可信，保留当前版本。</summary>
         Failed,
-        /// <summary>入口指向内置基线、当前可用版本或已隔离的版本，无需下载。</summary>
+        /// <summary>入口指向内置基线、当前可用版本或已隔离的版本，无需下载；指向内置基线时下次冷启动回到内置基线。</summary>
         UpToDate,
         /// <summary>目标已下载并校验，登记为待试。</summary>
         Ready,

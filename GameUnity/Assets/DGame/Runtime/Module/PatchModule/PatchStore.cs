@@ -245,16 +245,26 @@ namespace DGame.Patch
         }
 
         /// <summary>
-        /// 选启动版本：当前可用版本完整校验通过才用，否则上个可用版本，否则内置基线。只读，不改记录。
+        /// 选启动版本：当前可用版本未撤回且完整校验通过才用，否则上个可用版本，否则内置基线。
+        /// 已验真的入口指向内置基线（撤回到 builtin）时直接用内置基线。只读，不改记录。
         /// </summary>
         public PatchBoot SelectBoot()
         {
             var state = Load();
+            if (state.Target != null && state.Target.Release == PatchProtocol.BUILTIN)
+            {
+                return new PatchBoot { Release = PatchProtocol.BUILTIN, Reason = $"入口（代次 {state.Target.Generation}）指向 {PatchProtocol.BUILTIN}" };
+            }
             var reasons = new List<string>();
             foreach (var record in new[] { state.Active, state.Previous })
             {
                 if (record == null)
                 {
+                    continue;
+                }
+                if (state.Withdrawn.Contains(record.Release))
+                {
+                    reasons.Add($"{record.Release} 已撤回");
                     continue;
                 }
                 var problems = VerifyRelease(record);
