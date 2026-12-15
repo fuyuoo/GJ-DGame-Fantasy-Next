@@ -24,6 +24,20 @@ namespace GameLogic
         void Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete, CancellationToken token);
 
         /// <summary>
+        /// 成功操作的反馈时点：表现队列在把发射器产物（起飞）或合成结果（回弹）交给 <see cref="Play"/> 之前调用，每条事件最多一次；
+        /// 发射器产物在 <c>land</c> 里落地之后再调用一次（<see cref="MergeFeedbackKind.Land"/>，落点已显示产物）。
+        /// 界面按客户端配置播音效、请求触感、追加特殊落地表现，声音、设备或特效出错自己兜住、不抛出（调用发生在会话提交或落地的回调里）。
+        /// </summary>
+        void Feedback(MergeFeedback feedback);
+
+        /// <summary>
+        /// 一条不随表现时点的声音意图：拒绝（充能中、满盘、满包）、前台自然恢复、跳过充能（见 <see cref="MergeSoundCause"/>），当下给出、不震。
+        /// 界面按客户端配置换成音效，出错自己兜住、不抛出。
+        /// </summary>
+        /// <param name="operation">跳过充能为本页被接受的操作序号；拒绝与自然恢复不是被接受的操作，为 0。</param>
+        void Cue(MergeSoundCause cause, long operation);
+
+        /// <summary>
         /// 播放新一天弹窗（日历从 <paramref name="oldDay"/> 翻到 <paramref name="newDay"/>），立即返回。领日奖励的其余表现全部播完、
         /// 奖励弹窗已关后由队列请求；自然结束、跳过、打开失败或播放出错都调用一次 <paramref name="complete"/>（可以在本方法返回前同步调用），
         /// 换天的显示变化（经营日、新一天订单入场、解除整盘模态）这时才生效。取消（跳到终态）后关窗、不再回报（迟到的回报也会被忽略）。
@@ -65,6 +79,8 @@ namespace GameLogic
     /// 领取后到整条领取表现（奖励弹窗、日奖励收益、经营日遮罩，之后的新一天弹窗）播完前整个棋盘不可操作，播完才显示新一天的订单。
     /// 棋盘空闲时自动提交非玩家输入的商城结算与自动补位（见 <see cref="SubmitIdleCommands"/>）。
     /// 商城和体力不足弹窗不算模态：开着时表现任务、商城结算与自动补位照常。
+    /// 本页自己提交的点击发射器、自动补位和拖拽合成按提交前的状态推算反馈意图（<see cref="MergeFeedback"/>），随任务在起飞、回弹时交给界面。
+    /// 拒绝声、跳过充能声和前台可见区间里的自然恢复声（<see cref="MergeChargeWatch"/>）当下经 <see cref="IMergeBoardView.Cue"/> 给出。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -133,6 +149,13 @@ namespace GameLogic
         private bool m_buyingFromDetail;
         // 详情页直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时保留售罄按钮。
         private readonly HashSet<IMergeQuery> m_detailPurchases = new();
+        // 本页自己提交期间的提交前状态（会话在提交内同步回调 OnCommitted），推算这次操作的反馈；不在提交中为空。
+        private IMergeQuery m_before;
+        // 本页被本地接受的操作数，作反馈的操作序号。
+        private long m_operations;
+        // 前台可见区间里的自然恢复；页面可见且在前台时才观察。
+        private readonly MergeChargeWatch m_charges = new();
+        private bool m_foreground = true;
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
             IMergePieceDetailConfig detailConfig)
@@ -338,6 +361,7 @@ namespace GameLogic
             if (m_session.State == null)
                 return;
 
+            WatchCharges();
             if (m_idleSubmitDue)
             {
                 m_idleSubmitDue = false;
@@ -381,9 +405,53 @@ namespace GameLogic
             var rules = m_session.Rules;
             var now = m_session.Project();
             if (MergeGame.IsShelfUnlocked(rules, now) && MergeGame.IsShelfExpired(rules, now))
-                m_session.TrySubmit(MergeCommand.SettleShop(), out _);
+                TrySubmit(MergeCommand.SettleShop(), out _);
             else if (MergeCellAccess.CanAutoEmit(rules, now))
-                m_session.TrySubmit(MergeCommand.AutoEmit(), out _);
+                TrySubmit(MergeCommand.AutoEmit(), out _);
+        }
+
+        /// <summary>交给会话提交；提交期间记下提交前的状态，供这次提交的反馈推算发射器与合成源。返回值同会话。</summary>
+        private bool TrySubmit(MergeCommand command, out MergeRejection rejection)
+        {
+            m_before = m_session.Project();
+            try
+            {
+                return m_session.TrySubmit(command, out rejection);
+            }
+            finally
+            {
+                m_before = null;
+            }
+        }
+
+        /// <summary>
+        /// 页面是否在前台可见（窗口没被全屏窗口盖住、应用没切到后台）。每次变化都结束当前观察区间；
+        /// 回到前台后从那时的逻辑时间开始新区间，隐藏期间到期的不补。
+        /// </summary>
+        public void SetForeground(bool foreground)
+        {
+            if (m_foreground == foreground)
+                return;
+
+            m_foreground = foreground;
+            m_charges.Stop();
+        }
+
+        /// <summary>
+        /// 前台可见时把自然恢复推进到当前逻辑时间，到期的各给一条恢复声；还没在观察（开页、回前台、恢复之后）时从现在开始新区间。
+        /// </summary>
+        private void WatchCharges()
+        {
+            if (!m_foreground || m_session.State == null)
+                return;
+
+            if (!m_charges.Observing)
+            {
+                m_charges.Start(m_session.Project());
+                return;
+            }
+            for (int due = m_charges.Advance(m_session.LogicalTime); due > 0; due--)
+                m_view.Cue(MergeSoundCause.ChargeRecovered, 0);
         }
 
         /// <summary>棋盘格的拖拽钩子：拿起时为真，松手时为假；松手后再判一次空闲提交。</summary>
@@ -846,12 +914,13 @@ namespace GameLogic
             }
 
             ClearNotice();
-            if (!m_session.TrySubmit(command, out rejection))
+            if (!TrySubmit(command, out rejection))
             {
                 rejection = MergeRejection.None;
                 return false;
             }
             ShowRejection(rejection);
+            CueRejection(command, rejection);
             // 货架已变化：随即按最新状态整体重算（货架过期时下一帧在空闲时提交商城结算）。
             if (rejection == MergeRejection.ShelfChanged)
                 Refresh();
@@ -900,6 +969,24 @@ namespace GameLogic
                 m_view.ShowTip(m_texts.Text(textId));
         }
 
+        /// <summary>
+        /// 拒绝声按原指令与原因一起认，每次被拒的提交一条（提示的去重不影响它）：点击发射器充能中；点击发射器、背包取出、
+        /// 临时奖励仓领取满盘；拖入背包满包。其余拒绝（含体力不足、不能入包、其他指令的满盘）不加声音。
+        /// </summary>
+        private void CueRejection(MergeCommand command, MergeRejection rejection)
+        {
+            MergeSoundCause? cause = (command.Kind, rejection) switch
+            {
+                (MergeCommandType.TapEmitter, MergeRejection.EmitterCharging) => MergeSoundCause.ChargingRejected,
+                (MergeCommandType.TapEmitter or MergeCommandType.TakeFromBag or MergeCommandType.ClaimReward, MergeRejection.BoardFull) =>
+                    MergeSoundCause.BoardFullRejected,
+                (MergeCommandType.StoreToBag, MergeRejection.BagFull) => MergeSoundCause.BagFullRejected,
+                _ => null
+            };
+            if (cause != null)
+                m_view.Cue(cause.Value, 0);
+        }
+
         /// <summary>这一格的棋子现在能不能拖起来：可拖起，且没有在播放表现。</summary>
         public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) &&
             MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell);
@@ -918,6 +1005,17 @@ namespace GameLogic
         {
             if (session != m_session)
                 return;
+
+            // 本页自己提交的操作才有序号与反馈（GM 等直接经会话提交的没有提交前状态）。
+            long operation = m_before == null ? 0 : ++m_operations;
+            // 截止秒不晚于这条提交的恢复先报（截止秒当秒的点击或自动补位，恢复声先于这次起飞），再按生效后的状态重新跟踪。
+            WatchCharges();
+            m_charges.Track(commit.After);
+            foreach (var item in commit.Events)
+            {
+                if (operation != 0 && item.Kind == MergeEventKind.ChargeSkipped)
+                    m_view.Cue(MergeSoundCause.ChargeSkipped, operation);
+            }
 
             // 两个相同气泡交换时，原格的棋子和到期时间可能完全没变。按事件立即撤销旧目标。
             if (PendingBubble != null && Array.Exists(commit.Events, PendingBubble.AffectedBy))
@@ -942,7 +1040,7 @@ namespace GameLogic
             // 详情页直购：入队时的那次重算起，售罄按钮保持到入仓落地。
             if (m_buyingFromDetail && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
                 m_detailPurchases.Add(commit.After);
-            m_queue.Enqueue(commit);
+            m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation));
         }
 
         /// <summary>
@@ -970,6 +1068,8 @@ namespace GameLogic
                 return;
 
             SkipToLatest();
+            // 恢复、读档、清空：之前的观察作废，从恢复后的时间重新开始，已错过的恢复不补。
+            m_charges.Stop();
             m_shown.Selected = -1;
             // 重连恢复、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
             m_detail.Clear();

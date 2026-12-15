@@ -1,0 +1,47 @@
+[
+  {
+    "Tier": 1,
+    "TextId": 51000250,
+    "TextColor": {
+      "R": 129,
+      "G": 240,
+      "B": 255
+    },
+    "UnderlayColor": {
+      "R": 0,
+      "G": 84,
+      "B": 187
+    },
+    "ShowCrown": false
+  },
+  {
+    "Tier": 2,
+    "TextId": 51000251,
+    "TextColor": {
+      "R": 255,
+      "G": 138,
+      "B": 254
+    },
+    "UnderlayColor": {
+      "R": 146,
+      "G": 0,
+      "B": 178
+    },
+    "ShowCrown": false
+  },
+  {
+    "Tier": 3,
+    "TextId": 51000252,
+    "TextColor": {
+      "R": 255,
+      "G": 159,
+      "B": 0
+    },
+    "UnderlayColor": {
+      "R": 149,
+      "G": 61,
+      "B": 22
+    },
+    "ShowCrown": true
+  }
+]

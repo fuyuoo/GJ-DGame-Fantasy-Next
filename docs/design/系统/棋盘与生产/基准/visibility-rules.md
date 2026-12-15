@@ -48,9 +48,10 @@
 | `LockImage`（半遮罩的桌布角） | `Locked` 为真 | `ItemViewMono.cs:3982`；图 07、23 |
 | `GameImage/BubbleMask`（气泡） | `IsBubble` 为真；出现和消失带渐变与呼吸动画 | `ItemViewMono.cs:570`、`:4150-4166`；图 15 |
 | `Superscript/Transmitter`（右下体力角标 + 星星粒子） | 棋子是发射器且未锁，或是体力宝箱；充能中隐藏。前置物（1–3 级食品摊）没有角标。角标是粒子 `BoardItemTransmitterHintEffect`：`lizi` 星星常在，`dianli` 体力闪电只给非自动发射器，自动发射器只有星星。本工程没有体力宝箱 | `ItemViewMono.cs:591-606`、`:4131`；图 08（3 级无角标）、图 10（4 级有角标） |
-| `Superscript/CDImg` + `CDMask`（充能遮罩） | 发射器未锁、`IsCharging` 且当前层有冷却结束时间；`fillAmount = 剩余/总时长`，每帧按服务器时间刷新 | `ItemViewMono.cs:4103-4131`。**运行未取到**：4 级食品摊连续发射 127 次未进入充能（图 19） |
+| `Superscript/CDImg` + `CDMask`（充能遮罩） | 发射器未锁、`IsCharging` 且当前层有冷却结束时间；`fillAmount = 剩余/总时长`，每帧按服务器时间刷新 | `ItemViewMono.cs:4103-4131`。#275 已取到（`src-47-07`），4 级食品摊慢速连发 127 次未进入充能（图 19）的原因见第 8 节 |
 | `Superscript/IsMax`（满级标，图 `i_s_chipsinfo_max`） | 产品或资源棋子处在链顶，且未锁（非半遮罩）、非气泡；发射器链顶不显示。资源链顶另有满级光效 `BoardItemMaxResourceFront/RearEffect`（`IsMaxLevelResourceItem`），与满级标各自判定、同时显示；已迁入（#140，挂 `m_goMaxResourceFront/Rear`） | `ItemViewMono.cs:573`、`:756-758`；`BoardPresenter.cs:908`、`:911`；图 33（资源）、图 34（产品） |
 | `RearFX` 落地光环（`BoardItemEmitterLandingRingEffect`） | 发射器产物（点击发射器、自动补位）飞到落点格的那一刻在棋子后层播一次，播完收起；合成掉落、GM 生成、领取不播 | `ItemViewMono.cs:2716`、`:3838-3840`；图 35 |
+| `RearFX/HighTierLandingAnchor` 高档粒子（`BoardItemHighTierLandingEffect`） | 发射器产物落地命中特殊落地组合时在普通落地光环之外追加，1 秒后隐藏；实例只激活 `lizi`、`star`、`glow_ap`，均不循环；本工程嵌在格子 Prefab（`m_goHighTierLanding`，#279） | `ItemViewMono.cs:2722`、`:2825`；[棋盘反馈-取图说明](棋盘反馈-取图说明.md)第 2 节 |
 | 订单需求棋子 | 见第 2 节 `Background/bgImage` | 图 21 |
 
 ## 4. 选中框与信息栏
@@ -128,6 +129,6 @@
 
 ## 8. 运行中未能到达的状态
 
-- 发射器充能中、跳过充能按钮：4 级食品摊连续发射 127 次（中途用 GM 补体力、清盘）仍未进入充能，规则见第 3、4 节的代码依据。
+- 发射器充能中、跳过充能按钮：4 级食品摊连续发射 127 次（中途用 GM 补体力、清盘）仍未进入充能，规则见第 3、4 节的代码依据。每层冷却从该层首次发射起算，慢速连点时冷却先到期，所以没进入充能。#275 用 9 级冰淇淋车快速连发约 40 秒进入充能，取到充能中提示和时钟，见[棋盘反馈-取图说明](棋盘反馈-取图说明.md)第 3 节。
 - 发射器 Buff 图标组、订单人气与好评标记：离线第 1 天没有对应数据。
 - 棋子满级标与发射器落地光环已用 GM 补取（图 33–35），见[棋盘页表现补齐-取图说明](棋盘页表现补齐-取图说明.md)。

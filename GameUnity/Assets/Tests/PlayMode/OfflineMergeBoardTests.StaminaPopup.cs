@@ -89,7 +89,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => PlayingAnimations().Length == 0, "开窗动效播完");
     }
 
-    /// <summary>体力为 0 时点手动发射器：弹出体力不足弹窗，不出现文字提示。</summary>
+    /// <summary>体力为 0 时点手动发射器：弹出体力不足弹窗，不出现文字提示，没有棋盘反馈的声音和触感（#280）。</summary>
     [UnityTest]
     public IEnumerator StaminaPopupOpensWhenATapIsRejected() =>
         Run(OnStaminaBoard(shop => StaminaShop(shop, 1), 0, StaminaPopupOpensWhenATapIsRejectedSteps));
@@ -97,9 +97,13 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator StaminaPopupOpensWhenATapIsRejectedSteps(IMergeBoardSession session, int emitter)
     {
         var opening = session.State;
+        using var log = new FeedbackLog();
         yield return OpenStaminaPopup(emitter);
         Assert.That(session.State, Is.SameAs(opening), "体力不足不产出");
         Assert.That(TipText(), Is.Null, "体力不足不给文字提示");
+        yield return Frames(10);
+        Assert.That(log.Sounds, Is.Empty, "体力不足没有拒绝声");
+        Assert.That(log.Haptics, Is.Empty, "体力不足不震");
         yield return CaptureSettled("stamina-popup-open");
     }
 

@@ -1,0 +1,40 @@
+[
+  {
+    "SoundEnabled": true,
+    "HapticsEnabled": true,
+    "LightHaptic": {
+      "DurationMs": 20,
+      "Amplitude": 40
+    },
+    "MediumHaptic": {
+      "DurationMs": 40,
+      "Amplitude": 120
+    },
+    "EmitSound": 1100025,
+    "TapEmitHaptic": 1,
+    "AutoEmitHaptic": 0,
+    "MergeSounds": [
+      1100008,
+      1100009,
+      1100010,
+      1100011,
+      1100012,
+      1100013,
+      1100014,
+      1100015,
+      1100016,
+      1100017,
+      1100018,
+      1100019,
+      1100020,
+      1100021
+    ],
+    "MergeHaptic": 2,
+    "SpecialLandingSound": 1100029,
+    "ChargingRejectSound": 1100030,
+    "BoardFullRejectSound": 1100089,
+    "BagFullRejectSound": 1100088,
+    "ChargeRecoveredSound": 1100095,
+    "ChargeSkippedSound": 1100090
+  }
+]
