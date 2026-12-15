@@ -26,7 +26,7 @@ namespace Procedure
             DLogger.Error($"======== 启动失败 {stage}（版本 {PatchRuntime.Boot?.Release}）：{detail} ========");
             PatchRuntime.FailBoot(stage, detail);
             // 启动失败（{0}）：{1}，下次启动将退回上一个可用版本，请重新打开游戏
-            LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Patch_Boot_Failed_Tips, ProcedureBase.StageName(stage), detail),
+            LauncherMgr.ShowMessageBox(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Patch_Boot_Failed_Tips, stage, detail),
                 Application.Quit, Application.Quit);
         }
     }

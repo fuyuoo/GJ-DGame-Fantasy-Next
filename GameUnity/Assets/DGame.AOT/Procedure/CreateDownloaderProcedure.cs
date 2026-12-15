@@ -49,7 +49,7 @@ namespace Procedure
                 case PatchCheckKind.Failed:
                     DLogger.Warning($"======== 补丁入口检查失败 {check.Stage}：{check.Detail} ========");
                     // 暂时无法确认新版本（{0}）：{1}，确定重试，取消继续使用本机版本
-                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Patch_Check_Failed_Tips, StageName(check.Stage), check.Detail),
+                    LauncherMgr.ShowMessageBox(FailureTips(UpdateUIDefine.Instance.Patch_Check_Failed_Tips, check.Stage, check.Detail),
                         SwitchState<CreateDownloaderProcedure>, ContinueWithLocalVersion);
                     break;
 

@@ -57,7 +57,7 @@ namespace Procedure
 
                 case PatchOutcomeKind.Failed:
                     // 新版本未准备好（{0}）：{1}，确定重试，取消继续使用本机版本
-                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Download_File_Error_Tips, StageName(outcome.Stage), outcome.Detail),
+                    LauncherMgr.ShowMessageBox(FailureTips(UpdateUIDefine.Instance.Download_File_Error_Tips, outcome.Stage, outcome.Detail),
                         SwitchState<CreateDownloaderProcedure>, ContinueWithLocalVersion);
                     break;
 
