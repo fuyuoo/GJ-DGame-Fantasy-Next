@@ -4601,5 +4601,101 @@
       "保存品牌照",
       "Save campaign photo"
     ]
+  },
+  {
+    "ID": 51000710,
+    "ArgNum": 0,
+    "Content": [
+      "首演彩排",
+      "Dress rehearsal"
+    ]
+  },
+  {
+    "ID": 51000711,
+    "ArgNum": 0,
+    "Content": [
+      "出门穿搭",
+      "Outfit picks"
+    ]
+  },
+  {
+    "ID": 51000712,
+    "ArgNum": 0,
+    "Content": [
+      "同款签售",
+      "Fan signing"
+    ]
+  },
+  {
+    "ID": 51000713,
+    "ArgNum": 0,
+    "Content": [
+      "品牌快闪",
+      "Pop-up shop"
+    ]
+  },
+  {
+    "ID": 51000714,
+    "ArgNum": 0,
+    "Content": [
+      "登台前，先帮我们挑好彩排服吧！",
+      "Help us choose our rehearsal outfits!"
+    ]
+  },
+  {
+    "ID": 51000715,
+    "ArgNum": 0,
+    "Content": [
+      "难得有空，陪我去喝杯咖啡吧？",
+      "A free afternoon! Coffee with me?"
+    ]
+  },
+  {
+    "ID": 51000716,
+    "ArgNum": 0,
+    "Content": [
+      "我也买了同款包，能签在前袋吗？",
+      "I got the same bag! Could you sign the pocket?"
+    ]
+  },
+  {
+    "ID": 51000717,
+    "ArgNum": 0,
+    "Content": [
+      "第一次品牌快闪，帮我挑个唇色吧！",
+      "Our first pop-up! Help me pick a lip color."
+    ]
+  },
+  {
+    "ID": 51000718,
+    "ArgNum": 0,
+    "Content": [
+      "今日委托",
+      "New requests"
+    ]
+  },
+  {
+    "ID": 51000719,
+    "ArgNum": 1,
+    "Content": [
+      "有 {0} 份新委托，看看要准备什么吧！",
+      "You have {0} new requests. Let’s get ready!"
+    ]
+  },
+  {
+    "ID": 51000720,
+    "ArgNum": 2,
+    "Content": [
+      "第 {0} 天\u3000{1}",
+      "Day {0}   {1}"
+    ]
+  },
+  {
+    "ID": 51000721,
+    "ArgNum": 4,
+    "Content": [
+      "第 {0} 天  ·  {1}    {2}/{3}",
+      "Day {0}  ·  {1}    {2}/{3}"
+    ]
   }
 ]

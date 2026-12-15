@@ -31,6 +31,7 @@ namespace GameLogic
         private const int TEXT_GET = 51000017;
         // 来源 TopBarViewAdapter：顶栏打开商城时播。
         private const int SOUND_SHOP_OPEN = 1100042;
+        private const int TEXT_ORDER_THEME = 51000721;
 
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
@@ -96,6 +97,7 @@ namespace GameLogic
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,
                 m_rectOrderScroll, m_rectScenery,
                 m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
+            FitOrderTheme();
             m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, m_btnBag.transform,
                 m_viewLogic, m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite },
                 m_imgMaskCorner.sprite);
@@ -206,6 +208,63 @@ namespace GameLogic
         }
 
         private bool m_resumePhoto = true;
+        private int m_sceneryDay;
+        private Sprite m_sceneryArt;
+
+        // 短屏的订单栏会抬高。把日程条放在体力倒计时下方、顾客头顶上方的空隙里。
+        private void FitOrderTheme()
+        {
+            float safeTop = -((RectTransform)m_canvasTopBar.transform).offsetMax.y;
+            float orderTop = -m_rectOrders.anchoredPosition.y - m_rectOrders.rect.height * m_rectOrders.localScale.y;
+            float room = Mathf.InverseLerp(200f, 282f, orderTop - safeTop);
+            var chip = m_imgOrderTheme.rectTransform;
+            chip.localScale = Vector3.one * Mathf.Lerp(.78f, 1f, room);
+            chip.anchoredPosition = Vector2.down * (safeTop + Mathf.Lerp(181f, 226f, room));
+        }
+
+        private MergeScheduleConfig ScheduleForDay(int day) =>
+            m_viewLogic.Session.Rules.Schedules.TryGetValue(day, out var rule)
+                ? TbMergeScheduleConfig.DataMap[rule.Id] : null;
+
+        // 放行后进度卡已经显示下一天的 0/N，此时一起换景。跳过、重登及快照纠正也经过 Render。
+        private void RenderOrderTheme(MergeBoardViewData data)
+        {
+            int day = data.ProgressCard == MergeProgressCard.Released ? m_viewLogic.Session.State.Day : data.Day;
+            var schedule = ScheduleForDay(day);
+            if (day != m_sceneryDay)
+            {
+                m_sceneryDay = day;
+                ReleaseOrderBackdrop();
+                if (schedule != null)
+                    m_sceneryArt = GameModule.ResourceModule.LoadAsset<Sprite>(schedule.OrderBackdrop);
+                if (m_sceneryArt != null)
+                {
+                    // 与演示相同，横幅顶边对齐、水平居中裁切。底图使用独立 Raw 资源，保留原比例。
+                    var texture = m_sceneryArt.texture;
+                    var area = m_rectScenery.rect;
+                    float scale = Mathf.Max(area.width * 1.44f / texture.width, area.height / texture.height);
+                    float w = area.width / (texture.width * scale);
+                    float h = area.height / (texture.height * scale);
+                    m_rimgOrderBackdrop.uvRect = new Rect((1f - w) * .5f, 1f - h, w, h);
+                    m_rimgOrderBackdrop.texture = texture;
+                }
+                // 原夜景仍在下层，无活动或资源缺失时自然露出。
+                m_rimgOrderBackdrop.gameObject.SetActive(m_sceneryArt != null);
+            }
+            bool visible = schedule != null && data.ProgressCard == MergeProgressCard.InProgress;
+            m_imgOrderTheme.gameObject.SetActive(visible);
+            if (visible)
+                m_textOrderTheme.text = G.R(TEXT_ORDER_THEME, day, G.R(schedule.OrderTheme), data.ProgressDone, data.ProgressTotal);
+        }
+
+        private void ReleaseOrderBackdrop()
+        {
+            if (m_sceneryArt == null) return;
+            m_rimgOrderBackdrop.texture = null;
+            GameModule.ResourceModule.UnloadAsset(m_sceneryArt);
+            m_sceneryArt = null;
+        }
+
         private Image[] m_prepared;
         private void ShowScheduleEntry(MergeBoardViewData data)
         {
@@ -338,6 +397,7 @@ namespace GameLogic
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
             m_lobby?.Stop();
+            ReleaseOrderBackdrop();
             m_viewLogic?.Dispose();
             m_grid?.Dispose();
             m_icons.Dispose();
@@ -391,6 +451,7 @@ namespace GameLogic
             m_textStamina.text = data.Stamina.ToString();
             m_textGold.text = data.Gold.ToString();
             m_textDiamond.text = data.Diamond.ToString();
+            RenderOrderTheme(data);
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
 
@@ -510,8 +571,18 @@ namespace GameLogic
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 
-        void IMergeBoardView.PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token) =>
-            OpenNewDay(new MergeNewDayPopupData { OldDay = oldDay, NewDay = newDay, Finished = complete, Token = token }).Forget();
+        void IMergeBoardView.PlayNewDay(int oldDay, int newDay, Action complete, CancellationToken token)
+        {
+            var next = ScheduleForDay(newDay);
+            var rules = m_viewLogic.Session.Rules;
+            OpenNewDay(new MergeNewDayPopupData
+            {
+                OldDay = oldDay, NewDay = newDay, Finished = complete, Token = token,
+                Schedule = next,
+                PreviewOrders = next != null || rules.Schedules.ContainsKey(oldDay),
+                OrderCount = rules.Days[newDay - 1].OrderIds.Count
+            }).Forget();
+        }
 
         // 弹窗关掉即回报完成（含 OnCreate 出错被框架关窗）；打开失败直接回报，两条路径经 Report 只回报一次。
         // 取消（跳到终态）后不回报；取消时窗口还在加载的，加载完就关掉。

@@ -272,6 +272,76 @@ public static class StarScheduleAuthoring
         return string.Join("\n", paths.SelectMany(path => UIScriptGenerator.GenerateBindings(path)));
     }
 
+    // 不重命名 Ui_calendar 或其子节点，保留共享 Timeline 的曲线与跳过按钮绑定。
+    public static string DayPreview(bool preview)
+    {
+        string[] paths = { UI + "MergeBoardUI.prefab", UI + "MergeNewDayPopupUI.prefab" };
+        var ribbon = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/BundleAssets/UIRaw/Atlas/Common/MelodyPopupTitle.png");
+        var paper = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/BundleAssets/UIRaw/Atlas/MergeDetail/MelodyDetailTray.png");
+        if (ribbon == null || paper == null) throw new InvalidOperationException("Missing schedule artwork");
+        foreach (string path in paths)
+        {
+            var root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var nodes = root.GetComponentsInChildren<Transform>(true);
+                bool board = path == paths[0];
+                var parent = nodes.Single(t => t.name == (board ? "m_rectScenery" : "m_rectDesign"));
+                if (preview) continue;
+                var cream = new Color(1f,1f,.97f,.97f);
+                void Paper(Image image)
+                {
+                    image.sprite = paper;
+                    image.type = UnityEngine.UI.Image.Type.Sliced;
+                    image.color = cream;
+                    image.rectTransform.sizeDelta = board ? new Vector2(686, 78) : new Vector2(944,132);
+                }
+                var existing = nodes.SingleOrDefault(t => t.name == (board ? "m_imgOrderTheme" : "m_imgAgendaNote"));
+                if (existing != null)
+                {
+                    var image = existing.GetComponent<Image>();
+                    if (image.sprite != paper)
+                    {
+                        Paper(image);
+                        PrefabUtility.SaveAsPrefabAsset(root, path);
+                    }
+                    continue;
+                }
+                if (board)
+                {
+                    var bg = Node(parent,"m_rimgOrderBackdrop",540,1200,0,0);
+                    bg.anchorMin = Vector2.zero;
+                    bg.anchorMax = Vector2.one;
+                    bg.gameObject.AddComponent<RawImage>().raycastTarget = false;
+                    bg.gameObject.SetActive(false);
+                    var chip = Image(parent,"m_imgOrderTheme",540,1200,686,78,cream);
+                    Paper(chip);
+                    chip.rectTransform.anchorMin = chip.rectTransform.anchorMax = new Vector2(.5f,1);
+                    Label(chip.transform,"OrderTheme",540,1200,630,42,true);
+                    chip.gameObject.SetActive(false);
+                }
+                else
+                {
+                    var calendar = nodes.Single(t => t.name == "Ui_calendar");
+                    if (!calendar.GetComponent<CanvasGroup>()) calendar.gameObject.AddComponent<CanvasGroup>();
+                    var panel = Node(parent,"m_canvasGroupAgenda",540,1200,1080,620);
+                    panel.gameObject.AddComponent<CanvasGroup>().blocksRaycasts = false;
+                    var title = Image(panel,"m_imgAgendaRibbon",540,1090,892,222,Color.white);
+                    title.sprite = ribbon;
+                    Label(title.transform,"AgendaTitle",576,1207,690,67);
+                    var note = Image(panel,"m_imgAgendaNote",540,1297,944,132,cream);
+                    Paper(note);
+                    Label(note.transform,"AgendaNote",540,1198,848,47,true);
+                    panel.gameObject.SetActive(false);
+                }
+                PrefabUtility.SaveAsPrefabAsset(root,path);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+        if (preview) return string.Join(", ",paths);
+        return string.Join("\n", paths.SelectMany(path => UIScriptGenerator.GenerateBindings(path)));
+    }
+
     public static string Build(bool preview)
     {
         string[] names = { "StarScheduleUI", "MergeBoardUI", "MergeProgressPopupUI" };
@@ -284,6 +354,7 @@ public static class StarScheduleAuthoring
         Entrance(names[1], false);
         Entrance(names[2], true);
         Campaign(false);
+        DayPreview(false);
         return string.Join("\n", names.SelectMany(n => UIScriptGenerator.GenerateBindings(UI + n + ".prefab")));
     }
 }

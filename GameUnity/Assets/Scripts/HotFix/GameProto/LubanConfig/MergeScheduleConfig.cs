@@ -48,6 +48,11 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         Collect = _buf.ReadInt();
         Collect_Ref = null;
         RequiresInk = _buf.ReadBool();
+        OrderBackdrop = _buf.ReadString();
+        OrderTheme = _buf.ReadInt();
+        OrderTheme_Ref = null;
+        PreviewLine = _buf.ReadInt();
+        PreviewLine_Ref = null;
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -139,6 +144,20 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// 签名必填
     /// </summary>
     public bool RequiresInk;
+    /// <summary>
+    /// 订单后方场景原图（单图地址）
+    /// </summary>
+    public string OrderBackdrop;
+    /// <summary>
+    /// 订单区主题文本
+    /// </summary>
+    public int OrderTheme;
+    public TextConfig OrderTheme_Ref;
+    /// <summary>
+    /// 换日预告对白
+    /// </summary>
+    public int PreviewLine;
+    public TextConfig PreviewLine_Ref;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -153,6 +172,8 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         Success_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Success);
         PrizeTitle_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PrizeTitle);
         Collect_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Collect);
+        OrderTheme_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(OrderTheme);
+        PreviewLine_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreviewLine);
     }
 
     private void CopyToBase(MergeScheduleConfig other)
@@ -176,6 +197,9 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.PrizeTitle = PrizeTitle;
         other.Collect = Collect;
         other.RequiresInk = RequiresInk;
+        other.OrderBackdrop = OrderBackdrop;
+        other.OrderTheme = OrderTheme;
+        other.PreviewLine = PreviewLine;
     }
 
 
@@ -222,6 +246,9 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "PrizeTitle:" + PrizeTitle + ","
         + "Collect:" + Collect + ","
         + "RequiresInk:" + RequiresInk + ","
+        + "OrderBackdrop:" + OrderBackdrop + ","
+        + "OrderTheme:" + OrderTheme + ","
+        + "PreviewLine:" + PreviewLine + ","
         + "}";
     }
 }
