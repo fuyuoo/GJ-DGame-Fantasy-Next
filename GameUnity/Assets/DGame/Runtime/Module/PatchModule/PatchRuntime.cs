@@ -31,7 +31,7 @@ namespace DGame.Patch
         public static PatchPreparer Preparer => s_preparer ??= new PatchPreparer(Store, new PatchSettings
         {
             Sources = new[] { Settings.UpdateSettings.GetResDownloadPath(), Settings.UpdateSettings.GetFallbackResDownloadPath() },
-            TimeoutSeconds = Settings.UpdateSettings.PatchTimeoutSeconds,
+            StallSeconds = Settings.UpdateSettings.PatchTimeoutSeconds,
             ReserveBytes = Settings.UpdateSettings.PatchReserveMegabytes * 1048576L,
         }, new UnityPatchTransport(), new DevicePatchDisk());
 
@@ -84,26 +84,67 @@ namespace DGame.Patch
     }
 
     /// <summary>
-    /// UnityWebRequest 读取补丁站：不跟随重定向，超时与取消都会中止请求。请求没能发出（明文被禁、地址不合法等）也返回失败结果，
+    /// 无进展超时（#299）：从请求开始算，连续 stallSeconds 秒收到的字节数没有增加就判停滞；只要还在收数据，总时长不限。
+    /// 时钟与“下一帧”由调用方传入，测试用模拟时钟同步跑完。
+    /// </summary>
+    public static class PatchStall
+    {
+        /// <summary>请求结束返回 false，停滞返回 true；取消时抛 <see cref="OperationCanceledException"/>。</summary>
+        public static async UniTask<bool> WaitAsync(Func<bool> isDone, Func<long> receivedBytes, int stallSeconds, Func<double> clock,
+            Func<UniTask> nextFrame, CancellationToken cancellationToken)
+        {
+            long bytes = 0;
+            double since = clock();
+            while (!isDone())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                long received = receivedBytes();
+                double now = clock();
+                if (received != bytes)
+                {
+                    bytes = received;
+                    since = now;
+                }
+                else if (now - since >= stallSeconds)
+                {
+                    return true;
+                }
+                await nextFrame();
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// UnityWebRequest 读取补丁站：不跟随重定向，停滞（见 <see cref="PatchStall"/>）与取消都会中止请求。请求没能发出（明文被禁、地址不合法等）也返回失败结果，
     /// 由调用方换下一个来源或提示重试；只有取消向外抛出。
     /// </summary>
     public sealed class UnityPatchTransport : IPatchTransport
     {
-        public async UniTask<PatchResponse> GetAsync(string url, int timeoutSeconds, CancellationToken cancellationToken)
+        public async UniTask<PatchResponse> GetAsync(string url, int stallSeconds, CancellationToken cancellationToken)
         {
             try
             {
                 using (var request = UnityWebRequest.Get(url))
                 {
-                    request.timeout = timeoutSeconds;
                     request.redirectLimit = 0;
+                    var operation = request.SendWebRequest();
+                    bool stalled;
                     try
                     {
-                        await request.SendWebRequest().WithCancellation(cancellationToken);
+                        stalled = await PatchStall.WaitAsync(() => operation.isDone, () => (long)request.downloadedBytes, stallSeconds,
+                            () => Time.realtimeSinceStartupAsDouble, () => UniTask.Yield().ToUniTask(), cancellationToken);
                     }
-                    catch (UnityWebRequestException)
+                    finally
                     {
-                        // 结果在下面按 request.result 分类。
+                        if (!operation.isDone)
+                        {
+                            request.Abort();
+                        }
+                    }
+                    if (stalled)
+                    {
+                        return PatchResponse.Fail(PatchNetError.Timeout, $"连续 {stallSeconds} 秒没有收到新数据（已收 {request.downloadedBytes} 字节）");
                     }
                     switch (request.result)
                     {

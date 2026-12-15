@@ -1,7 +1,10 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -9,6 +12,7 @@ using Cysharp.Threading.Tasks;
 using DGame.Patch;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using UnityEngine.TestTools;
 
 namespace DGame.Tests
 {
@@ -398,6 +402,83 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void SlowDownloadKeepsGoingWhileBytesArriveAndFailsOnlyAfterAStall()
+        {
+            // #299 M09：补丁站约 450 KB/s，10 MB 的包要 20 多秒；期限是“连续多久没收到新数据”，不是整次请求的总时长。
+            const int STALL = 15;
+            const long FILE = 10 * 1048576L;
+            double now = 0;
+            long received = 0;
+            // 每 0.5 秒一帧；每 10 秒到一批 1 MB（约 100 KB/s，批间空 10 秒，短于阈值）。
+            UniTask Frame(long burst, double stopAt)
+            {
+                now += 0.5;
+                if (now <= stopAt && now % 10 == 0)
+                {
+                    received = Math.Min(FILE, received + burst);
+                }
+                return UniTask.CompletedTask;
+            }
+
+            bool stalled = Run(PatchStall.WaitAsync(() => received >= FILE, () => received, STALL, () => now,
+                () => Frame(1048576, double.MaxValue), CancellationToken.None));
+            Assert.That(stalled, Is.False, "慢但一直有进展不算超时");
+            Assert.That(now, Is.GreaterThan(STALL * 6), "总时长远超阈值仍能下完");
+
+            // 收到 3 MB 后再无数据：最后一批之后满阈值即判停滞，不再等。
+            now = 0;
+            received = 0;
+            stalled = Run(PatchStall.WaitAsync(() => received >= FILE, () => received, STALL, () => now,
+                () => Frame(1048576, 30), CancellationToken.None));
+            Assert.That(stalled, Is.True, "停滞超过阈值即失败");
+            Assert.That(received, Is.EqualTo(3 * 1048576L));
+            Assert.That(now, Is.EqualTo(30 + STALL), "从最后一次收到数据起算");
+
+            // 连上后一个字节都没有：从请求开始起算。
+            now = 0;
+            received = 0;
+            stalled = Run(PatchStall.WaitAsync(() => false, () => 0, STALL, () => now, () => Frame(0, 0), CancellationToken.None));
+            Assert.That(stalled, Is.True);
+            Assert.That(now, Is.EqualTo(STALL));
+
+            // 取消照常向外抛，由下载流程转成取消结果。
+            using (var cancel = new CancellationTokenSource())
+            {
+                cancel.Cancel();
+                var task = PatchStall.WaitAsync(() => false, () => 0, STALL, () => now, () => UniTask.CompletedTask, cancel.Token);
+                Assert.That(task.Status, Is.EqualTo(UniTaskStatus.Canceled));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator UnityTransportFinishesASlowStreamAndAbortsAStalledOne()
+        {
+            // 真实 UnityWebRequest 对本机慢速站：阈值 1 秒；每 0.3 秒发一块、共约 2.4 秒能下完，发一块后不再发的判 Timeout。
+            using (var slow = SlowSite.Start(chunks: 8, stallAfter: -1))
+            {
+                var task = new UnityPatchTransport().GetAsync(slow.Url, 1, CancellationToken.None);
+                while (task.Status == UniTaskStatus.Pending)
+                {
+                    yield return null;
+                }
+                var response = task.GetAwaiter().GetResult();
+                Assert.That(response.Ok, Is.True, $"{response.Error} {response.Detail}");
+                Assert.That(response.Bytes.Length, Is.EqualTo(8 * SlowSite.CHUNK));
+            }
+            using (var stalled = SlowSite.Start(chunks: 8, stallAfter: 1))
+            {
+                var task = new UnityPatchTransport().GetAsync(stalled.Url, 1, CancellationToken.None);
+                while (task.Status == UniTaskStatus.Pending)
+                {
+                    yield return null;
+                }
+                var response = task.GetAwaiter().GetResult();
+                Assert.That(response.Error, Is.EqualTo(PatchNetError.Timeout), response.Detail);
+                Assert.That(response.Detail, Does.Contain("没有收到新数据"));
+            }
+        }
+
+        [Test]
         public void Il2CppClassLibraryCreatesTheVerifierTypesWithoutReflection()
         {
             // PatchProtocol 用 SHA256.Create()、RSA.Create() 与 RSA.VerifyData(SHA256, Pkcs1)。IL2CPP 用的 unityaot 类库里这条链全是直接 newobj，
@@ -608,7 +689,7 @@ namespace DGame.Tests
 
         public UniTaskCompletionSource<PatchResponse> Defer(string url) => Deferred[url] = new UniTaskCompletionSource<PatchResponse>();
 
-        public UniTask<PatchResponse> GetAsync(string url, int timeoutSeconds, CancellationToken cancellationToken)
+        public UniTask<PatchResponse> GetAsync(string url, int stallSeconds, CancellationToken cancellationToken)
         {
             Requests.Add(url);
             OnRequest?.Invoke(Requests.Count);
@@ -626,6 +707,64 @@ namespace DGame.Tests
                 return UniTask.FromResult(PatchResponse.Fail(PatchNetError.Offline, "受控断网"));
             }
             return UniTask.FromResult(Objects.TryGetValue(url, out var bytes) ? PatchResponse.Of(bytes) : PatchResponse.Fail(PatchNetError.NotFound, "HTTP 404"));
+        }
+    }
+
+    /// <summary>本机慢速补丁站：一个连接，按块慢慢发；stallAfter 块后不再发也不断开。</summary>
+    internal sealed class SlowSite : IDisposable
+    {
+        public const int CHUNK = 4096;
+        private readonly TcpListener m_listener;
+        private readonly CancellationTokenSource m_stop = new CancellationTokenSource();
+
+        private SlowSite(int chunks, int stallAfter)
+        {
+            m_listener = new TcpListener(IPAddress.Loopback, 0);
+            m_listener.Start();
+            Url = $"http://127.0.0.1:{((IPEndPoint)m_listener.LocalEndpoint).Port}/file.bin";
+            new Thread(() => Serve(chunks, stallAfter)) { IsBackground = true }.Start();
+        }
+
+        public string Url { get; }
+
+        public static SlowSite Start(int chunks, int stallAfter) => new SlowSite(chunks, stallAfter);
+
+        private void Serve(int chunks, int stallAfter)
+        {
+            try
+            {
+                using (var client = m_listener.AcceptTcpClient())
+                using (var stream = client.GetStream())
+                {
+                    stream.Read(new byte[4096], 0, 4096);
+                    var header = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {chunks * CHUNK}\r\nConnection: close\r\n\r\n");
+                    stream.Write(header, 0, header.Length);
+                    for (int i = 0; i < chunks; i++)
+                    {
+                        if (i == stallAfter)
+                        {
+                            m_stop.Token.WaitHandle.WaitOne();
+                            return;
+                        }
+                        stream.Write(new byte[CHUNK], 0, CHUNK);
+                        stream.Flush();
+                        if (m_stop.Token.WaitHandle.WaitOne(300))
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException)
+            {
+                // 客户端中止或站点关闭。
+            }
+        }
+
+        public void Dispose()
+        {
+            m_stop.Cancel();
+            m_listener.Stop();
         }
     }
 

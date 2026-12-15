@@ -33,10 +33,13 @@ namespace DGame.Patch
         public static PatchResponse Fail(PatchNetError error, string detail) => new PatchResponse(null, error, detail);
     }
 
-    /// <summary>补丁站读取：只读核准来源，不跟随重定向；取消时抛 <see cref="OperationCanceledException"/>。</summary>
+    /// <summary>
+    /// 补丁站读取：只读核准来源，不跟随重定向；连续 <paramref name="stallSeconds"/> 秒没有收到新数据返回 <see cref="PatchNetError.Timeout"/>，
+    /// 总时长不限；取消时抛 <see cref="OperationCanceledException"/>。
+    /// </summary>
     public interface IPatchTransport
     {
-        UniTask<PatchResponse> GetAsync(string url, int timeoutSeconds, CancellationToken cancellationToken);
+        UniTask<PatchResponse> GetAsync(string url, int stallSeconds, CancellationToken cancellationToken);
     }
 
     public interface IPatchDisk
@@ -48,7 +51,8 @@ namespace DGame.Patch
     {
         /// <summary>请求根：主、备地址（&lt;地址&gt;/&lt;projectName&gt;/Android），按顺序尝试。</summary>
         public string[] Sources;
-        public int TimeoutSeconds = 15;
+        /// <summary>无进展超时（秒）：单个请求连续这么久没有收到新数据就判失败，不限总时长。</summary>
+        public int StallSeconds = 15;
         /// <summary>下载前在所需空间之外预留的字节数。</summary>
         public long ReserveBytes;
     }
@@ -390,7 +394,7 @@ namespace DGame.Patch
                 {
                     continue;
                 }
-                var response = await m_transport.GetAsync($"{source}/{key}", m_settings.TimeoutSeconds, cancellationToken);
+                var response = await m_transport.GetAsync($"{source}/{key}", m_settings.StallSeconds, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (response.Ok)
                 {
