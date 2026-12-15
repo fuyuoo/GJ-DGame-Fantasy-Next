@@ -2277,6 +2277,13 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.IsTrue(Exists("m_btnStarSkip"),
                         $"新角色应从后台开场，实际选色={Exists("m_btnTone0")}，取景={Exists("m_btnShutter")}，画面={Screen.width}×{Screen.height}");
                     yield return PressSchedule("m_btnStarSkip");
+                    if (TbMergeScheduleConfig.DataMap[step.B].Template == "Toast")
+                    {
+                        yield return WaitFor(() => Exists("m_btnGlasses"), "跳过聊天后等待碰杯");
+                        yield return PressSchedule("m_btnGlasses");
+                        yield return WaitFor(() => MergeGame.HasPendingPhoto(session.State), "碰杯拍照");
+                        break;
+                    }
                     yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台后必须进入选色");
                     yield return PressSchedule("m_btnStarAction");
                     yield return WaitFor(() => Exists("m_btnStarSkip"), "演出可跳过");

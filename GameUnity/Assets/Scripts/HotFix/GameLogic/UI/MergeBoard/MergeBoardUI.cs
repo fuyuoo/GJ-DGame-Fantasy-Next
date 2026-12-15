@@ -214,8 +214,9 @@ namespace GameLogic
             var session = m_viewLogic.Session;
             var day = session.Rules.Days[data.Day - 1];
             bool pending = MergeGame.HasPendingPhoto(session.State);
-            m_textStarEntry.text = G.R(pending ? 51000621 : 51000620);
-            m_textPrepared.text = G.R(pending ? TbMergeScheduleConfig.DataMap[session.Rules.Schedules[data.Day].Id].Title : 51000638);
+            var schedule = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[data.Day].Id];
+            m_textStarEntry.text = G.R(pending ? 51000621 : schedule.Entry);
+            m_textPrepared.text = G.R(pending ? schedule.Title : schedule.Prepared);
             var rect = (RectTransform)m_btnStarEntry.transform;
             rect.localScale = m_rectOrders.localScale;
             rect.position = m_rectOrders.TransformPoint(new Vector3(0,145));

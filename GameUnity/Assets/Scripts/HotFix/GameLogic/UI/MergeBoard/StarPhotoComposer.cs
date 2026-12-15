@@ -1,9 +1,18 @@
+using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 
 namespace GameLogic
 {
     internal static class StarPhotoComposer
     {
+        internal static Color Hue(string hex)
+        {
+            if (!ColorUtility.TryParseHtmlString("#" + hex, out var result))
+                throw new System.IO.InvalidDataException("TbMergeScheduleConfig invalid palette " + hex);
+            return result;
+        }
+
         // 底片原始坐标。按相同模板着色，显示与导出共用一张不含界面元素的纹理。
         static readonly Vector2[] Crystal =
         {
@@ -23,7 +32,7 @@ namespace GameLogic
             return hit;
         }
 
-        public static Texture2D Compose(Sprite plate, Color tone, Color light)
+        public static Texture2D Compose(Sprite plate, MergeScheduleConfig row, SchedulePhoto photo)
         {
             const int size = 1254;
             var output = new Texture2D(size, size, TextureFormat.RGBA32, false);
@@ -34,31 +43,17 @@ namespace GameLogic
                 Graphics.Blit(plate.texture, rt);
                 RenderTexture.active = rt;
                 output.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
-                var pixels = output.GetPixels32();
-                void Bloom(int cx, int cy, int radius, float alpha, bool crystal)
+                switch (row.Template)
                 {
-                    for (int y = Mathf.Max(0, cy - radius); y < Mathf.Min(size, cy + radius); y++)
-                        for (int x = Mathf.Max(0, cx - radius); x < Mathf.Min(size, cx + radius); x++)
-                        {
-                            float r = Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / radius;
-                            if (r >= 1) continue;
-                            int i = (size - 1 - y) * size + x;
-                            Color c = pixels[i];
-                            if (crystal && Inside(x, y))
-                            {
-                                var shade = Color.Lerp(tone, light, Mathf.Clamp01((c.grayscale - .53f) * 2));
-                                c = Color.Lerp(c, shade, .87f);
-                            }
-                            var glow = crystal ? Color.Lerp(Color.white, Color.Lerp(light, tone, r), r * 4) : tone;
-                            pixels[i] = Color.white - (Color.white - c) * (Color.white - glow * (alpha * (1 - r)));
-                        }
+                    case "Concert":
+                        int choice = row.Choices.IndexOf(photo.Choice);
+                        TintCrystal(output, Hue(row.Tones[choice]), Hue(row.Lights[choice]));
+                        break;
+                    case "Toast":
+                        // 生活照使用原底片，不在饮料上叠加首演星棒。
+                        break;
+                    default: throw new System.IO.InvalidDataException("Unknown photo template " + row.Template);
                 }
-                Bloom(647, 929, 302, .8f, true);
-                Bloom(0, 1190, 427, .5f, false);
-                Bloom(1215, 292, 316, .5f, false);
-                Bloom(250, 44, 221, .5f, false);
-                Bloom(1194, 1145, 366, .5f, false);
-                output.SetPixels32(pixels);
                 output.Apply(false, false);
                 return output;
             }
@@ -72,6 +67,36 @@ namespace GameLogic
                 RenderTexture.active = previous;
                 RenderTexture.ReleaseTemporary(rt);
             }
+        }
+
+        static void TintCrystal(Texture2D output, Color tone, Color light)
+        {
+            int size = output.width;
+            var pixels = output.GetPixels32();
+            void Bloom(int cx, int cy, int radius, float alpha, bool crystal)
+            {
+                for (int y = Mathf.Max(0, cy - radius); y < Mathf.Min(size, cy + radius); y++)
+                    for (int x = Mathf.Max(0, cx - radius); x < Mathf.Min(size, cx + radius); x++)
+                    {
+                        float r = Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / radius;
+                        if (r >= 1) continue;
+                        int i = (size - 1 - y) * size + x;
+                        Color c = pixels[i];
+                        if (crystal && Inside(x, y))
+                        {
+                            var shade = Color.Lerp(tone, light, Mathf.Clamp01((c.grayscale - .53f) * 2));
+                            c = Color.Lerp(c, shade, .87f);
+                        }
+                        var glow = crystal ? Color.Lerp(Color.white, Color.Lerp(light, tone, r), r * 4) : tone;
+                        pixels[i] = Color.white - (Color.white - c) * (Color.white - glow * (alpha * (1 - r)));
+                    }
+            }
+            Bloom(647, 929, 302, .8f, true);
+            Bloom(0, 1190, 427, .5f, false);
+            Bloom(1215, 292, 316, .5f, false);
+            Bloom(250, 44, 221, .5f, false);
+            Bloom(1194, 1145, 366, .5f, false);
+            output.SetPixels32(pixels);
         }
     }
 }

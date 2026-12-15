@@ -97,5 +97,68 @@
     "Duration": 0,
     "Music": 1100200,
     "Sound": 1100206
+  },
+  {
+    "Id": 21,
+    "ScheduleId": 102,
+    "Stage": "Closet",
+    "Image": "StarPicnic_closet",
+    "Duration": 680,
+    "Music": 1100220,
+    "Sound": 1100208
+  },
+  {
+    "Id": 22,
+    "ScheduleId": 102,
+    "Stage": "Cafe",
+    "Image": "StarPicnic_cafe",
+    "Duration": 1100,
+    "Music": 0,
+    "Sound": 1100221
+  },
+  {
+    "Id": 23,
+    "ScheduleId": 102,
+    "Stage": "Chat",
+    "Image": "StarPicnic_talk",
+    "Duration": 3970,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 24,
+    "ScheduleId": 102,
+    "Stage": "Toast",
+    "Image": "StarPicnic_glasses",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 25,
+    "ScheduleId": 102,
+    "Stage": "Clink",
+    "Image": "StarPicnic_glasses",
+    "Duration": 460,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 26,
+    "ScheduleId": 102,
+    "Stage": "Cheers",
+    "Image": "StarPicnic_glasses",
+    "Duration": 180,
+    "Music": 0,
+    "Sound": 1100222
+  },
+  {
+    "Id": 27,
+    "ScheduleId": 102,
+    "Stage": "Result",
+    "Image": "StarPicnic_picnic",
+    "Duration": 0,
+    "Music": 1100220,
+    "Sound": 1100206
   }
 ]

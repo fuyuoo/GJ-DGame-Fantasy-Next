@@ -87,6 +87,7 @@ namespace GameLogic
 		private Text m_textAlbumDay5;
 		private RawImage m_rimgThumb5;
 		private Text m_textAlbumPage;
+		private Button m_btnGlasses;
 
 		protected override void ScriptGenerator()
 		{
@@ -163,6 +164,7 @@ namespace GameLogic
 			m_textAlbumDay5 = m_bindComponent.GetComponent<Text>(69);
 			m_rimgThumb5 = m_bindComponent.GetComponent<RawImage>(70);
 			m_textAlbumPage = m_bindComponent.GetComponent<Text>(71);
+			m_btnGlasses = m_bindComponent.GetComponent<Button>(72);
 			m_btnTone0.onClick.AddListener(OnClickTone0Btn);
 			m_btnTone1.onClick.AddListener(OnClickTone1Btn);
 			m_btnTone2.onClick.AddListener(OnClickTone2Btn);
@@ -180,6 +182,7 @@ namespace GameLogic
 			m_btnAlbumSlot3.onClick.AddListener(OnClickAlbumSlot3Btn);
 			m_btnAlbumSlot4.onClick.AddListener(OnClickAlbumSlot4Btn);
 			m_btnAlbumSlot5.onClick.AddListener(OnClickAlbumSlot5Btn);
+			m_btnGlasses.onClick.AddListener(OnClickGlassesBtn);
 		}
 
 		#endregion
@@ -219,6 +222,8 @@ namespace GameLogic
 		private partial void OnClickAlbumSlot4Btn();
 
 		private partial void OnClickAlbumSlot5Btn();
+
+		private partial void OnClickGlassesBtn();
 
 		#endregion
 	}

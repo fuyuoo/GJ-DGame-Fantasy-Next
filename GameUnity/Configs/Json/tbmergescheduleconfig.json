@@ -30,6 +30,37 @@
       1100210,
       1100211,
       1100212
-    ]
+    ],
+    "Template": "Concert",
+    "Entry": 51000620,
+    "Prepared": 51000638,
+    "Stamp": 51000627,
+    "Success": 51000637,
+    "PrizeTitle": 51000611,
+    "Collect": 51000612
+  },
+  {
+    "Id": 102,
+    "Day": 2,
+    "AlbumId": 2,
+    "ResultVersion": 1,
+    "Choices": [
+      1
+    ],
+    "Title": 51000632,
+    "Photo": "StarPicnic_picnic",
+    "Tones": [],
+    "Lights": [],
+    "Names": [
+      51000654
+    ],
+    "Tunes": [],
+    "Template": "Toast",
+    "Entry": 51000642,
+    "Prepared": 51000643,
+    "Stamp": 51000650,
+    "Success": 51000651,
+    "PrizeTitle": 51000652,
+    "Collect": 51000653
   }
 ]

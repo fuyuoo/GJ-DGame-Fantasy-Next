@@ -321,6 +321,65 @@ public sealed partial class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator PlayerCompletesDayOneByProductionAlone() => Run(PlayOnline(CompleteDayOneByProduction));
 
+    [UnityTest]
+    public IEnumerator PlayerCompletesDayTwoByProductionAlone() => Run(PlayOnline(CompleteDayTwoByProduction));
+
+    static IEnumerator CompleteDayTwoByProduction(OnlineFixture online)
+    {
+        yield return CompleteDayOneByProduction(online);
+        var session = online.BoardSession;
+        var opening = online.OpeningState;
+        var debut = session.State.Photos.Single();
+        int start = online.Commits.Count;
+        while (session.State.Day == 2)
+        {
+            Assert.Less(online.Commits.Count - start, 200, "第二日生产未结束");
+            var step = ProductionStepPicker.Next(session.Rules, session.Project());
+            Assert.IsTrue(step.HasValue);
+            yield return PlayStep(session, step.Value);
+            if (step.Value.Kind == MergeCommandType.RecordSchedulePhoto)
+            {
+                yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
+                    "等待生活照确认后退出", 60);
+                yield return SignBackIn();
+                yield return WaitFor(() => Exists("m_rimgPhotograph"), "重登自动回到待领生活照");
+                Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
+                Assert.IsFalse(Exists("m_btnGlasses"));
+            }
+        }
+        yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
+            "第二日领取确认", 60);
+        var commands = online.Commits.Skip(start).Select(c => c.Command).ToArray();
+        Assert.IsFalse(commands.Any(c => c.IsGm));
+        Assert.AreEqual(1, commands.Count(c => c.Kind == MergeCommandType.RecordSchedulePhoto));
+        Assert.AreEqual(1, commands.Count(c => c.Kind == MergeCommandType.ClaimScheduleReward));
+        Assert.AreEqual(3, session.State.Day);
+        Assert.AreEqual(2, session.State.Photos.Count);
+        Assert.AreEqual(debut, session.State.Photos[0]);
+        Assert.IsFalse(MergeGame.HasPendingPhoto(session.State));
+        Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None));
+        var replay = MergeGame.Restore(session.Rules, opening);
+        foreach (var item in online.Sent) replay.Submit(item.Value.Command, item.Key, item.Value.Time);
+        Assert.AreEqual(online.ConfirmedDigest, replay.ComputeStateDigest(online.Confirmed));
+        AssertServerMatchesPrediction(session, online.ConfirmedState, "两份照片及奖励已确认");
+        yield return SignBackIn();
+        Assert.AreEqual(3, session.State.Day);
+        Assert.IsFalse(Exists("m_rimgPhotograph"));
+        AssertOrderBar(session);
+
+        IEnumerator SignBackIn()
+        {
+            var saved = online.ConfirmedState;
+            LoginNetMgr.Instance.ReturnToLogin();
+            yield return WaitFor(() => Exists("m_btnOpenLogin"), "退出到登录页");
+            yield return online.SignIn();
+            yield return WaitFor(() => Exists("MergeCell0"), "使用原账号登录");
+            session = OnlineSession();
+            yield return OpenBoard(session);
+            AssertServerMatchesPrediction(session, saved, "重登读取退出前的权威快照");
+        }
+    }
+
     /// <summary>
     /// 新账号 GM 放 804：页面自己提交的自动补位、界面点两次 804 的产出都经真实协议、Gate、Game 往返，
     /// 服务器确认与本地预测一致，没有快照恢复（spec #100 Q18）。

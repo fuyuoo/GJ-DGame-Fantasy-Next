@@ -9,5 +9,14 @@
       2,
       3
     ]
+  },
+  {
+    "Id": 102,
+    "Day": 2,
+    "AlbumId": 2,
+    "ResultVersion": 1,
+    "Choices": [
+      1
+    ]
   }
 ]

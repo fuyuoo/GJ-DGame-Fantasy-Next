@@ -34,6 +34,19 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         {int n0 = _buf.ReadSize(); Lights = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); Lights.Add(_e0);}}
         {int n0 = _buf.ReadSize(); Names = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); Names.Add(_e0);}}
         {int n0 = _buf.ReadSize(); Tunes = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); Tunes.Add(_e0);}}
+        Template = _buf.ReadString();
+        Entry = _buf.ReadInt();
+        Entry_Ref = null;
+        Prepared = _buf.ReadInt();
+        Prepared_Ref = null;
+        Stamp = _buf.ReadInt();
+        Stamp_Ref = null;
+        Success = _buf.ReadInt();
+        Success_Ref = null;
+        PrizeTitle = _buf.ReadInt();
+        PrizeTitle_Ref = null;
+        Collect = _buf.ReadInt();
+        Collect_Ref = null;
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -87,6 +100,40 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// 选色音效
     /// </summary>
     public System.Collections.Generic.List<int> Tunes;
+    /// <summary>
+    /// 交互与印制模板
+    /// </summary>
+    public string Template;
+    /// <summary>
+    /// 入口
+    /// </summary>
+    public int Entry;
+    public TextConfig Entry_Ref;
+    /// <summary>
+    /// 准备就绪
+    /// </summary>
+    public int Prepared;
+    public TextConfig Prepared_Ref;
+    /// <summary>
+    /// 照片印章
+    /// </summary>
+    public int Stamp;
+    public TextConfig Stamp_Ref;
+    /// <summary>
+    /// 结算标题
+    /// </summary>
+    public int Success;
+    public TextConfig Success_Ref;
+    /// <summary>
+    /// 日奖标题
+    /// </summary>
+    public int PrizeTitle;
+    public TextConfig PrizeTitle_Ref;
+    /// <summary>
+    /// 领取按钮
+    /// </summary>
+    public int Collect;
+    public TextConfig Collect_Ref;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -95,6 +142,12 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     {
         Day_Ref = tables.TbMergeDayRewardConfig.GetOrDefaultNoStatic(Day);
         Title_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Title);
+        Entry_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Entry);
+        Prepared_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Prepared);
+        Stamp_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Stamp);
+        Success_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Success);
+        PrizeTitle_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PrizeTitle);
+        Collect_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Collect);
     }
 
     private void CopyToBase(MergeScheduleConfig other)
@@ -110,6 +163,13 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.Lights = Lights == null ? null : new System.Collections.Generic.List<string>(Lights);
         other.Names = Names == null ? null : new System.Collections.Generic.List<int>(Names);
         other.Tunes = Tunes == null ? null : new System.Collections.Generic.List<int>(Tunes);
+        other.Template = Template;
+        other.Entry = Entry;
+        other.Prepared = Prepared;
+        other.Stamp = Stamp;
+        other.Success = Success;
+        other.PrizeTitle = PrizeTitle;
+        other.Collect = Collect;
     }
 
 
@@ -148,6 +208,13 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "Lights:" + Luban.StringUtil.CollectionToString(Lights) + ","
         + "Names:" + Luban.StringUtil.CollectionToString(Names) + ","
         + "Tunes:" + Luban.StringUtil.CollectionToString(Tunes) + ","
+        + "Template:" + Template + ","
+        + "Entry:" + Entry + ","
+        + "Prepared:" + Prepared + ","
+        + "Stamp:" + Stamp + ","
+        + "Success:" + Success + ","
+        + "PrizeTitle:" + PrizeTitle + ","
+        + "Collect:" + Collect + ","
         + "}";
     }
 }

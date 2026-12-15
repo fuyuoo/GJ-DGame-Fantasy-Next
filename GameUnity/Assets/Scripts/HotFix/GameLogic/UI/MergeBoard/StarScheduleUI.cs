@@ -28,15 +28,15 @@ namespace GameLogic
         MergeShotConfig[] m_shots;
         StarLights m_rig, m_audience;
         Color[] m_tones, m_lights;
-        AudioSourceAgent m_music, m_sound;
+        AudioSourceAgent m_music, m_sound, m_clink;
         int m_musicId;
         Texture2D m_photo;
-        int m_choice, m_page;
+        int m_choice, m_albumSchedule;
         string m_stage;
         MergeShotConfig m_current;
         bool m_shimmer;
         float m_seconds, m_clock, m_flash;
-        bool m_closed, m_album, m_submitting;
+        bool m_closed, m_submitting;
         int m_day;
         bool Pending => Session.PendingCount != 0;
         MergeShotConfig Shot(string stage) => m_shots.First(s => s.Stage == stage);
@@ -66,15 +66,15 @@ namespace GameLogic
             m_textStarSkip.text = G.R(51000604);
             m_textStarPrev.text = G.R(51000625);
             m_textStarNext.text = G.R(51000626);
-            m_textStamp.text = G.R(51000627);
             m_textStamp.transform.localRotation = Quaternion.Euler(0, 0, 10);
             m_day = Session.State.Day;
-            m_page = Session.State.Photos.Count - 1;
+            int last = Session.State.Photos.Count - 1;
             if (m_data.Album)
             {
-                if (MergeGame.HasPendingPhoto(Session.State)) m_page--;
-                Load(Session.State.Photos[m_page].ScheduleId);
-                Grid((Session.State.Photos[m_page].Day - 1) / PageSize);
+                if (MergeGame.HasPendingPhoto(Session.State)) last--;
+                if (last < 0) { Close(); return; }
+                Load(Session.State.Photos[last].ScheduleId);
+                Grid((Session.State.Photos[last].Day - 1) / PageSize);
                 return;
             }
             if (!MergeGame.SchedulePrepared(Session.Rules, Session.State)) { Close(); return; }
@@ -83,30 +83,24 @@ namespace GameLogic
             if (MergeGame.HasPendingPhoto(Session.State))
             {
                 m_data.Draft.Clear();
-                Result(Session.State.Photos[m_page], false);
+                Result(Session.State.Photos[last], false);
             }
             else if (m_data.Draft.Resume(m_row, out m_choice, out var camera))
             {
-                Music(Shot("Backstage").Music);
-                Enter(camera ? "Camera" : "Choose");
+                Music(m_shots[0].Music);
+                Enter(IsPicnic ? "Toast" : camera ? "Camera" : "Choose");
             }
             else
-                Enter("Backstage");
-        }
-
-        static Color Hue(string hex)
-        {
-            if (!ColorUtility.TryParseHtmlString("#" + hex, out var result))
-                throw new InvalidDataException("TbMergeScheduleConfig invalid palette " + hex);
-            return result;
+                Enter(m_shots[0].Stage);
         }
 
         void Load(int id)
         {
             m_row = TbMergeScheduleConfig.DataMap[id];
+            m_textStamp.text = G.R(m_row.Stamp);
             m_shots = TbMergeShotConfig.DataList.Where(s => s.ScheduleId == id).OrderBy(s => s.Id).ToArray();
-            m_tones = m_row.Tones.Select(Hue).ToArray();
-            m_lights = m_row.Lights.Select(Hue).ToArray();
+            m_tones = m_row.Tones.Select(StarPhotoComposer.Hue).ToArray();
+            m_lights = m_row.Lights.Select(StarPhotoComposer.Hue).ToArray();
         }
 
         void Music(int id)
@@ -137,27 +131,37 @@ namespace GameLogic
                 "Grid" => 1100062,
                 "Album" => 1100208,
                 "Result" => 0,
+                "Cheers" => 0,
                 "Choose" => 1100209,
                 _ => shot.Sound
             });
+            if (stage == "Cheers")
+            {
+                // 杯音的尾韵和快门叠播，快门不会截断碰杯。
+                m_clink?.Stop();
+                m_clink = SoundConfigMgr.Instance.Play(shot.Sound, DGame.AudioType.UISound, false, false);
+            }
             if (stage is "Choose" or "Camera")
                 m_data.Draft.Remember(m_row.Choices[m_choice], stage == "Camera");
             bool backstage = stage == "Backstage", choose = stage == "Choose", camera = stage == "Camera";
             bool wings = choose || stage == "Ignite", print = stage is "Album" or "Result" or "Grid";
-            bool concert = !wings && !backstage && !print && !camera;
-            var bg = backstage ? shot : wings ? Shot("Choose") : Shot("Stage");
+            bool concert = !IsPicnic && !wings && !backstage && !print && !camera;
+            bool glasses = stage is "Toast" or "Clink" or "Cheers";
+            var bg = IsPicnic ? (stage == "Closet" ? shot : Shot("Cafe")) :
+                backstage ? shot : wings ? Shot("Choose") : Shot("Stage");
             m_imgScene.sprite = m_assets.Get(bg.Image);
             m_imgStarCover.sprite = wings || backstage ? null : m_imgScene.sprite;
             m_imgStarCover.color = wings || backstage ? new Color(.07f, .045f, .16f) : new Color(.3f, .22f, .4f);
             m_imgCast.color = stage == "Intro" ? Color.clear : Color.white;
             m_rimgVocal.gameObject.SetActive(stage == "Intro");
-            m_rimgLeft.gameObject.SetActive(stage == "Intro");
-            m_rimgRight.gameObject.SetActive(stage == "Intro");
+            m_rimgLeft.gameObject.SetActive(stage == "Intro" || glasses);
+            m_rimgRight.gameObject.SetActive(stage == "Intro" || glasses);
+            m_btnGlasses.gameObject.SetActive(stage == "Toast");
             m_imgScene.color = print ? new Color(.37f, .28f, .48f) : Color.white;
             m_imgScene.rectTransform.sizeDelta = new Vector2(1080, 2400);
             m_imgScene.rectTransform.localScale = Vector3.one;
             m_imgScene.rectTransform.anchoredPosition = Vector2.zero;
-            m_imgCast.gameObject.SetActive(!wings && !print);
+            m_imgCast.gameObject.SetActive(IsPicnic ? stage == "Chat" : !wings && !print);
             if (m_imgCast.gameObject.activeSelf)
                 m_imgCast.sprite = m_assets.Get(backstage ? Shot("Huddle").Image : shot.Image);
             if (m_imgScene.sprite == null || m_imgCast.gameObject.activeSelf && m_imgCast.sprite == null)
@@ -173,20 +177,20 @@ namespace GameLogic
                 "Intro" => G.R(m_row.Title),
                 "Camera" => G.R(51000608),
                 "Album" => G.R(51000613),
-                "Result" => G.R(51000637),
+                "Result" => G.R(m_row.Success),
                 _ => ""
             };
             m_textSceneCaption.text = backstage ? G.R(51000630) : stage == "Intro" ? G.R(51000631) : "";
             m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * (backstage || stage == "Intro" ? 1050 : 840);
             m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * (choose ? 1060 : 925);
-            m_textSceneLine.text = backstage ? G.R(51000617) : stage == "Result" ? G.R(51000611) : "";
+            m_textSceneLine.text = backstage ? G.R(51000617) : stage == "Result" ? G.R(m_row.PrizeTitle) : "";
             m_textSceneLine.rectTransform.anchoredPosition = Vector2.down * (print ? 320 : 810);
             m_textSceneNote.text = choose ? G.R(51000607) : "";
             m_textSceneNote.rectTransform.anchoredPosition = Vector2.down * (choose ? 1070 : 960);
             m_btnStarSkip.gameObject.SetActive(backstage || concert);
             m_btnStarAction.gameObject.SetActive(choose || camera || print);
             m_btnStarAction.transform.localPosition = Vector3.down * (print ? 720 : camera ? 818 : 896);
-            m_textStarAction.text = G.R(choose ? 51000606 : camera ? 51000609 : stage == "Result" ? 51000612 : 51000615);
+            m_textStarAction.text = G.R(choose ? 51000606 : camera ? 51000609 : stage == "Result" ? m_row.Collect : 51000615);
             m_btnStarAlt.gameObject.SetActive((camera || print) && stage != "Grid");
             m_textStarAlt.text = G.R(camera ? 51000610 : stage == "Result" ? 51000613 : 51000614);
             m_btnCrystal.gameObject.SetActive(choose);
@@ -200,7 +204,7 @@ namespace GameLogic
                 label.gameObject.SetActive(choose);
                 if (choose) label.text = G.R(m_row.Names[i]);
                 var ids = Session.Rules.Days[m_day - 1].OrderIds;
-                piece.gameObject.SetActive(backstage && i < ids.Count);
+                piece.gameObject.SetActive((backstage || stage == "Closet") && i < ids.Count);
                 if (piece.gameObject.activeSelf)
                     piece.sprite = m_assets.Get(MergeIcons.Piece(Session.Rules.Orders[ids[i]].Requirements[0].PieceId));
             }
@@ -219,6 +223,12 @@ namespace GameLogic
             }
             Prize(m_imgPrize0, m_textPrize0, 0);
             Prize(m_imgPrize1, m_textPrize1, 1);
+            if (IsPicnic && !print) PreparePicnic(shot, glasses);
+            if (stage == "Chat") m_chatLead = bg.Duration * .001f;
+            m_textSceneTitle.GetComponent<Outline>().enabled = stage != "Chat";
+            m_textSceneCaption.GetComponent<Outline>().enabled = stage != "Chat";
+            if (IsPicnic && (glasses || print)) DefocusCafe(print);
+            if (m_stage == null) return;
             if (stage is "Intro" or "Solo" or "Duet" or "Live" or "Camera") m_flash = .11f;
             Draw();
         }
@@ -233,8 +243,18 @@ namespace GameLogic
             m_imgScene.rectTransform.anchoredPosition = Vector2.down * (q * 370 * (z > 0 ? 1 : 0));
             m_goAudience.transform.localScale = m_imgScene.rectTransform.localScale;
             m_goAudience.transform.localPosition = m_imgScene.rectTransform.localPosition;
-            m_rig.Draw(m_stage, m_clock, m_tones, m_lights[m_choice], m_choice, false);
-            m_audience.Draw(m_stage, m_stage == "Ignite" ? t : m_clock, m_tones, m_lights[m_choice], m_choice, true);
+            if (IsPicnic)
+            {
+                m_rig.gameObject.SetActive(false);
+                DrawPicnic(t, q);
+                m_audience.Sunlight(m_stage, m_clock, q, m_textSceneTitle.color.a, m_textSceneCaption.color.a);
+            }
+            else
+            {
+                m_rig.gameObject.SetActive(true);
+                m_rig.Draw(m_stage, m_clock, m_tones, m_lights[m_choice], m_choice, false);
+                m_audience.Draw(m_stage, m_stage == "Ignite" ? t : m_clock, m_tones, m_lights[m_choice], m_choice, true);
+            }
             if (m_stage == "Backstage")
             {
                 m_textSceneLine.color = new Color(1, .91f, .78f, Mathf.Clamp01((t - .3f) * 3));
@@ -273,6 +293,8 @@ namespace GameLogic
                 case "Camera": Cast(540, 1086 + 41 * q, 1080 + 49 * q); break;
                 case "Result":
                 case "Album":
+                    if (m_develop) { DevelopPicnic(t); break; }
+                    m_imgPrint.rectTransform.anchoredPosition = Vector2.up * 278;
                     m_imgPrint.rectTransform.localScale = Vector3.one * (.76f + .24f * q);
                     m_imgPrint.rectTransform.localRotation = Quaternion.Euler(0, 0, 2 + 7 * (1 - q));
                     break;
@@ -284,24 +306,30 @@ namespace GameLogic
         {
             if (m_closed) return;
             if (m_data.Life.IsCancellationRequested || Session.State?.Day != m_day) { Close(); return; }
+            if (!m_data.Album && (m_stage is "Result" or "Grid" or "Album") && !MergeGame.HasPendingPhoto(Session.State))
+            {
+                Close();
+                return;
+            }
             if (m_stage == null) return;
             m_seconds += Time.unscaledDeltaTime;
             m_clock += Time.unscaledDeltaTime;
             m_flash = Mathf.Max(0, m_flash - Time.unscaledDeltaTime);
             if (m_stage == "Result")
             {
-                m_btnStarAction.interactable = !Pending && !m_submitting && m_seconds > .6f;
+                m_btnStarAction.interactable = !m_develop && m_photo != null && !Pending && !m_submitting && m_seconds > .6f;
                 if (!m_shimmer && m_seconds > .45f)
                 {
                     m_shimmer = true;
                     Sound(1100207);
                 }
-                m_textStarAction.text = G.R(Pending ? 51000616 : 51000612);
+                m_textStarAction.text = G.R(Pending ? 51000616 : m_row.Collect);
             }
             var current = m_current;
             if (current.Duration > 0 && m_seconds * 1000 >= current.Duration)
             {
-                if (m_stage == "Backstage") Enter("Choose");
+                if (m_stage == "Cheers") Snap();
+                else if (m_stage == "Backstage") Enter("Choose");
                 else if (m_stage == "Ignite") Enter("Intro");
                 else Enter(m_shots.First(s => s.Id > current.Id && s.Stage != "Stage").Stage);
             }
@@ -346,7 +374,13 @@ namespace GameLogic
             int capacity = Session.Rules.Days.Count;
             if (page < 0 || page * PageSize >= capacity) return;
             m_gridPage = page;
-            m_album = true;
+            // 看过其他日的照片后，回到打开相册时的日程背景和音乐。
+            if (m_albumSchedule == 0) m_albumSchedule = m_row.Id;
+            if (m_row.Id != m_albumSchedule)
+            {
+                Load(m_albumSchedule);
+                m_choice = 0;
+            }
             Enter("Grid");
             m_btnStarPrev.gameObject.SetActive(page > 0);
             m_btnStarNext.gameObject.SetActive((page + 1) * PageSize < capacity);
@@ -392,8 +426,7 @@ namespace GameLogic
                 var row = TbMergeScheduleConfig.DataMap[record.ScheduleId];
                 var plate = m_assets.Get(row.Photo);
                 if (plate == null) return;
-                int choice = row.Choices.IndexOf(record.Choice);
-                var photo = StarPhotoComposer.Compose(plate, Hue(row.Tones[choice]), Hue(row.Lights[choice]));
+                var photo = StarPhotoComposer.Compose(plate, row, record);
                 m_thumbs[slot] = photo;
                 thumb.texture = photo;
                 title.gameObject.SetActive(true);
@@ -412,7 +445,8 @@ namespace GameLogic
         }
         private partial void OnClickStarSkipBtn()
         {
-            if (m_stage == "Backstage") Enter("Choose");
+            if (m_stage is "Closet" or "Cafe" or "Chat") Enter("Toast");
+            else if (m_stage == "Backstage") Enter("Choose");
             else if (m_stage is "Intro" or "Solo" or "Duet" or "Live")
             {
                 m_music?.Stop();
@@ -439,6 +473,7 @@ namespace GameLogic
         {
             switch (m_stage)
             {
+                case "Toast": Clink(); break;
                 case "Choose": StartShow(); break;
                 case "Camera": Snap(); break;
                 case "Album": SavePhoto(); break;
@@ -465,7 +500,7 @@ namespace GameLogic
 
         void Snap()
         {
-            if (m_stage != "Camera" || m_submitting) return;
+            if (m_stage is not ("Camera" or "Cheers") || m_submitting) return;
             m_submitting = true;
             if (m_data.Board.Photograph(m_day, m_row.Id, m_row.Choices[m_choice]))
             {
@@ -473,13 +508,13 @@ namespace GameLogic
                 m_flash = .32f;
                 Result(Session.State.Photos[Session.State.Photos.Count - 1], true);
             }
+            else if (m_stage == "Cheers") Enter("Toast");
             m_submitting = false;
         }
 
         void Album(int index)
         {
             if (index < 0 || index >= Session.State.Photos.Count) return;
-            m_page = index;
             Print(Session.State.Photos[index], true);
             m_textStarAlt.text = G.R(51000636);
         }
@@ -487,6 +522,12 @@ namespace GameLogic
         void Result(SchedulePhoto photo, bool snap)
         {
             Print(photo, false);
+            if (snap && IsPicnic)
+            {
+                m_develop = true;
+                SetRewardVisible(false);
+                DevelopPicnic(0);
+            }
             if (snap) Sound(Shot("Result").Sound);
         }
 
@@ -494,9 +535,9 @@ namespace GameLogic
         {
             if (m_row?.Id != photo.ScheduleId) Load(photo.ScheduleId);
             m_choice = m_row.Choices.IndexOf(photo.Choice);
-            m_album = album;
             Enter(album ? "Album" : "Result");
             if (m_photo != null) UnityEngine.Object.Destroy(m_photo);
+            m_photo = null;
             m_rimgPhotograph.texture = null;
             var plate = m_assets.Get(m_row.Photo);
             if (plate == null)
@@ -504,7 +545,7 @@ namespace GameLogic
                 m_textSceneCaption.text = G.R(51000629);
                 return;
             }
-            m_photo = StarPhotoComposer.Compose(plate, m_tones[m_choice], m_lights[m_choice]);
+            m_photo = StarPhotoComposer.Compose(plate, m_row, photo);
             m_rimgPhotograph.texture = m_photo;
             m_textPhotoTitle.text = G.R(m_row.Title);
             m_textPhotoNumber.text = $"NO.{photo.AlbumId:000}";
@@ -512,7 +553,7 @@ namespace GameLogic
             if (album)
             {
                 int count = Session.State.Photos.Count - (MergeGame.HasPendingPhoto(Session.State) ? 1 : 0);
-                m_textSceneLine.text = G.R(51000624) + "   " + count + " / " + Session.Rules.Schedules.Count;
+                m_textSceneLine.text = G.R(51000624) + "   " + count + " / " + Session.Rules.Days.Count;
             }
             m_btnStarAction.interactable = album && !Pending;
         }
@@ -540,6 +581,12 @@ namespace GameLogic
             m_closed = true;
             m_music?.Stop();
             m_sound?.Stop();
+            m_clink?.Stop();
+            if (m_cafe != null)
+            {
+                UnityEngine.Object.Destroy(m_cafe.texture);
+                UnityEngine.Object.Destroy(m_cafe);
+            }
             if (m_photo != null) UnityEngine.Object.Destroy(m_photo);
             foreach (var thumb in m_thumbs) if (thumb != null) UnityEngine.Object.Destroy(thumb);
             m_assets.Dispose();

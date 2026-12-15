@@ -4161,5 +4161,109 @@
       "预览",
       "Preview"
     ]
+  },
+  {
+    "ID": 51000642,
+    "ArgNum": 0,
+    "Content": [
+      "出门散心",
+      "Head out"
+    ]
+  },
+  {
+    "ID": 51000643,
+    "ArgNum": 0,
+    "Content": [
+      "穿搭准备好啦",
+      "Outfits ready"
+    ]
+  },
+  {
+    "ID": 51000644,
+    "ArgNum": 0,
+    "Content": [
+      "首演后的午后",
+      "The afternoon after our debut"
+    ]
+  },
+  {
+    "ID": 51000645,
+    "ArgNum": 0,
+    "Content": [
+      "昨晚谢幕时，你哭了吧？",
+      "You cried at curtain call, didn’t you?"
+    ]
+  },
+  {
+    "ID": 51000646,
+    "ArgNum": 0,
+    "Content": [
+      "明明是你先哭的。",
+      "You cried first!"
+    ]
+  },
+  {
+    "ID": 51000647,
+    "ArgNum": 0,
+    "Content": [
+      "为我们的第一场演出",
+      "To our first show"
+    ]
+  },
+  {
+    "ID": 51000648,
+    "ArgNum": 0,
+    "Content": [
+      "干杯！",
+      "Cheers!"
+    ]
+  },
+  {
+    "ID": 51000649,
+    "ArgNum": 0,
+    "Content": [
+      "碰杯拍照",
+      "Clink & snap"
+    ]
+  },
+  {
+    "ID": 51000650,
+    "ArgNum": 0,
+    "Content": [
+      "生活日记",
+      "Day off"
+    ]
+  },
+  {
+    "ID": 51000651,
+    "ArgNum": 0,
+    "Content": [
+      "美好的一天",
+      "A lovely day"
+    ]
+  },
+  {
+    "ID": 51000652,
+    "ArgNum": 0,
+    "Content": [
+      "今日奖励",
+      "Today’s rewards"
+    ]
+  },
+  {
+    "ID": 51000653,
+    "ArgNum": 0,
+    "Content": [
+      "明日日程",
+      "Next day"
+    ]
+  },
+  {
+    "ID": 51000654,
+    "ArgNum": 0,
+    "Content": [
+      "生活照",
+      "Café snapshot"
+    ]
   }
 ]

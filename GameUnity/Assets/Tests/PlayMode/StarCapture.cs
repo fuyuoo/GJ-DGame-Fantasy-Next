@@ -26,13 +26,15 @@ public sealed class StarCapture : MonoBehaviour
         m_touchTime = Time.realtimeSinceStartup;
     }
 
-    public void Begin(RenderTexture source)
+    private string m_folder;
+    public void Begin(RenderTexture source, string folder = Folder)
     {
+        m_folder = folder;
         m_frame = new RenderTexture(source.width / 2, source.height / 2, 0);
         m_pixels = new Texture2D(m_frame.width, m_frame.height, TextureFormat.RGB24, false);
         m_start = Time.realtimeSinceStartupAsDouble;
-        m_times = File.CreateText(Folder + "/frames.csv");
-        lock (m_gate) m_samples = File.Create(Folder + "/mix.f32");
+        m_times = File.CreateText(m_folder + "/frames.csv");
+        lock (m_gate) m_samples = File.Create(m_folder + "/mix.f32");
         StartCoroutine(Frames(source));
     }
 
@@ -73,7 +75,7 @@ public sealed class StarCapture : MonoBehaviour
                             m_pixels.SetPixel((int)m_touch.x / 2 + x, (int)m_touch.y / 2 + y, Color.yellow);
             }
             string file = $"{m_number++:D6}.jpg";
-            File.WriteAllBytes(Folder + "/" + file, m_pixels.EncodeToJPG(89));
+            File.WriteAllBytes(m_folder + "/" + file, m_pixels.EncodeToJPG(89));
             m_times.WriteLine(file + "," + ((double)now - m_start).ToString("F5", CultureInfo.InvariantCulture));
         }
     }
@@ -87,7 +89,7 @@ public sealed class StarCapture : MonoBehaviour
             m_samples?.Dispose();
             m_samples = null;
         }
-        File.WriteAllText(Folder + "/audio.txt", AudioSettings.outputSampleRate + " " + m_channels);
+        File.WriteAllText(m_folder + "/audio.txt", AudioSettings.outputSampleRate + " " + m_channels);
         m_frame.Release();
         Destroy(m_frame);
         Destroy(m_pixels);

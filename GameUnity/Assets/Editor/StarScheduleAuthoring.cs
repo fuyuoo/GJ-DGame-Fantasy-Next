@@ -186,6 +186,28 @@ public static class StarScheduleAuthoring
         finally { PrefabUtility.UnloadPrefabContents(root); }
     }
 
+    // 在原日程窗内追加独立碰杯热区，复用现有演员层、字幕和主按钮。
+    public static string ToastInput(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_btnGlasses");
+            var frame = nodes.Single(t => t.name == "m_rectStarFrame");
+            if (preview) return path + " glasses=" + exists;
+            if (!exists)
+            {
+                var glasses = Button(frame, "Glasses", 540, 1130, 1050, 908, 0, true);
+                glasses.gameObject.SetActive(false);
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
     public static string Build(bool preview)
     {
         string[] names = { "StarScheduleUI", "MergeBoardUI", "MergeProgressPopupUI" };

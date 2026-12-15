@@ -21,6 +21,7 @@ namespace GameLogic
 
         public void Draw(string stage, float seconds, Color[] tones, Color light, int index, bool front)
         {
+            m_daylight = false;
             m_front = front;
             m_stage = stage;
             m_time = seconds;
@@ -102,9 +103,71 @@ namespace GameLogic
             }
         }
 
+        bool m_daylight;
+        float m_progress;
+
+        float m_first, m_second;
+        public void Sunlight(string stage, float clock, float progress, float first, float second)
+        {
+            m_first = first;
+            m_second = second;
+            m_daylight = true;
+            m_stage = stage;
+            m_progress = progress;
+            m_time = clock;
+            SetVerticesDirty();
+        }
+
+        void Cafe(VertexHelper v)
+        {
+            var sun = new Color(1, .82f, .53f, .4f);
+            var shade = new Color(.17f, .09f, .11f, .76f);
+            Glow(v, 60 + 58 * Mathf.Sin(m_time), 59, 657, sun, false, 32);
+            if (m_stage is "Toast" or "Chat" or "Cafe")
+                Band(v, 540, 0, 540, 880, 540, 540, shade, Alpha(shade, 0));
+            if (m_stage is "Result" or "Album" or "Grid" or "Toast")
+                Band(v, 540, 1350, 540, 2400, 540, 540, Alpha(shade, 0), shade);
+            for (int i = 1; i <= 34; i++)
+            {
+                float x = Seed(i) * 1050 + 32 * Mathf.Sin(m_time + i);
+                float y = Mathf.Repeat(Seed(i + 37) * 2400 + m_time * (50 + i * 3), 2460) - 30;
+                Glow(v, x, y, 18 + 29 * Seed(i + 41), Alpha(sun, .22f));
+                Glow(v, x, y, 6 + 4 * Mathf.Sin(m_time + i), new Color(1, .92f, .79f, .8f), true);
+            }
+            if (m_stage == "Chat")
+            {
+                void Bubble(float x, float y, float half, int side, float opacity)
+                {
+                    var cream = new Color(1, .98f, .91f, opacity);
+                    Band(v, x, y - 60, x, y + 60, half, half, cream, cream);
+                    Glow(v, x - half, y, 60, cream, true, 32);
+                    Glow(v, x + half, y, 60, cream, true, 32);
+                    Band(v, x + side * 196, y + 59, x + side * 196, y + 88, 22, 0, cream, cream);
+                }
+                Bubble(439, 451, 330, -1, m_first);
+                Bubble(688, 661, 261, 1, m_second);
+            }
+            if (m_stage == "Toast")
+            {
+                for (int dir = -1; dir <= 1; dir += 2)
+                {
+                    float y = 1190 + 524 * dir;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        float x = 540 + side * 469;
+                        Band(v, x - side * 38, y, x - side * 38, y - 8 * dir, 42, 42, Color.white, Color.white);
+                        Band(v, x, y, x, y - 83 * dir, 4, 4, Color.white, Color.white);
+                    }
+                }
+            }
+            if (m_stage == "Cheers")
+                Glow(v, 540, 835, 310 + m_progress * 110, Color.white, false, 32);
+        }
+
         protected override void OnPopulateMesh(VertexHelper v)
         {
             v.Clear();
+            if (m_daylight) { Cafe(v); return; }
             if (m_palette == null) return;
             if (m_stage is "Choose" or "Ignite")
             {
