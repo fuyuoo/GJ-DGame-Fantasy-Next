@@ -20,7 +20,7 @@ using Object = UnityEngine.Object;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    private const string BAG_DOOR_CLOSED = "i_s_bag01";
+    private const string BAG_DOOR_CLOSED = "i_s_bag01", BAG_DOOR_OPEN = "i_s_bag02";
     private const string BAG_HOVER_FX = "m_goBagDropReady", BAG_STORE_FX = "m_goBagStore";
     // 受控棋盘（7 列）：第 4 行前五格是同种产品，第 30 格留给气泡，其余为空格；背包 3 格、不能扩容。
     private static readonly int[] s_bagFxPieces = { 21, 22, 23, 24, 25 };
@@ -455,9 +455,9 @@ public sealed partial class OfflineMergeBoardTests
 
     private static void AssertEntryOpen(string what)
     {
-        Assert.That(Find("m_imgBagEntryDoor").GetComponent<Image>().sprite.name, Is.EqualTo(MergeBagButton.DOOR_OPEN),
+        Assert.That(Find("m_imgBagEntryDoor").GetComponent<Image>().sprite.name, Is.EqualTo(BAG_DOOR_OPEN),
             $"{what}：替身开门图");
-        Assert.That(BagDoor(), Is.EqualTo(MergeBagButton.DOOR_OPEN), $"{what}：真实按钮开门图");
+        Assert.That(BagDoor(), Is.EqualTo(BAG_DOOR_OPEN), $"{what}：真实按钮开门图");
     }
 
     private const int CAPTURE_FPS = 60;
@@ -492,7 +492,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static void AssertBagHover(string what)
     {
-        Assert.That(BagDoor(), Is.EqualTo(MergeBagButton.DOOR_OPEN), $"{what}：开门图");
+        Assert.That(BagDoor(), Is.EqualTo(BAG_DOOR_OPEN), $"{what}：开门图");
         Assert.That(BagEffectPlaying(BAG_HOVER_FX), Is.True, $"{what}：悬停光效在播");
     }
 
