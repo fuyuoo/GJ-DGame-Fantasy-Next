@@ -17,7 +17,7 @@ UNITY_STEPS = ("unity-compile", "unity-editmode", "unity-playmode-online")
 WORKSPACE_STEP = "unity-workspace"
 REUSABLE_STEPS = ("server-solution-build", *UNITY_STEPS, WORKSPACE_STEP)
 UNITY_DEADLINE_SECONDS = 300  # unity-cli：编译与单轮测试每阶段 300 秒
-ONLINE_TIMEOUT_SECONDS = 1800  # Run-UnityOnline.ps1 自带 1200 秒等待期限；这里只防进程挂死
+ONLINE_TIMEOUT_SECONDS = 3000  # Run-UnityOnline.ps1 自带 2400 秒等待期限；这里只防进程挂死
 POLL_SECONDS = 2
 MAX_QUERY_FAILURES = 5  # 域重载期间查询会连不上，连续失败超过这个数才算断开
 
