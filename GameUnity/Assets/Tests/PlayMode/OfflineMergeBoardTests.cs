@@ -2132,7 +2132,8 @@ public sealed partial class OfflineMergeBoardTests
 #endif
         if (SceneManager.GetActiveScene().name != "GameStart")
             yield return SceneManager.LoadSceneAsync("GameStart");
-        yield return WaitFor(() => Exists("m_btnGm"), "默认打开登录窗口", 30);
+        // 等登录窗口画过一帧：没画过的 Graphic 深度为 -1，射线检测跳过它，刚进 Play 就点会落空。
+        yield return WaitFor(() => Exists("m_btnGm") && Find("m_btnGm").GetComponent<Graphic>().depth >= 0, "默认打开登录窗口", 30);
     }
 
     /// <summary>从 GM 面板打开离线棋盘页，等页面打开、图标加载完成。</summary>

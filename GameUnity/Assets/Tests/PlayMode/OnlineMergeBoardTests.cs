@@ -187,9 +187,12 @@ public sealed partial class OnlineMergeBoardTests
                 Assert.That(Shown("m_textStartGame"), Is.EqualTo(G.R(10000027)));
                 Assert.That(Shown("m_textSwitchAccount"), Is.EqualTo(G.R(51000217)));
                 yield return CaptureSettled("login-ready-" + locale);
-                foreach (var (button, id) in new[] { ("m_btnNotify", 51000218), ("m_btnAgeTips", 51000219),
+                foreach (var (button, id) in new[] { ("m_btnNoticeOrigin", 51000218), ("m_btnAgeTips", 51000219),
                              ("m_btnUserAgreement", 51000230), ("m_btnUserPrivacy", 51000232) })
                 {
+                    // 公告按钮先展开内测演练公告，原公告从公告面板进入。
+                    if (button == "m_btnNoticeOrigin")
+                        yield return TapLoginControl(Find("m_btnNotify"));
                     yield return TapLoginControl(Find(button));
                     yield return WaitFor(() => Exists("m_textContent") && Shown("m_textContent") == G.R(id), button);
                     yield return WaitFor(() => PlayingAnimations().Length == 0, "弹窗展开", 3);
@@ -198,6 +201,8 @@ public sealed partial class OnlineMergeBoardTests
                         yield return CaptureSettled("login-agreement-" + locale);
                     yield return TapLoginControl(Find("m_btnClose"));
                     yield return WaitFor(() => !Exists("m_textContent"), "回到登录页");
+                    if (button == "m_btnNoticeOrigin")
+                        yield return TapLoginControl(Find("m_btnCloseNotice"));
                     Assert.That(agreement.isOn, Is.False, "阅读不代表同意");
                 }
                 yield return TapLoginControl(agreement.gameObject);

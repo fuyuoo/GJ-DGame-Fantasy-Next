@@ -57,6 +57,7 @@ namespace GameLogic
 		private Text m_textRegister;
 		private Button m_btnLogin;
 		private Text m_textLogin;
+		private GameObject m_itemNoticeDrill;
 
 		protected override void ScriptGenerator()
 		{
@@ -103,6 +104,7 @@ namespace GameLogic
 			m_textRegister = m_bindComponent.GetComponent<Text>(39);
 			m_btnLogin = m_bindComponent.GetComponent<Button>(40);
 			m_textLogin = m_bindComponent.GetComponent<Text>(41);
+			m_itemNoticeDrill = m_bindComponent.GetComponent<RectTransform>(42).gameObject;
 			m_btnOpenLogin.onClick.AddListener(OnClickOpenLoginBtn);
 			m_toggleUserPrivacy.onValueChanged.AddListener(OnToggleUserPrivacyChange);
 			m_btnUserAgreement.onClick.AddListener(OnClickUserAgreementBtn);

@@ -26,6 +26,7 @@ namespace GameLogic
 
 		protected override void OnCreate()
 		{
+			m_noticeDrill = CreateWidget<NoticeDrillWidget>(m_itemNoticeDrill, false);
 			FitLogin();
 			RefreshLoginText();
 			ShowAssetBundleVersion();
@@ -46,6 +47,7 @@ namespace GameLogic
 
 		private QuickAuthSaveData m_quickAuthSaveData;
 		private Vector2 m_windowSize;
+		private NoticeDrillWidget m_noticeDrill;
 		
 		#endregion
 
@@ -90,6 +92,7 @@ namespace GameLogic
 			m_rectLoginArt.localScale = Vector3.one * scale;
 			m_rectAccountPanel.localScale = Vector3.one * scale;
 			m_rectAccountPanel.anchoredPosition = Vector2.down * (40f * scale);
+			m_noticeDrill.Fit(scale);
 
 			var background = m_rectLoginBackground.sizeDelta;
 			float cover = Mathf.Max(m_windowSize.x / background.x, m_windowSize.y / background.y);
@@ -198,10 +201,8 @@ namespace GameLogic
 
 		private partial void OnClickGmBtn() => GameModule.UIModule.ShowWindowAsync<GMPanel>();
 
-		private partial void OnClickNotifyBtn()
-		{
-			GameEvent.Get<ICommonUI>().ShowComTipsUI(G.R(51000218), G.R(51000218));
-		}
+		// 内测演练甲版：一次展开；原公告从面板里进入。
+		private partial void OnClickNotifyBtn() => m_noticeDrill.Open(PatchTexts.BuildA);
 
 		private partial void OnClickCloseAccountBtn()
 		{
