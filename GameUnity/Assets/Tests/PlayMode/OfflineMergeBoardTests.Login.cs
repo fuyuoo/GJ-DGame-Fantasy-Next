@@ -129,13 +129,15 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
-    public IEnumerator LoginNoticeOpensBuildAAtOnceAndKeepsOriginalNotice() => Run(LoginNoticeSteps());
+    public IEnumerator LoginNoticeOpensBuildBStepByStepAndKeepsOriginalNotice() => Run(LoginNoticeSteps());
 
-    // 内测演练甲版（#299）：公告按钮一次展开 BuildA，Violet 图，无计步和下一步；原公告从面板进入，关闭后登录页照常可点。
+    // 内测演练乙版（#299）：公告按钮分步显示 BuildB，Blonde 图，计步随页变化，最后一页隐藏下一步；
+    // 原公告从面板进入，关闭后登录页照常可点。第二轮语言重新打开，从第一页开始。
     private static IEnumerator LoginNoticeSteps()
     {
         yield return LoadLogin();
         var language = GameModule.LocalizationModule.CurrentLanguage;
+        var drill = PatchTexts.BuildB;
         try
         {
             foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
@@ -143,21 +145,30 @@ public sealed partial class OfflineMergeBoardTests
                 GameModule.LocalizationModule.SetLanguage(locale);
                 yield return TapLoginControl(Find("m_btnNotify"));
                 Assert.That(Exists("m_itemNoticeDrill"), Is.True, "公告按钮展开内测公告");
-                Assert.That(Shown("m_textNoticeTitle"), Is.EqualTo(G.R(PatchTexts.BuildA.Title)));
-                Assert.That(Shown("m_textNoticeBody"), Is.EqualTo(G.R(PatchTexts.BuildA.Pages.Single())));
-                Assert.That(Find("m_imgNoticeArt").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyLoginViolet"));
-                Assert.That(Exists("m_textNoticeStep") || Exists("m_btnNoticeNext"), Is.False, "一次展开，没有计步和下一步");
-                yield return CaptureSettled("login-notice-a-" + locale);
+                Assert.That(Shown("m_textNoticeTitle"), Is.EqualTo(G.R(drill.Title)));
+                Assert.That(Find("m_imgNoticeArt").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyLoginBlonde"));
+                for (int page = 0; page < drill.Pages.Length; page++)
+                {
+                    Assert.That(Shown("m_textNoticeBody"), Is.EqualTo(G.R(drill.Pages[page])), $"第 {page + 1} 页正文");
+                    Assert.That(Shown("m_textNoticeStep"), Is.EqualTo(G.R(drill.StepCounter, page + 1, drill.Pages.Length)));
+                    bool last = page == drill.Pages.Length - 1;
+                    Assert.That(Exists("m_btnNoticeNext"), Is.EqualTo(!last), "最后一页隐藏下一步");
+                    yield return CaptureSettled($"notice-b-step{page + 1}-{locale}");
+                    if (last)
+                        break;
+                    Assert.That(Shown("m_textNoticeNext"), Is.EqualTo(G.R(drill.Next)));
+                    yield return TapLoginControl(Find("m_btnNoticeNext"));
+                }
                 yield return TapLoginControl(Find("m_btnNoticeOrigin"));
                 yield return WaitFor(() => Exists("m_textContent") && Shown("m_textContent") == G.R(51000218), "原公告");
                 yield return WaitFor(() => PlayingAnimations().Length == 0, "弹窗展开", 3);
                 Assert.That(Shown("m_textTitle"), Is.EqualTo(G.R(51000218)));
-                yield return CaptureSettled("login-notice-origin-" + locale);
+                yield return CaptureSettled("notice-b-origin-" + locale);
                 yield return TapLoginControl(Find("m_btnClose"));
                 yield return WaitFor(() => !Exists("m_textContent"), "回到内测公告");
                 yield return TapLoginControl(Find("m_btnCloseNotice"));
                 Assert.That(Exists("m_itemNoticeDrill"), Is.False);
-                yield return CaptureSettled("login-notice-closed-" + locale);
+                yield return CaptureSettled("notice-b-closed-" + locale);
                 yield return TapLoginControl(Find("m_btnOpenLogin"));
                 Assert.That(Exists("m_goAccountNode"), Is.True, "关闭公告后登录入口照常");
                 yield return TapLoginControl(Find("m_btnCloseAccount"));
