@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from workflow_testing import MAIN_ENV, TempProjectTestCase, git_worktree, write_files
-from workflow_lib import core, gate
+from workflow_lib import core, gate, worktree_env
 
 REAL_EXECUTE = core.Run.execute
 EDITOR_ASSEMBLY = "DGame.Tooling.Editor.Tests"
@@ -253,6 +253,20 @@ class GateBlocksOnMissingEnvTests(GateTestCase):
         hints = "\n".join(result.steps[gate.ENV_STEP]["result"]["hints"])
         for name in ("UserSettings/Layouts", ".claude/skills", "path_define.bat", "path_define.sh"):
             self.assertIn(name, hints)
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed"] * 3)
+
+    def test_skill_entry_copy_missing_or_elsewhere_only_hint(self):
+        worktree = self.project_path.parent
+        worktree_env.make_link(worktree / ".agents/skills/alpha", worktree / ".claude/skills/alpha")  # present，不提示
+        worktree_env.make_link(self.main / ".agents/skills/beta", worktree / ".claude/skills/beta")
+        write_files(worktree, {".claude/skills/gamma/SKILL.md": "old copy\n"})
+        result = self.gate()
+        self.assertEqual(result.steps[gate.ENV_STEP]["status"], "passed")
+        hints = result.steps[gate.ENV_STEP]["result"]["hints"]
+        for name, problem in (("beta", "指向别的 checkout"), ("delta", "缺失"), ("gamma", "是旧副本")):
+            self.assertTrue(any(f".claude/skills/{name} {problem}" in hint and "worktree-env --apply" in hint
+                                for hint in hints), (name, hints))
+        self.assertFalse(any(".claude/skills/alpha" in hint for hint in hints))
         self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed"] * 3)
 
 

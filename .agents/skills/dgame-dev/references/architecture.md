@@ -138,7 +138,7 @@ LaunchProcedure
 | 需求 | 推荐路径 |
 |------|----------|
 | 新增框架运行时模块 | `GameUnity/Assets/DGame/Runtime/Module/<Name>Module` |
-| 新增编辑器工具 | `GameUnity/Assets/DGame/Editor` |
+| 新增编辑器工具 | `GameUnity/Assets/DGame/Editor`；项目专用工具（如 UI 生成器、图集导出）放 `GameUnity/Assets/Editor`（Assembly-CSharp-Editor） |
 | 新增业务 UI | `GameUnity/Assets/Scripts/HotFix/GameLogic/UI/<Feature>` |
 | 新增业务模块 | `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/<Feature>Module` |
 | 新增配置消费封装 | `GameUnity/Assets/Scripts/HotFix/GameLogic/ConfigMgr` 或对应模块 |

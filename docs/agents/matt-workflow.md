@@ -1,10 +1,10 @@
 # Matt 工作流：本仓库约定
 
-日常入口是 [feature-design](../../.agents/skills/feature-design/SKILL.md)（想法 → 已发布的 spec 与 tickets）、[feature-build](../../.agents/skills/feature-build/SKILL.md)（串行实现 → 设计对齐）和 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md)（复盘 → 架构优化 → 巡检 → 分诊 → PR 合并到 `main`），本文件是它们共用的仓库约定。Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。每一步的领域内容仍按 AGENTS.md「技能路由」读取。授权规则见 AGENTS.md「Matt 工作流衔接」。
+日常入口是 [feature-design](../../.agents/skills/feature-design/SKILL.md)（想法 → 已发布的 spec 与 tickets）、[feature-build](../../.agents/skills/feature-build/SKILL.md)（串行实现 → 设计对齐）和 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md)（复盘 → 架构优化 → 巡检 → 分诊 → PR 合并到 `main`）三个功能入口，多线并行时另有 [dispatch](../../.agents/skills/dispatch/SKILL.md)（调度，见[「调度」](#调度)），本文件是它们共用的仓库约定。Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。每一步的领域内容仍按 AGENTS.md「技能路由」读取。授权规则见 AGENTS.md「Matt 工作流衔接」。
 
 ## 编排约定
 
-三个入口是**编排者**：串起流程模块，向用户提问、汇报和取得决定。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。与子代理的沟通用**指针**（spec 号、ticket 号、分支名、前序提交、模块技能路径），不复述指针已能取到的内容。子代理只返回简短摘要，长报告写进 issue 评论或 `.agents/runs/` 下的报告并返回路径。主代理复核时读 `git show --stat`、证据评论和报告路径，不整段读 diff。
+三个入口是**编排者**：串起流程模块，向用户提问、汇报和取得决定；有调度时见[「调度」](#调度)第 3 条。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。与子代理的沟通用**指针**（spec 号、ticket 号、分支名、前序提交、模块技能路径），不复述指针已能取到的内容。子代理只返回简短摘要，长报告写进 issue 评论或 `.agents/runs/` 下的报告并返回路径。主代理复核时读 `git show --stat`、证据评论和报告路径，不整段读 diff。
 
 Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都一样；前台派出的子代理和用户直接启动的会话也不例外（#216 链路实测 17 次，都在约 180 秒）。子代理结束回复时，它启动的后台命令会被终止、也收不到完成通知，所以预计超过 3 分钟的命令统一这样等：输出重定向到 `.agents/runs/<run-id>/<名>.log` 并在末尾追加 `echo exit=$?`，用 `run_in_background` 启动；再前台发 `python -X utf8 .agents/scripts/workflow.py wait <log>` 阻塞等待（每次最多 170 秒），退出码 124 且末行是 `未结束，再发一次同一命令` 就照做，直到末行出现 `已结束 exit=<码>`（用法见 [.agents/README.md](../../.agents/README.md#后台命令的等待)）。除此之外不自建 `sleep` / `ping` 轮询。全量 `Run-UnityOnline.ps1` 实测约 10 分钟（#216：Unity 测试约 596 秒）和合并门槛 `verify --profile gate` 属于这类。
 
@@ -30,7 +30,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 用户确认把几个 spec 按线并行后才建 worktree 线；每条线在对应 spec 正文的「开发线」一节写明：所在 checkout、集成分支起点、延后的票或入口、合入顺序、Luban ID 区段。
 
 - **起点**：worktree 线的集成分支从 spec 写明的提交切出（可以是另一条线的集成分支），首次打开本线 Editor 完成导入和编译后再派第一张票。基线门槛照常跑。
-- **新 worktree 的环境**：被 gitignore 的环境文件新 worktree 里没有，打开本线 Editor 前运行 `python -X utf8 .agents/scripts/workflow.py worktree-env --apply` 补齐，清单在命令里（用法见 [.agents/README.md](../../.agents/README.md#新-worktree-的环境)）。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
+- **新 worktree 的环境**：被 gitignore 的环境文件新 worktree 里没有，打开本线 Editor 前运行 `python -X utf8 .agents/scripts/workflow.py worktree-env --apply` 补齐，清单在命令里；它也逐个核对 `.claude/skills/` 下的项目技能入口，把旧副本和指向别的 checkout 的链接换成本 checkout 的链接，改完后新开的会话才读到本线的技能（用法见 [.agents/README.md](../../.agents/README.md#新-worktree-的环境)）。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
 - **延后**：依赖另一条线产出的票或入口，在 spec 里标为延后，等那条线合入 `main` 并把本线变基上去后再做。
 - **共用写入点**：
   - Luban 界面文本、音效等多线都加行的表，各线只用 spec 分到的 ID 区段。源表是 xlsx，合不了：后合入的线以 `main` 的表为准。各票证据按表列出本票加的登记行与数据行，统一写“主键 + JSON”，多文件或多 Sheet 的表（如 TbTextConfig）还要写 `--target`，否则重放会落进缺省位置；变基后在 `main` 的表上用 `table register` / `row add` 原样重跑（同内容跳过，冲突会列差异，见 luban-dev [operating-guide](../../.agents/skills/luban-dev/references/operating-guide.md#row-add---添加数据行)）；生成产物也不手工合并，重跑后重新走 preview → approve → apply。
@@ -40,6 +40,20 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
   - 共用工具文件（`.agents/scripts/**`、`GameServer/Tests/MergeAuthority/Run-*.ps1`、本页等流程文档）归工具链线，功能线不改其默认值和时限；不够用时用命令参数（如 `-TimeoutSeconds`）临时放宽，并在证据里记「工具摩擦：」（#279 在功能线改了三处期限，变基时与工具链线冲突，全部作废）。
 - **合入**：按 spec 写明的顺序逐条走 repo-maintain。后一条线合入前先变基到最新 `main`，在变基后的 HEAD 上跑合并门槛。
 - **联机测试**：`Run-Isolated.ps1` 与 `Run-UnityOnline.ps1` 每次用随机端口和临时 MongoDB，多条线可以同时跑，但会互相抢 CPU，单次时长会变长。
+
+### 调度
+
+1. **调度会话**：两条以上开发线并行时设一个调度会话，固定在主 checkout 的 `main`。它只做只读的 git / gh 查询、发消息、开停会话、拍板和记录；不写代码和文档，不导表，不碰 Unity 和云端。
+2. **线内分工**：各线在自己的 worktree 和会话里跑入口，线内工作交给子代理。
+3. **拍板与联系**：
+   - 判断题由调度按推荐方案拍板，决定和理由写进对应 issue。判断题包括设计提问、设计对齐偏差、评审判断题和来源取舍。
+   - 调度开线或转达时，消息里带一行固定标记 `调度：<会话名> <会话 id>`。带这个标记的线会话，把入口技能里“向用户提问、由用户决定”的步骤改为用 SendMessage 发给这个 id，发完结束本回合等回复。发送失败（会话不存在、已归档），或调度回复“转问用户”时，再问用户。
+   - 仍须用户本人的事项：永久删除数据；删除仓库外的用户数据；关闭安全保护；用户账号下的控制台操作；应用访问弹窗；往非测试主机输入密码；真人试玩；对外公开发布（正式上架、公开渠道发布、把包或补丁发给受邀测试者以外的人）。
+4. **入口会话**：由调度开。应用拒绝新开时不等用户，用 SendMessage 让该线现有会话按[「进度与交接」](#进度与交接)的做法读入口技能执行。
+5. **派活顺序**：先定会话归属，再下发开工指令；子代理派出后不改派。
+6. **规则变更**：先提交到 `main` 再通知各线。由调度安排一个会话（空闲的线会话或新开会话）提交并推送，调度自己不动文件。
+7. **合入**：按各 spec「开发线」写明的顺序。每次合入后，调度用交接摘要开新会话，或压缩上下文。
+8. **状态记录**：各线状态以 issue 评论为准。共享笔记只作辅助，放在不随 worktree 删除的位置（`mm-c` worktree 被删时，里面的笔记跟着丢过一次）。
 
 ## 短委派
 
@@ -60,14 +74,14 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 - 子代理因网络、API 错误或额度用尽中断时不回滚：先现查编译、`CheckAllBindings`、脏场景与 Prefab Stage。自洽后，编排者在主会话里用 SendMessage 续跑原子代理（#266 链路 5 次都接续成功）；编排者自己是子代理时，新派一个子代理在半成品上接续，正文列出半成品文件。
 - computer-use 只在主会话用：子代理里 `request_access` 会超时，鼠标动作第一步就被判为 user interrupt（#267 两次）。授权按 exe 完整路径申请，例如 `C:\Program Files\Unity 2022.3.62f3\Editor\Unity.exe`；写 “Unity” 会解析成别的已装版本。多线 Editor 同版本时，只操作标题含目标工程名的窗口。
 - 用户给出 SSH 或服务别名这类访问入口时当场只读核对（如 `ssh -o BatchMode=yes <别名> true`），不通就当场告诉用户，不带着未核对的入口派票（#283 因别名未配置 blocked 重跑 1 次）。
-- 新会话开不了、由已有会话接着跑下一个入口时，先 `/compact` 再读入口技能，不背着上一入口的上下文开工（#369 三个入口同一会话，上下文 67k → 380k，feature-build 阶段缓存读取约 19M）。
+- 新会话开不了、由已有会话接着跑下一个入口时，代理自己执行不了 `/compact`：转达方在消息里请用户在该会话输入 `/compact`；会话不等压缩就开工时，新入口里读取量大的步骤一律交子代理，主对话只留调度与复核（#369 三个入口同一会话，上下文 67k → 380k，feature-build 阶段缓存读取约 19M；#388 接手会话约 445k 上下文开工）。
 - 交接评论第一行固定格式（见各入口），供下一个入口和复盘定位。
 
 ## 实现子代理须知
 
 每个实现子代理开始前读本节。
 
-1. **位置**：本线 checkout 的当前集成分支，不建 worktree 或新分支。
+1. **位置**：本线 checkout 的当前集成分支，不建 worktree 或新分支。worktree 线的读写一律以委派正文给出的 worktree 绝对路径为根，不 `cd` 到主 checkout；拼绝对路径时核对含 `.claude\worktrees\<线名>` 一段（#388 漏这一段误写主 checkout 3 次）。
 2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对，`projectPath` 必须是本线的 `GameUnity`。`GameUnity/Tools/unity.exe` 被 gitignore，新 worktree 里没有，项目 MCP 也就起不来：先运行 `workflow.py worktree-env --apply` 补齐（见「开发线 · 新 worktree 的环境」），再用 CLI 带 `--project-path <本线 GameUnity 绝对路径>`。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
@@ -79,7 +93,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 6. **等待与界面**：任何预计超过 3 分钟的命令或等待（构建、部署、Editor 状态）都按「编排约定」第 2 段的写法：日志末尾 `exit=`、`run_in_background` 启动、前台 `workflow.py wait <log>` 等待；不开 Monitor，不写裸 `until` / `sleep` 循环（#288 未按此写，15 次被转后台，纯等待约 14M 缓存读取）。computer-use 只在主会话可用（见「进度与交接」），需要点界面或关模态框时停下回报主代理。
 7. **改文件**：源码和文档（包括本票刚 Write 出来的文件）先用 Read 读，再用 Write / Edit 改。一处改动牵动多处时：相同的旧文本用 Edit 的 `replace_all` 一次改完；各处改法不同就在一条消息里并行发多个 Edit；本票新建、全文还在上下文里的文件，改动散布全文时整份重新 Write。仓库文件一律用 Write / Edit 写（末尾追加时以最后一段原文作 `old_string` 并原样保留），多处改动不用 Bash 里的 Python、`sed -i` 或重定向批量改：守卫会拦下，白费一轮（#369 被 R4 拦 5 次）。Bash 只往 `.agents/runs/` 写临时文件；例外是取图桥与 `compare_shots.py` 直接输出到 `docs/design/**/基准/` 的图与 dump。被拦就按拒绝原因改用 Edit / Write，误拦合规写法时记为守卫缺陷，不换写法绕过（规则见[客户端读取入口](../../.agents/README.md#客户端读取入口)）。仓库文本统一 LF（`.gitattributes`），不需要处理 CRLF。改 issue 正文：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。临时文件写 `.agents/runs/<run-id>/` 并用仓库相对路径（目录不存在时先 `mkdir -p`），Windows Python 打不开 Git Bash 的 `/tmp`。全库搜索用 `rg --hidden --glob '!.git/**' --glob '!.agents/runs/**' -e <模式> <路径>`：不带 `--hidden` 会漏掉 `.agents/`，写在 `--` 之后的 `--glob` 会被当成路径。仓库自有脚本用 `python -X utf8` 运行，不加 `-I`（`-I` 会让 `PYTHONIOENCODING` 失效，中文输出乱码）。Git Bash 没有 `bc`，算时长用 `$(( ))`；以 `/` 开头的参数会被改写成 Git 安装路径（如 `--reason "/feature-build …"`），参数值不以 `/` 开头。
 8. **提交**：只暂存本票文件，提交信息用中文，末尾带当前会话要求的署名。不用 `--no-verify` 绕过提交前钩子（[提交前钩子](../../.agents/README.md#提交前钩子)）；被拦就按报告修好再提交。一次交来多项修复（如评审修复）时逐项过检查、逐项提交，中途中断也不丢已完成项（#282 评审修复 7 项合做，额度用尽时 0 提交）。
-9. **收尾**：在 ticket 下用中文贴证据（命令、结果、偏差、blocked 原因）；勾选 ticket 正文里已有证据的验收复选框，每个勾选项对应证据评论里的一项；验收里列出的测试场景逐条给出对应的测试名，勾不上的项不勾，在评论写明原因。spec 前提与参考文档或源码冲突时先跑最小实测，被推翻就停下回报主代理，不记进「另行处理」后照旧实现。本分支刚引入或改到的模块里的小问题（几行到一张票内）在本票直接修，不算「另行处理」；本票改动相对旧实现或 spec 的退化（如出错路径不再兜底）修好再提交，修不了就停下回报，不写成“已知缺口”交出去，最终回报里的偏差与证据评论一致；其余值得处理的问题写进证据评论的「另行处理」小节。脚本、CLI、技能文档的不便也写在这里，以「工具摩擦：」开头，附本链路内的复发次数与代价（时间或调用次数），去向见「工具摩擦」。issue 由主代理关闭；关闭前正文未勾的 `- [ ]` 应为 0，留有未勾项时在评论写明转到哪张票。
+9. **收尾**：在 ticket 下用中文贴证据（命令、结果、偏差、blocked 原因）；勾选 ticket 正文里已有证据的验收复选框，每个勾选项对应证据评论里的一项；验收里列出的测试场景逐条给出对应的测试名，勾不上的项不勾，在评论写明原因。spec 前提与参考文档或源码冲突时先跑最小实测，被推翻就停下回报主代理，不记进「另行处理」后照旧实现。本分支刚引入或改到的模块里的小问题（几行到一张票内）在本票直接修，不算「另行处理」；本票改动相对旧实现或 spec 的退化（如出错路径不再兜底）修好再提交，修不了就停下回报，不写成“已知缺口”交出去，最终回报里的偏差与证据评论一致；其余值得处理的问题写进证据评论的「另行处理」小节。脚本、CLI、技能文档的不便也写在这里，以「工具摩擦：」开头，附本链路内的复发次数与代价（时间或调用次数），去向见「工具摩擦」；这一行必写，没有就写「工具摩擦：无」（#392–#394 漏写，复盘从日志里才找到）。issue 由主代理关闭；关闭前正文未勾的 `- [ ]` 应为 0，留有未勾项时在评论写明转到哪张票。
 
 ## 工具摩擦
 
@@ -107,7 +121,7 @@ python -X utf8 .agents/scripts/workflow.py verify --profile gate
 
 步骤写进同一份 Workflow 报告，依次为：
 
-1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤，消息给出 `worktree-env --apply`；缺 `path_define.*`、Layouts 或 `.claude/skills` 只在报告里提示。
+1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤，消息给出 `worktree-env --apply`；缺 `path_define.*`、Layouts，或 `.claude/skills/` 下的技能入口缺失、是旧副本、指向别的 checkout，只在报告里提示。
 2. pre-merge 全部阶段（`workflow-structure` 至 `client-logic-tests`）。
 3. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
 4. `unity-compile`：经项目 CLI 重新编译本工程，`errors` 非空或返回编译失败为 failed；Editor 未连接、不是本工程、已有测试在跑或超过 300 秒期限为 blocked。编译 failed 或 blocked 时后两步记 blocked、不执行。

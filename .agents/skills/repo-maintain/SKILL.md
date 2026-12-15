@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # 维护收尾
 
+**调度**：消息里有调度标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给调度。
+
 在新对话中运行。本技能按 [matt-workflow](../../../docs/agents/matt-workflow.md) 的「编排约定」运行。
 
 **授权**：调用本技能即授权推送工作分支、开 PR 到 `main`、在合并门槛满足后合并该 PR，并删除合并后的工作分支。

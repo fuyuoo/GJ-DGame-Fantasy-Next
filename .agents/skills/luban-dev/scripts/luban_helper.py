@@ -24,7 +24,7 @@ import json
 import hashlib
 import copy
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Optional, List, Dict, Any, Tuple, Union
 from dataclasses import dataclass, field
 
 try:
@@ -37,13 +37,17 @@ except ImportError:
 
 @dataclass
 class LubanSheetStructure:
-    """Luban xlsx 工作表结构解析结果（统一解析器输出）"""
+    """横表模型：Luban xlsx 横表的字段、数据行与格式问题（_parse_luban_sheet 输出）"""
     var_row_num: int = 0                # ##var 行号（1-indexed）
     type_row_num: Optional[int] = None  # ##type 行号（None=缺失）
     group_row_num: Optional[int] = None # ##group 行号（None=缺失）
     comment_row_nums: List[int] = field(default_factory=list)  # ## 注释行号列表
     data_start_row: int = 0             # 数据起始行号（1-indexed）
     fields: List[Dict[str, Any]] = field(default_factory=list) # 标准化字段列表
+    # 数据行 (Excel 行号, 原始行)：已排除 A 列以 ## 开头的注释行和字段列全空的行；
+    # 下标即 row list 的 _index，按行索引的命令都取这里的第 index 条
+    rows: List[Tuple[int, tuple]] = field(default_factory=list)
+    last_row: int = 0                   # 最后一个非空行（含 ## 注释行），表尾空行从它之后算起
     var_row: Optional[List] = None      # 原始 ##var 行数据
     type_row: Optional[List] = None     # 原始 ##type 行数据
     group_row: Optional[List] = None    # 原始 ##group 行数据
@@ -54,6 +58,69 @@ class LubanSheetStructure:
     def is_valid(self) -> bool:
         """结构是否有效（无 format_errors）"""
         return len(self.format_errors) == 0
+
+
+@dataclass(frozen=True)
+class DataLocation:
+    """数据位置：表的一个 (文件, Sheet)。sheet 是已解析的 Sheet 标题，target 是 --target 写法 <相对路径>@Sheet。"""
+    path: Path
+    sheet: str
+    target: str
+    vertical: bool = False
+
+    def same(self, other: "DataLocation") -> bool:
+        return self.sheet == other.sheet and self.path.resolve() == other.path.resolve()
+
+
+@dataclass
+class KeyHit:
+    """主键命中：所在数据位置、Excel 行号、该行 {字段: 值}（含全部语言列）与该 Sheet 的字段。"""
+    location: DataLocation
+    row: int
+    values: Dict[str, Any]
+    fields: List[Dict[str, Any]]
+
+
+@dataclass
+class TableLocations:
+    """一张表的位置解析结果（_locate 输出）。
+
+    locations 是全部横表 / 竖表位置，缺省位置排第一；selected 是本次命令选中的位置，
+    sheet / target 是命令给出的 --sheet / --target（没给为 None）。
+    """
+    name: str
+    table: Optional[Dict[str, Any]]
+    default: DataLocation
+    locations: List[DataLocation]
+    selected: DataLocation
+    sheet: Optional[str] = None
+    target: Optional[str] = None
+
+    def scope(self) -> List[DataLocation]:
+        """按主键查重的范围：选中位置排第一，其后是其余全部位置。"""
+        return [self.selected] + [loc for loc in self.locations if not loc.same(self.selected)]
+
+
+class LocationError(Exception):
+    """--sheet 在多个文件重名或 --target 无效；消息含候选清单，命令打印后以退出码 1 结束。"""
+
+
+class RowWriteError(Exception):
+    """按主键 upsert 写不了：.xlsm、竖表、续列越界、主键重复或写文件失败；消息不含“错误: ”前缀，调用方打印。"""
+
+
+@dataclass
+class UpsertOutcome:
+    """按主键 upsert 的结果（_upsert_row 输出，不打印）。
+
+    kind：skipped 已存在跳过、conflict 冲突（diffs 为逐列差异）、updated 已覆盖（written 为写入的列）、
+    appended 已追加。key_text 为 "字段=值, …"，无主键或主键没给全时为空；where 为命中位置 "<target> 第 n 行"。
+    """
+    kind: str
+    key_text: str = ""
+    where: str = ""
+    diffs: List[Tuple[str, Any, Any]] = field(default_factory=list)
+    written: List[str] = field(default_factory=list)
 
 
 class LubanConfigHelper:
@@ -119,6 +186,9 @@ class LubanConfigHelper:
         self.enums_file = self.schema_dir / "__enums__.xlsx"
         self.beans_file = self.schema_dir / "__beans__.xlsx"
         self.tables_file = self.schema_dir / "__tables__.xlsx"
+        # 进程内缓存：表登记与自动导入扫描、各工作簿的 Sheet 清单；写入对应文件后失效（见 _save_workbook）
+        self._table_cache: Optional[List[Dict[str, Any]]] = None
+        self._books: Dict[Path, Tuple[List[Tuple[str, Any]], str]] = {}
 
     @staticmethod
     def _has_schema_files(path: Path) -> bool:
@@ -156,10 +226,13 @@ class LubanConfigHelper:
         cls._guard_workbook_write(path)
         return openpyxl.load_workbook(path)
 
-    @classmethod
-    def _save_workbook(cls, workbook, path):
-        cls._guard_workbook_write(path)
+    def _save_workbook(self, workbook, path):
+        self._guard_workbook_write(path)
         workbook.save(path)
+        path = Path(path)
+        self._books.pop(path.resolve(), None)
+        if path.name.startswith("#") or path.resolve() == self.tables_file.resolve():
+            self._table_cache = None
 
     @staticmethod
     def _normalize_group(value):
@@ -398,7 +471,7 @@ class LubanConfigHelper:
                     "sep": self._cell(row, 4),
                     "alias": self._cell(row, 5),
                     "comment": self._cell(row, 6),
-                    "group": self._cell(row, 8),
+                    "group": self._cell(row, 7),
                     "fields": []
                 }
                 # 检查同一行是否有第一个字段
@@ -476,20 +549,13 @@ class LubanConfigHelper:
         sheet.cell(row=row_num, column=6, value=alias)      # alias
         sheet.cell(row=row_num, column=7, value=comment)    # comment
 
-        # 添加第一个字段
-        if fields:
-            field = fields[0]
-            sheet.cell(row=row_num, column=10, value=field.get("name"))
-            sheet.cell(row=row_num, column=11, value=field.get("alias", ""))
-            sheet.cell(row=row_num, column=12, value=field.get("type"))
-            sheet.cell(row=row_num, column=14, value=field.get("comment", ""))
-
-        # 添加剩余字段
-        for i, field in enumerate(fields[1:], start=1):
+        # 字段从定义行起逐行写：name、alias、type、group、comment（J–N 列）
+        for i, field in enumerate(fields):
             row_num = last_row + 1 + i
             sheet.cell(row=row_num, column=10, value=field.get("name"))
             sheet.cell(row=row_num, column=11, value=field.get("alias", ""))
             sheet.cell(row=row_num, column=12, value=field.get("type"))
+            sheet.cell(row=row_num, column=13, value=field.get("group", ""))
             sheet.cell(row=row_num, column=14, value=field.get("comment", ""))
 
         self._save_workbook(wb, self.beans_file)
@@ -615,15 +681,10 @@ class LubanConfigHelper:
             for row in sheet.iter_rows(values_only=True):  # ## 标题行由 _is_registry_row 排除
                 full_name = row[1]  # B列
                 if isinstance(full_name, str) and self._is_registry_row(row):
-                    tables.append({
-                        "full_name": full_name,
-                        "value_type": self._cell(row, 2),  # C列
-                        "input": self._cell(row, 4),  # E列
-                        "index": self._cell(row, 5),  # F列
-                        "mode": self._cell(row, 6),  # G列
-                        "comment": self._cell(row, 8),  # I列
-                        "source": "__tables__.xlsx"
-                    })
+                    values = self._registry_values(row, "")
+                    tables.append({"full_name": full_name,
+                                   **{name: values[name] for name in self.LISTED_REGISTRY_COLUMNS},
+                                   "source": "__tables__.xlsx"})
                     existing_names.add(full_name)
 
             wb.close()
@@ -719,9 +780,15 @@ class LubanConfigHelper:
                 })
             wb.close()
 
+    def _tables(self) -> List[Dict[str, Any]]:
+        """list_tables 的进程内缓存：每个进程只读一次登记表并扫描一次自动导入；写 __tables__.xlsx 或 # 文件后重读。"""
+        if self._table_cache is None:
+            self._table_cache = self.list_tables()
+        return self._table_cache
+
     def get_table(self, table_name: str) -> Optional[Dict[str, Any]]:
         """获取指定表的定义"""
-        tables = self.list_tables()
+        tables = self._tables()
         for table in tables:
             if table["full_name"] == table_name or table["full_name"].endswith("." + table_name):
                 return table
@@ -796,7 +863,8 @@ class LubanConfigHelper:
                 return False
 
             # 创建自动导入格式的 Excel 文件
-            self._create_table_excel(excel_path, fields, excel_path.stem if vertical else "Sheet1", groups, vertical)
+            self._create_table_excel(excel_path, fields,
+                                     self._vertical_sheet_name(excel_path) if vertical else "Sheet1", groups, vertical)
 
             print(f"✓ 已创建自动导入表: {auto_file_name}")
             print(f"  表名: {table_short_name}")
@@ -852,10 +920,10 @@ class LubanConfigHelper:
                         source_wb.close()
 
         excel_path = data_file
-        # 新建的竖表与工程现有竖表一致：Sheet 名与文件名相同，登记 input 只写文件
+        # 新建的竖表独占文件时登记 input 只写文件
         own_vertical_file = vertical and not sheet_name and not excel_path.exists()
         if not sheet_name:
-            sheet_name = excel_path.stem if own_vertical_file else \
+            sheet_name = self._vertical_sheet_name(excel_path) if own_vertical_file else \
                 full_name.split(".")[-1] if excel_path.exists() else "Sheet1"
         reuse_existing_sheet = False
         if excel_path.exists():
@@ -920,6 +988,11 @@ class LubanConfigHelper:
             print(f"  模式: 纵表")
         return True
 
+    @staticmethod
+    def _vertical_sheet_name(excel_path: Path) -> str:
+        """新建竖表的 Sheet 名等于文件名（不含扩展名），与工程现有竖表一致。"""
+        return excel_path.stem
+
     def check_legacy_tables(self) -> List[Dict[str, Any]]:
         """列出显式注册表，并给出可选自动导入文件名。
 
@@ -928,7 +1001,7 @@ class LubanConfigHelper:
         legacy_tables = []
 
         # 检查 __tables__.xlsx 中的表
-        tables = self.list_tables()
+        tables = self._tables()
         for table in tables:
             input_file = table.get("input", "")
             if input_file and not input_file.startswith("#"):
@@ -1165,7 +1238,7 @@ class LubanConfigHelper:
             data_files = {}
             for data_file, _ in self._resolve_input_paths(str(target_input)):
                 data_files[str(data_file.resolve())] = data_file
-            other_tables = [table for table in self.list_tables()
+            other_tables = [table for table in self._tables()
                             if table.get("full_name") != target_full_name]
             for data_file in data_files.values():
                 if not data_file.exists():
@@ -1251,10 +1324,23 @@ class LubanConfigHelper:
         print(f"  更新属性: {', '.join(updated)}")
         return True
 
-    # __tables__.xlsx 的 C–K 列，B 列为 full_name
-    REGISTRY_COLUMNS = ("value_type", "read_schema_from_file", "input", "index", "mode",
-                        "group", "comment", "tags", "output")
+    # __tables__.xlsx 的 C–K 列 {列名: 说明}，B 列为 full_name；table register 的选项也由它生成
+    REGISTRY_COLUMNS = {"value_type": "记录类名", "read_schema_from_file": "是否从 Excel 读取定义",
+                        "input": "文件列表", "index": "主键", "mode": "模式", "group": "分组 (如 c 或 c,s)",
+                        "comment": "注释", "tags": "标签", "output": "输出文件名"}
     REGISTRY_LAST_COL = 2 + len(REGISTRY_COLUMNS)  # K 列
+    # list_tables 输出的登记列（顺序即输出顺序）
+    LISTED_REGISTRY_COLUMNS = ("value_type", "input", "index", "mode", "comment")
+
+    @classmethod
+    def _registry_values(cls, row: tuple, default: Any = None) -> Dict[str, Any]:
+        """登记行按 REGISTRY_COLUMNS 取 C–K 列的值；空格与缺列取 default。"""
+        return {name: cls._cell(row, 2 + offset, default) for offset, name in enumerate(cls.REGISTRY_COLUMNS)}
+
+    @classmethod
+    def _registry_column(cls, name: str) -> int:
+        """登记列名对应的 1 基列号。"""
+        return 3 + list(cls.REGISTRY_COLUMNS).index(name)
 
     @staticmethod
     def _cell_text(value: Any) -> str:
@@ -1293,8 +1379,8 @@ class LubanConfigHelper:
             sheet = wb.active
             row_num = self._find_registry_row(sheet, full_name)
             if row_num:
-                existing = {name: sheet.cell(row_num, 3 + offset).value
-                            for offset, name in enumerate(self.REGISTRY_COLUMNS)}
+                existing = self._registry_values(next(sheet.iter_rows(
+                    min_row=row_num, max_row=row_num, max_col=self.REGISTRY_LAST_COL, values_only=True)))
                 diffs = [(name, self._cell_text(existing[name]), self._cell_text(columns.get(name)))
                          for name in self.REGISTRY_COLUMNS
                          if self._cell_text(existing[name]) != self._cell_text(columns.get(name))]
@@ -1325,7 +1411,7 @@ class LubanConfigHelper:
                 if not isinstance(value, bool):
                     value = self._cell_text(value) or None
                 # .value 赋值才能清空格；cell(value=None) 不赋值
-                sheet.cell(row=row_num, column=3 + self.REGISTRY_COLUMNS.index(name)).value = value
+                sheet.cell(row=row_num, column=self._registry_column(name)).value = value
             self._save_workbook(wb, self.tables_file)
         finally:
             wb.close()
@@ -1400,89 +1486,137 @@ class LubanConfigHelper:
             if part.strip()
         ]
 
-    def _get_table_excel_path(self, table_name: str, sheet_name: str = None) -> Optional[tuple]:
-        """获取表对应的 Excel 文件路径和 sheet 名
+    # ---------- 数据位置 ----------
 
-        Returns:
-            (excel_path, sheet_name) 或 None
-        """
-        # 先尝试从 __tables__.xlsx 查找
+    def _existing_file(self, path: Path) -> Optional[Path]:
+        """input 解析出的文件；不存在时按文件名在数据目录下查找第一个同名文件，找不到返回 None。"""
+        if path.exists():
+            return path
+        return next(iter(self.data_dir.glob(f"**/{path.name}")), None)
+
+    def _book(self, path: Path) -> Tuple[List[Tuple[str, Any]], str]:
+        """工作簿的 [(Sheet 标题, A1 值)] 与活动 Sheet 标题；每个文件每个进程只读一次，写入后失效。"""
+        key = Path(path).resolve()
+        if key not in self._books:
+            wb = openpyxl.load_workbook(path, read_only=True)
+            try:
+                self._books[key] = ([(ws.title, ws.cell(row=1, column=1).value) for ws in wb.worksheets],
+                                    wb.active.title)
+            finally:
+                wb.close()
+        return self._books[key]
+
+    def _location(self, path: Path, sheet_name: Optional[str] = None) -> DataLocation:
+        """文件里的一个 Sheet（不给时取活动 Sheet）；Sheet 不存在时照样返回，读取时再报“Sheet 不存在”。"""
+        sheets, active = self._book(path)
+        title = sheet_name or active
+        return DataLocation(path, title, self._format_target(path, title),
+                            dict(sheets).get(title) in self.VERTICAL_MARKERS)
+
+    def _find_table(self, table_name: str) -> Optional[Dict[str, Any]]:
+        """按全名或末段找登记表；找不到时按记录类型名找 # 自动导入文件（TbItem 与 Item 都能找到 #Item-*.xlsx）。"""
         table = self.get_table(table_name)
-
         if table:
-            input_val = table.get("input", "")
-            if not input_val or isinstance(input_val, bool):
-                # 尝试从 mode 字段获取
-                mode_str = table.get("mode", "")
-                if mode_str and isinstance(mode_str, str):
-                    # mode 字段直接作为文件名查找
-                    resolved = self.data_dir / mode_str
-                    if resolved.exists():
-                        return (resolved, mode_str)
-                    # 尝试 glob 查找（mode 可能只是文件名部分）
-                    matches = list(self.data_dir.glob(f"**/{mode_str}"))
-                    if matches:
-                        return (matches[0], mode_str)
-                return None
+            return table
+        short_name = table_name.split(".")[-1]
+        record_type = short_name[2:] if short_name.startswith("Tb") else short_name
+        return next((item for item in self._tables()
+                     if item["source"] == "auto-import" and item["value_type"] == record_type), None)
 
-            # 使用 _resolve_input_path 直接构建路径
-            excel_path, resolved_sheet = self._resolve_input_path(input_val)
+    def _locate(self, table_name: str, sheet_name: str = None, target: str = None) -> Optional[TableLocations]:
+        """数据位置的唯一解析入口：所有带表名的命令都经过这里。
 
-            if excel_path.exists():
-                # 确定 sheet 名优先级: 调用者指定 > input 解析 > None
-                final_sheet = sheet_name or resolved_sheet
-                return (excel_path, final_sheet)
+        - 缺省位置：input 整列按一个路径解析，文件不存在时按文件名查找（多文件表因此落在最后一个文件）；
+          Sheet 取 input 的 @Sheet，没有时取活动 Sheet。
+        - 全部位置：缺省位置，加登记表 input 逗号分隔的每个文件：带 @ 只取该 Sheet，否则取文件里全部
+          Luban 横表 / 竖表 Sheet（A1 以 ## 开头；# 开头的 Sheet 是另一张自动导入表，不算）。
+        - --sheet：在缺省文件与全部 input 文件的全部 Sheet 里查找；多个文件重名时抛 LocationError 并列出候选；
+          都没有时仍指向缺省文件，读取时报“Sheet 不存在”。
+        - --target：<相对路径>[@Sheet]，也接受 input 列的 Sheet@<相对路径>（以 .xlsx / .xlsm 结尾的一侧是文件），
+          必须恰好对应全部位置中的一个，否则抛 LocationError 并列出全部位置。
 
-            # 文件不存在，回退到 glob 搜索（兼容旧格式或路径拼写差异）
-            file_name = excel_path.name
-            matches = list(self.data_dir.glob(f"**/{file_name}"))
-            if matches:
-                final_sheet = sheet_name or resolved_sheet
-                return (matches[0], final_sheet)
-
+        表或数据文件找不到时返回 None，由调用方按各自原有文案报错。
+        """
+        table = self._find_table(table_name)
+        if not table or not table.get("input") or isinstance(table.get("input"), bool):
             return None
+        default_path, default_sheet = self._resolve_input_path(table["input"])
+        default_path = self._existing_file(default_path)
+        if not default_path:
+            return None
+        default = self._location(default_path, default_sheet)
 
-        # 尝试从自动导入表查找
-        # 提取表短名
-        short_name = table_name.split(".")[-1] if "." in table_name else table_name
-        # 去掉 Tb 前缀
-        if short_name.startswith("Tb"):
-            record_type = short_name[2:]
+        parts = []
+        if table.get("source") == "__tables__.xlsx":
+            for path, sheet in self._resolve_input_paths(table["input"]):
+                path = self._existing_file(path)
+                if path:
+                    parts.append((path, sheet))
+        locations = [default]
+        for path, sheet in parts:
+            sheets, _ = self._book(path)
+            names = [sheet] if sheet else [title for title, a1 in sheets
+                                           if not title.startswith("#") and str(a1 or "").startswith("##")]
+            for name in names:
+                location = self._location(path, name)
+                if name in dict(sheets) and not any(location.same(known) for known in locations):
+                    locations.append(location)
+
+        if target:
+            if sheet_name:
+                raise LocationError("--target 已含 Sheet，不能同时给出 --sheet")
+            rel, _, target_sheet = (part.strip() for part in target.partition("@"))
+            if target_sheet.lower().endswith((".xlsx", ".xlsm")):
+                rel, target_sheet = target_sheet, rel
+            target_path = (self.data_dir / rel).resolve()
+            candidates = [loc for loc in locations if loc.path.resolve() == target_path
+                          and (not target_sheet or loc.sheet == target_sheet)]
+            if len(candidates) != 1:
+                reason = "所在文件有多个 Sheet，请写成 <相对路径>@Sheet" if candidates else f"不是表 {table_name} 的数据位置"
+                raise LocationError("\n".join([f"--target {target} {reason}；可选:",
+                                               *(f"  {loc.target}" for loc in locations)]))
+            selected = candidates[0]
+        elif sheet_name:
+            paths = []
+            for path in [default_path, *(path for path, _ in parts)]:
+                if not any(path.resolve() == known.resolve() for known in paths):
+                    paths.append(path)
+            hits = [path for path in paths if sheet_name in dict(self._book(path)[0])]
+            if len(hits) > 1:
+                raise LocationError("\n".join([
+                    f"Sheet '{sheet_name}' 在表 {table_name} 的 {len(hits)} 个文件里重名，无法确定位置；"
+                    "候选（--target 写法）:", *(f"  {self._format_target(path, sheet_name)}" for path in hits)]))
+            selected = self._location(hits[0] if hits else default_path, sheet_name)
         else:
-            record_type = short_name
+            selected = default
+        return TableLocations(table_name, table, default, locations, selected, sheet_name, target)
 
-        # 查找 #RecordType-*.xlsx 格式的文件
-        for excel_file in self.data_dir.rglob(f"#*.xlsx"):
-            file_name = excel_file.stem  # 去掉 .xlsx
-            # 解析文件名: #RecordType-Comment
-            if file_name.startswith("#"):
-                name_part = file_name[1:]
-                # 提取 RecordType（去掉 -Comment 部分）
-                if "-" in name_part:
-                    file_record_type = name_part.split("-")[0]
-                else:
-                    file_record_type = name_part
+    def _locate_or_report(self, table_name: str, sheet_name: str = None,
+                          target: str = None) -> Optional[TableLocations]:
+        """_locate；表或数据文件找不到时打印“未找到表”并返回 None。"""
+        located = self._locate(table_name, sheet_name, target)
+        if not located:
+            print(f"错误: 未找到表 {table_name} 的数据文件")
+        return located
 
-                if file_record_type == record_type:
-                    return (excel_file, None)
-
-        return None
+    def _open_sheet(self, location: DataLocation):
+        """可写打开位置所在的工作簿，返回 (工作簿, Sheet)；Sheet 不存在时打印、关闭工作簿并返回 None。"""
+        wb = self._load_writable_workbook(location.path)
+        if location.sheet not in wb.sheetnames:
+            print(f"错误: Sheet '{location.sheet}' 不存在")
+            wb.close()
+            return None
+        return wb, wb[location.sheet]
 
     def list_fields(self, table_name: str, sheet_name: str = None) -> List[Dict[str, Any]]:
         """列出表的所有字段
 
         数据文件缺失或解析失败时返回空列表，而非 None。
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
+        located = self._locate(table_name, sheet_name)
+        if not located:
             return []
-
-        excel_path, actual_sheet = result
-
-        data = self._parse_excel_data(excel_path, actual_sheet)
-        if data:
-            return data.get("fields", [])
-        return []
+        return self._sheet_data(located.selected.path, located.selected.sheet)["fields"]
 
     def _infer_field_group(self, field_name: str, field_type: str) -> str:
         """根据字段名和类型推断默认分组
@@ -1544,7 +1678,11 @@ class LubanConfigHelper:
 
     @staticmethod
     def _compact_field_columns(sheet) -> int:
-        """压缩字段列，保留所有 ##var/##type 行中的结构列和所有数据列。"""
+        """压缩字段列，保留所有 ##var/##type 行中的结构列、表头合并区覆盖的列和所有数据列。
+
+        合并区（如文本表 Content 的 E1:K1）里除左上角外的格在可写模式下读作空值，按空列删掉会让新字段写进合并区，
+        之后可写打开时读不到它。
+        """
         header_rows = []
         data_start = sheet.max_row + 1
         for row in range(1, sheet.max_row + 1):
@@ -1554,9 +1692,11 @@ class LubanConfigHelper:
             else:
                 data_start = row
                 break
+        merged_cols = {col for cells in sheet.merged_cells.ranges if cells.min_row < data_start
+                       for col in range(cells.min_col, cells.max_col + 1)}
         field_cols = []
         for col in range(2, sheet.max_column + 1):
-            has_header = any(
+            has_header = col in merged_cols or any(
                 sheet.cell(row=row, column=col).value not in (None, "")
                 and not (row <= 2 and str(sheet.cell(row=row, column=col).value).startswith("##"))
                 for row in header_rows)
@@ -1628,25 +1768,16 @@ class LubanConfigHelper:
         if not field_group:
             field_group = self._infer_field_group(field_name, field_type)
 
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
-
-        excel_path, actual_sheet = result
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            # 确定 sheet
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             if self._is_vertical_sheet(sheet):
                 # 竖表一字段一行：追加或插到第 position 个字段前，值列留空，用 row update --key 填
@@ -1774,24 +1905,16 @@ class LubanConfigHelper:
             new_group: 新分组（可选）
             sheet_name: Sheet名（多 sheet 文件需要指定）
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
-
-        excel_path, actual_sheet = result
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             # 找到字段列
             field_col = None
@@ -1892,24 +2015,16 @@ class LubanConfigHelper:
             sheet_name: Sheet名（多 sheet 文件需要指定）
             force: 强制删除，跳过确认
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
-
-        excel_path, actual_sheet = result
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             if self._is_vertical_sheet(sheet):
                 # 竖表一字段一行：删除该字段所在行
@@ -1985,24 +2100,16 @@ class LubanConfigHelper:
             field_name: 字段名
             sheet_name: Sheet名（多 sheet 文件需要指定）
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
-
-        excel_path, actual_sheet = result
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             # 找到字段列
             field_col = None
@@ -2047,24 +2154,16 @@ class LubanConfigHelper:
             field_name: 字段名（可以带 ## 前缀或不带）
             sheet_name: Sheet名（多 sheet 文件需要指定）
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
-
-        excel_path, actual_sheet = result
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             # 找到字段列（支持带 ## 前缀或不带）
             field_col = None
@@ -2195,16 +2294,17 @@ class LubanConfigHelper:
         return cells
 
     def _parse_luban_sheet(self, sheet) -> LubanSheetStructure:
-        """统一解析 Luban xlsx 工作表结构
+        """横表模型的唯一构建处：读命令经 _read_sheet 调用，写命令传入已打开的可写 Sheet。
 
-        扫描标题行（##var/##type/##group/##），提取字段定义，
-        检测结构错误（缺失行、列不对齐、数据行 A 列非空等）。
+        扫描标题行（##var/##type/##group/##），提取字段定义；多行 ##var / ##type 只补前一行的空位，
+        子列没有类型时沿用父字段。标题之后的行里，A 列以 ## 开头的注释行和字段列（含数组续列）全空的行
+        不算数据行。检测结构错误（缺失行、列不对齐、数据行 A 列非空等）。竖表不走这里。
 
         Args:
             sheet: openpyxl worksheet 对象
 
         Returns:
-            LubanSheetStructure 标准化解析结果
+            LubanSheetStructure 横表模型
         """
         result = LubanSheetStructure()
 
@@ -2215,8 +2315,10 @@ class LubanConfigHelper:
         comment_rows = []
         header_rows = []  # 首个 ##var 之后的标题行 (标记, 行)，用于数组横向续列
         last_header_row = 0
+        sheet_rows = enumerate(sheet.iter_rows(values_only=True), 1)
+        body = []  # 标题之后的首行，其余行在 Phase 5 接着读
 
-        for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
+        for i, row in sheet_rows:
             cell_a = row[0] if row else None
             if cell_a and str(cell_a).startswith("##"):
                 if var_row is not None:
@@ -2265,6 +2367,7 @@ class LubanConfigHelper:
             else:
                 # 第一个非 ## 行 = 数据起始
                 result.data_start_row = i
+                body.append((i, row))
                 break
 
         if result.data_start_row == 0:
@@ -2320,7 +2423,7 @@ class LubanConfigHelper:
                         field_group = group_row[j]
 
                     result.fields.append(self._with_array_columns({
-                        "index": j - 1,
+                        "index": len(result.fields),
                         "column": j,
                         "name": field_name,
                         "type": field_type or "",
@@ -2328,23 +2431,22 @@ class LubanConfigHelper:
                         "group": field_group
                     }, var_row, header_rows))
 
-        # Phase 5: 数据行 A 列检查
-        if result.data_start_row > 0:
-            for row in sheet.iter_rows(min_row=result.data_start_row, values_only=True):
-                if all(c is None for c in row):
-                    continue  # 跳过空行
-                if row[0] is not None:
-                    # A 列有值 — 可能是标签行(#tag)或格式错误
-                    val_a = str(row[0])
-                    if val_a.startswith("#") and not val_a.startswith("##"):
-                        # 数据标签行，合法
-                        pass
-                    else:
-                        result.format_errors.append(
-                            f"数据行 A 列应为空，实际值为 '{val_a}'"
-                            f"（Luban 要求字段值从 B 列开始）"
-                        )
-                        break  # 只报第一个
+        # Phase 5: 数据行与 A 列检查
+        field_columns = [column for item in result.fields
+                         for column in range(item["column"], item["column"] + len(item.get("langs") or [None]))]
+        result.last_row = result.data_start_row - 1
+        for i, row in body + list(sheet_rows):
+            if any(value is not None for value in row):
+                result.last_row = i
+            if not row or str(row[0] or "").startswith("##"):
+                continue  # Luban 注释行
+            if all((row[column] if column < len(row) else None) is None for column in field_columns):
+                continue  # 空行
+            result.rows.append((i, row))
+        # A 列只能是数据标签（#tag），只报第一个
+        bad_tag = next((row[0] for _, row in result.rows if row[0] is not None and not str(row[0]).startswith("#")), None)
+        if bad_tag is not None:
+            result.format_errors.append(f"数据行 A 列应为空，实际值为 '{bad_tag}'（Luban 要求字段值从 B 列开始）")
 
         # 保存原始行数据供后续使用
         result.var_row = var_row
@@ -2353,77 +2455,58 @@ class LubanConfigHelper:
 
         return result
 
-    def _get_data_start_row(self, sheet) -> int:
-        """获取数据起始行号"""
-        last_header_row = 4  # 默认头部4行（##var, ##type, ##, ##group）
-
-        for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
-            cell_value = row[0]
-            if cell_value and str(cell_value).startswith("##"):
-                last_header_row = i
-            elif cell_value is None or cell_value == "":
-                # 检查该行其他列是否有数据
-                if any(c is not None and c != "" for c in row[1:]):
-                    # 找到数据行（A列为空，但其他列有数据）
-                    return i
-                # 真正的空行，继续查找
-                continue
-            else:
-                # 找到第一个非 ## 开头且非空的行
-                return i
-
-        # 如果没找到，返回头部行+1
-        return last_header_row + 1
-
-    # ---------- 按主键定位与多文件表 ----------
-
-    @staticmethod
-    def _sheet_title(path: Path, sheet_name: Optional[str]) -> str:
-        if sheet_name:
-            return sheet_name
-        wb = openpyxl.load_workbook(path, read_only=True)
+    def _read_sheet(self, path: Path, sheet_name: str):
+        """读入口：横表返回横表模型，竖表返回竖表数据（dict，见 _parse_vertical_data），Sheet 不存在返回 None。"""
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
         try:
-            return wb.active.title
+            if sheet_name not in wb.sheetnames:
+                return None
+            sheet = wb[sheet_name]
+            if self._is_vertical_sheet(sheet):
+                return self._parse_vertical_data(sheet, path)
+            return self._parse_luban_sheet(sheet)
         finally:
             wb.close()
 
-    def _row_locations(self, table, default: Tuple[Path, Optional[str]]) -> List[Tuple[Path, str]]:
-        """表的全部数据位置 (文件, Sheet)，helper 缺省解析到的位置排第一。
+    def _sheet_data(self, path: Path, sheet_name: str, all_langs: bool = False) -> Dict[str, Any]:
+        """横表模型的投影 {"file", "fields", "rows"}；竖表原样返回竖表数据。
 
-        登记表按 input 逗号分隔的每个文件：带 @ 只取该 Sheet，否则取文件里全部 Luban 横表/竖表 Sheet
-        （A1 以 ## 开头；# 开头的 Sheet 是另一张自动导入表，不算）。
+        有横向续列的数组字段在 fields 里带 columns / langs；行值默认只取首列（row list、export、query、
+        table get），all_langs=True（row get）时取全部语言列的列表。
         """
-        first = (default[0], self._sheet_title(*default))
-        locations = [first]
-        parts = self._resolve_input_paths(table.get("input")) \
-            if table and table.get("source") == "__tables__.xlsx" else []
-        for path, sheet in parts:
-            if not path.exists():
-                matches = list(self.data_dir.glob(f"**/{path.name}"))
-                if not matches:
-                    continue
-                path = matches[0]
-            wb = openpyxl.load_workbook(path, read_only=True)
-            try:
-                if sheet:
-                    names = [sheet] if sheet in wb.sheetnames else []
-                else:
-                    names = [ws.title for ws in wb.worksheets if not ws.title.startswith("#")
-                             and str(ws.cell(row=1, column=1).value or "").startswith("##")]
-            finally:
-                wb.close()
-            for name in names:
-                if not any(loc[1] == name and loc[0].resolve() == path.resolve() for loc in locations):
-                    locations.append((path, name))
-        return locations
+        model = self._read_sheet(path, sheet_name)
+        if model is None:
+            print(f"错误: Sheet '{sheet_name}' 不存在")
+            return {"file": str(path), "fields": [], "rows": []}
+        if isinstance(model, dict):
+            return model
+        row_fields = model.fields if all_langs else [{**item, "langs": None} for item in model.fields]
+        return {"file": str(path), "fields": model.fields,
+                "rows": [{item["name"]: self._field_value(row, item) for item in row_fields} for _, row in model.rows]}
+
+    def _data_row_num(self, location: DataLocation, row_index: int) -> Optional[int]:
+        """行索引（row list 的 _index）对应的 Excel 行号；越界时打印有效范围并返回 None。
+
+        与读命令一样经 _read_sheet（缓存值）建模，字段列只有无缓存值的公式时两侧都算空行；竖表没有数据行。
+        """
+        model = self._read_sheet(location.path, location.sheet)
+        rows = model.rows if isinstance(model, LubanSheetStructure) else []
+        count = len(rows)
+        if 0 <= row_index < count:
+            return rows[row_index][0]
+        valid = f"有效范围 0..{count - 1}（同 row list 的 _index）" if count else "表没有数据行"
+        print(f"错误: 行索引 {row_index} 超出范围，{valid}")
+        return None
+
+    # ---------- 按主键定位与多文件表 ----------
 
     def _format_target(self, path: Path, sheet_name: str) -> str:
         return f"{Path(path).resolve().relative_to(self.data_dir.resolve()).as_posix()}@{sheet_name}"
 
-    def _print_duplicates(self, key_text: str, matches) -> None:
-        print(f"错误: {key_text} 出现在 {len(matches)} 处，请先修正重复主键:")
-        for path, name, row_num, _, _ in matches:
-            print(f"  {self._format_target(path, name)} 第 {row_num} 行")
+    @staticmethod
+    def _duplicates_text(key_text: str, hits: List[KeyHit]) -> str:
+        return "\n".join([f"{key_text} 出现在 {len(hits)} 处，请先修正重复主键:",
+                          *(f"  {hit.location.target} 第 {hit.row} 行" for hit in hits)])
 
     @staticmethod
     def _print_conflict(label: str, where: str, diffs) -> None:
@@ -2447,34 +2530,19 @@ class LubanConfigHelper:
         return [index], "single"
 
     def _scan_sheet_rows(self, path: Path, sheet_name: str):
-        """读一个横表 Sheet：返回 (字段, [(Excel 行号, {字段: 值})])；竖表或 Sheet 不存在返回 None。"""
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-        try:
-            if sheet_name not in wb.sheetnames:
-                return None
-            sheet = wb[sheet_name]
-            if self._is_vertical_sheet(sheet):
-                return None
-            structure = self._parse_luban_sheet(sheet)
-            rows = []
-            start = structure.data_start_row
-            for row_num, row in enumerate(sheet.iter_rows(min_row=start, values_only=True), start):
-                if row and str(row[0] or "").startswith("##"):
-                    continue
-                values = {field["name"]: self._field_value(row, field) for field in structure.fields}
-                if any(item is not None for value in values.values()
-                       for item in (value if isinstance(value, list) else [value])):
-                    rows.append((row_num, values))
-            return structure.fields, rows
-        finally:
-            wb.close()
+        """读一个横表 Sheet：返回 (字段, [(Excel 行号, {字段: 值})])，值含全部语言列；竖表或 Sheet 不存在返回 None。"""
+        model = self._read_sheet(path, sheet_name)
+        if not isinstance(model, LubanSheetStructure):
+            return None
+        return model.fields, [(row_num, {field["name"]: self._field_value(row, field) for field in model.fields})
+                              for row_num, row in model.rows]
 
-    def _find_key_rows(self, locations, key_fields: List[str], kind: str,
-                       key_values: Dict[str, Any]) -> List[Tuple[Path, str, int, Dict[str, Any], List]]:
-        """在全部位置按主键找行：联合主键各列都相等，多主键任一列相等。"""
-        matches = []
-        for path, sheet_name in locations:
-            scanned = self._scan_sheet_rows(path, sheet_name)
+    def _find_key_rows(self, locations: List[DataLocation], key_fields: List[str], kind: str,
+                       key_values: Dict[str, Any]) -> List[KeyHit]:
+        """在给出的位置按主键找行：联合主键各列都相等，多主键任一列相等。"""
+        hits = []
+        for location in locations:
+            scanned = self._scan_sheet_rows(location.path, location.sheet)
             if not scanned:
                 continue
             fields, rows = scanned
@@ -2484,37 +2552,30 @@ class LubanConfigHelper:
             check = any if kind == "multi" else all
             for row_num, values in rows:
                 if check(self._compare_value(values.get(name), key_values[name]) for name in key_fields):
-                    matches.append((path, sheet_name, row_num, values, fields))
-        return matches
+                    hits.append(KeyHit(location, row_num, values, fields))
+        return hits
 
-    def _locate_key_row(self, table_name: str, key: Any, sheet_name: str = None):
-        """row update / delete 的 --key：返回 (文件, Sheet, Excel 行号) 或 None（已打印原因）。"""
-        default = self._get_table_excel_path(table_name, sheet_name)
-        if not default:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
-            return None
-        table = self.get_table(table_name)
-        locations = self._row_locations(table, default)
-        if sheet_name:
-            locations = [loc for loc in locations if loc[1] == sheet_name]
-        scanned = self._scan_sheet_rows(*locations[0])
+    def _locate_key_row(self, located: TableLocations, key: Any) -> Optional[KeyHit]:
+        """row update / delete 的 --key：给了 --sheet 只在选中位置找，否则找全部位置；找不到或重复返回 None（已打印原因）。"""
+        locations = [located.selected] if located.sheet else located.locations
+        scanned = self._scan_sheet_rows(locations[0].path, locations[0].sheet)
         if not scanned:
-            print(f"错误: {self._format_target(*locations[0])} 不是横表或 Sheet 不存在，不支持 --key")
+            print(f"错误: {locations[0].target} 不是横表或 Sheet 不存在，不支持 --key")
             return None
+        table = located.table
         key_fields, kind = self._key_fields(table, scanned[0])
         if kind != "single":
-            print(f"错误: 表 {table_name} 的主键不是单字段（index={table.get('index') if table else ''!r}），"
+            print(f"错误: 表 {located.name} 的主键不是单字段（index={table.get('index') if table else ''!r}），"
                   "不支持 --key，请用行索引")
             return None
-        matches = self._find_key_rows(locations, key_fields, kind, {key_fields[0]: key})
-        if not matches:
+        hits = self._find_key_rows(locations, key_fields, kind, {key_fields[0]: key})
+        if not hits:
             print(f"错误: 未找到 {key_fields[0]}={key} 的行")
             return None
-        if len(matches) > 1:
-            self._print_duplicates(f"{key_fields[0]}={key}", matches)
+        if len(hits) > 1:
+            print(f"错误: {self._duplicates_text(f'{key_fields[0]}={key}', hits)}")
             return None
-        path, name, row_num, _, _ = matches[0]
-        return path, name, row_num
+        return hits[0]
 
     def _row_diffs(self, fields, existing: Dict[str, Any], data: Dict[str, Any],
                    lang: Any = None) -> List[Tuple[str, Any, Any]]:
@@ -2543,13 +2604,13 @@ class LubanConfigHelper:
             pairs += [(f"{name}[{langs[index]}]", old[index], value) for index, value in values.items()]
         return [pair for pair in pairs if not same(pair[1], pair[2])]
 
-    def _write_row_cells(self, path: Path, sheet_name: Optional[str], row_num: int, data: Dict[str, Any],
+    def _write_row_cells(self, path: Path, sheet_name: str, row_num: int, data: Dict[str, Any],
                          lang: Any = None) -> List[str]:
         """按主键覆盖已有行：把给出的已知字段写进指定 Excel 行（null 清空该格），返回写入的字段名；
         续列校验失败抛 ValueError 且不写。"""
         wb = self._load_writable_workbook(path)
         try:
-            sheet = wb[sheet_name] if sheet_name else wb.active
+            sheet = wb[sheet_name]
             fields = self._parse_luban_sheet(sheet).fields
             written = [field["name"] for field in fields if field["name"] in data]
             for column, value in self._row_cells(fields, data, lang, clear_null=True):
@@ -2567,15 +2628,12 @@ class LubanConfigHelper:
             raise ValueError("分页参数不能为负数")
         if limit == 0:
             return []
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return None
 
-        excel_path, actual_sheet = result
-
         try:
-            data = self._parse_excel_data(excel_path, actual_sheet)
+            data = self._sheet_data(located.selected.path, located.selected.sheet)
             parsed_rows = data.get("rows", [])
             rows = []
 
@@ -2599,36 +2657,23 @@ class LubanConfigHelper:
     def get_row(self, table_name: str, field: str, value: Any,
                 sheet_name: str = None) -> Optional[Dict[str, Any]]:
         """按字段值查询数据行。"""
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return None
 
-        excel_path, actual_sheet = result
-
+        selected = located.selected
         try:
-            wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return None
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
-
-            is_vertical = self._is_vertical_sheet(sheet)
-            wb.close()
-
-            if is_vertical:
-                return self._get_vertical_table_value(excel_path, actual_sheet, field)
+            if selected.sheet not in dict(self._book(selected.path)[0]):
+                print(f"错误: Sheet '{selected.sheet}' 不存在")
+                return None
+            if selected.vertical:
+                return self._get_vertical_table_value(selected.path, selected.sheet, field)
 
             # 未指定 Sheet 时遍历表的全部文件和 Sheet，缺省位置排第一
-            locations = [result] if sheet_name else self._row_locations(self.get_table(table_name), result)
+            locations = [selected] if sheet_name else located.locations
             fields = []
-            for path, location_sheet in locations:
-                data = self._parse_excel_data(path, location_sheet, all_langs=True)
+            for location in locations:
+                data = self._sheet_data(location.path, location.sheet, all_langs=True)
                 if data.get("vertical"):
                     continue
                 fields += [f["name"] for f in data.get("fields", []) if f["name"] not in fields]
@@ -2648,10 +2693,10 @@ class LubanConfigHelper:
             print(f"错误: {e}")
             return None
 
-    def _get_vertical_table_value(self, excel_path: Path, sheet_name: Optional[str],
+    def _get_vertical_table_value(self, excel_path: Path, sheet_name: str,
                                   field_name: str) -> Optional[Dict[str, Any]]:
         """从竖表取一个字段的类型、注释、分组和值（版式见 ``_parse_vertical_data``）。"""
-        fields = self._parse_excel_data(excel_path, sheet_name)["fields"]
+        fields = self._sheet_data(excel_path, sheet_name)["fields"]
         for field in fields:
             if field["name"] == field_name:
                 return {key: field[key] for key in ("name", "type", "comment", "group", "value")}
@@ -2690,15 +2735,12 @@ class LubanConfigHelper:
             raise ValueError("分页参数不能为负数")
         if limit == 0:
             return []
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return None
 
-        excel_path, actual_sheet = result
-
         try:
-            data = self._parse_excel_data(excel_path, actual_sheet)
+            data = self._sheet_data(located.selected.path, located.selected.sheet)
             fields = [f["name"] for f in data.get("fields", [])]
 
             for cond_field in conditions.keys():
@@ -2726,181 +2768,127 @@ class LubanConfigHelper:
             print(f"错误: {e}")
             return None
 
-    def _is_vertical_location(self, path: Path, sheet_name: Optional[str]) -> bool:
-        wb = openpyxl.load_workbook(path, read_only=True)
-        try:
-            if sheet_name and sheet_name not in wb.sheetnames:
-                return False
-            return self._is_vertical_sheet(wb[sheet_name] if sheet_name else wb.active)
-        finally:
-            wb.close()
-
+    ID_FIELD = "id"  # 智能插入按这个字段名（不分大小写）排序
     VERTICAL_ROW_HINT = "竖表（单例表）没有数据行：加字段用 field add，删字段用 field delete，改值用 row update --key <字段名>"
 
     def add_row(self, table_name: str, data: Dict[str, Any], sheet_name: str = None,
                 smart_insert: bool = True, update: bool = False, target: str = None,
-                lang: Any = None, target_hint: bool = True) -> bool:
-        """按主键幂等添加数据行。
+                lang: Any = None) -> bool:
+        """row add：按主键幂等添加一行（规则见 _upsert_row）并打印结果。
 
-        主键查重覆盖表的全部文件和 Sheet：同主键同内容跳过，不同内容报错并列差异，
-        update=True 时只覆盖给出的字段（null 清空）。target 为 "<相对路径>[@Sheet]"，也接受
-        __tables__.xlsx input 列的 "Sheet@<相对路径>"；缺省写入 helper 解析到的位置，
-        多位置表打印一次提示（target_hint=False 时不打印，供批量调用只提示一次）。
-        有横向续列的数组字段：JSON 数组写、比给出的前几列，lang 只写、只比那一列，单值同首列。
+        target 为 "<相对路径>[@Sheet]"，也接受 __tables__.xlsx input 列的 "Sheet@<相对路径>"；
+        缺省写入 helper 解析到的位置，多位置表打印一次提示。
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name, target)
+        if not located:
             return False
+        self._print_location_hint(located)
+        return self._report_upsert(located, data, smart_insert, update, lang)
 
-        if result[0].suffix.lower() == ".xlsm":
-            print("错误: 不允许用 openpyxl 的 row add 修改 .xlsm；请使用 xlsm edit 通过 Excel COM 在副本上操作")
+    def _row_write_refusal(self, location: DataLocation) -> Optional[str]:
+        """写数据行前的位置检查：.xlsm 与竖表不能写，返回原因；能写返回 None。"""
+        if location.path.suffix.lower() == ".xlsm":
+            return "不允许用 openpyxl 的 row add 修改 .xlsm；请使用 xlsm edit 通过 Excel COM 在副本上操作"
+        if location.vertical:
+            return self.VERTICAL_ROW_HINT
+        return None
+
+    def _print_location_hint(self, located: TableLocations) -> None:
+        """多位置表且没给 --target 时提示本次写入位置；row add、batch rows、import 各打一次，写不了的位置不提示。"""
+        count = len(located.scope())
+        if not located.target and count > 1 and self._row_write_refusal(located.selected) is None:
+            print(f"提示: 表 {located.name} 有 {count} 个数据位置，本次写入 "
+                  f"{located.selected.target}；可用 --target <相对路径>[@Sheet] 指定")
+
+    def _report_upsert(self, located: TableLocations, data: Dict[str, Any], smart_insert: bool = True,
+                       update: bool = False, lang: Any = None) -> bool:
+        """row add、batch rows、import 的逐行写入：调 _upsert_row 并打印结果；跳过、覆盖、追加返回 True。"""
+        try:
+            outcome = self._upsert_row(located, data, update, lang, smart_insert)
+        except RowWriteError as error:
+            print(f"错误: {error}")
             return False
-        if self._is_vertical_location(*result):
-            print(f"错误: {self.VERTICAL_ROW_HINT}")
+        if outcome.kind == "conflict":
+            self._print_conflict(f"{outcome.key_text} 已存在", outcome.where, outcome.diffs)
             return False
+        if outcome.kind == "skipped":
+            print(f"✓ 已存在，跳过: {outcome.key_text}（{outcome.where}）")
+        elif outcome.kind == "updated":
+            print(f"✓ 已覆盖: {outcome.key_text}（{outcome.where}，写入 {', '.join(outcome.written)}）")
+        else:
+            id_key = self._id_key(data)
+            print(f"✓ 已添加数据行（ID: {data[id_key]}）" if smart_insert and id_key is not None else "✓ 已添加数据行")
+        return True
 
-        table = self.get_table(table_name)
-        locations = self._row_locations(table, result)
-        if target:
-            if sheet_name:
-                print("错误: --target 已含 Sheet，不能同时给出 --sheet")
-                return False
-            # 以 .xlsx / .xlsm 结尾的一侧是文件，两种顺序都能用
-            rel, _, target_sheet = (part.strip() for part in target.partition("@"))
-            if target_sheet.lower().endswith((".xlsx", ".xlsm")):
-                rel, target_sheet = target_sheet, rel
-            target_path = (self.data_dir / rel).resolve()
-            candidates = [loc for loc in locations if loc[0].resolve() == target_path
-                          and (not target_sheet or loc[1] == target_sheet)]
-            if len(candidates) != 1:
-                reason = "所在文件有多个 Sheet，请写成 <相对路径>@Sheet" if candidates else f"不是表 {table_name} 的数据位置"
-                print(f"错误: --target {target} {reason}；可选:")
-                for path, name in locations:
-                    print(f"  {self._format_target(path, name)}")
-                return False
-            result = candidates[0]
-        elif len(locations) > 1 and target_hint:
-            print(f"提示: 表 {table_name} 有 {len(locations)} 个数据位置，本次写入 "
-                  f"{self._format_target(*locations[0])}；可用 --target <相对路径>[@Sheet] 指定")
+    def _upsert_row(self, located: TableLocations, data: Dict[str, Any], update: bool = False,
+                    lang: Any = None, smart_insert: bool = True) -> UpsertOutcome:
+        """按主键 upsert 一行，不打印；单行与批量共用。
 
-        scanned = self._scan_sheet_rows(result[0], self._sheet_title(*result))
+        主键查重覆盖 located.scope()（选中位置排第一）：同主键同内容跳过；内容不同时 update=False 返回冲突和
+        逐列差异，update=True 只覆盖给出的字段（null 清空）。没有主键、主键没给全或没命中时在选中位置追加。
+        有横向续列的数组字段：JSON 数组写、比给出的前几列，lang 只写、只比那一列，单值同首列。
+        写不了（.xlsm、竖表、续列越界、主键重复、写文件失败）时抛 RowWriteError，不写任何格。
+        """
+        selected = located.selected
+        refusal = self._row_write_refusal(selected)
+        if refusal:
+            raise RowWriteError(refusal)
+        scanned = self._scan_sheet_rows(selected.path, selected.sheet)
         if scanned:
+            fields = scanned[0]
             try:  # 先校验续列写入，越界或超长时不写任何格
-                self._row_cells(scanned[0], data, lang)
+                self._row_cells(fields, data, lang)
             except ValueError as error:
-                print(f"错误: {error}")
-                return False
-            key_fields, kind = self._key_fields(table, scanned[0])
+                raise RowWriteError(str(error)) from None
+            key_fields, kind = self._key_fields(located.table, fields)
             if key_fields and all(data.get(name) is not None for name in key_fields):
                 key_text = ", ".join(f"{name}={data[name]}" for name in key_fields)
-                matches = self._find_key_rows(locations, key_fields, kind, data)
-                if len(matches) > 1:
-                    self._print_duplicates(key_text, matches)
-                    return False
-                if matches:
-                    path, name, row_num, existing, fields = matches[0]
-                    where = f"{self._format_target(path, name)} 第 {row_num} 行"
-                    try:
-                        diffs = self._row_diffs(fields, existing, data, lang)
+                hits = self._find_key_rows(located.scope(), key_fields, kind, data)
+                if len(hits) > 1:
+                    raise RowWriteError(self._duplicates_text(key_text, hits))
+                if hits:
+                    hit = hits[0]
+                    where = f"{hit.location.target} 第 {hit.row} 行"
+                    try:  # 匹配位置的续列可能与写入位置不同
+                        diffs = self._row_diffs(hit.fields, hit.values, data, lang)
                         if not diffs:
-                            print(f"✓ 已存在，跳过: {key_text}（{where}）")
-                            return True
+                            return UpsertOutcome("skipped", key_text, where)
                         if not update:
-                            self._print_conflict(f"{key_text} 已存在", where, diffs)
-                            return False
-                        written = self._write_row_cells(path, name, row_num, data, lang)
-                    except ValueError as error:  # 匹配位置的续列与写入位置不同
-                        print(f"错误: {error}")
-                        return False
-                    print(f"✓ 已覆盖: {key_text}（{where}，写入 {', '.join(written)}）")
-                    return True
+                            return UpsertOutcome("conflict", key_text, where, diffs=diffs)
+                        written = self._write_row_cells(hit.location.path, hit.location.sheet, hit.row, data, lang)
+                    except ValueError as error:
+                        raise RowWriteError(str(error)) from None
+                    return UpsertOutcome("updated", key_text, where, written=written)
+        self._append_row(selected, data, smart_insert, lang)
+        return UpsertOutcome("appended")
 
-        return self._append_row(result[0], result[1], data, smart_insert, lang)
+    def _append_row(self, location: DataLocation, data: Dict[str, Any],
+                    smart_insert: bool = True, lang: Any = None) -> None:
+        """在指定位置加一行（不查重），失败抛 RowWriteError。
 
-    def _append_row(self, excel_path: Path, actual_sheet: Optional[str], data: Dict[str, Any],
-                    smart_insert: bool = True, lang: Any = None) -> bool:
-        """在指定文件和 Sheet 追加或按 id 智能插入一行（不查重）。"""
+        位置取自横表模型：smart_insert 且给了整数 id 时插在第一个 id 更大的数据行之前，否则写在最后一个
+        非空行之后（表尾预格式化的空白行不算）。
+        """
+        excel_path = location.path
         try:
             wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
-
+        except Exception as error:
+            raise RowWriteError(str(error)) from None
+        try:
+            if location.sheet not in wb.sheetnames:
+                raise RowWriteError(f"Sheet '{location.sheet}' 不存在")
+            sheet = wb[location.sheet]
             structure = self._parse_luban_sheet(sheet)
-            fields = structure.fields
-            cells = self._row_cells(fields, data, lang)
-            data_start = structure.data_start_row or self._get_data_start_row(sheet)
+            cells = self._row_cells(structure.fields, data, lang)
 
-            insert_row = None
-            primary_key = "id"
-            field_map = {str(field["name"]).lower(): field for field in fields}
-            primary_field = field_map.get(primary_key)
+            insert_row = self._id_insert_row(structure, data) if smart_insert else None
+            if insert_row:
+                sheet.insert_rows(insert_row)
+            else:
+                insert_row = structure.last_row + 1
 
-            if smart_insert and primary_field:
-                data_key = next((key for key in data.keys() if str(key).lower() == primary_key), None)
-                if data_key is not None:
-                    try:
-                        new_id = int(data[data_key]) if data[data_key] is not None else None
-                        if new_id is not None:
-                            existing_ids = []
-                            max_id = None
-                            id_col_idx = primary_field["column"] + 1
-
-                            for row_num in range(data_start, sheet.max_row + 1):
-                                first_col = sheet.cell(row=row_num, column=1).value
-                                if first_col == "##":
-                                    continue
-                                cell_val = sheet.cell(row=row_num, column=id_col_idx).value
-                                if cell_val is not None:
-                                    try:
-                                        existing_id = int(cell_val)
-                                        existing_ids.append((existing_id, row_num))
-                                        if max_id is None or existing_id > max_id:
-                                            max_id = existing_id
-                                    except (ValueError, TypeError):
-                                        pass
-
-                            if max_id is None or new_id > max_id:
-                                # 以最后一条实际数据为边界，不能使用 max_row：表格常带有
-                                # 预格式化空白行，否则新增数据会被放到很远的空白区域。
-                                last_data_row = data_start - 1
-                                for r in range(data_start, sheet.max_row + 1):
-                                    if any(sheet.cell(row=r, column=c).value is not None
-                                           for c in range(2, sheet.max_column + 1)):
-                                        last_data_row = r
-                                insert_row = last_data_row + 1
-                            else:
-                                for existing_id, row_num in existing_ids:
-                                    if new_id < existing_id:
-                                        insert_row = row_num
-                                        sheet.insert_rows(insert_row)
-                                        break
-
-                                if insert_row is None:
-                                    insert_row = max(data_start, max(
-                                        (r for r in range(data_start, sheet.max_row + 1)
-                                         if any(sheet.cell(row=r, column=c).value is not None
-                                                for c in range(2, sheet.max_column + 1))),
-                                        default=data_start - 1) + 1)
-                    except (ValueError, TypeError):
-                        pass
-
-            if insert_row is None:
-                insert_row = max(data_start, max(
-                    (r for r in range(data_start, sheet.max_row + 1)
-                     if any(sheet.cell(row=r, column=c).value is not None
-                            for c in range(2, sheet.max_column + 1))),
-                    default=data_start - 1) + 1)
-
-            # 只复制上一条数据行的样式，避免新增空白行破坏表格视觉结构。
-            if insert_row > data_start:
+            # 只复制上一行的样式，避免新增空白行破坏表格视觉结构。
+            if insert_row > structure.data_start_row:
                 for col in range(1, sheet.max_column + 1):
                     source_cell = sheet.cell(row=insert_row - 1, column=col)
                     target_cell = sheet.cell(row=insert_row, column=col)
@@ -2911,20 +2899,39 @@ class LubanConfigHelper:
 
             for column, value in cells:
                 sheet.cell(row=insert_row, column=column).value = value
-
             self._save_workbook(wb, excel_path)
+        except RowWriteError:
+            raise
+        except Exception as error:
+            raise RowWriteError(str(error)) from None
+        finally:
             wb.close()
 
-            if smart_insert and any(str(key).lower() == primary_key for key in data.keys()):
-                data_key = next((key for key in data.keys() if str(key).lower() == primary_key), primary_key)
-                print(f"✓ 已添加数据行（ID: {data.get(data_key)}）")
-            else:
-                print("✓ 已添加数据行")
-            return True
+    @classmethod
+    def _id_key(cls, names) -> Optional[Any]:
+        """名字里不分大小写等于 id 的第一个（智能插入与“已添加数据行（ID: …）”按它取 id）。"""
+        return next((name for name in names if str(name).lower() == cls.ID_FIELD), None)
 
-        except Exception as e:
-            print(f"错误: {e}")
-            return False
+    @classmethod
+    def _id_insert_row(cls, structure: LubanSheetStructure, data: Dict[str, Any]) -> Optional[int]:
+        """按 id 有序插入的 Excel 行号：第一个 id 大于给出 id 的数据行；表没有 id 字段、没给整数 id
+        或给出的 id 不小于全部已有 id 时返回 None（追加到表尾）。"""
+        id_field = {str(item["name"]).lower(): item for item in structure.fields}.get(cls.ID_FIELD)
+        id_key = cls._id_key(data)
+        if id_field is None or id_key is None:
+            return None
+        try:
+            new_id = int(data[id_key])
+        except (ValueError, TypeError):
+            return None
+        column = id_field["column"]
+        for row_num, row in structure.rows:
+            try:
+                if column < len(row) and row[column] is not None and new_id < int(row[column]):
+                    return row_num
+            except (ValueError, TypeError):
+                continue
+        return None
 
     def update_row(self, table_name: str, row_index: Optional[int], data: Dict[str, Any],
                    sheet_name: str = None, key: Any = None, lang: Any = None) -> bool:
@@ -2935,51 +2942,41 @@ class LubanConfigHelper:
         if (row_index is None) == (key is None):
             print("错误: 行索引与 --key 必须且只能给出一个")
             return False
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
-        if self._is_vertical_location(*result):
+        selected = located.selected
+        if selected.vertical:
             if key is None:
                 print("错误: 竖表（单例表）按字段名改值：row update <表> --key <字段名> --data '{\"value\": 值}'")
                 return False
-            return self._update_vertical_value(*result, str(key), data)
+            return self._update_vertical_value(selected.path, selected.sheet, str(key), data)
         if key is not None:
-            located = self._locate_key_row(table_name, key, sheet_name)
-            if not located:
+            hit = self._locate_key_row(located, key)
+            if not hit:
                 return False
-            path, name, row_num = located
             try:
-                written = self._write_row_cells(path, name, row_num, data, lang)
+                written = self._write_row_cells(hit.location.path, hit.location.sheet, hit.row, data, lang)
             except ValueError as error:
                 print(f"错误: {error}")
                 return False
             if not written:
                 print(f"错误: 未找到可更新字段: {', '.join(map(str, data.keys()))}")
                 return False
-            print(f"✓ 已更新 {self._format_target(path, name)} 第 {row_num} 行（主键 {key}，写入 {', '.join(written)}）")
+            print(f"✓ 已更新 {hit.location.target} 第 {hit.row} 行（主键 {key}，写入 {', '.join(written)}）")
             return True
 
-        excel_path, actual_sheet = result
+        excel_path = selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
+            opened = self._open_sheet(selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
             structure = self._parse_luban_sheet(sheet)
-            data_start = structure.data_start_row or self._get_data_start_row(sheet)
-            target_row = data_start + row_index
-
-            if target_row > sheet.max_row:
-                print(f"错误: 行索引 {row_index} 超出范围")
+            target_row = self._data_row_num(selected, row_index)
+            if target_row is None:
                 wb.close()
                 return False
 
@@ -3003,7 +3000,7 @@ class LubanConfigHelper:
             print(f"错误: {e}")
             return False
 
-    def _update_vertical_value(self, path: Path, sheet_name: Optional[str], field_name: str,
+    def _update_vertical_value(self, path: Path, sheet_name: str, field_name: str,
                                data: Dict[str, Any]) -> bool:
         """竖表按字段名只改值列；--data 写 {"value": 值} 或 {"<字段名>": 值}。"""
         if not isinstance(data, dict) or len(data) != 1 or next(iter(data)) not in ("value", field_name):
@@ -3015,7 +3012,7 @@ class LubanConfigHelper:
             print(f"错误: {error}")
             return False
         try:
-            sheet = wb[sheet_name] if sheet_name else wb.active
+            sheet = wb[sheet_name]
             fields = self._parse_vertical_data(sheet, path)["fields"]
             field = next((item for item in fields if item["name"] == field_name), None)
             if not field:
@@ -3042,55 +3039,43 @@ class LubanConfigHelper:
         if (row_index is None) == (key is None):
             print("错误: 行索引与 --key 必须且只能给出一个")
             return False
-        default = self._get_table_excel_path(table_name, sheet_name)
-        if not default:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
-        if self._is_vertical_location(*default):
+        if located.selected.vertical:
             print(f"错误: {self.VERTICAL_ROW_HINT}")
             return False
         if key is not None:
-            located = self._locate_key_row(table_name, key, sheet_name)
-            if not located:
+            hit = self._locate_key_row(located, key)
+            if not hit:
                 return False
-            path, name, row_num = located
-            where = f"{self._format_target(path, name)} 第 {row_num} 行"
+            where = f"{hit.location.target} 第 {hit.row} 行"
             if not force and input(f"确认删除 {where}（主键 {key}）？(y/n): ").lower() != "y":
                 print("已取消")
                 return False
             try:
-                wb = self._load_writable_workbook(path)
+                wb = self._load_writable_workbook(hit.location.path)
             except ValueError as error:
                 print(f"错误: {error}")
                 return False
             try:
-                wb[name].delete_rows(row_num)
-                self._save_workbook(wb, path)
+                wb[hit.location.sheet].delete_rows(hit.row)
+                self._save_workbook(wb, hit.location.path)
             finally:
                 wb.close()
             print(f"✓ 已删除 {where}（主键 {key}）")
             return True
 
-        excel_path, actual_sheet = default
+        excel_path = located.selected.path
 
         try:
-            wb = self._load_writable_workbook(excel_path)
+            opened = self._open_sheet(located.selected)
+            if not opened:
+                return False
+            wb, sheet = opened
 
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
-
-            # 找到目标行
-            data_start = self._get_data_start_row(sheet)
-            target_row = data_start + row_index
-
-            if target_row > sheet.max_row:
-                print(f"错误: 行索引 {row_index} 超出范围")
+            target_row = self._data_row_num(located.selected, row_index)
+            if target_row is None:
                 wb.close()
                 return False
 
@@ -3126,9 +3111,7 @@ class LubanConfigHelper:
             fields: 字段列表，格式 [{"name": "field1", "type": "int", "comment": "注释"}, ...]
             sheet_name: Sheet名
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        if not self._locate_or_report(table_name, sheet_name):
             return False
 
         success_count = 0
@@ -3154,14 +3137,15 @@ class LubanConfigHelper:
             rows: 数据行列表
             sheet_name: Sheet名
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
 
+        if rows:
+            self._print_location_hint(located)
         success_count = 0
-        for index, data in enumerate(rows):
-            if self.add_row(table_name, data, sheet_name, target_hint=index == 0):
+        for data in rows:
+            if self._report_upsert(located, data):
                 success_count += 1
 
         print(f"✓ 批量添加完成: {success_count}/{len(rows)} 行数据")
@@ -3229,13 +3213,18 @@ class LubanConfigHelper:
                 "replace 模式未实现；拒绝悄悄追加。请先确认明确的逐行修改范围。"
             )
 
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
+            return False
+
+        self._print_location_hint(located)
         success_count = 0
-        for index, row in enumerate(rows):
+        for row in rows:
             if not isinstance(row, dict):
                 print(f"警告: 跳过非对象行: {row}")
                 continue
             data = {k: v for k, v in row.items() if not str(k).startswith("_")}
-            if self.add_row(table_name, data, sheet_name, target_hint=index == 0):
+            if self._report_upsert(located, data):
                 success_count += 1
 
         print(f"✓ 导入完成: {success_count}/{len(rows)} 行")
@@ -3260,29 +3249,23 @@ class LubanConfigHelper:
         }
 
         # 检查表是否存在
-        result_path = self._get_table_excel_path(table_name, sheet_name)
-        if not result_path:
+        located = self._locate(table_name, sheet_name)
+        if not located:
             result["valid"] = False
             result["errors"].append(f"表 {table_name} 不存在或没有对应的数据文件")
             return result
 
-        excel_path, actual_sheet = result_path
+        excel_path, actual_sheet = located.selected.path, located.selected.sheet
 
         try:
-            wb = openpyxl.load_workbook(excel_path)
+            structure = self._read_sheet(excel_path, actual_sheet)
+            if structure is None:
+                result["valid"] = False
+                result["errors"].append(f"Sheet '{actual_sheet}' 不存在")
+                return result
 
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    result["valid"] = False
-                    result["errors"].append(f"Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return result
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
-
-            if self._is_vertical_sheet(sheet):
-                fields = self._parse_vertical_data(sheet, excel_path)["fields"]
+            if isinstance(structure, dict):  # 竖表
+                fields = structure["fields"]
                 if not fields:
                     result["warnings"].append("表没有定义字段")
                 for field in fields:
@@ -3290,12 +3273,8 @@ class LubanConfigHelper:
                         if field["value"] is not None else None
                     if error:
                         result["errors"].append(error)
-                wb.close()
                 result["valid"] = not result["errors"]
                 return result
-
-            # 使用统一解析器
-            structure = self._parse_luban_sheet(sheet)
 
             # 将结构错误/警告合并到结果
             result["errors"].extend(structure.format_errors)
@@ -3305,27 +3284,14 @@ class LubanConfigHelper:
             if not structure.fields:
                 result["warnings"].append("表没有定义字段")
 
-            # 数据行值类型校验
-            if structure.data_start_row > 0 and structure.fields:
-                row_idx = 0
-                for row in sheet.iter_rows(min_row=structure.data_start_row, values_only=True):
-                    if all(c is None for c in row[1:len(structure.fields)+1]):
-                        continue
-
-                    for field in structure.fields:
-                        col_idx = field.get("column", field["index"] + 1)
-                        if col_idx < len(row):
-                            value = row[col_idx]
-                            field_type = field["type"]
-
-                            if value is not None:
-                                error = self._validate_value(value, field_type, field["name"], row_idx)
-                                if error:
-                                    result["errors"].append(error)
-
-                    row_idx += 1
-
-            wb.close()
+            # 数据行值类型校验：行号同 row list 的 _index
+            for row_idx, (_, row) in enumerate(structure.rows):
+                for field in structure.fields:
+                    value = row[field["column"]] if field["column"] < len(row) else None
+                    if value is not None:
+                        error = self._validate_value(value, field["type"], field["name"], row_idx)
+                        if error:
+                            result["errors"].append(error)
 
         except Exception as e:
             result["valid"] = False
@@ -3366,7 +3332,7 @@ class LubanConfigHelper:
 
     def validate_all(self) -> Dict[str, Any]:
         """验证所有表"""
-        tables = self.list_tables()
+        tables = self._tables()
         results = {
             "total": len(tables),
             "valid": 0,
@@ -3394,25 +3360,18 @@ class LubanConfigHelper:
 
     def cleanup_trailing_blank_rows(self, table_name: str, sheet_name: str = None,
                                     apply: bool = False) -> bool:
-        """Remove only fully blank rows after the last real data row in an XLSX sheet."""
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
-            print(f"错误: 未找到表 {table_name} 的数据文件")
+        """只删表尾空行：最后一个非空行（数据行、## 注释行或任何有值的行）之后、各列都为空的行。"""
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
-        excel_path, actual_sheet = result
+        excel_path = located.selected.path
         if excel_path.suffix.lower() == ".xlsm":
             print("错误: .xlsm 必须使用 Excel COM 流程清理，不能用 openpyxl 删除行")
             return False
         try:
             wb = self._load_writable_workbook(excel_path)
-            sheet = wb[actual_sheet] if actual_sheet else wb.active
-            structure = self._parse_luban_sheet(sheet)
-            data_start = structure.data_start_row or self._get_data_start_row(sheet)
-            last_data = data_start - 1
-            for row in range(data_start, sheet.max_row + 1):
-                if any(sheet.cell(row=row, column=col).value is not None
-                       for col in range(2, sheet.max_column + 1)):
-                    last_data = row
+            sheet = wb[located.selected.sheet]
+            last_data = self._parse_luban_sheet(sheet).last_row
             remove_count = max(0, sheet.max_row - last_data)
             print(json.dumps({"table": table_name, "sheet": sheet.title,
                               "last_data_row": last_data,
@@ -3460,7 +3419,7 @@ class LubanConfigHelper:
                         index[ref].append(f"{bean_name}.{field['name']}")
 
         # 索引表 — 优先通过 value_type 关联到已索引的 Bean，避免解析数据文件
-        tables = self.list_tables()
+        tables = self._tables()
         for table in tables:
             table_name = table["full_name"]
             value_type = table.get("value_type", "")
@@ -4159,41 +4118,27 @@ class LubanConfigHelper:
 
     # ==================== 数据标签过滤 ====================
 
-    def list_data_tags(self, table_name: str, sheet_name: str = None) -> List[Dict[str, Any]]:
-        """列出表中所有使用的数据标签"""
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
+    def list_data_tags(self, table_name: str, sheet_name: str = None) -> Union[Dict[str, Any], List[Any]]:
+        """列出表中所有使用的数据标签：{"table", "tags", "tagged_rows"}；找不到表时为空列表。"""
+        located = self._locate(table_name, sheet_name)
+        if not located:
             return []
 
-        excel_path, actual_sheet = result
-        wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
-
-        # 找到数据起始行
-        data_start = self._get_data_start_row(sheet)
-
+        model = self._read_sheet(located.selected.path, located.selected.sheet)
         tags = set()
         tagged_rows = []
 
-        for i, row in enumerate(sheet.iter_rows(min_row=data_start, values_only=True), start=0):
-            # 第一列是标签列（如果有的话）
-            first_cell = row[0] if row else None
-            if first_cell and isinstance(first_cell, str) and first_cell.startswith('#'):
-                # ## 表示永久注释，其他 #tag 表示标签
-                if first_cell != "##":
-                    tag = first_cell[1:]  # 去掉 #
-                    tags.add(tag)
-                    tagged_rows.append({"row": i, "tag": tag})
-
-        wb.close()
+        # 数据行 A 列的 #tag 是数据标签（## 注释行不在数据行里）；row 与 row list 的 _index 同源
+        for index, (_, row) in enumerate(model.rows if isinstance(model, LubanSheetStructure) else []):
+            first_cell = row[0]
+            if isinstance(first_cell, str) and first_cell.startswith("#"):
+                tag = first_cell[1:]  # 去掉 #
+                tags.add(tag)
+                tagged_rows.append({"row": index, "tag": tag})
 
         return {
             "table": table_name,
-            "tags": list(tags),
+            "tags": sorted(tags),
             "tagged_rows": tagged_rows
         }
 
@@ -4206,23 +4151,17 @@ class LubanConfigHelper:
             row_index: 行索引
             tag: 标签名（不含 #）
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
+        excel_path = located.selected.path
+        opened = self._open_sheet(located.selected)
+        if not opened:
+            return False
+        wb, sheet = opened
 
-        excel_path, actual_sheet = result
-        wb = self._load_writable_workbook(excel_path)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
-
-        data_start = self._get_data_start_row(sheet)
-        target_row = data_start + row_index
-
-        if target_row > sheet.max_row:
-            print(f"错误: 行索引 {row_index} 超出范围")
+        target_row = self._data_row_num(located.selected, row_index)
+        if target_row is None:
             wb.close()
             return False
 
@@ -4245,28 +4184,22 @@ class LubanConfigHelper:
     def untag_row(self, table_name: str, row_index: int,
                   sheet_name: str = None) -> bool:
         """移除数据行的标签"""
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
+        located = self._locate_or_report(table_name, sheet_name)
+        if not located:
             return False
+        excel_path = located.selected.path
+        opened = self._open_sheet(located.selected)
+        if not opened:
+            return False
+        wb, sheet = opened
 
-        excel_path, actual_sheet = result
-        wb = self._load_writable_workbook(excel_path)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
-
-        data_start = self._get_data_start_row(sheet)
-        target_row = data_start + row_index
-
-        if target_row > sheet.max_row:
-            print(f"错误: 行索引 {row_index} 超出范围")
+        target_row = self._data_row_num(located.selected, row_index)
+        if target_row is None:
             wb.close()
             return False
 
-        # 清除标签
-        sheet.cell(row=target_row, column=1, value=None)
+        # 清除标签（cell(..., value=None) 不会写入，要直接赋值）
+        sheet.cell(row=target_row, column=1).value = None
 
         self._save_workbook(wb, excel_path)
         wb.close()
@@ -4279,17 +4212,12 @@ class LubanConfigHelper:
     def list_field_variants(self, table_name: str, field_name: str,
                             sheet_name: str = None) -> List[str]:
         """列出字段的变体"""
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
+        located = self._locate(table_name, sheet_name)
+        if not located:
             return []
 
-        excel_path, actual_sheet = result
-        wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
+        wb = openpyxl.load_workbook(located.selected.path, read_only=True, data_only=True)
+        sheet = wb[located.selected.sheet]
 
         # 在标题行查找变体字段
         var_row = list(sheet.iter_rows(min_row=1, max_row=1, values_only=True))[0]
@@ -4321,17 +4249,13 @@ class LubanConfigHelper:
             field_name: 字段名
             variant: 变体名（如 zh, en）
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
+        located = self._locate(table_name, sheet_name)
+        if not located:
             return False
 
-        excel_path, actual_sheet = result
+        excel_path = located.selected.path
         wb = self._load_writable_workbook(excel_path)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
+        sheet = wb[located.selected.sheet]
 
         # 找到原字段列
         var_row = list(sheet.iter_rows(min_row=1, max_row=1, values_only=True))[0]
@@ -4383,17 +4307,13 @@ class LubanConfigHelper:
             field_name: 字段名
             enable: True 添加 * 前缀，False 移除
         """
-        result = self._get_table_excel_path(table_name, sheet_name)
-        if not result:
+        located = self._locate(table_name, sheet_name)
+        if not located:
             return False
 
-        excel_path, actual_sheet = result
+        excel_path = located.selected.path
         wb = self._load_writable_workbook(excel_path)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
+        sheet = wb[located.selected.sheet]
 
         # 找到字段列
         var_row_num = 1
@@ -4990,103 +4910,10 @@ class LubanConfigHelper:
             return {"error": f"未知主题: {topic}", "available_topics": list(guides.keys())}
 
     def get_table_data(self, table_name: str) -> Optional[Dict[str, Any]]:
-        resolved = self._get_table_excel_path(table_name)
-        if not resolved:
+        located = self._locate(table_name)
+        if not located:
             return None
-        path, sheet_name = resolved
-        return self._parse_excel_data(path, sheet_name)
-
-    def _parse_excel_data(self, excel_file: Path, sheet_name: str = None, all_langs: bool = False) -> Dict[str, Any]:
-        """解析 Excel 文件为数据结构，保留字段对应的原始 Excel 列号。
-
-        有横向续列的数组字段在 fields 里带 columns / langs；行值默认只取首列（row list、export、query
-        的既有输出），all_langs=True（row get）时取全部语言列的列表。
-        """
-        wb = openpyxl.load_workbook(excel_file, read_only=True, data_only=True)
-
-        if sheet_name:
-            if sheet_name not in wb.sheetnames:
-                print(f"错误: Sheet '{sheet_name}' 不存在")
-                wb.close()
-                return {"file": str(excel_file), "fields": [], "rows": []}
-            sheet = wb[sheet_name]
-        else:
-            sheet = wb.active
-
-        if self._is_vertical_sheet(sheet):
-            data = self._parse_vertical_data(sheet, excel_file)
-            wb.close()
-            return data
-
-        data = {
-            "file": str(excel_file),
-            "fields": [],
-            "rows": []
-        }
-
-        var_row = None
-        type_row = None
-        group_row = None
-        desc_rows = []
-        data_start_row = None
-        header_rows = []  # 首个 ##var 之后的标题行 (标记, 行)，用于数组横向续列
-
-        for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
-            marker = row[0] if row else None
-            if var_row is not None and marker and str(marker).startswith("##"):
-                header_rows.append((marker, list(row)))
-            if marker == "##var":
-                if var_row is None:
-                    var_row = list(row)
-            elif marker == "##type":
-                type_row = list(row)
-            elif marker == "##group":
-                group_row = list(row)
-            elif marker == "##":
-                desc_rows.append(list(row))
-            elif marker and str(marker).startswith("##"):
-                continue
-            elif var_row and type_row:
-                data_start_row = i
-                break
-
-        if var_row and type_row:
-            for col in range(1, len(var_row)):
-                field_name = var_row[col] if col < len(var_row) else None
-                if not field_name or str(field_name).startswith("##"):
-                    continue
-
-                field_type = type_row[col] if col < len(type_row) and type_row[col] is not None else ""
-                comments = []
-                for desc_row in desc_rows:
-                    if col < len(desc_row) and desc_row[col]:
-                        comments.append(str(desc_row[col]))
-
-                field_group = None
-                if group_row and col < len(group_row):
-                    field_group = group_row[col]
-
-                data["fields"].append(self._with_array_columns({
-                    "index": len(data["fields"]),
-                    "column": col,
-                    "name": field_name,
-                    "type": field_type,
-                    "comment": " ".join(comments) if comments else "",
-                    "group": field_group
-                }, var_row, header_rows))
-
-        if data_start_row and data["fields"]:
-            row_fields = data["fields"] if all_langs else [{**f, "langs": None} for f in data["fields"]]
-            field_columns = [col for f in row_fields
-                             for col in range(f["column"], f["column"] + len(f.get("langs") or [None]))]
-            for row in sheet.iter_rows(min_row=data_start_row, values_only=True):
-                if all((row[col] if col < len(row) else None) is None for col in field_columns):
-                    continue
-
-                data["rows"].append({field["name"]: self._field_value(row, field) for field in row_fields})
-
-        wb.close()
-        return data
+        return self._sheet_data(located.selected.path, located.selected.sheet)
 
     @classmethod
     def _is_vertical_sheet(cls, sheet) -> bool:
@@ -5153,7 +4980,7 @@ class LubanConfigHelper:
         cache_data = {
             "enums": self.list_enums(),
             "beans": self.list_beans(),
-            "tables": self.list_tables(),
+            "tables": self._tables(),
             "hashes": {
                 "enums": self.get_file_hash(self.enums_file),
                 "beans": self.get_file_hash(self.beans_file),
@@ -5198,9 +5025,20 @@ def _parse_fields_arg(fields_str: str) -> list:
             print(f"错误: JSON 解析失败: {e}")
             return []
 
-    # CSV 简写格式: name:type:comment,name:type:comment
+    # CSV 简写格式: name:type:comment,name:type:comment；只在方括号、圆括号外的逗号处切分，
+    # 类型里的 #range=[0,255]、(list#sep=,) 保持完整
+    items, depth, start = [], 0, 0
+    for index, char in enumerate(fields_str):
+        if char in "[(":
+            depth += 1
+        elif char in "])":
+            depth = max(depth - 1, 0)
+        elif char == "," and depth == 0:
+            items.append(fields_str[start:index])
+            start = index + 1
+    items.append(fields_str[start:])
     fields = []
-    for field_str in fields_str.split(","):
+    for field_str in items:
         parts = field_str.split(":")
         if not parts[0].strip():
             continue
@@ -5306,6 +5144,14 @@ def edit_xlsm_with_excel(source: str, output: str, changes: list) -> bool:
 
 
 def main():
+    try:
+        return _run()
+    except LocationError as error:  # --sheet 重名、--target 无效：任何带表名的命令都以退出码 1 结束
+        print(f"错误: {error}")
+        return 1
+
+
+def _run():
     parser = argparse.ArgumentParser(description="DGame Luban 配置编辑器辅助脚本")
     parser.add_argument("--data-dir", default="GameConfig/Datas", help="DGame 数据目录路径")
 
@@ -5395,16 +5241,11 @@ def main():
     table_register = table_subparsers.add_parser(
         "register", help="只登记表（不建源表）；同名同内容跳过，不同内容报错，--update 覆盖给出的列")
     table_register.add_argument("name", metavar="NAME", help="表全名 (如 TbItemConfig)")
-    table_register.add_argument("--value-type", help="C 列 记录类名")
-    table_register.add_argument("--read-schema-from-file", choices=["true", "false", ""],
-                                help="D 列 是否从 Excel 读取定义")
-    table_register.add_argument("--input", help="E 列 文件列表")
-    table_register.add_argument("--index", help="F 列 主键")
-    table_register.add_argument("--mode", help="G 列 模式")
-    table_register.add_argument("--group", help="H 列 分组 (如 c 或 c,s)")
-    table_register.add_argument("--comment", help="I 列 注释")
-    table_register.add_argument("--tags", help="J 列 标签")
-    table_register.add_argument("--output", help="K 列 输出文件名")
+    # C–K 列各一个选项，由 REGISTRY_COLUMNS 生成，dest 即列名（--value-type → value_type）
+    for offset, (column, label) in enumerate(LubanConfigHelper.REGISTRY_COLUMNS.items()):
+        table_register.add_argument(f"--{column.replace('_', '-')}", dest=column,
+                                    choices=["true", "false", ""] if column == "read_schema_from_file" else None,
+                                    help=f"{get_column_letter(3 + offset)} 列 {label}")
     table_register.add_argument("--update", action="store_true", help="同名不同内容时覆盖给出的列")
     table_unregister = table_subparsers.add_parser("unregister", help="只删登记行，不动源表")
     table_unregister.add_argument("name", metavar="NAME", help="表全名")
@@ -6226,9 +6067,9 @@ def main():
             result = helper.list_data_tags(args.table, sheet_name)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.tag_command == "add":
-            helper.tag_row(args.table, args.index, args.tag, sheet_name)
+            return 0 if helper.tag_row(args.table, args.index, args.tag, sheet_name) else 1
         elif args.tag_command == "remove":
-            helper.untag_row(args.table, args.index, sheet_name)
+            return 0 if helper.untag_row(args.table, args.index, sheet_name) else 1
 
     # 字段变体操作
     elif args.command == "variant":

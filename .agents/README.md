@@ -9,7 +9,8 @@
 - `skills/fantasy-setup/SKILL.md`：.NET 项目接入 Fantasy
 - `skills/fantasy-add-message/SKILL.md`：新增协议消息与双端导出
 - `skills/fantasy-unity/SKILL.md`：Unity 客户端连接、请求与推送订阅
-- `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`、`skills/repo-maintain/SKILL.md`：功能设计、串行实现、维护收尾三个用户入口，共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
+- `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`、`skills/repo-maintain/SKILL.md`：功能设计、串行实现、维护收尾三个功能入口
+- `skills/dispatch/SKILL.md`：多线并行时的调度入口，在主 checkout 的 `main` 上运行；四个用户入口共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
 
 技能目录遵循 Agent Skills 结构：入口为 `SKILL.md`，详细资料放在 `references/`，可执行辅助脚本放在 `scripts/`。`agents/openai.yaml` 只提供 Codex 的界面元数据，不影响 Claude Code 读取 `SKILL.md`。
 
@@ -131,13 +132,17 @@ python -X utf8 .agents/scripts/workflow.py worktree-env
 python -X utf8 .agents/scripts/workflow.py worktree-env --apply
 ```
 
-逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成，`.claude/skills/` 只提示运行接入脚本。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。在主 checkout 里运行报告无需补齐。合并门槛在 worktree 里先做同样的只读检查，缺 `unity.exe` 或 `LubanTools/` 时首步 blocked，其余缺项只提示。
+逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。
+
+项目技能入口按与接入脚本相同的筛选逐个核对 `.claude/skills/<技能名>`：指向本 checkout `.agents/skills/<技能名>` 的链接为 present，不存在为 missing，普通目录为 copy（旧副本），指向别处的链接为 elsewhere。`--apply` 对 missing 建链接（Windows 用 Junction）；elsewhere 只删链接本身再建；copy 先确认是普通目录、不是链接，再删副本目录并建链接。`.claude/skills/` 下不对应任何技能的条目只报告，同名的普通文件、或整个 `.claude/skills` 本身是链接时记为 manual，留给人工处理。
+
+在主 checkout 里运行报告无需补齐。合并门槛在 worktree 里先做同样的只读检查，缺 `unity.exe` 或 `LubanTools/` 时首步 blocked，其余缺项和技能入口问题只提示。
 
 ## 写入与配置导表
 
 原生 Unity 写入先读取目标，明确工程、命令、输入和影响路径；支持 `dry_run` 时直接预览，无该参数时展示具体变更范围。普通任务内操作使用已有授权，删除、覆盖、设置、依赖、平台和真实构建遵守仓库授权要求。
 
-Luban 生产导表继续使用 preview、approve、apply。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`approve --by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
+Luban 生产导表继续使用 preview、approve、apply。审批记录对应一次用户授权：用户在对话中确认，调用 `/feature-build` 时 spec 与 tickets 范围内的导表，或调度代用户确认（`对话 #<issue>`，issue 里注明）；`approve --by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。范围或输入变化后重新核对授权；所有入口超时后先查询实际状态，不自动重放。
 
 Luban 的 validate/test 使用隔离目录，生产导表见 [luban-dev](skills/luban-dev/SKILL.md)；目标、隔离、审批指纹、逐端失败、退出码与下一步见 [Workflow 导表](skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
@@ -163,7 +168,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 | 内容 | 唯一来源 | Codex | Claude Code |
 |---|---|---|---|
 | 规则 | 各目录的 `AGENTS.md` | 原生读取 | 同目录 `CLAUDE.md` 只有一行 `@AGENTS.md` |
-| 项目技能 | `.agents/skills/<技能名>/` | 原生发现 | `.claude/skills/<技能名>` 目录链接，由接入脚本生成 |
+| 项目技能 | `.agents/skills/<技能名>/` | 原生发现 | `.claude/skills/<技能名>` 目录链接，主 checkout 由接入脚本生成，worktree 由 `worktree-env --apply` 生成 |
 | Matt 技能 | 用户级 mattpocock-skills 插件；三个入口按路径读仓库内 `.agents/skills/mattpocock/` 副本 | 插件 | 插件 |
 | MCP | `unity-cli-mcp`、`luban`、`rider` | `.codex/config.toml` | `.mcp.json`，工具限制写在 `.claude/settings.json` |
 
@@ -178,7 +183,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 新克隆仓库后在根目录执行一次接入脚本，之后修改技能正文或 `git pull` 都不需要重跑；新增或改名技能目录时再执行：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1
 ```
 
-脚本为 `.agents/skills/` 下每个含 `SKILL.md` 的目录创建链接（Windows 用无需管理员权限的 Junction），跳过辅助的 skill-creator，遇到已有的非链接目录时拒绝覆盖。`.claude/skills/` 中的本机链接不提交。
+脚本是不带 BOM 的 UTF-8，用 PowerShell 7（`pwsh`）运行；Windows PowerShell 5.1（`powershell`）按本机代码页读中文，会报解析错误。脚本为 `.agents/skills/` 下每个含 `SKILL.md` 的目录创建链接（Windows 用无需管理员权限的 Junction），跳过辅助的 skill-creator，遇到已有的非链接目录时拒绝覆盖；worktree 里改用 `worktree-env --apply`，它把旧副本和指向别处的链接换成本 checkout 的链接（见[新 worktree 的环境](#新-worktree-的环境)）。`.claude/skills/` 中的本机链接不提交。
