@@ -1324,9 +1324,10 @@ class LubanConfigHelper:
         print(f"  更新属性: {', '.join(updated)}")
         return True
 
-    # __tables__.xlsx 的 C–K 列，B 列为 full_name
-    REGISTRY_COLUMNS = ("value_type", "read_schema_from_file", "input", "index", "mode",
-                        "group", "comment", "tags", "output")
+    # __tables__.xlsx 的 C–K 列 {列名: 说明}，B 列为 full_name；table register 的选项也由它生成
+    REGISTRY_COLUMNS = {"value_type": "记录类名", "read_schema_from_file": "是否从 Excel 读取定义",
+                        "input": "文件列表", "index": "主键", "mode": "模式", "group": "分组 (如 c 或 c,s)",
+                        "comment": "注释", "tags": "标签", "output": "输出文件名"}
     REGISTRY_LAST_COL = 2 + len(REGISTRY_COLUMNS)  # K 列
     # list_tables 输出的登记列（顺序即输出顺序）
     LISTED_REGISTRY_COLUMNS = ("value_type", "input", "index", "mode", "comment")
@@ -1339,7 +1340,7 @@ class LubanConfigHelper:
     @classmethod
     def _registry_column(cls, name: str) -> int:
         """登记列名对应的 1 基列号。"""
-        return 3 + cls.REGISTRY_COLUMNS.index(name)
+        return 3 + list(cls.REGISTRY_COLUMNS).index(name)
 
     @staticmethod
     def _cell_text(value: Any) -> str:
@@ -5230,17 +5231,11 @@ def _run():
     table_register = table_subparsers.add_parser(
         "register", help="只登记表（不建源表）；同名同内容跳过，不同内容报错，--update 覆盖给出的列")
     table_register.add_argument("name", metavar="NAME", help="表全名 (如 TbItemConfig)")
-    # dest 即 LubanConfigHelper.REGISTRY_COLUMNS 的列名
-    table_register.add_argument("--value-type", dest="value_type", help="C 列 记录类名")
-    table_register.add_argument("--read-schema-from-file", dest="read_schema_from_file", choices=["true", "false", ""],
-                                help="D 列 是否从 Excel 读取定义")
-    table_register.add_argument("--input", dest="input", help="E 列 文件列表")
-    table_register.add_argument("--index", dest="index", help="F 列 主键")
-    table_register.add_argument("--mode", dest="mode", help="G 列 模式")
-    table_register.add_argument("--group", dest="group", help="H 列 分组 (如 c 或 c,s)")
-    table_register.add_argument("--comment", dest="comment", help="I 列 注释")
-    table_register.add_argument("--tags", dest="tags", help="J 列 标签")
-    table_register.add_argument("--output", dest="output", help="K 列 输出文件名")
+    # C–K 列各一个选项，由 REGISTRY_COLUMNS 生成，dest 即列名（--value-type → value_type）
+    for offset, (column, label) in enumerate(LubanConfigHelper.REGISTRY_COLUMNS.items()):
+        table_register.add_argument(f"--{column.replace('_', '-')}", dest=column,
+                                    choices=["true", "false", ""] if column == "read_schema_from_file" else None,
+                                    help=f"{get_column_letter(3 + offset)} 列 {label}")
     table_register.add_argument("--update", action="store_true", help="同名不同内容时覆盖给出的列")
     table_unregister = table_subparsers.add_parser("unregister", help="只删登记行，不动源表")
     table_unregister.add_argument("name", metavar="NAME", help="表全名")
