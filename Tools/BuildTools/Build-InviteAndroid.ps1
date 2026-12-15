@@ -1,5 +1,5 @@
 param(
-    # 实际部署映射，放仓库外（见 Invite/invite.sample.json）；客户端入口取 entryHost（没有时为连接地址），认证端口取拓扑。
+    # 实际部署映射，放仓库外（见 Invite/invite.sample.json）；客户端入口取 entryHost（没有时为连接地址），认证端口取拓扑（映射的 fantasy，默认 B1 拓扑）。
     [Parameter(Mandatory)] [string] $Mapping,
     [Parameter(Mandatory)] [string] $PackageVersion,
     # APK 输出路径（建议仓库外或 .agents/runs/ 下）。
@@ -65,7 +65,7 @@ New-Item -ItemType Directory -Path $stage, (Split-Path $apk) -Force | Out-Null
 Export-InviteLuban client (Join-Path $stage 'luban')
 $entry = Get-InviteClientEntry $map (Get-InviteEntryAddress $map)
 $injected = Join-Path $stage 'tbfuncparamconfig.bytes'
-$output = @(& dotnet $InviteDeployDll client-config $injected (Join-Path $stage 'luban') (Split-Path $target) $map.environment $entry $InviteFantasy 2>&1)
+$output = @(& dotnet $InviteDeployDll client-config $injected (Join-Path $stage 'luban') (Split-Path $target) $map.environment $entry (Get-InviteFantasy $map) 2>&1)
 $output | ForEach-Object { "$_".Replace($entry, '<入口地址>') }
 if ($LASTEXITCODE -ne 0) { throw '客户端功能参数表未通过检查' }
 

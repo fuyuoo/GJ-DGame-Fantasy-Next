@@ -30,6 +30,14 @@ function Read-InviteMapping([string] $Path) {
     $mapping
 }
 
+# 部署拓扑：映射的可选字段 fantasy 是相对 Tools/BuildTools 的路径（如 Invite/Fantasy.invite-b2.jsonc），没有时用 B1 的 Invite/Fantasy.invite.jsonc。
+function Get-InviteFantasy($Mapping) {
+    if (-not $Mapping.PSObject.Properties['fantasy']) { return $InviteFantasy }
+    $path = Join-Path (Split-Path $PSScriptRoot) "$($Mapping.fantasy)"
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "部署映射的拓扑不存在：$($Mapping.fantasy)" }
+    (Resolve-Path -LiteralPath $path).Path
+}
+
 # Luban 内测变体导出（只导 Binary，代码沿用本提交已生成的那份）到仓库外的暂存目录，不碰生产导表目录。
 function Export-InviteLuban([ValidateSet('client', 'server')] [string] $Side, [string] $Target) {
     Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction SilentlyContinue
