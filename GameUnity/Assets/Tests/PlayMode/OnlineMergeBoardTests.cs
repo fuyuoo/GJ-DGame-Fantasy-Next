@@ -348,7 +348,7 @@ public sealed partial class OnlineMergeBoardTests
         var first = FirstMergeablePair(session);
         int sound = MergeSound(first);
         yield return Drag(first.Source, first.Target);
-        yield return AssertOutput(log, mark, sound, 1, 1, (40, 120), "在线合成");
+        yield return AssertOutput(log, mark, sound, 1, 1, ProductionHaptic(BoardHapticLevel.Medium), "在线合成");
         yield return WaitForPresentation(session);
         yield return online.AssertConfirmedAsPredicted("在线合成");
 
@@ -361,7 +361,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return Drag(second.Source, second.Target);
         Assert.That(Feedback(), Does.Contain("待同步 1"), "合成留在本地等待补发");
         Assert.That(log.HapticsSince(mark), Has.Length.EqualTo(1), "断网续玩：合成当下就震");
-        yield return AssertOutput(log, mark, sound, 1, 1, (40, 120), "断网续玩合成");
+        yield return AssertOutput(log, mark, sound, 1, 1, ProductionHaptic(BoardHapticLevel.Medium), "断网续玩合成");
         var offline = log.Mark();
         // 自动重连按服务器快照校验并恢复，再补发积压的合成。
         yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,

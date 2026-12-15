@@ -21,12 +21,12 @@ internal static class BoardRejectionFeedbackCases
     ];
 
     /// <summary>自 <paramref name="from"/> 起收到恰好一条 <paramref name="cause"/>，它前面紧挨着那句原提示，没有新的起飞合成反馈。</summary>
-    private static void AssertCue(Board board, int from, MergeSoundCause cause, int cell, string tip, string what)
+    private static void AssertCue(Board board, int from, MergeSoundCause cause, string tip, string what)
     {
         var cues = board.View.Cues.Skip(from).ToArray();
         Check.Equal(1, cues.Length, $"{what}：一条声音意图");
-        Check.Equal(new FakeCue(cause, 0, cell, board.View.Tips.Count, board.View.StaminaPopups, board.View.Plays.Count,
-            board.View.Feedbacks.Count), cues[0], $"{what}：起因、操作、格子，原提示已给出，没有新表现与触感");
+        Check.Equal(new FakeCue(cause, 0, board.View.Tips.Count, board.View.StaminaPopups, board.View.Plays.Count,
+            board.View.Feedbacks.Count), cues[0], $"{what}：起因、操作，原提示已给出，没有新表现与触感");
         Check.Equal(tip, board.View.Tips[^1], $"{what}：原提示");
     }
 
@@ -46,7 +46,7 @@ internal static class BoardRejectionFeedbackCases
             int from = board.View.Cues.Count;
             board.Logic.Tap(0);
             Check.Equal(MergeRejection.EmitterCharging, board.Session.Submitted[^1].Rejection, $"第 {round} 次：充能中被拒");
-            AssertCue(board, from, MergeSoundCause.ChargingRejected, 0, ChargingTip, $"第 {round} 次");
+            AssertCue(board, from, MergeSoundCause.ChargingRejected, ChargingTip, $"第 {round} 次");
         }
         Check.Equal(committed, board.Session.Committed.Count, "被拒不产出");
     }
@@ -63,7 +63,7 @@ internal static class BoardRejectionFeedbackCases
         int from = board.View.Cues.Count;
         board.Logic.Tap(0);
         Check.Equal(MergeRejection.BoardFull, board.Session.Submitted[^1].Rejection, "点击发射器满盘");
-        AssertCue(board, from, MergeSoundCause.BoardFullRejected, 0, BoardFullTip, "点击发射器满盘");
+        AssertCue(board, from, MergeSoundCause.BoardFullRejected, BoardFullTip, "点击发射器满盘");
 
         Check.True(board.Logic.StoreToBag(1), "收一枚进背包");
         Check.True(board.Session.TrySubmit(MergeCommand.GmPutPiece(1, Other, 0), out var put) && put == MergeRejection.None, "GM 填回满盘");
@@ -74,11 +74,11 @@ internal static class BoardRejectionFeedbackCases
         from = board.View.Cues.Count;
         board.Logic.TakeFromBag(0);
         Check.Equal((MergeCommand.TakeFromBag(0), MergeRejection.BoardFull), board.Session.Submitted[^1], "背包取出满盘");
-        AssertCue(board, from, MergeSoundCause.BoardFullRejected, -1, BoardFullTip, "背包取出满盘");
+        AssertCue(board, from, MergeSoundCause.BoardFullRejected, BoardFullTip, "背包取出满盘");
         from = board.View.Cues.Count;
         board.Logic.ClaimReward();
         Check.Equal((MergeCommand.ClaimReward(Plain), MergeRejection.BoardFull), board.Session.Submitted[^1], "临时奖励仓领取满盘");
-        AssertCue(board, from, MergeSoundCause.BoardFullRejected, -1, BoardFullTip, "临时奖励仓领取满盘");
+        AssertCue(board, from, MergeSoundCause.BoardFullRejected, BoardFullTip, "临时奖励仓领取满盘");
 
         from = board.View.Cues.Count;
         foreach (var claim in new Action[] { () => board.Logic.TakeFromBag(0), board.Logic.ClaimReward })
@@ -106,7 +106,7 @@ internal static class BoardRejectionFeedbackCases
         Check.True(!board.Logic.StoreToBag(2), "满包：返回假，界面回源");
         Check.Equal(MergeRejection.BagFull, board.Session.Submitted[^1].Rejection, "满包被拒");
         Check.Equal(Other, board.Session.State.Cells[2], "棋子留在原格");
-        AssertCue(board, from, MergeSoundCause.BagFullRejected, 2, BagFullTip, "满包");
+        AssertCue(board, from, MergeSoundCause.BagFullRejected, BagFullTip, "满包");
 
         from = board.View.Cues.Count;
         Check.True(!board.Logic.StoreToBag(0), "发射器不能入包");

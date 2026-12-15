@@ -36,12 +36,12 @@ namespace GameLogic
             m_ends.Clear();
         }
 
-        /// <summary>逻辑时间走到 <paramref name="time"/>：返回截止秒不晚于它的发射器所在格（升序），各只报这一次。</summary>
-        public IReadOnlyList<int> Advance(long time)
+        /// <summary>逻辑时间走到 <paramref name="time"/>：返回截止秒不晚于它的发射器个数，各只报这一次。</summary>
+        public int Advance(long time)
         {
             m_due.Clear();
             if (!Observing || time <= m_reached)
-                return m_due;
+                return 0;
 
             m_reached = time;
             foreach (var (cell, end) in m_ends)
@@ -49,10 +49,9 @@ namespace GameLogic
                 if (end <= time)
                     m_due.Add(cell);
             }
-            m_due.Sort();
             foreach (int cell in m_due)
                 m_ends.Remove(cell);
-            return m_due;
+            return m_due.Count;
         }
 
         /// <summary>按一条提交生效后的状态重建跟踪。</summary>

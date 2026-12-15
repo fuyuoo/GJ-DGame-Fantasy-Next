@@ -35,8 +35,7 @@ namespace GameLogic
         /// 界面按客户端配置换成音效，出错自己兜住、不抛出。
         /// </summary>
         /// <param name="operation">跳过充能为本页被接受的操作序号；拒绝与自然恢复不是被接受的操作，为 0。</param>
-        /// <param name="cell">涉及的棋盘格：被拒操作的源格（背包取出、领取为 -1）、恢复或跳过的发射器所在格。</param>
-        void Cue(MergeSoundCause cause, long operation, int cell);
+        void Cue(MergeSoundCause cause, long operation);
 
         /// <summary>
         /// 播放新一天弹窗（日历从 <paramref name="oldDay"/> 翻到 <paramref name="newDay"/>），立即返回。领日奖励的其余表现全部播完、
@@ -452,8 +451,8 @@ namespace GameLogic
                 m_charges.Start(m_session.Project());
                 return;
             }
-            foreach (int cell in m_charges.Advance(m_session.LogicalTime))
-                m_view.Cue(MergeSoundCause.ChargeRecovered, 0, cell);
+            for (int due = m_charges.Advance(m_session.LogicalTime); due > 0; due--)
+                m_view.Cue(MergeSoundCause.ChargeRecovered, 0);
         }
 
         /// <summary>棋盘格的拖拽钩子：拿起时为真，松手时为假；松手后再判一次空闲提交。</summary>
@@ -986,7 +985,7 @@ namespace GameLogic
                 _ => null
             };
             if (cause != null)
-                m_view.Cue(cause.Value, 0, command.Kind is MergeCommandType.TapEmitter or MergeCommandType.StoreToBag ? command.A : -1);
+                m_view.Cue(cause.Value, 0);
         }
 
         /// <summary>这一格的棋子现在能不能拖起来：可拖起，且没有在播放表现。</summary>
@@ -1016,7 +1015,7 @@ namespace GameLogic
             foreach (var item in commit.Events)
             {
                 if (operation != 0 && item.Kind == MergeEventKind.ChargeSkipped)
-                    m_view.Cue(MergeSoundCause.ChargeSkipped, operation, item.Target);
+                    m_view.Cue(MergeSoundCause.ChargeSkipped, operation);
             }
 
             // 两个相同气泡交换时，原格的棋子和到期时间可能完全没变。按事件立即撤销旧目标。

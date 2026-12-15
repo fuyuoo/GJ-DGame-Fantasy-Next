@@ -40,8 +40,8 @@ namespace GameLogic
         private readonly MergeIconCache m_icons = new();
         // 成功发射与合成的音效与触感；加载过的音频关页时卸载。
         private readonly MergeFeedbackOutput m_feedback = new();
-        // 特殊落地飘字，按需从模板克隆、播完复用。来源上飘 1 世界单位，按 1 世界单位 = 106.87 设计像素换算（同奖励飞行）。
-        private const float LANDING_TIP_RISE = 106.87f;
+        // 特殊落地飘字，按需从模板克隆、播完复用。来源上飘 1 世界单位。
+        private const float LANDING_TIP_RISE = MergeDesign.SOURCE_WORLD_UNIT;
         private readonly List<MergeLandingTip> m_landingTips = new();
         // 离线棋盘才有，保存、清空按钮只在离线时显示。
         private OfflineMergeBoardSession m_offline;
@@ -392,7 +392,14 @@ namespace GameLogic
             complete(false);
         }
 
-        void IMergeBoardView.Feedback(MergeFeedback feedback)
+        // 声音、设备或特效出错只记日志，落地与解锁照常（见 MergeFeedbackOutput.Guard）。
+        void IMergeBoardView.Feedback(MergeFeedback feedback) => MergeFeedbackOutput.Guard(feedback, () => ShowFeedback(feedback));
+
+        // 拒绝、自然恢复、跳过充能：只播配置的音效，不震。
+        void IMergeBoardView.Cue(MergeSoundCause cause, long operation) =>
+            MergeFeedbackOutput.Guard(cause, () => m_feedback.Cue(cause, operation));
+
+        private void ShowFeedback(MergeFeedback feedback)
         {
             if (feedback.Kind != MergeFeedbackKind.Land)
             {
@@ -401,21 +408,11 @@ namespace GameLogic
             }
             if (m_feedback.Land(feedback) is not { } tier)
                 return;
-            // 来源 TransmitterEffectHandle：命中时在普通落地之外追加高档粒子与分档飘字；表现出错只记日志，落地与解锁照常。
-            try
-            {
-                var cell = m_grid.Cell(feedback.Cell);
-                cell.PlayHighTierLanding();
-                ShowLandingTip(cell.rectTransform, tier);
-            }
-            catch (Exception error)
-            {
-                DLogger.Error($"棋盘特殊落地表现出错（{feedback}）：{error}");
-            }
+            // 来源 TransmitterEffectHandle：命中时在普通落地之外追加高档粒子与分档飘字。
+            var cell = m_grid.Cell(feedback.Cell);
+            cell.PlayHighTierLanding();
+            ShowLandingTip(cell.rectTransform, tier);
         }
-
-        // 拒绝、自然恢复、跳过充能：只播配置的音效，不震。
-        void IMergeBoardView.Cue(MergeSoundCause cause, long operation, int cell) => m_feedback.Cue(cause, operation);
 
         /// <summary>
         /// 落点上方起播一条分档飘字（来源 UI_FlyTips，挂在棋盘飞行层）：文字、颜色、底影与皇冠取档位配置，随棋盘缩放，
@@ -590,6 +587,9 @@ namespace GameLogic
 
     internal static class MergeDesign
     {
+        /// <summary>来源 1 世界单位折合的设计像素（E6）：来源按世界单位写的位移、弧高按它换算。</summary>
+        public const float SOURCE_WORLD_UNIT = 106.87f;
+
         /// <summary>来源界面运行时根节点宽 1080，Design 节点按此宽度整体缩放到本工程画布，这里补齐高度。</summary>
         /// <param name="window">窗口根节点。</param>
         /// <param name="design">窗口的 Design 节点（各窗口的生成字段 <c>m_rectDesign</c>）。</param>

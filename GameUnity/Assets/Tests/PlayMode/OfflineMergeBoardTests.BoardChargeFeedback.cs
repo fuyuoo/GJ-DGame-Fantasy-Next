@@ -43,7 +43,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return AssertCueSounds(log, mark, MergeSoundCause.ChargeRecovered, SOUND_CHARGE_RECOVERED, 1, "自然恢复");
         Assert.That(ChargeActive(CH_EMITTER), Is.False, "遮罩消失");
         yield return Capture("board-charge-recovered");
-        yield return new WaitForSeconds(1.5f);
+        yield return NextLogicalSecond(session, "恢复后逻辑时间再走一秒");
         Assert.That(Recovered(log, mark).Count(), Is.EqualTo(1), "之后不再响");
 
         yield return ChargeEmitter(CH_EMITTER, value => end = value);
@@ -57,7 +57,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Recovered(log, mark).Any(), "移动交换后到截止秒发起恢复声", CH_CHARGE_SECONDS + 3);
         yield return AssertCueSounds(log, mark, MergeSoundCause.ChargeRecovered, SOUND_CHARGE_RECOVERED, 1, "移动交换后的自然恢复");
         Assert.That(ChargeActive(CH_PRODUCT), Is.False, "交换后的格子遮罩消失");
-        yield return new WaitForSeconds(1f);
+        yield return NextLogicalSecond(session, "恢复后逻辑时间再走一秒");
         Assert.That(Recovered(log, mark).Count(), Is.EqualTo(1), "只响一次");
 
         yield return ChargeEmitter(CH_PRODUCT, value => end = value);
@@ -101,7 +101,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Board().IsVisible, "棋盘页重新露出");
         Assert.That(Recovered(log, mark), Is.Empty, "露出的首帧没有恢复声");
         yield return Capture("board-charge-uncovered");
-        yield return new WaitForSeconds(1.5f);
+        yield return NextLogicalSecond(session, "露出后逻辑时间再走一秒");
         Assert.That(Recovered(log, mark), Is.Empty, "露出之后也不补");
         Assert.That(ChargeActive(CH_EMITTER), Is.False, "遮罩已消失");
 
@@ -109,7 +109,7 @@ public sealed partial class OfflineMergeBoardTests
         SimulatePause(true);
         yield return WaitFor(() => session.LogicalTime > end, "后台时过了截止秒", CH_CHARGE_SECONDS + 3);
         SimulatePause(false);
-        yield return new WaitForSeconds(1.5f);
+        yield return NextLogicalSecond(session, "回前台后逻辑时间再走一秒");
         Assert.That(Recovered(log, mark), Is.Empty, "后台到期：回来不补");
 
         yield return ChargeEmitter(CH_EMITTER, value => end = value);
@@ -126,18 +126,27 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => session.LogicalTime > end, "关着时过了截止秒", CH_CHARGE_SECONDS + 3);
         GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
         yield return OpenBoard(session);
-        yield return new WaitForSeconds(1.5f);
+        yield return NextLogicalSecond(session, "重开后逻辑时间再走一秒");
         Assert.That(Recovered(log, mark), Is.Empty, "重开时已到期：不报");
 
         yield return ChargeEmitter(CH_DEPLETE);
         Assert.That(session.State.Cells[CH_DEPLETE], Is.EqualTo(session.Rules.Pieces[session.State.Cells[CH_DEPLETE]].Emitter
             .DepletedPieceId), "用完即耗尽成同 ID");
         Assert.That(session.State.ChargeEndTime(CH_DEPLETE), Is.Zero, "同格换入的新发射器不在充能");
-        yield return new WaitForSeconds(CH_CHARGE_SECONDS + 1);
+        // 自然恢复只跟踪截止秒不为 0 的发射器（GameClientTests BoardChargeFeedbackNewPieceDropsTheOldCharge），再走一秒足以看出误报。
+        yield return NextLogicalSecond(session, "耗尽后逻辑时间再走一秒");
         Assert.That(Recovered(log, mark), Is.Empty, "耗尽换棋不报");
         Assert.That(log.HapticsSince(mark).Length, Is.EqualTo(5), "只有五次点击发射的轻震");
         AssertBoard(session.State);
         yield return CaptureSettled("board-charge-missed-after");
+    }
+
+    /// <summary>负向断言的等待：会话逻辑时间再走一秒，再等两帧让界面逻辑推进过它（自然恢复每帧按逻辑时间判断）。</summary>
+    private static IEnumerator NextLogicalSecond(IMergeBoardSession session, string what)
+    {
+        long now = session.LogicalTime;
+        yield return WaitFor(() => session.LogicalTime > now, what, 3);
+        yield return Frames(2);
     }
 
     /// <summary>自 <paramref name="mark"/> 起发起的恢复声。</summary>

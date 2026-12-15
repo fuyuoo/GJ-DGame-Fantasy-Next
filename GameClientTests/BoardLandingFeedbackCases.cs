@@ -8,7 +8,7 @@ using static ControlledRules;
 /// <see cref="MergeFeedbackKind.Land"/>，带起飞时的操作、发射器、产物与落点；落地前没有，同一枚只给一次，此时落点已显示产物。
 /// 起飞后发射器被移走、换位或耗尽，仍按原发射器与产物匹配；多枚同时在飞各自落在自己的格子。合成额外掉落、GM 生成、背包取出、
 /// 合成都没有；跳到终态、快照恢复、表现出错的兜底落地和迟到的落地回调都不给，也不补。
-/// 正式特殊落地配置（77 组）与掉落袋逐条对照在 <see cref="BoardLandingFeedbackPairsMatchTheDropBags"/>；
+/// 正式特殊落地配置与掉落袋逐条对照在 <see cref="BoardLandingFeedbackPairsMatchTheDropBags"/>；
 /// 档位查找、音效、粒子与飘字由 PlayMode 同名用例在真实界面上核对。
 /// </summary>
 internal static class BoardLandingFeedbackCases
@@ -169,9 +169,8 @@ internal static class BoardLandingFeedbackCases
     }
 
     /// <summary>
-    /// 正式特殊落地配置（客户端导出 tbboardlandingfeedbackconfig.json）逐条对照正式规则：77 组，档位 1、2、3 各 42、33、2 组；
-    /// 每组的发射器是发射器、产物在它的掉落袋里，组合不重复。票里点名的 404→302、804→702（1 档）、405→303（2 档）、
-    /// 609→505 与 609→506（3 档）都在；404→301 是 404 掉落袋里的产物但不在配置里（未命中）。
+    /// 正式特殊落地配置（客户端导出 tbboardlandingfeedbackconfig.json）逐条对照共享核心的正式规则：每组的发射器是发射器、
+    /// 产物在它的掉落袋里，组合不重复。组数与点名组合的生产值只在 EditMode BoardFeedbackConfigTests 对照 spec。
     /// </summary>
     private static void BoardLandingFeedbackPairsMatchTheDropBags()
     {
@@ -180,19 +179,12 @@ internal static class BoardLandingFeedbackCases
         var pairs = json.RootElement.EnumerateArray().Select(row => (Emitter: row.GetProperty("EmitterId").GetInt32(),
             Piece: row.GetProperty("PieceId").GetInt32(), Tier: row.GetProperty("Tier").GetInt32())).ToArray();
         var rules = Fixture.FormalRules;
-        Check.Equal(77, pairs.Length, "77 组");
-        Check.Sequence([42, 33, 2], new[] { 1, 2, 3 }.Select(tier => pairs.Count(pair => pair.Tier == tier)), "各档组数");
+        Check.True(pairs.Length > 0, "有特殊落地组合");
         Check.Equal(pairs.Length, pairs.Select(pair => (pair.Emitter, pair.Piece)).Distinct().Count(), "组合不重复");
         foreach (var (emitter, piece, tier) in pairs)
         {
             Check.True(rules.Pieces.TryGetValue(emitter, out var source) && source.Kind == PieceKind.Emitter, $"{emitter}→{piece}：发射器");
             Check.True(source.Emitter.DropBag.Any(entry => entry.PieceId == piece), $"{emitter}→{piece}（{tier} 档）：产物在掉落袋里");
         }
-        int TierOf(int emitter, int piece) => pairs.FirstOrDefault(pair => pair.Emitter == emitter && pair.Piece == piece).Tier;
-        Check.Sequence([1, 1, 2, 3, 3], new[] { (404, 302), (804, 702), (405, 303), (609, 505), (609, 506) }
-            .Select(pair => TierOf(pair.Item1, pair.Item2)), "点名组合的档位");
-        Check.True(rules.Pieces[804].Emitter.Mode == EmitMode.Auto, "804 是自动发射器");
-        Check.True(rules.Pieces[404].Emitter.DropBag.Any(entry => entry.PieceId == 301), "301 在 404 的掉落袋里");
-        Check.Equal(0, TierOf(404, 301), "404→301 未命中");
     }
 }

@@ -20,16 +20,25 @@ using UnityEngine.TestTools;
 public sealed partial class OfflineMergeBoardTests
 {
     // 受控棋盘（7 列）：左上角自动发射器 FB_AUTO 的三个邻格空着（开页即自动补位），前两行其余摆填充棋子；第 3 行依次摆
-    // 两枚 301（1 级）、两枚 314（14 级）、两枚改成 15 级的产品、填充；第 4 行两枚改成 16 级的产品、空、手动发射器 FB_EMITTER（每层 20 次）、
+    // 两枚 1 级、两枚 14 级的产品（按等级从正式配置挑）、两枚改成 15 级的产品、填充；第 4 行两枚改成 16 级的产品、空、手动发射器 FB_EMITTER（每层 20 次）、
     // 空、两次即耗尽成填充棋子的手动发射器 FB_DEPLETE、空；其余全空。
     private const int FB_AUTO = 0, FB_P1 = 14, FB_P14 = 16, FB_L15 = 18, FB_L16 = 21, FB_EMITTER = 24, FB_DEPLETE = 26, FB_FILLER = 20;
     private static readonly int[] s_feedbackAutoNeighbours = { 1, 7, 8 };
     private const int SOUND_EMIT = 1100025, SOUND_MERGE_1 = 1100008, SOUND_MERGE_14 = 1100021, SOUND_MERGE_15 = 1100022;
-    private static readonly (int, int) s_light = (20, 40), s_medium = (40, 120);
+
+    /// <summary>正式配置里该档的触感预设（时长、幅度）；生产值在 EditMode BoardFeedbackConfigTests 对照 spec。</summary>
+    internal static (int, int) ProductionHaptic(BoardHapticLevel level)
+    {
+        var preset = BoardFeedbackConfigMgr.Instance.Settings.Haptic(level);
+        return (preset.DurationMs, preset.Amplitude);
+    }
+
+    private static (int, int) LightHaptic => ProductionHaptic(BoardHapticLevel.Light);
+    private static (int, int) MediumHaptic => ProductionHaptic(BoardHapticLevel.Medium);
 
     /// <summary>
     /// 正式反馈配置：开页自动补位三枚各一次发射音效、不震；点手动发射器第一下只选中，复点同帧连点两次是两次操作，各一次发射音效与轻震；
-    /// 点自动发射器同样轻震；落地不再震。1 级源合成播 1100008、14 级（314→315）播 1100021，各中震一次，314 的额外掉落不算发射。
+    /// 点自动发射器同样轻震；落地不再震。1 级源合成播 1100008、14 级源播 1100021，各中震一次，合成的额外掉落不算发射。
     /// 移动、交换、GM 生成、入包没有声音和触感。两次即耗尽的发射器两次都照常反馈，耗尽后格上是耗尽棋子。每条音效都实际起播。
     /// </summary>
     [UnityTest]
@@ -50,10 +59,10 @@ public sealed partial class OfflineMergeBoardTests
         PressCell(FB_EMITTER, false).Release();
         Assert.That(commits.Commits.Select(commit => commit.Command.Kind),
             Is.EqualTo(new[] { MergeCommandType.TapEmitter, MergeCommandType.TapEmitter }), "同帧连点两次产出");
-        Assert.That(log.HapticsSince(mark).Select(report => (report.DurationMs, report.Amplitude)), Is.EqualTo(new[] { s_light, s_light }),
+        Assert.That(log.HapticsSince(mark).Select(report => (report.DurationMs, report.Amplitude)), Is.EqualTo(new[] { LightHaptic, LightHaptic }),
             "两次操作在起飞当帧各轻震一次");
         yield return Capture("board-success-feedback-emit");
-        yield return AssertOutput(log, mark, SOUND_EMIT, 2, 2, s_light, "连点两次");
+        yield return AssertOutput(log, mark, SOUND_EMIT, 2, 2, LightHaptic, "连点两次");
         yield return WaitForIdle();
         Assert.That(log.HapticsSince(mark), Has.Length.EqualTo(2), "落地不再震");
 
@@ -61,7 +70,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return Tap(FB_AUTO);
         yield return Tap(FB_AUTO);
         Assert.That(commits.Commits.Last().Command, Is.EqualTo(MergeCommand.TapEmitter(FB_AUTO)), "点自动发射器产出");
-        yield return AssertOutput(log, mark, SOUND_EMIT, 1, 1, s_light, "点自动发射器");
+        yield return AssertOutput(log, mark, SOUND_EMIT, 1, 1, LightHaptic, "点自动发射器");
         yield return WaitForIdle();
 
         foreach (var (source, id, level) in new[] { (FB_P1, SOUND_MERGE_1, 1), (FB_P14, SOUND_MERGE_14, 14) })
@@ -71,10 +80,10 @@ public sealed partial class OfflineMergeBoardTests
             MergeRelease(source, source + 1);
             Assert.That(commits.Commits.Last().Events.Count(item => item.Kind == MergeEventKind.PiecesMerged), Is.EqualTo(1),
                 $"{level} 级合成");
-            Assert.That(log.HapticsSince(mark).Select(report => (report.DurationMs, report.Amplitude)), Is.EqualTo(new[] { s_medium }),
+            Assert.That(log.HapticsSince(mark).Select(report => (report.DurationMs, report.Amplitude)), Is.EqualTo(new[] { MediumHaptic }),
                 $"{level} 级合成：回弹当帧中震一次");
             yield return Capture($"board-success-feedback-merge-{level}");
-            yield return AssertOutput(log, mark, id, 1, 1, s_medium, $"{level} 级合成");
+            yield return AssertOutput(log, mark, id, 1, 1, MediumHaptic, $"{level} 级合成");
             yield return WaitForIdle();
             Assert.That(log.SoundsSince(mark).Where(item => item.SoundId == SOUND_EMIT), Is.Empty, $"{level} 级合成：掉落不算发射");
         }
@@ -100,7 +109,7 @@ public sealed partial class OfflineMergeBoardTests
         PressCell(FB_DEPLETE, false).Release();
         Assert.That(commits.Commits.Last().Events.Any(item => item.Kind == MergeEventKind.EmitterDepleted), Is.True,
             "第二次用完次数、耗尽");
-        yield return AssertOutput(log, mark, SOUND_EMIT, 2, 2, s_light, "耗尽的发射器");
+        yield return AssertOutput(log, mark, SOUND_EMIT, 2, 2, LightHaptic, "耗尽的发射器");
         yield return WaitForIdle();
         Assert.That(session.State.Cells[FB_DEPLETE], Is.EqualTo(session.State.Cells[2]), "耗尽后是填充棋子");
         AssertBoard(session.State);
@@ -170,7 +179,7 @@ public sealed partial class OfflineMergeBoardTests
             var config = production.DeepCopy();
             config.SoundEnabled = sound;
             config.HapticsEnabled = haptics;
-            MergeFeedbackOutput.OverrideForTests(Feedback(config));
+            using var scope = MergeFeedbackOutput.OverrideForTests(Feedback(config));
             mark = log.Mark();
             int vibrations = log.Vibrations.Count;
             int before = commits.Commits.Count;
@@ -194,7 +203,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled($"board-success-feedback-{(sound ? "sound" : "mute")}-{(haptics ? "haptic" : "still")}");
         }
 
-        MergeFeedbackOutput.OverrideForTests(null);
+        using var formal = MergeFeedbackOutput.OverrideForTests(null);
         log.Throws = true;
         mark = log.Mark();
         yield return Tap(FB_EMITTER);
@@ -204,7 +213,7 @@ public sealed partial class OfflineMergeBoardTests
         log.Throws = false;
         mark = log.Mark();
         yield return Tap(FB_EMITTER);
-        yield return AssertOutput(log, mark, SOUND_EMIT, 1, 1, s_light, "设备异常后下一次照常");
+        yield return AssertOutput(log, mark, SOUND_EMIT, 1, 1, LightHaptic, "设备异常后下一次照常");
         yield return WaitForIdle();
         AssertBoard(session.State);
     }
@@ -240,7 +249,7 @@ public sealed partial class OfflineMergeBoardTests
         else
             Assert.That(sounds, Is.Empty, "音效关：没有声音请求");
         var haptics = log.HapticsSince(mark);
-        Assert.That(haptics.Select(report => (report.DurationMs, report.Amplitude)), Is.EqualTo(new[] { s_light, s_medium }),
+        Assert.That(haptics.Select(report => (report.DurationMs, report.Amplitude)), Is.EqualTo(new[] { LightHaptic, MediumHaptic }),
             "点击轻震、合成中震的请求");
         Assert.That(haptics.Select(report => report.Outcome), Is.All.EqualTo(config.HapticsEnabled
             ? DGame.HapticOutcome.Committed : DGame.HapticOutcome.Disabled), "触感请求的结果随开关");
@@ -301,7 +310,7 @@ public sealed partial class OfflineMergeBoardTests
         var again = log.Mark();
         yield return Tap(FB_EMITTER);
         yield return Tap(FB_EMITTER);
-        yield return AssertOutput(log, again, SOUND_EMIT, 1, 1, s_light, "之后照常");
+        yield return AssertOutput(log, again, SOUND_EMIT, 1, 1, LightHaptic, "之后照常");
         yield return WaitForIdle();
         string shopOpen = SoundConfigMgr.Instance.GetOrDefault(1100042).Location;
         yield return Click(Find("m_btnShop"));
@@ -345,7 +354,7 @@ public sealed partial class OfflineMergeBoardTests
         var mark = log.Mark();
         yield return Tap(FB_EMITTER);
         yield return Tap(FB_EMITTER);
-        yield return AssertOutput(log, mark, SOUND_EMIT, 1, 1, s_light, "空闲声道");
+        yield return AssertOutput(log, mark, SOUND_EMIT, 1, 1, LightHaptic, "空闲声道");
         yield return WaitForIdle();
         yield return new WaitForSeconds(0.3f);
 
@@ -379,7 +388,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
         mark = log.Mark();
         yield return Tap(FB_EMITTER);
-        yield return AssertOutput(log, mark, SOUND_EMIT, 1, 1, s_light, "放开声道后");
+        yield return AssertOutput(log, mark, SOUND_EMIT, 1, 1, LightHaptic, "放开声道后");
         yield return WaitForIdle();
     }
 
@@ -432,17 +441,9 @@ public sealed partial class OfflineMergeBoardTests
         Func<BoardFeedbackSettings> settings = null)
     {
         yield return LoadLogin();
-        var log = new FeedbackLog();
-        try
-        {
-            MergeFeedbackOutput.OverrideForTests(settings?.Invoke());
-            yield return OnPointerBoard(session => steps(session, log), ArrangeFeedbackBoard);
-        }
-        finally
-        {
-            MergeFeedbackOutput.OverrideForTests(null);
-            log.Dispose();
-        }
+        using var log = new FeedbackLog();
+        using var scope = MergeFeedbackOutput.OverrideForTests(settings?.Invoke());
+        yield return OnPointerBoard(session => steps(session, log), ArrangeFeedbackBoard);
     }
 
     /// <summary>BoardSuccessFeedback 的受控棋盘，见 <see cref="FB_AUTO"/> 处的说明。</summary>
@@ -453,8 +454,10 @@ public sealed partial class OfflineMergeBoardTests
         var auto = pieces.First(piece => piece.Emitter?.Mode == EmitMode.Auto);
         var manuals = pieces.Where(piece => piece.Emitter?.Mode == EmitMode.Manual).ToArray();
         var filler = pieces.First(piece => piece.Kind == PieceKind.Product && piece.MergeResultId == 0);
-        var others = pieces.Where(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0 && piece.Id != 301 &&
-                                           piece.Id != 314 && piece.AfterMergeDrops.Count == 0).ToArray();
+        var mergeable = pieces.Where(piece => piece.Kind == PieceKind.Product && piece.MergeResultId != 0).ToArray();
+        var p1 = mergeable.First(piece => piece.Level == 1);
+        var p14 = mergeable.First(piece => piece.Level == 14);
+        var others = mergeable.Where(piece => piece.Id != p1.Id && piece.Id != p14.Id && piece.AfterMergeDrops.Count == 0).ToArray();
         var l15 = others[0];
         var l16 = others.First(piece => piece.ChainId != l15.ChainId);
         MergeEmitterRule Uses(MergePiece piece, int uses, int depleted) => new(mode: piece.Emitter.Mode,
@@ -471,8 +474,8 @@ public sealed partial class OfflineMergeBoardTests
             FB_AUTO => (auto.Id, CellState.Normal),
             _ when s_feedbackAutoNeighbours.Contains(index) => (0, CellState.Empty),
             < 14 or FB_FILLER => (filler.Id, CellState.Normal),
-            FB_P1 or FB_P1 + 1 => (301, CellState.Normal),
-            FB_P14 or FB_P14 + 1 => (314, CellState.Normal),
+            FB_P1 or FB_P1 + 1 => (p1.Id, CellState.Normal),
+            FB_P14 or FB_P14 + 1 => (p14.Id, CellState.Normal),
             FB_L15 or FB_L15 + 1 => (l15.Id, CellState.Normal),
             FB_L16 or FB_L16 + 1 => (l16.Id, CellState.Normal),
             FB_EMITTER => (manuals[0].Id, CellState.Normal),

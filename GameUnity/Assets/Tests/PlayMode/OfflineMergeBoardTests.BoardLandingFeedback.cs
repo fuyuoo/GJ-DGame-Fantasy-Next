@@ -236,34 +236,27 @@ public sealed partial class OfflineMergeBoardTests
             if (missing)
                 config.SpecialLandingSound = 1100022;
             config.SoundEnabled = sound;
-            MergeFeedbackOutput.OverrideForTests(Feedback(config));
-            try
-            {
-                yield return SelectEmitter(LD_609);
-                landings.Records.Clear();
-                var mark = log.Mark();
-                PressCell(LD_609, false).Release();
-                yield return WaitFor(() => landings.Records.Count == 1, $"{what}：落地");
-                Assert.That(landings.Records.Single().Tier, Is.EqualTo(3), $"{what}：命中 3 档");
-                Assert.That(LandingTips(), Has.Length.EqualTo(1), $"{what}：飘字照常");
-                Assert.That(PlaysHighTier(landings.Records.Single().Feedback.Cell), Is.True, $"{what}：粒子照常");
-                yield return WaitForIdle();
-                yield return Frames(10);
-                var special = log.SoundsSince(mark).Where(item => item.SoundId != production.EmitSound).ToArray();
-                if (missing)
-                    Assert.That(special.Select(item => (item.SoundId, item.Outcome)), Is.EqualTo(new[]
-                    {
-                        (1100022, MergeSoundOutcome.Requested), (1100022, MergeSoundOutcome.Failed)
-                    }), $"{what}：记加载失败");
-                else
-                    Assert.That(log.SoundsSince(mark), Is.Empty, $"{what}：没有声音请求");
-                AssertBoard(session.State);
-                yield return CaptureSettled($"board-landing-feedback-{(missing ? "missing-sound" : "mute")}");
-            }
-            finally
-            {
-                MergeFeedbackOutput.OverrideForTests(null);
-            }
+            using var scope = MergeFeedbackOutput.OverrideForTests(Feedback(config));
+            yield return SelectEmitter(LD_609);
+            landings.Records.Clear();
+            var mark = log.Mark();
+            PressCell(LD_609, false).Release();
+            yield return WaitFor(() => landings.Records.Count == 1, $"{what}：落地");
+            Assert.That(landings.Records.Single().Tier, Is.EqualTo(3), $"{what}：命中 3 档");
+            Assert.That(LandingTips(), Has.Length.EqualTo(1), $"{what}：飘字照常");
+            Assert.That(PlaysHighTier(landings.Records.Single().Feedback.Cell), Is.True, $"{what}：粒子照常");
+            yield return WaitForIdle();
+            yield return Frames(10);
+            var special = log.SoundsSince(mark).Where(item => item.SoundId != production.EmitSound).ToArray();
+            if (missing)
+                Assert.That(special.Select(item => (item.SoundId, item.Outcome)), Is.EqualTo(new[]
+                {
+                    (1100022, MergeSoundOutcome.Requested), (1100022, MergeSoundOutcome.Failed)
+                }), $"{what}：记加载失败");
+            else
+                Assert.That(log.SoundsSince(mark), Is.Empty, $"{what}：没有声音请求");
+            AssertBoard(session.State);
+            yield return CaptureSettled($"board-landing-feedback-{(missing ? "missing-sound" : "mute")}");
         }
     }
 
@@ -400,19 +393,10 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator OnLandingBoard(Func<IMergeBoardSession, FeedbackLog, LandingLog, IEnumerator> steps, bool withMiss)
     {
         yield return LoadLogin();
-        var log = new FeedbackLog();
-        var landings = new LandingLog();
-        try
-        {
-            yield return OnPointerBoard(session => steps(session, log, landings),
-                (production, tables) => ArrangeLandingBoard(production, tables, withMiss));
-        }
-        finally
-        {
-            MergeFeedbackOutput.OverrideForTests(null);
-            landings.Dispose();
-            log.Dispose();
-        }
+        using var log = new FeedbackLog();
+        using var landings = new LandingLog();
+        yield return OnPointerBoard(session => steps(session, log, landings),
+            (production, tables) => ArrangeLandingBoard(production, tables, withMiss));
     }
 
     /// <summary>

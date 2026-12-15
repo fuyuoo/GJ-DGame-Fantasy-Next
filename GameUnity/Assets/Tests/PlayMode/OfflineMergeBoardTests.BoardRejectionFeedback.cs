@@ -227,17 +227,9 @@ public sealed partial class OfflineMergeBoardTests
         Func<IMergeBoardSession, FeedbackLog, IEnumerator> steps, Func<BoardFeedbackSettings> settings = null)
     {
         yield return LoadLogin();
-        var log = new FeedbackLog();
-        try
-        {
-            MergeFeedbackOutput.OverrideForTests(settings?.Invoke());
-            yield return OnPointerBoard(session => steps(session, log), arrange);
-        }
-        finally
-        {
-            MergeFeedbackOutput.OverrideForTests(null);
-            log.Dispose();
-        }
+        using var log = new FeedbackLog();
+        using var scope = MergeFeedbackOutput.OverrideForTests(settings?.Invoke());
+        yield return OnPointerBoard(session => steps(session, log), arrange);
     }
 
     /// <summary>充能用的受控棋盘，见 <see cref="CH_EMITTER"/> 处的说明；钻石 100 够跳过充能。</summary>

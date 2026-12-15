@@ -232,8 +232,8 @@ internal sealed class FakeView : IMergeBoardView
     /// </summary>
     public List<FakeCue> Cues { get; } = [];
 
-    public void Cue(MergeSoundCause cause, long operation, int cell) =>
-        Cues.Add(new FakeCue(cause, operation, cell, Tips.Count, StaminaPopups, Plays.Count, Feedbacks.Count));
+    public void Cue(MergeSoundCause cause, long operation) =>
+        Cues.Add(new FakeCue(cause, operation, Tips.Count, StaminaPopups, Plays.Count, Feedbacks.Count));
 
     /// <summary>全部收到过的新一天弹窗请求，按请求顺序。</summary>
     public List<FakeNewDay> NewDays { get; } = [];
@@ -301,7 +301,7 @@ internal sealed class FakePlayback(MergeEvent item, MergeCommand command, Action
 }
 
 /// <summary>假界面收到的一条声音意图，带收到时已有的提示条数、体力弹窗次数、表现条数与起飞合成反馈条数。</summary>
-internal readonly record struct FakeCue(MergeSoundCause Cause, long Operation, int Cell, int TipsBefore, int PopupsBefore,
+internal readonly record struct FakeCue(MergeSoundCause Cause, long Operation, int TipsBefore, int PopupsBefore,
     int PlaysBefore, int FeedbacksBefore);
 
 /// <summary>交给假界面的一次新一天弹窗请求：测试手动回报完成。</summary>

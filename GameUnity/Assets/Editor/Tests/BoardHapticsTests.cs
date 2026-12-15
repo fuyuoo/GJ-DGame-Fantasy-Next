@@ -23,18 +23,20 @@ namespace DGame.Tests
         [TearDown]
         public void RestoreDevice() => DeviceHaptics.Device = m_original;
 
-        /// <summary>spec #274：生产轻档 20 毫秒、幅度 40，中档 40 毫秒、幅度 120，原样到达设备。</summary>
+        /// <summary>生产轻档、中档预设原样到达设备（预设的生产值在 BoardFeedbackConfigTests 对照 spec #274）。</summary>
         [Test]
         public void BoardHapticsProductionPresetsReachDevice()
         {
             var config = new TbBoardFeedbackConfig(new ByteBuf(File.ReadAllBytes(
                 Path.Combine(Application.dataPath, "BundleAssets/Configs/Binary/tbboardfeedbackconfig.bytes")))).Data;
             var device = Use(HapticCapability.Amplitude);
+            var light = (config.LightHaptic.DurationMs, config.LightHaptic.Amplitude);
+            var medium = (config.MediumHaptic.DurationMs, config.MediumHaptic.Amplitude);
 
-            Request(1, "Light", config.LightHaptic.DurationMs, config.LightHaptic.Amplitude);
-            Request(2, "Medium", config.MediumHaptic.DurationMs, config.MediumHaptic.Amplitude);
+            Request(1, "Light", light.DurationMs, light.Amplitude);
+            Request(2, "Medium", medium.DurationMs, medium.Amplitude);
 
-            Assert.That(device.Calls, Is.EqualTo(new[] { (20, 40), (40, 120) }));
+            Assert.That(device.Calls, Is.EqualTo(new[] { light, medium }));
         }
 
         /// <summary>两组受控输入每项都不同，设备收到的就是本次请求的数值。</summary>

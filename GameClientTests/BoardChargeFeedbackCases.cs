@@ -62,7 +62,7 @@ internal static class BoardChargeFeedbackCases
             Check.Equal(0, board.View.Cues.Count - from, $"第 {round} 轮：截止前不报");
             board.Session.LogicalTime = end;
             board.Tick();
-            Check.Equal(new FakeCue(MergeSoundCause.ChargeRecovered, 0, 0, 0, 0, board.View.Plays.Count, board.View.Feedbacks.Count),
+            Check.Equal(new FakeCue(MergeSoundCause.ChargeRecovered, 0, 0, 0, board.View.Plays.Count, board.View.Feedbacks.Count),
                 board.View.Cues.Skip(from).Single(), $"第 {round} 轮：截止秒报一次自然恢复");
             board.Tick(3);
             board.Logic.Refresh();
@@ -105,7 +105,7 @@ internal static class BoardChargeFeedbackCases
         Check.Equal(autoEnd, auto.AutoEmits.Last().After.LogicalTime, "补位就在截止秒");
     }
 
-    /// <summary>充能中的发射器移到空格、再与别的棋子交换：截止秒报一次，格子是它那时所在的格。</summary>
+    /// <summary>充能中的发射器移到空格、再与别的棋子交换：充能跟着棋子，截止秒报一次。</summary>
     private static void BoardChargeFeedbackFollowsMovesAndSwaps()
     {
         var board = Opened(Build(3, "20N 0E 7N 0E 0E 0E", chargeSeconds: Charge));
@@ -119,9 +119,12 @@ internal static class BoardChargeFeedbackCases
         Check.True(board.Logic.Drag(empty, 2), "与格 2 的棋子交换");
         Check.Equal(Emitter, board.Session.State.Cells[2], "发射器到了格 2");
         Check.Equal(end, board.Session.Project().ChargeEndTime(2), "充能跟着棋子");
+        board.Session.LogicalTime = end - 1;
+        board.Tick(3);
+        Check.Equal(0, board.View.Cues.Count, $"截止前不报（产物落在 {string.Join(",", targets)}）");
         board.Session.LogicalTime = end;
         board.Tick(3);
-        Check.Equal(2, board.View.Cues.Single().Cell, $"截止秒报一次，在交换后的格（产物落在 {string.Join(",", targets)}）");
+        Check.Sequence([MergeSoundCause.ChargeRecovered], Causes(board), "截止秒报一次");
     }
 
     /// <summary>
@@ -164,8 +167,8 @@ internal static class BoardChargeFeedbackCases
         long end = board.Session.Project().ChargeEndTime(0);
         board.Logic.SkipCharge();
         Check.Equal(MergeCommandType.SkipCharge, board.Session.Committed[^1].Command.Kind, "跳过被接受");
-        Check.Equal(new FakeCue(MergeSoundCause.ChargeSkipped, 3, 0, 0, 0, board.View.Plays.Count, board.View.Feedbacks.Count),
-            board.View.Cues.Single(), "一条跳过：第 3 次操作，格 0");
+        Check.Equal(new FakeCue(MergeSoundCause.ChargeSkipped, 3, 0, 0, board.View.Plays.Count, board.View.Feedbacks.Count),
+            board.View.Cues.Single(), "一条跳过：第 3 次操作");
         board.Session.LogicalTime = end;
         board.Tick(3);
         Check.Equal(1, board.View.Cues.Count, "跳过后到原截止秒不报恢复");

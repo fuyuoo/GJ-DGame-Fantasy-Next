@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DGame;
 using GameProto;
 
 namespace GameLogic
@@ -8,9 +9,28 @@ namespace GameLogic
     public class BoardFeedbackConfigMgr : Singleton<BoardFeedbackConfigMgr>
     {
         private BoardFeedbackSettings m_settings;
+        private bool m_assembled;
 
-        public BoardFeedbackSettings Settings => m_settings ??= BoardFeedbackSettings.Assemble(TbBoardFeedbackConfig.Instance.Data,
-            TbBoardLandingTierConfig.DataMap, TbBoardLandingFeedbackConfig.DataList, TbMergePieceConfig.GetOrDefault);
+        /// <summary>装配后的配置；配置有误时首次访问报一次错，之后都为 null（棋盘照常，不出声震、不追加特殊落地）。</summary>
+        public BoardFeedbackSettings Settings
+        {
+            get
+            {
+                if (m_assembled)
+                    return m_settings;
+                m_assembled = true;
+                try
+                {
+                    m_settings = BoardFeedbackSettings.Assemble(TbBoardFeedbackConfig.Instance.Data, TbBoardLandingTierConfig.DataMap,
+                        TbBoardLandingFeedbackConfig.DataList, TbMergePieceConfig.GetOrDefault);
+                }
+                catch (Exception error)
+                {
+                    DLogger.Error($"棋盘反馈配置装配失败，棋盘不出声震：{error}");
+                }
+                return m_settings;
+            }
+        }
     }
 
     /// <summary>
