@@ -240,9 +240,15 @@ def render_report(path, data=None):
     return status
 
 
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
 def output_tail(completed, limit=20):
-    """Last lines of a failed command, so the first result already says why it failed."""
-    lines = f"{completed.stdout}\n{completed.stderr}".strip().splitlines()
+    """Last lines of a failed command, so the first result already says why it failed.
+
+    Colour escapes are dropped: pwsh colours errors raised before a script can switch to plain text (e.g. parameter
+    binding), and they would otherwise end up in report messages."""
+    lines = ANSI_ESCAPE.sub("", f"{completed.stdout}\n{completed.stderr}").strip().splitlines()
     omitted = len(lines) - limit
     marker = [f"[{omitted} earlier lines omitted; full output is in report.json]"] if omitted > 0 else []
     return "\n".join(marker + lines[-limit:])

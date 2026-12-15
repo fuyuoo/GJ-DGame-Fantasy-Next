@@ -224,6 +224,13 @@ class GateTests(GateTestCase):
         self.assertIn("FAIL OnlineMergeBoardTests.A: expected 1", message)
         self.assertIn("FAIL OnlineMergeBoardTests.B: timeout", message)
 
+    def test_colour_escapes_stay_out_of_the_output_tail(self):
+        """pwsh 在脚本切到纯文本前报的错（如参数绑定）带颜色转义，门槛消息的输出尾部去掉它们。"""
+        coloured = "\x1b[31;1mRun-UnityOnline.ps1: \x1b[31;1m无法处理参数 'ExpectCodeLoadCount' 上的转换。\x1b[0m\n"
+        message = self.gate(**{f"{ONLINE} SkipCompile": (1, coloured)}).steps["unity-playmode-online"]["message"]
+        self.assertIn("输出尾部：\nRun-UnityOnline.ps1: 无法处理参数 'ExpectCodeLoadCount' 上的转换。", message)
+        self.assertNotIn("\x1b", message)
+
     def test_pre_merge_failure_still_runs_server_and_unity_steps(self):
         result = self.gate(unittest=(1, "FAILED (failures=1)\n"))
         self.assertEqual(result.steps["workflow-unit-tests"]["status"], "failed")
