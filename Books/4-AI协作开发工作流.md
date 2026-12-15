@@ -25,7 +25,7 @@ flowchart TD
 Codex 与 Claude Code 共用 [AGENTS.md](../AGENTS.md)、[.agents/skills](../.agents/skills) 和同一组 MCP，只维护一份内容。两个客户端从不同入口读取同一套规范，对照表见[客户端读取入口](../.agents/README.md#客户端读取入口)：
 
 - **Codex**：直接读取根目录的 `AGENTS.md`，从 `.agents/skills/` 发现技能。
-- **Claude Code**：读取根目录的 [CLAUDE.md](../CLAUDE.md)，它只有一行 `@AGENTS.md`；技能通过接入脚本生成的 `.claude/skills/` 目录链接发现。
+- **Claude Code**：读取根目录的 [CLAUDE.md](../CLAUDE.md)，它只有一行 `@AGENTS.md`；技能通过 `.claude/skills/` 目录链接发现，主 checkout 由接入脚本生成，worktree 由 `worktree-env --apply` 生成。
 
 根规则适用于整个仓库；涉及 `GameUnity/**` 时还要读[工程规则](../GameUnity/AGENTS.md)；涉及服务端读 [GameServer/AGENTS.md](../GameServer/AGENTS.md)，协议跨端时两份都读。冲突时以离目标文件更近的规则为准。同一会话已核实的事实可复用；当前源码和 reference 冲突时，报告双方位置并按源码执行。
 

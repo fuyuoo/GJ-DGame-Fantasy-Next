@@ -168,7 +168,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 | 内容 | 唯一来源 | Codex | Claude Code |
 |---|---|---|---|
 | 规则 | 各目录的 `AGENTS.md` | 原生读取 | 同目录 `CLAUDE.md` 只有一行 `@AGENTS.md` |
-| 项目技能 | `.agents/skills/<技能名>/` | 原生发现 | `.claude/skills/<技能名>` 目录链接，由接入脚本生成 |
+| 项目技能 | `.agents/skills/<技能名>/` | 原生发现 | `.claude/skills/<技能名>` 目录链接，主 checkout 由接入脚本生成，worktree 由 `worktree-env --apply` 生成 |
 | Matt 技能 | 用户级 mattpocock-skills 插件；三个入口按路径读仓库内 `.agents/skills/mattpocock/` 副本 | 插件 | 插件 |
 | MCP | `unity-cli-mcp`、`luban`、`rider` | `.codex/config.toml` | `.mcp.json`，工具限制写在 `.claude/settings.json` |
 
