@@ -82,14 +82,12 @@ namespace DGame
         public sealed class BindingPlan
         {
             public Transform Root { get; }
-            public string Label { get; }
             public IReadOnlyList<BindingEntry> Entries { get; }
             public IReadOnlyList<string> Errors { get; }
 
-            internal BindingPlan(Transform root, string label, IReadOnlyList<BindingEntry> entries, IReadOnlyList<string> errors)
+            internal BindingPlan(Transform root, IReadOnlyList<BindingEntry> entries, IReadOnlyList<string> errors)
             {
                 Root = root;
-                Label = label;
                 Entries = entries;
                 Errors = errors;
             }
@@ -105,7 +103,6 @@ namespace DGame
         /// <summary>计划里的一个节点：命中的规则、字段名、组件类型与引用、回调（不监听时为 null）。</summary>
         public sealed class BindingEntry
         {
-            public Transform Node { get; }
             public UIScriptGenerateRuler Rule { get; }
             public string FieldName { get; }
             public string ComponentName => Rule.componentName.ToString();
@@ -113,9 +110,8 @@ namespace DGame
             public BindingCallback Callback { get; }
             public bool HasListener => Callback != null;
 
-            internal BindingEntry(Transform node, UIScriptGenerateRuler rule, string fieldName, Component component, BindingCallback callback)
+            internal BindingEntry(UIScriptGenerateRuler rule, string fieldName, Component component, BindingCallback callback)
             {
-                Node = node;
                 Rule = rule;
                 FieldName = fieldName;
                 Component = component;
@@ -154,7 +150,7 @@ namespace DGame
             var entries = new List<BindingEntry>();
             var errors = new List<string>();
             CollectBindings(root, root, label, entries, errors, new HashSet<string>());
-            return new BindingPlan(root, label, entries, errors);
+            return new BindingPlan(root, entries, errors);
         }
 
         private static void CollectBindings(Transform root, Transform transform, string label, List<BindingEntry> entries,
@@ -207,7 +203,7 @@ namespace DGame
                 return null;
             }
 
-            return new BindingEntry(child, rule, varName, component, HasListener(component) ? Callback(rule, varName) : null);
+            return new BindingEntry(rule, varName, component, HasListener(component) ? Callback(rule, varName) : null);
         }
 
         private static BindingCallback Callback(UIScriptGenerateRuler rule, string varName) => rule.componentName switch
@@ -262,22 +258,6 @@ namespace DGame
         #endregion
 
         #region Render
-
-        private static string GetUITypeName(string uiGenTypeName, string fileName, string itemName = null, string dataTypeName = null)
-        {
-            var uiGenType = UIScriptGeneratorSettings.GetUIGenType(uiGenTypeName);
-
-            if (uiGenType == null)
-            {
-                return "UIWindow";
-            }
-
-            if (uiGenType.bothGeneric)
-            {
-                return $"{uiGenType.uiTypeName}<{itemName}, {dataTypeName}>";
-            }
-            return !uiGenType.isGeneric ? uiGenType.uiTypeName : $"{uiGenType.uiTypeName}<{fileName}>";
-        }
 
         /// <summary>生成文件 _Gen.g.cs 的内容：带监听的标准变体，类名与 UI 类型取自绑定组件设置。</summary>
         public static string RenderGenFile(BindingPlan plan, BindSettings settings) =>

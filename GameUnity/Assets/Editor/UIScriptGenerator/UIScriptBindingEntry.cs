@@ -54,8 +54,23 @@ namespace DGame
                 };
             }
 
-            /// <summary>生成类的基类，如 UIWindow、UIWidget、带泛型参数的列表类型。</summary>
-            public string UITypeName => GetUITypeName(UIType, ClassName, WidgetTypeName, DataTypeName);
+            /// <summary>生成类的基类，如 UIWindow、UIWidget、带泛型参数的列表类型；UI 类型不在设置里时为 UIWindow。</summary>
+            public string UITypeName
+            {
+                get
+                {
+                    var uiGenType = UIScriptGeneratorSettings.GetUIGenType(UIType);
+                    if (uiGenType == null)
+                    {
+                        return "UIWindow";
+                    }
+                    if (uiGenType.bothGeneric)
+                    {
+                        return $"{uiGenType.uiTypeName}<{WidgetTypeName}, {DataTypeName}>";
+                    }
+                    return uiGenType.isGeneric ? $"{uiGenType.uiTypeName}<{ClassName}>" : uiGenType.uiTypeName;
+                }
+            }
 
             public string GenFilePath => $"{GenCodePath.Replace("\\", "/").TrimEnd('/')}/{ClassName}_Gen.g.cs";
 
