@@ -5,9 +5,9 @@ using UnityEngine.UI;
 namespace GameLogic
 {
     /// <summary>
-    /// 棋盘页左下角的背包按钮：柜门两态、拖入悬停光效与存入光效。拖着棋子悬停在按钮上时开门并显示循环的悬停光效，
-    /// 其余为关门；存入成功时播一次存入光效。两个光效是 Prefab 里默认隐藏的 UI 粒子实例，循环与时长写在资源里，这里只管显隐与重播。
-    /// 节点由窗口的生成字段传入。
+    /// 棋盘页左下角的背包按钮：柜门两态、拖入悬停光效与存入光效。背包窗口打开着、或拖着棋子悬停在按钮上时开门，
+    /// 悬停时还显示循环的悬停光效，其余为关门；存入成功时播一次存入光效。两个光效是 Prefab 里默认隐藏的 UI 粒子实例，
+    /// 循环与时长写在资源里，这里只管显隐与重播。节点由窗口的生成字段传入。
     /// </summary>
     internal sealed class MergeBagButton
     {
@@ -23,7 +23,11 @@ namespace GameLogic
         private readonly float m_storeSeconds;
         private Tween m_storeTimer;
         private bool m_hover;
+        private bool m_backpackOpen;
         private bool m_doorOpen;
+
+        /// <summary>按钮与背包入口替身共用的计数文字：已用 / 已解锁；没有背包格时为空。</summary>
+        public static string CountText(int count, int capacity) => capacity > 0 ? $"{count}/{capacity}" : string.Empty;
 
         /// <param name="button">背包按钮：棋子拖到它的矩形上是入包。</param>
         /// <param name="door">柜体图，按柜门状态换图。</param>
@@ -63,6 +67,13 @@ namespace GameLogic
             ShowDoor();
         }
 
+        /// <summary>背包窗口打开、关闭时由窗口回调：打开期间开门。</summary>
+        public void SetBackpackOpen(bool open)
+        {
+            m_backpackOpen = open;
+            ShowDoor();
+        }
+
         /// <summary>存入成功：先收起悬停，再从头播一次存入光效，播完收起；正在播时从头重播。</summary>
         public void PlayStore()
         {
@@ -92,10 +103,10 @@ namespace GameLogic
                 particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         }
 
-        // 柜门：悬停在按钮上时开门，其余关门；状态不变时不重设图片。
+        // 柜门：背包打开着或悬停在按钮上时开门，其余关门；状态不变时不重设图片。
         private void ShowDoor()
         {
-            bool open = m_hover;
+            bool open = m_hover || m_backpackOpen;
             if (open == m_doorOpen)
                 return;
 

@@ -6,6 +6,7 @@ using DGame.SharedGameplay;
 using GameLogic;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -15,6 +16,7 @@ using Object = UnityEngine.Object;
 /// 存入成功播一次存入光效，满包被拒只有原提示。手势经实际输入模块（<see cref="VirtualTouch"/>）分发；
 /// 三档屏幕连拍走 <see cref="ScreenPointer"/>（相机画到 RenderTexture，与 BoardScreens 相同）。
 /// “在播”= 光效节点激活且粒子存活（UIParticle 下 <c>isPlaying</c> 恒为 false，见 #382 编排者修订 1）。
+/// 背包打开时压暗层上的入口替身（A8–A11，票 #386）：与真实按钮重合、开门、计数同源，点它或任一关闭路径关闭背包后真实按钮关门。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -296,6 +298,166 @@ public sealed partial class OfflineMergeBoardTests
             Time.captureDeltaTime = 0;
         }
         yield return WaitSettled();
+    }
+
+    /// <summary>
+    /// A8（含 A11 取图）：三档屏幕打开背包，替身根节点与 <c>m_btnBag</c> 的屏幕矩形四边偏差不超过 1 像素；按钮中心射线命中替身；
+    /// 替身和真实按钮都是开门图，计数一致；图存为 <c>bag-entry-{宽}x{高}-mask</c>，与 bag-btn-04 并排比较。点替身关闭背包，真实按钮关门。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BackpackHighlightsTheBagButtonAboveTheMask() => Run(BagEntryScreens());
+
+    private static IEnumerator BagEntryScreens()
+    {
+        yield return LoadLogin();
+        foreach (var size in s_boardScreens)
+        {
+            var target = new RenderTexture(size.x, size.y, 24) { name = $"bag-entry-{size.x}x{size.y}" };
+            var cameras = Camera.allCameras;
+            try
+            {
+                foreach (var camera in cameras)
+                    camera.targetTexture = target;
+                yield return null;
+                yield return OnPointerBoard(_ => BagEntryScreenSteps(target), ArrangeBagFxBoard);
+            }
+            finally
+            {
+                GameModule.UIModule.CloseWindow<MergeBackpackUI>();
+                foreach (var camera in cameras.Where(camera => camera != null))
+                    camera.targetTexture = null;
+                target.Release();
+                Object.Destroy(target);
+            }
+        }
+    }
+
+    private static IEnumerator BagEntryScreenSteps(RenderTexture target)
+    {
+        string name = target.name;
+        yield return DragToBag(s_bagFxPieces[0]);
+        yield return WaitFor(() => !Exists(BAG_STORE_FX), "存入光效播完收起", 3);
+        yield return OpenBackpack(name);
+        var bag = Find("m_btnBag");
+        var entry = Find("m_btnBagEntry");
+        var camera = bag.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Rect real = ScreenRect(bag, camera), shown = ScreenRect(entry, camera);
+        Debug.Log($"[BagEntry] {name} bag={real} entry={shown}");
+        Assert.That(shown.xMin, Is.EqualTo(real.xMin).Within(1), $"{name}：替身左沿");
+        Assert.That(shown.xMax, Is.EqualTo(real.xMax).Within(1), $"{name}：替身右沿");
+        Assert.That(shown.yMin, Is.EqualTo(real.yMin).Within(1), $"{name}：替身下沿");
+        Assert.That(shown.yMax, Is.EqualTo(real.yMax).Within(1), $"{name}：替身上沿");
+        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(RaycastTop(ScreenCenter(bag))), Is.EqualTo(entry),
+            $"{name}：按钮中心命中替身");
+        Assert.That(Shown("m_textBagEntryCount"), Is.EqualTo(Shown("m_textBagCount")), $"{name}：替身计数与按钮一致");
+        yield return CaptureSettled($"{name}-mask", target: target);
+
+        yield return ClickDetailButton(entry);
+        Assert.That(Exists(nameof(MergeBackpackUI)), Is.False, $"{name}：点替身关闭背包");
+        Assert.That(BagDoor(), Is.EqualTo(BAG_DOOR_CLOSED), $"{name}：关闭背包后关门");
+    }
+
+    /// <summary>
+    /// A9：背包内取出、扩容后替身计数与棋盘页按钮一致；背包打开期间服务器纠正（读回取出前的存档，走同一恢复事件）后，
+    /// 替身仍在、开门，计数等于纠正后的状态，真实按钮仍为开门图。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BackpackHighlightCountFollowsTakesAndExpands() =>
+        Run(OnPointerBoard(BagEntryCountSteps, ArrangeExpandableBag));
+
+    private static IEnumerator BagEntryCountSteps(IMergeBoardSession session)
+    {
+        yield return DragToBag(s_bagFxPieces[0]);
+        yield return DragToBag(s_bagFxPieces[1]);
+        yield return OpenBackpack("存入两枚后打开");
+        AssertEntryCount(session, "2/3", "打开");
+        s_sessionType.GetMethod("Save").Invoke(session, null);
+
+        yield return ClickDetailButton(BagSlot(0, "m_btnPiece"));
+        yield return WaitForPresentation(session);
+        AssertEntryCount(session, "1/3", "取出");
+        yield return ClickDetailButton(BagSlot(3, "m_btnExpand"));
+        AssertEntryCount(session, "1/4", "扩容");
+
+        s_sessionType.GetMethod("Load").Invoke(session, null);
+        yield return null;
+        yield return WaitForIdle();
+        Assert.That(Exists(nameof(MergeBackpackUI)), Is.True, "纠正后背包仍在");
+        AssertEntryOpen("纠正后");
+        AssertEntryCount(session, "2/3", "纠正后");
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+    }
+
+    private static void AssertEntryCount(IMergeBoardSession session, string expected, string what)
+    {
+        var state = session.State;
+        Assert.That($"{state.Backpack.Count}/{state.BackpackCapacity}", Is.EqualTo(expected), $"{what}：逻辑状态");
+        Assert.That(Shown("m_textBagEntryCount"), Is.EqualTo(expected), $"{what}：替身计数");
+        Assert.That(Shown("m_textBagCount"), Is.EqualTo(expected), $"{what}：棋盘页按钮计数");
+    }
+
+    /// <summary>A9 的受控棋盘：A3–A7 的棋盘改为背包 3 格、可扩容到 5 格，钻石够扩容。</summary>
+    private static void ArrangeExpandableBag(MergeRules production, MergeRuleSources tables)
+    {
+        ArrangeBagFxBoard(production, tables);
+        tables.Settings = BagSettings(production.Settings, 3, 5, 100);
+        tables.BackpackExpansions = new[] { new MergeBackpackExpansion(4, 5), new MergeBackpackExpansion(5, 5) };
+    }
+
+    /// <summary>
+    /// A10：关闭键、Esc、详情页“前往商城”关闭背包后，真实按钮都是关门图；从背包打开合成链详情时，替身位置的射线命中详情而不是替身。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BagButtonClosesOnEveryBackpackExit() =>
+        Run(OnPointerBoard(BagExitSteps, ArrangeBackpackJourney));
+
+    private static IEnumerator BagExitSteps(IMergeBoardSession session)
+    {
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "首批货架已生成");
+        yield return DragToBag(29);
+        Assert.That(session.State.Backpack, Is.EqualTo(new[] { 901 }));
+
+        yield return OpenBackpack("关闭键");
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+        AssertBackpackExited("关闭键");
+
+        yield return OpenBackpack("Esc");
+        yield return PressBoardEscape();
+        AssertBackpackExited("Esc");
+
+        yield return OpenBackpack("前往商城");
+        var center = ScreenCenter(Find("m_btnBagEntry"));
+        yield return WaitForIcons(session);
+        yield return OpenBagDetail(0, 901);
+        Assert.That(RaycastTop(center).transform.IsChildOf(Find(nameof(MergePieceDetailUI)).transform), Is.True,
+            "详情盖住替身，射线命中详情");
+        AssertEntryOpen("详情打开时");
+        yield return ClickDetailButton(Find("m_btnDetailGoShop"));
+        yield return WaitFor(() => !DetailShown() && Exists(nameof(MergeShopUI)), "详情退场并打开商城");
+        AssertBackpackExited("前往商城");
+        yield return CloseShop();
+        Assert.That(BagDoor(), Is.EqualTo(BAG_DOOR_CLOSED), "关商城回到棋盘：关门");
+    }
+
+    private static void AssertBackpackExited(string what)
+    {
+        Assert.That(Exists(nameof(MergeBackpackUI)), Is.False, $"{what}：背包关闭");
+        Assert.That(BagDoor(), Is.EqualTo(BAG_DOOR_CLOSED), $"{what}：真实按钮关门");
+    }
+
+    /// <summary>点棋盘页背包按钮打开背包，替身与真实按钮都是开门图。</summary>
+    private static IEnumerator OpenBackpack(string what)
+    {
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), $"{what}：打开背包");
+        AssertEntryOpen(what);
+    }
+
+    private static void AssertEntryOpen(string what)
+    {
+        Assert.That(Find("m_imgBagEntryDoor").GetComponent<Image>().sprite.name, Is.EqualTo(MergeBagButton.DOOR_OPEN),
+            $"{what}：替身开门图");
+        Assert.That(BagDoor(), Is.EqualTo(MergeBagButton.DOOR_OPEN), $"{what}：真实按钮开门图");
     }
 
     private const int CAPTURE_FPS = 60;

@@ -51,6 +51,8 @@ namespace GameLogic
         private MergeBoardViewData m_viewData;
         private MergeStaminaPopupData m_staminaPopup;
         private MergeShopData m_shopData;
+        // 打开背包时给的参数；背包开着时背包按钮开门。
+        private MergeBackpackData m_backpackData;
         // 打开着的商城；顶栏每帧排到它之上一层（商城的排序在创建之后才定，之后也可能随窗口栈重排）。
         private MergeShopUI m_shop;
         private MergePieceDetailPage m_detailPage;
@@ -105,6 +107,7 @@ namespace GameLogic
                 m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
             var bag = new MergeBagButton((RectTransform)m_btnBag.transform, m_imgBagDoor, m_icons.Get(MergeBagButton.DOOR_OPEN),
                 m_goBagDropReady, m_goBagStore);
+            m_backpackData = new MergeBackpackData { ViewLogic = m_viewLogic, BagButton = bag.Rect, Opened = bag.SetBackpackOpen };
             m_grid = new MergeBoardGrid(this, m_gridBoard, m_tfChoose, m_tfChooseFrame, m_tfFly, bag, m_viewLogic,
                 m_icons, new[] { m_imgMaskMic.sprite, m_imgMaskNote.sprite, m_imgMaskVinyl.sprite }, m_imgMaskCorner.sprite);
             var resourceTargets = new Dictionary<RewardType, Transform>
@@ -179,7 +182,7 @@ namespace GameLogic
 
         private partial void OnClickDayBtn() => m_viewLogic.TapDay();
 
-        private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_viewLogic);
+        private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_backpackData);
 
         private partial void OnClickRetryBtn() => m_viewLogic.Retry();
 
@@ -269,6 +272,8 @@ namespace GameLogic
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
             // 关商城前清掉回调：棋盘页正在销毁，不再响应商城关闭。
             m_shopData.Shown = null;
+            if (m_backpackData != null)
+                m_backpackData.Opened = null;
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
             m_viewLogic?.Dispose();
@@ -349,7 +354,7 @@ namespace GameLogic
             m_btnPieceDetail.gameObject.SetActive(data.DetailPiece != 0);
             m_textInfoTitle.text = data.Title;
             m_textFeedback.text = data.Description;
-            m_textBagCount.text = data.BagCapacity > 0 ? $"{data.BagCount}/{data.BagCapacity}" : string.Empty;
+            m_textBagCount.text = MergeBagButton.CountText(data.BagCount, data.BagCapacity);
             if (m_offline != null)
                 SetConfirmClear(m_confirmClear);
             m_btnRetry.gameObject.SetActive(data.CanRetry);
