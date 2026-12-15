@@ -201,8 +201,8 @@ namespace GameLogic
 
 		private partial void OnClickGmBtn() => GameModule.UIModule.ShowWindowAsync<GMPanel>();
 
-		// 内测演练甲版：一次展开；原公告从面板里进入。
-		private partial void OnClickNotifyBtn() => m_noticeDrill.Open(PatchTexts.BuildA);
+		// 内测演练乙版：分步显示；原公告从面板里进入。
+		private partial void OnClickNotifyBtn() => m_noticeDrill.Open(PatchTexts.BuildB);
 
 		private partial void OnClickCloseAccountBtn()
 		{
