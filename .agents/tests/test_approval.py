@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from workflow_testing import TempProjectTestCase
+from workflow_testing import TempProjectTestCase, windows_replace_error
 from workflow_lib.core import Context, Run, WorkflowError, read_json, write_json
 from workflow_lib import approval
 from workflow_lib import core
@@ -156,7 +156,7 @@ class ApprovalFingerprintTests(TempProjectTestCase):
                 def replace(source, target):
                     if Path(target).name == name:
                         attempts.append(target)
-                        raise PermissionError(13, "simulated", str(source), 32, str(target))
+                        raise windows_replace_error(PermissionError, 32, target, source)
                     return real(source, target)
 
                 with mock.patch.object(core.os, "replace", side_effect=replace), \

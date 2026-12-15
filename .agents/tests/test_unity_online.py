@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 from workflow_testing import REPO
 
@@ -808,22 +809,21 @@ class SegmentDetailTests(OnlineScriptTestCase):
 class GateSeamTests(OnlineScriptTestCase):
     """门槛经 gate.UnityEditor 调真实脚本（真实 pwsh 加替身 CLI）。"""
 
+    def setUp(self):
+        super().setUp()
+        from workflow_lib import core
+
+        real = core.Run.execute  # 照生产实现执行，只把子进程环境换成替身环境
+        patcher = mock.patch.object(core.Run, "execute",
+                                    lambda run, args, **options: real(run, args, **{**options, "env": self.env}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def editor(self, loads=None):
-        from workflow_lib import gate
+        from workflow_lib import core, gate
 
-        class Run:
-            def __init__(self, case):
-                self.context = types.SimpleNamespace(repo=case.repo, project=case.project, runs=case.repo / ".agents" / "runs")
-                self.env = case.env
-
-            def execute(self, args, cwd=None, timeout=60, env=None, mutating=False):
-                completed = subprocess.run([str(arg) for arg in args], cwd=cwd, env=self.env, capture_output=True,
-                                           stdin=subprocess.DEVNULL, timeout=timeout)
-                return types.SimpleNamespace(returncode=completed.returncode,
-                                             stdout=completed.stdout.decode("utf-8", "replace"),
-                                             stderr=completed.stderr.decode("utf-8", "replace"))
-
-        editor = gate.UnityEditor(Run(self))
+        context = types.SimpleNamespace(repo=self.repo, project=self.project, runs=self.repo / ".agents" / "runs")
+        editor = gate.UnityEditor(core.Run(context, "gate-seam"))
         editor.code_load_count = loads
         return editor
 
