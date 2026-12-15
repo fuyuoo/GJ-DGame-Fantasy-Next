@@ -63,10 +63,14 @@ class LubanHelperTests(TempProjectTestCase):
 
     def test_update_field_controls_multiline_type_rows(self):
         data = Path(self.tmp.name) / "Datas"
-        data.mkdir()
+        (data / "Defines").mkdir(parents=True)
+        registry = openpyxl.Workbook()
+        registry.active.append(REGISTRY_HEADER)
+        registry.active.append((None, "TbAudit", "Audit", True, "multi.xlsx"))
+        registry.save(data / "Defines/__tables__.xlsx")
+        registry.close()
         workbook_path = data / "multi.xlsx"
         helper = self.luban_helper(data, Path(self.tmp.name) / "cache")
-        helper._get_table_excel_path = lambda *_args: (workbook_path, None)
 
         def write_sheet():
             workbook = openpyxl.Workbook()
@@ -833,6 +837,63 @@ class SheetModelTests(RegistryTestCase):
         workbook.close()
         self.assertEqual(max_row, 9)
         self.assertEqual(rows, [(None, 1, 5), self.BLANK, ("##", "说明", "x"), (None, 2, "bad"), ("##", None, None)])
+
+
+class DataLocationTests(RegistryTestCase):
+    """数据位置：多文件表的 --sheet 在全部 input 文件里找，重名拒绝；每个进程只读一次表登记与自动导入扫描。"""
+
+    COMMAND = None
+    FILES = "通用/a.xlsx,二合/b.xlsx,二合/c.xlsx"
+
+    def setUp(self):
+        super().setUp()
+        self.write_registry((None, "TbText", "Text", True, self.FILES, None, None, None, None, None, None))
+        RowKeyTests.write_data(self, "通用/a.xlsx", {"通用": [(1, "一")], "道具": [(2, "二")]})
+        self.write_sheet("二合/b.xlsx", "棋子", [("##var", "Id", "Piece"), ("##type", "int", "string"),
+                                                ("##", "编号", "棋子"), (None, 3, "三")])
+        RowKeyTests.write_data(self, "二合/c.xlsx", {"界面": [(4, "四")]})
+
+    def test_sheet_across_files(self):
+        code, output = self.run_helper("field", "list", "TbText", "--sheet", "棋子")
+        self.assertEqual(code, 0, output)
+        self.assertEqual([field["name"] for field in json.loads(output)], ["Id", "Piece"])
+        code, output = self.run_helper("row", "list", "TbText", "--sheet", "棋子")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(json.loads(output), [{"_index": 0, "Id": 3, "Piece": "三"}])
+        code, output = self.run_helper("row", "list", "TbText", "--sheet", "道具")
+        self.assertEqual(json.loads(output), [{"_index": 0, "Id": 2, "Name": "二"}])
+        _, output = self.run_helper("row", "list", "TbText", "--sheet", "没有")
+        self.assertIn("Sheet '没有' 不存在", output)
+
+        RowKeyTests.write_data(self, "二合/c.xlsx", {"界面": [(4, "四")], "棋子": [(5, "五")]})
+        for args in (("field", "list"), ("row", "list"), ("row", "get", "--field", "Id", "--value", "3")):
+            code, output = self.run_helper(*args[:2], "TbText", *args[2:], "--sheet", "棋子")
+            self.assertEqual(code, 1, args)
+            self.assertIn("重名", output)
+            self.assertIn("二合/b.xlsx@棋子", output)
+            self.assertIn("二合/c.xlsx@棋子", output)
+
+    def test_loads_once(self):
+        cls = self.module.LubanConfigHelper
+
+        def counted(*args, **kwargs):
+            with mock.patch.object(cls, "list_tables", autospec=True, side_effect=cls.list_tables) as tables, \
+                    mock.patch.object(cls, "_scan_auto_import_tables", autospec=True,
+                                      side_effect=cls._scan_auto_import_tables) as scans:
+                code, output = self.run_helper(*args, **kwargs)
+            self.assertEqual(code, 0, output)
+            return tables.call_count, scans.call_count, output
+
+        tables, scans, output = counted("row", "get", "TbText", "--field", "Id", "--value", "4")
+        self.assertEqual((tables, scans), (1, 1))
+        self.assertIn('"Name": "四"', output)
+
+        rows = [{"Id": 100 + index, "Name": f"行{index}"} for index in range(20)]
+        (self.data / "rows.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        tables, scans, output = counted("TbText", str(self.data / "rows.json"), command="import")
+        self.assertEqual((tables, scans), (1, 1))
+        self.assertIn("导入完成: 20/20", output)
+        self.assertEqual(len(RowKeyTests.data_rows(self, "二合/c.xlsx")), 21)
 
 
 if __name__ == "__main__":

@@ -198,3 +198,7 @@ _避免_：未解锁格
 
 **横表**里数组字段（`array,…` / `list,…`）从字段名所在列起、到下一个字段名之前占用的列，每列放一种语言；`field list` 的 `columns` / `langs` 给出列范围和语言名。`row list`、`export`、`query` 只输出首列，`row get` 输出全部续列。
 _避免_：子列（指复合字段在第二行 `##type` 下的各列）
+
+### 数据位置
+
+一张 Luban 表的数据所在的一个“文件 + Sheet”，写成 `<相对路径>@Sheet`（`row add --target` 的写法）。多文件或多 Sheet 的表有多个数据位置，例如 TbTextConfig 有 7 个。`luban_helper` 不给 `--sheet` 时用缺省位置；按主键查重和 `row get` 遍历全部数据位置；`--sheet` 在全部 input 文件里找，多个文件同名时拒绝。

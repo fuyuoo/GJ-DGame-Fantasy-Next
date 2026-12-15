@@ -17,6 +17,16 @@ PowerShell 中传递 JSON 前先查相应子命令的 `--help`；仅在该命令
 
 表尾空白行警告先用 `cleanup blank-rows TABLE` 预览，确认 `last_data_row` 后再加 `--apply`；只清理尾部全空行，不删除中间空行或含业务数据的行。
 
+### 数据位置与 `--sheet`
+
+带表名的命令（`field`、`row`、`export`、`import`、`batch`、`table get`、`tag`、`validate` 等）按同一规则找文件和 Sheet：
+
+- 不给 `--sheet`：用缺省位置。input 带 `@Sheet` 时取该 Sheet，否则取文件的活动 Sheet；多文件表（input 逗号分隔，如 TbTextConfig）的缺省位置落在最后一个文件。
+- `--sheet <名>`：在表的全部 input 文件里找这个 Sheet，例如 `field list TbTextConfig --sheet 道具表文本` 找到 `通用/文本配置表.xlsx`。
+  - 多个文件里有同名 Sheet 时拒绝，退出 1，并按 `<相对路径>@Sheet` 列出候选；只有 `row add` 能用 `--target` 指定其中一个。
+  - 哪个文件都没有时报 `Sheet '<名>' 不存在`。
+- `--target`：只有 `row add` 有，见 [row add](#row-add---添加数据行)。
+
 ### 参数类型说明
 
 本工具参数分为两类：
