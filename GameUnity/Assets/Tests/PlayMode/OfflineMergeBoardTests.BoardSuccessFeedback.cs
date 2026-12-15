@@ -24,7 +24,7 @@ public sealed partial class OfflineMergeBoardTests
     // 空、两次即耗尽成填充棋子的手动发射器 FB_DEPLETE、空；其余全空。
     private const int FB_AUTO = 0, FB_P1 = 14, FB_P14 = 16, FB_L15 = 18, FB_L16 = 21, FB_EMITTER = 24, FB_DEPLETE = 26, FB_FILLER = 20;
     private static readonly int[] s_feedbackAutoNeighbours = { 1, 7, 8 };
-    private const int SOUND_EMIT = 1100025, SOUND_MERGE_1 = 1100008, SOUND_MERGE_14 = 1100021, SOUND_MERGE_15 = 1100022;
+    internal const int SOUND_EMIT = 1100025, SOUND_MERGE_1 = 1100008, SOUND_MERGE_14 = 1100021, SOUND_MERGE_15 = 1100022;
 
     /// <summary>正式配置里该档的触感预设（时长、幅度）；生产值在 EditMode BoardFeedbackConfigTests 对照 spec。</summary>
     internal static (int, int) ProductionHaptic(BoardHapticLevel level)
@@ -430,7 +430,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>受控配置：正式的特殊落地组合，加给定的开关、预设与音效。</summary>
-    private static BoardFeedbackSettings Feedback(BoardFeedbackConfig config) => BoardFeedbackSettings.Assemble(config,
+    internal static BoardFeedbackSettings Feedback(BoardFeedbackConfig config) => BoardFeedbackSettings.Assemble(config,
         TbBoardLandingTierConfig.DataMap, TbBoardLandingFeedbackConfig.DataList, TbMergePieceConfig.GetOrDefault);
 
     /// <summary>

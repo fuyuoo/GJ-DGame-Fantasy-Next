@@ -17,10 +17,10 @@ using UnityEngine.TestTools;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    private const int SOUND_CHARGING_REJECT = 1100030, SOUND_BOARD_FULL_REJECT = 1100089, SOUND_BAG_FULL_REJECT = 1100088,
+    internal const int SOUND_CHARGING_REJECT = 1100030, SOUND_BOARD_FULL_REJECT = 1100089, SOUND_BAG_FULL_REJECT = 1100088,
         SOUND_CHARGE_RECOVERED = 1100095, SOUND_CHARGE_SKIPPED = 1100090;
     // 棋盘已满、背包已满的原提示。
-    private const int TEXT_BOARD_FULL = 51000021, TEXT_BAG_FULL = 51000024;
+    internal const int TEXT_BOARD_FULL = 51000021, TEXT_BAG_FULL = 51000024;
 
     // 充能用的受控棋盘（7 列）：两个手动发射器每层 1 次、1 层、充能 CH_CHARGE_SECONDS 秒，都只产出一种不能合成的填充棋子；
     // CH_DEPLETE 用完即耗尽成它自己（同格换入同 ID 的新发射器）。CH_PRODUCT 是一枚填充棋子，其余全空。
@@ -196,7 +196,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>等提示框显示文本 <paramref name="textId"/>（提示窗口首次打开要等加载）。</summary>
-    private static IEnumerator WaitForTip(int textId, string what) => WaitFor(() => TipText() == G.R(textId), what, 3);
+    internal static IEnumerator WaitForTip(int textId, string what) => WaitFor(() => TipText() == G.R(textId), what, 3);
 
     /// <summary>选中格 <paramref name="cell"/> 的普通棋子，出售或删除，等落定。</summary>
     private static IEnumerator FreeCell(int cell)

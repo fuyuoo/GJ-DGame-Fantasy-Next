@@ -22,7 +22,7 @@ using Object = UnityEngine.Object;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    private const int SOUND_SPECIAL_LANDING = 1100029;
+    internal const int SOUND_SPECIAL_LANDING = 1100029;
     private const int LANDING_FILLER_ROW = 3;
     // 受控棋盘第 1 行：404 在左上角、609 在右上角，旁边各一枚填充，产物落到第 2 行的边列（飘字要横向挪进页面）；405 在中间。
     private const int LD_404 = 0, LD_405 = 3, LD_609 = 6;
@@ -325,7 +325,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>选中发射器（第一下只选中）；已经选中时不再点。</summary>
-    private static IEnumerator SelectEmitter(int cell)
+    internal static IEnumerator SelectEmitter(int cell)
     {
         if (Exists("m_tfChoose") && Vector2.Distance(ScreenCenter(Find("m_tfChoose")), CellCenter(cell)) < 1f)
             yield break;
@@ -336,7 +336,7 @@ public sealed partial class OfflineMergeBoardTests
     private static bool EmitterProductFlying() => Settling();
 
     /// <summary>这一格的高档落地粒子在播。</summary>
-    private static bool PlaysHighTier(int cell) => CellNode(cell, "m_goHighTierLanding").activeSelf;
+    internal static bool PlaysHighTier(int cell) => CellNode(cell, "m_goHighTierLanding").activeSelf;
 
     /// <summary>正在播的特殊落地飘字。</summary>
     private static MergeLandingTip[] LandingTips() =>

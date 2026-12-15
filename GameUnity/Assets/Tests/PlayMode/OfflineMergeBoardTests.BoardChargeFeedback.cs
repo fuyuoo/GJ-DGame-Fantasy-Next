@@ -142,7 +142,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>负向断言的等待：会话逻辑时间再走一秒，再等两帧让界面逻辑推进过它（自然恢复每帧按逻辑时间判断）。</summary>
-    private static IEnumerator NextLogicalSecond(IMergeBoardSession session, string what)
+    internal static IEnumerator NextLogicalSecond(IMergeBoardSession session, string what)
     {
         long now = session.LogicalTime;
         yield return WaitFor(() => session.LogicalTime > now, what, 3);
@@ -150,7 +150,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>自 <paramref name="mark"/> 起发起的恢复声。</summary>
-    private static System.Collections.Generic.IEnumerable<MergeSoundRecord> Recovered(FeedbackLog log, (int Sounds, int Haptics) mark) =>
+    internal static System.Collections.Generic.IEnumerable<MergeSoundRecord> Recovered(FeedbackLog log, (int Sounds, int Haptics) mark) =>
         log.SoundsSince(mark).Where(item => item.Cause == MergeSoundCause.ChargeRecovered && item.Outcome == MergeSoundOutcome.Requested);
 
     private static UIWindow Board() => GameModule.UIModule.GetWindow<GmMergeBoardUI>();
