@@ -433,16 +433,35 @@ class DisconnectTests(OnlineScriptTestCase):
 
 
 class DiagnosticsTests(OnlineScriptTestCase):
+    def stages(self, result):
+        report = next(line for line in result.lines if line.startswith("阶段诊断："))
+        return {part.split(" ")[0]: part for part in report.removeprefix("阶段诊断：").split("；")}
+
+    def assertCounts(self, result, stage, polls, timeouts):
+        self.assertRegex(self.stages(result)[stage], rf"^{stage} \d+\.\d s，轮询 {polls}，超时 {timeouts}$")
+
     def test_success_reports_every_stage_including_zeros_without_raw_output(self):
         result = self.online({}, "-TestFilter", "LoginOpens|ReconnectResends")
         self.assertPassed(result, 2, 2)
-        report = next(line for line in result.lines if line.startswith("阶段诊断："))
-        stages = [part.split(" ")[0] for part in report.removeprefix("阶段诊断：").split("；")]
-        self.assertEqual(stages, ["预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode"])
-        self.assertRegex(report, r"服务启动 \d+\.\d s，轮询 0，超时 0")
-        self.assertRegex(report, r"PlayMode \d+\.\d s，轮询 \d+，超时 0")
+        self.assertEqual(list(self.stages(result)), ["预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode"])
+        # 每次核对 3 次查询；编译与每段 PlayMode 各等一次状态与一次 editor status。
+        for stage, polls in {"预检": 3, "编译": 2, "编译后核对": 3, "服务启动": 0, "服务启动后核对": 3, "PlayMode": 10}.items():
+            self.assertCounts(result, stage, polls, 0)
         self.assertNoLeak(result)
         self.assertEqual(result.calls.count("test run"), 2)
+
+    def test_recovered_query_failures_and_an_expired_wait_are_counted(self):
+        clean = {"status": "completed", "failed": False, "errors": [], "compilationFailed": False}
+        recovered = self.online({"script recompile_status": [rule(LOST, exit=1), rule(clean, since=("script recompile", 2))]})
+        self.assertPassed(recovered, 1, 1)
+        self.assertCounts(recovered, "编译", 4, 2)
+        self.assertCounts(recovered, "PlayMode", 5, 0)
+        expired = self.online({"test status": [rule({"status": "no_tests"}),
+                                               rule({"status": "running"}, after={"unity:test run": 1})]},
+                              "-TimeoutSeconds", "1")
+        self.assertBlocked(expired, "PlayMode")
+        self.assertCounts(expired, "编译", 2, 0)
+        self.assertCounts(expired, "PlayMode", r"\d+", 1)
 
 
 class FailureTests(OnlineScriptTestCase):
