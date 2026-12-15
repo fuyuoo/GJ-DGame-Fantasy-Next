@@ -99,9 +99,8 @@ namespace GameLogic
             {
                 if (photo.Day != m_day - 1) continue;
                 var row = TbMergeScheduleConfig.DataMap[photo.ScheduleId];
-                var plate = m_assets.Get(row.Photo);
-                if (plate == null) return;
-                m_photo = StarPhotoComposer.Compose(plate, row, photo);
+                m_photo = GetPrint(photo, row);
+                if (m_photo == null) return;
                 m_rimgPhotograph.texture = m_photo;
                 m_textPhotoNumber.text = $"NO.{photo.AlbumId:000}";
                 m_textPhotoTitle.text = G.R(row.Title);

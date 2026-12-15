@@ -385,7 +385,20 @@ namespace GameLogic
         private partial void OnClickShutterBtn() => Snap();
         int m_gridPage;
         const int PageSize = 6;
-        readonly Texture2D[] m_thumbs = new Texture2D[PageSize];
+        // 缩略图、大图和导出共用同一份成片。每个槽只持有最近一次有照片的记录，翻到空页不重复合成。
+        readonly (SchedulePhoto Record, Texture2D Image)[] m_prints = new (SchedulePhoto, Texture2D)[PageSize];
+
+        Texture2D GetPrint(SchedulePhoto record, MergeScheduleConfig row)
+        {
+            ref var slot = ref m_prints[(record.Day - 1) % PageSize];
+            if (slot.Image != null && slot.Record.Equals(record)) return slot.Image;
+            var plate = m_assets.Get(row.Photo);
+            if (plate == null) return null;
+            var image = StarPhotoComposer.Compose(plate, row, record);
+            if (slot.Image != null) UnityEngine.Object.Destroy(slot.Image);
+            slot = (record, image);
+            return image;
+        }
 
         private partial void OnClickAlbumSlot0Btn() => SelectCard(0);
         private partial void OnClickAlbumSlot1Btn() => SelectCard(1);
@@ -439,7 +452,6 @@ namespace GameLogic
             m_textStarAction.text = G.R(m_data.Album ? 51000614 : 51000640);
             void Card(int slot, Button button, Image padlock, Text title, RawImage thumb)
             {
-                if (m_thumbs[slot] != null) UnityEngine.Object.Destroy(m_thumbs[slot]);
                 thumb.texture = null;
                 int day = page * PageSize + slot + 1;
                 button.gameObject.SetActive(day <= capacity);
@@ -465,10 +477,8 @@ namespace GameLogic
                 }
                 var record = Session.State.Photos[index];
                 var row = TbMergeScheduleConfig.DataMap[record.ScheduleId];
-                var plate = m_assets.Get(row.Photo);
-                if (plate == null) return;
-                var photo = StarPhotoComposer.Compose(plate, row, record);
-                m_thumbs[slot] = photo;
+                var photo = GetPrint(record, row);
+                if (photo == null) return;
                 thumb.texture = photo;
                 title.gameObject.SetActive(true);
                 title.rectTransform.anchoredPosition = Vector2.down * 177;
@@ -587,17 +597,13 @@ namespace GameLogic
             if (m_row?.Id != photo.ScheduleId) Load(photo.ScheduleId);
             m_choice = m_row.Choices.IndexOf(photo.Choice);
             Enter(album ? "Album" : "Result");
-            if (m_photo != null) UnityEngine.Object.Destroy(m_photo);
-            m_photo = null;
-            m_rimgPhotograph.texture = null;
-            var plate = m_assets.Get(m_row.Photo);
-            if (plate == null)
+            m_photo = GetPrint(photo, m_row);
+            m_rimgPhotograph.texture = m_photo;
+            if (m_photo == null)
             {
                 m_textSceneCaption.text = G.R(51000629);
                 return;
             }
-            m_photo = StarPhotoComposer.Compose(plate, m_row, photo);
-            m_rimgPhotograph.texture = m_photo;
             m_textPhotoTitle.text = G.R(m_row.Title);
             m_textStamp.text = G.R(m_row.Stamp);
             m_textPhotoNumber.text = $"NO.{photo.AlbumId:000}";
@@ -643,8 +649,7 @@ namespace GameLogic
                 UnityEngine.Object.Destroy(m_cafe.texture);
                 UnityEngine.Object.Destroy(m_cafe);
             }
-            if (m_photo != null) UnityEngine.Object.Destroy(m_photo);
-            foreach (var thumb in m_thumbs) if (thumb != null) UnityEngine.Object.Destroy(thumb);
+            foreach (var slot in m_prints) if (slot.Image != null) UnityEngine.Object.Destroy(slot.Image);
             m_assets.Dispose();
         }
     }

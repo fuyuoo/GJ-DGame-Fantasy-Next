@@ -714,8 +714,20 @@ public sealed partial class OnlineMergeBoardTests
             yield return DragToBag(FirstStorableCell(session));
         while (session.State.Day < session.Rules.Shop.Shelf.UnlockDay)
         {
-            yield return ClaimAndOpenNewDay(session);
-            yield return SkipNewDay();
+            int day = session.State.Day;
+            if (session.Rules.Schedules.ContainsKey(day))
+            {
+                // 日程日必须先经界面拍照并等服务器确认，领取步骤会验证并跳过新一天弹窗。
+                yield return CompleteDayAndClaim(session, "bag-shop");
+                yield return online.AssertConfirmedAsPredicted("货架解锁前的日程拍照和换日");
+                Assert.That(session.State.Photos.Count(photo => photo.Day == day), Is.EqualTo(1));
+            }
+            else
+            {
+                yield return ClaimAndOpenNewDay(session);
+                yield return SkipNewDay();
+            }
+            Assert.That(session.State.Day, Is.EqualTo(day + 1));
             yield return WaitForIdle();
         }
         yield return WaitFor(() => session.State.ShelfRevision > 0, "经营日已解锁，货架结算完成");

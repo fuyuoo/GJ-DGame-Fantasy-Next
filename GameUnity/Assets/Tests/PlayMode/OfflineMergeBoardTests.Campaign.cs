@@ -7,6 +7,7 @@ using GameLogic;
 using GameProto;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.Profiling;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -238,7 +239,92 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    static IEnumerator CampaignSteps(int width, int height, int selected)
+    [UnityTest, Explicit("不录屏，采集四日连续生产和相册反复开关的帧耗与资源占用")]
+    public IEnumerator FourDayAlbumPerformance() => Run(CampaignSteps(1080,2400,1,true));
+
+    // 每个渲染帧只记一次。按阶段输出，避免相册导出 PNG 的验证开销混入计时。
+    sealed class ScheduleSample
+    {
+        readonly System.Collections.Generic.List<float> frames = new(2048);
+        readonly System.Collections.Generic.List<string> rows = new();
+        int last, collections;
+        long peak;
+        double start;
+        string phase;
+
+        public void Frame()
+        {
+            if (phase == null || last == Time.frameCount) return;
+            last = Time.frameCount;
+            frames.Add(Time.unscaledDeltaTime * 1000);
+            peak = Math.Max(peak, Profiler.GetTotalAllocatedMemoryLong());
+        }
+
+        public void Mark(string next = null)
+        {
+            if (phase != null)
+            {
+                var elapsed = (Time.realtimeSinceStartupAsDouble - start) * 1000;
+                int gc = GC.CollectionCount(0) - collections;
+                frames.Sort();
+                Assert.IsNotEmpty(frames, phase);
+                int audio = UnityEngine.Object.FindObjectsOfType<AudioSource>().Count(a => a.isPlaying);
+                rows.Add(FormattableString.Invariant($"{phase},{frames.Count},{elapsed:F1},{frames.Average():F2},{frames[(frames.Count-1)*95/100]:F2},{frames.Last():F2},{peak},{Profiler.GetTotalAllocatedMemoryLong()},{Profiler.GetMonoUsedSizeLong()},{gc},{Texture.currentTextureMemory},{SceneOrderRoles().Length},{audio}"));
+            }
+            phase = next;
+            frames.Clear();
+            peak = 0;
+            collections = GC.CollectionCount(0);
+            start = Time.realtimeSinceStartupAsDouble;
+        }
+
+        public void Save()
+        {
+            rows.Insert(0,"phase,frames,elapsedMs,meanMs,p95Ms,maxMs,peakBytes,allocatedBytes,monoBytes,gc0,textureBytes,roles,playingAudio");
+            File.WriteAllLines("Library/StarSchedulePerformance.csv", rows);
+        }
+    }
+
+    static IEnumerator RepeatAlbum(CampaignRoute route, ScheduleSample sample)
+    {
+        for (int r = 1; r <= 3; r++)
+        {
+            yield return route.Press("m_btnDay");
+            yield return new WaitForSecondsRealtime(.65f);
+            sample.Mark($"open-{r}");
+            yield return route.Press("m_btnStarAlbum");
+            yield return WaitFor(() => Exists("m_rimgThumb3"),"四张已入册");
+            yield return null;
+            sample.Mark($"grid-{r}");
+            yield return new WaitForSecondsRealtime(1);
+            sample.Mark($"zoom-{r}");
+            yield return route.Press("m_btnAlbumSlot0");
+            yield return null;
+            sample.Mark($"back-{r}");
+            yield return route.Press("m_btnStarAlt");
+            yield return null;
+            sample.Mark($"page-{r}");
+            yield return route.Press("m_btnStarNext");
+            Assert.IsTrue(Exists("m_imgStarLock0"));
+            yield return route.Press("m_btnStarPrev");
+            yield return null;
+            sample.Mark();
+            var textures = Enumerable.Range(0,4).Select(i => Find("m_rimgThumb"+i).GetComponent<RawImage>().texture).ToArray();
+            Assert.IsTrue(textures.All(t => t != null));
+            Assert.IsTrue(route.Earlier[0].SequenceEqual(SignedImage("m_rimgThumb0")));
+            Assert.IsTrue(route.Earlier[2].SequenceEqual(SignedImage("m_rimgThumb2")));
+            yield return route.Press("m_btnStarAction");
+            yield return WaitFor(() => !Exists("m_btnStarExit"),"关闭相册");
+            yield return new WaitForSecondsRealtime(.65f);
+            Assert.IsTrue(textures.All(t => t == null),"关窗后相册纹理应销毁");
+            sample.Mark($"closed-{r}");
+            yield return new WaitForSecondsRealtime(1);
+            sample.Mark();
+            route.CheckRewards();
+        }
+    }
+
+    static IEnumerator CampaignSteps(int width, int height, int selected, bool measure = false)
     {
         bool full = width == 1080 && height == 2400;
         yield return LoadLogin();
@@ -250,8 +336,14 @@ public sealed partial class OfflineMergeBoardTests
         var originals = cameras.Select(c=>c.targetTexture).ToArray();
         float scale = Time.timeScale;
         var route = new CampaignRoute();
+        var sample = measure ? new ScheduleSample() : null;
         try
         {
+            if (measure)
+            {
+                Assert.IsFalse(Directory.Exists(CampaignFolder),"性能采样不可同时录屏");
+                Canvas.willRenderCanvases += sample.Frame;
+            }
             StarScheduleUI.ExportDirectoryForTests = export;
             foreach (var camera in cameras) camera.targetTexture = target;
             yield return null;
@@ -260,6 +352,13 @@ public sealed partial class OfflineMergeBoardTests
             route.Session = session;
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
+            if (measure)
+            {
+                yield return WaitForIdle();
+                sample.Mark("initial");
+                yield return new WaitForSecondsRealtime(3);
+                sample.Mark();
+            }
             Time.timeScale = 4;
             yield return route.ReachFourth();
             if (full) Time.timeScale = scale;
@@ -279,6 +378,7 @@ public sealed partial class OfflineMergeBoardTests
             }
             route.SaveFrame = Frame;
             yield return route.Orders();
+            sample?.Mark("show");
             yield return route.Start(full);
             var swatches = new Color32[3];
             for (int i=0;i<3;i++)
@@ -293,6 +393,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return route.Press("m_btnStarAction");
             yield return route.Retest((selected+1)%3);
             yield return route.Spray(false);
+            sample?.Mark();
             var first = SignedImage("m_rimgSelfie");
             yield return route.Press("m_btnStarAlt");
             yield return route.Press("m_btnTone"+selected);
@@ -344,6 +445,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return new WaitForSecondsRealtime(.85f);
             route.CheckRewards();
             yield return Frame(13);
+            if (measure) yield return RepeatAlbum(route,sample);
             yield return route.Album(preview);
             yield return route.Press("m_btnStarAction");
             var saved = File.ReadAllBytes(Directory.GetFiles(export,"*.png").Single());
@@ -358,6 +460,11 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
+            if (measure)
+            {
+                Canvas.willRenderCanvases -= sample.Frame;
+                sample.Save();
+            }
             StarScheduleUI.ExportDirectoryForTests = null;
             if (route.Capture != null) route.Capture.Finish();
             Time.timeScale = scale;

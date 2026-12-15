@@ -94,7 +94,10 @@ namespace GameLogic
         static void TintCrystal(Texture2D output, Color tone, Color light)
         {
             int size = output.width;
-            var pixels = output.GetPixels32();
+            // ReadPlate 固定 RGBA32，直接在 CPU 像素缓冲区上着色，避免每张再分配约 6 MiB。
+            var pixels = output.GetPixelData<Color32>(0);
+            static float Screen(float c, float glow, float strength) =>
+                1f - (1f - c) * (1f - glow * strength);
             void Bloom(int cx, int cy, int radius, float alpha, bool crystal)
             {
                 for (int y = Mathf.Max(0, cy - radius); y < Mathf.Min(size, cy + radius); y++)
@@ -104,13 +107,15 @@ namespace GameLogic
                         if (r >= 1) continue;
                         int i = (size - 1 - y) * size + x;
                         Color c = pixels[i];
-                        if (crystal && Inside(x, y))
+                        if (crystal && x >= 468 && x <= 826 && y >= 748 && y <= 1080 && Inside(x, y))
                         {
                             var shade = Color.Lerp(tone, light, Mathf.Clamp01((c.grayscale - .53f) * 2));
                             c = Color.Lerp(c, shade, .87f);
                         }
                         var glow = crystal ? Color.Lerp(Color.white, Color.Lerp(light, tone, r), r * 4) : tone;
-                        pixels[i] = Color.white - (Color.white - c) * (Color.white - glow * (alpha * (1 - r)));
+                        float strength = alpha * (1 - r);
+                        pixels[i] = new Color(Screen(c.r, glow.r, strength), Screen(c.g, glow.g, strength),
+                            Screen(c.b, glow.b, strength), Screen(c.a, glow.a, strength));
                     }
             }
             Bloom(647, 929, 302, .8f, true);
@@ -118,7 +123,6 @@ namespace GameLogic
             Bloom(1215, 292, 316, .5f, false);
             Bloom(250, 44, 221, .5f, false);
             Bloom(1194, 1145, 366, .5f, false);
-            output.SetPixels32(pixels);
         }
     }
 }

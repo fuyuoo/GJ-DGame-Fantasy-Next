@@ -16,7 +16,9 @@ UNITY_STEPS = ("unity-compile", "unity-editmode", "unity-playmode-online")
 WORKSPACE_STEP = "unity-workspace"
 REUSABLE_STEPS = ("server-solution-build", *UNITY_STEPS, WORKSPACE_STEP)
 UNITY_DEADLINE_SECONDS = 300  # unity-cli：编译与单轮测试每阶段 300 秒
-ONLINE_TIMEOUT_SECONDS = 1800  # Run-UnityOnline.ps1 自带 1200 秒等待期限；这里只防进程挂死
+# 四日三种分辨率加联机重登约 19 分钟，另有原棋盘全量用例。仅为整批联机验收预留时间。
+ONLINE_SUITE_SECONDS = 2700
+ONLINE_TIMEOUT_SECONDS = ONLINE_SUITE_SECONDS + 600  # 启停夹具和构建
 POLL_SECONDS = 2
 MAX_QUERY_FAILURES = 5  # 域重载期间查询会连不上，连续失败超过这个数才算断开
 
@@ -248,7 +250,8 @@ class UnityEditor:
         repo = self.run.context.repo
         script = repo / "GameServer" / "Tests" / "MergeAuthority" / "Run-UnityOnline.ps1"
         started = time.monotonic()
-        completed = self.run.execute(["pwsh.exe", "-NoProfile", "-File", script, "-ProjectPath", self.project],
+        completed = self.run.execute(["pwsh.exe", "-NoProfile", "-File", script, "-ProjectPath", self.project,
+                                      "-TimeoutSeconds", str(ONLINE_SUITE_SECONDS)],
                                      cwd=repo, timeout=ONLINE_TIMEOUT_SECONDS)
         output = f"{completed.stdout}\n{completed.stderr}"
         if completed.returncode == 2:
