@@ -272,8 +272,7 @@ namespace GameLogic
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
             // 关商城前清掉回调：棋盘页正在销毁，不再响应商城关闭。
             m_shopData.Shown = null;
-            if (m_backpackData != null)
-                m_backpackData.Opened = null;
+            m_backpackData.Opened = null;
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
             m_viewLogic?.Dispose();
