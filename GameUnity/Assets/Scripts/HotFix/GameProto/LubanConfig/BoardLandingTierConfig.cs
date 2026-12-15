@@ -24,6 +24,9 @@ public sealed partial class BoardLandingTierConfig : Luban.BeanBase
         Tier = _buf.ReadInt();
         TextId = _buf.ReadInt();
         TextId_Ref = null;
+        TextColor = global::GameProto.BoardTextColor.DeserializeBoardTextColor(_buf);
+        UnderlayColor = global::GameProto.BoardTextColor.DeserializeBoardTextColor(_buf);
+        ShowCrown = _buf.ReadBool();
     }
 
     public static BoardLandingTierConfig DeserializeBoardLandingTierConfig(ByteBuf _buf)
@@ -40,6 +43,18 @@ public sealed partial class BoardLandingTierConfig : Luban.BeanBase
     /// </summary>
     public int TextId;
     public TextConfig TextId_Ref;
+    /// <summary>
+    /// 飘字颜色（R,G,B）
+    /// </summary>
+    public BoardTextColor TextColor;
+    /// <summary>
+    /// 飘字底影颜色（R,G,B）
+    /// </summary>
+    public BoardTextColor UnderlayColor;
+    /// <summary>
+    /// 飘字上方显示皇冠
+    /// </summary>
+    public bool ShowCrown;
 
     public const int __ID__ = -1898259691;
     public override int GetTypeId() => __ID__;
@@ -47,12 +62,17 @@ public sealed partial class BoardLandingTierConfig : Luban.BeanBase
     public  void ResolveRef(Tables tables)
     {
         TextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(TextId);
+        TextColor?.ResolveRef(tables);
+        UnderlayColor?.ResolveRef(tables);
     }
 
     private void CopyToBase(BoardLandingTierConfig other)
     {
         other.Tier = Tier;
         other.TextId = TextId;
+        other.TextColor = TextColor == null ? null : (BoardTextColor)TextColor.DeepCopyObject();
+        other.UnderlayColor = UnderlayColor == null ? null : (BoardTextColor)UnderlayColor.DeepCopyObject();
+        other.ShowCrown = ShowCrown;
     }
 
 
@@ -82,6 +102,9 @@ public sealed partial class BoardLandingTierConfig : Luban.BeanBase
         return "{ "
         + "Tier:" + Tier + ","
         + "TextId:" + TextId + ","
+        + "TextColor:" + TextColor + ","
+        + "UnderlayColor:" + UnderlayColor + ","
+        + "ShowCrown:" + ShowCrown + ","
         + "}";
     }
 }

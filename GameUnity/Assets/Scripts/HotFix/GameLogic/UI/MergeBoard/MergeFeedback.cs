@@ -8,12 +8,19 @@ namespace GameLogic
         Emit,
 
         /// <summary>合成结果在目标格回弹。</summary>
-        Merge
+        Merge,
+
+        /// <summary>
+        /// 发射器产物在落点落地（这条事件实际落地时一次；跳到终态、表现出错的兜底落地都没有）：界面按起飞时的发射器与产物查特殊落地组合，
+        /// 命中时追加音效、高档粒子和分档飘字。由 <see cref="MergeFeedback.Landed"/> 从起飞的反馈得出。
+        /// </summary>
+        Land
     }
 
     /// <summary>
     /// 一次本地接受的成功操作在表现时点上的反馈意图：发射器产物起飞、合成结果回弹开始时由表现队列交给界面，
-    /// 界面按客户端配置换成音效与触感（见 <see cref="IMergeBoardView.Feedback"/>）。跳到终态后不再给出，重连确认、恢复、重开都不补。
+    /// 界面按客户端配置换成音效与触感（见 <see cref="IMergeBoardView.Feedback"/>）；发射产物实际落地时再给一条 <see cref="MergeFeedbackKind.Land"/>。
+    /// 跳到终态后不再给出，重连确认、恢复、重开都不补。
     /// 身份按提交前的状态沿本条指令的事件推算：发射器 ID 是产出这一枚时格上的发射器（之后耗尽换棋、移动或换位都不影响），
     /// 合成源等级是并入前源棋子的等级，都不按落地时格上的棋子倒推。只有界面逻辑自己提交的点击发射器、自动补位和拖拽合成有反馈；
     /// 合成额外掉落、GM 生成、奖励飞行、背包取出都不算发射。
@@ -55,6 +62,9 @@ namespace GameLogic
 
         /// <summary>合成：并入前源棋子的等级；发射为 0。</summary>
         public int SourceLevel { get; }
+
+        /// <summary>这一枚发射产物落地时的反馈：同一操作、发射器、产物与落点，不带触感（落地不震）。</summary>
+        public MergeFeedback Landed() => new(MergeFeedbackKind.Land, Operation, Command, false, EmitterId, Piece, Cell, 0);
 
         public override string ToString() =>
             $"{Kind} op={Operation} command={Command} first={First} emitter={EmitterId} piece={Piece} cell={Cell} level={SourceLevel}";

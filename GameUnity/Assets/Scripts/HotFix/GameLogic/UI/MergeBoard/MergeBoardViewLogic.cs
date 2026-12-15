@@ -25,7 +25,8 @@ namespace GameLogic
 
         /// <summary>
         /// 成功操作的反馈时点：表现队列在把发射器产物（起飞）或合成结果（回弹）交给 <see cref="Play"/> 之前调用，每条事件最多一次；
-        /// 界面按客户端配置播音效、请求触感，声音或设备出错自己兜住、不抛出（调用发生在会话提交的回调里）。
+        /// 发射器产物在 <c>land</c> 里落地之后再调用一次（<see cref="MergeFeedbackKind.Land"/>，落点已显示产物）。
+        /// 界面按客户端配置播音效、请求触感、追加特殊落地表现，声音、设备或特效出错自己兜住、不抛出（调用发生在会话提交或落地的回调里）。
         /// </summary>
         void Feedback(MergeFeedback feedback);
 

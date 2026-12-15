@@ -68,6 +68,9 @@ namespace GameLogic
         /// <summary>每次触感请求的结果（含关闭时的 Disabled）。</summary>
         internal static event Action<HapticReport> HapticRecorded;
 
+        /// <summary>每次发射产物落地查到的档位（0 为未命中），按发生顺序。</summary>
+        internal static event Action<MergeFeedback, int> LandingRecorded;
+
         /// <summary>受控测试换一份反馈配置；传 null 恢复正式配置。</summary>
         internal static void OverrideForTests(BoardFeedbackSettings settings) => s_testSettings = settings;
 
@@ -100,6 +103,32 @@ namespace GameLogic
             catch (Exception error)
             {
                 DLogger.Error($"棋盘反馈出错（{feedback}）：{error}");
+            }
+        }
+
+        /// <summary>
+        /// 发射产物落地（<see cref="MergeFeedbackKind.Land"/>）：按起飞时的发射器与产物查特殊落地组合，命中时播特殊落地音效一次（不震），
+        /// 返回档位交给界面显示高档粒子与飘字；未命中返回 null。每次落地写一条 Info 日志并发给 <see cref="LandingRecorded"/>（档位 0 为未命中）。
+        /// 出错只记日志、返回 null，落地与解锁照常。
+        /// </summary>
+        public BoardLandingTierConfig Land(MergeFeedback feedback)
+        {
+            try
+            {
+                var settings = Settings;
+                bool hit = settings.TryGetLanding(feedback.EmitterId, feedback.Piece, out var tier);
+                DLogger.Info($"[BoardLanding] op={feedback.Operation} emitter={feedback.EmitterId} piece={feedback.Piece} " +
+                             $"cell={feedback.Cell} tier={(hit ? tier.Tier : 0)} frame={Time.frameCount}");
+                LandingRecorded?.Invoke(feedback, hit ? tier.Tier : 0);
+                if (!hit)
+                    return null;
+                PlaySound(settings.Config.SpecialLandingSound, feedback.Operation);
+                return tier;
+            }
+            catch (Exception error)
+            {
+                DLogger.Error($"棋盘特殊落地反馈出错（{feedback}）：{error}");
+                return null;
             }
         }
 

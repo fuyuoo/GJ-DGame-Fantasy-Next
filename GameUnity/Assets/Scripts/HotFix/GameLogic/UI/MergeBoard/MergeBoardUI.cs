@@ -40,6 +40,9 @@ namespace GameLogic
         private readonly MergeIconCache m_icons = new();
         // 成功发射与合成的音效与触感；加载过的音频关页时卸载。
         private readonly MergeFeedbackOutput m_feedback = new();
+        // 特殊落地飘字，按需从模板克隆、播完复用。来源上飘 1 世界单位，按 1 世界单位 = 106.87 设计像素换算（同奖励飞行）。
+        private const float LANDING_TIP_RISE = 106.87f;
+        private readonly List<MergeLandingTip> m_landingTips = new();
         // 离线棋盘才有，保存、清空按钮只在离线时显示。
         private OfflineMergeBoardSession m_offline;
         private bool m_confirmClear;
@@ -369,13 +372,61 @@ namespace GameLogic
             complete(false);
         }
 
-        void IMergeBoardView.Feedback(MergeFeedback feedback) => m_feedback.Play(feedback);
+        void IMergeBoardView.Feedback(MergeFeedback feedback)
+        {
+            if (feedback.Kind != MergeFeedbackKind.Land)
+            {
+                m_feedback.Play(feedback);
+                return;
+            }
+            if (m_feedback.Land(feedback) is not { } tier)
+                return;
+            // 来源 TransmitterEffectHandle：命中时在普通落地之外追加高档粒子与分档飘字；表现出错只记日志，落地与解锁照常。
+            try
+            {
+                var cell = m_grid.Cell(feedback.Cell);
+                cell.PlayHighTierLanding();
+                ShowLandingTip(cell.rectTransform, tier);
+            }
+            catch (Exception error)
+            {
+                DLogger.Error($"棋盘特殊落地表现出错（{feedback}）：{error}");
+            }
+        }
+
+        /// <summary>
+        /// 落点上方起播一条分档飘字（来源 UI_FlyTips，挂在棋盘飞行层）：文字、颜色、底影与皇冠取档位配置，随棋盘缩放，
+        /// 上飘来源 1 世界单位，横向不超出页面。用空闲的飘字，没有就从模板克隆一份。
+        /// </summary>
+        private void ShowLandingTip(RectTransform cell, BoardLandingTierConfig tier)
+        {
+            var tip = m_landingTips.Find(item => !item.Playing);
+            if (tip == null)
+            {
+                tip = CreateWidgetByPrefab<MergeLandingTip>(m_itemLandingTip, m_tfFly, false);
+                m_landingTips.Add(tip);
+            }
+            var fly = (RectTransform)m_tfFly;
+            float scale = m_rectBoard.lossyScale.x / fly.lossyScale.x;
+            var design = m_rectDesign.rect;
+            float minX = fly.InverseTransformPoint(m_rectDesign.TransformPoint(design.xMin, 0f, 0f)).x;
+            float maxX = fly.InverseTransformPoint(m_rectDesign.TransformPoint(design.xMax, 0f, 0f)).x;
+            tip.Play(fly.InverseTransformPoint(cell.position), scale, minX, maxX, LANDING_TIP_RISE * scale, G.R(tier.TextId),
+                ToColor(tier.TextColor), ToColor(tier.UnderlayColor), tier.ShowCrown);
+        }
+
+        private static Color ToColor(BoardTextColor color) => new Color32((byte)color.R, (byte)color.G, (byte)color.B, 255);
+
+        /// <summary>正在播的特殊落地飘字。</summary>
+        internal IEnumerable<MergeLandingTip> PlayingLandingTips => m_landingTips.FindAll(tip => tip.Playing);
 
         // 跳到终态（切后台、恢复、关页）：逻辑已撤销待确认请求，关窗时的取消回调不会再刷新棋盘；还在加载的反馈音效不再播。
         void IMergeBoardView.CompleteAnimations()
         {
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
+            foreach (var tip in m_landingTips)
+                tip.Stop();
             m_presenter.CompleteAnimations();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
         }

@@ -212,10 +212,19 @@ internal sealed class FakeView : IMergeBoardView
         }
     }
 
-    /// <summary>收到的反馈，按收到的顺序；每条带收到时已开始的表现条数（反馈先于它那条表现）。</summary>
+    /// <summary>收到的起飞与合成反馈，按收到的顺序；每条带收到时已开始的表现条数（反馈先于它那条表现）。</summary>
     public List<(MergeFeedback Feedback, int PlaysBefore)> Feedbacks { get; } = [];
 
-    public void Feedback(MergeFeedback feedback) => Feedbacks.Add((feedback, Plays.Count));
+    /// <summary>收到的落地反馈（<see cref="MergeFeedbackKind.Land"/>），按收到的顺序；每条带收到时落点在显示里的棋子。</summary>
+    public List<(MergeFeedback Feedback, int ShownPiece)> Landings { get; } = [];
+
+    public void Feedback(MergeFeedback feedback)
+    {
+        if (feedback.Kind == MergeFeedbackKind.Land)
+            Landings.Add((feedback, Data.Cells[feedback.Cell].Piece));
+        else
+            Feedbacks.Add((feedback, Plays.Count));
+    }
 
     /// <summary>全部收到过的新一天弹窗请求，按请求顺序。</summary>
     public List<FakeNewDay> NewDays { get; } = [];
