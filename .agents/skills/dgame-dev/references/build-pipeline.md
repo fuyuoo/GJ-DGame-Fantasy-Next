@@ -65,7 +65,7 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 | `build_android` | `AutoBuildAndroid` | 自动 |
 | `build_android_manual` | `BuildAndroidWithVersion` | `-version` |
 
-Android 整版补丁不走 AB-only 菜单、`BuildAndroidAB*`、`build_ab_android_*` 或构建窗口：发布号、签名、核对与入口切换只经 `Tools/BuildTools/Publish-AndroidPatch.ps1`，见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#6-android-补丁发布)第 6 节。`CopyStreamingAssetsFiles` 拒绝指向带 `dgame-patch-store.marker` 的补丁发布目录（`ReleaseTools.IsPatchStore`）。
+Android 整版补丁不走 AB-only 菜单、`BuildAndroidAB*`、`build_ab_android_*` 或构建窗口：补丁 AB 用 `Tools/BuildTools/Build-InviteAndroid.ps1 -AssetBundlesOnly` 打（同一份内测配置、底包快照的 AOT 字节），发布号、签名、核对与入口切换只经 `Tools/BuildTools/Publish-AndroidPatch.ps1`，见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#6-android-补丁发布)第 6 节。`CopyStreamingAssetsFiles` 拒绝指向带 `dgame-patch-store.marker` 的补丁发布目录（`ReleaseTools.IsPatchStore`）。
 
 这些批处理会先调生产转表。内测 Android 包不走它们：`Tools/BuildTools/Build-InviteAndroid.ps1` 把 Luban 内测变体导到仓库外、只注入认证入口，再在本线 Editor 里以 `ReleaseTools.BuildAll(config)` 显式传参（Android、Release、隔离输出），见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#5-android-内测包)。
 
