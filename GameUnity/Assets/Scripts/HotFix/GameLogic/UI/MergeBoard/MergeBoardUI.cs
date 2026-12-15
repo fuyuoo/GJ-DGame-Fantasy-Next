@@ -38,6 +38,11 @@ namespace GameLogic
         private MergeBoardPresenter m_presenter;
         // 顶栏、棋子与飞行图标共用，关闭时卸载。
         private readonly MergeIconCache m_icons = new();
+        // 成功发射与合成的音效与触感；加载过的音频关页时卸载。
+        private readonly MergeFeedbackOutput m_feedback = new();
+        // 特殊落地飘字，按需从模板克隆、播完复用。来源上飘 1 世界单位。
+        private const float LANDING_TIP_RISE = MergeDesign.SOURCE_WORLD_UNIT;
+        private readonly List<MergeLandingTip> m_landingTips = new();
         // 离线棋盘才有，保存、清空按钮只在离线时显示。
         private OfflineMergeBoardSession m_offline;
         private bool m_confirmClear;
@@ -50,6 +55,7 @@ namespace GameLogic
         private MergePieceDetailPage m_detailPage;
         private MergeProgressPopupData m_progressPopup;
         private MergeBoardViewLogic.BubbleConfirmation m_bubble;
+        private bool m_paused;
 
         public override bool FullScreen => true;
         public override bool CanEscClose => false;
@@ -232,6 +238,7 @@ namespace GameLogic
             SortTopBar();
             m_viewLogic.Tick();
             m_grid.Tick(Time.unscaledDeltaTime);
+            m_feedback.Tick();
         }
 
         protected override void RegisterEvent()
@@ -264,18 +271,38 @@ namespace GameLogic
             CloseBoardPopups();
             m_viewLogic?.Dispose();
             m_grid?.Dispose();
+            m_feedback.Dispose();
             m_icons.Dispose();
         }
 
         // 切到后台时未播完的表现直接跳到终态。
         private void OnApplicationPause(bool paused)
         {
+            m_paused = paused;
+            ShowForeground();
             if (!paused)
                 return;
 
             m_viewLogic.SkipToLatest();
             m_viewLogic.Refresh();
         }
+
+        /// <summary>
+        /// 被上层全屏窗口盖住时框架把本页设为不可见（之后不再调 OnUpdate），重新露出时设回可见。
+        /// 框架在窗口创建后不再回调 OnVisible / OnHidden，这里跟着设置本身转给界面逻辑。
+        /// </summary>
+        protected override bool Visible
+        {
+            get => base.Visible;
+            set
+            {
+                base.Visible = value;
+                ShowForeground();
+            }
+        }
+
+        // 前台可见：没被全屏窗口盖住、应用没切到后台；自然恢复只在这期间判断。
+        private void ShowForeground() => m_viewLogic?.SetForeground(base.Visible && !m_paused);
 
         // 棋盘格和订单栏自己按差异更新；顶栏和信息栏直接设值，UGUI 的 Text.text 与 SetActive 在值不变时不改节点。
         void IMergeBoardView.Render(MergeBoardViewData data)
@@ -365,10 +392,61 @@ namespace GameLogic
             complete(false);
         }
 
-        // 跳到终态（切后台、恢复、关页）：逻辑已撤销待确认请求，关窗时的取消回调不会再刷新棋盘。
+        // 声音、设备或特效出错只记日志，落地与解锁照常（见 MergeFeedbackOutput.Guard）。
+        void IMergeBoardView.Feedback(MergeFeedback feedback) => MergeFeedbackOutput.Guard(feedback, () => ShowFeedback(feedback));
+
+        // 拒绝、自然恢复、跳过充能：只播配置的音效，不震。
+        void IMergeBoardView.Cue(MergeSoundCause cause, long operation) =>
+            MergeFeedbackOutput.Guard(cause, () => m_feedback.Cue(cause, operation));
+
+        private void ShowFeedback(MergeFeedback feedback)
+        {
+            if (feedback.Kind != MergeFeedbackKind.Land)
+            {
+                m_feedback.Play(feedback);
+                return;
+            }
+            if (m_feedback.Land(feedback) is not { } tier)
+                return;
+            // 来源 TransmitterEffectHandle：命中时在普通落地之外追加高档粒子与分档飘字。
+            var cell = m_grid.Cell(feedback.Cell);
+            cell.PlayHighTierLanding();
+            ShowLandingTip(cell.rectTransform, tier);
+        }
+
+        /// <summary>
+        /// 落点上方起播一条分档飘字（来源 UI_FlyTips，挂在棋盘飞行层）：文字、颜色、底影与皇冠取档位配置，随棋盘缩放，
+        /// 上飘来源 1 世界单位，横向不超出页面。用空闲的飘字，没有就从模板克隆一份。
+        /// </summary>
+        private void ShowLandingTip(RectTransform cell, BoardLandingTierConfig tier)
+        {
+            var tip = m_landingTips.Find(item => !item.Playing);
+            if (tip == null)
+            {
+                tip = CreateWidgetByPrefab<MergeLandingTip>(m_itemLandingTip, m_tfFly, false);
+                m_landingTips.Add(tip);
+            }
+            var fly = (RectTransform)m_tfFly;
+            float scale = m_rectBoard.lossyScale.x / fly.lossyScale.x;
+            var design = m_rectDesign.rect;
+            float minX = fly.InverseTransformPoint(m_rectDesign.TransformPoint(design.xMin, 0f, 0f)).x;
+            float maxX = fly.InverseTransformPoint(m_rectDesign.TransformPoint(design.xMax, 0f, 0f)).x;
+            tip.Play(fly.InverseTransformPoint(cell.position), scale, minX, maxX, LANDING_TIP_RISE * scale, G.R(tier.TextId),
+                ToColor(tier.TextColor), ToColor(tier.UnderlayColor), tier.ShowCrown);
+        }
+
+        private static Color ToColor(BoardTextColor color) => new Color32((byte)color.R, (byte)color.G, (byte)color.B, 255);
+
+        /// <summary>正在播的特殊落地飘字。</summary>
+        internal IEnumerable<MergeLandingTip> PlayingLandingTips => m_landingTips.FindAll(tip => tip.Playing);
+
+        // 跳到终态（切后台、恢复、关页）：逻辑已撤销待确认请求，关窗时的取消回调不会再刷新棋盘；还在加载的反馈音效不再播。
         void IMergeBoardView.CompleteAnimations()
         {
             ShowBubbleConfirmation(null);
+            m_feedback.Cancel();
+            foreach (var tip in m_landingTips)
+                tip.Stop();
             m_presenter.CompleteAnimations();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
         }
@@ -509,6 +587,9 @@ namespace GameLogic
 
     internal static class MergeDesign
     {
+        /// <summary>来源 1 世界单位折合的设计像素（E6）：来源按世界单位写的位移、弧高按它换算。</summary>
+        public const float SOURCE_WORLD_UNIT = 106.87f;
+
         /// <summary>来源界面运行时根节点宽 1080，Design 节点按此宽度整体缩放到本工程画布，这里补齐高度。</summary>
         /// <param name="window">窗口根节点。</param>
         /// <param name="design">窗口的 Design 节点（各窗口的生成字段 <c>m_rectDesign</c>）。</param>
@@ -532,6 +613,13 @@ namespace GameLogic
         public const int PopupClose = 1100044;
 
         /// <summary>按界面音效播放。</summary>
-        public static void PlayUI(int soundId) => SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.UISound);
+        public static void PlayUI(int soundId) => Play(soundId, DGame.AudioType.UISound);
+
+        /// <summary>按给定类型播放，发起时在 <see cref="MergeFeedbackOutput.SoundRecorded"/> 记一条 <see cref="MergeSoundCause.Window"/>。</summary>
+        public static void Play(int soundId, DGame.AudioType type)
+        {
+            MergeFeedbackOutput.RecordWindow(soundId);
+            SoundConfigMgr.Instance.Play(soundId, type);
+        }
     }
 }
