@@ -716,5 +716,124 @@ class ArrayContinuationTests(RegistryTestCase):
         self.assertEqual((self.data / "TbMerge.xlsx").read_bytes(), before)
 
 
+class SheetModelTests(RegistryTestCase):
+    """横表读模型：多行表头的类型、`##` 注释行与空行不算数据，行索引与 row list 的 _index 同源。"""
+
+    COMMAND = None
+    HEADER = [("##var", "Id", "Name"), ("##type", "int", "string"), ("##group", "c", "c"), ("##", "编号", "名称")]
+    BLANK = (None, None, None)
+
+    def setUp(self):
+        super().setUp()
+        self.write_registry(*[(None, name, name[2:], True, f"{name}.xlsx", None, None, None, None, None, None)
+                              for name in ("TbItem", "TbGuide", "TbCount")])
+
+    def write_item(self, *rows):
+        return self.write_sheet("TbItem.xlsx", "道具", [*self.HEADER, *rows])
+
+    def item_rows(self, last=7):
+        """TbItem.xlsx 第 5 行到第 last 行的 A–C 列。"""
+        workbook = openpyxl.load_workbook(self.data / "TbItem.xlsx")
+        rows = [tuple(row) for row in workbook.active.iter_rows(min_row=5, max_row=last, max_col=3, values_only=True)]
+        workbook.close()
+        return rows
+
+    def json_output(self, *args):
+        code, output = self.run_helper(*args)
+        self.assertEqual(code, 0, output)
+        return json.loads(output)
+
+    def test_multi_header_types(self):
+        """第二行 ##type 只给复合字段的子列类型，字段类型取父字段。"""
+        self.write_sheet("TbGuide.xlsx", "步骤", [
+            ("##var", "Id", "Param", None, None, "Pos", None, "Name"),
+            ("##type", "int", "GuideStepParam?", None, None, "Pos", None, "string"),
+            ("##type", None, "int", "string", "string", "float", "float", None),
+            ("##", "编号", "参数", "参数1", "参数2", "X", "Y", "名称"),
+            ("##group", "c", "c", "c", "c", "c", "c", "c"),
+            (None, 1, 0, "a", "b", 1.5, 2.5, "一")])
+        expected = [("Id", "int"), ("Param", "GuideStepParam?"), ("Pos", "Pos"), ("Name", "string")]
+
+        fields = self.json_output("field", "list", "TbGuide")
+        self.assertEqual([(field["name"], field["type"]) for field in fields], expected)
+        exported = self.json_output("export", "TbGuide")
+        self.assertEqual([(field["name"], field["type"]) for field in exported["fields"]], expected)
+        self.assertEqual(exported["rows"], [{"_index": 0, "Id": 1, "Param": 0, "Pos": 1.5, "Name": "一"}])
+
+    def test_comment_rows_skipped(self):
+        self.write_item((None, 1, "一"), ("##", "道具的提示 从41开始", None), ("##", None, "分隔"), (None, 2, "二"))
+
+        rows = self.json_output("row", "list", "TbItem")
+        self.assertEqual(rows, [{"_index": 0, "Id": 1, "Name": "一"}, {"_index": 1, "Id": 2, "Name": "二"}])
+        self.assertEqual(self.json_output("export", "TbItem")["rows"], rows)
+        self.assertEqual(self.json_output("row", "get", "TbItem", "--field", "Id", "--value", "2"), {"Id": 2, "Name": "二"})
+        for field, value in (("Id", "道具的提示 从41开始"), ("Name", "分隔")):
+            _, output = self.run_helper("row", "get", "TbItem", "--field", field, "--value", value)
+            self.assertIn("未找到", output)
+            _, output = self.run_helper("row", "query", "TbItem", "--conditions", json.dumps({field: value}))
+            self.assertEqual(output.strip(), "")
+        self.assertEqual(self.json_output("validate", "TbItem")["errors"], [])
+
+    def test_blank_row_index(self):
+        """数据行 1、空行、数据行 2：索引 1 命中 Id=2 所在行，空行不变。"""
+        self.write_item((None, 1, "一"), self.BLANK, (None, 2, "二"))
+
+        self.assertEqual([row["_index"] for row in self.json_output("row", "list", "TbItem") if row["Id"] == 2], [1])
+        code, _ = self.run_helper("row", "update", "TbItem", "1", "--data", '{"Name": "二改"}')
+        self.assertEqual(code, 0)
+        self.assertEqual(self.item_rows(), [(None, 1, "一"), self.BLANK, (None, 2, "二改")])
+
+        code, _ = self.run_helper("tag", "add", "TbItem", "1", "T")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.item_rows(), [(None, 1, "一"), self.BLANK, ("#T", 2, "二改")])
+        self.assertEqual(self.json_output("tag", "list", "TbItem")["tagged_rows"], [{"row": 1, "tag": "T"}])
+        code, _ = self.run_helper("tag", "remove", "TbItem", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.item_rows(), [(None, 1, "一"), self.BLANK, (None, 2, "二改")])
+
+        code, _ = self.run_helper("row", "delete", "TbItem", "1", "--force")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.item_rows(), [(None, 1, "一"), self.BLANK, self.BLANK])
+
+    def test_index_out_of_range(self):
+        self.write_item((None, 1, "一"), self.BLANK, (None, 2, "二"))
+        before = (self.data / "TbItem.xlsx").read_bytes()
+
+        for index in ("2", "-1"):
+            for args in (("row", "update", "TbItem", index, "--data", '{"Name": "x"}'),
+                         ("row", "delete", "TbItem", index, "--force"),
+                         ("tag", "add", "TbItem", index, "T"),
+                         ("tag", "remove", "TbItem", index)):
+                code, output = self.run_helper(*args)
+                self.assertEqual(code, 1, args)
+                self.assertIn("0..1", output, args)
+        self.assertEqual((self.data / "TbItem.xlsx").read_bytes(), before)
+
+    def test_cleanup_validate_same_view(self):
+        """中间空行、`##` 行（含表尾只有 A 列的 `##` 行）都保留，只清表尾空行；类型校验只看数据行。"""
+        path = self.write_sheet("TbCount.xlsx", "计数", [
+            ("##var", "Id", "Count"), ("##type", "int", "int"), ("##group", "c", "c"), ("##", "编号", "数量"),
+            (None, 1, 5), self.BLANK, ("##", "说明", "x"), (None, 2, "bad"), ("##",)])
+        workbook = openpyxl.load_workbook(path)
+        for row_num in range(10, 14):
+            workbook.active.cell(row_num, 2).font = openpyxl.styles.Font(bold=True)  # 表尾预格式化空白行
+        workbook.save(path)
+        workbook.close()
+
+        self.assertEqual(self.json_output("validate", "TbCount")["errors"],
+                         ["行 1，字段 'Count': 值 'bad' 不是有效的整数"])
+        report = self.json_output("cleanup", "blank-rows", "TbCount")
+        self.assertEqual((report["last_data_row"], report["max_row"], report["trailing_blank_rows"]), (9, 13, 4))
+        code, _ = self.run_helper("cleanup", "blank-rows", "TbCount", "--apply")
+        self.assertEqual(code, 0)
+        workbook = openpyxl.load_workbook(path)
+        sheet = workbook.active
+        rows = [tuple(row) for row in sheet.iter_rows(min_row=5, max_col=3, values_only=True)]
+        max_row = sheet.max_row
+        workbook.close()
+        self.assertEqual(max_row, 9)
+        self.assertEqual(rows, [(None, 1, 5), self.BLANK, ("##", "说明", "x"), (None, 2, "bad"), ("##", None, None)])
+
+
 if __name__ == "__main__":
     unittest.main()

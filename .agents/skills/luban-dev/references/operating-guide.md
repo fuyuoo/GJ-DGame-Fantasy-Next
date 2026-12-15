@@ -347,6 +347,8 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：`table`（位置参数）— 表名称
 
+数据区里 A 列以 `##` 开头的注释行和字段列全空的行不算数据（`row get`、`row query`、`export`、`validate` 相同），`_index` 按其余的行从 0 连续编号。多行 `##type` 的表，字段类型取父字段（第一行）的类型。
+
 有横向续列的数组字段只输出首列（`row query`、`export` 相同），要全部语言列用 `row get`。
 
 ### row get - 按字段值查询数据行
@@ -420,7 +422,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：
 - `table`（位置参数）— 表名称
-- `index`（位置参数）— 行索引（从0开始）；与 `--key` 只给一个
+- `index`（位置参数）— 行索引，即 `row list` 的 `_index`；与 `--key` 只给一个，规则见下方「按行索引」
 - `--key`: 主键值，遍历全部 input 文件和 Sheet 定位；联合 / 多主键表拒绝，主键出现在多处时报错。纵表上是字段名，`--data` 写 `{"value": 值}` 或 `{"<字段名>": 值}`，只改值列；纵表不接受行索引
 - `--data`: 更新数据 JSON 格式；带 `--key` 时值为 `null` 的字段清空该格，按行索引时 `null` 不写（旧行为）
 - `--file`: 从 JSON 文件读取数据
@@ -436,10 +438,15 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：
 - `table`（位置参数）— 表名称
-- `index`（位置参数）— 行索引（从0开始）；与 `--key` 只给一个
+- `index`（位置参数）— 行索引，即 `row list` 的 `_index`；与 `--key` 只给一个
 - `--key`: 主键值，规则同 `row update`；纵表拒绝，删字段用 `field delete`
 - `--sheet`: Sheet名称
 - `--force`: 强制删除，跳过确认
+
+**按行索引**（`row update`、`row delete`、`tag add`、`tag remove` 相同）：
+- 行索引与 `row list` 的 `_index` 同源：取第 index 条数据行，`##` 注释行和空行不计。
+- 越界（负数或不小于数据行数）时拒绝：退出 1，输出有效范围，不写文件。
+- 变基重放仍优先用 `--key`：别的线增删行后，同一行的索引会变。
 
 `row add` / `update` / `delete` 失败时退出码为 1。
 
@@ -594,7 +601,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**（tag add）：
 - `table`（位置参数）— 表名称
-- `index`（位置参数）— 行索引
+- `index`（位置参数）— 行索引，即 `row list` 的 `_index`，规则同 `row delete` 的「按行索引」；`tag list` 的 `row` 同此编号
 - `tag`（位置参数）— 标签名
 - `--sheet`: Sheet名称
 
@@ -776,4 +783,4 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas cleanup blank-rows TbItemConfig --apply
 ```
 
-清理规则只删除最后一条真实数据之后、所有业务列都为空的连续行；不会删除中间空行、表头、注释行或任何含数据的行。`.xlsm` 不走此命令，必须使用 Excel COM 流程。清理后应重新运行 `validate --all` 和导表脚本。
+清理规则只删除最后一个非空行（数据行、`##` 注释行或任何有值的行）之后、各列都为空的连续行；不会删除中间空行、表头、注释行或任何含数据的行。`.xlsm` 不走此命令，必须使用 Excel COM 流程。清理后应重新运行 `validate --all` 和导表脚本。

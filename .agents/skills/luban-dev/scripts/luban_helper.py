@@ -37,13 +37,17 @@ except ImportError:
 
 @dataclass
 class LubanSheetStructure:
-    """Luban xlsx 工作表结构解析结果（统一解析器输出）"""
+    """横表模型：Luban xlsx 横表的字段、数据行与格式问题（_parse_luban_sheet 输出）"""
     var_row_num: int = 0                # ##var 行号（1-indexed）
     type_row_num: Optional[int] = None  # ##type 行号（None=缺失）
     group_row_num: Optional[int] = None # ##group 行号（None=缺失）
     comment_row_nums: List[int] = field(default_factory=list)  # ## 注释行号列表
     data_start_row: int = 0             # 数据起始行号（1-indexed）
     fields: List[Dict[str, Any]] = field(default_factory=list) # 标准化字段列表
+    # 数据行 (Excel 行号, 原始行)：已排除 A 列以 ## 开头的注释行和字段列全空的行；
+    # 下标即 row list 的 _index，按行索引的命令都取这里的第 index 条
+    rows: List[Tuple[int, tuple]] = field(default_factory=list)
+    last_row: int = 0                   # 最后一个非空行（含 ## 注释行），表尾空行从它之后算起
     var_row: Optional[List] = None      # 原始 ##var 行数据
     type_row: Optional[List] = None     # 原始 ##type 行数据
     group_row: Optional[List] = None    # 原始 ##group 行数据
@@ -1479,10 +1483,7 @@ class LubanConfigHelper:
 
         excel_path, actual_sheet = result
 
-        data = self._parse_excel_data(excel_path, actual_sheet)
-        if data:
-            return data.get("fields", [])
-        return []
+        return self._sheet_data(excel_path, actual_sheet)["fields"]
 
     def _infer_field_group(self, field_name: str, field_type: str) -> str:
         """根据字段名和类型推断默认分组
@@ -2195,16 +2196,17 @@ class LubanConfigHelper:
         return cells
 
     def _parse_luban_sheet(self, sheet) -> LubanSheetStructure:
-        """统一解析 Luban xlsx 工作表结构
+        """横表模型的唯一构建处：读命令经 _read_sheet 调用，写命令传入已打开的可写 Sheet。
 
-        扫描标题行（##var/##type/##group/##），提取字段定义，
-        检测结构错误（缺失行、列不对齐、数据行 A 列非空等）。
+        扫描标题行（##var/##type/##group/##），提取字段定义；多行 ##var / ##type 只补前一行的空位，
+        子列没有类型时沿用父字段。标题之后的行里，A 列以 ## 开头的注释行和字段列（含数组续列）全空的行
+        不算数据行。检测结构错误（缺失行、列不对齐、数据行 A 列非空等）。竖表不走这里。
 
         Args:
             sheet: openpyxl worksheet 对象
 
         Returns:
-            LubanSheetStructure 标准化解析结果
+            LubanSheetStructure 横表模型
         """
         result = LubanSheetStructure()
 
@@ -2215,8 +2217,10 @@ class LubanConfigHelper:
         comment_rows = []
         header_rows = []  # 首个 ##var 之后的标题行 (标记, 行)，用于数组横向续列
         last_header_row = 0
+        sheet_rows = enumerate(sheet.iter_rows(values_only=True), 1)
+        body = []  # 标题之后的首行，其余行在 Phase 5 接着读
 
-        for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
+        for i, row in sheet_rows:
             cell_a = row[0] if row else None
             if cell_a and str(cell_a).startswith("##"):
                 if var_row is not None:
@@ -2265,6 +2269,7 @@ class LubanConfigHelper:
             else:
                 # 第一个非 ## 行 = 数据起始
                 result.data_start_row = i
+                body.append((i, row))
                 break
 
         if result.data_start_row == 0:
@@ -2320,7 +2325,7 @@ class LubanConfigHelper:
                         field_group = group_row[j]
 
                     result.fields.append(self._with_array_columns({
-                        "index": j - 1,
+                        "index": len(result.fields),
                         "column": j,
                         "name": field_name,
                         "type": field_type or "",
@@ -2328,23 +2333,22 @@ class LubanConfigHelper:
                         "group": field_group
                     }, var_row, header_rows))
 
-        # Phase 5: 数据行 A 列检查
-        if result.data_start_row > 0:
-            for row in sheet.iter_rows(min_row=result.data_start_row, values_only=True):
-                if all(c is None for c in row):
-                    continue  # 跳过空行
-                if row[0] is not None:
-                    # A 列有值 — 可能是标签行(#tag)或格式错误
-                    val_a = str(row[0])
-                    if val_a.startswith("#") and not val_a.startswith("##"):
-                        # 数据标签行，合法
-                        pass
-                    else:
-                        result.format_errors.append(
-                            f"数据行 A 列应为空，实际值为 '{val_a}'"
-                            f"（Luban 要求字段值从 B 列开始）"
-                        )
-                        break  # 只报第一个
+        # Phase 5: 数据行与 A 列检查
+        field_columns = [column for item in result.fields
+                         for column in range(item["column"], item["column"] + len(item.get("langs") or [None]))]
+        result.last_row = result.data_start_row - 1
+        for i, row in body + list(sheet_rows):
+            if any(value is not None for value in row):
+                result.last_row = i
+            if not row or str(row[0] or "").startswith("##"):
+                continue  # Luban 注释行
+            if all((row[column] if column < len(row) else None) is None for column in field_columns):
+                continue  # 空行
+            result.rows.append((i, row))
+        # A 列只能是数据标签（#tag），只报第一个
+        bad_tag = next((row[0] for _, row in result.rows if row[0] is not None and not str(row[0]).startswith("#")), None)
+        if bad_tag is not None:
+            result.format_errors.append(f"数据行 A 列应为空，实际值为 '{bad_tag}'（Luban 要求字段值从 B 列开始）")
 
         # 保存原始行数据供后续使用
         result.var_row = var_row
@@ -2353,27 +2357,44 @@ class LubanConfigHelper:
 
         return result
 
-    def _get_data_start_row(self, sheet) -> int:
-        """获取数据起始行号"""
-        last_header_row = 4  # 默认头部4行（##var, ##type, ##, ##group）
+    def _read_sheet(self, path: Path, sheet_name: Optional[str] = None):
+        """读入口：横表返回横表模型，竖表返回竖表数据（dict，见 _parse_vertical_data），Sheet 不存在返回 None。"""
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            if sheet_name and sheet_name not in wb.sheetnames:
+                return None
+            sheet = wb[sheet_name] if sheet_name else wb.active
+            if self._is_vertical_sheet(sheet):
+                return self._parse_vertical_data(sheet, path)
+            return self._parse_luban_sheet(sheet)
+        finally:
+            wb.close()
 
-        for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
-            cell_value = row[0]
-            if cell_value and str(cell_value).startswith("##"):
-                last_header_row = i
-            elif cell_value is None or cell_value == "":
-                # 检查该行其他列是否有数据
-                if any(c is not None and c != "" for c in row[1:]):
-                    # 找到数据行（A列为空，但其他列有数据）
-                    return i
-                # 真正的空行，继续查找
-                continue
-            else:
-                # 找到第一个非 ## 开头且非空的行
-                return i
+    def _sheet_data(self, path: Path, sheet_name: Optional[str] = None, all_langs: bool = False) -> Dict[str, Any]:
+        """横表模型的投影 {"file", "fields", "rows"}；竖表原样返回竖表数据。
 
-        # 如果没找到，返回头部行+1
-        return last_header_row + 1
+        有横向续列的数组字段在 fields 里带 columns / langs；行值默认只取首列（row list、export、query、
+        table get），all_langs=True（row get）时取全部语言列的列表。
+        """
+        model = self._read_sheet(path, sheet_name)
+        if model is None:
+            print(f"错误: Sheet '{sheet_name}' 不存在")
+            return {"file": str(path), "fields": [], "rows": []}
+        if isinstance(model, dict):
+            return model
+        row_fields = model.fields if all_langs else [{**item, "langs": None} for item in model.fields]
+        return {"file": str(path), "fields": model.fields,
+                "rows": [{item["name"]: self._field_value(row, item) for item in row_fields} for _, row in model.rows]}
+
+    @staticmethod
+    def _data_row_num(structure: LubanSheetStructure, row_index: int) -> Optional[int]:
+        """行索引（row list 的 _index）对应的 Excel 行号；越界时打印有效范围并返回 None。"""
+        count = len(structure.rows)
+        if 0 <= row_index < count:
+            return structure.rows[row_index][0]
+        valid = f"有效范围 0..{count - 1}（同 row list 的 _index）" if count else "表没有数据行"
+        print(f"错误: 行索引 {row_index} 超出范围，{valid}")
+        return None
 
     # ---------- 按主键定位与多文件表 ----------
 
@@ -2447,27 +2468,12 @@ class LubanConfigHelper:
         return [index], "single"
 
     def _scan_sheet_rows(self, path: Path, sheet_name: str):
-        """读一个横表 Sheet：返回 (字段, [(Excel 行号, {字段: 值})])；竖表或 Sheet 不存在返回 None。"""
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
-        try:
-            if sheet_name not in wb.sheetnames:
-                return None
-            sheet = wb[sheet_name]
-            if self._is_vertical_sheet(sheet):
-                return None
-            structure = self._parse_luban_sheet(sheet)
-            rows = []
-            start = structure.data_start_row
-            for row_num, row in enumerate(sheet.iter_rows(min_row=start, values_only=True), start):
-                if row and str(row[0] or "").startswith("##"):
-                    continue
-                values = {field["name"]: self._field_value(row, field) for field in structure.fields}
-                if any(item is not None for value in values.values()
-                       for item in (value if isinstance(value, list) else [value])):
-                    rows.append((row_num, values))
-            return structure.fields, rows
-        finally:
-            wb.close()
+        """读一个横表 Sheet：返回 (字段, [(Excel 行号, {字段: 值})])，值含全部语言列；竖表或 Sheet 不存在返回 None。"""
+        model = self._read_sheet(path, sheet_name)
+        if not isinstance(model, LubanSheetStructure):
+            return None
+        return model.fields, [(row_num, {field["name"]: self._field_value(row, field) for field in model.fields})
+                              for row_num, row in model.rows]
 
     def _find_key_rows(self, locations, key_fields: List[str], kind: str,
                        key_values: Dict[str, Any]) -> List[Tuple[Path, str, int, Dict[str, Any], List]]:
@@ -2575,7 +2581,7 @@ class LubanConfigHelper:
         excel_path, actual_sheet = result
 
         try:
-            data = self._parse_excel_data(excel_path, actual_sheet)
+            data = self._sheet_data(excel_path, actual_sheet)
             parsed_rows = data.get("rows", [])
             rows = []
 
@@ -2628,7 +2634,7 @@ class LubanConfigHelper:
             locations = [result] if sheet_name else self._row_locations(self.get_table(table_name), result)
             fields = []
             for path, location_sheet in locations:
-                data = self._parse_excel_data(path, location_sheet, all_langs=True)
+                data = self._sheet_data(path, location_sheet, all_langs=True)
                 if data.get("vertical"):
                     continue
                 fields += [f["name"] for f in data.get("fields", []) if f["name"] not in fields]
@@ -2651,7 +2657,7 @@ class LubanConfigHelper:
     def _get_vertical_table_value(self, excel_path: Path, sheet_name: Optional[str],
                                   field_name: str) -> Optional[Dict[str, Any]]:
         """从竖表取一个字段的类型、注释、分组和值（版式见 ``_parse_vertical_data``）。"""
-        fields = self._parse_excel_data(excel_path, sheet_name)["fields"]
+        fields = self._sheet_data(excel_path, sheet_name)["fields"]
         for field in fields:
             if field["name"] == field_name:
                 return {key: field[key] for key in ("name", "type", "comment", "group", "value")}
@@ -2698,7 +2704,7 @@ class LubanConfigHelper:
         excel_path, actual_sheet = result
 
         try:
-            data = self._parse_excel_data(excel_path, actual_sheet)
+            data = self._sheet_data(excel_path, actual_sheet)
             fields = [f["name"] for f in data.get("fields", [])]
 
             for cond_field in conditions.keys():
@@ -2836,7 +2842,7 @@ class LubanConfigHelper:
             structure = self._parse_luban_sheet(sheet)
             fields = structure.fields
             cells = self._row_cells(fields, data, lang)
-            data_start = structure.data_start_row or self._get_data_start_row(sheet)
+            data_start = structure.data_start_row
 
             insert_row = None
             primary_key = "id"
@@ -2975,11 +2981,8 @@ class LubanConfigHelper:
                 sheet = wb.active
 
             structure = self._parse_luban_sheet(sheet)
-            data_start = structure.data_start_row or self._get_data_start_row(sheet)
-            target_row = data_start + row_index
-
-            if target_row > sheet.max_row:
-                print(f"错误: 行索引 {row_index} 超出范围")
+            target_row = self._data_row_num(structure, row_index)
+            if target_row is None:
                 wb.close()
                 return False
 
@@ -3085,12 +3088,8 @@ class LubanConfigHelper:
             else:
                 sheet = wb.active
 
-            # 找到目标行
-            data_start = self._get_data_start_row(sheet)
-            target_row = data_start + row_index
-
-            if target_row > sheet.max_row:
-                print(f"错误: 行索引 {row_index} 超出范围")
+            target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
+            if target_row is None:
                 wb.close()
                 return False
 
@@ -3269,20 +3268,14 @@ class LubanConfigHelper:
         excel_path, actual_sheet = result_path
 
         try:
-            wb = openpyxl.load_workbook(excel_path)
+            structure = self._read_sheet(excel_path, actual_sheet)
+            if structure is None:
+                result["valid"] = False
+                result["errors"].append(f"Sheet '{actual_sheet}' 不存在")
+                return result
 
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    result["valid"] = False
-                    result["errors"].append(f"Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return result
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
-
-            if self._is_vertical_sheet(sheet):
-                fields = self._parse_vertical_data(sheet, excel_path)["fields"]
+            if isinstance(structure, dict):  # 竖表
+                fields = structure["fields"]
                 if not fields:
                     result["warnings"].append("表没有定义字段")
                 for field in fields:
@@ -3290,12 +3283,8 @@ class LubanConfigHelper:
                         if field["value"] is not None else None
                     if error:
                         result["errors"].append(error)
-                wb.close()
                 result["valid"] = not result["errors"]
                 return result
-
-            # 使用统一解析器
-            structure = self._parse_luban_sheet(sheet)
 
             # 将结构错误/警告合并到结果
             result["errors"].extend(structure.format_errors)
@@ -3305,27 +3294,14 @@ class LubanConfigHelper:
             if not structure.fields:
                 result["warnings"].append("表没有定义字段")
 
-            # 数据行值类型校验
-            if structure.data_start_row > 0 and structure.fields:
-                row_idx = 0
-                for row in sheet.iter_rows(min_row=structure.data_start_row, values_only=True):
-                    if all(c is None for c in row[1:len(structure.fields)+1]):
-                        continue
-
-                    for field in structure.fields:
-                        col_idx = field.get("column", field["index"] + 1)
-                        if col_idx < len(row):
-                            value = row[col_idx]
-                            field_type = field["type"]
-
-                            if value is not None:
-                                error = self._validate_value(value, field_type, field["name"], row_idx)
-                                if error:
-                                    result["errors"].append(error)
-
-                    row_idx += 1
-
-            wb.close()
+            # 数据行值类型校验：行号同 row list 的 _index
+            for row_idx, (_, row) in enumerate(structure.rows):
+                for field in structure.fields:
+                    value = row[field["column"]] if field["column"] < len(row) else None
+                    if value is not None:
+                        error = self._validate_value(value, field["type"], field["name"], row_idx)
+                        if error:
+                            result["errors"].append(error)
 
         except Exception as e:
             result["valid"] = False
@@ -3394,7 +3370,7 @@ class LubanConfigHelper:
 
     def cleanup_trailing_blank_rows(self, table_name: str, sheet_name: str = None,
                                     apply: bool = False) -> bool:
-        """Remove only fully blank rows after the last real data row in an XLSX sheet."""
+        """只删表尾空行：最后一个非空行（数据行、## 注释行或任何有值的行）之后、各列都为空的行。"""
         result = self._get_table_excel_path(table_name, sheet_name)
         if not result:
             print(f"错误: 未找到表 {table_name} 的数据文件")
@@ -3406,13 +3382,7 @@ class LubanConfigHelper:
         try:
             wb = self._load_writable_workbook(excel_path)
             sheet = wb[actual_sheet] if actual_sheet else wb.active
-            structure = self._parse_luban_sheet(sheet)
-            data_start = structure.data_start_row or self._get_data_start_row(sheet)
-            last_data = data_start - 1
-            for row in range(data_start, sheet.max_row + 1):
-                if any(sheet.cell(row=row, column=col).value is not None
-                       for col in range(2, sheet.max_column + 1)):
-                    last_data = row
+            last_data = self._parse_luban_sheet(sheet).last_row
             remove_count = max(0, sheet.max_row - last_data)
             print(json.dumps({"table": table_name, "sheet": sheet.title,
                               "last_data_row": last_data,
@@ -4165,35 +4135,21 @@ class LubanConfigHelper:
         if not result:
             return []
 
-        excel_path, actual_sheet = result
-        wb = openpyxl.load_workbook(excel_path, read_only=True, data_only=True)
-
-        if actual_sheet:
-            sheet = wb[actual_sheet]
-        else:
-            sheet = wb.active
-
-        # 找到数据起始行
-        data_start = self._get_data_start_row(sheet)
-
+        model = self._read_sheet(*result)
         tags = set()
         tagged_rows = []
 
-        for i, row in enumerate(sheet.iter_rows(min_row=data_start, values_only=True), start=0):
-            # 第一列是标签列（如果有的话）
-            first_cell = row[0] if row else None
-            if first_cell and isinstance(first_cell, str) and first_cell.startswith('#'):
-                # ## 表示永久注释，其他 #tag 表示标签
-                if first_cell != "##":
-                    tag = first_cell[1:]  # 去掉 #
-                    tags.add(tag)
-                    tagged_rows.append({"row": i, "tag": tag})
-
-        wb.close()
+        # 数据行 A 列的 #tag 是数据标签（## 注释行不在数据行里）；row 与 row list 的 _index 同源
+        for index, (_, row) in enumerate(model.rows if isinstance(model, LubanSheetStructure) else []):
+            first_cell = row[0]
+            if isinstance(first_cell, str) and first_cell.startswith("#"):
+                tag = first_cell[1:]  # 去掉 #
+                tags.add(tag)
+                tagged_rows.append({"row": index, "tag": tag})
 
         return {
             "table": table_name,
-            "tags": list(tags),
+            "tags": sorted(tags),
             "tagged_rows": tagged_rows
         }
 
@@ -4218,11 +4174,8 @@ class LubanConfigHelper:
         else:
             sheet = wb.active
 
-        data_start = self._get_data_start_row(sheet)
-        target_row = data_start + row_index
-
-        if target_row > sheet.max_row:
-            print(f"错误: 行索引 {row_index} 超出范围")
+        target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
+        if target_row is None:
             wb.close()
             return False
 
@@ -4257,16 +4210,13 @@ class LubanConfigHelper:
         else:
             sheet = wb.active
 
-        data_start = self._get_data_start_row(sheet)
-        target_row = data_start + row_index
-
-        if target_row > sheet.max_row:
-            print(f"错误: 行索引 {row_index} 超出范围")
+        target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
+        if target_row is None:
             wb.close()
             return False
 
-        # 清除标签
-        sheet.cell(row=target_row, column=1, value=None)
+        # 清除标签（cell(..., value=None) 不会写入，要直接赋值）
+        sheet.cell(row=target_row, column=1).value = None
 
         self._save_workbook(wb, excel_path)
         wb.close()
@@ -4994,99 +4944,7 @@ class LubanConfigHelper:
         if not resolved:
             return None
         path, sheet_name = resolved
-        return self._parse_excel_data(path, sheet_name)
-
-    def _parse_excel_data(self, excel_file: Path, sheet_name: str = None, all_langs: bool = False) -> Dict[str, Any]:
-        """解析 Excel 文件为数据结构，保留字段对应的原始 Excel 列号。
-
-        有横向续列的数组字段在 fields 里带 columns / langs；行值默认只取首列（row list、export、query
-        的既有输出），all_langs=True（row get）时取全部语言列的列表。
-        """
-        wb = openpyxl.load_workbook(excel_file, read_only=True, data_only=True)
-
-        if sheet_name:
-            if sheet_name not in wb.sheetnames:
-                print(f"错误: Sheet '{sheet_name}' 不存在")
-                wb.close()
-                return {"file": str(excel_file), "fields": [], "rows": []}
-            sheet = wb[sheet_name]
-        else:
-            sheet = wb.active
-
-        if self._is_vertical_sheet(sheet):
-            data = self._parse_vertical_data(sheet, excel_file)
-            wb.close()
-            return data
-
-        data = {
-            "file": str(excel_file),
-            "fields": [],
-            "rows": []
-        }
-
-        var_row = None
-        type_row = None
-        group_row = None
-        desc_rows = []
-        data_start_row = None
-        header_rows = []  # 首个 ##var 之后的标题行 (标记, 行)，用于数组横向续列
-
-        for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
-            marker = row[0] if row else None
-            if var_row is not None and marker and str(marker).startswith("##"):
-                header_rows.append((marker, list(row)))
-            if marker == "##var":
-                if var_row is None:
-                    var_row = list(row)
-            elif marker == "##type":
-                type_row = list(row)
-            elif marker == "##group":
-                group_row = list(row)
-            elif marker == "##":
-                desc_rows.append(list(row))
-            elif marker and str(marker).startswith("##"):
-                continue
-            elif var_row and type_row:
-                data_start_row = i
-                break
-
-        if var_row and type_row:
-            for col in range(1, len(var_row)):
-                field_name = var_row[col] if col < len(var_row) else None
-                if not field_name or str(field_name).startswith("##"):
-                    continue
-
-                field_type = type_row[col] if col < len(type_row) and type_row[col] is not None else ""
-                comments = []
-                for desc_row in desc_rows:
-                    if col < len(desc_row) and desc_row[col]:
-                        comments.append(str(desc_row[col]))
-
-                field_group = None
-                if group_row and col < len(group_row):
-                    field_group = group_row[col]
-
-                data["fields"].append(self._with_array_columns({
-                    "index": len(data["fields"]),
-                    "column": col,
-                    "name": field_name,
-                    "type": field_type,
-                    "comment": " ".join(comments) if comments else "",
-                    "group": field_group
-                }, var_row, header_rows))
-
-        if data_start_row and data["fields"]:
-            row_fields = data["fields"] if all_langs else [{**f, "langs": None} for f in data["fields"]]
-            field_columns = [col for f in row_fields
-                             for col in range(f["column"], f["column"] + len(f.get("langs") or [None]))]
-            for row in sheet.iter_rows(min_row=data_start_row, values_only=True):
-                if all((row[col] if col < len(row) else None) is None for col in field_columns):
-                    continue
-
-                data["rows"].append({field["name"]: self._field_value(row, field) for field in row_fields})
-
-        wb.close()
-        return data
+        return self._sheet_data(path, sheet_name)
 
     @classmethod
     def _is_vertical_sheet(cls, sheet) -> bool:
@@ -6226,9 +6084,9 @@ def main():
             result = helper.list_data_tags(args.table, sheet_name)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         elif args.tag_command == "add":
-            helper.tag_row(args.table, args.index, args.tag, sheet_name)
+            return 0 if helper.tag_row(args.table, args.index, args.tag, sheet_name) else 1
         elif args.tag_command == "remove":
-            helper.untag_row(args.table, args.index, sheet_name)
+            return 0 if helper.untag_row(args.table, args.index, sheet_name) else 1
 
     # 字段变体操作
     elif args.command == "variant":
