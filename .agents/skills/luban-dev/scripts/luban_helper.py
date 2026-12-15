@@ -1678,7 +1678,11 @@ class LubanConfigHelper:
 
     @staticmethod
     def _compact_field_columns(sheet) -> int:
-        """压缩字段列，保留所有 ##var/##type 行中的结构列和所有数据列。"""
+        """压缩字段列，保留所有 ##var/##type 行中的结构列、表头合并区覆盖的列和所有数据列。
+
+        合并区（如文本表 Content 的 E1:K1）里除左上角外的格在可写模式下读作空值，按空列删掉会让新字段写进合并区，
+        之后可写打开时读不到它。
+        """
         header_rows = []
         data_start = sheet.max_row + 1
         for row in range(1, sheet.max_row + 1):
@@ -1688,9 +1692,11 @@ class LubanConfigHelper:
             else:
                 data_start = row
                 break
+        merged_cols = {col for cells in sheet.merged_cells.ranges if cells.min_row < data_start
+                       for col in range(cells.min_col, cells.max_col + 1)}
         field_cols = []
         for col in range(2, sheet.max_column + 1):
-            has_header = any(
+            has_header = col in merged_cols or any(
                 sheet.cell(row=row, column=col).value not in (None, "")
                 and not (row <= 2 and str(sheet.cell(row=row, column=col).value).startswith("##"))
                 for row in header_rows)

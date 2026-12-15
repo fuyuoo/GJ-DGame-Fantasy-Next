@@ -818,6 +818,33 @@ class ArrayContinuationTests(RegistryTestCase):
         self.assertEqual(output.count("跳过"), 2)
         self.assertEqual((self.data / "TbMerge.xlsx").read_bytes(), before)
 
+    def test_field_commands_after_merged_header(self):
+        """表头 E1:K1–E4:K4 合并（项目文本表的写法）：field add 落在合并区之后，其余字段命令能找到它。"""
+        path = self.data / "TbMerge.xlsx"
+        workbook = openpyxl.load_workbook(path)
+        for row in range(1, 5):
+            workbook.active.merge_cells(start_row=row, start_column=5, end_row=row, end_column=11)
+        workbook.save(path)
+        workbook.close()
+
+        def header():
+            book = openpyxl.load_workbook(path)
+            sheet = book.active
+            result = ([sheet.cell(1, col).value for col in range(5, 13)], sorted(map(str, sheet.merged_cells.ranges)))
+            book.close()
+            return result
+
+        merges = ["E1:K1", "E2:K2", "E3:K3", "E4:K4"]
+        for args, name in ((("add", "TbMerge", "Extra", "--type", "int"), "Extra"),
+                           (("update", "TbMerge", "Extra", "--comment", "新增"), "Extra"),
+                           (("disable", "TbMerge", "Extra"), "##Extra"),
+                           (("enable", "TbMerge", "Extra"), "Extra"),
+                           (("delete", "TbMerge", "Extra", "--force"), None)):
+            code, output = self.run_helper(*args, command="field")
+            self.assertEqual(code, 0, args)
+            self.assertNotIn("错误", output, args)
+            self.assertEqual(header(), (["Content", *[None] * 6, name], merges), args)
+
 
 class SheetModelTests(RegistryTestCase):
     """横表读模型：多行表头的类型、`##` 注释行与空行不算数据，行索引与 row list 的 _index 同源。"""
