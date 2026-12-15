@@ -2278,6 +2278,19 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.IsTrue(Exists("m_btnStarSkip"),
                         $"新角色应从后台开场，实际选色={Exists("m_btnTone0")}，取景={Exists("m_btnShutter")}，画面={Screen.width}×{Screen.height}");
                     yield return PressSchedule("m_btnStarSkip");
+                    var scheduleRow = TbMergeScheduleConfig.DataMap[step.B];
+                    int shade = scheduleRow.Choices.IndexOf(step.C);
+                    if (scheduleRow.Template == "Campaign")
+                    {
+                        yield return WaitFor(() => Exists("m_btnTone0"), "跳过后试色");
+                        yield return PressSchedule("m_btnTone" + shade);
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnPump"), "等待试香");
+                        yield return PressSchedule("m_btnPump");
+                        yield return WaitFor(() => Exists("m_btnShutter"), "喷洒后取景");
+                        yield return PressSchedule("m_btnShutter");
+                        break;
+                    }
                     if (TbMergeScheduleConfig.DataMap[step.B].RequiresInk)
                     {
                         yield return WaitFor(() => Exists("m_btnStarAction"), "一键签名");
@@ -2296,6 +2309,7 @@ public sealed partial class OfflineMergeBoardTests
                         break;
                     }
                     yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台后必须进入选色");
+                    if (shade > 0) yield return PressSchedule("m_btnTone" + shade);
                     yield return PressSchedule("m_btnStarAction");
                     yield return WaitFor(() => Exists("m_btnStarSkip"), "演出可跳过");
                     yield return PressSchedule("m_btnStarSkip");

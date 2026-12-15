@@ -35,17 +35,35 @@ namespace GameLogic
         public static Texture2D Compose(Sprite plate, MergeScheduleConfig row, SchedulePhoto photo) =>
             Compose(plate, row, photo.Choice, photo.Ink);
 
-        internal static Texture2D Compose(Sprite plate, MergeScheduleConfig row, int option, ScheduleInk ink)
+        internal static Texture2D ReadPlate(Sprite plate, int width, int height)
         {
-            const int size = 1254;
-            var output = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            var output = new Texture2D(width, height, TextureFormat.RGBA32, false);
             var previous = RenderTexture.active;
-            var rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32);
+            var rt = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32);
             try
             {
                 Graphics.Blit(plate.texture, rt);
                 RenderTexture.active = rt;
-                output.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
+                output.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
+                return output;
+            }
+            catch
+            {
+                Object.Destroy(output);
+                throw;
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(rt);
+            }
+        }
+
+        internal static Texture2D Compose(Sprite plate, MergeScheduleConfig row, int option, ScheduleInk ink)
+        {
+            var output = ReadPlate(plate, 1254, 1254);
+            try
+            {
                 switch (row.Template)
                 {
                     case "Concert":
@@ -54,6 +72,9 @@ namespace GameLogic
                         break;
                     case "Signing":
                         StarSigningPrint.Apply(output, ink);
+                        break;
+                    case "Campaign":
+                        StarLipColor.Apply(output, row, row.Choices.IndexOf(option), false);
                         break;
                     case "Toast":
                         // 生活照使用原底片，不在饮料上叠加首演星棒。
@@ -67,11 +88,6 @@ namespace GameLogic
             {
                 Object.Destroy(output);
                 throw;
-            }
-            finally
-            {
-                RenderTexture.active = previous;
-                RenderTexture.ReleaseTemporary(rt);
             }
         }
 

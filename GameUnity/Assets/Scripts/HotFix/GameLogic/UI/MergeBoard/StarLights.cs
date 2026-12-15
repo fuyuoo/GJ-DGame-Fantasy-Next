@@ -5,7 +5,7 @@ namespace GameLogic
 {
     // 灯海与舞台追光分别在演员前后绘制。统一使用 1080 × 2400 设计坐标。
     [RequireComponent(typeof(CanvasRenderer))]
-    public sealed class StarLights : MaskableGraphic
+    public sealed partial class StarLights : MaskableGraphic
     {
         protected override void Awake()
         {
@@ -123,9 +123,9 @@ namespace GameLogic
             var sun = new Color(1, .82f, .53f, .4f);
             var shade = new Color(.17f, .09f, .11f, .76f);
             Glow(v, 60 + 58 * Mathf.Sin(m_time), 59, 657, sun, false, 32);
-            if (m_stage is "Toast" or "Chat" or "Cafe" or "Selfie" or "Sign" or "Flower" or "Fan" or "Terrace")
+            if (m_stage is "Toast" or "Chat" or "Cafe" or "Selfie" or "Sign" or "Flower" or "Fan" or "Terrace" or "Campaign" or "Fitting" or "Bottle" or "Shop")
                 Band(v, 540, 0, 540, 880, 540, 540, shade, Alpha(shade, 0));
-            if (m_stage is "Result" or "Album" or "Grid" or "Toast" or "Selfie" or "Sign" or "Flower")
+            if (m_stage is "Result" or "Album" or "Grid" or "Toast" or "Selfie" or "Sign" or "Flower" or "Campaign" or "Fitting" or "Bottle")
                 Band(v, 540, 1350, 540, 2400, 540, 540, Alpha(shade, 0), shade);
             for (int i = 1; i <= 34; i++)
             {
@@ -134,7 +134,7 @@ namespace GameLogic
                 Glow(v, x, y, 18 + 29 * Seed(i + 41), Alpha(sun, .22f));
                 Glow(v, x, y, 6 + 4 * Mathf.Sin(m_time + i), new Color(1, .92f, .79f, .8f), true);
             }
-            if (m_stage is "Chat" or "Fan")
+            if (m_stage is "Chat" or "Fan" or "Reveal")
             {
                 void Bubble(float x, float y, float half, int side, float opacity)
                 {
@@ -144,7 +144,20 @@ namespace GameLogic
                     Glow(v, x + half, y, 60, cream, true, 32);
                     Band(v, x + side * 196, y + 59, x + side * 196, y + 88, 22, 0, cream, cream);
                 }
-                if (m_stage == "Fan")
+                if (m_stage == "Reveal")
+                {
+                    if (m_elapsed >= 1.26f)
+                    {
+                        Bubble(430, 218, 290, -1, 1);
+                        if (m_elapsed >= 2.3f) Bubble(655, 415, 295, 1, 1);
+                    }
+                    else
+                    {
+                        Bubble(540, 250, 206, 1, 1);
+                        Bubble(540, 395, 154, 1, 1);
+                    }
+                }
+                else if (m_stage == "Fan")
                 {
                     Bubble(640, 251, 304, 1, m_first);
                     Bubble(425, 436, 286, -1, m_second);
@@ -155,17 +168,17 @@ namespace GameLogic
                     Bubble(688, 661, 261, 1, m_second);
                 }
             }
-            if (m_stage == "Selfie")
+            if (m_stage is "Selfie" or "Campaign")
             {
                 Glow(v, 540, 1791, 72, Color.white, true, 48);
                 Glow(v, 540, 1791, 66, shade, true, 48);
                 Glow(v, 540, 1791, 55, Color.white, true, 48);
             }
-            if (m_stage is "Toast" or "Selfie")
+            if (m_stage is "Toast" or "Selfie" or "Campaign")
             {
                 for (int dir = -1; dir <= 1; dir += 2)
                 {
-                    float y = m_stage == "Selfie" ? 1011 + 473 * dir : 1190 + 524 * dir;
+                    float y = m_stage == "Toast" ? 1190 + 524 * dir : 1011 + 473 * dir;
                     for (int side = -1; side <= 1; side += 2)
                     {
                         float x = 540 + side * 469;
@@ -176,6 +189,9 @@ namespace GameLogic
             }
             if (m_stage == "Cheers")
                 Glow(v, 540, 835, 310 + m_progress * 110, Color.white, false, 32);
+            if (m_stage == "Fitting") ShadeSwatches(v);
+            if (m_stage == "Bottle") PumpHalo(v);
+            if (m_stage == "Mist") Perfume(v);
         }
 
         protected override void OnPopulateMesh(VertexHelper v)

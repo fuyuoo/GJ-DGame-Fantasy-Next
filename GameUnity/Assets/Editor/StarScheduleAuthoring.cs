@@ -235,6 +235,43 @@ public static class StarScheduleAuthoring
         return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
     }
 
+    public static string Campaign(bool preview)
+    {
+        string[] paths = { UI + "MergeBoardUI.prefab", UI + "StarScheduleUI.prefab" };
+        foreach (var path in paths)
+        {
+            var root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var nodes = root.GetComponentsInChildren<RectTransform>(true);
+                bool board = path == paths[0];
+                var anchor = nodes.Single(t => t.name == (board ? "m_imgPrepared0" : "m_imgLook0"));
+                string icon = board ? "m_imgPrepared3" : "m_imgLook3";
+                if (preview) continue;
+                bool changed = false;
+                if (!nodes.Any(n => n.name == icon))
+                {
+                    Image(anchor.parent, icon, 540, board ? 1053 : 1830, 130, 130, Color.white).gameObject.SetActive(false);
+                    changed = true;
+                }
+                if (!board && !nodes.Any(n => n.name == "m_btnPump"))
+                {
+                    var frame = nodes.Single(n => n.name == "m_rectStarFrame");
+                    Button(frame, "Pump", 498, 987, 624, 552, 0, true).gameObject.SetActive(false);
+                    var mirror = Node(frame, "m_rimgMirror", 540, 1200, 1200, 2400);
+                    mirror.SetSiblingIndex(nodes.Single(n => n.name == "m_goAudience").GetSiblingIndex());
+                    mirror.gameObject.AddComponent<RawImage>().raycastTarget = false;
+                    mirror.gameObject.SetActive(false);
+                    changed = true;
+                }
+                if (changed) PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
+        }
+        if (preview) return string.Join(", ", paths);
+        return string.Join("\n", paths.SelectMany(path => UIScriptGenerator.GenerateBindings(path)));
+    }
+
     public static string Build(bool preview)
     {
         string[] names = { "StarScheduleUI", "MergeBoardUI", "MergeProgressPopupUI" };
@@ -246,6 +283,7 @@ public static class StarScheduleAuthoring
         Signing(false);
         Entrance(names[1], false);
         Entrance(names[2], true);
+        Campaign(false);
         return string.Join("\n", names.SelectMany(n => UIScriptGenerator.GenerateBindings(UI + n + ".prefab")));
     }
 }

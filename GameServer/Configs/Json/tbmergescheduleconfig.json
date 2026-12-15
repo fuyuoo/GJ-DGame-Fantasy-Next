@@ -30,5 +30,17 @@
       1
     ],
     "RequiresInk": true
+  },
+  {
+    "Id": 104,
+    "Day": 4,
+    "AlbumId": 4,
+    "ResultVersion": 1,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "RequiresInk": false
   }
 ]

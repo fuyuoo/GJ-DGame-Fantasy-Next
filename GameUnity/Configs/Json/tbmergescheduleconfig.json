@@ -89,5 +89,46 @@
     "PrizeTitle": 51000652,
     "Collect": 51000612,
     "RequiresInk": true
+  },
+  {
+    "Id": 104,
+    "Day": 4,
+    "AlbumId": 4,
+    "ResultVersion": 1,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "Title": 51000634,
+    "Photo": "StarCampaign_campaign",
+    "Tones": [
+      "EE8463",
+      "BB1E4D",
+      "EF5E89"
+    ],
+    "Lights": [
+      "EF8252",
+      "A60744",
+      "E64483"
+    ],
+    "Names": [
+      51000690,
+      51000691,
+      51000692
+    ],
+    "Tunes": [
+      1100241,
+      1100241,
+      1100241
+    ],
+    "Template": "Campaign",
+    "Entry": 51000693,
+    "Prepared": 51000694,
+    "Stamp": 51000695,
+    "Success": 51000696,
+    "PrizeTitle": 51000652,
+    "Collect": 51000612,
+    "RequiresInk": false
   }
 ]

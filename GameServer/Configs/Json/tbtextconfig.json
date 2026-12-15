@@ -4457,5 +4457,149 @@
       "签名中断，请重新落笔",
       "Signing interrupted. Try again."
     ]
+  },
+  {
+    "ID": 51000690,
+    "ArgNum": 0,
+    "Content": [
+      "蜜桃茶",
+      "Peach Tea"
+    ]
+  },
+  {
+    "ID": 51000691,
+    "ArgNum": 0,
+    "Content": [
+      "莓果红",
+      "Berry Red"
+    ]
+  },
+  {
+    "ID": 51000692,
+    "ArgNum": 0,
+    "Content": [
+      "玫瑰粉",
+      "Rose Pink"
+    ]
+  },
+  {
+    "ID": 51000693,
+    "ArgNum": 0,
+    "Content": [
+      "点亮快闪店",
+      "Open pop-up"
+    ]
+  },
+  {
+    "ID": 51000694,
+    "ArgNum": 0,
+    "Content": [
+      "新品准备就绪",
+      "Ready for launch"
+    ]
+  },
+  {
+    "ID": 51000695,
+    "ArgNum": 0,
+    "Content": [
+      "品牌大片",
+      "Campaign"
+    ]
+  },
+  {
+    "ID": 51000696,
+    "ArgNum": 0,
+    "Content": [
+      "首支广告出炉",
+      "Our first campaign"
+    ]
+  },
+  {
+    "ID": 51000697,
+    "ArgNum": 0,
+    "Content": [
+      "首次品牌合作",
+      "First brand partnership"
+    ]
+  },
+  {
+    "ID": 51000698,
+    "ArgNum": 0,
+    "Content": [
+      "还记得那天的玫瑰香吗？",
+      "Remember that rose scent?"
+    ]
+  },
+  {
+    "ID": 51000699,
+    "ArgNum": 0,
+    "Content": [
+      "像我们喝下午茶的那天！",
+      "Just like our afternoon tea!"
+    ]
+  },
+  {
+    "ID": 51000700,
+    "ArgNum": 0,
+    "Content": [
+      "选一抹上镜的颜色",
+      "Pick a shade for the shoot"
+    ]
+  },
+  {
+    "ID": 51000701,
+    "ArgNum": 0,
+    "Content": [
+      "就用这一色",
+      "Use this shade"
+    ]
+  },
+  {
+    "ID": 51000702,
+    "ArgNum": 0,
+    "Content": [
+      "轻点喷头，让香气散开",
+      "Tap the pump to spritz"
+    ]
+  },
+  {
+    "ID": 51000703,
+    "ArgNum": 0,
+    "Content": [
+      "喷洒香水",
+      "Spray perfume"
+    ]
+  },
+  {
+    "ID": 51000704,
+    "ArgNum": 0,
+    "Content": [
+      "重新试色",
+      "Try another shade"
+    ]
+  },
+  {
+    "ID": 51000705,
+    "ArgNum": 1,
+    "Content": [
+      "香氛系列  /  {0}",
+      "Fragrance line  /  {0}"
+    ]
+  },
+  {
+    "ID": 51000706,
+    "ArgNum": 0,
+    "Content": [
+      "拍摄品牌照",
+      "Shoot campaign"
+    ]
+  },
+  {
+    "ID": 51000707,
+    "ArgNum": 0,
+    "Content": [
+      "保存品牌照",
+      "Save campaign photo"
+    ]
   }
 ]

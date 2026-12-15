@@ -206,6 +206,7 @@ namespace GameLogic
         }
 
         private bool m_resumePhoto = true;
+        private Image[] m_prepared;
         private void ShowScheduleEntry(MergeBoardViewData data)
         {
             bool visible = data.ProgressCard == MergeProgressCard.Schedule;
@@ -220,15 +221,15 @@ namespace GameLogic
             var rect = (RectTransform)m_btnStarEntry.transform;
             rect.localScale = m_rectOrders.localScale;
             rect.position = m_rectOrders.TransformPoint(new Vector3(0,145));
-            void Look(Image image, int index)
+            m_prepared ??= new[] { m_imgPrepared0, m_imgPrepared1, m_imgPrepared2, m_imgPrepared3 };
+            for (int index = 0; index < m_prepared.Length; index++)
             {
+                var image = m_prepared[index];
                 image.gameObject.SetActive(index < day.OrderIds.Count);
-                if (index < day.OrderIds.Count)
-                    image.sprite = m_icons.Get(MergeIcons.Piece(session.Rules.Orders[day.OrderIds[index]].Requirements[0].PieceId));
+                if (index >= day.OrderIds.Count) continue;
+                image.rectTransform.anchoredPosition = new Vector2((index - (day.OrderIds.Count - 1) * .5f) * 137, 147);
+                image.sprite = m_icons.Get(MergeIcons.Piece(session.Rules.Orders[day.OrderIds[index]].Requirements[0].PieceId));
             }
-            Look(m_imgPrepared0,0);
-            Look(m_imgPrepared1,1);
-            Look(m_imgPrepared2,2);
         }
 
         private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_viewLogic);

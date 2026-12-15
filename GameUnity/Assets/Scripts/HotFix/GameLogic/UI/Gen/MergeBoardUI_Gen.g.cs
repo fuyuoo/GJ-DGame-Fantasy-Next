@@ -83,6 +83,7 @@ namespace GameLogic
 		private Image m_imgPrepared1;
 		private Image m_imgPrepared2;
 		private Text m_textPrepared;
+		private Image m_imgPrepared3;
 
 		protected override void ScriptGenerator()
 		{
@@ -154,6 +155,7 @@ namespace GameLogic
 			m_imgPrepared1 = m_bindComponent.GetComponent<Image>(64);
 			m_imgPrepared2 = m_bindComponent.GetComponent<Image>(65);
 			m_textPrepared = m_bindComponent.GetComponent<Text>(66);
+			m_imgPrepared3 = m_bindComponent.GetComponent<Image>(67);
 			m_btnBag.onClick.AddListener(OnClickBagBtn);
 			m_btnCloseBoard.onClick.AddListener(OnClickCloseBoardBtn);
 			m_btnPieceDetail.onClick.AddListener(OnClickPieceDetailBtn);

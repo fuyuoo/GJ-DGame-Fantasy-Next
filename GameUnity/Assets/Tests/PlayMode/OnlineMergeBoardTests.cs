@@ -327,6 +327,72 @@ public sealed partial class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator PlayerCompletesDayThreeWithInk() => Run(PlayOnline(SigningAndRelogin));
 
+    [UnityTest]
+    public IEnumerator PlayerCompletesDayFourWithCampaign() => Run(PlayOnline(CampaignAndRelogin));
+
+    static IEnumerator CampaignAndRelogin(OnlineFixture online)
+    {
+        yield return online.Login();
+        var opening = online.OpeningState;
+        var route = new CampaignRoute { Session = online.BoardSession };
+        yield return route.ReachFourth();
+        yield return route.Orders();
+        yield return route.Start(false);
+        yield return route.Press("m_btnTone0");
+        yield return route.Press("m_btnStarAction");
+        yield return route.Retest(1);
+        yield return route.Spray(true);
+        var first = SignedImage("m_rimgSelfie");
+        yield return route.Retest(2);
+        yield return route.Spray(false);
+        var preview = SignedImage("m_rimgSelfie");
+        Assert.IsFalse(first.SequenceEqual(preview));
+        yield return route.Press("m_btnShutter");
+        var rule = route.Session.Rules.Schedules[4];
+        Assert.IsTrue(MergeGame.HasPendingPhoto(route.Session.State));
+        yield return Relogin();
+        yield return WaitFor(()=>Exists("m_rimgPhotograph"),"待领取品牌照");
+        Assert.IsTrue(preview.SequenceEqual(SignedImage()));
+        Assert.AreEqual(rule.Choices[2],route.Session.State.Photos[3].Choice);
+        Assert.AreEqual(route.BeforeDiamonds,route.Session.State.Diamond);
+        Assert.IsTrue(route.Session.TrySubmit(MergeCommand.RecordSchedulePhoto(4,rule.Id,rule.Choices[0]),out var rejected));
+        Assert.AreEqual(MergeRejection.ScheduleNotReady,rejected);
+        yield return PlayStep(route.Session,MergeCommand.ClaimScheduleReward(4,rule.Id));
+        yield return Relogin();
+        route.CheckRewards();
+        Assert.IsTrue(route.Session.TrySubmit(MergeCommand.ClaimScheduleReward(4,rule.Id),out var again));
+        Assert.AreEqual(MergeRejection.DayRewardNotReady,again);
+        yield return route.Album(preview);
+        yield return route.Press("m_btnStarAlt");
+        yield return route.Press("m_btnStarAction");
+        var played = online.Commits.Select(c=>c.Command).ToArray();
+        Assert.IsFalse(played.Any(c=>c.IsGm));
+        Assert.AreEqual(13,played.Count(c=>c.Kind==MergeCommandType.DeliverOrder));
+        Assert.AreEqual(4,played.Count(c=>c.Kind==MergeCommandType.RecordSchedulePhoto));
+        Assert.AreEqual(4,played.Count(c=>c.Kind==MergeCommandType.ClaimScheduleReward));
+        Assert.AreEqual(1,played.Count(c=>c.Kind==MergeCommandType.BuyStamina));
+        Assert.That(online.ServerRejections,Is.All.EqualTo((int)MergeRejection.None));
+        var replay = MergeGame.Restore(route.Session.Rules,opening);
+        foreach (var item in online.Sent) replay.Submit(item.Value.Command,item.Key,item.Value.Time);
+        Assert.AreEqual(online.ConfirmedDigest,replay.ComputeStateDigest(online.Confirmed));
+        Assert.AreEqual(online.Confirmed,online.Commits.Count);
+        Assert.AreEqual(0,route.Session.PendingCount);
+
+        IEnumerator Relogin()
+        {
+            yield return WaitFor(()=>online.Confirmed==online.Commits.Count && route.Session.PendingCount==0,"等待服务器确认",60);
+            var saved = online.ConfirmedState;
+            LoginNetMgr.Instance.ReturnToLogin();
+            yield return WaitFor(()=>Exists("m_btnOpenLogin"),"返回登录");
+            yield return online.SignIn();
+            yield return WaitFor(()=>Exists("MergeCell0"),"同账号重新登录");
+            route.Session = OnlineSession();
+            yield return OpenBoard(route.Session);
+            AssertServerMatchesPrediction(route.Session,saved,"品牌照和往期收藏从服务器恢复");
+            CollectionAssert.AreEqual(route.Previous,route.Session.State.Photos.Take(3));
+        }
+    }
+
     static IEnumerator SigningAndRelogin(OnlineFixture online)
     {
         yield return online.Login();

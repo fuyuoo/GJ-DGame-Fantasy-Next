@@ -11,6 +11,7 @@ namespace GameLogic
         string m_key;
         int m_selection;
         internal ScheduleInk Ink { get; private set; }
+        internal bool AtBottle { get; private set; }
 
         public void Bind(IMergeBoardSession session, MergeScheduleConfig row)
         {
@@ -20,6 +21,8 @@ namespace GameLogic
             if (m_key == key) return;
             m_key = key;
             Ink = null;
+            AtBottle = !IsLocal && row.Template == "Campaign" && Preferences.HasKey(key + ".bottle") &&
+                Preferences.GetInt(key + ".bottle") == 1;
             if (row.RequiresInk && !IsLocal && Preferences.HasKey(key + ".ink"))
             {
                 string encoded = Preferences.GetString(key + ".ink");
@@ -64,14 +67,27 @@ namespace GameLogic
             Remember(choice, camera);
         }
 
+        internal void RememberShade(int choice, string stage)
+        {
+            AtBottle = stage == "Bottle";
+            if (!IsLocal)
+            {
+                if (AtBottle) Preferences.SetInt(m_key + ".bottle", 1);
+                else Preferences.DeleteKey(m_key + ".bottle");
+            }
+            Remember(choice, stage == "Campaign");
+        }
+
         public void Clear()
         {
             if (m_key == null) return;
             m_selection = 0;
+            AtBottle = false;
             Ink = null;
             if (!IsLocal)
             {
                 Preferences.DeleteKey(m_key);
+                Preferences.DeleteKey(m_key + ".bottle");
                 Preferences.DeleteKey(m_key + ".ink");
             }
             m_key = null;
