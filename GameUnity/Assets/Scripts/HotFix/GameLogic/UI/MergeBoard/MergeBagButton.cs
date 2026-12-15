@@ -24,7 +24,6 @@ namespace GameLogic
         private Tween m_storeTimer;
         private bool m_hover;
         private bool m_backpackOpen;
-        private bool m_doorOpen;
 
         /// <summary>按钮与背包入口替身共用的计数文字：已用 / 已解锁；没有背包格时为空。</summary>
         public static string CountText(int count, int capacity) => capacity > 0 ? $"{count}/{capacity}" : string.Empty;
@@ -103,15 +102,7 @@ namespace GameLogic
                 particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         }
 
-        // 柜门：背包打开着或悬停在按钮上时开门，其余关门；状态不变时不重设图片。
-        private void ShowDoor()
-        {
-            bool open = m_hover || m_backpackOpen;
-            if (open == m_doorOpen)
-                return;
-
-            m_doorOpen = open;
-            m_door.sprite = open ? m_open : m_closed;
-        }
+        // 柜门：背包打开着或悬停在按钮上时开门，其余关门；Image.sprite 赋同一张图时不标脏。
+        private void ShowDoor() => m_door.sprite = m_hover || m_backpackOpen ? m_open : m_closed;
     }
 }
