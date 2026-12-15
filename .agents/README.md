@@ -133,7 +133,7 @@ python -X utf8 .agents/scripts/workflow.py worktree-env --apply
 
 逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。
 
-项目技能入口按与接入脚本相同的筛选逐个核对 `.claude/skills/<技能名>`：指向本 checkout `.agents/skills/<技能名>` 的链接为 present，不存在为 missing，普通目录为 copy（旧副本），指向别处的链接为 elsewhere。`--apply` 对 missing 建链接（Windows 用 Junction）；elsewhere 只删链接本身再建；copy 先确认是普通目录、不是链接，再删副本目录并建链接。`.claude/skills/` 下不对应任何技能的条目只报告，同名的普通文件记为 manual、留给人工处理。
+项目技能入口按与接入脚本相同的筛选逐个核对 `.claude/skills/<技能名>`：指向本 checkout `.agents/skills/<技能名>` 的链接为 present，不存在为 missing，普通目录为 copy（旧副本），指向别处的链接为 elsewhere。`--apply` 对 missing 建链接（Windows 用 Junction）；elsewhere 只删链接本身再建；copy 先确认是普通目录、不是链接，再删副本目录并建链接。`.claude/skills/` 下不对应任何技能的条目只报告，同名的普通文件、或整个 `.claude/skills` 本身是链接时记为 manual，留给人工处理。
 
 在主 checkout 里运行报告无需补齐。合并门槛在 worktree 里先做同样的只读检查，缺 `unity.exe` 或 `LubanTools/` 时首步 blocked，其余缺项和技能入口问题只提示。
 

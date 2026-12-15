@@ -77,7 +77,7 @@ def skill_items(repo):
     items = []
     for name in names:
         path, source = links / name, repo / SKILLS / name
-        if shared and os.path.lexists(path):
+        if shared:
             status = "manual"
         elif is_link(path):
             status = "present" if same_path(path, source) else "elsewhere"

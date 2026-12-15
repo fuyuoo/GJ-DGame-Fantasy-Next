@@ -139,6 +139,15 @@ class WorktreeEnvTests(TempProjectTestCase):
         self.assertIn("手动移走后运行", result.out)
         self.assertEqual((self.worktree / LINKS / "alpha").read_text(encoding="utf-8"), "not a directory\n")
 
+    def test_linked_skills_folder_is_not_written_through(self):
+        write_files(self.main, {f"{LINKS}/alpha/SKILL.md": "main copy\n"})
+        link_dir(self.worktree / LINKS, self.main / LINKS)  # 整个 .claude/skills 指向主 checkout
+        result = self.env(apply=True)
+        self.assertEqual(result.code, 0)
+        self.assertEqual({result.items[f"{LINKS}/{name}"]["status"] for name in SKILLS}, {"manual"})
+        self.assertEqual([path.name for path in (self.main / LINKS).iterdir()], ["alpha"])
+        self.assertEqual((self.main / LINKS / "alpha/SKILL.md").read_text(encoding="utf-8"), "main copy\n")
+
     def test_missing_source_is_blocked_and_the_rest_is_still_filled(self):
         (self.main / "GameUnity/Tools/unity.exe").unlink()
         listed = self.env()
