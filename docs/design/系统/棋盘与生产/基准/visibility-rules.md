@@ -77,7 +77,7 @@
 
 | 节点 | 显示条件 | 依据 |
 |---|---|---|
-| `BagPart/BtnBag` | 常显；点击打开背包；棋子可拖到按钮上入包 | 图 01、22 |
+| `BagPart/BtnBag` | 常显；点击打开背包；棋子可拖到按钮上入包。本工程 [#382](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/382) 起柜门两态：背包打开或拖着棋子悬停时开门，其余关门；悬停时循环光效 `m_goBagDropReady`，入包成功播一次 `m_goBagStore`；背包打开时压暗层上有开门替身 `m_btnBagEntry`，点它关闭背包 | 图 01、22；[Melody Merge 界面换皮](../../Melody%20Merge%20界面换皮/设计.md#背包入口状态与光效) |
 | `MatePart/BtnMate`（地图）与 `BtnBuildUp` | 二选一：建造入口可见时显示 `BtnBuildUp`，否则显示 `BtnMate`；离线第 1 天为 `BtnMate` | `UI_ItemBoard_Logic.cs:617-618`；图 01 |
 | `fx_boarditem_Bingo`、`fx_bag_ready` | 特效节点，默认隐藏 | `dump-12-*.txt` |
 
