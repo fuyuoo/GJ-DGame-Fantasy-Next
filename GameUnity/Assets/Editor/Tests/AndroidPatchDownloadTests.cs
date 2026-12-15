@@ -397,6 +397,32 @@ namespace DGame.Tests
             Assert.That(response.Detail, Does.Contain("UriFormatException"));
         }
 
+        [Test]
+        public void Il2CppClassLibraryCreatesTheVerifierTypesWithoutReflection()
+        {
+            // PatchProtocol 用 SHA256.Create()、RSA.Create() 与 RSA.VerifyData(SHA256, Pkcs1)。IL2CPP 用的 unityaot 类库里这条链全是直接 newobj，
+            // 裁剪器顺着引用保留 SHA256Managed 与 RSACryptoServiceProvider，不需要 link.xml。换 Unity 版本后这里失败就要重新评估。
+            string path = Path.Combine(UnityEditor.EditorApplication.applicationContentsPath, "MonoBleedingEdge/lib/mono/unityaot-linux/mscorlib.dll");
+            using (var module = dnlib.DotNet.ModuleDefMD.Load(path))
+            {
+                string[] Calls(string type, string method, int parameters) => module.Find(type, false).Methods
+                    .Where(m => m.Name == method && m.MethodSig.Params.Count == parameters && m.HasBody)
+                    .SelectMany(m => m.Body.Instructions).Select(i => i.Operand).OfType<dnlib.DotNet.IMethod>().Select(m => m.FullName).ToArray();
+
+                Assert.That(Calls("System.Security.Cryptography.SHA256", "Create", 0), Does.Contain("System.Void System.Security.Cryptography.SHA256Managed::.ctor()"));
+                Assert.That(Calls("System.Security.Cryptography.RSA", "Create", 0), Does.Contain("System.Void System.Security.Cryptography.RSACryptoServiceProvider::.ctor()"));
+                Assert.That(Calls("System.Security.Cryptography.RSACryptoServiceProvider", "HashData", 4),
+                    Does.Contain("System.Security.Cryptography.HashAlgorithm System.Security.Cryptography.HashAlgorithm::Create(System.String)"));
+                Assert.That(Calls("System.Security.Cryptography.HashAlgorithm", "Create", 1),
+                    Does.Contain("System.Object System.Security.Cryptography.CryptoConfigForwarder::CreateFromName(System.String)"));
+                var createFromName = module.Find("System.Security.Cryptography.CryptoConfig", false).Methods
+                    .Single(m => m.Name == "CreateFromName" && m.MethodSig.Params.Count == 2).Body.Instructions;
+                Assert.That(createFromName.Select(i => i.Operand).OfType<string>(), Does.Contain("sha256"), "按名字的分支表里有 SHA256");
+                Assert.That(createFromName.Select(i => i.Operand).OfType<dnlib.DotNet.IMethod>().Select(m => m.FullName),
+                    Does.Contain("System.Void System.Security.Cryptography.SHA256Managed::.ctor()"));
+            }
+        }
+
         private void Prepare(string running)
         {
             var preparer = m_fx.NewPreparer(running);
