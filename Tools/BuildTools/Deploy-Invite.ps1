@@ -51,7 +51,9 @@ switch ($Action) {
         Write-InvitePlan $plan
         if ($plan.Problems.Count -gt 0) { throw '检查未通过，未写远端' }
 
-        Copy-Item -LiteralPath $InviteFantasy, $InviteRemoteScript -Destination $stage
+        # 所选拓扑在版本目录里统一叫 Fantasy.invite.jsonc：单元的 ExecStart 与邀请工具按这个名字找。
+        Copy-Item -LiteralPath (Get-InviteFantasy $map) -Destination (Join-Path $stage 'Fantasy.invite.jsonc')
+        Copy-Item -LiteralPath $InviteRemoteScript -Destination $stage
         Set-Content -LiteralPath (Join-Path $stage 'release.env') -NoNewline -Value (
             "DGAME_ENVIRONMENT=$($map.environment)`nDGAME_PLAY_VERSION=$($config.PlayVersion)`nDGAME_CONFIG_ROOT=$($map.root)/current/Configs/Binary`n")
         $manifest = Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {

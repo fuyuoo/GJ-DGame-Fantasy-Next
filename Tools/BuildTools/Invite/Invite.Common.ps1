@@ -38,6 +38,14 @@ function Get-InviteFantasy($Mapping) {
     (Resolve-Path -LiteralPath $path).Path
 }
 
+# 本机受邀口令文件：映射的可选字段 accounts 是 ~/.dgame-invite 下的文件名，没有时为 B1 的 accounts.json。
+# 同机并行的实例各用一份，同名账号在各自库里口令不同，互不覆盖。
+function Get-InviteAccountsPath($Mapping) {
+    $name = if ($Mapping.PSObject.Properties['accounts']) { "$($Mapping.accounts)" } else { 'accounts.json' }
+    if ($name -notmatch '^[A-Za-z0-9._-]+\.json$') { throw "部署映射的 accounts 须是 ~/.dgame-invite 下的 .json 文件名：$name" }
+    Join-Path $HOME ".dgame-invite/$name"
+}
+
 # Luban 内测变体导出（只导 Binary，代码沿用本提交已生成的那份）到仓库外的暂存目录，不碰生产导表目录。
 function Export-InviteLuban([ValidateSet('client', 'server')] [string] $Side, [string] $Target) {
     Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction SilentlyContinue
@@ -64,7 +72,7 @@ function Build-InviteTools {
 
 # 部署拓扑里要用的端口：对外 KCP 只绑对外地址（隧道或公网网卡），内网与数据库只绑本机；恢复核对的临时库用数据库端口 + 1。
 function Get-InvitePorts($Mapping) {
-    $config = Get-Content -LiteralPath $InviteFantasy -Raw | ConvertFrom-Json -AsHashtable
+    $config = Get-Content -LiteralPath (Get-InviteFantasy $Mapping) -Raw | ConvertFrom-Json -AsHashtable
     $ports = [System.Collections.Generic.List[object]]::new()
     foreach ($scene in $config.machines.processes.scenes) {
         $ports.Add([pscustomobject]@{ Proto = 'tcp'; Port = [int] $scene.innerPort; Scope = 'loopback'; Use = "$($scene.type) $($scene.id) 内网" })
@@ -112,7 +120,7 @@ function Get-InviteEntryAddress($Mapping) {
 # 再按部署检查核对（缺表、错环境、端口、区服与拓扑、注入白名单），返回 PlayVersion 与问题。
 function New-InviteConfig($Mapping, [string] $Address, [string] $Target, [string] $Exported) {
     Export-InviteLuban server $Exported
-    $output = @(& dotnet $InviteDeployDll server-config $Target $Exported $Mapping.environment $Address $InviteFantasy 2>&1)
+    $output = @(& dotnet $InviteDeployDll server-config $Target $Exported $Mapping.environment $Address (Get-InviteFantasy $Mapping) 2>&1)
     $code = $LASTEXITCODE
     $version = ($output | Select-String '规则 (\S+)' | Select-Object -First 1)?.Matches[0].Groups[1].Value
     [pscustomobject]@{
@@ -160,7 +168,8 @@ function Get-InvitePlan($Mapping, [string] $Binary, $Config, $Remote, [string] $
         Environment = $Mapping.environment
         Commit = $commit + $(if ($dirty) { '（工作区有未提交改动）' } else { '' })
         PlayVersion = $Config.PlayVersion
-        Fantasy = (Get-FileHash -LiteralPath $InviteFantasy -Algorithm SHA256).Hash.Substring(0, 16)
+        FantasyName = Split-Path (Get-InviteFantasy $Mapping) -Leaf
+        Fantasy = (Get-FileHash -LiteralPath (Get-InviteFantasy $Mapping) -Algorithm SHA256).Hash.Substring(0, 16)
         Binary = if (Test-Path -LiteralPath $Binary) { Get-DirectoryDigest $Binary } else { $null }
         Publish = if ($Publish -and (Test-Path -LiteralPath $Publish)) { Get-DirectoryDigest $Publish } else { $null }
         Ports = $ports
@@ -178,15 +187,15 @@ function Write-InvitePlan($Plan) {
     "目标别名      $($Plan.Alias)（环境 $($Plan.Environment)）"
     "源提交        $($Plan.Commit)"
     "规则版本      $($Plan.PlayVersion)"
-    "拓扑配置      Fantasy.invite.jsonc sha256 $($Plan.Fantasy)"
+    "拓扑配置      $($Plan.FantasyName) sha256 $($Plan.Fantasy)（远端为版本目录里的 Fantasy.invite.jsonc）"
     "配置目录      $(if ($Plan.Binary) { "$($Plan.Binary.Files) 个文件，摘要 $($Plan.Binary.Digest)" } else { '未生成' })"
     "业务开关      GameConfig 源表的内测变体导出（--variant default=$InviteVariant）；部署期只注入入口地址与端口，客户端入口用$($Plan.ClientEntry)"
     "发布文件      $(if ($Plan.Publish) { "$($Plan.Publish.Files) 个文件，摘要 $($Plan.Publish.Digest)" } else { '部署时生成（dotnet publish linux-x64 自包含）' })"
     '待用端口'
     foreach ($port in $Plan.Ports) { "  $($port.Proto) $($port.Port)  $(if ($port.Scope -eq 'outer') { "只绑$($Plan.Entry)" } else { '只绑本机' })  $($port.Use)" }
     if ($Plan.Plain) { '接入方式      公网明文：口令与登录令牌不加密，仅限本轮内部测试（#282 偏差），云厂商防火墙只放两个 KCP UDP 端口' }
-    "服务          $($Plan.MongoService)（私有 MongoDB，用户 dgame-invite-db）→ $($Plan.Service)（Release -g 1，用户 dgame-invite）"
-    "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，补丁（只读，B2 用）$($Plan.Root)/patch，运行环境 /etc/dgame-invite"
+    "服务          $($Plan.MongoService)（私有 MongoDB，用户 $($Plan.Service)-db）→ $($Plan.Service)（Release -g 1，用户 $($Plan.Service)）"
+    "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，补丁（只读，B2 用）$($Plan.Root)/patch，运行环境与签发材料 /etc/$($Plan.Service)"
     "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"
     '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：current 指回上一版本后重启游戏单元，存档不回滚'
     if ($Plan.Problems.Count -eq 0) { '结论          可以部署' }
