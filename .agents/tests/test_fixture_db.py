@@ -138,3 +138,68 @@ class CleanFixtureDbTests(TempProjectTestCase):
         self.assertFalse(Path(self.database(SECOND)).exists())
         self.assertEqual(result.report["result"]["deleted"], 1)
         self.assertIn("失败 1 个", result.output)
+
+    def age(self, name, days):
+        """Back-date every file and the database directory of one run by `days`."""
+        database = Path(self.database(name))
+        stamp = database.stat().st_mtime - days * 86400
+        for path in [database, *database.rglob("*")]:
+            os.utime(path, (stamp, stamp))
+
+    def paths(self, items):
+        return [item["path"] for item in items]
+
+    def test_run_filter_keeps_only_the_named_runs(self):
+        before = self.files()
+        result = self.clean("--run", SECOND, "--run", IN_USE, "--run", LINKED[:-1] + "0")
+        found = result.step["result"]
+        self.assertEqual(result.code, 0)
+        self.assertEqual(self.paths(found["paths"]), [self.database(SECOND)])
+        self.assertEqual(self.paths(found["skipped"]), [self.database(IN_USE)])
+        self.assertEqual(found["notFound"], [LINKED[:-1] + "0"])
+        self.assertIn(f"clean-fixture-db --run {SECOND} --run {IN_USE} --run {LINKED[:-1]}0 --apply", result.output)
+        self.assertEqual(self.files(), before)
+
+        applied = self.clean("--run", SECOND, "--apply")
+        self.assertEqual(applied.step["result"]["deleted"], 1)
+        self.assertFalse(Path(self.database(SECOND)).exists())
+        self.assertTrue(Path(self.database(GUID)).is_dir())
+
+    def test_keep_latest_keeps_the_most_recently_written_candidates(self):
+        self.age(GUID, 2)
+        self.age(SECOND, 1)
+        newest = "dddddddddddddddddddddddddddddddd"
+        self.write(f"merge-authority-{newest}/database/collection.wt", 10)
+        before = self.files()
+
+        one = self.clean("--keep-latest", "1").step["result"]
+        self.assertEqual(self.paths(one["kept"]), [self.database(newest)])
+        self.assertEqual(self.paths(one["paths"]), [self.database(GUID), self.database(SECOND)])
+        self.assertEqual(one["bytes"], 210)
+
+        zero = self.clean("--keep-latest", "0").step["result"]
+        self.assertEqual(zero["kept"], [])
+        self.assertEqual(self.paths(zero["paths"]), [self.database(GUID), self.database(SECOND), self.database(newest)])
+
+        # 先按 --run 过滤，再在剩下的里保留：最新的 newest 不在过滤结果里，保留的是 SECOND。
+        both = self.clean("--run", GUID, "--run", SECOND, "--keep-latest", "1")
+        self.assertEqual(self.paths(both.step["result"]["kept"]), [self.database(SECOND)])
+        self.assertEqual(self.paths(both.step["result"]["paths"]), [self.database(GUID)])
+        self.assertIn(f"--run {GUID} --run {SECOND} --keep-latest 1 --apply", both.output)
+        self.assertIn("apply 时按当时的目录重新计算保留项", both.output)
+        self.assertEqual(self.files(), before)
+
+        applied = self.clean("--keep-latest", "1", "--apply").step["result"]
+        self.assertEqual(applied["deleted"], 2)
+        self.assertTrue(Path(self.database(newest)).is_dir())
+        self.assertFalse(Path(self.database(GUID)).exists() or Path(self.database(SECOND)).exists())
+
+    def test_malformed_run_and_negative_keep_latest_are_usage_errors(self):
+        import workflow
+        before = sorted(self.runs.iterdir())
+        for extra in (["--run", GUID.upper()], ["--run", GUID[:-1]], ["--run", f"merge-authority-{GUID}"],
+                      ["--keep-latest", "-1"], ["--keep-latest", "x"]):
+            with self.subTest(extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exit:
+                workflow.main(["--project", str(self.project_path), "clean-fixture-db", *extra])
+            self.assertEqual(exit.exception.code, 2)
+        self.assertEqual(sorted(self.runs.iterdir()), before)  # 用法错误不建报告目录

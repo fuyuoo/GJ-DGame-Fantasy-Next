@@ -68,11 +68,11 @@ python .agents/scripts/workflow.py luban test
 
 | Profile | 实际阶段 |
 |---|---|
-| commit | 只跑结构检查（`workflow-structure`）与红线扫描（`shared-gameplay-redlines`），约 1 秒，供提交前钩子使用；不跑 Python 回归 |
+| commit | 只跑结构检查（`workflow-structure`）、红线扫描（`shared-gameplay-redlines`）与 Python 未用名字检查（`python-unused`），约 2 秒，供提交前钩子使用；不跑 Python 回归。`python-unused` 扫 `.agents/**/*.py`（不含 `runs/`）：未用的导入、全部文件里都没被引用的模块级常量、函数、类逐行报出，口径见 [python_unused.py](scripts/workflow_lib/python_unused.py)；确需保留的在定义行末加 `# unused-ok: <原因>` |
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
-| pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
-| gate | 合并门槛：pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`，经项目 CLI 驱动本工程 Editor；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
+| pre-merge | docs 阶段加红线扫描、Python 未用名字检查、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
+| gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`，经项目 CLI 驱动本工程 Editor；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 
@@ -85,6 +85,16 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 ### 合并前检查与联机验收
 
 `verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor；每步查什么、何时 blocked 与只改文档时的复用见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。
+
+### 后台命令的等待
+
+预计超过 3 分钟的命令（门槛、全量 `Run-UnityOnline.ps1`）按 [编排约定](../docs/agents/matt-workflow.md#编排约定) 后台启动，输出重定向到日志并追加 `echo exit=$?`，再前台等待：
+
+```powershell
+python -X utf8 .agents/scripts/workflow.py wait .agents/runs/<run-id>/<名>.log
+```
+
+每 5 秒查一次日志里以 `exit=` 开头的行：出现即打印日志末 20 行和 `已结束 exit=<码>`，以该码返回；到期打印 `未结束，再发一次同一命令` 并返回 124，照做即可；`exit=` 后不是整数返回 2。`--timeout` 默认 170 秒，更大的值按 170 算，保证等待本身不被转到后台。日志还不存在时在同一期限内等它出现。不建报告目录、不持锁。
 
 ### 提交前钩子
 
@@ -108,11 +118,20 @@ python -X utf8 .agents/scripts/git_hooks.py status
 联机夹具通过时删除本次 MongoDB 数据目录，未通过时保留供排查。历史目录先预览：
 
 ```powershell
-python -X utf8 .agents/scripts/workflow.py clean-fixture-db
-python -X utf8 .agents/scripts/workflow.py clean-fixture-db --apply
+python -X utf8 .agents/scripts/workflow.py clean-fixture-db [--run <guid> ...] [--keep-latest N]
+python -X utf8 .agents/scripts/workflow.py clean-fixture-db [同上参数] --apply
 ```
 
-预览随时可跑，报告列出候选数、总字节、最早与最新时间、逐个路径与大小和跳过原因。范围写死为 `.agents/runs/merge-authority-<32 位小写十六进制>/database`；目录联接、符号链接和运行中 `mongod` 正在用的目录跳过；日志、报告、截图等其他运行记录不动。`--apply` 是删除，每次须用户在对话里确认，`/feature-build` 不授权。查询 `mongod` 进程失败时 blocked、不删除；单个目录删除失败记 failed，其余照删。
+预览随时可跑，报告列出候选数、总字节、最早与最新时间、逐个路径与大小和跳过原因。`--run`（可重复）只看 `merge-authority-<guid>` 这几次运行，`<guid>` 为 32 位小写十六进制，找不到的列在 `notFound`；`--keep-latest N` 按目录内文件的最近写入时间保留最新 N 个（列在 `kept`，0 即不保留；apply 时按当时的目录重新计算保留项，预览后又多出的运行会挤掉预览里的保留项）；两者同给时先过滤再保留。预览的“下一步”给出带同样参数的删除命令。范围写死为 `.agents/runs/merge-authority-<32 位小写十六进制>/database`；目录联接、符号链接和运行中 `mongod` 正在用的目录跳过；日志、报告、截图等其他运行记录不动。`--apply` 是删除，每次须用户在对话里确认，`/feature-build` 不授权。查询 `mongod` 进程失败时 blocked、不删除；单个目录删除失败记 failed，其余照删。
+
+### 新 worktree 的环境
+
+```powershell
+python -X utf8 .agents/scripts/workflow.py worktree-env
+python -X utf8 .agents/scripts/workflow.py worktree-env --apply
+```
+
+逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成，`.claude/skills/` 只提示运行接入脚本。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。在主 checkout 里运行报告无需补齐。合并门槛在 worktree 里先做同样的只读检查，缺 `unity.exe` 或 `LubanTools/` 时首步 blocked，其余缺项只提示。
 
 ## 写入与配置导表
 
@@ -150,7 +169,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 
 - 改 MCP 时两个文件一起改，服务名保持一致；`workflow.py check` 会比对两边的服务名。
 - Luban 只开放查询工具：Codex 用 `enabled_tools`，Claude 用 `permissions.deny` 禁用 `generate`、`search_docs`。生产导表走 Workflow 审批。
-- `.claude/settings.json` 的 `hooks.PreToolUse` 是 Bash 写入守卫（`.agents/scripts/bash_write_guard.py`），对本仓库 Claude Code 的主对话与子代理生效，Codex 不读、不受影响。规则：Bash 经重定向、`tee`、`sed -i` / `perl -i`、内联 Python 写文件调用往仓库里 `.agents/runs/` 之外写，或起没有输入的交互 Python 时拒绝，原因里给出命中规则（R1–R5）与目标路径；只判能静态确定的目标，判不准和守卫自身出错都放行。规则细节与样例见 [#156](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/156)「守卫判定」，单测 `.agents/tests/test_bash_write_guard.py`。回退删掉 `hooks` 键。
+- `.claude/settings.json` 的 `hooks.PreToolUse` 是 Bash 写入守卫（`.agents/scripts/bash_write_guard.py`），对本仓库 Claude Code 的主对话与子代理生效，Codex 不读、不受影响。规则：Bash 经重定向、`tee`、`sed -i` / `perl -i`、内联 Python 写文件调用往仓库里 `.agents/runs/` 之外写，或起没有输入的交互 Python 时拒绝，原因里给出命中规则（R1–R5）与目标路径；R7（[#376](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/376)）拒绝命令名为 `claude` 且在 `--` 之前带 `-p` / `--print` 的调用（管道、`&&` 链任一段都算），原因指向“全新会话类验收记为用户操作”，`claude` 的其他用法、`--` 之后的参数和参数文本里的 `claude -p` 放行；只判能静态确定的目标，判不准和守卫自身出错都放行。规则细节与样例见 [#156](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/156)「守卫判定」，单测 `.agents/tests/test_bash_write_guard.py`。回退删掉 `hooks` 键。
 - 用户级设置与凭据不可读（[#163](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/163)）：`permissions.deny` 的 `Read(~/.claude/settings*.json)`、`Read(~/.claude/.credentials*)` 拦 Read / Grep / Glob（同路径的 Edit / Write 也被拦，改用户级设置由用户自己动手）；守卫 R6 拦 Bash 用 `cat`、`grep`、`rg`、`cp`、输入重定向、`python` / `pwsh` 代码串等读这些文件，或递归搜索 `~/.claude` 及其上级目录。本仓库会话日志与 `memory/` 照常可读；提交说明、`gh` 正文里提到这些路径不拦。
 - `rider` 在 Codex 中经 `python -m mcp_proxy` 转接 SSE，需要本机安装 `mcp-proxy`；Claude 直接连 SSE。
 - 技能是否自动调用：SKILL.md 的 `disable-model-invocation` 与 `agents/openai.yaml` 的 `allow_implicit_invocation` 保持相反取值。

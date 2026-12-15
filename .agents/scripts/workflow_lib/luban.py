@@ -183,6 +183,36 @@ def validate(run, mode="lazyload", target="all"):
             "files": generated["files"], "manifest": generated["manifest"]}
 
 
+def file_diff(current, side, isolated):
+    """生产目录现有文件（指纹里该端输出路径下的条目，已跳过 .meta）与隔离导出清单的文件级差异。
+    生产输出缺失或为空时没有条目，隔离清单全部记新增。"""
+    production = {path: value for path, value in current.items()
+                  if any(path == root or path.startswith(root + "/") for root in side.writes)}
+    return {
+        "added": sorted(isolated.keys() - production.keys()),
+        "modified": sorted(path for path in isolated.keys() & production.keys() if isolated[path] != production[path]),
+        "deleted": sorted(production.keys() - isolated.keys()),
+    }
+
+
+DIFF_LABELS = {"added": "新增", "modified": "修改", "deleted": "删除"}
+
+
+def diff_summary(diff, limit=20):
+    """终端摘要：每端三类计数和前 `limit` 条路径，完整列表在 report.json。"""
+    lines = ["生产目录文件差异（完整列表见 report.json 的 fileDiff）："]
+    for name, changes in diff.items():
+        lines.append(f"  {SIDES[name].label}：" + "，".join(f"{DIFF_LABELS[kind]} {len(changes[kind])}"
+                                                           for kind in ("added", "modified", "deleted")))
+        # 修改与删除先列，新增风险最低放最后。
+        entries = [f"    {DIFF_LABELS[kind]} {path}" for kind in ("modified", "deleted", "added")
+                   for path in changes[kind]]
+        lines += entries[:limit]
+        if len(entries) > limit:
+            lines.append(f"    还有 {len(entries) - limit} 条未列出")
+    return "\n".join(lines)
+
+
 def preview(run, mode, target):
     scope = approval_scope(target)
     before = fingerprint(run.context.repo, scope)
@@ -191,7 +221,10 @@ def preview(run, mode, target):
     changes = fingerprint_changes(before, fingerprint(run.context.repo, scope))
     if changes:
         blocked("Luban inputs or outputs changed during preview; generate a fresh preview:\n" + "\n".join(changes))
-    return make_plan(
+    diff = {side.name: file_diff(before, side, manifest[side.name]) for side in sides(target)}
+    run.data["summary"] = diff_summary(diff)
+    # 文件差异只进 preview 结果与 report.json，不进 plan：审批指纹、plan 格式与 apply 不变。
+    return {**make_plan(
         run, {"mode": mode, "target": target}, scope,
         preview={
             "mode": mode, "target": target, "validation": validation,
@@ -200,7 +233,7 @@ def preview(run, mode, target):
             "notes": "生产导表会清理并重建脚本和数据输出；代码与 Binary 必须来自同一次导表。"
                      "两端时先客户端后服务端，任一端失败即停止，不自动回滚或重试。",
         },
-    )
+    ), "fileDiff": diff}
 
 
 def export_side(run, side, command):
