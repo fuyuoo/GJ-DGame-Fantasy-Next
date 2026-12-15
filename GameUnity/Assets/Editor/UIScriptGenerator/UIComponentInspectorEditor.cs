@@ -31,14 +31,14 @@ namespace GameLogic
         private void OnEnable()
         {
             m_uiBindComponent = (UIBindComponent)target;
-            m_componentsProperty = serializedObject.FindProperty(UIScriptGenerator.BindSettings.ComponentsField);
-            m_genCodePath = serializedObject.FindProperty(UIScriptGenerator.BindSettings.GenCodePathField);
-            m_isGenImpClass = serializedObject.FindProperty(UIScriptGenerator.BindSettings.IsGenImpClassField);
-            m_impCodePath = serializedObject.FindProperty(UIScriptGenerator.BindSettings.ImpCodePathField);
-            m_className = serializedObject.FindProperty(UIScriptGenerator.BindSettings.ClassNameField);
-            m_uiType = serializedObject.FindProperty(UIScriptGenerator.BindSettings.UITypeField);
-            m_dataTypeName = serializedObject.FindProperty(UIScriptGenerator.BindSettings.DataTypeNameField);
-            m_widgetTypeName = serializedObject.FindProperty(UIScriptGenerator.BindSettings.WidgetTypeNameField);
+            m_componentsProperty = serializedObject.FindProperty(UIScriptGenerator.BindSettings.COMPONENTS_FIELD);
+            m_genCodePath = serializedObject.FindProperty(UIScriptGenerator.BindSettings.GEN_CODE_PATH_FIELD);
+            m_isGenImpClass = serializedObject.FindProperty(UIScriptGenerator.BindSettings.IS_GEN_IMP_CLASS_FIELD);
+            m_impCodePath = serializedObject.FindProperty(UIScriptGenerator.BindSettings.IMP_CODE_PATH_FIELD);
+            m_className = serializedObject.FindProperty(UIScriptGenerator.BindSettings.CLASS_NAME_FIELD);
+            m_uiType = serializedObject.FindProperty(UIScriptGenerator.BindSettings.UI_TYPE_FIELD);
+            m_dataTypeName = serializedObject.FindProperty(UIScriptGenerator.BindSettings.DATA_TYPE_NAME_FIELD);
+            m_widgetTypeName = serializedObject.FindProperty(UIScriptGenerator.BindSettings.WIDGET_TYPE_NAME_FIELD);
 
             serializedObject.Update();
             // 仅在首次（为空）时初始化，避免覆盖已配置的持久化数据

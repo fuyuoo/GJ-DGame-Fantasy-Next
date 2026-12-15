@@ -22,14 +22,14 @@ namespace DGame
         /// <summary>UIBindComponent 上生成器读写的序列化设置。字段名与默认路径只在这里定义。</summary>
         public sealed class BindSettings
         {
-            public const string ClassNameField = "className";
-            public const string UITypeField = "uiType";
-            public const string GenCodePathField = "genCodePath";
-            public const string ImpCodePathField = "impCodePath";
-            public const string IsGenImpClassField = "isGenImpClass";
-            public const string WidgetTypeNameField = "widgetTypeName";
-            public const string DataTypeNameField = "dataTypeName";
-            public const string ComponentsField = "m_components";
+            public const string CLASS_NAME_FIELD = "className";
+            public const string UI_TYPE_FIELD = "uiType";
+            public const string GEN_CODE_PATH_FIELD = "genCodePath";
+            public const string IMP_CODE_PATH_FIELD = "impCodePath";
+            public const string IS_GEN_IMP_CLASS_FIELD = "isGenImpClass";
+            public const string WIDGET_TYPE_NAME_FIELD = "widgetTypeName";
+            public const string DATA_TYPE_NAME_FIELD = "dataTypeName";
+            public const string COMPONENTS_FIELD = "m_components";
 
             public string ClassName { get; private set; }
             public string UIType { get; private set; }
@@ -44,13 +44,13 @@ namespace DGame
                 var so = new SerializedObject(bind);
                 return new BindSettings
                 {
-                    ClassName = so.FindProperty(ClassNameField).stringValue,
-                    UIType = so.FindProperty(UITypeField).stringValue,
-                    GenCodePath = so.FindProperty(GenCodePathField).stringValue,
-                    ImpCodePath = so.FindProperty(ImpCodePathField).stringValue,
-                    IsGenImpClass = so.FindProperty(IsGenImpClassField).boolValue,
-                    WidgetTypeName = so.FindProperty(WidgetTypeNameField).stringValue,
-                    DataTypeName = so.FindProperty(DataTypeNameField).stringValue,
+                    ClassName = so.FindProperty(CLASS_NAME_FIELD).stringValue,
+                    UIType = so.FindProperty(UI_TYPE_FIELD).stringValue,
+                    GenCodePath = so.FindProperty(GEN_CODE_PATH_FIELD).stringValue,
+                    ImpCodePath = so.FindProperty(IMP_CODE_PATH_FIELD).stringValue,
+                    IsGenImpClass = so.FindProperty(IS_GEN_IMP_CLASS_FIELD).boolValue,
+                    WidgetTypeName = so.FindProperty(WIDGET_TYPE_NAME_FIELD).stringValue,
+                    DataTypeName = so.FindProperty(DATA_TYPE_NAME_FIELD).stringValue,
                 };
             }
 
@@ -62,15 +62,15 @@ namespace DGame
             /// <summary>路径字段的默认值（取生成器设置），其他字段为 null。</summary>
             public static string DefaultPath(string field) => field switch
             {
-                GenCodePathField => UIScriptGeneratorSettings.GetGenCodePath(),
-                ImpCodePathField => UIScriptGeneratorSettings.GetImpCodePath(),
+                GEN_CODE_PATH_FIELD => UIScriptGeneratorSettings.GetGenCodePath(),
+                IMP_CODE_PATH_FIELD => UIScriptGeneratorSettings.GetImpCodePath(),
                 _ => null,
             };
 
             /// <summary>生成路径与实现路径为空时填默认值，不应用修改。</summary>
             public static void FillEmptyPaths(SerializedObject so)
             {
-                foreach (var field in new[] { GenCodePathField, ImpCodePathField })
+                foreach (var field in new[] { GEN_CODE_PATH_FIELD, IMP_CODE_PATH_FIELD })
                 {
                     var path = so.FindProperty(field);
                     if (string.IsNullOrEmpty(path.stringValue))
@@ -131,8 +131,8 @@ namespace DGame
                 bind = node.AddComponent<UIBindComponent>();
             }
             var so = new SerializedObject(bind);
-            so.FindProperty(BindSettings.ClassNameField).stringValue = className;
-            so.FindProperty(BindSettings.UITypeField).stringValue = uiType;
+            so.FindProperty(BindSettings.CLASS_NAME_FIELD).stringValue = className;
+            so.FindProperty(BindSettings.UI_TYPE_FIELD).stringValue = uiType;
             BindSettings.FillEmptyPaths(so);
             so.ApplyModifiedPropertiesWithoutUndo();
             return bind;
@@ -362,7 +362,7 @@ namespace DGame
             foreach (var plan in plans)
             {
                 var so = new SerializedObject(plan.Bind);
-                var list = so.FindProperty(BindSettings.ComponentsField);
+                var list = so.FindProperty(BindSettings.COMPONENTS_FIELD);
                 if (FirstListDifference(list, plan.Components) == null)
                 {
                     continue;
@@ -397,7 +397,7 @@ namespace DGame
             var plans = PlanGenFiles(root, label, result);
             foreach (var plan in plans)
             {
-                var difference = FirstListDifference(new SerializedObject(plan.Bind).FindProperty(BindSettings.ComponentsField), plan.Components);
+                var difference = FirstListDifference(new SerializedObject(plan.Bind).FindProperty(BindSettings.COMPONENTS_FIELD), plan.Components);
                 if (difference != null)
                 {
                     result.Add($"{plan.Where}：组件列表与按节点名重建的结果不一致，{difference}");

@@ -18,7 +18,7 @@ namespace DGame
     /// </summary>
     public static class AtlasRegionExport
     {
-        public const string AtlasDir = "Assets/AssetArt/Atlas";
+        public const string ATLAS_DIR = "Assets/AssetArt/Atlas";
 
         [Serializable]
         public class RectData
@@ -171,11 +171,11 @@ namespace DGame
                    $"foreignAny={foreignAny} foreignOpaque={foreignOpaque} outerRingOpaque={outerRingOpaque} -> {Path.GetFullPath(outDir)}";
         }
 
-        /// <summary>在 AtlasDir 下的图集里按无扩展名文件名找图；找不到或重名时抛错并列出候选。</summary>
+        /// <summary>在 ATLAS_DIR 下的图集里按无扩展名文件名找图；找不到或重名时抛错并列出候选。</summary>
         private static (string atlasPath, string spritePath) Locate(string spriteName)
         {
             var entries = new List<(string atlasPath, string spritePath)>();
-            foreach (var guid in AssetDatabase.FindAssets("t:SpriteAtlas", new[] { AtlasDir }))
+            foreach (var guid in AssetDatabase.FindAssets("t:SpriteAtlas", new[] { ATLAS_DIR }))
             {
                 var atlasPath = AssetDatabase.GUIDToAssetPath(guid);
                 var atlas = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(atlasPath);
@@ -204,8 +204,8 @@ namespace DGame
                 .Take(20).ToList();
             var hint = similar.Count > 0
                 ? "相近的图：\n" + string.Join("\n", similar.Select(h => $"  {h.atlasPath} ← {h.spritePath}"))
-                : $"{AtlasDir} 下的图集：" + string.Join("、", entries.Select(e => Path.GetFileNameWithoutExtension(e.atlasPath)).Distinct());
-            throw new ArgumentException($"图名 {spriteName} 不在 {AtlasDir} 的任何图集里（按无扩展名文件名精确匹配，区分大小写）。{hint}");
+                : $"{ATLAS_DIR} 下的图集：" + string.Join("、", entries.Select(e => Path.GetFileNameWithoutExtension(e.atlasPath)).Distinct());
+            throw new ArgumentException($"图名 {spriteName} 不在 {ATLAS_DIR} 的任何图集里（按无扩展名文件名精确匹配，区分大小写）。{hint}");
         }
 
         /// <summary>用网格顶点的源 UV 与图集 UV 求源像素到包内像素的变换；线性部分取整到 ±1 / 0。</summary>
