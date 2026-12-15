@@ -608,7 +608,7 @@ class LubanConfigHelper:
 
             for row in sheet.iter_rows(min_row=4, values_only=True):
                 full_name = row[1]  # B列
-                if full_name and isinstance(full_name, str):
+                if isinstance(full_name, str) and self._is_registry_row(row):
                     tables.append({
                         "full_name": full_name,
                         "value_type": self._cell(row, 2),  # C列
@@ -739,7 +739,7 @@ class LubanConfigHelper:
                   input_file: str = "", sheet_name: str = "", mode: str = "",
                   comment: str = "", index: str = "", groups: List[str] = None,
                   auto_import: bool = None, vertical: bool = False,
-                  read_schema_from_file: Optional[bool] = None) -> bool:
+                  read_schema_from_file: Optional[bool] = None, output: str = "") -> bool:
         """新增配置表
 
         Args:
@@ -755,6 +755,7 @@ class LubanConfigHelper:
             auto_import: 是否使用自动导入格式（None 时使用用户偏好，默认 False 即在 __tables__.xlsx 注册）
             vertical: 是否使用纵表模式（适合单例表）
             read_schema_from_file: 是否从业务 Excel 的标记行读取 schema；不传时根据现有文件或新建表结构明确推断
+            output: 登记行 K 列输出文件名（可选）
         """
         fields = [{**field, "group": self._normalize_group(field.get("group") or groups or self._infer_field_group(field.get("name", ""), field.get("type", "")))} for field in fields]
         # 决定是否使用自动导入格式（DGame 默认在 __tables__.xlsx 显式注册）
@@ -803,7 +804,7 @@ class LubanConfigHelper:
         # 检查是否已存在
         existing = self.get_table(full_name)
         if existing:
-            print(f"错误: 表 {full_name} 已存在")
+            print(f"错误: 表 {full_name} 已存在；只改登记请用 table register {full_name} --update")
             return False
 
         if not value_type:
@@ -865,28 +866,20 @@ class LubanConfigHelper:
             finally:
                 existing_wb.close()
 
-        # 1. 在 __tables__.xlsx 中注册表定义
+        # 1. 在 __tables__.xlsx 中注册表定义（与 table register 同一写入）
         if self.tables_file.exists():
-            wb = self._load_writable_workbook(self.tables_file)
-            sheet = wb.active
-            last_row = sheet.max_row
-
-            # 添加表定义行
-            row_num = last_row + 1
-            sheet.cell(row=row_num, column=2, value=full_name)  # full_name
-            sheet.cell(row=row_num, column=3, value=value_type)  # value
-            sheet.cell(row=row_num, column=4, value=bool(read_schema_from_file))  # read_schema_from_file
-            registry_input = self._format_input_path(data_file, sheet_name) if sheet_name else self._format_input_path(data_file)
-            sheet.cell(row=row_num, column=5, value=registry_input)  # input (E列)
-            sheet.cell(row=row_num, column=6, value=index)  # index (F列)
-            sheet.cell(row=row_num, column=7, value=mode)  # mode (G列)
             field_groups = {part for field in fields for part in self._normalize_group(field.get("group")).split(",") if part}
-            if len(field_groups) == 1:
-                sheet.cell(row=row_num, column=8, value=next(iter(field_groups)))
-            sheet.cell(row=row_num, column=9, value=comment)  # comment (I列)
-
-            self._save_workbook(wb, self.tables_file)
-            wb.close()
+            if not self.register_table(full_name, {
+                "value_type": value_type,
+                "read_schema_from_file": bool(read_schema_from_file),
+                "input": self._format_input_path(data_file, sheet_name),
+                "index": index,
+                "mode": mode,
+                "group": next(iter(field_groups)) if len(field_groups) == 1 else "",
+                "comment": comment,
+                "output": output,
+            }):
+                return False
 
         # 2. 创建数据表 Excel 文件（或添加 sheet）
         # --input 缺省时自动推导路径
@@ -1247,6 +1240,104 @@ class LubanConfigHelper:
 
         print(f"✓ 已更新表: {table_name}")
         print(f"  更新属性: {', '.join(updated)}")
+        return True
+
+    # __tables__.xlsx 的 C–K 列，B 列为 full_name
+    REGISTRY_COLUMNS = ("value_type", "read_schema_from_file", "input", "index", "mode",
+                        "group", "comment", "tags", "output")
+
+    @staticmethod
+    def _registry_text(value: Any) -> str:
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        return "" if value is None else str(value).strip()
+
+    @classmethod
+    def _is_registry_row(cls, row: tuple) -> bool:
+        """登记行：A 列不是 ## 标记、B 列有表名且 C–K 至少一列有值；只有 B 列有值的是分区标题行。"""
+        if cls._registry_text(row[0]).startswith("##") or not cls._registry_text(row[1]):
+            return False
+        return any(cls._registry_text(value) for value in row[2:11])
+
+    def _find_registry_row(self, sheet, full_name: str) -> Optional[int]:
+        for row_num, row in enumerate(sheet.iter_rows(max_col=11, values_only=True), start=1):
+            if self._is_registry_row(row) and self._registry_text(row[1]) == full_name:
+                return row_num
+        return None
+
+    def register_table(self, full_name: str, columns: Dict[str, Any], update: bool = False) -> bool:
+        """只写 __tables__.xlsx 的登记行，不建、不改源表。
+
+        columns 只含命令给出的列；比较“同内容”时没给出的列按空值算。
+        同名同内容跳过，同名不同内容报错并逐列列出差异，update=True 时只覆盖给出的列。
+        """
+        if not self.tables_file.exists():
+            print(f"错误: 文件不存在 {self.tables_file}")
+            return False
+        if "group" in columns:
+            columns = {**columns, "group": self._normalize_group(columns["group"])}
+
+        wb = self._load_writable_workbook(self.tables_file)
+        try:
+            sheet = wb.active
+            row_num = self._find_registry_row(sheet, full_name)
+            if row_num:
+                existing = {name: sheet.cell(row_num, 3 + offset).value
+                            for offset, name in enumerate(self.REGISTRY_COLUMNS)}
+                diffs = [(name, self._registry_text(existing[name]), self._registry_text(columns.get(name)))
+                         for name in self.REGISTRY_COLUMNS
+                         if self._registry_text(existing[name]) != self._registry_text(columns.get(name))]
+                if not diffs:
+                    print(f"✓ 已登记，跳过: {full_name}")
+                    return True
+                if not update:
+                    print(f"错误: 表 {full_name} 已登记且内容不同（第 {row_num} 行），确认覆盖请加 --update")
+                    for name, old, new in diffs:
+                        print(f"  {name}: 现有 {old!r} ≠ 给出 {new!r}")
+                    return False
+                changed = [name for name in columns
+                           if self._registry_text(existing[name]) != self._registry_text(columns[name])]
+                if not changed:
+                    print(f"✓ 给出的列与现有登记一致，无需覆盖: {full_name}")
+                    return True
+            else:
+                missing = [name for name in ("value_type", "input") if not self._registry_text(columns.get(name))]
+                if missing:
+                    print(f"错误: 新登记必须给出 {', '.join('--' + name.replace('_', '-') for name in missing)}")
+                    return False
+                row_num = next((num for num in range(sheet.max_row, 0, -1)
+                                if any(self._registry_text(sheet.cell(num, col).value) for col in range(1, 12))), 0) + 1
+                sheet.cell(row=row_num, column=2, value=full_name)
+                changed = list(columns)
+
+            for name in changed:
+                value = columns[name]
+                if not isinstance(value, bool):
+                    value = self._registry_text(value) or None
+                sheet.cell(row=row_num, column=3 + self.REGISTRY_COLUMNS.index(name), value=value)
+            self._save_workbook(wb, self.tables_file)
+        finally:
+            wb.close()
+
+        print(f"✓ 已登记: {full_name}（第 {row_num} 行，写入 {', '.join(changed)}）")
+        return True
+
+    def unregister_table(self, full_name: str) -> bool:
+        """只删 __tables__.xlsx 的登记行，不动源表。"""
+        if not self.tables_file.exists():
+            print(f"错误: 文件不存在 {self.tables_file}")
+            return False
+        wb = self._load_writable_workbook(self.tables_file)
+        try:
+            row_num = self._find_registry_row(wb.active, full_name)
+            if not row_num:
+                print(f"错误: 未登记表 {full_name}")
+                return False
+            wb.active.delete_rows(row_num)
+            self._save_workbook(wb, self.tables_file)
+        finally:
+            wb.close()
+        print(f"✓ 已注销登记: {full_name}（源表未改动）")
         return True
 
     # ==================== 字段操作 ====================
@@ -4796,6 +4887,25 @@ def main():
     schema_group.add_argument("--schema-in-defines", dest="read_schema_from_file", action="store_false",
                               help="明确使用 Defines/schema，不从业务 Excel 读取 schema")
     table_add.set_defaults(read_schema_from_file=None)
+    table_add.add_argument("--output", default="", help="登记行 K 列输出文件名")
+
+    # 登记表命令：只写 __tables__.xlsx 一行，不建源表
+    table_register = table_subparsers.add_parser(
+        "register", help="只登记表（不建源表）；同名同内容跳过，不同内容报错，--update 覆盖给出的列")
+    table_register.add_argument("name", metavar="NAME", help="表全名 (如 TbItemConfig)")
+    table_register.add_argument("--value-type", help="C 列 记录类名")
+    table_register.add_argument("--read-schema-from-file", choices=["true", "false", ""],
+                                help="D 列 是否从 Excel 读取定义")
+    table_register.add_argument("--input", help="E 列 文件列表")
+    table_register.add_argument("--index", help="F 列 主键")
+    table_register.add_argument("--mode", help="G 列 模式")
+    table_register.add_argument("--group", help="H 列 分组 (如 c 或 c,s)")
+    table_register.add_argument("--comment", help="I 列 注释")
+    table_register.add_argument("--tags", help="J 列 标签")
+    table_register.add_argument("--output", help="K 列 输出文件名")
+    table_register.add_argument("--update", action="store_true", help="同名不同内容时覆盖给出的列")
+    table_unregister = table_subparsers.add_parser("unregister", help="只删登记行，不动源表")
+    table_unregister.add_argument("name", metavar="NAME", help="表全名")
 
     # 删除表命令
     table_delete = table_subparsers.add_parser("delete", help="删除配置表")
@@ -5242,8 +5352,17 @@ def main():
                 groups=groups,
                 auto_import=auto_import,
                 vertical=vertical,
-                read_schema_from_file=args.read_schema_from_file
+                read_schema_from_file=args.read_schema_from_file,
+                output=args.output
             )
+        elif args.table_command == "register":
+            columns = {name: getattr(args, name) for name in helper.REGISTRY_COLUMNS
+                       if getattr(args, name) is not None}
+            if columns.get("read_schema_from_file"):
+                columns["read_schema_from_file"] = columns["read_schema_from_file"] == "true"
+            return 0 if helper.register_table(args.name, columns, args.update) else 1
+        elif args.table_command == "unregister":
+            return 0 if helper.unregister_table(args.name) else 1
         elif args.table_command == "delete":
             helper.delete_table(args.name, args.delete_data)
         elif args.table_command == "update":

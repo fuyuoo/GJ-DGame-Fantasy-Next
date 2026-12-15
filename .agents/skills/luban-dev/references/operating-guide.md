@@ -182,13 +182,30 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--index`: 主键定义（如 `id` 或 `id1+id2`）
 - `--read-schema-from-file` / `--schema-in-defines`: 明确指定 schema 来自业务 Excel 标记行或 Defines；不建议省略，工具会根据实际输入表头记录布尔值。
 - `--groups`: 分组列表（如 `c,s`），启用 `##group` 行
+- `--output`: 登记行 K 列输出文件名
 - `--auto-import`: 使用 `#` 前缀自动导入格式（DGame 支持但不默认推荐，默认在 `__tables__.xlsx` 显式注册）
 - `--vertical`: 使用纵表模式
 
 **显式注册方式**（默认，DGame 推荐）：
-- 在 `__tables__.xlsx` 中添加表定义行
-- 创建对应的数据 xlsx 文件
-- 所有表统一管理，结构清晰
+- 创建对应的数据 xlsx 文件，并按 `table register` 的写入规则在 `__tables__.xlsx` 加登记行（H 列在全部字段分组一致时写入）
+- 表名已登记时拒绝；只改登记用 `table register <全名> --update`
+
+### table register / unregister - 只登记或注销表（不建、不改源表）
+```bash
+# 登记：同名同内容跳过（退出 0，文件不变）；同名不同内容报错并逐列列出差异（退出 1）
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table register TbMergeShopConfig --value-type MergeShopConfig --read-schema-from-file true --input "二合/商城配置表.xlsx" --index "" --mode one --group "" --comment "商城配置表" --tags "" --output ""
+
+# 只覆盖给出的列，其余列不变
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table register TbMergeShopConfig --group c --update
+
+# 只删登记行，源表文件保留
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table unregister TbMergeShopConfig
+```
+
+- 列参数对应 `__tables__.xlsx` 的 C–K 列：`--value-type`、`--read-schema-from-file true|false`、`--input`、`--index`、`--mode`、`--group`、`--comment`、`--tags`、`--output`。
+- “同内容”按全部列比较，没给出的列按空值算；所以票证据记完整一行、重放时全部列都给出，变基后在 `main` 的表上原样重跑即可。
+- `--update` 只覆盖给出的列，要清空某列就给空串（如 `--tags ""`）。新登记必须给出 `--value-type` 与 `--input`。
+- 新行写在最后一个非空行之后（表尾空白格式行不影响）。A 列为 `##` 的行和只有 B 列有值的分区标题行（如“二合玩法”）不算登记行，查重与 `table list` 都跳过它们。
 
 **自动导入格式**（`--auto-import`，支持但不默认推荐）：
 - 文件名格式：`#表名-注释.xlsx`
