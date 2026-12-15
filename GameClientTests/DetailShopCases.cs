@@ -6,6 +6,7 @@ using static ControlledRules;
 /// 合成链详情页的在售与商城（spec #208「在售判定」「直购」「前往商城」「货架格的订单关系底框」）：链卡购买按钮与价格、直购、
 /// “前往商城”的显示条件与跳转、订单需求项的“商城可购”角标、货架格的订单关系底框。
 /// 货架夹具见 <see cref="ShelfShop"/>：没有可售的订单缺口时货架总是兜底池 40–45 洗牌后的 6 个；链 15 是 46→45，46 不可售。
+/// 链 16（47→48）只在订单缺口要它时上架（<see cref="GapShelfBoard"/>），用来摆出换批下架与同链另有在售。
 /// </summary>
 internal static class DetailShopCases
 {
@@ -21,12 +22,18 @@ internal static class DetailShopCases
         (nameof(DetailBuySettlesAfterClosingOrSwitchingLayers), DetailBuySettlesAfterClosingOrSwitchingLayers),
         (nameof(DetailBuyRecoversWithDelayedLandings), DetailBuyRecoversWithDelayedLandings),
         (nameof(DetailBuyRecoversWithImmediateLandings), DetailBuyRecoversWithImmediateLandings),
+        (nameof(DetailShelfOldBatchQuoteIsRejectedLikeTheShelf), DetailShelfOldBatchQuoteIsRejectedLikeTheShelf),
+        (nameof(DetailShelfHeldQuoteKeepsItsOwnBatch), DetailShelfHeldQuoteKeepsItsOwnBatch),
+        (nameof(DetailShelfHoldsQuotesAcrossTheRefreshPoint), DetailShelfHoldsQuotesAcrossTheRefreshPoint),
+        (nameof(DetailShelfBatchChangeHoldsOrRequotes), DetailShelfBatchChangeHoldsOrRequotes),
+        (nameof(DetailShelfOtherRejectionsAreNotDirectBuys), DetailShelfOtherRejectionsAreNotDirectBuys),
+        (nameof(DetailShelfBackpackShopCountsOnlyRealSales), DetailShelfBackpackShopCountsOnlyRealSales),
         (nameof(GoShopVisibility), GoShopVisibility),
         (nameof(OrderRequirementShowsTheShopBadge), OrderRequirementShowsTheShopBadge),
         (nameof(ShelfSlotMarksOrderPieces), ShelfSlotMarksOrderPieces)
     ];
 
-    private const string TextShelfChanged = "#51000053";
+    private const string TextShelfChanged = "#51000053", TextSoldOut = "#51000052";
     private const long FirstRefresh = (Fixture.OpeningTime / ShelfRefreshSeconds + 1) * ShelfRefreshSeconds;
 
     /// <summary>货架第 <paramref name="unlockDay"/> 个经营日解锁；<paramref name="settle"/> 时先过一帧提交商城结算（生成第 1 版）。</summary>
@@ -448,6 +455,383 @@ internal static class DetailShopCases
         Check.Equal(0, data.Hints.Count, $"{mode}：返回栈已清空，再关没有效果");
         Check.Equal(1, Open(board, piece).Depth, $"{mode}：再打开只有一层");
         ExpectNoBuy(Card(board, piece, $"{mode}：恢复后重开"), $"{mode}：恢复后链卡按最新货架");
+    }
+
+    /// <summary>
+    /// 唯一的订单要链 16 的 <paramref name="piece"/>×1：缺口让它上货架第 0 格（限购 1），其余格由兜底池按配置顺序补位。
+    /// 钻石 1000；棋盘第 2 格空着，留给 <see cref="FillTheGap"/>。
+    /// </summary>
+    private static Board GapShelfBoard(int piece) => ShelfBoard(settings: Settings(initialDiamond: 1000),
+        orders: [new(201, [new(piece, 1)], [Gold(1)])], days: [new(1, [], [201])]);
+
+    /// <summary>不通知界面，在空着的第 2 格放一颗 47：订单缺口填满，之后换批时货架只取兜底池，47 下架。</summary>
+    private static void FillTheGap(Board board) => board.Session.SubmitUnseen(MergeCommand.GmPutPiece(2, OrderShelfLow, 0));
+
+    private static (int Slot, int Price, int Revision) Quote(MergeShelfSale sale) => (sale.Slot, sale.Price, sale.Revision);
+
+    /// <summary>链卡显示这次显示批次里的真实在售格：下标最小的在售格、它的当前价与显示批次。</summary>
+    private static void ExpectShownSale(Board board, int piece, string what)
+    {
+        var data = board.View.Data;
+        int slot = SlotOf(board, piece);
+        Check.True(slot >= 0 && !data.ShelfSlots[slot].SoldOut, $"{what}：显示批次里在售");
+        var card = Card(board, piece, what);
+        Check.True(card.OnSale, $"{what}：有购买按钮");
+        Check.Equal((slot, data.ShelfSlots[slot].Price, data.ShelfRevision), Quote(card.Sale), $"{what}：显示批次的格、价与批次");
+    }
+
+    /// <summary>
+    /// 紧接一次普通商城购买：打开第 0 格（限购 1）棋子的详情，从商城买走这唯一一件。它不算直购：飞行中链卡立即没有按钮，落地后仍没有。
+    /// 调用时不能有详情直购在飞（在飞期间暂留对全部链卡生效）。
+    /// </summary>
+    private static void ExpectShopBuyIsNotDirect(Board board, string what)
+    {
+        int piece = board.View.Data.ShelfSlots[0].Piece;
+        Open(board, piece);
+        Check.True(Card(board, piece, $"{what}：商城购买前").OnSale, $"{what}：第 0 格在售");
+        int flights = DepotFlights(board).Length;
+        Check.True(board.Logic.BuyShelfPiece(0, out _), $"{what}：商城买走第 0 格唯一一件");
+        Check.Equal(flights + 1, DepotFlights(board).Length, $"{what}：普通购买起飞一次");
+        Check.True(board.View.Pending.Any(play => play.Event.Kind == MergeEventKind.RewardStored), $"{what}：普通购买在飞");
+        ExpectNoBuy(Card(board, piece, $"{what}：普通购买飞行中"), $"{what}：普通购买不产生暂留");
+        board.View.CompleteAll();
+        ExpectNoBuy(Card(board, piece, $"{what}：普通购买落地后"), $"{what}：落地后按最新货架");
+    }
+
+    /// <summary>
+    /// 画面停在第 1 批、逻辑已付费刷新到第 2 批：点仍显示第 1 批报价的链卡，与点同一格的商城格结果一致（对照 ShelfRejectsClicksOnAnOldBatch）：
+    /// 提交第 1 批与原格，返回 ShelfChanged 并提示，状态不变、不起飞；随后重算显示第 2 批，链卡按第 2 批给出格与价。
+    /// 被拒后紧接的普通商城购买不算直购；按新报价直购提交第 2 批与新格。
+    /// </summary>
+    private static void DetailShelfOldBatchQuoteIsRejectedLikeTheShelf()
+    {
+        const int slot = 3;
+        (MergeCommandType Kind, int A, int B, int Diamond, int Flights, int ShownBatch, (int, int, int) Quote) ClickOldBatch(Board board,
+            bool fromDetail)
+        {
+            string what = fromDetail ? "点链卡" : "点商城格";
+            var data = board.View.Data;
+            int piece = data.ShelfSlots[slot].Piece;
+            Open(board, piece);
+            Check.Equal((slot, data.ShelfSlots[slot].Price, 1), Quote(Card(board, piece, what).Sale), $"{what}：链卡显示第 1 批第 3 格的报价");
+            board.Session.SubmitUnseen(MergeCommand.RefreshShelf(1));
+            Check.Equal(1, data.ShelfRevision, $"{what}：画面仍停在第 1 批");
+            SubmitEntryCases.ExpectTip(board, $"{what}：第 1 批报价", () =>
+            {
+                MergeRejection rejection;
+                bool accepted = fromDetail ? board.Logic.BuyDetailPiece(piece, out rejection) : board.Logic.BuyShelfPiece(slot, out rejection);
+                Check.True(!accepted, $"{what}：未接受");
+                Check.Equal(MergeRejection.ShelfChanged, rejection, $"{what}：给出原因");
+            }, MergeRejection.ShelfChanged, TextShelfChanged);
+            Check.True(data.ShelfSlots[slot].Piece != piece, $"{what}：受控货架第 2 批的第 3 格是别的棋子");
+            ExpectShownSale(board, piece, $"{what}：被拒后重算");
+            var command = board.Session.Submitted[^1].Command;
+            return (command.Kind, command.A, command.B, data.Diamond, DepotFlights(board).Length, data.ShelfRevision,
+                Quote(Card(board, piece, what).Sale));
+        }
+
+        var board = ShelfBoard(settings: Settings(initialDiamond: 1000));
+        var detail = ClickOldBatch(board, fromDetail: true);
+        Check.Equal(ClickOldBatch(ShelfBoard(settings: Settings(initialDiamond: 1000)), fromDetail: false), detail, "点链卡与点商城格结果一致");
+        Check.Equal((MergeCommandType.BuyShelfPiece, 1, slot), (detail.Kind, detail.A, detail.B), "提交第 1 批与原格");
+        // 钻石只少了不通知界面的付费刷新（第一档 10）。
+        Check.Equal((1000 - 10, 0, 2), (detail.Diamond, detail.Flights, detail.ShownBatch), "不扣钻、不起飞，重算后显示第 2 批");
+
+        int piece = board.View.Data.Detail!.PieceId;
+        ExpectShopBuyIsNotDirect(board, "换批被拒后");
+        Open(board, piece);
+        var quote = Card(board, piece, "第 2 批报价").Sale;
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), "按第 2 批报价直购被接受");
+        var command = board.Session.Submitted[^1].Command;
+        Check.Equal((2, quote.Slot), (command.A, command.B), "提交第 2 批与新格");
+    }
+
+    /// <summary>
+    /// 直购 47（第 0 格唯一一件）在飞时填满订单缺口并付费刷新：47 不在新的显示批次里，链卡暂留第 1 批的格、价与批次。
+    /// 点它提交暂留的（第 1 批、第 0 格），返回 ShelfChanged，不扣钻、不起飞，不会买到第 2 批第 0 格的别的棋子；
+    /// 同时商城格购买和付费刷新带新的显示批次，照常成功。最后落地后不再暂留。
+    /// </summary>
+    private static void DetailShelfHeldQuoteKeepsItsOwnBatch()
+    {
+        var board = GapShelfBoard(OrderShelfLow);
+        var data = board.View.Data;
+        Check.Equal(OrderShelfLow, data.ShelfSlots[0].Piece, "受控货架：47 因订单缺口在第 0 格");
+        Open(board, OrderShelfLow, MergeDetailContext.Order);
+        var quote = Card(board, OrderShelfLow, "直购前").Sale;
+        Check.True(board.Logic.BuyDetailPiece(OrderShelfLow, out _), "直购 47 唯一一件");
+
+        FillTheGap(board);
+        Check.True(board.Logic.RefreshShelf(out _), "在飞时付费刷新被接受");
+        Check.Equal(1, board.Session.Submitted[^1].Command.A, "付费刷新带当时的显示批次");
+        Check.Equal(2, data.ShelfRevision, "显示第 2 批");
+        Check.Equal(-1, SlotOf(board, OrderShelfLow), "缺口已填满：47 不在第 2 批");
+        var other = data.ShelfSlots[quote.Slot];
+        Check.True(other.Piece != OrderShelfLow && !other.SoldOut, "第 2 批同下标是在售的别的棋子");
+        ExpectHeld(board, OrderShelfLow, quote, "换批下架后");
+
+        int diamond = data.Diamond;
+        SubmitEntryCases.ExpectTip(board, "点暂留报价", () =>
+        {
+            Check.True(!board.Logic.BuyDetailPiece(OrderShelfLow, out var rejection), "点暂留报价：未接受");
+            Check.Equal(MergeRejection.ShelfChanged, rejection, "点暂留报价：给出原因");
+        }, MergeRejection.ShelfChanged, TextShelfChanged);
+        var command = board.Session.Submitted[^1].Command;
+        Check.Equal((1, quote.Slot), (command.A, command.B), "提交暂留的批次与格，不是显示批次");
+        Check.Equal(diamond, data.Diamond, "不扣钻");
+        Check.Equal(1, DepotFlights(board).Length, "不起飞");
+        Check.Sequence([OrderShelfLow], board.Session.State.RewardDepot, "没买到第 2 批第 0 格的棋子");
+        ExpectHeld(board, OrderShelfLow, quote, "被拒后");
+
+        Check.True(board.Logic.BuyShelfPiece(quote.Slot, out _), "商城格购买被接受");
+        command = board.Session.Submitted[^1].Command;
+        Check.Equal((2, quote.Slot), (command.A, command.B), "商城格购买带显示批次");
+        Check.Sequence([OrderShelfLow, other.Piece], board.Session.State.RewardDepot, "商城买到第 2 批第 0 格的棋子");
+        Check.True(board.Logic.RefreshShelf(out _), "付费刷新被接受");
+        Check.Equal(2, board.Session.Submitted[^1].Command.A, "付费刷新带显示批次");
+        Check.Equal(3, data.ShelfRevision, "显示第 3 批");
+        ExpectHeld(board, OrderShelfLow, quote, "直购仍未落地");
+
+        board.View.CompleteAll();
+        ExpectNoBuy(Card(board, OrderShelfLow, "全部落地"), "落地后不再暂留");
+    }
+
+    /// <summary>
+    /// 跨刷新点：买限购 2 的第 1 格第一件且未落地，到刷新点（货架过期，飞行中不结算）后重算：虽仍有余货，链卡也暂留上次的格价，
+    /// 再点返回 ShelfChanged，不多扣钻、不起飞。最后一件在刷新点前连点为 SoldOut、之后为 ShelfChanged。
+    /// 最后落地后的重算没有按钮，棋盘空闲时才结算新批，链卡随即按新批报价。
+    /// </summary>
+    private static void DetailShelfHoldsQuotesAcrossTheRefreshPoint()
+    {
+        static int Settles(Board board) => board.Session.Committed.Count(commit => commit.Command.Kind == MergeCommandType.SettleShop);
+
+        void ClickAfterTheRefreshPoint(Board board, int piece, MergeShelfSale quote, string what)
+        {
+            var data = board.View.Data;
+            int diamond = data.Diamond;
+            board.Session.LogicalTime = FirstRefresh;
+            board.Tick(2);
+            Check.Equal((1, 1), (board.Session.State.ShelfRevision, Settles(board)), $"{what}：飞行中不结算");
+            ExpectHeld(board, piece, quote, $"{what}：过期后");
+            SubmitEntryCases.ExpectTip(board, $"{what}：过期后连点", () =>
+            {
+                Check.True(!board.Logic.BuyDetailPiece(piece, out var rejection), $"{what}：过期后连点：未接受");
+                Check.Equal(MergeRejection.ShelfChanged, rejection, $"{what}：过期后连点：给出原因");
+            }, MergeRejection.ShelfChanged, TextShelfChanged);
+            Check.Equal(diamond, data.Diamond, $"{what}：不多扣钻");
+            Check.Equal(1, DepotFlights(board).Length, $"{what}：不多起飞");
+            ExpectHeld(board, piece, quote, $"{what}：被拒后");
+
+            board.View.CompleteAll();
+            ExpectNoBuy(Card(board, piece, $"{what}：落地后"), $"{what}：落地后的重算：货架过期，没有按钮");
+            Check.Equal(1, Settles(board), $"{what}：落地时不结算");
+            board.Tick();
+            Check.Equal((2, 2), (board.Session.State.ShelfRevision, Settles(board)), $"{what}：棋盘空闲时结算新批");
+            ExpectShownSale(board, piece, $"{what}：新批");
+        }
+
+        var board = ShelfBoard(settings: Settings(initialDiamond: 1000));
+        var data = board.View.Data;
+        const int slot = 1;
+        int piece = data.ShelfSlots[slot].Piece;
+        Open(board, piece);
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), "买第 1 格（限购 2）第一件");
+        var quote = Card(board, piece, "第一件在飞").Sale;
+        Check.Equal((slot, data.ShelfSlots[slot].Price, 1), Quote(quote), "有余货：链卡立即显示下一件的格价");
+        Check.Equal(1, data.ShelfSlots[slot].Remaining, "格子还有一件");
+        ClickAfterTheRefreshPoint(board, piece, quote, "仍有余货");
+
+        board = ShelfBoard(settings: Settings(initialDiamond: 1000));
+        piece = board.View.Data.ShelfSlots[0].Piece;
+        Open(board, piece);
+        quote = Card(board, piece, "最后一件").Sale;
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), "买走第 0 格（限购 1）唯一一件");
+        SubmitEntryCases.ExpectTip(board, "刷新点前连点", () =>
+        {
+            Check.True(!board.Logic.BuyDetailPiece(piece, out var rejection), "刷新点前连点：未接受");
+            Check.Equal(MergeRejection.SoldOut, rejection, "刷新点前连点：同批售罄");
+        }, MergeRejection.SoldOut, TextSoldOut);
+        ClickAfterTheRefreshPoint(board, piece, quote, "最后一件");
+    }
+
+    /// <summary>
+    /// 直购在飞时换批，每张链卡按显示批次各自判定：47（缺口已填满）下架，暂留第 1 批的格、价与批次；第 3 格的兜底池棋子在新批里仍在售，
+    /// 立即换成新格新价，按新报价直购提交第 2 批与新格。全部落地后 47 没有按钮，另一颗按最新货架。
+    /// </summary>
+    private static void DetailShelfBatchChangeHoldsOrRequotes()
+    {
+        var board = GapShelfBoard(OrderShelfLow);
+        var data = board.View.Data;
+        const int slot = 3;
+        int stay = data.ShelfSlots[slot].Piece;
+        Check.True(data.ShelfSlots[0].Piece == OrderShelfLow && ShelfPool.Contains(stay), "受控货架：47 在第 0 格，第 3 格是兜底池棋子");
+
+        Open(board, OrderShelfLow);
+        var gone = Card(board, OrderShelfLow, "直购 47 前").Sale;
+        Check.True(board.Logic.BuyDetailPiece(OrderShelfLow, out _), "直购 47 唯一一件");
+        Open(board, stay);
+        Check.True(board.Logic.BuyDetailPiece(stay, out _), "直购第 3 格一件");
+        var held = Card(board, stay, "第 3 格有余货").Sale;
+
+        FillTheGap(board);
+        board.Session.SubmitUnseen(MergeCommand.RefreshShelf(1));
+        board.Logic.Refresh();
+        Check.Equal(2, data.ShelfRevision, "显示第 2 批");
+        Check.Equal(2, DepotFlights(board).Count(play => !play.Completed), "两笔直购都在飞");
+        ExpectShownSale(board, stay, "在飞时换批、新批仍在售");
+        var fresh = Card(board, stay, "新报价").Sale;
+        Check.True(fresh.Price != held.Price, "受控货架：第 2 批里它的当前价变了（新批首购折扣）");
+        Open(board, OrderShelfLow);
+        Check.Equal(-1, SlotOf(board, OrderShelfLow), "47 已下架");
+        ExpectHeld(board, OrderShelfLow, gone, "在飞时换批下架");
+
+        Open(board, stay);
+        Check.True(board.Logic.BuyDetailPiece(stay, out _), "按新报价直购被接受");
+        var command = board.Session.Submitted[^1].Command;
+        Check.Equal((2, fresh.Slot), (command.A, command.B), "提交第 2 批与新格");
+
+        board.View.CompleteAll();
+        ExpectShownSale(board, stay, "全部落地");
+        Open(board, OrderShelfLow);
+        ExpectNoBuy(Card(board, OrderShelfLow, "全部落地"), "全部落地后 47 没有按钮");
+        Check.Sequence([OrderShelfLow, stay, stay], board.Session.State.RewardDepot, "三笔各入仓一次");
+    }
+
+    /// <summary>
+    /// 其余拒绝与拦截：货架未解锁、首批未生成时链卡没有按钮，点击不提交；钻石不足时提示，按钮与报价保留，不扣钻、不起飞。
+    /// 每种之后紧接一次普通商城购买，它不算直购（<see cref="ExpectShopBuyIsNotDirect"/>）。
+    /// </summary>
+    private static void DetailShelfOtherRejectionsAreNotDirectBuys()
+    {
+        static void ExpectNoSubmit(Board board, int piece, string what)
+        {
+            foreach (var card in Open(board, piece).Chain)
+                ExpectNoBuy(card, what);
+            int submitted = board.Session.Submitted.Count, tips = board.View.Tips.Count;
+            Check.True(!board.Logic.BuyDetailPiece(piece, out var rejection), $"{what}：未接受");
+            Check.Equal((submitted, tips, MergeRejection.None), (board.Session.Submitted.Count, board.View.Tips.Count, rejection),
+                $"{what}：不提交、不提示、没有原因");
+        }
+
+        // 未解锁：第 2 个经营日解锁；交付第 1 天的订单、领进度换到第 2 天后结算出第 1 批。
+        var board = ShelfBoard(unlockDay: 2, cells: "3N 0E 0E 0E",
+            orders: [new(1, [new(3, 1)], [Gold(10)]), new(2, [new(3, 1)], [Gold(10)])], days: [new(1, [], [1]), new(2, [], [2])]);
+        ExpectNoSubmit(board, ShelfPool[0], "未解锁");
+        board.Logic.CloseDetail();
+        board.Logic.DeliverOrder(0);
+        board.View.CompleteAll();
+        board.Logic.TapProgressCard();
+        board.View.CompleteAll();
+        board.Tick();
+        Check.Equal((2, 1), (board.Session.State.Day, board.Session.State.ShelfRevision), "换到第 2 天后结算出第 1 批");
+        ExpectShopBuyIsNotDirect(board, "未解锁被拦截后");
+
+        // 首批未生成：已解锁，商城结算还没提交。
+        board = ShelfBoard(settle: false);
+        ExpectNoSubmit(board, ShelfPool[0], "首批未生成");
+        board.Tick();
+        Check.Equal(1, board.Session.State.ShelfRevision, "空闲时结算出第 1 批");
+        ExpectShopBuyIsNotDirect(board, "首批未生成被拦截后");
+
+        // 钻石不足：钻石恰好够买第 0 格，买不起更贵的一格（只改初始钻石，货架不变）。
+        var probe = ShelfBoard().View.Data.ShelfSlots;
+        int budget = probe[0].Price;
+        board = ShelfBoard(settings: Settings(initialDiamond: budget));
+        var data = board.View.Data;
+        Check.Sequence(probe.Select(slot => slot.Piece), data.ShelfSlots.Select(slot => slot.Piece), "受控货架与只改钻石前相同");
+        int dear = Array.FindIndex(data.ShelfSlots, slot => slot.Price > budget);
+        Check.True(dear > 0, "受控货架：有一格买不起");
+        int piece = data.ShelfSlots[dear].Piece;
+        Open(board, piece);
+        var quote = Card(board, piece, "钻石不足前").Sale;
+        SubmitEntryCases.ExpectTip(board, "钻石不足时直购", () =>
+        {
+            Check.True(!board.Logic.BuyDetailPiece(piece, out var shortage), "钻石不足时直购：未接受");
+            Check.Equal(MergeRejection.NotEnoughDiamond, shortage, "钻石不足时直购：给出原因");
+        }, MergeRejection.NotEnoughDiamond, SubmitEntryCases.TextNoDiamond);
+        Check.Equal((budget, 0), (data.Diamond, DepotFlights(board).Length), "钻石不足：不扣钻、不起飞");
+        ExpectHeld(board, piece, quote, "钻石不足被拒后");
+        ExpectShopBuyIsNotDirect(board, "钻石不足被拒后");
+    }
+
+    /// <summary>
+    /// 背包入口的“前往商城”只认显示批次里的真实在售：背包详情直购同链最后一件、未落地时链卡暂留可连点（SoldOut），转店隐藏、点了不开店；
+    /// 同链另有真实在售时可转店，转店清栈。订单入口直购后改从背包打开，暂留照常显示但不计入转店；
+    /// 背包直购后改从订单或进度弹窗打开，暂留计入转店（既存行为，见 spec #326 Further Notes）。商城入口始终不显示转店。
+    /// </summary>
+    private static void DetailShelfBackpackShopCountsOnlyRealSales()
+    {
+        const MergeDetailContext bag = MergeDetailContext.Backpack;
+
+        // 背包详情直购第 0 格（限购 1）唯一一件；兜底池棋子的链上没有别的可售棋子。
+        var board = ShelfBoard();
+        var data = board.View.Data;
+        int piece = data.ShelfSlots[0].Piece;
+        Check.True(Open(board, piece, bag).GoShop, "购买前同链在售：背包入口可转店");
+        var quote = Card(board, piece, "购买前").Sale;
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), "背包详情直购唯一一件");
+        ExpectHeld(board, piece, quote, "背包末件在飞");
+        SubmitEntryCases.ExpectTip(board, "背包末件在飞时连点", () =>
+        {
+            Check.True(!board.Logic.BuyDetailPiece(piece, out var sold), "背包末件在飞时连点：未接受");
+            Check.Equal(MergeRejection.SoldOut, sold, "背包末件在飞时连点：售罄");
+        }, MergeRejection.SoldOut, TextSoldOut);
+        Check.Equal(1, DepotFlights(board).Length, "连点不起飞");
+        Check.True(!data.Detail!.GoShop, "暂留不计入背包转店");
+        board.Logic.GoShop();
+        Check.Equal(0, board.View.ShopOpens, "背包末件在飞：不开店");
+        Check.True(data.Detail is { Context: bag } && data.Detail.PieceId == piece, "仍在背包详情");
+
+        // 同链另有真实在售：订单缺口要 48，货架第 0 格是 48（限购 1），同链 47 也在架。
+        board = GapShelfBoard(OrderShelfTop);
+        data = board.View.Data;
+        Check.True(data.ShelfSlots[0].Piece == OrderShelfTop && SlotOf(board, OrderShelfLow) > 0, "受控货架：48 在第 0 格，同链 47 也在架");
+        Open(board, OrderShelfTop, bag);
+        quote = Card(board, OrderShelfTop, "直购 48 前").Sale;
+        Check.True(board.Logic.BuyDetailPiece(OrderShelfTop, out _), "背包详情直购 48 唯一一件");
+        ExpectHeld(board, OrderShelfTop, quote, "48 在飞");
+        ExpectShownSale(board, OrderShelfLow, "同链 47");
+        Check.True(data.Detail!.GoShop, "同链另有真实在售：背包入口可转店");
+        board.Logic.GoShop();
+        Check.Equal(1, board.View.ShopOpens, "转店：打开商城");
+        Check.Equal(null, data.Detail, "转店：详情栈已清空");
+        board.Logic.GoShop();
+        Check.Equal(1, board.View.ShopOpens, "清栈后重复点击不再开店");
+
+        // 订单入口直购后改从背包打开同一棋子：暂留照常显示，不计入转店；商城入口不显示转店。
+        board = ShelfBoard();
+        data = board.View.Data;
+        piece = data.ShelfSlots[0].Piece;
+        Open(board, piece, MergeDetailContext.Order);
+        quote = Card(board, piece, "订单入口购买前").Sale;
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), "订单入口直购唯一一件");
+        Check.True(data.Detail!.GoShop, "订单入口：暂留计入转店");
+        Check.True(!Open(board, piece, bag).GoShop, "改从背包打开：暂留不计入转店");
+        ExpectHeld(board, piece, quote, "改从背包打开");
+        board.Logic.GoShop();
+        Check.Equal(0, board.View.ShopOpens, "改从背包打开：不开店");
+        Check.True(!Open(board, piece, MergeDetailContext.Shop).GoShop, "改从商城打开：不显示转店");
+        ExpectHeld(board, piece, quote, "改从商城打开");
+
+        // 既存行为：背包直购后改从订单或进度弹窗打开，暂留计入转店，点了开店。
+        board = ShelfBoard();
+        data = board.View.Data;
+        piece = data.ShelfSlots[0].Piece;
+        Open(board, piece, bag);
+        quote = Card(board, piece, "背包入口购买前").Sale;
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), "背包入口直购唯一一件");
+        Check.True(!data.Detail!.GoShop, "背包入口：暂留不计入转店");
+        foreach (var context in new[] { MergeDetailContext.Order, MergeDetailContext.DayReward })
+        {
+            Check.True(Open(board, piece, context).GoShop, $"改从 {context} 打开：暂留计入转店");
+            ExpectHeld(board, piece, quote, $"改从 {context} 打开");
+        }
+        Check.True(!Open(board, piece, MergeDetailContext.Shop).GoShop, "背包直购后改从商城打开：不显示转店");
+        Open(board, piece, MergeDetailContext.Order);
+        board.Logic.GoShop();
+        Check.Equal(1, board.View.ShopOpens, "订单入口按暂留转店：打开商城");
+        Check.Equal(null, data.Detail, "订单入口转店：详情栈已清空");
+        board.View.CompleteAll();
+        Check.True(!Open(board, piece, MergeDetailContext.Order).GoShop, "落地后订单入口没有在售：不显示转店");
     }
 
     /// <summary>
