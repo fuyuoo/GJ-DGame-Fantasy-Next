@@ -29,13 +29,12 @@ function Resolve-MongoExe([string] $MongoExe) {
     throw "blocked: 找不到 mongod.exe。$hint"
 }
 
-# `test status --detail failures --format json` 的输出 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，
+# `test status --detail failures --format json` 解析后的状态 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，
 # 堆栈里有 `Assets/` 的行时取第一条缩进两格跟在后面；去掉 ANSI 转义。
-function Format-TestFailures([string] $Json) {
-    # 空串或非 JSON 时不输出，免得异常盖掉调用方的汇总句。
-    $status = try { $Json | ConvertFrom-Json } catch { $null }
-    if (-not $status -or -not $status.PSObject.Properties['results']) { return }
-    foreach ($result in @($status.results)) {
+function Format-TestFailures($Status) {
+    # 查询失败（$null）或没有 results 时不输出，免得异常盖掉调用方的汇总句。
+    if (-not $Status -or -not $Status.PSObject.Properties['results']) { return }
+    foreach ($result in @($Status.results)) {
         $message = "$($result.message)" -replace '\x1b\[[0-9;?]*[ -/]*[@-~]', ''
         $firstLine = @($message -split '\r?\n' | Where-Object { $_.Trim() }) | Select-Object -First 1
         "FAIL $($result.fullName): $("$firstLine".Trim())"

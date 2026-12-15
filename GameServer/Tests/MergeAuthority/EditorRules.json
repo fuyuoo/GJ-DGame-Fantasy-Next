@@ -1,0 +1,14 @@
+{
+  "busyTestStatuses": ["running", "pending", "starting"],
+  "idleTestStatuses": ["completed", "error", "cancelled", "no_tests"],
+  "maxQueryFailures": 5,
+  "pollSeconds": 1,
+  "compileFailedRechecks": 5,
+  "compileFailedRecheckSeconds": 1,
+  "compileDeadlineSeconds": 300,
+  "onlineDeadlineSeconds": 2400,
+  "editModeDeadlineSeconds": 300,
+  "processMarginSeconds": 300,
+  "editorWaitStableSeconds": 6,
+  "editorWaitDisconnectSeconds": 120
+}

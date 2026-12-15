@@ -1,7 +1,9 @@
 param(
     # 省略时按 MergeAuthority.Common.ps1 的 Resolve-MongoExe 查找。
     [string] $MongoExe = '',
-    [scriptblock] $Exercise
+    [scriptblock] $Exercise,
+    # 本次运行目录；省略时新建 .agents/runs/merge-authority-<guid>/。带 -Exercise 时作为第三个参数传给演练脚本块。
+    [string] $RunDirectory = ''
 )
 
 Set-StrictMode -Version Latest
@@ -17,7 +19,8 @@ $headlessProject = Join-Path $root 'GameHeadless'
 $mainPath = Join-Path $mainProject 'bin/Debug/net10.0/Main.dll'
 $headlessPath = Join-Path $headlessProject 'bin/Debug/net10.0/GameHeadless.dll'
 $clientPath = Join-Path $PSScriptRoot 'bin/Debug/net10.0/MergeAuthority.dll'
-$runDir = Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N'))
+$runDir = if ($RunDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunDirectory) }
+          else { Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N')) }
 $dbDir = Join-Path $runDir 'database'
 New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 "隔离测试记录 $runDir"
@@ -184,7 +187,7 @@ try {
             "PASS Fantasy $mode 已启动 ($total 个进程，$($plan.Count) 个系统进程)"
 
             if ($Exercise) {
-                & $Exercise $authPort $gatePort
+                & $Exercise $authPort $gatePort $runDir
             } else {
                 & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $headlessPath $replay $phase |
                     Tee-Object -FilePath (Join-Path $runDir "client-$phase.log")
