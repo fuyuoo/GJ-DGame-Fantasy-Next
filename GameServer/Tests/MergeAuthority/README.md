@@ -126,13 +126,24 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping <部
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity
 ```
 
-`mongod.exe` 的查找顺序与退出码同上，查找在触碰 Editor 之前完成。
+`-Mode` 选运行范围，非法取值或 `-ExpectCodeLoadCount` 用法不对时打印 `用法错误：…` 并以退出码 2 结束，不建运行目录：
+
+| 模式 | 做什么 |
+|---|---|
+| `Full`（缺省） | 预检 → 编译并等域重载 → 编译后核对 → 服务启动 → PlayMode |
+| `CompileOnly` | 预检 → 编译并等域重载 → 编译后核对，打印 `Unity 编译通过：codeLoadCount=<n>` 后退出；编译有错退出码 1 |
+| `PrecheckOnly` | 只预检（工程、Editor ready、测试空闲、场景已保存、夹具），打印 `Unity 预检通过` 后退出 |
+| `SkipCompile` | 仅供门槛内部使用，须带 `-ExpectCodeLoadCount <n>`：不调 `script recompile`，只读核对 `editor status` 的 `codeLoadCount` 等于 n 且不在编译，`recompile_status` 为 completed 或 up_to_date、`errors` 为空、`compilationFailed` 为 false（短暂残留按规则重查）；任一项不符 blocked 并提示先以 `CompileOnly` 编译，核对通过后接着服务启动与 PlayMode |
+
+`mongod.exe` 的查找顺序与退出码同上；只有 `Full` 与 `SkipCompile` 查找，且在触碰 Editor 之前完成，`CompileOnly`、`PrecheckOnly` 不查找也不启动隔离库和服务。
+
+`-TimeoutSeconds` 是整次运行的总期限，省略时取规则文件的 `onlineDeadlineSeconds`（2400 秒，全量约 187 条用例实测 1090–1140 秒）。每次等待（含每段的状态文件等待）只用剩余时间，用尽时 blocked，`blocked:` 行报出所在阶段与等待名。
 
 脚本在编译前、编译重载后、服务启动后和每段 PlayMode 启动前各核对一次：`-ProjectPath` 和 Editor 的 `projectPath` 都是本检出的 `GameUnity`，Editor 为 `ready`，`test status` 空闲，`scene list_open` 的每条记录都有布尔 `isDirty` 且都为 false（含未命名场景），没有别人的联机夹具。上一轮已结束的结果（含失败）只表示空闲，不当作本轮结果。任一项不符、响应为空或无法解析、查询断连或超时，都以退出码 2 结束，不保存或丢弃场景，不重发编译或测试，不取消测试，不重启 Editor。编译前失败时不启动隔离库和服务；之后失败时只按原流程收尾本次自建的夹具和进程，失败轮数据库照常保留。编译重载期间只读查询允许连续失败若干次，`compilationFailed` 短暂残留时只有限重查只读状态。`script recompile` 非零退出且回 `failed`、编译确认有错时退出码 1，其余无法识别的非零响应退出码 2。
 
-忙 / 空闲测试状态清单（`busyTestStatuses`、`idleTestStatuses`，不在清单里的为未知）、连续查询失败上限（`maxQueryFailures`）、轮询间隔（`pollSeconds`）和 `compilationFailed` 重查次数与间隔（`compileFailedRechecks`、`compileFailedRecheckSeconds`）读自同目录的 `EditorRules.json`，门槛与 `editor-wait` 共读同一份；文件缺失、无法解析或缺项时在预检阶段 blocked（退出码 2）并报出文件路径。
+忙 / 空闲测试状态清单（`busyTestStatuses`、`idleTestStatuses`，不在清单里的为未知）、连续查询失败上限（`maxQueryFailures`）、轮询间隔（`pollSeconds`）、`compilationFailed` 重查次数与间隔（`compileFailedRechecks`、`compileFailedRecheckSeconds`）和联机总期限（`onlineDeadlineSeconds`）读自同目录的 `EditorRules.json`，门槛与 `editor-wait` 共读同一份；文件缺失、无法解析或缺项时在预检阶段 blocked（退出码 2）并报出文件路径。
 
-输出首行是 `运行目录：<路径>`：给了 `-RunDirectory` 就用它，否则新建 `.agents/runs/merge-authority-<32 位十六进制>/`；服务日志、`database/` 和 `diagnostics.json` 都在这里。首个 `blocked:` 行是 `blocked: [阶段] 原因。已知状态：…。下一步：…`，阶段为预检、编译、编译后核对、服务启动、服务启动后核对或 PlayMode，下一步列出要核对的 Editor 路径、测试状态、场景、夹具和保留目录。之后一行 `阶段诊断：` 每个阶段四项，依次是耗时、轮询数、查询失败数（只读查询非零退出或输出无法解析，含场景响应）、到期数（某次等待超过期限，含状态文件等待），零值照列；通过和失败时也打印。同样的数连同结局（`passed`、`failed`、`blocked`）和最后一次失败查询（查询名、退出码、CLI 错误首行）写进运行目录的 `diagnostics.json`，三种结局都写。输出与诊断文件都不含 CLI 命令行和原始输出。
+输出首行是 `运行目录：<路径>`：给了 `-RunDirectory` 就用它，否则新建 `.agents/runs/merge-authority-<32 位十六进制>/`；服务日志、`database/` 和 `diagnostics.json` 都在这里。首个 `blocked:` 行是 `blocked: [阶段] 原因。已知状态：…。下一步：…`，阶段为预检、编译、编译后核对、服务启动、服务启动后核对或 PlayMode，下一步列出要核对的 Editor 路径、测试状态、场景、夹具和保留目录。之后一行 `阶段诊断：` 每个阶段四项，依次是耗时、轮询数、查询失败数（只读查询非零退出或输出无法解析，含场景响应）、到期数（某次等待超过期限，含状态文件等待），零值照列；通过和失败时也打印。同样的数连同结局（`passed`、`failed`、`blocked`）、运行模式（`mode`）、`script recompile` 调用次数（`scriptRecompileCalls`，`SkipCompile` 与 `PrecheckOnly` 为 0）、编译完成后的 `codeLoadCount`（`PrecheckOnly` 为 null）和最后一次失败查询（查询名、退出码、CLI 错误首行）写进运行目录的 `diagnostics.json`，三种结局都写。输出与诊断文件都不含 CLI 命令行和原始输出。
 
 票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；多个用例用 `|` 分隔并加引号（`-TestFilter "A|B"`），逐段运行后合计，任一段零匹配即失败；合并门槛不加此参数。过滤只匹配 Unity PlayMode 用例，MergeAuthority 演练里的场景（如 `ProductionOnlyThreeDays`）在 `Run-Isolated.ps1` 里跑。
 

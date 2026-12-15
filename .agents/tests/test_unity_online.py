@@ -151,9 +151,9 @@ def scene(path="Assets/Scenes/GameStart/GameStart.unity", dirty=False, name=None
             "isDirty": dirty, "isActive": True, "rootCount": 2}
 
 
-def editor(project="{project}", status="ready"):
+def editor(project="{project}", status="ready", loads=7):
     return {"status": status, "projectPath": project, "playMode": "stopped", "compiling": False,
-            "domainReloadInProgress": False, "role": "main"}
+            "domainReloadInProgress": False, "codeLoadCount": loads, "role": "main"}
 
 
 def finished(*results, total=None):
@@ -182,6 +182,10 @@ DEFAULTS = {
 READS = {"editor status", "test status", "scene list_open", "script recompile_status", "test list"}
 TRIGGERS = {"script recompile", "test run"}
 LOST = {"errors": [{"code": "EDITOR_CONNECTION_LOST", "message": "Editor 连接中断"}], "token": SECRET}
+CLEAN = {"status": "completed", "failed": False, "errors": [], "compilationFailed": False}
+STALE = dict(CLEAN, compilationFailed=True)
+# 替身跑到 PlayMode 约 3 秒；总期限留足余量，替身一直回 running 时到期落在 PlayMode 的等待里。
+PLAYMODE_DEADLINE = "10"
 
 
 class OnlineScriptTestCase(unittest.TestCase):
@@ -378,7 +382,7 @@ class UnknownStateTests(OnlineScriptTestCase):
 
     def test_old_status_file_is_never_taken_as_this_run(self):
         old = finished(("OnlineMergeBoardTests.OldPass", "Passed"))
-        result = self.online({"test status": [rule(old)], "test run": [rule()]}, "-TimeoutSeconds", "1")
+        result = self.online({"test status": [rule(old)], "test run": [rule()]}, "-TimeoutSeconds", PLAYMODE_DEADLINE)
         self.assertIn("不能采信旧结果", self.assertBlocked(result, "PlayMode"))
         self.assertEqual(result.calls.count("test run"), 1)
         self.assertIsolationKept(result)
@@ -426,7 +430,8 @@ class DisconnectTests(OnlineScriptTestCase):
             "测试启动断连": ({"test run": [rule(LOST, exit=1)]}, [], "PlayMode", "test run 未确认启动"),
             "测试轮询超时": ({"test status": [rule({"status": "no_tests"}),
                                           rule({"status": "running"}, after={"unity:test run": 1})]},
-                       ["-TimeoutSeconds", "1"], "PlayMode", "超过 1 秒"),
+                       ["-TimeoutSeconds", PLAYMODE_DEADLINE], "PlayMode",
+                       f"等待 PlayMode 测试：总期限 {PLAYMODE_DEADLINE} 秒已用尽"),
         }
         for label, (overrides, args, stage, reason) in cases.items():
             with self.subTest(label):
@@ -466,6 +471,8 @@ class DiagnosticsTests(OnlineScriptTestCase):
             self.assertCounts(result, stage, polls, 0, 0)
         self.assertDiagnosticsFile(result, "passed")
         self.assertIsNone(result.diagnostics["lastFailure"])
+        self.assertEqual({key: result.diagnostics[key] for key in ("mode", "scriptRecompileCalls", "codeLoadCount")},
+                         {"mode": "Full", "scriptRecompileCalls": 1, "codeLoadCount": 7})
         self.assertNoLeak(result)
         self.assertEqual(result.calls.count("test run"), 2)
 
@@ -480,7 +487,7 @@ class DiagnosticsTests(OnlineScriptTestCase):
                                                                 "tail": "EDITOR_CONNECTION_LOST Editor 连接中断"})
         expired = self.online({"test status": [rule({"status": "no_tests"}),
                                                rule({"status": "running"}, after={"unity:test run": 1})]},
-                              "-TimeoutSeconds", "1")
+                              "-TimeoutSeconds", PLAYMODE_DEADLINE)
         self.assertBlocked(expired, "PlayMode")
         self.assertCounts(expired, "编译", 2, 0, 0)
         self.assertCounts(expired, "PlayMode", r"\d+", 0, 1)
@@ -555,6 +562,90 @@ class RulesFileTests(OnlineScriptTestCase):
                 self.assertEqual(result.diagnostics["outcome"], "blocked")
 
 
+class ModeTests(OnlineScriptTestCase):
+    def assertModeFile(self, result, mode, recompiles, loads):
+        self.assertEqual({key: result.diagnostics[key] for key in ("outcome", "mode", "scriptRecompileCalls", "codeLoadCount")},
+                         {"outcome": "passed", "mode": mode, "scriptRecompileCalls": recompiles, "codeLoadCount": loads})
+
+    def test_compile_and_precheck_only_never_look_for_mongodb_or_start_services(self):
+        self.env["DGAME_MONGOD"] = str(self.repo / "missing" / "mongod.exe")
+        full = self.online({})
+        self.assertIn("环境变量 DGAME_MONGOD 指向的文件不存在", self.assertBlocked(full, "预检"))
+        self.assertEqual(full.calls, [])
+
+        compiled = self.online({"editor status": [rule(editor()), rule(editor(loads=8), after={"unity:script recompile": 1})]},
+                               "-Mode", "CompileOnly", "-TestFilter", "LoginOpens")
+        self.assertEqual(compiled.code, 0, compiled.output)
+        self.assertIn("Unity 编译通过：codeLoadCount=8", compiled.lines)
+        self.assertEqual(compiled.calls.count("script recompile"), 1)
+        self.assertNotIn("test run", compiled.calls)
+        self.assertEqual((compiled.started, compiled.databases), ([], []))
+        self.assertFalse(self.fixture.exists())
+        self.assertModeFile(compiled, "CompileOnly", 1, 8)
+        self.assertEqual(list(compiled.diagnostics["stages"]),
+                         ["预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode"])
+
+        checked = self.online({}, "-Mode", "PrecheckOnly")
+        self.assertEqual(checked.code, 0, checked.output)
+        self.assertIn("Unity 预检通过", checked.lines)
+        self.assertEqual(sorted(set(checked.calls)), ["editor status", "scene list_open", "test status"])
+        self.assertEqual(checked.started, [])
+        self.assertModeFile(checked, "PrecheckOnly", 0, None)
+        self.assertIn("已有 Unity 测试在运行", self.assertBlocked(
+            self.online({"test status": [rule({"status": "running"})]}, "-Mode", "PrecheckOnly"), "预检"))
+
+    def test_skip_compile_reads_the_given_build_then_runs_playmode(self):
+        result = self.online({}, "-Mode", "SkipCompile", "-ExpectCodeLoadCount", "7")
+        self.assertPassed(result, 1, 1)
+        self.assertNotIn("script recompile", result.calls)
+        self.assertIn("mongod start", result.started)
+        self.assertModeFile(result, "SkipCompile", 0, 7)
+
+    def test_skip_compile_blocks_unless_the_given_build_compiled_cleanly(self):
+        errors = dict(CLEAN, failed=True, errors=["Assets/A.cs(1,1): error CS1002: ; expected"])
+        cases = {
+            "版本不符": ({"editor status": [rule(editor(loads=6))]}, "codeLoadCount=6"),
+            "正在编译": ({"editor status": [rule(editor()), rule(dict(editor(), compiling=True),
+                                                                   after={"unity:scene list_open": 1})]}, "不是待测的"),
+            "从未编译": ({"script recompile_status": [rule({"status": "idle"})]}, "上次编译状态为 idle"),
+            "有错": ({"script recompile_status": [rule(errors)]}, "errors 1 条"),
+        }
+        for label, (overrides, reason) in cases.items():
+            with self.subTest(label):
+                result = self.online(overrides, "-Mode", "SkipCompile", "-ExpectCodeLoadCount", "7")
+                line = self.assertBlocked(result, "编译")
+                self.assertIn(reason, line)
+                self.assertIn("先以 -Mode CompileOnly 编译", line)
+                self.assertNotIsolated(result)
+                self.assertEqual(result.diagnostics["scriptRecompileCalls"], 0)
+
+    def test_usage_errors_exit_2_without_a_run(self):
+        cases = {"非法模式": ["-Mode", "Fast"], "缺版本": ["-Mode", "SkipCompile"],
+                 "多给版本": ["-Mode", "Full", "-ExpectCodeLoadCount", "7"]}
+        for label, args in cases.items():
+            with self.subTest(label):
+                result = self.online({}, *args)
+                self.assertEqual(result.code, 2, result.output)
+                self.assertTrue(result.lines[0].startswith("用法错误："), result.output)
+                self.assertEqual((result.calls, result.run_dir), ([], None))
+                self.assertFalse((self.repo / ".agents").exists())
+
+
+class TotalDeadlineTests(OnlineScriptTestCase):
+    def test_waits_share_one_deadline_and_report_the_stage(self):
+        # 编译等待与域重载等待各约 4 秒，单看都在 7 秒内，合计超出：到期落在第二段。
+        result = self.online({
+            "script recompile_status": [rule({"status": "compiling"}), rule(CLEAN, since=("script recompile", 4))],
+            "editor status": [rule(editor()), rule(editor(status="reloading"), since=("script recompile", 0)),
+                              rule(editor(), since=("script recompile", 4))],
+        }, "-TimeoutSeconds", "7")
+        line = self.assertBlocked(result, "编译")
+        self.assertIn("等待编译后的域重载：总期限 7 秒已用尽", line)
+        self.assertEqual(result.calls.count("script recompile_status"), 5)
+        self.assertEqual(result.started, [])
+        self.assertEqual(result.diagnostics["stages"]["编译"]["expired"], 1)
+
+
 class FailureTests(OnlineScriptTestCase):
     def test_compile_failures_exit_1_before_the_fixture(self):
         errors = {"status": "completed", "failed": True, "errors": ["Assets/A.cs(1,1): error CS1002: ; expected"],
@@ -573,16 +664,25 @@ class FailureTests(OnlineScriptTestCase):
                 self.assertEqual(result.calls.count("script recompile"), 1)
 
     def test_stale_compilation_failed_is_rechecked_read_only(self):
-        stale = {"status": "completed", "failed": False, "errors": [], "compilationFailed": True}
-        clean = {"status": "completed", "failed": False, "errors": [], "compilationFailed": False}
-        cleared = self.online({"script recompile_status": [rule(stale), rule(clean, since=("script recompile", 2))]})
-        self.assertPassed(cleared, 1, 1)
-        self.assertEqual(cleared.calls.count("script recompile"), 1)
-        stuck = self.online({"script recompile_status": [rule(stale)]})
-        self.assertEqual(stuck.code, 1, stuck.output)
-        self.assertIn("errors 为空", stuck.output)
-        self.assertEqual(stuck.calls.count("script recompile"), 1)
-        self.assertEqual(stuck.started, [])
+        """CompileFailedTransient：前两次 compilationFailed 为 true、之后为 false 判通过；一直为 true 且 errors 为空判失败。"""
+        transient = {"script recompile_status": [rule(STALE), rule(CLEAN, after={"unity:script recompile_status": 2})]}
+        stuck = {"script recompile_status": [rule(STALE)]}
+        for mode in ("Full", "CompileOnly", "SkipCompile"):
+            args = ["-Mode", mode] + (["-ExpectCodeLoadCount", "7"] if mode == "SkipCompile" else [])
+            with self.subTest(mode):
+                cleared = self.online(transient, *args)
+                self.assertEqual(cleared.code, 0, cleared.output)
+                self.assertEqual(cleared.calls.count("script recompile_status"), 3)
+                self.assertEqual(cleared.calls.count("script recompile"), 0 if mode == "SkipCompile" else 1)
+                kept = self.online(stuck, *args)
+                self.assertEqual(kept.calls.count("script recompile_status"), 6)
+                self.assertEqual(kept.started, [])
+                if mode == "SkipCompile":
+                    self.assertIn("先以 -Mode CompileOnly 编译", self.assertBlocked(kept, "编译"))
+                else:
+                    self.assertEqual(kept.code, 1, kept.output)
+                    self.assertIn("errors 为空", kept.output)
+                    self.assertIn("读 console 的 error", kept.output)
 
     def test_unknown_or_unparsable_non_zero_compile_responses_are_blocked(self):
         for label, response in {"无法解析": rule("garbage", exit=1), "未知状态": rule({"status": "weird"}, exit=6)}.items():

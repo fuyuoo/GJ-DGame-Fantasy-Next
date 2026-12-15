@@ -3,8 +3,12 @@ param(
     [Parameter(Mandatory)][string] $ProjectPath,
     # 省略时按 MergeAuthority.Common.ps1 的 Resolve-MongoExe 查找。
     [string] $MongoExe = '',
-    # 全量 PlayMode 实测 187 条约 1090–1140 秒（#369），约 6 秒/条线性增长；期限按约 400 条留余量。
-    [int] $TimeoutSeconds = 2400,
+    # Full：预检 → 编译 → 服务启动 → PlayMode；CompileOnly：预检 → 编译 → 编译后核对；PrecheckOnly：只预检；
+    # SkipCompile（门槛内部用）：不编译，只读核对 -ExpectCodeLoadCount 那一版编译结果后接着服务启动与 PlayMode。
+    [string] $Mode = 'Full',
+    [int] $ExpectCodeLoadCount,
+    # 整次运行的总期限，每次等待只用剩余时间；省略时取规则文件的 onlineDeadlineSeconds。
+    [int] $TimeoutSeconds,
     # 用例名片段（不区分大小写的部分匹配），只跑匹配的用例；多个片段用 | 分隔（加引号），逐段运行后合计，
     # 任一段零匹配即失败；留空跑整个 PlayMode 程序集。
     [string] $TestFilter = '',
@@ -15,6 +19,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'MergeAuthority.Common.ps1')
+$clock = [Diagnostics.Stopwatch]::StartNew()
+
+# 用法错误不算一次运行：不建运行目录，退出码 2。
+$modes = 'Full', 'CompileOnly', 'PrecheckOnly', 'SkipCompile'
+if ($Mode -notin $modes) { "用法错误：-Mode $Mode 不是 $($modes -join '、') 之一"; exit 2 }
+if (($Mode -eq 'SkipCompile') -ne $PSBoundParameters.ContainsKey('ExpectCodeLoadCount')) {
+    '用法错误：-ExpectCodeLoadCount 必须且只能与 -Mode SkipCompile 一起给出'; exit 2
+}
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).ProviderPath
 $project = Join-Path $root 'GameUnity'
@@ -33,7 +45,8 @@ New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 # 阶段诊断：每阶段耗时、只读查询数（轮询）、查询失败数、等待到期数，零值照列；不记命令行与 CLI 原始输出。
 # 查询失败：只读查询非零退出或输出无法解析（含场景响应）；到期：某次等待（含状态文件等待）超过期限。
 # 轮询与查询失败只在 $read 里计，到期只在 $wait 里计。
-$diag = [pscustomobject]@{ Current = '预检'; Isolated = $false; Stages = [ordered]@{}; Last = [ordered]@{}; LastFailure = $null }
+$diag = [pscustomobject]@{ Current = '预检'; Isolated = $false; Stages = [ordered]@{}; Last = [ordered]@{}; LastFailure = $null
+                           Editor = $null; RecompileCalls = 0; CodeLoadCount = $null }
 foreach ($name in '预检', '编译', '编译后核对', '服务启动', '服务启动后核对', 'PlayMode') {
     $diag.Stages[$name] = [pscustomobject]@{ Watch = [Diagnostics.Stopwatch]::new(); Polls = 0; QueryFailures = 0; Expired = 0 }
 }
@@ -55,7 +68,8 @@ $report = {
         $stages[$entry.Key] = [ordered]@{ seconds = [Math]::Round($entry.Value.Watch.Elapsed.TotalSeconds, 1); polls = $entry.Value.Polls
                                           queryFailures = $entry.Value.QueryFailures; expired = $entry.Value.Expired }
     }
-    [ordered]@{ outcome = $Outcome; stages = $stages; lastFailure = $diag.LastFailure } | ConvertTo-Json -Depth 5 |
+    [ordered]@{ outcome = $Outcome; mode = $Mode; scriptRecompileCalls = $diag.RecompileCalls; codeLoadCount = $diag.CodeLoadCount
+                stages = $stages; lastFailure = $diag.LastFailure } | ConvertTo-Json -Depth 5 |
         Set-Content -LiteralPath (Join-Path $runDir 'diagnostics.json') -Encoding utf8
     '阶段诊断：' + (@($stages.GetEnumerator() | ForEach-Object {
         '{0} {1:0.0} s，轮询 {2}，查询失败 {3}，到期 {4}' -f $_.Key, $_.Value.seconds, $_.Value.polls, $_.Value.queryFailures, $_.Value.expired
@@ -92,19 +106,20 @@ $prop = { param($Object, [string] $Name) if ($null -ne $Object -and $Object.PSOb
 $rules = try { Get-Content -LiteralPath $rulesFile -Raw | ConvertFrom-Json } catch { $null }
 $broken = @(
     foreach ($name in 'busyTestStatuses', 'idleTestStatuses') { if (-not @(& $prop $rules $name | Where-Object { $_ -is [string] }).Count) { $name } }
-    foreach ($name in 'maxQueryFailures', 'pollSeconds', 'compileFailedRechecks', 'compileFailedRecheckSeconds') {
+    foreach ($name in 'maxQueryFailures', 'pollSeconds', 'compileFailedRechecks', 'compileFailedRecheckSeconds', 'onlineDeadlineSeconds') {
         $value = & $prop $rules $name
         if ($value -isnot [long] -or $value -lt 0) { $name }
     }
 )
 if ($broken.Count) { throw "blocked: 规则文件缺失或损坏：$rulesFile（$($broken -join '、') 缺失或无效）" }
+if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = $rules.onlineDeadlineSeconds }
 
 $given = Resolve-Path -LiteralPath $ProjectPath -ErrorAction SilentlyContinue
 if (-not $given -or $given.ProviderPath.TrimEnd('\', '/') -ne $project) {
     throw "blocked: -ProjectPath $ProjectPath 不是本检出的 Unity 工程，应为 $project"
 }
-# 先找 MongoDB，缺失时在触碰 Editor 之前就 blocked。
-$mongoPath = Resolve-MongoExe $MongoExe
+# 要启动隔离库的模式先找 MongoDB，缺失时在触碰 Editor 之前就 blocked；只编译、只预检不找。
+if ($Mode -in 'Full', 'SkipCompile') { $mongoPath = Resolve-MongoExe $MongoExe }
 if (-not (Test-Path -LiteralPath $cli)) { throw "blocked: 缺少项目 Unity CLI：$cli，按 unity-cli 技能的安装与验收准备" }
 
 # 用闭包而非函数：Run-Isolated.ps1 会遮蔽 $project 等同名变量，函数体按调用方作用域取值。
@@ -181,10 +196,9 @@ $assertProject = {
 }.GetNewClosure()
 
 # 等待：轮询只读状态直到 $Done 为真；$Arguments 为空时只按间隔求 $Done（如状态文件）。
-# 查询连续失败超过上限或超过期限时 blocked，不重发触发命令；$Expiry 替换默认的到期说明。
+# 查询连续失败超过上限或整次运行的总期限用尽时 blocked，不重发触发命令；$Expiry 替换默认的到期说明。
 $wait = {
     param([string[]] $Arguments, [scriptblock] $Done, [string] $What, [string] $Expiry = '')
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $failures = 0
     while ($true) {
         if (-not $Arguments) {
@@ -200,9 +214,9 @@ $wait = {
                 if (& $Done $state) { return $state }
             }
         }
-        if ((Get-Date) -gt $deadline) {
+        if ($clock.Elapsed.TotalSeconds -gt $TimeoutSeconds) {
             $diag.Stages[$diag.Current].Expired++
-            throw "blocked: $(if ($Expiry) { $Expiry } else { "$What 超过 $TimeoutSeconds 秒，结果未知" })"
+            throw "blocked: $What：总期限 $TimeoutSeconds 秒已用尽，$(if ($Expiry) { $Expiry } else { '结果未知' })"
         }
         Start-Sleep -Seconds $rules.pollSeconds
     }
@@ -230,6 +244,7 @@ $check = {
     $editor = & $read @('editor', 'status')
     if ($null -eq $editor) { throw "blocked: Unity Editor 未连接或无响应（$(& $failureText)）" }
     & $assertProject $editor
+    $diag.Editor = $editor
     if ($editor.status -ne 'ready') { throw "blocked: Unity Editor 状态为 $($editor.status)，不是 ready" }
     $tests = & $read @('test', 'status', '--detail', 'summary')
     if ($null -eq $tests) { throw "blocked: 无法确定 Unity 测试状态（$(& $failureText)）" }
@@ -247,45 +262,80 @@ $compileFailure = {
     "Unity 编译未通过（$($errors.Count) 个错误）：`n$detail"
 }.GetNewClosure()
 
+$failed = { param($State) [bool](@(& $prop $State 'errors' | Where-Object { $_ }).Count -or (& $prop $State 'failed')) }.GetNewClosure()
+# 编译结果是否有错：修好编译后的那次重载里，原生 compilationFailed 会短暂保持 true；只有限重查只读状态，不重发编译。
+$compileBroken = {
+    param($State)
+    if (& $failed $State) { return $State }
+    for ($i = 0; (& $prop $State 'compilationFailed') -and $i -lt $rules.compileFailedRechecks; $i++) {
+        Start-Sleep -Seconds $rules.compileFailedRecheckSeconds
+        $again = & $read @('script', 'recompile_status')
+        if ($again -and $again.status -in 'completed', 'up_to_date') { $State = $again }
+    }
+    if ((& $failed $State) -or (& $prop $State 'compilationFailed')) { $State }
+}.GetNewClosure()
+
 & $check
+if ($Mode -eq 'PrecheckOnly') { 'Unity 预检通过'; & $report 'passed'; exit 0 }
 
 & $enter '编译'
-$trigger = & $query @('script', 'recompile')
-$triggered = & $prop (& $parse $trigger.Text) 'status'
-$diag.Last['compile'] = "recompile=$triggered"
-if ($trigger.Code -and $triggered -eq 'failed') {
-    # 没有可编译的改动但仍有编译错误：recompile 非零退出并回 failed，错误在 recompile_status 里，只读一次。
-    throw (& $compileFailure (& $read @('script', 'recompile_status')))
-}
-# 触发命令只回 compiling、up_to_date 或 failed（com.unity.pipeline RecompileCommand.Recompile，#318 实测）；
-# triggered 只写进状态文件，由下面的 recompile_status 轮询读到。
-if ($trigger.Code -or $triggered -notin 'compiling', 'up_to_date') {
-    throw "blocked: script recompile 未确认启动（$(& $why $trigger)），编译是否开始未知"
-}
-$compile = & $wait @('script', 'recompile_status') {
-    param($State)
-    $diag.Last['compile'] = $State.status
-    if ($State.status -in 'completed', 'up_to_date') { return $true }
-    if ($State.status -in 'triggered', 'compiling') { return $false }
-    throw "blocked: 编译状态未知：$($State.status)"
-} '等待编译'
-$failed = { param($State) [bool](@(& $prop $State 'errors' | Where-Object { $_ }).Count -or (& $prop $State 'failed')) }
-if (& $failed $compile) { throw (& $compileFailure $compile) }
-# 修好编译后的那次重载里，原生 compilationFailed 会短暂保持 true；只有限重查只读状态，不重发编译。
-for ($i = 0; (& $prop $compile 'compilationFailed') -and $i -lt $rules.compileFailedRechecks; $i++) {
-    Start-Sleep -Seconds $rules.compileFailedRecheckSeconds
-    $again = & $read @('script', 'recompile_status')
-    if ($again -and $again.status -in 'completed', 'up_to_date') { $compile = $again }
-}
-if ((& $failed $compile) -or (& $prop $compile 'compilationFailed')) { throw (& $compileFailure $compile) }
-& $wait @('editor', 'status') {
-    param($State)
-    & $assertProject $State
-    $State.status -eq 'ready' -and -not (& $prop $State 'domainReloadInProgress') -and -not (& $prop $State 'compiling')
-} '等待编译后的域重载' | Out-Null
+if ($Mode -eq 'SkipCompile') {
+    # 不触发编译，只读核对待测的那一版编译结果；不符就 blocked，由调用方先编译。
+    $first = '；先以 -Mode CompileOnly 编译，再用它输出的 codeLoadCount 重跑'
+    $editor = & $read @('editor', 'status')
+    if ($null -eq $editor) { throw "blocked: Unity Editor 未连接或无响应（$(& $failureText)）" }
+    & $assertProject $editor
+    $diag.CodeLoadCount = & $prop $editor 'codeLoadCount'
+    $diag.Last['codeLoadCount'] = $diag.CodeLoadCount
+    if ($diag.CodeLoadCount -ne $ExpectCodeLoadCount -or $editor.status -ne 'ready' -or (& $prop $editor 'compiling') -or
+        (& $prop $editor 'domainReloadInProgress')) {
+        throw "blocked: 当前代码版本 codeLoadCount=$($diag.CodeLoadCount)、status=$($editor.status)，不是待测的 codeLoadCount=$ExpectCodeLoadCount$first"
+    }
+    $compile = & $read @('script', 'recompile_status')
+    if ($null -eq $compile) { throw "blocked: 无法确认上次编译结果（$(& $failureText)）$first" }
+    $diag.Last['compile'] = $compile.status
+    if ($compile.status -notin 'completed', 'up_to_date') {
+        throw "blocked: 上次编译状态为 $($compile.status)，不是 completed 或 up_to_date$first"
+    }
+    $broken = & $compileBroken $compile
+    if ($broken) {
+        $count = @(& $prop $broken 'errors' | Where-Object { $_ }).Count
+        throw "blocked: 上次编译未通过（errors $count 条，compilationFailed=$(& $prop $broken 'compilationFailed')）$first"
+    }
+} else {
+    $diag.RecompileCalls++
+    $trigger = & $query @('script', 'recompile')
+    $triggered = & $prop (& $parse $trigger.Text) 'status'
+    $diag.Last['compile'] = "recompile=$triggered"
+    if ($trigger.Code -and $triggered -eq 'failed') {
+        # 没有可编译的改动但仍有编译错误：recompile 非零退出并回 failed，错误在 recompile_status 里，只读一次。
+        throw (& $compileFailure (& $read @('script', 'recompile_status')))
+    }
+    # 触发命令只回 compiling、up_to_date 或 failed（com.unity.pipeline RecompileCommand.Recompile，#318 实测）；
+    # triggered 只写进状态文件，由下面的 recompile_status 轮询读到。
+    if ($trigger.Code -or $triggered -notin 'compiling', 'up_to_date') {
+        throw "blocked: script recompile 未确认启动（$(& $why $trigger)），编译是否开始未知"
+    }
+    $compile = & $wait @('script', 'recompile_status') {
+        param($State)
+        $diag.Last['compile'] = $State.status
+        if ($State.status -in 'completed', 'up_to_date') { return $true }
+        if ($State.status -in 'triggered', 'compiling') { return $false }
+        throw "blocked: 编译状态未知：$($State.status)"
+    } '等待编译'
+    $broken = & $compileBroken $compile
+    if ($broken) { throw (& $compileFailure $broken) }
+    & $wait @('editor', 'status') {
+        param($State)
+        & $assertProject $State
+        $State.status -eq 'ready' -and -not (& $prop $State 'domainReloadInProgress') -and -not (& $prop $State 'compiling')
+    } '等待编译后的域重载' | Out-Null
 
-& $enter '编译后核对'
-& $check
+    & $enter '编译后核对'
+    & $check
+    $diag.CodeLoadCount = & $prop $diag.Editor 'codeLoadCount'
+    if ($Mode -eq 'CompileOnly') { "Unity 编译通过：codeLoadCount=$($diag.CodeLoadCount)"; & $report 'passed'; exit 0 }
+}
 
 # 闭包看不到本脚本的函数，取出脚本块按变量捕获。
 $formatFailures = ${function:Format-TestFailures}
@@ -319,7 +369,7 @@ $exercise = {
             # Pipeline 状态不带运行 ID：先等状态文件在本次启动后更新，再等运行结束，免得读到上一轮的结果。
             & $wait $null {
                 (Test-Path -LiteralPath $statusFile) -and (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc -gt $before
-            } '等待本次测试状态' "$TimeoutSeconds 秒内未观察到本次测试写入的新状态，不能采信旧结果"
+            } '等待本次测试状态' '未观察到本次测试写入的新状态，不能采信旧结果'
             $result = & $wait @('test', 'status') {
                 param($State)
                 $diag.Last['test'] = $State.status
