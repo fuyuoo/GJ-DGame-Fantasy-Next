@@ -1671,6 +1671,14 @@ public sealed partial class OnlineMergeBoardTests
 
         /// <summary>打开玩法的请求带错误的玩法版本，服务器应回版本不匹配。</summary>
         public bool WrongVersion;
+        /// <summary>改写开局请求报告的发布号与协议版本（为空不改）；改写前客户端自己报告的值记在 <see cref="ReportedOpenings"/>。</summary>
+        public string OverrideRelease;
+        public int? OverrideProtocol;
+        public List<(string Release, string Host, int Protocol)> ReportedOpenings { get; } = new();
+        /// <summary>改写收到的开局响应，模拟服务器目标缺失或要求换包（真实服务器的这两种由 MergeAuthority 验证）。</summary>
+        public Action<G2C_OpenMergeResponse> TamperOpening;
+        /// <summary>改写下一条成功的批次确认，模拟旧版确认与目标提示同时到达；用过即清。</summary>
+        public Action<G2C_MergeCommandResponse> TamperConfirmation;
         public bool HoldAccountRequest;
         public Action HeldAccount;
         public Action LateAccount;
@@ -1908,6 +1916,11 @@ public sealed partial class OnlineMergeBoardTests
                 }
                 if (WrongVersion)
                     open.PlayVersion = "merge-fixture-version";
+                ReportedOpenings.Add((open.ReleaseId, open.HostVersion, open.ProtocolVersion));
+                if (OverrideRelease != null)
+                    open.ReleaseId = OverrideRelease;
+                if (OverrideProtocol is int protocol)
+                    open.ProtocolVersion = protocol;
             }
             if (message is C2G_MergeCommandRequest command)
             {
@@ -1945,6 +1958,7 @@ public sealed partial class OnlineMergeBoardTests
             }
             if (message is G2C_OpenMergeResponse opened)
             {
+                TamperOpening?.Invoke(opened);
                 Mismatch = opened.Status == MergePlayStatus.VersionMismatch && opened.Snapshot == null;
                 if (opened.Status == MergePlayStatus.Success && string.IsNullOrEmpty(PreviousBranch))
                 {
@@ -1956,6 +1970,9 @@ public sealed partial class OnlineMergeBoardTests
             }
             if (message is G2C_MergeCommandResponse { Status: MergePlayStatus.Success } confirmation)
             {
+                var tamper = TamperConfirmation;
+                TamperConfirmation = null;
+                tamper?.Invoke(confirmation);
                 foreach (var item in confirmation.Events)
                     ConfirmedEvents.Add(new MergeEvent((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value));
                 ServerRejections.AddRange(confirmation.Rejections);

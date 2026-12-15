@@ -12,7 +12,14 @@ namespace GameLogic
         AwaitingCommandRetry,
         Recovering,
         RecoveryFailed,
-        UpdateRequired
+        /// <summary>规则或协议与服务器不同：取得补丁、重启后重新登录。</summary>
+        UpdateRequired,
+        /// <summary>安装包低于服务器要求的最低宿主版本。</summary>
+        HostUpgradeRequired,
+        /// <summary>服务器目标缺失或不完整：暂停，可重试，不猜目标。</summary>
+        VersionUnknown,
+        /// <summary>版本处置要求停下时仍有待确认操作：保留账本，提示重连后再协商。</summary>
+        ReconnectRequired
     }
 
     public interface IMergeBoardSession

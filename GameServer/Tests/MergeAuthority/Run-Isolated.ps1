@@ -103,8 +103,10 @@ $environment = @{
     DGAME_MERGE_TEST_PASSWORD = [Guid]::NewGuid().ToString('N')
     DGAME_ACCOUNT_TOKEN_KEY = $signingKey
 }
-# 重启阶段按发布方式绑定版本目录、环境标识和 PlayVersion；演练阶段沿用开发目录约定。
-$releaseBinding = @('DGAME_CONFIG_ROOT', 'DGAME_ENVIRONMENT', 'DGAME_PLAY_VERSION')
+# 重启阶段按发布方式绑定版本目录、环境标识和 PlayVersion，另绑版本协商的目标发布号、代次、最低宿主和切换通知演练代次；
+# 演练阶段沿用开发目录约定，不绑协商目标。
+$releaseBinding = @('DGAME_CONFIG_ROOT', 'DGAME_ENVIRONMENT', 'DGAME_PLAY_VERSION',
+    'DGAME_TARGET_RELEASE', 'DGAME_RELEASE_GENERATION', 'DGAME_MIN_HOST_VERSION', 'DGAME_MERGE_SWITCH_DRILL')
 $previousEnvironment = @{}
 # PowerShell 把 $null 实参转成空串，会留下值为空的变量；未设置的用 [NullString] 删除。
 function Set-ProcessVariable([string] $Name, $Value) {
@@ -149,6 +151,10 @@ try {
             [Environment]::SetEnvironmentVariable('DGAME_CONFIG_ROOT', $releaseConfig)
             [Environment]::SetEnvironmentVariable('DGAME_ENVIRONMENT', @($funcParam)[0].EnvironmentId)
             [Environment]::SetEnvironmentVariable('DGAME_PLAY_VERSION', $baseline.Version.PlayVersion)
+            [Environment]::SetEnvironmentVariable('DGAME_TARGET_RELEASE', 'kcp-release-target')
+            [Environment]::SetEnvironmentVariable('DGAME_RELEASE_GENERATION', '3')
+            [Environment]::SetEnvironmentVariable('DGAME_MIN_HOST_VERSION', '1.2.0')
+            [Environment]::SetEnvironmentVariable('DGAME_MERGE_SWITCH_DRILL', '5')
         }
         # 启动计划：每项一个系统进程及其日志，Expected 是该日志里应有的 Startup Complete 条数。
         $plan = @(if ($mode -eq 'Release') {

@@ -26,31 +26,74 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
     }
 }
 
+/// <summary>结清回执：只转给 Game 裁决，Gate 不判断结清结果。</summary>
+[Message("Gate")]
+public sealed class C2G_MergeSettleRequestHandler : MessageRPC<C2G_MergeSettleRequest, G2C_MergeSettleResponse>
+{
+    protected override async FTask Run(Session session, C2G_MergeSettleRequest request, G2C_MergeSettleResponse response, Action reply)
+    {
+        using var result = await MergeGate.Forward(session, MergeGate.ToInner(request));
+        MergeGate.Fill(response, result);
+    }
+}
+
+/// <summary>Game 的切换通知：按 RoleId 转给该角色当前在线的会话，不在线就丢弃（重连开局时 Game 会再发）。</summary>
+[Message("Gate")]
+public sealed class Game2G_MergeSwitchNotifyHandler : Peer<Scene, Game2G_MergeSwitchNotify>
+{
+    protected override async FTask Run(Scene scene, Game2G_MergeSwitchNotify notify)
+    {
+        var players = scene.GetComponent<PlayerManagerComponent>();
+        foreach (var player in players.PlayerDataDict.Values)
+        {
+            if (player.Id != notify.RoleId)
+                continue;
+            var session = player.Session.Value;
+            if (session is { IsDisposed: false } && session.GetComponent<PlayerDataFlagComponent>()?.playerData.Value == player)
+                session.Send(MergeGate.ToOuter(notify));
+        }
+        await FTask.CompletedTask;
+    }
+}
+
 /// <summary>
 /// Gate 的二合转发：可信会话校验、Outer 与 Inner 副本互转。互转逐字段复制，由 MergeContract 隔离用例核对不串值。
 /// </summary>
 public static class MergeGate
 {
-    public static async FTask<G2Game_MergeResponse> Forward(Session session, G2Game_MergeRequest request)
+    public static FTask<G2Game_MergeResponse> Forward(Session session, G2Game_MergeRequest request)
+        => Forward(session, request, (role, peer) => (request.RoleId, request.SessionPeerId) = (role, peer), status =>
+        {
+            var failed = G2Game_MergeResponse.Create();
+            failed.Status = (int)status;
+            return failed;
+        });
+
+    /// <summary>结清回执转发失败时裁决保持 Unknown：既不是结清，也不是放行。</summary>
+    public static FTask<G2Game_MergeSettleResponse> Forward(Session session, G2Game_MergeSettleRequest request)
+        => Forward(session, request, (role, peer) => (request.RoleId, request.SessionPeerId) = (role, peer),
+            _ => G2Game_MergeSettleResponse.Create());
+
+    // 请求类型必须保持具体类型：PeerMessenger 按泛型参数序列化，传接口会找不到格式器。
+    private static async FTask<TResponse> Forward<TRequest, TResponse>(Session session, TRequest request,
+        Action<long, UInt128> identify, Func<MergePlayStatus, TResponse> failed)
+        where TRequest : IPeerRequest where TResponse : IResponse
     {
         var player = session.GetComponent<PlayerDataFlagComponent>()?.playerData.Value;
         if (player == null || player.IsDisposed || player.Session.Value != session)
         {
             request.Dispose();
-            var unauthorized = G2Game_MergeResponse.Create();
-            unauthorized.Status = (int)MergePlayStatus.NotAuthenticated;
-            return unauthorized;
+            return failed(MergePlayStatus.NotAuthenticated);
         }
 
         var game = MergeAuthorityScene.Of(session.Scene.SceneConfig.WorldConfigId);
         if (game == null)
         {
             request.Dispose();
-            return Unavailable();
+            return failed(MergePlayStatus.SaveUnavailable);
         }
 
-        request.RoleId = player.Id;
-        request.SessionPeerId = session.PeerId;
+        identify(player.Id, session.PeerId);
 
         try
         {
@@ -58,30 +101,24 @@ public static class MergeGate
             if (await AccountAccess.IsRevoked(session.Scene.World.Database, player.AccountID))
             {
                 request.Dispose();
-                var revoked = G2Game_MergeResponse.Create();
-                revoked.Status = (int)MergePlayStatus.NotAuthenticated;
-                return revoked;
+                return failed(MergePlayStatus.NotAuthenticated);
             }
 
             var response = await session.Scene.PeerMessenger.Call(game.PeerId, request);
-            if (response.ErrorCode == 0 && response is G2Game_MergeResponse merge)
+            if (response.ErrorCode == 0 && response is TResponse merge)
                 return merge;
 
             using (response)
-                return Unavailable(response.ErrorCode);
+            {
+                var unavailable = failed(MergePlayStatus.SaveUnavailable);
+                unavailable.ErrorCode = response.ErrorCode;
+                return unavailable;
+            }
         }
         catch (Exception error) when (error is TimeoutException or PeerDisconnectedException or MongoException)
         {
-            return Unavailable();
+            return failed(MergePlayStatus.SaveUnavailable);
         }
-    }
-
-    private static G2Game_MergeResponse Unavailable(uint errorCode = 0)
-    {
-        var response = G2Game_MergeResponse.Create();
-        response.ErrorCode = errorCode;
-        response.Status = (int)MergePlayStatus.SaveUnavailable;
-        return response;
     }
 
     /// <summary>开局与恢复：RoleId、SessionPeerId 由 Forward 从可信会话填写，不取客户端值。</summary>

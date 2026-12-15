@@ -22,10 +22,13 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - 其中最后 8 条（含交付订单和领取日奖励）按断网积压处理：握手换支后一批补发，逐条拒绝原因、全部事件和最终状态与客户端本地预测（Headless）一致；再把同一批原样重发一次，交付和领取只结算一次。
   - 纯生产 3 个经营日（`ProductionOnlyThreeDays`）：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless（`--from-state`）跑固定时间脚本试玩 `orders-3days-fixed`，逐条提交，每条的拒绝原因、事件和状态摘要与 Headless 一致；断言指令里没有 GM 类型，3 个日奖励都领取、经营日到 4；到第 4 天（货架解锁日）后脚本再接商城结算与买货架棋子各一条，同样逐条比较。只靠发射器产出、合成、交付和换天，证明服务端权威在纯生产下与共享规则一致。全部指令取开局逻辑时间，因为服务器拒绝晚于“收到时间 + 容差”（`CommandTimeToleranceSeconds`）的逻辑时间，而原脚本每步推进 1 秒。
   - 联机 PlayMode 的 `BackpackShopPurchaseIsConfirmedByTheServer` 另用开发服 GM 补齐订单，逐日领奖到货架解锁日，验证背包直购的确认和快照恢复。
-- **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。本版 Binary 复制到 `release/Configs/Binary`，由部署绑定 `DGAME_CONFIG_ROOT`、`DGAME_ENVIRONMENT`、`DGAME_PLAY_VERSION` 显式指定；演练阶段不绑定，沿用开发目录约定。
+  - 版本协商（`协商-` 前缀，spec #291）：开局报告发布号、宿主和客户端协议版本（`MergeVersionCheck.ProtocolVersion`，客户端同一份文件）。错版开局、续接与批次，以及协议不合，都回 `VersionMismatch` 和“更新重登”目标，不建分支、不下发快照、不确认序号，之后普通开局仍是原分支原状态；同 PlayVersion 的另一发布号（`kcp-release-b`）照常继续当前分支，断网重连时报告它仍换支续玩，积压只结算一次。
+- **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。本版 Binary 复制到 `release/Configs/Binary`，由部署绑定 `DGAME_CONFIG_ROOT`、`DGAME_ENVIRONMENT`、`DGAME_PLAY_VERSION` 显式指定，另绑版本协商的 `DGAME_TARGET_RELEASE`、`DGAME_RELEASE_GENERATION`、`DGAME_MIN_HOST_VERSION` 和切换通知演练 `DGAME_MERGE_SWITCH_DRILL`（服务端 `MergeVersionPolicy`）；演练阶段不绑定，沿用开发目录约定。
   - 持久化：通过正式登录和握手验证重启前的状态。
+  - 宿主过旧：宿主低于最低宿主或不报宿主时回“换安装包”目标并带最低宿主，不建分支、不下发快照；绑定的目标发布号与代次随开局下发，客户端发布号不同仍继续。
   - GM 拒绝：一批提交 `GmPutPiece` 与 `GmStoreReward`，断言非开发模式下业务成功、序号确认、两条都是 `GmNotAllowed`、零事件、快照字节不变。
   - 回执窗口：连续确认超过一个回执窗口的指令，重发窗口内最早的序号得到原确认，早一个序号得到 `BranchClosed`，再握手换支取得最后确认的快照。
+  - 切换通知（`切换-` 前缀）：每次开局成功 Game 经 Gate 推一条同版演练通知，客户端用同一份 `MergeSwitchTracker` 去重：同一连接同一代次只消费一次，重连后再消费一次，低代次不回退。结清回执声明伪造的确认点和“无旧队列”，服务器仍按存档答 `NotYet`，不伪造结清（实际结清归 B3 #301）。
 - **编码同源**：发送的指令由共享玩法指令经客户端同一份编码生成（项目文件链接 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs`），只有类型 99、多余参数这类故意构造的坏指令在测试里手写。`workflow.py verify --profile pre-merge` 的 `merge-authority-build` 步骤脱离 Unity 编译本工程，守住编码器只引用协议与共享玩法。
 - **日志**：日志与报告位于 `.agents/runs/merge-authority-<guid>/`，始终保留。MongoDB 数据目录 `database/`（约 200 MB）在 MongoDB 退出后按结果处理：通过即删；失败、blocked 或中断时保留，并打印“保留 MongoDB 数据目录：<路径>”和历史清理命令。删除失败只打印警告，不改退出码。历史目录用 `python -X utf8 .agents/scripts/workflow.py clean-fixture-db` 预览，删除见 [.agents/README.md](../../../.agents/README.md#联机夹具数据目录)。
 
