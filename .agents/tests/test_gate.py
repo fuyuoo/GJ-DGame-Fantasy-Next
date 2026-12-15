@@ -324,8 +324,10 @@ class GateRulesFileTests(GateTestCase):
 
     def test_missing_or_broken_rules_file_blocks_all_three_unity_steps(self):
         path = self.write_rules()
+        rules = json.loads(RULES.read_text(encoding="utf-8"))
         cases = {"缺失": None, "损坏": "{not json", "缺项": json.dumps({"compileDeadlineSeconds": 300}),
-                 "类型不对": json.dumps({**json.loads(RULES.read_text(encoding="utf-8")), "processMarginSeconds": "300"})}
+                 "类型不对": json.dumps({**rules, "processMarginSeconds": "300"}),
+                 "期限为 0": json.dumps({**rules, "onlineDeadlineSeconds": 0})}
         for name, text in cases.items():
             with self.subTest(name):
                 path.unlink(missing_ok=True)

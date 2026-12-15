@@ -103,12 +103,14 @@ trap {
 $prop = { param($Object, [string] $Name) if ($null -ne $Object -and $Object.PSObject.Properties[$Name]) { $Object.$Name } }
 
 # 规则文件（与门槛、editor-wait 共读）：测试状态清单、查询失败上限、轮询与重查间隔；缺失、无法解析或缺项都 blocked。
+# 与 core.editor_rules 同口径：pollSeconds 和各 *DeadlineSeconds 须大于 0（0 会紧密轮询或立即到期），次数可以为 0。
 $rules = try { Get-Content -LiteralPath $rulesFile -Raw | ConvertFrom-Json } catch { $null }
 $broken = @(
     foreach ($name in 'busyTestStatuses', 'idleTestStatuses') { if (-not @(& $prop $rules $name | Where-Object { $_ -is [string] }).Count) { $name } }
     foreach ($name in 'maxQueryFailures', 'pollSeconds', 'compileFailedRechecks', 'compileFailedRecheckSeconds', 'onlineDeadlineSeconds') {
         $value = & $prop $rules $name
-        if ($value -isnot [long] -or $value -lt 0) { $name }
+        $floor = if ($name -eq 'pollSeconds' -or $name -like '*DeadlineSeconds') { 1 } else { 0 }
+        if ($value -isnot [long] -or $value -lt $floor) { $name }
     }
 )
 if ($broken.Count) { throw "blocked: 规则文件缺失或损坏：$rulesFile（$($broken -join '、') 缺失或无效）" }

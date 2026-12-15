@@ -151,6 +151,17 @@ class EditorWaitTests(TempProjectTestCase):
         self.assertEqual((code, self.queries), (2, []))
         self.assertIn(str(self.rules), out)
 
+    def test_non_positive_poll_interval_returns_2(self):
+        """J7：pollSeconds 为 0 会紧密轮询，与联机脚本、门槛同口径拒绝；稳定窗口为 0 合法。"""
+        for value in (0, -1):
+            with self.subTest(value):
+                self.write_rules(pollSeconds=value)
+                code, out = self.wait()
+                self.assertEqual((code, self.queries), (2, []))
+                self.assertIn("pollSeconds 缺失或无效", out)
+        self.write_rules(editorWaitStableSeconds=0)
+        self.assertEqual(self.wait()[0], 0)
+
     def test_rules_file_sets_window_and_poll_interval(self):
         self.write_rules(editorWaitStableSeconds=4, pollSeconds=2)
         code, _ = self.wait()

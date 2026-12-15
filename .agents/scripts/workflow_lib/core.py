@@ -56,14 +56,22 @@ def read_json(path):
 EDITOR_RULES = Path("GameServer") / "Tests" / "MergeAuthority" / "EditorRules.json"
 
 
+def rule_floor(key):
+    """pollSeconds and every *DeadlineSeconds must be positive (0 polls in a tight loop or expires at once); counts
+    such as maxQueryFailures and compileFailedRechecks may be 0."""
+    return 1 if key == "pollSeconds" or key.endswith("DeadlineSeconds") else 0
+
+
 def editor_rules(repo, keys):
-    """The named non-negative integer rules from EditorRules.json; a missing or broken file blocks with its path."""
+    """The named integer rules from EditorRules.json, each at least its rule_floor; a missing or broken file blocks
+    with its path."""
     path = Path(repo) / EDITOR_RULES
     try:
         rules = read_json(path)
     except WorkflowError:
         rules = None
-    bad = [key for key in keys if not isinstance(rules, dict) or type(rules.get(key)) is not int or rules[key] < 0]
+    bad = [key for key in keys
+           if not isinstance(rules, dict) or type(rules.get(key)) is not int or rules[key] < rule_floor(key)]
     if bad:
         blocked(f"规则文件缺失或损坏：{path}（{'、'.join(bad)} 缺失或无效）")
     return rules

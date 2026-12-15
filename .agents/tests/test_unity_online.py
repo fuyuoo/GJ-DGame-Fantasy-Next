@@ -555,8 +555,12 @@ class RulesFileTests(OnlineScriptTestCase):
         self.assertIn("errors 为空", result.output)
 
     def test_missing_or_broken_rules_file_blocks_before_the_editor(self):
+        rules = json.loads(self.rules_file.read_text(encoding="utf-8"))
         cases = {"缺失": None, "损坏": "{not json", "缺项": json.dumps({"busyTestStatuses": ["running"]}),
-                 "类型不对": self.rules_file.read_text(encoding="utf-8").replace('"pollSeconds": 1', '"pollSeconds": "1"')}
+                 "类型不对": json.dumps({**rules, "pollSeconds": "1"}),
+                 # J7：轮询间隔与期限须大于 0，与 core.editor_rules 同口径
+                 "轮询为 0": json.dumps({**rules, "pollSeconds": 0}),
+                 "期限为 0": json.dumps({**rules, "onlineDeadlineSeconds": 0})}
         for label, text in cases.items():
             with self.subTest(label):
                 if text is None:
