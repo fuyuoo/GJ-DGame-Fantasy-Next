@@ -80,6 +80,9 @@ function Read-PatchUnitySettings {
         BytesExtension = Scalar 'AssemblyTextAssetExtension'
         HotUpdate = List 'HotUpdateAssemblies'
         AotMeta = List 'AOTMetaAssemblies'
+        PatchChannel = Scalar 'm_patchChannel'
+        PatchEnvironment = Scalar 'm_patchEnvironment'
+        PatchPublicKey = Scalar 'm_patchPublicKey'
         ApplicationId = if ($player -match '(?m)^    Android: (\S+)$') { $Matches[1] } else { '' }
         BundleVersion = if ($player -match '(?m)^  bundleVersion: (.+)$') { $Matches[1].Trim() } else { '' }
         VersionCode = if ($player -match '(?m)^  AndroidBundleVersionCode: (\d+)') { [int] $Matches[1] } else { 0 }
