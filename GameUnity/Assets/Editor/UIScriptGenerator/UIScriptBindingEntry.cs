@@ -226,25 +226,14 @@ namespace DGame
         public static IReadOnlyList<string> GenerateBindings(UIBindComponent bind)
         {
             var stage = PrefabStageUtility.GetPrefabStage(bind.gameObject);
-            GameObject root;
-            string label;
-            if (stage != null)
+            var assetPath = SourceAssetPath(bind);
+            if (stage == null && !string.IsNullOrEmpty(assetPath))
             {
-                root = stage.prefabContentsRoot;
-                label = stage.assetPath;
-            }
-            else
-            {
-                var assetPath = SourceAssetPath(bind);
-                if (!string.IsNullOrEmpty(assetPath))
-                {
-                    return GenerateBindings(assetPath);
-                }
-                root = bind.transform.root.gameObject;
-                label = root.name;
+                return GenerateBindings(assetPath);
             }
 
-            var written = ApplyPlans(PlanOrThrow(root, label), out bool listChanged);
+            var root = stage != null ? stage.prefabContentsRoot : bind.transform.root.gameObject;
+            var written = ApplyPlans(PlanOrThrow(root, BindingLabel(bind)), out bool listChanged);
             if (listChanged)
             {
                 EditorSceneManager.MarkSceneDirty(root.scene);
