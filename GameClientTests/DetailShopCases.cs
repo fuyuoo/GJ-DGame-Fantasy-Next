@@ -16,6 +16,11 @@ internal static class DetailShopCases
         (nameof(BackpackLastSaleStopsShopNavigationBeforeLanding), BackpackLastSaleStopsShopNavigationBeforeLanding),
         (nameof(BuyingFromTheDetailSubmitsAShelfPurchase), BuyingFromTheDetailSubmitsAShelfPurchase),
         (nameof(DetailRapidPurchasesSettleEachAvailablePiece), DetailRapidPurchasesSettleEachAvailablePiece),
+        (nameof(DetailBuyHoldIgnoresShopPurchases), DetailBuyHoldIgnoresShopPurchases),
+        (nameof(DetailBuyHoldWaitsForEveryDirectLanding), DetailBuyHoldWaitsForEveryDirectLanding),
+        (nameof(DetailBuySettlesAfterClosingOrSwitchingLayers), DetailBuySettlesAfterClosingOrSwitchingLayers),
+        (nameof(DetailBuyRecoversWithDelayedLandings), DetailBuyRecoversWithDelayedLandings),
+        (nameof(DetailBuyRecoversWithImmediateLandings), DetailBuyRecoversWithImmediateLandings),
         (nameof(GoShopVisibility), GoShopVisibility),
         (nameof(OrderRequirementShowsTheShopBadge), OrderRequirementShowsTheShopBadge),
         (nameof(ShelfSlotMarksOrderPieces), ShelfSlotMarksOrderPieces)
@@ -173,10 +178,12 @@ internal static class DetailShopCases
         var slot = board.View.Data.ShelfSlots[0];
         int diamond = board.View.Data.Diamond;
         Open(board, slot.Piece, MergeDetailContext.Order);
+        var shown = Card(board, slot.Piece, "首购前").Sale;
         Check.True(board.Logic.BuyDetailPiece(slot.Piece, out var rejection), "直购被接受");
         Check.Equal(MergeRejection.None, rejection, "接受时没有拒绝原因");
         var command = board.Session.Submitted[^1].Command;
         Check.Equal((MergeCommandType.BuyShelfPiece, 1, 0), (command.Kind, command.A, command.B), "提交买货架棋子：货架版本 1、格 0");
+        Check.Equal((shown.Revision, shown.Slot), (command.A, command.B), "提交的批次与格下标是链卡所示");
         Check.Equal(diamond - slot.Price, board.View.Data.Diamond, "扣钻立即显示");
         Check.True(board.View.Data.ShelfSlots[0].SoldOut, "货架格按最新状态已售罄");
         Check.True(Card(board, slot.Piece, "落地前").OnSale, "入仓落地前链卡的购买按钮保留");
@@ -186,6 +193,7 @@ internal static class DetailShopCases
             Check.Equal(MergeRejection.SoldOut, sold, "提示售罄");
         }, MergeRejection.SoldOut, "#51000052");
         Check.Equal(diamond - slot.Price, board.View.Data.Diamond, "连点只扣一次钻石");
+        Check.Equal(1, DepotFlights(board).Length, "连点只起飞一次");
         Check.True(Card(board, slot.Piece, "连点后").OnSale, "连点被拒不提前刷新链卡");
 
         var stored = board.View.Pending.Single(play => play.Event.Kind == MergeEventKind.RewardStored);
@@ -249,8 +257,11 @@ internal static class DetailShopCases
         for (int i = 0; i < count; i++)
         {
             int expectedPrice = i == 0 ? Math.Max(1, original * ShelfDiscountRate / 10000) : original;
-            Check.Equal(expectedPrice, Card(board, piece, "连购").Sale.Price, $"第 {i + 1} 次点击前显示当前价");
+            var shown = Card(board, piece, "连购").Sale;
+            Check.Equal(expectedPrice, shown.Price, $"第 {i + 1} 次点击前显示当前价");
             Check.True(board.Logic.BuyDetailPiece(piece, out _), $"库存内第 {i + 1} 次购买被接受");
+            var command = board.Session.Submitted[^1].Command;
+            Check.Equal((shown.Revision, shown.Slot), (command.A, command.B), $"第 {i + 1} 次提交的批次与格下标是链卡所示");
             diamond -= expectedPrice;
             Check.Equal(diamond, data.Diamond, "每件按当前价格立即扣钻");
             Check.Equal(count - i - 1, data.ShelfSlots[index].Remaining, "每次扣一件库存");
@@ -262,12 +273,181 @@ internal static class DetailShopCases
         for (int i = 0; i < count; i++)
         {
             Check.True(Card(board, piece, "飞行中").OnSale, "全部落地前保持链卡");
+            Check.Equal(i, data.DepotCount, $"第 {i + 1} 件落地前仓角标不变");
             flights[i].Land();
             Check.Equal(i + 1, data.DepotCount, "每件落地时仓角标加一");
         }
         ExpectNoBuy(Card(board, piece, "全部落地"), "售罄");
         board.View.CompleteAll();
         board.AssertShows(board.Session.State, "连购结算后");
+    }
+
+    /// <summary>入仓飞行（买货架棋子的 <see cref="MergeEventKind.RewardStored"/>），按开始顺序。</summary>
+    private static FakePlayback[] DepotFlights(Board board) =>
+        board.View.Plays.Where(play => play.Event.Kind == MergeEventKind.RewardStored).ToArray();
+
+    /// <summary>链卡仍有购买按钮，格、价与批次是 <paramref name="quote"/>（上次显示的报价）。</summary>
+    private static void ExpectHeld(Board board, int piece, MergeShelfSale quote, string what)
+    {
+        var card = Card(board, piece, what);
+        Check.True(card.OnSale, $"{what}：保留购买按钮");
+        Check.Equal((quote.Slot, quote.Price, quote.Revision), (card.Sale.Slot, card.Sale.Price, card.Sale.Revision), $"{what}：保留上次的格、价与批次");
+    }
+
+    /// <summary>只从商城买走一格的最后一件：详情页同一棋子的链卡按最新货架立即移除按钮，不等入仓落地。</summary>
+    private static void DetailBuyHoldIgnoresShopPurchases()
+    {
+        var board = ShelfBoard();
+        int piece = board.View.Data.ShelfSlots[0].Piece;
+        Open(board, piece);
+        Check.True(Card(board, piece, "购买前").OnSale, "第 0 格在售");
+        Check.True(board.Logic.BuyShelfPiece(0, out _), "商城买走第 0 格唯一一件");
+        Check.Equal(1, DepotFlights(board).Count(play => !play.Completed), "普通购买在飞");
+        ExpectNoBuy(Card(board, piece, "普通购买飞行中"), "普通购买不产生详情暂留");
+        board.View.CompleteAll();
+        ExpectNoBuy(Card(board, piece, "普通购买落地后"), "落地后仍按最新货架");
+        Check.Sequence([piece], board.Session.State.RewardDepot, "入仓一次");
+    }
+
+    /// <summary>
+    /// 两笔直购（第 0 格唯一一件、第 1 格最后一件）中间夹一笔商城购买：无关的商城入仓先落地不解除暂留，
+    /// 一笔直购落地后另一笔仍在飞时两张链卡都保留，两笔都落地后按最新货架重算。
+    /// </summary>
+    private static void DetailBuyHoldWaitsForEveryDirectLanding()
+    {
+        var board = ShelfBoard(settings: Settings(initialDiamond: 1000));
+        var data = board.View.Data;
+        int first = data.ShelfSlots[0].Piece, second = data.ShelfSlots[1].Piece;
+        Check.Equal((1, 2), (data.ShelfSlots[0].Remaining, data.ShelfSlots[1].Remaining), "受控货架：第 0 格 1 件、第 1 格 2 件");
+
+        Open(board, first, MergeDetailContext.Order);
+        var firstQuote = Card(board, first, "第一笔直购前").Sale;
+        Check.True(board.Logic.BuyDetailPiece(first, out _), "直购第 0 格");
+        Check.True(board.Logic.BuyShelfPiece(1, out _), "商城买第 1 格一件");
+        Open(board, second, MergeDetailContext.Order);
+        var secondQuote = Card(board, second, "第二笔直购前").Sale;
+        Check.Equal((1, 1), (secondQuote.Slot, data.ShelfSlots[1].Remaining), "第 1 格剩最后一件");
+        Check.True(board.Logic.BuyDetailPiece(second, out _), "直购第 1 格最后一件");
+        Check.True(data.ShelfSlots[0].SoldOut && data.ShelfSlots[1].SoldOut, "两格按最新状态都已售罄");
+
+        var flights = DepotFlights(board);
+        Check.Sequence([0, 1, 1], flights.Select(play => play.Command.B), "三笔各一次飞行：直购第 0 格、商城第 1 格、直购第 1 格");
+        Check.Equal(0, data.DepotCount, "全部在飞");
+
+        flights[1].Land();
+        Check.Equal(1, data.DepotCount, "商城入仓先落地");
+        ExpectHeld(board, second, secondQuote, "无关入仓落地后的第 1 格");
+        Open(board, first, MergeDetailContext.Order);
+        ExpectHeld(board, first, firstQuote, "无关入仓落地后的第 0 格");
+
+        flights[0].Land();
+        Check.Equal(2, data.DepotCount, "第一笔直购落地");
+        ExpectHeld(board, first, firstQuote, "第二笔仍在飞时的第 0 格");
+        Open(board, second, MergeDetailContext.Order);
+        ExpectHeld(board, second, secondQuote, "第二笔仍在飞时的第 1 格");
+
+        flights[2].Land();
+        Check.Equal(3, data.DepotCount, "第二笔直购落地");
+        ExpectNoBuy(Card(board, second, "全部落地"), "两笔都落地后按最新货架：第 1 格");
+        Open(board, first, MergeDetailContext.Order);
+        ExpectNoBuy(Card(board, first, "全部落地"), "两笔都落地后按最新货架：第 0 格");
+        board.View.CompleteAll();
+        Check.Sequence([first, second, second], board.Session.State.RewardDepot, "按提交顺序各入仓一次");
+        board.AssertShows(board.Session.State, "交错入仓结算后");
+    }
+
+    /// <summary>买完链 15 的 45 后点链卡切到 46、再关详情：已接受的入仓仍逐笔落地，重新打开时按最新货架。</summary>
+    private static void DetailBuySettlesAfterClosingOrSwitchingLayers()
+    {
+        var board = ShelfBoard(settings: Settings(initialDiamond: 1000));
+        var data = board.View.Data;
+        int slot = SlotOf(board, ShelfChainTop);
+        int count = data.ShelfSlots[slot].Remaining;
+        Open(board, ShelfChainTop);
+        for (int i = 0; i < count; i++)
+            Check.True(board.Logic.BuyDetailPiece(ShelfChainTop, out _), $"直购 45 第 {i + 1} 件");
+        var quote = Card(board, ShelfChainTop, "买完").Sale;
+        Check.True(data.ShelfSlots[slot].SoldOut, "45 已售罄");
+
+        board.Logic.ShowDetailPiece(ShelfChainLow);
+        Check.True(data.Detail is { PieceId: ShelfChainLow, Depth: 1 }, "点链卡切到 46，不加层");
+        ExpectHeld(board, ShelfChainTop, quote, "切层后");
+        board.Logic.CloseDetail();
+        Check.Equal(null, data.Detail, "关闭详情");
+
+        var flights = DepotFlights(board);
+        Check.Equal(count, flights.Length, "每笔直购一次飞行");
+        for (int i = 0; i < count; i++)
+        {
+            Check.Equal(i, data.DepotCount, $"第 {i + 1} 件落地前");
+            flights[i].Land();
+            Check.Equal(i + 1, data.DepotCount, $"关详情后第 {i + 1} 件仍落地");
+        }
+        board.View.CompleteAll();
+        Check.Sequence(Enumerable.Repeat(ShelfChainTop, count), board.Session.State.RewardDepot, "每件入仓一次");
+        Open(board, ShelfChainTop);
+        ExpectNoBuy(Card(board, ShelfChainTop, "全部落地后重开"), "按最新货架");
+    }
+
+    /// <summary>入仓表现挂起（由测试决定落地）时的切后台、快照恢复与迟到回调。</summary>
+    private static void DetailBuyRecoversWithDelayedLandings() => DetailBuyRecovers(atOnce: false);
+
+    /// <summary>入仓表现同步落地并完成（<see cref="FakeView.CompletesAtOnce"/>）时的切后台、快照恢复与迟到回调。</summary>
+    private static void DetailBuyRecoversWithImmediateLandings() => DetailBuyRecovers(atOnce: true);
+
+    /// <summary>
+    /// 直购第 0 格唯一一件后：切后台（跳到终态并重算）详情保留、链卡按最新货架；快照恢复关详情并清栈；
+    /// 旧落地回调再次到达不加仓角标、不重复入仓。
+    /// </summary>
+    private static void DetailBuyRecovers(bool atOnce)
+    {
+        string mode = atOnce ? "同步完成" : "延迟完成";
+        var board = ShelfBoard();
+        board.View.CompletesAtOnce = atOnce;
+        var data = board.View.Data;
+        int piece = data.ShelfSlots[0].Piece;
+        Open(board, piece);
+        var quote = Card(board, piece, $"{mode}：购买前").Sale;
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), $"{mode}：直购第 0 格");
+        var flight = DepotFlights(board).Single();
+        Check.Equal(atOnce ? 1 : 0, data.DepotCount, $"{mode}：提交后仓角标");
+        if (atOnce)
+            ExpectNoBuy(Card(board, piece, $"{mode}：已落地"), $"{mode}：落地即按最新货架");
+        else
+            ExpectHeld(board, piece, quote, $"{mode}：飞行中");
+
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        Check.True(data.Detail != null && data.Detail.PieceId == piece && data.Detail.Depth == 1, $"{mode}：切后台后详情保留");
+        ExpectNoBuy(Card(board, piece, $"{mode}：切后台后"), $"{mode}：切后台后链卡按最新货架");
+        Check.Equal(1, data.DepotCount, $"{mode}：切后台后仓角标按最新状态");
+
+        int submitted = board.Session.Submitted.Count;
+        flight.Land();
+        flight.Complete();
+        Check.Equal(1, data.DepotCount, $"{mode}：切后台后旧落地回调不加角标");
+        Check.Sequence([piece], board.Session.State.RewardDepot, $"{mode}：切后台后旧落地回调不重复入仓");
+        Check.Equal(submitted, board.Session.Submitted.Count, $"{mode}：旧回调不提交");
+
+        // 快照恢复：第 0 格的直购在飞（同步完成时已落地）时按同一份权威状态恢复。
+        board = ShelfBoard();
+        board.View.CompletesAtOnce = atOnce;
+        data = board.View.Data;
+        piece = data.ShelfSlots[0].Piece;
+        Open(board, piece);
+        Check.True(board.Logic.BuyDetailPiece(piece, out _), $"{mode}：恢复前直购第 0 格");
+        flight = DepotFlights(board).Single();
+        board.Session.Restore(board.Session.Game.Clone());
+        Check.Equal(null, data.Detail, $"{mode}：快照恢复关详情");
+        Check.Equal(1, data.DepotCount, $"{mode}：恢复后仓角标按恢复的状态");
+        flight.Land();
+        flight.Complete();
+        Check.Equal(1, data.DepotCount, $"{mode}：恢复后旧落地回调不加角标");
+        Check.Sequence([piece], board.Session.State.RewardDepot, $"{mode}：恢复后旧落地回调不重复入仓");
+        board.Logic.CloseDetail();
+        Check.Equal(0, data.Hints.Count, $"{mode}：返回栈已清空，再关没有效果");
+        Check.Equal(1, Open(board, piece).Depth, $"{mode}：再打开只有一层");
+        ExpectNoBuy(Card(board, piece, $"{mode}：恢复后重开"), $"{mode}：恢复后链卡按最新货架");
     }
 
     /// <summary>
