@@ -10,8 +10,8 @@ import types
 import unittest
 from unittest import mock
 
-from workflow_testing import MAIN_ENV, TempProjectTestCase, git_worktree, link_dir, write_files
-from workflow_lib import core, gate
+from workflow_testing import MAIN_ENV, TempProjectTestCase, git_worktree, write_files
+from workflow_lib import core, gate, worktree_env
 
 REAL_EXECUTE = core.Run.execute
 EDITOR_ASSEMBLY = "DGame.Tooling.Editor.Tests"
@@ -257,8 +257,8 @@ class GateBlocksOnMissingEnvTests(GateTestCase):
 
     def test_skill_entry_copy_missing_or_elsewhere_only_hint(self):
         worktree = self.project_path.parent
-        link_dir(worktree / ".claude/skills/alpha", worktree / ".agents/skills/alpha")  # present，不提示
-        link_dir(worktree / ".claude/skills/beta", self.main / ".agents/skills/beta")
+        worktree_env.make_link(worktree / ".agents/skills/alpha", worktree / ".claude/skills/alpha")  # present，不提示
+        worktree_env.make_link(self.main / ".agents/skills/beta", worktree / ".claude/skills/beta")
         write_files(worktree, {".claude/skills/gamma/SKILL.md": "old copy\n"})
         result = self.gate()
         self.assertEqual(result.steps[gate.ENV_STEP]["status"], "passed")

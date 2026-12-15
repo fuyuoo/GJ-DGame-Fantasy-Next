@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import shutil
 
+from .checks import AUXILIARY_SKILLS
 from .core import blocked
 
 APPLY_COMMAND = "python -X utf8 .agents/scripts/workflow.py worktree-env --apply"
@@ -63,10 +64,11 @@ def is_link(path):
 
 
 def skill_names(repo):
-    """Same filter as link_claude_skills.ps1: directories with SKILL.md under .agents/skills, except skill-creator."""
+    """The skill-entry filter (link_claude_skills.ps1 mirrors it): directories with SKILL.md under .agents/skills,
+    except AUXILIARY_SKILLS."""
     root = repo / SKILLS
     return sorted(path.name for path in root.iterdir()
-                  if path.is_dir() and path.name != "skill-creator" and (path / "SKILL.md").is_file())
+                  if path.is_dir() and path.name not in AUXILIARY_SKILLS and (path / "SKILL.md").is_file())
 
 
 def skill_items(repo):
@@ -129,19 +131,28 @@ def editor_running(run):
 
 def relink(path, source, status):
     """missing 建链接；elsewhere 先删链接本身；copy 先确认是普通目录、不是链接，再删副本目录。"""
-    if status == "elsewhere":
-        os.rmdir(path) if os.name == "nt" else os.unlink(path)  # 只删链接，不碰它指向的目录
+    if status == "elsewhere":  # 只删链接，不碰它指向的目录
+        if os.name == "nt":
+            os.rmdir(path)
+        else:
+            os.unlink(path)
     elif status == "copy":
         if is_link(path) or not path.is_dir():
             return "manual"
         shutil.rmtree(path)
+    make_link(source, path)
+    return RELINKED[status]
+
+
+def make_link(source, path):
+    """Directory link path → source: a Junction on Windows (no admin rights, same as link_claude_skills.ps1),
+    a symlink elsewhere."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
-        import _winapi  # 与 link_claude_skills.ps1 一样用 Junction，不需要管理员权限
+        import _winapi
         _winapi.CreateJunction(str(source), str(path))
     else:
         os.symlink(source, path, target_is_directory=True)
-    return RELINKED[status]
 
 
 def sync(run, apply):

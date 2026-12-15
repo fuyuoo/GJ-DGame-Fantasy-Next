@@ -1,6 +1,5 @@
 """Shared test support: puts workflow_lib on sys.path and gives each test a temporary Unity project."""
 
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -19,7 +18,7 @@ MAIN_ENV = {
     "GameConfig/GenerateTool_Binary/path_define.bat": "stale main bat\n",
     "GameConfig/GenerateTool_Binary/path_define.sh": "stale main sh\n",
 }
-# 已跟踪的项目技能；skill-creator 与没有顶层 SKILL.md 的 mattpocock 不算技能入口（与 link_claude_skills.ps1 相同筛选）。
+# 已跟踪的项目技能；skill-creator 与没有顶层 SKILL.md 的 mattpocock 不算技能入口（筛选见 worktree_env.skill_names）。
 SKILLS = ("alpha", "beta", "delta", "gamma")
 TRACKED_SKILLS = {**{f".agents/skills/{name}/SKILL.md": f"{name} skill\n" for name in SKILLS},
                   ".agents/skills/alpha/references/guide.md": "alpha guide\n",
@@ -32,16 +31,6 @@ def write_files(root, files):
         path = Path(root) / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8", newline="\n")
-
-
-def link_dir(link, target):
-    """Directory link made the way link_claude_skills.ps1 does: Junction on Windows, symlink elsewhere."""
-    link.parent.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        import _winapi
-        _winapi.CreateJunction(str(target), str(link))
-    else:
-        os.symlink(target, link, target_is_directory=True)
 
 
 def git_worktree(root):

@@ -7,7 +7,7 @@ from pathlib import Path
 import types
 import unittest
 
-from workflow_testing import MAIN_ENV, SKILLS, TempProjectTestCase, git_worktree, link_dir, write_files
+from workflow_testing import MAIN_ENV, SKILLS, TempProjectTestCase, git_worktree, write_files
 from workflow_lib import core, worktree_env
 
 BINARY = "GameConfig/GenerateTool_Binary"
@@ -99,8 +99,8 @@ class WorktreeEnvTests(TempProjectTestCase):
 
     def test_skill_entries_four_states_apply_fixes_each_and_leaves_the_rest(self):
         links = self.worktree / LINKS
-        link_dir(links / "alpha", self.worktree / ".agents/skills/alpha")  # present
-        link_dir(links / "beta", self.main / ".agents/skills/beta")  # elsewhere：指向主 checkout
+        worktree_env.make_link(self.worktree / ".agents/skills/alpha", links / "alpha")  # present
+        worktree_env.make_link(self.main / ".agents/skills/beta", links / "beta")  # elsewhere：指向主 checkout
         write_files(links, {"gamma/SKILL.md": "old copy\n", "gamma/stale.md": "stale\n",  # copy：脚本生成的旧副本
                             "notes.txt": "mine\n", "retired/SKILL.md": "retired\n"})  # 不对应任何技能
         sources = {root: snapshot(root / ".agents/skills") for root in (self.main, self.worktree)}
@@ -141,7 +141,7 @@ class WorktreeEnvTests(TempProjectTestCase):
 
     def test_linked_skills_folder_is_not_written_through(self):
         write_files(self.main, {f"{LINKS}/alpha/SKILL.md": "main copy\n"})
-        link_dir(self.worktree / LINKS, self.main / LINKS)  # 整个 .claude/skills 指向主 checkout
+        worktree_env.make_link(self.main / LINKS, self.worktree / LINKS)  # 整个 .claude/skills 指向主 checkout
         result = self.env(apply=True)
         self.assertEqual(result.code, 0)
         self.assertEqual({result.items[f"{LINKS}/{name}"]["status"] for name in SKILLS}, {"manual"})
