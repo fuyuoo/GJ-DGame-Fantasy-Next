@@ -49,6 +49,7 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 |---|---|
 | 工程状态和查询 | `editor_status` 核对工程路径与状态，使用对应场景/对象/资源查询工具 |
 | Editor 编译 | CLI：`test status` → `script recompile` → `script recompile_status`；MCP：`test_status` → `script_recompile` → `script_recompile_status` |
+| 等域重载结束 | `python -X utf8 .agents/scripts/workflow.py editor-wait [--timeout 秒]`：Refresh、`asset_import`、编译、进出 Play、切平台、HybridCLR 生成、导表后的刷新之后先跑它。只读轮询本 checkout 的 `editor status`，稳定满规则文件 `EditorRules.json` 的窗口返回 0；到期 124，再发一次；CLI 或规则文件缺失、工程不符、断开返回 2。期限默认与上限 170 秒，不建报告目录、不持锁。规则见 [域重载](skills/unity-cli/references/operations.md#域重载) |
 | 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`。Editor 模式同步返回结果，PlayMode 异步启动后轮询 `test status`。先选真实用例，再核对本次终态和数量 |
 | 玩家文案、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）；`BundleAssetTests` 检查收集范围内文件名唯一和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改 `GameLogic` 界面文案或增改 `BundleAssets` 资源后运行 |
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |

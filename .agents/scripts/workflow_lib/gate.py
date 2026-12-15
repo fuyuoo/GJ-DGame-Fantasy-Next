@@ -9,7 +9,7 @@ import time
 import uuid
 
 from . import checks, worktree_env
-from .core import WorkflowError, blocked, output_tail, read_json
+from .core import WorkflowError, blocked, editor_rules, output_tail, read_json
 
 ENV_STEP = "worktree-env"  # 在 worktree 里开跑前的只读环境检查；主 checkout 直接通过
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
@@ -184,16 +184,7 @@ class UnityEditor:
 
     def rules(self):
         """Deadlines and the process margin from the script's rules file; missing or broken blocks."""
-        path = self.scripts / "EditorRules.json"
-        try:
-            rules = read_json(path)
-        except WorkflowError:
-            rules = None
-        bad = [key for key in RULE_KEYS
-               if not isinstance(rules, dict) or type(rules.get(key)) is not int or rules[key] < 0]
-        if bad:
-            blocked(f"规则文件缺失或损坏：{path}（{'、'.join(bad)} 缺失或无效）")
-        return rules
+        return editor_rules(self.run.context.repo, RULE_KEYS)
 
     def script(self, mode, deadline, *extra):
         """One Run-UnityOnline.ps1 call in a new run directory; the process limit is its deadline plus the rules margin.

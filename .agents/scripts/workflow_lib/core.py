@@ -52,6 +52,23 @@ def read_json(path):
         raise WorkflowError(f"Cannot read JSON {path}: {exc}") from exc
 
 
+# 联机脚本旁的 Editor 规则文件：联机脚本、合并门槛与 editor-wait 三方共读。
+EDITOR_RULES = Path("GameServer") / "Tests" / "MergeAuthority" / "EditorRules.json"
+
+
+def editor_rules(repo, keys):
+    """The named non-negative integer rules from EditorRules.json; a missing or broken file blocks with its path."""
+    path = Path(repo) / EDITOR_RULES
+    try:
+        rules = read_json(path)
+    except WorkflowError:
+        rules = None
+    bad = [key for key in keys if not isinstance(rules, dict) or type(rules.get(key)) is not int or rules[key] < 0]
+    if bad:
+        blocked(f"规则文件缺失或损坏：{path}（{'、'.join(bad)} 缺失或无效）")
+    return rules
+
+
 # Run.save 替换 report.json 时，Windows 上读报告、杀毒或索引的进程可能短时占用目标（#264）。
 # 32 共享冲突、33 锁冲突；5 拒绝访问可能是占用，也可能是真权限问题，所以耗尽后原样抛出、不改写成“被占用”。
 REPLACE_BUSY_WINERRORS = (5, 32, 33)
