@@ -3232,7 +3232,6 @@ MonoBehaviour:
   - {fileID: 7029204698770895691}
   - {fileID: 1293395889796390251}
   - {fileID: 66457785511742828}
-  - {fileID: 2919453364417229581}
   - {fileID: 261415222251609809}
   - {fileID: 3484985640973115219}
   - {fileID: 7955663169400580665}
@@ -5510,7 +5509,7 @@ GameObject:
   - component: {fileID: 5316183973681572173}
   - component: {fileID: 2919453364417229581}
   m_Layer: 5
-  m_Name: m_imgBagFrame
+  m_Name: BagFrame
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
