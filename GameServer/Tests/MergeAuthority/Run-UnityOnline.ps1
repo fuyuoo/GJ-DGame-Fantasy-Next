@@ -46,7 +46,7 @@ New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 # 查询失败：只读查询非零退出或输出无法解析（含场景响应）；到期：某次等待（含状态文件等待）超过期限。
 # 轮询与查询失败只在 $read 里计，到期只在 $wait 里计。
 $diag = [pscustomobject]@{ Current = '预检'; Isolated = $false; Stages = [ordered]@{}; Last = [ordered]@{}; LastFailure = $null
-                           Editor = $null; RecompileCalls = 0; CodeLoadCount = $null }
+                           RecompileCalls = 0; CodeLoadCount = $null }
 foreach ($name in '预检', '编译', '编译后核对', '服务启动', '服务启动后核对', 'PlayMode') {
     $diag.Stages[$name] = [pscustomobject]@{ Watch = [Diagnostics.Stopwatch]::new(); Polls = 0; QueryFailures = 0; Expired = 0 }
 }
@@ -105,7 +105,7 @@ $prop = { param($Object, [string] $Name) if ($null -ne $Object -and $Object.PSOb
 # 规则文件（与门槛、editor-wait 共读）：测试状态清单、查询失败上限、轮询与重查间隔；缺失、无法解析或缺项都 blocked。
 # 与 core.editor_rules 同口径：pollSeconds 和各 *DeadlineSeconds 须大于 0（0 会紧密轮询或立即到期），次数可以为 0。
 $rules = try { Get-Content -LiteralPath $rulesFile -Raw | ConvertFrom-Json } catch { $null }
-$broken = @(
+$badRules = @(
     foreach ($name in 'busyTestStatuses', 'idleTestStatuses') { if (-not @(& $prop $rules $name | Where-Object { $_ -is [string] }).Count) { $name } }
     foreach ($name in 'maxQueryFailures', 'pollSeconds', 'compileFailedRechecks', 'compileFailedRecheckSeconds', 'onlineDeadlineSeconds') {
         $value = & $prop $rules $name
@@ -113,7 +113,7 @@ $broken = @(
         if ($value -isnot [long] -or $value -lt $floor) { $name }
     }
 )
-if ($broken.Count) { throw "blocked: 规则文件缺失或损坏：$rulesFile（$($broken -join '、') 缺失或无效）" }
+if ($badRules.Count) { throw "blocked: 规则文件缺失或损坏：$rulesFile（$($badRules -join '、') 缺失或无效）" }
 if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds = $rules.onlineDeadlineSeconds }
 
 $given = Resolve-Path -LiteralPath $ProjectPath -ErrorAction SilentlyContinue
@@ -197,6 +197,20 @@ $assertProject = {
     }
 }.GetNewClosure()
 
+# 读一次 editor status 并核对工程；读不到即 blocked。
+$readEditor = {
+    $editor = & $read @('editor', 'status')
+    if ($null -eq $editor) { throw "blocked: Unity Editor 未连接或无响应（$(& $failureText)）" }
+    & $assertProject $editor
+    $editor
+}.GetNewClosure()
+
+# Editor 已稳定：ready、不在编译、不在域重载。
+$settled = {
+    param($State)
+    $State.status -eq 'ready' -and -not (& $prop $State 'compiling') -and -not (& $prop $State 'domainReloadInProgress')
+}.GetNewClosure()
+
 # 等待：轮询只读状态直到 $Done 为真；$Arguments 为空时只按间隔求 $Done（如状态文件）。
 # 查询连续失败超过上限或整次运行的总期限用尽时 blocked，不重发触发命令；$Expiry 替换默认的到期说明。
 $wait = {
@@ -238,15 +252,13 @@ $checkScenes = {
 }.GetNewClosure()
 
 # 编译前、编译重载后、服务启动后和每段 PlayMode 启动前都核对：工程、Editor 就绪、测试空闲、场景已保存、夹具。
+# 返回这次读到的 editor status（编译后核对从中取 codeLoadCount）。
 $check = {
     param([switch] $OwnFixture)
     if (-not $OwnFixture -and (Test-Path -LiteralPath $fixture)) {
         throw "blocked: 已存在联机夹具：$fixture，可能有另一次联机验收在运行；脚本不删除它"
     }
-    $editor = & $read @('editor', 'status')
-    if ($null -eq $editor) { throw "blocked: Unity Editor 未连接或无响应（$(& $failureText)）" }
-    & $assertProject $editor
-    $diag.Editor = $editor
+    $editor = & $readEditor
     if ($editor.status -ne 'ready') { throw "blocked: Unity Editor 状态为 $($editor.status)，不是 ready" }
     $tests = & $read @('test', 'status', '--detail', 'summary')
     if ($null -eq $tests) { throw "blocked: 无法确定 Unity 测试状态（$(& $failureText)）" }
@@ -254,6 +266,7 @@ $check = {
     if ($tests.Activity -eq 'busy') { throw "blocked: 已有 Unity 测试在运行（test status=$($tests.status)），等它结束；脚本不取消或覆盖" }
     if ($tests.Activity -ne 'idle') { throw "blocked: Unity 测试状态未知：$($tests.status)" }
     & $checkScenes
+    $editor
 }.GetNewClosure()
 
 # 编译错误逐行打到标准输出（异常消息在 pwsh 的错误视图里会被压成一行，门槛也从标准输出取这一段），再以失败结束。
@@ -279,32 +292,29 @@ $compileBroken = {
     if ((& $failed $State) -or (& $prop $State 'compilationFailed')) { $State }
 }.GetNewClosure()
 
-& $check
+$null = & $check
 if ($Mode -eq 'PrecheckOnly') { 'Unity 预检通过'; & $report 'passed'; exit 0 }
 
 & $enter '编译'
 if ($Mode -eq 'SkipCompile') {
     # 不触发编译，只读核对待测的那一版编译结果；不符就 blocked，由调用方先编译。
-    $first = '；先以 -Mode CompileOnly 编译，再用它输出的 codeLoadCount 重跑'
-    $editor = & $read @('editor', 'status')
-    if ($null -eq $editor) { throw "blocked: Unity Editor 未连接或无响应（$(& $failureText)）" }
-    & $assertProject $editor
+    $compileFirstHint = '；先以 -Mode CompileOnly 编译，再用它输出的 codeLoadCount 重跑'
+    $editor = & $readEditor
     $diag.CodeLoadCount = & $prop $editor 'codeLoadCount'
     $diag.Last['codeLoadCount'] = $diag.CodeLoadCount
-    if ($diag.CodeLoadCount -ne $ExpectCodeLoadCount -or $editor.status -ne 'ready' -or (& $prop $editor 'compiling') -or
-        (& $prop $editor 'domainReloadInProgress')) {
-        throw "blocked: 当前代码版本 codeLoadCount=$($diag.CodeLoadCount)、status=$($editor.status)，不是待测的 codeLoadCount=$ExpectCodeLoadCount$first"
+    if ($diag.CodeLoadCount -ne $ExpectCodeLoadCount -or -not (& $settled $editor)) {
+        throw "blocked: 当前代码版本 codeLoadCount=$($diag.CodeLoadCount)、status=$($editor.status)，不是待测的 codeLoadCount=$ExpectCodeLoadCount$compileFirstHint"
     }
     $compile = & $read @('script', 'recompile_status')
-    if ($null -eq $compile) { throw "blocked: 无法确认上次编译结果（$(& $failureText)）$first" }
+    if ($null -eq $compile) { throw "blocked: 无法确认上次编译结果（$(& $failureText)）$compileFirstHint" }
     $diag.Last['compile'] = $compile.status
     if ($compile.status -notin 'completed', 'up_to_date') {
-        throw "blocked: 上次编译状态为 $($compile.status)，不是 completed 或 up_to_date$first"
+        throw "blocked: 上次编译状态为 $($compile.status)，不是 completed 或 up_to_date$compileFirstHint"
     }
-    $broken = & $compileBroken $compile
-    if ($broken) {
-        $count = @(& $prop $broken 'errors' | Where-Object { $_ }).Count
-        throw "blocked: 上次编译未通过（errors $count 条，compilationFailed=$(& $prop $broken 'compilationFailed')）$first"
+    $compileError = & $compileBroken $compile
+    if ($compileError) {
+        $count = @(& $prop $compileError 'errors' | Where-Object { $_ }).Count
+        throw "blocked: 上次编译未通过（errors $count 条，compilationFailed=$(& $prop $compileError 'compilationFailed')）$compileFirstHint"
     }
 } else {
     $diag.RecompileCalls++
@@ -327,17 +337,13 @@ if ($Mode -eq 'SkipCompile') {
         if ($State.status -in 'triggered', 'compiling') { return $false }
         throw "blocked: 编译状态未知：$($State.status)"
     } '等待编译'
-    $broken = & $compileBroken $compile
-    if ($broken) { & $compileFailure $broken }
-    & $wait @('editor', 'status') {
-        param($State)
-        & $assertProject $State
-        $State.status -eq 'ready' -and -not (& $prop $State 'domainReloadInProgress') -and -not (& $prop $State 'compiling')
-    } '等待编译后的域重载' | Out-Null
+    $compileError = & $compileBroken $compile
+    if ($compileError) { & $compileFailure $compileError }
+    & $wait @('editor', 'status') { param($State) & $assertProject $State; & $settled $State } '等待编译后的域重载' | Out-Null
 
     & $enter '编译后核对'
-    & $check
-    $diag.CodeLoadCount = & $prop $diag.Editor 'codeLoadCount'
+    $editor = & $check
+    $diag.CodeLoadCount = & $prop $editor 'codeLoadCount'
     if ($Mode -eq 'CompileOnly') { "Unity 编译通过：codeLoadCount=$($diag.CodeLoadCount)"; & $report 'passed'; exit 0 }
 }
 
@@ -349,7 +355,7 @@ $exercise = {
     # Run-Isolated 回调到这里时 MongoDB 数据目录和服务都已创建；之前抛出的 blocked 只来自 MongoDB 查找，此时什么都还没建。
     $diag.Isolated = $true
     & $enter '服务启动后核对'
-    & $check
+    $null = & $check
     # CreateNew 确保只清理本次运行创建的夹具。
     $file = [IO.File]::Open($fixture, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     try {
@@ -363,10 +369,11 @@ $exercise = {
         $names = if ($TestFilter) { @($TestFilter -split '\|' | ForEach-Object Trim | Where-Object { $_ }) } else { @('') }
         $done = 0
         $runs = [Collections.Generic.List[object]]::new()
+        $printFailures = { $runs | ForEach-Object { $_.Failures } | Write-Output }
         try {
             foreach ($name in $names) {
                 $diag.Last['PlayMode'] = "已结束 $done/$($names.Count) 段"
-                & $check -OwnFixture
+                $null = & $check -OwnFixture
                 $before = if (Test-Path -LiteralPath $statusFile) { (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc } else { [datetime]::MinValue }
                 $filter = if ($name) { @('--filter', $name, '--filter-type', 'testname') }
                           else { @('--filter', 'DGame.MergeBoard.PlayModeTests', '--filter-type', 'assembly') }
@@ -408,12 +415,12 @@ $exercise = {
         } catch {
             # 中途退出（零匹配、blocked 或异常）：先列出前几段已取到的失败，再按原异常结束。
             $stopped = $_
-            $runs | ForEach-Object { $_.Failures } | Write-Output
+            & $printFailures
             throw $stopped
         }
         $sum = { param($key) (@($runs | Where-Object Summary | ForEach-Object { $_.Summary.$key }) | Measure-Object -Sum).Sum }
         if ($runs.Ok -contains $false) {
-            $runs | ForEach-Object { $_.Failures } | Write-Output
+            & $printFailures
             throw "Unity 联机验收未通过：通过 $(& $sum passed)/$(& $sum total)，失败 $(& $sum failed)，跳过 $(& $sum skipped)，不确定 $(& $sum inconclusive)（状态 $(($runs.Status | Select-Object -Unique) -join '、')）"
         }
         Write-Output "Unity 联机验收通过：$(& $sum passed)/$(& $sum total)"
