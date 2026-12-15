@@ -237,15 +237,19 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 链卡在售时显示购买按钮与当前价；点购买钻石立即扣减，链卡图标克隆一份在奖励飞行层（排在详情页之上）飞向临时奖励仓入口，
-    /// 落地前仓角标不变、落地后加一；限购 1 的那格买完后剩余为 0，购买按钮在落地后才消失。截图：带购买按钮的链卡、直购连拍。
+    /// 落地前仓角标不变、落地后加一；限购 1 的那格买完后剩余为 0，购买按钮在落地后才消失。
+    /// 声道空闲时记录这次成功点击加飞行中售罄连点的音效：1100037 两次、1100040 一次（与连点同帧）、1100039 在落地时一次，之后不补播。
+    /// 截图：带购买按钮的链卡、直购连拍、落地后。
     /// </summary>
     [UnityTest]
     public IEnumerator DetailBuyFliesToTheDepot() => Run(OnOrderShelfBoard(DetailBuyFliesToTheDepotSteps));
 
     private static IEnumerator DetailBuyFliesToTheDepotSteps(IMergeBoardSession session, int piece)
     {
+        using var log = new FeedbackLog();
         yield return OpenDetailFromOrder(session, piece);
-        yield return BuyLastDetailPiece(session, piece, "detail-buy");
+        yield return BuyLastDetailPiece(session, piece, "detail-buy", log: log);
+        yield return CaptureSettled("detail-buy-landed");
     }
 
     [UnityTest]
@@ -325,7 +329,12 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(Find("m_btnCloseBag"));
     }
 
-    private static IEnumerator BuyLastDetailPiece(IMergeBoardSession session, int piece, string prefix, Canvas bag = null)
+    /// <summary>
+    /// 直购限购 1 的最后一件并在飞行中再点一次。给了 <paramref name="log"/> 时先等非循环音效都播完（界面音效声道空闲），
+    /// 再核对两次点击与落地的音效时点（见 <see cref="AssertSoldOutTapSounds"/>）。
+    /// </summary>
+    private static IEnumerator BuyLastDetailPiece(IMergeBoardSession session, int piece, string prefix, Canvas bag = null,
+        FeedbackLog log = null)
     {
         var card = ChainCard(piece);
         var buy = Find(card, "m_btnDetailCardBuy");
@@ -350,6 +359,11 @@ public sealed partial class OfflineMergeBoardTests
                     Is.EqualTo(MergeGame.ShelfSlotPrice(session.Rules, session.State, slot).Price.ToString()), cardIcon);
         }
         yield return CaptureSettled($"{prefix}-button");
+        if (log != null)
+            yield return WaitFor(() => Object.FindObjectsOfType<AudioSource>().All(source => !source.isPlaying || source.loop),
+                "商城开关与开窗等非循环音效都播完，界面音效声道空闲", 5);
+        int soundMark = log?.AllSounds.Count ?? 0;
+        var played = new HashSet<int>();
 
         int diamond = int.Parse(Shown("m_textDiamond"));
         int depotBefore = DepotCount();
@@ -379,6 +393,8 @@ public sealed partial class OfflineMergeBoardTests
                     (bag == null || flyCanvas.sortingOrder > bag.sortingOrder)));
                 if (Exists("MergeRewardDepot"))
                     depot = Find(Find("MergeRewardDepot"), "m_imgDepotTop").transform.position;
+                if (log != null)
+                    played.UnionWith(s_buySounds.Where(PlayingClip));
             }, () => FlyingIcons().Length > 0, $"{prefix}-fly", bag == null ? 8 : 12, 0.4f);
         }
         finally
@@ -409,6 +425,38 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(session.State.RewardDepot.Last(), Is.EqualTo(piece), "棋子进临时奖励仓");
         Assert.That(DetailShown(), Is.True, "买完详情页不关");
         Assert.That(flyCanvas.overrideSorting, Is.False, "飞完回到随棋盘页排序");
+        if (log == null)
+            yield break;
+        var landing = (After: depots.Where(item => item.Count == depotBefore).Max(item => item.Frame),
+            Until: depots.Where(item => item.Count == depotBefore + 1).Min(item => item.Frame));
+        yield return AssertSoldOutTapSounds(log, soundMark, played, landing);
+    }
+
+    /// <summary>直购点击、不可购买与到账三条音效。</summary>
+    private static readonly int[] s_buySounds = { MergeSounds.BuyClick, MergeSounds.CannotBuy, SOUND_SHELF_ARRIVE };
+
+    /// <summary>
+    /// 自 <paramref name="mark"/> 起：首购点击 1100037、飞行中售罄连点同帧 1100037 与 1100040、落地帧（仓角标变化的那一帧，
+    /// 在 <paramref name="landing"/> 的最后未变帧与首个已变帧之间）1100039，都是界面音效的发起，并都实际起播；再等 1 秒不补播。
+    /// </summary>
+    private static IEnumerator AssertSoldOutTapSounds(FeedbackLog log, int mark, HashSet<int> played, (int After, int Until) landing)
+    {
+        MergeSoundRecord[] Records() => log.AllSounds.Skip(mark).Where(item => s_buySounds.Contains(item.SoundId)).ToArray();
+        yield return WaitFor(() => played.Contains(SOUND_SHELF_ARRIVE) || PlayingClip(SOUND_SHELF_ARRIVE), "到账音效实际起播", 3);
+        var records = Records();
+        Debug.Log($"[DetailBuySounds] landing={landing} played=[{string.Join(",", played)}]\n{string.Join("\n", records)}");
+        Assert.That(records.Select(item => item.SoundId), Is.EqualTo(new[]
+            { MergeSounds.BuyClick, MergeSounds.BuyClick, MergeSounds.CannotBuy, SOUND_SHELF_ARRIVE }),
+            "成功点击加售罄连点：1100037 两次、1100040 一次，落地 1100039 一次");
+        Assert.That(records.Select(item => (item.Cause, item.Outcome)),
+            Is.All.EqualTo((MergeSoundCause.Window, MergeSoundOutcome.Requested)), "都是界面音效的发起");
+        Assert.That(records[1].Frame, Is.GreaterThan(records[0].Frame), "连点在首购之后的帧");
+        Assert.That(records[2].Frame, Is.EqualTo(records[1].Frame), "售罄连点的不可购买与点击同帧");
+        Assert.That(records[3].Frame, Is.InRange(landing.After, landing.Until).And.GreaterThan(records[2].Frame),
+            "到账音效在落地帧发起");
+        Assert.That(played, Is.SupersetOf(new[] { MergeSounds.BuyClick, MergeSounds.CannotBuy }), "点击与不可购买都实际起播");
+        yield return new WaitForSecondsRealtime(1f);
+        Assert.That(Records(), Has.Length.EqualTo(records.Length), "过期回调不补播");
     }
 
     /// <summary>货架进入，用受控限购两件的格子连续直购。每次按当前价扣钻，落地后返回同一批货架。</summary>
