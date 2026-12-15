@@ -448,12 +448,11 @@ namespace DGame
 
         private static bool WriteStub(UIBindComponent source, BindSettings settings)
         {
-            string path = settings.ImpCodePath?.Replace("\\", "/");
-            if (string.IsNullOrEmpty(settings.ClassName) || string.IsNullOrEmpty(path))
+            if (string.IsNullOrEmpty(settings.ClassName) || string.IsNullOrEmpty(settings.ImpCodePath))
             {
                 return false;
             }
-            var filePath = Path.Combine(path, $"{settings.ClassName}.cs").Replace("\\", "/");
+            var filePath = settings.ImpFilePath;
             if (File.Exists(filePath))
             {
                 return false;
@@ -461,7 +460,7 @@ namespace DGame
 
             var plan = PlanBinding(source.transform, BindingLabel(source));
             ThrowIfErrors(plan.Errors);
-            Directory.CreateDirectory(path);
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath));
             File.WriteAllText(filePath, RenderStub(plan, settings.ClassName), Encoding.UTF8);
             if (filePath.StartsWith("Assets/"))
             {

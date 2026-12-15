@@ -74,6 +74,8 @@ namespace DGame
 
             public string GenFilePath => $"{GenCodePath.Replace("\\", "/").TrimEnd('/')}/{ClassName}_Gen.g.cs";
 
+            public string ImpFilePath => $"{ImpCodePath.Replace("\\", "/").TrimEnd('/')}/{ClassName}.cs";
+
             /// <summary>路径字段的默认值（取生成器设置），其他字段为 null。</summary>
             public static string DefaultPath(string field) => field switch
             {
@@ -261,7 +263,7 @@ namespace DGame
             var settings = BindSettings.Read(source);
             if (settings.IsGenImpClass && WriteStub(source, settings))
             {
-                written.Add(Path.Combine(settings.ImpCodePath, $"{settings.ClassName}.cs").Replace("\\", "/"));
+                written.Add(settings.ImpFilePath);
             }
             return written;
         }
