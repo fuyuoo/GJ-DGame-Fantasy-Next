@@ -204,6 +204,35 @@ class RegistryTestCase(TempProjectTestCase):
         workbook.close()
         return values
 
+    def write_data(self, relative, sheets):
+        """sheets: {Sheet 名: [(Id, Name), ...] 或 None（非 Luban Sheet）}"""
+        path = self.data / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        workbook = openpyxl.Workbook()
+        workbook.remove(workbook.active)
+        for name, rows in sheets.items():
+            sheet = workbook.create_sheet(name)
+            if rows is None:
+                sheet.append(["说明"])
+                continue
+            sheet.append(["##var", "Id", "Name"])
+            sheet.append(["##type", "int", "string"])
+            sheet.append(["##group", None, None])
+            sheet.append(["##", "编号", "名称"])
+            for row in rows:
+                sheet.append([None, *row])
+        workbook.save(path)
+        workbook.close()
+        return path
+
+    def data_rows(self, relative, sheet_name=None):
+        """Id、Name 两列非空的数据行（第 5 行起）。"""
+        workbook = openpyxl.load_workbook(self.data / relative)
+        sheet = workbook[sheet_name] if sheet_name else workbook.active
+        rows = [tuple(row[1:3]) for row in sheet.iter_rows(min_row=5, values_only=True) if any(row[1:3])]
+        workbook.close()
+        return rows
+
 
 class TableRegisterTests(RegistryTestCase):
     """`table register` / `table unregister` 只动 __tables__.xlsx 的登记行。"""
@@ -332,34 +361,6 @@ class RowKeyTests(RegistryTestCase):
     """`row add` / `update` / `delete` / `get` 按主键定位，覆盖多文件、多 Sheet 表。"""
 
     COMMAND = "row"
-
-    def write_data(self, relative, sheets):
-        """sheets: {Sheet 名: [(Id, Name), ...] 或 None（非 Luban Sheet）}"""
-        path = self.data / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        workbook = openpyxl.Workbook()
-        workbook.remove(workbook.active)
-        for name, rows in sheets.items():
-            sheet = workbook.create_sheet(name)
-            if rows is None:
-                sheet.append(["说明"])
-                continue
-            sheet.append(["##var", "Id", "Name"])
-            sheet.append(["##type", "int", "string"])
-            sheet.append(["##group", None, None])
-            sheet.append(["##", "编号", "名称"])
-            for row in rows:
-                sheet.append([None, *row])
-        workbook.save(path)
-        workbook.close()
-        return path
-
-    def data_rows(self, relative, sheet_name=None):
-        workbook = openpyxl.load_workbook(self.data / relative)
-        sheet = workbook[sheet_name] if sheet_name else workbook.active
-        rows = [tuple(row[1:3]) for row in sheet.iter_rows(min_row=5, values_only=True) if any(row[1:3])]
-        workbook.close()
-        return rows
 
     def test_row_by_key(self):
         self.write_registry((None, "TbKey", "Key", True, "key.xlsx", "Id", None, None, None, None, None),
@@ -518,9 +519,6 @@ class RowKeyTests(RegistryTestCase):
 
 class UpsertOutcomeTests(RegistryTestCase):
     """直接调用按主键 upsert 的函数：四种结果、null 清格、短数组只比给出的列；函数本身不打印。"""
-
-    write_data = RowKeyTests.write_data
-    data_rows = RowKeyTests.data_rows
 
     def setUp(self):
         super().setUp()
@@ -958,10 +956,10 @@ class DataLocationTests(RegistryTestCase):
     def setUp(self):
         super().setUp()
         self.write_registry((None, "TbText", "Text", True, self.FILES, None, None, None, None, None, None))
-        RowKeyTests.write_data(self, "通用/a.xlsx", {"通用": [(1, "一")], "道具": [(2, "二")]})
+        self.write_data("通用/a.xlsx", {"通用": [(1, "一")], "道具": [(2, "二")]})
         self.write_sheet("二合/b.xlsx", "棋子", [("##var", "Id", "Piece"), ("##type", "int", "string"),
                                                 ("##", "编号", "棋子"), (None, 3, "三")])
-        RowKeyTests.write_data(self, "二合/c.xlsx", {"界面": [(4, "四")]})
+        self.write_data("二合/c.xlsx", {"界面": [(4, "四")]})
 
     def test_sheet_across_files(self):
         code, output = self.run_helper("field", "list", "TbText", "--sheet", "棋子")
@@ -975,7 +973,7 @@ class DataLocationTests(RegistryTestCase):
         _, output = self.run_helper("row", "list", "TbText", "--sheet", "没有")
         self.assertIn("Sheet '没有' 不存在", output)
 
-        RowKeyTests.write_data(self, "二合/c.xlsx", {"界面": [(4, "四")], "棋子": [(5, "五")]})
+        self.write_data("二合/c.xlsx", {"界面": [(4, "四")], "棋子": [(5, "五")]})
         for args in (("field", "list"), ("row", "list"), ("row", "get", "--field", "Id", "--value", "3")):
             code, output = self.run_helper(*args[:2], "TbText", *args[2:], "--sheet", "棋子")
             self.assertEqual(code, 1, args)
@@ -1003,7 +1001,7 @@ class DataLocationTests(RegistryTestCase):
         tables, scans, output = counted("TbText", str(self.data / "rows.json"), command="import")
         self.assertEqual((tables, scans), (1, 1))
         self.assertIn("导入完成: 20/20", output)
-        self.assertEqual(len(RowKeyTests.data_rows(self, "二合/c.xlsx")), 21)
+        self.assertEqual(len(self.data_rows("二合/c.xlsx")), 21)
 
 
 if __name__ == "__main__":
