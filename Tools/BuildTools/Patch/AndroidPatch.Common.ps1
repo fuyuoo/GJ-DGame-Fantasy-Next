@@ -441,13 +441,29 @@ function Invoke-PatchRemote($Store, [string[]] $Arguments) {
 }
 
 # 读一个对象：本机目录直接读，测试服经 HTTP 读（与客户端同一条路）。不存在返回 $null。
-function Read-PatchObject($Store, [string] $Key) {
+# HTTP 回读期限按文件长度放宽（#423）：至少 60 秒，按 50 KB/s 计（10 MB 约 204 秒，测试服实测约 450 KB/s）。
+function Get-PatchReadTimeout([long] $Length) { [int] [math]::Max(60, [math]::Ceiling($Length / 51200)) }
+
+# 读一个发布对象；不存在返回 $null。HTTP 读超时的单个文件重试一次，失败信息写明文件与原因（超时或连接失败）。
+# -TimeoutSec 只给测试缩短期限，默认按 -Length 计算。
+function Read-PatchObject($Store, [string] $Key, [long] $Length = 0, [int] $TimeoutSec = 0) {
     if ($Store.Kind -eq 'local') {
         $path = Join-Path $Store.Root $Key
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
         return [pscustomobject]@{ Bytes = [IO.File]::ReadAllBytes($path); CacheControl = $null }
     }
-    $response = Invoke-WebRequest -Uri "$($Store.ReadBase)/$Key" -SkipHttpErrorCheck -TimeoutSec 30 -MaximumRedirection 0
+    $timeout = if ($TimeoutSec -gt 0) { $TimeoutSec } else { Get-PatchReadTimeout $Length }
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            $response = Invoke-WebRequest -Uri "$($Store.ReadBase)/$Key" -SkipHttpErrorCheck -TimeoutSec $timeout -MaximumRedirection 0
+            break
+        } catch {
+            $timedOut = $_.Exception -is [TimeoutException] -or $_.Exception.InnerException -is [TimeoutException]
+            if ($timedOut -and $attempt -lt 2) { continue }
+            $reason = if ($timedOut) { "超时（每次 $timeout 秒，已重试 1 次）" } else { '连接失败' }
+            throw "读取 $Key $reason：$($_.Exception.Message)"
+        }
+    }
     if ($response.StatusCode -eq 404) { return $null }
     if ($response.StatusCode -ne 200) { throw "读取 $Key 返回 HTTP $($response.StatusCode)" }
     $stream = [IO.MemoryStream]::new(); $response.RawContentStream.CopyTo($stream)
@@ -570,7 +586,7 @@ function Invoke-PatchVerify($Env, $Store, $Settings, [string] $Release) {
     }
     if ($payload.drill -and -not $Env.FaultDrill) { $problems.Add('普通渠道里出现故障演练清单') }
     foreach ($file in $payload.files) {
-        $read = Read-PatchObject $Store "$($layout.ReleaseKey)/$($file.path)"
+        $read = Read-PatchObject $Store "$($layout.ReleaseKey)/$($file.path)" ([long] $file.length)
         if (-not $read) { $problems.Add("缺件：$($file.path)"); continue }
         if ($read.Bytes.Length -ne [long] $file.length -or (Get-PatchSha256 $read.Bytes) -ne $file.sha256) { $problems.Add("摘要错误：$($file.path)") }
         if ($Store.Kind -eq 'ssh' -and $read.CacheControl -notmatch 'immutable|max-age=\d{6,}') { $problems.Add("缓存策略：$($file.path) 不是长缓存（$($read.CacheControl)）") }

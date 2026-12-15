@@ -188,6 +188,20 @@ try {
     Check '可撤回到 APK 内置基线' ($b.release -eq 'builtin' -and $null -eq $b.manifest -and @($b.withdrawn) -contains 'r1')
     Check '入口始终只有一份，发布目录有标记' ((Test-Path (Join-Path $store.Root $PatchMarker)) -and -not (Test-Path (Join-Path $store.Root '.entry.lock')))
 
+    '== HTTP 回读期限（#423）'
+    Check '回读期限按长度放宽：10 MB 在 400 KB/s 下来得及，小文件至少 60 秒' ((Get-PatchReadTimeout 10397687) -ge [math]::Ceiling(10397687 / 409600) -and
+        (Get-PatchReadTimeout 11128617) -gt (Get-PatchReadTimeout 10397687) -and (Get-PatchReadTimeout 0) -eq 60) "10397687 字节 → $(Get-PatchReadTimeout 10397687) 秒"
+    # 本机只监听不应答：连接建立（系统代为完成握手）但永远等不到响应，两次请求都超时。
+    $silent = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $silent.Start(); $port = $silent.LocalEndpoint.Port
+    try {
+        $httpStore = [pscustomobject]@{ Kind = 'ssh'; ReadBase = "http://127.0.0.1:$port" }
+        Expect-Throw '回读超时写明文件与超时，并重试一次' { Read-PatchObject $httpStore 'releases/r1/big.bundle' 0 1 } '读取 releases/r1/big.bundle 超时（每次 1 秒，已重试 1 次）*'
+        $attempts = 0; while ($silent.Pending()) { $silent.AcceptTcpClient().Dispose(); $attempts++ }
+        Check '超时的单个文件共请求两次' ($attempts -eq 2) "$attempts 次"
+    } finally { $silent.Stop() }
+    $closed = [pscustomobject]@{ Kind = 'ssh'; ReadBase = "http://127.0.0.1:$port" }
+    Expect-Throw '端口关闭后写明文件与连接失败' { Read-PatchObject $closed 'releases/r1/release.json' 0 10 } '读取 releases/r1/release.json 连接失败*'
+
     '== 下载端协议一致（编译客户端 PatchProtocol.cs，读上面发布端写出的入口与清单）'
     $clientSource = Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Module/PatchModule/PatchProtocol.cs'
     Add-Type -Path $clientSource -IgnoreWarnings -WarningAction SilentlyContinue -ReferencedAssemblies @((Join-Path $PSHOME 'Newtonsoft.Json.dll'),
