@@ -9,11 +9,12 @@ import time
 import uuid
 
 from . import checks, worktree_env
-from .core import WorkflowError, blocked, editor_rules, output_tail, read_json
+from .core import EDITOR_RULES, WorkflowError, blocked, editor_rules, output_tail, read_json
 
 ENV_STEP = "worktree-env"  # 在 worktree 里开跑前的只读环境检查；主 checkout 直接通过
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
 UNITY_STEPS = ("unity-compile", "unity-editmode", "unity-playmode-online")
+SCRIPT_MODES = dict(zip(UNITY_STEPS, ("CompileOnly", "PrecheckOnly", "SkipCompile")))  # 各步调联机脚本的 -Mode
 WORKSPACE_STEP = "unity-workspace"
 REUSABLE_STEPS = ("server-solution-build", *UNITY_STEPS, WORKSPACE_STEP)
 # 门槛从联机脚本的规则文件里读的期限与进程余量（秒）；其余规则只有脚本用。
@@ -42,7 +43,8 @@ def verify_gate(run):
         steps = {"unity-editmode": editor.editmode, "unity-playmode-online": editor.playmode_online}
     else:
         reason = "编译未通过，不执行" if compiled["status"] == "failed" else "编译未完成，不执行"
-        steps = {name: lambda: blocked(reason) for name in UNITY_STEPS[1:]}
+        steps = {name: lambda mode=SCRIPT_MODES[name]: blocked(reason, {"mode": mode, **no_data(reason)})
+                 for name in UNITY_STEPS[1:]}
     for name, function in steps.items():
         run.step(name, function)
     run.step(WORKSPACE_STEP, lambda: check_deleted_assets(run, deleted_before))
@@ -142,6 +144,10 @@ def first_line(text):
     return lines[0] if lines else ""
 
 
+def no_data(reason):
+    return {"stages": NO_DATA, "scriptRecompileCalls": NO_DATA, "codeLoadCount": NO_DATA, "noDataReason": reason}
+
+
 def script_diagnostics(directory):
     """The script's diagnostics.json as report fields; every field is 无数据 with the reason when it cannot be read."""
     path = directory / "diagnostics.json"
@@ -152,7 +158,7 @@ def script_diagnostics(directory):
     else:
         reason = f"{path} 缺少 stages"
     if not isinstance(data, dict) or not isinstance(data.get("stages"), dict):
-        return {"stages": NO_DATA, "scriptRecompileCalls": NO_DATA, "codeLoadCount": NO_DATA, "noDataReason": reason}
+        return no_data(reason)
     return {key: data.get(key, NO_DATA) for key in ("stages", "scriptRecompileCalls", "codeLoadCount")}
 
 
@@ -175,31 +181,42 @@ class UnityEditor:
         self.run = run
         self.project = run.context.project
         self.cli = self.project / "Tools" / "unity.exe"
-        self.scripts = run.context.repo / "GameServer" / "Tests" / "MergeAuthority"
+        self.script_dir = run.context.repo / EDITOR_RULES.parent  # 联机脚本与规则文件同目录
         self.code_load_count = None  # unity-compile 编译出的版本，交给联机步骤只读核对
+        self._rules = None
 
     def command(self, *args, timeout=60):
         return self.run.execute([self.cli, "command", "--project-path", self.project, *args,
                                  "--format", "json", "--no-log-proxy"], cwd=self.run.context.repo, timeout=timeout)
 
     def rules(self):
-        """Deadlines and the process margin from the script's rules file; missing or broken blocks."""
-        return editor_rules(self.run.context.repo, RULE_KEYS)
+        """Deadlines and the process margin from the script's rules file, read once per gate; missing or broken blocks
+        (inside the step, so the next step reads it again)."""
+        if self._rules is None:
+            self._rules = editor_rules(self.run.context.repo, RULE_KEYS)
+        return self._rules
 
     def script(self, mode, deadline, *extra):
         """One Run-UnityOnline.ps1 call in a new run directory; the process limit is its deadline plus the rules margin.
 
-        Returns (report fields, output); exit 2 is blocked on the script's first `blocked:` line, 1 is failed, and both
-        keep the stage diagnostics in the step's result."""
+        Returns (report fields, output); exit 2 is blocked on the script's first `blocked:` line, 1 is failed. Every
+        outcome keeps the mode and stage diagnostics in the step's result, including a process that timed out or could
+        not start (无数据 with the reason when the script wrote no diagnostics)."""
         margin = self.rules()["processMarginSeconds"]
         directory = self.run.context.runs / f"merge-authority-{uuid.uuid4().hex}"
         started = time.monotonic()
-        completed = self.run.execute(
-            ["pwsh.exe", "-NoProfile", "-File", self.scripts / "Run-UnityOnline.ps1", "-ProjectPath", self.project,
-             "-Mode", mode, *extra, "-RunDirectory", directory, "-TimeoutSeconds", deadline],
-            cwd=self.run.context.repo, timeout=deadline + margin)
-        result = {"mode": mode, **script_diagnostics(directory), "runDirectory": str(directory),
-                  "seconds": elapsed(started)}
+        def fields():
+            return {"mode": mode, **script_diagnostics(directory), "runDirectory": str(directory),
+                    "seconds": elapsed(started)}
+
+        try:
+            completed = self.run.execute(
+                ["pwsh.exe", "-NoProfile", "-File", self.script_dir / "Run-UnityOnline.ps1", "-ProjectPath", self.project,
+                 "-Mode", mode, *extra, "-RunDirectory", directory, "-TimeoutSeconds", deadline],
+                cwd=self.run.context.repo, timeout=deadline + margin)
+        except WorkflowError as exc:
+            raise WorkflowError(str(exc), exc.status, fields()) from exc
+        result = fields()
         output = f"{completed.stdout}\n{completed.stderr}"
         if completed.returncode == 2:
             line = next((line.strip() for line in output.splitlines() if line.strip().startswith("blocked:")), None)

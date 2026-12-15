@@ -17,7 +17,7 @@ REAL_EXECUTE = core.Run.execute
 EDITOR_ASSEMBLY = "DGame.Tooling.Editor.Tests"
 GATE_ENV = ("GameUnity/Tools/", "GameConfig/Tools/LubanTools/")
 ONLINE = "Run-UnityOnline.ps1"
-RULES = REPO / "GameServer" / "Tests" / "MergeAuthority" / "EditorRules.json"
+RULES = REPO / core.EDITOR_RULES
 STAGE_NAMES = ("预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode")
 COUNTS = {"seconds", "polls", "queryFailures", "expired"}
 
@@ -103,7 +103,7 @@ class GateTestCase(TempProjectTestCase):
     def write_rules(self, root=None, **changes):
         """The script's rules file in the temp checkout: the repo's copy with `changes` applied."""
         rules = json.loads(RULES.read_text(encoding="utf-8"))
-        path = (root or self.repo) / "GameServer" / "Tests" / "MergeAuthority" / "EditorRules.json"
+        path = (root or self.repo) / core.EDITOR_RULES
         write_files(path.parent, {path.name: json.dumps({**rules, **changes})})
         return path
 
@@ -370,6 +370,33 @@ class GateReportStagesTests(GateTestCase):
         for report in (editmode, online):
             self.assertEqual(report["mode"], "PrecheckOnly" if report is editmode else "SkipCompile")
             self.assertIn("diagnostics.json", report["noDataReason"])
+
+    def test_script_process_timeout_or_missing_pwsh_still_reports_the_mode_and_counts(self):
+        """M1：门槛杀掉超时的脚本进程或找不到 pwsh.exe 时，该步 result 仍带 mode；有诊断文件带 stages，没有写无数据。"""
+        timeout = lambda run: core.blocked("Command timed out after 2700s.")
+        missing = lambda run: core.blocked("Executable not found: pwsh.exe")
+        result = self.gate(diagnostics={"PrecheckOnly": None},
+                           **{f"{ONLINE} SkipCompile": timeout, f"{ONLINE} PrecheckOnly": missing})
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed", "blocked", "blocked"])
+        online = result.steps["unity-playmode-online"]
+        self.assertEqual(online["message"], "Command timed out after 2700s.")
+        self.assertEqual((online["result"]["mode"], list(online["result"]["stages"])), ("SkipCompile", list(STAGE_NAMES)))
+        self.assertTrue(Path(online["result"]["runDirectory"]).name.startswith("merge-authority-"))
+        editmode = result.steps["unity-editmode"]
+        self.assertEqual(editmode["message"], "Executable not found: pwsh.exe")
+        self.assertEqual((editmode["result"]["mode"], editmode["result"]["stages"]), ("PrecheckOnly", gate.NO_DATA))
+        self.assertIn("diagnostics.json", editmode["result"]["noDataReason"])
+
+    def test_steps_not_run_after_compile_report_their_mode_without_data(self):
+        """M1：编译失败或 blocked 后不执行的两步也带 mode 与无数据说明。"""
+        for status, (code, reason) in {"failed": (1, "编译未通过，不执行"), "blocked": (2, "编译未完成，不执行")}.items():
+            with self.subTest(status):
+                result = self.gate(**{f"{ONLINE} CompileOnly": (code, "运行目录：D:/x\nblocked: [预检] x\n")})
+                self.assertEqual(self.status(result, "unity-compile"), [status])
+                for name, mode in (("unity-editmode", "PrecheckOnly"), ("unity-playmode-online", "SkipCompile")):
+                    self.assertEqual(result.steps[name]["result"],
+                                     {"mode": mode, "stages": gate.NO_DATA, "scriptRecompileCalls": gate.NO_DATA,
+                                      "codeLoadCount": gate.NO_DATA, "noDataReason": reason})
 
     def test_compile_without_diagnostics_blocks_because_the_version_is_unknown(self):
         result = self.gate(diagnostics={"CompileOnly": None})
