@@ -81,8 +81,9 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// A4：松手入包后首次观察：悬停光效未激活、存入光效在播且时长最长的粒子系统从头播放（time 不超过一帧），计数加一，关门；
-    /// 紧接着第二次存入同样满足。入包照旧没有音效和触感（A2）。
+    /// A4：松手入包后首次观察：悬停光效未激活、存入光效在播且最长的粒子系统（起播延迟 + 时长）从头播放，计数加一，关门；
+    /// 紧接着第二次存入（上一次的存入光效还在播、该系统 time 已过一帧）同样满足，且 time 回落到一帧以内（重播）。
+    /// 两次存入期间每帧固定推进 1/<see cref="CAPTURE_FPS"/> 秒游戏时间，判据不受实际帧长影响。入包照旧没有音效和触感（A2）。
     /// </summary>
     [UnityTest]
     public IEnumerator BagStoreGlowPlaysOnceAfterASuccessfulStore() =>
@@ -93,24 +94,39 @@ public sealed partial class OfflineMergeBoardTests
         int capacity = session.State.BackpackCapacity;
         var mark = log.Mark();
         using var touch = new VirtualTouch();
-        for (int i = 0; i < 2; i++)
+        const float frame = 1f / CAPTURE_FPS;
+        Time.captureDeltaTime = frame;
+        try
         {
-            string what = $"第 {i + 1} 次存入";
-            int cell = s_bagFxPieces[i];
-            int piece = session.State.Cells[cell];
-            yield return HoverBag(touch, cell, what);
-            bool before = BagEffectPlaying(BAG_STORE_FX);
-            float previous = before ? LongestParticle(BAG_STORE_FX).time : -1;
-            yield return touch.Release(1);
-            var store = LongestParticle(BAG_STORE_FX);
-            Debug.Log($"[BagStore] {what}：松手前存入光效在播 {before}（time {previous:0.000}），" +
-                      $"松手后 {store.name} time {store.time:0.0000}，本帧 {Time.unscaledDeltaTime:0.0000}s");
-            Assert.That(Exists(BAG_HOVER_FX), Is.False, $"{what}：悬停光效未激活");
-            Assert.That(BagEffectPlaying(BAG_STORE_FX), Is.True, $"{what}：存入光效在播");
-            Assert.That(store.time, Is.LessThanOrEqualTo(Time.unscaledDeltaTime), $"{what}：存入光效从头播放");
-            Assert.That(BagDoor(), Is.EqualTo(BAG_DOOR_CLOSED), $"{what}：关门");
-            Assert.That(session.State.Backpack.Last(), Is.EqualTo(piece), $"{what}：棋子入包");
-            Assert.That(Shown("m_textBagCount"), Is.EqualTo($"{i + 1}/{capacity}"), $"{what}：计数加一");
+            for (int i = 0; i < 2; i++)
+            {
+                string what = $"第 {i + 1} 次存入";
+                int cell = s_bagFxPieces[i];
+                int piece = session.State.Cells[cell];
+                yield return HoverBag(touch, cell, what);
+                var store = LongestParticle(BAG_STORE_FX);
+                float previous = store.time;
+                if (i > 0)
+                {
+                    // 悬停片刻，让上一次的存入光效越过最长系统的起播延迟与时长：没有重播时 time 停在一帧以上。
+                    yield return Frames(CAPTURE_FPS / 6);
+                    previous = store.time;
+                    Assert.That(BagEffectPlaying(BAG_STORE_FX), Is.True, $"{what}前：上一次的存入光效还在播");
+                    Assert.That(previous, Is.GreaterThan(frame), $"{what}前：{store.name} time 已过一帧");
+                }
+                yield return touch.Release(1);
+                Debug.Log($"[BagStore] {what}：松手前 {store.name} time {previous:0.000}，松手后 {store.time:0.0000}");
+                Assert.That(Exists(BAG_HOVER_FX), Is.False, $"{what}：悬停光效未激活");
+                Assert.That(BagEffectPlaying(BAG_STORE_FX), Is.True, $"{what}：存入光效在播");
+                Assert.That(store.time, Is.LessThanOrEqualTo(frame + 1e-4f), $"{what}：存入光效从头播放（time 不超过一帧）");
+                Assert.That(BagDoor(), Is.EqualTo(BAG_DOOR_CLOSED), $"{what}：关门");
+                Assert.That(session.State.Backpack.Last(), Is.EqualTo(piece), $"{what}：棋子入包");
+                Assert.That(Shown("m_textBagCount"), Is.EqualTo($"{i + 1}/{capacity}"), $"{what}：计数加一");
+            }
+        }
+        finally
+        {
+            Time.captureDeltaTime = 0;
         }
         yield return WaitFor(() => !Exists(BAG_STORE_FX), "存入光效播完收起", 3);
         yield return WaitSettled();
@@ -507,10 +523,10 @@ public sealed partial class OfflineMergeBoardTests
 
     private static bool Alive(ParticleSystem particle) => particle.IsAlive(false) || particle.particleCount > 0;
 
-    /// <summary>光效里时长最长的粒子系统（连同未激活的节点找）。</summary>
+    /// <summary>光效里起播延迟加时长最长的粒子系统（连同未激活的节点找）。</summary>
     private static ParticleSystem LongestParticle(string effect) =>
-        Find(effect, active: false).GetComponentsInChildren<ParticleSystem>(true).OrderByDescending(particle => particle.main.duration)
-            .First();
+        Find(effect, active: false).GetComponentsInChildren<ParticleSystem>(true)
+            .OrderByDescending(particle => particle.main.startDelay.constantMax + particle.main.duration).First();
 
     /// <summary>A3–A7 的受控棋盘，见 <see cref="s_bagFxPieces"/> 处的说明。</summary>
     private static void ArrangeBagFxBoard(MergeRules production, MergeRuleSources tables)
