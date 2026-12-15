@@ -132,12 +132,10 @@ class LubanHelperTests(TempProjectTestCase):
         self.assertEqual(helper.get_enum("MergeEmitMode")["comment"], "棋子发射方式")
 
 
-class TableRegisterTests(TempProjectTestCase):
-    """`table register` / `table unregister` 只动 __tables__.xlsx 的登记行。"""
+class RegistryTestCase(TempProjectTestCase):
+    """临时 Datas 目录加 __tables__.xlsx，经命令行入口运行 helper。"""
 
-    FULL_ARGS = ("--value-type", "New", "--read-schema-from-file", "true", "--input", "二合/新表.xlsx",
-                 "--index", "Id", "--mode", "", "--group", "c", "--comment", "新表", "--tags", "",
-                 "--output", "")
+    COMMAND = "table"
 
     def setUp(self):
         super().setUp()
@@ -164,7 +162,7 @@ class TableRegisterTests(TempProjectTestCase):
 
     def run_helper(self, *args):
         output = io.StringIO()
-        argv = ["luban_helper.py", "--data-dir", str(self.data), "table", *args]
+        argv = ["luban_helper.py", "--data-dir", str(self.data), self.COMMAND, *args]
         with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
             code = self.module.main() or 0
         return code, output.getvalue()
@@ -174,6 +172,14 @@ class TableRegisterTests(TempProjectTestCase):
         rows = [list(row) for row in workbook.active.iter_rows(max_col=11, values_only=True)]
         workbook.close()
         return rows
+
+
+class TableRegisterTests(RegistryTestCase):
+    """`table register` / `table unregister` 只动 __tables__.xlsx 的登记行。"""
+
+    FULL_ARGS = ("--value-type", "New", "--read-schema-from-file", "true", "--input", "二合/新表.xlsx",
+                 "--index", "Id", "--mode", "", "--group", "c", "--comment", "新表", "--tags", "",
+                 "--output", "")
 
     def test_register_idempotent(self):
         self.write_registry((None, "TbOld", "Old", True, "old.xlsx", None, None, None, "旧表", None, None))
@@ -289,6 +295,144 @@ class TableRegisterTests(TempProjectTestCase):
         _, output = self.run_helper("add", "TbNew", "--fields", "Id:int:编号:c", "--input", "new.xlsx")
         self.assertIn("table register TbNew --update", output)
         self.assertEqual(self.registry.read_bytes(), before)
+
+
+class RowKeyTests(RegistryTestCase):
+    """`row add` / `update` / `delete` / `get` 按主键定位，覆盖多文件、多 Sheet 表。"""
+
+    COMMAND = "row"
+
+    def write_data(self, relative, sheets):
+        """sheets: {Sheet 名: [(Id, Name), ...] 或 None（非 Luban Sheet）}"""
+        path = self.data / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        workbook = openpyxl.Workbook()
+        workbook.remove(workbook.active)
+        for name, rows in sheets.items():
+            sheet = workbook.create_sheet(name)
+            if rows is None:
+                sheet.append(["说明"])
+                continue
+            sheet.append(["##var", "Id", "Name"])
+            sheet.append(["##type", "int", "string"])
+            sheet.append(["##group", None, None])
+            sheet.append(["##", "编号", "名称"])
+            for row in rows:
+                sheet.append([None, *row])
+        workbook.save(path)
+        workbook.close()
+        return path
+
+    def data_rows(self, relative, sheet_name=None):
+        workbook = openpyxl.load_workbook(self.data / relative)
+        sheet = workbook[sheet_name] if sheet_name else workbook.active
+        rows = [tuple(row[1:3]) for row in sheet.iter_rows(min_row=5, values_only=True) if any(row[1:3])]
+        workbook.close()
+        return rows
+
+    def test_row_by_key(self):
+        self.write_registry((None, "TbKey", "Key", True, "key.xlsx", "Id", None, None, None, None, None),
+                            (None, "TbJoint", "Joint", True, "joint.xlsx", "Id+Name", None, None, None, None, None))
+        self.write_data("key.xlsx", {"Sheet": [(3, "三"), (1, "一"), (2, "二")]})
+        self.write_data("joint.xlsx", {"Sheet": [(1, "一")]})
+
+        code, _ = self.run_helper("update", "TbKey", "--key", "1", "--data", '{"Name": "一改"}')
+        self.assertEqual(code, 0)
+        self.assertEqual(self.data_rows("key.xlsx"), [(3, "三"), (1, "一改"), (2, "二")])
+
+        code, _ = self.run_helper("delete", "TbKey", "--key", "2", "--force")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.data_rows("key.xlsx"), [(3, "三"), (1, "一改")])
+
+        before = (self.data / "key.xlsx").read_bytes()
+        code, output = self.run_helper("update", "TbKey", "0", "--key", "3", "--data", '{"Name": "x"}')
+        self.assertNotEqual(code, 0)
+        self.assertIn("只能给出一个", output)
+        code, _ = self.run_helper("delete", "TbKey", "0", "--key", "3", "--force")
+        self.assertNotEqual(code, 0)
+        code, output = self.run_helper("delete", "TbKey", "--key", "9", "--force")
+        self.assertNotEqual(code, 0)
+        self.assertIn("未找到", output)
+        self.assertEqual((self.data / "key.xlsx").read_bytes(), before)
+
+        joint_before = (self.data / "joint.xlsx").read_bytes()
+        code, output = self.run_helper("update", "TbJoint", "--key", "1", "--data", '{"Name": "x"}')
+        self.assertNotEqual(code, 0)
+        self.assertIn("Id+Name", output)
+        code, _ = self.run_helper("delete", "TbJoint", "--key", "1", "--force")
+        self.assertNotEqual(code, 0)
+        self.assertEqual((self.data / "joint.xlsx").read_bytes(), joint_before)
+
+    def test_row_add_idempotent(self):
+        self.write_registry((None, "TbKey", "Key", True, "key.xlsx", None, None, None, None, None, None))
+        self.write_data("key.xlsx", {"Sheet": [(3, "三"), (1, "一")]})
+
+        code, _ = self.run_helper("add", "TbKey", "--data", '{"Id": 2, "Name": "二"}')
+        self.assertEqual(code, 0)
+        before = (self.data / "key.xlsx").read_bytes()
+
+        code, output = self.run_helper("add", "TbKey", "--data", '{"Id": 2, "Name": "二"}')
+        self.assertEqual(code, 0)
+        self.assertIn("跳过", output)
+        self.assertEqual((self.data / "key.xlsx").read_bytes(), before)
+
+        code, output = self.run_helper("add", "TbKey", "--data", '{"Id": 1, "Name": "壹"}')
+        self.assertNotEqual(code, 0)
+        self.assertIn("Name: 现有 '一' ≠ 给出 '壹'", output)
+        self.assertEqual((self.data / "key.xlsx").read_bytes(), before)
+
+        code, _ = self.run_helper("add", "TbKey", "--data", '{"Id": 1, "Name": "壹"}', "--update")
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(self.data_rows("key.xlsx")), [(1, "壹"), (2, "二"), (3, "三")])
+
+    def test_row_multi_file(self):
+        self.write_registry((None, "TbText", "Text", True, "通用/a.xlsx,二合/b.xlsx,二合/c.xlsx",
+                             None, None, None, None, None, None))
+        self.write_data("通用/a.xlsx", {"通用": [(1, "一")], "说明页": None, "#Other": [(1, "别表")],
+                                       "道具": [(2, "二")]})
+        self.write_data("二合/b.xlsx", {"棋子": [(3, "三")]})
+        self.write_data("二合/c.xlsx", {"界面": [(4, "四")]})
+        files = ("通用/a.xlsx", "二合/b.xlsx", "二合/c.xlsx")
+
+        for key, name in ((1, "一"), (2, "二"), (3, "三"), (4, "四")):
+            code, output = self.run_helper("get", "TbText", "--field", "Id", "--value", str(key))
+            self.assertEqual(code, 0)
+            self.assertIn(f'"Name": "{name}"', output)
+
+        snapshot = {path: (self.data / path).read_bytes() for path in files}
+        code, output = self.run_helper("add", "TbText", "--data", '{"Id": 2, "Name": "二"}')
+        self.assertEqual(code, 0)
+        self.assertIn("跳过", output)
+        code, output = self.run_helper("add", "TbText", "--data", '{"Id": 3, "Name": "叁"}')
+        self.assertNotEqual(code, 0)
+        self.assertIn("二合/b.xlsx@棋子", output)
+        for relative in ("--target 通用/a.xlsx", "--target 二合/d.xlsx@界面"):
+            code, output = self.run_helper("add", "TbText", "--data", '{"Id": 5, "Name": "五"}', *relative.split())
+            self.assertNotEqual(code, 0)
+            self.assertIn("通用/a.xlsx@道具", output)  # 列出可选位置
+        self.assertEqual({path: (self.data / path).read_bytes() for path in files}, snapshot)
+
+        # 缺 --target：保持原写入位置（helper 解析到的文件）只加提示
+        code, output = self.run_helper("add", "TbText", "--data", '{"Id": 5, "Name": "五"}')
+        self.assertEqual(code, 0)
+        self.assertIn("--target", output)
+        self.assertEqual(self.data_rows("二合/c.xlsx"), [(4, "四"), (5, "五")])
+
+        snapshot = {path: (self.data / path).read_bytes() for path in files}
+        code, _ = self.run_helper("add", "TbText", "--data", '{"Id": 6, "Name": "六"}', "--target", "通用/a.xlsx@道具")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.data_rows("通用/a.xlsx", "道具"), [(2, "二"), (6, "六")])
+        self.assertEqual(self.data_rows("通用/a.xlsx", "通用"), [(1, "一")])
+        self.assertEqual(self.data_rows("通用/a.xlsx", "#Other"), [(1, "别表")])
+        for path in files[1:]:
+            self.assertEqual((self.data / path).read_bytes(), snapshot[path])
+
+        code, _ = self.run_helper("update", "TbText", "--key", "3", "--data", '{"Name": "叁"}')
+        self.assertEqual(code, 0)
+        self.assertEqual(self.data_rows("二合/b.xlsx"), [(3, "叁")])
+        code, _ = self.run_helper("delete", "TbText", "--key", "1", "--force")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.data_rows("通用/a.xlsx", "通用"), [])
 
 
 if __name__ == "__main__":

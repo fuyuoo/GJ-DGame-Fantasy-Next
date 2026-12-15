@@ -352,7 +352,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `table`（位置参数）— 表名称
 - `--field`: 字段名
 - `--value`: 字段值
-- `--sheet`: Sheet名称
+- `--sheet`: Sheet名称；不给时遍历表的全部 input 文件和 Sheet
 
 **返回示例**：
 ```json
@@ -374,6 +374,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 ### row add - 添加数据行
 ```bash
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row add TbItemConfig --data '{"id":1001,"name":"宝剑","count":1}'
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row add TbTextConfig --data '{"ID":51000100,"Content":"背包"}' --target 二合/界面文本表.xlsx@界面文本
 ```
 
 **参数**：
@@ -381,34 +382,49 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--data`: 数据 JSON 格式
 - `--file`: 从 JSON 文件读取数据（推荐用于 PowerShell）
 - `--sheet`: Sheet名称
+- `--update`: 同主键不同内容时覆盖给出的字段
+- `--target <相对路径>[@Sheet]`: 写入位置，路径相对 `--data-dir`；所在文件有多个 Sheet 时必须带 `@Sheet`，不能与 `--sheet` 同给
 
-**智能插入**：添加数据行时必须紧接最后一条实际数据，不能使用工作表 `max_row` 把数据放到预格式化空白区；存在数值 `id` 主键时按升序插入到合适位置，并检查重复 ID。操作遵循最小改动原则，只修改目标表和目标行。
+**按主键幂等**：主键是登记的 `index` 字段，缺省为首个字段；`a+b` 联合主键各列都相等才算同一行，`a,b` 多主键任一列相等即算；`mode=one` 的表不查重。查重遍历表的全部 input 文件和 Sheet（不带 `@` 的文件取全部 `##` 开头的 Sheet，`#` 开头的 Sheet 属于另一张表）：
+- 同主键同内容 → 跳过，退出 0；没给出的字段按空值比较
+- 同主键不同内容 → 报错并逐字段列出差异，退出 1；加 `--update` 只覆盖给出的字段，写在原行所在位置
+- 主键已出现在多处 → 报错列出位置，先修数据
+
+**写入位置**：多文件或多 Sheet 的表（如 TbTextConfig）不给 `--target` 时仍写 helper 缺省解析到的位置，并提示可用 `--target`。
+
+**智能插入**：添加数据行时必须紧接最后一条实际数据，不能使用工作表 `max_row` 把数据放到预格式化空白区；存在数值 `id` 主键时按升序插入到合适位置。操作遵循最小改动原则，只修改目标表和目标行。
 - ID 最大 → 追加到末尾
 - ID 在中间 → 插入到合适位置
 
 ### row update - 更新数据行
 ```bash
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row update TbItemConfig 0 --data '{"name":"神剑"}'
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row update TbTextConfig --key 51000001 --data '{"Content":"仓库"}'
 ```
 
 **参数**：
 - `table`（位置参数）— 表名称
-- `index`（位置参数）— 行索引（从0开始）
+- `index`（位置参数）— 行索引（从0开始）；与 `--key` 只给一个
+- `--key`: 主键值，遍历全部 input 文件和 Sheet 定位；联合 / 多主键表和竖表拒绝，主键出现在多处时报错
 - `--data`: 更新数据 JSON 格式
 - `--file`: 从 JSON 文件读取数据
-- `--sheet`: Sheet名称
+- `--sheet`: Sheet名称（与 `--key` 同给时只在该 Sheet 中找）
 
 ### row delete - 删除数据行
 ```bash
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row delete TbItemConfig 0
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row delete TbItemConfig 0 --force
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row delete TbTextConfig --key 51000001 --force
 ```
 
 **参数**：
 - `table`（位置参数）— 表名称
-- `index`（位置参数）— 行索引（从0开始）
+- `index`（位置参数）— 行索引（从0开始）；与 `--key` 只给一个
+- `--key`: 主键值，规则同 `row update`
 - `--sheet`: Sheet名称
 - `--force`: 强制删除，跳过确认
+
+`row add` / `update` / `delete` 失败时退出码为 1。
 
 ---
 
