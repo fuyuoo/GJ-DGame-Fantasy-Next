@@ -55,6 +55,7 @@ namespace GameLogic
         private MergePieceDetailPage m_detailPage;
         private MergeProgressPopupData m_progressPopup;
         private MergeBoardViewLogic.BubbleConfirmation m_bubble;
+        private bool m_paused;
 
         public override bool FullScreen => true;
         public override bool CanEscClose => false;
@@ -277,12 +278,31 @@ namespace GameLogic
         // 切到后台时未播完的表现直接跳到终态。
         private void OnApplicationPause(bool paused)
         {
+            m_paused = paused;
+            ShowForeground();
             if (!paused)
                 return;
 
             m_viewLogic.SkipToLatest();
             m_viewLogic.Refresh();
         }
+
+        /// <summary>
+        /// 被上层全屏窗口盖住时框架把本页设为不可见（之后不再调 OnUpdate），重新露出时设回可见。
+        /// 框架在窗口创建后不再回调 OnVisible / OnHidden，这里跟着设置本身转给界面逻辑。
+        /// </summary>
+        protected override bool Visible
+        {
+            get => base.Visible;
+            set
+            {
+                base.Visible = value;
+                ShowForeground();
+            }
+        }
+
+        // 前台可见：没被全屏窗口盖住、应用没切到后台；自然恢复只在这期间判断。
+        private void ShowForeground() => m_viewLogic?.SetForeground(base.Visible && !m_paused);
 
         // 棋盘格和订单栏自己按差异更新；顶栏和信息栏直接设值，UGUI 的 Text.text 与 SetActive 在值不变时不改节点。
         void IMergeBoardView.Render(MergeBoardViewData data)
@@ -393,6 +413,9 @@ namespace GameLogic
                 DLogger.Error($"棋盘特殊落地表现出错（{feedback}）：{error}");
             }
         }
+
+        // 拒绝、自然恢复、跳过充能：只播配置的音效，不震。
+        void IMergeBoardView.Cue(MergeSoundCause cause, long operation, int cell) => m_feedback.Cue(cause, operation);
 
         /// <summary>
         /// 落点上方起播一条分档飘字（来源 UI_FlyTips，挂在棋盘飞行层）：文字、颜色、底影与皇冠取档位配置，随棋盘缩放，
@@ -590,6 +613,13 @@ namespace GameLogic
         public const int PopupClose = 1100044;
 
         /// <summary>按界面音效播放。</summary>
-        public static void PlayUI(int soundId) => SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.UISound);
+        public static void PlayUI(int soundId) => Play(soundId, DGame.AudioType.UISound);
+
+        /// <summary>按给定类型播放，发起时在 <see cref="MergeFeedbackOutput.SoundRecorded"/> 记一条 <see cref="MergeSoundCause.Window"/>。</summary>
+        public static void Play(int soundId, DGame.AudioType type)
+        {
+            MergeFeedbackOutput.RecordWindow(soundId);
+            SoundConfigMgr.Instance.Play(soundId, type);
+        }
     }
 }

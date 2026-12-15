@@ -18,6 +18,40 @@ namespace GameLogic
     }
 
     /// <summary>
+    /// 棋盘页一条声音的起因，播放记录按它分类（见 <c>MergeFeedbackOutput.SoundRecorded</c>）。
+    /// 拒绝、充能恢复与跳过由界面逻辑经 <see cref="IMergeBoardView.Cue"/> 给出，不震、不随表现时点。
+    /// </summary>
+    internal enum MergeSoundCause
+    {
+        /// <summary>发射器产物起飞（<see cref="MergeFeedbackKind.Emit"/>）。</summary>
+        Emit,
+
+        /// <summary>合成结果回弹（<see cref="MergeFeedbackKind.Merge"/>）。</summary>
+        Merge,
+
+        /// <summary>发射产物落地命中特殊落地组合。</summary>
+        SpecialLanding,
+
+        /// <summary>点击发射器因充能中被拒。</summary>
+        ChargingRejected,
+
+        /// <summary>点击发射器、背包取出或临时奖励仓领取因满盘被拒。</summary>
+        BoardFullRejected,
+
+        /// <summary>拖入背包因满包被拒。</summary>
+        BagFullRejected,
+
+        /// <summary>前台可见区间内，发射器从全部层不可用到截止秒自然可用。</summary>
+        ChargeRecovered,
+
+        /// <summary>本页提交的跳过充能被接受（<see cref="MergeEventKind.ChargeSkipped"/>）。</summary>
+        ChargeSkipped,
+
+        /// <summary>棋盘页各窗口经 <c>MergeSounds</c> 播的其余界面音效（购买、弹窗开关、入仓到达等），只记发起。</summary>
+        Window
+    }
+
+    /// <summary>
     /// 一次本地接受的成功操作在表现时点上的反馈意图：发射器产物起飞、合成结果回弹开始时由表现队列交给界面，
     /// 界面按客户端配置换成音效与触感（见 <see cref="IMergeBoardView.Feedback"/>）；发射产物实际落地时再给一条 <see cref="MergeFeedbackKind.Land"/>。
     /// 跳到终态后不再给出，重连确认、恢复、重开都不补。

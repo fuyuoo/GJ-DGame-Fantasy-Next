@@ -31,6 +31,8 @@ var cases = PresentationQueueCases.All()
     .Concat(BoardProductFlightCases.All())
     .Concat(BoardSuccessFeedbackCases.All())
     .Concat(BoardLandingFeedbackCases.All())
+    .Concat(BoardRejectionFeedbackCases.All())
+    .Concat(BoardChargeFeedbackCases.All())
     .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
     .ToArray();
 if (cases.Length == 0)

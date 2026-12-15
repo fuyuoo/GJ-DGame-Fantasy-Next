@@ -491,11 +491,14 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 反馈记录端：订阅 <see cref="MergeFeedbackOutput"/> 的声音去向与触感结果，并把震动设备换成支持幅度的记录端
     /// （<see cref="Throws"/> 为真时设备调用抛错）。Dispose 时退订并换回原设备。
+    /// <see cref="Sounds"/> 只有棋盘反馈（起因不是 <see cref="MergeSoundCause.Window"/>）；<see cref="AllSounds"/> 另含其他界面音效的发起，
+    /// 供核对“何时请求播放了哪条音效”（按 <see cref="MergeSoundRecord.Sequence"/> 排先后，带帧与时刻）。
     /// </summary>
     internal sealed class FeedbackLog : IHapticDevice, IDisposable
     {
         private readonly IHapticDevice m_previous = DeviceHaptics.Device;
         public List<MergeSoundRecord> Sounds { get; } = new();
+        public List<MergeSoundRecord> AllSounds { get; } = new();
         public List<HapticReport> Haptics { get; } = new();
         public List<(int DurationMs, int Amplitude)> Vibrations { get; } = new();
         public bool Throws { get; set; }
@@ -526,7 +529,12 @@ public sealed partial class OfflineMergeBoardTests
         /// <summary>自 <paramref name="mark"/> 起记下的声音与触感总条数。</summary>
         public int CountSince((int Sounds, int Haptics) mark) => Sounds.Count - mark.Sounds + Haptics.Count - mark.Haptics;
 
-        private void OnSound(MergeSoundRecord record) => Sounds.Add(record);
+        private void OnSound(MergeSoundRecord record)
+        {
+            AllSounds.Add(record);
+            if (record.Cause != MergeSoundCause.Window)
+                Sounds.Add(record);
+        }
 
         private void OnHaptic(HapticReport report) => Haptics.Add(report);
 

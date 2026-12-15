@@ -32,23 +32,43 @@ namespace GameLogic
         Failed
     }
 
-    /// <summary>一条声音请求的一个去向：操作序号、音效 ID、去向和发生的帧。</summary>
+    /// <summary>
+    /// 一条声音请求的一个去向：起因、操作序号、音效 ID、去向，以及发生的先后（全局序号）、帧和时刻。
+    /// 测试订阅 <see cref="MergeFeedbackOutput.SoundRecorded"/> 核对“何时请求播放了哪条音效”。
+    /// </summary>
     internal readonly struct MergeSoundRecord
     {
-        public MergeSoundRecord(long operation, int soundId, MergeSoundOutcome outcome, int frame)
+        public MergeSoundRecord(MergeSoundCause cause, long operation, int soundId, MergeSoundOutcome outcome, long sequence,
+            int frame, double time)
         {
+            Cause = cause;
             Operation = operation;
             SoundId = soundId;
             Outcome = outcome;
+            Sequence = sequence;
             Frame = frame;
+            Time = time;
         }
 
+        /// <summary>起因：按它区分棋盘反馈的各类操作与其他界面音效（<see cref="MergeSoundCause.Window"/>）。</summary>
+        public MergeSoundCause Cause { get; }
+
+        /// <summary>本页被接受的操作序号；拒绝、自然恢复与其他界面音效为 0。</summary>
         public long Operation { get; }
+
         public int SoundId { get; }
         public MergeSoundOutcome Outcome { get; }
+
+        /// <summary>本进程里所有声音记录的序号，从 1 起递增，同帧也能分先后。</summary>
+        public long Sequence { get; }
+
         public int Frame { get; }
 
-        public override string ToString() => $"[BoardSound] op={Operation} id={SoundId} outcome={Outcome} frame={Frame}";
+        /// <summary>记录时的 <see cref="UnityEngine.Time.unscaledTimeAsDouble"/>（秒）。</summary>
+        public double Time { get; }
+
+        public override string ToString() =>
+            $"[BoardSound] cause={Cause} op={Operation} id={SoundId} outcome={Outcome} seq={Sequence} frame={Frame} t={Time:0.000}";
     }
 
     /// <summary>
@@ -57,12 +77,17 @@ namespace GameLogic
     /// 和每次触感请求的结果都写一条 Info 日志，并发给 <see cref="SoundRecorded"/> / <see cref="HapticRecorded"/>。
     /// 音频首次用到时异步加载，加载绑定本页：<see cref="Cancel"/>（跳到终态）或关页后加载完也不播；加载过的留到关页再卸载，
     /// 之后同帧起播。不抢其他界面的声道、不排队补播。
+    /// 棋盘页各窗口经 <see cref="MergeSounds"/> 播的其余音效也在 <see cref="SoundRecorded"/> 里记一条发起（<see cref="MergeSoundCause.Window"/>）。
     /// </summary>
     internal sealed class MergeFeedbackOutput : IDisposable
     {
         private static BoardFeedbackSettings s_testSettings;
+        private static long s_sequence;
 
-        /// <summary>每条声音请求的去向，按发生顺序。</summary>
+        /// <summary>
+        /// 每条声音请求的去向，按发生顺序（<see cref="MergeSoundRecord.Sequence"/> 递增）：棋盘反馈的发起与各去向，
+        /// 以及其他界面音效的发起。测试的播放记录端订阅它，按 <see cref="MergeSoundRecord.Cause"/> 分类。
+        /// </summary>
         internal static event Action<MergeSoundRecord> SoundRecorded;
 
         /// <summary>每次触感请求的结果（含关闭时的 Disabled）。</summary>
@@ -79,7 +104,8 @@ namespace GameLogic
         // 本页加载过的音频，关页时卸载。
         private readonly Dictionary<int, AudioClip> m_clips = new();
         // 交给音频模块、还没起播的请求（声道被低优先级声音占着、在渐出时排在它后面）。
-        private readonly List<(long Operation, int SoundId, AudioSourceAgent Agent, AudioClip Clip)> m_waiting = new();
+        private readonly List<(MergeSoundCause Cause, long Operation, int SoundId, AudioSourceAgent Agent, AudioClip Clip)> m_waiting =
+            new();
         private CancellationTokenSource m_cancel = new();
         private bool m_disposed;
 
@@ -94,7 +120,8 @@ namespace GameLogic
                 var settings = Settings;
                 var config = settings.Config;
                 bool merge = feedback.Kind == MergeFeedbackKind.Merge;
-                PlaySound(merge ? settings.MergeSound(feedback.SourceLevel) : config.EmitSound, feedback.Operation);
+                PlaySound(merge ? MergeSoundCause.Merge : MergeSoundCause.Emit,
+                    merge ? settings.MergeSound(feedback.SourceLevel) : config.EmitSound, feedback.Operation);
                 if (feedback.First)
                     Vibrate(merge ? config.MergeHaptic
                         : feedback.Command == MergeCommandType.TapEmitter ? config.TapEmitHaptic : config.AutoEmitHaptic,
@@ -122,7 +149,7 @@ namespace GameLogic
                 LandingRecorded?.Invoke(feedback, hit ? tier.Tier : 0);
                 if (!hit)
                     return null;
-                PlaySound(settings.Config.SpecialLandingSound, feedback.Operation);
+                PlaySound(MergeSoundCause.SpecialLanding, settings.Config.SpecialLandingSound, feedback.Operation);
                 return tier;
             }
             catch (Exception error)
@@ -132,17 +159,45 @@ namespace GameLogic
             }
         }
 
+        /// <summary>
+        /// 拒绝（充能中、满盘、满包）、前台自然恢复、跳过充能：按配置的音效引用播一次，不震。出错只记日志、不抛出。
+        /// </summary>
+        public void Cue(MergeSoundCause cause, long operation)
+        {
+            try
+            {
+                var config = Settings.Config;
+                int soundId = cause switch
+                {
+                    MergeSoundCause.ChargingRejected => config.ChargingRejectSound,
+                    MergeSoundCause.BoardFullRejected => config.BoardFullRejectSound,
+                    MergeSoundCause.BagFullRejected => config.BagFullRejectSound,
+                    MergeSoundCause.ChargeRecovered => config.ChargeRecoveredSound,
+                    MergeSoundCause.ChargeSkipped => config.ChargeSkippedSound,
+                    _ => throw new ArgumentOutOfRangeException(nameof(cause), cause, "不是界面逻辑给出的声音意图")
+                };
+                PlaySound(cause, soundId, operation);
+            }
+            catch (Exception error)
+            {
+                DLogger.Error($"棋盘声音意图出错（{cause} op={operation}）：{error}");
+            }
+        }
+
         /// <summary>按界面音效播一条音效；音效配置关着时不发起。</summary>
-        public void PlaySound(int soundId, long operation)
+        public void PlaySound(MergeSoundCause cause, int soundId, long operation)
         {
             if (!Settings.Config.SoundEnabled)
                 return;
-            Record(operation, soundId, MergeSoundOutcome.Requested);
+            Record(cause, operation, soundId, MergeSoundOutcome.Requested);
             if (m_clips.TryGetValue(soundId, out var clip))
-                Start(operation, soundId, clip);
+                Start(cause, operation, soundId, clip);
             else
-                LoadAndStart(operation, soundId, m_cancel.Token).Forget();
+                LoadAndStart(cause, operation, soundId, m_cancel.Token).Forget();
         }
+
+        /// <summary>棋盘页其他界面音效的发起（<see cref="MergeSounds.Play"/>）：只记一条 <see cref="MergeSoundOutcome.Requested"/>。</summary>
+        internal static void RecordWindow(int soundId) => Record(MergeSoundCause.Window, 0, soundId, MergeSoundOutcome.Requested);
 
         /// <summary>按档位请求一次触感；档位为关时不请求，触感配置关着时请求结果为 Disabled、不碰设备。</summary>
         public void Vibrate(BoardHapticLevel level, long operation)
@@ -161,11 +216,11 @@ namespace GameLogic
         {
             for (int i = 0; i < m_waiting.Count; i++)
             {
-                var (operation, soundId, agent, clip) = m_waiting[i];
+                var (cause, operation, soundId, agent, clip) = m_waiting[i];
                 if (Playing(agent, clip))
-                    Record(operation, soundId, MergeSoundOutcome.Started);
+                    Record(cause, operation, soundId, MergeSoundOutcome.Started);
                 else if (agent.IsFree)
-                    Record(operation, soundId, MergeSoundOutcome.Rejected);
+                    Record(cause, operation, soundId, MergeSoundOutcome.Rejected);
                 else
                     continue;
                 m_waiting.RemoveAt(i--);
@@ -178,10 +233,10 @@ namespace GameLogic
             m_cancel.Cancel();
             m_cancel.Dispose();
             m_cancel = new CancellationTokenSource();
-            foreach (var (operation, soundId, agent, _) in m_waiting)
+            foreach (var (cause, operation, soundId, agent, _) in m_waiting)
             {
                 agent.Stop();
-                Record(operation, soundId, MergeSoundOutcome.Cancelled);
+                Record(cause, operation, soundId, MergeSoundOutcome.Cancelled);
             }
             m_waiting.Clear();
         }
@@ -196,11 +251,11 @@ namespace GameLogic
         }
 
         // 正式配置的音效引用由 Luban 核对；音效表里没有（受控配置）按加载失败记。
-        private async UniTaskVoid LoadAndStart(long operation, int soundId, CancellationToken token)
+        private async UniTaskVoid LoadAndStart(MergeSoundCause cause, long operation, int soundId, CancellationToken token)
         {
             if (!SoundConfigMgr.Instance.TryGetValue(soundId, out var sound))
             {
-                Record(operation, soundId, MergeSoundOutcome.Failed);
+                Record(cause, operation, soundId, MergeSoundOutcome.Failed);
                 return;
             }
             var clip = await GameModule.ResourceModule.LoadAssetAsync<AudioClip>(sound.Location, token);
@@ -208,12 +263,12 @@ namespace GameLogic
             {
                 if (clip != null)
                     GameModule.ResourceModule.UnloadAsset(clip);
-                Record(operation, soundId, MergeSoundOutcome.Cancelled);
+                Record(cause, operation, soundId, MergeSoundOutcome.Cancelled);
                 return;
             }
             if (clip == null)
             {
-                Record(operation, soundId, MergeSoundOutcome.Failed);
+                Record(cause, operation, soundId, MergeSoundOutcome.Failed);
                 return;
             }
             // 同一条音效同时加载了两次：留先到的那份。
@@ -222,31 +277,32 @@ namespace GameLogic
                 GameModule.ResourceModule.UnloadAsset(clip);
                 clip = m_clips[soundId];
             }
-            Start(operation, soundId, clip);
+            Start(cause, operation, soundId, clip);
         }
 
         // 音频已加载：同步交给音频模块，声道满载时由它拒绝。
-        private void Start(long operation, int soundId, AudioClip clip)
+        private void Start(MergeSoundCause cause, long operation, int soundId, AudioClip clip)
         {
             var agent = SoundConfigMgr.Instance.Play(soundId, AudioType.UISound, isAsync: false);
             if (agent == null)
             {
-                Record(operation, soundId,
+                Record(cause, operation, soundId,
                     GameModule.AudioModule.UISoundEnable ? MergeSoundOutcome.Rejected : MergeSoundOutcome.Muted);
                 return;
             }
             if (Playing(agent, clip))
-                Record(operation, soundId, MergeSoundOutcome.Started);
+                Record(cause, operation, soundId, MergeSoundOutcome.Started);
             else
-                m_waiting.Add((operation, soundId, agent, clip));
+                m_waiting.Add((cause, operation, soundId, agent, clip));
         }
 
         private static bool Playing(AudioSourceAgent agent, AudioClip clip) =>
             agent.AudioSource != null && agent.AudioSource.isPlaying && agent.AudioSource.clip == clip;
 
-        private static void Record(long operation, int soundId, MergeSoundOutcome outcome)
+        private static void Record(MergeSoundCause cause, long operation, int soundId, MergeSoundOutcome outcome)
         {
-            var record = new MergeSoundRecord(operation, soundId, outcome, Time.frameCount);
+            var record = new MergeSoundRecord(cause, operation, soundId, outcome, ++s_sequence, Time.frameCount,
+                Time.unscaledTimeAsDouble);
             DLogger.Info(record.ToString());
             SoundRecorded?.Invoke(record);
         }

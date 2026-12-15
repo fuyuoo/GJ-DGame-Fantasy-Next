@@ -555,7 +555,7 @@ namespace GameLogic
         private static void PlaySound(int soundId)
         {
             if (soundId != 0)
-                SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.Sound);
+                MergeSounds.Play(soundId, DGame.AudioType.Sound);
         }
 
         /// <summary>来源 GetFlyIconSpreadOffset：单枚在起点上方随机散开，多枚按序号横向排开、越往后越高，叠加轻微随机扰动。</summary>
