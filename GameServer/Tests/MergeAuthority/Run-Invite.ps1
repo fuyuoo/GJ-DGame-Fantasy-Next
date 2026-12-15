@@ -61,6 +61,7 @@ if ($Environment) {
         $start.Environment['DGAME_INVITE_PROBE_PASSWORD'] = $accounts[$name]
         $start.Environment['DGAME_PLAY_VERSION'] = $version
         $start.Environment['DGAME_INVITE_PROBE_HOLD'] = "$HoldSeconds"
+        if ($map.PSObject.Properties['hostVersion']) { $start.Environment['DGAME_INVITE_PROBE_HOST_VERSION'] = "$($map.hostVersion)" }
         $start.UseShellExecute = $false
         $start.RedirectStandardOutput = $true
         $start.RedirectStandardError = $true

@@ -7,8 +7,9 @@ param(
     # Invite / Revoke / Show / Probe 的账号；Invite 可给多个。
     [string[]] $Account = @(),
     # Probe：read 只读确认点，merge 再合成一次，relogin 合成后保持在线 Hold 秒再重登比对，
-    # revoked 开局后在线等 Hold 秒（期间另行撤销该账号）再核对既有会话、旧授权、再认证、未开通账号与公开注册都被拒。
-    [ValidateSet('read', 'merge', 'relogin', 'revoked')] [string] $Mode = 'read',
+    # revoked 开局后在线等 Hold 秒（期间另行撤销该账号）再核对既有会话、旧授权、再认证、未开通账号与公开注册都被拒；
+    # stale-host 开局后以空宿主再开局，须得到 UpgradeHost 且不建分支、不写档（映射绑定了 minHostVersion 时的反例）。
+    [ValidateSet('read', 'merge', 'relogin', 'revoked', 'stale-host')] [string] $Mode = 'read',
     [int] $Hold = 0,
     # RestoreCheck 的备份归档名；Block 的 UDP 端口。
     [string] $Archive = '',
@@ -54,8 +55,9 @@ switch ($Action) {
         # 所选拓扑在版本目录里统一叫 Fantasy.invite.jsonc：单元的 ExecStart 与邀请工具按这个名字找。
         Copy-Item -LiteralPath (Get-InviteFantasy $map) -Destination (Join-Path $stage 'Fantasy.invite.jsonc')
         Copy-Item -LiteralPath $InviteRemoteScript -Destination $stage
-        Set-Content -LiteralPath (Join-Path $stage 'release.env') -NoNewline -Value (
-            "DGAME_ENVIRONMENT=$($map.environment)`nDGAME_PLAY_VERSION=$($config.PlayVersion)`nDGAME_CONFIG_ROOT=$($map.root)/current/Configs/Binary`n")
+        $releaseEnv = @("DGAME_ENVIRONMENT=$($map.environment)", "DGAME_PLAY_VERSION=$($config.PlayVersion)",
+            "DGAME_CONFIG_ROOT=$($map.root)/current/Configs/Binary") + @(Get-InviteReleaseBinding $map)
+        Set-Content -LiteralPath (Join-Path $stage 'release.env') -NoNewline -Value (($releaseEnv -join "`n") + "`n")
         $manifest = Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
             "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\', '/'))"
         }
@@ -104,6 +106,8 @@ switch ($Action) {
         $env:DGAME_INVITE_PROBE_USER = $name
         $env:DGAME_INVITE_PROBE_PASSWORD = $accounts[$name]
         $env:DGAME_INVITE_PROBE_HOLD = "$Hold"
+        # 开局报告的宿主版本（客户端的 Application.version）取映射的 hostVersion，没给时为空。
+        $env:DGAME_INVITE_PROBE_HOST_VERSION = if ($map.PSObject.Properties['hostVersion']) { "$($map.hostVersion)" } else { '' }
         # 入口是主机名时，探测核对认证下发的 Gate 地址就是它，连接仍直连部署地址（本机 DNS 可能被代理改写）。
         if ($map.PSObject.Properties['entryHost']) { $env:DGAME_INVITE_PROBE_HOST = $map.entryHost }
         $authPort = (Get-InvitePorts $map | Where-Object { $_.Scope -eq 'outer' -and $_.Use -like 'Authentication*' }).Port
@@ -111,7 +115,7 @@ switch ($Action) {
             & dotnet $InviteDeployDll probe "$(Get-InviteEntryAddress $map):$authPort" $Mode $HeadlessDll (Join-Path $private 'probe')
             $code = $LASTEXITCODE
         } finally {
-            Remove-Item Env:DGAME_INVITE_PROBE_PASSWORD, Env:DGAME_INVITE_PROBE_USER, Env:DGAME_INVITE_PROBE_HOLD, Env:DGAME_INVITE_PROBE_HOST -ErrorAction SilentlyContinue
+            Remove-Item Env:DGAME_INVITE_PROBE_PASSWORD, Env:DGAME_INVITE_PROBE_USER, Env:DGAME_INVITE_PROBE_HOLD, Env:DGAME_INVITE_PROBE_HOST, Env:DGAME_INVITE_PROBE_HOST_VERSION -ErrorAction SilentlyContinue
         }
         exit $code
     }

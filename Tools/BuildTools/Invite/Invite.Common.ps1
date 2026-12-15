@@ -27,7 +27,21 @@ function Read-InviteMapping([string] $Path) {
     if ($mapping.PSObject.Properties['entryHost'] -and "$($mapping.entryHost)" -notmatch '^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$') {
         throw "entryHost 不是合法的主机名：$Path"
     }
+    foreach ($name in 'hostVersion', 'minHostVersion') {
+        $version = $null
+        if ($mapping.PSObject.Properties[$name] -and -not [version]::TryParse("$($mapping.$name)", [ref] $version)) { throw "$name 不是版本号（形如 1.0）：$Path" }
+    }
+    if ($mapping.PSObject.Properties['targetRelease'] -and "$($mapping.targetRelease)" -notmatch '^[a-z0-9][a-z0-9.-]{1,63}$') { throw "targetRelease 不是合规的发布号：$Path" }
+    if ($mapping.PSObject.Properties['generation'] -and "$($mapping.generation)" -notmatch '^[1-9][0-9]{0,17}$') { throw "generation 须为正整数：$Path" }
     $mapping
+}
+
+# 版本协商的部署绑定（#296，服务端 MergeVersionPolicy）：映射给了哪项才写进 release.env，没给的不绑定（B1 都不给，与原先相同）。
+# minHostVersion → DGAME_MIN_HOST_VERSION；targetRelease → DGAME_TARGET_RELEASE；generation → DGAME_RELEASE_GENERATION。
+function Get-InviteReleaseBinding($Mapping) {
+    foreach ($pair in @(@('minHostVersion', 'DGAME_MIN_HOST_VERSION'), @('targetRelease', 'DGAME_TARGET_RELEASE'), @('generation', 'DGAME_RELEASE_GENERATION'))) {
+        if ($Mapping.PSObject.Properties[$pair[0]]) { "$($pair[1])=$($Mapping.($pair[0]))" }
+    }
 }
 
 # 部署拓扑：映射的可选字段 fantasy 是相对 Tools/BuildTools 的路径（如 Invite/Fantasy.invite-b2.jsonc），没有时用 B1 的 Invite/Fantasy.invite.jsonc。
@@ -168,6 +182,7 @@ function Get-InvitePlan($Mapping, [string] $Binary, $Config, $Remote, [string] $
         Environment = $Mapping.environment
         Commit = $commit + $(if ($dirty) { '（工作区有未提交改动）' } else { '' })
         PlayVersion = $Config.PlayVersion
+        Binding = @(Get-InviteReleaseBinding $Mapping)
         FantasyName = Split-Path (Get-InviteFantasy $Mapping) -Leaf
         Fantasy = (Get-FileHash -LiteralPath (Get-InviteFantasy $Mapping) -Algorithm SHA256).Hash.Substring(0, 16)
         Binary = if (Test-Path -LiteralPath $Binary) { Get-DirectoryDigest $Binary } else { $null }
@@ -196,6 +211,7 @@ function Write-InvitePlan($Plan) {
     if ($Plan.Plain) { '接入方式      公网明文：口令与登录令牌不加密，仅限本轮内部测试（#282 偏差），云厂商防火墙只放两个 KCP UDP 端口' }
     "服务          $($Plan.MongoService)（私有 MongoDB，用户 $($Plan.Service)-db）→ $($Plan.Service)（Release -g 1，用户 $($Plan.Service)）"
     "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，补丁（只读，B2 用）$($Plan.Root)/patch，运行环境与签发材料 /etc/$($Plan.Service)"
+    "版本协商绑定  $(if ($Plan.Binding.Count) { $Plan.Binding -join '，' } else { '无（目标发布号、代次、最低宿主都不绑定）' })"
     "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"
     '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：current 指回上一版本后重启游戏单元，存档不回滚'
     if ($Plan.Problems.Count -eq 0) { '结论          可以部署' }
