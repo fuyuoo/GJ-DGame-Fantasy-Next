@@ -49,7 +49,7 @@ git branch --show-current
 
 ## 4. 边界
 
-能做的事以[「调度」](../../../docs/agents/matt-workflow.md#调度)第 1 条为准，须用户本人的事项以第 3 条为准。改文件、导表、Unity 和云端操作都交给线会话；规则要改时按第 6 条安排会话提交。
+能做的事以[「调度」](../../../docs/agents/matt-workflow.md#调度)第 1 条为准，须用户本人的事项以第 3 条为准。改文件、导表、Unity 和云端操作都交给线会话；规则要改时按[「调度」](../../../docs/agents/matt-workflow.md#调度)第 6 条安排会话提交。
 
 ## 5. 兜底
 
@@ -63,7 +63,7 @@ git branch --show-current
 - 未决项：等谁、等什么；
 - 本对话代用户做的决定，每条附 issue 链接。
 
-摘要写成一条 issue 评论（首行 `交接：dispatch`，放在仍在进行的某个 spec 下），或写进共享笔记。然后请用户开新对话，输入 `/dispatch <摘要链接>` 接手。
+摘要写成一条 issue 评论（首行 `交接：dispatch`，放在仍在进行的某个 spec 下），或写进共享笔记。然后按[「调度」](../../../docs/agents/matt-workflow.md#调度)第 7 条，用会话工具在主 checkout 新开对话，输入 `/dispatch <摘要链接>` 接手；应用拒绝新开时再请用户开。
 
 ## Codex 下
 
