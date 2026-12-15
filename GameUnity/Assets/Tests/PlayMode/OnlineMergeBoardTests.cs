@@ -329,11 +329,78 @@ public sealed partial class OnlineMergeBoardTests
     public IEnumerator AutoEmitterFillsOnTheServer() => Run(PlayOnline(FillByAutoEmitter));
 
     /// <summary>
-    /// 新账号从顶栏打开商城：在线免费买一次，服务器确认后与本地预测一致；断开后在断网续玩中再买一次（扣第一档价），
+    /// 新账号从顶栏打开商城，在线买一次体力，服务器确认后与本地预测一致。断网续玩中再买一次，按配置即时扣钻，
     /// 自动重连恢复时商城关闭，补发得到确认后服务端状态与本地一致（#198）。
     /// </summary>
     [UnityTest]
     public IEnumerator ShopStaminaPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyStaminaOnline));
+
+    [UnityTest]
+    public IEnumerator StaminaPopupPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyFromStaminaPopupOnline));
+
+    [UnityTest]
+    public IEnumerator StaminaPopupBlocksOnlinePurchasesWhenGmTakesOver() => Run(PlayOnline(SwitchStaminaPopupToGm));
+
+    private static IEnumerator SwitchStaminaPopupToGm(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        var board = (IMergeBoardView)GameModule.UIModule.GetWindow<MergeBoardUI>();
+        board.OpenStaminaPopup();
+        yield return WaitFor(() => Exists("m_btnBuyStamina") && PlayingAnimations().Length == 0, "在线体力弹窗已打开");
+        Assert.That(Shown("m_textStaminaAmount"), Is.EqualTo($"+{session.Rules.Shop.StaminaPerPurchase}"));
+        var opening = session.State;
+        int sent = online.Sent.Count;
+        yield return BuyGmStaminaOverOnlineBoard(session);
+        Assert.That(online.Sent, Has.Count.EqualTo(sent), "GM 购买不发送在线指令");
+        Assert.That(session.State, Is.SameAs(opening));
+        Assert.That(session.PendingCount, Is.Zero);
+    }
+
+    [UnityTest]
+    public IEnumerator StaminaPopupClosesOnCorrectionAndReconnect() => Run(PlayOnline(RestoreStaminaPopup));
+
+    private static IEnumerator RestoreStaminaPopup(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        var board = (IMergeBoardView)GameModule.UIModule.GetWindow<MergeBoardUI>();
+        IEnumerator Open()
+        {
+            board.OpenStaminaPopup();
+            yield return WaitFor(() => Exists("m_btnBuyStamina") && PlayingAnimations().Length == 0, "打开在线体力弹窗");
+        }
+
+        online.HoldFirstConfirmation = true;
+        online.CorruptHeldDigest = true;
+        yield return Open();
+        yield return ClickDetailButton(Find("m_btnBuyStamina"));
+        yield return WaitFor(() => online.HeldConfirmation != null, "暂扣购买确认");
+        yield return WaitForPresentation(session);
+        var paid = (session.State.Stamina, session.State.Diamond, session.State.StaminaFreeUsed);
+        foreach (bool correction in new[] { true, false })
+        {
+            yield return Open();
+            var popup = Find(nameof(MergeStaminaPopupUI));
+            var cover = Find(popup, "Bigbg_cover");
+            var glow = Find(popup, "fx_shop_diamond_glow");
+            int restores = online.Restores;
+            if (correction)
+                Release(ref online.HeldConfirmation);
+            else
+                GameClient.Instance.Disconnect();
+            yield return WaitForRestoredPresentation(online, session, restores);
+            yield return null;
+            Assert.That(online.Restores, Is.EqualTo(restores + 1));
+            Assert.That(session.NeedsReplay, Is.EqualTo(correction), "摘要冲突纠正与正常重连分别恢复");
+            Assert.That(popup == null && cover == null && glow == null, Is.True, "弹窗、遮罩与光效一起销毁");
+            Assert.That(GameModule.UIModule.GetWindow<MergeStaminaPopupUI>(), Is.Null);
+            Assert.That(online.Commits.Count(item => item.Command.Kind == MergeCommandType.BuyStamina), Is.EqualTo(1));
+            Assert.That((session.State.Stamina, session.State.Diamond, session.State.StaminaFreeUsed), Is.EqualTo(paid));
+            AssertTopBar(session.State);
+            yield return CaptureSettled(correction ? "stamina-popup-corrected" : "stamina-popup-reconnected");
+        }
+    }
 
     [UnityTest]
     public IEnumerator BubbleConfirmationIsCancelledByServerCorrection() => Run(PlayOnline(CorrectBubble));
@@ -386,19 +453,23 @@ public sealed partial class OnlineMergeBoardTests
         yield return MakeRoomForBubble(online);
     }
 
+    private static int FirstStorableCell(IMergeBoardSession session)
+    {
+        var state = session.State;
+        return Enumerable.Range(0, state.Cells.Count).First(i =>
+            MergeCellAccess.CanDrag(session.Rules, state, i) &&
+            MergeCellAccess.Allows(session.Rules, state.States[i], CellAction.Store) &&
+            session.Rules.Pieces[state.Cells[i]].Kind != PieceKind.Emitter);
+    }
+
     // 开局满盘时直接把可入包棋子拖入背包，合成后的掉落可能再次占满棋盘。
     private static IEnumerator MakeRoomForBubble(OnlineFixture online)
     {
         var session = online.BoardSession;
-        var state = session.State;
-        if (state.States.Contains(CellState.Empty))
+        if (session.State.States.Contains(CellState.Empty))
             yield break;
 
-        int source = Enumerable.Range(0, state.Cells.Count).First(i =>
-            MergeCellAccess.CanDrag(session.Rules, state, i) &&
-            MergeCellAccess.Allows(session.Rules, state.States[i], CellAction.Store) &&
-            session.Rules.Pieces[state.Cells[i]].Kind != PieceKind.Emitter);
-        yield return DragToBag(source);
+        yield return DragToBag(FirstStorableCell(session));
         yield return WaitForIdle();
         Assert.That(session.State.States, Does.Contain(CellState.Empty));
         yield return online.AssertConfirmedAsPredicted("腾出气泡格");
@@ -425,6 +496,115 @@ public sealed partial class OnlineMergeBoardTests
         yield return ClickDetailButton(Find("m_btnCancelBubble"));
     }
 
+    [UnityTest]
+    public IEnumerator BackpackShopPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyFromBackpack));
+
+    private static IEnumerator BuyFromBackpack(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        // 正式开局满盘。腾一格后用开发服 GM 凑齐每日订单，按正式解锁日等待首批货架。
+        if (!session.State.States.Contains(CellState.Empty))
+            yield return DragToBag(FirstStorableCell(session));
+        while (session.State.Day < session.Rules.Shop.Shelf.UnlockDay)
+        {
+            yield return ClaimAndOpenNewDay(session);
+            yield return SkipNewDay();
+            yield return WaitForIdle();
+        }
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "经营日已解锁，货架结算完成");
+        int CheapestSlot() => Enumerable.Range(0, MergeShopSettings.ShelfSlots)
+            .Where(i => session.State.ShelfRemaining[i] > 0)
+            .OrderBy(i => MergeGame.ShelfSlotPrice(session.Rules, session.State, i).Price).First();
+        int slot = CheapestSlot();
+        int piece = session.State.ShelfPieces[slot];
+        yield return StoreAndInspect(session, piece);
+        var before = session.State;
+        int price = MergeGame.ShelfSlotPrice(session.Rules, before, slot).Price;
+        yield return ClickDetailButton(Find(ChainCard(piece), "m_btnDetailCardBuy"));
+        yield return WaitForPresentation(session);
+        yield return online.AssertConfirmedAsPredicted("背包详情直购");
+        Assert.That(online.Commits.Count(commit => commit.Command.Kind == MergeCommandType.BuyShelfPiece), Is.EqualTo(1));
+        Assert.That(session.State.Diamond, Is.EqualTo(before.Diamond - price));
+        Assert.That(session.State.ShelfRemaining[slot], Is.EqualTo(before.ShelfRemaining[slot] - 1));
+        Assert.That(session.State.Backpack, Is.EqualTo(before.Backpack));
+        Assert.That(session.State.RewardDepot, Is.EqualTo(before.RewardDepot.Append(piece)));
+        yield return CaptureSettled("bag-buy-confirmed");
+
+        // 按首单后的可售库存和价格重新挑选，不要求同一格能买两次。
+        int nextSlot = CheapestSlot();
+        int nextPiece = session.State.ShelfPieces[nextSlot];
+        if (nextPiece != piece)
+        {
+            yield return CloseDetailOnce();
+            yield return WaitDetailClosed("返回背包，准备另一件在售商品");
+            yield return ClickDetailButton(Find("m_btnCloseBag"));
+            yield return StoreAndInspect(session, nextPiece);
+            yield return online.AssertConfirmedAsPredicted("第二笔直购前入包");
+        }
+        var second = session.State;
+        int nextPrice = MergeGame.ShelfSlotPrice(session.Rules, second, nextSlot).Price;
+        // 第二件在飞行时放行一条确认摘要冲突的回执，客户端应按服务器真实存档恢复。
+        online.HoldFirstConfirmation = true;
+        online.CorruptHeldDigest = true;
+        float speed = Time.timeScale;
+        try
+        {
+            Time.timeScale = 0.05f;
+            yield return ClickDetailButton(Find(ChainCard(nextPiece), "m_btnDetailCardBuy"));
+            yield return WaitFor(() => online.HeldConfirmation != null, "暂扣第二笔购买确认");
+            Assert.That(FlyingIcons(), Has.Length.EqualTo(1));
+            Release(ref online.HeldConfirmation);
+            yield return WaitForRestoredPresentation(online, session, 0);
+        }
+        finally
+        {
+            Time.timeScale = speed;
+        }
+        Assert.That(session.NeedsReplay, Is.True);
+        Assert.That(Exists(nameof(MergePieceDetailUI)), Is.False);
+        Assert.That(Find("m_tfRewardFly").GetComponent<Canvas>().overrideSorting, Is.False);
+        Assert.That(session.State.Diamond, Is.EqualTo(before.Diamond - price - nextPrice));
+        Assert.That(session.State.ShelfRemaining, Is.EqualTo(second.ShelfRemaining
+            .Select((count, i) => i == nextSlot ? count - 1 : count)));
+        Assert.That(session.State.Backpack, Is.EqualTo(second.Backpack));
+        Assert.That(session.State.RewardDepot, Is.EqualTo(before.RewardDepot.Append(piece).Append(nextPiece)));
+        AssertBag(session);
+        yield return CaptureSettled("bag-buy-restored");
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+    }
+
+    [UnityTest]
+    public IEnumerator BackpackDetailClosesOnServerCorrection() => Run(PlayOnline(CorrectBackpackDetail));
+
+    private static IEnumerator CorrectBackpackDetail(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        int source = FirstStorableCell(session);
+        int piece = session.State.Cells[source];
+        online.HoldFirstConfirmation = true;
+        online.CorruptHeldDigest = true;
+        yield return DragToBag(source);
+        yield return WaitFor(() => online.HeldConfirmation != null, "暂扣入包的服务器确认");
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "查看预测入包的棋子");
+        yield return OpenBagDetail(0, piece);
+        Release(ref online.HeldConfirmation);
+        yield return WaitForRestoredPresentation(online, session, 0);
+        Assert.That(session.NeedsReplay, Is.True, "确认摘要冲突触发快照纠正");
+        Assert.That(Exists(nameof(MergePieceDetailUI)), Is.False);
+        Assert.That(session.State.Backpack, Is.EqualTo(new[] { piece }));
+        AssertBag(session);
+        yield return OpenBagDetail(0, piece);
+        yield return PressBoardEscape();
+        yield return WaitDetailClosed("纠正后重新打开只有一层");
+        Assert.That(Exists("MergeBagSlot0"), Is.True);
+        yield return PressBoardEscape();
+        Assert.That(Exists("MergeBagSlot0"), Is.False, "键盘 Esc 只关背包");
+        Assert.That(Exists("MergeCell0"), Is.True);
+    }
+
     private static IEnumerator CorrectBubble(OnlineFixture online)
     {
         yield return PrepareBubbleCell(online);
@@ -438,6 +618,10 @@ public sealed partial class OnlineMergeBoardTests
         Release(ref online.HeldConfirmation);
         yield return WaitForRestoredPresentation(online, session, 0);
         Assert.That(session.NeedsReplay, Is.True, "确认摘要冲突触发快照纠正");
+        // 订单角色（#316）：纠正后按当前订单显示，没有残留的反馈。
+        AssertNoRoleFeedbackLeft("服务器纠正后");
+        yield return WaitForVisibleOrderRoles("服务器纠正后");
+        AssertOrderRoleIdentity(session, "服务器纠正后");
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
         Assert.That(BubbleActive(cell), Is.True);
         yield return Tap(cell);
@@ -585,7 +769,11 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(Exists("m_btnSave") || Exists("m_btnClear"), Is.False, "联机棋盘隐藏 GM 保存和清空");
 
         var first = FirstMergeablePair(session);
+        var opened = session.State;
+        // 先越过阈值拿起（Drag 内断言），再回到格心松手：落点是源格，同格拖拽按原规则本地拒绝，不激活、不上报。
         yield return Drag(first.Source, first.Source);
+        Assert.That(session.State, Is.SameAs(opened), "同格松手不改玩法、不激活");
+        Assert.That(online.Commits, Is.Empty, "同格松手没有被接受的指令");
         Assert.That(batches, Is.Empty, "本地拒绝之外无待同步指令");
         yield return MergeFirstPair(online, first);
         var second = FirstMergeablePair(session);
@@ -657,6 +845,10 @@ public sealed partial class OnlineMergeBoardTests
         GameClient.Instance.Disconnect();
         yield return WaitFor(() => online.Recoveries == recoveries + 1 && Feedback() == G.R(Texts.Restored),
             "重连恢复后说明栏为恢复提示");
+        // 订单角色（#316）：重连恢复后按当前订单显示，没有残留的反馈。
+        AssertNoRoleFeedbackLeft("重连恢复后");
+        yield return WaitForVisibleOrderRoles("重连恢复后");
+        AssertOrderRoleIdentity(session, "重连恢复后");
         yield return Click(Find("m_btnBag"));
         yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
         yield return Click(BagSlot(session.State.BackpackCapacity, "m_btnExpand").gameObject);
@@ -754,8 +946,246 @@ public sealed partial class OnlineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
+        // 订单角色（#316）：服务端确认后的第 2 天，视口内的卡显示当天订单的角色，没有第 1 天的角色留下。
+        yield return WaitForVisibleOrderRoles("联机第 2 天");
+        AssertOrderRoleIdentity(session, "联机第 2 天");
+        Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(OrderCards().Length), "没有第 1 天的角色留下");
         Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
         yield return Capture("online-production-day-one");
+    }
+
+    /// <summary>
+    /// 连续操作一局（spec #266 验收第 2 行，票 #273）：登录同步进棋盘后，只用界面手势依次做格缝合成、合出发射器后连点、
+    /// 拿起后切后台中断、交换后在收拢中再拿起，每段核对服务器确认与本地预测一致；断网续玩移动一枚并自动重连补发；
+    /// 交付当天订单、领取日奖励（有棋子奖励时再领临时奖励仓）、换天；最后在联机棋盘之上打开 GM 离线棋盘操作，联机进度与发送不变，
+    /// 关掉后联机棋盘照常操作并得到确认。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator ContinuousPlayFromLoginThroughGesturesReconnectAndNextDay() => Run(PlayOnline(PlayContinuously));
+
+    private static IEnumerator PlayContinuously(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        var commits = online.Commits;
+        yield return WaitForIdle();
+
+        // 格缝合成：指针停在目标格与一枚不能合成的横向邻格之间、离邻格更近，但在目标格的合成范围内：提示并合成到目标格。
+        var seam = SeamMerge(session);
+        var pointer = ScreenPointer.Press(CellCenter(seam.Source), Find($"MergeCell{seam.Source}"));
+        pointer.MoveTo(seam.At);
+        Assert.That(MergeHints(), Is.EqualTo(new[] { seam.Target }), "格缝悬停提示目标格");
+        yield return Capture("chain-seam-hover");
+        pointer.Release();
+        yield return null;
+        Assert.That(commits[^1].Command, Is.EqualTo(MergeCommand.Drag(seam.Source, seam.Target)), "格缝松手合成到目标格");
+        Assert.That(session.State.Cells[seam.Target], Is.EqualTo(seam.Result));
+        yield return WaitSettled();
+        yield return WaitForPresentation(session);
+        AssertBoard(session.State);
+        yield return online.AssertConfirmedAsPredicted("格缝合成");
+
+        // 连点发射器：正式棋盘按合成链合出手动发射器（同 PlayRestOfTheDay），点一下选中，再连续三帧各点一次：
+        // 发射器在产物飞行中仍可点，花费立即显示。
+        for (int i = 0; i < 4 && ProductionStepPicker.FirstManualEmitter(session.Rules, session.State) < 0; i++)
+        {
+            var pair = ProductionStepPicker.FirstMerge(session.Rules, session.State, mergeOnlyTarget: true);
+            Assert.That(pair, Is.Not.Null, "正式棋盘能合成出手动发射器");
+            yield return WaitForIdle();
+            yield return Drag(pair.Value.Source, pair.Value.Target);
+            yield return WaitForPresentation(session);
+        }
+        Assert.That(ProductionStepPicker.FirstManualEmitter(session.Rules, session.State), Is.GreaterThanOrEqualTo(0),
+            "正式棋盘能合成出手动发射器");
+        yield return MakeEmptyCells(online, 3);
+        int emitter = ProductionStepPicker.FirstManualEmitter(session.Rules, session.State);
+        Assert.That(emitter, Is.GreaterThanOrEqualTo(0), "腾格后手动发射器仍在");
+        yield return Tap(emitter);
+        int beforeTaps = commits.Count;
+        int inFlight = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            yield return Tap(emitter);
+            inFlight = Math.Max(inFlight, Find("m_tfFly").GetComponentsInChildren<Transform>(true).Count(node => node.name == "m_rectItem"));
+        }
+        var taps = commits.Skip(beforeTaps).Select(commit => commit.Command).ToArray();
+        Assert.That(taps, Has.Length.GreaterThanOrEqualTo(2).And.All.EqualTo(MergeCommand.TapEmitter(emitter)), "连点每帧都提交发射");
+        Assert.That(Shown("m_textStamina"), Is.EqualTo(session.State.Stamina.ToString()), "花费立即显示");
+        Debug.Log($"[ContinuousPlay] 连点 {taps.Length} 次，同时在飞最多 {inFlight} 枚");
+        yield return WaitForPresentation(session);
+        AssertBoard(session.State);
+        AssertTopBar(session.State);
+        yield return Capture("chain-emitter-taps");
+        yield return online.AssertConfirmedAsPredicted("连点发射器");
+        yield return MakeEmptyCells(online, 1);
+
+        // 中断：拿起后切后台，棋子立即回格，旧指针抬手不提交。
+        int empty = session.State.States.ToList().IndexOf(CellState.Empty);
+        int lifted = Enumerable.Range(0, session.State.Cells.Count)
+            .First(cell => MergeCellAccess.CanDrag(session.Rules, session.State, cell));
+        pointer = ScreenPointer.Press(CellCenter(lifted), Find($"MergeCell{lifted}"));
+        pointer.MoveTo(CellCenter(empty));
+        Assert.That(Settling(), Is.True, "拿起");
+        int beforePause = commits.Count;
+        SimulatePause(true);
+        SimulatePause(false);
+        Assert.That(Settling(), Is.False, "切后台后棋子立即回格");
+        pointer.Release();
+        yield return null;
+        Assert.That(commits, Has.Count.EqualTo(beforePause), "中断后的旧抬手不提交");
+        AssertBoard(session.State);
+
+        // 快速交换：两枚不能合成的棋子交换，松手下一帧趁还在收拢按住源格（可能按到飞回的图标）再拿起，拖到空格。
+        var (a, b) = FirstSwap(session);
+        int moving = session.State.Cells[a], resting = session.State.Cells[b];
+        pointer = ScreenPointer.Press(CellCenter(a), Find($"MergeCell{a}"));
+        pointer.MoveTo(CellCenter(b));
+        pointer.Release();
+        Assert.That(commits[^1].Events.Select(item => item.Kind), Does.Contain(MergeEventKind.PiecesSwapped), "松手交换");
+        yield return null;
+        Assert.That(Settling(), Is.True, "交换后两枚棋子从松手位置收拢");
+        var regrab = ScreenPointer.Press(CellCenter(a));
+        regrab.MoveTo(CellCenter(empty));
+        regrab.Release();
+        yield return null;
+        Assert.That(commits[^1].Command, Is.EqualTo(MergeCommand.Drag(a, empty)), "收拢中再拿起，按源格提交后的身份移动");
+        Assert.That(session.State.Cells[empty], Is.EqualTo(resting));
+        Assert.That(session.State.Cells[b], Is.EqualTo(moving));
+        yield return WaitSettled();
+        yield return WaitForPresentation(session);
+        AssertBoard(session.State);
+        yield return Capture("chain-swap-regrab");
+        yield return online.AssertConfirmedAsPredicted("交换与收拢中再拿起");
+
+        // 断网续玩：断开后移动一枚棋子，留在本地等待补发；自动重连恢复后一批补发并得到确认。
+        int restores = online.Restores;
+        GameClient.Instance.Disconnect();
+        Assert.That(Feedback(), Does.Contain("断网续玩"));
+        var move = FirstMove(session);
+        yield return Drag(move.Source, move.Target);
+        Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的指令留在本地等待补发");
+        yield return WaitForRestoredPresentation(online, session, restores);
+        yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0, "重连后补发得到服务器确认", 60);
+        Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝");
+        AssertServerMatchesPrediction(session, online.ConfirmedState, "断网续玩补发后的状态与本地预测相同");
+        AssertBoard(session.State);
+
+        // 交付、领奖与换天；日奖励里有棋子时再从临时奖励仓领一件。
+        int day = session.State.Day;
+        yield return CompleteDayAndClaim(session, "chain");
+        Assert.That(session.State.Day, Is.EqualTo(day + 1));
+        int depot = session.State.RewardDepot.Count;
+        if (depot > 0)
+        {
+            yield return WaitFor(() => Exists("MergeRewardDepot"), "临时奖励仓入口出现");
+            Find(Find("MergeRewardDepot"), "m_btnDepot").GetComponent<Button>().onClick.Invoke();
+            yield return null;
+            Assert.That(session.State.RewardDepot.Count, Is.EqualTo(depot - 1), "领取一件临时奖励");
+            yield return WaitForPresentation(session);
+        }
+        Debug.Log($"[ContinuousPlay] 换天到第 {session.State.Day} 天，临时奖励仓领取前 {depot} 件");
+        yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0, "交付、领奖与换天得到服务器确认", 60);
+        AssertServerMatchesPrediction(session, online.ConfirmedState, "换天后的状态与本地预测相同");
+        AssertBoard(session.State);
+        AssertTopBar(session.State);
+        AssertOrderBar(session);
+        yield return Capture("chain-next-day");
+
+        // GM 离线游玩叠在联机棋盘上：GM 棋盘自己的操作不发给服务器、不改联机进度；关掉后联机棋盘照常操作并得到确认。
+        var beforeGm = session.State;
+        int sent = online.Sent.Count;
+        int beforeGmCommits = commits.Count;
+        yield return PopGmBubbleOverOnlineBoard(session);
+        // 夹具按事件记下所有会话的提交，GM 棋盘自己的提交也在 commits 里；之后按发出的序号核对确认。
+        Assert.That(commits.Count, Is.GreaterThan(beforeGmCommits), "GM 棋盘自己有提交");
+        Assert.That(session.State, Is.SameAs(beforeGm), "GM 棋盘的操作不改联机进度");
+        Assert.That(online.Sent, Has.Count.EqualTo(sent), "GM 棋盘的操作不发给服务器");
+        AssertBoard(session.State);
+        // 领完临时奖励仓棋盘可能已满，用一次交换核对联机棋盘照常可操作。
+        var last = FirstSwap(session);
+        yield return Drag(last.A, last.B);
+        Assert.That(commits[^1].Command, Is.EqualTo(MergeCommand.Drag(last.A, last.B)), "关掉 GM 棋盘后联机棋盘照常操作");
+        yield return WaitForPresentation(session);
+        yield return WaitFor(() => online.Sent.Count == sent + 1 && online.Confirmed == online.Sent.Keys.Last() &&
+            session.PendingCount == 0, "关掉 GM 棋盘后的联机操作得到确认", 60);
+        Assert.That(online.Sent.Values.Last().Command, Is.EqualTo(MergeCommand.Drag(last.A, last.B)), "发出的是这次交换");
+        AssertServerMatchesPrediction(session, online.ConfirmedState, "整局结束时服务器与本地预测相同");
+        yield return CaptureSettled("chain-end");
+    }
+
+    /// <summary>
+    /// 格缝合成的落点：第一对可合成棋子里，目标格有一侧横向邻格不是源格、也不能与源格合成；指针放在目标格往这一侧、
+    /// 合成范围内 5 个局部单位处（比邻格中心更近邻格）。
+    /// </summary>
+    private static (int Source, int Target, int Result, Vector2 At) SeamMerge(IMergeBoardSession session)
+    {
+        var rules = session.Rules;
+        var state = session.State;
+        var config = BoardGestureConfigMgr.Instance.Config;
+        int width = state.Width;
+        foreach (var (source, target) in ProductionStepPicker.Merges(rules, state, mergeOnlyTarget: false))
+        {
+            foreach (int side in new[] { 1, -1 })
+            {
+                int column = target % width + side, neighbour = target + side;
+                if (column < 0 || column >= width || neighbour == source || MergeCellAccess.CanMerge(rules, state, source, neighbour))
+                    continue;
+                var rect = ((RectTransform)Find($"MergeCell{target}").transform).rect;
+                float reach = (rect.width / 2 + config.TargetEdgePadding) * config.TargetResponseRatio + config.MergeExtraDistance - 5;
+                var at = LocalPoint(target, new Vector2(side * reach, 0));
+                if (Vector2.Distance(at, CellCenter(neighbour)) < Vector2.Distance(at, CellCenter(target)))
+                    return (source, target, rules.Pieces[state.Cells[source]].MergeResultId, at);
+            }
+        }
+        Assert.Fail("正式棋盘上有一对可合成棋子，目标格旁有不能合成的邻格");
+        return default;
+    }
+
+    /// <summary>两枚能交换的棋子：都能拖起、种类不同、不能合成，目标格允许移动。</summary>
+    private static (int A, int B) FirstSwap(IMergeBoardSession session)
+    {
+        var rules = session.Rules;
+        var state = session.State;
+        var cells = Enumerable.Range(0, state.Cells.Count).Where(cell => MergeCellAccess.CanDrag(rules, state, cell)).ToArray();
+        foreach (int a in cells)
+        foreach (int b in cells)
+        {
+            if (state.Cells[a] != state.Cells[b] && !MergeCellAccess.CanMerge(rules, state, a, b) &&
+                MergeCellAccess.Allows(rules, state.States[b], CellAction.Move))
+                return (a, b);
+        }
+        Assert.Fail("棋盘上有两枚能交换的棋子");
+        return default;
+    }
+
+    /// <summary>用界面腾出至少 <paramref name="count"/> 个空格：能合成就合成，合不了就把可入包的棋子拖进背包；等服务器确认。</summary>
+    private static IEnumerator MakeEmptyCells(OnlineFixture online, int count)
+    {
+        var session = online.BoardSession;
+        int Empties() => session.State.States.Count(state => state == CellState.Empty);
+        for (int i = 0; i < 12 && Empties() < count; i++)
+        {
+            yield return WaitForIdle();
+            var state = session.State;
+            var pair = ProductionStepPicker.FirstMerge(session.Rules, state, mergeOnlyTarget: false);
+            if (pair != null)
+            {
+                yield return Drag(pair.Value.Source, pair.Value.Target);
+            }
+            else
+            {
+                int stored = Enumerable.Range(0, state.Cells.Count).Where(cell =>
+                    MergeCellAccess.CanDrag(session.Rules, state, cell) &&
+                    MergeCellAccess.Allows(session.Rules, state.States[cell], CellAction.Store) &&
+                    session.Rules.Pieces[state.Cells[cell]].Kind != PieceKind.Emitter).DefaultIfEmpty(-1).First();
+                Assert.That(stored, Is.GreaterThanOrEqualTo(0), $"还差 {count - Empties()} 个空格，棋盘上没有可合成或可入包的棋子");
+                yield return DragToBag(stored);
+            }
+            yield return WaitForPresentation(session);
+        }
+        Assert.That(Empties(), Is.GreaterThanOrEqualTo(count), $"腾出 {count} 个空格");
+        yield return WaitForIdle();
+        yield return online.AssertConfirmedAsPredicted("合成腾格");
     }
 
     private static IEnumerator FillByAutoEmitter(OnlineFixture online)
@@ -826,19 +1256,70 @@ public sealed partial class OnlineMergeBoardTests
             "邻格补满后不再自动补位");
     }
 
+    // 按 #191 从开局快照独立推算，先用免费次数，再按付费次数取阶梯价，末档封顶。
+    private static (int Stamina, int Diamond, int FreeUsed, int PriceTier)[] ExpectedStaminaPurchases(
+        IMergeBoardSession session)
+    {
+        var opening = session.State;
+        var shop = session.Rules.Shop;
+        Assert.That((opening.StaminaFreeUsed, opening.StaminaPriceTier), Is.EqualTo((0, 0)),
+            "联机新档应未使用免费次数，体力商品从第一档开始");
+
+        var expected = new (int, int, int, int)[2];
+        int diamond = opening.Diamond;
+        int cap = shop.StaminaCapAfterPurchase;
+        int lastTier = shop.StaminaPrices.Count - 1;
+        for (int i = 0; i < expected.Length; i++)
+        {
+            int count = i + 1;
+            int free = Math.Min(count, shop.StaminaFreePurchases);
+            int paid = count - free;
+            int price = paid == 0 ? 0 : shop.StaminaPrices[Math.Min(paid - 1, lastTier)];
+            if (diamond < price)
+                Assert.Fail($"联机新档第 {count} 次买体力钻石不足，需 {price}，剩余 {diamond}，还差 {price - diamond}");
+            long stamina = opening.Stamina + (long)count * shop.StaminaPerPurchase;
+            if (stamina > cap)
+                Assert.Fail($"联机新档第 {count} 次购买后体力为 {stamina}，上限 {cap}，超出 {stamina - cap}");
+
+            diamond -= price;
+            expected[i] = ((int)stamina, diamond, free, Math.Min(paid, lastTier));
+        }
+        return expected;
+    }
+
+    // 正式表与新账号。发射器耗尽体力的触发另由离线用例验证，这里从棋盘的真实开窗入口购买。
+    private static IEnumerator BuyFromStaminaPopupOnline(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        var expected = ExpectedStaminaPurchases(session);
+        var board = (IMergeBoardView)GameModule.UIModule.GetWindow<MergeBoardUI>();
+        for (int i = 0; i < expected.Length; i++)
+        {
+            board.OpenStaminaPopup();
+            yield return WaitFor(() => Exists("m_btnBuyStamina") && PlayingAnimations().Length == 0, "在线弹窗已打开");
+            int before = online.Commits.Count(commit => commit.Command.Kind == MergeCommandType.BuyStamina);
+            yield return ClickDetailButton(Find("m_btnBuyStamina"));
+            yield return WaitFor(() => !Exists(nameof(MergeStaminaPopupUI)), "购买后弹窗关闭");
+            yield return WaitForPresentation(session);
+            Assert.That(online.Commits.Count(commit => commit.Command.Kind == MergeCommandType.BuyStamina),
+                Is.EqualTo(before + 1), "一次点击只提交一条购买指令");
+            yield return online.AssertConfirmedAsPredicted($"弹窗第 {i + 1} 次购买");
+            var server = MergeGame.Restore(session.Rules, online.ConfirmedState).State;
+            foreach (var state in new[] { server, session.State })
+                Assert.That((state.Stamina, state.Diamond, state.StaminaFreeUsed, state.StaminaPriceTier),
+                    Is.EqualTo(expected[i]), "确认快照和本地的体力、钻石、已用免费次数及阶梯");
+            AssertTopBar(session.State);
+        }
+        yield return CaptureSettled("online-stamina-popup-confirmed");
+    }
+
     private static IEnumerator BuyStaminaOnline(OnlineFixture online)
     {
         yield return online.Login();
         var session = online.BoardSession;
         var commits = online.Commits;
-        var shop = session.Rules.Shop;
-        var opening = session.State;
-        // 联机端到端用正式表，价格按配置推导（spec #191 规则：先用免费次数，再从阶梯第一档起，末档封顶），不写死正式表数值。
-        // 新账号开局没用过免费次数、阶梯在第一档。
-        Assert.That(opening.StaminaFreeUsed == 0 && opening.StaminaPriceTier == 0, Is.True, "新账号的体力商品从头开始");
-        int PriceOf(int purchase) => purchase < shop.StaminaFreePurchases
-            ? 0
-            : shop.StaminaPrices[Math.Min(purchase - shop.StaminaFreePurchases, shop.StaminaPrices.Count - 1)];
+        var expected = ExpectedStaminaPurchases(session);
 
         yield return Click(Find("m_btnStaminaAdd"));
         yield return WaitFor(() => Exists(nameof(MergeShopUI)) && Exists("m_btnBuyShopStamina"), "打开商城");
@@ -846,8 +1327,8 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.BuyStamina), "商城提交买体力");
         yield return WaitForPresentation(session);
         yield return online.AssertConfirmedAsPredicted("在线买第一次体力");
-        Assert.That(session.State.Stamina, Is.EqualTo(opening.Stamina + shop.StaminaPerPurchase));
-        Assert.That(session.State.Diamond, Is.EqualTo(opening.Diamond - PriceOf(0)), "第一次按配置扣钻（有免费次数时不扣）");
+        Assert.That(session.State.Stamina, Is.EqualTo(expected[0].Stamina));
+        Assert.That(session.State.Diamond, Is.EqualTo(expected[0].Diamond), "第一次按配置扣钻（有免费次数时不扣）");
         AssertTopBar(session.State);
 
         int restores = online.Restores;
@@ -855,15 +1336,15 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         yield return Click(Find("m_btnBuyShopStamina"));
         Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.BuyStamina), "断网续玩中买体力");
-        Assert.That(Shown("m_textDiamond"), Is.EqualTo((opening.Diamond - PriceOf(0) - PriceOf(1)).ToString()), "钻石立即扣减");
+        Assert.That(Shown("m_textDiamond"), Is.EqualTo(expected[1].Diamond.ToString()), "钻石立即扣减");
         yield return WaitForRestoredPresentation(online, session, restores);
         Assert.That(Exists(nameof(MergeShopUI)), Is.False, "自动重连恢复后商城关闭");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
             "断网续玩中的购买补发后得到服务器确认", 60);
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝");
         AssertServerMatchesPrediction(session, online.ConfirmedState, "重连确认后服务端状态与本地预测相同");
-        Assert.That(session.State.Stamina, Is.EqualTo(opening.Stamina + 2 * shop.StaminaPerPurchase));
-        Assert.That(session.State.Diamond, Is.EqualTo(opening.Diamond - PriceOf(0) - PriceOf(1)));
+        Assert.That(session.State.Stamina, Is.EqualTo(expected[1].Stamina));
+        Assert.That(session.State.Diamond, Is.EqualTo(expected[1].Diamond));
         AssertTopBar(session.State);
         yield return Capture("online-shop-stamina-confirmed");
     }

@@ -37,7 +37,12 @@ def crop_box(text):
 
 
 def load(path, box=None):
-    image = Image.open(path).convert("RGB")
+    image = Image.open(path)
+    if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
+        # 透明图先叠在中灰底上：直接转 RGB 会把透明区残留的颜色数据露出来，误判成串图。
+        rgba = image.convert("RGBA")
+        image = Image.alpha_composite(Image.new("RGBA", rgba.size, (128, 128, 128, 255)), rgba)
+    image = image.convert("RGB")
     if box:
         if box[2] > image.width or box[3] > image.height or box[0] < 0 or box[1] < 0:
             sys.exit(f"裁剪框超出 {path}（{image.width}x{image.height}）")

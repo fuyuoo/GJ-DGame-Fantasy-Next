@@ -23,7 +23,7 @@ namespace GameLogic
         public Action OpenSource;
         /// <summary>点关闭：关一层。</summary>
         public Action Close;
-        /// <summary>点数量角标：关一层并提示棋盘上的这种棋子。</summary>
+        /// <summary>点数量角标：关一层，按来源提示同种棋子。</summary>
         public Action<int> Hint;
         /// <summary>点链卡的购买按钮：直购这颗棋子，链卡图标是飞行起点。</summary>
         public MergeDetailBuy Buy;
@@ -51,6 +51,7 @@ namespace GameLogic
         private const float PANEL_PADDING = 76f;
 
         private MergePieceDetailPage m_page;
+        private MergeBackpackUI m_backpack;
         private Animation m_animation;
         private readonly List<MergeDetailCardItem> m_chainCards = new();
         private readonly List<MergeDetailCardItem> m_productCards = new();
@@ -78,6 +79,12 @@ namespace GameLogic
             m_productRowHeight = m_rectDetailProducts.rect.height;
             m_page = (MergePieceDetailPage)UserData;
             m_page.Window = this;
+            if (m_page.Detail.Context == MergeDetailContext.Backpack)
+            {
+                m_backpack = GameModule.UIModule.GetWindow<MergeBackpackUI>() as MergeBackpackUI;
+                m_backpack?.SetDetailOpen(true);
+                SetEscCloseLastOneWindowCallback(OnClickCloseDetailBtn);
+            }
             // 窗口可能在语言切换后才创建，初次打开也按当前语言刷新固定标题和操作文案。
             foreach (var label in m_goDetailPage.GetComponentsInChildren<UITextIDBinder>(true))
                 label.SetText(Array.Empty<object>());
@@ -176,14 +183,24 @@ namespace GameLogic
         }
 
         /// <summary>播关闭动画，播完关窗；棋盘页在返回栈清空时调用。</summary>
-        internal void PlayClose()
+        internal void PlayClose(int bagHintPiece)
         {
             if (Closing)
                 return;
 
             Closing = true;
             m_animation.Play(ANIM_CLOSE);
-            m_closeTimer = DOVirtual.DelayedCall(m_animation[ANIM_CLOSE].length, Close, false).SetLink(gameObject);
+            m_closeTimer = DOVirtual.DelayedCall(m_animation[ANIM_CLOSE].length, () => FinishClose(bagHintPiece), false)
+                .SetLink(gameObject);
+        }
+
+        // 只有正常播完关窗动画才提示。恢复、重开或销毁时直接关窗，取消这次回调。
+        private void FinishClose(int bagHintPiece)
+        {
+            var backpack = m_backpack;
+            Close();
+            if (bagHintPiece != 0 && backpack is { IsDestroyed: false })
+                backpack.HintPiece(bagHintPiece);
         }
 
         private partial void OnClickCloseDetailBtn()
@@ -210,12 +227,14 @@ namespace GameLogic
         protected override void OnDestroy()
         {
             m_closeTimer?.Kill();
-            if (m_page.Window == this)
+            if (m_backpack is { IsDestroyed: false })
+                m_backpack.SetDetailOpen(false);
+            if (m_page?.Window == this)
                 m_page.Window = null;
         }
     }
 
-    /// <summary>详情页的一张棋子卡（来源 ItemDetailItem）：链卡可点（当前棋子除外），产物卡不可点；数量角标点了提示棋盘上的同种棋子。</summary>
+    /// <summary>详情页的一张棋子卡（来源 ItemDetailItem）：链卡可点（当前棋子除外），产物卡不可点；两者均可点数量提示同种棋子。</summary>
     public partial class MergeDetailCardItem
     {
         // 来源 OrderRequirementBackground：箭头不改 Image.color，而是复制材质设 _Color（分量超过 1 的照原样写）。

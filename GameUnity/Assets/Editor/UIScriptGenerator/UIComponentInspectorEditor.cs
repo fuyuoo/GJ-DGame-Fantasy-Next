@@ -269,8 +269,7 @@ namespace GameLogic
                 var written = UIScriptGenerator.GenerateBindings(m_uiBindComponent);
                 if (m_isGenImpClass.boolValue)
                 {
-                    UIScriptGenerator.GenerateImpCSharpScript(m_uiBindComponent.transform, m_className.stringValue,
-                        m_impCodePath.stringValue);
+                    UIScriptGenerator.GenerateImpCSharpScript(m_uiBindComponent);
                 }
                 Debug.Log(written.Count == 0 ? "绑定与生成文件已是最新" : $"已写出：\n{string.Join("\n", written)}");
             }

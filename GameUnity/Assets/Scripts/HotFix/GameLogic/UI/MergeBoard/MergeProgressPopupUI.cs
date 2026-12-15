@@ -155,11 +155,6 @@ namespace GameLogic
 
         private static bool Ended(Animation animation, string clip) => animation[clip].time >= animation[clip].length;
 
-        // 滑条不可交互，只由 Show 设值。
-        private partial void OnSliderProgressPopupChange(float value)
-        {
-        }
-
         protected override void OnDestroy() => m_data.Changed = null;
     }
 }

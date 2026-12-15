@@ -122,6 +122,9 @@ namespace GameLogic
         // 跳到终态不清空，恢复后仍可交付的不重标；第一次有状态的重算只登记。
         private HashSet<int> m_deliverableOrders = new();
         private HashSet<int> m_nextDeliverableOrders = new();
+        // “交付刚被接受”的门禁：上一次整体重算里锁定（完成动画排队或在播）的订单 ID，每次重算换成这次的。
+        private HashSet<int> m_lockedOrders = new();
+        private HashSet<int> m_nextLockedOrders = new();
         private bool m_ordersRegistered;
         // 合成链详情页的返回栈与内容；开着时随每次整体重算重填。
         private readonly MergePieceDetail m_detail;
@@ -139,9 +142,9 @@ namespace GameLogic
             m_view = view;
             m_texts = texts;
             m_detail = new MergePieceDetail(detailConfig, texts);
-            m_queue = new MergePresentationQueue(view, (after, item) =>
+            m_queue = new MergePresentationQueue(view, (after, item, spawnedLater) =>
             {
-                m_shown.Land(after, item, m_session.Rules);
+                m_shown.Land(after, item, m_session.Rules, spawnedLater);
                 if (item.Kind == MergeEventKind.RewardStored)
                     m_detailPurchases.Remove(after);
                 Refresh();
@@ -157,7 +160,9 @@ namespace GameLogic
         public bool Idle => CanInteract && m_queue.Idle;
 
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
-        public void Refresh()
+        public void Refresh() => Refresh(bagHintPiece: 0);
+
+        private void Refresh(int bagHintPiece)
         {
             var data = m_data;
             var state = m_session.State;
@@ -266,6 +271,7 @@ namespace GameLogic
                 data.Detail = m_detail.Build(rules, now, data.Orders, new MergeDetailShelf(
                     MergeGame.IsShelfUnlocked(shop, m_shown.Day), data.ShelfShown, m_detailPurchases.Count > 0));
             }
+            data.BagHintPiece = bagHintPiece;
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
             string status = StatusText();
@@ -299,6 +305,7 @@ namespace GameLogic
             m_nextChange = Math.Min(m_nextChange, next);
             m_shelfRefreshAt = MergeGame.IsShelfExpired(rules, now) ? m_shownTime : next;
             data.ShelfShown = true;
+            data.ShelfRevision = now.ShelfRevision;
             data.ShelfCountdown = m_shelfRefreshAt - m_shownTime;
             data.ShelfRefreshPrice = MergeGame.ShelfRefreshPrice(rules, now);
             for (int slot = 0; slot < data.ShelfSlots.Length; slot++)
@@ -404,6 +411,7 @@ namespace GameLogic
         /// 订单栏显示的是 <see cref="MergeBoardShownState.Done"/> 里还没完成的订单；已有数量和能否交付按最新逻辑状态算，
         /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
+        /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
         /// </summary>
         private void ShowOrders(MergeBoardViewData data, IMergeQuery now)
         {
@@ -436,6 +444,8 @@ namespace GameLogic
                 bool deliverable = complete && !locked;
                 if (deliverable || locked)
                     m_nextDeliverableOrders.Add(order.Id);
+                if (locked)
+                    m_nextLockedOrders.Add(order.Id);
                 var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
                 foreach (var need in order.Requirements)
                 {
@@ -457,11 +467,14 @@ namespace GameLogic
                     Rewards = order.Rewards,
                     Deliverable = deliverable,
                     BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
+                    DeliveryAccepted = locked && m_ordersRegistered && !m_lockedOrders.Contains(order.Id),
                     Ready = complete || locked
                 });
             }
             (m_deliverableOrders, m_nextDeliverableOrders) = (m_nextDeliverableOrders, m_deliverableOrders);
             m_nextDeliverableOrders.Clear();
+            (m_lockedOrders, m_nextLockedOrders) = (m_nextLockedOrders, m_lockedOrders);
+            m_nextLockedOrders.Clear();
             m_ordersRegistered = true;
 
             // 可交付的排在前面，同类内保持当天订单序列。List.Sort 不稳定，用位置作第二键。
@@ -555,11 +568,12 @@ namespace GameLogic
         /// <summary>
         /// 点选格子：有棋子或遮罩的格子被选中，点空格取消选中。
         /// 再点一次已选中、显示已是最新的可激活棋子是激活它：发射器产出一件，资源棋子收取。
+        /// 返回这次点按是否有效（棋盘可浏览且格子在棋盘内），界面只给有效的点按播点击反馈。
         /// </summary>
-        public void Tap(int cell)
+        public bool Tap(int cell)
         {
             if (!CanBrowse || (uint)cell >= (uint)m_shown.Pieces.Length)
-                return;
+                return false;
 
             // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
             ClearNotice();
@@ -568,11 +582,12 @@ namespace GameLogic
             {
                 var piece = m_session.Rules.Pieces[now.Cells[cell]];
                 Submit(piece.Kind == PieceKind.Resource ? MergeCommand.CollectResource(cell) : MergeCommand.TapEmitter(cell), cell);
-                return;
+                return true;
             }
 
             m_shown.Selected = m_shown.States[cell] == CellState.Empty ? -1 : cell;
             Refresh();
+            return true;
         }
 
         /// <summary>一次戳破的目标和回调。弹窗保留这次请求，迟到的回调不能操作下一个目标。</summary>
@@ -654,8 +669,8 @@ namespace GameLogic
                 Submit(MergeCommand.Undo(), state.UndoCell);
         }
 
-        /// <summary>把棋盘上的棋子拖进背包。</summary>
-        public void StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
+        /// <summary>把棋盘上的棋子拖进背包；返回是否入包（满包、不能入包或格子在播放时为假，棋子留在原格）。</summary>
+        public bool StoreToBag(int cell) => Submit(MergeCommand.StoreToBag(cell), cell);
 
         /// <summary>把背包里的棋子取到行优先第一个空格。</summary>
         public void TakeFromBag(int bagIndex) => Submit(MergeCommand.TakeFromBag(bagIndex));
@@ -681,15 +696,12 @@ namespace GameLogic
                 rejection = MergeRejection.SoldOut;
                 return false;
             }
-            return Submit(MergeCommand.BuyShelfPiece(ShelfRevision, slot), out rejection);
+            return Submit(MergeCommand.BuyShelfPiece(m_data.ShelfRevision, slot), out rejection);
         }
 
         /// <summary>付费刷新货架（“更换商品”），带界面看到的货架版本；扣钻立即显示，新的一批随即显示。返回是否被接受。</summary>
-        public bool RefreshShelf(out MergeRejection rejection) => Submit(MergeCommand.RefreshShelf(ShelfRevision), out rejection);
-
-        // spec 要求带“界面看到的货架版本”。这里取最新逻辑状态的版本，前提是货架区按最新逻辑状态显示（见 ShowShelf），
-        // 两者相同；货架改为随表现延迟显示时，要改成取显示数据里的版本，否则“货架已变化”永远测不到。
-        private int ShelfRevision => m_session.State?.ShelfRevision ?? 0;
+        public bool RefreshShelf(out MergeRejection rejection) =>
+            Submit(MergeCommand.RefreshShelf(m_data.ShelfRevision), out rejection);
 
         /// <summary>详情页入口可响应：有状态，不在换天或气泡确认模态，不在恢复中。</summary>
         private bool CanOpenDetail => CanBrowse && m_session.Status != EMergeSessionStatus.Recovering;
@@ -749,15 +761,17 @@ namespace GameLogic
             Refresh();
         }
 
-        /// <summary>点数量角标：关一层（不发关回棋盘的来源提示），提示棋盘上这种棋子的可用实例；全在背包时棋盘上不提示。</summary>
+        /// <summary>点数量角标只退一层。背包入口由背包在详情关窗后提示，其他入口提示棋盘上的可用实例。</summary>
         public void HintDetailPiece(int pieceId)
         {
             if (!m_detail.IsOpen)
                 return;
 
-            m_detail.Pop();
-            AddHints(pieceId);
-            Refresh();
+            bool returned = m_detail.Pop();
+            bool fromBag = m_detail.Context == MergeDetailContext.Backpack;
+            if (!fromBag)
+                AddHints(pieceId);
+            Refresh(bagHintPiece: fromBag && returned ? pieceId : 0);
         }
 
         /// <summary>
@@ -891,7 +905,15 @@ namespace GameLogic
         public bool CanDrag(int cell) => CanInteract && !m_queue.IsLocked(cell) &&
             MergeCellAccess.CanDrag(m_session.Rules, m_session.Project(), cell);
 
-        public void Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
+        /// <summary>
+        /// 把 <paramref name="source"/> 拖到 <paramref name="target"/> 现在会合成：可操作，两格都没有在播放表现，且共享核心判定会合成
+        /// （半遮罩格可作目标，链顶、气泡目标、遮罩不合成）。拖动中的合成提示与松手提交用同一个判定。
+        /// </summary>
+        public bool CanMerge(int source, int target) => CanInteract && !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&
+            MergeCellAccess.CanMerge(m_session.Rules, m_session.Project(), source, target);
+
+        /// <summary>提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。</summary>
+        public bool Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
 
         public void OnCommitted(IMergeBoardSession session, MergeCommitted commit)
         {

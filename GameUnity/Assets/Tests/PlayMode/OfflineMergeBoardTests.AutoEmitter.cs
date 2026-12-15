@@ -58,6 +58,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(neighbours.All(cell => session.State.Cells[cell] == 0), Is.True, "八邻格开局都是空格");
             yield return WaitForIdle();
 
+            var parts = CellParts();
             Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(center, JEWELRY_BOX, 0), out var put) &&
                 put == MergeRejection.None, Is.True, "GM 放 804");
             Assert.That(autoEmits, Is.Empty, "放置表现落地前没有提交自动补位");
@@ -66,24 +67,31 @@ public sealed partial class OfflineMergeBoardTests
             var spawned = autoEmits[0].Commit.Events.Where(item => item.Kind == MergeEventKind.PieceSpawned).ToArray();
             Assert.That(spawned.Select(item => item.Source), Is.All.EqualTo(center), "产物都从 804 飞出");
             Assert.That(spawned.Select(item => item.Target), Is.EqualTo(neighbours), "补满八邻格，按 X、再按 Y");
+            // 产物飞入借用落点格的棋子节点（飞行中挂在飞行层 m_tfFly），第一件提交当场起飞。
+            var flights = spawned.Select(item => new ProductFlight(parts, item.Target)).ToArray();
+            Assert.That(flights[0].Flying, Is.True, "第一件提交当场起飞");
             Assert.That(neighbours.Any(PieceShown), Is.False, "产物落地前不显示");
-            // 截图要等帧，先记下第一件刚出发的位置。
-            var firstStart = Find("m_tfFly").transform.Cast<Transform>().Single(child => child.name == "MergeRewardFly").position;
+            Assert.That(FlyingIcons(), Is.Empty, "产物不用临时飞行图标");
+            var track = TrackProductFlights(flights);
             yield return Capture("auto-emit-flying");
-
-            var flights = new List<Flight>();
-            yield return TrackFlights(session, flights);
-            Assert.That(flights, Has.Count.EqualTo(spawned.Length), "每件产物一次飞行");
-            Assert.That(flights.Select(flight => flight.Layer), Is.All.EqualTo("m_tfFly"), "产物飞行仍在飞行层 m_tfFly");
+            while (track.MoveNext())
+                yield return track.Current;
+            yield return WaitForPresentation(session);
             var origin = Find($"MergeCell{center}").transform.position;
+            Assert.That(flights.Skip(1).All(flight => flight.Path[0].Time <= 0.001f), Is.True, "后面各件从起飞当帧记录");
             for (int i = 0; i < spawned.Length; i++)
             {
                 var target = Find($"MergeCell{spawned[i].Target}").transform.position;
                 float distance = Vector3.Distance(origin, target);
-                var start = i == 0 ? firstStart : flights[i].Start;
+                Assert.That(flights[i].World, Is.Not.Empty, $"第 {i} 件飞过");
                 Assert.That(flights[i].Icon, Is.EqualTo(TbMergePieceConfig.DataMap[spawned[i].Piece].Icon));
-                Assert.That(Vector3.Distance(start, origin), Is.LessThan(0.1f * distance), $"第 {i} 件从 804 飞出");
-                Assert.That(Vector3.Distance(flights[i].Last, target), Is.LessThan(0.1f * distance), $"第 {i} 件落在邻格");
+                // 第一件在等提交的那几帧里已经起飞，只核对从起飞当帧记下的。
+                if (flights[i].Path[0].Time <= 0.001f)
+                    Assert.That(Vector3.Distance(flights[i].World[0], origin), Is.LessThan(0.1f * distance), $"第 {i} 件从 804 飞出");
+                Assert.That(Vector3.Distance(flights[i].World[^1], target), Is.LessThan(0.1f * distance), $"第 {i} 件落在邻格");
+                if (i > 0)
+                    Assert.That(flights[i].Started, Is.GreaterThanOrEqualTo(flights[i - 1].End - 0.001f),
+                        $"第 {i} 件在上一件回中后起飞");
             }
             AssertBoard(session.State);
             Assert.That(EmitterStamina(center), Is.False, "自动发射器没有体力角标");
@@ -152,16 +160,8 @@ public sealed partial class OfflineMergeBoardTests
 
             int held = neighbours[0], vacated = neighbours[7];
             var cell = Find($"MergeCell{held}");
-            var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
-            PointerEventData PointerOver(int index) => new(EventSystem.current)
-            {
-                button = PointerEventData.InputButton.Left,
-                pointerPressRaycast = new RaycastResult { module = raycaster },
-                pointerCurrentRaycast = new RaycastResult { gameObject = Find($"MergeCell{index}") },
-                position = RectTransformUtility.WorldToScreenPoint(raycaster.eventCamera, Find($"MergeCell{index}").transform.position)
-            };
-            ExecuteEvents.Execute(cell, PointerOver(held), ExecuteEvents.beginDragHandler);
-            ExecuteEvents.Execute(cell, PointerOver(outside), ExecuteEvents.dragHandler);
+            var pointer = ScreenPointer.Press(CellCenter(held), cell);
+            pointer.MoveTo(CellCenter(outside));
             yield return null;
             Assert.That(Exists(cell, "m_rectItem"), Is.False, "棋子被拿起");
 
@@ -176,7 +176,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Capture("auto-emit-waits-for-drag");
 
             // 松手：棋子移到八邻格外，移动落地后页面才提交，补上两格。
-            ExecuteEvents.Execute(cell, PointerOver(outside), ExecuteEvents.endDragHandler);
+            pointer.Release();
             Assert.That(session.State.Cells[held], Is.Zero, "松手后棋子移走");
             Assert.That(autoEmits, Has.Count.EqualTo(1), "松手当帧还没提交");
             yield return WaitFor(() => autoEmits.Count == 2, "松手后补位");
@@ -269,8 +269,8 @@ public sealed partial class OfflineMergeBoardTests
             ? CellNode(cell, "m_imgPiece").GetComponent<Image>()
             : null;
         bool ItemShown(int cell) => Exists($"MergeCell{cell}") && PieceShown(cell);
-        bool Flying() => Exists("m_tfFly") &&
-                         Find("m_tfFly").transform.Cast<Transform>().Any(child => child.name == "MergeRewardFly");
+        // 产物飞入时落点格的棋子节点挂在飞行层。
+        bool Flying() => Exists("m_tfFly") && Settling();
         // 画面渲染前读取：这一帧里落地刷新、起飞都已发生，读到的就是这一帧画出来的图标。
         void OnWillRender()
         {

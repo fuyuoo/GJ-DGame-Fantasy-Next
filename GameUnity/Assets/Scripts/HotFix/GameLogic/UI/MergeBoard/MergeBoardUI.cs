@@ -90,7 +90,7 @@ namespace GameLogic
             {
                 OpenDetail = piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.DayReward)
             };
-            m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderContent,
+            m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderScroll.GetComponent<ScrollRect>(), m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
                 m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,
@@ -118,15 +118,22 @@ namespace GameLogic
 
         private partial void OnClickCloseBoardBtn() => Close();
 
-        // 来源顶栏：商店按钮打开钻石页、体力“+”打开体力页；本工程没有钻石页，两者都打开体力页。商城已开时不再打开。
+        // 两个入口共用商城。在店内点体力“+”只回到舞台，不再触发开店结算。
         private partial void OnClickShopBtn() => OpenShop();
 
-        private partial void OnClickStaminaAddBtn() => OpenShop();
+        private partial void OnClickStaminaAddBtn()
+        {
+            if (m_shop != null)
+                m_shop.ReturnToStage();
+            else
+                OpenShop();
+        }
 
-        // 详情页“前往商城”：从进度弹窗的奖励进来时弹窗一并关掉。
+        // 详情页“前往商城”：一并关闭来源窗口，关店后直接回到棋盘。
         void IMergeBoardView.OpenShop()
         {
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();
+            GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             OpenShop();
         }
 
@@ -137,6 +144,9 @@ namespace GameLogic
 
             MergeSounds.PlayUI(SOUND_SHOP_OPEN);
             m_shopData.View = m_viewData;
+            // 顶栏和商城同以 1080 为设计宽。头像是顶栏最低的触点，位置已经过安全区和调试浮窗适配。
+            var topBar = (RectTransform)m_canvasTopBar.transform;
+            m_shopData.TopBarHeight = -topBar.offsetMax.y - ((RectTransform)m_btnDay.transform).offsetMin.y;
             GameModule.UIModule.ShowWindow<MergeShopUI>(m_shopData);
         }
 
@@ -168,7 +178,7 @@ namespace GameLogic
         private partial void OnClickPopBubbleBtn()
         {
             // 另一指可能还拿着棋子。先归位并解除指针绑定，免提醒直接提交时也不接收旧拖动。
-            m_grid.EndDrag();
+            m_grid.CancelGesture();
             m_viewLogic.RequestPopBubble();
         }
 
@@ -221,6 +231,7 @@ namespace GameLogic
         {
             SortTopBar();
             m_viewLogic.Tick();
+            m_grid.Tick(Time.unscaledDeltaTime);
         }
 
         protected override void RegisterEvent()
@@ -275,7 +286,7 @@ namespace GameLogic
             m_progressPopup.Changed?.Invoke(data.ProgressPopup);
             m_grid.Render(data);
             ShowBubbleConfirmation(m_viewLogic.PendingBubble);
-            ShowDetail(data.Detail);
+            ShowDetail(data.Detail, data.BagHintPiece);
             // 点数量角标或关回棋盘时要提示的格子：棋子抖动并播粒子。
             foreach (int cell in data.Hints)
                 m_grid.Cell(cell).PlayHint();
@@ -390,12 +401,12 @@ namespace GameLogic
         }
 
         // 详情页跟着界面逻辑的返回栈：有栈顶就打开或刷新，栈清空就播关闭动画后关窗；关闭动画中又打开时先直接关掉旧窗口。
-        private void ShowDetail(MergePieceDetailData detail)
+        private void ShowDetail(MergePieceDetailData detail, int bagHintPiece)
         {
             var window = m_detailPage.Window;
             if (detail == null)
             {
-                window?.PlayClose();
+                window?.PlayClose(bagHintPiece);
                 return;
             }
 

@@ -73,16 +73,20 @@ namespace GameLogic
         }
 
         private readonly IMergeBoardView m_view;
-        private readonly Action<IMergeQuery, MergeEvent> m_land;
+        private readonly Action<IMergeQuery, MergeEvent, IReadOnlyCollection<int>> m_land;
         private readonly Action m_refresh;
         private readonly List<PresentationTask> m_tasks = new();
         // 已结算但还没落地的收益，下标为 RewardType。
         private readonly int[] m_pendingGains = new int[(int)RewardType.Diamond + 1];
         private CancellationTokenSource m_cancel = new();
 
-        /// <param name="land">一条事件落地：参数是该指令生效后的逻辑状态和这条事件；未落地收益已先扣掉。</param>
+        /// <param name="land">
+        /// 一条事件落地：参数是该指令生效后的逻辑状态、这条事件，以及同一指令后面还没落地的生成事件的落点格
+        /// （生成前它们是空格，例如合成掉落落在腾空的源格）；未落地收益已先扣掉。
+        /// </param>
         /// <param name="refresh">任务入队或播完后重新显示。</param>
-        public MergePresentationQueue(IMergeBoardView view, Action<IMergeQuery, MergeEvent> land, Action refresh)
+        public MergePresentationQueue(IMergeBoardView view, Action<IMergeQuery, MergeEvent, IReadOnlyCollection<int>> land,
+            Action refresh)
         {
             m_view = view;
             m_land = land;
@@ -399,7 +403,13 @@ namespace GameLogic
             if (presentation.Gain != 0)
                 m_pendingGains[(int)presentation.GainType] -= presentation.Gain;
             PendingDepot -= presentation.Depot;
-            m_land(task.After, task.Events[index]);
+            var spawnedLater = new List<int>();
+            for (int later = index + 1; later < task.Events.Length; later++)
+            {
+                if (task.Events[later].Kind == MergeEventKind.PieceSpawned && !task.Landed[later])
+                    spawnedLater.Add(task.Events[later].Target);
+            }
+            m_land(task.After, task.Events[index], spawnedLater);
         }
 
         /// <summary>事件落地时显示会变的格子，也是播放期间锁定的格子。</summary>

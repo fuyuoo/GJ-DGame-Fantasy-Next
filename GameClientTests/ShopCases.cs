@@ -12,6 +12,7 @@ internal static class ShopCases
         (nameof(StaminaShortageOpensThePopup), StaminaShortageOpensThePopup),
         (nameof(ShopShowsTheStaminaProduct), ShopShowsTheStaminaProduct),
         (nameof(ShopRejectionsShowTips), ShopRejectionsShowTips),
+        (nameof(StaminaPurchaseChecksDiamondsBeforeInclusiveCap), StaminaPurchaseChecksDiamondsBeforeInclusiveCap),
         (nameof(ShopPurchaseSpendsNowAndLandsLater), ShopPurchaseSpendsNowAndLandsLater),
         (nameof(ShopPriceResetsAtTheBusinessDayStart), ShopPriceResetsAtTheBusinessDayStart)
     ];
@@ -89,6 +90,27 @@ internal static class ShopCases
         SubmitEntryCases.ExpectTip(board, "买完超过上限", () => ExpectRejected(board, MergeRejection.StaminaCapReached, "超过上限"),
             MergeRejection.StaminaCapReached, TextStaminaCap);
         Check.Equal(0, board.View.StaminaPopups, "购买被拒不打开弹窗");
+    }
+
+    private static void StaminaPurchaseChecksDiamondsBeforeInclusiveCap()
+    {
+        var shop = new MergeShopSettings(StaminaProduct, 100, 0, [10, 20], 999, DayResetOffset, Shop().Shelf);
+        var exact = new Board(Build(2, "5N 0E", Settings(initialStamina: 899, initialDiamond: 10), shop: shop));
+        Buy(exact, "恰好达到购买后上限");
+        Check.Equal(999, exact.View.Data.Stamina, "到账一份");
+        Check.Equal(0, exact.View.Data.Diamond, "扣除第一档价格");
+        ExpectOffer(exact, false, 20, -1, "已到末档");
+
+        foreach (int diamond in new[] { 9, 10 })
+        {
+            var over = new Board(Build(2, "5N 0E", Settings(initialStamina: 900, initialDiamond: diamond), shop: shop));
+            var reason = diamond == 9 ? MergeRejection.NotEnoughDiamond : MergeRejection.StaminaCapReached;
+            ExpectRejected(over, reason, "超过上限时优先检查钻石");
+            Check.Equal(900, over.View.Data.Stamina, "拒绝不加体力");
+            Check.Equal(diamond, over.View.Data.Diamond, "拒绝不扣钻");
+            ExpectOffer(over, false, 10, 20, "拒绝不推进阶梯");
+            Check.True(!over.View.Pending.Any(), "拒绝不飞");
+        }
     }
 
     /// <summary>付费购买：钻石在提交时立即扣减显示，体力在体力收益的表现落地后才增加。</summary>

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -48,11 +49,29 @@ def read_json(path):
         raise WorkflowError(f"Cannot read JSON {path}: {exc}") from exc
 
 
-def write_json(path, value):
+# Run.save 替换 report.json 时，Windows 上读报告、杀毒或索引的进程可能短时占用目标（#264）。
+# 32 共享冲突、33 锁冲突；5 拒绝访问可能是占用，也可能是真权限问题，所以耗尽后原样抛出、不改写成“被占用”。
+REPLACE_BUSY_WINERRORS = (5, 32, 33)
+REPORT_REPLACE_DELAYS = (0.1, 0.2, 0.4, 0.8, 1.6)  # 最多替换 6 次，累计等待 3.1 秒
+
+
+def write_json(path, value, replace_delays=()):
+    """Write a temporary file, then atomically replace `path`.
+
+    `replace_delays` only retries that replace on the Windows busy codes above; other errors and the
+    temporary-file write raise at once. Plan and approval files keep the default single attempt."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for delay in replace_delays:
+        try:
+            os.replace(temporary, path)
+            return
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in REPLACE_BUSY_WINERRORS:
+                raise
+        time.sleep(delay)
     os.replace(temporary, path)
 
 
@@ -119,7 +138,7 @@ class Run:
         self.save()
 
     def save(self):
-        write_json(self.path / "report.json", redact(self.data))
+        write_json(self.path / "report.json", redact(self.data), REPORT_REPLACE_DELAYS)
 
     def step(self, name, function, required=True):
         entry = {"name": name, "required": required, "status": "blocked", "startedAt": utcnow()}

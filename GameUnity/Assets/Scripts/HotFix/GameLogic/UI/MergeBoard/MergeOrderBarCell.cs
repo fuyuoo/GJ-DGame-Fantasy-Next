@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using DG.Tweening;
+using DGame;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -30,6 +32,21 @@ namespace GameLogic
         private MergeOrderRequirement[] m_requirements;
         private MergeOrderReward[] m_rewards;
         private ParticleSystem[] m_readyParticles;
+        // 只有订单卡有：OpenCard 时创建，销毁时归还骨骼数据引用。
+        private MergeOrderRoleSpine m_role;
+        private RoleState m_roleState;
+        // 角色属于哪一单：异步加载完成时据此核对身份。
+        private int m_roleOrderId;
+        // 角色加载中收到的反馈只记最新一次，加载完成时兑现。
+        private bool m_feedbackPending;
+
+        private enum RoleState
+        {
+            None,
+            Loading,
+            Ready,
+            Failed
+        }
 
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
@@ -77,6 +94,8 @@ namespace GameLogic
             if (!deliverable)
             {
                 StopDeliverableEffects();
+                // 失去可交付（含交付锁定）：凑齐的微笑停下回待机；交付锁定时订单栏随后让角色再笑一次。
+                StopRoleFeedback();
                 return;
             }
 
@@ -192,18 +211,77 @@ namespace GameLogic
             m_onClick = onDeliver;
             foreach (var requirement in m_requirements)
                 requirement.Init(onRequirement);
+            // 挂点上停用的 Image 不绘制，只由模板带上 SkeletonGraphic 材质（直通 alpha）；骨骼数据按订单运行时加载。
+            m_role = new MergeOrderRoleSpine(m_imgRole.rectTransform, m_imgRole.material);
             m_rectCard.gameObject.SetActive(true);
         }
+
+        /// <summary>已为某一单请求过角色（加载中、已显示或失败）：订单栏据此只在卡片第一次进入视口时请求。</summary>
+        public bool RoleRequested => m_roleState != RoleState.None;
+
+        /// <summary>
+        /// 加载订单 <paramref name="orderId"/> 的顾客角色并循环待机；同一单重复调用不重载，换成别的单时旧结果作废。
+        /// 配置或资源有错时不显示角色（错误日志由查表或加载处记一条，写明订单、角色与失败项），需求与交付照常可用；
+        /// 卡片销毁后晚到的加载结果直接归还。
+        /// </summary>
+        public void ShowRole(int orderId)
+        {
+            if (RoleRequested && orderId == m_roleOrderId)
+                return;
+            m_roleOrderId = orderId;
+            LoadRole(orderId).Forget();
+        }
+
+        private async UniTaskVoid LoadRole(int orderId)
+        {
+            m_feedbackPending = false;
+            var role = MergeOrderRoles.Of(orderId);
+            if (role == null)
+            {
+                m_role.Clear();
+                m_roleState = RoleState.Failed;
+                return;
+            }
+
+            m_roleState = RoleState.Loading;
+            bool loaded = await m_role.LoadAsync(role, $"订单 {orderId}", gameObject.GetCancellationTokenOnDestroy());
+            // 异步完成后核对身份：卡片期间换成了别的单，这次结果已由 LoadAsync 归还，状态归新的请求。
+            if (orderId != m_roleOrderId)
+                return;
+            m_roleState = loaded ? RoleState.Ready : RoleState.Failed;
+            if (loaded && m_feedbackPending)
+            {
+                m_feedbackPending = false;
+                m_role.PlayFeedback();
+            }
+        }
+
+        /// <summary>
+        /// 顾客角色从头播一次反馈（微笑），播完回待机：订单刚变为可交付、交付刚被本地接受时由订单栏调用。
+        /// 角色还在加载时只记下这一次，加载完成时播；没有请求加载或加载失败时不播。
+        /// </summary>
+        public void PlayRoleFeedback()
+        {
+            if (m_roleState == RoleState.Ready)
+                m_role.PlayFeedback();
+            else
+                m_feedbackPending = m_roleState == RoleState.Loading;
+        }
+
+        /// <summary>停下没播完的反馈并回待机，丢掉加载中记下的反馈：失去可交付、跳到终态（恢复、切后台、纠正）时。只用于订单卡。</summary>
+        public void StopRoleFeedback()
+        {
+            m_feedbackPending = false;
+            m_role.StopFeedback();
+        }
+
+        // 仓入口、进度卡和模板没有角色。
+        protected override void OnDestroy() => m_role?.Clear();
 
         private partial void OnClickDeliverBtn() => m_onClick();
 
         private partial void OnClickDepotBtn() => m_onClick();
 
         private partial void OnClickProgressGiftBtn() => m_onClick();
-
-        // 滑条不可交互，只由 ShowProgress 设值。
-        private partial void OnSliderProgressChange(float value)
-        {
-        }
     }
 }

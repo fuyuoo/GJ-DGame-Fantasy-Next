@@ -63,7 +63,7 @@ GameServer/Configs/Json/    # Json 输出
 cmd /c "set AI_MODE=1 && set AUTO_CONTINUE=1 && GameConfig\GenerateTool_Binary\gen_bin_all_lazyload.bat"
 ```
 
-脚本：每平台一个参数化脚本 `gen_bin.{bat,sh} <client|server|all> <standard|lazyload>`，`lazyload` 使用对应 LazyLoad 模板，非法参数打印用法并非零退出。`gen_bin_{client,server,all}_lazyload.{bat,sh}` 是一行薄入口，供 Unity 菜单、`Tools/BuildTools/build_*` 和 `GameConfig/` 根目录三个 `*转表工具_Bin.bat` 调用；Workflow 直接调 `gen_bin`。
+脚本：每平台一个参数化脚本 `gen_bin.{bat,sh} <client|server|all> <standard|lazyload>`，`lazyload` 使用对应 LazyLoad 模板，非法参数打印用法并非零退出。两端 Luban 调用带 `--strict`：引用、主键、范围等校验错误时非零退出，但报错前产物可能已写出，生产目录以 Workflow preview → approve → apply 拦截为准。`gen_bin_{client,server,all}_lazyload.{bat,sh}` 是一行薄入口，供 Unity 菜单、`Tools/BuildTools/build_*` 和 `GameConfig/` 根目录三个 `*转表工具_Bin.bat` 调用；Workflow 直接调 `gen_bin`。
 
 脚本行为：
 

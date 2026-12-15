@@ -51,12 +51,13 @@ public sealed partial class OfflineMergeBoardTests
             var before = session.State.States.ToArray();
             var merge = FirstMergeablePair(session);
             commits.Clear();
-            yield return Drag(merge.Source, merge.Target);
+            // 松手当帧核对（#271 起合成结果当帧落地、目标格回弹，回弹播完才翻开遮罩；首次起播特效的一帧可能长过回弹）。
+            MergeRelease(merge.Source, merge.Target);
             Assert.That(commits, Has.Count.EqualTo(1), "合成生效");
             int cell = commits[0].Events.Where(item => item.Kind == MergeEventKind.CellStateChanged &&
                 before[item.Target] == CellState.NormalMask).Select(item => item.Target).DefaultIfEmpty(-1).First();
             Assert.That(cell, Is.Not.Negative, "合成解开了相邻的普通遮罩");
-            Assert.That(MaskActive(cell), Is.True, "合成飞行时遮罩还在");
+            Assert.That(MaskActive(cell), Is.True, "合成回弹时遮罩还在");
             yield return WaitFor(() => MaskUnlockActive(cell), "遮罩翻开帧动画开始", 3);
             unmasked(cell);
         }

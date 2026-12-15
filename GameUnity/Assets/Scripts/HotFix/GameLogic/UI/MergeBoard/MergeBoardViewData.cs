@@ -52,8 +52,10 @@ namespace GameLogic
         public int DetailPiece;
         /// <summary>合成链详情页栈顶这一层；为空时详情页关闭。</summary>
         public MergePieceDetailData Detail;
+        /// <summary>仅点数量角标退回背包的这次重算有值，详情正常关窗后提示该 ID 的可见棋子。</summary>
+        public int BagHintPiece;
         /// <summary>
-        /// 这次重算要提示（抖动并闪光）的棋盘格，按下标升序：点数量角标的同种棋子，或关回棋盘时的来源发射器。
+        /// 这次重算要提示（抖动并闪光）的棋盘格，按下标升序，包括非背包入口点数量角标的同种棋子，或关回棋盘时的来源发射器。
         /// 只在发出提示的那一次重算里有值。
         /// </summary>
         public readonly List<int> Hints = new();
@@ -85,6 +87,8 @@ namespace GameLogic
         public string StaminaRecovery;
         /// <summary>商城显示货架区：界面显示的经营日已到货架解锁经营日，且货架生成过（版本不为 0）。为假时货架字段都是清空后的值。</summary>
         public bool ShelfShown;
+        /// <summary>当前显示的货架批次，购买和刷新只操作这一批。隐藏时为 0。</summary>
+        public int ShelfRevision;
         /// <summary>货架 6 格，按格下标；按最新逻辑状态显示（买下立即减剩余）。</summary>
         public MergeShelfSlotView[] ShelfSlots = new MergeShelfSlotView[MergeShopSettings.ShelfSlots];
         /// <summary>付费刷新（“更换商品”）的当前钻石价。</summary>
@@ -117,13 +121,14 @@ namespace GameLogic
             Title = Description = StaminaRecovery = null;
             DetailPiece = 0;
             Detail = null;
+            BagHintPiece = 0;
             Hints.Clear();
             ReleasePrice = SkipPrice = StaminaOriginalPrice = -1;
             CanPopBubble = CanSell = CanDelete = CanUndo = CanInteract = CanRetry = OrdersEntering =
                 StaminaFree = ShelfShown = false;
             Orders.Clear();
             Array.Clear(ShelfSlots, 0, ShelfSlots.Length);
-            ShelfRefreshPrice = 0;
+            ShelfRevision = ShelfRefreshPrice = 0;
             ProgressPopup.Reset();
         }
     }
@@ -293,6 +298,11 @@ namespace GameLogic
         /// 打开页面时、跳到终态（含快照恢复）后仍可交付的不标，不补播。
         /// </summary>
         public bool BecameDeliverable;
+        /// <summary>
+        /// 交付刚被本地接受：这张卡在这次重算里第一次锁定（完成动画排队或在播），只在这一次重算为真，订单栏据此让顾客角色从头再笑一次。
+        /// 被拒绝、重复点击、打开页面和跳到终态都不标。
+        /// </summary>
+        public bool DeliveryAccepted;
         /// <summary>需求底板按凑齐显示：可交付，或已经交付、正在播放完成动画。</summary>
         public bool Ready;
     }

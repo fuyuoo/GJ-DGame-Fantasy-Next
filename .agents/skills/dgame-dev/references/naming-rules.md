@@ -81,7 +81,7 @@ UI 脚本生成前缀以 `GameUnity/Assets/Editor/UIScriptGenerator/UIScriptGene
 | 13 | `m_grid` | `GridLayoutGroup` | `GridLayoutGroup` |  |
 | 14 | `m_hlay` | `HorizontalLayoutGroup` | `HorizontalLayoutGroup` |  |
 | 15 | `m_vlay` | `VerticalLayoutGroup` | `VerticalLayoutGroup` |  |
-| 16 | `m_slider` | `Slider` | `Slider` | 会生成 slider 回调 |
+| 16 | `m_slider` | `Slider` | `Slider` | 源 Prefab 里 `interactable` 开启才生成 slider 回调，关闭只生成字段 |
 | 17 | `m_group` | `ToggleGroup` | `ToggleGroup` |  |
 | 18 | `m_curve` | `AnimationCurve` | `AnimationCurve` |  |
 | 19 | `m_canvasGroup` | `CanvasGroup` | `CanvasGroup` | 必须在 `m_canvas` 前，大写 G |

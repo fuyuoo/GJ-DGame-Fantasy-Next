@@ -56,7 +56,8 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 
 - 按新阶段结果、阻塞和下一步汇报；等待时说明条件。长回执归档，只返回本轮数量、终态和失败摘要。
 - 接手时现查分支、工作区和票状态。完成后只留结果与证据指针，历史保留在 issue / PR 或原报告。
-- 子代理因网络或 API 错误中断时不回滚：现查编译、`CheckAllBindings`、脏场景与 Prefab Stage，自洽就新派子代理在半成品上接续，正文列出半成品文件。
+- 子代理因网络、API 错误或额度用尽中断时不回滚：先现查编译、`CheckAllBindings`、脏场景与 Prefab Stage。自洽后，编排者在主会话里用 SendMessage 续跑原子代理（#266 链路 5 次都接续成功）；编排者自己是子代理时，新派一个子代理在半成品上接续，正文列出半成品文件。
+- computer-use 只在主会话用：子代理里 `request_access` 会超时，鼠标动作第一步就被判为 user interrupt（#267 两次）。授权按 exe 完整路径申请，例如 `C:\Program Files\Unity 2022.3.62f3\Editor\Unity.exe`；写 “Unity” 会解析成别的已装版本。多线 Editor 同版本时，只操作标题含目标工程名的窗口。
 - 交接评论第一行固定格式（见各入口），供下一个入口和复盘定位。
 
 ## 实现子代理须知
@@ -67,7 +68,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对，`projectPath` 必须是本线的 `GameUnity`。`GameUnity/Tools/unity.exe` 被 gitignore，新 worktree 里没有，项目 MCP 也就起不来：先从主 checkout 复制同版本的 `unity.exe`，再用 CLI 带 `--project-path <本线 GameUnity 绝对路径>`。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
-5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。`Run-Isolated.ps1` 和 `Run-UnityOnline.ps1` 用 `pwsh.exe` 运行，命令行见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；`Run-Isolated.ps1` 和带 `-TestFilter` 的 `Run-UnityOnline.ps1` 前台运行，命令超时设到上限（Claude Code 为 600000 毫秒），预计超过 3 分钟时按「编排约定」的固定等待写法；全量 `Run-UnityOnline.ps1` 实测约 10 分钟（#216），超过 Claude Code 前台命令上限，一律按「编排约定」的固定等待写法放到后台运行。
+5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。`Run-Isolated.ps1` 和 `Run-UnityOnline.ps1` 用 `pwsh.exe` 运行，命令行见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；`Run-Isolated.ps1` 和带 `-TestFilter` 的 `Run-UnityOnline.ps1` 前台运行，命令超时设到上限（Claude Code 为 600000 毫秒），预计超过 3 分钟时按「编排约定」的固定等待写法；全量 `Run-UnityOnline.ps1` 实测约 10 分钟（#216），超过 Claude Code 前台命令上限，一律按「编排约定」的固定等待写法放到后台运行：`run_in_background` 启动 `<命令> > .agents/runs/<run-id>/<名>.log 2>&1; echo exit=$? >> .agents/runs/<run-id>/<名>.log`，再前台发 `timeout 170 bash -c 'until grep -q ^exit= <log>; do sleep 5; done'`，没出现 `exit=` 就再发一次；`timeout 170` 不能省，省了等待命令本身会超过约 180 秒被转到后台（#323）。
    - 共享玩法、规则、配置：`python .agents/scripts/workflow.py verify --profile pre-merge`（含红线扫描、Headless 固定用例与 JSON 回放比较、MergeAuthority 编译、客户端逻辑测试 `GameClientTests`）。
    - 工具链（`.agents/`）：票内只跑受影响的测试模块（`python -X utf8 -m unittest discover -s .agents/tests -p "test_<模块>.py"`）加 `verify --profile commit`；全部单测由 pre-merge 与「合并门槛」跑。核对读取拦截（Read deny、守卫 R6）只用被规则覆盖但不存在的探针路径（如 `~/.claude/settings.dgame-probe.json`），不对真实设置或凭据路径执行读取：守卫判不准或自身出错时放行，内容会进会话日志。
    - 服务端：`dotnet build GameServer/Server/Server.sln --nologo` 零错误；涉及合并权威时加跑 `GameServer/Tests/MergeAuthority`。

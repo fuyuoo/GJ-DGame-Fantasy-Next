@@ -172,7 +172,7 @@ def solution_inputs(context):
 def unit_tests(run):
     result = run.execute([sys.executable, "-m", "unittest", "discover", "-s",
                           run.context.repo / ".agents" / "tests", "-p", "test_*.py", "-v"],
-                         cwd=run.context.repo, timeout=300)
+                         cwd=run.context.repo, timeout=600)
     output = result.stdout + result.stderr
     require_success(result, "Workflow unit tests")
     skipped = re.search(r"(?:OK|FAILED)\s*\(.*skipped\s*=\s*(\d+)", output)

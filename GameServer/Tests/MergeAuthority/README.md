@@ -19,7 +19,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - 覆盖合法合成并解开遮罩、空源格拒绝、重复批次只结算一次、逻辑时间超前与倒退被拒后按快照恢复；测试丢弃首次确认作为应用层丢包模拟。
   - 之后逐条提交预设场景里的生产指令（合成出发射器、点击发射器、跳过充能、收取、释放、戳破、领取），用 GM 指令摆出自动发射器后提交两条自动补位（第一条补满八邻空格，第二条 `NothingToEmit`），再用 GM 指令生成气泡和临时奖励仓棋子，走通释放、收取、领取的成功路径，再买两次体力（免费一次只加体力、付费一次扣钻），然后是出售、删除、撤销、入包、出包、扩容，最后交付第 1 天的全部订单并领取日奖励换天，每条确认都与 Headless 一致。
   - 其中最后 8 条（含交付订单和领取日奖励）按断网积压处理：握手换支后一批补发，逐条拒绝原因、全部事件和最终状态与客户端本地预测（Headless）一致；再把同一批原样重发一次，交付和领取只结算一次。
-  - 纯生产 3 个经营日（`ProductionOnlyThreeDays`）：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless（`--from-state`）跑固定时间脚本试玩 `orders-3days-fixed`，逐条提交，每条的拒绝原因、事件和状态摘要与 Headless 一致；断言指令里没有 GM 类型，3 个日奖励都领取、经营日到 4；到第 4 天（货架解锁日）后脚本再接商城结算与买货架棋子各一条，同样逐条比较（联机 PlayMode 到不了第 4 天，买货架棋子的服务端确认由这里覆盖）。只靠发射器产出、合成、交付和换天，证明服务端权威在纯生产下与共享规则一致。全部指令取开局逻辑时间，因为服务器拒绝晚于“收到时间 + 容差”（`CommandTimeToleranceSeconds`）的逻辑时间，而原脚本每步推进 1 秒。
+  - 纯生产 3 个经营日（`ProductionOnlyThreeDays`）：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless（`--from-state`）跑固定时间脚本试玩 `orders-3days-fixed`，逐条提交，每条的拒绝原因、事件和状态摘要与 Headless 一致；断言指令里没有 GM 类型，3 个日奖励都领取、经营日到 4；到第 4 天（货架解锁日）后脚本再接商城结算与买货架棋子各一条，同样逐条比较。只靠发射器产出、合成、交付和换天，证明服务端权威在纯生产下与共享规则一致。全部指令取开局逻辑时间，因为服务器拒绝晚于“收到时间 + 容差”（`CommandTimeToleranceSeconds`）的逻辑时间，而原脚本每步推进 1 秒。
+  - 联机 PlayMode 的 `BackpackShopPurchaseIsConfirmedByTheServer` 另用开发服 GM 补齐订单，逐日领奖到货架解锁日，验证背包直购的确认和快照恢复。
 - **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。本版 Binary 复制到 `release/Configs/Binary`，由部署绑定 `DGAME_CONFIG_ROOT`、`DGAME_ENVIRONMENT`、`DGAME_PLAY_VERSION` 显式指定；演练阶段不绑定，沿用开发目录约定。
   - 持久化：通过正式登录和握手验证重启前的状态。
   - GM 拒绝：一批提交 `GmPutPiece` 与 `GmStoreReward`，断言非开发模式下业务成功、序号确认、两条都是 `GmNotAllowed`、零事件、快照字节不变。
@@ -126,6 +127,10 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 ```
 
 `mongod.exe` 的查找顺序与退出码同上，查找在触碰 Editor 之前完成。
+
+脚本在编译前、编译重载后、服务启动后和每段 PlayMode 启动前各核对一次：`-ProjectPath` 和 Editor 的 `projectPath` 都是本检出的 `GameUnity`，Editor 为 `ready`，`test status` 空闲，`scene list_open` 的每条记录都有布尔 `isDirty` 且都为 false（含未命名场景），没有别人的联机夹具。上一轮已结束的结果（含失败）只表示空闲，不当作本轮结果。任一项不符、响应为空或无法解析、查询断连或超时，都以退出码 2 结束，不保存或丢弃场景，不重发编译或测试，不取消测试，不重启 Editor。编译前失败时不启动隔离库和服务；之后失败时只按原流程收尾本次自建的夹具和进程，失败轮数据库照常保留。编译重载期间只读查询允许连续失败 5 次，`compilationFailed` 短暂残留时只重查只读状态。`script recompile` 非零退出且回 `failed`、编译确认有错时退出码 1，其余无法识别的非零响应退出码 2。
+
+首个 `blocked:` 行是 `blocked: [阶段] 原因。已知状态：…。下一步：…`，阶段为预检、编译、编译后核对、服务启动、服务启动后核对或 PlayMode，下一步列出要核对的 Editor 路径、测试状态、场景、夹具和保留目录。之后一行 `阶段诊断：` 列出每个阶段的耗时、轮询数和超时数（查询失败与等待到期次数），零值照列；通过和失败时也打印。输出不含 CLI 命令行和原始输出。
 
 票内迭代只跑单个用例时加 `-TestFilter <用例名片段>`（按用例全名不区分大小写的部分匹配，如 `-TestFilter PlayerCompletesDayOneByProductionAlone`），同样要求匹配到的用例全部通过且不为零；多个用例用 `|` 分隔并加引号（`-TestFilter "A|B"`），逐段运行后合计，任一段零匹配即失败；合并门槛不加此参数。过滤只匹配 Unity PlayMode 用例，MergeAuthority 演练里的场景（如 `ProductionOnlyThreeDays`）在 `Run-Isolated.ps1` 里跑。
 

@@ -13,70 +13,239 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'MergeAuthority.Common.ps1')
-# 退出码：0 通过，1 编译或测试失败，2 环境类问题（首行 blocked: <原因>）。
-trap { if ($_.Exception.Message -like 'blocked: *') { $_.Exception.Message; exit 2 }; break }
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).ProviderPath
-$project = (Resolve-Path -LiteralPath $ProjectPath).ProviderPath
-$expectedProject = Join-Path $root 'GameUnity'
-if ($project -ne $expectedProject) {
-    throw "Unity 工程必须属于本次服务端检出：$expectedProject"
+$project = Join-Path $root 'GameUnity'
+$fixture = Join-Path $project 'Library/DGame.MergeBoard.OnlineFixture'
+$statusFile = Join-Path $project 'Temp/pipeline_test_status.json'
+$cli = Join-Path $project 'Tools/unity.exe'
+$busyTests = @('running', 'pending', 'starting')
+# 已结束的轮次（含上一轮失败）只说明测试空闲，结果不当作本轮的。
+$idleTests = @('completed', 'error', 'cancelled', 'no_tests')
+$maxQueryFailures = 5  # 域重载期间查询会连不上，连续失败超过这个数才算断开
+
+# 阶段诊断：耗时、只读查询数（轮询）、查询失败与等待到期数（超时），零值照列；不记命令行与 CLI 原始输出。
+$diag = [pscustomobject]@{ Current = '预检'; Isolated = $false; Stages = [ordered]@{}; Last = [ordered]@{} }
+foreach ($name in '预检', '编译', '编译后核对', '服务启动', '服务启动后核对', 'PlayMode') {
+    $diag.Stages[$name] = [pscustomobject]@{ Watch = [Diagnostics.Stopwatch]::new(); Polls = 0; Timeouts = 0 }
+}
+$diag.Stages['预检'].Watch.Start()
+
+$enter = {
+    param([string] $Name)
+    $diag.Stages[$diag.Current].Watch.Stop()
+    $diag.Current = $Name
+    $diag.Stages[$Name].Watch.Start()
+}.GetNewClosure()
+
+$report = {
+    $diag.Stages[$diag.Current].Watch.Stop()
+    '阶段诊断：' + (@($diag.Stages.GetEnumerator() | ForEach-Object {
+        '{0} {1:0.0} s，轮询 {2}，超时 {3}' -f $_.Key, $_.Value.Watch.Elapsed.TotalSeconds, $_.Value.Polls, $_.Value.Timeouts
+    }) -join '；')
+}.GetNewClosure()
+
+# 首个 blocked: 行：阶段、原因、已知状态和核查指引，一行写完，供门槛按首条 blocked 行解析。
+$describe = {
+    param([string] $Message)
+    $reason = (($Message -replace '^blocked:\s*', '') -replace '\s*\r?\n\s*', ' ').TrimEnd('。')
+    $known = if ($diag.Last.Count) { @($diag.Last.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '，' } else { '无' }
+    $scope = if ($diag.Isolated) {
+        '本轮已启动的隔离服务和自建夹具已按原流程收尾，失败轮 MongoDB 数据目录保留在上方“保留 MongoDB 数据目录”所列位置'
+    } else { '本轮未启动隔离库、服务和 PlayMode' }
+    "blocked: [$($diag.Current)] $reason。已知状态：$known。下一步：$scope；核对 editor status 的 projectPath 为 $project 且 status=ready、" +
+        "test status 不是 running/pending/starting、scene list_open 没有 isDirty=true 的场景、联机夹具 $fixture 不存在后再重跑。" +
+        '脚本没有保存或丢弃场景，没有重发编译或测试，没有取消测试或重启 Editor'
+}.GetNewClosure()
+
+# 退出码：0 通过，1 编译或测试失败，2 环境类问题（首个 blocked: 行见 $describe）。
+trap {
+    if ($_.Exception.Message -like 'blocked: *') { & $describe $_.Exception.Message; & $report; exit 2 }
+    & $report
+    break
+}
+
+$given = Resolve-Path -LiteralPath $ProjectPath -ErrorAction SilentlyContinue
+if (-not $given -or $given.ProviderPath.TrimEnd('\', '/') -ne $project) {
+    throw "blocked: -ProjectPath $ProjectPath 不是本检出的 Unity 工程，应为 $project"
 }
 # 先找 MongoDB，缺失时在触碰 Editor 之前就 blocked。
 $mongoPath = Resolve-MongoExe $MongoExe
-$cli = Join-Path $project 'Tools/unity.exe'
 if (-not (Test-Path -LiteralPath $cli)) { throw "blocked: 缺少项目 Unity CLI：$cli，按 unity-cli 技能的安装与验收准备" }
-$fixture = Join-Path $project 'Library/DGame.MergeBoard.OnlineFixture'
-$statusFile = Join-Path $project 'Temp/pipeline_test_status.json'
-if (Test-Path -LiteralPath $fixture) { throw "blocked: 已存在联机夹具：$fixture，可能有另一次联机验收在运行" }
+
+$prop = { param($Object, [string] $Name) if ($null -ne $Object -and $Object.PSObject.Properties[$Name]) { $Object.$Name } }
 
 # 用闭包而非函数：Run-Isolated.ps1 会遮蔽 $project 等同名变量，函数体按调用方作用域取值。
-$invokeEditor = {
+# CLI 的 stderr（日志、上一轮失败摘要）丢弃，原始输出不进结果。
+$query = {
     param([string[]] $Arguments)
-    $output = & $cli command --project-path $project @Arguments --format json --no-log-proxy
-    if ($LASTEXITCODE -ne 0) {
-        # test status 在结果含失败用例时以非零退出，但 stdout 仍是完整状态；交给调用方按 summary 判断。
-        $state = if (($Arguments -join ' ') -eq 'test status' -and $output) { try { $output | Out-String | ConvertFrom-Json } catch { $null } }
-        if ($state -and $state.PSObject.Properties['status']) { return $state }
-        # CLI 本身失败多为 Editor 断开或忙，属于环境问题；编译与测试失败由调用方按返回状态判断。
-        throw "blocked: Unity CLI 失败：$($Arguments -join ' ')`n$output"
-    }
-    if ($output) { return ($output | Out-String | ConvertFrom-Json) }
+    $text = (& $cli command --project-path $project @Arguments --format json --no-log-proxy 2>$null) -join "`n"
+    [pscustomobject]@{ Code = $LASTEXITCODE; Text = "$text".Trim() }
 }.GetNewClosure()
 
-$waitEditor = {
-    param([string[]] $Arguments, [string[]] $Running)
+$parse = { param([string] $Text) if ($Text) { try { $Text | ConvertFrom-Json } catch { $null } } }
+
+# 失败原因只取 CLI 错误的 code 与 message 首行。
+$why = {
+    param($Result)
+    $json = & $parse $Result.Text
+    $first = @(& $prop $json 'errors') | Select-Object -First 1
+    $text = "$(& $prop $first 'code') $(& $prop $first 'message')".Trim()
+    if (-not $text) { $text = "$(& $prop $json 'message')".Trim() }
+    if (-not $text) { $text = '输出为空或无法解析' }
+    $text = ($text -split '\r?\n')[0]
+    "退出码 $($Result.Code)，$($text.Substring(0, [Math]::Min(160, $text.Length)))"
+}.GetNewClosure()
+
+# 只读查询：返回带 status 的状态对象，失败返回 $null 并计一次超时。test status 结束于失败轮时非零退出但 stdout 仍是完整状态。
+$read = {
+    param([string[]] $Arguments)
+    $stage = $diag.Stages[$diag.Current]
+    $stage.Polls++
+    $result = & $query $Arguments
+    $state = & $parse $result.Text
+    $status = & $prop $state 'status'
+    $finished = $Arguments[0] -eq 'test' -and $status -in $idleTests
+    if ($null -ne $status -and (-not $result.Code -or $finished)) { return $state }
+    $stage.Timeouts++
+    $diag.Last['最后失败查询'] = "$($Arguments[0..1] -join ' ') $(& $why $result)"
+    $null
+}.GetNewClosure()
+
+$assertProject = {
+    param($Editor)
+    $diag.Last['editor'] = "$(& $prop $Editor 'status')"
+    if ("$(& $prop $Editor 'projectPath')".TrimEnd('\', '/') -ne $project) {
+        throw "blocked: Unity Editor 工程不符：projectPath=$(& $prop $Editor 'projectPath')，应为 $project"
+    }
+}.GetNewClosure()
+
+# 轮询只读状态直到 $Done 为真；查询连续失败超过上限或超过等待期限时 blocked，不重发触发命令。
+$wait = {
+    param([string[]] $Arguments, [scriptblock] $Done, [string] $What)
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $failures = 0
     while ($true) {
-        $state = & $invokeEditor $Arguments
-        if ($state.status -notin $Running) { return $state }
-        if ((Get-Date) -gt $deadline) { throw "blocked: 等待 $($Arguments -join ' ') 超过 $TimeoutSeconds 秒，最后状态：$($state.status)；保留现场，不自动取消。用 `"$cli`" command --project-path `"$project`" test status 等它不再是 running 后再重跑" }
-        Start-Sleep -Seconds 2
+        $state = & $read $Arguments
+        if ($null -eq $state) {
+            if (++$failures -gt $maxQueryFailures) {
+                throw "blocked: $What：$($Arguments -join ' ') 连续 $failures 次查询失败，Editor 可能已断开（$($diag.Last['最后失败查询'])）"
+            }
+        } else {
+            $failures = 0
+            if (& $Done $state) { return $state }
+        }
+        if ((Get-Date) -gt $deadline) {
+            $diag.Stages[$diag.Current].Timeouts++
+            throw "blocked: $What 超过 $TimeoutSeconds 秒，结果未知"
+        }
+        Start-Sleep -Seconds 1
     }
 }.GetNewClosure()
 
-$editorOutput = & $cli command --project-path $project editor status --format json --no-log-proxy 2>$null | Out-String
-if ($LASTEXITCODE -ne 0) {
-    $reason = try { ($editorOutput | ConvertFrom-Json).errors[0].message } catch { $editorOutput.Trim() }
-    throw "blocked: Unity Editor 未连接（editor status 退出码 $LASTEXITCODE）：$reason"
-}
-$editor = $editorOutput | ConvertFrom-Json
-if ($editor.projectPath -ne $project -or $editor.status -ne 'ready') {
-    throw "blocked: Unity Editor 工程身份或状态不符：$($editor.projectPath) / $($editor.status)"
-}
-# 只看是否还有测试在跑；上一轮的失败摘要 CLI 写到 stderr，这里丢弃，免得被当成本轮失败。
-$previous = & $cli command --project-path $project test status --format json --no-log-proxy 2>$null | Out-String
-if ($previous -match '"status"\s*:\s*"(running|pending|starting)"') { throw "blocked: 已有测试在运行，用 `"$cli`" command --project-path `"$project`" test status 等它不再是 running 后再执行" }
+# 场景：单条、数组或逐行记录都要逐条带布尔 isDirty；空白、无法解析或缺 isDirty 都不能当成干净。
+# path、name 只用于列出脏场景（未命名场景实测两者都是空字符串），缺失或为 null 不影响判定。
+$checkScenes = {
+    $diag.Stages[$diag.Current].Polls++
+    $result = & $query @('scene', 'list_open')
+    $records = $null
+    if (-not $result.Code -and $result.Text) {
+        $records = try { @($result.Text | ConvertFrom-Json) } catch {
+            try { @($result.Text -split '\r?\n' | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json }) } catch { $null }
+        }
+        if ($null -ne $records) { $records = @($records) }
+    }
+    $invalid = if ($null -eq $records) { 1 } else {
+        @($records | Where-Object { $null -eq $_ -or (& $prop $_ 'isDirty') -isnot [bool] }).Count
+    }
+    if ($invalid -or $records.Count -eq 0) {
+        $diag.Stages[$diag.Current].Timeouts++
+        throw "blocked: scene list_open 响应为空或无法解析（$(& $why $result)），不能确认场景已保存"
+    }
+    $dirty = @($records | Where-Object isDirty | ForEach-Object {
+        if (& $prop $_ 'path') { $_.path } elseif (& $prop $_ 'name') { $_.name } else { '未命名场景' }
+    })
+    $diag.Last['scenes'] = "打开 $($records.Count)，未保存 $($dirty.Count)"
+    if ($dirty.Count) {
+        throw "blocked: 有未保存的场景：$($dirty -join '、')；脚本不保存也不丢弃改动，在 Editor 里保存或撤销后重跑"
+    }
+}.GetNewClosure()
 
-& $invokeEditor @('script', 'recompile') | Out-Null
-$compile = & $waitEditor @('script', 'recompile_status') @('compiling', 'pending', 'running')
-if ($compile.compilationFailed -or $compile.failed -or $compile.errors.Count) { throw "Unity 编译未通过：$($compile | ConvertTo-Json -Depth 5 -Compress)" }
+# 编译前、编译重载后、服务启动后和每段 PlayMode 启动前都核对：工程、Editor 就绪、测试空闲、场景已保存、夹具。
+$check = {
+    param([switch] $OwnFixture)
+    if (-not $OwnFixture -and (Test-Path -LiteralPath $fixture)) {
+        throw "blocked: 已存在联机夹具：$fixture，可能有另一次联机验收在运行；脚本不删除它"
+    }
+    $editor = & $read @('editor', 'status')
+    if ($null -eq $editor) { throw "blocked: Unity Editor 未连接或无响应（$($diag.Last['最后失败查询'])）" }
+    & $assertProject $editor
+    if ($editor.status -ne 'ready') { throw "blocked: Unity Editor 状态为 $($editor.status)，不是 ready" }
+    $tests = & $read @('test', 'status', '--detail', 'summary')
+    if ($null -eq $tests) { throw "blocked: 无法确定 Unity 测试状态（$($diag.Last['最后失败查询'])）" }
+    $diag.Last['test'] = $tests.status
+    if ($tests.status -in $busyTests) { throw "blocked: 已有 Unity 测试在运行（test status=$($tests.status)），等它结束；脚本不取消或覆盖" }
+    if ($tests.status -notin $idleTests) { throw "blocked: Unity 测试状态未知：$($tests.status)" }
+    & $checkScenes
+}.GetNewClosure()
+
+$compileFailure = {
+    param($State)
+    $errors = @(& $prop $State 'errors' | Where-Object { $_ })
+    $detail = if ($errors.Count) { ($errors | Select-Object -First 20) -join "`n" }
+              else { 'errors 为空：调用前由导入触发的那次编译失败了，按 unity-cli 带 since 游标读 console 的 error' }
+    "Unity 编译未通过（$($errors.Count) 个错误）：`n$detail"
+}.GetNewClosure()
+
+& $check
+
+& $enter '编译'
+$trigger = & $query @('script', 'recompile')
+$triggered = & $prop (& $parse $trigger.Text) 'status'
+$diag.Last['compile'] = "recompile=$triggered"
+if ($trigger.Code -and $triggered -eq 'failed') {
+    # 没有可编译的改动但仍有编译错误：recompile 非零退出并回 failed，错误在 recompile_status 里，只读一次。
+    throw (& $compileFailure (& $read @('script', 'recompile_status')))
+}
+# 触发命令只回 compiling、up_to_date 或 failed（com.unity.pipeline RecompileCommand.Recompile，#318 实测）；
+# triggered 只写进状态文件，由下面的 recompile_status 轮询读到。
+if ($trigger.Code -or $triggered -notin 'compiling', 'up_to_date') {
+    throw "blocked: script recompile 未确认启动（$(& $why $trigger)），编译是否开始未知"
+}
+$compile = & $wait @('script', 'recompile_status') {
+    param($State)
+    $diag.Last['compile'] = $State.status
+    if ($State.status -in 'completed', 'up_to_date') { return $true }
+    if ($State.status -in 'triggered', 'compiling') { return $false }
+    throw "blocked: 编译状态未知：$($State.status)"
+} '等待编译'
+$failed = { param($State) [bool](@(& $prop $State 'errors' | Where-Object { $_ }).Count -or (& $prop $State 'failed')) }
+if (& $failed $compile) { throw (& $compileFailure $compile) }
+# 修好编译后的那次重载里，原生 compilationFailed 会短暂保持 true；只有限重查只读状态，不重发编译。
+for ($i = 0; (& $prop $compile 'compilationFailed') -and $i -lt $maxQueryFailures; $i++) {
+    Start-Sleep -Seconds 1
+    $again = & $read @('script', 'recompile_status')
+    if ($again -and $again.status -in 'completed', 'up_to_date') { $compile = $again }
+}
+if ((& $failed $compile) -or (& $prop $compile 'compilationFailed')) { throw (& $compileFailure $compile) }
+& $wait @('editor', 'status') {
+    param($State)
+    & $assertProject $State
+    $State.status -eq 'ready' -and -not (& $prop $State 'domainReloadInProgress') -and -not (& $prop $State 'compiling')
+} '等待编译后的域重载' | Out-Null
+
+& $enter '编译后核对'
+& $check
 
 # 闭包看不到本脚本的函数，取出脚本块按变量捕获。
 $formatFailures = ${function:Format-TestFailures}
 $exercise = {
     param([int] $AuthPort, [int] $GatePort)
 
+    # Run-Isolated 回调到这里时 MongoDB 数据目录和服务都已创建；之前抛出的 blocked 只来自 MongoDB 查找，此时什么都还没建。
+    $diag.Isolated = $true
+    & $enter '服务启动后核对'
+    & $check
     # CreateNew 确保只清理本次运行创建的夹具。
     $file = [IO.File]::Open($fixture, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     try {
@@ -85,23 +254,39 @@ $exercise = {
             $file.Write($bytes, 0, $bytes.Length)
         } finally { $file.Dispose() }
 
+        & $enter 'PlayMode'
         # Pipeline 的 testname 过滤只认一个子串：多个片段逐段运行，夹具与服务进程只起一次。
         $names = if ($TestFilter) { @($TestFilter -split '\|' | ForEach-Object Trim | Where-Object { $_ }) } else { @('') }
+        $done = 0
         $runs = foreach ($name in $names) {
+            $diag.Last['PlayMode'] = "已结束 $done/$($names.Count) 段"
+            & $check -OwnFixture
             $before = if (Test-Path -LiteralPath $statusFile) { (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc } else { [datetime]::MinValue }
             $filter = if ($name) { @('--filter', $name, '--filter-type', 'testname') }
                       else { @('--filter', 'DGame.MergeBoard.PlayModeTests', '--filter-type', 'assembly') }
-            & $invokeEditor (@('test', 'run', '--mode', 'playmode') + $filter + @('--async-tests', 'true')) | Out-Null
+            $started = & $query (@('test', 'run', '--mode', 'playmode') + $filter + @('--async-tests', 'true'))
+            if ($started.Code) { throw "blocked: 第 $($done + 1) 段 test run 未确认启动（$(& $why $started)），测试是否已开始未知" }
             # Pipeline 状态不带运行 ID：先等状态文件在本次启动后更新，再等运行结束，免得读到上一轮的结果。
             $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
             while (-not (Test-Path -LiteralPath $statusFile) -or (Get-Item -LiteralPath $statusFile).LastWriteTimeUtc -le $before) {
-                if ((Get-Date) -gt $deadline) { throw "blocked: $TimeoutSeconds 秒内未观察到本次测试写入的新状态，不能采信旧结果" }
+                if ((Get-Date) -gt $deadline) {
+                    $diag.Stages[$diag.Current].Timeouts++
+                    throw "blocked: $TimeoutSeconds 秒内未观察到本次测试写入的新状态，不能采信旧结果"
+                }
                 Start-Sleep -Seconds 1
             }
-            $result = & $waitEditor @('test', 'status') @('running', 'pending', 'starting')
-            $summary = $result.summary
-            # 测试结束后 Editor 还要退出 Play 模式；等它停下，紧接着的下一条命令才不会撞上 playing。
-            & $waitEditor @('editor', 'status') @('playing') | Out-Null
+            $result = & $wait @('test', 'status') {
+                param($State)
+                $diag.Last['test'] = $State.status
+                if ($State.status -in $busyTests) { return $false }
+                if ($State.status -in $idleTests) { return $true }
+                throw "blocked: Unity 测试状态未知：$($State.status)"
+            } '等待 PlayMode 测试'
+            $done++
+            $diag.Last['PlayMode'] = "已结束 $done/$($names.Count) 段"
+            # 测试结束后 Editor 还要退出 Play 模式；等它回到 ready，紧接着的下一条命令才不会撞上 playing。
+            & $wait @('editor', 'status') { param($State) & $assertProject $State; $State.status -eq 'ready' } '等待退出 Play 模式' | Out-Null
+            $summary = & $prop $result 'summary'
             if ($name -and $summary -and $summary.total -eq 0) {
                 throw "-TestFilter '$name' 未匹配任何 PlayMode 用例；MergeAuthority 用例在 Run-Isolated.ps1 里跑"
             }
@@ -109,8 +294,11 @@ $exercise = {
             $ok = $result.status -eq 'completed' -and $summary -and $summary.total -gt 0 -and $summary.passed -eq $summary.total -and
                   -not ($summary.failed -or $summary.skipped -or $summary.inconclusive)
             # 失败详情只保留到下一次 test run：逐段当场取下，循环结束后再逐行列出，便于直接用 -TestFilter 重跑。
-            $failures = if (-not $ok) { @(& $formatFailures (& $cli command --project-path $project test status --detail failures --format json --no-log-proxy 2>$null | Out-String)) } else { @() }
-            [pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = $result.results; Failures = $failures }
+            $failures = if (-not $ok) {
+                $diag.Stages[$diag.Current].Polls++
+                @(& $formatFailures (& $query @('test', 'status', '--detail', 'failures')).Text)
+            } else { @() }
+            [pscustomobject]@{ Ok = $ok; Status = $result.status; Summary = $summary; Results = @(& $prop $result 'results'); Failures = $failures }
         }
         $sum = { param($key) (@($runs | Where-Object Summary | ForEach-Object { $_.Summary.$key }) | Measure-Object -Sum).Sum }
         if ($runs.Ok -contains $false) {
@@ -126,4 +314,6 @@ $exercise = {
     }
 }.GetNewClosure()
 
+& $enter '服务启动'
 & (Join-Path $PSScriptRoot 'Run-Isolated.ps1') -MongoExe $mongoPath -Exercise $exercise
+& $report

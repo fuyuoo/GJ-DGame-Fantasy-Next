@@ -308,7 +308,7 @@ internal static class PresentationQueueCases
         /// <summary>下一次刷新计数后抛出。</summary>
         public bool FailNextRefresh { get; set; }
 
-        public QueueProbe() => Queue = new MergePresentationQueue(View, (_, item) =>
+        public QueueProbe() => Queue = new MergePresentationQueue(View, (_, item, _) =>
         {
             Landed.Add(item);
             if (FailNextLanding)

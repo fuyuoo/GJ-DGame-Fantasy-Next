@@ -18,6 +18,7 @@ namespace GameLogic
 		private RectTransform m_rectCard;
 		private GameObject m_goOrderReadyBurst;
 		private GameObject m_goOrderReadyGlow;
+		private Image m_imgRole;
 		private GameObject m_itemRequirement0;
 		private GameObject m_itemRequirement1;
 		private Button m_btnDeliver;
@@ -41,26 +42,26 @@ namespace GameLogic
 			m_rectCard = m_bindComponent.GetComponent<RectTransform>(0);
 			m_goOrderReadyBurst = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
 			m_goOrderReadyGlow = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
-			m_itemRequirement0 = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
-			m_itemRequirement1 = m_bindComponent.GetComponent<RectTransform>(4).gameObject;
-			m_btnDeliver = m_bindComponent.GetComponent<Button>(5);
-			m_itemReward0 = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
-			m_itemReward1 = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
-			m_goDepot = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
-			m_btnDepot = m_bindComponent.GetComponent<Button>(9);
-			m_imgDepotTop = m_bindComponent.GetComponent<Image>(10);
-			m_textDepotCount = m_bindComponent.GetComponent<Text>(11);
-			m_goDepotCountdown = m_bindComponent.GetComponent<RectTransform>(12).gameObject;
-			m_goProgressCard = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
-			m_goProgressGlow = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
-			m_btnProgressGift = m_bindComponent.GetComponent<Button>(15);
-			m_sliderProgress = m_bindComponent.GetComponent<Slider>(16);
-			m_textProgress = m_bindComponent.GetComponent<Text>(17);
-			m_goProgressAllDone = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
+			m_imgRole = m_bindComponent.GetComponent<Image>(3);
+			m_itemRequirement0 = m_bindComponent.GetComponent<RectTransform>(4).gameObject;
+			m_itemRequirement1 = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
+			m_btnDeliver = m_bindComponent.GetComponent<Button>(6);
+			m_itemReward0 = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_itemReward1 = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
+			m_goDepot = m_bindComponent.GetComponent<RectTransform>(9).gameObject;
+			m_btnDepot = m_bindComponent.GetComponent<Button>(10);
+			m_imgDepotTop = m_bindComponent.GetComponent<Image>(11);
+			m_textDepotCount = m_bindComponent.GetComponent<Text>(12);
+			m_goDepotCountdown = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
+			m_goProgressCard = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
+			m_goProgressGlow = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
+			m_btnProgressGift = m_bindComponent.GetComponent<Button>(16);
+			m_sliderProgress = m_bindComponent.GetComponent<Slider>(17);
+			m_textProgress = m_bindComponent.GetComponent<Text>(18);
+			m_goProgressAllDone = m_bindComponent.GetComponent<RectTransform>(19).gameObject;
 			m_btnDeliver.onClick.AddListener(OnClickDeliverBtn);
 			m_btnDepot.onClick.AddListener(OnClickDepotBtn);
 			m_btnProgressGift.onClick.AddListener(OnClickProgressGiftBtn);
-			m_sliderProgress.onValueChanged.AddListener(OnSliderProgressChange);
 		}
 
 		#endregion
@@ -72,8 +73,6 @@ namespace GameLogic
 		private partial void OnClickDepotBtn();
 
 		private partial void OnClickProgressGiftBtn();
-
-		private partial void OnSliderProgressChange(float value);
 
 		#endregion
 	}

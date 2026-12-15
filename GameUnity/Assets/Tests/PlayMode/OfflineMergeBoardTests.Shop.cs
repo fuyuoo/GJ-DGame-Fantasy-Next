@@ -9,53 +9,15 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 商城窗口（#198，来源 UI_Shop_Merge 体力页）与顶栏入口：只看界面节点、动效、排序与飞行。买体力的判定、扣钻与落地时机、
+/// 商城体力舞台（#349）与顶栏入口：只看界面节点、动效、排序与飞行。买体力的判定、扣钻与落地时机、
 /// 提示文字由共享玩法与 GameClientTests 的 ShopCases 覆盖。棋盘夹具与体力不足弹窗共用 <see cref="OnStaminaBoard"/>（体力 0）。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    private const int TEXT_SHOP_TITLE = 51000043;
     private const int TEXT_SHOP_ENERGY = 51000044;
 
-    /// <summary>
-    /// 取图说明第 9 节的预期矩形表（来源 1220×2656 屏幕像素，左下原点）：与来源位置相同的节点，以及单个体力商品按
-    /// GoodsGrid 居中后右移 190 px 的商品格。本工程节点名见节点改名对照；数量文字以外的价格行按状态另列。
-    /// </summary>
-    private static readonly (string Node, Rect Source)[] s_sourceShopRects =
-    {
-        ("BackGround", Rect.MinMaxRect(-99, -64, 1279, 2728)),
-        ("m_btnCloseShop", Rect.MinMaxRect(1085, 2458, 1195, 2568)),
-        ("m_rectShopPanel", Rect.MinMaxRect(-3, 33, 1217, 2321)),
-        ("m_canvasGroupShopName", Rect.MinMaxRect(398, 2368, 810, 2454)),
-        ("ShopNameText", Rect.MinMaxRect(424, 2343, 795, 2479)),
-        ("m_imgShopLineRight", Rect.MinMaxRect(613, 2311, 1226, 2339)),
-        ("m_imgShopLineLeft", Rect.MinMaxRect(4, 2311, 617, 2339)),
-        ("EnergyPage", Rect.MinMaxRect(-3, 173, 1217, 2272)),
-        ("Viewport", Rect.MinMaxRect(-3, 173, 1217, 2272)),
-        ("m_canvasGroupShopGoods", Rect.MinMaxRect(-3, 1432, 1217, 2272)),
-        ("EnergyGoodsItem_01", Rect.MinMaxRect(-3, 1452, 1217, 2252)),
-        ("TitleImage", Rect.MinMaxRect(154, 2066, 1059, 2230)),
-        ("TitleText", Rect.MinMaxRect(500, 2116, 710, 2223)),
-        ("GoodsGrid", Rect.MinMaxRect(-3, 1603, 1217, 2066)),
-        ("m_rectShopStaminaItem", Rect.MinMaxRect(432, 1496, 782, 2056)),
-        ("m_imgShopStaminaIcon", Rect.MinMaxRect(474, 1726, 744, 1996)),
-        ("m_textShopStaminaAmount", Rect.MinMaxRect(508, 1687, 716, 1765)),
-    };
-
-    /// <summary>免费态（钻石图隐藏）与有价态的价格行。</summary>
-    private static readonly (string Node, Rect Source)[] s_sourceShopFreeRects =
-    {
-        ("m_textShopStaminaPrice", Rect.MinMaxRect(547, 1529, 677, 1634)),
-    };
-
-    private static readonly (string Node, Rect Source)[] s_sourceShopPricedRects =
-    {
-        ("m_textShopStaminaPrice", Rect.MinMaxRect(531, 1529, 608, 1634)),
-        ("m_imgShopStaminaDiamond", Rect.MinMaxRect(613, 1541, 693, 1621)),
-    };
-
-    /// <summary>来源有、本工程不迁的节点：页签栏、体力宝箱格、钻石页（两个道具格与货架区见货架用例）。</summary>
-    private static readonly string[] s_hiddenShopNodes = { "BgTabGroup", "ShopItem_2", "DiamondPage", "LoadingMask" };
+    private static readonly string[] s_hiddenShopNodes =
+        { "BgTabGroup", "ShopItem_2", "DiamondPage", "LoadingMask", "ShopNameText", "m_imgShopLineRight", "m_imgShopLineLeft" };
 
     /// <summary>点顶栏入口打开商城，等开窗动效播完。</summary>
     private static IEnumerator OpenShop(string entry)
@@ -69,6 +31,37 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return Click(Find("m_btnCloseShop"));
         yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "商城关闭", 3);
+    }
+
+    // #355 只点一次关闭，确认商城及来源弹窗已退出，顶栏和棋盘都能直接接收输入。
+    private static IEnumerator CloseShopToBoard(IMergeBoardSession session, string source)
+    {
+        yield return ClickDetailButton(Find("m_btnCloseShop"));
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "商城关闭", 3);
+        yield return null; // 顶栏排序恢复后等待 Canvas 重建。
+        Assert.That(GameModule.UIModule.GetWindow<MergeShopUI>(), Is.Null);
+        Assert.That(GameModule.UIModule.GetWindow<MergePieceDetailUI>(), Is.Null);
+        Assert.That(GameModule.UIModule.GetWindow<MergeProgressPopupUI>(), Is.Null);
+        Assert.That(Find("m_canvasTopBar").GetComponent<Canvas>().overrideSorting, Is.False);
+        var entry = Find("m_btnShop");
+        Assert.That(RaycastTop(ScreenCenter(entry)).transform.IsChildOf(entry.transform), Is.True, source);
+        int cell = FirstMove(session).Source;
+        Assert.That(RaycastTop(CellCenter(cell)).transform.IsChildOf(Find($"MergeCell{cell}").transform), Is.True, source);
+        AssertTopBar(session.State);
+    }
+
+    private static IEnumerator VisitShopFromDetail(IMergeBoardSession session, int piece, string source)
+    {
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)));
+        Assert.That(Exists("m_btnDetailGoShop"), Is.True, "链上有在售：显示“在商城中查看”");
+        yield return ClickDetailButton(Find("m_btnDetailGoShop"));
+        yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)) && !Exists(nameof(MergeProgressPopupUI)) &&
+                                   Exists(nameof(MergeShopUI)), "详情与来源弹窗退出，只打开一个商城", 3);
+        yield return WaitForShelf(session);
+        yield return CaptureSettled($"shop-round-{source}-shop");
+        AssertShopStage(true);
+        yield return CloseShopToBoard(session, source);
+        yield return CaptureSettled($"shop-round-{source}-board");
     }
 
     /// <summary>
@@ -107,63 +100,68 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    /// <summary>
-    /// 免费态与有价态：开窗动效播完后，预期矩形表里的节点屏幕矩形换算到来源屏幕尺寸，各边相差不超过
-    /// <see cref="SOURCE_LAYOUT_TOLERANCE"/> 像素；页签栏、体力宝箱格、钻石页不存在，货架未解锁时货架区隐藏；标题、横幅、数量与价格文字照来源。
-    /// </summary>
+    /// <summary>真实体力报价，开关窗动效和未生成货架时的舞台。</summary>
     [UnityTest]
     public IEnumerator ShopMatchesTheSourceLayout() => Run(ShopMatchesTheSourceLayoutSteps());
 
     private static IEnumerator ShopMatchesTheSourceLayoutSteps()
     {
-        yield return OnStaminaBoard(shop => StaminaShop(shop, 1), 0,
-            (session, emitter) => AssertShopState(session, "free", true, s_sourceShopFreeRects));
-        yield return OnStaminaBoard(shop => StaminaShop(shop, 0), 0,
-            (session, emitter) => AssertShopState(session, "priced", false, s_sourceShopPricedRects));
+        yield return OnStaminaBoard(shop => StaminaShop(ShelfShop(shop, 2), 1), 0,
+            (session, emitter) => AssertShopState(session, "free", true));
+        yield return OnStaminaBoard(shop => StaminaShop(ShelfShop(shop, 2), 0), 0,
+            (session, emitter) => AssertShopState(session, "priced", false));
     }
 
-    private static IEnumerator AssertShopState(IMergeBoardSession session, string state, bool free,
-        (string Node, Rect Source)[] priceRects)
+    private static IEnumerator AssertShopState(IMergeBoardSession session, string state, bool free)
     {
-        yield return OpenShop("m_btnShop");
+        yield return Click(Find("m_btnShop"));
+        yield return WaitFor(() => Exists("m_btnBuyShopStamina"), "商城商品出现");
+        yield return CaptureSequence($"shop-{state}-open", 5, 0.08f);
+        yield return WaitForIdle();
         yield return CaptureSettled($"shop-{state}");
 
         var shop = Find(nameof(MergeShopUI));
         foreach (var node in s_hiddenShopNodes)
             Assert.That(Exists(shop, node), Is.False, $"{state}：{node} 不迁");
         Assert.That(Exists("m_goShelfCountdown") || Exists("m_goShelf"), Is.False, $"{state}：货架未解锁，货架区隐藏");
-        foreach (var (node, id) in new[] { ("ShopNameText", TEXT_SHOP_TITLE), ("TitleText", TEXT_SHOP_ENERGY) })
-            Assert.That(ShopNode(shop, node).GetComponent<Text>().text, Is.EqualTo(G.R(id)), $"{state}：{node}");
+        Assert.That(Shown("m_canvasGroupEnergyTitle"), Is.EqualTo(G.R(TEXT_SHOP_ENERGY)));
+        AssertShopStage(false);
         Assert.That(Shown("m_textShopStaminaAmount"), Is.EqualTo(session.Rules.Shop.StaminaPerPurchase.ToString()), "每次体力");
         Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(free ? G.R(Texts.Free) : session.Rules.Shop.StaminaPrices[0].ToString()), $"{state}：价格");
         Assert.That(Exists("m_imgShopStaminaDiamond"), Is.EqualTo(!free), $"{state}：钻石图");
         if (!free)
             Assert.That(Find("m_imgShopStaminaDiamond").GetComponent<Image>().sprite.name, Is.EqualTo(DiamondIcon));
 
-        var camera = shop.GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var offsets = s_sourceShopRects.Concat(priceRects).Select(item =>
-        {
-            var shown = Normalized(SourceScreenRect(ShopNode(shop, item.Node), camera));
-            float offset = new[] { shown.xMin - item.Source.xMin, shown.yMin - item.Source.yMin,
-                shown.xMax - item.Source.xMax, shown.yMax - item.Source.yMax }.Max(value => Mathf.Abs(value));
-            return (Text: $"{item.Node} {RectText(shown)}，来源 {RectText(item.Source)}，最大偏差 {offset:0.0}", Offset: offset);
-        }).ToArray();
-        Debug.Log($"[ShopLayout] {state}\n{string.Join("\n", offsets.Select(item => item.Text))}");
-        Assert.That(offsets.Where(item => item.Offset > SOURCE_LAYOUT_TOLERANCE).Select(item => item.Text), Is.Empty,
-            $"{state}：与来源屏幕矩形的偏差不超过 {SOURCE_LAYOUT_TOLERANCE} 像素（{Screen.width}×{Screen.height} 换算到 1220×2656）");
-        yield return CloseShop();
+        yield return Click(Find("m_btnCloseShop"));
+        yield return CaptureSequence($"shop-{state}-close", 5, 0.07f);
+        yield return WaitFor(() => !Exists(nameof(MergeShopUI)), "商城关闭");
     }
 
-    // 能量块里的节点在能量块下找：货架区也有来源同名的 TitleImage 与 GoodsGrid。
-    private static GameObject ShopNode(GameObject shop, string node)
+    private static void AssertShopStage(bool shelfShown)
     {
-        var energy = Find(shop, "EnergyGoodsItem_01");
-        return Find(Exists(energy, node) ? energy : shop, node);
+        var shop = Find(nameof(MergeShopUI));
+        var camera = shop.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var viewport = ScreenRect(Find(shop, "Viewport"), camera);
+        var stage = ScreenRect(Find(shop, "MelodyShopStage"), camera);
+        float unit = viewport.width / 1080;
+        Assert.That(stage.width, Is.EqualTo(1041 * unit).Within(2), "PSD 舞台原宽");
+        Assert.That(stage.height, Is.EqualTo(610 * unit).Within(2), "PSD 舞台原高");
+        Assert.That(stage.center.x, Is.EqualTo(viewport.center.x).Within(2));
+        if (shelfShown)
+            Assert.That(stage.center.y, Is.GreaterThan(viewport.center.y), "货架出现，舞台上移");
+        else
+            Assert.That(stage.center.y, Is.EqualTo(viewport.center.y).Within(2), "体力舞台单独展示时居中");
+        foreach (var layer in new[] { "MelodyShopStage", "MelodyShopBeamLeft", "MelodyShopBeamRight", "MelodyShopStarLeft", "MelodyShopStarRight" })
+            Assert.That(Find(shop, layer).GetComponent<Image>().sprite.name, Is.EqualTo(layer));
+        foreach (var node in new[] { "m_goShelfCountdown", "m_goShelf", "m_itemShelfSlot1", "m_btnRefreshShelf", "m_textShelfCountdown" })
+            Assert.That(Exists(node), Is.EqualTo(shelfShown), node);
+        var bolt = Find("m_imgShopStaminaIcon");
+        Assert.That(bolt.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyShopBolt"));
+        Assert.That(ScreenRect(bolt, camera).center.x, Is.EqualTo(stage.center.x).Within(2));
+        var buy = Find("m_btnBuyShopStamina");
+        Assert.That(buy.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyShopBuyEnergy"));
+        Assert.That(RaycastTop(ScreenCenter(buy)).transform.IsChildOf(buy.transform), Is.True);
     }
-
-    // 水平翻转的分隔线世界角点左右颠倒，按最小、最大值重排。
-    private static Rect Normalized(Rect rect) => Rect.MinMaxRect(Mathf.Min(rect.xMin, rect.xMax),
-        Mathf.Min(rect.yMin, rect.yMax), Mathf.Max(rect.xMin, rect.xMax), Mathf.Max(rect.yMin, rect.yMax));
 
     /// <summary>
     /// 免费买一次：商城不关；体力图标在奖励飞行层，排在顶栏与商城之上，从商品图标处起飞、落到顶栏体力图标；
@@ -321,6 +319,35 @@ public sealed partial class OfflineMergeBoardTests
         yield return TrackFlights(session, direct);
         Assert.That(direct.Where(flight => flight.Texture == texture), Is.Empty, "被拒那次的起飞点没有留下：直接提交的不飞");
         Assert.That(Shown("m_textStamina"), Is.EqualTo((stamina + 10).ToString()), "直接兑现");
+    }
+
+    [UnityTest]
+    public IEnumerator ShopUsesEachStaminaTierAndStaysOpenOnRejection() =>
+        Run(OnStaminaBoard(shop => StaminaShop(shop, 1, new[] { 10, 20, 30 }), 60, ShopStaminaTierSteps));
+
+    private static IEnumerator ShopStaminaTierSteps(IMergeBoardSession session, int emitter)
+    {
+        yield return OpenShop("m_btnShop");
+        int diamond = 60;
+        var shop = Find(nameof(MergeShopUI));
+        foreach (int price in new[] { 0, 10, 20, 30 })
+        {
+            Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo(price == 0 ? G.R(Texts.Free) : price.ToString()));
+            yield return ClickDetailButton(Find("m_btnBuyShopStamina"));
+            diamond -= price;
+            Assert.That(Shown("m_textDiamond"), Is.EqualTo(diamond.ToString()));
+            Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        }
+        yield return WaitForPresentation(session);
+        Assert.That(Shown("m_textStamina"), Is.EqualTo("400"));
+        Assert.That(Shown("m_textShopStaminaPrice"), Is.EqualTo("30"), "末档重复");
+        var before = session.State;
+        yield return ClickDetailButton(Find("m_btnBuyShopStamina"));
+        yield return WaitFor(() => TipText() == G.R(Texts.NoDiamond), "钻石不足时保留商城并提示");
+        Assert.That(Find(nameof(MergeShopUI)), Is.SameAs(shop));
+        Assert.That(session.State, Is.SameAs(before));
+        Assert.That(FlyingIcons(), Is.Empty);
+        AssertTopBar(session.State);
     }
 
     /// <summary>切后台不关商城，期间买过一次后回前台显示最新价格；快照恢复（棋盘页收到恢复事件）后商城关闭、顶栏复原。</summary>

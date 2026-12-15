@@ -1,0 +1,80 @@
+[
+  {
+    "Id": 1,
+    "SkeletonData": "ani_role_1_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 2,
+    "SkeletonData": "ani_role_2_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 3,
+    "SkeletonData": "ani_role_3_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 4,
+    "SkeletonData": "ani_role_4_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 5,
+    "SkeletonData": "ani_role_5_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 6,
+    "SkeletonData": "ani_role_6_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 7,
+    "SkeletonData": "ani_role_7_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 8,
+    "SkeletonData": "ani_role_8_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 10,
+    "SkeletonData": "ani_role_10_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 11,
+    "SkeletonData": "ani_role_11_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 12,
+    "SkeletonData": "ani_role_12_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 13,
+    "SkeletonData": "ani_role_13_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  },
+  {
+    "Id": 14,
+    "SkeletonData": "ani_role_14_SkeletonData",
+    "IdleAnimation": "daiji",
+    "FeedbackAnimation": "xiao"
+  }
+]

@@ -23,6 +23,8 @@ public sealed partial class OfflineMergeBoardTests
         typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic); // redline-ok: 反射只用于注入离线棋盘会话，不用于断言
     internal static readonly Type s_sessionType =
         typeof(IMergeBoardSession).Assembly.GetType("GameLogic.OfflineMergeBoardSession", true);
+    // 截图与取样报告的输出目录：存在时才写，作为验收附件。
+    private const string SCREENSHOT_DIRECTORY = "Library/DGame.MergeBoard.Screenshots";
 
     /// <summary>断言用到的文本表 ID。界面逻辑里的同名常量是私有的，测试程序集看不到。</summary>
     internal static class Texts
@@ -87,8 +89,34 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>
+    /// 夹具级（本类全部用例）：受控订单不在正式订单表里（<c>受控订单不在正式订单表里</c> 的断言保留），由
+    /// <see cref="ControlledOrderRole"/> 这份独立的测试映射给角色；用例内可再改写，TearDown 一律撤销。
+    /// </summary>
+    [SetUp]
+    public void UseControlledOrderRoles() => MergeOrderRoles.OverrideForTests(ControlledOrderRole);
+
     [TearDown]
-    public void DisposeAbandonedTest() => DisposeAbandoned();
+    public void DisposeAbandonedTest()
+    {
+        try
+        {
+            DisposeAbandoned();
+        }
+        finally
+        {
+            MergeOrderRoles.OverrideForTests(null);
+        }
+    }
+
+    /// <summary>受控订单按订单 ID 依次分给正式角色；正式订单返回 null，照常查正式表。表在用到时才读：SetUp 时配置可能还没加载。</summary>
+    private static MergeOrderRoleConfig ControlledOrderRole(int orderId)
+    {
+        if (TbMergeOrderConfig.ContainsKey(orderId))
+            return null;
+        var roles = TbMergeOrderRoleConfig.DataList;
+        return roles[orderId % roles.Count];
+    }
 
     [UnityTest]
     public IEnumerator GmCanMergeSaveReopenAndClearWithoutLoggingIn() => Run(GmCanMergeSaveReopenAndClearWithoutLoggingInSteps());
@@ -440,28 +468,23 @@ public sealed partial class OfflineMergeBoardTests
             int over = Enumerable.Range(0, opening.Cells.Count).First(index => index != source && index != masked);
             var cell = Find($"MergeCell{source}");
             var item = (RectTransform)Find(cell, "m_rectItem").transform;
-            var raycaster = cell.GetComponentInParent<GraphicRaycaster>();
-            var camera = raycaster.eventCamera;
-            PointerEventData PointerOver(int index, int id = 0) => new(EventSystem.current)
-            {
-                pointerId = id,
-                button = PointerEventData.InputButton.Left,
-                // pressEventCamera 取自按下时命中的射线模块。
-                pointerPressRaycast = new RaycastResult { module = raycaster },
-                position = RectTransformUtility.WorldToScreenPoint(camera, Find($"MergeCell{index}").transform.position)
-            };
+            var config = BoardGestureConfigMgr.Instance.Config;
 
-            ExecuteEvents.Execute(cell, PointerOver(source), ExecuteEvents.beginDragHandler);
-            ExecuteEvents.Execute(cell, PointerOver(over), ExecuteEvents.dragHandler);
+            var drag = ScreenPointer.Press(CellCenter(source), cell);
+            drag.MoveTo(CellCenter(over));
             yield return null;
-            Assert.That(Vector3.Distance(item.position, Find($"MergeCell{over}").transform.position), Is.LessThan(0.01f),
-                "拖动中的棋子在指针位置");
+            // 跟手有平滑，按当前格距核算：棋子中心落后指针不超过配置的最大落后格数。
+            Assert.That(LagCells(item, cell, drag.Data.position), Is.LessThanOrEqualTo(config.FollowMaxLagCells + 0.001f),
+                "拖动中的棋子落后指针不超过最大落后格数");
             Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "拖动中的棋子画在棋盘上面一层");
             yield return Capture("dragging-follows-pointer");
-            // 松手时没有落在任何格子上。
-            ExecuteEvents.Execute(cell, PointerOver(over), ExecuteEvents.endDragHandler);
+            // 在棋盘上方的盘外松手：没有落点，从松手位置收拢回原格。
+            drag.MoveTo(OffBoard());
+            drag.Release();
             yield return null;
             Assert.That(session.State, Is.SameAs(opening), "没有落在格子上不产生指令");
+            Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "盘外松手后先从松手位置收拢");
+            yield return WaitSettled();
             Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform));
             Assert.That(item.localPosition, Is.EqualTo(Vector3.zero), "棋子回到原格");
             Assert.That(item.localScale, Is.EqualTo(Vector3.one));
@@ -473,15 +496,14 @@ public sealed partial class OfflineMergeBoardTests
             var otherItem = Find(otherCell, "m_rectItem").transform;
             foreach (bool restore in new[] { false, true })
             {
-                var pointer = PointerOver(target);
-                ExecuteEvents.Execute(cell, PointerOver(source), ExecuteEvents.beginDragHandler);
-                ExecuteEvents.Execute(cell, pointer, ExecuteEvents.dragHandler);
+                var pointer = ScreenPointer.Press(CellCenter(source), cell);
+                pointer.MoveTo(CellCenter(target));
                 Assert.That(item.parent.name, Is.EqualTo("m_tfFly"));
-                var second = PointerOver(target, 1);
-                ExecuteEvents.Execute(otherCell, second, ExecuteEvents.beginDragHandler);
+                var second = ScreenPointer.Press(CellCenter(target), otherCell, 1);
+                second.MoveTo(CellCenter(over));
                 Assert.That(otherItem.parent, Is.SameAs(Find(otherCell, "ItemRoot").transform), "第二根手指不能拿起另一枚棋子");
                 Assert.That(otherItem.GetComponent<CanvasGroup>().blocksRaycasts, Is.True);
-                ExecuteEvents.Execute(otherCell, second, ExecuteEvents.endDragHandler);
+                second.Release();
                 if (restore)
                     DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
                 else
@@ -494,26 +516,28 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(item.GetComponent<CanvasGroup>().blocksRaycasts, Is.True);
 
                 // 第二根手指重新拖起同一格，第一根手指迟到的移动和松手都不能接管它。
-                var resumed = PointerOver(source, 1);
-                ExecuteEvents.Execute(cell, resumed, ExecuteEvents.beginDragHandler);
+                var resumed = ScreenPointer.Press(CellCenter(source), cell, 1);
+                resumed.MoveTo(CellCenter(over));
                 var position = item.position;
-                ExecuteEvents.Execute(cell, pointer, ExecuteEvents.dragHandler);
+                pointer.MoveTo(CellCenter(target) + Vector2.up * 20);
                 Assert.That(item.position, Is.EqualTo(position), "忽略旧指针的移动");
-                pointer.pointerCurrentRaycast = new RaycastResult { gameObject = otherCell };
-                ExecuteEvents.Execute(cell, pointer, ExecuteEvents.endDragHandler);
+                pointer.Release();
                 Assert.That(session.State, Is.SameAs(opening), "忽略已中断的拖动");
                 Assert.That(item.parent.name, Is.EqualTo("m_tfFly"), "旧指针松手不结束新拖动");
-                ExecuteEvents.Execute(cell, resumed, ExecuteEvents.endDragHandler);
+                resumed.MoveTo(OffBoard());
+                resumed.Release();
+                yield return WaitSettled();
                 Assert.That(item.parent, Is.SameAs(Find(cell, "ItemRoot").transform));
                 Assert.That(item.GetComponent<CanvasGroup>().blocksRaycasts, Is.True);
             }
 
             var maskedCell = Find($"MergeCell{masked}");
             var maskedItem = Find(maskedCell, "m_rectItem").transform;
-            ExecuteEvents.Execute(maskedCell, PointerOver(masked), ExecuteEvents.beginDragHandler);
-            ExecuteEvents.Execute(maskedCell, PointerOver(over), ExecuteEvents.dragHandler);
+            var maskedDrag = ScreenPointer.Press(CellCenter(masked), maskedCell);
+            maskedDrag.MoveTo(CellCenter(over));
             Assert.That(maskedItem.parent, Is.SameAs(Find(maskedCell, "ItemRoot").transform), "遮罩格的棋子拖不起来");
-            ExecuteEvents.Execute(maskedCell, PointerOver(over), ExecuteEvents.endDragHandler);
+            maskedDrag.Release();
+            Assert.That(session.State, Is.SameAs(opening), "遮罩格越过阈值后的抬手不产生指令");
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1010,6 +1034,33 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    [UnityTest]
+    public IEnumerator BackpackLabelsFollowTheCurrentLanguage() => Run(BackpackLabelSteps());
+
+    private static IEnumerator BackpackLabelSteps()
+    {
+        yield return LoadLogin();
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            // #343 明确了两种语言的成文，不带格式参数。
+            foreach (var (locale, title, expand) in new[]
+            {
+                (LocalAreaType.CN, "仓库背包", "扩容"),
+                (LocalAreaType.EN, "Backpack", "Expand")
+            })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                Assert.That(G.R(51000001), Is.EqualTo(title));
+                Assert.That(G.R(51000300), Is.EqualTo(expand));
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
     /// <summary>
     /// GM 离线棋盘用受控配置核对处置按钮与背包面板（处置与背包的兑现时机、拒绝提示由 GameClientTests 的
     /// <c>SaleGoldLandsLaterWhileUndoAndDeleteShowAtOnce</c>、<c>DisposalRejectionsShowTheirTips</c> 覆盖）：
@@ -1076,15 +1127,29 @@ public sealed partial class OfflineMergeBoardTests
             AssertBag(session);
             Assert.That(BagSlot(1, "m_textExpandPrice").GetComponent<Text>().text,
                 Is.EqualTo(rules.BackpackExpandPrices[2].ToString()));
-            yield return Capture("gm-offline-bag-stored");
+            yield return CaptureSettled("gm-offline-bag-stored");
             yield return Click(BagSlot(1, "m_btnExpand").gameObject);
             Assert.That(session.State.BackpackCapacity, Is.EqualTo(2));
             AssertBag(session);
             Assert.That(BagSlot(2, "m_textExpandPrice").GetComponent<Text>().text,
                 Is.EqualTo(rules.BackpackExpandPrices[3].ToString()));
-            yield return Capture("gm-offline-bag-expanded");
+            yield return CaptureSettled("gm-offline-bag-expanded");
             yield return Click(Find("m_btnCloseBag"));
             Assert.That(Shown("m_textBagCount"), Is.EqualTo("1/2"));
+            yield return ClickDetailButton(Find("m_btnBag"));
+            yield return WaitFor(() => Exists("MergeBagSlot0"), "重新打开背包");
+            yield return WaitForIcons(session);
+            yield return ClickDetailButton(BagSlot(2, "m_btnExpand"));
+            Assert.That(session.State.BackpackCapacity, Is.EqualTo(3));
+            AssertBag(session);
+            int firstEmpty = session.State.States.ToList().IndexOf(CellState.Empty);
+            yield return ClickDetailButton(BagSlot(0, "m_btnPiece"));
+            Assert.That(session.State.Cells[firstEmpty], Is.EqualTo(sold), "取回首个空格");
+            Assert.That(session.State.Backpack, Is.Empty);
+            AssertBag(session);
+            Assert.That(GameModule.UIModule.GetAndCloseTopWindow((int)UILayer.System), Is.True, "Esc 关闭背包");
+            yield return WaitFor(() => !Exists("m_btnCloseBag"), "Esc 回到棋盘");
+            Assert.That(Shown("m_textBagCount"), Is.EqualTo("0/3"));
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1404,6 +1469,9 @@ public sealed partial class OfflineMergeBoardTests
             }
             foreach (var card in cards)
                 Assert.That(Find(card.gameObject, "m_rectCard").transform.localScale, Is.EqualTo(Vector3.one), $"{card.name} 没有停在完成动画中途");
+            AssertNoRoleFeedbackLeft("恢复后");
+            yield return WaitForVisibleOrderRoles("恢复后");
+            AssertOrderRoleIdentity(session, "恢复后");
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1616,8 +1684,9 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     /// <param name="oneOrderFirstDay">第 1 天只有 Small 一单。</param>
     /// <param name="shop">商城配置；不传时照正式配置。</param>
+    /// <param name="extraFirstDayOrder">第 1 天在 Big、Small 后面再加第三单 Extra：要棋子 B×1，给 2 金币。</param>
     private static (MergeRules Rules, MergeOrder Big, MergeOrder Small) OrderRules(MergeRules production,
-        bool oneOrderFirstDay = false, MergeShopSettings shop = null)
+        bool oneOrderFirstDay = false, MergeShopSettings shop = null, bool extraFirstDayOrder = false)
     {
         var cells = production.InitialBoard;
         var emptied = Enumerable.Range(0, cells.Count).Where(index => cells[index].State == CellState.NormalMask).Take(4).ToArray();
@@ -1635,18 +1704,19 @@ public sealed partial class OfflineMergeBoardTests
             new[] { Gold(7), new RewardEntry(RewardType.Piece, c, 1) });
         var small = new MergeOrder(firstId + 1, new[] { new PieceCount(a, 1) }, new[] { Gold(3) });
         var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, new[] { Gold(5) });
+        var extra = new MergeOrder(firstId + 3, new[] { new PieceCount(b, 1) }, new[] { Gold(2) });
         var days = new[]
         {
             new MergeDay(1, new[]
             {
                 new RewardEntry(RewardType.Diamond, 0, 4), new RewardEntry(RewardType.Piece, c, 2),
                 new RewardEntry(RewardType.Stamina, 0, 6)
-            }, oneOrderFirstDay ? new[] { small.Id } : new[] { big.Id, small.Id }),
+            }, oneOrderFirstDay ? new[] { small.Id } : extraFirstDayOrder ? new[] { big.Id, small.Id, extra.Id } : new[] { big.Id, small.Id }),
             new MergeDay(2, new[] { Gold(9) }, new[] { next.Id })
         };
         var tables = ControlledTables(production, "order-test");
         tables.InitialCells = changed;
-        tables.Orders = new[] { big, small, next };
+        tables.Orders = extraFirstDayOrder ? new[] { big, small, next, extra } : new[] { big, small, next };
         tables.Days = days;
         tables.Shop = shop ?? production.Shop;
         return (MergeRules.FromTables(tables), big, small);
@@ -1764,8 +1834,8 @@ public sealed partial class OfflineMergeBoardTests
             Is.EquivalentTo(rewards.Select(reward => (RewardIcon(reward), reward.Count.ToString()))),
             "弹窗展示本次日奖励的图标和数量");
         var blocked = FirstMove(session);
-        yield return Drag(blocked.Source, blocked.Target);
-        yield return Tap(blocked.Source);
+        yield return Drag(blocked.Source, blocked.Target, covered: true);
+        yield return Tap(blocked.Source, covered: true);
         Assert.That(session.State, Is.SameAs(advanced), "点领取前棋盘不可操作");
         Assert.That(Shown("m_textDay"), Is.EqualTo(day.ToString()),
             "点领取前顶栏还是前一天");
@@ -1887,14 +1957,7 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     private static (MergeRules Rules, int SellCell, int DeleteCell, int Empty) DisposalRules(MergeRules production)
     {
-        var defaults = production.Settings;
-        var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
-            staminaRecoverSeconds: defaults.StaminaRecoverSeconds, emitterStaminaCost: defaults.EmitterStaminaCost,
-            autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost, initialStamina: defaults.InitialStamina, initialGold: defaults.InitialGold,
-            initialDiamond: defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
-            bubbleReleasePrices: defaults.BubbleReleasePrices, skipChargePrices: defaults.SkipChargePrices,
-            skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: 1, backpackMaxSlots: 3,
-            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
+        var settings = BagSettings(production.Settings, 1, 3, 16);
         var cells = production.InitialBoard;
         int first = Enumerable.Range(0, cells.Count - 2).First(index =>
             index % production.Width < production.Width - 2 &&
@@ -1925,37 +1988,42 @@ public sealed partial class OfflineMergeBoardTests
         {
             bool unlocked = i < state.BackpackCapacity;
             bool filled = i < state.Backpack.Count;
-            Assert.That(BagSlot(i, "m_goUnlocked").activeSelf, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
-            Assert.That(BagSlot(i, "m_goLocked").activeSelf, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
+            Assert.That(BagSlot(i, "m_goUnlocked").activeInHierarchy, Is.EqualTo(unlocked), $"背包第 {i} 格已解锁底");
+            Assert.That(BagSlot(i, "m_goLocked").activeInHierarchy, Is.EqualTo(!unlocked), $"背包第 {i} 格未解锁底");
             var item = BagSlot(i, "m_btnPiece");
-            Assert.That(item.gameObject.activeSelf, Is.EqualTo(filled), $"背包第 {i} 格棋子");
+            Assert.That(item.activeInHierarchy, Is.EqualTo(filled), $"背包第 {i} 格棋子");
+            var info = BagSlot(i, "m_btnBagInfo");
+            Assert.That(info.activeInHierarchy, Is.EqualTo(filled), $"背包第 {i} 格详情入口");
             if (filled)
-                Assert.That(item.GetComponent<Image>().sprite.name,
+            {
+                Assert.That(EnabledGraphic<Image>(info).sprite.name, Is.EqualTo("MelodyBagInfo"));
+                var icon = EnabledGraphic<Image>(item);
+                Assert.That(icon.color.a, Is.GreaterThan(0), $"背包第 {i} 格棋子可见");
+                Assert.That(icon.sprite.name,
                     Is.EqualTo(TbMergePieceConfig.DataMap[state.Backpack[i]].Icon), $"背包第 {i} 格图标");
-            Assert.That(BagSlot(i, "m_btnExpand").gameObject.activeSelf,
-                Is.EqualTo(i == state.BackpackCapacity), $"背包第 {i} 格扩容按钮");
+            }
+            bool expandable = i == state.BackpackCapacity && session.Rules.BackpackExpandPrices.ContainsKey(i + 1);
+            Assert.That(BagSlot(i, "m_btnExpand").activeInHierarchy, Is.EqualTo(expandable), $"背包第 {i} 格扩容按钮");
+            if (expandable)
+            {
+                Assert.That(EnabledGraphic<Text>(BagSlot(i, "m_textBagExpandLabel")).text, Is.EqualTo(G.R(51000300)));
+                Assert.That(EnabledGraphic<Text>(BagSlot(i, "m_textExpandPrice")).text,
+                    Is.EqualTo(session.Rules.BackpackExpandPrices[i + 1].ToString()));
+            }
         }
     }
 
     /// <summary>把棋盘上的棋子拖到背包按钮上松手。</summary>
     internal static IEnumerator DragToBag(int cell)
     {
-        var source = Find($"MergeCell{cell}");
-        var pointer = new PointerEventData(EventSystem.current)
-        {
-            button = PointerEventData.InputButton.Left,
-            pointerPressRaycast = new RaycastResult { module = source.GetComponentInParent<GraphicRaycaster>() },
-            position = ScreenCenter(source)
-        };
-        ExecuteEvents.Execute(source, pointer, ExecuteEvents.beginDragHandler);
+        var pointer = ScreenPointer.Press(CellCenter(cell), Find($"MergeCell{cell}"));
         var bag = Find("m_btnBag");
-        pointer.position = ScreenCenter(bag);
-        ExecuteEvents.Execute(source, pointer, ExecuteEvents.dragHandler);
-        var hit = RaycastTop(pointer.position);
-        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(bag), "拖至背包中心可命中");
-        pointer.pointerCurrentRaycast = new RaycastResult { gameObject = hit };
-        ExecuteEvents.Execute(source, pointer, ExecuteEvents.endDragHandler);
+        pointer.MoveTo(ScreenCenter(bag));
+        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.Data.pointerCurrentRaycast.gameObject),
+            Is.EqualTo(bag), "拖至背包中心可命中");
+        pointer.Release();
         yield return null;
+        yield return WaitSettled();
     }
 
     /// <summary>
@@ -2203,8 +2271,11 @@ public sealed partial class OfflineMergeBoardTests
         return sentinel;
     }
 
+    /// <summary>这一格显示的棋子图标名；没有显示、或产物正飞入（棋子节点挂在飞行层，还没落地）时为空。</summary>
     internal static string IconName(int cell)
     {
+        if (!Exists(Find($"MergeCell{cell}"), "m_imgPiece"))
+            return null;
         var icon = CellNode(cell, "m_imgPiece").GetComponent<Image>();
         return icon.gameObject.activeInHierarchy ? icon.sprite.name : null;
     }
@@ -2216,8 +2287,11 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>角标粒子的体力闪电（来源名 dianli）在显示：可激活、不在充能的手动发射器。</summary>
     internal static bool EmitterStamina(int cell) => CellNode(cell, "m_goEmitterStamina").activeInHierarchy;
 
-    /// <summary>角标粒子的星星（格子内唯一的来源名 lizi）在显示：可激活、不在充能的发射器。</summary>
-    internal static bool EmitterStars(int cell) => CellNode(cell, "lizi").activeInHierarchy;
+    /// <summary>角标粒子的星星（角标特效 m_goEmitterBadge 下的来源名 lizi）在显示：可激活、不在充能的发射器。</summary>
+    internal static bool EmitterStars(int cell) => EmitterStarNode(cell).activeInHierarchy;
+
+    /// <summary>角标特效下的星星粒子节点；合成提示特效里也有同名的 lizi，限定在角标特效下找。</summary>
+    internal static GameObject EmitterStarNode(int cell) => Find(CellNode(cell, "m_goEmitterBadge"), "lizi");
 
     /// <summary>特效实例下的活粒子数；UIParticle 下 <c>isPlaying</c> 恒为假，“在播放”按粒子数判定，启用当帧为 0。</summary>
     internal static int Particles(GameObject effect) =>
@@ -2373,7 +2447,8 @@ public sealed partial class OfflineMergeBoardTests
 
         for (int i = 0; i < state.Backpack.Count && Exists($"MergeBagSlot{i}"); i++)
         {
-            if (BagSlot(i, "m_btnPiece").GetComponent<Image>().sprite.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
+            var icon = BagSlot(i, "m_btnPiece").GetComponent<Image>();
+            if (!icon.isActiveAndEnabled || icon.sprite?.name != TbMergePieceConfig.DataMap[state.Backpack[i]].Icon)
                 return false;
         }
         return true;
@@ -2417,7 +2492,8 @@ public sealed partial class OfflineMergeBoardTests
     private static bool PresentationLanded(IMergeBoardSession session)
     {
         var state = session.State;
-        return BoardShows(state) && Shown("m_textStamina") == state.Stamina.ToString() &&
+        // 松手后还在收拢的棋子不在格子里，收拢完才算落定。
+        return !Settling() && BoardShows(state) && Shown("m_textStamina") == state.Stamina.ToString() &&
             Shown("m_textGold") == state.Gold.ToString() && Shown("m_textDiamond") == state.Diamond.ToString() &&
             Exists("MergeRewardDepot") == (state.RewardDepot.Count > 0);
     }
@@ -2443,10 +2519,9 @@ public sealed partial class OfflineMergeBoardTests
     /// </summary>
     internal static IEnumerator Capture(string name)
     {
-        const string directory = "Library/DGame.MergeBoard.Screenshots";
         yield return new WaitForEndOfFrame();
-        if (Directory.Exists(directory))
-            ScreenCapture.CaptureScreenshot($"{directory}/{name}.png");
+        if (Directory.Exists(SCREENSHOT_DIRECTORY))
+            ScreenCapture.CaptureScreenshot($"{SCREENSHOT_DIRECTORY}/{name}.png");
         yield return null;
     }
 
@@ -2457,7 +2532,7 @@ public sealed partial class OfflineMergeBoardTests
     /// Timeline 画面用 <see cref="CaptureSequence"/>。超过 <paramref name="seconds"/> 秒（真实时间）
     /// 抛 <see cref="TimeoutException"/>，列出仍在播的补间目标与帧动画节点。
     /// </summary>
-    internal static IEnumerator CaptureSettled(string name, float seconds = 10)
+    internal static IEnumerator CaptureSettled(string name, float seconds = 10, RenderTexture target = null)
     {
         var deadline = Time.realtimeSinceStartup + seconds;
         string[] playing;
@@ -2465,7 +2540,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
         if (playing.Length > 0)
             throw new TimeoutException($"等动效结束超时（{seconds} 秒），仍在播：{string.Join("；", playing)}");
-        yield return Capture(name);
+        yield return target == null ? Capture(name) : CaptureTarget(target, name);
     }
 
     /// <summary>
@@ -2507,22 +2582,173 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    internal static IEnumerator Tap(int cell)
+    /// <summary>在格子中心按下后原地抬手；按下点须命中这一格。</summary>
+    /// <param name="covered">棋盘被弹窗盖住：断言屏幕最上层不是棋盘，再把同一手势送给弹窗下面的棋盘，核对棋盘自己也不接受。</param>
+    internal static IEnumerator Tap(int cell, bool covered = false)
     {
-        var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
-        ExecuteEvents.Execute(Find($"MergeCell{cell}"), pointer, ExecuteEvents.pointerUpHandler);
+        PressCell(cell, covered).Release();
         yield return null;
     }
 
-    internal static IEnumerator Drag(int sourceCell, int targetCell)
+    /// <summary>
+    /// 从源格中心按下，一步移到目标格中心后抬手，等松手后的收拢结束；按下点须命中源格。
+    /// 拖回原格时先移出四分之一格把棋子拿起，并确认已拿起。
+    /// </summary>
+    /// <param name="covered">同 <see cref="Tap"/>。</param>
+    internal static IEnumerator Drag(int sourceCell, int targetCell, bool covered = false)
     {
         var source = Find($"MergeCell{sourceCell}");
-        var target = Find($"MergeCell{targetCell}");
-        var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
-        ExecuteEvents.Execute(source, pointer, ExecuteEvents.beginDragHandler);
-        pointer.pointerCurrentRaycast = new RaycastResult { gameObject = target };
-        ExecuteEvents.Execute(source, pointer, ExecuteEvents.endDragHandler);
+        var pointer = PressCell(sourceCell, covered);
+        if (sourceCell == targetCell)
+        {
+            pointer.MoveTo(CellCenter(sourceCell) + Vector2.up * ScreenSize(source).y / 4);
+            Assert.That(Settling(), Is.EqualTo(!covered), "拖回原格前已越过阈值拿起");
+        }
+        pointer.MoveTo(CellCenter(targetCell));
+        pointer.Release();
         yield return null;
+        yield return WaitSettled();
+    }
+
+    /// <summary>飞行层里有棋子：拿起中或松手后还在收拢（收拢不锁格，<see cref="WaitForIdle"/> 不等它）。</summary>
+    internal static bool Settling() =>
+        Find("m_tfFly").GetComponentsInChildren<Transform>(true).Any(node => node.name == "m_rectItem");
+
+    /// <summary>等松手后的收拢都结束，棋子都回到格子里。</summary>
+    internal static IEnumerator WaitSettled() => WaitFor(() => !Settling(), "松手后的棋子都收拢回格子");
+
+    /// <summary>棋盘上方、离第一行一格半的屏幕点：在棋盘页内、不在任何格子的合成范围里（真实的盘外松手坐标）。</summary>
+    internal static Vector2 OffBoard()
+    {
+        var board = (RectTransform)Find("m_gridBoard").transform;
+        var camera = board.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var top = RectTransformUtility.WorldToScreenPoint(camera, board.TransformPoint(new Vector2(board.rect.center.x, board.rect.yMax)));
+        return top + Vector2.up * ScreenSize(Find("MergeCell0")).y * 1.5f;
+    }
+
+    private static ScreenPointer PressCell(int cell, bool covered)
+    {
+        var target = Find($"MergeCell{cell}");
+        var center = CellCenter(cell);
+        if (!covered)
+            return ScreenPointer.Press(center, target);
+
+        var board = Find("m_gridBoard");
+        Assert.That(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
+        return ScreenPointer.Press(center, target, beneath: board);
+    }
+
+    /// <summary>第 <paramref name="cell"/> 格中心的屏幕坐标。</summary>
+    internal static Vector2 CellCenter(int cell) => ScreenCenter(Find($"MergeCell{cell}"));
+
+    /// <summary>节点矩形在屏幕上的宽高（像素）。</summary>
+    internal static Vector2 ScreenSize(GameObject target)
+    {
+        var rect = (RectTransform)target.transform;
+        var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        return RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.max)) -
+               RectTransformUtility.WorldToScreenPoint(camera, rect.TransformPoint(rect.rect.min));
+    }
+
+    /// <summary>
+    /// 按 InputSystemUIInputModule 的顺序同步派发一次指针手势，按下点和相机都取自屏幕射线：
+    /// 按下（按下、潜在拖动）→ 移动（越过输入模块的拖拽阈值或被关掉阈值后开始拖拽，再送拖动）→ 抬手（抬起，再点击或落点、结束拖拽）。
+    /// 共用的 Tap、Drag、DragToBag 与直接构造的手势都走这里；经实际输入模块分发的手势用 <see cref="VirtualTouch"/>。
+    /// </summary>
+    internal sealed class ScreenPointer
+    {
+        public PointerEventData Data { get; }
+        private readonly GameObject m_beneath;
+
+        private ScreenPointer(PointerEventData data, GameObject beneath)
+        {
+            Data = data;
+            m_beneath = beneath;
+        }
+
+        /// <param name="expected">按下点应命中的拖拽或点击接收者，为空时不检查。</param>
+        /// <param name="beneath">不为空时整个手势只取这个节点下的射线命中，模拟盖在上面的弹窗漏掉了输入。</param>
+        public static ScreenPointer Press(Vector2 position, GameObject expected = null, int pointerId = 0,
+            GameObject beneath = null)
+        {
+            var hit = Raycast(position, beneath);
+            var data = new PointerEventData(EventSystem.current)
+            {
+                pointerId = pointerId, button = PointerEventData.InputButton.Left, position = position,
+                pressPosition = position, pointerCurrentRaycast = hit, pointerPressRaycast = hit,
+                eligibleForClick = true, useDragThreshold = true
+            };
+            var target = hit.gameObject;
+            var click = ExecuteEvents.GetEventHandler<IPointerClickHandler>(target);
+            data.pointerPress = ExecuteEvents.ExecuteHierarchy(target, data, ExecuteEvents.pointerDownHandler) ?? click;
+            data.pointerClick = click;
+            data.rawPointerPress = target;
+            data.pointerDrag = ExecuteEvents.GetEventHandler<IDragHandler>(target);
+            // 格子和其中的棋子各有一份手势监听：按在棋子上由棋子接收，算命中这一格。
+            if (expected != null)
+                Assert.That(new[] { data.pointerDrag, click }.Any(handler =>
+                        handler != null && handler.transform.IsChildOf(expected.transform)), Is.True,
+                    $"按下点 {position} 应命中 {expected.name}，实际命中 {target?.name}");
+            if (data.pointerDrag != null)
+                ExecuteEvents.Execute(data.pointerDrag, data, ExecuteEvents.initializePotentialDrag);
+            return new ScreenPointer(data, beneath);
+        }
+
+        public void MoveTo(Vector2 position)
+        {
+            var data = Data;
+            data.delta = position - data.position;
+            data.position = position;
+            data.pointerCurrentRaycast = Raycast(position, m_beneath);
+            if (data.delta == Vector2.zero || data.pointerDrag == null)
+                return;
+
+            float threshold = EventSystem.current.pixelDragThreshold;
+            if (!data.dragging && (!data.useDragThreshold || (data.pressPosition - position).sqrMagnitude >= threshold * threshold))
+            {
+                ExecuteEvents.Execute(data.pointerDrag, data, ExecuteEvents.beginDragHandler);
+                data.dragging = true;
+            }
+            if (!data.dragging)
+                return;
+
+            if (data.pointerPress != data.pointerDrag)
+            {
+                ExecuteEvents.Execute(data.pointerPress, data, ExecuteEvents.pointerUpHandler);
+                data.eligibleForClick = false;
+                data.pointerPress = null;
+                data.rawPointerPress = null;
+            }
+            ExecuteEvents.Execute(data.pointerDrag, data, ExecuteEvents.dragHandler);
+        }
+
+        public void Release()
+        {
+            var data = Data;
+            data.pointerCurrentRaycast = Raycast(data.position, m_beneath);
+            var current = data.pointerCurrentRaycast.gameObject;
+            bool isClick = data.pointerClick != null && data.eligibleForClick &&
+                data.pointerClick == ExecuteEvents.GetEventHandler<IPointerClickHandler>(current);
+            ExecuteEvents.Execute(data.pointerPress, data, ExecuteEvents.pointerUpHandler);
+            if (isClick)
+                ExecuteEvents.Execute(data.pointerClick, data, ExecuteEvents.pointerClickHandler);
+            else if (data.dragging && data.pointerDrag != null)
+                ExecuteEvents.ExecuteHierarchy(current, data, ExecuteEvents.dropHandler);
+            data.eligibleForClick = false;
+            data.pointerPress = null;
+            data.rawPointerPress = null;
+            if (data.dragging && data.pointerDrag != null)
+                ExecuteEvents.Execute(data.pointerDrag, data, ExecuteEvents.endDragHandler);
+            data.dragging = false;
+            data.pointerDrag = null;
+        }
+
+        private static RaycastResult Raycast(Vector2 position, GameObject beneath)
+        {
+            var hits = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(new PointerEventData(EventSystem.current) { position = position }, hits);
+            return hits.FirstOrDefault(hit => beneath == null || hit.gameObject.transform.IsChildOf(beneath.transform));
+        }
     }
 
     /// <summary>
