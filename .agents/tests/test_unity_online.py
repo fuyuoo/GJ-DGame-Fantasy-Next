@@ -187,6 +187,11 @@ CLEAN = {"status": "completed", "failed": False, "errors": [], "compilationFaile
 STALE = dict(CLEAN, compilationFailed=True)
 # 替身跑到 PlayMode 约 3 秒；总期限留足余量，替身一直回 running 时到期落在 PlayMode 的等待里。
 PLAYMODE_DEADLINE = "10"
+# 受控规则：可调的数值在测试里定，测试状态清单仍取仓库规则文件；预期从这里推导，调仓库规则不影响用例。
+RECHECKS = 3
+TUNED = {"maxQueryFailures": 5, "pollSeconds": 1, "compileFailedRechecks": RECHECKS, "compileFailedRecheckSeconds": 1,
+         "compileDeadlineSeconds": 300, "onlineDeadlineSeconds": 2400, "editModeDeadlineSeconds": 300,
+         "processMarginSeconds": 300}
 
 
 class OnlineScriptTestCase(unittest.TestCase):
@@ -201,6 +206,7 @@ class OnlineScriptTestCase(unittest.TestCase):
             shutil.copy(SCRIPTS / name, scripts / name)
         self.script = scripts / "Run-UnityOnline.ps1"
         self.rules_file = scripts / "EditorRules.json"
+        self.edit_rules(**TUNED)
         self.project = self.repo / "GameUnity"
         for folder in ("Tools", "Library", "Temp"):
             (self.project / folder).mkdir(parents=True)
@@ -213,6 +219,10 @@ class OnlineScriptTestCase(unittest.TestCase):
         self.stub.mkdir()
         self.env = dict(os.environ, DGAME_STUB_DIR=str(self.stub), DGAME_MONGOD=str(Path(BIN.name) / "mongod.exe"),
                         PATH=str(Path(BIN.name) / "path") + os.pathsep + os.environ.get("PATH", ""))
+
+    def edit_rules(self, **changes):
+        rules = json.loads(self.rules_file.read_text(encoding="utf-8"))
+        self.rules_file.write_text(json.dumps({**rules, **changes}), encoding="utf-8")
 
     def render_rules(self, overrides):
         project = json.dumps(str(self.project))[1:-1]
@@ -531,10 +541,6 @@ class RunDirectoryTests(OnlineScriptTestCase):
 
 
 class RulesFileTests(OnlineScriptTestCase):
-    def edit_rules(self, **changes):
-        rules = json.loads(self.rules_file.read_text(encoding="utf-8"))
-        self.rules_file.write_text(json.dumps({**rules, **changes}), encoding="utf-8")
-
     def test_limits_and_test_states_come_from_the_rules_file(self):
         self.edit_rules(maxQueryFailures=2)
         result = self.online({"script recompile_status": [rule(LOST, exit=1)]})
@@ -676,7 +682,7 @@ class FailureTests(OnlineScriptTestCase):
                 self.assertEqual(cleared.calls.count("script recompile_status"), 3)
                 self.assertEqual(cleared.calls.count("script recompile"), 0 if mode == "SkipCompile" else 1)
                 kept = self.online(stuck, *args)
-                self.assertEqual(kept.calls.count("script recompile_status"), 6)
+                self.assertEqual(kept.calls.count("script recompile_status"), 1 + RECHECKS)
                 self.assertEqual(kept.started, [])
                 if mode == "SkipCompile":
                     self.assertIn("先以 -Mode CompileOnly 编译", self.assertBlocked(kept, "编译"))
@@ -863,7 +869,7 @@ class GateSeamTests(OnlineScriptTestCase):
         self.assertEqual(stuck.exception.status, "failed")
         self.assertIn("Unity 编译未通过（0 个错误）：\nerrors 为空：", message)
         self.assertIn("读 console 的 error", message)
-        self.assertEqual(stuck.exception.result["stages"]["编译"]["polls"], 6)
+        self.assertEqual(stuck.exception.result["stages"]["编译"]["polls"], 1 + RECHECKS)
 
 
 if __name__ == "__main__":
