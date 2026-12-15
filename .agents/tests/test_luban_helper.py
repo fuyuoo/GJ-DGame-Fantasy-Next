@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -162,7 +163,7 @@ class RegistryTestCase(TempProjectTestCase):
 
     def run_helper(self, *args):
         output = io.StringIO()
-        argv = ["luban_helper.py", "--data-dir", str(self.data), self.COMMAND, *args]
+        argv = ["luban_helper.py", "--data-dir", str(self.data), *([self.COMMAND] if self.COMMAND else []), *args]
         with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
             code = self.module.main() or 0
         return code, output.getvalue()
@@ -172,6 +173,29 @@ class RegistryTestCase(TempProjectTestCase):
         rows = [list(row) for row in workbook.active.iter_rows(max_col=11, values_only=True)]
         workbook.close()
         return rows
+
+    def write_sheet(self, relative, title, rows, max_column=None):
+        """写单 Sheet 工作簿；max_column 给出时在第 1 行该列放一个空格式格（模拟 max_column 大于实际列数）。"""
+        path = self.data / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        workbook = openpyxl.Workbook()
+        sheet = workbook.active
+        sheet.title = title
+        for row in rows:
+            sheet.append(row)
+        if max_column:
+            sheet.cell(1, max_column).font = openpyxl.styles.Font(bold=True)
+        workbook.save(path)
+        workbook.close()
+        return path
+
+    def cells(self, relative):
+        workbook = openpyxl.load_workbook(self.data / relative)
+        sheet = workbook.active
+        values = {(cell.row, cell.column): cell.value for row in sheet.iter_rows() for cell in row
+                  if cell.value is not None}
+        workbook.close()
+        return values
 
 
 class TableRegisterTests(RegistryTestCase):
@@ -433,6 +457,205 @@ class RowKeyTests(RegistryTestCase):
         code, _ = self.run_helper("delete", "TbText", "--key", "1", "--force")
         self.assertEqual(code, 0)
         self.assertEqual(self.data_rows("通用/a.xlsx", "通用"), [])
+
+
+class VerticalLayoutTests(RegistryTestCase):
+    """竖表（mode=one）按工程现有版式生成与读取；--key 是字段名，只改值列。"""
+
+    COMMAND = None
+    HEADER = [("##column#var", "##type", None, "##group", "##"), (None, None, "具体参数", None, "描述")]
+
+    def test_table_add_vertical_matches_project_layout(self):
+        self.write_registry()
+        fields = '[{"name": "MaxLevel", "type": "int#range=[1,]", "comment": "最高等级", "group": "c"},' \
+                 ' {"name": "Prices", "type": "(list#sep=;),int", "comment": "价格", "group": "c"}]'
+
+        code, _ = self.run_helper("table", "add", "TbSingle", "--fields", fields,
+                                  "--input", "二合/单例配置表.xlsx", "--vertical")
+
+        self.assertEqual(code, 0)
+        workbook = openpyxl.load_workbook(self.data / "二合/单例配置表.xlsx")
+        self.assertEqual(workbook.sheetnames, ["单例配置表"])
+        rows = list(workbook.active.iter_rows(values_only=True))
+        workbook.close()
+        self.assertEqual(rows, [*self.HEADER, ("MaxLevel", "int#range=[1,]", 0, "c", "最高等级"),
+                                ("Prices", "(list#sep=;),int", None, "c", "价格")])
+        row = self.registry_rows()[2]
+        self.assertEqual((row[1], row[4], row[6]), ("TbSingle", "二合/单例配置表.xlsx", "one"))
+
+    def write_vertical(self):
+        self.write_registry((None, "TbSingle", "Single", True, "single.xlsx", None, "one", None, None, None, None))
+        return self.write_sheet("single.xlsx", "single", [
+            *self.HEADER,
+            ("Level", "int#range=[0,]", 5, None, "等级"),
+            ("Ids", "(list#sep=;),int#ref=TbX", "1;2", None, "引用"),
+            ("Arr", "(array#sep=;),int", "3;4", "c", "数组"),
+        ])
+
+    def test_vertical_read(self):
+        self.write_vertical()
+
+        code, output = self.run_helper("field", "list", "TbSingle")
+
+        self.assertEqual(code, 0)
+        fields = json.loads(output)
+        self.assertEqual([(f["name"], f["type"], f["value"], f["comment"]) for f in fields], [
+            ("Level", "int#range=[0,]", 5, "等级"),
+            ("Ids", "(list#sep=;),int#ref=TbX", "1;2", "引用"),
+            ("Arr", "(array#sep=;),int", "3;4", "数组"),
+        ])
+        code, output = self.run_helper("row", "get", "TbSingle", "--field", "Arr", "--value", "-")
+        self.assertEqual(json.loads(output), {"name": "Arr", "type": "(array#sep=;),int", "comment": "数组",
+                                              "group": "c", "value": "3;4"})
+
+        # 旧版式 ##column：A–E 为字段、类型、注释、分组、值
+        self.write_sheet("single.xlsx", "single", [("##column", "##type", "##", "##group"),
+                                                   ("Level", "int", "等级", None, 9)])
+        _, output = self.run_helper("field", "list", "TbSingle")
+        self.assertEqual([(f["name"], f["value"], f["comment"]) for f in json.loads(output)], [("Level", 9, "等级")])
+
+    def test_vertical_row_commands(self):
+        self.write_vertical()
+        before = self.cells("single.xlsx")
+
+        code, _ = self.run_helper("row", "update", "TbSingle", "--key", "Level", "--data", '{"value": 7}')
+        self.assertEqual(code, 0)
+        code, _ = self.run_helper("row", "update", "TbSingle", "--key", "Ids", "--data", '{"Ids": "9"}')
+        self.assertEqual(code, 0)
+        self.assertEqual(self.cells("single.xlsx"), {**before, (3, 3): 7, (4, 3): "9"})
+
+        changed = (self.data / "single.xlsx").read_bytes()
+        for args in (("row", "update", "TbSingle", "--key", "Level", "--data", '{"type": "long"}'),
+                     ("row", "update", "TbSingle", "0", "--data", '{"Level": 1}'),
+                     ("row", "update", "TbSingle", "--key", "Missing", "--data", '{"value": 1}')):
+            code, _ = self.run_helper(*args)
+            self.assertNotEqual(code, 0, args)
+        for args in (("row", "add", "TbSingle", "--data", '{"Level": 1}'),
+                     ("row", "delete", "TbSingle", "--key", "Level", "--force")):
+            code, output = self.run_helper(*args)
+            self.assertNotEqual(code, 0, args)
+            self.assertIn("field add", output)
+            self.assertIn("field delete", output)
+        self.assertEqual((self.data / "single.xlsx").read_bytes(), changed)
+
+        self.run_helper("field", "add", "TbSingle", "Extra", "--type", "int", "--comment", "新增", "--group", "s")
+        self.assertEqual(self.cells("single.xlsx")[(6, 1)], "Extra")
+        self.assertEqual([self.cells("single.xlsx").get((6, col)) for col in range(2, 6)], ["int", None, "s", "新增"])
+        self.run_helper("field", "delete", "TbSingle", "Ids", "--force")
+        _, output = self.run_helper("field", "list", "TbSingle")
+        self.assertEqual([f["name"] for f in json.loads(output)], ["Level", "Arr", "Extra"])
+
+
+class ArrayContinuationTests(RegistryTestCase):
+    """数组字段的横向续列：列范围、语言名、整组与按语言列写入。"""
+
+    COMMAND = "row"
+
+    # 二合式：一行注释、一行语言名；通用式：注释、序号行、语言名行；无语言行：只有序号行
+    MERGE = [("##var", "ID", "ArgNum", "##备注", "Content"),
+             ("##type", "int", "int", None, "array,string"),
+             ("##group",),
+             ("##", "文本ID", "参数数量", None, "内容"),
+             ("##", None, None, "备注", "中国", "欧美"),
+             (None, 1, None, "标题", "背包", "Backpack"),
+             (None, 2, 1, None, "{0}个", None)]
+    COMMON = [("##var", "ID", "ArgNum", "##备注", "Content"),
+              ("##type", "int", "int", None, "array,string"),
+              ("##group",),
+              ("##", "文本ID", "参数数量", None, "内容"),
+              ("##", None, None, None, "0", "1", "2"),
+              ("##", None, None, "备注", "中国", "欧美", "日本"),
+              (None, 1, None, None, "天", "Day", None)]
+    INDEXED = [("##var", "ID", "Content", None, None, "Next"),
+               ("##type", "int", "array,string", None, None, "int"),
+               ("##", "文本ID", "内容", None, None, "下一个"),
+               ("##", None, 0, 1, None, None),
+               (None, 1, "一", "one", None, 5)]
+
+    def setUp(self):
+        super().setUp()
+        self.write_registry(*[(None, name, name[2:], True, f"{name}.xlsx", None, None, None, None, None, None)
+                              for name in ("TbMerge", "TbCommon", "TbIndexed")])
+        self.write_sheet("TbMerge.xlsx", "界面文本", self.MERGE, max_column=11)
+        self.write_sheet("TbCommon.xlsx", "通用文本", self.COMMON, max_column=41)
+        self.write_sheet("TbIndexed.xlsx", "Sheet", self.INDEXED, max_column=20)
+
+    def content_field(self, table):
+        output = io.StringIO()
+        argv = ["luban_helper.py", "--data-dir", str(self.data), "field", "list", table]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
+            self.module.main()
+        return next(f for f in json.loads(output.getvalue()) if f["name"] == "Content")
+
+    def test_field_list_reports_columns_and_langs(self):
+        self.assertEqual({key: self.content_field("TbMerge")[key] for key in ("columns", "langs")},
+                         {"columns": "E:F", "langs": ["中国", "欧美"]})
+        self.assertEqual({key: self.content_field("TbCommon")[key] for key in ("columns", "langs")},
+                         {"columns": "E:G", "langs": ["中国", "欧美", "日本"]})
+        self.assertEqual({key: self.content_field("TbIndexed")[key] for key in ("columns", "langs")},
+                         {"columns": "C:D", "langs": ["0", "1"]})
+
+    def test_row_get_returns_all_lang_columns(self):
+        _, output = self.run_helper("get", "TbMerge", "--field", "ID", "--value", "1")
+        self.assertEqual(json.loads(output)["Content"], ["背包", "Backpack"])
+        _, output = self.run_helper("get", "TbCommon", "--field", "ID", "--value", "1")
+        self.assertEqual(json.loads(output)["Content"], ["天", "Day", None])
+        _, output = self.run_helper("get", "TbIndexed", "--field", "ID", "--value", "1")
+        self.assertEqual(json.loads(output), {"ID": 1, "Content": ["一", "one"], "Next": 5})
+
+    def test_lang_writes_one_column(self):
+        before = self.cells("TbMerge.xlsx")
+
+        code, _ = self.run_helper("update", "TbMerge", "--key", "2", "--lang", "1", "--data", '{"Content": "{0} pcs"}')
+        self.assertEqual(code, 0)
+        self.assertEqual(self.cells("TbMerge.xlsx"), {**before, (7, 6): "{0} pcs"})
+        code, _ = self.run_helper("update", "TbMerge", "--key", "1", "--lang", "欧美", "--data", '{"Content": "Bag"}')
+        self.assertEqual(code, 0)
+        self.assertEqual(self.cells("TbMerge.xlsx"), {**before, (7, 6): "{0} pcs", (6, 6): "Bag"})
+
+        code, _ = self.run_helper("update", "TbCommon", "--key", "1", "--data", '{"Content": ["日", "Day", "日"]}')
+        self.assertEqual(code, 0)
+        _, output = self.run_helper("get", "TbCommon", "--field", "ID", "--value", "1")
+        self.assertEqual(json.loads(output)["Content"], ["日", "Day", "日"])
+
+    def test_out_of_range_rejected(self):
+        before = (self.data / "TbMerge.xlsx").read_bytes()
+        for args, message in (
+                (("update", "TbMerge", "--key", "1", "--lang", "2", "--data", '{"Content": "x"}'), "E:F"),
+                (("update", "TbMerge", "--key", "1", "--lang", "日本", "--data", '{"Content": "x"}'), "E:F"),
+                (("update", "TbMerge", "--key", "1", "--data", '{"Content": ["a", "b", "c"]}'), "超过"),
+                (("update", "TbMerge", "0", "--data", '{"Content": ["a", "b", "c"]}'), "超过"),
+                (("update", "TbMerge", "--key", "1", "--lang", "0", "--data", '{"ArgNum": 3}'), "--lang"),
+                (("add", "TbMerge", "--data", '{"ID": 3, "Content": ["a", "b", "c"]}'), "超过"),
+                (("add", "TbMerge", "--lang", "5", "--data", '{"ID": 3, "Content": "x"}'), "E:F")):
+            code, output = self.run_helper(*args)
+            self.assertNotEqual(code, 0, args)
+            self.assertIn(message, output, args)
+        self.assertEqual((self.data / "TbMerge.xlsx").read_bytes(), before)
+
+    def test_row_add_compares_all_lang_columns(self):
+        code, _ = self.run_helper("add", "TbMerge", "--data", '{"ID": 3, "Content": ["你好", "Hi"]}')
+        self.assertEqual(code, 0)
+        _, output = self.run_helper("get", "TbMerge", "--field", "ID", "--value", "3")
+        self.assertEqual(json.loads(output)["Content"], ["你好", "Hi"])
+        before = (self.data / "TbMerge.xlsx").read_bytes()
+
+        code, output = self.run_helper("add", "TbMerge", "--data", '{"ID": 3, "Content": ["你好", "Hi"]}')
+        self.assertEqual(code, 0)
+        self.assertIn("跳过", output)
+        code, output = self.run_helper("add", "TbMerge", "--lang", "1", "--data", '{"ID": 3, "Content": "Hi"}')
+        self.assertEqual(code, 0)
+        self.assertIn("跳过", output)
+        code, output = self.run_helper("add", "TbMerge", "--data", '{"ID": 3, "Content": ["你好", "Hey"]}')
+        self.assertNotEqual(code, 0)
+        self.assertIn("Content[欧美]: 现有 'Hi' ≠ 给出 'Hey'", output)
+        self.assertNotIn("Content[中国]", output)
+        self.assertEqual((self.data / "TbMerge.xlsx").read_bytes(), before)
+
+        code, _ = self.run_helper("add", "TbMerge", "--data", '{"ID": 3, "Content": ["你好"]}', "--update")
+        self.assertEqual(code, 0)
+        _, output = self.run_helper("get", "TbMerge", "--field", "ID", "--value", "3")
+        self.assertEqual(json.loads(output)["Content"], ["你好", None])
 
 
 if __name__ == "__main__":
