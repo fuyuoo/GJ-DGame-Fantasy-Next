@@ -31,32 +31,22 @@ namespace GameLogic
         private void OnEnable()
         {
             m_uiBindComponent = (UIBindComponent)target;
-            m_componentsProperty = serializedObject.FindProperty("m_components");
-            m_genCodePath = serializedObject.FindProperty("genCodePath");
-            m_isGenImpClass = serializedObject.FindProperty("isGenImpClass");
-            m_impCodePath = serializedObject.FindProperty("impCodePath");
-            m_className = serializedObject.FindProperty("className");
-            m_uiType = serializedObject.FindProperty("uiType");
-            m_dataTypeName = serializedObject.FindProperty("dataTypeName");
-            m_widgetTypeName = serializedObject.FindProperty("widgetTypeName");
+            m_componentsProperty = serializedObject.FindProperty(UIScriptGenerator.BindSettings.ComponentsField);
+            m_genCodePath = serializedObject.FindProperty(UIScriptGenerator.BindSettings.GenCodePathField);
+            m_isGenImpClass = serializedObject.FindProperty(UIScriptGenerator.BindSettings.IsGenImpClassField);
+            m_impCodePath = serializedObject.FindProperty(UIScriptGenerator.BindSettings.ImpCodePathField);
+            m_className = serializedObject.FindProperty(UIScriptGenerator.BindSettings.ClassNameField);
+            m_uiType = serializedObject.FindProperty(UIScriptGenerator.BindSettings.UITypeField);
+            m_dataTypeName = serializedObject.FindProperty(UIScriptGenerator.BindSettings.DataTypeNameField);
+            m_widgetTypeName = serializedObject.FindProperty(UIScriptGenerator.BindSettings.WidgetTypeNameField);
 
             serializedObject.Update();
-            // m_className.stringValue = target.name;
-            // m_genCodePath.stringValue = UIScriptGeneratorSettings.GetGenCodePath();
-            // m_impCodePath.stringValue = UIScriptGeneratorSettings.GetImpCodePath();
-            // 仅在首次（为空）时初始化，避免覆盖用户在 UIComponentEditor.cs 中配置的持久化数据
+            // 仅在首次（为空）时初始化，避免覆盖已配置的持久化数据
             if (string.IsNullOrEmpty(m_className.stringValue))
             {
                 m_className.stringValue = target.name;
             }
-            if (string.IsNullOrEmpty(m_genCodePath.stringValue))
-            {
-                m_genCodePath.stringValue = UIScriptGeneratorSettings.GetGenCodePath();
-            }
-            if (string.IsNullOrEmpty(m_impCodePath.stringValue))
-            {
-                m_impCodePath.stringValue = UIScriptGeneratorSettings.GetImpCodePath();
-            }
+            UIScriptGenerator.BindSettings.FillEmptyPaths(serializedObject);
             serializedObject.ApplyModifiedProperties();
             CreateReorderableList();
         }
@@ -266,11 +256,7 @@ namespace GameLogic
             serializedObject.ApplyModifiedProperties();
             try
             {
-                var written = UIScriptGenerator.GenerateBindings(m_uiBindComponent);
-                if (m_isGenImpClass.boolValue)
-                {
-                    UIScriptGenerator.GenerateImpCSharpScript(m_uiBindComponent);
-                }
+                var written = UIScriptGenerator.GenerateFromInspector(m_uiBindComponent);
                 Debug.Log(written.Count == 0 ? "绑定与生成文件已是最新" : $"已写出：\n{string.Join("\n", written)}");
             }
             catch (System.InvalidOperationException e)
@@ -339,22 +325,13 @@ namespace GameLogic
 
         private static string GetDefaultPathByPropertyType(SerializedProperty property)
         {
-            // 通过属性名称来判断类型
-            switch (property.name)
+            var defaultPath = UIScriptGenerator.BindSettings.DefaultPath(property.name);
+            if (defaultPath == null)
             {
-                case "m_genCodePath":
-                case "genCodePath":
-                    return UIScriptGeneratorSettings.GetGenCodePath();
-
-                case "m_impCodePath":
-                case "impCodePath":
-                    return UIScriptGeneratorSettings.GetImpCodePath();
-
-                default:
-                    // 如果无法识别属性类型，返回空字符串或当前值
-                    Debug.LogWarning($"未知的属性类型: {property.name}，无法获取默认路径");
-                    return property.stringValue;
+                Debug.LogWarning($"未知的属性类型: {property.name}，无法获取默认路径");
+                return property.stringValue;
             }
+            return defaultPath;
         }
     }
 #endif
