@@ -314,7 +314,8 @@ $cs.Add(@"
 result
 "@)
 $aotNames = ($settings.AotMeta | ForEach-Object { "`"$_`"" }) -join ', '
-$bundleScript = @"
+# 只在 -AssetBundlesOnly 时展开：其余模式 $bundle、$patch 可能为空，严格模式下取属性会抛错。
+$bundleScript = if ($bundle) { @"
 // Build-InviteAndroid.ps1 -AssetBundlesOnly 生成：同一底包的补丁 AB。AOT 元数据从底包快照写回 HybridCLR 裁剪目录（不跑 Generate/All），
 // 只打 AB：不出 Player、不复制到内置或外部目录、不打开目录。
 using System.IO;
@@ -335,7 +336,7 @@ config.BuildinFileCopyOption = YooAsset.Editor.EBuildinFileCopyOption.None;
 config.OpenOutputDirectory = false;
 bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
 `$"ok={ok} target={config.BuildTarget} dev={config.DevelopmentBuild} version={config.PackageVersion}"
-"@
+"@ }
 Set-Content -LiteralPath $script -Encoding utf8 -Value $(if ($bundle) { $bundleScript } else { $cs -join "`n" })
 
 $mode = if ($bundle) {
