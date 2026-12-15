@@ -92,7 +92,7 @@ claude --version
 claude
 ```
 
-首次启动前在根目录执行一次 `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1` 注册项目技能，再按提示登录。会话通过 [CLAUDE.md](../CLAUDE.md) 导入 `AGENTS.md`；用上面的只读查询确认能读到本仓库的源码。
+首次启动前在根目录执行一次 `pwsh -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1` 注册项目技能，再按提示登录。会话通过 [CLAUDE.md](../CLAUDE.md) 导入 `AGENTS.md`；用上面的只读查询确认能读到本仓库的源码。
 
 ### 3. 使用 cc-switch 统一管理配置（可选）
 

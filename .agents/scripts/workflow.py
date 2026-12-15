@@ -67,9 +67,10 @@ def parser():
                          help=f"Seconds, at most {wait.LIMIT} (larger values count as {wait.LIMIT}); "
                               f"exit {wait.UNFINISHED} when still unfinished.")
     env = commands.add_parser("worktree-env", help="List gitignored environment files this worktree lacks "
-                              "(the fixed list is worktree_env.ITEMS).")
+                              "(the fixed list is worktree_env.ITEMS) and check each .claude/skills entry.")
     env.add_argument("--apply", action="store_true",
-                     help="Copy from the main checkout or generate from tracked templates; never overwrites.")
+                     help="Copy from the main checkout or generate from tracked templates without overwriting; "
+                          "replace old skill copies and links to another checkout with links to this checkout.")
     return root
 
 

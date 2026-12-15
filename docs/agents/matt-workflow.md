@@ -30,7 +30,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 用户确认把几个 spec 按线并行后才建 worktree 线；每条线在对应 spec 正文的「开发线」一节写明：所在 checkout、集成分支起点、延后的票或入口、合入顺序、Luban ID 区段。
 
 - **起点**：worktree 线的集成分支从 spec 写明的提交切出（可以是另一条线的集成分支），首次打开本线 Editor 完成导入和编译后再派第一张票。基线门槛照常跑。
-- **新 worktree 的环境**：被 gitignore 的环境文件新 worktree 里没有，打开本线 Editor 前运行 `python -X utf8 .agents/scripts/workflow.py worktree-env --apply` 补齐，清单在命令里（用法见 [.agents/README.md](../../.agents/README.md#新-worktree-的环境)）。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
+- **新 worktree 的环境**：被 gitignore 的环境文件新 worktree 里没有，打开本线 Editor 前运行 `python -X utf8 .agents/scripts/workflow.py worktree-env --apply` 补齐，清单在命令里；它也逐个核对 `.claude/skills/` 下的项目技能入口，把旧副本和指向别的 checkout 的链接换成本 checkout 的链接，改完后新开的会话才读到本线的技能（用法见 [.agents/README.md](../../.agents/README.md#新-worktree-的环境)）。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
 - **延后**：依赖另一条线产出的票或入口，在 spec 里标为延后，等那条线合入 `main` 并把本线变基上去后再做。
 - **共用写入点**：
   - Luban 界面文本、音效等多线都加行的表，各线只用 spec 分到的 ID 区段。源表是 xlsx，合不了：后合入的线以 `main` 的表为准。各票证据按表列出本票加的登记行与数据行，统一写“主键 + JSON”，多文件或多 Sheet 的表（如 TbTextConfig）还要写 `--target`，否则重放会落进缺省位置；变基后在 `main` 的表上用 `table register` / `row add` 原样重跑（同内容跳过，冲突会列差异，见 luban-dev [operating-guide](../../.agents/skills/luban-dev/references/operating-guide.md#row-add---添加数据行)）；生成产物也不手工合并，重跑后重新走 preview → approve → apply。
@@ -107,7 +107,7 @@ python -X utf8 .agents/scripts/workflow.py verify --profile gate
 
 步骤写进同一份 Workflow 报告，依次为：
 
-1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤，消息给出 `worktree-env --apply`；缺 `path_define.*`、Layouts 或 `.claude/skills` 只在报告里提示。
+1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤，消息给出 `worktree-env --apply`；缺 `path_define.*`、Layouts，或 `.claude/skills/` 下的技能入口缺失、是旧副本、指向别的 checkout，只在报告里提示。
 2. pre-merge 全部阶段（`workflow-structure` 至 `client-logic-tests`）。
 3. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
 4. `unity-compile`：经项目 CLI 重新编译本工程，`errors` 非空或返回编译失败为 failed；Editor 未连接、不是本工程、已有测试在跑或超过 300 秒期限为 blocked。编译 failed 或 blocked 时后两步记 blocked、不执行。

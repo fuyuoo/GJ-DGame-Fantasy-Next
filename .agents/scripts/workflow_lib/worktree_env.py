@@ -1,7 +1,8 @@
 """Gitignored environment files a new worktree lacks: list them, or fill the missing ones with --apply.
 
-The list is fixed here, not discovered. The main checkout is the first entry of `git worktree list --porcelain`.
-`--apply` only fills missing items and never overwrites existing files.
+The file list is fixed here; project skill entries follow `.agents/skills/`. The main checkout is the first entry of
+`git worktree list --porcelain`. `--apply` only fills missing files and never overwrites them; under `.claude/skills/`
+it also replaces old copies and links to another checkout with links to this checkout's skills.
 """
 
 from __future__ import annotations
@@ -14,10 +15,15 @@ import shutil
 from .core import blocked
 
 APPLY_COMMAND = "python -X utf8 .agents/scripts/workflow.py worktree-env --apply"
-LINK_COMMAND = "powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1"
 LAYOUTS = "GameUnity/UserSettings/Layouts"
+SKILLS = ".agents/skills"
+SKILL_LINKS = ".claude/skills"
+SKILL_NOTE = "Claude Code 项目技能入口"
+# 技能入口状态 → 门槛提示；present、unrelated 不提示。
+LINK_PROBLEMS = {"missing": "缺失", "copy": "是旧副本", "elsewhere": "指向别的 checkout", "manual": "需手动处理"}
+RELINKED = {"missing": "linked", "elsewhere": "relinked", "copy": "replaced"}
 
-# origin：main 从主 checkout 同路径复制；template 由本 checkout 已跟踪的 source 生成；link 只提示运行接入脚本。
+# origin：main 从主 checkout 同路径复制；template 由本 checkout 已跟踪的 source 生成。
 # gate：门槛依赖它，缺了 verify --profile gate 首步 blocked；其余只提示。
 Item = namedtuple("Item", "path origin source gate note")
 ITEMS = (
@@ -28,7 +34,6 @@ ITEMS = (
          "GameConfig/GenerateTool_Binary/path_define_tmp.bat", False, "缺了 luban apply 失败，validate、preview 查不出"),
     Item("GameConfig/GenerateTool_Binary/path_define.sh", "template",
          "GameConfig/GenerateTool_Binary/path_define_tmp.sh", False, "缺了 luban apply 失败，validate、preview 查不出"),
-    Item(".claude/skills", "link", None, False, "Claude Code 项目技能入口"),
 )
 
 
@@ -48,57 +53,126 @@ def present(path):
     return path.is_file() or (path.is_dir() and any(path.iterdir()))
 
 
+def is_link(path):
+    """Symlink or Windows junction (os.readlink reads both)."""
+    try:
+        os.readlink(path)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def skill_names(repo):
+    """Same filter as link_claude_skills.ps1: directories with SKILL.md under .agents/skills, except skill-creator."""
+    root = repo / SKILLS
+    return sorted(path.name for path in root.iterdir()
+                  if path.is_dir() and path.name != "skill-creator" and (path / "SKILL.md").is_file())
+
+
+def skill_items(repo):
+    """One entry per skill (present / missing / copy / elsewhere / manual), plus unrelated entries under .claude/skills."""
+    links = repo / SKILL_LINKS
+    names = skill_names(repo)
+    shared = is_link(links)  # 整个 .claude/skills 是链接时，里面的条目属于别处，一概不动
+    items = []
+    for name in names:
+        path, source = links / name, repo / SKILLS / name
+        if shared and os.path.lexists(path):
+            status = "manual"
+        elif is_link(path):
+            status = "present" if same_path(path, source) else "elsewhere"
+        elif path.is_dir():
+            status = "copy"
+        else:
+            status = "manual" if os.path.lexists(path) else "missing"
+        entry = {"path": f"{SKILL_LINKS}/{name}", "origin": "link", "status": status, "source": str(source),
+                 "gate": False, "note": SKILL_NOTE}
+        if status == "elsewhere":
+            entry["target"] = os.path.realpath(path)
+        items.append(entry)
+    if links.is_dir():
+        items += [{"path": f"{SKILL_LINKS}/{path.name}", "origin": "unrelated", "status": "unrelated", "source": "",
+                   "gate": False, "note": "不对应任何技能，不处理"}
+                  for path in sorted(links.iterdir()) if path.name not in names]
+    return items
+
+
 def inspect(run):
-    """Main checkout and each item's state (present / missing / source-missing); items is None in the main checkout."""
+    """Main checkout and each item's state; items is None in the main checkout."""
     repo = run.context.repo
     main = main_checkout(run)
     if same_path(main, repo):
         return main, None
     items = []
     for item in ITEMS:
-        source = {"main": main, "template": repo}.get(item.origin)
-        source = source / item.source if source else None
+        source = (main if item.origin == "main" else repo) / item.source
         if present(repo / item.path):
             status = "present"
         else:
-            status = "missing" if source is None or present(source) else "source-missing"
+            status = "missing" if present(source) else "source-missing"
         items.append({"path": item.path, "origin": item.origin, "status": status,
-                      "source": str(source) if source else LINK_COMMAND, "gate": item.gate, "note": item.note})
-    return main, items
+                      "source": str(source), "gate": item.gate, "note": item.note})
+    return main, items + skill_items(repo)
 
 
 def hint(entry):
-    fix = LINK_COMMAND if entry["origin"] == "link" else APPLY_COMMAND
-    return f"缺 {entry['path']}（{entry['note']}）：运行 {fix}"
+    if entry["origin"] != "link":
+        return f"缺 {entry['path']}（{entry['note']}）：运行 {APPLY_COMMAND}"
+    problem = LINK_PROBLEMS[entry["status"]]
+    action = "手动移走后运行" if entry["status"] == "manual" else "运行"
+    return f"{entry['path']} {problem}（{entry['note']}）：{action} {APPLY_COMMAND}"
 
 
 def editor_running(run):
     return (run.context.project / "Temp" / "UnityLockfile").exists()
 
 
+def relink(path, source, status):
+    """missing 建链接；elsewhere 先删链接本身；copy 先确认是普通目录、不是链接，再删副本目录。"""
+    if status == "elsewhere":
+        os.rmdir(path) if os.name == "nt" else os.unlink(path)  # 只删链接，不碰它指向的目录
+    elif status == "copy":
+        if is_link(path) or not path.is_dir():
+            return "manual"
+        shutil.rmtree(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        import _winapi  # 与 link_claude_skills.ps1 一样用 Junction，不需要管理员权限
+        _winapi.CreateJunction(str(source), str(path))
+    else:
+        os.symlink(source, path, target_is_directory=True)
+    return RELINKED[status]
+
+
 def sync(run, apply):
-    """List every item; with `apply`, copy or generate the missing ones. Source missing is blocked."""
+    """List every item; with `apply`, copy or generate the missing files and fix skill entries. Source missing is blocked."""
     main, items = inspect(run)
     if items is None:
         run.data["summary"] = f"当前就是主 checkout（{main}），无需补齐"
         return {"main": str(main), "mainCheckout": True, "items": []}
+    repo = run.context.repo
     running = editor_running(run)
     if apply:
         for entry in items:
-            if entry["status"] != "missing" or entry["origin"] == "link":
-                continue
-            if entry["path"] == LAYOUTS and running:
-                entry["status"] = "skipped"
-                continue
-            copy(Path(entry["source"]), run.context.repo / entry["path"])
-            entry["status"] = "copied"
-    lines = [f"{entry['status']:<14} {entry['path']}  ← {entry['source']}" for entry in items]
+            if entry["origin"] == "link" and entry["status"] in RELINKED:
+                entry["status"] = relink(repo / entry["path"], Path(entry["source"]), entry["status"])
+            elif entry["origin"] in ("main", "template") and entry["status"] == "missing":
+                if entry["path"] == LAYOUTS and running:
+                    entry["status"] = "skipped"
+                    continue
+                copy(Path(entry["source"]), repo / entry["path"])
+                entry["status"] = "copied"
+    lines = []
+    for entry in items:
+        origin = f"← {entry['source']}" if entry["source"] else f"（{entry['note']}）"
+        target = f"（现指向 {entry['target']}）" if entry["status"] == "elsewhere" else ""
+        lines.append(f"{entry['status']:<14} {entry['path']}  {origin}{target}")
     if running and any(entry["path"] == LAYOUTS and entry["status"] in ("missing", "skipped") for entry in items):
         lines.append(f"本线 Editor 运行中（GameUnity/Temp/UnityLockfile 存在）：{'已跳过' if apply else '--apply 会跳过'} "
                      f"{LAYOUTS}，关闭 Editor 后再运行 {APPLY_COMMAND}")
-    if not apply and any(entry["status"] == "missing" and entry["origin"] != "link" for entry in items):
+    if not apply and any(entry["status"] in RELINKED for entry in items):
         run.data["next"] = APPLY_COMMAND
-    lines += [hint(entry) for entry in items if entry["origin"] == "link" and entry["status"] == "missing"]
+    lines += [hint(entry) for entry in items if entry["status"] == "manual"]
     run.data["summary"] = "\n".join(lines)
     result = {"main": str(main), "mainCheckout": False, "editorRunning": running, "items": items}
     unresolved = [entry for entry in items if entry["status"] == "source-missing"]
@@ -121,7 +195,7 @@ def gate_check(run):
     main, items = inspect(run)
     if items is None:
         return {"main": str(main), "mainCheckout": True}
-    missing = [entry for entry in items if entry["status"] != "present"]
+    missing = [entry for entry in items if entry["status"] not in ("present", "unrelated")]
     required = [entry["path"] for entry in missing if entry["gate"]]
     if required:
         blocked(f"worktree 缺门槛依赖：{', '.join(required)}；先运行 {APPLY_COMMAND}")

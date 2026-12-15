@@ -131,7 +131,11 @@ python -X utf8 .agents/scripts/workflow.py worktree-env
 python -X utf8 .agents/scripts/workflow.py worktree-env --apply
 ```
 
-逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成，`.claude/skills/` 只提示运行接入脚本。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。在主 checkout 里运行报告无需补齐。合并门槛在 worktree 里先做同样的只读检查，缺 `unity.exe` 或 `LubanTools/` 时首步 blocked，其余缺项只提示。
+逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。
+
+项目技能入口按与接入脚本相同的筛选逐个核对 `.claude/skills/<技能名>`：指向本 checkout `.agents/skills/<技能名>` 的链接为 present，不存在为 missing，普通目录为 copy（旧副本），指向别处的链接为 elsewhere。`--apply` 对 missing 建链接（Windows 用 Junction）；elsewhere 只删链接本身再建；copy 先确认是普通目录、不是链接，再删副本目录并建链接。`.claude/skills/` 下不对应任何技能的条目只报告，同名的普通文件记为 manual、留给人工处理。
+
+在主 checkout 里运行报告无需补齐。合并门槛在 worktree 里先做同样的只读检查，缺 `unity.exe` 或 `LubanTools/` 时首步 blocked，其余缺项和技能入口问题只提示。
 
 ## 写入与配置导表
 
@@ -178,7 +182,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 新克隆仓库后在根目录执行一次接入脚本，之后修改技能正文或 `git pull` 都不需要重跑；新增或改名技能目录时再执行：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1
+pwsh -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1
 ```
 
-脚本为 `.agents/skills/` 下每个含 `SKILL.md` 的目录创建链接（Windows 用无需管理员权限的 Junction），跳过辅助的 skill-creator，遇到已有的非链接目录时拒绝覆盖。`.claude/skills/` 中的本机链接不提交。
+脚本是不带 BOM 的 UTF-8，用 PowerShell 7（`pwsh`）运行；Windows PowerShell 5.1（`powershell`）按本机代码页读中文，会报解析错误。脚本为 `.agents/skills/` 下每个含 `SKILL.md` 的目录创建链接（Windows 用无需管理员权限的 Junction），跳过辅助的 skill-creator，遇到已有的非链接目录时拒绝覆盖；worktree 里改用 `worktree-env --apply`，它把旧副本和指向别处的链接换成本 checkout 的链接（见[新 worktree 的环境](#新-worktree-的环境)）。`.claude/skills/` 中的本机链接不提交。
