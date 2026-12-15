@@ -63,7 +63,7 @@ internal static class OrderPlaythrough
         {
             long sequence = operations.Count + 1;
             game.Submit(command, sequence, now);
-            operations.Add(new ReplayOperation(sequence, now, command.Kind, command.A, command.B, command.C));
+            operations.Add(new ReplayOperation(sequence, now, command.Kind, command.A, command.B, command.C, command.Ink?.Copy()));
         }
 
         return Run(rules, fixedTime ? FixedTimeScenario : Scenario, opening.State.Seed, openingTime,
@@ -83,7 +83,7 @@ internal static class OrderPlaythrough
         {
             var operation = operations[i];
             int day = game.State.Day;
-            var outcome = game.Submit(MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C),
+            var outcome = game.Submit(MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C, operation.Ink),
                 operation.Sequence, operation.LogicalTime);
             steps[i] = new PlaythroughStep(day, outcome.Rejection,
                 outcome.Events.Select(item => new ReplayEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value)).ToArray(),
@@ -117,7 +117,7 @@ internal static class OrderPlaythrough
         if (report.Stalled != null)
             return report.Stalled;
         int gm = Array.FindIndex(report.Operations,
-            item => MergeCommand.Create(item.Kind, item.A, item.B, item.C).IsGm);
+            item => MergeCommand.Create(item.Kind, item.A, item.B, item.C, item.Ink).IsGm);
         if (gm >= 0)
             return $"脚本试玩第 {gm + 1} 条指令是 GM 类型 {report.Operations[gm].Kind}";
         int moved = Array.FindIndex(report.Operations, item => item.LogicalTime != report.OpeningTime);

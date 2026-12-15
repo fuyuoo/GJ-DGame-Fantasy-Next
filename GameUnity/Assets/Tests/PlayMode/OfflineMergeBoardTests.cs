@@ -1790,7 +1790,8 @@ public sealed partial class OfflineMergeBoardTests
         {
             Assert.IsFalse(session.State.DayRewardReady, "活动日拍照前不能领取");
             if (beforeClaim != null) yield return beforeClaim();
-            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Id, schedule.Choices[0]));
+            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Id, schedule.Choices[0],
+                schedule.RequiresInk ? ScheduleInk.Flower : null));
             Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
             var photographed = session.State;
             yield return PlayStep(session, MergeCommand.ClaimScheduleReward(day, schedule.Id));
@@ -2277,6 +2278,16 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.IsTrue(Exists("m_btnStarSkip"),
                         $"新角色应从后台开场，实际选色={Exists("m_btnTone0")}，取景={Exists("m_btnShutter")}，画面={Screen.width}×{Screen.height}");
                     yield return PressSchedule("m_btnStarSkip");
+                    if (TbMergeScheduleConfig.DataMap[step.B].RequiresInk)
+                    {
+                        yield return WaitFor(() => Exists("m_btnStarAction"), "一键签名");
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnStarAlt") && Exists("m_btnStarAction"), "预设完成");
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnShutter"), "签售取景");
+                        yield return PressSchedule("m_btnShutter");
+                        break;
+                    }
                     if (TbMergeScheduleConfig.DataMap[step.B].Template == "Toast")
                     {
                         yield return WaitFor(() => Exists("m_btnGlasses"), "跳过聊天后等待碰杯");

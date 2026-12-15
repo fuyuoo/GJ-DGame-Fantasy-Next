@@ -126,6 +126,27 @@ Client.Run(async () =>
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
 
+    foreach (var (kind, data) in new[]
+    {
+        (MergeCommandType.Sell, ScheduleInk.Flower.Copy()),
+        (MergeCommandType.RecordSchedulePhoto, new byte[] { 1, 2, 1 }),
+        (MergeCommandType.RecordSchedulePhoto, new byte[ScheduleInk.MaxBytes + 1])
+    })
+    {
+        var malformed = C2G_MergeCommandRequest.Create();
+        malformed.PlayVersion = version;
+        malformed.Branch = branch;
+        var bad = CSMergeOperation.Create();
+        bad.Sequence = 1;
+        bad.LogicalTime = first.LogicalTime;
+        bad.Kind = (int)kind;
+        bad.Ink = data;
+        malformed.Commands.Add(bad);
+        using var rejected = await CallCommand(gate, malformed);
+        Require(rejected.Status == MergePlayStatus.UnsupportedCommand && rejected.Snapshot == null &&
+            rejected.Rejections.Count == 0 && rejected.Events.Count == 0, "签名载荷-错误位置、截断或超长不确认序号");
+    }
+
     // 未知的指令类型（99）和多余参数（出售带了第二个参数）都不确认序号、不改存档。
     foreach (var (kind, a, b, check) in new[] { (99, 0, 0, "类型 99"), ((int)MergeCommandType.Sell, 0, 1, "出售多给一个参数") })
     {
@@ -326,7 +347,7 @@ async FTask ProductionOnlyThreeDays()
         play.InitialState == Convert.ToBase64String(opened.Snapshot.State) &&
         play.Operations.All(item => item.LogicalTime == opened.ServerTime) && play.End.Day == 4,
         $"纯生产-Headless 从新账号开局存档以固定时间（{opened.ServerTime}）跑完 3 天，共 {play.Operations.Length} 条指令");
-    Require(!play.Operations.Any(item => MergeCommand.Create(item.Kind, item.A, item.B, item.C).IsGm),
+    Require(!play.Operations.Any(item => MergeCommand.Create(item.Kind, item.A, item.B, item.C, item.Ink).IsGm),
         "纯生产-指令里没有 GM 类型");
 
     var events = new List<MergeEvent>();
@@ -351,6 +372,16 @@ async FTask ProductionOnlyThreeDays()
         $"纯生产-{play.Operations.Length} 条指令逐条确认，拒绝原因、事件、状态摘要都与 Headless 一致，没有拒绝");
     Require(claims.Length == 3 && advanced.Length == 3 && advanced[^1].Day == 4,
         "纯生产-服务器确认 3 次领取日奖励并换天，经营日到 4");
+
+    var signed = play.Operations.Single(item => item.Kind == MergeCommandType.RecordSchedulePhoto && item.Ink != null);
+    var paid = claims.Single(item => item.Kind == MergeCommandType.ClaimScheduleReward && item.A == signed.A);
+    using (var before = await Open(gate, version))
+    using (var repeated = await SubmitBatch(gate, version, before.Branch,
+        signed with { Sequence = before.Snapshot.ConfirmedSequence + 1 },
+        paid with { Sequence = before.Snapshot.ConfirmedSequence + 2 }))
+        Require(repeated.Status == MergePlayStatus.Success && repeated.Events.Count == 0 &&
+            repeated.Rejections.SequenceEqual([(int)MergeRejection.ScheduleNotReady, (int)MergeRejection.DayRewardNotReady]) &&
+            repeated.Snapshot.State.SequenceEqual(before.Snapshot.State), "签名载荷-跨天新序号重拍和重领均拒绝，照片奖励不变");
 
     // 第 4 天货架解锁：Headless 在 3 天之后接了商城结算和买货架棋子，上面逐条比较已覆盖它们的拒绝原因、事件和摘要。
     var settle = play.Steps[^2].Events.Select(FromReplay).ToArray();
@@ -474,7 +505,7 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
 // 与客户端发出的编码同源：项目文件链接客户端的 MergeCommandEncoder。
 static CSMergeOperation Command(long sequence, Operation operation)
     => MergeCommandEncoder.Encode(sequence, operation.LogicalTime,
-        MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C));
+        MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C, operation.Ink));
 
 static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,
     params Operation[] operations)

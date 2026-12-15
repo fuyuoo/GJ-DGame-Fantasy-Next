@@ -88,7 +88,13 @@ namespace GameLogic
             else if (m_data.Draft.Resume(m_row, out m_choice, out var camera))
             {
                 Music(m_shots[0].Music);
-                Enter(IsPicnic ? "Toast" : camera ? "Camera" : "Choose");
+                m_ink = m_data.Draft.Ink;
+                Enter(m_row.Template switch
+                {
+                    "Signing" => camera && m_ink != null ? "Selfie" : "Sign",
+                    "Toast" => "Toast",
+                    _ => camera ? "Camera" : "Choose"
+                });
             }
             else
                 Enter(m_shots[0].Stage);
@@ -145,9 +151,10 @@ namespace GameLogic
                 m_data.Draft.Remember(m_row.Choices[m_choice], stage == "Camera");
             bool backstage = stage == "Backstage", choose = stage == "Choose", camera = stage == "Camera";
             bool wings = choose || stage == "Ignite", print = stage is "Album" or "Result" or "Grid";
-            bool concert = !IsPicnic && !wings && !backstage && !print && !camera;
+            bool concert = m_row.Template == "Concert" && !wings && !backstage && !print && !camera;
             bool glasses = stage is "Toast" or "Clink" or "Cheers";
-            var bg = IsPicnic ? (stage == "Closet" ? shot : Shot("Cafe")) :
+            var bg = IsSigning ? (stage is "Sign" or "Flower" ? shot : Shot("Terrace")) :
+                IsPicnic ? (stage == "Closet" ? shot : Shot("Cafe")) :
                 backstage ? shot : wings ? Shot("Choose") : Shot("Stage");
             m_imgScene.sprite = m_assets.Get(bg.Image);
             m_imgStarCover.sprite = wings || backstage ? null : m_imgScene.sprite;
@@ -161,7 +168,7 @@ namespace GameLogic
             m_imgScene.rectTransform.sizeDelta = new Vector2(1080, 2400);
             m_imgScene.rectTransform.localScale = Vector3.one;
             m_imgScene.rectTransform.anchoredPosition = Vector2.zero;
-            m_imgCast.gameObject.SetActive(IsPicnic ? stage == "Chat" : !wings && !print);
+            m_imgCast.gameObject.SetActive(IsSigning ? stage == "Fan" : IsPicnic ? stage == "Chat" : !wings && !print);
             if (m_imgCast.gameObject.activeSelf)
                 m_imgCast.sprite = m_assets.Get(backstage ? Shot("Huddle").Image : shot.Image);
             if (m_imgScene.sprite == null || m_imgCast.gameObject.activeSelf && m_imgCast.sprite == null)
@@ -223,10 +230,13 @@ namespace GameLogic
             }
             Prize(m_imgPrize0, m_textPrize0, 0);
             Prize(m_imgPrize1, m_textPrize1, 1);
+            m_rectSigning.gameObject.SetActive(stage is "Sign" or "Flower");
+            m_rimgSelfie.gameObject.SetActive(stage == "Selfie");
+            if (IsSigning) PrepareSigning();
             if (IsPicnic && !print) PreparePicnic(shot, glasses);
             if (stage == "Chat") m_chatLead = bg.Duration * .001f;
-            m_textSceneTitle.GetComponent<Outline>().enabled = stage != "Chat";
-            m_textSceneCaption.GetComponent<Outline>().enabled = stage != "Chat";
+            m_textSceneTitle.GetComponent<Outline>().enabled = stage is not ("Chat" or "Fan");
+            m_textSceneCaption.GetComponent<Outline>().enabled = stage is not ("Chat" or "Fan");
             if (IsPicnic && (glasses || print)) DefocusCafe(print);
             if (m_stage == null) return;
             if (stage is "Intro" or "Solo" or "Duet" or "Live" or "Camera") m_flash = .11f;
@@ -243,10 +253,11 @@ namespace GameLogic
             m_imgScene.rectTransform.anchoredPosition = Vector2.down * (q * 370 * (z > 0 ? 1 : 0));
             m_goAudience.transform.localScale = m_imgScene.rectTransform.localScale;
             m_goAudience.transform.localPosition = m_imgScene.rectTransform.localPosition;
-            if (IsPicnic)
+            if (IsPicnic || IsSigning)
             {
                 m_rig.gameObject.SetActive(false);
-                DrawPicnic(t, q);
+                if (IsSigning) DrawSigning(t, q);
+                else DrawPicnic(t, q);
                 m_audience.Sunlight(m_stage, m_clock, q, m_textSceneTitle.color.a, m_textSceneCaption.color.a);
             }
             else
@@ -328,7 +339,8 @@ namespace GameLogic
             var current = m_current;
             if (current.Duration > 0 && m_seconds * 1000 >= current.Duration)
             {
-                if (m_stage == "Cheers") Snap();
+                if (m_stage == "Flower") FinishFlower();
+                else if (m_stage == "Cheers") Snap();
                 else if (m_stage == "Backstage") Enter("Choose");
                 else if (m_stage == "Ignite") Enter("Intro");
                 else Enter(m_shots.First(s => s.Id > current.Id && s.Stage != "Stage").Stage);
@@ -445,7 +457,8 @@ namespace GameLogic
         }
         private partial void OnClickStarSkipBtn()
         {
-            if (m_stage is "Closet" or "Cafe" or "Chat") Enter("Toast");
+            if (m_stage is "Fan" or "Terrace") Enter("Sign");
+            else if (m_stage is "Closet" or "Cafe" or "Chat") Enter("Toast");
             else if (m_stage == "Backstage") Enter("Choose");
             else if (m_stage is "Intro" or "Solo" or "Duet" or "Live")
             {
@@ -474,6 +487,8 @@ namespace GameLogic
             switch (m_stage)
             {
                 case "Toast": Clink(); break;
+                case "Sign": SignOrPose(); break;
+                case "Selfie": Snap(); break;
                 case "Choose": StartShow(); break;
                 case "Camera": Snap(); break;
                 case "Album": SavePhoto(); break;
@@ -493,16 +508,17 @@ namespace GameLogic
 
         private partial void OnClickStarAltBtn()
         {
-            if (m_stage == "Camera") { Music(Shot("Backstage").Music); Enter("Choose"); }
+            if (m_stage is "Sign" or "Selfie") ResetSignature();
+            else if (m_stage == "Camera") { Music(Shot("Backstage").Music); Enter("Choose"); }
             else if (m_stage == "Result") Grid((m_day - 1) / PageSize);
             else if (m_stage == "Album") Grid(m_gridPage);
         }
 
         void Snap()
         {
-            if (m_stage is not ("Camera" or "Cheers") || m_submitting) return;
+            if (m_stage is not ("Camera" or "Cheers" or "Selfie") || m_submitting || IsSigning && m_ink == null) return;
             m_submitting = true;
-            if (m_data.Board.Photograph(m_day, m_row.Id, m_row.Choices[m_choice]))
+            if (m_data.Board.Photograph(m_day, m_row.Id, m_row.Choices[m_choice], m_ink))
             {
                 m_data.Draft.Clear();
                 m_flash = .32f;
@@ -522,7 +538,7 @@ namespace GameLogic
         void Result(SchedulePhoto photo, bool snap)
         {
             Print(photo, false);
-            if (snap && IsPicnic)
+            if (snap && (IsPicnic || IsSigning))
             {
                 m_develop = true;
                 SetRewardVisible(false);
@@ -548,6 +564,7 @@ namespace GameLogic
             m_photo = StarPhotoComposer.Compose(plate, m_row, photo);
             m_rimgPhotograph.texture = m_photo;
             m_textPhotoTitle.text = G.R(m_row.Title);
+            m_textStamp.text = G.R(m_row.Stamp);
             m_textPhotoNumber.text = $"NO.{photo.AlbumId:000}";
             m_textSceneCaption.text = G.R(m_row.Names[m_choice]);
             if (album)
@@ -563,7 +580,7 @@ namespace GameLogic
             if (Pending || m_photo == null) return;
             try
             {
-                string directory = Path.Combine(Application.persistentDataPath, "StarAlbum");
+                string directory = ExportDirectoryForTests ?? Path.Combine(Application.persistentDataPath, "StarAlbum");
                 Directory.CreateDirectory(directory);
                 string file = $"NO.{m_row.AlbumId:000}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}.png";
                 File.WriteAllBytes(Path.Combine(directory, file), m_photo.EncodeToPNG());
@@ -576,9 +593,12 @@ namespace GameLogic
             }
         }
 
+        internal static string ExportDirectoryForTests;
+
         protected override void OnDestroy()
         {
             m_closed = true;
+            ReleaseSelfie();
             m_music?.Stop();
             m_sound?.Stop();
             m_clink?.Stop();

@@ -123,9 +123,9 @@ namespace GameLogic
             var sun = new Color(1, .82f, .53f, .4f);
             var shade = new Color(.17f, .09f, .11f, .76f);
             Glow(v, 60 + 58 * Mathf.Sin(m_time), 59, 657, sun, false, 32);
-            if (m_stage is "Toast" or "Chat" or "Cafe")
+            if (m_stage is "Toast" or "Chat" or "Cafe" or "Selfie" or "Sign" or "Flower" or "Fan" or "Terrace")
                 Band(v, 540, 0, 540, 880, 540, 540, shade, Alpha(shade, 0));
-            if (m_stage is "Result" or "Album" or "Grid" or "Toast")
+            if (m_stage is "Result" or "Album" or "Grid" or "Toast" or "Selfie" or "Sign" or "Flower")
                 Band(v, 540, 1350, 540, 2400, 540, 540, Alpha(shade, 0), shade);
             for (int i = 1; i <= 34; i++)
             {
@@ -134,7 +134,7 @@ namespace GameLogic
                 Glow(v, x, y, 18 + 29 * Seed(i + 41), Alpha(sun, .22f));
                 Glow(v, x, y, 6 + 4 * Mathf.Sin(m_time + i), new Color(1, .92f, .79f, .8f), true);
             }
-            if (m_stage == "Chat")
+            if (m_stage is "Chat" or "Fan")
             {
                 void Bubble(float x, float y, float half, int side, float opacity)
                 {
@@ -144,14 +144,28 @@ namespace GameLogic
                     Glow(v, x + half, y, 60, cream, true, 32);
                     Band(v, x + side * 196, y + 59, x + side * 196, y + 88, 22, 0, cream, cream);
                 }
-                Bubble(439, 451, 330, -1, m_first);
-                Bubble(688, 661, 261, 1, m_second);
+                if (m_stage == "Fan")
+                {
+                    Bubble(640, 251, 304, 1, m_first);
+                    Bubble(425, 436, 286, -1, m_second);
+                }
+                else
+                {
+                    Bubble(439, 451, 330, -1, m_first);
+                    Bubble(688, 661, 261, 1, m_second);
+                }
             }
-            if (m_stage == "Toast")
+            if (m_stage == "Selfie")
+            {
+                Glow(v, 540, 1791, 72, Color.white, true, 48);
+                Glow(v, 540, 1791, 66, shade, true, 48);
+                Glow(v, 540, 1791, 55, Color.white, true, 48);
+            }
+            if (m_stage is "Toast" or "Selfie")
             {
                 for (int dir = -1; dir <= 1; dir += 2)
                 {
-                    float y = 1190 + 524 * dir;
+                    float y = m_stage == "Selfie" ? 1011 + 473 * dir : 1190 + 524 * dir;
                     for (int side = -1; side <= 1; side += 2)
                     {
                         float x = 540 + side * 469;

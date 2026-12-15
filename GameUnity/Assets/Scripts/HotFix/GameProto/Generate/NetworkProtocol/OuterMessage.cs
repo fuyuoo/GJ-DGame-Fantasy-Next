@@ -934,6 +934,7 @@ namespace Fantasy
             A = default;
             B = default;
             C = default;
+            Ink = default;
             ObjectPool<CSMergeOperation>.Return(this);
         }
 
@@ -957,6 +958,12 @@ namespace Fantasy
 
         [ProtoMember(6)]
         public int C { get; set; }
+
+        /// <summary>
+        /// 签名照片的版本化笔迹，不写日志
+        /// </summary>
+        [ProtoMember(7)]
+        public byte[] Ink { get; set; }
     }
 
     [ProtoContract]

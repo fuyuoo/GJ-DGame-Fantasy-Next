@@ -934,6 +934,7 @@ namespace DGame.SharedGameplay
             foreach (var schedule in orderedSchedules)
             {
                 WriteAll(schedule.Id, schedule.Day, schedule.AlbumId, schedule.Version);
+                writer.Write(schedule.RequiresInk);
                 WriteList(schedule.Choices);
             }
             foreach (var day in orderedDays)

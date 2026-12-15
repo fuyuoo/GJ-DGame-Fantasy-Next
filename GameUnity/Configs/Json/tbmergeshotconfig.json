@@ -160,5 +160,68 @@
     "Duration": 0,
     "Music": 1100220,
     "Sound": 1100206
+  },
+  {
+    "Id": 31,
+    "ScheduleId": 103,
+    "Stage": "Terrace",
+    "Image": "StarSigning_terrace",
+    "Duration": 710,
+    "Music": 1100230,
+    "Sound": 1100208
+  },
+  {
+    "Id": 32,
+    "ScheduleId": 103,
+    "Stage": "Fan",
+    "Image": "StarSigning_fan",
+    "Duration": 4350,
+    "Music": 0,
+    "Sound": 1100221
+  },
+  {
+    "Id": 33,
+    "ScheduleId": 103,
+    "Stage": "Sign",
+    "Image": "StarSigning_bag",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100062
+  },
+  {
+    "Id": 34,
+    "ScheduleId": 103,
+    "Stage": "Pen",
+    "Image": "StarSigning_bag",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100231
+  },
+  {
+    "Id": 35,
+    "ScheduleId": 103,
+    "Stage": "Flower",
+    "Image": "StarSigning_bag",
+    "Duration": 2090,
+    "Music": 0,
+    "Sound": 1100231
+  },
+  {
+    "Id": 36,
+    "ScheduleId": 103,
+    "Stage": "Selfie",
+    "Image": "StarSigning_friend",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100208
+  },
+  {
+    "Id": 37,
+    "ScheduleId": 103,
+    "Stage": "Result",
+    "Image": "StarSigning_friend",
+    "Duration": 0,
+    "Music": 1100230,
+    "Sound": 1100206
   }
 ]

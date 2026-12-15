@@ -18,7 +18,8 @@ internal static class ProductionStepPicker
         {
             var schedule = rules.Schedules[state.Day];
             return state.DayRewardReady ? MergeCommand.ClaimScheduleReward(state.Day, schedule.Id)
-                : MergeCommand.RecordSchedulePhoto(state.Day, schedule.Id, schedule.Choices[0]);
+                : MergeCommand.RecordSchedulePhoto(state.Day, schedule.Id, schedule.Choices[0],
+                    schedule.RequiresInk ? ScheduleInk.Flower : null);
         }
         if (state.DayRewardReady)
             return MergeCommand.ClaimDayReward();

@@ -1,5 +1,7 @@
 using Preferences = DGame.Utility.PlayerPrefsUtil;
 using GameProto;
+using DGame.SharedGameplay;
+using System;
 
 namespace GameLogic
 {
@@ -8,6 +10,7 @@ namespace GameLogic
     {
         string m_key;
         int m_selection;
+        internal ScheduleInk Ink { get; private set; }
 
         public void Bind(IMergeBoardSession session, MergeScheduleConfig row)
         {
@@ -16,6 +19,18 @@ namespace GameLogic
             string key = $"StarDraft.{role}.{row.Day}.{row.Id}.{row.ResultVersion}";
             if (m_key == key) return;
             m_key = key;
+            Ink = null;
+            if (row.RequiresInk && !IsLocal && Preferences.HasKey(key + ".ink"))
+            {
+                string encoded = Preferences.GetString(key + ".ink");
+                var bytes = new byte[ScheduleInk.MaxBytes];
+                if (encoded.Length <= (ScheduleInk.MaxBytes + 2) / 3 * 4 &&
+                    Convert.TryFromBase64String(encoded, bytes, out int count))
+                {
+                    Array.Resize(ref bytes, count);
+                    if (ScheduleInk.TryRead(bytes, out var ink)) Ink = ink;
+                }
+            }
             // 存储被隔离时 GetInt 返回 -1，正好也是第一色的取景草稿。仅在键存在时解释带符号色号。
             m_selection = !IsLocal && Preferences.HasKey(key) ? Preferences.GetInt(key) : 0;
         }
@@ -38,11 +53,27 @@ namespace GameLogic
             if (!IsLocal) Preferences.SetInt(m_key, m_selection);
         }
 
+        internal void RememberInk(int choice, ScheduleInk ink, bool camera)
+        {
+            Ink = ink;
+            if (!IsLocal)
+            {
+                if (ink == null) Preferences.DeleteKey(m_key + ".ink");
+                else Preferences.SetString(m_key + ".ink", Convert.ToBase64String(ink.Copy()));
+            }
+            Remember(choice, camera);
+        }
+
         public void Clear()
         {
             if (m_key == null) return;
             m_selection = 0;
-            if (!IsLocal) Preferences.DeleteKey(m_key);
+            Ink = null;
+            if (!IsLocal)
+            {
+                Preferences.DeleteKey(m_key);
+                Preferences.DeleteKey(m_key + ".ink");
+            }
             m_key = null;
         }
     }

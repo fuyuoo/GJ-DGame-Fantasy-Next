@@ -10,7 +10,7 @@ namespace GameLogic
     internal static class MergeRuleRows
     {
         public static MergeSchedule Schedule(MergeScheduleConfig row)
-            => new(row.Id, row.Day, row.AlbumId, row.ResultVersion, row.Choices);
+            => new(row.Id, row.Day, row.AlbumId, row.ResultVersion, row.Choices, row.RequiresInk);
 
         public static MergeBoardRow Board(MergeBoardConfig row)
             => new(row.Id, row.Width, row.Height, row.StateId, row.Version, row.Seed);

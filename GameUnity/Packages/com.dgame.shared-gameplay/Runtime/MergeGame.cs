@@ -145,8 +145,8 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r12";
-        public const string CommandVersion = "p10";
+        public const string RuleVersion = "r13";
+        public const string CommandVersion = "p11";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
@@ -304,10 +304,11 @@ namespace DGame.SharedGameplay
             if (command.A != state.Day || !Rules.Schedules.TryGetValue(state.Day, out var schedule) ||
                 command.B != schedule.Id || !SchedulePrepared(Rules, state) || HasPendingPhoto(state))
                 return MergeRejection.ScheduleNotReady;
-            if (!schedule.Choices.Contains(command.C))
+            var photo = new SchedulePhoto(state.Day, schedule.Id, schedule.AlbumId, schedule.Version, command.C, command.Ink);
+            if (!schedule.Matches(photo))
                 return MergeRejection.InvalidPhotoChoice;
 
-            state.Photos.Add(new SchedulePhoto(state.Day, schedule.Id, schedule.AlbumId, schedule.Version, command.C));
+            state.Photos.Add(photo);
             state.DayRewardReady = IsDayRewardReady(Rules, state);
             events.Add(new MergeEvent(MergeEventKind.SchedulePhotoRecorded, state.Day, schedule.Id, 0, command.C));
             events.Add(new MergeEvent(MergeEventKind.DayRewardReady, -1, -1, 0, state.Day));

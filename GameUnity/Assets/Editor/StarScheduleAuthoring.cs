@@ -208,6 +208,33 @@ public static class StarScheduleAuthoring
         return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
     }
 
+    public static string Signing(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_rectSigning");
+            var frame = nodes.Single(t => t.name == "m_rectStarFrame");
+            var audience = nodes.Single(t => t.name == "m_goAudience");
+            if (preview) return path + " signing=" + exists;
+            if (!exists)
+            {
+                var drawing = Node(frame, "m_rectSigning", 540, 1200, 1080, 2400);
+                drawing.SetSiblingIndex(audience.GetSiblingIndex());
+                drawing.gameObject.SetActive(false);
+                var photo = Node(frame, "m_rimgSelfie", 540, 1011, 1015, 1015);
+                photo.SetSiblingIndex(audience.GetSiblingIndex());
+                photo.gameObject.AddComponent<RawImage>().raycastTarget = false;
+                photo.gameObject.SetActive(false);
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
     public static string Build(bool preview)
     {
         string[] names = { "StarScheduleUI", "MergeBoardUI", "MergeProgressPopupUI" };
@@ -215,6 +242,8 @@ public static class StarScheduleAuthoring
         if (!File.Exists(UI + names[0] + ".prefab")) Window();
         AlbumGrid(UI + names[0] + ".prefab");
         CastLayers(UI + names[0] + ".prefab");
+        ToastInput(false);
+        Signing(false);
         Entrance(names[1], false);
         Entrance(names[2], true);
         return string.Join("\n", names.SelectMany(n => UIScriptGenerator.GenerateBindings(UI + n + ".prefab")));

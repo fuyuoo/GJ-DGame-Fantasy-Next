@@ -32,7 +32,10 @@ namespace GameLogic
             return hit;
         }
 
-        public static Texture2D Compose(Sprite plate, MergeScheduleConfig row, SchedulePhoto photo)
+        public static Texture2D Compose(Sprite plate, MergeScheduleConfig row, SchedulePhoto photo) =>
+            Compose(plate, row, photo.Choice, photo.Ink);
+
+        internal static Texture2D Compose(Sprite plate, MergeScheduleConfig row, int option, ScheduleInk ink)
         {
             const int size = 1254;
             var output = new Texture2D(size, size, TextureFormat.RGBA32, false);
@@ -46,8 +49,11 @@ namespace GameLogic
                 switch (row.Template)
                 {
                     case "Concert":
-                        int choice = row.Choices.IndexOf(photo.Choice);
+                        int choice = row.Choices.IndexOf(option);
                         TintCrystal(output, Hue(row.Tones[choice]), Hue(row.Lights[choice]));
+                        break;
+                    case "Signing":
+                        StarSigningPrint.Apply(output, ink);
                         break;
                     case "Toast":
                         // 生活照使用原底片，不在饮料上叠加首演星棒。

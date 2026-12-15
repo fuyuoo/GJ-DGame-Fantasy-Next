@@ -67,7 +67,15 @@ catch (Exception error) when (error is IOException or UnauthorizedAccessExceptio
 
 var difference = FindDifference(expected, actual, rules);
 PrintSummary(actual, difference);
-Console.WriteLine(JsonSerializer.Serialize(actual with { FirstDifference = difference }, json));
+// 回放必须保留原始指令以核对摘要，但带手写笔迹的报告不可把载荷、开局或逐步存档回显到日志。
+bool HasHandwriting(string state, ReplayOperation[] operations) =>
+    operations.Any(op => op.Ink is { Length: > 0 } && op.Ink is not [1, 1]) ||
+    MergeGame.Restore(rules, Convert.FromBase64String(state)).State.Photos.Any(p => p.Ink is { IsFlower: false });
+if (HasHandwriting(actual.Input.InitialState, actual.Input.Operations) ||
+    HasHandwriting(actual.Playthrough.InitialState, actual.Playthrough.Operations))
+    Console.WriteLine(JsonSerializer.Serialize(new { actual.Version, actual.Metrics, Passed = difference == null, Redacted = true }, json));
+else
+    Console.WriteLine(JsonSerializer.Serialize(actual with { FirstDifference = difference }, json));
 return difference == null ? 0 : 1;
 
 // 第一对合成提交两次（第二次源格已空），再合成此时棋盘上的下一对，然后把合成结果拖回空格但时间倒退。
@@ -233,7 +241,7 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 }
 
 static ReplayOperation Operation(long sequence, long time, MergeCommand command) =>
-    new(sequence, time, command.Kind, command.A, command.B, command.C);
+    new(sequence, time, command.Kind, command.A, command.B, command.C, command.Ink?.Copy());
 
 static ReplayReport Run(ReplayInput input, MergeRules rules, PlaythroughReport playthrough)
 {
@@ -244,7 +252,7 @@ static ReplayReport Run(ReplayInput input, MergeRules rules, PlaythroughReport p
     {
         var operation = input.Operations[i];
         // Headless 和开发环境的服务器一样接受 GM 指令；不接受时的拒绝见固定用例 gm-generate。
-        var command = MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C);
+        var command = MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C, operation.Ink);
         var outcome = game.Submit(command, operation.Sequence, operation.LogicalTime, allowGm: true);
         steps[i] = new ReplayStep(outcome.Rejection, Snapshot(game, operation.Sequence),
             outcome.Events.Select(item => new ReplayEvent(item.Kind, item.Source, item.Target, item.Piece, item.Value)).ToArray());
@@ -421,7 +429,7 @@ sealed record ReplayInput(string Scenario, string InitialStateId, long OpeningTi
     ReplayOperation[] Operations);
 
 /// <param name="A">指令参数，含义同 <see cref="MergeCommand.A"/>。</param>
-readonly record struct ReplayOperation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C);
+readonly record struct ReplayOperation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C, byte[]? Ink = null);
 
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
 

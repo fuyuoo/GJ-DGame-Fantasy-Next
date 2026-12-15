@@ -123,11 +123,13 @@ namespace DGame.SharedGameplay
         public int A { get; }
         public int B { get; }
         public int C { get; }
+        public ScheduleInk Ink { get; }
         /// <summary>GM 指令用来直接生成验收所需的局面，宿主不允许时被拒绝。</summary>
         public bool IsGm => Kind == MergeCommandType.GmPutPiece || Kind == MergeCommandType.GmStoreReward;
 
-        private MergeCommand(MergeCommandType kind, int a, int b, int c)
+        private MergeCommand(MergeCommandType kind, int a, int b, int c, ScheduleInk ink)
         {
+            Ink = ink;
             Kind = kind;
             A = a;
             B = b;
@@ -175,17 +177,20 @@ namespace DGame.SharedGameplay
         /// <summary>
         /// 按类型和原始参数还原指令。类型未知，或给了这种指令不用的参数（超出 <see cref="ParameterCount"/> 的位置不为 0）时返回 false。
         /// </summary>
-        public static bool TryCreate(MergeCommandType kind, int a, int b, int c, out MergeCommand command)
+        public static bool TryCreate(MergeCommandType kind, int a, int b, int c, out MergeCommand command, byte[] ink = null)
         {
+            command = default;
+            if ((kind != MergeCommandType.RecordSchedulePhoto && ink != null && ink.Length != 0) ||
+                !ScheduleInk.TryRead(ink, out var parsed)) return false;
             int used = ParameterCount(kind);
             bool valid = used >= 0 && (used >= 1 || a == 0) && (used >= 2 || b == 0) && (used >= 3 || c == 0);
-            command = valid ? new MergeCommand(kind, a, b, c) : default;
+            if (valid) command = new MergeCommand(kind, a, b, c, parsed);
             return valid;
         }
 
         /// <summary>同 <see cref="TryCreate"/>，不合法时抛出 <see cref="ArgumentException"/>。工厂方法都经过这里。</summary>
-        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0) =>
-            TryCreate(kind, a, b, c, out var command)
+        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0, byte[] ink = null) =>
+            TryCreate(kind, a, b, c, out var command, ink)
                 ? command
                 : throw new ArgumentException(ParameterCount(kind) < 0
                     ? $"Unknown command kind {kind}."
@@ -251,8 +256,8 @@ namespace DGame.SharedGameplay
 
         /// <summary>领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。</summary>
         public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
-        public static MergeCommand RecordSchedulePhoto(int day, int schedule, int choice) =>
-            Create(MergeCommandType.RecordSchedulePhoto, day, schedule, choice);
+        public static MergeCommand RecordSchedulePhoto(int day, int schedule, int choice, ScheduleInk ink = null) =>
+            Create(MergeCommandType.RecordSchedulePhoto, day, schedule, choice, ink?.Copy());
         public static MergeCommand ClaimScheduleReward(int day, int schedule) =>
             Create(MergeCommandType.ClaimScheduleReward, day, schedule);
         public bool AdvancesDay => Kind is MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward;
@@ -291,9 +296,9 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static MergeCommand RefreshShelf(int revision) => Create(MergeCommandType.RefreshShelf, revision);
 
-        public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
+        public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C && Equals(Ink, other.Ink);
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
-        public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C;
+        public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C ^ (Ink?.GetHashCode() ?? 0);
     }
 
     /// <summary>

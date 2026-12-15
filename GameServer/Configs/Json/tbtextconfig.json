@@ -4265,5 +4265,197 @@
       "生活照",
       "Café snapshot"
     ]
+  },
+  {
+    "ID": 51000660,
+    "ArgNum": 0,
+    "Content": [
+      "开始签售",
+      "Start signing"
+    ]
+  },
+  {
+    "ID": 51000661,
+    "ArgNum": 0,
+    "Content": [
+      "签售准备就绪",
+      "Meet & greet ready"
+    ]
+  },
+  {
+    "ID": 51000662,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝合影",
+      "Fan photo"
+    ]
+  },
+  {
+    "ID": 51000663,
+    "ArgNum": 0,
+    "Content": [
+      "签售圆满结束",
+      "What a meet & greet!"
+    ]
+  },
+  {
+    "ID": 51000664,
+    "ArgNum": 0,
+    "Content": [
+      "签名照",
+      "Signed photo"
+    ]
+  },
+  {
+    "ID": 51000665,
+    "ArgNum": 0,
+    "Content": [
+      "我也买了昨天那只包！",
+      "I got the same bag!"
+    ]
+  },
+  {
+    "ID": 51000666,
+    "ArgNum": 0,
+    "Content": [
+      "能帮我签在前袋上吗？",
+      "Could you sign the front pocket?"
+    ]
+  },
+  {
+    "ID": 51000667,
+    "ArgNum": 0,
+    "Content": [
+      "好呀，再送你一颗心。",
+      "Of course! And a heart for you."
+    ]
+  },
+  {
+    "ID": 51000668,
+    "ArgNum": 0,
+    "Content": [
+      "在粉色前袋上写字或画画",
+      "Draw on either pink pocket"
+    ]
+  },
+  {
+    "ID": 51000669,
+    "ArgNum": 0,
+    "Content": [
+      "一键签名",
+      "Auto-sign"
+    ]
+  },
+  {
+    "ID": 51000670,
+    "ArgNum": 0,
+    "Content": [
+      "重签",
+      "Clear"
+    ]
+  },
+  {
+    "ID": 51000671,
+    "ArgNum": 0,
+    "Content": [
+      "一起合影",
+      "Pose together"
+    ]
+  },
+  {
+    "ID": 51000672,
+    "ArgNum": 0,
+    "Content": [
+      "有你在，真好！",
+      "So glad you came!"
+    ]
+  },
+  {
+    "ID": 51000673,
+    "ArgNum": 0,
+    "Content": [
+      "把这份心意也拍下来吧",
+      "Let’s capture this moment"
+    ]
+  },
+  {
+    "ID": 51000674,
+    "ArgNum": 0,
+    "Content": [
+      "靠近一点，笑一笑！",
+      "A little closer. Smile!"
+    ]
+  },
+  {
+    "ID": 51000675,
+    "ArgNum": 0,
+    "Content": [
+      "“我会每天背着它的！”",
+      "“I’ll wear it every day!”"
+    ]
+  },
+  {
+    "ID": 51000676,
+    "ArgNum": 0,
+    "Content": [
+      "拍张合影",
+      "Take a photo"
+    ]
+  },
+  {
+    "ID": 51000677,
+    "ArgNum": 0,
+    "Content": [
+      "保存签名照",
+      "Save signed photo"
+    ]
+  },
+  {
+    "ID": 51000678,
+    "ArgNum": 0,
+    "Content": [
+      "请在任一前袋下半部落笔",
+      "Start on the lower half of either pocket"
+    ]
+  },
+  {
+    "ID": 51000679,
+    "ArgNum": 0,
+    "Content": [
+      "笔迹已达上限，请重签或合影",
+      "Ink limit reached. Clear or take a photo."
+    ]
+  },
+  {
+    "ID": 51000680,
+    "ArgNum": 0,
+    "Content": [
+      "还有一颗心……",
+      "And a heart…"
+    ]
+  },
+  {
+    "ID": 51000681,
+    "ArgNum": 0,
+    "Content": [
+      "先签名，再合影",
+      "Sign before taking a photo"
+    ]
+  },
+  {
+    "ID": 51000682,
+    "ArgNum": 0,
+    "Content": [
+      "请先抬笔",
+      "Lift your finger first"
+    ]
+  },
+  {
+    "ID": 51000683,
+    "ArgNum": 0,
+    "Content": [
+      "签名中断，请重新落笔",
+      "Signing interrupted. Try again."
+    ]
   }
 ]

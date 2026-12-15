@@ -324,6 +324,87 @@ public sealed partial class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator PlayerCompletesDayTwoByProductionAlone() => Run(PlayOnline(CompleteDayTwoByProduction));
 
+    [UnityTest]
+    public IEnumerator PlayerCompletesDayThreeWithInk() => Run(PlayOnline(SigningAndRelogin));
+
+    static IEnumerator SigningAndRelogin(OnlineFixture online)
+    {
+        yield return online.Login();
+        var opening = online.OpeningState;
+        var session = online.BoardSession;
+        yield return ProductionUntil(session, 3);
+        var firstTwo = session.State.Photos.ToArray();
+        Assert.AreEqual(2, firstTwo.Length);
+        while (!MergeGame.SchedulePrepared(session.Rules, session.State))
+        {
+            Assert.Less(online.Commits.Count, 500);
+            var step = ProductionStepPicker.Next(session.Rules, session.Project());
+            Assert.IsTrue(step.HasValue);
+            yield return PlayStep(session, step.Value);
+        }
+        IEnumerator Press(string name)
+        {
+            yield return WaitFor(() => Exists(name), name);
+            yield return null;
+            var target = Find(name);
+            ScreenPointer.Press(ScreenCenter(target), target).Release();
+            yield return null;
+        }
+        IEnumerator Relogin()
+        {
+            yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
+                "等待权威确认", 60);
+            var saved = online.ConfirmedState;
+            LoginNetMgr.Instance.ReturnToLogin();
+            yield return WaitFor(() => Exists("m_btnOpenLogin"), "重新登录");
+            yield return online.SignIn();
+            yield return WaitFor(() => Exists("MergeCell0"), "原账号返回");
+            session = OnlineSession();
+            yield return OpenBoard(session);
+            AssertServerMatchesPrediction(session, saved, "原账号权威状态");
+            CollectionAssert.AreEqual(firstTwo, session.State.Photos.Take(2));
+        }
+        yield return Press("m_btnStarEntry");
+        yield return Press("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_rectSigning"), "双袋签名");
+        yield return null;
+        for (int i = 0; i < 3; i++) yield return DrawSigningMark(i);
+        yield return Press("m_btnStarAction");
+        yield return WaitFor(() => Exists("m_rimgSelfie"), "自绘合影");
+        var original = SignedImage("m_rimgSelfie");
+        yield return Press("m_btnShutter");
+        Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
+        var signed = session.State.Photos[2];
+        Assert.IsFalse(signed.Ink.IsFlower);
+        CollectionAssert.AreEqual(new[]{0,0,1}, signed.Ink.Unpack().Select(s => s.Side));
+        yield return Relogin();
+        yield return WaitFor(() => Exists("m_rimgPhotograph"), "待领合影自动恢复");
+        Assert.IsTrue(signed.Ink.Equals(session.State.Photos[2].Ink));
+        Assert.IsTrue(original.SequenceEqual(SignedImage()));
+        Assert.IsTrue(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, signed.ScheduleId, signed.Choice, signed.Ink),
+            out var duplicate));
+        Assert.AreEqual(MergeRejection.ScheduleNotReady, duplicate);
+        yield return PlayStep(session, MergeCommand.ClaimScheduleReward(3, signed.ScheduleId));
+        yield return Relogin();
+        Assert.AreEqual(4,session.State.Day);
+        Assert.IsFalse(MergeGame.HasPendingPhoto(session.State));
+        Assert.IsTrue(signed.Ink.Equals(session.State.Photos[2].Ink));
+        Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimScheduleReward(3, signed.ScheduleId), out var again));
+        Assert.AreEqual(MergeRejection.DayRewardNotReady, again);
+        yield return Press("m_btnDay");
+        yield return new WaitForSecondsRealtime(.5f);
+        yield return Press("m_btnStarAlbum");
+        yield return Press("m_btnAlbumSlot2");
+        Assert.IsTrue(original.SequenceEqual(SignedImage()));
+        Assert.IsFalse(online.Commits.Any(c => c.Command.IsGm));
+        Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None));
+        var replay = MergeGame.Restore(session.Rules, opening);
+        foreach (var item in online.Sent) replay.Submit(item.Value.Command, item.Key, item.Value.Time);
+        Assert.AreEqual(online.ConfirmedDigest, replay.ComputeStateDigest(online.Confirmed));
+        yield return Press("m_btnStarAlt");
+        yield return Press("m_btnStarAction");
+    }
+
     static IEnumerator CompleteDayTwoByProduction(OnlineFixture online)
     {
         yield return CompleteDayOneByProduction(online);
@@ -1978,7 +2059,7 @@ public sealed partial class OnlineMergeBoardTests
                     command.Commands.Select(item => (item.Sequence, (MergeCommandType)item.Kind, item.A, item.B)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
                 foreach (var item in command.Commands)
-                    Sent[item.Sequence] = (MergeCommand.Create((MergeCommandType)item.Kind, item.A, item.B, item.C), item.LogicalTime);
+                    Sent[item.Sequence] = (MergeCommand.Create((MergeCommandType)item.Kind, item.A, item.B, item.C, item.Ink), item.LogicalTime);
             }
         }
 

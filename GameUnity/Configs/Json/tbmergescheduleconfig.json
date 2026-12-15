@@ -37,7 +37,8 @@
     "Stamp": 51000627,
     "Success": 51000637,
     "PrizeTitle": 51000611,
-    "Collect": 51000612
+    "Collect": 51000612,
+    "RequiresInk": false
   },
   {
     "Id": 102,
@@ -61,6 +62,32 @@
     "Stamp": 51000650,
     "Success": 51000651,
     "PrizeTitle": 51000652,
-    "Collect": 51000653
+    "Collect": 51000653,
+    "RequiresInk": false
+  },
+  {
+    "Id": 103,
+    "Day": 3,
+    "AlbumId": 3,
+    "ResultVersion": 1,
+    "Choices": [
+      1
+    ],
+    "Title": 51000633,
+    "Photo": "StarSigning_friend",
+    "Tones": [],
+    "Lights": [],
+    "Names": [
+      51000664
+    ],
+    "Tunes": [],
+    "Template": "Signing",
+    "Entry": 51000660,
+    "Prepared": 51000661,
+    "Stamp": 51000662,
+    "Success": 51000663,
+    "PrizeTitle": 51000652,
+    "Collect": 51000612,
+    "RequiresInk": true
   }
 ]

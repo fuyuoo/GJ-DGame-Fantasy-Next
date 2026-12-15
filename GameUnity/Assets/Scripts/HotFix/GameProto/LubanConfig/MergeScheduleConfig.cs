@@ -47,6 +47,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         PrizeTitle_Ref = null;
         Collect = _buf.ReadInt();
         Collect_Ref = null;
+        RequiresInk = _buf.ReadBool();
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -134,6 +135,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// </summary>
     public int Collect;
     public TextConfig Collect_Ref;
+    /// <summary>
+    /// 签名必填
+    /// </summary>
+    public bool RequiresInk;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -170,6 +175,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.Success = Success;
         other.PrizeTitle = PrizeTitle;
         other.Collect = Collect;
+        other.RequiresInk = RequiresInk;
     }
 
 
@@ -215,6 +221,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "Success:" + Success + ","
         + "PrizeTitle:" + PrizeTitle + ","
         + "Collect:" + Collect + ","
+        + "RequiresInk:" + RequiresInk + ","
         + "}";
     }
 }

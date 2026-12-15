@@ -27,6 +27,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         AlbumId = _buf.ReadInt();
         ResultVersion = _buf.ReadInt();
         {int n0 = _buf.ReadSize(); Choices = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); Choices.Add(_e0);}}
+        RequiresInk = _buf.ReadBool();
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -55,6 +56,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// 合法选项
     /// </summary>
     public System.Collections.Generic.List<int> Choices;
+    /// <summary>
+    /// 签名必填
+    /// </summary>
+    public bool RequiresInk;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -71,6 +76,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.AlbumId = AlbumId;
         other.ResultVersion = ResultVersion;
         other.Choices = Choices == null ? null : new System.Collections.Generic.List<int>(Choices);
+        other.RequiresInk = RequiresInk;
     }
 
 
@@ -103,6 +109,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "AlbumId:" + AlbumId + ","
         + "ResultVersion:" + ResultVersion + ","
         + "Choices:" + Luban.StringUtil.CollectionToString(Choices) + ","
+        + "RequiresInk:" + RequiresInk + ","
         + "}";
     }
 }

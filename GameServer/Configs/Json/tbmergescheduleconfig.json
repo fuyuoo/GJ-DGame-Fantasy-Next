@@ -8,7 +8,8 @@
       1,
       2,
       3
-    ]
+    ],
+    "RequiresInk": false
   },
   {
     "Id": 102,
@@ -17,6 +18,17 @@
     "ResultVersion": 1,
     "Choices": [
       1
-    ]
+    ],
+    "RequiresInk": false
+  },
+  {
+    "Id": 103,
+    "Day": 3,
+    "AlbumId": 3,
+    "ResultVersion": 1,
+    "Choices": [
+      1
+    ],
+    "RequiresInk": true
   }
 ]
