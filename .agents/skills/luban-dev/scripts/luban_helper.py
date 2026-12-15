@@ -105,6 +105,24 @@ class LocationError(Exception):
     """--sheet 在多个文件重名或 --target 无效；消息含候选清单，命令打印后以退出码 1 结束。"""
 
 
+class RowWriteError(Exception):
+    """按主键 upsert 写不了：.xlsm、竖表、续列越界、主键重复或写文件失败；消息不含“错误: ”前缀，调用方打印。"""
+
+
+@dataclass
+class UpsertOutcome:
+    """按主键 upsert 的结果（_upsert_row 输出，不打印）。
+
+    kind：skipped 已存在跳过、conflict 冲突（diffs 为逐列差异）、updated 已覆盖（written 为写入的列）、
+    appended 已追加。key_text 为 "字段=值, …"，无主键或主键没给全时为空；where 为命中位置 "<target> 第 n 行"。
+    """
+    kind: str
+    key_text: str = ""
+    where: str = ""
+    diffs: List[Tuple[str, Any, Any]] = field(default_factory=list)
+    written: List[str] = field(default_factory=list)
+
+
 class LubanConfigHelper:
     """Luban 配置辅助类"""
 
@@ -453,7 +471,7 @@ class LubanConfigHelper:
                     "sep": self._cell(row, 4),
                     "alias": self._cell(row, 5),
                     "comment": self._cell(row, 6),
-                    "group": self._cell(row, 8),
+                    "group": self._cell(row, 7),
                     "fields": []
                 }
                 # 检查同一行是否有第一个字段
@@ -531,20 +549,13 @@ class LubanConfigHelper:
         sheet.cell(row=row_num, column=6, value=alias)      # alias
         sheet.cell(row=row_num, column=7, value=comment)    # comment
 
-        # 添加第一个字段
-        if fields:
-            field = fields[0]
-            sheet.cell(row=row_num, column=10, value=field.get("name"))
-            sheet.cell(row=row_num, column=11, value=field.get("alias", ""))
-            sheet.cell(row=row_num, column=12, value=field.get("type"))
-            sheet.cell(row=row_num, column=14, value=field.get("comment", ""))
-
-        # 添加剩余字段
-        for i, field in enumerate(fields[1:], start=1):
+        # 字段从定义行起逐行写：name、alias、type、group、comment（J–N 列）
+        for i, field in enumerate(fields):
             row_num = last_row + 1 + i
             sheet.cell(row=row_num, column=10, value=field.get("name"))
             sheet.cell(row=row_num, column=11, value=field.get("alias", ""))
             sheet.cell(row=row_num, column=12, value=field.get("type"))
+            sheet.cell(row=row_num, column=13, value=field.get("group", ""))
             sheet.cell(row=row_num, column=14, value=field.get("comment", ""))
 
         self._save_workbook(wb, self.beans_file)
@@ -2506,10 +2517,9 @@ class LubanConfigHelper:
         return f"{Path(path).resolve().relative_to(self.data_dir.resolve()).as_posix()}@{sheet_name}"
 
     @staticmethod
-    def _print_duplicates(key_text: str, hits: List[KeyHit]) -> None:
-        print(f"错误: {key_text} 出现在 {len(hits)} 处，请先修正重复主键:")
-        for hit in hits:
-            print(f"  {hit.location.target} 第 {hit.row} 行")
+    def _duplicates_text(key_text: str, hits: List[KeyHit]) -> str:
+        return "\n".join([f"{key_text} 出现在 {len(hits)} 处，请先修正重复主键:",
+                          *(f"  {hit.location.target} 第 {hit.row} 行" for hit in hits)])
 
     @staticmethod
     def _print_conflict(label: str, where: str, diffs) -> None:
@@ -2576,7 +2586,7 @@ class LubanConfigHelper:
             print(f"错误: 未找到 {key_fields[0]}={key} 的行")
             return None
         if len(hits) > 1:
-            self._print_duplicates(f"{key_fields[0]}={key}", hits)
+            print(f"错误: {self._duplicates_text(f'{key_fields[0]}={key}', hits)}")
             return None
         return hits[0]
 
@@ -2778,154 +2788,122 @@ class LubanConfigHelper:
 
     def add_row(self, table_name: str, data: Dict[str, Any], sheet_name: str = None,
                 smart_insert: bool = True, update: bool = False, target: str = None,
-                lang: Any = None, target_hint: bool = True) -> bool:
-        """按主键幂等添加数据行。
+                lang: Any = None) -> bool:
+        """row add：按主键幂等添加一行（规则见 _upsert_row）并打印结果。
 
-        主键查重覆盖表的全部文件和 Sheet：同主键同内容跳过，不同内容报错并列差异，
-        update=True 时只覆盖给出的字段（null 清空）。target 为 "<相对路径>[@Sheet]"，也接受
-        __tables__.xlsx input 列的 "Sheet@<相对路径>"；缺省写入 helper 解析到的位置，
-        多位置表打印一次提示（target_hint=False 时不打印，供批量调用只提示一次）。
-        有横向续列的数组字段：JSON 数组写、比给出的前几列，lang 只写、只比那一列，单值同首列。
+        target 为 "<相对路径>[@Sheet]"，也接受 __tables__.xlsx input 列的 "Sheet@<相对路径>"；
+        缺省写入 helper 解析到的位置，多位置表打印一次提示。
         """
         located = self._locate(table_name, sheet_name, target)
         if not located:
             print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
-        return self._add_row(located, data, smart_insert, update, lang, target_hint)
+        self._print_location_hint(located)
+        return self._report_upsert(located, data, smart_insert, update, lang)
 
-    def _add_row(self, located: TableLocations, data: Dict[str, Any], smart_insert: bool = True,
-                 update: bool = False, lang: Any = None, target_hint: bool = True) -> bool:
-        """add_row 在已解析的位置上执行；batch rows / import 解析一次位置后逐行调用。"""
-        table_name, table, selected = located.name, located.table, located.selected
-        if selected.path.suffix.lower() == ".xlsm":
-            print("错误: 不允许用 openpyxl 的 row add 修改 .xlsm；请使用 xlsm edit 通过 Excel COM 在副本上操作")
+    def _row_write_refusal(self, location: DataLocation) -> Optional[str]:
+        """写数据行前的位置检查：.xlsm 与竖表不能写，返回原因；能写返回 None。"""
+        if location.path.suffix.lower() == ".xlsm":
+            return "不允许用 openpyxl 的 row add 修改 .xlsm；请使用 xlsm edit 通过 Excel COM 在副本上操作"
+        if location.vertical:
+            return self.VERTICAL_ROW_HINT
+        return None
+
+    def _print_location_hint(self, located: TableLocations) -> None:
+        """多位置表且没给 --target 时提示本次写入位置；row add、batch rows、import 各打一次，写不了的位置不提示。"""
+        count = len(located.scope())
+        if not located.target and count > 1 and self._row_write_refusal(located.selected) is None:
+            print(f"提示: 表 {located.name} 有 {count} 个数据位置，本次写入 "
+                  f"{located.selected.target}；可用 --target <相对路径>[@Sheet] 指定")
+
+    def _report_upsert(self, located: TableLocations, data: Dict[str, Any], smart_insert: bool = True,
+                       update: bool = False, lang: Any = None) -> bool:
+        """row add、batch rows、import 的逐行写入：调 _upsert_row 并打印结果；跳过、覆盖、追加返回 True。"""
+        try:
+            outcome = self._upsert_row(located, data, update, lang, smart_insert)
+        except RowWriteError as error:
+            print(f"错误: {error}")
             return False
-        if selected.vertical:
-            print(f"错误: {self.VERTICAL_ROW_HINT}")
+        if outcome.kind == "conflict":
+            self._print_conflict(f"{outcome.key_text} 已存在", outcome.where, outcome.diffs)
             return False
+        if outcome.kind == "skipped":
+            print(f"✓ 已存在，跳过: {outcome.key_text}（{outcome.where}）")
+        elif outcome.kind == "updated":
+            print(f"✓ 已覆盖: {outcome.key_text}（{outcome.where}，写入 {', '.join(outcome.written)}）")
+        else:
+            id_key = next((key for key in data if str(key).lower() == "id"), None)
+            print(f"✓ 已添加数据行（ID: {data[id_key]}）" if smart_insert and id_key is not None else "✓ 已添加数据行")
+        return True
 
-        locations = located.scope()
-        if not located.target and len(locations) > 1 and target_hint:
-            print(f"提示: 表 {table_name} 有 {len(locations)} 个数据位置，本次写入 "
-                  f"{selected.target}；可用 --target <相对路径>[@Sheet] 指定")
+    def _upsert_row(self, located: TableLocations, data: Dict[str, Any], update: bool = False,
+                    lang: Any = None, smart_insert: bool = True) -> UpsertOutcome:
+        """按主键 upsert 一行，不打印；单行与批量共用。
 
+        主键查重覆盖 located.scope()（选中位置排第一）：同主键同内容跳过；内容不同时 update=False 返回冲突和
+        逐列差异，update=True 只覆盖给出的字段（null 清空）。没有主键、主键没给全或没命中时在选中位置追加。
+        有横向续列的数组字段：JSON 数组写、比给出的前几列，lang 只写、只比那一列，单值同首列。
+        写不了（.xlsm、竖表、续列越界、主键重复、写文件失败）时抛 RowWriteError，不写任何格。
+        """
+        selected = located.selected
+        refusal = self._row_write_refusal(selected)
+        if refusal:
+            raise RowWriteError(refusal)
         scanned = self._scan_sheet_rows(selected.path, selected.sheet)
         if scanned:
+            fields = scanned[0]
             try:  # 先校验续列写入，越界或超长时不写任何格
-                self._row_cells(scanned[0], data, lang)
+                self._row_cells(fields, data, lang)
             except ValueError as error:
-                print(f"错误: {error}")
-                return False
-            key_fields, kind = self._key_fields(table, scanned[0])
+                raise RowWriteError(str(error)) from None
+            key_fields, kind = self._key_fields(located.table, fields)
             if key_fields and all(data.get(name) is not None for name in key_fields):
                 key_text = ", ".join(f"{name}={data[name]}" for name in key_fields)
-                hits = self._find_key_rows(locations, key_fields, kind, data)
+                hits = self._find_key_rows(located.scope(), key_fields, kind, data)
                 if len(hits) > 1:
-                    self._print_duplicates(key_text, hits)
-                    return False
+                    raise RowWriteError(self._duplicates_text(key_text, hits))
                 if hits:
                     hit = hits[0]
                     where = f"{hit.location.target} 第 {hit.row} 行"
-                    try:
+                    try:  # 匹配位置的续列可能与写入位置不同
                         diffs = self._row_diffs(hit.fields, hit.values, data, lang)
                         if not diffs:
-                            print(f"✓ 已存在，跳过: {key_text}（{where}）")
-                            return True
+                            return UpsertOutcome("skipped", key_text, where)
                         if not update:
-                            self._print_conflict(f"{key_text} 已存在", where, diffs)
-                            return False
+                            return UpsertOutcome("conflict", key_text, where, diffs=diffs)
                         written = self._write_row_cells(hit.location.path, hit.location.sheet, hit.row, data, lang)
-                    except ValueError as error:  # 匹配位置的续列与写入位置不同
-                        print(f"错误: {error}")
-                        return False
-                    print(f"✓ 已覆盖: {key_text}（{where}，写入 {', '.join(written)}）")
-                    return True
-
-        return self._append_row(selected.path, selected.sheet, data, smart_insert, lang)
+                    except ValueError as error:
+                        raise RowWriteError(str(error)) from None
+                    return UpsertOutcome("updated", key_text, where, written=written)
+        self._append_row(selected.path, selected.sheet, data, smart_insert, lang)
+        return UpsertOutcome("appended")
 
     def _append_row(self, excel_path: Path, actual_sheet: Optional[str], data: Dict[str, Any],
-                    smart_insert: bool = True, lang: Any = None) -> bool:
-        """在指定文件和 Sheet 追加或按 id 智能插入一行（不查重）。"""
+                    smart_insert: bool = True, lang: Any = None) -> None:
+        """在指定文件和 Sheet 加一行（不查重），失败抛 RowWriteError。
+
+        位置取自横表模型：smart_insert 且给了整数 id 时插在第一个 id 更大的数据行之前，否则写在最后一个
+        非空行之后（表尾预格式化的空白行不算）。
+        """
         try:
             wb = self._load_writable_workbook(excel_path)
-
-            if actual_sheet:
-                if actual_sheet not in wb.sheetnames:
-                    print(f"错误: Sheet '{actual_sheet}' 不存在")
-                    wb.close()
-                    return False
-                sheet = wb[actual_sheet]
-            else:
-                sheet = wb.active
-
+        except Exception as error:
+            raise RowWriteError(str(error)) from None
+        try:
+            if actual_sheet and actual_sheet not in wb.sheetnames:
+                raise RowWriteError(f"Sheet '{actual_sheet}' 不存在")
+            sheet = wb[actual_sheet] if actual_sheet else wb.active
             structure = self._parse_luban_sheet(sheet)
-            fields = structure.fields
-            cells = self._row_cells(fields, data, lang)
-            data_start = structure.data_start_row
+            cells = self._row_cells(structure.fields, data, lang)
 
-            insert_row = None
-            primary_key = "id"
-            field_map = {str(field["name"]).lower(): field for field in fields}
-            primary_field = field_map.get(primary_key)
+            insert_row = self._id_insert_row(structure, data) if smart_insert else None
+            if insert_row:
+                sheet.insert_rows(insert_row)
+            else:
+                insert_row = structure.last_row + 1
 
-            if smart_insert and primary_field:
-                data_key = next((key for key in data.keys() if str(key).lower() == primary_key), None)
-                if data_key is not None:
-                    try:
-                        new_id = int(data[data_key]) if data[data_key] is not None else None
-                        if new_id is not None:
-                            existing_ids = []
-                            max_id = None
-                            id_col_idx = primary_field["column"] + 1
-
-                            for row_num in range(data_start, sheet.max_row + 1):
-                                first_col = sheet.cell(row=row_num, column=1).value
-                                if first_col == "##":
-                                    continue
-                                cell_val = sheet.cell(row=row_num, column=id_col_idx).value
-                                if cell_val is not None:
-                                    try:
-                                        existing_id = int(cell_val)
-                                        existing_ids.append((existing_id, row_num))
-                                        if max_id is None or existing_id > max_id:
-                                            max_id = existing_id
-                                    except (ValueError, TypeError):
-                                        pass
-
-                            if max_id is None or new_id > max_id:
-                                # 以最后一条实际数据为边界，不能使用 max_row：表格常带有
-                                # 预格式化空白行，否则新增数据会被放到很远的空白区域。
-                                last_data_row = data_start - 1
-                                for r in range(data_start, sheet.max_row + 1):
-                                    if any(sheet.cell(row=r, column=c).value is not None
-                                           for c in range(2, sheet.max_column + 1)):
-                                        last_data_row = r
-                                insert_row = last_data_row + 1
-                            else:
-                                for existing_id, row_num in existing_ids:
-                                    if new_id < existing_id:
-                                        insert_row = row_num
-                                        sheet.insert_rows(insert_row)
-                                        break
-
-                                if insert_row is None:
-                                    insert_row = max(data_start, max(
-                                        (r for r in range(data_start, sheet.max_row + 1)
-                                         if any(sheet.cell(row=r, column=c).value is not None
-                                                for c in range(2, sheet.max_column + 1))),
-                                        default=data_start - 1) + 1)
-                    except (ValueError, TypeError):
-                        pass
-
-            if insert_row is None:
-                insert_row = max(data_start, max(
-                    (r for r in range(data_start, sheet.max_row + 1)
-                     if any(sheet.cell(row=r, column=c).value is not None
-                            for c in range(2, sheet.max_column + 1))),
-                    default=data_start - 1) + 1)
-
-            # 只复制上一条数据行的样式，避免新增空白行破坏表格视觉结构。
-            if insert_row > data_start:
+            # 只复制上一行的样式，避免新增空白行破坏表格视觉结构。
+            if insert_row > structure.data_start_row:
                 for col in range(1, sheet.max_column + 1):
                     source_cell = sheet.cell(row=insert_row - 1, column=col)
                     target_cell = sheet.cell(row=insert_row, column=col)
@@ -2936,20 +2914,34 @@ class LubanConfigHelper:
 
             for column, value in cells:
                 sheet.cell(row=insert_row, column=column).value = value
-
             self._save_workbook(wb, excel_path)
+        except RowWriteError:
+            raise
+        except Exception as error:
+            raise RowWriteError(str(error)) from None
+        finally:
             wb.close()
 
-            if smart_insert and any(str(key).lower() == primary_key for key in data.keys()):
-                data_key = next((key for key in data.keys() if str(key).lower() == primary_key), primary_key)
-                print(f"✓ 已添加数据行（ID: {data.get(data_key)}）")
-            else:
-                print("✓ 已添加数据行")
-            return True
-
-        except Exception as e:
-            print(f"错误: {e}")
-            return False
+    @staticmethod
+    def _id_insert_row(structure: LubanSheetStructure, data: Dict[str, Any]) -> Optional[int]:
+        """按 id 有序插入的 Excel 行号：第一个 id 大于给出 id 的数据行；表没有 id 字段、没给整数 id
+        或给出的 id 不小于全部已有 id 时返回 None（追加到表尾）。"""
+        id_field = {str(item["name"]).lower(): item for item in structure.fields}.get("id")
+        id_key = next((key for key in data if str(key).lower() == "id"), None)
+        if id_field is None or id_key is None:
+            return None
+        try:
+            new_id = int(data[id_key])
+        except (ValueError, TypeError):
+            return None
+        column = id_field["column"]
+        for row_num, row in structure.rows:
+            try:
+                if column < len(row) and row[column] is not None and new_id < int(row[column]):
+                    return row_num
+            except (ValueError, TypeError):
+                continue
+        return None
 
     def update_row(self, table_name: str, row_index: Optional[int], data: Dict[str, Any],
                    sheet_name: str = None, key: Any = None, lang: Any = None) -> bool:
@@ -3175,9 +3167,11 @@ class LubanConfigHelper:
             print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
 
+        if rows:
+            self._print_location_hint(located)
         success_count = 0
-        for index, data in enumerate(rows):
-            if self._add_row(located, data, target_hint=index == 0):
+        for data in rows:
+            if self._report_upsert(located, data):
                 success_count += 1
 
         print(f"✓ 批量添加完成: {success_count}/{len(rows)} 行数据")
@@ -3250,13 +3244,14 @@ class LubanConfigHelper:
             print(f"错误: 未找到表 {table_name} 的数据文件")
             return False
 
+        self._print_location_hint(located)
         success_count = 0
-        for index, row in enumerate(rows):
+        for row in rows:
             if not isinstance(row, dict):
                 print(f"警告: 跳过非对象行: {row}")
                 continue
             data = {k: v for k, v in row.items() if not str(k).startswith("_")}
-            if self._add_row(located, data, target_hint=index == 0):
+            if self._report_upsert(located, data):
                 success_count += 1
 
         print(f"✓ 导入完成: {success_count}/{len(rows)} 行")
@@ -5077,9 +5072,20 @@ def _parse_fields_arg(fields_str: str) -> list:
             print(f"错误: JSON 解析失败: {e}")
             return []
 
-    # CSV 简写格式: name:type:comment,name:type:comment
+    # CSV 简写格式: name:type:comment,name:type:comment；只在方括号、圆括号外的逗号处切分，
+    # 类型里的 #range=[0,255]、(list#sep=,) 保持完整
+    items, depth, start = [], 0, 0
+    for index, char in enumerate(fields_str):
+        if char in "[(":
+            depth += 1
+        elif char in "])":
+            depth = max(depth - 1, 0)
+        elif char == "," and depth == 0:
+            items.append(fields_str[start:index])
+            start = index + 1
+    items.append(fields_str[start:])
     fields = []
-    for field_str in fields_str.split(","):
+    for field_str in items:
         parts = field_str.split(":")
         if not parts[0].strip():
             continue

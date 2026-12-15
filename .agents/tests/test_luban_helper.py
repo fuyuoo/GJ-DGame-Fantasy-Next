@@ -496,6 +496,107 @@ class RowKeyTests(RegistryTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.data_rows("通用/a.xlsx", "通用"), [])
 
+    def test_row_add_insert_uses_sheet_model(self):
+        """智能插入按横表模型找行：`##` 注释行和空行不算数据，表尾 A 列独占的 `##` 行之后才追加。"""
+        self.write_registry((None, "TbKey", "Key", True, "key.xlsx", None, None, None, None, None, None))
+        self.write_sheet("key.xlsx", "Sheet", [("##var", "Id", "Name"), ("##type", "int", "string"),
+                                               ("##group",), ("##", "编号", "名称"),
+                                               (None, 1, "一"), ("##", "注", "中间注释"), (None, None, None),
+                                               (None, 5, "五"), ("##",)], max_column=8)
+
+        for key in (3, 9):
+            code, output = self.run_helper("add", "TbKey", "--data", json.dumps({"Id": key, "Name": str(key)}))
+            self.assertEqual(code, 0)
+            self.assertIn(f"✓ 已添加数据行（ID: {key}）", output)
+
+        workbook = openpyxl.load_workbook(self.data / "key.xlsx")
+        rows = [row[:3] for row in workbook.active.iter_rows(min_row=5, values_only=True)]
+        workbook.close()
+        self.assertEqual(rows, [(None, 1, "一"), ("##", "注", "中间注释"), (None, None, None), (None, 3, "3"),
+                                (None, 5, "五"), ("##", None, None), (None, 9, "9")])
+
+
+class UpsertOutcomeTests(RegistryTestCase):
+    """直接调用按主键 upsert 的函数：四种结果、null 清格、短数组只比给出的列；函数本身不打印。"""
+
+    write_data = RowKeyTests.write_data
+    data_rows = RowKeyTests.data_rows
+
+    def setUp(self):
+        super().setUp()
+        self.write_registry((None, "TbKey", "Key", True, "key.xlsx", None, None, None, None, None, None),
+                            (None, "TbMerge", "Merge", True, "TbMerge.xlsx", None, None, None, None, None, None))
+        self.write_data("key.xlsx", {"Sheet": [(1, "一"), (2, "二")]})
+        self.write_sheet("TbMerge.xlsx", "界面文本", ArrayContinuationTests.MERGE, max_column=11)
+        self.helper = self.module.LubanConfigHelper(str(self.data), str(Path(self.tmp.name) / ".luban_cache"))
+
+    def upsert(self, table, data, update=False, lang=None):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            outcome = self.helper._upsert_row(self.helper._locate(table), data, update, lang)
+        self.assertEqual(output.getvalue(), "")
+        return outcome
+
+    def test_four_outcomes(self):
+        before = (self.data / "key.xlsx").read_bytes()
+        outcome = self.upsert("TbKey", {"Id": 1, "Name": "一"})
+        self.assertEqual((outcome.kind, outcome.key_text, outcome.where), ("skipped", "Id=1", "key.xlsx@Sheet 第 5 行"))
+        outcome = self.upsert("TbKey", {"Id": 2, "Name": "贰"})
+        self.assertEqual((outcome.kind, outcome.diffs), ("conflict", [("Name", "二", "贰")]))
+        self.assertEqual((self.data / "key.xlsx").read_bytes(), before)
+
+        outcome = self.upsert("TbKey", {"Id": 2, "Name": "贰"}, update=True)
+        self.assertEqual((outcome.kind, outcome.where, outcome.written), ("updated", "key.xlsx@Sheet 第 6 行", ["Id", "Name"]))
+        self.assertEqual(self.upsert("TbKey", {"Id": 3, "Name": "三"}).kind, "appended")
+        self.assertEqual(self.data_rows("key.xlsx"), [(1, "一"), (2, "贰"), (3, "三")])
+
+    def test_null_clears_and_short_array(self):
+        outcome = self.upsert("TbKey", {"Id": 1, "Name": None}, update=True)
+        self.assertEqual((outcome.kind, outcome.written), ("updated", ["Id", "Name"]))
+        self.assertEqual(self.data_rows("key.xlsx"), [(1, None), (2, "二")])
+        self.assertEqual(self.upsert("TbKey", {"Id": 1, "Name": None}).kind, "skipped")
+
+        # 已有 ["背包", "Backpack"]：短数组只比首列；首列不同只报这一列
+        self.assertEqual(self.upsert("TbMerge", {"ID": 1, "Content": ["背包"]}).kind, "skipped")
+        outcome = self.upsert("TbMerge", {"ID": 1, "Content": ["书包"]})
+        self.assertEqual((outcome.kind, outcome.diffs), ("conflict", [("Content[中国]", "背包", "书包")]))
+
+    def test_write_errors_raise(self):
+        self.write_data("key.xlsx", {"Sheet": [(1, "一"), (1, "壹")]})
+        with self.assertRaisesRegex(self.module.RowWriteError, "Id=1 出现在 2 处"):
+            self.upsert("TbKey", {"Id": 1, "Name": "一"})
+        with self.assertRaisesRegex(self.module.RowWriteError, "超过"):
+            self.upsert("TbMerge", {"ID": 3, "Content": ["a", "b", "c"]})
+
+
+class BeanFieldsTests(RegistryTestCase):
+    """`bean add --fields` 简写只在括号外的逗号处切分；`bean get` 显示 Bean 与字段的 group。"""
+
+    COMMAND = "bean"
+
+    def test_fields_keep_bracketed_commas_and_group(self):
+        workbook = openpyxl.Workbook()
+        sheet = workbook.active
+        sheet.append(("##var", "full_name", "parent", "valueType", "sep", "alias", "comment", "group", "tags",
+                      "*fields"))
+        sheet.append(("##var", None, None, None, None, None, None, None, None,
+                      "name", "alias", "type", "group", "comment", "tags", "variants"))
+        sheet.append(("##", "全名"))
+        sheet.append((None, "Old", None, 1, None, "旧", None, "c", None, "X", None, "int", "s", "横"))
+        workbook.save(self.data / "Defines/__beans__.xlsx")
+        workbook.close()
+
+        code, _ = self.run_helper("add", "Gift", "--fields",
+                                  "Level:int#range=[0,255]:等级:c,Rate:(int#range=[0,10000]):万分比,Name:string:名称")
+        self.assertEqual(code, 0)
+        _, output = self.run_helper("get", "Gift")
+        self.assertEqual([(f["name"], f["type"], f["comment"], f["group"]) for f in json.loads(output)["fields"]],
+                         [("Level", "int#range=[0,255]", "等级", "c"), ("Rate", "(int#range=[0,10000])", "万分比", ""),
+                          ("Name", "string", "名称", "")])
+        _, output = self.run_helper("get", "Old")
+        bean = json.loads(output)
+        self.assertEqual((bean["group"], bean["fields"][0]["group"]), ("c", "s"))
+
 
 class VerticalLayoutTests(RegistryTestCase):
     """竖表（mode=one）按工程现有版式生成与读取；--key 是字段名，只改值列。"""

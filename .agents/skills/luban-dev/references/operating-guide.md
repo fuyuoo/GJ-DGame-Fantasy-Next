@@ -117,7 +117,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：
 - `name`（位置参数）— Bean 全名（包含模块）
-- `--fields`: 字段定义，格式 `name:type:comment,name2:type2:comment2` 或 JSON 数组
+- `--fields`: 字段定义，格式 `name:type:comment:group,name2:type2:comment2`（comment、group 可选）或 JSON 数组；只在方括号、圆括号外的逗号处切分，`int#range=[0,255]` 可直接写，`list,int` 这类括号外带逗号的类型用 JSON
 - `--file`: 从 JSON 文件读取字段定义
 - `--parent`: 父类名称（可选）
 - `--comment`: Bean 注释（可选）
@@ -419,9 +419,9 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **写入位置**：多文件或多 Sheet 的表（如 TbTextConfig）不给 `--target` 时仍写 helper 缺省解析到的位置，并提示可用 `--target`（`batch rows`、`import` 只提示一次）。这类表的票证据里，重放命令必须带 `--target`：行在 `main` 上还不存在时，不带就会落进缺省位置。
 
-**智能插入**：添加数据行时必须紧接最后一条实际数据，不能使用工作表 `max_row` 把数据放到预格式化空白区；存在数值 `id` 主键时按升序插入到合适位置。操作遵循最小改动原则，只修改目标表和目标行。
-- ID 最大 → 追加到末尾
-- ID 在中间 → 插入到合适位置
+**智能插入**：数据行按横表模型认定（`##` 注释行与空行不算），存在数值 `id` 字段时按升序插入到合适位置。操作遵循最小改动原则，只修改目标表和目标行。
+- ID 在中间 → 插到第一条 ID 更大的数据行之前
+- ID 最大或没有数值 ID → 写在最后一个非空行（含 `##` 注释行）之后，表尾预格式化的空白行不算
 
 ### row update - 更新数据行
 ```bash
@@ -680,11 +680,11 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `*fields` 列（J列开始）= 字段数据
 
 ```
-| ##var | full_name          | parent | valueType | alias | sep | comment | tags | group | *fields      |
+| ##var | full_name          | parent | valueType | sep | alias | comment | group | tags | *fields      |
 |-------|-------------------|--------|-----------|-------|-----|---------|------|-------|--------------|
 | ##var | name              | alias  | type      | group | comment | tags | variants |            |
 | ##    | 全名              | 父类   | 是否值类型 | 别名  | 分隔符 | 字段名  | 别名 | 类型  | 分组 | 注释 |
-|       | test.TestBean1    |        |           |       |     | 测试Bean |      | c     | x1 | int | 最高品质 |
+|       | test.TestBean1    |        |           |       |     | 测试Bean | c    |       | x1 | int | 最高品质 |
 |       |                   |        |           |       |     |         |      |       | x2 | string | 黑色的 |
 ```
 
