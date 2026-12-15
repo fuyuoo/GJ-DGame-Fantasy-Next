@@ -137,7 +137,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 `mongod.exe` 的查找顺序与退出码同上；只有 `Full` 与 `SkipCompile` 查找，且在触碰 Editor 之前完成，`CompileOnly`、`PrecheckOnly` 不查找也不启动隔离库和服务。
 
-`-TimeoutSeconds` 是整次运行的总期限，省略时取规则文件的 `onlineDeadlineSeconds`（2400 秒，全量约 187 条用例实测 1090–1140 秒）。每次等待（含每段的状态文件等待）只用剩余时间，用尽时 blocked，`blocked:` 行报出所在阶段与等待名。
+`-TimeoutSeconds` 是整次运行的总期限，省略时取规则文件的 `onlineDeadlineSeconds`。每次等待（含每段的状态文件等待）只用剩余时间，用尽时 blocked，`blocked:` 行报出所在阶段与等待名。
 
 脚本在编译前、编译重载后、服务启动后和每段 PlayMode 启动前各核对一次：`-ProjectPath` 和 Editor 的 `projectPath` 都是本检出的 `GameUnity`，Editor 为 `ready`，`test status` 空闲，`scene list_open` 的每条记录都有布尔 `isDirty` 且都为 false（含未命名场景），没有别人的联机夹具。上一轮已结束的结果（含失败）只表示空闲，不当作本轮结果。任一项不符、响应为空或无法解析、查询断连或超时，都以退出码 2 结束，不保存或丢弃场景，不重发编译或测试，不取消测试，不重启 Editor。编译前失败时不启动隔离库和服务；之后失败时只按原流程收尾本次自建的夹具和进程，失败轮数据库照常保留。编译重载期间只读查询允许连续失败若干次，`compilationFailed` 短暂残留时只有限重查只读状态。`script recompile` 非零退出且回 `failed`、编译确认有错时退出码 1，其余无法识别的非零响应退出码 2。
 
