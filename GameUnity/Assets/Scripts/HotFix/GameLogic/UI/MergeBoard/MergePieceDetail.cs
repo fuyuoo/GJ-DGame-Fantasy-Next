@@ -44,9 +44,12 @@ namespace GameLogic
         public readonly int Count;
         /// <summary>订单状态；产物卡恒为 <see cref="MergeDetailOrderStatus.None"/>。</summary>
         public readonly MergeDetailOrderStatus Order;
-        /// <summary>链卡在货架出售且有剩余：显示购买按钮与 <see cref="MergeShelfSale.Price"/>；产物卡恒为假。</summary>
+        /// <summary>
+        /// 链卡有报价：显示购买按钮与 <see cref="MergeShelfSale.Price"/>。报价是显示批次里的真实在售，或直购在飞时暂留的上次报价
+        /// （此时货架上可能已售罄、过期或下架）；产物卡恒为假。
+        /// </summary>
         public readonly bool OnSale;
-        /// <summary>在售的那一格（格下标、当前价、货架版本），直购按它提交；不在售时为默认值。</summary>
+        /// <summary>报价（格下标、价、货架批次），直购按它提交；暂留时是上次显示的旧报价，可能属于旧批次。没有报价时为默认值。</summary>
         public readonly MergeShelfSale Sale;
 
         public MergeDetailCard(int pieceId, int count, MergeDetailOrderStatus order, bool onSale = false, MergeShelfSale sale = default)
@@ -133,11 +136,12 @@ namespace GameLogic
         private readonly IMergeBoardTexts m_texts;
         private readonly List<int> m_stack = new();
         private readonly MergePieceDetailData m_data = new();
-        // 正在从链卡提交（提交到收到提交回调之间）。
+        // 正在从链卡提交。依赖会话在提交内同步回调（Submit 返回前已经调过 TrackDirectBuy），提交返回即复位。
         private bool m_buying;
         // 链卡直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时查不到在售的链卡暂留上次报价。
         private readonly HashSet<IMergeQuery> m_purchases = new();
-        // 每张链卡上次显示的在售格（格、价、批次）；直购全部落地后的那次重算清空。
+        // 每张链卡上次显示的报价（格、价、批次）；直购全部落地后的那次重算清空。
+        // 暂留对全部链卡生效、不区分是哪笔直购：spec #326「兑现」要求保持现有作用范围，不改为按棋子独立暂留。
         private readonly Dictionary<int, MergeShelfSale> m_sales = new();
 
         public MergePieceDetail(IMergePieceDetailConfig config, IMergeBoardTexts texts)
@@ -180,7 +184,8 @@ namespace GameLogic
 
         /// <summary>
         /// 链卡的购买按钮：按这张卡显示的在售格（批次、格下标）经 <paramref name="submit"/> 提交买货架棋子，
-        /// 提交期间被接受的那笔登记为直购（见 <see cref="Accept"/>）。页面没开或卡不在售时不提交。返回是否被接受。
+        /// 提交期间被接受的那笔登记为直购（见 <see cref="TrackDirectBuy"/>）。页面没开或卡不在售时不提交。返回是否被接受。
+        /// 无论接受、拒绝、被拦截还是提交中抛出异常，返回后提交来源都已复位，不会把下一笔普通购买认成直购。
         /// </summary>
         public bool Buy(int pieceId, MergeDetailSubmit submit, out MergeRejection rejection)
         {
@@ -190,13 +195,21 @@ namespace GameLogic
                 return false;
 
             m_buying = true;
-            bool accepted = submit(MergeCommand.BuyShelfPiece(card.Sale.Revision, card.Sale.Slot), out rejection);
-            m_buying = false;
-            return accepted;
+            try
+            {
+                return submit(MergeCommand.BuyShelfPiece(card.Sale.Revision, card.Sale.Slot), out rejection);
+            }
+            finally
+            {
+                m_buying = false;
+            }
         }
 
-        /// <summary>棋盘接受了一笔提交（表现入队前）：链卡发起的买货架提交登记为待落地直购。</summary>
-        public void Accept(MergeCommitted commit)
+        /// <summary>
+        /// 棋盘接受了一笔要入队播放的提交（入队前）：链卡发起的买货架提交登记为待落地直购，其他提交忽略。
+        /// 棋盘页即时显示（不入队）的提交不经这里；买货架的入仓不是即时事件，必定入队，所以不会漏登记。
+        /// </summary>
+        public void TrackDirectBuy(MergeCommitted commit)
         {
             if (m_buying && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
                 m_purchases.Add(commit.After);
@@ -205,7 +218,10 @@ namespace GameLogic
         /// <summary>一件入仓落地：按生效后的状态核销对应的那笔直购，其他入仓不影响。</summary>
         public void Land(IMergeQuery after) => m_purchases.Remove(after);
 
-        /// <summary>跳到终态（切后台、恢复、关页）：丢掉全部待落地直购，下次重算按最新货架。</summary>
+        /// <summary>
+        /// 棋盘页跳到终态（见 <see cref="MergeBoardViewLogic.SkipToLatest"/>：关闭棋盘界面、切后台、快照恢复、读档、清空）：
+        /// 丢掉全部待落地直购，下次重算按最新货架。只关详情页不调用，已接受的直购照常等落地（见 <see cref="Clear"/>）。
+        /// </summary>
         public void SkipToLatest() => m_purchases.Clear();
 
         /// <summary>
@@ -245,7 +261,7 @@ namespace GameLogic
         /// <summary>
         /// 按最新逻辑状态填写栈顶这一层；<paramref name="orders"/> 是订单栏这次重算的订单卡。
         /// 每张链卡在显示批次里有在售格时立即换成 <see cref="MergeGame.TryFindShelfSale"/> 的格、价与批次（直购在飞也换）；
-        /// 查不到在售、但仍有直购未落地时暂留上次的格、价与批次；两者都没有则不显示按钮。
+        /// 查不到在售、但仍有直购未落地时暂留上次的格、价与批次（任一笔未落地即对全部链卡生效）；两者都没有则不显示按钮。
         /// </summary>
         public MergePieceDetailData Build(MergeRules rules, IMergeQuery state, IReadOnlyList<MergeOrderViewData> orders,
             MergeDetailShelf shelf)

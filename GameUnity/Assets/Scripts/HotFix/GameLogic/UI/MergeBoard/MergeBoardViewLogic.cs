@@ -1030,7 +1030,7 @@ namespace GameLogic
             // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
             m_shown.Modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
             // 链卡直购先登记再入队：入队引发的同步重算或落地已按待落地直购暂留报价。
-            m_detail.Accept(commit);
+            m_detail.TrackDirectBuy(commit);
             m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation));
         }
 

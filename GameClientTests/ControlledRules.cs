@@ -82,6 +82,8 @@ internal static class ControlledRules
     public static readonly int[] ShelfLimits = [1, 2, 2, 3, 3, 3];
     public const int ShelfRefreshSeconds = 21600;
     public const int ShelfDiscountRate = 3000;
+    /// <summary>货架付费刷新的阶梯价（spec #200 正式值），<see cref="Shop"/> 与 <see cref="ShelfShop"/> 共用。</summary>
+    public static readonly int[] ShelfRefreshPrices = [10, 20, 30, 50];
 
     /// <summary>
     /// 商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
@@ -92,7 +94,7 @@ internal static class ControlledRules
         new(staminaProductId: StaminaProduct, staminaPerPurchase: 100, staminaFreePurchases: 1,
             staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000,
             shelf: shelf ?? new MergeShelfSettings(unlockDay: 99, refreshSeconds: ShelfRefreshSeconds,
-                refreshPrices: [10, 20, 30, 50], purchaseLimits: ShelfLimits, fallbackPool: [], lastOneWeight: 3,
+                refreshPrices: ShelfRefreshPrices, purchaseLimits: ShelfLimits, fallbackPool: [], lastOneWeight: 3,
                 lowerLevelChance: 5000, discountSlotWeights: [50, 35, 15],
                 discounts: [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
 
@@ -101,7 +103,7 @@ internal static class ControlledRules
     /// 货架总是兜底池洗牌后的 6 个）；每批恰好 2 格打折，折扣都是 3000（角标“-70%”）。体力商品同 <see cref="Shop"/>。
     /// </summary>
     public static MergeShopSettings ShelfShop(int unlockDay = 1) =>
-        Shop(new MergeShelfSettings(unlockDay: unlockDay, refreshSeconds: ShelfRefreshSeconds, refreshPrices: [10, 20, 30, 50],
+        Shop(new MergeShelfSettings(unlockDay: unlockDay, refreshSeconds: ShelfRefreshSeconds, refreshPrices: ShelfRefreshPrices,
             purchaseLimits: ShelfLimits, fallbackPool: ShelfPool, lastOneWeight: 3, lowerLevelChance: 5000,
             discountSlotWeights: [0, 0, 1], discounts: [new(ShelfDiscountRate, 1)]));
 
@@ -134,6 +136,11 @@ internal static class ControlledRules
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: drops, emitter: null);
+        // 可上货架的产品：有商城钻石价，可删除，合成不掉落。
+        MergePiece ShelfProduct(int id, int chain, int level, int result, int price) =>
+            new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: price,
+                afterMergeDrops: [], emitter: null);
         MergePiece Resource(int id, RewardType type, int chain, int level, int result, int value) =>
             new(id: id, kind: PieceKind.Resource, resourceType: type, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
@@ -169,14 +176,10 @@ internal static class ControlledRules
                 Resource(GoldResourceTop, RewardType.Gold, 9, 2, 0, 2),
                 EmitterPiece(Emitter, 6, EmitMode.Manual, Produced, 2, emitterDepleted, emitterLayers),
                 EmitterPiece(AutoEmitter, 7, EmitMode.Auto, Plain, autoUses),
-                .. ShelfPool.Select((id, index) => new MergePiece(id: id, kind: PieceKind.Product, resourceType: null,
-                    level: id == ShelfChainTop ? 2 : 1, chainId: 10 + index, mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0,
-                    disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: ShelfPrices[index], afterMergeDrops: [], emitter: null)),
+                .. ShelfPool.Select((id, index) => ShelfProduct(id, 10 + index, id == ShelfChainTop ? 2 : 1, 0, ShelfPrices[index])),
                 Product(ShelfChainLow, 15, 1, ShelfChainTop),
-                .. new[] { OrderShelfLow, OrderShelfTop }.Select((id, index) => new MergePiece(id: id, kind: PieceKind.Product,
-                    resourceType: null, level: index + 1, chainId: 16, mergeResultId: id == OrderShelfLow ? OrderShelfTop : 0,
-                    resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0,
-                    shopDiamondPrice: OrderShelfPrices[index], afterMergeDrops: [], emitter: null)),
+                ShelfProduct(OrderShelfLow, 16, 1, OrderShelfTop, OrderShelfPrices[0]),
+                ShelfProduct(OrderShelfTop, 16, 2, 0, OrderShelfPrices[1]),
                 Prerequisite(PrerequisiteLow, 1, PrerequisiteLow + 1), Prerequisite(PrerequisiteLow + 1, 2, PrerequisiteLow + 2),
                 Prerequisite(PrerequisiteLow + 2, 3, FirstStageEmitter),
                 StageEmitter(FirstStageEmitter, 4, ProducingEmitter, Plain),
