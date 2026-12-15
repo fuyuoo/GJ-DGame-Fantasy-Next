@@ -2478,12 +2478,16 @@ class LubanConfigHelper:
         return {"file": str(path), "fields": model.fields,
                 "rows": [{item["name"]: self._field_value(row, item) for item in row_fields} for _, row in model.rows]}
 
-    @staticmethod
-    def _data_row_num(structure: LubanSheetStructure, row_index: int) -> Optional[int]:
-        """行索引（row list 的 _index）对应的 Excel 行号；越界时打印有效范围并返回 None。"""
-        count = len(structure.rows)
+    def _data_row_num(self, location: DataLocation, row_index: int) -> Optional[int]:
+        """行索引（row list 的 _index）对应的 Excel 行号；越界时打印有效范围并返回 None。
+
+        与读命令一样经 _read_sheet（缓存值）建模，字段列只有无缓存值的公式时两侧都算空行；竖表没有数据行。
+        """
+        model = self._read_sheet(location.path, location.sheet)
+        rows = model.rows if isinstance(model, LubanSheetStructure) else []
+        count = len(rows)
         if 0 <= row_index < count:
-            return structure.rows[row_index][0]
+            return rows[row_index][0]
         valid = f"有效范围 0..{count - 1}（同 row list 的 _index）" if count else "表没有数据行"
         print(f"错误: 行索引 {row_index} 超出范围，{valid}")
         return None
@@ -2965,7 +2969,7 @@ class LubanConfigHelper:
             wb, sheet = opened
 
             structure = self._parse_luban_sheet(sheet)
-            target_row = self._data_row_num(structure, row_index)
+            target_row = self._data_row_num(selected, row_index)
             if target_row is None:
                 wb.close()
                 return False
@@ -3064,7 +3068,7 @@ class LubanConfigHelper:
                 return False
             wb, sheet = opened
 
-            target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
+            target_row = self._data_row_num(located.selected, row_index)
             if target_row is None:
                 wb.close()
                 return False
@@ -4150,7 +4154,7 @@ class LubanConfigHelper:
             return False
         wb, sheet = opened
 
-        target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
+        target_row = self._data_row_num(located.selected, row_index)
         if target_row is None:
             wb.close()
             return False
@@ -4183,7 +4187,7 @@ class LubanConfigHelper:
             return False
         wb, sheet = opened
 
-        target_row = self._data_row_num(self._parse_luban_sheet(sheet), row_index)
+        target_row = self._data_row_num(located.selected, row_index)
         if target_row is None:
             wb.close()
             return False

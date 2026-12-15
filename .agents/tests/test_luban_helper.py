@@ -898,6 +898,20 @@ class SheetModelTests(RegistryTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.item_rows(), [(None, 1, "一"), self.BLANK, self.BLANK])
 
+    def test_formula_row_index(self):
+        """字段列只有无缓存值的公式（openpyxl 写入、未经 Excel 重算）：读写两侧都算空行，索引 1 仍命中 Id=2。"""
+        self.write_item((None, 1, "一"), (None, "=1+1", None), (None, 2, "二"))
+
+        self.assertEqual([row["Id"] for row in self.json_output("row", "list", "TbItem")], [1, 2])
+        code, _ = self.run_helper("row", "update", "TbItem", "1", "--data", '{"Name": "二改"}')
+        self.assertEqual(code, 0)
+        code, _ = self.run_helper("tag", "add", "TbItem", "1", "T")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.item_rows(), [(None, 1, "一"), (None, "=1+1", None), ("#T", 2, "二改")])
+        code, _ = self.run_helper("row", "delete", "TbItem", "1", "--force")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.item_rows(), [(None, 1, "一"), (None, "=1+1", None), self.BLANK])
+
     def test_index_out_of_range(self):
         self.write_item((None, 1, "一"), self.BLANK, (None, 2, "二"))
         before = (self.data / "TbItem.xlsx").read_bytes()
