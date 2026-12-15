@@ -3,31 +3,23 @@ using Launcher;
 
 namespace Procedure
 {
+    /// <summary>
+    /// 7 - 候选已完整校验并登记为待试（#297）。本次运行仍用已加载的版本，下次冷启动才试用。
+    /// </summary>
     public sealed class DownloadOverProcedure : ProcedureBase
     {
         public override bool UseNativeDialog { get; }
 
-        private bool m_needClearCache;
-
         public override void OnEnter()
         {
-            DLogger.Info("======== 7-下载热更补丁完成 ========");
-            // 下载完成...
+            DLogger.Info("======== 7-整版候选已就绪 ========");
+            // 新版本已就绪，下次启动生效
             LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Download_Over_Tips);
-            // 下载完成保存一下本地资源版本号
-            Utility.PlayerPrefsUtil.SetString(UpdateUIDefine.Instance.Game_Version_Key, m_resourceModule.PackageVersion);
         }
 
         public override void OnUpdate(float elapseSeconds, float realElapseSeconds)
         {
-            if (m_needClearCache)
-            {
-                SwitchState<ClearCacheProcedure>();
-            }
-            else
-            {
-                SwitchState<PreloadProcedure>();
-            }
+            SwitchState<ClearCacheProcedure>();
         }
     }
 }

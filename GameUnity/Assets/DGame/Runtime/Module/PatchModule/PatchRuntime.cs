@@ -1,0 +1,117 @@
+using System;
+using System.IO;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace DGame.Patch
+{
+    /// <summary>
+    /// 启动流程使用的补丁入口（#297）：按 UpdateSettings 组装范围、本地目录与补丁站读取。
+    /// 渠道、环境或验签公钥任一为空时不启用，Host 模式只用内置基线。
+    /// </summary>
+    public static class PatchRuntime
+    {
+        private static PatchStore s_store;
+        private static PatchPreparer s_preparer;
+
+        public static bool Enabled
+        {
+            get
+            {
+                var settings = Settings.UpdateSettings;
+                return !string.IsNullOrEmpty(settings.PatchChannel) && !string.IsNullOrEmpty(settings.PatchEnvironment) &&
+                       !string.IsNullOrEmpty(settings.PatchPublicKey);
+            }
+        }
+
+        public static PatchStore Store => s_store ??= CreateStore();
+
+        public static PatchPreparer Preparer => s_preparer ??= new PatchPreparer(Store, new PatchSettings
+        {
+            Sources = new[] { Settings.UpdateSettings.GetResDownloadPath(), Settings.UpdateSettings.GetFallbackResDownloadPath() },
+            TimeoutSeconds = Settings.UpdateSettings.PatchTimeoutSeconds,
+            ReserveBytes = Settings.UpdateSettings.PatchReserveMegabytes * 1048576L,
+        }, new UnityPatchTransport(), new DevicePatchDisk());
+
+        /// <summary>本次启动选中的版本；InitPackageProcedure 写入，之后只读。</summary>
+        public static PatchBoot Boot { get; private set; }
+
+        /// <summary>最近一次入口检查，CreateDownloaderProcedure 写入、DownloadFileProcedure 读取。</summary>
+        public static PatchCheck LastCheck { get; set; }
+
+        public static PatchBoot SelectBoot()
+        {
+            Boot = Enabled ? Store.SelectBoot() : new PatchBoot { Release = PatchProtocol.BUILTIN, Reason = "未配置补丁入口" };
+            if (Enabled)
+            {
+                Preparer.Running = Boot.Release;
+            }
+            return Boot;
+        }
+
+        private static PatchStore CreateStore()
+        {
+            var settings = Settings.UpdateSettings;
+            var scope = new PatchScope
+            {
+                Channel = settings.PatchChannel,
+                Environment = settings.PatchEnvironment,
+                PackageName = settings.PackageName,
+                ApplicationId = Application.identifier,
+                HostVersion = Application.version,
+                PublicKeyXml = settings.PatchPublicKey,
+            };
+            return new PatchStore(Path.Combine(Application.persistentDataPath, "DGamePatch", scope.Environment, scope.Channel), scope);
+        }
+    }
+
+    /// <summary>UnityWebRequest 读取补丁站：不跟随重定向，超时与取消都会中止请求。</summary>
+    public sealed class UnityPatchTransport : IPatchTransport
+    {
+        public async UniTask<PatchResponse> GetAsync(string url, int timeoutSeconds, CancellationToken cancellationToken)
+        {
+            using (var request = UnityWebRequest.Get(url))
+            {
+                request.timeout = timeoutSeconds;
+                request.redirectLimit = 0;
+                try
+                {
+                    await request.SendWebRequest().WithCancellation(cancellationToken);
+                }
+                catch (UnityWebRequestException)
+                {
+                    // 结果在下面按 request.result 分类。
+                }
+                switch (request.result)
+                {
+                    case UnityWebRequest.Result.Success:
+                        return PatchResponse.Of(request.downloadHandler.data);
+                    case UnityWebRequest.Result.ProtocolError:
+                        return PatchResponse.Fail(request.responseCode == 404 ? PatchNetError.NotFound : PatchNetError.Http, $"HTTP {request.responseCode}");
+                    default:
+                        bool timeout = request.error != null && request.error.IndexOf("timeout", StringComparison.OrdinalIgnoreCase) >= 0;
+                        return PatchResponse.Fail(timeout ? PatchNetError.Timeout : PatchNetError.Offline, request.error);
+                }
+            }
+        }
+    }
+
+    /// <summary>可用空间：Android 用 StatFs，其余平台用所在磁盘。</summary>
+    public sealed class DevicePatchDisk : IPatchDisk
+    {
+        public long AvailableBytes(string path)
+        {
+            Directory.CreateDirectory(path);
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using (var statFs = new AndroidJavaObject("android.os.StatFs", path))
+            {
+                return statFs.Call<long>("getAvailableBytes");
+            }
+#else
+            return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))).AvailableFreeSpace;
+#endif
+        }
+    }
+}

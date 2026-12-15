@@ -1,66 +1,76 @@
-﻿using System;
+﻿using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
+using DGame.Patch;
 using Launcher;
-using UnityEngine;
-using YooAsset;
 
 namespace Procedure
 {
     /// <summary>
-    /// 5 - 创建热更资源下载器
+    /// 5 - 读签名入口，决定是否准备整版候选（#297）。读不到或不可信时可重试，也可继续使用本机完整版本。
     /// </summary>
     public sealed class CreateDownloaderProcedure : ProcedureBase
     {
         public override bool UseNativeDialog { get; }
 
-        private int m_curTryCnt;
-        private const int MAX_TRY_COUNT = 3;
-        private ResourceDownloaderOperation m_downloader;
-        private int m_totalDownloadCnt;
-        private float m_totalSizeMb;
+        private CancellationTokenSource m_cancellation;
 
         public override void OnEnter()
         {
-            DLogger.Info("======== 5-创建热更资源下载器 ========");
-            // 创建补丁下载器...
+            DLogger.Info("======== 5-检查整版补丁入口 ========");
+            if (!PatchRuntime.Enabled)
+            {
+                SwitchState<PreloadProcedure>();
+                return;
+            }
+            // 检查新版本...
             LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Create_Downloader_Begin_Tips);
-            CreateDownloader().Forget();
+            m_cancellation = new CancellationTokenSource();
+            Check(m_cancellation.Token).Forget();
         }
 
-        private async UniTaskVoid CreateDownloader()
+        public override void OnExit()
         {
-            await UniTask.Delay(TimeSpan.FromSeconds(0.5f));
-
-            m_downloader = m_resourceModule.CreateResourceDownloader();
-
-            if (m_downloader.TotalDownloadCount == 0)
-            {
-                DLogger.Info("======== 没有资源需要下载 ========");
-                SwitchState<DownloadOverProcedure>();
-            }
-            else
-            {
-                DLogger.Info($"======== 总共找到了 {m_downloader.TotalDownloadCount} 个资源文件需要下载 ========");
-
-                // 需要下载新文件 则挂起流程系统
-                // 开发者需要在下载前检查磁盘空间
-                m_totalDownloadCnt = m_downloader.TotalDownloadCount;
-                long totalDownloadBytes = m_downloader.TotalDownloadBytes;
-                // 1 MB = 1024 KB = 1024 × 1024 = 1,048,576 Bytes
-                const float BYTES_PER_MB = 1024f * 1024f;
-                float sizeMB = totalDownloadBytes / BYTES_PER_MB;
-                m_totalSizeMb = Mathf.Clamp(sizeMB, 0.1f, float.MaxValue);
-                // 总共找到了 {0} 个补丁文件, 总大小为 {1}MB
-                LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(
-                        UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips, m_totalDownloadCnt, m_totalSizeMb),
-                    StartDownloadFiles, Application.Quit);
-            }
+            m_cancellation?.Cancel();
+            m_cancellation?.Dispose();
+            m_cancellation = null;
         }
 
-        private void StartDownloadFiles()
+        private async UniTaskVoid Check(CancellationToken cancellationToken)
         {
-            SwitchState<DownloadFileProcedure>();
+            var check = await PatchRuntime.Preparer.CheckAsync(cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            PatchRuntime.LastCheck = check;
+            switch (check.Kind)
+            {
+                case PatchCheckKind.Failed:
+                    DLogger.Warning($"======== 补丁入口检查失败 {check.Stage}：{check.Detail} ========");
+                    // 暂时无法确认新版本（{0}）：{1}，确定重试，取消继续使用本机版本
+                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Patch_Check_Failed_Tips, StageName(check.Stage), check.Detail),
+                        SwitchState<CreateDownloaderProcedure>, ContinueWithLocalVersion);
+                    break;
+
+                case PatchCheckKind.Download:
+                    DLogger.Info($"======== 候选 {check.Entry.Release}（代次 {check.Entry.Generation}）需要 {check.Missing.Count} 个文件 ========");
+                    // 发现新版本 {0}：{1} 个文件，共 {2:F1}MB，确定下载，取消继续使用本机版本
+                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips,
+                            check.Entry.Release, check.Missing.Count, check.MissingBytes / 1048576f),
+                        SwitchState<DownloadFileProcedure>, ContinueWithLocalVersion);
+                    break;
+
+                case PatchCheckKind.Ready:
+                    DLogger.Info($"======== 候选 {check.Entry.Release} 已就绪，下次启动生效 ========");
+                    LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Download_Over_Tips);
+                    SwitchState<PreloadProcedure>();
+                    break;
+
+                default:
+                    SwitchState<PreloadProcedure>();
+                    break;
+            }
         }
     }
 }

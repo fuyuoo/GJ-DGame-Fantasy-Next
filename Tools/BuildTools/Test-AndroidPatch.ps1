@@ -3,7 +3,7 @@ param(
     [string] $B1Source = (Join-Path $HOME '.dgame-invite/client/bundles/Android/DefaultPackage/b1-282-main')
 )
 
-# 签名发布清单的隔离测试（#295）：只用系统临时目录下的隔离发布目录、受控模拟构建物和一次性测试密钥，
+# 签名发布清单的隔离测试（#295），含客户端 PatchProtocol.cs 读发布端产物的协议一致（#297）：只用系统临时目录下的隔离发布目录、受控模拟构建物和一次性测试密钥，
 # 不读真实私钥、不连测试服、不改仓库。每项输出 PASS/FAIL，结束时删除临时目录。退出码：0 全部通过；1 有失败。
 . (Join-Path $PSScriptRoot 'Patch/AndroidPatch.Common.ps1')
 $settings = Read-PatchUnitySettings
@@ -187,6 +187,52 @@ try {
     $b = Invoke-PatchSwitch $qa $store $settings 'builtin' 5 $testKey 'withdraw'
     Check '可撤回到 APK 内置基线' ($b.release -eq 'builtin' -and $null -eq $b.manifest -and @($b.withdrawn) -contains 'r1')
     Check '入口始终只有一份，发布目录有标记' ((Test-Path (Join-Path $store.Root $PatchMarker)) -and -not (Test-Path (Join-Path $store.Root '.entry.lock')))
+
+    '== 下载端协议一致（编译客户端 PatchProtocol.cs，读上面发布端写出的入口与清单）'
+    $clientSource = Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Module/PatchModule/PatchProtocol.cs'
+    Add-Type -Path $clientSource -IgnoreWarnings -WarningAction SilentlyContinue -ReferencedAssemblies @((Join-Path $PSHOME 'Newtonsoft.Json.dll'),
+        'System.Collections', 'System.Runtime', 'System.Security.Cryptography', 'System.Linq', 'netstandard', 'System.Runtime.Extensions') 3>$null
+    function Scope([string] $Channel = 'qa', [string] $Key = (Join-Path $work 'test.public.xml'), [string] $App = $settings.ApplicationId) {
+        $s = [DGame.Patch.PatchScope]::new()
+        $s.Channel = $Channel; $s.Environment = 'invite-test'; $s.PackageName = $settings.PackageName
+        $s.ApplicationId = $App; $s.HostVersion = $settings.BundleVersion; $s.PublicKeyXml = Get-Content -LiteralPath $Key -Raw
+        $s
+    }
+    function Client-Throws([string] $Name, [scriptblock] $Block, [string] $Pattern, [string] $Stage) {
+        try { & $Block | Out-Null; Check $Name $false '没有拒绝' }
+        catch {
+            $inner = $_.Exception.InnerException
+            Check $Name ($inner -is [DGame.Patch.PatchException] -and $inner.Message -like $Pattern -and "$($inner.Stage)" -eq $Stage) "$($inner.Stage)：$($inner.Message)"
+        }
+    }
+    $client = Scope
+    $prefix = "$($settings.ProjectName)/$PatchPlatform/"
+    Check '入口与版本文件地址与发布端布局一致' (($prefix + [DGame.Patch.PatchProtocol]::EntryKey('qa')) -eq $layout.EntryKey -and
+        ($prefix + [DGame.Patch.PatchProtocol]::ReleaseKey('qa', 'r1', 'release.json')) -eq $layout.ManifestKey)
+    Check '客户端密钥标识与发布端相同' ([DGame.Patch.PatchProtocol]::KeyId($client.PublicKeyXml) -eq (Get-PatchKeyId (Read-PatchPublicKey (Join-Path $work 'test.public.xml'))))
+    $clientEntry = [DGame.Patch.PatchProtocol]::ReadEntry($entryBytes, $client, 3)
+    Check '客户端读出发布端入口：代次、发布号、清单摘要' ($clientEntry.Generation -eq 3 -and $clientEntry.Release -eq 'r2' -and $clientEntry.ManifestSha256 -eq (Invoke-PatchVerify $qa $store $settings 'r2').ManifestSha)
+    $r2Manifest = [IO.File]::ReadAllBytes((Join-Path $store.Root (Get-PatchLayout $qa $settings 'r2').ManifestKey))
+    $clientRelease = [DGame.Patch.PatchProtocol]::ReadRelease($r2Manifest, $client, $clientEntry)
+    $served = @((Read-PatchEnvelope $r2Manifest $qa.PublicKey).Data.files)
+    Check '客户端读出发布端清单：文件、长度与摘要逐项相同' ($clientRelease.Files.Count -eq $served.Count -and
+        @(for ($i = 0; $i -lt $served.Count; $i++) { $f = $clientRelease.Files[$i]; if ($f.Path -ne $served[$i].path -or $f.Length -ne [long] $served[$i].length -or $f.Sha256 -ne $served[$i].sha256) { $f.Path } }).Count -eq 0) "$($clientRelease.Files.Count) 个"
+    $now = [DGame.Patch.PatchProtocol]::ReadEntry([IO.File]::ReadAllBytes((Join-Path $store.Root $entryKey)), $client, 5)
+    Check '客户端读出撤回到内置基线与撤回名单' ($now.IsBuiltin -and $now.Action -eq 'withdraw' -and @($now.Withdrawn) -contains 'r1' -and @($now.Withdrawn) -contains 'r2')
+    Client-Throws '客户端拒绝旧代次重放' { [DGame.Patch.PatchProtocol]::ReadEntry($oldBytes, $client, 3) } '旧代次重放*' 'Entry'
+    Client-Throws '客户端拒绝非可信公钥的签名' { [DGame.Patch.PatchProtocol]::ReadEntry($entryBytes, (Scope -Key (Join-Path $work 'other.public.xml')), 0) } '*不是可信公钥*' 'Entry'
+    Client-Throws '客户端拒绝被改过的入口' { [DGame.Patch.PatchProtocol]::ReadEntry((Get-PatchUtf8 ($envelope | ConvertTo-Json -Compress)), $client, 0) } '*签名与内容不符*' 'Entry'
+    Client-Throws '客户端拒绝错渠道' { [DGame.Patch.PatchProtocol]::ReadEntry($entryBytes, (Scope -Channel 'qa-fault'), 0) } '错渠道*' 'Entry'
+    $r1Manifest = [IO.File]::ReadAllBytes((Join-Path $store.Root $layout.ManifestKey))
+    Client-Throws '客户端拒绝与入口摘要不符的清单' { [DGame.Patch.PatchProtocol]::ReadRelease($r1Manifest, $client, $clientEntry) } '*摘要不符*' 'Manifest'
+    Client-Throws '客户端拒绝宿主不符的清单' { [DGame.Patch.PatchProtocol]::ReadRelease($r2Manifest, (Scope -App 'com.other.app'), $clientEntry) } '*本机为 com.other.app*' 'Host'
+    $sample = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Patch/patch-environments.sample.json') -Raw | ConvertFrom-Json
+    $asset = Get-Content -LiteralPath (Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Setting/UpdateSettings.asset') -Raw
+    $shipped = [ordered]@{}
+    foreach ($name in 'm_patchChannel', 'm_patchEnvironment', 'm_patchPublicKey') { $shipped[$name] = if ($asset -match "(?m)^  $name\: *(.*)$") { $Matches[1].Trim() } else { '' } }
+    Check '安装包补丁设置与发布模板一致：渠道、环境有对应样例，验签公钥同发布工具' (
+        @($sample.environments.PSObject.Properties.Value | Where-Object { $_.channel -eq $shipped.m_patchChannel -and $_.environment -eq $shipped.m_patchEnvironment }).Count -gt 0 -and
+        $shipped.m_patchPublicKey -eq (Get-Content -LiteralPath $PatchPublicKeyDefault -Raw).Trim()) "$($shipped.m_patchChannel)/$($shipped.m_patchEnvironment)"
 
     '== 命令行入口'
     $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Preview -Environment t-qa -Release r1 -EnvironmentFile $envFile 2>&1

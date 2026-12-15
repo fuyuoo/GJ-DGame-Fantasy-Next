@@ -28,6 +28,13 @@ namespace Procedure
             // DLogger.Info("======== InitPackage ========");
             try
             {
+                if (m_resourceModule.PlayMode == EPlayMode.HostPlayMode)
+                {
+                    // 整版补丁：先找到本机可启动的完整版本（已校验的可用版本，否则内置基线），补丁站不可达也能启动
+                    var boot = DGame.Patch.PatchRuntime.SelectBoot();
+                    m_resourceModule.BootPackageRoot = boot.PackageRoot;
+                    DLogger.Info($"======== 启动版本 {boot.Release}（{boot.Reason}）========");
+                }
                 var initOperation = await m_resourceModule.InitPackage(m_resourceModule.DefaultPackageName);
 
                 if (initOperation.Status == EOperationStatus.Succeed)

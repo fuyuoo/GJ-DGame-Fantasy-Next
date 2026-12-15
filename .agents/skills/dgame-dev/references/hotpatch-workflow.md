@@ -104,7 +104,16 @@ LaunchProcedure → SplashProcedure → InitPackageProcedure → InitResourcePro
 → PreloadProcedure → LoadAssemblyProcedure → StartGameProcedure
 ```
 
-上面的版本、清单、下载器、下载、清缓存步骤主要落在 `InitResourceProcedure`、`CreateDownloaderProcedure`、`DownloadFileProcedure`（进度回调用 `DownloadUpdateCallback`）与 `ClearCacheProcedure`。
+上面的 YooAsset 远端清单与下载器示例适用于多包或 WebGL；Host 模式的启动链已改为整版补丁（#297），不在活跃包上请求远端清单：
+
+| 流程 | Host 模式行为 |
+|---|---|
+| `InitPackageProcedure` | `PatchRuntime.SelectBoot()` 选本地完整版本（已校验的可用版本，否则内置基线），设 `IResourceModule.BootPackageRoot`；`ResourceModule.InitPackage` 只挂内置文件系统（版本目录时关目录清单） |
+| `CreateDownloaderProcedure` | `PatchPreparer.CheckAsync` 读签名入口（`<请求根>/<渠道>/entry.json`）与清单，失败可重试或继续使用本机版本 |
+| `DownloadFileProcedure` | `PrepareAsync` 把候选下载到 `<persistentDataPath>/DGamePatch/<环境>/<渠道>/releases/<发布号>/`，逐个校验后才放到正式文件名，全部通过才登记待试 |
+| `DownloadOverProcedure` → `ClearCacheProcedure` | 提示下次启动生效；`PatchStore.CollectGarbage` 只删待试、当前可用、上个可用与本次运行之外的版本目录 |
+
+渠道、环境与验签公钥在 `UpdateSettings`（为空时不启用整版补丁）；协议与发布端一致性由 `Tools/BuildTools/Test-AndroidPatch.ps1` 编译 `PatchProtocol.cs` 核对，下载与中断用例见 EditMode `AndroidPatchDownloadTests`。
 
 ## 缓存清理
 

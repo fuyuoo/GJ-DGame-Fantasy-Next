@@ -33,18 +33,23 @@ namespace Launcher
         public string Preload_Loading_Success_Tips = "载入完成";
 
         // CreateDownloaderProcedure
-        public string Create_Downloader_Begin_Tips = "创建补丁下载器...";
-        public string Create_Downloader_Total_Download_files_Tips = "总共找到了 {0} 个补丁文件, 总大小为 {1}MB";
+        public string Create_Downloader_Begin_Tips = "检查新版本...";
+        public string Create_Downloader_Total_Download_files_Tips = "发现新版本 {0}：{1} 个文件，共 {2:F1}MB\n下载校验完成后，下次启动生效\n\n确定下载，取消继续使用本机版本";
 
         // DownloadFileProcedure
         public string Download_File_Begin_Tips = "开始下载更新文件...";
-        public string Download_File_Error_Tips = "下载补丁文件失败: {0}";
+        public string Download_File_Error_Tips = "新版本未准备好（{0}）：{1}\n已校验的文件会保留\n\n确定重试，取消继续使用本机版本";
         public string Download_File_Update_Line1_Tips = "正在更新，已更新 {0}/{1} ({2:F2}%)";
         public string Download_File_Update_Line2_Tips = "已更新大小 {0}MB/{1}MB";
         public string Download_File_Update_Line3_Tips = "当前网速 {0}/s，剩余时间 {1}";
 
         // DownloadOverProcedure
-        public string Download_Over_Tips = "下载完成...";
+        public string Download_Over_Tips = "新版本已就绪，下次启动生效";
+
+        // 整版补丁（#297）：入口检查失败、继续使用本机版本、失败阶段名（顺序同 DGame.Patch.PatchStage，以 | 分隔）
+        public string Patch_Check_Failed_Tips = "暂时无法确认新版本（{0}）：{1}\n\n确定重试，取消继续使用本机版本";
+        public string Patch_Continue_Local_Tips = "继续使用本机版本 {0}";
+        public string Patch_Stage_Names = "发布入口|版本清单|安装包|存储空间|下载|文件校验|写入|登记";
 
         // ClearCacheProcedure
         public string Clear_Cache_Begin_Tips = "清理未使用的缓存文件...";
@@ -110,6 +115,11 @@ namespace Launcher
 
             // DownloadOverProcedure
             Download_Over_Tips = textDefine.Download_Over_Tips;
+
+            // 整版补丁
+            Patch_Check_Failed_Tips = textDefine.Patch_Check_Failed_Tips;
+            Patch_Continue_Local_Tips = textDefine.Patch_Continue_Local_Tips;
+            Patch_Stage_Names = textDefine.Patch_Stage_Names;
 
             // ClearCacheProcedure
             Clear_Cache_Begin_Tips = textDefine.Clear_Cache_Begin_Tips;
