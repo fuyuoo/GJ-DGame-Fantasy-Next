@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, fixture_db, gate, luban
+from workflow_lib import checks, fixture_db, gate, luban, worktree_env
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -49,6 +49,10 @@ def parser():
                                   help="Preview MergeAuthority fixture MongoDB data directories under .agents/runs.")
     fixture.add_argument("--apply", action="store_true",
                          help="Delete them; each run needs the user's confirmation in chat.")
+    env = commands.add_parser("worktree-env", help="List gitignored environment files this worktree lacks "
+                              "(unity.exe, LubanTools, Layouts, path_define, .claude/skills).")
+    env.add_argument("--apply", action="store_true",
+                     help="Copy from the main checkout or generate from tracked templates; never overwrites.")
     return root
 
 
@@ -66,6 +70,8 @@ def dispatch(run, args):
     elif args.command == "clean-fixture-db":
         run.step("fixture-db-clean" if args.apply else "fixture-db-preview",
                  lambda: fixture_db.clean(run, args.apply))
+    elif args.command == "worktree-env":
+        run.step("worktree-env", lambda: worktree_env.sync(run, args.apply))
     elif args.command == "luban":
         with project_lock(run.context):
             if args.action == "validate":

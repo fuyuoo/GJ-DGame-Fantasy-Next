@@ -1,4 +1,4 @@
-"""Merge gate: pre-merge, Server.sln build, Unity compile, all EditMode, the online PlayMode run and a check
+"""Merge gate: worktree environment pre-check, pre-merge, Server.sln build, Unity compile, all EditMode, the online PlayMode run and a check
 that the Unity steps deleted no tracked asset, in one report."""
 
 from __future__ import annotations
@@ -8,9 +8,10 @@ import os
 import re
 import time
 
-from . import checks
+from . import checks, worktree_env
 from .core import WorkflowError, blocked, output_tail, read_json
 
+ENV_STEP = "worktree-env"  # 在 worktree 里开跑前的只读环境检查；主 checkout 直接通过
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
 UNITY_STEPS = ("unity-compile", "unity-editmode", "unity-playmode-online")
 WORKSPACE_STEP = "unity-workspace"
@@ -26,6 +27,8 @@ def verify_gate(run):
     state = workspace_state(run)
     previous = reusable_report(run, state)
     run.data["result"] = {"profile": "gate", **state, "reused": previous}
+    if run.step(ENV_STEP, lambda: worktree_env.gate_check(run))["status"] != "passed":
+        return
     checks.verify(run, "pre-merge")
     if previous:
         reference = {"reference": f"引用 {previous['runId']}（{previous['commit']}）", **previous}

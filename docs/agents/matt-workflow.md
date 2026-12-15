@@ -30,7 +30,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 用户确认把几个 spec 按线并行后才建 worktree 线；每条线在对应 spec 正文的「开发线」一节写明：所在 checkout、集成分支起点、延后的票或入口、合入顺序、Luban ID 区段。
 
 - **起点**：worktree 线的集成分支从 spec 写明的提交切出（可以是另一条线的集成分支），首次打开本线 Editor 完成导入和编译后再派第一张票。基线门槛照常跑。
-- **新 worktree 的环境**：以下文件被 gitignore，新 worktree 里没有，打开本线 Editor 前从主 checkout 复制过来：`GameUnity/Tools/unity.exe`、`GameConfig/Tools/LubanTools/`（导表与 `workflow-unit-tests`）、`GameConfig/GenerateTool_Binary/path_define.bat` 与 `.sh`（缺了它 `luban apply` 失败，`validate` 和 `preview` 查不出）、`GameUnity/UserSettings/Layouts/`（Game 视图 1220×2656），layout 要在本线 Editor 关闭时复制。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
+- **新 worktree 的环境**：被 gitignore 的环境文件新 worktree 里没有，打开本线 Editor 前运行 `python -X utf8 .agents/scripts/workflow.py worktree-env --apply` 补齐，清单在命令里（用法见 [.agents/README.md](../../.agents/README.md#新-worktree-的环境)）。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
 - **延后**：依赖另一条线产出的票或入口，在 spec 里标为延后，等那条线合入 `main` 并把本线变基上去后再做。
 - **共用写入点**：
   - Luban 界面文本、音效等多线都加行的表，各线只用 spec 分到的 ID 区段。源表是 xlsx，合不了：后合入的线以 `main` 的表为准。各票证据按表列出本票加的登记行与数据行，统一写“主键 + JSON”，变基后在 `main` 的表上用 `table register` / `row add` 原样重跑（同内容跳过，冲突会列差异，见 luban-dev [operating-guide](../../.agents/skills/luban-dev/references/operating-guide.md#row-add---添加数据行)）；生成产物也不手工合并，重跑后重新走 preview → approve → apply。
@@ -65,7 +65,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 每个实现子代理开始前读本节。
 
 1. **位置**：本线 checkout 的当前集成分支，不建 worktree 或新分支。
-2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对，`projectPath` 必须是本线的 `GameUnity`。`GameUnity/Tools/unity.exe` 被 gitignore，新 worktree 里没有，项目 MCP 也就起不来：先从主 checkout 复制同版本的 `unity.exe`，再用 CLI 带 `--project-path <本线 GameUnity 绝对路径>`。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。
+2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对，`projectPath` 必须是本线的 `GameUnity`。`GameUnity/Tools/unity.exe` 被 gitignore，新 worktree 里没有，项目 MCP 也就起不来：先运行 `workflow.py worktree-env --apply` 补齐（见「开发线 · 新 worktree 的环境」），再用 CLI 带 `--project-path <本线 GameUnity 绝对路径>`。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
 5. **证据**：按改动内容取证；写测试前读[编码与评审约定](coding-standards.md#测试约束)。`Run-Isolated.ps1` 和 `Run-UnityOnline.ps1` 用 `pwsh.exe` 运行，命令行见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；`Run-Isolated.ps1` 和带 `-TestFilter` 的 `Run-UnityOnline.ps1` 前台运行，命令超时设到上限（Claude Code 为 600000 毫秒），预计超过 3 分钟时按「编排约定」的固定等待写法；全量 `Run-UnityOnline.ps1` 实测约 10 分钟（#216），超过 Claude Code 前台命令上限，一律按「编排约定」的固定等待写法放到后台运行：`run_in_background` 启动 `<命令> > .agents/runs/<run-id>/<名>.log 2>&1; echo exit=$? >> .agents/runs/<run-id>/<名>.log`，再前台发 `timeout 170 bash -c 'until grep -q ^exit= <log>; do sleep 5; done'`，没出现 `exit=` 就再发一次；`timeout 170` 不能省，省了等待命令本身会超过约 180 秒被转到后台（#323）。
@@ -103,11 +103,12 @@ python -X utf8 .agents/scripts/workflow.py verify --profile gate
 
 步骤写进同一份 Workflow 报告，依次为：
 
-1. pre-merge 全部阶段（`workflow-structure` 至 `client-logic-tests`）。
-2. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
-3. `unity-compile`：经项目 CLI 重新编译本工程，`errors` 非空或返回编译失败为 failed；Editor 未连接、不是本工程、已有测试在跑或超过 300 秒期限为 blocked。编译 failed 或 blocked 时后两步记 blocked、不执行。
-4. `unity-editmode`：全部 EditMode，不加筛选；失败、跳过、零用例或执行数与 `test list` 不符为 failed，`test list` 出错或 `test run` 没有返回结果为 blocked。
-5. `unity-playmode-online`：不带过滤的 `Run-UnityOnline.ps1`（联机用例缺夹具会被跳过，所以只走这个入口；需要本机 MongoDB，`mongod.exe` 查找顺序见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md)）。`test list` 出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；脚本退出码 2 为 blocked，1 为 failed，失败用例逐行 `FAIL <全名>: <首行消息>` 写进该步。
-6. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下新出现已跟踪文件被删为 failed，列出路径（常见原因是 `SpritePostprocessor` 删了 `UIRaw/Atlas` 下的同名图，见「开发线」的来源素材一条）；只看删除，不看导入改写的 `.spriteatlasv2` 等修改。`git status` 失败为 blocked。
+1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤，消息给出 `worktree-env --apply`；缺 `path_define.*`、Layouts 或 `.claude/skills` 只在报告里提示。
+2. pre-merge 全部阶段（`workflow-structure` 至 `client-logic-tests`）。
+3. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
+4. `unity-compile`：经项目 CLI 重新编译本工程，`errors` 非空或返回编译失败为 failed；Editor 未连接、不是本工程、已有测试在跑或超过 300 秒期限为 blocked。编译 failed 或 blocked 时后两步记 blocked、不执行。
+5. `unity-editmode`：全部 EditMode，不加筛选；失败、跳过、零用例或执行数与 `test list` 不符为 failed，`test list` 出错或 `test run` 没有返回结果为 blocked。
+6. `unity-playmode-online`：不带过滤的 `Run-UnityOnline.ps1`（联机用例缺夹具会被跳过，所以只走这个入口；需要本机 MongoDB，`mongod.exe` 查找顺序见[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md)）。`test list` 出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed；脚本退出码 2 为 blocked，1 为 failed，失败用例逐行 `FAIL <全名>: <首行消息>` 写进该步。
+7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下新出现已跟踪文件被删为 failed，列出路径（常见原因是 `SpritePostprocessor` 删了 `UIRaw/Atlas` 下的同名图，见「开发线」的来源素材一条）；只看删除，不看导入改写的 `.spriteatlasv2` 等修改。`git status` 失败为 blocked。
 
-除编译外，一步失败不阻止后续步骤，一次拿到完整清单。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。首行打印报告目录，每步开始与结束都更新 `report.json`。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 2–6 步记 passed 并写明“引用 <run-id>（<提交>）”，pre-merge 照跑。blocked 时停下报告原因，不合并。
+除 `worktree-env` 和编译外，一步失败不阻止后续步骤，一次拿到完整清单。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。首行打印报告目录，每步开始与结束都更新 `report.json`。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明“引用 <run-id>（<提交>）”，pre-merge 照跑。blocked 时停下报告原因，不合并。

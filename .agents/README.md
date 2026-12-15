@@ -72,7 +72,7 @@ python .agents/scripts/workflow.py luban test
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
 | pre-merge | docs 阶段加红线扫描、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
-| gate | 合并门槛：pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`，经项目 CLI 驱动本工程 Editor；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
+| gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`，经项目 CLI 驱动本工程 Editor；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 
@@ -113,6 +113,15 @@ python -X utf8 .agents/scripts/workflow.py clean-fixture-db --apply
 ```
 
 预览随时可跑，报告列出候选数、总字节、最早与最新时间、逐个路径与大小和跳过原因。范围写死为 `.agents/runs/merge-authority-<32 位小写十六进制>/database`；目录联接、符号链接和运行中 `mongod` 正在用的目录跳过；日志、报告、截图等其他运行记录不动。`--apply` 是删除，每次须用户在对话里确认，`/feature-build` 不授权。查询 `mongod` 进程失败时 blocked、不删除；单个目录删除失败记 failed，其余照删。
+
+### 新 worktree 的环境
+
+```powershell
+python -X utf8 .agents/scripts/workflow.py worktree-env
+python -X utf8 .agents/scripts/workflow.py worktree-env --apply
+```
+
+逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成，`.claude/skills/` 只提示运行接入脚本。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。在主 checkout 里运行报告无需补齐。合并门槛在 worktree 里先做同样的只读检查，缺 `unity.exe` 或 `LubanTools/` 时首步 blocked，其余缺项只提示。
 
 ## 写入与配置导表
 
