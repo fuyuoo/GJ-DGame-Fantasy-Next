@@ -3,14 +3,14 @@
 import contextlib
 import io
 import json
-import shutil
 import types
+import unittest
 from unittest import mock
 
-from workflow_testing import REPO, TempProjectTestCase
+from workflow_testing import TempProjectTestCase
 from workflow_lib import core, editor_wait
 
-RULES = REPO / core.EDITOR_RULES
+POLL, STABLE, DISCONNECT = 1, 5, 50  # 受控规则：轮询间隔、稳定窗口、断开判定时长（秒）
 
 
 class EditorWaitTests(TempProjectTestCase):
@@ -21,11 +21,15 @@ class EditorWaitTests(TempProjectTestCase):
         (self.unity / "Tools" / "unity.exe").write_text("exe\n", encoding="utf-8")
         self.rules = self.unity.parent / core.EDITOR_RULES
         self.rules.parent.mkdir(parents=True)
-        shutil.copyfile(RULES, self.rules)
+        self.write_rules()
         self.now = 0
         self.sleeps = []
         self.queries = []
         self.states = lambda now: self.status()  # 按当前时刻给出 editor status；None 为查询失败
+
+    def write_rules(self, **overrides):
+        rules = {"pollSeconds": POLL, "editorWaitStableSeconds": STABLE, "editorWaitDisconnectSeconds": DISCONNECT}
+        self.rules.write_text(json.dumps({**rules, **overrides}), encoding="utf-8")
 
     def status(self, status="ready", code_load=7, **extra):
         return {"status": status, "compiling": status == "compiling", "domainReloadInProgress": status == "reloading",
@@ -62,7 +66,7 @@ class EditorWaitTests(TempProjectTestCase):
         self.states = states
         code, out = self.wait()
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.now, 15)  # 第 9 秒起稳定，满 6 秒
+        self.assertEqual(self.now, 9 + STABLE)  # 第 9 秒起稳定，满一个稳定窗口
         self.assertIn("已稳定：status=ready", out)
         self.assertIn("codeLoadCount=8", out)
         self.assertIn("失败 2 次", out)
@@ -71,12 +75,12 @@ class EditorWaitTests(TempProjectTestCase):
     def test_code_load_count_change_restarts_the_window(self):
         self.states = lambda now: self.status(code_load=7 if now < 4 else 8)
         code, _ = self.wait()
-        self.assertEqual((code, self.now), (0, 10))
+        self.assertEqual((code, self.now), (0, 4 + STABLE))
 
     def test_play_mode_settles_on_playing(self):
         self.states = lambda now: self.status("playing", code_load=9)
         code, out = self.wait()
-        self.assertEqual((code, self.now), (0, 6))
+        self.assertEqual((code, self.now), (0, STABLE))
         self.assertIn("playMode=playing", out)
 
     def test_compile_starting_three_seconds_after_refresh_is_not_taken_as_settled(self):
@@ -90,21 +94,21 @@ class EditorWaitTests(TempProjectTestCase):
             return self.status(code_load=8)
         self.states = states
         code, out = self.wait()
-        self.assertEqual((code, self.now), (0, 18), out)
+        self.assertEqual((code, self.now), (0, 12 + STABLE), out)
         self.assertIn("codeLoadCount=8", out)
 
     def test_deadline_returns_124_and_caps_at_170_seconds(self):
         self.states = lambda now: self.status("compiling")
         code, out = self.wait("--timeout", "600")
         self.assertEqual(code, editor_wait.UNFINISHED)
-        self.assertEqual(sum(self.sleeps), 170)
+        self.assertEqual(sum(self.sleeps), editor_wait.LIMIT)
         self.assertIn("未稳定，再发一次同一命令", out)
         self.assertIn("status=compiling", out)
 
         self.sleeps.clear()
         self.now = 0
-        code, _ = self.wait("--timeout", "3")
-        self.assertEqual((code, self.sleeps), (editor_wait.UNFINISHED, [1, 1, 1]))
+        code, _ = self.wait("--timeout", str(3 * POLL))
+        self.assertEqual((code, self.sleeps), (editor_wait.UNFINISHED, [POLL] * 3))
 
     def test_another_project_returns_2_at_once(self):
         self.states = lambda now: self.status(projectPath="D:\\Other\\GameUnity")
@@ -115,14 +119,25 @@ class EditorWaitTests(TempProjectTestCase):
     def test_failures_longer_than_the_disconnect_window_return_2(self):
         self.states = lambda now: None
         code, out = self.wait()
-        self.assertEqual((code, self.now), (2, 121))
+        self.assertEqual((code, self.now), (2, DISCONNECT + POLL))  # 连续失败超过断开判定时长后的第一次查询
         self.assertIn("Editor 已断开", out)
         self.assertIn("EDITOR_CONNECTION_LOST", out)
 
+    def test_disconnect_names_the_cli_error_of_a_pretty_printed_response(self):
+        """没开 Editor 时 CLI 回多行 JSON（末行只是 `}`）：断开说明取错误码与消息首行。"""
+        response = json.dumps({"success": False, "errors": [{"code": "EDITOR_NOT_RUNNING",
+                                                             "message": "No Pipeline instance found\nsecond line"}]},
+                              indent=2)
+        self.query = lambda cli, project, timeout: (12, response)
+        code, out = self.wait()
+        self.assertEqual((code, self.now), (2, DISCONNECT + POLL))
+        self.assertIn("最后一次退出码 12：EDITOR_NOT_RUNNING No Pipeline instance found）", out)
+
     def test_failures_within_the_disconnect_window_keep_waiting(self):
-        self.states = lambda now: None if now < 100 else self.status()
+        recovered = DISCONNECT - 10
+        self.states = lambda now: None if now < recovered else self.status()
         code, _ = self.wait()
-        self.assertEqual((code, self.now), (0, 106))
+        self.assertEqual((code, self.now), (0, recovered + STABLE))
 
     def test_missing_or_broken_rules_file_returns_2_with_its_path(self):
         self.rules.write_text('{"pollSeconds": 1}', encoding="utf-8")
@@ -137,8 +152,7 @@ class EditorWaitTests(TempProjectTestCase):
         self.assertIn(str(self.rules), out)
 
     def test_rules_file_sets_window_and_poll_interval(self):
-        rules = json.loads(self.rules.read_text(encoding="utf-8"))
-        self.rules.write_text(json.dumps({**rules, "editorWaitStableSeconds": 4, "pollSeconds": 2}), encoding="utf-8")
+        self.write_rules(editorWaitStableSeconds=4, pollSeconds=2)
         code, _ = self.wait()
         self.assertEqual((code, self.now, self.sleeps), (0, 4, [2, 2]))
 
@@ -150,5 +164,4 @@ class EditorWaitTests(TempProjectTestCase):
 
 
 if __name__ == "__main__":
-    import unittest
     unittest.main()

@@ -46,6 +46,18 @@ def parse(code, output):
     return state
 
 
+def failure(code, output):
+    """A failed query as its exit code plus the CLI error's code and first message line (the CLI pretty-prints JSON,
+    so the output's last line is just `}`); other output keeps its last line."""
+    try:
+        error = json.loads(output)["errors"][0]
+        text = f"{error.get('code', '')} {error.get('message', '')}".strip()
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        text = ""
+    text = text or (output.splitlines() or [""])[-1]
+    return f"退出码 {code}：{(text.splitlines() or [''])[0][:200]}"
+
+
 def same_path(left, right):
     return os.path.normcase(os.path.normpath(str(left)).rstrip("\\/")) == \
         os.path.normcase(os.path.normpath(str(right)).rstrip("\\/"))
@@ -87,7 +99,7 @@ def editor_wait(context, timeout=LIMIT):
             failures += 1
             failing_since = now if failing_since is None else failing_since
             stable_since = None
-            last_failure = f"退出码 {code}：{(output.splitlines() or [''])[-1][:200]}"
+            last_failure = failure(code, output)
             if now - failing_since > disconnect:
                 print(f"Editor 已断开：editor status 连续失败 {round(now - failing_since)} 秒，超过 {disconnect} 秒"
                       f"（最后一次{last_failure}）")
