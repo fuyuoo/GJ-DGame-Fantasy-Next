@@ -1,6 +1,6 @@
 # AGENTS.md
 
-请使用中文写提案和回答。
+请使用中文写提案、回答和所有面向用户的文字（包括过程中的进度短句、收尾摘要和提问）。
 
 本文件是仓库级规则。处理 `GameUnity/**` 时还必须读取并遵守 [GameUnity/AGENTS.md](GameUnity/AGENTS.md)，处理 `GameServer/**` 时还必须读取并遵守 [GameServer/AGENTS.md](GameServer/AGENTS.md)，处理 `GameConfig/**` 或设计配置时还必须读取并遵守 [GameConfig/AGENTS.md](GameConfig/AGENTS.md)。子目录规则补充工程细节，和本文件冲突时以距离目标文件更近的规则为准。
 
