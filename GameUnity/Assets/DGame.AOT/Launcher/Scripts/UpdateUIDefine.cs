@@ -51,6 +51,11 @@ namespace Launcher
         // ClearCacheProcedure
         public string Clear_Cache_Begin_Tips = "清理未使用的缓存文件...";
         public string Clear_Cache_Over_Tips = "清理完成 即将进入游戏...";
+
+        // 启动对话框按钮（LoadTipsUI）
+        public string Dialog_Confirm_Text = "确定";
+        public string Dialog_Cancel_Text = "取消";
+        public string Dialog_Update_Text = "更新";
     }
 
     public class UpdateUIDefine : TextDefine
@@ -114,6 +119,11 @@ namespace Launcher
             // ClearCacheProcedure
             Clear_Cache_Begin_Tips = textDefine.Clear_Cache_Begin_Tips;
             Clear_Cache_Over_Tips = textDefine.Clear_Cache_Over_Tips;
+
+            // 启动对话框按钮
+            Dialog_Confirm_Text = textDefine.Dialog_Confirm_Text;
+            Dialog_Cancel_Text = textDefine.Dialog_Cancel_Text;
+            Dialog_Update_Text = textDefine.Dialog_Update_Text;
         }
 
 #if UNITY_EDITOR

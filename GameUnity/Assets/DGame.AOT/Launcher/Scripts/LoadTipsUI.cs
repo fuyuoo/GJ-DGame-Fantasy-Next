@@ -31,10 +31,6 @@ namespace Launcher
 
         #endregion
 
-        private const string m_cancelText = "Cancel";
-        private const string m_confirmText = "Confirm";
-        private const string m_updateText = "Update";
-
         public Action OnConfirmClick { get; set; }
         public Action OnUpdateClick { get; set; }
         public Action OnCancelClick { get; set; }
@@ -42,9 +38,10 @@ namespace Launcher
         public override void OnInit(object data)
         {
             base.OnInit(data);
-            m_textCancel.text = m_cancelText;
-            m_textUpdate.text = m_updateText;
-            m_textConfirm.text = m_confirmText;
+            // 按钮文字取随包启动文本（Resources/Config/UpdateUIDefine.json），与正文同一语言
+            m_textCancel.text = UpdateUIDefine.Instance.Dialog_Cancel_Text;
+            m_textUpdate.text = UpdateUIDefine.Instance.Dialog_Update_Text;
+            m_textConfirm.text = UpdateUIDefine.Instance.Dialog_Confirm_Text;
 
             m_btnUpdate.gameObject.SetActive(false);
             m_btnCancel.gameObject.SetActive(false);
