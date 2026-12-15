@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using DGame;
 using GameProto;
+using UnityEngine;
 
 namespace GameLogic
 {
@@ -11,6 +12,11 @@ namespace GameLogic
 		protected override void BindMemberProperty()
 		{
 			m_gmConfigs = TbGmConfig.DataList;
+			// 内测不开放任意命令：只留 GM 表的快捷项和关闭，快捷项点了直接执行。
+			m_freeCommands = !TbFuncParamConfig.InviteOnly;
+			foreach (var control in new Component[] { m_inputGm, m_inputGmID, m_inputGmNum, m_inputGmExecute, m_btnExecute,
+				         m_btnExecuteNoClose, m_btnLastExecute })
+				control.gameObject.SetActive(m_freeCommands);
 			CreateQuickGmButtons();
 		}
 
@@ -19,6 +25,8 @@ namespace GameLogic
 		#region 字段
 
 		private int m_gmCfgCommendIndex = 0;
+
+		private bool m_freeCommands;
 
 		private List<GmConfig> m_gmConfigs;
 
@@ -58,8 +66,8 @@ namespace GameLogic
 
 				m_inputGmExecute.text = "1";
 
-				//直接执行
-				if (cfg.ExecuteDirectly)
+				// 直接执行；没有输入区时都直接执行。
+				if (cfg.ExecuteDirectly || !m_freeCommands)
 				{
 					var saveGm = new CacheGm();
 					saveGm.CacheCfg.GmOrder = m_inputGm.text;

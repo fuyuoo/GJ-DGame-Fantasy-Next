@@ -51,7 +51,10 @@ namespace DGame
         private GraphicsInformationWindow m_graphicsInformationWindow = new GraphicsInformationWindow();
         private InputSummaryInformationWindow m_inputSummaryInformationWindow = new InputSummaryInformationWindow();
         private InputTouchInformationWindow m_inputTouchInformationWindow = new InputTouchInformationWindow();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // 定位页引用 Input.location，Android 会因此加定位权限；只编进 Editor 与开发包，Release 包不带。
         private InputLocationInformationWindow m_inputLocationInformationWindow = new InputLocationInformationWindow();
+#endif
         private InputAccelerationInformationWindow m_inputAccelerationInformationWindow = new InputAccelerationInformationWindow();
         private InputGyroscopeInformationWindow m_inputGyroscopeInformationWindow = new InputGyroscopeInformationWindow();
         private InputCompassInformationWindow m_inputCompassInformationWindow = new InputCompassInformationWindow();
@@ -149,7 +152,9 @@ namespace DGame
             RegisterDebuggerWindow("Information/Graphics", m_graphicsInformationWindow);
             RegisterDebuggerWindow("Information/Input/Summary", m_inputSummaryInformationWindow);
             RegisterDebuggerWindow("Information/Input/Touch", m_inputTouchInformationWindow);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             RegisterDebuggerWindow("Information/Input/Location", m_inputLocationInformationWindow);
+#endif
             RegisterDebuggerWindow("Information/Input/Acceleration", m_inputAccelerationInformationWindow);
             RegisterDebuggerWindow("Information/Input/Gyroscope", m_inputGyroscopeInformationWindow);
             RegisterDebuggerWindow("Information/Input/Compass", m_inputCompassInformationWindow);

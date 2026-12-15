@@ -1,5 +1,4 @@
 ﻿using UnityEngine;
-using UnityEngine.UI;
 using DGame;
 using GameProto;
 
@@ -16,7 +15,6 @@ namespace GameLogic
 			m_toggleUserPrivacy.SetIsOnWithoutNotify(LoginDataMgr.Instance.IsAgreeUserPrivacy);
 			m_quickAuthSaveData = QuickAuthSaveData.Get;
 			m_inputAccount.SetTextWithoutNotify(m_quickAuthSaveData.Uid);
-			m_inputPassword.SetTextWithoutNotify(m_quickAuthSaveData.Pwd);
 		}
 
 		protected override void RegisterEvent()
@@ -31,13 +29,9 @@ namespace GameLogic
 			FitLogin();
 			RefreshLoginText();
 			ShowAssetBundleVersion();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-			var gm = Object.Instantiate(m_btnNotify, m_btnNotify.transform.parent);
-			gm.name = "MergeGmEntry";
-			gm.GetComponentInChildren<Text>().text = "GM";
-			gm.onClick = new Button.ButtonClickedEvent();
-			gm.onClick.AddListener(() => GameModule.UIModule.ShowWindowAsync<GMPanel>());
-#endif
+			// 内测首屏只有受邀登录和本地 GM：注册入口不显示。
+			m_btnGm.gameObject.SetActive(ClientGM.EntryEnabled);
+			m_btnRegister.gameObject.SetActive(!TbFuncParamConfig.InviteOnly);
 		}
 
 		protected override void OnUpdate()
@@ -120,11 +114,10 @@ namespace GameLogic
 			m_textServer.text = curServerInfo.Name;
 		}
 
+		// 只记住账号名；口令只交给本次认证，不写本地档。
 		private void SaveQuickAuthData()
 		{
-			m_quickAuthSaveData.Token = null;
 			m_quickAuthSaveData.Uid = m_inputAccount.text;
-			m_quickAuthSaveData.Pwd = m_inputPassword.text;
 			m_quickAuthSaveData.Save();
 		}
 
@@ -168,7 +161,7 @@ namespace GameLogic
 				return;
 			}
 
-			if (string.IsNullOrWhiteSpace(m_quickAuthSaveData.Token))
+			if (string.IsNullOrWhiteSpace(LoginDataMgr.Instance.Token))
 			{
 				GameModule.UIModule.ShowTipsUI(51000235);
 				return;
@@ -201,6 +194,8 @@ namespace GameLogic
 			m_inputPassword.SetTextWithoutNotify(string.Empty);
 			m_goAccountNode.SetActive(true);
 		}
+
+		private partial void OnClickGmBtn() => GameModule.UIModule.ShowWindowAsync<GMPanel>();
 
 		private partial void OnClickNotifyBtn()
 		{

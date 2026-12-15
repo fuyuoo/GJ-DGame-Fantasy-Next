@@ -9,11 +9,11 @@ namespace GameLogic
         public void Init()
         {
             RegisterGmCmd("gc", Gc);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // 二合命令在内测包里也要用（登录页 GM 入口进离线棋盘）；在线棋盘是否接受见 OpenBoardSession。
             RegisterGmCmd("merge_offline", OpenMergeBoard);
             RegisterGmCmd("merge_put", PutMergePiece);
             RegisterGmCmd("merge_store", StoreMergeReward);
-#endif
+            RegisterGmCmd("merge_put_orders", PutOrderPieces);
         }
 
         public void RegisterGmCmd(string cmd, HandleGM func)
@@ -33,7 +33,6 @@ namespace GameLogic
             GameModule.ResourceModule.ForceUnloadUnusedAssets(true);
         }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
         private void OpenMergeBoard(List<string> parameters)
         {
             var ui = GameModule.UIModule;
@@ -44,13 +43,16 @@ namespace GameLogic
             ui.ShowWindow<GmMergeBoardUI>(session);
         }
 
-        /// <summary>当前打开的棋盘页的会话：GM 离线棋盘或在线棋盘；没有打开棋盘页为空。</summary>
+        /// <summary>
+        /// 当前打开的棋盘页的会话：GM 离线棋盘，或在线棋盘（仅 <see cref="ClientGM.OnlineAllowed"/>）；没有可用的棋盘为空。
+        /// 内测在线时为空：面板快捷项、快捷键和直接分发都不会往确认账本加 GM 指令。
+        /// </summary>
         private static IMergeBoardSession OpenBoardSession()
         {
             var ui = GameModule.UIModule;
             if (ui.GetWindow<GmMergeBoardUI>() != null)
                 return GameModule.OfflineMergeBoard;
-            return ui.GetWindow<MergeBoardUI>() != null ? GameModule.OnlineMergeBoard : null;
+            return ClientGM.OnlineAllowed && ui.GetWindow<MergeBoardUI>() != null ? GameModule.OnlineMergeBoard : null;
         }
 
         /// <summary>
@@ -73,6 +75,36 @@ namespace GameLogic
             session.TrySubmit(MergeCommand.GmPutPiece(cell, piece, seconds), out _);
         }
 
+        /// <summary>
+        /// merge_put_orders：按当天订单顺序，在空格上摆出未交付订单还缺的棋子，每个一条 merge_put 指令；空格用完即停，交付后可再执行。
+        /// 用来在触屏设备上走完一天并领取日奖励。
+        /// </summary>
+        private void PutOrderPieces(List<string> parameters)
+        {
+            var session = OpenBoardSession();
+            var state = session?.State;
+            if (state == null || state.Day > session.Rules.Days.Count)
+                return;
+
+            var orderIds = session.Rules.Days[state.Day - 1].OrderIds;
+            for (int index = 0; index < orderIds.Count; index++)
+            {
+                if (session.State.OrderDone[index])
+                    continue;
+                var needs = session.Rules.Orders[orderIds[index]].Requirements;
+                var owned = MergeGame.OrderProgress(session.Rules, session.State, orderIds[index]).Owned;
+                for (int i = 0; i < needs.Count; i++)
+                {
+                    for (int gap = needs[i].Count - owned[i]; gap > 0; gap--)
+                    {
+                        var put = MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, needs[i].PieceId, 0);
+                        if (!session.TrySubmit(put, out var rejection) || rejection != MergeRejection.None)
+                            return;
+                    }
+                }
+            }
+        }
+
         /// <summary>merge_store 棋子ID：往临时奖励仓放一个棋子。</summary>
         private void StoreMergeReward(List<string> parameters)
         {
@@ -80,6 +112,5 @@ namespace GameLogic
             if (session?.State != null && parameters.Count > 0 && int.TryParse(parameters[0], out int piece))
                 session.TrySubmit(MergeCommand.GmStoreReward(piece), out _);
         }
-#endif
     }
 }

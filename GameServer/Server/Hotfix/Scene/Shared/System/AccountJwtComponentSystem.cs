@@ -40,9 +40,9 @@ public static class AccountJwtComponentSystem
 {
     public static void Awake(this AccountJwtComponent self)
     {
+        // 签发材料由部署环境注入，私钥里含公钥参数，签发和校验共用。
         var rsa = RSA.Create();
-        rsa.ImportRSAPublicKey(Convert.FromBase64String(TbFuncParamConfig.AccountTokenPublicKeyPem), out _);
-        rsa.ImportRSAPrivateKey(Convert.FromBase64String(TbFuncParamConfig.AccountTokenPrivateKeyPem), out _);
+        rsa.ImportRSAPrivateKey(DeploymentReadiness.SigningKey, out _);
         self.SigningCredentials = new SigningCredentials(new RsaSecurityKey(rsa), SecurityAlgorithms.RsaSha256);
         self.TokenValidationParameters = new TokenValidationParameters
         {

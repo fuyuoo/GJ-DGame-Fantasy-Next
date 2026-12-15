@@ -19,9 +19,9 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
-    private static readonly FieldInfo s_sessionField =
+    internal static readonly FieldInfo s_sessionField =
         typeof(GameModule).GetField("s_offlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic); // redline-ok: 反射只用于注入离线棋盘会话，不用于断言
-    private static readonly Type s_sessionType =
+    internal static readonly Type s_sessionType =
         typeof(IMergeBoardSession).Assembly.GetType("GameLogic.OfflineMergeBoardSession", true);
     // 截图与取样报告的输出目录：存在时才写，作为验收附件。
     private const string SCREENSHOT_DIRECTORY = "Library/DGame.MergeBoard.Screenshots";
@@ -44,7 +44,15 @@ public sealed partial class OfflineMergeBoardTests
         public const int RestoredReplay = 51000036;
         public const int LoadFailed = 51000037;
         public const int Saved = 51000038;
+        public const int SaveFailed = 51000039;
         public const int Cleared = 51000040;
+        public const int ClearFailed = 51000041;
+        public const int Save = 51000008;
+        public const int Clear = 51000009;
+        public const int ConfirmClear = 51000010;
+        public const int Cancel = 51000244;
+        public const int WrongAccount = 51000400;
+        public const int LoginExpired = 51000235;
         public const int DayDone = 51000042;
     }
 
@@ -116,7 +124,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator GmCanMergeSaveReopenAndClearWithoutLoggingInSteps()
     {
         yield return LoadLogin();
-        var gm = Find("MergeGmEntry");
+        var gm = Find("m_btnGm");
         Assert.That(GameClient.Instance.IsStatusEnter, Is.False);
         Assert.That(Exists("OnlineMergeEntry"), Is.False);
         var commits = new List<MergeCommitted>();
@@ -233,7 +241,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         try
         {
-            yield return Click(Find("MergeGmEntry"));
+            yield return Click(Find("m_btnGm"));
             yield return WaitFor(() => Exists(nameof(GMPanel)), "打开 GM 面板");
             var panel = Find(nameof(GMPanel));
             string[] Children(string name) =>
@@ -281,7 +289,7 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             looping.transform.DOScale(2f, 1f).SetLoops(-1, LoopType.Yoyo).SetLink(looping);
-            yield return Click(Find("MergeGmEntry"));
+            yield return Click(Find("m_btnGm"));
             yield return WaitFor(() => Exists(nameof(GMPanel)), "打开 GM 面板");
             Assert.That(PlayingAnimations(), Is.Not.Empty, "GM 面板刚打开时弹出补间在播");
             yield return CaptureSettled("settled-gm-panel");
@@ -328,7 +336,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator UnreadableGmSaveShowsANoticeAndPlaysAgainAfterClearingSteps()
     {
         yield return LoadLogin();
-        var gm = Find("MergeGmEntry");
+        var gm = Find("m_btnGm");
         var previous = s_sessionField.GetValue(null);
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         try
@@ -353,6 +361,35 @@ public sealed partial class OfflineMergeBoardTests
                 AssertBoard(session.State);
                 Assert.That(File.Exists(slot), Is.True, $"{name}：读档失败不动存档文件");
 
+                // 原件受保护：手动保存不覆盖、取消清空不删、清空失败不删，重新打开仍是同一份读不出的原件。
+                var original = File.ReadAllBytes(slot);
+                yield return Click(Find("m_btnSave"));
+                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.LoadFailed)), $"{name}：读不出的存档不能被保存覆盖");
+                Assert.That(File.ReadAllBytes(slot), Is.EqualTo(original), $"{name}：手动保存不写原件");
+                yield return Click(Find("m_btnClear"));
+                Assert.That(Shown("m_textBoardSave"), Is.EqualTo(G.R(Texts.Cancel)), $"{name}：等待确认时保存换成取消");
+                Assert.That(Shown("m_textBoardClear"), Is.EqualTo(G.R(Texts.ConfirmClear)));
+                yield return Click(Find("m_btnSave"));
+                Assert.That(Shown("m_textBoardSave"), Is.EqualTo(G.R(Texts.Save)), $"{name}：取消清空");
+                Assert.That(Shown("m_textBoardClear"), Is.EqualTo(G.R(Texts.Clear)));
+                Assert.That(File.ReadAllBytes(slot), Is.EqualTo(original), $"{name}：取消清空不删也不写原件");
+                using (new FileStream(slot, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘写存档失败"));
+                    yield return Click(Find("m_btnClear"));
+                    yield return Click(Find("m_btnClear"));
+                    Assert.That(Feedback(), Is.EqualTo(G.R(Texts.ClearFailed)), $"{name}：清空失败有提示");
+                }
+                Assert.That(File.ReadAllBytes(slot), Is.EqualTo(original), $"{name}：清空失败保留原件");
+                yield return Click(Find("m_btnCloseBoard"));
+                s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+                LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘读档失败"));
+                yield return OpenGmBoard(gm, $"{name}：重新打开核对原件");
+                session = GameModule.OfflineMergeBoard;
+                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.LoadFailed)), $"{name}：原件仍读不出，仍提示");
+                Assert.That(File.ReadAllBytes(slot), Is.EqualTo(original));
+                yield return CaptureSettled("gm-unreadable-protected");
+
                 yield return Click(Find("m_btnClear"));
                 yield return Click(Find("m_btnClear"));
                 Assert.That(File.Exists(slot), Is.False, $"{name}：清空删掉存档");
@@ -376,6 +413,29 @@ public sealed partial class OfflineMergeBoardTests
                 yield return Click(Find("m_btnCloseBoard"));
                 File.Delete(slot);
             }
+
+            // 写入失败：原档不变，重新打开读回失败前保存的进度。
+            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+            yield return OpenGmBoard(gm, "写入失败：打开新档");
+            var current = GameModule.OfflineMergeBoard;
+            yield return Click(Find("m_btnSave"));
+            var savedBytes = File.ReadAllBytes(slot);
+            var savedCells = current.State.Cells.ToArray();
+            var pair = FirstMergeablePair(current);
+            yield return Drag(pair.Source, pair.Target);
+            yield return WaitForPresentation(current);
+            using (new FileStream(slot, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘写存档失败"));
+                yield return Click(Find("m_btnSave"));
+                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.SaveFailed)), "写入失败有提示");
+            }
+            Assert.That(File.ReadAllBytes(slot), Is.EqualTo(savedBytes), "写入失败不动原档");
+            yield return Click(Find("m_btnCloseBoard"));
+            s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
+            yield return OpenGmBoard(gm, "写入失败后重新打开");
+            Assert.That(GameModule.OfflineMergeBoard.State.Cells, Is.EqualTo(savedCells), "读回写入失败前保存的进度");
+            yield return Click(Find("m_btnCloseBoard"));
         }
         finally
         {
@@ -1230,6 +1290,59 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// GM 表的「摆当天订单棋子」快捷项（触屏设备走完一天、领日奖励用）：按当天订单顺序在空格上摆出未交付订单还缺的棋子，
+    /// 已凑齐时再执行不多摆；交付一单后再执行，补上共用棋子被扣掉的那一单。受控配置见 <see cref="OrderRules"/>（大单 a×2+b，小单 a）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator GmQuickItemPutsTheMissingOrderPiecesOfTheDay() =>
+        Run(GmQuickItemPutsTheMissingOrderPiecesOfTheDaySteps());
+
+    private static IEnumerator GmQuickItemPutsTheMissingOrderPiecesOfTheDaySteps()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        try
+        {
+            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var (rules, big, small) = OrderRules(production);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            var row = TbGmConfig.DataList.Single(item => item.GmOrder == "merge_put_orders");
+            var wanted = big.Requirements.Select(need => need.PieceId).ToHashSet();
+            // 只数订单要的棋子：自动发射器空闲时会往空格补别的棋子。
+            int Placed() => session.State.Cells.Count(wanted.Contains);
+            bool Deliverable(MergeOrder order) => MergeGame.OrderProgress(rules, session.State, order.Id).Deliverable;
+
+            int before = Placed();
+            Assert.That(Deliverable(big) || Deliverable(small), Is.False, "开局两单都凑不齐");
+            ClientGM.Instance.HandleClientGm(row.GmOrder);
+            Assert.That(Placed() - before, Is.EqualTo(3), "大单缺 a×2、b×1，小单与它共用 a，只摆 3 个");
+            Assert.That(Deliverable(big) && Deliverable(small), Is.True, "两单各自凑齐");
+            yield return WaitForPresentation(session);
+            Assert.That(Find(Find("MergeOrder0"), "m_btnDeliver").activeSelf, Is.True, "凑齐后订单卡显示交付按钮");
+
+            ClientGM.Instance.HandleClientGm(row.GmOrder);
+            Assert.That(Placed() - before, Is.EqualTo(3), "都凑齐时再执行不多摆");
+
+            Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(big.Id), out var delivered) &&
+                        delivered == MergeRejection.None, Is.True, "交付大单");
+            Assert.That(Deliverable(small), Is.False, "大单扣走了共用的 a");
+            ClientGM.Instance.HandleClientGm(row.GmOrder);
+            Assert.That(Deliverable(small), Is.True, "再执行补上小单的 a");
+            yield return WaitForPresentation(session);
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            File.Delete(slot);
+        }
+    }
+
+    /// <summary>
     /// 遮罩上的解锁日和奖励数量读的是传入的规则配置：两组受控配置（见 <see cref="MaskRules"/>）把一个经营日遮罩格的解锁日、
     /// 一个奖励遮罩格的奖励数量改成与正式表不同、两组之间也不同的值，棋盘页各自显示受控值。
     /// </summary>
@@ -2003,11 +2116,11 @@ public sealed partial class OfflineMergeBoardTests
 #endif
         if (SceneManager.GetActiveScene().name != "GameStart")
             yield return SceneManager.LoadSceneAsync("GameStart");
-        yield return WaitFor(() => Exists("MergeGmEntry"), "默认打开登录窗口", 30);
+        yield return WaitFor(() => Exists("m_btnGm"), "默认打开登录窗口", 30);
     }
 
     /// <summary>从 GM 面板打开离线棋盘页，等页面打开、图标加载完成。</summary>
-    private static IEnumerator OpenGmBoard(GameObject entry, string expected = "打开棋盘页")
+    internal static IEnumerator OpenGmBoard(GameObject entry, string expected = "打开棋盘页")
     {
         ClickButton(entry.GetComponent<Button>());
         yield return SelectGmBoard();
@@ -2029,7 +2142,7 @@ public sealed partial class OfflineMergeBoardTests
         ClickButton(command);
     }
 
-    private static void ClickButton(Button button)
+    internal static void ClickButton(Button button)
     {
         Assert.That(button.IsInteractable(), Is.True, button.name);
         ExecuteEvents.Execute(button.gameObject,

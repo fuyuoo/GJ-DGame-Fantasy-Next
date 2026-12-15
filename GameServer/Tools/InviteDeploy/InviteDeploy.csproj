@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    云端内测部署工具（Tools/BuildTools/Deploy-Invite.ps1、Preview-Invite.ps1、Build-InviteAndroid.ps1 调用）：
+    由 Luban 内测变体导出生成部署配置（只注入白名单里的入口地址与端口）、部署预检、受控 KCP 探测。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Luban 的 ByteBuf 运行时用到 unsafe。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="ClientConfig/**" />
+    <ProjectReference Include="ClientConfig/ClientConfig.csproj" Aliases="client" />
+    <PackageReference Include="Fantasy-Next.DotNet" Version="1.0.3" />
+    <ProjectReference Include="../../../GameShared/GameShared.csproj" />
+    <!-- 探测走客户端同一套协议与指令编码。 -->
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterEnum.cs" Link="Protocol/OuterEnum.cs" />
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterMessage.cs" Link="Protocol/OuterMessage.cs" />
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterOpcode.cs" Link="Protocol/OuterOpcode.cs" />
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs" Link="Protocol/MergeCommandEncoder.cs" />
+    <Compile Include="../../Server/Entity/Defines/ErrorCode.cs" Link="Protocol/ErrorCode.cs" />
+    <!-- 部署检查：服务端 Luban 生成代码与加载器、区服列表转换、规则装配和就绪检查，以及客户端认证入口解析，都编译同一份源码。 -->
+    <Compile Include="../../Server/Entity/Generate/Config/**/*.cs" Link="Config/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../Server/Entity/Generate/ConfigSystem.cs" Link="Config/ConfigSystem.cs" />
+    <Compile Include="../../Server/Entity/Generate/Partial/ServerTable.cs" Link="Config/ServerTable.cs" />
+    <Compile Include="../../Server/Entity/Luban/*.cs" Link="Config/Runtime/%(Filename)%(Extension)" />
+    <Compile Include="../../Server/Hotfix/Scene/Game/Merge/MergeRuleTables.cs" Link="Config/MergeRuleTables.cs" />
+    <Compile Include="../../Server/Hotfix/Scene/Shared/Helper/DeploymentCheck.cs" Link="Config/DeploymentCheck.cs" />
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Config/MergeRuleRows.cs" />
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/AuthEntry.cs" Link="Config/AuthEntry.cs" />
+  </ItemGroup>
+</Project>

@@ -38,14 +38,6 @@ public partial class TbFuncParamConfig
     #endregion
 
     /// <summary>
-    /// 账号Token公钥
-    /// </summary>
-     public static string AccountTokenPublicKeyPem => Instance._data.AccountTokenPublicKeyPem;
-    /// <summary>
-    /// 账号Token私钥
-    /// </summary>
-     public static string AccountTokenPrivateKeyPem => Instance._data.AccountTokenPrivateKeyPem;
-    /// <summary>
     /// 账号Token过期时间(毫秒)
     /// </summary>
      public static int AccountTokenExpireTime => Instance._data.AccountTokenExpireTime;
@@ -57,6 +49,10 @@ public partial class TbFuncParamConfig
     /// 受众
     /// </summary>
      public static string AccountValidAudience => Instance._data.AccountValidAudience;
+    /// <summary>
+    /// 撤销邀请的确认间隔(毫秒)：Game 按此间隔在玩家锁内确认撤销
+    /// </summary>
+     public static int AccountRevokeCheckInterval => Instance._data.AccountRevokeCheckInterval;
     /// <summary>
     /// 注册Session的延迟销毁时间(毫秒)(短链接)
     /// </summary>
@@ -109,6 +105,14 @@ public partial class TbFuncParamConfig
     /// 纯数字模式下最多字符数
     /// </summary>
      public static int RoleNameDigitMaxCount => Instance._data.RoleNameDigitMaxCount;
+    /// <summary>
+    /// 环境标识（非空），服务端启动时须与部署绑定一致
+    /// </summary>
+     public static string EnvironmentId => Instance._data.EnvironmentId;
+    /// <summary>
+    /// 内测开关：只接纳受邀账号
+    /// </summary>
+     public static bool InviteOnly => Instance._data.InviteOnly;
     /// <summary>
     /// 鉴权服务器地址
     /// </summary>

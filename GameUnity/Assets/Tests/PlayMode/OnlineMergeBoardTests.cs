@@ -18,7 +18,7 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 using static OfflineMergeBoardTests;
 
-public sealed class OnlineMergeBoardTests
+public sealed partial class OnlineMergeBoardTests
 {
     [UnityTest]
     public IEnumerator LoginFixtureRestoresEmptyFormAfterBoardAndServerPicker() => Run(CheckLoginIsolation());
@@ -49,7 +49,7 @@ public sealed class OnlineMergeBoardTests
         Assert.That(GameModule.UIModule.GetWindow<ComTipsUI>(), Is.Null);
         Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
         Assert.That(online.LoginData.ServerInfoList, Is.Empty);
-        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        Assert.That(string.IsNullOrEmpty(online.LoginData.Token), Is.True);
         yield return Click(Find("m_btnOpenLogin"));
         foreach (string field in new[] { "m_inputAccount", "m_inputPassword" })
             Assert.That(string.IsNullOrEmpty(Find(field).GetComponent<InputField>().text), Is.True);
@@ -93,7 +93,7 @@ public sealed class OnlineMergeBoardTests
         yield return Click(Find("m_btnCloseAccount"));
         Assert.That(Exists("m_btnOpenLogin"), Is.True);
         Assert.That(online.LoginData.ServerInfoList, Is.Empty);
-        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        Assert.That(string.IsNullOrEmpty(online.LoginData.Token), Is.True);
         online.LateAccount = online.HeldAccount;
         online.HeldAccount = null;
         yield return Click(Find("m_btnOpenLogin"));
@@ -105,7 +105,7 @@ public sealed class OnlineMergeBoardTests
         Assert.That(Exists("m_goAccountNode"), Is.True);
         Assert.That(Exists("m_btnStartGame"), Is.False);
         Assert.That(online.LoginData.ServerInfoList, Is.Empty);
-        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        Assert.That(string.IsNullOrEmpty(online.LoginData.Token), Is.True);
         yield return Click(Find("m_btnRegister"));
         Assert.That(online.AuthRequests, Is.EqualTo(3), "旧回包不能解锁新一轮提交");
         Release(ref online.HeldAccount);
@@ -139,7 +139,7 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => TipText() == G.R(1001), "重复注册有反馈", 5);
             password.text = Guid.NewGuid().ToString("N");
             yield return Click(Find("m_btnLogin"));
-            yield return WaitFor(() => TipText() == G.R(1006), "错误密码有反馈", 5);
+            yield return WaitFor(() => TipText() == G.R(Texts.WrongAccount), "错误密码提示账号或密码错误", 5);
             Assert.That(Exists("m_btnStartGame"), Is.False);
             Assert.That(password.isActiveAndEnabled && password.IsInteractable(), Is.True);
             password.text = secret;
@@ -147,7 +147,7 @@ public sealed class OnlineMergeBoardTests
             yield return WaitFor(() => Exists("m_btnStartGame"), "更正密码后继续登录");
             Assert.That(online.Authentications, Is.EqualTo(1));
             Assert.That(Exists("m_goAccountNode"), Is.False);
-            online.Auth.Token = null;
+            online.LoginData.Token = null;
             Find("m_toggleUserPrivacy").GetComponent<Toggle>().SetIsOnWithoutNotify(true);
             yield return Click(Find("m_btnStartGame"));
             Assert.That(Exists("m_goAccountNode"), Is.False, "认证失效不自动展开表单");
@@ -263,7 +263,7 @@ public sealed class OnlineMergeBoardTests
         yield return Click(Find("m_btnUser"));
         Assert.That(online.LoginData.ServerInfoList.Count, Is.Zero);
         Assert.That(online.LoginData.CurServerInfo.ServerID, Is.Zero);
-        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        Assert.That(string.IsNullOrEmpty(online.LoginData.Token), Is.True);
         yield return Click(Find("m_btnCloseAccount"));
         Assert.That(Exists("m_btnStartGame") || Exists("m_btnUser"), Is.False);
         Assert.That(DataCenterSys.Instance.CurRoleID, Is.Zero);
@@ -271,8 +271,8 @@ public sealed class OnlineMergeBoardTests
         Find("m_inputAccount").GetComponent<InputField>().text = Guid.NewGuid().ToString("N").Substring(0, 20);
         Find("m_inputPassword").GetComponent<InputField>().text = Guid.NewGuid().ToString("N");
         yield return Click(Find("m_btnLogin"));
-        yield return WaitFor(() => TipText() == G.R(1005), "新账号未注册", 5);
-        Assert.That(string.IsNullOrEmpty(online.Auth.Token), Is.True);
+        yield return WaitFor(() => TipText() == G.R(Texts.WrongAccount), "未注册账号与错误密码同一提示", 5);
+        Assert.That(string.IsNullOrEmpty(online.LoginData.Token), Is.True);
         yield return Click(Find("m_btnCloseAccount"));
         Assert.That(Exists("m_btnStartGame") || Exists("m_btnSelectServer"), Is.False);
         Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
@@ -809,7 +809,7 @@ public sealed class OnlineMergeBoardTests
         int beforeLogin = online.FuncQueries;
         Release(ref online.HeldOpening);
         Assert.That(online.FuncQueries, Is.EqualTo(beforeLogin + 1), "登录成功发起功能开放查询");
-        online.Auth.Token = "expired-fixture-token";
+        online.LoginData.Token = "expired-fixture-token";
         GameClient.Instance.Disconnect();
         yield return online.EnterBoard();
         var session = online.BoardSession;
@@ -883,14 +883,14 @@ public sealed class OnlineMergeBoardTests
         Assert.That(oldSession.PendingCount, Is.EqualTo(1));
         LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(G.R(51000234))));
         var login = online.LoginData;
-        online.LoginFromAnotherSession(online.Auth.Token, login.CurServerInfo.ServerID).Coroutine();
+        online.LoginFromAnotherSession(online.LoginData.Token, login.CurServerInfo.ServerID).Coroutine();
         yield return WaitFor(() => online.ReplacementLoggedIn && Exists("m_btnOpenLogin"),
             "另一会话登录后，旧会话返回登录页");
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
         Assert.That(Exists("MergeCell0"), Is.False);
         Assert.That(GameClient.Instance.Status, Is.EqualTo(GameClientStatus.StatusClose));
         Assert.That(DataCenterSys.Instance.CurPlayerData, Is.Null);
-        Assert.That(online.Auth.Token, Is.Null);
+        Assert.That(online.LoginData.Token, Is.Null);
         Assert.That(login.CurServerInfo.ServerID, Is.Zero);
         Assert.That(oldSession.PendingCount, Is.Zero);
     }
@@ -1656,6 +1656,7 @@ public sealed class OnlineMergeBoardTests
         private readonly FuncParamConfig m_config;
         private readonly string m_savedAddress;
         private readonly int m_savedPort;
+        private readonly bool m_savedInviteOnly;
         private readonly bool m_savedConsent;
         private readonly bool m_savedLogging;
         private readonly float m_savedTimeScale;
@@ -1687,7 +1688,15 @@ public sealed class OnlineMergeBoardTests
         /// <summary>把重连后第一份快照的摘要改坏，客户端应拒绝这份快照。</summary>
         public bool CorruptFirstRecoveryDigest;
         public Action HeldConfirmation;
+        /// <summary>
+        /// 受控服务响应模拟邀请撤销：Gate 登录回授权失效（1015），重新认证回账号不存在（1005），
+        /// 指令批次回未认证。真实撤销由服务端 Run-Invite 验证。
+        /// </summary>
+        public bool Revoked;
+        /// <summary>含隔离账号口令的日志条数。</summary>
+        public int PasswordLogs { get; private set; }
 
+        public string Password => m_password;
         public QuickAuthSaveData Auth { get; }
         public LoginDataMgr LoginData { get; }
         public IMergeBoardSession BoardSession { get; private set; }
@@ -1725,6 +1734,7 @@ public sealed class OnlineMergeBoardTests
             m_config = TbFuncParamConfig.Instance.Data;
             m_savedAddress = m_config.AuthenticationAddress;
             m_savedPort = m_config.AuthenticationPort;
+            m_savedInviteOnly = m_config.InviteOnly;
             Auth = QuickAuthSaveData.Get;
             LoginData = LoginDataMgr.Instance;
             m_savedConsent = LoginData.IsAgreeUserPrivacy;
@@ -1747,10 +1757,31 @@ public sealed class OnlineMergeBoardTests
         /// <summary>注册隔离账号、认证并选好 Gate，再发起 Gate 登录（不等结果）。</summary>
         public IEnumerator StartLogin()
         {
-            LoginNetMgr.Instance.RegisterRequest(m_username, m_password).Coroutine();
-            yield return WaitFor(() => m_registered, "Authentication 已注册隔离账号");
+            if (!m_registered)
+                yield return Register();
             yield return SignIn();
         }
+
+        private IEnumerator Register()
+        {
+            LoginNetMgr.Instance.RegisterRequest(m_username, m_password).Coroutine();
+            yield return WaitFor(() => m_registered, "Authentication 已注册隔离账号");
+        }
+
+        /// <summary>
+        /// 给客户端注入受控内测配置：先在回环服务端预置隔离账号（相当于受邀账号），再打开内测开关并重开登录页。
+        /// 服务端仍是回环环境，内测的服务端拒绝由 Run-Invite 验证。
+        /// </summary>
+        public IEnumerator EnterInviteMode()
+        {
+            yield return Register();
+            m_config.InviteOnly = true;
+            GameModule.UIModule.CloseWindow<MainLoginUI>();
+            GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+            yield return WaitFor(() => Exists("m_btnGm") && Exists("m_btnOpenLogin"), "内测登录页已打开");
+        }
+
+        public string Username => m_username;
 
         public IEnumerator SignIn()
         {
@@ -1835,8 +1866,10 @@ public sealed class OnlineMergeBoardTests
                 (Confirmed, ConfirmedState, ConfirmedDigest) = m_arriving;
         }
 
-        private void OnLog(string text, string _, LogType __)
+        private void OnLog(string text, string stack, LogType __)
         {
+            if (text.Contains(m_password) || stack.Contains(m_password))
+                PasswordLogs++;
             if (!text.Contains("[credentials redacted]"))
                 return;
             foreach (string message in new[] { nameof(C2A_RegisterRequest), nameof(C2A_LoginRequest),
@@ -1892,6 +1925,12 @@ public sealed class OnlineMergeBoardTests
         {
             if (message is A2C_RegisterResponse register)
                 m_registered = register.ErrorCode == 0;
+            if (Revoked && message is A2C_LoginResponse revokedLogin)
+                revokedLogin.ErrorCode = 1005;
+            if (Revoked && message is G2C_LoginResponse revokedGate)
+                revokedGate.ErrorCode = 1015;
+            if (Revoked && message is G2C_MergeCommandResponse revokedBatch)
+                revokedBatch.Status = MergePlayStatus.NotAuthenticated;
             if (message is A2C_LoginResponse loginResponse)
             {
                 m_authenticated = loginResponse.ErrorCode == 0;
@@ -1940,7 +1979,8 @@ public sealed class OnlineMergeBoardTests
             m_replacement?.Dispose();
             m_config.AuthenticationAddress = m_savedAddress;
             m_config.AuthenticationPort = m_savedPort;
-            Auth.Uid = Auth.Pwd = null;
+            m_config.InviteOnly = m_savedInviteOnly;
+            Auth.Uid = null;
             LoginData.SetAgreeUserPrivacy(m_savedConsent);
             LoginNetMgr.Instance.ReturnToLogin();
             Release(ref LateAccount);

@@ -18,10 +18,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         new(() => MergeRuleTables.Load(ConfigSystem.Instance.Tables));
     private static MergeRules Rules => ConfiguredRules.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
-    /// <summary>开发环境的启动参数：-m Develop。</summary>
-    private const string DevelopRuntimeMode = "Develop";
-    // GM 指令只在开发环境接受；其余环境按 GmNotAllowed 拒绝并确认序号。
-    private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == DevelopRuntimeMode;
+    // GM 指令只在开发环境（-m Develop）的回环服务接受；内测（TbFuncParamConfig.InviteOnly）与其余环境按 GmNotAllowed 拒绝并确认序号。
+    private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == DeploymentBinding.DevelopRuntimeMode && !TbFuncParamConfig.InviteOnly;
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {
@@ -42,6 +40,14 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         using var playerLock = await scene.CoroutineLockScheduler.Wait(CoroutineLockType.MergeCommandLock, request.RoleId, "MergeAuthority");
         try
         {
+            // 撤销生效点：取得玩家锁后再查。锁内的在途批次照常结清，排在后面的批次在这里被拒，不推进序号也不写档。
+            if (!await AccountAccess.RoleAllowed(database, request.RoleId))
+            {
+                Log.Info($"二合拒绝写档：角色 {request.RoleId} 的邀请已撤销");
+                response.Status = (int)MergePlayStatus.NotAuthenticated;
+                return;
+            }
+
             using var persisted = await database.Query<MergeSaveData>(request.RoleId, isDeserialize: true);
             if (request.Open && persisted == null && string.IsNullOrEmpty(request.Branch))
             {

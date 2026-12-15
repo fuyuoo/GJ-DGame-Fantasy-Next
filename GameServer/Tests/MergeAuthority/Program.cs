@@ -7,7 +7,17 @@ using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
 using GameLogic;
+using GameProto;
 
+if (args is ["--check-deployment-config"])
+    Environment.Exit(DeploymentConfigCheck.SelfTest());
+if (args is ["--invite-config", var inviteRoot])
+    Environment.Exit(InviteCheck.WriteConfig(inviteRoot));
+if (args is ["--invite", .. var invite] && invite.Length == 6)
+{
+    Client.Run(async () => await InviteCheck.Run(invite));
+    return;
+}
 if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
     throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
 bool exercise = args[4] == "exercise";
@@ -53,6 +63,12 @@ Client.Run(async () =>
     using var loginResponse = await authentication.Call(login);
     Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, "KCP 认证");
     var account = (A2C_LoginResponse)loginResponse!;
+    // 不改写响应里的地址：认证下发的区服与 Gate 必须是服务端所读配置目录（部署绑定或开发约定）里的区服表。
+    var configRoot = ConfigSystem.ResolveConfigRoot();
+    var zones = new TbServerConfig(ConfigSystem.CreateLoader(configRoot)("tbserverconfig")).dataList
+        .Select(server => (server.ID, server.Address, server.Port)).ToList();
+    var delivered = account.ServerInfoList.Select(server => (server.ServerID, server.Address, server.Port)).ToList();
+    Require(delivered.SequenceEqual(zones), $"认证响应下发 {configRoot} 的区服与 Gate 入口（{string.Join(",", delivered)}）");
     await LoginGate(gate, account);
 
     if (!exercise)
@@ -514,18 +530,7 @@ static void Require(bool condition, string check)
     Console.WriteLine($"PASS {check}");
 }
 
-sealed record Replay(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
-    Playthrough Playthrough, string? FirstDifference);
-sealed record Playthrough(string Scenario, string InitialState, Operation[] Operations, PlaythroughStep[] Steps,
-    PlaythroughEnd End);
-sealed record PlaythroughStep(MergeRejection Rejection, ReplayEvent[] Events, string Digest);
-sealed record PlaythroughEnd(int Day);
-sealed record ReplayVersion(string PlayVersion);
-sealed record ReplayInput(Operation[] Operations);
-sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
-sealed record ReplayState(long LogicalTime, int Stamina, int[] RewardDepot, string Saved, string Digest);
-sealed record ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
-readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C = 0);
+// Replay 与 Operation 记录定义在链接的 GameServer/Tools/InviteDeploy/MergeRpc.cs。
 
 [Message]
 public sealed class RepeatLoginHandler : Message<G2C_RepeatLogin>

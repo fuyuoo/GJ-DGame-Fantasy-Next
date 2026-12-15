@@ -1,5 +1,4 @@
 ﻿using Fantasy.Entitas;
-using MongoDB.Bson.Serialization.Attributes;
 
 namespace Fantasy;
 
@@ -15,10 +14,14 @@ public sealed class Account : Entity
     public string Username { get; set; }
 
     /// <summary>
-    /// 登录密码
-    /// <remarks>MD5方式存储</remarks>
+    /// 口令哈希：每个账号独立的盐加 PBKDF2，格式见 Hotfix.PasswordHash。
     /// </summary>
-    public string Password { get; set; }
+    public string PasswordHash { get; set; }
+
+    /// <summary>
+    /// 受控邀请流程开通的账号。内测环境（TbFuncParamConfig.InviteOnly）只接纳受邀账号。
+    /// </summary>
+    public bool Invited { get; set; }
 
     /// <summary>
     /// 账号创建时间

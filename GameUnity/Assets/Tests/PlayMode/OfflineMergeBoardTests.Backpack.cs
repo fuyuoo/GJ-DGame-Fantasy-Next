@@ -746,7 +746,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return DragToBag(POINTER_B);
         Assert.That(session.State.Backpack, Has.Count.EqualTo(2));
         yield return ClickDetailButton(Find("m_btnCloseBoard"));
-        yield return OpenGmBoard(Find("MergeGmEntry"));
+        yield return OpenGmBoard(Find("m_btnGm"));
         Assert.That(session.Notice, Is.Null);
         Assert.That(session.State.Cells, Is.EqualTo(start.Cells));
         Assert.That(session.State.Backpack, Is.EqualTo(new[] { stored }));

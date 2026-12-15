@@ -14,7 +14,10 @@ public partial class TbServerConfig
     /// </summary>
     public static List<CSServerInfo> ServerInfoList => Instance.GetServerInfoList();
 
-    private List<CSServerInfo> GetServerInfoList()
+    /// <summary>
+    /// 本表转换出的区服列表，即认证响应里下发给客户端的 Gate 入口。
+    /// </summary>
+    public List<CSServerInfo> GetServerInfoList()
     {
         if (m_serverInfoList != null)
         {

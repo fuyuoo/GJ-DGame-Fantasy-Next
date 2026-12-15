@@ -9,9 +9,11 @@ namespace GameLogic
         public List<CSRecentServerRoleInfo> RecentServerRoleInfoList { get; private set; } = new List<CSRecentServerRoleInfo>();
         
         private LoginSaveData m_loginSaveData;
-        private QuickAuthSaveData m_quickAuthSaveData;
 
         public CSServerInfo CurServerInfo { get; set; } = new CSServerInfo();
+
+        /// <summary>本次认证取得的授权，只在内存里；退出、取消、换号或认证失败时清掉，不写本地档。</summary>
+        public string Token { get; set; }
 
         /// <summary>
         /// 是否第一次进入游戏打开用户隐私界面
@@ -38,7 +40,6 @@ namespace GameLogic
         protected override void OnInit()
         {
             m_loginSaveData = LoginSaveData.Get;
-            m_quickAuthSaveData = QuickAuthSaveData.Get;
         }
 
         public void OnRoleLogout()
@@ -46,7 +47,7 @@ namespace GameLogic
             ServerInfoList.Clear();
             RecentServerRoleInfoList.Clear();
             CurServerInfo = new CSServerInfo();
-            m_quickAuthSaveData.Token = null;
+            Token = null;
         }
 
         #region 服务器相关
@@ -99,7 +100,7 @@ namespace GameLogic
                 }
             }
 
-            m_quickAuthSaveData.Token = response.Token;
+            Token = response.Token;
             if (RecentServerRoleInfoList.Count > 0)
                 CurServerInfo = GetServerInfo(RecentServerRoleInfoList[0].ServerID);
             else if (ServerInfoList.Count > 0)

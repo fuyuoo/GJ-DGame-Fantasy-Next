@@ -58,6 +58,8 @@ namespace GameLogic
     public sealed class GameClient : Singleton<GameClient>, IUpdate
     {
         private const long RPC_TIMEOUT = 8000;
+        /// <summary>设备没有可用网络时的连接失败提示：网络不可用，请联网后重试。</summary>
+        private const uint TEXT_NETWORK_UNAVAILABLE = 51000401;
         private const NetworkProtocolType ProtocolType = NetworkProtocolType.KCP;
 
         /// <summary>
@@ -266,7 +268,8 @@ namespace GameLogic
             {
                 DLogger.Info($"[GameClient] Connected to server fail: {e.Message}");
                 if (generation == m_connectionGeneration)
-                    OnConnectFail(showProgress);
+                    OnConnectFail(showProgress, ConnectFailure.IsNetworkUnavailable(
+                        Application.internetReachability == NetworkReachability.NotReachable, e));
                 return false;
             }
             finally
@@ -360,11 +363,14 @@ namespace GameLogic
             DLogger.Info("[GameClient] Connected to server success");
         }
 
-        private void OnConnectFail(bool showProgress)
+        private void OnConnectFail(bool showProgress, bool networkUnavailable)
         {
             if (showProgress)
             {
-                GameModule.UIModule.ShowTipsUI(G.R("进入服务器失败，请重试"));
+                if (networkUnavailable)
+                    GameModule.UIModule.ShowTipsUI(TEXT_NETWORK_UNAVAILABLE);
+                else
+                    GameModule.UIModule.ShowTipsUI(G.R("进入服务器失败，请重试"));
                 GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
             }
             Status = GameClientStatus.StatusClose;
