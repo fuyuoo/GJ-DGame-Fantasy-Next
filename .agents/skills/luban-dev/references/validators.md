@@ -57,6 +57,19 @@
 <var name="iconId" type="string#ref=gen.TbResourceCfg?"/>
 ```
 
+### 默认值与组合（Luban 5.1.0 `--strict` 实测，#373）
+
+| 写法 | 默认值（`0` / `""`） | 表中不存在的非默认值 |
+|------|------|------|
+| `int#ref=TbX`、`string#ref=TbX` | 报“在引用表:TbX 中不存在” | 报“在引用表:TbX 中不存在” |
+| `int#ref=TbX?`、`string#ref=TbX?` | 放过 | 报“在引用表:TbX 中不存在” |
+| `int!#ref=TbX`、`string!#ref=TbX` | 报“在引用表中不存在”，另报“是一个默认值” | 报“在引用表:TbX 中不存在” |
+| `int#ref=TbX#range=[1,]` | 报“在引用表中不存在”，另报“不在范围:[1,] 内” | 报“在引用表:TbX 中不存在” |
+
+- 普通 `#ref` 已拒绝默认值；允许留空（默认值）时用 `#ref=TbX?`。
+- `!` 标在基础类型上（`string!#ref=TbX`），不写在表名后：`#ref=TbX!` 会把 `TbX!` 当表名，报 `ref:'TbX!' 不存在`。
+- `#range` 只用于数值类型；`string#ref=TbX#range=[1,]` 报 `range 不支持类型:Luban.Types.TString`。
+
 ### 跨模块引用
 
 ```xml
@@ -271,17 +284,20 @@ public Dictionary<string, ItemData> Items_id { get; }  // 额外生成
 
 ## 组合使用
 
-多个验证器可以组合：
+多个验证器可以组合，`!` 标在基础类型上：
 
 ```xml
-<!-- 范围 + 非默认 -->
-<var name="level" type="int#range=[1,99]!"/>
+<!-- 范围 + 非默认（写成 int#range=[1,99]! 会报“range 定义不合法”） -->
+<var name="level" type="int!#range=[1,99]"/>
 
 <!-- 列表大小 + 元素非默认 -->
 <var name="ids" type="(list#size=[1,4]),int!"/>
 
-<!-- 引用 + 非默认 -->
-<var name="itemId" type="string#ref=TbItemConfig!"/>
+<!-- 引用 + 非默认（普通 #ref 已拒绝默认值，! 只多报一条“是一个默认值”） -->
+<var name="itemId" type="string!#ref=TbItemConfig"/>
+
+<!-- 引用 + 范围（仅数值类型） -->
+<var name="pieceId" type="int#ref=TbMergePieceConfig#range=[1,]"/>
 ```
 
 ## 跳过验证
