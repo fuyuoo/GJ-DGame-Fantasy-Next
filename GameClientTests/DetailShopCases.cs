@@ -176,7 +176,7 @@ internal static class DetailShopCases
     }
 
     /// <summary>
-    /// 直购按链卡的在售格提交买货架棋子（货架版本、格下标）：扣钻立即显示，链卡按钮保持到入仓落地才按最新货架重算；
+    /// 直购按链卡的在售格提交买货架棋子（货架版本、格下标）：扣钻立即显示，链卡报价按显示批次逐卡重算，查不到在售时暂留到直购全部落地；
     /// 不在售的卡不提交。钻石不足、货架已变化被拒时提示、给出原因（界面播不可购买音效）并重算。
     /// </summary>
     private static void BuyingFromTheDetailSubmitsAShelfPurchase()

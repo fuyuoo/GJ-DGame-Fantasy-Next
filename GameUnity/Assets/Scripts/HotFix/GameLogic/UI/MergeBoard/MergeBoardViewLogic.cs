@@ -142,14 +142,10 @@ namespace GameLogic
         private HashSet<int> m_lockedOrders = new();
         private HashSet<int> m_nextLockedOrders = new();
         private bool m_ordersRegistered;
-        // 合成链详情页的返回栈与内容；开着时随每次整体重算重填。
+        // 合成链详情页的返回栈、内容与链卡直购状态；开着时随每次整体重算重填，提交结果与入仓落地经它核销。
         private readonly MergePieceDetail m_detail;
         // 待发出的提示格，下一次整体重算交给界面后清空。
         private readonly List<int> m_hints = new();
-        // 正在从详情页直购（提交到收到提交回调之间）。
-        private bool m_buyingFromDetail;
-        // 详情页直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时保留售罄按钮。
-        private readonly HashSet<IMergeQuery> m_detailPurchases = new();
         // 本页自己提交期间的提交前状态（会话在提交内同步回调 OnCommitted），推算这次操作的反馈；不在提交中为空。
         private IMergeQuery m_before;
         // 本页被本地接受的操作数，作反馈的操作序号。
@@ -169,7 +165,7 @@ namespace GameLogic
             {
                 m_shown.Land(after, item, m_session.Rules, spawnedLater);
                 if (item.Kind == MergeEventKind.RewardStored)
-                    m_detailPurchases.Remove(after);
+                    m_detail.Land(after);
                 Refresh();
             }, Refresh);
         }
@@ -292,7 +288,7 @@ namespace GameLogic
             if (m_detail.IsOpen)
             {
                 data.Detail = m_detail.Build(rules, now, data.Orders, new MergeDetailShelf(
-                    MergeGame.IsShelfUnlocked(shop, m_shown.Day), data.ShelfShown, m_detailPurchases.Count > 0));
+                    MergeGame.IsShelfUnlocked(shop, m_shown.Day), data.ShelfShown));
             }
             data.BagHintPiece = bagHintPiece;
             data.Hints.AddRange(m_hints);
@@ -845,18 +841,13 @@ namespace GameLogic
         /// <summary>
         /// 链卡的购买按钮：按这张卡显示的在售格提交买货架棋子（货架版本、格下标）；飞行起点由调用方随这次提交交给表现层。
         /// 被拒时按原因提示并整体重算，<paramref name="rejection"/> 给出原因（界面据此播不可购买音效）；
-        /// 被接受时立即显示扣钻与下一件价格，卖完后等入仓落地才移除按钮。卡不在售时不提交。返回是否被接受。
+        /// 被接受时立即显示扣钻；链卡的报价随重算按显示批次逐卡更新，查不到在售时暂留到直购全部落地（见 <see cref="MergePieceDetail.Build"/>）。
+        /// 卡不在售时不提交。返回是否被接受。
         /// </summary>
         public bool BuyDetailPiece(int pieceId, out MergeRejection rejection)
         {
-            rejection = MergeRejection.None;
-            var card = m_data.Detail?.Chain.Find(item => item.PieceId == pieceId) ?? default;
-            if (!card.OnSale)
-                return false;
-
-            m_buyingFromDetail = true;
-            bool accepted = Submit(MergeCommand.BuyShelfPiece(card.Sale.Revision, card.Sale.Slot), out rejection);
-            m_buyingFromDetail = false;
+            bool accepted = m_detail.Buy(pieceId, (MergeCommand command, out MergeRejection result) => Submit(command, out result),
+                out rejection);
             if (rejection != MergeRejection.None)
                 Refresh();
             return accepted;
@@ -1038,9 +1029,8 @@ namespace GameLogic
 
             // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
             m_shown.Modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
-            // 详情页直购：入队时的那次重算起，售罄按钮保持到入仓落地。
-            if (m_buyingFromDetail && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
-                m_detailPurchases.Add(commit.After);
+            // 链卡直购先登记再入队：入队引发的同步重算或落地已按待落地直购暂留报价。
+            m_detail.Accept(commit);
             m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation));
         }
 
@@ -1052,7 +1042,7 @@ namespace GameLogic
         {
             PendingBubble = null;
             m_queue.Skip();
-            m_detailPurchases.Clear();
+            m_detail.SkipToLatest();
             m_shown.Modal = false;
             m_shown.OrdersEntering = false;
         }

@@ -74,18 +74,18 @@ namespace GameLogic
     {
         /// <summary>货架已解锁（按显示的经营日）：“前往商城”的前提。</summary>
         public readonly bool Unlocked;
-        /// <summary>商城显示货架区（<see cref="MergeBoardViewData.ShelfShown"/>）：此时才查在售。</summary>
+        /// <summary>商城显示货架区（<see cref="MergeBoardViewData.ShelfShown"/>）：此时才按显示批次查在售。</summary>
         public readonly bool Shown;
-        /// <summary>从详情页直购的入仓还没落地：售罄按钮保留到落地，有余货时显示下一件的价格。</summary>
-        public readonly bool Held;
 
-        public MergeDetailShelf(bool unlocked, bool shown, bool held)
+        public MergeDetailShelf(bool unlocked, bool shown)
         {
             Unlocked = unlocked;
             Shown = shown;
-            Held = held;
         }
     }
+
+    /// <summary>详情页直购的提交方式：由 <see cref="MergeBoardViewLogic"/> 统一提交，返回是否被接受，被拒时给出原因。</summary>
+    internal delegate bool MergeDetailSubmit(MergeCommand command, out MergeRejection rejection);
 
     /// <summary>详情页当前一层的显示参数；页面开着时随棋盘页每次整体重算按最新逻辑状态重填。</summary>
     internal sealed class MergePieceDetailData
@@ -111,7 +111,8 @@ namespace GameLogic
         /// <summary>底部区的说明文字，空为没有。</summary>
         public string Explanation;
         /// <summary>
-        /// 显示“前往商城”：货架已解锁、当前棋子是普通产品、入口不是商城，且入口是信息栏或链上至少有一颗在售。
+        /// 显示“前往商城”：货架已解锁、当前棋子是普通产品、入口不是商城，且入口是信息栏或链上至少有一颗有报价；
+        /// 订单与进度弹窗入口把直购在飞时的暂留报价也算上，背包入口只认显示批次里的真实在售。
         /// </summary>
         public bool GoShop;
 
@@ -120,7 +121,8 @@ namespace GameLogic
     }
 
     /// <summary>
-    /// 合成链详情页的返回栈与内容计算（spec #208「内容怎么算」）：纯计算，由 <see cref="MergeBoardViewLogic"/> 在整体重算时调用。
+    /// 合成链详情页的返回栈、内容计算与链卡直购状态（spec #208「内容怎么算」、#326），由 <see cref="MergeBoardViewLogic"/>
+    /// 在整体重算时调用，提交结果、入仓落地和跳到终态由它转交。
     /// 可用实例口径：棋盘上允许交付的格子（<see cref="MergeCellAccess.CanSubmitOrder"/>）里的同 ID 棋子加背包里的同 ID 棋子。
     /// </summary>
     internal sealed class MergePieceDetail
@@ -131,7 +133,11 @@ namespace GameLogic
         private readonly IMergeBoardTexts m_texts;
         private readonly List<int> m_stack = new();
         private readonly MergePieceDetailData m_data = new();
-        // 链卡最后一次在售的格子与标价，供售罄后到落地前的连点使用。
+        // 正在从链卡提交（提交到收到提交回调之间）。
+        private bool m_buying;
+        // 链卡直购被接受、入仓还没落地的提交（按生效后的状态认）；不为空时查不到在售的链卡暂留上次报价。
+        private readonly HashSet<IMergeQuery> m_purchases = new();
+        // 每张链卡上次显示的在售格（格、价、批次）；直购全部落地后的那次重算清空。
         private readonly Dictionary<int, MergeShelfSale> m_sales = new();
 
         public MergePieceDetail(IMergePieceDetailConfig config, IMergeBoardTexts texts)
@@ -169,8 +175,38 @@ namespace GameLogic
             return m_stack.Count == 0;
         }
 
-        /// <summary>直接关闭全部层（恢复、纠正），不触发关闭后的提示。</summary>
+        /// <summary>直接关闭全部层（恢复、纠正），不触发关闭后的提示；已接受的直购照常等落地。</summary>
         public void Clear() => m_stack.Clear();
+
+        /// <summary>
+        /// 链卡的购买按钮：按这张卡显示的在售格（批次、格下标）经 <paramref name="submit"/> 提交买货架棋子，
+        /// 提交期间被接受的那笔登记为直购（见 <see cref="Accept"/>）。页面没开或卡不在售时不提交。返回是否被接受。
+        /// </summary>
+        public bool Buy(int pieceId, MergeDetailSubmit submit, out MergeRejection rejection)
+        {
+            rejection = MergeRejection.None;
+            var card = IsOpen ? m_data.Chain.Find(item => item.PieceId == pieceId) : default;
+            if (!card.OnSale)
+                return false;
+
+            m_buying = true;
+            bool accepted = submit(MergeCommand.BuyShelfPiece(card.Sale.Revision, card.Sale.Slot), out rejection);
+            m_buying = false;
+            return accepted;
+        }
+
+        /// <summary>棋盘接受了一笔提交（表现入队前）：链卡发起的买货架提交登记为待落地直购。</summary>
+        public void Accept(MergeCommitted commit)
+        {
+            if (m_buying && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
+                m_purchases.Add(commit.After);
+        }
+
+        /// <summary>一件入仓落地：按生效后的状态核销对应的那笔直购，其他入仓不影响。</summary>
+        public void Land(IMergeQuery after) => m_purchases.Remove(after);
+
+        /// <summary>跳到终态（切后台、恢复、关页）：丢掉全部待落地直购，下次重算按最新货架。</summary>
+        public void SkipToLatest() => m_purchases.Clear();
 
         /// <summary>
         /// 来源发射器：棋子配置的生产来源链里、掉落袋含本链任一棋子的最低一级发射器；来源链为 0 或没有这样的发射器时为 0。
@@ -208,12 +244,13 @@ namespace GameLogic
 
         /// <summary>
         /// 按最新逻辑状态填写栈顶这一层；<paramref name="orders"/> 是订单栏这次重算的订单卡。
-        /// 链卡有余货时用 <see cref="MergeGame.TryFindShelfSale"/> 的当前价，售罄后保留原按钮到入仓落地。
+        /// 每张链卡在显示批次里有在售格时立即换成 <see cref="MergeGame.TryFindShelfSale"/> 的格、价与批次（直购在飞也换）；
+        /// 查不到在售、但仍有直购未落地时暂留上次的格、价与批次；两者都没有则不显示按钮。
         /// </summary>
         public MergePieceDetailData Build(MergeRules rules, IMergeQuery state, IReadOnlyList<MergeOrderViewData> orders,
             MergeDetailShelf shelf)
         {
-            if (!shelf.Held)
+            if (m_purchases.Count == 0)
                 m_sales.Clear();
             var data = m_data;
             int pieceId = Current;
