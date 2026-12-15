@@ -77,6 +77,12 @@ namespace GameLogic
 		private Transform m_tfDiamondImg;
 		private Button m_btnShop;
 		private Button m_btnBoardGm;
+		private Button m_btnStarEntry;
+		private Text m_textStarEntry;
+		private Image m_imgPrepared0;
+		private Image m_imgPrepared1;
+		private Image m_imgPrepared2;
+		private Text m_textPrepared;
 
 		protected override void ScriptGenerator()
 		{
@@ -142,6 +148,12 @@ namespace GameLogic
 			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(58);
 			m_btnShop = m_bindComponent.GetComponent<Button>(59);
 			m_btnBoardGm = m_bindComponent.GetComponent<Button>(60);
+			m_btnStarEntry = m_bindComponent.GetComponent<Button>(61);
+			m_textStarEntry = m_bindComponent.GetComponent<Text>(62);
+			m_imgPrepared0 = m_bindComponent.GetComponent<Image>(63);
+			m_imgPrepared1 = m_bindComponent.GetComponent<Image>(64);
+			m_imgPrepared2 = m_bindComponent.GetComponent<Image>(65);
+			m_textPrepared = m_bindComponent.GetComponent<Text>(66);
 			m_btnBag.onClick.AddListener(OnClickBagBtn);
 			m_btnCloseBoard.onClick.AddListener(OnClickCloseBoardBtn);
 			m_btnPieceDetail.onClick.AddListener(OnClickPieceDetailBtn);
@@ -158,6 +170,7 @@ namespace GameLogic
 			m_btnStaminaAdd.onClick.AddListener(OnClickStaminaAddBtn);
 			m_btnShop.onClick.AddListener(OnClickShopBtn);
 			m_btnBoardGm.onClick.AddListener(OnClickBoardGmBtn);
+			m_btnStarEntry.onClick.AddListener(OnClickStarEntryBtn);
 		}
 
 		#endregion
@@ -195,6 +208,8 @@ namespace GameLogic
 		private partial void OnClickShopBtn();
 
 		private partial void OnClickBoardGmBtn();
+
+		private partial void OnClickStarEntryBtn();
 
 		#endregion
 	}

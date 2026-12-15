@@ -15,7 +15,7 @@ internal static class OrderCases
     public static FixedCase[] Run() =>
     [
         DeliverFromBoard(), DeliverFromBag(), Short(), LockedCells(), Repeat(), ClaimEarly(), Advance(), LastDay(),
-        RoundTrip(), Progress()
+        RoundTrip(), Progress(), Schedule()
     ];
 
     private static MergeDay[] TwoDays(params int[] firstDay) => [new(1, [], firstDay), new(2, [], [201])];
@@ -264,7 +264,58 @@ internal static class OrderCases
         }
     }
 
-    private static MergeRules Rules(int width, string cells, MergeDay[] days, Dictionary<int, RewardEntry[]>? rewards = null)
+    private static FixedCase Schedule()
+    {
+        var rules = Rules(2, "1N 3N", [new(1, [new RewardEntry(RewardType.Diamond, 0, 8)], [103]),
+            new(2, [], [201]), new(3, [], [101])], schedules: [new MergeSchedule(81, 1, 22, 4, [5, 7])]);
+        var game = MergeGame.Create(rules, OpeningTime);
+        long sequence = 0;
+        var actual = new List<string>();
+        void Apply(MergeCommand command)
+        {
+            var before = game.SaveState();
+            var result = game.Submit(command, ++sequence, OpeningTime);
+            if (result.Rejection != MergeRejection.None)
+            {
+                actual.Add($"{result.Rejection} unchanged={before.SequenceEqual(game.SaveState())}");
+                return;
+            }
+            var restored = MergeGame.Restore(rules, game.SaveState());
+            if (restored.ComputeStateDigest(sequence) != game.ComputeStateDigest(sequence))
+                throw new InvalidDataException("Schedule restore diverged");
+            game = restored;
+            var state = game.State;
+            actual.Add($"{state.Day}/{state.Diamond}/{state.DayRewardReady}/" +
+                string.Join(",", state.Photos.Select(p => $"{p.AlbumId}:{p.Choice}")) + " " +
+                string.Join(",", result.Events.Select(e => e.Kind)));
+        }
+        var photo = MergeCommand.RecordSchedulePhoto(1, 81, 7);
+        var claim = MergeCommand.ClaimScheduleReward(1, 81);
+        Apply(photo);
+        Apply(MergeCommand.DeliverOrder(103));
+        Apply(claim);
+        Apply(MergeCommand.RecordSchedulePhoto(1, 81, 3));
+        Apply(MergeCommand.RecordSchedulePhoto(2, 81, 7));
+        Apply(photo);
+        Apply(photo);
+        Apply(MergeCommand.ClaimDayReward());
+        Apply(MergeCommand.ClaimScheduleReward(1, 82));
+        Apply(claim);
+        Apply(claim);
+        Apply(MergeCommand.DeliverOrder(201));
+        Apply(MergeCommand.ClaimDayReward());
+        return new FixedCase("schedule-photo-and-claim", [
+            "ScheduleNotReady unchanged=True", "1/100/False/ PieceDelivered,OrderDelivered,ResourceChanged",
+            "DayRewardNotReady unchanged=True", "InvalidPhotoChoice unchanged=True", "ScheduleNotReady unchanged=True",
+            "1/100/True/22:7 SchedulePhotoRecorded,DayRewardReady", "ScheduleNotReady unchanged=True",
+            "DayRewardNotReady unchanged=True", "DayRewardNotReady unchanged=True",
+            "2/108/False/22:7 DayAdvanced,ResourceChanged", "DayRewardNotReady unchanged=True",
+            "2/108/True/22:7 PieceDelivered,OrderDelivered,ResourceChanged,DayRewardReady",
+            "3/108/False/22:7 DayAdvanced"], actual.ToArray());
+    }
+
+    private static MergeRules Rules(int width, string cells, MergeDay[] days, Dictionary<int, RewardEntry[]>? rewards = null,
+        MergeSchedule[]? schedules = null)
     {
         var initial = InitialCells(width, cells, rewards);
         MergePiece Piece(int id, int chain, int level, int result) => new(id: id, kind: PieceKind.Product, resourceType: null,
@@ -293,6 +344,7 @@ internal static class OrderCases
                 Order(201, [(3, 1)], Gold(7))
             ],
             Days = days,
+            Schedules = schedules ?? [],
             Shop = Shop()
         });
     }

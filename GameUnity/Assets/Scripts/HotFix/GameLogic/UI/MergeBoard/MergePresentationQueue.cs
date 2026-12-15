@@ -433,6 +433,7 @@ namespace GameLogic
             MergeEventKind.ChargeSkipped or MergeEventKind.BagExpanded or MergeEventKind.ShelfRefreshed => Now(),
             // 交付从背包扣的棋子不涉及棋盘格。
             MergeEventKind.PieceDelivered => item.Source < 0 ? Later() : Later(item.Source),
+            MergeEventKind.SchedulePhotoRecorded => Now(),
             MergeEventKind.DayRewardReady or MergeEventKind.DayAdvanced => Later(),
             MergeEventKind.ResourceChanged => item.Amount < 0
                 ? new EventPresentation(Array.Empty<int>(), immediate: true, cost: true)

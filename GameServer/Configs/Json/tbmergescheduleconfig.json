@@ -1,0 +1,13 @@
+[
+  {
+    "Id": 101,
+    "Day": 1,
+    "AlbumId": 1,
+    "ResultVersion": 1,
+    "Choices": [
+      1,
+      2,
+      3
+    ]
+  }
+]

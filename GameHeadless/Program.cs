@@ -219,7 +219,13 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
         }
         Add(MergeCommand.DeliverOrder(order.Id));
     }
-    Add(MergeCommand.ClaimDayReward());
+    if (rules.Schedules.TryGetValue(firstDay.Day, out var schedule))
+    {
+        Add(MergeCommand.RecordSchedulePhoto(firstDay.Day, schedule.Id, schedule.Choices[0]));
+        Add(MergeCommand.ClaimScheduleReward(firstDay.Day, schedule.Id));
+    }
+    else
+        Add(MergeCommand.ClaimDayReward());
     Add(MergeCommand.DeliverOrder(firstDay.OrderIds[0]));
     Add(MergeCommand.ClaimDayReward());
     return new ReplayInput("merge-once", rules.InitialStateId, time, Convert.ToBase64String(opening.SaveState()),

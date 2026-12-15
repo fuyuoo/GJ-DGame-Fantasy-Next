@@ -44,6 +44,7 @@ namespace GameLogic
 
         /// <summary>点进行中或已完结的进度卡、或点头像星标，打开进度弹窗（显示参数在 <see cref="MergeBoardViewData.ProgressPopup"/>）。</summary>
         void OpenProgressPopup();
+        void OpenSchedule();
     }
 
     /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
@@ -503,6 +504,9 @@ namespace GameLogic
                     return MergeProgressCard.Hidden;
                 if (m_shown.Modal)
                     return m_queue.DayReleased ? MergeProgressCard.Released : MergeProgressCard.Claiming;
+                if (!m_queue.PlaysOrder && m_shown.Day == m_session.State.Day &&
+                    MergeGame.SchedulePrepared(m_session.Rules, m_session.State) && Array.TrueForAll(m_shown.Done, d => d))
+                    return MergeProgressCard.Schedule;
                 if (m_shown.DayRewardReady && !m_queue.PlaysOrder)
                     return MergeProgressCard.Claimable;
                 return m_shown.Day == m_session.Rules.Days.Count && Array.TrueForAll(m_shown.Done, done => done)
@@ -551,6 +555,9 @@ namespace GameLogic
             {
                 case MergeProgressCard.InProgress or MergeProgressCard.Finished:
                     m_view.OpenProgressPopup();
+                    break;
+                case MergeProgressCard.Schedule:
+                    m_view.OpenSchedule();
                     break;
                 case MergeProgressCard.Claimable:
                     Submit(MergeCommand.ClaimDayReward());
@@ -831,6 +838,12 @@ namespace GameLogic
         /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。返回指令是否被接受。
         /// </summary>
         /// <param name="cells">指令涉及的棋盘格；没有选中（-1）时不提交。</param>
+        public bool Photograph(int day, int schedule, int choice) => ProgressCard == MergeProgressCard.Schedule &&
+            Submit(MergeCommand.RecordSchedulePhoto(day, schedule, choice));
+
+        public bool ClaimSchedule(int day, int schedule) => ProgressCard == MergeProgressCard.Schedule &&
+            m_session.PendingCount == 0 && Submit(MergeCommand.ClaimScheduleReward(day, schedule));
+
         private bool Submit(MergeCommand command, params int[] cells) => Submit(command, out _, cells);
 
         /// <inheritdoc cref="Submit(MergeCommand, int[])"/>
@@ -939,7 +952,7 @@ namespace GameLogic
             }
 
             // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
-            m_shown.Modal |= commit.Command.Kind == MergeCommandType.ClaimDayReward;
+            m_shown.Modal |= commit.Command.AdvancesDay;
             // 详情页直购：入队时的那次重算起，售罄按钮保持到入仓落地。
             if (m_buyingFromDetail && commit.Command.Kind == MergeCommandType.BuyShelfPiece)
                 m_detailPurchases.Add(commit.After);

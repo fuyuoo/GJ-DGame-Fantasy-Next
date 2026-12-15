@@ -1,0 +1,101 @@
+[
+  {
+    "Id": 1,
+    "ScheduleId": 101,
+    "Stage": "Backstage",
+    "Image": "StarDebut_backstage",
+    "Duration": 3700,
+    "Music": 1100201,
+    "Sound": 0
+  },
+  {
+    "Id": 2,
+    "ScheduleId": 101,
+    "Stage": "Huddle",
+    "Image": "StarDebut_huddle",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 3,
+    "ScheduleId": 101,
+    "Stage": "Choose",
+    "Image": "StarDebut_wings",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 4,
+    "ScheduleId": 101,
+    "Stage": "Ignite",
+    "Image": "StarDebut_wings",
+    "Duration": 1460,
+    "Music": 1100202,
+    "Sound": 1100203
+  },
+  {
+    "Id": 5,
+    "ScheduleId": 101,
+    "Stage": "Stage",
+    "Image": "StarDebut_arena",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 6,
+    "ScheduleId": 101,
+    "Stage": "Intro",
+    "Image": "StarDebut_intro",
+    "Duration": 1990,
+    "Music": 0,
+    "Sound": 1100204
+  },
+  {
+    "Id": 7,
+    "ScheduleId": 101,
+    "Stage": "Solo",
+    "Image": "StarDebut_solo",
+    "Duration": 1180,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 8,
+    "ScheduleId": 101,
+    "Stage": "Duet",
+    "Image": "StarDebut_duet",
+    "Duration": 1130,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 9,
+    "ScheduleId": 101,
+    "Stage": "Live",
+    "Image": "StarDebut_live",
+    "Duration": 1740,
+    "Music": 0,
+    "Sound": 1100205
+  },
+  {
+    "Id": 10,
+    "ScheduleId": 101,
+    "Stage": "Camera",
+    "Image": "StarDebut_curtain",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 11,
+    "ScheduleId": 101,
+    "Stage": "Result",
+    "Image": "StarDebut_star",
+    "Duration": 0,
+    "Music": 1100200,
+    "Sound": 1100206
+  }
+]

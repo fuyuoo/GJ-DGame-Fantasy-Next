@@ -927,7 +927,8 @@ public sealed partial class OnlineMergeBoardTests
         Debug.Log($"纯生产第 1 天：{played.Length} 步（本地模拟 {simulatedSteps} 步，预算 {budget}）");
         Assert.That(played.Count(command => command.Kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(rules.Days[0].OrderIds.Count), "第 1 天每个订单交付一次");
-        Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
+        Assert.That(played.Count(command => command.Kind == MergeCommandType.RecordSchedulePhoto), Is.EqualTo(1));
+        Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimScheduleReward), Is.EqualTo(1));
         Assert.That(session.State.Day, Is.EqualTo(2), "日奖励领取、领取表现播完后进入第 2 天");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
             "全部指令得到服务器确认，待确认队列清空", 60);
@@ -1631,10 +1632,11 @@ public sealed partial class OnlineMergeBoardTests
         var dayCommands = commits.Skip(beforeDay).Select(commit => commit.Command.Kind).ToArray();
         Assert.That(dayCommands.Count(kind => kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(session.Rules.Days[day - 1].OrderIds.Count), "当天每个订单交付一次");
-        Assert.That(dayCommands.Count(kind => kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
+        var claimKind = session.Rules.Schedules.ContainsKey(day) ? MergeCommandType.ClaimScheduleReward : MergeCommandType.ClaimDayReward;
+        Assert.That(dayCommands.Count(kind => kind == claimKind), Is.EqualTo(1));
         yield return WaitFor(() => online.Confirmed == commits.Count, "交付订单和领取日奖励全部得到服务器确认", 60);
         Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
-            { MergeCommandType.DeliverOrder, MergeCommandType.ClaimDayReward }), "交付和领取指令都发到了服务器");
+            { MergeCommandType.DeliverOrder, claimKind }), "交付和领取指令都发到了服务器");
         Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
             "服务器确认的交付与换天事件和本地预测逐条相同");
         AssertServerMatchesPrediction(session, online.ConfirmedState, "服务器确认后的状态（含经营日和订单）与本地预测相同");
@@ -2041,6 +2043,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(server.Backpack, Is.EqualTo(local.Backpack), because);
         Assert.That(server.OrderDone, Is.EqualTo(local.OrderDone), because);
         Assert.That(server.DayRewardReady, Is.EqualTo(local.DayRewardReady), because);
+        Assert.That(server.Photos, Is.EqualTo(local.Photos), because);
         Assert.That(
             (server.LogicalTime, server.Day, server.Stamina, server.Gold, server.Diamond, server.StaminaAnchor,
                 server.BubbleReleaseCount, server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,

@@ -116,6 +116,7 @@ namespace GameLogic
         private readonly Dictionary<int, RewardOrigins> m_orderOrigins = new();
         // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
         private RewardOrigins m_claimOrigins = new(Array.Empty<Vector3>());
+        public void SetScheduleOrigins(Vector3[] points) => m_claimOrigins = new RewardOrigins(points);
         // 买体力的起飞点，按提交顺序排队：体力不足弹窗（收起前的前景闪电主图）或商城（被点商品格的图标）提交前排入，
         // 被拒或被挡下时撤回；被接受的每条买体力指令播体力收益时取走队头。
         private readonly List<Vector3> m_staminaOrigins = new();
@@ -210,7 +211,7 @@ namespace GameLogic
                 : null;
             int rewardIndex = origins != null ? origins.Next++ : -1;
             Vector3? rewardStart = rewardIndex >= 0 && rewardIndex < origins.Points.Count ? origins.Points[rewardIndex] : null;
-            float delay = command.Kind == MergeCommandType.ClaimDayReward ? Mathf.Max(rewardIndex, 0) * CLAIM_REWARD_INTERVAL : 0f;
+            float delay = command.AdvancesDay ? Mathf.Max(rewardIndex, 0) * CLAIM_REWARD_INTERVAL : 0f;
             switch (item.Kind)
             {
                 case MergeEventKind.PieceDelivered:
@@ -237,6 +238,12 @@ namespace GameLogic
                 }
                 case MergeEventKind.DayAdvanced:
                 {
+                    if (command.Kind == MergeCommandType.ClaimScheduleReward)
+                    {
+                        MergeSounds.PlayUI(SOUND_DAY_RELEASE);
+                        land();
+                        break;
+                    }
                     // 奖励弹窗展示刚完成那一天的日奖励。点领取即放行（land）：记下各奖励图标的位置、奖励飞行层排到弹窗之上，
                     // 队列在同一次调用里起播日奖励收益与经营日遮罩，与弹窗收起同时进行。弹窗关闭即这条表现播完
                     // （没点领取就被关掉时队列视为放行加播完），换天在整条领取表现播完后才生效。取消时由 CompleteAnimations 关掉弹窗。
@@ -346,7 +353,7 @@ namespace GameLogic
         private RewardOrigins OriginsOf(MergeCommand command) => command.Kind switch
         {
             MergeCommandType.DeliverOrder => m_orderOrigins.TryGetValue(command.A, out var order) ? order : null,
-            MergeCommandType.ClaimDayReward => m_claimOrigins,
+            MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward => m_claimOrigins,
             _ => null
         };
 

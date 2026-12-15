@@ -1,0 +1,35 @@
+[
+  {
+    "Id": 101,
+    "Day": 1,
+    "AlbumId": 1,
+    "ResultVersion": 1,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "Title": 51000600,
+    "Photo": "StarDebut_star",
+    "Tones": [
+      "FF539E",
+      "19D8FF",
+      "FFB62C"
+    ],
+    "Lights": [
+      "FFBFE6",
+      "A3F5FF",
+      "FFDF8A"
+    ],
+    "Names": [
+      51000601,
+      51000602,
+      51000603
+    ],
+    "Tunes": [
+      1100210,
+      1100211,
+      1100212
+    ]
+  }
+]

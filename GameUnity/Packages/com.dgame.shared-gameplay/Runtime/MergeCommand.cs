@@ -72,7 +72,9 @@ namespace DGame.SharedGameplay
         /// <summary>货架过期（含还没生成过），或指令带的货架版本不是当前版本：界面按最新状态重算，需要时先提交商城结算。</summary>
         ShelfChanged,
         /// <summary>货架这一格的剩余可买数为 0。</summary>
-        SoldOut
+        SoldOut,
+        ScheduleNotReady,
+        InvalidPhotoChoice
     }
 
     /// <summary>
@@ -102,7 +104,9 @@ namespace DGame.SharedGameplay
         BuyStamina = 19,
         SettleShop = 20,
         BuyShelfPiece = 21,
-        RefreshShelf = 22
+        RefreshShelf = 22,
+        RecordSchedulePhoto = 23,
+        ClaimScheduleReward = 24
     }
 
     /// <summary>
@@ -158,7 +162,9 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.Drag:
                 case MergeCommandType.TakeFromBag:
                 case MergeCommandType.BuyShelfPiece:
+                case MergeCommandType.ClaimScheduleReward:
                     return 2;
+                case MergeCommandType.RecordSchedulePhoto:
                 case MergeCommandType.GmPutPiece:
                     return 3;
                 default:
@@ -245,6 +251,11 @@ namespace DGame.SharedGameplay
 
         /// <summary>领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。</summary>
         public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
+        public static MergeCommand RecordSchedulePhoto(int day, int schedule, int choice) =>
+            Create(MergeCommandType.RecordSchedulePhoto, day, schedule, choice);
+        public static MergeCommand ClaimScheduleReward(int day, int schedule) =>
+            Create(MergeCommandType.ClaimScheduleReward, day, schedule);
+        public bool AdvancesDay => Kind is MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward;
 
         /// <summary>
         /// 自动补位：按格子下标先后，每个可补位的自动发射器把八邻格（按 X、再按 Y）里的空格逐个补上一件，直到邻格没有空格或次数用尽。
@@ -336,7 +347,8 @@ namespace DGame.SharedGameplay
         /// <summary>领取了第 Source 个经营日的日奖励，经营日变为 Value；日奖励和遮罩解开的事件紧随其后，新订单取日奖励表。</summary>
         DayAdvanced = 22,
         /// <summary>货架换成第 Value 版；Piece 为 1 是付费刷新，0 是商城结算（自动刷新）。</summary>
-        ShelfRefreshed = 23
+        ShelfRefreshed = 23,
+        SchedulePhotoRecorded = 24
     }
 
     /// <summary>

@@ -43,6 +43,7 @@ namespace DGame.SharedGameplay
         int UndoGold { get; }
         /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
         IReadOnlyList<bool> OrderDone { get; }
+        IReadOnlyList<SchedulePhoto> Photos { get; }
         /// <summary>当天订单全部完成、可以领取日奖励；最后一个配置日始终为 false。</summary>
         bool DayRewardReady { get; }
         /// <summary>商城体力商品已用掉的免费次数，永久累计，日重置不恢复。</summary>
@@ -144,8 +145,8 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r11";
-        public const string CommandVersion = "p9";
+        public const string RuleVersion = "r12";
+        public const string CommandVersion = "p10";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
@@ -244,7 +245,7 @@ namespace DGame.SharedGameplay
                       state.UndoGold < 0)
                 throw new InvalidDataException("The saved undo record is invalid.");
             if (state.Day > rules.Days.Count || state.OrderDone.Length != rules.Days[state.Day - 1].OrderIds.Count ||
-                state.DayRewardReady != IsDayRewardReady(rules, state))
+                !ValidPhotos(rules, state) || state.DayRewardReady != IsDayRewardReady(rules, state))
                 throw new InvalidDataException("The saved orders do not match the configured day.");
             var shop = rules.Shop;
             var shelf = shop.Shelf;
@@ -272,9 +273,46 @@ namespace DGame.SharedGameplay
             return new MergeGame(rules, state);
         }
 
-        /// <summary>日奖励可领取：当天订单全部完成，而且不是最后一个配置日（它没有下一天）。</summary>
+        public static bool SchedulePrepared(MergeRules rules, IMergeQuery state) =>
+            rules.Schedules.ContainsKey(state.Day) && state.OrderDone.All(done => done);
+
+        public static bool HasPendingPhoto(IMergeQuery state) =>
+            state.Photos.Count > 0 && state.Photos[state.Photos.Count - 1].Day == state.Day;
+
+        private static bool ValidPhotos(MergeRules rules, MergeState state)
+        {
+            int index = 0;
+            for (int day = FirstDay; day <= state.Day; day++)
+            {
+                if (!rules.Schedules.TryGetValue(day, out var schedule))
+                    continue;
+                if (day == state.Day && index == state.Photos.Count)
+                    break;
+                if (index == state.Photos.Count || !schedule.Matches(state.Photos[index++]) ||
+                    day == state.Day && !SchedulePrepared(rules, state))
+                    return false;
+            }
+            return index == state.Photos.Count;
+        }
+
         private static bool IsDayRewardReady(MergeRules rules, MergeState state) =>
-            state.Day < rules.Days.Count && Array.TrueForAll(state.OrderDone, done => done);
+            state.Day < rules.Days.Count && Array.TrueForAll(state.OrderDone, done => done) &&
+            (!rules.Schedules.ContainsKey(state.Day) || HasPendingPhoto(state));
+
+        private MergeRejection Photograph(MergeState state, MergeCommand command, List<MergeEvent> events)
+        {
+            if (command.A != state.Day || !Rules.Schedules.TryGetValue(state.Day, out var schedule) ||
+                command.B != schedule.Id || !SchedulePrepared(Rules, state) || HasPendingPhoto(state))
+                return MergeRejection.ScheduleNotReady;
+            if (!schedule.Choices.Contains(command.C))
+                return MergeRejection.InvalidPhotoChoice;
+
+            state.Photos.Add(new SchedulePhoto(state.Day, schedule.Id, schedule.AlbumId, schedule.Version, command.C));
+            state.DayRewardReady = IsDayRewardReady(Rules, state);
+            events.Add(new MergeEvent(MergeEventKind.SchedulePhotoRecorded, state.Day, schedule.Id, 0, command.C));
+            events.Add(new MergeEvent(MergeEventKind.DayRewardReady, -1, -1, 0, state.Day));
+            return MergeRejection.None;
+        }
 
         private static bool IsValidEmitter(MergePiece piece, EmitterState emitter)
         {
@@ -365,7 +403,9 @@ namespace DGame.SharedGameplay
                 MergeCommandType.GmPutPiece => GmPutPiece(working, command.A, command.B, command.C, events),
                 MergeCommandType.GmStoreReward => GmStoreReward(working, command.A, events),
                 MergeCommandType.DeliverOrder => DeliverOrder(working, command.A, events),
-                MergeCommandType.ClaimDayReward => ClaimDayReward(working, events),
+                MergeCommandType.RecordSchedulePhoto => Photograph(working, command, events),
+                MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward =>
+                    ClaimDayReward(working, command, events),
                 MergeCommandType.AutoEmit => AutoEmit(working, events, ref random),
                 MergeCommandType.BuyStamina => BuyStamina(working, command.A, events),
                 MergeCommandType.SettleShop => SettleShop(working, events, ref random),
@@ -1349,9 +1389,11 @@ namespace DGame.SharedGameplay
         /// 领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，
         /// 按格子下标把解锁日不大于新经营日的经营日遮罩解开，装入新一天的订单。
         /// </summary>
-        private MergeRejection ClaimDayReward(MergeState state, List<MergeEvent> events)
+        private MergeRejection ClaimDayReward(MergeState state, MergeCommand command, List<MergeEvent> events)
         {
-            if (!state.DayRewardReady)
+            bool scheduled = Rules.Schedules.TryGetValue(state.Day, out var schedule);
+            if (!state.DayRewardReady || scheduled != (command.Kind == MergeCommandType.ClaimScheduleReward) ||
+                scheduled && (command.A != state.Day || command.B != schedule.Id))
                 return MergeRejection.DayRewardNotReady;
 
             var finished = Rules.Days[state.Day - 1];

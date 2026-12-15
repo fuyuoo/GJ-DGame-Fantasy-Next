@@ -16,6 +16,7 @@ namespace GameLogic
         public Action<MergeProgressPopupViewData> Changed;
         /// <summary>点棋子奖励的详情小按钮：以棋子 ID 打开合成链详情页（经营日奖励上下文）。</summary>
         public Action<int> OpenDetail;
+        public Action OpenAlbum;
     }
 
     /// <summary>
@@ -57,6 +58,8 @@ namespace GameLogic
         {
             MergeDesign.Fit(rectTransform, m_rectDesign);
             m_data = (MergeProgressPopupData)UserData;
+            m_btnStarAlbum.gameObject.SetActive(m_data.OpenAlbum != null);
+            m_textStarAlbum.text = G.R(51000613);
             m_rootAnimation = m_goProgressPopupRoot.GetComponent<Animation>();
             m_rewardsAnimation = m_rectProgressRewards.GetComponent<Animation>();
             m_pageAnimation = gameObject.GetComponent<Animation>();
@@ -133,6 +136,13 @@ namespace GameLogic
         }
 
         // 照来源：先停奖励区未播完的片段，Root 关闭与整页淡出同时播，两段都到末帧后移除。
+        private partial void OnClickStarAlbumBtn()
+        {
+            var open = m_data.OpenAlbum;
+            Close();
+            open?.Invoke();
+        }
+
         private partial void OnClickCloseProgressPopupBtn()
         {
             if (m_closing)

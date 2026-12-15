@@ -170,6 +170,65 @@ namespace GameLogic
         }
 
         private partial void OnClickDayBtn() => m_viewLogic.TapDay();
+        private partial void OnClickStarEntryBtn() => m_viewLogic.TapProgressCard();
+
+        void IMergeBoardView.OpenSchedule() => ShowSchedule(false);
+
+        private readonly StarScheduleDraft m_starDraft = new();
+        private AudioSourceAgent m_lobby;
+        private int m_lobbyDay;
+
+        private void RefreshStarMusic(int day)
+        {
+            if (day == m_lobbyDay) return;
+            m_lobbyDay = day;
+            m_lobby?.Stop();
+            m_lobby = null;
+            if (!m_viewLogic.Session.Rules.Schedules.TryGetValue(day, out var schedule)) return;
+            foreach (var shot in TbMergeShotConfig.DataList)
+                if (shot.ScheduleId == schedule.Id && shot.Stage == "Result")
+                {
+                    m_lobby = SoundConfigMgr.Instance.Play(shot.Music, DGame.AudioType.Music, false, false);
+                    if (m_lobby != null) m_lobby.IsLoop = true;
+                    return;
+                }
+        }
+
+        private void ShowSchedule(bool album)
+        {
+            if (GameModule.UIModule.GetWindow<StarScheduleUI>() != null) return;
+            RefreshStarMusic(0);
+            GameModule.UIModule.ShowWindow<StarScheduleUI>(new StarScheduleData
+            {
+                Board = m_viewLogic, Album = album, Origins = m_presenter.SetScheduleOrigins, Draft = m_starDraft,
+                Life = gameObject.GetCancellationTokenOnDestroy()
+            });
+        }
+
+        private bool m_resumePhoto = true;
+        private void ShowScheduleEntry(MergeBoardViewData data)
+        {
+            bool visible = data.ProgressCard == MergeProgressCard.Schedule;
+            m_btnStarEntry.gameObject.SetActive(visible);
+            if (!visible) return;
+            var session = m_viewLogic.Session;
+            var day = session.Rules.Days[data.Day - 1];
+            bool pending = MergeGame.HasPendingPhoto(session.State);
+            m_textStarEntry.text = G.R(pending ? 51000621 : 51000620);
+            m_textPrepared.text = G.R(pending ? TbMergeScheduleConfig.DataMap[session.Rules.Schedules[data.Day].Id].Title : 51000638);
+            var rect = (RectTransform)m_btnStarEntry.transform;
+            rect.localScale = m_rectOrders.localScale;
+            rect.position = m_rectOrders.TransformPoint(new Vector3(0,145));
+            void Look(Image image, int index)
+            {
+                image.gameObject.SetActive(index < day.OrderIds.Count);
+                if (index < day.OrderIds.Count)
+                    image.sprite = m_icons.Get(MergeIcons.Piece(session.Rules.Orders[day.OrderIds[index]].Requirements[0].PieceId));
+            }
+            Look(m_imgPrepared0,0);
+            Look(m_imgPrepared1,1);
+            Look(m_imgPrepared2,2);
+        }
 
         private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_viewLogic);
 
@@ -232,6 +291,14 @@ namespace GameLogic
             SortTopBar();
             m_viewLogic.Tick();
             m_grid.Tick(Time.unscaledDeltaTime);
+            if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
+                RefreshStarMusic(m_viewLogic.Session.State.Day);
+            if (m_resumePhoto && m_viewLogic.Session.State != null)
+            {
+                m_resumePhoto = false;
+                if (MergeGame.HasPendingPhoto(m_viewLogic.Session.State))
+                    ShowSchedule(false);
+            }
         }
 
         protected override void RegisterEvent()
@@ -248,7 +315,13 @@ namespace GameLogic
         private void OnStateRestored(IMergeBoardSession session)
         {
             if (session == m_viewLogic.Session)
+            {
                 CloseBoardPopups();
+                m_resumePhoto = true;
+            }
+            if (session == m_viewLogic.Session && session.State != null &&
+                !MergeGame.SchedulePrepared(session.Rules, session.State))
+                m_starDraft.Clear();
             m_viewLogic.OnStateRestored(session);
         }
 
@@ -262,6 +335,7 @@ namespace GameLogic
             m_shopData.Shown = null;
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             CloseBoardPopups();
+            m_lobby?.Stop();
             m_viewLogic?.Dispose();
             m_grid?.Dispose();
             m_icons.Dispose();
@@ -273,6 +347,8 @@ namespace GameLogic
             if (!paused)
                 return;
 
+            GameModule.UIModule.CloseWindow<StarScheduleUI>();
+            m_resumePhoto = true;
             m_viewLogic.SkipToLatest();
             m_viewLogic.Refresh();
         }
@@ -314,6 +390,7 @@ namespace GameLogic
             m_textGold.text = data.Gold.ToString();
             m_textDiamond.text = data.Diamond.ToString();
             m_orderBar.Render(data);
+            ShowScheduleEntry(data);
 
             // 来源信息栏在没有选中时是空的。
             m_goInfoTitle.SetActive(!string.IsNullOrEmpty(data.Title));
@@ -425,6 +502,9 @@ namespace GameLogic
         void IMergeBoardView.OpenProgressPopup()
         {
             m_progressPopup.View = m_viewData.ProgressPopup;
+            var session = m_viewLogic.Session;
+            m_progressPopup.OpenAlbum = session.PendingCount == 0 && session.State.Photos.Count > 0 &&
+                session.State.Photos[0].Day < session.State.Day ? () => ShowSchedule(true) : null;
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 
@@ -448,6 +528,7 @@ namespace GameLogic
         /// </summary>
         private static void CloseBoardPopups()
         {
+            GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<MergeStaminaPopupUI>();
             GameModule.UIModule.CloseWindow<MergeShopUI>();
             GameModule.UIModule.CloseWindow<MergeProgressPopupUI>();

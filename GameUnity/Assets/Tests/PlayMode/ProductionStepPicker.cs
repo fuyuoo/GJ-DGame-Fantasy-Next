@@ -14,6 +14,12 @@ internal static class ProductionStepPicker
     /// </summary>
     public static MergeCommand? Next(MergeRules rules, IMergeQuery state)
     {
+        if (MergeGame.SchedulePrepared(rules, state))
+        {
+            var schedule = rules.Schedules[state.Day];
+            return state.DayRewardReady ? MergeCommand.ClaimScheduleReward(state.Day, schedule.Id)
+                : MergeCommand.RecordSchedulePhoto(state.Day, schedule.Id, schedule.Choices[0]);
+        }
         if (state.DayRewardReady)
             return MergeCommand.ClaimDayReward();
 

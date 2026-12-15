@@ -219,13 +219,13 @@ Client.Run(async () =>
     // 最后交付第 1 天的全部订单并领取日奖励换天，逐条与 Headless 比较。
     var production = replay.Input.Operations.Skip(4).ToArray();
     var produced = replay.Steps.Skip(4).SelectMany(step => step.Events).Select(item => item.Kind).ToHashSet();
-    Require(production.Select(item => item.Kind).Distinct().Count() == 19 &&
+    Require(production.Select(item => item.Kind).Distinct().Count() == 21 &&
         produced.IsSupersetOf([MergeEventKind.PieceSpawned, MergeEventKind.BubbleReleased,
             MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed,
             MergeEventKind.PieceDisposed, MergeEventKind.PieceRestored, MergeEventKind.PieceStored,
             MergeEventKind.PieceTaken, MergeEventKind.BagExpanded, MergeEventKind.PieceDelivered,
-            MergeEventKind.OrderDelivered, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced]),
-        "预设场景含全部 19 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
+            MergeEventKind.OrderDelivered, MergeEventKind.SchedulePhotoRecorded, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced]),
+        "预设场景含 21 种指令，包括日程拍照和领取、发射器产出、气泡释放、资源棋子收取、临时奖励仓领取，" +
         "买体力、出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
     // 最后 8 条留作断网积压：Headless 的逐条结果就是客户端断网期间的本地预测。
     // 这 8 条里有交付订单和领取日奖励（换天），以及换天后被拒绝的交付和领取各一条。
@@ -277,7 +277,9 @@ Client.Run(async () =>
 
     // 确认丢失后整批重发：交付和领取日奖励不会再结算一次，订单奖励、日奖励和经营日都停在首次确认的结果。
     Require(backlog.Count(item => item.Kind == MergeCommandType.DeliverOrder) >= 2 &&
-        backlog.Count(item => item.Kind == MergeCommandType.ClaimDayReward) == 2 &&
+        backlog.Count(item => item.Kind == MergeCommandType.RecordSchedulePhoto) == 1 &&
+        backlog.Count(item => item.Kind == MergeCommandType.ClaimScheduleReward) == 1 &&
+        backlog.Count(item => item.Kind == MergeCommandType.ClaimDayReward) == 1 &&
         predicted.Count(step => step.Events.Any(item => item.Kind == MergeEventKind.DayAdvanced)) == 1,
         "积压批次含交付订单和领取日奖励，其中换天恰好一次");
     using (var repeated = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
@@ -343,7 +345,7 @@ async FTask ProductionOnlyThreeDays()
         events.AddRange(received);
     }
 
-    var claims = play.Operations.Where(item => item.Kind == MergeCommandType.ClaimDayReward).ToArray();
+    var claims = play.Operations.Where(item => item.Kind is MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward).ToArray();
     var advanced = events.Where(item => item.Kind == MergeEventKind.DayAdvanced).ToArray();
     Require(play.Steps.All(step => step.Rejection == MergeRejection.None),
         $"纯生产-{play.Operations.Length} 条指令逐条确认，拒绝原因、事件、状态摘要都与 Headless 一致，没有拒绝");
