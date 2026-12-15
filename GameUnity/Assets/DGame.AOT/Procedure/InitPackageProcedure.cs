@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
+using DGame.Patch;
 using Launcher;
 using UnityEngine;
 using YooAsset;
@@ -28,21 +30,26 @@ namespace Procedure
             // DLogger.Info("======== InitPackage ========");
             try
             {
+                // 随包启动文本初始化（只读 Resources，不依赖资源包）
+                UpdateUIDefine.Instance.InitConfigData(Resources.Load<TextAsset>(Settings.UpdateSettings.UpdateUIDefineConfigPath));
                 if (m_resourceModule.PlayMode == EPlayMode.HostPlayMode)
                 {
-                    // 整版补丁：先找到本机可启动的完整版本（已校验的可用版本，否则内置基线），补丁站不可达也能启动
-                    var boot = DGame.Patch.PatchRuntime.SelectBoot();
+                    // 整版补丁：加载程序集前锁定本进程唯一版本。上次没走完的试用先隔离；待试候选在线复核通过且本地完整才试用，
+                    // 否则用已校验的当前可用、上个可用或内置基线，补丁站不可达也能启动（#298）
+                    LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Patch_Trial_Check_Tips);
+                    var boot = await PatchRuntime.SelectBootAsync(CancellationToken.None);
                     m_resourceModule.BootPackageRoot = boot.PackageRoot;
-                    DLogger.Info($"======== 启动版本 {boot.Release}（{boot.Reason}）========");
+                    DLogger.Info($"======== 启动版本 {boot.Release}{(boot.IsTrial ? "（试用）" : string.Empty)}：{boot.Reason} ========");
+                    if (boot.Recovered != null)
+                    {
+                        // 新版本 {0} 上次没能启动，已退回本机版本
+                        LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Patch_Trial_Recovered_Tips, boot.Recovered));
+                    }
                 }
                 var initOperation = await m_resourceModule.InitPackage(m_resourceModule.DefaultPackageName);
 
                 if (initOperation.Status == EOperationStatus.Succeed)
                 {
-                    var updateUIDefineTextAsset = Resources.Load<TextAsset>(Settings.UpdateSettings.UpdateUIDefineConfigPath);
-                    // 热更新文本初始化
-                    UpdateUIDefine.Instance.InitConfigData(updateUIDefineTextAsset);
-
                     var playMode = m_resourceModule.PlayMode;
                     switch (playMode)
                     {
@@ -69,12 +76,7 @@ namespace Procedure
                 }
                 else
                 {
-                    DLogger.Error($"======== InitPackage 失败 ========> {initOperation.Error}");
-                    // 资源初始化失败！
-                    LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Init_Package_Failed_Tips);
-                    // 资源初始化失败！点击确认重试 \n \n <color=#FF0000>原因: {0}</color>
-                    LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Init_Package_Failed_Try_Again_Tips, initOperation.Error),
-                        Retry, Application.Quit);
+                    OnInitPackageFailed(initOperation.Error);
                 }
             }
             catch (Exception e)
@@ -87,6 +89,12 @@ namespace Procedure
         private void OnInitPackageFailed(string message)
         {
             DLogger.Error($"======== OnInitPackageFailed ========> {message}");
+            // 本机补丁版本挂不上：本进程已锁定它，重试也是同一套；隔离后下次启动退回上个完整版本或内置基线
+            if (PatchRuntime.Boot is { IsBuiltin: false })
+            {
+                BootGuard.Fail(PatchStage.Verify, message);
+                return;
+            }
             // 资源初始化失败！
             LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Init_Package_Failed_Tips);
             // PackageManifest_DefaultPackage.version Error : HTTP/1.1 404 Not Found

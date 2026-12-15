@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 // 本文件只依赖 .NET 与 Newtonsoft.Json：Test-AndroidPatch.ps1 直接编译它，核对发布端写出的入口和清单。
 namespace DGame.Patch
 {
-    /// <summary>补丁准备的失败阶段，写进失败记录与提示。</summary>
+    /// <summary>补丁准备与冷启动试用的失败阶段，写进失败记录与提示（提示名顺序同 UpdateUIDefine.Patch_Stage_Names）。</summary>
     public enum PatchStage
     {
         Entry,
@@ -20,6 +20,13 @@ namespace DGame.Patch
         Verify,
         Write,
         Register,
+        /// <summary>上次启动的试用没走到提交就退出（#298）。</summary>
+        Interrupted,
+        Metadata,
+        Assembly,
+        Preload,
+        Config,
+        Startup,
     }
 
     public sealed class PatchException : Exception

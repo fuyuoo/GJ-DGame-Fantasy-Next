@@ -5,6 +5,7 @@ using System.Reflection;
 using DGame.AOT;
 using Cysharp.Threading.Tasks;
 using DGame;
+using DGame.Patch;
 using UnityEngine;
 
 #if ENABLE_HYBRIDCLR
@@ -34,6 +35,8 @@ namespace Procedure
         private Assembly m_mainLogicAssembly;
         private List<Assembly> m_hotfixAssemblyList;
         private UpdateSettings m_updateSettings;
+        // 本次启动已失败：停在本流程，不进入热更入口
+        private bool m_failed;
 
         public override void OnCreate(IFsm<IProcedureModule> fsm)
         {
@@ -44,6 +47,7 @@ namespace Procedure
 
         public override void OnEnter()
         {
+            m_failed = false;
             SetUpStaticSecretKey();
 
 #if ENABLE_HYBRIDCLR
@@ -73,11 +77,16 @@ namespace Procedure
 
                 foreach (var hotfixDllName in m_updateSettings.HotUpdateAssemblies)
                 {
+                    // 已有一项失败：不再装载后面的程序集，等玩家重开
+                    if (m_failed)
+                    {
+                        return;
+                    }
                     var assetLocation = GetAssetLocation(hotfixDllName);
                     DLogger.Log($"======== 加载DLL资源: {assetLocation} ========");
                     m_loadAssetCnt++;
                     var result = await m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation);
-                    LoadAssetSuccess(result);
+                    LoadAssetSuccess(result, hotfixDllName);
                 }
                 m_loadAssemblyWait = true;
             }
@@ -93,7 +102,10 @@ namespace Procedure
             }
         }
 
-        private void LoadAssetSuccess(TextAsset textAsset)
+        /// <summary>
+        /// 装载一个热更 DLL。缺失或装载异常都算本次启动失败（#298）：已装载的部分留在本进程，不再装另一套，下次启动退回。
+        /// </summary>
+        private void LoadAssetSuccess(TextAsset textAsset, string dllName)
         {
             m_loadAssetCnt--;
 
@@ -101,7 +113,7 @@ namespace Procedure
             {
                 if (textAsset == null)
                 {
-                    DLogger.Warning("加载热更DLL失败");
+                    Fail(PatchStage.Assembly, $"缺少热更 DLL {dllName}");
                     return;
                 }
                 var assetName = textAsset.name;
@@ -119,13 +131,26 @@ namespace Procedure
             catch (Exception e)
             {
                 DLogger.Fatal(e);
-                throw;
+                Fail(PatchStage.Assembly, $"{dllName} 装载失败：{e.Message}");
             }
             finally
             {
                 m_loadAssemblyComplete = m_loadAssemblyWait && m_loadAssetCnt == 0;
+                if (textAsset != null)
+                {
+                    m_resourceModule.UnloadAsset(textAsset);
+                }
             }
-            m_resourceModule.UnloadAsset(textAsset);
+        }
+
+        private void Fail(PatchStage stage, string detail)
+        {
+            if (m_failed)
+            {
+                return;
+            }
+            m_failed = true;
+            BootGuard.Fail(stage, detail);
         }
 
         /// <summary>
@@ -189,13 +214,14 @@ namespace Procedure
                 var assetLocation = GetAssetLocation(aotDllName);
                 DLogger.Log($"加载AOT程序集: [{assetLocation}]");
                 m_loadMetadataAssetCnt++;
-                m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation, LoadMetadataAssetSuccess);
+                m_resourceModule.LoadAssetAsync<TextAsset>(assetLocation, asset => LoadMetadataAssetSuccess(asset, aotDllName));
             }
 
             m_loadMetadataAssetWait = true;
         }
 
-        private void LoadMetadataAssetSuccess(TextAsset textAsset)
+        /// <summary>补充一份 AOT 元数据。缺失或与本安装包不配套（HybridCLR 返回错误）都算本次启动失败（#298）。</summary>
+        private void LoadMetadataAssetSuccess(TextAsset textAsset, string dllName)
         {
             m_loadMetadataAssetCnt--;
 
@@ -203,7 +229,7 @@ namespace Procedure
             {
                 if (textAsset == null)
                 {
-                    DLogger.Warning("LoadMetadataAssetSuccess: 加载元数据资源失败");
+                    Fail(PatchStage.Metadata, $"缺少 AOT 元数据 {dllName}");
                     return;
                 }
                 string assetName = textAsset.name;
@@ -215,24 +241,36 @@ namespace Procedure
 
                 var mode = HomologousImageMode.SuperSet;
                 var err = (LoadImageErrorCode)HybridCLR.RuntimeApi.LoadMetadataForAOTAssembly(bytes, mode);
-                DLogger.Warning($"LoadMetadataAssetSuccess: [{assetName}] mode:{mode} err:{err}");
+                DLogger.Log($"LoadMetadataAssetSuccess: [{assetName}] mode:{mode} err:{err}");
+                if (err != LoadImageErrorCode.OK)
+                {
+                    Fail(PatchStage.Metadata, $"{dllName} 补充元数据失败：{err}");
+                }
 
 #endif
             }
             catch (Exception e)
             {
                 DLogger.Fatal(e.Message);
-                throw;
+                Fail(PatchStage.Metadata, $"{dllName} 补充元数据失败：{e.Message}");
             }
             finally
             {
                 m_loadMetadataAssemblyComplete = m_loadMetadataAssetWait && m_loadMetadataAssetCnt == 0;
+                if (textAsset != null)
+                {
+                    m_resourceModule.UnloadAsset(textAsset);
+                }
             }
-            m_resourceModule.UnloadAsset(textAsset);
         }
 
         public override void OnUpdate(float elapseSeconds, float realElapseSeconds)
         {
+            if (m_failed)
+            {
+                return;
+            }
+
             if (!m_loadAssemblyComplete)
             {
                 return;
@@ -246,30 +284,34 @@ namespace Procedure
             AllAssemblyLoadComplete();
         }
 
+        /// <summary>
+        /// 进入热更入口。入口缺失或抛异常都算本次启动失败（#298）；之后的登录页与规则装配由 GameStart 报告提交或失败。
+        /// </summary>
         private void AllAssemblyLoadComplete()
         {
-            SwitchState<StartGameProcedure>();
-
             if (m_mainLogicAssembly == null)
             {
-                DLogger.Fatal($"主业务逻辑DLL丢失 请检查 UpdateSettings 的 LogicMainDllName 与 HotUpdateAssemblies；Player 另查宏 'ENABLE_HYBRIDCLR' 和是否存在文件=>{m_updateSettings.LogicMainDllName}.bytes");
+                Fail(PatchStage.Assembly, $"主业务逻辑DLL丢失 请检查 UpdateSettings 的 LogicMainDllName 与 HotUpdateAssemblies；Player 另查宏 'ENABLE_HYBRIDCLR' 和是否存在文件=>{m_updateSettings.LogicMainDllName}.bytes");
                 return;
             }
 
-            var entryType = m_mainLogicAssembly.GetType("GameStart");
-            if (entryType == null)
-            {
-                DLogger.Fatal("游戏主入口文件 'GameStart' 丢失");
-                return;
-            }
-            var entryMethod = entryType.GetMethod("Entrance", BindingFlags.Static | BindingFlags.Public);
+            var entryMethod = m_mainLogicAssembly.GetType("GameStart")?.GetMethod("Entrance", BindingFlags.Static | BindingFlags.Public);
             if (entryMethod == null)
             {
-                DLogger.Fatal("游戏主入口方法 'GameStart.Entrance' 丢失");
+                Fail(PatchStage.Startup, "游戏主入口方法 'GameStart.Entrance' 丢失");
                 return;
             }
-            object[] objects = new object[] { new object[] { m_hotfixAssemblyList } };
-            entryMethod.Invoke(entryType, objects);
+
+            SwitchState<StartGameProcedure>();
+            try
+            {
+                entryMethod.Invoke(null, new object[] { new object[] { m_hotfixAssemblyList } });
+            }
+            catch (TargetInvocationException e)
+            {
+                DLogger.Fatal(e.InnerException ?? e);
+                Fail(PatchStage.Startup, (e.InnerException ?? e).Message);
+            }
         }
 
         private void SetUpStaticSecretKey()

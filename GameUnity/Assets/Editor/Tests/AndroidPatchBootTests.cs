@@ -1,0 +1,320 @@
+using System;
+using System.IO;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using DGame.Patch;
+using Launcher;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace DGame.Tests
+{
+    /// <summary>
+    /// 冷启动试用整版（#298）：用受控缓存与受控补丁站模拟进程。每个 <see cref="PatchLaunch"/> 是一个进程，
+    /// 进程退出就是磁盘上的状态停在那一步；新建一个即重新启动。断言每次启动都锁定一个完整的单一版本，
+    /// 未完成的试用被隔离不再重试，装载失败不在同一进程换装，在线复核不过就不试用。
+    /// </summary>
+    public class AndroidPatchBootTests
+    {
+        private PatchFixture m_fx;
+
+        [SetUp]
+        public void SetUp() => m_fx = new PatchFixture();
+
+        [TearDown]
+        public void TearDown() => m_fx.Dispose();
+
+        public enum ExitPoint
+        {
+            BeforeRegister,
+            AfterRegister,
+            DuringFirstLoad,
+            AfterEnteringBusiness,
+            BeforeCommit,
+            AfterCommit,
+        }
+
+        [TestCase(ExitPoint.BeforeRegister, "r1", false)]
+        [TestCase(ExitPoint.AfterRegister, "r2", true)]
+        [TestCase(ExitPoint.DuringFirstLoad, "r1", false)]
+        [TestCase(ExitPoint.AfterEnteringBusiness, "r1", false)]
+        [TestCase(ExitPoint.BeforeCommit, "r1", false)]
+        [TestCase(ExitPoint.AfterCommit, "r2", false)]
+        public void AndroidPatchBootRestartAfterAnExitSelectsOneCompleteVersion(ExitPoint exit, string expected, bool trial)
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            if (exit != ExitPoint.BeforeRegister)
+            {
+                Prepare("r1");
+            }
+            if (exit >= ExitPoint.DuringFirstLoad)
+            {
+                // 首次冷启动：试用标记在装载程序集之前写下；首次装载、进入业务、写成功记录之间的退出都停在这个状态。
+                var first = NewProcess();
+                Assert.That(Run(first.SelectAsync(CancellationToken.None)).IsTrial, Is.True);
+                Assert.That(m_fx.Store.Load().Trial.Release, Is.EqualTo("r2"), "装载前持久化试用标记");
+                if (exit == ExitPoint.AfterCommit)
+                {
+                    Assert.That(first.Commit(), Is.True);
+                }
+            }
+
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo(expected), exit.ToString());
+            Assert.That(boot.IsTrial, Is.EqualTo(trial));
+            Assert.That(m_fx.Store.VerifyRelease(Record(boot.Release)), Is.Empty, "选中的是完整的单一版本");
+            var state = m_fx.Store.Load();
+            switch (exit)
+            {
+                case ExitPoint.DuringFirstLoad:
+                case ExitPoint.AfterEnteringBusiness:
+                case ExitPoint.BeforeCommit:
+                    Assert.That(boot.Recovered, Is.EqualTo("r2"), "上次没走完的试用被隔离");
+                    Assert.That(state.Quarantined, Does.Contain("r2"));
+                    Assert.That(state.Pending, Is.Null);
+                    Assert.That(state.Trial, Is.Null);
+                    Assert.That(state.Active.Release, Is.EqualTo("r1"), "当前可用版本不变");
+                    Assert.That(state.LastFailure.Stage, Is.EqualTo(PatchStage.Interrupted));
+                    // 不进入崩溃循环：再启动仍是 r1，入口仍指向 r2 也不再下载或试用。
+                    var again = Run(NewProcess().SelectAsync(CancellationToken.None));
+                    Assert.That(again.Release, Is.EqualTo("r1"));
+                    Assert.That(again.Recovered, Is.Null);
+                    Assert.That(Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate));
+                    break;
+                case ExitPoint.AfterCommit:
+                    Assert.That(state.Active.Release, Is.EqualTo("r2"));
+                    Assert.That(state.Previous.Release, Is.EqualTo("r1"));
+                    Assert.That(state.Trial, Is.Null);
+                    Assert.That(state.Pending, Is.Null);
+                    break;
+            }
+        }
+
+        [TestCase(PatchStage.Metadata, "AOT 元数据缺失或与安装包不配套")]
+        [TestCase(PatchStage.Assembly, "热更 DLL 缺失或装载到一半失败")]
+        [TestCase(PatchStage.Config, "配置与代码不配对")]
+        [TestCase(PatchStage.Preload, "预载资源失败")]
+        [TestCase(PatchStage.Startup, "入口异常")]
+        public void AndroidPatchBootFailureInsideTheProcessIsRecoveredOnlyByTheNextProcess(PatchStage stage, string detail)
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            Prepare("r1");
+
+            var process = NewProcess();
+            var boot = Run(process.SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r2"));
+            process.Fail(stage, detail);
+
+            // 同一进程：已装载的部分留着，不提交、不换装另一套。
+            Assert.That(process.Failed, Is.True);
+            Assert.That(process.Commit(), Is.False, "失败后不提交");
+            Assert.That(Run(process.SelectAsync(CancellationToken.None)), Is.SameAs(boot), "本进程仍锁定 r2，不重装 r1");
+            var state = m_fx.Store.Load();
+            Assert.That(state.Trial, Is.Null);
+            Assert.That(state.Pending, Is.Null);
+            Assert.That(state.Quarantined, Does.Contain("r2"));
+            Assert.That(state.Active.Release, Is.EqualTo("r1"));
+            Assert.That(state.LastFailure.Stage, Is.EqualTo(stage));
+            Assert.That(state.LastFailure.Release, Is.EqualTo("r2"));
+            Assert.That(state.LastFailure.Detail, Is.EqualTo(detail));
+
+            // 下一次新进程：回到完整的 r1。
+            var next = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(next.Release, Is.EqualTo("r1"));
+            Assert.That(next.IsTrial, Is.False);
+            Assert.That(m_fx.Store.VerifyRelease(state.Active), Is.Empty);
+        }
+
+        [Test]
+        public void AndroidPatchBootFallsBackToThePreviousVersionThenToBuiltin()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            Prepare("r1");
+            var first = NewProcess();
+            Run(first.SelectAsync(CancellationToken.None));
+            Assert.That(first.Commit(), Is.True);
+
+            // 已提交的 r2 在之后某次启动进入业务失败：隔离 r2，上个可用 r1 顶上。
+            var broken = NewProcess();
+            Assert.That(Run(broken.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r2"));
+            broken.Fail(PatchStage.Startup, "受控入口异常");
+            var state = m_fx.Store.Load();
+            Assert.That(state.Active.Release, Is.EqualTo("r1"));
+            Assert.That(state.Previous, Is.Null);
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+
+            // 上一版也坏了：回内置基线，GM 仍可进入。
+            m_fx.Damage("r1", "ui.bundle");
+            var builtin = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(builtin.IsBuiltin, Is.True, builtin.Reason);
+            Assert.That(builtin.Reason, Does.Contain("ui.bundle"));
+        }
+
+        public enum Recheck
+        {
+            StillTheTarget,
+            Offline,
+            Withdrawn,
+            OldEntryReplay,
+            WrongScope,
+            Quarantined,
+            DamagedBeforeLoading,
+            NewerTarget,
+        }
+
+        [TestCase(Recheck.StillTheTarget, true)]
+        [TestCase(Recheck.Offline, false)]
+        [TestCase(Recheck.Withdrawn, false)]
+        [TestCase(Recheck.OldEntryReplay, false)]
+        [TestCase(Recheck.WrongScope, false)]
+        [TestCase(Recheck.Quarantined, false)]
+        [TestCase(Recheck.DamagedBeforeLoading, false)]
+        [TestCase(Recheck.NewerTarget, false)]
+        public void AndroidPatchBootRechecksTheCandidateOnlineBeforeTrying(Recheck recheck, bool tried)
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            byte[] firstEntry = m_fx.EntryBytes;
+            Prepare("r1");
+            switch (recheck)
+            {
+                case Recheck.Offline:
+                    m_fx.Transport.FailAll = PatchNetError.Offline;
+                    break;
+                case Recheck.Withdrawn:
+                    m_fx.SetEntry(2, "r1", action: "withdraw", withdrawn: new[] { "r2" });
+                    break;
+                case Recheck.OldEntryReplay:
+                    // 入口已升到代次 2（同一目标），之后有人重放代次 1 的旧入口。
+                    m_fx.SetEntry(2, "r2");
+                    Assert.That(Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.Ready));
+                    m_fx.EntryBytes = firstEntry;
+                    break;
+                case Recheck.WrongScope:
+                    m_fx.SetEntry(2, "r2", environment: "invite-other");
+                    break;
+                case Recheck.Quarantined:
+                    var state = m_fx.Store.Load();
+                    state.Quarantined.Add("r2");
+                    m_fx.Store.Save(state);
+                    break;
+                case Recheck.DamagedBeforeLoading:
+                    m_fx.Damage("r2", "gamelogic.rawfile");
+                    break;
+                case Recheck.NewerTarget:
+                    m_fx.Publish("r3", "c");
+                    m_fx.SetEntry(2, "r3");
+                    break;
+            }
+            long highest = m_fx.Store.Load().HighestGeneration;
+
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            var after = m_fx.Store.Load();
+            Assert.That(boot.IsTrial, Is.EqualTo(tried), boot.Reason);
+            Assert.That(after.HighestGeneration, Is.GreaterThanOrEqualTo(highest), "已验真的最高代次不降低");
+            Assert.That(after.Active.Release, Is.EqualTo("r1"), "复核不改当前可用版本");
+            if (tried)
+            {
+                Assert.That(boot.Release, Is.EqualTo("r2"));
+                Assert.That(after.Trial.Release, Is.EqualTo("r2"));
+                // 换号：AOT 不保存账号，复核结果与登录哪个账号无关，登录后由版本协商核验。
+                Assert.That(File.ReadAllText(Path.Combine(m_fx.Store.Root, "state.json")), Does.Not.Match("(?i)account|token|password|session|ticket"));
+                return;
+            }
+            Assert.That(boot.Release, Is.EqualTo("r1"), "不试用时用已验证的当前可用版本");
+            Assert.That(after.Trial, Is.Null, "不试用就不写试用标记");
+            Assert.That(boot.Reason, Is.Not.Empty);
+            bool keepsPending = recheck == Recheck.Offline || recheck == Recheck.OldEntryReplay || recheck == Recheck.WrongScope;
+            Assert.That(after.Pending?.Release, Is.EqualTo(keepsPending ? "r2" : null), "读不到或不可信的入口只跳过本次；目标变了、撤回、隔离或损坏则作废候选");
+            if (keepsPending)
+            {
+                Assert.That(after.LastFailure.Stage, Is.EqualTo(PatchStage.Entry));
+            }
+        }
+
+        [Test]
+        public void AndroidPatchBootCommitsOnlyTheTrialAndWithdrawalReturnsToTheOldContent()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Install("r0");
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            Prepare("r1");
+
+            var process = NewProcess();
+            Assert.That(Run(process.SelectAsync(CancellationToken.None)).IsTrial, Is.True);
+            Assert.That(m_fx.Store.CollectGarbage("r2"), Is.EqualTo(new[] { "r0" }), "试用期间保留试用与当前可用版本");
+            Assert.That(process.Commit(), Is.True);
+            Assert.That(process.Commit(), Is.False, "只提交一次");
+            var state = m_fx.Store.Load();
+            Assert.That(state.Active.Release, Is.EqualTo("r2"));
+            Assert.That(state.Previous.Release, Is.EqualTo("r1"));
+            Assert.That(state.Trial, Is.Null);
+            Assert.That(state.Pending, Is.Null);
+            Assert.That(state.LastFailure, Is.Null);
+
+            // 非试用启动提交不改记录。
+            var plain = NewProcess();
+            Assert.That(Run(plain.SelectAsync(CancellationToken.None)).IsTrial, Is.False);
+            Assert.That(plain.Commit(), Is.False);
+            Assert.That(m_fx.Store.Load().Active.Release, Is.EqualTo("r2"));
+
+            // 撤回：入口代次 2 指回 r1。本机已有完整的 r1，不再下载，登记待试后下次冷启动回到 r1。
+            m_fx.SetEntry(2, "r1", action: "withdraw", withdrawn: new[] { "r2" });
+            var check = Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download));
+            Assert.That(check.Missing, Is.Empty, "撤回到的旧版本文件都在，不重复下载");
+            m_fx.Transport.Requests.Clear();
+            Assert.That(Run(m_fx.NewPreparer("r2").PrepareAsync(check, null, CancellationToken.None)).Kind, Is.EqualTo(PatchOutcomeKind.Ready));
+            Assert.That(m_fx.Transport.Requests, Is.Empty);
+            var back = NewProcess();
+            var boot = Run(back.SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"));
+            Assert.That(back.Commit(), Is.True);
+            state = m_fx.Store.Load();
+            Assert.That(state.Active.Release, Is.EqualTo("r1"));
+            Assert.That(state.HighestGeneration, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void AndroidPatchBootStartupTextsShipWithThePackage()
+        {
+            string path = Path.Combine(Application.dataPath, "Resources/Config/UpdateUIDefine.json");
+            var shipped = JObject.Parse(File.ReadAllText(path));
+            var defaults = JObject.Parse(JsonUtility.ToJson(new TextDefine()));
+            Assert.That(JToken.DeepEquals(shipped, defaults), Is.True,
+                "随包启动文本与 TextDefine 默认值一致；改字段或文案后用菜单 DGame Tools/Settings/Save Update UI Define Config 重新生成");
+            Assert.That(shipped.Property("Game_Version_Key"), Is.Null, "不再记录 GAME_VERSION");
+            Assert.That(new TextDefine().Patch_Stage_Names.Split('|'), Has.Length.EqualTo(Enum.GetValues(typeof(PatchStage)).Length),
+                "每个失败阶段都有提示名");
+        }
+
+        private PatchLaunch NewProcess() => new PatchLaunch(new PatchStore(m_fx.Store.Root, m_fx.Store.Scope), m_fx.NewPreparer());
+
+        private PatchVersionRecord Record(string release) =>
+            new PatchVersionRecord { Release = release, ManifestSha256 = m_fx.ManifestSha(release) };
+
+        private void Prepare(string running)
+        {
+            var preparer = m_fx.NewPreparer(running);
+            var check = Run(preparer.CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), check.Detail);
+            var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
+        }
+
+        private static T Run<T>(UniTask<T> task)
+        {
+            Assert.That(task.Status, Is.Not.EqualTo(UniTaskStatus.Pending), "受控补丁站同步完成");
+            return task.GetAwaiter().GetResult();
+        }
+    }
+}

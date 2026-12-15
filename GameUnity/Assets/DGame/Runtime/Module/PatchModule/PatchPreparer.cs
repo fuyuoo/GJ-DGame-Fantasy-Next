@@ -152,19 +152,8 @@ namespace DGame.Patch
             try
             {
                 var state = m_store.Load();
-                var entryBytes = await FetchAsync(PatchProtocol.EntryKey(scope.Channel), PatchStage.Entry, cancellationToken);
-                var entry = PatchProtocol.ReadEntry(entryBytes, scope, state.HighestGeneration);
+                var entry = await ReadEntryAsync(state, cancellationToken);
                 release = entry.Release;
-
-                state.HighestGeneration = entry.Generation;
-                state.Target = new PatchVersionRecord { Release = entry.Release, ManifestSha256 = entry.ManifestSha256, Generation = entry.Generation };
-                state.Withdrawn = entry.Withdrawn;
-                // 待试候选不再是入口目标（新发布或撤回）就作废，文件留给回收。
-                if (state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256))
-                {
-                    state.Pending = null;
-                }
-                m_store.Save(state);
 
                 var check = new PatchCheck { Entry = entry };
                 foreach (var kept in new[] { state.Active, state.Previous })
@@ -294,6 +283,64 @@ namespace DGame.Patch
                 outcome.Detail = e.Message;
                 return outcome;
             }
+        }
+
+        /// <summary>
+        /// 冷启动试用前在线复核待试候选（#298）：入口以不低于已验真最高代次的签名仍指向它、未撤回、未隔离，且本地文件完整，
+        /// 才写下试用标记、返回 null；否则返回不试用的原因，当前版本不变。入口读不到时待试保留，下次启动再核。
+        /// 受邀范围与账号不在这里核对，由登录后的版本协商把关。
+        /// </summary>
+        public async UniTask<string> ConfirmTrialAsync(CancellationToken cancellationToken)
+        {
+            var state = m_store.Load();
+            var pending = state.Pending;
+            if (pending == null)
+            {
+                return "没有待试版本";
+            }
+            try
+            {
+                var entry = await ReadEntryAsync(state, cancellationToken);
+                if (state.Pending == null)
+                {
+                    return $"入口已指向 {entry.Release}，候选 {pending.Release} 作废";
+                }
+                var problems = state.Withdrawn.Contains(pending.Release) || state.Quarantined.Contains(pending.Release)
+                    ? new List<string> { "已撤回或隔离" }
+                    : m_store.VerifyRelease(pending);
+                if (problems.Count > 0)
+                {
+                    state.Pending = null;
+                    m_store.Save(state);
+                    return $"候选 {pending.Release} 不试用：{problems[0]}";
+                }
+                state.Trial = pending;
+                m_store.Save(state);
+                return null;
+            }
+            catch (PatchException e)
+            {
+                m_store.RecordFailure(e.Stage, pending.Release, e.Message);
+                return $"无法核对候选 {pending.Release}：{e.Message}";
+            }
+        }
+
+        /// <summary>
+        /// 读签名入口，记下目标、撤回与已验真的最高代次；待试候选不再是入口目标（新发布或撤回）就作废，文件留给回收。
+        /// </summary>
+        private async UniTask<PatchEntry> ReadEntryAsync(PatchState state, CancellationToken cancellationToken)
+        {
+            var entryBytes = await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken);
+            var entry = PatchProtocol.ReadEntry(entryBytes, m_store.Scope, state.HighestGeneration);
+            state.HighestGeneration = entry.Generation;
+            state.Target = new PatchVersionRecord { Release = entry.Release, ManifestSha256 = entry.ManifestSha256, Generation = entry.Generation };
+            state.Withdrawn = entry.Withdrawn;
+            if (state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256))
+            {
+                state.Pending = null;
+            }
+            m_store.Save(state);
+            return entry;
         }
 
         /// <summary>候选仍是入口目标，且未撤回、未隔离、不是本次运行或当前可用的版本。</summary>

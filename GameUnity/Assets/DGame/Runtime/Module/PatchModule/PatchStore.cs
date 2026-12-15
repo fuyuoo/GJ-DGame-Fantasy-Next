@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json.Linq;
 
 namespace DGame.Patch
@@ -22,8 +23,8 @@ namespace DGame.Patch
     }
 
     /// <summary>
-    /// 本地补丁状态（#297）。环境与渠道各占一个目录；状态分项保存：范围、签名目标与已验真的最高代次、待试、
-    /// 已用（当前与上个可用）、隔离，以及最近一次失败。不保存账号或登录凭据。
+    /// 本地补丁状态（#297、#298）。环境与渠道各占一个目录；状态分项保存：范围、签名目标与已验真的最高代次、待试、
+    /// 正在试用、已用（当前与上个可用）、隔离，以及最近一次失败。不保存账号或登录凭据。
     /// </summary>
     public sealed class PatchState
     {
@@ -33,6 +34,8 @@ namespace DGame.Patch
         public PatchVersionRecord Target;
         public List<string> Withdrawn = new List<string>();
         public PatchVersionRecord Pending;
+        /// <summary>本次冷启动锁定试用的版本：装载前写入，登录页可用后转为当前可用；下次启动时仍在说明上次没走完。</summary>
+        public PatchVersionRecord Trial;
         public PatchVersionRecord Active;
         public PatchVersionRecord Previous;
         public List<string> Quarantined = new List<string>();
@@ -45,6 +48,10 @@ namespace DGame.Patch
         public string Release;
         public string PackageRoot;
         public string Reason;
+        /// <summary>本次是待试候选的首次试用，登录页可用后才提交。</summary>
+        public bool IsTrial;
+        /// <summary>上次没走完试用、本次启动时隔离的版本；没有为空。</summary>
+        public string Recovered;
         public bool IsBuiltin => PackageRoot == null;
     }
 
@@ -89,6 +96,7 @@ namespace DGame.Patch
                     Target = ReadRecord(data["target"]),
                     Withdrawn = ReadStrings(data["withdrawn"]),
                     Pending = ReadRecord(data["pending"]),
+                    Trial = ReadRecord(data["trial"]),
                     Active = ReadRecord(data["active"]),
                     Previous = ReadRecord(data["previous"]),
                     Quarantined = ReadStrings(data["quarantined"]),
@@ -97,12 +105,13 @@ namespace DGame.Patch
                 {
                     state.LastFailure = new PatchFailureRecord { Stage = stage, Release = (string)failure["release"], Detail = (string)failure["detail"] };
                 }
-                // 换装了别的安装包：待试候选是按旧宿主核对的，不再沿用。
+                // 换装了别的安装包：待试与试用中的候选是按旧宿主核对的，不再沿用。
                 if (state.ApplicationId != Scope.ApplicationId || state.HostVersion != Scope.HostVersion)
                 {
                     state.ApplicationId = Scope.ApplicationId;
                     state.HostVersion = Scope.HostVersion;
                     state.Pending = null;
+                    state.Trial = null;
                 }
                 return state;
             }
@@ -129,6 +138,7 @@ namespace DGame.Patch
                 ["target"] = WriteRecord(state.Target),
                 ["withdrawn"] = new JArray(state.Withdrawn.ToArray()),
                 ["pending"] = WriteRecord(state.Pending),
+                ["trial"] = WriteRecord(state.Trial),
                 ["active"] = WriteRecord(state.Active),
                 ["previous"] = WriteRecord(state.Previous),
                 ["quarantined"] = new JArray(state.Quarantined.ToArray()),
@@ -147,6 +157,91 @@ namespace DGame.Patch
             var state = Load();
             state.LastFailure = new PatchFailureRecord { Stage = stage, Release = release, Detail = detail };
             Save(state);
+        }
+
+        /// <summary>
+        /// 上次试用没走到提交（进程退出、崩溃，或失败没来得及记下）：隔离该版本并作废同号待试，同一个坏包不再试第二次。
+        /// 返回被隔离的发布号，没有为空。
+        /// </summary>
+        public string RecoverInterruptedTrial()
+        {
+            var state = Load();
+            if (state.Trial == null)
+            {
+                return null;
+            }
+            string release = state.Trial.Release;
+            Quarantine(state, release);
+            state.LastFailure = new PatchFailureRecord { Stage = PatchStage.Interrupted, Release = release, Detail = "上次试用没有进入登录页就退出" };
+            Save(state);
+            return release;
+        }
+
+        /// <summary>
+        /// 本次试用走到登录页且本地规则能装配：一次写入把试用版本转为当前可用、原当前可用转为上个可用。
+        /// 不是本次试用的版本（非试用启动、已失败）不改记录，返回 false。
+        /// </summary>
+        public bool CommitTrial(string release)
+        {
+            var state = Load();
+            if (state.Trial == null || state.Trial.Release != release)
+            {
+                return false;
+            }
+            if (state.Active == null || state.Active.Release != release)
+            {
+                state.Previous = state.Active;
+                state.Active = state.Trial;
+            }
+            state.Trial = null;
+            if (state.Pending != null && state.Pending.Release == release)
+            {
+                state.Pending = null;
+            }
+            state.LastFailure = null;
+            Save(state);
+            return true;
+        }
+
+        /// <summary>
+        /// 本进程装载或进入业务失败：隔离这个版本；它是试用版本就清掉试用标记，是当前可用就由上个可用顶上，内置基线只记失败。
+        /// 本进程不再换装另一套，下一次新进程按记录选启动版本。
+        /// </summary>
+        public void FailBoot(string release, PatchStage stage, string detail)
+        {
+            var state = Load();
+            if (release != PatchProtocol.BUILTIN)
+            {
+                Quarantine(state, release);
+                if (state.Active != null && state.Active.Release == release)
+                {
+                    state.Active = state.Previous;
+                    state.Previous = null;
+                }
+                else if (state.Previous != null && state.Previous.Release == release)
+                {
+                    state.Previous = null;
+                }
+            }
+            state.LastFailure = new PatchFailureRecord { Stage = stage, Release = release, Detail = detail };
+            Save(state);
+        }
+
+        /// <summary>隔离一个版本：之后不下载、不试用；同号的待试与试用标记一并清掉。</summary>
+        private static void Quarantine(PatchState state, string release)
+        {
+            if (!state.Quarantined.Contains(release))
+            {
+                state.Quarantined.Add(release);
+            }
+            if (state.Pending != null && state.Pending.Release == release)
+            {
+                state.Pending = null;
+            }
+            if (state.Trial != null && state.Trial.Release == release)
+            {
+                state.Trial = null;
+            }
         }
 
         /// <summary>
@@ -231,7 +326,7 @@ namespace DGame.Patch
         }
 
         /// <summary>
-        /// 回收：删掉待试、当前可用、上个可用与本次运行版本之外的版本目录，以及残留的临时文件。返回删掉的目录名。
+        /// 回收：删掉待试、试用、当前可用、上个可用与本次运行版本之外的版本目录，以及残留的临时文件。返回删掉的目录名。
         /// </summary>
         public List<string> CollectGarbage(string running)
         {
@@ -242,7 +337,7 @@ namespace DGame.Patch
             }
             var state = Load();
             var keep = new HashSet<string>(StringComparer.Ordinal) { running ?? string.Empty };
-            foreach (var record in new[] { state.Pending, state.Active, state.Previous })
+            foreach (var record in new[] { state.Pending, state.Trial, state.Active, state.Previous })
             {
                 if (record != null)
                 {
@@ -266,16 +361,30 @@ namespace DGame.Patch
             return removed;
         }
 
-        /// <summary>把已校验的临时文件放到正式位置；目标已存在时用新内容替换。</summary>
+        /// <summary>
+        /// 把已校验的临时文件放到正式位置；目标已存在时用新内容替换。Windows 上刚写完的文件可能被杀毒或索引短暂占用，
+        /// 替换失败时稍等重试几次，仍失败才抛出（源文件还在，原目标不变）。
+        /// </summary>
         public static void Replace(string source, string target)
         {
-            if (File.Exists(target))
+            for (int attempt = 1; ; attempt++)
             {
-                File.Replace(source, target, null);
-            }
-            else
-            {
-                File.Move(source, target);
+                try
+                {
+                    if (File.Exists(target))
+                    {
+                        File.Replace(source, target, null);
+                    }
+                    else
+                    {
+                        File.Move(source, target);
+                    }
+                    return;
+                }
+                catch (IOException) when (attempt < 5 && File.Exists(source))
+                {
+                    Thread.Sleep(20 * attempt);
+                }
             }
         }
 

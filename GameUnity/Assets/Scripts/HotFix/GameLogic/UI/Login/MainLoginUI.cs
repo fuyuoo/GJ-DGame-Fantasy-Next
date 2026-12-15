@@ -51,9 +51,10 @@ namespace GameLogic
 
 		#region 函数
 
+		// 本进程实际装载的资源清单版本（整版补丁的发布号），不是候选或远端目标。
 		private void ShowAssetBundleVersion()
 		{
-			m_textVersion.text = GameModule.ResourceModule.PackageVersion;
+			m_textVersion.text = GameModule.ResourceModule.GetPackageVersion();
 		}
 
 		private void RefreshLoginText()

@@ -193,9 +193,12 @@ namespace GameLogic
         private partial void OnClickUndoBtn() => m_viewLogic.Undo();
 
         // 等待确认清空时，保存按钮是“取消”：保存和清空不穿插。
+        // 等待确认另开进度时也是“取消”：关闭棋盘，其他版本的存档和本版本的槽位都不动。
         private partial void OnClickSaveBtn()
         {
-            if (m_confirmClear)
+            if (m_offline.AwaitingSeparateSlot)
+                Close();
+            else if (m_confirmClear)
                 SetConfirmClear(false);
             else
                 m_offline.Save();
@@ -209,9 +212,16 @@ namespace GameLogic
 
         private partial void OnClickPieceDetailBtn() => m_viewLogic.OpenSelectedDetail();
 
-        // 清空要确认：第一次点把清空换成“确认清空”、保存换成“取消”，再点清空才删存档。
+        // 清空要确认：第一次点把清空换成“确认清空”、保存换成“取消”，再点清空才删本版本的存档。
+        // 有其他版本的存档、本版本还没有时，清空按钮是“另开进度”：点了才为本版本写槽位。
         private partial void OnClickClearBtn()
         {
+            if (m_offline.AwaitingSeparateSlot)
+            {
+                m_offline.OpenSeparateSlot();
+                SetConfirmClear(false);
+                return;
+            }
             if (m_confirmClear)
                 m_offline.Clear();
             SetConfirmClear(!m_confirmClear);
@@ -220,8 +230,9 @@ namespace GameLogic
         private void SetConfirmClear(bool confirm)
         {
             m_confirmClear = confirm;
-            m_textBoardSave.text = G.R(confirm ? TEXT_CANCEL : TEXT_SAVE);
-            m_textBoardClear.text = G.R(confirm ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
+            bool separate = m_offline.AwaitingSeparateSlot;
+            m_textBoardSave.text = G.R(confirm || separate ? TEXT_CANCEL : TEXT_SAVE);
+            m_textBoardClear.text = G.R(separate ? PatchTexts.GM_SAVE_SEPARATE : confirm ? TEXT_CONFIRM_CLEAR : TEXT_CLEAR);
         }
 
         protected override void OnRefresh() => m_viewLogic.Refresh();

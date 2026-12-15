@@ -327,7 +327,7 @@ namespace DGame.Tests
             Assert.That(data.Properties().Select(p => p.Name), Is.EquivalentTo(new[]
             {
                 "schema", "channel", "environment", "applicationId", "hostVersion", "highestGeneration", "target", "withdrawn",
-                "pending", "active", "previous", "quarantined", "lastFailure",
+                "pending", "trial", "active", "previous", "quarantined", "lastFailure",
             }));
             Assert.That(m_fx.Store.Root, Does.EndWith(Path.Combine(PatchFixture.ENVIRONMENT, PatchFixture.CHANNEL)), "环境与渠道各占一个目录");
             Assert.That(text, Does.Not.Match("(?i)account|token|password|session|ticket"), "不留账号凭据");
@@ -484,11 +484,12 @@ namespace DGame.Tests
             Transport.Objects[Url(PatchProtocol.ReleaseKey(CHANNEL, release, PatchProtocol.MANIFEST_FILE))] = m_manifests[release];
         }
 
-        public void SetEntry(long generation, string release, string action = "publish", string[] withdrawn = null, string manifestSha = null, RSA key = null)
+        public void SetEntry(long generation, string release, string action = "publish", string[] withdrawn = null, string manifestSha = null, RSA key = null,
+            string channel = CHANNEL, string environment = ENVIRONMENT)
         {
             var payload = new JObject
             {
-                ["schema"] = 1, ["kind"] = "entry", ["channel"] = CHANNEL, ["environment"] = ENVIRONMENT, ["platform"] = PatchProtocol.PLATFORM,
+                ["schema"] = 1, ["kind"] = "entry", ["channel"] = channel, ["environment"] = environment, ["platform"] = PatchProtocol.PLATFORM,
                 ["generation"] = generation, ["action"] = action, ["release"] = release,
                 ["manifest"] = $"releases/{release}/{PatchProtocol.MANIFEST_FILE}", ["manifestSha256"] = manifestSha ?? ManifestSha(release),
                 ["withdrawn"] = new JArray(withdrawn ?? Array.Empty<string>()), ["previous"] = null,

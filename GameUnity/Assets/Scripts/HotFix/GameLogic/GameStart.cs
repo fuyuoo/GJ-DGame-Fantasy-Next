@@ -5,7 +5,9 @@ using System.Reflection;
 using Cysharp.Threading.Tasks;
 using GameLogic;
 using DGame;
+using DGame.Patch;
 using GameProto;
+using Procedure;
 using YooAsset;
 
 #if ENABLE_OBFUZ
@@ -99,10 +101,36 @@ public partial class GameStart
         OpenOnlineLogin().Forget();
     }
 
+    /// <summary>
+    /// 打开登录页。登录页可操作、本地规则能装配后才提交本次启动的版本（#298），不等远端登录；
+    /// 任一步失败按启动失败处理，本进程不再换装另一套，下次启动退回上一个完整版本。
+    /// </summary>
     private static async UniTask OpenOnlineLogin()
     {
-        await InitializeOnline();
-        await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>();
+        try
+        {
+            await InitializeOnline();
+            if (await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>() == null)
+            {
+                BootGuard.Fail(PatchStage.Startup, "登录页没有打开");
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            BootGuard.Fail(PatchStage.Startup, exception.Message);
+            return;
+        }
+        try
+        {
+            DLogger.Info("======= 玩法版本 {0} =======", MergeBoardTables.Rules.PlayVersion);
+        }
+        catch (Exception exception)
+        {
+            BootGuard.Fail(PatchStage.Config, exception.Message);
+            return;
+        }
+        BootGuard.Commit();
     }
 
     private static async UniTask InitializeOnline()

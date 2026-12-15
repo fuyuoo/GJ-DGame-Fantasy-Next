@@ -108,12 +108,14 @@ LaunchProcedure → SplashProcedure → InitPackageProcedure → InitResourcePro
 
 | 流程 | Host 模式行为 |
 |---|---|
-| `InitPackageProcedure` | `PatchRuntime.SelectBoot()` 选本地完整版本（已校验的可用版本，否则内置基线），设 `IResourceModule.BootPackageRoot`；`ResourceModule.InitPackage` 只挂内置文件系统（版本目录时关目录清单） |
+| `InitPackageProcedure` | `PatchRuntime.SelectBootAsync` 锁定本进程唯一版本（`PatchLaunch`，#298）：上次没走完的试用先隔离；有待试候选就在线复核签名入口（仍指向它、代次不回退、未撤回未隔离）并完整校验，通过才写试用标记试用它；否则用已校验的当前可用、上个可用或内置基线。设 `IResourceModule.BootPackageRoot`；`ResourceModule.InitPackage` 只挂内置文件系统（版本目录时关目录清单） |
+| `InitResourceProcedure` | 只读本地清单，不再读写 `GAME_VERSION`；补丁版本的清单读不出按启动失败处理 |
 | `CreateDownloaderProcedure` | `PatchPreparer.CheckAsync` 读签名入口（`<请求根>/<渠道>/entry.json`）与清单，失败可重试或继续使用本机版本 |
 | `DownloadFileProcedure` | `PrepareAsync` 把候选下载到 `<persistentDataPath>/DGamePatch/<环境>/<渠道>/releases/<发布号>/`，逐个校验后才放到正式文件名，全部通过才登记待试 |
-| `DownloadOverProcedure` → `ClearCacheProcedure` | 提示下次启动生效；`PatchStore.CollectGarbage` 只删待试、当前可用、上个可用与本次运行之外的版本目录 |
+| `DownloadOverProcedure` → `ClearCacheProcedure` | 提示下次启动生效；`PatchStore.CollectGarbage` 只删待试、试用、当前可用、上个可用与本次运行之外的版本目录 |
+| `PreloadProcedure` → `LoadAssemblyProcedure` → `GameStart` | 补丁版本的预载失败、AOT 元数据缺失或报错、热更 DLL 缺失或装载异常、入口缺失或抛异常、登录页打不开、本地规则装配失败，都经 `BootGuard.Fail` 隔离本次版本并提示重开，本进程不再换装另一套；登录页可用且 `MergeBoardTables.Rules` 能装配后 `BootGuard.Commit` 才把试用版本原子转为当前可用 |
 
-渠道、环境与验签公钥在 `UpdateSettings`（为空时不启用整版补丁）；协议与发布端一致性由 `Tools/BuildTools/Test-AndroidPatch.ps1` 编译 `PatchProtocol.cs` 核对，下载与中断用例见 EditMode `AndroidPatchDownloadTests`。
+渠道、环境与验签公钥在 `UpdateSettings`（为空时不启用整版补丁）；协议与发布端一致性由 `Tools/BuildTools/Test-AndroidPatch.ps1` 编译 `PatchProtocol.cs` 核对，下载与中断用例见 EditMode `AndroidPatchDownloadTests`，冷启动试用、失败恢复与在线复核见 `AndroidPatchBootTests`。随包启动文本 `Resources/Config/UpdateUIDefine.json` 由 `TextDefine` 默认值经菜单 `DGame Tools/Settings/Save Update UI Define Config` 生成（覆盖写），`AndroidPatchBootStartupTextsShipWithThePackage` 核对两者一致。
 
 ## 缓存清理
 

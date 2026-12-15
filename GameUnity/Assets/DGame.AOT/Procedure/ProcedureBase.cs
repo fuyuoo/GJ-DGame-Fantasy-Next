@@ -18,7 +18,7 @@ namespace Procedure
         protected void SetDefaultPackageName(string packageName) => m_resourceModule.DefaultPackageName = packageName;
 
         /// <summary>整版补丁失败阶段的提示名，取随包启动文本。</summary>
-        protected static string StageName(PatchStage stage)
+        internal static string StageName(PatchStage stage)
         {
             string[] names = UpdateUIDefine.Instance.Patch_Stage_Names.Split('|');
             int index = (int)stage;

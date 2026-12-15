@@ -35,21 +35,37 @@ namespace DGame.Patch
             ReserveBytes = Settings.UpdateSettings.PatchReserveMegabytes * 1048576L,
         }, new UnityPatchTransport(), new DevicePatchDisk());
 
-        /// <summary>本次启动选中的版本；InitPackageProcedure 写入，之后只读。</summary>
+        /// <summary>本次启动选中的版本；InitPackageProcedure 选定，之后只读。非 Host 模式为空。</summary>
         public static PatchBoot Boot { get; private set; }
 
         /// <summary>最近一次入口检查，CreateDownloaderProcedure 写入、DownloadFileProcedure 读取。</summary>
         public static PatchCheck LastCheck { get; set; }
 
-        public static PatchBoot SelectBoot()
+        private static PatchLaunch s_launch;
+
+        /// <summary>选本进程唯一的启动版本（#298）；重复调用返回同一结果。</summary>
+        public static async UniTask<PatchBoot> SelectBootAsync(CancellationToken cancellationToken)
         {
-            Boot = Enabled ? Store.SelectBoot() : new PatchBoot { Release = PatchProtocol.BUILTIN, Reason = "未配置补丁入口" };
-            if (Enabled)
+            if (Boot == null)
             {
-                Preparer.Running = Boot.Release;
+                if (Enabled)
+                {
+                    s_launch = new PatchLaunch(Store, Preparer);
+                    Boot = await s_launch.SelectAsync(cancellationToken);
+                }
+                else
+                {
+                    Boot = new PatchBoot { Release = PatchProtocol.BUILTIN, Reason = "未配置补丁入口" };
+                }
             }
             return Boot;
         }
+
+        /// <summary>登录页可用且本地规则能装配：试用版本转为当前可用。返回是否提交了试用版本。</summary>
+        public static bool CommitBoot() => s_launch != null && s_launch.Commit();
+
+        /// <summary>装载或进入业务失败：隔离本次版本，下次新进程退回上个完整版本或内置基线。</summary>
+        public static void FailBoot(PatchStage stage, string detail) => s_launch?.Fail(stage, detail);
 
         private static PatchStore CreateStore()
         {

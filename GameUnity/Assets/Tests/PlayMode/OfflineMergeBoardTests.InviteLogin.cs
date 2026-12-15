@@ -97,11 +97,11 @@ public sealed partial class OfflineMergeBoardTests
             yield return Click(Find("m_btnClear"));
             yield return CaptureSettled("invite-gm-confirm-clear");
             yield return Click(Find("m_btnSave"));
-            Assert.That(File.Exists(slot), Is.True, "取消清空保留存档");
+            Assert.That(File.Exists(GmSlot(slot, session.Rules)), Is.True, "取消清空保留存档");
             Assert.That(session.State.Cells, Is.EqualTo(saved.Cells));
             yield return Click(Find("m_btnClear"));
             yield return Click(Find("m_btnClear"));
-            Assert.That(File.Exists(slot), Is.False, "确认清空删掉存档");
+            Assert.That(File.Exists(GmSlot(slot, session.Rules)), Is.False, "确认清空删掉存档");
             Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()));
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists(nameof(GmMergeBoardUI)) && Exists("m_btnGm"), "清空后返回登录页");
@@ -115,7 +115,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
             config.InviteOnly = savedInvite;
             auth.Uid = savedUid;
             GameModule.LocalizationModule.SetLanguage(language);
