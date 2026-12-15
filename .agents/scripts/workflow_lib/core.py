@@ -52,6 +52,11 @@ def read_json(path):
         raise WorkflowError(f"Cannot read JSON {path}: {exc}") from exc
 
 
+def unity_command(cli, project, *args):
+    """Argument list for one project Unity CLI command with JSON output (no execution; callers pick how to run it)."""
+    return [cli, "command", "--project-path", project, *args, "--format", "json", "--no-log-proxy"]
+
+
 # 联机脚本旁的 Editor 规则文件：联机脚本、合并门槛与 editor-wait 三方共读。
 EDITOR_RULES = Path("GameServer") / "Tests" / "MergeAuthority" / "EditorRules.json"
 

@@ -14,7 +14,7 @@ import os
 import subprocess
 import time
 
-from .core import WorkflowError, editor_rules
+from .core import WorkflowError, editor_rules, unity_command
 from .wait import LIMIT, UNFINISHED
 
 RULE_KEYS = ("pollSeconds", "editorWaitStableSeconds", "editorWaitDisconnectSeconds")
@@ -25,9 +25,8 @@ def query(cli, project, timeout):
     """One read-only `editor status`: (exit code, stdout or else stderr); a CLI that cannot start or hangs is exit
     code None."""
     try:
-        completed = subprocess.run([str(cli), "command", "--project-path", str(project), "editor", "status",
-                                    "--format", "json", "--no-log-proxy"], capture_output=True, text=True,
-                                   encoding="utf-8", errors="replace", timeout=timeout)
+        completed = subprocess.run([str(arg) for arg in unity_command(cli, project, "editor", "status")],
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, f"{type(exc).__name__}: {exc}"
     return completed.returncode, completed.stdout.strip() or completed.stderr.strip()

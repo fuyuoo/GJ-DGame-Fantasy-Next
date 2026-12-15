@@ -9,7 +9,7 @@ import time
 import uuid
 
 from . import checks, worktree_env
-from .core import EDITOR_RULES, WorkflowError, blocked, editor_rules, output_tail, read_json
+from .core import EDITOR_RULES, WorkflowError, blocked, editor_rules, output_tail, read_json, unity_command
 
 ENV_STEP = "worktree-env"  # 在 worktree 里开跑前的只读环境检查；主 checkout 直接通过
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
@@ -186,8 +186,7 @@ class UnityEditor:
         self._rules = None
 
     def command(self, *args, timeout=60):
-        return self.run.execute([self.cli, "command", "--project-path", self.project, *args,
-                                 "--format", "json", "--no-log-proxy"], cwd=self.run.context.repo, timeout=timeout)
+        return self.run.execute(unity_command(self.cli, self.project, *args), cwd=self.run.context.repo, timeout=timeout)
 
     def rules(self):
         """Deadlines and the process margin from the script's rules file, read once per gate; missing or broken blocks
