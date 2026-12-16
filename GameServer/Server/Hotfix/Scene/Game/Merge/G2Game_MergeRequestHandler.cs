@@ -114,7 +114,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         response.Snapshot = Snapshot(game, save.ConfirmedSequence);
     }
 
-    /// <summary>批次准入，在读写存档前判定：条数在 1 到 MaxCommandsPerBatch 之间，笔迹符合 <see cref="ScheduleInk.FitsBatch"/>。</summary>
+    /// <summary>批次准入，在读档与分支核对之后、执行指令与写档之前判定：条数在 1 到 MaxCommandsPerBatch 之间，笔迹符合 <see cref="ScheduleInk.FitsBatch"/>。</summary>
     public static MergePlayStatus Admit(G2Game_MergeRequest request)
     {
         if (request.Commands.Count == 0 || request.Commands.Count > MergeGame.MaxCommandsPerBatch)
