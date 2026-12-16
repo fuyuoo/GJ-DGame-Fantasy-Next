@@ -81,6 +81,8 @@ namespace GameLogic
 
         /// <summary>棋子节点：拖起和收拢时挂到飞行层，合成落地时在目标格回弹。</summary>
         public RectTransform Item => m_rectItem;
+        /// <summary>订单底板：开局入场时跟着棋子缩放。</summary>
+        public RectTransform OrderBadge => m_imgOrderBadge.rectTransform;
         /// <summary>盖住整格的遮罩，解开时隐藏。</summary>
         public RectTransform Mask => m_rectMask;
         /// <summary>罩在棋子上的气泡，释放或戳破时收起。</summary>

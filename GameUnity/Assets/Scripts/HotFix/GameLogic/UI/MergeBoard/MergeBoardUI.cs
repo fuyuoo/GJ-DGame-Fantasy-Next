@@ -37,6 +37,7 @@ namespace GameLogic
         private MergeOrderBar m_orderBar;
         private MergeBoardGrid m_grid;
         private MergeBoardPresenter m_presenter;
+        private MergeBoardIntro m_intro;
         // 顶栏、棋子与飞行图标共用，关闭时卸载。
         private readonly MergeIconCache m_icons = new();
         // 成功发射与合成的音效与触感；加载过的音频关页时卸载。
@@ -63,8 +64,20 @@ namespace GameLogic
         public override bool FullScreen => true;
         public override bool CanEscClose => false;
 
-        /// <summary>棋盘页空闲：表现播完、格子和订单卡都可操作（见 <see cref="MergeBoardViewLogic.Idle"/>）。供测试等待后再输入。</summary>
-        public bool Idle => m_viewLogic != null && m_viewLogic.Idle && m_diaryEntryTween == null;
+        /// <summary>棋盘页空闲：表现播完、格子和订单卡都可操作（见 <see cref="MergeBoardViewLogic.Idle"/>），开局入场没有在藏起来或播放。供测试等待后再输入。</summary>
+        public bool Idle => m_viewLogic != null && m_viewLogic.Idle && m_diaryEntryTween == null && m_intro.Idle;
+
+        /// <summary>开局入场部件，测试读它的节点与状态。</summary>
+        internal MergeBoardIntro Intro => m_intro;
+
+        /// <summary>开局入场：把棋子、订单卡、顶栏藏起来，直到 <see cref="PlayIntro"/> 或 <see cref="FinishIntro"/>。</summary>
+        public void HideForIntro() => m_intro.Hide();
+
+        /// <summary>开局入场开始播放；返回的信号在播完、被跳到终态、补间被杀、棋盘销毁任一发生时完成。没有藏起来时直接完成。</summary>
+        public UniTask PlayIntro() => m_intro.Play();
+
+        /// <summary>开局入场收尾：藏起来或播放中一律收到终态；未启用或棋盘已销毁时无操作。</summary>
+        public void FinishIntro() => m_intro?.Finish();
 
         protected override ModelType GetModelType() => ModelType.NoneType;
 
@@ -124,6 +137,8 @@ namespace GameLogic
                 [RewardType.Gold] = m_goRewardFlyGold,
                 [RewardType.Diamond] = m_goRewardFlyDiamond
             }, m_goRewardFlyPiece, resourceTargets, m_grid, m_orderBar, m_btnBag.transform, session, m_icons, LandDiaryOrder);
+            m_intro = new MergeBoardIntro(gameObject, m_grid, m_orderBar, (RectTransform)m_canvasTopBar.transform, m_rectDesign,
+                (RectTransform)m_btnDay.transform, () => m_viewData);
             InitializeDiary();
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
@@ -335,6 +350,7 @@ namespace GameLogic
         protected override void OnUpdate()
         {
             SortTopBar();
+            m_intro.Keep();
             m_viewLogic.Tick();
             m_grid.Tick(Time.unscaledDeltaTime);
             m_feedback.Tick();
@@ -377,6 +393,7 @@ namespace GameLogic
             // 登录后异步加载棋盘期间，顶号可能先关闭还没执行 OnCreate 的窗口。
             if (m_shopData == null)
                 return;
+            m_intro?.Dispose();
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
             // 关商城前清掉回调：棋盘页正在销毁，不再响应商城关闭。
             m_shopData.Shown = null;
@@ -463,6 +480,7 @@ namespace GameLogic
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
             RefreshDiaryPreview(data);
+            m_intro.Keep();
 
             // 来源信息栏在没有选中时是空的。
             m_goInfoTitle.SetActive(!string.IsNullOrEmpty(data.Title));
@@ -571,6 +589,7 @@ namespace GameLogic
             foreach (var tip in m_landingTips)
                 tip.Stop();
             m_presenter.CompleteAnimations();
+            m_intro.Skip();
             GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
         }
 

@@ -117,6 +117,18 @@ namespace GameLogic
 
         /// <summary>订单卡的位置：交付的棋子飞向它，完成时它弹一下再缩小。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
+        /// <summary>数据里各订单卡的根节点，按订单顺序；不在栏里的订单跳过。开局入场缩放它们。</summary>
+        public List<RectTransform> CardBodies(MergeBoardViewData data)
+        {
+            var bodies = new List<RectTransform>();
+            foreach (var order in data.Orders)
+            {
+                if (m_cards.TryGetValue(order.OrderId, out var card))
+                    bodies.Add(card.Body);
+            }
+            return bodies;
+        }
+
         public RectTransform DiaryCamera => m_progress.DiaryCamera;
         public RectTransform DiaryLens => m_diary && m_progress.gameObject.activeInHierarchy ? m_progress.DiaryLens : null;
         public void PlayDiaryHit() => m_progress.PlayDiaryHit();
