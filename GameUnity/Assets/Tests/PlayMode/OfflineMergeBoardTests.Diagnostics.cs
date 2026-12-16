@@ -104,6 +104,35 @@ public sealed partial class OfflineMergeBoardTests
             s_point = null;
             s_screenPointer = null;
             s_pressHit = s_pressCell = s_pressItem = null;
+            s_escape.Clear();
+        }
+
+        private static readonly List<string> s_escape = new();
+
+        /// <summary>
+        /// <see cref="PressBoardEscape"/> 在投递按下前、按下那一帧、抬起那一帧各记一次各层顶部窗口，
+        /// 用来判断 Esc 那一帧有没有窗口开关、Esc 有没有被别的窗口接走。只用 UIModule 与 Unity 的公开成员，只在失败快照里输出。
+        /// </summary>
+        public static void Escape(string stage)
+        {
+            OwnedByCurrentTest();
+            if (stage == ESCAPE_BEFORE)
+                s_escape.Clear();
+            s_escape.Add($"{stage}（帧 {Time.frameCount}）{WindowTops()}");
+        }
+
+        public const string ESCAPE_BEFORE = "按下前";
+
+        private static string WindowTops()
+        {
+            var ui = GameModule.UIModule;
+            var tops = Enum.GetValues(typeof(UILayer)).Cast<UILayer>()
+                .Select(layer => (Layer: layer, Name: ui.GetTopWindow((int)layer)))
+                .Where(top => top.Name.Length > 0)
+                .Select(top => $"{top.Layer}={top.Name.Substring(top.Name.LastIndexOf('.') + 1)}");
+            // 详情页收到 Esc 后先播关闭动画再关窗，按下帧就能看出 Esc 有没有送到详情页。
+            var page = ui.GetWindow<MergePieceDetailUI>() is { IsPrepared: true } detail ? detail.gameObject.GetComponentInChildren<Animation>() : null;
+            return string.Join(" ", tops) + (page == null ? "" : $" 详情播关闭动画={page.IsPlaying("fx_Itemdetail_close")}");
         }
 
         /// <summary>构造一份快照（计数加一），格式为换行起头的多行文本，直接接在失败消息后面。</summary>
@@ -124,6 +153,7 @@ public sealed partial class OfflineMergeBoardTests
                 Field("选中格", SelectedCell),
                 Field("在播动画", Animations),
                 Field("拿起棋子", PressedPiece),
+                Field("最近一次 Esc", () => s_escape.Count == 0 ? "无（本用例未按 Esc）" : string.Join(" → ", s_escape)),
             };
             return $"\n—— 诊断快照 #{Snapshots}（帧 {Time.frameCount}）——\n{string.Join("\n", fields)}";
         }
