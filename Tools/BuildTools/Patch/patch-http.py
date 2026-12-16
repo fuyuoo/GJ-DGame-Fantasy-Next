@@ -2,7 +2,7 @@
 """DGame 补丁只读 HTTP（Publish-AndroidPatch.ps1 -Action Serve 安装）。
 
 只答 GET/HEAD，不列目录，不给隐藏文件和发布目录标记。入口 entry.json 每次回源（no-cache），
-releases/ 下的版本文件不可变、长缓存。完整性由签名清单保证，传输不加密。
+releases/ 下的版本文件不可变、长缓存；错误响应 no-store。完整性由签名清单保证，传输不加密。
 """
 import argparse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -22,9 +22,16 @@ class PatchHandler(SimpleHTTPRequestHandler):
         self.send_error(404)
         return None
 
+    def send_response(self, code, message=None):
+        self._status = code
+        super().send_response(code, message)
+
     def end_headers(self):
+        # 错误响应（如上传完成前访问的缺件 URL 回 404）一律不缓存，以免中间代理把缺件记一年。
         path = urlsplit(self.path).path
-        if path.endswith("/entry.json"):
+        if getattr(self, "_status", 200) >= 400:
+            self.send_header("Cache-Control", "no-store")
+        elif path.endswith("/entry.json"):
             self.send_header("Cache-Control", "no-cache")
         elif "/releases/" in path:
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
