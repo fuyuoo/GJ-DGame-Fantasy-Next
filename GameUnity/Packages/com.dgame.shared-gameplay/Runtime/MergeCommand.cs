@@ -177,26 +177,34 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static bool TryCreate(MergeCommandType kind, int a, int b, int c, out MergeCommand command, byte[] ink = null)
         {
-            command = default;
-            if ((kind != MergeCommandType.RecordSchedulePhoto && ink != null && ink.Length != 0) ||
-                !ScheduleInk.TryRead(ink, out var parsed)) return false;
-            int used = ParameterCount(kind);
-            bool valid = used >= 0 && (used >= 1 || a == 0) && (used >= 2 || b == 0) && (used >= 3 || c == 0);
-            if (valid) command = new MergeCommand(kind, a, b, c, parsed);
+            bool valid = Problem(kind, a, b, c, ink, out var parsed) == null;
+            command = valid ? new MergeCommand(kind, a, b, c, parsed) : default;
             return valid;
         }
 
         /// <summary>同 <see cref="TryCreate"/>，不合法时抛出 <see cref="ArgumentException"/>。工厂方法都经过这里。</summary>
-        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0, byte[] ink = null) =>
-            TryCreate(kind, a, b, c, out var command, ink)
-                ? command
-                : throw new ArgumentException(ParameterCount(kind) < 0 ? $"Unknown command kind {kind}."
-                    : HasInvalidInk(kind, ink) ? $"{kind} has invalid schedule ink."
-                    : $"{kind} takes {ParameterCount(kind)} parameter(s).");
+        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0, byte[] ink = null)
+        {
+            string problem = Problem(kind, a, b, c, ink, out var parsed);
+            if (problem != null) throw new ArgumentException(problem);
+            return new MergeCommand(kind, a, b, c, parsed);
+        }
 
-        /// <summary>笔迹只有拍照指令能带，且须是合法的 <see cref="ScheduleInk"/> 字节；空数组等于不带。</summary>
-        private static bool HasInvalidInk(MergeCommandType kind, byte[] ink) => ink != null && ink.Length != 0 &&
-            (kind != MergeCommandType.RecordSchedulePhoto || !ScheduleInk.TryRead(ink, out _));
+        /// <summary>
+        /// 指令合法时返回 null，否则返回原因，依次判定：类型未知；笔迹不合法（只有拍照指令能带，且须是合法的
+        /// <see cref="ScheduleInk"/> 字节，空数组等于不带）；给了这种指令不用的参数。
+        /// </summary>
+        private static string Problem(MergeCommandType kind, int a, int b, int c, byte[] ink, out ScheduleInk parsed)
+        {
+            parsed = null;
+            int used = ParameterCount(kind);
+            if (used < 0) return $"Unknown command kind {kind}.";
+            if ((kind != MergeCommandType.RecordSchedulePhoto && ink != null && ink.Length != 0) ||
+                !ScheduleInk.TryRead(ink, out parsed)) return $"{kind} has invalid schedule ink.";
+            if ((used < 1 && a != 0) || (used < 2 && b != 0) || (used < 3 && c != 0))
+                return $"{kind} takes {used} parameter(s).";
+            return null;
+        }
 
         /// <summary>把源格的棋子拖到目标格：依次按移动、合成、交换判定。</summary>
         public static MergeCommand Drag(int source, int target) => Create(MergeCommandType.Drag, source, target);
