@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -58,8 +59,10 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator SigningSteps(ScheduleRun run)
     {
         var session = run.Session;
+        yield return TalkCoversScreen(run, MergeShotStage.Fan, true, "m_imgCast");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_rectSigning"), "跳过到签名板");
+        yield return CoversScreen(run, "sign", true);
         Assert.That(Exists("m_btnShutter"), Is.False, "落笔前不能拍");
         if (run.Full)
         {

@@ -28,6 +28,7 @@ namespace GameLogic
         private const float BUBBLE_POP_SECONDS = 0.2f;
         private const float DISPOSE_SECONDS = 0.15f;
         private const float ORDER_FLY_SECONDS = 0.35f;
+        private const string DIARY_HEART = "StarDiary_Heart";
 
         // 奖励飞行：来源 RewardAnimationRuntime / RewardAnimationConstants 的默认编排（spec #167 Q4），
         // 长度按来源 1 世界单位 = MergeDesign.SOURCE_WORLD_UNIT（106.87）设计像素预先换算（E6）。纯表现常量，不进配置。
@@ -112,6 +113,7 @@ namespace GameLogic
         private readonly IMergeBoardSession m_session;
         private readonly List<Tween> m_playing = new();
         private readonly MergeIconCache m_icons;
+        private readonly Action<Action> m_landDiaryOrder;
         // 订单完成时（卡片收起前）订单卡各奖励图标的位置，按订单 ID：卡片消失后，订单奖励还要从这里飞出。跳到终态时清空。
         private readonly Dictionary<int, RewardOrigins> m_orderOrigins = new();
         // 领取时冻结的奖励弹窗各奖励图标位置（按日奖励配置顺序）。
@@ -138,7 +140,7 @@ namespace GameLogic
         public MergeBoardPresenter(GameObject host, Transform flyLayer, Transform rewardFlyLayer,
             IReadOnlyDictionary<RewardType, GameObject> rewardFlyTemplates, GameObject pieceRewardFlyTemplate,
             IReadOnlyDictionary<RewardType, Transform> flyTargets, MergeBoardGrid grid, MergeOrderBar orderBar, Transform bag,
-            IMergeBoardSession session, MergeIconCache icons)
+            IMergeBoardSession session, MergeIconCache icons, Action<Action> landDiaryOrder)
         {
             m_icons = icons;
             m_host = host;
@@ -152,6 +154,7 @@ namespace GameLogic
             m_orderBar = orderBar;
             m_tfBag = bag;
             m_session = session;
+            m_landDiaryOrder = landDiaryOrder;
         }
 
         /// <summary>
@@ -233,7 +236,20 @@ namespace GameLogic
                     if (card == null)
                         break;
                     m_orderOrigins[item.OrderId] = new RewardOrigins(m_orderBar.RewardIconsOf(item.OrderId));
-                    await Wait(MergeOrderBar.Complete(card));
+                    var lens = m_orderBar.DiaryLens;
+                    if (lens == null)
+                    {
+                        await Wait(MergeOrderBar.Complete(card));
+                        break;
+                    }
+
+                    Vector3 from = card.TransformPoint(new Vector3(-66f, 18f));
+                    await UniTask.WhenAll(Wait(MergeOrderBar.Complete(card)), FlyDiaryHeart(from, lens, token));
+                    if (!token.IsCancellationRequested)
+                    {
+                        m_landDiaryOrder(land);
+                        m_orderBar.PlayDiaryHit();
+                    }
                     break;
                 }
                 case MergeEventKind.DayAdvanced:
@@ -598,6 +614,47 @@ namespace GameLogic
             finally
             {
                 UnityEngine.Object.Destroy(rect.gameObject);
+            }
+        }
+
+        private async UniTask FlyDiaryHeart(Vector3 from, RectTransform lens, CancellationToken token)
+        {
+            if (token.IsCancellationRequested)
+                return;
+
+            var start = m_tfFly.InverseTransformPoint(from);
+            var heart = CreateFlyingIcon(m_tfFly, DIARY_HEART, new Vector2(104f, 91f), from);
+            var trail = CreateFlyingIcon(m_tfFly, DIARY_HEART, new Vector2(42f, 37f), from);
+            var trailImage = trail.GetComponent<Image>();
+            heart.name = "StarDiaryHeartFlight";
+            trail.name = "StarDiaryHeartTrail";
+            var heartImage = heart.GetComponent<Image>();
+            float progress = 0;
+
+            Vector3 Arc(float t, Vector3 end) =>
+                Vector3.LerpUnclamped(start, end, t) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * 175f);
+
+            var tween = DOTween.To(() => progress, t =>
+                {
+                    progress = t;
+                    var end = m_tfFly.InverseTransformPoint(lens.position);
+                    heart.localPosition = Arc(t, end);
+                    heart.localScale = Vector3.one * (.68f + .42f * Mathf.Sin(t * Mathf.PI));
+                    heartImage.color = new Color(1, 1, 1, Mathf.Clamp01((1 - t) * 12f));
+                    float trailTime = Mathf.Max(0, t - .17f);
+                    trail.localPosition = Arc(trailTime, end);
+                    trailImage.color = new Color(1, .73f, .9f, Mathf.Sin(t * Mathf.PI) * .68f);
+                }, 1, .47f)
+                .SetEase(Ease.InOutSine).SetTarget(heart);
+            try
+            {
+                using (token.Register(() => tween.Kill()))
+                    await Wait(tween);
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(heart.gameObject);
+                UnityEngine.Object.Destroy(trail.gameObject);
             }
         }
 

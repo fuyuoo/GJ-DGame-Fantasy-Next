@@ -597,6 +597,11 @@ namespace GameLogic
                 popup.Rewards = days[m_shown.Day - 1].Rewards;
 
             data.ProgressCard = ProgressCard;
+            var schedules = m_session.Rules.Schedules;
+            data.OrderDayHasSchedule = schedules.ContainsKey(m_shown.Day);
+            data.ProgressHasSchedule = data.ProgressCard == MergeProgressCard.Released
+                ? schedules.ContainsKey(m_session.State.Day)
+                : data.OrderDayHasSchedule;
             data.ProgressDone = done;
             data.ProgressTotal = m_shown.Done.Length;
             if (data.ProgressCard == MergeProgressCard.Released)
@@ -609,13 +614,16 @@ namespace GameLogic
         /// <summary>
         /// 点进度卡：进行中与已完结打开进度弹窗；可领取时提交领取日奖励（不可提交时无效）；领取中、已放行无效。
         /// </summary>
-        public void TapProgressCard()
+        public void TapProgressCard(Action preview = null)
         {
             if (!CanBrowse)
                 return;
 
             switch (ProgressCard)
             {
+                case MergeProgressCard.InProgress when preview != null:
+                    preview();
+                    break;
                 case MergeProgressCard.InProgress or MergeProgressCard.Finished:
                     m_view.OpenProgressPopup();
                     break;
@@ -628,10 +636,14 @@ namespace GameLogic
             }
         }
 
-        /// <summary>点头像星标打开进度弹窗，领取后到换天生效前整盘模态，无效。</summary>
-        public void TapDay()
+        /// <summary>点头像星标查看经营日进度。日程未解锁时，棋盘可以提供拍摄预告。</summary>
+        public void TapDay(Action preview = null)
         {
-            if (CanBrowse)
+            if (!CanBrowse)
+                return;
+            if (preview != null)
+                preview();
+            else
                 m_view.OpenProgressPopup();
         }
 

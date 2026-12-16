@@ -18,9 +18,6 @@ namespace GameLogic
 
         void PrepareSigning()
         {
-            // 街区是 2:1 横图。取景及相册同样按高度裁切，不能压成竖图。
-            if (m_stage is not (Stage.Sign or Stage.Flower))
-                FrameImage(m_imgScene, 540, 1200, 4800);
             m_btnStarSkip.gameObject.SetActive(m_stage is Stage.Terrace or Stage.Fan);
             if (m_stage != Stage.Selfie) ReleaseSelfie();
             m_textSceneTitle.color = m_textSceneCaption.color = new Color(1, .98f, .88f);

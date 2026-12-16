@@ -84,13 +84,31 @@ namespace GameLogic
 		private Transform m_tfDiamondImg;
 		private Button m_btnShop;
 		private Button m_btnBoardGm;
+		private RectTransform m_rectDiaryEntry;
+		private Image m_imgDiaryPaper;
+		private RectTransform m_rectDiaryDevelop;
+		private Image m_imgDiaryTint;
+		private RawImage m_rimgDiaryPortrait;
+		private Image m_imgDiaryFade;
+		private Text m_textDiaryTitle;
+		private Image m_imgDiarySweep;
+		private GameObject m_goDiaryPrintSlot;
+		private Image m_imgDiaryPrintSlip;
+		private Image m_imgDiaryPrintCamera;
+		private Image m_imgDiaryFlash;
 		private Button m_btnStarEntry;
 		private Text m_textStarEntry;
-		private Image m_imgPrepared0;
-		private Image m_imgPrepared1;
-		private Image m_imgPrepared2;
-		private Text m_textPrepared;
-		private Image m_imgPrepared3;
+		private GameObject m_goDiaryPreview;
+		private Button m_btnDiaryDismiss;
+		private RectTransform m_rectDiaryPreviewPanel;
+		private Text m_textDiaryPreviewTitle;
+		private Text m_textDiaryPreviewDay;
+		private Button m_btnDiaryPreviewClose;
+		private Button m_btnStarAlbum;
+		private Text m_textDiaryPreviewAlbum;
+		private Image m_imgDiaryPreviewFill;
+		private Text m_textDiaryPreviewProgress;
+		private Text m_textDiaryPreviewLine;
 
 		protected override void ScriptGenerator()
 		{
@@ -163,13 +181,31 @@ namespace GameLogic
 			m_tfDiamondImg = m_bindComponent.GetComponent<Transform>(65);
 			m_btnShop = m_bindComponent.GetComponent<Button>(66);
 			m_btnBoardGm = m_bindComponent.GetComponent<Button>(67);
-			m_btnStarEntry = m_bindComponent.GetComponent<Button>(68);
-			m_textStarEntry = m_bindComponent.GetComponent<Text>(69);
-			m_imgPrepared0 = m_bindComponent.GetComponent<Image>(70);
-			m_imgPrepared1 = m_bindComponent.GetComponent<Image>(71);
-			m_imgPrepared2 = m_bindComponent.GetComponent<Image>(72);
-			m_textPrepared = m_bindComponent.GetComponent<Text>(73);
-			m_imgPrepared3 = m_bindComponent.GetComponent<Image>(74);
+			m_rectDiaryEntry = m_bindComponent.GetComponent<RectTransform>(68);
+			m_imgDiaryPaper = m_bindComponent.GetComponent<Image>(69);
+			m_rectDiaryDevelop = m_bindComponent.GetComponent<RectTransform>(70);
+			m_imgDiaryTint = m_bindComponent.GetComponent<Image>(71);
+			m_rimgDiaryPortrait = m_bindComponent.GetComponent<RawImage>(72);
+			m_imgDiaryFade = m_bindComponent.GetComponent<Image>(73);
+			m_textDiaryTitle = m_bindComponent.GetComponent<Text>(74);
+			m_imgDiarySweep = m_bindComponent.GetComponent<Image>(75);
+			m_goDiaryPrintSlot = m_bindComponent.GetComponent<RectTransform>(76).gameObject;
+			m_imgDiaryPrintSlip = m_bindComponent.GetComponent<Image>(77);
+			m_imgDiaryPrintCamera = m_bindComponent.GetComponent<Image>(78);
+			m_imgDiaryFlash = m_bindComponent.GetComponent<Image>(79);
+			m_btnStarEntry = m_bindComponent.GetComponent<Button>(80);
+			m_textStarEntry = m_bindComponent.GetComponent<Text>(81);
+			m_goDiaryPreview = m_bindComponent.GetComponent<RectTransform>(82).gameObject;
+			m_btnDiaryDismiss = m_bindComponent.GetComponent<Button>(83);
+			m_rectDiaryPreviewPanel = m_bindComponent.GetComponent<RectTransform>(84);
+			m_textDiaryPreviewTitle = m_bindComponent.GetComponent<Text>(85);
+			m_textDiaryPreviewDay = m_bindComponent.GetComponent<Text>(86);
+			m_btnDiaryPreviewClose = m_bindComponent.GetComponent<Button>(87);
+			m_btnStarAlbum = m_bindComponent.GetComponent<Button>(88);
+			m_textDiaryPreviewAlbum = m_bindComponent.GetComponent<Text>(89);
+			m_imgDiaryPreviewFill = m_bindComponent.GetComponent<Image>(90);
+			m_textDiaryPreviewProgress = m_bindComponent.GetComponent<Text>(91);
+			m_textDiaryPreviewLine = m_bindComponent.GetComponent<Text>(92);
 			m_btnBag.onClick.AddListener(OnClickBagBtn);
 			m_btnCloseBoard.onClick.AddListener(OnClickCloseBoardBtn);
 			m_btnPieceDetail.onClick.AddListener(OnClickPieceDetailBtn);
@@ -187,6 +223,9 @@ namespace GameLogic
 			m_btnShop.onClick.AddListener(OnClickShopBtn);
 			m_btnBoardGm.onClick.AddListener(OnClickBoardGmBtn);
 			m_btnStarEntry.onClick.AddListener(OnClickStarEntryBtn);
+			m_btnDiaryDismiss.onClick.AddListener(OnClickDiaryDismissBtn);
+			m_btnDiaryPreviewClose.onClick.AddListener(OnClickDiaryPreviewCloseBtn);
+			m_btnStarAlbum.onClick.AddListener(OnClickStarAlbumBtn);
 		}
 
 		#endregion
@@ -226,6 +265,12 @@ namespace GameLogic
 		private partial void OnClickBoardGmBtn();
 
 		private partial void OnClickStarEntryBtn();
+
+		private partial void OnClickDiaryDismissBtn();
+
+		private partial void OnClickDiaryPreviewCloseBtn();
+
+		private partial void OnClickStarAlbumBtn();
 
 		#endregion
 	}

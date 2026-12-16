@@ -13,7 +13,8 @@ using UnityEngine.UI;
 /// <summary>
 /// 明星日程（spec #434「PlayMode 用例」，票 #439）：每个模板一条用例。三档屏幕各开一局 GM 离线棋盘，经会话快进到模板所在的经营日：
 /// 1080×2400 这一档停在只差最后一单，经界面交付后走完全程（操作、拍照、领取、新一天预告、次日订单底图），模板特有的重放与重载断言也在这一档；
-/// 另两档订单已交完，走到结算为止。每档在日程入口与选择、拍照、结算画面核对按钮整体在安全区内并取图（<c>star-day{N}-{宽}x{高}-…</c>）。
+/// 另两档订单已交完，走到结算为止。每档在日程入口与选择、拍照、结算画面核对按钮整体在安全区内并取图（<c>star-day{N}-{宽}x{高}-…</c>），
+/// 在对白与操作镜头核对演出画面铺满整屏（<see cref="CoversScreen"/>）。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -158,6 +159,44 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(rect.xMin >= area.xMin - .5f && rect.yMin >= area.yMin - .5f &&
                     rect.xMax <= area.xMax + .5f && rect.yMax <= area.yMax + .5f, Is.True,
             $"{target.name}：{name} {rect} 在安全区 {area} 内");
+    }
+
+    /// <summary>
+    /// 演出画面铺满整屏（外部 PR #469 的铺屏修复）：背景图和 <paramref name="opaque"/> 节点盖住目标纹理四边；
+    /// <paramref name="shade"/> 时遮光渐变实际绘制的网格也延到左右屏边（看顶点，不用背景图的大小替代）。人物入场有位移，先等它铺满。
+    /// </summary>
+    private static IEnumerator CoversScreen(ScheduleRun run, string view, bool shade, string opaque = null)
+    {
+        string name = $"{run.Target.name} {view}";
+        int width = run.Target.width, height = run.Target.height;
+        var screen = Rect.MinMaxRect(.5f, .5f, width - .5f, height - .5f);
+        yield return null;
+        var camera = Find("m_imgScene").GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Assert.That(new Vector2(camera.pixelWidth, camera.pixelHeight), Is.EqualTo(new Vector2(width, height)), $"{name}：相机画到目标纹理");
+        bool Full(string node) => Contains(ScreenRect(Find(node), camera), screen);
+        if (opaque != null)
+            yield return WaitFor(() => Full(opaque), $"{name}：{opaque} 铺满整屏");
+        Assert.That(Full("m_imgScene"), Is.True, $"{name}：背景 {ScreenRect(Find("m_imgScene"), camera)} 铺满整屏");
+        if (!shade)
+            yield break;
+        var layer = Find("m_goAudience").GetComponent<Graphic>();
+        var vertices = layer.canvasRenderer.GetMesh().vertices;
+        bool Covers(float x)
+        {
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(layer.rectTransform, new Vector2(x, height - .5f), camera, out var p);
+            return vertices.Any(v => v.y >= p.y && (x < 1 ? v.x <= p.x : v.x >= p.x));
+        }
+        Assert.That(Covers(.5f) && Covers(width - .5f), Is.True, $"{name}：顶部渐变覆盖左右屏边");
+    }
+
+    /// <summary>对白镜头：等到 <paramref name="stage"/> 的原画出现（取自镜头表），再核对铺屏。</summary>
+    private static IEnumerator TalkCoversScreen(ScheduleRun run, MergeShotStage stage, bool shade, string opaque)
+    {
+        string image = TbMergeShotConfig.DataList.Single(shot => shot.ScheduleId == run.Row.Id && shot.Stage == stage).Image;
+        yield return WaitFor(() => Find("m_imgScene").GetComponent<Image>().sprite?.name == image ||
+                                   opaque != null && Exists(opaque) && Find(opaque).GetComponent<Image>().sprite?.name == image,
+            $"{run.Target.name}：对白镜头 {stage}");
+        yield return CoversScreen(run, "talk", shade, opaque);
     }
 
     /// <summary>
@@ -319,6 +358,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台进入选色");
+        yield return CoversScreen(run, "choose", false);
         int color = run.Row.Choices.Count - 1;
         yield return PressStar("m_btnTone" + color);
         yield return run.Shot("choose", Tones(run).Concat(new[] { "m_btnCrystal", "m_btnStarAction", "m_btnStarExit" }).ToArray());
@@ -381,8 +421,10 @@ public sealed partial class OfflineMergeBoardTests
     // 整局那档另核对：退出再进停在碰杯；结算退出后存档重载，从未领取的照片恢复同一张；网格里当天是预览。
     private static IEnumerator ToastSteps(ScheduleRun run)
     {
+        yield return TalkCoversScreen(run, MergeShotStage.Chat, true, "m_imgCast");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnGlasses"), "跳过直达碰杯");
+        yield return CoversScreen(run, "toast", true);
         if (run.Full)
         {
             yield return PressStar("m_btnStarExit");
@@ -424,5 +466,142 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(run.Session.State.Photos, Is.EqualTo(state.Photos), "读档后照片不变");
         Assert.That(run.Session.TrySubmit(MergeCommand.ClaimDayReward(), out var rejection), Is.True);
         Assert.That(rejection, Is.EqualTo(MergeRejection.DayRewardNotReady), "同一天不能再领");
+    }
+
+    /// <summary>
+    /// 明星成长日记（外部 PR #469）：有日程的经营日，进度卡换成相机，点相机或星标打开拍摄预告（三档屏幕都核对，关闭按钮在安全区内）。
+    /// 1080×2400 这一档快进到第 1 天只差两单，经界面交付：爱心飞进镜头前进度不变、落地后 +1；最后一单相机出纸后才露出日程入口；
+    /// 拍照后成片盖入册贴纸，读档回到待领结算时直接显示；领取后星标在第 2 天打开同一预告并能进相册回看贴纸。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarDiaryCameraThroughRealBoard() => Run(DiaryDay());
+
+    private static IEnumerator DiaryDay()
+    {
+        yield return LoadLogin();
+        yield return OnEveryScreen("star-diary", DiaryScreen, () =>
+        {
+            GameModule.UIModule.CloseWindow<StarScheduleUI>();
+            GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
+        });
+    }
+
+    private static IEnumerator DiaryScreen(RenderTexture target)
+    {
+        var previous = s_sessionField.GetValue(null);
+        string saves = Path.Combine(Application.temporaryCachePath, $"diary-{Guid.NewGuid():N}");
+        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null);
+        var run = new ScheduleRun
+        {
+            Session = session, Target = target, Full = target.width == 1080 && target.height == 2400, Day = 1,
+            Row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[1].Id], SaveDirectory = saves, Export = saves + ".photos"
+        };
+        var ids = session.Rules.Days[0].OrderIds;
+        try
+        {
+            StarScheduleUI.ExportDirectoryForTests = run.Export;
+            Assert.That(ids.Count, Is.GreaterThan(1), "首日至少两单：一单看爱心 +1，一单看相机出纸");
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            Assert.That(Exists("m_btnProgressGift"), Is.False, "有日程的经营日进度卡显示相机");
+            Assert.That(Exists("m_textOrderTheme"), Is.False, "订单区不恢复每日常驻标题");
+            yield return PressStar("m_btnDiaryCamera");
+            yield return DiaryPreview(1, 0, ids.Count, false);
+            Assert.That(Find("DiaryPreviewTicket").GetComponent<Image>().sprite.name, Is.EqualTo("StarDiaryPreview_Ticket"));
+            AssertInSafeArea(target, "m_btnDiaryPreviewClose");
+            yield return CaptureSettled($"{target.name}-preview", target: target);
+            yield return PressStar("m_btnDiaryPreviewClose");
+            Assert.That(Exists("m_goDiaryPreview"), Is.False);
+            if (!run.Full)
+                yield break;
+
+            DeliverOrders(session, ids.Count - 2);
+            yield return SkipForwardedPresentation();
+            for (int index = ids.Count - 2; index < ids.Count; index++)
+            {
+                var order = session.Rules.Orders[ids[index]];
+                MakeRoom(session, order);
+                Assert.That(session.State.OrderDone[index], Is.False, "腾空格时没有交掉要经界面交付的这一单");
+                PutOrderPieces(session, order);
+                yield return SkipForwardedPresentation();
+                yield return DeliverForDiary(session, index);
+            }
+            yield return WaitFor(() => Exists("m_btnStarEntry"), "相机出纸后露出日程入口");
+            yield return CaptureSettled($"{target.name}-entry", target: target);
+
+            yield return PressStar("m_btnStarEntry");
+            yield return PressStar("m_btnStarSkip");
+            yield return PressStar("m_btnCrystal");
+            yield return PressStar("m_btnStarSkip");
+            yield return PressStar("m_btnShutter");
+            yield return WaitFor(() => Exists("m_imgDiaryCollected"), "成片盖上入册贴纸");
+            yield return PressStar("m_btnStarExit");
+            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "关闭成片");
+            yield return ReloadSchedule(run);
+            yield return WaitFor(() => Exists("m_rimgPhotograph"), "读档后回到待领结算");
+            Assert.That(Exists("m_imgDiaryCollected"), Is.True, "恢复待领奖照片时直接显示贴纸");
+            yield return WaitFor(() => Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "可以领取");
+            yield return ClaimSchedule(run);
+
+            yield return PressStar("m_btnDay");
+            yield return DiaryPreview(2, 0, run.Session.Rules.Days[1].OrderIds.Count, true);
+            yield return CaptureSettled($"{target.name}-preview-day2", target: target);
+            yield return PressStar("m_btnStarAlbum");
+            yield return PressStar("m_btnAlbumSlot0");
+            yield return WaitFor(() => Exists("m_imgDiaryCollected"), "入册后回看同一张成片带贴纸");
+        }
+        finally
+        {
+            StarScheduleUI.ExportDirectoryForTests = null;
+            GameModule.UIModule.CloseWindow<StarScheduleUI>();
+            GameModule.UIModule.CloseWindow<MergeNewDayPopupUI>();
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            if (Directory.Exists(saves))
+                Directory.Delete(saves, true);
+            if (Directory.Exists(run.Export))
+                Directory.Delete(run.Export, true);
+        }
+    }
+
+    /// <summary>拍摄预告弹窗：经营日、已交 / 总数、进度条与剩余单数，有已入册的照片时才有相册入口。</summary>
+    private static IEnumerator DiaryPreview(int day, int done, int total, bool album)
+    {
+        yield return WaitFor(() => Exists("m_goDiaryPreview"), "拍摄预告");
+        Assert.That(Shown("m_textDiaryPreviewDay"), Is.EqualTo(day.ToString()));
+        Assert.That(Shown("m_textDiaryPreviewProgress"), Is.EqualTo($"{done}/{total}"));
+        Assert.That(Find("m_imgDiaryPreviewFill").GetComponent<Image>().fillAmount, Is.EqualTo((float)done / total).Within(.01f));
+        Assert.That(Shown("m_textDiaryPreviewLine"), Is.EqualTo(G.R(MergeBoardUI.TEXT_DIARY_REMAINING, total - done)));
+        Assert.That(Exists("m_btnStarAlbum"), Is.EqualTo(album), album ? "已入册时显示相册" : "无收藏时隐藏相册入口");
+    }
+
+    /// <summary>经界面交付第 <paramref name="index"/> 单：爱心飞进镜头，落地前进度与入口不变；非末单落地后 +1 并打开预告核对，末单触发相机出纸。</summary>
+    private static IEnumerator DeliverForDiary(IMergeBoardSession session, int index)
+    {
+        int total = session.State.OrderDone.Count;
+        int before = session.State.OrderDone.Count(done => done);
+        bool last = before + 1 == total;
+        yield return Click(Find(Find($"MergeOrder{index}"), "m_btnDeliver"));
+        yield return WaitFor(() => Exists("StarDiaryHeartFlight"), "顾客爱心飞向相机");
+        Assert.That(Shown("m_textProgress"), Is.EqualTo($"{before}/{total}"), "爱心在空中时保留上一次进度");
+        Assert.That(Exists("m_btnStarEntry"), Is.False, "爱心未到达时没有日程入口");
+        if (last)
+        {
+            yield return WaitFor(() => Exists("m_imgDiaryPrintCamera"), "最后一单触发相机出纸");
+            Assert.That(Exists("m_btnStarEntry"), Is.False, "相纸显影前没有日程入口");
+        }
+        else
+        {
+            yield return WaitFor(() => Shown("m_textProgress") == $"{before + 1}/{total}", "爱心抵达后进度加一");
+            Assert.That(Exists("m_textDiaryPlus"), Is.True, "镜头显示 +1");
+        }
+        yield return WaitForPresentation(session);
+        yield return WaitForIdle();
+        if (last)
+            yield break;
+        yield return PressStar("m_btnDay");
+        yield return DiaryPreview(1, before + 1, total, false);
+        yield return PressStar("m_btnDiaryPreviewClose");
     }
 }

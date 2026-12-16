@@ -63,6 +63,16 @@ namespace GameLogic
             }
         }
 
+        // 只延展整屏遮光层，气泡、取景框、色板等仍使用原设计坐标。
+        void Shade(VertexHelper v, float from, float to, Color top, Color bottom)
+        {
+            var area = rectTransform.rect;
+            float half = area.width * .5f;
+            float start = from == 0 ? 1200 - area.yMax : from;
+            float end = to == 2400 ? 1200 - area.yMin : to;
+            Band(v, 540, start, 540, end, half, half, top, bottom);
+        }
+
         void Wings(VertexHelper v)
         {
             bool lit = m_stage == Stage.Ignite;
@@ -91,7 +101,7 @@ namespace GameLogic
                 Glow(v, 540, 555, 1000 * m_time, Alpha(m_light, .62f * m_time), false, 32);
                 return;
             }
-            Band(v, 540, 1480, 540, 2400, 540, 540, Color.clear, new Color(.06f, .025f, .18f, .94f));
+            Shade(v, 1480, 2400, Color.clear, new Color(.06f, .025f, .18f, .94f));
             for (int i = 0; i < 3; i++)
             {
                 int x = 240 + i * 300;
@@ -127,10 +137,10 @@ namespace GameLogic
             Glow(v, 60 + 58 * Mathf.Sin(m_time), 59, 657, sun, false, 32);
             if (m_stage is Stage.Toast or Stage.Chat or Stage.Cafe or Stage.Selfie or Stage.Sign or Stage.Flower or Stage.Fan
                 or Stage.Terrace or Stage.Campaign or Stage.Fitting or Stage.Bottle or Stage.Shop)
-                Band(v, 540, 0, 540, 880, 540, 540, shade, Alpha(shade, 0));
+                Shade(v, 0, 880, shade, Alpha(shade, 0));
             if (m_stage is Stage.Result or Stage.Toast or Stage.Selfie or Stage.Sign or Stage.Flower or Stage.Campaign
                 or Stage.Fitting or Stage.Bottle)
-                Band(v, 540, 1350, 540, 2400, 540, 540, Alpha(shade, 0), shade);
+                Shade(v, 1350, 2400, Alpha(shade, 0), shade);
             for (int i = 1; i <= 34; i++)
             {
                 float x = Seed(i) * 1050 + 32 * Mathf.Sin(m_time + i);
@@ -214,12 +224,12 @@ namespace GameLogic
                 Color night = new Color(.085f, .035f, .19f, 1);
                 if (m_stage == Stage.Backstage)
                 {
-                    Band(v, 540, 0, 540, 480, 540, 540, night, night);
-                    Band(v, 540, 480, 540, 770, 540, 540, night, Alpha(night, 0));
-                    Band(v, 540, 1380, 540, 1820, 540, 540, Alpha(night, 0), night);
-                    Band(v, 540, 1820, 540, 2400, 540, 540, night, night);
+                    Shade(v, 0, 480, night, night);
+                    Shade(v, 480, 770, night, Alpha(night, 0));
+                    Shade(v, 1380, 1820, Alpha(night, 0), night);
+                    Shade(v, 1820, 2400, night, night);
                 }
-                else Band(v, 540, 1410, 540, 2400, 540, 540, Alpha(night, 0), night);
+                else Shade(v, 1410, 2400, Alpha(night, 0), night);
                 for (int i = 1; i <= 52; i++)
                 {
                     float x = 1080 * Seed(i), y = Mathf.Repeat(Seed(i + 17) * 2400 + m_time * 83, 2400);
@@ -240,8 +250,8 @@ namespace GameLogic
                 return;
             }
             bool camera = m_stage == Stage.Camera;
-            Band(v, 540, camera ? 1400 : 1740, 540, 2070, 540, 540, Color.clear, new Color(.08f, .035f, .17f, .93f));
-            Band(v, 540, 2070, 540, 2400, 540, 540, new Color(.08f, .035f, .17f, .93f), new Color(.08f, .035f, .17f, .97f));
+            Shade(v, camera ? 1400 : 1740, 2070, Color.clear, new Color(.08f, .035f, .17f, .93f));
+            Shade(v, 2070, 2400, new Color(.08f, .035f, .17f, .93f), new Color(.08f, .035f, .17f, .97f));
             for (int i = 1; i <= 97; i++)
             {
                 float k = i / 97f, x = Seed(i + 100) * 1170 - 40, y = 1880 + k * 580 + 90 * Mathf.Sin(i * 4);

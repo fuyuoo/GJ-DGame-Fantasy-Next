@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -28,8 +29,10 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator CampaignSteps(ScheduleRun run)
     {
         var session = run.Session;
+        yield return TalkCoversScreen(run, MergeShotStage.Reveal, false, null);
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnTone0"), "跳过到试色");
+        yield return CoversScreen(run, "mirror", true, "m_rimgMirror");
         int count = run.Row.Choices.Count, selected = count - 1;
         var lips = new Color32[count];
         for (int i = 0; i < count; i++)
@@ -41,10 +44,11 @@ public sealed partial class OfflineMergeBoardTests
         yield return run.Shot("choose", Tones(run).Concat(new[] { "m_btnStarAction", "m_btnStarExit" }).ToArray());
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_btnPump"), "试香台");
+        yield return CoversScreen(run, "bottle", true);
         byte[] first = null;
         if (run.Full)
         {
-            yield return Spray("m_btnStarAction");
+            yield return Spray(run, "m_btnStarAction");
             first = SignedImage("m_rimgSelfie");
             selected = 0;
             yield return PressStar("m_btnStarAlt");
@@ -58,7 +62,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return PressStar("m_btnStarEntry");
             yield return WaitFor(() => Exists("m_btnPump"), "重开回到试香台");
         }
-        yield return Spray("m_btnPump");
+        yield return Spray(run, "m_btnPump");
         var preview = SignedImage("m_rimgSelfie");
         if (run.Full)
         {
@@ -80,12 +84,14 @@ public sealed partial class OfflineMergeBoardTests
         run.Print = preview;
     }
 
-    /// <summary>按 <paramref name="button"/> 喷雾：喷雾时没有可点的入口，香雾散开后进入取景。</summary>
-    private static IEnumerator Spray(string button)
+    /// <summary>按 <paramref name="button"/> 喷雾：喷雾时没有可点的入口，香雾散开后进入取景；香雾和取景画面都铺满整屏。</summary>
+    private static IEnumerator Spray(ScheduleRun run, string button)
     {
         yield return PressStar(button);
         Assert.That(Exists("m_btnPump") || Exists("m_btnStarAction") || Exists("m_btnShutter"), Is.False, "喷雾时没有可点的入口");
+        yield return CoversScreen(run, "mist", true);
         yield return WaitFor(() => Exists("m_btnShutter"), "香雾散开后取景");
+        yield return CoversScreen(run, "campaign", true);
     }
 
     // 相册四张都在、按经营日排列，第 4 格与导出的图是品牌大片。
