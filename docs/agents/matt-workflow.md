@@ -39,7 +39,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
   - `*.prefab`、`*.unity` 由 Unity Smart Merge 合并（`.gitattributes` 的 `merge=unityyamlmerge`，驱动是 [unity_yaml_merge.sh](../../.agents/scripts/unity_yaml_merge.sh)）。本机配置一次，所有 worktree 共用：`git config merge.unityyamlmerge.driver "bash .agents/scripts/unity_yaml_merge.sh %O %A %B %P"`。两边改的是不同对象或字段时自动合好，git 输出里应有 `unity_yaml_merge:` 行；只有 `Auto-merging` 说明按文本合并了，用 `git check-attr merge -- <路径>` 查规则是否生效。合并后在本线 Editor 打开 Prefab 核对，重新生成 UI 绑定（`_Gen.g.cs`）并跑 `CheckBindings`；`*_Gen.g.cs` 冲突时取任一边，再在本线 Editor 重新生成。同一字段两边都改时 git 报冲突，文件保留我方版本、没有冲突标记，不能直接 `git add`：以对方版本为准（`git checkout --theirs`，变基时是 `--ours`），在本线 Editor 里重做自己的改动。代码文件正常合并。
   - 来源素材：几条线可能迁入同一来源文件或同名文件，迁入前按 dgame-dev [asset-import.md](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步查别的线：同路径同内容复用它的 `.meta`，同名不同内容的图本线改名。新 worktree 首次导入和变基后的导入里，`SpritePostprocessor` 按无扩展名文件名去重，会直接删掉 `UIRaw/Atlas` 下正在导入的同名图（只打一条 LogError）；`git status` 出现 `GameUnity/Assets/` 下的 ` D` 行多半是它：恢复被删的图，把本线那张改名。合并门槛的 `unity-workspace` 步骤会把这类删除判为 failed。
   - `GLOSSARY.md`、设计文档按文本合并，两边都保留。
-  - 共用工具文件（`.agents/scripts/**`、`GameServer/Tests/MergeAuthority/Run-*.ps1`、本页等流程文档）只由工具链线和定期维护修改，功能线不改其默认值和时限；不够用时用命令参数（如 `-TimeoutSeconds`）临时放宽，并在证据里记「工具摩擦：」（#279 在功能线改了三处期限，变基时与工具链线冲突，全部作废）。
+  - 共用工具文件（`.agents/scripts/**`、`GameServer/Tests/MergeAuthority/Run-*.ps1`、本页等流程文档）只由工具链线、定期维护和调度安排的规则变更修改，功能线不改其默认值和时限；不够用时用命令参数（如 `-TimeoutSeconds`）临时放宽，并在证据里记「工具摩擦：」（#279 在功能线改了三处期限，变基时与工具链线冲突，全部作废）。
 - **合入**：按 spec 写明的顺序，各线由 feature-build 第 3 步合入。后一条线合入前先按其第 1 条把最新 `origin/main` 合进集成分支，在同步后的 HEAD 上跑合并门槛。
 - **联机测试**：`Run-Isolated.ps1` 与 `Run-UnityOnline.ps1` 每次用随机端口和临时 MongoDB，多条线可以同时跑，但会互相抢 CPU，单次时长会变长。
 
