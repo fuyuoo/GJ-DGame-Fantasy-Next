@@ -15,7 +15,7 @@ using Object = UnityEngine.Object;
 
 /// <summary>
 /// 开场视频窗口与统一入口（spec #472，票 #474）：先打开 GM 离线棋盘，再调用统一入口，视频窗口盖在棋盘之上。
-/// 视频是 18 秒的真实资源，用例通过把 <see cref="VideoPlayer.time"/> 拨到片尾附近触发结束，不等满时长。
+/// 视频是约 17 秒的真实资源，用例通过把 <see cref="VideoPlayer.time"/> 拨到片尾附近触发结束，不等满时长。
 /// 夹具把“已播放”标记置 0，并在 finally 里还原标记、音乐音量和被改的配置值：共享单例，失败也不能污染后续用例。
 /// </summary>
 public sealed partial class OpeningVideoTests
