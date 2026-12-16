@@ -49,6 +49,7 @@ CLI 优先使用 `GameUnity/Tools/unity.exe`，与 Unity Editor 的同名程序�
 |---|---|
 | 工程状态和查询 | `editor_status` 核对工程路径与状态，使用对应场景/对象/资源查询工具 |
 | Editor 编译 | CLI：`test status` → `script recompile` → `script recompile_status`；MCP：`test_status` → `script_recompile` → `script_recompile_status` |
+| 等域重载结束 | `python -X utf8 .agents/scripts/workflow.py editor-wait [--timeout 秒]`：会触发域重载的操作之后先跑它，返回 0 再发下一条 Editor 调用。触发场景、稳定条件与返回码见 [域重载](skills/unity-cli/references/operations.md#域重载) |
 | 测试 | CLI：`test list` → `test status` → `test run`；MCP：`test_list` → `test_status` → `test_run`。Editor 模式同步返回结果，PlayMode 异步启动后轮询 `test status`。先选真实用例，再核对本次终态和数量 |
 | 玩家文案、资源地址与导入设置 | Editor 测试程序集 `DGame.Tooling.Editor.Tests`：`test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`）。`PlayerTextTests` 检查 `GameLogic` 没有新增写给玩家的中文常量（现有项记在 `GameUnity/Assets/Editor/Tests/PlayerTextBaseline.txt`）；`BundleAssetTests` 检查收集范围内文件名唯一和 `UIRaw` 图片导入设置，约定见 [asset-import](skills/dgame-dev/references/asset-import.md#检查)。改 `GameLogic` 界面文案或增改 `BundleAssets` 资源后运行 |
 | 场景、Prefab、序列化、视觉 | 使用对应原生工具取得目标状态或截图证据；截图本身不等于视觉验收 |
@@ -73,7 +74,7 @@ python .agents/scripts/workflow.py luban test
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
 | pre-merge | docs 阶段加红线扫描、Python 未用名字检查、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
-| gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`，经项目 CLI 驱动本工程 Editor；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
+| gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`；三个 Unity 步骤依次调 `Run-UnityOnline.ps1` 的 `CompileOnly`、`PrecheckOnly`（之后经项目 CLI 跑 EditMode）、`SkipCompile` 模式；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 
@@ -85,7 +86,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 ### 合并前检查与联机验收
 
-`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor；每步查什么、何时 blocked 与只改文档时的复用见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。
+`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor。Unity 步骤的期限与进程余量读联机脚本旁的规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json`，每次调用的运行目录 `.agents/runs/merge-authority-<guid>/` 留有 `diagnostics.json`，分阶段计数同时并进门槛 `report.json`。每步查什么、何时 blocked 与只改文档时的复用见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。
 
 ### 后台命令的等待
 
@@ -107,7 +108,7 @@ python -X utf8 .agents/scripts/git_hooks.py uninstall
 python -X utf8 .agents/scripts/git_hooks.py status
 ```
 
-- `pre-commit` 跑 `verify --profile commit`，`pre-push` 跑 `verify --profile pre-merge`（约 1 分钟）；都不跑 Unity。非零退出即拦下提交或推送，输出首行是报告目录。
+- `pre-commit` 跑 `verify --profile commit`，`pre-push` 跑 `verify --profile pre-merge`（超过 3 分钟，实测见[开发工具链设计](../docs/design/系统/开发工具链/设计.md)）；都不跑 Unity。非零退出即拦下提交或推送，输出首行是报告目录。
 - 钩子写在 `git rev-parse --git-path hooks`（已设 `core.hooksPath` 时用它，脚本不改这项配置），带标记行，记录安装时 Python 解释器的绝对路径；换解释器后重新 `install`。
 - 已有不是本脚本写的钩子时 `install` 拒绝覆盖（退出码 2，文件不变）；`uninstall` 只删带标记的钩子。`status` 对两个钩子各报“未安装 / 本脚本安装（解释器路径）/ 其他钩子”。
 - 局限：检查的是工作区而非暂存区，未暂存的无关改动也可能让提交被拦。人可以卸载或自行 `--no-verify`；代理不用 `--no-verify` 绕过。

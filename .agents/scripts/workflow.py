@@ -7,13 +7,14 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, fixture_db, gate, luban, wait, worktree_env
+from workflow_lib import checks, editor_wait, fixture_db, gate, luban, wait, worktree_env
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
 
 LUBAN_NEXT_STEP = ("在 Unity Editor 依次执行 test_status → script_recompile（含资源刷新）→ script_recompile_status，"
-                   "再运行 python .agents/scripts/workflow.py verify --profile code")
+                   "再运行 python -X utf8 .agents/scripts/workflow.py editor-wait 等域重载结束，"
+                   "最后运行 python -X utf8 .agents/scripts/workflow.py verify --profile code")
 
 
 def non_negative(text):
@@ -66,6 +67,12 @@ def parser():
     waiting.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                          help=f"Seconds, at most {wait.LIMIT} (larger values count as {wait.LIMIT}); "
                               f"exit {wait.UNFINISHED} when still unfinished.")
+    settling = commands.add_parser("editor-wait", help="After a call that may reload the domain, poll this checkout's "
+                                   "read-only `editor status` until the Editor is stable for the rules file's window "
+                                   "(no report directory, no lock).")
+    settling.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
+                          help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED} when still unsettled, "
+                               "2 for a missing CLI or rules file, another project or a disconnect.")
     env = commands.add_parser("worktree-env", help="List gitignored environment files this worktree lacks "
                               "(the fixed list is worktree_env.ITEMS) and check each .claude/skills entry.")
     env.add_argument("--apply", action="store_true",
@@ -123,6 +130,8 @@ def main(argv=None):
     except WorkflowError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    if args.command == "editor-wait":
+        return editor_wait.editor_wait(context, args.timeout)
     run = Run(context, " ".join(argv if argv is not None else sys.argv[1:]))
     # 首行给报告目录：后台运行时据此读 report.json 看当前步骤。
     print(f"报告目录：{run.path}", flush=True)

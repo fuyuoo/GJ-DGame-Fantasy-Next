@@ -26,6 +26,11 @@ TRACKED_SKILLS = {**{f".agents/skills/{name}/SKILL.md": f"{name} skill\n" for na
                   ".agents/skills/mattpocock/grill/SKILL.md": "grill\n"}
 
 
+def windows_replace_error(cls, winerror, target, source=None):
+    """模拟 os.replace 在 Windows 上抛的错误：带 winerror 与源、目标两个路径；源默认是 write_json 的临时文件。"""
+    return cls(13, "simulated", str(source or f"{target}.tmp"), winerror, str(target))
+
+
 def write_files(root, files):
     for name, text in files.items():
         path = Path(root) / name
