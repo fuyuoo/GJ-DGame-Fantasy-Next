@@ -357,7 +357,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ClosingTheBoardDuringTouchCloseSteps(IMergeBoardSession session)
     {
         int day = session.State.Day;
-        yield return AtChainSpeed(OpenClaimableRewardPopup(session));
+        yield return AtChainSpeed(OpenClaimableRewardPopup(session, 15));
         var callbacks = CountRewardPopupCallbacks();
         var director = Find("m_goPopupDirector").GetComponent<PlayableDirector>();
         var timeline = (TimelineAsset)director.playableAsset;
@@ -674,12 +674,12 @@ public sealed partial class OfflineMergeBoardTests
         Time.timeScale = 1;
     }
 
-    /// <summary>交付当天订单、打开奖励弹窗，等入场 <c>open</c> 组播完、可以点领取。</summary>
-    private static IEnumerator OpenClaimableRewardPopup(IMergeBoardSession session)
+    /// <summary>交付当天订单、打开奖励弹窗，等入场 <c>open</c> 组播完、可以点领取（至多 <paramref name="seconds"/> 秒）。</summary>
+    private static IEnumerator OpenClaimableRewardPopup(IMergeBoardSession session, float seconds = 30)
     {
         yield return DeliverDayAndOpenRewardPopup(session);
         var claim = Find("m_btnClaimReward").GetComponent<Button>();
-        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", 30);
+        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", seconds);
     }
 
     /// <summary>用 <see cref="OrderRules"/> 的受控订单打开 GM 离线棋盘页，跑完 <paramref name="steps"/> 后关窗、清存档。</summary>
