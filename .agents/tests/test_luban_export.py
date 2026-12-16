@@ -506,6 +506,7 @@ class LubanPreviewApplyTests(TempProjectTestCase):
         self.assertTrue(text.splitlines()[1].startswith("passed:"), text)
         self.assertIn("luban-export: passed", text)
         self.assertNotIn("build", text)
+        self.assertIn("workflow.py editor-wait", text)  # 导表后的刷新会重载域，先等 Editor 稳定
         self.assertIn("verify --profile code", text)
 
 

@@ -1,20 +1,36 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using DGame;
 using DGame.SharedGameplay;
+using UnityEngine;
 
 namespace GameLogic
 {
+    /// <summary>棋盘页打开背包时给的东西，只在 UI 层使用。</summary>
+    internal sealed class MergeBackpackData
+    {
+        /// <summary>棋盘页的界面逻辑：背包的存取与扩容指令经它提交。</summary>
+        public MergeBoardViewLogic ViewLogic;
+        /// <summary>棋盘页的真实背包按钮：入口替身对齐到它的屏幕矩形。</summary>
+        public RectTransform BagButton;
+        /// <summary>背包创建时以 true、销毁时以 false 调用；棋盘页销毁前清空。</summary>
+        public Action<bool> Opened;
+    }
+
     /// <summary>
     /// 背包面板按存档顺序列出到上限为止的全部格子，每行首格携带一整块层板。
     /// 只有下一格显示扩容价。点棋子取回棋盘的第一个空格，点扩容价花钻石加一格。由棋盘页打开，指令经它的
     /// <see cref="MergeBoardViewLogic"/> 提交；存取和扩容不延迟，直接显示最新逻辑状态。
+    /// 全屏压暗层上方是入口替身：开门图、与棋盘页按钮同源的计数，重合在真实按钮上，点它与关闭键一样关闭背包；
+    /// 合成链详情在更高层，照常盖住它。关闭键、Esc、点替身、前往商城和关闭棋盘都销毁窗口，开关经 <see cref="MergeBackpackData.Opened"/> 告诉棋盘页。
     /// 节点引用来自生成的 <c>MergeBackpackUI_Gen.g.cs</c>，背包格见 <see cref="MergeBagSlot"/>。
     /// </summary>
     public partial class MergeBackpackUI
     {
         private readonly List<MergeBagSlot> m_slots = new();
+        private MergeBackpackData m_data;
         private MergeBoardViewLogic m_viewLogic;
         private CancellationToken m_destroyToken;
 
@@ -25,7 +41,9 @@ namespace GameLogic
         protected override void OnCreate()
         {
             MergeDesign.Fit(rectTransform, m_rectDesign);
-            m_viewLogic = (MergeBoardViewLogic)UserData;
+            m_data = (MergeBackpackData)UserData;
+            m_viewLogic = m_data.ViewLogic;
+            AlignEntry((RectTransform)m_btnBagEntry.transform, m_data.BagButton);
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
             m_scrollBagSlots.onValueChanged.AddListener(_ => StopHints());
             int slots = m_viewLogic.Session.Rules.Settings.BackpackMaxSlots;
@@ -38,6 +56,21 @@ namespace GameLogic
                     () => m_viewLogic.TakeFromBag(index), m_viewLogic.ExpandBag, OpenDetail);
                 m_slots.Add(slot);
             }
+            m_data.Opened?.Invoke(true);
+        }
+
+        // 窗口可能在 OnCreate 之前就被关闭，此时 m_data 还没赋值。
+        protected override void OnDestroy() => m_data?.Opened?.Invoke(false);
+
+        // 替身与真实按钮同一本地布局，按按钮的轴心、世界位置和缩放放置，屏幕矩形即重合。
+        private static void AlignEntry(RectTransform entry, RectTransform button)
+        {
+            var parent = entry.parent.lossyScale;
+            var scale = button.lossyScale;
+            entry.pivot = button.pivot;
+            entry.sizeDelta = button.rect.size;
+            entry.localScale = new Vector3(scale.x / parent.x, scale.y / parent.y, 1);
+            entry.position = button.position;
         }
 
         protected override void RegisterEvent()
@@ -61,6 +94,8 @@ namespace GameLogic
         }
 
         private partial void OnClickCloseBagBtn() => Close();
+
+        private partial void OnClickBagEntryBtn() => Close();
 
         private void OpenDetail(int piece)
         {
@@ -94,6 +129,7 @@ namespace GameLogic
             if (session != m_viewLogic.Session || state == null)
                 return;
 
+            m_textBagEntryCount.text = MergeBagButton.CountText(state.Backpack.Count, state.BackpackCapacity);
             int price = MergeGame.BackpackExpandPrice(session.Rules, state);
             for (int i = 0; i < m_slots.Count; i++)
             {

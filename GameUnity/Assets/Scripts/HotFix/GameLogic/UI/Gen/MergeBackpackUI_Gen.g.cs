@@ -16,6 +16,9 @@ namespace GameLogic
 
 		private UIBindComponent m_bindComponent;
 		private RectTransform m_rectDesign;
+		private Button m_btnBagEntry;
+		private Image m_imgBagEntryDoor;
+		private Text m_textBagEntryCount;
 		private ScrollRect m_scrollBagSlots;
 		private GridLayoutGroup m_gridBagSlots;
 		private GameObject m_itemBagSlot;
@@ -26,17 +29,23 @@ namespace GameLogic
 		{
 			m_bindComponent = gameObject.GetComponent<UIBindComponent>();
 			m_rectDesign = m_bindComponent.GetComponent<RectTransform>(0);
-			m_scrollBagSlots = m_bindComponent.GetComponent<ScrollRect>(1);
-			m_gridBagSlots = m_bindComponent.GetComponent<GridLayoutGroup>(2);
-			m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(3).gameObject;
-			m_textBagName = m_bindComponent.GetComponent<Text>(4);
-			m_btnCloseBag = m_bindComponent.GetComponent<Button>(5);
+			m_btnBagEntry = m_bindComponent.GetComponent<Button>(1);
+			m_imgBagEntryDoor = m_bindComponent.GetComponent<Image>(2);
+			m_textBagEntryCount = m_bindComponent.GetComponent<Text>(3);
+			m_scrollBagSlots = m_bindComponent.GetComponent<ScrollRect>(4);
+			m_gridBagSlots = m_bindComponent.GetComponent<GridLayoutGroup>(5);
+			m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
+			m_textBagName = m_bindComponent.GetComponent<Text>(7);
+			m_btnCloseBag = m_bindComponent.GetComponent<Button>(8);
+			m_btnBagEntry.onClick.AddListener(OnClickBagEntryBtn);
 			m_btnCloseBag.onClick.AddListener(OnClickCloseBagBtn);
 		}
 
 		#endregion
 
 		#region 事件
+
+		private partial void OnClickBagEntryBtn();
 
 		private partial void OnClickCloseBagBtn();
 

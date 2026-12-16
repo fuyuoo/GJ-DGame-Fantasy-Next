@@ -27,7 +27,7 @@ namespace GameLogic
         private readonly Transform m_tfChoose;
         private readonly Transform m_tfChooseFrame;
         private readonly RectTransform m_tfFly;
-        private readonly RectTransform m_tfBag;
+        private readonly MergeBagButton m_bag;
         private readonly MergeBoardViewLogic m_viewLogic;
         private readonly MergeBoardPointer m_pointer;
         private readonly MergeIconCache m_icons;
@@ -54,12 +54,12 @@ namespace GameLogic
         /// <param name="choose">选中框，移到选中的格子上。</param>
         /// <param name="chooseFrame">选中框里呼吸缩放的框图。</param>
         /// <param name="flyLayer">飞行层，拖动中的棋子画在其他格子上面。</param>
-        /// <param name="bag">背包按钮：棋子拖到它上面是入包。</param>
+        /// <param name="bag">背包按钮：棋子拖到它上面是入包，悬停时开门亮起，存入成功时播存入光效。</param>
         /// <param name="icons">棋盘页的图标缓存：棋子图标同步取图，落地当帧就有图。</param>
         /// <param name="maskPatterns">普通遮罩沿棋盘对角线交替显示的音乐图案。</param>
         /// <param name="maskCorner">左上角的圆角遮罩底板，其他角通过镜像复用。</param>
         public MergeBoardGrid(UIBase owner, GridLayoutGroup board, Transform choose, Transform chooseFrame,
-            Transform flyLayer, Transform bag, MergeBoardViewLogic viewLogic, MergeIconCache icons, Sprite[] maskPatterns,
+            Transform flyLayer, MergeBagButton bag, MergeBoardViewLogic viewLogic, MergeIconCache icons, Sprite[] maskPatterns,
             Sprite maskCorner)
         {
             m_icons = icons;
@@ -70,7 +70,7 @@ namespace GameLogic
             m_tfChoose = choose;
             m_tfChooseFrame = chooseFrame;
             m_tfFly = (RectTransform)flyLayer;
-            m_tfBag = (RectTransform)bag;
+            m_bag = bag;
             m_viewLogic = viewLogic;
             m_pointer = new MergeBoardPointer(viewLogic);
         }
@@ -85,12 +85,13 @@ namespace GameLogic
                 m_cells[m_pointer.Cell].FollowDrag(unscaledDeltaTime);
         }
 
-        /// <summary>切后台或恢复快照时，中断未松手的手势并收起格子的一次性特效。</summary>
+        /// <summary>切后台或恢复快照时，中断未松手的手势并收起格子和背包按钮的一次性特效。</summary>
         public void StopCellEffects()
         {
             CancelGesture();
             foreach (var cell in m_cells)
                 cell.StopEffects();
+            m_bag.StopStore();
         }
 
         /// <summary>按格比较上次显示的内容，只重新显示变化的格子；只有充能比例变了的格子只更新充能遮罩。</summary>
@@ -293,43 +294,52 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 中断当前手势（切后台、恢复快照、打开戳破确认、重建格子）：拿起的棋子回到原格、撤销合成提示，旧指针之后的移动和抬手都无效。
-        /// 已松手、正在收拢的棋子不受影响。
+        /// 中断当前手势（切后台、恢复快照、打开戳破确认、重建格子）：拿起的棋子回到原格、撤销合成提示与背包悬停，
+        /// 旧指针之后的移动和抬手都无效。已松手、正在收拢的棋子不受影响。
         /// </summary>
         public void CancelGesture()
         {
             if (m_pointer.Lifted)
                 m_cells[m_pointer.Cell].ReturnHome();
             m_pointer.Cancel();
-            ShowMergeHint(-1);
+            HideDragHint();
         }
 
         /// <summary>
-        /// 拖动中的合成提示：按最后的原始指针与松手相同的判定（<see cref="Zone"/> 再 <see cref="Snap"/>）重新求落点，
-        /// 只有合法合成目标提示；被窗口拦住、移到背包上、换目标、移出、状态变化或中断时撤销。不提交任何指令。
+        /// 拖动中的合成提示与背包悬停：按最后的原始指针与松手相同的判定（<see cref="Zone"/> 再 <see cref="Snap"/>）重新求落点。
+        /// 落在背包上时背包悬停（不判断能否入包）；落在棋盘上时只有合法合成目标提示。被窗口拦住、换目标、移出、状态变化或中断时撤销。
+        /// 不提交任何指令。
         /// </summary>
         private void RefreshMergeHint()
         {
             int target = -1;
-            if (m_pointer.Lifted && Zone(m_pointerTop, m_pointerPosition, m_pointerCamera) == DropZone.Board)
+            var zone = m_pointer.Lifted ? Zone(m_pointerTop, m_pointerPosition, m_pointerCamera) : DropZone.Blocked;
+            if (zone == DropZone.Board)
             {
                 target = Snap(m_pointer.Cell, m_pointerPosition, m_pointerCamera, out bool merge);
                 if (!merge)
                     target = -1;
             }
-            ShowMergeHint(target);
+            ShowDragHint(target, zone == DropZone.Bag);
         }
 
-        private void ShowMergeHint(int target)
-        {
-            if (target == m_hinted)
-                return;
+        /// <summary>撤销全部拖动提示（中断、松手）。</summary>
+        private void HideDragHint() => ShowDragHint(-1, false);
 
-            if (m_hinted >= 0 && m_hinted < m_cells.Count)
-                m_cells[m_hinted].HideMergeHint();
-            m_hinted = target;
-            if (target >= 0)
-                m_cells[target].ShowMergeHint();
+        /// <summary>
+        /// 拖动提示的唯一入口：合成目标格（-1 为无）的合成提示与背包悬停。同一时刻最多一种；两者各自去重，结果不变时不重播。
+        /// </summary>
+        private void ShowDragHint(int mergeTarget, bool bagHover)
+        {
+            if (mergeTarget != m_hinted)
+            {
+                if (m_hinted >= 0 && m_hinted < m_cells.Count)
+                    m_cells[m_hinted].HideMergeHint();
+                m_hinted = mergeTarget;
+                if (mergeTarget >= 0)
+                    m_cells[mergeTarget].ShowMergeHint();
+            }
+            m_bag.Hover(bagHover);
         }
 
         /// <summary>按原始指针、当前相机和各格局部矩形求落点（见 <see cref="MergeBoardSnap"/>），合成判定与提交相同。</summary>
@@ -354,10 +364,12 @@ namespace GameLogic
         /// 原始指针在背包按钮上只尝试入包；否则按 <see cref="Snap"/> 重新求落点并提交（身份与锁格由提交复核）。
         /// 移动、交换立即兑现，棋子从松手前的可见位置收拢到新格（交换时另一枚从它原来的可见位置收拢）；
         /// 没有落点、被拒或入包失败时只有源棋子收拢回原格；合成和入包成功时源棋子直接回到原格，结果由表现播放。
+        /// 入包成功时背包按钮播一次存入光效（不进表现队列），被拒时只有原提示。
         /// </summary>
         private void OnDrop(int source, PointerEventData pointer)
         {
-            ShowMergeHint(-1);
+            // 撤销拖动提示须在求落点（Zone）之前。
+            HideDragHint();
             var dragged = m_cells[source];
             var config = BoardGestureConfigMgr.Instance.Config;
             Vector3 visible = dragged.Item.position;
@@ -371,7 +383,10 @@ namespace GameLogic
                     break;
                 case DropZone.Bag:
                     if (m_viewLogic.StoreToBag(source))
+                    {
                         dragged.ReturnHome();
+                        m_bag.PlayStore();
+                    }
                     else
                         Back();
                     break;
@@ -414,7 +429,8 @@ namespace GameLogic
         {
             if (top != null && !top.transform.IsChildOf(m_owner.transform))
                 return DropZone.Blocked;
-            return m_tfBag.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(m_tfBag, screen, camera)
+            var bag = m_bag.Rect;
+            return bag.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(bag, screen, camera)
                 ? DropZone.Bag
                 : DropZone.Board;
         }

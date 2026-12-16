@@ -1,7 +1,9 @@
 param(
     # 省略时按 MergeAuthority.Common.ps1 的 Resolve-MongoExe 查找。
     [string] $MongoExe = '',
-    [scriptblock] $Exercise
+    [scriptblock] $Exercise,
+    # 本次运行目录；省略时新建 .agents/runs/merge-authority-<guid>/。带 -Exercise 时作为第三个参数传给演练脚本块。
+    [string] $RunDirectory = ''
 )
 
 Set-StrictMode -Version Latest
@@ -19,7 +21,8 @@ $headlessPath = Join-Path $headlessProject 'bin/Debug/net10.0/GameHeadless.dll'
 $clientPath = Join-Path $PSScriptRoot 'bin/Debug/net10.0/MergeAuthority.dll'
 $contractProject = Join-Path $root 'GameServer/Tests/MergeContract'
 $contractPath = Join-Path $contractProject 'bin/Debug/net10.0/MergeContract.dll'
-$runDir = Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N'))
+$runDir = if ($RunDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunDirectory) }
+          else { Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N')) }
 $dbDir = Join-Path $runDir 'database'
 New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 "隔离测试记录 $runDir"
@@ -119,6 +122,7 @@ foreach ($name in @($environment.Keys) + $releaseBinding) {
 }
 
 $passed = $false
+$onlyZeroMatch = $false
 try {
     New-Item -ItemType Directory -Path $dbDir | Out-Null
     $mongo = Start-Process -FilePath $mongoPath -ArgumentList @(
@@ -200,7 +204,7 @@ try {
             "PASS Fantasy $mode 已启动 ($total 个进程，$($plan.Count) 个系统进程)"
 
             if ($Exercise) {
-                & $Exercise $authPort $gatePort
+                & $Exercise $authPort $gatePort $runDir
             } else {
                 & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $headlessPath $replay $phase |
                     Tee-Object -FilePath (Join-Path $runDir "client-$phase.log")
@@ -221,6 +225,10 @@ try {
     if ($leaked.Count -gt 0) { throw "日志含签发材料：$(($leaked | ForEach-Object Name) -join '、')" }
     "PASS 日志与报告不含签发材料（$(@(Get-ChildItem -LiteralPath $runDir -File -Recurse | Where-Object { $_.FullName -notlike "$dbDir*" }).Count) 个文件）"
     $passed = $true
+} catch {
+    # 演练脚本块在异常数据里标记“本次只有过滤零匹配、没有真失败”：什么都没跑，数据库没有排查价值。
+    $onlyZeroMatch = [bool] $_.Exception.Data['DGame.OnlyZeroMatch']
+    throw
 } finally {
     $mongoStopped = $false
     try {
@@ -233,8 +241,9 @@ try {
         foreach ($name in $previousEnvironment.Keys) {
             Set-ProcessVariable $name $previousEnvironment[$name]
         }
-        # 通过的数据库没有排查价值，MongoDB 退出后删除；失败、blocked 或中断时保留现场。日志与报告都不删。
-        if ($passed -and $mongoStopped) {
+        # 通过或只有过滤零匹配的数据库没有排查价值，MongoDB 退出后删除；有真失败、blocked 或中断时保留现场。日志与报告都不删。
+        if (($passed -or $onlyZeroMatch) -and $mongoStopped) {
+            if (!$passed) { "过滤零匹配，删除 MongoDB 数据目录：$dbDir" }
             try { Remove-Item -LiteralPath $dbDir -Recurse -Force }
             catch { Write-Warning "删除 MongoDB 数据目录失败：$dbDir：$($_.Exception.Message)" }
         } else {

@@ -17,7 +17,6 @@ internal static class ShelfCases
         (nameof(ShelfPurchaseSpendsNowAndLandsLater), ShelfPurchaseSpendsNowAndLandsLater)
     ];
 
-    private const string TextSoldOut = "#51000052", TextShelfChanged = "#51000053";
     /// <summary>开局之后的第一个货架刷新点（对齐 Unix 时间网格）。</summary>
     private const long FirstRefresh = (Fixture.OpeningTime / ShelfRefreshSeconds + 1) * ShelfRefreshSeconds;
 
@@ -206,7 +205,7 @@ internal static class ShelfCases
         board.Tick();
         board.Session.SubmitUnseen(MergeCommand.BuyShelfPiece(1, 0));
         SubmitEntryCases.ExpectTip(board, "已售罄时买货架棋子", () => board.Logic.BuyShelfPiece(0, out _),
-            MergeRejection.SoldOut, TextSoldOut);
+            MergeRejection.SoldOut, SubmitEntryCases.TextSoldOut);
         // 界面显示为售罄的格子：拦下不提交、不提示，原因给已售罄（界面播不可购买音效）。
         board.Logic.Refresh();
         Check.True(board.View.Data.ShelfSlots[0].SoldOut, "重算后第 0 格显示售罄");
@@ -230,10 +229,10 @@ internal static class ShelfCases
         Check.Equal(1, AcceptedSettles(board), "还没提交结算");
         int renders = board.View.Renders;
         SubmitEntryCases.ExpectTip(board, "货架已变化时买货架棋子", () => board.Logic.BuyShelfPiece(1, out _),
-            MergeRejection.ShelfChanged, TextShelfChanged);
+            MergeRejection.ShelfChanged, SubmitEntryCases.TextShelfChanged);
         Check.True(board.View.Renders > renders, "货架已变化后重算");
         SubmitEntryCases.ExpectTip(board, "货架已变化时付费刷新", () => board.Logic.RefreshShelf(out _),
-            MergeRejection.ShelfChanged, TextShelfChanged);
+            MergeRejection.ShelfChanged, SubmitEntryCases.TextShelfChanged);
         board.Tick();
         Check.Equal(2, AcceptedSettles(board), "重算后空闲时提交结算");
         Check.Equal(2, board.Session.State.ShelfRevision, "换成第 2 版");
@@ -247,13 +246,13 @@ internal static class ShelfCases
         board.Tick();
         board.Session.SubmitUnseen(MergeCommand.RefreshShelf(1));
         SubmitEntryCases.ExpectTip(board, "购买旧批次", () => board.Logic.BuyShelfPiece(0, out _),
-            MergeRejection.ShelfChanged, TextShelfChanged);
+            MergeRejection.ShelfChanged, SubmitEntryCases.TextShelfChanged);
         Check.Equal(20, board.View.Data.ShelfRefreshPrice, "被拒后按第二批重算报价");
         Check.Sequence(board.Session.State.ShelfPieces, board.View.Data.ShelfSlots.Select(slot => slot.Piece), "同步第二批商品");
 
         board.Session.SubmitUnseen(MergeCommand.RefreshShelf(2));
         SubmitEntryCases.ExpectTip(board, "刷新旧批次", () => board.Logic.RefreshShelf(out _),
-            MergeRejection.ShelfChanged, TextShelfChanged);
+            MergeRejection.ShelfChanged, SubmitEntryCases.TextShelfChanged);
         Check.True(!board.View.Pending.Any(), "拒绝不触发飞行");
         Check.True(board.Logic.BuyShelfPiece(0, out _), "显示第三批后重试成功");
         Check.Equal(3, board.Session.Submitted[^1].Command.A, "购买使用当前显示的第三批");

@@ -26,6 +26,8 @@ internal static class SubmitEntryCases
     internal const string TextCharging = "#51000018", TextNoDiamond = "#51000020",
         TextBoardFull = "#51000021", TextBagFull = "#51000024", TextNoGold = "#51000025", TextUndoOccupied = "#51000026",
         TextCannotStore = "#51000027";
+    /// <summary>买货架棋子被拒的提示：已售罄、货架已变化（商城格与详情直购共用）。</summary>
+    internal const string TextSoldOut = "#51000052", TextShelfChanged = "#51000053";
     /// <summary>快照恢复后说明栏的恢复提示：不需要重放、需要重放。</summary>
     internal const string TextRestored = "#51000035", TextRestoredReplay = "#51000036";
     // 存档里金币的字节位置，布局同 GameHeadless/CaseFixture.Changed。

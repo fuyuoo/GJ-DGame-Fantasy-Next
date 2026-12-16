@@ -45,7 +45,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 - 序列帧迁入：帧图放 `AssetArt/Effects/Textures/`，导入设置照来源（Sprite / Multiple，切片 rect 与 internalID 照来源 `.meta`）；来源 `SpriteRenderer` 节点改成 UGUI `Image`（不接射线）加 `GameLogic.SpriteAnim`，帧序与 `fps` 照来源 Prefab 的 `SpriteAnim` 序列化值，`sizeDelta` 按来源画面大小换算（如格子遮罩翻开 `tablecloth_01`，16 帧、25 fps）。`SpriteAnim` 在 Prefab 上默认不启用，由代码 `PlayOnce` / `Stop`。
 - 贴图按来源同一资源调整导入设置（特效贴图多为 Default 类型、开 Mipmap、Clamp 或 Repeat、`npotScale` 照来源）。
 - Spine 多页图集用 `SkeletonGraphic` 绘制时，`TexturesMultipleCanvasRenderers` 只增不减：核对本帧画了哪些页，贴图列表截到 `MaterialsMultipleCanvasRenderers.Length`，后面是旧页。
-- 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `particleCount > 0`，启用当帧为 0，等一帧再断言。显隐切整个特效实例。
+- 特效挂在 UIParticle 下时，`ParticleSystem.isPlaying` 恒为 false；测试判断“在播放”用 `particleCount > 0`，启用当帧为 0，等一帧再断言。显隐切整个特效实例。编辑模式下取图时，刚激活的 UIParticle 第一次 `Camera.Render` 画不出来，先空渲染一遍再取（#383）。
 
 ### TMP 迁入
 
@@ -60,12 +60,25 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 1. 用资源导入命令复制源文件，保留源尺寸与 alpha。
 2. **读回** TextureImporter 的实际设置，再按来源工程同一资源的设置（纹理类型、过滤、压缩、最大尺寸、mipmap）用 `set_import_settings` 调整；不照搬其他项目的像素风参数。
 3. 修改图集或导入设置的序列化字段时，只改要改的字段。整体回写不完整的 `textureSettings` 会把其余字段清零。
-   - 透明区露出相邻图时检查 Sprite 网格。若 `asset_set_import_settings` 预检不支持 `spriteMeshType`，用 Unity CLI `script_eval` 对指定贴图调用 `TextureImporter.ReadTextureSettings`，仅将该字段改为 `FullRect`，再用 `SetTextureSettings`、`SaveAndReimport` 应用并回读，复查实际图集效果。
+   - 透明区露出相邻图时先按[串图排查](#串图排查)导出包内区域，再检查 Sprite 网格。若 `asset_set_import_settings` 预检不支持 `spriteMeshType`，用 Unity CLI `script_eval` 对指定贴图调用 `TextureImporter.ReadTextureSettings`，仅将该字段改为 `FullRect`，再用 `SetTextureSettings`、`SaveAndReimport` 应用并回读，复查实际图集效果。
 4. 触发重新导入后，通过真实 `ResourceModule` 加载一次检查运行时纹理与 Sprite；Inspector 显示的值不证明打包后的结果。
 5. 界面截图存到 `.agents/runs/<run-id>/` 或 `Temp/`，不写进 `Assets/`；同步工具在 `Assets/` 下留下的空目录连同 `.meta` 一起删除。与来源对照：来源用 `docs/design/系统/棋盘与生产/基准/tools/src.sh`（`gameview 1220 2656` 与本工程同分辨率），瞬时特效先 `timescale 0.03` 再连拍挑帧。基准编号先打开图核对画面，再按同一裁剪框并排与局部放大。
    - 取图桥的 `dump` 比画面晚一帧，判断是否命中以连拍拼图（`compare_shots.py sheet`）为准，`dump` 只作参考。后台录屏（FFmpeg `gdigrab`）输出 mkv：只能强制结束的 mp4 缺 moov 头，不能播放（#275）。
    - 本工程取图用 PlayMode 测试辅助（`OfflineMergeBoardTests`，存到 `GameUnity/Library/DGame.MergeBoard.Screenshots`，目录存在才存）：`CaptureSettled(name, seconds = 10)` 等在播的非无限循环 DOTween 补间和在播的 `SpriteAnim` 帧动画都结束再拍，超时抛 `TimeoutException` 并列出仍在播的补间目标与帧动画节点；`CaptureSequence(prefix, count, interval)` 按真实时间间隔连拍 `<prefix>-01…`。Timeline 画面不用 `CaptureSettled` 等（弹窗循环特效让 Director 约 92 秒才停），用连拍或等到指定 Director 时刻再拍。只等一帧的 `Capture(name)` 留给不对照的附件。Editor 外的覆盖层窗口用 MCP `capture_game_view`，`script_eval` 调 `ScreenCapture` 拍不到覆盖层。
    - 对照与取证用 `python -X utf8 .agents/scripts/compare_shots.py <子命令>`（`-h` 看参数；裁剪框写 `x,y,w,h`，合成图输出 JPEG）：`collect --run <run-id> --since <HH:MM[:SS]|10m> [--into <子目录>]` 把这之后的截图原样拷进 `.agents/runs/<run-id>/` 并打印路径；`side <图…> --crop … -o x.jpg` 并排；`zoom <图> --crop … [--scale 4] -o x.jpg` 局部放大；`sheet <图…> [--columns 4] -o x.jpg` 连拍拼图；`diff <图A> <图B> [--crop …] [-o x.jpg]` 打印差异像素数与差异包围框。`diff` 只比无损 PNG，裁剪框排除无限循环补间（选中框呼吸等）、粒子和左上角 FPS 计数。
+
+## 串图排查
+
+透明区露出相邻图时，在编辑模式下用 `script_eval` 导出这张图在图集里的包内区域，不进 Play、不临时写回读脚本：
+
+```csharp
+return DGame.AtlasRegionExport.Export("MelodyGiftStand", @"<本线绝对路径>/.agents/runs/<run-id>/atlas", 8);
+```
+
+- 按无扩展名文件名在 `Assets/AssetArt/Atlas/*.spriteatlasv2` 里找图，找不到或重名时抛错并列出候选。按当前活动平台打包该图集（缓存只在 `Library`），不改图集、导入设置和资源；要看别的平台的结果先切平台，切平台须经授权。
+- 输出三份文件：`<图名>-packed.png` 是包内矩形外扩 margin 像素的原样 RGBA；`<图名>-source.png` 是对齐到同一画布的源图；`<图名>.json` 记图集、活动平台、纹理尺寸与格式、包内矩形（像素坐标，原点左下）、旋转、`packingMode`、`meshType`、九宫边框、padding 和下面三个计数。
+- 像素计数：`foreignAny` 是矩形内源图透明、包内 alpha > 0 的像素数；`foreignOpaque` 是其中包内 alpha ≥ 128 的，即肉眼可见的串图；`outerRingOpaque` 是矩形外第一圈 alpha ≥ 128 的像素数，即紧贴矩形的邻图或压缩块渗色，图在边缘双线性采样时会混进来。
+- `packingMode` 为 Tight（图集开紧密打包且网格为 Tight）时，邻图本就可以落进矩形的透明区，`foreignOpaque` 不为 0 不算错；只有网格覆盖到那些像素才会画出来。`compare_shots.py zoom` 放大 packed 与 source 的同一裁剪框对照。
 
 ## 导入参数约定
 

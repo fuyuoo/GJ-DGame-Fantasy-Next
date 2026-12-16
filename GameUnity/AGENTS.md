@@ -22,7 +22,7 @@
 | 文件落位、程序集边界、启动流程 | `../.agents/skills/dgame-dev/references/architecture.md` |
 | UI 生命周期、窗口、Widget、IUIController | `../.agents/skills/dgame-dev/references/ui-lifecycle.md`、`../.agents/skills/dgame-dev/references/ui-patterns.md` |
 | 资源加载、释放、场景切换资源整理 | `../.agents/skills/dgame-dev/references/resource-api.md`、`../.agents/skills/dgame-dev/references/resource-patterns.md` |
-| 迁入来源素材、图片导入设置、图集 | `../.agents/skills/dgame-dev/references/asset-import.md` |
+| 迁入来源素材、图片导入设置、图集；特效（新做或迁入）、UI 粒子及其测试断言 | `../.agents/skills/dgame-dev/references/asset-import.md` |
 | 热更资源包、YooAsset 下载链路 | `../.agents/skills/dgame-dev/references/hotpatch-workflow.md` |
 | 整包、AB、Jenkins、ReleaseTools | `../.agents/skills/dgame-dev/references/build-pipeline.md` |
 | 热更代码、HybridCLR、AOT 泛型 | `../.agents/skills/dgame-dev/references/hotfix-workflow.md` |
@@ -39,7 +39,7 @@
 
 ## 核心约束
 
-1. **分层落位**：框架运行时放 `Assets/DGame/Runtime`；编辑器工具放 `Assets/DGame/Editor`；热更业务放 `Assets/Scripts/HotFix/GameLogic`；配置生成代码放 `Assets/Scripts/HotFix/GameProto`。
+1. **分层落位**：框架运行时放 `Assets/DGame/Runtime`；编辑器工具放 `Assets/DGame/Editor`，项目专用 Editor 工具（如 UI 生成器、图集导出）放 `Assets/Editor`（Assembly-CSharp-Editor）；热更业务放 `Assets/Scripts/HotFix/GameLogic`；配置生成代码放 `Assets/Scripts/HotFix/GameProto`。
 2. **优先复用 DGame 封装**：新增服务前先确认 `GameModule`、`DGame/Runtime/Module` 和 `GameLogic/Module` 是否已有封装。
 3. **模块访问**：业务层通过 `GameLogic.GameModule.XXX` 访问模块，不在业务层散落 `ModuleSystem.GetModule<T>()`。
 4. **异步优先**：IO、资源、场景等耗时操作优先使用 `UniTask`，不要新增 Coroutine 工作流。

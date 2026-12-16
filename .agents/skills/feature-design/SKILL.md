@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # 功能设计段导航
 
+**调度**：消息里有调度标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给调度。
+
 你是**导航**：判断当前走到哪一步，按现有流程执行这一步，完成后提示下一步。每个阶段照常向用户提问，方向、取舍和发布都由用户决定。全部阶段在同一个对话里连续推进；终点是一行交给 [feature-build](../feature-build/SKILL.md) 的命令，由用户开新对话执行。
 
 开始前读 [matt-workflow](../../../docs/agents/matt-workflow.md)，各阶段的仓库约定以它为准。
@@ -67,4 +69,4 @@ python -X utf8 .agents/skills/feature-design/scripts/publish_issues.py --spec .a
 
 并说明：实现在新对话里进行，只依赖 spec、tickets 和仓库文档。
 
-完成条件：每个已发布的 spec 都有一条首行为 `交接：feature-design #<spec号>` 的评论，一次发布多个 spec 时逐个写；复盘靠这一行定位设计会话。
+完成条件：每个已发布的 spec 都有一条首行为 `交接：feature-design #<spec号>` 的评论，一次发布多个 spec 时逐个写，修订已发布的 spec 后也再写一条（正文注明修订内容）；复盘靠这一行定位设计会话。

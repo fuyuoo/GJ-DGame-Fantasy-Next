@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
@@ -266,11 +267,11 @@ namespace DGame.Tests
             }
             var code = File.ReadAllText(genFile);
             Assert.That(code, Does.Contain("private Slider m_sliderShow;"), "只读滑条保留字段");
-            AssertCallbacks(code, "生成文件", show: false, includeListener: true);
+            AssertCallbacks(code, "生成文件", Output.Declared, Sliders.Drag);
 
             PointImpPathToTemp(path);
             Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.True, "首次写实现类");
-            AssertCallbacks(File.ReadAllText(ImpFile()), "实现桩", show: false, includeListener: true, stub: true);
+            AssertCallbacks(File.ReadAllText(ImpFile()), "实现桩", Output.Stub, Sliders.Drag);
             File.WriteAllText(ImpFile(), "// 手写实现");
             Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.False, "实现类已存在时不写");
             Assert.That(File.ReadAllText(ImpFile()), Is.EqualTo("// 手写实现"), "不覆盖已有实现");
@@ -286,10 +287,10 @@ namespace DGame.Tests
 
             EditPrefab(path, prefab => SetInteractable(Named(prefab, "m_sliderShow").gameObject, true));
             Assert.That(GenerateBindings(path), Is.EqualTo(new[] { genFile }), "切换为交互只改生成文件，列表不变");
-            AssertCallbacks(File.ReadAllText(genFile), "切换后的生成文件", show: true, includeListener: true);
+            AssertCallbacks(File.ReadAllText(genFile), "切换后的生成文件", Output.Declared, Sliders.Both);
             File.Delete(ImpFile());
             Assert.That(GenerateImpCSharpScript(RootBind(path)), Is.True);
-            AssertCallbacks(File.ReadAllText(ImpFile()), "切换后的实现桩", show: true, includeListener: true, stub: true);
+            AssertCallbacks(File.ReadAllText(ImpFile()), "切换后的实现桩", Output.Stub, Sliders.Both);
         }
 
         /// <summary>
@@ -328,25 +329,25 @@ namespace DGame.Tests
                     SetInteractable(Named(instance, "m_sliderShow").gameObject, !show);
                     SetInteractable(Named(instance, "m_sliderDrag").gameObject, show);
                     string label = show ? "源开启、实例关闭" : "源关闭、实例开启";
+                    var sliders = show ? Sliders.Show : Sliders.Drag;
 
                     var instanceBind = instance.GetComponent(BindType);
                     Assert.That(GenerateBindings(instanceBind), Is.Empty, $"{label}：Inspector 生成按源 Prefab，不改写");
-                    AssertCallbacks(File.ReadAllText(genFile), $"{label}：生成文件", show, includeListener: true, drag: !show);
+                    AssertCallbacks(File.ReadAllText(genFile), $"{label}：生成文件", Output.Declared, sliders);
                     if (show)
                     {
                         File.Delete(ImpFile("TestBindOverride"));
                     }
                     Assert.That(GenerateImpCSharpScript(instanceBind), Is.True);
-                    AssertCallbacks(File.ReadAllText(ImpFile("TestBindOverride")), $"{label}：实现桩", show, includeListener: true,
-                        stub: true, drag: !show);
+                    AssertCallbacks(File.ReadAllText(ImpFile("TestBindOverride")), $"{label}：实现桩", Output.Stub, sliders);
 
-                    foreach (var (includeListener, isUniTask) in new[] { (false, false), (false, true), (true, false), (true, true) })
+                    foreach (var variant in s_clipboardVariants)
                     {
-                        var copied = ClipboardScript(instance.transform, includeListener, isUniTask);
-                        string entry = $"{label}：剪贴板（{(includeListener ? "带监听" : "不带监听")}，{(isUniTask ? "UniTask" : "标准")}）";
-                        AssertCallbacks(copied, entry, show, includeListener, drag: !show);
-                        Assert.That(copied, Does.Contain(isUniTask ? "AddListener(UniTask.UnityAction(OnClickGoBtn))" : "AddListener(OnClickGoBtn)"), entry);
-                        if (includeListener && !isUniTask)
+                        var copied = ClipboardScript(instance.transform, variant.IncludeListener, variant.IsUniTask);
+                        string entry = $"{label}：剪贴板（{variant.Name}）";
+                        AssertCallbacks(copied, entry, variant.IncludeListener ? Output.Declared : Output.ListenerOnly, sliders);
+                        Assert.That(copied, Does.Contain(variant.IsUniTask ? "AddListener(UniTask.UnityAction(OnClickGoBtn))" : "AddListener(OnClickGoBtn)"), entry);
+                        if (variant.IncludeListener && !variant.IsUniTask)
                         {
                             Assert.That(copied, Is.EqualTo(File.ReadAllText(genFile)), $"{entry}与写出的生成文件相同");
                         }
@@ -360,37 +361,182 @@ namespace DGame.Tests
         }
 
         /// <summary>
-        /// 回调的三处（监听注册、回调声明、实现桩）：只读滑条 m_sliderShow 按 show、交互滑条 m_sliderDrag 按 drag 出现，按钮与开关总在；
-        /// 不带监听时只省回调声明，监听注册照旧。
+        /// 写实现桩的公开入口遇到缺组件、字段重名时抛出与生成绑定相同的错误，且不写文件。
         /// </summary>
-        private static void AssertCallbacks(string code, string label, bool show, bool includeListener, bool stub = false, bool drag = true)
+        [Test]
+        public void StubRejectsBrokenPlan()
+        {
+            var cases = new (string Name, Action<GameObject> Build, string Node)[]
+            {
+                ("缺组件", root => Node("m_textBad", Node("Plain", root)), "Plain/m_textBad"),
+                ("字段重名", root =>
+                {
+                    Node("m_textSame", root, TextType);
+                    Node("m_textSame", Node("Plain", root), TextType);
+                }, "Plain/m_textSame"),
+            };
+            for (int i = 0; i < cases.Length; i++)
+            {
+                var (name, build, node) = cases[i];
+                var className = $"TestBindStub{i}";
+                var root = Node(className);
+                AddBind(root, className, "UIWindow", m_genDir);
+                Node("m_btnGo", root, ImageType, ButtonType);
+                build(root);
+                var path = AssetDatabase.GetAssetPath(Save(root, className));
+                PointImpPathToTemp(path);
+
+                var generateError = Assert.Throws<InvalidOperationException>(() => GenerateBindings(path), name);
+                var stubError = Assert.Throws<InvalidOperationException>(() => GenerateImpCSharpScript(RootBind(path)), name);
+                Assert.That(stubError.Message, Does.StartWith("生成绑定失败，未写任何文件：").And.Contain($"{className}/{node}"), name);
+                Assert.That(stubError.Message, Is.EqualTo(generateError.Message), $"{name}：与生成绑定的报错相同");
+                Assert.That(File.Exists(ImpFile(className)), Is.False, $"{name}：不写实现桩");
+                Assert.That(Directory.Exists(m_genDir), Is.False, $"{name}：生成目录未被写");
+            }
+        }
+
+        /// <summary>
+        /// GenerateFromInspector 只认源 Prefab 组件：场景实例上 isGenImpClass、类名、实现路径的覆盖都不参与。
+        /// </summary>
+        [Test]
+        public void InspectorUsesSourceOnce()
+        {
+            var root = Node("TestBindInspector");
+            AddBind(root, "TestBindInspector", "UIWindow", m_genDir);
+            Node("m_btnGo", root, ImageType, ButtonType);
+            var path = AssetDatabase.GetAssetPath(Save(root, "TestBindInspector"));
+            PointImpPathToTemp(path);
+            SetSourceGenImpClass(path, true);
+            string genFile = $"{m_genDir}/TestBindInspector_Gen.g.cs", stubFile = ImpFile("TestBindInspector");
+
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(path));
+            try
+            {
+                var instanceBind = instance.GetComponent(BindType);
+                OverrideInstance(instanceBind, false);
+
+                var written = GenerateFromInspector(instanceBind);
+                Assert.That(written, Is.EquivalentTo(new[] { path, genFile, stubFile }), "源开启、实例关闭：按源写实现桩");
+                Assert.That(File.ReadAllText(stubFile), Does.Contain("private partial void OnClickGoBtn()"), "实现桩按源 Prefab 的节点生成");
+                Assert.That(File.Exists($"{m_genDir}/TestBindOverridden_Gen.g.cs"), Is.False, "生成文件的类名取自源");
+                Assert.That(Directory.Exists($"{m_genDir}/other"), Is.False, "实现路径取自源");
+
+                File.Delete(stubFile);
+                SetSourceGenImpClass(path, false);
+                OverrideInstance(instanceBind, true);
+                Assert.That(GenerateFromInspector(instanceBind), Is.Empty, "源关闭、实例开启：不写实现桩，绑定已是最新");
+                Assert.That(File.Exists(stubFile), Is.False, "源关闭时不写实现桩");
+                Assert.That(Directory.Exists($"{m_genDir}/other"), Is.False, "实例的实现路径不参与");
+            }
+            finally
+            {
+                Object.DestroyImmediate(instance);
+            }
+        }
+
+        /// <summary>
+        /// GameObject/ScriptGenerator 下的生成菜单只剩四个绑定组件剪贴板菜单，路径式菜单已删除；
+        /// 另有一项 About（前缀规则表窗口，不生成代码）。
+        /// </summary>
+        [Test]
+        public void NoPathMenus()
+        {
+            var menus = GeneratorAssembly.GetTypes()
+                .SelectMany(type => type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+                .SelectMany(method => method.GetCustomAttributes<MenuItem>(false))
+                .Select(menu => menu.menuItem)
+                .Where(menu => menu.StartsWith("GameObject/ScriptGenerator/", StringComparison.Ordinal))
+                .Distinct()
+                .OrderBy(menu => menu, StringComparer.Ordinal);
+            Assert.That(menus, Is.EqualTo(new[]
+            {
+                "GameObject/ScriptGenerator/About",
+                "GameObject/ScriptGenerator/UIPropertyAndListenerBindComponent",
+                "GameObject/ScriptGenerator/UIPropertyAndListenerBindComponentUniTask - UniTask",
+                "GameObject/ScriptGenerator/UIPropertyBindComponent",
+                "GameObject/ScriptGenerator/UIPropertyBindComponent - UniTask",
+            }));
+        }
+
+        /// <summary>剪贴板四种变体：标准 / UniTask × 带监听 / 不带监听。</summary>
+        private static readonly (string Name, bool IncludeListener, bool IsUniTask)[] s_clipboardVariants =
+        {
+            ("不带监听，标准", false, false),
+            ("不带监听，UniTask", false, true),
+            ("带监听，标准", true, false),
+            ("带监听，UniTask", true, true),
+        };
+
+        /// <summary>检查的产物：带回调声明的代码（生成文件、带监听剪贴板）、只有监听注册的代码（不带监听剪贴板）、实现桩。</summary>
+        private enum Output
+        {
+            Declared,
+            ListenerOnly,
+            Stub,
+        }
+
+        /// <summary>哪些滑条可交互（生成监听与回调）：m_sliderShow、m_sliderDrag。</summary>
+        [Flags]
+        private enum Sliders
+        {
+            Drag = 1,
+            Show = 2,
+            Both = Drag | Show,
+        }
+
+        /// <summary>
+        /// 回调的三处（监听注册、回调声明、实现桩）：可交互的滑条出现，按钮与开关总在；
+        /// 只有监听注册的代码不写回调声明，监听注册照旧；实现桩只看实现。
+        /// </summary>
+        private static void AssertCallbacks(string code, string label, Output output, Sliders interactive)
         {
             var expected = new (string Name, string Parameters, bool Present)[]
             {
-                ("OnSliderShowChange", "float value", show),
-                ("OnSliderDragChange", "float value", drag),
+                ("OnSliderShowChange", "float value", interactive.HasFlag(Sliders.Show)),
+                ("OnSliderDragChange", "float value", interactive.HasFlag(Sliders.Drag)),
                 ("OnClickGoBtn", "", true),
                 ("OnToggleOnChange", "bool isOn", true),
             };
             foreach (var (name, parameters, present) in expected)
             {
-                if (!stub)
+                if (output != Output.Stub)
                 {
                     Assert.That(code.Contains($"AddListener({name})") || code.Contains($"AddListener(UniTask.UnityAction({name}))"),
                         Is.EqualTo(present), $"{label}：{name} 的监听注册");
                 }
-                if (!stub && !includeListener)
+                if (output == Output.ListenerOnly)
                 {
                     Assert.That(code, Does.Not.Contain("private partial"), $"{label}：不带监听时不写回调声明");
                     continue;
                 }
                 var declaration = new Regex($@"private partial (?:void|UniTaskVoid) {name}\({parameters}\)");
-                Assert.That(declaration.IsMatch(code), Is.EqualTo(present), $"{label}：{name} 的{(stub ? "实现桩" : "回调声明")}");
+                Assert.That(declaration.IsMatch(code), Is.EqualTo(present), $"{label}：{name} 的{(output == Output.Stub ? "实现桩" : "回调声明")}");
             }
-            if (!show)
+            if (!interactive.HasFlag(Sliders.Show))
             {
                 Assert.That(code, Does.Not.Contain("OnSliderShowChange"), $"{label}：只读滑条没有任何回调代码");
             }
+        }
+
+        /// <summary>改写并保存 Prefab 资源根绑定组件的 isGenImpClass。</summary>
+        private static void SetSourceGenImpClass(string path, bool isGenImpClass)
+        {
+            EditPrefab(path, prefab =>
+            {
+                var so = new SerializedObject(prefab.GetComponent(BindType));
+                so.FindProperty("isGenImpClass").boolValue = isGenImpClass;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            });
+        }
+
+        /// <summary>场景实例上覆盖 isGenImpClass，类名与实现路径改成与源不同的值。</summary>
+        private void OverrideInstance(Component instanceBind, bool isGenImpClass)
+        {
+            var so = new SerializedObject(instanceBind);
+            so.FindProperty("isGenImpClass").boolValue = isGenImpClass;
+            so.FindProperty("className").stringValue = "TestBindOverridden";
+            so.FindProperty("impCodePath").stringValue = $"{m_genDir}/other";
+            so.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private string ImpFile(string className = "TestBindSlider") => $"{m_genDir}/imp/{className}.cs";

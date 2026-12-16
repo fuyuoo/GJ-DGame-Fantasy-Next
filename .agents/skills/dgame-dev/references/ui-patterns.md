@@ -42,13 +42,21 @@ public static IReadOnlyList<string> CheckBindings(string prefabPath);
 public static IReadOnlyList<string> CheckBindings(GameObject prefabRoot);
 public static IReadOnlyList<string> CheckAllBindings();   // Assets/BundleAssets 下全部带 UIBindComponent 的 Prefab
 
-// 以下三个是 Inspector 按钮与剪贴板菜单的核心，公开供 EditMode 测试调用，Agent 不经 script_eval 用：
-// Inspector 生成：Prefab Mode 里就地生成并标脏；Prefab 资源或其场景实例按资源路径生成，实例覆盖不参与。
+// 以下是 Inspector 按钮与剪贴板菜单的核心，公开供 EditMode 测试调用，Agent 不经 script_eval 用：
+// Inspector“自动生成脚本”：只解析一次绑定源（场景实例取源 Prefab 上的组件），生成绑定；该组件 isGenImpClass 开启时再写首次实现桩。
+public static IReadOnlyList<string> GenerateFromInspector(UIBindComponent bind);
+// 生成绑定：Prefab Mode 里就地生成并标脏；Prefab 资源或其场景实例按资源路径生成，实例覆盖不参与。
 public static IReadOnlyList<string> GenerateBindings(UIBindComponent bind);
-// Inspector“生成实现类”：实现类不存在时写首次实现桩，已存在返回 false；场景实例从源 Prefab 取类名、路径与回调。
+// 写首次实现桩：实现类不存在时写，已存在返回 false；场景实例从源 Prefab 取类名、路径与回调。
 public static bool GenerateImpCSharpScript(UIBindComponent bind);
 // 剪贴板代码的内容（不写剪贴板）：includeListener 为 false 时只省回调声明；场景实例按源 Prefab 生成。
 public static string ClipboardScript(Transform root, bool includeListener, bool isUniTask);
+
+// 绑定计划与渲染（不写文件）：每个绑定组件只推导一次计划（条目 + 错误），三处输出都从它渲染。
+public static BindingPlan PlanBinding(Transform root, string label);
+public static string RenderGenFile(BindingPlan plan, BindSettings settings);   // _Gen.g.cs；BindSettings.Read(bind) 读组件设置
+public static string RenderClipboard(BindingPlan plan, bool includeListener, bool isUniTask);
+public static string RenderStub(BindingPlan plan, string className);
 ```
 
 ```text
@@ -64,9 +72,10 @@ script_eval: return string.Join("\n", DGame.UIScriptGenerator.CheckAllBindings()
 - **在 Editor 外改了手写分部（增删回调）**：autoRefresh 关闭时，`GenerateBindings` 写出的生成文件会先于手写文件导入并触发编译，同样报 `compilationFailed: true` 而 `errors` 为空。先 `script_eval` 执行 `UnityEditor.AssetDatabase.Refresh()`，再调 `GenerateBindings`（#320 遇到 3 次）。
 - **改 Prefab 后必须重新生成**：增删、改名、移动带前缀的节点后调 `GenerateBindings`，再 `script_recompile`。组件列表与生成文件不一致时 EditMode `UIBindingConsistencyTests` 失败并报出 Prefab 与节点。
 - **控件回调**：按钮、开关总是生成监听和 `private partial` 回调；滑条只在 Prefab 里序列化的 `interactable` 开启时生成，关闭（只由代码设值，如进度条）只生成字段和取值。运行时禁用、父级 `CanvasGroup`、节点激活不参与判定。生成文件、剪贴板代码和 Inspector“生成实现类”的首次实现桩共用这条规则；场景实例按源 Prefab 判定，实例上的覆盖不算。切换滑条的 `interactable` 后重新生成，手写分部里的回调实现同步增删再 `script_recompile`（实现桩只在实现类不存在时写）。
-- 出错时不写任何文件，异常信息以“生成绑定失败，未写任何文件：”开头，每行一处，含 Prefab 路径与节点层级路径：前缀命中但节点上没有对应组件、同一绑定内字段重名、同一类名的多份模板生成结果不同、缺类名或 UI 类型。
+- 出错时不写任何文件，异常信息以“生成绑定失败，未写任何文件：”开头，每行一处，含 Prefab 路径与节点层级路径：前缀命中但节点上没有对应组件、同一绑定内字段重名、同一类名的多份模板生成结果不同、缺类名或 UI 类型。写实现桩遇到缺组件、字段重名时抛同样的错误。
 - 嵌套 Prefab 实例里的绑定组件跳过，由源 Prefab 自己生成；嵌套实例内要绑定的节点在外层 Prefab 里做实例改名，不改源 Prefab。
-- 只支持标准变体（不生成 UniTask 版）。Inspector 上的“重新绑定组件”“自动生成脚本”和 Inspector 标题栏的“Bind”按钮走同一核心；“粘贴板代码”按钮和 `GameObject/ScriptGenerator/` 菜单只留给人工取代码。
+- 只支持标准变体（不生成 UniTask 版）。Inspector 上的“重新绑定组件”“自动生成脚本”和 Inspector 标题栏的“Bind”按钮走同一核心；“粘贴板代码”按钮和 `GameObject/ScriptGenerator/` 下的四个 `UIProperty*BindComponent*` 菜单只留给人工取代码。
+- 旧的路径式菜单（生成 `FindChild("路径")` 的 `UIProperty*` 四个）已删除。设置项 `useBindComponent` 固定为 1：关掉后四个剪贴板菜单和标题栏“Bind”按钮不可用，也没有路径式入口可替代。
 
 ---
 

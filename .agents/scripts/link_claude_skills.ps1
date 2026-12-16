@@ -3,7 +3,8 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $sourceRoot = Join-Path $repo '.agents/skills'
 $destinationRoot = Join-Path $repo '.claude/skills'
-$skills = Get-ChildItem -LiteralPath $sourceRoot -Directory | Where-Object {
+# 筛选规则以 workflow_lib/worktree_env.py 的 skill_names 为准（辅助技能见 checks.py 的 AUXILIARY_SKILLS），改时同步这里
+$skills =Get-ChildItem -LiteralPath $sourceRoot -Directory | Where-Object {
     $_.Name -ne 'skill-creator' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md'))
 }
 

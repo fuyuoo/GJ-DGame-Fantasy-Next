@@ -29,17 +29,21 @@ function Resolve-MongoExe([string] $MongoExe) {
     throw "blocked: 找不到 mongod.exe。$hint"
 }
 
-# `test status --detail failures --format json` 的输出 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，
-# 堆栈里有 `Assets/` 的行时取第一条缩进两格跟在后面；去掉 ANSI 转义。
-function Format-TestFailures([string] $Json) {
-    # 空串或非 JSON 时不输出，免得异常盖掉调用方的汇总句。
-    $status = try { $Json | ConvertFrom-Json } catch { $null }
-    if (-not $status -or -not $status.PSObject.Properties['results']) { return }
-    foreach ($result in @($status.results)) {
+# `test status --detail failures --format json` 解析后的状态 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，
+# 后跟最多 6 行消息续行（含 Expected / But was，超出时加一行“（另 N 行）”），再跟前两条 `Assets/` 或 `Assets\` 栈帧
+# （第一条常是共用等待方法本身）；续行与栈帧缩进两格，去掉 ANSI 转义。
+function Format-TestFailures($Status) {
+    # 查询失败（$null）或没有 results 时不输出，免得异常盖掉调用方的汇总句。
+    if (-not $Status -or -not $Status.PSObject.Properties['results']) { return }
+    $maxMessageLines = 6
+    foreach ($result in @($Status.results)) {
         $message = "$($result.message)" -replace '\x1b\[[0-9;?]*[ -/]*[@-~]', ''
-        $firstLine = @($message -split '\r?\n' | Where-Object { $_.Trim() }) | Select-Object -First 1
-        "FAIL $($result.fullName): $("$firstLine".Trim())"
-        $frame = @("$($result.stackTrace)" -split '\r?\n' | Where-Object { $_ -match 'Assets/' }) | Select-Object -First 1
-        if ($frame) { "  $("$frame".Trim())" }
+        $lines = @($message -split '\r?\n' | ForEach-Object Trim | Where-Object { $_ })
+        "FAIL $($result.fullName): $($lines | Select-Object -First 1)"
+        $rest = @($lines | Select-Object -Skip 1)
+        $rest | Select-Object -First $maxMessageLines | ForEach-Object { "  $_" }
+        if ($rest.Count -gt $maxMessageLines) { "  （另 $($rest.Count - $maxMessageLines) 行）" }
+        @("$($result.stackTrace)" -split '\r?\n' | Where-Object { $_ -match 'Assets[\\/]' }) | Select-Object -First 2 |
+            ForEach-Object { "  $($_.Trim())" }
     }
 }

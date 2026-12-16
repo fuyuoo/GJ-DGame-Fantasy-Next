@@ -1,3 +1,4 @@
+# 注：#386 起背包窗口新增替身 `m_btnBagEntry`（`maskBg` 与 `Root` 之间），本导出早于此，没有该节点。
 + UI_Backpack pos=(0,0) size=(1080,2351.2) aMin=(0,0) aMax=(1,1) piv=(0.5,0.5) scr=[0,0,1220,2656] [Canvas order=5040 override=True] [GraphicRaycaster] [BaseUI] [GameUIAnimPlayer]
   - temp pos=(0,148) size=(1220.4,2656) aMin=(0.5,0.5) aMax=(0.5,0.5) piv=(0.5,0.5) [Image sprite=temp11 color=FFFFFFFF type=Simple]
   + maskBg pos=(0,0) size=(1080,2351.2) aMin=(0,0) aMax=(1,1) piv=(0.5,0.5) scr=[0,0,1220,2656] [Image sprite=null color=000000B2 type=Simple] [GameUIAnimationElement_Patched] [CanvasGroup a=1]
