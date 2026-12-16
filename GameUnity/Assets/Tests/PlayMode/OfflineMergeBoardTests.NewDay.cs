@@ -65,12 +65,15 @@ public sealed partial class OfflineMergeBoardTests
                 yield return WaitForVisibleOrderRoles("当日订单入场");
                 yield return new WaitForSecondsRealtime(.65f);
                 Assert.AreEqual(day, session.State.Day);
+                Assert.IsFalse(Exists("m_imgOrderTheme"), $"第 {day} 天不显示订单标题底板");
+                Assert.IsFalse(Exists("m_textOrderTheme"), $"第 {day} 天不显示订单标题");
+                Assert.That(Find(Find("MergeProgressCard"), "m_textProgress").GetComponent<Text>().text,
+                    Is.EqualTo($"0/{rules.Days[day - 1].OrderIds.Count}"), "礼盒保留当日订单进度");
                 yield return Shot($"board{day}");
                 if (route.Capture != null) { route.Capture.Finish(); route.Capture = null; }
                 if (day == 5)
                 {
                     Assert.IsFalse(Exists("m_rimgOrderBackdrop"), "第 5 日未配置活动，恢复主干底图");
-                    Assert.IsFalse(Exists("m_imgOrderTheme"));
                     Assert.AreEqual(4, session.State.Photos.Count);
                     break;
                 }
@@ -78,8 +81,6 @@ public sealed partial class OfflineMergeBoardTests
                 var bg = Find("m_rimgOrderBackdrop").GetComponent<RawImage>();
                 Assert.AreEqual(row.OrderBackdrop, bg.texture.name);
                 Assert.IsTrue(backgrounds.Add(bg.texture.name), "四日的场景应当不同");
-                Assert.That(Shown("m_textOrderTheme"), Does.Contain(G.R(row.OrderTheme)));
-                Assert.That(Shown("m_textOrderTheme"), Does.Contain($"0/{rules.Days[day-1].OrderIds.Count}"));
                 Assert.IsFalse(bg.raycastTarget);
                 Time.timeScale = 4;
                 if (day == 4) yield return route.Orders();
