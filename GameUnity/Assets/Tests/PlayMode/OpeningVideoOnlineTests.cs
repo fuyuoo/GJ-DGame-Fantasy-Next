@@ -50,9 +50,7 @@ public sealed class OpeningVideoOnlineTests
         yield return WaitFor(Playing, "开场视频出画面并开始播放", 20);
         Assert.That(save.OpeningVideoPlayed, Is.Zero, "播放中还没记标记");
 
-        var player = Player();
-        player.time = player.length - 0.3;
-        yield return WaitFor(() => !Present(), "拨到片尾后视频窗口关闭", 15);
+        yield return FinishVideo("拨到片尾后视频窗口关闭", 15);
         yield return Shoot("opening-online-revealed");
         Assert.That(save.OpeningVideoPlayed, Is.EqualTo(1), "播完记为已播放");
         Assert.That(ui.GetWindow<MergeBoardUI>(), Is.SameAs(board), "揭开的是同一个棋盘窗口");
@@ -107,9 +105,7 @@ public sealed class OpeningVideoOnlineTests
         Assert.That(ui.GetWindow<MergeShopUI>(), Is.Null, "商城没打开");
         Assert.That(Present(), Is.True, "点击没有关掉视频");
 
-        var player = Player();
-        player.time = player.length - 0.3;
-        yield return WaitFor(() => !Present(), "拨到片尾后视频窗口关闭", 15);
+        yield return FinishVideo("拨到片尾后视频窗口关闭", 15);
         yield return WaitForIdle();
 
         yield return PressAndRelease(ScreenCenter(Find("m_btnBag")), "视频结束后的背包入口", covered: false);

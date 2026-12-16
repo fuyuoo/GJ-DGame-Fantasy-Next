@@ -197,9 +197,7 @@ public sealed class OpeningVideoGuestTests
     private static IEnumerator FinishOpening()
     {
         yield return WaitFor(Playing, "开场视频出画面并开始播放", 20);
-        var player = Player();
-        player.time = player.length - 0.3;
-        yield return WaitFor(() => !Present(), "拨到片尾后视频窗口关闭", 15);
+        yield return FinishVideo("拨到片尾后视频窗口关闭", 15);
         Assert.That(LoginSaveData.Get.OpeningVideoPlayed, Is.EqualTo(1), "播完记为已播放");
     }
 

@@ -53,8 +53,7 @@ public sealed class OpeningVideoTests
         var player = Player();
         Assert.That(player.canSetTime, Is.True);
         Assert.That(player.audioTrackCount, Is.GreaterThan((ushort)0), "视频带声音轨");
-        player.time = player.length - 0.3;
-        yield return WaitFor(() => !Present(), "拨到片尾后窗口关闭", 10);
+        yield return FinishVideo("拨到片尾后窗口关闭", 10);
         Assert.That(LoginSaveData.Get.OpeningVideoPlayed, Is.EqualTo(1), "播完记为已播放");
         yield return WaitFor(() => Player() == null && !HasVideoTexture(), "视频与 RenderTexture 已释放", 5);
         Assert.That(Exists("MergeCell0"), Is.True, "播完后直接是棋盘");
@@ -100,8 +99,24 @@ public sealed class OpeningVideoTests
     private static IEnumerator ReachLastFrame()
     {
         yield return WaitFor(Playing, "开场视频出画面并开始播放", 20);
+        SeekToEnd();
+    }
+
+    /// <summary>距片尾的余量：留够让播放器自己走到末尾并触发 loopPointReached。</summary>
+    internal const double END_MARGIN_SECONDS = 0.3;
+
+    /// <summary>把视频拨到片尾前，不等窗口关闭。</summary>
+    internal static void SeekToEnd()
+    {
         var player = Player();
-        player.time = player.length - 0.3;
+        player.time = player.length - END_MARGIN_SECONDS;
+    }
+
+    /// <summary>把视频拨到片尾前，等窗口关闭。</summary>
+    internal static IEnumerator FinishVideo(string expected, float seconds)
+    {
+        SeekToEnd();
+        yield return WaitFor(() => !Present(), expected, seconds);
     }
 
     private static IEnumerator Nothing()
@@ -163,8 +178,9 @@ public sealed class OpeningVideoTests
                 yield return WaitFor(Playing, $"{target.name}：开场视频出画面", 20);
                 yield return null;
                 var video = Find("m_rimgOpeningVideo");
-                var camera2 = video.GetComponentInParent<GraphicRaycaster>().eventCamera;
-                var shown = ScreenRect(video, camera2);                Assert.That(shown.xMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：左边铺满");
+                var eye = video.GetComponentInParent<GraphicRaycaster>().eventCamera;
+                var shown = ScreenRect(video, eye);
+                Assert.That(shown.xMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：左边铺满");
                 Assert.That(shown.yMin, Is.LessThanOrEqualTo(0.5f), $"{target.name}：下边铺满");
                 Assert.That(shown.xMax, Is.GreaterThanOrEqualTo(target.width - 0.5f), $"{target.name}：右边铺满");
                 Assert.That(shown.yMax, Is.GreaterThanOrEqualTo(target.height - 0.5f), $"{target.name}：上边铺满");
