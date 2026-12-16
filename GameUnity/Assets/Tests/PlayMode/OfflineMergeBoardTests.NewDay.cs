@@ -36,6 +36,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClaimAndOpenNewDay(session);
 
         Assert.That(Exists(nameof(MergeRewardPopupUI)), Is.False, "奖励弹窗已关");
+        // 让出一帧再看飞行图标：FlyRewardIcon 先回调 arrived()（最后一枚到达即请求弹窗），图标的 Destroy 到帧末才生效；
+        // 弹窗预制体已缓存时同帧就打开，会看到这枚待销毁的图标。飞行要持续很多帧，图标还在飞时弹窗就开了照样抓得到。
+        yield return null;
         Assert.That(PresentationLanded(session) && FlyingIcons().Length == 0, Is.True, "领取的收益与遮罩都已落地，飞行图标已消失");
         var director = Find("m_goNewDayDirector").GetComponent<PlayableDirector>();
         double duration = director.duration;
@@ -107,16 +110,13 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator PausingWhileTheNewDayPopupLoadsSteps(IMergeBoardSession session)
     {
         int day = session.State.Day;
-        yield return DeliverDayAndOpenRewardPopup(session);
-        var claim = Find("m_btnClaimReward").GetComponent<Button>();
-        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", 30);
-        yield return Click(claim.gameObject);
-        yield return WaitFor(() => GameModule.UIModule.GetWindow<MergeNewDayPopupUI>() != null, "领取表现播完后请求新一天弹窗", 30);
+        yield return FastClaimUntilNewDayRequested(session);
         Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "请求后的第一帧弹窗还在加载");
         var finished = CountFinished(GameModule.UIModule.GetWindow<MergeNewDayPopupUI>().UserData);
 
         SimulatePause(true);
         SimulatePause(false);
+        // 保留真实时间：弹窗预制体按真实时间异步加载，timeScale 加速不了，只能等够加载时长。
         var until = Time.realtimeSinceStartup + 3.2f;
         while (Time.realtimeSinceStartup < until)
         {
@@ -147,7 +147,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator PausingDuringTheNewDayPopupSteps(IMergeBoardSession session)
     {
         int day = session.State.Day;
-        yield return ClaimAndOpenNewDay(session);
+        yield return FastClaimAndOpenNewDay(session);
         var (timeline, mutes, finished) = WatchNewDayPopup();
         yield return WaitForNewDayParticles();
 
@@ -168,7 +168,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ClosingTheBoardDuringTheNewDayPopupSteps(IMergeBoardSession session)
     {
         int day = session.State.Day;
-        yield return ClaimAndOpenNewDay(session);
+        yield return FastClaimAndOpenNewDay(session);
         var (timeline, mutes, finished) = WatchNewDayPopup();
         yield return WaitForNewDayParticles();
 
@@ -262,7 +262,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator NewDaySoundsPlayOnTheTimelineSteps(IMergeBoardSession session)
     {
-        yield return ClaimAndOpenNewDay(session);
+        yield return FastClaimAndOpenNewDay(session);
         // 逐帧记下上一帧看到的 Timeline 时间：音效请求那一帧的帧长 = 请求时的时间 − 上一帧的时间。
         var director = Find("m_goNewDayDirector").GetComponent<PlayableDirector>();
         double last = director.time;
@@ -283,7 +283,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator SkippingBeforeTheSoundsPlaysNoneSteps(IMergeBoardSession session)
     {
-        yield return ClaimAndOpenNewDay(session);
+        yield return FastClaimAndOpenNewDay(session);
         var sounds = WatchNewDaySounds(() => 0);
         var director = Find("m_goNewDayDirector").GetComponent<PlayableDirector>();
         var skip = Find("m_btnSkipNewDay").GetComponent<Button>();
@@ -291,9 +291,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(director.time, Is.LessThan(CALENDAR_FLIP_TIME), "在 0.6 秒前点跳过");
         yield return Click(skip.gameObject);
         yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "点跳过后弹窗关闭", 0.5f);
-        var until = Time.realtimeSinceStartup + (float)DAY_START_TIME + 0.5f;
-        while (Time.realtimeSinceStartup < until)
-            yield return null;
+        // 音效由 Director 按游戏时间触发：按游戏时间等过 1.833 秒那一刻。
+        yield return WaitGameSeconds(DAY_START_TIME + 0.5);
         Assert.That(sounds, Is.Empty, "0.6 秒前跳过：两个音效都不播，也不补播");
         yield return WaitForIdle();
     }
@@ -351,6 +350,27 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 慢用例（#410）用：交完当天订单、点领取，停在新一天弹窗已请求、还在加载的时刻。交付、奖励入场与领取表现按
+    /// <see cref="CHAIN_TIME_SCALE"/> 倍速走，弹窗加载完成之前已还原 1 倍速，弹窗 Timeline 从头按原速播。
+    /// </summary>
+    private static IEnumerator FastClaimUntilNewDayRequested(IMergeBoardSession session) =>
+        AtChainSpeed(ClaimUntilNewDayRequested(session));
+
+    private static IEnumerator ClaimUntilNewDayRequested(IMergeBoardSession session)
+    {
+        yield return OpenClaimableRewardPopup(session);
+        yield return Click(Find("m_btnClaimReward"));
+        yield return WaitFor(() => GameModule.UIModule.GetWindow<MergeNewDayPopupUI>() != null, "领取表现播完后请求新一天弹窗", 30);
+    }
+
+    /// <summary>同 <see cref="ClaimAndOpenNewDay"/>，共用链路按倍速走（见 <see cref="FastClaimUntilNewDayRequested"/>）。</summary>
+    private static IEnumerator FastClaimAndOpenNewDay(IMergeBoardSession session)
+    {
+        yield return FastClaimUntilNewDayRequested(session);
+        yield return WaitFor(() => Exists(nameof(MergeNewDayPopupUI)), "新一天弹窗加载完成后出现", 30);
+    }
+
+    /// <summary>
     /// 记下弹窗 Timeline 资源、各轨道静音状态，并给结束回报 <c>Finished</c> 计数（注入夹具：只包一层，原回调照常调用）。
     /// </summary>
     private static (TimelineAsset, bool[], Func<int>) WatchNewDayPopup()
@@ -384,14 +404,12 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 被打断后再等过 Timeline 本该结束的时刻：队列已取消，<c>Finished</c> 不回调，没有播这条 Timeline 的 Director，
-    /// 粒子节点不在，静音状态与打开时一致。
+    /// 被打断后按游戏时间（弹窗 Director 按游戏时间播）再等过 Timeline 本该结束的时刻：队列已取消，<c>Finished</c> 不回调，
+    /// 没有播这条 Timeline 的 Director，粒子节点不在，静音状态与打开时一致。
     /// </summary>
     private static IEnumerator AssertNewDayPopupLeftNothing(TimelineAsset timeline, bool[] mutes, Func<int> finished)
     {
-        var until = Time.realtimeSinceStartup + (float)timeline.duration + 0.3f;
-        while (Time.realtimeSinceStartup < until)
-            yield return null;
+        yield return WaitGameSeconds(timeline.duration + 0.3);
         Assert.That(finished(), Is.EqualTo(0), "打断后不回报");
         Assert.That(UnityEngine.Object.FindObjectsOfType<PlayableDirector>(true).Where(item => item.playableAsset == timeline),
             Is.Empty, "没有留下播新一天 Timeline 的 Director");
