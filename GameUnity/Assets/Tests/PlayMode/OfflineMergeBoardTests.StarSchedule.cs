@@ -15,6 +15,9 @@ public sealed partial class OfflineMergeBoardTests
     public IEnumerator StarScheduleDebutThroughRealBoard() => Run(DebutSteps(1080, 2400, true));
 
     [UnityTest]
+    public IEnumerator StarDiaryCameraThroughRealBoard() => Run(DebutSteps(1080, 2400, false, diary: true));
+
+    [UnityTest]
     public IEnumerator StarScheduleShortScreenReplay() => Run(DebutSteps(1080, 1920, false));
 
     [UnityTest]
@@ -29,12 +32,12 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator PicnicTallScreenReload() => Run(DebutSteps(1220, 2656, false, true));
 
-    static IEnumerator DebutSteps(int width, int height, bool full, bool picnic = false)
+    static IEnumerator DebutSteps(int width, int height, bool full, bool picnic = false, bool diary = false)
     {
-        string folder = picnic ? StarCapture.Folder + ".Day02" : StarCapture.Folder;
+        string folder = diary ? StarCapture.Folder + ".Diary" : picnic ? StarCapture.Folder + ".Day02" : StarCapture.Folder;
         yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
-        string slot = Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}.save");
+        string saveDirectory = Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}");
         var target = new RenderTexture(width, height, 24);
         var cameras = Camera.allCameras;
         var originals = cameras.Select(c => c.targetTexture).ToArray();
@@ -43,12 +46,13 @@ public sealed partial class OfflineMergeBoardTests
         {
             foreach (var camera in cameras) camera.targetTexture = target;
             yield return null;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saveDirectory, null);
+            string slot = GmSlot(saveDirectory, session.Rules);
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
             yield return WaitForIdle();
-            if (full && Directory.Exists(folder))
+            if ((full || diary) && Directory.Exists(folder))
             {
                 var listener = UnityEngine.Object.FindObjectsOfType<AudioListener>().First(l => l.isActiveAndEnabled);
                 capture = listener.gameObject.AddComponent<StarCapture>();
@@ -77,6 +81,20 @@ public sealed partial class OfflineMergeBoardTests
             }
             yield return new WaitForSecondsRealtime(.8f);
             yield return Frame(1);
+            if (diary)
+            {
+                Assert.IsFalse(Exists("m_btnProgressGift"), "有日程的经营日显示相机");
+                Assert.IsFalse(Exists("m_textOrderTheme"), "订单区不恢复每日常驻标题");
+                yield return Press("m_btnDiaryCamera");
+                Assert.IsTrue(Exists("m_goDiaryPreview"));
+                Assert.That(Find("m_textDiaryPreviewProgress").GetComponent<Text>().text,
+                    Is.EqualTo($"0/{session.State.OrderDone.Count}"));
+                Assert.That(Find("m_rimgDiaryPreviewPortrait").GetComponent<RawImage>().texture.name,
+                    Is.EqualTo("StarDebut_huddle"));
+                yield return Frame(15);
+                yield return Press("m_btnDiaryResume");
+                Assert.IsFalse(Exists("m_goDiaryPreview"));
+            }
             for (int i = 0; !MergeGame.SchedulePrepared(session.Rules, session.State); i++)
             {
                 Assert.Less(i, 200, "首日纯生产未能完成订单");
@@ -86,7 +104,10 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.IsFalse(step.IsGm);
                 if (step.Kind is MergeCommandType.Drag or MergeCommandType.TapEmitter or MergeCommandType.CollectResource)
                     capture?.Touch(CellCenter(step.A));
-                yield return PlayStep(session, step);
+                if (diary && step.Kind == MergeCommandType.DeliverOrder)
+                    yield return DeliverForDiary(step);
+                else
+                    yield return PlayStep(session, step);
             }
             Assert.IsFalse(session.State.DayRewardReady);
             int diamonds = session.State.Diamond;
@@ -137,6 +158,7 @@ public sealed partial class OfflineMergeBoardTests
             var photo = session.State.Photos.Single();
             Assert.AreEqual(session.Rules.Schedules[1].Choices[color], photo.Choice);
             yield return new WaitForSecondsRealtime(.95f);
+            if (diary) Assert.IsTrue(Exists("m_imgDiaryCollected"), "成片显示完成贴纸");
             yield return Frame(11);
             byte[] Photo() => ((Texture2D)Find("m_rimgPhotograph").GetComponent<RawImage>().texture).EncodeToPNG();
             byte[] original = Photo();
@@ -147,6 +169,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return Reload();
                 yield return WaitFor(() => Exists("m_rimgPhotograph"), "从未领取的照片恢复");
                 Assert.IsTrue(original.SequenceEqual(Photo()));
+                if (diary) Assert.IsTrue(Exists("m_imgDiaryCollected"), "恢复待领奖照片时直接显示贴纸");
             }
             yield return WaitFor(() => Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "显影完成");
             yield return Press("m_btnStarAction");
@@ -174,9 +197,39 @@ public sealed partial class OfflineMergeBoardTests
             yield return Press("m_btnStarPrev");
             yield return Press("m_btnAlbumSlot0");
             Assert.IsTrue(original.SequenceEqual(Photo()));
+            if (diary) Assert.IsTrue(Exists("m_imgDiaryCollected"), "入册后可回看同一张成片");
             yield return new WaitForSecondsRealtime(.75f);
             yield return Frame(14);
             yield return Press("m_btnStarAlt");
+
+            IEnumerator DeliverForDiary(MergeCommand step)
+            {
+                yield return WaitForIdle();
+                int before = session.State.OrderDone.Count(done => done);
+                int total = session.State.OrderDone.Count;
+                int index = session.Rules.Days[0].OrderIds.ToList().IndexOf(step.A);
+                var deliver = Find(Find($"MergeOrder{index}"), "m_btnDeliver");
+                capture?.Touch(ScreenCenter(deliver));
+                yield return Click(deliver);
+                yield return WaitFor(() => Exists("StarDiaryHeartFlight"), "顾客爱心飞向相机");
+                Assert.That(Find("m_textProgress").GetComponent<Text>().text, Is.EqualTo($"{before}/{total}"),
+                    "爱心在空中时保留上一次进度");
+                Assert.IsFalse(Exists("m_btnStarEntry"), "爱心未到达时入口不可用");
+                if (before + 1 == total)
+                {
+                    yield return WaitFor(() => Exists("m_imgDiaryPrintCamera"), "最后一单触发相机出纸");
+                    Assert.IsFalse(Exists("m_btnStarEntry"), "相纸显影前入口不可用");
+                    yield return Frame(16);
+                }
+                else
+                {
+                    yield return WaitFor(() => Find("m_textProgress").GetComponent<Text>().text == $"{before + 1}/{total}",
+                        "爱心抵达后进度加一");
+                    Assert.IsTrue(Exists("m_textDiaryPlus"), "镜头显示 +1");
+                }
+                yield return WaitForPresentation(session);
+                yield return WaitForIdle();
+            }
             yield return Press("m_btnStarAction");
             yield return new WaitForSecondsRealtime(.65f);
 
@@ -315,7 +368,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return WaitFor(() => File.Exists(slot), "独立存档");
                 GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
                 yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘");
-                session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+                session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saveDirectory, null);
                 s_sessionField.SetValue(null, session);
                 s_sessionType.GetMethod("Load").Invoke(session, null);
                 GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
@@ -327,7 +380,7 @@ public sealed partial class OfflineMergeBoardTests
             if (capture != null) capture.Finish();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            if (File.Exists(slot)) File.Delete(slot);
+            DeleteGmSaves(saveDirectory);
             for (int i = 0; i < cameras.Length; i++) if (cameras[i] != null) cameras[i].targetTexture = originals[i];
             target.Release();
             UnityEngine.Object.Destroy(target);
