@@ -30,7 +30,7 @@
 
 - 设置：Standalone 脚本后端 IL2CPP，API 兼容 `NET_Unity_4_8`；`ENABLE_HYBRIDCLR` 加在 Standalone、iOS、Android、WSA、WebGL 五个平台组；`HybridCLRSettings.enable` 为 1。
 - 数据目录：HybridCLR 9.1.0 用 `GameUnity/Library/HybridCLR`（不入库）。换机器或清 `Library` 后先在 `HybridCLR/Installer` 核对已装版本等于包版本，不一致时安装会 git clone 下载，先取得授权。
-- 生成：`HybridCLR/Generate/All` 可在本机运行，裁剪后 AOT DLL 在 `Library/HybridCLR/AssembliesPostIl2CppStrip/StandaloneWindows64`。只被 AB 资源引用的 AOT 类型对裁剪器不可见，由手写入库的 `GameUnity/Assets/link.xml` 保留（当前为 `Unity.Timeline`、`spine-unity`、`spine-csharp` 全部类型）。
+- 生成：`HybridCLR/Generate/All` 可在本机运行，裁剪后 AOT DLL 在 `Library/HybridCLR/AssembliesPostIl2CppStrip/StandaloneWindows64`。只被 AB 资源引用的 AOT 类型对裁剪器不可见，由手写入库的 `GameUnity/Assets/link.xml` 保留（当前为 `Unity.Timeline`、`spine-unity`、`spine-csharp`、`UnityEngine.VideoModule` 全部类型）。
 - Spine：spine-unity 4.3.115 与 spine-csharp 4.3.41 以内嵌包放在 `GameUnity/Packages/`（#192），`GameLogic`、`DGame.Editor` 的 `versionDefines` 按包名定义 `SPINE_UNITY`、`SPINE_CSHARP`，`UISpineWidget` 与 `SpineModelHelper` 参与编译。
 - 产物：`BundleAssets/DLL` 有与两份清单一一对应的 bytes，`DGame.Tooling.Editor.Tests` 的 `HotUpdateAssemblyTests` 检查它们的元数据与地址。另有不在清单的旧 `YooAsset.dll.bytes`、`Assembly-CSharp.dll.bytes`，是否删除待定。
 - 混淆：不启用。`Obfuz.asset` 的 `buildPipelineSettings.enable` 为 0，与 `ENABLE_OBFUZ` 一起开关（`ProjectObfuzPipelineSwitchesWithDefine` 检查）。`HybridCLR/ObfuzExtension/CompileAndObfuscateDll` 检测要求 error 为 0；保留规则在 `Assets/Obfuz/PreserveConfigEnumNames.xml`，含 `GameLogic.GameMainBtnType` 的枚举成员名。该菜单会改写 `Assets/Obfuz/SymbolObfus/`，运行后还原，不提交。

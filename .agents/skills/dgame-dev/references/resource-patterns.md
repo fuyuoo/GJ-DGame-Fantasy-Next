@@ -45,6 +45,7 @@ DGame 常见热更资源目录：
 - `BundleAssets/UI`
 - `BundleAssets/UIRaw/Atlas`
 - `BundleAssets/Audios`
+- `BundleAssets/Videos`
 - `BundleAssets/Materials`
 - `BundleAssets/Fonts`
 - `BundleAssets/DLL`
