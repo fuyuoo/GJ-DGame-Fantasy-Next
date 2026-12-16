@@ -41,7 +41,7 @@
 
 同一会话中已经核对过的主题可以复用摘要；只有涉及新主题或发现文档与源码冲突时才重新查询。
 
-工作流、环境版本和验证矩阵见 [.agents/README.md](.agents/README.md)，Unity 命令以当前 MCP 工具描述、CLI 帮助和注册命令为准，Workflow 命令以 `.agents/scripts/workflow.py --help` 为准。任务记录只保留一处：走三个功能入口的任务以 GitHub issue（spec / ticket）记录目标、验收和决策，验证证据与剩余风险写在对应 issue 或 PR；不走入口的 L4、跨模块、配置导表、Unity 写入、构建和发布类任务使用 [.agents/templates/task.md](.agents/templates/task.md)。L1/L2 小改不记录。
+工作流、环境版本和验证矩阵见 [.agents/README.md](.agents/README.md)，Unity 命令以当前 MCP 工具描述、CLI 帮助和注册命令为准，Workflow 命令以 `.agents/scripts/workflow.py --help` 为准。任务记录只保留一处：走功能入口的任务以 GitHub issue（spec / ticket）记录目标、验收和决策，验证证据与剩余风险写在对应 issue 或 PR；不走入口的 L4、跨模块、配置导表、Unity 写入、构建和发布类任务使用 [.agents/templates/task.md](.agents/templates/task.md)。L1/L2 小改不记录。
 
 ### 技能路由
 
@@ -60,8 +60,8 @@ Claude Code 命中已注册技能时先用 Skill 工具加载，未注册时按�
 | 配置表、Excel、导表脚本、`GameConfig/` 数据、ConfigSystem 排查 | [luban-dev](.agents/skills/luban-dev/SKILL.md)；运行时消费再读 dgame-dev |
 | 需要连接 Unity Editor / Player：场景、Prefab、组件、资源、编译、测试、构建预检 | [unity-cli](.agents/skills/unity-cli/SKILL.md)；纯源码或文档任务不连 Editor |
 | 新功能或功能变更从想法推进到 spec 与 tickets（用户入口） | [feature-design](.agents/skills/feature-design/SKILL.md) |
-| 按已发布 spec 实现并做设计对齐（用户入口，新对话） | [feature-build](.agents/skills/feature-build/SKILL.md) |
-| 复盘、架构优化、巡检、分诊后开 PR 合并到 main（用户入口，新对话） | [repo-maintain](.agents/skills/repo-maintain/SKILL.md) |
+| 按已发布 spec 实现、做设计对齐并开 PR 合并到 main（用户入口，新对话） | [feature-build](.agents/skills/feature-build/SKILL.md) |
+| 定期维护：跨最近几个 spec 复盘、架构优化、巡检、分诊、处理改进队列后开 PR 合并到 main（用户入口，新对话） | [repo-maintain](.agents/skills/repo-maintain/SKILL.md) |
 | 多线并行调度（用户入口，新对话） | [dispatch](.agents/skills/dispatch/SKILL.md) |
 
 ### 游戏数据驱动
@@ -132,6 +132,6 @@ GitHub Issues on `fuyuoo/GJ-DGame-Fantasy-Next`（始终传 `-R fuyuoo/GJ-DGame-
 
 ### Matt 工作流衔接
 
-日常用四个入口，各在新对话运行：三个功能入口 `/feature-design` 从想法推进到已发布的 spec 与 tickets，`/feature-build #<spec>` 串行实现并做设计对齐，`/repo-maintain #<spec> <分支>` 复盘、架构优化、巡检、分诊后开 PR 合并到 `main`；多线并行时另加 `/dispatch`，在主 checkout 的 `main` 上调度各条开发线（规则见 [matt-workflow「调度」](docs/agents/matt-workflow.md#调度)）。入口负责编排和与用户对话。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理，只传指针、只收摘要；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。内部按原文执行 Matt 的 `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement-spec`，收尾执行 `/retro` 与 `/improve-codebase-architecture`，均读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)。
+日常用四个入口，各在新对话运行：每个 spec 只走两段，`/feature-design` 从想法推进到已发布的 spec 与 tickets，`/feature-build #<spec>` 串行实现、做设计对齐并开 PR 合并到 `main`；`/repo-maintain` 隔几个 spec 做一次定期维护（复盘、架构优化、巡检、分诊、改进队列，时机见 [matt-workflow「定期维护与改进队列」](docs/agents/matt-workflow.md#定期维护与改进队列)）；多线并行时另加 `/dispatch`，在主 checkout 的 `main` 上调度各条开发线（规则见 [matt-workflow「调度」](docs/agents/matt-workflow.md#调度)）。入口负责编排和与用户对话。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理，只传指针、只收摘要；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。内部按原文执行 Matt 的 `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement-spec`，定期维护执行 `/retro` 与 `/improve-codebase-architecture`，均读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)。
 
-- **授权**：在 `/feature-design` 中确认发布，即授权把设计文档提交并推送到 `main`，只限文档；调用 `/feature-build` 即授权在集成分支上自动提交，以及 spec 与 tickets 范围内的 Luban 生产导表（`luban preview`、`approve`、`apply`），不授权推送；调用 `/repo-maintain` 即授权推送工作分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的工作分支。调用 `/dispatch` 即授权调度代用户：回答各线的判断题和确认请求，包括 feature-design 的发布确认与 repo-maintain 的合入时机；代确认包依赖修改、ProjectSettings 修改、切平台、真实构建、内测范围内的补丁投放，以及 feature-build 范围外的生产导表，每次记进 issue（谁、何时、范围），导表审批写 `--by "对话 #<issue>"`，issue 里注明“调度代用户确认”；安排会话把规则改动提交并推送到 `main`。对外公开发布和 matt-workflow「调度」第 3 条所列须用户本人的事项除外；调度自己不提交、不推送、不改仓库文件。其他情况不自动提交或推送。
+- **授权**：在 `/feature-design` 中确认发布，即授权把设计文档提交并推送到 `main`，只限文档；调用 `/feature-build` 即授权在集成分支上自动提交、spec 与 tickets 范围内的 Luban 生产导表（`luban preview`、`approve`、`apply`），以及推送集成分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的集成分支；调用 `/repo-maintain` 即授权推送定期维护分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的维护分支。调用 `/dispatch` 即授权调度代用户：回答各线的判断题和确认请求，包括 feature-design 的发布确认与 feature-build 的合入时机；代确认包依赖修改、ProjectSettings 修改、切平台、真实构建、内测范围内的补丁投放，以及 feature-build 范围外的生产导表，每次记进 issue（谁、何时、范围），导表审批写 `--by "对话 #<issue>"`，issue 里注明“调度代用户确认”；安排会话把规则改动提交并推送到 `main`。对外公开发布和 matt-workflow「调度」第 3 条所列须用户本人的事项除外；调度自己不提交、不推送、不改仓库文件。其他情况不自动提交或推送。
