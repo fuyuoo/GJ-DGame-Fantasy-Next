@@ -198,7 +198,7 @@ public sealed partial class OfflineMergeBoardTests
 #if UNITY_EDITOR
             settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
 #endif
-            Diagnostics.Escape(Diagnostics.ESCAPE_BEFORE);
+            Diagnostics.EscapeBegin();
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
             yield return null;
             Diagnostics.Escape("按下帧");

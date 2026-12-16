@@ -40,6 +40,7 @@ public sealed partial class OfflineMergeBoardTests
         private static ScreenPointer s_screenPointer;
         private static GameObject s_pressHit, s_pressCell, s_pressItem;
         private static string s_test;
+        private static readonly List<string> s_escape = new();
 
         /// <summary>本次 Play 里构造过的快照数；用例全部通过时为 0。用例失败时由 TearDown 里的 <see cref="Stop"/> 写进日志。</summary>
         public static int Snapshots { get; private set; }
@@ -109,21 +110,24 @@ public sealed partial class OfflineMergeBoardTests
             s_escape.Clear();
         }
 
-        private static readonly List<string> s_escape = new();
-
         /// <summary>
-        /// <see cref="PressBoardEscape"/> 在投递按下前、按下那一帧、抬起那一帧各记一次各层顶部窗口，
-        /// 用来判断 Esc 那一帧有没有窗口开关、Esc 有没有被别的窗口接走。只用 UIModule 与 Unity 的公开成员，只在失败快照里输出。
+        /// <see cref="PressBoardEscape"/> 投递按下前调用：丢掉上一次 Esc 的记录，记下此刻各层顶部窗口。
+        /// 之后按下那一帧、抬起那一帧各调一次 <see cref="Escape"/>，用来判断 Esc 那一帧有没有窗口开关、Esc 有没有被别的窗口接走。
+        /// 只用 UIModule 与 Unity 的公开成员，只在失败快照里输出。
         /// </summary>
+        public static void EscapeBegin()
+        {
+            OwnedByCurrentTest();
+            s_escape.Clear();
+            Escape("按下前");
+        }
+
+        /// <summary>记下 <paramref name="stage"/> 这一刻的帧号与各层顶部窗口（见 <see cref="EscapeBegin"/>）。</summary>
         public static void Escape(string stage)
         {
             OwnedByCurrentTest();
-            if (stage == ESCAPE_BEFORE)
-                s_escape.Clear();
             s_escape.Add($"{stage}（帧 {Time.frameCount}）{WindowTops()}");
         }
-
-        public const string ESCAPE_BEFORE = "按下前";
 
         private static string WindowTops()
         {
