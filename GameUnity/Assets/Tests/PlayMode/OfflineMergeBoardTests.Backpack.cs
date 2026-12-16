@@ -227,9 +227,9 @@ public sealed partial class OfflineMergeBoardTests
     {
         var ui = GameModule.UIModule;
         var board = ui.GetWindow<GmMergeBoardUI>();
-        var root = new GameObject(nameof(WindowChangeProbe), typeof(RectTransform));
+        var root = new GameObject(nameof(WindowChangeProbeWidget), typeof(RectTransform));
         root.transform.SetParent(board.transform, false);
-        var probe = board.CreateWidget<WindowChangeProbe>(root);
+        var probe = board.CreateWidget<WindowChangeProbeWidget>(root);
         yield return ClickDetailButton(Find("m_btnBag"));
         yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包");
         try
@@ -252,7 +252,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     // 探针在 Esc 按下那一帧开关窗口；返回前多等一帧，确认下一帧没有补关。
-    private static IEnumerator PressEscapeWhile(WindowChangeProbe probe, System.Action change)
+    private static IEnumerator PressEscapeWhile(WindowChangeProbeWidget probe, System.Action change)
     {
         int frame = Time.frameCount;
         probe.Change = change;
@@ -262,9 +262,9 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>挂在棋盘页上的探针：下一次窗口更新时执行一次 <see cref="Change"/> 并记下帧号。</summary>
-    private sealed class WindowChangeProbe : UIWidget
+    private sealed class WindowChangeProbeWidget : UIWidget
     {
-        public System.Action Change;
+        public System.Action Change { get; set; }
         public int ChangedFrame { get; private set; } = -1;
 
         protected override void OnUpdate()
