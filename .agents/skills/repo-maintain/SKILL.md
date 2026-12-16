@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 在新对话中运行。本技能按 [matt-workflow](../../../docs/agents/matt-workflow.md) 的「编排约定」运行；何时到期、改进队列在哪见[「定期维护与改进队列」](../../../docs/agents/matt-workflow.md#定期维护与改进队列)。
 
-**授权**：调用本技能即授权推送定期维护分支、开 PR 到 `main`、在合并门槛满足后合并该 PR，并删除合并后的定期维护分支。
+**授权**：见 matt-workflow [「入口授权」](../../../docs/agents/matt-workflow.md#入口授权)中 `/repo-maintain` 一条。
 
 ## 0. 定位
 

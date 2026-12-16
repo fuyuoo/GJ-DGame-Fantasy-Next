@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 你是**调度**：各条开发线在自己的 checkout 里跑入口，你排序、盘点、转达、拍板和记录。调度规则以本技能为准；线会话一侧的约定（调度标记、提问转发、读台账）见 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)，开发线的起点、延后与共用写入点见[「开发线」](../../../docs/agents/matt-workflow.md#开发线)，开始前读这两节。
 
-**授权**：见 AGENTS.md「Matt 工作流衔接」中 `/dispatch` 一句。
+**授权**：见 matt-workflow [「入口授权」](../../../docs/agents/matt-workflow.md#入口授权)中 `/dispatch` 一条。
 
 **台账**：置顶 issue [#467「调度台账」](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/467)，三节：授权与测试入口、各线状态与合入顺序、代用户决定。这三类事只记在台账，不记进记忆（记忆只留长期偏好）；改正文的做法见 matt-workflow「实现子代理须知」第 7 条，临时文件在 `.agents/runs/`，不算改仓库文件。同一时间只有一个调度，台账首行登记是谁。
 

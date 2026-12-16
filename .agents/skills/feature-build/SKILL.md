@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 开始前读 [matt-workflow](../../../docs/agents/matt-workflow.md)：本技能按其中的「编排约定」运行，实现和验收的仓库约定也以它为准。
 
-**授权**：调用本技能即授权在集成分支上自动提交、spec 与 tickets 范围内的 Luban 生产导表，以及推送集成分支、开 PR 到 `main`、在合并门槛满足后合并该 PR，并删除合并后的集成分支。
+**授权**：见 matt-workflow [「入口授权」](../../../docs/agents/matt-workflow.md#入口授权)中 `/feature-build` 一条。
 
 ## 1. 实现
 
