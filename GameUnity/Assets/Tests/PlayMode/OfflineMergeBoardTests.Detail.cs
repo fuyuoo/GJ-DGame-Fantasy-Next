@@ -418,14 +418,18 @@ public sealed partial class OfflineMergeBoardTests
         }
         foreach (int cell in quiet)
             Assert.That(CellNode(cell, "m_goOriginHint").activeInHierarchy, Is.False, $"格 {cell} 不提示");
-        // 先连拍（提示刚开始，粒子最亮），再看抖动。
-        var shots = EachFrame(CaptureSequence(capture, 3, 0.1f));
-        while (shots.MoveNext())
+        // 取图时先连拍（提示刚开始，粒子最亮），再看抖动；连拍期间照样逐帧采样。
+        float shot = 0f;
+        if (Shooting)
         {
-            yield return shots.Current;
-            Sample();
+            var shots = EachFrame(CaptureSequence(capture, 3, 0.1f));
+            while (shots.MoveNext())
+            {
+                yield return shots.Current;
+                Sample();
+            }
+            shot = Time.realtimeSinceStartup - start;
         }
-        float shot = Time.realtimeSinceStartup - start;
         var deadline = Time.realtimeSinceStartup + 0.5f;
         while (Time.realtimeSinceStartup < deadline)
         {
