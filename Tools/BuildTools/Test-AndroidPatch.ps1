@@ -1,23 +1,47 @@
 param(
     # B1 已有 Android 构建物（YooAsset 版本目录）；不存在时跳过该组核对。
-    [string] $B1Source = (Join-Path $HOME '.dgame-invite/client/bundles/Android/DefaultPackage/b1-282-main')
+    [string] $B1Source = (Join-Path $HOME '.dgame-invite/client/bundles/Android/DefaultPackage/b1-282-main'),
+    # 另在真实桶的 qa-cos-test 渠道跑一轮：真实上传密钥（~/.dgame-cos/cos.env）、模拟样例、测试专用签名密钥；并做三项权限探测。
+    [switch] $RealBucket
 )
 
-# 签名发布清单的隔离测试（#295），含客户端 PatchProtocol.cs 读发布端产物的协议一致（#297）：只用系统临时目录下的隔离发布目录、受控模拟构建物和一次性测试密钥，
-# 不读真实私钥、不连测试服、不改仓库。每项输出 PASS/FAIL，结束时删除临时目录。退出码：0 全部通过；1 有失败。
+# 签名发布清单的隔离测试（#295），含客户端 PatchProtocol.cs 读发布端产物的协议一致（#297）：只用系统临时目录下的隔离发布目录、受控模拟构建物和一次性测试密钥；
+# COS 一节用本机模拟端点（Patch/CosMock.cs，store.endpoint 指向 127.0.0.1）和一次性假密钥（#448）。默认不读真实私钥与 COS 密钥、不连真实桶、不改仓库。
+# -RealBucket 只写 Demo/Android/qa-cos-test/，不删除对象；权限探测的 DELETE 打在 qa-cos-probe/ 下一个不存在的键上。
+# 每项输出 PASS/FAIL（真实桶权限与预期不符记 BLOCKED），结束时删除临时目录。退出码：0 全部通过；1 有失败；2 无失败但有 BLOCKED。
 . (Join-Path $PSScriptRoot 'Patch/AndroidPatch.Common.ps1')
 $settings = Read-PatchUnitySettings
 $work = Join-Path ([IO.Path]::GetTempPath()) ('dgame-patch-test-' + [Guid]::NewGuid().ToString('N'))
 $script:failed = 0
+$script:blocked = 0
+# 本次全部输出行与报错，收尾时在内存里检索密钥值。
+$script:seen = [Collections.Generic.List[string]]::new()
 
 function Check([string] $Name, [bool] $Ok, [string] $Detail = '') {
     $line = if ($Detail) { "$Name：$Detail" } else { $Name }
+    $script:seen.Add($line)
     if ($Ok) { "PASS $line" } else { "FAIL $line"; $script:failed++ }
 }
 function Has($Problems, [string] $Pattern) { @($Problems | Where-Object { "$_" -like $Pattern }).Count -gt 0 }
 function Expect-Throw([string] $Name, [scriptblock] $Block, [string] $Pattern) {
     try { & $Block | Out-Null; Check $Name $false '没有拒绝' }
     catch { Check $Name ($_.Exception.Message -like $Pattern) $_.Exception.Message }
+}
+function Get-Thrown([scriptblock] $Block) { try { & $Block | Out-Null; '' } catch { $_.Exception.Message } }
+function Invoke-Publish([string[]] $Arguments) {
+    $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') @Arguments 2>&1
+    $text = ($out | ForEach-Object { "$_" }) -join "`n"
+    $script:seen.Add($text)
+    [pscustomobject]@{ Code = $LASTEXITCODE; Text = $text }
+}
+# 在内存里检索密钥值：本次输出行、报错与给出目录下的文件（跳过 .env 密钥文件本身），只返回命中数。
+function Get-SecretHits([string[]] $Secrets, [string[]] $Roots) {
+    $hits = 0
+    $texts = @($script:seen) + @(foreach ($root in $Roots) {
+        if (Test-Path -LiteralPath $root) { Get-ChildItem -LiteralPath $root -Recurse -File -Force | Where-Object Extension -ne '.env' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) } }
+    })
+    foreach ($text in $texts) { foreach ($secret in $Secrets) { if ($secret -and "$text".Contains($secret)) { $hits++ } } }
+    $hits
 }
 
 function New-Sample([string] $BuildRoot, [string] $Release, [string] $Seed = 'a', [string] $AotSeed = 'aot', [string[]] $ExtraDll = @(), [int] $Target = $PatchAndroidTarget) {
@@ -44,21 +68,34 @@ try {
         $Snapshot | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $frozen 'base-r0/snapshot.json') -Encoding utf8NoBOM
     }
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = Get-PatchPlayVersion })
-    $sources = @('http://patch.test.invalid:21090', 'http://192.0.2.20:21090')
-    function Environment([string] $Channel, [string] $Store, [bool] $Fault = $false, [string] $Main = $sources[0]) {
+    # 本机模拟 COS 端点与一次性假密钥（只在临时目录）。
+    Add-Type -Path (Join-Path $PSScriptRoot 'Patch/CosMock.cs') -IgnoreWarnings -WarningAction SilentlyContinue 3>$null
+    $fakeId = 'AKIDtest' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(12))
+    $fakeKey = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16))
+    $cosEnv = Join-Path $work 'cos.env'
+    Set-Content -LiteralPath $cosEnv -Value "COS_SECRET_ID=$fakeId`nCOS_SECRET_KEY=$fakeKey" -NoNewline
+    $mock = [DGame.PatchTest.CosMock]::new($fakeId, $fakeKey)
+    $sources = @('https://patch.test.invalid', 'https://patch-b.test.invalid')
+    function Environment([string] $Channel, $Store, [bool] $Fault = $false, [string] $Main = $sources[0]) {
+        if ($Store -is [string]) { $Store = @{ kind = 'local'; path = (Join-Path $work $Store) } }
         [ordered]@{ channel = $Channel; environment = 'invite-test'; main = $Main; fallback = $sources[1]
-            store = @{ kind = 'local'; path = (Join-Path $work $Store) }; buildRoot = $build; base = $base; development = $false; faultDrill = $Fault }
+            store = $Store; buildRoot = $build; base = $base; development = $false; faultDrill = $Fault }
     }
+    function CosStore([string] $Endpoint = $mock.Endpoint) { @{ kind = 'cos'; bucket = 'dgame-patch-1250000000'; region = 'ap-chengdu'; endpoint = $Endpoint } }
     $envFile = Join-Path $work 'environments.json'
     [ordered]@{
         allowedSources = $sources; stageRoot = (Join-Path $work 'stage'); publicKey = 'test.public.xml'
         environments = [ordered]@{
             't-qa' = Environment 'qa' 'store'
             't-fault' = Environment 'qa-fault' 'store-fault' $true
-            't-rogue' = Environment 'qa' 'store-rogue' $false 'http://rogue.test.invalid:21090'
+            't-rogue' = Environment 'qa' 'store-rogue' $false 'https://rogue.test.invalid'
             't-inrepo' = (Environment 'qa' 'x') | ForEach-Object { $_.store = @{ kind = 'local'; path = (Join-Path $PatchRepo '.agents/runs/patch-store') }; $_ }
             't-nested' = (Environment 'qa' 'x') | ForEach-Object { $_.store = @{ kind = 'local'; path = (Join-Path $build 'store') }; $_ }
             't-faultqa' = Environment 'qa' 'store-x' $true
+            't-cos' = Environment 'qa' (CosStore)
+            't-cos-http' = Environment 'qa' (CosStore) $false 'http://patch.test.invalid'
+            't-cos-remote' = Environment 'qa' (CosStore 'http://192.0.2.30:9000')
+            't-ssh' = Environment 'qa' @{ kind = 'ssh'; alias = 'invite-sample-host'; root = '/srv/dgame-invite/patch' }
         }
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $envFile
     $qa = Read-PatchEnvironment $envFile 't-qa'
@@ -197,7 +234,7 @@ try {
     Expect-Throw '错签名：改了内容' { Test-PatchEntry (Get-PatchUtf8 ($envelope | ConvertTo-Json -Compress)) $qa $sources[0] } '验签失败：签名与内容不符'
     Expect-Throw '错签名：私钥与公钥不配对时拒绝签名' { New-PatchEnvelope (Get-PatchUtf8 '{}') $otherKey $qa.PublicKey } '*不配对*'
     Expect-Throw '错渠道被拒绝' { Test-PatchEntry $entryBytes $fault $sources[0] } '错渠道：*'
-    Expect-Throw '未授权来源被拒绝' { Test-PatchEntry $entryBytes $qa 'http://rogue.test.invalid:21090' } '未授权来源：*'
+    Expect-Throw '未授权来源被拒绝' { Test-PatchEntry $entryBytes $qa 'https://rogue.test.invalid' } '未授权来源：*'
 
     '== 撤回'
     $w = Invoke-PatchSwitch $qa $store $settings 'r1' 4 $testKey 'withdraw'
@@ -214,14 +251,108 @@ try {
         (Get-PatchReadTimeout 11128617) -gt (Get-PatchReadTimeout 10397687) -and (Get-PatchReadTimeout 0) -eq 60) "10397687 字节 → $(Get-PatchReadTimeout 10397687) 秒"
     # 本机只监听不应答：连接建立（系统代为完成握手）但永远等不到响应，两次请求都超时。
     $silent = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $silent.Start(); $port = $silent.LocalEndpoint.Port
+    $httpStore = [pscustomobject]@{ Kind = 'cos'; ReadUrl = "http://127.0.0.1:$port" }
     try {
-        $httpStore = [pscustomobject]@{ Kind = 'ssh'; ReadBase = "http://127.0.0.1:$port" }
         Expect-Throw '回读超时写明文件与超时，并重试一次' { Read-PatchObject $httpStore 'releases/r1/big.bundle' 0 1 } '读取 releases/r1/big.bundle 超时（每次 1 秒，已重试 1 次）*'
         $attempts = 0; while ($silent.Pending()) { $silent.AcceptTcpClient().Dispose(); $attempts++ }
         Check '超时的单个文件共请求两次' ($attempts -eq 2) "$attempts 次"
     } finally { $silent.Stop() }
-    $closed = [pscustomobject]@{ Kind = 'ssh'; ReadBase = "http://127.0.0.1:$port" }
-    Expect-Throw '端口关闭后写明文件与连接失败' { Read-PatchObject $closed 'releases/r1/release.json' 0 10 } '读取 releases/r1/release.json 连接失败*'
+    Expect-Throw '端口关闭后写明文件与连接失败' { Read-PatchObject $httpStore 'releases/r1/release.json' 0 10 } '读取 releases/r1/release.json 连接失败*'
+
+    '== COS 存储：环境与密钥（本机模拟端点、一次性假密钥）'
+    $cos = Read-PatchEnvironment $envFile 't-cos'
+    Check 'cos 环境通过校验（https 主备地址、store.endpoint 指向 127.0.0.1）' ($cos.Problems.Count -eq 0) ($cos.Problems -join '；')
+    Check '存储类型只认 local、cos，ssh 被拒' (Has (Read-PatchEnvironment $envFile 't-ssh').Problems 'store.kind 只支持 local、cos')
+    Check 'cos 环境填 http:// 主地址被拒' (Has (Read-PatchEnvironment $envFile 't-cos-http').Problems 'store.kind=cos 只接受 https:// 的主地址')
+    Check 'store.endpoint 不是 127.0.0.1 被拒' (Has (Read-PatchEnvironment $envFile 't-cos-remote').Problems 'store.endpoint 只允许*')
+    $remote = $cos.PSObject.Copy(); $remote.Store = [pscustomobject]@{ Kind = 'cos'; Bucket = $cos.Store.Bucket; Region = $cos.Store.Region; Endpoint = '' }
+    Expect-Throw '真实桶不接受另给的密钥文件' { Get-PatchStore $remote $cosEnv } '*真实桶的密钥只从*cos.env 读取'
+    Check '真实桶的写入地址由桶与地域组成，回读走主地址' ((Get-PatchStore $remote).WriteUrl -eq 'https://dgame-patch-1250000000.cos.ap-chengdu.myqcloud.com' -and (Get-PatchStore $remote).ReadUrl -eq $sources[0])
+    $missing = Join-Path $work 'absent/cos.env'
+    $message = Get-Thrown { Get-PatchCosCredential ([pscustomobject]@{ CredentialFile = $missing }) }
+    Check '缺 cos.env：只报文件路径和键名' ($message -eq "COS 密钥文件不存在：$missing（需要键 COS_SECRET_ID、COS_SECRET_KEY）") $message
+    $partial = Join-Path $work 'partial.env'; Set-Content -LiteralPath $partial -Value "COS_SECRET_ID=$fakeId" -NoNewline
+    $message = Get-Thrown { Get-PatchCosCredential ([pscustomobject]@{ CredentialFile = $partial }) }
+    Check '缺键：只报文件路径和键名' ($message -eq "COS 密钥文件 $partial 缺少键：COS_SECRET_KEY") $message
+
+    '== COS 存储：Upload'
+    $cosStore = Get-PatchStore $cos $cosEnv
+    $cosLayout = Get-PatchLayout $cos $settings 'c1'
+    $cosEntryKey = $cosLayout.EntryKey
+    New-Sample $build 'c1' 'c1' | Out-Null
+    $pc1 = Plan 'c1' '' $cos
+    Check 'COS 样例通过预览' ($pc1.Problems.Count -eq 0) ($pc1.Problems -join '；')
+    $n = @($pc1.Payload.files).Count + 1
+    $r = Invoke-PatchUpload $pc1 $cosStore $testKey
+    $order = @($mock.Log | Where-Object { $_ -like 'PUT *' } | ForEach-Object { $_.Split(' ')[1] })
+    Check 'Upload 先写全部版本文件，最后写 release.json，不动入口' ($r.Written -eq $n -and $order.Count -eq $n -and $order[-1] -eq $cosLayout.ManifestKey -and -not $mock.Has($cosEntryKey)) "新写 $($r.Written)，最后 $(Split-Path $order[-1] -Leaf)"
+    $read = Read-PatchObject $cosStore "$($cosLayout.ReleaseKey)/$($pc1.Payload.files[0].path)"
+    Check '回读对象的 Cache-Control 是 immutable 长缓存（release.json 同）' ($read.CacheControl -eq $PatchImmutableCache -and $mock.Header($cosLayout.ManifestKey, 'Cache-Control') -eq $PatchImmutableCache) $read.CacheControl
+    Check 'Verify：经公开地址匿名回读，验签、摘要与缓存策略' (Invoke-PatchVerify $cos $cosStore $settings 'c1').Ok
+    $r = Invoke-PatchUpload $pc1 $cosStore $testKey
+    Check '同名同内容跳过' ($r.Written -eq 0 -and $r.Same -eq $n) "跳过 $($r.Same)"
+    $puts = $mock.Puts
+    $other = New-Sample (Join-Path $work 'cb') 'c1' 'c1-again'
+    Expect-Throw '同名不同内容整批拒绝' { Invoke-PatchUpload (Plan 'c1' $other $cos) $cosStore $testKey } '同号异物：*'
+    Check '整批拒绝时一个文件都不写' ($mock.Puts -eq $puts) "PUT $($mock.Puts - $puts) 次"
+    New-Sample $build 'c2' 'c2' | Out-Null
+    $pc2 = Plan 'c2' '' $cos
+    $c2 = Get-PatchLayout $cos $settings 'c2'
+    $mock.FailPutAfter = $mock.Puts + 2
+    Expect-Throw '上传中途失败（第 3 个 PUT 起返回 500）' { Invoke-PatchUpload $pc2 $cosStore $testKey } '写入 * 返回 HTTP 500'
+    $mock.FailPutAfter = -1
+    Check '中途失败后 release.json 不存在' (-not $mock.Has($c2.ManifestKey) -and @($mock.Keys("$($c2.ReleaseKey)/")).Count -eq 2)
+    Expect-Throw '中途失败的版本不能切入口' { Invoke-PatchSwitch $cos $cosStore $settings 'c2' 1 $testKey } '*未通过回读核验*缺件：release.json*'
+    $r = Invoke-PatchUpload $pc2 $cosStore $testKey
+    Check '重跑补齐：已写的跳过' ($r.Same -eq 2 -and $r.Written -eq @($pc2.Payload.files).Count - 1) "新写 $($r.Written)，跳过 $($r.Same)"
+    Check '补齐后 Verify 通过' (Invoke-PatchVerify $cos $cosStore $settings 'c2').Ok
+    $victim = "$($c2.ReleaseKey)/$($pc2.Payload.files[0].path)"
+    $mock.Put($victim, $mock.Body($victim))
+    $v = Invoke-PatchVerify $cos $cosStore $settings 'c2'
+    Check '缓存头不是 immutable 长缓存的对象被 Verify 发现' ((-not $v.Ok) -and (Has $v.Problems '缓存策略：*')) ($v.Problems -join '；')
+    $wrongEnv = Join-Path $work 'wrong.env'
+    Set-Content -LiteralPath $wrongEnv -Value "COS_SECRET_ID=$fakeId`nCOS_SECRET_KEY=$([Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(16)))" -NoNewline
+    Expect-Throw '签名不对的写入被拒（403）' { Publish-PatchObjects (Get-PatchStore $cos $wrongEnv) ([ordered]@{ "$($cosLayout.Prefix)/x.bin" = [byte[]] @(1) }) } '写入 * 返回 HTTP 403'
+    $rejected = @($mock.Rejected)
+    Check '模拟端点独立验签：只有错密钥那次被拒' ($rejected.Count -eq 1 -and $rejected[0] -eq 'signature') ($rejected -join ',')
+
+    '== COS 存储：入口比较后替换（本机发布锁加写前比对）'
+    Expect-Throw 'Switch 代次必须是当前 +1' { Invoke-PatchSwitch $cos $cosStore $settings 'c1' 2 $testKey } '代次不符*'
+    $ce = Invoke-PatchSwitch $cos $cosStore $settings 'c1' 1 $testKey
+    Check 'Switch 到代次 1，入口 no-cache' ($ce.generation -eq 1 -and $mock.Header($cosEntryKey, 'Cache-Control') -eq $PatchEntryCache) $mock.Header($cosEntryKey, 'Cache-Control')
+    New-Sample $build 'c3' 'c3' | Out-Null
+    Invoke-PatchUpload (Plan 'c3' '' $cos) $cosStore $testKey | Out-Null
+    $entryPuts = { @($mock.Log | Where-Object { $_ -like "PUT $cosEntryKey *" }).Count }
+    Expect-Throw '比较与写入之间入口被改动：本次放弃' {
+        Invoke-PatchSwitch $cos $cosStore $settings 'c3' 2 $testKey -BeforeCommit { Invoke-PatchSwitch $cos $cosStore $settings 'builtin' 2 $testKey 'withdraw' | Out-Null }
+    } '并发切换：*'
+    $now = Read-PatchCurrentEntry $cos $cosStore $settings
+    Check '放弃时不写入：入口只有先提交的那次' ($now.Generation -eq 2 -and $now.Entry.release -eq 'builtin' -and (& $entryPuts) -eq 2) "代次 $($now.Generation) → $($now.Entry.release)，入口 PUT $(& $entryPuts) 次"
+    $lock = Join-Path ([IO.Path]::GetTempPath()) ('dgame-patch-entry-' + (Get-PatchSha256 (Get-PatchUtf8 "$($cosStore.WriteUrl)/$cosEntryKey")).Substring(0, 16) + '.lock')
+    $held = [IO.FileStream]::new($lock, 'OpenOrCreate', 'Write', 'None', 1, 'DeleteOnClose')
+    try { Expect-Throw '本机发布锁被占用时不写入' { Invoke-PatchSwitch $cos $cosStore $settings 'c3' 3 $testKey } '入口被占用：*' } finally { $held.Dispose() }
+    Check '锁被占用时入口没有写入' ((& $entryPuts) -eq 2)
+    $mock.FailReadbackKey = $cosEntryKey; $mock.FailReadbackCount = 1
+    $cli = Invoke-Publish @('-Action', 'Switch', '-Environment', 't-cos', '-Release', 'c3', '-Generation', '3', '-EnvironmentFile', $envFile, '-KeyFile', $testKey, '-CosEnvFile', $cosEnv)
+    $mock.FailReadbackKey = $null
+    Check '写后回读确认失败：退出码 3，提示先 Status' ($cli.Code -eq 3 -and $cli.Text -match '状态未知' -and $cli.Text.Contains('先 -Action Status')) "退出码 $($cli.Code)"
+    $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 't-cos', '-EnvironmentFile', $envFile)
+    Check 'Status 查到真实状态：代次 3 已切到 c3，入口 no-cache' ($cli.Code -eq 0 -and $cli.Text -match '代次 3，publish → c3' -and $cli.Text -match '入口 no-cache') "退出码 $($cli.Code)"
+    $ce = Invoke-PatchSwitch $cos $cosStore $settings 'c1' 4 $testKey 'withdraw'
+    Check 'Withdraw 以代次 4 指回已保留的 c1' ($ce.generation -eq 4 -and (Read-PatchCurrentEntry $cos $cosStore $settings).Entry.release -eq 'c1' -and @($ce.withdrawn) -contains 'c3')
+
+    '== COS 存储：权限探测（不破坏数据）'
+    $absent = "$($cosLayout.Prefix)/permission-probe.absent"
+    $probe = @(Test-PatchCosPermission $cosStore $absent)
+    Check '三项都是 403：带签名列目录、匿名 GET 桶根、带签名 DELETE 不存在的键' (@($probe | Where-Object Status -ne 403).Count -eq 0) (($probe | ForEach-Object { "$($_.Name) $($_.Status)" }) -join '；')
+    $mock.AllowList = $true; $mock.AllowDelete = $true
+    $probe = @(Test-PatchCosPermission $cosStore $absent)
+    $mock.AllowList = $false; $mock.AllowDelete = $false
+    Check '权限过宽能被发现：列目录 200、DELETE 204' ($probe[0].Status -eq 200 -and $probe[1].Status -eq 403 -and $probe[2].Status -eq 204) (($probe | ForEach-Object { "$($_.Name) $($_.Status)" }) -join '；')
+    Expect-Throw '探测键已存在时不发 DELETE' { Test-PatchCosPermission $cosStore $cosEntryKey } '探测键 * 已存在*'
+    Check '探测没有删掉任何对象' (@($mock.Log | Where-Object { $_ -like 'DELETE *' -and $_ -notlike "DELETE $absent *" }).Count -eq 0 -and $mock.Has($cosEntryKey))
+    $hits = Get-SecretHits @($fakeId, $fakeKey) @($work)
+    Check '本次输出、报错、暂存与预览产物里检索不到假密钥值' ($hits -eq 0) "命中 $hits"
 
     '== 下载端协议一致（编译客户端 PatchProtocol.cs，读上面发布端写出的入口与清单）'
     $clientSource = Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Module/PatchModule/PatchProtocol.cs'
@@ -276,7 +407,7 @@ try {
     Check 'Preview 列出 BuildAssetBundles 参数' (@($params | Where-Object { -not $text.Contains($_) }).Count -eq 0)
     $blocks = @($out | Where-Object { "$_" -like '  BLOCK *' })
     Check 'Preview 只读且结论明确（工作区不干净时只因此阻止）' (($text -match '结论          可以上传') -or ($blocks.Count -eq 1 -and $blocks[0] -like '*工作区有未提交改动*')) ($blocks -join '；')
-    Check 'Preview 输出不含补丁地址' (-not $text.Contains('patch.test.invalid') -and -not $text.Contains('192.0.2.20'))
+    Check 'Preview 输出不含补丁地址' (-not $text.Contains('patch.test.invalid') -and -not $text.Contains('patch-b.test.invalid'))
     $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Status -Environment t-qa -EnvironmentFile $envFile 2>&1
     Check 'Status 读出当前入口' ((($out -join "`n") -match '代次 5，withdraw → builtin') -and $LASTEXITCODE -eq 0)
 
@@ -287,9 +418,64 @@ try {
         Check 'B1 构建物：热更 5、AOT 11 齐全' ($b1.Hot.Count -eq 5 -and $b1.Aot.Count -eq 11)
         Check 'B1 构建物：清单外的 Assembly-CSharp、YooAsset bytes 被拒绝投放' ((Has $b1.Problems '*Assembly-CSharp.dll 不在加载清单*') -and (Has $b1.Problems '*YooAsset.dll 不在加载清单*') -and @($b1.Problems).Count -eq 2) ($b1.Problems -join '；')
     } else { "SKIP B1 构建物不在本机：$B1Source" }
+
+    if ($RealBucket) {
+        '== 真实桶 qa-cos-test 一轮（真实上传密钥、模拟样例、测试专用签名密钥）'
+        $real = Read-PatchEnvironment $PatchEnvironmentDefault 'qa-cos-test'
+        $realStore = Get-PatchStore $real
+        Check '真实环境 qa-cos-test 通过校验（cos、https、无模拟端点）' ($real.Problems.Count -eq 0 -and $realStore.Kind -eq 'cos' -and -not $realStore.Mock -and $real.Channel -eq 'qa-cos-test') ($real.Problems -join '；')
+        if ($script:failed -gt 0) { throw '真实环境不符，不连真实桶' }
+        $proxied = @([Net.Dns]::GetHostAddresses(([Uri] $realStore.WriteUrl).Host) | Where-Object { $_.ToString() -match '^198\.(18|19)\.' }).Count -gt 0
+        "INFO 网络：开发机$(if ($proxied) { '经代理（fake-ip 198.18.0.0/15）' } else { '直连' })访问 COS"
+        foreach ($p in Test-PatchCosPermission $realStore "$($settings.ProjectName)/$PatchPlatform/qa-cos-probe/permission-probe-$([Guid]::NewGuid().ToString('N')).absent") {
+            if ($p.Status -eq 403) { Check "权限探测 $($p.Name)" $true 'HTTP 403' }
+            else { "BLOCKED 权限探测 $($p.Name)：HTTP $($p.Status)，预期 403（交用户在控制台调整，不扩权）"; $script:blocked++ }
+        }
+        # 测试专用签名密钥（仓库外，只签 qa-cos-test 的模拟样例）：入口代次跨次运行递增，所以首次生成后复用。
+        $realKey = Join-Path $HOME '.dgame-patch/test-keys/qa-cos-test.pem'
+        $realPublic = Join-Path $HOME '.dgame-patch/test-keys/qa-cos-test.public.xml'
+        if (-not (Test-Path -LiteralPath $realKey)) {
+            New-Item -ItemType Directory -Path (Split-Path $realKey) -Force | Out-Null
+            $rsa = [Security.Cryptography.RSA]::Create(3072)
+            Set-Content -LiteralPath $realKey -Value $rsa.ExportPkcs8PrivateKeyPem() -NoNewline
+            Set-Content -LiteralPath $realPublic -Value $rsa.ToXmlString($false) -NoNewline
+        }
+        $realEnvFile = Join-Path $work 'real-environments.json'
+        [ordered]@{
+            allowedSources = $real.AllowedSources; stageRoot = (Join-Path $work 'stage'); publicKey = $realPublic
+            environments = [ordered]@{ 'qa-cos-test' = [ordered]@{ channel = $real.Channel; environment = $real.Environment; main = $real.Main; fallback = $real.Fallback
+                store = @{ kind = 'cos'; bucket = $real.Store.Bucket; region = $real.Store.Region }; buildRoot = (Join-Path $work 'real-build'); base = $base; development = $false } }
+        } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $realEnvFile
+        $t = Read-PatchEnvironment $realEnvFile 'qa-cos-test'
+        $tStore = Get-PatchStore $t
+        if ((Get-PatchLayout $t $settings '').Prefix -ne "$($settings.ProjectName)/$PatchPlatform/qa-cos-test" -or $t.Problems.Count -gt 0) { throw "真实桶一轮只写 qa-cos-test 前缀：$($t.Problems -join '；')" }
+        $release = 'cos-test-' + (Get-Date).ToString('yyyyMMdd-HHmmss')
+        New-Sample (Join-Path $work 'real-build') $release 'real' | Out-Null
+        $plan = New-PatchPlan $t $settings $release '' -AllowDirty -FrozenRoot $frozen
+        Check '真实桶样例通过预览' ($plan.Problems.Count -eq 0) ($plan.Problems -join '；')
+        $up = Invoke-PatchUpload $plan $tStore $realKey
+        Check "Upload：$release 的 $(@($plan.Payload.files).Count) 个版本文件与 release.json 写入，入口不动" ($up.Written -eq @($plan.Payload.files).Count + 1) "新写 $($up.Written)，跳过 $($up.Same)"
+        $v = Invoke-PatchVerify $t $tStore $settings $release
+        Check 'Verify：经公开 HTTPS 匿名回读，验签、摘要与 immutable 长缓存' $v.Ok ($v.Problems -join '；')
+        $g = (Read-PatchCurrentEntry $t $tStore $settings).Generation + 1
+        $e = Invoke-PatchSwitch $t $tStore $settings $release $g $realKey
+        Check "Switch：代次 $g → $release" ($e.generation -eq $g -and $e.release -eq $release)
+        $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 'qa-cos-test', '-EnvironmentFile', $realEnvFile)
+        Check 'Status：入口与清单一致，入口 no-cache' ($cli.Code -eq 0 -and $cli.Text -match "代次 $g，publish → $release" -and $cli.Text -match '入口 no-cache' -and $cli.Text -match '入口与清单一致') "退出码 $($cli.Code)"
+        $e = Invoke-PatchSwitch $t $tStore $settings 'builtin' ($g + 1) $realKey 'withdraw'
+        Check "Withdraw builtin：代次 $($g + 1)" ($e.generation -eq $g + 1 -and $e.release -eq 'builtin' -and @($e.withdrawn) -contains $release)
+        $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 'qa-cos-test', '-EnvironmentFile', $realEnvFile)
+        Check '终态入口指向 builtin' ($cli.Code -eq 0 -and $cli.Text -match "代次 $($g + 1)，withdraw → builtin" -and $cli.Text -match '入口指向 APK 内置基线') "退出码 $($cli.Code)"
+        "INFO 真实桶写入：$($settings.ProjectName)/$PatchPlatform/qa-cos-test/ 下发布号 $release 与入口，未删除对象"
+        $credential = Get-PatchCosCredential $tStore
+        $hits = Get-SecretHits @($credential.Id, $credential.Key) @($work)
+        Check '本次输出、报错、暂存与预览产物里检索不到真实密钥值' ($hits -eq 0) "命中 $hits"
+    }
 } finally {
+    if (Get-Variable mock -ErrorAction SilentlyContinue) { $mock.Dispose() }
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
-if ($script:failed -gt 0) { "结论：$($script:failed) 项失败"; exit 1 }
+if ($script:failed -gt 0) { "结论：$($script:failed) 项失败$(if ($script:blocked) { "，$($script:blocked) 项 BLOCKED" })"; exit 1 }
+if ($script:blocked -gt 0) { "结论：其余通过，$($script:blocked) 项 BLOCKED"; exit 2 }
 '结论：全部通过'
 exit 0

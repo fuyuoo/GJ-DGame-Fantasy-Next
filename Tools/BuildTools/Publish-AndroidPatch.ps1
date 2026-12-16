@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)] [ValidateSet('Preview', 'Upload', 'Verify', 'Switch', 'Status', 'Withdraw', 'NewKey', 'Serve')] [string] $Action,
+    [Parameter(Mandatory)] [ValidateSet('Preview', 'Upload', 'Verify', 'Switch', 'Status', 'Withdraw', 'NewKey')] [string] $Action,
     # 发布环境别名（见 Patch/patch-environments.sample.json），NewKey 不需要。
     [string] $Environment = '',
     # 发布号（候选号），同时是 YooAsset PackageVersion；Withdraw 时为要回到的已保留版本或 builtin。
@@ -12,8 +12,8 @@ param(
     [string] $Fault = '',
     [string] $EnvironmentFile = '',
     [string] $KeyFile = '',
-    # 测试服 HTTP 端口未放行时，经 ssh -L 转发到本机后用 http://127.0.0.1:<端口> 回读。
-    [string] $ReadBase = '',
+    # 只给本机模拟 COS 端点（store.endpoint）的测试用一次性假密钥；真实桶的密钥只从 ~/.dgame-cos/cos.env 读取。
+    [string] $CosEnvFile = '',
     # Preview、Upload：候选 PlayVersion 默认须与底包快照（<FrozenRoot>/<底包版本>/snapshot.json）记下的相同，B2 不改规则；
     # B3 改规则时显式放行。
     [switch] $AllowRuleChange,
@@ -23,12 +23,12 @@ param(
 # Android 整版补丁的签名发布清单（#295）。各步分开执行，每步先说明目标与影响：
 #   Preview  只读：核对构建物（AOT 元数据、PlayVersion 与底包相同），组装清单，列出地址、构建参数与后续步骤；不上传、不切入口、不用私钥。
 #   Upload   把版本文件写入发布目录的 releases/<发布号>/（不可覆盖，同号异物拒绝），签名清单最后写；不动入口。
-#   Verify   从发布目录（测试服经 HTTP）回读清单与每个文件，核对签名、长度、摘要与缓存策略。
+#   Verify   从发布目录（COS 经主地址的公开 HTTPS）回读清单与每个文件，核对签名、长度、摘要与缓存策略。
 #   Switch   入口代次 +1 指向已核验的版本；入口在操作期间变化即放弃。超时或回读未确认时先 Status，不重放。
 #   Status   读入口并验签，核对它指向的清单。
 #   Withdraw 入口代次 +1 指回已保留的完整版本或 builtin（APK 内置基线），旧文件全部保留。
 #   NewKey   生成签名密钥：私钥写仓库外（默认 ~/.dgame-keystore），公钥写 Patch/patch-signing.public.xml；已有则拒绝。
-#   Serve    在测试服安装只读 HTTP 服务（store.kind=ssh）。
+# store.kind：local 为本机隔离目录；cos 为 COS 桶，写入用 ~/.dgame-cos/cos.env 的密钥签名，密钥不打印、不落盘。
 # 退出码：0 成功；1 阻止或失败；3 状态未知（先 Status）。
 . (Join-Path $PSScriptRoot 'Patch/AndroidPatch.Common.ps1')
 if (-not $EnvironmentFile) { $EnvironmentFile = $PatchEnvironmentDefault }
@@ -50,8 +50,8 @@ if ($Action -eq 'NewKey') {
 if (-not $Environment) { throw "-Action $Action 需要 -Environment" }
 $settings = Read-PatchUnitySettings
 $target = Read-PatchEnvironment $EnvironmentFile $Environment
-$store = Get-PatchStore $target $ReadBase
-$storeLabel = if ($store.Kind -eq 'local') { "本机目录 $($store.Root)" } else { "测试服 $($store.Alias):$($store.Root)（HTTP 端口 $($store.Port)）" }
+$store = Get-PatchStore $target $CosEnvFile
+$storeLabel = if ($store.Kind -eq 'local') { "本机目录 $($store.Root)" } elseif ($store.Mock) { 'COS 本机模拟端点' } else { "COS 桶 $($store.Bucket)（$($store.Region)）" }
 "环境别名      $Environment（渠道 $($target.Channel)，环境 $($target.Environment)，平台 $PatchPlatform）"
 "发布目录      $storeLabel"
 
@@ -132,12 +132,12 @@ bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
     'Verify' {
         if (-not $Release) { throw '-Action Verify 需要 -Release' }
         $layout = Get-PatchLayout $target $settings $Release
-        "读取地址      $(if ($store.Kind -eq 'local') { '本机目录' } elseif ($ReadBase) { "$ReadBase（端口转发）" } else { '<主地址>' })"
+        "读取地址      $(if ($store.Kind -eq 'local') { '本机目录' } elseif ($store.Mock) { '本机模拟端点' } else { '<主地址>（公开 HTTPS 匿名读，不跟随重定向）' })"
         "模拟请求      $(($layout.RequestFiles + 'release.json' | ForEach-Object { Format-PatchUrl "$($layout.ReleaseKey)/$_" }) -join '、')"
         "备用地址      同一组键：$(Format-PatchUrl $layout.ReleaseKey '<备地址>')/…"
         $verify = Invoke-PatchVerify $target $store $settings $Release
         if (-not $verify.Ok) { '结论          核验失败'; Write-Problems $verify.Problems; exit 1 }
-        "结论          通过：清单验签、归属与 $($verify.Files) 个文件的长度、摘要$(if ($store.Kind -eq 'ssh') { '、缓存策略' })一致（清单 sha256 $($verify.ManifestSha.Substring(0, 16))）"
+        "结论          通过：清单验签、归属与 $($verify.Files) 个文件的长度、摘要$(if ($store.Kind -eq 'cos') { '、immutable 长缓存' })一致（清单 sha256 $($verify.ManifestSha.Substring(0, 16))）"
     }
     { $_ -in 'Switch', 'Withdraw' } {
         if (-not $Release -or $Generation -le 0) { throw "-Action $Action 需要 -Release 与 -Generation" }
@@ -157,23 +157,12 @@ bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
         if (-not $current.Exists) { '结论          未投放（入口不存在）'; exit 0 }
         $e = $current.Entry
         "入口          代次 $($e.generation)，$($e.action) → $($e.release)，已撤回 [$($e.withdrawn -join ', ')]，上一代 $(if ($e.previous) { "$($e.previous.generation) → $($e.previous.release)" } else { '无' })"
-        if ($store.Kind -eq 'ssh') { "缓存策略      入口 $($current.CacheControl)" }
+        if ($store.Kind -eq 'cos') { "缓存策略      入口 $($current.CacheControl)" }
         if ($e.release -eq 'builtin') { '结论          入口指向 APK 内置基线'; exit 0 }
         $manifest = Read-PatchObject $store "$((Get-PatchLayout $target $settings '').Prefix)/$($e.manifest)"
         if (-not $manifest -or (Get-PatchSha256 $manifest.Bytes) -ne $e.manifestSha256) { '结论          入口指向的清单缺失或摘要不符'; exit 1 }
         $payload = (Read-PatchEnvelope $manifest.Bytes $target.PublicKey).Data
         "结论          入口与清单一致：$($payload.release)，规则 $($payload.rules.playVersion)，提交 $($payload.commit.Substring(0, 10))"
-    }
-    'Serve' {
-        if ($store.Kind -ne 'ssh') { throw 'Serve 只用于 store.kind=ssh' }
-        "目标          $($store.Alias) 安装 dgame-patch-http（只读，TCP $($store.Port)，根 $($store.Root)）；不动其他服务"
-        $remote = '/tmp/dgame-patch-http-' + [Guid]::NewGuid().ToString('N') + '.py'
-        scp -q -o BatchMode=yes $PatchHttpScript "$($store.Alias):$remote"
-        if ($LASTEXITCODE -ne 0) { '结论          scp 失败'; exit 1 }
-        $result = Invoke-PatchRemote $store @('serve', $store.Root, "$($store.Port)", $remote)
-        $result.Lines
-        if ($result.Code -ne 0 -or -not ($result.Lines -contains 'service active')) { '结论          服务未就绪'; exit 1 }
-        '结论          服务已启动；端口未放行前用 ssh -L 转发后加 -ReadBase 回读'
     }
 }
 exit 0

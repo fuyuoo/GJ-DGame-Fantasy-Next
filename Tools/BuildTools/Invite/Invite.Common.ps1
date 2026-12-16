@@ -216,7 +216,7 @@ function Write-InvitePlan($Plan) {
     foreach ($port in $Plan.Ports) { "  $($port.Proto) $($port.Port)  $(if ($port.Scope -eq 'outer') { "只绑$($Plan.Entry)" } else { '只绑本机' })  $($port.Use)" }
     if ($Plan.Plain) { '接入方式      公网明文：口令与登录令牌不加密，仅限本轮内部测试（#282 偏差），云厂商防火墙只放两个 KCP UDP 端口' }
     "服务          $($Plan.MongoService)（私有 MongoDB，用户 $($Plan.Service)-db）→ $($Plan.Service)（Release -g 1，用户 $($Plan.Service)）"
-    "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，补丁（只读，B2 用）$($Plan.Root)/patch，运行环境与签发材料 /etc/$($Plan.Service)"
+    "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，运行环境与签发材料 /etc/$($Plan.Service)"
     "版本协商绑定  $(if ($Plan.Binding.Count) { $Plan.Binding -join '，' } else { '无' })"
     "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"
     '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：current 指回上一版本后重启游戏单元，存档不回滚'
