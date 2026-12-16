@@ -77,7 +77,7 @@ disable-model-invocation: true
 
 ## 6. 合并
 
-1. 仓库暂无 CI，以第 5 步门槛报告的 passed 为准；PR 推送后又有新提交时重跑同一条命令（只改了 `*.md` 时它自动引用上次通过的结果）。
+1. 仓库暂无 CI，以第 5 步门槛报告的 passed 为准；PR 推送后又有新提交时重跑同一条命令。只改了 `*.md` 时它引用上次通过的服务端与 Unity 步骤，pre-merge 照跑（约 5 分钟），仍按后台写法运行。
 2. 门槛满足：`gh pr merge <号> -R fuyuoo/GJ-DGame-Fantasy-Next --merge --delete-branch`，保留各票提交并删除工作分支；然后切回 `main` 并拉取，确认 PR 状态为 MERGED、合并提交是本地 `main` 的祖先，且 spec issue 已关闭。
 3. 同一失败修两轮仍不过时停下，向用户报告，不合并。
 
