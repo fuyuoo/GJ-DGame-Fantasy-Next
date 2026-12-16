@@ -19,7 +19,7 @@ disable-model-invocation: true
 按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行、merger 步骤和委派范围：
 
 - 核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 spec 写明的起点（默认 `main`）在本线 checkout 建集成分支 `feat/<spec号>-<短名>`，不另建 worktree（开发线见 matt-workflow「开发线」）。集成分支已存在时切过去续跑，跳过下一条。
-- **基线**：派第一张票前，在分支起点运行合并门槛 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（见 matt-workflow「合并门槛」），结果写成 spec 评论，第一行 `基线：<SHA> passed|failed|blocked`。自上次通过门槛只改了 `*.md` 时，门槛引用那次的服务端与 Unity 步骤，pre-merge 照跑（超过 3 分钟），仍按后台写法运行。failed 或 blocked 就停下，由用户决定先修 `main`、补环境还是带着已知失败开工。
+- **基线**：派第一张票前确认分支起点的门槛结果。起点是 `main` 上经入口合入的 PR 合并提交时，引用该 PR 记录的合并门槛结果（报告路径与提交号，见 matt-workflow「验证原则」），不重跑；`main` 上有入口外的合入（不经入口的 PR 或直接推送），或引用不到通过的结果时，才在起点运行合并门槛 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（见 matt-workflow「合并门槛」）。结果写成 spec 评论，第一行 `基线：<SHA> passed|failed|blocked`，引用时其后写 `引用 <PR 号或 run-id>`。failed 或 blocked 就停下，由用户决定先修 `main`、补环境还是带着已知失败开工。
 - 票据调度留在编排者自己手里，不交给实现子代理。编排者只读 spec 的 Tickets、验收与未决项几节，票的正文交给实现子代理读。每张票交给一个全新的实现子代理，正文按 matt-workflow「短委派」；上一个子代理提交并经复核后再派下一个。
 - 派发需要生成 UI 绑定的工单时，在“本票注意”中写清已有授权覆盖的 Prefab 和生成文件。通过[本线 Unity CLI](../unity-cli/SKILL.md) 调用 [`GenerateBindings`](../dgame-dev/references/ui-patterns.md#生成器入口) 更新绑定，用 `CheckBindings` 复核，禁止手改生成文件。
 - 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket，证据评论缺「工具摩擦：」行（没有时写「无」）就让子代理补上；回报或证据里有与 spec 冲突的已知缺口时不关票，让子代理修完再复核（编排者在主会话时用 SendMessage 续跑同一子代理；编排者自己是被派出的子代理时收不到续跑的完成信号，改为新派一个前台子代理，正文给出前一个的回报要点和工作区状态）；证据评论里的「另行处理」逐条分流：以「工具摩擦：」开头的条目留在证据评论、不转出，由 repo-maintain 复盘统一分流（见 matt-workflow「工具摩擦」）；明显属于某个已开放 issue 或已排批次的问题，评论到该 issue 并写来源票；跨批次、需要设计才能定的问题才开 issue（标 `needs-triage`，正文写来源票）；其余注明不处理的原因。
@@ -30,7 +30,7 @@ disable-model-invocation: true
 
 有票 blocked 时停下，向用户报告原因和已完成范围，不进入后续步骤。
 
-完成条件：双轴评审已完成，问题已修复或记录在 spec；spec 下全部 tickets（含整局验收票）已按证据关闭，spec 全部必需验收已通过。
+完成条件：双轴评审已完成，问题已修复或记录在 spec；spec 下全部 tickets（含整局验收票）已按证据关闭，spec 全部必需验收已通过（注明“合并前门槛”的由合入时的门槛报告给证据）。
 
 ## 2. 设计对齐
 
