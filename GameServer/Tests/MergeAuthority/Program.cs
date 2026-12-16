@@ -8,6 +8,9 @@ using Fantasy.Network;
 using Fantasy.Tasks;
 using GameLogic;
 using GameProto;
+using Hotfix;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
 if (args is ["--check-deployment-config"])
     Environment.Exit(DeploymentConfigCheck.SelfTest());
@@ -193,25 +196,35 @@ Client.Run(async () =>
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
 
-    foreach (var (kind, data) in new[]
+    // 笔迹放错指令、截断、单条超过 MaxBytes，以及一批两条笔迹（#438，每批至多一条）：Gate 回 UnsupportedCommand，存档不变。
+    // Game 的同一准入由 MergeContract 直接核对（Gate 先拒，KCP 到不了 Game）。
+    foreach (var (batch, check) in new[]
     {
-        (MergeCommandType.Sell, ScheduleInk.Flower.Copy()),
-        (MergeCommandType.RecordSchedulePhoto, new byte[] { 1, 2, 1 }),
-        (MergeCommandType.RecordSchedulePhoto, new byte[ScheduleInk.MaxBytes + 1])
+        (new[] { (MergeCommandType.Sell, ScheduleInk.Flower.Copy()) }, "错误位置"),
+        (new[] { (MergeCommandType.RecordSchedulePhoto, new byte[] { 1, 2, 1 }) }, "截断"),
+        (new[] { (MergeCommandType.RecordSchedulePhoto, new byte[ScheduleInk.MaxBytes + 1]) }, "单条超过 MaxBytes"),
+        (new[] { (MergeCommandType.RecordSchedulePhoto, ScheduleInk.Flower.Copy()), (MergeCommandType.RecordSchedulePhoto, ScheduleInk.Flower.Copy()) },
+            "一批两条笔迹")
     })
     {
         var malformed = C2G_MergeCommandRequest.Create();
         malformed.PlayVersion = version;
         malformed.Branch = branch;
-        var bad = CSMergeOperation.Create();
-        bad.Sequence = 1;
-        bad.LogicalTime = first.LogicalTime;
-        bad.Kind = (int)kind;
-        bad.Ink = data;
-        malformed.Commands.Add(bad);
+        for (int index = 0; index < batch.Length; index++)
+        {
+            var bad = CSMergeOperation.Create();
+            bad.Sequence = index + 1;
+            bad.LogicalTime = first.LogicalTime;
+            bad.Kind = (int)batch[index].Item1;
+            bad.Ink = batch[index].Item2;
+            malformed.Commands.Add(bad);
+        }
         using var rejected = await CallCommand(gate, malformed);
         Require(rejected.Status == MergePlayStatus.UnsupportedCommand && rejected.Snapshot == null &&
-            rejected.Rejections.Count == 0 && rejected.Events.Count == 0, "签名载荷-错误位置、截断或超长不确认序号");
+            rejected.Rejections.Count == 0 && rejected.Events.Count == 0, $"签名载荷-{check}：Gate 回 UnsupportedCommand，不确认序号");
+        using var unchanged = await Open(gate, version);
+        Require(unchanged.Status == MergePlayStatus.Success && unchanged.Branch == branch &&
+            StateMatches(unchanged.Snapshot, replay.Initial, 0), $"签名载荷-{check}：确认序号仍为 0，存档状态与摘要同开局");
     }
 
     // 未知的指令类型（99）和多余参数（出售带了第二个参数）都不确认序号、不改存档。
@@ -379,7 +392,131 @@ Client.Run(async () =>
             "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态和摘要与首次确认相同");
 
     await ProductionOnlyThreeDays();
+    await HandwrittenSignature();
 });
+
+// 另注册一个账号并进入 Gate，返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
+async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene)
+{
+    var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
+    var register = C2A_RegisterRequest.Create();
+    register.UserName = userName + suffix;
+    register.Password = password;
+    using (var registered = await authentication.Call(register))
+        Require(registered is A2C_RegisterResponse { ErrorCode: 0 }, $"{scene}-另注册新账号");
+    var login = C2A_LoginRequest.Create();
+    login.UserName = userName + suffix;
+    login.Password = password;
+    using var loginResponse = await authentication.Call(login);
+    Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, $"{scene}-新账号认证");
+    var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
+    return (gate, await LoginGate(gate, (A2C_LoginResponse)loginResponse!));
+}
+
+// 有效手写签名（#438）：另注册账号，客户端确认账本按纯生产选步走到签名日，签名换成满额手写笔迹（MaxBytes 字节）。
+// 账本逐批经 Gate→Game 提交，每批拒绝码与摘要和本地重放一致才确认；重开后照片的笔迹字节不变。
+// 记录签名那次写档的存档字节数，以及领取后回执窗口全是签名后状态时的字节数（存档在 MongoDB 的 BSON 大小）。
+async FTask HandwrittenSignature()
+{
+    var (gate, role) = await NewAccount("_s", "手写签名");
+    var rules = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(ConfigSystem.ResolveConfigRoot())));
+    using var opened = await Open(gate, version);
+    Require(opened.Status == MergePlayStatus.Success && opened.Snapshot is { ConfirmedSequence: 0 } && rules.PlayVersion == version,
+        "手写签名-新账号开局，本地规则与服务器同版");
+    var ledger = new MergeConfirmationLedger(allowGm: false);
+    ledger.Adopt(MergeGame.Restore(rules, opened.Snapshot.State), 0, opened.Snapshot.Digest);
+    long now = opened.ServerTime;
+    var hand = FullInk();
+    Require(hand.Copy().Length == ScheduleInk.MaxBytes, $"手写签名-笔迹 {ScheduleInk.MaxStrokes} 笔、{ScheduleInk.MaxPoints} 点，正好 MaxBytes");
+    int signDay = 0;
+    while (signDay == 0)
+    {
+        var command = ProductionStepPicker.Next(rules, ledger.Project(now))
+            ?? throw new InvalidOperationException($"手写签名-固定时间选步在第 {ledger.State.Day} 天没有可做的事");
+        if (command.Kind == MergeCommandType.RecordSchedulePhoto && command.Ink != null)
+        {
+            signDay = command.A;
+            command = MergeCommand.RecordSchedulePhoto(command.A, command.B, hand);
+        }
+        if (!ledger.Submit(command, now).Accepted)
+            throw new InvalidOperationException($"手写签名-本地拒绝 {command.Kind}");
+    }
+
+    long commands = ledger.PendingCount;
+    int batches = 0;
+    while (ledger.PendingCount > 0)
+    {
+        var batch = ledger.TakeBatch();
+        batches++;
+        using var confirmed = await SubmitPending(gate, opened.Branch, batch);
+        if (!(confirmed.Status == MergePlayStatus.Success && confirmed.Rejections.Count == batch.Length &&
+              confirmed.Snapshot?.ConfirmedSequence == batch[^1].Sequence &&
+              ledger.Confirm(confirmed.Rejections, confirmed.Snapshot.Digest)))
+            Require(false, $"手写签名-第 {batches} 批（序号 {batch[0].Sequence}–{batch[^1].Sequence}）拒绝码与摘要和本地账本重放一致");
+    }
+    Require(ledger.ConfirmedSequence == commands,
+        $"手写签名-{commands} 条指令分 {batches} 批经 Gate→Game 确认，最后一条是第 {signDay} 天的满额手写签名，每批回执与本地账本一致");
+    int signedBytes = await SaveBytes(role);
+
+    using var reopened = await Open(gate, version);
+    var photo = MergeGame.Restore(rules, reopened.Snapshot.State).State.Photos.Single(item => item.Day == signDay);
+    Require(reopened.Status == MergePlayStatus.Success && reopened.Snapshot.ConfirmedSequence == commands &&
+        photo.Ink != null && photo.Ink.Copy().AsSpan().SequenceEqual(hand.Copy()),
+        "手写签名-重开后从存档恢复，照片的笔迹字节与提交时相同");
+
+    // 领取并换天，再用被拒的领取填满回执窗口：每条回执都存签名后的完整状态。
+    var local = MergeGame.Restore(rules, reopened.Snapshot.State);
+    var fill = Enumerable.Range(1, MergeGame.MaxCommandsPerBatch)
+        .Select(offset => (Sequence: commands + offset, Time: now, Command: MergeCommand.ClaimDayReward())).ToArray();
+    var expected = fill.Select(item => (int)local.Submit(item.Command, item.Sequence, item.Time).Rejection).ToArray();
+    using (var filled = await SubmitPending(gate, reopened.Branch, fill))
+        Require(filled.Status == MergePlayStatus.Success && filled.Rejections.SequenceEqual(expected) &&
+            expected[0] == (int)MergeRejection.None && filled.Snapshot?.Digest == local.ComputeStateDigest(fill[^1].Sequence),
+            $"手写签名-领取换天后 {fill.Length - 1} 条领取被拒，回执窗口 {MergeGame.MaxCommandsPerBatch} 条都在签名之后，摘要与本地一致");
+    int windowBytes = await SaveBytes(role);
+    Console.WriteLine($"写档字节：签名那次 {signedBytes}，回执窗口全在签名后 {windowBytes}，" +
+        $"玩法状态 {reopened.Snapshot.State.Length}，笔迹 {ScheduleInk.MaxBytes}");
+}
+
+// 满额手写笔迹：MaxStrokes 笔、共 MaxPoints 点，相邻点不重复、坐标不越界。
+static ScheduleInk FullInk()
+{
+    int points = ScheduleInk.MaxPoints / ScheduleInk.MaxStrokes;
+    var strokes = Enumerable.Range(0, ScheduleInk.MaxStrokes).Select(index =>
+    {
+        var stroke = new ScheduleInk.Stroke(index % 2);
+        for (int point = 0; point < points; point++)
+            stroke.Points.Add(new ScheduleInk.Point(point * ScheduleInk.Width / points, index * ScheduleInk.Height / ScheduleInk.MaxStrokes));
+        return stroke;
+    }).ToArray();
+    return ScheduleInk.Create(strokes);
+}
+
+// 角色存档在 MongoDB 里的 BSON 字节数，即 Game 最近一次写档的大小。库名不写死，在隔离库里按角色 ID 找。
+static async FTask<int> SaveBytes(long role)
+{
+    var client = new MongoClient(Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_MONGO"));
+    foreach (var name in await (await client.ListDatabaseNamesAsync()).ToListAsync())
+    {
+        var save = await client.GetDatabase(name).GetCollection<BsonDocument>("MergeSaveData")
+            .Find(new BsonDocument("_id", role)).FirstOrDefaultAsync();
+        if (save != null)
+            return save.ToBson().Length;
+    }
+    throw new InvalidOperationException($"隔离库里没有角色 {role} 的存档");
+}
+
+// 按确认账本取出的批次提交，与客户端会话同一份编码。
+async FTask<G2C_MergeCommandResponse> SubmitPending(Session gate, string branch,
+    (long Sequence, long Time, MergeCommand Command)[] batch)
+{
+    var request = C2G_MergeCommandRequest.Create();
+    request.PlayVersion = version;
+    request.Branch = branch;
+    foreach (var (sequence, time, command) in batch)
+        request.Commands.Add(MergeCommandEncoder.Encode(sequence, time, command));
+    return await CallCommand(gate, request);
+}
 
 // 纯生产 3 个经营日：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless 跑固定时间脚本试玩，
 // 不用 GM，只靠发射器产出、合成、交付和换天。全部指令取开局逻辑时间：服务器拒绝晚于“收到时间 + 容差”的逻辑时间，
@@ -387,21 +524,7 @@ Client.Run(async () =>
 // 到第 4 天后脚本再接商城结算与买货架棋子，同样逐条比较。
 async FTask ProductionOnlyThreeDays()
 {
-    // 认证服务登录后会断开会话，新账号另连一次。
-    var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
-    string producer = userName + "_p";
-    var register = C2A_RegisterRequest.Create();
-    register.UserName = producer;
-    register.Password = password;
-    using (var registered = await authentication.Call(register))
-        Require(registered is A2C_RegisterResponse { ErrorCode: 0 }, "纯生产-另注册新账号");
-    var login = C2A_LoginRequest.Create();
-    login.UserName = producer;
-    login.Password = password;
-    using var loginResponse = await authentication.Call(login);
-    Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, "纯生产-新账号认证");
-    var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
-    await LoginGate(gate, (A2C_LoginResponse)loginResponse!);
+    var (gate, _) = await NewAccount("_p", "纯生产");
 
     using var opened = await Open(gate, version);
     Require(opened.Status == MergePlayStatus.Success && opened.Snapshot is { ConfirmedSequence: 0, State.Length: > 0 },
@@ -619,13 +742,15 @@ Replay Headless(string[] arguments)
     return JsonSerializer.Deserialize<Replay>(output, json) ?? throw new InvalidOperationException("Headless 报告为空");
 }
 
-static async FTask LoginGate(Session gate, A2C_LoginResponse account)
+// 返回角色 ID（存档 _id）。
+static async FTask<long> LoginGate(Session gate, A2C_LoginResponse account)
 {
     var gateLogin = C2G_LoginRequest.Create();
     gateLogin.Token = account.Token;
     gateLogin.ServerID = account.ServerInfoList[0].ServerID;
     using var response = await gate.Call(gateLogin);
     Require(response is G2C_LoginResponse { ErrorCode: 0, PlayerData: not null }, "KCP 进入 Gate");
+    return (long)((G2C_LoginResponse)response).PlayerData.RoleID;
 }
 
 // 开局报告的宿主取部署绑定的最低宿主（重启阶段绑定），恰好满足要求；未绑定时为空，服务端不查宿主。

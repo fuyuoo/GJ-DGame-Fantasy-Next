@@ -1,3 +1,4 @@
+using DGame.SharedGameplay;
 using Fantasy;
 using Hotfix;
 using MemoryPack;
@@ -37,6 +38,30 @@ Fields("Gate → Game 批次内网副本",
     ("Branch", commandInner.Branch, Branch),
     ("Commands", commandInner.Commands.Select(c => (c.Sequence, c.LogicalTime, c.Kind, c.A, c.B, c.C)).SequenceEqual(Commands), true));
 Pass("Gate → Game 批次内网副本：分支与指令不串值");
+
+// 笔迹准入（#438）：Gate 已先拒，KCP 到不了 Game；这里把 Gate 转出的内网副本直接交给 Game 的批次准入。
+foreach (var (inks, expected, check) in new (byte[]?[] Inks, MergePlayStatus Expected, string Check)[]
+{
+    ([null, new byte[ScheduleInk.MaxBytes], []], MergePlayStatus.Success, "一条满额笔迹加普通指令放行"),
+    ([ScheduleInk.Flower.Copy(), null, ScheduleInk.Flower.Copy()], MergePlayStatus.UnsupportedCommand, "一批两条笔迹"),
+    ([new byte[ScheduleInk.MaxBytes + 1]], MergePlayStatus.UnsupportedCommand, "单条超过 MaxBytes")
+})
+{
+    var inked = C2G_MergeCommandRequest.Create();
+    inked.PlayVersion = LoadedPlay;
+    inked.Branch = Branch;
+    for (int index = 0; index < inks.Length; index++)
+    {
+        var operation = CSMergeOperation.Create();
+        operation.Sequence = index + 1;
+        operation.Kind = (int)MergeCommandType.RecordSchedulePhoto;
+        operation.Ink = inks[index];
+        inked.Commands.Add(operation);
+    }
+    var status = G2Game_MergeRequestHandler.Admit(Trusted(MergeGate.ToInner(inked)));
+    Fields($"Game 批次准入：{check}", ("Status", status, expected));
+}
+Pass("Game 批次准入：一批两条笔迹或单条超过 MaxBytes 回 UnsupportedCommand，一条满额笔迹放行");
 
 var commandResult = G2Game_MergeResponse.Create();
 commandResult.PlayVersion = LoadedPlay;

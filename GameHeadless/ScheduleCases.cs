@@ -178,7 +178,7 @@ internal static class ScheduleCases
 
     /// <summary>
     /// 笔迹格式与指令构造：笔迹随指令往返不变、不受原数组改动影响；版本、格式、长度、笔数、点数、坐标越界都构造不出指令，
-    /// 非拍照指令不能带笔迹，异常文案写明笔迹无效；签名日手写与花签的状态摘要不同；规则与指令版本为 r14 / p12（main 已到 r13 / p11，按 spec #434 再升一档）。
+    /// 非拍照指令不能带笔迹，异常文案写明笔迹无效；一批至多一条非空笔迹、每条不超过 MaxBytes（空数组不算）；签名日手写与花签的状态摘要不同；规则与指令版本为 r14 / p12（main 已到 r13 / p11，按 spec #434 再升一档）。
     /// </summary>
     private static FixedCase InkFormat()
     {
@@ -218,6 +218,10 @@ internal static class ScheduleCases
                 return error.Message;
             }
         }
+        var full = new byte[ScheduleInk.MaxBytes];
+        Check(ScheduleInk.FitsBatch([null, [], ink.Copy(), null]) && ScheduleInk.FitsBatch([full]) &&
+              !ScheduleInk.FitsBatch([ink.Copy(), null, ScheduleInk.Flower.Copy()]) &&
+              !ScheduleInk.FitsBatch([new byte[ScheduleInk.MaxBytes + 1]]), "one ink per batch");
         observed.Add(Message(() => MergeCommand.Create(MergeCommandType.RecordSchedulePhoto, 3, 1, 0, [1, 2, 1])));
         observed.Add(Message(() => MergeCommand.Create(MergeCommandType.ClaimDayReward, 0, 0, 0, ink.Copy())));
 
@@ -232,7 +236,7 @@ internal static class ScheduleCases
         observed.Add($"versions {MergeGame.RuleVersion} {MergeGame.CommandVersion}");
         return new FixedCase("schedule-ink-format",
             [
-                "round trip", "immutable", "version format length", "bounds and empty strokes", "non photo",
+                "round trip", "immutable", "version format length", "bounds and empty strokes", "non photo", "one ink per batch",
                 "RecordSchedulePhoto has invalid schedule ink.", "ClaimDayReward has invalid schedule ink.",
                 "hand and flower differ", "versions r14 p12"
             ],
