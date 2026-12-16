@@ -9,7 +9,8 @@
 - `skills/fantasy-setup/SKILL.md`：.NET 项目接入 Fantasy
 - `skills/fantasy-add-message/SKILL.md`：新增协议消息与双端导出
 - `skills/fantasy-unity/SKILL.md`：Unity 客户端连接、请求与推送订阅
-- `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`、`skills/repo-maintain/SKILL.md`：功能设计、串行实现、维护收尾三个功能入口
+- `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`：功能链路两段，设计、实现到合入
+- `skills/repo-maintain/SKILL.md`：定期维护，隔几个 spec 跑一次
 - `skills/dispatch/SKILL.md`：多线并行时的调度入口，在主 checkout 的 `main` 上运行；四个用户入口共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
 
 技能目录遵循 Agent Skills 结构：入口为 `SKILL.md`，详细资料放在 `references/`，可执行辅助脚本放在 `scripts/`。`agents/openai.yaml` 只提供 Codex 的界面元数据，不影响 Claude Code 读取 `SKILL.md`。
@@ -28,7 +29,7 @@ python .agents/scripts/workflow.py check
 
 Unity 日常查询、对象/资源操作、编译和测试使用已加载的原生 MCP 工具或直接 CLI，按 [unity-cli 技能](skills/unity-cli/SKILL.md) 核对当前工程。Workflow 做结构检查、组合验证（commit / docs / code / pre-merge）、合并门槛（gate）和 Luban 导表审批；只有合并门槛经项目 CLI 调 Unity 编译与测试。
 
-小改按影响选择检查。走三个功能入口的任务以 GitHub issue 和 PR 记录目标、验收与证据；不走入口的跨模块、高风险或多阶段任务使用[任务模板](templates/task.md)。技能路由与授权边界以仓库规则为准。
+小改按影响选择检查。走功能入口的任务以 GitHub issue 和 PR 记录目标、验收与证据；不走入口的跨模块、高风险或多阶段任务使用[任务模板](templates/task.md)。技能路由与授权边界以仓库规则为准。
 
 ## 环境与版本
 
@@ -170,7 +171,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 |---|---|---|---|
 | 规则 | 各目录的 `AGENTS.md` | 原生读取 | 同目录 `CLAUDE.md` 只有一行 `@AGENTS.md` |
 | 项目技能 | `.agents/skills/<技能名>/` | 原生发现 | `.claude/skills/<技能名>` 目录链接，主 checkout 由接入脚本生成，worktree 由 `worktree-env --apply` 生成 |
-| Matt 技能 | 用户级 mattpocock-skills 插件；三个入口按路径读仓库内 `.agents/skills/mattpocock/` 副本 | 插件 | 插件 |
+| Matt 技能 | 用户级 mattpocock-skills 插件；各入口按路径读仓库内 `.agents/skills/mattpocock/` 副本 | 插件 | 插件 |
 | MCP | `unity-cli-mcp`、`luban`、`rider` | `.codex/config.toml` | `.mcp.json`，工具限制写在 `.claude/settings.json` |
 
 - 改 MCP 时两个文件一起改，服务名保持一致；`workflow.py check` 会比对两边的服务名。
