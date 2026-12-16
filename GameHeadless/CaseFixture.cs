@@ -109,6 +109,47 @@ internal static class CaseFixture
     /// </summary>
     public static byte[] Changed(byte[] saved, IMergeQuery state, SavedField field, long value, int index = 0)
     {
+        int at = Offset(saved, state, field, index);
+        var bytes = (byte[])saved.Clone();
+        if (field is SavedField.OrderDone or SavedField.DayRewardReady)
+            bytes[at] = (byte)value;
+        else if (field is SavedField.StaminaPriceDay or SavedField.ShelfRefreshPoint)
+            BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(at), value);
+        else
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at), checked((int)value));
+        return bytes;
+    }
+
+    /// <summary>
+    /// 存档的副本，照片段换成 <paramref name="photos"/>（经营日、选项、笔迹），用来摆出指令到不了的照片记录。
+    /// 照片段在临时奖励仓之前：照片数 4，每张经营日 4、选项 4、笔迹长度 4 加笔迹字节；
+    /// 之后依次是奖励仓棋子数 4、各棋子 4、气泡释放次数 4、跳过充能次数 4、已解锁格数（见 <see cref="Changed"/>）。
+    /// </summary>
+    public static byte[] WithPhotos(byte[] saved, IMergeQuery state, IEnumerable<(int Day, int Choice, ScheduleInk? Ink)> photos)
+    {
+        int end = Offset(saved, state, SavedField.BackpackCapacity) - 12 - 4 * state.RewardDepot.Count;
+        int start = end - 4 - state.Photos.Sum(photo => 12 + (photo.Ink?.Copy().Length ?? 0));
+        using var buffer = new MemoryStream();
+        using (var writer = new BinaryWriter(buffer))
+        {
+            writer.Write(saved, 0, start);
+            var list = photos.ToArray();
+            writer.Write(list.Length);
+            foreach (var photo in list)
+            {
+                byte[] ink = photo.Ink?.Copy() ?? [];
+                writer.Write(photo.Day);
+                writer.Write(photo.Choice);
+                writer.Write(ink.Length);
+                writer.Write(ink);
+            }
+            writer.Write(saved, end, saved.Length - end);
+        }
+        return buffer.ToArray();
+    }
+
+    private static int Offset(byte[] saved, IMergeQuery state, SavedField field, int index = 0)
+    {
         int shelfSlots = saved.Length - 12 * MergeShopSettings.ShelfSlots;
         int paidRefreshes = shelfSlots - 4;
         int refreshPoint = paidRefreshes - 8;
@@ -119,7 +160,7 @@ internal static class CaseFixture
         int orderCount = ready - state.OrderDone.Count - 4;
         int undoPiece = orderCount - 12;
         int backpack = undoPiece - 4 * state.Backpack.Count;
-        int at = field switch
+        return field switch
         {
             SavedField.Day => 20,
             SavedField.Gold => 28,
@@ -142,14 +183,6 @@ internal static class CaseFixture
             SavedField.ShelfFirstDiscount => shelfSlots + 12 * index + 8,
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         };
-        var bytes = (byte[])saved.Clone();
-        if (field is SavedField.OrderDone or SavedField.DayRewardReady)
-            bytes[at] = (byte)value;
-        else if (field is SavedField.StaminaPriceDay or SavedField.ShelfRefreshPoint)
-            BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(at), value);
-        else
-            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at), checked((int)value));
-        return bytes;
     }
 }
 

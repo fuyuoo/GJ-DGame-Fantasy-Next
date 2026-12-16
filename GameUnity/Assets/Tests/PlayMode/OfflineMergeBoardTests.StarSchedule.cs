@@ -290,7 +290,7 @@ public sealed partial class OfflineMergeBoardTests
                 {
                     yield return Reload();
                     yield return WaitForIdle();
-                    Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimScheduleReward(2, rule.Id), out var rejection));
+                    Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimDayReward(), out var rejection));
                     Assert.AreEqual(MergeRejection.DayRewardNotReady, rejection);
                 }
                 Assert.AreEqual(gems + rewards.Single(r => r.Type == RewardType.Diamond).Count, session.State.Diamond);

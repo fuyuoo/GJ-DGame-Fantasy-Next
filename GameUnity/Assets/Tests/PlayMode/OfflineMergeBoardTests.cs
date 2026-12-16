@@ -1790,11 +1790,11 @@ public sealed partial class OfflineMergeBoardTests
         {
             Assert.IsFalse(session.State.DayRewardReady, "活动日拍照前不能领取");
             if (beforeClaim != null) yield return beforeClaim();
-            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Id, schedule.Choices[0],
+            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
                 schedule.RequiresInk ? ScheduleInk.Flower : null));
             Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
             var photographed = session.State;
-            yield return PlayStep(session, MergeCommand.ClaimScheduleReward(day, schedule.Id));
+            yield return PlayStep(session, MergeCommand.ClaimDayReward());
             Assert.AreEqual(day + 1, session.State.Day);
             Assert.AreEqual(photographed.Diamond + rules.Days[day - 1].Rewards
                 .Where(r => r.Type == RewardType.Diamond).Sum(r => r.Count), session.State.Diamond);
@@ -2126,6 +2126,7 @@ public sealed partial class OfflineMergeBoardTests
             .Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
         Orders = production.Orders.Values.ToArray(),
         Days = production.Days,
+        Schedules = Array.Empty<MergeSchedule>(),
         Shop = production.Shop
     };
 
@@ -2210,6 +2211,8 @@ public sealed partial class OfflineMergeBoardTests
         var committed = new List<MergeCommand>();
         void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => committed.Add(commit.Command);
         int order = session.Rules.Days[session.State.Day - 1].OrderIds.ToList().IndexOf(step.A);
+        // 日程日的日奖励在日程窗口的结算里领，不经进度卡和奖励弹窗。
+        bool scheduledClaim = step.Kind == MergeCommandType.ClaimDayReward && session.Rules.Schedules.ContainsKey(session.State.Day);
         yield return WaitForIdle();
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
@@ -2224,9 +2227,9 @@ public sealed partial class OfflineMergeBoardTests
 
         if (step.Kind == MergeCommandType.DeliverOrder)
             yield return WaitFor(() => !Exists($"MergeOrder{order}"), "完成动画播完后订单卡从栏里消失", 30);
-        if (step.Kind == MergeCommandType.ClaimScheduleReward)
+        if (scheduledClaim)
             yield return SkipNewDay();
-        if (step.Kind == MergeCommandType.ClaimDayReward)
+        else if (step.Kind == MergeCommandType.ClaimDayReward)
         {
             yield return WaitFor(() => Exists("m_btnClaimReward") && Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(),
                 "奖励弹窗入场播完后可以点领取", 30);
@@ -2278,8 +2281,8 @@ public sealed partial class OfflineMergeBoardTests
                     Assert.IsTrue(Exists("m_btnStarSkip"),
                         $"新角色应从后台开场，实际选色={Exists("m_btnTone0")}，取景={Exists("m_btnShutter")}，画面={Screen.width}×{Screen.height}");
                     yield return PressSchedule("m_btnStarSkip");
-                    var scheduleRow = TbMergeScheduleConfig.DataMap[step.B];
-                    int shade = scheduleRow.Choices.IndexOf(step.C);
+                    var scheduleRow = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[step.A].Id];
+                    int shade = scheduleRow.Choices.IndexOf(step.B);
                     if (scheduleRow.Template == MergeScheduleTemplate.Campaign)
                     {
                         yield return WaitFor(() => Exists("m_btnTone0"), "跳过后试色");
@@ -2291,7 +2294,7 @@ public sealed partial class OfflineMergeBoardTests
                         yield return PressSchedule("m_btnShutter");
                         break;
                     }
-                    if (TbMergeScheduleConfig.DataMap[step.B].RequiresInk)
+                    if (scheduleRow.RequiresInk)
                     {
                         yield return WaitFor(() => Exists("m_btnStarAction"), "一键签名");
                         yield return PressSchedule("m_btnStarAction");
@@ -2301,7 +2304,7 @@ public sealed partial class OfflineMergeBoardTests
                         yield return PressSchedule("m_btnShutter");
                         break;
                     }
-                    if (TbMergeScheduleConfig.DataMap[step.B].Template == MergeScheduleTemplate.Toast)
+                    if (scheduleRow.Template == MergeScheduleTemplate.Toast)
                     {
                         yield return WaitFor(() => Exists("m_btnGlasses"), "跳过聊天后等待碰杯");
                         yield return PressSchedule("m_btnGlasses");
@@ -2316,7 +2319,7 @@ public sealed partial class OfflineMergeBoardTests
                     yield return WaitFor(() => Exists("m_btnShutter"), "跳过演出后必须进入取景");
                     yield return PressSchedule("m_btnShutter");
                     break;
-                case MergeCommandType.ClaimScheduleReward:
+                case MergeCommandType.ClaimDayReward when scheduledClaim:
                     yield return WaitFor(() => session.PendingCount == 0 && Exists("m_btnStarAction") &&
                         Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "等待快门确认", 60);
                     yield return PressSchedule("m_btnStarAction");

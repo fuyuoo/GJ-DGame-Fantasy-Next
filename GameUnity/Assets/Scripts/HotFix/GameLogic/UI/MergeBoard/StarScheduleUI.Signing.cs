@@ -95,11 +95,11 @@ namespace GameLogic
             foreach (var photo in Session.State.Photos)
             {
                 if (photo.Day != m_day - 1) continue;
-                var row = TbMergeScheduleConfig.DataMap[photo.ScheduleId];
+                var row = TbMergeScheduleConfig.DataMap[Session.Rules.Schedules[photo.Day].Id];
                 m_photo = GetPrint(photo, row);
                 if (m_photo == null) return;
                 m_rimgPhotograph.texture = m_photo;
-                m_textPhotoNumber.text = $"NO.{photo.AlbumId:000}";
+                m_textPhotoNumber.text = $"NO.{photo.Day:000}";
                 m_textPhotoTitle.text = G.R(row.TitleTextId);
                 m_textStamp.text = G.R(row.StampTextId);
                 var card = m_imgPrint.rectTransform;

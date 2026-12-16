@@ -106,7 +106,7 @@ namespace GameLogic
             {
                 if (MergeGame.HasPendingPhoto(Session.State)) last--;
                 if (last < 0) { Close(); return; }
-                Load(Session.State.Photos[last].ScheduleId);
+                Load(Session.Rules.Schedules[Session.State.Photos[last].Day].Id);
                 Grid((Session.State.Photos[last].Day - 1) / PageSize);
                 return;
             }
@@ -504,13 +504,13 @@ namespace GameLogic
                     return;
                 }
                 var record = Session.State.Photos[index];
-                var row = TbMergeScheduleConfig.DataMap[record.ScheduleId];
+                var row = TbMergeScheduleConfig.DataMap[Session.Rules.Schedules[record.Day].Id];
                 var photo = GetPrint(record, row);
                 if (photo == null) return;
                 thumb.texture = photo;
                 title.gameObject.SetActive(true);
                 title.rectTransform.anchoredPosition = Vector2.down * 177;
-                title.text = record.Day == Session.State.Day ? G.R(TEXT_PREVIEW) : $"NO.{record.AlbumId:000}";
+                title.text = record.Day == Session.State.Day ? G.R(TEXT_PREVIEW) : $"NO.{record.Day:000}";
                 title.fontSize = title.resizeTextMaxSize = 31;
                 title.color = new Color(.25f, .12f, .32f);
                 title.GetComponent<Outline>().enabled = false;
@@ -578,7 +578,7 @@ namespace GameLogic
                     if (m_submitting || Pending || m_seconds <= .6f) return;
                     m_submitting = true;
                     m_data.Origins(new[] { m_imgPrize0.transform.position, m_imgPrize1.transform.position });
-                    if (m_data.Board.ClaimSchedule(m_day, m_row.Id)) Close();
+                    if (m_data.Board.ClaimSchedule()) Close();
                     else m_submitting = false;
                     break;
             }
@@ -597,7 +597,7 @@ namespace GameLogic
         {
             if (m_stage is not (Stage.Camera or Stage.Cheers or Stage.Selfie or Stage.Campaign) || m_submitting || IsSigning && m_ink == null) return;
             m_submitting = true;
-            if (m_data.Board.Photograph(m_day, m_row.Id, m_row.Choices[m_choice], m_ink))
+            if (m_data.Board.Photograph(m_day, m_row.Choices[m_choice], m_ink))
             {
                 m_data.Draft.Clear();
                 m_flash = .32f;
@@ -628,7 +628,8 @@ namespace GameLogic
 
         void Print(SchedulePhoto photo, bool album)
         {
-            if (m_row?.Id != photo.ScheduleId) Load(photo.ScheduleId);
+            int schedule = Session.Rules.Schedules[photo.Day].Id;
+            if (m_row?.Id != schedule) Load(schedule);
             m_choice = m_row.Choices.IndexOf(photo.Choice);
             Enter(Stage.Result, album ? StarView.Album : StarView.Show);
             m_photo = GetPrint(photo, m_row);
@@ -640,7 +641,7 @@ namespace GameLogic
             }
             m_textPhotoTitle.text = G.R(m_row.TitleTextId);
             m_textStamp.text = G.R(m_row.StampTextId);
-            m_textPhotoNumber.text = $"NO.{photo.AlbumId:000}";
+            m_textPhotoNumber.text = $"NO.{photo.Day:000}";
             m_textSceneCaption.text = G.R(m_row.NameTextIds[m_choice]);
             if (album)
             {
@@ -657,7 +658,7 @@ namespace GameLogic
             {
                 string directory = ExportDirectoryForTests ?? Path.Combine(Application.persistentDataPath, "StarAlbum");
                 Directory.CreateDirectory(directory);
-                string file = $"NO.{m_row.AlbumId:000}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}.png";
+                string file = $"NO.{m_row.Day:000}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}.png";
                 File.WriteAllBytes(Path.Combine(directory, file), m_photo.EncodeToPNG());
                 m_textSceneNote.text = G.R(TEXT_SAVED);
                 Debug.Log("StarAlbum: " + Path.Combine(directory, file));

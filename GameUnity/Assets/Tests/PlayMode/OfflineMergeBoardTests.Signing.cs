@@ -174,7 +174,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.IsFalse(Exists("m_btnShutter"));
             if (!full)
             {
-                Assert.IsTrue(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, rule.Id, rule.Choices[0]), out var blank));
+                Assert.IsTrue(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, rule.Choices[0]), out var blank));
                 Assert.AreEqual(MergeRejection.InvalidPhotoChoice, blank);
                 ScreenPointer.Press(InkScreenPoint(540,1460)).Release();
                 Assert.IsFalse(Exists("m_btnStarAlt"));
@@ -242,7 +242,7 @@ public sealed partial class OfflineMergeBoardTests
             CollectionAssert.AreEqual(previousCards,session.State.Photos.Take(2));
             if (!full)
             {
-                Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimScheduleReward(3, rule.Id),out var duplicate));
+                Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimDayReward(),out var duplicate));
                 Assert.AreEqual(MergeRejection.DayRewardNotReady,duplicate);
             }
             yield return Press("m_btnDay");

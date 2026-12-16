@@ -24,8 +24,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         Id = _buf.ReadInt();
         Day = _buf.ReadInt();
         Day_Ref = null;
-        AlbumId = _buf.ReadInt();
-        ResultVersion = _buf.ReadInt();
         {int n0 = _buf.ReadSize(); Choices = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); Choices.Add(_e0);}}
         TitleTextId = _buf.ReadInt();
         TitleTextId_Ref = null;
@@ -73,14 +71,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// </summary>
     public int Day;
     public MergeDayRewardConfig Day_Ref;
-    /// <summary>
-    /// 收藏编号
-    /// </summary>
-    public int AlbumId;
-    /// <summary>
-    /// 底片版本
-    /// </summary>
-    public int ResultVersion;
     /// <summary>
     /// 合法选项
     /// </summary>
@@ -204,8 +194,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     {
         other.Id = Id;
         other.Day = Day;
-        other.AlbumId = AlbumId;
-        other.ResultVersion = ResultVersion;
         other.Choices = Choices == null ? null : new System.Collections.Generic.List<int>(Choices);
         other.TitleTextId = TitleTextId;
         other.Photo = Photo;
@@ -255,8 +243,6 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         return "{ "
         + "Id:" + Id + ","
         + "Day:" + Day + ","
-        + "AlbumId:" + AlbumId + ","
-        + "ResultVersion:" + ResultVersion + ","
         + "Choices:" + Luban.StringUtil.CollectionToString(Choices) + ","
         + "TitleTextId:" + TitleTextId + ","
         + "Photo:" + Photo + ","

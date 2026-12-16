@@ -2,8 +2,6 @@
   {
     "Id": 101,
     "Day": 1,
-    "AlbumId": 1,
-    "ResultVersion": 1,
     "Choices": [
       1,
       2,
@@ -14,8 +12,6 @@
   {
     "Id": 102,
     "Day": 2,
-    "AlbumId": 2,
-    "ResultVersion": 1,
     "Choices": [
       1
     ],
@@ -24,8 +20,6 @@
   {
     "Id": 103,
     "Day": 3,
-    "AlbumId": 3,
-    "ResultVersion": 1,
     "Choices": [
       1
     ],
@@ -34,8 +28,6 @@
   {
     "Id": 104,
     "Day": 4,
-    "AlbumId": 4,
-    "ResultVersion": 1,
     "Choices": [
       1,
       2,

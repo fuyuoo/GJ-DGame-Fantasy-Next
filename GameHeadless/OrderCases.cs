@@ -15,7 +15,7 @@ internal static class OrderCases
     public static FixedCase[] Run() =>
     [
         DeliverFromBoard(), DeliverFromBag(), Short(), LockedCells(), Repeat(), ClaimEarly(), Advance(), LastDay(),
-        RoundTrip(), Progress(), Schedule(), Signing()
+        RoundTrip(), Progress()
     ];
 
     private static MergeDay[] TwoDays(params int[] firstDay) => [new(1, [], firstDay), new(2, [], [201])];
@@ -264,114 +264,7 @@ internal static class OrderCases
         }
     }
 
-    private static FixedCase Signing()
-    {
-        var rules = Rules(2, "1N 3N", [new(1, [], [103]), new(2, [], [201])],
-            schedules: [new MergeSchedule(81, 1, 22, 1, [1], true)]);
-        var game = MergeGame.Create(rules, OpeningTime);
-        game.Submit(MergeCommand.DeliverOrder(103), 1, OpeningTime);
-        var observed = new List<string>();
-        void Check(bool ok, string name) => observed.Add(ok ? name : "failed " + name);
-        var left = new ScheduleInk.Stroke(0) { Points = { new(0, 0), new(40, 80) } };
-        var right = new ScheduleInk.Stroke(1) { Points = { new(100, 80), new(400, 260) } };
-        var ink = ScheduleInk.Create([left, right]);
-        var wire = ink.Copy();
-        var photo = MergeCommand.RecordSchedulePhoto(1, 81, 1, ink);
-        var claim = MergeCommand.ClaimScheduleReward(1, 81);
-        Check(MergeCommand.TryCreate(photo.Kind, 1, 81, 1, out var decoded, wire) && photo.Equals(decoded), "round trip");
-        wire[0] = 7;
-        left.Points.Clear();
-        Check(ink.Equals(decoded.Ink) && ink.Unpack()[0].Points.Count == 2, "immutable");
-        bool Invalid(byte[] bytes) => !MergeCommand.TryCreate(photo.Kind, 1, 81, 1, out _, bytes);
-        Check(Invalid(wire) && Invalid([1, 0]) && Invalid([1, 2, 0]) && Invalid([1, 1, 0]) &&
-            Invalid(ink.Copy()[..^1]) && Invalid([.. ink.Copy(), 0]) &&
-            Invalid(new byte[ScheduleInk.MaxBytes + 1]), "version format length");
-        bool Alter(int index, byte value)
-        {
-            var data = ink.Copy();
-            data[index] = value;
-            return Invalid(data);
-        }
-        Check(Alter(2, 33) && Alter(3, 2) && Alter(5, 5) && Alter(7, 2) && Alter(9, 2) &&
-              Invalid([1, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "bounds and empty strokes");
-        Check(!MergeCommand.TryCreate(claim.Kind, 1, 81, 0, out _, ink.Copy()), "non photo");
-        var before = game.SaveState();
-        var empty = game.Submit(MergeCommand.RecordSchedulePhoto(1, 81, 1), 2, OpeningTime);
-        Check(empty.Rejection == MergeRejection.InvalidPhotoChoice && game.SaveState().SequenceEqual(before), "no blank");
-        var preset = game.Clone();
-        preset.Submit(MergeCommand.RecordSchedulePhoto(1, 81, 1, ScheduleInk.Flower), 3, OpeningTime);
-        game.Submit(decoded, 3, OpeningTime);
-        Check(game.State.DayRewardReady && preset.State.Photos.Single().Ink.IsFlower &&
-              game.ComputeStateDigest(3) != preset.ComputeStateDigest(3), "different results");
-        var saved = game.SaveState();
-        game = MergeGame.Restore(rules, saved);
-        Check(ink.Equals(game.State.Photos.Single().Ink) &&
-              game.Submit(photo, 4, OpeningTime).Rejection == MergeRejection.ScheduleNotReady, "restore and reject duplicate");
-        game.Submit(claim, 5, OpeningTime);
-        var paid = game.SaveState();
-        game = MergeGame.Restore(rules, paid);
-        Check(game.State.Day == 2 && ink.Equals(game.State.Photos.Single().Ink) &&
-              game.Submit(claim, 6, OpeningTime).Rejection == MergeRejection.DayRewardNotReady &&
-              paid.SequenceEqual(game.SaveState()), "claim once");
-        return new FixedCase("schedule-signed-photo", ["round trip", "immutable", "version format length",
-            "bounds and empty strokes", "non photo", "no blank", "different results",
-            "restore and reject duplicate", "claim once"], observed.ToArray());
-    }
-
-    private static FixedCase Schedule()
-    {
-        var rules = Rules(2, "1N 3N", [new(1, [new RewardEntry(RewardType.Diamond, 0, 8)], [103]),
-            new(2, [], [201]), new(3, [], [101])], schedules: [new MergeSchedule(81, 1, 22, 4, [5, 7])]);
-        var game = MergeGame.Create(rules, OpeningTime);
-        long sequence = 0;
-        var actual = new List<string>();
-        void Apply(MergeCommand command)
-        {
-            var before = game.SaveState();
-            var result = game.Submit(command, ++sequence, OpeningTime);
-            if (result.Rejection != MergeRejection.None)
-            {
-                actual.Add($"{result.Rejection} unchanged={before.SequenceEqual(game.SaveState())}");
-                return;
-            }
-            var restored = MergeGame.Restore(rules, game.SaveState());
-            if (restored.ComputeStateDigest(sequence) != game.ComputeStateDigest(sequence))
-                throw new InvalidDataException("Schedule restore diverged");
-            game = restored;
-            var state = game.State;
-            actual.Add($"{state.Day}/{state.Diamond}/{state.DayRewardReady}/" +
-                string.Join(",", state.Photos.Select(p => $"{p.AlbumId}:{p.Choice}")) + " " +
-                string.Join(",", result.Events.Select(e => e.Kind)));
-        }
-        var photo = MergeCommand.RecordSchedulePhoto(1, 81, 7);
-        var claim = MergeCommand.ClaimScheduleReward(1, 81);
-        Apply(photo);
-        Apply(MergeCommand.DeliverOrder(103));
-        Apply(claim);
-        Apply(MergeCommand.RecordSchedulePhoto(1, 81, 3));
-        Apply(MergeCommand.RecordSchedulePhoto(2, 81, 7));
-        Apply(MergeCommand.RecordSchedulePhoto(1, 81, 7, ScheduleInk.Flower));
-        Apply(photo);
-        Apply(photo);
-        Apply(MergeCommand.ClaimDayReward());
-        Apply(MergeCommand.ClaimScheduleReward(1, 82));
-        Apply(claim);
-        Apply(claim);
-        Apply(MergeCommand.DeliverOrder(201));
-        Apply(MergeCommand.ClaimDayReward());
-        return new FixedCase("schedule-photo-and-claim", [
-            "ScheduleNotReady unchanged=True", "1/100/False/ PieceDelivered,OrderDelivered,ResourceChanged",
-            "DayRewardNotReady unchanged=True", "InvalidPhotoChoice unchanged=True", "ScheduleNotReady unchanged=True",
-            "InvalidPhotoChoice unchanged=True",
-            "1/100/True/22:7 SchedulePhotoRecorded,DayRewardReady", "ScheduleNotReady unchanged=True",
-            "DayRewardNotReady unchanged=True", "DayRewardNotReady unchanged=True",
-            "2/108/False/22:7 DayAdvanced,ResourceChanged", "DayRewardNotReady unchanged=True",
-            "2/108/True/22:7 PieceDelivered,OrderDelivered,ResourceChanged,DayRewardReady",
-            "3/108/False/22:7 DayAdvanced"], actual.ToArray());
-    }
-
-    private static MergeRules Rules(int width, string cells, MergeDay[] days, Dictionary<int, RewardEntry[]>? rewards = null,
-        MergeSchedule[]? schedules = null)
+    private static MergeRules Rules(int width, string cells, MergeDay[] days, Dictionary<int, RewardEntry[]>? rewards = null)
     {
         var initial = InitialCells(width, cells, rewards);
         MergePiece Piece(int id, int chain, int level, int result) => new(id: id, kind: PieceKind.Product, resourceType: null,
@@ -400,7 +293,7 @@ internal static class OrderCases
                 Order(201, [(3, 1)], Gold(7))
             ],
             Days = days,
-            Schedules = schedules ?? [],
+            Schedules = [],
             Shop = Shop()
         });
     }

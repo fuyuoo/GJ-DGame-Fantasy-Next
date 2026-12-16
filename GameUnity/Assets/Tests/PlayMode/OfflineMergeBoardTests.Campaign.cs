@@ -63,7 +63,7 @@ public sealed partial class OfflineMergeBoardTests
                 var step = next.Value;
                 Assert.IsFalse(step.IsGm);
                 if (step.Kind == MergeCommandType.RecordSchedulePhoto && day == 1)
-                    step = MergeCommand.RecordSchedulePhoto(day, step.B, Session.Rules.Schedules[day].Choices.Last());
+                    step = MergeCommand.RecordSchedulePhoto(day, Session.Rules.Schedules[day].Choices.Last());
                 if (step.Kind == MergeCommandType.RecordSchedulePhoto && day == 3)
                 {
                     yield return Press("m_btnStarEntry");

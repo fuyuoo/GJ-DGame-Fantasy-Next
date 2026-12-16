@@ -47,7 +47,7 @@ try
         : OrderPlaythrough.Play(rules, opening, fixedTime: fromState);
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
-        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(), .. ScheduleCases.Run(),
             .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
@@ -228,12 +228,8 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
         Add(MergeCommand.DeliverOrder(order.Id));
     }
     if (rules.Schedules.TryGetValue(firstDay.Day, out var schedule))
-    {
-        Add(MergeCommand.RecordSchedulePhoto(firstDay.Day, schedule.Id, schedule.Choices[0]));
-        Add(MergeCommand.ClaimScheduleReward(firstDay.Day, schedule.Id));
-    }
-    else
-        Add(MergeCommand.ClaimDayReward());
+        Add(MergeCommand.RecordSchedulePhoto(firstDay.Day, schedule.Choices[0]));
+    Add(MergeCommand.ClaimDayReward());
     Add(MergeCommand.DeliverOrder(firstDay.OrderIds[0]));
     Add(MergeCommand.ClaimDayReward());
     return new ReplayInput("merge-once", rules.InitialStateId, time, Convert.ToBase64String(opening.SaveState()),

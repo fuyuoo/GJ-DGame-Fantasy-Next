@@ -897,11 +897,11 @@ namespace GameLogic
         /// 清掉快照恢复提示、提交，被拒绝时按原因提示。被挡下的不算操作，提示保留。返回指令是否被接受。
         /// </summary>
         /// <param name="cells">指令涉及的棋盘格；没有选中（-1）时不提交。</param>
-        public bool Photograph(int day, int schedule, int choice, ScheduleInk ink = null) => ProgressCard == MergeProgressCard.Schedule &&
-            Submit(MergeCommand.RecordSchedulePhoto(day, schedule, choice, ink));
+        public bool Photograph(int day, int choice, ScheduleInk ink = null) => ProgressCard == MergeProgressCard.Schedule &&
+            Submit(MergeCommand.RecordSchedulePhoto(day, choice, ink));
 
-        public bool ClaimSchedule(int day, int schedule) => ProgressCard == MergeProgressCard.Schedule &&
-            m_session.PendingCount == 0 && Submit(MergeCommand.ClaimScheduleReward(day, schedule));
+        public bool ClaimSchedule() => ProgressCard == MergeProgressCard.Schedule &&
+            m_session.PendingCount == 0 && Submit(MergeCommand.ClaimDayReward());
 
         private bool Submit(MergeCommand command, params int[] cells) => Submit(command, out _, cells);
 

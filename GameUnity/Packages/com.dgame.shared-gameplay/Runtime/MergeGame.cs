@@ -302,15 +302,15 @@ namespace DGame.SharedGameplay
         private MergeRejection Photograph(MergeState state, MergeCommand command, List<MergeEvent> events)
         {
             if (command.A != state.Day || !Rules.Schedules.TryGetValue(state.Day, out var schedule) ||
-                command.B != schedule.Id || !SchedulePrepared(Rules, state) || HasPendingPhoto(state))
+                !SchedulePrepared(Rules, state) || HasPendingPhoto(state))
                 return MergeRejection.ScheduleNotReady;
-            var photo = new SchedulePhoto(state.Day, schedule.Id, schedule.AlbumId, schedule.Version, command.C, command.Ink);
+            var photo = new SchedulePhoto(state.Day, command.B, command.Ink);
             if (!schedule.Matches(photo))
                 return MergeRejection.InvalidPhotoChoice;
 
             state.Photos.Add(photo);
             state.DayRewardReady = IsDayRewardReady(Rules, state);
-            events.Add(new MergeEvent(MergeEventKind.SchedulePhotoRecorded, state.Day, schedule.Id, 0, command.C));
+            events.Add(new MergeEvent(MergeEventKind.SchedulePhotoRecorded, state.Day, -1, 0, command.B));
             events.Add(new MergeEvent(MergeEventKind.DayRewardReady, -1, -1, 0, state.Day));
             return MergeRejection.None;
         }
@@ -405,8 +405,7 @@ namespace DGame.SharedGameplay
                 MergeCommandType.GmStoreReward => GmStoreReward(working, command.A, events),
                 MergeCommandType.DeliverOrder => DeliverOrder(working, command.A, events),
                 MergeCommandType.RecordSchedulePhoto => Photograph(working, command, events),
-                MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward =>
-                    ClaimDayReward(working, command, events),
+                MergeCommandType.ClaimDayReward => ClaimDayReward(working, events),
                 MergeCommandType.AutoEmit => AutoEmit(working, events, ref random),
                 MergeCommandType.BuyStamina => BuyStamina(working, command.A, events),
                 MergeCommandType.SettleShop => SettleShop(working, events, ref random),
@@ -1389,12 +1388,11 @@ namespace DGame.SharedGameplay
         /// <summary>
         /// 领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，
         /// 按格子下标把解锁日不大于新经营日的经营日遮罩解开，装入新一天的订单。
+        /// 有明星日程的经营日，可领取还要求已拍下当天照片（见 <see cref="IsDayRewardReady"/>）。
         /// </summary>
-        private MergeRejection ClaimDayReward(MergeState state, MergeCommand command, List<MergeEvent> events)
+        private MergeRejection ClaimDayReward(MergeState state, List<MergeEvent> events)
         {
-            bool scheduled = Rules.Schedules.TryGetValue(state.Day, out var schedule);
-            if (!state.DayRewardReady || scheduled != (command.Kind == MergeCommandType.ClaimScheduleReward) ||
-                scheduled && (command.A != state.Day || command.B != schedule.Id))
+            if (!state.DayRewardReady)
                 return MergeRejection.DayRewardNotReady;
 
             var finished = Rules.Days[state.Day - 1];

@@ -355,12 +355,12 @@ public sealed partial class OnlineMergeBoardTests
         Assert.IsTrue(preview.SequenceEqual(SignedImage()));
         Assert.AreEqual(rule.Choices[2],route.Session.State.Photos[3].Choice);
         Assert.AreEqual(route.BeforeDiamonds,route.Session.State.Diamond);
-        Assert.IsTrue(route.Session.TrySubmit(MergeCommand.RecordSchedulePhoto(4,rule.Id,rule.Choices[0]),out var rejected));
+        Assert.IsTrue(route.Session.TrySubmit(MergeCommand.RecordSchedulePhoto(4,rule.Choices[0]),out var rejected));
         Assert.AreEqual(MergeRejection.ScheduleNotReady,rejected);
-        yield return PlayStep(route.Session,MergeCommand.ClaimScheduleReward(4,rule.Id));
+        yield return PlayStep(route.Session,MergeCommand.ClaimDayReward());
         yield return Relogin();
         route.CheckRewards();
-        Assert.IsTrue(route.Session.TrySubmit(MergeCommand.ClaimScheduleReward(4,rule.Id),out var again));
+        Assert.IsTrue(route.Session.TrySubmit(MergeCommand.ClaimDayReward(),out var again));
         Assert.AreEqual(MergeRejection.DayRewardNotReady,again);
         yield return route.Album(preview);
         yield return route.Press("m_btnStarAlt");
@@ -369,7 +369,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.IsFalse(played.Any(c=>c.IsGm));
         Assert.AreEqual(13,played.Count(c=>c.Kind==MergeCommandType.DeliverOrder));
         Assert.AreEqual(4,played.Count(c=>c.Kind==MergeCommandType.RecordSchedulePhoto));
-        Assert.AreEqual(4,played.Count(c=>c.Kind==MergeCommandType.ClaimScheduleReward));
+        Assert.AreEqual(4,played.Count(c=>c.Kind==MergeCommandType.ClaimDayReward));
         Assert.AreEqual(1,played.Count(c=>c.Kind==MergeCommandType.BuyStamina));
         Assert.That(online.ServerRejections,Is.All.EqualTo((int)MergeRejection.None));
         var replay = MergeGame.Restore(route.Session.Rules,opening);
@@ -447,15 +447,15 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "待领合影自动恢复");
         Assert.IsTrue(signed.Ink.Equals(session.State.Photos[2].Ink));
         Assert.IsTrue(original.SequenceEqual(SignedImage()));
-        Assert.IsTrue(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, signed.ScheduleId, signed.Choice, signed.Ink),
+        Assert.IsTrue(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, signed.Choice, signed.Ink),
             out var duplicate));
         Assert.AreEqual(MergeRejection.ScheduleNotReady, duplicate);
-        yield return PlayStep(session, MergeCommand.ClaimScheduleReward(3, signed.ScheduleId));
+        yield return PlayStep(session, MergeCommand.ClaimDayReward());
         yield return Relogin();
         Assert.AreEqual(4,session.State.Day);
         Assert.IsFalse(MergeGame.HasPendingPhoto(session.State));
         Assert.IsTrue(signed.Ink.Equals(session.State.Photos[2].Ink));
-        Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimScheduleReward(3, signed.ScheduleId), out var again));
+        Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimDayReward(), out var again));
         Assert.AreEqual(MergeRejection.DayRewardNotReady, again);
         yield return Press("m_btnDay");
         yield return new WaitForSecondsRealtime(.5f);
@@ -499,7 +499,7 @@ public sealed partial class OnlineMergeBoardTests
         var commands = online.Commits.Skip(start).Select(c => c.Command).ToArray();
         Assert.IsFalse(commands.Any(c => c.IsGm));
         Assert.AreEqual(1, commands.Count(c => c.Kind == MergeCommandType.RecordSchedulePhoto));
-        Assert.AreEqual(1, commands.Count(c => c.Kind == MergeCommandType.ClaimScheduleReward));
+        Assert.AreEqual(1, commands.Count(c => c.Kind == MergeCommandType.ClaimDayReward));
         Assert.AreEqual(3, session.State.Day);
         Assert.AreEqual(2, session.State.Photos.Count);
         Assert.AreEqual(debut, session.State.Photos[0]);
@@ -1198,7 +1198,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(played.Count(command => command.Kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(rules.Days[0].OrderIds.Count), "第 1 天每个订单交付一次");
         Assert.That(played.Count(command => command.Kind == MergeCommandType.RecordSchedulePhoto), Is.EqualTo(1));
-        Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimScheduleReward), Is.EqualTo(1));
+        Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
         Assert.That(session.State.Day, Is.EqualTo(2), "日奖励领取、领取表现播完后进入第 2 天");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
             "全部指令得到服务器确认，待确认队列清空", 60);
@@ -1902,7 +1902,7 @@ public sealed partial class OnlineMergeBoardTests
         var dayCommands = commits.Skip(beforeDay).Select(commit => commit.Command.Kind).ToArray();
         Assert.That(dayCommands.Count(kind => kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(session.Rules.Days[day - 1].OrderIds.Count), "当天每个订单交付一次");
-        var claimKind = session.Rules.Schedules.ContainsKey(day) ? MergeCommandType.ClaimScheduleReward : MergeCommandType.ClaimDayReward;
+        const MergeCommandType claimKind = MergeCommandType.ClaimDayReward;
         Assert.That(dayCommands.Count(kind => kind == claimKind), Is.EqualTo(1));
         yield return WaitFor(() => online.Confirmed == commits.Count, "交付订单和领取日奖励全部得到服务器确认", 60);
         Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]

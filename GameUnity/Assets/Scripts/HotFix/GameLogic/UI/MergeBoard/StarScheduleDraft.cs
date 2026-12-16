@@ -17,7 +17,7 @@ namespace GameLogic
         {
             string role = session is OfflineMergeBoardSession ? "local" :
                 $"{LoginDataMgr.Instance.CurServerInfo.ServerID}.{DataCenterSys.Instance.CurRoleID}";
-            string key = $"StarDraft.{role}.{row.Day}.{row.Id}.{row.ResultVersion}";
+            string key = $"StarDraft.{role}.{row.Day}.{row.Id}";
             if (m_key == key) return;
             m_key = key;
             Ink = null;
