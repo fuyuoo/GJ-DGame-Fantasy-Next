@@ -29,6 +29,11 @@ namespace GameLogic
         private Action m_onClick;
         private Animation m_giftAnimation;
         private Animation m_allDoneAnimation;
+        private Vector2 m_giftProgressPosition;
+        private Vector2 m_giftProgressSize;
+        private Color m_giftProgressColor;
+        private int m_giftProgressFontSize;
+        private Vector2 m_diaryPlusPosition;
         private MergeOrderRequirement[] m_requirements;
         private MergeOrderReward[] m_rewards;
         private ParticleSystem[] m_readyParticles;
@@ -65,6 +70,8 @@ namespace GameLogic
 
         /// <summary>进度卡的完成长条（来源 <c>alldone_Group_1</c>）：收起补间以它为目标，跳到终态时直接完成。</summary>
         public Transform ProgressAllDone => m_goProgressAllDone.transform;
+        public RectTransform DiaryCamera => (RectTransform)m_btnDiaryCamera.transform;
+        public RectTransform DiaryLens => m_rectDiaryLens;
 
         protected override void OnCreate()
         {
@@ -150,13 +157,47 @@ namespace GameLogic
             m_goProgressCard.SetActive(true);
             m_giftAnimation = m_btnProgressGift.GetComponent<Animation>();
             m_allDoneAnimation = m_goProgressAllDone.GetComponent<Animation>();
+            m_giftProgressPosition = m_textProgress.rectTransform.anchoredPosition;
+            m_giftProgressSize = m_textProgress.rectTransform.sizeDelta;
+            m_giftProgressColor = m_textProgress.color;
+            m_giftProgressFontSize = m_textProgress.fontSize;
+            m_diaryPlusPosition = m_textDiaryPlus.rectTransform.anchoredPosition;
+            m_textDiaryPlus.gameObject.SetActive(false);
         }
 
         /// <summary>来源 TodayReward_Logic：滑条与“已完成 / 总数”，进度夹在 0..总数。</summary>
-        public void ShowProgress(int done, int total)
+        public void ShowProgress(int done, int total, bool diary)
         {
-            m_sliderProgress.value = total > 0 ? Mathf.Clamp01((float)done / total) : 0f;
+            float fraction = total > 0 ? Mathf.Clamp01((float)done / total) : 0f;
+            m_goDailyGift.SetActive(!diary);
+            m_goDiaryProgress.SetActive(diary);
+            m_textProgress.rectTransform.anchoredPosition = diary ? new Vector2(19, -117) : m_giftProgressPosition;
+            m_textProgress.rectTransform.sizeDelta = diary ? new Vector2(171, 50) : m_giftProgressSize;
+            m_textProgress.color = diary ? Color.white : m_giftProgressColor;
+            m_textProgress.fontSize = diary ? 36 : m_giftProgressFontSize;
+            m_sliderProgress.value = fraction;
+            m_imgDiaryProgressFill.fillAmount = fraction;
             m_textProgress.text = $"{done}/{total}";
+        }
+
+        public void PlayDiaryHit()
+        {
+            ResetDiaryHit();
+            m_textDiaryPlus.gameObject.SetActive(true);
+            m_textDiaryPlus.color = Color.white;
+            DOTween.Sequence().SetTarget(DiaryCamera).SetLink(gameObject)
+                .Append(DiaryCamera.DOPunchScale(Vector3.one * .13f, .34f, 1, .3f))
+                .Join(m_textDiaryPlus.rectTransform.DOAnchorPos(m_diaryPlusPosition + Vector2.up * 40, .42f))
+                .Join(m_textDiaryPlus.DOFade(0, .42f).SetEase(Ease.InQuad))
+                .OnComplete(() => m_textDiaryPlus.gameObject.SetActive(false));
+        }
+
+        public void ResetDiaryHit()
+        {
+            DOTween.Kill(DiaryCamera);
+            DiaryCamera.localScale = Vector3.one;
+            m_textDiaryPlus.rectTransform.anchoredPosition = m_diaryPlusPosition;
+            m_textDiaryPlus.gameObject.SetActive(false);
         }
 
         /// <summary>
@@ -283,5 +324,6 @@ namespace GameLogic
         private partial void OnClickDepotBtn() => m_onClick();
 
         private partial void OnClickProgressGiftBtn() => m_onClick();
+        private partial void OnClickDiaryCameraBtn() => m_onClick();
     }
 }

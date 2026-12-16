@@ -597,6 +597,8 @@ namespace GameLogic
                 popup.Rewards = days[m_shown.Day - 1].Rewards;
 
             data.ProgressCard = ProgressCard;
+            int progressDay = data.ProgressCard == MergeProgressCard.Released ? m_session.State.Day : m_shown.Day;
+            data.ProgressHasSchedule = m_session.Rules.Schedules.ContainsKey(progressDay);
             data.ProgressDone = done;
             data.ProgressTotal = m_shown.Done.Length;
             if (data.ProgressCard == MergeProgressCard.Released)
@@ -609,13 +611,16 @@ namespace GameLogic
         /// <summary>
         /// 点进度卡：进行中与已完结打开进度弹窗；可领取时提交领取日奖励（不可提交时无效）；领取中、已放行无效。
         /// </summary>
-        public void TapProgressCard()
+        public void TapProgressCard(Action preview = null)
         {
             if (!CanBrowse)
                 return;
 
             switch (ProgressCard)
             {
+                case MergeProgressCard.InProgress when preview != null:
+                    preview();
+                    break;
                 case MergeProgressCard.InProgress or MergeProgressCard.Finished:
                     m_view.OpenProgressPopup();
                     break;

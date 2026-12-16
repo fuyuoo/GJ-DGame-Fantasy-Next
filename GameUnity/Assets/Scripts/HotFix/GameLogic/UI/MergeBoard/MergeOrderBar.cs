@@ -62,6 +62,8 @@ namespace GameLogic
         // 进度卡上次显示的状态与已完成数：变化时才刷新，并按它判断是否播音效。
         private MergeProgressCard m_progressCard = MergeProgressCard.Hidden;
         private int m_progressDone = -1;
+        private int m_progressTotal = -1;
+        private bool m_diary;
         private int m_day;
         // 临时奖励仓入口上次显示的棋子，变了才换图。
         private int m_depotTopPiece;
@@ -115,6 +117,9 @@ namespace GameLogic
 
         /// <summary>订单卡的位置：交付的棋子飞向它，完成时它弹一下再缩小。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
+        public RectTransform DiaryCamera => m_progress.DiaryCamera;
+        public RectTransform DiaryLens => m_diary && m_progress.gameObject.activeInHierarchy ? m_progress.DiaryLens : null;
+        public void PlayDiaryHit() => m_progress.PlayDiaryHit();
 
         /// <summary>
         /// 订单卡上各奖励图标此刻的位置，按订单奖励顺序：订单完成时第 i 条奖励从第 i 个图标飞出。
@@ -153,6 +158,7 @@ namespace GameLogic
         {
             DOTween.Complete(m_content);
             DOTween.Complete(m_progress.ProgressAllDone);
+            m_progress.ResetDiaryHit();
             foreach (var card in m_cards.Values)
             {
                 DOTween.Complete(card.Cell);
@@ -341,12 +347,16 @@ namespace GameLogic
         {
             var card = data.ProgressCard;
             int done = data.ProgressDone;
-            if (card == m_progressCard && done == m_progressDone && m_rendered)
+            bool diary = data.ProgressHasSchedule;
+            if (card == m_progressCard && done == m_progressDone && data.ProgressTotal == m_progressTotal && diary == m_diary && m_rendered)
                 return;
 
             bool animate = m_rendered && m_progressCard != MergeProgressCard.Hidden;
             if (animate && done > m_progressDone && card != MergeProgressCard.Released)
                 MergeSounds.PlayUI(SOUND_PROGRESS);
+            if (diary != m_diary)
+                m_progress.ResetDiaryHit();
+            m_progress.ShowProgress(done, data.ProgressTotal, diary);
             if (card == MergeProgressCard.Claimable)
             {
                 if (m_progressCard != MergeProgressCard.Claimable || !m_rendered)
@@ -361,9 +371,10 @@ namespace GameLogic
                 m_progress.ShowClaimable(false, false);
                 m_progress.CollapseAllDone(animate && card == MergeProgressCard.Claiming);
             }
-            m_progress.ShowProgress(done, data.ProgressTotal);
             m_progressCard = card;
             m_progressDone = done;
+            m_progressTotal = data.ProgressTotal;
+            m_diary = diary;
         }
 
         private Card CreateCard(MergeOrderViewData order)

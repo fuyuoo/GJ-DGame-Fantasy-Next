@@ -30,11 +30,17 @@ namespace GameLogic
 		private Text m_textDepotCount;
 		private GameObject m_goDepotCountdown;
 		private GameObject m_goProgressCard;
+		private GameObject m_goDailyGift;
 		private GameObject m_goProgressGlow;
 		private Button m_btnProgressGift;
 		private Slider m_sliderProgress;
-		private Text m_textProgress;
 		private GameObject m_goProgressAllDone;
+		private GameObject m_goDiaryProgress;
+		private Button m_btnDiaryCamera;
+		private RectTransform m_rectDiaryLens;
+		private Image m_imgDiaryProgressFill;
+		private Text m_textDiaryPlus;
+		private Text m_textProgress;
 
 		protected override void ScriptGenerator()
 		{
@@ -54,14 +60,21 @@ namespace GameLogic
 			m_textDepotCount = m_bindComponent.GetComponent<Text>(12);
 			m_goDepotCountdown = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
 			m_goProgressCard = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
-			m_goProgressGlow = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
-			m_btnProgressGift = m_bindComponent.GetComponent<Button>(16);
-			m_sliderProgress = m_bindComponent.GetComponent<Slider>(17);
-			m_textProgress = m_bindComponent.GetComponent<Text>(18);
+			m_goDailyGift = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
+			m_goProgressGlow = m_bindComponent.GetComponent<RectTransform>(16).gameObject;
+			m_btnProgressGift = m_bindComponent.GetComponent<Button>(17);
+			m_sliderProgress = m_bindComponent.GetComponent<Slider>(18);
 			m_goProgressAllDone = m_bindComponent.GetComponent<RectTransform>(19).gameObject;
+			m_goDiaryProgress = m_bindComponent.GetComponent<RectTransform>(20).gameObject;
+			m_btnDiaryCamera = m_bindComponent.GetComponent<Button>(21);
+			m_rectDiaryLens = m_bindComponent.GetComponent<RectTransform>(22);
+			m_imgDiaryProgressFill = m_bindComponent.GetComponent<Image>(23);
+			m_textDiaryPlus = m_bindComponent.GetComponent<Text>(24);
+			m_textProgress = m_bindComponent.GetComponent<Text>(25);
 			m_btnDeliver.onClick.AddListener(OnClickDeliverBtn);
 			m_btnDepot.onClick.AddListener(OnClickDepotBtn);
 			m_btnProgressGift.onClick.AddListener(OnClickProgressGiftBtn);
+			m_btnDiaryCamera.onClick.AddListener(OnClickDiaryCameraBtn);
 		}
 
 		#endregion
@@ -73,6 +86,8 @@ namespace GameLogic
 		private partial void OnClickDepotBtn();
 
 		private partial void OnClickProgressGiftBtn();
+
+		private partial void OnClickDiaryCameraBtn();
 
 		#endregion
 	}

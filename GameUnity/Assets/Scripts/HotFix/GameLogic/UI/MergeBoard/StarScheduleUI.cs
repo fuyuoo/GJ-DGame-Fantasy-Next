@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
 using GameProto;
@@ -173,6 +174,8 @@ namespace GameLogic
 
         void Enter(string stage)
         {
+            m_imgDiaryCollected.rectTransform.DOKill();
+            m_imgDiaryCollected.gameObject.SetActive(false);
             m_stage = stage;
             m_seconds = 0;
             var shot = m_current = Shot(stage is "Album" or "Grid" ? "Result" : stage);
@@ -400,6 +403,8 @@ namespace GameLogic
             if (m_stage == "Result")
             {
                 m_btnStarAction.interactable = !m_develop && m_photo != null && !Pending && !m_submitting && m_seconds > .6f;
+                if (!m_develop && m_photo != null && m_seconds > .45f && !m_imgDiaryCollected.gameObject.activeSelf)
+                    ShowDiaryPhotoStamp(true);
                 if (!m_shimmer && m_seconds > .45f)
                 {
                     m_shimmer = true;
@@ -625,6 +630,8 @@ namespace GameLogic
         void Result(SchedulePhoto photo, bool snap)
         {
             Print(photo, false);
+            if (!snap && m_photo != null)
+                ShowDiaryPhotoStamp(false);
             if (snap && (IsPicnic || IsSigning || IsCampaign))
             {
                 m_develop = true;
@@ -652,10 +659,20 @@ namespace GameLogic
             m_textSceneCaption.text = G.R(m_row.Names[m_choice]);
             if (album)
             {
+                ShowDiaryPhotoStamp(false);
                 int count = Session.State.Photos.Count - (MergeGame.HasPendingPhoto(Session.State) ? 1 : 0);
                 m_textSceneLine.text = G.R(51000624) + "   " + count + " / " + Session.Rules.Days.Count;
             }
             m_btnStarAction.interactable = album && !Pending;
+        }
+
+        private void ShowDiaryPhotoStamp(bool animate)
+        {
+            var stamp = m_imgDiaryCollected.rectTransform;
+            stamp.localScale = animate ? Vector3.one * .66f : Vector3.one;
+            stamp.gameObject.SetActive(true);
+            if (animate)
+                stamp.DOScale(1, .26f).SetEase(Ease.OutBack).SetLink(gameObject);
         }
 
         void SavePhoto()
