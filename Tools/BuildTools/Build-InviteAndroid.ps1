@@ -155,6 +155,8 @@ if ($PatchEnvironment) {
         if (-not $AssetBundlesOnly) {
             $snapshot = Join-Path $frozen $PackageVersion
             if (Test-Path -LiteralPath $snapshot) { throw "DLL 快照已存在，不覆盖：$snapshot" }
+            # 底包规则版本记进快照，补丁预览据此拒绝改规则（B2）。构建前取，取不到不出包。
+            $basePlayVersion = Get-PatchPlayVersion
         }
     }
 }
@@ -378,6 +380,7 @@ function Save-DllSnapshot {
         applicationId = $settings.ApplicationId
         development = $false
         config = [ordered]@{ asset = $relative; sha256 = $configSha }
+        playVersion = $basePlayVersion
         aotMeta = @($settings.AotMeta)
         dlls = $dlls
     } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $snapshot 'snapshot.json') -Encoding utf8NoBOM

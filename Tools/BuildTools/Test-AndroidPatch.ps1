@@ -37,6 +37,13 @@ try {
     $otherKey = New-Key 'other'
     $build = Join-Path $work 'build'
     $base = New-Sample (Join-Path $work 'base') 'base-r0' 'base'
+    # 底包快照（Build-InviteAndroid 冻结时写）：只记本用例要核对的 playVersion，与候选相同。
+    $frozen = Join-Path $work 'frozen'
+    function Set-BaseSnapshot($Snapshot) {
+        New-Item -ItemType Directory -Path (Join-Path $frozen 'base-r0') -Force | Out-Null
+        $Snapshot | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $frozen 'base-r0/snapshot.json') -Encoding utf8NoBOM
+    }
+    Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = Get-PatchPlayVersion })
     $sources = @('http://patch.test.invalid:21090', 'http://192.0.2.20:21090')
     function Environment([string] $Channel, [string] $Store, [bool] $Fault = $false, [string] $Main = $sources[0]) {
         [ordered]@{ channel = $Channel; environment = 'invite-test'; main = $Main; fallback = $sources[1]
@@ -56,7 +63,7 @@ try {
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $envFile
     $qa = Read-PatchEnvironment $envFile 't-qa'
     $store = Get-PatchStore $qa
-    function Plan([string] $Release, [string] $Source = '', $Env = $qa, [string] $Fault = '') { New-PatchPlan $Env $settings $Release $Source $Fault -AllowDirty }
+    function Plan([string] $Release, [string] $Source = '', $Env = $qa, [string] $Fault = '') { New-PatchPlan $Env $settings $Release $Source $Fault -AllowDirty -FrozenRoot $frozen }
 
     '== 可信投放：清单还原'
     $s1 = New-Sample $build 'r1' 'r1'
@@ -96,12 +103,26 @@ try {
     $d = & $variant 'aot' ; $d2 = New-Sample (Join-Path $work 'v-aot2') 'r-aot2' 'v' 'aot-rebuilt'
     Check 'AOT 元数据与底包不同' (Has (Plan 'r-aot2' $d2).Problems 'AOT 元数据与底包不同*')
     $noBase = $qa.PSObject.Copy(); $noBase.Base = ''
-    Check '底包未冻结时阻止' (Has (New-PatchPlan $noBase $settings 'r1' $s1 -AllowDirty).Problems '底包未冻结*')
+    Check '底包未冻结时阻止' (Has (New-PatchPlan $noBase $settings 'r1' $s1 -AllowDirty -FrozenRoot $frozen).Problems '底包未冻结*')
     Check '普通发布拒绝故障包' (Has (Plan 'r1' '' $qa 'dll-load').Problems '普通发布拒绝故障包*')
     $fault = Read-PatchEnvironment $envFile 't-fault'
-    $pf = New-PatchPlan $fault $settings 'r1' $s1 'dll-load' -AllowDirty
+    $pf = New-PatchPlan $fault $settings 'r1' $s1 'dll-load' -AllowDirty -FrozenRoot $frozen
     Check '演练渠道可带受控故障样例' ($pf.Problems.Count -eq 0 -and $pf.Payload.drill.fault -eq 'dll-load') ($pf.Problems -join '；')
     Check '普通渠道不能开故障演练' (Has (Read-PatchEnvironment $envFile 't-faultqa').Problems '故障演练只能用独立渠道*')
+
+    '== B2 不改规则：候选 PlayVersion 与底包快照比对'
+    $play = Get-PatchPlayVersion
+    Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = 'merge-base-rules' })
+    $changed = (Plan 'r1').Problems
+    Check '规则与底包不同时阻止，写明两个值' ((Has $changed "规则改动：候选 PlayVersion $play 与底包 base-r0 的 merge-base-rules 不同*") -and (Has $changed '*-AllowRuleChange*')) ($changed -join '；')
+    $allowed = New-PatchPlan $qa $settings 'r1' $s1 -AllowDirty -FrozenRoot $frozen -AllowRuleChange
+    Check 'B3 显式 -AllowRuleChange 放行' ($allowed.Problems.Count -eq 0) ($allowed.Problems -join '；')
+    Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0' })
+    Check '旧快照没有 playVersion 时按无法核对阻止' (Has (Plan 'r1').Problems '规则改动无法核对：底包 base-r0 的快照没有记 playVersion*')
+    Remove-Item -LiteralPath (Join-Path $frozen 'base-r0/snapshot.json')
+    Check '底包快照不存在时按无法核对阻止' (Has (Plan 'r1').Problems '规则改动无法核对：底包 base-r0 的快照不存在*')
+    Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = $play })
+    Check '规则与底包相同时放行' ((Plan 'r1').Problems.Count -eq 0) ((Plan 'r1').Problems -join '；')
 
     '== 地址、版本号与目录'
     $layout = Get-PatchLayout $qa $settings 'r1'
@@ -110,7 +131,7 @@ try {
     Check '主备地址都在核准来源内，同一组键' ($qa.Problems.Count -eq 0 -and $qa.AllowedSources -contains $qa.Fallback)
     Check '未授权来源的环境被拒绝' (Has (Read-PatchEnvironment $envFile 't-rogue').Problems '未授权来源：*')
     $manual = $settings.PSObject.Copy(); $manual.VersionMode = 1
-    Check '手动版本模式（请求根随版本号变）被拒绝' (Has (New-PatchPlan $qa $manual 'r1' $s1 -AllowDirty).Problems '*手动版本模式*')
+    Check '手动版本模式（请求根随版本号变）被拒绝' (Has (New-PatchPlan $qa $manual 'r1' $s1 -AllowDirty -FrozenRoot $frozen).Problems '*手动版本模式*')
     $slot = (Get-Date).ToString('yyyy-MM-dd') + '-' + ((Get-Date).Hour * 6 + [int][Math]::Floor((Get-Date).Minute / 10))
     Check '同一时间段的自动版本号被拒绝（再次构建不撞号）' (Has (Plan $slot).Problems '*自动时间段号*') $slot
     $d = & $variant 'mismatch'; Rename-Item $d 'r-renamed'
@@ -249,7 +270,7 @@ try {
         $shipped.m_patchPublicKey -eq (Get-Content -LiteralPath $PatchPublicKeyDefault -Raw).Trim()) "$($shipped.m_patchChannel)/$($shipped.m_patchEnvironment)"
 
     '== 命令行入口'
-    $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Preview -Environment t-qa -Release r1 -EnvironmentFile $envFile 2>&1
+    $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Preview -Environment t-qa -Release r1 -EnvironmentFile $envFile -FrozenRoot $frozen 2>&1
     $text = $out -join "`n"
     $params = 'BuildTarget=Android', 'DevelopmentBuild=False', 'PackageVersion=r1', "AssetBundleOutputRoot=$build", 'CopyToBuildAddress=False', 'BuildinFileCopyOption=None', 'OpenOutputDirectory=False'
     Check 'Preview 列出 BuildAssetBundles 参数' (@($params | Where-Object { -not $text.Contains($_) }).Count -eq 0)

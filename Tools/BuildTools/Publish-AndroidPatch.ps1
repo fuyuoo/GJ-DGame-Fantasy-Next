@@ -13,11 +13,15 @@ param(
     [string] $EnvironmentFile = '',
     [string] $KeyFile = '',
     # 测试服 HTTP 端口未放行时，经 ssh -L 转发到本机后用 http://127.0.0.1:<端口> 回读。
-    [string] $ReadBase = ''
+    [string] $ReadBase = '',
+    # Preview、Upload：候选 PlayVersion 默认须与底包快照（<FrozenRoot>/<底包版本>/snapshot.json）记下的相同，B2 不改规则；
+    # B3 改规则时显式放行。
+    [switch] $AllowRuleChange,
+    [string] $FrozenRoot = ''
 )
 
 # Android 整版补丁的签名发布清单（#295）。各步分开执行，每步先说明目标与影响：
-#   Preview  只读：核对构建物，组装清单，列出地址、构建参数与后续步骤；不上传、不切入口、不用私钥。
+#   Preview  只读：核对构建物（AOT 元数据、PlayVersion 与底包相同），组装清单，列出地址、构建参数与后续步骤；不上传、不切入口、不用私钥。
 #   Upload   把版本文件写入发布目录的 releases/<发布号>/（不可覆盖，同号异物拒绝），签名清单最后写；不动入口。
 #   Verify   从发布目录（测试服经 HTTP）回读清单与每个文件，核对签名、长度、摘要与缓存策略。
 #   Switch   入口代次 +1 指向已核验的版本；入口在操作期间变化即放弃。超时或回读未确认时先 Status，不重放。
@@ -29,6 +33,7 @@ param(
 . (Join-Path $PSScriptRoot 'Patch/AndroidPatch.Common.ps1')
 if (-not $EnvironmentFile) { $EnvironmentFile = $PatchEnvironmentDefault }
 if (-not $KeyFile) { $KeyFile = $PatchPrivateKeyDefault }
+$FrozenRoot = if ($FrozenRoot) { ConvertTo-PatchPath $FrozenRoot } else { $PatchFrozenRootDefault }
 
 if ($Action -eq 'NewKey') {
     $private = ConvertTo-PatchPath $KeyFile
@@ -64,7 +69,7 @@ function Get-CurrentText {
 switch ($Action) {
     'Preview' {
         if (-not $Release) { throw '-Action Preview 需要 -Release' }
-        $plan = New-PatchPlan $target $settings $Release $Source $Fault
+        $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange -FrozenRoot $FrozenRoot
         $p = $plan.Payload
         $layout = $plan.Layout
         '== 补丁发布预览（只读：不上传、不切入口、不用私钥）'
@@ -77,7 +82,7 @@ switch ($Action) {
         "请求文件      $($layout.RequestFiles -join '、')、release.json"
         "宿主          客户端 $($p.host.client.applicationId) $($p.host.client.bundleVersion)($($p.host.client.versionCode))，Development=$($p.host.client.development)；服务端实现 $($p.host.server.implementation.Substring(0, 10))"
         "协议          Outer $($p.protocol.outer.Substring(0, 10))，Inner $($p.protocol.inner.Substring(0, 10))"
-        "规则          $($p.rules.playVersion)"
+        "规则          $($p.rules.playVersion)（$(if ($AllowRuleChange) { '-AllowRuleChange：不与底包比对' } elseif ($target.Base) { "与底包快照 $(Split-Path $target.Base -Leaf) 比对" } else { '底包未冻结' })）"
         "配置          源表 $($p.config.source.Substring(0, 10))，客户端 Binary $($p.config.clientBinary.Substring(0, 10))（$(@($p.config.files).Count) 张表），服务端 Binary $($p.config.serverBinary.Substring(0, 10))"
         "DLL           热更 $(@($p.dlls.hotUpdate).Count)：$((@($p.dlls.hotUpdate) | ForEach-Object { $_.name }) -join ' → ')"
         "              AOT $(@($p.dlls.aotMeta).Count)：$((@($p.dlls.aotMeta) | ForEach-Object { $_.name }) -join '、')；摘要 $($p.host.client.aotDigest.Substring(0, 16))（$(if ($target.Base) { '与底包比对' } else { '底包未冻结' })）"
@@ -115,7 +120,7 @@ bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
     }
     'Upload' {
         if (-not $Release) { throw '-Action Upload 需要 -Release' }
-        $plan = New-PatchPlan $target $settings $Release $Source $Fault
+        $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange -FrozenRoot $FrozenRoot
         if ($plan.Problems.Count -gt 0) { '结论          阻止上传'; Write-Problems $plan.Problems; exit 1 }
         $staged = Get-StagePath 'release.payload.json'
         if (-not (Test-Path -LiteralPath $staged)) { '结论          阻止上传：先 -Action Preview'; exit 1 }

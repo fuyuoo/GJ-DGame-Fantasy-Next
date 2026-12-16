@@ -12,6 +12,8 @@ $PatchRepo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Pa
 $PatchPublicKeyDefault = Join-Path $PSScriptRoot 'patch-signing.public.xml'
 $PatchPrivateKeyDefault = Join-Path $HOME '.dgame-keystore/dgame-patch-signing.pem'
 $PatchEnvironmentDefault = Join-Path $HOME '.dgame-patch/environments.json'
+# 冻结底包的快照根：Build-InviteAndroid 把底包 DLL 与 snapshot.json 写到 <根>/<底包版本>/。
+$PatchFrozenRootDefault = Join-Path $HOME '.dgame-patch/frozen'
 $PatchRemoteScript = Join-Path $PSScriptRoot 'patch-remote.sh'
 $PatchHttpScript = Join-Path $PSScriptRoot 'patch-http.py'
 $PatchInviteDeploy = Join-Path $PatchRepo 'GameServer/Tools/InviteDeploy/bin/Release/net10.0/InviteDeploy.dll'
@@ -313,8 +315,21 @@ function Get-PatchPlayVersion {
     $script:PatchPlayVersion
 }
 
+# 底包快照记下的 PlayVersion（#291：B2 只换内容不换规则）。返回 Problem 为空表示一致。
+function Test-PatchRuleChange([string] $BaseVersion, [string] $FrozenRoot, [string] $PlayVersion) {
+    $file = Join-Path $FrozenRoot "$BaseVersion/snapshot.json"
+    $hint = '确认是 B3 改规则时加 -AllowRuleChange'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return "规则改动无法核对：底包 $BaseVersion 的快照不存在（$file）；$hint" }
+    $snapshot = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    $base = if ($snapshot.PSObject.Properties['playVersion']) { "$($snapshot.playVersion)" } else { '' }
+    if (-not $base) { return "规则改动无法核对：底包 $BaseVersion 的快照没有记 playVersion（旧快照）；$hint" }
+    if ($base -ne $PlayVersion) { return "规则改动：候选 PlayVersion $PlayVersion 与底包 $BaseVersion 的 $base 不同，B2 只换内容不换规则；$hint" }
+}
+
 # 组装清单（不含时间，同一输入得到同样字节，预览与上传可逐字节比对）。
-function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [string] $Fault = '', [switch] $AllowDirty) {
+# 候选 PlayVersion 须与底包快照记下的相同（B2 禁止改规则和存档解释）；B3 改规则时显式 -AllowRuleChange 放行。
+function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [string] $Fault = '', [switch] $AllowDirty,
+    [switch] $AllowRuleChange, [string] $FrozenRoot = $PatchFrozenRootDefault) {
     $problems = [Collections.Generic.List[string]]::new()
     $problems.AddRange([string[]] @($Env.Problems))
     if ($Release -notmatch $PatchReleasePattern) { $problems.Add("发布号 $Release 须匹配 $PatchReleasePattern") }
@@ -340,6 +355,11 @@ function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [st
         if ($base.Aot.Count -ne $Settings.AotMeta.Count) { $problems.Add("底包缺 AOT 元数据：$($Env.Base)") }
         elseif ($baseDigest -ne $aotDigest) { $problems.Add('AOT 元数据与底包不同：补丁必须带与 APK 同一次裁剪的 AOT bytes') }
     }
+    $playVersion = Get-PatchPlayVersion
+    if ($Env.Base -and -not $AllowRuleChange) {
+        $rule = Test-PatchRuleChange (Split-Path $Env.Base -Leaf) $FrozenRoot $playVersion
+        if ($rule) { $problems.Add($rule) }
+    }
 
     $commit = "$(git -C $PatchRepo rev-parse HEAD)"
     if (-not $AllowDirty -and @(git -C $PatchRepo status --porcelain --untracked-files=no).Count -gt 0) { $problems.Add('工作区有未提交改动：清单记录的提交须与构建物同源') }
@@ -356,7 +376,7 @@ function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [st
             server = [ordered]@{ commit = $commit; implementation = Get-PatchGit 'GameServer/Server' }
         }
         protocol = [ordered]@{ outer = Get-PatchGit 'GameServer/Tools/ProtocolExport/NetworkProtocol/Outer'; inner = Get-PatchGit 'GameServer/Tools/ProtocolExport/NetworkProtocol/Inner' }
-        rules = [ordered]@{ playVersion = Get-PatchPlayVersion; shared = Get-PatchGit 'GameUnity/Packages/com.dgame.shared-gameplay' }
+        rules = [ordered]@{ playVersion = $playVersion; shared = Get-PatchGit 'GameUnity/Packages/com.dgame.shared-gameplay' }
         config = [ordered]@{
             source = Get-PatchGit 'GameConfig'
             clientCode = Get-PatchGit 'GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig'
