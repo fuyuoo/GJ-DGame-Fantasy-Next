@@ -127,7 +127,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Find(window, "Bottom").activeInHierarchy, Is.False, "双页签触区隐藏");
         Assert.That(Find("BagLamp").activeInHierarchy, Is.True, "柜顶单灯");
         var entry = ScreenCenter(Find("m_btnBag"));
-        Assert.That(RaycastTop(entry).transform.IsChildOf(window.transform), Is.True, "遮罩拦截底层背包入口");
+        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(RaycastTop(entry)), Is.EqualTo(Find("m_btnBagEntry")),
+            "压暗层上底层背包入口处命中替身");
         var viewport = Find("m_scrollBagSlots").GetComponent<ScrollRect>().viewport.gameObject;
         var bounds = ScreenRect(viewport, camera);
         Assert.That(Contains(bounds, ScreenRect(BagSlot(0, "m_btnPiece"), camera)), Is.True, "第一排棋子完整");

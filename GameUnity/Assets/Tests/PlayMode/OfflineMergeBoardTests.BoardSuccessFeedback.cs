@@ -272,6 +272,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator BoardSuccessFeedbackCancelSteps(IMergeBoardSession session, FeedbackLog log)
     {
         yield return WaitForIdle();
+        yield return ForgetLoadedSounds();
         var modes = new[] { "切后台", "快照恢复", "关页" };
         var pairs = new[] { (FB_P1, SOUND_MERGE_1), (FB_P14, SOUND_MERGE_14), (FB_L15, SOUND_MERGE_14) };
         for (int i = 0; i < modes.Length; i++)
@@ -419,6 +420,20 @@ public sealed partial class OfflineMergeBoardTests
             $"{what}：触感档位");
         Assert.That(haptics.Select(report => report.Outcome).Distinct(), Is.EqualTo(new[] { HapticOutcome.Committed }),
             $"{what}：提交给设备");
+    }
+
+    /// <summary>
+    /// 让前面用例播过的音效回到“未加载”：音效表播放默认进音频模块的音频池（<c>SoundConfigMgr.Play</c> 的 isInPool 默认为真），
+    /// 池里的资源句柄跨页面一直保留。资源模块的缓存一旦按时释放，页面再加载同一条音频就会当帧完成，
+    /// “本页第一次用到、加载中”不再成立，结果随前面跑过哪些用例而变。停掉全部声音、清空音频池、卸载未用资源，再等若干帧让卸载推进
+    /// （<c>UnloadUnusedAssets()</c> 返回 void，没有完成信号）。
+    /// </summary>
+    internal static IEnumerator ForgetLoadedSounds()
+    {
+        GameModule.AudioModule.StopAll(false);
+        GameModule.AudioModule.ClearSoundPool();
+        GameModule.ResourceModule.UnloadUnusedAssets();
+        yield return Frames(10);
     }
 
     /// <summary>有音源正在播这条音效。</summary>
