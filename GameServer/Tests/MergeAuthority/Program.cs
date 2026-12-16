@@ -18,9 +18,24 @@ if (args is ["--invite", .. var invite] && invite.Length == 6)
     Client.Run(async () => await InviteCheck.Run(invite));
     return;
 }
+// 版本协商契约的客户端两端：先编码请求交给 MergeContract，再解码它写回的响应（见 MergeContractFixture）。
+if (args is ["--contract-encode", var encodeDir])
+{
+    MergeContractClient.Encode(encodeDir);
+    return;
+}
+if (args is ["--contract-decode", var decodeDir])
+{
+    MergeContractClient.Decode(decodeDir);
+    return;
+}
 if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
     throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
 bool exercise = args[4] == "exercise";
+// 版本协商（spec #291）：同一 PlayVersion 的两个兼容发布号，A 是平常开局报告的，B 验证发布号不同照常续玩。
+const string ReleaseA = "kcp-release-a";
+const string ReleaseB = "kcp-release-b";
+const string MinHostVariable = "DGAME_MIN_HOST_VERSION";
 string headlessPath = args[2];
 string reportPath = args[3];
 var json = new JsonSerializerOptions
@@ -74,33 +89,66 @@ Client.Run(async () =>
     if (!exercise)
     {
         var saved = ReadReport();
+        // 重启阶段绑定了最低宿主：低于它或不报宿主都要求换安装包，不建分支、不下发快照，随后的恢复仍读到原存档。
+        string minHost = Environment.GetEnvironmentVariable(MinHostVariable)!;
+        foreach (var (host, what) in new[] { ("1.1.9", "宿主低于最低宿主"), ("", "未报宿主") })
+        {
+            using var tooOld = await OpenAs(gate, version, "", ReleaseA, host);
+            Require(tooOld.Status == MergePlayStatus.VersionMismatch && tooOld.Snapshot == null &&
+                string.IsNullOrEmpty(tooOld.Branch) && TargetIs(tooOld.Target, MergeVersionAction.UpgradeHost, version) &&
+                tooOld.Target.MinHostVersion == minHost &&
+                MergeVersionCheck.Read(version, tooOld.Target, requireRelease: true) == EMergeVersionVerdict.UpgradeHost,
+                $"协商-{what}：处置换安装包、带最低宿主 {minHost}，无分支无快照");
+        }
+
         using var reloaded = await Open(gate, version);
         long last = saved.Input.Operations[^1].Sequence;
         Require(reloaded.Status == MergePlayStatus.Success && StateMatches(reloaded.Snapshot, saved.Steps[^1].State, last),
             $"重启 Fantasy 后从 MongoDB 恢复完整状态（含发射器状态、背包、撤销记录、经营日和订单）、摘要和确认序号 {last}");
+        Require(TargetIs(reloaded.Target, MergeVersionAction.Continue, version) &&
+            reloaded.Target.ReleaseId == Environment.GetEnvironmentVariable("DGAME_TARGET_RELEASE") &&
+            reloaded.Target.Generation.ToString() == Environment.GetEnvironmentVariable("DGAME_RELEASE_GENERATION") &&
+            reloaded.Target.MinHostVersion == minHost &&
+            MergeVersionCheck.Read(version, reloaded.Target, requireRelease: true) == EMergeVersionVerdict.Continue,
+            "协商-部署绑定的目标发布号、代次和最低宿主随开局下发，与客户端发布号不同仍继续，整版补丁包也放行");
         Require(saved.Steps[^1].State.RewardDepot.Length > 0,
             "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
         last = await GmRejected(gate, reloaded, saved, last);
         await ReceiptWindow(gate, reloaded, saved, last);
+        await SwitchDrill(gate, account);
         return;
     }
 
     using (var wrong = await Open(gate, "merge-old"))
         Require(wrong.Status == MergePlayStatus.VersionMismatch && wrong.PlayVersion == version &&
-            wrong.Snapshot == null && string.IsNullOrEmpty(wrong.Branch), "错误版本得到更新提示信息");
+            wrong.Snapshot == null && string.IsNullOrEmpty(wrong.Branch) &&
+            TargetIs(wrong.Target, MergeVersionAction.UpdateRelogin, version) &&
+            MergeVersionCheck.Read("merge-old", wrong.Target, requireRelease: false) == EMergeVersionVerdict.UpdateRelogin,
+            "协商-错版开局：VersionMismatch，无分支无快照，目标为服务器版本、处置更新重登");
+    using (var protocol = await OpenAs(gate, version, "", ReleaseA, "", MergeVersionCheck.ProtocolVersion + 1))
+        Require(protocol.Status == MergePlayStatus.VersionMismatch && protocol.Snapshot == null &&
+            string.IsNullOrEmpty(protocol.Branch) && TargetIs(protocol.Target, MergeVersionAction.UpdateRelogin, version),
+            "协商-协议不合：同 PlayVersion 但客户端协议版本不同，VersionMismatch、无分支无快照、处置更新重登");
 
     var probe = new Operation(1, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), MergeCommandType.Drag, 0, 1);
     using (var command = await Submit(gate, "merge-old", "", 1, probe))
         Require(command.Status == MergePlayStatus.VersionMismatch && command.PlayVersion == version &&
-            command.Snapshot == null, "错误版本的首条指令被拦截");
+            command.Snapshot == null && TargetIs(command.Target, MergeVersionAction.UpdateRelogin, version),
+            "错误版本的首条指令被拦截，目标处置为更新重登");
 
     using (var command = await Submit(gate, version, "", 1, probe))
         Require(command.Status == MergePlayStatus.BranchClosed && command.Snapshot == null, "匹配版本仍需完成握手");
 
     using var opened = await Open(gate, version);
     Require(opened.Status == MergePlayStatus.Success && opened.PlayVersion == version &&
-        !string.IsNullOrEmpty(opened.Branch) && opened.Snapshot is { ConfirmedSequence: 0, State.Length: > 0 },
-        "匹配版本开局并取得权威初始状态");
+        !string.IsNullOrEmpty(opened.Branch) && opened.Snapshot is { ConfirmedSequence: 0, State.Length: > 0 } &&
+        TargetIs(opened.Target, MergeVersionAction.Continue, version) &&
+        MergeVersionCheck.Read(version, opened.Target, requireRelease: false) == EMergeVersionVerdict.Continue,
+        "匹配版本开局并取得权威初始状态，目标处置为继续");
+    // 演练阶段不绑协商目标：目标发布号为空、代次 0。整版补丁包不能把缺省读成放行（#293），按目标未知暂停新开局。
+    Require(string.IsNullOrEmpty(opened.Target.ReleaseId) && opened.Target.Generation == 0 &&
+        MergeVersionCheck.Read(version, opened.Target, requireRelease: true) == EMergeVersionVerdict.Unknown,
+        "协商-未绑定目标发布号与代次：整版补丁包按目标未知暂停");
     Require(Math.Abs(opened.ServerTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) <= 60, "开局响应下发服务器当前 Unix 秒");
 
     // Headless 从服务器下发的开局存档执行同一预设场景，之后每条确认都和它逐字节比较。
@@ -121,6 +169,25 @@ Client.Run(async () =>
     string branch = opened.Branch;
     using (var retried = await Open(gate, version))
         Require(retried.Status == MergePlayStatus.Success && retried.Branch == branch, "重复握手保留当前分支");
+    using (var compatible = await OpenAs(gate, version, "", ReleaseB, ""))
+        Require(compatible.Status == MergePlayStatus.Success && compatible.Branch == branch &&
+            StateMatches(compatible.Snapshot, replay.Initial, 0) && TargetIs(compatible.Target, MergeVersionAction.Continue, version),
+            "协商-同 PlayVersion 不同兼容发布号：无断线时继续当前分支，快照不变，处置继续");
+    // 错版或协议不合的开局与恢复都不建分支、不写档：之后普通开局仍是原分支、原状态。
+    using (var wrongResume = await Open(gate, "merge-old", branch))
+        Require(wrongResume.Status == MergePlayStatus.VersionMismatch && string.IsNullOrEmpty(wrongResume.Branch) &&
+            wrongResume.Snapshot == null, "协商-错版续接：VersionMismatch，无分支无快照");
+    using (await OpenAs(gate, version, branch, ReleaseA, "", MergeVersionCheck.ProtocolVersion + 1))
+    {
+    }
+    using (var unchanged = await Open(gate, version))
+        Require(unchanged.Status == MergePlayStatus.Success && unchanged.Branch == branch &&
+            StateMatches(unchanged.Snapshot, replay.Initial, 0), "协商-错版与协议不合的续接没有换分支、没有写档");
+    using (var wrongBatch = await Submit(gate, "merge-old", branch, 1, first))
+        Require(wrongBatch.Status == MergePlayStatus.VersionMismatch && wrongBatch.Snapshot == null &&
+            wrongBatch.Rejections.Count == 0 && wrongBatch.Events.Count == 0 &&
+            TargetIs(wrongBatch.Target, MergeVersionAction.UpdateRelogin, version),
+            "协商-错版批次：不确认序号、无事件无快照，处置更新重登（序号 1 随后由同版首次确认）");
 
     using (var gap = await Submit(gate, version, branch, 2, second))
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
@@ -261,10 +328,12 @@ Client.Run(async () =>
     // 服务器逐条结算后的拒绝原因、事件和最终状态与客户端本地预测一致，客户端不需要快照恢复。
     var backlog = production[^backlogSize..];
     var predicted = replay.Steps[^backlogSize..];
-    using var afterOffline = await Open(reconnected, version, corrected.Branch);
+    // 重连时报告另一个兼容发布号（同 PlayVersion）：照常换支续玩，积压只结算一次。
+    using var afterOffline = await OpenAs(reconnected, version, corrected.Branch, ReleaseB, "");
     Require(afterOffline.Status == MergePlayStatus.Success && afterOffline.Branch != corrected.Branch &&
+        TargetIs(afterOffline.Target, MergeVersionAction.Continue, version) &&
         StateMatches(afterOffline.Snapshot, replay.Steps[^(backlogSize + 1)].State, online[^1].Sequence),
-        "断网重连后握手换支，快照停在断网前最后一条确认");
+        "断网重连（兼容发布号 B）后握手换支，处置继续，快照停在断网前最后一条确认");
     using (var resent = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
         Require(resent.Status == MergePlayStatus.Success && resent.Sequence == backlog[^1].Sequence &&
             resent.ExpectedSequence == backlog[^1].Sequence + 1 &&
@@ -422,6 +491,86 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
         $"回执-截断后重启仍可恢复：握手换支，快照为最后确认的状态与序号 {confirmed}");
 }
 
+// 切换通知与结清回执（B2 隔离往返，部署绑定 DGAME_MERGE_SWITCH_DRILL）：每次开局成功 Game 经 Gate 推一条同版通知，
+// 客户端用同一份 MergeSwitchTracker 去重：同一连接同一代次只消费一次，重连后再消费一次，低代次不回退。
+// 回执只得到 NotYet：本版服务端没有结清能力，客户端声明的确认点和“无旧队列”不被采信。
+async FTask SwitchDrill(Session gate, A2C_LoginResponse account)
+{
+    long drill = long.Parse(Environment.GetEnvironmentVariable("DGAME_MERGE_SWITCH_DRILL")!);
+    var tracker = new MergeSwitchTracker();
+    // 先等之前开局的通知都到齐再清空，之后按会话取第几条。
+    await Task.Delay(500);
+    SwitchNotifyHandler.Received.Clear();
+    using var before = await Open(gate, version);
+    var first = await NextNotify(gate, 1);
+    Require(first.Session == gate && first.Generation == drill && first.Disposition == MergeSettleDisposition.NotYet &&
+        first.Branch == before.Branch && first.Confirmed == before.Snapshot.ConfirmedSequence &&
+        first.Digest == before.Snapshot.Digest && !first.CanSettle && first.Action == MergeVersionAction.Continue &&
+        first.PlayVersion == version && tracker.Accept(first.Generation, 0),
+        "切换-首次连接：开局后经 Gate 收到一条同版通知（代次、分支、确认点与摘要取服务器记录，不支持结清，裁决 NotYet），消费一次");
+    using (var again = await Open(gate, version))
+    {
+        var repeated = await NextNotify(gate, 2);
+        Require(again.Branch == before.Branch && repeated.Generation == drill && !tracker.Accept(repeated.Generation, 0),
+            "切换-同一连接再次开局收到的同代次通知不再消费");
+    }
+
+    using (var receipt = await Settle(gate, before.Branch, before.Snapshot.ConfirmedSequence + 1000))
+        Require(receipt.Disposition == MergeSettleDisposition.NotYet && receipt.State is { } state &&
+            state.Branch == before.Branch && state.ConfirmedSequence == before.Snapshot.ConfirmedSequence &&
+            state.ConfirmedDigest == before.Snapshot.Digest && !state.CanSettle && state.Target?.Generation == drill,
+            "切换-回执：客户端声明的确认点与“无旧队列”不被采信，服务器按存档答 NotYet，没有伪造结清");
+
+    var reconnected = await Session.Connect(args[1], NetworkProtocolType.KCP);
+    await LoginGate(reconnected, account);
+    using var resumed = await Open(reconnected, version, before.Branch);
+    var third = await NextNotify(reconnected, 1);
+    Require(resumed.Status == MergePlayStatus.Success && resumed.Branch != before.Branch && third.Session == reconnected &&
+        third.Branch == resumed.Branch && tracker.Accept(third.Generation, 1),
+        "切换-重连：新连接恢复换支后收到同代次通知，再消费一次");
+    using (var receipt = await Settle(reconnected, resumed.Branch, resumed.Snapshot.ConfirmedSequence))
+        Require(receipt.Disposition == MergeSettleDisposition.NotYet && receipt.State?.Branch == resumed.Branch,
+            "切换-重连后的回执仍只得到 NotYet");
+    Require(!tracker.Accept(drill - 1, 1) && !tracker.Accept(drill, 1) && tracker.Generation == drill,
+        "切换-迟到的低代次与同连接重复通知都不消费，已消费代次不回退");
+}
+
+// 某个会话收到的第 count 条切换通知，最多等 10 秒。
+static async FTask<SwitchNotice> NextNotify(Session session, int count)
+{
+    for (int waited = 0; ; waited += 50)
+    {
+        var received = SwitchNotifyHandler.Received.Where(item => item.Session == session).ToList();
+        if (received.Count >= count)
+            return received[count - 1];
+        if (waited > 10000)
+            throw new InvalidOperationException($"10 秒内该会话没有收到第 {count} 条切换通知");
+        await Task.Delay(50);
+    }
+}
+
+static async FTask<G2C_MergeSettleResponse> Settle(Session gate, string branch, long declaredConfirmed)
+{
+    var request = C2G_MergeSettleRequest.Create();
+    var state = CSMergeSwitchState.Create();
+    state.Branch = branch;
+    state.LoadedReleaseId = ReleaseA;
+    state.ReleaseId = ReleaseA;
+    state.HasPendingQueue = false;
+    state.ConfirmedSequence = declaredConfirmed;
+    state.PendingUpperSequence = declaredConfirmed;
+    request.State = state;
+    var response = (G2C_MergeSettleResponse)await gate.Call(request);
+    if (response.ErrorCode == 0)
+        return response;
+    var code = response.ErrorCode;
+    response.Dispose();
+    throw new InvalidOperationException($"结清回执 RPC 返回 {code}");
+}
+
+static bool TargetIs(CSMergeVersionTarget? target, MergeVersionAction action, string playVersion)
+    => target != null && target.Action == action && target.PlayVersion == playVersion;
+
 // 运行 Headless，返回它写到标准输出的报告；摘要在标准错误流，直接透传。
 Replay Headless(string[] arguments)
 {
@@ -446,11 +595,19 @@ static async FTask LoginGate(Session gate, A2C_LoginResponse account)
     Require(response is G2C_LoginResponse { ErrorCode: 0, PlayerData: not null }, "KCP 进入 Gate");
 }
 
-static async FTask<G2C_OpenMergeResponse> Open(Session gate, string version, string previousBranch = "")
+// 开局报告的宿主取部署绑定的最低宿主（重启阶段绑定），恰好满足要求；未绑定时为空，服务端不查宿主。
+static FTask<G2C_OpenMergeResponse> Open(Session gate, string version, string previousBranch = "")
+    => OpenAs(gate, version, previousBranch, ReleaseA, Environment.GetEnvironmentVariable(MinHostVariable) ?? "");
+
+static async FTask<G2C_OpenMergeResponse> OpenAs(Session gate, string version, string previousBranch, string release,
+    string host, int protocol = MergeVersionCheck.ProtocolVersion)
 {
     var request = C2G_OpenMergeRequest.Create();
     request.PlayVersion = version;
     request.PreviousBranch = previousBranch;
+    request.ReleaseId = release;
+    request.HostVersion = host;
+    request.ProtocolVersion = protocol;
     var response = (G2C_OpenMergeResponse)await gate.Call(request);
     if (response.ErrorCode == 0)
         return response;
@@ -531,6 +688,24 @@ static void Require(bool condition, string check)
 }
 
 // Replay 与 Operation 记录定义在链接的 GameServer/Tools/InviteDeploy/MergeRpc.cs。
+
+/// <summary>收到的一条切换通知：消息在处理器返回后回收，先拷出要核对的字段。</summary>
+public sealed record SwitchNotice(Session Session, long Generation, MergeSettleDisposition Disposition, string Branch, long Confirmed,
+    string Digest, bool CanSettle, MergeVersionAction Action, string PlayVersion);
+
+[Message]
+public sealed class SwitchNotifyHandler : Message<G2C_MergeSwitchNotify>
+{
+    public static readonly List<SwitchNotice> Received = new();
+
+    protected override async FTask Run(Session session, G2C_MergeSwitchNotify message)
+    {
+        var state = message.State;
+        Received.Add(new SwitchNotice(session, state.Target.Generation, message.Disposition, state.Branch, state.ConfirmedSequence,
+            state.ConfirmedDigest, state.CanSettle, state.Target.Action, state.PlayVersion));
+        await FTask.CompletedTask;
+    }
+}
 
 [Message]
 public sealed class RepeatLoginHandler : Message<G2C_RepeatLogin>

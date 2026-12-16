@@ -16,7 +16,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
 {
     private static readonly Lazy<MergeRules> ConfiguredRules =
         new(() => MergeRuleTables.Load(ConfigSystem.Instance.Tables));
-    private static MergeRules Rules => ConfiguredRules.Value;
+    internal static MergeRules Rules => ConfiguredRules.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
     // GM 指令只在开发环境（-m Develop）的回环服务接受；内测（TbFuncParamConfig.InviteOnly）与其余环境按 GmNotAllowed 拒绝并确认序号。
     private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == DeploymentBinding.DevelopRuntimeMode && !TbFuncParamConfig.InviteOnly;
@@ -24,7 +24,9 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {
         response.PlayVersion = Rules.PlayVersion;
-        if (request.PlayVersion != Rules.PlayVersion)
+        // 先协商再读档：错版、协议不合或宿主过旧都不建分支、不下发快照、不写档。
+        response.Target = MergeVersionPolicy.Target(Rules.PlayVersion, request);
+        if (response.Target.Action != (int)MergeVersionAction.Continue)
         {
             response.Status = (int)MergePlayStatus.VersionMismatch;
             return;
@@ -75,6 +77,9 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             {
                 await Submit(database, persisted, request, response);
             }
+
+            if (request.Open && response.Status == (int)MergePlayStatus.Success && MergeVersionPolicy.SwitchDrill > 0)
+                MergeSwitchDrill.Announce(scene, request, response);
         }
         catch (Exception error) when (error is MongoException or BsonSerializationException or TimeoutException or ArgumentException or InvalidDataException)
         {

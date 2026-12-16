@@ -329,11 +329,11 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 检查客户端资源版本
+        /// 重连前的版本检查，与自动重连走同一处：沿用当前联机会话的版本处置。
         /// </summary>
         public void CheckClientVersion()
         {
-            m_clientConnectWatcher.CheckClientVersion().Forget();
+            m_clientConnectWatcher.CheckClientVersion();
         }
 
         /// <summary>

@@ -1,0 +1,39 @@
+{
+  // B2 演练服务端部署拓扑（#299）：与 B1（Fantasy.invite.jsonc）同机并行，结构相同，只换端口。
+  // 对外 KCP：Authentication 21101、Gate 21151；内网端口与 B1 的 121xx/122xx 错开；库名同 B1，靠独立的 MongoDB 实例（映射 mongoPort）隔离。
+  // Scene id 与 TbServerConfig 的区服对应，与 B1 相同，部署后不要改。部署时复制成版本目录里的 Fantasy.invite.jsonc。
+  "$schema": "../../../GameServer/Server/Main/Fantasy.schema.json",
+
+  "entityIdEpoch": "2026-01-01",
+
+  "network": { "maxMessageSize": 1048560 },
+  "session": { "idleTimeout": 8000, "idleInterval": 5000 },
+
+  "worlds": [
+    { "id": 1, "name": "AuthWorld", "databases": [ { "name": "dgame_invite_auth", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] },
+    { "id": 2, "name": "GameWorld", "databases": [ { "name": "dgame_invite_game", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] },
+    { "id": 3, "name": "LogWorld", "databases": [ { "name": "dgame_invite_log", "type": "MongoDB", "connection": "${DGAME_INVITE_MONGO}", "default": true } ] }
+  ],
+
+  "machines": [
+    {
+      "id": 1,
+      "outerIP": "${DGAME_INVITE_OUTER_IP}",
+      "outerBindIP": "${DGAME_INVITE_BIND_IP}",
+      "innerBindIP": "127.0.0.1",
+      "processes": [
+        {
+          "id": 1,
+          "startupGroup": 1,
+          "scenes": [
+            { "id": 1000, "world": 1, "type": "Operations", "innerPort": 12300 },
+            { "id": 1001, "world": 1, "type": "Authentication", "innerPort": 12301, "outer": { "protocol": "KCP", "port": 21101 } }
+          ]
+        },
+        { "id": 2000, "startupGroup": 1, "scenes": [ { "id": 1050, "world": 2, "type": "Address", "innerPort": 12350 } ] },
+        { "id": 2001, "startupGroup": 1, "scenes": [ { "id": 1051, "world": 2, "type": "Gate", "innerPort": 12351, "outer": { "protocol": "KCP", "port": 21151 } } ] },
+        { "id": 3001, "startupGroup": 1, "scenes": [ { "id": 1101, "world": 2, "type": "Game", "innerPort": 12401 } ] }
+      ]
+    }
+  ]
+}

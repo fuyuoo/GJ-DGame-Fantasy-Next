@@ -1,0 +1,84 @@
+using Fantasy;
+
+namespace Hotfix;
+
+/// <summary>
+/// 二合版本协商：按客户端报告的实际装载版本和部署绑定的发布目标给出处置（spec #291）。
+/// 发布号、代次和最低宿主是部署事实，随补丁入口变化，所以取部署绑定而不进 Luban（配置本身属于某个发布）。
+/// 同 PlayVersion、同协议的不同发布号互相兼容，继续当前分支；规则或协议不同要更新重登，宿主过旧要换安装包。
+/// </summary>
+public static class MergeVersionPolicy
+{
+    /// <summary>二合外网协议版本。Outer 二合消息不兼容改动时与客户端 MergeVersionCheck.ProtocolVersion 一起加一。</summary>
+    public const int ProtocolVersion = 1;
+    /// <summary>
+    /// 目标发布号（补丁入口当前指向的发布）。未绑定时为空：整版补丁包按目标未知暂停新开局，编辑器开发客户端照常继续。
+    /// 邀请部署由 Preview-Invite 强制绑定它和代次、最低宿主。
+    /// </summary>
+    public const string TargetReleaseVariable = "DGAME_TARGET_RELEASE";
+    /// <summary>目标发布代次，正整数；未绑定为 0。</summary>
+    public const string GenerationVariable = "DGAME_RELEASE_GENERATION";
+    /// <summary>最低宿主（安装包）版本，形如 1.2.3；未绑定时不检查宿主。</summary>
+    public const string MinHostVariable = "DGAME_MIN_HOST_VERSION";
+    /// <summary>
+    /// B2 隔离往返演练：绑定一个正整数代次后，每次开局成功都经 Gate 推送一条同版切换通知，结清回执只答 NotYet。
+    /// 只在隔离夹具里绑定；实际切换通知归 B3（#301）。
+    /// </summary>
+    public const string SwitchDrillVariable = "DGAME_MERGE_SWITCH_DRILL";
+
+    private static readonly Lazy<Binding> s_binding = new(() => Read(Environment.GetEnvironmentVariable));
+
+    private sealed record Binding(string TargetRelease, long Generation, Version? MinHost, long SwitchDrill, IReadOnlyList<string> Problems);
+
+    /// <summary>部署绑定的格式问题，供启动就绪检查报出；为空才可就绪。</summary>
+    public static IReadOnlyList<string> Problems => s_binding.Value.Problems;
+
+    /// <summary>演练切换通知的代次；未绑定为 0，不发通知。</summary>
+    public static long SwitchDrill => s_binding.Value.SwitchDrill;
+
+    /// <summary>
+    /// 本次请求的目标与处置。开局另查宿主和协议；批次只比较玩法版本（开局时已协商过宿主与协议）。
+    /// </summary>
+    public static InnerMergeVersionTarget Target(string playVersion, G2Game_MergeRequest request)
+    {
+        var binding = s_binding.Value;
+        var target = InnerMergeVersionTarget.Create();
+        target.PlayVersion = playVersion;
+        target.ReleaseId = binding.TargetRelease;
+        target.MinHostVersion = binding.MinHost?.ToString() ?? string.Empty;
+        target.Generation = binding.Generation;
+        target.Action = (int)Decide(binding, playVersion, request);
+        return target;
+    }
+
+    private static MergeVersionAction Decide(Binding binding, string playVersion, G2Game_MergeRequest request)
+    {
+        if (request.Open && binding.MinHost != null &&
+            (!Version.TryParse(request.HostVersion, out var host) || host < binding.MinHost))
+            return MergeVersionAction.UpgradeHost;
+        if ((request.Open && request.ProtocolVersion != ProtocolVersion) || request.PlayVersion != playVersion)
+            return MergeVersionAction.UpdateRelogin;
+        return MergeVersionAction.Continue;
+    }
+
+    private static Binding Read(Func<string, string?> read)
+    {
+        var problems = new List<string>();
+        long Positive(string name)
+        {
+            var text = read(name);
+            if (text == null)
+                return 0;
+            if (long.TryParse(text, out var value) && value > 0)
+                return value;
+            problems.Add($"{name} 不是正整数");
+            return 0;
+        }
+
+        Version? minHost = null;
+        if (read(MinHostVariable) is { } host && !Version.TryParse(host, out minHost))
+            problems.Add($"{MinHostVariable} 不是版本号（形如 1.2.3）");
+        return new Binding(read(TargetReleaseVariable) ?? string.Empty, Positive(GenerationVariable), minHost,
+            Positive(SwitchDrillVariable), problems);
+    }
+}

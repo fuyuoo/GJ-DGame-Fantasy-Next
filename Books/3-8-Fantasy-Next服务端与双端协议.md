@@ -58,11 +58,15 @@ sequenceDiagram
     P->>U: 确认区服并同意协议，点击进入游戏
     U->>G: 连接选中端点并调用 C2G_LoginRequest
     G-->>U: 玩家数据
-    U->>G: C2G_OpenMergeRequest
+    U->>G: C2G_OpenMergeRequest（报告实际装载的版本）
     G->>R: G2Game_MergeRequest（开局）
-    R-->>G: 权威快照
+    alt MergeVersionPolicy 协商通过
+        R-->>G: 权威快照
+    else 错版、协议不合、宿主过旧或目标未知
+        R-->>G: 只回 Target 与处置，不回快照
+    end
     G-->>U: G2C_OpenMergeResponse
-    U-->>P: 校验成功后直达 MergeBoardUI，失败留在登录页
+    U-->>P: 校验成功后直达 MergeBoardUI；失败按处置提示，停在登录页
     opt 历史建房示例，独立于登录流程
         U->>G: C2G_CreateRoomRequest
         G->>R: G2Game_CreateRoomRequest
@@ -71,7 +75,7 @@ sequenceDiagram
     end
 ```
 
-[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址。Gate 返回玩家数据后，客户端先调用 `OpenForLoginAsync`。首次快照校验成功才调用 `SetCurPlayerData` 激活角色并派发 `OnLoginGateSuccess`，棋盘页沿用已同步的会话。同步失败会断开 Gate，保留认证和选服供重试。
+[LoginNetMgr](../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/LoginNetMgr.cs) 从配置取认证地址，从已选服务器取 Gate 地址。Gate 返回玩家数据后，客户端先调用 `OpenForLoginAsync`。首次快照校验成功才调用 `SetCurPlayerData` 激活角色并派发 `OnLoginGateSuccess`，棋盘页沿用已同步的会话。失败会断开 Gate，保留认证和选服供重试：版本处置各有提示（`PatchTexts.UPDATE_RELOGIN`、`UPGRADE_HOST`、`VERSION_UNKNOWN`），其余按同步失败（51000236）提示。`LoginNetMgr` 订阅 `G2C_MergeSwitchNotify`，转给本次登录的联机会话。
 
 下文的房间协议和处理器均为历史示例。旧版 `C2G_CreateRoomRequestHandler` 检查会话玩家和当前房间，从可信玩家状态组装内网请求。客户端不能决定自己的身份或目标 Game。
 

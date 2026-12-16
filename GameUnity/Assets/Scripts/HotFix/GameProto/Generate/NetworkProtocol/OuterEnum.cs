@@ -16,4 +16,76 @@ namespace Fantasy
         UnsupportedCommand = 7,
     }
 
+    /// <summary>
+    /// 云端对版本的处置。缺省 Unknown 表示目标未知或响应不完整：暂停新开局并提示重试，不是放行
+    /// </summary>
+    public enum MergeVersionAction
+    {
+        Unknown = 0,
+        /// <summary>
+        /// 目标与实际版本兼容，继续当前分支
+        /// </summary>
+        Continue = 1,
+        /// <summary>
+        /// 先结清旧分支的待确认操作，再切换到目标
+        /// </summary>
+        SettleOldBranch = 2,
+        /// <summary>
+        /// 取得指定补丁、冷启动后重新登录并再次协商
+        /// </summary>
+        UpdateRelogin = 3,
+        /// <summary>
+        /// 宿主过旧，需要新安装包
+        /// </summary>
+        UpgradeHost = 4,
+        /// <summary>
+        /// 旧分支仍有未结清操作，重连后再协商
+        /// </summary>
+        Reconnect = 5,
+    }
+
+    /// <summary>
+    /// 旧分支结清的服务器裁决。只由服务端按持久化记录和关闭结果给出；缺省 Unknown 不是结清，也不是放行
+    /// </summary>
+    public enum MergeSettleDisposition
+    {
+        Unknown = 0,
+        /// <summary>
+        /// 暂不能结清：保留旧队列和确认账本，稍后重发回执
+        /// </summary>
+        NotYet = 1,
+        /// <summary>
+        /// 本人旧分支已结清，等待整批放行
+        /// </summary>
+        SettledAwaitBatch = 2,
+        /// <summary>
+        /// 整批已放行，目标版本生效
+        /// </summary>
+        TargetEffective = 3,
+        /// <summary>
+        /// 批次取消，继续当前版本
+        /// </summary>
+        BatchCancelled = 4,
+        /// <summary>
+        /// 邀请已撤销，终止本次切换
+        /// </summary>
+        InviteRevoked = 5,
+    }
+
+    /// <summary>
+    /// 续接或冷登录
+    /// </summary>
+    public enum MergeSwitchEntry
+    {
+        Unknown = 0,
+        /// <summary>
+        /// 同一进程续接原会话
+        /// </summary>
+        Resume = 1,
+        /// <summary>
+        /// 冷启动后重新登录
+        /// </summary>
+        ColdLogin = 2,
+    }
+
 }

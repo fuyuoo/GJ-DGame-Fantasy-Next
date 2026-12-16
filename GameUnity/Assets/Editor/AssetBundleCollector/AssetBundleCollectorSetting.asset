@@ -82,7 +82,7 @@ MonoBehaviour:
         CollectorType: 0
         AddressRuleName: AddressByFileName
         PackRuleName: PackRawFile
-        FilterRuleName: CollectAll
+        FilterRuleName: CollectLoadedAssemblies
         AssetTags: 
         UserData: 
     - GroupName: Effects

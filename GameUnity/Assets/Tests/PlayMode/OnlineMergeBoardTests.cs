@@ -187,9 +187,12 @@ public sealed partial class OnlineMergeBoardTests
                 Assert.That(Shown("m_textStartGame"), Is.EqualTo(G.R(10000027)));
                 Assert.That(Shown("m_textSwitchAccount"), Is.EqualTo(G.R(51000217)));
                 yield return CaptureSettled("login-ready-" + locale);
-                foreach (var (button, id) in new[] { ("m_btnNotify", 51000218), ("m_btnAgeTips", 51000219),
+                foreach (var (button, id) in new[] { ("m_btnNoticeOrigin", 51000218), ("m_btnAgeTips", 51000219),
                              ("m_btnUserAgreement", 51000230), ("m_btnUserPrivacy", 51000232) })
                 {
+                    // 公告按钮先展开内测演练公告，原公告从公告面板进入。
+                    if (button == "m_btnNoticeOrigin")
+                        yield return TapLoginControl(Find("m_btnNotify"));
                     yield return TapLoginControl(Find(button));
                     yield return WaitFor(() => Exists("m_textContent") && Shown("m_textContent") == G.R(id), button);
                     yield return WaitFor(() => PlayingAnimations().Length == 0, "弹窗展开", 3);
@@ -198,6 +201,8 @@ public sealed partial class OnlineMergeBoardTests
                         yield return CaptureSettled("login-agreement-" + locale);
                     yield return TapLoginControl(Find("m_btnClose"));
                     yield return WaitFor(() => !Exists("m_textContent"), "回到登录页");
+                    if (button == "m_btnNoticeOrigin")
+                        yield return TapLoginControl(Find("m_btnCloseNotice"));
                     Assert.That(agreement.isOn, Is.False, "阅读不代表同意");
                 }
                 yield return TapLoginControl(agreement.gameObject);
@@ -1723,6 +1728,14 @@ public sealed partial class OnlineMergeBoardTests
 
         /// <summary>打开玩法的请求带错误的玩法版本，服务器应回版本不匹配。</summary>
         public bool WrongVersion;
+        /// <summary>改写开局请求报告的发布号与协议版本（为空不改）；改写前客户端自己报告的值记在 <see cref="ReportedOpenings"/>。</summary>
+        public string OverrideRelease;
+        public int? OverrideProtocol;
+        public List<(string Release, string Host, int Protocol)> ReportedOpenings { get; } = new();
+        /// <summary>改写收到的开局响应，模拟服务器目标缺失或要求换包（真实服务器的这两种由 MergeAuthority 验证）。</summary>
+        public Action<G2C_OpenMergeResponse> TamperOpening;
+        /// <summary>改写下一条成功的批次确认，模拟旧版确认与目标提示同时到达；用过即清。</summary>
+        public Action<G2C_MergeCommandResponse> TamperConfirmation;
         public bool HoldAccountRequest;
         public Action HeldAccount;
         public Action LateAccount;
@@ -1960,6 +1973,11 @@ public sealed partial class OnlineMergeBoardTests
                 }
                 if (WrongVersion)
                     open.PlayVersion = "merge-fixture-version";
+                ReportedOpenings.Add((open.ReleaseId, open.HostVersion, open.ProtocolVersion));
+                if (OverrideRelease != null)
+                    open.ReleaseId = OverrideRelease;
+                if (OverrideProtocol is int protocol)
+                    open.ProtocolVersion = protocol;
             }
             if (message is C2G_MergeCommandRequest command)
             {
@@ -1997,6 +2015,7 @@ public sealed partial class OnlineMergeBoardTests
             }
             if (message is G2C_OpenMergeResponse opened)
             {
+                TamperOpening?.Invoke(opened);
                 Mismatch = opened.Status == MergePlayStatus.VersionMismatch && opened.Snapshot == null;
                 if (opened.Status == MergePlayStatus.Success && string.IsNullOrEmpty(PreviousBranch))
                 {
@@ -2008,6 +2027,9 @@ public sealed partial class OnlineMergeBoardTests
             }
             if (message is G2C_MergeCommandResponse { Status: MergePlayStatus.Success } confirmation)
             {
+                var tamper = TamperConfirmation;
+                TamperConfirmation = null;
+                tamper?.Invoke(confirmation);
                 foreach (var item in confirmation.Events)
                     ConfirmedEvents.Add(new MergeEvent((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value));
                 ServerRejections.AddRange(confirmation.Rejections);

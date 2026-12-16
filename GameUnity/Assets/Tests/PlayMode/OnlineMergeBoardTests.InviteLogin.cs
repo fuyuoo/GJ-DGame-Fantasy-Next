@@ -110,7 +110,7 @@ public sealed partial class OnlineMergeBoardTests
             yield return Click(Find("m_btnSave"));
             yield return Click(Find("m_btnClear"));
             yield return Click(Find("m_btnClear"));
-            Assert.That(File.Exists(slot), Is.False, "GM 确认清空");
+            Assert.That(File.Exists(GmSlot(slot, gm.Rules)), Is.False, "GM 确认清空");
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists(nameof(GmMergeBoardUI)) && Exists("m_btnOpenLogin"), "GM 返回登录页");
         }
@@ -118,7 +118,7 @@ public sealed partial class OnlineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
         yield return online.SignIn();
         yield return WaitFor(() => Exists("MergeCell0"), "GM 清空后重新登录");

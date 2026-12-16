@@ -278,7 +278,7 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             GameModule.LocalizationModule.SetLanguage(language);
-            File.Delete(save);
+            DeleteGmSaves(save);
         }
     }
 
@@ -483,7 +483,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(save);
+            DeleteGmSaves(save);
         }
     }
 

@@ -85,6 +85,12 @@ namespace DGame
         string FallbackHostServerURL { get; set; }
 
         /// <summary>
+        /// Host 模式装载的完整版本目录（整版补丁的版本目录）；为空时装载安装包内置版本。
+        /// Host 模式只从本地完整版本加载，候选由整版补丁流程另行下载，不改当前清单。
+        /// </summary>
+        string BootPackageRoot { get; set; }
+
+        /// <summary>
         /// WebGL平台加载资源的方式
         /// </summary>
         LoadResWayWebGL LoadResWayWebGL { get; set; }

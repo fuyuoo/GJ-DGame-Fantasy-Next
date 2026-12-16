@@ -569,6 +569,12 @@ namespace DGame
                 return false;
             }
 
+            if (IsPatchStore(targetPath))
+            {
+                Debug.LogError($"[CopyStreamingAssetsFiles] BuildAddress 是补丁发布目录或包含它，复制前会清空目标: {targetPath}");
+                return false;
+            }
+
             Directory.CreateDirectory(targetPath);
 
             foreach (string filePath in Directory.GetFiles(targetPath))
@@ -612,6 +618,25 @@ namespace DGame
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                 + Path.DirectorySeparatorChar;
             return normalizedChild.StartsWith(normalizedParent, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Publish-AndroidPatch.ps1 在补丁发布目录根放标记文件；目标在它里面或包含它都算在用目录，构建复制不得清空。
+        /// </summary>
+        public const string PATCH_STORE_MARKER = "dgame-patch-store.marker";
+
+        public static bool IsPatchStore(string targetPath)
+        {
+            for (var directory = new DirectoryInfo(targetPath); directory != null; directory = directory.Parent)
+            {
+                if (File.Exists(Path.Combine(directory.FullName, PATCH_STORE_MARKER)))
+                {
+                    return true;
+                }
+            }
+
+            return Directory.Exists(targetPath)
+                   && Directory.EnumerateFiles(targetPath, PATCH_STORE_MARKER, SearchOption.AllDirectories).Any();
         }
 
         private static bool BuildPlayerWithConfig(BuildTarget buildTarget, string locationPathName,

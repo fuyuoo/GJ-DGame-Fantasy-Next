@@ -13,9 +13,11 @@ using Hotfix;
 /// </summary>
 static class InviteProbe
 {
-    public const string Usage = "用法：InviteDeploy probe <认证地址:端口> <read|merge|relogin|revoked> <Headless 程序> <运行目录>" +
+    public const string Usage = "用法：InviteDeploy probe <认证地址:端口> <read|merge|relogin|revoked|stale-host> <Headless 程序> <运行目录>" +
                                 "（账号、口令、PlayVersion 取自 DGAME_INVITE_PROBE_USER、DGAME_INVITE_PROBE_PASSWORD、DGAME_PLAY_VERSION；" +
+                                "开局报告的宿主版本取自 DGAME_INVITE_PROBE_HOST_VERSION（未设为空，对应 Application.version）；" +
                                 "relogin 合成后保持在线 DGAME_INVITE_PROBE_HOLD 秒再重登比对，revoked 开局后在线等同样秒数供撤销后核对拒绝；" +
+                                "stale-host 开局后在同一会话以空宿主再开局，须得到 UpgradeHost、不建分支、不下发快照，再开局确认点与分支不变；" +
                                 "入口是主机名时设 DGAME_INVITE_PROBE_HOST：核对认证下发的 Gate 地址就是它，连接仍用命令行给的地址，不依赖本机 DNS）";
 
     private static string s_stage = "";
@@ -36,7 +38,7 @@ static class InviteProbe
 
     public static async FTask Run(string[] args)
     {
-        if (args is not [var authAddress, var mode and ("read" or "merge" or "relogin" or "revoked"), var headless, var runDir])
+        if (args is not [var authAddress, var mode and ("read" or "merge" or "relogin" or "revoked" or "stale-host"), var headless, var runDir])
         {
             Console.Error.WriteLine(Usage);
             Environment.Exit(2);
@@ -50,6 +52,7 @@ static class InviteProbe
         var password = Variable("DGAME_INVITE_PROBE_PASSWORD");
         var version = Variable("DGAME_PLAY_VERSION");
         var entryHost = Environment.GetEnvironmentVariable("DGAME_INVITE_PROBE_HOST") is { Length: > 0 } named ? named : null;
+        var hostVersion = Environment.GetEnvironmentVariable("DGAME_INVITE_PROBE_HOST_VERSION") ?? "";
         int hold = int.TryParse(Environment.GetEnvironmentVariable("DGAME_INVITE_PROBE_HOLD"), out var seconds) ? seconds : 0;
         Directory.CreateDirectory(runDir);
         await new InviteDeploy_AssemblyInitializer().Initialize();
@@ -88,9 +91,10 @@ static class InviteProbe
             Console.WriteLine($"PASS {prefix}Gate：按认证下发的区服 {zone.ServerID} 进入");
 
             Stage($"{prefix}开局");
-            var opened = await MergeRpc.Open(gate, version);
+            var opened = await MergeRpc.Open(gate, version, host: hostVersion);
+            Console.WriteLine($"{prefix}开局目标：宿主 {Shown(hostVersion)}，{Target(opened.Target)}");
             if (opened.Status != MergePlayStatus.Success)
-                throw new InvalidOperationException($"开局状态 {opened.Status}");
+                throw new InvalidOperationException($"开局状态 {opened.Status}（处置 {opened.Target?.Action}）");
             Console.WriteLine($"PASS {prefix}开局：确认序号 {opened.Snapshot.ConfirmedSequence}，状态摘要 {Digest(opened.Snapshot.State)}");
             return (gate, opened);
         }
@@ -103,6 +107,11 @@ static class InviteProbe
             long confirmed = opened.Snapshot.ConfirmedSequence;
             if (mode == "read")
                 return;
+            if (mode == "stale-host")
+            {
+                await StaleHost(gate, version, hostVersion, opened);
+                return;
+            }
             if (mode == "revoked")
             {
                 await Revoked(authAddress, user, password, version, gate, opened, token, gateAddress, zoneId, hold);
@@ -235,6 +244,37 @@ static class InviteProbe
             throw new InvalidOperationException("云端公开注册被受理");
         Console.WriteLine($"PASS 公开注册：云端注册被拒（错误码 {registered.ErrorCode}）");
     }
+
+    /// <summary>
+    /// 宿主过旧反例：同一 Gate 会话以空宿主（Application.version 取不到）再开局，部署绑定了最低宿主时须得到 UpgradeHost，
+    /// 不建分支、不下发快照；随后用原宿主再开局，分支、确认点与状态摘要都不变（反例没有写档）。
+    /// </summary>
+    private static async FTask StaleHost(Session gate, string version, string hostVersion, G2C_OpenMergeResponse opened)
+    {
+        Stage("空宿主开局");
+        using (var stale = await MergeRpc.Open(gate, version, host: ""))
+        {
+            Console.WriteLine($"空宿主开局目标：{Target(stale.Target)}");
+            if (stale.Status != MergePlayStatus.VersionMismatch || stale.Target?.Action != MergeVersionAction.UpgradeHost ||
+                !string.IsNullOrEmpty(stale.Branch) || stale.Snapshot != null)
+                throw new InvalidOperationException($"空宿主开局为状态 {stale.Status}、处置 {stale.Target?.Action}，应为 VersionMismatch、UpgradeHost 且无分支与快照");
+            Console.WriteLine("PASS 空宿主开局：处置 UpgradeHost（宿主过旧），状态 VersionMismatch，不建分支、不下发快照");
+        }
+
+        Stage("原宿主再开局");
+        using var again = await MergeRpc.Open(gate, version, host: hostVersion);
+        if (again.Status != MergePlayStatus.Success || again.Branch != opened.Branch ||
+            again.Snapshot.ConfirmedSequence != opened.Snapshot.ConfirmedSequence || Digest(again.Snapshot.State) != Digest(opened.Snapshot.State))
+            throw new InvalidOperationException($"原宿主再开局为状态 {again.Status}、确认序号 {again.Snapshot?.ConfirmedSequence}，与反例前不一致");
+        Console.WriteLine($"PASS 原宿主再开局：分支、确认序号 {again.Snapshot.ConfirmedSequence} 与状态摘要和反例前一致（反例没有写档）");
+    }
+
+    private static string Shown(string? value) => string.IsNullOrEmpty(value) ? "（空）" : value;
+
+    private static string Target(CSMergeVersionTarget? target) => target == null
+        ? "服务端目标为空"
+        : $"服务端目标 发布号 {Shown(target.ReleaseId)}，代次 {target.Generation}，最低宿主 {Shown(target.MinHostVersion)}，" +
+          $"规则 {target.PlayVersion}，处置 {target.Action}";
 
     private static string Digest(byte[] state) => Convert.ToHexString(SHA256.HashData(state))[..16];
 }

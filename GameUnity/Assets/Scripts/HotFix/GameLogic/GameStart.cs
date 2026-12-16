@@ -5,7 +5,9 @@ using System.Reflection;
 using Cysharp.Threading.Tasks;
 using GameLogic;
 using DGame;
+using DGame.Patch;
 using GameProto;
+using Procedure;
 using YooAsset;
 
 #if ENABLE_OBFUZ
@@ -96,13 +98,42 @@ public partial class GameStart
 
     private static void StartGame()
     {
-        OpenOnlineLogin().Forget();
+        OpenOnlineLogin(() => MergeBoardTables.Rules.PlayVersion, BootGuard.Fail).Forget();
     }
 
-    private static async UniTask OpenOnlineLogin()
+    /// <summary>
+    /// 打开登录页。本地规则能装配、登录页可操作后才提交本次启动的版本（#298），不等远端登录；
+    /// 任一步失败按启动失败处理，本进程不再换装另一套，下次启动退回上一个完整版本。
+    /// 先装配规则（配置配对）再开登录页：规则装配失败时不打开登录页，否则登录页会盖住启动层的失败框。
+    /// </summary>
+    /// <param name="playVersion">装配本地规则并取玩法版本；装配失败时抛出。</param>
+    /// <param name="fail">启动失败的处置（正式为 <see cref="BootGuard.Fail"/>，弹失败框并隔离本次版本）。</param>
+    internal static async UniTask OpenOnlineLogin(Func<string> playVersion, Action<PatchStage, string> fail)
     {
-        await InitializeOnline();
-        await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>();
+        try
+        {
+            DLogger.Info("======= 玩法版本 {0} =======", playVersion());
+        }
+        catch (Exception exception)
+        {
+            fail(PatchStage.Config, exception.Message);
+            return;
+        }
+        try
+        {
+            await InitializeOnline();
+            if (await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>() == null)
+            {
+                fail(PatchStage.Startup, "登录页没有打开");
+                return;
+            }
+        }
+        catch (Exception exception)
+        {
+            fail(PatchStage.Startup, exception.Message);
+            return;
+        }
+        BootGuard.Commit();
     }
 
     private static async UniTask InitializeOnline()

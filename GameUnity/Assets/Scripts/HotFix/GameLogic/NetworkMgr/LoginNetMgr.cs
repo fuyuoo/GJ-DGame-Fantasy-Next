@@ -24,6 +24,7 @@ namespace GameLogic
         // 登录页对账号错误只给一句提示，不区分原因。
         private const uint TEXT_WRONG_ACCOUNT = 51000400;
         private const uint TEXT_LOGIN_EXPIRED = 51000235;
+        private const uint TEXT_BOARD_SYNC_FAILED = 51000236;
 
         // 本次登录的口令只留在内存里供断线重连时静默重新认证；退出、取消、换号或被拒时清掉。
         private (string Username, string Password) m_authCredentials;
@@ -58,6 +59,7 @@ namespace GameLogic
         public override void OnInit()
         {
             GameClient.Instance.RegisterMsgHandler<G2C_RepeatLogin>(OnRepeatLoginNotify);
+            GameClient.Instance.RegisterMsgHandler<G2C_MergeSwitchNotify>(OnMergeSwitchNotify);
         }
 
         #region 服务器下发消息
@@ -67,6 +69,10 @@ namespace GameLogic
             ReturnToLogin();
             GameModule.UIModule.ShowErrorTipsUI(51000234);
         }
+
+        /// <summary>切换通知只交给本次登录的联机会话；还没有会话时丢弃，重连开局时服务器会再发。</summary>
+        private void OnMergeSwitchNotify(G2C_MergeSwitchNotify message)
+            => GameModule.ActiveOnlineMergeBoard?.OnSwitchNotify(message);
 
         #endregion
 
@@ -162,7 +168,8 @@ namespace GameLogic
                     return;
 
                 GameModule.ResetOnlineMergeBoard();
-                if (await GameModule.OnlineMergeBoard.OpenForLoginAsync())
+                var board = GameModule.OnlineMergeBoard;
+                if (await board.OpenForLoginAsync())
                 {
                     // 首次快照通过后才激活角色，失败时只保留认证和选服供重试。
                     DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);
@@ -170,9 +177,17 @@ namespace GameLogic
                 }
                 else
                 {
+                    // 先取失败原因再释放会话：版本处置各有提示，其余按同步失败。
+                    uint reason = board.Status switch
+                    {
+                        EMergeSessionStatus.UpdateRequired => PatchTexts.UPDATE_RELOGIN,
+                        EMergeSessionStatus.HostUpgradeRequired => PatchTexts.UPGRADE_HOST,
+                        EMergeSessionStatus.VersionUnknown => PatchTexts.VERSION_UNKNOWN,
+                        _ => TEXT_BOARD_SYNC_FAILED
+                    };
                     GameModule.ResetOnlineMergeBoard();
                     GameClient.Instance.Disconnect();
-                    GameModule.UIModule.ShowTipsUI(51000236);
+                    GameModule.UIModule.ShowTipsUI(reason);
                 }
             }
             finally

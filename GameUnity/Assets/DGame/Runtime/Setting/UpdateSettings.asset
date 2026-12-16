@@ -45,6 +45,11 @@ MonoBehaviour:
   m_forceGenerateAtlas: 0
   m_packageVersionMode: 0
   m_manualBuildVersion: 1.0
+  m_patchChannel: qa
+  m_patchEnvironment: invite-b2
+  m_patchPublicKey: <RSAKeyValue><Modulus>zfPE7cy/Cujr2ZcxB4vSoBUyeDtlqcILZe54AuxxsJC6198aNQU5nhWFDfYDYd5Gis44lAX4JJYxbfyAv6tNS3FS0pYsm0rc+157S2Xw64zK6SR6S0rUzQR6JFkJTR3Mi96PjXg1z88xOXpWDpztrlNyzSR38T3qQdtOvMfZtZjdpqKH8ha0DZVm9Uk5ydTQMeD5eFgVqGuRQm2EUpS92T0ZhN37Uh56uFKgaCf9Vs3xwu4sLfoJDaVDrK8wRJ6hrjqIr0D2nrdGKvYSWH3zHiIZf8nvMP3NmZIqvYyXdUNXKzW5Rkj7bc0Z7Tsq4Qgh7sFTbUFKCZKzRzNJ8gJB+ud5JuXUqIuhOsUKX+mqEn17VdjaP7nULtfpK3stpPWCJRCzte3QH5IgCJ1tf5rEvFUyG/LXCFB83Qrt1zSlYuKMqGhkG2TJRzQXkaFI0QlvjjSG363IPayBHTMzHKE5U0KwCi9ZWY9hoE+6pOauHOByLH9cnlwTRa4eA6oZ0cdx</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>
+  m_patchTimeoutSeconds: 15
+  m_patchReserveMegabytes: 32
   packageName: DefaultPackage
   updateUIDefineConfigPath: Config/UpdateUIDefine
   m_enableAddressable: 1

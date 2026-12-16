@@ -1,0 +1,38 @@
+{
+  "_说明": "脱敏样例。实际文件放仓库外（默认 ~/.dgame-patch/environments.json），地址只写在那里。main、fallback 是补丁 HTTP 服务的 <协议>://<主机>[:端口]，客户端请求根为 <地址>/<UpdateSettings.projectName>/Android，入口 <根>/<channel>/entry.json，版本 <根>/<channel>/releases/<发布号>/。allowedSources 是核准的补丁源，main、fallback 必须在内。store.kind：local 为本机隔离目录（测试与预演）；ssh 为测试服（alias 填 ssh 别名，root 为远端发布根，port 为只读 HTTP 端口，经 -Action Serve 安装）。buildRoot 是本环境 AB 构建输出根（BuildPipelineConfig.AssetBundleOutputRoot），与发布目录分开。base 是已冻结 APK 内置资源的 YooAsset 版本目录，用来核对 AOT 元数据；冻结前为空，预览会阻止上传。faultDrill 只能配在 qa-fault* 渠道。stageRoot 存预览产物。publicKey 省略时用 Tools/BuildTools/Patch/patch-signing.public.xml。",
+  "allowedSources": [ "http://patch.invite-sample.invalid:21090", "http://192.0.2.10:21090" ],
+  "stageRoot": "~/.dgame-patch/stage",
+  "environments": {
+    "qa-cloud": {
+      "channel": "qa",
+      "environment": "invite-b2",
+      "main": "http://patch.invite-sample.invalid:21090",
+      "fallback": "http://192.0.2.10:21090",
+      "store": { "kind": "ssh", "alias": "invite-sample-host", "root": "/srv/dgame-invite/patch", "port": 21090 },
+      "buildRoot": "~/.dgame-patch/build/qa",
+      "base": "",
+      "development": false
+    },
+    "qa-local": {
+      "channel": "qa",
+      "environment": "invite-b2",
+      "main": "http://patch.invite-sample.invalid:21090",
+      "fallback": "http://192.0.2.10:21090",
+      "store": { "kind": "local", "path": "~/.dgame-patch/store/qa-local" },
+      "buildRoot": "~/.dgame-patch/build/qa",
+      "base": "",
+      "development": false
+    },
+    "qa-fault-local": {
+      "channel": "qa-fault",
+      "environment": "invite-b2",
+      "main": "http://patch.invite-sample.invalid:21090",
+      "fallback": "http://192.0.2.10:21090",
+      "store": { "kind": "local", "path": "~/.dgame-patch/store/qa-fault-local" },
+      "buildRoot": "~/.dgame-patch/build/qa-fault",
+      "base": "",
+      "development": false,
+      "faultDrill": true
+    }
+  }
+}
