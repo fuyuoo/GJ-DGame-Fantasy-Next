@@ -138,9 +138,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(bigRole.Count, Is.EqualTo(4), "需求逐件飞行不再笑");
         yield return WaitForPresentation(session);
         yield return WaitForPlacement();
-        float to = ((RectTransform)smallCard.transform).anchoredPosition.x;
-        Debug.Log($"[OrderRoleFeedback] Small 交付前 x={from:0.0}，排位停稳后 x={to:0.0}");
-        AssertTraced(to, Is.LessThan(from), "Small 补位");
+        AssertTraced(((RectTransform)smallCard.transform).anchoredPosition.x, Is.LessThan(from), "Small 补位");
         golds.Add(Shown("m_textGold"));
         Assert.That(golds.Distinct(), Is.EqualTo(new[] { gold, (int.Parse(gold) + big.Rewards[0].Count).ToString() }),
             "金币只到账一次");

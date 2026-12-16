@@ -419,7 +419,7 @@ public sealed partial class OfflineMergeBoardTests
         foreach (int cell in quiet)
             Assert.That(CellNode(cell, "m_goOriginHint").activeInHierarchy, Is.False, $"格 {cell} 不提示");
         // 取图时先连拍（提示刚开始，粒子最亮），再看抖动；连拍期间照样逐帧采样。
-        float shot = 0f;
+        string shot = "";
         if (Shooting)
         {
             var shots = EachFrame(CaptureSequence(capture, 3, 0.1f));
@@ -428,7 +428,7 @@ public sealed partial class OfflineMergeBoardTests
                 yield return shots.Current;
                 Sample();
             }
-            shot = Time.realtimeSinceStartup - start;
+            shot = $"{capture} 连拍结束于点击后 {Time.realtimeSinceStartup - start:0.000}s，";
         }
         var deadline = Time.realtimeSinceStartup + 0.5f;
         while (Time.realtimeSinceStartup < deadline)
@@ -436,10 +436,11 @@ public sealed partial class OfflineMergeBoardTests
             Sample();
             yield return null;
         }
-        Debug.Log($"[AssertHinted] {capture} 连拍结束于点击后 {shot:0.000}s；" + string.Join("，",
-            hinted.Select(cell => $"格 {cell} 最大偏差 {scales[cell].Max:0.000}（点击后 {scales[cell].At:0.000}s）")));
+        // 偶发失败（#408）看最大偏差出现的时刻与采样窗口：失败消息里带上，通过时不输出。
+        string window = $"{shot}采样结束于点击后 {Time.realtimeSinceStartup - start:0.000}s";
         foreach (int cell in hinted)
-            AssertTraced(scales[cell].Max, Is.GreaterThan(0.05f), $"格 {cell} 的棋子在抖动");
+            AssertTraced(scales[cell].Max, Is.GreaterThan(0.05f),
+                $"格 {cell} 的棋子在抖动（最大偏差出现在点击后 {scales[cell].At:0.000}s；{window}）");
         yield return WaitFor(() => hinted.All(cell => CellNode(cell, "m_imgPiece").transform.localScale == Vector3.one),
             "抖动结束复原");
     }

@@ -5,6 +5,7 @@ using DG.Tweening;
 using GameLogic;
 using NUnit.Framework;
 using NUnit.Framework.Constraints;
+using NUnit.Framework.Interfaces;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Playables;
@@ -40,7 +41,7 @@ public sealed partial class OfflineMergeBoardTests
         private static GameObject s_pressHit, s_pressCell, s_pressItem;
         private static string s_test;
 
-        /// <summary>本次 Play 里构造过的快照数；用例全部通过时为 0。每个用例的 TearDown 由 <see cref="Stop"/> 写进日志。</summary>
+        /// <summary>本次 Play 里构造过的快照数；用例全部通过时为 0。用例失败时由 TearDown 里的 <see cref="Stop"/> 写进日志。</summary>
         public static int Snapshots { get; private set; }
 
         /// <summary>手势按下：开始逐帧记录，记下按下点的命中和按下时各滚动容器的位置。</summary>
@@ -85,10 +86,11 @@ public sealed partial class OfflineMergeBoardTests
             s_test = test;
         }
 
-        /// <summary>用例结束：把快照构造次数写进日志，停止逐帧记录并清空。</summary>
+        /// <summary>用例结束：失败时把快照构造次数写进日志（通过时不输出），停止逐帧记录并清空。</summary>
         public static void Stop()
         {
-            Debug.Log($"[Diagnostics] {TestContext.CurrentContext.Test.Name} 快照构造次数={Snapshots}");
+            if (TestContext.CurrentContext.Result.Outcome.Status == TestStatus.Failed)
+                Debug.Log($"[Diagnostics] {TestContext.CurrentContext.Test.Name} 快照构造次数={Snapshots}");
             Clear();
         }
 
