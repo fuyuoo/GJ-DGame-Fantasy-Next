@@ -11,6 +11,8 @@ namespace GameLogic
             RegisterGmCmd("gc", Gc);
             // 二合命令在内测包里也要用（登录页 GM 入口进离线棋盘）；在线棋盘是否接受见 OpenBoardSession。
             RegisterGmCmd("merge_offline", _ => GameModule.OpenOfflineMergeBoard());
+            // 开场视频只播一次（标记存在登录存档里，跨 Play 保留）；复测时用它清掉标记，下次进入离线棋盘再播。
+            RegisterGmCmd("opening_video_reset", ResetOpeningVideo);
             RegisterGmCmd("merge_put", PutMergePiece);
             RegisterGmCmd("merge_store", StoreMergeReward);
             RegisterGmCmd("merge_put_orders", PutOrderPieces);
@@ -31,6 +33,13 @@ namespace GameLogic
         private void Gc(List<string> paras)
         {
             GameModule.ResourceModule.ForceUnloadUnusedAssets(true);
+        }
+
+        private static void ResetOpeningVideo(List<string> parameters)
+        {
+            var save = LoginSaveData.Get;
+            save.OpeningVideoPlayed = 0;
+            save.Save();
         }
 
         /// <summary>

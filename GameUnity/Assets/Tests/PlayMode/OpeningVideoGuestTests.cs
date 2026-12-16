@@ -61,6 +61,22 @@ public sealed class OpeningVideoGuestTests
         Assert.That(LoginSaveData.Get.OpeningVideoPlayed, Is.EqualTo(1));
     }
 
+    /// <summary>已播放（标记为 1）后执行 GM 命令 opening_video_reset：标记回到 0，下一次游客进入再播一次视频。</summary>
+    [UnityTest]
+    public IEnumerator ResetCommandLetsTheOpeningPlayAgain() => Run(OnLogin(ResetThenGuest));
+
+    private static IEnumerator ResetThenGuest()
+    {
+        LoginSaveData.Get.OpeningVideoPlayed = 1;
+        Assert.That(OpeningVideo.Played, Is.True);
+        ClientGM.Instance.HandleClientGm("opening_video_reset");
+        Assert.That(LoginSaveData.Get.OpeningVideoPlayed, Is.Zero, "重置命令清掉标记");
+        Assert.That(OpeningVideo.Played, Is.False);
+        yield return Enter(Guest);
+        yield return WaitFor(Present, "重置后再次进入又出现视频窗口", 5);
+        yield return FinishOpening();
+    }
+
     /// <summary>
     /// 游客进入只在首屏（与登录按钮同时）显示：位于登录按钮之下，中英文取文本行；账号弹窗打开、认证后待开始时隐藏；
     /// 连点两次只打开一个棋盘。
