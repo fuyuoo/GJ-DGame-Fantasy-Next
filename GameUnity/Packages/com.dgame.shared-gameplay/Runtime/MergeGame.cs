@@ -145,8 +145,8 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r13";
-        public const string CommandVersion = "p11";
+        public const string RuleVersion = "r14";
+        public const string CommandVersion = "p12";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
