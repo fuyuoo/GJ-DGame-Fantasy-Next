@@ -98,7 +98,7 @@ static class MergeRpc
         request.Branch = branch;
         foreach (var operation in operations)
             request.Commands.Add(MergeCommandEncoder.Encode(operation.Sequence, operation.LogicalTime,
-                MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C)));
+                MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C, operation.Ink)));
         var response = (G2C_MergeCommandResponse)await gate.Call(request);
         if (response.ErrorCode == 0)
             return response;
@@ -120,4 +120,4 @@ sealed record ReplayInput(Operation[] Operations);
 sealed record ReplayStep(MergeRejection Rejection, ReplayState State, ReplayEvent[] Events);
 sealed record ReplayState(long LogicalTime, int Stamina, int[] RewardDepot, string Saved, string Digest);
 sealed record ReplayEvent(MergeEventKind Kind, int Source, int Target, int Piece, int Value);
-readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C = 0);
+readonly record struct Operation(long Sequence, long LogicalTime, MergeCommandType Kind, int A, int B, int C = 0, byte[]? Ink = null);

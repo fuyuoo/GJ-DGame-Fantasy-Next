@@ -459,6 +459,27 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 明星日程
+        /// </summary>
+        private TbMergeScheduleConfig m_TbMergeScheduleConfig;
+        public TbMergeScheduleConfig TbMergeScheduleConfig 
+        {
+            get
+            {
+                if (m_TbMergeScheduleConfig == null)
+                {
+                    m_TbMergeScheduleConfig = new TbMergeScheduleConfig(m_defaultLoader("tbmergescheduleconfig"));
+                    m_TbMergeScheduleConfig.ResolveRef(this);
+                }
+                return m_TbMergeScheduleConfig;
+            }
+            set
+            {
+                m_TbMergeScheduleConfig = value;
+                m_TbMergeScheduleConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -508,6 +529,7 @@ namespace GameProto
             "tbmergeorderconfig",
             "tbmergedayrewardconfig",
             "tbmergeshopconfig",
+            "tbmergescheduleconfig",
             "tbmergeboardconfig",
         };
 
@@ -567,6 +589,8 @@ namespace GameProto
             m_TbMergeDayRewardConfig = null;
             global::GameProto.TbMergeShopConfig.ResetCache();
             m_TbMergeShopConfig = null;
+            global::GameProto.TbMergeScheduleConfig.ResetCache();
+            m_TbMergeScheduleConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
         }

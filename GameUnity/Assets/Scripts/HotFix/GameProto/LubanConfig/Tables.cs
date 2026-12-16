@@ -585,6 +585,48 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 明星日程
+        /// </summary>
+        private TbMergeScheduleConfig m_TbMergeScheduleConfig;
+        public TbMergeScheduleConfig TbMergeScheduleConfig 
+        {
+            get
+            {
+                if (m_TbMergeScheduleConfig == null)
+                {
+                    m_TbMergeScheduleConfig = new TbMergeScheduleConfig(m_defaultLoader("tbmergescheduleconfig"));
+                    m_TbMergeScheduleConfig.ResolveRef(this);
+                }
+                return m_TbMergeScheduleConfig;
+            }
+            set
+            {
+                m_TbMergeScheduleConfig = value;
+                m_TbMergeScheduleConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 日程镜头
+        /// </summary>
+        private TbMergeShotConfig m_TbMergeShotConfig;
+        public TbMergeShotConfig TbMergeShotConfig 
+        {
+            get
+            {
+                if (m_TbMergeShotConfig == null)
+                {
+                    m_TbMergeShotConfig = new TbMergeShotConfig(m_defaultLoader("tbmergeshotconfig"));
+                    m_TbMergeShotConfig.ResolveRef(this);
+                }
+                return m_TbMergeShotConfig;
+            }
+            set
+            {
+                m_TbMergeShotConfig = value;
+                m_TbMergeShotConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 二合棋盘配置
         /// </summary>
         private TbMergeBoardConfig m_TbMergeBoardConfig;
@@ -676,6 +718,10 @@ namespace GameProto
             m_TbBoardLandingTierConfig = null;
             global::GameProto.TbBoardLandingFeedbackConfig.ResetCache();
             m_TbBoardLandingFeedbackConfig = null;
+            global::GameProto.TbMergeScheduleConfig.ResetCache();
+            m_TbMergeScheduleConfig = null;
+            global::GameProto.TbMergeShotConfig.ResetCache();
+            m_TbMergeShotConfig = null;
             global::GameProto.TbMergeBoardConfig.ResetCache();
             m_TbMergeBoardConfig = null;
         }

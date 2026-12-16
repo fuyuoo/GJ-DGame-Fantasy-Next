@@ -184,7 +184,9 @@ class LubanIsolatedExportTests(TempProjectTestCase):
         local.write_text(re.sub(r"^(?:set|export) WORKSPACE=.*$", lambda _: workspace,
                                 template.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
         cls.isolated_run = Run(Context(unity_project(root)), "luban-test")
-        with mock.patch.dict(os.environ, no_lookup):
+        # 只给隔离导表的子进程传入开关。Windows 上清空再还原 os.environ 会丢失空值，
+        # 例如 Git 注入的空 GIT_CONFIG_VALUE，导致后续 worktree 用例无法执行 git init。
+        with mock.patch.object(os, "environ", {**os.environ, **no_lookup}):
             cls.isolated = luban.isolated_export(cls.isolated_run, "server", modes=("lazyload",), repeats=1)
         cls.isolated_manifest = cls.isolated["modes"][0]["manifest"]["server"]
 

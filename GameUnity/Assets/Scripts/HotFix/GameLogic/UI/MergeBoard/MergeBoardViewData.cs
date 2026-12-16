@@ -150,7 +150,8 @@ namespace GameLogic
         /// <summary>已放行、换天还没生效：显示新一天的 0 / N；点击无效。</summary>
         Released,
         /// <summary>最后一个配置日全部完成：满进度，礼盒静止，不会可领取；点击打开进度弹窗。</summary>
-        Finished
+        Finished,
+        Schedule
     }
 
     /// <summary>进度弹窗的显示参数：订单栏显示的经营日与它的今日进度、日奖励。</summary>

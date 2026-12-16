@@ -129,6 +129,11 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
+        if (request.Commands.Sum(item => (long)(item.Ink?.Length ?? 0)) > ScheduleInk.MaxBatchBytes)
+        {
+            response.Status = (int)MergePlayStatus.UnsupportedCommand;
+            return;
+        }
         long receivedAt = ServerTime();
         foreach (var item in request.Commands)
         {
@@ -220,7 +225,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
 
     /// <summary>协议的指令类型取值与共享规则相同；类型未知或带了多余参数时返回 null。</summary>
     private static MergeCommand? ReadCommand(InnerMergeOperation operation)
-        => MergeCommand.TryCreate((MergeCommandType)operation.Kind, operation.A, operation.B, operation.C, out var command)
+        => MergeCommand.TryCreate((MergeCommandType)operation.Kind, operation.A, operation.B, operation.C, out var command, operation.Ink)
             ? command
             : null;
 

@@ -132,6 +132,9 @@ namespace GameLogic
 
         private static string GetMessageLogContent(IMessage message)
         {
+            // 同步请求可含签名，开局和确认快照也包含相册，调试日志只保留消息名。
+            if (message is C2G_MergeCommandRequest or G2C_MergeCommandResponse or G2C_OpenMergeResponse)
+                return "[merge data redacted]";
             if (message is C2A_RegisterRequest or C2A_LoginRequest or C2G_LoginRequest or A2C_LoginResponse)
                 return "[credentials redacted]";
 

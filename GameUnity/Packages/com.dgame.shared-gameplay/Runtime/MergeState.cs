@@ -52,6 +52,8 @@ namespace DGame.SharedGameplay
         /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
         public bool[] OrderDone { get; set; } = Array.Empty<bool>();
         public bool DayRewardReady { get; set; }
+        public List<SchedulePhoto> Photos { get; private set; } = new List<SchedulePhoto>();
+        IReadOnlyList<SchedulePhoto> IMergeQuery.Photos => Photos;
         public int StaminaFreeUsed { get; set; }
         public int StaminaPriceTier { get; set; }
         public long StaminaPriceDay { get; set; }
@@ -142,6 +144,7 @@ namespace DGame.SharedGameplay
                 UndoGold = UndoGold,
                 OrderDone = (bool[])OrderDone.Clone(),
                 DayRewardReady = DayRewardReady,
+                Photos = new List<SchedulePhoto>(Photos),
                 StaminaFreeUsed = StaminaFreeUsed,
                 StaminaPriceTier = StaminaPriceTier,
                 StaminaPriceDay = StaminaPriceDay,
@@ -199,6 +202,18 @@ namespace DGame.SharedGameplay
                     writer.Write(emitter.Bag?.Length ?? 0);
                     foreach (int left in emitter.Bag ?? Array.Empty<int>())
                         writer.Write(left);
+                }
+                writer.Write(Photos.Count);
+                foreach (var photo in Photos)
+                {
+                    writer.Write(photo.Day);
+                    writer.Write(photo.ScheduleId);
+                    writer.Write(photo.AlbumId);
+                    writer.Write(photo.Version);
+                    writer.Write(photo.Choice);
+                    byte[] ink = photo.Ink?.Copy();
+                    writer.Write(ink?.Length ?? 0);
+                    if (ink != null) writer.Write(ink);
                 }
                 writer.Write(RewardDepot.Count);
                 foreach (int piece in RewardDepot)
@@ -282,6 +297,15 @@ namespace DGame.SharedGameplay
                 emitter.Bag = new int[entries];
                 for (int entry = 0; entry < entries; entry++)
                     emitter.Bag[entry] = reader.ReadInt32();
+            }
+            int photos = Count(6 * sizeof(int));
+            for (int i = 0; i < photos; i++)
+            {
+                int day = reader.ReadInt32(), schedule = reader.ReadInt32(), album = reader.ReadInt32();
+                int version = reader.ReadInt32(), choice = reader.ReadInt32(), length = Count(1);
+                if (length > ScheduleInk.MaxBytes || !ScheduleInk.TryRead(reader.ReadBytes(length), out var ink))
+                    throw new ArgumentException("Invalid schedule ink.", nameof(saved));
+                state.Photos.Add(new SchedulePhoto(day, schedule, album, version, choice, ink));
             }
             int stored = Count(4);
             for (int i = 0; i < stored; i++)

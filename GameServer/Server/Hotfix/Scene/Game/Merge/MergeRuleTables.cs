@@ -19,6 +19,7 @@ public static class MergeRuleTables
         InitialCells = Table(() => tables.TbMergeInitialBoardConfig.dataList.ConvertAll(MergeRuleRows.InitialCell)),
         BackpackExpansions = Table(() => tables.TbMergeBackpackExpandConfig.dataList.ConvertAll(MergeRuleRows.BackpackExpansion)),
         Orders = Table(() => tables.TbMergeOrderConfig.dataList.ConvertAll(MergeRuleRows.Order)),
+        Schedules = Table(() => tables.TbMergeScheduleConfig.dataList.ConvertAll(MergeRuleRows.Schedule)),
         Days = Table(() => tables.TbMergeDayRewardConfig.dataList.ConvertAll(MergeRuleRows.Day)),
         Shop = Table(() => MergeRuleRows.Shop(tables.TbMergeShopConfig.Data))
     });

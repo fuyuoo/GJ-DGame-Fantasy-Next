@@ -109,7 +109,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>点击与拖放射线使用当前屏幕像素坐标。</summary>
-    private static Vector2 ScreenCenter(GameObject target)
+    internal static Vector2 ScreenCenter(GameObject target)
     {
         var rect = (RectTransform)target.transform;
         var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;
