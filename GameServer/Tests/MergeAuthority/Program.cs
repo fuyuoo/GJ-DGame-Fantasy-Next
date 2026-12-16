@@ -212,11 +212,12 @@ Client.Run(async () =>
         malformed.Branch = branch;
         for (int index = 0; index < batch.Length; index++)
         {
+            var (kind, ink) = batch[index];
             var bad = CSMergeOperation.Create();
             bad.Sequence = index + 1;
             bad.LogicalTime = first.LogicalTime;
-            bad.Kind = (int)batch[index].Item1;
-            bad.Ink = batch[index].Item2;
+            bad.Kind = (int)kind;
+            bad.Ink = ink;
             malformed.Commands.Add(bad);
         }
         using var rejected = await CallCommand(gate, malformed);
