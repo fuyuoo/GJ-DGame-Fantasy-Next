@@ -285,11 +285,11 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return WaitFor(() => Exists("m_rimgOrderBackdrop") &&
                 Find("m_rimgOrderBackdrop").GetComponent<RawImage>().texture.name == schedule.OrderBackdrop, "订单区换成次日的底图");
-            Assert.That(Shown("m_textOrderTheme"), Does.Contain(G.R(schedule.OrderThemeTextId))
-                .And.Contain($"0/{rules.Days[next - 1].OrderIds.Count}"), "主题条写次日日程与进度");
         }
         else
-            Assert.That(Exists("m_rimgOrderBackdrop") || Exists("m_imgOrderTheme"), Is.False, "次日没有日程，露出主干底图、没有主题条");
+            Assert.That(Exists("m_rimgOrderBackdrop"), Is.False, "次日没有日程，露出主干底图");
+        // 外部 PR #458：订单栏不再显示日程标题底板，进度留在礼盒。
+        Assert.That(Exists("m_imgOrderTheme"), Is.False, "订单栏不显示日程标题底板");
         yield return CaptureSettled($"{run.Target.name}-next-day", target: run.Target);
     }
 

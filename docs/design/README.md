@@ -46,3 +46,4 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 开发工具链 · D3 门槛与联机脚本 | [设计](系统/开发工具链/设计.md#规则398) | [#398](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/398) | 已验收 |
 | 开发工具链 · D4 PlayMode 用例 | [设计](系统/开发工具链/设计.md#规则406) | [#406](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/406) | 已验收 |
 | 明星日程 · 第 1～4 天（合入 PR #433） | [设计](系统/明星日程/设计.md) | [#434](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/434) | 规划 |
+| 开发工具链 · F 调度技能与开发流程规则 | [设计](系统/开发工具链/设计.md#规则460) | [#460](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/460) | 规划 |
