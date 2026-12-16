@@ -137,12 +137,6 @@ namespace GameLogic
             }
         }
 
-        static void FrameImage(Image image, float x, float y, float width)
-        {
-            image.rectTransform.sizeDelta = new Vector2(width, width * image.sprite.rect.height / image.sprite.rect.width);
-            image.rectTransform.anchoredPosition = new Vector2(x - 540, 1200 - y);
-        }
-
         void DrawPicnic(float t, float q)
         {
             bool chat = m_stage == "Chat";
