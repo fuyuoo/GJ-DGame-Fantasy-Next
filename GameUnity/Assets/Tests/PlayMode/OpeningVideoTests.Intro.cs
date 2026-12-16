@@ -285,6 +285,27 @@ public sealed partial class OpeningVideoTests
         yield return null;
     }
 
+    /// <summary>运行 <paramref name="scenario"/>，期间把错误、异常与断言日志收进 <paramref name="errors"/> 且不让它们判失败；结束时还原。</summary>
+    private static IEnumerator CaptureErrors(List<string> errors, Func<IEnumerator> scenario)
+    {
+        Application.LogCallback capture = (message, _, type) =>
+        {
+            if (type is LogType.Error or LogType.Exception or LogType.Assert)
+                errors.Add(message);
+        };
+        Application.logMessageReceived += capture;
+        LogAssert.ignoreFailingMessages = true;
+        try
+        {
+            yield return scenario();
+        }
+        finally
+        {
+            LogAssert.ignoreFailingMessages = false;
+            Application.logMessageReceived -= capture;
+        }
+    }
+
     /// <summary>指向不存在 Prefab 的视频窗口：窗口加载失败，<c>OnCreate</c> 不会执行。</summary>
     private sealed class MissingPrefabOpeningVideoUI : OpeningVideoUI
     {
@@ -303,23 +324,12 @@ public sealed partial class OpeningVideoTests
         float before = SetKnownVolume();
         var window = new MissingPrefabOpeningVideoUI();
         var errors = new List<string>();
-        Application.LogCallback capture = (message, _, type) =>
-        {
-            if (type is LogType.Error or LogType.Exception or LogType.Assert)
-                errors.Add(message);
-        };
-        Application.logMessageReceived += capture;
-        LogAssert.ignoreFailingMessages = true;
-        try
+        yield return CaptureErrors(errors, LoadFailure);
+        IEnumerator LoadFailure()
         {
             GameModule.UIModule.ShowWindowAsyncAwait(window, board).Forget();
             yield return WaitFor(() => window.IsDestroyed, "窗口加载失败后被关闭", 10);
             yield return null;
-        }
-        finally
-        {
-            LogAssert.ignoreFailingMessages = false;
-            Application.logMessageReceived -= capture;
         }
         Assert.That(errors.Where(message => message.Contains("初始化UI窗口")), Is.Empty, "关闭窗口时 OnDestroy 没有抛异常");
         AssertBoardSettled(rest, "窗口加载失败后");
@@ -338,23 +348,12 @@ public sealed partial class OpeningVideoTests
         GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
         yield return WaitFor(() => !Exists("MergeCell0"), "棋盘页关闭");
         var errors = new List<string>();
-        Application.LogCallback capture = (message, _, type) =>
-        {
-            if (type is LogType.Error or LogType.Exception or LogType.Assert)
-                errors.Add(message);
-        };
-        Application.logMessageReceived += capture;
-        LogAssert.ignoreFailingMessages = true;
-        try
+        yield return CaptureErrors(errors, CreateFailure);
+        IEnumerator CreateFailure()
         {
             Assert.That(OpeningVideo.PlayIfNeeded(dead), Is.True, "统一入口打开了窗口");
             yield return WaitFor(() => !Present(), "OnCreate 失败后窗口被关闭", 5);
             yield return null;
-        }
-        finally
-        {
-            LogAssert.ignoreFailingMessages = false;
-            Application.logMessageReceived -= capture;
         }
         Assert.That(errors.Count(message => message.Contains("初始化UI窗口")), Is.EqualTo(1),
             "只有 OnCreate 的那一次失败，OnDestroy 没有再抛异常：" + string.Join(" | ", errors));
