@@ -4921,5 +4921,21 @@
       "第 {0} 天  ·  {1}    {2}/{3}",
       "Day {0}  ·  {1}    {2}/{3}"
     ]
+  },
+  {
+    "ID": 51000722,
+    "ArgNum": 0,
+    "Content": [
+      "明星日程",
+      "Star Schedule"
+    ]
+  },
+  {
+    "ID": 51000723,
+    "ArgNum": 1,
+    "Content": [
+      "还差 {0} 颗爱心，解锁今日拍摄",
+      "Collect {0} more hearts to unlock the shoot"
+    ]
   }
 ]

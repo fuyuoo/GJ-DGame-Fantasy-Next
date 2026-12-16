@@ -247,13 +247,14 @@ namespace GameLogic
         }
 
         /// <summary>打开订单卡，点交付按钮时回调 <paramref name="onDeliver"/>，点需求图标时用需求棋子 ID 回调 <paramref name="onRequirement"/>。</summary>
-        public void OpenCard(Action onDeliver, Action<int> onRequirement)
+        public void OpenCard(Action onDeliver, Action<int> onRequirement, bool showHeartReward)
         {
             m_onClick = onDeliver;
             foreach (var requirement in m_requirements)
                 requirement.Init(onRequirement);
             // 挂点上停用的 Image 不绘制，只由模板带上 SkeletonGraphic 材质（直通 alpha）；骨骼数据按订单运行时加载。
             m_role = new MergeOrderRoleSpine(m_imgRole.rectTransform, m_imgRole.material);
+            m_goOrderHeartReward.SetActive(showHeartReward);
             m_rectCard.gameObject.SetActive(true);
         }
 

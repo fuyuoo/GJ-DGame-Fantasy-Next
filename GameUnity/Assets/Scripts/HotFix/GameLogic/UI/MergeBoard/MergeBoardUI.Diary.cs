@@ -8,8 +8,9 @@ namespace GameLogic
 {
     public partial class MergeBoardUI
     {
-        private const int TEXT_DIARY_REMAINING = 51000047;
-        private const int TEXT_DIARY_RESUME = 51000614;
+        private const int TEXT_DIARY_PREVIEW = 51000722;
+        private const int TEXT_DIARY_REMAINING = 51000723;
+        private const int TEXT_DIARY_ALBUM = 51000613;
         private const int TEXT_DIARY_CONTINUE = 51000621;
 
         private CanvasGroup m_diaryDevelop;
@@ -33,7 +34,7 @@ namespace GameLogic
         }
 
         private void TapOrderProgress() =>
-            m_viewLogic.TapProgressCard(m_viewData is { ProgressHasSchedule: true } ? OpenDiaryPreview : null);
+            m_viewLogic.TapProgressCard(ShowsDiaryPreview(m_viewData) ? OpenDiaryPreview : null);
 
         private void LandDiaryOrder(System.Action land)
         {
@@ -166,28 +167,46 @@ namespace GameLogic
         }
 
         private partial void OnClickDiaryDismissBtn() => m_goDiaryPreview.SetActive(false);
-        private partial void OnClickDiaryResumeBtn() => m_goDiaryPreview.SetActive(false);
+        private partial void OnClickDiaryPreviewCloseBtn() => OnClickDiaryDismissBtn();
+
+        private partial void OnClickStarAlbumBtn()
+        {
+            if (!CanOpenStarAlbum())
+                return;
+            OnClickDiaryDismissBtn();
+            ShowSchedule(true);
+        }
+
+        private bool CanOpenStarAlbum()
+        {
+            var session = m_viewLogic.Session;
+            var state = session.State;
+            return session.PendingCount == 0 && state != null && state.Photos.Count > 0 && state.Photos[0].Day < state.Day;
+        }
+
+        private static bool ShowsDiaryPreview(MergeBoardViewData data) =>
+            data is { ProgressCard: MergeProgressCard.InProgress, ProgressHasSchedule: true } &&
+            data.ProgressDone < data.ProgressTotal;
 
         private void RefreshDiaryPreview(MergeBoardViewData data)
         {
             if (!m_goDiaryPreview.activeSelf)
                 return;
-            if (data.ProgressCard != MergeProgressCard.InProgress || !data.ProgressHasSchedule)
+            if (!ShowsDiaryPreview(data))
             {
                 m_goDiaryPreview.SetActive(false);
                 return;
             }
 
-            var schedule = ScheduleForDay(data.Day);
             var viewport = rectTransform.rect;
-            m_rectDiaryPreviewPanel.localScale = Vector3.one * Mathf.Min(viewport.width / 1080f, viewport.height / 1110f);
-            m_textDiaryPreviewTitle.text = G.R(schedule.Title);
-            var remaining = G.R(TEXT_DIARY_REMAINING, Mathf.Max(0, data.ProgressTotal - data.ProgressDone));
-            m_textDiaryPreviewLine.text = schedule.PreviewLine == 0 ? remaining : $"{G.R(schedule.PreviewLine)}\n{remaining}";
-            m_textDiaryResume.text = G.R(TEXT_DIARY_RESUME);
+            m_rectDiaryPreviewPanel.localScale = Vector3.one * Mathf.Min(viewport.width / 1080f, viewport.height / 2150f);
+            m_textDiaryPreviewTitle.text = G.R(TEXT_DIARY_PREVIEW);
+            m_textDiaryPreviewDay.text = data.Day.ToString();
+            m_btnStarAlbum.gameObject.SetActive(CanOpenStarAlbum());
+            m_textDiaryPreviewAlbum.text = G.R(TEXT_DIARY_ALBUM);
+            m_textDiaryPreviewLine.text = G.R(TEXT_DIARY_REMAINING, data.ProgressTotal - data.ProgressDone);
             m_textDiaryPreviewProgress.text = $"{data.ProgressDone}/{data.ProgressTotal}";
-            m_imgDiaryPreviewFill.fillAmount = data.ProgressTotal > 0 ? Mathf.Clamp01((float)data.ProgressDone / data.ProgressTotal) : 0;
-            ShowDiaryPortrait(schedule);
+            m_imgDiaryPreviewFill.fillAmount = Mathf.Clamp01((float)data.ProgressDone / data.ProgressTotal);
         }
 
         private void ShowDiaryPortrait(MergeScheduleConfig schedule)
@@ -206,7 +225,6 @@ namespace GameLogic
             };
             m_diaryPortrait = asset == null ? null : GameModule.ResourceModule.LoadAsset<Sprite>(asset);
             SetDiaryPortrait(m_rimgDiaryPortrait, m_imgDiaryTint, m_imgDiaryFade, top, size, tint);
-            SetDiaryPortrait(m_rimgDiaryPreviewPortrait, m_imgDiaryPreviewTint, m_imgDiaryPreviewFade, top, size, tint);
         }
 
         private void SetDiaryPortrait(RawImage picture, Image background, Image fade, float top, float width, Color tint)
@@ -232,7 +250,7 @@ namespace GameLogic
             m_diaryPortraitId = 0;
             if (m_diaryPortrait == null)
                 return;
-            m_rimgDiaryPortrait.texture = m_rimgDiaryPreviewPortrait.texture = null;
+            m_rimgDiaryPortrait.texture = null;
             GameModule.ResourceModule.UnloadAsset(m_diaryPortrait);
             m_diaryPortrait = null;
         }

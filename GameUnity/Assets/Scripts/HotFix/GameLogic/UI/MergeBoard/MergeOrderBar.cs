@@ -242,7 +242,7 @@ namespace GameLogic
                 shown.Add(order.OrderId);
                 bool created = !m_cards.TryGetValue(order.OrderId, out var card);
                 if (created)
-                    m_cards[order.OrderId] = card = CreateCard(order);
+                    m_cards[order.OrderId] = card = CreateCard(order, data.OrderDayHasSchedule);
                 bool became = fresh && order.BecameDeliverable;
                 scrollToFront |= became && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
@@ -377,11 +377,11 @@ namespace GameLogic
             m_diary = diary;
         }
 
-        private Card CreateCard(MergeOrderViewData order)
+        private Card CreateCard(MergeOrderViewData order, bool showHeartReward)
         {
             var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH);
             int index = order.Index;
-            cell.OpenCard(() => m_deliver(index), m_openRequirement);
+            cell.OpenCard(() => m_deliver(index), m_openRequirement, showHeartReward);
             return new Card { Widget = cell, Cell = cell.rectTransform, Body = cell.Card };
         }
 

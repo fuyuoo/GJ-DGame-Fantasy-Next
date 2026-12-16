@@ -181,7 +181,8 @@ namespace GameLogic
                 m_canvasTopBar.sortingOrder = m_shop.SortingOrder + 1;
         }
 
-        private partial void OnClickDayBtn() => m_viewLogic.TapDay();
+        private partial void OnClickDayBtn() =>
+            m_viewLogic.TapDay(ShowsDiaryPreview(m_viewData) ? OpenDiaryPreview : null);
         private partial void OnClickStarEntryBtn()
         {
             if (m_btnStarEntry.interactable)
@@ -625,9 +626,7 @@ namespace GameLogic
         void IMergeBoardView.OpenProgressPopup()
         {
             m_progressPopup.View = m_viewData.ProgressPopup;
-            var session = m_viewLogic.Session;
-            m_progressPopup.OpenAlbum = session.PendingCount == 0 && session.State.Photos.Count > 0 &&
-                session.State.Photos[0].Day < session.State.Day ? () => ShowSchedule(true) : null;
+            m_progressPopup.OpenAlbum = CanOpenStarAlbum() ? () => ShowSchedule(true) : null;
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 

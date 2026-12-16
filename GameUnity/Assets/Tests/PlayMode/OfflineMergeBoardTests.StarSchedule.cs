@@ -87,12 +87,14 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.IsFalse(Exists("m_textOrderTheme"), "订单区不恢复每日常驻标题");
                 yield return Press("m_btnDiaryCamera");
                 Assert.IsTrue(Exists("m_goDiaryPreview"));
+                Assert.IsFalse(Exists("m_btnStarAlbum"), "无收藏时隐藏相册入口");
                 Assert.That(Find("m_textDiaryPreviewProgress").GetComponent<Text>().text,
                     Is.EqualTo($"0/{session.State.OrderDone.Count}"));
-                Assert.That(Find("m_rimgDiaryPreviewPortrait").GetComponent<RawImage>().texture.name,
-                    Is.EqualTo("StarDebut_huddle"));
+                Assert.That(Find("DiaryPreviewTicket").GetComponent<Image>().sprite.name,
+                    Is.EqualTo("StarDiaryPreview_Ticket"));
+                Assert.That(Find("m_textDiaryPreviewDay").GetComponent<Text>().text, Is.EqualTo("1"));
                 yield return Frame(15);
-                yield return Press("m_btnDiaryResume");
+                yield return Press("m_btnDiaryPreviewClose");
                 Assert.IsFalse(Exists("m_goDiaryPreview"));
             }
             for (int i = 0; !MergeGame.SchedulePrepared(session.Rules, session.State); i++)
@@ -187,6 +189,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return Frame(13);
             yield return Press("m_btnDay");
             yield return new WaitForSecondsRealtime(.7f);
+            if (diary)
+            {
+                Assert.IsTrue(Exists("m_goDiaryPreview"), "日程日星标打开同一弹窗");
+                Assert.That(Find("m_textDiaryPreviewDay").GetComponent<Text>().text, Is.EqualTo("2"));
+                Assert.IsTrue(Exists("m_btnStarAlbum"), "已入册时显示相册");
+                if (Shooting)
+                    yield return CaptureSettled("star-diary-psd-preview", target: target);
+            }
             yield return Press("m_btnStarAlbum");
             yield return WaitFor(() => Exists("m_rimgThumb0"), "相册回看");
             yield return new WaitForSecondsRealtime(1);
@@ -229,6 +239,16 @@ public sealed partial class OfflineMergeBoardTests
                 }
                 yield return WaitForPresentation(session);
                 yield return WaitForIdle();
+                if (before == 0 && total > 1)
+                {
+                    yield return Press("m_btnDay");
+                    Assert.That(Find("m_textDiaryPreviewProgress").GetComponent<Text>().text, Is.EqualTo($"1/{total}"));
+                    Assert.That(Find("m_imgDiaryPreviewFill").GetComponent<Image>().fillAmount,
+                        Is.EqualTo(1f / total).Within(.01f));
+                    Assert.That(Find("m_textDiaryPreviewLine").GetComponent<Text>().text,
+                        Is.EqualTo(G.R(51000723, total - 1)));
+                    yield return Press("m_btnDiaryPreviewClose");
+                }
             }
             yield return Press("m_btnStarAction");
             yield return new WaitForSecondsRealtime(.65f);
