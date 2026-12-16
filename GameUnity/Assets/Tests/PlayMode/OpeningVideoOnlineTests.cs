@@ -133,6 +133,8 @@ public sealed class OpeningVideoOnlineTests
     {
         var ui = GameModule.UIModule;
         var save = LoginSaveData.Get;
+        var audio = GameModule.AudioModule;
+        float volume = audio.MusicVolume;
         yield return online.EnterInviteMode();
         yield return online.StartLogin();
         yield return WaitFor(Present, "登录同步成功后出现视频窗口", 20);
@@ -144,6 +146,7 @@ public sealed class OpeningVideoOnlineTests
             "回到登录页时视频窗口与棋盘一起关闭", 10);
         yield return WaitFor(() => Player() == null && !HasVideoTexture(), "视频与 RenderTexture 已释放", 5);
         Assert.That(save.OpeningVideoPlayed, Is.Zero, "被打断不记已播放");
+        Assert.That(audio.MusicVolume, Is.EqualTo(volume), "被打断后音乐音量恢复为播放前的值");
 
         yield return online.SignIn();
         yield return WaitFor(Present, "标记仍为 0，下次进入再播", 20);
@@ -156,6 +159,7 @@ public sealed class OpeningVideoOnlineTests
                                    TipText() == G.R(Texts.LoginExpired), "授权被撤销时视频窗口与棋盘一起关闭，回到登录页", 30);
         yield return WaitFor(() => Player() == null && !HasVideoTexture(), "视频与 RenderTexture 已释放", 5);
         Assert.That(save.OpeningVideoPlayed, Is.Zero, "被撤销也不记已播放");
+        Assert.That(audio.MusicVolume, Is.EqualTo(volume), "被撤销后音乐音量恢复为播放前的值");
     }
 
     /// <summary>把“已播放”置 0 再执行场景，结束时（含失败）还原标记、音乐音量并关掉残留的视频窗口。</summary>
