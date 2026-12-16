@@ -8,7 +8,7 @@ param(
     [string[]] $Account = @(),
     # Probe：read 只读确认点，merge 再合成一次，relogin 合成后保持在线 Hold 秒再重登比对，
     # revoked 开局后在线等 Hold 秒（期间另行撤销该账号）再核对既有会话、旧授权、再认证、未开通账号与公开注册都被拒；
-    # stale-host 开局后以空宿主再开局，须得到 UpgradeHost 且不建分支、不写档（映射绑定了 minHostVersion 时的反例）。
+    # stale-host 开局后以空宿主再开局，须得到 UpgradeHost 且不建分支、不写档（最低宿主的反例）。
     [ValidateSet('read', 'merge', 'relogin', 'revoked', 'stale-host')] [string] $Mode = 'read',
     [int] $Hold = 0,
     # RestoreCheck 的备份归档名；Block 的 UDP 端口。

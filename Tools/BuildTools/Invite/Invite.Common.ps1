@@ -36,11 +36,12 @@ function Read-InviteMapping([string] $Path) {
     $mapping
 }
 
-# 版本协商的部署绑定（#296，服务端 MergeVersionPolicy）：映射给了哪项才写进 release.env，没给的不绑定（B1 都不给，与原先相同）。
-# minHostVersion → DGAME_MIN_HOST_VERSION；targetRelease → DGAME_TARGET_RELEASE；generation → DGAME_RELEASE_GENERATION。
+# 版本协商的部署绑定（#296，服务端 MergeVersionPolicy），写进 release.env。三项都必须给：
+# 整版补丁包把空发布号或代次 0 当作目标未知、暂停新开局（#293），缺项时 Get-InvitePlan 阻止部署。
+$InviteReleaseFields = [ordered]@{ minHostVersion = 'DGAME_MIN_HOST_VERSION'; targetRelease = 'DGAME_TARGET_RELEASE'; generation = 'DGAME_RELEASE_GENERATION' }
 function Get-InviteReleaseBinding($Mapping) {
-    foreach ($pair in @(@('minHostVersion', 'DGAME_MIN_HOST_VERSION'), @('targetRelease', 'DGAME_TARGET_RELEASE'), @('generation', 'DGAME_RELEASE_GENERATION'))) {
-        if ($Mapping.PSObject.Properties[$pair[0]]) { "$($pair[1])=$($Mapping.($pair[0]))" }
+    foreach ($name in $InviteReleaseFields.Keys) {
+        if ($Mapping.PSObject.Properties[$name]) { "$($InviteReleaseFields[$name])=$($Mapping.$name)" }
     }
 }
 
@@ -167,6 +168,11 @@ function Get-InvitePlan($Mapping, [string] $Binary, $Config, $Remote, [string] $
         if ("$unit" -notmatch '^dgame-invite[a-z0-9-]*$') { $problems.Add("单元名 $unit 须以 dgame-invite 开头") }
     }
     if ("$($Mapping.environment)" -notmatch '^invite-[a-z0-9-]+$') { $problems.Add("环境标识 $($Mapping.environment) 须为 invite-<名>，不能用回环环境") }
+    foreach ($name in $InviteReleaseFields.Keys) {
+        if (-not $Mapping.PSObject.Properties[$name] -or "$($Mapping.$name)" -eq '') {
+            $problems.Add("版本协商绑定缺 $name：minHostVersion、targetRelease、generation 都必填，否则整版补丁包无从核对目标")
+        }
+    }
     if ($Remote.Root -eq 'foreign') { $problems.Add("目录越界：远端 $root 已存在且不属于本服务") }
     foreach ($unit in $Remote.Units.Keys) { if ($Remote.Units[$unit] -eq 'foreign') { $problems.Add("远端单元 $unit 已存在且不属于本服务") } }
     if (-not $Remote.Bind) { $problems.Add("远端取不到$(Get-InviteEntryKind $Mapping)，KCP 无处绑定") }
@@ -211,7 +217,7 @@ function Write-InvitePlan($Plan) {
     if ($Plan.Plain) { '接入方式      公网明文：口令与登录令牌不加密，仅限本轮内部测试（#282 偏差），云厂商防火墙只放两个 KCP UDP 端口' }
     "服务          $($Plan.MongoService)（私有 MongoDB，用户 $($Plan.Service)-db）→ $($Plan.Service)（Release -g 1，用户 $($Plan.Service)）"
     "目录          版本 $($Plan.Root)/releases/<版本>（current 指向当前），数据 $($Plan.Root)/mongo，补丁（只读，B2 用）$($Plan.Root)/patch，运行环境与签发材料 /etc/$($Plan.Service)"
-    "版本协商绑定  $(if ($Plan.Binding.Count) { $Plan.Binding -join '，' } else { '无（目标发布号、代次、最低宿主都不绑定）' })"
+    "版本协商绑定  $(if ($Plan.Binding.Count) { $Plan.Binding -join '，' } else { '无' })"
     "备份位置      $($Plan.Root)/backup/<UTC 时间>.archive.gz（仅 root 可读），恢复核对用临时隔离实例 $($Plan.Root)/restore-check"
     '撤回顺序      -Action Withdraw 依次执行：1 备份内测库 → 2 停止并停用游戏单元 → 3 停止并停用数据库单元 → 4 保留版本、数据与备份（删除另行确认）；回退版本：current 指回上一版本后重启游戏单元，存档不回滚'
     if ($Plan.Problems.Count -eq 0) { '结论          可以部署' }

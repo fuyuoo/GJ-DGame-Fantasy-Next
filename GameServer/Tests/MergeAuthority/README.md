@@ -93,7 +93,7 @@ dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> 
 ## 云端内测部署
 
 ```powershell
-pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1                      # 脱敏样例的发布计划，另造缺表、错环境、目录越界、端口冲突各一例，须全部阻止
+pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1                      # 脱敏样例的发布计划，另造缺表、错环境、目录越界、端口冲突、版本协商绑定缺项（三项各缺一次）各一例，须全部阻止
 pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1 -Mapping <部署映射>  # 只读核对远端后列出发布计划
 pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映射> -Action <动作>
 ```
@@ -102,7 +102,7 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 
 拓扑默认是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`（B1），映射的 `fantasy` 可换成别的拓扑（B2 演练服用 `Invite/Fantasy.invite-b2.jsonc`，KCP 21101/21151），部署时复制成版本目录里的 `Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑对外地址（`DGAME_INVITE_BIND_IP`，客户端连接地址为 `DGAME_INVITE_OUTER_IP`，都由部署写进远端 `net.env`），内网端口和私有 MongoDB 只绑本机。
 
-同一台主机可并行多个实例：远端运行环境与签发材料在 `/etc/<游戏单元名>/`，系统用户为 `<游戏单元名>` 与 `<游戏单元名>-db`，演练规则表、根目录标记（记所属单元）也按单元名区分，只共用 `/opt/dgame-invite` 下的 MongoDB 程序；B1（`dgame-invite`）推出的名字与原先相同。第二个实例的映射换掉 `root`、`service`、`mongoService`、`mongoPort`、`fantasy`，口令文件用 `accounts` 另起一份（同名账号在各自库里口令不同）。版本协商的部署绑定（#296）来自映射的可选字段：`minHostVersion` → `DGAME_MIN_HOST_VERSION`、`targetRelease` → `DGAME_TARGET_RELEASE`、`generation` → `DGAME_RELEASE_GENERATION`，没给的不绑定；补丁 Switch 或 Withdraw 后要改目标时改映射再 `Deploy`（只重启该实例）。
+同一台主机可并行多个实例：远端运行环境与签发材料在 `/etc/<游戏单元名>/`，系统用户为 `<游戏单元名>` 与 `<游戏单元名>-db`，演练规则表、根目录标记（记所属单元）也按单元名区分，只共用 `/opt/dgame-invite` 下的 MongoDB 程序；B1（`dgame-invite`）推出的名字与原先相同。第二个实例的映射换掉 `root`、`service`、`mongoService`、`mongoPort`、`fantasy`，口令文件用 `accounts` 另起一份（同名账号在各自库里口令不同）。版本协商的部署绑定（#296）来自映射的必填字段：`minHostVersion` → `DGAME_MIN_HOST_VERSION`、`targetRelease` → `DGAME_TARGET_RELEASE`、`generation` → `DGAME_RELEASE_GENERATION`，缺任一项计划报 `BLOCK`、不部署（整版补丁包把空发布号或代次 0 当作目标未知，暂停新开局；编辑器资源模式不要求）；补丁 Switch 或 Withdraw 后要改目标时改映射再 `Deploy`（只重启该实例）。
 
 部署配置不改业务值：`InviteOnly` 与环境标识写在功能参数配置表的内测变体（`EnvironmentId@invite`、`InviteOnly@invite`），部署时用 Luban `--variant default=invite` 把服务端 Binary 导到本机暂存目录（只导数据，代码沿用本提交的生成代码）；`InviteDeploy server-config` 只注入白名单字段（`DeploymentCheck.InjectableFields`：认证地址与端口、区服地址与端口），端口与区服取自拓扑，区服只保留拓扑里的 Gate，再用 `check --exported` 与同批导出逐表比对。映射的 `environment` 须等于 `EnvironmentId@invite`。客户端入口：映射给了 `entryHost` 时认证地址与认证下发的 Gate 地址都写主机名（客户端 DNS 解析，Fantasy KCP 客户端按主机名连接），远端 `net.env` 的连接地址仍是 IPv4；探测直连 IPv4 并核对下发的 Gate 地址就是该主机名（本机 DNS 可能被代理改写）。部署配置含入口地址，只放在本机 `~/.dgame-invite/stage/` 和远端。
 

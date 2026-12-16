@@ -11,7 +11,10 @@ public static class MergeVersionPolicy
 {
     /// <summary>二合外网协议版本。Outer 二合消息不兼容改动时与客户端 MergeVersionCheck.ProtocolVersion 一起加一。</summary>
     public const int ProtocolVersion = 1;
-    /// <summary>目标发布号（补丁入口当前指向的发布）。未绑定时目标发布号为空，兼容客户端照常继续。</summary>
+    /// <summary>
+    /// 目标发布号（补丁入口当前指向的发布）。未绑定时为空：整版补丁包按目标未知暂停新开局，编辑器开发客户端照常继续。
+    /// 邀请部署由 Preview-Invite 强制绑定它和代次、最低宿主。
+    /// </summary>
     public const string TargetReleaseVariable = "DGAME_TARGET_RELEASE";
     /// <summary>目标发布代次，正整数；未绑定为 0。</summary>
     public const string GenerationVariable = "DGAME_RELEASE_GENERATION";

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Cysharp.Threading.Tasks;
 using DGame;
+using DGame.Patch;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Tasks;
@@ -303,7 +304,10 @@ namespace GameLogic
 
         /// <summary>错版回包里的“继续”自相矛盾，按目标未知处理。</summary>
         private EMergeVersionVerdict Verdict(MergePlayStatus status, CSMergeVersionTarget target)
-            => MergeVersionCheck.Read(PlayVersionFor(status), target);
+            => MergeVersionCheck.Read(PlayVersionFor(status), target, RequiresReleaseTarget);
+
+        /// <summary>本进程的启动版本由补丁入口选定（Host 模式且配置了补丁入口）：服务器目标须带发布号与代次。</summary>
+        private static bool RequiresReleaseTarget => PatchRuntime.Enabled && PatchRuntime.Boot != null;
 
         /// <summary>
         /// 版本处置不允许继续：停止发送，账本原样保留（不清空、不换序号、不交给新版本）。

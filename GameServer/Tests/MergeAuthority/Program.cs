@@ -97,7 +97,7 @@ Client.Run(async () =>
             Require(tooOld.Status == MergePlayStatus.VersionMismatch && tooOld.Snapshot == null &&
                 string.IsNullOrEmpty(tooOld.Branch) && TargetIs(tooOld.Target, MergeVersionAction.UpgradeHost, version) &&
                 tooOld.Target.MinHostVersion == minHost &&
-                MergeVersionCheck.Read(version, tooOld.Target) == EMergeVersionVerdict.UpgradeHost,
+                MergeVersionCheck.Read(version, tooOld.Target, requireRelease: true) == EMergeVersionVerdict.UpgradeHost,
                 $"协商-{what}：处置换安装包、带最低宿主 {minHost}，无分支无快照");
         }
 
@@ -108,8 +108,9 @@ Client.Run(async () =>
         Require(TargetIs(reloaded.Target, MergeVersionAction.Continue, version) &&
             reloaded.Target.ReleaseId == Environment.GetEnvironmentVariable("DGAME_TARGET_RELEASE") &&
             reloaded.Target.Generation.ToString() == Environment.GetEnvironmentVariable("DGAME_RELEASE_GENERATION") &&
-            reloaded.Target.MinHostVersion == minHost,
-            "协商-部署绑定的目标发布号、代次和最低宿主随开局下发，与客户端发布号不同仍继续");
+            reloaded.Target.MinHostVersion == minHost &&
+            MergeVersionCheck.Read(version, reloaded.Target, requireRelease: true) == EMergeVersionVerdict.Continue,
+            "协商-部署绑定的目标发布号、代次和最低宿主随开局下发，与客户端发布号不同仍继续，整版补丁包也放行");
         Require(saved.Steps[^1].State.RewardDepot.Length > 0,
             "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
         last = await GmRejected(gate, reloaded, saved, last);
@@ -122,7 +123,7 @@ Client.Run(async () =>
         Require(wrong.Status == MergePlayStatus.VersionMismatch && wrong.PlayVersion == version &&
             wrong.Snapshot == null && string.IsNullOrEmpty(wrong.Branch) &&
             TargetIs(wrong.Target, MergeVersionAction.UpdateRelogin, version) &&
-            MergeVersionCheck.Read("merge-old", wrong.Target) == EMergeVersionVerdict.UpdateRelogin,
+            MergeVersionCheck.Read("merge-old", wrong.Target, requireRelease: false) == EMergeVersionVerdict.UpdateRelogin,
             "协商-错版开局：VersionMismatch，无分支无快照，目标为服务器版本、处置更新重登");
     using (var protocol = await OpenAs(gate, version, "", ReleaseA, "", MergeVersionCheck.ProtocolVersion + 1))
         Require(protocol.Status == MergePlayStatus.VersionMismatch && protocol.Snapshot == null &&
@@ -142,8 +143,12 @@ Client.Run(async () =>
     Require(opened.Status == MergePlayStatus.Success && opened.PlayVersion == version &&
         !string.IsNullOrEmpty(opened.Branch) && opened.Snapshot is { ConfirmedSequence: 0, State.Length: > 0 } &&
         TargetIs(opened.Target, MergeVersionAction.Continue, version) &&
-        MergeVersionCheck.Read(version, opened.Target) == EMergeVersionVerdict.Continue,
+        MergeVersionCheck.Read(version, opened.Target, requireRelease: false) == EMergeVersionVerdict.Continue,
         "匹配版本开局并取得权威初始状态，目标处置为继续");
+    // 演练阶段不绑协商目标：目标发布号为空、代次 0。整版补丁包不能把缺省读成放行（#293），按目标未知暂停新开局。
+    Require(string.IsNullOrEmpty(opened.Target.ReleaseId) && opened.Target.Generation == 0 &&
+        MergeVersionCheck.Read(version, opened.Target, requireRelease: true) == EMergeVersionVerdict.Unknown,
+        "协商-未绑定目标发布号与代次：整版补丁包按目标未知暂停");
     Require(Math.Abs(opened.ServerTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) <= 60, "开局响应下发服务器当前 Unix 秒");
 
     // Headless 从服务器下发的开局存档执行同一预设场景，之后每条确认都和它逐字节比较。

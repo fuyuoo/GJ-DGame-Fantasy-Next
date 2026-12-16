@@ -27,9 +27,14 @@ namespace GameLogic
         /// 响应里的目标与处置。继续只认目标玩法版本等于本机实际装载的版本；
         /// 换安装包要带最低宿主版本；其余缺字段或未知处置都按 Unknown。
         /// </summary>
-        public static EMergeVersionVerdict Read(string loadedPlayVersion, CSMergeVersionTarget target)
+        /// <param name="requireRelease">
+        /// 本机按补丁入口选定了启动版本（真机整版补丁包）时为 true：服务器必须给出目标发布号和正整数代次，
+        /// 缺任一项都按目标未知暂停，不把缺省读成放行（#293）。编辑器资源模式没有发布身份，传 false。
+        /// </param>
+        public static EMergeVersionVerdict Read(string loadedPlayVersion, CSMergeVersionTarget target, bool requireRelease)
         {
-            if (target == null || string.IsNullOrEmpty(target.PlayVersion))
+            if (target == null || string.IsNullOrEmpty(target.PlayVersion) ||
+                (requireRelease && (string.IsNullOrEmpty(target.ReleaseId) || target.Generation <= 0)))
                 return EMergeVersionVerdict.Unknown;
 
             return target.Action switch
