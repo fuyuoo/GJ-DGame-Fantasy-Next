@@ -46,9 +46,9 @@ namespace GameLogic
     public partial class MergeNewDayPopupUI
     {
         private const int TEXT_NEW_DAY = 51000152;
-        private const int TEXT_ORDERS = 51000718;
-        private const int TEXT_ORDER_COUNT = 51000719;
-        private const int TEXT_AGENDA_TITLE = 51000720;
+        internal const int TEXT_ORDERS = 51000718;
+        internal const int TEXT_ORDER_COUNT = 51000719;
+        internal const int TEXT_AGENDA_TITLE = 51000720;
         private const int SOUND_CALENDAR_FLIP = 1100062;
         private const int SOUND_DAY_START = 1100063;
         // fx_newday_group_timeline：翻页开始与新日标题淡入完成的时间（照来源 UI_PopNewDay_Logic）。

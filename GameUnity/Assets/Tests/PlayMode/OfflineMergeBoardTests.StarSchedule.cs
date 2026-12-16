@@ -17,14 +17,6 @@ using UnityEngine.UI;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    // 与 MergeNewDayPopupUI 的私有常量同值：日程预告标题、无日程时的标题与订单数说明。
-    private const int TEXT_AGENDA_TITLE = 51000720;
-    private const int TEXT_AGENDA_ORDERS = 51000718;
-    private const int TEXT_AGENDA_ORDER_COUNT = 51000719;
-    // 与 StarScheduleUI 的私有常量同值：相册里没有日程的未到日子写“第 {0} 天”，每页六格。
-    private const int TEXT_ALBUM_DAY = 51000635;
-    private const int ALBUM_PAGE = 6;
-
     /// <summary>快进停在目标日的哪一步。</summary>
     internal enum ForwardStop
     {
@@ -273,10 +265,10 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "领取后日程窗口关闭");
         yield return AtChainSpeed(WaitFor(() => Exists(nameof(MergeNewDayPopupUI)) && Exists("m_textAgendaTitle"),
             "领取表现播完后新一天弹窗写日程预告", 30));
-        Assert.That(Shown("m_textAgendaTitle"), Is.EqualTo(G.R(TEXT_AGENDA_TITLE, next, G.R(schedule?.TitleTextId ?? TEXT_AGENDA_ORDERS))),
-            "预告标题写次日的日程");
+        Assert.That(Shown("m_textAgendaTitle"), Is.EqualTo(G.R(MergeNewDayPopupUI.TEXT_AGENDA_TITLE, next,
+            G.R(schedule?.TitleTextId ?? MergeNewDayPopupUI.TEXT_ORDERS))), "预告标题写次日的日程");
         Assert.That(Shown("m_textAgendaNote"), Is.EqualTo(schedule != null ? G.R(schedule.PreviewLineTextId)
-            : G.R(TEXT_AGENDA_ORDER_COUNT, rules.Days[next - 1].OrderIds.Count)), "预告说明");
+            : G.R(MergeNewDayPopupUI.TEXT_ORDER_COUNT, rules.Days[next - 1].OrderIds.Count)), "预告说明");
         yield return Linger(1.45f);
         yield return CaptureSettled($"{run.Target.name}-agenda", target: run.Target);
         yield return SkipNewDay();
@@ -371,9 +363,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenAlbum();
         Assert.That(Exists("m_imgStarLock1"), Is.True, "第 2 天未到");
         Assert.That(Shown("m_textAlbumDay1"), Is.EqualTo(G.R(TbMergeScheduleConfig.DataMap[rules.Schedules[2].Id].TitleTextId)));
-        int plain = Enumerable.Range(1, ALBUM_PAGE).First(day => !rules.Schedules.ContainsKey(day));
-        Assert.That(Shown($"m_textAlbumDay{plain - 1}"), Is.EqualTo(G.R(TEXT_ALBUM_DAY, plain)), "没有日程的日子写第几天");
-        Assert.That(rules.Days.Count, Is.GreaterThan(ALBUM_PAGE), "相册不止一页");
+        int plain = Enumerable.Range(1, StarScheduleUI.PageSize).First(day => !rules.Schedules.ContainsKey(day));
+        Assert.That(Shown($"m_textAlbumDay{plain - 1}"), Is.EqualTo(G.R(StarScheduleUI.TEXT_DAY, plain)), "没有日程的日子写第几天");
+        Assert.That(rules.Days.Count, Is.GreaterThan(StarScheduleUI.PageSize), "相册不止一页");
         yield return PressStar("m_btnStarNext");
         Assert.That(Exists("m_imgStarLock0"), Is.True, "第二页从未到的日子开始");
         yield return PressStar("m_btnStarPrev");

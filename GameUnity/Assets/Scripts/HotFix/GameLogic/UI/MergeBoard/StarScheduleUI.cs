@@ -36,7 +36,7 @@ namespace GameLogic
         private const int TEXT_SAVE_FAILED = 51000623;
         private const int TEXT_COLLECTED = 51000624;
         private const int TEXT_ASSET_MISSING = 51000629;
-        private const int TEXT_DAY = 51000635;
+        internal const int TEXT_DAY = 51000635;
         private const int TEXT_BACK_TO_ALBUM = 51000636;
         private const int TEXT_BACK_TO_RESULT = 51000640;
         private const int TEXT_PREVIEW = 51000641;
@@ -411,7 +411,7 @@ namespace GameLogic
         private partial void OnClickCrystalBtn() => StartShow();
         private partial void OnClickShutterBtn() => Snap();
         int m_gridPage;
-        const int PageSize = 6;
+        internal const int PageSize = 6;
         // 缩略图、大图和导出共用同一份成片。每个槽只持有最近一次有照片的记录，翻到空页不重复合成。
         readonly (SchedulePhoto Record, Texture2D Image)[] m_prints = new (SchedulePhoto, Texture2D)[PageSize];
 
