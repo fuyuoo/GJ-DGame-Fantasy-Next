@@ -18,7 +18,7 @@ disable-model-invocation: true
 
 按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行、merger 步骤和委派范围：
 
-- 核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 spec 写明的起点（默认 `main`）在本线 checkout 建集成分支 `feat/<spec号>-<短名>`，不另建 worktree（开发线见 matt-workflow「开发线」）。集成分支已存在时切过去续跑，跳过下一条。
+- 先读[调度台账 #467](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/467)「授权与测试入口」节（有无调度都读），已登记的不再问用户。核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 spec 写明的起点（默认 `main`）在本线 checkout 建集成分支 `feat/<spec号>-<短名>`，不另建 worktree（开发线见 matt-workflow「开发线」）。集成分支已存在时切过去续跑，跳过下一条。
 - **基线**：派第一张票前确认分支起点的门槛结果。从起点往回找最近一次经入口（feature-build 或定期维护）合入的 PR，其后到起点没有入口外合入时，引用该 PR 记录的合并门槛结果（报告路径与提交号，见 matt-workflow「验证原则」），不重跑。入口外合入指不经入口的 PR，或改了 `*.md` 以外文件的直接推送；设计发布、调度安排的规则提交这类只改 `*.md` 的直接推送不算。有入口外合入，或引用不到通过的结果时，才在起点运行合并门槛 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（见 matt-workflow「合并门槛」与「验证原则」第 1 条）。结果写成 spec 评论，第一行 `基线：<SHA> passed|failed|blocked`，引用时其后写 `引用 <PR 号或 run-id>`。failed 或 blocked 就停下，由用户决定先修 `main`、补环境还是带着已知失败开工。
 - 票据调度留在编排者自己手里，不交给实现子代理。编排者只读 spec 的 Tickets、验收与未决项几节，票的正文交给实现子代理读。每张票交给一个全新的实现子代理，正文按 matt-workflow「短委派」；上一个子代理提交并经复核后再派下一个。
 - 派发需要生成 UI 绑定的工单时，在“本票注意”中写清已有授权覆盖的 Prefab 和生成文件。通过[本线 Unity CLI](../unity-cli/SKILL.md) 调用 [`GenerateBindings`](../dgame-dev/references/ui-patterns.md#生成器入口) 更新绑定，用 `CheckBindings` 复核，禁止手改生成文件。
