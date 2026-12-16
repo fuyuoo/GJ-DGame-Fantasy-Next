@@ -36,6 +36,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClaimAndOpenNewDay(session);
 
         Assert.That(Exists(nameof(MergeRewardPopupUI)), Is.False, "奖励弹窗已关");
+        // 让出一帧再看飞行图标：FlyRewardIcon 先回调 arrived()（最后一枚到达即请求弹窗），图标的 Destroy 到帧末才生效；
+        // 弹窗预制体已缓存时同帧就打开，会看到这枚待销毁的图标。飞行要持续很多帧，图标还在飞时弹窗就开了照样抓得到。
+        yield return null;
         Assert.That(PresentationLanded(session) && FlyingIcons().Length == 0, Is.True, "领取的收益与遮罩都已落地，飞行图标已消失");
         var director = Find("m_goNewDayDirector").GetComponent<PlayableDirector>();
         double duration = director.duration;
