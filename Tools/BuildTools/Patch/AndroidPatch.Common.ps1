@@ -33,6 +33,12 @@ $PatchExecutableExtensions = @('.dll', '.so', '.exe', '.dex', '.apk', '.aab', '.
 # 发布号：小写字母数字、点、连字符；不接受 UpdateSettings 自动时间段号（同一 10 分钟内重建会撞号）。
 $PatchReleasePattern = '^[a-z0-9][a-z0-9.-]{1,63}$'
 $PatchTimeSlotPattern = '^\d{4}-\d{2}-\d{2}-\d+(-dev)?$'
+# 入口与清单的判定用客户端同一份协议源码（#449），发布端编译后调用。
+$PatchProtocolSource = Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Module/PatchModule/PatchProtocol.cs'
+# Verify 通过的记录在这个时效内，Switch 只重读入口和清单（#449）。
+$PatchVerifyReuseSeconds = 1800
+# 本进程读过的发布对象键，Switch 据此报读取对象数。
+$PatchReadKeys = [Collections.Generic.List[string]]::new()
 
 function ConvertTo-PatchPath([string] $Path) {
     if (-not $Path) { return '' }
@@ -429,29 +435,52 @@ function New-PatchEnvelope([byte[]] $Payload, [string] $KeyFile, [string] $Publi
     , (Get-PatchUtf8 ([ordered]@{ format = $PatchFormat; alg = $PatchAlgorithm; key = $id; payload = [Convert]::ToBase64String($Payload); signature = [Convert]::ToBase64String($signature) } | ConvertTo-Json -Compress))
 }
 
-# 验签并解出载荷；任何不符都抛出“验签失败”。
-function Read-PatchEnvelope([byte[]] $Bytes, [string] $PublicKey) {
-    try { $envelope = [Text.Encoding]::UTF8.GetString($Bytes) | ConvertFrom-Json } catch { throw '验签失败：不是签名信封' }
-    foreach ($name in 'format', 'alg', 'key', 'payload', 'signature') { if (-not $envelope.PSObject.Properties[$name]) { throw "验签失败：信封缺 $name" } }
-    if ($envelope.format -ne $PatchFormat -or $envelope.alg -ne $PatchAlgorithm) { throw "验签失败：格式 $($envelope.format) / 算法 $($envelope.alg) 不受支持" }
-    $rsa = Read-PatchPublicKey $PublicKey
-    if ($envelope.key -ne (Get-PatchKeyId $rsa)) { throw "验签失败：签名密钥 $($envelope.key) 不是可信公钥" }
-    $payload = [Convert]::FromBase64String($envelope.payload)
-    if (-not $rsa.VerifyData($payload, [Convert]::FromBase64String($envelope.signature), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) {
-        throw '验签失败：签名与内容不符'
-    }
-    [pscustomobject]@{ Bytes = $payload; Data = [Text.Encoding]::UTF8.GetString($payload) | ConvertFrom-Json }
+# ---------- 客户端协议 ----------
+
+# 入口与清单的验签、归属、代次、宿主与文件表都由客户端同一份 PatchProtocol.cs 判定（#449），客户端会拒收的版本发布端也拦得下。
+# 发布端只另查两项：缓存策略（Invoke-PatchVerify）与来源授权（Read-PatchEntry）。
+function Import-PatchProtocol {
+    if ('DGame.Patch.PatchProtocol' -as [type]) { return }
+    Add-Type -Path $PatchProtocolSource -IgnoreWarnings -WarningAction SilentlyContinue -ReferencedAssemblies @((Join-Path $PSHOME 'Newtonsoft.Json.dll'),
+        'System.Collections', 'System.Runtime', 'System.Security.Cryptography', 'System.Linq', 'netstandard', 'System.Runtime.Extensions') 3>$null
 }
 
-# 客户端侧入口验收（#297 的 AOT 照此实现）：来源、签名、渠道、环境、平台、代次。
-function Test-PatchEntry([byte[]] $Bytes, $Env, [string] $Source, [long] $KnownGeneration = 0) {
+# 发布端以本环境为“本机”：渠道、环境、包名、应用标识、安装包版本与验签公钥，与清单里 Upload 写下的宿主同源。
+function New-PatchScope($Env, $Settings) {
+    Import-PatchProtocol
+    $scope = [DGame.Patch.PatchScope]::new()
+    $scope.Channel = $Env.Channel; $scope.Environment = $Env.Environment; $scope.PackageName = $Settings.PackageName
+    $scope.ApplicationId = $Settings.ApplicationId; $scope.HostVersion = $Settings.BundleVersion
+    $scope.PublicKeyXml = Get-Content -LiteralPath $Env.PublicKey -Raw
+    $scope
+}
+
+# 调 PatchProtocol；拒绝时原样抛出它的 PatchException，消息与客户端一致。
+# 块里不要直接返回 JObject：PowerShell 会把它按 JToken 拆开。
+function Invoke-PatchProtocol([scriptblock] $Block) {
+    try { & $Block }
+    catch {
+        $inner = $_.Exception
+        while ($inner -is [Management.Automation.MethodInvocationException] -and $inner.InnerException) { $inner = $inner.InnerException }
+        throw $inner
+    }
+}
+
+# 取已判定通过的签名文件里只用于展示的字段（上一代、规则、提交）。
+function Read-PatchPayload([byte[]] $Bytes, $Scope, [string] $Stage) {
+    Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::OpenEnvelope($Bytes, $Scope.PublicKeyXml, $Stage).ToString() } | ConvertFrom-Json
+}
+
+# 读一份入口：来源须在核准列表（发布端特有），其余交 PatchProtocol.ReadEntry。Protocol 是客户端的 PatchEntry，核对清单时用。
+function Read-PatchEntry([byte[]] $Bytes, $Env, $Settings, [string] $Source, [long] $KnownGeneration = 0) {
     if ($Env.AllowedSources -notcontains $Source.TrimEnd('/')) { throw "未授权来源：$Source" }
-    $entry = (Read-PatchEnvelope $Bytes $Env.PublicKey).Data
-    if ($entry.kind -ne 'entry') { throw "不是入口：$($entry.kind)" }
-    if ($entry.channel -ne $Env.Channel) { throw "错渠道：入口为 $($entry.channel)，本端为 $($Env.Channel)" }
-    if ($entry.environment -ne $Env.Environment -or $entry.platform -ne $PatchPlatform) { throw "错环境：入口为 $($entry.environment)/$($entry.platform)" }
-    if ([long] $entry.generation -lt $KnownGeneration) { throw "旧代次重放：入口代次 $($entry.generation)，已验真的最高代次 $KnownGeneration" }
-    $entry
+    $scope = New-PatchScope $Env $Settings
+    $entry = Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::ReadEntry($Bytes, $scope, $KnownGeneration) }
+    $data = Read-PatchPayload $Bytes $scope 'Entry'
+    [pscustomobject]@{
+        generation = $entry.Generation; action = $entry.Action; release = $entry.Release; manifest = $entry.Manifest; manifestSha256 = $entry.ManifestSha256
+        withdrawn = @($entry.Withdrawn); previous = $data.previous; Protocol = $entry
+    }
 }
 
 # ---------- 发布目录 ----------
@@ -566,15 +595,16 @@ function Invoke-PatchCos($Store, [string] $Method, [string] $Key, [hashtable] $H
 function Test-PatchCosPermission($Store, [string] $AbsentKey) {
     if ((Invoke-PatchHttp 'HEAD' "$($Store.ReadUrl)/$AbsentKey" $AbsentKey).Status -ne 404) { throw "探测键 $AbsentKey 已存在，不发 DELETE" }
     @(
-        [pscustomobject]@{ Name = '带签名列目录（GET Bucket）'; Status = (Invoke-PatchCos $Store 'GET' '').Status }
-        [pscustomobject]@{ Name = '匿名 GET 桶根'; Status = (Invoke-PatchCos $Store 'GET' '' -Anonymous).Status }
-        [pscustomobject]@{ Name = '带签名 DELETE 不存在的键'; Status = (Invoke-PatchCos $Store 'DELETE' $AbsentKey).Status }
+        [pscustomobject]@{ Kind = 'list'; Name = '带签名列目录（GET Bucket）'; Status = (Invoke-PatchCos $Store 'GET' '').Status }
+        [pscustomobject]@{ Kind = 'anonymous'; Name = '匿名 GET 桶根'; Status = (Invoke-PatchCos $Store 'GET' '' -Anonymous).Status }
+        [pscustomobject]@{ Kind = 'delete'; Name = '带签名 DELETE 不存在的键'; Status = (Invoke-PatchCos $Store 'DELETE' $AbsentKey).Status }
     )
 }
 
 # 读一个发布对象：本机目录直接读，COS 经公开地址匿名 GET。不存在返回 $null。超时的单个文件重试一次。
 # -TimeoutSec 只给测试缩短期限，默认按 -Length 计算。
 function Read-PatchObject($Store, [string] $Key, [long] $Length = 0, [int] $TimeoutSec = 0) {
+    $script:PatchReadKeys.Add($Key)
     if ($Store.Kind -eq 'local') {
         $path = Join-Path $Store.Root $Key
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
@@ -711,32 +741,77 @@ function Read-PatchCurrentEntry($Env, $Store, $Settings) {
     $key = (Get-PatchLayout $Env $Settings '').EntryKey
     $object = Read-PatchObject $Store $key
     if (-not $object) { return [pscustomobject]@{ Exists = $false; Sha = 'absent'; Generation = 0L; Entry = $null; CacheControl = $null } }
-    $entry = Test-PatchEntry $object.Bytes $Env $Env.Main
+    $entry = Read-PatchEntry $object.Bytes $Env $Settings $Env.Main
     [pscustomobject]@{ Exists = $true; Sha = Get-PatchSha256 $object.Bytes; Generation = [long] $entry.generation; Entry = $entry; CacheControl = $object.CacheControl }
 }
 
-# 从发布目录回读一个版本：清单验签、归属、每个文件的长度与摘要；COS 另查缓存策略。
-function Invoke-PatchVerify($Env, $Store, $Settings, [string] $Release) {
-    $layout = Get-PatchLayout $Env $Settings $Release
-    $problems = [Collections.Generic.List[string]]::new()
-    $object = Read-PatchObject $Store $layout.ManifestKey
-    if (-not $object) { $problems.Add("缺件：release.json（上传未完成或被中断）"); return [pscustomobject]@{ Ok = $false; Problems = $problems; ManifestSha = ''; Payload = $null; Files = 0 } }
-    try { $payload = (Read-PatchEnvelope $object.Bytes $Env.PublicKey).Data } catch { $problems.Add("$($_.Exception.Message)"); return [pscustomobject]@{ Ok = $false; Problems = $problems; ManifestSha = ''; Payload = $null; Files = 0 } }
-    if ($payload.kind -ne 'release' -or $payload.channel -ne $Env.Channel -or $payload.environment -ne $Env.Environment -or $payload.platform -ne $PatchPlatform -or $payload.release -ne $Release) {
-        $problems.Add("清单归属不符：$($payload.channel)/$($payload.environment)/$($payload.platform)/$($payload.release)")
-    }
-    if ($payload.drill -and -not $Env.FaultDrill) { $problems.Add('普通渠道里出现故障演练清单') }
-    foreach ($file in $payload.files) {
-        $read = Read-PatchObject $Store "$($layout.ReleaseKey)/$($file.path)" ([long] $file.length)
-        if (-not $read) { $problems.Add("缺件：$($file.path)"); continue }
-        if ($read.Bytes.Length -ne [long] $file.length -or (Get-PatchSha256 $read.Bytes) -ne $file.sha256) { $problems.Add("摘要错误：$($file.path)") }
-        if ($Store.Kind -eq 'cos' -and -not (Test-PatchLongCache $read.CacheControl)) { $problems.Add("缓存策略：$($file.path) 不是 immutable 长缓存（$($read.CacheControl)）") }
-    }
-    if ($Store.Kind -eq 'cos' -and -not (Test-PatchLongCache $object.CacheControl)) { $problems.Add("缓存策略：release.json 不是 immutable 长缓存（$($object.CacheControl)）") }
-    [pscustomobject]@{ Ok = $problems.Count -eq 0; Problems = $problems; ManifestSha = Get-PatchSha256 $object.Bytes; Payload = $payload; Files = @($payload.files).Count }
+function Get-PatchVerifyRecordPath($Env, [string] $Release) { Join-Path $Env.StageRoot "$($Env.Alias)/$Release/verify.json" }
+function Get-PatchStoreId($Store) { if ($Store.Kind -eq 'cos') { $Store.Bucket } else { "local:$($Store.Root)" } }
+function Format-PatchTime([long] $Unix) { [DateTimeOffset]::FromUnixTimeSeconds($Unix).ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss') }
+
+# 可复用的 Verify 记录：同环境别名、同桶、同发布号，且在时效内。不能复用时 Record 为空，Reason 写明原因。
+function Get-PatchVerifyRecord($Env, $Store, [string] $Release) {
+    $path = Get-PatchVerifyRecordPath $Env $Release
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return [pscustomobject]@{ Record = $null; Reason = '没有 Verify 记录' } }
+    try {
+        $record = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+        $same = $record.alias -eq $Env.Alias -and $record.bucket -eq (Get-PatchStoreId $Store) -and $record.release -eq $Release -and "$($record.manifestSha256)" -match '^[0-9a-f]{64}$'
+        $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long] $record.time
+    } catch { return [pscustomobject]@{ Record = $null; Reason = 'Verify 记录损坏' } }
+    if (-not $same) { return [pscustomobject]@{ Record = $null; Reason = 'Verify 记录不是本环境、本桶的这个发布号' } }
+    if ($age -lt 0 -or $age -gt $PatchVerifyReuseSeconds) { return [pscustomobject]@{ Record = $null; Reason = "Verify 记录已过时效（$(Format-PatchTime $record.time)）" } }
+    [pscustomobject]@{ Record = $record; Reason = '' }
 }
 
-# 切入口（发布或撤回共用）：读当前入口并验签 → 代次必须是当前 +1 → 回读核验目标版本 → 比较后替换 → 回读确认。
+# 从发布目录回读一个版本：清单由 PatchProtocol 判定（验签、归属、宿主、文件表），发布端再查每个文件的长度与摘要，COS 另查缓存策略。
+# 通过后写 Verify 记录（<stageRoot>/<别名>/<发布号>/verify.json），不通过时删掉旧记录。
+function Invoke-PatchVerify($Env, $Store, $Settings, [string] $Release) {
+    $layout = Get-PatchLayout $Env $Settings $Release
+    $record = Get-PatchVerifyRecordPath $Env $Release
+    $problems = [Collections.Generic.List[string]]::new()
+    $fail = { Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue; [pscustomobject]@{ Ok = $false; Problems = $problems; ManifestSha = ''; Files = 0 } }
+    $object = Read-PatchObject $Store $layout.ManifestKey
+    if (-not $object) { $problems.Add("缺件：release.json（上传未完成或被中断）"); return & $fail }
+    $scope = New-PatchScope $Env $Settings
+    try { $checked = Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::ReadVerifiedRelease($object.Bytes, $scope, $Release) } }
+    catch { $problems.Add("$($_.Exception.Message)"); return & $fail }
+    foreach ($file in $checked.Files) {
+        $read = Read-PatchObject $Store "$($layout.ReleaseKey)/$($file.Path)" $file.Length
+        if (-not $read) { $problems.Add("缺件：$($file.Path)"); continue }
+        if ($read.Bytes.Length -ne $file.Length -or (Get-PatchSha256 $read.Bytes) -ne $file.Sha256) { $problems.Add("摘要错误：$($file.Path)") }
+        if ($Store.Kind -eq 'cos' -and -not (Test-PatchLongCache $read.CacheControl)) { $problems.Add("缓存策略：$($file.Path) 不是 immutable 长缓存（$($read.CacheControl)）") }
+    }
+    if ($Store.Kind -eq 'cos' -and -not (Test-PatchLongCache $object.CacheControl)) { $problems.Add("缓存策略：release.json 不是 immutable 长缓存（$($object.CacheControl)）") }
+    if ($problems.Count -gt 0) { return & $fail }
+    $sha = Get-PatchSha256 $object.Bytes
+    New-Item -ItemType Directory -Path (Split-Path $record) -Force | Out-Null
+    [ordered]@{ alias = $Env.Alias; bucket = Get-PatchStoreId $Store; release = $Release; manifestSha256 = $sha; time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } |
+        ConvertTo-Json | Set-Content -LiteralPath $record -Encoding utf8NoBOM
+    [pscustomobject]@{ Ok = $true; Problems = $problems; ManifestSha = $sha; Files = $checked.Files.Count; Record = $record }
+}
+
+# 切入口前核验目标版本：时效内有同一清单摘要的 Verify 记录时，只重读清单交 PatchProtocol 判定；否则整版重新核验。
+# 返回清单摘要与说明（复用还是整版核验、原因）。
+function Confirm-PatchTarget($Env, $Store, $Settings, [string] $Release) {
+    $reuse = Get-PatchVerifyRecord $Env $Store $Release
+    $reason = $reuse.Reason
+    if ($reuse.Record) {
+        $object = Read-PatchObject $Store (Get-PatchLayout $Env $Settings $Release).ManifestKey
+        $sha = if ($object) { Get-PatchSha256 $object.Bytes } else { 'absent' }
+        if ($sha -eq $reuse.Record.manifestSha256) {
+            $scope = New-PatchScope $Env $Settings
+            try { Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::ReadVerifiedRelease($object.Bytes, $scope, $Release) } | Out-Null }
+            catch { throw "目标版本 $Release 未通过回读核验，不切入口：$($_.Exception.Message)" }
+            return [pscustomobject]@{ ManifestSha = $sha; Note = "复用 Verify 结果（$(Format-PatchTime $reuse.Record.time)，清单摘要 $($sha.Substring(0, 16))）" }
+        }
+        $reason = '清单摘要与 Verify 记录不同'
+    }
+    $verify = Invoke-PatchVerify $Env $Store $Settings $Release
+    if (-not $verify.Ok) { throw "目标版本 $Release 未通过回读核验，不切入口：$($verify.Problems -join '；')" }
+    [pscustomobject]@{ ManifestSha = $verify.ManifestSha; Note = "整版核验 $($verify.Files) 个文件（$reason）" }
+}
+
+# 切入口（发布或撤回共用）：读当前入口并验签 → 代次必须是当前 +1 → 核验目标版本（时效内复用 Verify 结果）→ 比较后替换 → 回读确认。
 # -BeforeCommit / -AfterCommit 只给测试注入并发与超时。
 function Invoke-PatchSwitch($Env, $Store, $Settings, [string] $Release, [long] $Generation, [string] $KeyFile,
     [ValidateSet('publish', 'withdraw')] [string] $Action = 'publish', [scriptblock] $BeforeCommit = $null, [scriptblock] $AfterCommit = $null) {
@@ -753,11 +828,10 @@ function Invoke-PatchSwitch($Env, $Store, $Settings, [string] $Release, [long] $
         if ($current.Entry.release -ne 'builtin' -and $withdrawn -notcontains $current.Entry.release) { $withdrawn.Add("$($current.Entry.release)") }
         $withdrawn.Remove($Release) | Out-Null
     }
-    $manifest = $null; $manifestSha = $null
+    $manifest = $null; $manifestSha = $null; $note = ''
     if ($Release -ne 'builtin') {
-        $verify = Invoke-PatchVerify $Env $Store $Settings $Release
-        if (-not $verify.Ok) { throw "目标版本 $Release 未通过回读核验，不切入口：$($verify.Problems -join '；')" }
-        $manifest = "releases/$Release/release.json"; $manifestSha = $verify.ManifestSha
+        $confirm = Confirm-PatchTarget $Env $Store $Settings $Release
+        $manifest = "releases/$Release/release.json"; $manifestSha = $confirm.ManifestSha; $note = $confirm.Note
     }
     $payload = [ordered]@{
         schema = 1; kind = 'entry'; channel = $Env.Channel; environment = $Env.Environment; platform = $PatchPlatform
@@ -775,5 +849,5 @@ function Invoke-PatchSwitch($Env, $Store, $Settings, [string] $Release, [long] $
         $confirmed = $readback -and (Get-PatchSha256 $readback.Bytes) -eq (Get-PatchSha256 $bytes)
     } catch { $confirmed = $false }
     if (-not $confirmed) { throw "状态未知：入口已提交但回读未确认；先 -Action Status 查询真实状态，不要重放本命令" }
-    [pscustomobject]$payload
+    [pscustomobject]$payload | Add-Member -NotePropertyName VerifyNote -NotePropertyValue $note -PassThru
 }

@@ -2,12 +2,14 @@ param(
     # B1 已有 Android 构建物（YooAsset 版本目录）；不存在时跳过该组核对。
     [string] $B1Source = (Join-Path $HOME '.dgame-invite/client/bundles/Android/DefaultPackage/b1-282-main'),
     # 另在真实桶的 qa-cos-test 渠道跑一轮：真实上传密钥（~/.dgame-cos/cos.env）、模拟样例、测试专用签名密钥；并做三项权限探测。
-    [switch] $RealBucket
+    [switch] $RealBucket,
+    # 权限探测按 403 严格判定。默认把列目录 200、DELETE 204 记为已接受的偏差（#448：密钥用预设全量数据策略），只提示不判失败。
+    [switch] $StrictPermissions
 )
 
-# 签名发布清单的隔离测试（#295），含客户端 PatchProtocol.cs 读发布端产物的协议一致（#297）：只用系统临时目录下的隔离发布目录、受控模拟构建物和一次性测试密钥；
+# 签名发布清单的隔离测试（#295），含客户端 PatchProtocol.cs 读发布端产物的协议一致（#297）与发布端核验复用它（#449）：只用系统临时目录下的隔离发布目录、受控模拟构建物和一次性测试密钥；
 # COS 一节用本机模拟端点（Patch/CosMock.cs，store.endpoint 指向 127.0.0.1）和一次性假密钥（#448）。默认不读真实私钥与 COS 密钥、不连真实桶、不改仓库。
-# -RealBucket 只写 Demo/Android/qa-cos-test/，不删除对象；权限探测的 DELETE 打在 qa-cos-probe/ 下一个不存在的键上。
+# -RealBucket 只写 Demo/Android/qa-cos-test/，不删除对象；权限探测的 DELETE 打在 qa-cos-probe/ 下一个不存在的键上。发布流程只用 GET、HEAD、PUT，不依赖列目录与 DELETE。
 # 每项输出 PASS/FAIL（真实桶权限与预期不符记 BLOCKED），结束时删除临时目录。退出码：0 全部通过；1 有失败；2 无失败但有 BLOCKED。
 . (Join-Path $PSScriptRoot 'Patch/AndroidPatch.Common.ps1')
 $settings = Read-PatchUnitySettings
@@ -101,6 +103,24 @@ try {
     $qa = Read-PatchEnvironment $envFile 't-qa'
     $store = Get-PatchStore $qa
     function Plan([string] $Release, [string] $Source = '', $Env = $qa, [string] $Fault = '') { New-PatchPlan $Env $settings $Release $Source $Fault -AllowDirty -FrozenRoot $frozen }
+    # 客户端视角：测试自己按安装包设置组的 PatchScope，直接调 PatchProtocol（与发布端编译同一份源码）。
+    Import-PatchProtocol
+    function Scope([string] $Channel = 'qa', [string] $Key = (Join-Path $work 'test.public.xml'), [string] $App = $settings.ApplicationId) {
+        $s = [DGame.Patch.PatchScope]::new()
+        $s.Channel = $Channel; $s.Environment = 'invite-test'; $s.PackageName = $settings.PackageName
+        $s.ApplicationId = $App; $s.HostVersion = $settings.BundleVersion; $s.PublicKeyXml = Get-Content -LiteralPath $Key -Raw
+        $s
+    }
+    function Client-Message([scriptblock] $Block) { try { & $Block | Out-Null; '' } catch { $_.Exception.InnerException.Message } }
+    function Client-Throws([string] $Name, [scriptblock] $Block, [string] $Pattern, [string] $Stage) {
+        try { & $Block | Out-Null; Check $Name $false '没有拒绝' }
+        catch {
+            $inner = $_.Exception.InnerException
+            Check $Name ($inner -is [DGame.Patch.PatchException] -and $inner.Message -like $Pattern -and "$($inner.Stage)" -eq $Stage) "$($inner.Stage)：$($inner.Message)"
+        }
+    }
+    # 改一份计划的清单载荷后重新序列化（签名在上传时做），造发布端与客户端都该拒收的清单。
+    function Edit-Plan($Plan, [scriptblock] $Change) { & $Change $Plan.Payload; $Plan.PayloadBytes = Get-PatchUtf8 ($Plan.Payload | ConvertTo-Json -Depth 12); $Plan }
 
     '== 可信投放：清单还原'
     $s1 = New-Sample $build 'r1' 'r1'
@@ -205,7 +225,8 @@ try {
     Check '同内容重复上传只跳过' ((Invoke-PatchUpload $p1 $store $testKey).Written -eq 0)
 
     $s2 = New-Sample $build 'r2' 'r2'
-    Invoke-PatchUpload (Plan 'r2') $store $testKey | Out-Null
+    $pr2 = Plan 'r2'
+    Invoke-PatchUpload $pr2 $store $testKey | Out-Null
     $s3 = New-Sample $build 'r3' 'r3'
     Invoke-PatchUpload (Plan 'r3') $store $testKey | Out-Null
     $entryKey = $layout.EntryKey
@@ -221,20 +242,49 @@ try {
     Check '超时后先查真实状态：已切到代次 3' ($now.Generation -eq 3 -and $now.Entry.release -eq 'r2')
     Expect-Throw '超时后重放同一命令被拒绝' { Invoke-PatchSwitch $qa $store $settings 'r2' 3 $testKey } '代次不符*'
 
-    '== 入口验签：旧代次、错签名、错渠道、未授权来源'
+    '== 入口验签（发布端经 PatchProtocol.ReadEntry）：旧代次、错签名、错渠道、未授权来源'
     $entryBytes = [IO.File]::ReadAllBytes((Join-Path $store.Root $entryKey))
     $oldBytes = New-PatchEnvelope (Get-PatchUtf8 ([ordered]@{ schema = 1; kind = 'entry'; channel = 'qa'; environment = 'invite-test'; platform = 'Android'; generation = 1; action = 'publish'; release = 'r1'; manifest = 'releases/r1/release.json'; manifestSha256 = $e1.manifestSha256; withdrawn = @(); previous = $null } | ConvertTo-Json)) $testKey $qa.PublicKey
-    Expect-Throw '旧代次重放被拒绝' { Test-PatchEntry $oldBytes $qa $sources[0] 3 } '旧代次重放：*'
-    Check '当前代次可通过' ((Test-PatchEntry $entryBytes $qa $sources[1] 3).generation -eq 3)
+    Expect-Throw '旧代次重放被拒绝' { Read-PatchEntry $oldBytes $qa $settings $sources[0] 3 } '旧代次重放：*'
+    $read = Read-PatchEntry $entryBytes $qa $settings $sources[1] 3
+    Check '当前代次可通过，上一代取自入口' ($read.generation -eq 3 -and $read.previous.generation -eq 2 -and $read.previous.release -eq 'r3') "上一代 $($read.previous.generation) → $($read.previous.release)"
     $wrongKey = $qa.PSObject.Copy(); $wrongKey.PublicKey = Join-Path $work 'other.public.xml'
-    Expect-Throw '错签名：不是可信公钥签的' { Test-PatchEntry $entryBytes $wrongKey $sources[0] } '验签失败：签名密钥*'
+    Expect-Throw '错签名：不是可信公钥签的' { Read-PatchEntry $entryBytes $wrongKey $settings $sources[0] } '验签失败：签名密钥*'
     $envelope = [Text.Encoding]::UTF8.GetString($entryBytes) | ConvertFrom-Json
     $forged = [Convert]::ToBase64String((Get-PatchUtf8 ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload)).Replace('"r2"', '"r9"'))))
     $envelope.payload = $forged
-    Expect-Throw '错签名：改了内容' { Test-PatchEntry (Get-PatchUtf8 ($envelope | ConvertTo-Json -Compress)) $qa $sources[0] } '验签失败：签名与内容不符'
+    $forgedBytes = Get-PatchUtf8 ($envelope | ConvertTo-Json -Compress)
+    Expect-Throw '错签名：改了内容' { Read-PatchEntry $forgedBytes $qa $settings $sources[0] } '验签失败：签名与内容不符'
     Expect-Throw '错签名：私钥与公钥不配对时拒绝签名' { New-PatchEnvelope (Get-PatchUtf8 '{}') $otherKey $qa.PublicKey } '*不配对*'
-    Expect-Throw '错渠道被拒绝' { Test-PatchEntry $entryBytes $fault $sources[0] } '错渠道：*'
-    Expect-Throw '未授权来源被拒绝' { Test-PatchEntry $entryBytes $qa 'https://rogue.test.invalid' } '未授权来源：*'
+    Expect-Throw '错渠道被拒绝' { Read-PatchEntry $entryBytes $fault $settings $sources[0] } '错渠道：*'
+    Expect-Throw '未授权来源被拒绝（发布端特有）' { Read-PatchEntry $entryBytes $qa $settings 'https://rogue.test.invalid' } '未授权来源：*'
+
+    '== 发布端核验与客户端同一份规则：三个反例的拒绝理由与客户端 PatchProtocol 的消息相同'
+    $entryPath = Join-Path $store.Root $entryKey
+    [IO.File]::WriteAllBytes($entryPath, $forgedBytes)
+    try {
+        $client = Client-Message { [DGame.Patch.PatchProtocol]::ReadEntry($forgedBytes, (Scope), 0) }
+        $publisher = Get-Thrown { Read-PatchCurrentEntry $qa $store $settings }
+        Check '篡改入口字段：发布端读入口被拒，理由与客户端相同' ($client -and $publisher -eq $client) "发布端「$publisher」，客户端「$client」"
+        $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 't-qa', '-EnvironmentFile', $envFile)
+        Check '篡改入口字段：Status 入口验收失败，退出码 1' ($cli.Code -eq 1 -and $cli.Text.Contains("入口验收失败：$client")) "退出码 $($cli.Code)"
+        Expect-Throw '篡改入口字段：Switch 不写入' { Invoke-PatchSwitch $qa $store $settings 'r1' 4 $testKey } $client
+    } finally { [IO.File]::WriteAllBytes($entryPath, $entryBytes) }
+    New-Sample $build 'r-channel' 'r-channel' | Out-Null
+    Invoke-PatchUpload (Edit-Plan (Plan 'r-channel') { param($p) $p.channel = 'qa-other' }) $store $testKey | Out-Null
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $store.Root (Get-PatchLayout $qa $settings 'r-channel').ManifestKey))
+    $client = Client-Message { [DGame.Patch.PatchProtocol]::ReadVerifiedRelease($bytes, (Scope), 'r-channel') }
+    $v = Invoke-PatchVerify $qa $store $settings 'r-channel'
+    Check '清单错渠道：Verify 被拒，理由与客户端相同' ((-not $v.Ok) -and $client -like '错渠道：qa-other*' -and @($v.Problems) -contains $client) "发布端「$($v.Problems -join '；')」，客户端「$client」"
+    New-Sample $build 'r-nofile' 'r-nofile' | Out-Null
+    $versionFile = "$($settings.PackageName).version"
+    Invoke-PatchUpload (Edit-Plan (Plan 'r-nofile') { param($p) $p.files = @($p.files | Where-Object { $_.path -ne $versionFile }) }) $store $testKey | Out-Null
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $store.Root (Get-PatchLayout $qa $settings 'r-nofile').ManifestKey))
+    $client = Client-Message { [DGame.Patch.PatchProtocol]::ReadVerifiedRelease($bytes, (Scope), 'r-nofile') }
+    $v = Invoke-PatchVerify $qa $store $settings 'r-nofile'
+    Check '清单缺文件：Verify 被拒，理由与客户端相同' ((-not $v.Ok) -and $client -eq "清单缺资源包版本文件：$versionFile" -and @($v.Problems) -contains $client) "发布端「$($v.Problems -join '；')」，客户端「$client」"
+    Expect-Throw '清单缺文件：Switch 不切入口' { Invoke-PatchSwitch $qa $store $settings 'r-nofile' 4 $testKey } "*未通过回读核验*$client"
+    Check '被拒的版本不留 Verify 记录' (-not (Test-Path -LiteralPath (Get-PatchVerifyRecordPath $qa 'r-nofile')) -and -not (Test-Path -LiteralPath (Get-PatchVerifyRecordPath $qa 'r-channel')))
 
     '== 撤回'
     $w = Invoke-PatchSwitch $qa $store $settings 'r1' 4 $testKey 'withdraw'
@@ -341,6 +391,53 @@ try {
     $ce = Invoke-PatchSwitch $cos $cosStore $settings 'c1' 4 $testKey 'withdraw'
     Check 'Withdraw 以代次 4 指回已保留的 c1' ($ce.generation -eq 4 -and (Read-PatchCurrentEntry $cos $cosStore $settings).Entry.release -eq 'c1' -and @($ce.withdrawn) -contains 'c3')
 
+    '== Switch 复用 Verify 结果（30 分钟内只读入口和清单，模拟端点按 GET 计数）'
+    # 从模拟端点日志第 $From 行起，数本次对入口、清单与版本文件的 GET。
+    function Get-CosReads([int] $From, [string] $Release) {
+        $prefix = (Get-PatchLayout $cos $settings $Release).ReleaseKey
+        $keys = @($mock.Log | Select-Object -Skip $From | Where-Object { $_ -like 'GET *' } | ForEach-Object { $_.Split(' ')[1] })
+        [pscustomobject]@{
+            Entry = @($keys | Where-Object { $_ -eq $cosEntryKey }).Count
+            Manifest = @($keys | Where-Object { $_ -eq "$prefix/release.json" }).Count
+            Files = @($keys | Where-Object { $_.StartsWith("$prefix/") -and $_ -ne "$prefix/release.json" }).Count
+        }
+    }
+    New-Sample $build 'c4' 'c4' | Out-Null
+    $pc4 = Plan 'c4' '' $cos
+    Invoke-PatchUpload $pc4 $cosStore $testKey | Out-Null
+    $cli = Invoke-Publish @('-Action', 'Verify', '-Environment', 't-cos', '-Release', 'c4', '-EnvironmentFile', $envFile, '-CosEnvFile', $cosEnv)
+    $recordPath = Get-PatchVerifyRecordPath $cos 'c4'
+    $record = if (Test-Path -LiteralPath $recordPath) { Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json }
+    $age = if ($record) { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long] $record.time } else { -1 }
+    Check 'Verify 通过后写 verify.json：别名、桶、发布号、清单摘要、时间' ($cli.Code -eq 0 -and $record -and $record.alias -eq 't-cos' -and $record.bucket -eq $cos.Store.Bucket -and
+        $record.release -eq 'c4' -and $record.manifestSha256 -eq (Get-PatchSha256 $mock.Body((Get-PatchLayout $cos $settings 'c4').ManifestKey)) -and $age -ge 0 -and $age -lt 300) "退出码 $($cli.Code)，$recordPath"
+    $from = $mock.Log.Count
+    $cli = Invoke-Publish @('-Action', 'Switch', '-Environment', 't-cos', '-Release', 'c4', '-Generation', '5', '-EnvironmentFile', $envFile, '-KeyFile', $testKey, '-CosEnvFile', $cosEnv)
+    $reads = Get-CosReads $from 'c4'
+    Check 'Switch 复用 Verify 结果：输出写明时间与清单摘要' ($cli.Code -eq 0 -and $cli.Text -match "复用 Verify 结果（\d{4}-\d\d-\d\d \d\d:\d\d:\d\d，清单摘要 $($record.manifestSha256.Substring(0, 16))）") "退出码 $($cli.Code)"
+    Check '复用时只读入口和清单，不读版本文件' ($reads.Files -eq 0 -and $reads.Manifest -eq 1 -and $cli.Text -match "读取对象      \d+ 个（入口 \d+、清单 1、版本文件 0）") "模拟端点 GET：入口 $($reads.Entry)、清单 $($reads.Manifest)、版本文件 $($reads.Files)；$(($cli.Text -split "`n" | Where-Object { $_ -like '读取对象*' }) -join '')"
+    $n = @($pc4.Payload.files).Count
+    $cases = @(
+        @{ Name = '超过时效'; Edit = { param($r) $r.time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $PatchVerifyReuseSeconds - 60; $r }; Reason = 'Verify 记录已过时效*' }
+        @{ Name = '摘要不同'; Edit = { param($r) $r.manifestSha256 = '0' * 64; $r }; Reason = '清单摘要与 Verify 记录不同' }
+        @{ Name = '记录缺失'; Edit = $null; Reason = '没有 Verify 记录' }
+    )
+    $g = 6
+    foreach ($case in $cases) {
+        $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
+        if ($case.Edit) { & $case.Edit $record | ConvertTo-Json | Set-Content -LiteralPath $recordPath -Encoding utf8NoBOM } else { Remove-Item -LiteralPath $recordPath }
+        $from = $mock.Log.Count
+        $ce = Invoke-PatchSwitch $cos $cosStore $settings 'c4' $g $testKey
+        $reads = Get-CosReads $from 'c4'
+        Check "$($case.Name)：整版重新核验" ($ce.generation -eq $g -and $reads.Files -eq $n -and $ce.VerifyNote -like "整版核验 $n 个文件（$($case.Reason)）") "$($ce.VerifyNote)；版本文件 GET $($reads.Files)"
+        $g++
+    }
+    Check '整版重新核验通过后写回新记录，可再复用' ((Get-PatchVerifyRecord $cos $cosStore 'c4').Reason -eq '')
+    $other = $cos.PSObject.Copy(); $other.Alias = 't-cos-other'
+    Check '记录绑定环境别名：别的别名不复用' ((Get-PatchVerifyRecord $other $cosStore 'c4').Reason -eq '没有 Verify 记录')
+    $otherStore = $cosStore.PSObject.Copy(); $otherStore.Bucket = 'other-patch-1250000000'
+    Check '记录绑定桶：别的桶不复用' ((Get-PatchVerifyRecord $cos $otherStore 'c4').Reason -eq 'Verify 记录不是本环境、本桶的这个发布号')
+
     '== COS 存储：权限探测（不破坏数据）'
     $absent = "$($cosLayout.Prefix)/permission-probe.absent"
     $probe = @(Test-PatchCosPermission $cosStore $absent)
@@ -354,23 +451,7 @@ try {
     $hits = Get-SecretHits @($fakeId, $fakeKey) @($work)
     Check '本次输出、报错、暂存与预览产物里检索不到假密钥值' ($hits -eq 0) "命中 $hits"
 
-    '== 下载端协议一致（编译客户端 PatchProtocol.cs，读上面发布端写出的入口与清单）'
-    $clientSource = Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Module/PatchModule/PatchProtocol.cs'
-    Add-Type -Path $clientSource -IgnoreWarnings -WarningAction SilentlyContinue -ReferencedAssemblies @((Join-Path $PSHOME 'Newtonsoft.Json.dll'),
-        'System.Collections', 'System.Runtime', 'System.Security.Cryptography', 'System.Linq', 'netstandard', 'System.Runtime.Extensions') 3>$null
-    function Scope([string] $Channel = 'qa', [string] $Key = (Join-Path $work 'test.public.xml'), [string] $App = $settings.ApplicationId) {
-        $s = [DGame.Patch.PatchScope]::new()
-        $s.Channel = $Channel; $s.Environment = 'invite-test'; $s.PackageName = $settings.PackageName
-        $s.ApplicationId = $App; $s.HostVersion = $settings.BundleVersion; $s.PublicKeyXml = Get-Content -LiteralPath $Key -Raw
-        $s
-    }
-    function Client-Throws([string] $Name, [scriptblock] $Block, [string] $Pattern, [string] $Stage) {
-        try { & $Block | Out-Null; Check $Name $false '没有拒绝' }
-        catch {
-            $inner = $_.Exception.InnerException
-            Check $Name ($inner -is [DGame.Patch.PatchException] -and $inner.Message -like $Pattern -and "$($inner.Stage)" -eq $Stage) "$($inner.Stage)：$($inner.Message)"
-        }
-    }
+    '== 下载端协议一致（客户端 PatchProtocol.cs 读上面发布端写出的入口与清单）'
     $client = Scope
     $prefix = "$($settings.ProjectName)/$PatchPlatform/"
     Check '入口与版本文件地址与发布端布局一致' (($prefix + [DGame.Patch.PatchProtocol]::EntryKey('qa')) -eq $layout.EntryKey -and
@@ -380,7 +461,7 @@ try {
     Check '客户端读出发布端入口：代次、发布号、清单摘要' ($clientEntry.Generation -eq 3 -and $clientEntry.Release -eq 'r2' -and $clientEntry.ManifestSha256 -eq (Invoke-PatchVerify $qa $store $settings 'r2').ManifestSha)
     $r2Manifest = [IO.File]::ReadAllBytes((Join-Path $store.Root (Get-PatchLayout $qa $settings 'r2').ManifestKey))
     $clientRelease = [DGame.Patch.PatchProtocol]::ReadRelease($r2Manifest, $client, $clientEntry)
-    $served = @((Read-PatchEnvelope $r2Manifest $qa.PublicKey).Data.files)
+    $served = @($pr2.Payload.files)
     Check '客户端读出发布端清单：文件、长度与摘要逐项相同' ($clientRelease.Files.Count -eq $served.Count -and
         @(for ($i = 0; $i -lt $served.Count; $i++) { $f = $clientRelease.Files[$i]; if ($f.Path -ne $served[$i].path -or $f.Length -ne [long] $served[$i].length -or $f.Sha256 -ne $served[$i].sha256) { $f.Path } }).Count -eq 0) "$($clientRelease.Files.Count) 个"
     $now = [DGame.Patch.PatchProtocol]::ReadEntry([IO.File]::ReadAllBytes((Join-Path $store.Root $entryKey)), $client, 5)
@@ -410,6 +491,13 @@ try {
     Check 'Preview 输出不含补丁地址' (-not $text.Contains('patch.test.invalid') -and -not $text.Contains('patch-b.test.invalid'))
     $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Status -Environment t-qa -EnvironmentFile $envFile 2>&1
     Check 'Status 读出当前入口' ((($out -join "`n") -match '代次 5，withdraw → builtin') -and $LASTEXITCODE -eq 0)
+    $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 't-qa', '-EnvironmentFile', $envFile)
+    Check 'Status 报出代次、目标、已撤回列表、上一代与入口缓存策略' ($cli.Code -eq 0 -and $cli.Text -match '代次 5，withdraw → builtin，已撤回 \[r1, r2\]，上一代 4 → r1' -and $cli.Text -match '缓存策略      入口 无（本机目录）') ($cli.Text -split "`n" | Where-Object { $_ -like '入口 *' })
+    $cli = Invoke-Publish @('-Action', 'Switch', '-Environment', 't-qa', '-Release', 'r3', '-Generation', '6', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
+    $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 't-qa', '-EnvironmentFile', $envFile)
+    Check 'Status 经 PatchProtocol 核对入口指向的清单' ($cli.Code -eq 0 -and $cli.Text -match '代次 6，publish → r3' -and $cli.Text -match '结论          入口与清单一致：r3，规则 merge-') "退出码 $($cli.Code)"
+    $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 't-fault', '-EnvironmentFile', $envFile)
+    Check 'Status：入口不存在时报未投放' ($cli.Code -eq 0 -and $cli.Text -match '未投放（入口不存在）') "退出码 $($cli.Code)"
 
     '== B1 已有构建物'
     if (Test-Path -LiteralPath $B1Source) {
@@ -429,6 +517,9 @@ try {
         "INFO 网络：开发机$(if ($proxied) { '经代理（fake-ip 198.18.0.0/15）' } else { '直连' })访问 COS"
         foreach ($p in Test-PatchCosPermission $realStore "$($settings.ProjectName)/$PatchPlatform/qa-cos-probe/permission-probe-$([Guid]::NewGuid().ToString('N')).absent") {
             if ($p.Status -eq 403) { Check "权限探测 $($p.Name)" $true 'HTTP 403' }
+            elseif (-not $StrictPermissions -and (($p.Kind -eq 'list' -and $p.Status -eq 200) -or ($p.Kind -eq 'delete' -and $p.Status -eq 204))) {
+                "偏差（#448：预设全量数据策略）权限探测 $($p.Name)：HTTP $($p.Status)，预期 403；不判失败，加 -StrictPermissions 按 403 判定"
+            }
             else { "BLOCKED 权限探测 $($p.Name)：HTTP $($p.Status)，预期 403（交用户在控制台调整，不扩权）"; $script:blocked++ }
         }
         # 测试专用签名密钥（仓库外，只签 qa-cos-test 的模拟样例）：入口代次跨次运行递增，所以首次生成后复用。
@@ -456,10 +547,12 @@ try {
         $up = Invoke-PatchUpload $plan $tStore $realKey
         Check "Upload：$release 的 $(@($plan.Payload.files).Count) 个版本文件与 release.json 写入，入口不动" ($up.Written -eq @($plan.Payload.files).Count + 1) "新写 $($up.Written)，跳过 $($up.Same)"
         $v = Invoke-PatchVerify $t $tStore $settings $release
-        Check 'Verify：经公开 HTTPS 匿名回读，验签、摘要与 immutable 长缓存' $v.Ok ($v.Problems -join '；')
+        Check 'Verify：经公开 HTTPS 匿名回读，清单经 PatchProtocol 判定，摘要与 immutable 长缓存一致，写 verify.json' ($v.Ok -and (Test-Path -LiteralPath $v.Record)) ($v.Problems -join '；')
         $g = (Read-PatchCurrentEntry $t $tStore $settings).Generation + 1
-        $e = Invoke-PatchSwitch $t $tStore $settings $release $g $realKey
-        Check "Switch：代次 $g → $release" ($e.generation -eq $g -and $e.release -eq $release)
+        $cli = Invoke-Publish @('-Action', 'Switch', '-Environment', 'qa-cos-test', '-Release', $release, '-Generation', "$g", '-EnvironmentFile', $realEnvFile, '-KeyFile', $realKey)
+        $readLine = ($cli.Text -split "`n" | Where-Object { $_ -like '读取对象*' }) -join ''
+        Check "Switch（复用 Verify 结果）：代次 $g → $release，只读入口和清单" ($cli.Code -eq 0 -and $cli.Text -match "代次 $g，publish → $release" -and $cli.Text -match '复用 Verify 结果（' -and $readLine -match '清单 1、版本文件 0）') $readLine
+        "INFO $(($cli.Text -split "`n" | Where-Object { $_ -like '核验*' }) -join '')"
         $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 'qa-cos-test', '-EnvironmentFile', $realEnvFile)
         Check 'Status：入口与清单一致，入口 no-cache' ($cli.Code -eq 0 -and $cli.Text -match "代次 $g，publish → $release" -and $cli.Text -match '入口 no-cache' -and $cli.Text -match '入口与清单一致') "退出码 $($cli.Code)"
         $e = Invoke-PatchSwitch $t $tStore $settings 'builtin' ($g + 1) $realKey 'withdraw'

@@ -23,9 +23,11 @@ param(
 # Android 整版补丁的签名发布清单（#295）。各步分开执行，每步先说明目标与影响：
 #   Preview  只读：核对构建物（AOT 元数据、PlayVersion 与底包相同），组装清单，列出地址、构建参数与后续步骤；不上传、不切入口、不用私钥。
 #   Upload   把版本文件写入发布目录的 releases/<发布号>/（不可覆盖，同号异物拒绝），签名清单最后写；不动入口。
-#   Verify   从发布目录（COS 经主地址的公开 HTTPS）回读清单与每个文件，核对签名、长度、摘要与缓存策略。
-#   Switch   入口代次 +1 指向已核验的版本；入口在操作期间变化即放弃。超时或回读未确认时先 Status，不重放。
-#   Status   读入口并验签，核对它指向的清单。
+#   Verify   从发布目录（COS 经主地址的公开 HTTPS）回读清单与每个文件：清单由客户端同一份 PatchProtocol.cs 判定，
+#            发布端再核对长度、摘要与缓存策略；通过后写 <stageRoot>/<别名>/<发布号>/verify.json。
+#   Switch   入口代次 +1 指向已核验的版本：30 分钟内 Verify 过同一清单时只重读入口和清单，否则整版重新核验；
+#            入口在操作期间变化即放弃。超时或回读未确认时先 Status，不重放。
+#   Status   读入口并交 PatchProtocol 判定，核对它指向的清单。
 #   Withdraw 入口代次 +1 指回已保留的完整版本或 builtin（APK 内置基线），旧文件全部保留。
 #   NewKey   生成签名密钥：私钥写仓库外（默认 ~/.dgame-keystore），公钥写 Patch/patch-signing.public.xml；已有则拒绝。
 # store.kind：local 为本机隔离目录；cos 为 COS 桶，写入用 ~/.dgame-cos/cos.env 的密钥签名，密钥不打印、不落盘。
@@ -137,19 +139,26 @@ bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
         "备用地址      同一组键：$(Format-PatchUrl $layout.ReleaseKey '<备地址>')/…"
         $verify = Invoke-PatchVerify $target $store $settings $Release
         if (-not $verify.Ok) { '结论          核验失败'; Write-Problems $verify.Problems; exit 1 }
-        "结论          通过：清单验签、归属与 $($verify.Files) 个文件的长度、摘要$(if ($store.Kind -eq 'cos') { '、immutable 长缓存' })一致（清单 sha256 $($verify.ManifestSha.Substring(0, 16))）"
+        "核验记录      $($verify.Record)（$([int] ($PatchVerifyReuseSeconds / 60)) 分钟内 Switch 复用）"
+        "结论          通过：清单经 PatchProtocol 验签、归属与宿主，$($verify.Files) 个文件的长度、摘要$(if ($store.Kind -eq 'cos') { '、immutable 长缓存' })一致（清单 sha256 $($verify.ManifestSha.Substring(0, 16))）"
     }
     { $_ -in 'Switch', 'Withdraw' } {
         if (-not $Release -or $Generation -le 0) { throw "-Action $Action 需要 -Release 与 -Generation" }
         $kind = if ($Action -eq 'Switch') { 'publish' } else { 'withdraw' }
         "当前入口      $(Get-CurrentText)"
         "目标          入口代次 $Generation → $Release（$kind）"
+        $readFrom = $PatchReadKeys.Count
         try { $entry = Invoke-PatchSwitch $target $store $settings $Release $Generation $KeyFile $kind }
         catch {
             $message = $_.Exception.Message
             "结论          未完成：$message"
             exit ([int] $(if ($message.StartsWith('状态未知')) { 3 } else { 1 }))
         }
+        if ($entry.VerifyNote) { "核验          $($entry.VerifyNote)" }
+        $reads = @($PatchReadKeys | Select-Object -Skip $readFrom)
+        $entryReads = @($reads | Where-Object { $_.EndsWith('/entry.json') }).Count
+        $manifestReads = @($reads | Where-Object { $_.EndsWith('/release.json') }).Count
+        "读取对象      $($reads.Count) 个（入口 $entryReads、清单 $manifestReads、版本文件 $($reads.Count - $entryReads - $manifestReads)）"
         "结论          已切换：代次 $($entry.generation)，$($entry.action) → $($entry.release)，已撤回 [$($entry.withdrawn -join ', ')]"
     }
     'Status' {
@@ -157,11 +166,14 @@ bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
         if (-not $current.Exists) { '结论          未投放（入口不存在）'; exit 0 }
         $e = $current.Entry
         "入口          代次 $($e.generation)，$($e.action) → $($e.release)，已撤回 [$($e.withdrawn -join ', ')]，上一代 $(if ($e.previous) { "$($e.previous.generation) → $($e.previous.release)" } else { '无' })"
-        if ($store.Kind -eq 'cos') { "缓存策略      入口 $($current.CacheControl)" }
+        "缓存策略      入口 $(if ($store.Kind -eq 'cos') { $current.CacheControl } else { '无（本机目录）' })"
         if ($e.release -eq 'builtin') { '结论          入口指向 APK 内置基线'; exit 0 }
         $manifest = Read-PatchObject $store "$((Get-PatchLayout $target $settings '').Prefix)/$($e.manifest)"
-        if (-not $manifest -or (Get-PatchSha256 $manifest.Bytes) -ne $e.manifestSha256) { '结论          入口指向的清单缺失或摘要不符'; exit 1 }
-        $payload = (Read-PatchEnvelope $manifest.Bytes $target.PublicKey).Data
+        if (-not $manifest) { '结论          入口指向的清单缺失'; exit 1 }
+        $scope = New-PatchScope $target $settings
+        try { Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::ReadRelease($manifest.Bytes, $scope, $e.Protocol) } | Out-Null }
+        catch { "结论          入口指向的清单核验失败：$($_.Exception.Message)"; exit 1 }
+        $payload = Read-PatchPayload $manifest.Bytes $scope 'Manifest'
         "结论          入口与清单一致：$($payload.release)，规则 $($payload.rules.playVersion)，提交 $($payload.commit.Substring(0, 10))"
     }
 }
