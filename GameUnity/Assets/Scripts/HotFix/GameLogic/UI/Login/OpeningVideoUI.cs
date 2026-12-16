@@ -32,7 +32,7 @@ namespace GameLogic
         protected override void OnCreate()
         {
             m_flow = new OpeningVideoFlow();
-            m_textSkipOpening.text = G.R(51000006);
+            m_textSkipOpening.text = G.R(TEXT_SKIP);
             m_rimgOpeningVideo.enabled = false;
             m_canvasGroupSkipOpening.gameObject.SetActive(false);
             SetUIFit(m_rectOpeningSafe);
@@ -63,8 +63,9 @@ namespace GameLogic
 
         #region 字段
 
-        // 准备（加载、解码器就绪、出第一帧）的期限，超过按失败处理；属于技术约束，不进配置。
+        // 准备（解码器就绪、出第一帧）的期限，从资源加载完成后开始计时，超过按失败处理；属于技术约束，不进配置。
         private const float PREPARE_TIMEOUT_SECONDS = 10f;
+        private const int TEXT_SKIP = 51000006;
         // 表现参数，只在窗口里。
         private const float SKIP_FADE_IN_SECONDS = 0.3f;
         private const float FADE_OUT_SECONDS = 0.2f;
@@ -145,6 +146,7 @@ namespace GameLogic
             };
             m_player.loopPointReached += _ => m_reachedEnd = true;
 
+            // 期限从加载完成之后起算，不含上面的资源加载。
             float deadline = Time.realtimeSinceStartup + PREPARE_TIMEOUT_SECONDS;
             m_player.Prepare();
             while (!m_player.isPrepared)
