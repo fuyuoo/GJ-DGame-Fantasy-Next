@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using DG.Tweening;
 using DGame;
 using DGame.SharedGameplay;
 using GameProto;
@@ -27,7 +28,8 @@ namespace GameLogic
         MergeScheduleConfig m_row;
         MergeShotConfig[] m_shots;
         StarLights m_rig, m_audience;
-        RectMask2D m_campaignClip;
+        // 画面实际可见范围，单位为 1080 × 2400 设计坐标。按钮仍在安全构图内。
+        Vector2 m_windowSize, m_viewSize, m_sceneOrigin;
         Color[] m_tones, m_lights;
         AudioSourceAgent m_music, m_sound, m_clink;
         int m_musicId;
@@ -53,16 +55,12 @@ namespace GameLogic
             rectTransform.anchorMax = Vector2.one;
             rectTransform.offsetMin = rectTransform.offsetMax = Vector2.zero;
             var area = Screen.safeArea;
-            var bounds = rectTransform.rect;
-            float scale = Mathf.Min(bounds.width / 1080f, bounds.height / 2400f);
-            float cover = Mathf.Max(bounds.width / 1080f, bounds.height / 2400f);
-            m_imgStarCover.rectTransform.localScale = new Vector3(cover, cover, 1);
-            m_rectStarFrame.localScale = new Vector3(scale, scale, 1);
             m_btnStarExit.transform.localPosition += Vector3.down * Mathf.Max(0, (Screen.height - area.yMax) * 2400 / Screen.height - 54);
             m_btnStarSkip.transform.localPosition = new Vector3(412, m_btnStarExit.transform.localPosition.y);
             m_rig = m_goLightRig.AddComponent<StarLights>();
             m_audience = m_goAudience.AddComponent<StarLights>();
             m_rig.raycastTarget = m_audience.raycastTarget = false;
+            FitViewport();
             m_textStarExit.text = "×";
             m_textStarSkip.text = G.R(51000604);
             m_textStarPrev.text = G.R(51000625);
@@ -102,6 +100,54 @@ namespace GameLogic
                 Enter(m_shots[0].Stage);
         }
 
+        void FitViewport()
+        {
+            m_windowSize = rectTransform.rect.size;
+            float scale = Mathf.Min(m_windowSize.x / 1080f, m_windowSize.y / 2400f);
+            m_rectStarFrame.localScale = new Vector3(scale, scale, 1);
+            m_viewSize = m_windowSize / scale;
+            m_imgStarCover.rectTransform.sizeDelta = m_windowSize;
+            m_imgStarFlash.rectTransform.sizeDelta = m_viewSize;
+            m_audience.rectTransform.sizeDelta = m_viewSize;
+        }
+
+        // 角色对话和全屏背景在运镜中也要盖住最远的屏边。保留原比例，不拉伸人物。
+        void FrameImage(Image image, float x, float y, float width)
+        {
+            var offset = new Vector2(x - 540, 1200 - y);
+            var size = image.sprite.rect.size;
+            var ratio = Mathf.Max((m_viewSize.x + 2 * Mathf.Abs(offset.x)) / size.x,
+                (m_viewSize.y + 2 * Mathf.Abs(offset.y)) / size.y);
+            image.rectTransform.sizeDelta = size * Mathf.Max(width / size.x, ratio);
+            image.rectTransform.anchoredPosition = offset;
+        }
+
+        // 道具按设计坐标放置。绕星星或喷头放大，让点击点与叠加光效仍对准原画。
+        void FitScene()
+        {
+            if (m_stage is "Choose" or "Ignite" or "Sign" or "Flower" or "Bottle" or "Mist")
+            {
+                Vector2 focus = m_stage switch
+                {
+                    "Choose" or "Ignite" => new Vector2(0, 647),
+                    "Bottle" or "Mist" => new Vector2(-42, 213),
+                    _ => Vector2.zero
+                };
+                var margin = new Vector2(Mathf.Abs(focus.x), Mathf.Abs(focus.y));
+                var design = new Vector2(1080, 2400);
+                float shake = m_stage is "Bottle" or "Mist" ? 6f : 0f;
+                float zoom = Mathf.Max((m_viewSize.x - 2 * margin.x) / (design.x - 2 * margin.x),
+                    (m_viewSize.y + 2 * shake - 2 * margin.y) / (design.y - 2 * margin.y));
+                m_imgScene.rectTransform.sizeDelta = design * zoom;
+                m_sceneOrigin = focus * (1 - zoom);
+                m_imgScene.rectTransform.anchoredPosition = m_sceneOrigin;
+                if (m_stage is "Sign" or "Flower")
+                    m_rectSigning.localScale = new Vector3(zoom, zoom, 1);
+                return;
+            }
+            FrameImage(m_imgScene, 540, 1200, 1080);
+        }
+
         void Load(int id)
         {
             m_row = TbMergeScheduleConfig.DataMap[id];
@@ -128,6 +174,8 @@ namespace GameLogic
 
         void Enter(string stage)
         {
+            m_imgDiaryCollected.rectTransform.DOKill();
+            m_imgDiaryCollected.gameObject.SetActive(false);
             m_stage = stage;
             m_seconds = 0;
             var shot = m_current = Shot(stage is "Album" or "Grid" ? "Result" : stage);
@@ -162,23 +210,13 @@ namespace GameLogic
             m_imgScene.sprite = m_assets.Get(bg.Image);
             m_imgStarCover.sprite = wings || backstage ? null : m_imgScene.sprite;
             m_imgStarCover.color = wings || backstage ? new Color(.07f, .045f, .16f) : new Color(.3f, .22f, .4f);
-            // 横幅背景、试妆原画和香雾都要裁到同一取景区，避免短屏露出底层图的窄条。
-            if (IsCampaign)
-            {
-                if (m_campaignClip == null) m_campaignClip = m_rectStarFrame.gameObject.AddComponent<RectMask2D>();
-                m_imgStarCover.sprite = null;
-                m_imgStarCover.color = new Color(.09f, .16f, .19f);
-            }
-            if (m_campaignClip != null) m_campaignClip.enabled = IsCampaign;
             m_imgCast.color = stage == "Intro" ? Color.clear : Color.white;
             m_rimgVocal.gameObject.SetActive(stage == "Intro");
             m_rimgLeft.gameObject.SetActive(stage == "Intro" || glasses);
             m_rimgRight.gameObject.SetActive(stage == "Intro" || glasses);
             m_btnGlasses.gameObject.SetActive(stage == "Toast");
             m_imgScene.color = print ? new Color(.37f, .28f, .48f) : Color.white;
-            m_imgScene.rectTransform.sizeDelta = new Vector2(1080, 2400);
             m_imgScene.rectTransform.localScale = Vector3.one;
-            m_imgScene.rectTransform.anchoredPosition = Vector2.zero;
             m_imgCast.gameObject.SetActive(!IsCampaign && (IsSigning ? stage == "Fan" : IsPicnic ? stage == "Chat" : !wings && !print));
             if (m_imgCast.gameObject.activeSelf)
                 m_imgCast.sprite = m_assets.Get(backstage ? Shot("Huddle").Image : shot.Image);
@@ -262,6 +300,7 @@ namespace GameLogic
             m_textSceneCaption.GetComponent<Outline>().enabled = stage is not ("Chat" or "Fan" or "Reveal");
             if (IsPicnic && (glasses || print)) DefocusCafe(print);
             if (m_stage == null) return;
+            FitScene();
             if (stage is "Intro" or "Solo" or "Duet" or "Live" or "Camera") m_flash = .11f;
             Draw();
         }
@@ -273,9 +312,10 @@ namespace GameLogic
             float q = shot.Duration > 0 ? Mathf.SmoothStep(0, 1, t * 1000 / shot.Duration) : Mathf.Clamp01(t / .61f);
             float z = m_stage == "Ignite" ? q * .52f : 0;
             m_imgScene.rectTransform.localScale = Vector3.one * (1 + z);
-            m_imgScene.rectTransform.anchoredPosition = Vector2.down * (q * 370 * (z > 0 ? 1 : 0));
-            m_goAudience.transform.localScale = m_imgScene.rectTransform.localScale;
-            m_goAudience.transform.localPosition = m_imgScene.rectTransform.localPosition;
+            if (m_stage == "Ignite")
+                m_imgScene.rectTransform.anchoredPosition = m_sceneOrigin * (1 + z) + Vector2.down * (q * 370);
+            m_goAudience.transform.localScale = Vector3.one * (1 + z);
+            m_goAudience.transform.localPosition = m_stage == "Ignite" ? Vector3.down * (q * 370) : Vector3.zero;
             if (IsCampaign)
             {
                 m_rig.gameObject.SetActive(false);
@@ -310,7 +350,7 @@ namespace GameLogic
             }
             switch (m_stage)
             {
-                case "Backstage": Cast(540, 1167, 1080 + 38 * q); break;
+                case "Backstage": Cast(540, 1167, m_viewSize.x + 38 * q); break;
                 case "Intro":
                     // 三人同底图的像素分区，按原镜头分别入场，共享纹理。
                     void Member(RawImage actor, float start, float width, float x, float foot, float height, float delay, float offset)
@@ -327,10 +367,10 @@ namespace GameLogic
                     Member(m_rimgRight, 1030, 464, 854, 1330, 944, .65f, 160);
                     Member(m_rimgVocal, 487, 528, 540, 1450, 1148, .04f, 0);
                     break;
-                case "Solo": Cast(458 + 87 * q, 1260, 1353 + 118 * q); break;
-                case "Duet": Cast(583 - 97 * q, 1222 + 45 * q, 1245 + 65 * q); break;
+                case "Solo": FrameImage(m_imgCast, 458 + 87 * q, 1260, 1353 + 118 * q); break;
+                case "Duet": FrameImage(m_imgCast, 583 - 97 * q, 1222 + 45 * q, 1245 + 65 * q); break;
                 case "Live": Cast(540, 1300 + 97 * q, 1014 + 218 * q); break;
-                case "Camera": Cast(540, 1086 + 41 * q, 1080 + 49 * q); break;
+                case "Camera": Cast(540, 1086 + 41 * q, m_viewSize.x + 49 * q); break;
                 case "Result":
                 case "Album":
                     if (m_develop) { DevelopPicnic(t); break; }
@@ -352,12 +392,19 @@ namespace GameLogic
                 return;
             }
             if (m_stage == null) return;
+            if (m_windowSize != rectTransform.rect.size)
+            {
+                FitViewport();
+                FitScene();
+            }
             m_seconds += Time.unscaledDeltaTime;
             m_clock += Time.unscaledDeltaTime;
             m_flash = Mathf.Max(0, m_flash - Time.unscaledDeltaTime);
             if (m_stage == "Result")
             {
                 m_btnStarAction.interactable = !m_develop && m_photo != null && !Pending && !m_submitting && m_seconds > .6f;
+                if (!m_develop && m_photo != null && m_seconds > .45f && !m_imgDiaryCollected.gameObject.activeSelf)
+                    ShowDiaryPhotoStamp(true);
                 if (!m_shimmer && m_seconds > .45f)
                 {
                     m_shimmer = true;
@@ -583,6 +630,8 @@ namespace GameLogic
         void Result(SchedulePhoto photo, bool snap)
         {
             Print(photo, false);
+            if (!snap && m_photo != null)
+                ShowDiaryPhotoStamp(false);
             if (snap && (IsPicnic || IsSigning || IsCampaign))
             {
                 m_develop = true;
@@ -610,10 +659,20 @@ namespace GameLogic
             m_textSceneCaption.text = G.R(m_row.Names[m_choice]);
             if (album)
             {
+                ShowDiaryPhotoStamp(false);
                 int count = Session.State.Photos.Count - (MergeGame.HasPendingPhoto(Session.State) ? 1 : 0);
                 m_textSceneLine.text = G.R(51000624) + "   " + count + " / " + Session.Rules.Days.Count;
             }
             m_btnStarAction.interactable = album && !Pending;
+        }
+
+        private void ShowDiaryPhotoStamp(bool animate)
+        {
+            var stamp = m_imgDiaryCollected.rectTransform;
+            stamp.localScale = animate ? Vector3.one * .66f : Vector3.one;
+            stamp.gameObject.SetActive(true);
+            if (animate)
+                stamp.DOScale(1, .26f).SetEase(Ease.OutBack).SetLink(gameObject);
         }
 
         void SavePhoto()

@@ -25,8 +25,6 @@ namespace GameLogic
             m_textSceneCaption.resizeTextMaxSize = 46;
             if (m_stage != "Campaign") ReleaseSelfie();
             if (m_stage is "Result" or "Grid" or "Album") ReleaseMirror();
-            if (m_stage is not ("Bottle" or "Mist" or "Reveal"))
-                FrameImage(m_imgScene, 540, 1200, 4800);
             if (m_stage is "Fitting" or "Bottle" or "Campaign")
             {
                 m_data.Draft.RememberShade(m_row.Choices[m_choice], m_stage);
@@ -123,10 +121,13 @@ namespace GameLogic
                     m_textSceneCaption.rectTransform.anchoredPosition = talking ? new Vector2(115,785) : Vector2.up * 805;
                     break;
                 case "Fitting":
-                    m_rimgMirror.rectTransform.localScale = Vector3.one * (1.05f - .05f * progress);
+                    var mirrorSize = m_rimgMirror.rectTransform.rect.size;
+                    float fill = Mathf.Max(m_viewSize.x / mirrorSize.x, m_viewSize.y / mirrorSize.y);
+                    m_rimgMirror.rectTransform.localScale = Vector3.one * (fill * (1.05f - .05f * progress));
                     break;
                 case "Mist":
-                    m_imgScene.rectTransform.anchoredPosition = Vector2.down * (6*Mathf.Sin(Mathf.Clamp01(t/.38f)*Mathf.PI));
+                    m_imgScene.rectTransform.anchoredPosition = m_sceneOrigin
+                        + Vector2.down * (6 * Mathf.Sin(Mathf.Clamp01(t/.38f)*Mathf.PI));
                     break;
                 case "Campaign":
                     m_rimgSelfie.rectTransform.localScale = Vector3.one * (1.1f - .1f * progress);

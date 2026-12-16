@@ -63,8 +63,12 @@ namespace GameLogic
         public bool CanRetry;
         /// <summary>订单栏里还没完成的订单，按显示顺序：可交付的在前，同类按当天订单序列。</summary>
         public List<MergeOrderViewData> Orders = new();
+        /// <summary>订单栏显示的经营日有明星日程。</summary>
+        public bool OrderDayHasSchedule;
         /// <summary>订单栏进度卡的状态；没有棋盘状态时为 <see cref="MergeProgressCard.Hidden"/>。</summary>
         public MergeProgressCard ProgressCard;
+        /// <summary>进度卡当前显示的经营日有明星日程。</summary>
+        public bool ProgressHasSchedule;
         /// <summary>进度卡上的今日进度：完成动画已落地的订单数；已放行时是新一天的 0。</summary>
         public int ProgressDone;
         /// <summary>进度卡上的当天订单总数；已放行时是新一天的总数。</summary>
@@ -117,6 +121,8 @@ namespace GameLogic
             StaminaCountdown = ShelfCountdown = -1;
             ProgressDone = ProgressTotal = 0;
             ProgressCard = MergeProgressCard.Hidden;
+            OrderDayHasSchedule = false;
+            ProgressHasSchedule = false;
             Selected = -1;
             Title = Description = StaminaRecovery = null;
             DetailPiece = 0;

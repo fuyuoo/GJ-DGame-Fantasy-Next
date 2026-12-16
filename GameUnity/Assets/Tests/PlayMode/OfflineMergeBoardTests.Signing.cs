@@ -14,6 +14,135 @@ public sealed partial class OfflineMergeBoardTests
     const string SigningFolder = StarCapture.Folder + ".Day03";
 
     [UnityTest]
+    public IEnumerator SigningDialogueCoversScreenEdges() => Run(ScheduleEdges(3, 1220, 2656));
+
+    [UnityTest, Explicit("四日演出横向与纵向溢出检查，含短屏和超长屏")]
+    public IEnumerator ScheduleFramingAcrossDays() => Run(AllScheduleEdges());
+
+    static IEnumerator AllScheduleEdges()
+    {
+        foreach (var size in s_boardScreens.Concat(new[] { new Vector2Int(1080, 2520) }))
+            foreach (int day in new[] { 3, 2, 4, 1 })
+                yield return ScheduleEdges(day, size.x, size.y);
+    }
+
+    static IEnumerator ScheduleEdges(int day, int width, int height)
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        string slot = Path.Combine(Application.temporaryCachePath, $"edges-{Guid.NewGuid():N}");
+        var target = new RenderTexture(width, height, 24);
+        var cameras = Camera.allCameras;
+        var originals = cameras.Select(c => c.targetTexture).ToArray();
+        try
+        {
+            foreach (var cam in cameras) cam.targetTexture = target;
+            yield return null;
+            var session = new OfflineMergeBoardSession(slot);
+            // 仅准备当日订单和历史收藏，按正式指令推进，演出仍经棋盘按钮进入。
+            for (int i = 0; session.State.Day != day || !MergeGame.SchedulePrepared(session.Rules, session.State); i++)
+            {
+                Assert.Less(i, 500);
+                var step = ProductionStepPicker.Next(session.Rules, session.Project());
+                if (!step.HasValue && MergeGame.StaminaOffer(session.Rules, session.Project()).Free)
+                    step = MergeCommand.BuyStamina(session.Rules.Shop.StaminaProductId);
+                Assert.IsTrue(step.HasValue && !step.Value.IsGm);
+                Assert.IsTrue(session.TrySubmit(step.Value, out var rejection));
+                Assert.AreEqual(MergeRejection.None, rejection);
+            }
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            var route = new CampaignRoute { Session = session };
+            yield return route.Press("m_btnStarEntry");
+            yield return WaitFor(() => Exists("m_btnStarSkip"), "进入日程");
+            var background = Find("m_imgScene");
+            var camera = background.GetComponentInParent<GraphicRaycaster>().eventCamera;
+            Assert.AreEqual(new Vector2(width, height), new Vector2(camera.pixelWidth, camera.pixelHeight));
+            var screen = Rect.MinMaxRect(.5f, .5f, width - .5f, height - .5f);
+
+            IEnumerator Check(string view, bool shade, string opaque = null)
+            {
+                yield return CaptureTarget(target, $"schedule-edge-{width}x{height}-{view}");
+                if (shade)
+                {
+                    // 检查遮光渐变实际绘制的四角，不用背景图的大小替代。
+                    var layer = Find("m_goAudience").GetComponent<Graphic>();
+                    var vertices = layer.canvasRenderer.GetMesh().vertices;
+                    bool Covers(float x)
+                    {
+                        var point = new Vector2(x, height - .5f);
+                        RectTransformUtility.ScreenPointToLocalPointInRectangle(layer.rectTransform, point, camera, out var p);
+                        return vertices.Any(v => v.y >= p.y && (x < 1 ? v.x <= p.x : v.x >= p.x));
+                    }
+                    Assert.IsTrue(Covers(.5f) && Covers(width - .5f), $"{view} 顶部渐变未覆盖左右屏边");
+                }
+                void Full(GameObject go)
+                {
+                    var bounds = ScreenRect(go, camera);
+                    Assert.IsTrue(Contains(bounds, screen), $"{view} 的 {go.name} 未铺满 {width}×{height}，实际 {bounds}");
+                }
+                Full(background);
+                if (opaque != null) Full(Find(opaque));
+            }
+
+            if (day == 1)
+            {
+                yield return route.Press("m_btnStarSkip");
+                yield return WaitFor(() => Exists("m_btnTone0"), "应援色");
+                yield return Check("choose", false);
+            }
+            else
+            {
+                if (day == 4) yield return WaitFor(() => background.GetComponent<Image>().sprite.name == "StarCampaign_reveal", "双人亮相");
+                else yield return WaitFor(() => Exists("m_imgCast"), "对话人物");
+                yield return new WaitForSecondsRealtime(day == 3 ? 1.9f : .85f);
+                // 品牌亮相是无顶部渐变的全屏原画；试色和试香阶段再验证遮光层。
+                yield return Check($"talk{day}", day != 4, day == 4 ? null : "m_imgCast");
+                yield return route.Press("m_btnStarSkip");
+                if (day == 2)
+                {
+                    yield return WaitFor(() => Exists("m_btnGlasses"), "等待碰杯");
+                    yield return new WaitForSecondsRealtime(.8f);
+                    yield return Check("toast", true);
+                }
+                else if (day == 3)
+                {
+                    yield return WaitFor(() => Exists("m_rectSigning"), "签名");
+                    yield return DrawSigningMark(0);
+                    yield return Check("sign", true);
+                }
+                else
+                {
+                    yield return WaitFor(() => Exists("m_rimgMirror"), "试色");
+                    yield return new WaitForSecondsRealtime(.7f);
+                    yield return Check("mirror", true, "m_rimgMirror");
+                    yield return route.Press("m_btnStarAction");
+                    yield return WaitFor(() => Exists("m_btnPump"), "试香");
+                    yield return Check("bottle", true);
+                    yield return route.Press("m_btnPump");
+                    yield return new WaitForSecondsRealtime(.5f);
+                    yield return Check("mist", true);
+                    yield return WaitFor(() => Exists("m_btnShutter"), "喷雾后取景");
+                    yield return new WaitForSecondsRealtime(.4f);
+                    yield return Check("campaign", true);
+                }
+            }
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<StarScheduleUI>();
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            DeleteGmSaves(slot);
+            for (int i = 0; i < cameras.Length; i++) if (cameras[i] != null) cameras[i].targetTexture = originals[i];
+            target.Release();
+            UnityEngine.Object.Destroy(target);
+        }
+        yield return null;
+    }
+
+    [UnityTest]
     public IEnumerator SigningThroughRealBoard() => Run(SigningSteps(1080, 2400, true));
 
     [UnityTest]

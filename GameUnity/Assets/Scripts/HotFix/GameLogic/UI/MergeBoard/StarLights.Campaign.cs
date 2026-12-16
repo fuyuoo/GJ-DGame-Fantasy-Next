@@ -18,8 +18,8 @@ namespace GameLogic
 
         void ShadeSwatches(VertexHelper v)
         {
-            Band(v, 540, 1400, 540, 2050, 540, 540, Color.clear, new Color(.12f,.04f,.1f,.74f));
-            Band(v, 540, 2050, 540, 2400, 540, 540, new Color(.12f,.04f,.1f,.74f), Color.clear);
+            Shade(v, 1400, 2050, Color.clear, new Color(.12f,.04f,.1f,.74f));
+            Shade(v, 2050, 2400, new Color(.12f,.04f,.1f,.74f), Color.clear);
             float pulse = Mathf.Sin(Mathf.PI * Mathf.Clamp01((m_time - m_switched)/.48f));
             for (int i = 0; i < m_palette.Length; i++)
             {
@@ -84,9 +84,9 @@ namespace GameLogic
                 Glow(v,x,y,(Seed(i+140)*5+1.6f)*2.3f,Alpha(i%3==0 ? warm : cool,(1-u)*2));
             }
             var fog = Alpha(new Color(.93f,1,1), .72f*Mathf.SmoothStep(0,1,(t-.1f)/1.24f));
-            Band(v,540,0,540,2400,540,540,fog,fog);
+            Shade(v, 0, 2400, fog, fog);
             var flash = Alpha(new Color(1,.98f,.92f),Mathf.SmoothStep(0,1,(t-1.02f)/.52f));
-            Band(v,540,0,540,2400,540,540,flash,flash);
+            Shade(v, 0, 2400, flash, flash);
         }
     }
 }

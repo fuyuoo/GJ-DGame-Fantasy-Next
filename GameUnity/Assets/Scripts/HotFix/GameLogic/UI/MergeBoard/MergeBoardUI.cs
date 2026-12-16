@@ -64,7 +64,7 @@ namespace GameLogic
         public override bool CanEscClose => false;
 
         /// <summary>棋盘页空闲：表现播完、格子和订单卡都可操作（见 <see cref="MergeBoardViewLogic.Idle"/>）。供测试等待后再输入。</summary>
-        public bool Idle => m_viewLogic != null && m_viewLogic.Idle;
+        public bool Idle => m_viewLogic != null && m_viewLogic.Idle && m_diaryEntryTween == null;
 
         protected override ModelType GetModelType() => ModelType.NoneType;
 
@@ -101,7 +101,7 @@ namespace GameLogic
             };
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderScroll.GetComponent<ScrollRect>(), m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
-                m_viewLogic.TapProgressCard, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
+                TapOrderProgress, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,
                 m_rectOrderScroll, m_rectScenery,
                 m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);
@@ -123,7 +123,8 @@ namespace GameLogic
                 [RewardType.Stamina] = m_goRewardFlyStamina,
                 [RewardType.Gold] = m_goRewardFlyGold,
                 [RewardType.Diamond] = m_goRewardFlyDiamond
-            }, m_goRewardFlyPiece, resourceTargets, m_grid, m_orderBar, m_btnBag.transform, session, m_icons);
+            }, m_goRewardFlyPiece, resourceTargets, m_grid, m_orderBar, m_btnBag.transform, session, m_icons, LandDiaryOrder);
+            InitializeDiary();
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
         }
 
@@ -180,8 +181,13 @@ namespace GameLogic
                 m_canvasTopBar.sortingOrder = m_shop.SortingOrder + 1;
         }
 
-        private partial void OnClickDayBtn() => m_viewLogic.TapDay();
-        private partial void OnClickStarEntryBtn() => m_viewLogic.TapProgressCard();
+        private partial void OnClickDayBtn() =>
+            m_viewLogic.TapDay(ShowsDiaryPreview(m_viewData) ? OpenDiaryPreview : null);
+        private partial void OnClickStarEntryBtn()
+        {
+            if (m_btnStarEntry.interactable)
+                m_viewLogic.TapProgressCard();
+        }
 
         void IMergeBoardView.OpenSchedule() => ShowSchedule(false);
 
@@ -257,32 +263,6 @@ namespace GameLogic
             m_rimgOrderBackdrop.texture = null;
             GameModule.ResourceModule.UnloadAsset(m_sceneryArt);
             m_sceneryArt = null;
-        }
-
-        private Image[] m_prepared;
-        private void ShowScheduleEntry(MergeBoardViewData data)
-        {
-            bool visible = data.ProgressCard == MergeProgressCard.Schedule;
-            m_btnStarEntry.gameObject.SetActive(visible);
-            if (!visible) return;
-            var session = m_viewLogic.Session;
-            var day = session.Rules.Days[data.Day - 1];
-            bool pending = MergeGame.HasPendingPhoto(session.State);
-            var schedule = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[data.Day].Id];
-            m_textStarEntry.text = G.R(pending ? 51000621 : schedule.Entry);
-            m_textPrepared.text = G.R(pending ? schedule.Title : schedule.Prepared);
-            var rect = (RectTransform)m_btnStarEntry.transform;
-            rect.localScale = m_rectOrders.localScale;
-            rect.position = m_rectOrders.TransformPoint(new Vector3(0,145));
-            m_prepared ??= new[] { m_imgPrepared0, m_imgPrepared1, m_imgPrepared2, m_imgPrepared3 };
-            for (int index = 0; index < m_prepared.Length; index++)
-            {
-                var image = m_prepared[index];
-                image.gameObject.SetActive(index < day.OrderIds.Count);
-                if (index >= day.OrderIds.Count) continue;
-                image.rectTransform.anchoredPosition = new Vector2((index - (day.OrderIds.Count - 1) * .5f) * 137, 147);
-                image.sprite = m_icons.Get(MergeIcons.Piece(session.Rules.Orders[day.OrderIds[index]].Requirements[0].PieceId));
-            }
         }
 
         private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_backpackData);
@@ -406,6 +386,7 @@ namespace GameLogic
             m_lobby?.Stop();
             ReleaseOrderBackdrop();
             m_viewLogic?.Dispose();
+            ReleaseDiaryPortrait();
             m_grid?.Dispose();
             m_feedback.Dispose();
             m_icons.Dispose();
@@ -481,6 +462,7 @@ namespace GameLogic
             RenderOrderBackdrop(data);
             m_orderBar.Render(data);
             ShowScheduleEntry(data);
+            RefreshDiaryPreview(data);
 
             // 来源信息栏在没有选中时是空的。
             m_goInfoTitle.SetActive(!string.IsNullOrEmpty(data.Title));
@@ -583,6 +565,7 @@ namespace GameLogic
         // 跳到终态（切后台、恢复、关页）：逻辑已撤销待确认请求，关窗时的取消回调不会再刷新棋盘；还在加载的反馈音效不再播。
         void IMergeBoardView.CompleteAnimations()
         {
+            CompleteDiaryAnimations();
             ShowBubbleConfirmation(null);
             m_feedback.Cancel();
             foreach (var tip in m_landingTips)
@@ -643,9 +626,7 @@ namespace GameLogic
         void IMergeBoardView.OpenProgressPopup()
         {
             m_progressPopup.View = m_viewData.ProgressPopup;
-            var session = m_viewLogic.Session;
-            m_progressPopup.OpenAlbum = session.PendingCount == 0 && session.State.Photos.Count > 0 &&
-                session.State.Photos[0].Day < session.State.Day ? () => ShowSchedule(true) : null;
+            m_progressPopup.OpenAlbum = CanOpenStarAlbum() ? () => ShowSchedule(true) : null;
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 
