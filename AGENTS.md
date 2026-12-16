@@ -41,7 +41,7 @@
 
 同一会话中已经核对过的主题可以复用摘要；只有涉及新主题或发现文档与源码冲突时才重新查询。
 
-工作流、环境版本和验证矩阵见 [.agents/README.md](.agents/README.md)，Unity 命令以当前 MCP 工具描述、CLI 帮助和注册命令为准，Workflow 命令以 `.agents/scripts/workflow.py --help` 为准。任务记录只保留一处：走三个功能入口的任务以 GitHub issue（spec / ticket）记录目标、验收和决策，验证证据与剩余风险写在对应 issue 或 PR；不走入口的 L4、跨模块、配置导表、Unity 写入、构建和发布类任务使用 [.agents/templates/task.md](.agents/templates/task.md)。L1/L2 小改不记录。
+工作流、环境版本和验证矩阵见 [.agents/README.md](.agents/README.md)，Unity 命令以当前 MCP 工具描述、CLI 帮助和注册命令为准，Workflow 命令以 `.agents/scripts/workflow.py --help` 为准。任务记录只保留一处：走功能入口的任务以 GitHub issue（spec / ticket）记录目标、验收和决策，验证证据与剩余风险写在对应 issue 或 PR；不走入口的 L4、跨模块、配置导表、Unity 写入、构建和发布类任务使用 [.agents/templates/task.md](.agents/templates/task.md)。L1/L2 小改不记录。
 
 ### 技能路由
 
@@ -121,11 +121,11 @@ GitHub Issues on `fuyuoo/GJ-DGame-Fantasy-Next`（始终传 `-R fuyuoo/GJ-DGame-
 
 ### Matt 工作流衔接
 
-日常用四个入口，各在新对话运行，技能在 `.agents/skills/<名>/SKILL.md`：
+日常用四个入口，各在新对话运行，技能在 `.agents/skills/<名>/SKILL.md`。每个 spec 只走前两段：
 
 - `/feature-design`：从想法推进到已发布的 spec 与 tickets。
-- `/feature-build #<spec>`：串行实现并做设计对齐。
-- `/repo-maintain #<spec> <分支>`：复盘、架构优化、巡检、分诊后开 PR 合并到 `main`。
-- `/dispatch`：多线并行时在主 checkout 的 `main` 上调度各条开发线。
+- `/feature-build #<spec>`：串行实现、做设计对齐并开 PR 合并到 `main`。
+- `/repo-maintain`：隔几个 spec 做一次定期维护（复盘、架构优化、巡检、分诊、改进队列），时机见 [matt-workflow「定期维护与改进队列」](docs/agents/matt-workflow.md#定期维护与改进队列)。
+- `/dispatch`：多线并行时在主 checkout 的 `main` 上调度各条开发线，规则见 [dispatch](.agents/skills/dispatch/SKILL.md)，线会话一侧见 [matt-workflow「调度」](docs/agents/matt-workflow.md#调度)。
 
 入口负责编排和与用户对话；读取量大的模块交给全新上下文的子代理，只传指针、只收摘要，几行能完成的修正由主对话直接做。内部按原文执行的 Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)；各入口的授权范围见其中[「入口授权」](docs/agents/matt-workflow.md#入口授权)，未列明的情况不自动提交或推送。
