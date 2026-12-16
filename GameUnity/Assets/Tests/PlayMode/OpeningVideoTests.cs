@@ -185,18 +185,18 @@ public sealed class OpeningVideoTests
         }
     }
 
-    private static bool Present() => GameModule.UIModule.GetWindow<OpeningVideoUI>() != null;
+    internal static bool Present() => GameModule.UIModule.GetWindow<OpeningVideoUI>() != null;
 
-    private static VideoPlayer Player() => Object.FindObjectsOfType<VideoPlayer>().SingleOrDefault();
+    internal static VideoPlayer Player() => Object.FindObjectsOfType<VideoPlayer>().SingleOrDefault();
 
-    private static bool Playing()
+    internal static bool Playing()
     {
         var player = Player();
         return player != null && player.isPlaying && player.frame >= 1 && Exists("m_rimgOpeningVideo")
             && Find("m_rimgOpeningVideo").GetComponent<RawImage>().enabled;
     }
 
-    private static bool HasVideoTexture() => Resources.FindObjectsOfTypeAll<RenderTexture>().Any(texture => texture.name == "OpeningVideoRT");
+    internal static bool HasVideoTexture() => Resources.FindObjectsOfTypeAll<RenderTexture>().Any(texture => texture.name == "OpeningVideoRT");
 
     /// <summary>
     /// 先打开 GM 离线棋盘（独立存档槽），把标记置 0，再按需调用统一入口并执行场景；结束时（含失败）还原标记、音乐音量与被改的配置值。
