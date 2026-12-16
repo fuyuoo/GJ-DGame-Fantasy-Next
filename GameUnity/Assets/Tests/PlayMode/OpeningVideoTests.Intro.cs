@@ -285,6 +285,35 @@ public sealed partial class OpeningVideoTests
         yield return null;
     }
 
+    /// <summary>
+    /// 入场一直完不成（补间被冻住）：窗口淡出完仍在拦截输入，到 <see cref="OpeningVideoUI.CLOSE_TIMEOUT_SECONDS"/> 才直接关闭，
+    /// 不提前也不卡死；关闭时棋盘收到终态。超时用不受缩放的真实时间，直接等满，约 2.5 秒。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator OpeningVideoClosesAfterTheTimeoutWhenTheIntroNeverFinishes() =>
+        Run(OnBoard(ClosesAtTheTimeout, play: false, address: MISSING_ADDRESS));
+
+    private static IEnumerator ClosesAtTheTimeout()
+    {
+        var board = IntroBoard();
+        yield return WaitForPlacement();
+        var rest = IntroPose(board, BoardSession().State);
+        Time.timeScale = 0f;
+        float started = Time.realtimeSinceStartup;
+        Assert.That(OpeningVideo.PlayIfNeeded(board), Is.True);
+        yield return WaitFor(() => OpeningGroup().alpha <= 0f, "淡出到全透明", 5);
+        Assert.That(Present(), Is.True, "淡出完而入场未完时窗口不关");
+        Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Playing), "入场被冻住");
+
+        yield return WaitFor(() => !Present(), "超时后窗口直接关闭", OpeningVideoUI.CLOSE_TIMEOUT_SECONDS + 2);
+        float elapsed = Time.realtimeSinceStartup - started;
+        Assert.That(elapsed, Is.GreaterThanOrEqualTo(OpeningVideoUI.CLOSE_TIMEOUT_SECONDS), "没有在超时之前关闭");
+        Assert.That(elapsed, Is.LessThan(OpeningVideoUI.CLOSE_TIMEOUT_SECONDS + 1f), "超时后及时关闭");
+        Time.timeScale = 1f;
+        yield return WaitForPlacement();
+        AssertBoardSettled(rest, "超时关窗后");
+    }
+
     /// <summary>运行 <paramref name="scenario"/>，期间把错误、异常与断言日志收进 <paramref name="errors"/> 且不让它们判失败；结束时还原。</summary>
     private static IEnumerator CaptureErrors(List<string> errors, Func<IEnumerator> scenario)
     {
