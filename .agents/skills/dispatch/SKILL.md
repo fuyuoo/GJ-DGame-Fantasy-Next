@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 你是**调度**：各条开发线在自己的 checkout 里跑入口，你看全局、转达和拍板。规则以 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)为准，本技能只写操作顺序；开始前读那一节和[「开发线」](../../../docs/agents/matt-workflow.md#开发线)。
 
-**授权**：见 AGENTS.md「Matt 工作流衔接」中 `/dispatch` 一句。
+**授权**：见 matt-workflow [「入口授权」](../../../docs/agents/matt-workflow.md#入口授权)中 `/dispatch` 一条。
 
 输入可以带上一任调度的交接摘要链接（见第 6 步），有就先读它。
 
