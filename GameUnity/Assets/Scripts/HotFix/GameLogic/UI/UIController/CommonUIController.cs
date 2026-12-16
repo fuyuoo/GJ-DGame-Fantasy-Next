@@ -23,7 +23,7 @@ namespace GameLogic
         {
             var board = await GameModule.UIModule.ShowWindowAsyncAwait<MergeBoardUI>(GameModule.OnlineMergeBoard);
             if (board != null)
-                OpeningVideo.PlayIfNeeded();
+                OpeningVideo.PlayIfNeeded(board);
         }
 
         #endregion

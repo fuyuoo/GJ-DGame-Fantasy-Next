@@ -19,14 +19,14 @@ using UnityEngine.UI;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    private static MergeBoardUI IntroBoard() => (MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
+    internal static MergeBoardUI IntroBoard() => (MergeBoardUI)GameModule.UIModule.GetWindow<GmMergeBoardUI>();
 
     /// <summary>有棋子且没被遮罩盖住的格子：开局入场缩放的棋子。</summary>
-    private static int[] EnteringCells(IMergeQuery state) => Enumerable.Range(0, state.Cells.Count)
+    internal static int[] EnteringCells(IMergeQuery state) => Enumerable.Range(0, state.Cells.Count)
         .Where(cell => state.Cells[cell] != 0 && !IsMasked(state.States[cell])).ToArray();
 
     /// <summary>入场涉及的全部节点的缩放与位置：每格的棋子与订单底板、订单卡、顶栏。终态须与入场前逐项相等。</summary>
-    private static (string Name, Vector3 Scale, Vector2 Position)[] IntroPose(MergeBoardUI board, IMergeQuery state)
+    internal static (string Name, Vector3 Scale, Vector2 Position)[] IntroPose(MergeBoardUI board, IMergeQuery state)
     {
         var intro = board.Intro;
         var nodes = new List<(string, RectTransform)>();
@@ -42,7 +42,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>藏起来：入场的棋子与订单底板、订单卡缩放为 0，没入场的格子不动，顶栏整个在设计区域之上；棋盘页不空闲。</summary>
-    private static void AssertIntroHidden(MergeBoardUI board, IMergeQuery state, string when)
+    internal static void AssertIntroHidden(MergeBoardUI board, IMergeQuery state, string when)
     {
         var intro = board.Intro;
         var entering = EnteringCells(state);

@@ -18,7 +18,7 @@ using Object = UnityEngine.Object;
 /// 视频是 18 秒的真实资源，用例通过把 <see cref="VideoPlayer.time"/> 拨到片尾附近触发结束，不等满时长。
 /// 夹具把“已播放”标记置 0，并在 finally 里还原标记、音乐音量和被改的配置值：共享单例，失败也不能污染后续用例。
 /// </summary>
-public sealed class OpeningVideoTests
+public sealed partial class OpeningVideoTests
 {
     private const string MISSING_ADDRESS = "OpeningVideoMissing";
 
@@ -78,7 +78,8 @@ public sealed class OpeningVideoTests
         string real = TbFuncParamConfig.OpeningVideoAddress;
         yield return VolumeRound("跳过", SkipOnceShown, real);
         yield return VolumeRound("播完", ReachLastFrame, real);
-        yield return VolumeRound("失败", Nothing, MISSING_ADDRESS);
+        // 失败在 OnCreate 里同步结束，音量在淡出开始时就恢复（spec #481），窗口打开后看不到压低的音量。
+        yield return VolumeRound("失败", Nothing, MISSING_ADDRESS, lowered: false);
     }
 
     private static IEnumerator SkipOnceShown()
@@ -124,7 +125,7 @@ public sealed class OpeningVideoTests
         yield break;
     }
 
-    private static IEnumerator VolumeRound(string name, Func<IEnumerator> end, string address)
+    private static IEnumerator VolumeRound(string name, Func<IEnumerator> end, string address, bool lowered = true)
     {
         var audio = GameModule.AudioModule;
         LoginSaveData.Get.OpeningVideoPlayed = 0;
@@ -133,9 +134,10 @@ public sealed class OpeningVideoTests
         if (Mathf.Abs(audio.MusicVolume - before) > 1e-4f)
             Assert.Ignore("音频被禁用，音乐音量不可设置");
         TbFuncParamConfig.Instance.Data.OpeningVideoAddress = address;
-        Assert.That(OpeningVideo.PlayIfNeeded(), Is.True, name + "：未播放时打开窗口");
+        Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True, name + "：未播放时打开窗口");
         yield return WaitFor(Present, name + "：窗口打开", 5);
-        Assert.That(audio.MusicVolume, Is.LessThanOrEqualTo(0.0002f), name + "：播放期间音乐音量压到最小");
+        if (lowered)
+            Assert.That(audio.MusicVolume, Is.LessThanOrEqualTo(0.0002f), name + "：播放期间音乐音量压到最小");
         yield return end();
         yield return WaitFor(() => !Present(), name + "：窗口关闭", 10);
         Assert.That(audio.MusicVolume, Is.EqualTo(before), name + "：结束后恢复为播放前的值");
@@ -174,7 +176,7 @@ public sealed class OpeningVideoTests
                     camera.targetTexture = target;
                 yield return null;
                 LoginSaveData.Get.OpeningVideoPlayed = 0;
-                Assert.That(OpeningVideo.PlayIfNeeded(), Is.True);
+                Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True);
                 yield return WaitFor(Playing, $"{target.name}：开场视频出画面", 20);
                 yield return null;
                 var video = Find("m_rimgOpeningVideo");
@@ -224,6 +226,7 @@ public sealed class OpeningVideoTests
         int marker = save.OpeningVideoPlayed;
         var audio = GameModule.AudioModule;
         float volume = audio.MusicVolume;
+        float timeScale = Time.timeScale;
         var data = TbFuncParamConfig.Instance.Data;
         string originalAddress = data.OpeningVideoAddress;
         int originalDelay = data.OpeningVideoSkipDelay;
@@ -242,13 +245,14 @@ public sealed class OpeningVideoTests
                 data.OpeningVideoAddress = address;
             if (play)
             {
-                Assert.That(OpeningVideo.PlayIfNeeded(), Is.True, "未播放时统一入口打开视频窗口");
+                Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True, "未播放时统一入口打开视频窗口");
                 yield return WaitFor(Present, "视频窗口打开", 5);
             }
             yield return scenario();
         }
         finally
         {
+            Time.timeScale = timeScale;
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
