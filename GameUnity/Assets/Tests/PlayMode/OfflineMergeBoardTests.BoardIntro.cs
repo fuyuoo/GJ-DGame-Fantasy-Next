@@ -321,6 +321,30 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator IntroShotsOfTheBoardBeforeHiddenAndAfter() => Run(IntroShotsSteps());
 
+    /// <summary>
+    /// 取图用的受控棋盘（不含发射器与满级棋子，避免循环粒子相位不同）：发射器和没有下一级的棋子换成空格，前 12 个普通遮罩格也打开成空格，
+    /// 再用 GM 在空格摆一批有下一级的产品棋子。
+    /// </summary>
+    internal static IMergeBoardSession ShotsSession(string slot, string stateId)
+    {
+        var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+        var tables = ControlledTables(production, stateId);
+        var opened = production.InitialBoard.Select((cell, index) => (cell, index)).Where(item => item.cell.State == CellState.NormalMask)
+            .Take(12).Select(item => item.index).ToHashSet();
+        tables.InitialCells = production.InitialBoard.Select((cell, index) => opened.Contains(index) ||
+            cell.State == CellState.Normal && !(cell.PieceId != 0 && production.Pieces[cell.PieceId] is { Emitter: null, MergeResultId: not 0 })
+            ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
+            : cell).ToArray();
+        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
+        var products = production.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.Emitter == null &&
+                piece.MergeResultId != 0).OrderBy(piece => piece.Id).Take(4).Select(piece => piece.Id).ToArray();
+        var empties = EmptyCells(session.State).Take(10).ToArray();
+        Assert.That(empties.Length, Is.GreaterThanOrEqualTo(6), "棋盘上有足够的空格");
+        for (int i = 0; i < empties.Length; i++)
+            Submit(session, MergeCommand.GmPutPiece(empties[i], products[i % products.Length], 0), $"GM 摆棋子 {i}");
+        return session;
+    }
+
     private static IEnumerator IntroShotsSteps()
     {
         yield return LoadLogin();
@@ -328,22 +352,7 @@ public sealed partial class OfflineMergeBoardTests
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         try
         {
-            var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var tables = ControlledTables(production, "intro-shots");
-            // 发射器和没有下一级的棋子换成空格（没有发射器粒子，也没有满级光效），前 12 个普通遮罩格也打开成空格，再用 GM 在空格摆一批有下一级的产品棋子。
-            var opened = production.InitialBoard.Select((cell, index) => (cell, index)).Where(item => item.cell.State == CellState.NormalMask)
-                .Take(12).Select(item => item.index).ToHashSet();
-            tables.InitialCells = production.InitialBoard.Select((cell, index) => opened.Contains(index) ||
-                cell.State == CellState.Normal && !(cell.PieceId != 0 && production.Pieces[cell.PieceId] is { Emitter: null, MergeResultId: not 0 })
-                ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
-                : cell).ToArray();
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
-            var products = production.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.Emitter == null &&
-                    piece.MergeResultId != 0).OrderBy(piece => piece.Id).Take(4).Select(piece => piece.Id).ToArray();
-            var empties = EmptyCells(session.State).Take(10).ToArray();
-            Assert.That(empties.Length, Is.GreaterThanOrEqualTo(6), "棋盘上有足够的空格");
-            for (int i = 0; i < empties.Length; i++)
-                Submit(session, MergeCommand.GmPutPiece(empties[i], products[i % products.Length], 0), $"GM 摆棋子 {i}");
+            var session = ShotsSession(slot, "intro-shots");
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
