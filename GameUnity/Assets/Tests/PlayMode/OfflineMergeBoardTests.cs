@@ -1782,6 +1782,7 @@ public sealed partial class OfflineMergeBoardTests
             var card = Find($"MergeOrder{index}").transform;
             var button = Find(card.gameObject, "m_btnDeliver");
             Assert.That(button.activeSelf, Is.True, $"订单 {order.Id} 凑齐后显示交付按钮");
+            yield return WaitForPlacement();
             yield return WaitFor(() => OrderCards().All(other => other == card ||
                     ((RectTransform)other).anchoredPosition.x > ((RectTransform)card).anchoredPosition.x),
                 "可交付的订单排在最前面");
@@ -1800,6 +1801,7 @@ public sealed partial class OfflineMergeBoardTests
                         before.Backpack.Count(piece => piece == need.PieceId) - need.Count), "按需求数量扣掉棋子");
             yield return WaitFor(() => !Exists($"MergeOrder{index}"), "完成动画播完后订单卡从栏里消失", 30);
             yield return WaitForPresentation(session);
+            yield return WaitForPlacement();
             AssertOrderBar(session);
         }
 
@@ -2502,10 +2504,20 @@ public sealed partial class OfflineMergeBoardTests
     internal static IEnumerator WaitForPresentation(IMergeBoardSession session) =>
         WaitFor(() => PresentationLanded(session) && FlyingIcons().Length == 0, "表现任务全部落地、飞行图标都消失", 30);
 
-    /// <summary>等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。</summary>
+    /// <summary>
+    /// 等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。
+    /// 不含排位补间：订单卡可能还在滑动，按位置判断卡片顺序前用 <see cref="WaitForPlacement"/>。
+    /// </summary>
     internal static IEnumerator WaitForIdle() => WaitFor(() =>
         (GameModule.UIModule.GetWindow<MergeBoardUI>() ?? GameModule.UIModule.GetWindow<GmMergeBoardUI>()) is MergeBoardUI
             { Idle: true }, "棋盘页空闲：表现播完、格子可操作", 30);
+
+    /// <summary>等棋盘页空闲（<see cref="WaitForIdle"/>），再等订单栏的排位与回滚补间也都停下；读订单卡位置前调用。</summary>
+    internal static IEnumerator WaitForPlacement()
+    {
+        yield return WaitForIdle();
+        yield return WaitFor(() => PlayingAnimations().Length == 0, "订单卡排位停稳");
+    }
 
     private static bool PresentationLanded(IMergeBoardSession session)
     {
