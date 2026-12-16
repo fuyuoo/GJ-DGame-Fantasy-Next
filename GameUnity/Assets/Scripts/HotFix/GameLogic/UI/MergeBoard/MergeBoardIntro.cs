@@ -126,6 +126,10 @@ namespace GameLogic
                 foreach (var step in MergeBoardIntroPlan.Build(data.Cells))
                 {
                     var cell = m_grid.Cell(step.Cell);
+                    // 与 SetPiece 一致：拖起或收拢中的棋子缩放按显示大小换算过，不动它。
+                    if (cell.Item == null || cell.Detached)
+                        continue;
+
                     sequence.Insert(step.Delay, Pop(cell.Item, MergeBoardIntroPlan.PIECE_SECONDS));
                     sequence.Insert(step.Delay, Pop(cell.OrderBadge, MergeBoardIntroPlan.PIECE_SECONDS));
                 }
