@@ -44,7 +44,7 @@ namespace DGame.SharedGameplay
         /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
         IReadOnlyList<bool> OrderDone { get; }
         IReadOnlyList<SchedulePhoto> Photos { get; }
-        /// <summary>当天订单全部完成、可以领取日奖励；最后一个配置日始终为 false。</summary>
+        /// <summary>当天订单全部完成（有明星日程的经营日还须已拍下当天照片），可以领取日奖励；最后一个配置日始终为 false。</summary>
         bool DayRewardReady { get; }
         /// <summary>商城体力商品已用掉的免费次数，永久累计，日重置不恢复。</summary>
         int StaminaFreeUsed { get; }

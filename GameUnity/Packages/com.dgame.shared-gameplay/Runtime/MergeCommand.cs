@@ -357,7 +357,7 @@ namespace DGame.SharedGameplay
         PieceDelivered = 19,
         /// <summary>订单 Target 完成，Value 是它在当天订单序列里的位置；奖励事件紧随其后。</summary>
         OrderDelivered = 20,
-        /// <summary>第 Value 个经营日的订单全部完成，日奖励可以领取。</summary>
+        /// <summary>第 Value 个经营日的日奖励可以领取：订单全部完成，有明星日程的经营日还已拍下当天照片（随拍照发出）。</summary>
         DayRewardReady = 21,
         /// <summary>领取了第 Source 个经营日的日奖励，经营日变为 Value；日奖励和遮罩解开的事件紧随其后，新订单取日奖励表。</summary>
         DayAdvanced = 22,
