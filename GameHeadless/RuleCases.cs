@@ -120,8 +120,7 @@ internal static class RuleCases
             (MergeCommand.SettleShop(), MergeCommand.Create(MergeCommandType.SettleShop)),
             (MergeCommand.BuyShelfPiece(1, 2), MergeCommand.Create(MergeCommandType.BuyShelfPiece, 1, 2)),
             (MergeCommand.RefreshShelf(1), MergeCommand.Create(MergeCommandType.RefreshShelf, 1)),
-            (MergeCommand.RecordSchedulePhoto(1, 2, 3), MergeCommand.Create(MergeCommandType.RecordSchedulePhoto, 1, 2, 3)),
-            (MergeCommand.ClaimScheduleReward(1, 2), MergeCommand.Create(MergeCommandType.ClaimScheduleReward, 1, 2))
+            (MergeCommand.RecordSchedulePhoto(1, 2), MergeCommand.Create(MergeCommandType.RecordSchedulePhoto, 1, 2))
         ];
         string Try(Func<MergeCommand> create)
         {
@@ -170,9 +169,8 @@ internal static class RuleCases
                 "SettleShop 0 declared accepted extra rejected factory True",
                 "BuyShelfPiece 2 declared accepted extra rejected factory True",
                 "RefreshShelf 1 declared accepted extra rejected factory True",
-                "RecordSchedulePhoto 3 declared accepted extra full factory True",
-                "ClaimScheduleReward 2 declared accepted extra rejected factory True",
-                "kinds 24", "factories 24", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
+                "RecordSchedulePhoto 2 declared accepted extra rejected factory True",
+                "kinds 23", "factories 23", "kind 0 count -1 rejected", "kind 99 count -1 rejected"
             ],
             [
                 .. Enum.GetValues<MergeCommandType>().Select(Line),
@@ -292,6 +290,7 @@ internal static class RuleCases
             BackpackExpansions = [],
             Orders = Orders(),
             Days = Days(),
+            Schedules = [],
             Shop = Shop()
         });
     }
@@ -328,7 +327,7 @@ internal static class RuleCases
         MergeEventKind.BagExpanded => $"BagExpand {item.BagSlots}",
         MergeEventKind.PieceDelivered => $"Deliver {item.Piece} from {(item.Source < 0 ? $"bag{item.BagIndex}" : item.Source.ToString())} to #{item.OrderId}",
         MergeEventKind.OrderDelivered => $"Order #{item.OrderId} done at {item.OrderIndex}",
-        MergeEventKind.SchedulePhotoRecorded => $"Photo {item.Source}/{item.Target}/{item.Value}",
+        MergeEventKind.SchedulePhotoRecorded => $"Photo day{item.Source} choice{item.Value}",
         MergeEventKind.DayRewardReady => $"DayReady {item.Day}",
         MergeEventKind.DayAdvanced => $"Day {item.FinishedDay}>{item.Day}",
         MergeEventKind.ShelfRefreshed => $"Shelf r{item.ShelfRevision} {(item.PaidRefresh ? "paid" : "settle")}",

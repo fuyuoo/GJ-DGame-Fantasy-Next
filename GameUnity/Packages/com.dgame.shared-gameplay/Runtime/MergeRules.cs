@@ -464,7 +464,7 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<MergeBackpackExpansion> BackpackExpansions { get; set; }
         public IReadOnlyList<MergeOrder> Orders { get; set; }
         public IReadOnlyList<MergeDay> Days { get; set; }
-        public IReadOnlyList<MergeSchedule> Schedules { get; set; } = Array.Empty<MergeSchedule>();
+        public IReadOnlyList<MergeSchedule> Schedules { get; set; }
         public MergeShopSettings Shop { get; set; }
     }
 
@@ -812,19 +812,27 @@ namespace DGame.SharedGameplay
 
             if (schedules == null)
                 Add(MergeRuleProblemKind.MissingTable, ScheduleTable, string.Empty);
+            // 日程不能配在最后一个配置日：那天的日奖励领不了，照片无法转为收藏。
             var scheduleIds = new HashSet<int>();
-            var albumIds = new HashSet<int>();
             var scheduledDays = new HashSet<int>();
             foreach (var schedule in schedules ?? Array.Empty<MergeSchedule>())
             {
                 string row = $"[{schedule.Id}].";
-                Require(schedule.Id > 0 && scheduleIds.Add(schedule.Id), ScheduleTable, row + "Id");
-                Require(schedule.Day > 0 && schedule.Day < days?.Count && scheduledDays.Add(schedule.Day),
-                    ScheduleTable, row + "Day");
-                Require(schedule.AlbumId > 0 && albumIds.Add(schedule.AlbumId), ScheduleTable, row + "AlbumId");
-                Require(schedule.Version > 0, ScheduleTable, row + "ResultVersion");
-                Require(schedule.Choices.Count > 0 && schedule.Choices.All(choice => choice > 0) &&
-                    schedule.Choices.Distinct().Count() == schedule.Choices.Count, ScheduleTable, row + "Choices");
+                Require(schedule.Id > 0, ScheduleTable, row + nameof(schedule.Id));
+                if (!scheduleIds.Add(schedule.Id))
+                    Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Id)}={schedule.Id}");
+                Require(schedule.Day > 0 && schedule.Day < days?.Count, ScheduleTable, row + nameof(schedule.Day));
+                if (!scheduledDays.Add(schedule.Day))
+                    Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Day)}={schedule.Day}");
+                var choices = schedule.Choices;
+                Require(choices.Count > 0, ScheduleTable, row + nameof(schedule.Choices));
+                var listed = new HashSet<int>();
+                for (int i = 0; i < choices.Count; i++)
+                {
+                    Require(choices[i] > 0, ScheduleTable, $"{row}{nameof(schedule.Choices)}[{i}]");
+                    if (!listed.Add(choices[i]))
+                        Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Choices)}[{i}]={choices[i]}");
+                }
             }
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
@@ -933,7 +941,7 @@ namespace DGame.SharedGameplay
             writer.Write(orderedSchedules.Length);
             foreach (var schedule in orderedSchedules)
             {
-                WriteAll(schedule.Id, schedule.Day, schedule.AlbumId, schedule.Version);
+                WriteAll(schedule.Id, schedule.Day);
                 writer.Write(schedule.RequiresInk);
                 WriteList(schedule.Choices);
             }

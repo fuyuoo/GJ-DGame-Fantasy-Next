@@ -1,9 +1,9 @@
-using System;
 using System.Collections;
 using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -11,146 +11,6 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
-    const string SigningFolder = StarCapture.Folder + ".Day03";
-
-    [UnityTest]
-    public IEnumerator SigningDialogueCoversScreenEdges() => Run(ScheduleEdges(3, 1220, 2656));
-
-    [UnityTest, Explicit("四日演出横向与纵向溢出检查，含短屏和超长屏")]
-    public IEnumerator ScheduleFramingAcrossDays() => Run(AllScheduleEdges());
-
-    static IEnumerator AllScheduleEdges()
-    {
-        foreach (var size in s_boardScreens.Concat(new[] { new Vector2Int(1080, 2520) }))
-            foreach (int day in new[] { 3, 2, 4, 1 })
-                yield return ScheduleEdges(day, size.x, size.y);
-    }
-
-    static IEnumerator ScheduleEdges(int day, int width, int height)
-    {
-        yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        string slot = Path.Combine(Application.temporaryCachePath, $"edges-{Guid.NewGuid():N}");
-        var target = new RenderTexture(width, height, 24);
-        var cameras = Camera.allCameras;
-        var originals = cameras.Select(c => c.targetTexture).ToArray();
-        try
-        {
-            foreach (var cam in cameras) cam.targetTexture = target;
-            yield return null;
-            var session = new OfflineMergeBoardSession(slot);
-            // 仅准备当日订单和历史收藏，按正式指令推进，演出仍经棋盘按钮进入。
-            for (int i = 0; session.State.Day != day || !MergeGame.SchedulePrepared(session.Rules, session.State); i++)
-            {
-                Assert.Less(i, 500);
-                var step = ProductionStepPicker.Next(session.Rules, session.Project());
-                if (!step.HasValue && MergeGame.StaminaOffer(session.Rules, session.Project()).Free)
-                    step = MergeCommand.BuyStamina(session.Rules.Shop.StaminaProductId);
-                Assert.IsTrue(step.HasValue && !step.Value.IsGm);
-                Assert.IsTrue(session.TrySubmit(step.Value, out var rejection));
-                Assert.AreEqual(MergeRejection.None, rejection);
-            }
-            s_sessionField.SetValue(null, session);
-            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
-            yield return OpenBoard(session);
-            var route = new CampaignRoute { Session = session };
-            yield return route.Press("m_btnStarEntry");
-            yield return WaitFor(() => Exists("m_btnStarSkip"), "进入日程");
-            var background = Find("m_imgScene");
-            var camera = background.GetComponentInParent<GraphicRaycaster>().eventCamera;
-            Assert.AreEqual(new Vector2(width, height), new Vector2(camera.pixelWidth, camera.pixelHeight));
-            var screen = Rect.MinMaxRect(.5f, .5f, width - .5f, height - .5f);
-
-            IEnumerator Check(string view, bool shade, string opaque = null)
-            {
-                yield return CaptureTarget(target, $"schedule-edge-{width}x{height}-{view}");
-                if (shade)
-                {
-                    // 检查遮光渐变实际绘制的四角，不用背景图的大小替代。
-                    var layer = Find("m_goAudience").GetComponent<Graphic>();
-                    var vertices = layer.canvasRenderer.GetMesh().vertices;
-                    bool Covers(float x)
-                    {
-                        var point = new Vector2(x, height - .5f);
-                        RectTransformUtility.ScreenPointToLocalPointInRectangle(layer.rectTransform, point, camera, out var p);
-                        return vertices.Any(v => v.y >= p.y && (x < 1 ? v.x <= p.x : v.x >= p.x));
-                    }
-                    Assert.IsTrue(Covers(.5f) && Covers(width - .5f), $"{view} 顶部渐变未覆盖左右屏边");
-                }
-                void Full(GameObject go)
-                {
-                    var bounds = ScreenRect(go, camera);
-                    Assert.IsTrue(Contains(bounds, screen), $"{view} 的 {go.name} 未铺满 {width}×{height}，实际 {bounds}");
-                }
-                Full(background);
-                if (opaque != null) Full(Find(opaque));
-            }
-
-            if (day == 1)
-            {
-                yield return route.Press("m_btnStarSkip");
-                yield return WaitFor(() => Exists("m_btnTone0"), "应援色");
-                yield return Check("choose", false);
-            }
-            else
-            {
-                if (day == 4) yield return WaitFor(() => background.GetComponent<Image>().sprite.name == "StarCampaign_reveal", "双人亮相");
-                else yield return WaitFor(() => Exists("m_imgCast"), "对话人物");
-                yield return new WaitForSecondsRealtime(day == 3 ? 1.9f : .85f);
-                // 品牌亮相是无顶部渐变的全屏原画；试色和试香阶段再验证遮光层。
-                yield return Check($"talk{day}", day != 4, day == 4 ? null : "m_imgCast");
-                yield return route.Press("m_btnStarSkip");
-                if (day == 2)
-                {
-                    yield return WaitFor(() => Exists("m_btnGlasses"), "等待碰杯");
-                    yield return new WaitForSecondsRealtime(.8f);
-                    yield return Check("toast", true);
-                }
-                else if (day == 3)
-                {
-                    yield return WaitFor(() => Exists("m_rectSigning"), "签名");
-                    yield return DrawSigningMark(0);
-                    yield return Check("sign", true);
-                }
-                else
-                {
-                    yield return WaitFor(() => Exists("m_rimgMirror"), "试色");
-                    yield return new WaitForSecondsRealtime(.7f);
-                    yield return Check("mirror", true, "m_rimgMirror");
-                    yield return route.Press("m_btnStarAction");
-                    yield return WaitFor(() => Exists("m_btnPump"), "试香");
-                    yield return Check("bottle", true);
-                    yield return route.Press("m_btnPump");
-                    yield return new WaitForSecondsRealtime(.5f);
-                    yield return Check("mist", true);
-                    yield return WaitFor(() => Exists("m_btnShutter"), "喷雾后取景");
-                    yield return new WaitForSecondsRealtime(.4f);
-                    yield return Check("campaign", true);
-                }
-            }
-        }
-        finally
-        {
-            GameModule.UIModule.CloseWindow<StarScheduleUI>();
-            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            DeleteGmSaves(slot);
-            for (int i = 0; i < cameras.Length; i++) if (cameras[i] != null) cameras[i].targetTexture = originals[i];
-            target.Release();
-            UnityEngine.Object.Destroy(target);
-        }
-        yield return null;
-    }
-
-    [UnityTest]
-    public IEnumerator SigningThroughRealBoard() => Run(SigningSteps(1080, 2400, true));
-
-    [UnityTest]
-    public IEnumerator SigningShortScreen() => Run(SigningSteps(1080, 1920, false));
-
-    [UnityTest]
-    public IEnumerator SigningTallScreen() => Run(SigningSteps(1220, 2656, false));
-
     internal static Vector2 InkScreenPoint(float x, float y)
     {
         var pad = Find("m_rectSigning");
@@ -159,7 +19,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     // 自绘折线与爱心，不读取玩家输入或样片签名成品。
-    internal static IEnumerator DrawSigningMark(int stroke, StarCapture capture = null)
+    internal static IEnumerator DrawSigningMark(int stroke)
     {
         Vector2[] mark = stroke switch
         {
@@ -173,19 +33,14 @@ public sealed partial class OfflineMergeBoardTests
                     1491 - 7.8f * (13*Mathf.Cos(t)-5*Mathf.Cos(2*t)-2*Mathf.Cos(3*t)-Mathf.Cos(4*t)));
             }).ToArray()
         };
-        var start = InkScreenPoint(mark[0].x, mark[0].y);
-        var pointer = ScreenPointer.Press(start, Find("m_rectSigning"), 21);
-        capture?.Touch(start);
+        var pointer = ScreenPointer.Press(InkScreenPoint(mark[0].x, mark[0].y), Find("m_rectSigning"), 21);
         for (int i = 1; i < mark.Length; i++)
         {
             int segments = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(mark[i-1], mark[i]) / 15));
             for (int j = 1; j <= segments; j++)
             {
                 Vector2 p = Vector2.Lerp(mark[i-1], mark[i], j / (float)segments);
-                var pos = InkScreenPoint(p.x, p.y);
-                pointer.MoveTo(pos);
-                capture?.Touch(pos);
-                if (capture != null) yield return new WaitForSecondsRealtime(.012f);
+                pointer.MoveTo(InkScreenPoint(p.x, p.y));
             }
         }
         pointer.Release();
@@ -195,221 +50,85 @@ public sealed partial class OfflineMergeBoardTests
     internal static byte[] SignedImage(string name = "m_rimgPhotograph") =>
         ((Texture2D)Find(name).GetComponent<RawImage>().texture).EncodeToPNG();
 
-    internal static IEnumerator ProductionUntil(IMergeBoardSession session, int day)
+    /// <summary>手写签名（第 3 天）：街区 → 跳过到签名板 → 签名 → 合影取景 → 快门。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleHandwrittenSigning() => Run(ScheduleDay(3, SigningSteps, SigningClaimed));
+
+    // 整局那档：空签名拍照被拒；轻点、被切后台打断的一笔、另一指的笔画都不算落笔；单侧笔迹可取景，重签后自绘三笔，
+    // 退出再进合影不变，照片记下两笔在左袋、一笔在右袋。另两档用一键花签。
+    private static IEnumerator SigningSteps(ScheduleRun run)
     {
-        for (int i = 0; session.State.Day < day; i++)
+        var session = run.Session;
+        yield return TalkCoversScreen(run, MergeShotStage.Fan, true, "m_imgCast");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_rectSigning"), "跳过到签名板");
+        yield return CoversScreen(run, "sign", true);
+        Assert.That(Exists("m_btnShutter"), Is.False, "落笔前不能拍");
+        if (run.Full)
         {
-            Assert.Less(i, 500);
-            var step = ProductionStepPicker.Next(session.Rules, session.Project());
-            Assert.IsTrue(step.HasValue);
-            Assert.IsFalse(step.Value.IsGm);
-            yield return PlayStep(session, step.Value);
+            Assert.That(session.TrySubmit(MergeCommand.RecordSchedulePhoto(run.Day, run.Choice(0)), out var blank), Is.True);
+            Assert.That(blank, Is.EqualTo(MergeRejection.InvalidPhotoChoice), "签名日不带笔迹拍照被拒");
+            ScreenPointer.Press(InkScreenPoint(540, 1460)).Release();
+            Assert.That(Exists("m_btnStarAlt"), Is.False, "轻点不算落笔");
+            var interrupted = ScreenPointer.Press(InkScreenPoint(200, 1460));
+            interrupted.MoveTo(InkScreenPoint(310, 1540));
+            Find("m_rectSigning").SendMessage("OnApplicationPause", true);
+            interrupted.Release();
+            Assert.That(Exists("m_btnStarAlt"), Is.False, "切后台打断的一笔作废");
+            var pen = ScreenPointer.Press(InkScreenPoint(170, 1410), null, 11);
+            var second = ScreenPointer.Press(InkScreenPoint(740, 1410), null, 12);
+            second.MoveTo(InkScreenPoint(850, 1560));
+            second.Release();
+            Assert.That(Exists("m_btnStarAlt"), Is.False, "另一指的笔画不算");
+            pen.MoveTo(InkScreenPoint(850, 1560));
+            pen.Release();
+            yield return PressStar("m_btnStarAction");
+            yield return WaitFor(() => Exists("m_rimgSelfie"), "单侧笔迹可取景");
+            yield return PressStar("m_btnStarAlt");
+            Assert.That(Exists("m_btnStarAlt"), Is.False, "重签清空笔迹");
+            for (int stroke = 0; stroke < 3; stroke++)
+                yield return DrawSigningMark(stroke);
         }
-        Assert.AreEqual(day, session.State.Day);
-        yield return WaitForIdle();
-        yield return WaitForVisibleOrderRoles("签售委托");
+        else
+        {
+            yield return PressStar("m_btnStarAction");
+            yield return WaitFor(() => Exists("m_btnStarAlt"), "一键花签完成");
+        }
+        yield return run.Shot("choose", "m_btnStarAction", "m_btnStarAlt", "m_btnStarExit");
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");
+        var preview = SignedImage("m_rimgSelfie");
+        if (run.Full)
+        {
+            yield return PressStar("m_btnStarExit");
+            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "取景时退出");
+            yield return PressStar("m_btnStarEntry");
+            yield return WaitFor(() => Exists("m_btnShutter"), "重开回到取景");
+            Assert.That(SignedImage("m_rimgSelfie"), Is.EqualTo(preview), "重开后合影不变");
+        }
+        yield return Linger(.75f);
+        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAlt", "m_btnStarExit");
+        yield return PressStar("m_btnShutter");
+        var ink = session.State.Photos.Last().Ink;
+        Assert.That(ink.IsFlower, Is.EqualTo(!run.Full), "整局那档自绘，另两档一键花签");
+        if (run.Full)
+            Assert.That(ink.Unpack().Select(stroke => stroke.Side), Is.EqualTo(new[] { 0, 0, 1 }), "两笔在左袋、一笔在右袋");
+        Assert.That(SignedImage(), Is.EqualTo(preview), "成片就是取景时的合影");
+        run.Print = preview;
     }
 
-    static IEnumerator SigningSteps(int width, int height, bool full)
+    // 同一天不能再领；相册第 3 格与导出的图都是签名合影。
+    private static IEnumerator SigningClaimed(ScheduleRun run)
     {
-        yield return LoadLogin();
-        var previous = s_sessionField.GetValue(null);
-        string slot = Path.Combine(Application.temporaryCachePath, $"sign-{Guid.NewGuid():N}.save");
-        string export = slot + ".photos";
-        var target = new RenderTexture(width, height, 24);
-        var cameras = Camera.allCameras;
-        var originals = cameras.Select(c => c.targetTexture).ToArray();
-        float scale = Time.timeScale;
-        StarCapture capture = null;
-        try
-        {
-            StarScheduleUI.ExportDirectoryForTests = export;
-            foreach (var camera in cameras) camera.targetTexture = target;
-            yield return null;
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
-            s_sessionField.SetValue(null, session);
-            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
-            yield return OpenBoard(session);
-            Time.timeScale = 4;
-            yield return ProductionUntil(session, 3);
-            var previousCards = session.State.Photos.ToArray();
-            Assert.AreEqual(2, previousCards.Length);
-            if (full) Time.timeScale = scale;
-            if (full && Directory.Exists(SigningFolder))
-            {
-                var listener = UnityEngine.Object.FindObjectsOfType<AudioListener>().First(l => l.isActiveAndEnabled);
-                capture = listener.gameObject.AddComponent<StarCapture>();
-                capture.Begin(target, SigningFolder);
-            }
-            IEnumerator Frame(int number)
-            {
-                yield return new WaitForEndOfFrame();
-                if (!Directory.Exists(SigningFolder)) yield break;
-                var texture = ReadTarget(target);
-                File.WriteAllBytes($"{SigningFolder}/{width}x{height}-{number:00}.png", texture.EncodeToPNG());
-                UnityEngine.Object.Destroy(texture);
-            }
-            IEnumerator Press(string name)
-            {
-                yield return WaitFor(() => Exists(name), name, 20);
-                yield return null;
-                var node = Find(name);
-                var pos = ScreenCenter(node);
-                capture?.Touch(pos);
-                ScreenPointer.Press(pos, node).Release();
-                yield return null;
-            }
-            yield return new WaitForSecondsRealtime(1);
-            yield return Frame(1);
-            bool top = false;
-            for (int i = 0; !MergeGame.SchedulePrepared(session.Rules, session.State); i++)
-            {
-                Assert.Less(i, 250);
-                var next = ProductionStepPicker.Next(session.Rules, session.Project());
-                Assert.IsTrue(next.HasValue);
-                var step = next.Value;
-                Assert.IsFalse(step.IsGm);
-                if (step.Kind is MergeCommandType.Drag or MergeCommandType.TapEmitter or MergeCommandType.CollectResource)
-                    capture?.Touch(CellCenter(step.A));
-                if (step.Kind == MergeCommandType.DeliverOrder)
-                {
-                    int index = session.Rules.Days[2].OrderIds.ToList().IndexOf(step.A);
-                    if (index == 0) { top = true; yield return Frame(2); }
-                    capture?.Touch(ScreenCenter(Find(Find($"MergeOrder{index}"), "m_btnDeliver")));
-                }
-                yield return PlayStep(session, step);
-            }
-            Assert.IsTrue(top);
-            int diamonds = session.State.Diamond;
-            var depot = session.State.RewardDepot.ToArray();
-            var rule = session.Rules.Schedules[3];
-            Assert.IsTrue(rule.RequiresInk);
-            yield return WaitFor(() => Exists("m_btnStarEntry"), "签售准备就绪");
-            yield return new WaitForSecondsRealtime(.8f);
-            yield return Frame(3);
-            yield return Press("m_btnStarEntry");
-            yield return WaitFor(() => Exists("m_btnStarSkip"), "签售街区");
-            if (full)
-            {
-                yield return new WaitForSecondsRealtime(1.3f);
-                yield return Frame(4);
-                yield return new WaitForSecondsRealtime(2.65f);
-                yield return Frame(5);
-            }
-            else yield return Press("m_btnStarSkip");
-            yield return WaitFor(() => Exists("m_rectSigning"), "落笔");
-            yield return new WaitForSecondsRealtime(.7f);
-            yield return Frame(6);
-            Assert.IsFalse(Exists("m_btnShutter"));
-            if (!full)
-            {
-                Assert.IsTrue(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, rule.Id, rule.Choices[0]), out var blank));
-                Assert.AreEqual(MergeRejection.InvalidPhotoChoice, blank);
-                ScreenPointer.Press(InkScreenPoint(540,1460)).Release();
-                Assert.IsFalse(Exists("m_btnStarAlt"));
-                var interrupted = ScreenPointer.Press(InkScreenPoint(200,1460));
-                interrupted.MoveTo(InkScreenPoint(310,1540));
-                Find("m_rectSigning").SendMessage("OnApplicationPause", true);
-                interrupted.Release();
-                Assert.IsFalse(Exists("m_btnStarAlt"));
-                var pen = ScreenPointer.Press(InkScreenPoint(170,1410), null, 11);
-                var second = ScreenPointer.Press(InkScreenPoint(740,1410), null, 12);
-                second.MoveTo(InkScreenPoint(850,1560));
-                second.Release();
-                Assert.IsFalse(Exists("m_btnStarAlt"));
-                pen.MoveTo(InkScreenPoint(850,1560));
-                pen.Release();
-                yield return Press("m_btnStarAction");
-                yield return WaitFor(() => Exists("m_rimgSelfie"), "单侧笔迹可取景");
-                yield return Press("m_btnStarAlt");
-                Assert.IsFalse(Exists("m_btnStarAlt"));
-                yield return Press("m_btnStarAction");
-                yield return WaitFor(() => Exists("m_btnStarAlt"), "一键花签完成");
-                if (height != 1920) yield return Press("m_btnStarAlt");
-            }
-            if (height != 1920)
-            {
-                yield return DrawSigningMark(0, capture);
-                yield return DrawSigningMark(1, capture);
-                yield return Frame(7);
-                yield return DrawSigningMark(2, capture);
-            }
-            else yield return Frame(7);
-            yield return new WaitForSecondsRealtime(.5f);
-            yield return Frame(8);
-            yield return Press("m_btnStarAction");
-            yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");
-            yield return new WaitForSecondsRealtime(.75f);
-            var preview = SignedImage("m_rimgSelfie");
-            yield return Frame(9);
-            if (!full)
-            {
-                yield return Press("m_btnStarExit");
-                yield return WaitFor(() => !Exists("m_btnStarExit"), "取景退出");
-                yield return Press("m_btnStarEntry");
-                yield return WaitFor(() => Exists("m_btnShutter"), "取景重开");
-                Assert.IsTrue(preview.SequenceEqual(SignedImage("m_rimgSelfie")));
-            }
-            yield return Press(full ? "m_btnStarAction" : "m_btnShutter");
-            Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
-            Assert.AreEqual(diamonds, session.State.Diamond);
-            Assert.IsTrue(preview.SequenceEqual(SignedImage()));
-            var ink = session.State.Photos[2].Ink;
-            Assert.AreEqual(height == 1920, ink.IsFlower);
-            if (!ink.IsFlower) CollectionAssert.AreEqual(new[]{0,0,1}, ink.Unpack().Select(s => s.Side));
-            yield return new WaitForSecondsRealtime(1.45f);
-            yield return Frame(10);
-            yield return Press("m_btnStarAction");
-            yield return WaitFor(() => session.State.Day == 4, "进入第四天");
-            yield return WaitForIdle();
-            yield return WaitForVisibleOrderRoles("第四天");
-            yield return new WaitForSecondsRealtime(1);
-            yield return Frame(13);
-            Assert.AreEqual(diamonds + session.Rules.Days[2].Rewards.Single(r => r.Type == RewardType.Diamond).Count, session.State.Diamond);
-            CollectionAssert.AreEqual(depot, session.State.RewardDepot);
-            Assert.IsFalse(MergeGame.HasPendingPhoto(session.State));
-            CollectionAssert.AreEqual(previousCards,session.State.Photos.Take(2));
-            if (!full)
-            {
-                Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimScheduleReward(3, rule.Id),out var duplicate));
-                Assert.AreEqual(MergeRejection.DayRewardNotReady,duplicate);
-            }
-            yield return Press("m_btnDay");
-            yield return new WaitForSecondsRealtime(.65f);
-            yield return Press("m_btnStarAlbum");
-            yield return WaitFor(() => Exists("m_rimgThumb2"), "第三张照片");
-            Assert.IsTrue(preview.SequenceEqual(SignedImage("m_rimgThumb2")));
-            yield return new WaitForSecondsRealtime(.85f);
-            yield return Frame(11);
-            yield return Press("m_btnAlbumSlot2");
-            Assert.IsTrue(preview.SequenceEqual(SignedImage()));
-            yield return new WaitForSecondsRealtime(.8f);
-            yield return Frame(12);
-            yield return Press("m_btnStarAction");
-            var png = File.ReadAllBytes(Directory.GetFiles(export, "*.png").Single());
-            Assert.IsTrue(preview.SequenceEqual(png));
-            if (Directory.Exists(SigningFolder)) File.WriteAllBytes($"{SigningFolder}/{width}x{height}-14.png",png);
-            yield return new WaitForSecondsRealtime(.8f);
-            yield return Press("m_btnStarAlt");
-            yield return Press("m_btnStarAction");
-            yield return new WaitForSecondsRealtime(.7f);
-        }
-        finally
-        {
-            StarScheduleUI.ExportDirectoryForTests = null;
-            if (capture != null) capture.Finish();
-            Time.timeScale = scale;
-            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
-            s_sessionField.SetValue(null, previous);
-            if (File.Exists(slot)) File.Delete(slot);
-            if (Directory.Exists(export))
-            {
-                foreach (var file in Directory.GetFiles(export,"*.png")) File.Delete(file);
-                Directory.Delete(export);
-            }
-            for (int i = 0; i < cameras.Length; i++) if (cameras[i] != null) cameras[i].targetTexture = originals[i];
-            target.Release();
-            UnityEngine.Object.Destroy(target);
-        }
+        Assert.That(run.Session.TrySubmit(MergeCommand.ClaimDayReward(), out var again), Is.True);
+        Assert.That(again, Is.EqualTo(MergeRejection.DayRewardNotReady), "同一天不能再领");
+        yield return OpenAlbum();
+        yield return WaitFor(() => Exists($"m_rimgThumb{run.Day - 1}"), "第 3 张照片");
+        Assert.That(SignedImage($"m_rimgThumb{run.Day - 1}"), Is.EqualTo(run.Print), "缩略图是签名合影");
+        yield return PressStar($"m_btnAlbumSlot{run.Day - 1}");
+        Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是签名合影");
+        yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
+        yield return PressStar("m_btnStarAction");
+        Assert.That(File.ReadAllBytes(Directory.GetFiles(run.Export, "*.png").Single()), Is.EqualTo(run.Print), "导出的图是签名合影");
     }
 }

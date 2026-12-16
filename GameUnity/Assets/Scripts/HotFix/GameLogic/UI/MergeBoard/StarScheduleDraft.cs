@@ -17,11 +17,11 @@ namespace GameLogic
         {
             string role = session is OfflineMergeBoardSession ? "local" :
                 $"{LoginDataMgr.Instance.CurServerInfo.ServerID}.{DataCenterSys.Instance.CurRoleID}";
-            string key = $"StarDraft.{role}.{row.Day}.{row.Id}.{row.ResultVersion}";
+            string key = $"StarDraft.{role}.{row.Day}.{row.Id}";
             if (m_key == key) return;
             m_key = key;
             Ink = null;
-            AtBottle = !IsLocal && row.Template == "Campaign" && Preferences.HasKey(key + ".bottle") &&
+            AtBottle = !IsLocal && row.Template == MergeScheduleTemplate.Campaign && Preferences.HasKey(key + ".bottle") &&
                 Preferences.GetInt(key + ".bottle") == 1;
             if (row.RequiresInk && !IsLocal && Preferences.HasKey(key + ".ink"))
             {
@@ -67,15 +67,15 @@ namespace GameLogic
             Remember(choice, camera);
         }
 
-        internal void RememberShade(int choice, string stage)
+        internal void RememberShade(int choice, MergeShotStage stage)
         {
-            AtBottle = stage == "Bottle";
+            AtBottle = stage == MergeShotStage.Bottle;
             if (!IsLocal)
             {
                 if (AtBottle) Preferences.SetInt(m_key + ".bottle", 1);
                 else Preferences.DeleteKey(m_key + ".bottle");
             }
-            Remember(choice, stage == "Campaign");
+            Remember(choice, stage == MergeShotStage.Campaign);
         }
 
         public void Clear()

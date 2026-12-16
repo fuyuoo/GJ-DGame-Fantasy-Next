@@ -207,9 +207,6 @@ namespace DGame.SharedGameplay
                 foreach (var photo in Photos)
                 {
                     writer.Write(photo.Day);
-                    writer.Write(photo.ScheduleId);
-                    writer.Write(photo.AlbumId);
-                    writer.Write(photo.Version);
                     writer.Write(photo.Choice);
                     byte[] ink = photo.Ink?.Copy();
                     writer.Write(ink?.Length ?? 0);
@@ -298,14 +295,13 @@ namespace DGame.SharedGameplay
                 for (int entry = 0; entry < entries; entry++)
                     emitter.Bag[entry] = reader.ReadInt32();
             }
-            int photos = Count(6 * sizeof(int));
+            int photos = Count(3 * sizeof(int));
             for (int i = 0; i < photos; i++)
             {
-                int day = reader.ReadInt32(), schedule = reader.ReadInt32(), album = reader.ReadInt32();
-                int version = reader.ReadInt32(), choice = reader.ReadInt32(), length = Count(1);
+                int day = reader.ReadInt32(), choice = reader.ReadInt32(), length = Count(1);
                 if (length > ScheduleInk.MaxBytes || !ScheduleInk.TryRead(reader.ReadBytes(length), out var ink))
                     throw new ArgumentException("Invalid schedule ink.", nameof(saved));
-                state.Photos.Add(new SchedulePhoto(day, schedule, album, version, choice, ink));
+                state.Photos.Add(new SchedulePhoto(day, choice, ink));
             }
             int stored = Count(4);
             for (int i = 0; i < stored; i++)

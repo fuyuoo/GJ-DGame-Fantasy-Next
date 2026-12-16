@@ -24,35 +24,37 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         Id = _buf.ReadInt();
         Day = _buf.ReadInt();
         Day_Ref = null;
-        AlbumId = _buf.ReadInt();
-        ResultVersion = _buf.ReadInt();
         {int n0 = _buf.ReadSize(); Choices = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); Choices.Add(_e0);}}
-        Title = _buf.ReadInt();
-        Title_Ref = null;
+        TitleTextId = _buf.ReadInt();
+        TitleTextId_Ref = null;
         Photo = _buf.ReadString();
         {int n0 = _buf.ReadSize(); Tones = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); Tones.Add(_e0);}}
         {int n0 = _buf.ReadSize(); Lights = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); Lights.Add(_e0);}}
-        {int n0 = _buf.ReadSize(); Names = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); Names.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); NameTextIds = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); NameTextIds.Add(_e0);}}
         {int n0 = _buf.ReadSize(); Tunes = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); Tunes.Add(_e0);}}
-        Template = _buf.ReadString();
-        Entry = _buf.ReadInt();
-        Entry_Ref = null;
-        Prepared = _buf.ReadInt();
-        Prepared_Ref = null;
-        Stamp = _buf.ReadInt();
-        Stamp_Ref = null;
-        Success = _buf.ReadInt();
-        Success_Ref = null;
-        PrizeTitle = _buf.ReadInt();
-        PrizeTitle_Ref = null;
-        Collect = _buf.ReadInt();
-        Collect_Ref = null;
+        Template = (MergeScheduleTemplate)_buf.ReadInt();
+        EntryTextId = _buf.ReadInt();
+        EntryTextId_Ref = null;
+        PreparedTextId = _buf.ReadInt();
+        PreparedTextId_Ref = null;
+        StampTextId = _buf.ReadInt();
+        StampTextId_Ref = null;
+        SuccessTextId = _buf.ReadInt();
+        SuccessTextId_Ref = null;
+        PrizeTitleTextId = _buf.ReadInt();
+        PrizeTitleTextId_Ref = null;
+        CollectTextId = _buf.ReadInt();
+        CollectTextId_Ref = null;
+        SaveTextId = _buf.ReadInt();
+        SaveTextId_Ref = null;
         RequiresInk = _buf.ReadBool();
         OrderBackdrop = _buf.ReadString();
-        OrderTheme = _buf.ReadInt();
-        OrderTheme_Ref = null;
-        PreviewLine = _buf.ReadInt();
-        PreviewLine_Ref = null;
+        OrderThemeTextId = _buf.ReadInt();
+        OrderThemeTextId_Ref = null;
+        PreviewLineTextId = _buf.ReadInt();
+        PreviewLineTextId_Ref = null;
+        LobbyMusic = _buf.ReadInt();
+        LobbyMusic_Ref = null;
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -70,22 +72,14 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     public int Day;
     public MergeDayRewardConfig Day_Ref;
     /// <summary>
-    /// 收藏编号
-    /// </summary>
-    public int AlbumId;
-    /// <summary>
-    /// 底片版本
-    /// </summary>
-    public int ResultVersion;
-    /// <summary>
     /// 合法选项
     /// </summary>
     public System.Collections.Generic.List<int> Choices;
     /// <summary>
     /// 标题文本
     /// </summary>
-    public int Title;
-    public TextConfig Title_Ref;
+    public int TitleTextId;
+    public TextConfig TitleTextId_Ref;
     /// <summary>
     /// 底片地址
     /// </summary>
@@ -101,45 +95,52 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// <summary>
     /// 选项文本
     /// </summary>
-    public System.Collections.Generic.List<int> Names;
+    public System.Collections.Generic.List<int> NameTextIds;
+    public System.Collections.Generic.List<TextConfig> NameTextIds_Ref;
     /// <summary>
     /// 选色音效
     /// </summary>
     public System.Collections.Generic.List<int> Tunes;
+    public System.Collections.Generic.List<SoundConfig> Tunes_Ref;
     /// <summary>
     /// 交互与印制模板
     /// </summary>
-    public string Template;
+    public MergeScheduleTemplate Template;
     /// <summary>
     /// 入口
     /// </summary>
-    public int Entry;
-    public TextConfig Entry_Ref;
+    public int EntryTextId;
+    public TextConfig EntryTextId_Ref;
     /// <summary>
     /// 准备就绪
     /// </summary>
-    public int Prepared;
-    public TextConfig Prepared_Ref;
+    public int PreparedTextId;
+    public TextConfig PreparedTextId_Ref;
     /// <summary>
     /// 照片印章
     /// </summary>
-    public int Stamp;
-    public TextConfig Stamp_Ref;
+    public int StampTextId;
+    public TextConfig StampTextId_Ref;
     /// <summary>
     /// 结算标题
     /// </summary>
-    public int Success;
-    public TextConfig Success_Ref;
+    public int SuccessTextId;
+    public TextConfig SuccessTextId_Ref;
     /// <summary>
     /// 日奖标题
     /// </summary>
-    public int PrizeTitle;
-    public TextConfig PrizeTitle_Ref;
+    public int PrizeTitleTextId;
+    public TextConfig PrizeTitleTextId_Ref;
     /// <summary>
     /// 领取按钮
     /// </summary>
-    public int Collect;
-    public TextConfig Collect_Ref;
+    public int CollectTextId;
+    public TextConfig CollectTextId_Ref;
+    /// <summary>
+    /// 相册保存按钮
+    /// </summary>
+    public int SaveTextId;
+    public TextConfig SaveTextId_Ref;
     /// <summary>
     /// 签名必填
     /// </summary>
@@ -151,13 +152,18 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// <summary>
     /// 订单区主题文本
     /// </summary>
-    public int OrderTheme;
-    public TextConfig OrderTheme_Ref;
+    public int OrderThemeTextId;
+    public TextConfig OrderThemeTextId_Ref;
     /// <summary>
     /// 换日预告对白
     /// </summary>
-    public int PreviewLine;
-    public TextConfig PreviewLine_Ref;
+    public int PreviewLineTextId;
+    public TextConfig PreviewLineTextId_Ref;
+    /// <summary>
+    /// 日程日大厅曲，0 为不换曲
+    /// </summary>
+    public int LobbyMusic;
+    public SoundConfig LobbyMusic_Ref;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -165,41 +171,49 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     public  void ResolveRef(Tables tables)
     {
         Day_Ref = tables.TbMergeDayRewardConfig.GetOrDefaultNoStatic(Day);
-        Title_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Title);
-        Entry_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Entry);
-        Prepared_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Prepared);
-        Stamp_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Stamp);
-        Success_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Success);
-        PrizeTitle_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PrizeTitle);
-        Collect_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(Collect);
-        OrderTheme_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(OrderTheme);
-        PreviewLine_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreviewLine);
+        TitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(TitleTextId);
+        NameTextIds_Ref = new System.Collections.Generic.List<TextConfig>();
+        foreach (var _v in NameTextIds) { NameTextIds_Ref.Add(tables.TbTextConfig.GetOrDefaultNoStatic(_v)); }
+
+        Tunes_Ref = new System.Collections.Generic.List<SoundConfig>();
+        foreach (var _v in Tunes) { Tunes_Ref.Add(tables.TbSoundConfig.GetOrDefaultNoStatic(_v)); }
+
+        EntryTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(EntryTextId);
+        PreparedTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreparedTextId);
+        StampTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(StampTextId);
+        SuccessTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(SuccessTextId);
+        PrizeTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PrizeTitleTextId);
+        CollectTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(CollectTextId);
+        SaveTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(SaveTextId);
+        OrderThemeTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(OrderThemeTextId);
+        PreviewLineTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(PreviewLineTextId);
+        LobbyMusic_Ref = tables.TbSoundConfig.GetOrDefaultNoStatic(LobbyMusic);
     }
 
     private void CopyToBase(MergeScheduleConfig other)
     {
         other.Id = Id;
         other.Day = Day;
-        other.AlbumId = AlbumId;
-        other.ResultVersion = ResultVersion;
         other.Choices = Choices == null ? null : new System.Collections.Generic.List<int>(Choices);
-        other.Title = Title;
+        other.TitleTextId = TitleTextId;
         other.Photo = Photo;
         other.Tones = Tones == null ? null : new System.Collections.Generic.List<string>(Tones);
         other.Lights = Lights == null ? null : new System.Collections.Generic.List<string>(Lights);
-        other.Names = Names == null ? null : new System.Collections.Generic.List<int>(Names);
+        other.NameTextIds = NameTextIds == null ? null : new System.Collections.Generic.List<int>(NameTextIds);
         other.Tunes = Tunes == null ? null : new System.Collections.Generic.List<int>(Tunes);
         other.Template = Template;
-        other.Entry = Entry;
-        other.Prepared = Prepared;
-        other.Stamp = Stamp;
-        other.Success = Success;
-        other.PrizeTitle = PrizeTitle;
-        other.Collect = Collect;
+        other.EntryTextId = EntryTextId;
+        other.PreparedTextId = PreparedTextId;
+        other.StampTextId = StampTextId;
+        other.SuccessTextId = SuccessTextId;
+        other.PrizeTitleTextId = PrizeTitleTextId;
+        other.CollectTextId = CollectTextId;
+        other.SaveTextId = SaveTextId;
         other.RequiresInk = RequiresInk;
         other.OrderBackdrop = OrderBackdrop;
-        other.OrderTheme = OrderTheme;
-        other.PreviewLine = PreviewLine;
+        other.OrderThemeTextId = OrderThemeTextId;
+        other.PreviewLineTextId = PreviewLineTextId;
+        other.LobbyMusic = LobbyMusic;
     }
 
 
@@ -229,26 +243,26 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         return "{ "
         + "Id:" + Id + ","
         + "Day:" + Day + ","
-        + "AlbumId:" + AlbumId + ","
-        + "ResultVersion:" + ResultVersion + ","
         + "Choices:" + Luban.StringUtil.CollectionToString(Choices) + ","
-        + "Title:" + Title + ","
+        + "TitleTextId:" + TitleTextId + ","
         + "Photo:" + Photo + ","
         + "Tones:" + Luban.StringUtil.CollectionToString(Tones) + ","
         + "Lights:" + Luban.StringUtil.CollectionToString(Lights) + ","
-        + "Names:" + Luban.StringUtil.CollectionToString(Names) + ","
+        + "NameTextIds:" + Luban.StringUtil.CollectionToString(NameTextIds) + ","
         + "Tunes:" + Luban.StringUtil.CollectionToString(Tunes) + ","
         + "Template:" + Template + ","
-        + "Entry:" + Entry + ","
-        + "Prepared:" + Prepared + ","
-        + "Stamp:" + Stamp + ","
-        + "Success:" + Success + ","
-        + "PrizeTitle:" + PrizeTitle + ","
-        + "Collect:" + Collect + ","
+        + "EntryTextId:" + EntryTextId + ","
+        + "PreparedTextId:" + PreparedTextId + ","
+        + "StampTextId:" + StampTextId + ","
+        + "SuccessTextId:" + SuccessTextId + ","
+        + "PrizeTitleTextId:" + PrizeTitleTextId + ","
+        + "CollectTextId:" + CollectTextId + ","
+        + "SaveTextId:" + SaveTextId + ","
         + "RequiresInk:" + RequiresInk + ","
         + "OrderBackdrop:" + OrderBackdrop + ","
-        + "OrderTheme:" + OrderTheme + ","
-        + "PreviewLine:" + PreviewLine + ","
+        + "OrderThemeTextId:" + OrderThemeTextId + ","
+        + "PreviewLineTextId:" + PreviewLineTextId + ","
+        + "LobbyMusic:" + LobbyMusic + ","
         + "}";
     }
 }

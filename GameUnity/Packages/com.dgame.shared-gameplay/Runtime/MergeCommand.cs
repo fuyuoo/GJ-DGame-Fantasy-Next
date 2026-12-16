@@ -105,8 +105,7 @@ namespace DGame.SharedGameplay
         SettleShop = 20,
         BuyShelfPiece = 21,
         RefreshShelf = 22,
-        RecordSchedulePhoto = 23,
-        ClaimScheduleReward = 24
+        RecordSchedulePhoto = 23
     }
 
     /// <summary>
@@ -164,9 +163,8 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.Drag:
                 case MergeCommandType.TakeFromBag:
                 case MergeCommandType.BuyShelfPiece:
-                case MergeCommandType.ClaimScheduleReward:
-                    return 2;
                 case MergeCommandType.RecordSchedulePhoto:
+                    return 2;
                 case MergeCommandType.GmPutPiece:
                     return 3;
                 default:
@@ -179,22 +177,34 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static bool TryCreate(MergeCommandType kind, int a, int b, int c, out MergeCommand command, byte[] ink = null)
         {
-            command = default;
-            if ((kind != MergeCommandType.RecordSchedulePhoto && ink != null && ink.Length != 0) ||
-                !ScheduleInk.TryRead(ink, out var parsed)) return false;
-            int used = ParameterCount(kind);
-            bool valid = used >= 0 && (used >= 1 || a == 0) && (used >= 2 || b == 0) && (used >= 3 || c == 0);
-            if (valid) command = new MergeCommand(kind, a, b, c, parsed);
+            bool valid = Problem(kind, a, b, c, ink, out var parsed) == null;
+            command = valid ? new MergeCommand(kind, a, b, c, parsed) : default;
             return valid;
         }
 
         /// <summary>同 <see cref="TryCreate"/>，不合法时抛出 <see cref="ArgumentException"/>。工厂方法都经过这里。</summary>
-        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0, byte[] ink = null) =>
-            TryCreate(kind, a, b, c, out var command, ink)
-                ? command
-                : throw new ArgumentException(ParameterCount(kind) < 0
-                    ? $"Unknown command kind {kind}."
-                    : $"{kind} takes {ParameterCount(kind)} parameter(s).");
+        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0, byte[] ink = null)
+        {
+            string problem = Problem(kind, a, b, c, ink, out var parsed);
+            if (problem != null) throw new ArgumentException(problem);
+            return new MergeCommand(kind, a, b, c, parsed);
+        }
+
+        /// <summary>
+        /// 指令合法时返回 null，否则返回原因，依次判定：类型未知；笔迹不合法（只有拍照指令能带，且须是合法的
+        /// <see cref="ScheduleInk"/> 字节，空数组等于不带）；给了这种指令不用的参数。
+        /// </summary>
+        private static string Problem(MergeCommandType kind, int a, int b, int c, byte[] ink, out ScheduleInk parsed)
+        {
+            parsed = null;
+            int used = ParameterCount(kind);
+            if (used < 0) return $"Unknown command kind {kind}.";
+            if ((kind != MergeCommandType.RecordSchedulePhoto && ink != null && ink.Length != 0) ||
+                !ScheduleInk.TryRead(ink, out parsed)) return $"{kind} has invalid schedule ink.";
+            if ((used < 1 && a != 0) || (used < 2 && b != 0) || (used < 3 && c != 0))
+                return $"{kind} takes {used} parameter(s).";
+            return null;
+        }
 
         /// <summary>把源格的棋子拖到目标格：依次按移动、合成、交换判定。</summary>
         public static MergeCommand Drag(int source, int target) => Create(MergeCommandType.Drag, source, target);
@@ -254,13 +264,21 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static MergeCommand DeliverOrder(int orderId) => Create(MergeCommandType.DeliverOrder, orderId);
 
-        /// <summary>领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。</summary>
+        /// <summary>
+        /// 领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。
+        /// 有明星日程的经营日要先拍下当天照片，照片随换天转为收藏。
+        /// </summary>
         public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
-        public static MergeCommand RecordSchedulePhoto(int day, int schedule, int choice, ScheduleInk ink = null) =>
-            Create(MergeCommandType.RecordSchedulePhoto, day, schedule, choice, ink?.Copy());
-        public static MergeCommand ClaimScheduleReward(int day, int schedule) =>
-            Create(MergeCommandType.ClaimScheduleReward, day, schedule);
-        public bool AdvancesDay => Kind is MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward;
+
+        /// <summary>
+        /// 拍下经营日 <paramref name="day"/>（须是当天）的日程照片，选项 <paramref name="choice"/> 须在明星日程表里；
+        /// 签名日须带笔迹 <paramref name="ink"/>，其余日不能带。拍照后日奖励才可领取。
+        /// </summary>
+        public static MergeCommand RecordSchedulePhoto(int day, int choice, ScheduleInk ink = null) =>
+            Create(MergeCommandType.RecordSchedulePhoto, day, choice, 0, ink?.Copy());
+
+        /// <summary>这条指令会换天（领取日奖励）。</summary>
+        public bool AdvancesDay => Kind == MergeCommandType.ClaimDayReward;
 
         /// <summary>
         /// 自动补位：按格子下标先后，每个可补位的自动发射器把八邻格（按 X、再按 Y）里的空格逐个补上一件，直到邻格没有空格或次数用尽。
@@ -347,12 +365,13 @@ namespace DGame.SharedGameplay
         PieceDelivered = 19,
         /// <summary>订单 Target 完成，Value 是它在当天订单序列里的位置；奖励事件紧随其后。</summary>
         OrderDelivered = 20,
-        /// <summary>第 Value 个经营日的订单全部完成，日奖励可以领取。</summary>
+        /// <summary>第 Value 个经营日的日奖励可以领取：订单全部完成，有明星日程的经营日还已拍下当天照片（随拍照发出）。</summary>
         DayRewardReady = 21,
         /// <summary>领取了第 Source 个经营日的日奖励，经营日变为 Value；日奖励和遮罩解开的事件紧随其后，新订单取日奖励表。</summary>
         DayAdvanced = 22,
         /// <summary>货架换成第 Value 版；Piece 为 1 是付费刷新，0 是商城结算（自动刷新）。</summary>
         ShelfRefreshed = 23,
+        /// <summary>拍下第 Source 个经营日的日程照片，Value 是选项；日奖励可领取事件紧随其后。</summary>
         SchedulePhotoRecorded = 24
     }
 

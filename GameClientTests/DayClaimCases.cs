@@ -29,7 +29,7 @@ internal static class DayClaimCases
 
     private static void ScheduleRequiresPhotoConfirmation()
     {
-        var board = FirstDay([new MergeSchedule(82, 1, 5, 1, [2, 4])]);
+        var board = FirstDay([new MergeSchedule(82, 1, [2, 4])]);
         board.Logic.DeliverOrder(0);
         board.Logic.TapProgressCard();
         Check.Equal(0, board.View.SchedulesOpened, "最后一单落地前没有开演");
@@ -37,15 +37,15 @@ internal static class DayClaimCases
         board.Logic.TapProgressCard();
         Check.Equal(1, board.View.SchedulesOpened, "完成后点进度卡开演");
         Check.Equal(false, board.Session.State.DayRewardReady, "不能直接领取");
-        Check.Equal(true, board.Logic.Photograph(1, 82, 4), "拍照");
+        Check.Equal(true, board.Logic.Photograph(1, 4), "拍照");
         board.View.CompleteAll();
         board.Session.PendingCount = 1;
-        Check.Equal(false, board.Logic.ClaimSchedule(1, 82), "等待快门确认");
+        Check.Equal(false, board.Logic.ClaimSchedule(), "等待快门确认");
         board.Session.PendingCount = 0;
         board.Logic.OnStateRestored(board.Session);
         Check.Equal(4, board.Session.State.Photos.Single().Choice, "纠正后取快照");
-        Check.Equal(true, board.Logic.ClaimSchedule(1, 82), "确认后可领取");
-        Check.Equal(false, board.Logic.ClaimSchedule(1, 82), "连点不再领取");
+        Check.Equal(true, board.Logic.ClaimSchedule(), "确认后可领取");
+        Check.Equal(false, board.Logic.ClaimSchedule(), "连点不再领取");
         board.View.CompleteAll();
         Check.Equal(2, board.Session.State.Day, "只换一天");
         Check.Equal(1, board.Session.State.Photos.Count, "收藏只增加一次");

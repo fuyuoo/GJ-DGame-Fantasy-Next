@@ -1,54 +1,57 @@
 using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
+using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
     public partial class StarScheduleUI
     {
-        bool IsSigning => m_row.Template == "Signing";
+        bool IsSigning => m_row.Template == MergeScheduleTemplate.Signing;
         ScheduleInk m_ink;
         StarSigningPad m_pad;
         Texture2D m_preview;
         float m_hintExpires;
 
+        // 签名镜头的文字分两组：未落笔取签名镜头，落笔后取落笔镜头。
+        MergeShotConfig SignShot(ScheduleInk ink) => Shot(ink == null ? Stage.Sign : Stage.Pen);
+
         void PrepareSigning()
         {
-            m_btnStarSkip.gameObject.SetActive(m_stage is "Terrace" or "Fan");
-            if (m_stage != "Selfie") ReleaseSelfie();
+            m_btnStarSkip.gameObject.SetActive(m_stage is Stage.Terrace or Stage.Fan);
+            if (m_stage != Stage.Selfie) ReleaseSelfie();
             m_textSceneTitle.color = m_textSceneCaption.color = new Color(1, .98f, .88f);
             m_textSceneTitle.resizeTextMaxSize = 79;
             m_textSceneCaption.resizeTextMaxSize = 46;
             switch (m_stage)
             {
-                case "Terrace":
-                    m_textSceneTitle.text = G.R(m_row.Title);
-                    m_textSceneCaption.text = G.R(m_row.Prepared);
+                case Stage.Terrace:
+                    m_textSceneTitle.text = G.R(m_row.TitleTextId);
+                    m_textSceneCaption.text = G.R(m_row.PreparedTextId);
                     break;
-                case "Fan":
+                case Stage.Fan:
                     m_flash = .16f;
                     m_textSceneTitle.resizeTextMaxSize = 49;
                     m_textSceneTitle.rectTransform.anchoredPosition = new Vector2(100, 949);
                     m_textSceneCaption.rectTransform.anchoredPosition = new Vector2(-115, 764);
                     ShowYesterday();
                     break;
-                case "Sign":
-                case "Flower":
+                case Stage.Sign:
+                case Stage.Flower:
                     if (m_pad == null)
                     {
                         m_pad = m_rectSigning.gameObject.AddComponent<StarSigningPad>();
                         m_pad.Changed = SignatureChanged;
                         m_pad.Hint = SigningHint;
-                        m_pad.PenSound = () => Sound(Shot("Pen").Sound);
+                        m_pad.PenSound = () => Sound(Shot(Stage.Pen).Sound);
                     }
                     m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 1007;
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 874;
                     m_hintExpires = 0;
-                    if (m_stage == "Flower")
+                    if (m_stage == Stage.Flower)
                     {
                         m_pad.Show(ScheduleInk.Flower, 0);
-                        m_textSceneTitle.text = G.R(m_row.Title);
-                        m_textSceneCaption.text = G.R(51000680);
+                        m_textSceneTitle.text = G.R(m_row.TitleTextId);
                     }
                     else
                     {
@@ -56,11 +59,12 @@ namespace GameLogic
                         SignatureChanged(m_ink);
                     }
                     break;
-                case "Selfie":
+                case Stage.Selfie:
                     var plate = m_assets.Get(m_row.Photo);
                     if (plate == null || m_ink == null)
                     {
-                        m_textSceneTitle.text = G.R(51000629);
+                        m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
+                        m_textSceneCaption.text = "";
                         m_stage = null;
                         return;
                     }
@@ -71,21 +75,14 @@ namespace GameLogic
                     m_btnStarAction.gameObject.SetActive(true);
                     m_btnStarAlt.gameObject.SetActive(true);
                     m_btnStarAction.transform.localPosition = Vector3.down * 870;
-                    m_textSceneTitle.text = G.R(51000674);
-                    m_textSceneCaption.text = G.R(51000675);
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.down * 420;
-                    m_textStarAction.text = G.R(51000676);
-                    m_textStarAlt.text = G.R(51000670);
                     break;
-                case "Result":
+                case Stage.Result when m_view == StarView.Show:
                     if (Session.Rules.Days[m_day - 1].Rewards.Count == 1)
                     {
                         m_imgPrize0.rectTransform.anchoredPosition = new Vector2(-68,-455);
                         m_textPrize0.rectTransform.anchoredPosition = new Vector2(74,-455);
                     }
-                    break;
-                case "Album":
-                    m_textStarAction.text = G.R(51000677);
                     break;
             }
         }
@@ -95,13 +92,13 @@ namespace GameLogic
             foreach (var photo in Session.State.Photos)
             {
                 if (photo.Day != m_day - 1) continue;
-                var row = TbMergeScheduleConfig.DataMap[photo.ScheduleId];
+                var row = TbMergeScheduleConfig.DataMap[Session.Rules.Schedules[photo.Day].Id];
                 m_photo = GetPrint(photo, row);
                 if (m_photo == null) return;
                 m_rimgPhotograph.texture = m_photo;
-                m_textPhotoNumber.text = $"NO.{photo.AlbumId:000}";
-                m_textPhotoTitle.text = G.R(row.Title);
-                m_textStamp.text = G.R(row.Stamp);
+                m_textPhotoNumber.text = $"NO.{photo.Day:000}";
+                m_textPhotoTitle.text = G.R(row.TitleTextId);
+                m_textStamp.text = G.R(row.StampTextId);
                 var card = m_imgPrint.rectTransform;
                 card.anchoredPosition = new Vector2(-388, 853);
                 card.localScale = Vector3.one * .245f;
@@ -115,26 +112,26 @@ namespace GameLogic
         {
             switch (m_stage)
             {
-                case "Terrace":
+                case Stage.Terrace:
                     FrameImage(m_imgScene, 540, 1200, 4860 + 240 * q);
                     break;
-                case "Fan":
+                case Stage.Fan:
                     FrameImage(m_imgCast, 540 - 7*q, 1222 + 57*q, 1228 + 37*q);
                     if (t > 1.55f && m_imgPrint.gameObject.activeSelf) m_imgPrint.gameObject.SetActive(false);
                     m_textSceneTitle.color = new Color(.31f, .12f, .19f, Mathf.SmoothStep(0,1,t/.25f));
                     m_textSceneCaption.color = new Color(.31f, .12f, .19f, Mathf.SmoothStep(0,1,(t-2.74f)/.24f));
-                    m_textSceneTitle.text = G.R(t < 1.49f ? 51000665 : 51000666);
-                    m_textSceneCaption.text = t > 2.74f ? G.R(51000667) : "";
+                    m_textSceneTitle.text = ShotText(t < 1.49f ? m_current.TitleTextId : m_current.LaterTitleTextId);
+                    m_textSceneCaption.text = t > 2.74f ? ShotText(m_current.LaterCaptionTextId) : "";
                     break;
-                case "Sign":
+                case Stage.Sign:
                     if (m_hintExpires > 0 && m_clock >= m_hintExpires)
                     {
                         m_hintExpires = 0;
-                        m_textSceneCaption.text = G.R(m_ink == null ? 51000668 : 51000673);
+                        m_textSceneCaption.text = ShotText(SignShot(m_ink).CaptionTextId);
                     }
                     break;
-                case "Flower": m_pad.Reveal(q); break;
-                case "Selfie":
+                case Stage.Flower: m_pad.Reveal(q); break;
+                case Stage.Selfie:
                     m_rimgSelfie.rectTransform.localScale = Vector3.one * (1.08f - .08f*q);
                     break;
             }
@@ -150,33 +147,34 @@ namespace GameLogic
         {
             m_ink = ink;
             m_data.Draft.RememberInk(m_row.Choices[m_choice], ink, false);
-            m_textSceneTitle.text = G.R(ink == null ? m_row.Title : 51000672);
-            m_textSceneCaption.text = G.R(ink == null ? 51000668 : 51000673);
+            var shot = SignShot(ink);
+            m_textSceneTitle.text = ink == null ? G.R(m_row.TitleTextId) : ShotText(shot.TitleTextId);
+            m_textSceneCaption.text = ShotText(shot.CaptionTextId);
             m_btnStarAction.gameObject.SetActive(true);
             m_btnStarAction.transform.localPosition = Vector3.down * 856;
-            m_textStarAction.text = G.R(ink == null ? 51000669 : 51000671);
+            m_textStarAction.text = ShotText(shot.ActionTextId);
             m_btnStarAlt.gameObject.SetActive(ink != null);
-            m_textStarAlt.text = G.R(51000670);
+            m_textStarAlt.text = ShotText(shot.AltTextId);
         }
 
         void SignOrPose()
         {
-            if (m_pad.Writing) { SigningHint(51000682); return; }
-            Enter(m_ink == null ? "Flower" : "Selfie");
+            if (m_pad.Writing) { SigningHint(StarSigningPad.TEXT_LIFT_PEN); return; }
+            Enter(m_ink == null ? Stage.Flower : Stage.Selfie);
         }
 
         void FinishFlower()
         {
             m_ink = ScheduleInk.Flower;
-            Enter("Sign");
+            Enter(Stage.Sign);
             Sound(1100207);
         }
 
         void ResetSignature()
         {
-            if (m_pad != null && m_pad.Writing) { SigningHint(51000682); return; }
+            if (m_pad != null && m_pad.Writing) { SigningHint(StarSigningPad.TEXT_LIFT_PEN); return; }
             m_ink = null;
-            Enter("Sign");
+            Enter(Stage.Sign);
         }
 
         void ReleaseSelfie()

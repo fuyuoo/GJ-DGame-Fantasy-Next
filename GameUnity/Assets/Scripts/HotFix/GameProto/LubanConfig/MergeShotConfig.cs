@@ -24,11 +24,29 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
         Id = _buf.ReadInt();
         ScheduleId = _buf.ReadInt();
         ScheduleId_Ref = null;
-        Stage = _buf.ReadString();
+        Stage = (MergeShotStage)_buf.ReadInt();
         Image = _buf.ReadString();
         Duration = _buf.ReadInt();
         Music = _buf.ReadInt();
+        Music_Ref = null;
         Sound = _buf.ReadInt();
+        Sound_Ref = null;
+        TitleTextId = _buf.ReadInt();
+        TitleTextId_Ref = null;
+        CaptionTextId = _buf.ReadInt();
+        CaptionTextId_Ref = null;
+        LineTextId = _buf.ReadInt();
+        LineTextId_Ref = null;
+        NoteTextId = _buf.ReadInt();
+        NoteTextId_Ref = null;
+        ActionTextId = _buf.ReadInt();
+        ActionTextId_Ref = null;
+        AltTextId = _buf.ReadInt();
+        AltTextId_Ref = null;
+        LaterTitleTextId = _buf.ReadInt();
+        LaterTitleTextId_Ref = null;
+        LaterCaptionTextId = _buf.ReadInt();
+        LaterCaptionTextId_Ref = null;
     }
 
     public static MergeShotConfig DeserializeMergeShotConfig(ByteBuf _buf)
@@ -48,7 +66,7 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
     /// <summary>
     /// 交互或镜头类型
     /// </summary>
-    public string Stage;
+    public MergeShotStage Stage;
     /// <summary>
     /// 图层地址
     /// </summary>
@@ -61,10 +79,52 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
     /// 音乐零为延续
     /// </summary>
     public int Music;
+    public SoundConfig Music_Ref;
     /// <summary>
     /// 音效零为无
     /// </summary>
     public int Sound;
+    public SoundConfig Sound_Ref;
+    /// <summary>
+    /// 标题
+    /// </summary>
+    public int TitleTextId;
+    public TextConfig TitleTextId_Ref;
+    /// <summary>
+    /// 说明或对白
+    /// </summary>
+    public int CaptionTextId;
+    public TextConfig CaptionTextId_Ref;
+    /// <summary>
+    /// 台词
+    /// </summary>
+    public int LineTextId;
+    public TextConfig LineTextId_Ref;
+    /// <summary>
+    /// 提示
+    /// </summary>
+    public int NoteTextId;
+    public TextConfig NoteTextId_Ref;
+    /// <summary>
+    /// 主按钮
+    /// </summary>
+    public int ActionTextId;
+    public TextConfig ActionTextId_Ref;
+    /// <summary>
+    /// 次按钮
+    /// </summary>
+    public int AltTextId;
+    public TextConfig AltTextId_Ref;
+    /// <summary>
+    /// 对白后段标题
+    /// </summary>
+    public int LaterTitleTextId;
+    public TextConfig LaterTitleTextId_Ref;
+    /// <summary>
+    /// 对白后段说明
+    /// </summary>
+    public int LaterCaptionTextId;
+    public TextConfig LaterCaptionTextId_Ref;
 
     public const int __ID__ = 465762580;
     public override int GetTypeId() => __ID__;
@@ -72,6 +132,16 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
     public  void ResolveRef(Tables tables)
     {
         ScheduleId_Ref = tables.TbMergeScheduleConfig.GetOrDefaultNoStatic(ScheduleId);
+        Music_Ref = tables.TbSoundConfig.GetOrDefaultNoStatic(Music);
+        Sound_Ref = tables.TbSoundConfig.GetOrDefaultNoStatic(Sound);
+        TitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(TitleTextId);
+        CaptionTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(CaptionTextId);
+        LineTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(LineTextId);
+        NoteTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(NoteTextId);
+        ActionTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(ActionTextId);
+        AltTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(AltTextId);
+        LaterTitleTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(LaterTitleTextId);
+        LaterCaptionTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(LaterCaptionTextId);
     }
 
     private void CopyToBase(MergeShotConfig other)
@@ -83,6 +153,14 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
         other.Duration = Duration;
         other.Music = Music;
         other.Sound = Sound;
+        other.TitleTextId = TitleTextId;
+        other.CaptionTextId = CaptionTextId;
+        other.LineTextId = LineTextId;
+        other.NoteTextId = NoteTextId;
+        other.ActionTextId = ActionTextId;
+        other.AltTextId = AltTextId;
+        other.LaterTitleTextId = LaterTitleTextId;
+        other.LaterCaptionTextId = LaterCaptionTextId;
     }
 
 
@@ -117,6 +195,14 @@ public sealed partial class MergeShotConfig : Luban.BeanBase
         + "Duration:" + Duration + ","
         + "Music:" + Music + ","
         + "Sound:" + Sound + ","
+        + "TitleTextId:" + TitleTextId + ","
+        + "CaptionTextId:" + CaptionTextId + ","
+        + "LineTextId:" + LineTextId + ","
+        + "NoteTextId:" + NoteTextId + ","
+        + "ActionTextId:" + ActionTextId + ","
+        + "AltTextId:" + AltTextId + ","
+        + "LaterTitleTextId:" + LaterTitleTextId + ","
+        + "LaterCaptionTextId:" + LaterCaptionTextId + ","
         + "}";
     }
 }

@@ -326,209 +326,80 @@ public sealed partial class OnlineMergeBoardTests
     [UnityTest]
     public IEnumerator PlayerCompletesDayOneByProductionAlone() => Run(PlayOnline(CompleteDayOneByProduction));
 
+    /// <summary>
+    /// 联机签名与重登（spec #434，合并原第 2、3、4 天三条）：快进到第 3 天（GM 放棋子、交付、拍照、领取，联机夹具以 Develop 启动、接受 GM），
+    /// 经界面签三笔并拍照；服务器确认后重登回到待领结算，成片与笔迹不变、重拍被拒；经界面领取后快进到第 5 天，
+    /// 重登后相册四张照片按经营日排列，第 3 天的笔迹字节与签名时一致；服务器没有拒绝，按同一批指令重放的摘要与服务器一致。
+    /// </summary>
     [UnityTest]
-    public IEnumerator PlayerCompletesDayTwoByProductionAlone() => Run(PlayOnline(CompleteDayTwoByProduction));
+    public IEnumerator PlayerSignsOnlineAndKeepsTheAlbumAcrossRelogins() => Run(PlayOnline(SignAndKeepTheAlbum));
 
-    [UnityTest]
-    public IEnumerator PlayerCompletesDayThreeWithInk() => Run(PlayOnline(SigningAndRelogin));
-
-    [UnityTest]
-    public IEnumerator PlayerCompletesDayFourWithCampaign() => Run(PlayOnline(CampaignAndRelogin));
-
-    static IEnumerator CampaignAndRelogin(OnlineFixture online)
-    {
-        yield return online.Login();
-        var opening = online.OpeningState;
-        var route = new CampaignRoute { Session = online.BoardSession };
-        yield return route.ReachFourth();
-        yield return route.Orders();
-        yield return route.Start(false);
-        yield return route.Press("m_btnTone0");
-        yield return route.Press("m_btnStarAction");
-        yield return route.Retest(1);
-        yield return route.Spray(true);
-        var first = SignedImage("m_rimgSelfie");
-        yield return route.Retest(2);
-        yield return route.Spray(false);
-        var preview = SignedImage("m_rimgSelfie");
-        Assert.IsFalse(first.SequenceEqual(preview));
-        yield return route.Press("m_btnShutter");
-        var rule = route.Session.Rules.Schedules[4];
-        Assert.IsTrue(MergeGame.HasPendingPhoto(route.Session.State));
-        yield return Relogin();
-        yield return WaitFor(()=>Exists("m_rimgPhotograph"),"待领取品牌照");
-        Assert.IsTrue(preview.SequenceEqual(SignedImage()));
-        Assert.AreEqual(rule.Choices[2],route.Session.State.Photos[3].Choice);
-        Assert.AreEqual(route.BeforeDiamonds,route.Session.State.Diamond);
-        Assert.IsTrue(route.Session.TrySubmit(MergeCommand.RecordSchedulePhoto(4,rule.Id,rule.Choices[0]),out var rejected));
-        Assert.AreEqual(MergeRejection.ScheduleNotReady,rejected);
-        yield return PlayStep(route.Session,MergeCommand.ClaimScheduleReward(4,rule.Id));
-        yield return Relogin();
-        route.CheckRewards();
-        Assert.IsTrue(route.Session.TrySubmit(MergeCommand.ClaimScheduleReward(4,rule.Id),out var again));
-        Assert.AreEqual(MergeRejection.DayRewardNotReady,again);
-        yield return route.Album(preview);
-        yield return route.Press("m_btnStarAlt");
-        yield return route.Press("m_btnStarAction");
-        var played = online.Commits.Select(c=>c.Command).ToArray();
-        Assert.IsFalse(played.Any(c=>c.IsGm));
-        Assert.AreEqual(13,played.Count(c=>c.Kind==MergeCommandType.DeliverOrder));
-        Assert.AreEqual(4,played.Count(c=>c.Kind==MergeCommandType.RecordSchedulePhoto));
-        Assert.AreEqual(4,played.Count(c=>c.Kind==MergeCommandType.ClaimScheduleReward));
-        Assert.AreEqual(1,played.Count(c=>c.Kind==MergeCommandType.BuyStamina));
-        Assert.That(online.ServerRejections,Is.All.EqualTo((int)MergeRejection.None));
-        var replay = MergeGame.Restore(route.Session.Rules,opening);
-        foreach (var item in online.Sent) replay.Submit(item.Value.Command,item.Key,item.Value.Time);
-        Assert.AreEqual(online.ConfirmedDigest,replay.ComputeStateDigest(online.Confirmed));
-        Assert.AreEqual(online.Confirmed,online.Commits.Count);
-        Assert.AreEqual(0,route.Session.PendingCount);
-
-        IEnumerator Relogin()
-        {
-            yield return WaitFor(()=>online.Confirmed==online.Commits.Count && route.Session.PendingCount==0,"等待服务器确认",60);
-            var saved = online.ConfirmedState;
-            LoginNetMgr.Instance.ReturnToLogin();
-            yield return WaitFor(()=>Exists("m_btnOpenLogin"),"返回登录");
-            yield return online.SignIn();
-            yield return WaitFor(()=>Exists("MergeCell0"),"同账号重新登录");
-            route.Session = OnlineSession();
-            yield return OpenBoard(route.Session);
-            AssertServerMatchesPrediction(route.Session,saved,"品牌照和往期收藏从服务器恢复");
-            CollectionAssert.AreEqual(route.Previous,route.Session.State.Photos.Take(3));
-        }
-    }
-
-    static IEnumerator SigningAndRelogin(OnlineFixture online)
+    private static IEnumerator SignAndKeepTheAlbum(OnlineFixture online)
     {
         yield return online.Login();
         var opening = online.OpeningState;
         var session = online.BoardSession;
-        yield return ProductionUntil(session, 3);
-        var firstTwo = session.State.Photos.ToArray();
-        Assert.AreEqual(2, firstTwo.Length);
-        while (!MergeGame.SchedulePrepared(session.Rules, session.State))
-        {
-            Assert.Less(online.Commits.Count, 500);
-            var step = ProductionStepPicker.Next(session.Rules, session.Project());
-            Assert.IsTrue(step.HasValue);
-            yield return PlayStep(session, step.Value);
-        }
-        IEnumerator Press(string name)
-        {
-            yield return WaitFor(() => Exists(name), name);
-            yield return null;
-            var target = Find(name);
-            ScreenPointer.Press(ScreenCenter(target), target).Release();
-            yield return null;
-        }
-        IEnumerator Relogin()
-        {
-            yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
-                "等待权威确认", 60);
-            var saved = online.ConfirmedState;
-            LoginNetMgr.Instance.ReturnToLogin();
-            yield return WaitFor(() => Exists("m_btnOpenLogin"), "重新登录");
-            yield return online.SignIn();
-            yield return WaitFor(() => Exists("MergeCell0"), "原账号返回");
-            session = OnlineSession();
-            yield return OpenBoard(session);
-            AssertServerMatchesPrediction(session, saved, "原账号权威状态");
-            CollectionAssert.AreEqual(firstTwo, session.State.Photos.Take(2));
-        }
-        yield return Press("m_btnStarEntry");
-        yield return Press("m_btnStarSkip");
-        yield return WaitFor(() => Exists("m_rectSigning"), "双袋签名");
+        FastForwardTo(session, 3, ForwardStop.AllOrders);
+        yield return SkipForwardedPresentation();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_rectSigning"), "跳过到签名板");
         yield return null;
-        for (int i = 0; i < 3; i++) yield return DrawSigningMark(i);
-        yield return Press("m_btnStarAction");
-        yield return WaitFor(() => Exists("m_rimgSelfie"), "自绘合影");
+        for (int stroke = 0; stroke < 3; stroke++)
+            yield return DrawSigningMark(stroke);
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");
         var original = SignedImage("m_rimgSelfie");
-        yield return Press("m_btnShutter");
-        Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
-        var signed = session.State.Photos[2];
-        Assert.IsFalse(signed.Ink.IsFlower);
-        CollectionAssert.AreEqual(new[]{0,0,1}, signed.Ink.Unpack().Select(s => s.Side));
-        yield return Relogin();
-        yield return WaitFor(() => Exists("m_rimgPhotograph"), "待领合影自动恢复");
-        Assert.IsTrue(signed.Ink.Equals(session.State.Photos[2].Ink));
-        Assert.IsTrue(original.SequenceEqual(SignedImage()));
-        Assert.IsTrue(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, signed.ScheduleId, signed.Choice, signed.Ink),
-            out var duplicate));
-        Assert.AreEqual(MergeRejection.ScheduleNotReady, duplicate);
-        yield return PlayStep(session, MergeCommand.ClaimScheduleReward(3, signed.ScheduleId));
-        yield return Relogin();
-        Assert.AreEqual(4,session.State.Day);
-        Assert.IsFalse(MergeGame.HasPendingPhoto(session.State));
-        Assert.IsTrue(signed.Ink.Equals(session.State.Photos[2].Ink));
-        Assert.IsTrue(session.TrySubmit(MergeCommand.ClaimScheduleReward(3, signed.ScheduleId), out var again));
-        Assert.AreEqual(MergeRejection.DayRewardNotReady, again);
-        yield return Press("m_btnDay");
-        yield return new WaitForSecondsRealtime(.5f);
-        yield return Press("m_btnStarAlbum");
-        yield return Press("m_btnAlbumSlot2");
-        Assert.IsTrue(original.SequenceEqual(SignedImage()));
-        Assert.IsFalse(online.Commits.Any(c => c.Command.IsGm));
-        Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None));
-        var replay = MergeGame.Restore(session.Rules, opening);
-        foreach (var item in online.Sent) replay.Submit(item.Value.Command, item.Key, item.Value.Time);
-        Assert.AreEqual(online.ConfirmedDigest, replay.ComputeStateDigest(online.Confirmed));
-        yield return Press("m_btnStarAlt");
-        yield return Press("m_btnStarAction");
-    }
+        yield return PressStar("m_btnShutter");
+        Assert.That(MergeGame.HasPendingPhoto(session.State), Is.True);
+        var signed = session.State.Photos.Last();
+        Assert.That(signed.Day, Is.EqualTo(3));
+        Assert.That(signed.Ink.Unpack().Select(stroke => stroke.Side), Is.EqualTo(new[] { 0, 0, 1 }), "两笔在左袋、一笔在右袋");
+        var ink = signed.Ink.Copy();
 
-    static IEnumerator CompleteDayTwoByProduction(OnlineFixture online)
-    {
-        yield return CompleteDayOneByProduction(online);
-        var session = online.BoardSession;
-        var opening = online.OpeningState;
-        var debut = session.State.Photos.Single();
-        int start = online.Commits.Count;
-        while (session.State.Day == 2)
-        {
-            Assert.Less(online.Commits.Count - start, 200, "第二日生产未结束");
-            var step = ProductionStepPicker.Next(session.Rules, session.Project());
-            Assert.IsTrue(step.HasValue);
-            yield return PlayStep(session, step.Value);
-            if (step.Value.Kind == MergeCommandType.RecordSchedulePhoto)
-            {
-                yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
-                    "等待生活照确认后退出", 60);
-                yield return SignBackIn();
-                yield return WaitFor(() => Exists("m_rimgPhotograph"), "重登自动回到待领生活照");
-                Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
-                Assert.IsFalse(Exists("m_btnGlasses"));
-            }
-        }
-        yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
-            "第二日领取确认", 60);
-        var commands = online.Commits.Skip(start).Select(c => c.Command).ToArray();
-        Assert.IsFalse(commands.Any(c => c.IsGm));
-        Assert.AreEqual(1, commands.Count(c => c.Kind == MergeCommandType.RecordSchedulePhoto));
-        Assert.AreEqual(1, commands.Count(c => c.Kind == MergeCommandType.ClaimScheduleReward));
-        Assert.AreEqual(3, session.State.Day);
-        Assert.AreEqual(2, session.State.Photos.Count);
-        Assert.AreEqual(debut, session.State.Photos[0]);
-        Assert.IsFalse(MergeGame.HasPendingPhoto(session.State));
-        Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None));
-        var replay = MergeGame.Restore(session.Rules, opening);
-        foreach (var item in online.Sent) replay.Submit(item.Value.Command, item.Key, item.Value.Time);
-        Assert.AreEqual(online.ConfirmedDigest, replay.ComputeStateDigest(online.Confirmed));
-        AssertServerMatchesPrediction(session, online.ConfirmedState, "两份照片及奖励已确认");
-        yield return SignBackIn();
-        Assert.AreEqual(3, session.State.Day);
-        Assert.IsFalse(Exists("m_rimgPhotograph"));
-        AssertOrderBar(session);
+        yield return Relogin("待领结算从服务器恢复");
+        yield return WaitFor(() => Exists("m_rimgPhotograph"), "重登回到待领结算");
+        Assert.That(SignedImage(), Is.EqualTo(original), "成片不变");
+        Assert.That(session.State.Photos.Last().Ink.Copy(), Is.EqualTo(ink), "笔迹字节不变");
+        Assert.That(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, signed.Choice, signed.Ink), out var duplicate), Is.True);
+        Assert.That(duplicate, Is.EqualTo(MergeRejection.ScheduleNotReady), "当天已有照片，重拍被拒");
+        yield return PlayStep(session, MergeCommand.ClaimDayReward());
+        Assert.That(session.State.Day, Is.EqualTo(4));
 
-        IEnumerator SignBackIn()
+        FastForwardTo(session, 5);
+        yield return SkipForwardedPresentation();
+        yield return Relogin("四张照片从服务器恢复");
+        Assert.That(session.State.Day, Is.EqualTo(5));
+        Assert.That(session.State.Photos.Select(photo => photo.Day), Is.EqualTo(new[] { 1, 2, 3, 4 }), "相册按经营日排列");
+        Assert.That(session.State.Photos[2].Ink.Copy(), Is.EqualTo(ink), "第 3 天的笔迹字节与签名时一致");
+        yield return PressStar("m_btnDay");
+        yield return PressStar("m_btnStarAlbum");
+        yield return WaitFor(() => Exists("m_rimgThumb3"), "相册四张照片");
+        Assert.That(Enumerable.Range(0, 4).All(i => Exists("m_rimgThumb" + i)), Is.True, "前四格都有照片");
+        yield return PressStar("m_btnAlbumSlot2");
+        Assert.That(SignedImage(), Is.EqualTo(original), "相册第 3 张是签名合影");
+        yield return PressStar("m_btnStarAlt");
+        yield return PressStar("m_btnStarAction");
+
+        Assert.That(online.Commits.Any(commit => commit.Command.IsGm), Is.True, "快进经 GM 指令");
+        Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
+        var replay = MergeGame.Restore(session.Rules, opening);
+        // 联机夹具以 Develop 启动，服务器接受 GM；本地重放同样放行 GM。
+        foreach (var item in online.Sent)
+            replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
+        Assert.That(replay.ComputeStateDigest(online.Confirmed), Is.EqualTo(online.ConfirmedDigest), "按同一批指令重放的摘要与服务器一致");
+
+        IEnumerator Relogin(string because)
         {
+            yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0, "等待服务器确认", 60);
             var saved = online.ConfirmedState;
             LoginNetMgr.Instance.ReturnToLogin();
-            yield return WaitFor(() => Exists("m_btnOpenLogin"), "退出到登录页");
+            yield return WaitFor(() => Exists("m_btnOpenLogin"), "返回登录页");
             yield return online.SignIn();
-            yield return WaitFor(() => Exists("MergeCell0"), "使用原账号登录");
+            yield return WaitFor(() => Exists("MergeCell0"), "同账号重新登录");
             session = OnlineSession();
             yield return OpenBoard(session);
-            AssertServerMatchesPrediction(session, saved, "重登读取退出前的权威快照");
+            AssertServerMatchesPrediction(session, saved, because);
         }
     }
 
@@ -1203,7 +1074,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(played.Count(command => command.Kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(rules.Days[0].OrderIds.Count), "第 1 天每个订单交付一次");
         Assert.That(played.Count(command => command.Kind == MergeCommandType.RecordSchedulePhoto), Is.EqualTo(1));
-        Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimScheduleReward), Is.EqualTo(1));
+        Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
         Assert.That(session.State.Day, Is.EqualTo(2), "日奖励领取、领取表现播完后进入第 2 天");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
             "全部指令得到服务器确认，待确认队列清空", 60);
@@ -1907,7 +1778,7 @@ public sealed partial class OnlineMergeBoardTests
         var dayCommands = commits.Skip(beforeDay).Select(commit => commit.Command.Kind).ToArray();
         Assert.That(dayCommands.Count(kind => kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(session.Rules.Days[day - 1].OrderIds.Count), "当天每个订单交付一次");
-        var claimKind = session.Rules.Schedules.ContainsKey(day) ? MergeCommandType.ClaimScheduleReward : MergeCommandType.ClaimDayReward;
+        const MergeCommandType claimKind = MergeCommandType.ClaimDayReward;
         Assert.That(dayCommands.Count(kind => kind == claimKind), Is.EqualTo(1));
         yield return WaitFor(() => online.Confirmed == commits.Count, "交付订单和领取日奖励全部得到服务器确认", 60);
         Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]

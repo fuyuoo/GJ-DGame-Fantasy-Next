@@ -254,7 +254,8 @@ namespace GameLogic
                 }
                 case MergeEventKind.DayAdvanced:
                 {
-                    if (command.Kind == MergeCommandType.ClaimScheduleReward)
+                    // 日程日的日奖励在日程窗口的结算里领，不再弹奖励弹窗。
+                    if (m_session.Rules.Schedules.ContainsKey(item.FinishedDay))
                     {
                         MergeSounds.PlayUI(SOUND_DAY_RELEASE);
                         land();
@@ -369,7 +370,7 @@ namespace GameLogic
         private RewardOrigins OriginsOf(MergeCommand command) => command.Kind switch
         {
             MergeCommandType.DeliverOrder => m_orderOrigins.TryGetValue(command.A, out var order) ? order : null,
-            MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward => m_claimOrigins,
+            MergeCommandType.ClaimDayReward => m_claimOrigins,
             _ => null
         };
 

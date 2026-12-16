@@ -203,7 +203,7 @@ namespace GameLogic
             m_lobby = null;
             if (!m_viewLogic.Session.Rules.Schedules.TryGetValue(day, out var schedule)) return;
             foreach (var shot in TbMergeShotConfig.DataList)
-                if (shot.ScheduleId == schedule.Id && shot.Stage == "Result")
+                if (shot.ScheduleId == schedule.Id && shot.Stage == MergeShotStage.Result)
                 {
                     m_lobby = SoundConfigMgr.Instance.Play(shot.Music, DGame.AudioType.Music, false, false);
                     if (m_lobby != null) m_lobby.IsLoop = true;

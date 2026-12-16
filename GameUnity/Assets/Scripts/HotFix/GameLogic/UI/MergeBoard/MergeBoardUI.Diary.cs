@@ -1,3 +1,4 @@
+using System.Linq;
 using DG.Tweening;
 using DGame.SharedGameplay;
 using GameProto;
@@ -9,7 +10,7 @@ namespace GameLogic
     public partial class MergeBoardUI
     {
         private const int TEXT_DIARY_PREVIEW = 51000722;
-        private const int TEXT_DIARY_REMAINING = 51000723;
+        internal const int TEXT_DIARY_REMAINING = 51000723;
         private const int TEXT_DIARY_ALBUM = 51000613;
         private const int TEXT_DIARY_CONTINUE = 51000621;
 
@@ -64,8 +65,8 @@ namespace GameLogic
             m_diaryEntryDay = data.Day;
             m_rectDiaryEntry.localScale = m_rectOrders.localScale;
             m_rectDiaryEntry.position = m_rectOrders.TransformPoint(new Vector3(0, 145));
-            m_textDiaryTitle.text = G.R(schedule.Title);
-            m_textStarEntry.text = G.R(pendingPhoto ? TEXT_DIARY_CONTINUE : schedule.Entry);
+            m_textDiaryTitle.text = G.R(schedule.TitleTextId);
+            m_textStarEntry.text = G.R(pendingPhoto ? TEXT_DIARY_CONTINUE : schedule.EntryTextId);
             ShowDiaryPortrait(schedule);
             if (!entering)
                 return;
@@ -215,16 +216,18 @@ namespace GameLogic
                 return;
             ReleaseDiaryPortrait();
             m_diaryPortraitId = schedule.Id;
-            var (asset, top, size, tint) = schedule.Template switch
+            // 头像取该日程某个镜头的原画（镜头表），裁切位置和底色是入口卡片的版式。
+            (MergeShotStage? Stage, float Top, float Size, Color32 Tint) look = schedule.Template switch
             {
-                "Concert" => ("StarDebut_huddle", .215f, 629f, new Color32(239, 229, 255, 255)),
-                "Toast" => ("StarPicnic_talk", .308f, 629f, new Color32(255, 240, 223, 255)),
-                "Signing" => ("StarSigning_fan", .251f, 550f, new Color32(255, 231, 241, 255)),
-                "Campaign" => ("StarCampaign_reveal", .208f, 550f, new Color32(231, 247, 255, 255)),
+                MergeScheduleTemplate.Concert => (MergeShotStage.Huddle, .215f, 629f, new Color32(239, 229, 255, 255)),
+                MergeScheduleTemplate.Toast => (MergeShotStage.Chat, .308f, 629f, new Color32(255, 240, 223, 255)),
+                MergeScheduleTemplate.Signing => (MergeShotStage.Fan, .251f, 550f, new Color32(255, 231, 241, 255)),
+                MergeScheduleTemplate.Campaign => (MergeShotStage.Reveal, .208f, 550f, new Color32(231, 247, 255, 255)),
                 _ => (null, 0f, 629f, new Color32(239, 229, 255, 255))
             };
-            m_diaryPortrait = asset == null ? null : GameModule.ResourceModule.LoadAsset<Sprite>(asset);
-            SetDiaryPortrait(m_rimgDiaryPortrait, m_imgDiaryTint, m_imgDiaryFade, top, size, tint);
+            var asset = TbMergeShotConfig.DataList.FirstOrDefault(s => s.ScheduleId == schedule.Id && s.Stage == look.Stage)?.Image;
+            m_diaryPortrait = string.IsNullOrEmpty(asset) ? null : GameModule.ResourceModule.LoadAsset<Sprite>(asset);
+            SetDiaryPortrait(m_rimgDiaryPortrait, m_imgDiaryTint, m_imgDiaryFade, look.Top, look.Size, look.Tint);
         }
 
         private void SetDiaryPortrait(RawImage picture, Image background, Image fade, float top, float width, Color tint)

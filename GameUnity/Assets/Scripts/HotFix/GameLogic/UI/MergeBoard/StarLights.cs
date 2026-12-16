@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
@@ -15,11 +16,12 @@ namespace GameLogic
         private Color m_tone, m_light;
         private Color[] m_palette;
         private bool m_front;
-        private string m_stage;
+        // 相册网格与相册照片也按结算镜头绘制。
+        private Stage m_stage;
         private float m_time;
         private int m_index;
 
-        public void Draw(string stage, float seconds, Color[] tones, Color light, int index, bool front)
+        public void Draw(Stage stage, float seconds, Color[] tones, Color light, int index, bool front)
         {
             m_daylight = false;
             m_front = front;
@@ -73,7 +75,7 @@ namespace GameLogic
 
         void Wings(VertexHelper v)
         {
-            bool lit = m_stage == "Ignite";
+            bool lit = m_stage == Stage.Ignite;
             float beat = .5f + .5f * Mathf.Sin(4 * m_time);
             Glow(v, 540, 555, 490, Alpha(m_tone, .4f + beat * .17f));
             int n = v.currentVertCount;
@@ -117,7 +119,7 @@ namespace GameLogic
         float m_progress;
 
         float m_first, m_second;
-        public void Sunlight(string stage, float clock, float progress, float first, float second)
+        public void Sunlight(Stage stage, float clock, float progress, float first, float second)
         {
             m_first = first;
             m_second = second;
@@ -133,9 +135,11 @@ namespace GameLogic
             var sun = new Color(1, .82f, .53f, .4f);
             var shade = new Color(.17f, .09f, .11f, .76f);
             Glow(v, 60 + 58 * Mathf.Sin(m_time), 59, 657, sun, false, 32);
-            if (m_stage is "Toast" or "Chat" or "Cafe" or "Selfie" or "Sign" or "Flower" or "Fan" or "Terrace" or "Campaign" or "Fitting" or "Bottle" or "Shop")
+            if (m_stage is Stage.Toast or Stage.Chat or Stage.Cafe or Stage.Selfie or Stage.Sign or Stage.Flower or Stage.Fan
+                or Stage.Terrace or Stage.Campaign or Stage.Fitting or Stage.Bottle or Stage.Shop)
                 Shade(v, 0, 880, shade, Alpha(shade, 0));
-            if (m_stage is "Result" or "Album" or "Grid" or "Toast" or "Selfie" or "Sign" or "Flower" or "Campaign" or "Fitting" or "Bottle")
+            if (m_stage is Stage.Result or Stage.Toast or Stage.Selfie or Stage.Sign or Stage.Flower or Stage.Campaign
+                or Stage.Fitting or Stage.Bottle)
                 Shade(v, 1350, 2400, Alpha(shade, 0), shade);
             for (int i = 1; i <= 34; i++)
             {
@@ -144,7 +148,7 @@ namespace GameLogic
                 Glow(v, x, y, 18 + 29 * Seed(i + 41), Alpha(sun, .22f));
                 Glow(v, x, y, 6 + 4 * Mathf.Sin(m_time + i), new Color(1, .92f, .79f, .8f), true);
             }
-            if (m_stage is "Chat" or "Fan" or "Reveal")
+            if (m_stage is Stage.Chat or Stage.Fan or Stage.Reveal)
             {
                 void Bubble(float x, float y, float half, int side, float opacity)
                 {
@@ -154,7 +158,7 @@ namespace GameLogic
                     Glow(v, x + half, y, 60, cream, true, 32);
                     Band(v, x + side * 196, y + 59, x + side * 196, y + 88, 22, 0, cream, cream);
                 }
-                if (m_stage == "Reveal")
+                if (m_stage == Stage.Reveal)
                 {
                     if (m_elapsed >= 1.26f)
                     {
@@ -167,7 +171,7 @@ namespace GameLogic
                         Bubble(540, 395, 154, 1, 1);
                     }
                 }
-                else if (m_stage == "Fan")
+                else if (m_stage == Stage.Fan)
                 {
                     Bubble(640, 251, 304, 1, m_first);
                     Bubble(425, 436, 286, -1, m_second);
@@ -178,17 +182,17 @@ namespace GameLogic
                     Bubble(688, 661, 261, 1, m_second);
                 }
             }
-            if (m_stage is "Selfie" or "Campaign")
+            if (m_stage is Stage.Selfie or Stage.Campaign)
             {
                 Glow(v, 540, 1791, 72, Color.white, true, 48);
                 Glow(v, 540, 1791, 66, shade, true, 48);
                 Glow(v, 540, 1791, 55, Color.white, true, 48);
             }
-            if (m_stage is "Toast" or "Selfie" or "Campaign")
+            if (m_stage is Stage.Toast or Stage.Selfie or Stage.Campaign)
             {
                 for (int dir = -1; dir <= 1; dir += 2)
                 {
-                    float y = m_stage == "Toast" ? 1190 + 524 * dir : 1011 + 473 * dir;
+                    float y = m_stage == Stage.Toast ? 1190 + 524 * dir : 1011 + 473 * dir;
                     for (int side = -1; side <= 1; side += 2)
                     {
                         float x = 540 + side * 469;
@@ -197,11 +201,11 @@ namespace GameLogic
                     }
                 }
             }
-            if (m_stage == "Cheers")
+            if (m_stage == Stage.Cheers)
                 Glow(v, 540, 835, 310 + m_progress * 110, Color.white, false, 32);
-            if (m_stage == "Fitting") ShadeSwatches(v);
-            if (m_stage == "Bottle") PumpHalo(v);
-            if (m_stage == "Mist") Perfume(v);
+            if (m_stage == Stage.Fitting) ShadeSwatches(v);
+            if (m_stage == Stage.Bottle) PumpHalo(v);
+            if (m_stage == Stage.Mist) Perfume(v);
         }
 
         protected override void OnPopulateMesh(VertexHelper v)
@@ -209,16 +213,16 @@ namespace GameLogic
             v.Clear();
             if (m_daylight) { Cafe(v); return; }
             if (m_palette == null) return;
-            if (m_stage is "Choose" or "Ignite")
+            if (m_stage is Stage.Choose or Stage.Ignite)
             {
                 if (m_front) Wings(v);
                 return;
             }
-            if (m_stage is "Backstage" or "Result" or "Album" or "Grid")
+            if (m_stage is Stage.Backstage or Stage.Result)
             {
                 if (!m_front) return;
                 Color night = new Color(.085f, .035f, .19f, 1);
-                if (m_stage == "Backstage")
+                if (m_stage == Stage.Backstage)
                 {
                     Shade(v, 0, 480, night, night);
                     Shade(v, 480, 770, night, Alpha(night, 0));
@@ -245,7 +249,7 @@ namespace GameLogic
                 }
                 return;
             }
-            bool camera = m_stage == "Camera";
+            bool camera = m_stage == Stage.Camera;
             Shade(v, camera ? 1400 : 1740, 2070, Color.clear, new Color(.08f, .035f, .17f, .93f));
             Shade(v, 2070, 2400, new Color(.08f, .035f, .17f, .93f), new Color(.08f, .035f, .17f, .97f));
             for (int i = 1; i <= 97; i++)

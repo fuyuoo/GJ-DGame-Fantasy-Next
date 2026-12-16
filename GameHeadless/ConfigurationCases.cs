@@ -359,9 +359,34 @@ internal static class ConfigurationCases
                     ("ShelfDiscounts", tables => tables.Shop =
                         Shop(shelfDiscounts: [new(3000, 11), new(4000, 20), new(5000, 30), new(6000, 40)])),
                     ("ShopDiamondPrice", tables => tables.Pieces = [Piece(1, mergeResultId: 2), Piece(2, shopDiamondPrice: 5)]))),
+            // 明星日程表（spec #434「规则与存档」）：漏配报缺表；以下各报到具体行。经营日表 3 天，日程只能配在第 1、2 天。
+            Case("config-schedule-missing-table", ["MissingTable TbMergeScheduleConfig"],
+                Assemble(tables => tables.Schedules = null)),
+            Case("config-schedule-duplicate-id", ["Duplicate TbMergeScheduleConfig[81].Id=81"],
+                Schedules(new MergeSchedule(81, 1, [1]), new MergeSchedule(81, 2, [1]))),
+            Case("config-schedule-day-range",
+                ["MissingField TbMergeScheduleConfig[81].Day", "MissingField TbMergeScheduleConfig[81].Day", Accepted],
+                Schedules(new MergeSchedule(81, 0, [1])), Schedules(new MergeSchedule(81, 3, [1])),
+                Schedules(new MergeSchedule(81, 2, [1]))),
+            Case("config-schedule-duplicate-day", ["Duplicate TbMergeScheduleConfig[82].Day=1"],
+                Schedules(new MergeSchedule(81, 1, [1]), new MergeSchedule(82, 1, [1]))),
+            Case("config-schedule-empty-choices", ["MissingField TbMergeScheduleConfig[81].Choices"],
+                Schedules(new MergeSchedule(81, 1, []))),
+            Case("config-schedule-nonpositive-choice",
+                ["MissingField TbMergeScheduleConfig[81].Choices[1]", "MissingField TbMergeScheduleConfig[81].Choices[0]"],
+                Schedules(new MergeSchedule(81, 1, [1, 0])), Schedules(new MergeSchedule(81, 1, [-2]))),
+            Case("config-schedule-duplicate-choice", ["Duplicate TbMergeScheduleConfig[81].Choices[2]=1"],
+                Schedules(new MergeSchedule(81, 1, [1, 2, 1]))),
             Case("config-accepted", [Accepted], Assemble(_ => { }))
         ];
     }
+
+    /// <summary>经营日表 3 天（每天一单 1），明星日程表为 <paramref name="schedules"/>。</summary>
+    private static Func<MergeRules> Schedules(params MergeSchedule[] schedules) => Assemble(tables =>
+    {
+        tables.Days = [new(1, [], [1]), new(2, [], [1]), new(3, [], [1])];
+        tables.Schedules = schedules;
+    });
 
     /// <summary>
     /// 货架用的棋子表与商城表：棋子 3–8 商城钻石价 2（可售），棋子 9 价 0（不上架）；兜底池为
@@ -459,7 +484,8 @@ internal static class ConfigurationCases
         var tables = new MergeRuleSources
         {
             Boards = Board(), Settings = Settings(backpackMaxSlots: 2), Pieces = Pieces(), CellStates = CellStates(),
-            InitialCells = Cells(), BackpackExpansions = Expansions(), Orders = Orders(), Days = Days(), Shop = Shop()
+            InitialCells = Cells(), BackpackExpansions = Expansions(), Orders = Orders(), Days = Days(), Schedules = [],
+            Shop = Shop()
         };
         change(tables);
         return MergeRules.FromTables(tables);

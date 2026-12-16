@@ -362,6 +362,7 @@ internal static class DisposalCases
             BackpackExpansions = [new MergeBackpackExpansion(3, 10), new MergeBackpackExpansion(4, 25)],
             Orders = Orders(),
             Days = Days(),
+            Schedules = [],
             Shop = Shop()
         });
     }

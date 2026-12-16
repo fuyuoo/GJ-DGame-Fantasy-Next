@@ -13,6 +13,13 @@ namespace GameLogic
     public sealed class StarSigningPad : MaskableGraphic, IPointerDownHandler, IDragHandler, IPointerUpHandler,
         IInitializePotentialDragHandler
     {
+        // 签名板的操作提示与日程无关。
+        private const int TEXT_OUTSIDE_POCKET = 51000678;
+        private const int TEXT_INK_FULL = 51000679;
+        private const int TEXT_SIGN_FIRST = 51000681;
+        internal const int TEXT_LIFT_PEN = 51000682;
+        private const int TEXT_PEN_INTERRUPTED = 51000683;
+
         List<Stroke> m_strokes = new();
         Stroke m_pen;
         int m_pointer, m_points;
@@ -57,10 +64,10 @@ namespace GameLogic
             if (m_pen != null || m_preset || data.button != PointerEventData.InputButton.Left) return;
             var p = Position(data);
             int side = Array.FindIndex(StarSigningPrint.Pockets, pocket => pocket.Contains(p));
-            if (side < 0) { Hint(51000678); return; }
+            if (side < 0) { Hint(TEXT_OUTSIDE_POCKET); return; }
             if (m_strokes.Count >= ScheduleInk.MaxStrokes || m_points + 2 > ScheduleInk.MaxPoints)
             {
-                Hint(51000679);
+                Hint(TEXT_INK_FULL);
                 return;
             }
             m_pointer = data.pointerId;
@@ -89,7 +96,7 @@ namespace GameLogic
             if (m_points + points.Count >= ScheduleInk.MaxPoints)
             {
                 CancelPen();
-                Hint(51000679);
+                Hint(TEXT_INK_FULL);
                 return;
             }
             points.Add(new Point(x,y));
@@ -101,7 +108,7 @@ namespace GameLogic
             if (m_pen == null || m_pointer != data.pointerId) return;
             Sample(Position(data));
             if (m_pen == null) return;
-            if (m_pen.Points.Count < 2) { CancelPen(); Hint(51000681); return; }
+            if (m_pen.Points.Count < 2) { CancelPen(); Hint(TEXT_SIGN_FIRST); return; }
             m_points += m_pen.Points.Count;
             m_strokes.Add(m_pen);
             CancelPen();
@@ -122,7 +129,7 @@ namespace GameLogic
 
         void OnApplicationPause(bool pause)
         {
-            if (pause && Writing) { CancelPen(); Hint(51000683); }
+            if (pause && Writing) { CancelPen(); Hint(TEXT_PEN_INTERRUPTED); }
         }
         void OnApplicationFocus(bool focus) => OnApplicationPause(!focus);
 

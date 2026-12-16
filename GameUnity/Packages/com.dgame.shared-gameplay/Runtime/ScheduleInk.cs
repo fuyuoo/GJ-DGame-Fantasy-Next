@@ -13,12 +13,25 @@ namespace DGame.SharedGameplay
     {
         public const int Width = 400, Height = 260, MaxStrokes = 32, MaxPoints = 1024;
         public const int MaxBytes = 3 + 3 * MaxStrokes + 4 * MaxPoints;
-        public const int MaxBatchBytes = 2 * MaxBytes;
+        /// <summary>一批指令里至多几条带笔迹：客户端取批时遇到下一条就截断，Gate 与 Game 按 <see cref="FitsBatch"/> 校验。</summary>
+        public const int MaxPerBatch = 1;
         public static readonly ScheduleInk Flower = new ScheduleInk(new byte[] { 1, 1 });
         readonly byte[] bytes;
         ScheduleInk(byte[] data) => bytes = data;
         public bool IsFlower => bytes[1] == 1;
         public byte[] Copy() => (byte[])bytes.Clone();
+
+        /// <summary>一批指令的笔迹载荷能否提交：每条不超过 <see cref="MaxBytes"/>，非空的至多 <see cref="MaxPerBatch"/> 条。</summary>
+        public static bool FitsBatch(IEnumerable<byte[]> inks)
+        {
+            int inked = 0;
+            foreach (var ink in inks)
+            {
+                if (ink == null || ink.Length == 0) continue;
+                if (ink.Length > MaxBytes || ++inked > MaxPerBatch) return false;
+            }
+            return true;
+        }
 
         public static bool TryRead(byte[] data, out ScheduleInk ink)
         {

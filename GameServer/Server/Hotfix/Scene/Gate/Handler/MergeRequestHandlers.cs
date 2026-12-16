@@ -22,16 +22,10 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
 {
     protected override async FTask Run(Session session, C2G_MergeCommandRequest request, G2C_MergeCommandResponse response, Action reply)
     {
-        long bytes = 0;
-        foreach (var op in request.Commands)
+        if (!ScheduleInk.FitsBatch(request.Commands.Select(op => op.Ink)))
         {
-            int size = op.Ink?.Length ?? 0;
-            bytes += size;
-            if (size > ScheduleInk.MaxBytes || bytes > ScheduleInk.MaxBatchBytes)
-            {
-                response.Status = MergePlayStatus.UnsupportedCommand;
-                return;
-            }
+            response.Status = MergePlayStatus.UnsupportedCommand;
+            return;
         }
         using var result = await MergeGate.Forward(session, MergeGate.ToInner(request));
         MergeGate.Fill(response, result);
