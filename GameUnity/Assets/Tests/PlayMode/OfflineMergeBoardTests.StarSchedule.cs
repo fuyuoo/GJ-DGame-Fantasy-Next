@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -169,8 +170,12 @@ public sealed partial class OfflineMergeBoardTests
             yield return new WaitForSecondsRealtime(1);
             yield return Frame(12);
             Assert.IsTrue(Exists("m_imgStarLock1"));
+            // 未到的日子有日程就显示明星日程表的标题，没有日程显示第几天（#436 删除日奖励表 AlbumTitle）。
+            Assert.AreEqual(G.R(TbMergeScheduleConfig.DataMap[session.Rules.Schedules[2].Id].TitleTextId), Shown("m_textAlbumDay1"));
             yield return Press("m_btnStarNext");
             Assert.IsTrue(Exists("m_imgStarLock0"));
+            Assert.IsFalse(session.Rules.Schedules.ContainsKey(7), "第 7 天没有日程");
+            Assert.AreEqual(G.R(51000635, 7), Shown("m_textAlbumDay0"));
             yield return Press("m_btnStarPrev");
             yield return Press("m_btnAlbumSlot0");
             Assert.IsTrue(original.SequenceEqual(Photo()));

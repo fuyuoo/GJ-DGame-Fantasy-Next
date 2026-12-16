@@ -1,3 +1,4 @@
+using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -7,7 +8,7 @@ namespace GameLogic
     {
         float m_elapsed, m_switched;
 
-        public void Campaign(string stage, float clock, float elapsed, int choice, Color[] palette, float switched)
+        public void Campaign(MergeShotStage stage, float clock, float elapsed, int choice, Color[] palette, float switched)
         {
             m_elapsed = elapsed;
             m_switched = switched;

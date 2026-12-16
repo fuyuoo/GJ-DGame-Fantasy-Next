@@ -77,8 +77,8 @@ namespace GameLogic
             if (m_data.PreviewOrders)
             {
                 var next = m_data.Schedule;
-                m_textAgendaTitle.text = G.R(TEXT_AGENDA_TITLE, m_data.NewDay, G.R(next?.Title ?? TEXT_ORDERS));
-                m_textAgendaNote.text = next != null ? G.R(next.PreviewLine) : G.R(TEXT_ORDER_COUNT, m_data.OrderCount);
+                m_textAgendaTitle.text = G.R(TEXT_AGENDA_TITLE, m_data.NewDay, G.R(next?.TitleTextId ?? TEXT_ORDERS));
+                m_textAgendaNote.text = next != null ? G.R(next.PreviewLineTextId) : G.R(TEXT_ORDER_COUNT, m_data.OrderCount);
                 DrawAgenda(0f);
             }
             m_director = m_goNewDayDirector.GetComponent<PlayableDirector>();

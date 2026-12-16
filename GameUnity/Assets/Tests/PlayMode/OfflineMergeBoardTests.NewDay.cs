@@ -78,7 +78,7 @@ public sealed partial class OfflineMergeBoardTests
                 var bg = Find("m_rimgOrderBackdrop").GetComponent<RawImage>();
                 Assert.AreEqual(row.OrderBackdrop, bg.texture.name);
                 Assert.IsTrue(backgrounds.Add(bg.texture.name), "四日的场景应当不同");
-                Assert.That(Shown("m_textOrderTheme"), Does.Contain(G.R(row.OrderTheme)));
+                Assert.That(Shown("m_textOrderTheme"), Does.Contain(G.R(row.OrderThemeTextId)));
                 Assert.That(Shown("m_textOrderTheme"), Does.Contain($"0/{rules.Days[day-1].OrderIds.Count}"));
                 Assert.IsFalse(bg.raycastTarget);
                 Time.timeScale = 4;
@@ -107,8 +107,8 @@ public sealed partial class OfflineMergeBoardTests
                 yield return Shot($"next{day+1}");
                 var next = rules.Schedules.TryGetValue(day + 1, out var scheduled)
                     ? TbMergeScheduleConfig.DataMap[scheduled.Id] : null;
-                Assert.AreEqual(G.R(51000720, day + 1, G.R(next?.Title ?? 51000718)), Shown("m_textAgendaTitle"));
-                Assert.AreEqual(next != null ? G.R(next.PreviewLine) : G.R(51000719, rules.Days[day].OrderIds.Count),
+                Assert.AreEqual(G.R(51000720, day + 1, G.R(next?.TitleTextId ?? 51000718)), Shown("m_textAgendaTitle"));
+                Assert.AreEqual(next != null ? G.R(next.PreviewLineTextId) : G.R(51000719, rules.Days[day].OrderIds.Count),
                     Shown("m_textAgendaNote"));
                 Assert.AreEqual(0f, Find("m_tmpNewDayTitle").GetComponentInParent<CanvasGroup>().alpha);
                 Assert.AreEqual(1f, Find("m_canvasGroupAgenda").GetComponent<CanvasGroup>().alpha);

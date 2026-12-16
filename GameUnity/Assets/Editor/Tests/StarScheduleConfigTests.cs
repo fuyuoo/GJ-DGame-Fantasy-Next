@@ -1,0 +1,150 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using GameProto;
+using Luban;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace DGame.Tests
+{
+    /// <summary>
+    /// #436 明星日程跨列检查（spec #434「配置」）：Luban 的 ref 管不到的列间关系。
+    /// 选项文本、应援色、高光与选色音效跟着选项逐项对应；每个日程都有结算镜头，各模板的窗口要找的镜头都配了。
+    /// 生产 Binary 必须通过；受控配置的三种错误各报到表、行、主键与列。
+    /// </summary>
+    public class StarScheduleConfigTests
+    {
+        // 窗口按阶段取镜头的背景、音效和文字（StarScheduleUI 的 Shot 调用与换镜头跳转），缺了会在演出中途找不到镜头。
+        private static readonly Dictionary<MergeScheduleTemplate, MergeShotStage[]> RequiredStages = new()
+        {
+            [MergeScheduleTemplate.Concert] = new[]
+            {
+                MergeShotStage.Backstage, MergeShotStage.Huddle, MergeShotStage.Choose, MergeShotStage.Ignite,
+                MergeShotStage.Stage, MergeShotStage.Intro, MergeShotStage.Camera
+            },
+            [MergeScheduleTemplate.Toast] = new[] { MergeShotStage.Cafe, MergeShotStage.Toast, MergeShotStage.Clink, MergeShotStage.Cheers },
+            [MergeScheduleTemplate.Signing] = new[]
+            {
+                MergeShotStage.Terrace, MergeShotStage.Sign, MergeShotStage.Pen, MergeShotStage.Flower, MergeShotStage.Selfie
+            },
+            [MergeScheduleTemplate.Campaign] = new[]
+            {
+                MergeShotStage.Shop, MergeShotStage.Fitting, MergeShotStage.Bottle, MergeShotStage.Mist, MergeShotStage.Campaign
+            },
+        };
+
+        // 首演按选项给灯海着色，品牌日按选项试色，两者都逐项取 Tones、Lights 与选色音效。
+        private static readonly MergeScheduleTemplate[] PerChoicePalette = { MergeScheduleTemplate.Concert, MergeScheduleTemplate.Campaign };
+
+        [Test]
+        public void StarScheduleConfigProductionPassesCrossColumnChecks()
+        {
+            var schedules = new TbMergeScheduleConfig(Binary("tbmergescheduleconfig")).dataList;
+            var shots = new TbMergeShotConfig(Binary("tbmergeshotconfig")).dataList;
+            Assert.That(schedules, Is.Not.Empty, "有明星日程");
+            Assert.That(Check(schedules, shots), Is.Empty);
+        }
+
+        [Test]
+        public void StarScheduleConfigControlledRowsPass()
+        {
+            var (schedules, shots) = Controlled();
+            Assert.That(Check(schedules, shots), Is.Empty);
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsTonesShorterThanChoices()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[0].Tones.RemoveAt(2);
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 1 行（Id=11） Tones 有 2 项，应与 Choices 的 3 项等长"
+            }));
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsMissingResultShot()
+        {
+            var (schedules, shots) = Controlled();
+            shots.RemoveAll(shot => shot.ScheduleId == 12 && shot.Stage == MergeShotStage.Result);
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 2 行（Id=12） 缺 Result 镜头（TbMergeShotConfig）"
+            }));
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsSigningWithoutSignShot()
+        {
+            var (schedules, shots) = Controlled();
+            shots.RemoveAll(shot => shot.ScheduleId == 13 && shot.Stage == MergeShotStage.Sign);
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 3 行（Id=13） Signing 模板缺 Sign 镜头（TbMergeShotConfig）"
+            }));
+        }
+
+        private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots)
+        {
+            var errors = new List<string>();
+            for (int i = 0; i < schedules.Count; i++)
+            {
+                var row = schedules[i];
+                string at = $"TbMergeScheduleConfig 第 {i + 1} 行（Id={row.Id}）";
+                int choices = row.Choices.Count;
+                bool perChoice = PerChoicePalette.Contains(row.Template);
+                void Column(string name, int count, bool required)
+                {
+                    if (count == choices || count == 0 && !required) return;
+                    errors.Add($"{at} {name} 有 {count} 项，应与 Choices 的 {choices} 项等长");
+                }
+                Column("NameTextIds", row.NameTextIds.Count, true);
+                Column("Tones", row.Tones.Count, perChoice);
+                Column("Lights", row.Lights.Count, perChoice);
+                Column("Tunes", row.Tunes.Count, perChoice);
+
+                var stages = shots.Where(shot => shot.ScheduleId == row.Id).Select(shot => shot.Stage).ToHashSet();
+                if (!stages.Contains(MergeShotStage.Result))
+                    errors.Add($"{at} 缺 Result 镜头（TbMergeShotConfig）");
+                foreach (var stage in RequiredStages[row.Template].Where(stage => !stages.Contains(stage)))
+                    errors.Add($"{at} {row.Template} 模板缺 {stage} 镜头（TbMergeShotConfig）");
+            }
+            return errors;
+        }
+
+        /// <summary>四个模板各一行：首演三选项，碰杯与签售单选项不配色，品牌日三选项；每行配齐结算镜头和模板所需镜头。</summary>
+        private static (List<MergeScheduleConfig>, List<MergeShotConfig>) Controlled()
+        {
+            var schedules = new List<MergeScheduleConfig>
+            {
+                Schedule(11, MergeScheduleTemplate.Concert, 3, true),
+                Schedule(12, MergeScheduleTemplate.Toast, 1, false),
+                Schedule(13, MergeScheduleTemplate.Signing, 1, false),
+                Schedule(14, MergeScheduleTemplate.Campaign, 3, true),
+            };
+            var shots = new List<MergeShotConfig>();
+            foreach (var row in schedules)
+                foreach (var stage in RequiredStages[row.Template].Append(MergeShotStage.Result))
+                    shots.Add(new MergeShotConfig { Id = shots.Count + 1, ScheduleId = row.Id, Stage = stage });
+            return (schedules, shots);
+        }
+
+        private static MergeScheduleConfig Schedule(int id, MergeScheduleTemplate template, int choices, bool palette)
+        {
+            var options = Enumerable.Range(1, choices).ToList();
+            List<T> PerChoice<T>(System.Func<int, T> value) => palette ? options.Select(value).ToList() : new List<T>();
+            return new MergeScheduleConfig
+            {
+                Id = id, Template = template, Choices = options,
+                NameTextIds = options.Select(option => 90000 + option).ToList(),
+                Tones = PerChoice(option => "FF000" + option), Lights = PerChoice(option => "00FF0" + option),
+                Tunes = PerChoice(option => 80000 + option),
+            };
+        }
+
+        private static ByteBuf Binary(string table)
+            => new ByteBuf(File.ReadAllBytes(Path.Combine(Application.dataPath, $"BundleAssets/Configs/Binary/{table}.bytes")));
+    }
+}

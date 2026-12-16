@@ -66,17 +66,17 @@ namespace GameLogic
             {
                 switch (row.Template)
                 {
-                    case "Concert":
+                    case MergeScheduleTemplate.Concert:
                         int choice = row.Choices.IndexOf(option);
                         TintCrystal(output, Hue(row.Tones[choice]), Hue(row.Lights[choice]));
                         break;
-                    case "Signing":
+                    case MergeScheduleTemplate.Signing:
                         StarSigningPrint.Apply(output, ink);
                         break;
-                    case "Campaign":
+                    case MergeScheduleTemplate.Campaign:
                         StarLipColor.Apply(output, row, row.Choices.IndexOf(option), false);
                         break;
-                    case "Toast":
+                    case MergeScheduleTemplate.Toast:
                         // 生活照使用原底片，不在饮料上叠加首演星棒。
                         break;
                     default: throw new System.IO.InvalidDataException("Unknown photo template " + row.Template);

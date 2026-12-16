@@ -33,6 +33,7 @@ namespace GameLogic
         // 来源 TopBarViewAdapter：顶栏打开商城时播。
         private const int SOUND_SHOP_OPEN = 1100042;
         private const int TEXT_ORDER_THEME = 51000721;
+        private const int TEXT_CONTINUE = 51000621;
 
         private MergeBoardViewLogic m_viewLogic;
         private MergeOrderBar m_orderBar;
@@ -199,7 +200,7 @@ namespace GameLogic
             m_lobby = null;
             if (!m_viewLogic.Session.Rules.Schedules.TryGetValue(day, out var schedule)) return;
             foreach (var shot in TbMergeShotConfig.DataList)
-                if (shot.ScheduleId == schedule.Id && shot.Stage == "Result")
+                if (shot.ScheduleId == schedule.Id && shot.Stage == MergeShotStage.Result)
                 {
                     m_lobby = SoundConfigMgr.Instance.Play(shot.Music, DGame.AudioType.Music, false, false);
                     if (m_lobby != null) m_lobby.IsLoop = true;
@@ -265,7 +266,7 @@ namespace GameLogic
             bool visible = schedule != null && data.ProgressCard == MergeProgressCard.InProgress;
             m_imgOrderTheme.gameObject.SetActive(visible);
             if (visible)
-                m_textOrderTheme.text = G.R(TEXT_ORDER_THEME, day, G.R(schedule.OrderTheme), data.ProgressDone, data.ProgressTotal);
+                m_textOrderTheme.text = G.R(TEXT_ORDER_THEME, day, G.R(schedule.OrderThemeTextId), data.ProgressDone, data.ProgressTotal);
         }
 
         private void ReleaseOrderBackdrop()
@@ -286,8 +287,8 @@ namespace GameLogic
             var day = session.Rules.Days[data.Day - 1];
             bool pending = MergeGame.HasPendingPhoto(session.State);
             var schedule = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[data.Day].Id];
-            m_textStarEntry.text = G.R(pending ? 51000621 : schedule.Entry);
-            m_textPrepared.text = G.R(pending ? schedule.Title : schedule.Prepared);
+            m_textStarEntry.text = G.R(pending ? TEXT_CONTINUE : schedule.EntryTextId);
+            m_textPrepared.text = G.R(pending ? schedule.TitleTextId : schedule.PreparedTextId);
             var rect = (RectTransform)m_btnStarEntry.transform;
             rect.localScale = m_rectOrders.localScale;
             rect.position = m_rectOrders.TransformPoint(new Vector3(0,145));

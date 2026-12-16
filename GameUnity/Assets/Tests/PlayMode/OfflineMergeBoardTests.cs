@@ -2280,7 +2280,7 @@ public sealed partial class OfflineMergeBoardTests
                     yield return PressSchedule("m_btnStarSkip");
                     var scheduleRow = TbMergeScheduleConfig.DataMap[step.B];
                     int shade = scheduleRow.Choices.IndexOf(step.C);
-                    if (scheduleRow.Template == "Campaign")
+                    if (scheduleRow.Template == MergeScheduleTemplate.Campaign)
                     {
                         yield return WaitFor(() => Exists("m_btnTone0"), "跳过后试色");
                         yield return PressSchedule("m_btnTone" + shade);
@@ -2301,7 +2301,7 @@ public sealed partial class OfflineMergeBoardTests
                         yield return PressSchedule("m_btnShutter");
                         break;
                     }
-                    if (TbMergeScheduleConfig.DataMap[step.B].Template == "Toast")
+                    if (TbMergeScheduleConfig.DataMap[step.B].Template == MergeScheduleTemplate.Toast)
                     {
                         yield return WaitFor(() => Exists("m_btnGlasses"), "跳过聊天后等待碰杯");
                         yield return PressSchedule("m_btnGlasses");

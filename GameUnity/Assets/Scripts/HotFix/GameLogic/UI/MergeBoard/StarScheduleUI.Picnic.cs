@@ -1,12 +1,13 @@
 using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
+using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
     public partial class StarScheduleUI
     {
-        bool IsPicnic => m_row.Template == "Toast";
+        bool IsPicnic => m_row.Template == MergeScheduleTemplate.Toast;
         Sprite m_cafe;
         float m_chatLead;
 
@@ -80,17 +81,16 @@ namespace GameLogic
         // 两个入口只开启同一段镜头。进入 Clink 立即关掉两处输入，杯响后才触发一次快门。
         void Clink()
         {
-            if (m_stage == "Toast" && !m_submitting) Enter("Clink");
+            if (m_stage == Stage.Toast && !m_submitting) Enter(Stage.Clink);
         }
 
         void PreparePicnic(MergeShotConfig shot, bool glasses)
         {
             m_btnStarSkip.gameObject.SetActive(!glasses);
-            m_btnStarAction.gameObject.SetActive(m_stage == "Toast");
-            if (m_stage == "Toast")
+            m_btnStarAction.gameObject.SetActive(m_stage == Stage.Toast);
+            if (m_stage == Stage.Toast)
             {
                 m_data.Draft.Remember(m_row.Choices[m_choice], true);
-                m_textStarAction.text = G.R(51000649);
                 m_btnStarAction.transform.localPosition = Vector3.down * 810;
             }
             if (glasses)
@@ -101,7 +101,7 @@ namespace GameLogic
                     m_stage = null;
                     m_btnStarAction.gameObject.SetActive(false);
                     m_btnGlasses.gameObject.SetActive(false);
-                    m_textSceneTitle.text = G.R(51000629);
+                    m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
                     return;
                 }
                 m_rimgLeft.texture = m_rimgRight.texture = pair.texture;
@@ -110,26 +110,21 @@ namespace GameLogic
             }
             switch (m_stage)
             {
-                case "Closet":
-                    m_textSceneTitle.text = G.R(m_row.Prepared);
+                case Stage.Closet:
+                    m_textSceneTitle.text = G.R(m_row.PreparedTextId);
                     m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 440;
                     break;
-                case "Cafe":
-                    m_textSceneTitle.text = G.R(m_row.Title);
-                    m_textSceneCaption.text = G.R(51000644);
+                case Stage.Cafe:
+                    m_textSceneTitle.text = G.R(m_row.TitleTextId);
                     m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 666;
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 517;
                     m_flash = .16f;
                     break;
-                case "Chat":
+                case Stage.Chat:
                     m_textSceneTitle.rectTransform.anchoredPosition = new Vector2(-101, 749);
                     m_textSceneCaption.rectTransform.anchoredPosition = new Vector2(148, 539);
-                    m_textSceneTitle.text = G.R(51000645);
-                    m_textSceneCaption.text = G.R(51000646);
                     break;
-                case "Toast":
-                    m_textSceneTitle.text = G.R(51000647);
-                    m_textSceneCaption.text = G.R(51000648);
+                case Stage.Toast:
                     m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 776;
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 654;
                     m_flash = .18f;
@@ -145,17 +140,17 @@ namespace GameLogic
 
         void DrawPicnic(float t, float q)
         {
-            bool chat = m_stage == "Chat";
+            bool chat = m_stage == Stage.Chat;
             m_textSceneTitle.resizeTextMaxSize = chat ? 48 : 79;
-            m_textSceneCaption.resizeTextMaxSize = m_stage == "Toast" ? 80 : 46;
+            m_textSceneCaption.resizeTextMaxSize = m_stage == Stage.Toast ? 80 : 46;
             m_textSceneTitle.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - .4f) / .37f)) : new Color(1, .98f, .88f);
             m_textSceneCaption.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - 1.97f) / .37f)) : new Color(1, .98f, .88f);
-            if (m_stage == "Closet")
+            if (m_stage == Stage.Closet)
             {
                 FrameImage(m_imgScene, 540, 1200, 1600 + q * 140);
                 return;
             }
-            if (chat || m_stage == "Cafe")
+            if (chat || m_stage == Stage.Cafe)
             {
                 float z = Mathf.SmoothStep(0, 1, (t + (chat ? m_chatLead : 0)) / 1.8f);
                 FrameImage(m_imgScene, 540 + 44 * z, 1246 - 141 * z, 1128 + 186 * z);
@@ -166,11 +161,11 @@ namespace GameLogic
                 }
                 return;
             }
-            if (m_stage is not ("Toast" or "Clink" or "Cheers")) return;
-            bool waiting = m_stage == "Toast";
+            if (m_stage is not (Stage.Toast or Stage.Clink or Stage.Cheers)) return;
+            bool waiting = m_stage == Stage.Toast;
             float up = waiting ? 1 - Mathf.Pow(1 - Mathf.Clamp01(t / .73f), 3) : 1;
-            float contact = waiting ? 0 : m_stage == "Clink" ? q : 1;
-            float recoil = m_stage == "Cheers" ? q : 0;
+            float contact = waiting ? 0 : m_stage == Stage.Clink ? q : 1;
+            float recoil = m_stage == Stage.Cheers ? q : 0;
             float spread = (1 - contact) * 127 + (1 - up) * 410 + 15 * recoil;
             float baseline = 1269 - up * 165 - contact * 140 + 10 * recoil;
             void Glass(RawImage image, int side)
