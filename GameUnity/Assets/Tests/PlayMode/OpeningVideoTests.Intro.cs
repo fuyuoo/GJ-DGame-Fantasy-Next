@@ -191,7 +191,7 @@ public sealed partial class OpeningVideoTests
             $"点击落在视频窗口上，实际命中 {hit?.name}");
         pointer.Release();
         yield return null;
-        Assert.That(Exists("m_tfChoose"), Is.False, "棋盘格没有被选中（选中框未显示）");
+        Assert.That(Find("m_tfChoose", active: false).activeSelf, Is.False, "棋盘格没有被选中（选中框存在且未显示）");
         Assert.That(Present(), Is.True, "点击没有关掉窗口");
     }
 
