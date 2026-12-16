@@ -94,11 +94,13 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(director.state, Is.EqualTo(PlayState.Playing), "循环特效继续播，不等 Director 结束");
 
         // 收起、领取飞行与新一天弹窗只为走到换天后的终态，按链路倍速走（touch-close 不受 timeScale 影响）。
-        Time.timeScale = CHAIN_TIME_SCALE;
-        yield return Click(Find("m_btnClaimReward"));
-        yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
-        yield return SkipNewDay();
-        Time.timeScale = 1;
+        IEnumerator ClaimAndSkipNewDay()
+        {
+            yield return Click(Find("m_btnClaimReward"));
+            yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
+            yield return SkipNewDay();
+        }
+        yield return AtChainSpeed(ClaimAndSkipNewDay());
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
@@ -647,7 +649,11 @@ public sealed partial class OfflineMergeBoardTests
     // （联机夹具全程也是 4 倍速）；打断后按游戏时间确认不残留的等待也用这个倍速。touch-close 按不受 timeScale 影响的时间播，不会变快。
     private const float CHAIN_TIME_SCALE = 4f;
 
-    /// <summary>按 <see cref="CHAIN_TIME_SCALE"/> 倍速跑完 <paramref name="steps"/>，再还原 1 倍速；只包不受断言约束的共用链路。</summary>
+    /// <summary>
+    /// 按 <see cref="CHAIN_TIME_SCALE"/> 倍速跑完 <paramref name="steps"/>，再还原 1 倍速；只包不受断言约束的共用链路。
+    /// 只在 <see cref="OnOrderRulesBoard(Func{IMergeBoardSession, IEnumerator})"/> 内使用：中途失败时这里不还原，
+    /// 由 TearDown 的 <see cref="DisposeAbandoned"/> 执行夹具的 finally 还原 1 倍速。
+    /// </summary>
     private static IEnumerator AtChainSpeed(IEnumerator steps)
     {
         Time.timeScale = CHAIN_TIME_SCALE;
@@ -657,7 +663,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 按游戏时间等 <paramref name="seconds"/> 秒，期间按 <see cref="CHAIN_TIME_SCALE"/> 倍速走：
-    /// 打断后确认按游戏时间推进的 Director 与补间不回报、不残留。
+    /// 打断后确认按游戏时间推进的 Director 与补间不回报、不残留。同 <see cref="AtChainSpeed"/>，失败时由夹具还原 timeScale。
     /// </summary>
     private static IEnumerator WaitGameSeconds(double seconds)
     {
