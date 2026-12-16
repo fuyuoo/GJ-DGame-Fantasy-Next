@@ -102,6 +102,7 @@ namespace GameLogic
                     m_btnStarAction.gameObject.SetActive(false);
                     m_btnGlasses.gameObject.SetActive(false);
                     m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
+                    m_textSceneCaption.text = "";
                     return;
                 }
                 m_rimgLeft.texture = m_rimgRight.texture = pair.texture;

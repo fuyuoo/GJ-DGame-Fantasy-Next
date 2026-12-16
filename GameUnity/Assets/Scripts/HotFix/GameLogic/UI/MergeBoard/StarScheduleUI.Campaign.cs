@@ -76,6 +76,7 @@ namespace GameLogic
         void MissingCampaignImage()
         {
             m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
+            m_textSceneCaption.text = "";
             m_btnStarAction.gameObject.SetActive(false);
             m_btnStarAlt.gameObject.SetActive(false);
             m_stage = null;

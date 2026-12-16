@@ -67,6 +67,7 @@ namespace GameLogic
                     if (plate == null || m_ink == null)
                     {
                         m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
+                        m_textSceneCaption.text = "";
                         m_stage = null;
                         return;
                     }
