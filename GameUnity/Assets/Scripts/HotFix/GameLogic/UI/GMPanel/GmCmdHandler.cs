@@ -10,7 +10,7 @@ namespace GameLogic
         {
             RegisterGmCmd("gc", Gc);
             // 二合命令在内测包里也要用（登录页 GM 入口进离线棋盘）；在线棋盘是否接受见 OpenBoardSession。
-            RegisterGmCmd("merge_offline", OpenMergeBoard);
+            RegisterGmCmd("merge_offline", _ => GameModule.OpenOfflineMergeBoard());
             RegisterGmCmd("merge_put", PutMergePiece);
             RegisterGmCmd("merge_store", StoreMergeReward);
             RegisterGmCmd("merge_put_orders", PutOrderPieces);
@@ -31,16 +31,6 @@ namespace GameLogic
         private void Gc(List<string> paras)
         {
             GameModule.ResourceModule.ForceUnloadUnusedAssets(true);
-        }
-
-        private void OpenMergeBoard(List<string> parameters)
-        {
-            var ui = GameModule.UIModule;
-            if (ui.GetWindow<GmMergeBoardUI>() != null)
-                return;
-            var session = (OfflineMergeBoardSession)GameModule.OfflineMergeBoard;
-            session.Load();
-            ui.ShowWindow<GmMergeBoardUI>(session);
         }
 
         /// <summary>
