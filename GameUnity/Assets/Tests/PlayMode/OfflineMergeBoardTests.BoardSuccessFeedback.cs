@@ -425,7 +425,8 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 让前面用例播过的音效回到“未加载”：音效表播放默认进音频模块的音频池（<c>SoundConfigMgr.Play</c> 的 isInPool 默认为真），
     /// 池里的资源句柄跨页面一直保留。资源模块的缓存一旦按时释放，页面再加载同一条音频就会当帧完成，
-    /// “本页第一次用到、加载中”不再成立，结果随前面跑过哪些用例而变。停掉全部声音、清空音频池、卸载未用资源，等卸载完成。
+    /// “本页第一次用到、加载中”不再成立，结果随前面跑过哪些用例而变。停掉全部声音、清空音频池、卸载未用资源，再等若干帧让卸载推进
+    /// （<c>UnloadUnusedAssets()</c> 返回 void，没有完成信号）。
     /// </summary>
     internal static IEnumerator ForgetLoadedSounds()
     {

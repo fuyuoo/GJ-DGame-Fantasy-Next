@@ -59,6 +59,7 @@ namespace GameLogic
             m_data.Opened?.Invoke(true);
         }
 
+        // 窗口可能在 OnCreate 之前就被关闭，此时 m_data 还没赋值。
         protected override void OnDestroy() => m_data?.Opened?.Invoke(false);
 
         // 替身与真实按钮同一本地布局，按按钮的轴心、世界位置和缩放放置，屏幕矩形即重合。

@@ -46,22 +46,32 @@ public sealed partial class OfflineMergeBoardTests
         yield return LiftPiece(touch, piece, "拖到背包前");
         AssertBagIdle("拿起后还在棋盘上");
 
-        yield return touch.Move(1, center);
-        AssertBagHover("拖到背包上");
-        var loop = LongestParticle(BAG_HOVER_FX);
-        var times = new List<float>();
-        float start = Time.realtimeSinceStartup;
-        for (int i = 0; i < 6; i++)
+        // 移入与采样期间每帧固定推进 1/CAPTURE_FPS 秒游戏时间（与 A4、A7 同一口径），采样窗口不受 Editor 负载影响。
+        const float frame = 1f / CAPTURE_FPS;
+        Time.captureDeltaTime = frame;
+        try
         {
-            yield return touch.Move(1, center + new Vector2((i % 3 - 1) * size.x * 0.2f, (i % 2 * 2 - 1) * size.y * 0.2f));
-            AssertBagHover($"背包内第 {i + 1} 次移动");
-            times.Add(loop.time);
+            yield return touch.Move(1, center);
+            AssertBagHover("拖到背包上");
+            var loop = LongestParticle(BAG_HOVER_FX);
+            var times = new List<float>();
+            int start = Time.frameCount;
+            for (int i = 0; i < 6; i++)
+            {
+                yield return touch.Move(1, center + new Vector2((i % 3 - 1) * size.x * 0.2f, (i % 2 * 2 - 1) * size.y * 0.2f));
+                AssertBagHover($"背包内第 {i + 1} 次移动");
+                times.Add(loop.time);
+            }
+            float elapsed = (Time.frameCount - start) * frame;
+            Debug.Log($"[BagHover] {loop.name} time {string.Join(" ", times.Select(time => time.ToString("0.000")))}，游戏时间 {elapsed:0.000}s");
+            Assert.That(elapsed, Is.LessThan(loop.main.duration), "采样在一个循环周期内");
+            for (int i = 1; i < times.Count; i++)
+                Assert.That(times[i], Is.GreaterThan(times[i - 1]), $"悬停光效 time 单调增加（第 {i + 1} 帧没有重播）");
         }
-        float elapsed = Time.realtimeSinceStartup - start;
-        Debug.Log($"[BagHover] {loop.name} time {string.Join(" ", times.Select(time => time.ToString("0.000")))}，{elapsed:0.000}s");
-        Assert.That(elapsed, Is.LessThan(loop.main.duration), "采样在一个循环周期内");
-        for (int i = 1; i < times.Count; i++)
-            Assert.That(times[i], Is.GreaterThan(times[i - 1]), $"悬停光效 time 单调增加（第 {i + 1} 帧没有重播）");
+        finally
+        {
+            Time.captureDeltaTime = 0;
+        }
 
         yield return touch.Move(1, CellCenter(piece));
         AssertBagIdle("移开背包");
@@ -177,10 +187,39 @@ public sealed partial class OfflineMergeBoardTests
         using var touch = new VirtualTouch();
         yield return PutBubble(session, BAG_FX_BUBBLE);
         int next = 0;
-        foreach (string interrupt in new[] { "切后台", "服务器纠正", "戳破确认" })
+
+        IEnumerator Background()
+        {
+            SimulatePause(true);
+            SimulatePause(false);
+            yield break;
+        }
+
+        IEnumerator ServerCorrection()
+        {
+            DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
+            yield break;
+        }
+
+        // 弹窗打开时检查，关掉弹窗后旧指针才抬手。
+        IEnumerator PopConfirm()
+        {
+            yield return touch.Tap(3, ScreenCenter(Find("m_btnPopBubble")));
+            Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.True, "打开戳破确认");
+            yield return null;
+            AssertBagIdle("戳破确认");
+            yield return ClickDetailButton(Find("m_btnCancelBubble"));
+        }
+
+        var interrupts = new (string Name, bool Store, Func<IEnumerator> Run)[]
+        {
+            ("切后台", true, Background),
+            ("服务器纠正", true, ServerCorrection),
+            ("戳破确认", false, PopConfirm),
+        };
+        foreach (var (interrupt, storing, run) in interrupts)
         {
             yield return WaitForIdle();
-            bool storing = interrupt != "戳破确认";
             if (storing)
             {
                 yield return HoverBag(touch, s_bagFxPieces[next], $"{interrupt}前存入");
@@ -197,24 +236,9 @@ public sealed partial class OfflineMergeBoardTests
             if (storing)
                 Assert.That(BagEffectPlaying(BAG_STORE_FX), Is.True, $"{interrupt}前存入光效在播");
             int stored = session.State.Backpack.Count;
-            switch (interrupt)
-            {
-                case "切后台":
-                    SimulatePause(true);
-                    SimulatePause(false);
-                    break;
-                case "服务器纠正":
-                    DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
-                    break;
-                default:
-                    yield return touch.Tap(3, ScreenCenter(Find("m_btnPopBubble")));
-                    Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.True, "打开戳破确认");
-                    break;
-            }
+            yield return run();
             yield return null;
             AssertBagIdle(interrupt);
-            if (interrupt == "戳破确认")
-                yield return ClickDetailButton(Find("m_btnCancelBubble"));
             yield return touch.Release(1);
             AssertBagIdle($"{interrupt}后旧指针抬手");
             Assert.That(session.State.Backpack, Has.Count.EqualTo(stored), $"{interrupt}：旧指针抬手不入包");

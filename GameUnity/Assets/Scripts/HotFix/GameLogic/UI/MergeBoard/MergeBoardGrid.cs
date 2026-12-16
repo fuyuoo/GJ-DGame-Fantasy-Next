@@ -302,8 +302,7 @@ namespace GameLogic
             if (m_pointer.Lifted)
                 m_cells[m_pointer.Cell].ReturnHome();
             m_pointer.Cancel();
-            ShowMergeHint(-1);
-            m_bag.Hover(false);
+            HideDragHint();
         }
 
         /// <summary>
@@ -321,20 +320,26 @@ namespace GameLogic
                 if (!merge)
                     target = -1;
             }
-            ShowMergeHint(target);
-            m_bag.Hover(zone == DropZone.Bag);
+            ShowDragHint(target, zone == DropZone.Bag);
         }
 
-        private void ShowMergeHint(int target)
-        {
-            if (target == m_hinted)
-                return;
+        /// <summary>撤销全部拖动提示（中断、松手）。</summary>
+        private void HideDragHint() => ShowDragHint(-1, false);
 
-            if (m_hinted >= 0 && m_hinted < m_cells.Count)
-                m_cells[m_hinted].HideMergeHint();
-            m_hinted = target;
-            if (target >= 0)
-                m_cells[target].ShowMergeHint();
+        /// <summary>
+        /// 拖动提示的唯一入口：合成目标格（-1 为无）的合成提示与背包悬停。同一时刻最多一种；两者各自去重，结果不变时不重播。
+        /// </summary>
+        private void ShowDragHint(int mergeTarget, bool bagHover)
+        {
+            if (mergeTarget != m_hinted)
+            {
+                if (m_hinted >= 0 && m_hinted < m_cells.Count)
+                    m_cells[m_hinted].HideMergeHint();
+                m_hinted = mergeTarget;
+                if (mergeTarget >= 0)
+                    m_cells[mergeTarget].ShowMergeHint();
+            }
+            m_bag.Hover(bagHover);
         }
 
         /// <summary>按原始指针、当前相机和各格局部矩形求落点（见 <see cref="MergeBoardSnap"/>），合成判定与提交相同。</summary>
@@ -363,8 +368,8 @@ namespace GameLogic
         /// </summary>
         private void OnDrop(int source, PointerEventData pointer)
         {
-            ShowMergeHint(-1);
-            m_bag.Hover(false);
+            // 撤销拖动提示须在求落点（Zone）之前。
+            HideDragHint();
             var dragged = m_cells[source];
             var config = BoardGestureConfigMgr.Instance.Config;
             Vector3 visible = dragged.Item.position;
