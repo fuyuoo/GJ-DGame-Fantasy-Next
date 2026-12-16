@@ -27,6 +27,8 @@ namespace GameLogic
 		private RectTransform m_rectProgressRewards;
 		private GridLayoutGroup m_gridProgressReward;
 		private GameObject m_itemProgressReward;
+		private Button m_btnStarAlbum;
+		private Text m_textStarAlbum;
 
 		protected override void ScriptGenerator()
 		{
@@ -42,8 +44,11 @@ namespace GameLogic
 			m_rectProgressRewards = m_bindComponent.GetComponent<RectTransform>(8);
 			m_gridProgressReward = m_bindComponent.GetComponent<GridLayoutGroup>(9);
 			m_itemProgressReward = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
+			m_btnStarAlbum = m_bindComponent.GetComponent<Button>(11);
+			m_textStarAlbum = m_bindComponent.GetComponent<Text>(12);
 			m_btnProgressPopupGift.onClick.AddListener(OnClickProgressPopupGiftBtn);
 			m_btnCloseProgressPopup.onClick.AddListener(OnClickCloseProgressPopupBtn);
+			m_btnStarAlbum.onClick.AddListener(OnClickStarAlbumBtn);
 		}
 
 		#endregion
@@ -53,6 +58,8 @@ namespace GameLogic
 		private partial void OnClickProgressPopupGiftBtn();
 
 		private partial void OnClickCloseProgressPopupBtn();
+
+		private partial void OnClickStarAlbumBtn();
 
 		#endregion
 	}

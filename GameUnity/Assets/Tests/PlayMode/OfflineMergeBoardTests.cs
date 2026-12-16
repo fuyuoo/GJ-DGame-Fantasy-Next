@@ -1786,6 +1786,23 @@ public sealed partial class OfflineMergeBoardTests
             AssertOrderBar(session);
         }
 
+        if (rules.Schedules.TryGetValue(day, out var schedule))
+        {
+            Assert.IsFalse(session.State.DayRewardReady, "活动日拍照前不能领取");
+            if (beforeClaim != null) yield return beforeClaim();
+            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Id, schedule.Choices[0],
+                schedule.RequiresInk ? ScheduleInk.Flower : null));
+            Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
+            var photographed = session.State;
+            yield return PlayStep(session, MergeCommand.ClaimScheduleReward(day, schedule.Id));
+            Assert.AreEqual(day + 1, session.State.Day);
+            Assert.AreEqual(photographed.Diamond + rules.Days[day - 1].Rewards
+                .Where(r => r.Type == RewardType.Diamond).Sum(r => r.Count), session.State.Diamond);
+            CollectionAssert.AreEqual(photographed.Photos, session.State.Photos);
+            AssertOrderBar(session);
+            AssertTopBar(session.State);
+            yield break;
+        }
         Assert.That(session.State.DayRewardReady, Is.True, "当天订单全部完成后日奖励可领取");
         yield return WaitFor(ProgressClaimable, "最后一单的订单动画结束后进度卡变为可领取", 30);
         Assert.That(OrderCards(), Is.Empty);
@@ -1924,6 +1941,12 @@ public sealed partial class OfflineMergeBoardTests
                 Is.EqualTo(order.Rewards.Select(RewardIcon)), $"订单 {order.Id} 的奖励图标");
             Assert.That(gives.Select(item => EnabledGraphic<Text>(Find(item, "m_textCount")).text),
                 Is.EqualTo(order.Rewards.Select(reward => $"+{reward.Count}")), $"订单 {order.Id} 的奖励");
+        }
+        if (MergeGame.SchedulePrepared(rules, state))
+        {
+            Assert.IsTrue(Exists("m_btnStarEntry"));
+            Assert.IsFalse(Exists("m_btnProgressGift"));
+            return;
         }
         Assert.That(ProgressClaimable(), Is.EqualTo(state.DayRewardReady), "进度卡可领取时显示完成长条");
         Assert.That(EnabledGraphic<Text>(Find(Find("MergeProgressCard"), "m_textProgress")).text,
@@ -2201,6 +2224,8 @@ public sealed partial class OfflineMergeBoardTests
 
         if (step.Kind == MergeCommandType.DeliverOrder)
             yield return WaitFor(() => !Exists($"MergeOrder{order}"), "完成动画播完后订单卡从栏里消失", 30);
+        if (step.Kind == MergeCommandType.ClaimScheduleReward)
+            yield return SkipNewDay();
         if (step.Kind == MergeCommandType.ClaimDayReward)
         {
             yield return WaitFor(() => Exists("m_btnClaimReward") && Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(),
@@ -2211,6 +2236,17 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return WaitForPresentation(session);
         yield return WaitForIdle();
+
+        // 日程窗口与切镜时刚激活的按钮，在画布首帧重建前还没有可射线命中的绘制深度。
+        // 与三档屏幕的日程用例相同，等一帧后再检查安全区、最上层命中，并从按下走到抬起。
+        IEnumerator PressSchedule(string name)
+        {
+            yield return null;
+            var button = Find(name);
+            Assert.IsTrue(button.GetComponent<Button>().IsInteractable(), name);
+            ScreenPointer.Press(ScreenCenter(button), button).Release();
+            yield return null;
+        }
 
         IEnumerator Input()
         {
@@ -2233,6 +2269,57 @@ public sealed partial class OfflineMergeBoardTests
                     break;
                 case MergeCommandType.DeliverOrder:
                     yield return Click(Find(Find($"MergeOrder{order}"), "m_btnDeliver"));
+                    break;
+                case MergeCommandType.RecordSchedulePhoto:
+                    yield return WaitFor(() => Exists("m_btnStarEntry"), "可前往后台");
+                    yield return PressSchedule("m_btnStarEntry");
+                    yield return WaitFor(() => Exists("m_btnStarSkip") || Exists("m_btnTone0") || Exists("m_btnShutter"),
+                        "日程开场");
+                    Assert.IsTrue(Exists("m_btnStarSkip"),
+                        $"新角色应从后台开场，实际选色={Exists("m_btnTone0")}，取景={Exists("m_btnShutter")}，画面={Screen.width}×{Screen.height}");
+                    yield return PressSchedule("m_btnStarSkip");
+                    var scheduleRow = TbMergeScheduleConfig.DataMap[step.B];
+                    int shade = scheduleRow.Choices.IndexOf(step.C);
+                    if (scheduleRow.Template == "Campaign")
+                    {
+                        yield return WaitFor(() => Exists("m_btnTone0"), "跳过后试色");
+                        yield return PressSchedule("m_btnTone" + shade);
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnPump"), "等待试香");
+                        yield return PressSchedule("m_btnPump");
+                        yield return WaitFor(() => Exists("m_btnShutter"), "喷洒后取景");
+                        yield return PressSchedule("m_btnShutter");
+                        break;
+                    }
+                    if (TbMergeScheduleConfig.DataMap[step.B].RequiresInk)
+                    {
+                        yield return WaitFor(() => Exists("m_btnStarAction"), "一键签名");
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnStarAlt") && Exists("m_btnStarAction"), "预设完成");
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnShutter"), "签售取景");
+                        yield return PressSchedule("m_btnShutter");
+                        break;
+                    }
+                    if (TbMergeScheduleConfig.DataMap[step.B].Template == "Toast")
+                    {
+                        yield return WaitFor(() => Exists("m_btnGlasses"), "跳过聊天后等待碰杯");
+                        yield return PressSchedule("m_btnGlasses");
+                        yield return WaitFor(() => MergeGame.HasPendingPhoto(session.State), "碰杯拍照");
+                        break;
+                    }
+                    yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台后必须进入选色");
+                    if (shade > 0) yield return PressSchedule("m_btnTone" + shade);
+                    yield return PressSchedule("m_btnStarAction");
+                    yield return WaitFor(() => Exists("m_btnStarSkip"), "演出可跳过");
+                    yield return PressSchedule("m_btnStarSkip");
+                    yield return WaitFor(() => Exists("m_btnShutter"), "跳过演出后必须进入取景");
+                    yield return PressSchedule("m_btnShutter");
+                    break;
+                case MergeCommandType.ClaimScheduleReward:
+                    yield return WaitFor(() => session.PendingCount == 0 && Exists("m_btnStarAction") &&
+                        Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "等待快门确认", 60);
+                    yield return PressSchedule("m_btnStarAction");
                     break;
                 case MergeCommandType.ClaimDayReward:
                     yield return WaitFor(ProgressClaimable, "订单动画结束后进度卡变为可领取", 30);

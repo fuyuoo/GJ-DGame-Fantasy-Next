@@ -1,9 +1,11 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
@@ -19,6 +21,122 @@ public sealed partial class OfflineMergeBoardTests
     // 过场连拍：按真实时间每 0.5 秒一帧，共 6 帧（约 0–2.5 秒），与来源 src-reward-08-05…12 对照。
     private const int NEW_DAY_FRAMES = 6;
     private const float NEW_DAY_FRAME_SECONDS = 0.5f;
+
+    // 真实生产四日，按需在 Library/DGame.StarCapture.Agenda 下录制每次领取到新订单入场。
+    [UnityTest, Explicit("四日订单底图和日程预告实录")]
+    public IEnumerator AgendaTransitionsFull() => Run(AgendaTransitions(1080, 2400, true));
+
+    [UnityTest, Explicit("短屏、跳过和中断后重绘")]
+    public IEnumerator AgendaTransitionsShort() => Run(AgendaTransitions(1080, 1920, false));
+
+    private static IEnumerator AgendaTransitions(int width, int height, bool record)
+    {
+        yield return LoadLogin();
+        const string folder = StarCapture.Folder + ".Agenda";
+        var previous = s_sessionField.GetValue(null);
+        string slot = Path.Combine(Application.temporaryCachePath, $"agenda-{Guid.NewGuid():N}.save");
+        var target = new RenderTexture(width, height, 24);
+        var cameras = Camera.allCameras;
+        var originals = cameras.Select(camera => camera.targetTexture).ToArray();
+        float scale = Time.timeScale;
+        var route = new CampaignRoute();
+        IEnumerator Shot(string name)
+        {
+            yield return new WaitForEndOfFrame();
+            if (!Directory.Exists(folder)) yield break;
+            var texture = ReadTarget(target);
+            File.WriteAllBytes($"{folder}/{width}x{height}-{name}.png", texture.EncodeToPNG());
+            UnityEngine.Object.Destroy(texture);
+        }
+        try
+        {
+            foreach (var camera in cameras) camera.targetTexture = target;
+            yield return null;
+            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null);
+            s_sessionField.SetValue(null, session);
+            route.Session = session;
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            var rules = session.Rules;
+            var backgrounds = new HashSet<string>();
+            for (int day = 1; day <= 5; day++)
+            {
+                yield return WaitForIdle();
+                yield return WaitForVisibleOrderRoles("当日订单入场");
+                yield return new WaitForSecondsRealtime(.65f);
+                Assert.AreEqual(day, session.State.Day);
+                yield return Shot($"board{day}");
+                if (route.Capture != null) { route.Capture.Finish(); route.Capture = null; }
+                if (day == 5)
+                {
+                    Assert.IsFalse(Exists("m_rimgOrderBackdrop"), "第 5 日未配置活动，恢复主干底图");
+                    Assert.IsFalse(Exists("m_imgOrderTheme"));
+                    Assert.AreEqual(4, session.State.Photos.Count);
+                    break;
+                }
+                var row = TbMergeScheduleConfig.DataMap[rules.Schedules[day].Id];
+                var bg = Find("m_rimgOrderBackdrop").GetComponent<RawImage>();
+                Assert.AreEqual(row.OrderBackdrop, bg.texture.name);
+                Assert.IsTrue(backgrounds.Add(bg.texture.name), "四日的场景应当不同");
+                Assert.That(Shown("m_textOrderTheme"), Does.Contain(G.R(row.OrderTheme)));
+                Assert.That(Shown("m_textOrderTheme"), Does.Contain($"0/{rules.Days[day-1].OrderIds.Count}"));
+                Assert.IsFalse(bg.raycastTarget);
+                Time.timeScale = 4;
+                if (day == 4) yield return route.Orders();
+                for (int i = 0; !session.State.DayRewardReady; i++)
+                {
+                    Assert.Less(i, 300);
+                    var step = ProductionStepPicker.Next(rules, session.Project());
+                    Assert.IsTrue(step.HasValue && !step.Value.IsGm);
+                    yield return PlayStep(session, step.Value);
+                }
+                Time.timeScale = 1;
+                yield return WaitFor(() => Exists("m_btnStarAction") &&
+                    Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "显影完成后可领取日奖");
+                if (record && Directory.Exists(folder))
+                {
+                    string dir = Directory.CreateDirectory($"{folder}/to{day + 1}").FullName;
+                    var listener = UnityEngine.Object.FindObjectsOfType<AudioListener>().First(l => l.isActiveAndEnabled);
+                    route.Capture = listener.gameObject.AddComponent<StarCapture>();
+                    route.Capture.Begin(target, dir);
+                    yield return new WaitForSecondsRealtime(.55f);
+                }
+                yield return route.Press("m_btnStarAction");
+                yield return WaitFor(() => Exists("m_textAgendaTitle"), "日程横幅出现", 30);
+                yield return new WaitForSecondsRealtime(1.45f);
+                yield return Shot($"next{day+1}");
+                var next = rules.Schedules.TryGetValue(day + 1, out var scheduled)
+                    ? TbMergeScheduleConfig.DataMap[scheduled.Id] : null;
+                Assert.AreEqual(G.R(51000720, day + 1, G.R(next?.Title ?? 51000718)), Shown("m_textAgendaTitle"));
+                Assert.AreEqual(next != null ? G.R(next.PreviewLine) : G.R(51000719, rules.Days[day].OrderIds.Count),
+                    Shown("m_textAgendaNote"));
+                Assert.AreEqual(0f, Find("m_tmpNewDayTitle").GetComponentInParent<CanvasGroup>().alpha);
+                Assert.AreEqual(1f, Find("m_canvasGroupAgenda").GetComponent<CanvasGroup>().alpha);
+                if (!record && day == 2) { SimulatePause(true); SimulatePause(false); }
+                else if (!record) yield return SkipNewDay();
+                yield return WaitFor(() => !Exists(nameof(MergeNewDayPopupUI)), "预告结束", 5);
+                if (!record && day == 3)
+                {
+                    GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+                    yield return WaitFor(() => !Exists("MergeCell0"), "旧棋盘销毁后再重开");
+                    GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+                    yield return OpenBoard(session);
+                }
+            }
+        }
+        finally
+        {
+            if (route.Capture != null) route.Capture.Finish();
+            Time.timeScale = scale;
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            if (File.Exists(slot)) File.Delete(slot);
+            for (int i = 0; i < cameras.Length; i++)
+                if (cameras[i] != null) cameras[i].targetTexture = originals[i];
+            target.Release();
+            UnityEngine.Object.Destroy(target);
+        }
+    }
 
     /// <summary>
     /// 点领取、领取表现播完（奖励弹窗已关、收益已入账、飞行图标已消失）后新一天弹窗出现；

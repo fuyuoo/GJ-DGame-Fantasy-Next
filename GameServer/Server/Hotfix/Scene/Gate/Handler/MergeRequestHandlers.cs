@@ -1,3 +1,4 @@
+using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Exceptions;
 using Fantasy.Network;
@@ -31,6 +32,17 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
 {
     protected override async FTask Run(Session session, C2G_MergeCommandRequest request, G2C_MergeCommandResponse response, Action reply)
     {
+        long bytes = 0;
+        foreach (var op in request.Commands)
+        {
+            int size = op.Ink?.Length ?? 0;
+            bytes += size;
+            if (size > ScheduleInk.MaxBytes || bytes > ScheduleInk.MaxBatchBytes)
+            {
+                response.Status = MergePlayStatus.UnsupportedCommand;
+                return;
+            }
+        }
         var inner = G2Game_MergeRequest.Create();
         inner.PlayVersion = request.PlayVersion;
         inner.Branch = request.Branch;
@@ -44,6 +56,7 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
             item.A = command.A;
             item.B = command.B;
             item.C = command.C;
+            item.Ink = command.Ink;
             inner.Commands.Add(item);
         }
         using var result = await MergeGate.Forward(session, inner);

@@ -281,6 +281,8 @@ internal sealed class FakeView : IMergeBoardView
     public int ProgressPopups { get; private set; }
 
     public void OpenProgressPopup() => ProgressPopups++;
+    public int SchedulesOpened { get; private set; }
+    public void OpenSchedule() => SchedulesOpened++;
 }
 
 /// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>

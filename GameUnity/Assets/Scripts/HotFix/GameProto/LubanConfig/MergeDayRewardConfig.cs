@@ -24,6 +24,8 @@ public sealed partial class MergeDayRewardConfig : Luban.BeanBase
         Day = _buf.ReadInt();
         {int n0 = _buf.ReadSize(); Rewards = new System.Collections.Generic.List<MergeReward>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeReward _e0;  _e0 = global::GameProto.MergeReward.DeserializeMergeReward(_buf); Rewards.Add(_e0);}}
         {int n0 = _buf.ReadSize(); OrderIds = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); OrderIds.Add(_e0);}}
+        AlbumTitle = _buf.ReadInt();
+        AlbumTitle_Ref = null;
     }
 
     public static MergeDayRewardConfig DeserializeMergeDayRewardConfig(ByteBuf _buf)
@@ -44,6 +46,11 @@ public sealed partial class MergeDayRewardConfig : Luban.BeanBase
     /// </summary>
     public System.Collections.Generic.List<int> OrderIds;
     public System.Collections.Generic.List<MergeOrderConfig> OrderIds_Ref;
+    /// <summary>
+    /// 相册锁定标题文本，空时显示经营日
+    /// </summary>
+    public int AlbumTitle;
+    public TextConfig AlbumTitle_Ref;
 
     public const int __ID__ = 1359871445;
     public override int GetTypeId() => __ID__;
@@ -54,6 +61,7 @@ public sealed partial class MergeDayRewardConfig : Luban.BeanBase
         OrderIds_Ref = new System.Collections.Generic.List<MergeOrderConfig>();
         foreach (var _v in OrderIds) { OrderIds_Ref.Add(tables.TbMergeOrderConfig.GetOrDefaultNoStatic(_v)); }
 
+        AlbumTitle_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(AlbumTitle);
     }
 
     private void CopyToBase(MergeDayRewardConfig other)
@@ -61,6 +69,7 @@ public sealed partial class MergeDayRewardConfig : Luban.BeanBase
         other.Day = Day;
         other.Rewards = Rewards == null ? null : new System.Collections.Generic.List<MergeReward>(); if (Rewards != null) foreach (var _e in Rewards) { other.Rewards.Add(_e == null ? null : (MergeReward)_e.DeepCopyObject()); }
         other.OrderIds = OrderIds == null ? null : new System.Collections.Generic.List<int>(OrderIds);
+        other.AlbumTitle = AlbumTitle;
     }
 
 
@@ -91,6 +100,7 @@ public sealed partial class MergeDayRewardConfig : Luban.BeanBase
         + "Day:" + Day + ","
         + "Rewards:" + Luban.StringUtil.CollectionToString(Rewards) + ","
         + "OrderIds:" + Luban.StringUtil.CollectionToString(OrderIds) + ","
+        + "AlbumTitle:" + AlbumTitle + ","
         + "}";
     }
 }

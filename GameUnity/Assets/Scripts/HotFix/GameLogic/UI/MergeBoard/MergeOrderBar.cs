@@ -199,7 +199,7 @@ namespace GameLogic
                 m_depot.DepotCount.text = data.DepotCount.ToString();
             }
             // 还没有棋盘状态时不排订单，也不显示进度卡。
-            m_progress.gameObject.SetActive(data.ProgressCard != MergeProgressCard.Hidden);
+            m_progress.gameObject.SetActive(data.ProgressCard is not (MergeProgressCard.Hidden or MergeProgressCard.Schedule));
             if (data.Cells.Length == 0)
                 return;
 

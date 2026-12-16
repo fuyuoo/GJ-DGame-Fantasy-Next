@@ -1,0 +1,146 @@
+[
+  {
+    "Id": 101,
+    "Day": 1,
+    "AlbumId": 1,
+    "ResultVersion": 1,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "Title": 51000600,
+    "Photo": "StarDebut_star",
+    "Tones": [
+      "FF539E",
+      "19D8FF",
+      "FFB62C"
+    ],
+    "Lights": [
+      "FFBFE6",
+      "A3F5FF",
+      "FFDF8A"
+    ],
+    "Names": [
+      51000601,
+      51000602,
+      51000603
+    ],
+    "Tunes": [
+      1100210,
+      1100211,
+      1100212
+    ],
+    "Template": "Concert",
+    "Entry": 51000620,
+    "Prepared": 51000638,
+    "Stamp": 51000627,
+    "Success": 51000637,
+    "PrizeTitle": 51000611,
+    "Collect": 51000612,
+    "RequiresInk": false,
+    "OrderBackdrop": "StarDebut_backstage",
+    "OrderTheme": 51000710,
+    "PreviewLine": 51000714
+  },
+  {
+    "Id": 102,
+    "Day": 2,
+    "AlbumId": 2,
+    "ResultVersion": 1,
+    "Choices": [
+      1
+    ],
+    "Title": 51000632,
+    "Photo": "StarPicnic_picnic",
+    "Tones": [],
+    "Lights": [],
+    "Names": [
+      51000654
+    ],
+    "Tunes": [],
+    "Template": "Toast",
+    "Entry": 51000642,
+    "Prepared": 51000643,
+    "Stamp": 51000650,
+    "Success": 51000651,
+    "PrizeTitle": 51000652,
+    "Collect": 51000653,
+    "RequiresInk": false,
+    "OrderBackdrop": "StarPicnic_closet",
+    "OrderTheme": 51000711,
+    "PreviewLine": 51000715
+  },
+  {
+    "Id": 103,
+    "Day": 3,
+    "AlbumId": 3,
+    "ResultVersion": 1,
+    "Choices": [
+      1
+    ],
+    "Title": 51000633,
+    "Photo": "StarSigning_friend",
+    "Tones": [],
+    "Lights": [],
+    "Names": [
+      51000664
+    ],
+    "Tunes": [],
+    "Template": "Signing",
+    "Entry": 51000660,
+    "Prepared": 51000661,
+    "Stamp": 51000662,
+    "Success": 51000663,
+    "PrizeTitle": 51000652,
+    "Collect": 51000612,
+    "RequiresInk": true,
+    "OrderBackdrop": "StarSigning_terrace",
+    "OrderTheme": 51000712,
+    "PreviewLine": 51000716
+  },
+  {
+    "Id": 104,
+    "Day": 4,
+    "AlbumId": 4,
+    "ResultVersion": 1,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "Title": 51000634,
+    "Photo": "StarCampaign_campaign",
+    "Tones": [
+      "EE8463",
+      "BB1E4D",
+      "EF5E89"
+    ],
+    "Lights": [
+      "EF8252",
+      "A60744",
+      "E64483"
+    ],
+    "Names": [
+      51000690,
+      51000691,
+      51000692
+    ],
+    "Tunes": [
+      1100241,
+      1100241,
+      1100241
+    ],
+    "Template": "Campaign",
+    "Entry": 51000693,
+    "Prepared": 51000694,
+    "Stamp": 51000695,
+    "Success": 51000696,
+    "PrizeTitle": 51000652,
+    "Collect": 51000612,
+    "RequiresInk": false,
+    "OrderBackdrop": "StarCampaign_shop",
+    "OrderTheme": 51000713,
+    "PreviewLine": 51000717
+  }
+]

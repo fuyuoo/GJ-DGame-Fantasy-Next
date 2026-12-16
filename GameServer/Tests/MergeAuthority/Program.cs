@@ -126,6 +126,27 @@ Client.Run(async () =>
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
 
+    foreach (var (kind, data) in new[]
+    {
+        (MergeCommandType.Sell, ScheduleInk.Flower.Copy()),
+        (MergeCommandType.RecordSchedulePhoto, new byte[] { 1, 2, 1 }),
+        (MergeCommandType.RecordSchedulePhoto, new byte[ScheduleInk.MaxBytes + 1])
+    })
+    {
+        var malformed = C2G_MergeCommandRequest.Create();
+        malformed.PlayVersion = version;
+        malformed.Branch = branch;
+        var bad = CSMergeOperation.Create();
+        bad.Sequence = 1;
+        bad.LogicalTime = first.LogicalTime;
+        bad.Kind = (int)kind;
+        bad.Ink = data;
+        malformed.Commands.Add(bad);
+        using var rejected = await CallCommand(gate, malformed);
+        Require(rejected.Status == MergePlayStatus.UnsupportedCommand && rejected.Snapshot == null &&
+            rejected.Rejections.Count == 0 && rejected.Events.Count == 0, "签名载荷-错误位置、截断或超长不确认序号");
+    }
+
     // 未知的指令类型（99）和多余参数（出售带了第二个参数）都不确认序号、不改存档。
     foreach (var (kind, a, b, check) in new[] { (99, 0, 0, "类型 99"), ((int)MergeCommandType.Sell, 0, 1, "出售多给一个参数") })
     {
@@ -219,13 +240,13 @@ Client.Run(async () =>
     // 最后交付第 1 天的全部订单并领取日奖励换天，逐条与 Headless 比较。
     var production = replay.Input.Operations.Skip(4).ToArray();
     var produced = replay.Steps.Skip(4).SelectMany(step => step.Events).Select(item => item.Kind).ToHashSet();
-    Require(production.Select(item => item.Kind).Distinct().Count() == 19 &&
+    Require(production.Select(item => item.Kind).Distinct().Count() == 21 &&
         produced.IsSupersetOf([MergeEventKind.PieceSpawned, MergeEventKind.BubbleReleased,
             MergeEventKind.PieceCollected, MergeEventKind.RewardStored, MergeEventKind.RewardClaimed,
             MergeEventKind.PieceDisposed, MergeEventKind.PieceRestored, MergeEventKind.PieceStored,
             MergeEventKind.PieceTaken, MergeEventKind.BagExpanded, MergeEventKind.PieceDelivered,
-            MergeEventKind.OrderDelivered, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced]),
-        "预设场景含全部 19 种指令：发射器产出，GM 生成的气泡释放、资源棋子收取、临时奖励仓领取，" +
+            MergeEventKind.OrderDelivered, MergeEventKind.SchedulePhotoRecorded, MergeEventKind.DayRewardReady, MergeEventKind.DayAdvanced]),
+        "预设场景含 21 种指令，包括日程拍照和领取、发射器产出、气泡释放、资源棋子收取、临时奖励仓领取，" +
         "买体力、出售、删除、撤销、入包、出包、扩容、交付订单、领取日奖励都成功");
     // 最后 8 条留作断网积压：Headless 的逐条结果就是客户端断网期间的本地预测。
     // 这 8 条里有交付订单和领取日奖励（换天），以及换天后被拒绝的交付和领取各一条。
@@ -277,7 +298,9 @@ Client.Run(async () =>
 
     // 确认丢失后整批重发：交付和领取日奖励不会再结算一次，订单奖励、日奖励和经营日都停在首次确认的结果。
     Require(backlog.Count(item => item.Kind == MergeCommandType.DeliverOrder) >= 2 &&
-        backlog.Count(item => item.Kind == MergeCommandType.ClaimDayReward) == 2 &&
+        backlog.Count(item => item.Kind == MergeCommandType.RecordSchedulePhoto) == 1 &&
+        backlog.Count(item => item.Kind == MergeCommandType.ClaimScheduleReward) == 1 &&
+        backlog.Count(item => item.Kind == MergeCommandType.ClaimDayReward) == 1 &&
         predicted.Count(step => step.Events.Any(item => item.Kind == MergeEventKind.DayAdvanced)) == 1,
         "积压批次含交付订单和领取日奖励，其中换天恰好一次");
     using (var repeated = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
@@ -324,7 +347,7 @@ async FTask ProductionOnlyThreeDays()
         play.InitialState == Convert.ToBase64String(opened.Snapshot.State) &&
         play.Operations.All(item => item.LogicalTime == opened.ServerTime) && play.End.Day == 4,
         $"纯生产-Headless 从新账号开局存档以固定时间（{opened.ServerTime}）跑完 3 天，共 {play.Operations.Length} 条指令");
-    Require(!play.Operations.Any(item => MergeCommand.Create(item.Kind, item.A, item.B, item.C).IsGm),
+    Require(!play.Operations.Any(item => MergeCommand.Create(item.Kind, item.A, item.B, item.C, item.Ink).IsGm),
         "纯生产-指令里没有 GM 类型");
 
     var events = new List<MergeEvent>();
@@ -343,12 +366,22 @@ async FTask ProductionOnlyThreeDays()
         events.AddRange(received);
     }
 
-    var claims = play.Operations.Where(item => item.Kind == MergeCommandType.ClaimDayReward).ToArray();
+    var claims = play.Operations.Where(item => item.Kind is MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward).ToArray();
     var advanced = events.Where(item => item.Kind == MergeEventKind.DayAdvanced).ToArray();
     Require(play.Steps.All(step => step.Rejection == MergeRejection.None),
         $"纯生产-{play.Operations.Length} 条指令逐条确认，拒绝原因、事件、状态摘要都与 Headless 一致，没有拒绝");
     Require(claims.Length == 3 && advanced.Length == 3 && advanced[^1].Day == 4,
         "纯生产-服务器确认 3 次领取日奖励并换天，经营日到 4");
+
+    var signed = play.Operations.Single(item => item.Kind == MergeCommandType.RecordSchedulePhoto && item.Ink != null);
+    var paid = claims.Single(item => item.Kind == MergeCommandType.ClaimScheduleReward && item.A == signed.A);
+    using (var before = await Open(gate, version))
+    using (var repeated = await SubmitBatch(gate, version, before.Branch,
+        signed with { Sequence = before.Snapshot.ConfirmedSequence + 1 },
+        paid with { Sequence = before.Snapshot.ConfirmedSequence + 2 }))
+        Require(repeated.Status == MergePlayStatus.Success && repeated.Events.Count == 0 &&
+            repeated.Rejections.SequenceEqual([(int)MergeRejection.ScheduleNotReady, (int)MergeRejection.DayRewardNotReady]) &&
+            repeated.Snapshot.State.SequenceEqual(before.Snapshot.State), "签名载荷-跨天新序号重拍和重领均拒绝，照片奖励不变");
 
     // 第 4 天货架解锁：Headless 在 3 天之后接了商城结算和买货架棋子，上面逐条比较已覆盖它们的拒绝原因、事件和摘要。
     var settle = play.Steps[^2].Events.Select(FromReplay).ToArray();
@@ -472,7 +505,7 @@ static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version
 // 与客户端发出的编码同源：项目文件链接客户端的 MergeCommandEncoder。
 static CSMergeOperation Command(long sequence, Operation operation)
     => MergeCommandEncoder.Encode(sequence, operation.LogicalTime,
-        MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C));
+        MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C, operation.Ink));
 
 static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,
     params Operation[] operations)

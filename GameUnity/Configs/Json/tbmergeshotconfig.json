@@ -1,0 +1,290 @@
+[
+  {
+    "Id": 1,
+    "ScheduleId": 101,
+    "Stage": "Backstage",
+    "Image": "StarDebut_backstage",
+    "Duration": 3700,
+    "Music": 1100201,
+    "Sound": 0
+  },
+  {
+    "Id": 2,
+    "ScheduleId": 101,
+    "Stage": "Huddle",
+    "Image": "StarDebut_huddle",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 3,
+    "ScheduleId": 101,
+    "Stage": "Choose",
+    "Image": "StarDebut_wings",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 4,
+    "ScheduleId": 101,
+    "Stage": "Ignite",
+    "Image": "StarDebut_wings",
+    "Duration": 1460,
+    "Music": 1100202,
+    "Sound": 1100203
+  },
+  {
+    "Id": 5,
+    "ScheduleId": 101,
+    "Stage": "Stage",
+    "Image": "StarDebut_arena",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 6,
+    "ScheduleId": 101,
+    "Stage": "Intro",
+    "Image": "StarDebut_intro",
+    "Duration": 1990,
+    "Music": 0,
+    "Sound": 1100204
+  },
+  {
+    "Id": 7,
+    "ScheduleId": 101,
+    "Stage": "Solo",
+    "Image": "StarDebut_solo",
+    "Duration": 1180,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 8,
+    "ScheduleId": 101,
+    "Stage": "Duet",
+    "Image": "StarDebut_duet",
+    "Duration": 1130,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 9,
+    "ScheduleId": 101,
+    "Stage": "Live",
+    "Image": "StarDebut_live",
+    "Duration": 1740,
+    "Music": 0,
+    "Sound": 1100205
+  },
+  {
+    "Id": 10,
+    "ScheduleId": 101,
+    "Stage": "Camera",
+    "Image": "StarDebut_curtain",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 11,
+    "ScheduleId": 101,
+    "Stage": "Result",
+    "Image": "StarDebut_star",
+    "Duration": 0,
+    "Music": 1100200,
+    "Sound": 1100206
+  },
+  {
+    "Id": 21,
+    "ScheduleId": 102,
+    "Stage": "Closet",
+    "Image": "StarPicnic_closet",
+    "Duration": 680,
+    "Music": 1100220,
+    "Sound": 1100208
+  },
+  {
+    "Id": 22,
+    "ScheduleId": 102,
+    "Stage": "Cafe",
+    "Image": "StarPicnic_cafe",
+    "Duration": 1100,
+    "Music": 0,
+    "Sound": 1100221
+  },
+  {
+    "Id": 23,
+    "ScheduleId": 102,
+    "Stage": "Chat",
+    "Image": "StarPicnic_talk",
+    "Duration": 3970,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 24,
+    "ScheduleId": 102,
+    "Stage": "Toast",
+    "Image": "StarPicnic_glasses",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 25,
+    "ScheduleId": 102,
+    "Stage": "Clink",
+    "Image": "StarPicnic_glasses",
+    "Duration": 460,
+    "Music": 0,
+    "Sound": 0
+  },
+  {
+    "Id": 26,
+    "ScheduleId": 102,
+    "Stage": "Cheers",
+    "Image": "StarPicnic_glasses",
+    "Duration": 180,
+    "Music": 0,
+    "Sound": 1100222
+  },
+  {
+    "Id": 27,
+    "ScheduleId": 102,
+    "Stage": "Result",
+    "Image": "StarPicnic_picnic",
+    "Duration": 0,
+    "Music": 1100220,
+    "Sound": 1100206
+  },
+  {
+    "Id": 31,
+    "ScheduleId": 103,
+    "Stage": "Terrace",
+    "Image": "StarSigning_terrace",
+    "Duration": 710,
+    "Music": 1100230,
+    "Sound": 1100208
+  },
+  {
+    "Id": 32,
+    "ScheduleId": 103,
+    "Stage": "Fan",
+    "Image": "StarSigning_fan",
+    "Duration": 4350,
+    "Music": 0,
+    "Sound": 1100221
+  },
+  {
+    "Id": 33,
+    "ScheduleId": 103,
+    "Stage": "Sign",
+    "Image": "StarSigning_bag",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100062
+  },
+  {
+    "Id": 34,
+    "ScheduleId": 103,
+    "Stage": "Pen",
+    "Image": "StarSigning_bag",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100231
+  },
+  {
+    "Id": 35,
+    "ScheduleId": 103,
+    "Stage": "Flower",
+    "Image": "StarSigning_bag",
+    "Duration": 2090,
+    "Music": 0,
+    "Sound": 1100231
+  },
+  {
+    "Id": 36,
+    "ScheduleId": 103,
+    "Stage": "Selfie",
+    "Image": "StarSigning_friend",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100208
+  },
+  {
+    "Id": 37,
+    "ScheduleId": 103,
+    "Stage": "Result",
+    "Image": "StarSigning_friend",
+    "Duration": 0,
+    "Music": 1100230,
+    "Sound": 1100206
+  },
+  {
+    "Id": 41,
+    "ScheduleId": 104,
+    "Stage": "Shop",
+    "Image": "StarCampaign_shop",
+    "Duration": 700,
+    "Music": 1100240,
+    "Sound": 1100208
+  },
+  {
+    "Id": 42,
+    "ScheduleId": 104,
+    "Stage": "Reveal",
+    "Image": "StarCampaign_reveal",
+    "Duration": 3700,
+    "Music": 0,
+    "Sound": 1100221
+  },
+  {
+    "Id": 43,
+    "ScheduleId": 104,
+    "Stage": "Fitting",
+    "Image": "StarCampaign_fitting",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100062
+  },
+  {
+    "Id": 44,
+    "ScheduleId": 104,
+    "Stage": "Bottle",
+    "Image": "StarCampaign_fragrance",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100207
+  },
+  {
+    "Id": 45,
+    "ScheduleId": 104,
+    "Stage": "Mist",
+    "Image": "StarCampaign_fragrance",
+    "Duration": 1540,
+    "Music": 0,
+    "Sound": 1100242
+  },
+  {
+    "Id": 46,
+    "ScheduleId": 104,
+    "Stage": "Campaign",
+    "Image": "StarCampaign_campaign",
+    "Duration": 0,
+    "Music": 0,
+    "Sound": 1100207
+  },
+  {
+    "Id": 47,
+    "ScheduleId": 104,
+    "Stage": "Result",
+    "Image": "StarCampaign_campaign",
+    "Duration": 0,
+    "Music": 1100240,
+    "Sound": 1100206
+  }
+]

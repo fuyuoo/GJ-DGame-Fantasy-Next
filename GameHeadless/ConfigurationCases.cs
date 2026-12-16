@@ -19,11 +19,11 @@ internal static class ConfigurationCases
             Case("config-missing-table",
                 [
                     "MissingTable TbGameConfig", "MissingTable TbMergeBackpackExpandConfig", "MissingTable TbMergeOrderConfig",
-                    "MissingTable TbMergeDayRewardConfig", "MissingTable TbMergeShopConfig"
+                    "MissingTable TbMergeDayRewardConfig", "MissingTable TbMergeShopConfig", "MissingTable TbMergeScheduleConfig"
                 ],
                 () => MergeRuleTables.Load(new Tables(file =>
                     file is "tbgameconfig" or "tbmergebackpackexpandconfig" or "tbmergeorderconfig" or "tbmergedayrewardconfig"
-                        or "tbmergeshopconfig"
+                        or "tbmergeshopconfig" or "tbmergescheduleconfig"
                         ? throw new FileNotFoundException(file)
                         : loadTable(file)))),
             Case("config-missing-field",

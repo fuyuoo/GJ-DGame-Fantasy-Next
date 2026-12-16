@@ -72,7 +72,9 @@ namespace DGame.SharedGameplay
         /// <summary>货架过期（含还没生成过），或指令带的货架版本不是当前版本：界面按最新状态重算，需要时先提交商城结算。</summary>
         ShelfChanged,
         /// <summary>货架这一格的剩余可买数为 0。</summary>
-        SoldOut
+        SoldOut,
+        ScheduleNotReady,
+        InvalidPhotoChoice
     }
 
     /// <summary>
@@ -102,7 +104,9 @@ namespace DGame.SharedGameplay
         BuyStamina = 19,
         SettleShop = 20,
         BuyShelfPiece = 21,
-        RefreshShelf = 22
+        RefreshShelf = 22,
+        RecordSchedulePhoto = 23,
+        ClaimScheduleReward = 24
     }
 
     /// <summary>
@@ -119,11 +123,13 @@ namespace DGame.SharedGameplay
         public int A { get; }
         public int B { get; }
         public int C { get; }
+        public ScheduleInk Ink { get; }
         /// <summary>GM 指令用来直接生成验收所需的局面，宿主不允许时被拒绝。</summary>
         public bool IsGm => Kind == MergeCommandType.GmPutPiece || Kind == MergeCommandType.GmStoreReward;
 
-        private MergeCommand(MergeCommandType kind, int a, int b, int c)
+        private MergeCommand(MergeCommandType kind, int a, int b, int c, ScheduleInk ink)
         {
+            Ink = ink;
             Kind = kind;
             A = a;
             B = b;
@@ -158,7 +164,9 @@ namespace DGame.SharedGameplay
                 case MergeCommandType.Drag:
                 case MergeCommandType.TakeFromBag:
                 case MergeCommandType.BuyShelfPiece:
+                case MergeCommandType.ClaimScheduleReward:
                     return 2;
+                case MergeCommandType.RecordSchedulePhoto:
                 case MergeCommandType.GmPutPiece:
                     return 3;
                 default:
@@ -169,17 +177,20 @@ namespace DGame.SharedGameplay
         /// <summary>
         /// 按类型和原始参数还原指令。类型未知，或给了这种指令不用的参数（超出 <see cref="ParameterCount"/> 的位置不为 0）时返回 false。
         /// </summary>
-        public static bool TryCreate(MergeCommandType kind, int a, int b, int c, out MergeCommand command)
+        public static bool TryCreate(MergeCommandType kind, int a, int b, int c, out MergeCommand command, byte[] ink = null)
         {
+            command = default;
+            if ((kind != MergeCommandType.RecordSchedulePhoto && ink != null && ink.Length != 0) ||
+                !ScheduleInk.TryRead(ink, out var parsed)) return false;
             int used = ParameterCount(kind);
             bool valid = used >= 0 && (used >= 1 || a == 0) && (used >= 2 || b == 0) && (used >= 3 || c == 0);
-            command = valid ? new MergeCommand(kind, a, b, c) : default;
+            if (valid) command = new MergeCommand(kind, a, b, c, parsed);
             return valid;
         }
 
         /// <summary>同 <see cref="TryCreate"/>，不合法时抛出 <see cref="ArgumentException"/>。工厂方法都经过这里。</summary>
-        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0) =>
-            TryCreate(kind, a, b, c, out var command)
+        public static MergeCommand Create(MergeCommandType kind, int a = 0, int b = 0, int c = 0, byte[] ink = null) =>
+            TryCreate(kind, a, b, c, out var command, ink)
                 ? command
                 : throw new ArgumentException(ParameterCount(kind) < 0
                     ? $"Unknown command kind {kind}."
@@ -245,6 +256,11 @@ namespace DGame.SharedGameplay
 
         /// <summary>领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，解开到期的经营日遮罩，装入新一天的订单。</summary>
         public static MergeCommand ClaimDayReward() => Create(MergeCommandType.ClaimDayReward);
+        public static MergeCommand RecordSchedulePhoto(int day, int schedule, int choice, ScheduleInk ink = null) =>
+            Create(MergeCommandType.RecordSchedulePhoto, day, schedule, choice, ink?.Copy());
+        public static MergeCommand ClaimScheduleReward(int day, int schedule) =>
+            Create(MergeCommandType.ClaimScheduleReward, day, schedule);
+        public bool AdvancesDay => Kind is MergeCommandType.ClaimDayReward or MergeCommandType.ClaimScheduleReward;
 
         /// <summary>
         /// 自动补位：按格子下标先后，每个可补位的自动发射器把八邻格（按 X、再按 Y）里的空格逐个补上一件，直到邻格没有空格或次数用尽。
@@ -280,9 +296,9 @@ namespace DGame.SharedGameplay
         /// </summary>
         public static MergeCommand RefreshShelf(int revision) => Create(MergeCommandType.RefreshShelf, revision);
 
-        public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C;
+        public bool Equals(MergeCommand other) => Kind == other.Kind && A == other.A && B == other.B && C == other.C && Equals(Ink, other.Ink);
         public override bool Equals(object obj) => obj is MergeCommand other && Equals(other);
-        public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C;
+        public override int GetHashCode() => (((int)Kind * 397 ^ A) * 397 ^ B) * 397 ^ C ^ (Ink?.GetHashCode() ?? 0);
     }
 
     /// <summary>
@@ -336,7 +352,8 @@ namespace DGame.SharedGameplay
         /// <summary>领取了第 Source 个经营日的日奖励，经营日变为 Value；日奖励和遮罩解开的事件紧随其后，新订单取日奖励表。</summary>
         DayAdvanced = 22,
         /// <summary>货架换成第 Value 版；Piece 为 1 是付费刷新，0 是商城结算（自动刷新）。</summary>
-        ShelfRefreshed = 23
+        ShelfRefreshed = 23,
+        SchedulePhotoRecorded = 24
     }
 
     /// <summary>

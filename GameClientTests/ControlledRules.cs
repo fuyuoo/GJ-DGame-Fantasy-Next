@@ -123,7 +123,7 @@ internal static class ControlledRules
         Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int bubbleSeconds = 600, int autoUses = 16,
         Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
         MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null, bool bubbleAsTarget = false,
-        int emitterDepleted = 0, int emitterLayers = 1)
+        int emitterDepleted = 0, int emitterLayers = 1, MergeSchedule[]? schedules = null)
     {
         var initial = cells.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((token, index) =>
         {
@@ -202,6 +202,7 @@ internal static class ControlledRules
             BackpackExpansions = expansions ?? [],
             Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])],
             Days = days ?? [new MergeDay(1, [], [1])],
+            Schedules = schedules ?? [],
             Shop = shop ?? Shop()
         });
     }
