@@ -26,6 +26,7 @@ namespace DGame
         public bool AutoUnloadBundleWhenUnused { get; set; } = false;
         public string HostServerURL { get; set; }
         public string FallbackHostServerURL { get; set; }
+        public string BootPackageRoot { get; set; }
         public LoadResWayWebGL LoadResWayWebGL { get; set; }
         public string PackageVersion { get; set; }
         public ResourceDownloaderOperation Downloader { get; set; }
@@ -145,12 +146,16 @@ namespace DGame
                     break;
 
                 case EPlayMode.HostPlayMode:
-                    // 联机运行模式
-                    IRemoteServices hostPlayRemoteServices = new RemoteServices(HostServerURL, FallbackHostServerURL);
-                    var hostPlayCreateParam = new HostPlayModeParameters
+                    // 整版补丁：只装载本地完整版本（内置或已校验的版本目录），不在活跃包上请求远端清单
+                    var bootFileSystem = FileSystemParameters.CreateDefaultBuildinFileSystemParameters(decryptionServices, BootPackageRoot);
+                    if (!string.IsNullOrEmpty(BootPackageRoot))
                     {
-                        BuildinFileSystemParameters = FileSystemParameters.CreateDefaultBuildinFileSystemParameters(decryptionServices),
-                        CacheFileSystemParameters = FileSystemParameters.CreateDefaultCacheFileSystemParameters(hostPlayRemoteServices, decryptionServices),
+                        // 版本目录与补丁站同构，没有内置目录清单
+                        bootFileSystem.AddParameter(FileSystemParametersDefine.DISABLE_CATALOG_FILE, true);
+                    }
+                    var hostPlayCreateParam = new OfflinePlayModeParameters
+                    {
+                        BuildinFileSystemParameters = bootFileSystem,
                         AutoUnloadBundleWhenUnused = AutoUnloadBundleWhenUnused
                     };
                     initOperation = package.InitializeAsync(hostPlayCreateParam);

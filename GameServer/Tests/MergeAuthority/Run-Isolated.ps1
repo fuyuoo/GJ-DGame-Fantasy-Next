@@ -1,7 +1,9 @@
 param(
     # 省略时按 MergeAuthority.Common.ps1 的 Resolve-MongoExe 查找。
     [string] $MongoExe = '',
-    [scriptblock] $Exercise
+    [scriptblock] $Exercise,
+    # 本次运行目录；省略时新建 .agents/runs/merge-authority-<guid>/。带 -Exercise 时作为第三个参数传给演练脚本块。
+    [string] $RunDirectory = ''
 )
 
 Set-StrictMode -Version Latest
@@ -17,12 +19,15 @@ $headlessProject = Join-Path $root 'GameHeadless'
 $mainPath = Join-Path $mainProject 'bin/Debug/net10.0/Main.dll'
 $headlessPath = Join-Path $headlessProject 'bin/Debug/net10.0/GameHeadless.dll'
 $clientPath = Join-Path $PSScriptRoot 'bin/Debug/net10.0/MergeAuthority.dll'
-$runDir = Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N'))
+$contractProject = Join-Path $root 'GameServer/Tests/MergeContract'
+$contractPath = Join-Path $contractProject 'bin/Debug/net10.0/MergeContract.dll'
+$runDir = if ($RunDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunDirectory) }
+          else { Join-Path $root ('.agents/runs/merge-authority-' + [Guid]::NewGuid().ToString('N')) }
 $dbDir = Join-Path $runDir 'database'
 New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 "隔离测试记录 $runDir"
 
-$projects = if ($Exercise) { @($mainProject) } else { @($mainProject, $headlessProject, $PSScriptRoot) }
+$projects = if ($Exercise) { @($mainProject) } else { @($mainProject, $headlessProject, $PSScriptRoot, $contractProject) }
 foreach ($project in $projects) {
     dotnet build $project --nologo -clp:ErrorsOnly
     if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
@@ -32,6 +37,14 @@ $replay = Join-Path $runDir 'headless.json'
 if (!$Exercise) {
     dotnet $headlessPath > (Join-Path $runDir 'headless-baseline.json')
     if ($LASTEXITCODE -ne 0) { throw 'Headless 基线验证失败' }
+    # 版本协商契约（受控序列化，不启动 Fantasy）：客户端生成物编码请求 → 服务端 Gate 互转与 Inner 往返 → 客户端解码响应。
+    $contractDir = Join-Path $runDir 'contract'
+    & dotnet $clientPath --contract-encode $contractDir
+    if ($LASTEXITCODE -ne 0) { throw '版本协商契约：客户端编码失败' }
+    & dotnet $contractPath $contractDir
+    if ($LASTEXITCODE -ne 0) { throw '版本协商契约：服务端往返失败' }
+    & dotnet $clientPath --contract-decode $contractDir
+    if ($LASTEXITCODE -ne 0) { throw '版本协商契约：客户端解码失败' }
 }
 
 $portReservations = [System.Collections.Generic.HashSet[int]]::new()
@@ -93,8 +106,10 @@ $environment = @{
     DGAME_MERGE_TEST_PASSWORD = [Guid]::NewGuid().ToString('N')
     DGAME_ACCOUNT_TOKEN_KEY = $signingKey
 }
-# 重启阶段按发布方式绑定版本目录、环境标识和 PlayVersion；演练阶段沿用开发目录约定。
-$releaseBinding = @('DGAME_CONFIG_ROOT', 'DGAME_ENVIRONMENT', 'DGAME_PLAY_VERSION')
+# 重启阶段按发布方式绑定版本目录、环境标识和 PlayVersion，另绑版本协商的目标发布号、代次、最低宿主和切换通知演练代次；
+# 演练阶段沿用开发目录约定，不绑协商目标。
+$releaseBinding = @('DGAME_CONFIG_ROOT', 'DGAME_ENVIRONMENT', 'DGAME_PLAY_VERSION',
+    'DGAME_TARGET_RELEASE', 'DGAME_RELEASE_GENERATION', 'DGAME_MIN_HOST_VERSION', 'DGAME_MERGE_SWITCH_DRILL')
 $previousEnvironment = @{}
 # PowerShell 把 $null 实参转成空串，会留下值为空的变量；未设置的用 [NullString] 删除。
 function Set-ProcessVariable([string] $Name, $Value) {
@@ -107,6 +122,7 @@ foreach ($name in @($environment.Keys) + $releaseBinding) {
 }
 
 $passed = $false
+$onlyZeroMatch = $false
 try {
     New-Item -ItemType Directory -Path $dbDir | Out-Null
     $mongo = Start-Process -FilePath $mongoPath -ArgumentList @(
@@ -139,6 +155,10 @@ try {
             [Environment]::SetEnvironmentVariable('DGAME_CONFIG_ROOT', $releaseConfig)
             [Environment]::SetEnvironmentVariable('DGAME_ENVIRONMENT', @($funcParam)[0].EnvironmentId)
             [Environment]::SetEnvironmentVariable('DGAME_PLAY_VERSION', $baseline.Version.PlayVersion)
+            [Environment]::SetEnvironmentVariable('DGAME_TARGET_RELEASE', 'kcp-release-target')
+            [Environment]::SetEnvironmentVariable('DGAME_RELEASE_GENERATION', '3')
+            [Environment]::SetEnvironmentVariable('DGAME_MIN_HOST_VERSION', '1.2.0')
+            [Environment]::SetEnvironmentVariable('DGAME_MERGE_SWITCH_DRILL', '5')
         }
         # 启动计划：每项一个系统进程及其日志，Expected 是该日志里应有的 Startup Complete 条数。
         $plan = @(if ($mode -eq 'Release') {
@@ -184,7 +204,7 @@ try {
             "PASS Fantasy $mode 已启动 ($total 个进程，$($plan.Count) 个系统进程)"
 
             if ($Exercise) {
-                & $Exercise $authPort $gatePort
+                & $Exercise $authPort $gatePort $runDir
             } else {
                 & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $headlessPath $replay $phase |
                     Tee-Object -FilePath (Join-Path $runDir "client-$phase.log")
@@ -205,6 +225,10 @@ try {
     if ($leaked.Count -gt 0) { throw "日志含签发材料：$(($leaked | ForEach-Object Name) -join '、')" }
     "PASS 日志与报告不含签发材料（$(@(Get-ChildItem -LiteralPath $runDir -File -Recurse | Where-Object { $_.FullName -notlike "$dbDir*" }).Count) 个文件）"
     $passed = $true
+} catch {
+    # 演练脚本块在异常数据里标记“本次只有过滤零匹配、没有真失败”：什么都没跑，数据库没有排查价值。
+    $onlyZeroMatch = [bool] $_.Exception.Data['DGame.OnlyZeroMatch']
+    throw
 } finally {
     $mongoStopped = $false
     try {
@@ -217,8 +241,9 @@ try {
         foreach ($name in $previousEnvironment.Keys) {
             Set-ProcessVariable $name $previousEnvironment[$name]
         }
-        # 通过的数据库没有排查价值，MongoDB 退出后删除；失败、blocked 或中断时保留现场。日志与报告都不删。
-        if ($passed -and $mongoStopped) {
+        # 通过或只有过滤零匹配的数据库没有排查价值，MongoDB 退出后删除；有真失败、blocked 或中断时保留现场。日志与报告都不删。
+        if (($passed -or $onlyZeroMatch) -and $mongoStopped) {
+            if (!$passed) { "过滤零匹配，删除 MongoDB 数据目录：$dbDir" }
             try { Remove-Item -LiteralPath $dbDir -Recurse -Force }
             catch { Write-Warning "删除 MongoDB 数据目录失败：$dbDir：$($_.Exception.Message)" }
         } else {

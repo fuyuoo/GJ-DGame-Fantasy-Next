@@ -4,16 +4,22 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import types
 import unittest
 from unittest import mock
 
-from workflow_testing import TempProjectTestCase
-from workflow_lib import core, gate
+from workflow_testing import MAIN_ENV, REPO, TempProjectTestCase, git_worktree, write_files
+from workflow_lib import core, gate, worktree_env
 
 REAL_EXECUTE = core.Run.execute
 EDITOR_ASSEMBLY = "DGame.Tooling.Editor.Tests"
+GATE_ENV = ("GameUnity/Tools/", "GameConfig/Tools/LubanTools/")
+ONLINE = "Run-UnityOnline.ps1"
+RULES = REPO / core.EDITOR_RULES
+STAGE_NAMES = ("预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode")
+COUNTS = {"seconds", "polls", "queryFailures", "expired"}
 
 
 def ndjson(*records):
@@ -24,29 +30,40 @@ def listed(assembly, *names):
     return ndjson(*({"FullName": name, "Mode": "x", "Assembly": assembly, "Explicit": False} for name in names))
 
 
-class FakeTools:
-    """Answers dotnet, unittest, Unity CLI and pwsh by command; responses override the passing defaults."""
+def diagnostics_file(mode, loads=15, outcome="passed"):
+    """diagnostics.json as Run-UnityOnline.ps1 writes it for one mode."""
+    stages = {name: {"seconds": 0.0, "polls": 0, "queryFailures": 0, "expired": 0} for name in STAGE_NAMES}
+    stages["预检"] = {"seconds": 0.4, "polls": 3, "queryFailures": 0, "expired": 0}
+    if mode != "PrecheckOnly":
+        stages["编译"] = {"seconds": 4.2, "polls": 6, "queryFailures": 1, "expired": 0}
+    return {"outcome": outcome, "mode": mode, "scriptRecompileCalls": 1 if mode == "CompileOnly" else 0,
+            "codeLoadCount": None if mode == "PrecheckOnly" else loads, "stages": stages, "lastFailure": None}
 
-    KEYS = ("script recompile_status", "script recompile", "editor status", "test status",
-            "test list --mode editor", "test list --mode playmode", "test run", "Run-UnityOnline.ps1",
+
+class FakeTools:
+    """Answers dotnet, unittest, Unity CLI and pwsh by command; responses override the passing defaults.
+
+    Run-UnityOnline.ps1 answers by -Mode (key `Run-UnityOnline.ps1 <Mode>`) and writes that mode's diagnostics.json into
+    the given -RunDirectory first; `diagnostics={mode: None}` leaves it out."""
+
+    KEYS = ("test list --mode editor", "test list --mode playmode", "test run",
             "Server.sln", "unittest", "GameHeadless", "MergeAuthority.csproj", "GameClientTests")
 
-    def __init__(self, project, **responses):
-        self.calls = []
+    def __init__(self, project, diagnostics=None, **responses):
+        self.calls, self.invocations = [], []
         self.defaults = {
-            "editor status": (0, {"status": "ready", "projectPath": str(project), "domainReloadInProgress": False}),
-            "test status": (0, {"status": "completed"}),
-            "script recompile": (0, {"status": "compiling"}),
-            "script recompile_status": (0, {"status": "completed", "failed": False, "errors": [],
-                                            "compilationFailed": False}),
             "test list --mode editor": (0, listed(EDITOR_ASSEMBLY, "A.One", "A.Two")),
             "test list --mode playmode": (0, listed(gate.PLAYMODE_ASSEMBLY, "P.One")),
             "test run": (0, ndjson({"fullName": "A.One", "status": "Passed"}, {"fullName": "A.Two", "status": "Passed"})),
-            "Run-UnityOnline.ps1": (0, "Unity 联机验收通过：36/36\n"),
+            f"{ONLINE} CompileOnly": (0, "Unity 编译通过：codeLoadCount=15\n"),
+            f"{ONLINE} PrecheckOnly": (0, "Unity 预检通过\n"),
+            f"{ONLINE} SkipCompile": (0, "Unity 联机验收通过：36/36\n"),
             "unittest": (0, "test_x (m.T.test_x) ... ok\n\nRan 1 test in 0.1s\n\nOK\n"),
             "GameHeadless": (0, "{}"),
             "GameClientTests": (0, "3 passed, 0 failed\n"),
         }
+        self.diagnostics = {mode: diagnostics_file(mode) for mode in ("CompileOnly", "PrecheckOnly", "SkipCompile")}
+        self.diagnostics.update(diagnostics or {})
         self.responses = responses
 
     def __call__(self, run, args, cwd=None, timeout=60, env=None, mutating=False):
@@ -54,8 +71,17 @@ class FakeTools:
         if args[0] == "git":
             return REAL_EXECUTE(run, args, cwd=cwd, timeout=timeout, env=env, mutating=mutating)
         text = " ".join(args)
-        key = next((key for key in self.KEYS if key in text), text)
+        options = {}
+        if ONLINE in text:
+            options = dict(zip(args[4::2], args[5::2]))  # pwsh.exe -NoProfile -File <脚本> 之后都是 -名 值
+            key = f"{ONLINE} {options['-Mode']}"
+            data = self.diagnostics[options["-Mode"]]
+            if data is not None:
+                core.write_json(Path(options["-RunDirectory"]) / "diagnostics.json", data)
+        else:
+            key = next((key for key in self.KEYS if key in text), text)
         self.calls.append(key)
+        self.invocations.append(types.SimpleNamespace(key=key, args=args, options=options, timeout=timeout))
         response = self.responses.get(key, self.defaults.get(key, (0, "")))
         if callable(response):
             response = response(run)
@@ -71,19 +97,24 @@ class GateTestCase(TempProjectTestCase):
         self.repo = self.project_path.parent
         (self.project_path / "Tools").mkdir()
         (self.project_path / "Tools" / "unity.exe").write_bytes(b"")
-        patch = mock.patch.object(gate, "POLL_SECONDS", 0)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.write_rules()
         self.git("init", "-q")
+
+    def write_rules(self, root=None, **changes):
+        """The script's rules file in the temp checkout: the repo's copy with `changes` applied."""
+        rules = json.loads(RULES.read_text(encoding="utf-8"))
+        path = (root or self.repo) / core.EDITOR_RULES
+        write_files(path.parent, {path.name: json.dumps({**rules, **changes})})
+        return path
 
     def git(self, *args):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.repo,
                               check=True, capture_output=True, text=True).stdout.strip()
 
-    def gate(self, **responses):
+    def gate(self, diagnostics=None, **responses):
         """Runs `workflow.py verify --profile gate`; returns exit code, report.json, step map, tool calls and stdout."""
         import workflow
-        tools = FakeTools(self.project_path.resolve(), **responses)
+        tools = FakeTools(self.project_path.resolve(), diagnostics, **responses)
         output = io.StringIO()
         execute = lambda run, *args, **kwargs: tools(run, *args, **kwargs)
         with mock.patch.object(core.Run, "execute", execute), contextlib.redirect_stdout(output):
@@ -91,7 +122,8 @@ class GateTestCase(TempProjectTestCase):
         first = output.getvalue().splitlines()[0]
         report = core.read_json(Path(first.split("：", 1)[1]) / "report.json")
         steps = {step["name"]: step for step in report["steps"]}
-        return types.SimpleNamespace(code=code, report=report, steps=steps, calls=tools.calls, first=first)
+        return types.SimpleNamespace(code=code, report=report, steps=steps, calls=tools.calls,
+                                     invocations=tools.invocations, first=first)
 
     def status(self, result, *names):
         missing = [name for name in names if name not in result.steps]
@@ -100,52 +132,60 @@ class GateTestCase(TempProjectTestCase):
             self.fail(f"Missing stages {missing}, exit {result.code}, reported stages {messages}")
         return [result.steps[name]["status"] for name in names]
 
+    def scripts(self, result):
+        return [call for call in result.invocations if call.key.startswith(ONLINE)]
+
 
 class GateTests(GateTestCase):
     def test_steps_are_named_in_spec_order_and_first_line_is_the_report_directory(self):
         result = self.gate()
         self.assertEqual(list(result.steps), [
-            "workflow-structure", "workflow-unit-tests", "shared-gameplay-redlines", "headless-replay",
-            "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS,
+            gate.ENV_STEP, "workflow-structure", "workflow-unit-tests", "shared-gameplay-redlines", "python-unused",
+            "headless-replay", "merge-authority-build", "client-logic-tests", "server-solution-build", *gate.UNITY_STEPS,
             gate.WORKSPACE_STEP])
         self.assertTrue(Path(result.first.split("：", 1)[1]).is_dir())
         self.assertEqual(self.status(result, "server-solution-build", *gate.UNITY_STEPS, gate.WORKSPACE_STEP),
                          ["passed"] * 5)
         self.assertEqual(result.steps["unity-editmode"]["result"]["tests"], 2)
         self.assertEqual(result.steps["unity-playmode-online"]["result"]["tests"], 36)
-        self.assertEqual(result.steps["unity-compile"]["result"]["status"], "completed")
+        self.assertEqual(result.steps["unity-compile"]["result"]["codeLoadCount"], 15)
 
     def test_report_json_shows_the_running_step(self):
         seen = {}
 
-        def recompile(run):
+        def compile_only(run):
             current = core.read_json(run.path / "report.json")["steps"][-1]
             seen.update(name=current["name"], finished=current.get("finishedAt"))
-            return 0, {"status": "compiling"}
+            return 0, "Unity 编译通过：codeLoadCount=15\n"
 
-        self.gate(**{"script recompile": recompile})
+        self.gate(**{f"{ONLINE} CompileOnly": compile_only})
         self.assertEqual(seen, {"name": "unity-compile", "finished": None})
 
     def test_compile_errors_fail_compile_and_block_both_test_steps(self):
-        result = self.gate(**{"script recompile_status": (0, {"status": "completed", "failed": True,
-                                                              "errors": ["A.cs(1,1): error CS1002"]})})
+        result = self.gate(diagnostics={"CompileOnly": diagnostics_file("CompileOnly", outcome="failed")},
+                           **{f"{ONLINE} CompileOnly": (1, "运行目录：D:/x\nUnity 编译未通过（1 个错误）：\n"
+                                                           "A.cs(1,1): error CS1002\n阶段诊断：预检 0.4 s\n")})
         self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["failed", "blocked", "blocked"])
-        self.assertIn("CS1002", result.steps["unity-compile"]["message"])
+        message = result.steps["unity-compile"]["message"]
+        self.assertIn("Unity 编译未通过（1 个错误）：\nA.cs(1,1): error CS1002\n输出尾部：", message)
+        self.assertEqual(result.steps["unity-compile"]["result"]["stages"]["编译"]["queryFailures"], 1)
         self.assertIn("编译未通过", result.steps["unity-editmode"]["message"])
+        self.assertEqual([call.key for call in self.scripts(result)], [f"{ONLINE} CompileOnly"])
         self.assertNotIn("test run", result.calls)
-        self.assertNotIn("Run-UnityOnline.ps1", result.calls)
 
-    def test_environment_problems_block_all_three_unity_steps(self):
+    def test_blocked_compile_blocks_all_three_unity_steps_on_the_first_blocked_line(self):
         cases = {
-            "editor not connected": {"editor status": (1, "")},
-            "another project": {"editor status": (0, {"status": "ready", "projectPath": "D:/Other/GameUnity"})},
-            "tests already running": {"test status": (0, {"status": "running"})},
-            "compile past deadline": {"script recompile_status": (0, {"status": "compiling"})},
+            "blocked 行": ((2, "运行目录：D:/x\nblocked: [预检] Unity Editor 工程不符：projectPath=D:/Other\n阶段诊断：…\n"),
+                          "blocked: [预检] Unity Editor 工程不符"),
+            "没有 blocked 行（不取首行的运行目录）": ((2, "运行目录：D:/x\n用法错误：…\n"),
+                                            f"{ONLINE} -Mode CompileOnly 以退出码 2 结束，输出里没有 blocked: 行"),
         }
-        for name, responses in cases.items():
-            with self.subTest(name), mock.patch.object(gate, "UNITY_DEADLINE_SECONDS", 0.05):
-                result = self.gate(**responses)
+        for name, (response, start) in cases.items():
+            with self.subTest(name):
+                result = self.gate(**{f"{ONLINE} CompileOnly": response})
                 self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["blocked"] * 3)
+                self.assertTrue(result.steps["unity-compile"]["message"].startswith(start),
+                                result.steps["unity-compile"]["message"])
                 self.assertIn("编译未完成", result.steps["unity-playmode-online"]["message"])
                 self.assertEqual(result.code, 2)
 
@@ -170,30 +210,37 @@ class GateTests(GateTestCase):
                                                             + "\n" + listed("Other.PlayModeTests", "O.One"))})
         self.assertEqual(result.steps["unity-playmode-online"]["status"], "failed")
         self.assertIn("Other.PlayModeTests", result.steps["unity-playmode-online"]["message"])
-        self.assertNotIn("Run-UnityOnline.ps1", result.calls)
+        self.assertNotIn(f"{ONLINE} SkipCompile", result.calls)
 
     def test_online_exit_codes_map_to_blocked_and_failed(self):
-        missing = self.gate(**{"Run-UnityOnline.ps1": (2, "blocked: 找不到 mongod.exe。查找顺序：…\n")})
+        missing = self.gate(**{f"{ONLINE} SkipCompile": (2, "运行目录：D:/x\nblocked: 找不到 mongod.exe。查找顺序：…\n")})
         self.assertEqual(missing.steps["unity-playmode-online"]["status"], "blocked")
         self.assertTrue(missing.steps["unity-playmode-online"]["message"].startswith("blocked: 找不到 mongod.exe"))
-        failed = self.gate(**{"Run-UnityOnline.ps1": (1, "FAIL OnlineMergeBoardTests.A: expected 1\n"
-                                                         "FAIL OnlineMergeBoardTests.B: timeout\n"
-                                                         "Unity 联机验收未通过：通过 34/36\n")})
+        failed = self.gate(**{f"{ONLINE} SkipCompile": (1, "FAIL OnlineMergeBoardTests.A: expected 1\n"
+                                                           "FAIL OnlineMergeBoardTests.B: timeout\n"
+                                                           "Unity 联机验收未通过：通过 34/36\n")})
         self.assertEqual(failed.steps["unity-playmode-online"]["status"], "failed")
         message = failed.steps["unity-playmode-online"]["message"]
         self.assertIn("FAIL OnlineMergeBoardTests.A: expected 1", message)
         self.assertIn("FAIL OnlineMergeBoardTests.B: timeout", message)
 
+    def test_colour_escapes_stay_out_of_the_output_tail(self):
+        """pwsh 在脚本切到纯文本前报的错（如参数绑定）带颜色转义，门槛消息的输出尾部去掉它们。"""
+        coloured = "\x1b[31;1mRun-UnityOnline.ps1: \x1b[31;1m无法处理参数 'ExpectCodeLoadCount' 上的转换。\x1b[0m\n"
+        message = self.gate(**{f"{ONLINE} SkipCompile": (1, coloured)}).steps["unity-playmode-online"]["message"]
+        self.assertIn("输出尾部：\nRun-UnityOnline.ps1: 无法处理参数 'ExpectCodeLoadCount' 上的转换。", message)
+        self.assertNotIn("\x1b", message)
+
     def test_pre_merge_failure_still_runs_server_and_unity_steps(self):
         result = self.gate(unittest=(1, "FAILED (failures=1)\n"))
         self.assertEqual(result.steps["workflow-unit-tests"]["status"], "failed")
         self.assertEqual(self.status(result, "server-solution-build", *gate.UNITY_STEPS), ["passed"] * 4)
-        self.assertIn("Run-UnityOnline.ps1", result.calls)
+        self.assertIn(f"{ONLINE} SkipCompile", result.calls)
 
     def test_failed_and_blocked_together_exit_with_failed(self):
         result = self.gate(**{"test run": (1, ndjson({"fullName": "A.One", "status": "Failed"},
                                                      {"fullName": "A.Two", "status": "Passed"})),
-                              "Run-UnityOnline.ps1": (2, "blocked: 已有测试在运行\n")})
+                              f"{ONLINE} SkipCompile": (2, "blocked: 已有测试在运行\n")})
         self.assertEqual(self.status(result, "unity-editmode", "unity-playmode-online"), ["failed", "blocked"])
         self.assertEqual((result.code, result.report["status"]), (1, "failed"))
 
@@ -213,13 +260,196 @@ class GateTests(GateTestCase):
             files["Atlas/A.spriteatlasv2"].write_text("rewritten\n", encoding="utf-8")  # 修改不算
             return 0, "Unity 联机验收通过：1/1\n"
 
-        result = self.gate(**{"Run-UnityOnline.ps1": import_deletes})
+        result = self.gate(**{f"{ONLINE} SkipCompile": import_deletes})
         self.assertEqual(result.steps[gate.WORKSPACE_STEP]["status"], "failed")
         message = result.steps[gate.WORKSPACE_STEP]["message"]
         self.assertIn("GameUnity/Assets/UIRaw/Atlas/Shop/Img_close.png", message)
         self.assertNotIn("Old.png", message)
         self.assertNotIn("spriteatlasv2", message)
         self.assertEqual(result.code, 1)
+
+
+class GateDelegatesTests(GateTestCase):
+    """GateDelegates：三个 Unity 步骤依次以 CompileOnly、PrecheckOnly、SkipCompile 调联机脚本。"""
+
+    def test_unity_steps_call_the_script_modes_in_order_with_run_directories_and_the_compiled_version(self):
+        result = self.gate(diagnostics={"CompileOnly": diagnostics_file("CompileOnly", loads=23)})
+        scripts = self.scripts(result)
+        self.assertEqual([call.options["-Mode"] for call in scripts], ["CompileOnly", "PrecheckOnly", "SkipCompile"])
+        runs = (self.repo / ".agents" / "runs").resolve()
+        directories = [Path(call.options["-RunDirectory"]) for call in scripts]
+        self.assertEqual(len(set(directories)), 3)
+        for directory in directories:
+            self.assertEqual(directory.parent.resolve(), runs)
+            self.assertRegex(directory.name, r"^merge-authority-[0-9a-f]{32}$")
+        self.assertEqual([call.options.get("-ExpectCodeLoadCount") for call in scripts], [None, None, "23"])
+        self.assertEqual({Path(call.options["-ProjectPath"]) for call in scripts}, {self.project_path.resolve()})
+        # 预检在 EditMode 的 test run 之前；联机步骤不再触发编译
+        self.assertLess(result.calls.index(f"{ONLINE} PrecheckOnly"), result.calls.index("test run"))
+        self.assertEqual(result.steps["unity-playmode-online"]["result"]["scriptRecompileCalls"], 0)
+
+    def test_every_process_limit_outlives_the_deadline_it_passes(self):
+        result = self.gate()
+        rules = json.loads(RULES.read_text(encoding="utf-8"))
+        margin = rules["processMarginSeconds"]
+        deadlines = {"CompileOnly": rules["compileDeadlineSeconds"], "PrecheckOnly": rules["compileDeadlineSeconds"],
+                     "SkipCompile": rules["onlineDeadlineSeconds"]}
+        for call in self.scripts(result):
+            deadline = deadlines[call.options["-Mode"]]
+            self.assertEqual(int(call.options["-TimeoutSeconds"]), deadline)
+            self.assertEqual(call.timeout, deadline + margin)
+        run = next(call for call in result.invocations if call.key == "test run")
+        self.assertEqual(run.args[run.args.index("--timeout") + 1], str(rules["editModeDeadlineSeconds"]))
+        self.assertEqual(run.timeout, rules["editModeDeadlineSeconds"] + margin)
+
+    def test_blocked_precheck_skips_the_editmode_run(self):
+        result = self.gate(**{f"{ONLINE} PrecheckOnly": (2, "运行目录：D:/x\nblocked: [预检] 已有 Unity 测试在运行\n")})
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed", "blocked", "passed"])
+        self.assertTrue(result.steps["unity-editmode"]["message"].startswith("blocked: [预检] 已有 Unity 测试在运行"))
+        self.assertNotIn("test run", result.calls)
+        self.assertNotIn("test list --mode editor", result.calls)
+
+
+class GateRulesFileTests(GateTestCase):
+    """RulesFile（门槛侧）：期限与余量来自脚本的规则文件，缺失或损坏时三个 Unity 步骤都 blocked。"""
+
+    def test_deadlines_follow_the_rules_file(self):
+        self.write_rules(compileDeadlineSeconds=30, editModeDeadlineSeconds=40, onlineDeadlineSeconds=50,
+                         processMarginSeconds=7)
+        result = self.gate()
+        self.assertEqual([(call.key, call.options.get("-TimeoutSeconds"), call.timeout)
+                          for call in result.invocations if call.key.startswith(ONLINE) or call.key == "test run"],
+                         [(f"{ONLINE} CompileOnly", "30", 37), (f"{ONLINE} PrecheckOnly", "30", 37),
+                          ("test run", None, 47), (f"{ONLINE} SkipCompile", "50", 57)])
+
+    def test_missing_or_broken_rules_file_blocks_all_three_unity_steps(self):
+        path = self.write_rules()
+        rules = json.loads(RULES.read_text(encoding="utf-8"))
+        cases = {"缺失": None, "损坏": "{not json", "缺项": json.dumps({"compileDeadlineSeconds": 300}),
+                 "类型不对": json.dumps({**rules, "processMarginSeconds": "300"}),
+                 "期限为 0": json.dumps({**rules, "onlineDeadlineSeconds": 0})}
+        for name, text in cases.items():
+            with self.subTest(name):
+                path.unlink(missing_ok=True)
+                if text is not None:
+                    path.write_text(text, encoding="utf-8")
+                result = self.gate()
+                self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["blocked"] * 3)
+                self.assertIn(f"规则文件缺失或损坏：{path}", result.steps["unity-compile"]["message"])
+                self.assertEqual(self.scripts(result), [])
+                self.assertEqual(result.code, 2)
+
+
+class GateReportStagesTests(GateTestCase):
+    """GateReportStages：三个 Unity 步骤的 result 带每阶段四个数、mode 与 scriptRecompileCalls。"""
+
+    def test_unity_steps_carry_stage_counts_mode_and_recompile_calls(self):
+        result = self.gate()
+        expected = {"unity-compile": ("CompileOnly", 1, list(STAGE_NAMES)),
+                    "unity-editmode": ("PrecheckOnly", 0, ["预检", "EditMode 运行"]),
+                    "unity-playmode-online": ("SkipCompile", 0, list(STAGE_NAMES))}
+        for name, (mode, recompiles, stages) in expected.items():
+            with self.subTest(name):
+                report = result.steps[name]["result"]
+                self.assertEqual((report["mode"], report["scriptRecompileCalls"]), (mode, recompiles))
+                self.assertEqual(list(report["stages"]), stages)
+                for counts in report["stages"].values():
+                    self.assertEqual(set(counts), COUNTS)
+                self.assertTrue(Path(report["runDirectory"]).name.startswith("merge-authority-"))
+        run = result.steps["unity-editmode"]["result"]["stages"]["EditMode 运行"]
+        self.assertEqual({key: run[key] for key in ("polls", "queryFailures", "expired")},
+                         {"polls": 0, "queryFailures": 0, "expired": 0})
+
+    def test_missing_diagnostics_are_reported_as_no_data(self):
+        result = self.gate(diagnostics={"PrecheckOnly": None, "SkipCompile": None})
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed"] * 3)
+        editmode, online = (result.steps[name]["result"] for name in gate.UNITY_STEPS[1:])
+        self.assertEqual(editmode["stages"]["预检"], gate.NO_DATA)
+        self.assertEqual(set(editmode["stages"]["EditMode 运行"]), COUNTS)
+        self.assertEqual((online["stages"], online["scriptRecompileCalls"]), (gate.NO_DATA, gate.NO_DATA))
+        for report in (editmode, online):
+            self.assertEqual(report["mode"], "PrecheckOnly" if report is editmode else "SkipCompile")
+            self.assertIn("diagnostics.json", report["noDataReason"])
+
+    def test_script_process_timeout_or_missing_pwsh_still_reports_the_mode_and_counts(self):
+        """M1：门槛杀掉超时的脚本进程或找不到 pwsh.exe 时，该步 result 仍带 mode；有诊断文件带 stages，没有写无数据。"""
+        timeout = lambda run: core.blocked("Command timed out after 2700s.")
+        missing = lambda run: core.blocked("Executable not found: pwsh.exe")
+        result = self.gate(diagnostics={"PrecheckOnly": None},
+                           **{f"{ONLINE} SkipCompile": timeout, f"{ONLINE} PrecheckOnly": missing})
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed", "blocked", "blocked"])
+        online = result.steps["unity-playmode-online"]
+        self.assertEqual(online["message"], "Command timed out after 2700s.")
+        self.assertEqual((online["result"]["mode"], list(online["result"]["stages"])), ("SkipCompile", list(STAGE_NAMES)))
+        self.assertTrue(Path(online["result"]["runDirectory"]).name.startswith("merge-authority-"))
+        editmode = result.steps["unity-editmode"]
+        self.assertEqual(editmode["message"], "Executable not found: pwsh.exe")
+        self.assertEqual((editmode["result"]["mode"], editmode["result"]["stages"]), ("PrecheckOnly", gate.NO_DATA))
+        self.assertIn("diagnostics.json", editmode["result"]["noDataReason"])
+
+    def test_steps_not_run_after_compile_report_their_mode_without_data(self):
+        """M1：编译失败或 blocked 后不执行的两步也带 mode 与无数据说明。"""
+        for status, (code, reason) in {"failed": (1, "编译未通过，不执行"), "blocked": (2, "编译未完成，不执行")}.items():
+            with self.subTest(status):
+                result = self.gate(**{f"{ONLINE} CompileOnly": (code, "运行目录：D:/x\nblocked: [预检] x\n")})
+                self.assertEqual(self.status(result, "unity-compile"), [status])
+                for name, mode in (("unity-editmode", "PrecheckOnly"), ("unity-playmode-online", "SkipCompile")):
+                    self.assertEqual(result.steps[name]["result"],
+                                     {"mode": mode, "stages": gate.NO_DATA, "scriptRecompileCalls": gate.NO_DATA,
+                                      "codeLoadCount": gate.NO_DATA, "noDataReason": reason})
+
+    def test_compile_without_diagnostics_blocks_because_the_version_is_unknown(self):
+        result = self.gate(diagnostics={"CompileOnly": None})
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["blocked"] * 3)
+        self.assertIn("没有 codeLoadCount", result.steps["unity-compile"]["message"])
+        self.assertEqual(result.steps["unity-compile"]["result"]["stages"], gate.NO_DATA)
+
+
+class GateBlocksOnMissingEnvTests(GateTestCase):
+    """In a worktree the gate first runs the read-only worktree-env check; only unity.exe / LubanTools block."""
+
+    def setUp(self):
+        super().setUp()
+        self.main, worktree = git_worktree(Path(self.tmp.name) / "lines")
+        self.project_path = worktree / "GameUnity"
+        write_files(worktree, {name: text for name, text in MAIN_ENV.items() if name.startswith(GATE_ENV)})
+        self.write_rules(worktree)
+
+    def test_missing_gate_dependency_blocks_the_first_step_and_runs_nothing_else(self):
+        worktree = self.project_path.parent
+        for name in ("GameUnity/Tools/unity.exe", "GameConfig/Tools/LubanTools"):
+            with self.subTest(name):
+                path = worktree / name
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                result = self.gate()
+                write_files(worktree, {key: text for key, text in MAIN_ENV.items() if key.startswith(name)})
+                self.assertEqual(list(result.steps), [gate.ENV_STEP])
+                self.assertEqual((result.steps[gate.ENV_STEP]["status"], result.code), ("blocked", 2))
+                self.assertIn(name, result.steps[gate.ENV_STEP]["message"])
+                self.assertIn("worktree-env --apply", result.steps[gate.ENV_STEP]["message"])
+                self.assertEqual(result.calls, [])
+
+    def test_missing_layouts_skills_or_path_define_only_hint(self):
+        result = self.gate()
+        self.assertEqual(result.steps[gate.ENV_STEP]["status"], "passed")
+        hints = "\n".join(result.steps[gate.ENV_STEP]["result"]["hints"])
+        for name in ("UserSettings/Layouts", ".claude/skills", "path_define.bat", "path_define.sh"):
+            self.assertIn(name, hints)
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed"] * 3)
+
+    def test_skill_entry_copy_missing_or_elsewhere_only_hint(self):
+        worktree = self.project_path.parent
+        worktree_env.make_link(worktree / ".agents/skills/alpha", worktree / ".claude/skills/alpha")  # present，不提示
+        worktree_env.make_link(self.main / ".agents/skills/beta", worktree / ".claude/skills/beta")
+        write_files(worktree, {".claude/skills/gamma/SKILL.md": "old copy\n"})
+        result = self.gate()
+        self.assertEqual(result.steps[gate.ENV_STEP]["status"], "passed")
+        hints = result.steps[gate.ENV_STEP]["result"]["hints"]
+        for name, problem in (("beta", "指向别的 checkout"), ("delta", "缺失"), ("gamma", "是旧副本")):
+            self.assertTrue(any(f".claude/skills/{name} {problem}" in hint and "worktree-env --apply" in hint
+                                for hint in hints), (name, hints))
+        self.assertFalse(any(".claude/skills/alpha" in hint for hint in hints))
+        self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed"] * 3)
 
 
 class GateReuseTests(GateTestCase):
@@ -249,25 +479,27 @@ class GateReuseTests(GateTestCase):
             self.assertEqual(result.steps[name]["status"], "passed")
             self.assertEqual(result.steps[name]["result"]["reference"],
                              f"引用 20000101T000000Z-old（{self.passed_commit}）")
+            # 引用不复制那次的计数
+            self.assertFalse({"stages", "mode", "scriptRecompileCalls"} & set(result.steps[name]["result"]))
         self.assertEqual(result.report["result"]["reused"]["runId"], "20000101T000000Z-old")
         self.assertTrue(result.report["result"]["clean"])
         self.assertIn("unittest", result.calls)  # pre-merge 照跑
-        for tool in ("Server.sln", "script recompile", "test run", "Run-UnityOnline.ps1"):
-            self.assertNotIn(tool, result.calls)
+        self.assertFalse([call for call in result.calls
+                          if call == "Server.sln" or call == "test run" or call.startswith(ONLINE)])
 
     def test_non_markdown_change_runs_everything(self):
         self.commit("Code.cs", "class B {}\n")
         result = self.gate()
         self.assertIsNone(result.report["result"]["reused"])
         self.assertIn("Server.sln", result.calls)
-        self.assertIn("Run-UnityOnline.ps1", result.calls)
+        self.assertIn(f"{ONLINE} SkipCompile", result.calls)
 
     def test_dirty_worktree_runs_everything(self):
         (self.repo / "README.md").write_text("uncommitted\n", encoding="utf-8")
         result = self.gate()
         self.assertFalse(result.report["result"]["clean"])
         self.assertIsNone(result.report["result"]["reused"])
-        self.assertIn("Run-UnityOnline.ps1", result.calls)
+        self.assertIn(f"{ONLINE} SkipCompile", result.calls)
 
 
 if __name__ == "__main__":

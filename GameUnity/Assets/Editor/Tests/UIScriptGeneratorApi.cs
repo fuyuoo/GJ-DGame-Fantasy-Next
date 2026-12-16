@@ -28,10 +28,16 @@ namespace DGame.Tests
         /// <summary>Inspector 按钮的生成入口（Prefab Mode 就地生成，Prefab 资源与场景实例按资源路径生成）。</summary>
         public static IReadOnlyList<string> GenerateBindings(Component bind) => Invoke<IReadOnlyList<string>>("GenerateBindings", bind);
 
-        /// <summary>Inspector「生成实现类」：实现类不存在时写出空的事件实现，返回是否写了。</summary>
+        /// <summary>写首次实现桩：实现类不存在时写出空的事件实现，返回是否写了；计划有错误时抛出。</summary>
         public static bool GenerateImpCSharpScript(Component bind) => Invoke<bool>("GenerateImpCSharpScript", bind);
 
-        /// <summary>GameObject/ScriptGenerator 四个绑定菜单与 Inspector 粘贴板按钮写进剪贴板的代码（系统剪贴板读回不稳定，测试取内容）。</summary>
+        /// <summary>Inspector“自动生成脚本”：按源 Prefab 组件生成绑定，并按它的 isGenImpClass 写首次实现桩。</summary>
+        public static IReadOnlyList<string> GenerateFromInspector(Component bind) => Invoke<IReadOnlyList<string>>("GenerateFromInspector", bind);
+
+        /// <summary>生成器所在程序集（收集菜单用）。</summary>
+        public static Assembly GeneratorAssembly => s_generator.Assembly;
+
+        /// <summary>GameObject/ScriptGenerator 下四个菜单与 Inspector 粘贴板按钮写进剪贴板的代码（系统剪贴板读回不稳定，测试取内容）。</summary>
         public static string ClipboardScript(Transform root, bool includeListener, bool isUniTask) =>
             Invoke<string>("ClipboardScript", root, includeListener, isUniTask);
 

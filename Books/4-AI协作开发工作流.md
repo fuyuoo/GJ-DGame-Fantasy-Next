@@ -25,7 +25,7 @@ flowchart TD
 Codex 与 Claude Code 共用 [AGENTS.md](../AGENTS.md)、[.agents/skills](../.agents/skills) 和同一组 MCP，只维护一份内容。两个客户端从不同入口读取同一套规范，对照表见[客户端读取入口](../.agents/README.md#客户端读取入口)：
 
 - **Codex**：直接读取根目录的 `AGENTS.md`，从 `.agents/skills/` 发现技能。
-- **Claude Code**：读取根目录的 [CLAUDE.md](../CLAUDE.md)，它只有一行 `@AGENTS.md`；技能通过接入脚本生成的 `.claude/skills/` 目录链接发现。
+- **Claude Code**：读取根目录的 [CLAUDE.md](../CLAUDE.md)，它只有一行 `@AGENTS.md`；技能通过 `.claude/skills/` 目录链接发现，主 checkout 由接入脚本生成，worktree 由 `worktree-env --apply` 生成。
 
 根规则适用于整个仓库；涉及 `GameUnity/**` 时还要读[工程规则](../GameUnity/AGENTS.md)；涉及服务端读 [GameServer/AGENTS.md](../GameServer/AGENTS.md)，协议跨端时两份都读。冲突时以离目标文件更近的规则为准。同一会话已核实的事实可复用；当前源码和 reference 冲突时，报告双方位置并按源码执行。
 
@@ -52,7 +52,7 @@ Codex 与 Claude Code 共用 [AGENTS.md](../AGENTS.md)、[.agents/skills](../.ag
 | L3 | 跨文件功能、新事件或资源 | 读完整相关技能，配置先读 Luban；说明各阶段如何验证。 |
 | L4 | 模块设计、重构、跨模块架构决定 | 读技能与参考资料，记录目标、授权、技术决策和剩余风险。 |
 
-功能开发走 `/feature-design` → `/feature-build` → `/repo-maintain` 三个入口，约定见 [matt-workflow](../docs/agents/matt-workflow.md)，记录写在 GitHub issue 与 PR；不走入口的跨模块、L4、配置导表、Unity 写入、构建与发布类任务使用[任务模板](../.agents/templates/task.md)。评审写清三点：1. 使用者能否完成目标；2. 后续开发者到哪里维护和验证；3. Agent 能否按明确的入口复现。不要回滚任务开始前已有的工作。
+功能开发走 `/feature-design` → `/feature-build` → `/repo-maintain` 三个功能入口，多条开发线并行时由 `/dispatch` 调度，约定见 [matt-workflow](../docs/agents/matt-workflow.md)，记录写在 GitHub issue 与 PR；不走入口的跨模块、L4、配置导表、Unity 写入、构建与发布类任务使用[任务模板](../.agents/templates/task.md)。评审写清三点：1. 使用者能否完成目标；2. 后续开发者到哪里维护和验证；3. Agent 能否按明确的入口复现。不要回滚任务开始前已有的工作。
 
 普通源码、文档和只读检查可按任务执行。删除、覆盖已有配置或资源、变更依赖或 ProjectSettings、切平台、真实构建、生产导表、提交推送与发布必须明确目标和范围并获得相应授权。技术参数 `confirm` 和审批文件不等于用户授权；执行超时先查询实际状态，不自动重放。不要把鉴权材料写进文档、终端回显或报告。
 
@@ -92,7 +92,7 @@ claude --version
 claude
 ```
 
-首次启动前在根目录执行一次 `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1` 注册项目技能，再按提示登录。会话通过 [CLAUDE.md](../CLAUDE.md) 导入 `AGENTS.md`；用上面的只读查询确认能读到本仓库的源码。
+首次启动前在根目录执行一次 `pwsh -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/link_claude_skills.ps1` 注册项目技能，再按提示登录。会话通过 [CLAUDE.md](../CLAUDE.md) 导入 `AGENTS.md`；用上面的只读查询确认能读到本仓库的源码。
 
 ### 3. 使用 cc-switch 统一管理配置（可选）
 
@@ -136,10 +136,10 @@ python .agents/scripts/workflow.py luban test
 | 入口 | 能证明什么 |
 | --- | --- |
 | `check` | 项目工作流结构和引用检查。 |
-| `commit` | 结构检查加红线扫描（约 1 秒），可选 pre-commit 钩子跑它，安装见 [.agents/README.md](../.agents/README.md)。 |
+| `commit` | 结构检查、红线扫描加 `.agents/` 下 Python 未用名字检查（约 2 秒），可选 pre-commit 钩子跑它，安装见 [.agents/README.md](../.agents/README.md)。 |
 | `docs` / `code` | docs 检查项目技能并运行 Python 回归；code 再构建生成的完整解决方案。docs 不会全量核对 Books 的链接或图片。 |
-| `pre-merge` / `luban test` | pre-merge 叠加红线扫描（共享玩法四条，加测试反射读私有成员、规则配置硬编码兜底两条）、Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
-| `gate` | 合并门槛：pre-merge 全部阶段，加 `Server.sln` 构建、Unity 编译、全部 EditMode 和联机 PlayMode 全量，见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。 |
+| `pre-merge` / `luban test` | pre-merge 叠加红线扫描（共享玩法四条，加测试反射读私有成员、规则配置硬编码兜底两条）、Python 未用名字检查、Headless 固定用例和 JSON 回放比较；luban test 是隔离的 standard/lazyload 导表回归。Unity 编译和测试用 MCP/CLI 直接执行。 |
+| `gate` | 合并门槛：首步 `worktree-env` 只读检查环境（worktree 里缺 `unity.exe` / `LubanTools` 即 blocked），再跑 pre-merge 全部阶段，加 `Server.sln` 构建、Unity 编译、全部 EditMode 和联机 PlayMode 全量，见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。 |
 
 ### 双端验证按问题选择
 
@@ -158,7 +158,7 @@ $taskCli = (Resolve-Path GameUnity/Tools/unity.exe).Path
 
 ### Luban：从校验到生产写入
 
-先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件、入口名和授权来源。审批记录对应一次用户授权：用户在对话中确认，或调用 `/feature-build` 时 spec 与 tickets 范围内的导表；`--by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](../.agents/skills/luban-dev/references/dgame-integration.md#workflow-导表)。
+先用 `python .agents/scripts/workflow.py luban validate` 校验或 `luban test` 做隔离导出。需要写生产产物时选择单一模式，默认客户端与服务端一起导出，`--target client|server` 只导一端，顺序如下；替换变量为**本次**的计划、审批文件、入口名和授权来源。审批记录对应一次用户授权：用户在对话中确认，调用 `/feature-build` 时 spec 与 tickets 范围内的导表，或调度代用户确认（`对话 #<issue>`，issue 里注明）；`--by` 写触发审批的入口名、`--reason` 写授权来源，可选值见 [Workflow 导表](../.agents/skills/luban-dev/references/dgame-integration.md#workflow-导表)。
 
 ```powershell
 python .agents/scripts/workflow.py luban preview --mode lazyload

@@ -522,6 +522,69 @@ namespace GameProto
             }
         }
         /// <summary>
+        /// 棋盘声震反馈配置表
+        /// </summary>
+        private TbBoardFeedbackConfig m_TbBoardFeedbackConfig;
+        public TbBoardFeedbackConfig TbBoardFeedbackConfig 
+        {
+            get
+            {
+                if (m_TbBoardFeedbackConfig == null)
+                {
+                    m_TbBoardFeedbackConfig = new TbBoardFeedbackConfig(m_defaultLoader("tbboardfeedbackconfig"));
+                    m_TbBoardFeedbackConfig.ResolveRef(this);
+                }
+                return m_TbBoardFeedbackConfig;
+            }
+            set
+            {
+                m_TbBoardFeedbackConfig = value;
+                m_TbBoardFeedbackConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 特殊落地档位表
+        /// </summary>
+        private TbBoardLandingTierConfig m_TbBoardLandingTierConfig;
+        public TbBoardLandingTierConfig TbBoardLandingTierConfig 
+        {
+            get
+            {
+                if (m_TbBoardLandingTierConfig == null)
+                {
+                    m_TbBoardLandingTierConfig = new TbBoardLandingTierConfig(m_defaultLoader("tbboardlandingtierconfig"));
+                    m_TbBoardLandingTierConfig.ResolveRef(this);
+                }
+                return m_TbBoardLandingTierConfig;
+            }
+            set
+            {
+                m_TbBoardLandingTierConfig = value;
+                m_TbBoardLandingTierConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
+        /// 特殊落地组合表
+        /// </summary>
+        private TbBoardLandingFeedbackConfig m_TbBoardLandingFeedbackConfig;
+        public TbBoardLandingFeedbackConfig TbBoardLandingFeedbackConfig 
+        {
+            get
+            {
+                if (m_TbBoardLandingFeedbackConfig == null)
+                {
+                    m_TbBoardLandingFeedbackConfig = new TbBoardLandingFeedbackConfig(m_defaultLoader("tbboardlandingfeedbackconfig"));
+                    m_TbBoardLandingFeedbackConfig.ResolveRef(this);
+                }
+                return m_TbBoardLandingFeedbackConfig;
+            }
+            set
+            {
+                m_TbBoardLandingFeedbackConfig = value;
+                m_TbBoardLandingFeedbackConfig.ResolveRef(this);
+            }
+        }
+        /// <summary>
         /// 明星日程
         /// </summary>
         private TbMergeScheduleConfig m_TbMergeScheduleConfig;
@@ -649,6 +712,12 @@ namespace GameProto
             m_TbMergeOrderRoleConfig = null;
             global::GameProto.TbBoardGestureConfig.ResetCache();
             m_TbBoardGestureConfig = null;
+            global::GameProto.TbBoardFeedbackConfig.ResetCache();
+            m_TbBoardFeedbackConfig = null;
+            global::GameProto.TbBoardLandingTierConfig.ResetCache();
+            m_TbBoardLandingTierConfig = null;
+            global::GameProto.TbBoardLandingFeedbackConfig.ResetCache();
+            m_TbBoardLandingFeedbackConfig = null;
             global::GameProto.TbMergeScheduleConfig.ResetCache();
             m_TbMergeScheduleConfig = null;
             global::GameProto.TbMergeShotConfig.ResetCache();

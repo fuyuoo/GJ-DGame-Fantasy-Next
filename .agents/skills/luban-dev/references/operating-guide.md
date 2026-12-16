@@ -17,6 +17,16 @@ PowerShell 中传递 JSON 前先查相应子命令的 `--help`；仅在该命令
 
 表尾空白行警告先用 `cleanup blank-rows TABLE` 预览，确认 `last_data_row` 后再加 `--apply`；只清理尾部全空行，不删除中间空行或含业务数据的行。
 
+### 数据位置与 `--sheet`
+
+带表名的命令（`field`、`row`、`export`、`import`、`batch`、`table get`、`tag`、`validate` 等）按同一规则找文件和 Sheet：
+
+- 不给 `--sheet`：用缺省位置。input 带 `@Sheet` 时取该 Sheet，否则取文件的活动 Sheet；多文件表（input 逗号分隔，如 TbTextConfig）的缺省位置落在最后一个文件。
+- `--sheet <名>`：在表的全部 input 文件里找这个 Sheet，例如 `field list TbTextConfig --sheet 道具表文本` 找到 `通用/文本配置表.xlsx`。
+  - 多个文件里有同名 Sheet 时拒绝，退出 1，并按 `<相对路径>@Sheet` 列出候选；只有 `row add` 能用 `--target` 指定其中一个。
+  - 哪个文件都没有时报 `Sheet '<名>' 不存在`。
+- `--target`：只有 `row add` 有，见 [row add](#row-add---添加数据行)。
+
 ### 参数类型说明
 
 本工具参数分为两类：
@@ -107,7 +117,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：
 - `name`（位置参数）— Bean 全名（包含模块）
-- `--fields`: 字段定义，格式 `name:type:comment,name2:type2:comment2` 或 JSON 数组
+- `--fields`: 字段定义，格式 `name:type:comment:group,name2:type2:comment2`（comment、group 可选）或 JSON 数组；只在方括号、圆括号外的逗号处切分，`int#range=[0,255]` 可直接写，`list,int` 这类括号外带逗号的类型用 JSON
 - `--file`: 从 JSON 文件读取字段定义
 - `--parent`: 父类名称（可选）
 - `--comment`: Bean 注释（可选）
@@ -182,13 +192,30 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--index`: 主键定义（如 `id` 或 `id1+id2`）
 - `--read-schema-from-file` / `--schema-in-defines`: 明确指定 schema 来自业务 Excel 标记行或 Defines；不建议省略，工具会根据实际输入表头记录布尔值。
 - `--groups`: 分组列表（如 `c,s`），启用 `##group` 行
+- `--output`: 登记行 K 列输出文件名
 - `--auto-import`: 使用 `#` 前缀自动导入格式（DGame 支持但不默认推荐，默认在 `__tables__.xlsx` 显式注册）
-- `--vertical`: 使用纵表模式
+- `--vertical`: 生成工程现有版式的纵表（A1 `##column#var`，见下方「纵表（单例表）」）
 
 **显式注册方式**（默认，DGame 推荐）：
-- 在 `__tables__.xlsx` 中添加表定义行
-- 创建对应的数据 xlsx 文件
-- 所有表统一管理，结构清晰
+- 创建对应的数据 xlsx 文件，并按 `table register` 的写入规则在 `__tables__.xlsx` 加登记行（H 列在全部字段分组一致时写入）
+- 表名已登记时拒绝；只改登记用 `table register <全名> --update`
+
+### table register / unregister - 只登记或注销表（不建、不改源表）
+```bash
+# 登记：同名同内容跳过（退出 0，文件不变）；同名不同内容报错并逐列列出差异（退出 1）
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table register TbMergeShopConfig --value-type MergeShopConfig --read-schema-from-file true --input "二合/商城配置表.xlsx" --index "" --mode one --group "" --comment "商城配置表" --tags "" --output ""
+
+# 只覆盖给出的列，其余列不变
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table register TbMergeShopConfig --group c --update
+
+# 只删登记行，源表文件保留
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table unregister TbMergeShopConfig
+```
+
+- 列参数对应 `__tables__.xlsx` 的 C–K 列：`--value-type`、`--read-schema-from-file true|false`、`--input`、`--index`、`--mode`、`--group`、`--comment`、`--tags`、`--output`。
+- “同内容”按全部列比较，没给出的列按空值算；所以票证据记完整一行、重放时全部列都给出，变基后在 `main` 的表上原样重跑即可。
+- `--update` 只覆盖给出的列，要清空某列就给空串（如 `--tags ""`）。新登记必须给出 `--value-type` 与 `--input`。
+- 新行写在最后一个非空行之后（表尾空白格式行不影响）。A 列为 `##` 的行和只有 B 列有值的分区标题行（如“二合玩法”）不算登记行，查重与 `table list` 都跳过它们。
 
 **自动导入格式**（`--auto-import`，支持但不默认推荐）：
 - 文件名格式：`#表名-注释.xlsx`
@@ -233,15 +260,13 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 ### 纵表（单例表）
 ```bash
-python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table add test.TbGlobalConfig --fields "guild_open_level:int:公会开启等级,bag_init_size:int:初始格子数" --comment "全局配置" --vertical
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table add TbGlobalConfig --fields "GuildOpenLevel:int:公会开启等级,BagInitSize:int:初始格子数" --input "二合/全局配置表.xlsx" --comment "全局配置" --vertical
 ```
 
-**纵表结构**：
-```
-| ##column | ##type | ## | ##group | 值 |
-| guild_open_level | int | 公会开启等级 | c | 0 |
-| bag_init_size    | int | 初始格子数   | c | 0 |
-```
+生成的版式与工程现有竖表一致（见 [excel-format.md](excel-format.md#纵表vertical-table)），Sheet 名取文件名，登记 `mode=one`、input 只写文件路径。值列按类型给默认值（数值 0、bool false，其余留空）；分组没给时与横表一样按字段名推断，要确定的分组就在 `--fields` 里写明。类型里带逗号（如 `(list#sep=;),int`）时 `--fields` 用 JSON 数组。纵表上的命令：
+- `field list` / `row get <表> --field <字段名> --value -`：读字段、类型、值、分组、注释
+- `row update <表> --key <字段名> --data '{"value": 120}'`（或 `{"<字段名>": 120}`）：只改值列
+- `field add` / `field delete`：加、删一个字段行；`row add` / `row delete` 拒绝
 
 ---
 
@@ -253,6 +278,11 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 ```
 
 **参数**：`table`（位置参数）— 表名称
+
+有横向续列的数组字段（见 [excel-format.md](excel-format.md#数组横向续列)）多出两项，`--lang` 的索引和语言名都从这里取：
+```json
+{"name": "Content", "type": "array,string", "column": 4, "columns": "E:F", "langs": ["中国", "欧美"]}
+```
 
 ### field add - 添加字段
 ```bash
@@ -267,6 +297,8 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--group`: 字段分组（可选，不指定时自动推断）
 - `--sheet`: Sheet名称
 - `--position`: 插入位置（从0开始，-1表示末尾）
+
+纵表上加的是一个字段行（字段、类型、分组、注释），值列留空，再用 `row update --key <字段名>` 填；`field delete` 删该字段行。
 
 **分组自动推断规则**：
 - `c` (客户端): name, desc, icon, image, model, effect, sound, ui 等显示相关
@@ -325,6 +357,10 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**：`table`（位置参数）— 表名称
 
+数据区里 A 列以 `##` 开头的注释行和字段列全空的行不算数据（`row get`、`row query`、`export`、`validate` 相同），`_index` 按其余的行从 0 连续编号。多行 `##type` 的表，字段类型取父字段（第一行）的类型。
+
+有横向续列的数组字段只输出首列（`row query`、`export` 相同），要全部语言列用 `row get`。
+
 ### row get - 按字段值查询数据行
 ```bash
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row get TbItemConfig --field id --value 1004
@@ -335,12 +371,15 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `table`（位置参数）— 表名称
 - `--field`: 字段名
 - `--value`: 字段值
-- `--sheet`: Sheet名称
+- `--sheet`: Sheet名称；不给时遍历表的全部 input 文件和 Sheet
 
 **返回示例**：
 ```json
 {"id": 1004, "name": "烈焰剑", "type": "Weapon", "quality": 4}
+{"ID": 51000001, "ArgNum": null, "Content": ["仓库背包", "Backpack"]}
 ```
+
+有横向续列的数组字段返回全部语言列（空列为 `null`）；纵表返回 `{"name", "type", "comment", "group", "value"}`，`--value` 不参与查找。
 
 ### row query - 多条件查询
 ```bash
@@ -357,6 +396,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 ### row add - 添加数据行
 ```bash
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row add TbItemConfig --data '{"id":1001,"name":"宝剑","count":1}'
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row add TbTextConfig --data '{"ID":51000100,"Content":["背包","Bag"]}' --target 二合/界面文本表.xlsx@界面文本
 ```
 
 **参数**：
@@ -364,34 +404,61 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--data`: 数据 JSON 格式
 - `--file`: 从 JSON 文件读取数据（推荐用于 PowerShell）
 - `--sheet`: Sheet名称
+- `--update`: 同主键不同内容时覆盖给出的字段
+- `--target <相对路径>[@Sheet]`: 写入位置，路径相对 `--data-dir`；也接受 `__tables__.xlsx` input 列的 `Sheet@<相对路径>`（以 `.xlsx` / `.xlsm` 结尾的一侧是文件）；所在文件有多个 Sheet 时必须带 Sheet，不能与 `--sheet` 同给
+- `--lang <索引|语言名>`: 有横向续列的数组字段只写一列（取值见 `field list` 的 `langs`）
 
-**智能插入**：添加数据行时必须紧接最后一条实际数据，不能使用工作表 `max_row` 把数据放到预格式化空白区；存在数值 `id` 主键时按升序插入到合适位置，并检查重复 ID。操作遵循最小改动原则，只修改目标表和目标行。
-- ID 最大 → 追加到末尾
-- ID 在中间 → 插入到合适位置
+**数组横向续列**（`row add` / `row update` 相同）：JSON 数组只写给出的前几列，其余语言列不变；`--lang` 只写那一列，值给单个；单值不带 `--lang` 只写首列（旧行为）。数组长度超过续列数、`--lang` 越界或不认识时拒绝，不写任何格。
+
+**按主键幂等**：主键是登记的 `index` 字段，缺省为首个字段；`a+b` 联合主键各列都相等才算同一行，`a,b` 多主键任一列相等即算；`mode=one` 的表，以及 `mode=list` 且没有 `index` 的表不查重。查重遍历表的全部 input 文件和 Sheet（不带 `@` 的文件取全部 `##` 开头的 Sheet，`#` 开头的 Sheet 属于另一张表）：
+- 同主键同内容 → 跳过，退出 0；没给出的字段按空值比较
+- 同主键不同内容 → 报错并逐字段列出差异，退出 1；加 `--update` 只覆盖给出的字段（值为 `null` 的清空该格），写在原行所在位置
+- 主键已出现在多处 → 报错列出位置，先修数据
+- 数组续列与写入口径一致：给数组时只比给出的那几列（差异写成 `Content[欧美]`），`--lang` 只比那一列，单值只比首列；票证据记 `row get` 得到的整组数组，重放时就覆盖全部语言列
+- 纵表（`mode=one`）没有数据行，`row add` 拒绝，加字段用 `field add`
+
+**写入位置**：多文件或多 Sheet 的表（如 TbTextConfig）不给 `--target` 时仍写 helper 缺省解析到的位置，并提示可用 `--target`（`batch rows`、`import` 只提示一次）。这类表的票证据里，重放命令必须带 `--target`：行在 `main` 上还不存在时，不带就会落进缺省位置。
+
+**智能插入**：数据行按横表模型认定（`##` 注释行与空行不算），存在数值 `id` 字段时按升序插入到合适位置。操作遵循最小改动原则，只修改目标表和目标行。
+- ID 在中间 → 插到第一条 ID 更大的数据行之前
+- ID 最大或没有数值 ID → 写在最后一个非空行（含 `##` 注释行）之后，表尾预格式化的空白行不算
 
 ### row update - 更新数据行
 ```bash
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row update TbItemConfig 0 --data '{"name":"神剑"}'
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row update TbTextConfig --key 51000001 --lang 欧美 --data '{"Content":"Backpack"}'
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row update TbMergeShopConfig --key StaminaPerPurchase --data '{"value":120}'
 ```
 
 **参数**：
 - `table`（位置参数）— 表名称
-- `index`（位置参数）— 行索引（从0开始）
-- `--data`: 更新数据 JSON 格式
+- `index`（位置参数）— 行索引，即 `row list` 的 `_index`；与 `--key` 只给一个，规则见下方「按行索引」
+- `--key`: 主键值，遍历全部 input 文件和 Sheet 定位；联合 / 多主键表拒绝，主键出现在多处时报错。纵表上是字段名，`--data` 写 `{"value": 值}` 或 `{"<字段名>": 值}`，只改值列；纵表不接受行索引
+- `--data`: 更新数据 JSON 格式；带 `--key` 时值为 `null` 的字段清空该格，按行索引时 `null` 不写（旧行为）
 - `--file`: 从 JSON 文件读取数据
-- `--sheet`: Sheet名称
+- `--sheet`: Sheet名称（与 `--key` 同给时只在该 Sheet 中找）
+- `--lang <索引|语言名>`: 数组横向续列只写一列，规则同 `row add`
 
 ### row delete - 删除数据行
 ```bash
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row delete TbItemConfig 0
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row delete TbItemConfig 0 --force
+python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas row delete TbTextConfig --key 51000001 --force
 ```
 
 **参数**：
 - `table`（位置参数）— 表名称
-- `index`（位置参数）— 行索引（从0开始）
+- `index`（位置参数）— 行索引，即 `row list` 的 `_index`；与 `--key` 只给一个
+- `--key`: 主键值，规则同 `row update`；纵表拒绝，删字段用 `field delete`
 - `--sheet`: Sheet名称
 - `--force`: 强制删除，跳过确认
+
+**按行索引**（`row update`、`row delete`、`tag add`、`tag remove` 相同）：
+- 行索引与 `row list` 的 `_index` 同源：取第 index 条数据行，`##` 注释行和空行不计。
+- 越界（负数或不小于数据行数）时拒绝：退出 1，输出有效范围，不写文件。
+- 变基重放仍优先用 `--key`：别的线增删行后，同一行的索引会变。
+
+`row add` / `update` / `delete` 失败时退出码为 1。
 
 ---
 
@@ -544,7 +611,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **参数**（tag add）：
 - `table`（位置参数）— 表名称
-- `index`（位置参数）— 行索引
+- `index`（位置参数）— 行索引，即 `row list` 的 `_index`，规则同 `row delete` 的「按行索引」；`tag list` 的 `row` 同此编号
 - `tag`（位置参数）— 标签名
 - `--sheet`: Sheet名称
 
@@ -591,12 +658,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 ```
 
 ### 纵表结构（单例表）
-```
-| ##column |          |          |         |
-| ##var    | ##type   | ##       | ##group |
-| key      | string   | 配置键    | c       |
-| value    | int      | 配置值    | s       |
-```
+见 [excel-format.md](excel-format.md#纵表vertical-table)；生成用 `table add <表> --fields ... --vertical`。
 
 ### __enums__.xlsx 结构
 - `full_name` 有值 = 枚举定义开始
@@ -618,11 +680,11 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `*fields` 列（J列开始）= 字段数据
 
 ```
-| ##var | full_name          | parent | valueType | alias | sep | comment | tags | group | *fields      |
+| ##var | full_name          | parent | valueType | sep | alias | comment | group | tags | *fields      |
 |-------|-------------------|--------|-----------|-------|-----|---------|------|-------|--------------|
 | ##var | name              | alias  | type      | group | comment | tags | variants |            |
 | ##    | 全名              | 父类   | 是否值类型 | 别名  | 分隔符 | 字段名  | 别名 | 类型  | 分组 | 注释 |
-|       | test.TestBean1    |        |           |       |     | 测试Bean |      | c     | x1 | int | 最高品质 |
+|       | test.TestBean1    |        |           |       |     | 测试Bean | c    |       | x1 | int | 最高品质 |
 |       |                   |        |           |       |     |         |      |       | x2 | string | 黑色的 |
 ```
 
@@ -731,4 +793,4 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas cleanup blank-rows TbItemConfig --apply
 ```
 
-清理规则只删除最后一条真实数据之后、所有业务列都为空的连续行；不会删除中间空行、表头、注释行或任何含数据的行。`.xlsm` 不走此命令，必须使用 Excel COM 流程。清理后应重新运行 `validate --all` 和导表脚本。
+清理规则只删除最后一个非空行（数据行、`##` 注释行或任何有值的行）之后、各列都为空的连续行；不会删除中间空行、表头、注释行或任何含数据的行。`.xlsm` 不走此命令，必须使用 Excel COM 流程。清理后应重新运行 `validate --all` 和导表脚本。

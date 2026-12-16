@@ -5,15 +5,18 @@ message G2Game_MergeRequest // IPeerRequest,G2Game_MergeResponse
     long RoleId = 1;
     UInt128 SessionPeerId = 2;
     bool Open = 3;
-    string PlayVersion = 4;
+    string PlayVersion = 4; /// 客户端实际已加载的玩法版本
     string Branch = 5; /// 开局时为 PreviousBranch，提交时为当前分支
     repeated InnerMergeOperation Commands = 6;
+    string ReleaseId = 7; /// 开局时客户端实际装载的发布号
+    string HostVersion = 8; /// 开局时客户端宿主版本
+    int ProtocolVersion = 9; /// 开局时客户端协议版本
 }
 
 message G2Game_MergeResponse // IPeerResponse
 {
     int Status = 1;
-    string PlayVersion = 2;
+    string PlayVersion = 2; /// 实际执行或装载的玩法版本
     string Branch = 3;
     long Sequence = 4;
     long ExpectedSequence = 5;
@@ -21,6 +24,56 @@ message G2Game_MergeResponse // IPeerResponse
     repeated InnerMergeEvent Events = 7;
     repeated int Rejections = 8;
     long ServerTime = 9; /// 开局时下发的服务器当前 Unix 秒
+    InnerMergeVersionTarget Target = 10; /// 云端目标与处置
+}
+
+/// Game 发给 Gate Scene 的规则切换通知，Gate 按 RoleId 转给在线会话
+message Game2G_MergeSwitchNotify // IPeerMessage
+{
+    long RoleId = 1;
+    InnerMergeSwitchState State = 2;
+    int Disposition = 3; /// Outer MergeSettleDisposition 的整数值，服务器当前裁决
+}
+
+/// Gate 转给 Game 的结清回执，RoleId 与 SessionPeerId 取自 Gate 的可信会话
+message G2Game_MergeSettleRequest // IPeerRequest,G2Game_MergeSettleResponse
+{
+    long RoleId = 1;
+    UInt128 SessionPeerId = 2;
+    InnerMergeSwitchState State = 3; /// 客户端声明
+}
+
+message G2Game_MergeSettleResponse // IPeerResponse
+{
+    int Disposition = 1; /// Outer MergeSettleDisposition 的整数值，按持久化记录和关闭结果裁决
+    InnerMergeSwitchState State = 2; /// 服务器记录的状态
+}
+
+/// Outer CSMergeVersionTarget 的内网副本，Action 是 Outer MergeVersionAction 的整数值
+message InnerMergeVersionTarget
+{
+    string PlayVersion = 1;
+    string ReleaseId = 2;
+    string MinHostVersion = 3;
+    long Generation = 4;
+    int Action = 5;
+}
+
+/// Outer CSMergeSwitchState 的内网副本，Entry 是 Outer MergeSwitchEntry 的整数值
+message InnerMergeSwitchState
+{
+    string Branch = 1;
+    string PreviousBranch = 2;
+    string LoadedReleaseId = 3;
+    string PlayVersion = 4;
+    string ReleaseId = 5;
+    InnerMergeVersionTarget Target = 6;
+    bool CanSettle = 7;
+    int Entry = 8;
+    bool HasPendingQueue = 9;
+    long ConfirmedSequence = 10;
+    string ConfirmedDigest = 11;
+    long PendingUpperSequence = 12;
 }
 
 /// Outer CSMergeOperation 的内网副本：Kind 是共享核心 MergeCommandType 的整数值，A、B、C 的含义见共享核心指令类型

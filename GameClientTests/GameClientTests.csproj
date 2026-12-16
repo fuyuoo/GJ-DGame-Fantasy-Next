@@ -18,6 +18,8 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardSettle.cs" Link="Client/MergeBoardSettle.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardFlight.cs" Link="Client/MergeBoardFlight.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePresentationQueue.cs" Link="Client/MergePresentationQueue.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeFeedback.cs" Link="Client/MergeFeedback.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeChargeWatch.cs" Link="Client/MergeChargeWatch.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardShownState.cs" Link="Client/MergeBoardShownState.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardViewData.cs" Link="Client/MergeBoardViewData.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePieceDetail.cs" Link="Client/MergePieceDetail.cs" />
@@ -33,6 +35,8 @@
     <!-- 认证入口解析与客户端同一份；Binary 写回器与部署工具（InviteDeploy）同一份。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/NetworkMgr/AuthEntry.cs" Link="Client/AuthEntry.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/DataCenter/ConnectFailure.cs" Link="Client/ConnectFailure.cs" />
+    <!-- 整版热更提示与内测演练两组文本的行 ID。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/Patch/PatchTexts.cs" Link="Client/PatchTexts.cs" />
     <Compile Include="../GameServer/Tools/InviteDeploy/LubanRowWriter.cs" Link="Luban/LubanRowWriter.cs" />
     <!-- 局面查找与 PlayMode 用例、Headless 是同一份。 -->
     <Compile Include="../GameUnity/Assets/Tests/PlayMode/ProductionStepPicker.cs" Link="ProductionStepPicker.cs" />

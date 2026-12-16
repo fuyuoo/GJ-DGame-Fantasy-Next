@@ -16,13 +16,16 @@ from datetime import datetime, timezone
 
 
 class WorkflowError(Exception):
-    def __init__(self, message, status="failed"):
+    """result: what the step already knows (e.g. stage diagnostics), kept in the report next to the message."""
+
+    def __init__(self, message, status="failed", result=None):
         super().__init__(message)
         self.status = status
+        self.result = result
 
 
-def blocked(message):
-    raise WorkflowError(message, "blocked")
+def blocked(message, result=None):
+    raise WorkflowError(message, "blocked", result)
 
 
 def utcnow():
@@ -47,6 +50,36 @@ def read_json(path):
         return json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise WorkflowError(f"Cannot read JSON {path}: {exc}") from exc
+
+
+def unity_command(cli, project, *args):
+    """Argument list for one project Unity CLI command with JSON output (no execution; callers pick how to run it)."""
+    return [cli, "command", "--project-path", project, *args, "--format", "json", "--no-log-proxy"]
+
+
+# 联机脚本旁的 Editor 规则文件：联机脚本、合并门槛与 editor-wait 三方共读。
+EDITOR_RULES = Path("GameServer") / "Tests" / "MergeAuthority" / "EditorRules.json"
+
+
+def rule_floor(key):
+    """pollSeconds and every *DeadlineSeconds must be positive (0 polls in a tight loop or expires at once); counts
+    such as maxQueryFailures and compileFailedRechecks may be 0."""
+    return 1 if key == "pollSeconds" or key.endswith("DeadlineSeconds") else 0
+
+
+def editor_rules(repo, keys):
+    """The named integer rules from EditorRules.json, each at least its rule_floor; a missing or broken file blocks
+    with its path."""
+    path = Path(repo) / EDITOR_RULES
+    try:
+        rules = read_json(path)
+    except WorkflowError:
+        rules = None
+    bad = [key for key in keys
+           if not isinstance(rules, dict) or type(rules.get(key)) is not int or rules[key] < rule_floor(key)]
+    if bad:
+        blocked(f"规则文件缺失或损坏：{path}（{'、'.join(bad)} 缺失或无效）")
+    return rules
 
 
 # Run.save 替换 report.json 时，Windows 上读报告、杀毒或索引的进程可能短时占用目标（#264）。
@@ -149,6 +182,8 @@ class Run:
             entry.update(status="passed", result=redact(result))
         except WorkflowError as exc:
             entry.update(status=exc.status, message=str(exc))
+            if exc.result is not None:
+                entry["result"] = redact(exc.result)
         except Exception as exc:
             entry.update(status="failed", message=f"{type(exc).__name__}: {exc}")
         entry["finishedAt"] = utcnow()
@@ -235,9 +270,15 @@ def render_report(path, data=None):
     return status
 
 
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
 def output_tail(completed, limit=20):
-    """Last lines of a failed command, so the first result already says why it failed."""
-    lines = f"{completed.stdout}\n{completed.stderr}".strip().splitlines()
+    """Last lines of a failed command, so the first result already says why it failed.
+
+    Colour escapes are dropped: pwsh colours errors raised before a script can switch to plain text (e.g. parameter
+    binding), and they would otherwise end up in report messages."""
+    lines = ANSI_ESCAPE.sub("", f"{completed.stdout}\n{completed.stderr}").strip().splitlines()
     omitted = len(lines) - limit
     marker = [f"[{omitted} earlier lines omitted; full output is in report.json]"] if omitted > 0 else []
     return "\n".join(marker + lines[-limit:])

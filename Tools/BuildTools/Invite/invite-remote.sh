@@ -14,15 +14,18 @@
 #   block <端口> | unblock  演练用：在除回环外的网卡上临时丢弃某个 UDP 端口 / 删除该规则
 #   invite add|revoke|show <账号>  调邀请工具；add 的口令由工具随机生成，单独一行返回给调用方
 # 输出不含地址、口令或签发材料；入口与绑定地址只写进本机的 net.env。
+# 同机多实例（B1 dgame-invite、B2 dgame-invite-b2）：运行环境目录、系统用户和演练规则表都按游戏单元名区分，
+# 只共用 $OPT 下的 MongoDB 程序；B1 的单元名推出的名字与原先相同。
 set -euo pipefail
 
 ROOT=$1 SERVICE=$2 MONGO_SERVICE=$3 MONGO_PORT=$4 ACTION=$5
 shift 5
+# 根目录标记记录所属游戏单元；空标记是多实例之前部署的 B1，只认 dgame-invite。
 MARKER="$ROOT/.dgame-invite"
-ETC=/etc/dgame-invite
+ETC=/etc/$SERVICE
 OPT=/opt/dgame-invite
-GAME_USER=dgame-invite
-DB_USER=dgame-invite-db
+GAME_USER=$SERVICE
+DB_USER=$SERVICE-db
 MONGO_VERSION=8.0.40
 MONGO_TGZ=mongodb-linux-x86_64-ubuntu2404-$MONGO_VERSION
 TOOLS_VERSION=100.20.1
@@ -32,11 +35,15 @@ MONGO_BIN=$OPT/$MONGO_TGZ/bin
 TOOLS_BIN=$OPT/mongodb-database-tools-$TOOLS_VERSION/usr/bin
 MONGO_URI="mongodb://127.0.0.1:$MONGO_PORT"
 DATABASES=(dgame_invite_auth dgame_invite_game dgame_invite_log)
-PROBE_TABLE=dgame_invite_probe
+PROBE_TABLE=${SERVICE//-/_}_probe
 
 say() { echo "$*"; }
 die() { echo "FAIL $*"; exit 1; }
 unit_owned() { [ ! -e "/etc/systemd/system/$1.service" ] || grep -q '^# dgame-invite' "/etc/systemd/system/$1.service"; }
+root_owned() {
+    local owner; owner=$(cat "$MARKER" 2>/dev/null || true)
+    [ "$owner" = "$SERVICE" ] || { [ -z "$owner" ] && [ "$SERVICE" = dgame-invite ]; }
+}
 
 # 对外 KCP 的本机绑定地址：tailscale 取隧道地址；public 取默认出网网卡的内网地址（云主机公网地址经 NAT，不在网卡上）；其余按字面地址。
 # 不给接入方式时取已部署的 net.env。
@@ -51,7 +58,7 @@ bind_address() {
 
 inspect() {
     if [ ! -e "$ROOT" ]; then say "root absent"
-    elif [ -f "$MARKER" ]; then say "root ours"
+    elif [ -f "$MARKER" ] && root_owned; then say "root ours"
     else say "root foreign"; fi
     for unit in "$SERVICE" "$MONGO_SERVICE"; do
         if [ ! -e "/etc/systemd/system/$unit.service" ]; then say "unit $unit absent"
@@ -178,7 +185,7 @@ wait_started() {
 install_release() {
     local release=$1 mode=$2 entry=$3 archive="/tmp/$1.tgz"
     [ -f "$archive" ] || die "缺少上传的版本归档 $archive"
-    [ -e "$ROOT" ] && [ ! -f "$MARKER" ] && die "根目录已存在且不属于本服务"
+    [ -e "$ROOT" ] && { [ ! -f "$MARKER" ] || ! root_owned; } && die "根目录已存在且不属于本服务"
     unit_owned "$SERVICE" && unit_owned "$MONGO_SERVICE" || die "单元文件已存在且不属于本服务"
     [[ $entry =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "入口地址不是 IPv4"
     local bind; bind=$(bind_address "$mode")
@@ -189,7 +196,7 @@ install_release() {
     install -d -m 755 -o root -g root "$ROOT" "$ROOT/releases" "$ROOT/patch" "$ETC"
     install -d -m 700 -o "$DB_USER" -g "$DB_USER" "$ROOT/mongo"
     install -d -m 700 -o root -g root "$ROOT/backup"
-    touch "$MARKER"
+    [ -s "$MARKER" ] || echo "$SERVICE" >"$MARKER"
     install_mongo
 
     printf 'DGAME_INVITE_OUTER_IP=%s\nDGAME_INVITE_BIND_IP=%s\nDGAME_INVITE_MONGO=%s\n' "$entry" "$bind" "$MONGO_URI" >"$ETC/net.env"

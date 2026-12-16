@@ -10,7 +10,7 @@ import types
 import unittest
 from unittest import mock
 
-from workflow_testing import TempProjectTestCase
+from workflow_testing import TempProjectTestCase, windows_replace_error
 from workflow_lib.core import Context, Run, WorkflowError, read_json
 from workflow_lib import core
 from workflow_lib import checks
@@ -105,14 +105,14 @@ class StructureAndReportTests(TempProjectTestCase):
         run = types.SimpleNamespace(step=lambda name, function, required=True: steps.append(name))
         checks.verify(run, "pre-merge")
         self.assertEqual(steps, ["workflow-structure", "workflow-unit-tests",
-                                 "shared-gameplay-redlines", "headless-replay",
+                                 "shared-gameplay-redlines", "python-unused", "headless-replay",
                                  "merge-authority-build", "client-logic-tests"])
 
-    def test_commit_profile_runs_only_structure_and_redlines(self):
+    def test_commit_profile_runs_only_structure_redlines_and_python_unused(self):
         steps = []
         run = types.SimpleNamespace(step=lambda name, function, required=True: steps.append(name))
         checks.verify(run, "commit")
-        self.assertEqual(steps, ["workflow-structure", "shared-gameplay-redlines"])
+        self.assertEqual(steps, ["workflow-structure", "shared-gameplay-redlines", "python-unused"])
 
     def test_project_skills_are_discovered_without_auxiliary_or_nested_skills(self):
         context = Context(self.project())
@@ -148,11 +148,6 @@ class StructureAndReportTests(TempProjectTestCase):
         self.assertTrue(any("feature-build" in error for error in errors))
 
 
-def windows_error(cls, code, report):
-    """模拟 os.replace 在 Windows 上抛的错误：带 winerror、临时文件与目标两个路径。"""
-    return lambda: cls(13, "simulated", str(report) + ".tmp", code, str(report))
-
-
 class ReportReplaceTests(TempProjectTestCase):
     """Run.save 只对 report.json 的原子替换在 Windows 占用错误码（5/32/33）上有界重试（#264 第 2 项）。"""
 
@@ -175,7 +170,7 @@ class ReportReplaceTests(TempProjectTestCase):
                 fake.attempts += 1
                 if skip < fake.attempts <= skip + failures:
                     fake.seen.append(json.loads(report.read_text(encoding="utf-8")))
-                    raise error()
+                    raise error
             return real(source, target)
 
         with mock.patch.object(core.os, "replace", side_effect=replace), \
@@ -197,7 +192,7 @@ class ReportReplaceTests(TempProjectTestCase):
                     running.append(read_json(report)["steps"][-1])
                     return {"token": "example-only", "count": 1}
 
-                with self.faulty_replace(report, windows_error(PermissionError, code, report), failures=2) as fake:
+                with self.faulty_replace(report, windows_replace_error(PermissionError, code, report), failures=2) as fake:
                     run.step("work", work)
                 self.assertEqual(len(running), 1)  # 业务步骤只执行一次
                 self.assertEqual((running[0]["name"], running[0]["status"]), ("work", "blocked"))  # 运行中可见当前步骤
@@ -214,7 +209,7 @@ class ReportReplaceTests(TempProjectTestCase):
             with self.subTest(winerror=code):
                 run, report = self.new_run()
                 before = read_json(report)
-                error = windows_error(PermissionError, code, report)
+                error = windows_replace_error(PermissionError, code, report)
                 run.data["status"] = "changed"
                 with self.faulty_replace(report, error, failures=100) as fake:
                     with self.assertRaises(PermissionError) as raised:
@@ -225,30 +220,29 @@ class ReportReplaceTests(TempProjectTestCase):
                 exc = raised.exception
                 self.assertEqual((exc.winerror, exc.filename, exc.filename2),
                                  (code, str(report) + ".tmp", str(report)))
-                self.assertEqual(str(exc), str(error()))  # 原样抛出，不改写成“被占用”
+                self.assertEqual(str(exc), str(error))  # 原样抛出，不改写成“被占用”
                 self.assertEqual(read_json(report), before)
 
     def test_other_errors_raise_at_once(self):
-        cases = {
-            "unrelated replace error": lambda run, report: windows_error(FileNotFoundError, 3, report),
-            "temporary file write": lambda run, report: report.with_suffix(".json.tmp").mkdir(),
-            "report directory": lambda run, report: (shutil.rmtree(run.path), run.path.write_text("x")),
+        cases = {  # 名称: (布置故障，返回 os.replace 要抛的错误；故障是否出在 os.replace)
+            "unrelated replace error": (lambda run, report: windows_replace_error(FileNotFoundError, 3, report), True),
+            "temporary file write": (lambda run, report: report.with_suffix(".json.tmp").mkdir(), False),
+            "report directory": (lambda run, report: (shutil.rmtree(run.path), run.path.write_text("x")), False),
         }
-        for name, arrange in cases.items():
+        for name, (arrange, at_replace) in cases.items():
             with self.subTest(name):
                 run, report = self.new_run()
                 error = arrange(run, report)
-                failing = callable(error)
-                with self.faulty_replace(report, error, failures=1 if failing else 0) as fake:
+                with self.faulty_replace(report, error, failures=1 if at_replace else 0) as fake:
                     with self.assertRaises(OSError):
                         run.save()
-                self.assertEqual(fake.attempts, 1 if failing else 0)
+                self.assertEqual(fake.attempts, 1 if at_replace else 0)
                 fake.sleep.assert_not_called()
 
     def test_failed_save_at_step_end_does_not_rerun_the_step(self):
         run, report = self.new_run()
         calls = []
-        with self.faulty_replace(report, windows_error(FileNotFoundError, 3, report), failures=1, skip=1) as fake:
+        with self.faulty_replace(report, windows_replace_error(FileNotFoundError, 3, report), failures=1, skip=1) as fake:
             with self.assertRaises(FileNotFoundError):
                 run.step("work", lambda: calls.append(1))
         self.assertEqual((calls, fake.attempts), ([1], 2))

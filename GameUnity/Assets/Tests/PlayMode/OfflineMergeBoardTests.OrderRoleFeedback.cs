@@ -209,7 +209,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -293,7 +293,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -353,7 +353,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
             if (sample)
                 WritePerfReport("order-role-rounds-perf", report);
         }

@@ -695,10 +695,16 @@ namespace Fantasy
             ResponseType = default;
             PlayVersion = default;
             PreviousBranch = default;
+            ReleaseId = default;
+            HostVersion = default;
+            ProtocolVersion = default;
             AutoReturn = true;
             ObjectPool<C2G_OpenMergeRequest>.Return(this);
         }
 
+        /// <summary>
+        /// 客户端实际已加载的玩法版本
+        /// </summary>
         [ProtoMember(1)]
         public string PlayVersion { get; set; }
 
@@ -707,6 +713,24 @@ namespace Fantasy
         /// </summary>
         [ProtoMember(2)]
         public string PreviousBranch { get; set; }
+
+        /// <summary>
+        /// 实际装载的发布号，已下载的候选不算
+        /// </summary>
+        [ProtoMember(3)]
+        public string ReleaseId { get; set; }
+
+        /// <summary>
+        /// 宿主（安装包）版本
+        /// </summary>
+        [ProtoMember(4)]
+        public string HostVersion { get; set; }
+
+        /// <summary>
+        /// 客户端协议版本
+        /// </summary>
+        [ProtoMember(5)]
+        public int ProtocolVersion { get; set; }
     }
 
     [ProtoContract]
@@ -745,16 +769,21 @@ namespace Fantasy
             Snapshot?.Dispose();
             Snapshot = default;
             ServerTime = default;
+            Target?.Dispose();
+            Target = default;
             AutoReturn = true;
             ObjectPool<G2C_OpenMergeResponse>.Return(this);
         }
 
-        [ProtoMember(6)]
+        [ProtoMember(7)]
         public uint ErrorCode { get; set; }
 
         [ProtoMember(1)]
         public MergePlayStatus Status { get; set; }
 
+        /// <summary>
+        /// 实际执行或装载的玩法版本，分支、快照和确认点都属于它
+        /// </summary>
         [ProtoMember(2)]
         public string PlayVersion { get; set; }
 
@@ -769,6 +798,12 @@ namespace Fantasy
         /// </summary>
         [ProtoMember(5)]
         public long ServerTime { get; set; }
+
+        /// <summary>
+        /// 云端目标与处置，为空按 Unknown 处理
+        /// </summary>
+        [ProtoMember(6)]
+        public CSMergeVersionTarget Target { get; set; }
     }
 
     [ProtoContract]
@@ -818,6 +853,9 @@ namespace Fantasy
             ObjectPool<C2G_MergeCommandRequest>.Return(this);
         }
 
+        /// <summary>
+        /// 客户端实际已加载的玩法版本
+        /// </summary>
         [ProtoMember(1)]
         public string PlayVersion { get; set; }
 
@@ -873,11 +911,13 @@ namespace Fantasy
             }
             PlayVersion = default;
             Rejections?.Clear();
+            Target?.Dispose();
+            Target = default;
             AutoReturn = true;
             ObjectPool<G2C_MergeCommandResponse>.Return(this);
         }
 
-        [ProtoMember(8)]
+        [ProtoMember(9)]
         public uint ErrorCode { get; set; }
 
         [ProtoMember(1)]
@@ -895,6 +935,9 @@ namespace Fantasy
         [ProtoMember(5)]
         public List<CSMergeEvent> Events { get; set; } = new();
 
+        /// <summary>
+        /// 实际执行的玩法版本，确认结果属于它
+        /// </summary>
         [ProtoMember(6)]
         public string PlayVersion { get; set; }
 
@@ -903,6 +946,329 @@ namespace Fantasy
         /// </summary>
         [ProtoMember(7)]
         public List<int> Rejections { get; set; } = new();
+
+        /// <summary>
+        /// 云端目标与处置，为空按 Unknown 处理
+        /// </summary>
+        [ProtoMember(8)]
+        public CSMergeVersionTarget Target { get; set; }
+    }
+
+    /// <summary>
+    /// 云端目标版本与处置，和响应里实际执行的 PlayVersion 分开表达
+    /// </summary>
+    [ProtoContract]
+    public sealed partial class CSMergeVersionTarget : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeVersionTarget Create()
+        {
+            var message = ObjectPool<CSMergeVersionTarget>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            PlayVersion = default;
+            ReleaseId = default;
+            MinHostVersion = default;
+            Generation = default;
+            Action = default;
+            ObjectPool<CSMergeVersionTarget>.Return(this);
+        }
+
+        /// <summary>
+        /// 目标玩法版本
+        /// </summary>
+        [ProtoMember(1)]
+        public string PlayVersion { get; set; }
+
+        /// <summary>
+        /// 目标发布号
+        /// </summary>
+        [ProtoMember(2)]
+        public string ReleaseId { get; set; }
+
+        /// <summary>
+        /// 最低宿主版本
+        /// </summary>
+        [ProtoMember(3)]
+        public string MinHostVersion { get; set; }
+
+        /// <summary>
+        /// 发布代次
+        /// </summary>
+        [ProtoMember(4)]
+        public long Generation { get; set; }
+
+        [ProtoMember(5)]
+        public MergeVersionAction Action { get; set; }
+    }
+
+    /// <summary>
+    /// 规则切换时一个玩家的分支归属与版本，通知和结清回执共用。回执里的值只是客户端声明，不取代服务器裁决
+    /// </summary>
+    [ProtoContract]
+    public sealed partial class CSMergeSwitchState : IDisposable, IObjectPool
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        public static CSMergeSwitchState Create()
+        {
+            var message = ObjectPool<CSMergeSwitchState>.Rent();
+            return message;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            Branch = default;
+            PreviousBranch = default;
+            LoadedReleaseId = default;
+            PlayVersion = default;
+            ReleaseId = default;
+            Target?.Dispose();
+            Target = default;
+            CanSettle = default;
+            Entry = default;
+            HasPendingQueue = default;
+            ConfirmedSequence = default;
+            ConfirmedDigest = default;
+            PendingUpperSequence = default;
+            ObjectPool<CSMergeSwitchState>.Return(this);
+        }
+
+        /// <summary>
+        /// 当前分支
+        /// </summary>
+        [ProtoMember(1)]
+        public string Branch { get; set; }
+
+        /// <summary>
+        /// 原分支
+        /// </summary>
+        [ProtoMember(2)]
+        public string PreviousBranch { get; set; }
+
+        /// <summary>
+        /// 客户端实际运行的发布号
+        /// </summary>
+        [ProtoMember(3)]
+        public string LoadedReleaseId { get; set; }
+
+        /// <summary>
+        /// 当前玩法版本
+        /// </summary>
+        [ProtoMember(4)]
+        public string PlayVersion { get; set; }
+
+        /// <summary>
+        /// 当前发布号
+        /// </summary>
+        [ProtoMember(5)]
+        public string ReleaseId { get; set; }
+
+        /// <summary>
+        /// 目标玩法、发布号、代次与处置
+        /// </summary>
+        [ProtoMember(6)]
+        public CSMergeVersionTarget Target { get; set; }
+
+        /// <summary>
+        /// 服务端是否支持结清旧分支
+        /// </summary>
+        [ProtoMember(7)]
+        public bool CanSettle { get; set; }
+
+        [ProtoMember(8)]
+        public MergeSwitchEntry Entry { get; set; }
+
+        /// <summary>
+        /// 手中是否有旧版待确认队列
+        /// </summary>
+        [ProtoMember(9)]
+        public bool HasPendingQueue { get; set; }
+
+        /// <summary>
+        /// 已确认点
+        /// </summary>
+        [ProtoMember(10)]
+        public long ConfirmedSequence { get; set; }
+
+        /// <summary>
+        /// 已确认点的状态摘要
+        /// </summary>
+        [ProtoMember(11)]
+        public string ConfirmedDigest { get; set; }
+
+        /// <summary>
+        /// 待补序号上界，客户端只作声明
+        /// </summary>
+        [ProtoMember(12)]
+        public long PendingUpperSequence { get; set; }
+    }
+
+    /// <summary>
+    /// Game 经 Gate 下发的规则切换通知
+    /// </summary>
+    [ProtoContract]
+    [NetworkProtocol("Gate")]
+    public sealed partial class G2C_MergeSwitchNotify : IMessage
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        [ProtoIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        public static G2C_MergeSwitchNotify Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<G2C_MergeSwitchNotify>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return OuterOpcode.G2C_MergeSwitchNotify;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            State?.Dispose();
+            State = default;
+            Disposition = default;
+            AutoReturn = true;
+            ObjectPool<G2C_MergeSwitchNotify>.Return(this);
+        }
+
+        [ProtoMember(1)]
+        public CSMergeSwitchState State { get; set; }
+
+        /// <summary>
+        /// 服务器当前裁决
+        /// </summary>
+        [ProtoMember(2)]
+        public MergeSettleDisposition Disposition { get; set; }
+    }
+
+    /// <summary>
+    /// 客户端对切换通知的结清回执
+    /// </summary>
+    [ProtoContract]
+    [NetworkProtocol("Gate")]
+    public sealed partial class C2G_MergeSettleRequest : IRequest
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        [ProtoIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        [ProtoIgnore]
+        public G2C_MergeSettleResponse ResponseType { get; set; }
+
+        public static C2G_MergeSettleRequest Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<C2G_MergeSettleRequest>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return OuterOpcode.C2G_MergeSettleRequest;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ResponseType = default;
+            State?.Dispose();
+            State = default;
+            AutoReturn = true;
+            ObjectPool<C2G_MergeSettleRequest>.Return(this);
+        }
+
+        /// <summary>
+        /// 客户端声明
+        /// </summary>
+        [ProtoMember(1)]
+        public CSMergeSwitchState State { get; set; }
+    }
+
+    [ProtoContract]
+    [NetworkProtocol("Gate")]
+    public sealed partial class G2C_MergeSettleResponse : IResponse
+    {
+        [ProtoIgnore]
+        public bool IsRented { get; set; }
+
+        [ProtoIgnore]
+        public bool AutoReturn { get; private set; } = true;
+
+        public static G2C_MergeSettleResponse Create(bool autoReturn = true)
+        {
+            var message = ObjectPool<G2C_MergeSettleResponse>.Rent();
+            message.AutoReturn = autoReturn;
+            return message;
+        }
+
+        public uint OpCode()
+        {
+            return OuterOpcode.G2C_MergeSettleResponse;
+        }
+
+        public void Dispose()
+        {
+            if (!IsRented)
+            {
+                return;
+            }
+
+            ErrorCode = 0;
+            Disposition = default;
+            State?.Dispose();
+            State = default;
+            AutoReturn = true;
+            ObjectPool<G2C_MergeSettleResponse>.Return(this);
+        }
+
+        [ProtoMember(3)]
+        public uint ErrorCode { get; set; }
+
+        /// <summary>
+        /// 服务器按持久化记录和关闭结果裁决
+        /// </summary>
+        [ProtoMember(1)]
+        public MergeSettleDisposition Disposition { get; set; }
+
+        /// <summary>
+        /// 服务器记录的状态
+        /// </summary>
+        [ProtoMember(2)]
+        public CSMergeSwitchState State { get; set; }
     }
 
     /// <summary>

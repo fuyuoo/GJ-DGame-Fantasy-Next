@@ -30,7 +30,7 @@ namespace GameLogic
         private const float ORDER_FLY_SECONDS = 0.35f;
 
         // 奖励飞行：来源 RewardAnimationRuntime / RewardAnimationConstants 的默认编排（spec #167 Q4），
-        // 长度按来源 1 世界单位 = 106.87 设计像素换算（E6）。纯表现常量，不进配置。
+        // 长度按来源 1 世界单位 = MergeDesign.SOURCE_WORLD_UNIT（106.87）设计像素预先换算（E6）。纯表现常量，不进配置。
         private const string REWARD_FLY_NAME = "MergeRewardFly";
         private const int REWARD_FLY_MAX_ICONS = 4;
         private const float REWARD_FLY_STAGGER = 0.08f;
@@ -562,7 +562,7 @@ namespace GameLogic
         private static void PlaySound(int soundId)
         {
             if (soundId != 0)
-                SoundConfigMgr.Instance.Play(soundId, DGame.AudioType.Sound);
+                MergeSounds.Play(soundId, DGame.AudioType.Sound);
         }
 
         /// <summary>来源 GetFlyIconSpreadOffset：单枚在起点上方随机散开，多枚按序号横向排开、越往后越高，叠加轻微随机扰动。</summary>

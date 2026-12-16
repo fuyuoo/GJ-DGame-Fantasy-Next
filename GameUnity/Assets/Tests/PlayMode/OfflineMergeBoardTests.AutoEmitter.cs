@@ -113,7 +113,7 @@ public sealed partial class OfflineMergeBoardTests
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -191,7 +191,7 @@ public sealed partial class OfflineMergeBoardTests
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -240,7 +240,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -346,7 +346,7 @@ public sealed partial class OfflineMergeBoardTests
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -376,7 +376,7 @@ public sealed partial class OfflineMergeBoardTests
     private static bool PieceShown(int cell) =>
         Exists(Find($"MergeCell{cell}"), "m_rectItem") && CellNode(cell, "m_rectItem").activeSelf;
 
-    private static IEnumerator Frames(int count)
+    internal static IEnumerator Frames(int count)
     {
         for (int i = 0; i < count; i++)
             yield return null;

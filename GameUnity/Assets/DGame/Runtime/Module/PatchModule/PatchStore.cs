@@ -1,0 +1,424 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading;
+using Newtonsoft.Json.Linq;
+
+namespace DGame.Patch
+{
+    /// <summary>一个已登记的版本：发布号、清单摘要与入口代次。</summary>
+    public sealed class PatchVersionRecord
+    {
+        public string Release;
+        public string ManifestSha256;
+        public long Generation;
+    }
+
+    public sealed class PatchFailureRecord
+    {
+        public PatchStage Stage;
+        public string Release;
+        public string Detail;
+    }
+
+    /// <summary>
+    /// 本地补丁状态（#297、#298）。环境与渠道各占一个目录；状态分项保存：范围、签名目标与已验真的最高代次、待试、
+    /// 正在试用、已用（当前与上个可用）、隔离，以及最近一次失败。不保存账号或登录凭据。
+    /// </summary>
+    public sealed class PatchState
+    {
+        public string ApplicationId;
+        public string HostVersion;
+        public long HighestGeneration;
+        public PatchVersionRecord Target;
+        public List<string> Withdrawn = new List<string>();
+        public PatchVersionRecord Pending;
+        /// <summary>本次冷启动锁定试用的版本：装载前写入，登录页可用后转为当前可用；下次启动时仍在说明上次没走完。</summary>
+        public PatchVersionRecord Trial;
+        public PatchVersionRecord Active;
+        public PatchVersionRecord Previous;
+        public List<string> Quarantined = new List<string>();
+        public PatchFailureRecord LastFailure;
+    }
+
+    /// <summary>启动选中的版本：内置基线时 <see cref="PackageRoot"/> 为空。</summary>
+    public sealed class PatchBoot
+    {
+        public string Release;
+        public string PackageRoot;
+        public string Reason;
+        /// <summary>本次是待试候选的首次试用，登录页可用后才提交。</summary>
+        public bool IsTrial;
+        /// <summary>上次没走完试用、本次启动时隔离的版本；没有为空。</summary>
+        public string Recovered;
+        public bool IsBuiltin => PackageRoot == null;
+    }
+
+    /// <summary>
+    /// 补丁本地目录：&lt;persistentDataPath&gt;/DGamePatch/&lt;环境&gt;/&lt;渠道&gt;/。releases/&lt;发布号&gt;/ 与服务端版本目录同构
+    /// （YooAsset 版本文件、资源包与签名清单 release.json），可直接作为内置文件系统根加载。
+    /// 只有校验通过的文件才会以正式文件名出现；正在使用的版本目录不写入。
+    /// </summary>
+    public sealed class PatchStore
+    {
+        private const string STATE_FILE = "state.json";
+        public const string PART_SUFFIX = ".part";
+
+        public PatchStore(string root, PatchScope scope)
+        {
+            Root = root;
+            Scope = scope;
+        }
+
+        public string Root { get; }
+        public PatchScope Scope { get; }
+
+        public string ReleasesRoot => Path.Combine(Root, "releases");
+
+        public string ReleaseDir(string release) => Path.Combine(ReleasesRoot, release);
+
+        public PatchState Load()
+        {
+            string path = Path.Combine(Root, STATE_FILE);
+            if (!File.Exists(path))
+            {
+                return NewState();
+            }
+            try
+            {
+                var data = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
+                var state = new PatchState
+                {
+                    ApplicationId = (string)data["applicationId"],
+                    HostVersion = (string)data["hostVersion"],
+                    HighestGeneration = data.Value<long?>("highestGeneration") ?? 0,
+                    Target = ReadRecord(data["target"]),
+                    Withdrawn = ReadStrings(data["withdrawn"]),
+                    Pending = ReadRecord(data["pending"]),
+                    Trial = ReadRecord(data["trial"]),
+                    Active = ReadRecord(data["active"]),
+                    Previous = ReadRecord(data["previous"]),
+                    Quarantined = ReadStrings(data["quarantined"]),
+                };
+                if (data["lastFailure"] is JObject failure && Enum.TryParse((string)failure["stage"], out PatchStage stage))
+                {
+                    state.LastFailure = new PatchFailureRecord { Stage = stage, Release = (string)failure["release"], Detail = (string)failure["detail"] };
+                }
+                // 换装了别的安装包：待试与试用中的候选是按旧宿主核对的，不再沿用。
+                if (state.ApplicationId != Scope.ApplicationId || state.HostVersion != Scope.HostVersion)
+                {
+                    state.ApplicationId = Scope.ApplicationId;
+                    state.HostVersion = Scope.HostVersion;
+                    state.Pending = null;
+                    state.Trial = null;
+                }
+                return state;
+            }
+            catch (Exception e)
+            {
+                var state = NewState();
+                state.LastFailure = new PatchFailureRecord { Stage = PatchStage.Register, Detail = $"状态文件无法读取：{e.Message}" };
+                return state;
+            }
+        }
+
+        /// <summary>先写临时文件再替换，进程在任何时刻退出都只留下旧状态或新状态。</summary>
+        public void Save(PatchState state)
+        {
+            Directory.CreateDirectory(Root);
+            var data = new JObject
+            {
+                ["schema"] = 1,
+                ["channel"] = Scope.Channel,
+                ["environment"] = Scope.Environment,
+                ["applicationId"] = state.ApplicationId,
+                ["hostVersion"] = state.HostVersion,
+                ["highestGeneration"] = state.HighestGeneration,
+                ["target"] = WriteRecord(state.Target),
+                ["withdrawn"] = new JArray(state.Withdrawn.ToArray()),
+                ["pending"] = WriteRecord(state.Pending),
+                ["trial"] = WriteRecord(state.Trial),
+                ["active"] = WriteRecord(state.Active),
+                ["previous"] = WriteRecord(state.Previous),
+                ["quarantined"] = new JArray(state.Quarantined.ToArray()),
+                ["lastFailure"] = state.LastFailure == null
+                    ? null
+                    : new JObject { ["stage"] = state.LastFailure.Stage.ToString(), ["release"] = state.LastFailure.Release, ["detail"] = state.LastFailure.Detail },
+            };
+            string path = Path.Combine(Root, STATE_FILE);
+            string temp = path + PART_SUFFIX;
+            File.WriteAllText(temp, data.ToString(), new UTF8Encoding(false));
+            Replace(temp, path);
+        }
+
+        public void RecordFailure(PatchStage stage, string release, string detail)
+        {
+            var state = Load();
+            state.LastFailure = new PatchFailureRecord { Stage = stage, Release = release, Detail = detail };
+            Save(state);
+        }
+
+        /// <summary>
+        /// 上次试用没走到提交（进程退出、崩溃，或失败没来得及记下）：隔离该版本并作废同号待试，同一个坏包不再试第二次。
+        /// 返回被隔离的发布号，没有为空。
+        /// </summary>
+        public string RecoverInterruptedTrial()
+        {
+            var state = Load();
+            if (state.Trial == null)
+            {
+                return null;
+            }
+            string release = state.Trial.Release;
+            Quarantine(state, release);
+            state.LastFailure = new PatchFailureRecord { Stage = PatchStage.Interrupted, Release = release, Detail = "上次试用没有进入登录页就退出" };
+            Save(state);
+            return release;
+        }
+
+        /// <summary>
+        /// 本次试用走到登录页且本地规则能装配：一次写入把试用版本转为当前可用、原当前可用转为上个可用。
+        /// 不是本次试用的版本（非试用启动、已失败）不改记录，返回 false。
+        /// </summary>
+        public bool CommitTrial(string release)
+        {
+            var state = Load();
+            if (state.Trial == null || state.Trial.Release != release)
+            {
+                return false;
+            }
+            if (state.Active == null || state.Active.Release != release)
+            {
+                state.Previous = state.Active;
+                state.Active = state.Trial;
+            }
+            state.Trial = null;
+            if (state.Pending != null && state.Pending.Release == release)
+            {
+                state.Pending = null;
+            }
+            state.LastFailure = null;
+            Save(state);
+            return true;
+        }
+
+        /// <summary>
+        /// 本进程装载或进入业务失败：隔离这个版本；它是试用版本就清掉试用标记，是当前可用就由上个可用顶上，内置基线只记失败。
+        /// 本进程不再换装另一套，下一次新进程按记录选启动版本。
+        /// </summary>
+        public void FailBoot(string release, PatchStage stage, string detail)
+        {
+            var state = Load();
+            if (release != PatchProtocol.BUILTIN)
+            {
+                Quarantine(state, release);
+                if (state.Active != null && state.Active.Release == release)
+                {
+                    state.Active = state.Previous;
+                    state.Previous = null;
+                }
+                else if (state.Previous != null && state.Previous.Release == release)
+                {
+                    state.Previous = null;
+                }
+            }
+            state.LastFailure = new PatchFailureRecord { Stage = stage, Release = release, Detail = detail };
+            Save(state);
+        }
+
+        /// <summary>隔离一个版本：之后不下载、不试用；同号的待试与试用标记一并清掉。</summary>
+        private static void Quarantine(PatchState state, string release)
+        {
+            if (!state.Quarantined.Contains(release))
+            {
+                state.Quarantined.Add(release);
+            }
+            if (state.Pending != null && state.Pending.Release == release)
+            {
+                state.Pending = null;
+            }
+            if (state.Trial != null && state.Trial.Release == release)
+            {
+                state.Trial = null;
+            }
+        }
+
+        /// <summary>
+        /// 选启动版本：当前可用版本未撤回且完整校验通过才用，否则上个可用版本，否则内置基线。
+        /// 已验真的入口指向内置基线（撤回到 builtin）时直接用内置基线。只读，不改记录。
+        /// </summary>
+        public PatchBoot SelectBoot()
+        {
+            var state = Load();
+            if (state.Target != null && state.Target.Release == PatchProtocol.BUILTIN)
+            {
+                return new PatchBoot { Release = PatchProtocol.BUILTIN, Reason = $"入口（代次 {state.Target.Generation}）指向 {PatchProtocol.BUILTIN}" };
+            }
+            var reasons = new List<string>();
+            foreach (var record in new[] { state.Active, state.Previous })
+            {
+                if (record == null)
+                {
+                    continue;
+                }
+                if (state.Withdrawn.Contains(record.Release))
+                {
+                    reasons.Add($"{record.Release} 已撤回");
+                    continue;
+                }
+                var problems = VerifyRelease(record);
+                if (problems.Count == 0)
+                {
+                    return new PatchBoot { Release = record.Release, PackageRoot = ReleaseDir(record.Release), Reason = string.Join("；", reasons) };
+                }
+                reasons.Add($"{record.Release} 不完整：{problems[0]}");
+            }
+            return new PatchBoot { Release = PatchProtocol.BUILTIN, Reason = reasons.Count == 0 ? "没有可用版本记录" : string.Join("；", reasons) };
+        }
+
+        /// <summary>完整校验一个已登记的版本目录：签名清单与登记摘要一致，每个文件长度与摘要都对。返回问题列表。</summary>
+        public List<string> VerifyRelease(PatchVersionRecord record)
+        {
+            var problems = new List<string>();
+            var release = ReadLocalRelease(record.Release, problems);
+            if (release == null)
+            {
+                return problems;
+            }
+            if (release.ManifestSha256 != record.ManifestSha256)
+            {
+                problems.Add("签名清单与登记的摘要不符");
+                return problems;
+            }
+            problems.AddRange(FindDamaged(release, ReleaseDir(record.Release)));
+            return problems;
+        }
+
+        /// <summary>读版本目录里的签名清单并验签；读不到或不合法时返回 null 并写入问题。</summary>
+        public PatchRelease ReadLocalRelease(string release, List<string> problems)
+        {
+            string path = Path.Combine(ReleaseDir(release), PatchProtocol.MANIFEST_FILE);
+            if (!File.Exists(path))
+            {
+                problems.Add("缺签名清单");
+                return null;
+            }
+            try
+            {
+                return PatchProtocol.ReadVerifiedRelease(File.ReadAllBytes(path), Scope, release);
+            }
+            catch (PatchException e)
+            {
+                problems.Add(e.Message);
+                return null;
+            }
+        }
+
+        /// <summary>列出目录里缺失或长度、摘要不符的文件。</summary>
+        public static List<string> FindDamaged(PatchRelease release, string dir)
+        {
+            var damaged = new List<string>();
+            foreach (var file in release.Files)
+            {
+                if (!IsIntact(Path.Combine(dir, file.Path), file))
+                {
+                    damaged.Add(file.Path);
+                }
+            }
+            return damaged;
+        }
+
+        public static bool IsIntact(string path, PatchFile file)
+        {
+            var info = new FileInfo(path);
+            return info.Exists && info.Length == file.Length && PatchProtocol.Sha256File(path) == file.Sha256;
+        }
+
+        /// <summary>
+        /// 回收：删掉待试、试用、当前可用、上个可用与本次运行版本之外的版本目录，以及残留的临时文件。返回删掉的目录名。
+        /// </summary>
+        public List<string> CollectGarbage(string running)
+        {
+            var removed = new List<string>();
+            if (!Directory.Exists(ReleasesRoot))
+            {
+                return removed;
+            }
+            var state = Load();
+            var keep = new HashSet<string>(StringComparer.Ordinal) { running ?? string.Empty };
+            foreach (var record in new[] { state.Pending, state.Trial, state.Active, state.Previous })
+            {
+                if (record != null)
+                {
+                    keep.Add(record.Release);
+                }
+            }
+            foreach (string dir in Directory.GetDirectories(ReleasesRoot))
+            {
+                string name = Path.GetFileName(dir);
+                if (!keep.Contains(name))
+                {
+                    Directory.Delete(dir, true);
+                    removed.Add(name);
+                    continue;
+                }
+                foreach (string part in Directory.GetFiles(dir, "*" + PART_SUFFIX))
+                {
+                    File.Delete(part);
+                }
+            }
+            return removed;
+        }
+
+        /// <summary>
+        /// 把已校验的临时文件放到正式位置；目标已存在时用新内容替换。Windows 上刚写完的文件可能被杀毒或索引短暂占用，
+        /// 替换失败时稍等重试几次，仍失败才抛出（源文件还在，原目标不变）。
+        /// </summary>
+        public static void Replace(string source, string target)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(target))
+                    {
+                        File.Replace(source, target, null);
+                    }
+                    else
+                    {
+                        File.Move(source, target);
+                    }
+                    return;
+                }
+                catch (IOException) when (attempt < 5 && File.Exists(source))
+                {
+                    Thread.Sleep(20 * attempt);
+                }
+            }
+        }
+
+        private PatchState NewState() => new PatchState { ApplicationId = Scope.ApplicationId, HostVersion = Scope.HostVersion };
+
+        private static PatchVersionRecord ReadRecord(JToken token) => token is JObject data
+            ? new PatchVersionRecord { Release = (string)data["release"], ManifestSha256 = (string)data["manifestSha256"], Generation = data.Value<long?>("generation") ?? 0 }
+            : null;
+
+        private static JToken WriteRecord(PatchVersionRecord record) => record == null
+            ? null
+            : new JObject { ["release"] = record.Release, ["manifestSha256"] = record.ManifestSha256, ["generation"] = record.Generation };
+
+        private static List<string> ReadStrings(JToken token)
+        {
+            var list = new List<string>();
+            if (token is JArray array)
+            {
+                foreach (var item in array)
+                {
+                    list.Add((string)item);
+                }
+            }
+            return list;
+        }
+    }
+}

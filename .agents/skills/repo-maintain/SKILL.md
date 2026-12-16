@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # 维护收尾
 
+**调度**：消息里有调度标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给调度。
+
 在新对话中运行。本技能按 [matt-workflow](../../../docs/agents/matt-workflow.md) 的「编排约定」运行。
 
 **授权**：调用本技能即授权推送工作分支、开 PR 到 `main`、在合并门槛满足后合并该 PR，并删除合并后的工作分支。
@@ -75,7 +77,7 @@ disable-model-invocation: true
 
 ## 6. 合并
 
-1. 仓库暂无 CI，以第 5 步门槛报告的 passed 为准；PR 推送后又有新提交时重跑同一条命令（只改了 `*.md` 时它自动引用上次通过的结果）。
+1. 仓库暂无 CI，以第 5 步门槛报告的 passed 为准；PR 推送后又有新提交时重跑同一条命令。只改了 `*.md` 时它引用上次通过的服务端与 Unity 步骤，pre-merge 照跑（超过 3 分钟），仍按后台写法运行。
 2. 门槛满足：`gh pr merge <号> -R fuyuoo/GJ-DGame-Fantasy-Next --merge --delete-branch`，保留各票提交并删除工作分支；然后切回 `main` 并拉取，确认 PR 状态为 MERGED、合并提交是本地 `main` 的祖先，且 spec issue 已关闭。
 3. 同一失败修两轮仍不过时停下，向用户报告，不合并。
 

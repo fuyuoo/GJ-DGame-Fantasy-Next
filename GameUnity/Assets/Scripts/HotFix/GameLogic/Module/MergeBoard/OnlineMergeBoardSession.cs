@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Cysharp.Threading.Tasks;
 using DGame;
+using DGame.Patch;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Tasks;
@@ -16,7 +17,11 @@ namespace GameLogic
         // 与 GM 面板的入口（GmCmdHandler）同一条件 ClientGM.OnlineAllowed：开发环境且非内测时本地照常预测 GM 指令；
         // 内测和正式包在预测前拒绝，不进待确认。服务器不在开发环境时也会拒绝，重放对不上，按数据不一致恢复快照。
         private readonly MergeConfirmationLedger m_ledger = new(ClientGM.OnlineAllowed);
+        private readonly MergeSwitchTracker m_switches = new();
+        // 第几条 Gate 连接：每次断开后递增，切换通知按连接去重。
+        private int m_connection;
         private string m_branch;
+        private string m_confirmedDigest;
         private bool m_commandTimedOut;
         private bool m_openTimedOut;
         private bool m_sending;
@@ -39,8 +44,16 @@ namespace GameLogic
             Status is EMergeSessionStatus.Ready or EMergeSessionStatus.Disconnected or EMergeSessionStatus.Recovering
                 or EMergeSessionStatus.RecoveryFailed or EMergeSessionStatus.AwaitingCommandRetry;
         public bool CanRetry => Status is EMergeSessionStatus.OpenFailed or EMergeSessionStatus.RecoveryFailed
-            or EMergeSessionStatus.AwaitingCommandRetry;
+            or EMergeSessionStatus.AwaitingCommandRetry or EMergeSessionStatus.VersionUnknown or EMergeSessionStatus.ReconnectRequired;
         public IMergeQuery State => m_ledger.State;
+
+        /// <summary>开局报告的实际装载发布号：当前生效的资源清单版本，已下载的候选不算。</summary>
+        internal static string LoadedReleaseId => GameModule.ResourceModule.GetPackageVersion();
+
+        /// <summary>
+        /// 服务器对最近一次结清回执的裁决，供 B3 的切换提示读取；没有回执时为 Unknown。只记录服务器给出的值，客户端不自行判定结清。
+        /// </summary>
+        public MergeSettleDisposition SwitchDisposition { get; private set; }
 
         public long LogicalTime => m_clock.Now;
 
@@ -65,7 +78,8 @@ namespace GameLogic
                 return;
             }
 
-            if (Status == EMergeSessionStatus.OpenFailed)
+            // 版本暂停与提示重连：重新开局协商（未连接时先进 Gate），待确认操作按原序号在协商通过后补发。
+            if (Status is EMergeSessionStatus.OpenFailed or EMergeSessionStatus.VersionUnknown or EMergeSessionStatus.ReconnectRequired)
                 ResumeAsync().Coroutine();
             else if (!m_reconnecting)
                 RecoverConnection().Coroutine();
@@ -130,7 +144,7 @@ namespace GameLogic
 
                     if (response.Status == MergePlayStatus.VersionMismatch)
                     {
-                        SetStatus(EMergeSessionStatus.UpdateRequired);
+                        StopForVersion(Verdict(response.Status, response.Target));
                         return;
                     }
 
@@ -154,9 +168,10 @@ namespace GameLogic
                         return;
                     }
 
+                    // 确认属于另一套规则，不能记入本账本。
                     if (response.PlayVersion != PlayVersion)
                     {
-                        SetStatus(EMergeSessionStatus.UpdateRequired);
+                        StopForVersion(Verdict(MergePlayStatus.VersionMismatch, response.Target));
                         return;
                     }
 
@@ -167,7 +182,15 @@ namespace GameLogic
                         continue;
                     }
 
+                    m_confirmedDigest = response.Snapshot.Digest;
                     GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
+                    // 先记下这一批的原确认，再看同一回包里的目标：不能继续就停下，剩余的待确认操作留在账本里。
+                    var verdict = Verdict(response.Status, response.Target);
+                    if (verdict != EMergeVersionVerdict.Continue)
+                    {
+                        StopForVersion(verdict);
+                        return;
+                    }
                 }
             }
             finally
@@ -205,6 +228,9 @@ namespace GameLogic
             using var request = C2G_OpenMergeRequest.Create(autoReturn: false);
             request.PlayVersion = PlayVersion;
             request.PreviousBranch = m_branch ?? string.Empty;
+            request.ReleaseId = LoadedReleaseId;
+            request.HostVersion = UnityEngine.Application.version;
+            request.ProtocolVersion = MergeVersionCheck.ProtocolVersion;
             var (result, timedOut) = await m_client.CallWithDeadlineAsync(request, disconnectOnTimeout: m_openTimedOut);
             using var message = result;
             if (m_disposed)
@@ -217,10 +243,15 @@ namespace GameLogic
                 return;
             }
 
-            if (response.Status == MergePlayStatus.VersionMismatch)
+            // 目标与实际装载版本匹配才读快照；错版、目标缺失时不换分支、不采用快照。
+            if (response.Status is MergePlayStatus.Success or MergePlayStatus.VersionMismatch)
             {
-                SetStatus(EMergeSessionStatus.UpdateRequired);
-                return;
+                var verdict = Verdict(response.Status, response.Target);
+                if (verdict != EMergeVersionVerdict.Continue)
+                {
+                    StopForVersion(verdict);
+                    return;
+                }
             }
 
             if (response.Status != MergePlayStatus.Success || string.IsNullOrWhiteSpace(response.Branch) ||
@@ -233,6 +264,7 @@ namespace GameLogic
             var (needsReplay, latest) = m_ledger.Adopt(confirmed, response.Snapshot.ConfirmedSequence,
                 response.Snapshot.Digest);
             NeedsReplay = needsReplay;
+            m_confirmedDigest = response.Snapshot.Digest;
             // 每次打开玩法都用服务器时间重新对时，之后的指令时间从这里按本机单调时钟前进。
             m_clock.Anchor(response.ServerTime, latest);
             m_branch = response.Branch;
@@ -268,6 +300,74 @@ namespace GameLogic
             return game.ComputeStateDigest(snapshot.ConfirmedSequence) == snapshot.Digest;
         }
 
+        private string PlayVersionFor(MergePlayStatus status) => status == MergePlayStatus.VersionMismatch ? null : PlayVersion;
+
+        /// <summary>错版回包里的“继续”自相矛盾，按目标未知处理。</summary>
+        private EMergeVersionVerdict Verdict(MergePlayStatus status, CSMergeVersionTarget target)
+            => MergeVersionCheck.Read(PlayVersionFor(status), target, RequiresReleaseTarget);
+
+        /// <summary>本进程的启动版本由补丁入口选定（Host 模式且配置了补丁入口）：服务器目标须带发布号与代次。</summary>
+        private static bool RequiresReleaseTarget => PatchRuntime.Enabled && PatchRuntime.Boot != null;
+
+        /// <summary>
+        /// 版本处置不允许继续：停止发送，账本原样保留（不清空、不换序号、不交给新版本）。
+        /// 仍有待确认操作时一律提示重连，由玩家重连后再协商；否则按处置提示更新、换包或稍后重试。
+        /// </summary>
+        private void StopForVersion(EMergeVersionVerdict verdict)
+        {
+            SetStatus(m_ledger.PendingCount > 0 ? EMergeSessionStatus.ReconnectRequired : verdict switch
+            {
+                EMergeVersionVerdict.UpdateRelogin => EMergeSessionStatus.UpdateRequired,
+                EMergeVersionVerdict.UpgradeHost => EMergeSessionStatus.HostUpgradeRequired,
+                EMergeVersionVerdict.Reconnect => EMergeSessionStatus.ReconnectRequired,
+                _ => EMergeSessionStatus.VersionUnknown
+            });
+        }
+
+        /// <summary>
+        /// 规则切换通知：每条连接同一代次只消费一次，迟到的低代次忽略；消费时发结清回执并记下服务器裁决。
+        /// 本版只接好通知与安全等待：不换分支、不清账本、不自行判定结清，实际切换归 B3。
+        /// </summary>
+        internal void OnSwitchNotify(G2C_MergeSwitchNotify notify)
+        {
+            var target = notify.State?.Target;
+            if (m_disposed || target == null || !m_switches.Accept(target.Generation, m_connection))
+                return;
+
+            // 推送消息在回调结束后回收，先拷出要声明的值。
+            var request = C2G_MergeSettleRequest.Create(autoReturn: false);
+            var state = CSMergeSwitchState.Create();
+            state.Branch = m_branch ?? string.Empty;
+            state.LoadedReleaseId = LoadedReleaseId;
+            state.PlayVersion = PlayVersion;
+            state.ReleaseId = LoadedReleaseId;
+            state.Target = CSMergeVersionTarget.Create();
+            state.Target.PlayVersion = target.PlayVersion;
+            state.Target.ReleaseId = target.ReleaseId;
+            state.Target.MinHostVersion = target.MinHostVersion;
+            state.Target.Generation = target.Generation;
+            state.Target.Action = target.Action;
+            state.CanSettle = notify.State.CanSettle;
+            state.Entry = MergeSwitchEntry.Resume;
+            state.HasPendingQueue = m_ledger.PendingCount > 0;
+            state.ConfirmedSequence = m_ledger.ConfirmedSequence;
+            state.ConfirmedDigest = m_confirmedDigest ?? string.Empty;
+            state.PendingUpperSequence = m_ledger.ConfirmedSequence + m_ledger.PendingCount;
+            request.State = state;
+            SendSettleReceipt(request).Coroutine();
+        }
+
+        private async FTask SendSettleReceipt(C2G_MergeSettleRequest settle)
+        {
+            using var request = settle;
+            var (result, _) = await m_client.CallWithDeadlineAsync(request, disconnectOnTimeout: false);
+            using var message = result;
+            if (m_disposed || message is not G2C_MergeSettleResponse { ErrorCode: 0 } response)
+                return;
+
+            SwitchDisposition = response.Disposition;
+        }
+
         private void SetStatus(EMergeSessionStatus status)
         {
             if (m_disposed)
@@ -279,6 +379,7 @@ namespace GameLogic
 
         private void OnConnectionClosed()
         {
+            m_connection++;
             if (Status is EMergeSessionStatus.Ready or EMergeSessionStatus.AwaitingCommandRetry)
             {
                 SetStatus(EMergeSessionStatus.Disconnected);

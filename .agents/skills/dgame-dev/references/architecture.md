@@ -123,9 +123,9 @@ LaunchProcedure
 源码分支：
 
 - `SplashProcedure` 进入 `InitPackageProcedure`。
-- `InitPackageProcedure` 初始化 YooAsset Package 后进入 `InitResourceProcedure`。
+- `InitPackageProcedure` 在 Host 模式下先锁定启动版本（`PatchRuntime.SelectBootAsync`），再初始化 YooAsset Package，进入 `InitResourceProcedure`。
 - `InitResourceProcedure` 在编辑器、单机、WebGL 或边玩边下模式可直接进入 `PreloadProcedure`。
-- HostPlay 且需要完整下载时进入 `CreateDownloaderProcedure`，再走 `DownloadFileProcedure`、`DownloadOverProcedure` 或 `ClearCacheProcedure`，最后进入 `PreloadProcedure`。
+- Host（未开边玩边下）一律进入 `CreateDownloaderProcedure` 读签名入口：有候选时走 `DownloadFileProcedure` → `DownloadOverProcedure` → `ClearCacheProcedure` → `PreloadProcedure`；已就绪、无需下载或失败后继续用本机版本时直接进入 `PreloadProcedure`。
 
 `LoadAssemblyProcedure` 通过反射查找 `GameStart.Entrance`，`objects[0]` 是 `List<Assembly>`。
 
@@ -138,7 +138,7 @@ LaunchProcedure
 | 需求 | 推荐路径 |
 |------|----------|
 | 新增框架运行时模块 | `GameUnity/Assets/DGame/Runtime/Module/<Name>Module` |
-| 新增编辑器工具 | `GameUnity/Assets/DGame/Editor` |
+| 新增编辑器工具 | `GameUnity/Assets/DGame/Editor`；项目专用工具（如 UI 生成器、图集导出）放 `GameUnity/Assets/Editor`（Assembly-CSharp-Editor） |
 | 新增业务 UI | `GameUnity/Assets/Scripts/HotFix/GameLogic/UI/<Feature>` |
 | 新增业务模块 | `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/<Feature>Module` |
 | 新增配置消费封装 | `GameUnity/Assets/Scripts/HotFix/GameLogic/ConfigMgr` 或对应模块 |

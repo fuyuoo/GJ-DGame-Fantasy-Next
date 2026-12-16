@@ -164,7 +164,7 @@ PlayerSettings:
   androidSupportedAspectRatio: 1
   androidMaxAspectRatio: 2.1
   applicationIdentifier:
-    Android: com.dgame.fantasy.qa.b1
+    Android: com.dgame.fantasy.qa
     Standalone: com.DefaultCompany.GameUnity
   buildNumber:
     Standalone: 0
@@ -789,4 +789,4 @@ PlayerSettings:
   hmiLoadingImage: {fileID: 0}
   platformRequiresReadableAssets: 0
   virtualTexturingSupportEnabled: 0
-  insecureHttpOption: 0
+  insecureHttpOption: 2

@@ -12,24 +12,58 @@ enum MergePlayStatus
     UnsupportedCommand = 7
 }
 
+/// 云端对版本的处置。缺省 Unknown 表示目标未知或响应不完整：暂停新开局并提示重试，不是放行
+enum MergeVersionAction
+{
+    Unknown = 0,
+    Continue = 1, /// 目标与实际版本兼容，继续当前分支
+    SettleOldBranch = 2, /// 先结清旧分支的待确认操作，再切换到目标
+    UpdateRelogin = 3, /// 取得指定补丁、冷启动后重新登录并再次协商
+    UpgradeHost = 4, /// 宿主过旧，需要新安装包
+    Reconnect = 5 /// 旧分支仍有未结清操作，重连后再协商
+}
+
+/// 旧分支结清的服务器裁决。只由服务端按持久化记录和关闭结果给出；缺省 Unknown 不是结清，也不是放行
+enum MergeSettleDisposition
+{
+    Unknown = 0,
+    NotYet = 1, /// 暂不能结清：保留旧队列和确认账本，稍后重发回执
+    SettledAwaitBatch = 2, /// 本人旧分支已结清，等待整批放行
+    TargetEffective = 3, /// 整批已放行，目标版本生效
+    BatchCancelled = 4, /// 批次取消，继续当前版本
+    InviteRevoked = 5 /// 邀请已撤销，终止本次切换
+}
+
+/// 续接或冷登录
+enum MergeSwitchEntry
+{
+    Unknown = 0,
+    Resume = 1, /// 同一进程续接原会话
+    ColdLogin = 2 /// 冷启动后重新登录
+}
+
 message C2G_OpenMergeRequest // IRequest,G2C_OpenMergeResponse
 {
-    string PlayVersion = 1;
+    string PlayVersion = 1; /// 客户端实际已加载的玩法版本
     string PreviousBranch = 2; /// 恢复时传旧分支，普通开局留空
+    string ReleaseId = 3; /// 实际装载的发布号，已下载的候选不算
+    string HostVersion = 4; /// 宿主（安装包）版本
+    int ProtocolVersion = 5; /// 客户端协议版本
 }
 
 message G2C_OpenMergeResponse // IResponse
 {
     MergePlayStatus Status = 1;
-    string PlayVersion = 2;
+    string PlayVersion = 2; /// 实际执行或装载的玩法版本，分支、快照和确认点都属于它
     string Branch = 3;
     CSMergeSnapshot Snapshot = 4;
     long ServerTime = 5; /// 服务器当前 Unix 秒，客户端逻辑时间的锚点
+    CSMergeVersionTarget Target = 6; /// 云端目标与处置，为空按 Unknown 处理
 }
 
 message C2G_MergeCommandRequest // IRequest,G2C_MergeCommandResponse
 {
-    string PlayVersion = 1;
+    string PlayVersion = 1; /// 客户端实际已加载的玩法版本
     string Branch = 2;
     repeated CSMergeOperation Commands = 3;
 }
@@ -41,8 +75,55 @@ message G2C_MergeCommandResponse // IResponse
     long ExpectedSequence = 3;
     CSMergeSnapshot Snapshot = 4;
     repeated CSMergeEvent Events = 5;
-    string PlayVersion = 6;
+    string PlayVersion = 6; /// 实际执行的玩法版本，确认结果属于它
     repeated int Rejections = 7; /// 每条指令的共享规则 MergeRejection，顺序同请求的 Commands
+    CSMergeVersionTarget Target = 8; /// 云端目标与处置，为空按 Unknown 处理
+}
+
+/// 云端目标版本与处置，和响应里实际执行的 PlayVersion 分开表达
+message CSMergeVersionTarget
+{
+    string PlayVersion = 1; /// 目标玩法版本
+    string ReleaseId = 2; /// 目标发布号
+    string MinHostVersion = 3; /// 最低宿主版本
+    long Generation = 4; /// 发布代次
+    MergeVersionAction Action = 5;
+}
+
+/// 规则切换时一个玩家的分支归属与版本，通知和结清回执共用。回执里的值只是客户端声明，不取代服务器裁决
+message CSMergeSwitchState
+{
+    string Branch = 1; /// 当前分支
+    string PreviousBranch = 2; /// 原分支
+    string LoadedReleaseId = 3; /// 客户端实际运行的发布号
+    string PlayVersion = 4; /// 当前玩法版本
+    string ReleaseId = 5; /// 当前发布号
+    CSMergeVersionTarget Target = 6; /// 目标玩法、发布号、代次与处置
+    bool CanSettle = 7; /// 服务端是否支持结清旧分支
+    MergeSwitchEntry Entry = 8;
+    bool HasPendingQueue = 9; /// 手中是否有旧版待确认队列
+    long ConfirmedSequence = 10; /// 已确认点
+    string ConfirmedDigest = 11; /// 已确认点的状态摘要
+    long PendingUpperSequence = 12; /// 待补序号上界，客户端只作声明
+}
+
+/// Game 经 Gate 下发的规则切换通知
+message G2C_MergeSwitchNotify // IMessage
+{
+    CSMergeSwitchState State = 1;
+    MergeSettleDisposition Disposition = 2; /// 服务器当前裁决
+}
+
+/// 客户端对切换通知的结清回执
+message C2G_MergeSettleRequest // IRequest,G2C_MergeSettleResponse
+{
+    CSMergeSwitchState State = 1; /// 客户端声明
+}
+
+message G2C_MergeSettleResponse // IResponse
+{
+    MergeSettleDisposition Disposition = 1; /// 服务器按持久化记录和关闭结果裁决
+    CSMergeSwitchState State = 2; /// 服务器记录的状态
 }
 
 /// 一条批同步指令。Kind 是共享核心 MergeCommandType 的整数值，A、B、C 的含义和个数由共享核心按类型定义（MergeCommand.ParameterCount），

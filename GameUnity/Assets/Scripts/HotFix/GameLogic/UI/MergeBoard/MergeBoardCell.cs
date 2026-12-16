@@ -58,6 +58,11 @@ namespace GameLogic
         private Tween m_hintTimer;
         private float m_landingRingSeconds;
         private Tween m_landingRingTimer;
+        // 来源 ItemViewMono.YouyongquanFxDuration：高档落地粒子 1 秒后收起。
+        private const float HIGH_TIER_LANDING_SECONDS = 1f;
+        private Tween m_highTierTimer;
+        // 最近一次显示的棋子：换了棋子（被交换、合成、移走）时收起还在播的高档落地粒子。
+        private int m_shownPiece;
         private SpriteAnim m_maskUnlockAnim;
         // 正在播的遮罩翻开动画的完成信号，没在播为空。
         private UniTaskCompletionSource m_maskUnlocked;
@@ -139,6 +144,9 @@ namespace GameLogic
             m_goMaxResourceFront.SetActive(glow);
             m_goMaxResourceRear.SetActive(glow);
             ShowCharge(charge);
+            if (view.Piece != m_shownPiece)
+                StopHighTierLanding();
+            m_shownPiece = view.Piece;
             m_pieceShown = view.Piece != 0;
             Item.gameObject.SetActive(m_pieceShown);
             m_imgPiece.sprite = icon;
@@ -170,6 +178,18 @@ namespace GameLogic
 
         /// <summary>停掉并收起落地光环；没在播时不变。</summary>
         private void StopLandingRing() => StopOnce(m_goLandingRing, ref m_landingRingTimer);
+
+        /// <summary>
+        /// 来源 ItemViewMono.PlayYouyongquanFx：发射产物落地命中特殊落地组合时，在棋子后层追加高档粒子 BoardItemHighTierLandingEffect，
+        /// 1 秒后收起；正在播时从头重播。跳到终态、格子换了棋子时提前收起。
+        /// </summary>
+        public void PlayHighTierLanding() =>
+            PlayOnce(m_goHighTierLanding, ref m_highTierTimer, HIGH_TIER_LANDING_SECONDS, StopHighTierLanding);
+
+        /// <summary>高档落地粒子在播。</summary>
+        public bool PlaysHighTierLanding => m_goHighTierLanding.activeSelf;
+
+        private void StopHighTierLanding() => StopOnce(m_goHighTierLanding, ref m_highTierTimer);
 
         /// <summary>
         /// 来源 ItemViewMono.DoPunch：详情页点数量角标或关回棋盘时提示这一格的棋子，缩放抖动一次（幅度 0.2、1 秒、6 次）
@@ -251,7 +271,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 停掉并收起这一格正在播的一次性特效（落地光环、遮罩翻开动画、提示、点击反馈与落地回弹、合成提示、合成回弹与光晕爆发），
+        /// 停掉并收起这一格正在播的一次性特效（落地光环、高档落地粒子、遮罩翻开动画、提示、点击反馈与落地回弹、合成提示、合成回弹与光晕爆发），
         /// 收拢中、飞入中的棋子立即回到格子；没在播的不变。
         /// </summary>
         public void StopEffects()
@@ -261,6 +281,7 @@ namespace GameLogic
             StopHalo();
             StopBurst();
             StopLandingRing();
+            StopHighTierLanding();
             StopMaskUnlock();
             StopHint();
             HideMergeHint();

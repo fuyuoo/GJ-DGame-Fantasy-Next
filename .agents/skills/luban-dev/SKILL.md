@@ -59,7 +59,7 @@ python .agents/scripts/workflow.py luban test
 python .agents/scripts/workflow.py luban preview --mode lazyload
 ```
 
-`--target` 取 `all`（默认）、`client` 或 `server`。`validate`、`test` 只写隔离目录；生产写入按仓库授权执行 `approve` / `apply`，apply 通过后按输出的下一步提示用 unity-cli 刷新并编译 Editor。隔离、审批指纹、逐端失败与退出码见 [Workflow 导表](references/dgame-integration.md#workflow-导表)。
+`--target` 取 `all`（默认）、`client` 或 `server`。`validate`、`test` 只写隔离目录；生产写入按仓库授权执行 `approve` / `apply`，apply 通过后按输出的下一步提示用 unity-cli 刷新并编译 Editor。preview 输出相对生产目录的新增、修改、删除文件，approve 前据此确认影响面。隔离、审批指纹、文件差异、逐端失败与退出码见 [Workflow 导表](references/dgame-integration.md#workflow-导表)。
 
 生产导表的规定入口是 Workflow。已明确授权直接运行脚本导表时，Windows 非交互调用必须设置 `AUTO_CONTINUE`；两端用薄入口 `gen_bin_all_lazyload.bat`，单端用 `gen_bin_{client,server}_lazyload.bat`（都转调 `gen_bin.bat`）：
 

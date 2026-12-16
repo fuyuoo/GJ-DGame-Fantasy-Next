@@ -135,9 +135,11 @@ sequenceDiagram
     S->>L: LaunchProcedure 准备 DefaultPackage
     L->>L: 收集或加载五个热更程序集
     L->>H: GameStart.Entrance
+    H->>H: 装配本地规则（失败报启动失败，不开登录页）
     H->>H: GameClient.InitAsync
     H->>H: DataCenterSys.Active 订阅推送
     H->>U: 显示 MainLoginUI
+    H->>L: BootGuard.Commit 本次版本记为当前可用
     U->>A: 提交登录表单，发起 KCP 账号认证
     A-->>U: JWT 与区服列表
     U->>G: 确认区服并同意协议，点击进入游戏后持 JWT 登录

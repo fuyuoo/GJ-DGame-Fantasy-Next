@@ -68,11 +68,15 @@ iOS 真机高频问题是 Editor 正常，但 IL2CPP 裁剪后反射、泛型、
 
 ### 热更后旧资源未更新
 
-1. CDN 版本文件是否更新。
-2. `RequestPackageVersionAsync` 是否获取到新版本号。
-3. `UpdatePackageManifestAsync` 是否成功。
-4. `CreateResourceDownloader` 是否下载完成且无失败。
-5. 本地验证时清理 `Application.persistentDataPath` 缓存或调用资源模块清理 API。
+Host 整版补丁按顺序查：
+
+1. 签名入口的代次与目标发布号（`Publish-AndroidPatch.ps1 -Action Status`）。
+2. 候选是否已登记为待试（`PatchStore`）。
+3. 登记后是否已冷启动（本次运行不切换）。
+4. 上次失败阶段与隔离记录。
+5. 登录页版本号（实际装载的发布号）。
+
+WebGL 才查 `RequestPackageVersionAsync`、`UpdatePackageManifestAsync`、`CreateResourceDownloader` 的远端版本、清单与下载结果。
 
 ### 内存持续增长
 

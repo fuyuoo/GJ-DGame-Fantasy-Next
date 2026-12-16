@@ -1,8 +1,4 @@
-﻿using System;
-using System.Threading;
-using Cysharp.Threading.Tasks;
-using DGame;
-using YooAsset;
+﻿using DGame;
 
 namespace GameLogic
 {
@@ -53,7 +49,6 @@ namespace GameLogic
         private int m_reconnectCount;
         private int m_disconnectReason;
         private bool m_enabled;
-        private CancellationTokenSource m_versionCheckCts;  // 用于取消检测版本的异步操作
 
         /// <summary>
         /// 获取或设置是否启用网络监控。
@@ -116,19 +111,11 @@ namespace GameLogic
             Reset();
         }
 
-        private void CancelVersionCheck()
-        {
-            m_versionCheckCts?.Cancel();
-            m_versionCheckCts?.Dispose();
-            m_versionCheckCts = null;
-        }
-
         /// <summary>
-        /// 重置监控器状态，取消正在进行的版本检查。
+        /// 重置监控器状态。
         /// </summary>
         public void Reset()
         {
-            CancelVersionCheck();
             Status = ClientConnectWatcherStatus.StatusInit;
             m_reconnectCount = 0;
         }
@@ -218,7 +205,7 @@ namespace GameLogic
                 Status = ClientConnectWatcherStatus.StatusCheckingClientVersion;
                 m_reconnectCount++;
                 // 检查客户端版本
-                CheckClientVersion().Forget();
+                CheckClientVersion();
             }
             else
             {
@@ -229,46 +216,17 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 检查客户端版本
+        /// 重连前的版本检查：沿用本次登录联机会话的版本处置（spec #291），不拿远端资源版本作更新依据。
+        /// 会话已要求更新或换安装包时不再重连，停在等待退出；其余照常自动重连，版本在重连开局时由服务器重新协商。
         /// </summary>
-        public async UniTaskVoid CheckClientVersion()
+        public void CheckClientVersion()
         {
-            m_versionCheckCts = new CancellationTokenSource();
-
-            try
+            if (GameModule.ActiveOnlineMergeBoard?.Status is EMergeSessionStatus.UpdateRequired or EMergeSessionStatus.HostUpgradeRequired)
             {
-                var operation = GameModule.ResourceModule.RequestPackageVersionAsync();
-                await operation.ToUniTask();
-
-                if (operation.Status != EOperationStatus.Succeed)
-                {
-                    DLogger.Error("check package version fail: {0}", operation.Error);
-                }
-                else if (operation.PackageVersion != GameModule.ResourceModule.PackageVersion)
-                {
-                    DLogger.Log("check package new version: {0} -> {1}",
-                        GameModule.ResourceModule.PackageVersion, operation.PackageVersion);
-
-                    // TODO: 提示版本更新
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                DLogger.Log("cancel check package version");
+                Status = ClientConnectWatcherStatus.StatusWaitExit;
                 return;
             }
-            catch (Exception e)
-            {
-                DLogger.Error("check package version fail: {0}", e.Message);
-            }
-            finally
-            {
-                m_versionCheckCts?.Dispose();
-                m_versionCheckCts = null;
-            }
 
-            // 只有状态还在 CheckingVersion 时才继续（防止竞态）
-            // 版本检测完成，执行重连
             if (m_status == ClientConnectWatcherStatus.StatusCheckingClientVersion)
             {
                 Status = ClientConnectWatcherStatus.StatusReconnectAuto;

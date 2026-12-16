@@ -19,6 +19,8 @@ namespace Fantasy
 
         public const uint C2G_MergeCommandRequest = 16787226;
 
+        public const uint C2G_MergeSettleRequest = 16787219;
+
         public const uint C2G_OpenMergeRequest = 16787227;
 
         public const uint C2G_QueryFuncOpenListRequest = 16787223;
@@ -28,6 +30,10 @@ namespace Fantasy
         public const uint G2C_LoginResponse = 25175830;
 
         public const uint G2C_MergeCommandResponse = 25175834;
+
+        public const uint G2C_MergeSettleResponse = 25175827;
+
+        public const uint G2C_MergeSwitchNotify = 8398610;
 
         public const uint G2C_OpenMergeResponse = 25175835;
 

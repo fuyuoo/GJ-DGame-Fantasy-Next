@@ -29,6 +29,7 @@ public static class DeploymentReadiness
             DeploymentCheck.CheckZones(config.Tables, gates, "Fantasy 配置", problems);
         }
 
+        problems.AddRange(MergeVersionPolicy.Problems);
         var key = DeploymentCheck.SigningKey(binding, config.InviteOnly, problems);
         if (problems.Count > 0)
         {

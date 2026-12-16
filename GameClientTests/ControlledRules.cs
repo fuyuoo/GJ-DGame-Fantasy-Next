@@ -4,7 +4,7 @@ using DGame.SharedGameplay;
 /// 受控规则：小棋盘和自建棋子表，用来摆出边界与时序。数值只是测试输入，预期按这里的配置推导。
 /// 棋子表：
 /// 1→2→3（合成出 2 必掉一个带气泡的体力资源 11）；5→6、7→8 不掉落；9 是气泡破掉后的替换棋子（链顶）；
-/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）；货架棋子 40–45 见 <see cref="ShelfPool"/>（链 10–15；链 15 是 46→45，46 不可售）。
+/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）；货架棋子 40–45 见 <see cref="ShelfPool"/>（链 10–15；链 15 是 46→45，46 不可售）；只靠订单缺口上架的链 16 见 <see cref="OrderShelfLow"/>。
 /// 详情页用的阶段链 20：前置物 61→62→63，再合成出手动发射器 64（4 级，袋 [5]）→65（5 级，袋 [71,5,70,71]）→66（6 级，链顶，袋 [70]）；
 /// 普通产品链 21：70→71（链顶），来源链是 20，最低可产出级是 65 而不是链里第一级发射器 64。来源与说明见 <see cref="Details"/>。
 /// 杂项表：体力上限 100，手动发射器每件耗 1 体力、自动不耗，钻石释放气泡 3、跳过充能 2，其余见 <see cref="Settings"/>。
@@ -42,6 +42,13 @@ internal static class ControlledRules
     /// <summary>货架棋子 45 在链 15 的第 2 级；第 1 级 46 不可售（商城价 0），不在兜底池里。</summary>
     public const int ShelfChainTop = 45;
     public const int ShelfChainLow = 46;
+    /// <summary>
+    /// 链 16 是 47→48，两级都可售（商城价见 <see cref="OrderShelfPrices"/>），不在兜底池里：只有订单缺口要它们时才上货架，
+    /// 缺口填满后再换批就下架。用来摆出换批下架和同链另有在售。
+    /// </summary>
+    public const int OrderShelfLow = 47;
+    public const int OrderShelfTop = 48;
+    public static readonly int[] OrderShelfPrices = [9, 18];
 
     /// <summary>
     /// 详情页配置：产品链 1 的来源链是手动发射器 20 的链 6；产品链 21 的来源链是阶段链 20；
@@ -75,6 +82,8 @@ internal static class ControlledRules
     public static readonly int[] ShelfLimits = [1, 2, 2, 3, 3, 3];
     public const int ShelfRefreshSeconds = 21600;
     public const int ShelfDiscountRate = 3000;
+    /// <summary>货架付费刷新的阶梯价（spec #200 正式值），<see cref="Shop"/> 与 <see cref="ShelfShop"/> 共用。</summary>
+    public static readonly int[] ShelfRefreshPrices = [10, 20, 30, 50];
 
     /// <summary>
     /// 商城配置表，默认值取 spec #191 的示例数值：体力商品 1，每次 100 体力，免费 1 次，阶梯价 [10,10,10,20,20,30,30]，
@@ -85,7 +94,7 @@ internal static class ControlledRules
         new(staminaProductId: StaminaProduct, staminaPerPurchase: 100, staminaFreePurchases: 1,
             staminaPrices: [10, 10, 10, 20, 20, 30, 30], staminaCapAfterPurchase: 999, dayResetOffsetSeconds: 72000,
             shelf: shelf ?? new MergeShelfSettings(unlockDay: 99, refreshSeconds: ShelfRefreshSeconds,
-                refreshPrices: [10, 20, 30, 50], purchaseLimits: ShelfLimits, fallbackPool: [], lastOneWeight: 3,
+                refreshPrices: ShelfRefreshPrices, purchaseLimits: ShelfLimits, fallbackPool: [], lastOneWeight: 3,
                 lowerLevelChance: 5000, discountSlotWeights: [50, 35, 15],
                 discounts: [new(3000, 10), new(4000, 20), new(5000, 30), new(6000, 40)]));
 
@@ -94,7 +103,7 @@ internal static class ControlledRules
     /// 货架总是兜底池洗牌后的 6 个）；每批恰好 2 格打折，折扣都是 3000（角标“-70%”）。体力商品同 <see cref="Shop"/>。
     /// </summary>
     public static MergeShopSettings ShelfShop(int unlockDay = 1) =>
-        Shop(new MergeShelfSettings(unlockDay: unlockDay, refreshSeconds: ShelfRefreshSeconds, refreshPrices: [10, 20, 30, 50],
+        Shop(new MergeShelfSettings(unlockDay: unlockDay, refreshSeconds: ShelfRefreshSeconds, refreshPrices: ShelfRefreshPrices,
             purchaseLimits: ShelfLimits, fallbackPool: ShelfPool, lastOneWeight: 3, lowerLevelChance: 5000,
             discountSlotWeights: [0, 0, 1], discounts: [new(ShelfDiscountRate, 1)]));
 
@@ -108,11 +117,13 @@ internal static class ControlledRules
     /// <param name="expansions">背包扩容表。</param>
     /// <param name="shop">商城配置表，默认 <see cref="Shop"/>。</param>
     /// <param name="bubbleAsTarget">允许两个气泡直接交换，验证同种、同截止时间的替换。</param>
+    /// <param name="emitterDepleted">手动发射器 20 的 2 次用完后换成的棋子，0 为不耗尽（照常充能）。</param>
+    /// <param name="emitterLayers">手动发射器 20 的层数（每层 2 次、各自从第一次使用起充能）。</param>
     public static MergeRules Build(int width, string cells, MergeSettings? settings = null,
         Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int bubbleSeconds = 600, int autoUses = 16,
         Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
         MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null, bool bubbleAsTarget = false,
-        MergeSchedule[]? schedules = null)
+        int emitterDepleted = 0, int emitterLayers = 1, MergeSchedule[]? schedules = null)
     {
         var initial = cells.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select((token, index) =>
         {
@@ -125,15 +136,20 @@ internal static class ControlledRules
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: 0,
                 afterMergeDrops: drops, emitter: null);
+        // 可上货架的产品：有商城钻石价，可删除，合成不掉落。
+        MergePiece ShelfProduct(int id, int chain, int level, int result, int price) =>
+            new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chain, mergeResultId: result,
+                resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: price,
+                afterMergeDrops: [], emitter: null);
         MergePiece Resource(int id, RewardType type, int chain, int level, int result, int value) =>
             new(id: id, kind: PieceKind.Resource, resourceType: type, level: level, chainId: chain, mergeResultId: result,
                 resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: null);
-        MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses) =>
+        MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses, int depleted = 0, int layers = 1) =>
             new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: new MergeEmitterRule(mode: mode, dropBag: [new PieceCount(bagPiece, 1)], usesPerLayer: uses,
-                    layers: 1, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: 0));
+                    layers: layers, chargeSeconds: chargeSeconds, skipChargeFactor: 7, depletedPieceId: depleted));
         MergePiece Prerequisite(int id, int level, int result) =>
             new(id: id, kind: PieceKind.Prerequisite, resourceType: null, level: level, chainId: StageChain,
                 mergeResultId: result, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0,
@@ -158,12 +174,12 @@ internal static class ControlledRules
                 Resource(StaminaResource, RewardType.Stamina, 5, 1, 0, ResourceStamina),
                 Resource(GoldResource, RewardType.Gold, 9, 1, GoldResourceTop, 1),
                 Resource(GoldResourceTop, RewardType.Gold, 9, 2, 0, 2),
-                EmitterPiece(Emitter, 6, EmitMode.Manual, Produced, 2),
+                EmitterPiece(Emitter, 6, EmitMode.Manual, Produced, 2, emitterDepleted, emitterLayers),
                 EmitterPiece(AutoEmitter, 7, EmitMode.Auto, Plain, autoUses),
-                .. ShelfPool.Select((id, index) => new MergePiece(id: id, kind: PieceKind.Product, resourceType: null,
-                    level: id == ShelfChainTop ? 2 : 1, chainId: 10 + index, mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0,
-                    disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: ShelfPrices[index], afterMergeDrops: [], emitter: null)),
+                .. ShelfPool.Select((id, index) => ShelfProduct(id, 10 + index, id == ShelfChainTop ? 2 : 1, 0, ShelfPrices[index])),
                 Product(ShelfChainLow, 15, 1, ShelfChainTop),
+                ShelfProduct(OrderShelfLow, 16, 1, OrderShelfTop, OrderShelfPrices[0]),
+                ShelfProduct(OrderShelfTop, 16, 2, 0, OrderShelfPrices[1]),
                 Prerequisite(PrerequisiteLow, 1, PrerequisiteLow + 1), Prerequisite(PrerequisiteLow + 1, 2, PrerequisiteLow + 2),
                 Prerequisite(PrerequisiteLow + 2, 3, FirstStageEmitter),
                 StageEmitter(FirstStageEmitter, 4, ProducingEmitter, Plain),

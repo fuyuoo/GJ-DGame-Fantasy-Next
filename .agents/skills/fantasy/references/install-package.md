@@ -58,7 +58,7 @@ dotnet add package Fantasy-Next.DotNet    # 客户端项目
 包会自动完成以下配置，不需要改 csproj：
 
 - 定义 `FANTASY` 编译符号，并把源码生成器带给直接和间接引用的项目。
-- 再手动编译一下工程或解决方案，包会创建 `Fantasy.jsonc` 并同步 `Fantasy.schema.json`。已有的 `Fantasy.jsonc` 会保留，并随构建和发布复制到输出目录。
+- 再手动编译一下工程或解决方案，包会创建 `Fantasy.jsonc` 并同步 `Fantasy.schema.json`。已有的 `Fantasy.jsonc` 会保留，并随构建和发布复制到输出目录。不启动 Fantasy 的可执行项目（测试、工具）在 csproj 加 `<FantasyCopyConfig>false</FantasyCopyConfig>`，关掉这两个文件的复制。
 
 如果要在编译前编辑配置，安装并还原包后，在服务器入口项目目录执行 `dotnet msbuild -t:FantasyInitConfig` 即可生成这两个文件。多目标项目请指定其中一个框架，例如追加 `-p:TargetFramework=net11.0`。
 

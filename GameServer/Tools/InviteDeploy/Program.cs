@@ -10,11 +10,13 @@ switch (args)
         return DeployConfig.Client(rest);
     case ["check", .. var rest]:
         return DeployConfig.Check(rest);
+    case ["play-version", var root]:
+        return DeployConfig.PlayVersion(root);
     case ["probe", .. var rest]:
         Client.Run(async () => await InviteProbe.Run(rest));
         return 0;
     default:
         Console.Error.WriteLine(string.Join(Environment.NewLine,
-            DeployConfig.ServerUsage, DeployConfig.ClientUsage, DeployConfig.CheckUsage, InviteProbe.Usage));
+            DeployConfig.ServerUsage, DeployConfig.ClientUsage, DeployConfig.CheckUsage, DeployConfig.PlayVersionUsage, InviteProbe.Usage));
         return 2;
 }

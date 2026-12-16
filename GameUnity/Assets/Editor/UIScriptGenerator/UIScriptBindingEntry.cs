@@ -19,7 +19,87 @@ namespace DGame
     {
         private const string BUNDLE_ASSETS = "Assets/BundleAssets";
 
-        private sealed class BindingPlan
+        /// <summary>UIBindComponent 上生成器读写的序列化设置。字段名与默认路径只在这里定义。</summary>
+        public sealed class BindSettings
+        {
+            public const string CLASS_NAME_FIELD = "className";
+            public const string UI_TYPE_FIELD = "uiType";
+            public const string GEN_CODE_PATH_FIELD = "genCodePath";
+            public const string IMP_CODE_PATH_FIELD = "impCodePath";
+            public const string IS_GEN_IMP_CLASS_FIELD = "isGenImpClass";
+            public const string WIDGET_TYPE_NAME_FIELD = "widgetTypeName";
+            public const string DATA_TYPE_NAME_FIELD = "dataTypeName";
+            public const string COMPONENTS_FIELD = "m_components";
+
+            public string ClassName { get; private set; }
+            public string UIType { get; private set; }
+            public string GenCodePath { get; private set; }
+            public string ImpCodePath { get; private set; }
+            public bool IsGenImpClass { get; private set; }
+            public string WidgetTypeName { get; private set; }
+            public string DataTypeName { get; private set; }
+
+            public static BindSettings Read(UIBindComponent bind)
+            {
+                var so = new SerializedObject(bind);
+                return new BindSettings
+                {
+                    ClassName = so.FindProperty(CLASS_NAME_FIELD).stringValue,
+                    UIType = so.FindProperty(UI_TYPE_FIELD).stringValue,
+                    GenCodePath = so.FindProperty(GEN_CODE_PATH_FIELD).stringValue,
+                    ImpCodePath = so.FindProperty(IMP_CODE_PATH_FIELD).stringValue,
+                    IsGenImpClass = so.FindProperty(IS_GEN_IMP_CLASS_FIELD).boolValue,
+                    WidgetTypeName = so.FindProperty(WIDGET_TYPE_NAME_FIELD).stringValue,
+                    DataTypeName = so.FindProperty(DATA_TYPE_NAME_FIELD).stringValue,
+                };
+            }
+
+            /// <summary>生成类的基类，如 UIWindow、UIWidget、带泛型参数的列表类型；UI 类型不在设置里时为 UIWindow。</summary>
+            public string UITypeName
+            {
+                get
+                {
+                    var uiGenType = UIScriptGeneratorSettings.GetUIGenType(UIType);
+                    if (uiGenType == null)
+                    {
+                        return "UIWindow";
+                    }
+                    if (uiGenType.bothGeneric)
+                    {
+                        return $"{uiGenType.uiTypeName}<{WidgetTypeName}, {DataTypeName}>";
+                    }
+                    return uiGenType.isGeneric ? $"{uiGenType.uiTypeName}<{ClassName}>" : uiGenType.uiTypeName;
+                }
+            }
+
+            public string GenFilePath => $"{GenCodePath.Replace("\\", "/").TrimEnd('/')}/{ClassName}_Gen.g.cs";
+
+            public string ImpFilePath => $"{ImpCodePath.Replace("\\", "/").TrimEnd('/')}/{ClassName}.cs";
+
+            /// <summary>路径字段的默认值（取生成器设置），其他字段为 null。</summary>
+            public static string DefaultPath(string field) => field switch
+            {
+                GEN_CODE_PATH_FIELD => UIScriptGeneratorSettings.GetGenCodePath(),
+                IMP_CODE_PATH_FIELD => UIScriptGeneratorSettings.GetImpCodePath(),
+                _ => null,
+            };
+
+            /// <summary>生成路径与实现路径为空时填默认值，不应用修改。</summary>
+            public static void FillEmptyPaths(SerializedObject so)
+            {
+                foreach (var field in new[] { GEN_CODE_PATH_FIELD, IMP_CODE_PATH_FIELD })
+                {
+                    var path = so.FindProperty(field);
+                    if (string.IsNullOrEmpty(path.stringValue))
+                    {
+                        path.stringValue = DefaultPath(field);
+                    }
+                }
+            }
+        }
+
+        /// <summary>一个绑定组件要写出的生成文件：绑定计划渲染后的代码与组件列表。</summary>
+        private sealed class GenFilePlan
         {
             public UIBindComponent Bind;
             public string Where;
@@ -68,18 +148,9 @@ namespace DGame
                 bind = node.AddComponent<UIBindComponent>();
             }
             var so = new SerializedObject(bind);
-            so.FindProperty("className").stringValue = className;
-            so.FindProperty("uiType").stringValue = uiType;
-            var genCodePath = so.FindProperty("genCodePath");
-            if (string.IsNullOrEmpty(genCodePath.stringValue))
-            {
-                genCodePath.stringValue = UIScriptGeneratorSettings.GetGenCodePath();
-            }
-            var impCodePath = so.FindProperty("impCodePath");
-            if (string.IsNullOrEmpty(impCodePath.stringValue))
-            {
-                impCodePath.stringValue = UIScriptGeneratorSettings.GetImpCodePath();
-            }
+            so.FindProperty(BindSettings.CLASS_NAME_FIELD).stringValue = className;
+            so.FindProperty(BindSettings.UI_TYPE_FIELD).stringValue = uiType;
+            BindSettings.FillEmptyPaths(so);
             so.ApplyModifiedPropertiesWithoutUndo();
             return bind;
         }
@@ -155,30 +226,47 @@ namespace DGame
         public static IReadOnlyList<string> GenerateBindings(UIBindComponent bind)
         {
             var stage = PrefabStageUtility.GetPrefabStage(bind.gameObject);
-            GameObject root;
-            string label;
-            if (stage != null)
+            var assetPath = SourceAssetPath(bind);
+            if (stage == null && !string.IsNullOrEmpty(assetPath))
             {
-                root = stage.prefabContentsRoot;
-                label = stage.assetPath;
-            }
-            else
-            {
-                var assetPath = SourceAssetPath(bind);
-                if (!string.IsNullOrEmpty(assetPath))
-                {
-                    return GenerateBindings(assetPath);
-                }
-                root = bind.transform.root.gameObject;
-                label = root.name;
+                return GenerateBindings(assetPath);
             }
 
-            var written = ApplyPlans(PlanOrThrow(root, label), out bool listChanged);
+            var root = stage != null ? stage.prefabContentsRoot : bind.transform.root.gameObject;
+            var written = ApplyPlans(PlanOrThrow(root, BindingLabel(bind)), out bool listChanged);
             if (listChanged)
             {
                 EditorSceneManager.MarkSceneDirty(root.scene);
             }
             return written;
+        }
+
+        /// <summary>
+        /// Inspector“自动生成脚本”：只解析一次绑定源（场景实例取源 Prefab 上的组件），用它生成绑定，
+        /// 它的 isGenImpClass 开启时再写首次实现桩；类名、实现路径也都取自它。返回写过的路径（含实现桩）。
+        /// </summary>
+        public static IReadOnlyList<string> GenerateFromInspector(UIBindComponent bind)
+        {
+            var source = BindingSource(bind.transform).GetComponent<UIBindComponent>();
+            var written = new List<string>(GenerateBindings(source));
+            var settings = BindSettings.Read(source);
+            if (settings.IsGenImpClass && WriteStub(source, settings))
+            {
+                written.Add(settings.ImpFilePath);
+            }
+            return written;
+        }
+
+        /// <summary>报错用的位置：Prefab Mode 取舞台资源路径，Prefab 资源或其场景实例取资源路径，其余取根节点名。</summary>
+        private static string BindingLabel(Component node)
+        {
+            var stage = PrefabStageUtility.GetPrefabStage(node.gameObject);
+            if (stage != null)
+            {
+                return stage.assetPath;
+            }
+            var assetPath = SourceAssetPath(node);
+            return string.IsNullOrEmpty(assetPath) ? node.transform.root.name : assetPath;
         }
 
         /// <summary>Prefab Mode 外，节点所在 Prefab 资源的路径（资源本身或场景实例的最近实例根）；不属于任何 Prefab 时为空。</summary>
@@ -206,20 +294,17 @@ namespace DGame
                 : PrefabUtility.GetCorrespondingObjectFromSourceAtPath(node, assetPath) ?? node;
         }
 
-        private static List<BindingPlan> PlanOrThrow(GameObject root, string label)
+        private static List<GenFilePlan> PlanOrThrow(GameObject root, string label)
         {
             var errors = new List<string>();
-            var plans = PlanBindings(root, label, errors);
-            if (errors.Count > 0)
-            {
-                throw new InvalidOperationException($"生成绑定失败，未写任何文件：\n{string.Join("\n", errors)}");
-            }
+            var plans = PlanGenFiles(root, label, errors);
+            ThrowIfErrors(errors);
             return plans;
         }
 
-        private static List<BindingPlan> PlanBindings(GameObject root, string label, List<string> errors)
+        private static List<GenFilePlan> PlanGenFiles(GameObject root, string label, List<string> errors)
         {
-            var plans = new List<BindingPlan>();
+            var plans = new List<GenFilePlan>();
             foreach (var bind in root.GetComponentsInChildren<UIBindComponent>(true))
             {
                 // 嵌套 Prefab 实例上的绑定组件归源 Prefab 处理
@@ -228,7 +313,7 @@ namespace DGame
                     continue;
                 }
 
-                var plan = PlanBinding(bind, label, errors);
+                var plan = PlanGenFile(bind, label, errors);
                 if (plan != null)
                 {
                     plans.Add(plan);
@@ -246,49 +331,44 @@ namespace DGame
             return plans;
         }
 
-        private static BindingPlan PlanBinding(UIBindComponent bind, string label, List<string> errors)
+        private static GenFilePlan PlanGenFile(UIBindComponent bind, string label, List<string> errors)
         {
-            var so = new SerializedObject(bind);
-            string className = so.FindProperty("className").stringValue;
-            string uiType = so.FindProperty("uiType").stringValue;
-            string genCodePath = so.FindProperty("genCodePath").stringValue;
-            string widgetTypeName = so.FindProperty("widgetTypeName").stringValue;
-            string dataTypeName = so.FindProperty("dataTypeName").stringValue;
+            var settings = BindSettings.Read(bind);
             string where = $"{label} 节点 {GetNodePath(bind.transform)}";
 
-            var uiGenType = UIScriptGeneratorSettings.GetUIGenType(uiType);
-            if (string.IsNullOrWhiteSpace(className) || uiGenType == null || string.IsNullOrWhiteSpace(genCodePath))
+            var uiGenType = UIScriptGeneratorSettings.GetUIGenType(settings.UIType);
+            if (string.IsNullOrWhiteSpace(settings.ClassName) || uiGenType == null || string.IsNullOrWhiteSpace(settings.GenCodePath))
             {
-                errors.Add($"{where}：UIBindComponent 缺类名、生成路径或有效的 UI 类型（className={className}，uiType={uiType}，genCodePath={genCodePath}）");
+                errors.Add($"{where}：UIBindComponent 缺类名、生成路径或有效的 UI 类型（className={settings.ClassName}，" +
+                    $"uiType={settings.UIType}，genCodePath={settings.GenCodePath}）");
                 return null;
             }
-            if (uiGenType.bothGeneric && (string.IsNullOrWhiteSpace(widgetTypeName) || string.IsNullOrWhiteSpace(dataTypeName)))
+            if (uiGenType.bothGeneric && (string.IsNullOrWhiteSpace(settings.WidgetTypeName) || string.IsNullOrWhiteSpace(settings.DataTypeName)))
             {
-                errors.Add($"{where}：UI 类型 {uiType} 需要 Widget 类型和数据类型");
+                errors.Add($"{where}：UI 类型 {settings.UIType} 需要 Widget 类型和数据类型");
                 return null;
             }
 
-            var components = new List<Component>();
-            string code = BuildScript(bind.transform, label, true, false, className,
-                GetUITypeName(uiType, className, widgetTypeName, dataTypeName), components, errors);
-            return new BindingPlan
+            var plan = PlanBinding(bind.transform, label);
+            errors.AddRange(plan.Errors);
+            return new GenFilePlan
             {
                 Bind = bind,
                 Where = where,
-                ClassName = className,
-                FilePath = $"{genCodePath.Replace("\\", "/").TrimEnd('/')}/{className}_Gen.g.cs",
-                Code = code,
-                Components = components,
+                ClassName = settings.ClassName,
+                FilePath = settings.GenFilePath,
+                Code = RenderGenFile(plan, settings),
+                Components = plan.Components,
             };
         }
 
-        private static List<string> ApplyPlans(List<BindingPlan> plans, out bool listChanged)
+        private static List<string> ApplyPlans(List<GenFilePlan> plans, out bool listChanged)
         {
             listChanged = false;
             foreach (var plan in plans)
             {
                 var so = new SerializedObject(plan.Bind);
-                var list = so.FindProperty("m_components");
+                var list = so.FindProperty(BindSettings.COMPONENTS_FIELD);
                 if (FirstListDifference(list, plan.Components) == null)
                 {
                     continue;
@@ -320,10 +400,10 @@ namespace DGame
         private static IReadOnlyList<string> Check(GameObject root, string label)
         {
             var result = new List<string>();
-            var plans = PlanBindings(root, label, result);
+            var plans = PlanGenFiles(root, label, result);
             foreach (var plan in plans)
             {
-                var difference = FirstListDifference(new SerializedObject(plan.Bind).FindProperty("m_components"), plan.Components);
+                var difference = FirstListDifference(new SerializedObject(plan.Bind).FindProperty(BindSettings.COMPONENTS_FIELD), plan.Components);
                 if (difference != null)
                 {
                     result.Add($"{plan.Where}：组件列表与按节点名重建的结果不一致，{difference}");
