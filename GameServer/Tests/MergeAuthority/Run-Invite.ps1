@@ -13,7 +13,7 @@ param(
 # 内测准入验收：临时端口、独立 MongoDB 数据目录、内测配置目录（InviteOnly）与临时签发材料，按正式部署方式以 Release 每个进程 id 一个系统进程启动。
 # 阶段：构建 → 内测配置 → 就绪拒绝（误用 Develop、缺签发材料）→ 启动 → 邀请验收（邀请开通和撤销、内测禁用在线 GM）→ 撤销确认日志 → 脱敏扫描。
 # 云端模式（-Environment）：N 个独立客户端各用一个受邀账号同时登录 → 合成一次 → 保持在线 → 重登比对确认点与状态摘要；
-# 同时采样云主机上游戏与数据库进程的 CPU、内存和错误日志。口令只取本机 ~/.dgame-invite/accounts.json，经环境变量交给子进程。
+# 同时采样云主机上游戏与数据库进程的 CPU、内存和错误日志。口令只取本机 ~/.dgame-invite 下映射的 accounts 文件（默认 accounts.json），经环境变量交给子进程。
 # 退出码：0 通过；1 失败（打印失败阶段）；2 环境问题（blocked）。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -30,7 +30,7 @@ if ($Environment) {
     . (Join-Path $PSScriptRoot '../../../Tools/BuildTools/Invite/Invite.Common.ps1')
     $map = Read-InviteMapping $(if ($Mapping) { $Mapping } else { Join-Path $HOME '.dgame-invite/invite.json' })
     if ($map.environment -ne $Environment) { throw "blocked: 部署映射的环境是 $($map.environment)，不是 $Environment" }
-    $accountsPath = Join-Path $HOME '.dgame-invite/accounts.json'
+    $accountsPath = Get-InviteAccountsPath $map
     if (-not (Test-Path -LiteralPath $accountsPath)) { throw 'blocked: 本机没有受邀账号口令（先用 Deploy-Invite.ps1 -Action Invite 开通）' }
     $accounts = Get-Content -LiteralPath $accountsPath -Raw | ConvertFrom-Json -AsHashtable
     $Reserve = @($Reserve | ForEach-Object { "$_".Split(',', [StringSplitOptions]::RemoveEmptyEntries) })
@@ -61,6 +61,7 @@ if ($Environment) {
         $start.Environment['DGAME_INVITE_PROBE_PASSWORD'] = $accounts[$name]
         $start.Environment['DGAME_PLAY_VERSION'] = $version
         $start.Environment['DGAME_INVITE_PROBE_HOLD'] = "$HoldSeconds"
+        if ($map.PSObject.Properties['hostVersion']) { $start.Environment['DGAME_INVITE_PROBE_HOST_VERSION'] = "$($map.hostVersion)" }
         $start.UseShellExecute = $false
         $start.RedirectStandardOutput = $true
         $start.RedirectStandardError = $true

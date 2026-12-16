@@ -59,8 +59,8 @@ public sealed partial class OfflineMergeBoardTests
                 frames++;
                 float dx = toX.parent.name == "m_tfFly" ? Vector2.Distance(ScreenOf(toX), CellCenter(SETTLE_X)) : 0;
                 float da = toA.parent.name == "m_tfFly" ? Vector2.Distance(ScreenOf(toA), CellCenter(SETTLE_A)) : 0;
-                Assert.That(dx, Is.LessThanOrEqualTo(lastX + 0.5f), $"第 {frames} 帧拖动的棋子不回退");
-                Assert.That(da, Is.LessThanOrEqualTo(lastA + 0.5f), $"第 {frames} 帧被换的棋子不回退");
+                AssertTraced(dx, Is.LessThanOrEqualTo(lastX + 0.5f), $"第 {frames} 帧拖动的棋子不回退");
+                AssertTraced(da, Is.LessThanOrEqualTo(lastA + 0.5f), $"第 {frames} 帧被换的棋子不回退");
                 lastX = dx;
                 lastA = da;
                 Assert.That(frames, Is.LessThan(600), "收拢结束");
@@ -130,7 +130,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitSettled();
             float took = Time.time - started;
             Debug.Log($"[BoardSettle] config 4/10 expected {expected:0.000}s took {took:0.000}s");
-            Assert.That(took, Is.EqualTo(expected).Within(0.1f), "按新速度和终止距离收拢");
+            AssertTraced(took, Is.EqualTo(expected).Within(0.1f), "按新速度和终止距离收拢");
             config.SettleSpeed = speed;
             config.SettleEndDistance = end;
 

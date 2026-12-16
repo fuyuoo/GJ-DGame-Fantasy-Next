@@ -55,11 +55,11 @@ MCP 使用对应工具；CLI 复用上面的绝对路径，按阶段执行以下
 
 读配置表单例（`SoundConfigMgr` 等 `*ConfigMgr`）或进 Play 走启动流程时，先 `scene_open` `Assets/Scenes/GameStart/GameStart.unity` 再进 Play：Edit 模式下 `script_eval` 取单例会因 `DontDestroyOnLoad` 抛异常，未命名场景里 `editor_playmode_start` 不走启动流程。
 
-`script_eval` 的编译上下文不引用 `HybridCLR.Editor`、`UnityEditor.Android` 等编辑器扩展程序集，直接写类型名报 CS0234 / CS0103：按程序集限定名反射取类型，如 `Type.GetType("HybridCLR.Installer.InstallerController, HybridCLR.Editor")`（#283、#288 共 5 次）。
+`script_eval` 的编译上下文不引用 `HybridCLR.Editor`、`UnityEditor.Android` 等编辑器扩展程序集，直接写类型名报 CS0234 / CS0103：按程序集限定名反射取类型，如 `Type.GetType("HybridCLR.Installer.InstallerController, HybridCLR.Editor")`（#283、#288 共 5 次）。局部函数之后写 `using var` 编译失败，改普通 `var`。CLI `--result-only script eval --dry-run true` 编译通过返回 `null`，失败为退出码 6 加 JSON 错误。
 
 异步测试使用调用方的总体期限；CLI 请求超时不能当作后台测试已结束。总体期限到期后报告 blocked/结果未知，记录最后状态与耗时，保留现场；不自动取消测试、删除状态文件或换入口重放。无需为此新增执行脚本。
 
-`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--filter-type testname`（MCP `test_run` 的 `filter`）按用例全名子串匹配，不支持 `A|B`；要跑多个类就分开调用，或按程序集跑（联机入口 `Run-UnityOnline.ps1 -TestFilter "A|B"` 在脚本里逐段调用）。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
+`GameLogic` 是筛选示例，先从 `test list` 的记录数组找到真实用例。`--filter-type testname`（MCP `test_run` 的 `filter`）按用例全名子串匹配，不支持 `A|B`；要跑多个类就分开调用，或按程序集跑（联机入口 `Run-UnityOnline.ps1 -TestFilter "A|B"` 在脚本里逐段调用）。`--mode editor` 用同步 `test run`（不传 `--async-tests`，`--timeout` 取本阶段期限）：命令在测试结束时返回每条结果，直接核对用例身份、计数和退出码，不再轮询；`--format json` 输出是每个用例一行的 JSON，先落文件再逐行解析。`--mode playmode` 和 `all` 只能异步（进入 Play 会重载域）：`--async-tests true` 启动后轮询 `test status --detail summary`，结束后用 `--detail failures` 读失败项，确认本次状态文件已更新、用例身份和计数与发现结果一致。会触发重新编译或域重载的 Editor 测试也走异步。空输出、旧结果、零用例或全跳过不能证明通过。需要两个模式时分别串行执行。MCP `test_run` 的 PlayMode 会阻塞到测试结束再返回；有失败时 `test_run` 和 `test_status` 都只返回 400 和失败用例名，消息和堆栈用上面的 CLI `test status --detail failures` 读取，不用 `console_get` 翻日志。
 
 同步 EditMode 失败时，`test status` 可能返回 `no_tests` 或旧结果。若 MCP 只返回失败用例名，核对工程和测试空闲后，按需用项目 CLI 同步 `test run --mode editor --filter <失败用例> --format json` 复测并读取本次失败详情。只有异步轮次才从 `test status --detail failures` 取证。超时先查真实状态，不自动重放。
 
@@ -112,10 +112,15 @@ Player 使用明确工作目录，macOS 使用 `.app` 路径：
 
 Android 包在 MuMu 模拟器上验收（#288、#289）：
 
-- **入口**：`"/c/Program Files/Netease/MuMu/nx_main/MuMuManager.exe"`。`info -v all` 查实例号与名称；`sh -v <实例> -c "<命令>"` 以 root 走宿主通道，不依赖模拟器网络，Git Bash 里外包 `timeout 60`。adb 走模拟器网络，断网后只能用 `sh`。
-- **断网**：`cmd connectivity airplane-mode enable|disable`，再 `settings get global airplane_mode_on` 回读、`ping` 确认不通。
+- **入口**：`"/c/Program Files/Netease/MuMu/nx_main/MuMuManager.exe"`。`info -v all` 查实例号与名称；`sh -v <实例> -c "<命令>"` 以 root 走宿主通道，不依赖模拟器网络，Git Bash 里外包 `timeout 60`。adb 不在 PATH，用同目录的 `adb.exe`。
+- **`sh -c` 传参**：中文参数、引号和 `logcat -s` 这类过滤会被吃掉；复杂命令写成共享目录里的脚本再执行，日志用 `logcat -d | grep Unity`。
+- **adb 连接**：首次 `adb connect` 显示 offline、关飞行模式后，都先 `adb disconnect` 再 `connect`；重连后首条命令（如 `force-stop`）回 `error: closed` 时核对后重发。
+- **断网**：`cmd connectivity airplane-mode enable|disable`，再 `settings get global airplane_mode_on` 回读、`ping` 确认不通。adb 走模拟器网络，断网期间只用 `sh`；同一条命令里开飞行后再跟 `adb` 会挂住约 2 分钟。
+- **启动应用**：`am start -n <包>/com.unity3d.player.UnityPlayerActivity`；`monkey -p <包> … LAUNCHER 1` 不报错也拉不起。
 - **截图与取回**：`screencap -p /mnt/shared/MuMuShared/<名>.png`，对应宿主「文档/MuMu共享文件夹」，取回到 `.agents/runs/<run-id>/`；多张先用 `compare_shots.py sheet` 拼图缩小再读，不逐张读原图。
-- **输入**：`input tap/swipe` 用设备坐标，与截图像素比例不一致时先换算；Unity 输入框点中后 `input text`，再 `input keyevent 66`。界面登录口令由用户亲手输入，代理不代输。
+- **录屏**：`screenrecord --size 720x1280 --bit-rate 2000000`，3 分钟约 45MB（全分辨率约 140MB）。
+- **输入**：`input tap/swipe` 用设备坐标，与截图像素比例不一致时先换算；Unity 输入框点中后 `input text`，再 `input keyevent 66`。输入框保留上次内容，`input text` 会追加：先 `input keyevent MOVE_END` 再连发 `DEL` 清空。界面登录口令由用户亲手输入，代理不代输。
+- **后台日志与进程**：Git Bash 里 `( adb logcat … & )` 用 `pkill` 停不掉，用 PowerShell 按命令行匹配后 `Stop-Process`；设备内 `pkill -f <脚本名>` 会连 `sh` 自己一起杀，模式写成 `'[x]yz'` 形式；logcat 的 PID 可能带前导空格（`( 3034)`），提取时允许空格。
 - **路径**：Git Bash 调 `adb shell` 或 `sh` 时，以 `/` 开头的设备路径会被改写，加 `MSYS_NO_PATHCONV=1`。
 - **联网验收前**：先在 MuMu 内 `ping -c1 <测试主机名>` 看解析结果。得到 `198.18.x.x` 说明开发机代理的假 IP（fake-ip）模式改写了 DNS，模拟器连不上测试服：请用户把该主机名加入代理的 fake-ip 过滤或直连规则，或临时关掉假 IP 模式，再开始验收（#290 两项因此 blocked）。
 

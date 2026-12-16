@@ -85,12 +85,19 @@ namespace Fantasy
             return (G2C_LoginResponse)await session.Call(request);
         }
 
+        /// <param name="playVersion">客户端实际已加载的玩法版本</param>
         /// <param name="previousBranch">恢复时传旧分支，普通开局留空</param>
-        public static async FTask<G2C_OpenMergeResponse> C2G_OpenMergeRequest(this Session session, string playVersion, string previousBranch)
+        /// <param name="releaseId">实际装载的发布号，已下载的候选不算</param>
+        /// <param name="hostVersion">宿主（安装包）版本</param>
+        /// <param name="protocolVersion">客户端协议版本</param>
+        public static async FTask<G2C_OpenMergeResponse> C2G_OpenMergeRequest(this Session session, string playVersion, string previousBranch, string releaseId, string hostVersion, int protocolVersion)
         {
             var request = global::Fantasy.C2G_OpenMergeRequest.Create();
             request.PlayVersion = playVersion;
             request.PreviousBranch = previousBranch;
+            request.ReleaseId = releaseId;
+            request.HostVersion = hostVersion;
+            request.ProtocolVersion = protocolVersion;
             return (G2C_OpenMergeResponse)await session.Call(request);
         }
 
@@ -102,6 +109,7 @@ namespace Fantasy
             return (G2C_OpenMergeResponse)await session.Call(request);
         }
 
+        /// <param name="playVersion">客户端实际已加载的玩法版本</param>
         public static async FTask<G2C_MergeCommandResponse> C2G_MergeCommandRequest(this Session session, string playVersion, string branch, IEnumerable<CSMergeOperation> commands)
         {
             var request = global::Fantasy.C2G_MergeCommandRequest.Create();
@@ -120,6 +128,25 @@ namespace Fantasy
         public static async FTask<G2C_MergeCommandResponse> C2G_MergeCommandRequest(this Session session, global::Fantasy.C2G_MergeCommandRequest request)
         {
             return (G2C_MergeCommandResponse)await session.Call(request);
+        }
+
+        /// <summary>
+        /// 客户端对切换通知的结清回执
+        /// </summary>
+        /// <param name="state">客户端声明</param>
+        public static async FTask<G2C_MergeSettleResponse> C2G_MergeSettleRequest(this Session session, CSMergeSwitchState state)
+        {
+            var request = global::Fantasy.C2G_MergeSettleRequest.Create();
+            request.State = state;
+            return (G2C_MergeSettleResponse)await session.Call(request);
+        }
+
+        /// <summary>
+        /// 发送一个已经准备好的 C2G_MergeSettleRequest，返回它的响应。
+        /// </summary>
+        public static async FTask<G2C_MergeSettleResponse> C2G_MergeSettleRequest(this Session session, global::Fantasy.C2G_MergeSettleRequest request)
+        {
+            return (G2C_MergeSettleResponse)await session.Call(request);
         }
 
     }

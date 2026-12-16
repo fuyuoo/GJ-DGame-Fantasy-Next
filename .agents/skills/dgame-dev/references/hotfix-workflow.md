@@ -60,7 +60,7 @@ public static void Entrance(object[] objects)
 - 入口方法必须是 public static `Entrance(object[] objects)`。
 - `GameEventLauncher.Init()` 是 DGame 接口事件初始化入口。
 
-> **热更层无 Procedure**。启动状态机（`XxxProcedure`）位于 `DGame.AOT`。`GameStart.StartGame()` 启动 `OpenOnlineLogin()`，先等待 `InitializeOnline()` 初始化 Fantasy 客户端并激活数据模块，再用 `await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>()` 打开登录首屏。
+> **热更层无 Procedure**。启动状态机（`XxxProcedure`）位于 `DGame.AOT`。`GameStart.StartGame()` 启动 `OpenOnlineLogin()`：先装配本地规则（`MergeBoardTables.Rules`；失败按 Config 阶段报启动失败，不开登录页），再等待 `InitializeOnline()` 初始化 Fantasy 客户端并激活数据模块，然后用 `await GameModule.UIModule.ShowWindowAsyncAwait<MainLoginUI>()` 打开登录首屏，成功后 `BootGuard.Commit()`。
 
 ---
 
@@ -70,7 +70,7 @@ public static void Entrance(object[] objects)
 |------|------|
 | Editor 内开发 | 直接改热更代码 Play，DLL 随工程编译，无需打包 |
 | 模拟热更验证 | HybridCLR Generate → `DGame Tools/Build/Build Dll And CopyTo AssemblyTextAssetPath` 拷 DLL → ReleaseTools 打资源包。编辑器内只做 bytes 元数据检查（`DGame.Tooling.Editor.Tests`），字节加载只在 Player 验证 |
-| 真机测试 | 出整包 → 热更资源部署到 CDN → 启动触发下载（详见 [hotpatch-workflow.md](hotpatch-workflow.md)） |
+| Android 真机整版补丁 | 冻结底包（`Build-InviteAndroid.ps1 -PatchEnvironment`）→ 补丁 AB（`-AssetBundlesOnly`）→ `Publish-AndroidPatch.ps1` 发布并切换入口 → 启动页下载候选并登记待试 → 下次冷启动试用（详见 [hotpatch-workflow.md](hotpatch-workflow.md)） |
 
 首包构建或 AOT 程序集/泛型引用变动时，如果启用了 HybridCLR 热更新（`ENABLE_HYBRIDCLR` / `UpdateSettings.Enable` 为 true），必须先执行一次 `HybridCLR/Generate/All`（GenerateAll 等价入口），再执行 BuildPlayer、`BuildDllCommand.BuildAndCopyDlls()` 和 AB 构建。
 
@@ -170,7 +170,7 @@ HybridCLR.RuntimeApi.LoadMetadataForAOTAssembly(
 
 ## 交叉引用
 
-热更 DLL 更新依赖 YooAsset 资源包下载。资源包版本、清单、下载器链路在 [hotpatch-workflow.md](hotpatch-workflow.md)，关键方法：
+Host 模式下热更 DLL 随整版补丁由 `DGame.Patch` 下载与校验，见 [hotpatch-workflow.md](hotpatch-workflow.md) 的 Host 表。下列 YooAsset 方法在 Host 下只读本地清单，远端下载只用于 WebGL：
 
 - `GameModule.ResourceModule.RequestPackageVersionAsync(...)`：请求最新包版本
 - `GameModule.ResourceModule.UpdatePackageManifestAsync(...)`：更新资源清单

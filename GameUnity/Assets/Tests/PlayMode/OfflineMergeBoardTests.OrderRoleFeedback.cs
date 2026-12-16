@@ -101,6 +101,8 @@ public sealed partial class OfflineMergeBoardTests
         float roleScale = role.lossyScale.x;
         string gold = Shown("m_textGold");
         var golds = new List<string> { gold };
+        // Small 的起点在交付之前取：Big 离场与 Small 开始补位在同一次排布里。
+        float from = ((RectTransform)smallCard.transform).anchoredPosition.x;
         yield return Click(Find(bigCard, "m_btnDeliver"));
         Assert.That(session.State.OrderDone[0], Is.True, "交付被接受");
         Assert.That(bigRole.Count, Is.EqualTo(4), "本地接受时从头再笑一次");
@@ -134,10 +136,9 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(shrunkAt, Is.Not.NaN, "看到 Big 缩小");
         Assert.That(smileTimeAtShrink, Is.LessThan(delivered.Animation.Duration), "收卡没有等微笑播完");
         Assert.That(bigRole.Count, Is.EqualTo(4), "需求逐件飞行不再笑");
-        float from = ((RectTransform)smallCard.transform).anchoredPosition.x;
         yield return WaitForPresentation(session);
-        yield return WaitForIdle();
-        Assert.That(((RectTransform)smallCard.transform).anchoredPosition.x, Is.LessThan(from), "Small 补位");
+        yield return WaitForPlacement();
+        AssertTraced(((RectTransform)smallCard.transform).anchoredPosition.x, Is.LessThan(from), "Small 补位");
         golds.Add(Shown("m_textGold"));
         Assert.That(golds.Distinct(), Is.EqualTo(new[] { gold, (int.Parse(gold) + big.Rewards[0].Count).ToString() }),
             "金币只到账一次");
@@ -209,7 +210,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -293,7 +294,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -353,7 +354,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
             if (sample)
                 WritePerfReport("order-role-rounds-perf", report);
         }
@@ -457,13 +458,6 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(session.State.Day, Is.EqualTo(1), "读回第 1 天");
         whileLoading();
         yield return null;
-    }
-
-    /// <summary>等表现播完、订单栏的排位与回滚补间也都停下（<see cref="WaitForIdle"/> 不等卡片滑动）。</summary>
-    private static IEnumerator WaitForPlacement()
-    {
-        yield return WaitForIdle();
-        yield return WaitFor(() => PlayingAnimations().Length == 0, "订单卡排位停稳");
     }
 
     private static void Put(IMergeBoardSession session, int pieceId) =>

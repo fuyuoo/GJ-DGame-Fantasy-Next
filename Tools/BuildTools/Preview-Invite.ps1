@@ -4,8 +4,8 @@ param(
 )
 
 # 「隔离部署与撤回」预览（#287）：列出目标别名、源提交、配置和文件摘要、待用端口、服务、备份位置和撤回顺序。
-# 缺表、错环境、目录越界、端口冲突都阻止部署；预览不写远端，部署配置只生成在本机。
-# 退出码：0 可以部署（样例模式下另需四类阻止都生效）；1 阻止或失败。
+# 缺表、错环境、目录越界、端口冲突、版本协商绑定缺项都阻止部署；预览不写远端，部署配置只生成在本机。
+# 退出码：0 可以部署（样例模式下另需各类阻止都生效）；1 阻止或失败。
 . (Join-Path $PSScriptRoot 'Invite/Invite.Common.ps1')
 
 Build-InviteTools
@@ -34,7 +34,7 @@ $plan = Get-InvitePlan $map $binary $config $sampleRemote
 Write-InvitePlan $plan
 $ok = $plan.Problems.Count -eq 0
 
-# 四类变更前检查各造一例，都必须阻止部署。
+# 四类变更前检查和版本协商绑定缺项各造一例，都必须阻止部署。
 '== 阻止部署的检查'
 $missing = Join-Path $work 'missing/Configs/Binary'
 New-Item -ItemType Directory -Path $missing -Force | Out-Null
@@ -50,6 +50,13 @@ foreach ($name in $cases.Keys) {
     $blocked = & $cases[$name]
     if ($blocked.Problems.Count -gt 0) { "PASS $name 阻止部署：$($blocked.Problems[0])" }
     else { "FAIL $name 没有阻止部署"; $ok = $false }
+}
+# 版本协商绑定三项各缺一次，都要阻止部署并点名缺的那一项。
+foreach ($field in $InviteReleaseFields.Keys) {
+    $blocked = Get-InvitePlan ($map | Select-Object * -ExcludeProperty $field) $binary $config $sampleRemote
+    $named = @($blocked.Problems | Where-Object { $_ -like "版本协商绑定缺 $field*" })
+    if ($named.Count -gt 0) { "PASS 缺版本协商绑定 $field 阻止部署：$($named[0])" }
+    else { "FAIL 缺版本协商绑定 $field 没有阻止部署"; $ok = $false }
 }
 Remove-Item -LiteralPath $work -Recurse -Force
 exit ([int] (-not $ok))

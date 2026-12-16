@@ -32,7 +32,7 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 棋盘与生产 · 棋盘操作手感与棋子动效 | [设计](系统/棋盘与生产/设计.md#棋盘操作手感与声震反馈) | [#266](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/266) | 已验收 |
 | 棋盘与生产 · 棋盘音效、Android 触感与特殊落地 | [设计](系统/棋盘与生产/设计.md#棋盘操作手感与声震反馈) | [#274](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/274) | 已验收 |
 | 热更与出包 · Android 内测首包与受邀云登录 | [设计](系统/热更与出包/设计.md#android-内测首包) | [#282](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/282) | 已验收 |
-| 热更与出包 · Android 同包整版热更与回退 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#291](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/291) | 规划 |
+| 热更与出包 · Android 同包整版热更与回退 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#291](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/291) | 已验收 |
 | 热更与出包 · Game 玩法同进程热更与规则切换 | [设计](系统/热更与出包/设计.md#android-内测与双端热更规划) | [#301](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/301) | 规划 |
 | 订单与经营日 · 订单角色 Spine | [设计](系统/订单与经营日/设计.md#表现) | [#312](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/312) | 已验收 |
 | 界面绑定 · 绑定检查与工具修复 | [设计](系统/界面绑定/设计.md#状态) | [#318](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/318) | 已验收 |
@@ -44,5 +44,5 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | Melody Merge · 背包入口状态与光效 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#背包入口状态与光效) | [#382](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/382) | 已验收 |
 | 开发工具链 · D2 导表缺陷与 Editor 工具 | [设计](系统/开发工具链/设计.md#规则388) | [#388](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/388) | 已验收 |
 | 开发工具链 · D3 门槛与联机脚本 | [设计](系统/开发工具链/设计.md#规则398) | [#398](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/398) | 已验收 |
-| 开发工具链 · D4 PlayMode 用例 | [设计](系统/开发工具链/设计.md#规划406) | [#406](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/406) | 规划 |
+| 开发工具链 · D4 PlayMode 用例 | [设计](系统/开发工具链/设计.md#规则406) | [#406](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/406) | 已验收 |
 | 明星日程 · 第 1～4 天（合入 PR #433） | [设计](系统/明星日程/设计.md) | [#434](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/434) | 规划 |

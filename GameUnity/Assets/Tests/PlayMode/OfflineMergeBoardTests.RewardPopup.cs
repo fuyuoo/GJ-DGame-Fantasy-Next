@@ -16,7 +16,7 @@ using UnityEngine.UI;
 /// <summary>奖励弹窗的来源 Timeline 入场（spec #135 Q11–Q14、Q16）：只看界面节点，换天与奖励结算由共享玩法与 GameClientTests 覆盖。</summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    // 入场连拍：Timeline 降到 1/4 速，按 Timeline 时间每 0.45 秒一帧，共 11 帧（约 0–4.6 秒），与来源 src-reward-07-01…11 对照。
+    // 入场连拍（截图目录存在时）：Timeline 降到 1/4 速，按 Timeline 时间每 0.45 秒一帧，共 11 帧（约 0–4.6 秒），与来源 src-reward-07-01…11 对照。
     private const float REWARD_POPUP_TIME_SCALE = 0.25f;
     private const int REWARD_POPUP_FRAMES = 11;
     private const float REWARD_POPUP_FRAME_SECONDS = 0.45f;
@@ -34,7 +34,7 @@ public sealed partial class OfflineMergeBoardTests
         int day = session.State.Day;
         var unlocking = Enumerable.Range(0, session.State.Cells.Count).Where(cell =>
             session.State.States[cell] == CellState.DayMask && rules.InitialBoard[cell].UnlockDay <= day + 1).ToArray();
-        yield return DeliverDayAndOpenRewardPopup(session);
+        yield return AtChainSpeed(DeliverDayAndOpenRewardPopup(session));
 
         var director = Find("m_goPopupDirector").GetComponent<PlayableDirector>();
         var timeline = (TimelineAsset)director.playableAsset;
@@ -48,13 +48,10 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(director.time, Is.LessThan(openEnd));
         Assert.That(claim.IsInteractable(), Is.False, "open 组动画轨道播完之前不能点领取");
 
-        // 连拍期间逐帧看：open 组结束前不可点，结束后（留一帧余量）可点；烟花时段里烟花粒子在播。
+        // 采样时看：open 组结束前不可点，结束后（留一帧余量）可点；烟花时段里烟花粒子在播。
         var fireworks = Find("fx_minecart_board_firework").GetComponentsInChildren<ParticleSystem>(true);
         bool sawLocked = false, sawUnlocked = false, sawFireworks = false;
-        Time.timeScale = REWARD_POPUP_TIME_SCALE;
-        var sequence = CaptureSequence("reward-popup-enter", REWARD_POPUP_FRAMES,
-            REWARD_POPUP_FRAME_SECONDS / REWARD_POPUP_TIME_SCALE);
-        while (sequence.MoveNext())
+        double Sample()
         {
             double time = director.time;
             if (time < openEnd)
@@ -69,16 +66,41 @@ public sealed partial class OfflineMergeBoardTests
             }
             if (time > fireworkStart + 0.2 && time < fireworkEnd && fireworks.Any(ps => ps.particleCount > 0))
                 sawFireworks = true;
-            yield return sequence.Current;
+            return time;
         }
-        Time.timeScale = 1;
-        Assert.That(sawLocked && sawUnlocked, Is.True, "连拍覆盖了 open 组结束前后");
+        if (Shooting)
+        {
+            // 取图：1/4 速连拍，每张拍之前采样一次。
+            Time.timeScale = REWARD_POPUP_TIME_SCALE;
+            var sequence = CaptureSequence("reward-popup-enter", REWARD_POPUP_FRAMES,
+                REWARD_POPUP_FRAME_SECONDS / REWARD_POPUP_TIME_SCALE);
+            while (sequence.MoveNext())
+            {
+                Sample();
+                yield return sequence.Current;
+            }
+            Time.timeScale = 1;
+        }
+        else
+        {
+            // 不取图：1 倍速逐帧采样，直到 Director 走过 open 组结束（含余量）与烟花时段。
+            double sampleUntil = Math.Max(openEnd + 0.1, fireworkEnd);
+            var deadline = Time.realtimeSinceStartup + 15;
+            while (Sample() <= sampleUntil && Time.realtimeSinceStartup < deadline)
+                yield return null;
+        }
+        Assert.That(sawLocked && sawUnlocked, Is.True, "采样覆盖了 open 组结束前后");
         Assert.That(sawFireworks, Is.True, $"烟花时段（{fireworkStart:0.00}–{fireworkEnd:0.00}s）有烟花粒子在播");
         Assert.That(director.state, Is.EqualTo(PlayState.Playing), "循环特效继续播，不等 Director 结束");
 
-        yield return Click(Find("m_btnClaimReward"));
-        yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
-        yield return SkipNewDay();
+        // 收起、领取飞行与新一天弹窗只为走到换天后的终态，按链路倍速走（touch-close 不受 timeScale 影响）。
+        IEnumerator ClaimAndSkipNewDay()
+        {
+            yield return Click(Find("m_btnClaimReward"));
+            yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "点领取后弹窗关闭", 30);
+            yield return SkipNewDay();
+        }
+        yield return AtChainSpeed(ClaimAndSkipNewDay());
         yield return WaitFor(() => OrderCards().Length == rules.Days[day].OrderIds.Count, "领取表现播完后显示新一天的订单");
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
@@ -312,7 +334,7 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator PausingDuringTheRewardEntrySteps(IMergeBoardSession session)
     {
         int day = session.State.Day;
-        yield return DeliverDayAndOpenRewardPopup(session);
+        yield return AtChainSpeed(DeliverDayAndOpenRewardPopup(session));
         var callbacks = CountRewardPopupCallbacks();
         var director = Find("m_goPopupDirector").GetComponent<PlayableDirector>();
         var timeline = (TimelineAsset)director.playableAsset;
@@ -323,7 +345,7 @@ public sealed partial class OfflineMergeBoardTests
         SimulatePause(true);
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)), "切后台时奖励弹窗关掉");
         SimulatePause(false);
-        yield return AssertRewardPopupLeftNothing(timeline, callbacks, 0, 1);
+        yield return AssertRewardPopupLeftNothing(timeline, callbacks, 0, 1, gameTime: true);
 
         yield return WaitForIcons(session);
         Assert.That(Shown("m_textDay"), Is.EqualTo((day + 1).ToString()), "回到前台按新一天重建");
@@ -335,21 +357,19 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator ClosingTheBoardDuringTouchCloseSteps(IMergeBoardSession session)
     {
         int day = session.State.Day;
-        yield return DeliverDayAndOpenRewardPopup(session);
+        yield return AtChainSpeed(OpenClaimableRewardPopup(session, 15));
         var callbacks = CountRewardPopupCallbacks();
         var director = Find("m_goPopupDirector").GetComponent<PlayableDirector>();
         var timeline = (TimelineAsset)director.playableAsset;
         double closeEnd = TrackEnd(timeline.GetRootTracks().Single(track => track.name == "touch-close"));
-        var claim = Find("m_btnClaimReward").GetComponent<Button>();
-        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取");
-        yield return Click(claim.gameObject);
+        yield return Click(Find("m_btnClaimReward"));
         yield return WaitFor(() => director.time > 0.3, "touch-close 在播");
         Assert.That(director.time, Is.LessThan(closeEnd), "touch-close 还没播完");
 
         GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
         yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)) && !Exists("MergeCell0"),
             "棋盘页关闭时奖励弹窗一起关掉");
-        yield return AssertRewardPopupLeftNothing(timeline, callbacks, 1, closeEnd);
+        yield return AssertRewardPopupLeftNothing(timeline, callbacks, 1, closeEnd, gameTime: false);
 
         GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
         yield return OpenBoard(session, "重新打开棋盘页");
@@ -387,16 +407,23 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 弹窗被打断后再等 <paramref name="seconds"/> 秒（真实时间，盖过被打断的收起本该结束的时刻）：
+    /// 弹窗被打断后再等 <paramref name="seconds"/> + 0.3 秒（盖过被打断的那段本该结束的时刻）：
     /// <c>Claimed</c> 回调 <paramref name="claimed"/> 次、<c>Closed</c> 只回调一次，没有播这条 Timeline 的 Director，
     /// 烟花、收起光效与奖励飞行图标都不在，静音状态与打开前一致。
+    /// 被打断的是入场（Director 按游戏时间播）时 <paramref name="gameTime"/> 为 true，按游戏时间等（<see cref="WaitGameSeconds"/>）；
+    /// 被打断的是 <c>touch-close</c>（按不受 timeScale 影响的时间播）时按真实时间等，不加速。
     /// </summary>
     private static IEnumerator AssertRewardPopupLeftNothing(TimelineAsset timeline,
-        (Func<int> Claimed, Func<int> Closed) callbacks, int claimed, double seconds)
+        (Func<int> Claimed, Func<int> Closed) callbacks, int claimed, double seconds, bool gameTime)
     {
-        var until = Time.realtimeSinceStartup + seconds + 0.3;
-        while (Time.realtimeSinceStartup < until)
-            yield return null;
+        if (gameTime)
+            yield return WaitGameSeconds(seconds + 0.3);
+        else
+        {
+            var until = Time.realtimeSinceStartup + seconds + 0.3;
+            while (Time.realtimeSinceStartup < until)
+                yield return null;
+        }
         Assert.That(callbacks.Claimed(), Is.EqualTo(claimed), $"Claimed 回调 {claimed} 次");
         Assert.That(callbacks.Closed(), Is.EqualTo(1), "Closed 只回调一次");
         Assert.That(RewardFlightsLeft(), Is.False, "奖励飞行图标不留下");
@@ -578,12 +605,10 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator InterruptClaimFlightsSteps(IMergeBoardSession session, bool closeBoard)
     {
         int day = session.State.Day;
-        yield return DeliverDayAndOpenRewardPopup(session);
+        yield return AtChainSpeed(OpenClaimableRewardPopup(session));
         var callbacks = CountRewardPopupCallbacks();
         var timeline = (TimelineAsset)Find("m_goPopupDirector").GetComponent<PlayableDirector>().playableAsset;
-        var claim = Find("m_btnClaimReward").GetComponent<Button>();
-        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", 30);
-        yield return Click(claim.gameObject);
+        yield return Click(Find("m_btnClaimReward"));
         yield return WaitFor(() => FlyingIcons().Any(icon => icon.parent.name == "m_tfRewardFly" && icon.localScale.x > 0.3f),
             "奖励图标弹出、正在飞", 2);
         Assert.That(Exists(nameof(MergeRewardPopupUI)), Is.True, "弹窗还在收起");
@@ -593,7 +618,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)) && !Exists("MergeCell0"), "棋盘页关闭时奖励弹窗一起关掉");
             Assert.That(RewardFlightsLeft(), Is.False, "关页后没有飞行图标");
-            yield return AssertRewardPopupLeftNothing(timeline, callbacks, 1, 1);
+            yield return AssertRewardPopupLeftNothing(timeline, callbacks, 1, 1, gameTime: false);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session, "重新打开棋盘页");
             yield return null;
@@ -604,7 +629,7 @@ public sealed partial class OfflineMergeBoardTests
             SimulatePause(true);
             yield return WaitFor(() => !Exists(nameof(MergeRewardPopupUI)) && !RewardFlightsLeft(), "切后台时弹窗与飞行图标都不留下", 1);
             SimulatePause(false);
-            yield return AssertRewardPopupLeftNothing(timeline, callbacks, 1, 1);
+            yield return AssertRewardPopupLeftNothing(timeline, callbacks, 1, 1, gameTime: false);
         }
 
         yield return WaitForIcons(session);
@@ -618,6 +643,43 @@ public sealed partial class OfflineMergeBoardTests
         yield return Drag(move.Source, move.Target);
         Assert.That(session.State, Is.Not.SameAs(before), "重建后棋盘可以操作");
         yield return WaitForPresentation(session);
+    }
+
+    // 慢用例提速（#410）：交付、奖励入场、领取表现这些共用链路只为走到被测时点、不受断言约束，临时按 4 倍速走
+    // （联机夹具全程也是 4 倍速）；打断后按游戏时间确认不残留的等待也用这个倍速。touch-close 按不受 timeScale 影响的时间播，不会变快。
+    private const float CHAIN_TIME_SCALE = 4f;
+
+    /// <summary>
+    /// 按 <see cref="CHAIN_TIME_SCALE"/> 倍速跑完 <paramref name="steps"/>，再还原 1 倍速；只包不受断言约束的共用链路。
+    /// 只在 <see cref="OnOrderRulesBoard(Func{IMergeBoardSession, IEnumerator})"/> 内使用：中途失败时这里不还原，
+    /// 由 TearDown 的 <see cref="DisposeAbandoned"/> 执行夹具的 finally 还原 1 倍速。
+    /// </summary>
+    private static IEnumerator AtChainSpeed(IEnumerator steps)
+    {
+        Time.timeScale = CHAIN_TIME_SCALE;
+        yield return steps;
+        Time.timeScale = 1;
+    }
+
+    /// <summary>
+    /// 按游戏时间等 <paramref name="seconds"/> 秒，期间按 <see cref="CHAIN_TIME_SCALE"/> 倍速走：
+    /// 打断后确认按游戏时间推进的 Director 与补间不回报、不残留。同 <see cref="AtChainSpeed"/>，失败时由夹具还原 timeScale。
+    /// </summary>
+    private static IEnumerator WaitGameSeconds(double seconds)
+    {
+        Time.timeScale = CHAIN_TIME_SCALE;
+        var until = Time.timeAsDouble + seconds;
+        while (Time.timeAsDouble < until)
+            yield return null;
+        Time.timeScale = 1;
+    }
+
+    /// <summary>交付当天订单、打开奖励弹窗，等入场 <c>open</c> 组播完、可以点领取（至多 <paramref name="seconds"/> 秒）。</summary>
+    private static IEnumerator OpenClaimableRewardPopup(IMergeBoardSession session, float seconds = 30)
+    {
+        yield return DeliverDayAndOpenRewardPopup(session);
+        var claim = Find("m_btnClaimReward").GetComponent<Button>();
+        yield return WaitFor(() => claim.IsInteractable(), "入场播完后可以点领取", seconds);
     }
 
     /// <summary>用 <see cref="OrderRules"/> 的受控订单打开 GM 离线棋盘页，跑完 <paramref name="steps"/> 后关窗、清存档。</summary>
@@ -648,7 +710,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 }

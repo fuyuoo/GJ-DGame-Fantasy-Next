@@ -4705,5 +4705,205 @@
       "第 {0} 天  ·  {1}    {2}/{3}",
       "Day {0}  ·  {1}    {2}/{3}"
     ]
+  },
+  {
+    "ID": 51000430,
+    "ArgNum": 0,
+    "Content": [
+      "暂时无法确认版本，请稍后重试",
+      "Can't confirm the game version. Please try again later."
+    ]
+  },
+  {
+    "ID": 51000431,
+    "ArgNum": 1,
+    "Content": [
+      "有 {0} 项操作待确认，已为你保留，请重新连接",
+      "{0} actions awaiting confirmation are kept. Please reconnect."
+    ]
+  },
+  {
+    "ID": 51000432,
+    "ArgNum": 0,
+    "Content": [
+      "正在结清旧版本的操作，请稍候",
+      "Settling actions from the previous version. Please wait."
+    ]
+  },
+  {
+    "ID": 51000433,
+    "ArgNum": 0,
+    "Content": [
+      "旧版本操作已结清，等待新版本开放",
+      "Previous actions settled. Waiting for the new version to open."
+    ]
+  },
+  {
+    "ID": 51000434,
+    "ArgNum": 0,
+    "Content": [
+      "新版本已就绪，请重启游戏后重新登录",
+      "A new version is ready. Restart the game and log in again."
+    ]
+  },
+  {
+    "ID": 51000435,
+    "ArgNum": 0,
+    "Content": [
+      "安装包版本过旧，请安装新版本",
+      "This app version is too old. Please install the latest version."
+    ]
+  },
+  {
+    "ID": 51000436,
+    "ArgNum": 0,
+    "Content": [
+      "更新下载失败，可重试或继续使用当前版本",
+      "Update download failed. Retry or keep using the current version."
+    ]
+  },
+  {
+    "ID": 51000437,
+    "ArgNum": 0,
+    "Content": [
+      "更新文件校验失败，继续使用当前版本",
+      "Update files failed verification. Keeping the current version."
+    ]
+  },
+  {
+    "ID": 51000438,
+    "ArgNum": 0,
+    "Content": [
+      "新版本启动失败，已退回上一个可用版本",
+      "The new version failed to start. Reverted to the previous version."
+    ]
+  },
+  {
+    "ID": 51000439,
+    "ArgNum": 0,
+    "Content": [
+      "已恢复为安装包自带的版本",
+      "Reverted to the version included in the app."
+    ]
+  },
+  {
+    "ID": 51000440,
+    "ArgNum": 0,
+    "Content": [
+      "本地存档来自其他玩法版本，已保留原档",
+      "This local save is from another game version. The original is kept."
+    ]
+  },
+  {
+    "ID": 51000441,
+    "ArgNum": 0,
+    "Content": [
+      "本地存档无法读取，已保留原档",
+      "This local save can't be read. The original is kept."
+    ]
+  },
+  {
+    "ID": 51000442,
+    "ArgNum": 0,
+    "Content": [
+      "为当前版本另开进度？原存档不会被删除",
+      "Start separate progress for this version? The original save won't be deleted."
+    ]
+  },
+  {
+    "ID": 51000443,
+    "ArgNum": 0,
+    "Content": [
+      "另开进度",
+      "New progress"
+    ]
+  },
+  {
+    "ID": 51000444,
+    "ArgNum": 0,
+    "Content": [
+      "本次版本切换已取消，继续使用当前版本",
+      "Version switch cancelled. Continuing with the current version."
+    ]
+  },
+  {
+    "ID": 51000445,
+    "ArgNum": 0,
+    "Content": [
+      "内测邀请已失效，版本切换已终止",
+      "Your beta invite is no longer valid. The version switch has stopped."
+    ]
+  },
+  {
+    "ID": 51000446,
+    "ArgNum": 0,
+    "Content": [
+      "新版本已下载，下次启动时生效",
+      "New version downloaded. It takes effect next launch."
+    ]
+  },
+  {
+    "ID": 51000450,
+    "ArgNum": 0,
+    "Content": [
+      "内测公告 · 甲版",
+      "Beta Notice · Build A"
+    ]
+  },
+  {
+    "ID": 51000451,
+    "ArgNum": 0,
+    "Content": [
+      "甲版公告：全部内容一次展开。看到这段文字，说明正在运行甲版。",
+      "Build A notice: everything opens at once. Seeing this text means Build A is running."
+    ]
+  },
+  {
+    "ID": 51000452,
+    "ArgNum": 0,
+    "Content": [
+      "内测公告 · 乙版",
+      "Beta Notice · Build B"
+    ]
+  },
+  {
+    "ID": 51000453,
+    "ArgNum": 0,
+    "Content": [
+      "乙版公告第一步：内容改为分步显示。",
+      "Build B, step 1: this notice now shows one step at a time."
+    ]
+  },
+  {
+    "ID": 51000454,
+    "ArgNum": 0,
+    "Content": [
+      "乙版公告第二步：文案和图片随补丁一起更新。",
+      "Build B, step 2: the text and image arrived with the patch."
+    ]
+  },
+  {
+    "ID": 51000455,
+    "ArgNum": 0,
+    "Content": [
+      "乙版公告第三步：看到这里，说明正在运行乙版。",
+      "Build B, step 3: reaching this step means Build B is running."
+    ]
+  },
+  {
+    "ID": 51000456,
+    "ArgNum": 2,
+    "Content": [
+      "第 {0}/{1} 步",
+      "Step {0}/{1}"
+    ]
+  },
+  {
+    "ID": 51000457,
+    "ArgNum": 0,
+    "Content": [
+      "下一步",
+      "Next"
+    ]
   }
 ]

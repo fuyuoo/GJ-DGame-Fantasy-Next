@@ -42,7 +42,10 @@ public sealed partial class OfflineMergeBoardTests
         public const int CannotStore = 51000027;
         public const int Restored = 51000035;
         public const int RestoredReplay = 51000036;
-        public const int LoadFailed = 51000037;
+        public const int GmSaveOtherVersion = 51000440;
+        public const int GmSaveUnreadable = 51000441;
+        public const int GmSaveConfirmSeparate = 51000442;
+        public const int GmSaveSeparate = 51000443;
         public const int Saved = 51000038;
         public const int SaveFailed = 51000039;
         public const int Cleared = 51000040;
@@ -54,6 +57,16 @@ public sealed partial class OfflineMergeBoardTests
         public const int WrongAccount = 51000400;
         public const int LoginExpired = 51000235;
         public const int DayDone = 51000042;
+    }
+
+    /// <summary>GM 存档目录里某套规则（玩法版本）的槽位文件。</summary>
+    internal static string GmSlot(string saveDirectory, MergeRules rules) => OfflineMergeBoardSession.SlotOf(saveDirectory, rules.PlayVersion);
+
+    /// <summary>删掉用例的 GM 存档目录（每个用例一个隔离目录）。</summary>
+    internal static void DeleteGmSaves(string saveDirectory)
+    {
+        if (Directory.Exists(saveDirectory))
+            Directory.Delete(saveDirectory, true);
     }
 
     // Run 正在推进的协程，外层在底；用例正常结束时为空。
@@ -106,6 +119,7 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             MergeOrderRoles.OverrideForTests(null);
+            Diagnostics.Stop();
         }
     }
 
@@ -196,7 +210,8 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(commits, Has.Count.EqualTo(1));
 
             yield return ClickDetailButton(Find("m_btnSave"));
-            Assert.That(File.Exists(slot), Is.True);
+            var file = GmSlot(slot, session.Rules);
+            Assert.That(File.Exists(file), Is.True);
             var page = Find("GmMergeBoardUI");
             yield return Click(Find("m_btnCloseBoard"));
             Assert.That(page == null, Is.True);
@@ -211,9 +226,9 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(commits, Has.Count.EqualTo(1));
             Debug.Log($"[OfflineMergeReplay] Board={string.Join(",", session.State.Cells)}");
             yield return ClickDetailButton(Find("m_btnClear"));
-            Assert.That(File.Exists(slot), Is.True);
+            Assert.That(File.Exists(file), Is.True);
             yield return ClickDetailButton(Find("m_btnClear"));
-            Assert.That(File.Exists(slot), Is.False);
+            Assert.That(File.Exists(file), Is.False);
             Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()));
             yield return WaitForIcons(session);
             AssertBoard(session.State);
@@ -228,7 +243,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -326,8 +341,8 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 读不了的 GM 存档：改表后配置指纹变了，旧档的玩法版本对不上；或者内容损坏。
-    /// 打开时提示无法读档并按表开局，存档文件留着；清空后可以照常玩、保存和读回。
+    /// 读不了的 GM 存档：本版本槽位里写的是别的玩法版本，或者内容损坏。
+    /// 打开时提示存档无法读取并按表开局，存档文件留着；清空后可以照常玩、保存和读回。
     /// </summary>
     [UnityTest]
     public IEnumerator UnreadableGmSaveShowsANoticeAndPlaysAgainAfterClearing() =>
@@ -338,61 +353,63 @@ public sealed partial class OfflineMergeBoardTests
         yield return LoadLogin();
         var gm = Find("m_btnGm");
         var previous = s_sessionField.GetValue(null);
-        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
+        var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}");
         try
         {
             var rules = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
+            var file = GmSlot(slot, rules);
             byte[] state = MergeGame.Create(rules, DateTimeOffset.UtcNow.ToUnixTimeSeconds()).SaveState();
             var unreadable = new (string Name, string[] Rows)[]
             {
-                ("旧版本的存档", new[] { "merge-outdated-version", "1", Convert.ToBase64String(state) }),
+                ("槽位里是旧版本的存档", new[] { "merge-outdated-version", "1", Convert.ToBase64String(state) }),
                 ("内容被截断的存档", new[]
                     { rules.PlayVersion, "1", Convert.ToBase64String(state.Take(state.Length - 1).ToArray()) })
             };
             foreach (var (name, rows) in unreadable)
             {
-                File.WriteAllLines(slot, rows);
+                Directory.CreateDirectory(slot);
+                File.WriteAllLines(file, rows);
                 s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
                 LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘读档失败"));
                 yield return OpenGmBoard(gm, $"{name}：仍能打开棋盘页");
                 var session = GameModule.OfflineMergeBoard;
-                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.LoadFailed)), $"{name}：提示无法读档");
+                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.GmSaveUnreadable)), $"{name}：提示存档无法读取、原档保留");
                 Assert.That(session.State.Cells, Is.EqualTo(InitialBoard()), $"{name}：按表开局");
                 AssertBoard(session.State);
-                Assert.That(File.Exists(slot), Is.True, $"{name}：读档失败不动存档文件");
+                Assert.That(File.Exists(file), Is.True, $"{name}：读档失败不动存档文件");
 
                 // 原件受保护：手动保存不覆盖、取消清空不删、清空失败不删，重新打开仍是同一份读不出的原件。
-                var original = File.ReadAllBytes(slot);
+                var original = File.ReadAllBytes(file);
                 yield return Click(Find("m_btnSave"));
-                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.LoadFailed)), $"{name}：读不出的存档不能被保存覆盖");
-                Assert.That(File.ReadAllBytes(slot), Is.EqualTo(original), $"{name}：手动保存不写原件");
+                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.GmSaveUnreadable)), $"{name}：读不出的存档不能被保存覆盖");
+                Assert.That(File.ReadAllBytes(file), Is.EqualTo(original), $"{name}：手动保存不写原件");
                 yield return Click(Find("m_btnClear"));
                 Assert.That(Shown("m_textBoardSave"), Is.EqualTo(G.R(Texts.Cancel)), $"{name}：等待确认时保存换成取消");
                 Assert.That(Shown("m_textBoardClear"), Is.EqualTo(G.R(Texts.ConfirmClear)));
                 yield return Click(Find("m_btnSave"));
                 Assert.That(Shown("m_textBoardSave"), Is.EqualTo(G.R(Texts.Save)), $"{name}：取消清空");
                 Assert.That(Shown("m_textBoardClear"), Is.EqualTo(G.R(Texts.Clear)));
-                Assert.That(File.ReadAllBytes(slot), Is.EqualTo(original), $"{name}：取消清空不删也不写原件");
-                using (new FileStream(slot, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.That(File.ReadAllBytes(file), Is.EqualTo(original), $"{name}：取消清空不删也不写原件");
+                using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
                 {
                     LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘写存档失败"));
                     yield return Click(Find("m_btnClear"));
                     yield return Click(Find("m_btnClear"));
                     Assert.That(Feedback(), Is.EqualTo(G.R(Texts.ClearFailed)), $"{name}：清空失败有提示");
                 }
-                Assert.That(File.ReadAllBytes(slot), Is.EqualTo(original), $"{name}：清空失败保留原件");
+                Assert.That(File.ReadAllBytes(file), Is.EqualTo(original), $"{name}：清空失败保留原件");
                 yield return Click(Find("m_btnCloseBoard"));
                 s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
                 LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘读档失败"));
                 yield return OpenGmBoard(gm, $"{name}：重新打开核对原件");
                 session = GameModule.OfflineMergeBoard;
-                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.LoadFailed)), $"{name}：原件仍读不出，仍提示");
-                Assert.That(File.ReadAllBytes(slot), Is.EqualTo(original));
+                Assert.That(Feedback(), Is.EqualTo(G.R(Texts.GmSaveUnreadable)), $"{name}：原件仍读不出，仍提示");
+                Assert.That(File.ReadAllBytes(file), Is.EqualTo(original));
                 yield return CaptureSettled("gm-unreadable-protected");
 
                 yield return Click(Find("m_btnClear"));
                 yield return Click(Find("m_btnClear"));
-                Assert.That(File.Exists(slot), Is.False, $"{name}：清空删掉存档");
+                Assert.That(File.Exists(file), Is.False, $"{name}：清空删掉存档");
                 Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Cleared)));
 
                 // 清空后可玩：合成、保存，重新打开读回进度。
@@ -408,10 +425,10 @@ public sealed partial class OfflineMergeBoardTests
                 yield return OpenGmBoard(gm, $"{name}：重新打开棋盘页");
                 session = GameModule.OfflineMergeBoard;
                 Assert.That(session.State.Cells, Is.EqualTo(saved.Cells), $"{name}：新存档读回进度");
-                Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.LoadFailed)));
+                Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.GmSaveUnreadable)));
                 AssertBoard(session.State);
                 yield return Click(Find("m_btnCloseBoard"));
-                File.Delete(slot);
+                DeleteGmSaves(slot);
             }
 
             // 写入失败：原档不变，重新打开读回失败前保存的进度。
@@ -419,18 +436,18 @@ public sealed partial class OfflineMergeBoardTests
             yield return OpenGmBoard(gm, "写入失败：打开新档");
             var current = GameModule.OfflineMergeBoard;
             yield return Click(Find("m_btnSave"));
-            var savedBytes = File.ReadAllBytes(slot);
+            var savedBytes = File.ReadAllBytes(file);
             var savedCells = current.State.Cells.ToArray();
             var pair = FirstMergeablePair(current);
             yield return Drag(pair.Source, pair.Target);
             yield return WaitForPresentation(current);
-            using (new FileStream(slot, FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 LogAssert.Expect(LogType.Error, new Regex("GM 离线棋盘写存档失败"));
                 yield return Click(Find("m_btnSave"));
                 Assert.That(Feedback(), Is.EqualTo(G.R(Texts.SaveFailed)), "写入失败有提示");
             }
-            Assert.That(File.ReadAllBytes(slot), Is.EqualTo(savedBytes), "写入失败不动原档");
+            Assert.That(File.ReadAllBytes(file), Is.EqualTo(savedBytes), "写入失败不动原档");
             yield return Click(Find("m_btnCloseBoard"));
             s_sessionField.SetValue(null, Activator.CreateInstance(s_sessionType, slot, null));
             yield return OpenGmBoard(gm, "写入失败后重新打开");
@@ -442,7 +459,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<GMPanel>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -544,7 +561,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -698,7 +715,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
             File.Delete(pricedSlot);
         }
     }
@@ -744,7 +761,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
             UnityEngine.Object.Destroy(sentinel);
         }
     }
@@ -784,7 +801,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
             UnityEngine.Object.Destroy(sentinel);
         }
     }
@@ -830,7 +847,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             GameModule.UIModule.CloseWindow<TipsUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -943,7 +960,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1010,20 +1027,20 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// <see cref="TrackFlights"/> 逐帧记录的同时，<paramref name="shootWhen"/> 首次成立起用 <see cref="CaptureSequence"/> 连拍，
-    /// 记录和连拍都结束才返回。
+    /// <see cref="TrackFlights"/> 逐帧记录的同时，截图目录存在时从 <paramref name="shootWhen"/> 首次成立起用
+    /// <see cref="CaptureSequence"/> 连拍，记录和连拍都结束才返回；截图目录不存在时只记录。
     /// </summary>
     private static IEnumerator TrackFlightsWhileShooting(IMergeBoardSession session, List<Flight> flights, Action onFrame,
         Func<bool> shootWhen, string prefix, int count, float interval)
     {
         var track = TrackFlights(session, flights, onFrame);
         IEnumerator shots = null;
-        bool tracking = true, shooting = true;
+        bool tracking = true, shooting = Shooting;
         while (tracking || shooting)
         {
             if (tracking)
                 tracking = track.MoveNext();
-            if (shots == null && shootWhen())
+            if (shooting && shots == null && shootWhen())
                 shots = CaptureSequence(prefix, count, interval);
             if (shots != null && shooting && (shooting = shots.MoveNext()))
                 yield return shots.Current;
@@ -1157,7 +1174,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1217,7 +1234,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeBackpackUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
             UnityEngine.Object.Destroy(sentinel);
         }
     }
@@ -1285,7 +1302,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1338,7 +1355,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1391,7 +1408,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1478,7 +1495,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1549,7 +1566,7 @@ public sealed partial class OfflineMergeBoardTests
             Time.timeScale = savedTimeScale;
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1599,7 +1616,7 @@ public sealed partial class OfflineMergeBoardTests
             GameModule.UIModule.CloseWindow<MergeRewardPopupUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1645,7 +1662,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 
@@ -1765,6 +1782,7 @@ public sealed partial class OfflineMergeBoardTests
             var card = Find($"MergeOrder{index}").transform;
             var button = Find(card.gameObject, "m_btnDeliver");
             Assert.That(button.activeSelf, Is.True, $"订单 {order.Id} 凑齐后显示交付按钮");
+            yield return WaitForPlacement();
             yield return WaitFor(() => OrderCards().All(other => other == card ||
                     ((RectTransform)other).anchoredPosition.x > ((RectTransform)card).anchoredPosition.x),
                 "可交付的订单排在最前面");
@@ -1783,6 +1801,7 @@ public sealed partial class OfflineMergeBoardTests
                         before.Backpack.Count(piece => piece == need.PieceId) - need.Count), "按需求数量扣掉棋子");
             yield return WaitFor(() => !Exists($"MergeOrder{index}"), "完成动画播完后订单卡从栏里消失", 30);
             yield return WaitForPresentation(session);
+            yield return WaitForPlacement();
             AssertOrderBar(session);
         }
 
@@ -2042,7 +2061,7 @@ public sealed partial class OfflineMergeBoardTests
         var pointer = ScreenPointer.Press(CellCenter(cell), Find($"MergeCell{cell}"));
         var bag = Find("m_btnBag");
         pointer.MoveTo(ScreenCenter(bag));
-        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.Data.pointerCurrentRaycast.gameObject),
+        AssertTraced(ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.Data.pointerCurrentRaycast.gameObject),
             Is.EqualTo(bag), "拖至背包中心可命中");
         pointer.Release();
         yield return null;
@@ -2140,7 +2159,8 @@ public sealed partial class OfflineMergeBoardTests
 #endif
         if (SceneManager.GetActiveScene().name != "GameStart")
             yield return SceneManager.LoadSceneAsync("GameStart");
-        yield return WaitFor(() => Exists("m_btnGm"), "默认打开登录窗口", 30);
+        // 等登录窗口画过一帧：没画过的 Graphic 深度为 -1，射线检测跳过它，刚进 Play 就点会落空。
+        yield return WaitFor(() => Exists("m_btnGm") && Find("m_btnGm").GetComponent<Graphic>().depth >= 0, "默认打开登录窗口", 30);
     }
 
     /// <summary>从 GM 面板打开离线棋盘页，等页面打开、图标加载完成。</summary>
@@ -2574,10 +2594,20 @@ public sealed partial class OfflineMergeBoardTests
     internal static IEnumerator WaitForPresentation(IMergeBoardSession session) =>
         WaitFor(() => PresentationLanded(session) && FlyingIcons().Length == 0, "表现任务全部落地、飞行图标都消失", 30);
 
-    /// <summary>等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。</summary>
+    /// <summary>
+    /// 等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。
+    /// 不含排位补间：订单卡可能还在滑动，按位置判断卡片顺序前用 <see cref="WaitForPlacement"/>。
+    /// </summary>
     internal static IEnumerator WaitForIdle() => WaitFor(() =>
         (GameModule.UIModule.GetWindow<MergeBoardUI>() ?? GameModule.UIModule.GetWindow<GmMergeBoardUI>()) is MergeBoardUI
             { Idle: true }, "棋盘页空闲：表现播完、格子可操作", 30);
+
+    /// <summary>等棋盘页空闲（<see cref="WaitForIdle"/>），再等订单栏的排位与回滚补间也都停下；读订单卡位置前调用。</summary>
+    internal static IEnumerator WaitForPlacement()
+    {
+        yield return WaitForIdle();
+        yield return WaitFor(() => PlayingAnimations().Length == 0, "订单卡排位停稳");
+    }
 
     private static bool PresentationLanded(IMergeBoardSession session)
     {
@@ -2595,7 +2625,7 @@ public sealed partial class OfflineMergeBoardTests
         var deadline = Time.realtimeSinceStartup + seconds;
         while (!ready() && Time.realtimeSinceStartup < deadline)
             yield return null;
-        Assert.That(ready(), Is.True, expected);
+        AssertTraced(ready(), Is.True, expected);
     }
 
     /// <summary>模拟切后台（<paramref name="paused"/> 为 true）或回到前台：框架的驱动脚本把 OnApplicationPause 转给注册的监听。</summary>
@@ -2604,8 +2634,13 @@ public sealed partial class OfflineMergeBoardTests
             .SendMessage("OnApplicationPause", paused);
 
     /// <summary>
-    /// 目录 Library/DGame.MergeBoard.Screenshots 存在时把当前画面存进去，作为验收附件。
-    /// 目录不存在时也照样等同样的帧，用例时序不随截图目录变化。
+    /// 截图目录 Library/DGame.MergeBoard.Screenshots 存在：取图票临时建、跑完删。只为取图的连拍和降速只在这时执行；
+    /// 断言需要的采样按帧或事件进行，不借连拍的间隔，也不为取图降速。
+    /// </summary>
+    internal static bool Shooting => Directory.Exists(SCREENSHOT_DIRECTORY);
+
+    /// <summary>
+    /// 截图目录存在时把当前画面存进去，作为验收附件；不存在时只等同样的帧、不存图。
     /// </summary>
     internal static IEnumerator Capture(string name)
     {
@@ -2635,7 +2670,8 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 按真实时间间隔连拍 <paramref name="count"/> 帧，存为 <c>{prefix}-01</c>、<c>{prefix}-02</c>……；
-    /// 第一帧立即拍。截图目录不存在时也照样等，用例时序与是否截图无关。
+    /// 第一帧立即拍。截图目录不存在时仍按间隔等、只是不存图，所以只为取图的连拍（连同为它降的速）由调用方在
+    /// <see cref="Shooting"/> 时才执行；连拍期间顺带采样的用例，不取图时改为逐帧采样。
     /// </summary>
     internal static IEnumerator CaptureSequence(string prefix, int count, float interval)
     {
@@ -2692,7 +2728,7 @@ public sealed partial class OfflineMergeBoardTests
         if (sourceCell == targetCell)
         {
             pointer.MoveTo(CellCenter(sourceCell) + Vector2.up * ScreenSize(source).y / 4);
-            Assert.That(Settling(), Is.EqualTo(!covered), "拖回原格前已越过阈值拿起");
+            AssertTraced(Settling(), Is.EqualTo(!covered), "拖回原格前已越过阈值拿起");
         }
         pointer.MoveTo(CellCenter(targetCell));
         pointer.Release();
@@ -2724,7 +2760,8 @@ public sealed partial class OfflineMergeBoardTests
             return ScreenPointer.Press(center, target);
 
         var board = Find("m_gridBoard");
-        Assert.That(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
+        Diagnostics.Moved($"MergeCell{cell} 被盖住时按下前", center);
+        AssertTraced(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
         return ScreenPointer.Press(center, target, beneath: board);
     }
 
@@ -2774,19 +2811,22 @@ public sealed partial class OfflineMergeBoardTests
             data.pointerClick = click;
             data.rawPointerPress = target;
             data.pointerDrag = ExecuteEvents.GetEventHandler<IDragHandler>(target);
+            var pointer = new ScreenPointer(data, beneath);
+            Diagnostics.Pressed($"ScreenPointer#{pointerId} 按下", position, target, pointer);
             // 格子和其中的棋子各有一份手势监听：按在棋子上由棋子接收，算命中这一格。
             if (expected != null)
-                Assert.That(new[] { data.pointerDrag, click }.Any(handler =>
+                AssertTraced(new[] { data.pointerDrag, click }.Any(handler =>
                         handler != null && handler.transform.IsChildOf(expected.transform)), Is.True,
                     $"按下点 {position} 应命中 {expected.name}，实际命中 {target?.name}");
             if (data.pointerDrag != null)
                 ExecuteEvents.Execute(data.pointerDrag, data, ExecuteEvents.initializePotentialDrag);
-            return new ScreenPointer(data, beneath);
+            return pointer;
         }
 
         public void MoveTo(Vector2 position)
         {
             var data = Data;
+            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 移动", position);
             data.delta = position - data.position;
             data.position = position;
             data.pointerCurrentRaycast = Raycast(position, m_beneath);
@@ -2815,6 +2855,7 @@ public sealed partial class OfflineMergeBoardTests
         public void Release()
         {
             var data = Data;
+            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 抬手", data.position);
             data.pointerCurrentRaycast = Raycast(data.position, m_beneath);
             var current = data.pointerCurrentRaycast.gameObject;
             bool isClick = data.pointerClick != null && data.eligibleForClick &&

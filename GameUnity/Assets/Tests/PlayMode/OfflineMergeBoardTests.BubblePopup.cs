@@ -73,7 +73,7 @@ public sealed partial class OfflineMergeBoardTests
             ui.CloseWindow<GMPanel>();
             ui.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
-            File.Delete(slot);
+            DeleteGmSaves(slot);
         }
     }
 

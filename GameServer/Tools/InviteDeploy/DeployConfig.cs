@@ -17,6 +17,7 @@ static class DeployConfig
                                       "<已提交的客户端 Binary 目录> <环境标识> <入口地址> <Fantasy.jsonc>";
     public const string CheckUsage = "用法：InviteDeploy check --root <Binary 目录> --environment <环境标识> --play-version <PlayVersion> " +
                                      "[--fantasy <Fantasy.jsonc>] [--exported <同批 Luban 导出目录>]";
+    public const string PlayVersionUsage = "用法：InviteDeploy play-version <服务端 Binary 目录>（补丁清单记录规则版本，见 Publish-AndroidPatch.ps1）";
 
     private const string ParamFile = "tbfuncparamconfig";
     private const string ServerFile = "tbserverconfig";
@@ -116,6 +117,13 @@ static class DeployConfig
         if (buffer.ReadSize() != 1)
             throw new InvalidOperationException("客户端 tbfuncparamconfig 不是一行");
         return ClientFuncParam.DeserializeFuncParamConfig(buffer);
+    }
+
+    /// <summary>只输出一行 PlayVersion：与服务端加载同一份规则表算出。</summary>
+    public static int PlayVersion(string root)
+    {
+        Console.WriteLine(MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(root))).PlayVersion);
+        return 0;
     }
 
     /// <summary>部署检查：配置就绪、区服与拓扑一致；给出同批导出时再按白名单比对。</summary>

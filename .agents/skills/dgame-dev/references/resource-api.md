@@ -221,7 +221,7 @@ var asset = await GameModule.ResourceModule.LoadAssetAsync<TextAsset>(
 
 ## 热更下载 API
 
-资源热更仍通过 `GameModule.ResourceModule` 进入 YooAsset：
+Host 整版补丁走 `DGame.Patch`（见 [hotpatch-workflow.md](hotpatch-workflow.md)）；下面的下载 API 只适用于 WebGL 或本地清单：
 
 ```csharp
 string version = GameModule.ResourceModule.GetPackageVersion();

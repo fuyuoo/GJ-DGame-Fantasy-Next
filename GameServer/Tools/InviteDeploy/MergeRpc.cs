@@ -66,11 +66,19 @@ static class MergeRpc
         return await session.Call(request);
     }
 
-    public static async FTask<G2C_OpenMergeResponse> Open(Session gate, string version, string previousBranch = "")
+    /// <summary>KCP 验收客户端报告的发布号：不是安装包，固定一个可辨认的标识。</summary>
+    public const string ProbeRelease = "kcp-probe";
+
+    /// <summary>开局与恢复，报告探测客户端的发布号、宿主与客户端协议版本（MergeVersionCheck）。</summary>
+    public static async FTask<G2C_OpenMergeResponse> Open(Session gate, string version, string previousBranch = "",
+        string release = ProbeRelease, string host = "", int protocol = MergeVersionCheck.ProtocolVersion)
     {
         var request = C2G_OpenMergeRequest.Create();
         request.PlayVersion = version;
         request.PreviousBranch = previousBranch;
+        request.ReleaseId = release;
+        request.HostVersion = host;
+        request.ProtocolVersion = protocol;
         var response = (G2C_OpenMergeResponse)await gate.Call(request);
         if (response.ErrorCode == 0)
             return response;

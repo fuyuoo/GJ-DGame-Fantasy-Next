@@ -14,6 +14,8 @@ namespace Procedure
         private float m_progress;
         private readonly Dictionary<string, bool> m_loadFlag = new Dictionary<string, bool>();
         private readonly bool m_needPreloadConfig = true;
+        // 补丁版本预载失败：停在本流程，等玩家重开
+        private bool m_failed;
 
         /// <summary>
         /// 预加载资源回调
@@ -29,6 +31,7 @@ namespace Procedure
         public override void OnEnter()
         {
             // DLogger.Info("======== 9-预加载流程 ========");
+            m_failed = false;
             m_progress = 0;
             m_loadFlag.Clear();
             // 正在载入...{0}%
@@ -80,6 +83,10 @@ namespace Procedure
 
         public override void OnUpdate(float elapseSeconds, float realElapseSeconds)
         {
+            if (m_failed)
+            {
+                return;
+            }
             var totalCnt = m_loadFlag.Count <= 0 ? 1 : m_loadFlag.Count;
             var loadCnt = m_loadFlag.Count <= 0 ? 1 : 0;
 
@@ -142,6 +149,17 @@ namespace Procedure
 
         private void OnPreLoadAssetFailure(string assetName, LoadResourceStatus status, string errormessage, object userdata)
         {
+            // 补丁版本的预载资源与程序集、配置同版：缺一项就不算可用，停在这里（不再装载程序集），下次启动退回（#298）
+            if (m_failed)
+            {
+                return;
+            }
+            if (DGame.Patch.PatchRuntime.Boot is { IsBuiltin: false })
+            {
+                m_failed = true;
+                BootGuard.Fail(DGame.Patch.PatchStage.Preload, $"{assetName}：{errormessage}");
+                return;
+            }
             DLogger.Warning("无法预加载资源文件 '{0}' 错误信息: '{1}'.", assetName, errormessage);
             m_loadFlag[assetName] = true;
         }

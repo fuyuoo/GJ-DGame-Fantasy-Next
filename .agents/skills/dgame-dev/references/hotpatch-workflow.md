@@ -23,7 +23,7 @@ ReleaseTools 菜单入口：
 
 `PackageVersionMode`：
 
-- `AutoTimestamp`：版本格式 `yyyy-MM-dd-分钟段`。
+- `AutoTimestamp`：版本格式 `yyyy-MM-dd-分钟段`。整版补丁要求此模式，使请求根 `<地址>/<projectName>/Android` 不随版本变化；发布号由 `-PackageVersion` 显式给出，不用时间段格式（Preview 阻止）。
 - `Manual`：使用 `m_manualBuildVersion`。
 
 远端地址由 `GetResDownloadPath()` 和 `GetFallbackResDownloadPath()` 生成。
@@ -104,7 +104,18 @@ LaunchProcedure → SplashProcedure → InitPackageProcedure → InitResourcePro
 → PreloadProcedure → LoadAssemblyProcedure → StartGameProcedure
 ```
 
-上面的版本、清单、下载器、下载、清缓存步骤主要落在 `InitResourceProcedure`、`CreateDownloaderProcedure`、`DownloadFileProcedure`（进度回调用 `DownloadUpdateCallback`）与 `ClearCacheProcedure`。
+上面的 YooAsset 远端清单与下载器示例只适用于 WebGL（WebPlayMode）；Host 模式的启动链已改为整版补丁（#297），`ResourceModule.InitPackage` 对任何包（含附加包）都只挂本地文件系统，不请求远端清单：
+
+| 流程 | Host 模式行为 |
+|---|---|
+| `InitPackageProcedure` | `PatchRuntime.SelectBootAsync` 锁定本进程唯一版本（`PatchLaunch`，#298）：上次没走完的试用先隔离；有待试候选就在线复核签名入口（仍指向它、代次不回退、未撤回未隔离）并完整校验，通过才写试用标记试用它；否则用已校验的当前可用、上个可用或内置基线。设 `IResourceModule.BootPackageRoot`；`ResourceModule.InitPackage` 只挂内置文件系统（版本目录时关目录清单） |
+| `InitResourceProcedure` | 只读本地清单，不再读写 `GAME_VERSION`；补丁版本的清单读不出按启动失败处理 |
+| `CreateDownloaderProcedure` | `PatchPreparer.CheckAsync` 读签名入口（`<请求根>/<渠道>/entry.json`）与清单，失败可重试或继续使用本机版本 |
+| `DownloadFileProcedure` | `PrepareAsync` 把候选下载到 `<persistentDataPath>/DGamePatch/<环境>/<渠道>/releases/<发布号>/`，逐个校验后才放到正式文件名，全部通过才登记待试 |
+| `DownloadOverProcedure` → `ClearCacheProcedure` | 提示下次启动生效；`PatchStore.CollectGarbage` 只删待试、试用、当前可用、上个可用与本次运行之外的版本目录 |
+| `PreloadProcedure` → `LoadAssemblyProcedure` → `GameStart` | 补丁版本的预载失败、AOT 元数据缺失或报错、热更 DLL 缺失或装载异常、入口缺失或抛异常、本地规则装配失败（在打开登录页之前，按 Config 报，不开登录页）、登录页打不开（按 Startup 报），都经 `BootGuard.Fail` 隔离本次版本并提示重开，本进程不再换装另一套；`MergeBoardTables.Rules` 装配通过且登录页可用后 `BootGuard.Commit` 才把试用版本原子转为当前可用 |
+
+渠道、环境与验签公钥在 `UpdateSettings`（为空时不启用整版补丁），`m_patchTimeoutSeconds` 是无进展超时（连续多少秒没收到新数据），不是总时限；协议与发布端一致性由 `Tools/BuildTools/Test-AndroidPatch.ps1` 编译 `PatchProtocol.cs` 核对，下载与中断用例见 EditMode `AndroidPatchDownloadTests`，冷启动试用、失败恢复与在线复核见 `AndroidPatchBootTests`。随包启动文本 `Resources/Config/UpdateUIDefine.json` 由 `TextDefine` 默认值经菜单 `DGame Tools/Settings/Save Update UI Define Config` 生成（覆盖写），`AndroidPatchBootStartupTextsShipWithThePackage` 核对两者一致。
 
 ## 缓存清理
 
@@ -117,8 +128,9 @@ GameModule.ResourceModule.ClearAllBundleFiles(packageName);
 
 ```
 1. Editor 直接 Play：编辑器模式下热更 DLL 编译进工程，无需打包
-2. 模拟热更：HybridCLR → Generate All → ReleaseTools 打资源包 → BuildDllCommand 拷贝 DLL
-3. 真机测试：出包 → 部署热更资源到 CDN → 启动触发热更下载
+2. 模拟热更：HybridCLR → Generate All → Build Dll And CopyTo AssemblyTextAssetPath → ReleaseTools 打资源包
+3. Android 真机整版补丁：冻结底包（Build-InviteAndroid.ps1 -PatchEnvironment）→ 补丁 AB（-AssetBundlesOnly）
+   → Publish-AndroidPatch.ps1 发布并切换入口 → 启动页下载候选并登记待试 → 下次冷启动试用
 ```
 
 （代码域边界、程序集划分与 `GameStart.Entrance` 见 [hotfix-workflow.md](hotfix-workflow.md)，本文件只覆盖资源包侧。）

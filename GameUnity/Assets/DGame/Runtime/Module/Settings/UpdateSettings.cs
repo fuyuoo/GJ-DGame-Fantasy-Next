@@ -212,6 +212,36 @@ namespace DGame
                 _ => Path.Combine(m_fallbackResDownloadPath, projectName, GetPlatformName()).Replace("\\", "/")
             };
 
+        [Header("整版补丁（Host 模式，入口 <地址>/<projectName>/Android/<渠道>/entry.json）")]
+        [SerializeField]
+        private string m_patchChannel = "";
+
+        [SerializeField]
+        private string m_patchEnvironment = "";
+
+        [SerializeField, TextArea(2, 6), Tooltip("验签公钥 RSA XML，与 Tools/BuildTools/Patch/patch-signing.public.xml 相同")]
+        private string m_patchPublicKey = "";
+
+        [SerializeField, Tooltip("无进展超时（秒）：补丁站请求连续这么久没有收到新数据就中止；只要还在收数据，总时长不限")]
+        private int m_patchTimeoutSeconds = 15;
+
+        [SerializeField, Tooltip("下载候选前在所需空间之外预留的空间（MB）")]
+        private int m_patchReserveMegabytes = 32;
+
+        /// <summary>补丁渠道；为空时不启用整版补丁。</summary>
+        public string PatchChannel => m_patchChannel;
+
+        /// <summary>补丁环境（invite-&lt;名&gt;）。</summary>
+        public string PatchEnvironment => m_patchEnvironment;
+
+        /// <summary>签名入口与清单的验签公钥（RSA XML）。</summary>
+        public string PatchPublicKey => m_patchPublicKey;
+
+        /// <summary>补丁站请求的无进展超时（秒），不是总时限。</summary>
+        public int PatchTimeoutSeconds => m_patchTimeoutSeconds;
+
+        public int PatchReserveMegabytes => m_patchReserveMegabytes;
+
         [SerializeField]
         public string packageName = "DefaultPackage";
 

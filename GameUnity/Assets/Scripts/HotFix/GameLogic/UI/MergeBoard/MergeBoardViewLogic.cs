@@ -99,7 +99,6 @@ namespace GameLogic
         private const int TEXT_UNDO_OCCUPIED = 51000026;
         private const int TEXT_CANNOT_STORE = 51000027;
         private const int TEXT_OPENING = 51000028;
-        private const int TEXT_UPDATE_REQUIRED = 51000029;
         private const int TEXT_OPEN_FAILED = 51000030;
         private const int TEXT_DISCONNECTED = 51000031;
         private const int TEXT_AWAITING_RETRY = 51000032;
@@ -1137,7 +1136,10 @@ namespace GameLogic
 
         private string StatusText() => m_session.Status switch
         {
-            EMergeSessionStatus.UpdateRequired => m_texts.Text(TEXT_UPDATE_REQUIRED),
+            EMergeSessionStatus.UpdateRequired => m_texts.Text(PatchTexts.UPDATE_RELOGIN),
+            EMergeSessionStatus.HostUpgradeRequired => m_texts.Text(PatchTexts.UPGRADE_HOST),
+            EMergeSessionStatus.VersionUnknown => m_texts.Text(PatchTexts.VERSION_UNKNOWN),
+            EMergeSessionStatus.ReconnectRequired => m_texts.Text(PatchTexts.RECONNECT_KEPT, m_session.PendingCount),
             EMergeSessionStatus.OpenFailed => m_texts.Text(TEXT_OPEN_FAILED),
             EMergeSessionStatus.Disconnected => m_texts.Text(TEXT_DISCONNECTED, m_session.PendingCount),
             EMergeSessionStatus.AwaitingCommandRetry => m_texts.Text(TEXT_AWAITING_RETRY),

@@ -13,6 +13,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启两个阶段：
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
+- **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
 - **认证响应**：两个阶段都不改写认证响应，逐条核对下发的区服 ID 与 Gate 地址、端口就是服务端所读配置目录里的 `TbServerConfig`。
 - **演练阶段（`-m Develop`）**：一个系统进程启动配置里的全部进程。
   - 开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件、完整状态字节和状态摘要。
@@ -21,10 +22,13 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - 其中最后 8 条（含交付订单和领取日奖励）按断网积压处理：握手换支后一批补发，逐条拒绝原因、全部事件和最终状态与客户端本地预测（Headless）一致；再把同一批原样重发一次，交付和领取只结算一次。
   - 纯生产 3 个经营日（`ProductionOnlyThreeDays`）：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless（`--from-state`）跑固定时间脚本试玩 `orders-3days-fixed`，逐条提交，每条的拒绝原因、事件和状态摘要与 Headless 一致；断言指令里没有 GM 类型，3 个日奖励都领取、经营日到 4；到第 4 天（货架解锁日）后脚本再接商城结算与买货架棋子各一条，同样逐条比较。只靠发射器产出、合成、交付和换天，证明服务端权威在纯生产下与共享规则一致。全部指令取开局逻辑时间，因为服务器拒绝晚于“收到时间 + 容差”（`CommandTimeToleranceSeconds`）的逻辑时间，而原脚本每步推进 1 秒。
   - 联机 PlayMode 的 `BackpackShopPurchaseIsConfirmedByTheServer` 另用开发服 GM 补齐订单，逐日领奖到货架解锁日，验证背包直购的确认和快照恢复。
-- **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。本版 Binary 复制到 `release/Configs/Binary`，由部署绑定 `DGAME_CONFIG_ROOT`、`DGAME_ENVIRONMENT`、`DGAME_PLAY_VERSION` 显式指定；演练阶段不绑定，沿用开发目录约定。
+  - 版本协商（`协商-` 前缀，spec #291）：开局报告发布号、宿主和客户端协议版本（`MergeVersionCheck.ProtocolVersion`，客户端同一份文件）。错版开局、续接与批次，以及协议不合，都回 `VersionMismatch` 和“更新重登”目标，不建分支、不下发快照、不确认序号，之后普通开局仍是原分支原状态；同 PlayVersion 的另一发布号（`kcp-release-b`）照常继续当前分支，断网重连时报告它仍换支续玩，积压只结算一次。演练阶段不绑定协商目标，编辑器客户端照常继续；同一回包若来自整版补丁包则读作目标未知（`协商-未绑定目标发布号与代次`）。
+- **重启阶段（`-m Release`）**：按正式部署方式为每个进程 id 各起一个系统进程（`-p <id>`），每个进程的标准输出与错误各写一份日志（`server-reload-<id>.out.log` / `.err.log`）。本版 Binary 复制到 `release/Configs/Binary`，由部署绑定 `DGAME_CONFIG_ROOT`、`DGAME_ENVIRONMENT`、`DGAME_PLAY_VERSION` 显式指定，另绑版本协商的 `DGAME_TARGET_RELEASE`、`DGAME_RELEASE_GENERATION`、`DGAME_MIN_HOST_VERSION` 和切换通知演练 `DGAME_MERGE_SWITCH_DRILL`（服务端 `MergeVersionPolicy`）；演练阶段不绑定，沿用开发目录约定。
   - 持久化：通过正式登录和握手验证重启前的状态。
+  - 宿主过旧：宿主低于最低宿主或不报宿主时回“换安装包”目标并带最低宿主，不建分支、不下发快照；绑定的目标发布号与代次随开局下发，客户端发布号不同仍继续。
   - GM 拒绝：一批提交 `GmPutPiece` 与 `GmStoreReward`，断言非开发模式下业务成功、序号确认、两条都是 `GmNotAllowed`、零事件、快照字节不变。
   - 回执窗口：连续确认超过一个回执窗口的指令，重发窗口内最早的序号得到原确认，早一个序号得到 `BranchClosed`，再握手换支取得最后确认的快照。
+  - 切换通知（`切换-` 前缀）：每次开局成功 Game 经 Gate 推一条同版演练通知，客户端用同一份 `MergeSwitchTracker` 去重：同一连接同一代次只消费一次，重连后再消费一次，低代次不回退。结清回执声明伪造的确认点和“无旧队列”，服务器仍按存档答 `NotYet`，不伪造结清（实际结清归 B3 #301）。
 - **编码同源**：发送的指令由共享玩法指令经客户端同一份编码生成（项目文件链接 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs`），只有类型 99、多余参数这类故意构造的坏指令在测试里手写。`workflow.py verify --profile pre-merge` 的 `merge-authority-build` 步骤脱离 Unity 编译本工程，守住编码器只引用协议与共享玩法。
 - **日志**：日志与报告位于 `.agents/runs/merge-authority-<guid>/`（传 `-RunDirectory` 时为该目录），始终保留。MongoDB 数据目录 `database/`（约 200 MB）在 MongoDB 退出后按结果处理：通过即删；`Run-UnityOnline.ps1` 只有过滤零匹配、没有真失败时也删，并打印“过滤零匹配，删除 MongoDB 数据目录：<路径>”（退出码仍为 1）；有真失败、blocked 或中断时保留，并打印“保留 MongoDB 数据目录：<路径>”和历史清理命令。删除失败只打印警告，不改退出码。历史目录用 `python -X utf8 .agents/scripts/workflow.py clean-fixture-db` 预览，删除见 [.agents/README.md](../../../.agents/README.md#联机夹具数据目录)。
 
@@ -72,7 +76,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Invite.ps1
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Invite.ps1 -Environment <内测环境标识> -Clients <独立客户端数> [-HoldSeconds 45] [-Reserve <留给模拟器的账号>]
 ```
 
-不起本机服务，按部署映射（默认 `~/.dgame-invite/invite.json`，环境须与 `-Environment` 一致）连云端。从本机 `~/.dgame-invite/accounts.json` 按名排序取 `-Clients` 个未保留的受邀账号，每个账号一个独立进程同时跑 `InviteDeploy probe … relogin`：认证 → Gate → 开局 → 合成一次（与 Headless 或共享核心预期逐字节一致）→ 保持在线 `-HoldSeconds` 秒 → 断开重登，确认点与状态摘要必须等于合成结果。同时在云主机上每秒采样游戏与数据库进程的 CPU、常驻内存和主机可用内存，结束时统计期间的错误日志与服务重启次数。打印逐账号的确认点与在线时段、在线重叠秒数和云端峰值；任一账号失败、重复结算（确认点不是开局 +1）、重登不一致或在线区间不重叠都判失败。记录放 `.agents/runs/invite-cloud-<UTC 时间>/`，结束前扫描不含口令和入口地址。
+不起本机服务，按部署映射（默认 `~/.dgame-invite/invite.json`，环境须与 `-Environment` 一致）连云端，开局报告映射的 `hostVersion`。从映射的本机口令文件（`accounts`，默认 `~/.dgame-invite/accounts.json`）按名排序取 `-Clients` 个未保留的受邀账号，每个账号一个独立进程同时跑 `InviteDeploy probe … relogin`：认证 → Gate → 开局 → 合成一次（与 Headless 或共享核心预期逐字节一致）→ 保持在线 `-HoldSeconds` 秒 → 断开重登，确认点与状态摘要必须等于合成结果。同时在云主机上每秒采样游戏与数据库进程的 CPU、常驻内存和主机可用内存，结束时统计期间的错误日志与服务重启次数。打印逐账号的确认点与在线时段、在线重叠秒数和云端峰值；任一账号失败、重复结算（确认点不是开局 +1）、重登不一致或在线区间不重叠都判失败。记录放 `.agents/runs/invite-cloud-<UTC 时间>/`，结束前扫描不含口令和入口地址。
 
 ### 邀请工具
 
@@ -89,23 +93,25 @@ dotnet run --project GameServer/Tools/InviteAccess -- --fantasy <Fantasy.jsonc> 
 ## 云端内测部署
 
 ```powershell
-pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1                      # 脱敏样例的发布计划，另造缺表、错环境、目录越界、端口冲突各一例，须全部阻止
+pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1                      # 脱敏样例的发布计划，另造缺表、错环境、目录越界、端口冲突、版本协商绑定缺项（三项各缺一次）各一例，须全部阻止
 pwsh.exe -NoProfile -File Tools/BuildTools/Preview-Invite.ps1 -Mapping <部署映射>  # 只读核对远端后列出发布计划
 pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映射> -Action <动作>
 ```
 
 部署映射放仓库外，字段见 `Tools/BuildTools/Invite/invite.sample.json`：`alias` 是 ssh 别名（密钥免交互、远端 `sudo -n` 可用），`bindAddress` 选对外接入方式：`tailscale` 时 KCP 绑远端隧道地址、客户端经隧道接入；`public` 时 KCP 绑远端出网网卡的内网地址、客户端连映射里的 `publicAddress`（云主机公网地址经 NAT 映射），只在云厂商防火墙放行两个 KCP UDP 端口，口令与登录令牌明文传输，只用于本轮内部测试（#282 偏差），有外部玩家前改回 `tailscale` 重新部署。计划列出目标别名、源提交、拓扑与配置目录摘要、待用端口、服务、目录、备份位置和撤回顺序；有任一 `BLOCK` 时退出码 1，`Deploy` 也不写远端。
 
-拓扑是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑对外地址（`DGAME_INVITE_BIND_IP`，客户端连接地址为 `DGAME_INVITE_OUTER_IP`，都由部署写进远端 `net.env`），内网端口和私有 MongoDB 只绑本机。
+拓扑默认是 `Tools/BuildTools/Invite/Fantasy.invite.jsonc`（B1），映射的 `fantasy` 可换成别的拓扑（B2 演练服用 `Invite/Fantasy.invite-b2.jsonc`，KCP 21101/21151），部署时复制成版本目录里的 `Fantasy.invite.jsonc`：一个启动组，以 `-m Release -g 1` 在一个系统进程里跑全部 Scene；只有 Authentication 与 Gate 的 KCP 绑对外地址（`DGAME_INVITE_BIND_IP`，客户端连接地址为 `DGAME_INVITE_OUTER_IP`，都由部署写进远端 `net.env`），内网端口和私有 MongoDB 只绑本机。
+
+同一台主机可并行多个实例：远端运行环境与签发材料在 `/etc/<游戏单元名>/`，系统用户为 `<游戏单元名>` 与 `<游戏单元名>-db`，演练规则表、根目录标记（记所属单元）也按单元名区分，只共用 `/opt/dgame-invite` 下的 MongoDB 程序；B1（`dgame-invite`）推出的名字与原先相同。第二个实例的映射换掉 `root`、`service`、`mongoService`、`mongoPort`、`fantasy`，口令文件用 `accounts` 另起一份（同名账号在各自库里口令不同）。版本协商的部署绑定（#296）来自映射的必填字段：`minHostVersion` → `DGAME_MIN_HOST_VERSION`、`targetRelease` → `DGAME_TARGET_RELEASE`、`generation` → `DGAME_RELEASE_GENERATION`，缺任一项计划报 `BLOCK`、不部署（整版补丁包把空发布号或代次 0 当作目标未知，暂停新开局；编辑器资源模式不要求）；补丁 Switch 或 Withdraw 后要改目标时改映射再 `Deploy`（只重启该实例）。
 
 部署配置不改业务值：`InviteOnly` 与环境标识写在功能参数配置表的内测变体（`EnvironmentId@invite`、`InviteOnly@invite`），部署时用 Luban `--variant default=invite` 把服务端 Binary 导到本机暂存目录（只导数据，代码沿用本提交的生成代码）；`InviteDeploy server-config` 只注入白名单字段（`DeploymentCheck.InjectableFields`：认证地址与端口、区服地址与端口），端口与区服取自拓扑，区服只保留拓扑里的 Gate，再用 `check --exported` 与同批导出逐表比对。映射的 `environment` 须等于 `EnvironmentId@invite`。客户端入口：映射给了 `entryHost` 时认证地址与认证下发的 Gate 地址都写主机名（客户端 DNS 解析，Fantasy KCP 客户端按主机名连接），远端 `net.env` 的连接地址仍是 IPv4；探测直连 IPv4 并核对下发的 Gate 地址就是该主机名（本机 DNS 可能被代理改写）。部署配置含入口地址，只放在本机 `~/.dgame-invite/stage/` 和远端。
 
 | 动作 | 做什么 |
 |---|---|
-| `Deploy` | 检查 → `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 带摘要清单上传 → 远端 `invite-remote.sh install`：建 `dgame-invite`、`dgame-invite-db` 两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成签发材料，切 `current` 后启动两个单元，等到 `Startup Complete` |
+| `Deploy` | 检查 → `dotnet publish` linux-x64 自包含（服务与邀请工具）→ 带摘要清单上传 → 远端 `invite-remote.sh install`：建该实例的两个系统用户和独立目录，首次下载官方 MongoDB 并核对 sha256，首次在远端生成该实例的签发材料，切 `current` 后启动两个单元，等到 `Startup Complete` |
 | `Status` | 单元状态、`MainPID`、`MemoryCurrent`、重启次数、本服务端口的绑定范围、主机内存与磁盘 |
-| `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；`Invite` 的口令由远端工具随机生成，取回后只存本机 `~/.dgame-invite/accounts.json`，不显示 |
-| `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局，`merge` 再合成一次并与 Headless（或共享核心）预期逐字节比对，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点与状态摘要；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
+| `Invite` / `Revoke` / `Show` `-Account <账号...>` | 调远端邀请工具；`Invite` 的口令由远端工具随机生成，取回后只存本机映射的口令文件，不显示 |
+| `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked\|stale-host] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局（报告映射的 `hostVersion`，打印服务端目标的发布号、代次、最低宿主与处置），`stale-host` 再以空宿主开局，须得 `UpgradeHost`、不建分支、不下发快照，随后原宿主再开局的分支与确认点不变；`merge` 再合成一次并与 Headless（或共享核心）预期逐字节比对，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点与状态摘要；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
 | `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 先备份内测库（数据库在运行时，备份失败即停止撤回），再停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
@@ -116,7 +122,7 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping <部署映射> -PackageVersion <版本> -Output <apk 路径>
 ```
 
-客户端包与服务端用同一套源表和注入白名单：Luban `--variant default=invite` 导出客户端 Binary，`InviteDeploy client-config` 核对其余客户端 Binary 与本提交逐字节相同，只注入认证地址（映射的 `entryHost`，没有时为连接地址）与拓扑里的认证端口，写回后按白名单读回比对。脚本把这一份功能参数表放进 `GameUnity/Assets/BundleAssets/Configs/Binary/`，经项目 CLI 在本线 Editor 里以 Release 调 `ReleaseTools.BuildAll`（Android、隔离输出），切 Android 后等 Editor 稳定空闲，GenerateAll 与 BuildAll 在同一次脚本调用里完成（单独调菜单会被随后的脚本重载打断 CLI 连接）。结束后（含失败）用 `git checkout` 还原该文件和构建前干净的构建副产物（`BundleAssets/DLL` 的 bytes、图集排序），刷新资源库并把活动平台切回 StandaloneWindows64（Android 活动平台下 PlayMode 布局用例会误报）。入口地址不进仓库与输出；包内调试器只在开发包打开（`GameEntry` 的 `DebuggerDriver` 为 `OnlyOpenWhenDevelopment`），定位调试页只编进 Editor 与开发包。
+客户端包与服务端用同一套源表和注入白名单：Luban `--variant default=invite` 导出客户端 Binary，`InviteDeploy client-config` 核对其余客户端 Binary 与本提交逐字节相同，只注入认证地址（映射的 `entryHost`，没有时为连接地址）与拓扑里的认证端口，写回后按白名单读回比对。脚本把这一份功能参数表放进 `GameUnity/Assets/BundleAssets/Configs/Binary/`，经项目 CLI 在本线 Editor 里以 Release 调 `ReleaseTools.BuildAll`（Android、隔离输出），切 Android 后等 Editor 稳定空闲，GenerateAll 与 BuildAll 在同一次脚本调用里完成（单独调菜单会被随后的脚本重载打断 CLI 连接）。结束后（含失败）先把活动平台切回 StandaloneWindows64（Android 活动平台下 PlayMode 布局用例会误报；切平台会再改写图集排序），再用 `git checkout` 还原该文件和构建前干净的构建副产物（`BundleAssets/DLL` 的 bytes、图集排序、构建期注入的 `UpdateSettings.asset`、`GameEntry.prefab`、`ProjectSettings.asset`）并刷新资源库，构建后出现新改动即失败。映射的可选字段 `fantasy` 指定拓扑（相对 `Tools/BuildTools`，默认 B1 的 `Invite/Fantasy.invite.jsonc`），认证端口按它注入。能收补丁的底包（`-PatchEnvironment`、`-Keystore`、`-Smoke`）与补丁 AB（`-AssetBundlesOnly`）见[出包检查清单](../../../docs/design/系统/热更与出包/出包检查清单.md#5-android-内测包)第 5、6 节。入口地址不进仓库与输出；包内调试器只在开发包打开（`GameEntry` 的 `DebuggerDriver` 为 `OnlyOpenWhenDevelopment`），定位调试页只编进 Editor 与开发包。
 
 ## Unity 离线与联机 PlayMode
 
@@ -151,8 +157,9 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 ## 客户端协议
 
-- 通过 Gate 登录后，`C2G_OpenMergeRequest` 发送实际加载的 `PlayVersion`。首次开局将 `PreviousBranch` 留空。恢复已有会话时，填入需关闭的旧分支。版本不匹配时响应含服务端目标 `PlayVersion`。成功响应含分支及完整快照。
+- 通过 Gate 登录后，`C2G_OpenMergeRequest` 发送实际加载的 `PlayVersion`。首次开局将 `PreviousBranch` 留空。恢复已有会话时，填入需关闭的旧分支。成功响应含分支及完整快照；版本不匹配时只回目标与处置（见下一条）。
 - 成功的开局响应另带 `ServerTime`（服务器当前 Unix 秒），供客户端作逻辑时间锚点。
+- 版本协商（#291）：开局与续接另报实际装载的 `ReleaseId`、`HostVersion`、`ProtocolVersion`，已下载的候选不算。两种响应的 `PlayVersion` 是实际执行或装载的版本，确认结果属于它；云端目标放在 `Target`（`CSMergeVersionTarget`：目标 `PlayVersion`、`ReleaseId`、`MinHostVersion`、`Generation` 和处置 `Action`）。`Target` 为空或 `Action` 为 `Unknown` 时暂停新开局并提示重试，不当作放行；整版补丁包还要求 `ReleaseId` 非空且 `Generation > 0`，否则同样暂停。规则切换的 `G2C_MergeSwitchNotify`（Game 以 `Game2G_MergeSwitchNotify` 发给 Gate Scene 再转发）与结清回执 `C2G_MergeSettleRequest` 共用 `CSMergeSwitchState`；回执里的确认点和待补上界只是客户端声明，结清与否只看响应的 `MergeSettleDisposition`（个人结清 `SettledAwaitBatch` 与整批放行 `TargetEffective` 分开）。Gate 的转发处理器与实际行为归 #296、B3。
 - 客户端在当前进程保留原始序号和指令。第一个序号是快照 `ConfirmedSequence + 1`。在线提交和补发共用 `C2G_MergeCommandRequest` 的 `Commands` 列表，每条 `CSMergeOperation` 带序号、逻辑时间 `LogicalTime`、类型 `Kind`（共享核心 `MergeCommandType` 的整数值）和三个整数参数 `A`、`B`、`C`，参数含义与个数由共享核心按类型定义，客户端编码、Gate、Game 原样透传；回包按输入顺序返回每条拒绝码、领域事件（`CSMergeEvent`，字段同共享规则 `MergeEvent`）和最终快照。快照 `CSMergeSnapshot.State` 是完整玩法状态的字节，用 `MergeGame.Restore` 读取。
 - 逻辑时间由客户端用开局锚点加本机单调时钟生成，断网期间照常前进，每次打开玩法重新对时。服务端按指令携带的逻辑时间结算：晚于收到时间加容差（GameConfig `CommandTimeToleranceSeconds`）返回 `LogicalTimeAhead`，早于上一条已生效指令返回 `LogicalTimeRegressed`；两者都确认序号、状态不变，客户端重放对不上，按数据不一致走快照恢复。
 - 已有规则实现的指令：`Drag`、`TapEmitter`、`SkipCharge`、`ReleaseBubble`、`PopBubble`、`CollectResource`、`Sell`、`Delete`、`Undo`、`StoreToBag`、`TakeFromBag`、`ExpandBag`、`ClaimReward`、`DeliverOrder`、`ClaimDayReward`、`AutoEmit`（无参数）、`BuyStamina`（体力商品 ID）、`SettleShop`（无参数）、`BuyShelfPiece`（货架版本、格下标）、`RefreshShelf`（货架版本），以及 GM 生成 `GmPutPiece`、`GmStoreReward`。参数按 `MergeCommand` 工厂方法依次放在 `A`、`B`、`C`：`TakeFromBag` 为背包位置、目标格（`-1` 为行优先第一个空格），`DeliverOrder` 为订单 ID，`GmPutPiece` 为格子（`-1` 为行优先第一个空格）、棋子 ID、气泡秒数，`GmStoreReward` 为棋子 ID，其余见共享核心工厂方法。一批最多 `MergeGame.MaxCommandsPerBatch` 条，超出返回 `InvalidSequence`。
