@@ -17,6 +17,7 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardSnap.cs" Link="Client/MergeBoardSnap.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardSettle.cs" Link="Client/MergeBoardSettle.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardFlight.cs" Link="Client/MergeBoardFlight.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeBoardIntroPlan.cs" Link="Client/MergeBoardIntroPlan.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergePresentationQueue.cs" Link="Client/MergePresentationQueue.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeFeedback.cs" Link="Client/MergeFeedback.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/UI/MergeBoard/MergeChargeWatch.cs" Link="Client/MergeChargeWatch.cs" />
