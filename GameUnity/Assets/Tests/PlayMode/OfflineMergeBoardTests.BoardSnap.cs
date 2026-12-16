@@ -190,10 +190,10 @@ public sealed partial class OfflineMergeBoardTests
                 _ => 10f - 10f * (elapsed - 6 * frame) / frame
             };
             float expectedScale = phase == 0 ? 1 + 0.1f * elapsed / (2 * frame) : 1.1f;
-            Assert.That(angle, Is.EqualTo(expectedAngle).Within(0.3f), $"摆动第 {phase + 1} 段 {elapsed:0.000}s");
-            Assert.That(piece.localScale.x, Is.EqualTo(expectedScale).Within(0.005f), $"放大 {elapsed:0.000}s");
+            AssertTraced(angle, Is.EqualTo(expectedAngle).Within(0.3f), $"摆动第 {phase + 1} 段 {elapsed:0.000}s");
+            AssertTraced(piece.localScale.x, Is.EqualTo(expectedScale).Within(0.005f), $"放大 {elapsed:0.000}s");
             phases[phase]++;
-            Assert.That(Time.time - start, Is.LessThan(3f), "摆动循环");
+            AssertTraced(Time.time - start, Is.LessThan(3f), "摆动循环");
             yield return null;
         }
         Debug.Log($"[BoardSnap] wobble loops={wobble.CompletedLoops()} samples={string.Join("/", phases)}");

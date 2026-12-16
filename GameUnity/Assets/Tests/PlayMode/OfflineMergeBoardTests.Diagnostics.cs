@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DG.Tweening;
+using GameLogic;
+using NUnit.Framework;
+using NUnit.Framework.Constraints;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.Playables;
+using UnityEngine.UI;
+
+/// <summary>
+/// 输入与动画失败的诊断快照（spec #406，票 #407）：只在断言失败或 <see cref="WaitFor"/> 超时时构造，附在失败消息后面。
+/// 手势辅助（<see cref="ScreenPointer"/>、<see cref="VirtualTouch"/>）按下时开始逐帧把帧号与帧间隔写进 5 帧的环形缓冲，
+/// 并记下按下时各滚动容器的位置；缓冲只记录、不输出，也不增加等待。字段只取公开成员，不用反射。
+/// </summary>
+public sealed partial class OfflineMergeBoardTests
+{
+    /// <summary>
+    /// 同 <c>Assert.That</c>：条件、阈值和消息不变，失败时在消息后附 <see cref="Diagnostics.Snapshot"/>；通过时不构造快照。
+    /// </summary>
+    internal static void AssertTraced<T>(T actual, IResolveConstraint expression, string message)
+    {
+        var constraint = expression.Resolve();
+        if (!constraint.ApplyTo(actual).IsSuccess)
+            Assert.That(actual, constraint, message + Diagnostics.Snapshot());
+    }
+
+    internal static class Diagnostics
+    {
+        private const int FRAMES = 5;
+        private const string NO_GESTURE = "无（本用例未运行手势辅助）";
+        private static readonly Queue<(int Frame, float Delta)> s_frames = new();
+        private static readonly Dictionary<ScrollRect, (string Name, Vector2 Position)> s_scrollAtPress = new();
+        private static GameObject s_recorder;
+        private static string s_pointer;
+        private static Vector2? s_point;
+        private static ScreenPointer s_screenPointer;
+        private static GameObject s_pressHit, s_pressCell, s_pressItem;
+        private static string s_test;
+
+        /// <summary>本次 Play 里构造过的快照数；用例全部通过时为 0。每个用例的 TearDown 由 <see cref="Stop"/> 写进日志。</summary>
+        public static int Snapshots { get; private set; }
+
+        /// <summary>手势按下：开始逐帧记录，记下按下点的命中和按下时各滚动容器的位置。</summary>
+        /// <param name="hit">按下点的射线命中；为空时按 <paramref name="position"/> 现取。</param>
+        public static void Pressed(string pointer, Vector2 position, GameObject hit = null, ScreenPointer screenPointer = null)
+        {
+            OwnedByCurrentTest();
+            if (s_recorder == null)
+            {
+                s_recorder = new GameObject("DGame.TestDiagnostics", typeof(FrameRecorder)) { hideFlags = HideFlags.HideInHierarchy };
+                UnityEngine.Object.DontDestroyOnLoad(s_recorder);
+            }
+            s_scrollAtPress.Clear();
+            foreach (var scroll in UnityEngine.Object.FindObjectsByType<ScrollRect>(FindObjectsSortMode.None))
+                s_scrollAtPress[scroll] = (scroll.name, ContentPosition(scroll));
+            s_pressHit = hit != null ? hit : FirstHit(position).FirstOrDefault().gameObject;
+            // 按到的格子和棋子当场取：拿起后棋子挂到飞行层，事后看不出来自哪一格。
+            var items = s_pressHit == null ? Array.Empty<GameObject>() : SceneNodes("m_rectItem", false, false);
+            s_pressCell = s_pressHit == null ? null : Cells().FirstOrDefault(cell => s_pressHit.transform.IsChildOf(cell.transform));
+            s_pressItem = items.FirstOrDefault(item => s_pressHit.transform.IsChildOf(item.transform)) ??
+                          (s_pressCell == null ? null : items.FirstOrDefault(item => item.transform.IsChildOf(s_pressCell.transform)));
+            s_screenPointer = screenPointer;
+            Record();
+            Moved(pointer, position);
+        }
+
+        /// <summary>手势移动或抬手：记下指针阶段和位置。</summary>
+        public static void Moved(string pointer, Vector2 position)
+        {
+            OwnedByCurrentTest();
+            s_pointer = pointer;
+            s_point = position;
+        }
+
+        // 联机用例没有调 Stop 的 TearDown：换了用例就丢掉上一个用例留下的记录。
+        private static void OwnedByCurrentTest()
+        {
+            string test = TestContext.CurrentContext.Test.FullName;
+            if (s_test == test)
+                return;
+            Clear();
+            s_test = test;
+        }
+
+        /// <summary>用例结束：把快照构造次数写进日志，停止逐帧记录并清空。</summary>
+        public static void Stop()
+        {
+            Debug.Log($"[Diagnostics] {TestContext.CurrentContext.Test.Name} 快照构造次数={Snapshots}");
+            Clear();
+        }
+
+        private static void Clear()
+        {
+            s_test = null;
+            if (s_recorder != null)
+                UnityEngine.Object.Destroy(s_recorder);
+            s_recorder = null;
+            s_frames.Clear();
+            s_scrollAtPress.Clear();
+            s_pointer = null;
+            s_point = null;
+            s_screenPointer = null;
+            s_pressHit = s_pressCell = s_pressItem = null;
+        }
+
+        /// <summary>构造一份快照（计数加一），格式为换行起头的多行文本，直接接在失败消息后面。</summary>
+        public static string Snapshot()
+        {
+            Snapshots++;
+            OwnedByCurrentTest();
+            s_sceneFrame = -1; // 按名找节点的分组按当前场景重取
+            if (s_recorder != null)
+                Record(); // 失败所在的这一帧也算进最近 5 帧
+            var fields = new[]
+            {
+                Field("屏幕尺寸", () => $"{Screen.width}×{Screen.height}"),
+                Field("首个射线命中", Hit),
+                Field("指针阶段", Phase),
+                Field("最近 5 帧", Frames),
+                Field("滚动（按下时→现在）", Scrolls),
+                Field("选中格", SelectedCell),
+                Field("在播动画", Animations),
+                Field("拿起棋子", PressedPiece),
+            };
+            return $"\n—— 诊断快照 #{Snapshots}（帧 {Time.frameCount}）——\n{string.Join("\n", fields)}";
+        }
+
+        // 快照在失败路径上构造：单个字段取值出错只写进这个字段，不盖掉原来的失败。
+        private static string Field(string name, Func<string> value)
+        {
+            try
+            {
+                return $"{name}：{value()}";
+            }
+            catch (Exception error)
+            {
+                return $"{name}：取值失败 {error.GetType().Name} {error.Message}";
+            }
+        }
+
+        private static string Hit()
+        {
+            if (s_point == null)
+                return NO_GESTURE;
+            var hits = FirstHit(s_point.Value);
+            return hits.Count == 0 ? $"{s_point.Value} 无命中" : $"{s_point.Value} → {Hierarchy(hits[0].gameObject.transform)}（共 {hits.Count} 个）";
+        }
+
+        private static string Phase()
+        {
+            if (s_point == null)
+                return NO_GESTURE;
+            var lifted = FlyItems().Where(item => !BlocksRaycasts(item)).Select(Hierarchy).ToArray();
+            string board = $"棋盘拿起中={(lifted.Length == 0 ? "无" : string.Join("、", lifted))}";
+            if (s_screenPointer == null)
+                return $"{s_pointer}；{board}";
+            var data = s_screenPointer.Data;
+            return $"{s_pointer}；按下对象={Name(data.pointerPress)}，拖动中={data.dragging}，拖动对象={Name(data.pointerDrag)}；{board}";
+        }
+
+        private static string Frames() => s_frames.Count == 0
+            ? NO_GESTURE
+            : string.Join("，", s_frames.Select(frame => $"#{frame.Frame} {frame.Delta * 1000:0.0}ms"));
+
+        private static string Scrolls()
+        {
+            if (s_point == null)
+                return NO_GESTURE;
+            var now = UnityEngine.Object.FindObjectsByType<ScrollRect>(FindObjectsSortMode.None);
+            var lines = s_scrollAtPress.Select(pair => pair.Key == null
+                    ? $"{pair.Value.Name} {pair.Value.Position}→已销毁"
+                    : $"{pair.Value.Name} {pair.Value.Position}→{ContentPosition(pair.Key)}")
+                .Concat(now.Where(scroll => !s_scrollAtPress.ContainsKey(scroll))
+                    .Select(scroll => $"{scroll.name} 按下后出现→{ContentPosition(scroll)}"))
+                .ToArray();
+            return lines.Length == 0 ? "无滚动容器" : string.Join("；", lines);
+        }
+
+        private static string SelectedCell()
+        {
+            var choose = SceneNodes("m_tfChoose", false, false).FirstOrDefault();
+            if (choose == null)
+                return "没有选中框节点";
+            if (!choose.activeInHierarchy)
+                return "无（选中框隐藏）";
+            var center = ScreenPoint(choose.transform);
+            var cell = Cells().OrderBy(node => Vector2.Distance(ScreenPoint(node.transform), center)).FirstOrDefault();
+            return cell == null ? $"选中框在 {center}，没有格子" : $"{cell.name}（选中框中心 {center}）";
+        }
+
+        private static string Animations()
+        {
+            var playing = (DOTween.PlayingTweens() ?? new List<Tween>())
+                .Select(tween => $"补间 {Describe(tween.target)} {tween.Elapsed(false):0.00}/{tween.Duration(false):0.00}s" +
+                                 (tween.Loops() == -1 ? "（无限循环）" : ""))
+                .Concat(UnityEngine.Object.FindObjectsByType<SpriteAnim>(FindObjectsSortMode.None)
+                    .Where(anim => anim.IsPlaying).Select(anim => $"帧动画 {anim.name}"))
+                .Concat(UnityEngine.Object.FindObjectsByType<PlayableDirector>(FindObjectsSortMode.None)
+                    .Where(director => director.state == PlayState.Playing)
+                    .Select(director => $"Director {director.name} {director.time:0.00}/{director.duration:0.00}s"))
+                .ToArray();
+            return playing.Length == 0 ? "无" : string.Join("；", playing);
+        }
+
+        private static string PressedPiece()
+        {
+            if (s_point == null)
+                return NO_GESTURE;
+            if (s_pressItem == null)
+                return $"按下点 {Name(s_pressHit)} 不在棋子上";
+            var parent = s_pressItem.transform.parent;
+            bool flying = parent != null && parent.name == "m_tfFly";
+            return $"{(s_pressCell == null ? "按下时已在飞行层的" : s_pressCell.name + " 按下时的")}棋子，" +
+                   $"父节点={(parent == null ? "无" : parent.name)}，收拢中={flying && BlocksRaycasts(s_pressItem.transform)}，" +
+                   $"拿起中={flying && !BlocksRaycasts(s_pressItem.transform)}";
+        }
+
+        private static List<RaycastResult> FirstHit(Vector2 position)
+        {
+            var hits = new List<RaycastResult>();
+            EventSystem.current?.RaycastAll(new PointerEventData(EventSystem.current) { position = position }, hits);
+            return hits;
+        }
+
+        private static IEnumerable<GameObject> Cells() => Enumerable.Range(0, int.MaxValue)
+            .Select(index => SceneNodes($"MergeCell{index}", true, false).FirstOrDefault()).TakeWhile(cell => cell != null);
+
+        private static IEnumerable<Transform> FlyItems() => SceneNodes("m_tfFly", false, false)
+            .SelectMany(fly => Named(fly, "m_rectItem")).Select(item => item.transform);
+
+        // 拿起时棋子不挡射线，松手收拢时恢复挡射线（MergeBoardCell.BeginDrag / SettleFrom）。
+        private static bool BlocksRaycasts(Transform item) => item.GetComponent<CanvasGroup>() is { blocksRaycasts: true };
+
+        private static Vector2 ContentPosition(ScrollRect scroll) => scroll.content == null ? Vector2.zero : scroll.content.anchoredPosition;
+
+        private static Vector2 ScreenPoint(Transform node)
+        {
+            var camera = node.GetComponentInParent<GraphicRaycaster>()?.eventCamera;
+            var world = node is RectTransform rect ? rect.TransformPoint(rect.rect.center) : node.position;
+            return RectTransformUtility.WorldToScreenPoint(camera, world);
+        }
+
+        private static string Name(GameObject node) => node == null ? "无" : node.name;
+
+        // 只用于在失败消息里写出命中节点在哪，不用来找节点。
+        private static string Hierarchy(Transform node)
+        {
+            var names = new List<string>();
+            for (var current = node; current != null; current = current.parent)
+                names.Add(current.name);
+            names.Reverse();
+            return string.Join("/", names);
+        }
+
+        // 每帧至多记一次：逐帧的 Update、按下和构造快照都会调到。
+        private static void Record()
+        {
+            if (s_frames.Count > 0 && s_frames.Last().Frame == Time.frameCount)
+                return;
+            if (s_frames.Count == FRAMES)
+                s_frames.Dequeue();
+            s_frames.Enqueue((Time.frameCount, Time.unscaledDeltaTime));
+        }
+
+        private sealed class FrameRecorder : MonoBehaviour
+        {
+            private void Update() => Record();
+        }
+    }
+}

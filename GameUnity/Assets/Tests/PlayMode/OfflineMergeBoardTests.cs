@@ -119,6 +119,7 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             MergeOrderRoles.OverrideForTests(null);
+            Diagnostics.Stop();
         }
     }
 
@@ -2035,7 +2036,7 @@ public sealed partial class OfflineMergeBoardTests
         var pointer = ScreenPointer.Press(CellCenter(cell), Find($"MergeCell{cell}"));
         var bag = Find("m_btnBag");
         pointer.MoveTo(ScreenCenter(bag));
-        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.Data.pointerCurrentRaycast.gameObject),
+        AssertTraced(ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.Data.pointerCurrentRaycast.gameObject),
             Is.EqualTo(bag), "拖至背包中心可命中");
         pointer.Release();
         yield return null;
@@ -2522,7 +2523,7 @@ public sealed partial class OfflineMergeBoardTests
         var deadline = Time.realtimeSinceStartup + seconds;
         while (!ready() && Time.realtimeSinceStartup < deadline)
             yield return null;
-        Assert.That(ready(), Is.True, expected);
+        AssertTraced(ready(), Is.True, expected);
     }
 
     /// <summary>模拟切后台（<paramref name="paused"/> 为 true）或回到前台：框架的驱动脚本把 OnApplicationPause 转给注册的监听。</summary>
@@ -2619,7 +2620,7 @@ public sealed partial class OfflineMergeBoardTests
         if (sourceCell == targetCell)
         {
             pointer.MoveTo(CellCenter(sourceCell) + Vector2.up * ScreenSize(source).y / 4);
-            Assert.That(Settling(), Is.EqualTo(!covered), "拖回原格前已越过阈值拿起");
+            AssertTraced(Settling(), Is.EqualTo(!covered), "拖回原格前已越过阈值拿起");
         }
         pointer.MoveTo(CellCenter(targetCell));
         pointer.Release();
@@ -2651,7 +2652,8 @@ public sealed partial class OfflineMergeBoardTests
             return ScreenPointer.Press(center, target);
 
         var board = Find("m_gridBoard");
-        Assert.That(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
+        Diagnostics.Moved($"MergeCell{cell} 被盖住时按下前", center);
+        AssertTraced(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
         return ScreenPointer.Press(center, target, beneath: board);
     }
 
@@ -2701,19 +2703,22 @@ public sealed partial class OfflineMergeBoardTests
             data.pointerClick = click;
             data.rawPointerPress = target;
             data.pointerDrag = ExecuteEvents.GetEventHandler<IDragHandler>(target);
+            var pointer = new ScreenPointer(data, beneath);
+            Diagnostics.Pressed($"ScreenPointer#{pointerId} 按下", position, target, pointer);
             // 格子和其中的棋子各有一份手势监听：按在棋子上由棋子接收，算命中这一格。
             if (expected != null)
-                Assert.That(new[] { data.pointerDrag, click }.Any(handler =>
+                AssertTraced(new[] { data.pointerDrag, click }.Any(handler =>
                         handler != null && handler.transform.IsChildOf(expected.transform)), Is.True,
                     $"按下点 {position} 应命中 {expected.name}，实际命中 {target?.name}");
             if (data.pointerDrag != null)
                 ExecuteEvents.Execute(data.pointerDrag, data, ExecuteEvents.initializePotentialDrag);
-            return new ScreenPointer(data, beneath);
+            return pointer;
         }
 
         public void MoveTo(Vector2 position)
         {
             var data = Data;
+            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 移动", position);
             data.delta = position - data.position;
             data.position = position;
             data.pointerCurrentRaycast = Raycast(position, m_beneath);
@@ -2742,6 +2747,7 @@ public sealed partial class OfflineMergeBoardTests
         public void Release()
         {
             var data = Data;
+            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 抬手", data.position);
             data.pointerCurrentRaycast = Raycast(data.position, m_beneath);
             var current = data.pointerCurrentRaycast.gameObject;
             bool isClick = data.pointerClick != null && data.eligibleForClick &&
