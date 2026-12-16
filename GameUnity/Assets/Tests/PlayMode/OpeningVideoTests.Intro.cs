@@ -285,6 +285,28 @@ public sealed partial class OpeningVideoTests
         yield return null;
     }
 
+    /// <summary>真实播完：窗口开始淡出（窗口还在）时音乐音量已恢复，不等窗口关闭。</summary>
+    [UnityTest]
+    public IEnumerator OpeningVideoRestoresTheMusicWhenTheFadeStartsAfterCompletion() =>
+        Run(OnBoard(() => MusicRestoredWhenTheFadeStarts(ReachLastFrame), play: false));
+
+    /// <summary>真实跳过：窗口开始淡出（窗口还在）时音乐音量已恢复，不等窗口关闭。</summary>
+    [UnityTest]
+    public IEnumerator OpeningVideoRestoresTheMusicWhenTheFadeStartsAfterSkip() =>
+        Run(OnBoard(() => MusicRestoredWhenTheFadeStarts(SkipOnceShown), play: false, skipDelay: 1000));
+
+    private static IEnumerator MusicRestoredWhenTheFadeStarts(Func<IEnumerator> end)
+    {
+        float before = SetKnownVolume();
+        Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True);
+        yield return WaitFor(Playing, "开场视频出画面并开始播放", 20);
+        Assert.That(GameModule.AudioModule.MusicVolume, Is.LessThanOrEqualTo(0.0002f), "播放期间音乐音量压到最小");
+        yield return end();
+        yield return WaitFor(Fading, "结束后窗口开始淡出", 10);
+        Assert.That(Present(), Is.True, "窗口还在");
+        Assert.That(GameModule.AudioModule.MusicVolume, Is.EqualTo(before), "淡出开始时音乐音量已恢复");
+    }
+
     /// <summary>
     /// 入场一直完不成（补间被冻住）：窗口淡出完仍在拦截输入，到 <see cref="OpeningVideoUI.CLOSE_TIMEOUT_SECONDS"/> 才直接关闭，
     /// 不提前也不卡死；关闭时棋盘收到终态。超时用不受缩放的真实时间，直接等满，约 2.5 秒。
