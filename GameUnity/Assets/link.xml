@@ -5,4 +5,6 @@
   <!-- Spine 弹窗等资源用到的 SkeletonDataAsset、SpineAtlasAsset、SkeletonAnimation、SkeletonSubmeshGraphic（#192）。 -->
   <assembly fullname="spine-unity" preserve="all"/>
   <assembly fullname="spine-csharp" preserve="all"/>
+  <!-- 开场视频：VideoClip 只由 AB 资源引用，热更代码里的 VideoPlayer 对裁剪器不可见（#474）。 -->
+  <assembly fullname="UnityEngine.VideoModule" preserve="all"/>
 </linker>

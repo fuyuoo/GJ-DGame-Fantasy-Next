@@ -15,6 +15,7 @@ YooAsset 收集配置在 `GameUnity/Assets/Editor/AssetBundleCollector/AssetBund
 | 窗口 prefab | `Assets/BundleAssets/UI/` | 窗口 prefab 不嵌进其他 prefab，DGame 按地址单独加载 |
 | 字体 | `Assets/BundleAssets/Fonts/` | |
 | 音效 | `Assets/BundleAssets/Audios/` | 经音效配置表按地址加载（`SoundConfigMgr`），不靠 GUID 引用；文件名沿用来源 |
+| 视频 | `Assets/BundleAssets/Videos/` | 地址是文件名，由配置表指定（开场视频见 `TbFuncParamConfig.OpeningVideoAddress`）；`link.xml` 已保留 `UnityEngine.VideoModule` |
 | 特效、Spine | `Assets/BundleAssets/Effects/` 或对应功能目录 | 先核对收集分组再放 |
 | 特效依赖的材质、贴图、着色器、序列帧图、Timeline 与 Legacy 动画 | `Assets/AssetArt/Effects/`（`Materials`、`Textures`、`Shaders`、`Timelines`、`Animations`） | 不在收集范围，只随特效 Prefab 作依赖打包、不占地址；`01.mat`、`fx_energy` 这类泛名或与界面图同名的资源放这里不撞地址 |
 | TMP 字体资产、精灵资产与材质预设 | `Assets/AssetArt/TMP/` | 只随界面 Prefab 作依赖打包、不占地址：精灵图是 Multiple，不符合 UIRaw 约定；字体资产与 `BundleAssets/Fonts` 里的 ttf 同名，放进去会撞地址。迁入后字体资产的字体源改指本工程 ttf，精灵资产挂在文字组件上，不改 `TMP Settings` |

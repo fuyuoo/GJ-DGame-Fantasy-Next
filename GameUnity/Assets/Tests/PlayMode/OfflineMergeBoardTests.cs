@@ -2161,6 +2161,8 @@ public sealed partial class OfflineMergeBoardTests
             yield return SceneManager.LoadSceneAsync("GameStart");
         // 等登录窗口画过一帧：没画过的 Graphic 深度为 -1，射线检测跳过它，刚进 Play 就点会落空。
         yield return WaitFor(() => Exists("m_btnGm") && Find("m_btnGm").GetComponent<Graphic>().depth >= 0, "默认打开登录窗口", 30);
+        // 开场视频 18 秒：现有联机、离线用例开局前预置“已播放”，不被视频拖慢；只有开场视频用例自己置 0 并还原。
+        LoginSaveData.Get.OpeningVideoPlayed = 1;
     }
 
     /// <summary>从 GM 面板打开离线棋盘页，等页面打开、图标加载完成。</summary>

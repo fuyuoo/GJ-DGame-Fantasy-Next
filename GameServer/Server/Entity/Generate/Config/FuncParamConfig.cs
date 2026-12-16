@@ -45,6 +45,8 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         DefaultMaleModelID = _buf.ReadInt();
         DefaultFemaleModelID = _buf.ReadInt();
         DefaultGunFashionID = _buf.ReadInt();
+        OpeningVideoAddress = _buf.ReadString();
+        OpeningVideoSkipDelay = _buf.ReadInt();
     }
 
     public static FuncParamConfig DeserializeFuncParamConfig(ByteBuf _buf)
@@ -148,6 +150,14 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
     /// 默认武器ID
     /// </summary>
     public int DefaultGunFashionID;
+    /// <summary>
+    /// 开场视频资源地址（热更资源包内的可寻址名，不带扩展名），换视频改此值
+    /// </summary>
+    public string OpeningVideoAddress;
+    /// <summary>
+    /// 开场视频“跳过”按钮延迟出现时间(毫秒)
+    /// </summary>
+    public int OpeningVideoSkipDelay;
 
     public const int __ID__ = -1155611477;
     public override int GetTypeId() => __ID__;
@@ -182,6 +192,8 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         other.DefaultMaleModelID = DefaultMaleModelID;
         other.DefaultFemaleModelID = DefaultFemaleModelID;
         other.DefaultGunFashionID = DefaultGunFashionID;
+        other.OpeningVideoAddress = OpeningVideoAddress;
+        other.OpeningVideoSkipDelay = OpeningVideoSkipDelay;
     }
 
 
@@ -233,6 +245,8 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         + "DefaultMaleModelID:" + DefaultMaleModelID + ","
         + "DefaultFemaleModelID:" + DefaultFemaleModelID + ","
         + "DefaultGunFashionID:" + DefaultGunFashionID + ","
+        + "OpeningVideoAddress:" + OpeningVideoAddress + ","
+        + "OpeningVideoSkipDelay:" + OpeningVideoSkipDelay + ","
         + "}";
     }
 }

@@ -133,6 +133,14 @@ public partial class TbFuncParamConfig
     /// 默认武器ID
     /// </summary>
      public static int DefaultGunFashionID => Instance._data.DefaultGunFashionID;
+    /// <summary>
+    /// 开场视频资源地址（热更资源包内的可寻址名，不带扩展名），换视频改此值
+    /// </summary>
+     public static string OpeningVideoAddress => Instance._data.OpeningVideoAddress;
+    /// <summary>
+    /// 开场视频“跳过”按钮延迟出现时间(毫秒)
+    /// </summary>
+     public static int OpeningVideoSkipDelay => Instance._data.OpeningVideoSkipDelay;
     
     public void ResolveRef(Tables tables)
     {

@@ -59,8 +59,16 @@ namespace GameLogic
 			m_textVersion.text = GameModule.ResourceModule.GetPackageVersion();
 		}
 
+		// 首屏入口成对显隐：登录按钮与其下的“游客进入”，账号弹窗打开和认证后待开始时都隐藏。
+		private void ShowFirstScreenEntries(bool visible)
+		{
+			m_btnOpenLogin.gameObject.SetActive(visible);
+			m_btnGuestEnter.gameObject.SetActive(visible);
+		}
+
 		private void RefreshLoginText()
 		{
+			m_textGuestEnter.text = G.R(51000237);
 			m_textOpenLogin.text = m_textLogin.text = G.R(51000210);
 			m_textAccountTitle.text = G.R(51000211);
 			m_textAccountLabel.text = G.R(51000212);
@@ -131,8 +139,15 @@ namespace GameLogic
 
 		private partial void OnClickOpenLoginBtn()
 		{
-			m_btnOpenLogin.gameObject.SetActive(false);
+			ShowFirstScreenEntries(false);
 			m_goAccountNode.SetActive(true);
+		}
+
+		private partial void OnClickGuestEnterBtn()
+		{
+			if (LoginNetMgr.Instance.LoggingIntoGame)
+				return;
+			GameModule.OpenOfflineMergeBoard();
 		}
 
 		private partial void OnClickAgeTipsBtn()
@@ -208,7 +223,7 @@ namespace GameLogic
 		{
 			LoginNetMgr.Instance.CancelLogin();
 			m_goAccountNode.SetActive(false);
-			m_btnOpenLogin.gameObject.SetActive(true);
+			ShowFirstScreenEntries(true);
 		}
 
 		private bool CanSubmitForm()
@@ -239,7 +254,7 @@ namespace GameLogic
 		private void OnLoginAuthSuccess()
 		{
 			m_goAccountNode.SetActive(false);
-			m_btnOpenLogin.gameObject.SetActive(false);
+			ShowFirstScreenEntries(false);
 			m_goLoginReady.SetActive(true);
 			m_btnUser.gameObject.SetActive(true);
 			RefreshServerInfo();

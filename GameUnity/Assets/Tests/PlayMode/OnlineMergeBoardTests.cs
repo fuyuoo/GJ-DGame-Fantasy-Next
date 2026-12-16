@@ -838,7 +838,7 @@ public sealed partial class OnlineMergeBoardTests
     public void DisposeAbandonedTest() => DisposeAbandoned();
 
     /// <summary>读取隔离 Fantasy 的端口、回到登录页、装上联机夹具后执行一个场景，结束时（含失败）清理夹具。</summary>
-    private static IEnumerator PlayOnline(Func<OnlineFixture, IEnumerator> scenario)
+    internal static IEnumerator PlayOnline(Func<OnlineFixture, IEnumerator> scenario)
     {
         const string fixture = "Library/DGame.MergeBoard.OnlineFixture";
         if (!File.Exists(fixture))
@@ -1797,7 +1797,7 @@ public sealed partial class OnlineMergeBoardTests
     /// 联机夹具：把登录指向隔离 Fantasy，记下收发的报文、服务器确认与页面提交，结束时恢复登录配置并重置联机会话。
     /// 场景按需打开三个报文干预：<see cref="WrongVersion"/>、<see cref="HoldFirstConfirmation"/>、<see cref="CorruptFirstRecoveryDigest"/>。
     /// </summary>
-    private sealed class OnlineFixture : IDisposable
+    internal sealed class OnlineFixture : IDisposable
     {
         private readonly int m_authPort;
         private readonly int m_gatePort;
@@ -2188,7 +2188,7 @@ public sealed partial class OnlineMergeBoardTests
         release?.Invoke();
     }
 
-    private static IMergeBoardSession OnlineSession() => (IMergeBoardSession)typeof(GameModule)
+    internal static IMergeBoardSession OnlineSession() => (IMergeBoardSession)typeof(GameModule)
         .GetProperty("OnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null); // redline-ok: 反射只用于取得被测联机会话，不用于断言
 
     /// <summary>
