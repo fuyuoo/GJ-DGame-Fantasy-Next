@@ -1,6 +1,6 @@
 """pre-merge red-line scan. RULES is the only place that describes each rule; the docs link here.
 
-The rules are the mechanically checkable parts of the root AGENTS.md「共享玩法红线」, the UI binding rule in
+The rules are the mechanically checkable parts of docs/agents/shared-gameplay.md, the UI binding rule in
 GameUnity/AGENTS.md and the test rules in docs/agents/coding-standards.md; ordering, event order and digest
 coverage stay with review.
 """
@@ -123,7 +123,7 @@ def scan(context):
                  + ("可在行尾加 `// redline-ok: <原因>` 豁免。" if rule.waivable else "不可豁免。")
                  for rule in RULES if rule in hit]
         raise WorkflowError("Red lines in shared gameplay core, UI scripts and Unity tests "
-                            "(AGENTS.md, GameUnity/AGENTS.md, coding-standards.md):\n"
+                            "(docs/agents/shared-gameplay.md, GameUnity/AGENTS.md, coding-standards.md):\n"
                             + "\n".join(line for _, line in violations)
                             + "\n\n规则说明：\n" + "\n".join(notes))
     return {"sharedFiles": len(sources[SHARED]), "testFiles": len(sources[TESTS]), "uiFiles": len(sources[UI])}

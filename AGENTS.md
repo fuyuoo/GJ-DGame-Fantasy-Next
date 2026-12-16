@@ -30,7 +30,7 @@
 ## 授权边界
 
 - 普通源码、文档和只读检查可按用户任务直接执行。
-- 删除文件、覆盖已有配置或资源、修改包依赖、修改 ProjectSettings、切换平台、真实构建、导表写入生产目录、发布、提交或推送前，必须明确目标和范围；已有计划或预览不等于已授权执行。各入口的授权见「Matt 工作流衔接」。
+- 删除文件、覆盖已有配置或资源、修改包依赖、修改 ProjectSettings、切换平台、真实构建、导表写入生产目录、发布、提交或推送前，必须明确目标和范围；已有计划或预览不等于已授权执行。各入口的授权见 [入口授权](docs/agents/matt-workflow.md#入口授权)。
 - Unity 写入先明确本工程内的目标、输入和影响范围；支持 `dry_run` 时使用原生命令预览。普通对象、组件及资源操作按用户任务和已有授权直接通过 MCP 或 CLI 执行；删除、覆盖、设置、依赖、平台和真实构建遵守上一条授权要求。使用 Workflow 时才执行其 preview、approve、apply 流程；命令超时后先查询真实状态，不自动重放。
 - Luban 生产导表使用 `python .agents/scripts/workflow.py luban preview`、`approve`、`apply`；`validate` 和隔离回归不会写入生产目录。
 - 无法连接当前 DGame Editor、缺少工具或测试没有可运行用例时，记录 blocked 和原因，不使用其他工程或旧结果替代。
@@ -52,17 +52,12 @@ Claude Code 命中已注册技能时先用 Skill 工具加载，未注册时按�
 | `GameUnity/` 业务代码、UI、场景表现、资源、断网续玩、GM 离线游玩、Unity 热更新 | [dgame-dev](.agents/skills/dgame-dev/SKILL.md)，细分入口见 [GameUnity/AGENTS.md](GameUnity/AGENTS.md) |
 | `GameServer/` 认证、会话、Game Scene、持久化、服务端热更新 | [fantasy](.agents/skills/fantasy/SKILL.md)，细分入口见 [GameServer/AGENTS.md](GameServer/AGENTS.md) |
 | Fantasy 实体、ECS、协议、消息处理器、服务器间通信、Roaming、HTTP、数据库、分布式运行时；适用于 `GameServer/`、`GameUnity/Assets/Scripts/HotFix/Fantasy-Next.Unity/`、`GameUnity/Assets/Scripts/HotFix/GameLogic/` 和协议工具链 | [fantasy](.agents/skills/fantasy/SKILL.md) 及对应 reference |
-| 把 Fantasy 接入新的 .NET 项目或解决方案 | [fantasy-setup](.agents/skills/fantasy-setup/SKILL.md) |
-| 新增一条协议消息（定义、导出、两端处理器） | [fantasy-add-message](.agents/skills/fantasy-add-message/SKILL.md) |
-| Unity 客户端的连接、推送处理、程序集登记 | [fantasy-unity](.agents/skills/fantasy-unity/SKILL.md) |
-| 共享玩法与 Headless：`GameUnity/Packages/com.dgame.shared-gameplay`（Unity 内嵌包，服务端与 Headless 经 `GameShared/` 编译同一组文件）、`GameHeadless/` | 框架设计第 2 节与下方「共享玩法红线」：同一套 C# 指令处理器和只读查询，Headless 用固定输入验证状态与事件；接入某一端时叠加该端技能 |
+| 接入新 .NET 项目；新增协议消息；Unity 客户端的连接、推送、程序集登记 | 分别读 `fantasy-setup`、`fantasy-add-message`、`fantasy-unity`（`.agents/skills/<名>/SKILL.md`） |
+| 共享玩法与 Headless：`GameUnity/Packages/com.dgame.shared-gameplay`（服务端与 Headless 经 `GameShared/` 编译同一组文件）、`GameHeadless/` | **必读** [共享玩法红线](docs/agents/shared-gameplay.md)；另读框架设计第 2 节，接入某一端时叠加该端技能 |
 | 双端联动：登录同步、断线补发、指令确认、快照恢复、跨端热更新 | dgame-dev 与 fantasy 同时读取，加框架设计第 6 节；改协议再读 fantasy-add-message |
 | 配置表、Excel、导表脚本、`GameConfig/` 数据、ConfigSystem 排查 | [luban-dev](.agents/skills/luban-dev/SKILL.md)；运行时消费再读 dgame-dev |
 | 需要连接 Unity Editor / Player：场景、Prefab、组件、资源、编译、测试、构建预检 | [unity-cli](.agents/skills/unity-cli/SKILL.md)；纯源码或文档任务不连 Editor |
-| 新功能或功能变更从想法推进到 spec 与 tickets（用户入口） | [feature-design](.agents/skills/feature-design/SKILL.md) |
-| 按已发布 spec 实现并做设计对齐（用户入口，新对话） | [feature-build](.agents/skills/feature-build/SKILL.md) |
-| 复盘、架构优化、巡检、分诊后开 PR 合并到 main（用户入口，新对话） | [repo-maintain](.agents/skills/repo-maintain/SKILL.md) |
-| 多线并行调度（用户入口，新对话） | [dispatch](.agents/skills/dispatch/SKILL.md) |
+| 用户入口（各在新对话运行）：`/feature-design`、`/feature-build`、`/repo-maintain`、`/dispatch` | 见下方「Matt 工作流衔接」 |
 
 ### 游戏数据驱动
 
@@ -70,13 +65,7 @@ Claude Code 命中已注册技能时先用 Skill 工具加载，未注册时按�
 
 ### 共享玩法红线
 
-共享玩法核心由 Unity、Fantasy、Headless 三端执行同一份源码，任何一端结果不同都会触发快照恢复。修改共享核心时：
-
-- 不用 `float`、`double`、`decimal`，不引入定点数库。比例、概率用整数万分比（`10000` = 100%），中间值用 `long`，默认向下取整；需要向上取整时在 spec 写明。多个加成先相加再乘一次。
-- 时间只取指令携带的逻辑时间，随机只用存档种子与指令序号派生的整数 PRNG；不读系统时间、`Guid`、`System.Random` 或任何 Unity API（程序集 `noEngineReferences`）。
-- 遍历字典和集合先按确定键排序；事件按发生顺序发出；状态摘要覆盖全部玩法状态。
-- 规则配置使用共享核心自有的只读类型，由宿主从 Luban 生成表转换；共享核心不引用 Luban、Fantasy 或 UnityEngine。
-- 每条规则至少有一组成功和一组拒绝的 Headless 固定用例，进入 `verify --profile pre-merge` 回放比较。
+三端（Unity、Fantasy、Headless）执行同一份共享核心源码，结果不一致会触发快照恢复。要点：不用浮点数（比例用整数万分比）、时间与随机只取指令携带的逻辑时间和存档种子、遍历按确定键排序、核心不引用 Luban / Fantasy / UnityEngine。完整规则见 [docs/agents/shared-gameplay.md](docs/agents/shared-gameplay.md)。
 
 ### 任务等级
 
@@ -132,6 +121,11 @@ GitHub Issues on `fuyuoo/GJ-DGame-Fantasy-Next`（始终传 `-R fuyuoo/GJ-DGame-
 
 ### Matt 工作流衔接
 
-日常用四个入口，各在新对话运行：三个功能入口 `/feature-design` 从想法推进到已发布的 spec 与 tickets，`/feature-build #<spec>` 串行实现并做设计对齐，`/repo-maintain #<spec> <分支>` 复盘、架构优化、巡检、分诊后开 PR 合并到 `main`；多线并行时另加 `/dispatch`，在主 checkout 的 `main` 上调度各条开发线（规则见 [matt-workflow「调度」](docs/agents/matt-workflow.md#调度)）。入口负责编排和与用户对话。自成一体、读取量大的模块（单张票的实现、复盘、架构探查、发布前评审、全库检索）交给全新上下文的子代理，只传指针、只收摘要；几行就能完成的修正或单条命令由主对话直接做，因为每个子代理都要从头读一遍上下文。内部按原文执行 Matt 的 `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement-spec`，收尾执行 `/retro` 与 `/improve-codebase-architecture`，均读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)。
+日常用四个入口，各在新对话运行，技能在 `.agents/skills/<名>/SKILL.md`：
 
-- **授权**：在 `/feature-design` 中确认发布，即授权把设计文档提交并推送到 `main`，只限文档；调用 `/feature-build` 即授权在集成分支上自动提交，以及 spec 与 tickets 范围内的 Luban 生产导表（`luban preview`、`approve`、`apply`），不授权推送；调用 `/repo-maintain` 即授权推送工作分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的工作分支。调用 `/dispatch` 即授权调度代用户：回答各线的判断题和确认请求，包括 feature-design 的发布确认与 repo-maintain 的合入时机；代确认包依赖修改、ProjectSettings 修改、切平台、真实构建、内测范围内的补丁投放，以及 feature-build 范围外的生产导表，每次记进 issue（谁、何时、范围），导表审批写 `--by "对话 #<issue>"`，issue 里注明“调度代用户确认”；安排会话把规则改动提交并推送到 `main`。对外公开发布和 matt-workflow「调度」第 3 条所列须用户本人的事项除外；调度自己不提交、不推送、不改仓库文件。其他情况不自动提交或推送。
+- `/feature-design`：从想法推进到已发布的 spec 与 tickets。
+- `/feature-build #<spec>`：串行实现并做设计对齐。
+- `/repo-maintain #<spec> <分支>`：复盘、架构优化、巡检、分诊后开 PR 合并到 `main`。
+- `/dispatch`：多线并行时在主 checkout 的 `main` 上调度各条开发线。
+
+入口负责编排和与用户对话；读取量大的模块交给全新上下文的子代理，只传指针、只收摘要，几行能完成的修正由主对话直接做。内部按原文执行的 Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)；各入口的授权范围见其中[「入口授权」](docs/agents/matt-workflow.md#入口授权)，未列明的情况不自动提交或推送。
