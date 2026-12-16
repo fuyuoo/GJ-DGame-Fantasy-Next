@@ -132,7 +132,8 @@ namespace GameLogic
             var session = (OfflineMergeBoardSession)OfflineMergeBoard;
             session.Load();
             UIModule.ShowWindow<GmMergeBoardUI>(session);
-            OpeningVideo.PlayIfNeeded();
+            if (UIModule.GetWindow<GmMergeBoardUI>() is MergeBoardUI board)
+                OpeningVideo.PlayIfNeeded(board);
         }
 
         private static OnlineMergeBoardSession s_onlineMergeBoard;

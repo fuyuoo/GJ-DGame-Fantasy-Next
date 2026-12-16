@@ -78,6 +78,9 @@ namespace GameLogic
         /// <summary>第 <paramref name="index"/> 格。</summary>
         public MergeBoardCell Cell(int index) => m_cells[index];
 
+        /// <summary>已创建的格子数；第一次显示前为 0。</summary>
+        public int CellCount => m_cells.Count;
+
         /// <summary>每帧推进拿起棋子的跟手平滑（不受时间缩放影响）。</summary>
         public void Tick(float unscaledDeltaTime)
         {

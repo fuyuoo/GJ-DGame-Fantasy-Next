@@ -94,7 +94,9 @@ public sealed class OpeningVideoOnlineTests
         drag.Release();
         yield return null;
         yield return PressAndRelease(ScreenCenter(Find("m_btnBag")), "背包入口");
-        yield return PressAndRelease(ScreenCenter(Find("m_btnShop")), "商城入口");
+        // 商城入口在顶栏里：视频期间棋盘藏起来，顶栏在屏外上方（开局入场的起点），根本点不到。
+        Assert.That(((MergeBoardUI)ui.GetWindow<MergeBoardUI>()).Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Hidden),
+            "视频期间顶栏与商城入口藏在屏外");
         yield return WaitFrames(10);
         Assert.That(session.State, Is.SameAs(state), "棋盘快照没变");
         Assert.That(session.State.Cells[pair.Source], Is.EqualTo(state.Cells[pair.Source]), "源格棋子还在");

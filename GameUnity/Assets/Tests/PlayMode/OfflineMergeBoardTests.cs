@@ -24,7 +24,7 @@ public sealed partial class OfflineMergeBoardTests
     internal static readonly Type s_sessionType =
         typeof(IMergeBoardSession).Assembly.GetType("GameLogic.OfflineMergeBoardSession", true);
     // 截图与取样报告的输出目录：存在时才写，作为验收附件。
-    private const string SCREENSHOT_DIRECTORY = "Library/DGame.MergeBoard.Screenshots";
+    internal const string SCREENSHOT_DIRECTORY ="Library/DGame.MergeBoard.Screenshots";
 
     /// <summary>断言用到的文本表 ID。界面逻辑里的同名常量是私有的，测试程序集看不到。</summary>
     internal static class Texts
@@ -2161,7 +2161,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return SceneManager.LoadSceneAsync("GameStart");
         // 等登录窗口画过一帧：没画过的 Graphic 深度为 -1，射线检测跳过它，刚进 Play 就点会落空。
         yield return WaitFor(() => Exists("m_btnGm") && Find("m_btnGm").GetComponent<Graphic>().depth >= 0, "默认打开登录窗口", 30);
-        // 开场视频 18 秒：现有联机、离线用例开局前预置“已播放”，不被视频拖慢；只有开场视频用例自己置 0 并还原。
+        // 开场视频约 17 秒：现有联机、离线用例开局前预置“已播放”，不被视频拖慢；只有开场视频用例自己置 0 并还原。
         LoginSaveData.Get.OpeningVideoPlayed = 1;
     }
 
@@ -2674,8 +2674,9 @@ public sealed partial class OfflineMergeBoardTests
     /// 按真实时间间隔连拍 <paramref name="count"/> 帧，存为 <c>{prefix}-01</c>、<c>{prefix}-02</c>……；
     /// 第一帧立即拍。截图目录不存在时仍按间隔等、只是不存图，所以只为取图的连拍（连同为它降的速）由调用方在
     /// <see cref="Shooting"/> 时才执行；连拍期间顺带采样的用例，不取图时改为逐帧采样。
+    /// 相机都画到 <paramref name="target"/> 时（如固定分辨率的取图）传它，存的是纹理而不是 Game 视图。
     /// </summary>
-    internal static IEnumerator CaptureSequence(string prefix, int count, float interval)
+    internal static IEnumerator CaptureSequence(string prefix, int count, float interval, RenderTexture target = null)
     {
         var start = Time.realtimeSinceStartup;
         for (int i = 0; i < count; i++)
@@ -2683,7 +2684,7 @@ public sealed partial class OfflineMergeBoardTests
             while (Time.realtimeSinceStartup < start + i * interval)
                 yield return null;
             Debug.Log($"[CaptureSequence] {prefix}-{i + 1:00} t={Time.realtimeSinceStartup - start:0.000}s");
-            yield return Capture($"{prefix}-{i + 1:00}");
+            yield return target == null ? Capture($"{prefix}-{i + 1:00}") : CaptureTarget(target, $"{prefix}-{i + 1:00}");
         }
     }
 
