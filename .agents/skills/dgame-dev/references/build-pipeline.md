@@ -65,7 +65,7 @@ DGame 的构建统一收口在 `DGame.ReleaseTools`（`GameUnity/Assets/DGame/Ed
 | `build_android` | `AutoBuildAndroid` | 自动 |
 | `build_android_manual` | `BuildAndroidWithVersion` | `-version` |
 
-Android 整版补丁不走 AB-only 菜单、`BuildAndroidAB*`、`build_ab_android_*` 或构建窗口：补丁 AB 用 `Tools/BuildTools/Build-InviteAndroid.ps1 -AssetBundlesOnly` 打（同一份内测配置、底包快照的 AOT 字节），发布号、签名、核对与入口切换只经 `Tools/BuildTools/Publish-AndroidPatch.ps1`，见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#6-android-补丁发布)第 6 节。`CopyStreamingAssetsFiles` 拒绝指向带 `dgame-patch-store.marker` 的补丁发布目录（`ReleaseTools.IsPatchStore`）。
+Android 整版补丁不走 AB-only 菜单、`BuildAndroidAB*`、`build_ab_android_*` 或构建窗口：补丁 AB 用 `Tools/BuildTools/Build-InviteAndroid.ps1 -AssetBundlesOnly` 打（同一份内测配置、底包快照的 AOT 字节），发布号、签名、核对（含规则：候选 PlayVersion 须等于底包快照，B3 改规则加 `-AllowRuleChange`）与入口切换只经 `Tools/BuildTools/Publish-AndroidPatch.ps1`，见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#6-android-补丁发布)第 6 节。`CopyStreamingAssetsFiles` 拒绝指向带 `dgame-patch-store.marker` 的补丁发布目录（`ReleaseTools.IsPatchStore`）。
 
 这些批处理会先调生产转表。内测 Android 包不走它们：`Tools/BuildTools/Build-InviteAndroid.ps1` 把 Luban 内测变体导到仓库外、只注入认证入口，再在本线 Editor 里以 `ReleaseTools.BuildAll(config)` 显式传参（Android、Release、隔离输出），见[出包检查清单](../../../../docs/design/系统/热更与出包/出包检查清单.md#5-android-内测包)。
 
@@ -97,7 +97,7 @@ Android 整版补丁不走 AB-only 菜单、`BuildAndroidAB*`、`build_ab_androi
 - 自动：`GetBuildPackageVersion()` → `UpdateSettings.GetBuildPackageVersion()`，格式 `yyyy-MM-dd-分钟段`（每 10 分钟一段）。
 - 手动：命令行 `-version` 传入，作为 YooAsset `PackageVersion`。
 
-版本号最终写入 `BuildInternal` 的 `BuildParameters.PackageVersion`，决定 YooAsset 清单版本。
+版本号最终写入 `BuildInternal` 的 `BuildParameters.PackageVersion`，决定 YooAsset 清单版本。Android 整版补丁的发布号由 `-PackageVersion` 显式给出，Preview 拒绝时间段发布号和手动版本模式。
 
 ## AssetBundle 构建要点（BuildInternal）
 
@@ -111,7 +111,7 @@ Android 整版补丁不走 AB-only 菜单、`BuildAndroidAB*`、`build_ab_androi
 ## Jenkins 落地
 
 1. 节点安装对应 Unity 版本，改 `path_define` 的 `WORKSPACE`/`UNITYEDITOR_PATH`。
-2. 拉取代码后调用对应 `build_*` 脚本；脚本先转表再启动 Unity。所有当前完整构建入口都不会自动执行 `GenerateAll`，首包或 AOT/泛型引用变化时需在流水线中显式执行。AB-only 构建仅用于 AOT 未变化的资源热更。
+2. 拉取代码后调用对应 `build_*` 脚本；脚本先转表再启动 Unity。所有当前完整构建入口都不会自动执行 `GenerateAll`，首包或 AOT/泛型引用变化时需在流水线中显式执行。AB-only 构建仅用于 AOT 未变化的资源热更，Android 整版补丁不走这些批处理（见上文 Android 整版补丁一段）。
 3. `-quit` 后用退出码判断成功失败并归档 `BUILD_LOGFILE`；Windows 脚本通过 `run_unity_with_log.ps1` 将 Unity 日志实时输出到控制台并同步写入 UTF-8 日志文件，且保留 Unity 原始退出码。当前所有 Windows `.bat` 在成功或失败后都会 `pause`，避免本地双击运行时窗口直接关闭。
 4. 需要刷新 HybridCLR 生成产物时，确认对应入口会执行 GenerateAll，或在构建前显式执行；BuildPlayer 仍负责生成裁剪 AOT 产物。
 
