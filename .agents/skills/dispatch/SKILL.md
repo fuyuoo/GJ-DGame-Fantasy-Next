@@ -45,7 +45,7 @@ git branch --show-current
    | 会话与状态 | 会话列表工具，按工作目录对到 checkout；运行中、空闲或已归档 |
    | 下一步 | 由前几列推出：等哪张票、该同步、该合入、等谁回复 |
 
-3. **`main` 变化**：`git fetch origin`；`origin/main` 与台账的 main 基准不同时，用 `git log --first-parent --format="%h %s" <基准>..origin/main` 列出新合入，标出不经入口的（不是某条线 feature-build 或定期维护的 PR）。对每条在跑的线试合并 `git merge-tree --write-tree --name-only origin/main <分支>`（退出码 1 为有冲突，输出冲突文件），再比新合入改的文件（`git diff --name-only <基准> origin/main`）与该线改过的文件（`git diff --name-only origin/main...<分支>`）；有冲突或重叠的线，发消息让它在当前票提交后、派下一张票前同步 `main`。然后把基准改成新的 `origin/main`。
+3. **`main` 变化**：`git fetch origin`；`origin/main` 与台账的 main 基准不同时，用 `git log --first-parent --format="%h %s" <基准>..origin/main` 列出新合入，标出入口外合入（口径见 feature-build 第 1 步「基线」）：有就通知各在跑的线在票间同步 `main`（之后开工的 spec 由 feature-build 在起点重跑基线门槛）。对每条在跑的线试合并 `git merge-tree --write-tree --name-only origin/main <分支>`（退出码 1 为有冲突，输出冲突文件），再比新合入改的文件（`git diff --name-only <基准> origin/main`）与该线改过的文件（`git diff --name-only origin/main...<分支>`）；有冲突或重叠的线，发消息让它在当前票提交后、派下一张票前同步 `main`。然后把基准改成新的 `origin/main`。
 4. **偏离预估**：票耗时取关闭时间减前一张票的关闭时间（第一张从集成分支首个提交算）；预估取本 spec 已关票耗时的中位数，还没有关票时取上一个已合入 spec 的中位数。当前票已用时超过预估 2 倍就预警，附推荐的提速方案（拆票、验证收窄到本票、换掉卡住的子代理等）。
 5. **用户本人待办**：从各线未关的票正文找属于「须用户本人」的步骤或验收，每项写 `线 · 票 · 做什么 · 前面还有 N 张票`（N 为该线排在它前面、还没关的票数）。
 6. **验证原则**：看各线新的证据评论，偏离 matt-workflow [「验证原则」](../../../docs/agents/matt-workflow.md#验证原则)（如票内跑了不带过滤的全量、失败后整轮重跑、证据没写耗时）就提醒那条线。
