@@ -141,7 +141,7 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
-    internal static bool Contains(Rect outer, Rect inner) => outer.Contains(inner.min) && outer.Contains(inner.max);
+    private static bool Contains(Rect outer, Rect inner) => outer.Contains(inner.min) && outer.Contains(inner.max);
 
     /// <summary>节点矩形在屏幕（相机像素）上的范围。</summary>
     internal static Rect ScreenRect(GameObject node, Camera camera)
