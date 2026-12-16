@@ -1027,20 +1027,20 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// <see cref="TrackFlights"/> 逐帧记录的同时，<paramref name="shootWhen"/> 首次成立起用 <see cref="CaptureSequence"/> 连拍，
-    /// 记录和连拍都结束才返回。
+    /// <see cref="TrackFlights"/> 逐帧记录的同时，截图目录存在时从 <paramref name="shootWhen"/> 首次成立起用
+    /// <see cref="CaptureSequence"/> 连拍，记录和连拍都结束才返回；截图目录不存在时只记录。
     /// </summary>
     private static IEnumerator TrackFlightsWhileShooting(IMergeBoardSession session, List<Flight> flights, Action onFrame,
         Func<bool> shootWhen, string prefix, int count, float interval)
     {
         var track = TrackFlights(session, flights, onFrame);
         IEnumerator shots = null;
-        bool tracking = true, shooting = true;
+        bool tracking = true, shooting = Shooting;
         while (tracking || shooting)
         {
             if (tracking)
                 tracking = track.MoveNext();
-            if (shots == null && shootWhen())
+            if (shooting && shots == null && shootWhen())
                 shots = CaptureSequence(prefix, count, interval);
             if (shots != null && shooting && (shooting = shots.MoveNext()))
                 yield return shots.Current;
@@ -2544,8 +2544,13 @@ public sealed partial class OfflineMergeBoardTests
             .SendMessage("OnApplicationPause", paused);
 
     /// <summary>
-    /// 目录 Library/DGame.MergeBoard.Screenshots 存在时把当前画面存进去，作为验收附件。
-    /// 目录不存在时也照样等同样的帧，用例时序不随截图目录变化。
+    /// 截图目录 Library/DGame.MergeBoard.Screenshots 存在：取图票临时建、跑完删。只为取图的连拍和降速只在这时执行；
+    /// 断言需要的采样按帧或事件进行，不借连拍的间隔，也不为取图降速。
+    /// </summary>
+    internal static bool Shooting => Directory.Exists(SCREENSHOT_DIRECTORY);
+
+    /// <summary>
+    /// 截图目录存在时把当前画面存进去，作为验收附件；不存在时只等同样的帧、不存图。
     /// </summary>
     internal static IEnumerator Capture(string name)
     {
@@ -2575,7 +2580,8 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 按真实时间间隔连拍 <paramref name="count"/> 帧，存为 <c>{prefix}-01</c>、<c>{prefix}-02</c>……；
-    /// 第一帧立即拍。截图目录不存在时也照样等，用例时序与是否截图无关。
+    /// 第一帧立即拍。截图目录不存在时仍按间隔等、只是不存图，所以只为取图的连拍（连同为它降的速）由调用方在
+    /// <see cref="Shooting"/> 时才执行；连拍期间顺带采样的用例，不取图时改为逐帧采样。
     /// </summary>
     internal static IEnumerator CaptureSequence(string prefix, int count, float interval)
     {
