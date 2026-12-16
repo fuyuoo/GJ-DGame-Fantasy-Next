@@ -8,6 +8,7 @@ using GameLogic;
 internal static class BoardIntroPlanCases
 {
     private const float FIRST_DELAY = 0.15f;
+    private const float STAGGER = 0.03f;
     private const float PIECE_SECONDS = 0.25f;
     private const float TOTAL_LIMIT = 0.8f;
     private const int SOME_PIECE = 101;
@@ -41,7 +42,7 @@ internal static class BoardIntroPlanCases
         Check.Sequence(new[] { 1, 2, 3 }, MergeBoardIntroPlan.Build(cells).Select(step => step.Cell), "入场的格子");
     }
 
-    /// <summary>入场按格子序号升序，延迟严格递增；第一个延迟 0.15 秒。夹杂不入场的格子不占位。</summary>
+    /// <summary>入场按格子序号升序，延迟严格递增；第一个延迟 0.15 秒，棋子少时相邻错峰 0.03 秒。夹杂不入场的格子不占位。</summary>
     private static void BoardIntroPlanFollowsCellOrderWithRisingDelays()
     {
         var cells = new MergeCellView[40];
@@ -56,6 +57,10 @@ internal static class BoardIntroPlanCases
         Check.Equal(FIRST_DELAY, plan[0].Delay, "第一个延迟");
         for (int i = 1; i < plan.Count; i++)
             Check.True(plan[i].Delay > plan[i - 1].Delay, $"第 {i} 个延迟严格大于前一个（{plan[i - 1].Delay} → {plan[i].Delay}）");
+        // 8 颗棋子：错峰没触到总时长上限，每一颗都是第一个延迟加序号乘错峰。
+        for (int i = 0; i < plan.Count; i++)
+            Check.True(Math.Abs(plan[i].Delay - (FIRST_DELAY + i * STAGGER)) < 1e-4f,
+                $"第 {i} 个延迟 {plan[i].Delay} 等于 {FIRST_DELAY} + {i} × {STAGGER}");
     }
 
     /// <summary>棋子 1、14、60 个与棋盘宽度 5、7 的组合：最后一个入场结束都不超过 0.8 秒，且入场顺序与延迟规则仍成立。</summary>
