@@ -3324,6 +3324,7 @@ MonoBehaviour:
   - {fileID: 7842954322001406261}
   - {fileID: 6395672351934837104}
   - {fileID: 6496287897613223372}
+  - {fileID: 6800209260195942471}
   - {fileID: 6879431129478677864}
   - {fileID: 282460907758005420}
   - {fileID: 6540658730051382239}
@@ -8894,7 +8895,7 @@ GameObject:
   - component: {fileID: 7950211632709072966}
   - component: {fileID: 6800209260195942471}
   m_Layer: 5
-  m_Name: Tray
+  m_Name: m_imgTray
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

@@ -86,7 +86,7 @@ public sealed partial class OfflineMergeBoardTests
                 Mathf.Abs(deliver.transform.localScale.y - 1f) < 0.0005f, "订单卡抖动结束、交付按钮跳回原位");
 
             var viewport = ScreenRect(scroll.viewport.gameObject, screen);
-            var tray = ScreenRect(Find(first, "Tray"), screen);
+            var tray = ScreenRect(Find(first, "m_imgTray"), screen);
             var coinBar = ScreenRect(Find(first, "m_itemReward0"), screen);
             var heartBar = ScreenRect(Find(first, "m_goOrderHeartReward"), screen);
             var button = ScreenRect(deliver, screen);
@@ -99,7 +99,7 @@ public sealed partial class OfflineMergeBoardTests
                 AssertPsd("首单第 1 条奖励条", coinBar, size, 678, 459, 133, 53);
                 AssertPsd("首单第 2 条奖励条（日程日心形）", heartBar, size, 678, 513, 133, 53);
                 AssertPsd("首单交付按钮", button, size, 533, 650, 180, 83);
-                var second = ScreenRect(Find(cards[1].gameObject, "Tray"), screen);
+                var second = ScreenRect(Find(cards[1].gameObject, "m_imgTray"), screen);
                 AssertPsd("次单托盘", second, size, 826, 627, 341, 97);
                 Assert.That(second.xMin - tray.xMin, Is.EqualTo(373f).Within(PSD_TOLERANCE), "托盘步距");
             }
@@ -117,7 +117,7 @@ public sealed partial class OfflineMergeBoardTests
             var last = cards.Last().gameObject;
             yield return WaitFor(() => CardRole(last) != null, "滑入视口的末单显示角色");
             yield return WaitForPlacement();
-            var lastTray = ScreenRect(Find(last, "Tray"), screen);
+            var lastTray = ScreenRect(Find(last, "m_imgTray"), screen);
             var lastBar = ScreenRect(Find(last, "m_itemReward0"), screen);
             Assert.That(lastBar.xMax, Is.LessThanOrEqualTo(viewport.xMax), $"{name}：末单奖励条 {RectText(lastBar)} 不被订单栏右缘 {viewport.xMax} 裁切");
             Assert.That(lastBar.xMax, Is.GreaterThan(lastTray.xMax), "奖励条伸出托盘右缘");
@@ -160,7 +160,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Checks().SequenceEqual(new[] { false, true }), "只放够第二项，只有它显示小勾");
         // 稿里右侧需求的小勾在 (701,641) 60×54，托盘左缘 453：这里的订单不在稿的位置，按相对托盘的偏移比。
         var screen = Find("m_gridBoard").GetComponentInParent<GraphicRaycaster>().eventCamera;
-        var tray = Psd(ScreenRect(Find(card, "Tray"), screen), new Vector2Int(1080, 2400));
+        var tray = Psd(ScreenRect(Find(card, "m_imgTray"), screen), new Vector2Int(1080, 2400));
         var check = Psd(ScreenRect(Find(slots[1], "m_goCheck"), screen), new Vector2Int(1080, 2400));
         Assert.That(check.x - tray.x,Is.EqualTo(701f - 453f).Within(PSD_TOLERANCE), $"小勾相对托盘左缘 {check} {tray}");
         Assert.That(check.y - tray.y, Is.EqualTo(641f - 627f).Within(PSD_TOLERANCE), "小勾上缘相对托盘上缘");
