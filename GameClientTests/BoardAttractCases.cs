@@ -69,10 +69,11 @@ internal static class BoardAttractCases
         Check.Sequence([(0, 1), (0, 3), (1, 3), (0, 1)], Plays(triple, 4), "三枚同种按格序轮播");
 
         var frames = Open("5N 5N");
-        frames.Tick(3, 0.5f);
-        Check.Equal(0, frames.View.Attracts.Count, "累计 1.5 秒不到间隔不播");
-        frames.Tick(1, 0.5f);
-        Check.Sequence([(0, 1)], frames.View.Attracts, "累计满 2 秒播放");
+        int steps = (int)(Interval / Step);
+        frames.Tick(steps - 1, Step);
+        Check.Equal(0, frames.View.Attracts.Count, $"累计 {(steps - 1) * Step} 秒不到间隔不播");
+        frames.Tick(1, Step);
+        Check.Sequence([(0, 1)], frames.View.Attracts, $"累计满 {Interval} 秒播放");
     }
 
     /// <summary>气泡、三种遮罩、显示订单底板的格（需要与可交付各一例）、被表现队列锁住的格都不成对；表现播完解锁后重新参与。</summary>
