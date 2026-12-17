@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 调度的消息带上级标记，写明线名、本线 checkout 和任务（想法、issue 或 spec 号，可以是队列）。
 
-- `git rev-parse --show-toplevel` 应是本线 checkout，不是就回报调度并停下。
+- `git rev-parse --show-toplevel` 应是本线的 worktree（不是主 checkout，主 checkout 只给调度），不是就回报调度并停下。
 - 读[调度台账 #467](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/467)里本线那一行；现查本线集成分支、spec 与票的状态和本线已有的入口会话（会话列表工具，按工作目录对），从没做完的入口接续，已在跑的会话不再出卡片。
 - 用 `get_session("self")` 查到本会话的名字、id 和模型（会话列表不含本会话），回报调度一行：`线 · checkout · 会话 id · 下一步`。
 
