@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # 功能设计段导航
 
-**调度**：消息里有调度标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给调度。
+**上级**：消息里有上级标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给上级。派子代理的模型按[「模型」](../../../docs/agents/matt-workflow.md#模型)。
 
 你是**导航**：判断当前走到哪一步，按现有流程执行这一步，完成后提示下一步。每个阶段照常向用户提问，方向、取舍和发布都由用户决定。全部阶段在同一个对话里连续推进；终点是一行交给 [feature-build](../feature-build/SKILL.md) 的命令，由用户开新对话执行。
 

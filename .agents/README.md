@@ -12,6 +12,7 @@
 - `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`：功能链路两段，设计、实现到合入
 - `skills/repo-maintain/SKILL.md`：定期维护，隔几个 spec 跑一次
 - `skills/dispatch/SKILL.md`：多线并行时的调度入口，在主 checkout 的 `main` 上运行；四个用户入口共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
+- `skills/line/SKILL.md`：线主控，由调度为每条线开出，按顺序出本线入口会话的卡片并上下转达
 
 技能目录遵循 Agent Skills 结构：入口为 `SKILL.md`，详细资料放在 `references/`，可执行辅助脚本放在 `scripts/`。`agents/openai.yaml` 只提供 Codex 的界面元数据，不影响 Claude Code 读取 `SKILL.md`。
 

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # 定期维护
 
-**调度**：消息里有调度标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给调度。
+**上级**：消息里有上级标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给上级。派子代理的模型按[「模型」](../../../docs/agents/matt-workflow.md#模型)。
 
 在新对话中运行。本技能按 [matt-workflow](../../../docs/agents/matt-workflow.md) 的「编排约定」运行；何时到期、改进队列在哪见[「定期维护与改进队列」](../../../docs/agents/matt-workflow.md#定期维护与改进队列)。
 

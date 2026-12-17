@@ -1,0 +1,6 @@
+interface:
+  display_name: "线主控"
+  short_description: "由调度开出，按顺序出本线入口会话的卡片并上下转达"
+  default_prompt: "使用 $line 接手开发线，先回报本线现状。"
+policy:
+  allow_implicit_invocation: false
