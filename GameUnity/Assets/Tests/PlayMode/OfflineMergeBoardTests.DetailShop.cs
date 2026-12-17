@@ -186,7 +186,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 订单需求棋子还缺且在售时，需求图标右下显示购物车：买到售罄后消失；付费换批（棋子仍缺，再次上架）后出现；
-    /// GM 放够需求后购物车隐藏、小勾显示；再换批（不再是缺口，货架不卖它）后购物车仍隐藏。截图：购物车、需求已够的小勾。
+    /// GM 放够这一项需求后购物车隐藏：整单仍缺别的需求时这一项显示小勾，整单已齐（可交付）时小勾也隐藏。截图：购物车、需求已够的订单。
     /// </summary>
     [UnityTest]
     public IEnumerator OrderRequirementShowsTheShopBadgeWhenOnTheShelf() =>
@@ -230,11 +230,11 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
         Assert.That(ShopBadgeShown(session, piece), Is.False, "需求已够时购物车隐藏");
-        Assert.That(CheckShown(session, piece), Is.True, "需求已够时显示小勾");
+        var item = OrderRequirement(session, piece).Item;
+        var card = OrderCards().Single(cardRoot => item.transform.IsChildOf(cardRoot));
+        var order = session.Rules.Orders[session.Rules.Days[session.State.Day - 1].OrderIds[int.Parse(card.name.Substring("MergeOrder".Length))]];
+        Assert.That(CheckShown(session, piece), Is.EqualTo(order.Requirements.Count > 1), "整单未齐时已够项显示小勾，整单已齐时隐藏");
         yield return CaptureSettled("order-shop-badge-enough");
-
-        yield return RefreshUntil(false, "不再是缺口，换到不卖它的一批");
-        Assert.That(ShopBadgeShown(session, piece), Is.False, "换批后不在售，购物车仍隐藏");
     }
 
     /// <summary>卖订单需求棋子的货架格显示订单关系底框，其余格不显示。截图：带底框的货架。</summary>

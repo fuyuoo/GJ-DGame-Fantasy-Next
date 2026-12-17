@@ -90,12 +90,8 @@ public sealed partial class OfflineMergeBoardTests
             var coinBar = ScreenRect(Find(first, "m_itemReward0"), screen);
             var heartBar = ScreenRect(Find(first, "m_goOrderHeartReward"), screen);
             var button = ScreenRect(deliver, screen);
-            var slots = OrderSlots(first, "m_itemRequirement");
-            var check = ScreenRect(Find(slots.Last(), "m_goCheck"), screen);
             var role = CardRole(first);
             Assert.That(role, Is.Not.Null, "首单显示角色");
-            Debug.Log($"[OrderCardLayout] {name} tray={PsdText(tray, size)} coin={PsdText(coinBar, size)} heart={PsdText(heartBar, size)} " +
-                $"check={PsdText(check, size)} slots={slots.Length} deliver={PsdText(button, size)} viewport={RectText(viewport)}");
 
             if (measure)
             {
@@ -103,8 +99,6 @@ public sealed partial class OfflineMergeBoardTests
                 AssertPsd("首单第 1 条奖励条", coinBar, size, 678, 459, 133, 53);
                 AssertPsd("首单第 2 条奖励条（日程日心形）", heartBar, size, 678, 513, 133, 53);
                 AssertPsd("首单交付按钮", button, size, 533, 650, 180, 83);
-                if (slots.Length == 2)
-                    AssertPsd("首单右侧需求小勾", check, size, 701, 641, 60, 54);
                 var second = ScreenRect(Find(cards[1].gameObject, "Tray"), screen);
                 AssertPsd("次单托盘", second, size, 826, 627, 341, 97);
                 Assert.That(second.xMin - tray.xMin, Is.EqualTo(373f).Within(PSD_TOLERANCE), "托盘步距");
@@ -143,7 +137,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 需求项状态（#503）：受控订单 Big 要 A×2 和 B×1。刚开局两项都没有小勾；只放 B 后只有 B 右下显示小勾；
-    /// 再放够 A 后两项都有小勾、交付按钮出现。每个状态在 1080×2400 取一张图，与稿的状态说明图对照。
+    /// 再放够 A 后整单可交付，交付按钮出现、两项小勾都隐藏。每个状态在 1080×2400 取一张图，与稿的状态说明图对照。
     /// </summary>
     [UnityTest]
     public IEnumerator OrderRequirementsShowTheCheckWhenEnough() =>
@@ -176,9 +170,9 @@ public sealed partial class OfflineMergeBoardTests
 
         PutOrderPieces(session, new MergeOrder(big.Id, new[] { big.Requirements[0] }, big.Rewards));
         yield return WaitForPresentation(session);
-        yield return WaitFor(() => Checks().SequenceEqual(new[] { true, true }), "两项都放够，两项都显示小勾");
         var deliver = Find(card, "m_btnDeliver");
-        yield return WaitFor(() => deliver.activeInHierarchy && Mathf.Abs(deliver.transform.localScale.y - 1f) < 0.0005f, "交付按钮出现并跳回原位");
+        yield return WaitFor(() => deliver.activeInHierarchy && Mathf.Abs(deliver.transform.localScale.y - 1f) < 0.0005f, "两项都放够，交付按钮出现并跳回原位");
+        Assert.That(Checks(), Is.EqualTo(new[] { false, false }), "整单可交付时两项小勾都隐藏");
         yield return CaptureSettled("order-state-3-deliverable", target: target);
     }
 

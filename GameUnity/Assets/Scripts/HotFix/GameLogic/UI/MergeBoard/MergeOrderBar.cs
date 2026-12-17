@@ -417,10 +417,10 @@ namespace GameLogic
                     continue;
 
                 var need = order.Requirements[i];
-                // 显示的数量够了，需求项右下出现小勾并隐藏购物车，整单可交付另由交付按钮表示。
+                // 整单未齐时，显示的数量够了的需求项右下出现小勾并隐藏购物车；整单可交付时两者都隐藏，由交付按钮表示。
                 requirements[i].Set(need.PieceId,
                     order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count), need.Count, order.ShopBadges[i],
-                    m_destroyToken);
+                    order.Ready, m_destroyToken);
             }
             var rewards = card.Widget.Rewards;
             for (int i = 0; i < rewards.Count; i++)

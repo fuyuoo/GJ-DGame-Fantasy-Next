@@ -159,13 +159,12 @@ public sealed partial class OfflineMergeBoardTests
         var order = Find("MergeOrder0");
         var slots = OrderSlots(order, "m_itemRequirement");
         Assert.That(slots, Has.Length.EqualTo(2));
-        IEnumerator WaitForChecks(bool shown) => WaitFor(
-            () => slots.All(slot => Find(slot, "m_btnIcon").GetComponent<Image>().isActiveAndEnabled && Find(slot, "m_goCheck").activeSelf == shown),
-            shown ? "两项需求的小勾均已显示" : "两项需求的小勾均隐藏");
-        yield return WaitForChecks(false);
+        bool NoChecks() => slots.All(slot => Find(slot, "m_btnIcon").GetComponent<Image>().isActiveAndEnabled && !Find(slot, "m_goCheck").activeSelf);
+        yield return WaitFor(NoChecks, "刚开局两项需求都没有小勾");
         PutOrderPieces(session, session.Rules.Orders[session.Rules.Days[0].OrderIds.First()]);
         yield return WaitForPresentation(session);
-        yield return WaitForChecks(true);
+        yield return WaitFor(() => Find(order, "m_btnDeliver").activeInHierarchy, "订单可交付，交付按钮出现");
+        Assert.That(NoChecks(), Is.True, "整单可交付时两项需求的小勾都隐藏");
         yield return CaptureSettled("progress-card-ready-to-deliver");
         yield return ClickDetailButton(Find(order, "m_btnDeliver"));
         Assert.That(session.State.OrderDone[0], Is.True);
