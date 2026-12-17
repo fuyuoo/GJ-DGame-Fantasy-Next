@@ -360,7 +360,7 @@ namespace GameLogic
         {
             SortTopBar();
             m_intro.Keep();
-            m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds);
+            m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle);
             m_grid.Tick(Time.unscaledDeltaTime);
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)

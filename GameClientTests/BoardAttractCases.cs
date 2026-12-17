@@ -1,4 +1,5 @@
 using DGame.SharedGameplay;
+using GameLogic;
 using static ControlledRules;
 
 /// <summary>
@@ -16,21 +17,31 @@ internal static class BoardAttractCases
         (nameof(BoardAttractHalfMaskPairsNeedExactlyOneHalfMask), BoardAttractHalfMaskPairsNeedExactlyOneHalfMask),
         (nameof(BoardAttractPriorityPairsShutOutNormalPairs), BoardAttractPriorityPairsShutOutNormalPairs),
         (nameof(BoardAttractRotatesWithinTheTierAndReplaysASinglePair), BoardAttractRotatesWithinTheTierAndReplaysASinglePair),
-        (nameof(BoardAttractChecksProjectTheStateOnlyOnce), BoardAttractChecksProjectTheStateOnlyOnce)
+        (nameof(BoardAttractChecksProjectTheStateOnlyOnce), BoardAttractChecksProjectTheStateOnlyOnce),
+        (nameof(BoardAttractWaitsOneIntervalAndRestartsAfterPressAndRelease), BoardAttractWaitsOneIntervalAndRestartsAfterPressAndRelease),
+        (nameof(BoardAttractDoesNotPlayWhileDraggingOrNotPlayable), BoardAttractDoesNotPlayWhileDraggingOrNotPlayable),
+        (nameof(BoardAttractStopsWhenThePairIsNoLongerLegalAndKeepsItOtherwise), BoardAttractStopsWhenThePairIsNoLongerLegalAndKeepsItOtherwise),
+        (nameof(BoardAttractSubmitsNoCommands), BoardAttractSubmitsNoCommands)
     ];
 
     /// <summary>受控的检查间隔（秒）；整数个间隔由若干帧累计。</summary>
     private const float Interval = 2;
 
+    /// <summary>计时用例的帧间隔（秒）：二进制可精确表示，累计不产生误差。</summary>
+    private const float Step = 0.5f;
+
     /// <summary>单行棋盘（格子数就是宽度；下标即位置）。经营日遮罩需要大于 1 的解锁日，统一给 2。</summary>
-    private static Board Open(string cells, MergeOrder[]? orders = null)
+    private static Board Open(string cells, MergeOrder[]? orders = null, float interval = Interval, MergeDay[]? days = null)
     {
         int count = cells.Split(' ').Length;
         var indexes = Enumerable.Range(0, count).ToArray();
-        var rules = Build(count, cells, orders: orders, unlockDays: indexes.ToDictionary(i => i, _ => 2),
+        var rules = Build(count, cells, orders: orders, unlockDays: indexes.ToDictionary(i => i, _ => 2), days: days,
             rewards: cells.Contains('R') ? indexes.ToDictionary(i => i, _ => new[] { Gold(5) }) : null);
-        return new Board(rules) { AttractInterval = Interval };
+        return new Board(rules) { AttractInterval = interval };
     }
+
+    /// <summary>按固定帧间隔走过 <paramref name="seconds"/> 秒（须是帧间隔的整数倍）。</summary>
+    private static void Advance(Board board, float seconds) => board.Tick((int)(seconds / Step), Step);
 
     /// <summary>走满一个间隔，返回这次被要求播放的一对；没有播放时为 null。</summary>
     private static (int First, int Second)? NextPlay(Board board)
@@ -133,5 +144,189 @@ internal static class BoardAttractCases
         board.Tick(1, Interval);
         Check.Equal(1, board.View.Attracts.Count, "这一帧到点并要求播放");
         Check.Equal(1, board.Session.Projections - before, "一次检查的投影次数");
+    }
+
+    private const float PressX = 100, PressY = 200;
+    private const int PressThreshold = 10;
+
+    /// <summary>第 1 天一单要 3×1，第 2 天一单要 <paramref name="nextNeeds"/>×1；交付并领取日奖励（<see cref="ClaimTheDay"/>）后换天。</summary>
+    private static Board TwoDays(string cells, int nextNeeds) => Open(cells,
+        [new MergeOrder(1, [new PieceCount(3, 1)], [Gold(10)]), new MergeOrder(2, [new PieceCount(nextNeeds, 1)], [Gold(10)])],
+        days: [new MergeDay(1, [Gold(3)], [1]), new MergeDay(2, [Gold(9)], [2])]);
+
+    /// <summary>交付第 1 天的订单、播完后点进度卡领取：逻辑立即换天，整盘在领取表现播完前不可操作。</summary>
+    private static void ClaimTheDay(Board board)
+    {
+        board.Logic.DeliverOrder(0);
+        board.View.CompleteAll();
+        board.Logic.TapProgressCard();
+        Check.Equal(MergeCommandType.ClaimDayReward, board.Session.Committed[^1].Command.Kind, "领取日奖励被接受");
+    }
+
+    /// <summary>
+    /// 满一个间隔才播；按下棋盘格（有棋子、空格、拖动开始各一例）立刻收到停止，按住期间不播，手势结束后再满一个间隔才播；
+    /// 两组不同的受控间隔都成立。订单交付、背包取出不经棋盘格手势，不重置累计。
+    /// </summary>
+    private static void BoardAttractWaitsOneIntervalAndRestartsAfterPressAndRelease()
+    {
+        foreach (float interval in new[] { 2f, 3.5f })
+        {
+            var board = Open("5N 5N 0E", interval: interval);
+            var pointer = new MergeBoardPointer(board.Logic);
+            var view = board.View;
+            Advance(board, interval - Step);
+            Check.Equal(0, view.Attracts.Count, $"间隔 {interval}：不满一个间隔不播");
+            Advance(board, Step);
+            Check.Equal(1, view.Attracts.Count, $"间隔 {interval}：满一个间隔才播");
+
+            foreach (var (what, cell, drag) in new[] { ("按下有棋子的格", 0, false), ("按下空格", 2, false), ("拖动开始", 0, true) })
+            {
+                string label = $"间隔 {interval}、{what}";
+                int plays = view.Attracts.Count, stops = view.AttractStops;
+                Check.True(pointer.Down(1, cell, PressX, PressY, PressThreshold), $"{label}：按下");
+                Check.Equal(stops + 1, view.AttractStops, $"{label}：立刻收到停止");
+                if (drag)
+                    Check.Equal(MergePointerStep.Lifted, pointer.Move(1, PressX + PressThreshold, PressY), $"{label}：拿起");
+                Advance(board, interval * 2);
+                Check.Equal(plays, view.Attracts.Count, $"{label}：手势进行中不播");
+                Check.Equal(stops + 1, view.AttractStops, $"{label}：不重复通知停止");
+
+                Check.True(pointer.Up(1) != MergePointerStep.Ignored, $"{label}：手势结束");
+                Advance(board, interval - Step);
+                Check.Equal(plays, view.Attracts.Count, $"{label}：手势结束后不满一个间隔不播");
+                Advance(board, Step);
+                Check.Equal(plays + 1, view.Attracts.Count, $"{label}：手势结束后满一个间隔才播");
+            }
+        }
+
+        // 订单交付与背包取出：累计不被重置，满一个间隔照播。格 0、1 是一对，格 2 是订单要的 3，格 3 的 7 先入包。
+        var untouched = Open("5N 5N 3N 7N", OrderNeeding(3, 1));
+        var shown = untouched.View;
+        Check.True(untouched.Logic.StoreToBag(3), "7 入包");
+        Advance(untouched, Interval - Step);
+        untouched.Logic.DeliverOrder(0);
+        Check.Equal(MergeCommandType.DeliverOrder, untouched.Session.Committed[^1].Command.Kind, "订单交付被接受");
+        Check.Equal(0, shown.Attracts.Count, "交付后不满一个间隔不播");
+        Advance(untouched, Step);
+        Check.Sequence([(0, 1)], shown.Attracts, "订单交付没有重置累计");
+        Advance(untouched, Interval - Step);
+        untouched.Logic.TakeFromBag(0);
+        Check.Equal(MergeCommandType.TakeFromBag, untouched.Session.Committed[^1].Command.Kind, "背包取出被接受");
+        Advance(untouched, Step);
+        Check.Sequence([(0, 1), (0, 1)], shown.Attracts, "背包取出没有重置累计");
+    }
+
+    /// <summary>
+    /// 拖动中、整盘模态、待确认戳破气泡、会话不可提交、不在前台、开局入场未结束时：已播的收到停止（一次），之后不播；
+    /// 条件恢复后从零累计，满一个间隔才播。
+    /// </summary>
+    private static void BoardAttractDoesNotPlayWhileDraggingOrNotPlayable()
+    {
+        const string OnePair = "5N 5N 0E 0E";
+        var cases = new (string Name, Func<Board> Make, Action<Board> Block, Action<Board> Unblock)[]
+        {
+            ("拖动中", () => Open(OnePair), b => b.Logic.SetDragging(true), b => b.Logic.SetDragging(false)),
+            ("整盘模态", () => TwoDays("5N 5N 3N 0E", 7), ClaimTheDay, b => b.View.CompleteAll()),
+            ("待确认戳破气泡", () => Open("5N 5N 11B 0E"), b =>
+            {
+                b.Logic.Tap(2);
+                b.Logic.RequestPopBubble();
+                Check.True(b.Logic.PendingBubble != null, "应弹出打破气泡确认");
+            }, b => b.Logic.PendingBubble!.Cancel()),
+            ("会话不可提交", () => Open(OnePair), b => b.Session.CanSubmit = false, b => b.Session.CanSubmit = true),
+            ("不在前台", () => Open(OnePair), b => b.Logic.SetForeground(false), b => b.Logic.SetForeground(true)),
+            ("开局入场未结束", () => Open(OnePair), b => b.IntroIdle = false, b => b.IntroIdle = true)
+        };
+        foreach (var (name, make, block, unblock) in cases)
+        {
+            var board = make();
+            var view = board.View;
+            Advance(board, Interval);
+            Check.Equal(1, view.Attracts.Count, $"{name}：先播一对");
+            Check.Equal(0, view.AttractStops, $"{name}：此时没有停止");
+
+            block(board);
+            board.Tick();
+            Check.Equal(1, view.AttractStops, $"{name}：已播的收到一次停止");
+            Advance(board, Interval * 3);
+            Check.Equal(1, view.Attracts.Count, $"{name}：条件不成立时不播");
+            Check.Equal(1, view.AttractStops, $"{name}：不重复通知停止");
+
+            unblock(board);
+            Advance(board, Interval - Step);
+            Check.Equal(1, view.Attracts.Count, $"{name}：恢复后不满一个间隔不播");
+            Advance(board, Step);
+            Check.Equal(2, view.Attracts.Count, $"{name}：恢复后从零累计满一个间隔才播");
+        }
+    }
+
+    /// <summary>
+    /// 当前一对被合掉、移走、变成订单需要时收到停止（一次），之后按新局面检查；别处的棋子落地、倒计时刷新不停止也不重播，
+    /// 到点换对时仍是同一对则重播。变成订单需要只出现在换天（新一天的订单要这对棋子），与整盘模态同时到来。
+    /// </summary>
+    private static void BoardAttractStopsWhenThePairIsNoLongerLegalAndKeepsItOtherwise()
+    {
+        var merged = Open("5N 5N 7N 7N");
+        Advance(merged, Interval);
+        Check.Sequence([(0, 1)], merged.View.Attracts, "先播 (0, 1)");
+        Check.True(merged.Logic.Drag(0, 1), "合成被接受");
+        Check.Equal(1, merged.View.AttractStops, "这一对被合掉：收到停止");
+        merged.View.CompleteAll();
+        Check.Equal(1, merged.View.AttractStops, "表现播完不重复停止");
+        Advance(merged, Interval);
+        Check.Sequence([(0, 1), (2, 3)], merged.View.Attracts, "下个间隔按新局面检查");
+
+        var moved = Open("5N 5N 0E 0E");
+        Advance(moved, Interval);
+        Check.True(moved.Logic.Drag(0, 3), "移动被接受");
+        Check.Equal(1, moved.View.AttractStops, "这一对里的棋子被移走：收到停止");
+        moved.View.CompleteAll();
+        Advance(moved, Interval);
+        Check.Sequence([(0, 1), (1, 3)], moved.View.Attracts, "移走后按新局面成对");
+
+        var needed = TwoDays("5N 5N 3N 0E", Plain);
+        Advance(needed, Interval);
+        ClaimTheDay(needed);
+        Check.Equal(1, needed.View.AttractStops, "换天后订单要这对棋子：收到停止");
+        needed.View.CompleteAll();
+        Advance(needed, Interval * 3);
+        Check.Sequence([(0, 1)], needed.View.Attracts, "订单需要的棋子不再被示意");
+
+        var related = Open("5N 5N 0E 0E");
+        Advance(related, Interval);
+        Check.True(related.Session.TrySubmit(MergeCommand.GmPutPiece(2, Other, 0), out var put) && put == MergeRejection.None, "别处落一枚棋子");
+        related.Session.LogicalTime += 1;
+        related.Tick();
+        related.View.CompleteAll();
+        related.Session.LogicalTime += 1;
+        related.Tick();
+        Check.Equal(0, related.View.AttractStops, "无关的变化不停止");
+        Check.Sequence([(0, 1)], related.View.Attracts, "无关的变化不重播");
+        Advance(related, Interval);
+        Check.Sequence([(0, 1), (0, 1)], related.View.Attracts, "到点仍是同一对则重播");
+        Check.Equal(0, related.View.AttractStops, "重播不通知停止");
+    }
+
+    /// <summary>吸引只是表现：同一局面、同一串操作，吸引播与不播（间隔极大）两种情况下假会话收到的指令序列相同。</summary>
+    private static void BoardAttractSubmitsNoCommands()
+    {
+        var playing = Open("5N 5N 7N 7N 0E");
+        var quiet = Open("5N 5N 7N 7N 0E", interval: float.PositiveInfinity);
+        foreach (var board in new[] { playing, quiet })
+        {
+            Advance(board, Interval * 2 + Step);
+            board.Logic.Tap(4);
+            Check.True(board.Logic.Drag(0, 1), "合成被接受");
+            board.View.CompleteAll();
+            Advance(board, Interval * 3);
+            board.Logic.Tap(2);
+            Check.True(board.Logic.Drag(2, 4), "移动被接受");
+            board.View.CompleteAll();
+            Advance(board, Interval * 3);
+        }
+
+        Check.True(playing.View.Attracts.Count > 0, "间隔受控的那局播了吸引");
+        Check.Equal(0, quiet.View.Attracts.Count, "间隔极大的那局没播");
+        Check.Sequence(quiet.Session.Submitted, playing.Session.Submitted, "两局收到的指令序列相同");
     }
 }

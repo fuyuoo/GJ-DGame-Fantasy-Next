@@ -40,15 +40,21 @@ internal sealed class Board
     /// <summary>被接受的自动补位，按提交顺序。</summary>
     public IEnumerable<MergeCommitted> AutoEmits => Session.Committed.Where(commit => commit.Command.Kind == MergeCommandType.AutoEmit);
 
-    /// <summary>调用若干次每帧的 <see cref="MergeBoardViewLogic.Tick"/>，每次的帧间隔为 <paramref name="deltaSeconds"/>；合成吸引的检查间隔取 <see cref="AttractInterval"/>。</summary>
+    /// <summary>
+    /// 调用若干次每帧的 <see cref="MergeBoardViewLogic.Tick"/>，每次的帧间隔为 <paramref name="deltaSeconds"/>；
+    /// 合成吸引的检查间隔取 <see cref="AttractInterval"/>，开局入场是否空闲取 <see cref="IntroIdle"/>。
+    /// </summary>
     public void Tick(int times = 1, float deltaSeconds = 0)
     {
         for (int i = 0; i < times; i++)
-            Logic.Tick(deltaSeconds, AttractInterval);
+            Logic.Tick(deltaSeconds, AttractInterval, IntroIdle);
     }
 
     /// <summary>合成吸引的检查间隔（秒）；默认永远不到点，吸引自己的用例改成受控值。</summary>
     public float AttractInterval { get; set; } = float.PositiveInfinity;
+
+    /// <summary>宿主传给界面逻辑的开局入场是否空闲；默认空闲。</summary>
+    public bool IntroIdle { get; set; } = true;
 
     /// <summary>选中手动发射器再点两次：产出两件（受控规则下用完一层的 2 次，进入充能）。</summary>
     public void ProduceTwice(int emitter)
