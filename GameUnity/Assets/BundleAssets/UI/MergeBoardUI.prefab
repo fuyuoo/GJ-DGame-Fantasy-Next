@@ -338,7 +338,7 @@ GameObject:
   - component: {fileID: 6274464643838395125}
   - component: {fileID: 3344928946674381590}
   - component: {fileID: 7867540925176431219}
-  m_Layer: 0
+  m_Layer: 5
   m_Name: m_goCheck
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -12522,7 +12522,7 @@ GameObject:
   - component: {fileID: 5626754661403159614}
   - component: {fileID: 6060946767852734751}
   - component: {fileID: 7205679451760194453}
-  m_Layer: 0
+  m_Layer: 5
   m_Name: m_goCheck
   m_TagString: Untagged
   m_Icon: {fileID: 0}
