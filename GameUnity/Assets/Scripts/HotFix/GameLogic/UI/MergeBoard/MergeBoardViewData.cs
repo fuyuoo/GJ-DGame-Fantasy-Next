@@ -293,8 +293,8 @@ namespace GameLogic
         /// <summary>每个需求项已有的数量，顺序同需求；见 <see cref="MergeOrderProgress.Owned"/>。</summary>
         public IReadOnlyList<int> Owned;
         /// <summary>
-        /// 每个需求项的“商城可购”角标，顺序同需求：显示货架区且该棋子在售（<see cref="MergeGame.TryFindShelfSale"/>）。
-        /// 只看在售，需求已够或整单已齐时照样显示。
+        /// 每个需求项的“商城可购”标记，顺序同需求：显示货架区且该棋子在售（<see cref="MergeGame.TryFindShelfSale"/>）。
+        /// 只看在售；界面只在这一项还缺且整单未齐时才显示购物车。
         /// </summary>
         public bool[] ShopBadges;
         public IReadOnlyList<RewardEntry> Rewards;
