@@ -18,8 +18,18 @@ internal static class BoardIntroPlanCases
         (nameof(BoardIntroPlanOnlyEntersPiecesNotCoveredByMasks), BoardIntroPlanOnlyEntersPiecesNotCoveredByMasks),
         (nameof(BoardIntroPlanFollowsCellOrderWithRisingDelays), BoardIntroPlanFollowsCellOrderWithRisingDelays),
         (nameof(BoardIntroPlanNeverRunsPastTheTotalLimit), BoardIntroPlanNeverRunsPastTheTotalLimit),
-        (nameof(BoardIntroPlanIsEmptyWithoutPieces), BoardIntroPlanIsEmptyWithoutPieces)
+        (nameof(BoardIntroPlanIsEmptyWithoutPieces), BoardIntroPlanIsEmptyWithoutPieces),
+        (nameof(BoardIntroPlanRootEntryEndsWithinTheTotalLimit), BoardIntroPlanRootEntryEndsWithinTheTotalLimit)
     ];
+
+    /// <summary>棋盘根节点的穿透入场：起点放大且压暗（遮罩不透明度在 0 到 1 之间），时长不超过入场总上限，收尾由入场的补间统一复位。</summary>
+    private static void BoardIntroPlanRootEntryEndsWithinTheTotalLimit()
+    {
+        Check.True(MergeBoardIntroPlan.ENTRY_SCALE > 1f, $"棋盘根起点放大：{MergeBoardIntroPlan.ENTRY_SCALE}");
+        Check.True(MergeBoardIntroPlan.ENTRY_DIM > 0f && MergeBoardIntroPlan.ENTRY_DIM < 1f, $"遮罩半透明：{MergeBoardIntroPlan.ENTRY_DIM}");
+        Check.True(MergeBoardIntroPlan.ENTRY_SECONDS > 0f && MergeBoardIntroPlan.ENTRY_SECONDS <= TOTAL_LIMIT,
+            $"根节点入场时长 {MergeBoardIntroPlan.ENTRY_SECONDS} 不超过 {TOTAL_LIMIT}");
+    }
 
     private static MergeCellView Cell(CellState state, int piece = SOME_PIECE) =>
         new(piece, state, 0, 0, MergeMaxLevelMark.None, MergeEmitterBadge.None);

@@ -13,7 +13,8 @@ namespace GameLogic
     /// 开场视频窗口（spec #472）：本机首次进入棋盘时盖在棋盘之上的全屏视频，带声音。
     /// 视频地址与“跳过”出现的延迟取自功能参数表；画面按“铺满裁切”适配，不写死视频尺寸。
     /// 播完、点跳过、失败（资源缺失、准备超时、解码报错）都走 <see cref="End"/>：写“已播放”标记、恢复音乐音量，
-    /// 在开始淡出的同一帧让棋盘开局入场（spec #481），等淡出与入场都完成才关窗，期间继续拦截输入；
+    /// 在开始淡出的同一帧让棋盘开局入场（spec #481）：视频层沿最后一镜的推进方向继续放大并加速淡出，棋盘从略放大收到 1:1，
+    /// 观感是镜头穿过收纳盒进入棋盘；等淡出与入场都完成才关窗，期间继续拦截输入；
     /// 窗口被外部关闭（顶号、回登录页）只清理、不写标记，棋盘直接收尾。棋盘先销毁时窗口随之关闭。
     /// 窗口关闭时释放视频、RenderTexture 并恢复音乐音量。
     /// 窗口全屏拦截输入，Esc 与返回键忽略。节点引用来自生成的 <c>OpeningVideoUI_Gen.g.cs</c>。
@@ -87,8 +88,10 @@ namespace GameLogic
         private const int TEXT_SKIP = 51000006;
         // 表现参数，只在窗口里。
         private const float SKIP_FADE_IN_SECONDS = 0.3f;
-        // 结束时窗口淡出的时长；棋盘入场在淡出开始的同一帧起播。
-        internal const float FADE_OUT_SECONDS = 0.6f;
+        // 结束时窗口淡出（正弦缓入，越到后面越快）的时长；棋盘入场在淡出开始的同一帧起播。
+        internal const float FADE_OUT_SECONDS = 0.5f;
+        // 淡出同时视频层沿最后一镜的推进方向匀速放大到的倍数；最后一镜本身推进很快，缓入会在衔接处顿一下。
+        internal const float VIDEO_PUSH_SCALE = 1.3f;
         // 兜底：淡出加入场总时长上限再加余量，仍没等到两者完成就直接关窗。
         internal const float CLOSE_TIMEOUT_SECONDS = FADE_OUT_SECONDS + MergeBoardIntroPlan.TOTAL_LIMIT + 1f;
 
@@ -251,7 +254,9 @@ namespace GameLogic
             m_btnSkipOpening.interactable = false;
             RestoreMusic();
             var intro = m_board.PlayIntro();
-            m_canvasGroupOpening.DOFade(0f, FADE_OUT_SECONDS).SetUpdate(true).SetLink(gameObject).OnComplete(() => m_fadeDone = true);
+            m_rimgOpeningVideo.rectTransform.DOScale(VIDEO_PUSH_SCALE, FADE_OUT_SECONDS).SetEase(Ease.Linear).SetUpdate(true).SetLink(gameObject);
+            m_canvasGroupOpening.DOFade(0f, FADE_OUT_SECONDS).SetEase(Ease.InSine).SetUpdate(true).SetLink(gameObject)
+                .OnComplete(() => m_fadeDone = true);
             CloseWhenDoneAsync(intro, gameObject.GetCancellationTokenOnDestroy()).Forget();
         }
 

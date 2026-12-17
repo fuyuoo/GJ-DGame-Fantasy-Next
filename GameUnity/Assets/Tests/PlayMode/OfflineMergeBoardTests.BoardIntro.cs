@@ -38,6 +38,8 @@ public sealed partial class OfflineMergeBoardTests
         for (int order = 0; order < intro.OrderNodes.Count; order++)
             nodes.Add(($"订单卡 {order}", intro.OrderNodes[order]));
         nodes.Add(("顶栏", (RectTransform)Find("m_canvasTopBar").transform));
+        // 穿透转场只在入场期间放大窗口根，终态须是 1:1。
+        nodes.Add(("棋盘窗口根", board.rectTransform));
         return nodes.Select(node => (node.Item1, node.Item2.localScale, node.Item2.anchoredPosition)).ToArray();
     }
 
