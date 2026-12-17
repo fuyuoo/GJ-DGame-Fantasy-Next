@@ -67,6 +67,13 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(Find(badge, "OrderHeartAmount").GetComponent<Text>().text, Is.EqualTo("+1"));
                 Assert.That(Find(badge, "OrderHeartIcon").GetComponent<Image>().sprite.name, Is.EqualTo("StarDiary_Heart"));
                 Assert.That(badge.GetComponentsInChildren<Graphic>().Any(graphic => graphic.raycastTarget), Is.False);
+                // 心形条与金币条同款，排在奖励列表最后，屏幕位置在金币条下方。
+                Assert.That(badge.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyOrderRewardBar"), "心形条底是奖励条");
+                var coin = OrderBounds(Find(card.gameObject, "m_itemReward0"));
+                var heart = OrderBounds(badge);
+                Assert.That(Find(card.gameObject, "m_itemReward0").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyOrderRewardBar"), "金币条底是奖励条");
+                Assert.That(heart.center.y, Is.LessThan(coin.center.y - coin.height / 2), $"心形条 {RectText(heart)} 在金币条 {RectText(coin)} 下方");
+                Assert.That(heart.center.x, Is.EqualTo(coin.center.x).Within(2f), "心形条与金币条左右对齐");
             }
             if (showHeart && Shooting)
                 yield return CaptureSettled("star-diary-order-heart-badge");

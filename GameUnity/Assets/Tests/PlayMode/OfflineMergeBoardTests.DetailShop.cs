@@ -10,8 +10,8 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 
 /// <summary>
-/// 合成链详情页的订单与商城入口（#214、#234）：订单需求图标与货架格“!”打开详情、“商城可购”角标、货架格订单关系底框、
-/// 链卡直购的飞行、“在商城中查看”。在售、直购提交、角标与底框的判定由 GameClientTests 的 DetailShopCases 覆盖，这里只看界面。
+/// 合成链详情页的订单与商城入口（#214、#234）：订单需求图标与货架格“!”打开详情、需求图标的购物车、货架格订单关系底框、
+/// 链卡直购的飞行、“在商城中查看”。在售、直购提交、购物车与底框的判定由 GameClientTests 的 DetailShopCases 覆盖，这里只看界面。
 /// 货架用规则覆盖在第 1 天解锁；货架生成时第 0 格取订单缺口棋子（spec #200 第 3 步），所以订单需求棋子必定在售。
 /// 正式兜底池就是第 1 天订单的那几颗棋子，这里换成订单表里没有的 6 颗可售棋子，需求不再是缺口后换批就不会再卖它。
 /// </summary>
@@ -71,6 +71,9 @@ public sealed partial class OfflineMergeBoardTests
 
     private static bool ShopBadgeShown(IMergeBoardSession session, int piece) =>
         Find(OrderRequirement(session, piece).Item, "m_goShopBadge").activeSelf;
+
+    private static bool CheckShown(IMergeBoardSession session, int piece) =>
+        Find(OrderRequirement(session, piece).Item, "m_goCheck").activeSelf;
 
     /// <summary>点订单卡上 <paramref name="piece"/> 的需求图标，等详情页开窗动画播完。</summary>
     private static IEnumerator OpenDetailFromOrder(IMergeBoardSession session, int piece)
@@ -145,6 +148,20 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitDetailClosed("货架入口只关一次即回到商城");
         yield return WaitForShelf(session);
         yield return CaptureSettled("detail-order-purchased");
+
+        // 订单可交付时交付按钮压在需求图标下沿：点需求图标中心仍打开详情，不被交付按钮抢走。先关掉商城露出订单栏。
+        yield return CloseShop();
+        var order = session.Rules.Days[session.State.Day - 1].OrderIds.Select((id, index) => (Order: session.Rules.Orders[id], Index: index))
+            .First(entry => !session.State.OrderDone[entry.Index] && entry.Order.Requirements.Any(need => need.PieceId == piece)).Order;
+        PutOrderPieces(session, order);
+        yield return WaitForPresentation(session);
+        var requirement = OrderRequirement(session, piece).Item;
+        var deliver = Find(OrderCards().Single(card => requirement.transform.IsChildOf(card)).gameObject, "m_btnDeliver");
+        yield return WaitFor(() => deliver.activeInHierarchy, "订单可交付，交付按钮出现");
+        yield return OpenDetailFromOrder(session, piece);
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "可交付时点需求图标中心打开的仍是需求棋子");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关闭可交付订单的需求详情");
     }
 
     /// <summary>商城货架格的“!”打开这一格棋子的详情页，叠在商城与顶栏之上，没有“在商城中查看”；关掉后商城还在。</summary>
@@ -168,8 +185,8 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 订单需求棋子在售时需求图标带“商城可购”角标：买到售罄后消失；付费换批（棋子仍缺，再次上架）后出现；
-    /// GM 放够需求后仍显示（只看在售）；再换批（不再是缺口，货架不卖它）后消失。截图：角标、需求已够仍带角标。
+    /// 订单需求棋子还缺且在售时，需求图标右下显示购物车：买到售罄后消失；付费换批（棋子仍缺，再次上架）后出现；
+    /// GM 放够这一项需求后购物车隐藏：整单仍缺别的需求时这一项显示小勾，整单已齐（可交付）时小勾也隐藏。截图：购物车、需求已够的订单。
     /// </summary>
     [UnityTest]
     public IEnumerator OrderRequirementShowsTheShopBadgeWhenOnTheShelf() =>
@@ -181,14 +198,15 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(session.TrySubmit(command, out var rejection) && rejection == MergeRejection.None, Is.True, expected);
 
         yield return WaitForIcons(session);
-        Assert.That(ShopBadgeShown(session, piece), Is.True, "在售时显示角标");
+        Assert.That(ShopBadgeShown(session, piece), Is.True, "在售且未够时显示购物车");
+        Assert.That(CheckShown(session, piece), Is.False, "未够时没有小勾");
         yield return CaptureSettled("order-shop-badge");
 
         // 受控限购：第 0 格限购 1，买一次即售罄。
         Submit(MergeCommand.BuyShelfPiece(session.State.ShelfRevision, 0), "买下第 0 格");
         yield return WaitForPresentation(session);
         Assert.That(MergeGame.TryFindShelfSale(session.Rules, session.State, piece, out _), Is.False, "售罄");
-        Assert.That(ShopBadgeShown(session, piece), Is.False, "买完消失");
+        Assert.That(ShopBadgeShown(session, piece), Is.False, "买完购物车消失");
 
         // 当天有几张订单时第 0 格在几个缺口里随机取：付费换批到它再上架为止（同来源取图的做法）。
         bool OnSale() => MergeGame.TryFindShelfSale(session.Rules, session.State, piece, out _);
@@ -211,11 +229,12 @@ public sealed partial class OfflineMergeBoardTests
             Submit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, piece, 0), "GM 把需求棋子放到空格上");
         yield return WaitForPresentation(session);
         yield return WaitForIcons(session);
-        Assert.That(ShopBadgeShown(session, piece), Is.True, "需求已够仍显示（只看在售）");
+        Assert.That(ShopBadgeShown(session, piece), Is.False, "需求已够时购物车隐藏");
+        var item = OrderRequirement(session, piece).Item;
+        var card = OrderCards().Single(cardRoot => item.transform.IsChildOf(cardRoot));
+        var order = session.Rules.Orders[session.Rules.Days[session.State.Day - 1].OrderIds[int.Parse(card.name.Substring("MergeOrder".Length))]];
+        Assert.That(CheckShown(session, piece), Is.EqualTo(order.Requirements.Count > 1), "整单未齐时已够项显示小勾，整单已齐时隐藏");
         yield return CaptureSettled("order-shop-badge-enough");
-
-        yield return RefreshUntil(false, "不再是缺口，换到不卖它的一批");
-        Assert.That(ShopBadgeShown(session, piece), Is.False, "换批后不在售，角标消失");
     }
 
     /// <summary>卖订单需求棋子的货架格显示订单关系底框，其余格不显示。截图：带底框的货架。</summary>

@@ -25,7 +25,7 @@ namespace GameLogic
         Backpack
     }
 
-    /// <summary>详情链卡的订单状态按优先级从低到高分三档。订单卡的需求底图只区分数量已够和不足。</summary>
+    /// <summary>详情链卡的订单状态按优先级从低到高分三档。订单卡的需求项只用小勾标出数量已够。</summary>
     internal enum MergeDetailOrderStatus
     {
         /// <summary>不足或没有订单需要：默认底图。</summary>

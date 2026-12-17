@@ -38,7 +38,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             var slots = OrderSlots(order.gameObject, "m_itemRequirement");
             Assert.That(slots, Has.Length.EqualTo(order.name == "MergeOrder0" ? 2 : 1));
-            var bounds = slots.Select(item => OrderBounds(EnabledGraphic<Image>(Find(item, "m_imgBackground")).gameObject)).ToArray();
+            var bounds = slots.Select(item => OrderBounds(Find(item, "m_btnIcon"))).ToArray();
             var area = OrderBounds(Find(order.gameObject, "Requirements"));
             Assert.That((bounds.First().xMin + bounds.Last().xMax) / 2, Is.EqualTo(area.center.x).Within(1),
                 "一项或两项需求在需求区居中");
@@ -125,6 +125,8 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(OrderBounds(last).xMin, Is.GreaterThanOrEqualTo(viewport.xMin));
         // 末单的顾客角色随卡滑入（#315），按订单表的来源角色显示。
         yield return WaitFor(() => CardRole(last) != null, "滑入视口的末单显示角色");
+        // 托盘变窄后末单在凑齐时已露出一角，那一次的微笑可能还没播完：等它回到待机。
+        yield return WaitFor(() => OrderRoleTrack(CardRole(last)).Animation.Name == RoleOf(ids.Last()).IdleAnimation, "末单微笑播完回到待机");
         AssertIdleRole(last, RoleOf(ids.Last()), "末单");
         yield return CaptureSettled("order-swipe-last");
         var deliver = Find(last, "m_btnDeliver");
@@ -157,14 +159,12 @@ public sealed partial class OfflineMergeBoardTests
         var order = Find("MergeOrder0");
         var slots = OrderSlots(order, "m_itemRequirement");
         Assert.That(slots, Has.Length.EqualTo(2));
-        var backgrounds = slots.Select(slot => Find(slot, "m_imgBackground").GetComponent<Image>()).ToArray();
-        IEnumerator WaitForBackgrounds(string expected) => WaitFor(
-            () => backgrounds.All(image => image.isActiveAndEnabled && image.sprite?.name == expected),
-            $"两项需求的底图均已显示 {expected}");
-        yield return WaitForBackgrounds("MelodyOrderNeeded");
+        bool NoChecks() => slots.All(slot => Find(slot, "m_btnIcon").GetComponent<Image>().isActiveAndEnabled && !Find(slot, "m_goCheck").activeSelf);
+        yield return WaitFor(NoChecks, "刚开局两项需求都没有小勾");
         PutOrderPieces(session, session.Rules.Orders[session.Rules.Days[0].OrderIds.First()]);
         yield return WaitForPresentation(session);
-        yield return WaitForBackgrounds("MelodyOrderSatisfied");
+        yield return WaitFor(() => Find(order, "m_btnDeliver").activeInHierarchy, "订单可交付，交付按钮出现");
+        Assert.That(NoChecks(), Is.True, "整单可交付时两项需求的小勾都隐藏");
         yield return CaptureSettled("progress-card-ready-to-deliver");
         yield return ClickDetailButton(Find(order, "m_btnDeliver"));
         Assert.That(session.State.OrderDone[0], Is.True);

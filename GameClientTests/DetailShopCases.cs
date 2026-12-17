@@ -4,7 +4,7 @@ using static ControlledRules;
 
 /// <summary>
 /// 合成链详情页的在售与商城（spec #208「在售判定」「直购」「前往商城」「货架格的订单关系底框」）：链卡购买按钮与价格、直购、
-/// “前往商城”的显示条件与跳转、订单需求项的“商城可购”角标、货架格的订单关系底框。
+/// “前往商城”的显示条件与跳转、订单需求项的“商城可购”标记、货架格的订单关系底框。
 /// 货架夹具见 <see cref="ShelfShop"/>：没有可售的订单缺口时货架总是兜底池 40–45 洗牌后的 6 个；链 15 是 46→45，46 不可售。
 /// 链 16（47→48）只在订单缺口要它时上架（<see cref="GapShelfBoard"/>），用来摆出换批下架与同链另有在售。
 /// </summary>
@@ -903,12 +903,12 @@ internal static class DetailShopCases
     private static bool[] Badges(Board board, int orderId) =>
         board.View.Data.Orders.Single(order => order.OrderId == orderId).ShopBadges;
 
-    /// <summary>需求项的“商城可购”角标只看在售：需求已够、整单已齐仍显示；不在售、售罄、货架未解锁不显示。</summary>
+    /// <summary>需求项的“商城可购”标记只看该棋子在售（界面只在还缺且整单未齐时显示购物车）；不在售、售罄、货架未解锁时为假。</summary>
     private static void OrderRequirementShowsTheShopBadge()
     {
         var board = OrderShelfBoard();
         Check.True(board.View.Data.Orders.Single(order => order.OrderId == 101).Ready, "订单 A 整单已齐");
-        Check.Sequence([true, false], Badges(board, 101), "A：40 在售（已够、整单已齐仍显示），5 不可售");
+        Check.Sequence([true, false], Badges(board, 101), "A：40 在售（标记只看在售，与是否已够无关），5 不可售");
         Check.Sequence([true], Badges(board, 102), "B：41 在售");
 
         int slot = SlotOf(board, 41);
