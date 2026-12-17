@@ -206,14 +206,10 @@ namespace GameLogic
 
         void IMergeBoardView.OpenSchedule() => ShowSchedule(false);
 
-        // 合成吸引的表现在棋盘格里，后续票接上；这里先不播。
-        void IMergeBoardView.PlayAttract(int first, int second)
-        {
-        }
+        // 合成吸引的表现在棋盘格里。
+        void IMergeBoardView.PlayAttract(int first, int second) => m_grid.PlayAttract(first, second);
 
-        void IMergeBoardView.StopAttract(bool immediate)
-        {
-        }
+        void IMergeBoardView.StopAttract(bool immediate) => m_grid.StopAttract(immediate);
 
         private readonly StarScheduleDraft m_starDraft = new();
         private AudioSourceAgent m_lobby;
