@@ -1,6 +1,0 @@
-interface:
-  display_name: "单 spec 复盘"
-  short_description: "spec 合入后复盘该 spec 的会话，用户挑选的规则改进单独开 PR 合并到 main，其余进改进队列"
-  default_prompt: "使用 $spec-retro 复盘 spec #<号>。"
-policy:
-  allow_implicit_invocation: false

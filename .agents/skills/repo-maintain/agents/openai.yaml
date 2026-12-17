@@ -1,6 +1,6 @@
 interface:
-  display_name: "定期维护"
-  short_description: "跨最近几个 spec 做架构优化、巡检、分诊与处理改进队列，再开 PR 合并到 main"
-  default_prompt: "使用 $repo-maintain 做一次定期维护。"
+  display_name: "维护收尾"
+  short_description: "spec 合入后做复盘、架构优化、巡检、分诊与改进队列，改动单独开 PR 合并到 main"
+  default_prompt: "使用 $repo-maintain 收尾 spec #<号>。"
 policy:
   allow_implicit_invocation: false

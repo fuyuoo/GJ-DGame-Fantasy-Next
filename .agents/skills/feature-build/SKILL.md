@@ -19,10 +19,10 @@ disable-model-invocation: true
 按 `.agents/skills/mattpocock/implement-spec/SKILL.md` 原文执行，并按 matt-workflow 的「实现适配」覆盖其中的 worktree、并行、merger 步骤和委派范围：
 
 - 先读[调度台账 #467](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/467)「授权与测试入口」节（有无调度都读），已登记的不再问用户。核对工作区干净，`git fetch origin` 后本地 `main` 与 `origin/main` 一致，再从 spec 写明的起点（默认 `main`）在本线 checkout 建集成分支 `feat/<spec号>-<短名>`，不另建 worktree（开发线见 matt-workflow「开发线」）。集成分支已存在时切过去续跑，跳过下一条。
-- **基线**：派第一张票前确认分支起点的门槛结果。从起点往回找最近一次经入口（feature-build 或定期维护）合入的 PR，其后到起点没有入口外合入时，引用该 PR 记录的合并门槛结果（报告路径与提交号，见 matt-workflow「验证原则」），不重跑。入口外合入指不经入口的 PR，或改了 `*.md` 以外文件的直接推送；设计发布、调度安排的规则提交这类只改 `*.md` 的直接推送不算。有入口外合入，或引用不到通过的结果时，才在起点运行合并门槛 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（见 matt-workflow「合并门槛」与「验证原则」第 1 条）。结果写成 spec 评论，第一行 `基线：<SHA> passed|failed|blocked`，引用时其后写 `引用 <PR 号或 run-id>`。failed 或 blocked 就停下，由用户决定先修 `main`、补环境还是带着已知失败开工。
+- **基线**：派第一张票前确认分支起点的门槛结果。从起点往回找最近一次经入口（feature-build 或 repo-maintain）合入的 PR，其后到起点没有入口外合入时，引用该 PR 记录的合并门槛结果（报告路径与提交号，见 matt-workflow「验证原则」），不重跑。入口外合入指不经入口的 PR，或改了 `*.md` 以外文件的直接推送；设计发布、调度安排的规则提交这类只改 `*.md` 的直接推送不算。有入口外合入，或引用不到通过的结果时，才在起点运行合并门槛 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（见 matt-workflow「合并门槛」与「验证原则」第 1 条）。结果写成 spec 评论，第一行 `基线：<SHA> passed|failed|blocked`，引用时其后写 `引用 <PR 号或 run-id>`。failed 或 blocked 就停下，由用户决定先修 `main`、补环境还是带着已知失败开工。
 - 票据调度留在编排者自己手里，不交给实现子代理。编排者只读 spec 的 Tickets、验收与未决项几节，票的正文交给实现子代理读。每张票交给一个全新的实现子代理，正文按 matt-workflow「短委派」；上一个子代理提交并经复核后再派下一个。
 - 派发需要生成 UI 绑定的工单时，在“本票注意”中写清已有授权覆盖的 Prefab 和生成文件。通过[本线 Unity CLI](../unity-cli/SKILL.md) 调用 [`GenerateBindings`](../dgame-dev/references/ui-patterns.md#生成器入口) 更新绑定，用 `CheckBindings` 复核，禁止手改生成文件。
-- 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket，证据评论缺「工具摩擦：」行（没有时写「无」）就让子代理补上；回报或证据里有与 spec 冲突的已知缺口时不关票，让子代理修完再复核（编排者在主会话时用 SendMessage 续跑同一子代理；编排者自己是被派出的子代理时收不到续跑的完成信号，改为新派一个前台子代理，正文给出前一个的回报要点和工作区状态）；证据评论里的「另行处理」（含「工具摩擦：」条目，「无」除外）逐条按 matt-workflow「定期维护与改进队列」分流；不值得做的在证据评论下注明原因。
+- 主代理复核每票的提交范围、前序提交、工作区边界和证据后关闭 ticket，证据评论缺「工具摩擦：」行（没有时写「无」）就让子代理补上；回报或证据里有与 spec 冲突的已知缺口时不关票，让子代理修完再复核（编排者在主会话时用 SendMessage 续跑同一子代理；编排者自己是被派出的子代理时收不到续跑的完成信号，改为新派一个前台子代理，正文给出前一个的回报要点和工作区状态）；证据评论里的「另行处理」（含「工具摩擦：」条目，「无」除外）逐条按 matt-workflow「维护收尾与改进队列」分流；不值得做的在证据评论下注明原因。
 - 实现需要偏离 spec（范围、行为、验收）时停下交用户决定，不自行拍板，也不由调度代答；用户的决定写进 spec。中途新增的票涉及授权、删除或导表规则时，正文原样引用 `AGENTS.md` 的对应条文，不自拟口径；`AGENTS.md` 没写到的先回问用户，再写进票。
 - 其余票全部关闭后、派整局验收票前，在主对话做 Standards / Spec 双轴评审（`.agents/skills/mattpocock/code-review/SKILL.md`，固定点 `main`；只做一次，修复的验证并进整局验收，见 matt-workflow「双轴评审」），问题要么修复要么记录在 spec：几行就能改完的由主对话直接改，改动更大的交一个实现子代理。
 
@@ -48,6 +48,6 @@ disable-model-invocation: true
 4. **等合入通知**：消息里有上级标记时，到这里停下，把“可合入”（PR 链接、门槛结论）发给上级，收到合入通知再做下一条；那时 `origin/main` 已变化就回到第 1 条。没有上级时直接下一条。
 5. **合并**：PR 推送后又有新提交时重跑门槛。门槛满足（passed，或按「验证原则」归因后判为通过）后 `gh pr merge <号> -R fuyuoo/GJ-DGame-Fantasy-Next --merge --delete-branch`，保留各票提交并删除集成分支；确认 PR 状态为 MERGED、合并提交已在 `origin/main` 上，且 spec issue 已关闭。同一失败修两轮仍不过时停下报告，不合并。
 6. **收尾评论**：在 spec issue 发评论，第一行固定为 `交接：feature-build #<spec号> <集成分支>`（复盘靠这一行定位会话），其后写 PR 号、合并提交、未验证项和验证报告指针。
-7. **汇报**：向用户汇报 PR 链接、合并结果和设计对齐摘要；没有上级时给出一行可粘贴到新对话（从 `main` 切出的新 worktree）的 `/spec-retro #<spec号>`，有上级时由线主控出卡片。固定加一行 `距上次定期维护已合入 N 个 spec，改进队列未处理 M 项`（计数命令见 matt-workflow「定期维护与改进队列」），未到期放末尾；到期时放汇报首行，在其下给出一行可粘贴到新对话的 `/repo-maintain`；到期不阻止新 spec 开工。
+7. **汇报**：向用户汇报 PR 链接、合并结果和设计对齐摘要；没有上级时给出一行可粘贴到新对话的 `/repo-maintain #<spec号>`，有上级时由线主控出卡片。
 
 完成条件：PR 已合并到 `main`、集成分支已删除、spec issue 已关闭、收尾评论已发；或已停下并报告阻塞原因。

@@ -10,8 +10,7 @@
 - `skills/fantasy-add-message/SKILL.md`：新增协议消息与双端导出
 - `skills/fantasy-unity/SKILL.md`：Unity 客户端连接、请求与推送订阅
 - `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`：功能链路两段，设计、实现到合入
-- `skills/spec-retro/SKILL.md`：单个 spec 合入后的复盘，在另一个 worktree 跑，不挡下一个 spec
-- `skills/repo-maintain/SKILL.md`：定期维护，隔几个 spec 跑一次
+- `skills/repo-maintain/SKILL.md`：维护收尾，每个 spec 合入后跑一次，改动单独开 PR
 - `skills/dispatch/SKILL.md`：多线并行时的调度入口，在主 checkout 的 `main` 上运行；各用户入口共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
 - `skills/line/SKILL.md`：线主控，由调度为每条线开出，按顺序出本线入口会话的卡片并上下转达
 
