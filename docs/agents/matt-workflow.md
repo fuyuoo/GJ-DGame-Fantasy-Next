@@ -1,6 +1,6 @@
 # Matt 工作流：本仓库约定
 
-每个 spec 只走两段：[feature-design](../../.agents/skills/feature-design/SKILL.md)（想法 → 已发布的 spec 与 tickets）和 [feature-build](../../.agents/skills/feature-build/SKILL.md)（串行实现 → 设计对齐 → PR 合并到 `main`）。复盘、架构优化、巡检和分诊由 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md) 隔几个 spec 集中做一次（见[「定期维护与改进队列」](#定期维护与改进队列)），多线并行时另有 [dispatch](../../.agents/skills/dispatch/SKILL.md)（调度）和 [line](../../.agents/skills/line/SKILL.md)（线主控，见[「调度」](#调度)），本文件是它们共用的仓库约定。Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。每一步的领域内容仍按 AGENTS.md「技能路由」读取。授权规则见[「入口授权」](#入口授权)。
+每个 spec 走两段：[feature-design](../../.agents/skills/feature-design/SKILL.md)（想法 → 已发布的 spec 与 tickets）和 [feature-build](../../.agents/skills/feature-build/SKILL.md)（串行实现 → 设计对齐 → PR 合并到 `main`）；合入后由 [spec-retro](../../.agents/skills/spec-retro/SKILL.md) 在另一个 worktree 复盘，不挡下一个 spec。架构优化、巡检、分诊和改进队列由 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md) 隔几个 spec 集中做一次（见[「定期维护与改进队列」](#定期维护与改进队列)），多线并行时另有 [dispatch](../../.agents/skills/dispatch/SKILL.md)（调度）和 [line](../../.agents/skills/line/SKILL.md)（线主控，见[「调度」](#调度)），本文件是它们共用的仓库约定。Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。每一步的领域内容仍按 AGENTS.md「技能路由」读取。授权规则见[「入口授权」](#入口授权)。
 
 ## 入口授权
 
@@ -9,7 +9,8 @@
 - `/feature-design`：确认发布，即授权把设计文档提交并推送到 `main`，只限文档。
 - `/feature-build`：授权在集成分支上自动提交、spec 与 tickets 范围内的 Luban 生产导表（`luban preview`、`approve`、`apply`），以及推送集成分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的集成分支。
 - `/repo-maintain`：授权推送定期维护分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的定期维护分支。
-- `/dispatch`：授权调度代用户回答各线的判断题和确认请求，包括 feature-design 的发布确认与 feature-build、repo-maintain 的合入时机；代确认包依赖修改、ProjectSettings 修改、切平台、真实构建、内测范围内的补丁投放，以及 feature-build 范围外的生产导表，每次记进 issue（谁、何时、范围），导表审批写 `--by "对话 #<issue>"`，issue 里注明“调度代用户确认”；安排会话把规则改动提交并推送到 `main`。对外公开发布和 [dispatch「职责与边界」](../../.agents/skills/dispatch/SKILL.md#职责与边界)所列须用户本人的事项除外；调度自己不提交、不推送、不改仓库文件。
+- `/spec-retro`：授权把只改 `*.md` 的复盘改进提交到复盘分支、推送、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的复盘分支。
+- `/dispatch`：授权调度代用户确认操作型事项：feature-build、spec-retro、repo-maintain 的合入时机，包依赖修改、ProjectSettings 修改、切平台、真实构建、内测范围内的补丁投放，以及 feature-build 范围外的生产导表，每次记进 issue（谁、何时、范围），导表审批写 `--by "对话 #<issue>"`，issue 里注明“调度代用户确认”；安排会话把规则改动提交并推送到 `main`。决策型事项（设计、偏离 spec、评审判断题、挑选候选等）和须用户本人的事项不代答，清单见 [dispatch「职责与边界」](../../.agents/skills/dispatch/SKILL.md#职责与边界)；调度自己不提交、不推送、不改仓库文件。
 - `/line`：由调度开出，授权出本线入口会话的卡片（用户点开才开）、转达提问与通知、给入口会话发续跑消息；判断题与确认请求一律上交调度，线主控自己不提交、不推送、不改仓库文件。
 
 ## 编排约定
@@ -31,7 +32,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 | 调度 | Fable · high |
 | 线主控；feature-design、repo-maintain 编排者 | Opus · high |
 | 发布前评审、双轴评审、架构探查子代理 | Opus · high |
-| feature-build 编排者；实现票、评审修复、复盘、就地重构子代理 | Sonnet · high |
+| feature-build、spec-retro 编排者；实现票、评审修复、复盘、就地重构子代理 | Sonnet · high |
 | 上一行的子代理改到共享玩法核心、`GameServer/`、协议或热更打包（HybridCLR、YooAsset、底包冻结） | Opus · high |
 | 前提核对子代理（跑只读脚本回答引用和范围问题） | Sonnet · medium |
 | 只读取数子代理：调度盘点、设计对齐搜旧说法、巡检 | Haiku · medium |
@@ -63,13 +64,13 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
   - `*.prefab`、`*.unity` 由 Unity Smart Merge 合并（`.gitattributes` 的 `merge=unityyamlmerge`，驱动是 [unity_yaml_merge.sh](../../.agents/scripts/unity_yaml_merge.sh)）。本机配置一次，所有 worktree 共用：`git config merge.unityyamlmerge.driver "bash .agents/scripts/unity_yaml_merge.sh %O %A %B %P"`。两边改的是不同对象或字段时自动合好，git 输出里应有 `unity_yaml_merge:` 行；只有 `Auto-merging` 说明按文本合并了，用 `git check-attr merge -- <路径>` 查规则是否生效。合并后在本线 Editor 打开 Prefab 核对，重新生成 UI 绑定（`_Gen.g.cs`）并跑 `CheckBindings`；`*_Gen.g.cs` 冲突时取任一边，再在本线 Editor 重新生成。同一字段两边都改时 git 报冲突，文件保留我方版本、没有冲突标记，不能直接 `git add`：以对方版本为准（`git checkout --theirs`，变基时是 `--ours`），在本线 Editor 里重做自己的改动。代码文件正常合并。
   - 来源素材：几条线可能迁入同一来源文件或同名文件，迁入前按 dgame-dev [asset-import.md](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步查别的线：同路径同内容复用它的 `.meta`，同名不同内容的图本线改名。新 worktree 首次导入和变基后的导入里，`SpritePostprocessor` 按无扩展名文件名去重，会直接删掉 `UIRaw/Atlas` 下正在导入的同名图（只打一条 LogError）；`git status` 出现 `GameUnity/Assets/` 下的 ` D` 行多半是它：恢复被删的图，把本线那张改名。合并门槛的 `unity-workspace` 步骤会把这类删除判为 failed。
   - `GLOSSARY.md`、设计文档按文本合并，两边都保留。
-  - 共用工具文件（`.agents/scripts/**`、`GameServer/Tests/MergeAuthority/Run-*.ps1`、本页等流程文档）只由工具链线、定期维护和调度安排的规则变更修改，功能线不改其默认值和时限；不够用时用命令参数（如 `-TimeoutSeconds`）临时放宽，并在证据里记「工具摩擦：」（#279 在功能线改了三处期限，变基时与工具链线冲突，全部作废）。
+  - 共用工具文件（`.agents/scripts/**`、`GameServer/Tests/MergeAuthority/Run-*.ps1`、本页等流程文档）只由工具链线、定期维护、复盘（spec-retro，只改流程文档）和调度安排的规则变更修改，功能线不改其默认值和时限；不够用时用命令参数（如 `-TimeoutSeconds`）临时放宽，并在证据里记「工具摩擦：」（#279 在功能线改了三处期限，变基时与工具链线冲突，全部作废）。
 - **合入**：按 spec 写明的顺序，各线由 feature-build 第 3 步合入。后一条线合入前先按其第 1 条把最新 `origin/main` 合进集成分支，在同步后的 HEAD 上跑合并门槛。
 - **联机测试**：`Run-Isolated.ps1` 与 `Run-UnityOnline.ps1` 每次用随机端口和临时 MongoDB，多条线可以同时跑，但会互相抢 CPU，单次时长会变长。
 
 ### 调度
 
-两条以上开发线并行时分三层会话：**调度**（[dispatch](../../.agents/skills/dispatch/SKILL.md)，同一时间只有一个）→ 每条线一个**线主控**（[line](../../.agents/skills/line/SKILL.md)）→ 线主控按顺序安排的**入口会话**（feature-design、feature-build、repo-maintain），入口会话内部按「编排约定」交子代理。用户只和调度对话：派任务、问进度、做决定都找它。开会话是用户控制的大节点（应用也只在用户的回合里允许开会话）：线主控由调度在用户确认后开；入口会话由线主控在自己的会话里出卡片，调度提醒用户去点，点开即确认，开出的入口会话挂在线主控下面。调度与线主控的职责以各自技能为准，本节只写入口会话一侧：
+两条以上开发线并行时分三层会话：**调度**（[dispatch](../../.agents/skills/dispatch/SKILL.md)，同一时间只有一个）→ 每条线一个**线主控**（[line](../../.agents/skills/line/SKILL.md)）→ 线主控按顺序安排的**入口会话**（feature-design、feature-build、spec-retro、repo-maintain），入口会话内部按「编排约定」交子代理。用户只和调度对话：派任务、问进度、做决定都找它。开会话是用户控制的大节点（应用也只在用户的回合里允许开会话）：线主控由调度在用户确认后开；入口会话由线主控在自己的会话里出卡片，调度提醒用户去点，点开即确认，开出的入口会话挂在线主控下面。调度与线主控的职责以各自技能为准，本节只写入口会话一侧：
 
 1. **台账**：置顶 issue [#467「调度台账」](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/467)，首行是当前调度。线主控和入口会话开工先读它，已登记的事不再问用户；只有调度改它。
 2. **上级标记**：开会话或转达时，消息里带一行 `上级：<会话名> <会话 id>`：线主控的上级是调度，入口会话的上级是本线线主控。调度与台账首行不一致时以台账为准。
@@ -119,11 +120,12 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 ## 定期维护与改进队列
 
 - **改进队列**：置顶 issue [#466](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/466)，正文是清单，格式与轮空规则写在它的正文里。不属于当前票的改进候选都追加到这里，不各开 issue：证据评论里的「工具摩擦：」与「另行处理」（feature-build 关票时追加）、双轴评审的纯风格项与判断题、架构候选、复盘候选、验证中的偶发失败。同一问题已在清单里的只在那一行补来源；已有开放 issue 的评论到那条 issue 并写来源票。
-- **定期维护**：由 `/repo-maintain` 在定期维护分支 `maintain/<YYYYMMDD>` 上做，处理改进队列与复盘、架构优化、巡检、分诊。自 `main` 上最近一次定期维护合入起已合入 3 个 spec，或改进队列未处理项达到 10 项，先到者到期。到期不阻止新 spec 开工；没有调度时由 feature-build 合入后的汇报提醒（见其第 3 步）。计数现查，不另记：
+- **复盘**：每个 spec 合入后由 `/spec-retro #<spec号>` 单独做，在 spec 下留 `复盘：` 评论；只改 `*.md` 的规则改进当场开 PR 合入，其余候选进改进队列。
+- **定期维护**：由 `/repo-maintain` 在定期维护分支 `maintain/<YYYYMMDD>` 上做，处理改进队列、架构优化、巡检、分诊。自 `main` 上最近一次定期维护合入起已合入 3 个 spec，或改进队列未处理项达到 10 项，先到者到期。到期不阻止新 spec 开工；没有调度时由 feature-build 合入后的汇报提醒（见其第 3 步）。计数现查，不另记：
 
   ```bash
-  # 最近一次定期维护（maintain/ 分支）合入以来已合入的 spec 数
-  git fetch origin && git log origin/main --merges --first-parent --format=%s | sed -n '/\/maintain\//q;p' | grep -cE 'from fuyuoo/(feat|codex)/'
+  # 最近一次定期维护（maintain/ 分支）合入以来已合入的 spec 数（按 spec 号去重，一个 spec 分几次合入只算一个）
+  git fetch origin && git log origin/main --merges --first-parent --format=%s | sed -n '/\/maintain\//q;p' | grep -oE 'from fuyuoo/(feat|codex)/[0-9]+' | grep -oE '[0-9]+$' | sort -un | wc -l
   # 改进队列未处理项
   gh issue view 466 -R fuyuoo/GJ-DGame-Fantasy-Next --json body -q .body | grep -c '^- \[ \]'
   ```
@@ -148,7 +150,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 
 ## 合并门槛
 
-仓库暂无 CI，[feature-build](../../.agents/skills/feature-build/SKILL.md) 第 3 步（定期维护时为 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md)）合并前在同步 `main` 后的 HEAD 上本地执行一条命令，结果 passed（退出码 0），或失败项按[「验证原则」](#验证原则)第 3 条归因后判为通过，才合并：
+仓库暂无 CI，[feature-build](../../.agents/skills/feature-build/SKILL.md) 第 3 步（定期维护与复盘时为 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md)、[spec-retro](../../.agents/skills/spec-retro/SKILL.md)）合并前在同步 `main` 后的 HEAD 上本地执行一条命令，结果 passed（退出码 0），或失败项按[「验证原则」](#验证原则)第 3 条归因后判为通过，才合并：
 
 ```powershell
 python -X utf8 .agents/scripts/workflow.py verify --profile gate
