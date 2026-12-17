@@ -794,3 +794,11 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 ```
 
 清理规则只删除最后一个非空行（数据行、`##` 注释行或任何有值的行）之后、各列都为空的连续行；不会删除中间空行、表头、注释行或任何含数据的行。`.xlsm` 不走此命令，必须使用 Excel COM 流程。清理后应重新运行 `validate --all` 和导表脚本。
+
+## 多线共用表
+
+界面文本、音效等多条开发线都会加行的表，各线只用 spec「开发线」分到的 ID 区段。源表是 xlsx，git 合并不了，后合入的线以 `main` 的表为准：
+
+1. 每张票的证据按表列出本票加的登记行与数据行，统一写“主键 + JSON”；多文件或多 Sheet 的表（如 TbTextConfig）还要写 `--target`，否则重放会落进缺省位置。
+2. 同步 `main` 后，在 `main` 的表上用 `table register` / `row add` 原样重放（同内容跳过，冲突会列出差异，见 [row add](#row-add---添加数据行)）。
+3. 生成产物不手工合并，重放后重新走 preview → approve → apply。

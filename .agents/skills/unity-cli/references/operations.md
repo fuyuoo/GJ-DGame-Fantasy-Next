@@ -154,3 +154,19 @@ codex mcp get unity-cli-mcp --json
 该例写入用户级 Codex 设置并固定绑定 DGame，不是普通 Unity 操作的前置步骤。使用 PATH 中的 CLI 时，也写入其解析后的绝对路径。
 
 通过工具发现、`editor_status` 工程路径核对和 `scene_list_open` 实际调用验证连接。若 MCP 因项目 CLI 缺失而未启动，先按[安装与验收](#安装与验收)准备项目副本，再重新加载 MCP 或重启客户端。当前会话尚未加载工具时，可直接使用 CLI 完成当前任务。MCP 调用与授权按本文前述操作规程执行；连接鉴权由 CLI 管理，不输出实例描述文件内容。
+
+## Prefab 与场景合并
+
+`*.prefab`、`*.unity` 由 Unity Smart Merge 合并（`.gitattributes` 的 `merge=unityyamlmerge`，驱动是 [unity_yaml_merge.sh](../../../scripts/unity_yaml_merge.sh)）。本机配置一次，所有 worktree 共用：
+
+```bash
+git config merge.unityyamlmerge.driver "bash .agents/scripts/unity_yaml_merge.sh %O %A %B %P"
+```
+
+- 两边改的是不同对象或字段时自动合好，git 输出里有 `unity_yaml_merge:` 行；只有 `Auto-merging` 说明按文本合并了，用 `git check-attr merge -- <路径>` 查规则是否生效。
+- 合并后在本线 Editor 打开 Prefab 核对，重新生成 UI 绑定并跑 `CheckBindings`；`*_Gen.g.cs` 冲突时取任一边，再在本线 Editor 重新生成。
+- 同一字段两边都改时 git 报冲突，文件保留我方版本、没有冲突标记，不能直接 `git add`：以对方版本为准（`git checkout --theirs`，变基时是 `--ours`），在本线 Editor 里重做自己的改动。
+
+## computer-use
+
+只在主会话用：子代理里 `request_access` 会超时，鼠标动作第一步就被判为用户中断。授权按 exe 完整路径申请，例如 `C:\Program Files\Unity 2022.3.62f3\Editor\Unity.exe`；只写 “Unity” 会解析成别的已装版本。多条线的 Editor 同版本时，只操作标题含目标工程名的窗口。
