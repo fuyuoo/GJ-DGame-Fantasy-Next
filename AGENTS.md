@@ -21,11 +21,7 @@
 
 ### 开发线
 
-开发按**开发线**组织：一条线是一个 worktree 加它自己的 Unity Editor，线内串行，线与线可以并行；主 checkout 固定在 `main` 给调度用，不作为线。新 worktree 要完整导入和编译 Unity，只在用户确认按线拆分后才建，不为单张票建。
-
-- 线内：同一时间只有一个会话或子代理写代码；只读子代理（调研、评审、巡检）可以并行。Matt 的 `/implement-spec`、`/implement` 等上游流程中的 worktree、并行实现和 merger 步骤一律按 [matt-workflow 实现适配](docs/agents/matt-workflow.md#各步约定) 覆盖。
-- 线间：每条线只写自己 spec 范围内的文件；棋盘页 Prefab、Luban 文本与音效行这类多线共用的写入点，按 [matt-workflow 开发线](docs/agents/matt-workflow.md#开发线) 的归属与合入规则处理。
-- Unity Editor 的导入、编译、测试和写入在本线 Editor 内串行执行；Unity 操作先以 `editor status` 的 `projectPath` 核对是本线的 `GameUnity`，不连别的线的 Editor。
+一条线是一个 worktree 加它自己的 Unity Editor，线内同一时间只有一个会话或子代理写代码，线与线可以并行；Unity 操作先以 `projectPath` 核对是本线的 `GameUnity`。新 worktree 只在用户确认按线拆分后才建。规则见 [matt-workflow「开发线」](docs/agents/matt-workflow.md#开发线)。
 
 ## 授权边界
 
@@ -121,11 +117,4 @@ GitHub Issues on `fuyuoo/GJ-DGame-Fantasy-Next`（始终传 `-R fuyuoo/GJ-DGame-
 
 ### Matt 工作流衔接
 
-日常用四个入口，各在新对话运行，技能在 `.agents/skills/<名>/SKILL.md`。每个 spec 按顺序走前三个：
-
-- `/feature-design`：从想法推进到已发布的 spec 与 tickets。
-- `/feature-build #<spec>`：串行实现、做设计对齐并开 PR 合并到 `main`。
-- `/repo-maintain #<spec>`：合入后的维护收尾（复盘、架构优化、巡检、分诊、改进队列），改动单独开 PR，见 [matt-workflow「维护收尾与改进队列」](docs/agents/matt-workflow.md#维护收尾与改进队列)。
-- `/dispatch`：多线并行时在主 checkout 的 `main` 上调度各条开发线，用户只和它对话；每条线有一个线主控（[line](.agents/skills/line/SKILL.md)）安排本线的入口会话，开会话都由用户确认。规则见 [dispatch](.agents/skills/dispatch/SKILL.md)，入口一侧见 [matt-workflow「调度」](docs/agents/matt-workflow.md#调度)。
-
-入口负责编排和与用户对话；读取量大的模块交给全新上下文的子代理，只传指针、只收摘要，几行能完成的修正由主对话直接做。内部按原文执行的 Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)；各入口的授权范围见其中[「入口授权」](docs/agents/matt-workflow.md#入口授权)，未列明的情况不自动提交或推送。
+以 Matt 主流程为准，分给三个角色，每个 spec 按顺序走一遍，各在新对话运行：创意者 `/feature-design`、开发者 `/feature-build #<spec>`（自己合入 `main`）、清理者 `/repo-maintain #<spec>`（改动单独开 PR）。多线并行时由调度 `/dispatch` 协调，每条线一个线主控 `/line`。各入口只写与 Matt 不同的地方，共用约定、授权和决策归属见 [matt-workflow](docs/agents/matt-workflow.md)，按入口技能链接到的小节读，未列明的情况不自动提交或推送。

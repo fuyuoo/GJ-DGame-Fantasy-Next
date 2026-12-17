@@ -2,6 +2,10 @@
 
 > **适用场景**：UIWidget 创建方式、节点绑定、列表刷新、弹窗队列、模态背景、安全区适配 | **关联文档**：[ui-lifecycle.md](ui-lifecycle.md)、[naming-rules.md](naming-rules.md)
 
+## 内容放 Prefab
+
+界面内容能在 Prefab 里配置的都放 Prefab：节点、布局、图片与字体引用、初始显隐、动效组件。代码只做绑定和逻辑，不在运行时用代码创建或拼装这些内容；按数据生成的内容（列表项等）用 Prefab 模板实例化，见[列表项管理](#列表项管理)。
+
 ## 节点绑定
 
 业务界面（`GameLogic/UI/` 下的窗口、Widget 及其部件）的节点引用只来自 Prefab 上的 `UIBindComponent`（序列化的组件引用列表）和生成的 `UI/Gen/<类名>_Gen.g.cs`（按序号取引用）。窗口与 Widget 类写成 `partial`，字段、`ScriptGenerator` 和按钮监听都在生成文件里：
