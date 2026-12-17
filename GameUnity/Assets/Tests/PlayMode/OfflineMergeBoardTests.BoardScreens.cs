@@ -169,7 +169,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    private static Texture2D ReadTarget(RenderTexture target)
+    internal static Texture2D ReadTarget(RenderTexture target)
     {
         var previous = RenderTexture.active;
         RenderTexture.active = target;

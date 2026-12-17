@@ -1,10 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using DGame;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -23,6 +21,9 @@ public sealed partial class OpeningVideoTests
     /// <summary>无黑帧与白闪：每帧平均亮度的下限与上限。</summary>
     private const float MIN_BRIGHTNESS = 20f, MAX_BRIGHTNESS = 235f;
 
+    /// <summary>转场连拍：从淡出开始取多久，以及取帧的目标间隔（秒）。</summary>
+    private const float SEAM_SECONDS = 1.1f, SEAM_STEP = 0.05f;
+
     /// <summary>
     /// 受控棋盘（不含发射器与满级棋子）先以“已播放”直接进入取首帧，再用 GM 命令 opening_video_reset 重置，播放视频并拨到片尾：
     /// 窗口开始淡出后连拍到窗口关闭；有截图目录时写出 <c>seam-frames.txt</c> 并断言每帧亮度。
@@ -40,12 +41,6 @@ public sealed partial class OpeningVideoTests
         var previous = s_sessionField.GetValue(null);
         var slot = Path.Combine(Application.temporaryCachePath, $"merge-{Guid.NewGuid():N}.save");
         var frames = new List<(string Name, float Time)>();
-        Application.LogCallback collect = (message, _, _) =>
-        {
-            var match = Regex.Match(message, @"\[CaptureSequence\] (seam-\d+) t=([\d.]+)s");
-            if (match.Success)
-                frames.Add((match.Groups[1].Value, float.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture)));
-        };
         // 相机临时画到 1080×2400 的纹理，不改 Game 视图分辨率；取图都存这张纹理。
         var target = new RenderTexture(1080, 2400, 24) { name = "opening-seam-1080x2400" };
         var cameras = Camera.allCameras;
@@ -73,14 +68,30 @@ public sealed partial class OpeningVideoTests
             yield return WaitFor(() => player.time >= player.length - 0.6, "视频走到片尾前", 5);
             yield return CaptureTarget(target, "seam-before");
 
-            Application.logMessageReceived += collect;
+            // 从淡出开始，按真实时间每 0.05 秒在内存里取一帧（写盘会拖慢帧率、让补间失真），关窗后再写成 PNG。
             yield return WaitFor(Fading, "视频播完后窗口开始淡出", 10);
-            var sequence = CaptureSequence("seam", 400, 0f, target);
-            while (Present() && sequence.MoveNext())
-                yield return sequence.Current;
-            Application.logMessageReceived -= collect;
+            var shots = new List<(float Time, Texture2D Image)>();
+            float begin = Time.realtimeSinceStartup;
+            float next = 0f;
+            while (Time.realtimeSinceStartup - begin < SEAM_SECONDS)
+            {
+                yield return new WaitForEndOfFrame();
+                float now = Time.realtimeSinceStartup - begin;
+                if (now < next)
+                    continue;
+                shots.Add((now, ReadTarget(target)));
+                next = (Mathf.Floor(now / SEAM_STEP) + 1) * SEAM_STEP;
+            }
             Assert.That(Present(), Is.False, "窗口关闭");
-            Assert.That(frames, Is.Not.Empty, "连拍到了帧");
+            Assert.That(shots, Is.Not.Empty, "连拍到了帧");
+            for (int i = 0; i < shots.Count; i++)
+            {
+                string name = $"seam-{i + 1:00}";
+                if (Shooting)
+                    File.WriteAllBytes($"{SCREENSHOT_DIRECTORY}/{name}.png", shots[i].Image.EncodeToPNG());
+                frames.Add((name, shots[i].Time));
+                UnityEngine.Object.Destroy(shots[i].Image);
+            }
 
             yield return WaitForPlacement();
             AssertSettledWithinRounding(board, session.State, rest);
@@ -94,7 +105,6 @@ public sealed partial class OpeningVideoTests
                 camera.targetTexture = null;
             target.Release();
             UnityEngine.Object.Destroy(target);
-            Application.logMessageReceived -= collect;
             GameModule.UIModule.CloseWindow<OpeningVideoUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);

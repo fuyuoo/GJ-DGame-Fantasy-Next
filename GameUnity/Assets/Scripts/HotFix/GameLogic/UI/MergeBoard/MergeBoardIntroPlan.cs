@@ -41,6 +41,14 @@ namespace GameLogic
         internal const float TOP_BAR_DELAY = 0f;
         internal const float TOP_BAR_SECONDS = 0.3f;
 
+        /// <summary>
+        /// “穿透”转场的棋盘一侧（spec #481 转场调整）：窗口根节点从 <see cref="ENTRY_SCALE"/> 倍收到 1:1，黑色遮罩从 <see cref="ENTRY_DIM"/> 的不透明度淡到 0，
+        /// 与入场同帧起、<see cref="ENTRY_SECONDS"/> 内完成。表现参数。
+        /// </summary>
+        internal const float ENTRY_SCALE = 1.12f;
+        internal const float ENTRY_DIM = 0.5f;
+        internal const float ENTRY_SECONDS = 0.55f;
+
         // 最后一颗允许的最大起始延迟；直接取差值会带浮点误差，用显式常量保证“延迟 + 弹出时长”不超上限。
         private const float LAST_START_LIMIT = TOTAL_LIMIT - PIECE_SECONDS;
 
