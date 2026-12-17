@@ -26,7 +26,7 @@ disable-model-invocation: true
 |---|---|---|
 | 想法、`needs-spec` issue、已发布 spec 的修订 | `/feature-design <输入>` | 从 `main` 切出的新 worktree（`use_worktree: true`，`source_branch: "main"`；不传时会从本线集成分支切出）；只改文档并推送到 `main`，不占本线 checkout |
 | 已发布、属于本线的 spec | `/feature-build #<spec号>` | 本线 checkout（`use_worktree: false`） |
-| 调度安排的定期维护 | `/repo-maintain` | 本线 checkout（`use_worktree: false`） |
+| 本线刚合入的 spec | `/repo-maintain #<spec号>` | 本线 checkout（`use_worktree: false`） |
 | 调度安排的规则修改等不走入口的小任务 | 无，`prompt` 第一行直接写任务和完成条件 | 本线 checkout（`use_worktree: false`），模型 Sonnet high |
 
 `prompt` 第一行是入口命令，第二行是上级标记 `上级：<本会话名> <本会话 id>`；`background` 写线名、checkout 和调度给的约束；`model`、`effort` 按模型表。出卡片后发给调度一行，由调度提醒用户来点：
@@ -35,7 +35,7 @@ disable-model-invocation: true
 待开：<线名> · <入口命令> · <模型> <effort> · 卡片在 <本会话名> <本会话 id>
 ```
 
-feature-design 发布后，spec「开发线」写明归本线的，接着出 feature-build 的卡片；不归本线的回报调度。
+feature-design 发布后，spec「开发线」写明归本线的，接着出 feature-build 的卡片；不归本线的回报调度。feature-build 报合入后，接着出 `/repo-maintain #<spec号>` 的卡片，它完成后再出本线下一个 feature-build。
 
 ## 3. 转达
 
