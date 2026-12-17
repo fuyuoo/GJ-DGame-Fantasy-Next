@@ -21,7 +21,7 @@
 
 ### 开发线
 
-开发按**开发线**组织：一条线是一个 checkout（主 checkout 或一个 worktree）加它自己的 Unity Editor，线内串行，线与线可以并行。新 worktree 要完整导入和编译 Unity，只在用户确认按线拆分后才建，不为单张票建。
+开发按**开发线**组织：一条线是一个 worktree 加它自己的 Unity Editor，线内串行，线与线可以并行；主 checkout 固定在 `main` 给调度用，不作为线。新 worktree 要完整导入和编译 Unity，只在用户确认按线拆分后才建，不为单张票建。
 
 - 线内：同一时间只有一个会话或子代理写代码；只读子代理（调研、评审、巡检）可以并行。Matt 的 `/implement-spec`、`/implement` 等上游流程中的 worktree、并行实现和 merger 步骤一律按 [matt-workflow 实现适配](docs/agents/matt-workflow.md#各步约定) 覆盖。
 - 线间：每条线只写自己 spec 范围内的文件；棋盘页 Prefab、Luban 文本与音效行这类多线共用的写入点，按 [matt-workflow 开发线](docs/agents/matt-workflow.md#开发线) 的归属与合入规则处理。

@@ -53,9 +53,9 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 
 ## 开发线
 
-用户确认把几个 spec 按线并行后才建 worktree 线；每条线在对应 spec 正文的「开发线」一节写明：所在 checkout、集成分支起点、延后的票或入口、合入顺序、Luban ID 区段。
+每条线都是一个 worktree；主 checkout 固定在 `main` 给调度用，不作为线。用户确认把几个 spec 按线并行后才建新 worktree；每条线在对应 spec 正文的「开发线」一节写明：所在 worktree、集成分支起点、延后的票或入口、合入顺序、Luban ID 区段。
 
-- **起点**：worktree 线的集成分支从 spec 写明的提交切出（可以是另一条线的集成分支），首次打开本线 Editor 完成导入和编译后再派第一张票。基线按 [feature-build](../../.agents/skills/feature-build/SKILL.md) 第 1 步引用或补跑。
+- **起点**：集成分支从 spec 写明的提交切出（可以是另一条线的集成分支），首次打开本线 Editor 完成导入和编译后再派第一张票。基线按 [feature-build](../../.agents/skills/feature-build/SKILL.md) 第 1 步引用或补跑。
 - **新 worktree 的环境**：被 gitignore 的环境文件新 worktree 里没有，打开本线 Editor 前运行 `python -X utf8 .agents/scripts/workflow.py worktree-env --apply` 补齐，清单在命令里；它也逐个核对 `.claude/skills/` 下的项目技能入口，把旧副本和指向别的 checkout 的链接换成本 checkout 的链接，改完后新开的会话才读到本线的技能（用法见 [.agents/README.md](../../.agents/README.md#新-worktree-的环境)）。首次导入时 Editor 会改写部分 `.spriteatlasv2` 和 `Editor/SpineSettings.asset`，这些改动不属于本线，还原，不提交。
 - **延后**：依赖另一条线产出的票或入口，在 spec 里标为延后，等那条线合入 `main` 并把 `origin/main` 合进本线后再做。
 - **共用写入点**：
@@ -102,7 +102,7 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 
 每个实现子代理开始前读本节。
 
-1. **位置**：本线 checkout 的当前集成分支，不建 worktree 或新分支。worktree 线的读写一律以委派正文给出的 worktree 绝对路径为根，不 `cd` 到主 checkout；拼绝对路径时核对含 `.claude\worktrees\<线名>` 一段（#388 漏这一段误写主 checkout 3 次）。
+1. **位置**：本线 worktree 的当前集成分支，不建 worktree 或新分支。读写一律以委派正文给出的 worktree 绝对路径为根，不 `cd` 到主 checkout；拼绝对路径时核对含 `.claude\worktrees\<线名>` 一段（#388 漏这一段误写主 checkout 3 次）。
 2. **Editor**：复用已核对的 MCP 或项目 CLI；首次或目标、连接变化时按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md) 核对，`projectPath` 必须是本线的 `GameUnity`。`GameUnity/Tools/unity.exe` 被 gitignore，新 worktree 里没有，项目 MCP 也就起不来：先运行 `workflow.py worktree-env --apply` 补齐（见「开发线 · 新 worktree 的环境」），再用 CLI 带 `--project-path <本线 GameUnity 绝对路径>`。Editor 操作串行。编译是否成功只看 `script_recompile` 的 `errors`（`compilationFailed: true` 而 `errors` 为空的含义见 unity-cli）；要看某次操作的日志，先取 console 游标，之后 `console_get` 带 `since`，不用 `tail` 翻旧日志。用 `script_eval`、读 console、取测试失败详情或清理场景前，先读 unity-cli 的对应 reference：非 Play 时访问运行时单例留下脏场景、console 回包过大、`test_status` 失败只回 400 等坑已写在那里（#326 链路复发 5 次）。
 3. **导表**：按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply 执行，不手改生成产物。
 4. **协议**：按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 改协议源文件并一次导出两端，不手改生成产物。
