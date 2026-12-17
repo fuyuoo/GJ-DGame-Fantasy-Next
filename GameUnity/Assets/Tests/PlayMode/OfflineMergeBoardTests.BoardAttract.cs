@@ -24,6 +24,8 @@ public sealed partial class OfflineMergeBoardTests
     // 其余是空格。第 2 天的订单要棋盘上没有的 u，换天后这一对仍可吸引。
     private const int ATTRACT_O = 15, ATTRACT_A = 22, ATTRACT_X = 26, ATTRACT_D = 25, ATTRACT_EMPTY = 16, ATTRACT_FREE = 30,
         ATTRACT_FREE2 = 31, ATTRACT_CORNER = 8;
+    // half 版棋盘里 O、A 左右两侧的四格（放无关棋子 u）。右侧的 ATTRACT_RIGHT_OF_O 就是 ATTRACT_EMPTY：half 版里它不再是空格。
+    private const int ATTRACT_LEFT_OF_O = 14, ATTRACT_RIGHT_OF_O = ATTRACT_EMPTY, ATTRACT_LEFT_OF_A = 21, ATTRACT_RIGHT_OF_A = 23;
     private static readonly string[] s_attractOneShotEffects =
         { "m_goLandingRing", "m_goMergeHalo", "m_goHighTierLanding", "m_goOriginHint", "m_goMergeBurst", "m_goCanMerge" };
 
@@ -501,7 +503,7 @@ public sealed partial class OfflineMergeBoardTests
             ATTRACT_A => (p.Id, half ? CellState.HalfMask : CellState.Normal),
             ATTRACT_X => (q, CellState.Normal),
             ATTRACT_D => (w, CellState.Normal),
-            14 or 16 or 21 or 23 when half => (u, CellState.Normal),
+            ATTRACT_LEFT_OF_O or ATTRACT_RIGHT_OF_O or ATTRACT_LEFT_OF_A or ATTRACT_RIGHT_OF_A when half => (u, CellState.Normal),
             _ => (0, CellState.Empty)
         });
         int id = production.Orders.Keys.Max() + 1;
