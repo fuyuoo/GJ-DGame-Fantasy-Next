@@ -229,7 +229,7 @@ internal static class BoardChargeFeedbackCases
         closed.Session.Logic = reopened;
         reopened.Refresh();
         for (int i = 0; i < 3; i++)
-            reopened.Tick();
+            reopened.Tick(0, float.PositiveInfinity, true);
         Check.Equal(0, view.Cues.Count + closed.View.Cues.Count, "开页时已过截止秒：不报");
 
         foreach (var (what, restore) in new (string, Action<FakeSession>)[]

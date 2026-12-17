@@ -49,4 +49,4 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 开发工具链 · F 调度技能与开发流程规则 | [设计](系统/开发工具链/设计.md#规则460) | [#460](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/460) | 已验收 |
 | 开场视频 · 新玩家开场视频与登录页游客进入 | [设计](系统/开场视频/设计.md) | [#472](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/472) | 已验收 |
 | 开场视频 · 转场无缝化（棋盘开局入场与视频裁短淡出） | [设计](系统/开场视频/设计.md#状态) | [#481](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/481) | 已验收 |
-| 棋盘与生产 · 合成吸引 | [设计](系统/棋盘与生产/设计.md#合成吸引) | [#495](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/495) | 规划 |
+| 棋盘与生产 · 合成吸引 | [设计](系统/棋盘与生产/设计.md#合成吸引) | [#495](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/495) | 已验收 |

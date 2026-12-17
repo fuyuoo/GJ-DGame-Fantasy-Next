@@ -206,6 +206,11 @@ namespace GameLogic
 
         void IMergeBoardView.OpenSchedule() => ShowSchedule(false);
 
+        // 合成吸引的表现在棋盘格里。
+        void IMergeBoardView.PlayAttract(int first, int second) => m_grid.PlayAttract(first, second);
+
+        void IMergeBoardView.StopAttract(bool immediate) => m_grid.StopAttract(immediate);
+
         private readonly StarScheduleDraft m_starDraft = new();
         private AudioSourceAgent m_lobby;
         private int m_lobbyDay;
@@ -351,7 +356,7 @@ namespace GameLogic
         {
             SortTopBar();
             m_intro.Keep();
-            m_viewLogic.Tick();
+            m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle);
             m_grid.Tick(Time.unscaledDeltaTime);
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)

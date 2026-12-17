@@ -58,6 +58,7 @@ namespace GameLogic
             m_pressX = x;
             m_pressY = y;
             m_threshold = thresholdPixels;
+            m_logic.OnCellPressed();
             return true;
         }
 
@@ -102,10 +103,13 @@ namespace GameLogic
         {
             if (Lifted)
                 m_logic.SetDragging(false);
+            bool active = m_pointer != null;
             m_pointer = null;
             Cell = -1;
             Lifted = false;
             m_crossed = false;
+            if (active)
+                m_logic.OnGestureEnded();
         }
     }
 }
