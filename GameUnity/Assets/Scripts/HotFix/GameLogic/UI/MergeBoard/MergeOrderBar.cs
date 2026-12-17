@@ -17,8 +17,6 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeOrderBar
     {
-        private const string ORDER_NEEDED = "MelodyOrderNeeded";
-        private const string ORDER_SATISFIED = "MelodyOrderSatisfied";
         // 棋盘格与详情页共用的订单状态底板。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
@@ -46,7 +44,7 @@ namespace GameLogic
             public RectTransform Body;
             /// <summary>卡片上次排到的位置，见 <see cref="Place"/>。</summary>
             public float X = float.NaN;
-            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度、可交付和「商城可购」角标。</summary>
+            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度、可交付和货架在售标记。</summary>
             public MergeOrderViewData Shown;
         }
 
@@ -419,8 +417,8 @@ namespace GameLogic
                     continue;
 
                 var need = order.Requirements[i];
-                // 绿色需求槽表示该项已够，整单可交付另由交付按钮表示。
-                requirements[i].Set(order.Ready || order.Owned[i] >= need.Count ? ORDER_SATISFIED : ORDER_NEEDED, need.PieceId,
+                // 显示的数量够了，需求项右下出现小勾并隐藏购物车，整单可交付另由交付按钮表示。
+                requirements[i].Set(need.PieceId,
                     order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count), need.Count, order.ShopBadges[i],
                     m_destroyToken);
             }

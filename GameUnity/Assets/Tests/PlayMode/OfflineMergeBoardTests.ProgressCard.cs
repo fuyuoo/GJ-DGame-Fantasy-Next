@@ -38,7 +38,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             var slots = OrderSlots(order.gameObject, "m_itemRequirement");
             Assert.That(slots, Has.Length.EqualTo(order.name == "MergeOrder0" ? 2 : 1));
-            var bounds = slots.Select(item => OrderBounds(EnabledGraphic<Image>(Find(item, "m_imgBackground")).gameObject)).ToArray();
+            var bounds = slots.Select(item => OrderBounds(Find(item, "m_btnIcon"))).ToArray();
             var area = OrderBounds(Find(order.gameObject, "Requirements"));
             Assert.That((bounds.First().xMin + bounds.Last().xMax) / 2, Is.EqualTo(area.center.x).Within(1),
                 "一项或两项需求在需求区居中");
@@ -159,14 +159,13 @@ public sealed partial class OfflineMergeBoardTests
         var order = Find("MergeOrder0");
         var slots = OrderSlots(order, "m_itemRequirement");
         Assert.That(slots, Has.Length.EqualTo(2));
-        var backgrounds = slots.Select(slot => Find(slot, "m_imgBackground").GetComponent<Image>()).ToArray();
-        IEnumerator WaitForBackgrounds(string expected) => WaitFor(
-            () => backgrounds.All(image => image.isActiveAndEnabled && image.sprite?.name == expected),
-            $"两项需求的底图均已显示 {expected}");
-        yield return WaitForBackgrounds("MelodyOrderNeeded");
+        IEnumerator WaitForChecks(bool shown) => WaitFor(
+            () => slots.All(slot => Find(slot, "m_btnIcon").GetComponent<Image>().isActiveAndEnabled && Find(slot, "m_goCheck").activeSelf == shown),
+            shown ? "两项需求的小勾均已显示" : "两项需求的小勾均隐藏");
+        yield return WaitForChecks(false);
         PutOrderPieces(session, session.Rules.Orders[session.Rules.Days[0].OrderIds.First()]);
         yield return WaitForPresentation(session);
-        yield return WaitForBackgrounds("MelodyOrderSatisfied");
+        yield return WaitForChecks(true);
         yield return CaptureSettled("progress-card-ready-to-deliver");
         yield return ClickDetailButton(Find(order, "m_btnDeliver"));
         Assert.That(session.State.OrderDone[0], Is.True);
