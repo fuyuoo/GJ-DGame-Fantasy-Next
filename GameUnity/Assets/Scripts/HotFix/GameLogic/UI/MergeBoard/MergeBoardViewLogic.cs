@@ -59,6 +59,15 @@ namespace GameLogic
         /// <summary>点进行中或已完结的进度卡、或点头像星标，打开进度弹窗（显示参数在 <see cref="MergeBoardViewData.ProgressPopup"/>）。</summary>
         void OpenProgressPopup();
         void OpenSchedule();
+
+        /// <summary>
+        /// 合成吸引：播放 <paramref name="first"/> 与 <paramref name="second"/>（格子下标，first 小于 second）这一对，立即返回；
+        /// 上一对还在播时先停掉它。同一对再次到来（检查间隔到点）从头重播。
+        /// </summary>
+        void PlayAttract(int first, int second);
+
+        /// <summary>停止合成吸引：<paramref name="immediate"/> 为假时棋子按补间复位，为真时直接到终态。没有在播时无效。</summary>
+        void StopAttract(bool immediate);
     }
 
     /// <summary>棋盘页文本来源：界面逻辑只经它取文本，不直接读文本模块和棋子表。</summary>
@@ -153,6 +162,12 @@ namespace GameLogic
         // 前台可见区间里的自然恢复；页面可见且在前台时才观察。
         private readonly MergeChargeWatch m_charges = new();
         private bool m_foreground = true;
+        // 合成吸引：距上次检查累计的秒数；下一次取对的序号（只属于这次页面会话）；界面是否正在播一对。
+        private float m_attractElapsed;
+        private int m_attractCursor;
+        private bool m_attractPlaying;
+        private readonly List<(int First, int Second)> m_attractPriority = new();
+        private readonly List<(int First, int Second)> m_attractNormal = new();
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
             IMergePieceDetailConfig detailConfig)
@@ -351,9 +366,11 @@ namespace GameLogic
         /// <summary>
         /// 每帧调用。上一次整体重算（或打开商城）后先判一次空闲提交（每帧最多提交一条）。
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
-        /// 到达下一个变化点时整体重算一次。
+        /// 到达下一个变化点时整体重算一次。累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次合成吸引（见 <see cref="CheckAttract"/>）。
         /// </summary>
-        public void Tick()
+        /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
+        /// <param name="attractCheckInterval">合成吸引的检查间隔（秒），由宿主从配置读出。</param>
+        public void Tick(float deltaSeconds, float attractCheckInterval)
         {
             if (m_session.State == null)
                 return;
@@ -363,6 +380,13 @@ namespace GameLogic
             {
                 m_idleSubmitDue = false;
                 SubmitIdleCommands();
+            }
+
+            m_attractElapsed += deltaSeconds;
+            if (m_attractElapsed >= attractCheckInterval)
+            {
+                m_attractElapsed = 0;
+                CheckAttract();
             }
 
             long now = m_session.LogicalTime;
@@ -1011,8 +1035,64 @@ namespace GameLogic
         /// 把 <paramref name="source"/> 拖到 <paramref name="target"/> 现在会合成：可操作，两格都没有在播放表现，且共享核心判定会合成
         /// （半遮罩格可作目标，链顶、气泡目标、遮罩不合成）。拖动中的合成提示与松手提交用同一个判定。
         /// </summary>
-        public bool CanMerge(int source, int target) => CanInteract && !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&
-            MergeCellAccess.CanMerge(m_session.Rules, m_session.Project(), source, target);
+        public bool CanMerge(int source, int target) => CanInteract && Merges(m_session.Project(), source, target);
+
+        /// <summary>在已投影的状态 <paramref name="now"/> 上判定 <see cref="CanMerge"/>（不含可操作）；吸引一次检查的全部配对共用同一个投影。</summary>
+        private bool Merges(IMergeQuery now, int source, int target) => !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&
+            MergeCellAccess.CanMerge(m_session.Rules, now, source, target);
+
+        /// <summary>
+        /// 合成吸引的一次检查：按同一个投影找出全部一对（两格任一方向会合成，无向，显示订单底板的格子不参与），
+        /// 按（小格下标，大格下标）升序排列；任一枚在半遮罩格或是发射器的是优先组合，有优先组合时只播优先组合。
+        /// 在要播的那一级里取游标所指的一对通知界面播放，游标加一；没有可播的一对时游标归零，并停掉还在播的一对。
+        /// </summary>
+        private void CheckAttract()
+        {
+            m_attractPriority.Clear();
+            m_attractNormal.Clear();
+            if (CanInteract)
+            {
+                var rules = m_session.Rules;
+                var now = m_session.Project();
+                int count = now.Cells.Count;
+                for (int first = 0; first < count; first++)
+                {
+                    if (now.Cells[first] == 0 || HasOrderBadge(first))
+                        continue;
+
+                    for (int second = first + 1; second < count; second++)
+                    {
+                        if (now.Cells[second] == 0 || HasOrderBadge(second) ||
+                            !Merges(now, first, second) && !Merges(now, second, first))
+                            continue;
+
+                        bool priority = now.States[first] == CellState.HalfMask || now.States[second] == CellState.HalfMask ||
+                            rules.Pieces[now.Cells[first]].Emitter != null || rules.Pieces[now.Cells[second]].Emitter != null;
+                        (priority ? m_attractPriority : m_attractNormal).Add((first, second));
+                    }
+                }
+            }
+
+            var pairs = m_attractPriority.Count > 0 ? m_attractPriority : m_attractNormal;
+            if (pairs.Count == 0)
+            {
+                m_attractCursor = 0;
+                if (m_attractPlaying)
+                {
+                    m_attractPlaying = false;
+                    m_view.StopAttract(false);
+                }
+                return;
+            }
+
+            int index = m_attractCursor % pairs.Count;
+            m_attractCursor = index + 1;
+            m_attractPlaying = true;
+            m_view.PlayAttract(pairs[index].First, pairs[index].Second);
+        }
+
+        private bool HasOrderBadge(int cell) =>
+            (uint)cell < (uint)m_data.OrderBadges.Length && m_data.OrderBadges[cell] != MergeOrderBadge.None;
 
         /// <summary>提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。</summary>
         public bool Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
