@@ -222,6 +222,7 @@ namespace GameLogic
         /// </summary>
         public Tween PlayMergeRebound()
         {
+            KillAttract();
             m_rebound?.Kill();
             m_iconBounce?.Kill();
             HideMergeHint();
