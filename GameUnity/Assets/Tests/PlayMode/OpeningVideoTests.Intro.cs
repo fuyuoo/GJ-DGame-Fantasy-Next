@@ -35,6 +35,8 @@ public sealed partial class OpeningVideoTests
         Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Off), $"{when}：入场部件未启用");
         Assert.That(board.Idle, Is.True, $"{when}：棋盘页空闲");
         Assert.That(IntroPose(board, BoardSession().State), Is.EqualTo(rest), $"{when}：棋盘各节点是终值");
+        Assert.That(board.rectTransform.GetComponentsInChildren<UnityEngine.UI.Image>(true).Any(image => image.name == "IntroDim"), Is.False,
+            $"{when}：压暗遮罩已移除");
     }
 
     /// <summary>把音乐音量设成已知值；音频被禁用时跳过用例。</summary>
@@ -109,20 +111,22 @@ public sealed partial class OpeningVideoTests
         AssertIntroHidden(board, BoardSession().State, "入场开始时仍是起点");
         Assert.That(Fading(), Is.True, "窗口同一帧开始淡出");
         Assert.That(LoginSaveData.Get.OpeningVideoPlayed, Is.EqualTo(1), "失败也记为已播放");
+        Assert.That(board.rectTransform.localScale.x, Is.EqualTo(MergeBoardIntroPlan.ENTRY_SCALE).Within(1e-3f), "棋盘根从略放大起步");
+        Assert.That(board.rectTransform.GetComponentsInChildren<UnityEngine.UI.Image>().Any(image => image.name == "IntroDim"), Is.True, "压暗遮罩在");
 
         yield return WaitFor(() => !Present(), "入场与淡出结束后窗口关闭", 10);
         yield return WaitForPlacement();
         AssertBoardSettled(rest, "失败后入场播完");
     }
 
-    /// <summary>淡出时长常量为 0.6 秒，淡出期间窗口 <see cref="CanvasGroup"/> 的 alpha 单调下降到 0。</summary>
+    /// <summary>淡出时长常量为 0.5 秒，淡出期间窗口 <see cref="CanvasGroup"/> 的 alpha 单调下降到 0。</summary>
     [UnityTest]
-    public IEnumerator OpeningVideoFadesOutOverSixTenthsOfASecond() =>
+    public IEnumerator OpeningVideoFadesOutOverHalfASecond() =>
         Run(OnBoard(FadesOut, play: false, address: MISSING_ADDRESS));
 
     private static IEnumerator FadesOut()
     {
-        Assert.That(OpeningVideoUI.FADE_OUT_SECONDS, Is.EqualTo(0.6f), "淡出时长");
+        Assert.That(OpeningVideoUI.FADE_OUT_SECONDS, Is.EqualTo(0.5f), "淡出时长");
         Assert.That(OpeningVideo.PlayIfNeeded(IntroBoard()), Is.True);
         var alphas = new List<float>();
         var times = new List<float>();
