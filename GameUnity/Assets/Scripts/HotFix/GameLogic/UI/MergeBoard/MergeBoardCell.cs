@@ -592,7 +592,7 @@ namespace GameLogic
         /// <summary>
         /// 合成吸引：棋子挂到飞行层（画在其他格子上面，格子本身不动），朝 <paramref name="other"/> 格子中心偏移“位移距离 × 格宽”并放大，
         /// 按 <see cref="MergeBoardAttract"/> 的曲线一轮一轮循环，直到 <see cref="StopAttract"/>。正在播或复位时从当前姿态重新起播；
-        /// 拖动、收拢或飞入中的棋子不播。起播前先停掉图标的点按、提示补间，它们与吸引争同一个图标。
+        /// 拖动、收拢或飞入中的棋子不播。起播前先停掉图标的点按、提示补间和提示粒子，补间与吸引争同一个图标，粒子是吸引不放的一次性特效。
         /// </summary>
         public void PlayAttract(MergeBoardCell other, BoardAttractConfig config, RectTransform flyLayer)
         {
@@ -600,7 +600,7 @@ namespace GameLogic
                 return;
 
             m_iconBounce?.Kill();
-            StopHintPunch();
+            StopHint();
             float from = m_attractProgress;
             if (m_attractMotion == null)
             {

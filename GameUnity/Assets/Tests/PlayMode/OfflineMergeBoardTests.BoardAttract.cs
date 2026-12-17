@@ -440,6 +440,44 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(a.InFly && b.InFly, Is.True, "这一对仍在飞行层");
     }
 
+    // ———— BoardAttractClearsHintParticlesWhenItStarts ————
+
+    /// <summary>提示粒子（来源 HintDuration）收起前的秒数；检查间隔小于它，点数量角标后的起播才会落在粒子还亮着的窗口里。</summary>
+    private const float ATTRACT_HINT_PARTICLE_SECONDS = 1.5f;
+
+    [UnityTest]
+    public IEnumerator BoardAttractClearsHintParticlesWhenItStarts() =>
+        Run(OnPointerBoard(BoardAttractHintParticleSteps, ArrangeAttractBoard));
+
+    private static IEnumerator BoardAttractHintParticleSteps(IMergeBoardSession session)
+    {
+        var config = AttractConfig();
+        Assert.That(config.CheckIntervalSeconds, Is.LessThan(ATTRACT_HINT_PARTICLE_SECONDS), "间隔小于提示粒子的时长，起播时粒子还没到点收起");
+        using var scope = BoardAttractConfigMgr.OverrideForTests(config);
+        var a = new AttractNode(ATTRACT_O);
+        var b = new AttractNode(ATTRACT_A);
+        int p = session.State.Cells[ATTRACT_O];
+
+        // 详情页里点数量角标关回棋盘：这一对（同种 p）的提示粒子播起来（粒子挂在棋子节点下，棋子在不在飞行层都按棋子节点找）。
+        bool Lit(AttractNode node) => Exists(node.Item.gameObject, "m_goOriginHint") && Find(node.Item.gameObject, "m_goOriginHint").activeSelf;
+        yield return OpenDetailFromInfoBar(ATTRACT_O);
+        yield return Click(Find(ChainCard(p), "m_btnDetailCardCount"));
+        float hinted = Time.unscaledTime;
+        yield return WaitFor(() => Lit(a) && Lit(b), "点角标后两格的提示粒子播起来", 1);
+
+        // 吸引（重新）起播时提示粒子随之收起：收起发生在粒子自己的时长到点之前，之后吸引中两格的一次性特效节点都未激活。
+        yield return WaitFor(() => !Lit(a) && !Lit(b), "吸引起播时收起提示粒子", ATTRACT_HINT_PARTICLE_SECONDS);
+        float cleared = Time.unscaledTime - hinted;
+        Assert.That(cleared, Is.LessThan(ATTRACT_HINT_PARTICLE_SECONDS - 0.1f), "收起早于提示粒子自己的到点时间");
+        yield return WaitFor(() => a.InFly && b.InFly, "吸引在飞行层播放", config.CheckIntervalSeconds + 2);
+        for (int frame = 0; frame < 5; frame++)
+        {
+            a.AssertNoOneShotEffects();
+            b.AssertNoOneShotEffects();
+            yield return null;
+        }
+    }
+
     // ———— BoardAttractWaitsForTheIntro ————
 
     [UnityTest]
