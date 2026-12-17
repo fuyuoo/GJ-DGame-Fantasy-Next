@@ -145,6 +145,20 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitDetailClosed("货架入口只关一次即回到商城");
         yield return WaitForShelf(session);
         yield return CaptureSettled("detail-order-purchased");
+
+        // 订单可交付时交付按钮压在需求图标下沿：点需求图标中心仍打开详情，不被交付按钮抢走。先关掉商城露出订单栏。
+        yield return CloseShop();
+        var order = session.Rules.Days[session.State.Day - 1].OrderIds.Select((id, index) => (Order: session.Rules.Orders[id], Index: index))
+            .First(entry => !session.State.OrderDone[entry.Index] && entry.Order.Requirements.Any(need => need.PieceId == piece)).Order;
+        PutOrderPieces(session, order);
+        yield return WaitForPresentation(session);
+        var requirement = OrderRequirement(session, piece).Item;
+        var deliver = Find(OrderCards().Single(card => requirement.transform.IsChildOf(card)).gameObject, "m_btnDeliver");
+        yield return WaitFor(() => deliver.activeInHierarchy, "订单可交付，交付按钮出现");
+        yield return OpenDetailFromOrder(session, piece);
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(piece)), "可交付时点需求图标中心打开的仍是需求棋子");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关闭可交付订单的需求详情");
     }
 
     /// <summary>商城货架格的“!”打开这一格棋子的详情页，叠在商城与顶栏之上，没有“在商城中查看”；关掉后商城还在。</summary>

@@ -22,12 +22,14 @@ namespace GameLogic
         // 棋盘格与详情页共用的订单状态底板。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
-        // 主稿 1080 宽度下，仓、礼盒、首单依次从 x=11、180、454 开始，订单步距 561。
+        // 主稿 1080 宽度下，仓、礼盒、首单依次从 x=11、180、454 开始，订单步距 373（托盘宽 341、间距 32）。
         private const float LEFT = 11f;
-        private const float GAP = 21f;
+        private const float GAP = 32f;
         private const float DEPOT_WIDTH = 160f;
         private const float PROGRESS_WIDTH = 270f;
-        private const float CARD_WIDTH = 540f;
+        private const float CARD_WIDTH = 341f;
+        // 奖励条右缘伸出托盘的宽度：卡片可见范围是托盘加它，内容总宽和进入视口的判定都按可见范围算。
+        private const float CARD_OVERHANG = 17f;
         private const float SHIFT_SECONDS = 0.25f;
         private const float ENTER_SECONDS = 0.3f;
         private const float ENTER_STAGGER_SECONDS = 0.08f;
@@ -288,7 +290,7 @@ namespace GameLogic
                 m_cards.Remove(orderId);
             }
 
-            m_content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, x - GAP + LEFT);
+            m_content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, x - GAP + CARD_OVERHANG + LEFT);
             // 来源：有订单刚变为可交付时，列表回到最前面露出它（首次渲染不滑）。
             if (scrollToFront)
             {
@@ -330,7 +332,7 @@ namespace GameLogic
             float left = -Mathf.Max(content, contentTarget);
             float right = -Mathf.Min(content, contentTarget) + m_scroll.viewport.rect.width;
             float x = card.Cell.anchoredPosition.x;
-            return Mathf.Max(x, card.X) + CARD_WIDTH > left && Mathf.Min(x, card.X) < right;
+            return Mathf.Max(x, card.X) + CARD_WIDTH + CARD_OVERHANG > left && Mathf.Min(x, card.X) < right;
         }
 
         /// <summary>
