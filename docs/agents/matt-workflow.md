@@ -1,6 +1,6 @@
 # Matt 工作流：本仓库约定
 
-每个 spec 只走两段：[feature-design](../../.agents/skills/feature-design/SKILL.md)（想法 → 已发布的 spec 与 tickets）和 [feature-build](../../.agents/skills/feature-build/SKILL.md)（串行实现 → 设计对齐 → PR 合并到 `main`）。复盘、架构优化、巡检和分诊由 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md) 隔几个 spec 集中做一次（见[「定期维护与改进队列」](#定期维护与改进队列)），多线并行时另有 [dispatch](../../.agents/skills/dispatch/SKILL.md)（调度，见[「调度」](#调度)），本文件是它们共用的仓库约定。Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。每一步的领域内容仍按 AGENTS.md「技能路由」读取。授权规则见[「入口授权」](#入口授权)。
+每个 spec 只走两段：[feature-design](../../.agents/skills/feature-design/SKILL.md)（想法 → 已发布的 spec 与 tickets）和 [feature-build](../../.agents/skills/feature-build/SKILL.md)（串行实现 → 设计对齐 → PR 合并到 `main`）。复盘、架构优化、巡检和分诊由 [repo-maintain](../../.agents/skills/repo-maintain/SKILL.md) 隔几个 spec 集中做一次（见[「定期维护与改进队列」](#定期维护与改进队列)），多线并行时另有 [dispatch](../../.agents/skills/dispatch/SKILL.md)（调度）和 [line](../../.agents/skills/line/SKILL.md)（线主控，见[「调度」](#调度)），本文件是它们共用的仓库约定。Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。每一步的领域内容仍按 AGENTS.md「技能路由」读取。授权规则见[「入口授权」](#入口授权)。
 
 ## 入口授权
 
@@ -10,6 +10,7 @@
 - `/feature-build`：授权在集成分支上自动提交、spec 与 tickets 范围内的 Luban 生产导表（`luban preview`、`approve`、`apply`），以及推送集成分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的集成分支。
 - `/repo-maintain`：授权推送定期维护分支、开 PR 到 `main`、在合并门槛满足后合并，并删除合并后的定期维护分支。
 - `/dispatch`：授权调度代用户回答各线的判断题和确认请求，包括 feature-design 的发布确认与 feature-build、repo-maintain 的合入时机；代确认包依赖修改、ProjectSettings 修改、切平台、真实构建、内测范围内的补丁投放，以及 feature-build 范围外的生产导表，每次记进 issue（谁、何时、范围），导表审批写 `--by "对话 #<issue>"`，issue 里注明“调度代用户确认”；安排会话把规则改动提交并推送到 `main`。对外公开发布和 [dispatch「职责与边界」](../../.agents/skills/dispatch/SKILL.md#职责与边界)所列须用户本人的事项除外；调度自己不提交、不推送、不改仓库文件。
+- `/line`：由调度开出，授权出本线入口会话的卡片（用户点开才开）、转达提问与通知、给入口会话发续跑消息；判断题与确认请求一律上交调度，线主控自己不提交、不推送、不改仓库文件。
 
 ## 编排约定
 
@@ -20,6 +21,20 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 编排者在主会话时，合并门槛由编排者在主会话后台跑、靠完成通知，属于上面“单条命令由主对话直接做”；子代理只修改、提交并回报，门槛结果由编排者贴证据（#291 评审修复子代理自己等门槛，`wait` 12 次、约 31 分钟）。
 
 一条开发线内，写代码的子代理一次只派一个，等它提交并经主代理复核后再派下一个；只读子代理可以并行。线与线之间的并行见「开发线」。只有写入配置源目录（`GameConfig/`）或生成产物目录的子代理才与导表冲突：Luban 审批指纹只覆盖导表输入与生产输出，取图、文档、运行报告等其他路径的写入不影响 approve / apply。
+
+### 模型
+
+开会话和派子代理都按下表传模型与 effort：`start_session` 传 `model`（模型选择器里当前版本的完整 id，如 `claude-opus-5-5`）和 `effort`，Agent 传 `model`（`fable`、`opus`、`sonnet`、`haiku`）和 `effort`，比本会话高档也照表传。用户手动开的会话以选择器为准：入口开头用会话工具查本会话的模型，与表不符时提醒用户切换，不阻止开工。中断续跑沿用原子代理的模型。Codex 没有这两个参数，不适用。
+
+| 会话或环节 | 模型 · effort |
+|---|---|
+| 调度 | Fable · high |
+| 线主控；feature-design、repo-maintain 编排者 | Opus · high |
+| 发布前评审、双轴评审、架构探查子代理 | Opus · high |
+| feature-build 编排者；实现票、评审修复、复盘、就地重构子代理 | Sonnet · high |
+| 上一行的子代理改到共享玩法核心、`GameServer/`、协议或热更打包（HybridCLR、YooAsset、底包冻结） | Opus · high |
+| 前提核对子代理（跑只读脚本回答引用和范围问题） | Sonnet · medium |
+| 只读取数子代理：调度盘点、设计对齐搜旧说法、巡检 | Haiku · medium |
 
 ## 各步约定
 
@@ -54,12 +69,12 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 
 ### 调度
 
-两条以上开发线并行时由 [dispatch](../../.agents/skills/dispatch/SKILL.md) 调度，同一时间只有一个调度；调度的职责、操作顺序和须用户本人的事项以它为准。本节只写线会话要做的：
+两条以上开发线并行时分三层会话：**调度**（[dispatch](../../.agents/skills/dispatch/SKILL.md)，同一时间只有一个）→ 每条线一个**线主控**（[line](../../.agents/skills/line/SKILL.md)）→ 线主控按顺序安排的**入口会话**（feature-design、feature-build、repo-maintain），入口会话内部按「编排约定」交子代理。用户只和调度对话：派任务、问进度、做决定都找它。开会话是用户控制的大节点（应用也只在用户的回合里允许开会话）：线主控由调度在用户确认后开；入口会话由线主控在自己的会话里出卡片，调度提醒用户去点，点开即确认，开出的入口会话挂在线主控下面。调度与线主控的职责以各自技能为准，本节只写入口会话一侧：
 
-1. **台账**：置顶 issue [#467「调度台账」](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/467)，首行是当前调度。线会话开工先读它，已登记的事不再问用户；只有调度改它。
-2. **调度标记**：调度开线或转达时，消息里带一行 `调度：<会话名> <会话 id>`；与台账首行不一致时以台账为准。
-3. **提问转发**：带标记的线会话，把入口技能里“向用户提问、由用户决定”的步骤改为用 SendMessage 发给当前调度，写成 `推荐：<做法>（<一句理由>）；其他：<选项>…`，发完结束本回合等回复。发送失败（会话不存在、已归档），或调度回复“转问用户”时，再问用户。
-4. **同步与合入**：调度通知同步 `main` 时，在当前票提交后、派下一张票前把 `origin/main` 合进集成分支；合入等调度通知（feature-build 第 3 步第 4 条）。
+1. **台账**：置顶 issue [#467「调度台账」](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/467)，首行是当前调度。线主控和入口会话开工先读它，已登记的事不再问用户；只有调度改它。
+2. **上级标记**：开会话或转达时，消息里带一行 `上级：<会话名> <会话 id>`：线主控的上级是调度，入口会话的上级是本线线主控。调度与台账首行不一致时以台账为准。
+3. **提问转发**：带标记的会话，把技能里“向用户提问、由用户决定”的步骤改为用 SendMessage 发给标记里的上级，写成 `推荐：<做法>（<一句理由>）；其他：<选项>…`，发完结束本回合等回复。发送失败（会话不存在、已归档）时问用户。
+4. **同步与合入**：上级通知同步 `main` 时，在当前票提交后、派下一张票前把 `origin/main` 合进集成分支；合入等上级通知（feature-build 第 3 步第 4 条）。
 
 ## 短委派
 

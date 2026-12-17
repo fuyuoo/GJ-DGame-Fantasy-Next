@@ -126,6 +126,6 @@ GitHub Issues on `fuyuoo/GJ-DGame-Fantasy-Next`（始终传 `-R fuyuoo/GJ-DGame-
 - `/feature-design`：从想法推进到已发布的 spec 与 tickets。
 - `/feature-build #<spec>`：串行实现、做设计对齐并开 PR 合并到 `main`。
 - `/repo-maintain`：隔几个 spec 做一次定期维护（复盘、架构优化、巡检、分诊、改进队列），时机见 [matt-workflow「定期维护与改进队列」](docs/agents/matt-workflow.md#定期维护与改进队列)。
-- `/dispatch`：多线并行时在主 checkout 的 `main` 上调度各条开发线，规则见 [dispatch](.agents/skills/dispatch/SKILL.md)，线会话一侧见 [matt-workflow「调度」](docs/agents/matt-workflow.md#调度)。
+- `/dispatch`：多线并行时在主 checkout 的 `main` 上调度各条开发线，用户只和它对话；每条线有一个线主控（[line](.agents/skills/line/SKILL.md)）安排本线的入口会话，开会话都由用户确认。规则见 [dispatch](.agents/skills/dispatch/SKILL.md)，入口一侧见 [matt-workflow「调度」](docs/agents/matt-workflow.md#调度)。
 
 入口负责编排和与用户对话；读取量大的模块交给全新上下文的子代理，只传指针、只收摘要，几行能完成的修正由主对话直接做。内部按原文执行的 Matt 命令读取 `.agents/skills/mattpocock/<命令名>/SKILL.md`。开始 grill、写 spec、拆 ticket、实现或合并功能前，先读 [docs/agents/matt-workflow.md](docs/agents/matt-workflow.md)；各入口的授权范围见其中[「入口授权」](docs/agents/matt-workflow.md#入口授权)，未列明的情况不自动提交或推送。

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # 功能实现段
 
-**调度**：消息里有调度标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给调度。
+**上级**：消息里有上级标记时，本技能里所有向用户提问、交用户决定的步骤，一律按 matt-workflow [「调度」](../../../docs/agents/matt-workflow.md#调度)第 3 条发给上级。派子代理的模型按[「模型」](../../../docs/agents/matt-workflow.md#模型)。
 
 输入是 spec issue 号，由 [feature-design](../feature-design/SKILL.md) 交接，在新对话中运行，只依赖 spec、tickets 和仓库文档。
 
@@ -45,7 +45,7 @@ disable-model-invocation: true
 1. **同步 `main`**：`git fetch origin` 后把 `origin/main` 合进集成分支。有冲突时按双方意图解决，目录表两边都保留。
 2. **门槛**：在同步后的 HEAD 上运行合并门槛 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`（超过 3 分钟，按后台写法运行；步骤与判定见 matt-workflow「合并门槛」）。failed 按 matt-workflow「验证原则」先归因、只重跑失败部分；blocked 或修不了就停下报告，不推送。
 3. **PR**：`git push -u origin <集成分支>`；按 `.agents/skills/mattpocock/pr/SKILL.md` 写 PR 正文，首行 `Closes #<spec号>`，附 tickets 清单、设计对齐提交和门槛结果；`gh pr create -R fuyuoo/GJ-DGame-Fantasy-Next --base main`。
-4. **等合入通知**：消息里有调度标记时，到这里停下，把“可合入”（PR 链接、门槛结论）发给调度，收到合入通知再做下一条；那时 `origin/main` 已变化就回到第 1 条。没有调度时直接下一条。
+4. **等合入通知**：消息里有上级标记时，到这里停下，把“可合入”（PR 链接、门槛结论）发给上级，收到合入通知再做下一条；那时 `origin/main` 已变化就回到第 1 条。没有上级时直接下一条。
 5. **合并**：PR 推送后又有新提交时重跑门槛。门槛满足（passed，或按「验证原则」归因后判为通过）后 `gh pr merge <号> -R fuyuoo/GJ-DGame-Fantasy-Next --merge --delete-branch`，保留各票提交并删除集成分支；确认 PR 状态为 MERGED、合并提交已在 `origin/main` 上，且 spec issue 已关闭。同一失败修两轮仍不过时停下报告，不合并。
 6. **收尾评论**：在 spec issue 发评论，第一行固定为 `交接：feature-build #<spec号> <集成分支>`（复盘靠这一行定位会话），其后写 PR 号、合并提交、未验证项和验证报告指针。
 7. **汇报**：向用户汇报 PR 链接、合并结果和设计对齐摘要，固定加一行 `距上次定期维护已合入 N 个 spec，改进队列未处理 M 项`（计数命令见 matt-workflow「定期维护与改进队列」），未到期放末尾；到期时放汇报首行，在其下给出一行可粘贴到新对话的 `/repo-maintain`；到期不阻止新 spec 开工。
