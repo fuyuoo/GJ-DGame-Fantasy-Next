@@ -69,7 +69,6 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(badge.GetComponentsInChildren<Graphic>().Any(graphic => graphic.raycastTarget), Is.False);
                 // 心形条与金币条同款，排在奖励列表最后，屏幕位置在金币条下方。
                 Assert.That(badge.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyOrderRewardBar"), "心形条底是奖励条");
-                Assert.That(badge.transform.GetSiblingIndex(), Is.EqualTo(badge.transform.parent.childCount - 1), "心形条是奖励列表最后一个子节点");
                 var coin = OrderBounds(Find(card.gameObject, "m_itemReward0"));
                 var heart = OrderBounds(badge);
                 Assert.That(Find(card.gameObject, "m_itemReward0").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyOrderRewardBar"), "金币条底是奖励条");

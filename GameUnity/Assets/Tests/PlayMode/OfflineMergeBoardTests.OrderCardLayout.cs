@@ -32,19 +32,16 @@ public sealed partial class OfflineMergeBoardTests
     [UnityTest]
     public IEnumerator OrderCardFitsTheShortScreen() => Run(OrderCardScreenSteps(new Vector2Int(1080, 1920), false));
 
-    private static IEnumerator OrderCardScreenSteps(Vector2Int size, bool measure)
+    private static IEnumerator OrderCardScreenSteps(Vector2Int size, bool measure) =>
+        AtScreenSize(size, target => OrderCardSteps(size, measure, target));
+
+    private static IEnumerator OrderCardSteps(Vector2Int size, bool measure, RenderTexture target)
     {
-        yield return LoadLogin();
         var previous = s_sessionField.GetValue(null);
         var slot = Path.Combine(Application.temporaryCachePath, $"order-card-{Guid.NewGuid():N}");
         string name = $"order-card-{size.x}x{size.y}";
-        var target = new RenderTexture(size.x, size.y, 24) { name = name };
-        var cameras = Camera.allCameras;
         try
         {
-            foreach (var camera in cameras)
-                camera.targetTexture = target;
-            yield return null;
             // 正式订单与日程，只清出 4 个空格给摆需求棋子用。
             var production = new OfflineMergeBoardSession(slot).Rules;
             var tables = ControlledTables(production, "order-card-layout");
@@ -53,7 +50,7 @@ public sealed partial class OfflineMergeBoardTests
             tables.InitialCells = production.InitialBoard.Select((cell, index) => emptied.Contains(index)
                 ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards) : cell).ToArray();
             tables.Schedules = production.Schedules.Values.ToArray();
-            var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, MergeRules.FromTables(tables));
+            var session = new OfflineMergeBoardSession(slot, MergeRules.FromTables(tables));
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
@@ -88,7 +85,9 @@ public sealed partial class OfflineMergeBoardTests
             var viewport = ScreenRect(scroll.viewport.gameObject, screen);
             var tray = ScreenRect(Find(first, "m_imgTray"), screen);
             var coinBar = ScreenRect(Find(first, "m_itemReward0"), screen);
-            var heartBar = ScreenRect(Find(first, "m_goOrderHeartReward"), screen);
+            var heartNode = Find(first, "m_goOrderHeartReward");
+            Assert.That(heartNode.activeInHierarchy, Is.True, "日程日首单显示心形条");
+            var heartBar = ScreenRect(heartNode, screen);
             var button = ScreenRect(deliver, screen);
             var role = CardRole(first);
             Assert.That(role, Is.Not.Null, "首单显示角色");
@@ -107,7 +106,7 @@ public sealed partial class OfflineMergeBoardTests
             // 角色头部（骨骼包围盒顶）、奖励条、交付按钮都在订单栏视口内，没有被裁切。
             var head = RoleTop(role, screen);
             Assert.That(head, Is.LessThanOrEqualTo(viewport.yMax), $"{name}：角色头部 {head} 在订单栏上沿 {viewport.yMax} 之内");
-            Assert.That(button.yMin, Is.GreaterThanOrEqualTo(viewport.yMin - 0.5f),$"{name}：交付按钮不被订单栏下沿裁切");
+            Assert.That(button.yMin, Is.GreaterThanOrEqualTo(viewport.yMin - 0.5f), $"{name}：交付按钮不被订单栏下沿裁切");
             Assert.That(heartBar.xMax, Is.LessThanOrEqualTo(viewport.xMax), $"{name}：奖励条不被订单栏右缘裁切");
             yield return CaptureSettled($"{name}-deliverable", target: target);
 
@@ -125,10 +124,6 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            foreach (var camera in cameras.Where(camera => camera != null))
-                camera.targetTexture = null;
-            target.Release();
-            UnityEngine.Object.Destroy(target);
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             s_sessionField.SetValue(null, previous);
             DeleteGmSaves(slot);
@@ -162,7 +157,7 @@ public sealed partial class OfflineMergeBoardTests
         var screen = Find("m_gridBoard").GetComponentInParent<GraphicRaycaster>().eventCamera;
         var tray = Psd(ScreenRect(Find(card, "m_imgTray"), screen), new Vector2Int(1080, 2400));
         var check = Psd(ScreenRect(Find(slots[1], "m_goCheck"), screen), new Vector2Int(1080, 2400));
-        Assert.That(check.x - tray.x,Is.EqualTo(701f - 453f).Within(PSD_TOLERANCE), $"小勾相对托盘左缘 {check} {tray}");
+        Assert.That(check.x - tray.x, Is.EqualTo(701f - 453f).Within(PSD_TOLERANCE), $"小勾相对托盘左缘 {check} {tray}");
         Assert.That(check.y - tray.y, Is.EqualTo(641f - 627f).Within(PSD_TOLERANCE), "小勾上缘相对托盘上缘");
         Assert.That(check.z, Is.EqualTo(60f).Within(PSD_TOLERANCE), "小勾宽");
         Assert.That(check.w, Is.EqualTo(54f).Within(PSD_TOLERANCE), "小勾高");
