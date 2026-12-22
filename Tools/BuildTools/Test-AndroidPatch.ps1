@@ -239,6 +239,7 @@ try {
     # InviteOnly 是一个 0 字节，当整数读也占一字节：字节相同，只有类型变了。
     Expect-Config '改类型：字节相同也拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'type' 'InviteOnly = _buf.ReadBool()' 'InviteOnly = _buf.ReadInt()') $newTable) 'InviteOnly 的类型由 ReadBool 变为 ReadInt'
     Expect-Config '生成代码有认不出的读取：拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'unknown' 'SyncHintDelay = _buf.ReadInt()' 'SyncHintDelay = _buf.ReadLong()') $newTable) '补丁的生成代码里有认不出的字段读取，无法按字段比较'
+    Expect-Config '生成代码里有结构体字段：拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'bean' 'SyncHintDelay = _buf.ReadInt();' "SyncHintDelay = _buf.ReadInt();`n        Extra = ExtraConfig.DeserializeExtraConfig(_buf);") $newTable) '补丁的生成代码里有认不出的字段读取，无法按字段比较'
     Check '表与生成代码不配套：拦下' (Has (Compare-PatchConfig $oldCode $oldTable $oldCode $newTable).Problems '补丁的功能参数表与生成代码的字段对不上*')
     Check '表被截断：拦下' (Has (Compare-PatchConfig $oldCode $oldTable $newCode (Edit-Table 'cut' { param($b) $b[0..($b.Length - 3)] })).Problems '补丁的功能参数表与生成代码的字段对不上*')
     Check '文件不存在：按没有结果拦下' ((Compare-PatchConfig $oldCode $oldTable $newCode (Join-Path $configDir 'absent.bytes')).Problems.Count -gt 0)

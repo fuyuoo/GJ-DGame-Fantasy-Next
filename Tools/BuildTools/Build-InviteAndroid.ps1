@@ -203,7 +203,7 @@ $output | ForEach-Object { "$_".Replace($entry, '<入口地址>') }
 if ($LASTEXITCODE -ne 0) { throw '客户端功能参数表未通过检查' }
 $configSha = Get-PatchFileSha256 $injected
 
-function Find-Config($Source, [string] $Asset) { @($Source.Configs | Where-Object { $_.asset -eq $Asset })[0] }
+function Find-Config($Source, [string] $Asset) { $Source.Configs | Where-Object { $_.asset -eq $Asset } | Select-Object -First 1 }
 
 # 让 Editor 从资源包里读出功能参数表，写到仓库外暂存目录。包头前有偏移字节，从 UnityFS 标记处开始加载。
 function Export-BundledConfig([string] $BundleFile, [string] $OutFile) {
@@ -485,12 +485,14 @@ if (-not $builtConfig) { $problems.Add('缺件：资源包里没有功能参数�
 else {
     # 打进资源包的必须就是上面比较过的那一份；再从包里读出来按字段比一遍。
     $builtTable = Join-Path $stage 'built-tbfuncparamconfig.bytes'
-    Wait-EditorIdle
-    Export-BundledConfig (Join-Path $bundle.Output $builtConfig.file) $builtTable
-    if ((Get-PatchFileSha256 $builtTable) -ne $configSha) { $problems.Add('资源包里的功能参数表不是本次注入的那一份') }
-    $compared = Compare-PatchConfig $baseCode $baseTable (Join-Path $InviteRoot $configCode) $builtTable
-    if ($compared.Problems) { $problems.AddRange([string[]] @($compared.Problems | ForEach-Object { "资源包里的功能参数表与底包不兼容：$_" })) }
-    else { $configLine = "功能参数表：$(Format-PatchConfig $compared)" }
+    try {
+        Wait-EditorIdle
+        Export-BundledConfig (Join-Path $bundle.Output $builtConfig.file) $builtTable
+        if ((Get-PatchFileSha256 $builtTable) -ne $configSha) { $problems.Add('资源包里的功能参数表不是本次注入的那一份') }
+        $compared = Compare-PatchConfig $baseCode $baseTable (Join-Path $InviteRoot $configCode) $builtTable
+        if ($compared.Problems) { $problems.AddRange([string[]] @($compared.Problems | ForEach-Object { "资源包里的功能参数表与底包不兼容：$_" })) }
+        else { $configLine = "功能参数表：$(Format-PatchConfig $compared)" }
+    } catch { $problems.Add("没能核对资源包里的功能参数表：$($_.Exception.Message)") }  # 构建输出已经留下，来源记录要写明未通过。
 }
 $otherConfigs = @($built.Configs | Where-Object { $_.asset -ne $relative } | Where-Object { $b = Find-Config $base $_.asset; -not $b -or $b.sha256 -ne $_.sha256 })
 

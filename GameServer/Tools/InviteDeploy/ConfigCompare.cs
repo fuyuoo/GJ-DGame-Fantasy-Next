@@ -59,7 +59,10 @@ static partial class ConfigCompare
     /// <summary>按生成代码的读取顺序切出每个字段的原始字节；认不出的读取语句、重复字段、行数不是 1、读不够或读完有剩余都拒绝。</summary>
     private static List<Field> Read(string side, string code, string bytes)
     {
-        var reads = File.ReadAllLines(code).Where(line => line.Contains("_buf.")).Select(line => ReadLine().Match(line)).ToList();
+        // 除构造函数、反序列化入口的签名和转调外，出现 _buf 的每一行都算字段读取：结构体字段写作 Xxx.DeserializeXxx(_buf)，不能漏掉。
+        var reads = File.ReadAllLines(code)
+            .Where(line => line.Contains("_buf") && !line.Contains("(ByteBuf _buf)") && line.Trim() != "return new FuncParamConfig(_buf);")
+            .Select(line => ReadLine().Match(line)).ToList();
         if (reads.Count == 0 || reads.Exists(read => !read.Success))
             throw new InvalidDataException($"{side}的生成代码里有认不出的字段读取，无法按字段比较");
         if (reads.Select(read => read.Groups[1].Value).Distinct().Count() != reads.Count)
