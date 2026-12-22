@@ -2060,14 +2060,20 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>把棋盘上的棋子拖到背包按钮上松手。</summary>
     internal static IEnumerator DragToBag(int cell)
     {
+        DropOnBag(cell);
+        yield return null;
+        yield return WaitSettled();
+    }
+
+    /// <summary>同 <see cref="DragToBag"/>，松手后立即返回，不等棋子归位。</summary>
+    private static void DropOnBag(int cell)
+    {
         var pointer = ScreenPointer.Press(CellCenter(cell), Find($"MergeCell{cell}"));
         var bag = Find("m_btnBag");
         pointer.MoveTo(ScreenCenter(bag));
         AssertTraced(ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.Data.pointerCurrentRaycast.gameObject),
             Is.EqualTo(bag), "拖至背包中心可命中");
         pointer.Release();
-        yield return null;
-        yield return WaitSettled();
     }
 
     /// <summary>

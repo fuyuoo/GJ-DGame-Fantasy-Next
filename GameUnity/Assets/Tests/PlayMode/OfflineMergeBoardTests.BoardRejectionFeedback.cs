@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using DGame;
 using DGame.SharedGameplay;
@@ -19,8 +20,8 @@ public sealed partial class OfflineMergeBoardTests
 {
     internal const int SOUND_CHARGING_REJECT = 1100030, SOUND_BOARD_FULL_REJECT = 1100089, SOUND_BAG_FULL_REJECT = 1100088,
         SOUND_CHARGE_RECOVERED = 1100095, SOUND_CHARGE_SKIPPED = 1100090;
-    // 棋盘已满、背包已满的原提示。
-    internal const int TEXT_BOARD_FULL = 51000021, TEXT_BAG_FULL = 51000024;
+    // 棋盘已满、背包已满、已售罄的原提示。
+    internal const int TEXT_BOARD_FULL = 51000021, TEXT_BAG_FULL = 51000024, TEXT_SOLD_OUT = 51000052;
 
     // 充能用的受控棋盘（7 列）：两个手动发射器每层 1 次、1 层、充能 CH_CHARGE_SECONDS 秒，都只产出一种不能合成的填充棋子；
     // CH_DEPLETE 用完即耗尽成它自己（同格换入同 ID 的新发射器）。CH_PRODUCT 是一枚填充棋子，其余全空。
@@ -175,6 +176,104 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(log.Sounds, Is.Empty, "关音效：没有声音请求");
         AssertBoard(session.State);
         yield return CaptureSettled("board-rejection-sound-off");
+    }
+
+    /// <summary>
+    /// 四条普通优先级的界面音占满声道时，棋盘满、背包满、发射器充能中、不能购买（详情页连点售罄）的提示音各自在 1 秒内实际起播，
+    /// 每次只淡出一条普通界面音（spec #513，票 #515）。四种都跑完再断言，失败信息逐条列出。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator RejectionSoundsPlayWhenTheChannelsAreFull() => Run(RejectionSoundsOnFullChannels());
+
+    private static IEnumerator RejectionSoundsOnFullChannels()
+    {
+        var failures = new List<string>();
+        try
+        {
+            yield return OnPointerBoard(session => BoardAndBagFullOnFullChannels(session, failures), ArrangeFullBagBoard);
+            yield return OnPointerBoard(_ => ChargingOnFullChannels(failures), ArrangeChargeBoard);
+            yield return OnOrderShelfBoard((session, piece) => SoldOutOnFullChannels(session, piece, failures));
+        }
+        finally
+        {
+            GameModule.AudioModule.Stop(DGame.AudioType.UISound, false);
+        }
+        Assert.That(failures, Is.Empty, "声道占满时四种提示音都起播，且各只淡出一条普通界面音");
+    }
+
+    private static IEnumerator BoardAndBagFullOnFullChannels(IMergeBoardSession session, List<string> failures)
+    {
+        yield return Tap(POINTER_EMITTER);
+        var occupied = OccupyUIChannels();
+        PressCell(POINTER_EMITTER, false).Release();
+        yield return TrackRejection(occupied, SOUND_BOARD_FULL_REJECT, TEXT_BOARD_FULL, "棋盘满", failures);
+
+        yield return DragToBag(POINTER_A);
+        Assert.That(session.State.Backpack, Has.Count.EqualTo(1), "单格背包已满");
+        yield return WaitForIdle();
+        occupied = OccupyUIChannels();
+        DropOnBag(POINTER_B);
+        yield return TrackRejection(occupied, SOUND_BAG_FULL_REJECT, TEXT_BAG_FULL, "背包满", failures);
+        yield return WaitForIdle();
+    }
+
+    private static IEnumerator ChargingOnFullChannels(List<string> failures)
+    {
+        yield return ChargeEmitter(CH_EMITTER);
+        var occupied = OccupyUIChannels();
+        PressCell(CH_EMITTER, false).Release();
+        yield return TrackRejection(occupied, SOUND_CHARGING_REJECT, Texts.Charging, "发射器充能中", failures);
+    }
+
+    private static IEnumerator SoldOutOnFullChannels(IMergeBoardSession session, int piece, List<string> failures)
+    {
+        yield return OpenDetailFromOrder(session, piece);
+        var buy = Find(ChainCard(piece), "m_btnDetailCardBuy");
+        var occupied = OccupyUIChannels();
+        yield return ClickDetailButton(buy);
+        Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "最后一件还在飞行");
+        yield return ClickDetailButton(buy);
+        yield return TrackRejection(occupied, MergeSounds.CannotBuy, TEXT_SOLD_OUT, "不能购买", failures);
+        yield return WaitForPresentation(session);
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("关闭详情页");
+    }
+
+    /// <summary>停掉其他界面音，用四条普通优先级的循环音占满界面音效声道。</summary>
+    private static AudioSourceAgent[] OccupyUIChannels()
+    {
+        GameModule.AudioModule.Stop(DGame.AudioType.UISound, false);
+        string loop = SoundConfigMgr.Instance.GetOrDefault(SOUND_MERGE_1).Location;
+        var occupied = Enumerable.Range(0, 4).Select(_ =>
+            GameModule.AudioModule.Play(DGame.AudioType.UISound, loop, isLoop: true)).ToArray();
+        Assert.That(occupied.All(agent => agent != null && agent.AudioSource.isPlaying), Is.True, "四条声音占满界面音效声道");
+        return occupied;
+    }
+
+    /// <summary>
+    /// 触发拒绝后逐帧看最多 1 秒：先确认原提示出现（确实被拒），再看 <paramref name="soundId"/> 有没有起播、
+    /// 起播时剩几条没被淡出的循环音；不符的记进 <paramref name="failures"/>。
+    /// </summary>
+    private static IEnumerator TrackRejection(AudioSourceAgent[] occupied, int soundId, int tip, string what, List<string> failures)
+    {
+        string loop = SoundConfigMgr.Instance.GetOrDefault(SOUND_MERGE_1).Location;
+        float start = Time.realtimeSinceStartup;
+        bool tipped = false, played = false;
+        while (!(tipped && played) && Time.realtimeSinceStartup - start < 1f)
+        {
+            tipped |= TipText() == G.R(tip);
+            played |= PlayingClip(soundId);
+            yield return null;
+        }
+        float elapsed = Time.realtimeSinceStartup - start;
+        int kept = occupied.Count(agent => agent.AudioSource.isPlaying && agent.AudioSource.clip.name == loop &&
+                                           Mathf.Approximately(agent.AudioSource.volume, 1f));
+        Assert.That(tipped, Is.True, $"{what}：原提示出现");
+        Debug.Log($"[RejectionSounds] {what} {soundId} played={played} kept={kept} elapsed={elapsed:0.000}s");
+        if (!played)
+            failures.Add($"{what} {soundId}：1 秒内没有起播，剩 {kept} 条普通界面音");
+        else if (kept != occupied.Length - 1)
+            failures.Add($"{what} {soundId}：起播后剩 {kept} 条普通界面音");
     }
 
     /// <summary>
