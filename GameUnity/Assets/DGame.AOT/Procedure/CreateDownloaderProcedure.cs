@@ -23,10 +23,23 @@ namespace Procedure
                 SwitchState<PreloadProcedure>();
                 return;
             }
+            Begin(PatchRuntime.Boot, PatchRuntime.Preparer);
+        }
+
+        /// <summary>
+        /// 开始检查入口。本次是试用时直接预载：试用前刚在线复核过入口，再查一次只会拉长“没进登录页就被关掉”的时间，好版本因此被隔离。
+        /// </summary>
+        public void Begin(PatchBoot boot, PatchPreparer preparer)
+        {
+            if (boot is { IsTrial: true })
+            {
+                SwitchState<PreloadProcedure>();
+                return;
+            }
             // 检查新版本...
             LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Create_Downloader_Begin_Tips);
             m_cancellation = new CancellationTokenSource();
-            Check(m_cancellation.Token).Forget();
+            Check(preparer, m_cancellation.Token).Forget();
         }
 
         public override void OnExit()
@@ -36,9 +49,9 @@ namespace Procedure
             m_cancellation = null;
         }
 
-        private async UniTaskVoid Check(CancellationToken cancellationToken)
+        private async UniTaskVoid Check(PatchPreparer preparer, CancellationToken cancellationToken)
         {
-            var check = await PatchRuntime.Preparer.CheckAsync(cancellationToken);
+            var check = await preparer.CheckAsync(cancellationToken);
             if (cancellationToken.IsCancellationRequested)
             {
                 return;

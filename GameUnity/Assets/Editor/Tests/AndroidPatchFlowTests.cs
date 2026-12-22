@@ -381,6 +381,41 @@ namespace DGame.Tests
             Assert.That(now - 100, Is.EqualTo(continuesAt), "只补足剩下的时长");
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TrialBootSkipsTheEntryCheckAndPreloads(bool trial)
+        {
+            var process = StartTrial();
+            if (!trial)
+            {
+                Assert.That(process.Commit(), Is.True);
+                process = NewProcess();
+                Run(process.SelectAsync(CancellationToken.None));
+            }
+            Assert.That(process.Boot.IsTrial, Is.EqualTo(trial));
+            m_fx.Publish("r3", "c");
+            m_fx.SetEntry(2, "r3");
+            m_fx.Transport.Requests.Clear();
+
+            var fsm = new RecordingFsm();
+            var procedure = new CreateDownloaderProcedure();
+            procedure.OnCreate(fsm);
+            procedure.Begin(process.Boot, m_fx.NewPreparer("r2"));
+            if (trial)
+            {
+                Assert.That(m_fx.Transport.Requests, Is.Empty, "试用前刚复核过，不再请求入口");
+                Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "不弹框");
+                Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(PreloadProcedure) }));
+            }
+            else
+            {
+                Assert.That(m_fx.Transport.Requests, Does.Contain(m_fx.Url(PatchProtocol.EntryKey(PatchFixture.CHANNEL))));
+                Assert.That(DialogText(), Does.Contain("r3"), "普通启动照常检查并询问");
+                Assert.That(fsm.Switched, Is.Empty);
+            }
+            procedure.OnExit();
+        }
+
         [Test]
         public void FallingBackToTheSecondSourceLogsStageFileAndReasonWithoutTheAddress()
         {
