@@ -120,6 +120,8 @@ namespace GameLogic
         private const int TEXT_STAMINA_RECOVERY = 51000046;
         private const int TEXT_SOLD_OUT = 51000052;
         private const int TEXT_SHELF_CHANGED = 51000053;
+        private const int TEXT_SAVED_RESUMED = 51000403;
+        private const int TEXT_SAVED_LOST = 51000404;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -127,7 +129,7 @@ namespace GameLogic
         private readonly MergePresentationQueue m_queue;
         private readonly MergeBoardShownState m_shown = new();
         private readonly MergeBoardViewData m_data = new();
-        // 快照恢复后的一次性提示，任一玩家操作（点格子，或提交一条玩家指令，不论接受还是拒绝）时清掉。
+        // 登录接着同步、快照恢复后的一次性提示，任一玩家操作（点格子，或提交一条玩家指令，不论接受还是拒绝）时清掉。
         private string m_notice;
         // 上一次显示用的逻辑时间（秒）；逻辑时间走到新的一秒才更新倒计时。
         private long m_shownTime;
@@ -175,6 +177,13 @@ namespace GameLogic
             m_session = session;
             m_view = view;
             m_texts = texts;
+            m_notice = session.SavedProgress switch
+            {
+                null => null,
+                { Resumed: true } saved => texts.Text(TEXT_SAVED_RESUMED, saved.Steps),
+                { Steps: int steps } => texts.Text(TEXT_SAVED_LOST, steps),
+                _ => texts.Text(TEXT_RESTORED_REPLAY)
+            };
             m_detail = new MergePieceDetail(detailConfig, texts);
             m_attract = new MergeAttractWatch(view, Merges);
             m_queue = new MergePresentationQueue(view, (after, item, spawnedLater) =>

@@ -23,7 +23,11 @@ namespace GameLogic
         // 第几条 Gate 连接：每次断开后递增，切换通知按连接去重。
         private int m_connection;
         private string m_branch;
-        private string m_confirmedDigest;
+        // 没同步完的操作的本机文件：积压变过还没存；交给后台写的最大版本；文件可能存在。
+        private readonly MergeBacklogStore m_store;
+        private bool m_unsaved;
+        private long m_saveVersion;
+        private bool m_hasFile;
         private bool m_commandTimedOut;
         private bool m_openTimedOut;
         private bool m_sending;
@@ -41,15 +45,17 @@ namespace GameLogic
         private readonly MergeNetworkWatch m_network = new(MergeDevice.NetworkKind());
         private bool m_disposed;
 
-        /// <summary>多久看一次网络类型。</summary>
-        private const int NetworkSampleInterval = 500;
+        /// <summary>多久看一次网络类型、存一次变过的积压。</summary>
+        private const int WatchInterval = 500;
 
-        public OnlineMergeBoardSession(GameClient client)
+        /// <param name="backlogPath">本次登录的账号在本机存没同步完的操作的文件。</param>
+        public OnlineMergeBoardSession(GameClient client, string backlogPath)
         {
             m_client = client;
+            m_store = new MergeBacklogStore(backlogPath);
             GameEventHelper.AddEvent.GameClientEvent.OnGameConnectionClosed(OnConnectionClosed);
             DGame.Utility.UnityUtil.AddOnApplicationPauseListener(OnApplicationPause);
-            WatchNetwork().Coroutine();
+            Watch().Coroutine();
         }
 
         public MergeRules Rules { get; } = MergeBoardTables.Rules;
@@ -58,6 +64,7 @@ namespace GameLogic
         public bool SyncDelayed => Status == EMergeSessionStatus.Ready &&
             m_syncWait.Exceeds(TbFuncParamConfig.SyncHintDelay / 1000.0, UnityEngine.Time.realtimeSinceStartupAsDouble);
         public bool? NeedsReplay { get; private set; } = false;
+        public MergeSavedProgress? SavedProgress { get; private set; }
         public string Notice => null;
         public bool SkipBubbleConfirmation { get; set; }
         public bool CanSubmit => !m_disposed && m_ledger.CanSubmit &&
@@ -83,6 +90,8 @@ namespace GameLogic
         {
             if (Status == EMergeSessionStatus.Idle)
                 await OpenAsync();
+            // 上次没同步完的操作接上后立即接着发，不等玩家操作。
+            SendPending().Coroutine();
             return Status == EMergeSessionStatus.Ready;
         }
 
@@ -122,7 +131,7 @@ namespace GameLogic
             rejection = outcome.Rejection;
             if (outcome.Accepted)
             {
-                TrackSyncWait();
+                OnBacklogChanged();
                 var events = GameEvent.Get<IMergeBoardEvent>();
                 events.OnMergeBoardCommitted(this, new MergeCommitted(command, outcome.Events, m_ledger.State));
                 events.OnMergeBoardChanged(this);
@@ -131,7 +140,84 @@ namespace GameLogic
             return true;
         }
 
-        private void TrackSyncWait() => m_syncWait.Track(m_ledger.PendingCount, UnityEngine.Time.realtimeSinceStartupAsDouble);
+        private void OnBacklogChanged()
+        {
+            m_syncWait.Track(m_ledger.PendingCount, UnityEngine.Time.realtimeSinceStartupAsDouble);
+            m_unsaved = true;
+            // 全部确认后立即删文件，免得这时被杀，下次误报没同步；还有积压时由 Watch 合并着写。
+            if (m_ledger.PendingCount == 0)
+                SaveInBackground().Forget();
+        }
+
+        /// <summary>积压变过才写；写失败只记日志，下次变化再写。</summary>
+        private async UniTaskVoid SaveInBackground()
+        {
+            if (!TakeUnsaved(out long version, out var backlog))
+                return;
+
+            await UniTask.SwitchToThreadPool();
+            Save(version, backlog);
+        }
+
+        /// <summary>切后台、会话释放时在主线程写完最新的积压。</summary>
+        private void SaveNow()
+        {
+            // 交给后台的还没写完时也写一遍，后台那份随后因版本旧而作废。
+            if (m_store.SavedVersion < m_saveVersion)
+                m_unsaved = m_hasFile = true;
+            if (TakeUnsaved(out long version, out var backlog))
+                Save(version, backlog);
+        }
+
+        /// <returns>不用写时为 false；<paramref name="backlog"/> 为空表示删文件。</returns>
+        private bool TakeUnsaved(out long version, out MergeBacklog backlog)
+        {
+            version = 0;
+            backlog = null;
+            if (!m_unsaved)
+                return false;
+
+            m_unsaved = false;
+            backlog = m_ledger.Backlog;
+            if (backlog == null && !m_hasFile)
+                return false;
+
+            m_hasFile = backlog != null;
+            version = ++m_saveVersion;
+            return true;
+        }
+
+        private void Save(long version, MergeBacklog backlog)
+        {
+            try
+            {
+                m_store.Save(version, backlog);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // 可能在后台线程，DLogger 只能在主线程用。
+                UnityEngine.Debug.LogError($"没同步完的操作写不到本机：{error.Message}");
+            }
+        }
+
+        /// <summary>首次开局：换上本机存下的积压，等着和快照核对。没有文件时为空。</summary>
+        private MergeSavedBacklog? ResumeSaved()
+        {
+            MergeSavedBacklog? saved;
+            try
+            {
+                saved = m_store.Read(Rules);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                DLogger.Error("没同步完的操作读不出：{0}", error.Message);
+                saved = default(MergeSavedBacklog);
+            }
+            m_hasFile = saved != null;
+            if (saved?.Backlog != null)
+                m_ledger.Resume(saved.Value.Backlog);
+            return saved;
+        }
 
         private async FTask SendPending()
         {
@@ -217,9 +303,8 @@ namespace GameLogic
                         continue;
                     }
 
-                    TrackSyncWait();
+                    OnBacklogChanged();
                     m_backoff.Reset();
-                    m_confirmedDigest = response.Snapshot.Digest;
                     GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
                     // 先记下这一批的原确认，再看同一回包里的目标：不能继续就停下，剩余的待确认操作留在账本里。
                     var verdict = Verdict(response.Status, response.Target);
@@ -269,9 +354,11 @@ namespace GameLogic
                 m_openTimedOut = false;
                 var entry = await LoginNetMgr.Instance.AuthenticateGateAsync(reconnecting: recovering,
                     abandoned: () => m_restart || m_disposed);
-                // 授权被明确拒绝（邀请撤销等）：回登录页，会话随之释放，不再重连、不再预测，积压一并丢弃。
+                // 授权被明确拒绝（邀请撤销等）：回登录页，会话随之释放，不再重连、不再预测，积压连同本机文件一并丢弃。
                 if (entry == GateEntry.Rejected && !m_disposed)
                 {
+                    m_ledger.ClearPending();
+                    m_unsaved = true;
                     LoginNetMgr.Instance.ExpireLogin();
                     return;
                 }
@@ -321,11 +408,19 @@ namespace GameLogic
                 return;
             }
 
+            var saved = recovering ? null : ResumeSaved();
             var (replaced, needsReplay, latest) = m_ledger.Adopt(confirmed, response.Snapshot.ConfirmedSequence,
                 response.Snapshot.Digest);
-            TrackSyncWait();
+            if (saved is { } file)
+            {
+                needsReplay |= file.Backlog == null;
+                if (needsReplay)
+                    SavedProgress = new MergeSavedProgress(resumed: false, file.Steps);
+                else if (m_ledger.PendingCount > 0)
+                    SavedProgress = new MergeSavedProgress(resumed: true, m_ledger.PendingCount);
+            }
+            OnBacklogChanged();
             NeedsReplay = needsReplay;
-            m_confirmedDigest = response.Snapshot.Digest;
             // 每次打开玩法都用服务器时间重新对时，之后的指令时间从这里按本机单调时钟前进。
             m_clock.Anchor(response.ServerTime, latest);
             m_branch = response.Branch;
@@ -443,7 +538,7 @@ namespace GameLogic
             state.Entry = MergeSwitchEntry.Resume;
             state.HasPendingQueue = m_ledger.PendingCount > 0;
             state.ConfirmedSequence = m_ledger.ConfirmedSequence;
-            state.ConfirmedDigest = m_confirmedDigest ?? string.Empty;
+            state.ConfirmedDigest = m_ledger.ConfirmedDigest ?? string.Empty;
             state.PendingUpperSequence = m_ledger.ConfirmedSequence + m_ledger.PendingCount;
             request.State = state;
             SendSettleReceipt(request).Coroutine();
@@ -527,13 +622,14 @@ namespace GameLogic
             m_client.Disconnect();
         }
 
-        private async FTask WatchNetwork()
+        private async FTask Watch()
         {
             while (true)
             {
-                await UniTask.Delay(NetworkSampleInterval, DelayType.Realtime);
+                await UniTask.Delay(WatchInterval, DelayType.Realtime);
                 if (m_disposed)
                     return;
+                SaveInBackground().Forget();
                 if (m_network.Sample(MergeDevice.NetworkKind()))
                     ReconnectNow();
             }
@@ -542,14 +638,20 @@ namespace GameLogic
         private void OnApplicationPause(bool paused)
         {
             if (paused)
+            {
+                // 切后台后随时可能被系统杀掉。
+                SaveNow();
                 m_network.Pause(MergeDevice.UtcNow());
+            }
             else if (m_network.Resume(MergeDevice.UtcNow(), MergeDevice.NetworkKind()))
                 ReconnectNow();
         }
 
+        /// <summary>退出登录、换号、顶号：积压留在本机文件里，下次登录这个账号时再核对。</summary>
         public void Dispose()
         {
             m_disposed = true;
+            SaveNow();
             m_ledger.ClearPending();
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
             GameEventHelper.RemoveEvent.GameClientEvent.OnGameConnectionClosed(OnConnectionClosed);

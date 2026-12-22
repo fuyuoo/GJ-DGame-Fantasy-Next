@@ -29,9 +29,11 @@ internal sealed class Board
     public MergeBoardViewLogic Logic { get; }
 
     /// <param name="details">详情页的生产来源链与说明；默认是 <see cref="ControlledRules.Details"/>。</param>
-    public Board(MergeRules rules, long openingTime = Fixture.OpeningTime, FakePieceDetails? details = null)
+    /// <param name="saved">登录时核对上次没同步完的操作的结果。</param>
+    public Board(MergeRules rules, long openingTime = Fixture.OpeningTime, FakePieceDetails? details = null,
+        MergeSavedProgress? saved = null)
     {
-        Session = new FakeSession(rules, openingTime);
+        Session = new FakeSession(rules, openingTime) { SavedProgress = saved };
         Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details());
         Session.Logic = Logic;
         Logic.Refresh();
@@ -127,6 +129,7 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     public int PendingCount { get; set; }
     public bool SyncDelayed { get; set; }
     public bool? NeedsReplay { get; set; }
+    public MergeSavedProgress? SavedProgress { get; set; }
     public string Notice { get; set; }
 
     public void Retry()

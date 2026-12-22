@@ -29,6 +29,7 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/IMergeBoardSession.cs" Link="Client/IMergeBoardSession.cs" />
     <!-- 联机会话的确认账本：只依赖共享核心。 -->
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeConfirmationLedger.cs" Link="Client/MergeConfirmationLedger.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeBacklogStore.cs" Link="Client/MergeBacklogStore.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeResendBackoff.cs" Link="Client/MergeResendBackoff.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeNetworkWatch.cs" Link="Client/MergeNetworkWatch.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeSyncWait.cs" Link="Client/MergeSyncWait.cs" />

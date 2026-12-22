@@ -15,5 +15,8 @@ namespace GameLogic
 
         /// <summary>系统时间，用来算后台时长：手机深度休眠时单调时钟会停。</summary>
         public static Func<DateTime> UtcNow = () => DateTime.UtcNow;
+
+        /// <summary>没同步完的操作存在哪个目录下。</summary>
+        public static Func<string> SaveRoot = () => Application.persistentDataPath;
     }
 }

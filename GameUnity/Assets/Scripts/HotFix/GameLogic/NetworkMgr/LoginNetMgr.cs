@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using DGame;
 using Fantasy;
 using Fantasy.Network;
@@ -42,6 +43,10 @@ namespace GameLogic
 
         // 本次登录的口令只留在内存里供授权过期时重新认证；退出、取消、换号或被拒时清掉。
         private (string Username, string Password) m_authCredentials;
+        /// <summary>本次登录的账号在所选区服没同步完的操作存在哪个文件。</summary>
+        internal string BacklogPath => MergeBacklogStore.PathOf(MergeDevice.SaveRoot(), TbFuncParamConfig.EnvironmentId,
+            m_authCredentials.Username, LoginDataMgr.Instance.CurServerInfo.ServerID);
+
         private IRequest m_accountRequest;
         // 取消过几次登录：进入游戏途中变了就不再往下走。
         private int m_cancels;
@@ -400,6 +405,15 @@ namespace GameLogic
             {
                 m_authCredentials = default;
                 LoginDataMgr.Instance.Token = null;
+                // 这个口令本次登录成功过，现在被拒就是账号被撤销：没同步完的操作不再提交。登录页手动输入被拒不走这里，文件保留。
+                try
+                {
+                    MergeBacklogStore.DeleteAccount(MergeDevice.SaveRoot(), TbFuncParamConfig.EnvironmentId, username);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    DLogger.Error("没同步完的操作删不掉：{0}", error.Message);
+                }
                 return GateEntry.Rejected;
             }
 

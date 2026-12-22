@@ -22,6 +22,21 @@ namespace GameLogic
         ReconnectRequired
     }
 
+    /// <summary>登录时核对上次没同步完的操作的结果。</summary>
+    public readonly struct MergeSavedProgress
+    {
+        /// <summary>接上了，正在接着同步；否则已放弃，需要玩家重做。</summary>
+        public bool Resumed { get; }
+        /// <summary>接上的步数，或需要重做的步数；后者读不出时为空。</summary>
+        public int? Steps { get; }
+
+        public MergeSavedProgress(bool resumed, int? steps)
+        {
+            Resumed = resumed;
+            Steps = steps;
+        }
+    }
+
     public interface IMergeBoardSession
     {
         MergeRules Rules { get; }
@@ -52,6 +67,8 @@ namespace GameLogic
         bool SyncDelayed { get; }
         /// <summary>最近一次恢复是否丢掉了未确认的操作，需要玩家重做；恢复后不需要提示的会话为空。</summary>
         bool? NeedsReplay { get; }
+        /// <summary>登录时核对上次没同步完的操作的结果，棋盘打开时提示；没有这样的操作时为空。</summary>
+        MergeSavedProgress? SavedProgress { get; }
         /// <summary>会话自己要显示的一句提示（读档、保存、清空的结果）；没有时为空。</summary>
         string Notice { get; }
     }

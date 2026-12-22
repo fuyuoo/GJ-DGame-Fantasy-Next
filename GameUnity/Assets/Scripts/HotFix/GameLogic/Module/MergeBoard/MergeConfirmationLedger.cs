@@ -4,6 +4,25 @@ using DGame.SharedGameplay;
 
 namespace GameLogic
 {
+    /// <summary>某一刻的积压：服务器已确认的状态与确认点，和之后还没确认的指令。内容不再变化，可以交给后台线程写到本机。</summary>
+    internal sealed class MergeBacklog
+    {
+        public MergeGame Confirmed { get; }
+        public long Sequence { get; }
+        public string Digest { get; }
+        /// <summary>序号从 <see cref="Sequence"/> + 1 起连续。</summary>
+        public (long Sequence, long Time, MergeCommand Command)[] Pending { get; }
+
+        public MergeBacklog(MergeGame confirmed, long sequence, string digest,
+            (long Sequence, long Time, MergeCommand Command)[] pending)
+        {
+            Confirmed = confirmed;
+            Sequence = sequence;
+            Digest = digest;
+            Pending = pending;
+        }
+    }
+
     /// <summary>
     /// 确认账本：联机会话里只依赖共享核心的确认逻辑。记着服务器已确认的状态与序号、本地待确认的指令和由它们推出的预测；
     /// 用服务器的逐条拒绝码与快照摘要核对一批确认，握手快照到来时核对已确认前缀，决定保留或丢弃积压。
@@ -26,7 +45,12 @@ namespace GameLogic
         }
 
         public long ConfirmedSequence { get; private set; }
+        /// <summary>服务器给出的、已确认状态的摘要；还没有已确认状态时为空。</summary>
+        public string ConfirmedDigest { get; private set; }
         public int PendingCount => m_pending.Count;
+        /// <summary>现在的积压，没有待确认指令时为空。已确认状态只换不改，这里不复制。</summary>
+        public MergeBacklog Backlog => m_pending.Count == 0 ? null
+            : new MergeBacklog(m_confirmed, ConfirmedSequence, ConfirmedDigest, m_pending.ToArray());
         /// <summary>预测状态：已确认状态加全部待确认指令；还没有已确认状态时为空。</summary>
         public IMergeQuery State => m_prediction?.State;
 
@@ -89,6 +113,7 @@ namespace GameLogic
 
             m_confirmed = confirmed;
             ConfirmedSequence = sequence;
+            ConfirmedDigest = digest;
             for (int index = 0; index < rejections.Count; index++)
                 m_pending.Dequeue();
             return true;
@@ -96,6 +121,16 @@ namespace GameLogic
 
         /// <summary>服务器永久拒绝了积压（指令不支持、序号不合法），重发也不会成功：按分歧处理，下一次握手时丢弃全部积压。</summary>
         public void Abandon() => m_diverged = true;
+
+        /// <summary>登录后第一次握手前，换上本机存下的积压；接着用 <see cref="Adopt"/> 核对，和局内重连是同一套判断。</summary>
+        public void Resume(MergeBacklog backlog)
+        {
+            m_confirmed = backlog.Confirmed;
+            ConfirmedSequence = backlog.Sequence;
+            ConfirmedDigest = backlog.Digest;
+            foreach (var item in backlog.Pending)
+                m_pending.Enqueue(item);
+        }
 
         /// <summary>
         /// 采用握手时服务器下发的快照（会话已校验版本、序号范围与自身摘要）。已确认前缀一致时保留序号更大的积压，
@@ -130,6 +165,7 @@ namespace GameLogic
             m_confirmed = snapshot;
             m_prediction = prediction;
             ConfirmedSequence = sequence;
+            ConfirmedDigest = digest;
             m_diverged = false;
             return (discard, needsReplay, latest);
         }
