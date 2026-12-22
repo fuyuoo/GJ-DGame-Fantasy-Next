@@ -40,12 +40,21 @@ internal sealed class Board
     /// <summary>被接受的自动补位，按提交顺序。</summary>
     public IEnumerable<MergeCommitted> AutoEmits => Session.Committed.Where(commit => commit.Command.Kind == MergeCommandType.AutoEmit);
 
-    /// <summary>调用若干次每帧的 <see cref="MergeBoardViewLogic.Tick"/>。</summary>
-    public void Tick(int times = 1)
+    /// <summary>
+    /// 调用若干次每帧的 <see cref="MergeBoardViewLogic.Tick"/>，每次的帧间隔为 <paramref name="deltaSeconds"/>；
+    /// 合成吸引的检查间隔取 <see cref="AttractInterval"/>，开局入场是否空闲取 <see cref="IntroIdle"/>。
+    /// </summary>
+    public void Tick(int times = 1, float deltaSeconds = 0)
     {
         for (int i = 0; i < times; i++)
-            Logic.Tick();
+            Logic.Tick(deltaSeconds, AttractInterval, IntroIdle);
     }
+
+    /// <summary>合成吸引的检查间隔（秒）；默认永远不到点，吸引自己的用例改成受控值。</summary>
+    public float AttractInterval { get; set; } = float.PositiveInfinity;
+
+    /// <summary>宿主传给界面逻辑的开局入场是否空闲；默认空闲。</summary>
+    public bool IntroIdle { get; set; } = true;
 
     /// <summary>选中手动发射器再点两次：产出两件（受控规则下用完一层的 2 次，进入充能）。</summary>
     public void ProduceTwice(int emitter)
@@ -103,7 +112,14 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     public MergeRules Rules => rules;
     public IMergeQuery State => Game.State;
     public long LogicalTime { get; set; } = openingTime;
-    public IMergeQuery Project() => Game.Project(LogicalTime);
+    public IMergeQuery Project()
+    {
+        Projections++;
+        return Game.Project(LogicalTime);
+    }
+
+    /// <summary>逻辑状态被投影的次数。</summary>
+    public int Projections { get; private set; }
     public EMergeSessionStatus Status { get; set; } = EMergeSessionStatus.Ready;
     public bool CanSubmit { get; set; } = true;
     public bool SkipBubbleConfirmation { get; set; }
@@ -283,6 +299,16 @@ internal sealed class FakeView : IMergeBoardView
     public void OpenProgressPopup() => ProgressPopups++;
     public int SchedulesOpened { get; private set; }
     public void OpenSchedule() => SchedulesOpened++;
+
+    /// <summary>被要求播放合成吸引的一对（小格下标，大格下标），按收到的顺序。</summary>
+    public List<(int First, int Second)> Attracts { get; } = [];
+
+    /// <summary>收到“停止合成吸引”的次数。</summary>
+    public int AttractStops { get; private set; }
+
+    public void PlayAttract(int first, int second) => Attracts.Add((first, second));
+
+    public void StopAttract(bool immediate) => AttractStops++;
 }
 
 /// <summary>交给假界面的一条表现：测试手动落地、完成。</summary>

@@ -46,6 +46,9 @@ namespace GameLogic
         private GameObject m_pointerTop;
         // 正在显示合成提示的格子，没有为 -1。
         private int m_hinted = -1;
+        // 合成吸引正在播的一对（格子下标），没有为 -1。
+        private int m_attractFirst = -1;
+        private int m_attractSecond = -1;
         // 求落点用的每格几何，随格子重建。
         private MergeSnapCell?[] m_snapCells = Array.Empty<MergeSnapCell?>();
 
@@ -97,6 +100,37 @@ namespace GameLogic
             m_bag.StopStore();
         }
 
+        /// <summary>
+        /// 合成吸引：<paramref name="first"/> 与 <paramref name="second"/> 两格的棋子互相靠拢（动画见 <see cref="MergeBoardCell.PlayAttract"/>）。
+        /// 上一对里不在这一对里的格子先补间复位；同一格继续从当前姿态起播。
+        /// </summary>
+        public void PlayAttract(int first, int second)
+        {
+            var config = BoardAttractConfigMgr.Instance.Config;
+            if (m_attractFirst != first && m_attractFirst != second)
+                StopAttractCell(m_attractFirst, false);
+            if (m_attractSecond != first && m_attractSecond != second)
+                StopAttractCell(m_attractSecond, false);
+            m_attractFirst = first;
+            m_attractSecond = second;
+            m_cells[first].PlayAttract(m_cells[second], config, m_tfFly);
+            m_cells[second].PlayAttract(m_cells[first], config, m_tfFly);
+        }
+
+        /// <summary>停止合成吸引：这一对按“停止复位时长”补间回原位原大小，<paramref name="immediate"/> 为真时直接回到格子。</summary>
+        public void StopAttract(bool immediate)
+        {
+            StopAttractCell(m_attractFirst, immediate);
+            StopAttractCell(m_attractSecond, immediate);
+            m_attractFirst = m_attractSecond = -1;
+        }
+
+        private void StopAttractCell(int cell, bool immediate)
+        {
+            if ((uint)cell < (uint)m_cells.Count)
+                m_cells[cell].StopAttract(immediate, BoardAttractConfigMgr.Instance.Config.StopSeconds);
+        }
+
         /// <summary>按格比较上次显示的内容，只重新显示变化的格子；只有充能比例变了的格子只更新充能遮罩。</summary>
         public void Render(MergeBoardViewData data)
         {
@@ -110,7 +144,9 @@ namespace GameLogic
                 if (cells[i] != m_shownCells[i])
                 {
                     // 收拢中的格子换了内容（交付、合成落地、被交换）：旧棋子的收拢作废，先回到格子再显示新内容。
-                    if (i != lifted)
+                    // 合成吸引中的格子棋子没换（只是状态或角标变了）时不打断，这一对还合不合法由界面逻辑判断并通知停止。
+                    bool samePiece = m_cells[i].Attracting && m_shownCells[i] is { } shown && shown.Piece == cells[i].Piece;
+                    if (i != lifted && !samePiece)
                         m_cells[i].ReturnHome();
                     m_shownCells[i] = cells[i];
                     m_shownCharges[i] = data.Charges[i];
