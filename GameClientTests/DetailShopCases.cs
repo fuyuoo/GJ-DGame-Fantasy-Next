@@ -792,6 +792,7 @@ internal static class DetailShopCases
             ExpectDetailBuyRejected(board, piece, MergeRejection.SoldOut, SubmitEntryCases.TextSoldOut, $"{context} 末件在飞时连点");
             Check.Equal(1, DepotFlights(board).Length, $"{context}：连点不起飞");
             Check.True(!data.Detail!.GoShop, $"{context}：暂留不计入转店");
+            Check.True(data.Detail.GoShopSpace, $"{context}：飞行中保留转店的占位");
             board.Logic.GoShop();
             Check.Equal(0, board.View.ShopOpens, $"{context} 末件在飞：不开店");
             Check.True(data.Detail is { } detail && detail.Context == context && detail.PieceId == piece, $"{context}：仍在原详情");
@@ -804,11 +805,12 @@ internal static class DetailShopCases
             }
             Check.True(Open(board, piece, MergeDetailContext.InfoBar).GoShop, $"{context} 直购后改从信息栏打开：恒显示转店");
             ExpectHeld(board, piece, quote, $"{context} 直购后改从信息栏打开");
-            Check.True(!Open(board, piece, MergeDetailContext.Shop).GoShop, $"{context} 直购后改从商城打开：不显示转店");
+            var shop = Open(board, piece, MergeDetailContext.Shop);
+            Check.True(!shop.GoShop && !shop.GoShopSpace, $"{context} 直购后改从商城打开：不显示转店，也不留占位");
             ExpectHeld(board, piece, quote, $"{context} 直购后改从商城打开");
             Open(board, piece, context);
             board.View.CompleteAll();
-            Check.True(!data.Detail!.GoShop, $"{context} 落地后没有在售：不显示转店");
+            Check.True(!data.Detail!.GoShop && !data.Detail.GoShopSpace, $"{context} 落地后没有在售：不显示转店，占位收回");
             ExpectNoBuy(Card(board, piece, $"{context} 落地后"), $"{context} 落地后");
 
             // 同链另有真实在售：订单缺口要 48，货架第 0 格是 48（限购 1），同链 47 也在架。

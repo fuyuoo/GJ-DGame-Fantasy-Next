@@ -346,7 +346,7 @@ public sealed partial class OfflineMergeBoardTests
             var hit = RaycastTop(buyRect.center);
             Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(buy), $"原位置命中 {hit.name}");
             yield return ClickDetailButton(buy);
-            yield return WaitForTip(51000052, "原位置再点提示已售罄");
+            yield return WaitForTip(TEXT_SOLD_OUT,"原位置再点提示已售罄");
             Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "再点不起飞，第一件仍在飞");
             if (Shooting)
                 yield return Capture($"{prefix}-2-flying");
@@ -364,8 +364,8 @@ public sealed partial class OfflineMergeBoardTests
 
     private static void AssertSameRect(Rect actual, Rect expected, string what)
     {
-        Assert.That(Vector2.Distance(actual.min, expected.min), Is.LessThan(0.1f), $"{what}：{actual} 应为 {expected}");
-        Assert.That(Vector2.Distance(actual.max, expected.max), Is.LessThan(0.1f), $"{what}：{actual} 应为 {expected}");
+        Assert.That(Vector2.Distance(actual.min, expected.min), Is.LessThan(1e-3f), $"{what}：{actual} 应为 {expected}");
+        Assert.That(Vector2.Distance(actual.max, expected.max), Is.LessThan(1e-3f), $"{what}：{actual} 应为 {expected}");
     }
 
     [UnityTest]
@@ -455,7 +455,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Shown("m_textDiamond"), Is.EqualTo((diamond - price).ToString()), "最后一件连点只扣一次");
             yield return TrackFlightsWhileShooting(session, flights, () =>
             {
-                rejected |= TipText() == G.R(51000052);
+                rejected |= TipText() == G.R(TEXT_SOLD_OUT);
                 depots.Add((Time.frameCount, DepotCount(), buy.activeInHierarchy,
                     flyCanvas.overrideSorting && flyCanvas.sortingOrder > detailCanvas.sortingOrder &&
                     (bag == null || flyCanvas.sortingOrder > bag.sortingOrder)));
