@@ -76,6 +76,9 @@ namespace DGame.Patch
         /// <summary>启动恢复或提交没能写进磁盘的记录：本进程以它为准，下一次写入成功时一并落盘。</summary>
         private string m_unsaved;
 
+        /// <summary>最近一次没能读出状态文件：手里是空记录，不能写回去，也不能据此回收。</summary>
+        private bool m_unreadable;
+
         public PatchStore(string root, PatchScope scope)
         {
             Root = root;
@@ -91,6 +94,7 @@ namespace DGame.Patch
 
         /// <summary>
         /// 读最新记录。最高代次取状态文件与单独保存的那份里较大的；状态文件读坏时改名保留，换成一份只带最高代次的新记录。
+        /// 只是读不出（被占用、无权限）时文件不动，本次按空记录继续，能读之前不写入。
         /// </summary>
         public PatchState Load()
         {
@@ -106,13 +110,25 @@ namespace DGame.Patch
                 return Parse(m_unsaved);
             }
             string path = Path.Combine(Root, STATE_FILE);
+            m_unreadable = false;
             if (!File.Exists(path))
             {
                 return NewState();
             }
+            string text;
             try
             {
-                return Parse(File.ReadAllText(path, Encoding.UTF8));
+                text = ReadText(path);
+            }
+            catch (Exception e) when (IsReadError(e))
+            {
+                m_unreadable = true;
+                DLogger.Warning($"======== 补丁状态文件暂时读不出，本次按空记录继续：{e.GetType().Name} {e.Message} ========");
+                return NewState();
+            }
+            try
+            {
+                return Parse(text);
             }
             catch (Exception e)
             {
@@ -131,6 +147,22 @@ namespace DGame.Patch
                     DLogger.Warning($"======== 损坏的补丁状态文件没有处理完：{error.GetType().Name} {error.Message} ========");
                 }
                 return state;
+            }
+        }
+
+        /// <summary>读文本；可能只是被短暂占用，稍等重试几次，仍失败才抛出。</summary>
+        private static string ReadText(string path)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return File.ReadAllText(path, Encoding.UTF8);
+                }
+                catch (IOException) when (attempt < 5)
+                {
+                    Thread.Sleep(20 * attempt);
+                }
             }
         }
 
@@ -184,6 +216,10 @@ namespace DGame.Patch
         /// </summary>
         public void Save(PatchState state)
         {
+            if (m_unreadable)
+            {
+                throw new IOException("状态文件读不出，不用空记录覆盖它");
+            }
             Directory.CreateDirectory(Root);
             if (state.HighestGeneration > ReadGeneration())
             {
@@ -600,6 +636,10 @@ namespace DGame.Patch
                 return removed;
             }
             var state = Load();
+            if (m_unreadable)
+            {
+                return removed;
+            }
             var keep = new HashSet<string>(StringComparer.Ordinal) { running ?? string.Empty };
             foreach (var record in new[] { state.Pending, state.Trial, state.Active, state.Previous })
             {

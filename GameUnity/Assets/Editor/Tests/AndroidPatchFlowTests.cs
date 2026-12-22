@@ -441,6 +441,62 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void StateThatCannotBeReadForAMomentIsReadAgain()
+        {
+            InstallWithQuarantine();
+            var reader = new FileStream(StatePath, FileMode.Open, FileAccess.Read, FileShare.None);
+            var release = new Thread(() =>
+            {
+                Thread.Sleep(30);
+                reader.Dispose();
+            });
+            release.Start();
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            release.Join();
+            Assert.That(boot.Release, Is.EqualTo("r1"));
+            AssertStateKept();
+        }
+
+        [Test]
+        public void StateThatStaysUnreadableIsNotTreatedAsCorrupt()
+        {
+            InstallWithQuarantine();
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(4, "r2");
+            // 不让读，但允许改名与替换：当成损坏处理就会真的把记录换掉。
+            using (new FileStream(StatePath, FileMode.Open, FileAccess.Read, FileShare.Delete))
+            {
+                var store = new PatchStore(m_fx.Store.Root, m_fx.Store.Scope);
+                Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True, "这次不知道有哪些版本，用内置版本启动");
+                Assert.That(store.Load().HighestGeneration, Is.EqualTo(3), "最高代次另存着，不归零");
+                Assert.That(Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.Failed), "不拿空记录覆盖");
+                Assert.That(store.CollectGarbage(PatchProtocol.BUILTIN), Is.Empty, "不知道要留哪些时不回收");
+            }
+            AssertStateKept();
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"), "能读了照常用");
+        }
+
+        private string StatePath => Path.Combine(m_fx.Store.Root, "state.json");
+
+        /// <summary>r1 当前可用，r9 已隔离，最高代次 3。</summary>
+        private void InstallWithQuarantine()
+        {
+            m_fx.Install("r1", active: true);
+            var state = m_fx.Store.Load();
+            state.Quarantined.Add("r9");
+            state.HighestGeneration = 3;
+            m_fx.Store.Save(state);
+        }
+
+        private void AssertStateKept()
+        {
+            var state = m_fx.Store.Load();
+            Assert.That(state.Active?.Release, Is.EqualTo("r1"));
+            Assert.That(state.Quarantined, Is.EqualTo(new[] { "r9" }));
+            Assert.That(File.Exists(StatePath + PatchStore.CORRUPT_SUFFIX), Is.False);
+        }
+
+        [Test]
         public void FallingBackToTheSecondSourceLogsStageFileAndReasonWithoutTheAddress()
         {
             m_fx.Publish("r2", "b");
