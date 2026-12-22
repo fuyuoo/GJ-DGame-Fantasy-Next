@@ -168,6 +168,10 @@ namespace GameLogic
         private readonly MergeChargeWatch m_charges = new();
         private bool m_foreground = true;
         private readonly MergeAttractWatch m_attract;
+        // 一条提交刚整体重算过，紧跟的“棋盘已变化”还没来；下一帧作废（离线会话不发这次通知）。
+        private bool m_commitShown;
+        // 上一次整体重算时的会话状态。
+        private SessionStamp m_shownSession;
         // 棋盘格手势进行中（按下到手势结束，含按住不拖），这期间不播合成吸引。
         private bool m_pressing;
 
@@ -191,7 +195,6 @@ namespace GameLogic
                 m_shown.Land(after, item, m_session.Rules, spawnedLater);
                 if (item.Kind == MergeEventKind.RewardStored)
                     m_detail.Land(after);
-                Refresh();
             }, Refresh);
         }
 
@@ -224,6 +227,7 @@ namespace GameLogic
                 return;
             }
 
+            m_shownSession = new SessionStamp(m_session);
             // 没有表现在播时，格子按结算到当前时间的状态显示（气泡到期、充能恢复）。
             var now = m_session.Project();
             if (m_queue.Idle || m_shown.Pieces.Length != state.Cells.Count)
@@ -390,6 +394,7 @@ namespace GameLogic
         /// <param name="introIdle">开局入场没有在藏起来或播放（入场状态在宿主侧，界面逻辑拿不到）。</param>
         public void Tick(float deltaSeconds, float attractCheckInterval, bool introIdle)
         {
+            m_commitShown = false;
             if (m_session.State == null)
             {
                 m_attract.Interrupt();
@@ -1120,14 +1125,16 @@ namespace GameLogic
                 foreach (var item in commit.Events)
                     m_shown.ShowCells(commit.After, item);
                 Refresh();
-                return;
             }
-
-            // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
-            m_shown.Modal |= commit.Command.AdvancesDay;
-            // 链卡直购先登记再入队：入队引发的同步重算或落地已按待落地直购暂留报价。
-            m_detail.TrackDirectBuy(commit);
-            m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation));
+            else
+            {
+                // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
+                m_shown.Modal |= commit.Command.AdvancesDay;
+                // 链卡直购先登记再入队：入队引发的同步重算或落地已按待落地直购暂留报价。
+                m_detail.TrackDirectBuy(commit);
+                m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation));
+            }
+            m_commitShown = true;
         }
 
         /// <summary>
@@ -1144,10 +1151,41 @@ namespace GameLogic
             m_shown.OrdersEntering = false;
         }
 
+        /// <summary>会话通知棋盘已变化：整体重算。联机提交后紧跟的那次，提交已经重算过、会话状态也没再变时跳过。</summary>
         public void OnBoardChanged(IMergeBoardSession session)
         {
-            if (session == m_session)
+            if (session != m_session)
+                return;
+
+            bool shown = m_commitShown && m_shownSession.Matches(new SessionStamp(m_session));
+            m_commitShown = false;
+            if (!shown)
                 Refresh();
+        }
+
+        /// <summary>棋盘状态之外、会话里影响显示的内容。</summary>
+        private readonly struct SessionStamp
+        {
+            private readonly long m_time;
+            private readonly EMergeSessionStatus m_status;
+            private readonly bool m_canSubmit, m_canRetry, m_syncDelayed;
+            private readonly int m_pending;
+            private readonly string m_notice;
+
+            public SessionStamp(IMergeBoardSession session)
+            {
+                m_time = session.LogicalTime;
+                m_status = session.Status;
+                m_canSubmit = session.CanSubmit;
+                m_canRetry = session.CanRetry;
+                m_syncDelayed = session.SyncDelayed;
+                m_pending = session.PendingCount;
+                m_notice = session.Notice;
+            }
+
+            public bool Matches(in SessionStamp other) => m_time == other.m_time && m_status == other.m_status &&
+                m_canSubmit == other.m_canSubmit && m_canRetry == other.m_canRetry && m_syncDelayed == other.m_syncDelayed &&
+                m_pending == other.m_pending && m_notice == other.m_notice;
         }
 
         public void OnStateRestored(IMergeBoardSession session)
