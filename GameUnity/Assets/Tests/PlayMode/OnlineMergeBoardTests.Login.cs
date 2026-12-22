@@ -100,6 +100,34 @@ public sealed partial class OnlineMergeBoardTests
         async FTask EnterGate() => entry = await LoginNetMgr.Instance.AuthenticateGateAsync(reconnecting: true, abandoned: () => false);
     }
 
+    /// <summary>首次开局等回包时被另一台设备顶号：只提示顶号，不再提示同步失败。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator LoginReplacedWhileOpeningTellsOnlyThat() => Run(PlayOnline(ReplaceWhileOpening));
+
+    private static IEnumerator ReplaceWhileOpening(OnlineFixture online)
+    {
+        yield return Authenticate(online);
+        online.HoldOpening = true;
+        yield return online.Enter();
+        yield return WaitFor(() => online.HeldOpening != null, "首次开局等回包");
+        int syncFailures = 0;
+        void Count(string text, string _, LogType __) => syncFailures += text.Contains(G.R(51000236)) ? 1 : 0;
+        Application.logMessageReceived += Count;
+        try
+        {
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex(G.R(51000234)));
+            online.LoginFromAnotherSession(online.LoginData.Token, online.LoginData.CurServerInfo.ServerID).Coroutine();
+            yield return WaitFor(() => TipText() == G.R(51000234), "提示顶号", 5);
+            Release(ref online.HeldOpening);
+            yield return WaitFor(() => TipText() == null && Exists("m_btnOpenLogin"), "提示消失，停在登录页", 5);
+            Assert.That(syncFailures, Is.Zero, "没有再提示同步失败");
+        }
+        finally
+        {
+            Application.logMessageReceived -= Count;
+        }
+    }
+
     /// <summary>
     /// 认证结果丢失（#521 基线里“差”档卡住的那次）：服务端答复后 2 秒就断开，补发没赶上，客户端只收到断开。
     /// 丢一次时自动重新认证，玩家没有感觉；连丢两次时提示一次，之后可以重新登录。

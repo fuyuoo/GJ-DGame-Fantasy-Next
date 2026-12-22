@@ -275,7 +275,11 @@ namespace GameLogic
 
                 GameModule.ResetOnlineMergeBoard();
                 var board = GameModule.OnlineMergeBoard;
-                if (await board.OpenForLoginAsync())
+                bool synced = await board.OpenForLoginAsync();
+                // 等快照时被顶号或取消：会话已释放，原因已由那边提示。
+                if (Cancelled())
+                    return;
+                if (synced)
                 {
                     // 首次快照通过后才激活角色，失败时只保留认证和选服供重试。
                     DataCenterSys.Instance.SetCurPlayerData(login.PlayerData);

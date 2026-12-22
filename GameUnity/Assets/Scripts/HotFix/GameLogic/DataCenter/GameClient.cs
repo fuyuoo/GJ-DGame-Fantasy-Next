@@ -414,9 +414,8 @@ namespace GameLogic
             m_session = null;
             m_unansweredRpcSession = null;
 
-            // 这里不提示：登录途中断开时等待中的请求先以空结果返回，由登录流程处理；局内断线由联机会话处理。
+            // 这里不提示，也不关登录的等待提示：登录途中断开时等待中的请求先以空结果返回，由登录流程处理；局内断线由联机会话处理。
             bool wasInGame = IsStatusEnter;
-            GameEvent.Get<ICommonUI>().FinishWaiting();
             Status = GameClientStatus.StatusClose;
             if (wasInGame)
                 GameEvent.Get<IGameClientEvent>().OnGameConnectionClosed();
