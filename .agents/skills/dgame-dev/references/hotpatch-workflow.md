@@ -108,7 +108,7 @@ LaunchProcedure → SplashProcedure → InitPackageProcedure → InitResourcePro
 
 | 流程 | Host 模式行为 |
 |---|---|
-| `InitPackageProcedure` | `PatchRuntime.SelectBootAsync` 锁定本进程唯一版本（`PatchLaunch`，#298）：上次没走完的试用先隔离；有待试候选就在线复核签名入口（仍指向它、代次不回退、未撤回未隔离）并完整校验，通过才写试用标记试用它；否则用已校验的当前可用、上个可用或内置基线。设 `IResourceModule.BootPackageRoot`；`ResourceModule.InitPackage` 经 `PatchFileSystem.CreateBootParameters` 只挂本地文件系统：版本目录里的加密包直接加载，不走 YooAsset 解包缓存；内置基线走解包缓存，初始化时按 CRC 校验（#451）。上次试用被退回时，退回提示与初始化同时进行，至少停 `ProcedureBase.NOTICE_SECONDS` |
+| `InitPackageProcedure` | `PatchRuntime.SelectBootAsync` 锁定本进程唯一版本（`PatchLaunch`，#298）：上次没走完的试用先隔离；有待试候选就在线复核签名入口（仍指向它、代次不回退、未撤回未隔离）并完整校验，通过才写试用标记试用它；否则用已校验的当前可用、上个可用或内置基线。设 `IResourceModule.BootPackageRoot`；`ResourceModule.InitPackage` 经 `PatchFileSystem.CreateBootParameters` 只挂本地文件系统：版本目录里的加密包直接加载，不走 YooAsset 解包缓存，因此补丁目录只支持 AssetBundle 类型的包（`EBuildBundleType.RawBundle` 在 Android 上会加载失败，已冻结的底包收不了这种补丁）；内置基线走解包缓存，初始化时按 CRC 校验（#451）。上次试用被退回时，退回提示与初始化同时进行，至少停 `ProcedureBase.NOTICE_SECONDS` |
 | `InitResourceProcedure` | 只读本地清单，不再读写 `GAME_VERSION`；补丁版本的清单读不出按启动失败处理 |
 | `CreateDownloaderProcedure` | 本次是试用（`Boot.IsTrial`）时不查入口，直接进预载：试用前刚在线复核过。否则 `PatchPreparer.CheckAsync` 读签名入口（`<请求根>/<渠道>/entry.json`）与清单，失败可重试或继续使用本机版本；候选已就绪转 `DownloadOverProcedure`；文件都在、只差清单或登记时不弹确认框，直接进下一步。`CheckAsync`、`PrepareAsync`、`ConfirmTrialAsync` 除取消外不向外抛异常，IO 出错按“写入”失败返回；改用备用地址时打一行警告日志 |
 | `DownloadFileProcedure` | 下一帧才开始（`PrepareAsync` 可能同步返回，不在 `OnEnter` 里再切流程）；`PrepareAsync` 把候选下载到 `<persistentDataPath>/DGamePatch/<环境>/<渠道>/releases/<发布号>/`，逐个校验后才放到正式文件名，全部通过才登记待试 |

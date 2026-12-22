@@ -31,6 +31,7 @@ namespace DGame.Patch
     /// <summary>
     /// 补丁版本目录：资源包都是磁盘文件，加密包也直接从目录加载。不走跨版本共用的解包缓存，
     /// 它按哈希命中而不核对签名清单，缺条目时还会对坏文件无限重试解包。由 YooAsset 按类型名反射创建。
+    /// 只支持 AssetBundle 类型的包：RawBundle 在 Android 上不经解包就加载不了。
     /// </summary>
     [Preserve]
     internal sealed class PatchDirectoryFileSystem : DefaultBuildinFileSystem
