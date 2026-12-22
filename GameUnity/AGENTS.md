@@ -9,7 +9,7 @@
 - 项目解决方案是 `GameUnity.sln`。
 - 项目级 Unity CLI 是工程目录的 `GameUnity/Tools/unity.exe`。
 - 配置源文件位于仓库根目录 `../GameConfig/`，不是 `GameUnity/Configs/`。
-- 业务配置通过 Luban 配表。二合玩法的初始状态、规则数据和 GM 菜单条目从 Luban 生成配置读取，由宿主转换成共享核心的规则配置。联机棋盘须登录并同步，断网积压只留在当前进程，GM 离线棋盘独立保存和清空。
+- 业务配置通过 Luban 配表。二合玩法的初始状态、规则数据和 GM 菜单条目从 Luban 生成配置读取，由宿主转换成共享核心的规则配置。联机棋盘须登录并同步，没确认的操作按账号存在本机、重新登录后接着同步（`MergeBacklogStore`），GM 离线棋盘独立保存和清空。
 - Unity 版本取 `ProjectSettings/ProjectVersion.txt`；直接 CLI 路径和版本首次使用时核对。Pipeline 能力以本项目注册命令及包内 `Documentation~` 为准。
 - Unity 查询、对象操作、编译和测试使用原生工具；已加载 MCP 通过 `editor_status` 核对当前工程，CLI 使用显式工程路径。调用、版本核对和接入规则统一见 [unity-cli 技能](../.agents/skills/unity-cli/SKILL.md)。
 
