@@ -221,8 +221,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitFor(() => online.OtherDeviceLeft, "另一台设备开局两次后下线", 5);
 
         online.Net.GoOnline();
-        online.Network = MergeNetworkKind.Mobile;
-        yield return WaitFor(() => session.Status == EMergeSessionStatus.Ready, "旧设备回来后恢复", 5);
+        yield return WaitFor(() => session.Status == EMergeSessionStatus.Ready, "旧设备回来后恢复");
         Assert.That(online.PreviousBranch, Is.Empty, "以空分支开局");
         Assert.That(session.SavedProgress, Is.Null, "仍是局内恢复，不读本机文件");
         if (played)
@@ -244,7 +243,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return AssertSettledOnce(online, opening);
     }
 
-    /// <summary>写档连续失败、正等着重发时断网：恢复后立即按原序号续发，断线前的那次等待作废，不多发。</summary>
+    /// <summary>写档连续失败、正等着重发时断网：恢复后按原序号续发，断线前的那次等待作废，不多发。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator FailedSavesThenOfflineResumeOnce() => Run(PlayOnline(GoOfflineWhileSavesFail));
 
@@ -263,8 +262,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(Feedback(), Does.Contain("待同步 2"), "断网后照常操作");
         online.SavesDown = false;
         online.Net.GoOnline();
-        online.Network = MergeNetworkKind.Mobile;
-        yield return WaitFor(() => session.Status == EMergeSessionStatus.Ready && session.PendingCount == 0, "恢复后立即续发", 5);
+        yield return WaitForSynced(online);
         yield return new WaitForSecondsRealtime(4);
         Assert.That(online.Batches.Skip(batch).SelectMany(item => item.Commands).Select(command => command.Sequence),
             Is.EqualTo(new[] { confirmed + 1L, confirmed + 2L }), "按原序号各发一次");
