@@ -1159,7 +1159,7 @@ namespace GameLogic
             // 恢复、读档、清空：之前的观察作废，从恢复后的时间重新开始，已错过的恢复不补。
             m_charges.Stop();
             m_shown.Selected = -1;
-            // 重连恢复、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
+            // 快照恢复（有分歧）、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
             m_detail.Clear();
             m_hints.Clear();
             m_notice = m_session.NeedsReplay is bool replay ? m_texts.Text(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;

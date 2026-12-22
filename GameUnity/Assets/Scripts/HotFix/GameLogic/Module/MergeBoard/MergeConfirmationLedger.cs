@@ -170,7 +170,7 @@ namespace GameLogic
             return (discard, needsReplay, latest);
         }
 
-        /// <summary>丢弃全部待确认指令（会话释放时）。</summary>
+        /// <summary>丢弃全部待确认指令（会话释放、授权被拒时）。</summary>
         public void ClearPending() => m_pending.Clear();
 
         private bool MatchesPendingPrefix(long sequence, string digest)

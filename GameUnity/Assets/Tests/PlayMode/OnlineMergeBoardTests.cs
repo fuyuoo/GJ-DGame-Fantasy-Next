@@ -958,7 +958,7 @@ public sealed partial class OnlineMergeBoardTests
         int beforeLogin = online.FuncQueries;
         Release(ref online.HeldOpening);
         Assert.That(online.FuncQueries, Is.EqualTo(beforeLogin + 1), "登录成功发起功能开放查询");
-        online.LoginData.Token = "expired-fixture-token";
+        online.LoginData.Token = EXPIRED_TOKEN;
         online.HoldOffline();
         yield return online.EnterBoard();
         var session = online.BoardSession;

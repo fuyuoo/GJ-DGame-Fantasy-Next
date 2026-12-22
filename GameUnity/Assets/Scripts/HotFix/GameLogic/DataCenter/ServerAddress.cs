@@ -22,21 +22,7 @@ namespace GameLogic
         {
             if (!IPAddress.TryParse(host, out var address) && !s_resolved.TryGetValue(host, out address))
             {
-                IPAddress[] found = null;
-                Exception failure = null;
-                await UniTask.SwitchToThreadPool();
-                try
-                {
-                    found = Lookup(host);
-                }
-                catch (Exception error)
-                {
-                    failure = error;
-                }
-                await UniTask.SwitchToMainThread();
-                if (failure != null)
-                    throw failure;
-
+                var found = await UniTask.RunOnThreadPool(() => Lookup(host));
                 // 与 Fantasy 的解析一致：优先 IPv4。
                 address = Array.Find(found, item => item.AddressFamily == AddressFamily.InterNetwork) ??
                           Array.Find(found, item => item.AddressFamily == AddressFamily.InterNetworkV6) ??

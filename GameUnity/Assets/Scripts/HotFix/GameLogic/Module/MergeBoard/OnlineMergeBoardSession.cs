@@ -48,7 +48,7 @@ namespace GameLogic
         private bool m_disposed;
 
         /// <summary>多久看一次网络类型、存一次变过的积压。</summary>
-        private const int WatchInterval = 500;
+        private const int WATCH_INTERVAL = 500;
 
         /// <param name="backlogPath">本次登录的账号在本机存没同步完的操作的文件。</param>
         public OnlineMergeBoardSession(GameClient client, string backlogPath)
@@ -655,7 +655,7 @@ namespace GameLogic
         {
             while (true)
             {
-                await UniTask.Delay(WatchInterval, DelayType.Realtime);
+                await UniTask.Delay(WATCH_INTERVAL, DelayType.Realtime);
                 if (m_disposed)
                     return;
                 SaveInBackground().Forget();

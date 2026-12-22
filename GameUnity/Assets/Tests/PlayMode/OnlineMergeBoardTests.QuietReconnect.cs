@@ -38,7 +38,7 @@ public sealed partial class OnlineMergeBoardTests
     {
         yield return LoginWithAnEmptyCell(online);
         if (expired)
-            online.LoginData.Token = "expired-fixture-token";
+            online.LoginData.Token = EXPIRED_TOKEN;
         int gates = online.GateLogins;
         double signalled = 0;
         yield return KeepPlayingThrough(online, () =>

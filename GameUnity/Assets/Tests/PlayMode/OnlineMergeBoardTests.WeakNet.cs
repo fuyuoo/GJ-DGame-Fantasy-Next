@@ -206,7 +206,7 @@ public sealed partial class OnlineMergeBoardTests
             yield return WaitForIdle();
             // Gate 对过期和无效的授权走同一条路：验证不过就直接断开。
             if (expired)
-                online.LoginData.Token = "expired-fixture-token";
+                online.LoginData.Token = EXPIRED_TOKEN;
             int recoveries = online.Recoveries, authentications = online.Authentications;
             double switched = Time.realtimeSinceStartupAsDouble;
             online.Net.SwitchNetwork();

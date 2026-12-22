@@ -10,12 +10,12 @@ namespace GameLogic
     }
 
     /// <summary>
-    /// 判断旧连接该不该立即放弃：Wi-Fi 与移动网络互变、从无网变为有网，或在后台待了 <see cref="LongPause"/> 以上才回来。
+    /// 判断旧连接该不该立即放弃：Wi-Fi 与移动网络互变、从无网变为有网，或在后台待了 <see cref="LONG_PAUSE"/> 以上才回来。
     /// 变为无网时不放弃，等恢复或心跳超时。
     /// </summary>
     internal sealed class MergeNetworkWatch
     {
-        private static readonly TimeSpan LongPause = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan LONG_PAUSE = TimeSpan.FromSeconds(5);
         private MergeNetworkKind m_kind;
         private DateTime? m_pausedAt;
 
@@ -39,7 +39,7 @@ namespace GameLogic
         public bool Resume(DateTime now, MergeNetworkKind kind)
         {
             bool switched = Sample(kind);
-            bool longPause = now - m_pausedAt >= LongPause;
+            bool longPause = now - m_pausedAt >= LONG_PAUSE;
             m_pausedAt = null;
             return switched || longPause;
         }
