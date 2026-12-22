@@ -454,16 +454,12 @@ namespace DGame.Patch
                     state.Active = state.Previous;
                     state.Previous = null;
                 }
-                else if (state.Previous != null && state.Previous.Release == release)
-                {
-                    state.Previous = null;
-                }
             }
             state.LastFailure = new PatchFailureRecord { Stage = stage, Release = release, Detail = detail };
             Save(state);
         }
 
-        /// <summary>隔离一个版本：之后不下载、不试用；同号的待试与试用标记一并清掉。</summary>
+        /// <summary>隔离一个版本：之后不下载、不试用、不启动；同号的待试、试用标记与上个可用一并清掉。</summary>
         private static void Quarantine(PatchState state, string release)
         {
             if (!state.Quarantined.Contains(release))
@@ -478,10 +474,14 @@ namespace DGame.Patch
             {
                 state.Trial = null;
             }
+            if (state.Previous != null && state.Previous.Release == release)
+            {
+                state.Previous = null;
+            }
         }
 
         /// <summary>
-        /// 选启动版本：当前可用版本未撤回且完整校验通过才用，否则上个可用版本，否则内置基线。
+        /// 选启动版本：当前可用版本未撤回、未隔离且完整校验通过才用，否则上个可用版本，否则内置基线。
         /// 已验真的入口指向内置基线（撤回到 builtin）时直接用内置基线。只读，不改记录。
         /// </summary>
         public PatchBoot SelectBoot()
@@ -501,6 +501,11 @@ namespace DGame.Patch
                 if (state.Withdrawn.Contains(record.Release))
                 {
                     reasons.Add($"{record.Release} 已撤回");
+                    continue;
+                }
+                if (state.Quarantined.Contains(record.Release))
+                {
+                    reasons.Add($"{record.Release} 已隔离");
                     continue;
                 }
                 var problems = VerifyRelease(record);

@@ -338,6 +338,39 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void AndroidPatchBootWithdrawnToThePreviousVersionThatCrashesFallsBackToBuiltin()
+        {
+            // 当前可用 r2、上个可用 r1；撤回 r2 指回 r1，r1 试用时崩溃。
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            m_fx.SetEntry(1, "r1", action: "withdraw", withdrawn: new[] { "r2" });
+            Prepare("r2");
+            var trial = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(trial.Release, Is.EqualTo("r1"));
+            Assert.That(trial.IsTrial, Is.True);
+
+            var next = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(next.Recovered, Is.EqualTo("r1"));
+            Assert.That(next.IsBuiltin, Is.True, $"崩溃过的 r1 不再启动，实际启动 {next.Release}");
+            var again = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(again.IsBuiltin, Is.True, $"之后也不再选它，实际启动 {again.Release}");
+            Assert.That(m_fx.Store.Load().Quarantined, Does.Contain("r1"));
+        }
+
+        [Test]
+        public void AndroidPatchBootNeverSelectsAQuarantinedVersion()
+        {
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            var state = m_fx.Store.Load();
+            state.Quarantined.Add("r2");
+            m_fx.Store.Save(state);
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"));
+            Assert.That(boot.Reason, Does.Contain("r2 已隔离"));
+        }
+
+        [Test]
         public void AndroidPatchBootStartupTextsShipWithThePackage()
         {
             string path = Path.Combine(Application.dataPath, "Resources/Config/UpdateUIDefine.json");
