@@ -14,7 +14,7 @@ namespace DGame.Patch
         {
             if (string.IsNullOrEmpty(bootPackageRoot))
             {
-                // 内置基线在 APK 里，加密包只能解到缓存再读：缓存命中要过清单 CRC，不只比大小
+                // 内置基线在 APK 里，加密包只能解到缓存再读：初始化时按缓存自带的 CRC 记录校验内容，不只比大小（不对照资源清单）
                 var builtin = FileSystemParameters.CreateDefaultBuildinFileSystemParameters(decryptionServices);
                 builtin.AddParameter(FileSystemParametersDefine.FILE_VERIFY_LEVEL, EFileVerifyLevel.High);
                 return builtin;

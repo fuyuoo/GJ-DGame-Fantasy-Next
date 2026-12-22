@@ -69,8 +69,8 @@ namespace Procedure
         }
 
         /// <summary>
-        /// 下一帧才开始准备候选：本流程是在“确定下载”的点击回调里进入的，空间不足会同步失败，
-        /// 要等那次点击处理完（确认框已关）再弹失败框。
+        /// 下一帧才开始准备候选：<see cref="PatchPreparer.PrepareAsync"/> 可能同步返回（空间不足、候选已变化），
+        /// 不延后就会在本流程的 OnEnter 里再次切换流程。
         /// </summary>
         public static async UniTask<PatchOutcome> PrepareNextFrame(PatchPreparer preparer, PatchCheck check, Action<PatchProgress> onProgress,
             Func<UniTask> nextFrame, CancellationToken cancellationToken)
