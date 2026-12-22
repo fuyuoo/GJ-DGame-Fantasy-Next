@@ -437,7 +437,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitForIdle();
         var second = FirstMergeablePair(session);
         sound = MergeSound(second);
-        GameClient.Instance.Disconnect();
+        online.HoldOffline();
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         mark = log.Mark();
         yield return Drag(second.Source, second.Target);
@@ -445,6 +445,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(log.HapticsSince(mark), Has.Length.EqualTo(1), "断网续玩：合成当下就震");
         yield return AssertOutput(log, mark, sound, 1, 1, ProductionHaptic(BoardHapticLevel.Medium), "断网续玩合成");
         var offline = log.Mark();
+        online.Net.GoOnline();
         // 自动重连按服务器快照校验并恢复，再补发积压的合成。
         yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
             "自动重连补发并得到确认", 60);
@@ -839,7 +840,7 @@ public sealed partial class OnlineMergeBoardTests
 
     /// <summary>
     /// 读取隔离 Fantasy 的端口、回到登录页、装上联机夹具后执行一个场景，结束时（含失败）清理夹具。
-    /// 给出 <paramref name="weakNet"/> 时认证和 Gate 都经弱网中转，断网与切网开关见 <see cref="OnlineFixture.Net"/>；为空时直连。
+    /// 认证和 Gate 都经中转，断网与切网开关见 <see cref="OnlineFixture.Net"/>；<paramref name="weakNet"/> 为空时不加延迟、不丢包。
     /// </summary>
     internal static IEnumerator PlayOnline(Func<OnlineFixture, IEnumerator> scenario, WeakNetProfile weakNet = null)
     {
@@ -956,7 +957,7 @@ public sealed partial class OnlineMergeBoardTests
         Release(ref online.HeldOpening);
         Assert.That(online.FuncQueries, Is.EqualTo(beforeLogin + 1), "登录成功发起功能开放查询");
         online.LoginData.Token = "expired-fixture-token";
-        GameClient.Instance.Disconnect();
+        online.HoldOffline();
         yield return online.EnterBoard();
         var session = online.BoardSession;
         var batches = online.Batches;
@@ -970,6 +971,7 @@ public sealed partial class OnlineMergeBoardTests
         var predicted = session.State;
         Assert.That(Feedback(), Does.Contain("待同步 2"));
         Assert.That(batches, Is.Empty);
+        online.Net.GoOnline();
         yield return WaitFor(() => online.Recoveries == 1 && Feedback().Contains("网络不稳，正在重连（待同步 2）"),
             "拒绝摘要损坏的快照");
         AssertBoard(predicted);
@@ -1206,11 +1208,12 @@ public sealed partial class OnlineMergeBoardTests
 
         // 断网续玩：断开后移动一枚棋子，留在本地等待补发；自动重连恢复后一批补发并得到确认。
         int restores = online.Restores;
-        GameClient.Instance.Disconnect();
+        online.HoldOffline();
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         var move = FirstMove(session);
         yield return Drag(move.Source, move.Target);
         Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的指令留在本地等待补发");
+        online.Net.GoOnline();
         yield return WaitForRestoredPresentation(online, session, restores);
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0, "重连后补发得到服务器确认", 60);
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝");
@@ -1479,11 +1482,12 @@ public sealed partial class OnlineMergeBoardTests
         AssertTopBar(session.State);
 
         int restores = online.Restores;
-        GameClient.Instance.Disconnect();
+        online.HoldOffline();
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         yield return Click(Find("m_btnBuyShopStamina"));
         Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.BuyStamina), "断网续玩中买体力");
         Assert.That(Shown("m_textDiamond"), Is.EqualTo(expected[1].Diamond.ToString()), "钻石立即扣减");
+        online.Net.GoOnline();
         yield return WaitForRestoredPresentation(online, session, restores);
         Assert.That(Exists(nameof(MergeShopUI)), Is.False, "自动重连恢复后商城关闭");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
@@ -1546,7 +1550,7 @@ public sealed partial class OnlineMergeBoardTests
         int duplicated = confirmedEvents.Count - commits.Sum(commit => commit.Events.Length);
         if (offline)
         {
-            GameClient.Instance.Disconnect();
+            online.HoldOffline();
             Assert.That(Feedback(), Does.Contain("断网续玩"));
         }
         for (int i = 0; i < 4 && ProductionStepPicker.FirstManualEmitter(session.Rules, session.State) < 0; i++)
@@ -1580,6 +1584,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitForPresentation(session);
         AssertBoard(session.State);
         yield return Capture(offline ? "offline-continue-produced-merged" : "online-produced-merged");
+        online.Net.GoOnline();
         yield return WaitFor(() => online.Confirmed == commits.Count, "生产指令全部得到服务器确认", 60);
         Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind),
             Does.Contain(MergeCommandType.TapEmitter), "点击发射器的指令发到了服务器");
@@ -1598,7 +1603,7 @@ public sealed partial class OnlineMergeBoardTests
         int beforeGm = commits.Count;
         if (offline)
         {
-            GameClient.Instance.Disconnect();
+            online.HoldOffline();
             Assert.That(Feedback(), Does.Contain("断网续玩"));
         }
         ClientGM.Instance.HandleClientGm($"{putBubble.GmOrder} {putBubble.OrderID} {putBubble.Num}");
@@ -1660,6 +1665,7 @@ public sealed partial class OnlineMergeBoardTests
             MergeCommandType.GmPutPiece, MergeCommandType.ReleaseBubble, MergeCommandType.CollectResource,
             MergeCommandType.GmStoreReward, MergeCommandType.ClaimReward
         }));
+        online.Net.GoOnline();
         yield return WaitFor(() => online.Confirmed == commits.Count, "GM 生成与气泡、收取、领取指令全部得到服务器确认", 60);
         Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
         {
@@ -1680,7 +1686,7 @@ public sealed partial class OnlineMergeBoardTests
         int beforeDisposal = commits.Count;
         if (offline)
         {
-            GameClient.Instance.Disconnect();
+            online.HoldOffline();
             Assert.That(Feedback(), Does.Contain("断网续玩"));
         }
         int sellCell = session.State.States.ToList().IndexOf(CellState.Empty);
@@ -1743,6 +1749,7 @@ public sealed partial class OnlineMergeBoardTests
             MergeCommandType.GmPutPiece, MergeCommandType.Sell, MergeCommandType.Undo, MergeCommandType.StoreToBag,
             MergeCommandType.ExpandBag, MergeCommandType.TakeFromBag
         }));
+        online.Net.GoOnline();
         yield return WaitFor(() => online.Confirmed == commits.Count, "出售、撤销、入包、扩容、出包全部得到服务器确认", 60);
         Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
         {
@@ -1757,7 +1764,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(Feedback(), Does.Not.Contain("待同步"));
 
         // 订单与换天：交付当天全部订单，领取日奖励，领取表现播完后进入新一天。
-        // 在线直接做；断网续玩先断开，交付留在本地，重连后一批补发。自动重连在断开约 3 秒后恢复快照，
+        // 在线直接做；断网续玩先断开，交付留在本地，放行后重连、一批补发。重连恢复快照，
         // 恢复会按设计关掉没播完的奖励弹窗，所以断网续玩等这次恢复完再领取（#173 奖励飞行变长后，原先领取正好赶在恢复前的时序不再成立）。
         int beforeDay = commits.Count;
         int day = session.State.Day;
@@ -1765,9 +1772,13 @@ public sealed partial class OnlineMergeBoardTests
         Func<IEnumerator> beforeClaim = null;
         if (offline)
         {
-            GameClient.Instance.Disconnect();
+            online.HoldOffline();
             Assert.That(Feedback(), Does.Contain("断网续玩"));
-            beforeClaim = () => WaitForRestoredPresentation(online, session, restores);
+            beforeClaim = () =>
+            {
+                online.Net.GoOnline();
+                return WaitForRestoredPresentation(online, session, restores);
+            };
         }
         // 出包后棋盘又满了：卖掉那个棋子，腾出一格摆订单要的棋子。
         yield return Tap(sellCell);
@@ -1893,7 +1904,7 @@ public sealed partial class OnlineMergeBoardTests
         /// <summary>服务器对每条指令的拒绝原因。</summary>
         public List<int> ServerRejections { get; } = new();
         public List<MergeCommitted> Commits { get; } = new();
-        /// <summary>弱网中转；没有启用时为空，直连隔离服务。</summary>
+        /// <summary>客户端与隔离服务之间的中转。</summary>
         public WeakNetLink Net { get; }
         /// <summary>最近一次点“进入游戏”、最近一条指令被本地接受、积压最近一次清空的时刻（真实秒）。</summary>
         public double EnterClickedAt { get; private set; }
@@ -1902,8 +1913,7 @@ public sealed partial class OnlineMergeBoardTests
 
         public OnlineFixture(int authPort, int gatePort, WeakNetProfile weakNet)
         {
-            if (weakNet != null)
-                Net = new WeakNetLink(authPort, gatePort, weakNet);
+            Net = new WeakNetLink(authPort, gatePort, weakNet ?? WeakNetProfile.Clean);
             m_authPort = authPort;
             m_gatePort = gatePort;
             m_config = TbFuncParamConfig.Instance.Data;
@@ -1914,7 +1924,7 @@ public sealed partial class OnlineMergeBoardTests
             LoginData = LoginDataMgr.Instance;
             m_savedConsent = LoginData.IsAgreeUserPrivacy;
             m_config.AuthenticationAddress = "127.0.0.1";
-            m_config.AuthenticationPort = Net?.Auth.Port ?? authPort;
+            m_config.AuthenticationPort = Net.Auth.Port;
             m_savedLogging = GameClient.Instance.EnableLogMessage;
 
             MessageLogger.OnSendMessage += OnSend;
@@ -1927,6 +1937,13 @@ public sealed partial class OnlineMergeBoardTests
             m_savedTimeScale = Time.timeScale;
             Time.timeScale = 4f;
             GameClient.Instance.EnableLogMessage = false;
+        }
+
+        /// <summary>立刻断开并保持断网：重连一直连不上，直到 <c>Net.GoOnline()</c> 放行。断网期间的操作都留在本地。</summary>
+        public void HoldOffline()
+        {
+            Net.GoOffline();
+            GameClient.Instance.Disconnect();
         }
 
         /// <summary>注册隔离账号、认证并选好 Gate，再发起 Gate 登录（不等结果）。</summary>
@@ -2147,7 +2164,7 @@ public sealed partial class OnlineMergeBoardTests
                 foreach (var server in loginResponse.ServerInfoList)
                 {
                     server.Address = "127.0.0.1";
-                    server.Port = Net?.Gate.Port ?? m_gatePort;
+                    server.Port = Net.Gate.Port;
                 }
             }
             if (message is G2C_OpenMergeResponse opened)
@@ -2211,7 +2228,7 @@ public sealed partial class OnlineMergeBoardTests
             Release(ref HeldQuery);
             Release(ref HeldOpening);
             Release(ref HeldConfirmation);
-            Net?.Dispose();
+            Net.Dispose();
         }
     }
 

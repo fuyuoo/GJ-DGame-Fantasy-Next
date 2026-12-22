@@ -120,7 +120,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return SelectEmitter(charge);
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0, "断开前已有操作都得到确认", 60);
         Assert.That(session.Project().ChargeEndTime(charge), Is.Positive, "断开前 204 仍在充能（用完一层不到 60 秒）");
-        GameClient.Instance.Disconnect();
+        online.HoldOffline();
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         mark = log.Mark();
         yield return Tap(charge);
@@ -138,6 +138,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(log.HapticsSince(mark).Select(report => (report.DurationMs, report.Amplitude)), Is.EqualTo(new[] { light }),
             "断网续玩：只有发射轻震一次");
         var offline = log.Mark();
+        online.Net.GoOnline();
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0, "自动重连补发并得到确认", 60);
         yield return WaitForPresentation(session);
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝");
