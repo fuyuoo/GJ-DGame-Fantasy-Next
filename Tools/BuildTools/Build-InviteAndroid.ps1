@@ -333,7 +333,7 @@ $mode = if ($bundle) {
     "只打 AB，补丁环境 $PatchEnvironment（渠道 $($patch.Channel)），宿主 $applicationId，发布号 $PackageVersion，输出 $($bundle.Output)；AOT 取自底包 $($bundle.BaseVersion) 的快照 $($bundle.Snapshot)"
 } else {
     @(
-        if ($patch) { "Host 模式，补丁环境 $PatchEnvironment（渠道 $($patch.Channel)，环境 $($patch.Environment)，地址 <主地址>、<备地址>）" } else { 'Offline 模式，占位补丁地址（B1）' }
+        if ($patch) { "Host 模式，补丁环境 $PatchEnvironment（渠道 $($patch.Channel)，环境 $($patch.Environment)，地址 <主地址>、<备地址>）" } else { 'Offline 模式，占位补丁地址' }
         if ($signing) { "自定义签名（别名 $KeyAlias）" } else { 'Unity 调试签名' }
         "$(if ($Smoke) { '冒烟包' })应用 ID $applicationId"
         "内置版本 $PackageVersion"
