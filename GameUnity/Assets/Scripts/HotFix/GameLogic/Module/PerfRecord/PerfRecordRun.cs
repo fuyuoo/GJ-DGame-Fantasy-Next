@@ -87,7 +87,7 @@ namespace GameLogic
             DGame.Utility.UnityUtil.RemoveOnApplicationPauseListener(OnApplicationPause);
         }
 
-        private void Tick()
+        internal void Tick()
         {
             // 监听是下一帧才挂上的，可能晚于还原。
             if (m_released)
