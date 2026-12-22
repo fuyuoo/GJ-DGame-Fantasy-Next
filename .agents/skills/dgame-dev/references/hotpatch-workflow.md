@@ -110,10 +110,12 @@ LaunchProcedure → SplashProcedure → InitPackageProcedure → InitResourcePro
 |---|---|
 | `InitPackageProcedure` | `PatchRuntime.SelectBootAsync` 锁定本进程唯一版本（`PatchLaunch`，#298）：上次没走完的试用先隔离；有待试候选就在线复核签名入口（仍指向它、代次不回退、未撤回未隔离）并完整校验，通过才写试用标记试用它；否则用已校验的当前可用、上个可用或内置基线。设 `IResourceModule.BootPackageRoot`；`ResourceModule.InitPackage` 经 `PatchFileSystem.CreateBootParameters` 只挂本地文件系统：版本目录里的加密包直接加载，不走 YooAsset 解包缓存；内置基线走解包缓存，初始化时按 CRC 校验（#451）。上次试用被退回时，退回提示与初始化同时进行，至少停 `ProcedureBase.NOTICE_SECONDS` |
 | `InitResourceProcedure` | 只读本地清单，不再读写 `GAME_VERSION`；补丁版本的清单读不出按启动失败处理 |
-| `CreateDownloaderProcedure` | `PatchPreparer.CheckAsync` 读签名入口（`<请求根>/<渠道>/entry.json`）与清单，失败可重试或继续使用本机版本；候选已就绪转 `DownloadOverProcedure`。`CheckAsync`、`PrepareAsync`、`ConfirmTrialAsync` 除取消外不向外抛异常，IO 出错按“写入”失败返回；改用备用地址时打一行警告日志 |
+| `CreateDownloaderProcedure` | `PatchPreparer.CheckAsync` 读签名入口（`<请求根>/<渠道>/entry.json`）与清单，失败可重试或继续使用本机版本；候选已就绪转 `DownloadOverProcedure`；文件都在、只差清单或登记时不弹确认框，直接进下一步。`CheckAsync`、`PrepareAsync`、`ConfirmTrialAsync` 除取消外不向外抛异常，IO 出错按“写入”失败返回；改用备用地址时打一行警告日志 |
 | `DownloadFileProcedure` | 下一帧才开始（等确认框的点击处理完）；`PrepareAsync` 把候选下载到 `<persistentDataPath>/DGamePatch/<环境>/<渠道>/releases/<发布号>/`，逐个校验后才放到正式文件名，全部通过才登记待试 |
 | `DownloadOverProcedure` → `ClearCacheProcedure` | 提示下次启动生效，停够 `NOTICE_SECONDS` 自动继续；`PatchStore.CollectGarbage` 只删待试、试用、当前可用、上个可用与本次运行之外的版本目录 |
 | `PreloadProcedure` → `LoadAssemblyProcedure` → `GameStart` | 补丁版本的预载失败、AOT 元数据缺失或报错、热更 DLL 缺失或装载异常、入口缺失或抛异常、本地规则装配失败（在打开登录页之前，按 Config 报，不开登录页）、登录页打不开（按 Startup 报），都经 `BootGuard.Fail` 隔离本次版本并提示重开，本进程不再换装另一套；`MergeBoardTables.Rules` 装配通过且登录页可用后 `BootGuard.Commit` 才把试用版本原子转为当前可用 |
+
+本地状态 `state.json` 只经 `PatchStore` 的迁移方法修改（`RegisterEntry`、`RegisterPending`、`BeginTrial`、`CommitTrial`、`RecoverInterruptedTrial`、`FailBoot`、`RecordFailure`），调用方不自己 Load、改字段、Save（#452）。读坏时改名 `state.json.corrupt` 保留并从空记录开始；已验真的最高代次另存 `highest-generation`，不随之归零。入口代次与已记目标相同而内容不同按入口异常拒绝。
 
 渠道、环境与验签公钥在 `UpdateSettings`（为空时不启用整版补丁），`m_patchTimeoutSeconds` 是无进展超时（连续多少秒没收到新数据），不是总时限；发布端 `Publish-AndroidPatch.ps1` 的 Verify、Status、Switch 直接编译 `PatchProtocol.cs` 判定入口与清单（改它即同时改两端规则），`Tools/BuildTools/Test-AndroidPatch.ps1` 核对两端拒绝理由一致，下载与中断用例见 EditMode `AndroidPatchDownloadTests`，冷启动试用、失败恢复与在线复核见 `AndroidPatchBootTests`，失败框、提示停留、坏加密包与写入出错见 `AndroidPatchFlowTests`。随包启动文本 `Resources/Config/UpdateUIDefine.json` 由 `TextDefine` 默认值经菜单 `DGame Tools/Settings/Save Update UI Define Config` 生成（覆盖写），`AndroidPatchBootStartupTextsShipWithThePackage` 核对两者一致。
 

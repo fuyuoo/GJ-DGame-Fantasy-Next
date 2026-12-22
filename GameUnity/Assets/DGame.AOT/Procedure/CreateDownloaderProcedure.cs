@@ -44,6 +44,12 @@ namespace Procedure
                 return;
             }
             PatchRuntime.LastCheck = check;
+            HandleCheck(check);
+        }
+
+        /// <summary>按检查结果提示或转到下一个流程。</summary>
+        public void HandleCheck(PatchCheck check)
+        {
             switch (check.Kind)
             {
                 case PatchCheckKind.Failed:
@@ -55,6 +61,12 @@ namespace Procedure
 
                 case PatchCheckKind.Download:
                     DLogger.Info($"======== 候选 {check.Entry.Release}（代次 {check.Entry.Generation}）需要 {check.Missing.Count} 个文件 ========");
+                    if (check.Missing.Count == 0)
+                    {
+                        // 文件都在，只需重写清单并登记：没有要下载的，不用确认
+                        SwitchState<DownloadFileProcedure>();
+                        break;
+                    }
                     // 发现新版本 {0}：{1} 个文件，共 {2:F1}MB，确定下载，取消继续使用本机版本
                     LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips,
                             check.Entry.Release, check.Missing.Count, check.MissingBytes / 1048576f),

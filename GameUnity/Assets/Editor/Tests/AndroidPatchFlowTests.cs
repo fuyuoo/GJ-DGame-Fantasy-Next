@@ -148,6 +148,44 @@ namespace DGame.Tests
             Assert.That(next.Recovered, Is.EqualTo("r2"), "试用标记还在，按试用未完成隔离");
         }
 
+        [Test]
+        public void DamagedLocalManifestIsRewrittenWithoutAskingToDownloadZeroFiles()
+        {
+            var preparer = NewCandidate(out var check);
+            var fsm = new RecordingFsm();
+            var procedure = new CreateDownloaderProcedure();
+            procedure.OnCreate(fsm);
+            procedure.HandleCheck(check);
+            Assert.That(DialogText(), Does.Contain($"{check.Missing.Count} 个文件"), "有文件要下时照常确认");
+            Assert.That(fsm.Switched, Is.Empty);
+            LauncherMgr.CloseUI<LoadTipsUI>();
+
+            Prepare(preparer, check);
+            m_fx.Damage("r2", PatchProtocol.MANIFEST_FILE);
+            var again = Run(preparer.CheckAsync(CancellationToken.None));
+            Assert.That(again.Missing, Is.Empty);
+            procedure.HandleCheck(again);
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "不弹“0 个文件”的确认框");
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(DownloadFileProcedure) }));
+
+            Prepare(preparer, again);
+            Assert.That(m_fx.Store.VerifyRelease(m_fx.Store.Load().Pending), Is.Empty, "清单已重写");
+        }
+
+        [Test]
+        public void CorruptStateThatCannotBeRewrittenStillKeepsTheHighestGeneration()
+        {
+            NewCandidate(out _);
+            File.WriteAllText(Path.Combine(m_fx.Store.Root, "state.json"), "{");
+            using (LockState())
+            {
+                LogAssert.Expect(LogType.Warning, new Regex("状态文件无法读取"));
+                LogAssert.Expect(LogType.Warning, new Regex("没有处理完"));
+                Assert.That(m_fx.Store.Load().HighestGeneration, Is.EqualTo(1));
+            }
+            Assert.That(m_fx.Store.Load().HighestGeneration, Is.EqualTo(1));
+        }
+
         [UnityTest]
         public IEnumerator DamagedEncryptedBundleFailsTheBootAndTheNextProcessFallsBack([Values(true, false)] bool trial)
         {

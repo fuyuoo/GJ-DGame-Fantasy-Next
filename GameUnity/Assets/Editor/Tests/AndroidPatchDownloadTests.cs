@@ -343,6 +343,87 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void RegisteringACandidateAndCommittingItsTrialEachClearTheLastFailure()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            m_fx.Store.RecordFailure(PatchStage.Download, "r2", "受控");
+            Prepare("r1");
+            Assert.That(m_fx.Store.Load().LastFailure, Is.Null, "登记待试后清掉");
+
+            var process = new PatchLaunch(m_fx.Store, m_fx.NewPreparer());
+            Assert.That(Run(process.SelectAsync(CancellationToken.None)).IsTrial, Is.True);
+            m_fx.Store.RecordFailure(PatchStage.Entry, "r2", "受控");
+            Assert.That(process.Commit(), Is.True);
+            Assert.That(m_fx.Store.Load().LastFailure, Is.Null, "提交为当前可用后清掉");
+        }
+
+        [TestCase("r3", TestName = "SameGenerationWithAnotherReleaseIsRefused")]
+        [TestCase("r2", TestName = "SameGenerationWithAnotherManifestIsRefused")]
+        public void SameGenerationWithDifferentContentIsRefused(string release)
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            Prepare("r1");
+            string sha = m_fx.ManifestSha("r2");
+            m_fx.Publish(release, "other");
+            m_fx.SetEntry(1, release);
+
+            var check = Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Failed));
+            Assert.That(check.Stage, Is.EqualTo(PatchStage.Entry));
+            Assert.That(check.Detail, Does.Contain("同代次异物"));
+            var boot = Run(new PatchLaunch(m_fx.Store, m_fx.NewPreparer()).SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"), "冷启动复核同样拒绝，不试用");
+
+            var state = m_fx.Store.Load();
+            foreach (var record in new[] { state.Target, state.Pending })
+            {
+                Assert.That(record.Release, Is.EqualTo("r2"), "目标与待试都不变");
+                Assert.That(record.ManifestSha256, Is.EqualTo(sha));
+                Assert.That(record.Generation, Is.EqualTo(1));
+            }
+        }
+
+        [TestCase("")]
+        [TestCase("{\"schema\": 1, \"highestGen")]
+        [TestCase("not json")]
+        public void CorruptStateIsKeptAsideAndOldEntriesStayRefused(string corrupt)
+        {
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(4, "r2");
+            byte[] oldEntry = m_fx.EntryBytes;
+            m_fx.SetEntry(5, "r2");
+            byte[] currentEntry = m_fx.EntryBytes;
+            Prepare(PatchProtocol.BUILTIN);
+
+            string path = Path.Combine(m_fx.Store.Root, "state.json");
+            File.WriteAllText(path, corrupt);
+            m_fx.EntryBytes = oldEntry;
+            var check = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Failed));
+            Assert.That(check.Detail, Does.Contain("旧代次重放"));
+            Assert.That(File.ReadAllText(path + PatchStore.CORRUPT_SUFFIX), Is.EqualTo(corrupt), "坏文件原样保留");
+            Assert.That(m_fx.Store.Load().HighestGeneration, Is.EqualTo(5));
+
+            m_fx.EntryBytes = currentEntry;
+            check = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), "同代次的真入口照常可用");
+            Assert.That(check.Missing, Is.Empty, "已下载的文件不重下");
+        }
+
+        [Test]
+        public void EntryPointingAtItsOwnWithdrawnReleaseIsNotACandidate()
+        {
+            // 这种候选永远登记不上；若仍报“需要下载”，文件齐全时启动流程会不经确认地反复重查。
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2", withdrawn: new[] { "r2" });
+            Assert.That(Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate));
+        }
+
+        [Test]
         public void HostMismatchAndSameReleaseNumberWithDifferentContentAreRefused()
         {
             m_fx.Publish("r2", "b", applicationId: "com.other.app");

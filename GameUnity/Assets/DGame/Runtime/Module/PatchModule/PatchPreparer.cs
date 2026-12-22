@@ -61,7 +61,7 @@ namespace DGame.Patch
     {
         /// <summary>入口读不到或不可信，保留当前版本。</summary>
         Failed,
-        /// <summary>入口指向内置基线、当前可用版本或已隔离的版本，无需下载；指向内置基线时下次冷启动回到内置基线。</summary>
+        /// <summary>入口指向内置基线、当前可用版本或已隔离、已撤回的版本，无需下载；指向内置基线时下次冷启动回到内置基线。</summary>
         UpToDate,
         /// <summary>目标已下载并校验，登记为待试。</summary>
         Ready,
@@ -155,9 +155,9 @@ namespace DGame.Patch
             string release = null;
             try
             {
-                var state = m_store.Load();
-                var entry = await ReadEntryAsync(state, cancellationToken);
+                var entry = await ReadEntryAsync(cancellationToken);
                 release = entry.Release;
+                var state = m_store.Load();
 
                 var check = new PatchCheck { Entry = entry };
                 foreach (var kept in new[] { state.Active, state.Previous })
@@ -167,8 +167,8 @@ namespace DGame.Patch
                         throw new PatchException(PatchStage.Manifest, $"同号异物：本机已保留的 {entry.Release} 与入口记下的清单不同");
                     }
                 }
-                if (entry.IsBuiltin || entry.Release == Running || state.Quarantined.Contains(entry.Release) ||
-                    state.Active != null && state.Active.Release == entry.Release)
+                // 与登记待试用同一个判断：这里放行的候选不会在 PrepareAsync 里又因同样的记录判为已变化，启动流程不会来回重查。
+                if (entry.IsBuiltin || !PatchStore.IsCandidate(state, entry, Running))
                 {
                     check.Kind = PatchCheckKind.UpToDate;
                     return check;
@@ -201,7 +201,7 @@ namespace DGame.Patch
             string session = Guid.NewGuid().ToString("N");
             try
             {
-                if (!IsTarget(check.Entry, m_store.Load()))
+                if (!PatchStore.IsCandidate(m_store.Load(), check.Entry, Running))
                 {
                     outcome.Kind = PatchOutcomeKind.Superseded;
                     return outcome;
@@ -262,16 +262,7 @@ namespace DGame.Patch
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                var state = m_store.Load();
-                if (!IsTarget(check.Entry, state))
-                {
-                    outcome.Kind = PatchOutcomeKind.Superseded;
-                    return outcome;
-                }
-                state.Pending = record;
-                state.LastFailure = null;
-                m_store.Save(state);
-                outcome.Kind = PatchOutcomeKind.Ready;
+                outcome.Kind = m_store.RegisterPending(check.Entry, Running) ? PatchOutcomeKind.Ready : PatchOutcomeKind.Superseded;
                 return outcome;
             }
             catch (OperationCanceledException)
@@ -307,31 +298,15 @@ namespace DGame.Patch
         /// </summary>
         public async UniTask<string> ConfirmTrialAsync(CancellationToken cancellationToken)
         {
-            var state = m_store.Load();
-            var pending = state.Pending;
+            var pending = m_store.Load().Pending;
             if (pending == null)
             {
                 return "没有待试版本";
             }
             try
             {
-                var entry = await ReadEntryAsync(state, cancellationToken);
-                if (state.Pending == null)
-                {
-                    return $"入口已指向 {entry.Release}，候选 {pending.Release} 作废";
-                }
-                var problems = state.Withdrawn.Contains(pending.Release) || state.Quarantined.Contains(pending.Release)
-                    ? new List<string> { "已撤回或隔离" }
-                    : m_store.VerifyRelease(pending);
-                if (problems.Count > 0)
-                {
-                    state.Pending = null;
-                    m_store.Save(state);
-                    return $"候选 {pending.Release} 不试用：{problems[0]}";
-                }
-                state.Trial = pending;
-                m_store.Save(state);
-                return null;
+                await ReadEntryAsync(cancellationToken);
+                return m_store.BeginTrial(pending.Release);
             }
             catch (Exception e) when (!(e is OperationCanceledException))
             {
@@ -339,30 +314,9 @@ namespace DGame.Patch
             }
         }
 
-        /// <summary>
-        /// 读签名入口，记下目标、撤回与已验真的最高代次；待试候选不再是入口目标（新发布或撤回）就作废，文件留给回收。
-        /// </summary>
-        private async UniTask<PatchEntry> ReadEntryAsync(PatchState state, CancellationToken cancellationToken)
-        {
-            var entryBytes = await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken);
-            var entry = PatchProtocol.ReadEntry(entryBytes, m_store.Scope, state.HighestGeneration);
-            state.HighestGeneration = entry.Generation;
-            state.Target = new PatchVersionRecord { Release = entry.Release, ManifestSha256 = entry.ManifestSha256, Generation = entry.Generation };
-            state.Withdrawn = entry.Withdrawn;
-            if (state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256))
-            {
-                state.Pending = null;
-            }
-            m_store.Save(state);
-            return entry;
-        }
-
-        /// <summary>候选仍是入口目标，且未撤回、未隔离、不是本次运行或当前可用的版本。</summary>
-        private bool IsTarget(PatchEntry entry, PatchState state) =>
-            state.Target != null && state.Target.Generation == entry.Generation && state.Target.Release == entry.Release &&
-            state.Target.ManifestSha256 == entry.ManifestSha256 && !state.Withdrawn.Contains(entry.Release) &&
-            !state.Quarantined.Contains(entry.Release) && entry.Release != Running &&
-            (state.Active == null || state.Active.Release != entry.Release);
+        /// <summary>读签名入口，验真后记进本地状态。</summary>
+        private async UniTask<PatchEntry> ReadEntryAsync(CancellationToken cancellationToken) =>
+            m_store.RegisterEntry(await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken));
 
         /// <summary>别的版本目录里有摘要一致的同名文件就复制过来，不重复下载。</summary>
         private bool TryReuse(PatchFile file, string release, string part)

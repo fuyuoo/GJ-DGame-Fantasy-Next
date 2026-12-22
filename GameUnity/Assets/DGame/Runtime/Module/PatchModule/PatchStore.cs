@@ -59,10 +59,15 @@ namespace DGame.Patch
     /// 补丁本地目录：&lt;persistentDataPath&gt;/DGamePatch/&lt;环境&gt;/&lt;渠道&gt;/。releases/&lt;发布号&gt;/ 与服务端版本目录同构
     /// （YooAsset 版本文件、资源包与签名清单 release.json），可直接作为内置文件系统根加载。
     /// 只有校验通过的文件才会以正式文件名出现；正在使用的版本目录不写入。
+    /// 状态只经这里的具名迁移方法修改（#452）：每个方法读最新记录、改完一次写入，调用方不自己改字段再保存。
     /// </summary>
     public sealed class PatchStore
     {
         private const string STATE_FILE = "state.json";
+        /// <summary>状态文件读坏时改成这个名字留下，供排查。</summary>
+        public const string CORRUPT_SUFFIX = ".corrupt";
+        /// <summary>已验真的最高代次另存一份，状态文件读坏后仍能拒绝旧入口重放。</summary>
+        private const string GENERATION_FILE = "highest-generation";
         public const string PART_SUFFIX = ".part";
 
         public PatchStore(string root, PatchScope scope)
@@ -78,7 +83,17 @@ namespace DGame.Patch
 
         public string ReleaseDir(string release) => Path.Combine(ReleasesRoot, release);
 
+        /// <summary>
+        /// 读最新记录。最高代次取状态文件与单独保存的那份里较大的；状态文件读坏时改名保留，换成一份只带最高代次的新记录。
+        /// </summary>
         public PatchState Load()
+        {
+            var state = ReadState();
+            state.HighestGeneration = Math.Max(state.HighestGeneration, ReadGeneration());
+            return state;
+        }
+
+        private PatchState ReadState()
         {
             string path = Path.Combine(Root, STATE_FILE);
             if (!File.Exists(path))
@@ -118,15 +133,47 @@ namespace DGame.Patch
             catch (Exception e)
             {
                 var state = NewState();
+                state.HighestGeneration = ReadGeneration();
                 state.LastFailure = new PatchFailureRecord { Stage = PatchStage.Register, Detail = $"状态文件无法读取：{e.Message}" };
+                DLogger.Warning($"======== 补丁{state.LastFailure.Detail} ========");
+                try
+                {
+                    Replace(path, path + CORRUPT_SUFFIX);
+                    Save(state);
+                }
+                catch (Exception error)
+                {
+                    // 改名或重写失败不影响本次启动：最高代次另存着，下次写入时再替换
+                    DLogger.Warning($"======== 损坏的补丁状态文件没有处理完：{error.GetType().Name} {error.Message} ========");
+                }
                 return state;
             }
         }
 
-        /// <summary>先写临时文件再替换，进程在任何时刻退出都只留下旧状态或新状态。</summary>
+        private long ReadGeneration()
+        {
+            string path = Path.Combine(Root, GENERATION_FILE);
+            try
+            {
+                return File.Exists(path) && long.TryParse(File.ReadAllText(path), out long generation) ? generation : 0;
+            }
+            catch (Exception e)
+            {
+                DLogger.Warning($"======== 补丁最高代次无法读取：{e.GetType().Name} {e.Message} ========");
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// 整份写入，只供本类的迁移方法与测试夹具使用。先写最高代次再写状态：中途退出时代次只会偏高，不会让旧入口通过。
+        /// </summary>
         public void Save(PatchState state)
         {
             Directory.CreateDirectory(Root);
+            if (state.HighestGeneration > ReadGeneration())
+            {
+                WriteText(Path.Combine(Root, GENERATION_FILE), state.HighestGeneration.ToString());
+            }
             var data = new JObject
             {
                 ["schema"] = 1,
@@ -146,10 +193,89 @@ namespace DGame.Patch
                     ? null
                     : new JObject { ["stage"] = state.LastFailure.Stage.ToString(), ["release"] = state.LastFailure.Release, ["detail"] = state.LastFailure.Detail },
             };
-            string path = Path.Combine(Root, STATE_FILE);
+            WriteText(Path.Combine(Root, STATE_FILE), data.ToString());
+        }
+
+        /// <summary>先写临时文件并落盘再替换，进程退出或断电都只留下旧内容或新内容。</summary>
+        private static void WriteText(string path, string text)
+        {
             string temp = path + PART_SUFFIX;
-            File.WriteAllText(temp, data.ToString(), new UTF8Encoding(false));
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                byte[] bytes = new UTF8Encoding(false).GetBytes(text);
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
             Replace(temp, path);
+        }
+
+        /// <summary>
+        /// 验真读到的入口并记下目标、撤回与最高代次；待试候选不再是入口目标（新发布或撤回）就作废，文件留给回收。
+        /// 验签不过、旧代次重放，或代次与已记目标相同而内容不同时抛 <see cref="PatchException"/>，记录不变。
+        /// </summary>
+        public PatchEntry RegisterEntry(byte[] entryBytes)
+        {
+            var state = Load();
+            var entry = PatchProtocol.ReadEntry(entryBytes, Scope, state.HighestGeneration);
+            var target = state.Target;
+            if (target != null && target.Generation == entry.Generation && (target.Release != entry.Release || target.ManifestSha256 != entry.ManifestSha256))
+            {
+                throw new PatchException(PatchStage.Entry, $"同代次异物：入口代次 {entry.Generation} 指向 {entry.Release}，与已验真的同代次目标 {target.Release} 内容不同");
+            }
+            state.HighestGeneration = entry.Generation;
+            state.Target = new PatchVersionRecord { Release = entry.Release, ManifestSha256 = entry.ManifestSha256, Generation = entry.Generation };
+            state.Withdrawn = entry.Withdrawn;
+            if (state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256))
+            {
+                state.Pending = null;
+            }
+            Save(state);
+            return entry;
+        }
+
+        /// <summary>入口指向的版本仍可作候选：仍是已记目标，未撤回、未隔离，也不是本次运行或当前可用的版本。</summary>
+        public static bool IsCandidate(PatchState state, PatchEntry entry, string running) =>
+            state.Target != null && state.Target.Generation == entry.Generation && state.Target.Release == entry.Release &&
+            state.Target.ManifestSha256 == entry.ManifestSha256 && !state.Withdrawn.Contains(entry.Release) &&
+            !state.Quarantined.Contains(entry.Release) && entry.Release != running &&
+            (state.Active == null || state.Active.Release != entry.Release);
+
+        /// <summary>整版校验通过的候选登记为待试，并清掉失败记录。下载期间它已不能作候选时不登记，返回 false。</summary>
+        public bool RegisterPending(PatchEntry entry, string running)
+        {
+            var state = Load();
+            if (!IsCandidate(state, entry, running))
+            {
+                return false;
+            }
+            state.Pending = new PatchVersionRecord { Release = entry.Release, ManifestSha256 = entry.ManifestSha256, Generation = entry.Generation };
+            state.LastFailure = null;
+            Save(state);
+            return true;
+        }
+
+        /// <summary>
+        /// 入口复核过之后写下试用标记，返回 null。候选已被入口作废、撤回、隔离或本地不完整时不试用并作废待试，返回原因。
+        /// </summary>
+        public string BeginTrial(string release)
+        {
+            var state = Load();
+            if (state.Pending == null || state.Pending.Release != release)
+            {
+                return $"入口已指向 {state.Target?.Release}，候选 {release} 作废";
+            }
+            var problems = state.Withdrawn.Contains(release) || state.Quarantined.Contains(release)
+                ? new List<string> { "已撤回或隔离" }
+                : VerifyRelease(state.Pending);
+            if (problems.Count > 0)
+            {
+                state.Pending = null;
+                Save(state);
+                return $"候选 {release} 不试用：{problems[0]}";
+            }
+            state.Trial = state.Pending;
+            Save(state);
+            return null;
         }
 
         /// <summary>只记下最近一次失败；记录本身写不进去（磁盘满、文件被占用）时只写日志，不盖过原来的失败。</summary>
