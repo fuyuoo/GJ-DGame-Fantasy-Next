@@ -56,4 +56,4 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 二合玩法 · 公网续玩（自动续传、切网恢复、登录不中断、强退不丢进度） | [设计](系统/二合玩法/设计.md#规划520公网续玩) | [#520](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/520) | 规划 |
 | 二合玩法 · 服务端减负（确认不带整份棋盘、回执只存摘要、一批只写一次） | [设计](系统/二合玩法/设计.md#协议与服务端确认) | [#528](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/528) | 已验收 |
 | 棋盘与生产 · 流畅（性能记录按钮、去掉重复计算） | [设计](系统/棋盘与生产/设计.md#规划530流畅) | [#530](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/530) | 规划 |
-| 开场视频、明星日程等 · 素材瘦身（大图、视频、长音乐、图片分包） | [开场视频](系统/开场视频/设计.md#表现)、[明星日程](系统/明星日程/设计.md#表现)、[热更与出包](系统/热更与出包/设计.md#规则180) | [#529](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/529) | 规划 |
+| 开场视频、明星日程等 · 素材瘦身（大图、视频、长音乐、图片分包） | [开场视频](系统/开场视频/设计.md#表现)、[明星日程](系统/明星日程/设计.md#表现)、[热更与出包](系统/热更与出包/设计.md#规则180) | [#529](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/529) | 已验收 |
