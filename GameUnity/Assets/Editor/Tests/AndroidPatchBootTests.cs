@@ -385,6 +385,56 @@ namespace DGame.Tests
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r2"), "能读了照常用");
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AndroidPatchBootRepairsTheDamagedActiveVersionAndTriesItAgain(bool commits)
+        {
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            m_fx.SetEntry(1, "r2");
+            Assert.That(Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate), "正在运行 r2 时无需下载");
+
+            m_fx.Damage("r2", "ui.bundle");
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            var preparer = m_fx.NewPreparer("r1");
+            var check = Run(preparer.CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), check.Detail);
+            Assert.That(check.Missing.ConvertAll(f => f.Path), Is.EqualTo(new[] { "ui.bundle" }), "只补坏的文件");
+            var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
+            Assert.That(outcome.Downloaded, Is.EqualTo(1));
+
+            var process = NewProcess();
+            var trial = Run(process.SelectAsync(CancellationToken.None));
+            Assert.That(trial.Release, Is.EqualTo("r2"));
+            Assert.That(trial.IsTrial, Is.True);
+            if (commits)
+            {
+                Assert.That(process.Commit(), Is.True);
+                var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+                Assert.That(boot.Release, Is.EqualTo("r2"));
+                Assert.That(boot.IsTrial, Is.False);
+                Assert.That(m_fx.Store.Load().Previous.Release, Is.EqualTo("r1"));
+                return;
+            }
+
+            // 补完后试用崩溃：隔离 r2，由 r1 顶上，不反复选 r2，也不再下载它。
+            var next = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(next.Recovered, Is.EqualTo("r2"));
+            Assert.That(next.Release, Is.EqualTo("r1"));
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            Assert.That(Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate));
+
+            // 之后的新版本以 r1 作上个可用，不是被隔离的 r2。
+            m_fx.Publish("r3", "c");
+            m_fx.SetEntry(2, "r3");
+            Prepare("r1");
+            var newer = NewProcess();
+            Assert.That(Run(newer.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r3"));
+            Assert.That(newer.Commit(), Is.True);
+            Assert.That(m_fx.Store.Load().Previous.Release, Is.EqualTo("r1"));
+        }
+
         [Test]
         public void AndroidPatchBootStartupTextsShipWithThePackage()
         {

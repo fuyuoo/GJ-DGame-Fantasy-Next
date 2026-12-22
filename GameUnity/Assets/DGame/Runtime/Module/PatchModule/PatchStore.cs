@@ -58,7 +58,7 @@ namespace DGame.Patch
     /// <summary>
     /// 补丁本地目录：&lt;persistentDataPath&gt;/DGamePatch/&lt;环境&gt;/&lt;渠道&gt;/。releases/&lt;发布号&gt;/ 与服务端版本目录同构
     /// （YooAsset 版本文件、资源包与签名清单 release.json），可直接作为内置文件系统根加载。
-    /// 只有校验通过的文件才会以正式文件名出现；正在使用的版本目录不写入。
+    /// 只有校验通过的文件才会以正式文件名出现；本次运行的版本目录不写入。
     /// 状态只经这里的具名迁移方法修改（#452）：每个方法读最新记录、改完一次写入，调用方不自己改字段再保存。
     /// </summary>
     public sealed class PatchStore
@@ -268,12 +268,14 @@ namespace DGame.Patch
             return entry;
         }
 
-        /// <summary>入口指向的版本仍可作候选：仍是已记目标，未撤回、未隔离，也不是本次运行或当前可用的版本。</summary>
+        /// <summary>
+        /// 入口指向的版本仍可作候选：仍是已记目标，未撤回、未隔离，也不是本次运行的版本。
+        /// 它是当前可用但本次没能运行（文件损坏而退回）时也可以：补齐坏文件后重新试用。
+        /// </summary>
         public static bool IsCandidate(PatchState state, PatchEntry entry, string running) =>
             state.Target != null && state.Target.Generation == entry.Generation && state.Target.Release == entry.Release &&
             state.Target.ManifestSha256 == entry.ManifestSha256 && !state.Withdrawn.Contains(entry.Release) &&
-            !state.Quarantined.Contains(entry.Release) && entry.Release != running &&
-            (state.Active == null || state.Active.Release != entry.Release);
+            !state.Quarantined.Contains(entry.Release) && entry.Release != running;
 
         /// <summary>整版校验通过的候选登记为待试，并清掉失败记录。下载期间它已不能作候选时不登记，返回 false。</summary>
         public bool RegisterPending(PatchEntry entry, string running)
@@ -448,19 +450,13 @@ namespace DGame.Patch
             if (release != PatchProtocol.BUILTIN)
             {
                 Quarantine(state, release);
-                if (state.Active != null && state.Active.Release == release)
-                {
-                    RevokeTrialCommitted(state.Active);
-                    state.Active = state.Previous;
-                    state.Previous = null;
-                }
             }
             state.LastFailure = new PatchFailureRecord { Stage = stage, Release = release, Detail = detail };
             Save(state);
         }
 
-        /// <summary>隔离一个版本：之后不下载、不试用、不启动；同号的待试、试用标记与上个可用一并清掉。</summary>
-        private static void Quarantine(PatchState state, string release)
+        /// <summary>隔离一个版本：之后不下载、不试用、不启动；同号的待试、试用标记与上个可用一并清掉，是当前可用就由上个可用顶上。</summary>
+        private void Quarantine(PatchState state, string release)
         {
             if (!state.Quarantined.Contains(release))
             {
@@ -474,7 +470,13 @@ namespace DGame.Patch
             {
                 state.Trial = null;
             }
-            if (state.Previous != null && state.Previous.Release == release)
+            if (state.Active != null && state.Active.Release == release)
+            {
+                RevokeTrialCommitted(state.Active);
+                state.Active = state.Previous;
+                state.Previous = null;
+            }
+            else if (state.Previous != null && state.Previous.Release == release)
             {
                 state.Previous = null;
             }
