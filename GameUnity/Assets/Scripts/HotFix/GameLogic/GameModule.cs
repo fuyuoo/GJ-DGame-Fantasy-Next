@@ -123,11 +123,11 @@ namespace GameLogic
 
         /// <summary>
         /// 加载离线会话并打开离线棋盘窗口，打开后走开场视频统一入口：GM 命令 <c>merge_offline</c> 与登录页“游客进入”共用这一份；
-        /// 窗口已打开时不重复打开。
+        /// 窗口已打开时不重复打开。性能记录期间也不打开：记录结束自己回到原棋盘，这里重读存档会丢掉没保存的进度。
         /// </summary>
         public static void OpenOfflineMergeBoard()
         {
-            if (UIModule.GetWindow<GmMergeBoardUI>() != null)
+            if (UIModule.GetWindow<GmMergeBoardUI>() != null || UIModule.GetWindow<PerfRecordUI>() != null)
                 return;
             var session = (OfflineMergeBoardSession)OfflineMergeBoard;
             session.Load();

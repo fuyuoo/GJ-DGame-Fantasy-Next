@@ -40,6 +40,7 @@ var cases = PresentationQueueCases.All()
     .Concat(BoardIntroPlanCases.All())
     .Concat(BoardAttractCases.All())
     .Concat(BoardAttractCurveCases.All())
+    .Concat(PerfRecordCases.All())
     .Where(item => args.Length == 0 || item.Name.Contains(args[1], StringComparison.Ordinal))
     .ToArray();
 if (cases.Length == 0)
