@@ -3292,10 +3292,10 @@
   },
   {
     "ID": 51000032,
-    "ArgNum": 0,
+    "ArgNum": 1,
     "Content": [
-      "操作尚未确认，请重试",
-      "Not confirmed yet. Please retry."
+      "正在同步（待同步 {0}）",
+      "Syncing ({0} pending)"
     ]
   },
   {
@@ -3310,8 +3310,8 @@
     "ID": 51000034,
     "ArgNum": 1,
     "Content": [
-      "恢复服务器进度失败（待同步 {0}）",
-      "Failed to restore server progress ({0} pending)"
+      "网络不稳，正在重连（待同步 {0}）",
+      "Unstable network. Reconnecting ({0} pending)"
     ]
   },
   {
@@ -3856,6 +3856,30 @@
     "Content": [
       "难以置信",
       "Unbelievable"
+    ]
+  },
+  {
+    "ID": 51000402,
+    "ArgNum": 0,
+    "Content": [
+      "登录超时，请检查网络后重试",
+      "Login timed out. Check your connection and try again."
+    ]
+  },
+  {
+    "ID": 51000403,
+    "ArgNum": 1,
+    "Content": [
+      "已接上次没同步完的 {0} 步操作",
+      "Resuming {0} unsynced actions from last time"
+    ]
+  },
+  {
+    "ID": 51000404,
+    "ArgNum": 1,
+    "Content": [
+      "上次有 {0} 步操作没能同步，请重做",
+      "{0} actions from last time couldn't be synced. Please redo them."
     ]
   },
   {

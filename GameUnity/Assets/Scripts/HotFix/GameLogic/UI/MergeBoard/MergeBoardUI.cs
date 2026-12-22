@@ -379,7 +379,7 @@ namespace GameLogic
             AddUIEvent<IMergeBoardSession>(IMergeBoardEvent_Event.OnMergeBoardRestored, OnStateRestored);
         }
 
-        // 重连恢复、服务器纠正：棋盘页弹窗直接关掉（详情页不播关闭动画），棋盘按完整状态重建。
+        // 快照恢复（有分歧）、服务器纠正：棋盘页弹窗直接关掉（详情页不播关闭动画），棋盘按完整状态重建。
         private void OnStateRestored(IMergeBoardSession session)
         {
             if (session == m_viewLogic.Session)

@@ -21,6 +21,7 @@
     "DefaultFemaleModelID": 21000,
     "DefaultGunFashionID": 72000,
     "OpeningVideoAddress": "NewPlayerIntro",
-    "OpeningVideoSkipDelay": 3000
+    "OpeningVideoSkipDelay": 3000,
+    "SyncHintDelay": 2000
   }
 ]

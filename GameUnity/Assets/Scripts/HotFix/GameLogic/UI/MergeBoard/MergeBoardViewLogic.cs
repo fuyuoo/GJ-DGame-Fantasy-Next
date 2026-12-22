@@ -120,6 +120,8 @@ namespace GameLogic
         private const int TEXT_STAMINA_RECOVERY = 51000046;
         private const int TEXT_SOLD_OUT = 51000052;
         private const int TEXT_SHELF_CHANGED = 51000053;
+        private const int TEXT_SAVED_RESUMED = 51000403;
+        private const int TEXT_SAVED_LOST = 51000404;
 
         private readonly IMergeBoardSession m_session;
         private readonly IMergeBoardView m_view;
@@ -127,10 +129,12 @@ namespace GameLogic
         private readonly MergePresentationQueue m_queue;
         private readonly MergeBoardShownState m_shown = new();
         private readonly MergeBoardViewData m_data = new();
-        // 快照恢复后的一次性提示，任一玩家操作（点格子，或提交一条玩家指令，不论接受还是拒绝）时清掉。
+        // 登录接着同步、快照恢复后的一次性提示，任一玩家操作（点格子，或提交一条玩家指令，不论接受还是拒绝）时清掉。
         private string m_notice;
         // 上一次显示用的逻辑时间（秒）；逻辑时间走到新的一秒才更新倒计时。
         private long m_shownTime;
+        // 上一次整体重算时会话是否同步得慢；变化了就重算状态文字。
+        private bool m_syncDelayed;
         // 下一个时间驱动的变化点（体力恢复、最早的充能结束、最早的气泡到期、下一个业务日起点），每次整体重算时求出；
         // 还没有按棋盘状态重算过时为最小值，有状态后的第一次计时就整体重算。
         private long m_nextChange = long.MinValue;
@@ -173,6 +177,13 @@ namespace GameLogic
             m_session = session;
             m_view = view;
             m_texts = texts;
+            m_notice = session.SavedProgress switch
+            {
+                null => null,
+                { Resumed: true } saved => texts.Text(TEXT_SAVED_RESUMED, saved.Steps),
+                { Steps: int steps } => texts.Text(TEXT_SAVED_LOST, steps),
+                _ => texts.Text(TEXT_RESTORED_REPLAY)
+            };
             m_detail = new MergePieceDetail(detailConfig, texts);
             m_attract = new MergeAttractWatch(view, Merges);
             m_queue = new MergePresentationQueue(view, (after, item, spawnedLater) =>
@@ -308,6 +319,7 @@ namespace GameLogic
             data.BagHintPiece = bagHintPiece;
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
+            m_syncDelayed = m_session.SyncDelayed;
             string status = StatusText();
             if (!string.IsNullOrEmpty(status))
                 data.Description = status;
@@ -370,7 +382,7 @@ namespace GameLogic
         /// <summary>
         /// 每帧调用。上一次整体重算（或打开商城）后先判一次空闲提交（每帧最多提交一条）。
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
-        /// 到达下一个变化点时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
+        /// 到达下一个变化点，或会话开始、不再同步得慢时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
         /// （见 <see cref="MergeAttractWatch.Check"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
         /// </summary>
         /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
@@ -399,6 +411,12 @@ namespace GameLogic
             }
             else
                 m_attract.Interrupt();
+
+            if (m_session.SyncDelayed != m_syncDelayed)
+            {
+                Refresh();
+                return;
+            }
 
             long now = m_session.LogicalTime;
             if (now == m_shownTime)
@@ -1141,7 +1159,7 @@ namespace GameLogic
             // 恢复、读档、清空：之前的观察作废，从恢复后的时间重新开始，已错过的恢复不补。
             m_charges.Stop();
             m_shown.Selected = -1;
-            // 重连恢复、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
+            // 快照恢复（有分歧）、服务器纠正：详情页关闭、清空返回栈，不发关闭后的提示。
             m_detail.Clear();
             m_hints.Clear();
             m_notice = m_session.NeedsReplay is bool replay ? m_texts.Text(replay ? TEXT_RESTORED_REPLAY : TEXT_RESTORED) : null;
@@ -1210,10 +1228,11 @@ namespace GameLogic
             EMergeSessionStatus.ReconnectRequired => m_texts.Text(PatchTexts.RECONNECT_KEPT, m_session.PendingCount),
             EMergeSessionStatus.OpenFailed => m_texts.Text(TEXT_OPEN_FAILED),
             EMergeSessionStatus.Disconnected => m_texts.Text(TEXT_DISCONNECTED, m_session.PendingCount),
-            EMergeSessionStatus.AwaitingCommandRetry => m_texts.Text(TEXT_AWAITING_RETRY),
+            EMergeSessionStatus.AwaitingCommandRetry => m_texts.Text(TEXT_AWAITING_RETRY, m_session.PendingCount),
             EMergeSessionStatus.Recovering => m_texts.Text(TEXT_RECOVERING),
             EMergeSessionStatus.RecoveryFailed => m_texts.Text(TEXT_RECOVERY_FAILED, m_session.PendingCount),
             EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => m_texts.Text(TEXT_OPENING),
+            _ when m_syncDelayed => m_texts.Text(TEXT_AWAITING_RETRY, m_session.PendingCount),
             _ => m_session.Notice ?? m_notice
         };
     }

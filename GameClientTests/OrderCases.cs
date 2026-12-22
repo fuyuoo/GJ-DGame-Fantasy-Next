@@ -358,7 +358,7 @@ internal static class OrderCases
     }
 
     /// <summary>
-    /// 订单表现播到一半时恢复（读档、重连恢复、服务器纠正走同一个通知）：表现任务全部丢弃、补间直接完成，
+    /// 订单表现播到一半时恢复（读档、有分歧的快照恢复、服务器纠正走同一个通知）：表现任务全部丢弃、补间直接完成，
     /// 订单栏按恢复后的完整状态重建，交付过的订单卡回到栏里、可以再交付；旧任务的回调不再改显示。
     /// </summary>
     private static void RestoreDropsTasksAndRebuildsOrdersFromTheFullState()

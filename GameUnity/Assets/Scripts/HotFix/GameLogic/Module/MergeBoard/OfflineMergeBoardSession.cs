@@ -36,7 +36,9 @@ namespace GameLogic
         public bool SkipBubbleConfirmation { get; set; }
         public bool CanRetry => false;
         public int PendingCount => 0;
+        public bool SyncDelayed => false;
         public bool? NeedsReplay => null;
+        public MergeSavedProgress? SavedProgress => null;
 
         /// <summary>本玩法版本的槽位文件。</summary>
         public string SlotPath { get; }

@@ -18,12 +18,19 @@ internal static class LedgerCases
         (nameof(LedgerKeepsTheBacklogBeyondAMatchingPrefix), LedgerKeepsTheBacklogBeyondAMatchingPrefix),
         (nameof(LedgerDiscardsTheBacklogWhenThePrefixDiffers), LedgerDiscardsTheBacklogWhenThePrefixDiffers),
         (nameof(LedgerDiscardsTheBacklogAfterADivergence), LedgerDiscardsTheBacklogAfterADivergence),
+        (nameof(LedgerDiscardsTheBacklogAfterAPermanentRejection), LedgerDiscardsTheBacklogAfterAPermanentRejection),
+        (nameof(ResendBackoffGrowsToFifteenSecondsAndResets), ResendBackoffGrowsToFifteenSecondsAndResets),
         (nameof(LedgerDiscardsWhenTheSnapshotIsAheadOfThePending), LedgerDiscardsWhenTheSnapshotIsAheadOfThePending),
         (nameof(LedgerNeedsNoReplayWhenNothingWasPending), LedgerNeedsNoReplayWhenNothingWasPending),
         (nameof(LedgerAdoptsTheFirstSnapshot), LedgerAdoptsTheFirstSnapshot),
         (nameof(LedgerTakesAtMostOneBatch), LedgerTakesAtMostOneBatch),
         (nameof(LedgerSendsOneInkPerBatch), LedgerSendsOneInkPerBatch),
-        (nameof(LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap), LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap)
+        (nameof(LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap), LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap),
+        (nameof(LedgerResumesFromASavedBacklog), LedgerResumesFromASavedBacklog),
+        (nameof(LedgerDropsASavedBacklogThatDoesNotMatch), LedgerDropsASavedBacklogThatDoesNotMatch),
+        (nameof(LedgerBacklogFilesAreSeparateAndCarryNoAccountName), LedgerBacklogFilesAreSeparateAndCarryNoAccountName),
+        (nameof(LedgerBacklogKeepsTheNewestSave), LedgerBacklogKeepsTheNewestSave),
+        (nameof(LedgerBacklogReadRetriesWhileTheFileIsHeld), LedgerBacklogReadRetriesWhileTheFileIsHeld)
     ];
 
     private static readonly MergeRules s_rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E");
@@ -45,7 +52,7 @@ internal static class LedgerCases
             return (rejections, _game.ComputeStateDigest(_sequence));
         }
 
-        public (bool NeedsReplay, long LatestTime) Handshake(MergeConfirmationLedger ledger) =>
+        public (bool Replaced, bool NeedsReplay, long LatestTime) Handshake(MergeConfirmationLedger ledger) =>
             ledger.Adopt(_game.Clone(), _sequence, _game.ComputeStateDigest(_sequence));
 
         public IMergeQuery State => _game.State;
@@ -137,7 +144,8 @@ internal static class LedgerCases
         Submit(ledger, C, T3);
         server.Execute(ledger.TakeBatch()[..2]);
 
-        var (needsReplay, latest) = server.Handshake(ledger);
+        var (replaced, needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(false, replaced, "接上原来的预测，界面不用重建");
         Check.Equal(false, needsReplay, "前缀一致时不需要重放");
         Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
         Check.Sequence([3L], ledger.TakeBatch().Select(item => item.Sequence), "只保留快照之后的积压");
@@ -154,7 +162,8 @@ internal static class LedgerCases
         Submit(ledger, A, T2);
         server.Execute((1, T1, D));
 
-        var (needsReplay, latest) = server.Handshake(ledger);
+        var (replaced, needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "整体换成快照");
         Check.Equal(true, needsReplay, "有积压被丢弃时需要重放");
         Check.Equal(0, ledger.PendingCount, "丢弃全部积压");
         Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
@@ -171,11 +180,39 @@ internal static class LedgerCases
         var (rejections, _) = server.Execute(ledger.TakeBatch()[..1]);
         Check.True(!ledger.Confirm(rejections, "bad-digest"), "先构造一次分歧");
 
-        var (needsReplay, _) = server.Handshake(ledger);
+        var (replaced, needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "整体换成快照");
         Check.Equal(true, needsReplay, "分歧之后需要重放");
         Check.Equal(0, ledger.PendingCount, "前缀一致也丢弃全部积压");
         Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
         SameState(server.State, ledger.State, "预测就是快照");
+    }
+
+    /// <summary>服务器永久拒绝积压、什么都没结算：握手前不再接受操作，握手时丢弃全部积压并要求重做，之后从同一序号继续。</summary>
+    private static void LedgerDiscardsTheBacklogAfterAPermanentRejection()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        Submit(ledger, B, T2);
+        ledger.Abandon();
+        Check.True(!ledger.CanSubmit, "握手前不再接受操作");
+
+        var (replaced, needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "整体换成快照");
+        Check.Equal(true, needsReplay, "需要重做");
+        Check.Equal(0, ledger.PendingCount, "全部积压不再重发");
+        SameState(server.State, ledger.State, "预测就是快照");
+        Submit(ledger, B, T3);
+        Check.Sequence([1L], ledger.TakeBatch().Select(item => item.Sequence), "从同一序号继续");
+    }
+
+    /// <summary>存档失败后的自动重发间隔（spec #520）：1、2、4、8、15 秒，之后固定 15 秒，重置后从头算。</summary>
+    private static void ResendBackoffGrowsToFifteenSecondsAndResets()
+    {
+        var backoff = new MergeResendBackoff();
+        Check.Sequence([1d, 2d, 4d, 8d, 15d, 15d, 15d], Enumerable.Range(0, 7).Select(_ => backoff.Next().TotalSeconds), "逐次加长，到 15 秒为止");
+        backoff.Reset();
+        Check.Equal(1d, backoff.Next().TotalSeconds, "重置后从 1 秒算起");
     }
 
     /// <summary>快照序号超过“已确认 + 待确认”（服务器执行了本机没有的指令）：丢弃全部积压，需要重放。</summary>
@@ -185,20 +222,26 @@ internal static class LedgerCases
         Submit(ledger, A, T1);
         server.Execute((1, T1, A), (2, T2, B));
 
-        var (needsReplay, _) = server.Handshake(ledger);
+        var (replaced, needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "整体换成快照");
         Check.Equal(true, needsReplay, "快照超前时需要重放");
         Check.Equal(0, ledger.PendingCount, "丢弃全部积压");
         Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
         SameState(server.State, ledger.State, "预测就是快照");
     }
 
-    /// <summary>没有积压时换成任何快照都不需要重放，最晚指令时间是快照的逻辑时间。</summary>
+    /// <summary>
+    /// 没有积压时换成任何快照都不需要重放，最晚指令时间是快照的逻辑时间；快照与已确认状态相同时原样接上，
+    /// 另一设备推进过时整体替换。
+    /// </summary>
     private static void LedgerNeedsNoReplayWhenNothingWasPending()
     {
         var (ledger, server) = Opened();
+        Check.Equal(false, server.Handshake(ledger).Replaced, "快照没有变化");
         server.Execute((1, T2, D));
 
-        var (needsReplay, latest) = server.Handshake(ledger);
+        var (replaced, needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "快照超前，整体换成快照");
         Check.Equal(false, needsReplay, "没有积压时不需要重放");
         Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
         SameState(server.State, ledger.State, "预测就是快照");
@@ -214,7 +257,7 @@ internal static class LedgerCases
         var server = new Server();
         server.Execute((1, T1, A), (2, T2, B));
 
-        var (needsReplay, latest) = server.Handshake(ledger);
+        var (_, needsReplay, latest) = server.Handshake(ledger);
         Check.Equal(false, needsReplay, "首次打开不需要重放");
         Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
         SameState(server.State, ledger.State, "预测就是快照");
@@ -300,4 +343,225 @@ internal static class LedgerCases
         Check.Equal(MergeGame.MaxSequence, capped.TakeBatch()[0].Sequence, "最后一个序号是上限");
         Check.True(!capped.CanSubmit, "序号到上限后不能再提交");
     }
+
+    /// <summary>在临时目录里跑，结束后删掉。</summary>
+    private static void WithSaveRoot(Action<string> run)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"merge-backlog-{Guid.NewGuid():N}");
+        try
+        {
+            run(root);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    private static string PathOf(string root, string account = "player", int server = 1) =>
+        MergeBacklogStore.PathOf(root, "test", account, server);
+
+    /// <summary>强退后重新登录：新的账本只有本机文件，读出后和服务器快照握手。</summary>
+    private static (MergeConfirmationLedger Ledger, bool NeedsReplay, int? Steps) Relogin(string path, Server server, MergeRules? rules = null)
+    {
+        var saved = new MergeBacklogStore(path).Read(rules ?? s_rules) ?? throw new CheckFailed("本机没有文件");
+        var ledger = new MergeConfirmationLedger(allowGm: false);
+        if (saved.Backlog != null)
+            ledger.Resume(saved.Backlog);
+        Check.True(!ledger.CanSubmit, "核对之前不开放操作");
+        bool needsReplay = server.Handshake(ledger).NeedsReplay || saved.Backlog == null;
+        return (ledger, needsReplay, saved.Steps);
+    }
+
+    /// <summary>
+    /// 有积压时存盘、换一个账本接上：服务器没收到、收到一部分、全部收到但确认丢了，都只续发余下的，序号、时间和笔迹原样。
+    /// </summary>
+    private static void LedgerResumesFromASavedBacklog() => WithSaveRoot(root =>
+    {
+        foreach (int processed in new[] { 0, 2, 3 })
+        {
+            var (ledger, server) = Opened();
+            Submit(ledger, A, T1);
+            var (rejections, digest) = server.Execute(ledger.TakeBatch());
+            Check.True(ledger.Confirm(rejections, digest), "第 1 步已确认");
+            Submit(ledger, B, T2);
+            Submit(ledger, C, T2);
+            Submit(ledger, MergeCommand.Drag(2, 0), T3);
+            string path = PathOf(root);
+            new MergeBacklogStore(path).Save(1, ledger.Backlog);
+            if (processed > 0)
+                server.Execute(ledger.TakeBatch()[..processed]);
+
+            var (resumed, needsReplay, steps) = Relogin(path, server);
+            string what = $"服务器已处理 {processed} 步";
+            Check.Equal(false, needsReplay, $"{what}：不用重做");
+            Check.Equal(3, steps, $"{what}：文件里有 3 步");
+            Check.Sequence(ledger.TakeBatch()[processed..], resumed.TakeBatch(), $"{what}：只续发余下的，序号、时间和参数不变");
+            Check.Equal(1L + processed, resumed.ConfirmedSequence, $"{what}：确认点取服务器的");
+            SameState(ledger.State, resumed.State, $"{what}：棋盘与强退前相同");
+        }
+
+        // 带笔迹的拍照原样写进文件、原样读出。
+        MergeOrder order = new(101, [new PieceCount(Plain, 1)], [Gold(1)]);
+        var rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E", orders: [order, new(102, [new PieceCount(Other, 1)], [Gold(1)])],
+            days: [new(1, [], [101]), new(2, [], [102])],
+            schedules: [new(1, 1, [1], requiresInk: true)]);
+        var (signed, signedServer) = Opened(rules);
+        Submit(signed, MergeCommand.DeliverOrder(101), T1);
+        Submit(signed, MergeCommand.RecordSchedulePhoto(1, 1, Drawing()), T2);
+        new MergeBacklogStore(PathOf(root, "signed")).Save(1, signed.Backlog);
+        var restored = Relogin(PathOf(root, "signed"), signedServer, rules).Ledger;
+        Check.Sequence(signed.TakeBatch(), restored.TakeBatch(), "拍照指令连同笔迹不变");
+        Check.True(restored.TakeBatch()[1].Command.Ink.Equals(Drawing()), "笔迹字节不变");
+    });
+
+    private static ScheduleInk Drawing()
+    {
+        var stroke = new ScheduleInk.Stroke(1);
+        stroke.Points.Add(new(10, 20));
+        stroke.Points.Add(new(30, 40));
+        return ScheduleInk.Create([stroke]);
+    }
+
+    /// <summary>另一设备已推进、玩法版本不同、文件截断或损坏：整体放弃，进度就是服务器的，尽量给出要重做的步数。</summary>
+    private static void LedgerDropsASavedBacklogThatDoesNotMatch() => WithSaveRoot(root =>
+    {
+        string path = PathOf(root);
+        void SaveThreeSteps()
+        {
+            var ledger = Opened().Ledger;
+            Submit(ledger, A, T1);
+            Submit(ledger, B, T2);
+            Submit(ledger, C, T3);
+            new MergeBacklogStore(path).Save(1, ledger.Backlog);
+        }
+
+        void AssertDropped(Server server, int? steps, string what, MergeRules? rules = null)
+        {
+            var (ledger, needsReplay, saved) = Relogin(path, server, rules);
+            Check.Equal(true, needsReplay, $"{what}：需要重做");
+            Check.Equal(steps, saved, $"{what}：要重做的步数");
+            Check.Equal(0, ledger.PendingCount, $"{what}：一步都不发");
+            SameState(server.State, ledger.State, $"{what}：进度就是服务器的");
+            Check.True(ledger.CanSubmit, $"{what}：可以接着玩");
+        }
+
+        SaveThreeSteps();
+        var ahead = new Server();
+        ahead.Execute((1, T1, D));
+        AssertDropped(ahead, 3, "另一设备做了别的操作");
+        ahead = new Server();
+        ahead.Execute((1, T1, A), (2, T2, B), (3, T3, C), (4, T3, MergeCommand.Drag(2, 0)));
+        AssertDropped(ahead, 3, "服务器比本机还多一步");
+        var otherRules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 7N");
+        Check.True(otherRules.PlayVersion != s_rules.PlayVersion, "两套规则的玩法版本不同");
+        AssertDropped(new Server(otherRules), 3, "玩法版本不同", otherRules);
+
+        byte[] whole = File.ReadAllBytes(path);
+        byte[] damaged = (byte[])whole.Clone();
+        damaged[^40] ^= 1;
+        File.WriteAllBytes(path, damaged);
+        AssertDropped(new Server(), 3, "内容损坏");
+        File.WriteAllBytes(path, whole[..^1]);
+        AssertDropped(new Server(), 3, "尾部截断");
+        foreach (int length in new[] { 0, 3, 20 })
+        {
+            File.WriteAllBytes(path, whole[..length]);
+            AssertDropped(new Server(), null, $"只剩 {length} 字节");
+        }
+        // 每个截断位置都不能崩溃，也不能当成完整文件。
+        for (int length = 0; length < whole.Length; length++)
+        {
+            File.WriteAllBytes(path, whole[..length]);
+            Check.True(new MergeBacklogStore(path).Read(s_rules)!.Value.Backlog == null, $"截断到 {length} 字节时不接续");
+        }
+    });
+
+    /// <summary>环境、区服、账号不同就是不同的文件；路径和内容都没有明文账号名；撤销只删这个账号的。</summary>
+    private static void LedgerBacklogFilesAreSeparateAndCarryNoAccountName() => WithSaveRoot(root =>
+    {
+        const string account = "someone_1";
+        var ledger = Opened().Ledger;
+        Submit(ledger, A, T1);
+        string[] mine = [PathOf(root, account), PathOf(root, account, server: 2)];
+        string[] others = [PathOf(root, "someone_2"), MergeBacklogStore.PathOf(root, "other", account, 1)];
+        string[] all = [.. mine, .. others];
+        Check.Equal(4, all.Distinct().Count(), "四个文件各不相同");
+        foreach (string path in all)
+        {
+            new MergeBacklogStore(path).Save(1, ledger.Backlog);
+            Check.True(!path.Contains(account) && !System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains(account),
+                "没有明文账号名");
+        }
+
+        MergeBacklogStore.DeleteAccount(root, "test", account);
+        Check.True(!mine.Any(File.Exists), "删掉这个账号在各区服的文件");
+        Check.True(others.All(File.Exists), "别的账号和环境不受影响");
+    });
+
+    /// <summary>后台迟到的旧内容不覆盖新的；没有积压时删掉文件，迟到的写入不会让它复现。</summary>
+    private static void LedgerBacklogKeepsTheNewestSave() => WithSaveRoot(root =>
+    {
+        var ledger = Opened().Ledger;
+        Submit(ledger, A, T1);
+        var older = ledger.Backlog;
+        Submit(ledger, B, T2);
+        var store = new MergeBacklogStore(PathOf(root));
+        store.Save(2, ledger.Backlog);
+        store.Save(1, older);
+        Check.Equal(2, store.Read(s_rules)?.Steps, "留下新的一份");
+        Check.Equal(2L, store.SavedVersion, "记下写完的版本");
+        store.Save(4, null);
+        store.Save(3, older);
+        Check.Equal(null, store.Read(s_rules)?.Steps, "文件已删，不复现");
+    });
+
+    /// <summary>文件被占用时等一会再读：放开后读出全部积压并接上；一直占用时报读不出，文件原样留着，之后仍能读。损坏的不重试。</summary>
+    private static void LedgerBacklogReadRetriesWhileTheFileIsHeld() => WithSaveRoot(root =>
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        Submit(ledger, B, T2);
+        string path = PathOf(root);
+        new MergeBacklogStore(path).Save(1, ledger.Backlog);
+        byte[] whole = File.ReadAllBytes(path);
+
+        // 占住文件，等过 released 次后放开。
+        (MergeSavedBacklog? Saved, bool Failed, int Waits) ReadWhileHeld(int released)
+        {
+            int waits = 0;
+            using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            try
+            {
+                var saved = new MergeBacklogStore(path).ReadAsync(s_rules, () =>
+                {
+                    if (++waits == released)
+                        held.Dispose();
+                    return Task.CompletedTask;
+                }).GetAwaiter().GetResult();
+                return (saved, false, waits);
+            }
+            catch (IOException)
+            {
+                return (null, true, waits);
+            }
+        }
+
+        var (_, failed, waited) = ReadWhileHeld(released: int.MaxValue);
+        Check.True(failed, "一直占用：读不出，不当成损坏");
+        Check.Equal(4, waited, "一直占用：重试 4 次后放弃");
+        Check.Sequence(whole, File.ReadAllBytes(path), "一直占用：文件原样留着");
+
+        var (saved, _, waits) = ReadWhileHeld(released: 1);
+        Check.Equal(1, waits, "第一次读不出，第二次读出");
+        var resumed = new MergeConfirmationLedger(allowGm: false);
+        resumed.Resume(saved?.Backlog ?? throw new CheckFailed("没有读出积压"));
+        Check.Equal(false, server.Handshake(resumed).NeedsReplay, "照常接上");
+        Check.Sequence(ledger.TakeBatch(), resumed.TakeBatch(), "全部续发");
+
+        File.WriteAllBytes(path, whole[..^1]);
+        var damaged = new MergeBacklogStore(path).ReadAsync(s_rules, () => throw new CheckFailed("损坏的不重试")).GetAwaiter().GetResult();
+        Check.True(damaged is { Backlog: null, Steps: 2 }, "损坏的照旧放弃，给出步数");
+    });
 }
