@@ -21,7 +21,8 @@ internal static class BoardAttractCases
         (nameof(BoardAttractWaitsOneIntervalAndRestartsAfterPressAndRelease), BoardAttractWaitsOneIntervalAndRestartsAfterPressAndRelease),
         (nameof(BoardAttractDoesNotPlayWhileDraggingOrNotPlayable), BoardAttractDoesNotPlayWhileDraggingOrNotPlayable),
         (nameof(BoardAttractStopsWhenThePairIsNoLongerLegalAndKeepsItOtherwise), BoardAttractStopsWhenThePairIsNoLongerLegalAndKeepsItOtherwise),
-        (nameof(BoardAttractSubmitsNoCommands), BoardAttractSubmitsNoCommands)
+        (nameof(BoardAttractSubmitsNoCommands), BoardAttractSubmitsNoCommands),
+        (nameof(BoardAttractGroupingMatchesThePairwiseScan), BoardAttractGroupingMatchesThePairwiseScan)
     ];
 
     /// <summary>受控的检查间隔（秒）；整数个间隔由若干帧累计。</summary>
@@ -329,5 +330,137 @@ internal static class BoardAttractCases
         Check.True(playing.View.Attracts.Count > 0, "间隔受控的那局播了吸引");
         Check.Equal(0, quiet.View.Attracts.Count, "间隔极大的那局没播");
         Check.Sequence(quiet.Session.Submitted, playing.Session.Submitted, "两局收到的指令序列相同");
+    }
+
+    // 正式棋盘的大小。
+    private const int FullWidth = 7, FullCount = 63;
+
+    /// <summary>
+    /// 逐对比较的参照（#542 之前的选法，独立于产品代码）：全部无向格对按（小格下标，大格下标）升序逐对问两个方向，
+    /// 有优先组合时只留优先组合，用自己的游标轮播。
+    /// </summary>
+    private sealed class PairwiseScan(MergeRules rules)
+    {
+        private int _cursor;
+
+        /// <summary>问过“会不会合成”的次数。</summary>
+        public int Judged { get; private set; }
+
+        public List<(int First, int Second)> Pairs(IMergeQuery now, MergeOrderBadge[] badges)
+        {
+            List<(int First, int Second)> priority = [], normal = [];
+            for (int first = 0; first < now.Cells.Count; first++)
+            {
+                for (int second = first + 1; second < now.Cells.Count; second++)
+                {
+                    if (now.Cells[first] == 0 || now.Cells[second] == 0 ||
+                        badges[first] != MergeOrderBadge.None || badges[second] != MergeOrderBadge.None ||
+                        !Merges(now, first, second) && !Merges(now, second, first))
+                        continue;
+
+                    bool half = now.States[first] == CellState.HalfMask || now.States[second] == CellState.HalfMask;
+                    bool emitter = rules.Pieces[now.Cells[first]].Emitter != null || rules.Pieces[now.Cells[second]].Emitter != null;
+                    (half || emitter ? priority : normal).Add((first, second));
+                }
+            }
+            return priority.Count > 0 ? priority : normal;
+        }
+
+        /// <summary>这一次检查该播的一对，没有为 null。</summary>
+        public (int First, int Second)? Next(IMergeQuery now, MergeOrderBadge[] badges)
+        {
+            var pairs = Pairs(now, badges);
+            if (pairs.Count == 0)
+            {
+                _cursor = 0;
+                return null;
+            }
+            int index = _cursor % pairs.Count;
+            _cursor = index + 1;
+            return pairs[index];
+        }
+
+        private bool Merges(IMergeQuery now, int source, int target)
+        {
+            Judged++;
+            return MergeCellAccess.CanMerge(rules, now, source, target);
+        }
+    }
+
+    /// <summary>24 个 7×9 受控棋盘：一半满盘、一半留空；棋子覆盖全部可合成链、链顶、资源、前置物和发射器，掺气泡、半遮罩和普通遮罩。</summary>
+    private static IEnumerable<(string Name, string Cells)> AttractBoards()
+    {
+        int[] pieces = [1, 2, 3, 5, 6, 7, 8, 9, 11, 12, 13, 14, 20, 47, 48, 61, 62, 63, 64, 65, 66, 70, 71];
+        for (int seed = 0; seed < 24; seed++)
+        {
+            var random = new Random(seed);
+            // 种类越少，同链同级越多。
+            var kinds = pieces.OrderBy(_ => random.Next()).Take(3 + seed % 8 * 2).ToArray();
+            bool full = seed % 2 == 0;
+            // 每三局一局没有半遮罩，让普通组合也轮得到。
+            string states = seed % 3 == 0 ? "NNNNNNNNBM" : "NNNNNNNBHM";
+            var cells = Enumerable.Range(0, FullCount).Select(_ => !full && random.Next(3) == 0
+                ? "0E"
+                : $"{kinds[random.Next(kinds.Length)]}{states[random.Next(states.Length)]}");
+            yield return ($"第 {seed} 局{(full ? "（满盘）" : "")}", string.Join(' ', cells));
+        }
+    }
+
+    /// <summary>
+    /// 选出的组合和轮换顺序与逐对比较完全相同：每局轮满一圈再多两次，合掉一对后接着比三次。
+    /// 每链每级不超过 4 枚的满盘上，“会不会合成”的判定次数减少 80% 以上。
+    /// </summary>
+    private static void BoardAttractGroupingMatchesThePairwiseScan()
+    {
+        int played = 0, withoutPriority = 0;
+        foreach (var (name, cells) in AttractBoards())
+        {
+            var board = new Board(Build(FullWidth, cells)) { AttractInterval = Interval };
+            var scan = new PairwiseScan(board.Session.Rules);
+            void Compare(int times, string when)
+            {
+                for (int i = 0; i < times; i++)
+                {
+                    var expected = scan.Next(board.Session.Project(), board.View.Data.OrderBadges);
+                    Check.Equal(expected, NextPlay(board), $"{name}{when}第 {i + 1} 次检查");
+                    played += expected == null ? 0 : 1;
+                }
+            }
+
+            var pairs = scan.Pairs(board.Session.Project(), board.View.Data.OrderBadges);
+            Compare(pairs.Count + 2, "");
+            if (pairs.Count == 0)
+                continue;
+
+            var state = board.Session.State;
+            var (first, second) = pairs[0];
+            if (pairs.TrueForAll(pair => state.States[pair.First] != CellState.HalfMask && state.States[pair.Second] != CellState.HalfMask &&
+                board.Session.Rules.Pieces[state.Cells[pair.First]].Emitter == null))
+                withoutPriority++;
+            Check.True(state.States[first] == CellState.HalfMask ? board.Logic.Drag(second, first) : board.Logic.Drag(first, second),
+                $"{name}：合掉第一对被接受");
+            board.View.CompleteAll();
+            Compare(3, "合掉一对后");
+        }
+        Check.True(played > 100 && withoutPriority >= 3, $"受控棋盘有足够的组合（播 {played} 次，只有普通组合的 {withoutPriority} 局）");
+
+        // 满盘：16 种棋子各不超过 4 枚，打散摆放。
+        int[] kinds = [1, 2, 5, 6, 7, 8, 9, 12, 13, 14, 47, 61, 62, 64, 65, 70];
+        var random = new Random(542);
+        string crowded = string.Join(' ', Enumerable.Range(0, FullCount).Select(i => $"{kinds[i / 4]}N").OrderBy(_ => random.Next()));
+        var full = new Board(Build(FullWidth, crowded));
+        var rules = full.Session.Rules;
+        var now = full.Session.Project();
+        var reference = new PairwiseScan(rules);
+        var next = reference.Next(now, full.View.Data.OrderBadges);
+        int judged = 0;
+        var view = new FakeView();
+        new MergeAttractWatch(view, (query, source, target) =>
+        {
+            judged++;
+            return MergeCellAccess.CanMerge(rules, query, source, target);
+        }).Check(now, rules, full.View.Data.OrderBadges);
+        Check.Sequence([next!.Value], view.Attracts, "满盘选出的一对");
+        Check.True(judged * 5 <= reference.Judged, $"满盘判定次数减少 80% 以上：逐对 {reference.Judged} 次，现在 {judged} 次");
     }
 }

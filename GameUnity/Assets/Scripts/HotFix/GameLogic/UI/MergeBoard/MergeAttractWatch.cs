@@ -22,6 +22,9 @@ namespace GameLogic
         private (int First, int Second)? m_playing;
         private readonly List<(int First, int Second)> m_priority = new();
         private readonly List<(int First, int Second)> m_normal = new();
+        // 一次检查用的分组：每一格的同组下一格（没有为 -1），和分组时每组当前最前的一格。
+        private int[] m_next = Array.Empty<int>();
+        private readonly Dictionary<long, int> m_heads = new();
 
         /// <param name="merges">在给定状态上，把第一个格子拖到第二个格子会不会合成。</param>
         public MergeAttractWatch(IMergeBoardView view, Func<IMergeQuery, int, int, bool> merges)
@@ -70,15 +73,13 @@ namespace GameLogic
         {
             m_priority.Clear();
             m_normal.Clear();
+            GroupCells(now, rules, badges);
             int count = now.Cells.Count;
             for (int first = 0; first < count; first++)
             {
-                if (!Attractable(now, badges, first))
-                    continue;
-
-                for (int second = first + 1; second < count; second++)
+                for (int second = m_next[first]; second >= 0; second = m_next[second])
                 {
-                    if (!IsPair(now, badges, first, second))
+                    if (!Merges(now, first, second))
                         continue;
 
                     bool priority = now.States[first] == CellState.HalfMask || now.States[second] == CellState.HalfMask ||
@@ -110,8 +111,34 @@ namespace GameLogic
 
         // 两格都有棋子且不显示订单底板，任一方向会合成。
         private bool IsPair(IMergeQuery now, IReadOnlyList<MergeOrderBadge> badges, int first, int second) =>
-            Attractable(now, badges, first) && Attractable(now, badges, second) &&
-            (m_merges(now, first, second) || m_merges(now, second, first));
+            Attractable(now, badges, first) && Attractable(now, badges, second) && Merges(now, first, second);
+
+        private bool Merges(IMergeQuery now, int first, int second) =>
+            m_merges(now, first, second) || m_merges(now, second, first);
+
+        /// <summary>
+        /// 把参与的格子按棋子的链和等级分组：只有同链同级才可能合成，不同组的不用逐对问。
+        /// 填好 <see cref="m_next"/> 后，从每一格沿它往后走就是同组里下标更大的格子，配对顺序仍是升序。
+        /// </summary>
+        private void GroupCells(IMergeQuery now, MergeRules rules, IReadOnlyList<MergeOrderBadge> badges)
+        {
+            int count = now.Cells.Count;
+            if (m_next.Length != count)
+                m_next = new int[count];
+            m_heads.Clear();
+            for (int cell = count - 1; cell >= 0; cell--)
+            {
+                m_next[cell] = -1;
+                if (!Attractable(now, badges, cell))
+                    continue;
+
+                var piece = rules.Pieces[now.Cells[cell]];
+                long group = ((long)piece.ChainId << 32) | (uint)piece.Level;
+                if (m_heads.TryGetValue(group, out int next))
+                    m_next[cell] = next;
+                m_heads[group] = cell;
+            }
+        }
 
         private static bool Attractable(IMergeQuery now, IReadOnlyList<MergeOrderBadge> badges, int cell) =>
             now.Cells[cell] != 0 && !(cell < badges.Count && badges[cell] != MergeOrderBadge.None);
