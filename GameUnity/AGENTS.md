@@ -59,6 +59,7 @@
   - 同一对象重播前先 `DOTween.Kill(target)`；中断或跳到终态时 `DOKill(complete: true)`，窗口关闭时清理本窗口启动的补间。
   - 等待补间的 UniTask 绑定窗口或会话的取消令牌，取消后不再推进表现。
   - 补间只改显示，不调用玩法指令、不改逻辑状态。
+- **动效参数可在 Play 中调**：时长、延迟、位移和缩放幅度、`Ease`、`AnimationCurve` 不写死成代码常量，放进该功能的 ScriptableObject（类型定义在 `GameLogic`，资源放 `BundleAssets` 按地址加载），起播时现读字段，不缓存成 `const`、`static` 或初始化时的副本。这样 Play 中在 Inspector 改值下一次播放即生效，退出 Play 后值保留在资源里，调效果不用改代码、不重新编译。策划要改或影响玩法判定的数值进 Luban 表。链接进 `GameClientTests` 的纯逻辑文件不能引用 Unity，其中的时长改成带默认值的参数，由界面层从 ScriptableObject 取值传入。从来源工程还原、按帧换算出的固定值（如 `0.23333334f`）不必主动迁，要调时再迁。写法见 [ui-patterns](../.agents/skills/dgame-dev/references/ui-patterns.md#动效参数)。
 - **表现层延迟结算**：玩法逻辑在指令提交时立即结算，界面不直接显示最新逻辑值。每个逻辑结果生成表现任务，任务完成时才更新对应显示；花费立即扣减，收益落地兑现；播放中任务涉及的格子或订单卡锁定，其余操作不等待。关闭界面、切后台、重连恢复、服务器纠正时清空表现任务，按完整状态重建。动画时长和路径只在客户端，不进入共享逻辑。任务清单见对应 spec 和[框架设计](../Books/5-指令同步与客户端表现框架.md)第 3 节。
 - **表演向过场**：开场、剧情、换天庆祝等表演向动画，参考来源工程已有的动画、Spine 和特效资源迁入后修改，不从零手写补间。
 
@@ -74,7 +75,9 @@
 
 ## 验证入口
 
-编译、测试与工程身份核对见 [Unity CLI 操作规程](../.agents/skills/unity-cli/references/operations.md)。离线检查、组合验证及联机回归见 [项目验证矩阵](../.agents/README.md#验证选择)。棋盘页界面逻辑、表现队列和确认账本的断言写进仓库根的 .NET 工程 `GameClientTests`（`dotnet run --project GameClientTests [-- --filter <用例名>]`，不开 Unity）；PlayMode 只验界面、Prefab、动效和端到端联机。
+编译、测试与工程身份核对见 [Unity CLI 操作规程](../.agents/skills/unity-cli/references/operations.md)。离线检查、组合验证及联机回归见 [项目验证矩阵](../.agents/README.md#验证选择)。
+
+**逻辑优先在 `GameClientTests` 验证**：仓库根的 .NET 工程 `GameClientTests` 不开 Unity，几秒出结果（`dotnet run --project GameClientTests [-- --filter <用例名>]`）。棋盘页界面逻辑、表现队列和确认账本的断言写在这里；新写的界面逻辑、规则判断、排期和数值计算也先拆成不引用 Unity、UniTask、Luban 生成类型和文本模块的源文件，在 `GameClientTests.csproj` 里用 `<Compile Include=... Link=...>` 链接后写用例，界面类只做绑定、取值和播放。改这类逻辑后先跑它，再跑受影响的 PlayMode。PlayMode 只验界面、Prefab、动效和端到端联机，不用 PlayMode 断言能在 `GameClientTests` 验的逻辑。
 
 验证须绑定当前检出的 `GameUnity` 绝对路径。Editor 导入、编译、测试与写入串行执行。断开、目标不唯一、零用例或结果不完整时记录 `blocked` / `failed`。
 
