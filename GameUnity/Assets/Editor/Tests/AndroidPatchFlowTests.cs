@@ -470,22 +470,31 @@ namespace DGame.Tests
         }
 
         [Test]
-        public void StateThatStaysUnreadableIsNotTreatedAsCorrupt()
+        public void StateThatStaysUnreadableIsKeptAsideAndUpdatesGoOn()
         {
             InstallWithQuarantine();
+            string original = File.ReadAllText(StatePath);
             m_fx.Publish("r2", "b");
-            m_fx.SetEntry(4, "r2");
-            // 不让读，但允许改名与替换：当成损坏处理就会真的把记录换掉。
+            // 一直读不出，但能改名（坏块）：和内容解析不了一样处理，设备不会从此收不了更新。
             using (new FileStream(StatePath, FileMode.Open, FileAccess.Read, FileShare.Delete))
             {
-                var store = new PatchStore(m_fx.Store.Root, m_fx.Store.Scope);
-                Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True, "这次不知道有哪些版本，用内置版本启动");
-                Assert.That(store.Load().HighestGeneration, Is.EqualTo(3), "最高代次另存着，不归零");
-                Assert.That(Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.Failed), "不拿空记录覆盖");
-                Assert.That(store.CollectGarbage(PatchProtocol.BUILTIN), Is.Empty, "不知道要留哪些时不回收");
+                Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True, "没有版本记录，用内置版本启动");
+                Assert.That(m_fx.Store.Load().HighestGeneration, Is.EqualTo(3), "最高代次另存着，不归零");
+
+                m_fx.SetEntry(2, "r2");
+                var old = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
+                Assert.That(old.Kind, Is.EqualTo(PatchCheckKind.Failed));
+                Assert.That(old.Detail, Does.Contain("旧代次重放"));
+
+                m_fx.SetEntry(4, "r2");
+                var preparer = m_fx.NewPreparer();
+                var check = Run(preparer.CheckAsync(CancellationToken.None));
+                Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), $"之后照常收更新：{check.Detail}");
+                Prepare(preparer, check);
+                Assert.That(SelectTrial("r2").Commit(), Is.True);
+                Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r2"));
             }
-            AssertStateKept();
-            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"), "能读了照常用");
+            Assert.That(File.ReadAllText(StatePath + PatchStore.CORRUPT_SUFFIX), Is.EqualTo(original), "读不出的文件原样保留");
         }
 
         private string StatePath => Path.Combine(m_fx.Store.Root, "state.json");
