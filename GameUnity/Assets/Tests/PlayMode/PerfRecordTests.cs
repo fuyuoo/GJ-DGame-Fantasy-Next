@@ -200,6 +200,9 @@ public sealed class PerfRecordTests
         var watch = Stopwatch.StartNew();
         System.Threading.Thread.Sleep(400);
         double stall = watch.Elapsed.TotalMilliseconds;
+        yield return null;
+        // 引擎自己量的、含停顿的那一帧；机器忙时它会比停顿长不止一帧，所以拿它对照。
+        double engine = Time.unscaledDeltaTime * 1000;
         yield return WaitFor(() => Exists("m_rectResultPage"), "出结果页", 20);
         AssertRestored(session);
         foreach (string file in Files(records).Keys.Except(before))
@@ -208,9 +211,9 @@ public sealed class PerfRecordTests
         var segments = Segments();
         string idle = segments[(int)PerfRecordStep.Idle];
         double longest = double.Parse(Regex.Matches(idle, @"(\d+\.\d) ms").Last().Groups[1].Value, CultureInfo.InvariantCulture);
-        Debug.Log($"[PerfRecord] 停顿 {stall:0.0} ms，一帧 {frame:0.0} ms，量到 {longest:0.0} ms");
-        // 停顿所在的那一帧还有自己的工作量，多出的正好约一帧；留半帧给计时抖动。
-        Assert.That(longest, Is.InRange(stall - 0.1, stall + frame * 1.5), "最长停顿与人为停顿相差约一帧");
+        Debug.Log($"[PerfRecord] 停顿 {stall:0.0} ms，一帧 {frame:0.0} ms，引擎 {engine:0.0} ms，量到 {longest:0.0} ms");
+        Assert.That(longest, Is.GreaterThanOrEqualTo(stall - 0.1), "最长停顿包含人为停顿");
+        Assert.That(longest, Is.EqualTo(engine).Within(frame), "最长停顿与引擎量到的那一帧相差不超过一帧");
         string none = G.R(51000428);
         foreach (var step in new[] { PerfRecordStep.Backpack, PerfRecordStep.Shop })
             Assert.That(Regex.Matches(segments[(int)step], Regex.Escape(none)).Count, Is.EqualTo(5), $"{step} 没打开过，五项都不可用");
