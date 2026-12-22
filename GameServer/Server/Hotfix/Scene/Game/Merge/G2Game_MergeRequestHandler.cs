@@ -240,11 +240,19 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     /// <summary>服务器当前 Unix 秒。</summary>
     private static long ServerTime() => TimeHelper.Now / 1000; // TimeHelper.Now 为毫秒
 
+    /// <summary>开局与续接的快照：确认点、摘要和完整状态。</summary>
     private static InnerMergeSnapshot Snapshot(MergeGame game, long sequence)
+    {
+        var snapshot = ConfirmedPoint(game, sequence);
+        snapshot.State = game.SaveState();
+        return snapshot;
+    }
+
+    /// <summary>批次确认的快照：只有确认点和摘要，State 留空。客户端按摘要核对本地重放，不读状态。</summary>
+    private static InnerMergeSnapshot ConfirmedPoint(MergeGame game, long sequence)
     {
         var snapshot = InnerMergeSnapshot.Create();
         snapshot.ConfirmedSequence = sequence;
-        snapshot.State = game.SaveState();
         snapshot.Digest = game.ComputeStateDigest(sequence);
         return snapshot;
     }
@@ -255,7 +263,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         response.ExpectedSequence = sequence + 1;
         response.Rejections.Add(receipt.Rejection);
         response.Snapshot?.Dispose();
-        response.Snapshot = Snapshot(game, sequence);
+        response.Snapshot = ConfirmedPoint(game, sequence);
         foreach (var recorded in receipt.Events)
         {
             var item = InnerMergeEvent.Create();

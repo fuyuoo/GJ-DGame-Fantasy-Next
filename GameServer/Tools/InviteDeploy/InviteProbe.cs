@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Generated;
@@ -95,7 +94,7 @@ static class InviteProbe
             Console.WriteLine($"{prefix}开局目标：宿主 {Shown(hostVersion)}，{Target(opened.Target)}");
             if (opened.Status != MergePlayStatus.Success)
                 throw new InvalidOperationException($"开局状态 {opened.Status}（处置 {opened.Target?.Action}）");
-            Console.WriteLine($"PASS {prefix}开局：确认序号 {opened.Snapshot.ConfirmedSequence}，状态摘要 {Digest(opened.Snapshot.State)}");
+            Console.WriteLine($"PASS {prefix}开局：确认序号 {opened.Snapshot.ConfirmedSequence}，状态摘要 {Digest(opened.Snapshot)}");
             return (gate, opened);
         }
 
@@ -119,35 +118,37 @@ static class InviteProbe
             }
 
             // 棋盘上还有可合成的一对时，由 Headless 从当前存档生成并预期一次合成；
-            // 没有时改提交领取日奖励，用共享核心在同一存档上算出预期。两种都核对确认序号、结果、事件数和状态字节。
+            // 没有时改提交领取日奖励，用共享核心在同一存档上算出预期。两种都核对确认序号、结果、事件数和状态摘要：
+            // 批次确认不带状态字节，摘要覆盖全部状态字节，由预期状态在同一确认序号上算出。
             Stage("合成", 60);
+            var rules = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(ConfigSystem.DevelopmentConfigRoot)));
             string statePath = Path.Combine(runDir, $"probe-{confirmed}.txt");
             File.WriteAllText(statePath, Convert.ToBase64String(opened.Snapshot.State));
             Operation operation;
-            (MergeRejection Rejection, int Events, string State) expected;
+            (MergeRejection Rejection, int Events, byte[] State) expected;
             try
             {
                 var replay = MergeRpc.Headless(headless, statePath);
                 operation = replay.Input.Operations[0] with { Sequence = confirmed + 1 };
-                expected = (replay.Steps[0].Rejection, replay.Steps[0].Events.Length, replay.Steps[0].State.Saved);
+                expected = (replay.Steps[0].Rejection, replay.Steps[0].Events.Length, Convert.FromBase64String(replay.Steps[0].State.Saved));
             }
             catch (InvalidOperationException error)
             {
                 Console.WriteLine($"Headless 无法从当前存档生成合成（{error.Message}），改提交领取日奖励");
-                var rules = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(ConfigSystem.DevelopmentConfigRoot)));
                 var game = MergeGame.Restore(rules, opened.Snapshot.State);
                 operation = new Operation(confirmed + 1, game.State.LogicalTime, MergeCommandType.ClaimDayReward, 0, 0);
                 var outcome = game.Submit(MergeCommand.Create(operation.Kind, 0, 0, 0), operation.Sequence, operation.LogicalTime);
-                expected = (outcome.Rejection, outcome.Events.Length, Convert.ToBase64String(game.SaveState()));
+                expected = (outcome.Rejection, outcome.Events.Length, game.SaveState());
             }
 
             using var merged = await MergeRpc.Submit(gate, version, opened.Branch, operation);
             if (merged.Status != MergePlayStatus.Success || merged.Sequence != confirmed + 1 ||
                 !merged.Rejections.SequenceEqual([(int)expected.Rejection]) || merged.Events.Count != expected.Events ||
-                Convert.ToBase64String(merged.Snapshot.State) != expected.State)
+                merged.Snapshot?.ConfirmedSequence != merged.Sequence ||
+                merged.Snapshot.Digest != MergeGame.Restore(rules, expected.State).ComputeStateDigest(merged.Sequence))
                 throw new InvalidOperationException($"确认与预期不一致（状态 {merged.Status}，序号 {merged.Sequence}）");
             Console.WriteLine($"PASS 合成：{operation.Kind} 确认到序号 {merged.Sequence}，结果 {expected.Rejection}，" +
-                              $"事件 {merged.Events.Count} 条，与预期一致，状态摘要 {Digest(merged.Snapshot.State)}");
+                              $"事件 {merged.Events.Count} 条，与预期一致，状态摘要 {Digest(merged.Snapshot)}");
             if (mode != "relogin")
                 return;
 
@@ -160,8 +161,10 @@ static class InviteProbe
             var (again, reopened) = await Enter("重登");
             using (reopened)
             {
-                if (reopened.Snapshot.ConfirmedSequence != merged.Sequence || Digest(reopened.Snapshot.State) != Digest(merged.Snapshot.State))
-                    throw new InvalidOperationException($"重登确认点 {reopened.Snapshot.ConfirmedSequence} 与合成后的 {merged.Sequence} 或状态摘要不一致");
+                // 续接快照带完整状态：摘要等于合成确认的摘要，状态字节等于合成时的预期。
+                if (reopened.Snapshot.ConfirmedSequence != merged.Sequence || reopened.Snapshot.Digest != merged.Snapshot.Digest ||
+                    !reopened.Snapshot.State.AsSpan().SequenceEqual(expected.State))
+                    throw new InvalidOperationException($"重登确认点 {reopened.Snapshot.ConfirmedSequence} 与合成后的 {merged.Sequence} 或状态不一致");
             }
 
             again.Dispose();
@@ -264,7 +267,7 @@ static class InviteProbe
         Stage("原宿主再开局");
         using var again = await MergeRpc.Open(gate, version, host: hostVersion);
         if (again.Status != MergePlayStatus.Success || again.Branch != opened.Branch ||
-            again.Snapshot.ConfirmedSequence != opened.Snapshot.ConfirmedSequence || Digest(again.Snapshot.State) != Digest(opened.Snapshot.State))
+            again.Snapshot.ConfirmedSequence != opened.Snapshot.ConfirmedSequence || !again.Snapshot.State.AsSpan().SequenceEqual(opened.Snapshot.State))
             throw new InvalidOperationException($"原宿主再开局为状态 {again.Status}、确认序号 {again.Snapshot?.ConfirmedSequence}，与反例前不一致");
         Console.WriteLine($"PASS 原宿主再开局：分支、确认序号 {again.Snapshot.ConfirmedSequence} 与状态摘要和反例前一致（反例没有写档）");
     }
@@ -276,5 +279,6 @@ static class InviteProbe
         : $"服务端目标 发布号 {Shown(target.ReleaseId)}，代次 {target.Generation}，最低宿主 {Shown(target.MinHostVersion)}，" +
           $"规则 {target.PlayVersion}，处置 {target.Action}";
 
-    private static string Digest(byte[] state) => Convert.ToHexString(SHA256.HashData(state))[..16];
+    /// <summary>显示用：服务器下发的状态摘要前 16 位。</summary>
+    private static string Digest(CSMergeSnapshot snapshot) => snapshot.Digest[..16];
 }

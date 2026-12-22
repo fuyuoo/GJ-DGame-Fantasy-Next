@@ -131,19 +131,22 @@ static class InviteCheck
             Require(merged is { Status: MergePlayStatus.Success, Sequence: 1 } &&
                     merged.Rejections.SequenceEqual([(int)replay.Steps[0].Rejection]) && replay.Steps[0].Rejection == MergeRejection.None &&
                     merged.Events.Count == replay.Steps[0].Events.Length &&
-                    Convert.ToBase64String(merged.Snapshot.State) == replay.Steps[0].State.Saved,
+                    merged.Snapshot is { ConfirmedSequence: 1 } && merged.Snapshot.Digest == replay.Steps[0].State.Digest,
                 InviteScene, "受邀账号合成一次，确认与 Headless 一致");
 
-        // ── 内测禁用在线 GM：两条 GM 指令照常确认序号，均 GmNotAllowed、零事件、状态字节不变 ──
-        int piece = new TbMergePieceConfig(ConfigSystem.CreateLoader(Variable("DGAME_CONFIG_ROOT"))("tbmergepiececonfig")).dataList[0].Id;
+        // ── 内测禁用在线 GM：两条 GM 指令照常确认序号，均 GmNotAllowed、零事件、状态不变 ──
+        // 批次确认只带摘要：与合成后状态在序号 3 上的摘要相等即状态未变，随后重登再核对完整状态字节。
+        var tables = new Tables(ConfigSystem.CreateLoader(Variable("DGAME_CONFIG_ROOT")));
+        int piece = tables.TbMergePieceConfig.dataList[0].Id;
         var before = replay.Steps[0].State.Saved;
+        var unchangedDigest = MergeGame.Restore(MergeRuleTables.Load(tables), Convert.FromBase64String(before)).ComputeStateDigest(3);
         using (var gm = await MergeRpc.SubmitBatch(gate, version, opened.Branch,
                    new Operation(2, first.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
                    new Operation(3, first.LogicalTime, MergeCommandType.GmStoreReward, piece, 0)))
             Require(gm is { Status: MergePlayStatus.Success, Sequence: 3, ExpectedSequence: 4, Events.Count: 0 } &&
                     gm.Rejections.SequenceEqual([(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed]) &&
-                    gm.Snapshot is { ConfirmedSequence: 3 } && Convert.ToBase64String(gm.Snapshot.State) == before,
-                GmScene, "服务端直接收到 GmPutPiece 与 GmStoreReward：按序确认到 3，两条均 GmNotAllowed，零事件，快照状态字节不变");
+                    gm.Snapshot is { ConfirmedSequence: 3 } && gm.Snapshot.Digest == unchangedDigest,
+                GmScene, "服务端直接收到 GmPutPiece 与 GmStoreReward：按序确认到 3，两条均 GmNotAllowed，零事件，状态摘要不变");
 
         // 重登：重新认证后最近区服只有本账号的有效区服，旧分支恢复取得已确认进度。
         using (var again = await Call(authAddress, Login(invited, password)))
