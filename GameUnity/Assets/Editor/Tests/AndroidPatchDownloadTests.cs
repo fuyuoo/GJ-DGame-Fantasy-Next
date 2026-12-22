@@ -415,6 +415,30 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void UnreadableLocalFilesAreDownloadedInsteadOfFailingTheUpdate()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            var preparer = m_fx.NewPreparer("r1");
+            // 别的版本目录里可复用的文件读不出：不复用，照常下载。
+            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r1"), "mscorlib.rawfile"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var check = Run(preparer.CheckAsync(CancellationToken.None));
+                var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+                Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
+                Assert.That(outcome.Reused, Is.EqualTo(0));
+            }
+            // 候选目录里已有的文件读不出：列为要重新下载，不报检查失败。
+            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r2"), "ui.bundle"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var again = Run(preparer.CheckAsync(CancellationToken.None));
+                Assert.That(again.Kind, Is.EqualTo(PatchCheckKind.Download), again.Detail);
+                Assert.That(again.Missing.Select(f => f.Path), Is.EqualTo(new[] { "ui.bundle" }));
+            }
+        }
+
+        [Test]
         public void EntryPointingAtItsOwnWithdrawnReleaseIsNotACandidate()
         {
             // 这种候选永远登记不上；若仍报“需要下载”，文件齐全时启动流程会不经确认地反复重查。

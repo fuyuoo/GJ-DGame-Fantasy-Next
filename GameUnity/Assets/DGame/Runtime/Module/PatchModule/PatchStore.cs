@@ -549,14 +549,14 @@ namespace DGame.Patch
             {
                 return PatchProtocol.ReadVerifiedRelease(File.ReadAllBytes(path), Scope, release);
             }
-            catch (PatchException e)
+            catch (Exception e) when (e is PatchException || IsReadError(e))
             {
                 problems.Add(e.Message);
                 return null;
             }
         }
 
-        /// <summary>列出目录里缺失或长度、摘要不符的文件。</summary>
+        /// <summary>列出目录里缺失、读不出或长度、摘要不符的文件。</summary>
         public static List<string> FindDamaged(PatchRelease release, string dir)
         {
             var damaged = new List<string>();
@@ -570,11 +570,22 @@ namespace DGame.Patch
             return damaged;
         }
 
+        /// <summary>文件在且长度、摘要都对。在但读不出（坏块、无权限）也算不完整：启动退回别的版本，下载时重新下。</summary>
         public static bool IsIntact(string path, PatchFile file)
         {
-            var info = new FileInfo(path);
-            return info.Exists && info.Length == file.Length && PatchProtocol.Sha256File(path) == file.Sha256;
+            try
+            {
+                var info = new FileInfo(path);
+                return info.Exists && info.Length == file.Length && PatchProtocol.Sha256File(path) == file.Sha256;
+            }
+            catch (Exception e) when (IsReadError(e))
+            {
+                DLogger.Warning($"======== 补丁文件读不出，按不完整处理：{file.Path} {e.GetType().Name} ========");
+                return false;
+            }
         }
+
+        private static bool IsReadError(Exception e) => e is IOException || e is UnauthorizedAccessException;
 
         /// <summary>
         /// 回收：删掉待试、试用、当前可用、上个可用与本次运行版本之外的版本目录，以及残留的临时文件。返回删掉的目录名。

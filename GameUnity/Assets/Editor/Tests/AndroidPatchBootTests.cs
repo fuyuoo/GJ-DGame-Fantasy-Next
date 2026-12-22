@@ -370,6 +370,21 @@ namespace DGame.Tests
             Assert.That(boot.Reason, Does.Contain("r2 已隔离"));
         }
 
+        [TestCase("ui.bundle")]
+        [TestCase(PatchProtocol.MANIFEST_FILE)]
+        public void AndroidPatchBootFallsBackWhenAFileExistsButCannotBeRead(string file)
+        {
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r2"), file), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+                Assert.That(boot.Release, Is.EqualTo("r1"), "读不出按不完整处理，退回完好的版本");
+                Assert.That(boot.Reason, Does.Contain("r2 不完整"));
+            }
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r2"), "能读了照常用");
+        }
+
         [Test]
         public void AndroidPatchBootStartupTextsShipWithThePackage()
         {
