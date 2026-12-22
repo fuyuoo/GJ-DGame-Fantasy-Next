@@ -161,8 +161,15 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             await database.Save(save);
         }
 
-        foreach (var (sequence, receipt) in confirmations)
-            Confirm(response, sequence, receipt);
+        foreach (var (_, receipt) in confirmations)
+            AppendResult(response, receipt);
+        if (confirmations.Count > 0)
+        {
+            var (sequence, receipt) = confirmations[^1];
+            response.Sequence = sequence;
+            response.ExpectedSequence = sequence + 1;
+            response.Snapshot = ConfirmedPoint(sequence, receipt.Digest);
+        }
         response.Status = (int)status;
         if (status == MergePlayStatus.SequenceGap)
             response.ExpectedSequence = save.ConfirmedSequence + 1;
@@ -259,13 +266,9 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         return snapshot;
     }
 
-    private static void Confirm(G2Game_MergeResponse response, long sequence, MergeCommandReceipt receipt)
+    private static void AppendResult(G2Game_MergeResponse response, MergeCommandReceipt receipt)
     {
-        response.Sequence = sequence;
-        response.ExpectedSequence = sequence + 1;
         response.Rejections.Add(receipt.Rejection);
-        response.Snapshot?.Dispose();
-        response.Snapshot = ConfirmedPoint(sequence, receipt.Digest);
         foreach (var recorded in receipt.Events)
         {
             var item = InnerMergeEvent.Create();
