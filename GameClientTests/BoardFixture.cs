@@ -125,6 +125,7 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     public bool SkipBubbleConfirmation { get; set; }
     public bool CanRetry { get; set; }
     public int PendingCount { get; set; }
+    public bool SyncDelayed { get; set; }
     public bool? NeedsReplay { get; set; }
     public string Notice { get; set; }
 

@@ -48,6 +48,8 @@ namespace GameLogic
         void Retry();
         /// <summary>已在本地生效、还没有得到确认的指令数。</summary>
         int PendingCount { get; }
+        /// <summary>连接正常，但有操作等确认超过了配置的时长；随时间变化，不发事件。</summary>
+        bool SyncDelayed { get; }
         /// <summary>最近一次恢复是否丢掉了未确认的操作，需要玩家重做；恢复后不需要提示的会话为空。</summary>
         bool? NeedsReplay { get; }
         /// <summary>会话自己要显示的一句提示（读档、保存、清空的结果）；没有时为空。</summary>

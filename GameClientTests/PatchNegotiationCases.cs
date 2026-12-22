@@ -9,8 +9,48 @@ internal static class PatchNegotiationCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(PatchNegotiationStatusLinesNameEachDisposition), PatchNegotiationStatusLinesNameEachDisposition),
-        (nameof(SyncStatusLinesShowThePendingCount), SyncStatusLinesShowThePendingCount)
+        (nameof(SyncStatusLinesShowThePendingCount), SyncStatusLinesShowThePendingCount),
+        (nameof(SyncWaitTimesTheOldestPendingCommand), SyncWaitTimesTheOldestPendingCommand),
+        (nameof(SlowSyncShowsThePendingCountUntilConfirmed), SlowSyncShowsThePendingCountUntilConfirmed)
     ];
+
+    /// <summary>按最早一条待确认操作计时，时限取配置：确认后改按下一条，全部确认后不再计时。</summary>
+    private static void SyncWaitTimesTheOldestPendingCommand()
+    {
+        foreach (double limit in new[] { 1.0, 5.0 })
+        {
+            var wait = new MergeSyncWait();
+            Check.True(!wait.Exceeds(limit, 100), "没有待确认");
+            wait.Track(1, 100);
+            wait.Track(2, 100 + limit / 2);
+            Check.True(!wait.Exceeds(limit, 100 + limit), $"没有超过 {limit} 秒");
+            Check.True(wait.Exceeds(limit, 100.1 + limit), $"第一条超过 {limit} 秒");
+            wait.Track(1, 100.1 + limit);
+            Check.True(!wait.Exceeds(limit, 100.1 + limit), "第一条确认后按第二条算");
+            Check.True(wait.Exceeds(limit, 100.1 + limit * 1.5), "第二条也超过了");
+            wait.Track(0, 100.1 + limit * 1.5);
+            Check.True(!wait.Exceeds(limit, 200), "全部确认");
+        }
+    }
+
+    /// <summary>连接正常时，同步变慢的那一帧起说明行显示待同步数量，存完恢复原来的说明。</summary>
+    private static void SlowSyncShowsThePendingCountUntilConfirmed()
+    {
+        var board = new Board(ControlledRules.Build(2, "11B 0E"));
+        board.Logic.Tap(0);
+        string before = board.View.Data.Description;
+        board.Session.PendingCount = 2;
+        board.Logic.OnBoardChanged(board.Session);
+        board.Tick();
+        Check.Equal(before, board.View.Data.Description, "还没有变慢时不显示");
+        board.Session.SyncDelayed = true;
+        board.Tick();
+        Check.Equal("#51000032(2)", board.View.Data.Description, "变慢后显示待同步数量");
+        board.Session.PendingCount = 0;
+        board.Session.SyncDelayed = false;
+        board.Logic.OnBoardChanged(board.Session);
+        Check.Equal(before, board.View.Data.Description, "全部确认后消失");
+    }
 
     /// <summary>等待确认和恢复失败时，说明行都带上待同步数量，数量变化后跟着更新（spec #520）。</summary>
     private static void SyncStatusLinesShowThePendingCount()

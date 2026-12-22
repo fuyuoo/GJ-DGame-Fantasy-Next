@@ -1836,6 +1836,7 @@ public sealed partial class OnlineMergeBoardTests
         private readonly string m_savedAddress;
         private readonly int m_savedPort;
         private readonly bool m_savedInviteOnly;
+        private readonly int m_savedSyncHintDelay;
         private readonly bool m_savedConsent;
         private readonly bool m_savedLogging;
         private readonly float m_savedTimeScale;
@@ -1935,6 +1936,8 @@ public sealed partial class OnlineMergeBoardTests
         public MergeNetworkKind Network = MergeNetworkKind.Wifi;
         /// <summary>系统时间比真实时间快多少，用来模拟在后台待了多久。</summary>
         public TimeSpan ClockSkew;
+        /// <summary>改客户端配置里显示“正在同步”的时长（毫秒），结束时还原。</summary>
+        public int SyncHintDelay { set => m_config.SyncHintDelay = value; }
         /// <summary>最近一次点“进入游戏”、最近一条指令被本地接受、积压最近一次清空的时刻（真实秒）。</summary>
         public double EnterClickedAt { get; private set; }
         public double CommittedAt { get; private set; }
@@ -1949,6 +1952,7 @@ public sealed partial class OnlineMergeBoardTests
             m_savedAddress = m_config.AuthenticationAddress;
             m_savedPort = m_config.AuthenticationPort;
             m_savedInviteOnly = m_config.InviteOnly;
+            m_savedSyncHintDelay = m_config.SyncHintDelay;
             Auth = QuickAuthSaveData.Get;
             LoginData = LoginDataMgr.Instance;
             m_savedConsent = LoginData.IsAgreeUserPrivacy;
@@ -2262,6 +2266,7 @@ public sealed partial class OnlineMergeBoardTests
             m_config.AuthenticationAddress = m_savedAddress;
             m_config.AuthenticationPort = m_savedPort;
             m_config.InviteOnly = m_savedInviteOnly;
+            m_config.SyncHintDelay = m_savedSyncHintDelay;
             Auth.Uid = null;
             LoginData.SetAgreeUserPrivacy(m_savedConsent);
             LoginNetMgr.Instance.ReturnToLogin();

@@ -6,6 +6,7 @@ using DGame.Patch;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Tasks;
+using GameProto;
 
 namespace GameLogic
 {
@@ -17,6 +18,7 @@ namespace GameLogic
         // 与 GM 面板的入口（GmCmdHandler）同一条件 ClientGM.OnlineAllowed：开发环境且非内测时本地照常预测 GM 指令；
         // 内测和正式包在预测前拒绝，不进待确认。服务器不在开发环境时也会拒绝，重放对不上，按数据不一致恢复快照。
         private readonly MergeConfirmationLedger m_ledger = new(ClientGM.OnlineAllowed);
+        private readonly MergeSyncWait m_syncWait = new();
         private readonly MergeSwitchTracker m_switches = new();
         // 第几条 Gate 连接：每次断开后递增，切换通知按连接去重。
         private int m_connection;
@@ -53,6 +55,8 @@ namespace GameLogic
         public MergeRules Rules { get; } = MergeBoardTables.Rules;
         public EMergeSessionStatus Status { get; private set; }
         public int PendingCount => m_ledger.PendingCount;
+        public bool SyncDelayed => Status == EMergeSessionStatus.Ready &&
+            m_syncWait.Exceeds(TbFuncParamConfig.SyncHintDelay / 1000.0, UnityEngine.Time.realtimeSinceStartupAsDouble);
         public bool? NeedsReplay { get; private set; } = false;
         public string Notice => null;
         public bool SkipBubbleConfirmation { get; set; }
@@ -118,6 +122,7 @@ namespace GameLogic
             rejection = outcome.Rejection;
             if (outcome.Accepted)
             {
+                TrackSyncWait();
                 var events = GameEvent.Get<IMergeBoardEvent>();
                 events.OnMergeBoardCommitted(this, new MergeCommitted(command, outcome.Events, m_ledger.State));
                 events.OnMergeBoardChanged(this);
@@ -125,6 +130,8 @@ namespace GameLogic
             SendPending().Coroutine();
             return true;
         }
+
+        private void TrackSyncWait() => m_syncWait.Track(m_ledger.PendingCount, UnityEngine.Time.realtimeSinceStartupAsDouble);
 
         private async FTask SendPending()
         {
@@ -210,6 +217,7 @@ namespace GameLogic
                         continue;
                     }
 
+                    TrackSyncWait();
                     m_backoff.Reset();
                     m_confirmedDigest = response.Snapshot.Digest;
                     GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
@@ -315,6 +323,7 @@ namespace GameLogic
 
             var (replaced, needsReplay, latest) = m_ledger.Adopt(confirmed, response.Snapshot.ConfirmedSequence,
                 response.Snapshot.Digest);
+            TrackSyncWait();
             NeedsReplay = needsReplay;
             m_confirmedDigest = response.Snapshot.Digest;
             // 每次打开玩法都用服务器时间重新对时，之后的指令时间从这里按本机单调时钟前进。

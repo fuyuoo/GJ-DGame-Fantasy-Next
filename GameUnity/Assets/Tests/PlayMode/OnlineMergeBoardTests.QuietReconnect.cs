@@ -168,6 +168,38 @@ public sealed partial class OnlineMergeBoardTests
         yield return AssertRecoveredQuietly(online, 0, 10, later);
     }
 
+    /// <summary>连接正常但确认迟迟不来：超过配置的时长才显示待同步数量，确认后消失；很快就确认的操作从头到尾不显示。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SlowConfirmationShowsThePendingCount([Values(600, 1500)] int delay) =>
+        Run(PlayOnline(online => ConfirmSlowly(online, delay)));
+
+    private static IEnumerator ConfirmSlowly(OnlineFixture online, int delay)
+    {
+        const string hint = "正在同步（待同步 1）";
+        online.SyncHintDelay = delay;
+        yield return LoginWithAnEmptyCell(online);
+        var session = online.BoardSession;
+        var (at, empty) = FirstMove(session);
+        yield return PlayMove(online, at, empty);
+        while (session.PendingCount > 0)
+        {
+            Assert.That(Feedback(), Does.Not.Contain("正在同步"), "很快就确认");
+            yield return null;
+        }
+        Assert.That(online.SyncedAt - online.CommittedAt, Is.LessThan(delay / 1000.0));
+
+        online.HoldFirstConfirmation = true;
+        yield return PlayMove(online, empty, at);
+        yield return WaitFor(() => Feedback() == hint, "超过时长后显示待同步数量", 3);
+        Assert.That(Time.realtimeSinceStartupAsDouble - online.CommittedAt, Is.InRange(delay / 1000.0, delay / 1000.0 + 0.2));
+        Assert.That(GameClient.Instance.IsStatusEnter, Is.True, "连接一直正常");
+        Release(ref online.HeldConfirmation);
+        yield return WaitFor(() => session.PendingCount == 0, "收到确认", 1);
+        yield return null;
+        Assert.That(Feedback(), Does.Not.Contain("正在同步"), "确认后消失");
+        yield return AssertSettledOnce(online);
+    }
+
     private static IEnumerator LoginWithAnEmptyCell(OnlineFixture online)
     {
         yield return online.Login();

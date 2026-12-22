@@ -125,6 +125,10 @@ public partial class TbFuncParamConfig
     /// 开场视频“跳过”按钮延迟出现时间(毫秒)
     /// </summary>
      public static int OpeningVideoSkipDelay => Instance._data.OpeningVideoSkipDelay;
+    /// <summary>
+    /// 连接正常时，操作超过多久还没确认就在状态栏显示“正在同步”(毫秒)
+    /// </summary>
+     public static int SyncHintDelay => Instance._data.SyncHintDelay;
     
     public void ResolveRef(Tables tables)
     {

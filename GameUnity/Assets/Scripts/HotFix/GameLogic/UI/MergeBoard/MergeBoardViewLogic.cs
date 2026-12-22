@@ -131,6 +131,8 @@ namespace GameLogic
         private string m_notice;
         // 上一次显示用的逻辑时间（秒）；逻辑时间走到新的一秒才更新倒计时。
         private long m_shownTime;
+        // 上一次整体重算时会话是否同步得慢；变化了就重算状态文字。
+        private bool m_syncDelayed;
         // 下一个时间驱动的变化点（体力恢复、最早的充能结束、最早的气泡到期、下一个业务日起点），每次整体重算时求出；
         // 还没有按棋盘状态重算过时为最小值，有状态后的第一次计时就整体重算。
         private long m_nextChange = long.MinValue;
@@ -308,6 +310,7 @@ namespace GameLogic
             data.BagHintPiece = bagHintPiece;
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
+            m_syncDelayed = m_session.SyncDelayed;
             string status = StatusText();
             if (!string.IsNullOrEmpty(status))
                 data.Description = status;
@@ -370,7 +373,7 @@ namespace GameLogic
         /// <summary>
         /// 每帧调用。上一次整体重算（或打开商城）后先判一次空闲提交（每帧最多提交一条）。
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
-        /// 到达下一个变化点时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
+        /// 到达下一个变化点，或会话开始、不再同步得慢时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
         /// （见 <see cref="MergeAttractWatch.Check"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
         /// </summary>
         /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
@@ -399,6 +402,12 @@ namespace GameLogic
             }
             else
                 m_attract.Interrupt();
+
+            if (m_session.SyncDelayed != m_syncDelayed)
+            {
+                Refresh();
+                return;
+            }
 
             long now = m_session.LogicalTime;
             if (now == m_shownTime)
@@ -1214,6 +1223,7 @@ namespace GameLogic
             EMergeSessionStatus.Recovering => m_texts.Text(TEXT_RECOVERING),
             EMergeSessionStatus.RecoveryFailed => m_texts.Text(TEXT_RECOVERY_FAILED, m_session.PendingCount),
             EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => m_texts.Text(TEXT_OPENING),
+            _ when m_syncDelayed => m_texts.Text(TEXT_AWAITING_RETRY, m_session.PendingCount),
             _ => m_session.Notice ?? m_notice
         };
     }
