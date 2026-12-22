@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading;
 using DGame.SharedGameplay;
 using Fantasy;
@@ -15,8 +16,8 @@ using UnityEngine.TestTools;
 using static OfflineMergeBoardTests;
 
 /// <summary>
-/// 弱网（spec #520，#521）：先核对中转自身的延迟、丢包、断网和切网，再经它量出三档下的单步确认、登录、切网恢复耗时。
-/// 只量不判合格线；一步操作指把一枚棋子拖到空格，上一步确认后再做下一步。
+/// 弱网（spec #520，#521）：先核对中转自身的延迟、丢包、断网和切网，再经它量出三档下的单步确认、登录、切网恢复耗时，
+/// 另有不加弱网的本机对照（<see cref="WeakNetGrade.Local"/>，只量单步确认和登录）。只量不判合格线；一步操作指把一枚棋子拖到空格，上一步确认后再做下一步。
 /// 用例受真实网络延迟、确认期限和重连间隔限制，多数超过 20 秒；<c>[Timeout]</c> 按满次数写。
 /// </summary>
 public sealed partial class OnlineMergeBoardTests
@@ -42,11 +43,13 @@ public sealed partial class OnlineMergeBoardTests
         Run(PlayOnline(online => MeasureLogins(online, grade), WeakNetProfile.Of(grade)));
 
     [UnityTest, Timeout(600_000)]
-    public IEnumerator WeakNetProfilesReportTheirSwitchTimings([Values] WeakNetGrade grade) =>
+    public IEnumerator WeakNetProfilesReportTheirSwitchTimings(
+        [Values(WeakNetGrade.Good, WeakNetGrade.Mid, WeakNetGrade.Poor)] WeakNetGrade grade) =>
         Run(PlayOnline(online => MeasureSwitches(online, grade, expired: false), WeakNetProfile.Of(grade)));
 
     [UnityTest, Timeout(600_000)]
-    public IEnumerator WeakNetProfilesReportTheirExpiredSwitchTimings([Values] WeakNetGrade grade) =>
+    public IEnumerator WeakNetProfilesReportTheirExpiredSwitchTimings(
+        [Values(WeakNetGrade.Good, WeakNetGrade.Mid, WeakNetGrade.Poor)] WeakNetGrade grade) =>
         Run(PlayOnline(online => MeasureSwitches(online, grade, expired: true), WeakNetProfile.Of(grade)));
 
     [UnityTest, Timeout(180_000)]
@@ -317,6 +320,7 @@ public sealed partial class OnlineMergeBoardTests
         private readonly string m_name;
         private readonly List<double> m_samples = new();
         private readonly List<string> m_notes = new();
+        private readonly MachineCpu m_cpu = new();
 
         public WeakNetReport(string metric, WeakNetGrade grade) => m_name = $"{metric}-{grade}";
 
@@ -331,12 +335,35 @@ public sealed partial class OnlineMergeBoardTests
             m_samples.Add(sample);
             var sorted = m_samples.OrderBy(value => value).ToArray();
             string summary = $"{m_name} n={sorted.Length} 中位={Median(sorted):0.000} " +
-                             $"P95={sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1]:0.000} 最大={sorted[^1]:0.000}";
+                             $"P95={sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1]:0.000} 最大={sorted[^1]:0.000} 整机CPU均值={m_cpu.AveragePercent():0}%";
             Debug.Log($"[WeakNet] {summary}");
             if (FullCount)
                 File.WriteAllLines($"{WEAK_NET_DIRECTORY}/{m_name}.txt",
                     new[] { summary, "样本 " + string.Join(" ", m_samples.Select(value => value.ToString("0.000"))) }.Concat(m_notes));
         }
+    }
+
+    /// <summary>从创建到读取之间的整机 CPU 平均占用（含本机其他进程），用来判断量的时候机器忙不忙。只支持 Windows。</summary>
+    private sealed class MachineCpu
+    {
+        private readonly (long Idle, long Total) m_start = Read();
+
+        public double AveragePercent()
+        {
+            var now = Read();
+            return 100.0 * (1 - (double)(now.Idle - m_start.Idle) / Math.Max(1, now.Total - m_start.Total));
+        }
+
+        private static (long Idle, long Total) Read()
+        {
+            if (!GetSystemTimes(out long idle, out long kernel, out long user))
+                throw new System.ComponentModel.Win32Exception();
+            // 内核时间已包含空闲时间。
+            return (idle, kernel + user);
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
     }
 
     /// <summary>把收到的 UDP 包原样发回，独立线程，不受帧率影响。</summary>

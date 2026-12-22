@@ -8,6 +8,8 @@ using System.Threading;
 /// <summary>弱网档位（spec #520「弱网怎么重复模拟」）。</summary>
 public enum WeakNetGrade
 {
+    /// <summary>对照：同样经过中转，不加延迟、抖动和丢包。</summary>
+    Local,
     Good,
     Mid,
     Poor
@@ -31,6 +33,7 @@ internal sealed class WeakNetProfile
 
     public static WeakNetProfile Of(WeakNetGrade grade) => grade switch
     {
+        WeakNetGrade.Local => Clean,
         WeakNetGrade.Good => new(50, 0.2, 0.01, 0.01),
         WeakNetGrade.Mid => new(100, 0.2, 0.03, 0.03),
         WeakNetGrade.Poor => new(150, 0.2, 0.05, 0.05),

@@ -160,14 +160,16 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 `WeakNet` 用例让认证和 Gate 都经过测试程序集里的 UDP 中转（`WeakNetRelay.cs`），模拟延迟、抖动、丢包、断网和切网，不装软件、不改系统网络；随机种子固定。三档参数在 `WeakNetProfile.Of`，合格线见 spec #520，用例只量不判。
 
 - **单次模式**（缺省，约 5 分钟）：每项各跑 1 次，用来确认用例可用，数据只打 `[WeakNet]` 日志（本线 Editor 的 `-logFile`）。
-- **满次数**：先建目录 `GameUnity/Library/DGame.MergeBoard.WeakNet/`，每档跑 100 步操作、5 次登录、授权有效与过期各 5 次切网。预计约 13 分钟（按 #521 时的恢复耗时推算），在缺省总期限内，不用带 `-TimeoutSeconds`。机器上有别的门槛或构建在跑时量出的延迟不可信。
+- **满次数**：先建目录 `GameUnity/Library/DGame.MergeBoard.WeakNet/`，每档跑 100 步操作、5 次登录、授权有效与过期各 5 次切网；另有不加弱网的本机对照（`Local`，同样经过中转），只量操作和登录，不设合格线。预计约 14 分钟（按 #521 时的恢复耗时推算），在缺省总期限内，不用带 `-TimeoutSeconds`。机器上有别的门槛或构建在跑时量出的延迟不可信。
 
 ```powershell
 New-Item -ItemType Directory -Force GameUnity/Library/DGame.MergeBoard.WeakNet | Out-Null
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "WeakNet"
+# 只重量一档（Local、Good、Mid、Poor，后三档各约 4 分钟）；只重量一项时写 "StepTimings(Poor)" 等
+pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "Timings(Poor)"
 ```
 
-数据写进该目录的 `<指标>-<档位>.txt`：首行是次数、中位数、95 分位和最大值（秒），之后是全部样本和备注（如确认停住后点了重试）；每得到一个样本写一次。指标有 `steps`（落子到确认）、`login`（点“进入游戏”到棋盘可操作）、`switch` 与 `switch-expired`（更换端口到积压全部确认，授权有效与过期）、`backlog`（首条确认不来、不点重试时的积压条数）。量完移走数据并删掉该目录，否则之后的全量门槛也会跑满次数。
+每个指标、每个档位各一个文件，重量只覆盖自己那一份：`<指标>-<档位>.txt` 首行是次数、中位数、95 分位、最大值（秒）和量取期间的整机 CPU 平均占用（含其他进程），之后是全部样本和备注（如确认停住后点了重试）；每得到一个样本写一次。指标有 `steps`（落子到确认）、`login`（点“进入游戏”到棋盘可操作）、`switch` 与 `switch-expired`（更换端口到积压全部确认，授权有效与过期）、`backlog`（首条确认不来、不点重试时的积压条数）。量完移走数据并删掉该目录，否则之后的全量门槛也会跑满次数。
 
 其他用例要断网或切网时，用 `PlayOnline(场景, WeakNetProfile.Clean)`（不延迟、不丢包）或某一档启用中转，再调 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。不传档位时直连隔离服务，`online.Net` 为空。
 
