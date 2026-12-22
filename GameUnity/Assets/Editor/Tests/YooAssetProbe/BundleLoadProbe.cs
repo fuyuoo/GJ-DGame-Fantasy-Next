@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Reflection;
+using System.Text;
 using YooAsset;
 
 namespace DGame.Tests
@@ -39,8 +41,58 @@ namespace DGame.Tests
         public void Update() => m_operation.UpdateOperation();
 
         public void Unload() => m_operation.Result?.UnloadBundleFile();
+    }
 
-        public static object Parameter(FileSystemParameters parameters, string name) =>
-            parameters.CreateParameters.TryGetValue(name, out var value) ? value : null;
+    /// <summary>内置基线的解包缓存：放进受控的临时目录，写好条目后跑真实的初始化，看哪些条目留下（#301）。</summary>
+    public sealed class UnpackCacheProbe : IDisposable
+    {
+        private const string PACKAGE = "UnpackCacheProbe";
+        private readonly string m_root = Path.Combine(Path.GetTempPath(), "dgame-unpack-cache-" + Guid.NewGuid().ToString("N"));
+        private readonly IFileSystem m_fileSystem;
+        private FSInitializeFileSystemOperation m_operation;
+
+        public UnpackCacheProbe(FileSystemParameters parameters)
+        {
+            parameters.AddParameter(FileSystemParametersDefine.UNPACK_FILE_SYSTEM_ROOT, m_root);
+            // Editor 里没有随包资源目录清单，与缓存校验无关
+            parameters.AddParameter(FileSystemParametersDefine.DISABLE_CATALOG_FILE, true);
+            m_fileSystem = parameters.CreateFileSystem(PACKAGE);
+        }
+
+        public bool IsDone => m_operation.IsDone;
+        public bool Succeeded => m_operation.Status == EOperationStatus.Succeed;
+        public string Error => m_operation.Error;
+
+        /// <summary>写一个缓存条目：信息文件按 recorded 记 CRC 与大小，数据文件放 actual。</summary>
+        public void Write(string bundleGuid, string recorded, string actual)
+        {
+            string dir = EntryDir(bundleGuid);
+            Directory.CreateDirectory(dir);
+            byte[] bytes = Encoding.UTF8.GetBytes(recorded);
+            new DefaultCacheFileSystem().WriteBundleInfoFile(Path.Combine(dir, DefaultCacheFileSystemDefine.BundleInfoFileName), HashUtility.BytesCRC32Value(bytes), bytes.Length);
+            File.WriteAllBytes(Path.Combine(dir, DefaultCacheFileSystemDefine.BundleDataFileName), Encoding.UTF8.GetBytes(actual));
+        }
+
+        public void StartInitialize()
+        {
+            m_operation = m_fileSystem.InitializeFileSystemAsync();
+            m_operation.StartOperation();
+        }
+
+        public void Update() => m_operation.UpdateOperation();
+
+        public bool Contains(string bundleGuid) => Directory.Exists(EntryDir(bundleGuid));
+
+        public void Dispose()
+        {
+            OperationSystem.ClearPackageOperation(PACKAGE);
+            if (Directory.Exists(m_root))
+            {
+                Directory.Delete(m_root, true);
+            }
+        }
+
+        private string EntryDir(string bundleGuid) =>
+            Path.Combine(m_root, DefaultUnpackFileSystemDefine.SaveBundleFilesFolderName, bundleGuid.Substring(0, 2), bundleGuid);
     }
 }

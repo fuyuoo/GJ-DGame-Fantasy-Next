@@ -326,11 +326,23 @@ namespace DGame.Tests
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"), "下次启动退回上个可用版本");
         }
 
-        [Test]
-        public void BuiltinVersionChecksTheUnpackCacheByContent()
+        [UnityTest]
+        public IEnumerator BuiltinVersionChecksTheUnpackCacheByContent()
         {
-            var parameters = PatchFileSystem.CreateBootParameters(new FileOffsetDecryption(), null);
-            Assert.That(BundleLoadProbe.Parameter(parameters, FileSystemParametersDefine.FILE_VERIFY_LEVEL), Is.EqualTo(EFileVerifyLevel.High));
+            using (var cache = new UnpackCacheProbe(PatchFileSystem.CreateBootParameters(new FileOffsetDecryption(), null)))
+            {
+                cache.Write("aa01", "content", "content");
+                cache.Write("bb02", "content", "c0ntent");
+                cache.StartInitialize();
+                for (int frame = 0; frame < 600 && !cache.IsDone; frame++)
+                {
+                    cache.Update();
+                    yield return null;
+                }
+                Assert.That(cache.Succeeded, Is.True, cache.Error);
+                Assert.That(cache.Contains("aa01"), Is.True, "完好的缓存保留");
+                Assert.That(cache.Contains("bb02"), Is.False, "大小没变、内容坏了的缓存被清掉，之后重新解包");
+            }
         }
 
         [UnityTest]
