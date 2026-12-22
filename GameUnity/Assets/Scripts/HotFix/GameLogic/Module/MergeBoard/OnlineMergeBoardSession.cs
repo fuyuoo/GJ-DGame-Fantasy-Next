@@ -251,6 +251,14 @@ namespace GameLogic
                     if (timedOut)
                         continue;
 
+                    // 途中断线时空结果先到、断开通知随后才到：让出一帧，断线由重连补发，不计入退避。
+                    if (message == null)
+                    {
+                        await UniTask.Yield();
+                        if (m_disposed || Status != EMergeSessionStatus.Ready || branch != m_branch)
+                            return;
+                    }
+
                     if (message is not G2C_MergeCommandResponse { ErrorCode: 0 } response)
                     {
                         ResendAfterBackoff().Coroutine();

@@ -244,6 +244,58 @@ public sealed partial class OnlineMergeBoardTests
         yield return AssertSettledOnce(online, opening);
     }
 
+    /// <summary>写档连续失败、正等着重发时断网：恢复后立即按原序号续发，断线前的那次等待作废，不多发。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator FailedSavesThenOfflineResumeOnce() => Run(PlayOnline(GoOfflineWhileSavesFail));
+
+    private static IEnumerator GoOfflineWhileSavesFail(OnlineFixture online)
+    {
+        yield return LoginWithAnEmptyCell(online);
+        var session = online.BoardSession;
+        int confirmed = online.Commits.Count, gates = online.GateLogins, restores = online.Restores;
+        var (at, empty) = FirstMove(session);
+        online.SavesDown = true;
+        yield return PlayMove(online, at, empty);
+        yield return WaitFor(() => online.SaveFailedAt.Count == 3, "第 3 次失败，等 4 秒再重发", 10);
+        int batch = online.Batches.Count;
+        online.HoldOffline();
+        yield return PlayMove(online, empty, at);
+        Assert.That(Feedback(), Does.Contain("待同步 2"), "断网后照常操作");
+        online.SavesDown = false;
+        online.Net.GoOnline();
+        online.Network = MergeNetworkKind.Mobile;
+        yield return WaitFor(() => session.Status == EMergeSessionStatus.Ready && session.PendingCount == 0, "恢复后立即续发", 5);
+        yield return new WaitForSecondsRealtime(4);
+        Assert.That(online.Batches.Skip(batch).SelectMany(item => item.Commands).Select(command => command.Sequence),
+            Is.EqualTo(new[] { confirmed + 1L, confirmed + 2L }), "按原序号各发一次");
+        Assert.That(online.GateLogins, Is.EqualTo(gates + 1));
+        Assert.That(online.Restores, Is.EqualTo(restores), "没有整页恢复");
+        yield return AssertSettledOnce(online);
+    }
+
+    /// <summary>一批在途时断线不算存档失败：之后第一次真正失败仍从 1 秒重发。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator FailedSavesIntervalIgnoresDroppedBatches() => Run(PlayOnline(DropABatchThenFailASave));
+
+    private static IEnumerator DropABatchThenFailASave(OnlineFixture online)
+    {
+        yield return LoginWithAnEmptyCell(online);
+        var (at, empty) = FirstMove(online.BoardSession);
+        online.Net.Gate.HoldReplies = true;
+        yield return PlayMove(online, at, empty);
+        yield return WaitFor(() => !GameClient.Instance.IsStatusEnter, "一批在途时断线", (float)RPC_DEADLINE_SECONDS);
+        online.Net.Gate.HoldReplies = false;
+        yield return WaitForSynced(online);
+
+        int batch = online.Batches.Count;
+        online.FailSaves = 1;
+        yield return PlayMove(online, empty, at);
+        yield return WaitFor(() => online.Batches.Count == batch + 2, "失败后重发", 5);
+        Assert.That(online.SentAt[batch + 1] - online.SaveFailedAt[0], Is.InRange(0.9, 1.8), "第一次失败后的重发间隔");
+        yield return WaitForSynced(online);
+        yield return AssertSettledOnce(online);
+    }
+
     /// <summary>真实服务器回“不支持的指令”或“序号不合法”：只发这一次，按快照恢复并提示重做，下一步沿用同一序号照常同步。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator PermanentRejectionRestoresWithoutResending() => Run(PlayOnline(RejectPermanently));
