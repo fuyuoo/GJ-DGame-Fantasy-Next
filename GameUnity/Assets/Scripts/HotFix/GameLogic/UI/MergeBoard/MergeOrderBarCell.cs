@@ -277,7 +277,7 @@ namespace GameLogic
         private async UniTaskVoid LoadRole(int orderId)
         {
             m_feedbackPending = false;
-            var role = MergeOrderRoles.Of(orderId);
+            var role = MergeOrderRoleConfigMgr.Instance.Of(orderId);
             if (role == null)
             {
                 m_role.Clear();

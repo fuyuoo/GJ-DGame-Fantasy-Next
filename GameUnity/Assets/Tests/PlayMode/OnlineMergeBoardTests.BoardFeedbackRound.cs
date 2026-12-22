@@ -157,7 +157,7 @@ public sealed partial class OnlineMergeBoardTests
             config.HapticsEnabled = haptics;
             yield return FreeOneCell(online, special, charge);
             yield return SelectEmitter(charge);
-            using var scope = MergeFeedbackOutput.OverrideForTests(OfflineMergeBoardTests.Feedback(config));
+            using var scope = BoardFeedbackConfigMgr.OverrideForTests(OfflineMergeBoardTests.Feedback(config));
             mark = log.Mark();
             int vibrations = log.Vibrations.Count;
             yield return Tap(charge);
@@ -190,7 +190,7 @@ public sealed partial class OnlineMergeBoardTests
         missing.EmitSound = SOUND_MERGE_15;
         yield return FreeOneCell(online, special, charge);
         yield return SelectEmitter(charge);
-        using (MergeFeedbackOutput.OverrideForTests(OfflineMergeBoardTests.Feedback(missing)))
+        using (BoardFeedbackConfigMgr.OverrideForTests(OfflineMergeBoardTests.Feedback(missing)))
         {
             mark = log.Mark();
             yield return Tap(charge);

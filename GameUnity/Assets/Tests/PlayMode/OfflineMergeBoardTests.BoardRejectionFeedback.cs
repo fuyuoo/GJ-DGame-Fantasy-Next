@@ -228,7 +228,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         using var log = new FeedbackLog();
-        using var scope = MergeFeedbackOutput.OverrideForTests(settings?.Invoke());
+        using var scope = BoardFeedbackConfigMgr.OverrideForTests(settings?.Invoke());
         yield return OnPointerBoard(session => steps(session, log), arrange);
     }
 

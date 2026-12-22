@@ -104,10 +104,12 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 夹具级（本类全部用例）：受控订单不在正式订单表里（<c>受控订单不在正式订单表里</c> 的断言保留），由
-    /// <see cref="ControlledOrderRole"/> 这份独立的测试映射给角色；用例内可再改写，TearDown 一律撤销。
+    /// <see cref="ControlledOrderRole"/> 这份独立的测试映射给角色；用例内可用作用域再改写，TearDown 撤销。
     /// </summary>
     [SetUp]
-    public void UseControlledOrderRoles() => MergeOrderRoles.OverrideForTests(ControlledOrderRole);
+    public void UseControlledOrderRoles() => m_orderRoles = MergeOrderRoleConfigMgr.OverrideForTests(ControlledOrderRole);
+
+    private IDisposable m_orderRoles;
 
     [TearDown]
     public void DisposeAbandonedTest()
@@ -118,7 +120,7 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            MergeOrderRoles.OverrideForTests(null);
+            m_orderRoles.Dispose();
             Diagnostics.Stop();
         }
     }
