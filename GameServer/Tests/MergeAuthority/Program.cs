@@ -445,9 +445,11 @@ async FTask HandwrittenSignature()
 
     long commands = ledger.PendingCount;
     int batches = 0;
+    var sent = new List<(long Sequence, long Time, MergeCommand Command)>();
     while (ledger.PendingCount > 0)
     {
         var batch = ledger.TakeBatch();
+        sent.AddRange(batch);
         batches++;
         using var confirmed = await SubmitPending(gate, opened.Branch, batch);
         if (!(confirmed.Status == MergePlayStatus.Success && confirmed.Rejections.Count == batch.Length &&
@@ -458,6 +460,17 @@ async FTask HandwrittenSignature()
     Require(ledger.ConfirmedSequence == commands,
         $"手写签名-{commands} 条指令分 {batches} 批经 Gate→Game 确认，最后一条是第 {signDay} 天的满额手写签名，每批回执与本地账本一致");
     int signedBytes = await SaveBytes(role);
+
+    // 单步确认回包的大小（#531）：最后两条恰好是签名前一条和满额签名那条，各自单独重发取回原确认。
+    foreach (var (command, moment) in new[] { (sent[^2], "签名前"), (sent[^1], "满额签名后") })
+    {
+        using var single = await SubmitPending(gate, opened.Branch, [command]);
+        int replyBytes = MergeContractFixture.Encode(single).Length;
+        Require(single.Status == MergePlayStatus.Success && single.Sequence == command.Sequence &&
+            single.Rejections.SequenceEqual([(int)MergeRejection.None]),
+            $"手写签名-{moment}单步确认回包字节 {replyBytes}（{command.Command.Kind}，事件 {single.Events.Count} 条，" +
+            $"其中状态 {single.Snapshot.State?.Length ?? 0}）");
+    }
 
     using var reopened = await Open(gate, version);
     var photo = MergeGame.Restore(rules, reopened.Snapshot.State).State.Photos.Single(item => item.Day == signDay);
