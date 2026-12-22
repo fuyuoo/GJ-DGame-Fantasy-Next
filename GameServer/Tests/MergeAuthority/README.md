@@ -157,7 +157,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 ### 弱网、切网与断网
 
-`WeakNet` 用例让认证和 Gate 都经过测试程序集里的 UDP 中转（`WeakNetRelay.cs`），模拟延迟、抖动、丢包、断网和切网，不装软件、不改系统网络；随机种子固定。三档参数在 `WeakNetProfile.Of`，合格线见 spec #520，用例只量不判。
+`WeakNet` 用例让认证和 Gate 都经过测试程序集里的 UDP 中转（`WeakNetRelay.cs`），模拟延迟、抖动、丢包、断网和切网，不装软件、不改系统网络；随机种子固定。三档参数在 `WeakNetProfile.Of`，合格线见 spec #520，`WeakNet` 用例只量不判；`NetworkSwitchRecoversQuietly` 每档各切一次网并核对切网合格线。
 
 - **单次模式**（缺省，约 5 分钟）：每项各跑 1 次，用来确认用例可用，数据只打 `[WeakNet]` 日志（本线 Editor 的 `-logFile`）。
 - **满次数**：先建目录 `GameUnity/Library/DGame.MergeBoard.WeakNet/`，每档跑 100 步操作、5 次登录、授权有效与过期各 5 次切网；另有不加弱网的本机对照（`Local`，同样经过中转），只量操作和登录，不设合格线。预计约 14 分钟（按 #521 时的恢复耗时推算），在缺省总期限内，不用带 `-TimeoutSeconds`。机器上有别的门槛或构建在跑时量出的延迟不可信。
@@ -169,13 +169,13 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "Timings(Poor)"
 ```
 
-每个指标、每个档位各一个文件，重量只覆盖自己那一份：`<指标>-<档位>.txt` 首行是次数、中位数、95 分位、最大值（秒）和量取期间的整机 CPU 平均占用（含其他进程），之后是全部样本和备注；每得到一个样本写一次。指标有 `steps`（落子到确认）、`login`（点“进入游戏”到棋盘可操作）、`switch` 与 `switch-expired`（更换端口到积压全部确认，授权有效与过期）、`backlog`（首条确认丢失时的积压峰值条数，备注写不点重试多久清空）。量完移走数据并删掉该目录，否则之后的全量门槛也会跑满次数。
+每个指标、每个档位各一个文件，重量只覆盖自己那一份：`<指标>-<档位>.txt` 首行是次数、中位数、95 分位、最大值（秒）和量取期间的整机 CPU 平均占用（含其他进程），之后是全部样本和备注；每得到一个样本写一次。指标有 `steps`（落子到确认）、`login`（点“进入游戏”到棋盘可操作）、`switch` 与 `switch-expired`（更换端口并报告网络类型改变，到积压全部确认，授权有效与过期）、`backlog`（首条确认丢失时的积压峰值条数，备注写不点重试多久清空）。量完移走数据并删掉该目录，否则之后的全量门槛也会跑满次数。
 
-其他用例要断网或切网时，用 `PlayOnline(场景, WeakNetProfile.Clean)`（不延迟、不丢包）或某一档启用中转，再调 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。不传档位时直连隔离服务，`online.Net` 为空。
+联机用例都经中转，`PlayOnline(场景, 档位)` 不传档位时不延迟、不丢包。断网和切网用 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。断线后立即重连，所以断网期间要做操作时先 `online.HoldOffline()`（断开并保持断网），做完再放行。`online.Network` 是客户端看到的网络类型，改了就是切网信号；`online.ClockSkew` 拨快系统时间，配合 `SimulatePause` 模拟后台时长。
 
 ### 覆盖范围
 
-该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（领取表现播完前棋盘不可操作，播完后显示新订单与解开的遮罩），以及自动补位：GM 离线棋盘空闲时补满八邻格、拿着棋子时不补、9 与 10 级珠宝盒图标，联机自动补位与点击自动发射器经服务器确认，重连恢复后快照恢复提示在下一次操作后消失；以及棋盘页表现：满级标、发射器角标粒子（手动与自动）、发射器产物落地光环、新棋子图标落地同帧、价格钻石图标（TMP 内嵌精灵）、GM 快捷区文字完整，来源特效：订单可交付特效与按钮跳动（`OrderCardGlowsWhenItBecomesDeliverable`）、礼包发光（`CompleteDayAndClaim`，随换天用例运行）、资源满级光效（`CellMarksAndEmitterEffectsFollowTheBoard`）、奖励弹窗 Timeline 入场、`touch-close` 关闭与播放中被打断（`RewardPopupEntersWithTheSourceTimeline`、`RewardPopupClosesWithTouchClose`、`InterruptingTheRewardTimelineLeavesNothingBehind`）、领取后收起、奖励飞行与遮罩翻开同时播放及飞行中被打断（`ClaimFlightsOverlapTheTouchClose`、`InterruptingClaimFlightsLeavesNothing`）、奖励弹窗按来源 1080 宽适配与日历天数来源 TMP（`RewardPopupMatchesTheSourceLayout`、`RewardPopupCalendarDayIsSourceTmp`）、奖励飞行弹出停顿再沿弧线飞、奖励棋子飞向临时奖励仓（`RewardFlightPopsHoldsThenArcs`、`PieceRewardFliesToTheDepot`）、遮罩翻开帧动画与换天多格同时翻开（`MaskUnlockPlaysTheTableclothFrames`、`DayAdvanceFlipsTheMasksTogether`），以及截图辅助 `CaptureSettled` 等补间与帧动画播完再取帧、超时报出仍在播的目标。联机场景各是一个协程，共用登录、对时与清理的联机夹具。表现兑现、锁格、计时、自动补位时机，订单卡与进度卡的落地时机、处置的兑现，各指令入口的拒绝提示与快照恢复提示的清除，恢复后重建的界面逻辑，以及确认账本由 `GameClientTests` 脱离 Unity 覆盖。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程；MongoDB 数据目录同上（「日志」一条）。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端：通过时打印“通过 N/N”，带 `-TestFilter` 时再列出全部用例耗时，不带时列最慢 5 条；未通过时先逐行打印 `FAIL <全名>: <首行消息>`（取自 `test status --detail failures`），下面缩进两格跟最多 6 行消息续行（含 Expected / But was，超出时加一行“（另 N 行）”）和堆栈里前两条 `Assets/` 或 `Assets\` 栈帧，再以一句话的异常结束，可直接用 `-TestFilter` 重跑这些用例。分段运行中途零匹配、blocked 或异常时，前几段已取到的失败照样先打印。
+该入口复用同一套回环 Fantasy 和 MongoDB 夹具，只跑演练阶段，以 `-m Develop` 启动，GM 联机用例照常可用。编译 Editor 后执行 `DGame.MergeBoard.PlayModeTests`，覆盖 GM 本地存档、首次登录校验与超时重试、断网续玩与重连批量补发，在线、断网续玩和 GM 离线各完成一天订单并领取日奖励换天（领取表现播完前棋盘不可操作，播完后显示新订单与解开的遮罩），以及自动补位：GM 离线棋盘空闲时补满八邻格、拿着棋子时不补、9 与 10 级珠宝盒图标，联机自动补位与点击自动发射器经服务器确认，没有分歧的重连不显示恢复提示；以及棋盘页表现：满级标、发射器角标粒子（手动与自动）、发射器产物落地光环、新棋子图标落地同帧、价格钻石图标（TMP 内嵌精灵）、GM 快捷区文字完整，来源特效：订单可交付特效与按钮跳动（`OrderCardGlowsWhenItBecomesDeliverable`）、礼包发光（`CompleteDayAndClaim`，随换天用例运行）、资源满级光效（`CellMarksAndEmitterEffectsFollowTheBoard`）、奖励弹窗 Timeline 入场、`touch-close` 关闭与播放中被打断（`RewardPopupEntersWithTheSourceTimeline`、`RewardPopupClosesWithTouchClose`、`InterruptingTheRewardTimelineLeavesNothingBehind`）、领取后收起、奖励飞行与遮罩翻开同时播放及飞行中被打断（`ClaimFlightsOverlapTheTouchClose`、`InterruptingClaimFlightsLeavesNothing`）、奖励弹窗按来源 1080 宽适配与日历天数来源 TMP（`RewardPopupMatchesTheSourceLayout`、`RewardPopupCalendarDayIsSourceTmp`）、奖励飞行弹出停顿再沿弧线飞、奖励棋子飞向临时奖励仓（`RewardFlightPopsHoldsThenArcs`、`PieceRewardFliesToTheDepot`）、遮罩翻开帧动画与换天多格同时翻开（`MaskUnlockPlaysTheTableclothFrames`、`DayAdvanceFlipsTheMasksTogether`），以及截图辅助 `CaptureSettled` 等补间与帧动画播完再取帧、超时报出仍在播的目标。联机场景各是一个协程，共用登录、对时与清理的联机夹具。表现兑现、锁格、计时、自动补位时机，订单卡与进度卡的落地时机、处置的兑现，各指令入口的拒绝提示与快照恢复提示的清除，恢复后重建的界面逻辑，以及确认账本由 `GameClientTests` 脱离 Unity 覆盖。所有发现的用例须通过。运行后清理本次夹具并停止隔离进程；MongoDB 数据目录同上（「日志」一条）。服务日志位于 `.agents/runs/merge-authority-*`，Unity 编译和测试结果直接输出到终端：通过时打印“通过 N/N”，带 `-TestFilter` 时再列出全部用例耗时，不带时列最慢 5 条；未通过时先逐行打印 `FAIL <全名>: <首行消息>`（取自 `test status --detail failures`），下面缩进两格跟最多 6 行消息续行（含 Expected / But was，超出时加一行“（另 N 行）”）和堆栈里前两条 `Assets/` 或 `Assets\` 栈帧，再以一句话的异常结束，可直接用 `-TestFilter` 重跑这些用例。分段运行中途零匹配、blocked 或异常时，前几段已取到的失败照样先打印。
 
 ## 客户端协议
 
@@ -190,3 +190,4 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
 - Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，并在业务成功时读取快照。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，客户端保留当前原始待确认指令。
 - 客户端自动续传（#523），都用原序号，期间新操作照常排队：第一次确认超时（8 秒）立即在原连接上重发，同一连接再次超时则断开重连；回错误、`SaveUnavailable` 或确认不完整时按 1、2、4、8、15 秒（之后固定 15 秒）重发，确认成功或点“重试”后从头算；`UnsupportedCommand`、`InvalidSequence` 不重发，重新开局、按快照恢复并提示重做；局内重新开局失败继续自动重连。版本处置、授权被拒和顶号不自动重试。
+- 安静重连（#524）：客户端每 0.5 秒看一次系统网络类型，Wi-Fi 与移动网络互变、从无网变为有网，或后台满 5 秒回来时，断开旧连接立即重连。断线后第一轮不等间隔，之后每轮隔 3 秒；重连途中又有信号时放弃这一轮立即重来。握手后已确认前缀一致就接着补发，界面不重建；前缀对不上或有分歧才按快照恢复。
