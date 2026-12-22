@@ -153,7 +153,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitForConfirmed(online);
     }
 
-    /// <summary>重新开局等回包时心跳超时断线：第一轮重连立即开始，恢复前不显示“网络不稳”，也没有断开提示。</summary>
+    /// <summary>重新开局等回包时断线：第一轮重连立即开始，恢复前不显示“网络不稳”，也没有断开提示。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator FailedReopenByDisconnectStartsTheFirstRoundAtOnce() => Run(PlayOnline(DropWhileReopening));
 
@@ -167,8 +167,11 @@ public sealed partial class OnlineMergeBoardTests
             if (message is C2G_OpenMergeRequest)
                 online.Net.Gate.HoldReplies = true;
         };
+        int openings = online.Openings;
         yield return MergeFirstPair(online, FirstMergeablePair(session));
-        yield return WaitFor(() => !GameClient.Instance.IsStatusEnter, "重新开局途中断线", (float)RPC_DEADLINE_SECONDS);
+        yield return WaitFor(() => online.Openings > openings, "重新开局已发出");
+        online.Net.Gate.DropClients();
+        yield return WaitFor(() => !GameClient.Instance.IsStatusEnter, "重新开局途中断线", 1);
         online.Sending = null;
         online.Net.Gate.HoldReplies = false;
         var late = After(5);
@@ -280,8 +283,11 @@ public sealed partial class OnlineMergeBoardTests
         yield return LoginWithAnEmptyCell(online);
         var (at, empty) = FirstMove(online.BoardSession);
         online.Net.Gate.HoldReplies = true;
+        int sent = online.Batches.Count;
         yield return PlayMove(online, at, empty);
-        yield return WaitFor(() => !GameClient.Instance.IsStatusEnter, "一批在途时断线", (float)RPC_DEADLINE_SECONDS);
+        yield return WaitFor(() => online.Batches.Count > sent, "一批已发出");
+        online.Net.Gate.DropClients();
+        yield return WaitFor(() => !GameClient.Instance.IsStatusEnter, "一批在途时断线", 1);
         online.Net.Gate.HoldReplies = false;
         yield return WaitForSynced(online);
 

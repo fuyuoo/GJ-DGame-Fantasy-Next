@@ -95,6 +95,8 @@ internal sealed class WeakNetRelay : IDisposable
         public bool BeforeRebind;
         /// <summary>服务端发来的数据全部丢失，断开通知仍送到。</summary>
         public bool LosesReplies;
+        /// <summary>服务端最近一个包的 5 字节包头：类型和连接编号。</summary>
+        public byte[] Header;
     }
 
     private sealed class Direction
@@ -133,6 +135,9 @@ internal sealed class WeakNetRelay : IDisposable
 
     /// <summary>KCP 数据包的首字节（框架的 KcpHeader.ReceiveData）；握手和断开通知用别的首字节。</summary>
     private const byte KCP_DATA = 0x06;
+    /// <summary>断开通知的首字节（KcpHeader.Disconnect），后面只有 4 字节连接编号。</summary>
+    private const byte KCP_DISCONNECT = 0x07;
+    private const int KCP_HEADER_BYTES = 5;
 
     private readonly object m_gate = new();
     private readonly EndPoint m_server;
@@ -201,6 +206,22 @@ internal sealed class WeakNetRelay : IDisposable
         }
     }
 
+    /// <summary>立即替服务端给现有连接发断开通知，扣着回包时也送到。心跳断线的时刻在 6–9 秒之间浮动，要固定时刻断线时用它。</summary>
+    public void DropClients()
+    {
+        lock (m_gate)
+        {
+            foreach (var flow in m_flows.Values)
+            {
+                if (flow.Header == null)
+                    continue;
+                var notice = (byte[])flow.Header.Clone();
+                notice[0] = KCP_DISCONNECT;
+                Send(m_listener, notice, flow.Client);
+            }
+        }
+    }
+
     public void Rebind()
     {
         lock (m_gate)
@@ -263,6 +284,8 @@ internal sealed class WeakNetRelay : IDisposable
         {
             while (TryReceive(flow.Upstream, out _, out var data))
             {
+                if (data.Length >= KCP_HEADER_BYTES)
+                    flow.Header = data[..KCP_HEADER_BYTES];
                 if (!m_offline)
                     m_down.Accept(flow, data, now);
             }
