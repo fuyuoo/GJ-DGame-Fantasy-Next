@@ -837,8 +837,11 @@ public sealed partial class OnlineMergeBoardTests
     [TearDown]
     public void DisposeAbandonedTest() => DisposeAbandoned();
 
-    /// <summary>读取隔离 Fantasy 的端口、回到登录页、装上联机夹具后执行一个场景，结束时（含失败）清理夹具。</summary>
-    internal static IEnumerator PlayOnline(Func<OnlineFixture, IEnumerator> scenario)
+    /// <summary>
+    /// 读取隔离 Fantasy 的端口、回到登录页、装上联机夹具后执行一个场景，结束时（含失败）清理夹具。
+    /// 给出 <paramref name="weakNet"/> 时认证和 Gate 都经弱网中转，断网与切网开关见 <see cref="OnlineFixture.Net"/>；为空时直连。
+    /// </summary>
+    internal static IEnumerator PlayOnline(Func<OnlineFixture, IEnumerator> scenario, WeakNetProfile weakNet = null)
     {
         const string fixture = "Library/DGame.MergeBoard.OnlineFixture";
         if (!File.Exists(fixture))
@@ -849,7 +852,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return LoadLogin();
         Assert.That(Exists("m_btnOpenLogin"), Is.True);
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
-        var online = new OnlineFixture(int.Parse(ports[0]), int.Parse(ports[1]));
+        var online = new OnlineFixture(int.Parse(ports[0]), int.Parse(ports[1]), weakNet);
         try
         {
             yield return scenario(online);
@@ -1882,9 +1885,17 @@ public sealed partial class OnlineMergeBoardTests
         /// <summary>服务器对每条指令的拒绝原因。</summary>
         public List<int> ServerRejections { get; } = new();
         public List<MergeCommitted> Commits { get; } = new();
+        /// <summary>弱网中转；没有启用时为空，直连隔离服务。</summary>
+        public WeakNetLink Net { get; }
+        /// <summary>最近一次点“进入游戏”、最近一条指令被本地接受、积压最近一次清空的时刻（真实秒）。</summary>
+        public double EnterClickedAt { get; private set; }
+        public double CommittedAt { get; private set; }
+        public double SyncedAt { get; private set; }
 
-        public OnlineFixture(int authPort, int gatePort)
+        public OnlineFixture(int authPort, int gatePort, WeakNetProfile weakNet)
         {
+            if (weakNet != null)
+                Net = new WeakNetLink(authPort, gatePort, weakNet);
             m_authPort = authPort;
             m_gatePort = gatePort;
             m_config = TbFuncParamConfig.Instance.Data;
@@ -1895,7 +1906,7 @@ public sealed partial class OnlineMergeBoardTests
             LoginData = LoginDataMgr.Instance;
             m_savedConsent = LoginData.IsAgreeUserPrivacy;
             m_config.AuthenticationAddress = "127.0.0.1";
-            m_config.AuthenticationPort = authPort;
+            m_config.AuthenticationPort = Net?.Auth.Port ?? authPort;
             m_savedLogging = GameClient.Instance.EnableLogMessage;
 
             MessageLogger.OnSendMessage += OnSend;
@@ -1945,6 +1956,7 @@ public sealed partial class OnlineMergeBoardTests
             LoginNetMgr.Instance.LoginAuthRequest(m_username, m_password).Coroutine();
             yield return WaitFor(() => m_authenticated && LoginData.CurServerInfo?.ServerID > 0, "已认证并选择 Gate");
             Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn = true;
+            EnterClickedAt = Time.realtimeSinceStartupAsDouble;
             yield return Click(Find("m_btnStartGame"));
         }
 
@@ -2011,15 +2023,31 @@ public sealed partial class OnlineMergeBoardTests
             ReplacementLoggedIn = response is G2C_LoginResponse { ErrorCode: 0 };
         }
 
-        private void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => Commits.Add(commit);
+        private void OnCommitted(IMergeBoardSession _, MergeCommitted commit)
+        {
+            Commits.Add(commit);
+            CommittedAt = Time.realtimeSinceStartupAsDouble;
+        }
 
-        private void OnRestored(IMergeBoardSession _) => Restores++;
+        private void OnRestored(IMergeBoardSession session)
+        {
+            Restores++;
+            MarkSynced(session);
+        }
 
         // 客户端处理完一条确认后会通知界面刷新。
-        private void OnChanged(IMergeBoardSession _)
+        private void OnChanged(IMergeBoardSession session)
         {
             if (m_arriving.State != null)
                 (Confirmed, ConfirmedState, ConfirmedDigest) = m_arriving;
+            MarkSynced(session);
+        }
+
+        // 同一次积压清空只记第一次通知的时刻。
+        private void MarkSynced(IMergeBoardSession session)
+        {
+            if (session.PendingCount == 0 && SyncedAt < CommittedAt)
+                SyncedAt = Time.realtimeSinceStartupAsDouble;
         }
 
         private void OnLog(string text, string stack, LogType __)
@@ -2101,7 +2129,7 @@ public sealed partial class OnlineMergeBoardTests
                 foreach (var server in loginResponse.ServerInfoList)
                 {
                     server.Address = "127.0.0.1";
-                    server.Port = m_gatePort;
+                    server.Port = Net?.Gate.Port ?? m_gatePort;
                 }
             }
             if (message is G2C_OpenMergeResponse opened)
@@ -2153,6 +2181,7 @@ public sealed partial class OnlineMergeBoardTests
             Release(ref HeldQuery);
             Release(ref HeldOpening);
             Release(ref HeldConfirmation);
+            Net?.Dispose();
         }
     }
 
