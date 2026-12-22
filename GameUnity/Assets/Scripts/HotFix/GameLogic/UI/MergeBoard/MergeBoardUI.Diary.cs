@@ -64,7 +64,7 @@ namespace GameLogic
             bool entering = !m_rectDiaryEntry.gameObject.activeSelf || m_diaryEntryDay != data.Day;
             m_diaryEntryDay = data.Day;
             m_rectDiaryEntry.localScale = m_rectOrders.localScale;
-            m_rectDiaryEntry.position = m_rectOrders.TransformPoint(new Vector3(0, 145));
+            m_rectDiaryEntry.position = m_rectOrders.TransformPoint(new Vector3(0, 205));
             m_textDiaryTitle.text = G.R(schedule.TitleTextId);
             m_textStarEntry.text = G.R(pendingPhoto ? TEXT_DIARY_CONTINUE : schedule.EntryTextId);
             ShowDiaryPortrait(schedule);

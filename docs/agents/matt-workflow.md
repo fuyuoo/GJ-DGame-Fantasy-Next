@@ -46,16 +46,16 @@
 
 ### 模型
 
-开会话和派子代理按下表传模型与 effort：`start_session` 传 `model`（选择器里的完整 id，如 `claude-opus-5-5`）和 `effort`，Agent 传 `model`（`fable`、`opus`、`sonnet`、`haiku`）和 `effort`。用户手动开的会话以选择器为准，与表不符时提醒，不阻止开工。中断续跑沿用原模型。Codex 不适用。
+开会话和派子代理按下表传模型与 effort：`start_session` 传 `model`（选择器里的完整 id，如 `claude-opus-5-6`）和 `effort`，Agent 传 `model`（`fable`、`opus`、`sonnet`、`haiku`）和 `effort`。用户手动开的会话以选择器为准，与表不符时提醒，不阻止开工。中断续跑沿用原模型。Codex 不适用。
 
 | 会话或环节 | 模型 · effort |
 |---|---|
-| 调度、线主控 | Fable · high |
-| feature-design、repo-maintain 编排者；发布前评审、双轴评审、架构探查子代理 | Opus · high |
-| feature-build 编排者；实现票、评审修复、复盘、就地重构子代理 | Sonnet · high |
-| 上一行的子代理改到共享玩法核心、`GameServer/`、协议或热更打包（HybridCLR、YooAsset、底包冻结） | Opus · high |
-| 前提核对子代理（跑只读脚本回答引用和范围问题） | Sonnet · medium |
-| 只读取数子代理：调度盘点、设计对齐搜旧说法、巡检 | Haiku · medium |
+| 调度、线主控 | Opus 5.6 · medium |
+| feature-design、repo-maintain 编排者；发布前评审、双轴评审、架构探查子代理 | Opus 5.6 · medium |
+| feature-build 编排者；实现票、评审修复、复盘、就地重构子代理 | Opus 5.6 · medium |
+| 上一行的子代理改到共享玩法核心、`GameServer/`、协议或热更打包（HybridCLR、YooAsset、底包冻结） | Opus 5.6 · medium |
+| 前提核对子代理（跑只读脚本回答引用和范围问题） | Opus 5.6 · medium |
+| 只读取数子代理：调度盘点、设计对齐搜旧说法、巡检 | Opus 5.6 · medium |
 
 ## 创意者
 
