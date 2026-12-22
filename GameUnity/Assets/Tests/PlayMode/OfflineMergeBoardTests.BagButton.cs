@@ -391,7 +391,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 短屏背包（spec #513 V9、V10）：1080×1920 下柜体底边高出替身至少 16、顶边距安全区上沿至少 40（该档 1 设计像素 = 1 像素）；
+    /// 短屏背包（spec #513 V9、V10）：1080×1920 下柜体底边高出替身至少 16（该档 1 设计像素 = 1 像素），顶边与改动前实测相差不超过 1 像素；
     /// 两档长屏本来就不挡，柜体矩形与改动前实测（#517）相差不超过 1 像素。
     /// </summary>
     private static void AssertCabinetClearsEntry(RenderTexture target, Rect cabinet, Rect entry)
@@ -399,9 +399,8 @@ public sealed partial class OfflineMergeBoardTests
         const float rounding = .1f;
         if (target.height == 1920)
         {
-            float safeTop = Screen.safeArea.yMax * target.height / Screen.height;
             Assert.That(cabinet.yMin - entry.yMax, Is.GreaterThanOrEqualTo(16 - rounding), $"{target.name}：柜体底边与替身的间距");
-            Assert.That(safeTop - cabinet.yMax, Is.GreaterThanOrEqualTo(40 - rounding), $"{target.name}：柜体顶部留白");
+            Assert.That(cabinet.yMax, Is.EqualTo(116 + 1688).Within(1), $"{target.name}：柜体顶边不变");
             return;
         }
         var before = target.height == 2400 ? new Rect(46, 356, 987, 1688) : new Rect(51.96f, 374.59f, 1114.94f, 1906.82f);

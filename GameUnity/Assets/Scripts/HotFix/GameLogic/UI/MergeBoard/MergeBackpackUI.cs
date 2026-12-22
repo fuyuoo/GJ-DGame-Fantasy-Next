@@ -23,13 +23,13 @@ namespace GameLogic
     /// 背包面板按存档顺序列出到上限为止的全部格子，每行首格携带一整块层板。
     /// 只有下一格显示扩容价。点棋子取回棋盘的第一个空格，点扩容价花钻石加一格。由棋盘页打开，指令经它的
     /// <see cref="MergeBoardViewLogic"/> 提交；存取和扩容不延迟，直接显示最新逻辑状态。
-    /// 全屏压暗层上方是入口替身：开门图、与棋盘页按钮同源的计数，重合在真实按钮上，点它与关闭键一样关闭背包；短屏上柜子会挡住替身时上移并缩小让开；
+    /// 全屏压暗层上方是入口替身：开门图、与棋盘页按钮同源的计数，重合在真实按钮上，点它与关闭键一样关闭背包；短屏上柜子会挡住替身时缩小让开；
     /// 合成链详情在更高层，照常盖住它。关闭键、Esc、点替身、前往商城和关闭棋盘都销毁窗口，开关经 <see cref="MergeBackpackData.Opened"/> 告诉棋盘页。
     /// 节点引用来自生成的 <c>MergeBackpackUI_Gen.g.cs</c>，背包格见 <see cref="MergeBagSlot"/>。
     /// </summary>
     public partial class MergeBackpackUI
     {
-        // 短屏布局（设计像素）：柜体底边与入口替身的间距、柜体顶部与安全区上沿的留白。
+        // 短屏布局（设计像素）：柜体底边与入口替身的最小间距、柜体顶边与安全区上沿的最小留白。
         private const float CABINET_ENTRY_GAP = 16f;
         private const float CABINET_TOP_MARGIN = 40f;
 
@@ -78,19 +78,22 @@ namespace GameLogic
             entry.position = button.position;
         }
 
-        // 柜体底边离替身上沿不足 CABINET_ENTRY_GAP 时先上移，顶部碰到安全区留白再等比缩小；间隙够时位置和大小不变。
+        // 柜体底边离替身上沿不足 CABINET_ENTRY_GAP 时等比缩小到刚好让开；顶边不动，不多挡顶部的体力、金币和钻石，
+        // 原位置离安全区上沿太近（更矮的屏幕）才下移到留白处。间隙够时位置和大小不变。
         private void FitCabinet()
         {
             var entry = (RectTransform)m_btnBagEntry.transform;
             float bottom = m_rectDesign.InverseTransformPoint(entry.TransformPoint(entry.rect.max)).y + CABINET_ENTRY_GAP;
-            if (CabinetBounds().min.y >= bottom)
+            Bounds cabinet = CabinetBounds();
+            if (cabinet.min.y >= bottom)
                 return;
 
             Rect screen = m_rectDesign.rect;
-            float top = screen.yMax - (Screen.height - Screen.safeArea.yMax) * screen.height / Screen.height - CABINET_TOP_MARGIN;
-            float scale = Mathf.Min(1f, (top - bottom) / CabinetBounds().size.y);
+            float safeTop = screen.yMax - (Screen.height - Screen.safeArea.yMax) * screen.height / Screen.height;
+            float top = Mathf.Min(cabinet.max.y, safeTop - CABINET_TOP_MARGIN);
+            float scale = (top - bottom) / cabinet.size.y;
             m_rectBagMain.localScale = new Vector3(scale, scale, 1);
-            m_rectBagMain.anchoredPosition += Vector2.up * (bottom - CabinetBounds().min.y);
+            m_rectBagMain.anchoredPosition += Vector2.up * (top - CabinetBounds().max.y);
         }
 
         private Bounds CabinetBounds() =>
