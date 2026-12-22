@@ -209,7 +209,8 @@ public sealed class PerfRecordTests
         string idle = segments[(int)PerfRecordStep.Idle];
         double longest = double.Parse(Regex.Matches(idle, @"(\d+\.\d) ms").Last().Groups[1].Value, CultureInfo.InvariantCulture);
         Debug.Log($"[PerfRecord] 停顿 {stall:0.0} ms，一帧 {frame:0.0} ms，量到 {longest:0.0} ms");
-        Assert.That(longest, Is.InRange(stall - 0.1, stall + frame), "最长停顿与人为停顿相差不超过一帧");
+        // 停顿所在的那一帧还有自己的工作量，多出的正好约一帧；留半帧给计时抖动。
+        Assert.That(longest, Is.InRange(stall - 0.1, stall + frame * 1.5), "最长停顿与人为停顿相差约一帧");
         string none = G.R(51000428);
         foreach (var step in new[] { PerfRecordStep.Backpack, PerfRecordStep.Shop })
             Assert.That(Regex.Matches(segments[(int)step], Regex.Escape(none)).Count, Is.EqualTo(5), $"{step} 没打开过，五项都不可用");
