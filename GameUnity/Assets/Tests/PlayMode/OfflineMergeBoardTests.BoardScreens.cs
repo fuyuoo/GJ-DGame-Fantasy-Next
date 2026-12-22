@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.IO;
 using System.Linq;
@@ -7,6 +8,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 /// <summary>
 /// 三档屏幕的落点、遮挡与背包（spec #266 验收第 1 行，票 #273）。场景相机和界面相机临时改画到目标分辨率的 RenderTexture，
@@ -19,9 +21,10 @@ public sealed partial class OfflineMergeBoardTests
     internal static readonly Vector2Int[] s_boardScreens = { new(1220, 2656), new(1080, 2400), new(1080, 1920) };
 
     [UnityTest]
-    public IEnumerator BoardScreensKeepDropsUncoveredAndTheBagReachable() => Run(BoardScreensSteps());
+    public IEnumerator BoardScreensKeepDropsUncoveredAndTheBagReachable() => Run(OnBoardScreens(BoardScreenSteps));
 
-    private static IEnumerator BoardScreensSteps()
+    /// <summary>在 <see cref="s_boardScreens"/> 每一档屏幕上打开 BoardSnap 的受控棋盘，各跑一次 <paramref name="steps"/>。</summary>
+    private static IEnumerator OnBoardScreens(Func<IMergeBoardSession, RenderTexture, IEnumerator> steps)
     {
         yield return LoadLogin();
         foreach (var size in s_boardScreens)
@@ -33,7 +36,7 @@ public sealed partial class OfflineMergeBoardTests
                 foreach (var camera in cameras)
                     camera.targetTexture = target;
                 yield return null;
-                yield return OnPointerBoard(session => BoardScreenSteps(session, target), ArrangeSnapBoard);
+                yield return OnPointerBoard(session => steps(session, target), ArrangeSnapBoard);
             }
             finally
             {

@@ -120,6 +120,92 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
+    /// 三档屏幕上拿起棋子沿全盘和盘外一圈移动（每格取 3×3 点）：合成提示与逐格扫描逐点相同；再在几处空格松手，落点也相同。
+    /// 扫描参照是 #542 之前的判定，写在用例里（<see cref="FullScanTarget"/>）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BoardSnapPathMatchesTheFullScanOnEveryScreen() => Run(OnBoardScreens(BoardSnapPathSteps));
+
+    private static IEnumerator BoardSnapPathSteps(IMergeBoardSession session, RenderTexture target)
+    {
+        using var log = new CommitLog(session);
+        int width = session.State.Width, count = session.State.Cells.Count;
+        var effects = Enumerable.Range(0, count).Select(cell => CellNode(cell, "m_goCanMerge")).ToArray();
+        var bag = (RectTransform)Find("m_btnBag").transform;
+        var camera = bag.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        var pointer = ScreenPointer.Press(CellCenter(SNAP_S), Find($"MergeCell{SNAP_S}"));
+        pointer.MoveTo(CellCenter(SNAP_RIGHT));
+        Assert.That(Settling(), Is.True, "拿起");
+
+        int hinted = 0, samples = 0;
+        for (int row = -3; row < count / width * 3 + 3; row++)
+        for (int column = -3; column < width * 3 + 3; column++)
+        {
+            // 每格 150，取 -50、0、+50；盘外沿用最靠边的格子换算。
+            int nearRow = Mathf.Clamp(Mathf.FloorToInt(row / 3f), 0, count / width - 1);
+            int nearColumn = Mathf.Clamp(Mathf.FloorToInt(column / 3f), 0, width - 1);
+            var at = LocalPoint(nearRow * width + nearColumn, new Vector2((column - nearColumn * 3 - 1) * 50, (nearRow * 3 + 1 - row) * 50));
+            if (RectTransformUtility.RectangleContainsScreenPoint(bag, at, camera))
+                continue;
+
+            pointer.MoveTo(at);
+            int expected = FullScanTarget(session, SNAP_S, at, camera, out bool merge);
+            var shown = Enumerable.Range(0, count).Where(cell => effects[cell].activeSelf);
+            AssertTraced(shown, Is.EqualTo(merge ? new[] { expected } : Array.Empty<int>()), $"{target.name} 指针 {at} 的合成提示");
+            hinted += merge ? 1 : 0;
+            samples++;
+        }
+        Debug.Log($"[BoardSnap] {target.name} 取样 {samples} 点，其中提示合成 {hinted} 点");
+        Assert.That(hinted, Is.GreaterThan(20), "路径经过了合成格");
+        pointer.MoveTo(OffBoard());
+        pointer.Release();
+        yield return WaitSettled();
+        Assert.That(log.Drags, Is.Empty, "盘外松手不提交");
+
+        // 松手落点：偏离格心、附近没有合成格的几处空格，棋子依次挪过去。
+        int source = SNAP_S;
+        foreach (var (cell, offset) in new[] { (30, new Vector2(60, -60)), (33, new Vector2(60, 60)), (12, new Vector2(-70, 74)) })
+        {
+            var at = LocalPoint(cell, offset);
+            int expected = FullScanTarget(session, source, at, camera, out bool merge);
+            Assert.That((expected, merge), Is.EqualTo((cell, false)), "用例取的是空格落点");
+            yield return SnapRelease(source, at);
+            Assert.That(log.Drags.Last(), Is.EqualTo((source, expected)), $"{target.name} 指针 {at} 的落点");
+            source = expected;
+        }
+    }
+
+    /// <summary>逐格扫描的落点参照：全部格子都量几何、都问共享核心会不会合成。没有落点为 -1。</summary>
+    private static int FullScanTarget(IMergeBoardSession session, int source, Vector2 screen, Camera camera, out bool merge)
+    {
+        var config = BoardGestureConfigMgr.Instance.Config;
+        var now = session.Project();
+        int nearest = -1, merged = -1;
+        float nearestDistance = float.PositiveInfinity, mergedDistance = float.PositiveInfinity;
+        bool inRange = false;
+        for (int cell = 0; cell < now.Cells.Count; cell++)
+        {
+            var node = (RectTransform)Find($"MergeCell{cell}").transform;
+            var rect = node.rect;
+            Assert.That(RectTransformUtility.ScreenPointToLocalPointInRectangle(node, screen, camera, out var point), Is.True);
+            Vector2 offset = point - rect.center;
+            float nx = offset.x / rect.width, ny = offset.y / rect.height, distance = nx * nx + ny * ny;
+            var half = (rect.size * 0.5f + Vector2.one * config.TargetEdgePadding) * config.TargetResponseRatio;
+            var reach = half + Vector2.one * config.MergeExtraDistance;
+            if (distance < mergedDistance && Mathf.Abs(offset.x) <= reach.x && Mathf.Abs(offset.y) <= reach.y &&
+                MergeCellAccess.CanMerge(session.Rules, now, source, cell))
+                (merged, mergedDistance) = (cell, distance);
+            if (distance < nearestDistance)
+            {
+                (nearest, nearestDistance) = (cell, distance);
+                inRange = Mathf.Abs(offset.x) <= half.x && Mathf.Abs(offset.y) <= half.y;
+            }
+        }
+        merge = merged >= 0;
+        return merge ? merged : inRange ? nearest : -1;
+    }
+
+    /// <summary>
     /// 经实际输入模块（虚拟触屏）：换目标、移出立即撤销；拦截输入的窗口盖住落点时不穿透。半遮罩合法合成提示，连拍放大 1.1 倍与
     /// 至少两轮 2/4/1 帧摆动，离开后复原。气泡目标、普通遮罩（最近的一格不可用时不改选旁边的空格）、链顶无提示，松手按原规则。
     /// 播放中的锁格不提示，播完（状态变化）就提示；切后台立即撤销。背包命中只尝试入包：气泡与满包回源，成功清选。

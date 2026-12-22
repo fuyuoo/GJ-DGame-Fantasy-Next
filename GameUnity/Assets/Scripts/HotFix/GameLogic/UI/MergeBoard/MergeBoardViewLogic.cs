@@ -174,6 +174,9 @@ namespace GameLogic
         private SessionStamp m_shownSession;
         // 棋盘格手势进行中（按下到手势结束，含按住不拖），这期间不播合成吸引。
         private bool m_pressing;
+        // 已判过“会合成”的目标格，只对这一个逻辑状态、逻辑时间和源格成立（见 CanMerge）。
+        private readonly Dictionary<int, bool> m_judged = new();
+        private (IMergeQuery State, long LogicalTime, int Source) m_judgedKey;
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
             IMergePieceDetailConfig detailConfig)
@@ -1084,8 +1087,23 @@ namespace GameLogic
         /// <summary>
         /// 把 <paramref name="source"/> 拖到 <paramref name="target"/> 现在会合成：可操作，两格都没有在播放表现，且共享核心判定会合成
         /// （半遮罩格可作目标，链顶、气泡目标、遮罩不合成）。拖动中的合成提示与松手提交用同一个判定。
+        /// 拖动时每次移动都问，核心判定按目标格记住：逻辑状态换了、逻辑时间走到新的一秒或换了源格才重判；可操作与锁格每次看当前值。
         /// </summary>
-        public bool CanMerge(int source, int target) => CanInteract && Merges(m_session.Project(), source, target);
+        public bool CanMerge(int source, int target)
+        {
+            if (!CanInteract || m_queue.IsLocked(source) || m_queue.IsLocked(target))
+                return false;
+
+            var key = (m_session.State, m_session.LogicalTime, source);
+            if (!key.Equals(m_judgedKey))
+            {
+                m_judgedKey = key;
+                m_judged.Clear();
+            }
+            if (!m_judged.TryGetValue(target, out bool merges))
+                m_judged[target] = merges = MergeCellAccess.CanMerge(m_session.Rules, m_session.Project(), source, target);
+            return merges;
+        }
 
         /// <summary>在已投影的状态 <paramref name="now"/> 上判定 <see cref="CanMerge"/>（不含可操作）；吸引一次检查的全部配对共用同一个投影。</summary>
         private bool Merges(IMergeQuery now, int source, int target) => !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&

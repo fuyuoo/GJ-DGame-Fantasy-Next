@@ -51,8 +51,6 @@ namespace GameLogic
         // 合成吸引正在播的一对（格子下标），没有为 -1。
         private int m_attractFirst = -1;
         private int m_attractSecond = -1;
-        // 求落点用的每格几何，随格子重建。
-        private MergeSnapCell?[] m_snapCells = Array.Empty<MergeSnapCell?>();
 
         /// <param name="owner">棋盘页窗口：格子 Widget 挂在它下面。</param>
         /// <param name="board">棋盘格的布局节点，格子按列数排在它下面。</param>
@@ -261,7 +259,6 @@ namespace GameLogic
             m_shownCells = new MergeCellView?[count];
             m_shownCharges = new float[count];
             m_shownBadges = new MergeOrderBadge?[count];
-            m_snapCells = new MergeSnapCell?[count];
             m_columns = width;
             m_gridBoard.constraintCount = width;
             for (int i = 0; i < count; i++)
@@ -406,18 +403,28 @@ namespace GameLogic
         /// <summary>按原始指针、当前相机和各格局部矩形求落点（见 <see cref="MergeBoardSnap"/>），合成判定与提交相同。</summary>
         private int Snap(int source, Vector2 screen, Camera camera, out bool merge)
         {
+            merge = false;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)m_gridBoard.transform, screen, camera,
+                    out var position))
+                return -1;
+
             var config = BoardGestureConfigMgr.Instance.Config;
-            for (int i = 0; i < m_cells.Count; i++)
+            var first = m_cells[0].rectTransform;
+            Vector2 center = (Vector2)first.localPosition + first.rect.center, size = m_gridBoard.cellSize;
+            var step = size + m_gridBoard.spacing;
+            var grid = new MergeSnapGrid(m_columns, m_cells.Count, center.x, center.y, step.x, -step.y, size.x, size.y);
+            return MergeBoardSnap.Resolve(grid, position.x, position.y, config.TargetEdgePadding, config.TargetResponseRatio,
+                config.MergeExtraDistance, Measure, target => m_viewLogic.CanMerge(source, target), out merge);
+
+            MergeSnapCell? Measure(int index)
             {
-                var rect = m_cells[i].rectTransform;
-                m_snapCells[i] = rect.gameObject.activeInHierarchy &&
-                                 RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, screen, camera, out var point)
+                var rect = m_cells[index].rectTransform;
+                return rect.gameObject.activeInHierarchy &&
+                       RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, screen, camera, out var point)
                     ? new MergeSnapCell(point.x - rect.rect.center.x, point.y - rect.rect.center.y, rect.rect.width,
                         rect.rect.height)
                     : null;
             }
-            return MergeBoardSnap.Resolve(m_snapCells, config.TargetEdgePadding, config.TargetResponseRatio,
-                config.MergeExtraDistance, target => m_viewLogic.CanMerge(source, target), out merge);
         }
 
         /// <summary>
