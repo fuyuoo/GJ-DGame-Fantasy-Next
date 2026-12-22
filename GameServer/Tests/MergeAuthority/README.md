@@ -169,7 +169,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "Timings(Poor)"
 ```
 
-每个指标、每个档位各一个文件，重量只覆盖自己那一份：`<指标>-<档位>.txt` 首行是次数、中位数、95 分位、最大值（秒）和量取期间的整机 CPU 平均占用（含其他进程），之后是全部样本和备注（如确认停住后点了重试）；每得到一个样本写一次。指标有 `steps`（落子到确认）、`login`（点“进入游戏”到棋盘可操作）、`switch` 与 `switch-expired`（更换端口到积压全部确认，授权有效与过期）、`backlog`（首条确认不来、不点重试时的积压条数）。量完移走数据并删掉该目录，否则之后的全量门槛也会跑满次数。
+每个指标、每个档位各一个文件，重量只覆盖自己那一份：`<指标>-<档位>.txt` 首行是次数、中位数、95 分位、最大值（秒）和量取期间的整机 CPU 平均占用（含其他进程），之后是全部样本和备注；每得到一个样本写一次。指标有 `steps`（落子到确认）、`login`（点“进入游戏”到棋盘可操作）、`switch` 与 `switch-expired`（更换端口到积压全部确认，授权有效与过期）、`backlog`（首条确认丢失时的积压峰值条数，备注写不点重试多久清空）。量完移走数据并删掉该目录，否则之后的全量门槛也会跑满次数。
 
 其他用例要断网或切网时，用 `PlayOnline(场景, WeakNetProfile.Clean)`（不延迟、不丢包）或某一档启用中转，再调 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。不传档位时直连隔离服务，`online.Net` 为空。
 
@@ -188,4 +188,5 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 - GM 生成是普通的批同步指令：客户端本地照常执行并上报，服务端只在开发环境的回环服务（启动参数 `-m Develop`，`Host.CommandLineOptions.RuntimeMode`，且 `TbFuncParamConfig.InviteOnly` 为 false）用同一套规则结算；其余环境返回 `GmNotAllowed` 并确认序号，客户端重放对不上，按数据不一致走快照恢复。客户端入口是 GM 面板的快捷项（GM 配置表 `merge_put`、`merge_store`、`merge_put_orders`），所有包都注册：登录页与离线棋盘的 GM 入口由 `ClientGM.EntryEnabled` 控制，在线棋盘只在 `ClientGM.OnlineAllowed`（开发包且非内测）时接受。未知类型、带了多余参数或笔迹不合法（`MergeCommand.TryCreate` 不通过）时返回 `UnsupportedCommand`，不确认序号、不改存档。
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。同一分支内最近 `MaxCommandsPerBatch`（64）条已确认序号重发会返回原确认，批次内已确认的前缀也可安全重发；更早的序号返回 `BranchClosed`，客户端握手后按快照恢复。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
-- Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，并在业务成功时读取快照。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，保留当前原始待确认指令以便重试。
+- Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，并在业务成功时读取快照。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，客户端保留当前原始待确认指令。
+- 客户端自动续传（#523），都用原序号，期间新操作照常排队：第一次确认超时（8 秒）立即在原连接上重发，同一连接再次超时则断开重连；回错误、`SaveUnavailable` 或确认不完整时按 1、2、4、8、15 秒（之后固定 15 秒）重发，确认成功或点“重试”后从头算；`UnsupportedCommand`、`InvalidSequence` 不重发，重新开局、按快照恢复并提示重做；局内重新开局失败继续自动重连。版本处置、授权被拒和顶号不自动重试。

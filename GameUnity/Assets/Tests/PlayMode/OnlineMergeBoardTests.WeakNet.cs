@@ -162,7 +162,7 @@ public sealed partial class OnlineMergeBoardTests
         for (int i = 0; i < (FullCount ? STEPS : 1); i++)
         {
             yield return PlayMove(online, at, empty);
-            yield return WaitForSynced(online, () => report.Note($"第 {i + 1} 步确认停住，点重试"));
+            yield return WaitForSynced(online);
             report.Add(online.SyncedAt - online.CommittedAt);
             (at, empty) = (empty, at);
         }
@@ -212,7 +212,7 @@ public sealed partial class OnlineMergeBoardTests
             online.Net.SwitchNetwork();
             yield return PlayMove(online, at, empty);
             yield return WaitFor(() => online.Recoveries > recoveries, "切网后重新开局", SYNC_SECONDS);
-            yield return WaitForSynced(online, () => report.Note($"第 {i + 1} 次恢复后确认停住，点重试"));
+            yield return WaitForSynced(online);
             Assert.That(online.Authentications > authentications || !expired, Is.True, "授权过期时重新认证过");
             report.Add(online.SyncedAt - switched);
             (at, empty) = (empty, at);
@@ -220,7 +220,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return AssertSettledOnce(online);
     }
 
-    /// <summary>连接正常、只有首条确认迟迟不来：停住后再走几步、不点重试，记下积压和发送次数，最后才点重试收尾。</summary>
+    /// <summary>连接正常、只有首条确认丢了：期间再走几步、不点重试，记下积压峰值，以及积压自己清空用了多久、发了几批。</summary>
     private static IEnumerator MeasureBacklogWithoutRetry(OnlineFixture online)
     {
         const int moves = 5;
@@ -230,24 +230,19 @@ public sealed partial class OnlineMergeBoardTests
         var report = new WeakNetReport("backlog", WeakNetGrade.Mid);
         var (at, empty) = FirstMove(session);
         int before = online.Batches.Count;
-        online.HoldFirstConfirmation = true;
+        online.LoseConfirmations = 1;
         yield return PlayMove(online, at, empty);
         double committed = online.CommittedAt;
-        yield return WaitFor(() => session.Status == EMergeSessionStatus.AwaitingCommandRetry || session.PendingCount == 0,
-            "确认超时", 20);
-        report.Note($"{Time.realtimeSinceStartupAsDouble - committed:0.0} 秒后 {session.Status}，积压 {session.PendingCount}，已发 {online.Batches.Count - before} 批");
+        int peak = session.PendingCount;
         for (int i = 0; i < moves; i++)
         {
             (at, empty) = (empty, at);
             yield return PlayMove(online, at, empty);
+            peak = Math.Max(peak, session.PendingCount);
         }
-        // 比确认期限加一轮重连更久：仍没有新的发送，就不是还没轮到。
-        yield return new WaitForSecondsRealtime(15);
-        bool stalled = session.PendingCount == moves + 1 && online.Batches.Count == before + 1;
-        report.Note($"不点重试再走 {moves} 步并等 15 秒：{session.Status}，积压 {session.PendingCount}，已发 {online.Batches.Count - before} 批，" +
-                    $"连接{(GameClient.Instance.IsStatusEnter ? "正常" : "已断")}，{(stalled ? "停住" : "没有停住")}");
-        report.Add(session.PendingCount);
-        yield return WaitForSynced(online, () => report.Note("点重试"));
+        yield return WaitForSynced(online);
+        report.Note($"不点重试再走 {moves} 步：积压峰值 {peak}，{online.SyncedAt - committed:0.0} 秒后清空，共发 {online.Batches.Count - before} 批");
+        report.Add(peak);
         yield return AssertSettledOnce(online);
     }
 
@@ -260,19 +255,12 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.Commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.Drag));
     }
 
-    /// <summary>等积压清空、会话就绪；确认停在“等玩家重试”时替玩家点重试，并回调 <paramref name="onRetry"/>。</summary>
-    private static IEnumerator WaitForSynced(OnlineFixture online, Action onRetry = null)
+    /// <summary>不点任何按钮，等积压清空、会话就绪。</summary>
+    private static IEnumerator WaitForSynced(OnlineFixture online)
     {
         var session = online.BoardSession;
-        yield return WaitFor(() =>
-        {
-            if (session.Status == EMergeSessionStatus.AwaitingCommandRetry)
-            {
-                onRetry?.Invoke();
-                session.Retry();
-            }
-            return session.Status == EMergeSessionStatus.Ready && session.PendingCount == 0;
-        }, "积压全部确认", SYNC_SECONDS);
+        yield return WaitFor(() => session.Status == EMergeSessionStatus.Ready && session.PendingCount == 0,
+            "积压全部确认", SYNC_SECONDS);
         Assert.That(session.NeedsReplay, Is.Not.True, "没有丢弃本地操作");
     }
 

@@ -18,6 +18,8 @@ internal static class LedgerCases
         (nameof(LedgerKeepsTheBacklogBeyondAMatchingPrefix), LedgerKeepsTheBacklogBeyondAMatchingPrefix),
         (nameof(LedgerDiscardsTheBacklogWhenThePrefixDiffers), LedgerDiscardsTheBacklogWhenThePrefixDiffers),
         (nameof(LedgerDiscardsTheBacklogAfterADivergence), LedgerDiscardsTheBacklogAfterADivergence),
+        (nameof(LedgerDiscardsTheBacklogAfterAPermanentRejection), LedgerDiscardsTheBacklogAfterAPermanentRejection),
+        (nameof(ResendBackoffGrowsToFifteenSecondsAndResets), ResendBackoffGrowsToFifteenSecondsAndResets),
         (nameof(LedgerDiscardsWhenTheSnapshotIsAheadOfThePending), LedgerDiscardsWhenTheSnapshotIsAheadOfThePending),
         (nameof(LedgerNeedsNoReplayWhenNothingWasPending), LedgerNeedsNoReplayWhenNothingWasPending),
         (nameof(LedgerAdoptsTheFirstSnapshot), LedgerAdoptsTheFirstSnapshot),
@@ -176,6 +178,32 @@ internal static class LedgerCases
         Check.Equal(0, ledger.PendingCount, "前缀一致也丢弃全部积压");
         Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
         SameState(server.State, ledger.State, "预测就是快照");
+    }
+
+    /// <summary>服务器永久拒绝积压、什么都没结算：握手前不再接受操作，握手时丢弃全部积压并要求重做，之后从同一序号继续。</summary>
+    private static void LedgerDiscardsTheBacklogAfterAPermanentRejection()
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        Submit(ledger, B, T2);
+        ledger.Abandon();
+        Check.True(!ledger.CanSubmit, "握手前不再接受操作");
+
+        var (needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, needsReplay, "需要重做");
+        Check.Equal(0, ledger.PendingCount, "全部积压不再重发");
+        SameState(server.State, ledger.State, "预测就是快照");
+        Submit(ledger, B, T3);
+        Check.Sequence([1L], ledger.TakeBatch().Select(item => item.Sequence), "从同一序号继续");
+    }
+
+    /// <summary>存档失败后的自动重发间隔（spec #520）：1、2、4、8、15 秒，之后固定 15 秒，重置后从头算。</summary>
+    private static void ResendBackoffGrowsToFifteenSecondsAndResets()
+    {
+        var backoff = new MergeResendBackoff();
+        Check.Sequence([1d, 2d, 4d, 8d, 15d, 15d, 15d], Enumerable.Range(0, 7).Select(_ => backoff.Next().TotalSeconds), "逐次加长，到 15 秒为止");
+        backoff.Reset();
+        Check.Equal(1d, backoff.Next().TotalSeconds, "重置后从 1 秒算起");
     }
 
     /// <summary>快照序号超过“已确认 + 待确认”（服务器执行了本机没有的指令）：丢弃全部积压，需要重放。</summary>

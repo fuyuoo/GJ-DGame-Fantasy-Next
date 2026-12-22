@@ -25,6 +25,9 @@ namespace GameLogic
         private bool m_commandTimedOut;
         private bool m_openTimedOut;
         private bool m_sending;
+        private readonly MergeResendBackoff m_backoff = new();
+        // 第几次退避等待：等待期间已经重发过（玩家点重试、重连后又失败）时，旧的等待到点作废。
+        private int m_resendWait;
         private bool m_reconnecting;
         private bool m_disposed;
 
@@ -71,10 +74,10 @@ namespace GameLogic
             if (m_disposed || !CanRetry)
                 return;
 
-            if (Status == EMergeSessionStatus.AwaitingCommandRetry && m_client.IsStatusEnter)
+            if (Status == EMergeSessionStatus.AwaitingCommandRetry)
             {
-                SetStatus(EMergeSessionStatus.Ready);
-                SendPending().Coroutine();
+                m_backoff.Reset();
+                Resend();
                 return;
             }
 
@@ -136,9 +139,13 @@ namespace GameLogic
                         return;
 
                     m_commandTimedOut = timedOut;
+                    // 第一次超时立即在原连接上重发；第二次超时时连接已断开，由重连补发（上面已返回）。
+                    if (timedOut)
+                        continue;
+
                     if (message is not G2C_MergeCommandResponse { ErrorCode: 0 } response)
                     {
-                        SetStatus(EMergeSessionStatus.AwaitingCommandRetry);
+                        ResendAfterBackoff().Coroutine();
                         return;
                     }
 
@@ -161,10 +168,18 @@ namespace GameLogic
                         continue;
                     }
 
+                    // 永久失败，重发也不会成功：放弃积压，按服务器快照恢复并提示重做。
+                    if (response.Status is MergePlayStatus.UnsupportedCommand or MergePlayStatus.InvalidSequence)
+                    {
+                        m_ledger.Abandon();
+                        await OpenAsync();
+                        continue;
+                    }
+
                     if (response.Status != MergePlayStatus.Success || response.Sequence != sequence ||
                         response.Snapshot?.ConfirmedSequence != sequence || response.Rejections.Count != batch.Length)
                     {
-                        SetStatus(EMergeSessionStatus.AwaitingCommandRetry);
+                        ResendAfterBackoff().Coroutine();
                         return;
                     }
 
@@ -182,6 +197,7 @@ namespace GameLogic
                         continue;
                     }
 
+                    m_backoff.Reset();
                     m_confirmedDigest = response.Snapshot.Digest;
                     GameEvent.Get<IMergeBoardEvent>().OnMergeBoardChanged(this);
                     // 先记下这一批的原确认，再看同一回包里的目标：不能继续就停下，剩余的待确认操作留在账本里。
@@ -199,11 +215,31 @@ namespace GameLogic
             }
         }
 
+        /// <summary>存档失败、回错误或确认不完整：等一段逐次加长的间隔后自动重发，等待期间新指令照常排队。</summary>
+        private async FTask ResendAfterBackoff()
+        {
+            int wait = ++m_resendWait;
+            SetStatus(EMergeSessionStatus.AwaitingCommandRetry);
+            await UniTask.Delay(m_backoff.Next(), DelayType.Realtime);
+            if (wait == m_resendWait)
+                Resend();
+        }
+
+        /// <summary>结束退避等待并立即重发；等待期间已断线、恢复或释放时不做事。</summary>
+        private void Resend()
+        {
+            m_resendWait++;
+            if (m_disposed || Status != EMergeSessionStatus.AwaitingCommandRetry)
+                return;
+
+            SetStatus(EMergeSessionStatus.Ready);
+            SendPending().Coroutine();
+        }
+
         private async FTask OpenAsync()
         {
             bool recovering = !string.IsNullOrEmpty(m_branch);
             SetStatus(recovering ? EMergeSessionStatus.Recovering : EMergeSessionStatus.Opening);
-            EMergeSessionStatus failed = recovering ? EMergeSessionStatus.RecoveryFailed : EMergeSessionStatus.OpenFailed;
             if (!m_client.IsStatusEnter)
             {
                 m_commandTimedOut = false;
@@ -217,7 +253,7 @@ namespace GameLogic
                 }
                 if (entry != GateEntry.Entered)
                 {
-                    SetStatus(failed);
+                    FailOpen(recovering);
                     return;
                 }
             }
@@ -239,7 +275,7 @@ namespace GameLogic
             m_openTimedOut = timedOut;
             if (!m_client.IsStatusEnter || message is not G2C_OpenMergeResponse { ErrorCode: 0 } response)
             {
-                SetStatus(failed);
+                FailOpen(recovering);
                 return;
             }
 
@@ -257,7 +293,7 @@ namespace GameLogic
             if (response.Status != MergePlayStatus.Success || string.IsNullOrWhiteSpace(response.Branch) ||
                 response.Branch == m_branch || !TryReadSnapshot(response, out var confirmed))
             {
-                SetStatus(failed);
+                FailOpen(recovering);
                 return;
             }
 
@@ -278,6 +314,14 @@ namespace GameLogic
             {
                 SetStatus(EMergeSessionStatus.Ready);
             }
+        }
+
+        /// <summary>首次开局失败由登录流程处理；局内重新开局失败时继续自动重连，不管连接是否还在。</summary>
+        private void FailOpen(bool recovering)
+        {
+            SetStatus(recovering ? EMergeSessionStatus.RecoveryFailed : EMergeSessionStatus.OpenFailed);
+            if (recovering && !m_reconnecting)
+                RecoverConnection().Coroutine();
         }
 
         private bool TryReadSnapshot(G2C_OpenMergeResponse response, out MergeGame game)

@@ -16,7 +16,7 @@ namespace GameLogic
         private readonly Queue<(long Sequence, long Time, MergeCommand Command)> m_pending = new();
         private MergeGame m_confirmed;
         private MergeGame m_prediction;
-        // 一批确认与本地重放对不上：到下一次握手前不再提交，握手时一律丢弃积压。
+        // 一批确认与本地重放对不上，或服务器永久拒绝：到下一次握手前不再提交，握手时一律丢弃积压。
         private bool m_diverged;
 
         /// <param name="allowGm">本地预测与重放是否接受 GM 指令，与会话的 GM 入口同一个条件。</param>
@@ -93,6 +93,9 @@ namespace GameLogic
                 m_pending.Dequeue();
             return true;
         }
+
+        /// <summary>服务器永久拒绝了积压（指令不支持、序号不合法），重发也不会成功：按分歧处理，下一次握手时丢弃全部积压。</summary>
+        public void Abandon() => m_diverged = true;
 
         /// <summary>
         /// 采用握手时服务器下发的快照（会话已校验版本、序号范围与自身摘要）。已确认前缀一致时保留序号更大的积压，

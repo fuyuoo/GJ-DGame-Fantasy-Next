@@ -897,7 +897,7 @@ public sealed partial class OnlineMergeBoardTests
     }
 
     /// <summary>
-    /// 版本不匹配时退出 Gate、换回正确版本后打开；本地拒绝不上报；首条确认被暂扣时确认超时，点重试按原序号重发；
+    /// 版本不匹配时退出 Gate、换回正确版本后打开；本地拒绝不上报；首条确认被暂扣时确认超时，自动按原序号重发；
     /// 之后在线完成生产、GM 气泡与领取、处置与背包、换天。
     /// </summary>
     private static IEnumerator OpenPredictAndResend(OnlineFixture online)
@@ -930,10 +930,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitFor(() => online.HeldConfirmation != null, "暂扣首条服务器确认");
         yield return MergeSecondPair(session, second);
         Assert.That(online.Confirmed, Is.Zero, "首条确认被暂扣，客户端还没有收到任何确认");
-        yield return WaitFor(() => Feedback().Contains("正在同步（待同步 2）"), "确认超时后可以重试");
-        yield return CaptureSettled("online-board-retry");
-        yield return ClickDetailButton(Find("m_btnRetry"));
-        yield return WaitFor(() => online.Confirmed == 2, "原序号重试成功");
+        yield return WaitFor(() => online.Confirmed == 2, "确认超时后不点按钮，自动按原序号重发");
         Assert.That(batches[1].Branch, Is.EqualTo(batches[0].Branch));
         Assert.That(batches[0].Commands, Is.EqualTo(new[] { (1L, MergeCommandType.Drag, first.Source, first.Target) }));
         Assert.That(batches[1].Commands, Is.EqualTo(new[]
@@ -1847,6 +1844,15 @@ public sealed partial class OnlineMergeBoardTests
         /// <summary>把重连后第一份快照的摘要改坏，客户端应拒绝这份快照。</summary>
         public bool CorruptFirstRecoveryDigest;
         public Action HeldConfirmation;
+        /// <summary>接下来几批的确认丢掉：服务器照常结算并存档，客户端等不到回包；丢掉的确认带的事件逐批记进 <see cref="LostEvents"/>。</summary>
+        public int LoseConfirmations;
+        public List<MergeEvent[]> LostEvents { get; } = new();
+        /// <summary>接下来几批的成功确认改写成存档失败；改写时刻记进 <see cref="SaveFailedAt"/>（真实秒）。</summary>
+        public int FailSaves;
+        public List<double> SaveFailedAt { get; } = new();
+        /// <summary>改写下一批发往服务器的指令，让真实服务器拒绝；<see cref="Batches"/> 记的是改写前的，用过即清。</summary>
+        public Action<C2G_MergeCommandRequest> TamperCommands;
+        private bool m_losing;
         /// <summary>
         /// 受控服务响应模拟邀请撤销：Gate 登录回授权失效（1015），重新认证回账号不存在（1005），
         /// 指令批次回未认证。真实撤销由服务端 Run-Invite 验证。
@@ -1872,6 +1878,8 @@ public sealed partial class OnlineMergeBoardTests
         /// <summary>最近一次打开玩法请求带的上一个分支。</summary>
         public string PreviousBranch { get; private set; } = "";
         public List<(string Branch, (long Sequence, MergeCommandType Kind, int A, int B)[] Commands, long[] Times)> Batches { get; } = new();
+        /// <summary>与 <see cref="Batches"/> 逐个对应的发送时刻（真实秒）。</summary>
+        public List<double> SentAt { get; } = new();
         public List<MergeEvent> ConfirmedEvents { get; } = new();
         // 客户端已处理的最近一次服务器确认：序号、完整状态字节和摘要。
         public long Confirmed { get; private set; }
@@ -2107,6 +2115,16 @@ public sealed partial class OnlineMergeBoardTests
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
                 foreach (var item in command.Commands)
                     Sent[item.Sequence] = (MergeCommand.Create((MergeCommandType)item.Kind, item.A, item.B, item.C, item.Ink), item.LogicalTime);
+                SentAt.Add(Time.realtimeSinceStartupAsDouble);
+                m_losing = LoseConfirmations > 0;
+                if (m_losing)
+                {
+                    LoseConfirmations--;
+                    DelayResponse(session, _ => { });
+                }
+                var tamper = TamperCommands;
+                TamperCommands = null;
+                tamper?.Invoke(command);
             }
         }
 
@@ -2144,13 +2162,25 @@ public sealed partial class OnlineMergeBoardTests
                     ++Recoveries == 1 && CorruptFirstRecoveryDigest)
                     opened.Snapshot.Digest = "bad-digest";
             }
+            if (message is G2C_MergeCommandResponse { Status: MergePlayStatus.Success } lost && m_losing)
+            {
+                LostEvents.Add(lost.Events.Select(ReadEvent).ToArray());
+                return;
+            }
+            if (message is G2C_MergeCommandResponse { Status: MergePlayStatus.Success } saved && FailSaves > 0)
+            {
+                FailSaves--;
+                saved.Status = MergePlayStatus.SaveUnavailable;
+                saved.Snapshot = null;
+                SaveFailedAt.Add(Time.realtimeSinceStartupAsDouble);
+                return;
+            }
             if (message is G2C_MergeCommandResponse { Status: MergePlayStatus.Success } confirmation)
             {
                 var tamper = TamperConfirmation;
                 TamperConfirmation = null;
                 tamper?.Invoke(confirmation);
-                foreach (var item in confirmation.Events)
-                    ConfirmedEvents.Add(new MergeEvent((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value));
+                ConfirmedEvents.AddRange(confirmation.Events.Select(ReadEvent));
                 ServerRejections.AddRange(confirmation.Rejections);
                 if (!HoldFirstConfirmation || m_confirmations != 1)
                     m_arriving = (confirmation.Sequence, confirmation.Snapshot.State.ToArray(), confirmation.Snapshot.Digest);
@@ -2184,6 +2214,9 @@ public sealed partial class OnlineMergeBoardTests
             Net?.Dispose();
         }
     }
+
+    private static MergeEvent ReadEvent(CSMergeEvent item) =>
+        new((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value);
 
     private static void DelayResponse(Session session, Action<Action> hold)
     {
