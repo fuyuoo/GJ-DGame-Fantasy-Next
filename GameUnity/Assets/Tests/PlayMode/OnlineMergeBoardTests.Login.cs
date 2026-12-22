@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using Fantasy;
+using Fantasy.Tasks;
 using GameLogic;
 using NUnit.Framework;
 using UnityEngine;
@@ -70,6 +71,7 @@ public sealed partial class OnlineMergeBoardTests
     private static IEnumerator RejectOnRefresh(OnlineFixture online)
     {
         yield return Authenticate(online);
+        var server = online.LoginData.CurServerInfo;
         string backlog = LoginNetMgr.Instance.BacklogPath;
         System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(backlog));
         System.IO.File.WriteAllText(backlog, "上次没同步完的操作");
@@ -83,9 +85,19 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.GateLogins, Is.EqualTo(1), "账号被拒后不再进 Gate");
         Assert.That(online.AuthRequests, Is.EqualTo(3), "注册、登录、重新认证各一次");
 
+        // 口令也清掉了：即使还拿着过期授权去进 Gate，也没有口令可以重新认证。
+        (online.LoginData.Token, online.LoginData.CurServerInfo) = (EXPIRED_TOKEN, server);
+        GateEntry? entry = null;
+        EnterGate().Coroutine();
+        yield return WaitFor(() => entry.HasValue, "Gate 拒绝过期授权", 10);
+        Assert.That(entry, Is.EqualTo(GateEntry.Failed));
+        Assert.That(online.AuthRequests, Is.EqualTo(3), "没有用旧口令重新认证");
+
         online.Revoked = false;
         yield return online.SignIn();
         yield return online.EnterBoard();
+
+        async FTask EnterGate() => entry = await LoginNetMgr.Instance.AuthenticateGateAsync(reconnecting: true, abandoned: () => false);
     }
 
     /// <summary>

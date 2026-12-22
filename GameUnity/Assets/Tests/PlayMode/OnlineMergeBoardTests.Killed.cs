@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using DGame.SharedGameplay;
+using Fantasy;
 using GameLogic;
 using NUnit.Framework;
 using UnityEngine;
@@ -194,6 +195,49 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.Batches.Skip(batches).SelectMany(batch => batch.Commands).Select(command => command.Sequence),
             Is.EqualTo(new[] { confirmed + 1L, confirmed + 2L, confirmed + 3L }), "按原序号各发一次");
         Assert.That(online.ConfirmedEvents, Is.EqualTo(online.Commits.SelectMany(commit => commit.Events)));
+        yield return AssertSettledOnce(online, opening);
+    }
+
+    /// <summary>重新登录后正在补发本机存下的积压，第一批已确认、第二批发出时切网：按局内重连处理，余下的接着发，只结算一次。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator KilledProgressSurvivesANetworkSwitchWhileResuming() => Run(PlayOnline(SwitchWhileResuming));
+
+    private static IEnumerator SwitchWhileResuming(OnlineFixture online)
+    {
+        yield return online.Login();
+        byte[] opening = online.OpeningState;
+        yield return MakeEmptyCells(online, 1);
+        int confirmed = online.Commits.Count, steps = ONE_BATCH + 3;
+        var (at, empty) = FirstMove(online.BoardSession);
+        online.HoldOffline();
+        for (int i = 0; i < steps; i++)
+        {
+            Assert.That(online.BoardSession.TrySubmit(MergeCommand.Drag(at, empty), out _), Is.True);
+            (at, empty) = (empty, at);
+        }
+        yield return WaitForSaved();
+        yield return Kill(online);
+
+        online.Net.GoOnline();
+        int batch = online.Batches.Count, gates = online.GateLogins, recoveries = online.Recoveries, restores = online.Restores;
+        online.Sending = (_, message) =>
+        {
+            if (message is not C2G_MergeCommandRequest || online.Batches.Count != batch + 1)
+                return;
+            online.Sending = null;
+            online.Net.SwitchNetwork();
+            online.Network = MergeNetworkKind.Mobile;
+        };
+        yield return online.Relogin();
+        Assert.That(online.BoardSession.SavedProgress is { Resumed: true } saved && saved.Steps == steps, Is.True, "接上全部步数");
+        yield return WaitFor(() => online.Recoveries == recoveries + 1, "切网后重连", 5);
+        yield return WaitForSynced(online);
+        Assert.That(online.GateLogins, Is.EqualTo(gates + 2), "登录一次、重连一次");
+        Assert.That(online.Restores, Is.EqualTo(restores), "没有整页恢复");
+        Assert.That(online.Batches[batch].Commands[0].Sequence, Is.EqualTo(confirmed + 1));
+        Assert.That(online.Batches.Skip(batch + 1).Select(item => item.Commands[0].Sequence),
+            Is.All.EqualTo(confirmed + 1L + ONE_BATCH), "已确认的一批不再重发，余下的从原序号续发");
+        yield return WaitFor(() => BacklogFiles(online).Length == 0, "同步完成后删掉本机文件", 2);
         yield return AssertSettledOnce(online, opening);
     }
 
