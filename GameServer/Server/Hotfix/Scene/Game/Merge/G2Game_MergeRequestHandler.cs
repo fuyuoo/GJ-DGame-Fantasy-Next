@@ -139,61 +139,66 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             response.Status = (int)admitted;
             return;
         }
+
+        // 先在内存里按序结算，遇到不能确认的指令就停下；已结算的部分整批写一次，写成功后才填回包。
+        // 写档抛出时回包仍是未确认，save 随本次请求释放，下次请求重新读档。
+        long confirmedBefore = save.ConfirmedSequence;
         long receivedAt = ServerTime();
+        var game = MergeGame.Restore(Rules, save.State);
+        var confirmations = new List<(long Sequence, MergeCommandReceipt Receipt)>();
+        var status = MergePlayStatus.Success;
         foreach (var item in request.Commands)
         {
-            await ApplyCommand(database, save, item, receivedAt, response);
-            if (response.Status != (int)MergePlayStatus.Success)
-                return;
+            status = Settle(save, game, item, receivedAt, out var receipt);
+            if (receipt == null)
+                break;
+            confirmations.Add((item.Sequence, receipt));
         }
+
+        if (save.ConfirmedSequence != confirmedBefore)
+        {
+            save.State = game.SaveState();
+            await database.Save(save);
+        }
+
+        foreach (var (sequence, receipt) in confirmations)
+            Confirm(response, sequence, receipt);
+        response.Status = (int)status;
+        if (status == MergePlayStatus.SequenceGap)
+            response.ExpectedSequence = save.ConfirmedSequence + 1;
     }
 
-    private static async FTask ApplyCommand(IDatabase database, MergeSaveData save,
-        InnerMergeOperation operation, long receivedAt, G2Game_MergeResponse response)
+    /// <summary>
+    /// 结算一条指令并记下回执，只改内存；已确认的序号取回原回执。不能确认时返回原因，<paramref name="receipt"/> 为 null，什么都不改。
+    /// </summary>
+    private static MergePlayStatus Settle(MergeSaveData save, MergeGame game, InnerMergeOperation operation,
+        long receivedAt, out MergeCommandReceipt? receipt)
     {
+        receipt = null;
         long sequence = operation.Sequence;
         if (sequence <= 0 || sequence > MergeGame.MaxSequence)
-        {
-            response.Status = (int)MergePlayStatus.InvalidSequence;
-            return;
-        }
-
+            return MergePlayStatus.InvalidSequence;
         if (sequence > save.ConfirmedSequence + 1)
-        {
-            response.Status = (int)MergePlayStatus.SequenceGap;
-            response.ExpectedSequence = save.ConfirmedSequence + 1;
-            return;
-        }
-
+            return MergePlayStatus.SequenceGap;
         if (sequence <= save.ConfirmedSequence)
         {
-            if (FindReceipt(save, sequence) is not { } receipt)
-            {
-                response.Status = (int)MergePlayStatus.BranchClosed;
-                return;
-            }
-
-            Confirm(response, sequence, receipt, MergeGame.Restore(Rules, receipt.State));
-            return;
+            receipt = FindReceipt(save, sequence);
+            return receipt == null ? MergePlayStatus.BranchClosed : MergePlayStatus.Success;
         }
 
         // 未知的指令类型或多余参数：不确认序号、不改存档。
         if (ReadCommand(operation) is not { } command)
-        {
-            response.Status = (int)MergePlayStatus.UnsupportedCommand;
-            return;
-        }
+            return MergePlayStatus.UnsupportedCommand;
 
         // 逻辑时间不得晚于收到时间加容差；早于上一条已生效指令由共享规则拒绝。
         // 两种拒绝都照常确认序号，客户端预测不到这个结果，会按数据不一致走快照恢复。
-        var game = MergeGame.Restore(Rules, save.State);
         bool ahead = operation.LogicalTime > receivedAt + Rules.Settings.CommandTimeToleranceSeconds;
         var outcome = ahead
             ? default
             : game.Submit(command, sequence, operation.LogicalTime, AllowGm);
-        var confirmation = new MergeCommandReceipt
+        receipt = new MergeCommandReceipt
         {
-            State = game.SaveState(),
+            Digest = game.ComputeStateDigest(sequence),
             Rejection = (int)(ahead ? MergeRejection.LogicalTimeAhead : outcome.Rejection),
             Events = ahead ? [] : Array.ConvertAll(outcome.Events, item => new MergeCommandEvent
             {
@@ -204,11 +209,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
                 Value = item.Value
             })
         };
-
-        save.State = confirmation.State;
-        RecordReceipt(save, sequence, confirmation);
-        await database.Save(save);
-        Confirm(response, sequence, confirmation, game);
+        RecordReceipt(save, sequence, receipt);
+        return MergePlayStatus.Success;
     }
 
     // 回执窗口前提：Receipts 按序号连续，末条序号等于 ConfirmedSequence，最多 MaxCommandsPerBatch 条。
@@ -243,27 +245,27 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     /// <summary>开局与续接的快照：确认点、摘要和完整状态。</summary>
     private static InnerMergeSnapshot Snapshot(MergeGame game, long sequence)
     {
-        var snapshot = ConfirmedPoint(game, sequence);
+        var snapshot = ConfirmedPoint(sequence, game.ComputeStateDigest(sequence));
         snapshot.State = game.SaveState();
         return snapshot;
     }
 
     /// <summary>批次确认的快照：只有确认点和摘要，State 留空。客户端按摘要核对本地重放，不读状态。</summary>
-    private static InnerMergeSnapshot ConfirmedPoint(MergeGame game, long sequence)
+    private static InnerMergeSnapshot ConfirmedPoint(long sequence, string digest)
     {
         var snapshot = InnerMergeSnapshot.Create();
         snapshot.ConfirmedSequence = sequence;
-        snapshot.Digest = game.ComputeStateDigest(sequence);
+        snapshot.Digest = digest;
         return snapshot;
     }
 
-    private static void Confirm(G2Game_MergeResponse response, long sequence, MergeCommandReceipt receipt, MergeGame game)
+    private static void Confirm(G2Game_MergeResponse response, long sequence, MergeCommandReceipt receipt)
     {
         response.Sequence = sequence;
         response.ExpectedSequence = sequence + 1;
         response.Rejections.Add(receipt.Rejection);
         response.Snapshot?.Dispose();
-        response.Snapshot = ConfirmedPoint(game, sequence);
+        response.Snapshot = ConfirmedPoint(sequence, receipt.Digest);
         foreach (var recorded in receipt.Events)
         {
             var item = InnerMergeEvent.Create();

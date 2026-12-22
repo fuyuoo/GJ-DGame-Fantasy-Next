@@ -177,13 +177,28 @@ static class InviteCheck
         var role = (await players.Find(new BsonDocument("AccountID", accountId)).FirstAsync())["_id"].AsInt64;
 
         // ── 撤销：在途批次结清一次，已转发未受理的批次在玩家锁内被拒，撤销确认后不再写档 ──
-        // 连发几批（每批 MaxCommandsPerBatch 条、逐条落库）：一批持有玩家锁，其余已经 Gate 转发、在 Game 排锁。
-        // 撤销写在第一批开始落库之后：当时持锁的批次应完整结清，之后的批次在锁内被拒。
+        // 连发几批（每批 MaxCommandsPerBatch 条，整批只写一次档）：一批持有玩家锁，其余已经 Gate 转发、在 Game 排锁。
+        // 用 MongoDB 故障点停住第一批的写档，等它停住后写入撤销：持锁的批次应完整结清，之后的批次在锁内被拒。
         string branch = resumed.Branch;
         Operation Filler(long sequence) => new(sequence, first.LogicalTime, MergeCommandType.ClaimDayReward, 0, 0);
         await store.Find(invited); // 预热两个库的连接，撤销写入不受建连拖延
-        await Confirmed(saves, role);
         const int batches = 4;
+        const int holdMilliseconds = 3000;
+        var admin = saves.Database.Client.GetDatabase("admin");
+        var hold = await admin.RunCommandAsync<BsonDocument>(new BsonDocument
+        {
+            { "configureFailPoint", "failCommand" },
+            { "mode", new BsonDocument("times", 1) },
+            {
+                "data", new BsonDocument
+                {
+                    { "failCommands", new BsonArray { "update" } },
+                    { "namespace", saves.CollectionNamespace.FullName },
+                    { "blockConnection", true },
+                    { "blockTimeMS", holdMilliseconds }
+                }
+            }
+        });
         var sent = new List<(Operation[] Operations, FTask<G2C_MergeCommandResponse> Call)>();
         for (int index = 0; index < batches; index++)
         {
@@ -191,22 +206,23 @@ static class InviteCheck
             sent.Add((operations, MergeRpc.SubmitBatch(relogged, version, branch, operations)));
         }
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (await Confirmed(saves, role) <= 3 && DateTime.UtcNow < deadline)
+        // 等第一批的写档停在故障点上；超时由 MongoDB 报错。
+        await admin.RunCommandAsync<BsonDocument>(new BsonDocument
         {
-            // 验收客户端没有 Scene 计时器，按墙钟间隔轮询，不空转打库。
-            await Task.Delay(5);
-        }
+            { "waitForFailPoint", "failCommand" },
+            { "timesEntered", hold["count"].ToInt64() + 1 },
+            { "maxTimeMS", 10000 }
+        });
 
         long revokedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Require(await store.Revoke(invited) == accountId, InviteScene, "邀请工具写入撤销（账号库与玩家库各一份）");
-        long atRevoke = await Confirmed(saves, role);
+        long atRevoke = (await saves.Find(new BsonDocument("_id", role)).FirstAsync())["ConfirmedSequence"].ToInt64();
         var results = new List<G2C_MergeCommandResponse>();
         foreach (var (_, call) in sent)
             results.Add(await call);
         int settledBatches = results.TakeWhile(item => item.Status == MergePlayStatus.Success).Count();
         long settledTo = 3 + settledBatches * Batch;
-        Require(settledBatches is > 0 and < batches && settledTo > atRevoke &&
+        Require(settledBatches == 1 && atRevoke == 3 &&
                 results.Take(settledBatches).All(item => item.Sequence == item.ExpectedSequence - 1 && item.Rejections.Count == Batch),
             InviteScene, $"已受理的批次：撤销写入时（已确认到 {atRevoke}）持锁的批次按原规则完整结清一次，确认到 {settledTo}");
         Require(results.Skip(settledBatches).All(item =>
@@ -287,12 +303,6 @@ static class InviteCheck
         {
             Require(true, InviteScene, $"{check}：请求途中会话被 Gate 关闭");
         }
-    }
-
-    private static async FTask<long> Confirmed(IMongoCollection<BsonDocument> saves, long role)
-    {
-        var save = await saves.Find(new BsonDocument("_id", role)).FirstOrDefaultAsync();
-        return save?["ConfirmedSequence"].ToInt64() ?? 0;
     }
 
     private static (int Code, string Output) Tool(string tool, string fantasy, string? input, params string[] command)

@@ -9,8 +9,6 @@ using Fantasy.Tasks;
 using GameLogic;
 using GameProto;
 using Hotfix;
-using MongoDB.Bson;
-using MongoDB.Driver;
 
 if (args is ["--check-deployment-config"])
     Environment.Exit(DeploymentConfigCheck.SelfTest());
@@ -394,6 +392,10 @@ Client.Run(async () =>
 
     await ProductionOnlyThreeDays();
     await HandwrittenSignature();
+    var (receiptGate, receiptRole) = await NewAccount("_r", "回执与写档");
+    await SaveCheck.Receipts(receiptGate, receiptRole, version, rules);
+    var (oldGate, oldRole) = await NewAccount("_o", "旧存档");
+    await SaveCheck.OldSave(oldGate, oldRole, version, rules);
 });
 
 // 另注册一个账号并进入 Gate，返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
@@ -458,7 +460,7 @@ async FTask HandwrittenSignature()
     }
     Require(ledger.ConfirmedSequence == commands,
         $"手写签名-{commands} 条指令分 {batches} 批经 Gate→Game 确认，最后一条是第 {signDay} 天的满额手写签名，每批回执与本地账本一致");
-    int signedBytes = await SaveBytes(role);
+    int signedBytes = await SaveCheck.SaveBytes(role);
 
     // 单步确认回包的大小（#531）：最后两条恰好是签名前一条和满额签名那条，各自单独重发取回原确认。
     foreach (var (command, moment) in new[] { (sent[^2], "签名前"), (sent[^1], "满额签名后") })
@@ -477,7 +479,7 @@ async FTask HandwrittenSignature()
         photo.Ink != null && photo.Ink.Copy().AsSpan().SequenceEqual(hand.Copy()),
         "手写签名-重开后从存档恢复，照片的笔迹字节与提交时相同");
 
-    // 领取并换天，再用被拒的领取填满回执窗口：每条回执都存签名后的完整状态。
+    // 领取并换天，再用被拒的领取填满回执窗口：每条回执都在满额签名之后。
     var local = MergeGame.Restore(rules, reopened.Snapshot.State);
     var fill = Enumerable.Range(1, MergeGame.MaxCommandsPerBatch)
         .Select(offset => (Sequence: commands + offset, Time: now, Command: MergeCommand.ClaimDayReward())).ToArray();
@@ -486,9 +488,11 @@ async FTask HandwrittenSignature()
         Require(filled.Status == MergePlayStatus.Success && filled.Rejections.SequenceEqual(expected) &&
             expected[0] == (int)MergeRejection.None && filled.Snapshot?.Digest == local.ComputeStateDigest(fill[^1].Sequence),
             $"手写签名-领取换天后 {fill.Length - 1} 条领取被拒，回执窗口 {MergeGame.MaxCommandsPerBatch} 条都在签名之后，摘要与本地一致");
-    int windowBytes = await SaveBytes(role);
+    int windowBytes = await SaveCheck.SaveBytes(role);
     Console.WriteLine($"写档字节：签名那次 {signedBytes}，回执窗口全在签名后 {windowBytes}，" +
         $"玩法状态 {reopened.Snapshot.State.Length}，笔迹 {ScheduleInk.MaxBytes}");
+    Require(windowBytes <= 64 * 1024, "手写签名-回执窗口全在满额签名后时，单次写档不超过 64 KB");
+    await SaveCheck.MeasureBatches(gate, role, version, reopened.Branch, fill[^1].Sequence, now);
 }
 
 // 满额手写笔迹：MaxStrokes 笔、共 MaxPoints 点，相邻点不重复、坐标不越界。
@@ -503,20 +507,6 @@ static ScheduleInk FullInk()
         return stroke;
     }).ToArray();
     return ScheduleInk.Create(strokes);
-}
-
-// 角色存档在 MongoDB 里的 BSON 字节数，即 Game 最近一次写档的大小。库名不写死，在隔离库里按角色 ID 找。
-static async FTask<int> SaveBytes(long role)
-{
-    var client = new MongoClient(Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_MONGO"));
-    foreach (var name in await (await client.ListDatabaseNamesAsync()).ToListAsync())
-    {
-        var save = await client.GetDatabase(name).GetCollection<BsonDocument>("MergeSaveData")
-            .Find(new BsonDocument("_id", role)).FirstOrDefaultAsync();
-        if (save != null)
-            return save.ToBson().Length;
-    }
-    throw new InvalidOperationException($"隔离库里没有角色 {role} 的存档");
 }
 
 // 按确认账本取出的批次提交，与客户端会话同一份编码。
