@@ -1861,6 +1861,17 @@ public sealed partial class OnlineMergeBoardTests
         public Action<G2C_OpenMergeResponse> TamperOpening;
         /// <summary>改写下一条成功的批次确认，模拟旧版确认与目标提示同时到达；用过即清。</summary>
         public Action<G2C_MergeCommandResponse> TamperConfirmation;
+        /// <summary>认证和 Gate 地址改用这个主机名，由 <paramref name="lookup"/> 解析（在后台线程执行）；结束时还原。</summary>
+        public void UseHostName(string host, Func<System.Net.IPAddress[]> lookup)
+        {
+            m_config.AuthenticationAddress = m_host = host;
+            ServerAddress.Lookup = _ => lookup();
+        }
+
+        private string m_host = "127.0.0.1";
+        private readonly Func<string, System.Net.IPAddress[]> m_savedLookup = ServerAddress.Lookup;
+        /// <summary>每条消息真正发出之前先调用，用来改写请求或在这一刻扣住、丢掉回包。</summary>
+        public Action<Session, IMessage> Sending;
         public bool HoldAccountRequest;
         public Action HeldAccount;
         public Action LateAccount;
@@ -1992,7 +2003,7 @@ public sealed partial class OnlineMergeBoardTests
             yield return SignIn();
         }
 
-        private IEnumerator Register()
+        public IEnumerator Register()
         {
             LoginNetMgr.Instance.RegisterRequest(m_username, m_password).Coroutine();
             yield return WaitFor(() => m_registered, "Authentication 已注册隔离账号");
@@ -2015,9 +2026,23 @@ public sealed partial class OnlineMergeBoardTests
 
         public IEnumerator SignIn()
         {
+            StartAuthentication();
+            yield return WaitFor(() => Authenticated, "已认证并选择 Gate");
+            yield return Enter();
+        }
+
+        /// <summary>提交一次账号认证（不等结果），结果看 <see cref="Authenticated"/>。</summary>
+        public void StartAuthentication()
+        {
             m_authenticated = false;
             LoginNetMgr.Instance.LoginAuthRequest(m_username, m_password).Coroutine();
-            yield return WaitFor(() => m_authenticated && LoginData.CurServerInfo?.ServerID > 0, "已认证并选择 Gate");
+        }
+
+        public bool Authenticated => m_authenticated && LoginData.CurServerInfo?.ServerID > 0;
+
+        /// <summary>同意协议并点“进入游戏”，不等结果。</summary>
+        public IEnumerator Enter()
+        {
             Find("m_toggleUserPrivacy").GetComponent<Toggle>().isOn = true;
             EnterClickedAt = Time.realtimeSinceStartupAsDouble;
             yield return Click(Find("m_btnStartGame"));
@@ -2131,6 +2156,7 @@ public sealed partial class OnlineMergeBoardTests
 
         private void OnSend(Session session, IMessage message)
         {
+            Sending?.Invoke(session, message);
             if (message is C2A_RegisterRequest or C2A_LoginRequest)
             {
                 AuthRequests++;
@@ -2206,7 +2232,7 @@ public sealed partial class OnlineMergeBoardTests
                 Authentications++;
                 foreach (var server in loginResponse.ServerInfoList)
                 {
-                    server.Address = "127.0.0.1";
+                    server.Address = m_host;
                     server.Port = Net.Gate.Port;
                 }
             }
@@ -2261,6 +2287,7 @@ public sealed partial class OnlineMergeBoardTests
             Time.timeScale = m_savedTimeScale;
             MergeDevice.NetworkKind = m_savedNetworkKind;
             MergeDevice.UtcNow = m_savedUtcNow;
+            ServerAddress.Lookup = m_savedLookup;
             GameClient.Instance.EnableLogMessage = m_savedLogging;
             m_replacement?.Dispose();
             m_config.AuthenticationAddress = m_savedAddress;

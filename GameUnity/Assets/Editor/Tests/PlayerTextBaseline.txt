@@ -2,7 +2,6 @@
 # 每行“相对 GameLogic 的路径:文案”，同一文案出现几次写几行；文案迁到多语言表后删除对应行，不向这里新增。
 DataCenter/GameClient.cs:正在重连
 DataCenter/GameClient.cs:进入服务器失败，请重试
-DataCenter/GameClient.cs:进入服务器失败，请重试
-DataCenter/GameClient.cs:连接已断开
+Module/MergeBoard/OnlineMergeBoardSession.cs:连接已断开
 DataMgr/ActivityDataMgr.cs:活动尚未开启
 DataMgr/ActivityDataMgr.cs:活动尚未开启

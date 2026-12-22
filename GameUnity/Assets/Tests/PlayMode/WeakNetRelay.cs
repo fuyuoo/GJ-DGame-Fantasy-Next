@@ -93,6 +93,8 @@ internal sealed class WeakNetRelay : IDisposable
         public Socket Upstream;
         /// <summary>切网前就存在的连接。</summary>
         public bool BeforeRebind;
+        /// <summary>服务端发来的数据全部丢失，断开通知仍送到。</summary>
+        public bool LosesReplies;
     }
 
     private sealed class Direction
@@ -129,6 +131,9 @@ internal sealed class WeakNetRelay : IDisposable
         public void Clear() => m_inFlight.Clear();
     }
 
+    /// <summary>KCP 数据包的首字节（框架的 KcpHeader.ReceiveData）；握手和断开通知用别的首字节。</summary>
+    private const byte KCP_DATA = 0x06;
+
     private readonly object m_gate = new();
     private readonly EndPoint m_server;
     private readonly Socket m_listener;
@@ -141,6 +146,7 @@ internal sealed class WeakNetRelay : IDisposable
     private readonly Stopwatch m_clock = Stopwatch.StartNew();
     private readonly Thread m_thread;
     private bool m_offline;
+    private bool m_holdingReplies;
     private bool m_disposed;
     private int m_repliesToOldFlows;
     private int m_repliesToOldAddress;
@@ -180,6 +186,19 @@ internal sealed class WeakNetRelay : IDisposable
     {
         lock (m_gate)
             m_offline = false;
+    }
+
+    /// <summary>为 true 时服务端发来的包都扣在中转里，放开后按原顺序送到；上行照常。</summary>
+    public bool HoldReplies { set { lock (m_gate) m_holdingReplies = value; } }
+
+    /// <summary>现有连接从此收不到服务端的数据，但仍收得到断开通知；之后新建的连接不受影响。</summary>
+    public void LoseReplies()
+    {
+        lock (m_gate)
+        {
+            foreach (var flow in m_flows.Values)
+                flow.LosesReplies = true;
+        }
     }
 
     public void Rebind()
@@ -255,8 +274,10 @@ internal sealed class WeakNetRelay : IDisposable
         }
         while (m_up.TryTake(now, out var flow, out var data))
             Send(flow.Upstream, data, m_server);
-        while (m_down.TryTake(now, out var flow, out var data))
+        while (!m_holdingReplies && m_down.TryTake(now, out var flow, out var data))
         {
+            if (flow.LosesReplies && data[0] == KCP_DATA)
+                continue;
             Send(m_listener, data, flow.Client);
             if (flow.BeforeRebind)
                 m_repliesToOldFlows++;

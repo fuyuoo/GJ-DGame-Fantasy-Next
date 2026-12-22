@@ -56,6 +56,7 @@ public sealed partial class OfflineMergeBoardTests
         public const int Cancel = 51000244;
         public const int WrongAccount = 51000400;
         public const int LoginExpired = 51000235;
+        public const int LoginTimeout = 51000402;
         public const int DayDone = 51000042;
     }
 

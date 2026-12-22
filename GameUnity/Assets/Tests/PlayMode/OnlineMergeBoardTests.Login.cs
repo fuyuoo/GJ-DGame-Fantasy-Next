@@ -1,0 +1,294 @@
+using System;
+using System.Collections;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using Fantasy;
+using GameLogic;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using static OfflineMergeBoardTests;
+
+/// <summary>
+/// 登录的每一步（spec #520「登录」，#525）：授权过期自动重新认证一次，认证结果丢失自动重来一次，等待提示贯穿全程，超时有说明。
+/// 等待和超时的用例按真实的 4 秒暂扣、8 秒期限走，超过 20 秒。
+/// </summary>
+public sealed partial class OnlineMergeBoardTests
+{
+    private const string EXPIRED_TOKEN = "expired-fixture-token";
+    private static string EnterFailed => G.R("进入服务器失败，请重试");
+
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator ExpiredLoginEntersWithOneTap() => Run(PlayOnline(EnterWithExpiredToken));
+
+    private static IEnumerator EnterWithExpiredToken(OnlineFixture online)
+    {
+        yield return Authenticate(online);
+        // Gate 对过期和无效的授权走同一条路：验证不过就直接断开。
+        online.LoginData.Token = EXPIRED_TOKEN;
+        yield return online.Enter();
+        var late = After(10);
+        while (!Exists("MergeCell0"))
+        {
+            Assert.That(late(), Is.False, "点一次就进入棋盘");
+            Assert.That(TipText(), Is.Null, "没有失败提示");
+            yield return null;
+        }
+        yield return online.EnterBoard();
+        Assert.That(online.Authentications, Is.EqualTo(2), "自动重新认证一次");
+        Assert.That(online.GateLogins, Is.EqualTo(2));
+        Assert.That(Session.All, Has.Count.EqualTo(1), "不残留旧会话");
+    }
+
+    /// <summary>重新认证后仍被 Gate 拒绝：只提示一次并停下，之后可以再点。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator ExpiredLoginRefusedAgainStopsAfterOneTip() => Run(PlayOnline(RefuseTwice));
+
+    private static IEnumerator RefuseTwice(OnlineFixture online)
+    {
+        yield return Authenticate(online);
+        online.Sending = (_, message) =>
+        {
+            if (message is C2G_LoginRequest login)
+                login.Token = EXPIRED_TOKEN;
+        };
+        yield return online.Enter();
+        yield return ExpectOneTip(EnterFailed, 0, 10);
+        Assert.That(online.GateLogins, Is.EqualTo(2), "重新认证后只再试一次");
+        Assert.That(online.Authentications, Is.EqualTo(2));
+
+        online.Sending = null;
+        yield return online.Enter();
+        yield return online.EnterBoard();
+    }
+
+    /// <summary>重新认证时账号被明确拒绝：回登录页、清掉授权，之后可以重新登录。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator ExpiredLoginOfARejectedAccountReturnsToTheForm() => Run(PlayOnline(RejectOnRefresh));
+
+    private static IEnumerator RejectOnRefresh(OnlineFixture online)
+    {
+        yield return Authenticate(online);
+        online.Revoked = true;
+        yield return online.Enter();
+        yield return ExpectOneTip(G.R(Texts.WrongAccount), 0, 10);
+        Assert.That(Exists("m_btnOpenLogin"), Is.True, "回到登录页");
+        Assert.That(Exists("m_btnStartGame"), Is.False);
+        Assert.That(online.LoginData.Token, Is.Null, "清掉授权");
+        Assert.That(online.GateLogins, Is.EqualTo(1), "账号被拒后不再进 Gate");
+        Assert.That(online.AuthRequests, Is.EqualTo(3), "注册、登录、重新认证各一次");
+
+        online.Revoked = false;
+        yield return online.SignIn();
+        yield return online.EnterBoard();
+    }
+
+    /// <summary>
+    /// 认证结果丢失（#521 基线里“差”档卡住的那次）：服务端答复后 2 秒就断开，补发没赶上，客户端只收到断开。
+    /// 丢一次时自动重新认证，玩家没有感觉；连丢两次时提示一次，之后可以重新登录。
+    /// </summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator LoginRecoversFromALostAuthenticationReply([Values(1, 2)] int lost) =>
+        Run(PlayOnline(online => LoseAuthenticationReply(online, lost)));
+
+    private static IEnumerator LoseAuthenticationReply(OnlineFixture online, int lost)
+    {
+        yield return Register(online);
+        int left = lost, requests = online.AuthRequests;
+        online.Sending = (_, message) =>
+        {
+            if (message is C2A_LoginRequest && left-- > 0)
+                online.Net.Auth.LoseReplies();
+        };
+        online.StartAuthentication();
+        if (lost == 1)
+        {
+            var late = After(8);
+            while (!online.Authenticated)
+            {
+                Assert.That(late(), Is.False, "8 秒内自动重新认证成功");
+                Assert.That(TipText(), Is.Null, "没有提示");
+                yield return null;
+            }
+        }
+        else
+        {
+            yield return ExpectOneTip(EnterFailed, 0, 8);
+            Assert.That(online.Authenticated, Is.False);
+        }
+        Assert.That(online.AuthRequests, Is.EqualTo(requests + 2), "只自动重来一次");
+        yield return online.SignIn();
+        yield return online.EnterBoard();
+    }
+
+    /// <summary>依次扣住认证、Gate 登录和开局的回包：等待提示一直在，棋盘打开后消失。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator LoginWaitingStaysUntilTheBoardOpens() => Run(PlayOnline(HoldEveryStep));
+
+    private static IEnumerator HoldEveryStep(OnlineFixture online)
+    {
+        yield return Register(online);
+        Func<bool> release = null;
+        online.Sending = (_, message) =>
+        {
+            if (message is C2A_LoginRequest or C2G_LoginRequest)
+            {
+                (message is C2A_LoginRequest ? online.Net.Auth : online.Net.Gate).HoldReplies = true;
+                release = After(4);
+            }
+        };
+        online.StartAuthentication();
+        yield return StayWaiting(() => online.Authenticated, "认证");
+        yield return WaitFor(() => !Exists(nameof(WaitingUI)), "认证完成后消失", 1);
+
+        // 开局扣 7 秒：点“进入游戏”起合计超过 10 秒，等待提示不能自己关掉。
+        online.HoldOpening = true;
+        yield return online.Enter();
+        yield return StayWaiting(() => online.HeldOpening != null, "Gate 登录");
+        release = After(7);
+        yield return StayWaiting(() => release(), "开局");
+        Release(ref online.HeldOpening);
+        yield return StayWaiting(() => Exists("MergeCell0"), "打开棋盘");
+        Assert.That(Time.realtimeSinceStartupAsDouble - online.EnterClickedAt, Is.GreaterThan(10));
+        yield return WaitFor(() => !Exists(nameof(WaitingUI)), "棋盘打开后消失", 1);
+        yield return online.EnterBoard();
+
+        IEnumerator StayWaiting(Func<bool> done, string what)
+        {
+            yield return WaitFor(() => Exists(nameof(WaitingUI)), $"{what}：显示等待提示", 1);
+            var late = After(10);
+            while (!done())
+            {
+                Assert.That(late(), Is.False, $"{what}：10 秒内完成");
+                Assert.That(Exists(nameof(WaitingUI)), Is.True, $"{what}：等待提示一直在");
+                if (release?.Invoke() == true)
+                    online.Net.Auth.HoldReplies = online.Net.Gate.HoldReplies = false;
+                yield return null;
+            }
+        }
+    }
+
+    /// <summary>认证、Gate 登录满 8 秒没有回包：各提示一次，之后可以重新登录。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator LoginTimeoutTellsThePlayer([Values] bool gate) => Run(PlayOnline(online => TimeOut(online, gate)));
+
+    private static IEnumerator TimeOut(OnlineFixture online, bool gate)
+    {
+        yield return gate ? Authenticate(online) : Register(online);
+        online.Sending = (session, message) =>
+        {
+            if (message is C2A_LoginRequest)
+                online.Net.Auth.HoldReplies = true;
+            else if (message is C2G_LoginRequest)
+                DelayResponse(session, _ => { });
+        };
+        if (gate)
+            yield return online.Enter();
+        else
+            online.StartAuthentication();
+        yield return ExpectOneTip(G.R(Texts.LoginTimeout), 7.5, 9.5);
+
+        online.Sending = null;
+        online.Net.Auth.HoldReplies = false;
+        yield return gate ? online.Enter() : online.SignIn();
+        yield return online.EnterBoard();
+    }
+
+    /// <summary>解析服务器地址要 2 秒：期间画面不停。解析过的地址在 Gate 和重连时直接用，连不上才重新解析。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SlowNameLookupKeepsFramesRunning() => Run(PlayOnline(LookUpSlowly));
+
+    private static IEnumerator LookUpSlowly(OnlineFixture online)
+    {
+        yield return Register(online);
+        int lookups = 0;
+        online.UseHostName($"{Guid.NewGuid():N}.test", () =>
+        {
+            Thread.Sleep(2000);
+            Interlocked.Increment(ref lookups);
+            return new[] { IPAddress.IPv6Loopback, IPAddress.Loopback };
+        });
+        online.StartAuthentication();
+        double start = Time.realtimeSinceStartupAsDouble, last = start, longest = 0;
+        while (Volatile.Read(ref lookups) == 0)
+        {
+            yield return null;
+            double now = Time.realtimeSinceStartupAsDouble;
+            longest = Math.Max(longest, now - last);
+            last = now;
+        }
+        Debug.Log($"[NameLookup] 解析 {last - start:0.000} 秒，最长一帧 {longest * 1000:0} ms");
+        Assert.That(last - start, Is.GreaterThan(1.9));
+        Assert.That(longest, Is.LessThanOrEqualTo(0.2), "解析期间每帧间隔（秒）");
+        yield return WaitFor(() => online.Authenticated, "解析后认证成功");
+        yield return online.Enter();
+        yield return online.EnterBoard();
+
+        int recoveries = online.Recoveries;
+        GameClient.Instance.Disconnect();
+        yield return WaitFor(() => online.Recoveries > recoveries, "重连");
+        Assert.That(lookups, Is.EqualTo(1), "Gate 和重连都用解析过的地址");
+
+        online.HoldOffline();
+        yield return WaitFor(() => online.BoardSession.Status == EMergeSessionStatus.RecoveryFailed, "第一轮连不上", 8);
+        Assert.That(lookups, Is.EqualTo(1), "先用解析过的地址");
+        recoveries = online.Recoveries;
+        online.Net.GoOnline();
+        yield return WaitFor(() => online.Recoveries > recoveries, "重新解析后重连");
+        Assert.That(lookups, Is.EqualTo(2), "连不上才重新解析");
+    }
+
+    /// <summary>解析失败按连接失败提示；下次登录重新解析。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SlowNameLookupFailureTellsThePlayer() => Run(PlayOnline(FailLookup));
+
+    private static IEnumerator FailLookup(OnlineFixture online)
+    {
+        yield return Register(online);
+        bool fail = true;
+        online.UseHostName($"{Guid.NewGuid():N}.test", () => Volatile.Read(ref fail)
+            ? throw new SocketException((int)SocketError.HostNotFound)
+            : new[] { IPAddress.Loopback });
+        online.StartAuthentication();
+        yield return ExpectOneTip(EnterFailed, 0, 2);
+        Volatile.Write(ref fail, false);
+        yield return online.SignIn();
+        yield return online.EnterBoard();
+    }
+
+    /// <summary>注册隔离账号，等注册的提示和等待都消失。</summary>
+    private static IEnumerator Register(OnlineFixture online)
+    {
+        yield return online.Register();
+        yield return WaitFor(() => TipText() == G.R(1014), "注册成功", 5);
+        yield return WaitFor(() => TipText() == null && !Exists(nameof(WaitingUI)), "注册提示消失", 5);
+    }
+
+    /// <summary>注册并认证，停在“进入游戏”页，之前的提示和等待都已消失。</summary>
+    private static IEnumerator Authenticate(OnlineFixture online)
+    {
+        yield return Register(online);
+        online.StartAuthentication();
+        yield return WaitFor(() => online.Authenticated && Exists("m_btnStartGame") && TipText() == null && !Exists(nameof(WaitingUI)),
+            "停在进入游戏页");
+    }
+
+    /// <summary>第 <paramref name="from"/> 到 <paramref name="to"/> 秒之间提示 <paramref name="text"/>，等待界面随之消失，之后 3 秒不再有提示。</summary>
+    private static IEnumerator ExpectOneTip(string text, double from, double to)
+    {
+        double start = Time.realtimeSinceStartupAsDouble;
+        yield return WaitFor(() => TipText() != null, $"提示“{text}”", (float)to);
+        Assert.That(TipText(), Is.EqualTo(text));
+        Assert.That(Time.realtimeSinceStartupAsDouble - start, Is.InRange(from, to), "提示的时刻（秒）");
+        yield return WaitFor(() => !Exists(nameof(WaitingUI)), "等待提示随之消失", 1);
+        yield return WaitFor(() => TipText() == null, "提示消失", 3);
+        var end = After(3);
+        while (!end())
+        {
+            Assert.That(TipText(), Is.Null, "只提示一次");
+            Assert.That(Exists(nameof(WaitingUI)), Is.False);
+            yield return null;
+        }
+    }
+}
