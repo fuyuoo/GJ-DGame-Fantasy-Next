@@ -23,10 +23,23 @@ namespace Procedure
                 SwitchState<PreloadProcedure>();
                 return;
             }
+            Begin(PatchRuntime.Boot, PatchRuntime.Preparer);
+        }
+
+        /// <summary>
+        /// 开始检查入口。本次是试用时直接预载：试用前刚在线复核过入口，再查一次只会拉长“没进登录页就被关掉”的时间，好版本因此被隔离。
+        /// </summary>
+        public void Begin(PatchBoot boot, PatchPreparer preparer)
+        {
+            if (boot is { IsTrial: true })
+            {
+                SwitchState<PreloadProcedure>();
+                return;
+            }
             // 检查新版本...
             LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Create_Downloader_Begin_Tips);
             m_cancellation = new CancellationTokenSource();
-            Check(m_cancellation.Token).Forget();
+            Check(preparer, m_cancellation.Token).Forget();
         }
 
         public override void OnExit()
@@ -36,14 +49,20 @@ namespace Procedure
             m_cancellation = null;
         }
 
-        private async UniTaskVoid Check(CancellationToken cancellationToken)
+        private async UniTaskVoid Check(PatchPreparer preparer, CancellationToken cancellationToken)
         {
-            var check = await PatchRuntime.Preparer.CheckAsync(cancellationToken);
+            var check = await preparer.CheckAsync(cancellationToken);
             if (cancellationToken.IsCancellationRequested)
             {
                 return;
             }
             PatchRuntime.LastCheck = check;
+            HandleCheck(check);
+        }
+
+        /// <summary>按检查结果提示或转到下一个流程。</summary>
+        public void HandleCheck(PatchCheck check)
+        {
             switch (check.Kind)
             {
                 case PatchCheckKind.Failed:
@@ -55,6 +74,12 @@ namespace Procedure
 
                 case PatchCheckKind.Download:
                     DLogger.Info($"======== 候选 {check.Entry.Release}（代次 {check.Entry.Generation}）需要 {check.Missing.Count} 个文件 ========");
+                    if (check.Missing.Count == 0)
+                    {
+                        // 文件都在，只需重写清单并登记：没有要下载的，不用确认
+                        SwitchState<DownloadFileProcedure>();
+                        break;
+                    }
                     // 发现新版本 {0}：{1} 个文件，共 {2:F1}MB，确定下载，取消继续使用本机版本
                     LauncherMgr.ShowMessageBox(Utility.StringUtil.Format(UpdateUIDefine.Instance.Create_Downloader_Total_Download_files_Tips,
                             check.Entry.Release, check.Missing.Count, check.MissingBytes / 1048576f),
@@ -63,8 +88,8 @@ namespace Procedure
 
                 case PatchCheckKind.Ready:
                     DLogger.Info($"======== 候选 {check.Entry.Release} 已就绪，下次启动生效 ========");
-                    LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Download_Over_Tips);
-                    SwitchState<PreloadProcedure>();
+                    // 与刚下载完同一条路：提示停够时长再继续
+                    SwitchState<DownloadOverProcedure>();
                     break;
 
                 default:

@@ -119,10 +119,10 @@ Android 包在 MuMu 模拟器上验收（#288、#289）：
 - **启动应用**：`am start -n <包>/com.unity3d.player.UnityPlayerActivity`；`monkey -p <包> … LAUNCHER 1` 不报错也拉不起。
 - **截图与取回**：`screencap -p /mnt/shared/MuMuShared/<名>.png`，对应宿主「文档/MuMu共享文件夹」，取回到 `.agents/runs/<run-id>/`；多张先用 `compare_shots.py sheet` 拼图缩小再读，不逐张读原图。
 - **录屏**：`screenrecord --size 720x1280 --bit-rate 2000000`，3 分钟约 45MB（全分辨率约 140MB）。
-- **输入**：`input tap/swipe` 用设备坐标，与截图像素比例不一致时先换算；Unity 输入框点中后 `input text`，再 `input keyevent 66`。输入框保留上次内容，`input text` 会追加：先 `input keyevent MOVE_END` 再连发 `DEL` 清空。界面登录口令由用户亲手输入，代理不代输。
+- **输入**：`input tap/swipe` 用设备坐标，与截图像素比例不一致时先换算；Unity 输入框点中后 `input text`，再 `input keyevent 66`。输入框保留上次内容，`input text` 会追加：先 `input keyevent MOVE_END` 再连发 `DEL` 清空。界面登录口令只按[用户授权的范围](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/445#issuecomment-7759004373)代输：只限受邀测试账号、DGame-QA 上的 `com.dgame.fantasy.qa`，由脚本核对实例、前台应用和账号文件后读文件输入，不打印；键盘弹出时不截图。
 - **后台日志与进程**：Git Bash 里 `( adb logcat … & )` 用 `pkill` 停不掉，用 PowerShell 按命令行匹配后 `Stop-Process`；设备内 `pkill -f <脚本名>` 会连 `sh` 自己一起杀，模式写成 `'[x]yz'` 形式；logcat 的 PID 可能带前导空格（`( 3034)`），提取时允许空格。
 - **路径**：Git Bash 调 `adb shell` 或 `sh` 时，以 `/` 开头的设备路径会被改写，加 `MSYS_NO_PATHCONV=1`。
-- **联网验收前**：先在 MuMu 内 `ping -c1 <测试主机名>` 看解析结果。得到 `198.18.x.x` 说明开发机代理的假 IP（fake-ip）模式改写了 DNS，模拟器连不上测试服：请用户把该主机名加入代理的 fake-ip 过滤或直连规则，或临时关掉假 IP 模式，再开始验收（#290 两项因此 blocked）。
+- **联网验收前**：先在 MuMu 内 `ping -c1 <测试主机名>` 看解析结果。得到 `198.18.x.x` 说明开发机代理的假 IP（fake-ip）模式改写了 DNS，模拟器连不上测试服：请用户把该主机名加入代理的 fake-ip 过滤或直连规则，或临时关掉假 IP 模式，再开始验收。这只影响走 UDP 的游戏服；COS 等 HTTPS 地址经代理仍可用，`ping` 不通也不代表 HTTPS 不通。
 
 ## 可选 Workflow
 

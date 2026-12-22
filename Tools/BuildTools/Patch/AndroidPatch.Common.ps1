@@ -1,8 +1,8 @@
 # Publish-AndroidPatch.ps1 与 Test-AndroidPatch.ps1 点源共用：读发布环境、核对 YooAsset 构建物、组装与签名清单、
-# 发布目录读写（本机目录或经 SSH 的测试服，测试服用 HTTP 对外读）、入口切换与撤回、客户端侧入口验收。
+# 发布目录读写（本机目录或 COS 桶：写走签名请求，读走主地址的公开 HTTPS）、入口切换与撤回、客户端侧入口验收。
 # 签名 RSA-SHA256（PKCS#1 v1.5，3072 位）：Unity 的 Mono 类库没有实现 ECDsa（Editor 实测 NotImplementedException，
 # IL2CPP 用同一套类库），RSACryptoServiceProvider 可用。公钥用 RSA XML（Modulus/Exponent），AOT 可直接 FromXmlString。
-# 输出不打印补丁地址、私钥与口令；地址只写环境别名和 <主地址>/<备地址>。
+# 输出不打印补丁地址、私钥、COS 密钥与口令；地址只写环境别名和 <主地址>/<备地址>。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -12,10 +12,15 @@ $PatchRepo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Pa
 $PatchPublicKeyDefault = Join-Path $PSScriptRoot 'patch-signing.public.xml'
 $PatchPrivateKeyDefault = Join-Path $HOME '.dgame-keystore/dgame-patch-signing.pem'
 $PatchEnvironmentDefault = Join-Path $HOME '.dgame-patch/environments.json'
-# 冻结底包的快照根：Build-InviteAndroid 把底包 DLL 与 snapshot.json 写到 <根>/<底包版本>/。
+# 底包快照根的默认值（环境字段 frozenRoot）：Build-InviteAndroid 把底包 DLL 与 snapshot.json 写到 <根>/<底包版本>/。冒烟底包另用一个根。
 $PatchFrozenRootDefault = Join-Path $HOME '.dgame-patch/frozen'
-$PatchRemoteScript = Join-Path $PSScriptRoot 'patch-remote.sh'
-$PatchHttpScript = Join-Path $PSScriptRoot 'patch-http.py'
+$PatchSmokeSuffix = '.smoke'
+# COS 上传密钥只在这个仓库外文件里（键见 $PatchCosKeys），值只由本脚本读进内存。
+$PatchCosEnvDefault = Join-Path $HOME '.dgame-cos/cos.env'
+$PatchCosKeys = @('COS_SECRET_ID', 'COS_SECRET_KEY')
+# 版本目录对象（含 release.json）长缓存且不可覆盖；入口每次回源。
+$PatchImmutableCache = 'public, max-age=31536000, immutable'
+$PatchEntryCache = 'no-cache'
 $PatchInviteDeploy = Join-Path $PatchRepo 'GameServer/Tools/InviteDeploy/bin/Release/net10.0/InviteDeploy.dll'
 $PatchMarker = 'dgame-patch-store.marker'
 $PatchAlgorithm = 'RSA-SHA256-PKCS1'
@@ -29,6 +34,12 @@ $PatchExecutableExtensions = @('.dll', '.so', '.exe', '.dex', '.apk', '.aab', '.
 # 发布号：小写字母数字、点、连字符；不接受 UpdateSettings 自动时间段号（同一 10 分钟内重建会撞号）。
 $PatchReleasePattern = '^[a-z0-9][a-z0-9.-]{1,63}$'
 $PatchTimeSlotPattern = '^\d{4}-\d{2}-\d{2}-\d+(-dev)?$'
+# 入口与清单的判定用客户端同一份协议源码（#449），发布端编译后调用。
+$PatchProtocolSource = Join-Path $PatchRepo 'GameUnity/Assets/DGame/Runtime/Module/PatchModule/PatchProtocol.cs'
+# Verify 通过的记录在这个时效内，Switch 只重读入口和清单（#449）。
+$PatchVerifyReuseSeconds = 1800
+# 本进程读过的发布对象键，Switch 据此报读取对象数。
+$PatchReadKeys = [Collections.Generic.List[string]]::new()
 
 function ConvertTo-PatchPath([string] $Path) {
     if (-not $Path) { return '' }
@@ -115,6 +126,7 @@ function Read-PatchEnvironment([string] $File, [string] $Alias) {
         Store = Field $e 'store'
         BuildRoot = ConvertTo-PatchPath "$(Field $e 'buildRoot')"
         Base = ConvertTo-PatchPath "$(Field $e 'base' '')"
+        FrozenRoot = ConvertTo-PatchPath "$(Field $e 'frozenRoot' $PatchFrozenRootDefault)"
         Development = [bool] (Field $e 'development' $false)
         FaultDrill = [bool] (Field $e 'faultDrill' $false)
         StageRoot = ConvertTo-PatchPath "$(Field $doc 'stageRoot' '~/.dgame-patch/stage')"
@@ -128,17 +140,22 @@ function Read-PatchEnvironment([string] $File, [string] $Alias) {
         if ($pair[1] -notmatch '^https?://[A-Za-z0-9.-]+(:\d+)?$') { $problems.Add("$($pair[0])须为 http(s)://主机[:端口]，不带路径") }
         elseif ($env.AllowedSources -notcontains $pair[1]) { $problems.Add("未授权来源：$($pair[0])不在 allowedSources") }
     }
-    if (-not $env.Store -or -not $env.Store.PSObject.Properties['kind']) { $problems.Add('缺少 store') }
+    if (-not $env.Store -or -not $env.Store.PSObject.Properties['kind']) { $problems.Add('缺少 store'); $env.Store = $null }
     elseif ($env.Store.kind -eq 'local') {
         $env.Store = [pscustomobject]@{ Kind = 'local'; Root = ConvertTo-PatchPath "$($env.Store.path)" }
         $problems.AddRange([string[]] @(Test-PatchDirectory $env.Store.Root '发布目录'))
-    } elseif ($env.Store.kind -eq 'ssh') {
-        $env.Store = [pscustomobject]@{ Kind = 'ssh'; Alias = "$($env.Store.alias)"; Root = "$($env.Store.root)"; Port = [int] (Field $env.Store 'port' 21090) }
-        if ($env.Store.Alias -notmatch '^[A-Za-z0-9._-]+$') { $problems.Add('store.alias 须为 ssh 别名') }
-        if ($env.Store.Root -notmatch '^/srv/dgame-[a-z0-9-]+/patch$') { $problems.Add("远端发布根 $($env.Store.Root) 须为 /srv/dgame-<名>/patch") }
-    } else { $problems.Add("store.kind 只支持 local、ssh") }
+    } elseif ($env.Store.kind -eq 'cos') {
+        $env.Store = [pscustomobject]@{ Kind = 'cos'; Bucket = "$(Field $env.Store 'bucket' '')"; Region = "$(Field $env.Store 'region' '')"; Endpoint = "$(Field $env.Store 'endpoint' '')".TrimEnd('/') }
+        if ($env.Store.Bucket -notmatch '^[a-z0-9][a-z0-9-]*-\d+$') { $problems.Add('store.bucket 须为 <名称>-<APPID>') }
+        if ($env.Store.Region -notmatch '^[a-z]+(-[a-z0-9]+)+$') { $problems.Add('store.region 须为 COS 地域，如 ap-chengdu') }
+        if ($env.Store.Endpoint -and $env.Store.Endpoint -notmatch '^http://127\.0\.0\.1:\d+$') { $problems.Add('store.endpoint 只允许本机模拟端点 http://127.0.0.1:<端口>') }
+        foreach ($pair in @(@('主地址', $env.Main), @('备地址', $env.Fallback))) {
+            if (-not $pair[1].StartsWith('https://')) { $problems.Add("store.kind=cos 只接受 https:// 的$($pair[0])") }
+        }
+    } else { $problems.Add("store.kind 只支持 local、cos") }
     $problems.AddRange([string[]] @(Test-PatchDirectory $env.BuildRoot 'AssetBundleOutputRoot'))
-    if ($env.Store.Kind -eq 'local' -and $env.Store.Root -and $env.BuildRoot -and
+    $problems.AddRange([string[]] @(Test-PatchDirectory $env.FrozenRoot 'frozenRoot'))
+    if ($env.Store -and $env.Store.Kind -eq 'local' -and $env.Store.Root -and $env.BuildRoot -and
         ((Test-PatchInside $env.BuildRoot $env.Store.Root) -or (Test-PatchInside $env.Store.Root $env.BuildRoot))) {
         $problems.Add('发布目录与构建输出目录互相包含：构建清理会波及已发布文件')
     }
@@ -315,12 +332,40 @@ function Get-PatchPlayVersion {
     $script:PatchPlayVersion
 }
 
+# 环境 base 对应的底包快照（<frozenRoot>/<底包版本>/snapshot.json）；底包未冻结或快照不存在时为 $null。
+function Read-PatchBaseSnapshot($Env) {
+    if (-not $Env.Base) { return $null }
+    $file = Join-Path $Env.FrozenRoot "$(Split-Path $Env.Base -Leaf)/snapshot.json"
+    if (Test-Path -LiteralPath $file -PathType Leaf) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json }
+}
+
+# 宿主应用 ID 取自底包快照（冒烟底包带 .smoke 后缀），不取 ProjectSettings；快照没有时为空，由调用方阻止。
+function Get-PatchHostApplicationId($Env) {
+    $snapshot = Read-PatchBaseSnapshot $Env
+    if ($snapshot -and $snapshot.PSObject.Properties['applicationId']) { "$($snapshot.applicationId)" } else { '' }
+}
+
+# 底包 DLL 快照：逐份核对 snapshot.json 记录的 sha256，AOT 元数据须齐全，应用 ID 须是要打补丁的那个安装包。
+function Read-PatchDllSnapshot([string] $Dir, $Settings, [string] $ApplicationId) {
+    $file = Join-Path $Dir 'snapshot.json'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "底包 DLL 快照不存在：$Dir（底包须用 -PatchEnvironment 构建）" }
+    $info = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    if ($info.applicationId -ne $ApplicationId) { throw "底包快照的应用 ID 为 $($info.applicationId)，本次构建为 ${ApplicationId}：$Dir（冒烟底包的补丁加 -Smoke，正式底包不加）" }
+    foreach ($dll in $info.dlls) {
+        $path = Join-Path $Dir "dll/$($dll.file)"
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-PatchFileSha256 $path) -ne $dll.sha256) { throw "底包 DLL 快照与 snapshot.json 不符：$($dll.file)" }
+    }
+    $missing = @($Settings.AotMeta | Where-Object { "$_$($Settings.BytesExtension)" -notin @($info.dlls.file) })
+    if ($missing) { throw "底包 DLL 快照缺 AOT 元数据：$($missing -join '、')" }
+    $info
+}
+
 # 底包快照记下的 PlayVersion（#291：B2 只换内容不换规则）。返回 Problem 为空表示一致。
-function Test-PatchRuleChange([string] $BaseVersion, [string] $FrozenRoot, [string] $PlayVersion) {
-    $file = Join-Path $FrozenRoot "$BaseVersion/snapshot.json"
+function Test-PatchRuleChange($Env, [string] $PlayVersion) {
+    $BaseVersion = Split-Path $Env.Base -Leaf
     $hint = '确认是 B3 改规则时加 -AllowRuleChange'
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return "规则改动无法核对：底包 $BaseVersion 的快照不存在（$file）；$hint" }
-    $snapshot = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    $snapshot = Read-PatchBaseSnapshot $Env
+    if (-not $snapshot) { return "规则改动无法核对：底包 $BaseVersion 的快照不存在（$(Join-Path $Env.FrozenRoot $BaseVersion)）；$hint" }
     $base = if ($snapshot.PSObject.Properties['playVersion']) { "$($snapshot.playVersion)" } else { '' }
     if (-not $base) { return "规则改动无法核对：底包 $BaseVersion 的快照没有记 playVersion（旧快照）；$hint" }
     if ($base -ne $PlayVersion) { return "规则改动：候选 PlayVersion $PlayVersion 与底包 $BaseVersion 的 $base 不同，B2 只换内容不换规则；$hint" }
@@ -329,7 +374,7 @@ function Test-PatchRuleChange([string] $BaseVersion, [string] $FrozenRoot, [stri
 # 组装清单（不含时间，同一输入得到同样字节，预览与上传可逐字节比对）。
 # 候选 PlayVersion 须与底包快照记下的相同（B2 禁止改规则和存档解释）；B3 改规则时显式 -AllowRuleChange 放行。
 function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [string] $Fault = '', [switch] $AllowDirty,
-    [switch] $AllowRuleChange, [string] $FrozenRoot = $PatchFrozenRootDefault) {
+    [switch] $AllowRuleChange) {
     $problems = [Collections.Generic.List[string]]::new()
     $problems.AddRange([string[]] @($Env.Problems))
     if ($Release -notmatch $PatchReleasePattern) { $problems.Add("发布号 $Release 须匹配 $PatchReleasePattern") }
@@ -357,9 +402,11 @@ function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [st
     }
     $playVersion = Get-PatchPlayVersion
     if ($Env.Base -and -not $AllowRuleChange) {
-        $rule = Test-PatchRuleChange (Split-Path $Env.Base -Leaf) $FrozenRoot $playVersion
+        $rule = Test-PatchRuleChange $Env $playVersion
         if ($rule) { $problems.Add($rule) }
     }
+    $applicationId = Get-PatchHostApplicationId $Env
+    if ($Env.Base -and -not $applicationId) { $problems.Add("底包 $(Split-Path $Env.Base -Leaf) 的快照没有应用 ID，清单写不出宿主（$($Env.FrozenRoot)）") }
 
     $commit = "$(git -C $PatchRepo rev-parse HEAD)"
     if (-not $AllowDirty -and @(git -C $PatchRepo status --porcelain --untracked-files=no).Count -gt 0) { $problems.Add('工作区有未提交改动：清单记录的提交须与构建物同源') }
@@ -372,7 +419,7 @@ function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [st
         release = $Release
         commit = $commit
         host = [ordered]@{
-            client = [ordered]@{ applicationId = $Settings.ApplicationId; bundleVersion = $Settings.BundleVersion; versionCode = $Settings.VersionCode; development = $Env.Development; aotDigest = $aotDigest }
+            client = [ordered]@{ applicationId = $applicationId; bundleVersion = $Settings.BundleVersion; versionCode = $Settings.VersionCode; development = $Env.Development; aotDigest = $aotDigest }
             server = [ordered]@{ commit = $commit; implementation = Get-PatchGit 'GameServer/Server' }
         }
         protocol = [ordered]@{ outer = Get-PatchGit 'GameServer/Tools/ProtocolExport/NetworkProtocol/Outer'; inner = Get-PatchGit 'GameServer/Tools/ProtocolExport/NetworkProtocol/Inner' }
@@ -421,73 +468,189 @@ function New-PatchEnvelope([byte[]] $Payload, [string] $KeyFile, [string] $Publi
     , (Get-PatchUtf8 ([ordered]@{ format = $PatchFormat; alg = $PatchAlgorithm; key = $id; payload = [Convert]::ToBase64String($Payload); signature = [Convert]::ToBase64String($signature) } | ConvertTo-Json -Compress))
 }
 
-# 验签并解出载荷；任何不符都抛出“验签失败”。
-function Read-PatchEnvelope([byte[]] $Bytes, [string] $PublicKey) {
-    try { $envelope = [Text.Encoding]::UTF8.GetString($Bytes) | ConvertFrom-Json } catch { throw '验签失败：不是签名信封' }
-    foreach ($name in 'format', 'alg', 'key', 'payload', 'signature') { if (-not $envelope.PSObject.Properties[$name]) { throw "验签失败：信封缺 $name" } }
-    if ($envelope.format -ne $PatchFormat -or $envelope.alg -ne $PatchAlgorithm) { throw "验签失败：格式 $($envelope.format) / 算法 $($envelope.alg) 不受支持" }
-    $rsa = Read-PatchPublicKey $PublicKey
-    if ($envelope.key -ne (Get-PatchKeyId $rsa)) { throw "验签失败：签名密钥 $($envelope.key) 不是可信公钥" }
-    $payload = [Convert]::FromBase64String($envelope.payload)
-    if (-not $rsa.VerifyData($payload, [Convert]::FromBase64String($envelope.signature), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) {
-        throw '验签失败：签名与内容不符'
-    }
-    [pscustomobject]@{ Bytes = $payload; Data = [Text.Encoding]::UTF8.GetString($payload) | ConvertFrom-Json }
+# ---------- 客户端协议 ----------
+
+# 入口与清单的验签、归属、代次、宿主与文件表都由客户端同一份 PatchProtocol.cs 判定（#449），客户端会拒收的版本发布端也拦得下。
+# 发布端只另查两项：缓存策略（Invoke-PatchVerify）与来源授权（Read-PatchEntry）。
+function Import-PatchProtocol {
+    if ('DGame.Patch.PatchProtocol' -as [type]) { return }
+    Add-Type -Path $PatchProtocolSource -IgnoreWarnings -WarningAction SilentlyContinue -ReferencedAssemblies @((Join-Path $PSHOME 'Newtonsoft.Json.dll'),
+        'System.Collections', 'System.Runtime', 'System.Security.Cryptography', 'System.Linq', 'netstandard', 'System.Runtime.Extensions') 3>$null
 }
 
-# 客户端侧入口验收（#297 的 AOT 照此实现）：来源、签名、渠道、环境、平台、代次。
-function Test-PatchEntry([byte[]] $Bytes, $Env, [string] $Source, [long] $KnownGeneration = 0) {
+# 发布端以本环境为“本机”：渠道、环境、包名、应用标识（底包快照）、安装包版本与验签公钥，与清单里 Upload 写下的宿主同源。
+# 底包未冻结（base 为空）时没有宿主可比，PatchProtocol 跳过应用标识；配了底包却取不到时报错，不静默放过。
+function New-PatchScope($Env, $Settings) {
+    Import-PatchProtocol
+    $applicationId = Get-PatchHostApplicationId $Env
+    if ($Env.Base -and -not $applicationId) { throw "底包 $(Split-Path $Env.Base -Leaf) 的快照不存在或没有应用 ID（$($Env.FrozenRoot)）" }
+    $scope = [DGame.Patch.PatchScope]::new()
+    $scope.Channel = $Env.Channel; $scope.Environment = $Env.Environment; $scope.PackageName = $Settings.PackageName
+    $scope.ApplicationId = $applicationId; $scope.HostVersion = $Settings.BundleVersion
+    $scope.PublicKeyXml = Get-Content -LiteralPath $Env.PublicKey -Raw
+    $scope
+}
+
+# 调 PatchProtocol；拒绝时原样抛出它的 PatchException，消息与客户端一致。
+# 块里不要直接返回 JObject：PowerShell 会把它按 JToken 拆开。
+function Invoke-PatchProtocol([scriptblock] $Block) {
+    try { & $Block }
+    catch {
+        $inner = $_.Exception
+        while ($inner -is [Management.Automation.MethodInvocationException] -and $inner.InnerException) { $inner = $inner.InnerException }
+        throw $inner
+    }
+}
+
+# 取已判定通过的签名文件里只用于展示的字段（上一代、规则、提交）。
+function Read-PatchPayload([byte[]] $Bytes, $Scope, [string] $Stage) {
+    Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::OpenEnvelope($Bytes, $Scope.PublicKeyXml, $Stage).ToString() } | ConvertFrom-Json
+}
+
+# 读一份入口：来源须在核准列表（发布端特有），其余交 PatchProtocol.ReadEntry。Protocol 是客户端的 PatchEntry，核对清单时用。
+function Read-PatchEntry([byte[]] $Bytes, $Env, $Settings, [string] $Source, [long] $KnownGeneration = 0) {
     if ($Env.AllowedSources -notcontains $Source.TrimEnd('/')) { throw "未授权来源：$Source" }
-    $entry = (Read-PatchEnvelope $Bytes $Env.PublicKey).Data
-    if ($entry.kind -ne 'entry') { throw "不是入口：$($entry.kind)" }
-    if ($entry.channel -ne $Env.Channel) { throw "错渠道：入口为 $($entry.channel)，本端为 $($Env.Channel)" }
-    if ($entry.environment -ne $Env.Environment -or $entry.platform -ne $PatchPlatform) { throw "错环境：入口为 $($entry.environment)/$($entry.platform)" }
-    if ([long] $entry.generation -lt $KnownGeneration) { throw "旧代次重放：入口代次 $($entry.generation)，已验真的最高代次 $KnownGeneration" }
-    $entry
+    $scope = New-PatchScope $Env $Settings
+    $entry = Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::ReadEntry($Bytes, $scope, $KnownGeneration) }
+    $data = Read-PatchPayload $Bytes $scope 'Entry'
+    [pscustomobject]@{
+        generation = $entry.Generation; action = $entry.Action; release = $entry.Release; manifest = $entry.Manifest; manifestSha256 = $entry.ManifestSha256
+        withdrawn = @($entry.Withdrawn); previous = $data.previous; Protocol = $entry
+    }
 }
 
 # ---------- 发布目录 ----------
 
-function Get-PatchStore($Env, [string] $ReadBase = '') {
-    $base = if ($ReadBase) { $ReadBase.TrimEnd('/') } else { $Env.Main }
-    if ($ReadBase -and $ReadBase -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?/?$') { throw '-ReadBase 只用于本机端口转发（http://127.0.0.1:<端口>）' }
-    [pscustomobject]@{ Kind = $Env.Store.Kind; Root = $Env.Store.Root; Alias = if ($Env.Store.Kind -eq 'ssh') { $Env.Store.Alias } else { '' }; Port = if ($Env.Store.Kind -eq 'ssh') { $Env.Store.Port } else { 0 }; ReadBase = $base }
+# 发布目录：local 读写本机目录；cos 写走签名请求，回读走主地址的公开 HTTPS 匿名 GET（与客户端同一条路，不跟随重定向）。
+# store.endpoint（只允许 127.0.0.1）把读写都指向本机模拟端点；-CredentialFile 只给模拟端点用一次性假密钥。
+function Get-PatchStore($Env, [string] $CredentialFile = '') {
+    $s = $Env.Store
+    if ($s.Kind -eq 'local') { return [pscustomobject]@{ Kind = 'local'; Root = $s.Root } }
+    if ($CredentialFile -and -not $s.Endpoint) { throw "另给密钥文件只用于本机模拟端点（store.endpoint）；真实桶的密钥只从 $PatchCosEnvDefault 读取" }
+    [pscustomobject]@{
+        Kind = 'cos'; Bucket = $s.Bucket; Region = $s.Region; Mock = [bool] $s.Endpoint
+        WriteUrl = if ($s.Endpoint) { $s.Endpoint } else { "https://$($s.Bucket).cos.$($s.Region).myqcloud.com" }
+        ReadUrl = if ($s.Endpoint) { $s.Endpoint } else { $Env.Main }
+        CredentialFile = if ($CredentialFile) { ConvertTo-PatchPath $CredentialFile } else { $PatchCosEnvDefault }
+    }
 }
 
-function Invoke-PatchRemote($Store, [string[]] $Arguments) {
-    $lines = Get-Content -LiteralPath $PatchRemoteScript -Raw |
-        ssh -o BatchMode=yes -o ConnectTimeout=20 $Store.Alias "tr -d '\r' | sudo -n bash -s -- $($Arguments -join ' ')"
-    [pscustomobject]@{ Code = $LASTEXITCODE; Lines = @($lines) }
+# 读 COS 密钥（只在内存，按文件缓存）。缺文件或缺键时只报文件路径和键名。
+function Get-PatchCosCredential($Store) {
+    if (-not (Get-Variable PatchCosSecrets -Scope Script -ErrorAction SilentlyContinue)) { $script:PatchCosSecrets = @{} }
+    $file = $Store.CredentialFile
+    if ($script:PatchCosSecrets.ContainsKey($file)) { return $script:PatchCosSecrets[$file] }
+    if (-not $file -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "COS 密钥文件不存在：$file（需要键 $($PatchCosKeys -join '、')）" }
+    $values = @{}
+    foreach ($line in [IO.File]::ReadAllLines($file)) {
+        $i = $line.IndexOf('=')
+        if ($i -gt 0) { $values[($line.Substring(0, $i).Trim() -replace '^export\s+', '')] = $line.Substring($i + 1).Trim().Trim('"', "'") }
+    }
+    $missing = @($PatchCosKeys | Where-Object { -not $values[$_] })
+    if ($missing) { throw "COS 密钥文件 $file 缺少键：$($missing -join '、')" }
+    $script:PatchCosSecrets[$file] = [pscustomobject]@{ Id = $values['COS_SECRET_ID']; Key = $values['COS_SECRET_KEY'] }
+    $script:PatchCosSecrets[$file]
 }
 
-# 读一个对象：本机目录直接读，测试服经 HTTP 读（与客户端同一条路）。不存在返回 $null。
-# HTTP 回读期限按文件长度放宽（#423）：至少 60 秒，按 50 KB/s 计（10 MB 约 204 秒，测试服实测约 450 KB/s）。
+# 期限按文件长度放宽（#423）：至少 60 秒，按 50 KB/s 计（10 MB 约 204 秒，测试服实测约 450 KB/s）。
 function Get-PatchReadTimeout([long] $Length) { [int] [math]::Max(60, [math]::Ceiling($Length / 51200)) }
+function Test-PatchLongCache([string] $Value) { $Value -match 'immutable' -and $Value -match 'max-age=\d{6,}' }
 
-# 读一个发布对象；不存在返回 $null。HTTP 读超时的单个文件重试一次，失败信息写明文件与原因（超时或连接失败）。
+function Get-PatchHttpClient {
+    if (-not (Get-Variable PatchHttp -Scope Script -ErrorAction SilentlyContinue)) {
+        $handler = [Net.Http.HttpClientHandler]::new(); $handler.AllowAutoRedirect = $false
+        $script:PatchHttp = [Net.Http.HttpClient]::new($handler); $script:PatchHttp.Timeout = [Threading.Timeout]::InfiniteTimeSpan
+    }
+    $script:PatchHttp
+}
+
+# 发一个 HTTP 请求，不跟随重定向。GET、HEAD 超时重试一次；失败信息写明对象与原因（超时或连接失败），不含请求头。
+# 返回状态码、响应头（键不区分大小写）与正文。
+function Invoke-PatchHttp([string] $Method, [string] $Url, [string] $Key, [hashtable] $Headers = @{}, [byte[]] $Body = $null, [int] $TimeoutSec = 60) {
+    $verb = @{ GET = '读取'; HEAD = '比对'; PUT = '写入'; DELETE = '删除' }[$Method]
+    for ($attempt = 1; ; $attempt++) {
+        $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method), $Url)
+        if ($null -ne $Body) { $request.Content = [Net.Http.ByteArrayContent]::new($Body) }
+        foreach ($name in $Headers.Keys) {
+            if (-not $request.Headers.TryAddWithoutValidation($name, "$($Headers[$name])")) { [void] $request.Content.Headers.TryAddWithoutValidation($name, "$($Headers[$name])") }
+        }
+        $cts = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSec))
+        try {
+            $response = (Get-PatchHttpClient).SendAsync($request, $cts.Token).GetAwaiter().GetResult()
+            $bytes = $response.Content.ReadAsByteArrayAsync($cts.Token).GetAwaiter().GetResult()
+            $h = @{}
+            foreach ($pair in @($response.Headers) + @($response.Content.Headers)) { $h[$pair.Key] = $pair.Value -join ', ' }
+            return [pscustomobject]@{ Status = [int] $response.StatusCode; Headers = $h; Bytes = $bytes }
+        } catch {
+            $timedOut = $cts.IsCancellationRequested
+            if ($timedOut -and $attempt -lt 2 -and $Method -in 'GET', 'HEAD') { continue }
+            $reason = if ($timedOut) { "超时（每次 $TimeoutSec 秒$(if ($Method -in 'GET', 'HEAD') { '，已重试 1 次' })）" } else { '连接失败' }
+            throw "$verb $Key $reason：$($_.Exception.GetBaseException().Message)"
+        } finally { $cts.Dispose(); $request.Dispose() }
+    }
+}
+
+function ConvertTo-PatchCosEncoded([string] $Text) { [Uri]::EscapeDataString($Text) }
+
+# COS 请求签名（q-sign-algorithm=sha1，见腾讯云 COS「请求签名」）：签全部请求头与查询参数，有效期从 60 秒前到 15 分钟后。
+function New-PatchCosAuthorization($Credential, [string] $Method, [string] $Path, [hashtable] $Headers, [hashtable] $Query, [long] $Now) {
+    $keyTime = "$($Now - 60);$($Now + 900)"
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    $hmac = { param([string] $Key, [string] $Text) [Convert]::ToHexString([Security.Cryptography.HMACSHA1]::HashData($utf8.GetBytes($Key), $utf8.GetBytes($Text))).ToLowerInvariant() }
+    # 键编码后转小写，按字节序排序（不用 Sort-Object：区域排序会忽略连字符）。
+    $pairs = {
+        param([hashtable] $Map)
+        $encoded = @{}
+        foreach ($name in $Map.Keys) { $encoded[(ConvertTo-PatchCosEncoded $name).ToLowerInvariant()] = ConvertTo-PatchCosEncoded "$($Map[$name])" }
+        $names = [string[]] @($encoded.Keys); [Array]::Sort($names, [StringComparer]::Ordinal)
+        @($names | ForEach-Object { [pscustomobject]@{ Name = $_; Value = $encoded[$_] } })
+    }
+    $q = & $pairs $Query; $h = & $pairs $Headers
+    $httpString = "$($Method.ToLowerInvariant())`n$Path`n$(($q | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join '&')`n$(($h | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join '&')`n"
+    $stringToSign = "sha1`n$keyTime`n$([Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($utf8.GetBytes($httpString))).ToLowerInvariant())`n"
+    $signature = & $hmac (& $hmac $Credential.Key $keyTime) $stringToSign
+    "q-sign-algorithm=sha1&q-ak=$($Credential.Id)&q-sign-time=$keyTime&q-key-time=$keyTime&q-header-list=$(($h | ForEach-Object Name) -join ';')&q-url-param-list=$(($q | ForEach-Object Name) -join ';')&q-signature=$signature"
+}
+
+# 对桶发一个带签名的请求（写入与权限探测用）；-Anonymous 不签名。$Key 为空表示桶根。
+function Invoke-PatchCos($Store, [string] $Method, [string] $Key, [hashtable] $Headers = @{}, [byte[]] $Body = $null, [hashtable] $Query = @{}, [switch] $Anonymous, [int] $TimeoutSec = 60) {
+    $path = "/$Key"
+    $queryText = (@($Query.Keys | Sort-Object | ForEach-Object { "$(ConvertTo-PatchCosEncoded $_)=$(ConvertTo-PatchCosEncoded "$($Query[$_])")" }) -join '&')
+    $url = "$($Store.WriteUrl)$path$(if ($queryText) { "?$queryText" })"
+    $send = @{} + $Headers
+    if ($null -ne $Body) { $send['Content-MD5'] = [Convert]::ToBase64String([Security.Cryptography.MD5]::HashData($Body)) }
+    if (-not $Anonymous) {
+        $signed = @{} + $send; $signed['Host'] = ([Uri] $url).Authority
+        $send['Authorization'] = New-PatchCosAuthorization (Get-PatchCosCredential $Store) $Method $path $signed $Query ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+    }
+    Invoke-PatchHttp $Method $url $(if ($Key) { $Key } else { '<桶根>' }) $send $Body $TimeoutSec
+}
+
+# 权限探测（不破坏数据）：带签名列目录、匿名 GET 桶根、对不存在的键带签名 DELETE，预期都是 403。
+# DELETE 前先确认探测键不存在，存在就不发。
+function Test-PatchCosPermission($Store, [string] $AbsentKey) {
+    if ((Invoke-PatchHttp 'HEAD' "$($Store.ReadUrl)/$AbsentKey" $AbsentKey).Status -ne 404) { throw "探测键 $AbsentKey 已存在，不发 DELETE" }
+    @(
+        [pscustomobject]@{ Kind = 'list'; Name = '带签名列目录（GET Bucket）'; Status = (Invoke-PatchCos $Store 'GET' '').Status }
+        [pscustomobject]@{ Kind = 'anonymous'; Name = '匿名 GET 桶根'; Status = (Invoke-PatchCos $Store 'GET' '' -Anonymous).Status }
+        [pscustomobject]@{ Kind = 'delete'; Name = '带签名 DELETE 不存在的键'; Status = (Invoke-PatchCos $Store 'DELETE' $AbsentKey).Status }
+    )
+}
+
+# 读一个发布对象：本机目录直接读，COS 经公开地址匿名 GET。不存在返回 $null。超时的单个文件重试一次。
 # -TimeoutSec 只给测试缩短期限，默认按 -Length 计算。
 function Read-PatchObject($Store, [string] $Key, [long] $Length = 0, [int] $TimeoutSec = 0) {
+    $script:PatchReadKeys.Add($Key)
     if ($Store.Kind -eq 'local') {
         $path = Join-Path $Store.Root $Key
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
-        return [pscustomobject]@{ Bytes = [IO.File]::ReadAllBytes($path); CacheControl = $null }
+        return [pscustomobject]@{ Bytes = [IO.File]::ReadAllBytes($path); CacheControl = $null; ETag = $null }
     }
     $timeout = if ($TimeoutSec -gt 0) { $TimeoutSec } else { Get-PatchReadTimeout $Length }
-    for ($attempt = 1; ; $attempt++) {
-        try {
-            $response = Invoke-WebRequest -Uri "$($Store.ReadBase)/$Key" -SkipHttpErrorCheck -TimeoutSec $timeout -MaximumRedirection 0
-            break
-        } catch {
-            $timedOut = $_.Exception -is [TimeoutException] -or $_.Exception.InnerException -is [TimeoutException]
-            if ($timedOut -and $attempt -lt 2) { continue }
-            $reason = if ($timedOut) { "超时（每次 $timeout 秒，已重试 1 次）" } else { '连接失败' }
-            throw "读取 $Key $reason：$($_.Exception.Message)"
-        }
-    }
-    if ($response.StatusCode -eq 404) { return $null }
-    if ($response.StatusCode -ne 200) { throw "读取 $Key 返回 HTTP $($response.StatusCode)" }
-    $stream = [IO.MemoryStream]::new(); $response.RawContentStream.CopyTo($stream)
-    [pscustomobject]@{ Bytes = $stream.ToArray(); CacheControl = "$($response.Headers['Cache-Control'])" }
+    $response = Invoke-PatchHttp 'GET' "$($Store.ReadUrl)/$Key" $Key @{} $null $timeout
+    if ($response.Status -eq 404) { return $null }
+    if ($response.Status -ne 200) { throw "读取 $Key 返回 HTTP $($response.Status)" }
+    [pscustomobject]@{ Bytes = $response.Bytes; CacheControl = $response.Headers['Cache-Control']; ETag = $response.Headers['ETag'] }
 }
 
 function Initialize-PatchLocalStore($Store) {
@@ -498,27 +661,42 @@ function Initialize-PatchLocalStore($Store) {
     New-Item -ItemType File -Path $marker | Out-Null
 }
 
+# COS 上一个版本对象的现状：不存在、同内容（自定义元数据 sha256 相同）或不同。
+function Get-PatchCosObjectState($Store, [string] $Key, [string] $Sha) {
+    $head = Invoke-PatchHttp 'HEAD' "$($Store.ReadUrl)/$Key" $Key
+    if ($head.Status -eq 404) { return 'absent' }
+    if ($head.Status -ne 200) { throw "比对 $Key 返回 HTTP $($head.Status)" }
+    if ($head.Headers['x-cos-meta-sha256'] -eq $Sha) { 'same' } else { 'different' }
+}
+
 # 不可变写入：先整批查冲突（同名不同内容 = 同号异物，一个都不写），再按序写入，release.json 最后。
+# COS：HEAD 只用来决定跳过还是整批拒绝；PUT 带 x-cos-forbid-overwrite，由服务端保证不覆盖，长缓存。
 # -FailAfter 只给测试模拟中断：写满 N 个文件后抛出。
 function Publish-PatchObjects($Store, [Collections.Specialized.OrderedDictionary] $Objects, [int] $FailAfter = -1) {
-    if ($Store.Kind -eq 'ssh') {
-        $stage = Join-Path ([IO.Path]::GetTempPath()) ('dgame-patch-' + [Guid]::NewGuid().ToString('N'))
-        try {
-            foreach ($key in $Objects.Keys) {
-                $target = Join-Path $stage $key
-                New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
-                if ($Objects[$key] -is [byte[]]) { [IO.File]::WriteAllBytes($target, $Objects[$key]) } else { Copy-Item -LiteralPath $Objects[$key] -Destination $target }
+    if ($Store.Kind -eq 'cos') {
+        $sha = [ordered]@{}
+        foreach ($key in $Objects.Keys) { $sha[$key] = if ($Objects[$key] -is [byte[]]) { Get-PatchSha256 $Objects[$key] } else { Get-PatchFileSha256 $Objects[$key] } }
+        $state = @{}
+        foreach ($key in $Objects.Keys) { $state[$key] = Get-PatchCosObjectState $Store $key $sha[$key] }
+        $conflicts = @($Objects.Keys | Where-Object { $state[$_] -eq 'different' })
+        if ($conflicts) { throw "同号异物：$($conflicts -join '、') 已存在且内容不同，未写入任何文件" }
+        $written = 0; $same = 0
+        foreach ($key in $Objects.Keys) {
+            if ($state[$key] -eq 'same') { $same++; continue }
+            if ($FailAfter -ge 0 -and $written -ge $FailAfter) { throw "模拟中断：已写入 $written 个文件" }
+            # 不写成 if 表达式：表达式输出会把字节数组拆开。
+            $bytes = $Objects[$key]
+            if ($bytes -isnot [byte[]]) { $bytes = [IO.File]::ReadAllBytes($bytes) }
+            $headers = @{ 'Cache-Control' = $PatchImmutableCache; 'Content-Type' = 'application/octet-stream'; 'x-cos-forbid-overwrite' = 'true'; 'x-cos-meta-sha256' = $sha[$key] }
+            $put = Invoke-PatchCos $Store 'PUT' $key $headers $bytes -TimeoutSec (Get-PatchReadTimeout $bytes.Length)
+            if ($put.Status -eq 409) {
+                if ((Get-PatchCosObjectState $Store $key $sha[$key]) -ne 'same') { throw "同号异物：$key 在本次上传期间被写入不同内容" }
+                $same++; continue
             }
-            $remote = '/tmp/' + (Split-Path $stage -Leaf)
-            scp -q -r -o BatchMode=yes $stage "$($Store.Alias):$remote"
-            if ($LASTEXITCODE -ne 0) { throw "scp 失败（退出码 $LASTEXITCODE）" }
-            $result = Invoke-PatchRemote $Store @('place', $Store.Root, $remote)
-            $conflicts = @($result.Lines | Where-Object { "$_" -like 'conflict *' })
-            if ($conflicts) { throw "同号异物：$(($conflicts | ForEach-Object { "$_".Substring(9) }) -join '、') 已存在且内容不同，未写入任何文件" }
-            if ($result.Code -ne 0) { throw "远端落盘失败：$($result.Lines -join ' ')" }
-            $placed = "$($result.Lines | Where-Object { "$_" -like 'placed *' })".Split(' ')
-            return [pscustomobject]@{ Written = [int] $placed[1]; Same = [int] $placed[2] }
-        } finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+            if ($put.Status -ne 200) { throw "写入 $key 返回 HTTP $($put.Status)" }
+            $written++
+        }
+        return [pscustomobject]@{ Written = $written; Same = $same }
     }
 
     Initialize-PatchLocalStore $Store
@@ -553,19 +731,30 @@ function Invoke-PatchUpload($Plan, $Store, [string] $KeyFile, [int] $FailAfter =
 }
 
 # 入口比较后替换：当前入口的 sha256 必须仍是本次操作开始时读到的那份（或都不存在），否则视为并发切换，不写。
+# COS 的 PUT 不理会 If-Match、If-None-Match（#448 在真实桶实测：错 ETag 照样覆盖），所以用本机发布锁加写前比对：
+# 锁内回读入口比对摘要再写；入口原本不存在时 PUT 带 x-cos-forbid-overwrite，由服务端保证不覆盖别人先写的入口。
 function Set-PatchEntry($Store, [string] $Key, [byte[]] $Bytes, [string] $Expected) {
-    if ($Store.Kind -eq 'ssh') {
-        $local = Join-Path ([IO.Path]::GetTempPath()) ('dgame-entry-' + [Guid]::NewGuid().ToString('N'))
+    if ($Store.Kind -eq 'cos') {
+        $lock = Join-Path ([IO.Path]::GetTempPath()) ('dgame-patch-entry-' + (Get-PatchSha256 (Get-PatchUtf8 "$($Store.WriteUrl)/$Key")).Substring(0, 16) + '.lock')
+        $handle = $null
+        for ($i = 0; $i -lt 50 -and -not $handle; $i++) {
+            try { $handle = [IO.FileStream]::new($lock, 'OpenOrCreate', 'Write', 'None', 1, 'DeleteOnClose') } catch [IO.IOException] { Start-Sleep -Milliseconds 200 }
+        }
+        if (-not $handle) { throw "入口被占用：本机另一次发布持有 $lock" }
         try {
-            [IO.File]::WriteAllBytes($local, $Bytes)
-            $remote = '/tmp/' + (Split-Path $local -Leaf)
-            scp -q -o BatchMode=yes $local "$($Store.Alias):$remote"
-            if ($LASTEXITCODE -ne 0) { throw "scp 失败（退出码 $LASTEXITCODE）" }
-            $result = Invoke-PatchRemote $Store @('swap', $Store.Root, $Key, $remote, $Expected)
-            if ($result.Code -eq 3) { throw "并发切换：入口在本次操作期间已变化（现为 $($result.Lines -join ' ')），未切换" }
-            if ($result.Code -ne 0) { throw "远端切换失败：$($result.Lines -join ' ')" }
-            return
-        } finally { Remove-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue }
+            $current = Read-PatchObject $Store $Key
+            $now = if ($current) { Get-PatchSha256 $current.Bytes } else { 'absent' }
+            if ($now -ne $Expected) { throw "并发切换：入口在本次操作期间已变化（现为 $now），未切换" }
+            $headers = @{ 'Cache-Control' = $PatchEntryCache; 'Content-Type' = 'application/json'; 'x-cos-meta-sha256' = Get-PatchSha256 $Bytes }
+            if ($Expected -eq 'absent') { $headers['x-cos-forbid-overwrite'] = 'true' }
+            [void] (Get-PatchCosCredential $Store) # 缺密钥在发请求之前就报，不算状态未知
+            try { $put = Invoke-PatchCos $Store 'PUT' $Key $headers $Bytes }
+            catch { throw "状态未知：$($_.Exception.Message)；先 -Action Status 查询真实状态，不要重放本命令" }
+            if ($put.Status -eq 409) { throw '并发切换：入口在本次操作期间已被创建，未切换' }
+            if ($put.Status -ge 500) { throw "状态未知：写入入口返回 HTTP $($put.Status)，可能已写入；先 -Action Status 查询真实状态，不要重放本命令" }
+            if ($put.Status -ne 200) { throw "写入入口返回 HTTP $($put.Status)，未切换" }
+        } finally { $handle.Dispose() }
+        return
     }
     Initialize-PatchLocalStore $Store
     $lock = Join-Path $Store.Root '.entry.lock'
@@ -590,32 +779,77 @@ function Read-PatchCurrentEntry($Env, $Store, $Settings) {
     $key = (Get-PatchLayout $Env $Settings '').EntryKey
     $object = Read-PatchObject $Store $key
     if (-not $object) { return [pscustomobject]@{ Exists = $false; Sha = 'absent'; Generation = 0L; Entry = $null; CacheControl = $null } }
-    $entry = Test-PatchEntry $object.Bytes $Env $Env.Main
+    $entry = Read-PatchEntry $object.Bytes $Env $Settings $Env.Main
     [pscustomobject]@{ Exists = $true; Sha = Get-PatchSha256 $object.Bytes; Generation = [long] $entry.generation; Entry = $entry; CacheControl = $object.CacheControl }
 }
 
-# 从发布目录回读一个版本：清单验签、归属、每个文件的长度与摘要；HTTP 读时另查缓存策略。
-function Invoke-PatchVerify($Env, $Store, $Settings, [string] $Release) {
-    $layout = Get-PatchLayout $Env $Settings $Release
-    $problems = [Collections.Generic.List[string]]::new()
-    $object = Read-PatchObject $Store $layout.ManifestKey
-    if (-not $object) { $problems.Add("缺件：release.json（上传未完成或被中断）"); return [pscustomobject]@{ Ok = $false; Problems = $problems; ManifestSha = ''; Payload = $null; Files = 0 } }
-    try { $payload = (Read-PatchEnvelope $object.Bytes $Env.PublicKey).Data } catch { $problems.Add("$($_.Exception.Message)"); return [pscustomobject]@{ Ok = $false; Problems = $problems; ManifestSha = ''; Payload = $null; Files = 0 } }
-    if ($payload.kind -ne 'release' -or $payload.channel -ne $Env.Channel -or $payload.environment -ne $Env.Environment -or $payload.platform -ne $PatchPlatform -or $payload.release -ne $Release) {
-        $problems.Add("清单归属不符：$($payload.channel)/$($payload.environment)/$($payload.platform)/$($payload.release)")
-    }
-    if ($payload.drill -and -not $Env.FaultDrill) { $problems.Add('普通渠道里出现故障演练清单') }
-    foreach ($file in $payload.files) {
-        $read = Read-PatchObject $Store "$($layout.ReleaseKey)/$($file.path)" ([long] $file.length)
-        if (-not $read) { $problems.Add("缺件：$($file.path)"); continue }
-        if ($read.Bytes.Length -ne [long] $file.length -or (Get-PatchSha256 $read.Bytes) -ne $file.sha256) { $problems.Add("摘要错误：$($file.path)") }
-        if ($Store.Kind -eq 'ssh' -and $read.CacheControl -notmatch 'immutable|max-age=\d{6,}') { $problems.Add("缓存策略：$($file.path) 不是长缓存（$($read.CacheControl)）") }
-    }
-    if ($Store.Kind -eq 'ssh' -and $object.CacheControl -notmatch 'immutable|max-age=\d{6,}') { $problems.Add("缓存策略：release.json 不是长缓存") }
-    [pscustomobject]@{ Ok = $problems.Count -eq 0; Problems = $problems; ManifestSha = Get-PatchSha256 $object.Bytes; Payload = $payload; Files = @($payload.files).Count }
+function Get-PatchVerifyRecordPath($Env, [string] $Release) { Join-Path $Env.StageRoot "$($Env.Alias)/$Release/verify.json" }
+function Get-PatchStoreId($Store) { if ($Store.Kind -eq 'cos') { $Store.Bucket } else { "local:$($Store.Root)" } }
+function Format-PatchTime([long] $Unix) { [DateTimeOffset]::FromUnixTimeSeconds($Unix).ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss') }
+
+# 可复用的 Verify 记录：同环境别名、同桶、同发布号，且在时效内。不能复用时 Record 为空，Reason 写明原因。
+function Get-PatchVerifyRecord($Env, $Store, [string] $Release) {
+    $path = Get-PatchVerifyRecordPath $Env $Release
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return [pscustomobject]@{ Record = $null; Reason = '没有 Verify 记录' } }
+    try {
+        $record = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+        $same = $record.alias -eq $Env.Alias -and $record.bucket -eq (Get-PatchStoreId $Store) -and $record.release -eq $Release -and "$($record.manifestSha256)" -match '^[0-9a-f]{64}$'
+        $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long] $record.time
+    } catch { return [pscustomobject]@{ Record = $null; Reason = 'Verify 记录损坏' } }
+    if (-not $same) { return [pscustomobject]@{ Record = $null; Reason = 'Verify 记录不是本环境、本桶的这个发布号' } }
+    if ($age -lt 0 -or $age -gt $PatchVerifyReuseSeconds) { return [pscustomobject]@{ Record = $null; Reason = "Verify 记录已过时效（$(Format-PatchTime $record.time)）" } }
+    [pscustomobject]@{ Record = $record; Reason = '' }
 }
 
-# 切入口（发布或撤回共用）：读当前入口并验签 → 代次必须是当前 +1 → 回读核验目标版本 → 比较后替换 → 回读确认。
+# 从发布目录回读一个版本：清单由 PatchProtocol 判定（验签、归属、宿主、文件表），发布端再查每个文件的长度与摘要，COS 另查缓存策略。
+# 通过后写 Verify 记录（<stageRoot>/<别名>/<发布号>/verify.json），不通过时删掉旧记录。
+function Invoke-PatchVerify($Env, $Store, $Settings, [string] $Release) {
+    $layout = Get-PatchLayout $Env $Settings $Release
+    $record = Get-PatchVerifyRecordPath $Env $Release
+    $problems = [Collections.Generic.List[string]]::new()
+    $fail = { Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue; [pscustomobject]@{ Ok = $false; Problems = $problems; ManifestSha = ''; Files = 0 } }
+    $object = Read-PatchObject $Store $layout.ManifestKey
+    if (-not $object) { $problems.Add("缺件：release.json（上传未完成或被中断）"); return & $fail }
+    $scope = New-PatchScope $Env $Settings
+    try { $checked = Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::ReadVerifiedRelease($object.Bytes, $scope, $Release) } }
+    catch { $problems.Add("$($_.Exception.Message)"); return & $fail }
+    foreach ($file in $checked.Files) {
+        $read = Read-PatchObject $Store "$($layout.ReleaseKey)/$($file.Path)" $file.Length
+        if (-not $read) { $problems.Add("缺件：$($file.Path)"); continue }
+        if ($read.Bytes.Length -ne $file.Length -or (Get-PatchSha256 $read.Bytes) -ne $file.Sha256) { $problems.Add("摘要错误：$($file.Path)") }
+        if ($Store.Kind -eq 'cos' -and -not (Test-PatchLongCache $read.CacheControl)) { $problems.Add("缓存策略：$($file.Path) 不是 immutable 长缓存（$($read.CacheControl)）") }
+    }
+    if ($Store.Kind -eq 'cos' -and -not (Test-PatchLongCache $object.CacheControl)) { $problems.Add("缓存策略：release.json 不是 immutable 长缓存（$($object.CacheControl)）") }
+    if ($problems.Count -gt 0) { return & $fail }
+    $sha = Get-PatchSha256 $object.Bytes
+    New-Item -ItemType Directory -Path (Split-Path $record) -Force | Out-Null
+    [ordered]@{ alias = $Env.Alias; bucket = Get-PatchStoreId $Store; release = $Release; manifestSha256 = $sha; time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() } |
+        ConvertTo-Json | Set-Content -LiteralPath $record -Encoding utf8NoBOM
+    [pscustomobject]@{ Ok = $true; Problems = $problems; ManifestSha = $sha; Files = $checked.Files.Count; Record = $record }
+}
+
+# 切入口前核验目标版本：时效内有同一清单摘要的 Verify 记录时，只重读清单交 PatchProtocol 判定；否则整版重新核验。
+# 返回清单摘要与说明（复用还是整版核验、原因）。
+function Confirm-PatchTarget($Env, $Store, $Settings, [string] $Release) {
+    $reuse = Get-PatchVerifyRecord $Env $Store $Release
+    $reason = $reuse.Reason
+    if ($reuse.Record) {
+        $object = Read-PatchObject $Store (Get-PatchLayout $Env $Settings $Release).ManifestKey
+        $sha = if ($object) { Get-PatchSha256 $object.Bytes } else { 'absent' }
+        if ($sha -eq $reuse.Record.manifestSha256) {
+            $scope = New-PatchScope $Env $Settings
+            try { Invoke-PatchProtocol { [DGame.Patch.PatchProtocol]::ReadVerifiedRelease($object.Bytes, $scope, $Release) } | Out-Null }
+            catch { throw "目标版本 $Release 未通过回读核验，不切入口：$($_.Exception.Message)" }
+            return [pscustomobject]@{ ManifestSha = $sha; Note = "复用 Verify 结果（$(Format-PatchTime $reuse.Record.time)，清单摘要 $($sha.Substring(0, 16))）" }
+        }
+        $reason = '清单摘要与 Verify 记录不同'
+    }
+    $verify = Invoke-PatchVerify $Env $Store $Settings $Release
+    if (-not $verify.Ok) { throw "目标版本 $Release 未通过回读核验，不切入口：$($verify.Problems -join '；')" }
+    [pscustomobject]@{ ManifestSha = $verify.ManifestSha; Note = "整版核验 $($verify.Files) 个文件（$reason）" }
+}
+
+# 切入口（发布或撤回共用）：读当前入口并验签 → 代次必须是当前 +1 → 核验目标版本（时效内复用 Verify 结果）→ 比较后替换 → 回读确认。
 # -BeforeCommit / -AfterCommit 只给测试注入并发与超时。
 function Invoke-PatchSwitch($Env, $Store, $Settings, [string] $Release, [long] $Generation, [string] $KeyFile,
     [ValidateSet('publish', 'withdraw')] [string] $Action = 'publish', [scriptblock] $BeforeCommit = $null, [scriptblock] $AfterCommit = $null) {
@@ -632,11 +866,10 @@ function Invoke-PatchSwitch($Env, $Store, $Settings, [string] $Release, [long] $
         if ($current.Entry.release -ne 'builtin' -and $withdrawn -notcontains $current.Entry.release) { $withdrawn.Add("$($current.Entry.release)") }
         $withdrawn.Remove($Release) | Out-Null
     }
-    $manifest = $null; $manifestSha = $null
+    $manifest = $null; $manifestSha = $null; $note = ''
     if ($Release -ne 'builtin') {
-        $verify = Invoke-PatchVerify $Env $Store $Settings $Release
-        if (-not $verify.Ok) { throw "目标版本 $Release 未通过回读核验，不切入口：$($verify.Problems -join '；')" }
-        $manifest = "releases/$Release/release.json"; $manifestSha = $verify.ManifestSha
+        $confirm = Confirm-PatchTarget $Env $Store $Settings $Release
+        $manifest = "releases/$Release/release.json"; $manifestSha = $confirm.ManifestSha; $note = $confirm.Note
     }
     $payload = [ordered]@{
         schema = 1; kind = 'entry'; channel = $Env.Channel; environment = $Env.Environment; platform = $PatchPlatform
@@ -654,5 +887,5 @@ function Invoke-PatchSwitch($Env, $Store, $Settings, [string] $Release, [long] $
         $confirmed = $readback -and (Get-PatchSha256 $readback.Bytes) -eq (Get-PatchSha256 $bytes)
     } catch { $confirmed = $false }
     if (-not $confirmed) { throw "状态未知：入口已提交但回读未确认；先 -Action Status 查询真实状态，不要重放本命令" }
-    [pscustomobject]$payload
+    [pscustomobject]$payload | Add-Member -NotePropertyName VerifyNote -NotePropertyValue $note -PassThru
 }

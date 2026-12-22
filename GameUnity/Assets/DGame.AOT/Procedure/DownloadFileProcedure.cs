@@ -37,13 +37,13 @@ namespace Procedure
 
         private async UniTaskVoid Download(PatchCheck check, CancellationToken cancellationToken)
         {
-            var outcome = await PatchRuntime.Preparer.PrepareAsync(check, progress =>
+            var outcome = await PrepareNextFrame(PatchRuntime.Preparer, check, progress =>
             {
                 if (!cancellationToken.IsCancellationRequested)
                 {
                     ShowProgress(progress);
                 }
-            }, cancellationToken);
+            }, () => UniTask.Yield().ToUniTask(), cancellationToken);
             if (cancellationToken.IsCancellationRequested)
             {
                 return;
@@ -66,6 +66,17 @@ namespace Procedure
                     SwitchState<CreateDownloaderProcedure>();
                     break;
             }
+        }
+
+        /// <summary>
+        /// 下一帧才开始准备候选：<see cref="PatchPreparer.PrepareAsync"/> 可能同步返回（空间不足、候选已变化），
+        /// 不延后就会在本流程的 OnEnter 里再次切换流程。
+        /// </summary>
+        public static async UniTask<PatchOutcome> PrepareNextFrame(PatchPreparer preparer, PatchCheck check, Action<PatchProgress> onProgress,
+            Func<UniTask> nextFrame, CancellationToken cancellationToken)
+        {
+            await nextFrame();
+            return await preparer.PrepareAsync(check, onProgress, cancellationToken);
         }
 
         private void ShowProgress(PatchProgress progress)

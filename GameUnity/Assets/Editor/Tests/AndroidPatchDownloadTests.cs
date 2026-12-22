@@ -343,6 +343,111 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void RegisteringACandidateAndCommittingItsTrialEachClearTheLastFailure()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            m_fx.Store.RecordFailure(PatchStage.Download, "r2", "受控");
+            Prepare("r1");
+            Assert.That(m_fx.Store.Load().LastFailure, Is.Null, "登记待试后清掉");
+
+            var process = new PatchLaunch(m_fx.Store, m_fx.NewPreparer());
+            Assert.That(Run(process.SelectAsync(CancellationToken.None)).IsTrial, Is.True);
+            m_fx.Store.RecordFailure(PatchStage.Entry, "r2", "受控");
+            Assert.That(process.Commit(), Is.True);
+            Assert.That(m_fx.Store.Load().LastFailure, Is.Null, "提交为当前可用后清掉");
+        }
+
+        [TestCase("r3", TestName = "SameGenerationWithAnotherReleaseIsRefused")]
+        [TestCase("r2", TestName = "SameGenerationWithAnotherManifestIsRefused")]
+        public void SameGenerationWithDifferentContentIsRefused(string release)
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            Prepare("r1");
+            string sha = m_fx.ManifestSha("r2");
+            m_fx.Publish(release, "other");
+            m_fx.SetEntry(1, release);
+
+            var check = Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Failed));
+            Assert.That(check.Stage, Is.EqualTo(PatchStage.Entry));
+            Assert.That(check.Detail, Does.Contain("同代次异物"));
+            var boot = Run(new PatchLaunch(m_fx.Store, m_fx.NewPreparer()).SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"), "冷启动复核同样拒绝，不试用");
+
+            var state = m_fx.Store.Load();
+            foreach (var record in new[] { state.Target, state.Pending })
+            {
+                Assert.That(record.Release, Is.EqualTo("r2"), "目标与待试都不变");
+                Assert.That(record.ManifestSha256, Is.EqualTo(sha));
+                Assert.That(record.Generation, Is.EqualTo(1));
+            }
+        }
+
+        [TestCase("")]
+        [TestCase("{\"schema\": 1, \"highestGen")]
+        [TestCase("not json")]
+        public void CorruptStateIsKeptAsideAndOldEntriesStayRefused(string corrupt)
+        {
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(4, "r2");
+            byte[] oldEntry = m_fx.EntryBytes;
+            m_fx.SetEntry(5, "r2");
+            byte[] currentEntry = m_fx.EntryBytes;
+            Prepare(PatchProtocol.BUILTIN);
+
+            string path = Path.Combine(m_fx.Store.Root, "state.json");
+            File.WriteAllText(path, corrupt);
+            m_fx.EntryBytes = oldEntry;
+            var check = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Failed));
+            Assert.That(check.Detail, Does.Contain("旧代次重放"));
+            Assert.That(File.ReadAllText(path + PatchStore.CORRUPT_SUFFIX), Is.EqualTo(corrupt), "坏文件原样保留");
+            Assert.That(m_fx.Store.Load().HighestGeneration, Is.EqualTo(5));
+
+            m_fx.EntryBytes = currentEntry;
+            check = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), "同代次的真入口照常可用");
+            Assert.That(check.Missing, Is.Empty, "已下载的文件不重下");
+        }
+
+        [Test]
+        public void UnreadableLocalFilesAreDownloadedInsteadOfFailingTheUpdate()
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            var preparer = m_fx.NewPreparer("r1");
+            // 别的版本目录里可复用的文件读不出：不复用，照常下载。
+            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r1"), "mscorlib.rawfile"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var check = Run(preparer.CheckAsync(CancellationToken.None));
+                var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+                Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
+                Assert.That(outcome.Reused, Is.EqualTo(0));
+            }
+            // 候选目录里已有的文件读不出：列为要重新下载，不报检查失败。
+            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r2"), "ui.bundle"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var again = Run(preparer.CheckAsync(CancellationToken.None));
+                Assert.That(again.Kind, Is.EqualTo(PatchCheckKind.Download), again.Detail);
+                Assert.That(again.Missing.Select(f => f.Path), Is.EqualTo(new[] { "ui.bundle" }));
+            }
+        }
+
+        [Test]
+        public void EntryPointingAtItsOwnWithdrawnReleaseIsNotACandidate()
+        {
+            // 这种候选永远登记不上；若仍报“需要下载”，文件齐全时启动流程会不经确认地反复重查。
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2", withdrawn: new[] { "r2" });
+            Assert.That(Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate));
+        }
+
+        [Test]
         public void HostMismatchAndSameReleaseNumberWithDifferentContentAreRefused()
         {
             m_fx.Publish("r2", "b", applicationId: "com.other.app");
@@ -389,10 +494,10 @@ namespace DGame.Tests
         }
 
         [Test]
-        public void PlayerAllowsCleartextPatchSourcesAndUnsentRequestsBecomeFailures()
+        public void PlayerForbidsCleartextPatchSourcesAndUnsentRequestsBecomeFailures()
         {
-            // 补丁站是 http://；Player 默认禁止明文，UnityWebRequest 发请求时抛 InvalidOperationException（Editor 不拦，只能核设置）。
-            Assert.That(UnityEditor.PlayerSettings.insecureHttpOption, Is.EqualTo(UnityEditor.InsecureHttpOption.AlwaysAllowed));
+            // 补丁只走 HTTPS；Player 禁止明文，UnityWebRequest 对 http:// 发请求时抛 InvalidOperationException（Editor 不拦，只能核设置）。
+            Assert.That(UnityEditor.PlayerSettings.insecureHttpOption, Is.EqualTo(UnityEditor.InsecureHttpOption.NotAllowed));
 
             // 请求没能发出的异常（这里用不合法的地址触发）转成失败结果，调用方照常换来源、提示重试，不让启动流程卡住。
             var response = Run(new UnityPatchTransport().GetAsync("http://[bad/entry.json", 5, CancellationToken.None));
@@ -572,7 +677,7 @@ namespace DGame.Tests
         public string ManifestSha(string release) => PatchProtocol.Sha256Hex(m_manifests[release]);
 
         /// <summary>在受控补丁站发布一个版本（版本文件、两份 DLL、资源包与签名清单），不动入口。</summary>
-        public void Publish(string release, string seed, string applicationId = APP)
+        public void Publish(string release, string seed, string applicationId = APP, byte[] uiBundle = null)
         {
             var files = new Dictionary<string, byte[]>
             {
@@ -581,7 +686,7 @@ namespace DGame.Tests
                 [$"{PACKAGE}_{release}.bytes"] = Encoding.UTF8.GetBytes(seed + "|manifest"),
                 ["gamelogic.rawfile"] = Encoding.UTF8.GetBytes(seed + "|GameLogic.dll"),
                 ["mscorlib.rawfile"] = Encoding.UTF8.GetBytes("aot|mscorlib.dll"),
-                ["ui.bundle"] = Encoding.UTF8.GetBytes(seed + "|ui|" + new string('x', 64)),
+                ["ui.bundle"] = uiBundle ?? Encoding.UTF8.GetBytes(seed + "|ui|" + new string('x', 64)),
                 ["config.bundle"] = Encoding.UTF8.GetBytes(seed + "|config"),
             };
             JObject Dll(string name, string file) => new JObject { ["name"] = name, ["file"] = file, ["length"] = files[file].Length, ["sha256"] = PatchProtocol.Sha256Hex(files[file]) };

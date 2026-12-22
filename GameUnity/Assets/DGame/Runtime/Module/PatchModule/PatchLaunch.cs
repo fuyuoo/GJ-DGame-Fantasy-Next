@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -87,7 +88,15 @@ namespace DGame.Patch
                 return;
             }
             Failed = true;
-            m_store.FailBoot(Boot.Release, stage, detail);
+            try
+            {
+                m_store.FailBoot(Boot.Release, stage, detail);
+            }
+            catch (Exception e)
+            {
+                // 写不进去时照常提示玩家重开：试用标记还在，下次启动按“试用未完成”隔离；当前可用版本下次启动仍会整版校验
+                DLogger.Warning($"======== 启动失败没有写入记录（{stage}）：{e.GetType().Name} {e.Message} ========");
+            }
         }
     }
 }

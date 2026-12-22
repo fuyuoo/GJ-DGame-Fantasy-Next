@@ -147,15 +147,9 @@ namespace DGame
 
                 case EPlayMode.HostPlayMode:
                     // 整版补丁：只装载本地完整版本（内置或已校验的版本目录），不在活跃包上请求远端清单
-                    var bootFileSystem = FileSystemParameters.CreateDefaultBuildinFileSystemParameters(decryptionServices, BootPackageRoot);
-                    if (!string.IsNullOrEmpty(BootPackageRoot))
-                    {
-                        // 版本目录与补丁站同构，没有内置目录清单
-                        bootFileSystem.AddParameter(FileSystemParametersDefine.DISABLE_CATALOG_FILE, true);
-                    }
                     var hostPlayCreateParam = new OfflinePlayModeParameters
                     {
-                        BuildinFileSystemParameters = bootFileSystem,
+                        BuildinFileSystemParameters = Patch.PatchFileSystem.CreateBootParameters(decryptionServices, BootPackageRoot),
                         AutoUnloadBundleWhenUnused = AutoUnloadBundleWhenUnused
                     };
                     initOperation = package.InitializeAsync(hostPlayCreateParam);

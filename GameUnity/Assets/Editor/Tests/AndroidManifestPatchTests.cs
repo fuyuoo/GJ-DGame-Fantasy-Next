@@ -9,7 +9,7 @@ namespace DGame.Tests
 {
     /// <summary>
     /// Android 清单回调（#299）：对一份按 B1 出包时 Unity 生成的 unityLibrary 清单删减的样例改写，
-    /// 断言 allowBackup 关闭、允许明文、震动权限只声明一次，其余内容不变，重复改写结果相同。
+    /// 断言 allowBackup 关闭、不放开明文、震动权限只声明一次，其余内容不变，重复改写结果相同。
     /// </summary>
     public class AndroidManifestPatchTests
     {
@@ -28,15 +28,15 @@ namespace DGame.Tests
             "</manifest>";
 
         [Test]
-        public void AndroidManifestPatchDisablesBackupAllowsCleartextAndDeclaresVibrateOnce()
+        public void AndroidManifestPatchDisablesBackupLeavesCleartextOffAndDeclaresVibrateOnce()
         {
             string patched = AndroidManifestPatch.Apply(SAMPLE);
             var manifest = Load(patched);
             var application = (XmlElement)manifest.SelectSingleNode("application");
             Assert.That(application.GetAttribute("allowBackup", ANDROID_NS), Is.EqualTo("false"));
-            Assert.That(application.GetAttribute("usesCleartextTraffic", ANDROID_NS), Is.EqualTo("true"));
+            Assert.That(patched, Does.Not.Contain("usesCleartextTraffic"), "补丁只走 HTTPS，不放开明文");
             Assert.That(application.GetAttribute("extractNativeLibs", ANDROID_NS), Is.EqualTo("true"), "原有属性保留");
-            Assert.That(patched, Does.Contain("android:allowBackup=\"false\"").And.Contain("android:usesCleartextTraffic=\"true\""), "沿用清单里的 android 前缀");
+            Assert.That(patched, Does.Contain("android:allowBackup=\"false\""), "沿用清单里的 android 前缀");
             Assert.That(Permissions(manifest), Is.EqualTo(new[]
             {
                 "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.VIBRATE",
