@@ -125,9 +125,10 @@ $passed = $false
 $onlyZeroMatch = $false
 try {
     New-Item -ItemType Directory -Path $dbDir | Out-Null
+    # 开放测试命令：回执与写档用例用故障点模拟“已写入但报错”。
     $mongo = Start-Process -FilePath $mongoPath -ArgumentList @(
         '--bind_ip', '127.0.0.1', '--port', $mongoPort, '--dbpath', ('"{0}"' -f $dbDir),
-        '--logpath', ('"{0}"' -f $mongoLog)
+        '--logpath', ('"{0}"' -f $mongoLog), '--setParameter', 'enableTestCommands=1'
     ) -WindowStyle Hidden -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {

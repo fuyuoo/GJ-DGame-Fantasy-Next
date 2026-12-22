@@ -10,7 +10,7 @@ using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 
 /// <summary>
-/// 回执与写档验收（#535）：整批只写一次、窗口内重发、批次中断、写档失败和旧存档读取。
+/// 回执与写档验收（#535）：整批只写一次、窗口内重发、批次中断、写档失败、已写入但报错和旧存档读取。
 /// 预期由共享规则在本地重放得到，写入次数与存档内容直接读隔离 MongoDB。
 /// </summary>
 static class SaveCheck
@@ -46,7 +46,7 @@ static class SaveCheck
         }
     }
 
-    /// <summary>窗口内重发、批次中断与写档失败，用一个新账号依次验证。</summary>
+    /// <summary>窗口内重发、批次中断、写档失败与已写入但报错，用一个新账号依次验证。</summary>
     public static async FTask Receipts(Session gate, long role, string version, MergeRules rules)
     {
         using var opened = await MergeRpc.Open(gate, version);
@@ -132,6 +132,18 @@ static class SaveCheck
         }
         using (var recovered = await Send(retry))
             Require(Confirms(recovered, retry), "写档恢复后用原序号重发：全部确认，结果与首次预测一致");
+
+        // 已写入但报错：MongoDB 执行了写入，服务端收到的却是写关注错误。
+        var unsure = prediction.Take(4);
+        writes = await Writes(saves);
+        await FailNextWriteAfterApply(saves);
+        using (var failed = await Send(unsure))
+            Require(IsBlank(failed, MergePlayStatus.SaveUnavailable) && await Writes(saves) - writes == 1 &&
+                    (await Save(saves, role))["ConfirmedSequence"].ToInt64() == unsure[^1].Operation.Sequence,
+                "已写入但报错：返回存档不可用，不带序号、拒绝码、事件和快照，存档里确认点已前进");
+        using (var resent = await Send(unsure))
+            Require(Confirms(resent, unsure) && unsure.Any(step => step.Rejection == 0) && await Writes(saves) - writes == 1,
+                "已写入但报错之后用原序号重发：取回原拒绝码、原事件和原摘要，不再写档");
         using var reopened = await MergeRpc.Open(gate, version, branch);
         Require(reopened.Status == MergePlayStatus.Success && prediction.Matches(reopened.Snapshot),
             $"续接快照停在序号 {prediction.Sequence}，完整状态与本地预测逐字节相同，每条只结算一次");
@@ -240,6 +252,22 @@ static class SaveCheck
         {
             { "collMod", saves.CollectionNamespace.CollectionName },
             { "validator", validator }
+        });
+
+    // 下一次写入照常执行，但回给服务端写关注错误（64 为 WriteConcernTimeout，驱动不自动重试）；只生效一次。
+    private static async FTask FailNextWriteAfterApply(IMongoCollection<BsonDocument> saves)
+        => await saves.Database.Client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument
+        {
+            { "configureFailPoint", "failCommand" },
+            { "mode", new BsonDocument("times", 1) },
+            {
+                "data", new BsonDocument
+                {
+                    { "failCommands", new BsonArray { "update" } },
+                    { "namespace", saves.CollectionNamespace.FullName },
+                    { "writeConcernError", new BsonDocument { { "code", 64 }, { "errmsg", "验收故障点" } } }
+                }
+            }
         });
 
     private static CSMergeOperation Encode(Operation item) => MergeCommandEncoder.Encode(item.Sequence, item.LogicalTime,
