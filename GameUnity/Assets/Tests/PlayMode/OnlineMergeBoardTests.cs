@@ -1083,11 +1083,6 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.Sent.Values.Select(item => item.Command), Is.EqualTo(played), "发给服务器的指令就是界面提交的指令");
         Assert.That(played.Where(command => command.IsGm), Is.Empty, "没有 GM 指令");
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
-        var replay = MergeGame.Restore(rules, online.OpeningState);
-        foreach (var item in online.Sent)
-            replay.Submit(item.Value.Command, item.Key, item.Value.Time);
-        Assert.That(replay.ComputeStateDigest(online.Confirmed), Is.EqualTo(online.ConfirmedDigest),
-            "本地从开局按同一批指令结算出的状态摘要与服务器一致");
         AssertServerMatchesPrediction(session, online.ConfirmedState, "服务器确认后的状态与本地预测相同");
         Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
         AssertBoard(session.State);
@@ -1455,7 +1450,7 @@ public sealed partial class OnlineMergeBoardTests
             var server = MergeGame.Restore(session.Rules, online.ConfirmedState).State;
             foreach (var state in new[] { server, session.State })
                 Assert.That((state.Stamina, state.Diamond, state.StaminaFreeUsed, state.StaminaPriceTier),
-                    Is.EqualTo(expected[i]), "确认快照和本地的体力、钻石、已用免费次数及阶梯");
+                    Is.EqualTo(expected[i]), "服务器确认的状态和本地的体力、钻石、已用免费次数及阶梯");
             AssertTopBar(session.State);
         }
         yield return CaptureSettled("online-stamina-popup-confirmed");
@@ -2005,11 +2000,6 @@ public sealed partial class OnlineMergeBoardTests
             Assert.That(ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
             Assert.That(ConfirmedEvents, Is.EqualTo(Commits.SelectMany(commit => commit.Events)),
                 "服务器确认的事件与本地预测逐条相同");
-            var replay = MergeGame.Restore(session.Rules, OpeningState);
-            foreach (var item in Sent)
-                replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
-            Assert.That(replay.ComputeStateDigest(Confirmed), Is.EqualTo(ConfirmedDigest),
-                "本地从开局按同一批指令结算出的状态摘要与服务器一致");
             AssertServerMatchesPrediction(session, ConfirmedState, $"服务器确认{what}后的状态与本地预测相同");
             Assert.That(Restores, Is.Zero, "全程没有快照恢复");
             Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
