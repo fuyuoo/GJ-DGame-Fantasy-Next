@@ -12,7 +12,8 @@ using UnityEngine.UI;
 
 /// <summary>
 /// 奖励飞行（spec #167 Q4、Q5）：来源 RewardAnimationRuntime 的弹出—停顿—弧线—缩小编排与兑现时机，只看界面节点。
-/// 数量上限、序列帧与落点见 <see cref="ResourceRewardsFlyToTheirTopBarIcons"/>。用 0.2 倍速播放，停顿与弧线跨足够多帧。
+/// 数量上限、序列帧与落点见 <see cref="ResourceRewardsFlyToTheirTopBarIcons"/>。逐帧记录的那段飞行用 0.2 倍速播放，
+/// 停顿与弧线跨足够多帧（断言需要，是否截图都一样）；只为取图的连拍只在截图目录存在时执行（<see cref="Shooting"/>）。
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
@@ -21,7 +22,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 交付订单（受控配置的小订单，金币 3）：3 枚金币序列帧从订单卡上的金币奖励图标处弹出（不是卡片中心），弹出结束停顿时在起点上方；之后飞行途中至少一帧在
     /// 起点与落点连线上方、也在散开点与落点连线上方（上拱弧线）；第一枚到达前顶栏金币未变，第一枚到达后已是交付后的值。
-    /// 再交付大订单时用 <see cref="CaptureSequence"/> 连拍金币飞行，与来源 <c>src-order-04-07…09</c> 拼图对照。
+    /// 截图目录存在时再交付大订单，用 <see cref="CaptureSequence"/> 连拍金币飞行，与来源 <c>src-order-04-07…09</c> 拼图对照。
     /// </summary>
     [UnityTest]
     public IEnumerator RewardFlightPopsHoldsThenArcs() => Run(OnOrderRulesBoard(RewardFlightPopsHoldsThenArcsSteps));
@@ -37,7 +38,7 @@ public sealed partial class OfflineMergeBoardTests
         string before = Shown("m_textGold"), after = (int.Parse(before) + reward).ToString();
         var shown = new List<(int Frame, string Gold)>();
         var flights = new List<Flight>();
-        // 卡片收起前：金币奖励图标（卡片下沿的「+3」）与卡片中心。刚变为可交付时卡片抖一下（缩放），等它停了再量。
+        // 卡片收起前：金币奖励图标（角色右侧奖励条上的「+3」）与卡片中心。刚变为可交付时卡片抖一下（缩放），等它停了再量。
         var card = Find("MergeOrder1");
         var cardRect = Find(card, "m_rectCard").transform;
         yield return WaitFor(() => !DOTween.IsTweening(cardRect), "订单卡刚变为可交付的抖动结束");
@@ -86,7 +87,9 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(early, Is.Not.Empty.And.All.EqualTo(before), "第一枚到达前顶栏金币不变");
         Assert.That(late, Is.Not.Empty.And.All.EqualTo(after), "第一枚到达后顶栏金币已是交付后的值");
 
-        // 连拍附件：大订单的金币飞行（第一枚出现起，0.2 倍速每 0.4 秒一张）。
+        // 连拍附件（只为取图，截图目录存在时才交付大订单）：大订单的金币飞行（第一枚出现起，0.2 倍速每 0.4 秒一张）。
+        if (!Shooting)
+            yield break;
         Time.timeScale = REWARD_FLY_TIME_SCALE;
         yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
         yield return WaitFor(() => FlyingIcons().Any(icon => icon.parent.name == "m_tfRewardFly"), "大订单的奖励开始飞行", 30);
@@ -130,7 +133,7 @@ public sealed partial class OfflineMergeBoardTests
         var flights = new List<Flight>();
         Time.timeScale = REWARD_FLY_TIME_SCALE;
         yield return Click(Find(Find("MergeOrder0"), "m_btnDeliver"));
-        // 逐帧记录的同时，奖励棋子图标出现后连拍“将到”前后（0.2 倍速，每 0.3 秒一张，盖过到达）。
+        // 0.2 倍速逐帧记录（断言需要）；截图目录存在时同时在奖励棋子图标出现后连拍“将到”前后（每 0.3 秒一张，盖过到达）。
         yield return TrackFlightsWhileShooting(session, flights, () => depots.Add(Depot()),
             () => FlyingIcons().Any(flying => flying.parent.name == "m_tfRewardFly" &&
                                               flying.GetComponent<Image>().sprite.name == icon),

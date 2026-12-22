@@ -121,6 +121,21 @@ namespace GameLogic
         public static IMergeBoardSession OfflineMergeBoard =>
             s_offlineMergeBoard ??= new OfflineMergeBoardSession();
 
+        /// <summary>
+        /// 加载离线会话并打开离线棋盘窗口，打开后走开场视频统一入口：GM 命令 <c>merge_offline</c> 与登录页“游客进入”共用这一份；
+        /// 窗口已打开时不重复打开。
+        /// </summary>
+        public static void OpenOfflineMergeBoard()
+        {
+            if (UIModule.GetWindow<GmMergeBoardUI>() != null)
+                return;
+            var session = (OfflineMergeBoardSession)OfflineMergeBoard;
+            session.Load();
+            UIModule.ShowWindow<GmMergeBoardUI>(session);
+            if (UIModule.GetWindow<GmMergeBoardUI>() is MergeBoardUI board)
+                OpeningVideo.PlayIfNeeded(board);
+        }
+
         private static OnlineMergeBoardSession s_onlineMergeBoard;
 
         internal static OnlineMergeBoardSession OnlineMergeBoard =>

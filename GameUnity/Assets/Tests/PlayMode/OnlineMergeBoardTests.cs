@@ -327,6 +327,83 @@ public sealed partial class OnlineMergeBoardTests
     public IEnumerator PlayerCompletesDayOneByProductionAlone() => Run(PlayOnline(CompleteDayOneByProduction));
 
     /// <summary>
+    /// 联机签名与重登（spec #434，合并原第 2、3、4 天三条）：快进到第 3 天（GM 放棋子、交付、拍照、领取，联机夹具以 Develop 启动、接受 GM），
+    /// 经界面签三笔并拍照；服务器确认后重登回到待领结算，成片与笔迹不变、重拍被拒；经界面领取后快进到第 5 天，
+    /// 重登后相册四张照片按经营日排列，第 3 天的笔迹字节与签名时一致；服务器没有拒绝，按同一批指令重放的摘要与服务器一致。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PlayerSignsOnlineAndKeepsTheAlbumAcrossRelogins() => Run(PlayOnline(SignAndKeepTheAlbum));
+
+    private static IEnumerator SignAndKeepTheAlbum(OnlineFixture online)
+    {
+        yield return online.Login();
+        var opening = online.OpeningState;
+        var session = online.BoardSession;
+        FastForwardTo(session, 3, ForwardStop.AllOrders);
+        yield return SkipForwardedPresentation();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_rectSigning"), "跳过到签名板");
+        yield return null;
+        for (int stroke = 0; stroke < 3; stroke++)
+            yield return DrawSigningMark(stroke);
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");
+        var original = SignedImage("m_rimgSelfie");
+        yield return PressStar("m_btnShutter");
+        Assert.That(MergeGame.HasPendingPhoto(session.State), Is.True);
+        var signed = session.State.Photos.Last();
+        Assert.That(signed.Day, Is.EqualTo(3));
+        Assert.That(signed.Ink.Unpack().Select(stroke => stroke.Side), Is.EqualTo(new[] { 0, 0, 1 }), "两笔在左袋、一笔在右袋");
+        var ink = signed.Ink.Copy();
+
+        yield return Relogin("待领结算从服务器恢复");
+        yield return WaitFor(() => Exists("m_rimgPhotograph"), "重登回到待领结算");
+        Assert.That(SignedImage(), Is.EqualTo(original), "成片不变");
+        Assert.That(session.State.Photos.Last().Ink.Copy(), Is.EqualTo(ink), "笔迹字节不变");
+        Assert.That(session.TrySubmit(MergeCommand.RecordSchedulePhoto(3, signed.Choice, signed.Ink), out var duplicate), Is.True);
+        Assert.That(duplicate, Is.EqualTo(MergeRejection.ScheduleNotReady), "当天已有照片，重拍被拒");
+        yield return PlayStep(session, MergeCommand.ClaimDayReward());
+        Assert.That(session.State.Day, Is.EqualTo(4));
+
+        FastForwardTo(session, 5);
+        yield return SkipForwardedPresentation();
+        yield return Relogin("四张照片从服务器恢复");
+        Assert.That(session.State.Day, Is.EqualTo(5));
+        Assert.That(session.State.Photos.Select(photo => photo.Day), Is.EqualTo(new[] { 1, 2, 3, 4 }), "相册按经营日排列");
+        Assert.That(session.State.Photos[2].Ink.Copy(), Is.EqualTo(ink), "第 3 天的笔迹字节与签名时一致");
+        yield return PressStar("m_btnDay");
+        yield return PressStar("m_btnStarAlbum");
+        yield return WaitFor(() => Exists("m_rimgThumb3"), "相册四张照片");
+        Assert.That(Enumerable.Range(0, 4).All(i => Exists("m_rimgThumb" + i)), Is.True, "前四格都有照片");
+        yield return PressStar("m_btnAlbumSlot2");
+        Assert.That(SignedImage(), Is.EqualTo(original), "相册第 3 张是签名合影");
+        yield return PressStar("m_btnStarAlt");
+        yield return PressStar("m_btnStarAction");
+
+        Assert.That(online.Commits.Any(commit => commit.Command.IsGm), Is.True, "快进经 GM 指令");
+        Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
+        var replay = MergeGame.Restore(session.Rules, opening);
+        // 联机夹具以 Develop 启动，服务器接受 GM；本地重放同样放行 GM。
+        foreach (var item in online.Sent)
+            replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
+        Assert.That(replay.ComputeStateDigest(online.Confirmed), Is.EqualTo(online.ConfirmedDigest), "按同一批指令重放的摘要与服务器一致");
+
+        IEnumerator Relogin(string because)
+        {
+            yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0, "等待服务器确认", 60);
+            var saved = online.ConfirmedState;
+            LoginNetMgr.Instance.ReturnToLogin();
+            yield return WaitFor(() => Exists("m_btnOpenLogin"), "返回登录页");
+            yield return online.SignIn();
+            yield return WaitFor(() => Exists("MergeCell0"), "同账号重新登录");
+            session = OnlineSession();
+            yield return OpenBoard(session);
+            AssertServerMatchesPrediction(session, saved, because);
+        }
+    }
+
+    /// <summary>
     /// 新账号 GM 放 804：页面自己提交的自动补位、界面点两次 804 的产出都经真实协议、Gate、Game 往返，
     /// 服务器确认与本地预测一致，没有快照恢复（spec #100 Q18）。
     /// </summary>
@@ -565,8 +642,20 @@ public sealed partial class OnlineMergeBoardTests
             yield return DragToBag(FirstStorableCell(session));
         while (session.State.Day < session.Rules.Shop.Shelf.UnlockDay)
         {
-            yield return ClaimAndOpenNewDay(session);
-            yield return SkipNewDay();
+            int day = session.State.Day;
+            if (session.Rules.Schedules.ContainsKey(day))
+            {
+                // 日程日必须先经界面拍照并等服务器确认，领取步骤会验证并跳过新一天弹窗。
+                yield return CompleteDayAndClaim(session, "bag-shop");
+                yield return online.AssertConfirmedAsPredicted("货架解锁前的日程拍照和换日");
+                Assert.That(session.State.Photos.Count(photo => photo.Day == day), Is.EqualTo(1));
+            }
+            else
+            {
+                yield return ClaimAndOpenNewDay(session);
+                yield return SkipNewDay();
+            }
+            Assert.That(session.State.Day, Is.EqualTo(day + 1));
             yield return WaitForIdle();
         }
         yield return WaitFor(() => session.State.ShelfRevision > 0, "经营日已解锁，货架结算完成");
@@ -749,7 +838,7 @@ public sealed partial class OnlineMergeBoardTests
     public void DisposeAbandonedTest() => DisposeAbandoned();
 
     /// <summary>读取隔离 Fantasy 的端口、回到登录页、装上联机夹具后执行一个场景，结束时（含失败）清理夹具。</summary>
-    private static IEnumerator PlayOnline(Func<OnlineFixture, IEnumerator> scenario)
+    internal static IEnumerator PlayOnline(Func<OnlineFixture, IEnumerator> scenario)
     {
         const string fixture = "Library/DGame.MergeBoard.OnlineFixture";
         if (!File.Exists(fixture))
@@ -984,6 +1073,7 @@ public sealed partial class OnlineMergeBoardTests
         Debug.Log($"纯生产第 1 天：{played.Length} 步（本地模拟 {simulatedSteps} 步，预算 {budget}）");
         Assert.That(played.Count(command => command.Kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(rules.Days[0].OrderIds.Count), "第 1 天每个订单交付一次");
+        Assert.That(played.Count(command => command.Kind == MergeCommandType.RecordSchedulePhoto), Is.EqualTo(1));
         Assert.That(played.Count(command => command.Kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
         Assert.That(session.State.Day, Is.EqualTo(2), "日奖励领取、领取表现播完后进入第 2 天");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
@@ -1688,10 +1778,11 @@ public sealed partial class OnlineMergeBoardTests
         var dayCommands = commits.Skip(beforeDay).Select(commit => commit.Command.Kind).ToArray();
         Assert.That(dayCommands.Count(kind => kind == MergeCommandType.DeliverOrder),
             Is.EqualTo(session.Rules.Days[day - 1].OrderIds.Count), "当天每个订单交付一次");
-        Assert.That(dayCommands.Count(kind => kind == MergeCommandType.ClaimDayReward), Is.EqualTo(1));
+        const MergeCommandType claimKind = MergeCommandType.ClaimDayReward;
+        Assert.That(dayCommands.Count(kind => kind == claimKind), Is.EqualTo(1));
         yield return WaitFor(() => online.Confirmed == commits.Count, "交付订单和领取日奖励全部得到服务器确认", 60);
         Assert.That(batches.SelectMany(batch => batch.Commands).Select(command => command.Kind), Is.SupersetOf(new[]
-            { MergeCommandType.DeliverOrder, MergeCommandType.ClaimDayReward }), "交付和领取指令都发到了服务器");
+            { MergeCommandType.DeliverOrder, claimKind }), "交付和领取指令都发到了服务器");
         Assert.That(confirmedEvents.Skip(duplicated), Is.EqualTo(commits.SelectMany(commit => commit.Events)),
             "服务器确认的交付与换天事件和本地预测逐条相同");
         AssertServerMatchesPrediction(session, online.ConfirmedState, "服务器确认后的状态（含经营日和订单）与本地预测相同");
@@ -1706,7 +1797,7 @@ public sealed partial class OnlineMergeBoardTests
     /// 联机夹具：把登录指向隔离 Fantasy，记下收发的报文、服务器确认与页面提交，结束时恢复登录配置并重置联机会话。
     /// 场景按需打开三个报文干预：<see cref="WrongVersion"/>、<see cref="HoldFirstConfirmation"/>、<see cref="CorruptFirstRecoveryDigest"/>。
     /// </summary>
-    private sealed class OnlineFixture : IDisposable
+    internal sealed class OnlineFixture : IDisposable
     {
         private readonly int m_authPort;
         private readonly int m_gatePort;
@@ -1987,7 +2078,7 @@ public sealed partial class OnlineMergeBoardTests
                     command.Commands.Select(item => (item.Sequence, (MergeCommandType)item.Kind, item.A, item.B)).ToArray(),
                     command.Commands.Select(item => item.LogicalTime).ToArray()));
                 foreach (var item in command.Commands)
-                    Sent[item.Sequence] = (MergeCommand.Create((MergeCommandType)item.Kind, item.A, item.B, item.C), item.LogicalTime);
+                    Sent[item.Sequence] = (MergeCommand.Create((MergeCommandType)item.Kind, item.A, item.B, item.C, item.Ink), item.LogicalTime);
             }
         }
 
@@ -2097,7 +2188,7 @@ public sealed partial class OnlineMergeBoardTests
         release?.Invoke();
     }
 
-    private static IMergeBoardSession OnlineSession() => (IMergeBoardSession)typeof(GameModule)
+    internal static IMergeBoardSession OnlineSession() => (IMergeBoardSession)typeof(GameModule)
         .GetProperty("OnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null); // redline-ok: 反射只用于取得被测联机会话，不用于断言
 
     /// <summary>
@@ -2115,6 +2206,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(server.Backpack, Is.EqualTo(local.Backpack), because);
         Assert.That(server.OrderDone, Is.EqualTo(local.OrderDone), because);
         Assert.That(server.DayRewardReady, Is.EqualTo(local.DayRewardReady), because);
+        Assert.That(server.Photos, Is.EqualTo(local.Photos), because);
         Assert.That(
             (server.LogicalTime, server.Day, server.Stamina, server.Gold, server.Diamond, server.StaminaAnchor,
                 server.BubbleReleaseCount, server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,

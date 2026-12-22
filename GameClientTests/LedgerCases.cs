@@ -22,6 +22,7 @@ internal static class LedgerCases
         (nameof(LedgerNeedsNoReplayWhenNothingWasPending), LedgerNeedsNoReplayWhenNothingWasPending),
         (nameof(LedgerAdoptsTheFirstSnapshot), LedgerAdoptsTheFirstSnapshot),
         (nameof(LedgerTakesAtMostOneBatch), LedgerTakesAtMostOneBatch),
+        (nameof(LedgerSendsOneInkPerBatch), LedgerSendsOneInkPerBatch),
         (nameof(LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap), LedgerBlocksSubmitAfterDivergenceAndAtTheSequenceCap)
     ];
 
@@ -31,9 +32,9 @@ internal static class LedgerCases
     private const long T1 = Fixture.OpeningTime + 1, T2 = Fixture.OpeningTime + 2, T3 = Fixture.OpeningTime + 3;
 
     /// <summary>服务器一侧：按客户端给的序号和时间执行指令，握手时下发快照、确认序号和摘要。</summary>
-    private sealed class Server
+    private sealed class Server(MergeRules? rules = null)
     {
-        private readonly MergeGame _game = MergeGame.Create(s_rules, Fixture.OpeningTime);
+        private readonly MergeGame _game = MergeGame.Create(rules ?? s_rules, Fixture.OpeningTime);
         private long _sequence;
 
         /// <returns>逐条拒绝码和最后一条之后的状态摘要。</returns>
@@ -51,10 +52,10 @@ internal static class LedgerCases
     }
 
     /// <summary>首次握手后的账本和它的服务器。</summary>
-    private static (MergeConfirmationLedger Ledger, Server Server) Opened()
+    private static (MergeConfirmationLedger Ledger, Server Server) Opened(MergeRules? rules = null)
     {
         var ledger = new MergeConfirmationLedger(allowGm: false);
-        var server = new Server();
+        var server = new Server(rules);
         server.Handshake(ledger);
         return (ledger, server);
     }
@@ -238,6 +239,45 @@ internal static class LedgerCases
         Check.True(ledger.Confirm(rejections, digest), "第一批得到确认");
         Check.Sequence([MergeGame.MaxCommandsPerBatch + 1L, MergeGame.MaxCommandsPerBatch + 2L],
             ledger.TakeBatch().Select(item => item.Sequence), "第二批是余下的两条");
+    }
+
+    /// <summary>
+    /// 前三天各一单（交 5 或 7）、各有一条要签名的日程：积压里三条带笔迹的拍照夹着交付和领取。
+    /// 每批遇到第二条带笔迹的就截断，三批按原顺序依次确认后账本清空。
+    /// </summary>
+    private static void LedgerSendsOneInkPerBatch()
+    {
+        MergeOrder Order(int id, int piece) => new(id, [new PieceCount(piece, 1)], [Gold(1)]);
+        var rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E",
+            orders: [Order(101, Plain), Order(102, Other), Order(103, Other), Order(104, Plain)],
+            days: [new(1, [], [101]), new(2, [], [102]), new(3, [], [103]), new(4, [], [104])],
+            schedules: [new(1, 1, [1], requiresInk: true), new(2, 2, [1], requiresInk: true), new(3, 3, [1], requiresInk: true)]);
+        var (ledger, server) = Opened(rules);
+        MergeCommand Photo(int day) => MergeCommand.RecordSchedulePhoto(day, 1, ScheduleInk.Flower);
+        var claim = MergeCommand.ClaimDayReward();
+        var commands = new[]
+        {
+            MergeCommand.DeliverOrder(101), Photo(1), claim, MergeCommand.DeliverOrder(102),
+            Photo(2), claim, MergeCommand.DeliverOrder(103), Photo(3), claim
+        };
+        foreach (var command in commands)
+            Submit(ledger, command, T1);
+
+        var sent = new List<long[]>();
+        while (ledger.PendingCount > 0)
+        {
+            var batch = ledger.TakeBatch();
+            Check.True(batch.Count(item => item.Command.Ink != null) <= ScheduleInk.MaxPerBatch, $"第 {sent.Count + 1} 批至多一条带笔迹");
+            var (rejections, digest) = server.Execute(batch);
+            Check.True(ledger.Confirm(rejections, digest), $"第 {sent.Count + 1} 批得到确认");
+            sent.Add(batch.Select(item => item.Sequence).ToArray());
+        }
+
+        Check.Equal("1,2,3,4|5,6,7|8,9", string.Join("|", sent.Select(batch => string.Join(",", batch))),
+            "三批按原顺序截断在下一条带笔迹的拍照之前");
+        Check.Equal(9L, ledger.ConfirmedSequence, "全部确认");
+        Check.Equal(4, server.State.Day, "三次领取换到第 4 天");
+        Check.Equal(3, server.State.Photos.Count(photo => photo.Ink != null), "三张照片都带笔迹");
     }
 
     /// <summary>分歧后到下一次握手前不能提交；下一个序号会超过上限时不能提交。</summary>

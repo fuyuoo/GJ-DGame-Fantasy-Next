@@ -464,6 +464,7 @@ namespace DGame.SharedGameplay
         public IReadOnlyList<MergeBackpackExpansion> BackpackExpansions { get; set; }
         public IReadOnlyList<MergeOrder> Orders { get; set; }
         public IReadOnlyList<MergeDay> Days { get; set; }
+        public IReadOnlyList<MergeSchedule> Schedules { get; set; }
         public MergeShopSettings Shop { get; set; }
     }
 
@@ -498,6 +499,8 @@ namespace DGame.SharedGameplay
         public IReadOnlyDictionary<int, MergeOrder> Orders { get; }
         /// <summary>按经营日升序排列，下标 0 是第 1 天。</summary>
         public IReadOnlyList<MergeDay> Days { get; }
+        public const string ScheduleTable = "TbMergeScheduleConfig";
+        public IReadOnlyDictionary<int, MergeSchedule> Schedules { get; }
         public MergeShopSettings Shop { get; }
         /// <summary>合成结果 → 合成出它的那颗棋子（唯一性由装配校验保证）。</summary>
         private readonly Dictionary<int, int> _lowerLevels;
@@ -517,6 +520,7 @@ namespace DGame.SharedGameplay
             var orders = sources.Orders;
             var days = sources.Days;
             var shop = sources.Shop;
+            var schedules = sources.Schedules;
             var problems = new List<MergeRuleProblem>();
             void Add(MergeRuleProblemKind kind, string table, string location)
                 => problems.Add(new MergeRuleProblem(kind, table, location));
@@ -806,16 +810,41 @@ namespace DGame.SharedGameplay
                 }
             }
 
+            if (schedules == null)
+                Add(MergeRuleProblemKind.MissingTable, ScheduleTable, string.Empty);
+            // 日程不能配在最后一个配置日：那天的日奖励领不了，照片无法转为收藏。
+            var scheduleIds = new HashSet<int>();
+            var scheduledDays = new HashSet<int>();
+            foreach (var schedule in schedules ?? Array.Empty<MergeSchedule>())
+            {
+                string row = $"[{schedule.Id}].";
+                Require(schedule.Id > 0, ScheduleTable, row + nameof(schedule.Id));
+                if (!scheduleIds.Add(schedule.Id))
+                    Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Id)}={schedule.Id}");
+                Require(schedule.Day > 0 && schedule.Day < days?.Count, ScheduleTable, row + nameof(schedule.Day));
+                if (!scheduledDays.Add(schedule.Day))
+                    Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Day)}={schedule.Day}");
+                var choices = schedule.Choices;
+                Require(choices.Count > 0, ScheduleTable, row + nameof(schedule.Choices));
+                var listed = new HashSet<int>();
+                for (int i = 0; i < choices.Count; i++)
+                {
+                    Require(choices[i] > 0, ScheduleTable, $"{row}{nameof(schedule.Choices)}[{i}]");
+                    if (!listed.Add(choices[i]))
+                        Add(MergeRuleProblemKind.Duplicate, ScheduleTable, $"{row}{nameof(schedule.Choices)}[{i}]={choices[i]}");
+                }
+            }
             if (problems.Count > 0)
                 throw new MergeRulesException(problems);
             return new MergeRules(board, settings, pieces, cellStates, initialCells, backpackExpansions, orders, days, shop,
-                mergeSources);
+                mergeSources, schedules);
         }
 
         private MergeRules(MergeBoardRow board, MergeSettings settings, IReadOnlyList<MergePiece> pieces,
             IReadOnlyList<MergeCellStateRule> cellStates, IReadOnlyList<MergeInitialCell> initialCells,
             IReadOnlyList<MergeBackpackExpansion> backpackExpansions, IReadOnlyList<MergeOrder> orders,
-            IReadOnlyList<MergeDay> days, MergeShopSettings shop, Dictionary<int, int> mergeSources)
+            IReadOnlyList<MergeDay> days, MergeShopSettings shop, Dictionary<int, int> mergeSources,
+            IReadOnlyList<MergeSchedule> schedules)
         {
             InitialStateId = board.StateId;
             Width = board.Width;
@@ -837,6 +866,8 @@ namespace DGame.SharedGameplay
             var orderedDays = days.OrderBy(day => day.Day).ToArray();
             Orders = orderedOrders.ToDictionary(order => order.Id);
             Days = Array.AsReadOnly(orderedDays);
+            var orderedSchedules = schedules.OrderBy(schedule => schedule.Day).ToArray();
+            Schedules = orderedSchedules.ToDictionary(schedule => schedule.Day);
             Shop = shop;
             _lowerLevels = mergeSources;
 
@@ -906,6 +937,13 @@ namespace DGame.SharedGameplay
                 foreach (var need in order.Requirements)
                     WriteAll(need.PieceId, need.Count);
                 WriteRewards(order.Rewards);
+            }
+            writer.Write(orderedSchedules.Length);
+            foreach (var schedule in orderedSchedules)
+            {
+                WriteAll(schedule.Id, schedule.Day);
+                writer.Write(schedule.RequiresInk);
+                WriteList(schedule.Choices);
             }
             foreach (var day in orderedDays)
             {

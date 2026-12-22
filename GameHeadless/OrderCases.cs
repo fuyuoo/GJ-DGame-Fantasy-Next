@@ -293,6 +293,7 @@ internal static class OrderCases
                 Order(201, [(3, 1)], Gold(7))
             ],
             Days = days,
+            Schedules = [],
             Shop = Shop()
         });
     }

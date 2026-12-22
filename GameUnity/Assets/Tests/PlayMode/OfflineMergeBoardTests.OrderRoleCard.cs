@@ -27,6 +27,61 @@ public sealed partial class OfflineMergeBoardTests
 
     // 受控订单的角色映射（夹具级 SetUp / TearDown）在 OfflineMergeBoardTests.cs。
 
+    [UnityTest]
+    public IEnumerator OrderHeartRewardShowsOnlyOnScheduleDays() => Run(OrderHeartRewardSteps());
+
+    private static IEnumerator OrderHeartRewardSteps()
+    {
+        yield return LoadLogin();
+        var previous = s_sessionField.GetValue(null);
+        var slot = Path.Combine(Application.temporaryCachePath, $"order-heart-{Guid.NewGuid():N}");
+        try
+        {
+            var scheduled = new OfflineMergeBoardSession(slot);
+            var ordinary = new OfflineMergeBoardSession(slot,
+                MergeRules.FromTables(ControlledTables(scheduled.Rules, "order-heart-ordinary")));
+            yield return CheckDay(scheduled, true);
+            yield return CheckDay(ordinary, false);
+        }
+        finally
+        {
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            s_sessionField.SetValue(null, previous);
+            DeleteGmSaves(slot);
+        }
+
+        static IEnumerator CheckDay(IMergeBoardSession session, bool showHeart)
+        {
+            s_sessionField.SetValue(null, session);
+            GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
+            yield return OpenBoard(session);
+            yield return WaitForIdle();
+            var cards = OrderCards();
+            Assert.That(cards, Is.Not.Empty);
+            foreach (var card in cards)
+            {
+                var badge = Find(card.gameObject, "m_goOrderHeartReward");
+                Assert.That(badge.activeInHierarchy, Is.EqualTo(showHeart), card.name);
+                if (!showHeart)
+                    continue;
+                Assert.That(Find(badge, "OrderHeartAmount").GetComponent<Text>().text, Is.EqualTo("+1"));
+                Assert.That(Find(badge, "OrderHeartIcon").GetComponent<Image>().sprite.name, Is.EqualTo("StarDiary_Heart"));
+                Assert.That(badge.GetComponentsInChildren<Graphic>().Any(graphic => graphic.raycastTarget), Is.False);
+                // 心形条与金币条同款，排在奖励列表最后，屏幕位置在金币条下方。
+                Assert.That(badge.GetComponent<Image>().sprite.name, Is.EqualTo("MelodyOrderRewardBar"), "心形条底是奖励条");
+                var coin = OrderBounds(Find(card.gameObject, "m_itemReward0"));
+                var heart = OrderBounds(badge);
+                Assert.That(Find(card.gameObject, "m_itemReward0").GetComponent<Image>().sprite.name, Is.EqualTo("MelodyOrderRewardBar"), "金币条底是奖励条");
+                Assert.That(heart.center.y, Is.LessThan(coin.center.y - coin.height / 2), $"心形条 {RectText(heart)} 在金币条 {RectText(coin)} 下方");
+                Assert.That(heart.center.x, Is.EqualTo(coin.center.x).Within(2f), "心形条与金币条左右对齐");
+            }
+            if (showHeart && Shooting)
+                yield return CaptureSettled("star-diary-order-heart-badge");
+            GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
+            yield return WaitFor(() => !Exists("MergeCell0"), "关闭当前经营日棋盘");
+        }
+    }
+
     /// <summary>
     /// 首日认单：正式配置开局，1001、1002、1003 显示来源角色 01、02、03 的待机循环。只有进入视口的订单卡加载角色，
     /// 模板、仓入口和进度卡没有角色，资源借出份数等于可见卡数（不预载 13 套）；滚到末单后末单才加载。

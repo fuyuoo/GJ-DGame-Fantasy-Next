@@ -198,10 +198,13 @@ public sealed partial class OfflineMergeBoardTests
 #if UNITY_EDITOR
             settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
 #endif
+            Diagnostics.EscapeBegin();
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
             yield return null;
+            Diagnostics.Escape("按下帧");
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
             yield return null;
+            Diagnostics.Escape("抬起帧");
         }
         finally
         {
@@ -210,6 +213,68 @@ public sealed partial class OfflineMergeBoardTests
 #if UNITY_EDITOR
             settings.editorInputBehaviorInPlayMode = editor;
 #endif
+        }
+    }
+
+    /// <summary>
+    /// Esc 那一帧有窗口开关（#409）：棋盘页上的探针在 Esc 那一帧的窗口更新里开或关一个等待窗，窗口数在 UIModule 的更新循环中途变化；
+    /// Esc 照样关掉当时最上层的非 System 窗口，而且只关一次。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator EscOnWindowChangeFrame() => Run(OnPointerBoard(EscOnWindowChangeFrameSteps));
+
+    private static IEnumerator EscOnWindowChangeFrameSteps(IMergeBoardSession session)
+    {
+        var ui = GameModule.UIModule;
+        var board = ui.GetWindow<GmMergeBoardUI>();
+        var root = new GameObject(nameof(WindowChangeProbeWidget), typeof(RectTransform));
+        root.transform.SetParent(board.transform, false);
+        var probe = board.CreateWidget<WindowChangeProbeWidget>(root);
+        yield return ClickDetailButton(Find("m_btnBag"));
+        yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包");
+        try
+        {
+            yield return PressEscapeWhile(probe, () => ui.ShowWindow<WaitingUI>());
+            Assert.That(ui.ContainsWindow<WaitingUI>(), Is.False, "Esc 关掉同一帧打开的等待窗");
+            Assert.That(ui.ContainsWindow<MergeBackpackUI>(), Is.True, "同一帧打开窗口时 Esc 只关一层");
+
+            ui.ShowWindow<WaitingUI>();
+            yield return WaitFor(() => ui.GetTopWindow((int)UILayer.Tips) == typeof(WaitingUI).FullName, "等待窗打开");
+            yield return PressEscapeWhile(probe, () => ui.CloseWindow<WaitingUI>());
+            Assert.That(ui.ContainsWindow<MergeBackpackUI>(), Is.False, "等待窗同一帧关闭时 Esc 关掉背包");
+            Assert.That(ui.ContainsWindow<GmMergeBoardUI>(), Is.True, "同一帧关闭窗口时 Esc 只关一层，GM 棋盘留着");
+        }
+        finally
+        {
+            ui.CloseWindow<WaitingUI>();
+            ui.CloseWindow<MergeBackpackUI>();
+        }
+    }
+
+    // 探针在 Esc 按下那一帧开关窗口；返回前多等一帧，确认下一帧没有补关。
+    private static IEnumerator PressEscapeWhile(WindowChangeProbeWidget probe, System.Action change)
+    {
+        int frame = Time.frameCount;
+        probe.Change = change;
+        yield return PressBoardEscape();
+        Assert.That(probe.ChangedFrame, Is.EqualTo(frame + 1), "窗口开关与 Esc 在同一帧");
+        yield return null;
+    }
+
+    /// <summary>挂在棋盘页上的探针：下一次窗口更新时执行一次 <see cref="Change"/> 并记下帧号。</summary>
+    private sealed class WindowChangeProbeWidget : UIWidget
+    {
+        public System.Action Change { get; set; }
+        public int ChangedFrame { get; private set; } = -1;
+
+        protected override void OnUpdate()
+        {
+            if (Change == null)
+                return;
+            var change = Change;
+            Change = null;
+            ChangedFrame = Time.frameCount;
+            change();
         }
     }
 

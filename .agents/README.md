@@ -9,8 +9,10 @@
 - `skills/fantasy-setup/SKILL.md`：.NET 项目接入 Fantasy
 - `skills/fantasy-add-message/SKILL.md`：新增协议消息与双端导出
 - `skills/fantasy-unity/SKILL.md`：Unity 客户端连接、请求与推送订阅
-- `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`、`skills/repo-maintain/SKILL.md`：功能设计、串行实现、维护收尾三个功能入口
-- `skills/dispatch/SKILL.md`：多线并行时的调度入口，在主 checkout 的 `main` 上运行；四个用户入口共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
+- `skills/feature-design/SKILL.md`、`skills/feature-build/SKILL.md`：功能链路两段，设计、实现到合入
+- `skills/repo-maintain/SKILL.md`：维护收尾，每个 spec 合入后跑一次，改动单独开 PR
+- `skills/dispatch/SKILL.md`：多线并行时的调度入口，在主 checkout 的 `main` 上运行；各用户入口共用约定见 [matt-workflow](../docs/agents/matt-workflow.md)
+- `skills/line/SKILL.md`：线主控，由调度为每条线开出，按顺序出本线入口会话的卡片并上下转达
 
 技能目录遵循 Agent Skills 结构：入口为 `SKILL.md`，详细资料放在 `references/`，可执行辅助脚本放在 `scripts/`。`agents/openai.yaml` 只提供 Codex 的界面元数据，不影响 Claude Code 读取 `SKILL.md`。
 
@@ -28,7 +30,7 @@ python .agents/scripts/workflow.py check
 
 Unity 日常查询、对象/资源操作、编译和测试使用已加载的原生 MCP 工具或直接 CLI，按 [unity-cli 技能](skills/unity-cli/SKILL.md) 核对当前工程。Workflow 做结构检查、组合验证（commit / docs / code / pre-merge）、合并门槛（gate）和 Luban 导表审批；只有合并门槛经项目 CLI 调 Unity 编译与测试。
 
-小改按影响选择检查。走三个功能入口的任务以 GitHub issue 和 PR 记录目标、验收与证据；不走入口的跨模块、高风险或多阶段任务使用[任务模板](templates/task.md)。技能路由与授权边界以仓库规则为准。
+小改按影响选择检查。走功能入口的任务以 GitHub issue 和 PR 记录目标、验收与证据；不走入口的跨模块、高风险或多阶段任务使用[任务模板](templates/task.md)。技能路由与授权边界以仓库规则为准。
 
 ## 环境与版本
 
@@ -74,7 +76,7 @@ python .agents/scripts/workflow.py luban test
 | docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
 | pre-merge | docs 阶段加红线扫描、Python 未用名字检查、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
-| gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`；三个 Unity 步骤依次调 `Run-UnityOnline.ps1` 的 `CompileOnly`、`PrecheckOnly`（之后经项目 CLI 跑 EditMode）、`SkipCompile` 模式；步骤与判定见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛) |
+| gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`；步骤与判定见[合并门槛的步骤](#合并门槛的步骤) |
 
 `luban test` 是隔离的 standard/lazyload 导表回归：默认客户端与服务端都导，每种模式导出两次并逐端比较产物清单与哈希；`--target client|server` 只测一端。
 
@@ -86,11 +88,25 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 ### 合并前检查与联机验收
 
-`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor。Unity 步骤的期限与进程余量读联机脚本旁的规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json`，每次调用的运行目录 `.agents/runs/merge-authority-<guid>/` 留有 `diagnostics.json`，分阶段计数同时并进门槛 `report.json`。每步查什么、何时 blocked 与只改文档时的复用见 [合并门槛](../docs/agents/matt-workflow.md#合并门槛)。
+`verify --profile pre-merge` 使用 Python 3.11 和 .NET 10 SDK。合并门槛是一条命令 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，另需 PowerShell 7、本机 MongoDB 和在线的本工程 Editor。Unity 步骤的期限与进程余量读联机脚本旁的规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json`，每次调用的运行目录 `.agents/runs/merge-authority-<guid>/` 留有 `diagnostics.json`，分阶段计数同时并进门槛 `report.json`。每步查什么、何时 blocked 与只改文档时的复用见下一节。
+
+### 合并门槛的步骤
+
+步骤写进同一份 Workflow 报告，依次为：
+
+1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤；其余缺项只提示。
+2. pre-merge 全部阶段。
+3. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
+4. `unity-compile`：调 `Run-UnityOnline.ps1 -Mode CompileOnly` 编译并等域重载，取 `codeLoadCount`。退出码 1 为 failed；2（Editor 未连接、不是本工程、已有测试在跑、有未保存场景、期限用尽）为 blocked。编译 failed 或 blocked 时后两步记 blocked。
+5. `unity-editmode`：先 `-Mode PrecheckOnly`，再经项目 CLI 跑全部 EditMode。失败、跳过、零用例或执行数与 `test list` 不符为 failed；`test list` 出错或 `test run` 没有结果为 blocked。
+6. `unity-playmode-online`：`-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤，需要本机 MongoDB。代码不是第 4 步那一版为 blocked，所以第 4 步与本步之间不能进 Play；出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed。
+7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下已跟踪文件被删为 failed（常见原因见 dgame-dev [asset-import](skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步的同名图）。
+
+第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明引用的 run-id，pre-merge 照跑。
 
 ### 后台命令的等待
 
-预计超过 3 分钟的命令（门槛、全量 `Run-UnityOnline.ps1`）按 [编排约定](../docs/agents/matt-workflow.md#编排约定) 后台启动，输出重定向到日志并追加 `echo exit=$?`，再前台等待：
+Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都一样；子代理结束回复时它启动的后台命令会被终止、也收不到完成通知。所以预计超过 3 分钟的命令（门槛、全量 `Run-UnityOnline.ps1`）用 `run_in_background` 启动，输出重定向到 `.agents/runs/<run-id>/<名>.log` 并追加 `echo exit=$?`，再前台等待，不自建 `sleep` 轮询：
 
 ```powershell
 python -X utf8 .agents/scripts/workflow.py wait .agents/runs/<run-id>/<名>.log
@@ -139,6 +155,15 @@ python -X utf8 .agents/scripts/workflow.py worktree-env --apply
 
 在主 checkout 里运行报告无需补齐。合并门槛在 worktree 里先做同样的只读检查，缺 `unity.exe` 或 `LubanTools/` 时首步 blocked，其余缺项和技能入口问题只提示。
 
+### 代理的 Shell 与文件约定
+
+- **改仓库文件**：先 Read，再用 Write / Edit；相同旧文本用 `replace_all`，各处改法不同就在一条消息里并行发多个 Edit。不用 Bash 里的 Python、`sed -i` 或重定向写仓库文件：[Bash 写入守卫](#客户端读取入口)会拦下。Bash 只往 `.agents/runs/` 写临时文件（例外：取图桥与 `compare_shots.py` 输出到 `docs/design/**/基准/`）。被拦就按拒绝原因改用 Edit / Write；误拦合规写法记为守卫缺陷，不换写法绕过。仓库文本统一 LF。
+- **改 issue 正文**：`gh issue view N --json body -q .body > .agents/runs/<run-id>/body.md`，用 Edit 改后 `gh issue edit N --body-file <该文件>`。
+- **临时文件**写 `.agents/runs/<run-id>/`，用仓库相对路径：Windows Python 打不开 Git Bash 的 `/tmp`。
+- **全库搜索**：`rg --hidden --glob '!.git/**' --glob '!.agents/runs/**' -e <模式> <路径>`。不带 `--hidden` 会漏掉 `.agents/`，写在 `--` 之后的 `--glob` 会被当成路径。
+- **仓库脚本**用 `python -X utf8` 运行，不加 `-I`（会让 `PYTHONIOENCODING` 失效，中文乱码）。
+- **Git Bash**：以 `/` 开头的参数会被改写成 Git 安装路径（如 `--reason "/feature-build …"`），参数值不以 `/` 开头；没有 `bc`，算时长用 `$(( ))`。
+
 ## 写入与配置导表
 
 原生 Unity 写入先读取目标，明确工程、命令、输入和影响路径；支持 `dry_run` 时直接预览，无该参数时展示具体变更范围。普通任务内操作使用已有授权，删除、覆盖、设置、依赖、平台和真实构建遵守仓库授权要求。
@@ -170,7 +195,7 @@ Codex 与 Claude Code 共同开发，规则、技能和 MCP 各只维护一份�
 |---|---|---|---|
 | 规则 | 各目录的 `AGENTS.md` | 原生读取 | 同目录 `CLAUDE.md` 只有一行 `@AGENTS.md` |
 | 项目技能 | `.agents/skills/<技能名>/` | 原生发现 | `.claude/skills/<技能名>` 目录链接，主 checkout 由接入脚本生成，worktree 由 `worktree-env --apply` 生成 |
-| Matt 技能 | 用户级 mattpocock-skills 插件；三个入口按路径读仓库内 `.agents/skills/mattpocock/` 副本 | 插件 | 插件 |
+| Matt 技能 | 用户级 mattpocock-skills 插件；各入口按路径读仓库内 `.agents/skills/mattpocock/` 副本 | 插件 | 插件 |
 | MCP | `unity-cli-mcp`、`luban`、`rider` | `.codex/config.toml` | `.mcp.json`，工具限制写在 `.claude/settings.json` |
 
 - 改 MCP 时两个文件一起改，服务名保持一致；`workflow.py check` 会比对两边的服务名。

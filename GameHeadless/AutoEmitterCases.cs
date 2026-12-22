@@ -389,6 +389,7 @@ internal static class AutoEmitterCases
             BackpackExpansions = [],
             Orders = Orders(),
             Days = Days(),
+            Schedules = [],
             Shop = Shop()
         });
     }

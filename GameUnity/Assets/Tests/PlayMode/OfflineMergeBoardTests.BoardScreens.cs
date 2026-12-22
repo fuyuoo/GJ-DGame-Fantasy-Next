@@ -16,7 +16,7 @@ using UnityEngine.UI;
 /// </summary>
 public sealed partial class OfflineMergeBoardTests
 {
-    private static readonly Vector2Int[] s_boardScreens = { new(1220, 2656), new(1080, 2400), new(1080, 1920) };
+    internal static readonly Vector2Int[] s_boardScreens = { new(1220, 2656), new(1080, 2400), new(1080, 1920) };
 
     [UnityTest]
     public IEnumerator BoardScreensKeepDropsUncoveredAndTheBagReachable() => Run(BoardScreensSteps());
@@ -144,7 +144,7 @@ public sealed partial class OfflineMergeBoardTests
     private static bool Contains(Rect outer, Rect inner) => outer.Contains(inner.min) && outer.Contains(inner.max);
 
     /// <summary>节点矩形在屏幕（相机像素）上的范围。</summary>
-    private static Rect ScreenRect(GameObject node, Camera camera)
+    internal static Rect ScreenRect(GameObject node, Camera camera)
     {
         var corners = new Vector3[4];
         ((RectTransform)node.transform).GetWorldCorners(corners);
@@ -156,7 +156,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 等本帧画完，把 <paramref name="target"/> 存进截图目录（与 <see cref="Capture"/> 同目录、同条件）；目录不存在时也照样等同样的帧。
     /// </summary>
-    private static IEnumerator CaptureTarget(RenderTexture target, string name)
+    internal static IEnumerator CaptureTarget(RenderTexture target, string name)
     {
         const string directory = "Library/DGame.MergeBoard.Screenshots";
         yield return new WaitForEndOfFrame();
@@ -169,7 +169,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    private static Texture2D ReadTarget(RenderTexture target)
+    internal static Texture2D ReadTarget(RenderTexture target)
     {
         var previous = RenderTexture.active;
         RenderTexture.active = target;

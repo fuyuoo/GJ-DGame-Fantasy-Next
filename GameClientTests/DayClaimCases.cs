@@ -12,6 +12,7 @@ internal static class DayClaimCases
 {
     public static (string Name, Action Run)[] All() =>
     [
+        (nameof(ScheduleRequiresPhotoConfirmation), ScheduleRequiresPhotoConfirmation),
         (nameof(ClaimReleasesRewardsAndMasksTogether), ClaimReleasesRewardsAndMasksTogether),
         (nameof(ClaimRewardsLandOneByOne), ClaimRewardsLandOneByOne),
         (nameof(NewDayPlaysAfterTheWholeClaim), NewDayPlaysAfterTheWholeClaim),
@@ -26,6 +27,30 @@ internal static class DayClaimCases
         (nameof(RestoringBeforeTheClaimShowsClaimableAgain), RestoringBeforeTheClaimShowsClaimableAgain)
     ];
 
+    private static void ScheduleRequiresPhotoConfirmation()
+    {
+        var board = FirstDay([new MergeSchedule(82, 1, [2, 4])]);
+        board.Logic.DeliverOrder(0);
+        board.Logic.TapProgressCard();
+        Check.Equal(0, board.View.SchedulesOpened, "最后一单落地前没有开演");
+        board.View.CompleteAll();
+        board.Logic.TapProgressCard();
+        Check.Equal(1, board.View.SchedulesOpened, "完成后点进度卡开演");
+        Check.Equal(false, board.Session.State.DayRewardReady, "不能直接领取");
+        Check.Equal(true, board.Logic.Photograph(1, 4), "拍照");
+        board.View.CompleteAll();
+        board.Session.PendingCount = 1;
+        Check.Equal(false, board.Logic.ClaimSchedule(), "等待快门确认");
+        board.Session.PendingCount = 0;
+        board.Logic.OnStateRestored(board.Session);
+        Check.Equal(4, board.Session.State.Photos.Single().Choice, "纠正后取快照");
+        Check.Equal(true, board.Logic.ClaimSchedule(), "确认后可领取");
+        Check.Equal(false, board.Logic.ClaimSchedule(), "连点不再领取");
+        board.View.CompleteAll();
+        Check.Equal(2, board.Session.State.Day, "只换一天");
+        Check.Equal(1, board.Session.State.Photos.Count, "收藏只增加一次");
+    }
+
     private const int DayOrder = 101, NextOrder = 102;
     private const int DayDiamond = 4, DayPieces = 2, DayStamina = 6;
     // 格 1、2 是第 2 天解锁的经营日遮罩，格 3 第 3 天。交付后格 8 的 5 还在，格 4 空着。
@@ -35,11 +60,11 @@ internal static class DayClaimCases
     /// 4×3：5 在格 0、8，9 在格 9。第 1 天一单要 5×1、给 3 金币；日奖励 4 钻石、棋子 7×2、6 体力（三条收益）。
     /// 第 2 天（最后一个配置日）一单要 5×1。开局体力 50，日奖励的体力不碰上限。还没交付。
     /// </summary>
-    private static Board FirstDay() =>
+    private static Board FirstDay(MergeSchedule[]? schedules = null) =>
         new(Build(4, "5N 9D 9D 9D 0E 0E 0E 0E 5N 9N 0E 0E", Settings(initialStamina: 50),
             unlockDays: new() { [MaskA] = 2, [MaskB] = 2, [LaterMask] = 3 },
             orders: [new(DayOrder, [new(Plain, 1)], [Gold(3)]), new(NextOrder, [new(Plain, 1)], [Gold(5)])],
-            days:
+            schedules: schedules, days:
             [
                 new(1, [new(RewardType.Diamond, 0, DayDiamond), new(RewardType.Piece, Other, DayPieces),
                     new(RewardType.Stamina, 0, DayStamina)], [DayOrder]),

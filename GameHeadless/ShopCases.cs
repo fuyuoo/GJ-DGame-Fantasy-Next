@@ -213,6 +213,7 @@ internal static class ShopCases
             BackpackExpansions = [],
             Orders = Orders(),
             Days = Days(),
+            Schedules = [],
             Shop = shop ?? Shop()
         });
     }

@@ -1,0 +1,38 @@
+[
+  {
+    "Id": 101,
+    "Day": 1,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "RequiresInk": false
+  },
+  {
+    "Id": 102,
+    "Day": 2,
+    "Choices": [
+      1
+    ],
+    "RequiresInk": false
+  },
+  {
+    "Id": 103,
+    "Day": 3,
+    "Choices": [
+      1
+    ],
+    "RequiresInk": true
+  },
+  {
+    "Id": 104,
+    "Day": 4,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "RequiresInk": false
+  }
+]

@@ -63,8 +63,12 @@ namespace GameLogic
         public bool CanRetry;
         /// <summary>订单栏里还没完成的订单，按显示顺序：可交付的在前，同类按当天订单序列。</summary>
         public List<MergeOrderViewData> Orders = new();
+        /// <summary>订单栏显示的经营日有明星日程。</summary>
+        public bool OrderDayHasSchedule;
         /// <summary>订单栏进度卡的状态；没有棋盘状态时为 <see cref="MergeProgressCard.Hidden"/>。</summary>
         public MergeProgressCard ProgressCard;
+        /// <summary>进度卡当前显示的经营日有明星日程。</summary>
+        public bool ProgressHasSchedule;
         /// <summary>进度卡上的今日进度：完成动画已落地的订单数；已放行时是新一天的 0。</summary>
         public int ProgressDone;
         /// <summary>进度卡上的当天订单总数；已放行时是新一天的总数。</summary>
@@ -117,6 +121,8 @@ namespace GameLogic
             StaminaCountdown = ShelfCountdown = -1;
             ProgressDone = ProgressTotal = 0;
             ProgressCard = MergeProgressCard.Hidden;
+            OrderDayHasSchedule = false;
+            ProgressHasSchedule = false;
             Selected = -1;
             Title = Description = StaminaRecovery = null;
             DetailPiece = 0;
@@ -150,7 +156,8 @@ namespace GameLogic
         /// <summary>已放行、换天还没生效：显示新一天的 0 / N；点击无效。</summary>
         Released,
         /// <summary>最后一个配置日全部完成：满进度，礼盒静止，不会可领取；点击打开进度弹窗。</summary>
-        Finished
+        Finished,
+        Schedule
     }
 
     /// <summary>进度弹窗的显示参数：订单栏显示的经营日与它的今日进度、日奖励。</summary>
@@ -286,8 +293,8 @@ namespace GameLogic
         /// <summary>每个需求项已有的数量，顺序同需求；见 <see cref="MergeOrderProgress.Owned"/>。</summary>
         public IReadOnlyList<int> Owned;
         /// <summary>
-        /// 每个需求项的“商城可购”角标，顺序同需求：显示货架区且该棋子在售（<see cref="MergeGame.TryFindShelfSale"/>）。
-        /// 只看在售，需求已够或整单已齐时照样显示。
+        /// 每个需求项的“商城可购”标记，顺序同需求：显示货架区且该棋子在售（<see cref="MergeGame.TryFindShelfSale"/>）。
+        /// 只看在售；界面只在这一项还缺且整单未齐时才显示购物车。
         /// </summary>
         public bool[] ShopBadges;
         public IReadOnlyList<RewardEntry> Rewards;

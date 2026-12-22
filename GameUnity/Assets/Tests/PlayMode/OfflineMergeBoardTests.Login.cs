@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
-    private static Rect LoginControlBounds(GameObject target)
+    internal static Rect LoginControlBounds(GameObject target)
     {
         var camera = target.GetComponentInParent<GraphicRaycaster>().eventCamera;
         var rect = (RectTransform)target.transform;

@@ -459,6 +459,10 @@ public sealed partial class OfflineMergeBoardTests
         private IEnumerator Send(int touch, UnityEngine.InputSystem.TouchPhase phase, Vector2 position)
         {
             m_positions[touch] = position;
+            if (phase == UnityEngine.InputSystem.TouchPhase.Began)
+                Diagnostics.Pressed($"VirtualTouch#{touch} 按下", position);
+            else
+                Diagnostics.Moved($"VirtualTouch#{touch} {(phase == UnityEngine.InputSystem.TouchPhase.Ended ? "抬手" : "移动")}", position);
             InputSystem.QueueStateEvent(m_screen, new TouchState { touchId = touch, phase = phase, position = position });
             yield return null;
         }

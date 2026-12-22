@@ -16,9 +16,14 @@ namespace GameLogic
 
         #region OnLoginGateSuccess
 
-        private void OnLoginGateSuccess()
+        private void OnLoginGateSuccess() => OpenOnlineBoardAsync().Forget();
+
+        /// <summary>联机棋盘异步打开，打开成功后再统一入口盖开场视频；打开失败或棋盘已被顶号关掉时不播。</summary>
+        private async UniTaskVoid OpenOnlineBoardAsync()
         {
-            GameModule.UIModule.ShowWindowAsync<MergeBoardUI>(GameModule.OnlineMergeBoard);
+            var board = await GameModule.UIModule.ShowWindowAsyncAwait<MergeBoardUI>(GameModule.OnlineMergeBoard);
+            if (board != null)
+                OpeningVideo.PlayIfNeeded(board);
         }
 
         #endregion

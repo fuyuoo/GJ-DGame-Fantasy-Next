@@ -19,22 +19,30 @@ namespace GameLogic
 		private GameObject m_goOrderReadyBurst;
 		private GameObject m_goOrderReadyGlow;
 		private Image m_imgRole;
+		private Image m_imgTray;
 		private GameObject m_itemRequirement0;
 		private GameObject m_itemRequirement1;
 		private Button m_btnDeliver;
 		private GameObject m_itemReward0;
 		private GameObject m_itemReward1;
+		private GameObject m_goOrderHeartReward;
 		private GameObject m_goDepot;
 		private Button m_btnDepot;
 		private Image m_imgDepotTop;
 		private Text m_textDepotCount;
 		private GameObject m_goDepotCountdown;
 		private GameObject m_goProgressCard;
+		private GameObject m_goDailyGift;
 		private GameObject m_goProgressGlow;
 		private Button m_btnProgressGift;
 		private Slider m_sliderProgress;
-		private Text m_textProgress;
 		private GameObject m_goProgressAllDone;
+		private GameObject m_goDiaryProgress;
+		private Button m_btnDiaryCamera;
+		private RectTransform m_rectDiaryLens;
+		private Image m_imgDiaryProgressFill;
+		private Text m_textDiaryPlus;
+		private Text m_textProgress;
 
 		protected override void ScriptGenerator()
 		{
@@ -43,25 +51,34 @@ namespace GameLogic
 			m_goOrderReadyBurst = m_bindComponent.GetComponent<RectTransform>(1).gameObject;
 			m_goOrderReadyGlow = m_bindComponent.GetComponent<RectTransform>(2).gameObject;
 			m_imgRole = m_bindComponent.GetComponent<Image>(3);
-			m_itemRequirement0 = m_bindComponent.GetComponent<RectTransform>(4).gameObject;
-			m_itemRequirement1 = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
-			m_btnDeliver = m_bindComponent.GetComponent<Button>(6);
-			m_itemReward0 = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
-			m_itemReward1 = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
-			m_goDepot = m_bindComponent.GetComponent<RectTransform>(9).gameObject;
-			m_btnDepot = m_bindComponent.GetComponent<Button>(10);
-			m_imgDepotTop = m_bindComponent.GetComponent<Image>(11);
-			m_textDepotCount = m_bindComponent.GetComponent<Text>(12);
-			m_goDepotCountdown = m_bindComponent.GetComponent<RectTransform>(13).gameObject;
-			m_goProgressCard = m_bindComponent.GetComponent<RectTransform>(14).gameObject;
-			m_goProgressGlow = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
-			m_btnProgressGift = m_bindComponent.GetComponent<Button>(16);
-			m_sliderProgress = m_bindComponent.GetComponent<Slider>(17);
-			m_textProgress = m_bindComponent.GetComponent<Text>(18);
-			m_goProgressAllDone = m_bindComponent.GetComponent<RectTransform>(19).gameObject;
+			m_imgTray = m_bindComponent.GetComponent<Image>(4);
+			m_itemRequirement0 = m_bindComponent.GetComponent<RectTransform>(5).gameObject;
+			m_itemRequirement1 = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
+			m_btnDeliver = m_bindComponent.GetComponent<Button>(7);
+			m_itemReward0 = m_bindComponent.GetComponent<RectTransform>(8).gameObject;
+			m_itemReward1 = m_bindComponent.GetComponent<RectTransform>(9).gameObject;
+			m_goOrderHeartReward = m_bindComponent.GetComponent<RectTransform>(10).gameObject;
+			m_goDepot = m_bindComponent.GetComponent<RectTransform>(11).gameObject;
+			m_btnDepot = m_bindComponent.GetComponent<Button>(12);
+			m_imgDepotTop = m_bindComponent.GetComponent<Image>(13);
+			m_textDepotCount = m_bindComponent.GetComponent<Text>(14);
+			m_goDepotCountdown = m_bindComponent.GetComponent<RectTransform>(15).gameObject;
+			m_goProgressCard = m_bindComponent.GetComponent<RectTransform>(16).gameObject;
+			m_goDailyGift = m_bindComponent.GetComponent<RectTransform>(17).gameObject;
+			m_goProgressGlow = m_bindComponent.GetComponent<RectTransform>(18).gameObject;
+			m_btnProgressGift = m_bindComponent.GetComponent<Button>(19);
+			m_sliderProgress = m_bindComponent.GetComponent<Slider>(20);
+			m_goProgressAllDone = m_bindComponent.GetComponent<RectTransform>(21).gameObject;
+			m_goDiaryProgress = m_bindComponent.GetComponent<RectTransform>(22).gameObject;
+			m_btnDiaryCamera = m_bindComponent.GetComponent<Button>(23);
+			m_rectDiaryLens = m_bindComponent.GetComponent<RectTransform>(24);
+			m_imgDiaryProgressFill = m_bindComponent.GetComponent<Image>(25);
+			m_textDiaryPlus = m_bindComponent.GetComponent<Text>(26);
+			m_textProgress = m_bindComponent.GetComponent<Text>(27);
 			m_btnDeliver.onClick.AddListener(OnClickDeliverBtn);
 			m_btnDepot.onClick.AddListener(OnClickDepotBtn);
 			m_btnProgressGift.onClick.AddListener(OnClickProgressGiftBtn);
+			m_btnDiaryCamera.onClick.AddListener(OnClickDiaryCameraBtn);
 		}
 
 		#endregion
@@ -73,6 +90,8 @@ namespace GameLogic
 		private partial void OnClickDepotBtn();
 
 		private partial void OnClickProgressGiftBtn();
+
+		private partial void OnClickDiaryCameraBtn();
 
 		#endregion
 	}

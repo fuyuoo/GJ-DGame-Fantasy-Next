@@ -114,6 +114,16 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         response.Snapshot = Snapshot(game, save.ConfirmedSequence);
     }
 
+    /// <summary>批次准入，在读档与分支核对之后、执行指令与写档之前判定：条数在 1 到 MaxCommandsPerBatch 之间，笔迹符合 <see cref="ScheduleInk.FitsBatch"/>。</summary>
+    public static MergePlayStatus Admit(G2Game_MergeRequest request)
+    {
+        if (request.Commands.Count == 0 || request.Commands.Count > MergeGame.MaxCommandsPerBatch)
+            return MergePlayStatus.InvalidSequence;
+        return ScheduleInk.FitsBatch(request.Commands.Select(item => item.Ink))
+            ? MergePlayStatus.Success
+            : MergePlayStatus.UnsupportedCommand;
+    }
+
     private static async FTask Submit(IDatabase database, MergeSaveData save,
         G2Game_MergeRequest request, G2Game_MergeResponse response)
     {
@@ -123,12 +133,12 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        if (request.Commands.Count == 0 || request.Commands.Count > MergeGame.MaxCommandsPerBatch)
+        var admitted = Admit(request);
+        if (admitted != MergePlayStatus.Success)
         {
-            response.Status = (int)MergePlayStatus.InvalidSequence;
+            response.Status = (int)admitted;
             return;
         }
-
         long receivedAt = ServerTime();
         foreach (var item in request.Commands)
         {
@@ -220,7 +230,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
 
     /// <summary>协议的指令类型取值与共享规则相同；类型未知或带了多余参数时返回 null。</summary>
     private static MergeCommand? ReadCommand(InnerMergeOperation operation)
-        => MergeCommand.TryCreate((MergeCommandType)operation.Kind, operation.A, operation.B, operation.C, out var command)
+        => MergeCommand.TryCreate((MergeCommandType)operation.Kind, operation.A, operation.B, operation.C, out var command, operation.Ink)
             ? command
             : null;
 

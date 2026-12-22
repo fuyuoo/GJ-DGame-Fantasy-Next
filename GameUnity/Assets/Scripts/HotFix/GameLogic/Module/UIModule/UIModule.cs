@@ -125,9 +125,10 @@ namespace GameLogic
 
             for (int i = 0; i < m_uiStack.Count; i++)
             {
+                // 有窗口在更新里开关了窗口：这一帧不再更新后面的窗口，但照样往下处理按键，Esc 不因此丢失。
                 if (m_uiStack.Count != count)
                 {
-                    return;
+                    break;
                 }
                 var window = m_uiStack[i];
                 window.InternalUpdate();

@@ -1,0 +1,12 @@
+[
+  {
+    "CheckIntervalSeconds": 2,
+    "MoveCellRatio": 0.0667,
+    "PeakScale": 1.15,
+    "PullSeconds": 0.4,
+    "ReturnSeconds": 0.267,
+    "PulseGapSeconds": 0.133,
+    "TailSeconds": 0.533,
+    "StopSeconds": 0.1
+  }
+]

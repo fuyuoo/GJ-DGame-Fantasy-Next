@@ -515,6 +515,7 @@ internal static class ProductionCases
             BackpackExpansions = [],
             Orders = Orders(),
             Days = Days(),
+            Schedules = [],
             Shop = Shop()
         });
     }

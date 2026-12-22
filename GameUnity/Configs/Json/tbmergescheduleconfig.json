@@ -1,0 +1,146 @@
+[
+  {
+    "Id": 101,
+    "Day": 1,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "TitleTextId": 51000600,
+    "Photo": "StarDebut_star",
+    "Tones": [
+      "FF539E",
+      "19D8FF",
+      "FFB62C"
+    ],
+    "Lights": [
+      "FFBFE6",
+      "A3F5FF",
+      "FFDF8A"
+    ],
+    "NameTextIds": [
+      51000601,
+      51000602,
+      51000603
+    ],
+    "Tunes": [
+      1100210,
+      1100211,
+      1100212
+    ],
+    "Template": 1,
+    "EntryTextId": 51000620,
+    "PreparedTextId": 51000638,
+    "StampTextId": 51000627,
+    "SuccessTextId": 51000637,
+    "PrizeTitleTextId": 51000611,
+    "CollectTextId": 51000612,
+    "SaveTextId": 51000615,
+    "RequiresInk": false,
+    "OrderBackdrop": "StarDebut_backstage",
+    "OrderThemeTextId": 51000710,
+    "PreviewLineTextId": 51000714,
+    "LobbyMusic": 1100200
+  },
+  {
+    "Id": 102,
+    "Day": 2,
+    "Choices": [
+      1
+    ],
+    "TitleTextId": 51000632,
+    "Photo": "StarPicnic_picnic",
+    "Tones": [],
+    "Lights": [],
+    "NameTextIds": [
+      51000654
+    ],
+    "Tunes": [],
+    "Template": 2,
+    "EntryTextId": 51000642,
+    "PreparedTextId": 51000643,
+    "StampTextId": 51000650,
+    "SuccessTextId": 51000651,
+    "PrizeTitleTextId": 51000652,
+    "CollectTextId": 51000653,
+    "SaveTextId": 51000615,
+    "RequiresInk": false,
+    "OrderBackdrop": "StarPicnic_closet",
+    "OrderThemeTextId": 51000711,
+    "PreviewLineTextId": 51000715,
+    "LobbyMusic": 1100220
+  },
+  {
+    "Id": 103,
+    "Day": 3,
+    "Choices": [
+      1
+    ],
+    "TitleTextId": 51000633,
+    "Photo": "StarSigning_friend",
+    "Tones": [],
+    "Lights": [],
+    "NameTextIds": [
+      51000664
+    ],
+    "Tunes": [],
+    "Template": 3,
+    "EntryTextId": 51000660,
+    "PreparedTextId": 51000661,
+    "StampTextId": 51000662,
+    "SuccessTextId": 51000663,
+    "PrizeTitleTextId": 51000652,
+    "CollectTextId": 51000612,
+    "SaveTextId": 51000677,
+    "RequiresInk": true,
+    "OrderBackdrop": "StarSigning_terrace",
+    "OrderThemeTextId": 51000712,
+    "PreviewLineTextId": 51000716,
+    "LobbyMusic": 1100230
+  },
+  {
+    "Id": 104,
+    "Day": 4,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "TitleTextId": 51000634,
+    "Photo": "StarCampaign_campaign",
+    "Tones": [
+      "EE8463",
+      "BB1E4D",
+      "EF5E89"
+    ],
+    "Lights": [
+      "EF8252",
+      "A60744",
+      "E64483"
+    ],
+    "NameTextIds": [
+      51000690,
+      51000691,
+      51000692
+    ],
+    "Tunes": [
+      1100241,
+      1100241,
+      1100241
+    ],
+    "Template": 4,
+    "EntryTextId": 51000693,
+    "PreparedTextId": 51000694,
+    "StampTextId": 51000695,
+    "SuccessTextId": 51000696,
+    "PrizeTitleTextId": 51000652,
+    "CollectTextId": 51000612,
+    "SaveTextId": 51000707,
+    "RequiresInk": false,
+    "OrderBackdrop": "StarCampaign_shop",
+    "OrderThemeTextId": 51000713,
+    "PreviewLineTextId": 51000717,
+    "LobbyMusic": 1100240
+  }
+]

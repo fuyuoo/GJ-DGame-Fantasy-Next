@@ -22,6 +22,11 @@ namespace GameLogic
 		private TextMeshProUGUI m_tmpNewDayTitle;
 		private TextMeshProUGUI m_tmpNewDay;
 		private TextMeshProUGUI m_tmpOldDay;
+		private CanvasGroup m_canvasGroupAgenda;
+		private Image m_imgAgendaRibbon;
+		private Text m_textAgendaTitle;
+		private Image m_imgAgendaNote;
+		private Text m_textAgendaNote;
 
 		protected override void ScriptGenerator()
 		{
@@ -32,6 +37,11 @@ namespace GameLogic
 			m_tmpNewDayTitle = m_bindComponent.GetComponent<TextMeshProUGUI>(3);
 			m_tmpNewDay = m_bindComponent.GetComponent<TextMeshProUGUI>(4);
 			m_tmpOldDay = m_bindComponent.GetComponent<TextMeshProUGUI>(5);
+			m_canvasGroupAgenda = m_bindComponent.GetComponent<CanvasGroup>(6);
+			m_imgAgendaRibbon = m_bindComponent.GetComponent<Image>(7);
+			m_textAgendaTitle = m_bindComponent.GetComponent<Text>(8);
+			m_imgAgendaNote = m_bindComponent.GetComponent<Image>(9);
+			m_textAgendaNote = m_bindComponent.GetComponent<Text>(10);
 			m_btnSkipNewDay.onClick.AddListener(OnClickSkipNewDayBtn);
 		}
 

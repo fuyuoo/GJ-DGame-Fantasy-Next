@@ -55,6 +55,13 @@ namespace GameLogic
         private Tween m_mergeHint;
         // 棋子挂在飞行层上的补间：松手后从可见位置收拢回格子中心，或产物飞入这一格；都没有为空。
         private Tween m_detachedMotion;
+        // 合成吸引：棋子挂在飞行层上循环脉冲（或停止后补间复位）的补间，没有为空；当前进度（0 原位原大小，1 峰值）、
+        // 峰值时相对原位的世界位移、挂上飞行层时的缩放与峰值倍数（播放起点量取，复位沿用）。
+        private Tween m_attractMotion;
+        private float m_attractProgress;
+        private Vector3 m_attractOffset;
+        private Vector3 m_attractRest;
+        private float m_attractPeak;
         private Tween m_hintTimer;
         private float m_landingRingSeconds;
         private Tween m_landingRingTimer;
@@ -81,6 +88,8 @@ namespace GameLogic
 
         /// <summary>棋子节点：拖起和收拢时挂到飞行层，合成落地时在目标格回弹。</summary>
         public RectTransform Item => m_rectItem;
+        /// <summary>订单底板：开局入场时跟着棋子缩放。</summary>
+        public RectTransform OrderBadge => m_imgOrderBadge.rectTransform;
         /// <summary>盖住整格的遮罩，解开时隐藏。</summary>
         public RectTransform Mask => m_rectMask;
         /// <summary>罩在棋子上的气泡，释放或戳破时收起。</summary>
@@ -213,6 +222,7 @@ namespace GameLogic
         /// </summary>
         public Tween PlayMergeRebound()
         {
+            KillAttract();
             m_rebound?.Kill();
             m_iconBounce?.Kill();
             HideMergeHint();
@@ -473,6 +483,9 @@ namespace GameLogic
         /// </summary>
         public void BeginDrag(RectTransform flyLayer, BoardGestureConfig config)
         {
+            // 合成吸引正在播或复位：直接回到格子，从原位拿起。
+            if (m_attractMotion != null)
+                ReturnHome();
             StopSettle();
             m_iconBounce?.Kill();
             m_dragging = true;
@@ -523,7 +536,7 @@ namespace GameLogic
             Item.localPosition = next;
         }
 
-        /// <summary>棋子在格子外（拖动中或收拢中，挂在飞行层）。</summary>
+        /// <summary>棋子在格子外（拖动中、收拢中或合成吸引中，挂在飞行层）。</summary>
         public bool Detached => Item.parent != m_itemParent;
 
         /// <summary>
@@ -534,6 +547,7 @@ namespace GameLogic
         public void SettleFrom(Vector3 from, RectTransform flyLayer, BoardGestureConfig config)
         {
             StopSettle();
+            KillAttract();
             m_dragging = false;
             m_dragConfig = null;
             m_canvasGroup.blocksRaycasts = true;
@@ -570,10 +584,92 @@ namespace GameLogic
             settle?.Kill();
         }
 
+        /// <summary>合成吸引在播或正在复位（棋子挂在飞行层）。</summary>
+        public bool Attracting => m_attractMotion != null;
+
+        /// <summary>棋子在格子里时的世界位置（格子中心）。</summary>
+        internal Vector3 RestPosition => m_itemParent.position;
+
+        /// <summary>
+        /// 合成吸引：棋子挂到飞行层（画在其他格子上面，格子本身不动），朝 <paramref name="other"/> 格子中心偏移“位移距离 × 格宽”并放大，
+        /// 按 <see cref="MergeBoardAttract"/> 的曲线一轮一轮循环，直到 <see cref="StopAttract"/>。正在播或复位时从当前姿态重新起播；
+        /// 拖动、收拢或飞入中的棋子不播。起播前先停掉图标的点按、提示补间和提示粒子，补间与吸引争同一个图标，粒子是吸引不放的一次性特效。
+        /// </summary>
+        public void PlayAttract(MergeBoardCell other, BoardAttractConfig config, RectTransform flyLayer)
+        {
+            if (m_dragging || (Detached && m_attractMotion == null))
+                return;
+
+            m_iconBounce?.Kill();
+            StopHint();
+            float from = m_attractProgress;
+            if (m_attractMotion == null)
+            {
+                AttachFly(flyLayer);
+                m_attractRest = Item.localScale;
+                from = 0f;
+            }
+            else
+                m_attractMotion.Kill();
+
+            var cell = rectTransform;
+            var toward = cell.InverseTransformPoint(other.RestPosition) - cell.InverseTransformPoint(RestPosition);
+            toward.z = 0f;
+            m_attractOffset = cell.TransformVector(toward.normalized * (config.MoveCellRatio * cell.rect.width));
+            m_attractPeak = config.PeakScale;
+            float round = MergeBoardAttract.RoundSeconds(config);
+            m_attractMotion = DOVirtual.Float(0f, round, round, time => PoseAttract(MergeBoardAttract.Progress(config, time, from)))
+                .SetEase(Ease.Linear).SetLoops(-1, LoopType.Restart).OnStepComplete(() => from = 0f)
+                .SetUpdate(true).SetTarget(m_itemParent).SetLink(gameObject);
+            PoseAttract(from);
+        }
+
+        /// <summary>
+        /// 停止合成吸引：<paramref name="immediate"/> 为假且 <paramref name="seconds"/> 为正时，棋子从当前位置和大小补间回原位原大小，
+        /// 复位期间仍画在其他格子上面，补间结束时挂回格子；否则直接回到格子。没有在播时无效。
+        /// </summary>
+        public void StopAttract(bool immediate, float seconds)
+        {
+            if (m_attractMotion == null)
+                return;
+
+            if (immediate || seconds <= 0f)
+            {
+                ReturnHome();
+                return;
+            }
+
+            m_attractMotion.Kill();
+            Tween reset = null;
+            reset = m_attractMotion = DOVirtual.Float(m_attractProgress, 0f, seconds, PoseAttract)
+                .SetEase(Ease.Linear).SetUpdate(true).SetTarget(m_itemParent).SetLink(gameObject)
+                .OnComplete(() =>
+                {
+                    if (m_attractMotion == reset)
+                        ReturnHome();
+                });
+        }
+
+        // 按进度摆棋子：位置在格子中心上加峰值位移的 progress 倍，大小在原大小上放大到峰值倍数的 progress 处。
+        private void PoseAttract(float progress)
+        {
+            m_attractProgress = progress;
+            Item.position = m_itemParent.position + m_attractOffset * progress;
+            Item.localScale = m_attractRest * (1f + (m_attractPeak - 1f) * progress);
+        }
+
+        private void KillAttract()
+        {
+            m_attractMotion?.Kill();
+            m_attractMotion = null;
+            m_attractProgress = 0f;
+        }
+
         /// <summary>棋子立即回到自己的格子中心，恢复原大小并接收射线（拿起或收拢都结束）；已在格子里时不动。</summary>
         public void ReturnHome()
         {
             StopSettle();
+            KillAttract();
             if (!m_dragging && !Detached)
                 return;
 

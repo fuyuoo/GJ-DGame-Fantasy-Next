@@ -17,17 +17,17 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeOrderBar
     {
-        private const string ORDER_NEEDED = "MelodyOrderNeeded";
-        private const string ORDER_SATISFIED = "MelodyOrderSatisfied";
         // 棋盘格与详情页共用的订单状态底板。
         public const string ORDER_PARTIAL = "p_s_game_order_undone";
         public const string ORDER_READY = "p_s_game_order_finish";
-        // 主稿 1080 宽度下，仓、礼盒、首单依次从 x=11、180、454 开始，订单步距 561。
+        // 主稿 1080 宽度下，仓、礼盒、首单依次从 x=11、180、454 开始，订单步距 373（托盘宽 341、间距 32）。
         private const float LEFT = 11f;
-        private const float GAP = 21f;
+        private const float GAP = 32f;
         private const float DEPOT_WIDTH = 160f;
         private const float PROGRESS_WIDTH = 270f;
-        private const float CARD_WIDTH = 540f;
+        private const float CARD_WIDTH = 341f;
+        // 奖励条右缘伸出托盘的宽度：卡片可见范围是托盘加它，内容总宽和进入视口的判定都按可见范围算。
+        private const float CARD_OVERHANG = 17f;
         private const float SHIFT_SECONDS = 0.25f;
         private const float ENTER_SECONDS = 0.3f;
         private const float ENTER_STAGGER_SECONDS = 0.08f;
@@ -44,7 +44,7 @@ namespace GameLogic
             public RectTransform Body;
             /// <summary>卡片上次排到的位置，见 <see cref="Place"/>。</summary>
             public float X = float.NaN;
-            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度、可交付和「商城可购」角标。</summary>
+            /// <summary>卡片上次显示的内容；需求、奖励只随订单 ID 变，所以只比较进度、可交付和货架在售标记。</summary>
             public MergeOrderViewData Shown;
         }
 
@@ -62,6 +62,8 @@ namespace GameLogic
         // 进度卡上次显示的状态与已完成数：变化时才刷新，并按它判断是否播音效。
         private MergeProgressCard m_progressCard = MergeProgressCard.Hidden;
         private int m_progressDone = -1;
+        private int m_progressTotal = -1;
+        private bool m_diary;
         private int m_day;
         // 临时奖励仓入口上次显示的棋子，变了才换图。
         private int m_depotTopPiece;
@@ -115,6 +117,21 @@ namespace GameLogic
 
         /// <summary>订单卡的位置：交付的棋子飞向它，完成时它弹一下再缩小。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
+        /// <summary>数据里各订单卡的根节点，按订单顺序；不在栏里的订单跳过。开局入场缩放它们。</summary>
+        public List<RectTransform> CardBodies(MergeBoardViewData data)
+        {
+            var bodies = new List<RectTransform>();
+            foreach (var order in data.Orders)
+            {
+                if (m_cards.TryGetValue(order.OrderId, out var card))
+                    bodies.Add(card.Body);
+            }
+            return bodies;
+        }
+
+        public RectTransform DiaryCamera => m_progress.DiaryCamera;
+        public RectTransform DiaryLens => m_diary && m_progress.gameObject.activeInHierarchy ? m_progress.DiaryLens : null;
+        public void PlayDiaryHit() => m_progress.PlayDiaryHit();
 
         /// <summary>
         /// 订单卡上各奖励图标此刻的位置，按订单奖励顺序：订单完成时第 i 条奖励从第 i 个图标飞出。
@@ -153,6 +170,7 @@ namespace GameLogic
         {
             DOTween.Complete(m_content);
             DOTween.Complete(m_progress.ProgressAllDone);
+            m_progress.ResetDiaryHit();
             foreach (var card in m_cards.Values)
             {
                 DOTween.Complete(card.Cell);
@@ -199,7 +217,7 @@ namespace GameLogic
                 m_depot.DepotCount.text = data.DepotCount.ToString();
             }
             // 还没有棋盘状态时不排订单，也不显示进度卡。
-            m_progress.gameObject.SetActive(data.ProgressCard != MergeProgressCard.Hidden);
+            m_progress.gameObject.SetActive(data.ProgressCard is not (MergeProgressCard.Hidden or MergeProgressCard.Schedule));
             if (data.Cells.Length == 0)
                 return;
 
@@ -236,7 +254,7 @@ namespace GameLogic
                 shown.Add(order.OrderId);
                 bool created = !m_cards.TryGetValue(order.OrderId, out var card);
                 if (created)
-                    m_cards[order.OrderId] = card = CreateCard(order);
+                    m_cards[order.OrderId] = card = CreateCard(order, data.OrderDayHasSchedule);
                 bool became = fresh && order.BecameDeliverable;
                 scrollToFront |= became && m_rendered;
                 if (card.Shown == null || card.Shown.Ready != order.Ready || card.Shown.Deliverable != order.Deliverable ||
@@ -270,7 +288,7 @@ namespace GameLogic
                 m_cards.Remove(orderId);
             }
 
-            m_content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, x - GAP + LEFT);
+            m_content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, x - GAP + CARD_OVERHANG + LEFT);
             // 来源：有订单刚变为可交付时，列表回到最前面露出它（首次渲染不滑）。
             if (scrollToFront)
             {
@@ -312,7 +330,7 @@ namespace GameLogic
             float left = -Mathf.Max(content, contentTarget);
             float right = -Mathf.Min(content, contentTarget) + m_scroll.viewport.rect.width;
             float x = card.Cell.anchoredPosition.x;
-            return Mathf.Max(x, card.X) + CARD_WIDTH > left && Mathf.Min(x, card.X) < right;
+            return Mathf.Max(x, card.X) + CARD_WIDTH + CARD_OVERHANG > left && Mathf.Min(x, card.X) < right;
         }
 
         /// <summary>
@@ -341,12 +359,16 @@ namespace GameLogic
         {
             var card = data.ProgressCard;
             int done = data.ProgressDone;
-            if (card == m_progressCard && done == m_progressDone && m_rendered)
+            bool diary = data.ProgressHasSchedule;
+            if (card == m_progressCard && done == m_progressDone && data.ProgressTotal == m_progressTotal && diary == m_diary && m_rendered)
                 return;
 
             bool animate = m_rendered && m_progressCard != MergeProgressCard.Hidden;
             if (animate && done > m_progressDone && card != MergeProgressCard.Released)
                 MergeSounds.PlayUI(SOUND_PROGRESS);
+            if (diary != m_diary)
+                m_progress.ResetDiaryHit();
+            m_progress.ShowProgress(done, data.ProgressTotal, diary);
             if (card == MergeProgressCard.Claimable)
             {
                 if (m_progressCard != MergeProgressCard.Claimable || !m_rendered)
@@ -361,16 +383,17 @@ namespace GameLogic
                 m_progress.ShowClaimable(false, false);
                 m_progress.CollapseAllDone(animate && card == MergeProgressCard.Claiming);
             }
-            m_progress.ShowProgress(done, data.ProgressTotal);
             m_progressCard = card;
             m_progressDone = done;
+            m_progressTotal = data.ProgressTotal;
+            m_diary = diary;
         }
 
-        private Card CreateCard(MergeOrderViewData order)
+        private Card CreateCard(MergeOrderViewData order, bool showHeartReward)
         {
             var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH);
             int index = order.Index;
-            cell.OpenCard(() => m_deliver(index), m_openRequirement);
+            cell.OpenCard(() => m_deliver(index), m_openRequirement, showHeartReward);
             return new Card { Widget = cell, Cell = cell.rectTransform, Body = cell.Card };
         }
 
@@ -394,10 +417,10 @@ namespace GameLogic
                     continue;
 
                 var need = order.Requirements[i];
-                // 绿色需求槽表示该项已够，整单可交付另由交付按钮表示。
-                requirements[i].Set(order.Ready || order.Owned[i] >= need.Count ? ORDER_SATISFIED : ORDER_NEEDED, need.PieceId,
+                // 整单未齐时，显示的数量够了的需求项右下出现小勾并隐藏购物车；整单可交付时两者都隐藏，由交付按钮表示。
+                requirements[i].Set(need.PieceId,
                     order.Ready ? need.Count : Math.Min(order.Owned[i], need.Count), need.Count, order.ShopBadges[i],
-                    m_destroyToken);
+                    order.Ready, m_destroyToken);
             }
             var rewards = card.Widget.Rewards;
             for (int i = 0; i < rewards.Count; i++)

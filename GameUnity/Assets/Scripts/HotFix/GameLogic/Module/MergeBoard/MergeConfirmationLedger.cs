@@ -46,9 +46,23 @@ namespace GameLogic
             return outcome;
         }
 
-        /// <summary>从最早的待确认指令起取一批，至多 <see cref="MergeGame.MaxCommandsPerBatch"/> 条；不出队。</summary>
-        public (long Sequence, long Time, MergeCommand Command)[] TakeBatch() =>
-            m_pending.Take(MergeGame.MaxCommandsPerBatch).ToArray();
+        /// <summary>
+        /// 从最早的待确认指令起取一批，至多 <see cref="MergeGame.MaxCommandsPerBatch"/> 条，带笔迹的至多
+        /// <see cref="ScheduleInk.MaxPerBatch"/> 条，再遇到带笔迹的就截断留给下一批；不出队。
+        /// </summary>
+        public (long Sequence, long Time, MergeCommand Command)[] TakeBatch()
+        {
+            var batch = new List<(long Sequence, long Time, MergeCommand Command)>();
+            int inked = 0;
+            foreach (var item in m_pending)
+            {
+                if (batch.Count == MergeGame.MaxCommandsPerBatch ||
+                    item.Command.Ink != null && ++inked > ScheduleInk.MaxPerBatch)
+                    break;
+                batch.Add(item);
+            }
+            return batch.ToArray();
+        }
 
         /// <summary>
         /// 用服务器对最早 <c>rejections.Count</c> 条待确认指令的确认推进：在已确认状态上按原序号、原时间重放，

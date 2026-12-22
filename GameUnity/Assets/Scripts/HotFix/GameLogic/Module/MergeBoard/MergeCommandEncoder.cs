@@ -19,6 +19,7 @@ namespace GameLogic
             item.A = command.A;
             item.B = command.B;
             item.C = command.C;
+            item.Ink = command.Ink?.Copy();
             return item;
         }
     }

@@ -24,7 +24,7 @@ public sealed partial class OfflineMergeBoardTests
     internal static readonly Type s_sessionType =
         typeof(IMergeBoardSession).Assembly.GetType("GameLogic.OfflineMergeBoardSession", true);
     // 截图与取样报告的输出目录：存在时才写，作为验收附件。
-    private const string SCREENSHOT_DIRECTORY = "Library/DGame.MergeBoard.Screenshots";
+    internal const string SCREENSHOT_DIRECTORY ="Library/DGame.MergeBoard.Screenshots";
 
     /// <summary>断言用到的文本表 ID。界面逻辑里的同名常量是私有的，测试程序集看不到。</summary>
     internal static class Texts
@@ -119,6 +119,7 @@ public sealed partial class OfflineMergeBoardTests
         finally
         {
             MergeOrderRoles.OverrideForTests(null);
+            Diagnostics.Stop();
         }
     }
 
@@ -1026,20 +1027,20 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// <see cref="TrackFlights"/> 逐帧记录的同时，<paramref name="shootWhen"/> 首次成立起用 <see cref="CaptureSequence"/> 连拍，
-    /// 记录和连拍都结束才返回。
+    /// <see cref="TrackFlights"/> 逐帧记录的同时，截图目录存在时从 <paramref name="shootWhen"/> 首次成立起用
+    /// <see cref="CaptureSequence"/> 连拍，记录和连拍都结束才返回；截图目录不存在时只记录。
     /// </summary>
     private static IEnumerator TrackFlightsWhileShooting(IMergeBoardSession session, List<Flight> flights, Action onFrame,
         Func<bool> shootWhen, string prefix, int count, float interval)
     {
         var track = TrackFlights(session, flights, onFrame);
         IEnumerator shots = null;
-        bool tracking = true, shooting = true;
+        bool tracking = true, shooting = Shooting;
         while (tracking || shooting)
         {
             if (tracking)
                 tracking = track.MoveNext();
-            if (shots == null && shootWhen())
+            if (shooting && shots == null && shootWhen())
                 shots = CaptureSequence(prefix, count, interval);
             if (shots != null && shooting && (shooting = shots.MoveNext()))
                 yield return shots.Current;
@@ -1781,6 +1782,7 @@ public sealed partial class OfflineMergeBoardTests
             var card = Find($"MergeOrder{index}").transform;
             var button = Find(card.gameObject, "m_btnDeliver");
             Assert.That(button.activeSelf, Is.True, $"订单 {order.Id} 凑齐后显示交付按钮");
+            yield return WaitForPlacement();
             yield return WaitFor(() => OrderCards().All(other => other == card ||
                     ((RectTransform)other).anchoredPosition.x > ((RectTransform)card).anchoredPosition.x),
                 "可交付的订单排在最前面");
@@ -1799,9 +1801,27 @@ public sealed partial class OfflineMergeBoardTests
                         before.Backpack.Count(piece => piece == need.PieceId) - need.Count), "按需求数量扣掉棋子");
             yield return WaitFor(() => !Exists($"MergeOrder{index}"), "完成动画播完后订单卡从栏里消失", 30);
             yield return WaitForPresentation(session);
+            yield return WaitForPlacement();
             AssertOrderBar(session);
         }
 
+        if (rules.Schedules.TryGetValue(day, out var schedule))
+        {
+            Assert.IsFalse(session.State.DayRewardReady, "活动日拍照前不能领取");
+            if (beforeClaim != null) yield return beforeClaim();
+            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
+                schedule.RequiresInk ? ScheduleInk.Flower : null));
+            Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
+            var photographed = session.State;
+            yield return PlayStep(session, MergeCommand.ClaimDayReward());
+            Assert.AreEqual(day + 1, session.State.Day);
+            Assert.AreEqual(photographed.Diamond + rules.Days[day - 1].Rewards
+                .Where(r => r.Type == RewardType.Diamond).Sum(r => r.Count), session.State.Diamond);
+            CollectionAssert.AreEqual(photographed.Photos, session.State.Photos);
+            AssertOrderBar(session);
+            AssertTopBar(session.State);
+            yield break;
+        }
         Assert.That(session.State.DayRewardReady, Is.True, "当天订单全部完成后日奖励可领取");
         yield return WaitFor(ProgressClaimable, "最后一单的订单动画结束后进度卡变为可领取", 30);
         Assert.That(OrderCards(), Is.Empty);
@@ -1941,6 +1961,12 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(gives.Select(item => EnabledGraphic<Text>(Find(item, "m_textCount")).text),
                 Is.EqualTo(order.Rewards.Select(reward => $"+{reward.Count}")), $"订单 {order.Id} 的奖励");
         }
+        if (MergeGame.SchedulePrepared(rules, state))
+        {
+            Assert.IsTrue(Exists("m_btnStarEntry"));
+            Assert.IsFalse(Exists("m_btnProgressGift"));
+            return;
+        }
         Assert.That(ProgressClaimable(), Is.EqualTo(state.DayRewardReady), "进度卡可领取时显示完成长条");
         Assert.That(EnabledGraphic<Text>(Find(Find("MergeProgressCard"), "m_textProgress")).text,
             Is.EqualTo($"{state.OrderDone.Count(done => done)}/{state.OrderDone.Count}"), "进度卡显示今日进度");
@@ -2035,7 +2061,7 @@ public sealed partial class OfflineMergeBoardTests
         var pointer = ScreenPointer.Press(CellCenter(cell), Find($"MergeCell{cell}"));
         var bag = Find("m_btnBag");
         pointer.MoveTo(ScreenCenter(bag));
-        Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.Data.pointerCurrentRaycast.gameObject),
+        AssertTraced(ExecuteEvents.GetEventHandler<IPointerClickHandler>(pointer.Data.pointerCurrentRaycast.gameObject),
             Is.EqualTo(bag), "拖至背包中心可命中");
         pointer.Release();
         yield return null;
@@ -2119,6 +2145,7 @@ public sealed partial class OfflineMergeBoardTests
             .Select(price => new MergeBackpackExpansion(price.Key, price.Value)).ToArray(),
         Orders = production.Orders.Values.ToArray(),
         Days = production.Days,
+        Schedules = Array.Empty<MergeSchedule>(),
         Shop = production.Shop
     };
 
@@ -2134,6 +2161,8 @@ public sealed partial class OfflineMergeBoardTests
             yield return SceneManager.LoadSceneAsync("GameStart");
         // 等登录窗口画过一帧：没画过的 Graphic 深度为 -1，射线检测跳过它，刚进 Play 就点会落空。
         yield return WaitFor(() => Exists("m_btnGm") && Find("m_btnGm").GetComponent<Graphic>().depth >= 0, "默认打开登录窗口", 30);
+        // 开场视频约 17 秒：现有联机、离线用例开局前预置“已播放”，不被视频拖慢；只有开场视频用例自己置 0 并还原。
+        LoginSaveData.Get.OpeningVideoPlayed = 1;
     }
 
     /// <summary>从 GM 面板打开离线棋盘页，等页面打开、图标加载完成。</summary>
@@ -2204,6 +2233,8 @@ public sealed partial class OfflineMergeBoardTests
         var committed = new List<MergeCommand>();
         void OnCommitted(IMergeBoardSession _, MergeCommitted commit) => committed.Add(commit.Command);
         int order = session.Rules.Days[session.State.Day - 1].OrderIds.ToList().IndexOf(step.A);
+        // 日程日的日奖励在日程窗口的结算里领，不经进度卡和奖励弹窗。
+        bool scheduledClaim = step.Kind == MergeCommandType.ClaimDayReward && session.Rules.Schedules.ContainsKey(session.State.Day);
         yield return WaitForIdle();
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
@@ -2218,7 +2249,9 @@ public sealed partial class OfflineMergeBoardTests
 
         if (step.Kind == MergeCommandType.DeliverOrder)
             yield return WaitFor(() => !Exists($"MergeOrder{order}"), "完成动画播完后订单卡从栏里消失", 30);
-        if (step.Kind == MergeCommandType.ClaimDayReward)
+        if (scheduledClaim)
+            yield return SkipNewDay();
+        else if (step.Kind == MergeCommandType.ClaimDayReward)
         {
             yield return WaitFor(() => Exists("m_btnClaimReward") && Find("m_btnClaimReward").GetComponent<Button>().IsInteractable(),
                 "奖励弹窗入场播完后可以点领取", 30);
@@ -2228,6 +2261,17 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return WaitForPresentation(session);
         yield return WaitForIdle();
+
+        // 日程窗口与切镜时刚激活的按钮，在画布首帧重建前还没有可射线命中的绘制深度。
+        // 与三档屏幕的日程用例相同，等一帧后再检查安全区、最上层命中，并从按下走到抬起。
+        IEnumerator PressSchedule(string name)
+        {
+            yield return null;
+            var button = Find(name);
+            Assert.IsTrue(button.GetComponent<Button>().IsInteractable(), name);
+            ScreenPointer.Press(ScreenCenter(button), button).Release();
+            yield return null;
+        }
 
         IEnumerator Input()
         {
@@ -2250,6 +2294,57 @@ public sealed partial class OfflineMergeBoardTests
                     break;
                 case MergeCommandType.DeliverOrder:
                     yield return Click(Find(Find($"MergeOrder{order}"), "m_btnDeliver"));
+                    break;
+                case MergeCommandType.RecordSchedulePhoto:
+                    yield return WaitFor(() => Exists("m_btnStarEntry"), "可前往后台");
+                    yield return PressSchedule("m_btnStarEntry");
+                    yield return WaitFor(() => Exists("m_btnStarSkip") || Exists("m_btnTone0") || Exists("m_btnShutter"),
+                        "日程开场");
+                    Assert.IsTrue(Exists("m_btnStarSkip"),
+                        $"新角色应从后台开场，实际选色={Exists("m_btnTone0")}，取景={Exists("m_btnShutter")}，画面={Screen.width}×{Screen.height}");
+                    yield return PressSchedule("m_btnStarSkip");
+                    var scheduleRow = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[step.A].Id];
+                    int shade = scheduleRow.Choices.IndexOf(step.B);
+                    if (scheduleRow.Template == MergeScheduleTemplate.Campaign)
+                    {
+                        yield return WaitFor(() => Exists("m_btnTone0"), "跳过后试色");
+                        yield return PressSchedule("m_btnTone" + shade);
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnPump"), "等待试香");
+                        yield return PressSchedule("m_btnPump");
+                        yield return WaitFor(() => Exists("m_btnShutter"), "喷洒后取景");
+                        yield return PressSchedule("m_btnShutter");
+                        break;
+                    }
+                    if (scheduleRow.RequiresInk)
+                    {
+                        yield return WaitFor(() => Exists("m_btnStarAction"), "一键签名");
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnStarAlt") && Exists("m_btnStarAction"), "预设完成");
+                        yield return PressSchedule("m_btnStarAction");
+                        yield return WaitFor(() => Exists("m_btnShutter"), "签售取景");
+                        yield return PressSchedule("m_btnShutter");
+                        break;
+                    }
+                    if (scheduleRow.Template == MergeScheduleTemplate.Toast)
+                    {
+                        yield return WaitFor(() => Exists("m_btnGlasses"), "跳过聊天后等待碰杯");
+                        yield return PressSchedule("m_btnGlasses");
+                        yield return WaitFor(() => MergeGame.HasPendingPhoto(session.State), "碰杯拍照");
+                        break;
+                    }
+                    yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台后必须进入选色");
+                    if (shade > 0) yield return PressSchedule("m_btnTone" + shade);
+                    yield return PressSchedule("m_btnStarAction");
+                    yield return WaitFor(() => Exists("m_btnStarSkip"), "演出可跳过");
+                    yield return PressSchedule("m_btnStarSkip");
+                    yield return WaitFor(() => Exists("m_btnShutter"), "跳过演出后必须进入取景");
+                    yield return PressSchedule("m_btnShutter");
+                    break;
+                case MergeCommandType.ClaimDayReward when scheduledClaim:
+                    yield return WaitFor(() => session.PendingCount == 0 && Exists("m_btnStarAction") &&
+                        Find("m_btnStarAction").GetComponent<Button>().IsInteractable(), "等待快门确认", 60);
+                    yield return PressSchedule("m_btnStarAction");
                     break;
                 case MergeCommandType.ClaimDayReward:
                     yield return WaitFor(ProgressClaimable, "订单动画结束后进度卡变为可领取", 30);
@@ -2501,10 +2596,20 @@ public sealed partial class OfflineMergeBoardTests
     internal static IEnumerator WaitForPresentation(IMergeBoardSession session) =>
         WaitFor(() => PresentationLanded(session) && FlyingIcons().Length == 0, "表现任务全部落地、飞行图标都消失", 30);
 
-    /// <summary>等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。</summary>
+    /// <summary>
+    /// 等打开着的棋盘页空闲：表现任务全部播完、格子和订单卡都可操作（<see cref="MergeBoardUI.Idle"/>）。
+    /// 不含排位补间：订单卡可能还在滑动，按位置判断卡片顺序前用 <see cref="WaitForPlacement"/>。
+    /// </summary>
     internal static IEnumerator WaitForIdle() => WaitFor(() =>
         (GameModule.UIModule.GetWindow<MergeBoardUI>() ?? GameModule.UIModule.GetWindow<GmMergeBoardUI>()) is MergeBoardUI
             { Idle: true }, "棋盘页空闲：表现播完、格子可操作", 30);
+
+    /// <summary>等棋盘页空闲（<see cref="WaitForIdle"/>），再等订单栏的排位与回滚补间也都停下；读订单卡位置前调用。</summary>
+    internal static IEnumerator WaitForPlacement()
+    {
+        yield return WaitForIdle();
+        yield return WaitFor(() => PlayingAnimations().Length == 0, "订单卡排位停稳");
+    }
 
     private static bool PresentationLanded(IMergeBoardSession session)
     {
@@ -2522,7 +2627,7 @@ public sealed partial class OfflineMergeBoardTests
         var deadline = Time.realtimeSinceStartup + seconds;
         while (!ready() && Time.realtimeSinceStartup < deadline)
             yield return null;
-        Assert.That(ready(), Is.True, expected);
+        AssertTraced(ready(), Is.True, expected);
     }
 
     /// <summary>模拟切后台（<paramref name="paused"/> 为 true）或回到前台：框架的驱动脚本把 OnApplicationPause 转给注册的监听。</summary>
@@ -2531,8 +2636,13 @@ public sealed partial class OfflineMergeBoardTests
             .SendMessage("OnApplicationPause", paused);
 
     /// <summary>
-    /// 目录 Library/DGame.MergeBoard.Screenshots 存在时把当前画面存进去，作为验收附件。
-    /// 目录不存在时也照样等同样的帧，用例时序不随截图目录变化。
+    /// 截图目录 Library/DGame.MergeBoard.Screenshots 存在：取图票临时建、跑完删。只为取图的连拍和降速只在这时执行；
+    /// 断言需要的采样按帧或事件进行，不借连拍的间隔，也不为取图降速。
+    /// </summary>
+    internal static bool Shooting => Directory.Exists(SCREENSHOT_DIRECTORY);
+
+    /// <summary>
+    /// 截图目录存在时把当前画面存进去，作为验收附件；不存在时只等同样的帧、不存图。
     /// </summary>
     internal static IEnumerator Capture(string name)
     {
@@ -2562,9 +2672,11 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 按真实时间间隔连拍 <paramref name="count"/> 帧，存为 <c>{prefix}-01</c>、<c>{prefix}-02</c>……；
-    /// 第一帧立即拍。截图目录不存在时也照样等，用例时序与是否截图无关。
+    /// 第一帧立即拍。截图目录不存在时仍按间隔等、只是不存图，所以只为取图的连拍（连同为它降的速）由调用方在
+    /// <see cref="Shooting"/> 时才执行；连拍期间顺带采样的用例，不取图时改为逐帧采样。
+    /// 相机都画到 <paramref name="target"/> 时（如固定分辨率的取图）传它，存的是纹理而不是 Game 视图。
     /// </summary>
-    internal static IEnumerator CaptureSequence(string prefix, int count, float interval)
+    internal static IEnumerator CaptureSequence(string prefix, int count, float interval, RenderTexture target = null)
     {
         var start = Time.realtimeSinceStartup;
         for (int i = 0; i < count; i++)
@@ -2572,7 +2684,7 @@ public sealed partial class OfflineMergeBoardTests
             while (Time.realtimeSinceStartup < start + i * interval)
                 yield return null;
             Debug.Log($"[CaptureSequence] {prefix}-{i + 1:00} t={Time.realtimeSinceStartup - start:0.000}s");
-            yield return Capture($"{prefix}-{i + 1:00}");
+            yield return target == null ? Capture($"{prefix}-{i + 1:00}") : CaptureTarget(target, $"{prefix}-{i + 1:00}");
         }
     }
 
@@ -2619,7 +2731,7 @@ public sealed partial class OfflineMergeBoardTests
         if (sourceCell == targetCell)
         {
             pointer.MoveTo(CellCenter(sourceCell) + Vector2.up * ScreenSize(source).y / 4);
-            Assert.That(Settling(), Is.EqualTo(!covered), "拖回原格前已越过阈值拿起");
+            AssertTraced(Settling(), Is.EqualTo(!covered), "拖回原格前已越过阈值拿起");
         }
         pointer.MoveTo(CellCenter(targetCell));
         pointer.Release();
@@ -2651,7 +2763,8 @@ public sealed partial class OfflineMergeBoardTests
             return ScreenPointer.Press(center, target);
 
         var board = Find("m_gridBoard");
-        Assert.That(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
+        Diagnostics.Moved($"MergeCell{cell} 被盖住时按下前", center);
+        AssertTraced(RaycastTop(center).transform.IsChildOf(board.transform), Is.False, $"MergeCell{cell} 被弹窗盖住");
         return ScreenPointer.Press(center, target, beneath: board);
     }
 
@@ -2701,19 +2814,22 @@ public sealed partial class OfflineMergeBoardTests
             data.pointerClick = click;
             data.rawPointerPress = target;
             data.pointerDrag = ExecuteEvents.GetEventHandler<IDragHandler>(target);
+            var pointer = new ScreenPointer(data, beneath);
+            Diagnostics.Pressed($"ScreenPointer#{pointerId} 按下", position, target, pointer);
             // 格子和其中的棋子各有一份手势监听：按在棋子上由棋子接收，算命中这一格。
             if (expected != null)
-                Assert.That(new[] { data.pointerDrag, click }.Any(handler =>
+                AssertTraced(new[] { data.pointerDrag, click }.Any(handler =>
                         handler != null && handler.transform.IsChildOf(expected.transform)), Is.True,
                     $"按下点 {position} 应命中 {expected.name}，实际命中 {target?.name}");
             if (data.pointerDrag != null)
                 ExecuteEvents.Execute(data.pointerDrag, data, ExecuteEvents.initializePotentialDrag);
-            return new ScreenPointer(data, beneath);
+            return pointer;
         }
 
         public void MoveTo(Vector2 position)
         {
             var data = Data;
+            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 移动", position);
             data.delta = position - data.position;
             data.position = position;
             data.pointerCurrentRaycast = Raycast(position, m_beneath);
@@ -2742,6 +2858,7 @@ public sealed partial class OfflineMergeBoardTests
         public void Release()
         {
             var data = Data;
+            Diagnostics.Moved($"ScreenPointer#{data.pointerId} 抬手", data.position);
             data.pointerCurrentRaycast = Raycast(data.position, m_beneath);
             var current = data.pointerCurrentRaycast.gameObject;
             bool isClick = data.pointerClick != null && data.eligibleForClick &&
