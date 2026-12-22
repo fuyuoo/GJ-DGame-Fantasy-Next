@@ -617,8 +617,9 @@ namespace GameLogic
             toward.z = 0f;
             m_attractOffset = cell.TransformVector(toward.normalized * (config.MoveCellRatio * cell.rect.width));
             m_attractPeak = config.PeakScale;
-            float round = MergeBoardAttract.RoundSeconds(config);
-            m_attractMotion = DOVirtual.Float(0f, round, round, time => PoseAttract(MergeBoardAttract.Progress(config, time, from)))
+            var seconds = new MergeAttractSeconds(config.PullSeconds, config.ReturnSeconds, config.PulseGapSeconds, config.TailSeconds);
+            float round = MergeBoardAttract.RoundSeconds(seconds);
+            m_attractMotion = DOVirtual.Float(0f, round, round, time => PoseAttract(MergeBoardAttract.Progress(seconds, time, from)))
                 .SetEase(Ease.Linear).SetLoops(-1, LoopType.Restart).OnStepComplete(() => from = 0f)
                 .SetUpdate(true).SetTarget(m_itemParent).SetLink(gameObject);
             PoseAttract(from);

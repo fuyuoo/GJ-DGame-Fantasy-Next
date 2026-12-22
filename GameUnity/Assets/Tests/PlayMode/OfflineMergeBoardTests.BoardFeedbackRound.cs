@@ -124,7 +124,7 @@ public sealed partial class OfflineMergeBoardTests
             var config = production.DeepCopy();
             config.SoundEnabled = sound;
             config.HapticsEnabled = haptics;
-            using var scope = MergeFeedbackOutput.OverrideForTests(Feedback(config));
+            using var scope = BoardFeedbackConfigMgr.OverrideForTests(Feedback(config));
             landings.Records.Clear();
             mark = log.Mark();
             int vibrations = log.Vibrations.Count;
@@ -163,7 +163,7 @@ public sealed partial class OfflineMergeBoardTests
         var missing = production.DeepCopy();
         missing.EmitSound = SOUND_MERGE_15;
         missing.SpecialLandingSound = SOUND_MERGE_15;
-        using (MergeFeedbackOutput.OverrideForTests(Feedback(missing)))
+        using (BoardFeedbackConfigMgr.OverrideForTests(Feedback(missing)))
         {
             landings.Records.Clear();
             mark = log.Mark();

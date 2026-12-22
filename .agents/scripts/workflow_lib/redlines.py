@@ -17,6 +17,9 @@ UI_ROOTS = ("Assets/Scripts/HotFix/GameLogic/UI", "Assets/Tests/PlayMode")
 # 放在 `\.Find` 前：排除静态 Array.Find、System.Array.Find 本身（前面不接标识符或成员访问）；
 # MyArray.Find、obj.Array.Find、obj.System.Array.Find 照常匹配，参数里的节点查找另行匹配。
 NOT_STATIC_ARRAY = r"(?:(?<!Array)|(?<=[\w.]Array))(?:(?<!System\.Array)|(?<=[\w.]System\.Array))"
+PRODUCTION = "GameUnity/Assets 下、Unity 测试程序集目录以外的 *.cs"
+# 放在方法名前：前面是“返回类型 + 空格”（以标识符、]、泛型的 > 或可空的 ? 结尾）的是定义；`=> `、`?? ` 后面的是调用。
+NOT_DEFINITION = r"(?<![\w\]]\s)(?<![^=\s]>\s)(?<![\w>\]]\?\s)"
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,11 @@ RULES = (
              r"\bFindChild(?:Component|ByName)?\b|" + NOT_STATIC_ARRAY + r"\.Find\s*\((?!\s*(?:\w+|\([^()]*\))\s*=>)"
              r"|\.GetChild\s*\("
              r'|\bCreateWidget\s*<.+?>\s*\([^)]*"')),
+    Rule("config test override outside tests",
+         "配置管理器的 OverrideForTests 只给测试换受控配置，测试程序集目录以外不得使用：限定名、裸调用（含 using static）"
+         "和方法组引用都算，定义本身不算。",
+         False, PRODUCTION, re.compile(
+             r"\b(?:return|await|else|do|in)\s+OverrideForTests\b|" + NOT_DEFINITION + r"\bOverrideForTests\b")),
 )
 
 # 豁免原因不能为空；只认 `//` 注释本身，字符串和块注释里的不算。
@@ -113,6 +121,9 @@ def scan(context):
     root = context.project / "Packages" / "com.dgame.shared-gameplay" / "Runtime"
     sources = {SHARED: sorted(root.rglob("*.cs")), TESTS: unity_test_sources(context),
                UI: sorted(source for ui_root in UI_ROOTS for source in (context.project / ui_root).rglob("*.cs"))}
+    production = set((context.project / "Assets").rglob("*.cs")) - set(sources[TESTS])
+    # 一千多个文件逐个去注释要数秒：先按字节挑出提到这个名字的。
+    sources[PRODUCTION] = sorted(path for path in production if b"OverrideForTests" in path.read_bytes())
     if not sources[SHARED]:
         blocked(f"No shared gameplay sources under {root}")
     violations = [violation for scope, files in sources.items()
@@ -122,8 +133,9 @@ def scan(context):
         notes = [f"- {rule.id}：{rule.description}"
                  + ("可在行尾加 `// redline-ok: <原因>` 豁免。" if rule.waivable else "不可豁免。")
                  for rule in RULES if rule in hit]
-        raise WorkflowError("Red lines in shared gameplay core, UI scripts and Unity tests "
+        raise WorkflowError("Red lines in shared gameplay core, Unity scripts and Unity tests "
                             "(docs/agents/shared-gameplay.md, GameUnity/AGENTS.md, coding-standards.md):\n"
                             + "\n".join(line for _, line in violations)
                             + "\n\n规则说明：\n" + "\n".join(notes))
-    return {"sharedFiles": len(sources[SHARED]), "testFiles": len(sources[TESTS]), "uiFiles": len(sources[UI])}
+    return {"sharedFiles": len(sources[SHARED]), "testFiles": len(sources[TESTS]), "uiFiles": len(sources[UI]),
+            "productionFiles": len(production)}

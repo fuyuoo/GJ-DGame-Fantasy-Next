@@ -1,10 +1,6 @@
 using System;
-using System.Runtime.CompilerServices;
 using DGame;
 using GameProto;
-
-// 只为 MergeOrderRoles.OverrideForTests：受控测试的虚构订单需要独立的角色映射。
-[assembly: InternalsVisibleTo("DGame.MergeBoard.PlayModeTests")]
 
 namespace GameLogic
 {
@@ -12,14 +8,14 @@ namespace GameLogic
     /// 订单 ID → 订单卡顾客角色：订单表的 <c>SpineResId</c> 引用订单角色表。只读客户端配置，不进入共享规则、存档和指令。
     /// 受控测试的虚构订单不在正式订单表里，测试经 <see cref="OverrideForTests"/> 给出独立的角色映射。
     /// </summary>
-    public static class MergeOrderRoles
+    public class MergeOrderRoleConfigMgr : Singleton<MergeOrderRoleConfigMgr>
     {
-        private static Func<int, MergeOrderRoleConfig> s_testRoles;
+        private static readonly ConfigTestOverride<Func<int, MergeOrderRoleConfig>> s_override = new();
 
         /// <summary>订单的角色。订单或角色不在表里时记错误日志（订单 ID、角色 ID、表名）并返回 null。</summary>
-        public static MergeOrderRoleConfig Of(int orderId)
+        public MergeOrderRoleConfig Of(int orderId)
         {
-            var role = s_testRoles?.Invoke(orderId);
+            var role = s_override.Value?.Invoke(orderId);
             if (role != null)
                 return role;
 
@@ -34,9 +30,9 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 只对 PlayMode 测试程序集可见：先按 <paramref name="roles"/> 查，它返回 null 的订单再查正式表；传 null 撤销。
-        /// 夹具级的设置与撤销在 <c>OfflineMergeBoardTests.cs</c> 的 SetUp / TearDown。
+        /// 受控测试先按 <paramref name="roles"/> 查，它返回 null 的订单再查正式表；作用域释放时换回之前的映射。
+        /// 夹具级的映射在 <c>OfflineMergeBoardTests.cs</c> 的 SetUp / TearDown。
         /// </summary>
-        internal static void OverrideForTests(Func<int, MergeOrderRoleConfig> roles) => s_testRoles = roles;
+        internal static IDisposable OverrideForTests(Func<int, MergeOrderRoleConfig> roles) => s_override.Begin(roles);
     }
 }

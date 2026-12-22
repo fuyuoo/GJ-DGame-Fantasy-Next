@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, editor_wait, fixture_db, gate, luban, wait, worktree_env
+from workflow_lib import checks, editor_wait, fixture_db, gate, improvement_queue, luban, wait, worktree_env
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -78,6 +78,17 @@ def parser():
     env.add_argument("--apply", action="store_true",
                      help="Copy from the main checkout or generate from tracked templates without overwriting; "
                           "replace old skill copies and links to another checkout with links to this checkout.")
+    queue = commands.add_parser("queue", help=f"Improvement queue, issue #{improvement_queue.ISSUE} "
+                                "(no report directory, no lock).")
+    adding = queue.add_subparsers(dest="action", required=True).add_parser(
+        "add", help="Append one row; exit 2 without writing when a similar open row exists.")
+    adding.add_argument("--source", required=True, help="Source ticket or PR, e.g. '#497'.")
+    adding.add_argument("--text", help="One-sentence description; required unless --same is given.")
+    decision = adding.add_mutually_exclusive_group()
+    decision.add_argument("--same", metavar="LINE|KEYWORD",
+                          help="Same problem: only add the source to this open row (its line number or a keyword).")
+    decision.add_argument("--new", action="store_true", help="A different problem despite the listed candidates.")
+    adding.add_argument("--dry-run", action="store_true", help="Print the resulting row without writing.")
     return root
 
 
@@ -125,6 +136,8 @@ def main(argv=None):
         return 2
     if args.command == "wait":
         return wait.wait(args.log, args.timeout)
+    if args.command == "queue":
+        return improvement_queue.add(args.source, args.text, args.same, args.new, args.dry_run)
     try:
         context = Context(args.project)
     except WorkflowError as exc:

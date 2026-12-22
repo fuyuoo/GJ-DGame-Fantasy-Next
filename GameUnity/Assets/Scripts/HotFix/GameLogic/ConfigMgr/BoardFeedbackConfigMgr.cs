@@ -8,6 +8,7 @@ namespace GameLogic
     /// <summary>棋盘声震反馈的客户端配置入口（只导客户端的 TbBoardFeedbackConfig 与特殊落地两表），首次访问时装配。</summary>
     public class BoardFeedbackConfigMgr : Singleton<BoardFeedbackConfigMgr>
     {
+        private static readonly ConfigTestOverride<BoardFeedbackSettings> s_override = new();
         private BoardFeedbackSettings m_settings;
         private bool m_assembled;
 
@@ -16,6 +17,8 @@ namespace GameLogic
         {
             get
             {
+                if (s_override.Value is { } controlled)
+                    return controlled;
                 if (m_assembled)
                     return m_settings;
                 m_assembled = true;
@@ -31,6 +34,9 @@ namespace GameLogic
                 return m_settings;
             }
         }
+
+        /// <summary>受控测试换一份反馈配置（null 为正式配置），作用域释放时换回之前的。</summary>
+        internal static IDisposable OverrideForTests(BoardFeedbackSettings settings) => s_override.Begin(settings);
     }
 
     /// <summary>

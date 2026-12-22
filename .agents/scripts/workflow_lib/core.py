@@ -232,6 +232,42 @@ class Run:
         return {"passed": 0, "failed": 1, "blocked": 2}[self.data["status"]]
 
 
+def workspace_state(run):
+    """HEAD and whether the worktree is clean; .agents/runs is ignored, so reports do not dirty it."""
+    try:
+        head = run.execute(["git", "rev-parse", "HEAD"], cwd=run.context.repo)
+        status = run.execute(["git", "status", "--porcelain"], cwd=run.context.repo)
+    except WorkflowError:
+        return {"commit": None, "clean": False}
+    if head.returncode or status.returncode:
+        return {"commit": None, "clean": False}
+    return {"commit": head.stdout.strip(), "clean": not status.stdout.strip()}
+
+
+def previous_reports(run):
+    """Readable report.json contents of the other runs in this checkout, newest first."""
+    for path in sorted(run.context.runs.glob("*/report.json"), reverse=True):
+        if path.parent == run.path:
+            continue
+        try:
+            data = read_json(path)
+        except WorkflowError:
+            continue
+        if isinstance(data, dict):
+            yield data
+
+
+def changed_files(run, old, new):
+    """Paths that differ between two commits, both sides of a rename; None when git cannot compare them."""
+    diff = run.execute(["git", "diff", "--name-only", "--no-renames", "-z", old, new], cwd=run.context.repo)
+    return None if diff.returncode else [name for name in diff.stdout.split("\0") if name]
+
+
+def reference(run_id, commit):
+    """Step result that cites an earlier passed run instead of running again."""
+    return {"reference": f"引用 {run_id}（{commit}）", "runId": run_id, "commit": commit}
+
+
 def aggregate(steps):
     if any(step["status"] == "failed" for step in steps):
         return "failed"

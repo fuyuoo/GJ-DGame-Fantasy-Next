@@ -236,7 +236,7 @@ public sealed partial class OfflineMergeBoardTests
             if (missing)
                 config.SpecialLandingSound = 1100022;
             config.SoundEnabled = sound;
-            using var scope = MergeFeedbackOutput.OverrideForTests(Feedback(config));
+            using var scope = BoardFeedbackConfigMgr.OverrideForTests(Feedback(config));
             yield return SelectEmitter(LD_609);
             landings.Records.Clear();
             var mark = log.Mark();

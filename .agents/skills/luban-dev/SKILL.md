@@ -35,7 +35,7 @@ Agent CLI 默认目标为 `client`，可显式使用 `--target server/all`。MCP
 - 桥接文件来源于模板，改动应落在模板：客户端 `ConfigSystem.cs`、`ExternalTypeUtil.cs` 来自 `CustomTemplate/Client/Bin/`，服务端 `ConfigSystem.cs` 来自 `CustomTemplate/Server/Bin/`。生成代码不手改。
 - 命名空间为 `GameProto`，总表为 `Tables`。业务访问通过 `GameLogic/ConfigMgr/XxxConfigMgr` 封装；运行时沿用 ConfigSystem、LazyLoad 和 DGame 资源加载规则。
 - 运行时消费遵守项目文本规范，不将玩家可见文本硬编码进业务代码。
-- 字段分组以现有定义和需求为准，helper 自动推断只作辅助；联合导表分别校验 client / server，保证各目标的表主键可见。
+- 字段分组以现有定义和需求为准，helper 对横表的自动推断只作辅助，纵表不推断；联合导表分别校验 client / server，保证各目标的表主键可见。
 - 正式导表、Agent CLI 和 MCP 统一固定 5.1.0；部署方式见 [官方工具接入](references/official-ai.md)。不能将上游 `main` 的示例视为本地命令保证。
 
 ## 配置修改流程
