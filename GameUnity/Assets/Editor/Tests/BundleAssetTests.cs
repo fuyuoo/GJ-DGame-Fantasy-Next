@@ -11,7 +11,8 @@ namespace DGame.Tests
 {
     public class BundleAssetTests
     {
-        private static readonly string[] s_uiRawFolders = { "Assets/BundleAssets/UIRaw/Atlas", "Assets/BundleAssets/UIRaw/Raw" };
+        private const string RAW_FOLDER = "Assets/BundleAssets/UIRaw/Raw";
+        private static readonly string[] s_uiRawFolders = { "Assets/BundleAssets/UIRaw/Atlas", RAW_FOLDER };
 
         private static IEnumerable<string> FilesUnder(params string[] folders) =>
             AssetDatabase.FindAssets("", folders).Distinct().Select(AssetDatabase.GUIDToAssetPath)
@@ -67,10 +68,38 @@ namespace DGame.Tests
         [Test]
         public void RawTexturesAreCompressedOnAndroid()
         {
-            var importers = FilesUnder(s_uiRawFolders[1]).Select(AssetImporter.GetAtPath).OfType<TextureImporter>().ToList();
+            var importers = FilesUnder(RAW_FOLDER).Select(AssetImporter.GetAtPath).OfType<TextureImporter>().ToList();
             Assert.That(importers, Is.Not.Empty, "UIRaw/Raw 下没有检查到图片");
             var violations = importers.Select(BundleAssetRules.AndroidCompressionViolation).Where(v => v != null).ToList();
             Assert.That(violations, Is.Empty, "加 Android 压缩设置，做法与例外见 asset-import.md：\n" + string.Join("\n", violations));
+        }
+
+        [Test]
+        public void AutomaticFormatNeedsSidesDivisibleByFour()
+        {
+            string path = "Assets/Editor/Tests/ImportFixture" + Guid.NewGuid().ToString("N") + ".png";
+            var texture = new Texture2D(6, 6);
+            try
+            {
+                File.WriteAllBytes(path, texture.EncodeToPNG());
+                AssetDatabase.ImportAsset(path);
+                var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+                importer.npotScale = TextureImporterNPOTScale.None;
+                importer.SaveAndReimport();
+                Assert.That(BundleAssetRules.AndroidCompressionViolation(importer), Does.Contain(path).And.Contain("6×6"));
+
+                var android = importer.GetPlatformTextureSettings("Android");
+                android.overridden = true;
+                android.format = TextureImporterFormat.ASTC_6x6;
+                importer.SetPlatformTextureSettings(android);
+                importer.SaveAndReimport();
+                Assert.That(BundleAssetRules.AndroidCompressionViolation(importer), Is.Null);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+                AssetDatabase.DeleteAsset(path);
+            }
         }
 
         [Test]
