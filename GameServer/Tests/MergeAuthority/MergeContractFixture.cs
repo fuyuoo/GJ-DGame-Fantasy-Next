@@ -166,7 +166,10 @@ public static class MergeContractFixture
             ("ExpectedSequence", response.ExpectedSequence, ExpectedSequence),
             ("Rejections", response.Rejections.SequenceEqual(Rejections), true),
             ("Events", response.Events.Select(e => (e.Kind, e.Source, e.Target, e.Piece, e.Value)).SequenceEqual(Events), true),
-            ("Snapshot", SnapshotMatches(response.Snapshot, CommandSequence, Digest), true));
+            // 批次确认只带确认点和摘要，留空的状态经 MemoryPack 与 Protobuf 往返后仍为空。
+            ("Snapshot.ConfirmedSequence", response.Snapshot?.ConfirmedSequence, (long?)CommandSequence),
+            ("Snapshot.Digest", response.Snapshot?.Digest, Digest),
+            ("Snapshot.State", response.Snapshot?.State is null or { Length: 0 }, true));
         CheckTarget(response.Target, MergeVersionAction.SettleOldBranch, label);
     }
 

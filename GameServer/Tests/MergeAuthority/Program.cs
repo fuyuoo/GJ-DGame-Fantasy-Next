@@ -9,8 +9,6 @@ using Fantasy.Tasks;
 using GameLogic;
 using GameProto;
 using Hotfix;
-using MongoDB.Bson;
-using MongoDB.Driver;
 
 if (args is ["--check-deployment-config"])
     Environment.Exit(DeploymentConfigCheck.SelfTest());
@@ -54,6 +52,7 @@ var password = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_PASSWORD")
     ?? throw new InvalidOperationException("缺少隔离测试密码");
 // 版本取自 Headless 基线：它和服务端读同一份 bin 产物。
 var version = Headless([]).Version.PlayVersion;
+var rules = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(ConfigSystem.ResolveConfigRoot())));
 
 Client.Run(async () =>
 {
@@ -154,7 +153,7 @@ Client.Run(async () =>
         "协商-未绑定目标发布号与代次：整版补丁包按目标未知暂停");
     Require(Math.Abs(opened.ServerTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) <= 60, "开局响应下发服务器当前 Unix 秒");
 
-    // Headless 从服务器下发的开局存档执行同一预设场景，之后每条确认都和它逐字节比较。
+    // Headless 从服务器下发的开局存档执行同一预设场景，之后每条确认都和它比较拒绝码、事件和摘要。
     string openingPath = Path.ChangeExtension(reportPath, ".opening.txt");
     File.WriteAllText(openingPath, Convert.ToBase64String(opened.Snapshot.State));
     var replay = Headless(["--from-state", openingPath]);
@@ -266,8 +265,8 @@ Client.Run(async () =>
         Require(batch.Status == MergePlayStatus.Success && batch.Sequence == 2 && batch.ExpectedSequence == 3 &&
             batch.Rejections.SequenceEqual(replay.Steps.Take(2).Select(step => (int)step.Rejection)) &&
             SameEvents(batch.Events, replay.Steps[0].Events.Select(FromReplay)) &&
-            StateMatches(batch.Snapshot, replay.Steps[1].State, 2),
-            "重复批次只结算一次：返回每条原确认、同一份事件，状态与首次确认相同");
+            ConfirmedAs(batch.Snapshot, replay.Steps[1].State.Digest, 2),
+            "重复批次只结算一次：返回每条原确认、同一份事件，状态摘要与首次确认相同");
 
     using var firstRecovery = await Open(gate, version, branch);
     Require(firstRecovery.Status == MergePlayStatus.Success && firstRecovery.Branch != branch &&
@@ -299,8 +298,7 @@ Client.Run(async () =>
     using (var rejected = await Submit(reconnected, version, resumed.Branch, 4, ahead))
         Require(rejected.Status == MergePlayStatus.Success && rejected.Sequence == 4 &&
             rejected.Rejections.SequenceEqual([(int)MergeRejection.LogicalTimeAhead]) && rejected.Events.Count == 0 &&
-            rejected.Snapshot is { ConfirmedSequence: 4 } &&
-            Convert.ToBase64String(rejected.Snapshot.State) == replay.Steps[2].State.Saved,
+            ConfirmedAs(rejected.Snapshot, DigestOf(Convert.FromBase64String(replay.Steps[2].State.Saved), 4), 4),
             "逻辑时间超前的指令被拒绝并确认序号，状态不变");
 
     // 逻辑时间倒退：早于上一条已生效指令，由共享规则拒绝，结果与 Headless 第 4 步一致。
@@ -376,8 +374,8 @@ Client.Run(async () =>
             predicted.Any(step => step.Rejection != MergeRejection.None) &&
             resent.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
             SameEvents(resent.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
-            StateMatches(resent.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
-            $"断网积压 {backlogSize} 条一批补发：每条的拒绝原因、全部事件和最终状态、摘要与客户端本地预测（Headless）一致");
+            ConfirmedAs(resent.Snapshot, replay.Steps[^1].State.Digest, backlog[^1].Sequence),
+            $"断网积压 {backlogSize} 条一批补发：每条的拒绝原因、全部事件和最终状态摘要与客户端本地预测（Headless）一致");
 
     // 确认丢失后整批重发：交付和领取日奖励不会再结算一次，订单奖励、日奖励和经营日都停在首次确认的结果。
     Require(backlog.Count(item => item.Kind == MergeCommandType.DeliverOrder) >= 2 &&
@@ -389,11 +387,15 @@ Client.Run(async () =>
         Require(repeated.Status == MergePlayStatus.Success && repeated.Sequence == backlog[^1].Sequence &&
             repeated.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
             SameEvents(repeated.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
-            StateMatches(repeated.Snapshot, replay.Steps[^1].State, backlog[^1].Sequence),
-            "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态和摘要与首次确认相同");
+            ConfirmedAs(repeated.Snapshot, replay.Steps[^1].State.Digest, backlog[^1].Sequence),
+            "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态摘要与首次确认相同");
 
     await ProductionOnlyThreeDays();
     await HandwrittenSignature();
+    var (receiptGate, receiptRole) = await NewAccount("_r", "回执与写档");
+    await SaveCheck.Receipts(receiptGate, receiptRole, version, rules);
+    var (oldGate, oldRole) = await NewAccount("_o", "旧存档");
+    await SaveCheck.OldSave(oldGate, oldRole, version, rules);
 });
 
 // 另注册一个账号并进入 Gate，返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
@@ -420,7 +422,6 @@ async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene)
 async FTask HandwrittenSignature()
 {
     var (gate, role) = await NewAccount("_s", "手写签名");
-    var rules = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(ConfigSystem.ResolveConfigRoot())));
     using var opened = await Open(gate, version);
     Require(opened.Status == MergePlayStatus.Success && opened.Snapshot is { ConfirmedSequence: 0 } && rules.PlayVersion == version,
         "手写签名-新账号开局，本地规则与服务器同版");
@@ -445,9 +446,11 @@ async FTask HandwrittenSignature()
 
     long commands = ledger.PendingCount;
     int batches = 0;
+    var sent = new List<(long Sequence, long Time, MergeCommand Command)>();
     while (ledger.PendingCount > 0)
     {
         var batch = ledger.TakeBatch();
+        sent.AddRange(batch);
         batches++;
         using var confirmed = await SubmitPending(gate, opened.Branch, batch);
         if (!(confirmed.Status == MergePlayStatus.Success && confirmed.Rejections.Count == batch.Length &&
@@ -457,7 +460,18 @@ async FTask HandwrittenSignature()
     }
     Require(ledger.ConfirmedSequence == commands,
         $"手写签名-{commands} 条指令分 {batches} 批经 Gate→Game 确认，最后一条是第 {signDay} 天的满额手写签名，每批回执与本地账本一致");
-    int signedBytes = await SaveBytes(role);
+    int signedBytes = await SaveCheck.SaveBytes(role);
+
+    // 单步确认回包的大小（#531）：最后两条恰好是签名前一条和满额签名那条，各自单独重发取回原确认。
+    foreach (var (command, moment) in new[] { (sent[^2], "签名前"), (sent[^1], "满额签名后") })
+    {
+        using var single = await SubmitPending(gate, opened.Branch, [command]);
+        int replyBytes = MergeContractFixture.Encode(single).Length;
+        Require(single.Status == MergePlayStatus.Success && single.Sequence == command.Sequence &&
+            single.Rejections.SequenceEqual([(int)MergeRejection.None]) &&
+            single.Snapshot is { State: null or { Length: 0 }, Digest.Length: > 0 } && replyBytes <= 1024,
+            $"手写签名-{moment}单步确认回包字节 {replyBytes}，不超过 1024，不带状态字节（{command.Command.Kind}，事件 {single.Events.Count} 条）");
+    }
 
     using var reopened = await Open(gate, version);
     var photo = MergeGame.Restore(rules, reopened.Snapshot.State).State.Photos.Single(item => item.Day == signDay);
@@ -465,7 +479,7 @@ async FTask HandwrittenSignature()
         photo.Ink != null && photo.Ink.Copy().AsSpan().SequenceEqual(hand.Copy()),
         "手写签名-重开后从存档恢复，照片的笔迹字节与提交时相同");
 
-    // 领取并换天，再用被拒的领取填满回执窗口：每条回执都存签名后的完整状态。
+    // 领取并换天，再用被拒的领取填满回执窗口：每条回执都在满额签名之后。
     var local = MergeGame.Restore(rules, reopened.Snapshot.State);
     var fill = Enumerable.Range(1, MergeGame.MaxCommandsPerBatch)
         .Select(offset => (Sequence: commands + offset, Time: now, Command: MergeCommand.ClaimDayReward())).ToArray();
@@ -474,9 +488,12 @@ async FTask HandwrittenSignature()
         Require(filled.Status == MergePlayStatus.Success && filled.Rejections.SequenceEqual(expected) &&
             expected[0] == (int)MergeRejection.None && filled.Snapshot?.Digest == local.ComputeStateDigest(fill[^1].Sequence),
             $"手写签名-领取换天后 {fill.Length - 1} 条领取被拒，回执窗口 {MergeGame.MaxCommandsPerBatch} 条都在签名之后，摘要与本地一致");
-    int windowBytes = await SaveBytes(role);
+    int windowBytes = await SaveCheck.SaveBytes(role);
     Console.WriteLine($"写档字节：签名那次 {signedBytes}，回执窗口全在签名后 {windowBytes}，" +
         $"玩法状态 {reopened.Snapshot.State.Length}，笔迹 {ScheduleInk.MaxBytes}");
+    // 64 KB 是 #528 V2 的验收阈值。
+    Require(windowBytes <= 64 * 1024, "手写签名-回执窗口全在满额签名后时，单次写档不超过 64 KB");
+    await SaveCheck.MeasureBatches(gate, role, version, reopened.Branch, fill[^1].Sequence, now);
 }
 
 // 满额手写笔迹：MaxStrokes 笔、共 MaxPoints 点，相邻点不重复、坐标不越界。
@@ -491,20 +508,6 @@ static ScheduleInk FullInk()
         return stroke;
     }).ToArray();
     return ScheduleInk.Create(strokes);
-}
-
-// 角色存档在 MongoDB 里的 BSON 字节数，即 Game 最近一次写档的大小。库名不写死，在隔离库里按角色 ID 找。
-static async FTask<int> SaveBytes(long role)
-{
-    var client = new MongoClient(Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_MONGO"));
-    foreach (var name in await (await client.ListDatabaseNamesAsync()).ToListAsync())
-    {
-        var save = await client.GetDatabase(name).GetCollection<BsonDocument>("MergeSaveData")
-            .Find(new BsonDocument("_id", role)).FirstOrDefaultAsync();
-        if (save != null)
-            return save.ToBson().Length;
-    }
-    throw new InvalidOperationException($"隔离库里没有角色 {role} 的存档");
 }
 
 // 按确认账本取出的批次提交，与客户端会话同一份编码。
@@ -574,7 +577,7 @@ async FTask ProductionOnlyThreeDays()
         paid with { Sequence = before.Snapshot.ConfirmedSequence + 2 }))
         Require(repeated.Status == MergePlayStatus.Success && repeated.Events.Count == 0 &&
             repeated.Rejections.SequenceEqual([(int)MergeRejection.ScheduleNotReady, (int)MergeRejection.DayRewardNotReady]) &&
-            repeated.Snapshot.State.SequenceEqual(before.Snapshot.State), "签名载荷-跨天新序号重拍和重领均拒绝，照片奖励不变");
+            ConfirmedAs(repeated.Snapshot, DigestOf(before.Snapshot.State, repeated.Sequence), before.Snapshot.ConfirmedSequence + 2), "签名载荷-跨天新序号重拍和重领均拒绝，照片奖励不变");
 
     // 第 4 天货架解锁：Headless 在 3 天之后接了商城结算和买货架棋子，上面逐条比较已覆盖它们的拒绝原因、事件和摘要。
     var settle = play.Steps[^2].Events.Select(FromReplay).ToArray();
@@ -587,7 +590,7 @@ async FTask ProductionOnlyThreeDays()
 }
 
 // 重启阶段以 Release 启动，非开发模式不接受 GM 指令。两条 GM 指令的参数在开发模式下都能生效，
-// 被拒绝只因运行模式：照常确认序号，没有事件，状态字节不变。返回确认后的序号。
+// 被拒绝只因运行模式：照常确认序号，没有事件，状态不变。返回确认后的序号。
 async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Replay saved, long last)
 {
     var end = saved.Steps[^1].State;
@@ -598,10 +601,9 @@ async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Repla
     Require(rejected.Status == MergePlayStatus.Success && rejected.Sequence == last + 2 &&
         rejected.ExpectedSequence == last + 3 &&
         rejected.Rejections.SequenceEqual([(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed]) &&
-        rejected.Events.Count == 0 && rejected.Snapshot is { } snapshot && snapshot.ConfirmedSequence == last + 2 &&
-        snapshot.State.AsSpan().SequenceEqual(reloaded.Snapshot.State),
+        rejected.Events.Count == 0 && ConfirmedAs(rejected.Snapshot, DigestOf(reloaded.Snapshot.State, last + 2), last + 2),
         $"GM-非开发模式拒绝：Release 下 GmPutPiece 与 GmStoreReward 一批提交，序号 {last + 2} 确认，" +
-        "两条均为 GmNotAllowed、零事件，快照字节与提交前相同");
+        "两条均为 GmNotAllowed、零事件，摘要等于提交前状态在该序号上的摘要");
     return last + 2;
 }
 
@@ -621,8 +623,8 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
             outside.Events.Count == 0, "第 2 天未完成订单时领取日奖励被拒绝、零事件");
     using var claimed = await Submit(gate, version, branch, claim.Sequence, claim);
     Require(claimed.Status == MergePlayStatus.Success && claimed.Rejections.SequenceEqual([(int)MergeRejection.None]) &&
-        claimed.Events.Count > 0 && claimed.Snapshot is { State: not null } &&
-        !claimed.Snapshot.State.AsSpan().SequenceEqual(reloaded.Snapshot.State),
+        claimed.Events.Count > 0 && claimed.Snapshot is { ConfirmedSequence: var claimedAt } && claimedAt == claim.Sequence &&
+        claimed.Snapshot.Digest != DigestOf(reloaded.Snapshot.State, claim.Sequence),
         "领取临时奖励仓棋子被接受，有事件并改变状态");
     var fillers = Enumerable.Range(0, window - 1).Select(offset => Filler(last + 3 + offset)).ToArray();
     using var filled = await SubmitBatch(gate, version, branch, fillers);
@@ -634,9 +636,8 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
     using (var resent = await Submit(gate, version, branch, claim.Sequence, claim))
         Require(resent.Status == MergePlayStatus.Success && resent.Sequence == claim.Sequence &&
             resent.Rejections.SequenceEqual(claimed.Rejections) && SameEvents(resent.Events, claimed.Events.Select(FromWire)) &&
-            resent.Snapshot is { } snapshot && snapshot.ConfirmedSequence == claim.Sequence &&
-            snapshot.State.AsSpan().SequenceEqual(claimed.Snapshot.State) && snapshot.Digest == claimed.Snapshot.Digest,
-            $"回执-窗口内重发：最近 {window} 条里最早的序号 {claim.Sequence} 返回首次确认的拒绝码、事件、快照字节和摘要");
+            ConfirmedAs(resent.Snapshot, claimed.Snapshot.Digest, claim.Sequence),
+            $"回执-窗口内重发：最近 {window} 条里最早的序号 {claim.Sequence} 返回首次确认的拒绝码、事件和摘要");
     using (var expired = await Submit(gate, version, branch, last + 1, Filler(last + 1)))
         Require(expired.Status == MergePlayStatus.BranchClosed && expired.Snapshot == null,
             $"回执-窗口外重发：早一个序号 {last + 1} 返回 BranchClosed，没有快照");
@@ -644,7 +645,7 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
     using var recovered = await Open(gate, version, branch);
     Require(recovered.Status == MergePlayStatus.Success && recovered.Branch != branch &&
         recovered.Snapshot is { } recovery && recovery.ConfirmedSequence == confirmed &&
-        recovery.State.AsSpan().SequenceEqual(filled.Snapshot.State) && recovery.Digest == filled.Snapshot.Digest,
+        recovery.Digest == filled.Snapshot.Digest && DigestOf(recovery.State, confirmed) == filled.Snapshot.Digest,
         $"回执-截断后重启仍可恢复：握手换支，快照为最后确认的状态与序号 {confirmed}");
 }
 
@@ -821,10 +822,17 @@ bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, i
         confirmation.ExpectedSequence == sequence + 1 &&
         confirmation.Rejections.SequenceEqual([(int)step.Rejection]) &&
         SameEvents(confirmation.Events, step.Events.Select(FromReplay)) &&
-        StateMatches(confirmation.Snapshot, step.State, sequence);
+        ConfirmedAs(confirmation.Snapshot, step.State.Digest, sequence);
 }
 
-// 完整玩法状态逐字节相同，摘要与 Headless 在同一确认序号上算出的一致。
+// 批次确认只带确认点和摘要，不带状态字节（#531）。摘要覆盖玩法版本、确认序号和全部状态字节，与预期状态在同一序号上的摘要相等即状态相同。
+static bool ConfirmedAs(CSMergeSnapshot? snapshot, string digest, long sequence)
+    => snapshot is { State: null or { Length: 0 } } && snapshot.ConfirmedSequence == sequence && snapshot.Digest == digest;
+
+// 本地按状态字节算出某个确认序号上的摘要。
+string DigestOf(byte[] state, long sequence) => MergeGame.Restore(rules, state).ComputeStateDigest(sequence);
+
+// 开局与续接快照：完整玩法状态逐字节相同，摘要与 Headless 在同一确认序号上算出的一致。
 static bool StateMatches(CSMergeSnapshot? snapshot, ReplayState expected, long sequence)
     => snapshot != null && snapshot.ConfirmedSequence == sequence && snapshot.State != null &&
         Convert.ToBase64String(snapshot.State) == expected.Saved && snapshot.Digest == expected.Digest;

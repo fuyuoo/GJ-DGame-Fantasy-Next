@@ -270,8 +270,10 @@ $passed = $false
 try {
     $stage = '启动 MongoDB'
     New-Item -ItemType Directory -Path $dbDir | Out-Null
+    # 开放测试命令：撤销用例用故障点把一次写档停住，让撤销确定地落在批次中途。
     $mongo = Start-Process -FilePath $mongoPath -ArgumentList @(
-        '--bind_ip', '127.0.0.1', '--port', $mongoPort, '--dbpath', ('"{0}"' -f $dbDir), '--logpath', ('"{0}"' -f $mongoLog)
+        '--bind_ip', '127.0.0.1', '--port', $mongoPort, '--dbpath', ('"{0}"' -f $dbDir), '--logpath', ('"{0}"' -f $mongoLog),
+        '--setParameter', 'enableTestCommands=1'
     ) -WindowStyle Hidden -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {
