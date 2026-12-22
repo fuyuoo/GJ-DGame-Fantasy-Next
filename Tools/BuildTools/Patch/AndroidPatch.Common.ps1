@@ -747,9 +747,11 @@ function Set-PatchEntry($Store, [string] $Key, [byte[]] $Bytes, [string] $Expect
             if ($now -ne $Expected) { throw "并发切换：入口在本次操作期间已变化（现为 $now），未切换" }
             $headers = @{ 'Cache-Control' = $PatchEntryCache; 'Content-Type' = 'application/json'; 'x-cos-meta-sha256' = Get-PatchSha256 $Bytes }
             if ($Expected -eq 'absent') { $headers['x-cos-forbid-overwrite'] = 'true' }
+            [void] (Get-PatchCosCredential $Store) # 缺密钥在发请求之前就报，不算状态未知
             try { $put = Invoke-PatchCos $Store 'PUT' $Key $headers $Bytes }
             catch { throw "状态未知：$($_.Exception.Message)；先 -Action Status 查询真实状态，不要重放本命令" }
             if ($put.Status -eq 409) { throw '并发切换：入口在本次操作期间已被创建，未切换' }
+            if ($put.Status -ge 500) { throw "状态未知：写入入口返回 HTTP $($put.Status)，可能已写入；先 -Action Status 查询真实状态，不要重放本命令" }
             if ($put.Status -ne 200) { throw "写入入口返回 HTTP $($put.Status)，未切换" }
         } finally { $handle.Dispose() }
         return

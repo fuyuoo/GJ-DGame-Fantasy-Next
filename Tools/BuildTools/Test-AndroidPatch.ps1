@@ -429,6 +429,15 @@ try {
     $held = [IO.FileStream]::new($lock, 'OpenOrCreate', 'Write', 'None', 1, 'DeleteOnClose')
     try { Expect-Throw '本机发布锁被占用时不写入' { Invoke-PatchSwitch $cos $cosStore $settings 'c3' 3 $testKey } '入口被占用：*' } finally { $held.Dispose() }
     Check '锁被占用时入口没有写入' ((& $entryPuts) -eq 2)
+    $switchC3 = @('-Action', 'Switch', '-Environment', 't-cos', '-Release', 'c3', '-Generation', '3', '-EnvironmentFile', $envFile, '-KeyFile', $testKey, '-CosEnvFile')
+    $cli = Invoke-Publish ($switchC3 + (Join-Path $work 'absent.env'))
+    Check '缺密钥文件：没有发出写入，退出码 1，不报状态未知' ($cli.Code -eq 1 -and $cli.Text.Contains('COS 密钥文件不存在') -and -not $cli.Text.Contains('状态未知') -and (& $entryPuts) -eq 2) "退出码 $($cli.Code)"
+    $cli = Invoke-Publish ($switchC3 + $wrongEnv)
+    Check '写入口返回 403：退出码 1，报未切换' ($cli.Code -eq 1 -and $cli.Text.Contains('写入入口返回 HTTP 403，未切换')) "退出码 $($cli.Code)"
+    $mock.FailPutAfter = $mock.Puts
+    $cli = Invoke-Publish ($switchC3 + $cosEnv)
+    $mock.FailPutAfter = -1
+    Check '写入口返回 500：可能已写入，退出码 3，提示先 Status' ($cli.Code -eq 3 -and $cli.Text.Contains('状态未知：写入入口返回 HTTP 500') -and $cli.Text.Contains('先 -Action Status')) "退出码 $($cli.Code)"
     $mock.FailReadbackKey = $cosEntryKey; $mock.FailReadbackCount = 1
     $cli = Invoke-Publish @('-Action', 'Switch', '-Environment', 't-cos', '-Release', 'c3', '-Generation', '3', '-EnvironmentFile', $envFile, '-KeyFile', $testKey, '-CosEnvFile', $cosEnv)
     $mock.FailReadbackKey = $null
