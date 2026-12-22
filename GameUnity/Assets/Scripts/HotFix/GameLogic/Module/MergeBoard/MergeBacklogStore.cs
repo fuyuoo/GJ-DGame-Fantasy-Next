@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using DGame.SharedGameplay;
 
 namespace GameLogic
@@ -31,6 +32,7 @@ namespace GameLogic
         // 文件格式变了就换一个值，旧文件按损坏处理。
         private const int FORMAT = 0x31424744;
         private const int HASH_BYTES = 32;
+        private const int READ_ATTEMPTS = 5;
         private readonly string m_path;
         private readonly object m_lock = new();
         private long m_savedVersion;
@@ -78,6 +80,23 @@ namespace GameLogic
                 else
                     Replace(Encode(backlog));
                 m_savedVersion = version;
+            }
+        }
+
+        /// <summary>读文件；一时读不出（被占用、没有权限）时用 <paramref name="wait"/> 等一会再读，最后一次仍读不出就抛出，文件不动。</summary>
+        /// <returns>没有文件时为空。</returns>
+        public async Task<MergeSavedBacklog?> ReadAsync(MergeRules rules, Func<Task> wait)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return Read(rules);
+                }
+                catch (Exception error) when (attempt < READ_ATTEMPTS && error is IOException or UnauthorizedAccessException)
+                {
+                }
+                await wait();
             }
         }
 

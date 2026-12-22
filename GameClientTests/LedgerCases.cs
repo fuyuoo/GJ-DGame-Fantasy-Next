@@ -29,7 +29,8 @@ internal static class LedgerCases
         (nameof(LedgerResumesFromASavedBacklog), LedgerResumesFromASavedBacklog),
         (nameof(LedgerDropsASavedBacklogThatDoesNotMatch), LedgerDropsASavedBacklogThatDoesNotMatch),
         (nameof(LedgerBacklogFilesAreSeparateAndCarryNoAccountName), LedgerBacklogFilesAreSeparateAndCarryNoAccountName),
-        (nameof(LedgerBacklogKeepsTheNewestSave), LedgerBacklogKeepsTheNewestSave)
+        (nameof(LedgerBacklogKeepsTheNewestSave), LedgerBacklogKeepsTheNewestSave),
+        (nameof(LedgerBacklogReadRetriesWhileTheFileIsHeld), LedgerBacklogReadRetriesWhileTheFileIsHeld)
     ];
 
     private static readonly MergeRules s_rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E");
@@ -514,5 +515,53 @@ internal static class LedgerCases
         store.Save(4, null);
         store.Save(3, older);
         Check.Equal(null, store.Read(s_rules)?.Steps, "文件已删，不复现");
+    });
+
+    /// <summary>文件被占用时等一会再读：放开后读出全部积压并接上；一直占用时报读不出，文件原样留着，之后仍能读。损坏的不重试。</summary>
+    private static void LedgerBacklogReadRetriesWhileTheFileIsHeld() => WithSaveRoot(root =>
+    {
+        var (ledger, server) = Opened();
+        Submit(ledger, A, T1);
+        Submit(ledger, B, T2);
+        string path = PathOf(root);
+        new MergeBacklogStore(path).Save(1, ledger.Backlog);
+        byte[] whole = File.ReadAllBytes(path);
+
+        // 占住文件，等过 released 次后放开。
+        (MergeSavedBacklog? Saved, bool Failed, int Waits) ReadWhileHeld(int released)
+        {
+            int waits = 0;
+            using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            try
+            {
+                var saved = new MergeBacklogStore(path).ReadAsync(s_rules, () =>
+                {
+                    if (++waits == released)
+                        held.Dispose();
+                    return Task.CompletedTask;
+                }).GetAwaiter().GetResult();
+                return (saved, false, waits);
+            }
+            catch (IOException)
+            {
+                return (null, true, waits);
+            }
+        }
+
+        var (_, failed, waited) = ReadWhileHeld(released: int.MaxValue);
+        Check.True(failed, "一直占用：读不出，不当成损坏");
+        Check.Equal(4, waited, "一直占用：重试 4 次后放弃");
+        Check.Sequence(whole, File.ReadAllBytes(path), "一直占用：文件原样留着");
+
+        var (saved, _, waits) = ReadWhileHeld(released: 1);
+        Check.Equal(1, waits, "第一次读不出，第二次读出");
+        var resumed = new MergeConfirmationLedger(allowGm: false);
+        resumed.Resume(saved?.Backlog ?? throw new CheckFailed("没有读出积压"));
+        Check.Equal(false, server.Handshake(resumed).NeedsReplay, "照常接上");
+        Check.Sequence(ledger.TakeBatch(), resumed.TakeBatch(), "全部续发");
+
+        File.WriteAllBytes(path, whole[..^1]);
+        var damaged = new MergeBacklogStore(path).ReadAsync(s_rules, () => throw new CheckFailed("损坏的不重试")).GetAwaiter().GetResult();
+        Check.True(damaged is { Backlog: null, Steps: 2 }, "损坏的照旧放弃，给出步数");
     });
 }

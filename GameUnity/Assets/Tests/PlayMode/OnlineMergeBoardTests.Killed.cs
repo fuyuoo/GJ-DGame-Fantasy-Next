@@ -241,6 +241,74 @@ public sealed partial class OnlineMergeBoardTests
         yield return AssertSettledOnce(online, opening);
     }
 
+    /// <summary>
+    /// 登录时本机文件一直读不出：等待提示不断，约 1 秒后按服务器进度进棋盘并提示重做，文件留着。
+    /// 没有新操作就退出，下次读得出时照常接上；有了新操作，旧文件作废。
+    /// </summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator KilledProgressStaysWhenItsFileCannotBeRead([Values] bool played) =>
+        Run(PlayOnline(online => EnterWithAnUnreadableFile(online, played)));
+
+    private static IEnumerator EnterWithAnUnreadableFile(OnlineFixture online, bool played)
+    {
+        yield return online.Login();
+        byte[] opening = online.OpeningState;
+        yield return MakeEmptyCells(online, 1);
+        var (at, empty) = FirstMove(online.BoardSession);
+        var server = online.BoardSession.State;
+        online.HoldOffline();
+        for (int i = 0; i < 3; i++)
+        {
+            yield return PlayMove(online, at, empty);
+            (at, empty) = (empty, at);
+        }
+        yield return WaitForSaved();
+        var before = online.BoardSession.State;
+        yield return Kill(online);
+        online.Net.GoOnline();
+        string file = BacklogFiles(online).Single();
+        byte[] saved = File.ReadAllBytes(file);
+
+        LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("没同步完的操作读不出"));
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            yield return online.SignIn();
+            yield return WaitFor(() => Exists(nameof(WaitingUI)), "显示等待提示", 1);
+            var late = After(5);
+            while (!Exists("MergeCell0"))
+            {
+                Assert.That(late(), Is.False, "5 秒内进入棋盘");
+                Assert.That(Exists(nameof(WaitingUI)), Is.True, "等待提示一直在");
+                yield return null;
+            }
+            yield return online.WaitForBoard();
+            Assert.That(online.BoardSession.SavedProgress is { Resumed: false, Steps: null }, Is.True, "没接上，步数读不出");
+            Assert.That(Feedback(), Is.EqualTo(G.R(Texts.RestoredReplay)), "提示重做");
+            AssertSameState(server, online.BoardSession.State, "进度是服务器的");
+            yield return WaitForSaved();
+        }
+        Assert.That(File.ReadAllBytes(file), Is.EqualTo(saved), "文件原样留着");
+
+        if (played)
+        {
+            (at, empty) = FirstMove(online.BoardSession);
+            yield return PlayMove(online, at, empty);
+            yield return WaitForConfirmed(online);
+            yield return WaitFor(() => BacklogFiles(online).Length == 0, "新操作确认后旧文件作废", 2);
+            yield return ReturnToLogin();
+            yield return online.Relogin();
+            Assert.That(online.BoardSession.SavedProgress, Is.Null, "不再提示");
+            yield break;
+        }
+
+        yield return ReturnToLogin();
+        yield return online.Relogin();
+        Assert.That(online.BoardSession.SavedProgress is { Resumed: true, Steps: 3 }, Is.True, "这次读得出，照常接上");
+        AssertSameState(before, online.BoardSession.State, "棋盘与强退前相同");
+        yield return WaitForSynced(online);
+        yield return AssertSettledOnce(online, opening);
+    }
+
     /// <summary>A 有积压时换 B 登录：B 的进度不受影响；A 输错一次口令再登录，积压仍能接上。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator KilledProgressNeverCrossesAccounts() => Run(PlayOnline(SwitchAccountsWithBacklog));

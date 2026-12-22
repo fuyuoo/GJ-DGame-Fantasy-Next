@@ -30,6 +30,8 @@ namespace GameLogic
         private bool m_unsaved;
         private long m_saveVersion;
         private bool m_hasFile;
+        // 登录时文件读不出：在玩家有新操作之前不删也不覆盖。
+        private bool m_unreadable;
         private bool m_commandTimedOut;
         private bool m_openTimedOut;
         private bool m_sending;
@@ -49,6 +51,8 @@ namespace GameLogic
 
         /// <summary>多久看一次网络类型、存一次变过的积压。</summary>
         private const int WATCH_INTERVAL = 500;
+        /// <summary>登录时本机文件读不出，隔多久再读；共等约 1 秒。</summary>
+        private const int READ_INTERVAL = 250;
 
         /// <param name="backlogPath">本次登录的账号在本机存没同步完的操作的文件。</param>
         public OnlineMergeBoardSession(GameClient client, string backlogPath)
@@ -133,6 +137,11 @@ namespace GameLogic
             rejection = outcome.Rejection;
             if (outcome.Accepted)
             {
+                if (m_unreadable)
+                {
+                    m_unreadable = false;
+                    m_hasFile = true;
+                }
                 OnBacklogChanged();
                 var events = GameEvent.Get<IMergeBoardEvent>();
                 events.OnMergeBoardCommitted(this, new MergeCommitted(command, outcome.Events, m_ledger.State));
@@ -202,23 +211,21 @@ namespace GameLogic
             }
         }
 
-        /// <summary>首次开局：换上本机存下的积压，等着和快照核对。没有文件时为空。</summary>
-        private MergeSavedBacklog? ResumeSaved()
+        /// <summary>首次开局：读本机存下的积压，没有文件时为空。重试后仍读不出时按步数未知返回，文件留着，下次登录再读。</summary>
+        private async FTask<MergeSavedBacklog?> ReadSavedAsync()
         {
-            MergeSavedBacklog? saved;
             try
             {
-                saved = m_store.Read(Rules);
+                var saved = await m_store.ReadAsync(Rules, () => UniTask.Delay(READ_INTERVAL, DelayType.Realtime).AsTask());
+                m_hasFile = saved != null;
+                return saved;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 DLogger.Error("没同步完的操作读不出：{0}", error.Message);
-                saved = default(MergeSavedBacklog);
+                m_unreadable = true;
+                return default(MergeSavedBacklog);
             }
-            m_hasFile = saved != null;
-            if (saved?.Backlog != null)
-                m_ledger.Resume(saved.Value.Backlog);
-            return saved;
         }
 
         private async FTask SendPending()
@@ -430,7 +437,22 @@ namespace GameLogic
                 return;
             }
 
-            var saved = recovering ? null : ResumeSaved();
+            MergeSavedBacklog? saved = null;
+            if (!recovering)
+            {
+                saved = await ReadSavedAsync();
+                // 重试读文件期间可能已释放或断线。
+                if (m_disposed)
+                    return;
+                if (!m_client.IsStatusEnter)
+                {
+                    FailOpen(recovering);
+                    return;
+                }
+                // 换上本机存下的积压，和快照核对。
+                if (saved?.Backlog != null)
+                    m_ledger.Resume(saved.Value.Backlog);
+            }
             var (replaced, needsReplay, latest) = m_ledger.Adopt(confirmed, response.Snapshot.ConfirmedSequence,
                 response.Snapshot.Digest);
             if (saved is { } file)
