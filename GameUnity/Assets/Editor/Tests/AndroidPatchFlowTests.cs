@@ -416,6 +416,30 @@ namespace DGame.Tests
             procedure.OnExit();
         }
 
+        [TestCase("ui.bundle", TestName = "FailedPlacementLeavesNoTempFile(下载)")]
+        [TestCase("mscorlib.rawfile", TestName = "FailedPlacementLeavesNoTempFile(复用)")]
+        public void FailedPlacementLeavesNoTempFile(string file)
+        {
+            // 目标位置有一个无权替换的坏文件：抛的是 UnauthorizedAccessException，不是 IOException。
+            var preparer = NewCandidate(out var check);
+            string dir = m_fx.Store.ReleaseDir("r2");
+            string target = Path.Combine(dir, file);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(target, "damaged");
+            File.SetAttributes(target, FileAttributes.ReadOnly);
+            try
+            {
+                var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+                Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Failed));
+                Assert.That(outcome.Detail, Does.Contain(nameof(UnauthorizedAccessException)));
+                Assert.That(Directory.GetFiles(dir, "*" + PatchStore.PART_SUFFIX), Is.Empty);
+            }
+            finally
+            {
+                File.SetAttributes(target, FileAttributes.Normal);
+            }
+        }
+
         [Test]
         public void FallingBackToTheSecondSourceLogsStageFileAndReasonWithoutTheAddress()
         {

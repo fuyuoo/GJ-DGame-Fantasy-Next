@@ -199,6 +199,7 @@ namespace DGame.Patch
             var release = check.Release;
             string dir = m_store.ReleaseDir(release.Release);
             string session = Guid.NewGuid().ToString("N");
+            string part = null;
             try
             {
                 if (!PatchStore.IsCandidate(m_store.Load(), check.Entry, Running))
@@ -222,7 +223,7 @@ namespace DGame.Patch
                     string target = Path.Combine(dir, file.Path);
                     if (!PatchStore.IsIntact(target, file))
                     {
-                        string part = $"{target}.{session}{PatchStore.PART_SUFFIX}";
+                        part = $"{target}.{session}{PatchStore.PART_SUFFIX}";
                         if (TryReuse(file, release.Release, part))
                         {
                             outcome.Reused++;
@@ -238,11 +239,7 @@ namespace DGame.Patch
                             outcome.Downloaded++;
                         }
                         // 迟到的旧会话到这里才发现已被取消：临时文件丢弃，不动正式文件。
-                        if (cancellationToken.IsCancellationRequested)
-                        {
-                            File.Delete(part);
-                            cancellationToken.ThrowIfCancellationRequested();
-                        }
+                        cancellationToken.ThrowIfCancellationRequested();
                         Move(part, target);
                     }
                     doneBytes += file.Length;
@@ -250,9 +247,9 @@ namespace DGame.Patch
                 }
 
                 string manifest = Path.Combine(dir, PatchProtocol.MANIFEST_FILE);
-                string manifestPart = $"{manifest}.{session}{PatchStore.PART_SUFFIX}";
-                Write(manifestPart, release.EnvelopeBytes);
-                Move(manifestPart, manifest);
+                part = $"{manifest}.{session}{PatchStore.PART_SUFFIX}";
+                Write(part, release.EnvelopeBytes);
+                Move(part, manifest);
 
                 var record = new PatchVersionRecord { Release = release.Release, ManifestSha256 = release.ManifestSha256, Generation = check.Entry.Generation };
                 var problems = m_store.VerifyRelease(record);
@@ -277,6 +274,14 @@ namespace DGame.Patch
                 outcome.Stage = failure.Stage;
                 outcome.Detail = failure.Message;
                 return outcome;
+            }
+            finally
+            {
+                // 不论因什么失败，正在写的临时文件都不留下；已放到正式位置的，这里已经没有它
+                if (part != null)
+                {
+                    TryDelete(part);
+                }
             }
         }
 
@@ -381,7 +386,6 @@ namespace DGame.Patch
             }
             catch (IOException e)
             {
-                TryDelete(path);
                 throw new PatchException(PatchStage.Write, $"写入 {Path.GetFileName(path)} 失败：{e.Message}");
             }
         }
@@ -394,7 +398,6 @@ namespace DGame.Patch
             }
             catch (IOException e)
             {
-                TryDelete(part);
                 throw new PatchException(PatchStage.Write, $"放置 {Path.GetFileName(target)} 失败：{e.Message}");
             }
         }
@@ -405,8 +408,9 @@ namespace DGame.Patch
             {
                 File.Delete(path);
             }
-            catch (IOException)
+            catch (Exception e)
             {
+                DLogger.Warning($"======== 补丁临时文件没有删掉：{Path.GetFileName(path)} {e.GetType().Name} ========");
             }
         }
     }
