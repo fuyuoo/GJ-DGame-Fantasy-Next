@@ -191,13 +191,15 @@ public sealed partial class OfflineMergeBoardTests
 #if UNITY_EDITOR
         var editor = settings.editorInputBehaviorInPlayMode;
 #endif
-        var keyboard = InputSystem.AddDevice<Keyboard>("BackpackEscape");
+        Keyboard keyboard = null;
         try
         {
+            // 先忽略焦点再加键盘：窗口失焦时按默认设置加入的设备当场被停用，之后改设置也不会启用，投递的 Esc 全被丢弃。
             settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
 #if UNITY_EDITOR
             settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
 #endif
+            keyboard = InputSystem.AddDevice<Keyboard>("BackpackEscape");
             Diagnostics.EscapeBegin();
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
             yield return null;
@@ -208,7 +210,8 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            InputSystem.RemoveDevice(keyboard);
+            if (keyboard != null)
+                InputSystem.RemoveDevice(keyboard);
             settings.backgroundBehavior = background;
 #if UNITY_EDITOR
             settings.editorInputBehaviorInPlayMode = editor;

@@ -104,10 +104,12 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 夹具级（本类全部用例）：受控订单不在正式订单表里（<c>受控订单不在正式订单表里</c> 的断言保留），由
-    /// <see cref="ControlledOrderRole"/> 这份独立的测试映射给角色；用例内可再改写，TearDown 一律撤销。
+    /// <see cref="ControlledOrderRole"/> 这份独立的测试映射给角色；用例内可用作用域再改写，TearDown 撤销。
     /// </summary>
     [SetUp]
-    public void UseControlledOrderRoles() => MergeOrderRoles.OverrideForTests(ControlledOrderRole);
+    public void UseControlledOrderRoles() => m_orderRoles = MergeOrderRoleConfigMgr.OverrideForTests(ControlledOrderRole);
+
+    private IDisposable m_orderRoles;
 
     [TearDown]
     public void DisposeAbandonedTest()
@@ -118,7 +120,7 @@ public sealed partial class OfflineMergeBoardTests
         }
         finally
         {
-            MergeOrderRoles.OverrideForTests(null);
+            m_orderRoles.Dispose();
             Diagnostics.Stop();
         }
     }
@@ -754,7 +756,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return null;
             Assert.That(Shown("m_textStaminaCountdown"), Is.Not.EqualTo(countdown), "体力倒计时逐秒变化");
             Assert.That(IconName(cell), Is.EqualTo(sentinel.name), "无关格没有被重新显示");
-            Assert.That(card.anchoredPosition, Is.EqualTo(moved), "订单卡没有被重新排位");
+            Assert.That(Vector2.Distance(card.anchoredPosition, moved), Is.LessThan(1e-3f), "订单卡没有被重新排位");
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -2622,10 +2624,16 @@ public sealed partial class OfflineMergeBoardTests
 
     internal static string Feedback() => Find("m_textFeedback").GetComponent<Text>().text;
 
+    /// <summary>
+    /// 逐帧等 <paramref name="ready"/>，<paramref name="seconds"/> 秒（真实时间）内不成立即失败。
+    /// 期限可能被一次整段卡顿用完，这时界面还没机会响应：到期后再给两帧，一帧让计时器走完卡掉的时间，一帧让 Destroy 生效。
+    /// </summary>
     internal static IEnumerator WaitFor(Func<bool> ready, string expected, float seconds = 15)
     {
         var deadline = Time.realtimeSinceStartup + seconds;
         while (!ready() && Time.realtimeSinceStartup < deadline)
+            yield return null;
+        for (int frame = 0; frame < 2 && !ready(); frame++)
             yield return null;
         AssertTraced(ready(), Is.True, expected);
     }

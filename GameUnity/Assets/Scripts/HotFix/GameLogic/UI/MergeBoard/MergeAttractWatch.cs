@@ -1,0 +1,119 @@
+using System;
+using System.Collections.Generic;
+using DGame.SharedGameplay;
+
+namespace GameLogic
+{
+    /// <summary>
+    /// 合成吸引的选对与计时：什么时候检查、播哪一对、什么时候停，变化时才通知界面（<see cref="IMergeBoardView.PlayAttract"/>、
+    /// <see cref="IMergeBoardView.StopAttract"/>）。能不能播（可操作、前台、手势、入场）由界面逻辑判断，不能播时调 <see cref="Interrupt"/>。
+    /// “会不会合成”（含格子有没有被表现队列锁定）只用构造时给的判定，与拖动合成提示、松手提交是同一个；
+    /// 状态投影和订单底板由界面逻辑查好传入。
+    /// </summary>
+    internal sealed class MergeAttractWatch
+    {
+        private readonly IMergeBoardView m_view;
+        private readonly Func<IMergeQuery, int, int, bool> m_merges;
+        // 距上次检查累计的秒数。
+        private float m_elapsed;
+        // 下一次取对的序号，只属于这次页面会话。
+        private int m_cursor;
+        // 界面正在播的一对，没有在播为 null。
+        private (int First, int Second)? m_playing;
+        private readonly List<(int First, int Second)> m_priority = new();
+        private readonly List<(int First, int Second)> m_normal = new();
+
+        /// <param name="merges">在给定状态上，把第一个格子拖到第二个格子会不会合成。</param>
+        public MergeAttractWatch(IMergeBoardView view, Func<IMergeQuery, int, int, bool> merges)
+        {
+            m_view = view;
+            m_merges = merges;
+        }
+
+        /// <summary>累计一帧；满 <paramref name="interval"/> 秒时清零并返回真，由界面逻辑接着调 <see cref="Check"/>。</summary>
+        public bool Advance(float deltaSeconds, float interval)
+        {
+            m_elapsed += deltaSeconds;
+            if (m_elapsed < interval)
+                return false;
+
+            m_elapsed = 0;
+            return true;
+        }
+
+        /// <summary>累计清零，再满一个间隔才检查；不影响在播的一对。</summary>
+        public void Restart() => m_elapsed = 0;
+
+        /// <summary>累计清零，并让在播的一对补间复位。</summary>
+        public void Interrupt()
+        {
+            Restart();
+            Stop(false);
+        }
+
+        /// <summary>通知界面停止；没有在播时不通知。<paramref name="immediate"/> 为真时界面直接到终态（关页、恢复、重建），否则补间复位。</summary>
+        public void Stop(bool immediate)
+        {
+            if (m_playing == null)
+                return;
+
+            m_playing = null;
+            m_view.StopAttract(immediate);
+        }
+
+        /// <summary>
+        /// 一次检查：按同一个投影找出全部一对（两格任一方向会合成，无向，显示订单底板的格子不参与），
+        /// 按（小格下标，大格下标）升序排列；任一枚在半遮罩格或是发射器的是优先组合，有优先组合时只播优先组合。
+        /// 在要播的那一级里取游标所指的一对通知界面播放，游标加一；没有可播的一对时游标归零，并停掉还在播的一对。
+        /// </summary>
+        public void Check(IMergeQuery now, MergeRules rules, IReadOnlyList<MergeOrderBadge> badges)
+        {
+            m_priority.Clear();
+            m_normal.Clear();
+            int count = now.Cells.Count;
+            for (int first = 0; first < count; first++)
+            {
+                if (!Attractable(now, badges, first))
+                    continue;
+
+                for (int second = first + 1; second < count; second++)
+                {
+                    if (!IsPair(now, badges, first, second))
+                        continue;
+
+                    bool priority = now.States[first] == CellState.HalfMask || now.States[second] == CellState.HalfMask ||
+                        rules.Pieces[now.Cells[first]].Emitter != null || rules.Pieces[now.Cells[second]].Emitter != null;
+                    (priority ? m_priority : m_normal).Add((first, second));
+                }
+            }
+
+            var pairs = m_priority.Count > 0 ? m_priority : m_normal;
+            if (pairs.Count == 0)
+            {
+                m_cursor = 0;
+                Stop(false);
+                return;
+            }
+
+            int index = m_cursor % pairs.Count;
+            m_cursor = index + 1;
+            m_playing = pairs[index];
+            m_view.PlayAttract(pairs[index].First, pairs[index].Second);
+        }
+
+        /// <summary>状态变了：在播的一对不再成立时停掉，仍成立时不打断。</summary>
+        public void Recheck(IMergeQuery now, IReadOnlyList<MergeOrderBadge> badges)
+        {
+            if (m_playing is { } pair && !IsPair(now, badges, pair.First, pair.Second))
+                Stop(false);
+        }
+
+        // 两格都有棋子且不显示订单底板，任一方向会合成。
+        private bool IsPair(IMergeQuery now, IReadOnlyList<MergeOrderBadge> badges, int first, int second) =>
+            Attractable(now, badges, first) && Attractable(now, badges, second) &&
+            (m_merges(now, first, second) || m_merges(now, second, first));
+
+        private static bool Attractable(IMergeQuery now, IReadOnlyList<MergeOrderBadge> badges, int cell) =>
+            now.Cells[cell] != 0 && !(cell < badges.Count && badges[cell] != MergeOrderBadge.None);
+    }
+}

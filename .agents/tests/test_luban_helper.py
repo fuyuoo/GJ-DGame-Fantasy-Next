@@ -684,6 +684,44 @@ class VerticalLayoutTests(RegistryTestCase):
         _, output = self.run_helper("field", "list", "TbSingle")
         self.assertEqual([f["name"] for f in json.loads(output)], ["Level", "Arr", "Extra"])
 
+    def test_vertical_group_is_blank_unless_given(self):
+        """字段名会被横表推断成 c / s 的，竖表也留空；--fields 或 --groups 给了才写。"""
+        self.write_registry()
+        self.run_helper("table", "add", "TbSingle", "--fields", "Level:int:等级,Name:string:名称:c",
+                        "--input", "single.xlsx", "--vertical")
+        self.run_helper("field", "add", "TbSingle", "Icon", "--type", "string")
+        _, output = self.run_helper("field", "list", "TbSingle")
+        self.assertEqual([(f["name"], f["group"]) for f in json.loads(output)],
+                         [("Level", None), ("Name", "c"), ("Icon", None)])
+
+        self.run_helper("table", "add", "TbOther", "--fields", "Level:int:等级,Name:string:名称:c",
+                        "--input", "other.xlsx", "--groups", "c,s", "--vertical")
+        _, output = self.run_helper("field", "list", "TbOther")
+        self.assertEqual([f["group"] for f in json.loads(output)], ["c,s", "c"])
+
+    def test_vertical_field_update(self):
+        self.write_vertical()
+        before = self.cells("single.xlsx")
+
+        self.run_helper("field", "update", "TbSingle", "Arr", "--group", "")
+        cells = {key: value for key, value in self.cells("single.xlsx").items() if value is not None}
+        self.assertEqual(cells, {key: value for key, value in before.items() if value is not None and key != (5, 4)})
+
+        self.run_helper("field", "update", "TbSingle", "Level", "--new-name", "Lv", "--type", "long",
+                        "--comment", "级", "--group", "s")
+        self.assertEqual([self.cells("single.xlsx").get((3, col)) for col in range(1, 6)], ["Lv", "long", 5, "s", "级"])
+
+        changed = (self.data / "single.xlsx").read_bytes()
+        _, output = self.run_helper("field", "update", "TbSingle", "Missing", "--group", "c")
+        self.assertIn("未找到字段 'Missing'", output)
+        self.assertEqual((self.data / "single.xlsx").read_bytes(), changed)
+
+        # 没有 ##group 列时说明原因，不当成改好了
+        self.write_sheet("single.xlsx", "single", [("##column", "##type", None, "##"), ("Level", "int", 5, "等级")])
+        _, output = self.run_helper("field", "update", "TbSingle", "Level", "--group", "c")
+        self.assertIn("##group", output)
+        self.assertNotIn("已修改", output)
+
 
 class ArrayContinuationTests(RegistryTestCase):
     """数组字段的横向续列：列范围、语言名、整组与按语言列写入。"""

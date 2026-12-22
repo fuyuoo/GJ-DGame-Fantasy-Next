@@ -502,5 +502,77 @@ class GateReuseTests(GateTestCase):
         self.assertIn(f"{ONLINE} SkipCompile", result.calls)
 
 
+class UnitTestReuseTests(GateTestCase):
+    """workflow-unit-tests 的输入相对最近一次真跑没变、工作区干净时引用那一次；否则真跑。"""
+
+    LUBAN = "GameConfig/Tools/LubanTools/Luban.dll"  # 被忽略、git 看不到的输入
+
+    def setUp(self):
+        super().setUp()
+        write_files(self.repo, {".gitignore": "/.agents/runs/\n/GameConfig/Tools/LubanTools/\n",
+                                ".agents/tests/test_a.py": "v1\n", "GameUnity/Assets/Board.cs": "v1\n",
+                                "docs/a.md": "v1\n", self.LUBAN: "v1\n"})
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.count = 0
+        self.first = self.gate()
+        self.assertIn("unittest", self.first.calls)
+
+    def gate(self, **responses):
+        """报告目录改成递增的名字：真实目录名只到秒，同一秒内的几次分不出先后。"""
+        result = super().gate(**responses)
+        run = self.repo / ".agents/runs" / result.report["runId"]
+        self.count += 1
+        run.rename(run.with_name(f"{self.count:04}"))
+        return result
+
+    def commit(self, name, text="v2\n"):
+        write_files(self.repo, {name: text})
+        self.git("add", "-A")
+        self.git("commit", "-qm", name)
+
+    def test_unrelated_changes_cite_the_run_that_really_ran(self):
+        commit = self.git("rev-parse", "HEAD")
+        for name in ("GameUnity/Assets/Board.cs", "docs/a.md"):  # 第二次的引用仍指向真跑的那次
+            self.commit(name)
+            result = self.gate()
+            self.assertNotIn("unittest", result.calls)
+            self.assertEqual(self.status(result, "workflow-unit-tests"), ["passed"])
+            self.assertEqual(result.steps["workflow-unit-tests"]["result"], {
+                "reference": f"引用 {self.first.report['runId']}（{commit}）",
+                "runId": self.first.report["runId"], "commit": commit})
+
+    def test_changed_inputs_or_a_dirty_worktree_run_again(self):
+        for name in (".agents/tests/test_a.py", "GameConfig/luban.conf", "Tools/BuildTools/build.bat",
+                     "GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1", "NewFolder/unknown.txt"):
+            with self.subTest(name):
+                self.commit(name)
+                self.assertIn("unittest", self.gate().calls)
+                self.assertNotIn("unittest", self.gate().calls)
+        self.git("mv", ".agents/tests/test_a.py", "docs/test_a.py")  # 移出输入范围也算改动
+        self.git("commit", "-qm", "move")
+        self.assertIn("unittest", self.gate().calls)
+        write_files(self.repo, {self.LUBAN: "v2\n"})
+        self.assertIn("unittest", self.gate().calls)
+        write_files(self.repo, {"docs/a.md": "uncommitted\n"})
+        self.assertIn("unittest", self.gate().calls)
+
+    def test_a_later_failed_run_is_not_hidden_by_an_older_pass(self):
+        self.commit(".agents/tests/test_a.py")
+        self.assertEqual(self.status(self.gate(unittest=(1, "FAILED (failures=1)\n")), "workflow-unit-tests"), ["failed"])
+        self.git("revert", "--no-edit", "HEAD")
+        self.assertIn("unittest", self.gate().calls)
+
+    def test_a_worktree_edited_during_the_run_is_not_cited(self):
+        self.commit(".agents/tests/test_a.py")
+
+        def edit(run):
+            write_files(self.repo, {"docs/a.md": "during\n"})
+            return 0, "test_x (m.T.test_x) ... ok\n\nRan 1 test in 0.1s\n\nOK\n"
+        self.gate(unittest=edit)
+        self.git("checkout", "docs/a.md")
+        self.assertIn("unittest", self.gate().calls)
+
+
 if __name__ == "__main__":
     unittest.main()

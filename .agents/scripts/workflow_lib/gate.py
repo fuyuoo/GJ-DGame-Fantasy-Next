@@ -9,7 +9,8 @@ import time
 import uuid
 
 from . import checks, worktree_env
-from .core import EDITOR_RULES, WorkflowError, blocked, editor_rules, output_tail, read_json, unity_command
+from .core import (EDITOR_RULES, WorkflowError, blocked, changed_files, editor_rules, output_tail, previous_reports,
+                   read_json, reference, unity_command, workspace_state)
 
 ENV_STEP = "worktree-env"  # 在 worktree 里开跑前的只读环境检查；主 checkout 直接通过
 PLAYMODE_ASSEMBLY = "DGame.MergeBoard.PlayModeTests"
@@ -31,9 +32,8 @@ def verify_gate(run):
         return
     checks.verify(run, "pre-merge")
     if previous:
-        reference = {"reference": f"引用 {previous['runId']}（{previous['commit']}）", **previous}
         for name in REUSABLE_STEPS:
-            run.step(name, lambda: reference)
+            run.step(name, lambda: reference(previous["runId"], previous["commit"]))
         return
     run.step("server-solution-build", lambda: server_build(run))
     deleted_before = deleted_assets(run)
@@ -74,38 +74,17 @@ def check_deleted_assets(run, before):
     return {"deleted": 0}
 
 
-def workspace_state(run):
-    """HEAD and whether the worktree is clean; .agents/runs is ignored, so reports do not dirty it."""
-    try:
-        head = run.execute(["git", "rev-parse", "HEAD"], cwd=run.context.repo)
-        status = run.execute(["git", "status", "--porcelain"], cwd=run.context.repo)
-    except WorkflowError:
-        return {"commit": None, "clean": False}
-    if head.returncode or status.returncode:
-        return {"commit": None, "clean": False}
-    return {"commit": head.stdout.strip(), "clean": not status.stdout.strip()}
-
-
 def reusable_report(run, state):
     """The latest passed gate on a clean tree, if everything changed since then is *.md."""
     if not state["clean"]:
         return None
-    for path in sorted(run.context.runs.glob("*/report.json"), reverse=True):
-        if path.parent == run.path:
-            continue
-        try:
-            data = read_json(path)
-        except WorkflowError:
-            continue
-        result = data.get("result") if isinstance(data, dict) else None
+    for data in previous_reports(run):
+        result = data.get("result")
         if (not isinstance(result, dict) or result.get("profile") != "gate" or not data.get("finishedAt")
                 or data.get("status") != "passed" or not result.get("clean") or not result.get("commit")):
             continue
-        diff = run.execute(["git", "diff", "--name-only", "-z", result["commit"], state["commit"]], cwd=run.context.repo)
-        if diff.returncode:
-            return None
-        changed = [name for name in diff.stdout.split("\0") if name]
-        if all(name.lower().endswith(".md") for name in changed):
+        changed = changed_files(run, result["commit"], state["commit"])
+        if changed is not None and all(name.lower().endswith(".md") for name in changed):
             return {"runId": data["runId"], "commit": result["commit"]}
         return None
     return None

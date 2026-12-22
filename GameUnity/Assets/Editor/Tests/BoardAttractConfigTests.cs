@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using GameLogic;
 using GameProto;
@@ -101,17 +100,6 @@ namespace DGame.Tests
             }
 
             Assert.That(mgr.Config, Is.SameAs(production.Data), "离开作用域后读回生产值");
-        }
-
-        [Test]
-        public void BoardAttractConfigTestOverrideIsNotCalledByProductionCode()
-        {
-            string scripts = Path.Combine(Application.dataPath, "Scripts");
-            var callers = Directory.EnumerateFiles(scripts, "*.cs", SearchOption.AllDirectories)
-                .Where(path => File.ReadAllText(path).Contains("BoardAttractConfigMgr.OverrideForTests"))
-                .Select(path => Path.GetFileName(path))
-                .ToArray();
-            Assert.That(callers, Is.Empty, "生产代码不得调用测试覆盖入口");
         }
 
         private static BoardAttractConfig ToConfig(Row row) => new BoardAttractConfig

@@ -51,3 +51,4 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 开场视频 · 转场无缝化（棋盘开局入场与视频裁短淡出） | [设计](系统/开场视频/设计.md#状态) | [#481](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/481) | 已验收 |
 | 棋盘与生产 · 合成吸引 | [设计](系统/棋盘与生产/设计.md#合成吸引) | [#495](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/495) | 已验收 |
 | Melody Merge · 订单卡换皮 | [设计](系统/Melody%20Merge%20界面换皮/设计.md#订单卡换皮) | [#501](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/501) | 已验收 |
+| 玩家体验小修 · 订单底板、被拒提示音、商城入口与短屏背包 | [棋盘与生产](系统/棋盘与生产/设计.md#棋盘操作手感与声震反馈)、[合成链详情](系统/合成链详情/设计.md#不做)、[界面换皮](系统/Melody%20Merge%20界面换皮/设计.md#背包入口状态与光效) | [#513](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/513) | 规划 |

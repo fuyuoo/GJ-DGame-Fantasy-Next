@@ -91,6 +91,7 @@ namespace GameLogic
     /// 商城和体力不足弹窗不算模态：开着时表现任务、商城结算与自动补位照常。
     /// 本页自己提交的点击发射器、自动补位和拖拽合成按提交前的状态推算反馈意图（<see cref="MergeFeedback"/>），随任务在起飞、回弹时交给界面。
     /// 拒绝声、跳过充能声和前台可见区间里的自然恢复声（<see cref="MergeChargeWatch"/>）当下经 <see cref="IMergeBoardView.Cue"/> 给出。
+    /// 玩家停手时的合成吸引由 <see cref="MergeAttractWatch"/> 选对和计时；这里判断能不能播，并给出“会合成”判定、投影和订单底板。
     /// </summary>
     internal sealed class MergeBoardViewLogic : IDisposable
     {
@@ -162,14 +163,9 @@ namespace GameLogic
         // 前台可见区间里的自然恢复；页面可见且在前台时才观察。
         private readonly MergeChargeWatch m_charges = new();
         private bool m_foreground = true;
-        // 合成吸引：距上次检查累计的秒数；下一次取对的序号（只属于这次页面会话）；界面正在播的一对（没有在播为 null）；
-        // 棋盘格手势进行中（按下到手势结束，含按住不拖）。
-        private float m_attractElapsed;
-        private int m_attractCursor;
-        private (int First, int Second)? m_attractPair;
+        private readonly MergeAttractWatch m_attract;
+        // 棋盘格手势进行中（按下到手势结束，含按住不拖），这期间不播合成吸引。
         private bool m_pressing;
-        private readonly List<(int First, int Second)> m_attractPriority = new();
-        private readonly List<(int First, int Second)> m_attractNormal = new();
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
             IMergePieceDetailConfig detailConfig)
@@ -178,6 +174,7 @@ namespace GameLogic
             m_view = view;
             m_texts = texts;
             m_detail = new MergePieceDetail(detailConfig, texts);
+            m_attract = new MergeAttractWatch(view, Merges);
             m_queue = new MergePresentationQueue(view, (after, item, spawnedLater) =>
             {
                 m_shown.Land(after, item, m_session.Rules, spawnedLater);
@@ -212,7 +209,7 @@ namespace GameLogic
                 data.CanRetry = m_session.CanRetry;
                 m_nextChange = long.MinValue;
                 m_view.Render(data);
-                StopAttract(false);
+                m_attract.Stop(false);
                 return;
             }
 
@@ -316,8 +313,10 @@ namespace GameLogic
                 data.Description = status;
             m_view.Render(data);
             m_idleSubmitDue = true;
-            if (m_attractPair is { } pair && !(CanInteract && IsAttractPair(now, pair.First, pair.Second)))
-                StopAttract(false);
+            if (CanInteract)
+                m_attract.Recheck(now, m_data.OrderBadges);
+            else
+                m_attract.Stop(false);
         }
 
         /// <summary>
@@ -372,7 +371,7 @@ namespace GameLogic
         /// 每帧调用。上一次整体重算（或打开商城）后先判一次空闲提交（每帧最多提交一条）。
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
         /// 到达下一个变化点时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
-        /// （见 <see cref="CheckAttract"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
+        /// （见 <see cref="MergeAttractWatch.Check"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
         /// </summary>
         /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
         /// <param name="attractCheckInterval">合成吸引的检查间隔（秒），由宿主从配置读出。</param>
@@ -381,8 +380,7 @@ namespace GameLogic
         {
             if (m_session.State == null)
             {
-                m_attractElapsed = 0;
-                StopAttract(false);
+                m_attract.Interrupt();
                 return;
             }
 
@@ -396,18 +394,11 @@ namespace GameLogic
             // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束。
             if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle)
             {
-                m_attractElapsed += deltaSeconds;
-                if (m_attractElapsed >= attractCheckInterval)
-                {
-                    m_attractElapsed = 0;
-                    CheckAttract();
-                }
+                if (m_attract.Advance(deltaSeconds, attractCheckInterval))
+                    m_attract.Check(m_session.Project(), m_session.Rules, m_data.OrderBadges);
             }
             else
-            {
-                m_attractElapsed = 0;
-                StopAttract(false);
-            }
+                m_attract.Interrupt();
 
             long now = m_session.LogicalTime;
             if (now == m_shownTime)
@@ -477,8 +468,7 @@ namespace GameLogic
             m_foreground = foreground;
             m_charges.Stop();
             // 被盖住时不再有每帧调用，这里先停。
-            m_attractElapsed = 0;
-            StopAttract(false);
+            m_attract.Interrupt();
         }
 
         /// <summary>
@@ -509,15 +499,14 @@ namespace GameLogic
         public void OnCellPressed()
         {
             m_pressing = true;
-            m_attractElapsed = 0;
-            StopAttract(false);
+            m_attract.Interrupt();
         }
 
         /// <summary>棋盘格手势结束（点按抬起；拖动放下、回源、入包、被中断）：累计清零，再满一个间隔才检查。</summary>
         public void OnGestureEnded()
         {
             m_pressing = false;
-            m_attractElapsed = 0;
+            m_attract.Restart();
         }
 
         /// <summary>商城打开：下一帧判一次空闲提交（货架过期时提交商城结算）。</summary>
@@ -1079,67 +1068,6 @@ namespace GameLogic
         private bool Merges(IMergeQuery now, int source, int target) => !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&
             MergeCellAccess.CanMerge(m_session.Rules, now, source, target);
 
-        /// <summary>
-        /// 合成吸引的一次检查：按同一个投影找出全部一对（两格任一方向会合成，无向，显示订单底板的格子不参与），
-        /// 按（小格下标，大格下标）升序排列；任一枚在半遮罩格或是发射器的是优先组合，有优先组合时只播优先组合。
-        /// 在要播的那一级里取游标所指的一对通知界面播放，游标加一；没有可播的一对时游标归零，并停掉还在播的一对。
-        /// </summary>
-        private void CheckAttract()
-        {
-            m_attractPriority.Clear();
-            m_attractNormal.Clear();
-            var rules = m_session.Rules;
-            var now = m_session.Project();
-            int count = now.Cells.Count;
-            for (int first = 0; first < count; first++)
-            {
-                if (!Attractable(now, first))
-                    continue;
-
-                for (int second = first + 1; second < count; second++)
-                {
-                    if (!IsAttractPair(now, first, second))
-                        continue;
-
-                    bool priority = now.States[first] == CellState.HalfMask || now.States[second] == CellState.HalfMask ||
-                        rules.Pieces[now.Cells[first]].Emitter != null || rules.Pieces[now.Cells[second]].Emitter != null;
-                    (priority ? m_attractPriority : m_attractNormal).Add((first, second));
-                }
-            }
-
-            var pairs = m_attractPriority.Count > 0 ? m_attractPriority : m_attractNormal;
-            if (pairs.Count == 0)
-            {
-                m_attractCursor = 0;
-                StopAttract(false);
-                return;
-            }
-
-            int index = m_attractCursor % pairs.Count;
-            m_attractCursor = index + 1;
-            m_attractPair = pairs[index];
-            m_view.PlayAttract(pairs[index].First, pairs[index].Second);
-        }
-
-        /// <summary>通知界面停止合成吸引；没有在播时不通知。<paramref name="immediate"/> 为真时界面直接到终态（关页、恢复、重建），否则补间复位。</summary>
-        private void StopAttract(bool immediate)
-        {
-            if (m_attractPair == null)
-                return;
-
-            m_attractPair = null;
-            m_view.StopAttract(immediate);
-        }
-
-        /// <summary>合成吸引的一对：两格都有棋子且不显示订单底板，任一方向会合成（无向）。</summary>
-        private bool IsAttractPair(IMergeQuery now, int first, int second) =>
-            Attractable(now, first) && Attractable(now, second) && (Merges(now, first, second) || Merges(now, second, first));
-
-        private bool Attractable(IMergeQuery now, int cell) => now.Cells[cell] != 0 && !HasOrderBadge(cell);
-
-        private bool HasOrderBadge(int cell) =>
-            (uint)cell < (uint)m_data.OrderBadges.Length && m_data.OrderBadges[cell] != MergeOrderBadge.None;
-
         /// <summary>提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。</summary>
         public bool Drag(int source, int target) => Submit(MergeCommand.Drag(source, target), source, target);
 
@@ -1191,7 +1119,7 @@ namespace GameLogic
         public void SkipToLatest()
         {
             PendingBubble = null;
-            StopAttract(true);
+            m_attract.Stop(true);
             m_queue.Skip();
             m_detail.SkipToLatest();
             m_shown.Modal = false;
@@ -1223,7 +1151,7 @@ namespace GameLogic
         public void Dispose()
         {
             PendingBubble = null;
-            StopAttract(true);
+            m_attract.Stop(true);
             m_queue.Dispose();
         }
 

@@ -172,6 +172,8 @@ public sealed partial class OfflineMergeBoardTests
         // 合成后选中在合成目标格：先选中发射器，之后每点一下产出一枚。
         yield return Tap(FB_EMITTER);
         using var commits = new CommitLog(session);
+        // 盖掉整局的 A 组配置：从这里起以正式配置为基础。
+        using var formal = BoardFeedbackConfigMgr.OverrideForTests(null);
         var production = BoardFeedbackConfigMgr.Instance.Settings.Config;
         foreach (var (sound, haptics) in new[] { (false, true), (true, false), (false, false) })
         {
@@ -179,7 +181,7 @@ public sealed partial class OfflineMergeBoardTests
             var config = production.DeepCopy();
             config.SoundEnabled = sound;
             config.HapticsEnabled = haptics;
-            using var scope = MergeFeedbackOutput.OverrideForTests(Feedback(config));
+            using var scope = BoardFeedbackConfigMgr.OverrideForTests(Feedback(config));
             mark = log.Mark();
             int vibrations = log.Vibrations.Count;
             int before = commits.Commits.Count;
@@ -203,7 +205,6 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled($"board-success-feedback-{(sound ? "sound" : "mute")}-{(haptics ? "haptic" : "still")}");
         }
 
-        using var formal = MergeFeedbackOutput.OverrideForTests(null);
         log.Throws = true;
         mark = log.Mark();
         yield return Tap(FB_EMITTER);
@@ -457,7 +458,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return LoadLogin();
         using var log = new FeedbackLog();
-        using var scope = MergeFeedbackOutput.OverrideForTests(settings?.Invoke());
+        using var scope = BoardFeedbackConfigMgr.OverrideForTests(settings?.Invoke());
         yield return OnPointerBoard(session => steps(session, log), ArrangeFeedbackBoard);
     }
 

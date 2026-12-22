@@ -46,16 +46,16 @@
 
 ### 模型
 
-开会话和派子代理按下表传模型与 effort：`start_session` 传 `model`（选择器里的完整 id，如 `claude-opus-5-5`）和 `effort`，Agent 传 `model`（`fable`、`opus`、`sonnet`、`haiku`）和 `effort`。用户手动开的会话以选择器为准，与表不符时提醒，不阻止开工。中断续跑沿用原模型。Codex 不适用。
+开会话和派子代理按下表传模型与 effort：`start_session` 传 `model`（选择器里的完整 id，如 `claude-opus-5-6`）和 `effort`，Agent 传 `model`（`fable`、`opus`、`sonnet`、`haiku`）和 `effort`。用户手动开的会话以选择器为准，与表不符时提醒，不阻止开工。中断续跑沿用原模型。Codex 不适用。
 
 | 会话或环节 | 模型 · effort |
 |---|---|
-| 调度、线主控 | Fable · high |
-| feature-design、repo-maintain 编排者；发布前评审、双轴评审、架构探查子代理 | Opus · high |
-| feature-build 编排者；实现票、评审修复、复盘、就地重构子代理 | Sonnet · high |
-| 上一行的子代理改到共享玩法核心、`GameServer/`、协议或热更打包（HybridCLR、YooAsset、底包冻结） | Opus · high |
-| 前提核对子代理（跑只读脚本回答引用和范围问题） | Sonnet · medium |
-| 只读取数子代理：调度盘点、设计对齐搜旧说法、巡检 | Haiku · medium |
+| 调度、线主控 | Opus 5.6 · medium |
+| feature-design、repo-maintain 编排者；发布前评审、双轴评审、架构探查子代理 | Opus 5.6 · medium |
+| feature-build 编排者；实现票、评审修复、复盘、就地重构子代理 | Opus 5.6 · medium |
+| 上一行的子代理改到共享玩法核心、`GameServer/`、协议或热更打包（HybridCLR、YooAsset、底包冻结） | Opus 5.6 · medium |
+| 前提核对子代理（跑只读脚本回答引用和范围问题） | Opus 5.6 · medium |
+| 只读取数子代理：调度盘点、设计对齐搜旧说法、巡检 | Opus 5.6 · medium |
 
 ## 创意者
 
@@ -63,7 +63,7 @@
 - **grill**：先读[框架设计](../../Books/5-指令同步与客户端表现框架.md)和相关系统的 `设计.md`。首轮核对落位层（共享玩法 / GameLogic 表现 / 服务端 Entity·Hotfix）、所属 Scene、通信方式、是否涉及配置表。“核对到的事实”附依据（`文件:行` 或命令）；“不支持 / 不需要”这类否定结论先在 `.agents/runs/` 跑最小实测。本仓库没有独立的策划、美术和数值技能，grill 同时问清规则、界面和数值。收尾前问能否拆成可各自上线的两个 spec：单票验收超过约 8 条或发布前评审建议拆时默认拆开。
 - **spec**：在 `/to-spec` 模板外固定加一节**影响与取代**：受影响的系统文档（含下游）；被取代的说法，每行“旧说法 → 新说法”；被取代的入口及其全部调用点（含编辑器菜单、Inspector 按钮），每处归到某张票。Implementation Decisions 注明所属技能和红线；验收每行写环境、验证方式与是否必需。
 - **tickets**：切片通常是“协议 → 服务端 Handler → 共享玩法 → 客户端表现”。共享规则加服务端的票与客户端界面还原的票分开：前者用 Headless 固定用例和 MergeAuthority 验收，后者用 PlayMode 和截图。协议导出或 Luban 导表单独成票并前置。需要用户确认或操作的票（草图、手感取舍、装工具、授权改 ProjectSettings 或依赖）排最前，只阻塞依赖其结论的票。改界面脚本或 Prefab 的票带固定验收：`verify --profile commit` 的红线步骤 passed、`CheckBindings` 对本票改动的 Prefab 为空。验收写“某命令无结果”的，起草时先在 HEAD 跑一次。最后一张是**整局验收票**，被其余全部票阻塞；只能在合并门槛里实跑的验收写进 spec 并注明“合并前门槛”。
-- **发布前评审**：派只读子代理，只给两份草稿的路径和这份清单：范围边界、失败情况、数值与开关走 Luban、依赖列全、每条验收可观察可运行、写死的检查命令已在 HEAD 跑过、所需工具与授权在本机现成（不现成的已拆成前置票）、没有单票同时跨“共享规则加服务端”和“客户端界面还原”、只读脚本能回答的未决项已跑出结果、「影响与取代」完整。意见交用户逐条决定。
+- **发布前评审**：派只读子代理，只给两份草稿的路径和这份清单：范围边界、失败情况、数值与开关走 Luban、依赖列全、每条验收可观察可运行、发布脚本 `--dry-run` 已通过（它核对测试过滤片段）、其余写死的检查命令已在 HEAD 跑过、所需工具与授权在本机现成（不现成的已拆成前置票）、没有单票同时跨“共享规则加服务端”和“客户端界面还原”、只读脚本能回答的未决项已跑出结果、「影响与取代」完整。意见交用户逐条决定。
 
 ## 开发者
 
@@ -84,14 +84,22 @@
 1. **位置**：委派给出的 checkout 绝对路径和集成分支，不建分支或 worktree，不 `cd` 到别的 checkout。
 2. **领域**：按 AGENTS.md「技能路由」读领域技能。Unity 操作按 [unity-cli](../../.agents/skills/unity-cli/SKILL.md)，只连本线 Editor（`projectPath` 核对），新 worktree 先跑 `workflow.py worktree-env --apply`；导表按 [luban-dev](../../.agents/skills/luban-dev/SKILL.md) 的 preview → approve → apply；协议按 [fantasy-add-message](../../.agents/skills/fantasy-add-message/SKILL.md) 一次导出两端；取图与截图对比按 dgame-dev [asset-import](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤)。生成产物不手改。
 3. **测试**：写测试前读[编码与评审约定](coding-standards.md#测试约束)。只跑本票受影响的用例，命令见 [验证选择](../../.agents/README.md#验证选择) 和[二合联机验收](../../GameServer/Tests/MergeAuthority/README.md#unity-离线与联机-playmode)；不跑不带过滤的全量。
-4. **改文件与提交**：约定见 [代理的 Shell 与文件约定](../../.agents/README.md#代理的-shell-与文件约定)。只暂存本票文件，中文提交信息带会话要求的署名，不用 `--no-verify`，做完一个能单独通过提交检查的部分就提交。
+4. **改文件与提交**：仓库文件只用 Edit / Write 改，Bash 只往 `.agents/runs/` 写；等后台命令用 `workflow.py wait`，不写 `sleep` 循环；其余见 [代理的 Shell 与文件约定](../../.agents/README.md#代理的-shell-与文件约定)。只暂存本票文件，中文提交信息带会话要求的署名，不用 `--no-verify`，做完一个能单独通过提交检查的部分就提交。
 5. **收尾**：在票下贴证据评论（命令、结果、耗时、偏差、blocked 原因），勾选有证据的验收项。spec 前提被最小实测推翻时停下回报，不照旧实现；本票造成的退化修好再交，修不了就停下回报。本分支改到的模块里的小问题直接修；其余值得处理的问题写进「另行处理」，脚本、CLI、文档的不便写成 `工具摩擦：` 行（附复发次数与代价）。issue 由编排者关闭。
 
 ## 清理者
 
 ### 改进队列
 
-置顶 issue [#466](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/466)，正文是清单，格式与轮空规则写在它的正文里。不属于当前票的改进候选都追加到这里，不各开 issue：证据评论里的「另行处理」与 `工具摩擦：`（feature-build 关票时追加）、双轴评审的纯风格项与判断题、清理者未选的复盘与架构候选、验证中的偶发失败。同一问题已在清单里的只补来源；已有开放 issue 的评论到那条 issue。每次维护收尾逐项给出去向。
+置顶 issue [#466](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/466)，正文是清单，格式与轮空规则写在它的正文里。不属于当前票的改进候选都追加到这里，不各开 issue：证据评论里的「另行处理」与 `工具摩擦：`（feature-build 关票时追加）、双轴评审的纯风格项与判断题、清理者未选的复盘与架构候选、验证中的偶发失败。已有开放 issue 的评论到那条 issue。每次维护收尾逐项给出去向。
+
+每条用命令追加，不手改正文（描述用单引号，里面的反引号才不会被 Shell 执行）：
+
+```bash
+python -X utf8 .agents/scripts/workflow.py queue add --source "#497" --text '<一句描述，含复发次数与代价>'
+```
+
+清单里有疑似同类时它列出候选、不写入、退出码 2：同一问题加 `--same <行号或关键词>`（只给那行补来源，可省略 `--text`），不同问题加 `--new`。`--dry-run` 只预览。
 
 ## 验证与合并门槛
 
@@ -102,7 +110,7 @@
 
 ### 合并门槛
 
-仓库暂无 CI。合并前在同步 `main` 后的 HEAD 上运行 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，结果 passed，或失败项按上面第 3 条归因后判为通过，才合并；blocked 时停下报告。只改 `*.md` 时它引用上次通过的 Unity 步骤。各步骤与判定见 [合并门槛的步骤](../../.agents/README.md#合并门槛的步骤)。
+仓库暂无 CI。合并前在同步 `main` 后的 HEAD 上运行 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，结果 passed，或失败项按上面第 3 条归因后判为通过，才合并；blocked 时停下报告。只改 `*.md` 时它引用上次通过的 Unity 步骤，Python 回归的输入没改时引用上次通过的那一次。各步骤与判定见 [合并门槛的步骤](../../.agents/README.md#合并门槛的步骤)。
 
 ## 开发线
 

@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / ".agents/skills/feature-design/scripts/publish_issues.py"
@@ -140,6 +141,53 @@ class PublishIssuesTests(unittest.TestCase):
     def final_bodies(self, gh, state):
         numbers = [state["spec"], *state["tickets"].values()]
         return {number: gh.bodies[number] for number in numbers}
+
+    def filters(self, *lines):
+        """dry-run 一份正文里含 `lines` 的草稿，仓库换成两个小测试工程；返回退出码与错误输出。"""
+        for name, text in {
+            "GameUnity/Assets/Tests/PlayMode/Offline.Intro.cs": (
+                "public sealed partial class OfflineBoardTests\n{\n    [UnityTest]\n    public IEnumerator IntroHidesThePieces() => Run();\n\n"
+                "    [UnityTest, Explicit(\"手动运行\")]\n    public IEnumerator FrameCostSample() => Run();\n\n"
+                "    private IEnumerator SomeHelperSteps() => null;\n}\n"),
+            "GameClientTests/BoardSnapCases.cs": (
+                "internal static class BoardSnapCases\n{\n    public static (string Name, Action Run)[] All() =>\n    [\n"
+                "        (nameof(SnapPicksTheNearestCell), SnapPicksTheNearestCell)\n    ];\n}\n"),
+        }.items():
+            path = self.dir / "repo" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        self.drafts(spec=SPEC + "\n" + "\n".join(lines) + "\n")
+        with mock.patch.object(self.module, "CHECKOUT", self.dir / "repo"):
+            code, _, err = self.run_script(FakeGh(), "--dry-run")
+        return code, err
+
+    def test_filters_match_existing_names_like_their_runners(self):
+        code, err = self.filters(
+            '命令：`Run-UnityOnline.ps1 -TestFilter "introhides| OfflineBoardTests.Intro |"`',  # 不分大小写，含类名，段两侧去空白
+            "`Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter OfflineBoardTests`",
+            "`dotnet run --project GameClientTests -- --filter SnapPicks`",
+            '占位与别的工具不查：`-TestFilter "<用例名>"`、`-TestFilter` 片段、`test run --filter Nothing`、`tree --filter X_1`')
+        self.assertEqual(code, 0, err)
+
+    def test_filters_without_a_match_are_named_with_their_draft(self):
+        code, err = self.filters(
+            '`Run-UnityOnline.ps1 -TestFilter "Intro|BoardIntro|FrameCost|SomeHelper"`',
+            "`dotnet run --project GameClientTests -- --filter BoardSnap`，`--filter snappicks`")  # 类名不算，区分大小写
+        self.assertEqual(code, 1)
+        for fragment in ("BoardIntro", "FrameCost", "SomeHelper", "BoardSnap", "snappicks"):
+            self.assertIn(f"spec.md（spec）的过滤片段 `{fragment}`", err)
+        self.assertNotIn("`Intro`", err)
+
+    def test_filters_may_name_new_cases_of_this_batch(self):
+        commands = ('`Run-UnityOnline.ps1 -TestFilter "BoardAttract"`',
+                    "`dotnet run --project GameClientTests -- --filter BoardAttract`")
+        self.assertEqual(self.filters(*commands, "- `BoardAttractWaitsForTheIntro`：入场后才播")[0], 0)
+        # 用例类、配置类和 EditMode 用例的名字都不是这两个运行器能匹配到的用例名
+        code, err = self.filters(
+            *commands, "- 新用例组 `BoardAttractRuleCases`，配置读 `BoardAttractRuleConfigMgr`",
+            "- **EditMode**：", "  - `BoardAttractConfigReadsEveryField`：逐字段读回",
+            "- [ ] `AttractWaitsForTheIntro`：入场后才播")
+        self.assertEqual((code, err.count("`BoardAttract`")), (1, 2), err)
 
     def test_publishes_spec_then_tickets_with_blocked_by_labels_and_filled_placeholders(self):
         self.drafts()

@@ -82,7 +82,6 @@ namespace GameLogic
     /// </summary>
     internal sealed class MergeFeedbackOutput : IDisposable
     {
-        private static BoardFeedbackSettings s_testSettings;
         private static long s_sequence;
 
         /// <summary>
@@ -97,16 +96,8 @@ namespace GameLogic
         /// <summary>每次发射产物落地查到的档位（0 为未命中），按发生顺序。</summary>
         internal static event Action<MergeFeedback, int> LandingRecorded;
 
-        /// <summary>受控测试换一份反馈配置（null 为正式配置），返回的作用域释放时换回之前的；用例写 <c>using</c>。</summary>
-        internal static IDisposable OverrideForTests(BoardFeedbackSettings settings)
-        {
-            var scope = new SettingsScope(s_testSettings);
-            s_testSettings = settings;
-            return scope;
-        }
-
         // 正式配置有误时为 null。
-        private static BoardFeedbackSettings Settings => s_testSettings ?? BoardFeedbackConfigMgr.Instance.Settings;
+        private static BoardFeedbackSettings Settings => BoardFeedbackConfigMgr.Instance.Settings;
 
         /// <summary>
         /// 界面反馈入口的兜底：调用发生在会话提交与表现落地的回调里，声音、设备或特效出错只记日志、不抛出，
@@ -345,15 +336,6 @@ namespace GameLogic
             public MergeSoundCause Cause { get; }
             public long Operation { get; }
             public int SoundId { get; }
-        }
-
-        private sealed class SettingsScope : IDisposable
-        {
-            private readonly BoardFeedbackSettings m_previous;
-
-            public SettingsScope(BoardFeedbackSettings previous) => m_previous = previous;
-
-            public void Dispose() => s_testSettings = m_previous;
         }
     }
 }

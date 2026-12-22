@@ -8,6 +8,8 @@ dropped. Placeholders `#SPEC`, `SPECNUM` and `#T<n>` are filled with issue numbe
 `\\SPECNUM`, `\\#T<n>`) keeps the literal text and only drops the backslash. `#T<n>` under `## Blocked by` become
 `gh issue create --blocked-by`. Every issue gets `ready-for-agent`. Numbers go to `published.json` next to the spec
 draft after each creation, so a rerun skips what already exists. All checks run before the first write.
+Test filters written in the drafts (`-TestFilter "A|B"` and GameClientTests `--filter X`) must match an existing test
+name or a new one the drafts name in backquotes.
 Exit codes: 0 done, 1 invalid drafts or a failed `gh` call.
 """
 
@@ -27,6 +29,13 @@ TOKEN = re.compile(r"\\(#SPEC(?![A-Za-z0-9_])|SPECNUM|#T\d+)|#SPEC(?![A-Za-z0-9_
 TICKET = re.compile(r"^# T(\d+)\s+(\S.*)$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 ISSUE_URL = re.compile(r"/issues/(\d+)\s*$")
+CHECKOUT = Path(__file__).resolve().parents[4]
+FILTER = re.compile(r"""(?P<option>-TestFilter|--filter)\s+(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[A-Za-z][\w.]*))""")
+UNITY_TEST = re.compile(r"^\s*\[(?P<attributes>(?:Unity)?Test\b.*)\]\s*\n\s*public [\w.<>]+ (?P<name>\w+)\s*\(", re.M)
+UNITY_CLASS = re.compile(r"^(?:\w+ )*class (\w+)", re.M)  # 顶格的类；这个程序集没有命名空间
+CLIENT_TEST = re.compile(r"\(nameof\((\w+)\),")
+NEW_NAME = re.compile(r"`(?:\w+\.)?([A-Z]\w+)`")
+NOT_A_TEST = re.compile(r"(?:Cases|Tests|Config|Mgr|UI|Component)$")
 
 
 class PublishError(Exception):
@@ -109,8 +118,68 @@ def parse_tickets(path):
     return dict(sorted(tickets.items(), key=lambda item: int(item[0][1:])))
 
 
-def validate(spec_body, tickets, state):
-    errors = []
+def filter_fragments(text):
+    """(`-TestFilter` or `--filter`, fragment) for the two runners checked here; placeholders and other tools are skipped."""
+    for line in text.split("\n"):
+        for match in FILTER.finditer(line):
+            value = (match["double"] or match["single"] or match["bare"] or "").replace("\\|", "|")
+            if match["option"] == "--filter":
+                before = line[:match.start()]
+                command = before.rsplit("`", 1)[-1]
+                # 反引号里只写了 `--filter X` 时，归同一行上最近提到的那条命令。
+                if "GameClientTests" not in (command if command.strip() else before[max(before.rfind("test run"), 0):]):
+                    continue
+            for fragment in value.split("|") if match["option"] == "-TestFilter" else [value]:
+                if re.fullmatch(r"[\w.]+", fragment.strip(), re.A):
+                    yield match["option"], fragment.strip()
+
+
+def new_test_names(text):
+    """Backquoted names of four or more words, except under a line about EditMode, which neither runner covers."""
+    names, editmode = set(), None
+    for line in text.split("\n"):
+        indent = len(line) - len(line.lstrip())
+        if editmode is not None and line.strip() and indent <= editmode:
+            editmode = None
+        if "EditMode" in line and "PlayMode" not in line:
+            editmode = indent
+        if editmode is None:
+            names.update(name for name in NEW_NAME.findall(line)
+                         if len(re.findall(r"[A-Z][a-z0-9]*", name)) >= 4 and not NOT_A_TEST.search(name))
+    return names
+
+
+def existing_test_names():
+    """Names each runner matches against: `Class.Method` in PlayMode without [Explicit], bare case names in GameClientTests."""
+    playmode, client = set(), set()
+    for path in (CHECKOUT / "GameUnity/Assets/Tests/PlayMode").rglob("*.cs"):
+        text = path.read_text(encoding="utf-8-sig")
+        for match in UNITY_TEST.finditer(text):
+            owners = UNITY_CLASS.findall(text, 0, match.start())
+            if owners and "Explicit" not in match["attributes"]:
+                playmode.add(f"{owners[-1]}.{match['name']}")
+    for path in (CHECKOUT / "GameClientTests").glob("*.cs"):
+        client.update(CLIENT_TEST.findall(path.read_text(encoding="utf-8-sig")))
+    return {"-TestFilter": playmode, "--filter": client}
+
+
+def filter_errors(texts):
+    """Fragments no runner would match: Run-UnityOnline.ps1 ignores case, GameClientTests does not."""
+    used = [(owner, option, fragment) for owner, text in texts for option, fragment in filter_fragments(text)]
+    if not used:
+        return []
+    fresh = set().union(*(new_test_names(text) for _, text in texts))
+    known = {option: names | fresh for option, names in existing_test_names().items()}
+    known["-TestFilter"] = {name.lower() for name in known["-TestFilter"]}
+    return [f"{owner}的过滤片段 `{fragment}`（{option}）匹配不到现有用例，也不是草稿里点名的新用例名的一部分"
+            "（新用例名用反引号写全；故意零匹配的写成 <占位>）"
+            for owner, option, fragment in dict.fromkeys(used)
+            if not any((fragment.lower() if option == "-TestFilter" else fragment) in name for name in known[option])]
+
+
+def validate(spec_path, tickets_path, spec_body, tickets, state):
+    errors = filter_errors([(f"{spec_path.name}（spec）", spec_body)]
+                           + [(f"{tickets_path.name}（{key}）", body) for key, (_, body) in tickets.items()])
     texts = [("spec", spec_body)] + [(key, body) for key, (_, body) in tickets.items()]
     for owner, text in texts:
         for ref in sorted({key for key in tokens(text) if key.startswith("T") and key not in tickets}):
@@ -168,7 +237,7 @@ def publish(spec_path, tickets_path, dry_run=False, gh=run_gh):
     state_path = spec_path.parent / "published.json"
     state = (json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file()
              else {"spec": None, "tickets": {}})
-    validate(spec_body, tickets, state)
+    validate(spec_path, tickets_path, spec_body, tickets, state)
     if any(blockers(body) for _, body in tickets.values()) and "--blocked-by" not in gh_call(
             gh, ["issue", "create", "--help"]):
         raise PublishError("当前 gh 的 `issue create` 不支持 --blocked-by（需要 gh ≥ 2.94）")

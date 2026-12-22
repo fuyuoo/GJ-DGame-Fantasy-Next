@@ -211,7 +211,7 @@ public sealed partial class OfflineMergeBoardTests
         };
         foreach (var role in configurations)
         {
-            MergeOrderRoles.OverrideForTests(id => TbMergeOrderConfig.ContainsKey(id) ? null : role);
+            using var scope = MergeOrderRoleConfigMgr.OverrideForTests(id => TbMergeOrderConfig.ContainsKey(id) ? null : role);
             yield return ReopenBoard(session);
             var card = Find("MergeOrder0");
             yield return WaitFor(() => CardRole(card) != null, $"订单卡显示配置 {role.Id} 的角色");
@@ -236,7 +236,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             Id = 9003, SkeletonData = "ani_role_1_SkeletonData", IdleAnimation = "idle_missing", FeedbackAnimation = "xiao"
         };
-        MergeOrderRoles.OverrideForTests(id => id == big.Id ? broken : null);
+        using var scope = MergeOrderRoleConfigMgr.OverrideForTests(id => id == big.Id ? broken : null);
         GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
         yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
         var baseline = OrderRoleRefs();
