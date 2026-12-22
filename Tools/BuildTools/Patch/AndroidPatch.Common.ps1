@@ -12,8 +12,9 @@ $PatchRepo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Pa
 $PatchPublicKeyDefault = Join-Path $PSScriptRoot 'patch-signing.public.xml'
 $PatchPrivateKeyDefault = Join-Path $HOME '.dgame-keystore/dgame-patch-signing.pem'
 $PatchEnvironmentDefault = Join-Path $HOME '.dgame-patch/environments.json'
-# 冻结底包的快照根：Build-InviteAndroid 把底包 DLL 与 snapshot.json 写到 <根>/<底包版本>/。
+# 底包快照根的默认值（环境字段 frozenRoot）：Build-InviteAndroid 把底包 DLL 与 snapshot.json 写到 <根>/<底包版本>/。冒烟底包另用一个根。
 $PatchFrozenRootDefault = Join-Path $HOME '.dgame-patch/frozen'
+$PatchSmokeSuffix = '.smoke'
 # COS 上传密钥只在这个仓库外文件里（键见 $PatchCosKeys），值只由本脚本读进内存。
 $PatchCosEnvDefault = Join-Path $HOME '.dgame-cos/cos.env'
 $PatchCosKeys = @('COS_SECRET_ID', 'COS_SECRET_KEY')
@@ -125,6 +126,7 @@ function Read-PatchEnvironment([string] $File, [string] $Alias) {
         Store = Field $e 'store'
         BuildRoot = ConvertTo-PatchPath "$(Field $e 'buildRoot')"
         Base = ConvertTo-PatchPath "$(Field $e 'base' '')"
+        FrozenRoot = ConvertTo-PatchPath "$(Field $e 'frozenRoot' $PatchFrozenRootDefault)"
         Development = [bool] (Field $e 'development' $false)
         FaultDrill = [bool] (Field $e 'faultDrill' $false)
         StageRoot = ConvertTo-PatchPath "$(Field $doc 'stageRoot' '~/.dgame-patch/stage')"
@@ -152,6 +154,7 @@ function Read-PatchEnvironment([string] $File, [string] $Alias) {
         }
     } else { $problems.Add("store.kind 只支持 local、cos") }
     $problems.AddRange([string[]] @(Test-PatchDirectory $env.BuildRoot 'AssetBundleOutputRoot'))
+    $problems.AddRange([string[]] @(Test-PatchDirectory $env.FrozenRoot 'frozenRoot'))
     if ($env.Store.Kind -eq 'local' -and $env.Store.Root -and $env.BuildRoot -and
         ((Test-PatchInside $env.BuildRoot $env.Store.Root) -or (Test-PatchInside $env.Store.Root $env.BuildRoot))) {
         $problems.Add('发布目录与构建输出目录互相包含：构建清理会波及已发布文件')
@@ -329,12 +332,40 @@ function Get-PatchPlayVersion {
     $script:PatchPlayVersion
 }
 
+# 环境 base 对应的底包快照（<frozenRoot>/<底包版本>/snapshot.json）；底包未冻结或快照不存在时为 $null。
+function Read-PatchBaseSnapshot($Env) {
+    if (-not $Env.Base) { return $null }
+    $file = Join-Path $Env.FrozenRoot "$(Split-Path $Env.Base -Leaf)/snapshot.json"
+    if (Test-Path -LiteralPath $file -PathType Leaf) { Get-Content -LiteralPath $file -Raw | ConvertFrom-Json }
+}
+
+# 宿主应用 ID 取自底包快照（冒烟底包带 .smoke 后缀），不取 ProjectSettings；快照没有时为空，由调用方阻止。
+function Get-PatchHostApplicationId($Env) {
+    $snapshot = Read-PatchBaseSnapshot $Env
+    if ($snapshot -and $snapshot.PSObject.Properties['applicationId']) { "$($snapshot.applicationId)" } else { '' }
+}
+
+# 底包 DLL 快照：逐份核对 snapshot.json 记录的 sha256，AOT 元数据须齐全，应用 ID 须是要打补丁的那个安装包。
+function Read-PatchDllSnapshot([string] $Dir, $Settings, [string] $ApplicationId) {
+    $file = Join-Path $Dir 'snapshot.json'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "底包 DLL 快照不存在：$Dir（底包须用 -PatchEnvironment 构建）" }
+    $info = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    if ($info.applicationId -ne $ApplicationId) { throw "底包快照的应用 ID 为 $($info.applicationId)，本次构建为 ${ApplicationId}：$Dir（冒烟底包的补丁加 -Smoke，正式底包不加）" }
+    foreach ($dll in $info.dlls) {
+        $path = Join-Path $Dir "dll/$($dll.file)"
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-PatchFileSha256 $path) -ne $dll.sha256) { throw "底包 DLL 快照与 snapshot.json 不符：$($dll.file)" }
+    }
+    $missing = @($Settings.AotMeta | Where-Object { "$_$($Settings.BytesExtension)" -notin @($info.dlls.file) })
+    if ($missing) { throw "底包 DLL 快照缺 AOT 元数据：$($missing -join '、')" }
+    $info
+}
+
 # 底包快照记下的 PlayVersion（#291：B2 只换内容不换规则）。返回 Problem 为空表示一致。
-function Test-PatchRuleChange([string] $BaseVersion, [string] $FrozenRoot, [string] $PlayVersion) {
-    $file = Join-Path $FrozenRoot "$BaseVersion/snapshot.json"
+function Test-PatchRuleChange($Env, [string] $PlayVersion) {
+    $BaseVersion = Split-Path $Env.Base -Leaf
     $hint = '确认是 B3 改规则时加 -AllowRuleChange'
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return "规则改动无法核对：底包 $BaseVersion 的快照不存在（$file）；$hint" }
-    $snapshot = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    $snapshot = Read-PatchBaseSnapshot $Env
+    if (-not $snapshot) { return "规则改动无法核对：底包 $BaseVersion 的快照不存在（$(Join-Path $Env.FrozenRoot $BaseVersion)）；$hint" }
     $base = if ($snapshot.PSObject.Properties['playVersion']) { "$($snapshot.playVersion)" } else { '' }
     if (-not $base) { return "规则改动无法核对：底包 $BaseVersion 的快照没有记 playVersion（旧快照）；$hint" }
     if ($base -ne $PlayVersion) { return "规则改动：候选 PlayVersion $PlayVersion 与底包 $BaseVersion 的 $base 不同，B2 只换内容不换规则；$hint" }
@@ -343,7 +374,7 @@ function Test-PatchRuleChange([string] $BaseVersion, [string] $FrozenRoot, [stri
 # 组装清单（不含时间，同一输入得到同样字节，预览与上传可逐字节比对）。
 # 候选 PlayVersion 须与底包快照记下的相同（B2 禁止改规则和存档解释）；B3 改规则时显式 -AllowRuleChange 放行。
 function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [string] $Fault = '', [switch] $AllowDirty,
-    [switch] $AllowRuleChange, [string] $FrozenRoot = $PatchFrozenRootDefault) {
+    [switch] $AllowRuleChange) {
     $problems = [Collections.Generic.List[string]]::new()
     $problems.AddRange([string[]] @($Env.Problems))
     if ($Release -notmatch $PatchReleasePattern) { $problems.Add("发布号 $Release 须匹配 $PatchReleasePattern") }
@@ -371,9 +402,11 @@ function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [st
     }
     $playVersion = Get-PatchPlayVersion
     if ($Env.Base -and -not $AllowRuleChange) {
-        $rule = Test-PatchRuleChange (Split-Path $Env.Base -Leaf) $FrozenRoot $playVersion
+        $rule = Test-PatchRuleChange $Env $playVersion
         if ($rule) { $problems.Add($rule) }
     }
+    $applicationId = Get-PatchHostApplicationId $Env
+    if ($Env.Base -and -not $applicationId) { $problems.Add("底包 $(Split-Path $Env.Base -Leaf) 的快照没有应用 ID，清单写不出宿主（$($Env.FrozenRoot)）") }
 
     $commit = "$(git -C $PatchRepo rev-parse HEAD)"
     if (-not $AllowDirty -and @(git -C $PatchRepo status --porcelain --untracked-files=no).Count -gt 0) { $problems.Add('工作区有未提交改动：清单记录的提交须与构建物同源') }
@@ -386,7 +419,7 @@ function New-PatchPlan($Env, $Settings, [string] $Release, [string] $Source, [st
         release = $Release
         commit = $commit
         host = [ordered]@{
-            client = [ordered]@{ applicationId = $Settings.ApplicationId; bundleVersion = $Settings.BundleVersion; versionCode = $Settings.VersionCode; development = $Env.Development; aotDigest = $aotDigest }
+            client = [ordered]@{ applicationId = $applicationId; bundleVersion = $Settings.BundleVersion; versionCode = $Settings.VersionCode; development = $Env.Development; aotDigest = $aotDigest }
             server = [ordered]@{ commit = $commit; implementation = Get-PatchGit 'GameServer/Server' }
         }
         protocol = [ordered]@{ outer = Get-PatchGit 'GameServer/Tools/ProtocolExport/NetworkProtocol/Outer'; inner = Get-PatchGit 'GameServer/Tools/ProtocolExport/NetworkProtocol/Inner' }
@@ -445,12 +478,15 @@ function Import-PatchProtocol {
         'System.Collections', 'System.Runtime', 'System.Security.Cryptography', 'System.Linq', 'netstandard', 'System.Runtime.Extensions') 3>$null
 }
 
-# 发布端以本环境为“本机”：渠道、环境、包名、应用标识、安装包版本与验签公钥，与清单里 Upload 写下的宿主同源。
+# 发布端以本环境为“本机”：渠道、环境、包名、应用标识（底包快照）、安装包版本与验签公钥，与清单里 Upload 写下的宿主同源。
+# 底包未冻结（base 为空）时没有宿主可比，PatchProtocol 跳过应用标识；配了底包却取不到时报错，不静默放过。
 function New-PatchScope($Env, $Settings) {
     Import-PatchProtocol
+    $applicationId = Get-PatchHostApplicationId $Env
+    if ($Env.Base -and -not $applicationId) { throw "底包 $(Split-Path $Env.Base -Leaf) 的快照不存在或没有应用 ID（$($Env.FrozenRoot)）" }
     $scope = [DGame.Patch.PatchScope]::new()
     $scope.Channel = $Env.Channel; $scope.Environment = $Env.Environment; $scope.PackageName = $Settings.PackageName
-    $scope.ApplicationId = $Settings.ApplicationId; $scope.HostVersion = $Settings.BundleVersion
+    $scope.ApplicationId = $applicationId; $scope.HostVersion = $Settings.BundleVersion
     $scope.PublicKeyXml = Get-Content -LiteralPath $Env.PublicKey -Raw
     $scope
 }

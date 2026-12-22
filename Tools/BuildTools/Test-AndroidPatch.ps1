@@ -63,10 +63,13 @@ try {
     $otherKey = New-Key 'other'
     $build = Join-Path $work 'build'
     $base = New-Sample (Join-Path $work 'base') 'base-r0' 'base'
-    # 底包快照（Build-InviteAndroid 冻结时写）：只记本用例要核对的 playVersion，与候选相同。
+    # 底包快照（Build-InviteAndroid 冻结时写）：只记本用例要核对的应用 ID 与 playVersion（与候选相同）。
+    # 应用 ID 故意与 ProjectSettings 不同：清单宿主只能取自快照。
+    $hostApp = 'com.dgame.test.frozen'
     $frozen = Join-Path $work 'frozen'
     function Set-BaseSnapshot($Snapshot) {
         New-Item -ItemType Directory -Path (Join-Path $frozen 'base-r0') -Force | Out-Null
+        $Snapshot.applicationId = $hostApp
         $Snapshot | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $frozen 'base-r0/snapshot.json') -Encoding utf8NoBOM
     }
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = Get-PatchPlayVersion })
@@ -81,7 +84,7 @@ try {
     function Environment([string] $Channel, $Store, [bool] $Fault = $false, [string] $Main = $sources[0]) {
         if ($Store -is [string]) { $Store = @{ kind = 'local'; path = (Join-Path $work $Store) } }
         [ordered]@{ channel = $Channel; environment = 'invite-test'; main = $Main; fallback = $sources[1]
-            store = $Store; buildRoot = $build; base = $base; development = $false; faultDrill = $Fault }
+            store = $Store; buildRoot = $build; base = $base; frozenRoot = $frozen; development = $false; faultDrill = $Fault }
     }
     function CosStore([string] $Endpoint = $mock.Endpoint) { @{ kind = 'cos'; bucket = 'dgame-patch-1250000000'; region = 'ap-chengdu'; endpoint = $Endpoint } }
     $envFile = Join-Path $work 'environments.json'
@@ -102,10 +105,10 @@ try {
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $envFile
     $qa = Read-PatchEnvironment $envFile 't-qa'
     $store = Get-PatchStore $qa
-    function Plan([string] $Release, [string] $Source = '', $Env = $qa, [string] $Fault = '') { New-PatchPlan $Env $settings $Release $Source $Fault -AllowDirty -FrozenRoot $frozen }
+    function Plan([string] $Release, [string] $Source = '', $Env = $qa, [string] $Fault = '') { New-PatchPlan $Env $settings $Release $Source $Fault -AllowDirty }
     # 客户端视角：测试自己按安装包设置组的 PatchScope，直接调 PatchProtocol（与发布端编译同一份源码）。
     Import-PatchProtocol
-    function Scope([string] $Channel = 'qa', [string] $Key = (Join-Path $work 'test.public.xml'), [string] $App = $settings.ApplicationId) {
+    function Scope([string] $Channel = 'qa', [string] $Key = (Join-Path $work 'test.public.xml'), [string] $App = $hostApp) {
         $s = [DGame.Patch.PatchScope]::new()
         $s.Channel = $Channel; $s.Environment = 'invite-test'; $s.PackageName = $settings.PackageName
         $s.ApplicationId = $App; $s.HostVersion = $settings.BundleVersion; $s.PublicKeyXml = Get-Content -LiteralPath $Key -Raw
@@ -160,10 +163,10 @@ try {
     $d = & $variant 'aot' ; $d2 = New-Sample (Join-Path $work 'v-aot2') 'r-aot2' 'v' 'aot-rebuilt'
     Check 'AOT 元数据与底包不同' (Has (Plan 'r-aot2' $d2).Problems 'AOT 元数据与底包不同*')
     $noBase = $qa.PSObject.Copy(); $noBase.Base = ''
-    Check '底包未冻结时阻止' (Has (New-PatchPlan $noBase $settings 'r1' $s1 -AllowDirty -FrozenRoot $frozen).Problems '底包未冻结*')
+    Check '底包未冻结时阻止' (Has (New-PatchPlan $noBase $settings 'r1' $s1 -AllowDirty).Problems '底包未冻结*')
     Check '普通发布拒绝故障包' (Has (Plan 'r1' '' $qa 'dll-load').Problems '普通发布拒绝故障包*')
     $fault = Read-PatchEnvironment $envFile 't-fault'
-    $pf = New-PatchPlan $fault $settings 'r1' $s1 'dll-load' -AllowDirty -FrozenRoot $frozen
+    $pf = New-PatchPlan $fault $settings 'r1' $s1 'dll-load' -AllowDirty
     Check '演练渠道可带受控故障样例' ($pf.Problems.Count -eq 0 -and $pf.Payload.drill.fault -eq 'dll-load') ($pf.Problems -join '；')
     Check '普通渠道不能开故障演练' (Has (Read-PatchEnvironment $envFile 't-faultqa').Problems '故障演练只能用独立渠道*')
 
@@ -172,7 +175,7 @@ try {
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = 'merge-base-rules' })
     $changed = (Plan 'r1').Problems
     Check '规则与底包不同时阻止，写明两个值' ((Has $changed "规则改动：候选 PlayVersion $play 与底包 base-r0 的 merge-base-rules 不同*") -and (Has $changed '*-AllowRuleChange*')) ($changed -join '；')
-    $allowed = New-PatchPlan $qa $settings 'r1' $s1 -AllowDirty -FrozenRoot $frozen -AllowRuleChange
+    $allowed = New-PatchPlan $qa $settings 'r1' $s1 -AllowDirty -AllowRuleChange
     Check 'B3 显式 -AllowRuleChange 放行' ($allowed.Problems.Count -eq 0) ($allowed.Problems -join '；')
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0' })
     Check '旧快照没有 playVersion 时按无法核对阻止' (Has (Plan 'r1').Problems '规则改动无法核对：底包 base-r0 的快照没有记 playVersion*')
@@ -181,6 +184,47 @@ try {
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = $play })
     Check '规则与底包相同时放行' ((Plan 'r1').Problems.Count -eq 0) ((Plan 'r1').Problems -join '；')
 
+    '== 清单宿主取自底包快照；冒烟底包另用快照根（#450）'
+    Check '清单宿主应用 ID 取自底包快照，不取 ProjectSettings' ($p1.Payload.host.client.applicationId -eq $hostApp -and $settings.ApplicationId -ne $hostApp) $p1.Payload.host.client.applicationId
+    $noApp = $qa.PSObject.Copy(); $noApp.FrozenRoot = Join-Path $work 'frozen-absent'
+    Check '底包快照没有应用 ID 时阻止' (Has (New-PatchPlan $noApp $settings 'r1' $s1 -AllowDirty -AllowRuleChange).Problems '*快照没有应用 ID*')
+    # 正式根与冒烟根里放同名底包的快照，应用 ID 与 DLL 各不相同；脚本在连 Editor 之前就核对快照，用拒绝理由看它读的是哪一份。
+    $smokeRoot = Join-Path $work 'frozen-smoke'
+    foreach ($case in @(@($frozen, 'formal', $settings.ApplicationId), @($smokeRoot, 'smoke', "$($settings.ApplicationId).smoke"))) {
+        New-Item -ItemType Directory -Path (Join-Path $case[0] 'base-s0') -Force | Out-Null
+        [ordered]@{ applicationId = $case[2]; dlls = @([ordered]@{ file = "$($case[1]).bytes"; sha256 = '0' * 64 }) } | ConvertTo-Json -Depth 4 |
+            Set-Content -LiteralPath (Join-Path $case[0] 'base-s0/snapshot.json') -Encoding utf8NoBOM
+    }
+    $smokeBase = New-Sample (Join-Path $work 'base') 'base-s0' 'base'
+    $buildEnvFile = Join-Path $work 'build-environments.json'
+    function BuildEnvironment([string] $Root, [string] $Main = $sources[0]) {
+        $e = Environment $settings.PatchChannel (CosStore) $false $Main
+        $e.environment = $settings.PatchEnvironment; $e.base = $smokeBase; $e.frozenRoot = $Root; $e
+    }
+    [ordered]@{
+        allowedSources = @($sources) + 'http://patch.test.invalid'; stageRoot = (Join-Path $work 'stage'); publicKey = $PatchPublicKeyDefault
+        environments = [ordered]@{
+            'b-smoke' = BuildEnvironment $smokeRoot
+            'b-formal' = BuildEnvironment $frozen
+            'b-shared' = BuildEnvironment '~/.dgame-patch/frozen'
+            'b-http' = BuildEnvironment $smokeRoot 'http://patch.test.invalid'
+        }
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $buildEnvFile
+    function Invoke-Build([string] $Alias, [string[]] $Extra) {
+        $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Build-InviteAndroid.ps1') -Mapping (Join-Path $PSScriptRoot 'Invite/invite.sample.json') -PatchEnvironment $Alias -PatchEnvironmentFile $buildEnvFile -PackageVersion 's1' @Extra 2>&1
+        [pscustomobject]@{ Code = $LASTEXITCODE; Text = (($out | ForEach-Object { "$_" }) -join '') -replace '\s*\|\s*|\s+', '' }
+    }
+    $r = Invoke-Build 'b-smoke' @('-AssetBundlesOnly', '-Smoke')
+    Check '-AssetBundlesOnly -Smoke 读的是冒烟快照' ($r.Code -eq 1 -and $r.Text.Contains('底包DLL快照与snapshot.json不符：smoke.bytes')) "退出码 $($r.Code)"
+    $r = Invoke-Build 'b-formal' @('-AssetBundlesOnly')
+    Check '-AssetBundlesOnly 不带 -Smoke 读的是正式快照' ($r.Code -eq 1 -and $r.Text.Contains('底包DLL快照与snapshot.json不符：formal.bytes')) "退出码 $($r.Code)"
+    $r = Invoke-Build 'b-smoke' @('-AssetBundlesOnly')
+    Check '冒烟底包的补丁漏加 -Smoke 时拒绝' ($r.Code -eq 1 -and $r.Text.Contains("底包快照的应用ID为$($settings.ApplicationId).smoke")) "退出码 $($r.Code)"
+    $r = Invoke-Build 'b-shared' @('-Smoke', '-Preview', '-Output', (Join-Path $work 's1.apk'))
+    Check '冒烟包的快照根与正式快照相同时拒绝' ($r.Code -eq 1 -and $r.Text.Contains('冒烟快照须与正式快照分开')) "退出码 $($r.Code)"
+    $r = Invoke-Build 'b-http' @('-Smoke', '-Preview', '-Output', (Join-Path $work 's1.apk'))
+    Check '出包遇 cos 环境的 http:// 主地址时拒绝' ($r.Code -eq 1 -and $r.Text.Contains('store.kind=cos只接受https://的主地址')) "退出码 $($r.Code)"
+
     '== 地址、版本号与目录'
     $layout = Get-PatchLayout $qa $settings 'r1'
     Check '请求根与 APK 约定一致：<地址>/<projectName>/Android/<渠道>' ($layout.EntryKey -eq "$($settings.ProjectName)/Android/qa/entry.json" -and $layout.ReleaseKey -eq "$($settings.ProjectName)/Android/qa/releases/r1") $layout.ReleaseKey
@@ -188,7 +232,7 @@ try {
     Check '主备地址都在核准来源内，同一组键' ($qa.Problems.Count -eq 0 -and $qa.AllowedSources -contains $qa.Fallback)
     Check '未授权来源的环境被拒绝' (Has (Read-PatchEnvironment $envFile 't-rogue').Problems '未授权来源：*')
     $manual = $settings.PSObject.Copy(); $manual.VersionMode = 1
-    Check '手动版本模式（请求根随版本号变）被拒绝' (Has (New-PatchPlan $qa $manual 'r1' $s1 -AllowDirty -FrozenRoot $frozen).Problems '*手动版本模式*')
+    Check '手动版本模式（请求根随版本号变）被拒绝' (Has (New-PatchPlan $qa $manual 'r1' $s1 -AllowDirty).Problems '*手动版本模式*')
     $slot = (Get-Date).ToString('yyyy-MM-dd') + '-' + ((Get-Date).Hour * 6 + [int][Math]::Floor((Get-Date).Minute / 10))
     Check '同一时间段的自动版本号被拒绝（再次构建不撞号）' (Has (Plan $slot).Problems '*自动时间段号*') $slot
     $d = & $variant 'mismatch'; Rename-Item $d 'r-renamed'
@@ -482,7 +526,7 @@ try {
         $shipped.m_patchPublicKey -eq (Get-Content -LiteralPath $PatchPublicKeyDefault -Raw).Trim()) "$($shipped.m_patchChannel)/$($shipped.m_patchEnvironment)"
 
     '== 命令行入口'
-    $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Preview -Environment t-qa -Release r1 -EnvironmentFile $envFile -FrozenRoot $frozen 2>&1
+    $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Preview -Environment t-qa -Release r1 -EnvironmentFile $envFile 2>&1
     $text = $out -join "`n"
     $params = 'BuildTarget=Android', 'DevelopmentBuild=False', 'PackageVersion=r1', "AssetBundleOutputRoot=$build", 'CopyToBuildAddress=False', 'BuildinFileCopyOption=None', 'OpenOutputDirectory=False'
     Check 'Preview 列出 BuildAssetBundles 参数' (@($params | Where-Object { -not $text.Contains($_) }).Count -eq 0)
@@ -535,14 +579,14 @@ try {
         [ordered]@{
             allowedSources = $real.AllowedSources; stageRoot = (Join-Path $work 'stage'); publicKey = $realPublic
             environments = [ordered]@{ 'qa-cos-test' = [ordered]@{ channel = $real.Channel; environment = $real.Environment; main = $real.Main; fallback = $real.Fallback
-                store = @{ kind = 'cos'; bucket = $real.Store.Bucket; region = $real.Store.Region }; buildRoot = (Join-Path $work 'real-build'); base = $base; development = $false } }
+                store = @{ kind = 'cos'; bucket = $real.Store.Bucket; region = $real.Store.Region }; buildRoot = (Join-Path $work 'real-build'); base = $base; frozenRoot = $frozen; development = $false } }
         } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $realEnvFile
         $t = Read-PatchEnvironment $realEnvFile 'qa-cos-test'
         $tStore = Get-PatchStore $t
         if ((Get-PatchLayout $t $settings '').Prefix -ne "$($settings.ProjectName)/$PatchPlatform/qa-cos-test" -or $t.Problems.Count -gt 0) { throw "真实桶一轮只写 qa-cos-test 前缀：$($t.Problems -join '；')" }
         $release = 'cos-test-' + (Get-Date).ToString('yyyyMMdd-HHmmss')
         New-Sample (Join-Path $work 'real-build') $release 'real' | Out-Null
-        $plan = New-PatchPlan $t $settings $release '' -AllowDirty -FrozenRoot $frozen
+        $plan = New-PatchPlan $t $settings $release '' -AllowDirty
         Check '真实桶样例通过预览' ($plan.Problems.Count -eq 0) ($plan.Problems -join '；')
         $up = Invoke-PatchUpload $plan $tStore $realKey
         Check "Upload：$release 的 $(@($plan.Payload.files).Count) 个版本文件与 release.json 写入，入口不动" ($up.Written -eq @($plan.Payload.files).Count + 1) "新写 $($up.Written)，跳过 $($up.Same)"

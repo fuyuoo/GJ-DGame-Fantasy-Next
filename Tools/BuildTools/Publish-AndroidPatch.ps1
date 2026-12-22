@@ -14,10 +14,9 @@ param(
     [string] $KeyFile = '',
     # 只给本机模拟 COS 端点（store.endpoint）的测试用一次性假密钥；真实桶的密钥只从 ~/.dgame-cos/cos.env 读取。
     [string] $CosEnvFile = '',
-    # Preview、Upload：候选 PlayVersion 默认须与底包快照（<FrozenRoot>/<底包版本>/snapshot.json）记下的相同，B2 不改规则；
+    # Preview、Upload：候选 PlayVersion 默认须与底包快照（环境的 <frozenRoot>/<底包版本>/snapshot.json）记下的相同，B2 不改规则；
     # B3 改规则时显式放行。
-    [switch] $AllowRuleChange,
-    [string] $FrozenRoot = ''
+    [switch] $AllowRuleChange
 )
 
 # Android 整版补丁的签名发布清单（#295）。各步分开执行，每步先说明目标与影响：
@@ -35,7 +34,6 @@ param(
 . (Join-Path $PSScriptRoot 'Patch/AndroidPatch.Common.ps1')
 if (-not $EnvironmentFile) { $EnvironmentFile = $PatchEnvironmentDefault }
 if (-not $KeyFile) { $KeyFile = $PatchPrivateKeyDefault }
-$FrozenRoot = if ($FrozenRoot) { ConvertTo-PatchPath $FrozenRoot } else { $PatchFrozenRootDefault }
 
 if ($Action -eq 'NewKey') {
     $private = ConvertTo-PatchPath $KeyFile
@@ -71,7 +69,7 @@ function Get-CurrentText {
 switch ($Action) {
     'Preview' {
         if (-not $Release) { throw '-Action Preview 需要 -Release' }
-        $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange -FrozenRoot $FrozenRoot
+        $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange
         $p = $plan.Payload
         $layout = $plan.Layout
         '== 补丁发布预览（只读：不上传、不切入口、不用私钥）'
@@ -82,7 +80,7 @@ switch ($Action) {
         "入口          $(Format-PatchUrl $layout.EntryKey)（no-cache，可替换）"
         "版本目录      $(Format-PatchUrl $layout.ReleaseKey)/（不可覆盖，长缓存）"
         "请求文件      $($layout.RequestFiles -join '、')、release.json"
-        "宿主          客户端 $($p.host.client.applicationId) $($p.host.client.bundleVersion)($($p.host.client.versionCode))，Development=$($p.host.client.development)；服务端实现 $($p.host.server.implementation.Substring(0, 10))"
+        "宿主          客户端 $(if ($p.host.client.applicationId) { $p.host.client.applicationId } else { '<底包未冻结>' }) $($p.host.client.bundleVersion)($($p.host.client.versionCode))，Development=$($p.host.client.development)；服务端实现 $($p.host.server.implementation.Substring(0, 10))"
         "协议          Outer $($p.protocol.outer.Substring(0, 10))，Inner $($p.protocol.inner.Substring(0, 10))"
         "规则          $($p.rules.playVersion)（$(if ($AllowRuleChange) { '-AllowRuleChange：不与底包比对' } elseif ($target.Base) { "与底包快照 $(Split-Path $target.Base -Leaf) 比对" } else { '底包未冻结' })）"
         "配置          源表 $($p.config.source.Substring(0, 10))，客户端 Binary $($p.config.clientBinary.Substring(0, 10))（$(@($p.config.files).Count) 张表），服务端 Binary $($p.config.serverBinary.Substring(0, 10))"
@@ -122,7 +120,7 @@ bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
     }
     'Upload' {
         if (-not $Release) { throw '-Action Upload 需要 -Release' }
-        $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange -FrozenRoot $FrozenRoot
+        $plan = New-PatchPlan $target $settings $Release $Source $Fault -AllowRuleChange:$AllowRuleChange
         if ($plan.Problems.Count -gt 0) { '结论          阻止上传'; Write-Problems $plan.Problems; exit 1 }
         $staged = Get-StagePath 'release.payload.json'
         if (-not (Test-Path -LiteralPath $staged)) { '结论          阻止上传：先 -Action Preview'; exit 1 }

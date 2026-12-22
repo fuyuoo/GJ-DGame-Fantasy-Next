@@ -8,7 +8,7 @@ namespace DGame
 {
     /// <summary>
     /// Android 出包时改写 unityLibrary 清单（#299）：关闭系统备份（补丁状态与 GM 档不随备份迁到别的设备），
-    /// 允许明文访问 HTTP 补丁站，并显式声明震动权限（触感走 JNI，不靠 Handheld.Vibrate 引用自动带出）。
+    /// 并显式声明震动权限（触感走 JNI，不靠 Handheld.Vibrate 引用自动带出）。
     /// launcher 清单不写这些属性，Gradle 合并后以这里为准。改写幂等，重复执行结果相同。
     /// </summary>
     public sealed class AndroidManifestPatch : IPostGenerateGradleAndroidProject
@@ -24,7 +24,7 @@ namespace DGame
             string manifest = Path.Combine(path, "src", "main", "AndroidManifest.xml");
             if (!File.Exists(manifest))
             {
-                throw new BuildFailedException($"找不到 unityLibrary 清单，无法写入 allowBackup、明文与震动权限：{manifest}");
+                throw new BuildFailedException($"找不到 unityLibrary 清单，无法写入 allowBackup 与震动权限：{manifest}");
             }
             File.WriteAllText(manifest, Apply(File.ReadAllText(manifest)), new UTF8Encoding(false));
         }
@@ -46,7 +46,6 @@ namespace DGame
             }
 
             SetAndroidAttribute(application, prefix, "allowBackup", "false");
-            SetAndroidAttribute(application, prefix, "usesCleartextTraffic", "true");
             foreach (string permission in Permissions)
             {
                 if (HasPermission(manifest, permission))
