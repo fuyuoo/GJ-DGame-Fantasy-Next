@@ -140,7 +140,7 @@ function Read-PatchEnvironment([string] $File, [string] $Alias) {
         if ($pair[1] -notmatch '^https?://[A-Za-z0-9.-]+(:\d+)?$') { $problems.Add("$($pair[0])须为 http(s)://主机[:端口]，不带路径") }
         elseif ($env.AllowedSources -notcontains $pair[1]) { $problems.Add("未授权来源：$($pair[0])不在 allowedSources") }
     }
-    if (-not $env.Store -or -not $env.Store.PSObject.Properties['kind']) { $problems.Add('缺少 store') }
+    if (-not $env.Store -or -not $env.Store.PSObject.Properties['kind']) { $problems.Add('缺少 store'); $env.Store = $null }
     elseif ($env.Store.kind -eq 'local') {
         $env.Store = [pscustomobject]@{ Kind = 'local'; Root = ConvertTo-PatchPath "$($env.Store.path)" }
         $problems.AddRange([string[]] @(Test-PatchDirectory $env.Store.Root '发布目录'))
@@ -155,7 +155,7 @@ function Read-PatchEnvironment([string] $File, [string] $Alias) {
     } else { $problems.Add("store.kind 只支持 local、cos") }
     $problems.AddRange([string[]] @(Test-PatchDirectory $env.BuildRoot 'AssetBundleOutputRoot'))
     $problems.AddRange([string[]] @(Test-PatchDirectory $env.FrozenRoot 'frozenRoot'))
-    if ($env.Store.Kind -eq 'local' -and $env.Store.Root -and $env.BuildRoot -and
+    if ($env.Store -and $env.Store.Kind -eq 'local' -and $env.Store.Root -and $env.BuildRoot -and
         ((Test-PatchInside $env.BuildRoot $env.Store.Root) -or (Test-PatchInside $env.Store.Root $env.BuildRoot))) {
         $problems.Add('发布目录与构建输出目录互相包含：构建清理会波及已发布文件')
     }

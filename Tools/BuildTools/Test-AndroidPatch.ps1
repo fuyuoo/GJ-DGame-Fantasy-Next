@@ -100,6 +100,8 @@ try {
             't-cos' = Environment 'qa' (CosStore)
             't-cos-http' = Environment 'qa' (CosStore) $false 'http://patch.test.invalid'
             't-cos-remote' = Environment 'qa' (CosStore 'http://192.0.2.30:9000')
+            't-nostore' = Environment 'qa' $null
+            't-nokind' = Environment 'qa' @{ path = (Join-Path $work 'store-y') }
             't-ssh' = Environment 'qa' @{ kind = 'ssh'; alias = 'invite-sample-host'; root = '/srv/dgame-invite/patch' }
         }
     } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $envFile
@@ -357,6 +359,7 @@ try {
     $cos = Read-PatchEnvironment $envFile 't-cos'
     Check 'cos 环境通过校验（https 主备地址、store.endpoint 指向 127.0.0.1）' ($cos.Problems.Count -eq 0) ($cos.Problems -join '；')
     Check '存储类型只认 local、cos，ssh 被拒' (Has (Read-PatchEnvironment $envFile 't-ssh').Problems 'store.kind 只支持 local、cos')
+    foreach ($alias in 't-nostore', 't-nokind') { Check "缺 store 或 store.kind 时列入问题（$alias）" (Has (Read-PatchEnvironment $envFile $alias).Problems '缺少 store') }
     Check 'cos 环境填 http:// 主地址被拒' (Has (Read-PatchEnvironment $envFile 't-cos-http').Problems 'store.kind=cos 只接受 https:// 的主地址')
     Check 'store.endpoint 不是 127.0.0.1 被拒' (Has (Read-PatchEnvironment $envFile 't-cos-remote').Problems 'store.endpoint 只允许*')
     $remote = $cos.PSObject.Copy(); $remote.Store = [pscustomobject]@{ Kind = 'cos'; Bucket = $cos.Store.Bucket; Region = $cos.Store.Region; Endpoint = '' }
