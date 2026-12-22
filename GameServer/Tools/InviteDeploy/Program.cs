@@ -10,6 +10,8 @@ switch (args)
         return DeployConfig.Client(rest);
     case ["check", .. var rest]:
         return DeployConfig.Check(rest);
+    case ["config-compare", .. var rest]:
+        return ConfigCompare.Run(rest);
     case ["play-version", var root]:
         return DeployConfig.PlayVersion(root);
     case ["probe", .. var rest]:
@@ -17,6 +19,6 @@ switch (args)
         return 0;
     default:
         Console.Error.WriteLine(string.Join(Environment.NewLine,
-            DeployConfig.ServerUsage, DeployConfig.ClientUsage, DeployConfig.CheckUsage, DeployConfig.PlayVersionUsage, InviteProbe.Usage));
+            DeployConfig.ServerUsage, DeployConfig.ClientUsage, DeployConfig.CheckUsage, ConfigCompare.Usage, DeployConfig.PlayVersionUsage, InviteProbe.Usage));
         return 2;
 }
