@@ -37,7 +37,7 @@ namespace GameLogic
         // 第几次退避等待：等待期间已经重发过（玩家点重试、重连后又失败）时，旧的等待到点作废。
         private int m_resendWait;
         private bool m_reconnecting;
-        // 正在进行的重连作废，要立即重来。
+        // 正在进行或等着间隔的一轮作废，要立即重来。
         private bool m_restart;
         // 下一轮重连的时刻（真实秒）。
         private double m_nextRoundAt;
@@ -464,7 +464,6 @@ namespace GameLogic
 
             if (!m_reconnecting)
             {
-                // 重新开局途中断线：从重连的第一轮算起。
                 SetStatus(m_client.IsStatusEnter ? EMergeSessionStatus.RecoveryFailed : EMergeSessionStatus.Disconnected);
                 RecoverConnection().Coroutine();
                 return;
@@ -582,11 +581,18 @@ namespace GameLogic
         private void OnConnectionClosed()
         {
             m_connection++;
+            bool justLost = !m_lost;
             m_lost = true;
             if (Status is EMergeSessionStatus.Ready or EMergeSessionStatus.AwaitingCommandRetry)
             {
                 SetStatus(EMergeSessionStatus.Disconnected);
                 RecoverConnection().Coroutine();
+            }
+            // 在原连接上重新开局失败后才断线（在途的开局先以空结果返回，之后才有这个通知）：从断线后的第一轮算起。
+            else if (justLost && Status == EMergeSessionStatus.RecoveryFailed)
+            {
+                m_restart = true;
+                SetStatus(EMergeSessionStatus.Disconnected);
             }
         }
 

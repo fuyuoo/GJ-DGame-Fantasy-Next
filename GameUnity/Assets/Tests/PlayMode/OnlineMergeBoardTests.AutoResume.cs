@@ -153,6 +153,36 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitForConfirmed(online);
     }
 
+    /// <summary>重新开局等回包时心跳超时断线：第一轮重连立即开始，恢复前不显示“网络不稳”，也没有断开提示。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator FailedReopenByDisconnectStartsTheFirstRoundAtOnce() => Run(PlayOnline(DropWhileReopening));
+
+    private static IEnumerator DropWhileReopening(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        online.TamperConfirmation = response => response.Snapshot.Digest = "bad-digest";
+        online.Sending = (_, message) =>
+        {
+            if (message is C2G_OpenMergeRequest)
+                online.Net.Gate.HoldReplies = true;
+        };
+        yield return MergeFirstPair(online, FirstMergeablePair(session));
+        yield return WaitFor(() => !GameClient.Instance.IsStatusEnter, "重新开局途中断线", (float)RPC_DEADLINE_SECONDS);
+        online.Sending = null;
+        online.Net.Gate.HoldReplies = false;
+        var late = After(5);
+        while (session.Status != EMergeSessionStatus.Ready)
+        {
+            Assert.That(late(), Is.False, "5 秒内恢复");
+            Assert.That(Feedback(), Does.Not.Contain("网络不稳"), "第一轮结束前");
+            Assert.That(TipText(), Is.Null, "第一轮结束前没有提示");
+            yield return null;
+        }
+        Assert.That(online.GateLoginAt - online.DisconnectedAt, Is.InRange(0, 0.5), "断线后立即开始第一轮重连");
+        yield return AssertRestoredForReplay(online);
+    }
+
     /// <summary>重新开局回未认证（正好这时邀请被撤销）：断开并重新认证，被拒后回登录页，不在原连接上反复重试。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator FailedReopenByRevocationReturnsToLogin() => Run(PlayOnline(RevokeWhileReopening));
