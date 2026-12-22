@@ -68,7 +68,13 @@ namespace DGame.Patch
         public const string CORRUPT_SUFFIX = ".corrupt";
         /// <summary>已验真的最高代次另存一份，状态文件读坏后仍能拒绝旧入口重放。</summary>
         private const string GENERATION_FILE = "highest-generation";
+        /// <summary>试用凭据：开始试用时写下版本，走到提交时改名为已提交。改名不占新空间，存储写满时也能留下“已启动成功”。</summary>
+        private const string TRIAL_FILE = "trial";
+        private const string TRIAL_COMMITTED_FILE = "trial.committed";
         public const string PART_SUFFIX = ".part";
+
+        /// <summary>启动恢复或提交没能写进磁盘的记录：本进程以它为准，下一次写入成功时一并落盘。</summary>
+        private string m_unsaved;
 
         public PatchStore(string root, PatchScope scope)
         {
@@ -95,6 +101,10 @@ namespace DGame.Patch
 
         private PatchState ReadState()
         {
+            if (m_unsaved != null)
+            {
+                return Parse(m_unsaved);
+            }
             string path = Path.Combine(Root, STATE_FILE);
             if (!File.Exists(path))
             {
@@ -102,33 +112,7 @@ namespace DGame.Patch
             }
             try
             {
-                var data = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
-                var state = new PatchState
-                {
-                    ApplicationId = (string)data["applicationId"],
-                    HostVersion = (string)data["hostVersion"],
-                    HighestGeneration = data.Value<long?>("highestGeneration") ?? 0,
-                    Target = ReadRecord(data["target"]),
-                    Withdrawn = ReadStrings(data["withdrawn"]),
-                    Pending = ReadRecord(data["pending"]),
-                    Trial = ReadRecord(data["trial"]),
-                    Active = ReadRecord(data["active"]),
-                    Previous = ReadRecord(data["previous"]),
-                    Quarantined = ReadStrings(data["quarantined"]),
-                };
-                if (data["lastFailure"] is JObject failure && Enum.TryParse((string)failure["stage"], out PatchStage stage))
-                {
-                    state.LastFailure = new PatchFailureRecord { Stage = stage, Release = (string)failure["release"], Detail = (string)failure["detail"] };
-                }
-                // 换装了别的安装包：待试与试用中的候选是按旧宿主核对的，不再沿用。
-                if (state.ApplicationId != Scope.ApplicationId || state.HostVersion != Scope.HostVersion)
-                {
-                    state.ApplicationId = Scope.ApplicationId;
-                    state.HostVersion = Scope.HostVersion;
-                    state.Pending = null;
-                    state.Trial = null;
-                }
-                return state;
+                return Parse(File.ReadAllText(path, Encoding.UTF8));
             }
             catch (Exception e)
             {
@@ -148,6 +132,37 @@ namespace DGame.Patch
                 }
                 return state;
             }
+        }
+
+        private PatchState Parse(string text)
+        {
+            var data = JObject.Parse(text);
+            var state = new PatchState
+            {
+                ApplicationId = (string)data["applicationId"],
+                HostVersion = (string)data["hostVersion"],
+                HighestGeneration = data.Value<long?>("highestGeneration") ?? 0,
+                Target = ReadRecord(data["target"]),
+                Withdrawn = ReadStrings(data["withdrawn"]),
+                Pending = ReadRecord(data["pending"]),
+                Trial = ReadRecord(data["trial"]),
+                Active = ReadRecord(data["active"]),
+                Previous = ReadRecord(data["previous"]),
+                Quarantined = ReadStrings(data["quarantined"]),
+            };
+            if (data["lastFailure"] is JObject failure && Enum.TryParse((string)failure["stage"], out PatchStage stage))
+            {
+                state.LastFailure = new PatchFailureRecord { Stage = stage, Release = (string)failure["release"], Detail = (string)failure["detail"] };
+            }
+            // 换装了别的安装包：待试与试用中的候选是按旧宿主核对的，不再沿用。
+            if (state.ApplicationId != Scope.ApplicationId || state.HostVersion != Scope.HostVersion)
+            {
+                state.ApplicationId = Scope.ApplicationId;
+                state.HostVersion = Scope.HostVersion;
+                state.Pending = null;
+                state.Trial = null;
+            }
+            return state;
         }
 
         private long ReadGeneration()
@@ -174,6 +189,26 @@ namespace DGame.Patch
             {
                 WriteText(Path.Combine(Root, GENERATION_FILE), state.HighestGeneration.ToString());
             }
+            WriteText(Path.Combine(Root, STATE_FILE), Serialize(state));
+            m_unsaved = null;
+        }
+
+        /// <summary>启动恢复与提交用：写不进去时不打断启动，改动留在本进程，之后任何一次写入成功都会带上它。</summary>
+        private void SaveOrKeep(PatchState state)
+        {
+            try
+            {
+                Save(state);
+            }
+            catch (Exception e)
+            {
+                m_unsaved = Serialize(state);
+                DLogger.Warning($"======== 补丁启动记录没有写入，本次启动先按内存中的记录继续：{e.GetType().Name} {e.Message} ========");
+            }
+        }
+
+        private string Serialize(PatchState state)
+        {
             var data = new JObject
             {
                 ["schema"] = 1,
@@ -193,7 +228,7 @@ namespace DGame.Patch
                     ? null
                     : new JObject { ["stage"] = state.LastFailure.Stage.ToString(), ["release"] = state.LastFailure.Release, ["detail"] = state.LastFailure.Detail },
             };
-            WriteText(Path.Combine(Root, STATE_FILE), data.ToString());
+            return data.ToString();
         }
 
         /// <summary>先写临时文件并落盘再替换，进程退出或断电都只留下旧内容或新内容。</summary>
@@ -273,9 +308,60 @@ namespace DGame.Patch
                 Save(state);
                 return $"候选 {release} 不试用：{problems[0]}";
             }
+            // 先清掉以前的已提交凭据再开始：清不掉就抛出、不试用，免得这次崩溃被旧凭据当成已成功
+            File.Delete(Path.Combine(Root, TRIAL_COMMITTED_FILE));
+            WriteText(Path.Combine(Root, TRIAL_FILE), TrialMark(state.Pending));
             state.Trial = state.Pending;
             Save(state);
             return null;
+        }
+
+        private static string TrialMark(PatchVersionRecord record) => $"{record.Release} {record.ManifestSha256}";
+
+        /// <summary>试用走到了提交：凭据改名。只是改名，写满时也能成；失败只写日志，提交照常进行。</summary>
+        private void MarkTrialCommitted()
+        {
+            try
+            {
+                File.Move(Path.Combine(Root, TRIAL_FILE), Path.Combine(Root, TRIAL_COMMITTED_FILE));
+            }
+            catch (Exception e)
+            {
+                DLogger.Warning($"======== 试用提交凭据没有改名：{e.GetType().Name} {e.Message} ========");
+            }
+        }
+
+        /// <summary>这次试用留有同一版本、同一清单的已提交凭据；读不出按没有算，照旧隔离。</summary>
+        private bool IsTrialCommitted(PatchVersionRecord trial)
+        {
+            try
+            {
+                string path = Path.Combine(Root, TRIAL_COMMITTED_FILE);
+                return File.Exists(path) && File.ReadAllText(path) == TrialMark(trial);
+            }
+            catch (Exception e)
+            {
+                DLogger.Warning($"======== 试用提交凭据无法读取：{e.GetType().Name} {e.Message} ========");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 提交没写进记录的版本后来启动失败：撤掉凭据，隔离即使也写不进去，下次启动仍按试用未完成隔离。撤不掉只写日志，不挡住隔离的写入。
+        /// </summary>
+        private void RevokeTrialCommitted(PatchVersionRecord active)
+        {
+            try
+            {
+                if (IsTrialCommitted(active))
+                {
+                    File.Delete(Path.Combine(Root, TRIAL_COMMITTED_FILE));
+                }
+            }
+            catch (Exception e)
+            {
+                DLogger.Warning($"======== 试用提交凭据没有撤掉：{e.GetType().Name} {e.Message} ========");
+            }
         }
 
         /// <summary>只记下最近一次失败；记录本身写不进去（磁盘满、文件被占用）时只写日志，不盖过原来的失败。</summary>
@@ -295,6 +381,7 @@ namespace DGame.Patch
 
         /// <summary>
         /// 上次试用没走到提交（进程退出、崩溃，或失败没来得及记下）：隔离该版本并作废同号待试，同一个坏包不再试第二次。
+        /// 上次其实已提交、只是没写进记录的（存储写满），补上提交而不隔离。写不进去时本进程照样按结果启动。
         /// 返回被隔离的发布号，没有为空。
         /// </summary>
         public string RecoverInterruptedTrial()
@@ -304,16 +391,22 @@ namespace DGame.Patch
             {
                 return null;
             }
+            if (IsTrialCommitted(state.Trial))
+            {
+                Commit(state);
+                SaveOrKeep(state);
+                return null;
+            }
             string release = state.Trial.Release;
             Quarantine(state, release);
             state.LastFailure = new PatchFailureRecord { Stage = PatchStage.Interrupted, Release = release, Detail = "上次试用没有进入登录页就退出" };
-            Save(state);
+            SaveOrKeep(state);
             return release;
         }
 
         /// <summary>
         /// 本次试用走到登录页且本地规则能装配：一次写入把试用版本转为当前可用、原当前可用转为上个可用。
-        /// 不是本次试用的版本（非试用启动、已失败）不改记录，返回 false。
+        /// 不是本次试用的版本（非试用启动、已失败）不改记录，返回 false。记录写不进去时凭据已改名，下次启动补上提交。
         /// </summary>
         public bool CommitTrial(string release)
         {
@@ -322,6 +415,16 @@ namespace DGame.Patch
             {
                 return false;
             }
+            MarkTrialCommitted();
+            Commit(state);
+            SaveOrKeep(state);
+            return true;
+        }
+
+        /// <summary>试用版本转为当前可用，原当前可用转为上个可用；试用标记、同号待试与失败记录一并清掉。</summary>
+        private static void Commit(PatchState state)
+        {
+            string release = state.Trial.Release;
             if (state.Active == null || state.Active.Release != release)
             {
                 state.Previous = state.Active;
@@ -333,8 +436,6 @@ namespace DGame.Patch
                 state.Pending = null;
             }
             state.LastFailure = null;
-            Save(state);
-            return true;
         }
 
         /// <summary>
@@ -349,6 +450,7 @@ namespace DGame.Patch
                 Quarantine(state, release);
                 if (state.Active != null && state.Active.Release == release)
                 {
+                    RevokeTrialCommitted(state.Active);
                     state.Active = state.Previous;
                     state.Previous = null;
                 }

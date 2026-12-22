@@ -149,6 +149,106 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void InterruptedTrialIsSkippedEvenWhenTheQuarantineCannotBeSaved()
+        {
+            StartTrial();
+            using (LockState())
+            {
+                for (int start = 0; start < 2; start++)
+                {
+                    ExpectBootRecordNotSaved();
+                    var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+                    Assert.That(boot.Release, Is.EqualTo("r1"), "启动不中断，也不再试 r2");
+                    Assert.That(boot.Recovered, Is.EqualTo("r2"));
+                }
+            }
+            Assert.That(m_fx.Store.Load().Trial.Release, Is.EqualTo("r2"), "磁盘上还是旧记录");
+
+            // 同一进程里恢复可写：检查入口的那次写入带上隔离，不再下载 r2。
+            var store = new PatchStore(m_fx.Store.Root, m_fx.Store.Scope);
+            using (LockState())
+            {
+                ExpectBootRecordNotSaved();
+                Assert.That(store.RecoverInterruptedTrial(), Is.EqualTo("r2"));
+            }
+            store.RegisterEntry(m_fx.EntryBytes);
+            AssertQuarantined();
+            Assert.That(Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate));
+        }
+
+        [Test]
+        public void InterruptedTrialIsQuarantinedByTheNextStartThatCanWrite()
+        {
+            StartTrial();
+            using (LockState())
+            {
+                ExpectBootRecordNotSaved();
+                Run(NewProcess().SelectAsync(CancellationToken.None));
+            }
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            AssertQuarantined();
+        }
+
+        [TestCase(0)]
+        [TestCase(3)]
+        public void CommittedVersionSurvivesWhenTheCommitCannotBeSaved(int fullStarts)
+        {
+            var process = StartTrial();
+            using (LockState())
+            {
+                ExpectBootRecordNotSaved();
+                Assert.That(process.Commit(), Is.True);
+                for (int start = 0; start < fullStarts; start++)
+                {
+                    ExpectBootRecordNotSaved();
+                    AssertBootsCommitted();
+                }
+            }
+            AssertBootsCommitted();
+            var state = m_fx.Store.Load();
+            Assert.That(state.Active.Release, Is.EqualTo("r2"), "恢复可写后补上提交");
+            Assert.That(state.Previous.Release, Is.EqualTo("r1"));
+            Assert.That(state.Trial, Is.Null);
+            Assert.That(state.Pending, Is.Null);
+            Assert.That(state.Quarantined, Is.Empty);
+        }
+
+        [Test]
+        public void CommittedVersionThatLaterFailsIsStillQuarantinedWhileNothingCanBeSaved()
+        {
+            var process = StartTrial();
+            using (LockState())
+            {
+                ExpectBootRecordNotSaved();
+                Assert.That(process.Commit(), Is.True);
+                ExpectBootRecordNotSaved();
+                var next = NewProcess();
+                Assert.That(Run(next.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r2"));
+                LogAssert.Expect(LogType.Warning, new Regex("启动失败没有写入记录"));
+                next.Fail(PatchStage.Startup, "受控");
+                ExpectBootRecordNotSaved();
+                Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            }
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            AssertQuarantined();
+        }
+
+        [Test]
+        public void EarlierCommitOfTheSameVersionDoesNotExcuseALaterCrash()
+        {
+            // r2 正常提交过；撤回到 r1 并提交后，再以新代次发布同一个 r2 重新试用，这次没走到提交。
+            Assert.That(StartTrial().Commit(), Is.True);
+            m_fx.SetEntry(2, "r1", action: "withdraw", withdrawn: new[] { "r2" });
+            Assert.That(StartTrialOf("r1", running: "r2").Commit(), Is.True);
+            m_fx.SetEntry(3, "r2");
+            StartTrialOf("r2", running: "r1");
+
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(boot.Recovered, Is.EqualTo("r2"), "旧的提交凭据不算数，照旧隔离");
+            AssertQuarantined();
+        }
+
+        [Test]
         public void DamagedLocalManifestIsRewrittenWithoutAskingToDownloadZeroFiles()
         {
             var preparer = NewCandidate(out var check);
@@ -322,6 +422,48 @@ namespace DGame.Tests
             Assert.That(stage, Is.EqualTo(PatchStage.Write));
             Assert.That(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Download_File_Error_Tips, stage, detail), Does.Contain("（写入）").And.Contain("IOException"));
         }
+
+        /// <summary>r1 可用，r2 已下载并开始试用，还没提交；返回试用的进程，丢下它就是崩溃。</summary>
+        private PatchLaunch StartTrial()
+        {
+            Prepare(NewCandidate(out var check), check);
+            return SelectTrial("r2");
+        }
+
+        private PatchLaunch StartTrialOf(string release, string running)
+        {
+            var preparer = m_fx.NewPreparer(running);
+            Prepare(preparer, Run(preparer.CheckAsync(CancellationToken.None)));
+            return SelectTrial(release);
+        }
+
+        private PatchLaunch SelectTrial(string release)
+        {
+            var process = NewProcess();
+            var boot = Run(process.SelectAsync(CancellationToken.None));
+            Assert.That(boot.IsTrial, Is.True, boot.Reason);
+            Assert.That(boot.Release, Is.EqualTo(release));
+            return process;
+        }
+
+        private void AssertBootsCommitted()
+        {
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r2"), boot.Reason);
+            Assert.That(boot.IsTrial, Is.False);
+            Assert.That(boot.Recovered, Is.Null, "不当成试用未完成");
+        }
+
+        private void AssertQuarantined()
+        {
+            var state = m_fx.Store.Load();
+            Assert.That(state.Quarantined, Does.Contain("r2"));
+            Assert.That(state.Trial, Is.Null);
+            Assert.That(state.Pending, Is.Null);
+            Assert.That(state.Active.Release, Is.EqualTo("r1"));
+        }
+
+        private static void ExpectBootRecordNotSaved() => LogAssert.Expect(LogType.Warning, new Regex("补丁启动记录没有写入.*IOException"));
 
         /// <summary>占住状态文件的临时文件：之后每次保存状态都抛 IOException。</summary>
         private FileStream LockState() =>
