@@ -578,8 +578,9 @@ namespace DGame.Patch
             {
                 return PatchProtocol.ReadVerifiedRelease(File.ReadAllBytes(path), Scope, release);
             }
-            catch (Exception e) when (e is PatchException || IsReadError(e))
+            catch (Exception e)
             {
+                // 读不出、验签不过，或字段名坏了解析抛出别的异常，都算这个版本不完整，不能挡住退回别的版本
                 problems.Add(e.Message);
                 return null;
             }
@@ -681,8 +682,9 @@ namespace DGame.Patch
 
         private PatchState NewState() => new PatchState { ApplicationId = Scope.ApplicationId, HostVersion = Scope.HostVersion };
 
+        /// <summary>读一条版本记录；有记录却没有发布号说明文件坏了，抛出后按状态文件损坏处理。</summary>
         private static PatchVersionRecord ReadRecord(JToken token) => token is JObject data
-            ? new PatchVersionRecord { Release = (string)data["release"], ManifestSha256 = (string)data["manifestSha256"], Generation = data.Value<long?>("generation") ?? 0 }
+            ? new PatchVersionRecord { Release = (string)data["release"] ?? throw new FormatException("版本记录缺发布号"), ManifestSha256 = (string)data["manifestSha256"], Generation = data.Value<long?>("generation") ?? 0 }
             : null;
 
         private static JToken WriteRecord(PatchVersionRecord record) => record == null

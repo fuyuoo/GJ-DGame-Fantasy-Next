@@ -385,6 +385,36 @@ namespace DGame.Tests
             Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r2"), "能读了照常用");
         }
 
+        [TestCase("payload")]
+        [TestCase("signature")]
+        public void AndroidPatchBootFallsBackWhenTheManifestLosesAField(string field)
+        {
+            // 存储静默出错：字段名坏了，但仍是合法 JSON。
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            RenameField(Path.Combine(m_fx.Store.ReleaseDir("r2"), PatchProtocol.MANIFEST_FILE), field);
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"));
+            Assert.That(boot.Reason, Does.Contain("r2 不完整"));
+        }
+
+        [Test]
+        public void AndroidPatchBootStartsBuiltinWhenAStateRecordLosesItsRelease()
+        {
+            m_fx.Install("r1", active: true);
+            string path = Path.Combine(m_fx.Store.Root, "state.json");
+            RenameField(path, "release");
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True, "按状态文件损坏处理，用内置版本");
+            Assert.That(File.Exists(path + PatchStore.CORRUPT_SUFFIX), Is.True, "坏文件改名保留");
+        }
+
+        private static void RenameField(string path, string field)
+        {
+            string text = File.ReadAllText(path);
+            Assert.That(text, Does.Contain($"\"{field}\""));
+            File.WriteAllText(path, text.Replace($"\"{field}\"", $"\"_{field}\""));
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void AndroidPatchBootRepairsTheDamagedActiveVersionAndTriesItAgain(bool commits)
