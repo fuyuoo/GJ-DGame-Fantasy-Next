@@ -23,6 +23,8 @@ namespace GameLogic
         // 第几条 Gate 连接：每次断开后递增，切换通知按连接去重。
         private int m_connection;
         private string m_branch;
+        // 服务器已不认 m_branch（离线期间别的设备开局过两次以上）：换上新分支前都以空分支开局，仍是局内恢复。
+        private bool m_branchClosed;
         // 没同步完的操作的本机文件：积压变过还没存；交给后台写的最大版本；文件可能存在。
         private readonly MergeBacklogStore m_store;
         private bool m_unsaved;
@@ -374,7 +376,7 @@ namespace GameLogic
 
             using var request = C2G_OpenMergeRequest.Create(autoReturn: false);
             request.PlayVersion = PlayVersion;
-            request.PreviousBranch = m_branch ?? string.Empty;
+            request.PreviousBranch = m_branchClosed || m_branch == null ? string.Empty : m_branch;
             request.ReleaseId = LoadedReleaseId;
             request.HostVersion = UnityEngine.Application.version;
             request.ProtocolVersion = MergeVersionCheck.ProtocolVersion;
@@ -401,6 +403,18 @@ namespace GameLogic
                 }
             }
 
+            // 旧分支已被别的设备挤掉：立即以空分支再开一次局，积压照样和快照核对。
+            if (response.Status == MergePlayStatus.BranchClosed && recovering && !m_branchClosed)
+            {
+                m_branchClosed = true;
+                await OpenAsync();
+                return;
+            }
+
+            // 授权失效：断开，下一轮重连时重新认证。
+            if (response.Status == MergePlayStatus.NotAuthenticated)
+                m_client.Disconnect();
+
             if (response.Status != MergePlayStatus.Success || string.IsNullOrWhiteSpace(response.Branch) ||
                 response.Branch == m_branch || !TryReadSnapshot(response, out var confirmed))
             {
@@ -424,6 +438,7 @@ namespace GameLogic
             // 每次打开玩法都用服务器时间重新对时，之后的指令时间从这里按本机单调时钟前进。
             m_clock.Anchor(response.ServerTime, latest);
             m_branch = response.Branch;
+            m_branchClosed = false;
             m_commandTimedOut = false;
             m_lost = m_lostShown = false;
             // 接上了原来的预测就什么都不打断；玩法状态被整体替换时才让界面重建。

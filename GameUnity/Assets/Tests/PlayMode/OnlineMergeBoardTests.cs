@@ -1905,7 +1905,7 @@ public sealed partial class OnlineMergeBoardTests
         private bool m_losing;
         /// <summary>
         /// 受控服务响应模拟邀请撤销：Gate 登录回授权失效（1015），重新认证回账号不存在（1005），
-        /// 指令批次回未认证。真实撤销由服务端 Run-Invite 验证。
+        /// 开局和指令批次回未认证。真实撤销由服务端 Run-Invite 验证。
         /// </summary>
         public bool Revoked;
         /// <summary>含隔离账号口令的日志条数。</summary>
@@ -1918,6 +1918,7 @@ public sealed partial class OnlineMergeBoardTests
         public bool Mismatch { get; private set; }
         public bool? CancelledConnect { get; private set; }
         public bool ReplacementLoggedIn { get; private set; }
+        public bool OtherDeviceLeft { get; private set; }
         /// <summary>收发日志里标为已隐去凭证的报文名。</summary>
         public HashSet<string> Redacted { get; } = new();
         public int Authentications { get; private set; }
@@ -2163,6 +2164,38 @@ public sealed partial class OnlineMergeBoardTests
             ReplacementLoggedIn = response is G2C_LoginResponse { ErrorCode: 0 };
         }
 
+        /// <summary>另一台设备用同一账号登录并开局两次，服务器的分支换两代；可再走一步 <paramref name="command"/>，然后下线。不经过中转。</summary>
+        public async FTask PlayOnAnotherDevice(MergeCommand? command)
+        {
+            await LoginFromAnotherSession(LoginData.Token, LoginData.CurServerInfo.ServerID);
+            string branch = string.Empty;
+            long sequence = 0, time = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                var open = C2G_OpenMergeRequest.Create();
+                open.PlayVersion = BoardSession.Rules.PlayVersion;
+                open.PreviousBranch = branch;
+                open.ReleaseId = OnlineMergeBoardSession.LoadedReleaseId;
+                open.HostVersion = Application.version;
+                open.ProtocolVersion = MergeVersionCheck.ProtocolVersion;
+                using var opened = (G2C_OpenMergeResponse)await m_replacement.Call(open);
+                Assert.That(opened.Status, Is.EqualTo(MergePlayStatus.Success), "另一台设备开局");
+                (branch, sequence, time) = (opened.Branch, opened.Snapshot.ConfirmedSequence, opened.ServerTime);
+            }
+            if (command is { } move)
+            {
+                var batch = C2G_MergeCommandRequest.Create();
+                batch.PlayVersion = BoardSession.Rules.PlayVersion;
+                batch.Branch = branch;
+                batch.Commands.Add(MergeCommandEncoder.Encode(sequence + 1, time, move));
+                using var confirmed = (G2C_MergeCommandResponse)await m_replacement.Call(batch);
+                Assert.That((confirmed.Status, confirmed.Rejections[0]),
+                    Is.EqualTo((MergePlayStatus.Success, (int)MergeRejection.None)), "另一台设备走一步");
+            }
+            m_replacement.Dispose();
+            OtherDeviceLeft = true;
+        }
+
         private void OnCommitted(IMergeBoardSession _, MergeCommitted commit)
         {
             Commits.Add(commit);
@@ -2208,6 +2241,9 @@ public sealed partial class OnlineMergeBoardTests
 
         private void OnSend(Session session, IMessage message)
         {
+            // 只记被测客户端的收发。
+            if (ReferenceEquals(session, m_replacement))
+                return;
             Sending?.Invoke(session, message);
             if (message is C2A_RegisterRequest or C2A_LoginRequest)
             {
@@ -2268,8 +2304,10 @@ public sealed partial class OnlineMergeBoardTests
             }
         }
 
-        private void OnReceive(Session _, IMessage message)
+        private void OnReceive(Session session, IMessage message)
         {
+            if (ReferenceEquals(session, m_replacement))
+                return;
             if (message is A2C_RegisterResponse register)
                 m_registered = register.ErrorCode == 0;
             if (Revoked && message is A2C_LoginResponse revokedLogin)
@@ -2278,6 +2316,8 @@ public sealed partial class OnlineMergeBoardTests
                 revokedGate.ErrorCode = 1015;
             if (Revoked && message is G2C_MergeCommandResponse revokedBatch)
                 revokedBatch.Status = MergePlayStatus.NotAuthenticated;
+            if (Revoked && message is G2C_OpenMergeResponse revokedOpening)
+                revokedOpening.Status = MergePlayStatus.NotAuthenticated;
             if (message is A2C_LoginResponse loginResponse)
             {
                 m_authenticated = loginResponse.ErrorCode == 0;

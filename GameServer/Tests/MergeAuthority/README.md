@@ -173,7 +173,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 每个指标、每个档位各一个文件，重量只覆盖自己那一份：`<指标>-<档位>.txt` 首行是次数、中位数、95 分位、最大值（秒）和量取期间的整机 CPU 平均占用（含其他进程），之后是全部样本和备注；每得到一个样本写一次。指标有 `steps`（落子到确认）、`login`（点“进入游戏”到棋盘可操作）、`switch` 与 `switch-expired`（更换端口并报告网络类型改变，到积压全部确认，授权有效与过期）、`backlog`（首条确认丢失时的积压峰值条数，备注写不点重试多久清空）。量完移走数据并删掉该目录，否则之后的全量门槛也会跑满次数。
 
-联机用例都经中转，`PlayOnline(场景, 档位)` 不传档位时不延迟、不丢包。断网和切网用 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。断线后立即重连，所以断网期间要做操作时先 `online.HoldOffline()`（断开并保持断网），做完再放行。`online.Network` 是客户端看到的网络类型，改了就是切网信号；`online.ClockSkew` 拨快系统时间，配合 `SimulatePause` 模拟后台时长。登录各步的回包：`online.Sending` 在每条消息发出前回调；中转的 `HoldReplies` 扣住全部下行，`LoseReplies()` 让现有连接只收得到断开通知；`online.UseHostName` 改用主机名并替换解析。强退用 `Kill(online)`：丢掉会话，只留那一刻磁盘上的文件（在隔离目录 `online.SaveRoot`），再 `online.Relogin()`；换账号用 `online.UseAccount()`，写档一直失败用 `online.SavesDown`。
+联机用例都经中转，`PlayOnline(场景, 档位)` 不传档位时不延迟、不丢包。断网和切网用 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。断线后立即重连，所以断网期间要做操作时先 `online.HoldOffline()`（断开并保持断网），做完再放行。`online.Network` 是客户端看到的网络类型，改了就是切网信号；`online.ClockSkew` 拨快系统时间，配合 `SimulatePause` 模拟后台时长。登录各步的回包：`online.Sending` 在每条消息发出前回调；中转的 `HoldReplies` 扣住全部下行，`LoseReplies()` 让现有连接只收得到断开通知；`online.UseHostName` 改用主机名并替换解析。强退用 `Kill(online)`：丢掉会话，只留那一刻磁盘上的文件（在隔离目录 `online.SaveRoot`），再 `online.Relogin()`；换账号用 `online.UseAccount()`，写档一直失败用 `online.SavesDown`；另一台设备登录并开局两次（可再走一步）用 `online.PlayOnAnotherDevice`，不经中转、不计入收发记录。
 
 ### 覆盖范围
 
@@ -191,6 +191,6 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 - `SequenceGap` 返回 `ExpectedSequence`。规则拒绝也会持久化并确认序号。一批只写一次存档，写档失败返回 `SaveUnavailable` 且整批不确认，客户端用原序号重发。同一分支内最近 `MaxCommandsPerBatch`（64）条已确认序号重发会返回原确认，批次内已确认的前缀也可安全重发；更早的序号返回 `BranchClosed`，客户端握手后按快照恢复。客户端按分支与确认序号关联待确认记录，忽略迟到的确认。
 - `MergeGame.ComputeStateDigest(confirmedSequence)` 将确认序号、玩法版本和完整玩法状态（存档字节）一起写入摘要。断线后已有棋盘可继续接收本地操作。恢复时校验服务器完整快照，丢失响应可以用同一旧分支重试。客户端先核对已确认前缀，再补发余下原序号。发生逻辑分歧时以服务器快照恢复，从其确认序号的下一号继续。
 - Fantasy 的 `ErrorCode` 表示 RPC 层错误。成功传输后检查业务 `Status`，业务成功时开局与续接读取快照，批次确认读取确认点和摘要。旧分支提交返回 `BranchClosed`。数据库读写失败或 Gate 转发超时、断开时返回 `SaveUnavailable`，客户端保留当前原始待确认指令。
-- 客户端自动续传（#523），都用原序号，期间新操作照常排队：第一次确认超时（8 秒）立即在原连接上重发，同一连接再次超时则断开重连；回错误、`SaveUnavailable` 或确认不完整时按 1、2、4、8、15 秒（之后固定 15 秒）重发，确认成功或点“重试”后从头算；`UnsupportedCommand`、`InvalidSequence` 不重发，重新开局、按快照恢复并提示重做；局内重新开局失败继续自动重连。版本处置、授权被拒和顶号不自动重试。
+- 客户端自动续传（#523），都用原序号，期间新操作照常排队：第一次确认超时（8 秒）立即在原连接上重发，同一连接再次超时则断开重连；回错误、`SaveUnavailable` 或确认不完整时按 1、2、4、8、15 秒（之后固定 15 秒）重发，确认成功或点“重试”后从头算；`UnsupportedCommand`、`InvalidSequence` 不重发，重新开局、按快照恢复并提示重做；局内重新开局失败继续自动重连。离线期间别的设备开局过两次以上时，带旧分支的续接回 `BranchClosed`，客户端立即改以空分支开局，照样核对前缀：对得上接着发，对不上按快照恢复并提示重做；开局回 `NotAuthenticated` 时断开并重新认证。版本处置、授权被拒和顶号不自动重试。
 - 安静重连（#524）：客户端每 0.5 秒看一次系统网络类型，Wi-Fi 与移动网络互变、从无网变为有网，或后台满 5 秒回来时，断开旧连接立即重连。断线后第一轮不等间隔，之后每轮隔 3 秒；重连途中又有信号时放弃这一轮立即重来。握手后已确认前缀一致就接着补发，界面不重建；前缀对不上或有分歧才按快照恢复。
 - 强退后接着同步（#526）：有待确认指令时，`MergeBacklogStore` 把已确认状态、确认点、摘要、玩法版本和指令原文写到 `<persistentDataPath>/Backlog/`，按环境、账号（摘要）和区服分文件，每 0.5 秒合并写一次，切后台和会话释放时立即写完，全部确认后删除。冷登录（`PreviousBranch` 为空）取得快照后先读这个文件，再走和重连相同的前缀核对，余下的在新分支上按原序号发送；对不上、玩法版本不同或文件损坏时放弃。本次登录成功过的口令重新认证又被明确拒绝时删除该账号的文件。

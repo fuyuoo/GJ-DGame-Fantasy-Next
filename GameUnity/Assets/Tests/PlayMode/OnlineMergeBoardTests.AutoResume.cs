@@ -153,6 +153,67 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitForConfirmed(online);
     }
 
+    /// <summary>重新开局回未认证（正好这时邀请被撤销）：断开并重新认证，被拒后回登录页，不在原连接上反复重试。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator FailedReopenByRevocationReturnsToLogin() => Run(PlayOnline(RevokeWhileReopening));
+
+    private static IEnumerator RevokeWhileReopening(OnlineFixture online)
+    {
+        yield return online.Login();
+        var session = online.BoardSession;
+        online.TamperConfirmation = response => response.Snapshot.Digest = "bad-digest";
+        online.Sending = (_, message) => online.Revoked |= message is C2G_OpenMergeRequest;
+        var pair = FirstMergeablePair(session);
+        yield return Drag(pair.Source, pair.Target);
+        yield return ExpectRejected(online, session, "重新开局被拒");
+    }
+
+    /// <summary>
+    /// 断网期间另一台设备登录并开局两次，服务器已不认本机的分支：回来后自动接上。对方没动时接着发积压，对方走过一步时整页恢复并提示重做。
+    /// </summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator OldDeviceRecoversAfterAnotherDeviceOpenedTwice([Values] bool played) =>
+        Run(PlayOnline(online => ReturnToTheOldDevice(online, played)));
+
+    private static IEnumerator ReturnToTheOldDevice(OnlineFixture online, bool played)
+    {
+        yield return LoginWithAnEmptyCell(online);
+        var session = online.BoardSession;
+        byte[] opening = online.OpeningState;
+        int batch = online.Batches.Count, confirmed = online.Commits.Count, restores = online.Restores;
+        var pair = FirstMergeablePair(session);
+        online.HoldOffline();
+        var (at, empty) = FirstMove(session);
+        yield return PlayMove(online, at, empty);
+        yield return PlayMove(online, empty, at);
+        yield return WaitFor(() => BacklogFiles(online).Length == 1, "积压存到本机", 2);
+        online.PlayOnAnotherDevice(played ? MergeCommand.Drag(pair.Source, pair.Target) : null).Coroutine();
+        yield return WaitFor(() => online.OtherDeviceLeft, "另一台设备开局两次后下线", 5);
+
+        online.Net.GoOnline();
+        online.Network = MergeNetworkKind.Mobile;
+        yield return WaitFor(() => session.Status == EMergeSessionStatus.Ready, "旧设备回来后恢复", 5);
+        Assert.That(online.PreviousBranch, Is.Empty, "以空分支开局");
+        Assert.That(session.SavedProgress, Is.Null, "仍是局内恢复，不读本机文件");
+        if (played)
+        {
+            yield return AssertRestoredForReplay(online);
+            Assert.That(online.Restores, Is.EqualTo(restores + 1), "整页恢复");
+            Assert.That(session.State.Cells[pair.Target], Is.EqualTo(pair.Result), "进度是另一台设备的");
+            Assert.That(online.Batches, Has.Count.EqualTo(batch), "对不上的积压没有发出");
+            (at, empty) = FirstMove(session);
+            yield return PlayMove(online, at, empty);
+            yield return WaitForConfirmed(online);
+            yield break;
+        }
+
+        yield return WaitForSynced(online);
+        Assert.That(online.Restores, Is.EqualTo(restores), "没有整页恢复");
+        Assert.That(online.Batches.Skip(batch).SelectMany(item => item.Commands).Select(command => command.Sequence),
+            Is.EqualTo(new[] { confirmed + 1L, confirmed + 2L }), "积压按原序号各发一次");
+        yield return AssertSettledOnce(online, opening);
+    }
+
     /// <summary>真实服务器回“不支持的指令”或“序号不合法”：只发这一次，按快照恢复并提示重做，下一步沿用同一序号照常同步。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator PermanentRejectionRestoresWithoutResending() => Run(PlayOnline(RejectPermanently));
