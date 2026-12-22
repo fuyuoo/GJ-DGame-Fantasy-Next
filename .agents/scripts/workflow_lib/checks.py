@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import re
 import shutil
 import sys
@@ -11,7 +12,8 @@ import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
 from . import python_unused, redlines
-from .core import WorkflowError, blocked, file_hash, read_json, require_success
+from .core import (WorkflowError, blocked, changed_files, digest, file_hash, previous_reports, read_json, reference,
+                   require_success, workspace_state)
 
 # skill-creator is a bundled auxiliary skill used to maintain skills; it is not a
 # DGame routing domain and is intentionally excluded from project skill discovery.
@@ -169,25 +171,66 @@ def solution_inputs(context):
     return {"projects": len(projects), "sources": len(sources)}
 
 
+UNIT_TESTS_STEP = "workflow-unit-tests"
+# Python 回归不读的目录（.agents/tests 里的 REPO 取用处核对）；其余路径，包括以后新增的目录，都算它的输入。
+UNIT_TEST_UNRELATED = ("Books/", "GameClientTests/", "GameHeadless/", "GameServer/", "GameShared/", "GameUnity/", "docs/")
+UNIT_TEST_INPUTS = ("GameServer/Tests/MergeAuthority/",)  # 上面目录里仍算输入的部分
+# 被 git 忽略、diff 看不到的输入：导表用例整份复制 GameConfig。
+UNIT_TEST_LOCAL_INPUTS = ("GameConfig/Tools/LubanTools/**/*", "GameConfig/GenerateTool_Binary/path_define.*")
+
+
+def unit_test_state(run):
+    """What decides whether a run can be cited later: commit, clean worktree, ignored inputs and the interpreter."""
+    repo = run.context.repo
+    local = {path.relative_to(repo).as_posix(): file_hash(path)
+             for pattern in UNIT_TEST_LOCAL_INPUTS for path in repo.glob(pattern) if path.is_file()}
+    return {**workspace_state(run), "local": digest({"python": sys.version, "files": local})}
+
+
+def reusable_unit_tests(run, state):
+    """Reference to the latest run that executed the tests, if it passed and no input changed since; else None."""
+    if not state["clean"]:
+        return None
+    for data in previous_reports(run):
+        for step in data.get("steps", []):
+            result = step.get("result")
+            result = result if isinstance(result, dict) else {}
+            if step.get("name") != UNIT_TESTS_STEP or "reference" in result:
+                continue
+            inputs = result.get("inputs", {})
+            if step["status"] != "passed" or not inputs.get("clean") or inputs["local"] != state["local"]:
+                return None
+            changed = changed_files(run, inputs["commit"], state["commit"])
+            if changed is None or any(name.startswith(UNIT_TEST_INPUTS) or not name.startswith(UNIT_TEST_UNRELATED)
+                                      for name in changed):
+                return None
+            return reference(data["runId"], inputs["commit"])
+    return None
+
+
 def unit_tests(run):
-    result = run.execute([sys.executable, "-m", "unittest", "discover", "-s",
-                          run.context.repo / ".agents" / "tests", "-p", "test_*.py", "-v"],
-                         cwd=run.context.repo, timeout=600)
+    state = unit_test_state(run)
+    cited = reusable_unit_tests(run, state)
+    if cited:
+        return cited
+    result = run.execute([sys.executable, Path(__file__).with_name("unittest_parallel.py"),
+                          run.context.repo / ".agents" / "tests"], cwd=run.context.repo, timeout=600)
     output = result.stdout + result.stderr
     require_success(result, "Workflow unit tests")
     skipped = re.search(r"(?:OK|FAILED)\s*\(.*skipped\s*=\s*(\d+)", output)
     if skipped and int(skipped.group(1)) > 0:
         blocked("Workflow unit suite contains skipped tests; coverage is incomplete.")
-    match = re.search(r"Ran (\d+) tests?", output)
-    if not match or int(match.group(1)) == 0:
+    count = sum(map(int, re.findall(r"^Ran (\d+) tests? in", output, re.M)))
+    if count == 0:
         blocked("Workflow unit suite ran no tests.")
-    count = int(match.group(1))
     # Verbose unittest emits one terminal '... ok' outcome per successful test,
     # including tests with multi-line docstrings. An exit code alone is insufficient.
     outcomes = re.findall(r"\.\.\. ok\s*$", output, re.M)
     if len(outcomes) != count or not re.search(r"^OK\s*$", output, re.M):
         raise WorkflowError("Workflow unit summary disagrees with individual successful outcomes.")
-    return {"tests": count, "passed": len(outcomes), "skipped": 0, "runner": "unittest"}
+    # 运行期间改过文件的结果说不清属于哪个提交，不供引用。
+    state["clean"] = state["clean"] and unit_test_state(run) == state
+    return {"tests": count, "passed": len(outcomes), "skipped": 0, "runner": "unittest", "inputs": state}
 
 
 def dotnet_build(run, target, description, cwd=None, timeout=300):
@@ -245,11 +288,11 @@ def client_logic_tests(run):
 def verify(run, profile):
     run.step("workflow-structure", lambda: structure(run.context))
     if profile == "commit":
-        # 提交前钩子用：不跑单测（约 30 秒），单测留给 pre-push 的 pre-merge 与合并门槛。
+        # 提交前钩子用：不跑单测（约 2 分钟），单测留给 pre-push 的 pre-merge 与合并门槛。
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
         run.step("python-unused", lambda: python_unused.scan(run.context))
         return
-    run.step("workflow-unit-tests", lambda: unit_tests(run))
+    run.step(UNIT_TESTS_STEP, lambda: unit_tests(run))
     if profile == "pre-merge":
         run.step("shared-gameplay-redlines", lambda: redlines.scan(run.context))
         run.step("python-unused", lambda: python_unused.scan(run.context))

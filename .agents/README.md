@@ -73,7 +73,7 @@ python .agents/scripts/workflow.py luban test
 | Profile | 实际阶段 |
 |---|---|
 | commit | 只跑结构检查（`workflow-structure`）、红线扫描（`shared-gameplay-redlines`）与 Python 未用名字检查（`python-unused`），约 2 秒，供提交前钩子使用；不跑 Python 回归。`python-unused` 扫 `.agents/**/*.py`（不含 `runs/`）：未用的导入、全部文件里都没被引用的模块级常量、函数、类逐行报出，口径见 [python_unused.py](scripts/workflow_lib/python_unused.py)；确需保留的在定义行末加 `# unused-ok: <原因>` |
-| docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归 |
+| docs | 自动发现的项目技能的结构、引用与元数据检查，Python 回归（`workflow-unit-tests`，见[Python 回归](#python-回归)） |
 | code | docs 阶段加完整解决方案构建，检查项目源码是否已纳入生成工程 |
 | pre-merge | docs 阶段加红线扫描、Python 未用名字检查、.NET Headless 固定用例和 JSON 回放比较，再脱离 Unity 编译 `MergeAuthority`（它链接客户端的指令编码器源文件），最后编译并运行客户端逻辑测试 `GameClientTests`（链接棋盘页界面逻辑与表现任务队列，用假会话、假界面驱动；任一用例失败即 failed）。改这些逻辑文件后可单独运行 `dotnet run --project GameClientTests [-- --filter <用例名片段>]`。红线规则、扫描范围和能否用 `// redline-ok: <原因>` 豁免见 [redlines.py](scripts/workflow_lib/redlines.py) 的规则表 |
 | gate | 合并门槛：首步 `worktree-env` 只读检查环境（见[新 worktree 的环境](#新-worktree-的环境)），再跑 pre-merge 全部阶段加 `server-solution-build`、`unity-compile`、`unity-editmode`、`unity-playmode-online`、`unity-workspace`；步骤与判定见[合并门槛的步骤](#合并门槛的步骤) |
@@ -85,6 +85,14 @@ Unity 编译和测试直接用上表的 MCP/CLI 命令，按任务影响选择�
 新增 C# 或 asmdef 后需通过 Unity 导入并更新生成工程，旧解决方案构建成功不能证明新文件已编译。Workflow 没有 DGame 专用资源校验阶段，资源地址与导入设置由上表的 Editor 测试检查；场景、Prefab、序列化与视觉任务需另行取得实际证据。
 
 Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编译、测试和写入前确认唯一目标且 ready，查询与轮询可观察 busy，不得同时启动另一条 Editor 操作。断开、目标不唯一或缺少能力时报告具体 blocked 原因，不使用其他工程代替验证。
+
+### Python 回归
+
+`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，约 2 分钟。工作区干净、且它的输入相对最近一次真跑没有改动、那次又是 passed 时，不再跑，记 passed 并写明引用的 run-id 与提交。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除列出的无关目录外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
+
+```powershell
+python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
+```
 
 ### 合并前检查与联机验收
 
@@ -102,11 +110,11 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 6. `unity-playmode-online`：`-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤，需要本机 MongoDB。代码不是第 4 步那一版为 blocked，所以第 4 步与本步之间不能进 Play；出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed。
 7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下已跟踪文件被删为 failed（常见原因见 dgame-dev [asset-import](skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步的同名图）。
 
-第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明引用的 run-id，pre-merge 照跑。
+第 4–6 步每次传新的 `-RunDirectory .agents/runs/merge-authority-<guid>`，期限取 `EditorRules.json`（规则文件缺失或损坏时三步都 blocked），结果带每阶段耗时、轮询、查询失败与到期数。除 `worktree-env` 和编译外，一步失败不阻止后续步骤。整体有 failed 为 failed（退出码 1），否则有 blocked 为 blocked（2）。工作区干净、且与最近一次 passed 门槛的提交相比只改了 `*.md` 时，第 3–7 步记 passed 并写明引用的 run-id；pre-merge 照跑，其中 Python 回归按[自己的规则](#python-回归)引用。
 
 ### 后台命令的等待
 
-Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都一样；子代理结束回复时它启动的后台命令会被终止、也收不到完成通知。所以预计超过 3 分钟的命令（门槛、全量 `Run-UnityOnline.ps1`）用 `run_in_background` 启动，输出重定向到 `.agents/runs/<run-id>/<名>.log` 并追加 `echo exit=$?`，再前台等待，不自建 `sleep` 轮询：
+Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都一样；子代理结束回复时它启动的后台命令会被终止、也收不到完成通知。所以预计超过 3 分钟的命令（门槛、全量 `Run-UnityOnline.ps1`）用 `run_in_background` 启动，输出重定向到 `.agents/runs/<run-id>/<名>.log` 并追加 `echo exit=$?`，再前台等待（Bash 默认 120 秒就超时，这条命令显式给 `timeout` 200000），不自建 `sleep` 轮询：
 
 ```powershell
 python -X utf8 .agents/scripts/workflow.py wait .agents/runs/<run-id>/<名>.log
@@ -124,7 +132,7 @@ python -X utf8 .agents/scripts/git_hooks.py uninstall
 python -X utf8 .agents/scripts/git_hooks.py status
 ```
 
-- `pre-commit` 跑 `verify --profile commit`，`pre-push` 跑 `verify --profile pre-merge`（超过 3 分钟，实测见[开发工具链设计](../docs/design/系统/开发工具链/设计.md)）；都不跑 Unity。非零退出即拦下提交或推送，输出首行是报告目录。
+- `pre-commit` 跑 `verify --profile commit`，`pre-push` 跑 `verify --profile pre-merge`（可能超过 3 分钟，Python 回归能引用时明显更短，实测见[开发工具链设计](../docs/design/系统/开发工具链/设计.md)）；都不跑 Unity。非零退出即拦下提交或推送，输出首行是报告目录。
 - 钩子写在 `git rev-parse --git-path hooks`（已设 `core.hooksPath` 时用它，脚本不改这项配置），带标记行，记录安装时 Python 解释器的绝对路径；换解释器后重新 `install`。
 - 已有不是本脚本写的钩子时 `install` 拒绝覆盖（退出码 2，文件不变）；`uninstall` 只删带标记的钩子。`status` 对两个钩子各报“未安装 / 本脚本安装（解释器路径）/ 其他钩子”。
 - 局限：检查的是工作区而非暂存区，未暂存的无关改动也可能让提交被拦。人可以卸载或自行 `--no-verify`；代理不用 `--no-verify` 绕过。

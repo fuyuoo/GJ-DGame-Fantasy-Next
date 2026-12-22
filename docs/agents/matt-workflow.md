@@ -102,7 +102,7 @@
 
 ### 合并门槛
 
-仓库暂无 CI。合并前在同步 `main` 后的 HEAD 上运行 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，结果 passed，或失败项按上面第 3 条归因后判为通过，才合并；blocked 时停下报告。只改 `*.md` 时它引用上次通过的 Unity 步骤。各步骤与判定见 [合并门槛的步骤](../../.agents/README.md#合并门槛的步骤)。
+仓库暂无 CI。合并前在同步 `main` 后的 HEAD 上运行 `python -X utf8 .agents/scripts/workflow.py verify --profile gate`，结果 passed，或失败项按上面第 3 条归因后判为通过，才合并；blocked 时停下报告。只改 `*.md` 时它引用上次通过的 Unity 步骤，Python 回归的输入没改时引用上次通过的那一次。各步骤与判定见 [合并门槛的步骤](../../.agents/README.md#合并门槛的步骤)。
 
 ## 开发线
 
