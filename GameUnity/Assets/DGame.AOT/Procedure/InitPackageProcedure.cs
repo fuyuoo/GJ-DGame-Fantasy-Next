@@ -41,7 +41,7 @@ namespace Procedure
                     m_resourceModule.BootPackageRoot = boot.PackageRoot;
                     DLogger.Info($"======== 启动版本 {boot.Release}{(boot.IsTrial ? "（试用）" : string.Empty)}：{boot.Reason} ========");
                 }
-                var initOperation = await InitUnderRecoveredNotice(PatchRuntime.Boot?.Recovered,
+                var initOperation = await InitUnderRecoveredNotice(PatchRuntime.Boot?.TakeRecoveredNotice(),
                     () => m_resourceModule.InitPackage(m_resourceModule.DefaultPackageName),
                     () => Time.realtimeSinceStartupAsDouble, () => UniTask.Yield().ToUniTask());
 

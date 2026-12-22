@@ -497,6 +497,32 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void RecoveredNoticeIsShownOnlyOncePerProcess()
+        {
+            StartTrial();
+            var process = NewProcess();
+            var boot = Run(process.SelectAsync(CancellationToken.None));
+            Assert.That(boot.Recovered, Is.EqualTo("r2"));
+            double now = 0;
+            UniTask Frame()
+            {
+                now += 0.25;
+                return UniTask.CompletedTask;
+            }
+            UniTask<InitializationOperation> Init() => UniTask.FromResult<InitializationOperation>(null);
+
+            Run(InitPackageProcedure.InitUnderRecoveredNotice(boot.TakeRecoveredNotice(), Init, () => now, Frame));
+            Assert.That(NoticeText(), Does.Contain("已退回本机版本"));
+
+            // 初始化失败后重试：不再显示，也不再等。
+            now = 0;
+            LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Init_Package_Retry_Tips);
+            Run(InitPackageProcedure.InitUnderRecoveredNotice(Run(process.SelectAsync(CancellationToken.None)).TakeRecoveredNotice(), Init, () => now, Frame));
+            Assert.That(NoticeText(), Is.EqualTo(UpdateUIDefine.Instance.Init_Package_Retry_Tips));
+            Assert.That(now, Is.EqualTo(0));
+        }
+
+        [Test]
         public void FallingBackToTheSecondSourceLogsStageFileAndReasonWithoutTheAddress()
         {
             m_fx.Publish("r2", "b");

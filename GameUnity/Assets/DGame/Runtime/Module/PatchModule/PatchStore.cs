@@ -52,6 +52,17 @@ namespace DGame.Patch
         public bool IsTrial;
         /// <summary>上次没走完试用、本次启动时隔离的版本；没有为空。</summary>
         public string Recovered;
+
+        private bool m_recoveredNoticeTaken;
+
+        /// <summary>取要提示玩家的退回版本；每个进程只给一次，重试初始化时返回空。</summary>
+        public string TakeRecoveredNotice()
+        {
+            string release = m_recoveredNoticeTaken ? null : Recovered;
+            m_recoveredNoticeTaken = true;
+            return release;
+        }
+
         public bool IsBuiltin => PackageRoot == null;
     }
 
