@@ -412,7 +412,7 @@ public sealed partial class OnlineMergeBoardTests
 
     /// <summary>
     /// 联机棋盘的合成反馈（spec #274 BoardSuccessFeedback）：在线合成一次，回弹当帧中震、合成音效实际起播；断网续玩再合成一次，
-    /// 反馈在本地提交当下给出。自动重连补发、服务器确认、之后再断开重连的快照恢复，都没有补播的声音或触感。
+    /// 反馈在本地提交当下给出。自动重连补发、服务器确认、之后再断开重连，都没有补播的声音或触感。
     /// </summary>
     [UnityTest]
     public IEnumerator BoardSuccessFeedbackOnlineNeverReplays() => Run(PlayOnline(FeedbackWithoutReplays));
@@ -454,18 +454,16 @@ public sealed partial class OnlineMergeBoardTests
             "服务器确认的事件与本地预测逐条相同");
         Assert.That(log.CountSince(offline), Is.Zero, "重连恢复、补发与确认没有补播");
 
-        int restores = online.Restores;
-        GameClient.Instance.Disconnect();
-        yield return WaitForRestoredPresentation(online, session, restores);
+        yield return ReconnectWithoutRebuild(online);
         yield return new WaitForSeconds(0.5f);
-        Assert.That(log.CountSince(offline), Is.Zero, "快照恢复没有补播");
+        Assert.That(log.CountSince(offline), Is.Zero, "断开重连没有补播");
         AssertBoard(session.State);
         yield return CaptureSettled("board-success-feedback-online");
     }
 
     /// <summary>
     /// 新账号从顶栏打开商城，在线买一次体力，服务器确认后与本地预测一致。断网续玩中再买一次，按配置即时扣钻，
-    /// 自动重连恢复时商城关闭，补发得到确认后服务端状态与本地一致（#198）。
+    /// 自动重连后商城仍开着，补发得到确认后服务端状态与本地一致（#198）。
     /// </summary>
     [UnityTest]
     public IEnumerator ShopStaminaPurchaseIsConfirmedByTheServer() => Run(PlayOnline(BuyStaminaOnline));
@@ -493,7 +491,7 @@ public sealed partial class OnlineMergeBoardTests
     }
 
     [UnityTest]
-    public IEnumerator StaminaPopupClosesOnCorrectionAndReconnect() => Run(PlayOnline(RestoreStaminaPopup));
+    public IEnumerator StaminaPopupClosesOnCorrectionButNotOnReconnect() => Run(PlayOnline(RestoreStaminaPopup));
 
     private static IEnumerator RestoreStaminaPopup(OnlineFixture online)
     {
@@ -519,17 +517,22 @@ public sealed partial class OnlineMergeBoardTests
             var popup = Find(nameof(MergeStaminaPopupUI));
             var cover = Find(popup, "Bigbg_cover");
             var glow = Find(popup, "fx_shop_diamond_glow");
-            int restores = online.Restores;
             if (correction)
+            {
+                int restores = online.Restores;
                 Release(ref online.HeldConfirmation);
+                yield return WaitForRestoredPresentation(online, session, restores);
+                yield return null;
+                Assert.That(online.Restores, Is.EqualTo(restores + 1));
+                Assert.That(popup == null && cover == null && glow == null, Is.True, "弹窗、遮罩与光效一起销毁");
+                Assert.That(GameModule.UIModule.GetWindow<MergeStaminaPopupUI>(), Is.Null);
+            }
             else
-                GameClient.Instance.Disconnect();
-            yield return WaitForRestoredPresentation(online, session, restores);
-            yield return null;
-            Assert.That(online.Restores, Is.EqualTo(restores + 1));
-            Assert.That(session.NeedsReplay, Is.EqualTo(correction), "摘要冲突纠正与正常重连分别恢复");
-            Assert.That(popup == null && cover == null && glow == null, Is.True, "弹窗、遮罩与光效一起销毁");
-            Assert.That(GameModule.UIModule.GetWindow<MergeStaminaPopupUI>(), Is.Null);
+            {
+                yield return ReconnectWithoutRebuild(online);
+                Assert.That(popup.activeInHierarchy && cover.activeInHierarchy && glow.activeInHierarchy, Is.True, "没有分歧，弹窗还开着");
+            }
+            Assert.That(session.NeedsReplay, Is.EqualTo(correction), "摘要冲突才需要重做");
             Assert.That(online.Commits.Count(item => item.Command.Kind == MergeCommandType.BuyStamina), Is.EqualTo(1));
             Assert.That((session.State.Stamina, session.State.Diamond, session.State.StaminaFreeUsed), Is.EqualTo(paid));
             AssertTopBar(session.State);
@@ -804,8 +807,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitForIdle();
         yield return PutBubble(session, cell);
         yield return online.AssertConfirmedAsPredicted("收取金币并放入下一个气泡");
-        GameClient.Instance.Disconnect();
-        yield return WaitForRestoredPresentation(online, session, 0);
+        yield return ReconnectWithoutRebuild(online);
         yield return Tap(cell);
         yield return ClickDetailButton(Find("m_btnPopBubble"));
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
@@ -944,7 +946,7 @@ public sealed partial class OnlineMergeBoardTests
 
     /// <summary>
     /// 断网续玩两次合成；重连时拒绝摘要损坏的快照，过期凭证静默重新认证，再一批补发；
-    /// 之后生产、GM 气泡与领取、处置与背包、换天各段都先断开、重连后一批补发；最后重连恢复的提示在点扩容后消失。
+    /// 之后生产、GM 气泡与领取、处置与背包、换天各段都先断开、重连后一批补发；最后没有积压时断开重连，没有恢复提示。
     /// </summary>
     private static IEnumerator ReconnectAndResend(OnlineFixture online)
     {
@@ -988,11 +990,10 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(batches[0].Times, Is.Ordered, "补发保留每条指令提交时的逻辑时间，先后不乱");
         yield return PlayRestOfTheDay(online, offline: true);
 
-        // 快照恢复提示（spec #109 Q10）：没有积压时断开重连，恢复后说明栏是恢复提示；不点格子、只在背包面板点扩容，提示就消失。
-        int recoveries = online.Recoveries;
-        GameClient.Instance.Disconnect();
-        yield return WaitFor(() => online.Recoveries == recoveries + 1 && Feedback() == G.R(Texts.Restored),
-            "重连恢复后说明栏为恢复提示");
+        // 没有积压时断开重连：说明栏回到原来的文字，没有恢复提示。
+        string feedback = Feedback();
+        yield return ReconnectWithoutRebuild(online);
+        Assert.That(Feedback(), Is.EqualTo(feedback), "没有恢复提示");
         // 订单角色（#316）：重连恢复后按当前订单显示，没有残留的反馈。
         AssertNoRoleFeedbackLeft("重连恢复后");
         yield return WaitForVisibleOrderRoles("重连恢复后");
@@ -1000,7 +1001,6 @@ public sealed partial class OnlineMergeBoardTests
         yield return Click(Find("m_btnBag"));
         yield return WaitFor(() => Exists("MergeBagSlot0"), "打开背包面板");
         yield return Click(BagSlot(session.State.BackpackCapacity, "m_btnExpand").gameObject);
-        Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.Restored)), "点扩容后恢复提示消失");
         yield return Click(Find("m_btnCloseBag"));
         yield return WaitFor(() => online.Confirmed == online.Commits.Count, "扩容得到服务器确认", 60);
     }
@@ -1208,14 +1208,16 @@ public sealed partial class OnlineMergeBoardTests
 
         // 断网续玩：断开后移动一枚棋子，留在本地等待补发；自动重连恢复后一批补发并得到确认。
         int restores = online.Restores;
+        int recoveries = online.Recoveries;
         online.HoldOffline();
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         var move = FirstMove(session);
         yield return Drag(move.Source, move.Target);
         Assert.That(Feedback(), Does.Contain("待同步 1"), "断网期间的指令留在本地等待补发");
         online.Net.GoOnline();
-        yield return WaitForRestoredPresentation(online, session, restores);
+        yield return WaitForReconnected(online, recoveries);
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0, "重连后补发得到服务器确认", 60);
+        Assert.That(online.Restores, Is.EqualTo(restores), "没有分歧，不整页恢复");
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝");
         AssertServerMatchesPrediction(session, online.ConfirmedState, "断网续玩补发后的状态与本地预测相同");
         AssertBoard(session.State);
@@ -1481,15 +1483,15 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(session.State.Diamond, Is.EqualTo(expected[0].Diamond), "第一次按配置扣钻（有免费次数时不扣）");
         AssertTopBar(session.State);
 
-        int restores = online.Restores;
+        int recoveries = online.Recoveries;
         online.HoldOffline();
         Assert.That(Feedback(), Does.Contain("断网续玩"));
         yield return Click(Find("m_btnBuyShopStamina"));
         Assert.That(commits[^1].Command.Kind, Is.EqualTo(MergeCommandType.BuyStamina), "断网续玩中买体力");
         Assert.That(Shown("m_textDiamond"), Is.EqualTo(expected[1].Diamond.ToString()), "钻石立即扣减");
         online.Net.GoOnline();
-        yield return WaitForRestoredPresentation(online, session, restores);
-        Assert.That(Exists(nameof(MergeShopUI)), Is.False, "自动重连恢复后商城关闭");
+        yield return WaitForReconnected(online, recoveries);
+        Assert.That(Exists(nameof(MergeShopUI)), Is.True, "没有分歧，自动重连后商城还开着");
         yield return WaitFor(() => online.Confirmed == commits.Count && session.PendingCount == 0,
             "断网续玩中的购买补发后得到服务器确认", 60);
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝");
@@ -1522,16 +1524,33 @@ public sealed partial class OnlineMergeBoardTests
         AssertBoard(session.State);
     }
 
-    /// <summary>等断开后的自动重连恢复完（会话发出恢复事件、说明栏不再是“正在恢复”），棋盘按恢复后的状态显示完。</summary>
+    /// <summary>有分歧时：等会话按服务器快照整页恢复（发出恢复事件、说明栏不再是“正在恢复”），棋盘按恢复后的状态显示完。</summary>
     private static IEnumerator WaitForRestoredPresentation(OnlineFixture online, IMergeBoardSession session, int restores)
     {
-        yield return WaitFor(() => online.Restores > restores && !Feedback().Contains("正在恢复"), "自动重连恢复服务器进度", 30);
+        yield return WaitFor(() => online.Restores > restores && !Feedback().Contains("正在恢复"), "按服务器快照恢复", 30);
         yield return WaitForPresentation(session);
+    }
+
+    /// <summary>等第 <paramref name="recoveries"/> 次之后的一次自动重连完成。</summary>
+    private static IEnumerator WaitForReconnected(OnlineFixture online, int recoveries)
+    {
+        yield return WaitFor(() => online.Recoveries > recoveries && online.BoardSession.Status == EMergeSessionStatus.Ready,
+            "自动重连", 30);
+        yield return WaitForPresentation(online.BoardSession);
+    }
+
+    /// <summary>断开后等自动重连：没有分歧，不整页恢复。</summary>
+    private static IEnumerator ReconnectWithoutRebuild(OnlineFixture online)
+    {
+        int restores = online.Restores, recoveries = online.Recoveries;
+        GameClient.Instance.Disconnect();
+        yield return WaitForReconnected(online, recoveries);
+        Assert.That(online.Restores, Is.EqualTo(restores), "没有分歧，不整页恢复");
     }
 
     /// <summary>
     /// 两次合成都确认后，依次做生产、GM 气泡与领取、处置与背包、交付订单与换天，每段结束等服务器确认并核对与预测一致。
-    /// <paramref name="offline"/> 为真时每段先断开（断网续玩），操作留在本地，重连后一批补发（领日奖励等自动重连恢复完再做，见该段注释）。
+    /// <paramref name="offline"/> 为真时每段先断开（断网续玩），操作留在本地，重连后一批补发。
     /// </summary>
     private static IEnumerator PlayRestOfTheDay(OnlineFixture online, bool offline)
     {
@@ -1764,8 +1783,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(Feedback(), Does.Not.Contain("待同步"));
 
         // 订单与换天：交付当天全部订单，领取日奖励，领取表现播完后进入新一天。
-        // 在线直接做；断网续玩先断开，交付留在本地，放行后重连、一批补发。重连恢复快照，
-        // 恢复会按设计关掉没播完的奖励弹窗，所以断网续玩等这次恢复完再领取（#173 奖励飞行变长后，原先领取正好赶在恢复前的时序不再成立）。
+        // 在线直接做；断网续玩先断开，交付留在本地，拍照或领取前放行（日程拍照要等服务器确认），重连补发发生在领取途中也不打断。
         int beforeDay = commits.Count;
         int day = session.State.Day;
         int restores = online.Restores;
@@ -1774,17 +1792,19 @@ public sealed partial class OnlineMergeBoardTests
         {
             online.HoldOffline();
             Assert.That(Feedback(), Does.Contain("断网续玩"));
-            beforeClaim = () =>
+            beforeClaim = Release;
+            IEnumerator Release()
             {
                 online.Net.GoOnline();
-                return WaitForRestoredPresentation(online, session, restores);
-            };
+                yield break;
+            }
         }
         // 出包后棋盘又满了：卖掉那个棋子，腾出一格摆订单要的棋子。
         yield return Tap(sellCell);
         yield return Click(Find("m_btnSell"));
         Assert.That(session.State.Cells[sellCell], Is.Zero);
         yield return CompleteDayAndClaim(session, prefix, beforeClaim);
+        Assert.That(online.Restores, Is.EqualTo(restores), "没有整页恢复");
         Assert.That(session.State.Day, Is.EqualTo(day + 1));
         var dayCommands = commits.Skip(beforeDay).Select(commit => commit.Command.Kind).ToArray();
         Assert.That(dayCommands.Count(kind => kind == MergeCommandType.DeliverOrder),
@@ -1819,6 +1839,8 @@ public sealed partial class OnlineMergeBoardTests
         private readonly bool m_savedConsent;
         private readonly bool m_savedLogging;
         private readonly float m_savedTimeScale;
+        private readonly Func<MergeNetworkKind> m_savedNetworkKind;
+        private readonly Func<DateTime> m_savedUtcNow;
         private Session m_replacement;
         private bool m_registered;
         private bool m_authenticated;
@@ -1846,6 +1868,9 @@ public sealed partial class OnlineMergeBoardTests
         public bool HoldOpening;
         public Action HeldOpening;
         public int GateLogins { get; private set; }
+        /// <summary>最近一次发出 Gate 登录、最近一次局内断开的时刻（真实秒）。</summary>
+        public double GateLoginAt { get; private set; }
+        public double DisconnectedAt { get; private set; }
         public int AuthRequests { get; private set; }
         public int Openings { get; private set; }
         public int FuncQueries { get; private set; }
@@ -1906,6 +1931,10 @@ public sealed partial class OnlineMergeBoardTests
         public List<MergeCommitted> Commits { get; } = new();
         /// <summary>客户端与隔离服务之间的中转。</summary>
         public WeakNetLink Net { get; }
+        /// <summary>客户端看到的网络类型，改了就是切网信号；真正换掉连接用 <c>Net.SwitchNetwork()</c>。</summary>
+        public MergeNetworkKind Network = MergeNetworkKind.Wifi;
+        /// <summary>系统时间比真实时间快多少，用来模拟在后台待了多久。</summary>
+        public TimeSpan ClockSkew;
         /// <summary>最近一次点“进入游戏”、最近一条指令被本地接受、积压最近一次清空的时刻（真实秒）。</summary>
         public double EnterClickedAt { get; private set; }
         public double CommittedAt { get; private set; }
@@ -1933,6 +1962,11 @@ public sealed partial class OnlineMergeBoardTests
             GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardChanged(OnChanged);
             GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardRestored(OnRestored);
+            GameEventHelper.AddEvent.GameClientEvent.OnGameConnectionClosed(OnDisconnected);
+            m_savedNetworkKind = MergeDevice.NetworkKind;
+            m_savedUtcNow = MergeDevice.UtcNow;
+            MergeDevice.NetworkKind = () => Network;
+            MergeDevice.UtcNow = () => DateTime.UtcNow + ClockSkew;
             // 联机流程按真实时间等超时和重连，这里加快表现动画，免得两次拖拽之间插进重连。
             m_savedTimeScale = Time.timeScale;
             Time.timeScale = 4f;
@@ -2054,6 +2088,8 @@ public sealed partial class OnlineMergeBoardTests
             CommittedAt = Time.realtimeSinceStartupAsDouble;
         }
 
+        private void OnDisconnected() => DisconnectedAt = Time.realtimeSinceStartupAsDouble;
+
         private void OnRestored(IMergeBoardSession session)
         {
             Restores++;
@@ -2098,7 +2134,10 @@ public sealed partial class OnlineMergeBoardTests
                     DelayResponse(session, release => HeldAccount = release);
             }
             if (message is C2G_LoginRequest)
+            {
                 GateLogins++;
+                GateLoginAt = Time.realtimeSinceStartupAsDouble;
+            }
             if (message is C2G_QueryFuncOpenListRequest)
             {
                 FuncQueries++;
@@ -2214,7 +2253,10 @@ public sealed partial class OnlineMergeBoardTests
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardChanged(OnChanged);
             GameEventHelper.RemoveEvent.MergeBoardEvent.OnMergeBoardRestored(OnRestored);
+            GameEventHelper.RemoveEvent.GameClientEvent.OnGameConnectionClosed(OnDisconnected);
             Time.timeScale = m_savedTimeScale;
+            MergeDevice.NetworkKind = m_savedNetworkKind;
+            MergeDevice.UtcNow = m_savedUtcNow;
             GameClient.Instance.EnableLogMessage = m_savedLogging;
             m_replacement?.Dispose();
             m_config.AuthenticationAddress = m_savedAddress;

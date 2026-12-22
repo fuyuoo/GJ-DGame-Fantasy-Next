@@ -1,3 +1,4 @@
+using System;
 using DGame;
 using Fantasy;
 using Fantasy.Network;
@@ -196,9 +197,10 @@ namespace GameLogic
             }
         }
 
-        internal async FTask<GateEntry> AuthenticateGateAsync(bool reconnecting)
+        /// <param name="abandoned">会话已经放弃这次重连（断开后要立即重来或已释放）：不再重新认证。</param>
+        internal async FTask<GateEntry> AuthenticateGateAsync(bool reconnecting, Func<bool> abandoned)
         {
-            var (gateLogin, rejected) = await RequestGateLoginAsync(reconnecting);
+            var (gateLogin, rejected) = await RequestGateLoginAsync(reconnecting, abandoned: abandoned);
             using var login = gateLogin;
             if (login == null)
                 return rejected ? GateEntry.Rejected : GateEntry.Failed;
@@ -208,7 +210,7 @@ namespace GameLogic
 
         /// <returns>Gate 登录成功时的响应；重连时授权和重新认证都被明确拒绝则 Rejected 为 true。</returns>
         private async FTask<(G2C_LoginResponse Login, bool Rejected)> RequestGateLoginAsync(bool reconnecting = false,
-            bool quiet = false)
+            bool quiet = false, Func<bool> abandoned = null)
         {
             quiet |= reconnecting;
             string token = LoginDataMgr.Instance.Token;
@@ -247,6 +249,8 @@ namespace GameLogic
 
             using var response = result;
             GameClient.Instance.Disconnect();
+            if (abandoned?.Invoke() == true)
+                return (null, false);
             // 授权失效时 Gate 可能直接断开而不回包，重连时一律用本次登录的口令重新认证一次。
             if (reconnecting)
             {

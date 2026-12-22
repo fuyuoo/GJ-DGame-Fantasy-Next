@@ -101,8 +101,11 @@ namespace GameLogic
         /// 采用握手时服务器下发的快照（会话已校验版本、序号范围与自身摘要）。已确认前缀一致时保留序号更大的积压，
         /// 首次打开、分歧之后、前缀对不上或快照超前于待确认时丢弃全部积压；再在快照上重放余下积压得到预测。
         /// </summary>
-        /// <returns>是否丢弃了积压（需要玩家重做），以及快照与余下积压里最晚的逻辑时间（会话从这里对时）。</returns>
-        public (bool NeedsReplay, long LatestTime) Adopt(MergeGame snapshot, long sequence, string digest)
+        /// <returns>
+        /// 玩法状态是否被快照整体替换（没有接上原来的预测），是否丢弃了积压（需要玩家重做），
+        /// 以及快照与余下积压里最晚的逻辑时间（会话从这里对时）。
+        /// </returns>
+        public (bool Replaced, bool NeedsReplay, long LatestTime) Adopt(MergeGame snapshot, long sequence, string digest)
         {
             bool discard = m_diverged || !MatchesPendingPrefix(sequence, digest);
             bool needsReplay = discard && m_pending.Count > 0;
@@ -128,7 +131,7 @@ namespace GameLogic
             m_prediction = prediction;
             ConfirmedSequence = sequence;
             m_diverged = false;
-            return (needsReplay, latest);
+            return (discard, needsReplay, latest);
         }
 
         /// <summary>丢弃全部待确认指令（会话释放时）。</summary>

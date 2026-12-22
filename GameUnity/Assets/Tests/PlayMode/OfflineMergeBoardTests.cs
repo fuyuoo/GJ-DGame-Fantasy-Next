@@ -1745,7 +1745,7 @@ public sealed partial class OfflineMergeBoardTests
     /// 完成当前经营日的全部订单并领取日奖励，沿途核对订单栏、进度卡和奖励弹窗。在线、断网续玩和 GM 离线共用。
     /// 需求棋子用 GM 指令摆到空格（最后一单的第一个棋子再放进背包，走一次从背包扣）；要求棋盘上至少有一个空格。
     /// 订单完成动画落地前的订单卡、金币与进度卡由 GameClientTests 的 <c>OrderCardStaysUntilItsCompletionLands</c> 覆盖。
-    /// <paramref name="beforeClaim"/> 在点可领取的进度卡之前运行（断网续玩用它等自动重连恢复完，见调用处）。
+    /// <paramref name="beforeClaim"/> 在日程拍照或点可领取的进度卡之前运行（断网续玩用它放行网络，见调用处）。
     /// </summary>
     internal static IEnumerator CompleteDayAndClaim(IMergeBoardSession session, string prefix,
         Func<IEnumerator> beforeClaim = null)

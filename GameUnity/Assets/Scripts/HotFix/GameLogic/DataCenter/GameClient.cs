@@ -78,8 +78,11 @@ namespace GameLogic
         private float m_lastLogDisconnectErrTime;
         private Session m_session;
         private Session m_unansweredRpcSession;
-        private bool m_connecting;
+        // 正在进行的连接；断开时立即以空结束等待，迟到的会话由连接流程释放。
+        private FTask<(Session Session, Exception Error)> m_connecting;
         private int m_connectionGeneration;
+        // 当前连接是静默重连：断开时不弹提示。
+        private bool m_quiet;
 
         /// <summary>
         /// 网络连接状态
@@ -221,7 +224,7 @@ namespace GameLogic
         public async FTask<bool> ConnectAsync(string address, int port, bool reconnect = false, bool showProgress = true)
         {
             // 防止重复多次连接
-            if (m_connecting)
+            if (m_connecting != null)
             {
                 DLogger.Warning("Connecting... Please do not initiate the connection again.");
                 return false;
@@ -251,34 +254,48 @@ namespace GameLogic
             m_lastAddress = address;
             m_lastPort = port;
             Status = reconnect ? GameClientStatus.StatusReconnect : GameClientStatus.StatusInit;
-            m_connecting = true;
+            m_quiet = !showProgress;
             int generation = m_connectionGeneration;
-            try
+            var connecting = FTask<(Session, Exception)>.Create();
+            m_connecting = connecting;
+            OpenSessionAsync().Coroutine();
+            var (session, error) = await connecting;
+            // 等待期间已断开：收尾由断开的一方做完。
+            if (generation != m_connectionGeneration)
+                return false;
+
+            m_connecting = null;
+            if (error != null)
             {
-                // 连接失败或超时会抛出异常
-                var session = await Session.Connect($"{address}:{port}", ProtocolType, heartbeatInterval: HeartBeatInterval, heartbeatTimeout: HeartBeatInterval + HeartBeatTimeOut);
-                if (generation != m_connectionGeneration)
-                {
-                    session.Dispose();
-                    return false;
-                }
-                m_session = session;
-                session.Disconnected += OnConnectDisconnect;
-                OnConnectComplete(showProgress);
-                return true;
-            }
-            catch (Exception e)
-            {
-                DLogger.Info($"[GameClient] Connected to server fail: {e.Message}");
-                if (generation == m_connectionGeneration)
-                    OnConnectFail(showProgress, ConnectFailure.IsNetworkUnavailable(
-                        Application.internetReachability == NetworkReachability.NotReachable, e));
+                DLogger.Info($"[GameClient] Connected to server fail: {error.Message}");
+                OnConnectFail(showProgress, ConnectFailure.IsNetworkUnavailable(
+                    Application.internetReachability == NetworkReachability.NotReachable, error));
                 return false;
             }
-            finally
+
+            m_session = session;
+            session.Disconnected += OnConnectDisconnect;
+            OnConnectComplete(showProgress);
+            return true;
+
+            async FTask OpenSessionAsync()
             {
+                Session opened = null;
+                Exception failure = null;
+                try
+                {
+                    // 连接失败或超时会抛出异常
+                    opened = await Session.Connect($"{address}:{port}", ProtocolType, heartbeatInterval: HeartBeatInterval, heartbeatTimeout: HeartBeatInterval + HeartBeatTimeOut);
+                }
+                catch (Exception e)
+                {
+                    failure = e;
+                }
+
                 if (generation == m_connectionGeneration)
-                    m_connecting = false;
+                    connecting.SetResult((opened, failure));
+                else
+                    opened?.Dispose();
             }
         }
 
@@ -296,9 +313,10 @@ namespace GameLogic
         public void Disconnect()
         {
             m_connectionGeneration++;
-            if (m_connecting)
+            var connecting = m_connecting;
+            m_connecting = null;
+            if (connecting != null)
             {
-                m_connecting = false;
                 GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
             }
             bool wasInGame = IsStatusEnter;
@@ -313,6 +331,7 @@ namespace GameLogic
             Status = GameClientStatus.StatusClose;
             if (wasInGame)
                 GameEvent.Get<IGameClientEvent>().OnGameConnectionClosed();
+            connecting?.SetResult(default);
         }
 
         /// <summary>
@@ -389,13 +408,10 @@ namespace GameLogic
             m_session = null;
             m_unansweredRpcSession = null;
 
-            if (Status == GameClientStatus.StatusLogin && UIModule.IsValid)
+            // 局内断线先安静重连，第一轮没连上才由联机会话提示。
+            if (Status == GameClientStatus.StatusLogin && !m_quiet && UIModule.IsValid)
             {
                 GameModule.UIModule.ShowTipsUI(G.R("进入服务器失败，请重试"));
-            }
-            else if (Status == GameClientStatus.StatusEnter && UIModule.IsValid)
-            {
-                GameModule.UIModule.ShowTipsUI(G.R("连接已断开"));
             }
 
             bool wasInGame = IsStatusEnter;

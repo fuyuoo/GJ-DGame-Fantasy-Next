@@ -47,7 +47,7 @@ internal static class LedgerCases
             return (rejections, _game.ComputeStateDigest(_sequence));
         }
 
-        public (bool NeedsReplay, long LatestTime) Handshake(MergeConfirmationLedger ledger) =>
+        public (bool Replaced, bool NeedsReplay, long LatestTime) Handshake(MergeConfirmationLedger ledger) =>
             ledger.Adopt(_game.Clone(), _sequence, _game.ComputeStateDigest(_sequence));
 
         public IMergeQuery State => _game.State;
@@ -139,7 +139,8 @@ internal static class LedgerCases
         Submit(ledger, C, T3);
         server.Execute(ledger.TakeBatch()[..2]);
 
-        var (needsReplay, latest) = server.Handshake(ledger);
+        var (replaced, needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(false, replaced, "接上原来的预测，界面不用重建");
         Check.Equal(false, needsReplay, "前缀一致时不需要重放");
         Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
         Check.Sequence([3L], ledger.TakeBatch().Select(item => item.Sequence), "只保留快照之后的积压");
@@ -156,7 +157,8 @@ internal static class LedgerCases
         Submit(ledger, A, T2);
         server.Execute((1, T1, D));
 
-        var (needsReplay, latest) = server.Handshake(ledger);
+        var (replaced, needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "整体换成快照");
         Check.Equal(true, needsReplay, "有积压被丢弃时需要重放");
         Check.Equal(0, ledger.PendingCount, "丢弃全部积压");
         Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
@@ -173,7 +175,8 @@ internal static class LedgerCases
         var (rejections, _) = server.Execute(ledger.TakeBatch()[..1]);
         Check.True(!ledger.Confirm(rejections, "bad-digest"), "先构造一次分歧");
 
-        var (needsReplay, _) = server.Handshake(ledger);
+        var (replaced, needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "整体换成快照");
         Check.Equal(true, needsReplay, "分歧之后需要重放");
         Check.Equal(0, ledger.PendingCount, "前缀一致也丢弃全部积压");
         Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
@@ -189,7 +192,8 @@ internal static class LedgerCases
         ledger.Abandon();
         Check.True(!ledger.CanSubmit, "握手前不再接受操作");
 
-        var (needsReplay, _) = server.Handshake(ledger);
+        var (replaced, needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "整体换成快照");
         Check.Equal(true, needsReplay, "需要重做");
         Check.Equal(0, ledger.PendingCount, "全部积压不再重发");
         SameState(server.State, ledger.State, "预测就是快照");
@@ -213,20 +217,26 @@ internal static class LedgerCases
         Submit(ledger, A, T1);
         server.Execute((1, T1, A), (2, T2, B));
 
-        var (needsReplay, _) = server.Handshake(ledger);
+        var (replaced, needsReplay, _) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "整体换成快照");
         Check.Equal(true, needsReplay, "快照超前时需要重放");
         Check.Equal(0, ledger.PendingCount, "丢弃全部积压");
         Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
         SameState(server.State, ledger.State, "预测就是快照");
     }
 
-    /// <summary>没有积压时换成任何快照都不需要重放，最晚指令时间是快照的逻辑时间。</summary>
+    /// <summary>
+    /// 没有积压时换成任何快照都不需要重放，最晚指令时间是快照的逻辑时间；快照与已确认状态相同时原样接上，
+    /// 另一设备推进过时整体替换。
+    /// </summary>
     private static void LedgerNeedsNoReplayWhenNothingWasPending()
     {
         var (ledger, server) = Opened();
+        Check.Equal(false, server.Handshake(ledger).Replaced, "快照没有变化");
         server.Execute((1, T2, D));
 
-        var (needsReplay, latest) = server.Handshake(ledger);
+        var (replaced, needsReplay, latest) = server.Handshake(ledger);
+        Check.Equal(true, replaced, "快照超前，整体换成快照");
         Check.Equal(false, needsReplay, "没有积压时不需要重放");
         Check.Equal(1L, ledger.ConfirmedSequence, "已确认序号取快照的");
         SameState(server.State, ledger.State, "预测就是快照");
@@ -242,7 +252,7 @@ internal static class LedgerCases
         var server = new Server();
         server.Execute((1, T1, A), (2, T2, B));
 
-        var (needsReplay, latest) = server.Handshake(ledger);
+        var (_, needsReplay, latest) = server.Handshake(ledger);
         Check.Equal(false, needsReplay, "首次打开不需要重放");
         Check.Equal(2L, ledger.ConfirmedSequence, "已确认序号取快照的");
         SameState(server.State, ledger.State, "预测就是快照");

@@ -194,7 +194,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return AssertSettledOnce(online);
     }
 
-    /// <summary>从更换端口起，到切网后走的那一步也得到确认。</summary>
+    /// <summary>从更换端口、系统报告网络类型改变起，到切网后走的那一步也得到确认。</summary>
     private static IEnumerator MeasureSwitches(OnlineFixture online, WeakNetGrade grade, bool expired)
     {
         yield return online.Login();
@@ -210,6 +210,7 @@ public sealed partial class OnlineMergeBoardTests
             int recoveries = online.Recoveries, authentications = online.Authentications;
             double switched = Time.realtimeSinceStartupAsDouble;
             online.Net.SwitchNetwork();
+            online.Network = online.Network == MergeNetworkKind.Wifi ? MergeNetworkKind.Mobile : MergeNetworkKind.Wifi;
             yield return PlayMove(online, at, empty);
             yield return WaitFor(() => online.Recoveries > recoveries, "切网后重新开局", SYNC_SECONDS);
             yield return WaitForSynced(online);

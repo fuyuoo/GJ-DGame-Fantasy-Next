@@ -70,6 +70,7 @@ public sealed partial class OnlineMergeBoardTests
 
         Assert.That(online.Batches, Has.Count.EqualTo(batch + 2), "重连后服务器已处理的部分不再重发");
         Assert.That(online.GateLogins, Is.EqualTo(2), "断开后重新进了一次 Gate");
+        Assert.That(online.GateLoginAt - online.DisconnectedAt, Is.LessThanOrEqualTo(0.5), "断开后立即开始第一轮重连");
         Assert.That(online.LostEvents, Has.Count.EqualTo(2));
         Assert.That(online.LostEvents[0], Is.EqualTo(online.Commits[commit].Events));
         Assert.That(online.LostEvents[1], Is.EqualTo(online.Commits.Skip(commit).SelectMany(item => item.Events)),
