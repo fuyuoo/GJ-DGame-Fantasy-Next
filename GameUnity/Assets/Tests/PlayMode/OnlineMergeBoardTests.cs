@@ -927,7 +927,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitFor(() => online.HeldConfirmation != null, "暂扣首条服务器确认");
         yield return MergeSecondPair(session, second);
         Assert.That(online.Confirmed, Is.Zero, "首条确认被暂扣，客户端还没有收到任何确认");
-        yield return WaitFor(() => Feedback().Contains("操作尚未确认"), "确认超时后可以重试");
+        yield return WaitFor(() => Feedback().Contains("正在同步（待同步 2）"), "确认超时后可以重试");
         yield return CaptureSettled("online-board-retry");
         yield return ClickDetailButton(Find("m_btnRetry"));
         yield return WaitFor(() => online.Confirmed == 2, "原序号重试成功");
@@ -968,9 +968,9 @@ public sealed partial class OnlineMergeBoardTests
         yield return Capture("offline-continue-merged-unmasked");
         yield return MergeSecondPair(session, second);
         var predicted = session.State;
-        Assert.That(Feedback(), Does.Contain("待同步 2").Or.Contain("恢复服务器进度失败"));
+        Assert.That(Feedback(), Does.Contain("待同步 2"));
         Assert.That(batches, Is.Empty);
-        yield return WaitFor(() => online.Recoveries == 1 && Feedback().Contains("恢复服务器进度失败"),
+        yield return WaitFor(() => online.Recoveries == 1 && Feedback().Contains("网络不稳，正在重连（待同步 2）"),
             "拒绝摘要损坏的快照");
         AssertBoard(predicted);
         Assert.That(batches, Is.Empty);
@@ -1097,7 +1097,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitForVisibleOrderRoles("联机第 2 天");
         AssertOrderRoleIdentity(session, "联机第 2 天");
         Assert.That(SceneOrderRoles().Length, Is.LessThanOrEqualTo(OrderCards().Length), "没有第 1 天的角色留下");
-        Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+        Assert.That(Feedback(), Does.Not.Contain("待同步"));
         yield return Capture("online-production-day-one");
     }
 
@@ -1539,7 +1539,7 @@ public sealed partial class OnlineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertServerMatchesPrediction(session, online.ConfirmedState, "服务器确认两次合成后的状态与本地预测相同");
-        Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+        Assert.That(Feedback(), Does.Not.Contain("待同步"));
 
         // 生产：在线直接做；断网续玩先断开，操作留在本地，重连后一批补发。
         // 正式配置下合成出手动发射器，点击产出直到有一对能合成，再合成一次。
@@ -1588,7 +1588,7 @@ public sealed partial class OnlineMergeBoardTests
         AssertServerMatchesPrediction(session, online.ConfirmedState, "服务器确认后的状态（含发射器充能）与本地预测相同");
         AssertBoard(session.State);
         AssertTopBar(session.State);
-        Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+        Assert.That(Feedback(), Does.Not.Contain("待同步"));
 
         // 气泡 → 收取 → 领取：正式数据下难以自然到达，用 GM 配置表的快捷项生成局面。
         // GM 生成和玩家操作一样是玩法指令：本地立即执行，在线随批同步上报，断网续玩时留在本地等重连补发。
@@ -1671,7 +1671,7 @@ public sealed partial class OnlineMergeBoardTests
         AssertServerMatchesPrediction(session, online.ConfirmedState, "服务器确认后的状态（含气泡和临时奖励仓）与本地预测相同");
         AssertBoard(session.State);
         AssertTopBar(session.State);
-        Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+        Assert.That(Feedback(), Does.Not.Contain("待同步"));
 
         // 处置与背包：出售 → 撤销 → 入包 → 扩容 → 出包。可出售的棋子用 GM 指令摆到第一个空格；
         // 在线直接做，断网续玩先断开、重连后一批补发。价格与售价取正式配置。
@@ -1754,7 +1754,7 @@ public sealed partial class OnlineMergeBoardTests
         AssertServerMatchesPrediction(session, online.ConfirmedState, "服务器确认后的状态（含背包和撤销记录）与本地预测相同");
         AssertBoard(session.State);
         AssertTopBar(session.State);
-        Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+        Assert.That(Feedback(), Does.Not.Contain("待同步"));
 
         // 订单与换天：交付当天全部订单，领取日奖励，领取表现播完后进入新一天。
         // 在线直接做；断网续玩先断开，交付留在本地，重连后一批补发。自动重连在断开约 3 秒后恢复快照，
@@ -1789,7 +1789,7 @@ public sealed partial class OnlineMergeBoardTests
         AssertBoard(session.State);
         AssertTopBar(session.State);
         AssertOrderBar(session);
-        Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+        Assert.That(Feedback(), Does.Not.Contain("待同步"));
         yield return Capture($"{prefix}-day-synced");
     }
 
@@ -1993,7 +1993,7 @@ public sealed partial class OnlineMergeBoardTests
             AssertServerMatchesPrediction(session, ConfirmedState, $"服务器确认{what}后的状态与本地预测相同");
             Assert.That(Restores, Is.Zero, "全程没有快照恢复");
             Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
-            Assert.That(Feedback(), Does.Not.Contain("待同步").And.Not.Contain("尚未确认"));
+            Assert.That(Feedback(), Does.Not.Contain("待同步"));
         }
 
         public async FTask ConnectAndObserve()

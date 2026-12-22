@@ -1210,7 +1210,7 @@ namespace GameLogic
             EMergeSessionStatus.ReconnectRequired => m_texts.Text(PatchTexts.RECONNECT_KEPT, m_session.PendingCount),
             EMergeSessionStatus.OpenFailed => m_texts.Text(TEXT_OPEN_FAILED),
             EMergeSessionStatus.Disconnected => m_texts.Text(TEXT_DISCONNECTED, m_session.PendingCount),
-            EMergeSessionStatus.AwaitingCommandRetry => m_texts.Text(TEXT_AWAITING_RETRY),
+            EMergeSessionStatus.AwaitingCommandRetry => m_texts.Text(TEXT_AWAITING_RETRY, m_session.PendingCount),
             EMergeSessionStatus.Recovering => m_texts.Text(TEXT_RECOVERING),
             EMergeSessionStatus.RecoveryFailed => m_texts.Text(TEXT_RECOVERY_FAILED, m_session.PendingCount),
             EMergeSessionStatus.Idle or EMergeSessionStatus.Opening => m_texts.Text(TEXT_OPENING),
