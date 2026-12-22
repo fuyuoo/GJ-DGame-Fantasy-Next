@@ -8,6 +8,8 @@ namespace GameLogic
     {
         #region Override
 
+        public override bool CanEscClose => !IsLogin;
+
         protected override bool NeedTweenPop => false;
 
         protected override ModelType GetModelType() => ModelType.TransparentType;
@@ -29,7 +31,7 @@ namespace GameLogic
         {
             float timer = GameTime.UnscaledTime - m_lastShowTime;
 
-            if (timer > MAX_WAITING_UI_SHOW_TIME && m_waitFuncID != WaitingUISeq.RELAY_BATTLE)
+            if (timer > MAX_WAITING_UI_SHOW_TIME && m_waitFuncID != WaitingUISeq.RELAY_BATTLE && !IsLogin)
             {
                 Close();
             }
@@ -50,6 +52,9 @@ namespace GameLogic
         private float m_lastShowTime;
         private uint m_waitFuncID;
 
+        // 登录每一步都有期限，结束时必定关闭，中途不自动关，也不让返回键关掉。
+        private bool IsLogin => m_waitFuncID == WaitingUISeq.LOGINWORLD_SEQID;
+
         #endregion
 
         #region 函数
@@ -62,16 +67,6 @@ namespace GameLogic
             }
             m_waitFuncID = waitFuncID;
             callback?.Invoke();
-        }
-
-        public bool FinishWaiting(uint waitFuncID)
-        {
-            if (waitFuncID == 0 || waitFuncID == m_waitFuncID)
-            {
-                m_waitFuncID = 0;
-                return true;
-            }
-            return false;
         }
 
         private void StartRotateAnimation()

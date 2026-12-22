@@ -20,7 +20,8 @@ internal static class SubmitEntryCases
         (nameof(UnmappedRejectionsShowNoTip), UnmappedRejectionsShowNoTip),
         (nameof(EveryPlayerSubmitClearsTheRestoreNotice), EveryPlayerSubmitClearsTheRestoreNotice),
         (nameof(BlockedEntriesKeepTheRestoreNotice), BlockedEntriesKeepTheRestoreNotice),
-        (nameof(AutoEmitKeepsTheRestoreNoticeAndShowsNoTip), AutoEmitKeepsTheRestoreNoticeAndShowsNoTip)
+        (nameof(AutoEmitKeepsTheRestoreNoticeAndShowsNoTip), AutoEmitKeepsTheRestoreNoticeAndShowsNoTip),
+        (nameof(OpeningTellsWhatHappenedToTheSavedSteps), OpeningTellsWhatHappenedToTheSavedSteps)
     ];
 
     internal const string TextCharging = "#51000018", TextNoDiamond = "#51000020",
@@ -427,5 +428,27 @@ internal static class SubmitEntryCases
         board.Tick();
         Check.Equal(notice, board.View.Data.Description, "自动补位落地后恢复提示保留");
         Check.Equal(0, board.View.Tips.Count, "自动补位不提示");
+    }
+
+    /// <summary>登录后打开棋盘：说明栏写接上了几步，或要重做几步（读不出步数时用现有提示）；自动补位不清，玩家操作一次就清。</summary>
+    private static void OpeningTellsWhatHappenedToTheSavedSteps()
+    {
+        var cases = new (MergeSavedProgress Saved, string Notice)[]
+        {
+            (new(resumed: true, 70), "#51000403(70)"),
+            (new(resumed: false, 3), "#51000404(3)"),
+            (new(resumed: false, null), TextRestoredReplay)
+        };
+        foreach (var (saved, notice) in cases)
+        {
+            var board = new Board(Build(3, "0E 0E 0E 0E 30N 0E 0E 0E 0E"), saved: saved);
+            Check.Equal(notice, board.View.Data.Description, "打开后的提示");
+            board.Tick();
+            board.View.CompleteAll();
+            Check.Equal(1, board.AutoEmits.Count(), "空闲后提交了一条自动补位");
+            Check.Equal(notice, board.View.Data.Description, "自动补位不清提示");
+            board.Logic.Tap(4);
+            Check.True(board.View.Data.Description != notice, "玩家点了格子，提示消失");
+        }
     }
 }

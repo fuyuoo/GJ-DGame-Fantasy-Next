@@ -155,7 +155,9 @@ public sealed partial class OfflineMergeBoardTests
         public bool SkipBubbleConfirmation { get; set; }
         public bool CanRetry => false;
         public int PendingCount => 0;
+        public bool SyncDelayed => false;
         public bool? NeedsReplay => null;
+        public MergeSavedProgress? SavedProgress => null;
         public string Notice => null;
         public void Retry() => throw new InvalidOperationException();
         public bool TrySubmit(MergeCommand command, out MergeRejection rejection) =>

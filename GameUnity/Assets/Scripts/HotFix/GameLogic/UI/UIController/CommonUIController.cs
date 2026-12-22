@@ -18,10 +18,11 @@ namespace GameLogic
 
         private void OnLoginGateSuccess() => OpenOnlineBoardAsync().Forget();
 
-        /// <summary>联机棋盘异步打开，打开成功后再统一入口盖开场视频；打开失败或棋盘已被顶号关掉时不播。</summary>
+        /// <summary>联机棋盘异步打开，打开后结束登录的等待，再统一入口盖开场视频；打开失败或棋盘已被顶号关掉时不播。</summary>
         private async UniTaskVoid OpenOnlineBoardAsync()
         {
             var board = await GameModule.UIModule.ShowWindowAsyncAwait<MergeBoardUI>(GameModule.OnlineMergeBoard);
+            OnFinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
             if (board != null)
                 OpeningVideo.PlayIfNeeded(board);
         }
@@ -30,14 +31,19 @@ namespace GameLogic
 
         #region FinishWaitingUI
 
+        // 正在等的事，0 为没有。窗口异步打开，打开前可能已经换成等下一件事。
+        private uint m_waitFuncID;
+
         private void OnFinishWaiting(uint waitFuncID)
         {
+            if (waitFuncID != 0 && waitFuncID != m_waitFuncID)
+                return;
+
+            m_waitFuncID = 0;
             GameModule.UIModule.GetWindowAsync<WaitingUI>(ui =>
             {
-                if (ui != null && ui.FinishWaiting(waitFuncID))
-                {
-                    ui.Close();
-                }
+                if (m_waitFuncID == 0)
+                    ui?.Close();
             });
         }
 
@@ -47,6 +53,7 @@ namespace GameLogic
 
         private void OnShowWaitingUI(uint waitFuncID, string tips, System.Action callback)
         {
+            m_waitFuncID = waitFuncID;
             OnShowWaitingUIAsync(waitFuncID, tips, callback).Forget();
         }
 

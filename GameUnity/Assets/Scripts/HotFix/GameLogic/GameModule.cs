@@ -139,7 +139,7 @@ namespace GameLogic
         private static OnlineMergeBoardSession s_onlineMergeBoard;
 
         internal static OnlineMergeBoardSession OnlineMergeBoard =>
-            s_onlineMergeBoard ??= new OnlineMergeBoardSession(GameClient.Instance);
+            s_onlineMergeBoard ??= new OnlineMergeBoardSession(GameClient.Instance, LoginNetMgr.Instance.BacklogPath);
 
         /// <summary>本次登录已有的联机会话，不新建；没有时为空。</summary>
         internal static OnlineMergeBoardSession ActiveOnlineMergeBoard => s_onlineMergeBoard;

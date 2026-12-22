@@ -74,9 +74,10 @@ public sealed partial class OnlineMergeBoardTests
         yield return CaptureSettled("invite-online-board");
 
         // 临时掉线照原有续玩路径：断开时的操作留在本地，重连后补发确认。
-        GameClient.Instance.Disconnect();
+        online.HoldOffline();
         yield return MergeNext(session);
         Assert.That(session.PendingCount, Is.Positive, "掉线期间的操作待同步");
+        online.Net.GoOnline();
         yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0, "重连后补发并确认", 30);
         AssertServerMatchesPrediction(session, online.ConfirmedState, "断线补发后的棋盘");
 
@@ -194,11 +195,14 @@ public sealed partial class OnlineMergeBoardTests
         // 断网积压后被拒。
         online.Revoked = true;
         int sent = online.Sent.Count;
-        GameClient.Instance.Disconnect();
+        online.HoldOffline();
         yield return MergeNext(session);
         Assert.That(session.PendingCount, Is.Positive, "断网期间有积压");
+        yield return WaitFor(() => BacklogFiles(online).Length == 1, "积压存到本机", 2);
+        online.Net.GoOnline();
         yield return ExpectRejected(online, session, "断网积压后被拒");
         Assert.That(online.Sent, Has.Count.EqualTo(sent), "积压没有上行");
+        Assert.That(BacklogFiles(online), Is.Empty, "撤销后删掉本机文件");
 
         // 在线批次被回未认证，重连同样被拒。
         online.Revoked = false;

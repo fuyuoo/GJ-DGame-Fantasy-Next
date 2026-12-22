@@ -4,6 +4,25 @@ using DGame.SharedGameplay;
 
 namespace GameLogic
 {
+    /// <summary>某一刻的积压：服务器已确认的状态与确认点，和之后还没确认的指令。内容不再变化，可以交给后台线程写到本机。</summary>
+    internal sealed class MergeBacklog
+    {
+        public MergeGame Confirmed { get; }
+        public long Sequence { get; }
+        public string Digest { get; }
+        /// <summary>序号从 <see cref="Sequence"/> + 1 起连续。</summary>
+        public (long Sequence, long Time, MergeCommand Command)[] Pending { get; }
+
+        public MergeBacklog(MergeGame confirmed, long sequence, string digest,
+            (long Sequence, long Time, MergeCommand Command)[] pending)
+        {
+            Confirmed = confirmed;
+            Sequence = sequence;
+            Digest = digest;
+            Pending = pending;
+        }
+    }
+
     /// <summary>
     /// 确认账本：联机会话里只依赖共享核心的确认逻辑。记着服务器已确认的状态与序号、本地待确认的指令和由它们推出的预测；
     /// 用服务器的逐条拒绝码与快照摘要核对一批确认，握手快照到来时核对已确认前缀，决定保留或丢弃积压。
@@ -16,7 +35,7 @@ namespace GameLogic
         private readonly Queue<(long Sequence, long Time, MergeCommand Command)> m_pending = new();
         private MergeGame m_confirmed;
         private MergeGame m_prediction;
-        // 一批确认与本地重放对不上：到下一次握手前不再提交，握手时一律丢弃积压。
+        // 一批确认与本地重放对不上，或服务器永久拒绝：到下一次握手前不再提交，握手时一律丢弃积压。
         private bool m_diverged;
 
         /// <param name="allowGm">本地预测与重放是否接受 GM 指令，与会话的 GM 入口同一个条件。</param>
@@ -26,7 +45,12 @@ namespace GameLogic
         }
 
         public long ConfirmedSequence { get; private set; }
+        /// <summary>服务器给出的、已确认状态的摘要；还没有已确认状态时为空。</summary>
+        public string ConfirmedDigest { get; private set; }
         public int PendingCount => m_pending.Count;
+        /// <summary>现在的积压，没有待确认指令时为空。已确认状态只换不改，这里不复制。</summary>
+        public MergeBacklog Backlog => m_pending.Count == 0 ? null
+            : new MergeBacklog(m_confirmed, ConfirmedSequence, ConfirmedDigest, m_pending.ToArray());
         /// <summary>预测状态：已确认状态加全部待确认指令；还没有已确认状态时为空。</summary>
         public IMergeQuery State => m_prediction?.State;
 
@@ -89,17 +113,34 @@ namespace GameLogic
 
             m_confirmed = confirmed;
             ConfirmedSequence = sequence;
+            ConfirmedDigest = digest;
             for (int index = 0; index < rejections.Count; index++)
                 m_pending.Dequeue();
             return true;
+        }
+
+        /// <summary>服务器永久拒绝了积压（指令不支持、序号不合法），重发也不会成功：按分歧处理，下一次握手时丢弃全部积压。</summary>
+        public void Abandon() => m_diverged = true;
+
+        /// <summary>登录后第一次握手前，换上本机存下的积压；接着用 <see cref="Adopt"/> 核对，和局内重连是同一套判断。</summary>
+        public void Resume(MergeBacklog backlog)
+        {
+            m_confirmed = backlog.Confirmed;
+            ConfirmedSequence = backlog.Sequence;
+            ConfirmedDigest = backlog.Digest;
+            foreach (var item in backlog.Pending)
+                m_pending.Enqueue(item);
         }
 
         /// <summary>
         /// 采用握手时服务器下发的快照（会话已校验版本、序号范围与自身摘要）。已确认前缀一致时保留序号更大的积压，
         /// 首次打开、分歧之后、前缀对不上或快照超前于待确认时丢弃全部积压；再在快照上重放余下积压得到预测。
         /// </summary>
-        /// <returns>是否丢弃了积压（需要玩家重做），以及快照与余下积压里最晚的逻辑时间（会话从这里对时）。</returns>
-        public (bool NeedsReplay, long LatestTime) Adopt(MergeGame snapshot, long sequence, string digest)
+        /// <returns>
+        /// 玩法状态是否被快照整体替换（没有接上原来的预测），是否丢弃了积压（需要玩家重做），
+        /// 以及快照与余下积压里最晚的逻辑时间（会话从这里对时）。
+        /// </returns>
+        public (bool Replaced, bool NeedsReplay, long LatestTime) Adopt(MergeGame snapshot, long sequence, string digest)
         {
             bool discard = m_diverged || !MatchesPendingPrefix(sequence, digest);
             bool needsReplay = discard && m_pending.Count > 0;
@@ -124,11 +165,12 @@ namespace GameLogic
             m_confirmed = snapshot;
             m_prediction = prediction;
             ConfirmedSequence = sequence;
+            ConfirmedDigest = digest;
             m_diverged = false;
-            return (needsReplay, latest);
+            return (discard, needsReplay, latest);
         }
 
-        /// <summary>丢弃全部待确认指令（会话释放时）。</summary>
+        /// <summary>丢弃全部待确认指令（会话释放、授权被拒时）。</summary>
         public void ClearPending() => m_pending.Clear();
 
         private bool MatchesPendingPrefix(long sequence, string digest)

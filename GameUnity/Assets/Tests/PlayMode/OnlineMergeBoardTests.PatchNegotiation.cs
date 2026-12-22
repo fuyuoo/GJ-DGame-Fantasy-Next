@@ -31,9 +31,10 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(protocol, Is.EqualTo(MergeVersionCheck.ProtocolVersion), "开局报告客户端协议版本");
 
         var session = online.BoardSession;
-        GameClient.Instance.Disconnect();
+        online.HoldOffline();
         var first = FirstMergeablePair(session);
         yield return MergeFirstPair(online, first);
+        online.Net.GoOnline();
         yield return WaitFor(() => online.Confirmed == 1, "重连后按原序号补发并得到确认", 30);
         yield return CaptureSettled("patch-negotiation-compatible-release");
         Assert.That(online.Recoveries, Is.EqualTo(1), "兼容发布号重连只恢复一次");

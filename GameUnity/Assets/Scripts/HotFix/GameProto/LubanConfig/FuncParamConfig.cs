@@ -43,6 +43,7 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         DefaultGunFashionID = _buf.ReadInt();
         OpeningVideoAddress = _buf.ReadString();
         OpeningVideoSkipDelay = _buf.ReadInt();
+        SyncHintDelay = _buf.ReadInt();
     }
 
     public static FuncParamConfig DeserializeFuncParamConfig(ByteBuf _buf)
@@ -138,6 +139,10 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
     /// 开场视频“跳过”按钮延迟出现时间(毫秒)
     /// </summary>
     public int OpeningVideoSkipDelay;
+    /// <summary>
+    /// 连接正常时，操作超过多久还没确认就在状态栏显示“正在同步”(毫秒)
+    /// </summary>
+    public int SyncHintDelay;
 
     public const int __ID__ = -1155611477;
     public override int GetTypeId() => __ID__;
@@ -170,6 +175,7 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         other.DefaultGunFashionID = DefaultGunFashionID;
         other.OpeningVideoAddress = OpeningVideoAddress;
         other.OpeningVideoSkipDelay = OpeningVideoSkipDelay;
+        other.SyncHintDelay = SyncHintDelay;
     }
 
 
@@ -219,6 +225,7 @@ public sealed partial class FuncParamConfig : Luban.BeanBase
         + "DefaultGunFashionID:" + DefaultGunFashionID + ","
         + "OpeningVideoAddress:" + OpeningVideoAddress + ","
         + "OpeningVideoSkipDelay:" + OpeningVideoSkipDelay + ","
+        + "SyncHintDelay:" + SyncHintDelay + ","
         + "}";
     }
 }
