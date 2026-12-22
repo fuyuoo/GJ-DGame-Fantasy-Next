@@ -40,13 +40,10 @@ namespace Procedure
                     var boot = await PatchRuntime.SelectBootAsync(CancellationToken.None);
                     m_resourceModule.BootPackageRoot = boot.PackageRoot;
                     DLogger.Info($"======== 启动版本 {boot.Release}{(boot.IsTrial ? "（试用）" : string.Empty)}：{boot.Reason} ========");
-                    if (boot.Recovered != null)
-                    {
-                        // 新版本 {0} 上次没能启动，已退回本机版本
-                        LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Patch_Trial_Recovered_Tips, boot.Recovered));
-                    }
                 }
-                var initOperation = await m_resourceModule.InitPackage(m_resourceModule.DefaultPackageName);
+                var initOperation = await InitUnderRecoveredNotice(PatchRuntime.Boot?.Recovered,
+                    () => m_resourceModule.InitPackage(m_resourceModule.DefaultPackageName),
+                    () => Time.realtimeSinceStartupAsDouble, () => UniTask.Yield().ToUniTask());
 
                 if (initOperation.Status == EOperationStatus.Succeed)
                 {
@@ -84,6 +81,27 @@ namespace Procedure
                 OnInitPackageFailed(e.Message);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// 初始化资源包；上次试用被退回时先显示退回提示，初始化照常同时进行，做完后提示还没停够 <see cref="ProcedureBase.NOTICE_SECONDS"/> 就等满再继续。
+        /// </summary>
+        public static async UniTask<InitializationOperation> InitUnderRecoveredNotice(string recovered, Func<UniTask<InitializationOperation>> init,
+            Func<double> clock, Func<UniTask> nextFrame)
+        {
+            if (recovered == null)
+            {
+                return await init();
+            }
+            // 新版本 {0} 上次没能启动，已退回本机版本
+            LauncherMgr.ShowUI<LoadUpdateUI>(Utility.StringUtil.Format(UpdateUIDefine.Instance.Patch_Trial_Recovered_Tips, recovered));
+            double shownAt = clock();
+            var operation = await init();
+            while (clock() - shownAt < NOTICE_SECONDS)
+            {
+                await nextFrame();
+            }
+            return operation;
         }
 
         private void OnInitPackageFailed(string message)

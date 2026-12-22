@@ -37,13 +37,13 @@ namespace Procedure
 
         private async UniTaskVoid Download(PatchCheck check, CancellationToken cancellationToken)
         {
-            var outcome = await PatchRuntime.Preparer.PrepareAsync(check, progress =>
+            var outcome = await PrepareNextFrame(PatchRuntime.Preparer, check, progress =>
             {
                 if (!cancellationToken.IsCancellationRequested)
                 {
                     ShowProgress(progress);
                 }
-            }, cancellationToken);
+            }, () => UniTask.Yield().ToUniTask(), cancellationToken);
             if (cancellationToken.IsCancellationRequested)
             {
                 return;
@@ -66,6 +66,17 @@ namespace Procedure
                     SwitchState<CreateDownloaderProcedure>();
                     break;
             }
+        }
+
+        /// <summary>
+        /// 下一帧才开始准备候选：本流程是在“确定下载”的点击回调里进入的，空间不足会同步失败，
+        /// 要等那次点击处理完（确认框已关）再弹失败框。
+        /// </summary>
+        public static async UniTask<PatchOutcome> PrepareNextFrame(PatchPreparer preparer, PatchCheck check, Action<PatchProgress> onProgress,
+            Func<UniTask> nextFrame, CancellationToken cancellationToken)
+        {
+            await nextFrame();
+            return await preparer.PrepareAsync(check, onProgress, cancellationToken);
         }
 
         private void ShowProgress(PatchProgress progress)

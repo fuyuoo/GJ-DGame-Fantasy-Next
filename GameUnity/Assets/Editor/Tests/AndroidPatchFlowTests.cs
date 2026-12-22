@@ -1,0 +1,399 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using DGame.Patch;
+using Launcher;
+using NUnit.Framework;
+using Procedure;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+using YooAsset;
+
+namespace DGame.Tests
+{
+    using ProcedureBase = Procedure.ProcedureBase;
+
+    /// <summary>
+    /// 冻结层的失败出口（#451）：空间不足、写入出错、连失败记录都写不进去时，三个入口都给出失败结果且失败框留得住；
+    /// 坏的加密包在有限帧内报装载失败并退回上个可用版本；两条提示停够时长；改用备用地址时留日志。
+    /// </summary>
+    public class AndroidPatchFlowTests
+    {
+        private PatchFixture m_fx;
+        private GameObject m_root;
+
+        [SetUp]
+        public void SetUp()
+        {
+            m_fx = new PatchFixture();
+            m_root = new GameObject("UIRoot");
+            new GameObject("UICanvas", typeof(RectTransform)).transform.SetParent(m_root.transform);
+            LauncherMgr.Initialize();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            LauncherMgr.CloseUI<LoadTipsUI>();
+            LauncherMgr.CloseUI<LoadUpdateUI>();
+            UnityEngine.Object.DestroyImmediate(m_root);
+            m_fx.Dispose();
+        }
+
+        [Test]
+        public void NoSpaceFailureDialogIsNotClosedByTheClickThatStartedTheDownload()
+        {
+            var preparer = NewCandidate(out var check);
+            m_fx.Disk.Available = 100;
+            m_fx.Transport.Requests.Clear();
+            var frame = new UniTaskCompletionSource();
+            var download = default(UniTask<PatchOutcome>);
+            LauncherMgr.ShowMessageBox("确定下载", () => download = DownloadThenShowFailure(preparer, check, () => frame.Task).Preserve());
+
+            ClickConfirm();
+            Assert.That(download.Status, Is.EqualTo(UniTaskStatus.Pending), "确认回调返回时下载还没开始");
+            Assert.That(LauncherMgr.GetActiveUI<LoadTipsUI>(), Is.Null, "确认框已关");
+
+            frame.TrySetResult();
+            var outcome = Run(download);
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Failed));
+            Assert.That(outcome.Stage, Is.EqualTo(PatchStage.Space));
+            Assert.That(m_fx.Transport.Requests, Is.Empty, "空间不足不发下载请求");
+            Assert.That(DialogText(), Does.Contain("存储空间").And.Contain("需要"), "失败框还在，写明阶段");
+        }
+
+        [Test]
+        public void DialogOpenedInsideTheConfirmCallbackStaysOpen()
+        {
+            // 重试立刻又失败（请求没能发出等）：新框在回调里同步弹出，也不能被这次点击关掉。
+            LauncherMgr.ShowMessageBox("第一次失败", () => LauncherMgr.ShowMessageBox("第二次失败", () => { }));
+            ClickConfirm();
+            Assert.That(DialogText(), Is.EqualTo("第二次失败"));
+        }
+
+        [Test]
+        public void WriteErrorsBecomeFailuresInsteadOfEscaping()
+        {
+            // 候选目录的位置被一个文件占着：建目录抛 IOException。记录失败本身照常成功。
+            var preparer = NewCandidate(out var check);
+            Directory.CreateDirectory(m_fx.Store.ReleasesRoot);
+            File.WriteAllText(m_fx.Store.ReleaseDir("r2"), "占位");
+            var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+            AssertWriteFailure(outcome.Kind == PatchOutcomeKind.Failed, outcome.Stage, outcome.Detail);
+            Assert.That(m_fx.Store.Load().LastFailure.Stage, Is.EqualTo(PatchStage.Write));
+            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r1"), "继续用本机版本");
+        }
+
+        [Test]
+        public void FailingToRecordTheFailureOnlyLogs()
+        {
+            var preparer = NewCandidate(out var check);
+            var recordLog = new Regex("补丁失败记录没有写入");
+
+            // 状态文件写不进去：检查入口时保存状态抛 IOException，记录失败时再抛一次。
+            using (LockState())
+            {
+                LogAssert.Expect(LogType.Warning, recordLog);
+                var again = Run(preparer.CheckAsync(CancellationToken.None));
+                AssertWriteFailure(again.Kind == PatchCheckKind.Failed, again.Stage, again.Detail);
+
+                // 空间不足，且失败记不下来：仍报空间不足。
+                m_fx.Disk.Available = 100;
+                LogAssert.Expect(LogType.Warning, recordLog);
+                var space = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+                Assert.That(space.Kind, Is.EqualTo(PatchOutcomeKind.Failed));
+                Assert.That(space.Stage, Is.EqualTo(PatchStage.Space));
+                m_fx.Disk.Available = long.MaxValue;
+
+                // 全部下完，登记待试时写不进去。
+                LogAssert.Expect(LogType.Warning, recordLog);
+                var register = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+                AssertWriteFailure(register.Kind == PatchOutcomeKind.Failed, register.Stage, register.Detail);
+            }
+
+            // 恢复可写后重试成功，已下载的文件不重下；冷启动复核时又写不进去：不试用，用本机版本。
+            var retry = Run(preparer.CheckAsync(CancellationToken.None));
+            Assert.That(retry.Missing, Is.Empty);
+            Assert.That(Run(preparer.PrepareAsync(retry, null, CancellationToken.None)).Kind, Is.EqualTo(PatchOutcomeKind.Ready));
+            using (LockState())
+            {
+                LogAssert.Expect(LogType.Warning, recordLog);
+                Assert.That(Run(preparer.ConfirmTrialAsync(CancellationToken.None)), Does.Contain("无法核对候选 r2").And.Contain("IOException"));
+            }
+            Assert.That(m_fx.Store.Load().Trial, Is.Null);
+            Assert.That(m_fx.Store.SelectBoot().Release, Is.EqualTo("r1"));
+        }
+
+        [Test]
+        public void BootFailureThatCannotBeRecordedStillLetsTheNextProcessRecover()
+        {
+            Prepare(NewCandidate(out var check), check);
+            var process = NewProcess();
+            Assert.That(Run(process.SelectAsync(CancellationToken.None)).IsTrial, Is.True);
+            using (LockState())
+            {
+                LogAssert.Expect(LogType.Warning, new Regex("启动失败没有写入记录"));
+                process.Fail(PatchStage.Preload, "受控");
+            }
+            Assert.That(process.Failed, Is.True);
+            var next = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(next.Release, Is.EqualTo("r1"));
+            Assert.That(next.Recovered, Is.EqualTo("r2"), "试用标记还在，按试用未完成隔离");
+        }
+
+        [UnityTest]
+        public IEnumerator DamagedEncryptedBundleFailsTheBootAndTheNextProcessFallsBack([Values(true, false)] bool trial)
+        {
+            Prepare(NewCandidate(out var check, EncryptedBundle()), check);
+            var process = NewProcess();
+            var boot = Run(process.SelectAsync(CancellationToken.None));
+            if (!trial)
+            {
+                Assert.That(process.Commit(), Is.True);
+                process = NewProcess();
+                boot = Run(process.SelectAsync(CancellationToken.None));
+            }
+            Assert.That(boot.Release, Is.EqualTo("r2"));
+            Assert.That(boot.IsTrial, Is.EqualTo(trial));
+
+            // 完好的加密包直接从已校验的版本目录加载；解包缓存里没有它也不影响。
+            var intact = Load(boot);
+            Assert.That(intact.OverridesUnpackRule, Is.True, "Android 上加密包也不走解包缓存");
+            Assert.That(Path.GetFullPath(intact.FilePath), Is.EqualTo(Path.GetFullPath(Path.Combine(boot.PackageRoot, "ui.bundle"))));
+            yield return WaitDone(intact);
+            Assert.That(intact.Succeeded, Is.True, intact.Error);
+            intact.Unload();
+
+            // 启动校验之后文件坏了：有限帧内报失败，不重试。
+            m_fx.Damage("r2", "ui.bundle");
+            LogAssert.ignoreFailingMessages = true;
+            var damaged = Load(boot);
+            yield return WaitDone(damaged);
+            LogAssert.ignoreFailingMessages = false;
+            Assert.That(damaged.IsDone, Is.True, "不无限重试");
+            Assert.That(damaged.Succeeded, Is.False);
+
+            process.Fail(PatchStage.Preload, damaged.Error);
+            var state = m_fx.Store.Load();
+            Assert.That(state.Quarantined, Does.Contain("r2"));
+            Assert.That(state.LastFailure.Stage, Is.EqualTo(PatchStage.Preload));
+            Assert.That(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Patch_Boot_Failed_Tips, PatchStage.Preload, damaged.Error), Does.Contain("预载资源"));
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"), "下次启动退回上个可用版本");
+        }
+
+        [Test]
+        public void BuiltinVersionChecksTheUnpackCacheByContent()
+        {
+            var parameters = PatchFileSystem.CreateBootParameters(new FileOffsetDecryption(), null);
+            Assert.That(BundleLoadProbe.Parameter(parameters, FileSystemParametersDefine.FILE_VERIFY_LEVEL), Is.EqualTo(EFileVerifyLevel.High));
+        }
+
+        [UnityTest]
+        public IEnumerator ReadyNoticeStaysForTheNoticeTime()
+        {
+            Assert.That(ProcedureBase.NOTICE_SECONDS, Is.GreaterThanOrEqualTo(2f), "#451 验收：至少 2 秒");
+            var fsm = new RecordingFsm();
+            var procedure = new DownloadOverProcedure();
+            procedure.OnCreate(fsm);
+            float enteredAt = Time.realtimeSinceStartup;
+            procedure.OnEnter();
+            // 进入后的第一次更新带着上一帧整版校验的长间隔，不能算进停留时长。
+            procedure.OnUpdate(10f, 10f);
+            Assert.That(fsm.Switched, Is.Empty);
+            while (fsm.Switched.Count == 0 && Time.realtimeSinceStartup - enteredAt < ProcedureBase.NOTICE_SECONDS + 5f)
+            {
+                Assert.That(NoticeText(), Is.EqualTo(UpdateUIDefine.Instance.Download_Over_Tips));
+                yield return null;
+                procedure.OnUpdate(0f, 0f);
+            }
+            Assert.That(fsm.Switched, Is.EqualTo(new[] { typeof(ClearCacheProcedure) }), "停够后自动继续");
+            Assert.That(Time.realtimeSinceStartup - enteredAt, Is.GreaterThanOrEqualTo(ProcedureBase.NOTICE_SECONDS));
+        }
+
+        [TestCase(0.5, ProcedureBase.NOTICE_SECONDS)]
+        [TestCase(5.0, 5.0)]
+        public void RecoveredNoticeStaysWhileThePackageInitializes(double initSeconds, double continuesAt)
+        {
+            double now = 100;
+            bool initStarted = false;
+            async UniTask<InitializationOperation> Init()
+            {
+                initStarted = true;
+                Assert.That(NoticeText(), Does.Contain("r2").And.Contain("已退回本机版本"), "初始化与提示同时进行");
+                now += initSeconds;
+                await UniTask.CompletedTask;
+                return null;
+            }
+            UniTask Frame()
+            {
+                Assert.That(NoticeText(), Does.Contain("已退回本机版本"));
+                now += 0.25;
+                return UniTask.CompletedTask;
+            }
+
+            Run(InitPackageProcedure.InitUnderRecoveredNotice("r2", Init, () => now, Frame));
+            Assert.That(initStarted, Is.True);
+            Assert.That(now - 100, Is.EqualTo(continuesAt), "只补足剩下的时长");
+        }
+
+        [Test]
+        public void FallingBackToTheSecondSourceLogsStageFileAndReasonWithoutTheAddress()
+        {
+            m_fx.Publish("r2", "b");
+            m_fx.SetEntry(1, "r2");
+            string entry = PatchProtocol.EntryKey(PatchFixture.CHANNEL);
+            m_fx.Transport.Objects[$"{PatchFixture.FALLBACK}/{entry}"] = m_fx.EntryBytes;
+            m_fx.Transport.Objects.Remove(m_fx.Url(entry));
+
+            var logs = new List<string>();
+            void Capture(string message, string stackTrace, LogType type) => logs.Add(message);
+            Application.logMessageReceived += Capture;
+            try
+            {
+                var check = Run(m_fx.NewPreparer().CheckAsync(CancellationToken.None));
+                Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), check.Detail);
+            }
+            finally
+            {
+                Application.logMessageReceived -= Capture;
+            }
+            var fallback = logs.Where(line => line.Contains("备用地址")).ToArray();
+            Assert.That(fallback, Has.Length.EqualTo(1), "只有入口回落；清单走主地址，不打");
+            Assert.That(fallback[0], Does.Contain(nameof(PatchStage.Entry)).And.Contain(Path.GetFileName(entry)).And.Contain("NotFound HTTP 404"));
+            Assert.That(fallback[0], Does.Not.Contain("://").And.Not.Contain("patch.test"));
+        }
+
+        /// <summary>与 DownloadFileProcedure 失败时同样的显示：下载在下一帧开始，失败后弹框。</summary>
+        private static async UniTask<PatchOutcome> DownloadThenShowFailure(PatchPreparer preparer, PatchCheck check, Func<UniTask> nextFrame)
+        {
+            var outcome = await DownloadFileProcedure.PrepareNextFrame(preparer, check, null, nextFrame, CancellationToken.None);
+            LauncherMgr.ShowMessageBox(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Download_File_Error_Tips, outcome.Stage, outcome.Detail), () => { });
+            return outcome;
+        }
+
+        private static void AssertWriteFailure(bool failed, PatchStage stage, string detail)
+        {
+            Assert.That(failed, Is.True);
+            Assert.That(stage, Is.EqualTo(PatchStage.Write));
+            Assert.That(ProcedureBase.FailureTips(UpdateUIDefine.Instance.Download_File_Error_Tips, stage, detail), Does.Contain("（写入）").And.Contain("IOException"));
+        }
+
+        /// <summary>占住状态文件的临时文件：之后每次保存状态都抛 IOException。</summary>
+        private FileStream LockState() =>
+            new FileStream(Path.Combine(m_fx.Store.Root, "state.json" + PatchStore.PART_SUFFIX), FileMode.Create, FileAccess.Write, FileShare.None);
+
+        /// <summary>本机 r1 可用，入口指向 r2，已读到需要下载。</summary>
+        private PatchPreparer NewCandidate(out PatchCheck check, byte[] uiBundle = null)
+        {
+            m_fx.Install("r1", active: true);
+            m_fx.Publish("r2", "b", uiBundle: uiBundle);
+            m_fx.SetEntry(1, "r2");
+            var preparer = m_fx.NewPreparer("r1");
+            check = Run(preparer.CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), check.Detail);
+            return preparer;
+        }
+
+        private static void Prepare(PatchPreparer preparer, PatchCheck check) =>
+            Assert.That(Run(preparer.PrepareAsync(check, null, CancellationToken.None)).Kind, Is.EqualTo(PatchOutcomeKind.Ready));
+
+        private PatchLaunch NewProcess() => new PatchLaunch(new PatchStore(m_fx.Store.Root, m_fx.Store.Scope), m_fx.NewPreparer());
+
+        private static BundleLoadProbe Load(PatchBoot boot) =>
+            new BundleLoadProbe(PatchFileSystem.CreateBootParameters(new FileOffsetDecryption(), boot.PackageRoot), "ui.bundle");
+
+        private static IEnumerator WaitDone(BundleLoadProbe load)
+        {
+            for (int frame = 0; frame < 600 && !load.IsDone; frame++)
+            {
+                load.Update();
+                yield return null;
+            }
+        }
+
+        /// <summary>真实资源包按正式出包的偏移加密处理。</summary>
+        private static byte[] EncryptedBundle()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "dgame-patch-bundle-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var build = new AssetBundleBuild { assetBundleName = "ui.bundle", assetNames = new[] { "Assets/Resources/Config/UpdateUIDefine.json" } };
+                BuildPipeline.BuildAssetBundles(dir, new[] { build }, BuildAssetBundleOptions.UncompressedAssetBundle, EditorUserBuildSettings.activeBuildTarget);
+                return new FileOffsetEncryption().Encrypt(new EncryptFileInfo { FileLoadPath = Path.Combine(dir, "ui.bundle") }).EncryptedData;
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        private static void ClickConfirm() =>
+            LauncherMgr.GetActiveUI<LoadTipsUI>().gameObject.GetComponentsInChildren<Button>().Single(button => button.name == "m_btnConfirm").onClick.Invoke();
+
+        private static string DialogText() => TextOf(LauncherMgr.GetActiveUI<LoadTipsUI>(), "m_textDesc");
+
+        private static string NoticeText() => TextOf(LauncherMgr.GetActiveUI<LoadUpdateUI>(), "m_textUpdateDesc");
+
+        private static string TextOf(UIBase ui, string name)
+        {
+            Assert.That(ui, Is.Not.Null, "界面还开着");
+            return ui.gameObject.GetComponentsInChildren<Text>().Single(text => text.name == name).text;
+        }
+
+        private static T Run<T>(UniTask<T> task)
+        {
+            Assert.That(task.Status, Is.Not.EqualTo(UniTaskStatus.Pending), "受控补丁站同步完成");
+            return task.GetAwaiter().GetResult();
+        }
+
+        /// <summary>只记录切换到哪个流程，不真正进入。</summary>
+        private sealed class RecordingFsm : IFsm<IProcedureModule>
+        {
+            public readonly List<Type> Switched = new List<Type>();
+
+            public string Name => string.Empty;
+            public string FullName => string.Empty;
+            public IProcedureModule Owner => null;
+            public int FsmStateCount => 0;
+            public bool IsRunning => true;
+            public bool IsDestroyed => false;
+            public IFsmState<IProcedureModule> CurrentState => null;
+            public float CurrentStateTime => 0f;
+
+            public void SwitchState<TState>() where TState : IFsmState<IProcedureModule> => Switched.Add(typeof(TState));
+            public void SwitchState(Type type) => Switched.Add(type);
+
+            public void Start<TState>() where TState : IFsmState<IProcedureModule> { }
+            public void Start(Type stateType) { }
+            public bool ContainsFsmState<TState>() where TState : IFsmState<IProcedureModule> => false;
+            public bool ContainsFsmState(Type type) => false;
+            public IFsmState<IProcedureModule> GetState<TState>() where TState : IFsmState<IProcedureModule> => null;
+            public IFsmState<IProcedureModule> GetState(Type type) => null;
+            public IFsmState<IProcedureModule>[] GetAllStates() => Array.Empty<IFsmState<IProcedureModule>>();
+            public void GetAllStates(List<IFsmState<IProcedureModule>> states) { }
+            public void AddAnimationClip(params AnimationWrapper[] animations) { }
+            public void AddAnimationClip(List<AnimationWrapper> animations) { }
+            public void AddAnimationClip(AnimationWrapper animation) { }
+            public void PlayAnimation(string animationName, float fadeDuration = 0.25f) { }
+            public bool ContainsShareData(string name) => false;
+            public TData GetShareData<TData>(string name) => default;
+            public bool TryGetShareData<TData>(string name, out TData data)
+            {
+                data = default;
+                return false;
+            }
+            public void AddShareData<TData>(string name, TData data) { }
+            public void UpdateShareData<TData>(string name, TData data) { }
+            public bool RemoveShareData(string name) => false;
+            public void ClearShareData() { }
+        }
+    }
+}

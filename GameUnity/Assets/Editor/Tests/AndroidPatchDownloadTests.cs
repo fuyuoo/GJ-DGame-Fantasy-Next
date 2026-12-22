@@ -572,7 +572,7 @@ namespace DGame.Tests
         public string ManifestSha(string release) => PatchProtocol.Sha256Hex(m_manifests[release]);
 
         /// <summary>在受控补丁站发布一个版本（版本文件、两份 DLL、资源包与签名清单），不动入口。</summary>
-        public void Publish(string release, string seed, string applicationId = APP)
+        public void Publish(string release, string seed, string applicationId = APP, byte[] uiBundle = null)
         {
             var files = new Dictionary<string, byte[]>
             {
@@ -581,7 +581,7 @@ namespace DGame.Tests
                 [$"{PACKAGE}_{release}.bytes"] = Encoding.UTF8.GetBytes(seed + "|manifest"),
                 ["gamelogic.rawfile"] = Encoding.UTF8.GetBytes(seed + "|GameLogic.dll"),
                 ["mscorlib.rawfile"] = Encoding.UTF8.GetBytes("aot|mscorlib.dll"),
-                ["ui.bundle"] = Encoding.UTF8.GetBytes(seed + "|ui|" + new string('x', 64)),
+                ["ui.bundle"] = uiBundle ?? Encoding.UTF8.GetBytes(seed + "|ui|" + new string('x', 64)),
                 ["config.bundle"] = Encoding.UTF8.GetBytes(seed + "|config"),
             };
             JObject Dll(string name, string file) => new JObject { ["name"] = name, ["file"] = file, ["length"] = files[file].Length, ["sha256"] = PatchProtocol.Sha256Hex(files[file]) };

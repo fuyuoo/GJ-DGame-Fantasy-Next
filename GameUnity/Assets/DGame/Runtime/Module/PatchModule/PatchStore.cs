@@ -152,11 +152,19 @@ namespace DGame.Patch
             Replace(temp, path);
         }
 
+        /// <summary>只记下最近一次失败；记录本身写不进去（磁盘满、文件被占用）时只写日志，不盖过原来的失败。</summary>
         public void RecordFailure(PatchStage stage, string release, string detail)
         {
-            var state = Load();
-            state.LastFailure = new PatchFailureRecord { Stage = stage, Release = release, Detail = detail };
-            Save(state);
+            try
+            {
+                var state = Load();
+                state.LastFailure = new PatchFailureRecord { Stage = stage, Release = release, Detail = detail };
+                Save(state);
+            }
+            catch (Exception e)
+            {
+                DLogger.Warning($"======== 补丁失败记录没有写入（{stage}）：{e.GetType().Name} {e.Message} ========");
+            }
         }
 
         /// <summary>

@@ -185,10 +185,10 @@ namespace DGame.Patch
                 check.Kind = PatchCheckKind.Download;
                 return check;
             }
-            catch (PatchException e)
+            catch (Exception e) when (!(e is OperationCanceledException))
             {
-                m_store.RecordFailure(e.Stage, release, e.Message);
-                return new PatchCheck { Kind = PatchCheckKind.Failed, Stage = e.Stage, Detail = e.Message };
+                var failure = Fail(e, release);
+                return new PatchCheck { Kind = PatchCheckKind.Failed, Stage = failure.Stage, Detail = failure.Message };
             }
         }
 
@@ -279,14 +279,25 @@ namespace DGame.Patch
                 outcome.Kind = PatchOutcomeKind.Cancelled;
                 return outcome;
             }
-            catch (PatchException e)
+            catch (Exception e)
             {
-                m_store.RecordFailure(e.Stage, release.Release, e.Message);
+                var failure = Fail(e, release.Release);
                 outcome.Kind = PatchOutcomeKind.Failed;
-                outcome.Stage = e.Stage;
-                outcome.Detail = e.Message;
+                outcome.Stage = failure.Stage;
+                outcome.Detail = failure.Message;
                 return outcome;
             }
+        }
+
+        /// <summary>
+        /// 三个入口共用的失败出口：调用方是不等结果的启动流程，异常跑出去界面就停住，所以除取消外一律转成失败结果。
+        /// 没有归好阶段的（磁盘满、无权限等）按写入失败报。
+        /// </summary>
+        private PatchException Fail(Exception e, string release)
+        {
+            var failure = e as PatchException ?? new PatchException(PatchStage.Write, $"{e.GetType().Name} {e.Message}");
+            m_store.RecordFailure(failure.Stage, release, failure.Message);
+            return failure;
         }
 
         /// <summary>
@@ -322,10 +333,9 @@ namespace DGame.Patch
                 m_store.Save(state);
                 return null;
             }
-            catch (PatchException e)
+            catch (Exception e) when (!(e is OperationCanceledException))
             {
-                m_store.RecordFailure(e.Stage, pending.Release, e.Message);
-                return $"无法核对候选 {pending.Release}：{e.Message}";
+                return $"无法核对候选 {pending.Release}：{Fail(e, pending.Release).Message}";
             }
         }
 
@@ -393,6 +403,10 @@ namespace DGame.Patch
                 if (string.IsNullOrEmpty(source))
                 {
                     continue;
+                }
+                if (errors.Count > 0)
+                {
+                    DLogger.Warning($"======== 补丁改用备用地址（{stage}）：{Path.GetFileName(key)}，上一地址失败：{errors[errors.Count - 1]} ========");
                 }
                 var response = await m_transport.GetAsync($"{source}/{key}", m_settings.StallSeconds, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();

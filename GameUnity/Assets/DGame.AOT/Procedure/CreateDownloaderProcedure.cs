@@ -63,8 +63,8 @@ namespace Procedure
 
                 case PatchCheckKind.Ready:
                     DLogger.Info($"======== 候选 {check.Entry.Release} 已就绪，下次启动生效 ========");
-                    LauncherMgr.ShowUI<LoadUpdateUI>(UpdateUIDefine.Instance.Download_Over_Tips);
-                    SwitchState<PreloadProcedure>();
+                    // 与刚下载完同一条路：提示停够时长再继续
+                    SwitchState<DownloadOverProcedure>();
                     break;
 
                 default:
