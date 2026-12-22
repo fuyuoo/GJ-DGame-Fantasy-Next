@@ -27,7 +27,7 @@ disable-model-invocation: true
 | 想法、`needs-spec` issue、已发布 spec 的修订 | `/feature-design <输入>` | 从 `main` 切出的新 worktree（`use_worktree: true`，`source_branch: "main"`）；只改文档，可以和本线其他入口并行 |
 | 已发布、属于本线的 spec | `/feature-build #<spec号>` | 本线 checkout（`use_worktree: false`） |
 | 本线刚合入的 spec | `/repo-maintain #<spec号>` | 本线 checkout（`use_worktree: false`） |
-| 调度安排的规则修改等小任务 | 无，`prompt` 第一行写任务和完成条件 | 本线 checkout（`use_worktree: false`），Sonnet · high |
+| 调度安排的规则修改等小任务 | 无，`prompt` 第一行写任务和完成条件 | 本线 checkout（`use_worktree: false`），Opus 5.6 · medium |
 
 `prompt` 第一行是入口命令，第二行是 `上级：<本会话名> <本会话 id>`；`model`、`effort` 按模型表。出卡片后发给调度一行 `待开：<线名> · <入口命令> · <模型> <effort> · 卡片在 <本会话名> <本会话 id>`，由调度提醒用户来点。
 
