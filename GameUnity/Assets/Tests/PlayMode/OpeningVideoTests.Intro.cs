@@ -34,7 +34,7 @@ public sealed partial class OpeningVideoTests
         var board = IntroBoard();
         Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Off), $"{when}：入场部件未启用");
         Assert.That(board.Idle, Is.True, $"{when}：棋盘页空闲");
-        Assert.That(IntroPose(board, BoardSession().State), Is.EqualTo(rest), $"{when}：棋盘各节点是终值");
+        AssertIntroPose(board, BoardSession().State, rest, $"{when}：棋盘各节点是终值");
         Assert.That(board.rectTransform.GetComponentsInChildren<UnityEngine.UI.Image>(true).Any(image => image.name == "IntroDim"), Is.False,
             $"{when}：压暗遮罩已移除");
     }

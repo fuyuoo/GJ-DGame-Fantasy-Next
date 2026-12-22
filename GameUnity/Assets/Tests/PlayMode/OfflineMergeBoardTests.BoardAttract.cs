@@ -67,8 +67,8 @@ public sealed partial class OfflineMergeBoardTests
         public void AssertAtHome(string what)
         {
             Assert.That(AtHome, Is.True, $"{what}：格 {Index} 的棋子挂回格子");
-            Assert.That(Item.localScale, Is.EqualTo(Vector3.one), $"{what}：格 {Index} 原大小");
-            Assert.That(Item.anchoredPosition, Is.EqualTo(Vector2.zero), $"{what}：格 {Index} 原位");
+            Assert.That(Vector3.Distance(Item.localScale, Vector3.one), Is.LessThan(1e-3f), $"{what}：格 {Index} 原大小");
+            Assert.That(Item.anchoredPosition.magnitude, Is.LessThan(1e-3f), $"{what}：格 {Index} 原位");
             Assert.That(DOTween.TweensByTarget(Home) ?? new List<Tween>(), Is.Empty, $"{what}：格 {Index} 没有残留补间");
         }
 

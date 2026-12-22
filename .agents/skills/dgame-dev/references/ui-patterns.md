@@ -321,6 +321,7 @@ SetUINotFit(m_tfFixed as RectTransform);
 | 组件内部不需要绑定的节点也用 `m_` 前缀 | 只给需要绑定的节点加 UI 前缀；同一组件被用多次时，带前缀的内部节点会生成重名字段，编译报 CS0102 |
 | 窗口 prefab 嵌进其他 prefab | 窗口 prefab 单独存放、按地址加载；覆盖保存后内部 fileID 会变，嵌套覆盖会丢失 |
 | 窗口根节点缺 `Canvas`、`GraphicRaycaster` | 新建或重新同步窗口后核对根节点组件，缺少时点击无响应 |
+| 用脚本搭带根 `Canvas` 的 Prefab，保存后根节点锚点与缩放被清零（窗口尺寸 0、点击穿透） | 保存后用 `SerializedObject` 回写锚点与缩放，再回读核对 |
 | 动效时长、`Ease`、曲线写成代码常量 | 放进功能的 ScriptableObject，起播时现读，见[动效参数](#动效参数) |
 | 界面逻辑只靠 PlayMode 断言 | 拆成不引用 Unity 的源文件，链接进 `GameClientTests` 写用例；PlayMode 只验界面、Prefab、动效和端到端 |
 

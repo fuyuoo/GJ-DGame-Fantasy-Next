@@ -43,6 +43,27 @@ public sealed partial class OfflineMergeBoardTests
         return nodes.Select(node => (node.Item1, node.Item2.localScale, node.Item2.anchoredPosition)).ToArray();
     }
 
+    /// <summary>
+    /// 入场各节点与 <paramref name="rest"/> 逐项相等：节点与顺序相同，缩放、位置容许 1e-3。
+    /// <c>anchoredPosition</c> 写入再读回会差约 1e-5，与入场无关，也远小于一个像素。
+    /// </summary>
+    internal static void AssertIntroPose(MergeBoardUI board, IMergeQuery state, (string Name, Vector3 Scale, Vector2 Position)[] rest,
+        string message)
+    {
+        var now = IntroPose(board, state);
+        Assert.That(now.Select(node => node.Name), Is.EqualTo(rest.Select(node => node.Name)), message);
+        Assert.That(IntroPoseDiff(now, rest), Is.Empty, message);
+    }
+
+    /// <summary>缩放或位置与 <paramref name="rest"/> 相差达到 1e-3 的节点。</summary>
+    private static string[] IntroPoseDiff((string Name, Vector3 Scale, Vector2 Position)[] now, (string Name, Vector3 Scale, Vector2 Position)[] rest) =>
+        now.Zip(rest, (after, before) => (After: after, Before: before))
+            .Where(pair => !(Vector3.Distance(pair.After.Scale, pair.Before.Scale) < 1e-3f &&
+                             Vector2.Distance(pair.After.Position, pair.Before.Position) < 1e-3f))
+            .Select(pair => $"{pair.After.Name}：缩放 {pair.Before.Scale:F5}→{pair.After.Scale:F5}，" +
+                            $"位置 {pair.Before.Position:F5}→{pair.After.Position:F5}")
+            .ToArray();
+
     /// <summary>藏起来：入场的棋子与订单底板、订单卡缩放为 0，没入场的格子不动，顶栏整个在设计区域之上；棋盘页不空闲。</summary>
     internal static void AssertIntroHidden(MergeBoardUI board, IMergeQuery state, string when)
     {
@@ -158,7 +179,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => AnyPieceEntered(board, session.State), "第一颗棋子开始弹出", 5);
         Assert.That(done.Status, Is.EqualTo(UniTaskStatus.Pending), "还没播完时信号未完成");
         yield return WaitFor(() => board.Idle, "入场播完后棋盘页空闲", 10);
-        Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "终态与入场前逐项相等");
+        AssertIntroPose(board, session.State, rest, "终态与入场前逐项相等");
         Assert.That(IntroTweens(board), Is.Zero, "入场补间为 0");
         Assert.That(done.Status, Is.EqualTo(UniTaskStatus.Succeeded), "播完后信号完成");
     }
@@ -183,16 +204,16 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
         var done = board.PlayIntro();
         yield return WaitFor(() => AnyPieceEntered(board, session.State), "第一颗棋子开始弹出", 5);
-        Assert.That(IntroPose(board, session.State), Is.Not.EqualTo(rest), "触发前入场在播");
+        Assert.That(IntroPoseDiff(IntroPose(board, session.State), rest), Is.Not.Empty, "触发前入场在播");
 
         trigger();
-        Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "触发的当时入场立即收到终态");
+        AssertIntroPose(board, session.State, rest, "触发的当时入场立即收到终态");
         Assert.That(IntroTweens(board), Is.Zero, "入场补间为 0");
         Assert.That(done.Status, Is.EqualTo(UniTaskStatus.Succeeded), "信号完成");
         after();
         yield return WaitForPlacement();
         Assert.That(board.Idle, Is.True);
-        Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "之后仍是终态");
+        AssertIntroPose(board, session.State, rest, "之后仍是终态");
     }
 
     /// <summary>收尾：对藏起来收到终态，对播放中收到终态并完成信号；已经在终态时再收尾无操作。</summary>
@@ -206,26 +227,26 @@ public sealed partial class OfflineMergeBoardTests
         var rest = IntroPose(board, session.State);
 
         board.FinishIntro();
-        Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "未启用时收尾无操作");
+        AssertIntroPose(board, session.State, rest, "未启用时收尾无操作");
         Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Off));
 
         board.HideForIntro();
         yield return null;
         board.FinishIntro();
-        Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "藏起来时收尾收到终态");
+        AssertIntroPose(board, session.State, rest, "藏起来时收尾收到终态");
         Assert.That(board.Idle, Is.True);
 
         board.HideForIntro();
         var done = board.PlayIntro();
         yield return WaitFor(() => AnyPieceEntered(board, session.State), "第一颗棋子开始弹出", 5);
         board.FinishIntro();
-        Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "播放中收尾收到终态");
+        AssertIntroPose(board, session.State, rest, "播放中收尾收到终态");
         Assert.That(IntroTweens(board), Is.Zero, "入场补间为 0");
         Assert.That(done.Status, Is.EqualTo(UniTaskStatus.Succeeded), "信号完成");
         Assert.That(board.Idle, Is.True);
 
         board.FinishIntro();
-        Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "再收尾无操作");
+        AssertIntroPose(board, session.State, rest, "再收尾无操作");
     }
 
     /// <summary>播放中关闭棋盘页：无异常日志，没有残留补间（<c>PlayingAnimations()</c> 为空），信号完成；对已销毁的棋盘收尾无操作。</summary>
@@ -284,7 +305,7 @@ public sealed partial class OfflineMergeBoardTests
             var done = board.PlayIntro();
             yield return WaitFor(() => done.Status == UniTaskStatus.Succeeded, "弹窗盖着时入场照常播完", 10);
             Assert.That(Exists(nameof(StarScheduleUI)), Is.True, "入场没有关掉弹窗");
-            Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "终态与入场前相等");
+            AssertIntroPose(board, session.State, rest, "终态与入场前相等");
         }
         finally
         {
@@ -313,7 +334,7 @@ public sealed partial class OfflineMergeBoardTests
         var done = board.PlayIntro();
         yield return WaitFor(() => done.Status == UniTaskStatus.Succeeded, "入场播完", 10);
         Assert.That(Find("m_tfChoose").activeSelf, Is.True, "选中框不受入场影响");
-        Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "终态与入场前相等");
+        AssertIntroPose(board, session.State, rest, "终态与入场前相等");
     }
 
     /// <summary>
@@ -371,7 +392,7 @@ public sealed partial class OfflineMergeBoardTests
             var done = board.PlayIntro();
             yield return WaitFor(() => done.Status == UniTaskStatus.Succeeded, "入场播完", 10);
             yield return WaitForPlacement();
-            Assert.That(IntroPose(board, session.State), Is.EqualTo(rest), "终态与入场前相等");
+            AssertIntroPose(board, session.State, rest, "终态与入场前相等");
             yield return CaptureSettled("intro-after");
             yield return Click(Find("m_btnCloseBoard"));
         }

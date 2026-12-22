@@ -94,7 +94,7 @@ public sealed partial class OpeningVideoTests
             }
 
             yield return WaitForPlacement();
-            AssertSettledWithinRounding(board, session.State, rest);
+            AssertBoardSettled(rest, "转场结束后");
             yield return CaptureSettled("seam-closed", target: target);
             if (Shooting)
                 ReportSeamFrames(frames);
@@ -111,23 +111,6 @@ public sealed partial class OpeningVideoTests
             DeleteGmSaves(slot);
             audio.MusicVolume = volume;
             save.OpeningVideoPlayed = marker;
-        }
-    }
-
-    /// <summary>
-    /// 同 <see cref="AssertBoardSettled"/>，位置容许 1e-3 个画布单位：固定分辨率纹理下 <c>anchoredPosition</c> 写入再读回会差约 1e-5，
-    /// 与入场无关，也远小于一个像素。
-    /// </summary>
-    private static void AssertSettledWithinRounding(MergeBoardUI board, IMergeQuery state, (string Name, Vector3 Scale, Vector2 Position)[] rest)
-    {
-        Assert.That(board.Intro.State, Is.EqualTo(MergeBoardIntro.Phase.Off), "转场结束后：入场部件未启用");
-        Assert.That(board.Idle, Is.True, "转场结束后：棋盘页空闲");
-        var now = IntroPose(board, state);
-        Assert.That(now.Select(node => node.Name), Is.EqualTo(rest.Select(node => node.Name)));
-        for (int i = 0; i < rest.Length; i++)
-        {
-            Assert.That(now[i].Scale, Is.EqualTo(rest[i].Scale), $"转场结束后：{rest[i].Name} 的缩放是终值");
-            Assert.That(Vector2.Distance(now[i].Position, rest[i].Position), Is.LessThan(1e-3f), $"转场结束后：{rest[i].Name} 的位置是终值");
         }
     }
 
