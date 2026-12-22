@@ -13,10 +13,11 @@
 - -Keystore：Player 自定义签名（路径、别名写进 ProjectSettings，口令只在内存，结束后清空）。
 - -Smoke：应用 ID 加 .smoke 后缀。
 地址与口令由 C# 在 Editor 里从仓库外文件读取，不进生成脚本、输出和日志。构建前干净、构建后出现改动的文件会让脚本失败。
--PatchEnvironment（非 -Smoke）构建成功后、还原前，把 BundleAssets/DLL 的 bytes 快照到 <FrozenRoot>/<PackageVersion>/，供同一底包的补丁固定 AOT 字节。
+-PatchEnvironment 构建成功后、还原前，把 BundleAssets/DLL 的 bytes 快照到 <frozenRoot>/<PackageVersion>/（frozenRoot 取环境文件，-Smoke 时须与正式快照根分开），
+供同一底包的补丁固定 AOT 字节；快照记下的应用 ID 就是补丁清单的宿主。
 
--AssetBundlesOnly 打同一底包的补丁 AB（发布号即 -PackageVersion），之后交 Publish-AndroidPatch.ps1 预览与上传：
-要求工作区干净；功能参数表与底包快照记录的摘要相同；底包为环境文件的 base，快照取 <FrozenRoot>/<base 版本>/。
+-AssetBundlesOnly 打同一底包的补丁 AB（发布号即 -PackageVersion；冒烟底包的补丁加 -Smoke），之后交 Publish-AndroidPatch.ps1 预览与上传：
+要求工作区干净；功能参数表与底包快照记录的摘要相同；底包为环境文件的 base，快照取 <frozenRoot>/<base 版本>/。
 11 份 AOT 元数据从快照写回 HybridCLR 裁剪目录（不跑 Generate/All，BuildPlayer 之后裁剪目录的字节已与底包不同），
 BuildAssetBundles 关闭内置与外部目录复制，输出到环境的 buildRoot；切回平台、还原后核对 16 份 DLL rawfile、
 AOT 与底包相同、功能参数表包与底包相同，来源写进 <stageRoot>/<别名>/<发布号>/build-origin.txt（版本目录之外）。
@@ -24,15 +25,19 @@ AOT 与底包相同、功能参数表包与底包相同，来源写进 <stageRoo
 
 .EXAMPLE
 pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping <部署映射> -PackageVersion <版本> -Output <apk>
-B1 方式：Offline、占位补丁地址、Unity 调试签名。
+不带补丁环境：Offline、占位补丁地址、Unity 调试签名。应用 ID 为 com.dgame.fantasy.qa，不再产出 B1 包（com.dgame.fantasy.qa.b1）。
 
 .EXAMPLE
-pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa-cloud -Keystore <keystore> -KeyAlias <别名> -PassFile <口令文件> -PackageVersion b2-a1 -BundleRoot ~/.dgame-patch/frozen -Output <apk>
-冻结底包：Host 模式、qa-cloud 主备地址、自定义签名，DLL 快照写 ~/.dgame-patch/frozen/b2-a1/。加 -Preview 只核对和编译预检。
+pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa-cos -Keystore <keystore> -KeyAlias <别名> -PassFile <口令文件> -PackageVersion b3-a1 -BundleRoot ~/.dgame-patch/frozen -Output <apk>
+冻结底包：Host 模式、qa-cos 主备地址、自定义签名，DLL 快照写 ~/.dgame-patch/frozen/b3-a1/。加 -Preview 只核对和编译预检。
 
 .EXAMPLE
-pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa-cloud -AssetBundlesOnly -PackageVersion b2-b1
-补丁 AB：环境文件 qa-cloud 的 base 已指向底包版本目录，输出 <buildRoot>/Android/DefaultPackage/b2-b1。
+pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa-cos -AssetBundlesOnly -PackageVersion b3-b1
+补丁 AB：环境文件 qa-cos 的 base 已指向底包版本目录，输出 <buildRoot>/Android/DefaultPackage/b3-b1。
+
+.EXAMPLE
+pwsh.exe -NoProfile -File Tools/BuildTools/Build-InviteAndroid.ps1 -Mapping ~/.dgame-invite/invite-b2.json -PatchEnvironment qa-cos-probe -Smoke -Keystore <keystore> -KeyAlias <别名> -PassFile <口令文件> -PackageVersion b3-smoke1 -BundleRoot ~/.dgame-patch/smoke -Output <apk>
+冒烟底包：快照写 qa-cos-probe 的 frozenRoot（~/.dgame-patch/frozen-smoke）。把 base 指向它之后，换成 -AssetBundlesOnly -Smoke -PackageVersion b3-smoke1-p1 打冒烟候选。
 #>
 param(
     # 实际部署映射，放仓库外（见 Invite/invite.sample.json）；客户端入口取 entryHost（没有时为连接地址），认证端口取拓扑（映射的 fantasy，默认 B1 拓扑）。
@@ -43,19 +48,17 @@ param(
     [string] $Output = '',
     # YooAsset 输出根：OutputCache 文件名长，放短路径避免超过 260 字符。
     [string] $BundleRoot = (Join-Path $HOME '.dgame-invite/client/bundles'),
-    # 补丁发布环境别名（见 Patch/patch-environments.sample.json）：注入主备补丁地址并改 HostPlayMode。不传时与 B1 相同。
+    # 补丁发布环境别名（见 Patch/patch-environments.sample.json）：注入主备补丁地址并改 HostPlayMode。不传时为 Offline 与占位地址。
     [string] $PatchEnvironment = '',
     # 补丁发布环境文件，默认 ~/.dgame-patch/environments.json。
     [string] $PatchEnvironmentFile = '',
-    # 冒烟包：应用 ID 加 .smoke 后缀，补丁渠道与环境标识取自 -PatchEnvironment（可与提交不同），不做 DLL 快照。
+    # 冒烟包：应用 ID 加 .smoke 后缀，补丁渠道与环境标识取自 -PatchEnvironment（可与提交不同），DLL 快照写到与正式快照分开的 frozenRoot。
     [switch] $Smoke,
     # 自定义签名的 keystore（仓库外绝对路径，可用 ~/）；与 -KeyAlias、-PassFile 同给或都不给（都不给时为 Unity 调试签名）。
     [string] $Keystore = '',
     [string] $KeyAlias = '',
     # 口令文件（仓库外）：keystore 与别名用同一口令（PKCS12 只有一个口令），末尾换行忽略。
     [string] $PassFile = '',
-    # DLL 快照根：底包构建写 <根>/<PackageVersion>/，-AssetBundlesOnly 读 <根>/<底包版本>/。
-    [string] $FrozenRoot = (Join-Path $HOME '.dgame-patch/frozen'),
     # 只打同一底包的补丁 AB（需要 -PatchEnvironment，不出 APK）。
     [switch] $AssetBundlesOnly,
     # 只核对参数与环境、导出注入的配置并让 Editor 编译预检生成的构建脚本；不切平台、不写工程、不构建。
@@ -74,6 +77,7 @@ $updateAsset = 'GameUnity/Assets/DGame/Runtime/Setting/UpdateSettings.asset'
 $entryPrefab = 'Assets/DGame/Runtime/Setting/Prefabs/GameEntry.prefab'
 $playerAsset = 'GameUnity/ProjectSettings/ProjectSettings.asset'
 $settings = Read-PatchUnitySettings
+$applicationId = "$($settings.ApplicationId)$(if ($Smoke) { $PatchSmokeSuffix })"
 
 function Invoke-Unity([string[]] $Arguments, [int] $Timeout) {
     $text = (& $unity command --project-path $project --timeout $Timeout --result-only @Arguments 2>&1) -join "`n"
@@ -120,7 +124,7 @@ $signing = @($Keystore, $KeyAlias, $PassFile | Where-Object { $_ }).Count
 if ($signing -notin 0, 3) { throw '-Keystore、-KeyAlias、-PassFile 三项同给或都不给' }
 if ($AssetBundlesOnly) {
     if (-not $PatchEnvironment) { throw '-AssetBundlesOnly 需要 -PatchEnvironment' }
-    if ($Output -or $signing -or $Smoke) { throw '-AssetBundlesOnly 不出 APK，不接受 -Output、-Keystore、-Smoke' }
+    if ($Output -or $signing) { throw '-AssetBundlesOnly 不出 APK，不接受 -Output、-Keystore' }
 } elseif (-not $Output) { throw '需要 -Output（APK 输出路径）' }
 $apk = if ($Output) { Resolve-Argument $Output } else { '' }
 $BundleRoot = Resolve-Argument $BundleRoot
@@ -148,31 +152,15 @@ if ($PatchEnvironment) {
     if ($PackageVersion -notmatch $PatchReleasePattern -or $PackageVersion -match $PatchTimeSlotPattern -or $PackageVersion -eq 'builtin') {
         throw "内置版本号 $PackageVersion 须匹配 $PatchReleasePattern，不能是时间段号或 builtin"
     }
-    if (-not $Smoke) {
-        $frozen = ConvertTo-PatchPath $FrozenRoot
-        $problems = @(Test-PatchDirectory $frozen 'FrozenRoot')
-        if ($problems) { throw ($problems -join '；') }
-        if (-not $AssetBundlesOnly) {
-            $snapshot = Join-Path $frozen $PackageVersion
-            if (Test-Path -LiteralPath $snapshot) { throw "DLL 快照已存在，不覆盖：$snapshot" }
-            # 底包规则版本记进快照，补丁预览据此拒绝改规则（B2）。构建前取，取不到不出包。
-            $basePlayVersion = Get-PatchPlayVersion
-        }
+    if ($Smoke -and ((Test-PatchInside $PatchFrozenRootDefault $patch.FrozenRoot) -or (Test-PatchInside $patch.FrozenRoot $PatchFrozenRootDefault))) {
+        throw "冒烟快照须与正式快照分开：在环境文件里给 $PatchEnvironment 另设 frozenRoot（如 ~/.dgame-patch/frozen-smoke）"
     }
-}
-
-# 底包 DLL 快照：逐份核对 snapshot.json 记录的 sha256，11 份 AOT 元数据须齐全。
-function Read-DllSnapshot([string] $Dir) {
-    $file = Join-Path $Dir 'snapshot.json'
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "底包 DLL 快照不存在：$Dir（底包须用 -PatchEnvironment 构建）" }
-    $info = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
-    foreach ($dll in $info.dlls) {
-        $path = Join-Path $Dir "dll/$($dll.file)"
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-PatchFileSha256 $path) -ne $dll.sha256) { throw "底包 DLL 快照与 snapshot.json 不符：$($dll.file)" }
+    if (-not $AssetBundlesOnly) {
+        $snapshot = Join-Path $patch.FrozenRoot $PackageVersion
+        if (Test-Path -LiteralPath $snapshot) { throw "DLL 快照已存在，不覆盖：$snapshot" }
+        # 底包规则版本记进快照，补丁预览据此拒绝改规则（B2）。构建前取，取不到不出包。
+        $basePlayVersion = Get-PatchPlayVersion
     }
-    $missing = @($settings.AotMeta | Where-Object { "$_$($settings.BytesExtension)" -notin @($info.dlls.file) })
-    if ($missing) { throw "底包 DLL 快照缺 AOT 元数据：$($missing -join '、')" }
-    $info
 }
 
 $bundle = $null
@@ -180,11 +168,11 @@ if ($AssetBundlesOnly) {
     if (-not $patch.Base -or -not (Test-Path -LiteralPath $patch.Base -PathType Container)) { throw "补丁环境 $PatchEnvironment 的 base 为空或不存在：先冻结底包，再把 base 指向它的 YooAsset 版本目录" }
     $baseVersion = Split-Path $patch.Base -Leaf
     if ($PackageVersion -eq $baseVersion) { throw "发布号 $PackageVersion 与底包版本相同" }
-    $baseDir = Join-Path $frozen $baseVersion
+    $baseDir = Join-Path $patch.FrozenRoot $baseVersion
     $bundle = [pscustomobject]@{
         BaseVersion = $baseVersion
         Snapshot = $baseDir
-        Frozen = Read-DllSnapshot $baseDir
+        Frozen = Read-PatchDllSnapshot $baseDir $settings $applicationId
         Output = Join-Path $patch.BuildRoot "$PatchPlatform/$($settings.PackageName)/$PackageVersion"
         Origin = Join-Path $patch.StageRoot "$PatchEnvironment/$PackageVersion/build-origin.txt"
     }
@@ -194,7 +182,7 @@ if ($AssetBundlesOnly) {
 # ---------- 工作区 ----------
 
 if (-not (Test-Clean "GameUnity/$relative")) { throw "$relative 有未提交改动，先处理再构建" }
-$written = @(if ($patch -and -not $AssetBundlesOnly) { $updateAsset, "GameUnity/$entryPrefab" }; if ($signing -or $Smoke) { $playerAsset })
+$written = @(if ($patch -and -not $AssetBundlesOnly) { $updateAsset, "GameUnity/$entryPrefab" }; if (-not $AssetBundlesOnly -and ($signing -or $Smoke)) { $playerAsset })
 foreach ($path in $written) { if (-not (Test-Clean $path)) { throw "$path 有未提交改动：构建期要写入并还原它，先处理再构建" } }
 # 构建会改写已跟踪的构建副产物（热更与 AOT 补充元数据 bytes、图集排序），BuildPlayer 也可能写 ProjectSettings；构建前干净的，构建后还原为提交内容。
 $restore = @('GameUnity/Assets/BundleAssets/DLL', 'GameUnity/Assets/AssetArt/Atlas', $updateAsset, "GameUnity/$entryPrefab", $playerAsset) | Where-Object { Test-Clean $_ }
@@ -282,7 +270,7 @@ if ($signing) {
     PlayerSettings.Android.keyaliasPass = pass;
 "@)
 }
-if ($Smoke) { $cs.Add('    PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, appBefore + ".smoke");') }
+if ($Smoke) { $cs.Add('    PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, ' + (ConvertTo-CsString $applicationId) + ');') }
 $cs.Add(@"
     // 与 BuildAll 在同一次调用里执行：单独调菜单会触发脚本重载，CLI 连接中途断开。
     HybridCLR.Commands.PrebuildCommand.GenerateAll();
@@ -342,12 +330,12 @@ bool ok = DGame.ReleaseTools.BuildAssetBundles(config);
 Set-Content -LiteralPath $script -Encoding utf8 -Value $(if ($bundle) { $bundleScript } else { $cs -join "`n" })
 
 $mode = if ($bundle) {
-    "只打 AB，补丁环境 $PatchEnvironment（渠道 $($patch.Channel)），发布号 $PackageVersion，输出 $($bundle.Output)；AOT 取自底包 $($bundle.BaseVersion) 的快照 $($bundle.Snapshot)"
+    "只打 AB，补丁环境 $PatchEnvironment（渠道 $($patch.Channel)），宿主 $applicationId，发布号 $PackageVersion，输出 $($bundle.Output)；AOT 取自底包 $($bundle.BaseVersion) 的快照 $($bundle.Snapshot)"
 } else {
     @(
-        if ($patch) { "Host 模式，补丁环境 $PatchEnvironment（渠道 $($patch.Channel)，环境 $($patch.Environment)，地址 <主地址>、<备地址>）" } else { 'Offline 模式，占位补丁地址（B1）' }
+        if ($patch) { "Host 模式，补丁环境 $PatchEnvironment（渠道 $($patch.Channel)，环境 $($patch.Environment)，地址 <主地址>、<备地址>）" } else { 'Offline 模式，占位补丁地址' }
         if ($signing) { "自定义签名（别名 $KeyAlias）" } else { 'Unity 调试签名' }
-        if ($Smoke) { "冒烟包应用 ID $($settings.ApplicationId).smoke" } else { "应用 ID $($settings.ApplicationId)" }
+        "$(if ($Smoke) { '冒烟包' })应用 ID $applicationId"
         "内置版本 $PackageVersion"
     ) -join '；'
 }
@@ -377,7 +365,7 @@ function Save-DllSnapshot {
         cleanBefore = $before.Count -eq 0
         environment = $PatchEnvironment
         channel = $patch.Channel
-        applicationId = $settings.ApplicationId
+        applicationId = $applicationId
         development = $false
         config = [ordered]@{ asset = $relative; sha256 = $configSha }
         playVersion = $basePlayVersion
@@ -408,6 +396,7 @@ try {
     } else {
         if ($patch -and $result -notmatch 'playMode=HostPlayMode') { throw 'GameEntry 构建时不是 HostPlayMode' }
         if ($signing -and $result -notmatch 'customKeystore=True') { throw '构建时没有用自定义签名' }
+        if ($result -notmatch "application=$([regex]::Escape($applicationId)) ") { throw "构建时应用 ID 不是 $applicationId" }
         if ($snapshot) { Save-DllSnapshot }
     }
 } finally {

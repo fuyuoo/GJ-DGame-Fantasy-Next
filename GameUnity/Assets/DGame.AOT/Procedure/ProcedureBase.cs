@@ -38,6 +38,9 @@ namespace Procedure
             return Utility.StringUtil.Format(template, StageName(stage), detail);
         }
 
+        /// <summary>一闪而过会看不清的提示（新版本已就绪、已退回本机版本）至少停留这么多秒，停够自动继续，不需要点击。</summary>
+        public const float NOTICE_SECONDS = 2f;
+
         /// <summary>放弃本次候选准备，用本次启动选中的完整版本继续（已校验的候选文件保留，下次续传）。</summary>
         protected void ContinueWithLocalVersion()
         {

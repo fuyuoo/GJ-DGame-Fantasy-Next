@@ -338,6 +338,134 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void AndroidPatchBootWithdrawnToThePreviousVersionThatCrashesFallsBackToBuiltin()
+        {
+            // 当前可用 r2、上个可用 r1；撤回 r2 指回 r1，r1 试用时崩溃。
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            m_fx.SetEntry(1, "r1", action: "withdraw", withdrawn: new[] { "r2" });
+            Prepare("r2");
+            var trial = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(trial.Release, Is.EqualTo("r1"));
+            Assert.That(trial.IsTrial, Is.True);
+
+            var next = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(next.Recovered, Is.EqualTo("r1"));
+            Assert.That(next.IsBuiltin, Is.True, $"崩溃过的 r1 不再启动，实际启动 {next.Release}");
+            var again = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(again.IsBuiltin, Is.True, $"之后也不再选它，实际启动 {again.Release}");
+            Assert.That(m_fx.Store.Load().Quarantined, Does.Contain("r1"));
+        }
+
+        [Test]
+        public void AndroidPatchBootNeverSelectsAQuarantinedVersion()
+        {
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            var state = m_fx.Store.Load();
+            state.Quarantined.Add("r2");
+            m_fx.Store.Save(state);
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"));
+            Assert.That(boot.Reason, Does.Contain("r2 已隔离"));
+        }
+
+        [TestCase("ui.bundle")]
+        [TestCase(PatchProtocol.MANIFEST_FILE)]
+        public void AndroidPatchBootFallsBackWhenAFileExistsButCannotBeRead(string file)
+        {
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            using (new FileStream(Path.Combine(m_fx.Store.ReleaseDir("r2"), file), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+                Assert.That(boot.Release, Is.EqualTo("r1"), "读不出按不完整处理，退回完好的版本");
+                Assert.That(boot.Reason, Does.Contain("r2 不完整"));
+            }
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r2"), "能读了照常用");
+        }
+
+        [TestCase("payload")]
+        [TestCase("signature")]
+        public void AndroidPatchBootFallsBackWhenTheManifestLosesAField(string field)
+        {
+            // 存储静默出错：字段名坏了，但仍是合法 JSON。
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            RenameField(Path.Combine(m_fx.Store.ReleaseDir("r2"), PatchProtocol.MANIFEST_FILE), field);
+            var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(boot.Release, Is.EqualTo("r1"));
+            Assert.That(boot.Reason, Does.Contain("r2 不完整"));
+        }
+
+        [Test]
+        public void AndroidPatchBootStartsBuiltinWhenAStateRecordLosesItsRelease()
+        {
+            m_fx.Install("r1", active: true);
+            string path = Path.Combine(m_fx.Store.Root, "state.json");
+            RenameField(path, "release");
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).IsBuiltin, Is.True, "按状态文件损坏处理，用内置版本");
+            Assert.That(File.Exists(path + PatchStore.CORRUPT_SUFFIX), Is.True, "坏文件改名保留");
+        }
+
+        private static void RenameField(string path, string field)
+        {
+            string text = File.ReadAllText(path);
+            Assert.That(text, Does.Contain($"\"{field}\""));
+            File.WriteAllText(path, text.Replace($"\"{field}\"", $"\"_{field}\""));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AndroidPatchBootRepairsTheDamagedActiveVersionAndTriesItAgain(bool commits)
+        {
+            m_fx.Install("r1", previous: true);
+            m_fx.Install("r2", active: true);
+            m_fx.SetEntry(1, "r2");
+            Assert.That(Run(m_fx.NewPreparer("r2").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate), "正在运行 r2 时无需下载");
+
+            m_fx.Damage("r2", "ui.bundle");
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            var preparer = m_fx.NewPreparer("r1");
+            var check = Run(preparer.CheckAsync(CancellationToken.None));
+            Assert.That(check.Kind, Is.EqualTo(PatchCheckKind.Download), check.Detail);
+            Assert.That(check.Missing.ConvertAll(f => f.Path), Is.EqualTo(new[] { "ui.bundle" }), "只补坏的文件");
+            var outcome = Run(preparer.PrepareAsync(check, null, CancellationToken.None));
+            Assert.That(outcome.Kind, Is.EqualTo(PatchOutcomeKind.Ready), outcome.Detail);
+            Assert.That(outcome.Downloaded, Is.EqualTo(1));
+
+            var process = NewProcess();
+            var trial = Run(process.SelectAsync(CancellationToken.None));
+            Assert.That(trial.Release, Is.EqualTo("r2"));
+            Assert.That(trial.IsTrial, Is.True);
+            if (commits)
+            {
+                Assert.That(process.Commit(), Is.True);
+                var boot = Run(NewProcess().SelectAsync(CancellationToken.None));
+                Assert.That(boot.Release, Is.EqualTo("r2"));
+                Assert.That(boot.IsTrial, Is.False);
+                Assert.That(m_fx.Store.Load().Previous.Release, Is.EqualTo("r1"));
+                return;
+            }
+
+            // 补完后试用崩溃：隔离 r2，由 r1 顶上，不反复选 r2，也不再下载它。
+            var next = Run(NewProcess().SelectAsync(CancellationToken.None));
+            Assert.That(next.Recovered, Is.EqualTo("r2"));
+            Assert.That(next.Release, Is.EqualTo("r1"));
+            Assert.That(Run(NewProcess().SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r1"));
+            Assert.That(Run(m_fx.NewPreparer("r1").CheckAsync(CancellationToken.None)).Kind, Is.EqualTo(PatchCheckKind.UpToDate));
+
+            // 之后的新版本以 r1 作上个可用，不是被隔离的 r2。
+            m_fx.Publish("r3", "c");
+            m_fx.SetEntry(2, "r3");
+            Prepare("r1");
+            var newer = NewProcess();
+            Assert.That(Run(newer.SelectAsync(CancellationToken.None)).Release, Is.EqualTo("r3"));
+            Assert.That(newer.Commit(), Is.True);
+            Assert.That(m_fx.Store.Load().Previous.Release, Is.EqualTo("r1"));
+        }
+
+        [Test]
         public void AndroidPatchBootStartupTextsShipWithThePackage()
         {
             string path = Path.Combine(Application.dataPath, "Resources/Config/UpdateUIDefine.json");

@@ -72,22 +72,23 @@ namespace Launcher
             }
         }
 
+        // 先关本框再回调：回调里同步弹出的新框（如重试立刻又失败）不会被这次点击关掉。
         private void OnClickUpdateBtn()
         {
-            OnUpdateClick?.Invoke();
             Close();
+            OnUpdateClick?.Invoke();
         }
 
         private void OnClickCancelBtn()
         {
-            OnCancelClick?.Invoke();
             Close();
+            OnCancelClick?.Invoke();
         }
 
         private void OnClickConfirmBtn()
         {
-            OnConfirmClick?.Invoke();
             Close();
+            OnConfirmClick?.Invoke();
         }
     }
 }

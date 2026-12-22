@@ -193,7 +193,7 @@ install_release() {
 
     id -u "$GAME_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$GAME_USER"
     id -u "$DB_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$DB_USER"
-    install -d -m 755 -o root -g root "$ROOT" "$ROOT/releases" "$ROOT/patch" "$ETC"
+    install -d -m 755 -o root -g root "$ROOT" "$ROOT/releases" "$ETC"
     install -d -m 700 -o "$DB_USER" -g "$DB_USER" "$ROOT/mongo"
     install -d -m 700 -o root -g root "$ROOT/backup"
     [ -s "$MARKER" ] || echo "$SERVICE" >"$MARKER"

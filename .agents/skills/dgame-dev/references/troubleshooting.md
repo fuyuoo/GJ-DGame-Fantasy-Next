@@ -73,7 +73,7 @@ Host 整版补丁按顺序查：
 1. 签名入口的代次与目标发布号（`Publish-AndroidPatch.ps1 -Action Status`）。
 2. 候选是否已登记为待试（`PatchStore`）。
 3. 登记后是否已冷启动（本次运行不切换）。
-4. 上次失败阶段与隔离记录。
+4. 上次失败阶段与隔离记录；有 `state.json.corrupt` 说明状态文件坏过，之前的记录都在里面。
 5. 登录页版本号（实际装载的发布号）。
 
 WebGL 才查 `RequestPackageVersionAsync`、`UpdatePackageManifestAsync`、`CreateResourceDownloader` 的远端版本、清单与下载结果。

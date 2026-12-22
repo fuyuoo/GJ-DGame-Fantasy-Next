@@ -61,7 +61,7 @@ namespace DGame.Patch
     {
         /// <summary>入口读不到或不可信，保留当前版本。</summary>
         Failed,
-        /// <summary>入口指向内置基线、当前可用版本或已隔离的版本，无需下载；指向内置基线时下次冷启动回到内置基线。</summary>
+        /// <summary>入口指向内置基线、当前可用版本或已隔离、已撤回的版本，无需下载；指向内置基线时下次冷启动回到内置基线。</summary>
         UpToDate,
         /// <summary>目标已下载并校验，登记为待试。</summary>
         Ready,
@@ -129,7 +129,7 @@ namespace DGame.Patch
 
     /// <summary>
     /// 读签名入口并准备整版候选（#297）。候选写在自己的版本目录里，只在全部文件校验通过、且入口目标仍是它时登记为待试；
-    /// 不改当前可用版本，不写入本次运行或当前可用的版本目录。
+    /// 不改当前可用版本，不写入本次运行的版本目录。
     /// </summary>
     public sealed class PatchPreparer
     {
@@ -155,9 +155,9 @@ namespace DGame.Patch
             string release = null;
             try
             {
-                var state = m_store.Load();
-                var entry = await ReadEntryAsync(state, cancellationToken);
+                var entry = await ReadEntryAsync(cancellationToken);
                 release = entry.Release;
+                var state = m_store.Load();
 
                 var check = new PatchCheck { Entry = entry };
                 foreach (var kept in new[] { state.Active, state.Previous })
@@ -167,8 +167,8 @@ namespace DGame.Patch
                         throw new PatchException(PatchStage.Manifest, $"同号异物：本机已保留的 {entry.Release} 与入口记下的清单不同");
                     }
                 }
-                if (entry.IsBuiltin || entry.Release == Running || state.Quarantined.Contains(entry.Release) ||
-                    state.Active != null && state.Active.Release == entry.Release)
+                // 与登记待试用同一个判断：这里放行的候选不会在 PrepareAsync 里又因同样的记录判为已变化，启动流程不会来回重查。
+                if (entry.IsBuiltin || !PatchStore.IsCandidate(state, entry, Running))
                 {
                     check.Kind = PatchCheckKind.UpToDate;
                     return check;
@@ -185,10 +185,10 @@ namespace DGame.Patch
                 check.Kind = PatchCheckKind.Download;
                 return check;
             }
-            catch (PatchException e)
+            catch (Exception e) when (!(e is OperationCanceledException))
             {
-                m_store.RecordFailure(e.Stage, release, e.Message);
-                return new PatchCheck { Kind = PatchCheckKind.Failed, Stage = e.Stage, Detail = e.Message };
+                var failure = Fail(e, release);
+                return new PatchCheck { Kind = PatchCheckKind.Failed, Stage = failure.Stage, Detail = failure.Message };
             }
         }
 
@@ -199,9 +199,10 @@ namespace DGame.Patch
             var release = check.Release;
             string dir = m_store.ReleaseDir(release.Release);
             string session = Guid.NewGuid().ToString("N");
+            string part = null;
             try
             {
-                if (!IsTarget(check.Entry, m_store.Load()))
+                if (!PatchStore.IsCandidate(m_store.Load(), check.Entry, Running))
                 {
                     outcome.Kind = PatchOutcomeKind.Superseded;
                     return outcome;
@@ -222,7 +223,7 @@ namespace DGame.Patch
                     string target = Path.Combine(dir, file.Path);
                     if (!PatchStore.IsIntact(target, file))
                     {
-                        string part = $"{target}.{session}{PatchStore.PART_SUFFIX}";
+                        part = $"{target}.{session}{PatchStore.PART_SUFFIX}";
                         if (TryReuse(file, release.Release, part))
                         {
                             outcome.Reused++;
@@ -238,11 +239,7 @@ namespace DGame.Patch
                             outcome.Downloaded++;
                         }
                         // 迟到的旧会话到这里才发现已被取消：临时文件丢弃，不动正式文件。
-                        if (cancellationToken.IsCancellationRequested)
-                        {
-                            File.Delete(part);
-                            cancellationToken.ThrowIfCancellationRequested();
-                        }
+                        cancellationToken.ThrowIfCancellationRequested();
                         Move(part, target);
                     }
                     doneBytes += file.Length;
@@ -250,9 +247,9 @@ namespace DGame.Patch
                 }
 
                 string manifest = Path.Combine(dir, PatchProtocol.MANIFEST_FILE);
-                string manifestPart = $"{manifest}.{session}{PatchStore.PART_SUFFIX}";
-                Write(manifestPart, release.EnvelopeBytes);
-                Move(manifestPart, manifest);
+                part = $"{manifest}.{session}{PatchStore.PART_SUFFIX}";
+                Write(part, release.EnvelopeBytes);
+                Move(part, manifest);
 
                 var record = new PatchVersionRecord { Release = release.Release, ManifestSha256 = release.ManifestSha256, Generation = check.Entry.Generation };
                 var problems = m_store.VerifyRelease(record);
@@ -262,16 +259,7 @@ namespace DGame.Patch
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                var state = m_store.Load();
-                if (!IsTarget(check.Entry, state))
-                {
-                    outcome.Kind = PatchOutcomeKind.Superseded;
-                    return outcome;
-                }
-                state.Pending = record;
-                state.LastFailure = null;
-                m_store.Save(state);
-                outcome.Kind = PatchOutcomeKind.Ready;
+                outcome.Kind = m_store.RegisterPending(check.Entry, Running) ? PatchOutcomeKind.Ready : PatchOutcomeKind.Superseded;
                 return outcome;
             }
             catch (OperationCanceledException)
@@ -279,14 +267,33 @@ namespace DGame.Patch
                 outcome.Kind = PatchOutcomeKind.Cancelled;
                 return outcome;
             }
-            catch (PatchException e)
+            catch (Exception e)
             {
-                m_store.RecordFailure(e.Stage, release.Release, e.Message);
+                var failure = Fail(e, release.Release);
                 outcome.Kind = PatchOutcomeKind.Failed;
-                outcome.Stage = e.Stage;
-                outcome.Detail = e.Message;
+                outcome.Stage = failure.Stage;
+                outcome.Detail = failure.Message;
                 return outcome;
             }
+            finally
+            {
+                // 不论因什么失败，正在写的临时文件都不留下；已放到正式位置的，这里已经没有它
+                if (part != null)
+                {
+                    TryDelete(part);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 三个入口共用的失败出口：调用方是不等结果的启动流程，异常跑出去界面就停住，所以除取消外一律转成失败结果。
+        /// 没有归好阶段的（磁盘满、无权限等）按写入失败报。
+        /// </summary>
+        private PatchException Fail(Exception e, string release)
+        {
+            var failure = e as PatchException ?? new PatchException(PatchStage.Write, $"{e.GetType().Name} {e.Message}");
+            m_store.RecordFailure(failure.Stage, release, failure.Message);
+            return failure;
         }
 
         /// <summary>
@@ -296,63 +303,25 @@ namespace DGame.Patch
         /// </summary>
         public async UniTask<string> ConfirmTrialAsync(CancellationToken cancellationToken)
         {
-            var state = m_store.Load();
-            var pending = state.Pending;
+            var pending = m_store.Load().Pending;
             if (pending == null)
             {
                 return "没有待试版本";
             }
             try
             {
-                var entry = await ReadEntryAsync(state, cancellationToken);
-                if (state.Pending == null)
-                {
-                    return $"入口已指向 {entry.Release}，候选 {pending.Release} 作废";
-                }
-                var problems = state.Withdrawn.Contains(pending.Release) || state.Quarantined.Contains(pending.Release)
-                    ? new List<string> { "已撤回或隔离" }
-                    : m_store.VerifyRelease(pending);
-                if (problems.Count > 0)
-                {
-                    state.Pending = null;
-                    m_store.Save(state);
-                    return $"候选 {pending.Release} 不试用：{problems[0]}";
-                }
-                state.Trial = pending;
-                m_store.Save(state);
-                return null;
+                await ReadEntryAsync(cancellationToken);
+                return m_store.BeginTrial(pending.Release);
             }
-            catch (PatchException e)
+            catch (Exception e) when (!(e is OperationCanceledException))
             {
-                m_store.RecordFailure(e.Stage, pending.Release, e.Message);
-                return $"无法核对候选 {pending.Release}：{e.Message}";
+                return $"无法核对候选 {pending.Release}：{Fail(e, pending.Release).Message}";
             }
         }
 
-        /// <summary>
-        /// 读签名入口，记下目标、撤回与已验真的最高代次；待试候选不再是入口目标（新发布或撤回）就作废，文件留给回收。
-        /// </summary>
-        private async UniTask<PatchEntry> ReadEntryAsync(PatchState state, CancellationToken cancellationToken)
-        {
-            var entryBytes = await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken);
-            var entry = PatchProtocol.ReadEntry(entryBytes, m_store.Scope, state.HighestGeneration);
-            state.HighestGeneration = entry.Generation;
-            state.Target = new PatchVersionRecord { Release = entry.Release, ManifestSha256 = entry.ManifestSha256, Generation = entry.Generation };
-            state.Withdrawn = entry.Withdrawn;
-            if (state.Pending != null && (state.Pending.Release != entry.Release || state.Pending.ManifestSha256 != entry.ManifestSha256))
-            {
-                state.Pending = null;
-            }
-            m_store.Save(state);
-            return entry;
-        }
-
-        /// <summary>候选仍是入口目标，且未撤回、未隔离、不是本次运行或当前可用的版本。</summary>
-        private bool IsTarget(PatchEntry entry, PatchState state) =>
-            state.Target != null && state.Target.Generation == entry.Generation && state.Target.Release == entry.Release &&
-            state.Target.ManifestSha256 == entry.ManifestSha256 && !state.Withdrawn.Contains(entry.Release) &&
-            !state.Quarantined.Contains(entry.Release) && entry.Release != Running &&
-            (state.Active == null || state.Active.Release != entry.Release);
+        /// <summary>读签名入口，验真后记进本地状态。</summary>
+        private async UniTask<PatchEntry> ReadEntryAsync(CancellationToken cancellationToken) =>
+            m_store.RegisterEntry(await FetchAsync(PatchProtocol.EntryKey(m_store.Scope.Channel), PatchStage.Entry, cancellationToken));
 
         /// <summary>别的版本目录里有摘要一致的同名文件就复制过来，不重复下载。</summary>
         private bool TryReuse(PatchFile file, string release, string part)
@@ -394,6 +363,10 @@ namespace DGame.Patch
                 {
                     continue;
                 }
+                if (errors.Count > 0)
+                {
+                    DLogger.Warning($"======== 补丁改用备用地址（{stage}）：{Path.GetFileName(key)}，上一地址失败：{errors[errors.Count - 1]} ========");
+                }
                 var response = await m_transport.GetAsync($"{source}/{key}", m_settings.StallSeconds, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (response.Ok)
@@ -413,7 +386,6 @@ namespace DGame.Patch
             }
             catch (IOException e)
             {
-                TryDelete(path);
                 throw new PatchException(PatchStage.Write, $"写入 {Path.GetFileName(path)} 失败：{e.Message}");
             }
         }
@@ -426,7 +398,6 @@ namespace DGame.Patch
             }
             catch (IOException e)
             {
-                TryDelete(part);
                 throw new PatchException(PatchStage.Write, $"放置 {Path.GetFileName(target)} 失败：{e.Message}");
             }
         }
@@ -437,8 +408,9 @@ namespace DGame.Patch
             {
                 File.Delete(path);
             }
-            catch (IOException)
+            catch (Exception e)
             {
+                DLogger.Warning($"======== 补丁临时文件没有删掉：{Path.GetFileName(path)} {e.GetType().Name} ========");
             }
         }
     }

@@ -1,23 +1,44 @@
 {
-  "_说明": "脱敏样例。实际文件放仓库外（默认 ~/.dgame-patch/environments.json），地址只写在那里。main、fallback 是补丁 HTTP 服务的 <协议>://<主机>[:端口]，客户端请求根为 <地址>/<UpdateSettings.projectName>/Android，入口 <根>/<channel>/entry.json，版本 <根>/<channel>/releases/<发布号>/。allowedSources 是核准的补丁源，main、fallback 必须在内。store.kind：local 为本机隔离目录（测试与预演）；ssh 为测试服（alias 填 ssh 别名，root 为远端发布根，port 为只读 HTTP 端口，经 -Action Serve 安装）。buildRoot 是本环境 AB 构建输出根（BuildPipelineConfig.AssetBundleOutputRoot），与发布目录分开。base 是已冻结 APK 内置资源的 YooAsset 版本目录，用来核对 AOT 元数据；冻结前为空，预览会阻止上传。faultDrill 只能配在 qa-fault* 渠道。stageRoot 存预览产物。publicKey 省略时用 Tools/BuildTools/Patch/patch-signing.public.xml。",
-  "allowedSources": [ "http://patch.invite-sample.invalid:21090", "http://192.0.2.10:21090" ],
+  "_说明": "样例。实际文件放仓库外（默认 ~/.dgame-patch/environments.json）。main、fallback 是补丁源 <协议>://<主机>[:端口]，客户端请求根为 <地址>/<UpdateSettings.projectName>/Android，入口 <根>/<channel>/entry.json，版本 <根>/<channel>/releases/<发布号>/。allowedSources 是核准的补丁源，main、fallback 必须在内。store.kind：local 为本机隔离目录（测试与预演）；cos 为 COS 桶（bucket、region），主备地址只接受 https://，回读走 main 的公开 HTTPS；写入用 ~/.dgame-cos/cos.env 的 COS_SECRET_ID、COS_SECRET_KEY 签名；endpoint 只给测试，指向本机模拟端点 http://127.0.0.1:<端口>。COS 桶域名是公开读取地址（#292），随客户端配置发布。buildRoot 是本环境 AB 构建输出根（BuildPipelineConfig.AssetBundleOutputRoot），与发布目录分开。base 是已冻结 APK 内置资源的 YooAsset 版本目录，用来核对 AOT 元数据；冻结前为空，预览会阻止上传。frozenRoot 是底包快照根，<frozenRoot>/<base 版本>/snapshot.json 给出清单的宿主应用 ID、规则版本与 AOT 字节，省略时为 ~/.dgame-patch/frozen；冒烟环境须另设。faultDrill 只能配在 qa-fault* 渠道。stageRoot 存预览产物。publicKey 省略时用 Tools/BuildTools/Patch/patch-signing.public.xml。qa-cos 给底包与 B3 投放，qa-cos-probe 给冒烟包，qa-cos-test 只给 Test-AndroidPatch.ps1 -RealBucket。",
+  "allowedSources": [ "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com" ],
   "stageRoot": "~/.dgame-patch/stage",
   "environments": {
-    "qa-cloud": {
+    "qa-cos": {
       "channel": "qa",
       "environment": "invite-b2",
-      "main": "http://patch.invite-sample.invalid:21090",
-      "fallback": "http://192.0.2.10:21090",
-      "store": { "kind": "ssh", "alias": "invite-sample-host", "root": "/srv/dgame-invite/patch", "port": 21090 },
+      "main": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
+      "fallback": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
+      "store": { "kind": "cos", "bucket": "dgame-patch-1313027524", "region": "ap-chengdu" },
       "buildRoot": "~/.dgame-patch/build/qa",
+      "base": "",
+      "development": false
+    },
+    "qa-cos-probe": {
+      "channel": "qa-cos-probe",
+      "environment": "invite-b2",
+      "main": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
+      "fallback": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
+      "store": { "kind": "cos", "bucket": "dgame-patch-1313027524", "region": "ap-chengdu" },
+      "buildRoot": "~/.dgame-patch/build/qa-cos-probe",
+      "base": "",
+      "frozenRoot": "~/.dgame-patch/frozen-smoke",
+      "development": false
+    },
+    "qa-cos-test": {
+      "channel": "qa-cos-test",
+      "environment": "invite-b2",
+      "main": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
+      "fallback": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
+      "store": { "kind": "cos", "bucket": "dgame-patch-1313027524", "region": "ap-chengdu" },
+      "buildRoot": "~/.dgame-patch/build/qa-cos-test",
       "base": "",
       "development": false
     },
     "qa-local": {
       "channel": "qa",
       "environment": "invite-b2",
-      "main": "http://patch.invite-sample.invalid:21090",
-      "fallback": "http://192.0.2.10:21090",
+      "main": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
+      "fallback": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
       "store": { "kind": "local", "path": "~/.dgame-patch/store/qa-local" },
       "buildRoot": "~/.dgame-patch/build/qa",
       "base": "",
@@ -26,8 +47,8 @@
     "qa-fault-local": {
       "channel": "qa-fault",
       "environment": "invite-b2",
-      "main": "http://patch.invite-sample.invalid:21090",
-      "fallback": "http://192.0.2.10:21090",
+      "main": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
+      "fallback": "https://dgame-patch-1313027524.cos.ap-chengdu.myqcloud.com",
       "store": { "kind": "local", "path": "~/.dgame-patch/store/qa-fault-local" },
       "buildRoot": "~/.dgame-patch/build/qa-fault",
       "base": "",

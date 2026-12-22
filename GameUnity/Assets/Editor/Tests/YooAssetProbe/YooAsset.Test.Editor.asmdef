@@ -1,0 +1,7 @@
+{
+    "name": "YooAsset.Test.Editor",
+    "references": ["YooAsset"],
+    "includePlatforms": ["Editor"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}
