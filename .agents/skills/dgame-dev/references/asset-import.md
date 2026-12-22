@@ -96,17 +96,21 @@ return DGame.AtlasRegionExport.Export("MelodyGiftStand", @"<本线绝对路径>/
 | Non-Power of 2 | None |
 | 最大尺寸（默认平台） | 2048 |
 
-- 压缩不在约定内：`UIRaw/Atlas` 的源图由图集工具按 `ProjectSettings/AtlasConfig.asset` 统一处理，最终格式取图集的平台设置；`UIRaw/Raw` 的大图按来源工程同一资源的平台覆盖设置。
+- `UIRaw/Atlas` 的源图由图集工具按 `ProjectSettings/AtlasConfig.asset` 统一处理，最终格式取图集的平台设置。文件名含排除关键词（`_Delete`，不区分大小写）的图不进图集，要像 Raw 图一样自己加 Android 压缩设置（如 `bt_s_game_delete`）。
+- `UIRaw/Raw` 的图必须有 Android 压缩设置：用 `asset set_import_settings` 传 `platform=Android` 只加平台覆盖，默认 `ASTC_6x6`；放大 2 倍能看出边缘起毛、色块或发丝断续时改用 `ASTC_5x5`、`ASTC_4x4`，不改默认平台设置。自动格式和 ETC2 只压得了边长为 4 的倍数的图，其余会落成未压缩。
+  例外（保持未压缩，7 张共约 0.14 MB，是细条和小渐变图，省不出内存）：`StarDiary_Fill`、`StarDiary_Fade`、`StarDiary_Sweep`、`BigBg_lineup`、`BigBg_linedown`、`cp_s_slider1_new`、`cp_s_slider2_new`。新增例外时写明原因，并同步 `BundleAssetRules.cs`。
+- `UIRaw/Raw` 按父目录分包，改一张图要重下整个目录：按配置单独加载的大图每张一个子目录（`Raw/StarSchedule/<图名>/`），总是一起显示的图放同一目录（`Raw/StarDiary/`）。
 - 来源工程里个别资源与上表不同（Point 过滤、PPU 80）。迁入这类资源前先确认是否有意为之；确需保留时在票里写明，并同步调整检查。
 
 ## 检查
 
-Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下两项，新增或改名素材后运行：
+Editor 测试程序集 `DGame.Tooling.Editor.Tests`（`GameUnity/Assets/Editor/Tests/`）守护以下三项，新增或改名素材后运行：
 
 | 用例 | 检查内容 |
 |---|---|
 | `BundleAssetTests.CollectedAssetAddressesAreUnique` | 收集器均为 `AddressByFileName`；收集范围内不含扩展名的文件名唯一（不区分大小写），失败时列出重名的全部路径 |
 | `BundleAssetTests.UiRawTexturesFollowImportConvention` | `UIRaw/Atlas`、`UIRaw/Raw` 下图片符合上表，失败时列出路径、字段、应有值和实际值 |
+| `BundleAssetTests.RawTexturesAreCompressedOnAndroid` | `UIRaw/Raw` 下图片在 Android 上是压缩格式，例外按上面的名单 |
 
 运行方式：MCP `test_run`（`mode=editor`、`filter=DGame.Tooling.Editor.Tests`、`filter-type=Assembly`），或 CLI `test run --mode editor --filter DGame.Tooling.Editor.Tests --filter-type assembly`。约定值定义在 `BundleAssetRules.cs`，改约定时文档与代码一起改。
 

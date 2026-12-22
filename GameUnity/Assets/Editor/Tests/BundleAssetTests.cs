@@ -65,6 +65,15 @@ namespace DGame.Tests
         }
 
         [Test]
+        public void RawTexturesAreCompressedOnAndroid()
+        {
+            var importers = FilesUnder(s_uiRawFolders[1]).Select(AssetImporter.GetAtPath).OfType<TextureImporter>().ToList();
+            Assert.That(importers, Is.Not.Empty, "UIRaw/Raw 下没有检查到图片");
+            var violations = importers.Select(BundleAssetRules.AndroidCompressionViolation).Where(v => v != null).ToList();
+            Assert.That(violations, Is.Empty, "加 Android 压缩设置，做法与例外见 asset-import.md：\n" + string.Join("\n", violations));
+        }
+
+        [Test]
         public void TextureOffConventionIsReportedByField()
         {
             string path = "Assets/Editor/Tests/ImportFixture" + Guid.NewGuid().ToString("N") + ".png";
