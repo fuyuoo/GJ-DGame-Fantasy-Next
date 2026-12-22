@@ -1,10 +1,38 @@
 # UI 进阶模式
 
-> **适用场景**：UIWidget 创建方式、节点绑定、列表刷新、弹窗队列、模态背景、安全区适配 | **关联文档**：[ui-lifecycle.md](ui-lifecycle.md)、[naming-rules.md](naming-rules.md)
+> **适用场景**：UIWidget 创建方式、节点绑定、动效参数、列表刷新、弹窗队列、模态背景、安全区适配 | **关联文档**：[ui-lifecycle.md](ui-lifecycle.md)、[naming-rules.md](naming-rules.md)
 
 ## 内容放 Prefab
 
 界面内容能在 Prefab 里配置的都放 Prefab：节点、布局、图片与字体引用、初始显隐、动效组件。代码只做绑定和逻辑，不在运行时用代码创建或拼装这些内容；按数据生成的内容（列表项等）用 Prefab 模板实例化，见[列表项管理](#列表项管理)。
+
+## 动效参数
+
+DOTween 动效的时长、延迟、位移和缩放幅度、`Ease`、`AnimationCurve` 放进该功能的 ScriptableObject，在 Play 中直接在 Inspector 调，不改代码、不重新编译。
+
+```csharp
+// GameLogic/UI/MergeBoard/MergeShopTweenSettings.cs
+[CreateAssetMenu(menuName = "DGame/Tween/MergeShop")]
+public sealed class MergeShopTweenSettings : ScriptableObject
+{
+    [SerializeField] private float m_goodsSeconds = 0.27f;
+    [SerializeField] private Ease m_goodsEase = Ease.OutQuad;
+    [SerializeField] private AnimationCurve m_tapScale = AnimationCurve.EaseInOut(0f, 1f, 1f, 1f);
+
+    public float GoodsSeconds => m_goodsSeconds;
+    public Ease GoodsEase => m_goodsEase;
+    public AnimationCurve TapScale => m_tapScale;
+}
+
+// 界面里：资源按地址加载并持有，窗口销毁时 UnloadAsset；每次起播现读字段
+goods.DOAnchorPosX(0f, m_tween.GoodsSeconds).SetEase(m_tween.GoodsEase);
+```
+
+- **现读不缓存**：不在 `OnCreate` 里把字段抄进 `const`、`static` 或局部副本，否则 Play 中改值不生效。
+- **改 ScriptableObject，不改场景里的实例**：Play 中改 Prefab 实例上的组件，退出 Play 就还原；改 ScriptableObject 资源，值会保留，调完记得提交该 `.asset`。
+- **分工**：调手感用 ScriptableObject；策划要改或影响玩法判定的数值进 Luban 表（如 `TbBoardAttractConfig`）；链接进 `GameClientTests` 的纯逻辑文件不能引用 Unity，时长作为带默认值的参数由界面层传入。
+- **还原值**：从来源工程还原、按帧换算出的值（如 `0.23333334f`）不必主动迁，要调时再迁。
+- **热更类型**：ScriptableObject 类型定义在热更程序集 `GameLogic`，与 Prefab 上的 `UIBindComponent` 一样随资源包加载；新类型第一次接入时在热更包下验证一次能正常反序列化。
 
 ## 节点绑定
 
@@ -293,6 +321,8 @@ SetUINotFit(m_tfFixed as RectTransform);
 | 组件内部不需要绑定的节点也用 `m_` 前缀 | 只给需要绑定的节点加 UI 前缀；同一组件被用多次时，带前缀的内部节点会生成重名字段，编译报 CS0102 |
 | 窗口 prefab 嵌进其他 prefab | 窗口 prefab 单独存放、按地址加载；覆盖保存后内部 fileID 会变，嵌套覆盖会丢失 |
 | 窗口根节点缺 `Canvas`、`GraphicRaycaster` | 新建或重新同步窗口后核对根节点组件，缺少时点击无响应 |
+| 动效时长、`Ease`、曲线写成代码常量 | 放进功能的 ScriptableObject，起播时现读，见[动效参数](#动效参数) |
+| 界面逻辑只靠 PlayMode 断言 | 拆成不引用 Unity 的源文件，链接进 `GameClientTests` 写用例；PlayMode 只验界面、Prefab、动效和端到端 |
 
 ---
 
