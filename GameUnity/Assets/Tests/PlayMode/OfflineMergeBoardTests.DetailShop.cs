@@ -6,6 +6,7 @@ using GameLogic;
 using GameProto;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -271,9 +272,15 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureSettled("detail-buy-landed");
     }
 
+    /// <summary>从订单进入：买走同链最后一件后的画面，见 <see cref="BuyLastChainSale"/>。</summary>
+    [UnityTest]
+    public IEnumerator OrderShopHidesNavigationWhileTheLastPieceFlies() =>
+        Run(OnPointerBoard(OrderLastChainSale, ArrangeLastChainSale));
+
+    /// <summary>从背包进入：同 <see cref="OrderShopHidesNavigationWhileTheLastPieceFlies"/>，之后仍能退回背包。</summary>
     [UnityTest]
     public IEnumerator BackpackShopHidesNavigationWhileTheLastPieceFlies() =>
-        Run(OnPointerBoard(CheckLastChainSale, ArrangeLastChainSale));
+        Run(OnPointerBoard(BackpackLastChainSale, ArrangeLastChainSale));
 
     // 只缺一种产品，选该链最低在售等级，其余货架格用别的链补齐。
     private static void ArrangeLastChainSale(MergeRules production, MergeRuleSources tables)
@@ -292,13 +299,39 @@ public sealed partial class OfflineMergeBoardTests
         ArrangeCells(production, tables, _ => (0, CellState.Empty));
     }
 
-    private static IEnumerator CheckLastChainSale(IMergeBoardSession session)
+    private static IEnumerator OrderLastChainSale(IMergeBoardSession session)
+    {
+        yield return WaitFor(() => session.State.ShelfRevision > 0, "首批货架已生成");
+        int piece = session.State.ShelfPieces[0];
+        yield return OpenDetailFromOrder(session, piece);
+        yield return BuyLastChainSale(session, piece, "order-last-sale");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("仍能正常退回棋盘");
+    }
+
+    private static IEnumerator BackpackLastChainSale(IMergeBoardSession session)
     {
         yield return WaitFor(() => session.State.ShelfRevision > 0, "首批货架已生成");
         int piece = session.State.ShelfPieces[0];
         yield return StoreAndInspect(session, piece);
-        Assert.That(Exists("m_btnDetailGoShop"), Is.True);
+        yield return BuyLastChainSale(session, piece, "bag-last-sale");
+        yield return CloseDetailOnce();
+        yield return WaitDetailClosed("仍能正常退回背包");
+        yield return ClickDetailButton(Find("m_btnCloseBag"));
+    }
+
+    /// <summary>
+    /// 详情开着时买走同链最后一件：飞行中商城入口已消失，购买按钮和面板的屏幕位置不变，在原位置再点提示已售罄；
+    /// 落地后购买按钮消失、面板收缩。截图：购买前、飞行中、落地后。
+    /// </summary>
+    private static IEnumerator BuyLastChainSale(IMergeBoardSession session, int piece, string prefix)
+    {
+        Assert.That(Exists("m_btnDetailGoShop"), Is.True, "购买前显示商城入口");
+        yield return CaptureSettled($"{prefix}-1-before");
         var buy = Find(ChainCard(piece), "m_btnDetailCardBuy");
+        var panel = Find("m_imgDetailPanel");
+        var camera = panel.GetComponentInParent<GraphicRaycaster>().eventCamera;
+        Rect buyRect = ScreenRect(buy, camera), panelRect = ScreenRect(panel, camera);
         float speed = Time.timeScale;
         try
         {
@@ -307,6 +340,16 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(FlyingIcons(), Has.Length.EqualTo(1));
             Assert.That(buy.activeInHierarchy, Is.True, "飞行中暂留直购按钮");
             Assert.That(Exists("m_btnDetailGoShop"), Is.False, "同链售罄立即隐藏商城入口");
+            AssertSameRect(ScreenRect(buy, camera), buyRect, "飞行中购买按钮留在原位");
+            AssertSameRect(ScreenRect(panel, camera), panelRect, "飞行中面板不收缩");
+
+            var hit = RaycastTop(buyRect.center);
+            Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit), Is.EqualTo(buy), $"原位置命中 {hit.name}");
+            yield return ClickDetailButton(buy);
+            yield return WaitForTip(51000052, "原位置再点提示已售罄");
+            Assert.That(FlyingIcons(), Has.Length.EqualTo(1), "再点不起飞，第一件仍在飞");
+            if (Shooting)
+                yield return Capture($"{prefix}-2-flying");
         }
         finally
         {
@@ -314,9 +357,15 @@ public sealed partial class OfflineMergeBoardTests
         }
         yield return WaitForPresentation(session);
         Assert.That(buy.activeInHierarchy, Is.False, "落地后移除直购按钮");
-        yield return CloseDetailOnce();
-        yield return WaitDetailClosed("仍能正常退回背包");
-        yield return ClickDetailButton(Find("m_btnCloseBag"));
+        Assert.That(Exists("m_btnDetailGoShop"), Is.False, "落地后没有商城入口");
+        Assert.That(ScreenRect(panel, camera).height, Is.LessThan(panelRect.height - 1f), "落地后面板收缩");
+        yield return CaptureSettled($"{prefix}-3-landed");
+    }
+
+    private static void AssertSameRect(Rect actual, Rect expected, string what)
+    {
+        Assert.That(Vector2.Distance(actual.min, expected.min), Is.LessThan(0.1f), $"{what}：{actual} 应为 {expected}");
+        Assert.That(Vector2.Distance(actual.max, expected.max), Is.LessThan(0.1f), $"{what}：{actual} 应为 {expected}");
     }
 
     [UnityTest]

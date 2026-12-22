@@ -149,7 +149,7 @@ namespace GameLogic
 
             float header = -m_rectDetailMid.anchoredPosition.y;
             var shop = (RectTransform)m_btnDetailGoShop.transform;
-            float button = data.GoShop ? shop.rect.height - shop.anchoredPosition.y : 0;
+            float button = data.GoShopSpace ? shop.rect.height - shop.anchoredPosition.y : 0;
             float bottom = data.ShowsBottom ? m_rectDetailBottom.rect.height : 0;
             float fixedHeight = header + button + bottom + PANEL_PADDING;
             var safe = Screen.safeArea;
