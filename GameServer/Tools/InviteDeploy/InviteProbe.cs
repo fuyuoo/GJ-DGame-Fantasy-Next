@@ -269,7 +269,7 @@ static class InviteProbe
         if (again.Status != MergePlayStatus.Success || again.Branch != opened.Branch ||
             again.Snapshot.ConfirmedSequence != opened.Snapshot.ConfirmedSequence || !again.Snapshot.State.AsSpan().SequenceEqual(opened.Snapshot.State))
             throw new InvalidOperationException($"原宿主再开局为状态 {again.Status}、确认序号 {again.Snapshot?.ConfirmedSequence}，与反例前不一致");
-        Console.WriteLine($"PASS 原宿主再开局：分支、确认序号 {again.Snapshot.ConfirmedSequence} 与状态摘要和反例前一致（反例没有写档）");
+        Console.WriteLine($"PASS 原宿主再开局：分支、确认序号 {again.Snapshot.ConfirmedSequence} 与完整状态字节和反例前一致（反例没有写档）");
     }
 
     private static string Shown(string? value) => string.IsNullOrEmpty(value) ? "（空）" : value;

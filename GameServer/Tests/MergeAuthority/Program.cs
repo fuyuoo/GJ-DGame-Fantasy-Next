@@ -153,7 +153,7 @@ Client.Run(async () =>
         "协商-未绑定目标发布号与代次：整版补丁包按目标未知暂停");
     Require(Math.Abs(opened.ServerTime - DateTimeOffset.UtcNow.ToUnixTimeSeconds()) <= 60, "开局响应下发服务器当前 Unix 秒");
 
-    // Headless 从服务器下发的开局存档执行同一预设场景，之后每条确认都和它逐字节比较。
+    // Headless 从服务器下发的开局存档执行同一预设场景，之后每条确认都和它比较拒绝码、事件和摘要。
     string openingPath = Path.ChangeExtension(reportPath, ".opening.txt");
     File.WriteAllText(openingPath, Convert.ToBase64String(opened.Snapshot.State));
     var replay = Headless(["--from-state", openingPath]);
@@ -491,6 +491,7 @@ async FTask HandwrittenSignature()
     int windowBytes = await SaveCheck.SaveBytes(role);
     Console.WriteLine($"写档字节：签名那次 {signedBytes}，回执窗口全在签名后 {windowBytes}，" +
         $"玩法状态 {reopened.Snapshot.State.Length}，笔迹 {ScheduleInk.MaxBytes}");
+    // 64 KB 是 #528 V2 的验收阈值。
     Require(windowBytes <= 64 * 1024, "手写签名-回执窗口全在满额签名后时，单次写档不超过 64 KB");
     await SaveCheck.MeasureBatches(gate, role, version, reopened.Branch, fill[^1].Sequence, now);
 }
