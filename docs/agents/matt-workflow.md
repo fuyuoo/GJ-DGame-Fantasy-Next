@@ -91,7 +91,15 @@
 
 ### 改进队列
 
-置顶 issue [#466](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/466)，正文是清单，格式与轮空规则写在它的正文里。不属于当前票的改进候选都追加到这里，不各开 issue：证据评论里的「另行处理」与 `工具摩擦：`（feature-build 关票时追加）、双轴评审的纯风格项与判断题、清理者未选的复盘与架构候选、验证中的偶发失败。同一问题已在清单里的只补来源；已有开放 issue 的评论到那条 issue。每次维护收尾逐项给出去向。
+置顶 issue [#466](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/466)，正文是清单，格式与轮空规则写在它的正文里。不属于当前票的改进候选都追加到这里，不各开 issue：证据评论里的「另行处理」与 `工具摩擦：`（feature-build 关票时追加）、双轴评审的纯风格项与判断题、清理者未选的复盘与架构候选、验证中的偶发失败。已有开放 issue 的评论到那条 issue。每次维护收尾逐项给出去向。
+
+每条用命令追加，不手改正文（描述用单引号，里面的反引号才不会被 Shell 执行）：
+
+```bash
+python -X utf8 .agents/scripts/workflow.py queue add --source "#497" --text '<一句描述，含复发次数与代价>'
+```
+
+清单里有疑似同类时它列出候选、不写入、退出码 2：同一问题加 `--same <行号或关键词>`（只给那行补来源，可省略 `--text`），不同问题加 `--new`。`--dry-run` 只预览。
 
 ## 验证与合并门槛
 

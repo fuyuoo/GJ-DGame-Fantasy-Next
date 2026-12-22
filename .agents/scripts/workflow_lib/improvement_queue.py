@@ -1,0 +1,122 @@
+"""workflow.py queue add: append one row to the improvement queue issue, or add a source to an existing row.
+
+The row format is defined in the issue body. The body is read again right before writing; if it changed meanwhile,
+nothing is written. No report directory, no lock.
+Exit codes: 0 done, 1 `gh` failed, 2 nothing written (suspected duplicate, bad arguments or a changed body).
+"""
+
+from __future__ import annotations
+
+import datetime
+import re
+import subprocess
+import sys
+
+from .core import WorkflowError, blocked
+
+REPO = "fuyuoo/GJ-DGame-Fantasy-Next"
+ISSUE = "466"
+LIST_HEADING = "## 清单"
+OPEN = "- [ ] "
+SEPARATOR = " · "
+# 疑似重复的口径，按 2026-12 的真实清单校准：同一问题的几行都能命中，误报只有个位数。
+SHARED_WORDS, WORD_RATIO, UNIQUE_WORD, PHRASE_RATIO, MIN_PHRASES = 3, 0.5, 24, 0.4, 6
+
+
+def run_gh(args, stdin=None):
+    result = subprocess.run(["gh", *args], input=stdin, capture_output=True, text=True, encoding="utf-8")
+    return result.returncode, result.stdout, result.stderr
+
+
+def gh(args, stdin=None):
+    code, out, err = run_gh([*args, "-R", REPO], stdin)
+    if code:
+        raise WorkflowError(f"gh {' '.join(args[:3])} 失败（退出码 {code}）：{(err or out).strip()}")
+    return out
+
+
+def read_body():
+    return gh(["issue", "view", ISSUE, "--json", "body", "-q", ".body"]).replace("\r\n", "\n").rstrip("\n")
+
+
+def words(text):
+    """Identifiers: commands, files, test names."""
+    return {word.lower() for word in re.findall(r"[A-Za-z][\w-]{2,}", text, re.A)}
+
+
+def phrases(text):
+    """Pairs of neighbouring Chinese characters."""
+    return {run[index:index + 2] for run in re.findall(r"[\u4e00-\u9fff]+", text) for index in range(len(run) - 1)}
+
+
+def similar(left, right):
+    left_words, right_words = words(left), words(right)
+    shared = left_words & right_words
+    if any(len(word) >= UNIQUE_WORD for word in shared):
+        return True
+    if len(shared) >= SHARED_WORDS and len(shared) >= WORD_RATIO * min(len(left_words), len(right_words)):
+        return True
+    left_phrases, right_phrases = phrases(left), phrases(right)
+    shorter = min(len(left_phrases), len(right_phrases))
+    return shorter >= MIN_PHRASES and len(left_phrases & right_phrases) >= PHRASE_RATIO * shorter
+
+
+def description(row):
+    """`来源 · 日期 · 描述 · 轮空 N` → 描述."""
+    return row.split(SEPARATOR, 2)[-1].rsplit(SEPARATOR, 1)[0]
+
+
+def listed(rows):
+    return "\n".join(f"  第 {number} 行：{row}" for number, row in rows.items())
+
+
+def pick(rows, same):
+    found = {number: row for number, row in rows.items() if (number == int(same) if same.isdigit() else same in row)}
+    if len(found) != 1:
+        blocked(f"--same {same} 须恰好对应一行未勾的清单项，实际 {len(found)} 行" + (f"：\n{listed(found)}" if found else ""))
+    return next(iter(found))
+
+
+def updated_body(body, source, text, same, new):
+    """(new body or None when nothing changes, message)."""
+    lines = body.split("\n")
+    if LIST_HEADING not in lines:
+        blocked(f"#{ISSUE} 正文里没有「{LIST_HEADING}」小节")
+    start = lines.index(LIST_HEADING) + 1
+    end = next((index for index in range(start, len(lines)) if lines[index].startswith("## ")), len(lines))
+    rows = {index + 1: lines[index] for index in range(start, end) if lines[index].startswith(OPEN)}
+    if same is not None:
+        number = pick(rows, same)
+        sources, rest = rows[number][len(OPEN):].split(SEPARATOR, 1)
+        if source in sources.split("、"):
+            return None, f"已有来源 {source}：{rows[number]}"
+        lines[number - 1] = f"{OPEN}{sources}、{source}{SEPARATOR}{rest}"
+        message, added = f"补来源：{lines[number - 1]}", []
+    else:
+        candidates = {number: row for number, row in rows.items() if similar(description(row), text)}
+        if candidates and not new:
+            blocked(f"疑似已在清单里，没有写入：\n{listed(candidates)}\n"
+                    "同一问题加 --same <行号或关键词> 只补来源，不同问题加 --new 新增")
+        row = f"{OPEN}{source}{SEPARATOR}{datetime.date.today().isoformat()}{SEPARATOR}{text}{SEPARATOR}轮空 0"
+        message, added = f"新增：{row}", [row]
+    items = [line for line in lines[start:end] if line.strip()] + added
+    tail = ["", *lines[end:]] if end < len(lines) else []
+    return "\n".join([*lines[:start], "", *items, *tail]) + "\n", message
+
+
+def add(source, text, same=None, new=False, dry_run=False):
+    try:
+        text = " ".join((text or "").split())
+        if same is None and not text:
+            blocked("新增一行需要 --text")
+        body = read_body()
+        changed, message = updated_body(body, source.strip(), text, same, new)
+        if changed and not dry_run:
+            if read_body() != body:
+                blocked(f"读取之后 #{ISSUE} 正文在此期间被改过，没有写入；再发一次同一命令")
+            gh(["issue", "edit", ISSUE, "--body-file", "-"], changed)
+    except WorkflowError as exc:
+        print(exc, file=sys.stderr)
+        return 2 if exc.status == "blocked" else 1
+    print(message + ("（预览，未写入）" if dry_run else ""))
+    return 0
