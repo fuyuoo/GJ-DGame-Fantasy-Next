@@ -114,10 +114,15 @@ namespace GameLogic
         /// <summary>底部区的说明文字，空为没有。</summary>
         public string Explanation;
         /// <summary>
-        /// 显示“前往商城”：货架已解锁、当前棋子是普通产品、入口不是商城，且入口是信息栏或链上至少有一颗有报价；
-        /// 订单与进度弹窗入口把直购在飞时的暂留报价也算上，背包入口只认显示批次里的真实在售。
+        /// 显示“前往商城”：货架已解锁、当前棋子是普通产品、入口不是商城，且入口是信息栏或链上至少有一颗在显示批次里真实在售
+        /// （直购在飞时的暂留报价不算）。
         /// </summary>
         public bool GoShop;
+        /// <summary>
+        /// 面板留出“前往商城”的位置：显示它时，或它只因链上仅剩暂留报价而隐藏时。最后一笔直购落地、暂留清空后才收回，
+        /// 飞行中链卡的购买按钮因此留在原位。
+        /// </summary>
+        public bool GoShopSpace;
 
         /// <summary>底部区显示：有来源发射器或有说明。</summary>
         public bool ShowsBottom => SourceEmitter != 0 || !string.IsNullOrEmpty(Explanation);
@@ -286,7 +291,7 @@ namespace GameLogic
                     chain.Add(other);
             }
             chain.Sort((a, b) => a.Level != b.Level ? a.Level.CompareTo(b.Level) : a.Id.CompareTo(b.Id));
-            bool chainOnSale = false;
+            bool chainOnSale = false, chainQuoted = false;
             foreach (var other in chain)
             {
                 if (shelf.Shown && MergeGame.TryFindShelfSale(rules, state, other.Id, out var current))
@@ -295,14 +300,13 @@ namespace GameLogic
                     chainOnSale = true;
                 }
                 bool onSale = m_sales.TryGetValue(other.Id, out var sale);
-                // 背包入口只按真实库存跳转，末件落地前暂留的报价仍可用于连点反馈。
-                if (Context != MergeDetailContext.Backpack)
-                    chainOnSale |= onSale;
+                chainQuoted |= onSale;
                 data.Chain.Add(new MergeDetailCard(other.Id, UsableCount(rules, state, other.Id), OrderStatus(other.Id, orders),
                     onSale, sale));
             }
-            data.GoShop = shelf.Unlocked && piece.Kind == PieceKind.Product && Context != MergeDetailContext.Shop &&
-                          (Context == MergeDetailContext.InfoBar || chainOnSale);
+            bool canGoShop = shelf.Unlocked && piece.Kind == PieceKind.Product && Context != MergeDetailContext.Shop;
+            data.GoShop = canGoShop && (Context == MergeDetailContext.InfoBar || chainOnSale);
+            data.GoShopSpace = data.GoShop || (canGoShop && chainQuoted);
 
             data.Products.Clear();
             data.ShowsProducts = piece.Kind == PieceKind.Emitter;

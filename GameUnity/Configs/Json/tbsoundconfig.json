@@ -319,7 +319,7 @@
     "SpatialBlend": 0,
     "MinDistance": 1,
     "MaxDistance": 500,
-    "Priority": 128,
+    "Priority": 64,
     "MaxPlayCount": 0
   },
   {
@@ -387,7 +387,7 @@
     "SpatialBlend": 0,
     "MinDistance": 1,
     "MaxDistance": 500,
-    "Priority": 128,
+    "Priority": 64,
     "MaxPlayCount": 0
   },
   {
@@ -557,7 +557,7 @@
     "SpatialBlend": 0,
     "MinDistance": 1,
     "MaxDistance": 500,
-    "Priority": 128,
+    "Priority": 64,
     "MaxPlayCount": 0
   },
   {
@@ -574,7 +574,7 @@
     "SpatialBlend": 0,
     "MinDistance": 1,
     "MaxDistance": 500,
-    "Priority": 128,
+    "Priority": 64,
     "MaxPlayCount": 0
   },
   {

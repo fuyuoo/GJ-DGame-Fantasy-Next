@@ -350,7 +350,8 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// A8（含 A11 取图）：三档屏幕打开背包，替身根节点与 <c>m_btnBag</c> 的屏幕矩形四边偏差不超过 1 像素；按钮中心射线命中替身；
-    /// 替身和真实按钮都是开门图，计数一致；图存为 <c>bag-entry-{宽}x{高}-mask</c>，与 bag-btn-04 并排比较。点替身关闭背包，真实按钮关门。
+    /// 替身和真实按钮都是开门图，计数一致；图存为 <c>bag-entry-{宽}x{高}-mask</c>，与 bag-btn-04 并排比较。
+    /// 柜体不挡替身，见 <see cref="AssertCabinetClearsEntry"/>。点替身关闭背包，真实按钮关门。
     /// </summary>
     [UnityTest]
     public IEnumerator BackpackHighlightsTheBagButtonAboveTheMask() => Run(BagEntryScreens());
@@ -372,7 +373,8 @@ public sealed partial class OfflineMergeBoardTests
         var entry = Find("m_btnBagEntry");
         var camera = bag.GetComponentInParent<GraphicRaycaster>().eventCamera;
         Rect real = ScreenRect(bag, camera), shown = ScreenRect(entry, camera);
-        Debug.Log($"[BagEntry] {name} bag={real} entry={shown}");
+        var cabinet = ScreenRect(Find("m_rectBagCabinet"), camera);
+        Debug.Log($"[BagEntry] {name} bag={real} entry={shown} cabinet={cabinet}");
         Assert.That(shown.xMin, Is.EqualTo(real.xMin).Within(1), $"{name}：替身左沿");
         Assert.That(shown.xMax, Is.EqualTo(real.xMax).Within(1), $"{name}：替身右沿");
         Assert.That(shown.yMin, Is.EqualTo(real.yMin).Within(1), $"{name}：替身下沿");
@@ -380,11 +382,30 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(ExecuteEvents.GetEventHandler<IPointerClickHandler>(RaycastTop(ScreenCenter(bag))), Is.EqualTo(entry),
             $"{name}：按钮中心命中替身");
         Assert.That(Shown("m_textBagEntryCount"), Is.EqualTo(Shown("m_textBagCount")), $"{name}：替身计数与按钮一致");
+        AssertCabinetClearsEntry(target, cabinet, shown);
         yield return CaptureSettled($"{name}-mask", target: target);
 
         yield return ClickDetailButton(entry);
         Assert.That(Exists(nameof(MergeBackpackUI)), Is.False, $"{name}：点替身关闭背包");
         Assert.That(BagDoor(), Is.EqualTo(BAG_DOOR_CLOSED), $"{name}：关闭背包后关门");
+    }
+
+    /// <summary>
+    /// 短屏背包（spec #513 V9、V10）：1080×1920 下柜体底边高出替身至少 16（该档 1 设计像素 = 1 像素），顶边与改动前实测相差不超过 1 像素；
+    /// 两档长屏本来就不挡，柜体矩形与改动前实测（#517）相差不超过 1 像素。
+    /// </summary>
+    private static void AssertCabinetClearsEntry(RenderTexture target, Rect cabinet, Rect entry)
+    {
+        const float rounding = .1f;
+        if (target.height == 1920)
+        {
+            Assert.That(cabinet.yMin - entry.yMax, Is.GreaterThanOrEqualTo(16 - rounding), $"{target.name}：柜体底边与替身的间距");
+            Assert.That(cabinet.yMax, Is.EqualTo(116 + 1688).Within(1), $"{target.name}：柜体顶边不变");
+            return;
+        }
+        var before = target.height == 2400 ? new Rect(46, 356, 987, 1688) : new Rect(51.96f, 374.59f, 1114.94f, 1906.82f);
+        Assert.That(Vector2.Distance(cabinet.min, before.min), Is.LessThanOrEqualTo(1), $"{target.name}：柜体左下角不变");
+        Assert.That(Vector2.Distance(cabinet.max, before.max), Is.LessThanOrEqualTo(1), $"{target.name}：柜体右上角不变");
     }
 
     /// <summary>

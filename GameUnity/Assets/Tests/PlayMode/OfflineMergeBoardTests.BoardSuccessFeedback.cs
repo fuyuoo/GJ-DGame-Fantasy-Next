@@ -361,11 +361,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return new WaitForSeconds(0.3f);
 
         string loop = SoundConfigMgr.Instance.GetOrDefault(SOUND_MERGE_1).Location;
-        var occupied = Enumerable.Range(0, 4).Select(_ =>
-            GameModule.AudioModule.Play(DGame.AudioType.UISound, loop, isLoop: true)).ToArray();
         try
         {
-            Assert.That(occupied.All(agent => agent != null && agent.AudioSource.isPlaying), Is.True, "四条声音占满界面音效声道");
+            var occupied = OccupyUIChannels();
             mark = log.Mark();
             for (int i = 0; i < 3; i++)
                 PressCell(FB_EMITTER, false).Release();

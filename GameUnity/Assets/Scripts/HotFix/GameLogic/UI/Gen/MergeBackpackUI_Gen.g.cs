@@ -19,9 +19,11 @@ namespace GameLogic
 		private Button m_btnBagEntry;
 		private Image m_imgBagEntryDoor;
 		private Text m_textBagEntryCount;
+		private RectTransform m_rectBagMain;
 		private ScrollRect m_scrollBagSlots;
 		private GridLayoutGroup m_gridBagSlots;
 		private GameObject m_itemBagSlot;
+		private RectTransform m_rectBagCabinet;
 		private Text m_textBagName;
 		private Button m_btnCloseBag;
 
@@ -32,11 +34,13 @@ namespace GameLogic
 			m_btnBagEntry = m_bindComponent.GetComponent<Button>(1);
 			m_imgBagEntryDoor = m_bindComponent.GetComponent<Image>(2);
 			m_textBagEntryCount = m_bindComponent.GetComponent<Text>(3);
-			m_scrollBagSlots = m_bindComponent.GetComponent<ScrollRect>(4);
-			m_gridBagSlots = m_bindComponent.GetComponent<GridLayoutGroup>(5);
-			m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(6).gameObject;
-			m_textBagName = m_bindComponent.GetComponent<Text>(7);
-			m_btnCloseBag = m_bindComponent.GetComponent<Button>(8);
+			m_rectBagMain = m_bindComponent.GetComponent<RectTransform>(4);
+			m_scrollBagSlots = m_bindComponent.GetComponent<ScrollRect>(5);
+			m_gridBagSlots = m_bindComponent.GetComponent<GridLayoutGroup>(6);
+			m_itemBagSlot = m_bindComponent.GetComponent<RectTransform>(7).gameObject;
+			m_rectBagCabinet = m_bindComponent.GetComponent<RectTransform>(8);
+			m_textBagName = m_bindComponent.GetComponent<Text>(9);
+			m_btnCloseBag = m_bindComponent.GetComponent<Button>(10);
 			m_btnBagEntry.onClick.AddListener(OnClickBagEntryBtn);
 			m_btnCloseBag.onClick.AddListener(OnClickCloseBagBtn);
 		}

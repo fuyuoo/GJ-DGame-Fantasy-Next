@@ -123,7 +123,7 @@ public sealed partial class OfflineMergeBoardTests
         var camera = window.GetComponent<GraphicRaycaster>().eventCamera;
         var screen = new Rect(0, 0, target.width, target.height);
         Assert.That(camera.pixelRect.size, Is.EqualTo(screen.size));
-        Assert.That(Contains(screen, ScreenRect(Find("BagCabinet"), camera)), Is.True);
+        Assert.That(Contains(screen, ScreenRect(Find("m_rectBagCabinet"), camera)), Is.True);
         Assert.That(Find(window, "Bottom").activeInHierarchy, Is.False, "双页签触区隐藏");
         Assert.That(Find("BagLamp").activeInHierarchy, Is.True, "柜顶单灯");
         var entry = ScreenCenter(Find("m_btnBag"));
@@ -716,15 +716,22 @@ public sealed partial class OfflineMergeBoardTests
     public IEnumerator BackpackRejectsFullBoardsFullBagsAndEmitters() =>
         Run(OnPointerBoard(CheckBagRejections, ArrangeFullBagBoard));
 
+    /// <summary>三档屏幕滑到末排点末格扩容：只扣一次。短屏上柜子缩小后末排仍能点中（spec #513 V9）。</summary>
     [UnityTest]
-    public IEnumerator BackpackLastOfferChargesOnceAtTheBottom() =>
-        Run(OnPointerBoard(CheckLastOffer, (production, tables) =>
-        {
-            tables.Settings = BagSettings(production.Settings, 31, 32, 28);
-            tables.BackpackExpansions = new[] { new MergeBackpackExpansion(32, 23) };
-        }));
+    public IEnumerator BackpackLastOfferChargesOnceAtTheBottom() => Run(LastOfferScreens());
 
-    private static IEnumerator CheckLastOffer(IMergeBoardSession session)
+    private static IEnumerator LastOfferScreens()
+    {
+        yield return LoadLogin();
+        yield return OnEveryScreen("bag-last-offer", target => OnPointerBoard(session => CheckLastOffer(session, target),
+            (production, tables) =>
+            {
+                tables.Settings = BagSettings(production.Settings, 31, 32, 28);
+                tables.BackpackExpansions = new[] { new MergeBackpackExpansion(32, 23) };
+            }));
+    }
+
+    private static IEnumerator CheckLastOffer(IMergeBoardSession session, RenderTexture target)
     {
         yield return ClickDetailButton(Find("m_btnBag"));
         try
@@ -738,7 +745,7 @@ public sealed partial class OfflineMergeBoardTests
             SwipeBag(scroll.gameObject, ScreenSize(scroll.gameObject).y * .55f);
             yield return null;
             Assert.That(session.State.Diamond, Is.EqualTo(28), "滑到底不消费");
-            yield return CaptureSettled("bag-last-offer");
+            yield return CaptureSettled(target.name, target: target);
             yield return ClickDetailButton(last);
             Assert.That(session.State.Diamond, Is.EqualTo(5));
             Assert.That(Shown("m_textDiamond"), Is.EqualTo("5"));

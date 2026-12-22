@@ -77,7 +77,8 @@ namespace GameLogic
     /// 棋盘反馈每条声音请求的去向（发起、实际起播、通道拒播、静音、取消、失败）和每次触感请求的结果都写一条 Info 日志，
     /// 并发给 <see cref="SoundRecorded"/> / <see cref="HapticRecorded"/>。
     /// 音频首次用到时异步加载，加载绑定本页：<see cref="Cancel"/>（跳到终态）或关页后加载完也不播；加载过的留到关页再卸载，
-    /// 之后同帧起播。不抢其他界面的声道、不排队补播。
+    /// 之后同帧起播。界面音效声道占满时按音效表的优先级处理：成功类音效与普通界面音同级，拒播；四种被拒提示音（充能中、棋盘满、背包满、
+    /// 不能购买）更优先，每次淡出一条普通界面音后起播，声道全被提示音占着时也拒播。拒播的不排队补播。
     /// 棋盘页各窗口经 <see cref="MergeSounds"/> 播的其余音效也在 <see cref="SoundRecorded"/> 里记一条发起（<see cref="MergeSoundCause.Window"/>），不写日志。
     /// </summary>
     internal sealed class MergeFeedbackOutput : IDisposable
