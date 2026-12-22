@@ -28,7 +28,7 @@ internal static class DetailShopCases
         (nameof(DetailShelfBatchChangeHoldsOrRequotes), DetailShelfBatchChangeHoldsOrRequotes),
         (nameof(DetailShelfOtherRejectionsAreNotDirectBuys), DetailShelfOtherRejectionsAreNotDirectBuys),
         (nameof(DetailBuyBlockedBySubmitIsNotDirect), DetailBuyBlockedBySubmitIsNotDirect),
-        (nameof(DetailShelfBackpackShopCountsOnlyRealSales), DetailShelfBackpackShopCountsOnlyRealSales),
+        (nameof(DetailShelfShopEntryCountsOnlyRealSales), DetailShelfShopEntryCountsOnlyRealSales),
         (nameof(GoShopVisibility), GoShopVisibility),
         (nameof(OrderRequirementShowsTheShopBadge), OrderRequirementShowsTheShopBadge),
         (nameof(ShelfSlotMarksOrderPieces), ShelfSlotMarksOrderPieces)
@@ -772,83 +772,64 @@ internal static class DetailShopCases
     }
 
     /// <summary>
-    /// 背包入口的“前往商城”只认显示批次里的真实在售：背包详情直购同链最后一件、未落地时链卡暂留可连点（SoldOut），转店隐藏、点了不开店；
-    /// 同链另有真实在售时可转店，转店清栈。订单入口直购后改从背包打开，暂留照常显示但不计入转店；
-    /// 背包直购后改从订单或进度弹窗打开，暂留计入转店（既存行为，见 spec #326 Further Notes）；改从信息栏打开暂留照常、转店恒显示。
-    /// 商城入口始终不显示转店。
+    /// 订单、进度弹窗、背包三个入口的“前往商城”都只认显示批次里的真实在售：直购同链最后一件、未落地时链卡暂留可连点（SoldOut），
+    /// 转店隐藏、点了不开店；同链另有真实在售时可转店，转店清栈。末件在飞时改从别的入口打开，暂留照常、口径不变；
+    /// 信息栏恒显示转店，商城入口始终不显示。
     /// </summary>
-    private static void DetailShelfBackpackShopCountsOnlyRealSales()
+    private static void DetailShelfShopEntryCountsOnlyRealSales()
     {
-        const MergeDetailContext bag = MergeDetailContext.Backpack;
-
-        // 背包详情直购第 0 格（限购 1）唯一一件；兜底池棋子的链上没有别的可售棋子。
-        var board = ShelfBoard();
-        var data = board.View.Data;
-        int piece = data.ShelfSlots[0].Piece;
-        Check.True(Open(board, piece, bag).GoShop, "购买前同链在售：背包入口可转店");
-        var quote = Card(board, piece, "购买前").Sale;
-        Check.True(board.Logic.BuyDetailPiece(piece, out _), "背包详情直购唯一一件");
-        ExpectHeld(board, piece, quote, "背包末件在飞");
-        ExpectDetailBuyRejected(board, piece, MergeRejection.SoldOut, SubmitEntryCases.TextSoldOut, "背包末件在飞时连点");
-        Check.Equal(1, DepotFlights(board).Length, "连点不起飞");
-        Check.True(!data.Detail!.GoShop, "暂留不计入背包转店");
-        board.Logic.GoShop();
-        Check.Equal(0, board.View.ShopOpens, "背包末件在飞：不开店");
-        Check.True(data.Detail is { Context: bag } && data.Detail.PieceId == piece, "仍在背包详情");
-
-        // 同链另有真实在售：订单缺口要 48，货架第 0 格是 48（限购 1），同链 47 也在架。
-        board = GapShelfBoard(OrderShelfTop);
-        data = board.View.Data;
-        Check.True(data.ShelfSlots[0].Piece == OrderShelfTop && SlotOf(board, OrderShelfLow) > 0, "受控货架：48 在第 0 格，同链 47 也在架");
-        Open(board, OrderShelfTop, bag);
-        quote = Card(board, OrderShelfTop, "直购 48 前").Sale;
-        Check.True(board.Logic.BuyDetailPiece(OrderShelfTop, out _), "背包详情直购 48 唯一一件");
-        ExpectHeld(board, OrderShelfTop, quote, "48 在飞");
-        ExpectShownSale(board, OrderShelfLow, "同链 47");
-        Check.True(data.Detail!.GoShop, "同链另有真实在售：背包入口可转店");
-        board.Logic.GoShop();
-        Check.Equal(1, board.View.ShopOpens, "转店：打开商城");
-        Check.Equal(null, data.Detail, "转店：详情栈已清空");
-        board.Logic.GoShop();
-        Check.Equal(1, board.View.ShopOpens, "清栈后重复点击不再开店");
-
-        // 订单入口直购后改从背包打开同一棋子：暂留照常显示，不计入转店；商城入口不显示转店。
-        board = ShelfBoard();
-        data = board.View.Data;
-        piece = data.ShelfSlots[0].Piece;
-        Open(board, piece, MergeDetailContext.Order);
-        quote = Card(board, piece, "订单入口购买前").Sale;
-        Check.True(board.Logic.BuyDetailPiece(piece, out _), "订单入口直购唯一一件");
-        Check.True(data.Detail!.GoShop, "订单入口：暂留计入转店");
-        Check.True(!Open(board, piece, bag).GoShop, "改从背包打开：暂留不计入转店");
-        ExpectHeld(board, piece, quote, "改从背包打开");
-        board.Logic.GoShop();
-        Check.Equal(0, board.View.ShopOpens, "改从背包打开：不开店");
-        Check.True(!Open(board, piece, MergeDetailContext.Shop).GoShop, "改从商城打开：不显示转店");
-        ExpectHeld(board, piece, quote, "改从商城打开");
-
-        // 既存行为：背包直购后改从订单或进度弹窗打开，暂留计入转店，点了开店。
-        board = ShelfBoard();
-        data = board.View.Data;
-        piece = data.ShelfSlots[0].Piece;
-        Open(board, piece, bag);
-        quote = Card(board, piece, "背包入口购买前").Sale;
-        Check.True(board.Logic.BuyDetailPiece(piece, out _), "背包入口直购唯一一件");
-        Check.True(!data.Detail!.GoShop, "背包入口：暂留不计入转店");
-        foreach (var context in new[] { MergeDetailContext.Order, MergeDetailContext.DayReward })
+        var entries = new[] { MergeDetailContext.Order, MergeDetailContext.DayReward, MergeDetailContext.Backpack };
+        foreach (var context in entries)
         {
-            Check.True(Open(board, piece, context).GoShop, $"改从 {context} 打开：暂留计入转店");
-            ExpectHeld(board, piece, quote, $"改从 {context} 打开");
+            // 直购第 0 格（限购 1）唯一一件；兜底池棋子的链上没有别的可售棋子。
+            var board = ShelfBoard();
+            var data = board.View.Data;
+            int piece = data.ShelfSlots[0].Piece;
+            Check.True(Open(board, piece, context).GoShop, $"{context} 购买前同链在售：可转店");
+            var quote = Card(board, piece, $"{context} 购买前").Sale;
+            Check.True(board.Logic.BuyDetailPiece(piece, out _), $"{context} 直购唯一一件");
+            ExpectHeld(board, piece, quote, $"{context} 末件在飞");
+            ExpectDetailBuyRejected(board, piece, MergeRejection.SoldOut, SubmitEntryCases.TextSoldOut, $"{context} 末件在飞时连点");
+            Check.Equal(1, DepotFlights(board).Length, $"{context}：连点不起飞");
+            Check.True(!data.Detail!.GoShop, $"{context}：暂留不计入转店");
+            Check.True(data.Detail.GoShopSpace, $"{context}：飞行中保留转店的占位");
+            board.Logic.GoShop();
+            Check.Equal(0, board.View.ShopOpens, $"{context} 末件在飞：不开店");
+            Check.True(data.Detail is { } detail && detail.Context == context && detail.PieceId == piece, $"{context}：仍在原详情");
+
+            // 还在飞时改从各入口打开同一棋子。
+            foreach (var other in entries)
+            {
+                Check.True(!Open(board, piece, other).GoShop, $"{context} 直购后改从 {other} 打开：暂留不计入转店");
+                ExpectHeld(board, piece, quote, $"{context} 直购后改从 {other} 打开");
+            }
+            Check.True(Open(board, piece, MergeDetailContext.InfoBar).GoShop, $"{context} 直购后改从信息栏打开：恒显示转店");
+            ExpectHeld(board, piece, quote, $"{context} 直购后改从信息栏打开");
+            var shop = Open(board, piece, MergeDetailContext.Shop);
+            Check.True(!shop.GoShop && !shop.GoShopSpace, $"{context} 直购后改从商城打开：不显示转店，也不留占位");
+            ExpectHeld(board, piece, quote, $"{context} 直购后改从商城打开");
+            Open(board, piece, context);
+            board.View.CompleteAll();
+            Check.True(!data.Detail!.GoShop && !data.Detail.GoShopSpace, $"{context} 落地后没有在售：不显示转店，占位收回");
+            ExpectNoBuy(Card(board, piece, $"{context} 落地后"), $"{context} 落地后");
+
+            // 同链另有真实在售：订单缺口要 48，货架第 0 格是 48（限购 1），同链 47 也在架。
+            board = GapShelfBoard(OrderShelfTop);
+            data = board.View.Data;
+            Check.True(data.ShelfSlots[0].Piece == OrderShelfTop && SlotOf(board, OrderShelfLow) > 0,
+                "受控货架：48 在第 0 格，同链 47 也在架");
+            Open(board, OrderShelfTop, context);
+            quote = Card(board, OrderShelfTop, $"{context} 直购 48 前").Sale;
+            Check.True(board.Logic.BuyDetailPiece(OrderShelfTop, out _), $"{context} 直购 48 唯一一件");
+            ExpectHeld(board, OrderShelfTop, quote, $"{context}：48 在飞");
+            ExpectShownSale(board, OrderShelfLow, $"{context}：同链 47");
+            Check.True(data.Detail!.GoShop, $"{context}：同链另有真实在售，可转店");
+            board.Logic.GoShop();
+            Check.Equal(1, board.View.ShopOpens, $"{context} 转店：打开商城");
+            Check.Equal(null, data.Detail, $"{context} 转店：详情栈已清空");
+            board.Logic.GoShop();
+            Check.Equal(1, board.View.ShopOpens, $"{context}：清栈后重复点击不再开店");
         }
-        Check.True(Open(board, piece, MergeDetailContext.InfoBar).GoShop, "改从信息栏打开：恒显示转店");
-        ExpectHeld(board, piece, quote, "改从信息栏打开");
-        Check.True(!Open(board, piece, MergeDetailContext.Shop).GoShop, "背包直购后改从商城打开：不显示转店");
-        Open(board, piece, MergeDetailContext.Order);
-        board.Logic.GoShop();
-        Check.Equal(1, board.View.ShopOpens, "订单入口按暂留转店：打开商城");
-        Check.Equal(null, data.Detail, "订单入口转店：详情栈已清空");
-        board.View.CompleteAll();
-        Check.True(!Open(board, piece, MergeDetailContext.Order).GoShop, "落地后订单入口没有在售：不显示转店");
     }
 
     /// <summary>

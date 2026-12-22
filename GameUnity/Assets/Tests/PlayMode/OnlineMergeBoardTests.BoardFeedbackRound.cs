@@ -85,7 +85,7 @@ public sealed partial class OnlineMergeBoardTests
         Debug.Log($"[BoardFeedbackRound] online taps={taps} merges={merges} landings=" +
                   string.Join(",", landings.Records.Select(record => $"{record.Feedback.Piece}@{record.Feedback.Cell}:{record.Tier}")));
 
-        // 等特殊落地音效（约 1.7 秒）播完再点：界面音效声道满载时按音频模块策略拒播（见 BoardSuccessFeedbackRejectsOnFullChannelsWithoutStealing）。
+        // 等特殊落地音效（约 1.7 秒）播完再点，拒绝声不与它抢声道：声道满载时拒绝声会淡出一条普通界面音再起播（见 RejectionSoundsPlayWhenTheChannelsAreFull）。
         yield return WaitFor(() => !PlayingClip(SOUND_SPECIAL_LANDING), "特殊落地音效播完", 3);
         mark = log.Mark();
         yield return Tap(special);

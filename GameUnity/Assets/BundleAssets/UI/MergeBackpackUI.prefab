@@ -12,7 +12,7 @@ GameObject:
   - component: {fileID: 8585766327514123917}
   - component: {fileID: 3315911873725311071}
   m_Layer: 0
-  m_Name: BagCabinet
+  m_Name: m_rectBagCabinet
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -331,7 +331,7 @@ GameObject:
   - component: {fileID: 7625856587404619886}
   - component: {fileID: 4809873118493260262}
   m_Layer: 5
-  m_Name: Main
+  m_Name: m_rectBagMain
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -2258,9 +2258,11 @@ MonoBehaviour:
   - {fileID: 8721015981282016905}
   - {fileID: 520097866670841288}
   - {fileID: 7592623717067885634}
+  - {fileID: 7625856587404619886}
   - {fileID: 4335358433569475505}
   - {fileID: 5369206341457830862}
   - {fileID: 8784921759588587604}
+  - {fileID: 4910110044533304605}
   - {fileID: 4337388924926745307}
   - {fileID: 4903873599628279960}
   genCodePath: Assets/Scripts/HotFix/GameLogic/UI/Gen

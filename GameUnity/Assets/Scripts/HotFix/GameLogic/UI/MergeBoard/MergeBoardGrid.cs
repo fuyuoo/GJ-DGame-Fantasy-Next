@@ -38,6 +38,8 @@ namespace GameLogic
         private MergeCellView?[] m_shownCells;
         private float[] m_shownCharges;
         private MergeOrderBadge?[] m_shownBadges;
+        // 最新显示数据里每格的订单底板；拿起中的原格不显示，与 m_shownBadges 不同。
+        private MergeOrderBadge[] m_orderBadges = Array.Empty<MergeOrderBadge>();
         private int m_columns;
         private int m_selected = -1;
         // 拖动中最后的原始指针（屏幕坐标）、相机和最上层射线命中：状态变化时按它重新求合成提示。
@@ -155,22 +157,36 @@ namespace GameLogic
                 }
                 else
                     ShowCharge(i, data.Charges[i]);
-
-                if (data.OrderBadges[i] != m_shownBadges[i])
-                {
-                    m_shownBadges[i] = data.OrderBadges[i];
-                    m_cells[i].ShowOrderBadge(data.OrderBadges[i] switch
-                    {
-                        MergeOrderBadge.Ready => MergeOrderBar.ORDER_READY,
-                        MergeOrderBadge.Needed => MergeOrderBar.ORDER_PARTIAL,
-                        _ => null
-                    });
-                }
             }
 
+            m_orderBadges = data.OrderBadges;
+            ShowOrderBadges();
             ShowSelection(data.Selected);
             // 拖动中棋盘状态变了（锁格、落地、恢复）：按同一指针重判合成提示。
             RefreshMergeHint();
+        }
+
+        /// <summary>
+        /// 每格按最新显示数据显示订单底板，拿起中的原格不显示（来源 SlotViewMono.HideOrderStatus）；只更新变化的格子。
+        /// 拿起、刷新和手势结束时各调用一次。
+        /// </summary>
+        private void ShowOrderBadges()
+        {
+            int lifted = m_pointer.Lifted ? m_pointer.Cell : -1;
+            for (int i = 0; i < m_orderBadges.Length; i++)
+            {
+                var badge = i == lifted ? MergeOrderBadge.None : m_orderBadges[i];
+                if (badge == m_shownBadges[i])
+                    continue;
+
+                m_shownBadges[i] = badge;
+                m_cells[i].ShowOrderBadge(badge switch
+                {
+                    MergeOrderBadge.Ready => MergeOrderBar.ORDER_READY,
+                    MergeOrderBadge.Needed => MergeOrderBar.ORDER_PARTIAL,
+                    _ => null
+                });
+            }
         }
 
         /// <summary>
@@ -269,9 +285,13 @@ namespace GameLogic
             // 首个按下的左键或触点独占这次手势，起拖阈值取按下时的配置。
             listener.AddOnPointerDownListener(pointer =>
             {
-                if (pointer.button == PointerEventData.InputButton.Left)
-                    m_pointer.Down(pointer.pointerId, index, pointer.position.x, pointer.position.y,
-                        BoardGestureConfigMgr.Instance.Config.DragThresholdPixels);
+                if (pointer.button != PointerEventData.InputButton.Left)
+                    return;
+                // 同一指针没抬手又按下（上次抬手没有送到）：先中断上次手势，拿起的棋子回到原格。
+                if (m_pointer.Owns(pointer.pointerId))
+                    CancelGesture();
+                m_pointer.Down(pointer.pointerId, index, pointer.position.x, pointer.position.y,
+                    BoardGestureConfigMgr.Instance.Config.DragThresholdPixels);
             });
             // 来源 ItemViewMono.OnInitializePotentialDrag：本次手势不用输入模块的全局阈值，移动一开始就送来，由手势判断起拖距离。
             // 订单栏和其他按钮仍按全局阈值。
@@ -299,6 +319,7 @@ namespace GameLogic
             if (step == MergePointerStep.Lifted)
             {
                 ShowSelection(m_selected);
+                ShowOrderBadges();
                 cell.BeginDrag(m_tfFly, BoardGestureConfigMgr.Instance.Config);
             }
             if (step is not (MergePointerStep.Lifted or MergePointerStep.Dragged))
@@ -333,7 +354,7 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 中断当前手势（切后台、恢复快照、打开戳破确认、重建格子）：拿起的棋子回到原格、撤销合成提示与背包悬停，
+        /// 中断当前手势（切后台、恢复快照、打开戳破确认、重建格子、同一指针重新按下）：拿起的棋子和订单底板回到原格、撤销合成提示与背包悬停，
         /// 旧指针之后的移动和抬手都无效。已松手、正在收拢的棋子不受影响。
         /// </summary>
         public void CancelGesture()
@@ -341,6 +362,7 @@ namespace GameLogic
             if (m_pointer.Lifted)
                 m_cells[m_pointer.Cell].ReturnHome();
             m_pointer.Cancel();
+            ShowOrderBadges();
             HideDragHint();
         }
 
@@ -451,6 +473,7 @@ namespace GameLogic
                 }
             }
             ShowSelection(m_selected);
+            ShowOrderBadges();
         }
 
         private enum DropZone
