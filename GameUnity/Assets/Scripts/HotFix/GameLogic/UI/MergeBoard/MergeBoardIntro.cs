@@ -10,8 +10,12 @@ namespace GameLogic
     /// <summary>
     /// 棋盘页的开局入场（spec #481）：管棋子、订单卡与顶栏，让它们能被藏起来、按 <see cref="MergeBoardIntroPlan"/> 播放、跳到终态、收尾。
     /// 状态：未启用（<see cref="Phase.Off"/>）、藏起来（<see cref="Phase.Hidden"/>）、播放中（<see cref="Phase.Playing"/>），终态等于没有入场时的显示。
-    /// 缩放的节点：格子里棋子所在的外层节点（回弹、飞入、拖拽、提示都不改它的缩放）与该格的订单底板（跟着棋子同延迟同缩放）、订单卡的根节点；
-    /// 顶栏改自身位移。播放时棋盘窗口根节点还从略放大、压暗收到 1:1（“穿透”转场的棋盘一侧，参数见 <see cref="MergeBoardIntroPlan"/>），压暗用临时的黑色遮罩，结束时都复位。
+    /// 缩放的节点：格子里棋子所在的外层节点与该格的订单底板（跟着棋子同延迟同缩放）、订单卡的根节点；顶栏改自身位移。
+    /// 棋子外层节点的缩放另有三处会改，结束时都回到 1 倍：合成回弹（棋子留在格子里）、拿起、合成吸引；点按、落地、飞入、提示只缩放里面的图标。
+    /// 挂在飞行层的棋子（<see cref="MergeBoardCell.Detached"/>：拖动、收拢、飞入、合成吸引在播或复位中）连同该格底板，入场都不动：
+    /// 不藏、不弹出、终态也不写。入场期间界面逻辑每帧停掉合成吸引，棋子补间复位后挂回格子、回到 1 倍；这时还在藏起来阶段的，
+    /// 由下一次 <see cref="Keep"/> 压回起点，已在播放的直接按原大小显示，不补弹出。
+    /// 播放时棋盘窗口根节点还从略放大、压暗收到 1:1（“穿透”转场的棋盘一侧，参数见 <see cref="MergeBoardIntroPlan"/>），压暗用临时的黑色遮罩，结束时都复位。
     /// 补间只改显示，用自己的 target，不与飞入、收拢共用，窗口销毁时随 SetLink 回收。
     /// 藏起来阶段不响应切后台与快照恢复（<see cref="Skip"/> 只重新压住显示），只有 <see cref="Finish"/> 才把它收到终态。
     /// </summary>
@@ -130,7 +134,7 @@ namespace GameLogic
                 foreach (var step in MergeBoardIntroPlan.Build(data.Cells))
                 {
                     var cell = m_grid.Cell(step.Cell);
-                    // 与 SetPiece 一致：拖起或收拢中的棋子缩放按显示大小换算过，不动它。
+                    // 与 SetPiece 一致：挂在飞行层的棋子不动。
                     if (cell.Item == null || cell.Detached)
                         continue;
 
@@ -203,7 +207,7 @@ namespace GameLogic
         private void SetPiece(int cell, Vector3 scale)
         {
             var piece = m_grid.Cell(cell);
-            // 拖起或收拢中的棋子挂在飞行层，缩放按显示大小换算过，不动它。
+            // 挂在飞行层的棋子（见类注释）缩放按显示大小换算过，不动它。
             if (piece.Item == null || piece.Detached)
                 return;
 
