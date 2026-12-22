@@ -275,14 +275,15 @@ public sealed partial class OnlineMergeBoardTests
     /// 每条指令恰好结算一次：从开局把每条指令各结算一遍，得到的摘要、序号与重新登录后服务器读出的存档相同，也与客户端相同。
     /// 弱网下确认会丢失或重发，不能像 <see cref="OnlineFixture.AssertConfirmedAsPredicted"/> 那样逐条比较收到的事件。
     /// </summary>
-    private static IEnumerator AssertSettledOnce(OnlineFixture online)
+    /// <param name="opening">第一次登录的开局快照；中途重新登录过的用例要传，默认取最近一次登录的。</param>
+    private static IEnumerator AssertSettledOnce(OnlineFixture online, byte[] opening = null)
     {
         var session = online.BoardSession;
         Assert.That(online.Sent.Keys, Is.EqualTo(Enumerable.Range(1, online.Commits.Count).Select(sequence => (long)sequence)),
             "发出的序号从 1 连续，条数等于本地接受的步数");
         Assert.That(online.Sent.Values.Select(item => item.Command), Is.EqualTo(online.Commits.Select(commit => commit.Command)));
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
-        var replay = MergeGame.Restore(session.Rules, online.OpeningState);
+        var replay = MergeGame.Restore(session.Rules, opening ?? online.OpeningState);
         foreach (var item in online.Sent)
             replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
 

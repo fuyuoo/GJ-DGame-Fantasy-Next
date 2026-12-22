@@ -198,9 +198,11 @@ public sealed partial class OnlineMergeBoardTests
         online.HoldOffline();
         yield return MergeNext(session);
         Assert.That(session.PendingCount, Is.Positive, "断网期间有积压");
+        yield return WaitFor(() => BacklogFiles(online).Length == 1, "积压存到本机", 2);
         online.Net.GoOnline();
         yield return ExpectRejected(online, session, "断网积压后被拒");
         Assert.That(online.Sent, Has.Count.EqualTo(sent), "积压没有上行");
+        Assert.That(BacklogFiles(online), Is.Empty, "撤销后删掉本机文件");
 
         // 在线批次被回未认证，重连同样被拒。
         online.Revoked = false;

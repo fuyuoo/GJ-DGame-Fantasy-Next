@@ -1041,6 +1041,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.LoginData.Token, Is.Null);
         Assert.That(login.CurServerInfo.ServerID, Is.Zero);
         Assert.That(oldSession.PendingCount, Is.Zero);
+        Assert.That(BacklogFiles(online), Has.Length.EqualTo(1), "顶号时没确认的操作留在本机");
     }
 
     private static IEnumerator CompleteDayOneByProduction(OnlineFixture online)
@@ -1845,7 +1846,8 @@ public sealed partial class OnlineMergeBoardTests
         private Session m_replacement;
         private bool m_registered;
         private bool m_authenticated;
-        private readonly string m_username = $"merge_{Guid.NewGuid():N}".Substring(0, 24);
+        private readonly Func<string> m_savedSaveRoot = MergeDevice.SaveRoot;
+        private string m_username = NewUsername();
         private readonly string m_password = Guid.NewGuid().ToString("N");
         private int m_confirmations;
         // 刚收到、客户端还没处理的那一条确认：序号、完整状态字节和摘要。
@@ -1898,6 +1900,11 @@ public sealed partial class OnlineMergeBoardTests
         /// <summary>接下来几批的成功确认改写成存档失败；改写时刻记进 <see cref="SaveFailedAt"/>（真实秒）。</summary>
         public int FailSaves;
         public List<double> SaveFailedAt { get; } = new();
+        /// <summary>
+        /// 写档一直失败：指令批次改成无效分支发出，服务器什么都不结算、不存，回包改写成存档失败；开局同样回存档失败。
+        /// 数据库真的写不进时服务器同样什么都不存（#538 实测）。
+        /// </summary>
+        public bool SavesDown;
         /// <summary>改写下一批发往服务器的指令，让真实服务器拒绝；<see cref="Batches"/> 记的是改写前的，用过即清。</summary>
         public Action<C2G_MergeCommandRequest> TamperCommands;
         private bool m_losing;
@@ -1982,6 +1989,7 @@ public sealed partial class OnlineMergeBoardTests
             m_savedUtcNow = MergeDevice.UtcNow;
             MergeDevice.NetworkKind = () => Network;
             MergeDevice.UtcNow = () => DateTime.UtcNow + ClockSkew;
+            MergeDevice.SaveRoot = () => SaveRoot;
             // 联机流程按真实时间等超时和重连，这里加快表现动画，免得两次拖拽之间插进重连。
             m_savedTimeScale = Time.timeScale;
             Time.timeScale = 4f;
@@ -2023,6 +2031,40 @@ public sealed partial class OnlineMergeBoardTests
         }
 
         public string Username => m_username;
+
+        private static string NewUsername() => $"merge_{Guid.NewGuid():N}".Substring(0, 24);
+
+        /// <summary>没同步完的操作存在这个隔离目录下，结束时删掉。</summary>
+        public string SaveRoot { get; } = Path.Combine(Application.temporaryCachePath, $"merge-backlog-{Guid.NewGuid():N}");
+
+        /// <summary>
+        /// 之后的登录改用另一个账号，默认是还没注册的新账号；之前账号的收发和提交记录清空。在登录页调用。
+        /// </summary>
+        public void UseAccount(string username = null)
+        {
+            m_registered = username != null;
+            m_username = username ?? NewUsername();
+            Batches.Clear();
+            SentAt.Clear();
+            Sent.Clear();
+            ConfirmedEvents.Clear();
+            ServerRejections.Clear();
+            Commits.Clear();
+        }
+
+        /// <summary>同一账号重新登录，等棋盘打开。</summary>
+        public IEnumerator Relogin()
+        {
+            yield return SignIn();
+            yield return WaitForBoard();
+        }
+
+        public IEnumerator WaitForBoard()
+        {
+            yield return WaitFor(() => Exists("MergeCell0"), "重新登录后进入棋盘");
+            BoardSession = OnlineSession();
+            yield return OpenBoard(BoardSession);
+        }
 
         public IEnumerator SignIn()
         {
@@ -2211,6 +2253,8 @@ public sealed partial class OnlineMergeBoardTests
                 var tamper = TamperCommands;
                 TamperCommands = null;
                 tamper?.Invoke(command);
+                if (SavesDown)
+                    command.Branch = "saves-down";
             }
         }
 
@@ -2235,6 +2279,18 @@ public sealed partial class OnlineMergeBoardTests
                     server.Address = m_host;
                     server.Port = Net.Gate.Port;
                 }
+            }
+            if (SavesDown && message is G2C_OpenMergeResponse refusedOpening)
+            {
+                refusedOpening.Status = MergePlayStatus.SaveUnavailable;
+                return;
+            }
+            if (SavesDown && message is G2C_MergeCommandResponse refusedBatch)
+            {
+                refusedBatch.Status = MergePlayStatus.SaveUnavailable;
+                refusedBatch.Snapshot = null;
+                SaveFailedAt.Add(Time.realtimeSinceStartupAsDouble);
+                return;
             }
             if (message is G2C_OpenMergeResponse opened)
             {
@@ -2297,6 +2353,9 @@ public sealed partial class OnlineMergeBoardTests
             Auth.Uid = null;
             LoginData.SetAgreeUserPrivacy(m_savedConsent);
             LoginNetMgr.Instance.ReturnToLogin();
+            MergeDevice.SaveRoot = m_savedSaveRoot;
+            if (Directory.Exists(SaveRoot))
+                Directory.Delete(SaveRoot, true);
             Release(ref LateAccount);
             Release(ref HeldAccount);
             Release(ref HeldQuery);

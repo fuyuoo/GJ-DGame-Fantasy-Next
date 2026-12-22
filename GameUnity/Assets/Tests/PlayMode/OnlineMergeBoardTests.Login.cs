@@ -70,12 +70,16 @@ public sealed partial class OnlineMergeBoardTests
     private static IEnumerator RejectOnRefresh(OnlineFixture online)
     {
         yield return Authenticate(online);
+        string backlog = LoginNetMgr.Instance.BacklogPath;
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(backlog));
+        System.IO.File.WriteAllText(backlog, "上次没同步完的操作");
         online.Revoked = true;
         yield return online.Enter();
         yield return ExpectOneTip(G.R(Texts.WrongAccount), 0, 10);
         Assert.That(Exists("m_btnOpenLogin"), Is.True, "回到登录页");
         Assert.That(Exists("m_btnStartGame"), Is.False);
         Assert.That(online.LoginData.Token, Is.Null, "清掉授权");
+        Assert.That(BacklogFiles(online), Is.Empty, "删掉这个账号的本机文件");
         Assert.That(online.GateLogins, Is.EqualTo(1), "账号被拒后不再进 Gate");
         Assert.That(online.AuthRequests, Is.EqualTo(3), "注册、登录、重新认证各一次");
 
