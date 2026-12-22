@@ -8,6 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="Fixtures/*.gz" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Fantasy-Next.DotNet" Version="1.0.3" />
     <ProjectReference Include="../../../GameShared/GameShared.csproj" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterEnum.cs" Link="Protocol/OuterEnum.cs" />

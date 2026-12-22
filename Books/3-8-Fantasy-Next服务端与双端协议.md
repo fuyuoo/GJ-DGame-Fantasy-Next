@@ -37,7 +37,7 @@ Pop-Location
 | Authentication · 1001–1004 | AuthWorld | KCP 20001–20004；校验账号，返回 JWT、区服及最近角色摘要。 |
 | Address · 1050 | GameWorld | 地址服务；V1 在这个 Scene 分支为 PlayerData.RoleName 建唯一索引。 |
 | Gate · 1051–1058 | GameWorld | KCP 20051–20058；验证选服登录，维护玩家会话，转发棋盘请求。 |
-| Game · 1101–1104 | GameWorld | 处理棋盘开局和指令同步，返回权威快照与确认结果。 |
+| Game · 1101–1104 | GameWorld | 处理棋盘开局和指令同步：开局返回权威快照，指令同步返回确认点与摘要。 |
 
 第三个 World 是 **LogWorld**。配置定义了 `fantasy_auth / fantasy_game / fantasy_log` 三个 MongoDB 库，但没有给 LogWorld 分配上述五类 Scene 中的独立实例。配置了日志库不等于每条框架日志已经写进它。V1 也没有第三个建索引分支。
 

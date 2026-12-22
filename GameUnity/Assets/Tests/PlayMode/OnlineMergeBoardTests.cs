@@ -1086,11 +1086,6 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.Sent.Values.Select(item => item.Command), Is.EqualTo(played), "发给服务器的指令就是界面提交的指令");
         Assert.That(played.Where(command => command.IsGm), Is.Empty, "没有 GM 指令");
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
-        var replay = MergeGame.Restore(rules, online.OpeningState);
-        foreach (var item in online.Sent)
-            replay.Submit(item.Value.Command, item.Key, item.Value.Time);
-        Assert.That(replay.ComputeStateDigest(online.Confirmed), Is.EqualTo(online.ConfirmedDigest),
-            "本地从开局按同一批指令结算出的状态摘要与服务器一致");
         AssertServerMatchesPrediction(session, online.ConfirmedState, "服务器确认后的状态与本地预测相同");
         Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
         AssertBoard(session.State);
@@ -1461,7 +1456,7 @@ public sealed partial class OnlineMergeBoardTests
             var server = MergeGame.Restore(session.Rules, online.ConfirmedState).State;
             foreach (var state in new[] { server, session.State })
                 Assert.That((state.Stamina, state.Diamond, state.StaminaFreeUsed, state.StaminaPriceTier),
-                    Is.EqualTo(expected[i]), "确认快照和本地的体力、钻石、已用免费次数及阶梯");
+                    Is.EqualTo(expected[i]), "服务器确认的状态和本地的体力、钻石、已用免费次数及阶梯");
             AssertTopBar(session.State);
         }
         yield return CaptureSettled("online-stamina-popup-confirmed");
@@ -1850,8 +1845,8 @@ public sealed partial class OnlineMergeBoardTests
         private string m_username = NewUsername();
         private readonly string m_password = Guid.NewGuid().ToString("N");
         private int m_confirmations;
-        // 刚收到、客户端还没处理的那一条确认：序号、完整状态字节和摘要。
-        private (long Sequence, byte[] State, string Digest) m_arriving;
+        // 刚收到、客户端还没处理的那一条确认：序号和摘要。
+        private (long Sequence, string Digest) m_arriving;
 
         /// <summary>打开玩法的请求带错误的玩法版本，服务器应回版本不匹配。</summary>
         public bool WrongVersion;
@@ -1936,11 +1931,31 @@ public sealed partial class OnlineMergeBoardTests
         /// <summary>与 <see cref="Batches"/> 逐个对应的发送时刻（真实秒）。</summary>
         public List<double> SentAt { get; } = new();
         public List<MergeEvent> ConfirmedEvents { get; } = new();
-        // 客户端已处理的最近一次服务器确认：序号、完整状态字节和摘要。
+        // 客户端已处理的最近一次服务器确认：序号和摘要。
         public long Confirmed { get; private set; }
-        public byte[] ConfirmedState { get; private set; }
         public string ConfirmedDigest { get; private set; }
-        /// <summary>首次打开时服务器下发的开局快照。</summary>
+
+        /// <summary>
+        /// 最近一次服务器确认对应的完整状态字节，还没有确认时为空。批次确认不带状态：从开局快照按发给服务器的指令重放，
+        /// 重放结果的摘要（覆盖确认序号和全部状态字节）必须等于服务器下发的摘要。不经过客户端会话的预测。
+        /// </summary>
+        public byte[] ConfirmedState
+        {
+            get
+            {
+                if (ConfirmedDigest == null)
+                    return null;
+                var replay = MergeGame.Restore(BoardSession.Rules, OpeningState);
+                // 联机夹具以 Develop 启动，服务器接受 GM；本地重放同样放行 GM。
+                foreach (var item in Sent.Where(item => item.Key > OpenedSequence && item.Key <= Confirmed))
+                    replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
+                Assert.That(replay.ComputeStateDigest(Confirmed), Is.EqualTo(ConfirmedDigest),
+                    "从开局快照重放已确认指令的状态摘要与服务器一致");
+                return replay.SaveState();
+            }
+        }
+
+        /// <summary>最近一次以空分支打开（首次登录或重新登录）时服务器下发的快照。</summary>
         public long OpenedSequence { get; private set; } = -1;
         public byte[] OpeningState { get; private set; }
         /// <summary>按序号记录发给服务器的指令（重发覆盖同一序号）。</summary>
@@ -2127,11 +2142,6 @@ public sealed partial class OnlineMergeBoardTests
             Assert.That(ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
             Assert.That(ConfirmedEvents, Is.EqualTo(Commits.SelectMany(commit => commit.Events)),
                 "服务器确认的事件与本地预测逐条相同");
-            var replay = MergeGame.Restore(session.Rules, OpeningState);
-            foreach (var item in Sent)
-                replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
-            Assert.That(replay.ComputeStateDigest(Confirmed), Is.EqualTo(ConfirmedDigest),
-                "本地从开局按同一批指令结算出的状态摘要与服务器一致");
             AssertServerMatchesPrediction(session, ConfirmedState, $"服务器确认{what}后的状态与本地预测相同");
             Assert.That(Restores, Is.Zero, "全程没有快照恢复");
             Assert.That(session.NeedsReplay, Is.Not.True, "客户端没有丢弃本地操作");
@@ -2170,8 +2180,8 @@ public sealed partial class OnlineMergeBoardTests
         // 客户端处理完一条确认后会通知界面刷新。
         private void OnChanged(IMergeBoardSession session)
         {
-            if (m_arriving.State != null)
-                (Confirmed, ConfirmedState, ConfirmedDigest) = m_arriving;
+            if (m_arriving.Digest != null)
+                (Confirmed, ConfirmedDigest) = m_arriving;
             MarkSynced(session);
         }
 
@@ -2325,7 +2335,7 @@ public sealed partial class OnlineMergeBoardTests
                 ConfirmedEvents.AddRange(confirmation.Events.Select(ReadEvent));
                 ServerRejections.AddRange(confirmation.Rejections);
                 if (!HoldFirstConfirmation || m_confirmations != 1)
-                    m_arriving = (confirmation.Sequence, confirmation.Snapshot.State.ToArray(), confirmation.Snapshot.Digest);
+                    m_arriving = (confirmation.Sequence, confirmation.Snapshot.Digest);
                 else if (CorruptHeldDigest)
                     confirmation.Snapshot.Digest = "bad-digest";
             }
@@ -2404,7 +2414,7 @@ public sealed partial class OnlineMergeBoardTests
         .GetProperty("OnlineMergeBoard", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null); // redline-ok: 反射只用于取得被测联机会话，不用于断言
 
     /// <summary>
-    /// 全部指令确认后，服务器回包里的快照和客户端的预测是同一个状态：逐项比较玩法状态查询能看到的全部内容。
+    /// 全部指令确认后，服务器状态（开局快照或 <see cref="OnlineFixture.ConfirmedState"/>）和客户端的预测是同一个状态：逐项比较玩法状态查询能看到的全部内容。
     /// 客户端自己也核对摘要，对不上会丢弃本地操作并提示重做。
     /// </summary>
     private static void AssertServerMatchesPrediction(IMergeBoardSession session, byte[] confirmedState, string because)

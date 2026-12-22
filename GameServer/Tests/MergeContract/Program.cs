@@ -67,7 +67,9 @@ var commandResult = G2Game_MergeResponse.Create();
 commandResult.PlayVersion = LoadedPlay;
 commandResult.Sequence = CommandSequence;
 commandResult.ExpectedSequence = ExpectedSequence;
+// 与 Game 的批次确认一致：快照只有确认点和摘要，状态留空。
 commandResult.Snapshot = InnerSnapshot(CommandSequence);
+commandResult.Snapshot.State = null;
 commandResult.Rejections.AddRange(Rejections);
 foreach (var (kind, source, target, piece, value) in Events)
 {

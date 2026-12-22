@@ -21,10 +21,11 @@ public sealed class MergeSaveData : Entity
     public List<MergeCommandReceipt> Receipts { get; set; } = [];
 }
 
+/// <summary>一条指令的确认。#535 之前的存档在这里多一个完整状态 State 字段，读档时跳过。</summary>
 public sealed class MergeCommandReceipt
 {
-    /// <summary>这条指令结算后的完整玩法状态。</summary>
-    public byte[] State { get; set; } = [];
+    /// <summary>这条指令结算后，玩法状态在它的序号上的摘要（MergeGame.ComputeStateDigest）。</summary>
+    public string Digest { get; set; } = string.Empty;
     public int Rejection { get; set; }
     public MergeCommandEvent[] Events { get; set; } = [];
 }
