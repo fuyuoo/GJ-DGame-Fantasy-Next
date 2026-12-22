@@ -11,7 +11,7 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 
 **注意**：`--data-dir` 必须放在子命令之前。PowerShell 中使用分号 `;` 作为命令分隔符，不要使用 `&&`。
 
-helper 依赖 `openpyxl`，依赖定义见 [requirements.txt](../scripts/requirements.txt)。未指定字段 `--group` 时工具会按字段名做辅助推断，不能替代目标表的分组约定。编译后的结构和最终校验使用 [官方工具](official-ai.md)。
+helper 依赖 `openpyxl`，依赖定义见 [requirements.txt](../scripts/requirements.txt)。横表未指定字段 `--group` 时工具会按字段名做辅助推断，不能替代目标表的分组约定；纵表不推断，留空。编译后的结构和最终校验使用 [官方工具](official-ai.md)。
 
 PowerShell 中传递 JSON 前先查相应子命令的 `--help`；仅在该命令支持 `--file` 时从文件读取，例如 `bean add --file`。不要将它当作所有写入命令的通用参数。
 
@@ -263,10 +263,10 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Datas table add TbGlobalConfig --fields "GuildOpenLevel:int:公会开启等级,BagInitSize:int:初始格子数" --input "二合/全局配置表.xlsx" --comment "全局配置" --vertical
 ```
 
-生成的版式与工程现有竖表一致（见 [excel-format.md](excel-format.md#纵表vertical-table)），Sheet 名取文件名，登记 `mode=one`、input 只写文件路径。值列按类型给默认值（数值 0、bool false，其余留空）；分组没给时与横表一样按字段名推断，要确定的分组就在 `--fields` 里写明。类型里带逗号（如 `(list#sep=;),int`）时 `--fields` 用 JSON 数组。纵表上的命令：
+生成的版式与工程现有竖表一致（见 [excel-format.md](excel-format.md#纵表vertical-table)），Sheet 名取文件名，登记 `mode=one`、input 只写文件路径。值列按类型给默认值（数值 0、bool false，其余留空）；分组没给时留空，要分组就在 `--fields` 里逐个写明，或用 `--groups` 统一给。类型里带逗号（如 `(list#sep=;),int`）时 `--fields` 用 JSON 数组。纵表上的命令：
 - `field list` / `row get <表> --field <字段名> --value -`：读字段、类型、值、分组、注释
 - `row update <表> --key <字段名> --data '{"value": 120}'`（或 `{"<字段名>": 120}`）：只改值列
-- `field add` / `field delete`：加、删一个字段行；`row add` / `row delete` 拒绝
+- `field add` / `field update` / `field delete`：加、改、删一个字段行；`row add` / `row delete` 拒绝
 
 ---
 
@@ -294,13 +294,13 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `name`（位置参数）— 字段名
 - `--type`: 字段类型
 - `--comment`: 字段注释（支持多行，用 `|` 分隔）
-- `--group`: 字段分组（可选，不指定时自动推断）
+- `--group`: 字段分组（可选，不指定时横表自动推断、纵表留空）
 - `--sheet`: Sheet名称
 - `--position`: 插入位置（从0开始，-1表示末尾）
 
 纵表上加的是一个字段行（字段、类型、分组、注释），值列留空，再用 `row update --key <字段名>` 填；`field delete` 删该字段行。
 
-**分组自动推断规则**：
+**分组自动推断规则**（只用于横表）：
 - `c` (客户端): name, desc, icon, image, model, effect, sound, ui 等显示相关
 - `s` (服务器): server, logic, damage, hp, mp, exp, level, rate 等逻辑相关
 - `cs` (两者): id, 其他无法明确判断的字段
@@ -316,8 +316,10 @@ python .agents/skills/luban-dev/scripts/luban_helper.py --data-dir GameConfig/Da
 - `--new-name`: 新字段名
 - `--type`: 新类型；多行 `##type` 按行使用 `|` 分隔，例如 `Bean?|int`。只传一个类型会清空该字段的所有续行；类型段数量超过现有 `##type` 行数会拒绝修改。
 - `--comment`: 新注释
-- `--group`: 新分组
+- `--group`: 新分组，`--group ""` 清空
 - `--sheet`: Sheet名称
+
+纵表按字段名定位行，参数相同，只改给出的列；改值用 `row update`。
 
 ### field delete - 删除字段（危险操作）
 ```bash

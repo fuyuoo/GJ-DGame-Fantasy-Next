@@ -830,7 +830,10 @@ class LubanConfigHelper:
             read_schema_from_file: 是否从业务 Excel 的标记行读取 schema；不传时根据现有文件或新建表结构明确推断
             output: 登记行 K 列输出文件名（可选）
         """
-        fields = [{**field, "group": self._normalize_group(field.get("group") or groups or self._infer_field_group(field.get("name", ""), field.get("type", "")))} for field in fields]
+        # 分组没给时横表按字段名推断；竖表留空
+        fields = [{**field, "group": self._normalize_group(
+            field.get("group") or groups
+            or ("" if vertical else self._infer_field_group(field.get("name", ""), field.get("type", ""))))} for field in fields]
         # 决定是否使用自动导入格式（DGame 默认在 __tables__.xlsx 显式注册）
         use_auto_import = auto_import if auto_import is not None else self.get_preference("prefer_auto_import", False)
 
@@ -1760,14 +1763,10 @@ class LubanConfigHelper:
             field_name: 字段名
             field_type: 字段类型
             field_comment: 字段注释（支持多行，用 | 分隔）
-            field_group: 字段分组（为空时自动推断）
+            field_group: 字段分组（为空时横表自动推断，竖表留空）
             sheet_name: Sheet名（多 sheet 文件需要指定）
             position: 插入位置（-1 表示末尾）
         """
-        # 自动推断分组
-        if not field_group:
-            field_group = self._infer_field_group(field_name, field_type)
-
         located = self._locate_or_report(table_name, sheet_name)
         if not located:
             return False
@@ -1803,6 +1802,9 @@ class LubanConfigHelper:
                 wb.close()
                 print(f"✓ 已添加竖表字段: {field_name} ({field_type})，值用 row update --key {field_name} 填写")
                 return True
+
+            if not field_group:
+                field_group = self._infer_field_group(field_name, field_type)
 
             # 先压缩历史预留空列，再按逻辑字段数追加
             max_col = self._compact_field_columns(sheet)
@@ -1915,6 +1917,27 @@ class LubanConfigHelper:
             if not opened:
                 return False
             wb, sheet = opened
+
+            if self._is_vertical_sheet(sheet):
+                # 竖表一字段一行：改该行的字段名、类型、注释、分组；空字符串清空单元格
+                columns = {"name": 0, **self._vertical_columns(next(sheet.iter_rows(max_row=1, values_only=True), ()))}
+                field = next((item for item in self._parse_vertical_data(sheet, excel_path)["fields"]
+                              if item["name"] == field_name), None)
+                changes = {key: value for key, value in (("name", new_name or None), ("type", new_type),
+                                                         ("comment", new_comment), ("group", new_group))
+                           if value is not None}
+                absent = [marker for key, marker in (("comment", "##"), ("group", "##group"))
+                          if key in changes and key not in columns]
+                if not field or absent:
+                    print(f"错误: 竖表第 1 行没有 {'、'.join(absent)} 列" if field else f"错误: 未找到字段 '{field_name}'")
+                    wb.close()
+                    return False
+                for key, value in changes.items():
+                    sheet.cell(row=field["row"], column=columns[key] + 1).value = value or None
+                self._save_workbook(wb, excel_path)
+                wb.close()
+                print(f"✓ 已修改竖表字段: {field_name}")
+                return True
 
             # 找到字段列
             field_col = None
@@ -5671,8 +5694,8 @@ def _run():
                 field_comment = f.get("comment", "")
                 field_group = f.get("group", "")
 
-                # 自动推断分组
-                if not field_group:
+                # 横表自动推断分组；竖表留给 add_table（留空或取 --groups）
+                if not field_group and not args.vertical:
                     field_group = helper._infer_field_group(field_name, field_type)
 
                 field = {
