@@ -7,9 +7,9 @@ description: 使用本项目 Unity CLI 查询和验证 Editor/Development Player
 
 ## 执行入口
 
-Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <name>` 调用。MCP 工具已暴露时直接使用其描述与参数，不改用 Bash 调 CLI；客户端按需加载工具时，一次批量加载本次要用的 Unity 工具；等待用状态查询，不用 `sleep`；编译是否成功只看 `script_recompile` / `script_recompile_status` 的 `errors`，`compilationFailed: true` 而 `errors` 为空表示调用前由导入触发的那次编译失败了，带 `since` 游标读 console 的 error 修完再编译，直到 `errors` 为空且 `compilationFailed` 为 false；要看某次操作产生的日志，操作前先取一次 console 游标，之后带 `since`、`level` 和 `tail` 读。先以 `editor_status.projectPath` 核对当前工程。任务需要 CLI 且项目副本缺失时，先按 [unity-cli 操作规程](references/operations.md#安装与验收) 准备 `GameUnity/Tools/unity.exe`，再继续调用。未暴露对应工具时，直接 CLI 固定 `--project-path <GameUnity 绝对路径>`；Player 使用明确的 `--runtime-path`。
+Unity CLI 原生命令通过客户端已加载的 MCP 工具或 `unity command <name>` 调用。MCP 工具已暴露时直接使用其描述与参数，不改用 Bash 调 CLI；客户端按需加载工具时，一次批量加载本次要用的 Unity 工具；等待用状态查询，不用 `sleep`；编译是否成功只看 `script_recompile` / `script_recompile_status` 的 `errors`，`compilationFailed: true` 而 `errors` 为空表示调用前由导入触发的那次编译失败了，带 `since` 游标读 console 的 error 修完再编译，直到 `errors` 为空且 `compilationFailed` 为 false；要看某次操作产生的日志，操作前先取一次 console 游标，之后带 `since`、`level` 和 `tail` 读。先以 `editor_status.projectPath` 核对当前工程。任务需要 CLI 且项目副本缺失时，先按 [unity-cli 操作规程](references/operations.md#安装与验收) 准备 `GameUnity/Tools/unity.exe`，再继续调用。worktree 里 MCP 工具可能连着主 checkout 的 Editor：`projectPath` 不是本线 `GameUnity`，或未暴露对应工具时，改用下面的直接 CLI；Player 使用明确的 `--runtime-path`。
 
-直接 CLI 使用 `GameUnity/Tools/unity.exe`，缺失时按 [版本配置](../../scripts/tool-versions.json) 准备项目副本。Pipeline 使用分组命令，例如 `unity command --project-path <绝对路径> editor status`；完整能力目录用 `pipeline list_commands --detail full`。CLI 不是 Unity Editor 的同名程序。
+直接 CLI 固定写成 `GameUnity/Tools/unity.exe command --project-path <本线 GameUnity 绝对路径> <分组> <命令>`，例如末尾接 `editor status`；`--project-path` 放在 `command` 之后。`unity.exe` 缺失时按 [版本配置](../../scripts/tool-versions.json) 准备项目副本；完整能力目录用 `pipeline list_commands --detail full`。CLI 不是 Unity Editor 的同名程序。
 
 MCP 工具由客户端配置的 `unity mcp` 服务提供，Pipeline 为原生命令提供描述和参数 Schema；技能不注册工具；Workflow 只有合并门槛 `verify --profile gate` 经项目 CLI 调编译与测试，日常 Unity 操作不经 Workflow。`agents/openai.yaml` 的自动调用策略用于技能选择，不设置工具优先级。
 
