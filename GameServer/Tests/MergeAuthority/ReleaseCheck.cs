@@ -546,6 +546,7 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
         var log = await m_authority.Start("rules-bundled", bindings);
         Require(log.Contains($"{formal}（代次 500，随程序"), "切换之后把新规则做成正式部署、代次更高：用随程序的那一份启动");
         Enter(m_now with { Release = formal }, 500);
+        await CheckAll("正式部署新规则之后");
         var d = this["丁"];
         Require((await Save(m_saves, d.Role))["PlayVersion"] == version, "丁在切换期间没登录，存档还停在原规则", quiet: true);
         await Reopen(d);
