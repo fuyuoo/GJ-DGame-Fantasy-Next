@@ -17,6 +17,7 @@ GameplayModuleCases.Run(play, Path.Combine(dir, "gameplay-module"));
 MergePlayCases.Run(play);
 GameplayRouteCases.Run(play, Path.Combine(dir, "gameplay-route"));
 MergeVersionCases.Run();
+MergeSettlementCases.Run();
 
 const long roleId = 9001;
 var sessionPeerId = new UInt128(0x1234, 0x5678);

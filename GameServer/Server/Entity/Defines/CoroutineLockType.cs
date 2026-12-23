@@ -22,4 +22,7 @@ public static class CoroutineLockType
 
     /// <summary>同一角色的二合开局、恢复与持久化确认。</summary>
     public const long MergeCommandLock = 5;
+
+    /// <summary>规则切换批次的发起、推进和取消。拿着它可以再取 MergeCommandLock，反过来不行。</summary>
+    public const long MergeSwitchBatchLock = 6;
 }

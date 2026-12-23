@@ -1,0 +1,394 @@
+using Fantasy;
+using Fantasy.ConfigTable;
+using Fantasy.Database;
+using Fantasy.Helper;
+using Fantasy.Tasks;
+using GameplayCandidate;
+using GameplayContract;
+using MongoDB.Driver;
+
+namespace Hotfix;
+
+/// <summary>
+/// 一批规则切换的发起、推进、取消和中断恢复：暂停 ⇄ 逐角色结清 ⇄ 全部结清（等待整批放行），任何时候可取消。
+/// 状态每次都从库里的批次和各角色存档重新算出，内存里只留批次的只读副本，所以进程中断后接着算就是同一个结论。
+/// 批次期间路由不动，全部角色仍由原规则处理。
+/// 锁的顺序：先批次锁，再逐个取玩家锁；拿着玩家锁时只能 <see cref="RequestCheck"/>。
+/// </summary>
+public static class MergeSwitchBatchSystem
+{
+    /// <summary>读写库失败后隔多久再核对批次，毫秒。</summary>
+    private const int RetryMilliseconds = 1000;
+
+    /// <summary>参加本批的一个角色，字段取自它的存档。</summary>
+    /// <param name="CanSettle">最近一次开局的客户端有没有结清能力。</param>
+    /// <param name="Absent">运维标记不必等，且批次期间没有来过。</param>
+    /// <param name="Revoked">邀请已撤销，等撤销确认终止它并取消本批。</param>
+    public sealed record Seat(long Role, string LoadedRelease, bool CanSettle, MergeSwitchStage Stage, bool Absent, bool Revoked)
+    {
+        public bool Closed => Stage >= MergeSwitchStage.Settled;
+    }
+
+    /// <summary>有角色的切换阶段或装载版本变了，下一轮轮询时重新核对。</summary>
+    public static void RequestCheck(this GameplayRouteComponent self)
+    {
+        if (self.Batch != null)
+            self.RecheckAt = TimeHelper.Now;
+    }
+
+    private static FTask<WaitCoroutineLock> LockBatch(this GameplayRouteComponent self)
+        => self.Scene.CoroutineLockScheduler.Wait(CoroutineLockType.MergeSwitchBatchLock, 0, "MergeSwitchBatch");
+
+    private static async FTask<MergeSwitchBatch?> Unfinished(IDatabase database)
+        => (await database.QueryObjects<MergeSwitchBatch>(batch => batch.State != MergeBatchState.Cancelled)).SingleOrDefault();
+
+    /// <summary>
+    /// 启动时接上没有结束的批次。原规则必须还能执行，否则不就绪；目标候选坏了不影响旧分支结清，只让批次暂停。
+    /// </summary>
+    public static async FTask ResumeBatch(this GameplayRouteComponent self)
+    {
+        if (await Unfinished(self.Scene.World.Database) is not { } batch)
+            return;
+        var executing = self.Route.Current;
+        if (self.Home is not { } home)
+            throw new InvalidOperationException($"部署未就绪（规则切换）：代次 {batch.Id} 的批次还没结束，须绑定 {GameplayRouteComponentSystem.RootVariable}");
+        if (executing.PlayVersion != batch.PlayVersion)
+        {
+            throw new InvalidOperationException($"部署未就绪（规则切换）：代次 {batch.Id} 的批次还没结束，旧分支要由规则 {batch.PlayVersion} 结清，" +
+                $"本次启动装载的是 {executing.PlayVersion}");
+        }
+
+        try
+        {
+            if (home.Verify(batch.TargetCandidate).ManifestSha256 != batch.TargetManifestSha256)
+                self.TargetProblem = $"目标候选 {batch.TargetCandidate} 不是发起时的那一份";
+        }
+        catch (CandidateException error)
+        {
+            self.TargetProblem = $"目标候选不可用：{error.Message}";
+        }
+        self.Batch = batch;
+        self.RequestCheck();
+        Log.Info($"规则切换：接上代次 {batch.Id} 的批次（{batch.State}），原规则 {batch.PlayVersion}，目标 {batch.TargetRelease}{self.TargetProblem}");
+    }
+
+    /// <summary>发起一批：准入并核对存档，写下批次后立即推进一次。失败时什么都不改。</summary>
+    public static async FTask<(string Outcome, string Message)> BeginBatch(this GameplayRouteComponent self, GameplayCommand command)
+    {
+        using var batchLock = await self.LockBatch();
+        var home = self.Home!;
+        var database = self.Scene.World.Database;
+        var executing = self.Route.Current;
+        self.RefuseDuringBatch();
+        if (command.SettleReleases is not { Count: > 0 } releases || releases.Any(string.IsNullOrEmpty))
+            throw new InvalidDataException("要给出有结清能力的客户端发布号 settleReleases");
+
+        var candidate = await Task.Run(() => home.Verify(command.Candidate, executing.Generation));
+        var manifest = candidate.Manifest;
+        if (manifest.PlayVersion == executing.PlayVersion)
+            throw new InvalidDataException($"{command.Candidate} 与当前规则相同，用 activate");
+        if (command.Generation <= executing.Generation || command.Generation < manifest.Generation ||
+            await database.ExistObject<MergeSwitchBatch>(item => item.Id >= command.Generation))
+        {
+            throw new CandidateException(CandidateFailure.Stale, $"切换代次 {command.Generation} 须高于当前代次 {executing.Generation} 和以往每一批，" +
+                $"且不低于候选清单的 {manifest.Generation}");
+        }
+
+        var absent = command.Absent ?? [];
+        // 原规则要一直留到最后一个角色结清，中途重启得靠磁盘上的这一份装回来。
+        try
+        {
+            MergePlayLoader.Unload((await Task.Run(() => GameplayRouteComponentSystem.Build(home, executing.Target, executing.Generation))).Play);
+        }
+        catch (Exception error) when (error is CandidateException or InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidDataException($"原规则 {executing.Target.Release} 不能从磁盘重新装回，结清中途重启会接不上，不能切换：{error.Message}");
+        }
+
+        var target = await Task.Run(candidate.Load);
+        try
+        {
+            var revoked = await RevokedRoles(database);
+            await GameplayRouteComponentSystem.EachSave(database, executing.PlayVersion, (role, state, _) =>
+            {
+                if (!revoked.Contains(role) && !SameState(executing.Play, target, role, state) && !absent.Contains(role))
+                    throw new CandidateException(CandidateFailure.Restore, $"当前版读不出角色 {role} 的存档，它无法结清；确认不必等它时放进 absent");
+            });
+        }
+        finally
+        {
+            MergePlayLoader.Unload(target);
+        }
+
+        var batch = new MergeSwitchBatch
+        {
+            Id = command.Generation,
+            State = MergeBatchState.Paused,
+            Reason = "刚发起",
+            PlayVersion = executing.PlayVersion,
+            TargetPlayVersion = manifest.PlayVersion,
+            TargetRelease = manifest.Release,
+            TargetCandidate = command.Candidate,
+            TargetManifestSha256 = candidate.ManifestSha256,
+            TargetMinHost = manifest.MinClientHost.ToString(),
+            SettleReleases = [.. releases],
+            Absent = [.. absent],
+            ChangedAt = TimeHelper.Now
+        };
+        self.TargetProblem = null;
+        await self.Store(batch);
+        await self.Advance();
+        return (self.Batch?.State.ToString() ?? nameof(MergeBatchState.Cancelled), self.Batch?.Reason ?? string.Empty);
+    }
+
+    /// <summary>批次没结束时不能换实现，也不能再发起一批：旧分支还要靠当前这一版结清。</summary>
+    public static void RefuseDuringBatch(this GameplayRouteComponent self)
+    {
+        if (self.Batch != null)
+            throw new InvalidDataException($"代次 {self.Batch.Id} 的规则切换还没结束（{self.Batch.State}），先取消或等它放行");
+    }
+
+    /// <summary>运维取消。</summary>
+    public static async FTask<(string Outcome, string Message)> CancelBatch(this GameplayRouteComponent self, long generation)
+    {
+        if (self.Batch?.Id != generation)
+            throw new InvalidDataException($"没有代次 {generation} 的未结束批次");
+        return ("cancelled", await self.Cancel(generation, "运维取消"));
+    }
+
+    /// <summary>到时间就重新核对批次；读写库失败时稍后再来，不改变已写下的状态。</summary>
+    public static async FTask CheckBatch(this GameplayRouteComponent self)
+    {
+        if (self.RecheckAt is not { } due || due > TimeHelper.Now)
+            return;
+        try
+        {
+            using var batchLock = await self.LockBatch();
+            await self.Advance();
+        }
+        catch (Exception error) when (error is MongoException or TimeoutException)
+        {
+            self.RecheckAt = TimeHelper.Now + RetryMilliseconds;
+            Log.Warning($"规则切换批次读写库失败（{error.GetType().Name}），稍后重试");
+        }
+    }
+
+    // 持批次锁调用。先清掉核对标记再读，读的过程中又有变化会留下新的标记。
+    private static async FTask Advance(this GameplayRouteComponent self)
+    {
+        self.RecheckAt = null;
+        var database = self.Scene.World.Database;
+        // 上一次写批次可能已写入但报错，以库里的为准。
+        self.Batch = await Unfinished(database);
+        if (self.Batch is not { } batch)
+            return;
+
+        // 批次里有人被撤销时一直算没结清，直到撤销确认取消本批。
+        var waiting = (await Seats(database, batch)).Where(seat => !seat.Absent && (!seat.Closed || seat.Revoked)).ToArray();
+        var unable = waiting.Where(seat => !seat.CanSettle && !seat.Revoked).ToArray();
+        var (state, reason) = self.TargetProblem != null ? (MergeBatchState.Paused, self.TargetProblem)
+            : unable.Length > 0 ? (MergeBatchState.Paused, $"没有结清能力的角色 {unable.Length} 个：" +
+                string.Join("，", unable.Select(seat => $"{seat.Role}（{(seat.LoadedRelease.Length > 0 ? seat.LoadedRelease : "发布号未知")}）")))
+            : waiting.Length > 0 ? (MergeBatchState.Settling, $"还有 {waiting.Length} 个角色没结清")
+            : (MergeBatchState.AllSettled, "等待整批放行");
+        if (batch.State != state || batch.Reason != reason)
+        {
+            batch = batch with { State = state, Reason = reason, ChangedAt = TimeHelper.Now };
+            await self.Store(batch);
+            Log.Info($"规则切换：代次 {batch.Id} {state}，{reason}");
+        }
+        if (state != MergeBatchState.Settling)
+            return;
+        foreach (var seat in waiting.Where(seat => seat.Stage < MergeSwitchStage.Notified && !seat.Revoked))
+            await self.Notify(batch, seat.Role);
+    }
+
+    private static async FTask Notify(this GameplayRouteComponent self, MergeSwitchBatch batch, long role)
+    {
+        var database = self.Scene.World.Database;
+        using var playerLock = await MergeSaveAccess.Lock(self.Scene, role, "MergeSwitchNotify");
+        using var lease = self.Route.Take();
+        if (!await AccountAccess.RoleAllowed(database, role))
+            return;
+        using var stored = await MergeSaveAccess.Read(database, role);
+        if (!stored.RunnableBy(lease.Version.Play) || !MergeSettlement.Notify(batch, stored.Data, lease.Version))
+            return;
+        var save = stored.Data;
+        var digest = Digest(lease.Version, save);
+        await database.Save(save);
+        self.Push(batch, save, lease.Version, digest);
+    }
+
+    /// <summary>
+    /// 撤销确认时调用：在玩家锁内终止这个角色并保留最终确认点。它在本批里时返回批次代次，调用方在写撤销确认之前要取消这一批；
+    /// 不在时返回 0。中途中断后重来结果相同。
+    /// </summary>
+    public static async FTask<long> TerminateRevoked(this GameplayRouteComponent self, long role)
+    {
+        var database = self.Scene.World.Database;
+        using var playerLock = await MergeSaveAccess.Lock(self.Scene, role, "AccountRevocation");
+        if (self.Batch is not { } batch)
+            return 0;
+        self.RequestCheck();
+        using var lease = self.Route.Take();
+        using var stored = await MergeSaveAccess.Read(database, role);
+        if (stored.Data is not { } save || MergeSettlement.Of(batch, save) is not { Stage: >= MergeSwitchStage.Notified } record)
+            return 0;
+        // 读不出的存档照样终止，只是没有摘要。
+        var digest = string.Empty;
+        try
+        {
+            if (stored.RunnableBy(lease.Version.Play))
+                digest = Digest(lease.Version, save);
+        }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException)
+        {
+            Log.Warning($"规则切换：被撤销的角色 {role} 存档读不出（{error.GetType().Name}）");
+        }
+        if (MergeSettlement.Revoke(record, save, digest, TimeHelper.Now))
+        {
+            await database.Save(save);
+            Log.Info($"规则切换：角色 {role} 的邀请在代次 {batch.Id} 中撤销，终止于确认点 {save.ConfirmedSequence}");
+        }
+        self.Push(batch, save, lease.Version, digest);
+        return batch.Id;
+    }
+
+    /// <summary>
+    /// 取消一批并通知已接到结清通知的角色。已关闭的分支仍然关闭，仍受邀的角色下次开局换新分支；没结清的接着用原分支。
+    /// 通知没送到时，客户端重发结清回执也会得到批次已取消。返回按有效名单重新预检的结果；重来由运维以更高代次再发起。
+    /// </summary>
+    public static async FTask<string> Cancel(this GameplayRouteComponent self, long generation, string reason)
+    {
+        using var batchLock = await self.LockBatch();
+        if (self.Batch is not { } batch || batch.Id != generation)
+            return "本批已经结束";
+        var database = self.Scene.World.Database;
+        batch = batch with { State = MergeBatchState.Cancelled, Reason = reason, ChangedAt = TimeHelper.Now };
+        await self.Store(batch);
+
+        var seats = await Seats(database, batch);
+        foreach (var seat in seats.Where(seat => seat is { CanSettle: true, Revoked: false, Stage: >= MergeSwitchStage.Notified and not MergeSwitchStage.Revoked }))
+        {
+            // 排在玩家锁后面：在途的一批先做完再通知。
+            using var playerLock = await MergeSaveAccess.Lock(self.Scene, seat.Role, "MergeSwitchCancel");
+            using var lease = self.Route.Take();
+            using var stored = await MergeSaveAccess.Read(database, seat.Role);
+            if (stored.RunnableBy(lease.Version.Play))
+                self.Push(batch, stored.Data, lease.Version, Digest(lease.Version, stored.Data));
+        }
+
+        var valid = seats.Where(seat => !seat.Revoked && !batch.Absent.Contains(seat.Role)).ToArray();
+        var message = $"代次 {generation} 已取消（{reason}）；重新预检：有效角色 {valid.Length} 个，其中没有结清能力 {valid.Count(seat => !seat.CanSettle)} 个";
+        Log.Info($"规则切换：{message}");
+        return message;
+    }
+
+    /// <summary>批次和各角色的进度，附在运维命令的结果里；没有未结束的批次时为空。</summary>
+    public static async FTask<BatchView?> ViewBatch(this GameplayRouteComponent self)
+    {
+        if (self.Batch is not { } batch)
+            return null;
+        try
+        {
+            return new BatchView(batch, [.. await Seats(self.Scene.World.Database, batch)]);
+        }
+        catch (Exception error) when (error is MongoException or TimeoutException)
+        {
+            // 命令本身已经成功，读不到明细不能把它报成失败。
+            Log.Warning($"规则切换：读角色进度失败（{error.GetType().Name}）");
+            return new BatchView(batch, null);
+        }
+    }
+
+    /// <param name="Roles">读库失败时为空。</param>
+    public sealed record BatchView(MergeSwitchBatch Batch, Seat[]? Roles);
+
+    // 写失败时不换内存里的副本，下一次核对以库里的为准。
+    private static async FTask Store(this GameplayRouteComponent self, MergeSwitchBatch batch)
+    {
+        try
+        {
+            await self.Scene.World.Database.SaveObject(batch);
+        }
+        catch
+        {
+            self.RecheckAt = TimeHelper.Now;
+            throw;
+        }
+        self.Batch = batch.State == MergeBatchState.Cancelled ? null : batch;
+    }
+
+    // 只取判定要用的字段，不读玩法状态。撤销的角色还没进入本批的不再列入；已进入的留着，等撤销确认取消本批。
+    private static async FTask<List<Seat>> Seats(IDatabase database, MergeSwitchBatch batch)
+    {
+        var playVersion = batch.PlayVersion;
+        var revoked = await RevokedRoles(database);
+        var saves = await database.QueryFields<MergeSaveData>(save => save.PlayVersion == playVersion,
+            [MongoFilter.Field<MergeSaveData>(save => save.LoadedRelease), MongoFilter.Field<MergeSaveData>(save => save.Switch)]);
+        var seats = new List<Seat>();
+        foreach (var save in saves.OrderBy(save => save.Id))
+        {
+            var record = MergeSettlement.Of(batch, save);
+            var stage = record?.Stage ?? MergeSwitchStage.None;
+            if (revoked.Contains(save.Id) && stage < MergeSwitchStage.Notified)
+                continue;
+            seats.Add(new Seat(save.Id, save.LoadedRelease, MergeSettlement.CanSettle(batch, save), stage,
+                record == null && batch.Absent.Contains(save.Id), revoked.Contains(save.Id)));
+        }
+        return seats;
+    }
+
+    private static async FTask<HashSet<long>> RevokedRoles(IDatabase database)
+    {
+        var accounts = (await database.QueryObjects<AccountRevocation>(revocation => revocation.RevokedAt > 0)).Select(revocation => revocation.Id).ToList();
+        return accounts.Count == 0 ? [] : (await database.Query<PlayerData>(role => accounts.Contains(role.AccountID))).Select(role => role.Id).ToHashSet();
+    }
+
+    private static string Digest(GameplayVersion version, MergeSaveData save) => version.Play.Restore(save.State).Digest(save.ConfirmedSequence);
+
+    /// <summary>
+    /// 两套规则之间核对一份存档：目标恢复后写出的状态须逐字节相同，之后也就能再换回来。摘要带玩法版本，跨版不比。
+    /// 当前版自己读不出时返回 false。
+    /// </summary>
+    public static bool SameState(IMergePlay current, IMergePlay target, long role, byte[] state)
+    {
+        byte[] expected;
+        try
+        {
+            expected = current.Restore(state).SaveState();
+        }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (target.Restore(state).SaveState().AsSpan().SequenceEqual(expected))
+                return true;
+        }
+        catch (Exception error)
+        {
+            throw new CandidateException(CandidateFailure.Restore, $"目标规则不能恢复角色 {role} 的存档：{error.Message}");
+        }
+        throw new CandidateException(CandidateFailure.Restore, $"角色 {role} 的存档换到目标规则后业务状态变了");
+    }
+
+    /// <summary>把服务器记录的切换状态和裁决推给这个角色的在线会话；不在线时由 Gate 丢弃，开局时会再推。</summary>
+    public static void Push(this GameplayRouteComponent self, MergeSwitchBatch batch, MergeSaveData save, GameplayVersion executing, string digest)
+    {
+        // 没有结清能力的客户端不发。
+        if (!MergeSettlement.CanSettle(batch, save))
+            return;
+        var record = MergeSettlement.Of(batch, save);
+        foreach (var gate in Config.Server.GetSceneBySceneType(self.Scene.SceneConfig.WorldConfigId, "Gate"))
+        {
+            var notify = Game2G_MergeSwitchNotify.Create();
+            notify.RoleId = save.Id;
+            notify.Disposition = (int)MergeSettlement.Disposition(batch, record);
+            notify.State = MergeSettlement.State(batch, save, executing, digest);
+            MergeSwitchDrill.Send(self.Scene, gate.PeerId, notify).Coroutine();
+        }
+    }
+}

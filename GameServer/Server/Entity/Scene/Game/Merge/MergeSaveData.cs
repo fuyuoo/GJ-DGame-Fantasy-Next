@@ -12,8 +12,13 @@ public sealed class MergeSaveData : Entity
     public long ConfirmedSequence { get; set; }
     public UInt128 SessionPeerId { get; set; }
     public string AuthorityInstance { get; set; } = string.Empty;
+    /// <summary>唯一可写的分支；为空表示已在规则切换中关闭，下次开局换新的。</summary>
     public string Branch { get; set; } = string.Empty;
     public string PreviousBranch { get; set; } = string.Empty;
+    /// <summary>最近一次开局时客户端报告的实际装载发布号；这个字段加入之前的存档为空，表示不知道。</summary>
+    public string LoadedRelease { get; set; } = string.Empty;
+    /// <summary>最近一批规则切换里这个角色的记录；没有参加过为空。</summary>
+    public MergeSwitchRecord? Switch { get; set; }
 
     /// <summary>
     /// 当前分支最近 IMergePlay.MaxCommandsPerBatch 条确认，供重发去重取回原结果。

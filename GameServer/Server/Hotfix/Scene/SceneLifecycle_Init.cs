@@ -84,7 +84,7 @@ public sealed class GameSceneLifecycle : SceneLifecycle
         // 玩法路由、运维命令和撤销确认（要排玩家锁）只在 Gate 实际转发的那个 Game 上运行。
         if (MergeAuthorityScene.Is(scene))
         {
-            scene.AddComponent<GameplayRouteComponent>().Start();
+            await scene.AddComponent<GameplayRouteComponent>().Start();
             scene.AddComponent<AccountRevocationComponent>();
         }
 

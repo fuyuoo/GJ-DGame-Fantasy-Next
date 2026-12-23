@@ -18,4 +18,13 @@ public sealed class GameplayRouteComponent : Entity
 
     /// <summary>为回收已卸载的版本还能请求几次 GC；用完仍没回收就是有引用没放手，不再反复请求。</summary>
     public int CollectionsLeft;
+
+    /// <summary>还没结束的规则切换批次，数据库里那一份的只读副本；没有时为空。只由 MergeSwitchBatchSystem 换。</summary>
+    public MergeSwitchBatch? Batch;
+
+    /// <summary>不为空时到这个时刻（Unix 毫秒）重新核对批次：角色的切换阶段变过，或上次读写库失败。</summary>
+    public long? RecheckAt;
+
+    /// <summary>本进程启动时目标候选已不可用的原因；不为空时批次保持暂停。</summary>
+    public string? TargetProblem;
 }

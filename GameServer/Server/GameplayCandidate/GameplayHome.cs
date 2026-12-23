@@ -11,7 +11,8 @@ public sealed record GameplayTarget(string Release, string? Candidate = null, st
 public sealed record GameplayPointer(long Generation, string PlayVersion, GameplayTarget Current, GameplayTarget? Previous);
 
 /// <summary>运维命令，字段含义见 <see cref="GameplayHome"/>。</summary>
-public sealed record GameplayCommand(string Action, string Candidate = "", long Generation = 0);
+public sealed record GameplayCommand(string Action, string Candidate = "", long Generation = 0,
+    IReadOnlyList<string>? SettleReleases = null, IReadOnlyList<long>? Absent = null);
 
 /// <summary>
 /// 本机玩法目录（部署绑定 DGAME_GAMEPLAY_ROOT），热切换的唯一运维入口，靠目录权限保护，不监听端口：
@@ -21,7 +22,11 @@ public sealed record GameplayCommand(string Action, string Candidate = "", long 
 /// commands/&lt;id&gt;.json     运维命令，先写成别的扩展名再改名；宿主只读
 ///   {"action":"activate","candidate":"&lt;名&gt;"}   激活，代次取候选的签名清单
 ///   {"action":"withdraw","generation":n}       以新代次撤回到上一版本
-///   {"action":"status"}                        当前路由
+///   {"action":"switch","candidate":"&lt;名&gt;","generation":n,"settleReleases":["&lt;发布号&gt;"],"absent":[角色]}
+///                                              发起一批规则切换，先结清旧分支。代次每批都要更高；settleReleases 是有结清能力的
+///                                              客户端发布号，名单外按没有能力处理、批次暂停；absent 是确认没有登录、不必等的角色，可省略
+///   {"action":"cancel","generation":n}         取消这一批规则切换
+///   {"action":"status"}                        当前路由，和没结束的批次及各角色进度
 /// state/active.json       激活指针，宿主写
 /// state/results/&lt;id&gt;.json 命令结果，宿主写；已有结果的命令不再执行
 /// </code>
@@ -32,6 +37,7 @@ public sealed class GameplayHome
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerOptions.Strict)
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         WriteIndented = true
     };

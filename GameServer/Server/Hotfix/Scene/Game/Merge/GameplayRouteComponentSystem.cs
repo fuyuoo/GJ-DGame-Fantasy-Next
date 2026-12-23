@@ -21,7 +21,7 @@ public sealed class GameplayRouteComponentDestroySystem : DestroySystem<Gameplay
 
 /// <summary>
 /// 二合玩法的同进程切换：启动时按激活指针装回版本，运行中定时读本机运维命令（<see cref="GameplayHome"/>）。
-/// 切换只换同 PlayVersion 的实现：准入 → 逐个恢复现有存档 → 写指针 → 换路由，任一步失败路由不变。
+/// 换规则的批次见 <see cref="MergeSwitchBatchSystem"/>。激活和撤回只换同 PlayVersion 的实现：准入 → 逐个恢复现有存档 → 写指针 → 换路由，任一步失败路由不变。
 /// 读文件、验签、装载和存档比对都与 Scene 无关，放到线程池执行，不占 Scene 线程；路由只在 Scene 线程上改。
 /// </summary>
 public static class GameplayRouteComponentSystem
@@ -36,7 +36,7 @@ public static class GameplayRouteComponentSystem
     /// <summary>每次换版后最多请求几次 GC。</summary>
     private const int MaxCollections = 20;
 
-    public static void Start(this GameplayRouteComponent self)
+    public static async FTask Start(this GameplayRouteComponent self)
     {
         try
         {
@@ -53,6 +53,7 @@ public static class GameplayRouteComponentSystem
         }
 
         Log.Info($"玩法路由：{Describe(self.Route.Current)}");
+        await self.ResumeBatch();
         if (self.Home != null)
             self.TimerId = self.Scene.TimerScheduler.RepeatedTimer(PollMilliseconds, () => self.Poll().Coroutine());
     }
@@ -79,7 +80,7 @@ public static class GameplayRouteComponentSystem
     }
 
     /// <summary>重新校验并装载一份已激活过的内容。</summary>
-    private static GameplayVersion Build(GameplayHome? home, GameplayTarget target, long generation)
+    internal static GameplayVersion Build(GameplayHome? home, GameplayTarget target, long generation)
     {
         var deployed = MergeVersionPolicy.Deployed;
         if (target.Candidate == null)
@@ -103,6 +104,7 @@ public static class GameplayRouteComponentSystem
         try
         {
             self.Reclaim();
+            await self.CheckBatch();
             foreach (var id in self.Home!.PendingCommands())
                 self.Home.WriteResult(id, await self.Run(id));
         }
@@ -142,10 +144,12 @@ public static class GameplayRouteComponentSystem
             {
                 "activate" => await self.Activate(command.Candidate),
                 "withdraw" => await self.Withdraw(command.Generation),
+                "switch" => await self.BeginBatch(command),
+                "cancel" => await self.CancelBatch(command.Generation),
                 "status" => ("status", string.Empty),
                 _ => throw new InvalidDataException($"未知动作 {action}")
             };
-            return Report(outcome, 0, message);
+            return Report(outcome, 0, message, await self.ViewBatch());
         }
         catch (CandidateException error)
         {
@@ -161,18 +165,19 @@ public static class GameplayRouteComponentSystem
             return Report("rejected", 1, $"{error.GetType().Name}：{error.Message}");
         }
 
-        Result Report(string outcome, int code, string message)
+        Result Report(string outcome, int code, string message, MergeSwitchBatchSystem.BatchView? batch = null)
         {
             if (outcome != "status")
                 Log.Info($"玩法运维命令 {id} 结果 {outcome}（{code}）：{message}；当前 {Describe(self.Route.Current)}");
             var route = self.Route;
             return new Result(id, action, outcome, code, message, watch.ElapsedMilliseconds, Environment.ProcessId, G2Game_MergeRequestHandler.AuthorityInstance,
-                View.Of(route.Current), route.Previous, route.Retired.Select(View.Of).ToArray(), route.Reclaimed);
+                View.Of(route.Current), route.Previous, route.Retired.Select(View.Of).ToArray(), route.Reclaimed, batch);
         }
     }
 
     private static async FTask<(string Outcome, string Message)> Activate(this GameplayRouteComponent self, string name)
     {
+        self.RefuseDuringBatch();
         var home = self.Home!;
         var current = self.Route.Current;
         var candidate = await Task.Run(() => home.Verify(name, current.Generation));
@@ -192,6 +197,7 @@ public static class GameplayRouteComponentSystem
     // 撤回到上一版本：内容不变、代次更高。撤回后没有再上一版，不能连着撤回。
     private static async FTask<(string Outcome, string Message)> Withdraw(this GameplayRouteComponent self, long generation)
     {
+        self.RefuseDuringBatch();
         var home = self.Home!;
         var current = self.Route.Current;
         if (generation <= current.Generation)
@@ -231,19 +237,33 @@ public static class GameplayRouteComponentSystem
     private static async FTask<string> CheckSaves(IDatabase database, IMergePlay current, IMergePlay next)
     {
         var playVersion = current.PlayVersion;
-        var order = MongoFilter.Field<MergeSaveData>(d => d.Id);
         int total = 0, unreadable = 0;
+        await EachSave(database, playVersion, (role, state, sequence) =>
+        {
+            total++;
+            if (!SameRestore(current, next, role, state, sequence))
+                unreadable++;
+        });
+        var others = await database.Count<MergeSaveData>(d => d.PlayVersion != playVersion);
+        return $"核对存档 {total} 份，其中当前版也读不出 {unreadable} 份；别的玩法版本 {others} 份未核对";
+    }
+
+    /// <summary>逐份核对一个玩法版本的存档（角色、状态、确认序号），分页读，<paramref name="check"/> 在线程池里依次执行。</summary>
+    internal static async FTask EachSave(IDatabase database, string playVersion, Action<long, byte[], long> check)
+    {
+        var order = MongoFilter.Field<MergeSaveData>(d => d.Id);
         for (int page = 1; ; page++)
         {
             var saves = await database.QueryByPageOrderBy<MergeSaveData>(d => d.PlayVersion == playVersion, page, SavesPerPage, order);
             var states = saves.Select(save => (save.Id, save.State, save.ConfirmedSequence)).ToArray();
-            unreadable += await Task.Run(() => states.Count(save => !SameRestore(current, next, save.Id, save.State, save.ConfirmedSequence)));
-            total += states.Length;
+            await Task.Run(() =>
+            {
+                foreach (var (role, state, sequence) in states)
+                    check(role, state, sequence);
+            });
             if (states.Length < SavesPerPage)
                 break;
         }
-        var others = await database.Count<MergeSaveData>(d => d.PlayVersion != playVersion);
-        return $"核对存档 {total} 份，其中当前版也读不出 {unreadable} 份；别的玩法版本 {others} 份未核对";
     }
 
     /// <summary>当前版读不出时返回 false；当前版读得出而换上的版本读不出或读出的不一样，抛 Restore。</summary>
@@ -279,7 +299,7 @@ public static class GameplayRouteComponentSystem
 
     /// <summary>写进命令结果的一条记录；Code 为 0 成功，10–18 见 <see cref="CandidateFailure"/>，2 命令不合法，1 其他失败。</summary>
     private sealed record Result(string Id, string Action, string Outcome, int Code, string Message, long ElapsedMs, int Pid, string AuthorityInstance,
-        View Current, GameplayTarget? Previous, View[] Retired, int Reclaimed);
+        View Current, GameplayTarget? Previous, View[] Retired, int Reclaimed, MergeSwitchBatchSystem.BatchView? Switch);
 
     private sealed record View(string Release, long Generation, string? Candidate, string PlayVersion, string Diagnostic, string Module,
         long Requests, int InUse, bool Unloaded)

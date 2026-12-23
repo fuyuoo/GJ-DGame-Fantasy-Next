@@ -48,12 +48,13 @@ public static class AccountRevocationComponentSystem
             foreach (var revocation in await database.QueryObjects<AccountRevocation>(d => d.ConfirmedAt == 0))
             {
                 var roles = await database.Query<PlayerData>(d => d.AccountID == revocation.Id);
+                var gameplay = scene.GetComponent<GameplayRouteComponent>();
+                long generation = 0;
                 foreach (var role in roles)
-                {
-                    using (await scene.CoroutineLockScheduler.Wait(CoroutineLockType.MergeCommandLock, role.Id, "AccountRevocation"))
-                    {
-                    }
-                }
+                    generation = Math.Max(generation, await gameplay.TerminateRevoked(role.Id));
+                // 正在结清的角色被撤销，整批取消；之后才写确认，中断后重来仍会先取消。
+                if (generation > 0)
+                    await gameplay.Cancel(generation, $"账号 {revocation.Id} 的邀请被撤销");
 
                 revocation.ConfirmedAt = TimeHelper.Now;
                 await database.SaveObject(revocation);
