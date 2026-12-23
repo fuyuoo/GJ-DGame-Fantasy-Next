@@ -38,7 +38,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - 宿主过旧：宿主低于最低宿主或不报宿主时回“换安装包”目标并带最低宿主，不建分支、不下发快照；绑定的目标发布号与代次随开局下发，客户端发布号不同仍继续。
   - GM 拒绝：一批提交 `GmPutPiece` 与 `GmStoreReward`，断言非开发模式下业务成功、序号确认、两条都是 `GmNotAllowed`、零事件、状态摘要不变。
   - 回执窗口：连续确认超过一个回执窗口的指令，重发窗口内最早的序号得到原确认，早一个序号得到 `BranchClosed`，再握手换支取得最后确认的快照。
-  - 切换通知（`切换-` 前缀）：每次开局成功 Game 经 Gate 推一条同版演练通知，客户端用同一份 `MergeSwitchTracker` 去重：同一连接同一代次只消费一次，重连后再消费一次，低代次不回退。结清回执声明伪造的确认点和“无旧队列”，服务器仍按存档答 `NotYet`，不伪造结清（实际结清归 B3 #301）。
+  - 切换通知（`切换-` 前缀）：每次开局成功 Game 经 Gate 推一条同版演练通知，同一连接再次开局、重连换支后各再收到一条。结清回执声明伪造的确认点和“无旧队列”，服务器仍按存档答 `NotYet`，不伪造结清（实际结清归 B3 #301）。
 - **切换阶段（`switch`，`同进程切换-` 前缀，#305）**：沿用重启阶段的部署绑定，另绑玩法目录 `DGAME_GAMEPLAY_ROOT`（运行目录下的 `gameplay/`）和渠道 `DGAME_GAMEPLAY_CHANNEL`。两个新角色同时在线，验收程序（`SwitchCheck.cs`）打包签名候选、经目录交命令；目录结构与命令格式见 `GameServer/Server/GameplayCandidate/GameplayHome.cs`。
   - 兼容切换：用故障点（`blockConnection`）把甲的一批（含交付）拖在写库上，此时激活修复。这一批的回包仍是旧版的发布号与代次；激活前就在等玩家锁的下一批、以及乙的后续提交都由新版执行。交付那批重发取回原结算、存档不变。PID、权威实例、连接和分支不变，状态与同版本地重放逐字节相同。
   - 每批由谁执行看回包目标的发布号与代次，并与 `status` 里该版本的执行诊断和请求数对照。打印 `切换期间另一玩家的提交耗时：` 一行。
@@ -213,6 +213,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 每个指标、每个档位各一个文件，重量只覆盖自己那一份：`<指标>-<档位>.txt` 首行是次数、中位数、95 分位、最大值（秒）和量取期间的整机 CPU 平均占用（含其他进程），之后是全部样本和备注；每得到一个样本写一次。指标有 `steps`（落子到确认）、`login`（点“进入游戏”到棋盘可操作）、`switch` 与 `switch-expired`（更换端口并报告网络类型改变，到积压全部确认，授权有效与过期）、`backlog`（首条确认丢失时的积压峰值条数，备注写不点重试多久清空）。量完移走数据并删掉该目录，否则之后的全量门槛也会跑满次数。
 
 联机用例都经中转，`PlayOnline(场景, 档位)` 不传档位时不延迟、不丢包。断网和切网用 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。断线后立即重连，所以断网期间要做操作时先 `online.HoldOffline()`（断开并保持断网），做完再放行。`online.Network` 是客户端看到的网络类型，改了就是切网信号；`online.ClockSkew` 拨快系统时间，配合 `SimulatePause` 模拟后台时长。登录各步的回包：`online.Sending` 在每条消息发出前回调；中转的 `HoldReplies` 扣住全部下行，`LoseReplies()` 让现有连接只收得到断开通知；`online.UseHostName` 改用主机名并替换解析。强退用 `Kill(online)`：丢掉会话，只留那一刻磁盘上的文件（在隔离目录 `online.SaveRoot`），再 `online.Relogin()`；换账号用 `online.UseAccount()`，写档一直失败用 `online.SavesDown`；另一台设备登录并开局两次（可再走一步）用 `online.PlayOnAnotherDevice`，不经中转、不计入收发记录。
+
+换规则的用例（`OnlineMergeBoardTests.Switch`，#307）向真实 Game 交运维命令：`Run-Isolated.ps1` 带 `-Exercise` 时备好玩法目录、候选 `unity-1` 到 `unity-4` 和客户端清单 `unity-next`、`unity-base`，夹具文件第三行是这个目录。用例写成 `PlayOnline(online => Switching(online, gameplay => ...))`：`gameplay.Begin` 发起只等本用例角色的一批，`Cancel`、`Release` 取消和放行，结束或失败时自动撤回原规则。`online.Receipts` 是发出的结清回执，`TamperReceipt`、`TamperRuling`、`LoseRulings` 改写或丢掉它和答复。
 
 ### 覆盖范围
 

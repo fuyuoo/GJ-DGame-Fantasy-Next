@@ -144,6 +144,7 @@ namespace GameLogic
             m_confirmed = backlog.Confirmed;
             ConfirmedSequence = backlog.Sequence;
             ConfirmedDigest = backlog.Digest;
+            m_pending.Clear();
             foreach (var item in backlog.Pending)
                 m_pending.Enqueue(item);
         }
@@ -184,6 +185,34 @@ namespace GameLogic
             ConfirmedDigest = digest;
             m_diverged = false;
             return (discard, needsReplay, latest);
+        }
+
+        /// <summary>
+        /// 服务器关闭了旧分支，最终确认到 <paramref name="sequence"/>、摘要为 <paramref name="digest"/>，之后不再有快照：
+        /// 本地重放对得上时推进到那里（丢了回包的最后几批算已确认），余下的积压不会再结算，全部丢弃，预测退回已确认状态；
+        /// 对不上时停在本地原来的已确认状态，重新登录后以服务器进度为准。
+        /// </summary>
+        /// <returns>丢弃了积压，需要玩家重做。</returns>
+        public bool Close(long sequence, string digest)
+        {
+            if (MatchesPendingPrefix(sequence, digest))
+            {
+                var confirmed = m_confirmed.Clone();
+                while (m_pending.Count > 0 && m_pending.Peek().Sequence <= sequence)
+                {
+                    var (number, time, command) = m_pending.Dequeue();
+                    confirmed.Submit(command, number, time, m_allowGm);
+                }
+                m_confirmed = confirmed;
+                ConfirmedSequence = sequence;
+                ConfirmedDigest = digest;
+            }
+
+            bool lost = m_pending.Count > 0;
+            m_pending.Clear();
+            if (lost)
+                m_prediction = m_confirmed.Clone();
+            return lost;
         }
 
         /// <summary>丢弃全部待确认指令（会话释放、授权被拒时）。</summary>

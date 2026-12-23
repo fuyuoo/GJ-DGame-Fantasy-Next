@@ -27,6 +27,7 @@ namespace GameLogic
         private const uint TEXT_WRONG_ACCOUNT = 51000400;
         private const uint TEXT_LOGIN_EXPIRED = 51000235;
         private const uint TEXT_BOARD_SYNC_FAILED = 51000236;
+        private const int TEXT_RESTORED_REPLAY = 51000036;
         private const uint TEXT_LOGIN_TIMEOUT = 51000402;
 
         /// <summary>登录一步（连接、发一次请求、等回包）的结果。</summary>
@@ -82,6 +83,28 @@ namespace GameLogic
         {
             ReturnToLogin();
             GameModule.UIModule.ShowErrorTipsUI(TEXT_LOGIN_EXPIRED);
+        }
+
+        /// <summary>规则切换途中邀请被撤销：回到登录页，没同步完的操作不再提交。</summary>
+        internal void EndRevokedLogin()
+        {
+            string username = m_authCredentials.Username;
+            ReturnToLogin();
+            if (!string.IsNullOrEmpty(username))
+                DeleteBacklog(username);
+            GameModule.UIModule.ShowTipsUI(PatchTexts.SWITCH_INVITE_REVOKED);
+        }
+
+        private static void DeleteBacklog(string username)
+        {
+            try
+            {
+                MergeBacklogStore.DeleteAccount(MergeDevice.SaveRoot(), TbFuncParamConfig.EnvironmentId, username);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                DLogger.Error("没同步完的操作删不掉：{0}", error.Message);
+            }
         }
 
         public override void OnInit()
@@ -293,12 +316,15 @@ namespace GameLogic
                     {
                         EMergeSessionStatus.UpdateRequired => PatchTexts.UPDATE_RELOGIN,
                         EMergeSessionStatus.HostUpgradeRequired => PatchTexts.UPGRADE_HOST,
-                        EMergeSessionStatus.VersionUnknown => PatchTexts.VERSION_UNKNOWN,
+                        EMergeSessionStatus.SwitchSettled => PatchTexts.SETTLED_AWAIT_BATCH,
+                        // 登录时的“提示重连”是服务器正在换规则、暂不开局：稍后再来。
+                        EMergeSessionStatus.VersionUnknown or EMergeSessionStatus.ReconnectRequired => PatchTexts.VERSION_UNKNOWN,
                         _ => TEXT_BOARD_SYNC_FAILED
                     };
+                    bool redo = board.SwitchPaused && board.NeedsReplay == true;
                     GameModule.ResetOnlineMergeBoard();
                     GameClient.Instance.Disconnect();
-                    GameModule.UIModule.ShowTipsUI(reason);
+                    GameModule.UIModule.ShowTipsUI(redo ? $"{G.R(TEXT_RESTORED_REPLAY)}\n{G.R((int)reason)}" : G.R((int)reason));
                 }
             }
             finally
@@ -410,14 +436,7 @@ namespace GameLogic
                 m_authCredentials = default;
                 LoginDataMgr.Instance.Token = null;
                 // 这个口令本次登录成功过，现在被拒就是账号被撤销：没同步完的操作不再提交。登录页手动输入被拒不走这里，文件保留。
-                try
-                {
-                    MergeBacklogStore.DeleteAccount(MergeDevice.SaveRoot(), TbFuncParamConfig.EnvironmentId, username);
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    DLogger.Error("没同步完的操作删不掉：{0}", error.Message);
-                }
+                DeleteBacklog(username);
                 return GateEntry.Rejected;
             }
 

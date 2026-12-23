@@ -128,6 +128,7 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     public bool CanRetry { get; set; }
     public int PendingCount { get; set; }
     public bool SyncDelayed { get; set; }
+    public bool SwitchPaused { get; set; }
     public bool? NeedsReplay { get; set; }
     public MergeSavedProgress? SavedProgress { get; set; }
     public string Notice { get; set; }

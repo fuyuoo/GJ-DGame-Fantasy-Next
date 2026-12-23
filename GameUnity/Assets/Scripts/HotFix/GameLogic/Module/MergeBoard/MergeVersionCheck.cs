@@ -10,7 +10,9 @@ namespace GameLogic
         Continue,
         UpdateRelogin,
         UpgradeHost,
-        /// <summary>保留确认账本，提示重连后再协商。</summary>
+        /// <summary>要换规则了：不再接受新操作，已有操作按原规则交完（<see cref="MergeSwitchProgress"/>）。</summary>
+        Settle,
+        /// <summary>服务器暂时不能处理（整批放行的那一小段，或结清期间不开新局）：保留确认账本，稍后重试。</summary>
         Reconnect
     }
 
@@ -42,33 +44,10 @@ namespace GameLogic
                 MergeVersionAction.Continue when target.PlayVersion == loadedPlayVersion => EMergeVersionVerdict.Continue,
                 MergeVersionAction.UpdateRelogin => EMergeVersionVerdict.UpdateRelogin,
                 MergeVersionAction.UpgradeHost when !string.IsNullOrEmpty(target.MinHostVersion) => EMergeVersionVerdict.UpgradeHost,
-                MergeVersionAction.SettleOldBranch or MergeVersionAction.Reconnect => EMergeVersionVerdict.Reconnect,
+                MergeVersionAction.SettleOldBranch when target.Generation > 0 => EMergeVersionVerdict.Settle,
+                MergeVersionAction.Reconnect => EMergeVersionVerdict.Reconnect,
                 _ => EMergeVersionVerdict.Unknown
             };
-        }
-    }
-
-    /// <summary>
-    /// 切换通知的去重：每条连接对同一代次只消费一次，重连后同一代次再消费一次；更低的代次迟到时忽略，不回退。
-    /// </summary>
-    public sealed class MergeSwitchTracker
-    {
-        private int m_consumedConnection = -1;
-
-        /// <summary>已消费的最高代次；没有时为 0。</summary>
-        public long Generation { get; private set; }
-
-        /// <param name="connection">当前连接的序号，每次重新进入 Gate 递增。</param>
-        /// <returns>这条通知应当消费（发回执）时为 true。</returns>
-        public bool Accept(long generation, int connection)
-        {
-            if (generation <= 0 || generation < Generation ||
-                (generation == Generation && connection == m_consumedConnection))
-                return false;
-
-            Generation = generation;
-            m_consumedConnection = connection;
-            return true;
         }
     }
 }

@@ -21,6 +21,11 @@ if (args is ["--invite", .. var invite] && invite.Length == 6)
     Client.Run(async () => await InviteCheck.Run(invite));
     return;
 }
+if (args is ["--prepare-unity-switch"])
+{
+    GameplayOperator.PrepareUnity();
+    return;
+}
 // 版本协商契约的客户端两端：先编码请求交给 MergeContract，再解码它写回的响应（见 MergeContractFixture）。
 if (args is ["--contract-encode", var encodeDir])
 {
@@ -643,13 +648,12 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
         $"回执-截断后重启仍可恢复：握手换支，快照为最后确认的状态与序号 {confirmed}");
 }
 
-// 切换通知与结清回执（B2 隔离往返，部署绑定 DGAME_MERGE_SWITCH_DRILL）：每次开局成功 Game 经 Gate 推一条同版通知，
-// 客户端用同一份 MergeSwitchTracker 去重：同一连接同一代次只消费一次，重连后再消费一次，低代次不回退。
+// 切换通知与结清回执（B2 隔离往返，部署绑定 DGAME_MERGE_SWITCH_DRILL）：每次开局成功 Game 经 Gate 推一条同版通知。
+// 客户端对真实切换通知的去重见 MergeSwitchProgress（GameClientTests 与 OnlineMergeBoardTests.Switch）。
 // 回执只得到 NotYet：本版服务端没有结清能力，客户端声明的确认点和“无旧队列”不被采信。
 async FTask SwitchDrill(Session gate, A2C_LoginResponse account)
 {
     long drill = long.Parse(Environment.GetEnvironmentVariable("DGAME_MERGE_SWITCH_DRILL")!);
-    var tracker = new MergeSwitchTracker();
     // 先等之前开局的通知都到齐再清空，之后按会话取第几条。
     await Task.Delay(500);
     SwitchNotifyHandler.Received.Clear();
@@ -658,13 +662,12 @@ async FTask SwitchDrill(Session gate, A2C_LoginResponse account)
     Require(first.Session == gate && first.Generation == drill && first.Disposition == MergeSettleDisposition.NotYet &&
         first.Branch == before.Branch && first.Confirmed == before.Snapshot.ConfirmedSequence &&
         first.Digest == before.Snapshot.Digest && !first.CanSettle && first.Action == MergeVersionAction.Continue &&
-        first.PlayVersion == version && tracker.Accept(first.Generation, 0),
-        "切换-首次连接：开局后经 Gate 收到一条同版通知（代次、分支、确认点与摘要取服务器记录，不支持结清，裁决 NotYet），消费一次");
+        first.PlayVersion == version,
+        "切换-首次连接：开局后经 Gate 收到一条同版通知（代次、分支、确认点与摘要取服务器记录，不支持结清，裁决 NotYet）");
     using (var again = await Open(gate, version))
     {
         var repeated = await NextNotify(gate, 2);
-        Require(again.Branch == before.Branch && repeated.Generation == drill && !tracker.Accept(repeated.Generation, 0),
-            "切换-同一连接再次开局收到的同代次通知不再消费");
+        Require(again.Branch == before.Branch && repeated.Generation == drill, "切换-同一连接再次开局再收到一条同代次通知");
     }
 
     using (var receipt = await Settle(gate, before.Branch, before.Snapshot.ConfirmedSequence + 1000))
@@ -678,13 +681,11 @@ async FTask SwitchDrill(Session gate, A2C_LoginResponse account)
     using var resumed = await Open(reconnected, version, before.Branch);
     var third = await NextNotify(reconnected, 1);
     Require(resumed.Status == MergePlayStatus.Success && resumed.Branch != before.Branch && third.Session == reconnected &&
-        third.Branch == resumed.Branch && tracker.Accept(third.Generation, 1),
-        "切换-重连：新连接恢复换支后收到同代次通知，再消费一次");
+        third.Branch == resumed.Branch && third.Generation == drill,
+        "切换-重连：新连接恢复换支后收到同代次通知");
     using (var receipt = await Settle(reconnected, resumed.Branch, resumed.Snapshot.ConfirmedSequence))
         Require(receipt.Disposition == MergeSettleDisposition.NotYet && receipt.State?.Branch == resumed.Branch,
             "切换-重连后的回执仍只得到 NotYet");
-    Require(!tracker.Accept(drill - 1, 1) && !tracker.Accept(drill, 1) && tracker.Generation == drill,
-        "切换-迟到的低代次与同连接重复通知都不消费，已消费代次不回退");
 }
 
 // 某个会话收到的第 count 条切换通知，最多等 10 秒。

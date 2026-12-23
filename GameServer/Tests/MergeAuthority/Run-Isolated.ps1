@@ -29,7 +29,7 @@ $dbDir = Join-Path $runDir 'database'
 New-Item -ItemType Directory -Path $runDir -Force | Out-Null
 "隔离测试记录 $runDir"
 
-$projects = if ($Exercise) { @($mainProject) } else { @($mainProject, $headlessProject, $PSScriptRoot, $contractProject) }
+$projects = if ($Exercise) { @($mainProject, $PSScriptRoot) } else { @($mainProject, $headlessProject, $PSScriptRoot, $contractProject) }
 foreach ($project in $projects) {
     dotnet build $project --nologo -clp:ErrorsOnly
     if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
@@ -231,7 +231,7 @@ try {
                 finally { [Environment]::SetEnvironmentVariable('DGAME_CONFIG_ROOT', $releaseConfig) }
             }
         }
-        if ($phase -eq 'switch') {
+        if ($Exercise -or $phase -eq 'switch') {
             $gameplay = Join-Path $runDir 'gameplay'
             foreach ($folder in 'candidates', 'commands', 'state') { New-Item -ItemType Directory -Path (Join-Path $gameplay $folder) -Force | Out-Null }
             Set-Content -LiteralPath (Join-Path $gameplay 'signing.public.xml') -Value $signingPublic -Encoding utf8
@@ -239,6 +239,16 @@ try {
             Set-ProcessVariable 'DGAME_GAMEPLAY_CHANNEL' 'qa-switch'
             Set-ProcessVariable 'DGAME_MERGE_SWITCH_DRILL' $null
             if ($skipped) { continue }
+            if ($Exercise) {
+                # Unity 用例要换规则：先备好候选和客户端清单。环境与配置目录只给打包程序，服务仍按开发目录约定启动。
+                $funcParam = Get-Content -LiteralPath (Join-Path $root 'GameServer/Configs/Json/tbfuncparamconfig.json') -Raw | ConvertFrom-Json
+                Set-ProcessVariable 'DGAME_CONFIG_ROOT' (Join-Path $root 'GameServer/Configs/Binary')
+                Set-ProcessVariable 'DGAME_ENVIRONMENT' @($funcParam)[0].EnvironmentId
+                & $dotnetPath $clientPath --prepare-unity-switch
+                if ($LASTEXITCODE -ne 0) { throw '换规则的候选打包失败' }
+                Set-ProcessVariable 'DGAME_CONFIG_ROOT' $null
+                Set-ProcessVariable 'DGAME_ENVIRONMENT' $null
+            }
         }
         if ($phase -eq 'release') {
             Set-ProcessVariable 'DGAME_MERGE_TEST_MAIN' $mainPath

@@ -33,6 +33,9 @@
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeResendBackoff.cs" Link="Client/MergeResendBackoff.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeNetworkWatch.cs" Link="Client/MergeNetworkWatch.cs" />
     <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeSyncWait.cs" Link="Client/MergeSyncWait.cs" />
+    <!-- 规则切换的客户端进度：另依赖协议枚举（生成文件里只有枚举）。 -->
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeSwitchProgress.cs" Link="Client/MergeSwitchProgress.cs" />
+    <Compile Include="../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterEnum.cs" Link="Client/OuterEnum.cs" />
     <!-- 正式规则：与 GameHeadless 一样编译服务端的 Luban 生成代码、ByteBuf 运行时和表转换。 -->
     <Compile Include="../GameServer/Server/Entity/Generate/Config/**/*.cs" Link="Luban/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../GameServer/Server/Entity/Generate/ConfigSystem.cs" Link="Luban/ConfigSystem.cs" />
