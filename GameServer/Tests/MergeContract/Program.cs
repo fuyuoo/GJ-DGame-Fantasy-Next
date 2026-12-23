@@ -10,6 +10,8 @@ using static MergeContractFixture;
 if (args is not [var dir])
     throw new ArgumentException("用法：MergeContract <契约目录>");
 
+MergeExecutionCases.Run();
+
 const long roleId = 9001;
 var sessionPeerId = new UInt128(0x1234, 0x5678);
 

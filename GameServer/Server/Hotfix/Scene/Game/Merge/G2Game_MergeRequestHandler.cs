@@ -14,18 +14,15 @@ namespace Hotfix;
 [Message("Game")]
 public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequest, G2Game_MergeResponse>
 {
-    private static readonly Lazy<MergeRules> ConfiguredRules =
-        new(() => MergeRuleTables.Load(ConfigSystem.Instance.Tables));
-    internal static MergeRules Rules => ConfiguredRules.Value;
     private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
     // GM 指令只在开发环境（-m Develop）的回环服务接受；内测（TbFuncParamConfig.InviteOnly）与其余环境按 GmNotAllowed 拒绝并确认序号。
     private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == DeploymentBinding.DevelopRuntimeMode && !TbFuncParamConfig.InviteOnly;
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {
-        response.PlayVersion = Rules.PlayVersion;
+        response.PlayVersion = MergeExecution.PlayVersion;
         // 先协商再读档：错版、协议不合或宿主过旧都不建分支、不下发快照、不写档。
-        response.Target = MergeVersionPolicy.Target(Rules.PlayVersion, request);
+        response.Target = MergeVersionPolicy.Target(MergeExecution.PlayVersion, request);
         if (response.Target.Action != (int)MergeVersionAction.Continue)
         {
             response.Status = (int)MergePlayStatus.VersionMismatch;
@@ -39,7 +36,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        using var playerLock = await scene.CoroutineLockScheduler.Wait(CoroutineLockType.MergeCommandLock, request.RoleId, "MergeAuthority");
+        using var playerLock = await MergeSaveAccess.Lock(scene, request.RoleId, "MergeAuthority");
         try
         {
             // 撤销生效点：取得玩家锁后再查。锁内的在途批次照常结清，排在后面的批次在这里被拒，不推进序号也不写档。
@@ -50,32 +47,32 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
                 return;
             }
 
-            using var persisted = await database.Query<MergeSaveData>(request.RoleId, isDeserialize: true);
-            if (request.Open && persisted == null && string.IsNullOrEmpty(request.Branch))
+            using var stored = await MergeSaveAccess.Read(database, request.RoleId);
+            if (request.Open && stored.Data == null && string.IsNullOrEmpty(request.Branch))
             {
                 using var initial = Entity.Create<MergeSaveData>(scene, request.RoleId, isPool: false);
                 // 开局时间取服务器当前时间，体力恢复从这里起算；响应下发同一时刻，避免跨秒不一致。
                 long now = ServerTime();
-                var game = MergeGame.Create(Rules, now);
-                initial.PlayVersion = game.PlayVersion;
+                var game = MergeExecution.Create(now);
+                initial.PlayVersion = MergeExecution.PlayVersion;
                 initial.State = game.SaveState();
                 await Open(database, initial, game, request, response, now);
             }
-            else if (persisted == null)
+            else if (stored.Data == null)
             {
                 response.Status = (int)MergePlayStatus.BranchClosed;
             }
-            else if (persisted.PlayVersion != Rules.PlayVersion)
+            else if (!stored.Runnable)
             {
                 response.Status = (int)MergePlayStatus.SaveUnavailable;
             }
             else if (request.Open)
             {
-                await Open(database, persisted, MergeGame.Restore(Rules, persisted.State), request, response, ServerTime());
+                await Open(database, stored.Data, MergeExecution.Restore(stored.Data.State), request, response, ServerTime());
             }
             else
             {
-                await Submit(database, persisted, request, response);
+                await Submit(database, stored.Data, request, response);
             }
 
             if (request.Open && response.Status == (int)MergePlayStatus.Success && MergeVersionPolicy.SwitchDrill > 0)
@@ -88,7 +85,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         }
     }
 
-    private static async FTask Open(IDatabase database, MergeSaveData save, MergeGame game,
+    private static async FTask Open(IDatabase database, MergeSaveData save, MergeExecution game,
         G2Game_MergeRequest request, G2Game_MergeResponse response, long serverTime)
     {
         bool recovering = !string.IsNullOrEmpty(request.Branch);
@@ -144,15 +141,14 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         // 写档抛出时回包仍是未确认，save 随本次请求释放，下次请求重新读档。
         long confirmedBefore = save.ConfirmedSequence;
         long receivedAt = ServerTime();
-        var game = MergeGame.Restore(Rules, save.State);
+        var game = MergeExecution.Restore(save.State);
         var confirmations = new List<(long Sequence, MergeCommandReceipt Receipt)>();
         var status = MergePlayStatus.Success;
         foreach (var item in request.Commands)
         {
-            status = Settle(save, game, item, receivedAt, out var receipt);
-            if (receipt == null)
+            status = Settle(save, game, item, receivedAt, confirmations);
+            if (status != MergePlayStatus.Success)
                 break;
-            confirmations.Add((item.Sequence, receipt));
         }
 
         if (save.ConfirmedSequence != confirmedBefore)
@@ -176,12 +172,12 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     }
 
     /// <summary>
-    /// 结算一条指令并记下回执，只改内存；已确认的序号取回原回执。不能确认时返回原因，<paramref name="receipt"/> 为 null，什么都不改。
+    /// 结算一条指令并记下回执，只改内存；已确认的序号取回原回执。确认了返回 Success 并把回执加进 <paramref name="confirmations"/>，
+    /// 不能确认时返回原因，什么都不改。
     /// </summary>
-    private static MergePlayStatus Settle(MergeSaveData save, MergeGame game, InnerMergeOperation operation,
-        long receivedAt, out MergeCommandReceipt? receipt)
+    private static MergePlayStatus Settle(MergeSaveData save, MergeExecution game, InnerMergeOperation operation,
+        long receivedAt, List<(long Sequence, MergeCommandReceipt Receipt)> confirmations)
     {
-        receipt = null;
         long sequence = operation.Sequence;
         if (sequence <= 0 || sequence > MergeGame.MaxSequence)
             return MergePlayStatus.InvalidSequence;
@@ -189,34 +185,18 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return MergePlayStatus.SequenceGap;
         if (sequence <= save.ConfirmedSequence)
         {
-            receipt = FindReceipt(save, sequence);
-            return receipt == null ? MergePlayStatus.BranchClosed : MergePlayStatus.Success;
+            if (FindReceipt(save, sequence) is not { } recorded)
+                return MergePlayStatus.BranchClosed;
+            confirmations.Add((sequence, recorded));
+            return MergePlayStatus.Success;
         }
 
         // 未知的指令类型或多余参数：不确认序号、不改存档。
-        if (ReadCommand(operation) is not { } command)
+        if (game.Execute(operation, receivedAt, AllowGm) is not { } receipt)
             return MergePlayStatus.UnsupportedCommand;
 
-        // 逻辑时间不得晚于收到时间加容差；早于上一条已生效指令由共享规则拒绝。
-        // 两种拒绝都照常确认序号，客户端预测不到这个结果，会按数据不一致走快照恢复。
-        bool ahead = operation.LogicalTime > receivedAt + Rules.Settings.CommandTimeToleranceSeconds;
-        var outcome = ahead
-            ? default
-            : game.Submit(command, sequence, operation.LogicalTime, AllowGm);
-        receipt = new MergeCommandReceipt
-        {
-            Digest = game.ComputeStateDigest(sequence),
-            Rejection = (int)(ahead ? MergeRejection.LogicalTimeAhead : outcome.Rejection),
-            Events = ahead ? [] : Array.ConvertAll(outcome.Events, item => new MergeCommandEvent
-            {
-                Kind = (int)item.Kind,
-                Source = item.Source,
-                Target = item.Target,
-                Piece = item.Piece,
-                Value = item.Value
-            })
-        };
         RecordReceipt(save, sequence, receipt);
+        confirmations.Add((sequence, receipt));
         return MergePlayStatus.Success;
     }
 
@@ -237,12 +217,6 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         return index < 0 ? null : save.Receipts[(int)index];
     }
 
-    /// <summary>协议的指令类型取值与共享规则相同；类型未知或带了多余参数时返回 null。</summary>
-    private static MergeCommand? ReadCommand(InnerMergeOperation operation)
-        => MergeCommand.TryCreate((MergeCommandType)operation.Kind, operation.A, operation.B, operation.C, out var command, operation.Ink)
-            ? command
-            : null;
-
     private static bool OwnsBranch(MergeSaveData save, G2Game_MergeRequest request)
         => save.AuthorityInstance == AuthorityInstance && save.SessionPeerId == request.SessionPeerId;
 
@@ -250,9 +224,9 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     private static long ServerTime() => TimeHelper.Now / 1000; // TimeHelper.Now 为毫秒
 
     /// <summary>开局与续接的快照：确认点、摘要和完整状态。</summary>
-    private static InnerMergeSnapshot Snapshot(MergeGame game, long sequence)
+    private static InnerMergeSnapshot Snapshot(MergeExecution game, long sequence)
     {
-        var snapshot = ConfirmedPoint(sequence, game.ComputeStateDigest(sequence));
+        var snapshot = ConfirmedPoint(sequence, game.Digest(sequence));
         snapshot.State = game.SaveState();
         return snapshot;
     }
