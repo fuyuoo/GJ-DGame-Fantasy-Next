@@ -116,7 +116,7 @@ python -X utf8 .agents/scripts/workflow.py queue add --source "#497" --text '<�
 
 多线并行时，每条线是一个 worktree 加它自己的 Unity Editor；主 checkout 固定在 `main` 给调度用。用户确认按线并行后才建 worktree；spec 正文的「开发线」一节写明所在 worktree、集成分支起点、延后的票或入口、合入顺序、Luban ID 区段。
 
-- **起点**：集成分支从 spec 写明的提交切出（可以是另一条线的集成分支）；新 worktree 先按 [新 worktree 的环境](../../.agents/README.md#新-worktree-的环境) 补齐，打开本线 Editor 完成导入和编译后再派第一张票。首次导入改写的 `.spriteatlasv2` 和 `Editor/SpineSettings.asset` 不属于本线，还原不提交。
+- **起点**：集成分支从 spec 写明的提交切出（可以是另一条线的集成分支）；新 worktree 先按 [新 worktree 的环境](../../.agents/README.md#新-worktree-的环境) 补齐，打开本线 Editor 完成导入和编译后再派第一张票。首次导入改写的 `Editor/SpineSettings.asset` 不属于本线，还原不提交。
 - **延后**：依赖另一条线产出的票或入口在 spec 里标为延后，等那条线合入 `main` 并同步过来后再做。
 - **共用写入点**：Luban 多线共用表见 luban-dev [多线共用表](../../.agents/skills/luban-dev/references/operating-guide.md#多线共用表)；`*.prefab`、`*.unity` 的合并见 unity-cli [Prefab 与场景合并](../../.agents/skills/unity-cli/references/operations.md#prefab-与场景合并)；来源素材查重见 dgame-dev [asset-import](../../.agents/skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步；`GLOSSARY.md` 和设计文档按文本合并、两边都保留。共用工具文件（`.agents/scripts/**`、`GameServer/Tests/MergeAuthority/Run-*.ps1`、流程文档）只由工具链线、维护收尾和调度安排的规则变更修改，功能线不够用时用命令参数临时放宽并记 `工具摩擦：`。
 - **合入**：按 spec 写明的顺序；后一条线合入前先把最新 `origin/main` 合进集成分支，在同步后的 HEAD 上跑合并门槛。
