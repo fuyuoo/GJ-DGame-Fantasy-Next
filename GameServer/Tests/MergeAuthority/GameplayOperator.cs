@@ -123,6 +123,7 @@ sealed class GameplayOperator(string phase)
     /// <summary>
     /// 给 Unity 联机用例备好换规则的内容：候选 unity-1 到 unity-8 规则相同、代次为 1000 的倍数（切过去再撤回后，要用代次更高的下一个），
     /// 以及放行要核对的客户端清单：unity-next 是候选的规则，unity-base 是原规则。用例自己交命令，见 OnlineMergeBoardTests.Switch。
+    /// 随程序的玩法不能发起切换：原规则也打成候选 unity-base，激活命令先放好，服务一启动就执行。
     /// </summary>
     public static void PrepareUnity()
     {
@@ -135,7 +136,8 @@ sealed class GameplayOperator(string phase)
         for (int index = 1; index <= 8; index++)
             target = gameplay.Admit($"unity-{index}", index * 1000, "base", row => row.EmitterStaminaCost++, minHost: "0.0.1");
         gameplay.AdmitClient("unity-next", target);
-        gameplay.AdmitClient("unity-base", Gameplay.MergeRuleTables.Load(gameplay.m_config).PlayVersion);
+        gameplay.AdmitClient("unity-base", gameplay.Admit("unity-base", 1, "base", minHost: "0.0.1"));
+        gameplay.Issue(Command("activate", "unity-base"));
     }
 
     /// <summary>放入一份客户端发布的签名清单，只含服务端核对的字段；change 用来改坏某一项。</summary>

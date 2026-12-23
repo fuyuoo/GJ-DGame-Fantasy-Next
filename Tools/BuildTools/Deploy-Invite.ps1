@@ -16,7 +16,7 @@ param(
     [string] $Archive = '',
     [int] $Port = 0,
     # 同进程切换玩法（映射须有 patchChannel）：GameplayAdmit 的本机候选目录（Build-GameplayCandidate.ps1 的产物）、GameplayActivate 的候选名；
-    # GameplaySwitch 的候选名，省略时撤回到上一次切换之前的规则。
+    # GameplaySwitch 的候选名，省略时撤回到上一次切换之前的规则。执行的是随程序的玩法时不能发起，先把当前规则补成候选并激活。
     [string] $Candidate = '',
     # GameplayWithdraw / GameplaySwitch 的新代次，须高于当前代次和以往每一批；GameplayRelease / GameplayCancel 的批次代次。
     [long] $Generation = 0,

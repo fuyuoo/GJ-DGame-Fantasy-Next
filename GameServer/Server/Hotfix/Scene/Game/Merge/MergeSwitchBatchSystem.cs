@@ -77,6 +77,7 @@ public static class MergeSwitchBatchSystem
     /// <summary>
     /// 发起一批：准入并核对存档，写下批次后立即推进一次。写批次之前失败什么都不改；从那次写入起失败都答 interrupted，之后自动按库里的接着做。
     /// 没给候选名时是撤回规则：目标取上一次生效的切换之前的规则，内容不变、代次更高。点名的候选若比当前代次旧，按过期投放拒绝。
+    /// 当前执行的必须是候选，所以批次的原规则和目标都在准入目录里，重新部署也还在。
     /// </summary>
     public static async FTask<GameplayReply> BeginBatch(this GameplayRouteComponent self, GameplayCommand command)
     {
@@ -87,6 +88,12 @@ public static class MergeSwitchBatchSystem
         await self.Advance();
         self.RefuseDuringBatch();
         var executing = self.Route.Current;
+        // 随程序的玩法换一次部署就没有了，切换期间没登录的角色之后要靠磁盘上的原规则才能切换。
+        if (executing.Target.Candidate == null)
+        {
+            throw new InvalidDataException($"当前规则由随程序的玩法 {executing.Target.Release}（代次 {executing.Generation}）执行，重新部署后就装不回来，不能切换或撤回规则：" +
+                $"先把当前规则打包成代次高于 {executing.Generation} 的候选，准入并激活，再发起");
+        }
         if (command.SettleReleases is not { Count: > 0 } releases || releases.Any(string.IsNullOrEmpty))
             throw new InvalidDataException("要给出有结清能力的客户端发布号 settleReleases");
 
@@ -122,7 +129,6 @@ public static class MergeSwitchBatchSystem
             throw new InvalidDataException($"原规则 {executing.Target.Release} 不能从磁盘重新装回，结清中途重启会接不上，不能切换：{error.Message}");
         }
 
-        // 撤回时目标可能是随程序的玩法，它的规则要装载了才知道。
         var target = await Task.Run(() => GameplayRouteComponentSystem.Build(home, content, command.Generation));
         try
         {
@@ -148,12 +154,12 @@ public static class MergeSwitchBatchSystem
             Reason = "刚发起",
             PlayVersion = executing.PlayVersion,
             SourceRelease = executing.Target.Release,
-            SourceCandidate = executing.Target.Candidate ?? string.Empty,
-            SourceManifestSha256 = executing.Target.ManifestSha256 ?? string.Empty,
+            SourceCandidate = executing.Target.Candidate,
+            SourceManifestSha256 = executing.Target.ManifestSha256!,
             TargetPlayVersion = target.PlayVersion,
             TargetRelease = content.Release,
-            TargetCandidate = content.Candidate ?? string.Empty,
-            TargetManifestSha256 = content.ManifestSha256 ?? string.Empty,
+            TargetCandidate = content.Candidate!,
+            TargetManifestSha256 = content.ManifestSha256!,
             TargetMinHost = target.MinHost?.ToString() ?? string.Empty,
             SettleReleases = [.. releases],
             Absent = [.. absent],

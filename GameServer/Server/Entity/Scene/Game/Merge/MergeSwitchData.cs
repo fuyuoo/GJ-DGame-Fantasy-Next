@@ -109,12 +109,12 @@ public sealed record MergeSwitchBatch
 
     /// <summary>原规则：结清期间一直由它处理。</summary>
     public string PlayVersion { get; init; } = string.Empty;
-    /// <summary>原规则的发布号和候选；候选名为空表示随程序的玩法。生效后撤回、旧存档切换都从这里装回。</summary>
+    /// <summary>原规则的发布号和候选。生效后撤回、旧存档切换都从这里装回。</summary>
     public string SourceRelease { get; init; } = string.Empty;
     public string SourceCandidate { get; init; } = string.Empty;
     public string SourceManifestSha256 { get; init; } = string.Empty;
 
-    /// <summary>目标候选，已在发起时准入并核对过现有存档；撤回到随程序的玩法时候选名为空。</summary>
+    /// <summary>目标候选，已在发起时准入并核对过现有存档。</summary>
     public string TargetPlayVersion { get; init; } = string.Empty;
     public string TargetRelease { get; init; } = string.Empty;
     public string TargetCandidate { get; init; } = string.Empty;

@@ -19,11 +19,9 @@ public static class MergeSwitchReleaseSystem
     /// <summary>冻结后最多等在途请求多久，毫秒；到时还没写完就不放行。</summary>
     private const int QuiesceMilliseconds = 15000;
 
-    /// <summary>批次的原规则和目标是哪一份内容；候选名为空表示随程序的玩法。</summary>
-    public static GameplayTarget Source(MergeSwitchBatch batch) => Content(batch.SourceRelease, batch.SourceCandidate, batch.SourceManifestSha256);
-    private static GameplayTarget Target(MergeSwitchBatch batch) => Content(batch.TargetRelease, batch.TargetCandidate, batch.TargetManifestSha256);
-    private static GameplayTarget Content(string release, string candidate, string sha256)
-        => candidate.Length > 0 ? new GameplayTarget(release, candidate, sha256) : new GameplayTarget(release);
+    /// <summary>批次的原规则和目标是哪一份内容，都是候选。</summary>
+    public static GameplayTarget Source(MergeSwitchBatch batch) => new(batch.SourceRelease, batch.SourceCandidate, batch.SourceManifestSha256);
+    private static GameplayTarget Target(MergeSwitchBatch batch) => new(batch.TargetRelease, batch.TargetCandidate, batch.TargetManifestSha256);
 
     /// <summary>目标生效后的激活指针，全部取自批次。没有上一版本：同规则的撤回不能跨过规则切换。</summary>
     internal static GameplayPointer Pointer(MergeSwitchBatch batch) => new(batch.Id, batch.TargetPlayVersion, Target(batch), null);
@@ -66,7 +64,7 @@ public static class MergeSwitchReleaseSystem
         bool committing = false;
         try
         {
-            var client = await Task.Run(() => home.MatchClient(command.Client, batch.TargetPlayVersion, OuterProtocol(home, batch), next.MinHost));
+            var client = await Task.Run(() => home.MatchClient(command.Client, batch.TargetPlayVersion, home.Verify(batch.TargetCandidate).Manifest.OuterProtocol, next.MinHost));
             self.Frozen = true;
             await self.Quiesce();
             var seats = await MergeSwitchBatchSystem.Seats(database, batch);
@@ -112,10 +110,6 @@ public static class MergeSwitchReleaseSystem
             return GameplayReply.Interrupt($"代次 {batch.Id} 已放行，补完中断", error);
         }
     }
-
-    // 两边至少有一个是候选：随程序的玩法只有一份规则。它们跑在同一个宿主上，Outer 协议相同。
-    private static string OuterProtocol(GameplayHome home, MergeSwitchBatch batch)
-        => home.Verify(batch.TargetCandidate.Length > 0 ? batch.TargetCandidate : batch.SourceCandidate).Manifest.OuterProtocol;
 
     // 冻结之后处理器不再取版本，等之前取走的都还回来，它们的写入就都有了结果。
     private static async FTask Quiesce(this GameplayRouteComponent self)

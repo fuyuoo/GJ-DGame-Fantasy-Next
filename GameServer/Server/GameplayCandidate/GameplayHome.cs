@@ -24,7 +24,8 @@ public sealed record GameplayCommand(string Action, string Candidate = "", long 
 ///   {"action":"activate","candidate":"&lt;名&gt;"}   激活同规则的候选，代次取它的签名清单
 ///   {"action":"withdraw","generation":n}       以新代次撤回到同规则的上一版本
 ///   {"action":"switch","candidate":"&lt;名&gt;","generation":n,"settleReleases":["&lt;发布号&gt;"],"absent":[角色]}
-///                                              发起一批规则切换，先结清旧分支。代次每批都要更高；省略 candidate 时目标是上一次
+///                                              发起一批规则切换，先结清旧分支。当前执行的必须是候选，随程序的玩法要先补成候选并
+///                                              激活；代次每批都要更高；省略 candidate 时目标是上一次
 ///                                              生效的切换之前的规则，即撤回；settleReleases 是有结清能力的客户端发布号，名单外按
 ///                                              没有能力处理、批次暂停；absent 是确认没有登录、不必等的角色，可省略
 ///   {"action":"release","generation":n,"client":"&lt;名&gt;"}

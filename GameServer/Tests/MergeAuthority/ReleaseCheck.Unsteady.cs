@@ -140,12 +140,12 @@ sealed partial class ReleaseCheck
     // 批次途中重新部署同一套规则，代次比批次高：放行后下次启动会认不出规则，所以不能放行，只能取消。
     private async FTask RedeployedWhileSettled()
     {
-        Require(m_now == m_old, "随程序的玩法就是当前规则", quiet: true);
+        Require(m_now == m_old, "部署的就是当前规则", quiet: true);
         await BeginSettled("", 86);
         m_authority.Kill();
         await m_authority.Start("redeployed", ("DGAME_RELEASE_GENERATION", "90"));
         var refused = await m_operator.Execute(ReleaseCommand(86, Client));
-        Require((int)refused["code"]! == Rejected && State(refused) == "Paused" && ((string)refused["message"]!).Contains("代次 90") && Current(refused) == (m_old.Release, 90),
+        Require((int)refused["code"]! == Rejected && State(refused) == "Paused" && ((string)refused["message"]!).Contains("代次 90") && Current(refused) == (Bundled, 90),
             $"批次途中用更高代次重新部署原规则：暂停、不能放行；{refused["message"]}");
         await Cancel(86, check: false);
         m_authority.Kill();

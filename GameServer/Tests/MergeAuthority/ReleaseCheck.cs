@@ -13,7 +13,7 @@ using static SaveCheck;
 
 /// <summary>
 /// 规则切换的放行验收（#308）：核对客户端清单、冻结与复检、整批生效、没登录的角色之后切换、撤回保留新进度、不可逆时拒绝，
-/// 以及每个中断点的恢复。原规则是随程序的玩法，中断用数据库故障点停住某一次写入再杀掉权威 Game 造成；
+/// 以及每个中断点的恢复。原规则和部署的相同，先打成候选激活；中断用数据库故障点停住某一次写入再杀掉权威 Game 造成；
 /// 预期由共享规则在本地重放得到，持久结果直接读隔离 MongoDB。
 /// </summary>
 /// <param name="login">用账号后缀登录 Gate，第二个参数为是否先注册。</param>
@@ -44,7 +44,9 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
     }
 
     private readonly GameplayOperator m_operator = new("release");
-    private readonly Side m_old = new(Variable("DGAME_TARGET_RELEASE"), version, rules);
+    /// <summary>部署的发布号，执行随程序的玩法时报的就是它。</summary>
+    private static readonly string Bundled = Variable("DGAME_TARGET_RELEASE");
+    private readonly Side m_old = new("base-41", version, rules);
     private readonly Dictionary<string, Player> m_players = [];
     private AuthorityProcess m_authority = null!;
     private IMongoCollection<BsonDocument> m_saves = null!;
@@ -96,13 +98,12 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
 
     private async FTask Prepare()
     {
-        m_now = m_old;
-        // 前面的阶段停在某个候选上；先撤回，让原规则是随程序的玩法。
+        // 前面的阶段停在某个候选上；先撤回，从随程序的玩法开始。
         var status = await m_operator.Operate("status");
         if ((string?)status["current"]!["candidate"] != null)
             status = await m_operator.Operate("withdraw", generation: 40);
-        m_current = Current(status).Generation;
-        Require(Current(status).Release == m_old.Release, $"原规则是随程序的玩法 {m_old.Release}（代次 {m_current}）");
+        Enter(m_old with { Release = Bundled }, Current(status).Generation);
+        Require(Current(status).Release == Bundled && (string?)status["current"]!["candidate"] == null, $"开始时执行随程序的玩法 {Bundled}（代次 {m_current}）");
         foreach (var (name, suffix) in new[]
         {
             ("甲", "_ra"), ("乙", "_rb"), ("丙", "_rc"), ("丁", "_rd"), ("戊", "_re"), ("己", "_rf"), ("坏档", "_rg"), ("无来历", "_rh"), ("辛", "_rk")
@@ -125,6 +126,11 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
             .Max(save => MergeGame.Restore(rules, save["State"].AsByteArray).State.BackpackCapacity);
         m_changeRules = row => (row.EmitterStaminaCost, row.BackpackMaxSlots) = (row.EmitterStaminaCost + 1, slots);
         m_target = AdmitRules("rules-50", 50, m_changeRules);
+
+        await RefusedWhileBundled("rules-50", 50);
+        m_operator.Admit(m_old.Release, 41, "base");
+        Require(Outcome(await m_operator.Operate("activate", m_old.Release)) == "activated", $"把当前规则打包成候选 {m_old.Release} 并激活");
+        Enter(m_old, 41);
     }
 
     // 还不能放行，或客户端清单和目标对不上：批次留在原处，原规则不变，补齐后仍可放行。
@@ -343,7 +349,7 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
         await Play(this["甲"], 1);
     }
 
-    // 撤回：更高代次的又一批切换，目标是随程序的原规则，新规则下的进度留着。
+    // 撤回：更高代次的又一批切换，目标是原规则的候选，新规则下的进度留着。
     private async FTask Withdrawn()
     {
         m_target = m_old;
@@ -528,11 +534,35 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
         var unknown = AdmitRules("rules-unknown", 500, row => row.EmitterStaminaCost += 5);
         Require(await m_authority.Refuses("rules-unknown", "改用新部署须给出高于", ("DGAME_CONFIG_ROOT", ConfigOf("rules-unknown")), ("DGAME_PLAY_VERSION", unknown.Play)),
             "部署了没切换过的规则却没有提高代次：拒绝就绪");
-        log = await m_authority.Start("rules-bundled", ("DGAME_CONFIG_ROOT", ConfigOf(m_now.Release)), ("DGAME_PLAY_VERSION", m_now.Play), ("DGAME_RELEASE_GENERATION", "500"));
-        Require(log.Contains("代次 500，随程序"), "切换之后把新规则做成正式部署、代次更高：用随程序的那一份启动");
+        await Redeployed();
+    }
+
+    // 切换后把新规则做成正式部署：发布号和代次都换了，切换期间没登录的角色照样进得来；再补一份候选就能撤回。
+    private async FTask Redeployed()
+    {
+        const string formal = "kcp-release-next";
+        (string, string)[] bindings = [("DGAME_CONFIG_ROOT", ConfigOf(m_now.Release)), ("DGAME_PLAY_VERSION", m_now.Play), ("DGAME_RELEASE_GENERATION", "500"), ("DGAME_TARGET_RELEASE", formal)];
         m_authority.Kill();
-        await m_authority.Start("normal");
-        await CheckAll("全部中断和重启之后");
+        var log = await m_authority.Start("rules-bundled", bindings);
+        Require(log.Contains($"{formal}（代次 500，随程序"), "切换之后把新规则做成正式部署、代次更高：用随程序的那一份启动");
+        Enter(m_now with { Release = formal }, 500);
+        var d = this["丁"];
+        Require((await Save(m_saves, d.Role))["PlayVersion"] == version, "丁在切换期间没登录，存档还停在原规则", quiet: true);
+        await Reopen(d);
+        await Play(d, 2);
+        Require(true, $"重新部署之后丁才登录：切到当前规则，状态逐字节不变，从确认点接着玩到 {d.Confirmed}");
+
+        await RefusedWhileBundled("", 510);
+        m_operator.Admit("formal-510", 510, "base", row => row.EmitterStaminaCost += 2);
+        Require(Outcome(await m_operator.Operate("activate", "formal-510")) == "activated", "把正式部署的规则补成候选并激活");
+        Enter(m_now with { Release = "formal-510" }, 510);
+        await BeginSettled("", 511);
+        await Release(Client);
+        await CheckAll("正式部署之后撤回规则");
+
+        m_authority.Kill();
+        await m_authority.Start("formal-withdrawn", bindings);
+        await CheckAll("撤回后用同一份部署重启");
         foreach (var name in new[] { "丁", "戊", "新角色" })
         {
             await Reopen(this[name]);
@@ -540,6 +570,16 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
         }
         Require(true, "期间一直没登录的丁、戊和新角色，最后也都按当前规则接着玩");
         await Reclaimed();
+    }
+
+    // 随程序的玩法重新部署后就装不回来：执行它的时候不能发起切换，批次、存档和路由都不变。
+    private async FTask RefusedWhileBundled(string candidate, long generation)
+    {
+        var before = await AllSaves();
+        var refused = await m_operator.Execute(SwitchCommand(candidate, generation, [.. before.Keys]));
+        Require((int)refused["code"]! == Rejected && ((string)refused["message"]!).Contains("候选") && !refused["switch"]!.HasValues && Current(refused) == (m_now.Release, m_current) &&
+            await m_batches.CountDocumentsAsync(new BsonDocument("_id", generation)) == 0 && Same(before, await AllSaves()),
+            $"执行的是随程序的玩法，不能{(candidate.Length > 0 ? "切换" : "撤回")}规则：没有写下批次，存档不变；{refused["message"]}");
     }
 
     // ── 一批切换 ──
