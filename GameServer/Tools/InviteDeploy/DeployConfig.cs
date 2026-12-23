@@ -127,7 +127,7 @@ static class DeployConfig
         return 0;
     }
 
-    private static string PlayVersionOf(string root) => MergeRuleTables.Load(root).PlayVersion;
+    public static string PlayVersionOf(string root) => MergeRuleTables.Load(root).PlayVersion;
 
     /// <summary>部署检查：配置就绪、区服与拓扑一致；给出同批导出时再按白名单比对。</summary>
     public static int Check(string[] args)

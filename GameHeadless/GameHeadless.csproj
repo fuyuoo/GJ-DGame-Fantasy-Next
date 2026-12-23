@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../GameShared/GameShared.csproj" />
+    <!-- 候选快测：清单校验与装载器和服务端是同一份，候选模块在运行时从候选目录装载，不作引用。 -->
+    <ProjectReference Include="../GameServer/Server/GameplayCandidate/GameplayCandidate.csproj" />
     <!-- 与服务端编译同一份 Luban 生成代码、ByteBuf 运行时和表转换；行级转换与客户端是同一份。 -->
     <Compile Include="../GameServer/Server/Entity/Generate/Config/**/*.cs" Link="Luban/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../GameServer/Server/Entity/Generate/ConfigSystem.cs" Link="Luban/ConfigSystem.cs" />

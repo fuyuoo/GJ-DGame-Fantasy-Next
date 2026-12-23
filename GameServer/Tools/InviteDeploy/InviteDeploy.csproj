@@ -16,6 +16,8 @@
     <ProjectReference Include="ClientConfig/ClientConfig.csproj" Aliases="client" />
     <PackageReference Include="Fantasy-Next.DotNet" Version="1.0.3" />
     <ProjectReference Include="../../../GameShared/GameShared.csproj" />
+    <!-- 玩法候选打包（candidate 命令）。 -->
+    <ProjectReference Include="../../Server/GameplayCandidate/GameplayCandidate.csproj" />
     <!-- 探测走客户端同一套协议与指令编码。 -->
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterEnum.cs" Link="Protocol/OuterEnum.cs" />
     <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameProto/Generate/NetworkProtocol/OuterMessage.cs" Link="Protocol/OuterMessage.cs" />

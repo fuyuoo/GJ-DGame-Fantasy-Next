@@ -12,6 +12,12 @@ public sealed class MergePlay(string configRoot) : IMergePlay
     private readonly MergeRules m_rules = MergeRuleTables.Load(configRoot);
 
     public string PlayVersion => m_rules.PlayVersion;
+    public int ProtocolVersion => GameplayHost.ProtocolVersion;
+#if GAMEPLAY_TEST_VARIANT
+    public string Diagnostic => "test-variant";
+#else
+    public string Diagnostic => "release";
+#endif
     public int MaxCommandsPerBatch => MergeGame.MaxCommandsPerBatch;
     public long MaxSequence => MergeGame.MaxSequence;
 

@@ -1,7 +1,11 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 
 namespace GameplayContract;
+
+/// <summary>模块上下文里实际装载的一个程序集，摘要取自装载时读到的字节。</summary>
+public sealed record LoadedModule(string File, string Sha256, string ModuleVersionId);
 
 /// <summary>
 /// 把一个目录里的玩法模块装进自己的可回收上下文，并用指定配置目录装配出一个版本。
@@ -33,8 +37,31 @@ public static class MergePlayLoader
         }
     }
 
+    /// <summary>这一版实际装载的程序集，按文件名排序。</summary>
+    public static IReadOnlyList<LoadedModule> Loaded(IMergePlay play) => ContextOf(play).Loaded;
+
+    /// <summary>请求卸载这一版。还拿着的实例照常可用，全部放手后上下文才回收。</summary>
+    public static void Unload(IMergePlay play) => ContextOf(play).Unload();
+
+    /// <summary>这个依赖取运行库的，不必在模块目录里。</summary>
+    public static bool FromRuntime(string assemblyName) =>
+        assemblyName is "netstandard" or "mscorlib" || assemblyName.StartsWith("System.", StringComparison.Ordinal);
+
+    private static ModuleContext ContextOf(IMergePlay play) => (ModuleContext)AssemblyLoadContext.GetLoadContext(play.GetType().Assembly)!;
+
     private sealed class ModuleContext(string root) : AssemblyLoadContext($"gameplay {root}", isCollectible: true)
     {
+        private readonly SortedDictionary<string, LoadedModule> m_loaded = new(StringComparer.Ordinal);
+
+        public IReadOnlyList<LoadedModule> Loaded
+        {
+            get
+            {
+                lock (m_loaded)
+                    return [.. m_loaded.Values];
+            }
+        }
+
         /// <summary>从内存装载，不锁住文件。</summary>
         public Assembly LoadModule(string name)
         {
@@ -42,9 +69,14 @@ public static class MergePlayLoader
             if (!File.Exists(path))
                 throw new FileNotFoundException($"玩法模块目录缺少 {name}.dll", path);
             var symbols = Path.ChangeExtension(path, ".pdb");
-            using var assembly = new MemoryStream(File.ReadAllBytes(path));
+            var bytes = File.ReadAllBytes(path);
+            using var assembly = new MemoryStream(bytes);
             using var debug = File.Exists(symbols) ? new MemoryStream(File.ReadAllBytes(symbols)) : null;
-            return LoadFromStream(assembly, debug);
+            var module = LoadFromStream(assembly, debug);
+            lock (m_loaded)
+                m_loaded[name] = new LoadedModule(Path.GetFileName(path), Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                    module.ManifestModule.ModuleVersionId.ToString("N"));
+            return module;
         }
 
         // 契约用宿主那一份，两边才是同一个类型；运行库交给默认上下文。其余依赖必须在模块目录里，不回落到宿主碰巧已有的同名程序集。
@@ -53,9 +85,7 @@ public static class MergePlayLoader
             var contract = typeof(IMergePlay).Assembly;
             if (name.Name == contract.GetName().Name)
                 return contract;
-            return name.Name is "netstandard" or "mscorlib" || name.Name!.StartsWith("System.", StringComparison.Ordinal)
-                ? null
-                : LoadModule(name.Name);
+            return FromRuntime(name.Name!) ? null : LoadModule(name.Name!);
         }
     }
 }

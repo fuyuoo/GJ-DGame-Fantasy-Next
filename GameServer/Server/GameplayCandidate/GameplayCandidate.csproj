@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 服务端玩法候选：打包、准入校验与装载。宿主激活、Headless 快测和 InviteDeploy 用同一份，不依赖 Fantasy 和共享玩法。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>GameplayCandidate</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <!-- 链接的 PatchProtocol.cs 没有可空标注；本工程自己的文件各自写 #nullable enable。 -->
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GameplayContract\GameplayContract.csproj" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <!-- 签名信封与文件名规则：与客户端补丁、发布端编译同一份源码（#297、#449）。 -->
+    <Compile Include="..\..\..\GameUnity\Assets\DGame\Runtime\Module\PatchModule\PatchProtocol.cs" Link="PatchProtocol.cs" />
+  </ItemGroup>
+</Project>

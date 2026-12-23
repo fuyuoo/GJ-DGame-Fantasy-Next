@@ -12,6 +12,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameplayContract", "Gamepla
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Gameplay", "Gameplay/Gameplay.csproj", "{414AE3ED-3913-4870-8780-C4511EFEDF3E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameplayCandidate", "GameplayCandidate/GameplayCandidate.csproj", "{5D0C6B0E-6C1B-4B7A-9C3F-3B7A0F6E3044}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -38,5 +40,9 @@ Global
 		{414AE3ED-3913-4870-8780-C4511EFEDF3E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{414AE3ED-3913-4870-8780-C4511EFEDF3E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{414AE3ED-3913-4870-8780-C4511EFEDF3E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5D0C6B0E-6C1B-4B7A-9C3F-3B7A0F6E3044}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5D0C6B0E-6C1B-4B7A-9C3F-3B7A0F6E3044}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5D0C6B0E-6C1B-4B7A-9C3F-3B7A0F6E3044}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5D0C6B0E-6C1B-4B7A-9C3F-3B7A0F6E3044}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

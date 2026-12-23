@@ -13,6 +13,16 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <!--
+    测试变体：规则和 PlayVersion 不变，只有执行诊断不同，用来证明请求确实由换上的模块执行。
+    只在测试里用 -p:GameplayTestVariant=true 构建，输出到 bin/test-variant/，候选打包默认拒绝它。
+  -->
+  <PropertyGroup Condition="'$(GameplayTestVariant)' == 'true'">
+    <DefineConstants>$(DefineConstants);GAMEPLAY_TEST_VARIANT</DefineConstants>
+    <OutputPath>bin/test-variant/</OutputPath>
+    <IntermediateOutputPath>obj/test-variant/</IntermediateOutputPath>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- 契约取宿主那一份，不放进模块目录。 -->
     <ProjectReference Include="..\GameplayContract\GameplayContract.csproj" Private="false" />

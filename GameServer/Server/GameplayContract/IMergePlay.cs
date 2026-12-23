@@ -1,5 +1,18 @@
 namespace GameplayContract;
 
+/// <summary>宿主与玩法模块之间的版本约定。常量会编译进模块，所以模块报出的是它自己编译时的值。</summary>
+public static class GameplayHost
+{
+    /// <summary>二合外网协议版本。Outer 二合消息不兼容改动时与客户端 MergeVersionCheck.ProtocolVersion 一起加一。</summary>
+    public const int ProtocolVersion = 1;
+
+    /// <summary>
+    /// 本宿主的契约版本（GameplayContract 的 AssemblyVersion）。模块要求的最低宿主是它编译时引用的契约版本：
+    /// 主版本相同且不高于本宿主才能装载。契约加成员时加次版本，改或删成员时加主版本。
+    /// </summary>
+    public static Version Contract { get; } = typeof(IMergePlay).Assembly.GetName().Version!;
+}
+
 /// <summary>
 /// 一个装载好的玩法版本：一份玩法程序集加一份配置。实例和它给出的 <see cref="IMergeGame"/> 都来自可回收上下文，
 /// 宿主一次请求只取一次、用到底，不放进实体、缓存或订阅；能留下的只有本契约里的值和状态字节。
@@ -8,6 +21,15 @@ public interface IMergePlay
 {
     /// <summary>规则、配置和指令版本合成的玩法版本。</summary>
     string PlayVersion { get; }
+
+    /// <summary>模块编译时的 <see cref="GameplayHost.ProtocolVersion"/>。</summary>
+    int ProtocolVersion { get; }
+
+    /// <summary>
+    /// 执行诊断：实现的标识，正式构建为 release，测试变体见 Gameplay.csproj。
+    /// 同 PlayVersion 的两个实现靠它和模块 MVID 区分，不影响结算。
+    /// </summary>
+    string Diagnostic { get; }
 
     /// <summary>一批最多几条指令，也是回执窗口的条数。</summary>
     int MaxCommandsPerBatch { get; }

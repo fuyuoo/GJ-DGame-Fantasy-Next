@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 服务端玩法候选的准入、回放、双向恢复与样本（#304）：不起 Fantasy 和数据库，见 Program.cs。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Luban 的 ByteBuf 运行时用到 unsafe。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Server/GameplayCandidate/GameplayCandidate.csproj" />
+    <!-- 用例取指令类型、拒绝码作输入，并用它读出状态字节里的体力；被测玩法一律从候选目录装载。 -->
+    <ProjectReference Include="../../../GameShared/GameShared.csproj" />
+    <!-- 只要求先构建，命令行用例以子进程运行它。 -->
+    <ProjectReference Include="../../../GameHeadless/GameHeadless.csproj" ReferenceOutputAssembly="false" />
+    <!-- 写隔离表副本。 -->
+    <Compile Include="../../Tools/InviteDeploy/LubanRowWriter.cs" Link="LubanRowWriter.cs" />
+    <Compile Include="../../Server/Entity/Generate/Config/**/*.cs" Link="Luban/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../Server/Entity/Generate/ConfigSystem.cs" Link="Luban/ConfigSystem.cs" />
+    <Compile Include="../../Server/Entity/Luban/*.cs" Link="Luban/Runtime/%(Filename)%(Extension)" />
+    <Compile Include="../../Server/Gameplay/MergeRuleTables.cs" Link="Luban/MergeRuleTables.cs" />
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Luban/MergeRuleRows.cs" />
+  </ItemGroup>
+  <!-- 正式构建的玩法模块随输出目录带上，作为打包输入。 -->
+  <Import Project="../../Server/Gameplay/GameplayModule.targets" />
+</Project>
