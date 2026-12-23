@@ -44,6 +44,8 @@ class LubanSheetStructure:
     comment_row_nums: List[int] = field(default_factory=list)  # ## 注释行号列表
     data_start_row: int = 0             # 数据起始行号（1-indexed）
     fields: List[Dict[str, Any]] = field(default_factory=list) # 标准化字段列表
+    # ##var 行里 ## 开头的备注列（name 含 ##，如 "##备注"）：Luban 不读，只供写行数据，不进 fields，不影响导出与查询
+    comment_fields: List[Dict[str, Any]] = field(default_factory=list)
     # 数据行 (Excel 行号, 原始行)：已排除 A 列以 ## 开头的注释行和字段列全空的行；
     # 下标即 row list 的 _index，按行索引的命令都取这里的第 index 条
     rows: List[Tuple[int, tuple]] = field(default_factory=list)
@@ -58,6 +60,11 @@ class LubanSheetStructure:
     def is_valid(self) -> bool:
         """结构是否有效（无 format_errors）"""
         return len(self.format_errors) == 0
+
+    @property
+    def writable_fields(self) -> List[Dict[str, Any]]:
+        """写行数据时认识的列：字段在前，备注列在后。"""
+        return self.fields + self.comment_fields
 
 
 @dataclass(frozen=True)
@@ -2288,13 +2295,23 @@ class LubanConfigHelper:
                              f"可选索引 0..{len(langs) - 1} 或语言名 {', '.join(langs)}")
         return index
 
+    @staticmethod
+    def _check_row_keys(fields: List[Dict[str, Any]], data: Dict[str, Any]) -> None:
+        """行数据的键都得是字段名或备注列名，否则抛 ValueError。"""
+        names = [str(field["name"]) for field in fields]
+        unknown = [str(key) for key in data if key not in names]
+        if unknown:
+            raise ValueError(f"不认识的键: {', '.join(unknown)}，没有写入；可用: {', '.join(names)}")
+
     def _row_cells(self, fields: List[Dict[str, Any]], data: Dict[str, Any], lang: Any = None,
                    clear_null: bool = False) -> List[Tuple[int, Any]]:
-        """把行数据换成要写的 (Excel 列号, 值)，先整体校验，越界或超长时抛 ValueError、不写任何格。
+        """把行数据换成要写的 (Excel 列号, 值)，先整体校验，有不认识的键、越界或超长时抛 ValueError、不写任何格。
 
+        fields 取 writable_fields，备注列用它在 ##var 行里的名字（含 ##）作键。
         有横向续列的数组字段：JSON 数组只写给出的前几列（其余列不变），--lang 只写那一列，单值只写首列。
         值为 null 的字段默认不写；clear_null=True（按主键覆盖已有行）时清空该格，与幂等比较的口径一致。
         """
+        self._check_row_keys(fields, data)
         cells = []
         targeted = False
         for field in fields:
@@ -2425,6 +2442,7 @@ class LubanConfigHelper:
 
                 if field_name:
                     if str(field_name).startswith("##"):
+                        result.comment_fields.append({"column": j, "name": str(field_name), "type": ""})
                         continue
                     if field_type:
                         active_parent_type = field_type
@@ -2553,12 +2571,13 @@ class LubanConfigHelper:
         return [index], "single"
 
     def _scan_sheet_rows(self, path: Path, sheet_name: str):
-        """读一个横表 Sheet：返回 (字段, [(Excel 行号, {字段: 值})])，值含全部语言列；竖表或 Sheet 不存在返回 None。"""
+        """读一个横表 Sheet：返回 (字段与备注列, [(Excel 行号, {名字: 值})])，值含全部语言列；竖表或 Sheet 不存在返回 None。"""
         model = self._read_sheet(path, sheet_name)
         if not isinstance(model, LubanSheetStructure):
             return None
-        return model.fields, [(row_num, {field["name"]: self._field_value(row, field) for field in model.fields})
-                              for row_num, row in model.rows]
+        fields = model.writable_fields
+        return fields, [(row_num, {field["name"]: self._field_value(row, field) for field in fields})
+                        for row_num, row in model.rows]
 
     def _find_key_rows(self, locations: List[DataLocation], key_fields: List[str], kind: str,
                        key_values: Dict[str, Any]) -> List[KeyHit]:
@@ -2602,7 +2621,7 @@ class LubanConfigHelper:
 
     def _row_diffs(self, fields, existing: Dict[str, Any], data: Dict[str, Any],
                    lang: Any = None) -> List[Tuple[str, Any, Any]]:
-        """逐字段比较已有行与给出的数据；没给出的字段按空值算。
+        """逐字段比较已有行与给出的数据；没给出的字段按空值算，没给出的备注列不比较。
 
         有横向续列的数组字段与写入口径一致：JSON 数组只比给出的前几列，给了 lang 只比那一列，
         单值只比首列，没给出时全部语言列按空值比较。
@@ -2614,6 +2633,8 @@ class LubanConfigHelper:
         pairs = []
         for field in fields:
             name, old, new = field["name"], existing.get(field["name"]), data.get(field["name"])
+            if name not in data and str(name).startswith("##"):
+                continue
             langs = field.get("langs")
             if not langs:
                 pairs.append((name, old, new))
@@ -2629,12 +2650,12 @@ class LubanConfigHelper:
 
     def _write_row_cells(self, path: Path, sheet_name: str, row_num: int, data: Dict[str, Any],
                          lang: Any = None) -> List[str]:
-        """按主键覆盖已有行：把给出的已知字段写进指定 Excel 行（null 清空该格），返回写入的字段名；
-        续列校验失败抛 ValueError 且不写。"""
+        """按主键覆盖已有行：把给出的字段写进指定 Excel 行（null 清空该格），返回写入的字段名；
+        有不认识的键或续列校验失败抛 ValueError 且不写。"""
         wb = self._load_writable_workbook(path)
         try:
             sheet = wb[sheet_name]
-            fields = self._parse_luban_sheet(sheet).fields
+            fields = self._parse_luban_sheet(sheet).writable_fields
             written = [field["name"] for field in fields if field["name"] in data]
             for column, value in self._row_cells(fields, data, lang, clear_null=True):
                 sheet.cell(row=row_num, column=column).value = value
@@ -2902,7 +2923,7 @@ class LubanConfigHelper:
                 raise RowWriteError(f"Sheet '{location.sheet}' 不存在")
             sheet = wb[location.sheet]
             structure = self._parse_luban_sheet(sheet)
-            cells = self._row_cells(structure.fields, data, lang)
+            cells = self._row_cells(structure.writable_fields, data, lang)
 
             insert_row = self._id_insert_row(structure, data) if smart_insert else None
             if insert_row:
@@ -2984,7 +3005,7 @@ class LubanConfigHelper:
                 print(f"错误: {error}")
                 return False
             if not written:
-                print(f"错误: 未找到可更新字段: {', '.join(map(str, data.keys()))}")
+                print("错误: 没有给出要更新的字段")
                 return False
             print(f"✓ 已更新 {hit.location.target} 第 {hit.row} 行（主键 {key}，写入 {', '.join(written)}）")
             return True
@@ -3003,14 +3024,12 @@ class LubanConfigHelper:
                 wb.close()
                 return False
 
-            known_fields = {field["name"] for field in structure.fields}
-            updates = {name: value for name, value in data.items() if name in known_fields}
-            if not updates:
-                print(f"错误: 未找到可更新字段: {', '.join(map(str, data.keys()))}")
+            if not data:
+                print("错误: 没有给出要更新的字段")
                 wb.close()
                 return False
 
-            for column, value in self._row_cells(structure.fields, updates, lang):
+            for column, value in self._row_cells(structure.writable_fields, data, lang):
                 sheet.cell(row=target_row, column=column).value = value
 
             self._save_workbook(wb, excel_path)
@@ -3151,6 +3170,18 @@ class LubanConfigHelper:
         print(f"✓ 批量添加完成: {success_count}/{len(fields)} 个字段")
         return success_count > 0
 
+    def _report_row_keys(self, located: TableLocations, rows: List[Dict[str, Any]]) -> bool:
+        """批量写之前先核对全部行的键：任一行有不认识的键就打印并返回 False，一行都不写。"""
+        scanned = self._scan_sheet_rows(located.selected.path, located.selected.sheet)
+        valid = True
+        for index, data in enumerate(rows if scanned else []):
+            try:
+                self._check_row_keys(scanned[0], data)
+            except ValueError as error:
+                print(f"错误: 第 {index + 1} 行{error}")
+                valid = False
+        return valid
+
     def batch_add_rows(self, table_name: str, rows: List[Dict[str, Any]],
                        sheet_name: str = None) -> bool:
         """批量添加数据行
@@ -3166,6 +3197,8 @@ class LubanConfigHelper:
 
         if rows:
             self._print_location_hint(located)
+        if not self._report_row_keys(located, rows):
+            return False
         success_count = 0
         for data in rows:
             if self._report_upsert(located, data):
@@ -3241,12 +3274,16 @@ class LubanConfigHelper:
             return False
 
         self._print_location_hint(located)
-        success_count = 0
+        items = []
         for row in rows:
             if not isinstance(row, dict):
                 print(f"警告: 跳过非对象行: {row}")
                 continue
-            data = {k: v for k, v in row.items() if not str(k).startswith("_")}
+            items.append({k: v for k, v in row.items() if not str(k).startswith("_")})
+        if not self._report_row_keys(located, items):
+            return False
+        success_count = 0
+        for data in items:
             if self._report_upsert(located, data):
                 success_count += 1
 
@@ -5949,13 +5986,14 @@ def _run():
         elif args.batch_command == "rows":
             try:
                 rows = json_module.loads(args.data)
-                helper.batch_add_rows(
-                    table_name=args.table,
-                    rows=rows,
-                    sheet_name=sheet_name
-                )
             except json_module.JSONDecodeError as e:
                 print(f"错误: JSON 格式无效 - {e}")
+                return 1
+            return 0 if helper.batch_add_rows(
+                table_name=args.table,
+                rows=rows,
+                sheet_name=sheet_name
+            ) else 1
 
     # 导入导出操作
     elif args.command == "export":
