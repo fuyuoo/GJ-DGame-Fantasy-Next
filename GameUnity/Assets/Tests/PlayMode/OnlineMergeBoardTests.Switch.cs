@@ -7,6 +7,7 @@ using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Tasks;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -200,6 +201,25 @@ public sealed partial class OnlineMergeBoardTests
         "旧分支按权威恢复关闭，本机没有积压，只显示一句", 40);
 
     private static string SwitchText(int text, bool redo) => redo ? $"{G.R(TEXT_REDO)}\n{G.R(text)}" : G.R(text);
+
+    /// <summary>中英文各走一遍，结束后换回原来的语言。</summary>
+    private static IEnumerator InBothLanguages(Func<LocalAreaType, IEnumerator> steps)
+    {
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                yield return null;
+                yield return steps(locale);
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
 
     /// <summary>暂停时拖拽和会话提交都不生效，一段时间内也没有自动操作。</summary>
     private static IEnumerator AssertPaused(OnlineFixture online)
@@ -571,8 +591,12 @@ public sealed partial class OnlineMergeBoardTests
         yield return ReturnToLogin();
         yield return gameplay.Begin(online);
         yield return online.Relogin();
-        yield return WaitForRecovered(online);
-        yield return CaptureSettled("switch-recovered");
+        yield return InBothLanguages(CaptureRecovered);
+        IEnumerator CaptureRecovered(LocalAreaType locale)
+        {
+            yield return WaitForRecovered(online);
+            yield return CaptureSettled("switch-recovered-" + locale);
+        }
         AssertSameState(before, online.BoardSession.State, "进度是服务器的，没有重复发奖");
         Assert.That((online.Receipts[0].Entry, online.Receipts[0].Pending), Is.EqualTo((MergeSwitchEntry.ColdLogin, false)));
     }
@@ -585,11 +609,16 @@ public sealed partial class OnlineMergeBoardTests
     private static IEnumerator LoginWhileWaiting(OnlineFixture online, SwitchOperator gameplay)
     {
         yield return RecoverColdLogin(online, gameplay);
-        yield return ReturnToLogin();
-        yield return online.SignIn();
-        yield return WaitFor(() => TipText() == G.R(PatchTexts.RECOVERED_AWAIT_BATCH), "再登录时说明已恢复、等待新版本", 15);
-        yield return Capture("switch-login-waiting");
-        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, "没有分支，不开放棋盘");
+        yield return InBothLanguages(LoginAgain);
+
+        IEnumerator LoginAgain(LocalAreaType locale)
+        {
+            yield return ReturnToLogin();
+            yield return online.SignIn();
+            yield return WaitFor(() => TipText() == G.R(PatchTexts.RECOVERED_AWAIT_BATCH), "再登录时说明已恢复、等待新版本", 15);
+            yield return Capture("switch-login-waiting-" + locale);
+            Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, "没有分支，不开放棋盘");
+        }
     }
 
     /// <summary>冷登录结清后整批取消：再登录照常进入，进度不变。</summary>
@@ -676,6 +705,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(BacklogFiles(online), Has.Length.EqualTo(1));
         yield return online.SignIn();
         yield return WaitFor(() => TipText() == SwitchText(PatchTexts.SETTLED_AWAIT_BATCH, redo: true), "原设备登录时提示重做", 15);
+        yield return Capture("switch-login-redo-waiting");
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
         Assert.That(BacklogFiles(online), Is.Empty, "作废的积压不再保留");
     }
@@ -696,7 +726,12 @@ public sealed partial class OnlineMergeBoardTests
         yield return QueueMoves(online, 1);
         online.TamperReceipt = request => request.State.ConfirmedDigest = "bad-digest";
         yield return gameplay.Begin(online);
-        yield return WaitForSettled(online, redo: true);
+        yield return InBothLanguages(AskForRedo);
+        IEnumerator AskForRedo(LocalAreaType locale)
+        {
+            yield return WaitForSettled(online, redo: true);
+            yield return CaptureSettled("switch-redo-" + locale);
+        }
         Assert.That(online.BoardSession.PendingCount, Is.Zero);
         Assert.That(online.Restores, Is.EqualTo(1), "只恢复一次");
         AssertSameState(confirmed, online.BoardSession.State, "退回服务器已确认的状态");
