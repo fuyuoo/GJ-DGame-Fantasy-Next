@@ -446,7 +446,7 @@ async FTask HandwrittenSignature()
 
     long commands = ledger.PendingCount;
     int batches = 0;
-    var sent = new List<(long Sequence, long Time, MergeCommand Command)>();
+    var sent = new List<MergePendingCommand>();
     while (ledger.PendingCount > 0)
     {
         var batch = ledger.TakeBatch();
@@ -482,7 +482,7 @@ async FTask HandwrittenSignature()
     // 领取并换天，再用被拒的领取填满回执窗口：每条回执都在满额签名之后。
     var local = MergeGame.Restore(rules, reopened.Snapshot.State);
     var fill = Enumerable.Range(1, MergeGame.MaxCommandsPerBatch)
-        .Select(offset => (Sequence: commands + offset, Time: now, Command: MergeCommand.ClaimDayReward())).ToArray();
+        .Select(offset => new MergePendingCommand(commands + offset, now, MergeCommand.ClaimDayReward())).ToArray();
     var expected = fill.Select(item => (int)local.Submit(item.Command, item.Sequence, item.Time).Rejection).ToArray();
     using (var filled = await SubmitPending(gate, reopened.Branch, fill))
         Require(filled.Status == MergePlayStatus.Success && filled.Rejections.SequenceEqual(expected) &&
@@ -511,8 +511,7 @@ static ScheduleInk FullInk()
 }
 
 // 按确认账本取出的批次提交，与客户端会话同一份编码。
-async FTask<G2C_MergeCommandResponse> SubmitPending(Session gate, string branch,
-    (long Sequence, long Time, MergeCommand Command)[] batch)
+async FTask<G2C_MergeCommandResponse> SubmitPending(Session gate, string branch, MergePendingCommand[] batch)
 {
     var request = C2G_MergeCommandRequest.Create();
     request.PlayVersion = version;

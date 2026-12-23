@@ -25,7 +25,8 @@ namespace GameLogic
 
     /// <summary>
     /// 一个账号在一个区服没同步完的操作，存在本机一个文件里；没有积压时没有文件。只是玩家的操作请求，服务器照常逐条校验。
-    /// 不含口令、授权、分支号和明文账号名。只依赖共享核心，写盘的时机归会话。
+    /// 不含口令、授权、分支号和明文账号名。只依赖共享核心；什么时候写、在哪个线程写归会话，要不要写、写哪一份归这里。
+    /// 除 <see cref="TakeWrite"/> 取出的那次写之外，都在主线程调用。
     /// </summary>
     internal sealed class MergeBacklogStore
     {
@@ -34,7 +35,14 @@ namespace GameLogic
         private const int HASH_BYTES = 32;
         private const int READ_ATTEMPTS = 5;
         private readonly string m_path;
+        // 积压变过还没取出来写；取出过的最大版本；文件可能存在。
+        private bool m_unsaved;
+        private long m_takenVersion;
+        private bool m_hasFile;
+        // 登录时文件读不出：在玩家有新操作之前不删也不覆盖。
+        private bool m_unreadable;
         private readonly object m_lock = new();
+        // 已写完的最大版本，由 m_lock 保护。
         private long m_savedVersion;
 
         public MergeBacklogStore(string path)
@@ -54,21 +62,53 @@ namespace GameLogic
                 File.Delete(path);
         }
 
-        /// <summary>已写完的最大版本。</summary>
-        public long SavedVersion
+        /// <summary>积压变了：提交、确认、核对或丢弃之后立即调用。</summary>
+        public void MarkChanged(MergeConfirmationLedger ledger)
         {
-            get
+            m_unsaved = true;
+            // 读不出的文件只在登录时出现，那时没有积压：有了就是玩家的新操作，旧文件从此可以覆盖或删掉。
+            if (m_unreadable && ledger.PendingCount > 0)
             {
-                lock (m_lock)
-                    return m_savedVersion;
+                m_unreadable = false;
+                m_hasFile = true;
             }
         }
 
         /// <summary>
-        /// 写到临时文件再替换，写入失败时原文件不变；<paramref name="backlog"/> 为空时删除文件。可以在任意线程调用，
+        /// 取出现在的积压，返回把它写到本机的动作；没变过、或没有积压也没有文件时为空。返回的动作可以在任意线程执行，
+        /// 写不进时抛出且不自动重试，到下次变化或 <see cref="SaveNow"/> 再写。
+        /// </summary>
+        public Action TakeWrite(MergeConfirmationLedger ledger)
+        {
+            if (!m_unsaved)
+                return null;
+
+            m_unsaved = false;
+            var backlog = ledger.Backlog;
+            if (backlog == null && !m_hasFile)
+                return null;
+
+            m_hasFile = backlog != null;
+            long version = ++m_takenVersion;
+            return () => Save(version, backlog);
+        }
+
+        /// <summary>当场写完最新的积压。取出过的还没写完或写失败时也重写一遍，后台那份随后因版本旧而作废。</summary>
+        public void SaveNow(MergeConfirmationLedger ledger)
+        {
+            bool unfinished;
+            lock (m_lock)
+                unfinished = m_savedVersion < m_takenVersion;
+            if (unfinished)
+                m_unsaved = m_hasFile = true;
+            TakeWrite(ledger)?.Invoke();
+        }
+
+        /// <summary>
+        /// 写到临时文件再替换，写入失败时原文件不变；<paramref name="backlog"/> 为空时删除文件。
         /// 比已写完的更旧的 <paramref name="version"/> 不写。
         /// </summary>
-        public void Save(long version, MergeBacklog backlog)
+        private void Save(long version, MergeBacklog backlog)
         {
             lock (m_lock)
             {
@@ -83,7 +123,10 @@ namespace GameLogic
             }
         }
 
-        /// <summary>读文件；一时读不出（被占用、没有权限）时用 <paramref name="wait"/> 等一会再读，最后一次仍读不出就抛出，文件不动。</summary>
+        /// <summary>
+        /// 登录时读文件；一时读不出（被占用、没有权限）时用 <paramref name="wait"/> 等一会再读，最后一次仍读不出就抛出，
+        /// 文件在玩家有新操作之前不动。
+        /// </summary>
         /// <returns>没有文件时为空。</returns>
         public async Task<MergeSavedBacklog?> ReadAsync(MergeRules rules, Func<Task> wait)
         {
@@ -91,10 +134,17 @@ namespace GameLogic
             {
                 try
                 {
-                    return Read(rules);
+                    var saved = Read(rules);
+                    m_hasFile = saved != null;
+                    return saved;
                 }
-                catch (Exception error) when (attempt < READ_ATTEMPTS && error is IOException or UnauthorizedAccessException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
+                    if (attempt == READ_ATTEMPTS)
+                    {
+                        m_unreadable = true;
+                        throw;
+                    }
                 }
                 await wait();
             }
@@ -170,7 +220,7 @@ namespace GameLogic
             if (confirmed.ComputeStateDigest(sequence) != digest)
                 return unusable;
 
-            var pending = new (long Sequence, long Time, MergeCommand Command)[steps];
+            var pending = new MergePendingCommand[steps];
             for (int index = 0; index < steps; index++)
             {
                 long time = body.ReadInt64();
@@ -178,7 +228,7 @@ namespace GameLogic
                 int a = body.ReadInt32(), b = body.ReadInt32(), c = body.ReadInt32();
                 if (!MergeCommand.TryCreate(kind, a, b, c, out var command, ReadBytes(body)))
                     return unusable;
-                pending[index] = (sequence + 1 + index, time, command);
+                pending[index] = new MergePendingCommand(sequence + 1 + index, time, command);
             }
             return new MergeSavedBacklog(new MergeBacklog(confirmed, sequence, digest, pending), steps);
         }
