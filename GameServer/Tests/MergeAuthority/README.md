@@ -161,7 +161,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 ### 弱网、切网与断网
 
-`WeakNet` 用例让认证和 Gate 都经过测试程序集里的 UDP 中转（`WeakNetRelay.cs`），模拟延迟、抖动、丢包、断网和切网，不装软件、不改系统网络；随机种子固定。三档参数在 `WeakNetProfile.Of`，合格线见 spec #520，`WeakNet` 用例只量不判；`NetworkSwitchRecoversQuietly` 每档各切一次网并核对切网合格线。
+`WeakNet` 用例让认证和 Gate 都经过测试程序集里的 UDP 中转（`WeakNetRelay.cs`），模拟延迟、抖动、丢包、断网和切网，不装软件、不改系统网络；随机种子固定。三档参数在 `WeakNetProfile.Of`，合格线见 spec #520，`WeakNet` 用例只量不判；`NetworkSwitchRecoversQuietly` 每档各切一次网，总是核对自动恢复、不打断、不丢不重，切网合格线只在下面的满次数目录存在时判。
 
 - **单次模式**（缺省，约 5 分钟）：每项各跑 1 次，用来确认用例可用，数据只打 `[WeakNet]` 日志（本线 Editor 的 `-logFile`）。
 - **满次数**：先建目录 `GameUnity/Library/DGame.MergeBoard.WeakNet/`，每档跑 100 步操作、5 次登录、授权有效与过期各 5 次切网；另有不加弱网的本机对照（`Local`，同样经过中转），只量操作和登录，不设合格线。预计约 14 分钟（按 #521 时的恢复耗时推算），在缺省总期限内，不用带 `-TimeoutSeconds`。机器上有别的门槛或构建在跑时量出的延迟不可信。
@@ -169,6 +169,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 ```powershell
 New-Item -ItemType Directory -Force GameUnity/Library/DGame.MergeBoard.WeakNet | Out-Null
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "WeakNet"
+# 判切网合格线
+pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "NetworkSwitchRecoversQuietly("
 # 只重量一档（Local、Good、Mid、Poor，后三档各约 4 分钟）；只重量一项时写 "StepTimings(Poor)" 等
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "Timings(Poor)"
 ```
