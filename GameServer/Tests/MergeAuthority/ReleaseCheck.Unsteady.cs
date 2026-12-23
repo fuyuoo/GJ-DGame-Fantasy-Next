@@ -72,6 +72,8 @@ sealed partial class ReleaseCheck
     {
         (m_target, m_generation) = (Other, 81);
         var others = await Others(Active);
+        // 上一批放行后约一秒还会再核对一次，等它过去，免得多占一次读。
+        await Task.Delay(1500);
         // 批次集合上依次是：查没结束的批次、查代次、写入、推进时再查。
         await RefuseReadsAndWrites(m_batches, 3);
         var begun = await m_operator.Execute(SwitchCommand("", 81, others));

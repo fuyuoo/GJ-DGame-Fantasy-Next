@@ -806,7 +806,7 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
         return command.ToString();
     }
 
-    private static string State(JObject result) => (string?)result["switch"]?["batch"]?["state"] ?? "";
+    private static string State(JObject result) => (string?)result.SelectToken("switch.batch.state") ?? "";
 
     private static (string Release, long Generation) Current(JObject result) => ((string)result["current"]!["release"]!, (long)result["current"]!["generation"]!);
 
