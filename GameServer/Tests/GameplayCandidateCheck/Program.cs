@@ -52,7 +52,10 @@ return;
 void Admission(IMergePlay serving, string root)
 {
     var opening = serving.Create(1_700_000_000).SaveState();
-    var digest = serving.Restore(opening).Digest(0);
+    var piece = new TbMergePieceConfig(ConfigSystem.CreateLoader(ConfigSystem.DevelopmentConfigRoot)("tbmergepiececonfig")).dataList[0].Id;
+    // 一局一直开着：每次候选失败后，当前玩家接着上一条确认再提交一条。
+    var playing = serving.Create(1_700_000_000);
+    long sequence = 0;
     var shared = "gameplay/DGame.SharedGameplay.dll";
     const string settings = "config/tbgameconfig.bytes";
     foreach (var (name, expected, damage) in new (string, CandidateFailure, Action<string>)[]
@@ -93,8 +96,9 @@ void Admission(IMergePlay serving, string root)
         var dir = CopyOf(root, "bad/" + name);
         damage(dir);
         Rejects(name, expected, () => Candidate.Verify(dir, scope).Load());
-        Require(serving.Restore(opening).Digest(0) == digest && serving.Create(1_700_000_000).SaveState().SequenceEqual(opening),
-            $"{name}之后已装载的版本仍照常开局和恢复");
+        var receipt = playing.Execute(new MergeOperation(++sequence, 1_700_000_000, (int)MergeCommandType.GmStoreReward, piece, 0, 0, null), 1_700_000_000, allowGm: true)!;
+        Require(receipt.Rejection == 0 && serving.Restore(playing.SaveState()).Digest(sequence) == receipt.Digest &&
+            serving.Create(1_700_000_000).SaveState().SequenceEqual(opening), $"{name}之后已装载的版本仍照常提交、恢复和开局");
     }
     Rejects("过期投放", CandidateFailure.Stale, () => Candidate.Verify(root, scope with { KnownGeneration = 2 }));
 
