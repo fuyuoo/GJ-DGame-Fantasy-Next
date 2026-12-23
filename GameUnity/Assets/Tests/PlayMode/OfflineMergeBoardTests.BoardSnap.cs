@@ -398,9 +398,16 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>正在显示合成提示的格子（提示粒子激活），按下标。</summary>
     internal static int[] MergeHints()
     {
-        int count = Find("m_gridBoard").transform.childCount;
-        return Enumerable.Range(0, count).Where(cell => Exists($"MergeCell{cell}") &&
-            CellEffect(cell, "m_goCanMerge") is { activeSelf: true }).ToArray();
+        // 路径用例每个取样点都查一次：整盘只遍历一遍，不逐格查。
+        var board = Find("m_gridBoard").transform;
+        return board.GetComponentsInChildren<Transform>(true)
+            .Where(node => node.name == "m_goCanMerge" && node.gameObject.activeSelf)
+            .Select(node =>
+            {
+                while (node.parent != board)
+                    node = node.parent;
+                return int.Parse(node.name["MergeCell".Length..]);
+            }).ToArray();
     }
 
     /// <summary>格子 <paramref name="cell"/> 中心偏移 <paramref name="local"/>（格子局部 UI 单位）处的屏幕坐标。</summary>
