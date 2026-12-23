@@ -122,6 +122,8 @@ python -X utf8 .agents/scripts/workflow.py wait .agents/runs/<run-id>/<名>.log
 
 每 5 秒查一次日志里以 `exit=` 开头的行（`exit=0 sec=289`、`EXIT 0` 也认）：出现即打印日志末 20 行和 `已结束 exit=<码>`，以该码返回；到期打印 `未结束，再发一次同一命令` 并返回 124，照做即可；`exit=` 后不是整数返回 2。`--timeout` 默认 170 秒，更大的值按 170 算，保证等待本身不被转到后台。日志还不存在时在同一期限内等它出现。不建报告目录、不持锁。
 
+机器忙不忙、谁在跑 Unity 或门槛：`workflow.py host`；等内存用 `workflow.py host --wait [--free 5] [--commit 10]`（单位 GB，到期同样返回 124）。门槛开始与结束的快照在 `report.json` 的 `host`。
+
 ### 提交前钩子
 
 仓库没有 CI。本机可以自愿安装 Git 钩子，提交与推送前自动检查；不自动安装，不想要时随时卸载：

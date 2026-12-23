@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, editor_wait, fixture_db, gate, improvement_queue, luban, wait, worktree_env
+from workflow_lib import checks, editor_wait, fixture_db, gate, host, improvement_queue, luban, wait, worktree_env
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -73,6 +73,13 @@ def parser():
     settling.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                           help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED} when still unsettled, "
                                "2 for a missing CLI or rules file, another project or a disconnect.")
+    machine = commands.add_parser("host", help="Free memory, CPU, Unity Editors (PID, project, batchmode) and the "
+                                  "worktrees holding a Workflow lock or online fixture (no report directory, no lock).")
+    machine.add_argument("--wait", action="store_true", help="First wait until --free and --commit are both met.")
+    machine.add_argument("--free", type=non_negative, default=5, metavar="GB", help="Free memory; default 5.")
+    machine.add_argument("--commit", type=non_negative, default=10, metavar="GB", help="Commit headroom; default 10.")
+    machine.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
+                         help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED} when still not met.")
     env = commands.add_parser("worktree-env", help="List gitignored environment files this worktree lacks "
                               "(the fixed list is worktree_env.ITEMS) and check each .claude/skills entry.")
     env.add_argument("--apply", action="store_true",
@@ -97,7 +104,7 @@ def dispatch(run, args):
         run.step("workflow-structure", lambda: checks.structure(run.context))
         run.step("workflow-unit-tests", lambda: checks.unit_tests(run))
     elif args.command == "verify" and args.profile == "gate":
-        with project_lock(run.context):
+        with project_lock(run):
             gate.verify_gate(run)
     elif args.command == "verify":
         checks.verify(run, args.profile)
@@ -109,7 +116,7 @@ def dispatch(run, args):
     elif args.command == "worktree-env":
         run.step("worktree-env", lambda: worktree_env.sync(run, args.apply))
     elif args.command == "luban":
-        with project_lock(run.context):
+        with project_lock(run):
             if args.action == "validate":
                 run.step("luban-validation", lambda: luban.validate(run, target=args.target))
             elif args.action == "test":
@@ -145,6 +152,8 @@ def main(argv=None):
         return 2
     if args.command == "editor-wait":
         return editor_wait.editor_wait(context, args.timeout)
+    if args.command == "host":
+        return host.host(context, args.wait, args.free, args.commit, args.timeout)
     run = Run(context, " ".join(argv if argv is not None else sys.argv[1:]))
     # 首行给报告目录：后台运行时据此读 report.json 看当前步骤。
     print(f"报告目录：{run.path}", flush=True)

@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from workflow_testing import MAIN_ENV, REPO, TempProjectTestCase, git_worktree, write_files
-from workflow_lib import core, gate, worktree_env
+from workflow_lib import core, gate, host, worktree_env
 
 REAL_EXECUTE = core.Run.execute
 EDITOR_ASSEMBLY = "DGame.Tooling.Editor.Tests"
@@ -117,7 +117,9 @@ class GateTestCase(TempProjectTestCase):
         tools = FakeTools(self.project_path.resolve(), diagnostics, **responses)
         output = io.StringIO()
         execute = lambda run, *args, **kwargs: tools(run, *args, **kwargs)
-        with mock.patch.object(core.Run, "execute", execute), contextlib.redirect_stdout(output):
+        snapshots = mock.Mock(side_effect=[{"cpuPercent": 1}, {"cpuPercent": 2}])
+        with mock.patch.object(core.Run, "execute", execute), mock.patch.object(host, "snapshot", snapshots), \
+                contextlib.redirect_stdout(output):
             code = workflow.main(["--project", str(self.project_path), "verify", "--profile", "gate"])
         first = output.getvalue().splitlines()[0]
         report = core.read_json(Path(first.split("：", 1)[1]) / "report.json")
@@ -149,6 +151,7 @@ class GateTests(GateTestCase):
         self.assertEqual(result.steps["unity-editmode"]["result"]["tests"], 2)
         self.assertEqual(result.steps["unity-playmode-online"]["result"]["tests"], 36)
         self.assertEqual(result.steps["unity-compile"]["result"]["codeLoadCount"], 15)
+        self.assertEqual(result.report["host"], {"start": {"cpuPercent": 1}, "end": {"cpuPercent": 2}})
 
     def test_report_json_shows_the_running_step(self):
         seen = {}

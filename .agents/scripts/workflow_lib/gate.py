@@ -8,7 +8,7 @@ import re
 import time
 import uuid
 
-from . import checks, worktree_env
+from . import checks, host, worktree_env
 from .core import (EDITOR_RULES, WorkflowError, blocked, changed_files, editor_rules, output_tail, previous_reports,
                    read_json, reference, unity_command, workspace_state)
 
@@ -25,6 +25,15 @@ NO_DATA = "无数据"
 
 
 def verify_gate(run):
+    """The gate's steps between two machine snapshots, so an occasional failure can be traced to memory or CPU load."""
+    run.data["host"] = {"start": host.snapshot(run.context.repo)}
+    try:
+        run_steps(run)
+    finally:
+        run.data["host"]["end"] = host.snapshot(run.context.repo)
+
+
+def run_steps(run):
     """Fixed step names; exit status comes from the shared Workflow aggregate."""
     state = workspace_state(run)
     previous = reusable_report(run, state)
