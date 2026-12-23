@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import hashlib
 import json
 import locale
@@ -326,20 +327,91 @@ def require_success(completed, description):
     return completed.stdout
 
 
-@contextlib.contextmanager
-def project_lock(context):
-    context.runs.mkdir(parents=True, exist_ok=True)
-    path = context.runs / "editor.lock"
+LOCK_NAME = "editor.lock"
+ERROR_INVALID_PARAMETER = 87  # OpenProcess 对不存在的 pid 报这个；拒绝访问等其他错误说明进程在
+STILL_ACTIVE = 259
+FILETIME_EPOCH_SECONDS = 11644473600  # FILETIME 从 1601 年起算
+
+
+def process_started(pid):
+    """Start time (UTC timestamp) of a running process, 0.0 when it runs but cannot be inspected, None when there is
+    no such process."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None if ctypes.get_last_error() == ERROR_INVALID_PARAMETER else 0.0
+    handle = ctypes.c_void_p(handle)
     try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        code = ctypes.c_ulong()
+        if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != STILL_ACTIVE:
+            return None
+        times = [ctypes.c_ulonglong() for _ in range(4)]
+        if not kernel.GetProcessTimes(handle, *map(ctypes.byref, times)):
+            return 0.0
+        return times[0].value / 1e7 - FILETIME_EPOCH_SECONDS
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def lock_owner(path):
+    """{pid, createdAt} from a lock file; None when it is gone or unreadable (e.g. killed before writing it)."""
+    try:
+        owner = json.loads(Path(path).read_text(encoding="utf-8"))
+        datetime.fromisoformat(owner["createdAt"])
+        return owner if type(owner["pid"]) is int else None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def owner_running(owner):
+    """False when the owner's process is gone or its PID now belongs to a process started after the lock was made."""
+    started = process_started(owner["pid"])
+    return started is not None and started <= datetime.fromisoformat(owner["createdAt"]).timestamp()
+
+
+def recover_lock(path):
+    """Remove the lock left by a process that no longer runs and return its owner; None when it must stay."""
+    owner = lock_owner(path)
+    if owner is None or owner_running(owner):
+        return None
+    # 先改名再核对内容：另一个进程可能刚接管并写了新锁，拿错了就放回去。
+    taken = path.with_name(f"{path.name}.{uuid.uuid4().hex}")
+    try:
+        os.rename(path, taken)
+    except OSError:
+        return None
+    if lock_owner(taken) != owner:
+        os.rename(taken, path)
+        return None
+    taken.unlink()
+    return owner
+
+
+@contextlib.contextmanager
+def project_lock(run):
+    context = run.context
+    context.runs.mkdir(parents=True, exist_ok=True)
+    path = context.runs / LOCK_NAME
+    acquire = lambda: os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    recovered = None
+    try:
+        try:
+            fd = acquire()
+        except FileExistsError:
+            recovered = recover_lock(path)
+            if recovered is None:
+                raise
+            fd = acquire()
     except FileExistsError:
-        owner = path.read_text(encoding="utf-8", errors="replace").strip()
-        # 后台运行被终止的门槛或导表会留下锁；持锁进程已不存在时才可删除。
-        blocked(f"Project operation already locked: {path}（持锁 {owner}）。先查该 pid 是否仍在运行"
-                "（tasklist /FI \"PID eq <pid>\"），进程已不存在才删除此锁；不要删除活动中的锁。")
+        owner = path.read_text(encoding="utf-8", errors="replace").strip() if path.exists() else "刚被释放"
+        blocked(f"Project operation already locked: {path}（持锁 {owner}）。持锁进程还在运行就等它结束；"
+                "锁内容为空或损坏时无法自动回收，用 workflow.py host 确认没有门槛或导表在跑再删除此锁。")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(canonical({"pid": os.getpid(), "createdAt": utcnow(), "project": str(context.project)}))
+        if recovered:
+            run.step("stale-lock", lambda: {"recovered": "回收残留锁：持锁进程已不存在", **recovered}, required=False)
         yield
     finally:
         path.unlink(missing_ok=True)

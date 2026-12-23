@@ -151,7 +151,7 @@ await Session.CloseAll();    // 断开所有
 
 ## 5. DGame Unity 客户端
 
-- `GameClient` 在 Unity 主线程管理连接、心跳和重连。单向消息用 `GameClient.Instance.Send(message)`；RPC 用 `using var response = await GameClient.Instance.Call(request);`，检查返回类型与 `ErrorCode`。
+- `GameClient` 在 Unity 主线程管理连接和心跳，重连由联机会话 `OnlineMergeBoardSession` 发起。单向消息用 `GameClient.Instance.Send(message)`；RPC 用 `using var response = await GameClient.Instance.Call(request);`，检查返回类型与 `ErrorCode`。
 - 网络模块 `XxxNetMgr` 在 `OnInit` 调用 `GameClient.Instance.RegisterMsgHandler<T>(回调)`，回调把需要保留的数据写入 `XxxDataMgr`。订阅不随 Session 断开而清空；推送在回调返回后按 `AutoReturn` 回收，数据模块不能保留池化对象。
 - 例如房间推送与建房 RPC 都可能携带池化玩家列表。复制每个玩家的 `RoleId` 到自己拥有的列表，不要保存协议列表本身。
 

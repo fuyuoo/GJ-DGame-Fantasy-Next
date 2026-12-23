@@ -390,12 +390,12 @@ public sealed partial class OnlineMergeBoardTests
         for (int i = 0; i < 500; i++)
             Assert.That(ledger.Submit(command, time).Accepted, Is.True);
         var costs = new List<double>();
-        for (int i = 1; i <= 200; i++)
+        for (int i = 0; i < 200; i++)
         {
-            int version = i;
+            // 与会话同一个入口：标记变化、取出要写的一份，再交给后台线程。
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            var backlog = ledger.Backlog;
-            var writing = Task.Run(() => store.Save(version, backlog));
+            store.MarkChanged(ledger);
+            var writing = Task.Run(store.TakeWrite(ledger));
             costs.Add((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             while (!writing.IsCompleted)
                 yield return null;

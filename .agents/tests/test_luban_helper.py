@@ -517,6 +517,64 @@ class RowKeyTests(RegistryTestCase):
                                 (None, 5, "五"), ("##", None, None), (None, 9, "9")])
 
 
+class CommentColumnTests(RegistryTestCase):
+    """`##` 开头的备注列可按列名写；不认识的键一律拒绝，不写任何格。"""
+
+    COMMAND = "row"
+
+    def setUp(self):
+        super().setUp()
+        self.write_registry((None, "TbNote", "Note", True, "note.xlsx", None, None, None, None, None, None))
+        self.path = self.write_sheet("note.xlsx", "Sheet", [
+            ("##var", "Id", "##备注", "Name"), ("##type", "int", None, "string"), ("##group",), ("##", "编号", None, "名称"),
+            (None, 1, "旧备注", "一")])
+
+    def rows(self):
+        cells = self.cells("note.xlsx")
+        return [tuple(cells.get((row, column)) for column in (2, 3, 4)) for row in range(5, 5 + 3) if (row, 2) in cells]
+
+    def test_add_writes_the_comment_and_stays_idempotent(self):
+        data = '{"Id": 2, "Name": "二", "##备注": "新"}'
+        self.assertEqual(self.run_helper("add", "TbNote", "--data", data)[0], 0)
+        self.assertEqual(self.rows(), [(1, "旧备注", "一"), (2, "新", "二")])
+        code, output = self.run_helper("add", "TbNote", "--data", '{"Id": 1, "Name": "一"}')  # 没给出的备注列不比较
+        self.assertEqual(code, 0)
+        self.assertIn("跳过", output)
+        code, output = self.run_helper("add", "TbNote", "--data", '{"Id": 1, "Name": "一", "##备注": "改"}')
+        self.assertEqual(code, 1)
+        self.assertIn("##备注: 现有 '旧备注' ≠ 给出 '改'", output)
+        code, output = self.run_helper("rows", "TbNote", "--data", '[{"Id": 3, "##备注": "三"}]', command="batch")
+        self.assertEqual((code, self.rows()[2]), (0, (3, "三", None)), output)
+
+    def test_update_by_index_or_key_writes_only_the_comment(self):
+        self.assertEqual(self.run_helper("update", "TbNote", "0", "--data", '{"##备注": "按索引"}')[0], 0)
+        self.assertEqual(self.rows(), [(1, "按索引", "一")])
+        self.assertEqual(self.run_helper("update", "TbNote", "--key", "1", "--data", '{"##备注": null}')[0], 0)
+        self.assertEqual(self.rows(), [(1, None, "一")])
+
+    def test_comment_columns_stay_out_of_fields_and_reads(self):
+        self.assertNotIn("备注", self.run_helper("list", "TbNote", command="field")[1])
+        self.assertNotIn("备注", self.run_helper("list", "TbNote")[1])
+
+    def test_unknown_key_is_refused_without_writing(self):
+        before = self.path.read_bytes()
+        source = Path(self.tmp.name) / "rows.json"
+        source.write_text('[{"Id": 2}, {"Id": 3, "Nmae": "三"}]', encoding="utf-8")
+        for command, args in (
+                ("row", ("add", "TbNote", "--data", '{"Id": 2, "Nmae": "二"}')),
+                ("row", ("add", "TbNote", "--data", '{"Id": 2, "##备注2": "二"}')),
+                ("row", ("add", "TbNote", "--update", "--data", '{"Id": 1, "Nmae": "二"}')),
+                ("row", ("update", "TbNote", "0", "--data", '{"Name": "二", "Nmae": "二"}')),
+                ("row", ("update", "TbNote", "--key", "1", "--data", '{"Name": "二", "Nmae": "二"}')),
+                ("batch", ("rows", "TbNote", "--data", source.read_text(encoding="utf-8"))),
+                ("import", ("TbNote", str(source)))):
+            with self.subTest(command=command, args=args):
+                code, output = self.run_helper(*args, command=command)
+                self.assertEqual(code, 1, output)
+                self.assertIn("不认识的键", output)
+                self.assertEqual(self.path.read_bytes(), before)
+
+
 class UpsertOutcomeTests(RegistryTestCase):
     """直接调用按主键 upsert 的函数：四种结果、null 清格、短数组只比给出的列；函数本身不打印。"""
 

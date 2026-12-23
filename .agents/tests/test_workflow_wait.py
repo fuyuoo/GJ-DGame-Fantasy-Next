@@ -72,6 +72,18 @@ class WaitTests(TempProjectTestCase):
         self.assertEqual(code, 124)
         self.assertIn("日志还不存在", out)
 
+    def test_exit_line_with_seconds_or_in_capitals_is_accepted(self):
+        for line, expected in (("exit=0 sec=289", 0), ("exit=3 sec=1.5", 3), ("EXIT 0", 0), ("EXIT=1", 1)):
+            with self.subTest(line):
+                self.write(f"output\n{line}\n")
+                code, out = self.wait()
+                self.assertEqual((code, self.sleeps), (expected, []))
+                self.assertTrue(out.endswith(f"已结束 exit={expected}\n"))
+
+    def test_ordinary_output_starting_with_exit_does_not_finish(self):
+        self.write("exit 3 processes\nexited 0\n")
+        self.assertEqual(self.wait("--timeout", "5")[0], 124)
+
     def test_malformed_exit_line_returns_2(self):
         self.write("output\nexit=abc\n")
         code, out = self.wait()

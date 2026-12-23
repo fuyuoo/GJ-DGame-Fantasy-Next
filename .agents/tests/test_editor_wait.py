@@ -123,15 +123,29 @@ class EditorWaitTests(TempProjectTestCase):
         self.assertIn("Editor 已断开", out)
         self.assertIn("EDITOR_CONNECTION_LOST", out)
 
-    def test_disconnect_names_the_cli_error_of_a_pretty_printed_response(self):
-        """没开 Editor 时 CLI 回多行 JSON（末行只是 `}`）：断开说明取错误码与消息首行。"""
+    def not_running(self, instance_error, project_open=False):
+        """`editor status` answers EDITOR_NOT_RUNNING in pretty-printed JSON (its last line is just `}`)."""
         response = json.dumps({"success": False, "errors": [{"code": "EDITOR_NOT_RUNNING",
                                                              "message": "No Pipeline instance found\nsecond line"}]},
                               indent=2)
+        self.now = 0
         self.query = lambda cli, project, timeout: (12, response)
-        code, out = self.wait()
+        status = json.dumps({"success": False, "errors": [{"code": instance_error, "message": "x"}]})
+        with mock.patch.object(editor_wait, "instance_status", lambda *args: status), \
+                mock.patch.object(editor_wait, "project_open", lambda project: project_open):
+            return self.wait()
+
+    def test_disconnect_names_the_cli_error_of_a_pretty_printed_response(self):
+        code, out = self.not_running("STATUS_PIPELINE_LOAD_PENDING")
         self.assertEqual((code, self.now), (2, DISCONNECT + POLL))
         self.assertIn("最后一次退出码 12：EDITOR_NOT_RUNNING No Pipeline instance found）", out)
+
+    def test_no_open_editor_returns_2_at_once_but_a_held_project_keeps_waiting(self):
+        code, out = self.not_running("STATUS_NO_INSTANCES")
+        self.assertEqual((code, self.now), (2, 0))
+        self.assertIn("editor-open", out)
+        code, out = self.not_running("STATUS_NO_INSTANCES", project_open=True)
+        self.assertEqual((code, self.now), (2, DISCONNECT + POLL))
 
     def test_failures_within_the_disconnect_window_keep_waiting(self):
         recovered = DISCONNECT - 10

@@ -357,7 +357,9 @@ namespace DGame
             {
                 var allSprites = new List<Sprite>();
 
-                foreach (var spritePath in spriteList.Where(File.Exists))
+                // 与 AssetDatabase 全量扫描的顺序一致：增量导入会把新图追加在末尾，不排序时下次全量生成就会改写图集文件。
+                foreach (var spritePath in spriteList.Where(File.Exists)
+                             .OrderBy(path => path, Comparer<string>.Create(EditorUtility.NaturalCompare)))
                 {
                     var sprites = AssetDatabase.LoadAllAssetsAtPath(spritePath)
                         .OfType<Sprite>()

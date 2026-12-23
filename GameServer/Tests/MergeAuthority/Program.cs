@@ -9,6 +9,8 @@ using Fantasy.Tasks;
 using GameLogic;
 using GameProto;
 using Hotfix;
+using static MergeConfirmation;
+using static MergeRpc;
 
 if (args is ["--check-deployment-config"])
     Environment.Exit(DeploymentConfigCheck.SelfTest());
@@ -67,17 +69,11 @@ Client.Run(async () =>
     var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
     if (exercise)
     {
-        var register = C2A_RegisterRequest.Create();
-        register.UserName = userName;
-        register.Password = password;
-        using var response = await authentication.Call(register);
+        using var response = await authentication.Call(Register(userName, password));
         Require(response is A2C_RegisterResponse { ErrorCode: 0 }, "KCP 注册");
     }
 
-    var login = C2A_LoginRequest.Create();
-    login.UserName = userName;
-    login.Password = password;
-    using var loginResponse = await authentication.Call(login);
+    using var loginResponse = await authentication.Call(Login(userName, password));
     Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, "KCP 认证");
     var account = (A2C_LoginResponse)loginResponse!;
     // 不改写响应里的地址：认证下发的区服与 Gate 必须是服务端所读配置目录（部署绑定或开发约定）里的区服表。
@@ -95,7 +91,7 @@ Client.Run(async () =>
         string minHost = Environment.GetEnvironmentVariable(MinHostVariable)!;
         foreach (var (host, what) in new[] { ("1.1.9", "宿主低于最低宿主"), ("", "未报宿主") })
         {
-            using var tooOld = await OpenAs(gate, version, "", ReleaseA, host);
+            using var tooOld = await MergeRpc.Open(gate, version, "", ReleaseA, host);
             Require(tooOld.Status == MergePlayStatus.VersionMismatch && tooOld.Snapshot == null &&
                 string.IsNullOrEmpty(tooOld.Branch) && TargetIs(tooOld.Target, MergeVersionAction.UpgradeHost, version) &&
                 tooOld.Target.MinHostVersion == minHost &&
@@ -127,18 +123,18 @@ Client.Run(async () =>
             TargetIs(wrong.Target, MergeVersionAction.UpdateRelogin, version) &&
             MergeVersionCheck.Read("merge-old", wrong.Target, requireRelease: false) == EMergeVersionVerdict.UpdateRelogin,
             "协商-错版开局：VersionMismatch，无分支无快照，目标为服务器版本、处置更新重登");
-    using (var protocol = await OpenAs(gate, version, "", ReleaseA, "", MergeVersionCheck.ProtocolVersion + 1))
+    using (var protocol = await MergeRpc.Open(gate, version, "", ReleaseA, "", MergeVersionCheck.ProtocolVersion + 1))
         Require(protocol.Status == MergePlayStatus.VersionMismatch && protocol.Snapshot == null &&
             string.IsNullOrEmpty(protocol.Branch) && TargetIs(protocol.Target, MergeVersionAction.UpdateRelogin, version),
             "协商-协议不合：同 PlayVersion 但客户端协议版本不同，VersionMismatch、无分支无快照、处置更新重登");
 
     var probe = new Operation(1, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), MergeCommandType.Drag, 0, 1);
-    using (var command = await Submit(gate, "merge-old", "", 1, probe))
+    using (var command = await Submit(gate, "merge-old", "", probe))
         Require(command.Status == MergePlayStatus.VersionMismatch && command.PlayVersion == version &&
             command.Snapshot == null && TargetIs(command.Target, MergeVersionAction.UpdateRelogin, version),
             "错误版本的首条指令被拦截，目标处置为更新重登");
 
-    using (var command = await Submit(gate, version, "", 1, probe))
+    using (var command = await Submit(gate, version, "", probe))
         Require(command.Status == MergePlayStatus.BranchClosed && command.Snapshot == null, "匹配版本仍需完成握手");
 
     using var opened = await Open(gate, version);
@@ -171,7 +167,7 @@ Client.Run(async () =>
     string branch = opened.Branch;
     using (var retried = await Open(gate, version))
         Require(retried.Status == MergePlayStatus.Success && retried.Branch == branch, "重复握手保留当前分支");
-    using (var compatible = await OpenAs(gate, version, "", ReleaseB, ""))
+    using (var compatible = await MergeRpc.Open(gate, version, "", ReleaseB, ""))
         Require(compatible.Status == MergePlayStatus.Success && compatible.Branch == branch &&
             StateMatches(compatible.Snapshot, replay.Initial, 0) && TargetIs(compatible.Target, MergeVersionAction.Continue, version),
             "协商-同 PlayVersion 不同兼容发布号：无断线时继续当前分支，快照不变，处置继续");
@@ -179,19 +175,19 @@ Client.Run(async () =>
     using (var wrongResume = await Open(gate, "merge-old", branch))
         Require(wrongResume.Status == MergePlayStatus.VersionMismatch && string.IsNullOrEmpty(wrongResume.Branch) &&
             wrongResume.Snapshot == null, "协商-错版续接：VersionMismatch，无分支无快照");
-    using (await OpenAs(gate, version, branch, ReleaseA, "", MergeVersionCheck.ProtocolVersion + 1))
+    using (await MergeRpc.Open(gate, version, branch, ReleaseA, "", MergeVersionCheck.ProtocolVersion + 1))
     {
     }
     using (var unchanged = await Open(gate, version))
         Require(unchanged.Status == MergePlayStatus.Success && unchanged.Branch == branch &&
             StateMatches(unchanged.Snapshot, replay.Initial, 0), "协商-错版与协议不合的续接没有换分支、没有写档");
-    using (var wrongBatch = await Submit(gate, "merge-old", branch, 1, first))
+    using (var wrongBatch = await Submit(gate, "merge-old", branch, first))
         Require(wrongBatch.Status == MergePlayStatus.VersionMismatch && wrongBatch.Snapshot == null &&
             wrongBatch.Rejections.Count == 0 && wrongBatch.Events.Count == 0 &&
             TargetIs(wrongBatch.Target, MergeVersionAction.UpdateRelogin, version),
             "协商-错版批次：不确认序号、无事件无快照，处置更新重登（序号 1 随后由同版首次确认）");
 
-    using (var gap = await Submit(gate, version, branch, 2, second))
+    using (var gap = await Submit(gate, version, branch, second))
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
 
@@ -206,9 +202,7 @@ Client.Run(async () =>
             "一批两条笔迹")
     })
     {
-        var malformed = C2G_MergeCommandRequest.Create();
-        malformed.PlayVersion = version;
-        malformed.Branch = branch;
+        var malformed = new List<CSMergeOperation>();
         for (int index = 0; index < batch.Length; index++)
         {
             var (kind, ink) = batch[index];
@@ -217,9 +211,9 @@ Client.Run(async () =>
             bad.LogicalTime = first.LogicalTime;
             bad.Kind = (int)kind;
             bad.Ink = ink;
-            malformed.Commands.Add(bad);
+            malformed.Add(bad);
         }
-        using var rejected = await CallCommand(gate, malformed);
+        using var rejected = await SubmitRaw(gate, version, branch, malformed);
         Require(rejected.Status == MergePlayStatus.UnsupportedCommand && rejected.Snapshot == null &&
             rejected.Rejections.Count == 0 && rejected.Events.Count == 0, $"签名载荷-{check}：Gate 回 UnsupportedCommand，不确认序号");
         using var unchanged = await Open(gate, version);
@@ -230,17 +224,13 @@ Client.Run(async () =>
     // 未知的指令类型（99）和多余参数（出售带了第二个参数）都不确认序号、不改存档。
     foreach (var (kind, a, b, check) in new[] { (99, 0, 0, "类型 99"), ((int)MergeCommandType.Sell, 0, 1, "出售多给一个参数") })
     {
-        var malformed = C2G_MergeCommandRequest.Create();
-        malformed.PlayVersion = version;
-        malformed.Branch = branch;
         var bad = CSMergeOperation.Create();
         bad.Sequence = 1;
         bad.LogicalTime = first.LogicalTime;
         bad.Kind = kind;
         bad.A = a;
         bad.B = b;
-        malformed.Commands.Add(bad);
-        using var unsupported = await CallCommand(gate, malformed);
+        using var unsupported = await SubmitRaw(gate, version, branch, [bad]);
         Require(unsupported.Status == MergePlayStatus.UnsupportedCommand && unsupported.Snapshot == null &&
             unsupported.Rejections.Count == 0 && unsupported.Events.Count == 0, $"坏指令-{check}：返回 UnsupportedCommand，不确认序号");
         using var unchanged = await Open(gate, version);
@@ -249,23 +239,21 @@ Client.Run(async () =>
     }
 
     // 丢弃第一次回包，模拟客户端在处理确认前丢失响应。
-    using (await Submit(gate, version, branch, 1, first))
+    using (await Submit(gate, version, branch, first))
     {
     }
-    using (var confirmed = await Submit(gate, version, branch, 1, first))
+    using (var confirmed = await Submit(gate, version, branch, first))
         Require(ConfirmationMatches(confirmed, replay, 1), "同序号重发取得 Headless 第一条确认，合成与解遮罩事件各一份");
 
-    using (var confirmed = await Submit(gate, version, branch, 2, second))
+    using (var confirmed = await Submit(gate, version, branch, second))
         Require(ConfirmationMatches(confirmed, replay, 2), "补齐后第二条指令拒绝，状态和零事件与 Headless 一致");
 
-    using (var late = await Submit(gate, version, branch, 1, next))
+    using (var late = await Submit(gate, version, branch, next with { Sequence = 1 }))
         Require(ConfirmationMatches(late, replay, 1), "迟到重发返回原确认，其他操作参数无法改写该序号");
 
     using (var batch = await SubmitBatch(gate, version, branch, first, second))
-        Require(batch.Status == MergePlayStatus.Success && batch.Sequence == 2 && batch.ExpectedSequence == 3 &&
-            batch.Rejections.SequenceEqual(replay.Steps.Take(2).Select(step => (int)step.Rejection)) &&
-            SameEvents(batch.Events, replay.Steps[0].Events.Select(FromReplay)) &&
-            ConfirmedAs(batch.Snapshot, replay.Steps[1].State.Digest, 2),
+        Require(Confirms(batch, replay.Steps.Take(2).Select(step => (int)step.Rejection),
+                replay.Steps[0].Events.Select(FromReplay), replay.Steps[1].State.Digest, 2),
             "重复批次只结算一次：返回每条原确认、同一份事件，状态摘要与首次确认相同");
 
     using var firstRecovery = await Open(gate, version, branch);
@@ -275,11 +263,11 @@ Client.Run(async () =>
     Require(secondRecovery.Status == MergePlayStatus.Success && secondRecovery.Branch == firstRecovery.Branch &&
         StateMatches(secondRecovery.Snapshot, replay.Steps[1].State, 2), "丢弃恢复回包后可用同一旧分支重新下载");
 
-    using (var late = await Submit(gate, version, branch, 3, next))
+    using (var late = await Submit(gate, version, branch, next))
         Require(late.Status == MergePlayStatus.BranchClosed, "旧分支迟到指令无法改写存档");
 
-    var nextCommand = Submit(gate, version, secondRecovery.Branch, 3, next);
-    var concurrentRetry = Submit(gate, version, secondRecovery.Branch, 3, next);
+    var nextCommand = Submit(gate, version, secondRecovery.Branch, next);
+    var concurrentRetry = Submit(gate, version, secondRecovery.Branch, next);
     using var nextConfirmation = await nextCommand;
     using var nextRetry = await concurrentRetry;
     foreach (var confirmation in new[] { nextConfirmation, nextRetry })
@@ -287,7 +275,7 @@ Client.Run(async () =>
 
     var reconnected = await Session.Connect(args[1], NetworkProtocolType.KCP);
     await LoginGate(reconnected, account);
-    using (var stolenBranch = await Submit(reconnected, version, secondRecovery.Branch, 4, next))
+    using (var stolenBranch = await Submit(reconnected, version, secondRecovery.Branch, next with { Sequence = 4 }))
         Require(stolenBranch.Status == MergePlayStatus.BranchClosed, "新认证会话无法沿用原会话的分支");
     using var resumed = await Open(reconnected, version, branch);
     Require(resumed.Status == MergePlayStatus.Success && resumed.Branch != secondRecovery.Branch &&
@@ -295,14 +283,12 @@ Client.Run(async () =>
 
     // 逻辑时间超前：晚于服务器收到时间加容差。照常确认序号，状态不变，客户端据此走快照恢复。
     var ahead = next with { Sequence = 4, LogicalTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600 };
-    using (var rejected = await Submit(reconnected, version, resumed.Branch, 4, ahead))
-        Require(rejected.Status == MergePlayStatus.Success && rejected.Sequence == 4 &&
-            rejected.Rejections.SequenceEqual([(int)MergeRejection.LogicalTimeAhead]) && rejected.Events.Count == 0 &&
-            ConfirmedAs(rejected.Snapshot, DigestOf(Convert.FromBase64String(replay.Steps[2].State.Saved), 4), 4),
+    using (var rejected = await Submit(reconnected, version, resumed.Branch, ahead))
+        Require(Confirms(rejected, [(int)MergeRejection.LogicalTimeAhead], [], DigestOf(Convert.FromBase64String(replay.Steps[2].State.Saved), 4), 4),
             "逻辑时间超前的指令被拒绝并确认序号，状态不变");
 
     // 逻辑时间倒退：早于上一条已生效指令，由共享规则拒绝，结果与 Headless 第 4 步一致。
-    using (var rejected = await Submit(reconnected, version, resumed.Branch, 5, regressed))
+    using (var rejected = await Submit(reconnected, version, resumed.Branch, regressed with { Sequence = 5 }))
         Require(replay.Steps[3].Rejection == MergeRejection.LogicalTimeRegressed &&
             ConfirmationMatches(rejected, replay, 5, 3), "逻辑时间倒退的指令被拒绝并确认序号，状态和摘要与 Headless 一致");
 
@@ -352,7 +338,7 @@ Client.Run(async () =>
         "预设场景含买体力两条：免费一次只加体力、付费一次扣钻，都在断网积压之前");
     for (int index = 0; index < online.Length; index++)
     {
-        using var confirmed = await Submit(reconnected, version, corrected.Branch, online[index].Sequence, online[index]);
+        using var confirmed = await Submit(reconnected, version, corrected.Branch, online[index]);
         Require(ConfirmationMatches(confirmed, replay, (int)online[index].Sequence, index + 4),
             $"{online[index].Kind}（序号 {online[index].Sequence}）的拒绝原因、事件、状态和摘要与 Headless 一致");
     }
@@ -362,19 +348,16 @@ Client.Run(async () =>
     var backlog = production[^backlogSize..];
     var predicted = replay.Steps[^backlogSize..];
     // 重连时报告另一个兼容发布号（同 PlayVersion）：照常换支续玩，积压只结算一次。
-    using var afterOffline = await OpenAs(reconnected, version, corrected.Branch, ReleaseB, "");
+    using var afterOffline = await MergeRpc.Open(reconnected, version, corrected.Branch, ReleaseB, "");
     Require(afterOffline.Status == MergePlayStatus.Success && afterOffline.Branch != corrected.Branch &&
         TargetIs(afterOffline.Target, MergeVersionAction.Continue, version) &&
         StateMatches(afterOffline.Snapshot, replay.Steps[^(backlogSize + 1)].State, online[^1].Sequence),
         "断网重连（兼容发布号 B）后握手换支，处置继续，快照停在断网前最后一条确认");
     using (var resent = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
-        Require(resent.Status == MergePlayStatus.Success && resent.Sequence == backlog[^1].Sequence &&
-            resent.ExpectedSequence == backlog[^1].Sequence + 1 &&
-            predicted.Any(step => step.Rejection == MergeRejection.None) &&
+        Require(predicted.Any(step => step.Rejection == MergeRejection.None) &&
             predicted.Any(step => step.Rejection != MergeRejection.None) &&
-            resent.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
-            SameEvents(resent.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
-            ConfirmedAs(resent.Snapshot, replay.Steps[^1].State.Digest, backlog[^1].Sequence),
+            Confirms(resent, predicted.Select(step => (int)step.Rejection), predicted.SelectMany(step => step.Events).Select(FromReplay),
+                replay.Steps[^1].State.Digest, backlog[^1].Sequence),
             $"断网积压 {backlogSize} 条一批补发：每条的拒绝原因、全部事件和最终状态摘要与客户端本地预测（Headless）一致");
 
     // 确认丢失后整批重发：交付和领取日奖励不会再结算一次，订单奖励、日奖励和经营日都停在首次确认的结果。
@@ -384,16 +367,23 @@ Client.Run(async () =>
         predicted.Count(step => step.Events.Any(item => item.Kind == MergeEventKind.DayAdvanced)) == 1,
         "积压批次含交付订单和领取日奖励，其中换天恰好一次");
     using (var repeated = await SubmitBatch(reconnected, version, afterOffline.Branch, backlog))
-        Require(repeated.Status == MergePlayStatus.Success && repeated.Sequence == backlog[^1].Sequence &&
-            repeated.Rejections.SequenceEqual(predicted.Select(step => (int)step.Rejection)) &&
-            SameEvents(repeated.Events, predicted.SelectMany(step => step.Events).Select(FromReplay)) &&
-            ConfirmedAs(repeated.Snapshot, replay.Steps[^1].State.Digest, backlog[^1].Sequence),
+        Require(Confirms(repeated, predicted.Select(step => (int)step.Rejection), predicted.SelectMany(step => step.Events).Select(FromReplay),
+                replay.Steps[^1].State.Digest, backlog[^1].Sequence),
             "交付与领取的重复批次只结算一次：返回每条原确认、同一份事件，状态摘要与首次确认相同");
 
     await ProductionOnlyThreeDays();
     await HandwrittenSignature();
-    var (receiptGate, receiptRole) = await NewAccount("_r", "回执与写档");
-    await SaveCheck.Receipts(receiptGate, receiptRole, version, rules);
+    foreach (var (suffix, scene, check) in new (string, string, Func<Session, long, string, MergeRules, FTask>)[]
+    {
+        ("_r", "窗口重发", SaveCheck.Resend),
+        ("_i", "批次中断", SaveCheck.Interrupted),
+        ("_f", "写档失败", SaveCheck.WriteRejected),
+        ("_u", "已写入但报错", SaveCheck.WriteUnsure)
+    })
+    {
+        var (saveGate, saveRole) = await NewAccount(suffix, scene);
+        await check(saveGate, saveRole, version, rules);
+    }
     var (oldGate, oldRole) = await NewAccount("_o", "旧存档");
     await SaveCheck.OldSave(oldGate, oldRole, version, rules);
 });
@@ -402,15 +392,9 @@ Client.Run(async () =>
 async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene)
 {
     var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
-    var register = C2A_RegisterRequest.Create();
-    register.UserName = userName + suffix;
-    register.Password = password;
-    using (var registered = await authentication.Call(register))
+    using (var registered = await authentication.Call(Register(userName + suffix, password)))
         Require(registered is A2C_RegisterResponse { ErrorCode: 0 }, $"{scene}-另注册新账号");
-    var login = C2A_LoginRequest.Create();
-    login.UserName = userName + suffix;
-    login.Password = password;
-    using var loginResponse = await authentication.Call(login);
+    using var loginResponse = await authentication.Call(Login(userName + suffix, password));
     Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, $"{scene}-新账号认证");
     var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
     return (gate, await LoginGate(gate, (A2C_LoginResponse)loginResponse!));
@@ -446,7 +430,7 @@ async FTask HandwrittenSignature()
 
     long commands = ledger.PendingCount;
     int batches = 0;
-    var sent = new List<(long Sequence, long Time, MergeCommand Command)>();
+    var sent = new List<MergePendingCommand>();
     while (ledger.PendingCount > 0)
     {
         var batch = ledger.TakeBatch();
@@ -482,7 +466,7 @@ async FTask HandwrittenSignature()
     // 领取并换天，再用被拒的领取填满回执窗口：每条回执都在满额签名之后。
     var local = MergeGame.Restore(rules, reopened.Snapshot.State);
     var fill = Enumerable.Range(1, MergeGame.MaxCommandsPerBatch)
-        .Select(offset => (Sequence: commands + offset, Time: now, Command: MergeCommand.ClaimDayReward())).ToArray();
+        .Select(offset => new MergePendingCommand(commands + offset, now, MergeCommand.ClaimDayReward())).ToArray();
     var expected = fill.Select(item => (int)local.Submit(item.Command, item.Sequence, item.Time).Rejection).ToArray();
     using (var filled = await SubmitPending(gate, reopened.Branch, fill))
         Require(filled.Status == MergePlayStatus.Success && filled.Rejections.SequenceEqual(expected) &&
@@ -511,16 +495,8 @@ static ScheduleInk FullInk()
 }
 
 // 按确认账本取出的批次提交，与客户端会话同一份编码。
-async FTask<G2C_MergeCommandResponse> SubmitPending(Session gate, string branch,
-    (long Sequence, long Time, MergeCommand Command)[] batch)
-{
-    var request = C2G_MergeCommandRequest.Create();
-    request.PlayVersion = version;
-    request.Branch = branch;
-    foreach (var (sequence, time, command) in batch)
-        request.Commands.Add(MergeCommandEncoder.Encode(sequence, time, command));
-    return await CallCommand(gate, request);
-}
+FTask<G2C_MergeCommandResponse> SubmitPending(Session gate, string branch, MergePendingCommand[] batch)
+    => SubmitBatch(gate, version, branch, batch.Select(item => ToOperation(item.Sequence, item.Time, item.Command)).ToArray());
 
 // 纯生产 3 个经营日：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless 跑固定时间脚本试玩，
 // 不用 GM，只靠发射器产出、合成、交付和换天。全部指令取开局逻辑时间：服务器拒绝晚于“收到时间 + 容差”的逻辑时间，
@@ -550,15 +526,10 @@ async FTask ProductionOnlyThreeDays()
     {
         var operation = play.Operations[i];
         var step = play.Steps[i];
-        using var confirmed = await Submit(gate, version, opened.Branch, operation.Sequence, operation);
-        var received = confirmed.Events.Select(FromWire).ToArray();
-        if (!(confirmed.Status == MergePlayStatus.Success && confirmed.Sequence == operation.Sequence &&
-              confirmed.Rejections.SequenceEqual([(int)step.Rejection]) &&
-              received.SequenceEqual(step.Events.Select(FromReplay)) &&
-              confirmed.Snapshot is { } snapshot && snapshot.ConfirmedSequence == operation.Sequence &&
-              snapshot.Digest == step.Digest))
+        using var confirmed = await Submit(gate, version, opened.Branch, operation);
+        if (!Confirms(confirmed, [(int)step.Rejection], step.Events.Select(FromReplay), step.Digest, operation.Sequence))
             Require(false, $"纯生产-第 {i + 1} 条 {operation.Kind}（序号 {operation.Sequence}）的拒绝原因、事件、状态摘要与 Headless 一致");
-        events.AddRange(received);
+        events.AddRange(confirmed.Events.Select(FromWire));
     }
 
     var claims = play.Operations.Where(item => item.Kind == MergeCommandType.ClaimDayReward).ToArray();
@@ -575,9 +546,8 @@ async FTask ProductionOnlyThreeDays()
     using (var repeated = await SubmitBatch(gate, version, before.Branch,
         signed with { Sequence = before.Snapshot.ConfirmedSequence + 1 },
         paid with { Sequence = before.Snapshot.ConfirmedSequence + 2 }))
-        Require(repeated.Status == MergePlayStatus.Success && repeated.Events.Count == 0 &&
-            repeated.Rejections.SequenceEqual([(int)MergeRejection.ScheduleNotReady, (int)MergeRejection.DayRewardNotReady]) &&
-            ConfirmedAs(repeated.Snapshot, DigestOf(before.Snapshot.State, repeated.Sequence), before.Snapshot.ConfirmedSequence + 2), "签名载荷-跨天新序号重拍和重领均拒绝，照片奖励不变");
+        Require(Confirms(repeated, [(int)MergeRejection.ScheduleNotReady, (int)MergeRejection.DayRewardNotReady], [],
+            DigestOf(before.Snapshot.State, before.Snapshot.ConfirmedSequence + 2), before.Snapshot.ConfirmedSequence + 2), "签名载荷-跨天新序号重拍和重领均拒绝，照片奖励不变");
 
     // 第 4 天货架解锁：Headless 在 3 天之后接了商城结算和买货架棋子，上面逐条比较已覆盖它们的拒绝原因、事件和摘要。
     var settle = play.Steps[^2].Events.Select(FromReplay).ToArray();
@@ -598,10 +568,8 @@ async FTask<long> GmRejected(Session gate, G2C_OpenMergeResponse reloaded, Repla
     using var rejected = await SubmitBatch(gate, version, reloaded.Branch,
         new Operation(last + 1, end.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
         new Operation(last + 2, end.LogicalTime, MergeCommandType.GmStoreReward, piece, 0));
-    Require(rejected.Status == MergePlayStatus.Success && rejected.Sequence == last + 2 &&
-        rejected.ExpectedSequence == last + 3 &&
-        rejected.Rejections.SequenceEqual([(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed]) &&
-        rejected.Events.Count == 0 && ConfirmedAs(rejected.Snapshot, DigestOf(reloaded.Snapshot.State, last + 2), last + 2),
+    Require(Confirms(rejected, [(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed], [],
+            DigestOf(reloaded.Snapshot.State, last + 2), last + 2),
         $"GM-非开发模式拒绝：Release 下 GmPutPiece 与 GmStoreReward 一批提交，序号 {last + 2} 确认，" +
         "两条均为 GmNotAllowed、零事件，摘要等于提交前状态在该序号上的摘要");
     return last + 2;
@@ -618,10 +586,10 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
     Operation Filler(long sequence) => new(sequence, end.LogicalTime, MergeCommandType.ClaimDayReward, 0, 0);
     var claim = new Operation(last + 2, end.LogicalTime, MergeCommandType.ClaimReward, end.RewardDepot[0], 0);
 
-    using (var outside = await Submit(gate, version, branch, last + 1, Filler(last + 1)))
+    using (var outside = await Submit(gate, version, branch, Filler(last + 1)))
         Require(outside.Status == MergePlayStatus.Success && outside.Rejections.SequenceEqual([(int)MergeRejection.DayRewardNotReady]) &&
             outside.Events.Count == 0, "第 2 天未完成订单时领取日奖励被拒绝、零事件");
-    using var claimed = await Submit(gate, version, branch, claim.Sequence, claim);
+    using var claimed = await Submit(gate, version, branch, claim);
     Require(claimed.Status == MergePlayStatus.Success && claimed.Rejections.SequenceEqual([(int)MergeRejection.None]) &&
         claimed.Events.Count > 0 && claimed.Snapshot is { ConfirmedSequence: var claimedAt } && claimedAt == claim.Sequence &&
         claimed.Snapshot.Digest != DigestOf(reloaded.Snapshot.State, claim.Sequence),
@@ -633,12 +601,10 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
         filled.Rejections.All(item => item == (int)MergeRejection.DayRewardNotReady) && filled.Events.Count == 0,
         $"连续确认 {window + 1} 条指令，超过回执窗口 {window} 条");
 
-    using (var resent = await Submit(gate, version, branch, claim.Sequence, claim))
-        Require(resent.Status == MergePlayStatus.Success && resent.Sequence == claim.Sequence &&
-            resent.Rejections.SequenceEqual(claimed.Rejections) && SameEvents(resent.Events, claimed.Events.Select(FromWire)) &&
-            ConfirmedAs(resent.Snapshot, claimed.Snapshot.Digest, claim.Sequence),
+    using (var resent = await Submit(gate, version, branch, claim))
+        Require(Confirms(resent, claimed.Rejections, claimed.Events.Select(FromWire), claimed.Snapshot.Digest, claim.Sequence),
             $"回执-窗口内重发：最近 {window} 条里最早的序号 {claim.Sequence} 返回首次确认的拒绝码、事件和摘要");
-    using (var expired = await Submit(gate, version, branch, last + 1, Filler(last + 1)))
+    using (var expired = await Submit(gate, version, branch, Filler(last + 1)))
         Require(expired.Status == MergePlayStatus.BranchClosed && expired.Snapshot == null,
             $"回执-窗口外重发：早一个序号 {last + 1} 返回 BranchClosed，没有快照");
 
@@ -747,87 +713,22 @@ Replay Headless(string[] arguments)
 // 返回角色 ID（存档 _id）。
 static async FTask<long> LoginGate(Session gate, A2C_LoginResponse account)
 {
-    var gateLogin = C2G_LoginRequest.Create();
-    gateLogin.Token = account.Token;
-    gateLogin.ServerID = account.ServerInfoList[0].ServerID;
-    using var response = await gate.Call(gateLogin);
+    using var response = await gate.Call(GateLogin(account.Token, account.ServerInfoList[0].ServerID));
     Require(response is G2C_LoginResponse { ErrorCode: 0, PlayerData: not null }, "KCP 进入 Gate");
     return (long)((G2C_LoginResponse)response).PlayerData.RoleID;
 }
 
 // 开局报告的宿主取部署绑定的最低宿主（重启阶段绑定），恰好满足要求；未绑定时为空，服务端不查宿主。
 static FTask<G2C_OpenMergeResponse> Open(Session gate, string version, string previousBranch = "")
-    => OpenAs(gate, version, previousBranch, ReleaseA, Environment.GetEnvironmentVariable(MinHostVariable) ?? "");
-
-static async FTask<G2C_OpenMergeResponse> OpenAs(Session gate, string version, string previousBranch, string release,
-    string host, int protocol = MergeVersionCheck.ProtocolVersion)
-{
-    var request = C2G_OpenMergeRequest.Create();
-    request.PlayVersion = version;
-    request.PreviousBranch = previousBranch;
-    request.ReleaseId = release;
-    request.HostVersion = host;
-    request.ProtocolVersion = protocol;
-    var response = (G2C_OpenMergeResponse)await gate.Call(request);
-    if (response.ErrorCode == 0)
-        return response;
-
-    var code = response.ErrorCode;
-    response.Dispose();
-    throw new InvalidOperationException($"开局 RPC 返回 {code}");
-}
-
-static async FTask<G2C_MergeCommandResponse> Submit(Session gate, string version, string branch, long sequence, Operation operation)
-{
-    var request = C2G_MergeCommandRequest.Create();
-    request.PlayVersion = version;
-    request.Branch = branch;
-    request.Commands.Add(Command(sequence, operation));
-    return await CallCommand(gate, request);
-}
-
-// 与客户端发出的编码同源：项目文件链接客户端的 MergeCommandEncoder。
-static CSMergeOperation Command(long sequence, Operation operation)
-    => MergeCommandEncoder.Encode(sequence, operation.LogicalTime,
-        MergeCommand.Create(operation.Kind, operation.A, operation.B, operation.C, operation.Ink));
-
-static async FTask<G2C_MergeCommandResponse> SubmitBatch(Session gate, string version, string branch,
-    params Operation[] operations)
-{
-    var request = C2G_MergeCommandRequest.Create();
-    request.PlayVersion = version;
-    request.Branch = branch;
-    foreach (var operation in operations)
-        request.Commands.Add(Command(operation.Sequence, operation));
-    return await CallCommand(gate, request);
-}
-
-static async FTask<G2C_MergeCommandResponse> CallCommand(Session gate, C2G_MergeCommandRequest request)
-{
-    var response = (G2C_MergeCommandResponse)await gate.Call(request);
-    if (response.ErrorCode == 0)
-        return response;
-
-    var code = response.ErrorCode;
-    response.Dispose();
-    throw new InvalidOperationException($"指令 RPC 返回 {code}");
-}
+    => MergeRpc.Open(gate, version, previousBranch, ReleaseA, Environment.GetEnvironmentVariable(MinHostVariable) ?? "");
 
 // step 为 Headless 报告里对应的步骤下标；序号 5 对应第 4 步（序号 4 留给时间超前用例）。
 bool ConfirmationMatches(G2C_MergeCommandResponse confirmation, Replay replay, int sequence, int? stepIndex = null)
 {
     var step = replay.Steps[stepIndex ?? sequence - 1];
-    return confirmation.ErrorCode == 0 && confirmation.Status == MergePlayStatus.Success &&
-        confirmation.PlayVersion == replay.Version.PlayVersion && confirmation.Sequence == sequence &&
-        confirmation.ExpectedSequence == sequence + 1 &&
-        confirmation.Rejections.SequenceEqual([(int)step.Rejection]) &&
-        SameEvents(confirmation.Events, step.Events.Select(FromReplay)) &&
-        ConfirmedAs(confirmation.Snapshot, step.State.Digest, sequence);
+    return confirmation.PlayVersion == replay.Version.PlayVersion &&
+        Confirms(confirmation, [(int)step.Rejection], step.Events.Select(FromReplay), step.State.Digest, sequence);
 }
-
-// 批次确认只带确认点和摘要，不带状态字节（#531）。摘要覆盖玩法版本、确认序号和全部状态字节，与预期状态在同一序号上的摘要相等即状态相同。
-static bool ConfirmedAs(CSMergeSnapshot? snapshot, string digest, long sequence)
-    => snapshot is { State: null or { Length: 0 } } && snapshot.ConfirmedSequence == sequence && snapshot.Digest == digest;
 
 // 本地按状态字节算出某个确认序号上的摘要。
 string DigestOf(byte[] state, long sequence) => MergeGame.Restore(rules, state).ComputeStateDigest(sequence);
@@ -836,16 +737,6 @@ string DigestOf(byte[] state, long sequence) => MergeGame.Restore(rules, state).
 static bool StateMatches(CSMergeSnapshot? snapshot, ReplayState expected, long sequence)
     => snapshot != null && snapshot.ConfirmedSequence == sequence && snapshot.State != null &&
         Convert.ToBase64String(snapshot.State) == expected.Saved && snapshot.Digest == expected.Digest;
-
-// 事件统一转换成共享玩法的 MergeEvent（值相等）再按顺序比较，长度不同也判为不等。
-static bool SameEvents(IEnumerable<CSMergeEvent> actual, IEnumerable<MergeEvent> expected)
-    => actual.Select(FromWire).SequenceEqual(expected);
-
-static MergeEvent FromWire(CSMergeEvent item)
-    => new((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value);
-
-static MergeEvent FromReplay(ReplayEvent item)
-    => new(item.Kind, item.Source, item.Target, item.Piece, item.Value);
 
 static void Require(bool condition, string check)
 {

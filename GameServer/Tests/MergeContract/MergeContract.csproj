@@ -11,5 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Server/Hotfix/Hotfix.csproj" />
     <Compile Include="../MergeAuthority/MergeContractFixture.cs" Link="MergeContractFixture.cs" />
+    <!-- 客户端版本裁决：与服务端处置配对核对（MergeVersionCases）。 -->
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeVersionCheck.cs" Link="MergeVersionCheck.cs" />
   </ItemGroup>
 </Project>
