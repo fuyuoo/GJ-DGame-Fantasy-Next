@@ -40,9 +40,15 @@ public sealed class G2Game_MergeSettleRequestHandler : PeerRPC<Scene, G2Game_Mer
             var claim = request.State;
             long generation = claim?.Target?.Generation ?? 0;
             var batch = gameplay.Batch;
-            if (generation > 0 && generation != batch?.Id &&
-                await database.QueryObject<MergeSwitchBatch>(generation) is { State: MergeBatchState.Cancelled or MergeBatchState.Effective } ended)
-                batch = ended;
+            if (generation > 0 && generation != batch?.Id)
+            {
+                if (await database.QueryObject<MergeSwitchBatch>(generation) is { State: MergeBatchState.Cancelled or MergeBatchState.Effective } ended)
+                    batch = ended;
+                // 生效之后又激活了修复或重新部署，开局回包里的代次就不是哪一批的。还在旧规则上的客户端按它的规则参加过的那一批答，没参加过的按最近生效的一批。
+                else if (gameplay.Effective is { } effective && claim!.PlayVersion != gameplay.Route.Current.PlayVersion)
+                    batch = save.Switch is { } own && own.Generation != effective.Id && own.PlayVersion == claim.PlayVersion &&
+                        await database.QueryObject<MergeSwitchBatch>(own.Generation) is { State: MergeBatchState.Effective } joined ? joined : effective;
+            }
             if (batch == null)
                 return;
             // 当前规则执行不了的存档（放行中，或还停在旧规则）只能按记录答复已结束的批次，摘要取最后一条回执。

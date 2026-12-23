@@ -68,6 +68,8 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
             await RevokedWhileReleasing();
             await Upgraded();
             await Replayed();
+            await AskedWithALaterGeneration();
+            await WithdrawnTwice();
             await Withdrawn();
             await Irreversible();
             await WriteFailures();
