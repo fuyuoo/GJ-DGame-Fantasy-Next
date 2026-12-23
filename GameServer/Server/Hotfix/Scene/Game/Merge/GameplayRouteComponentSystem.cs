@@ -16,6 +16,17 @@ public sealed class GameplayRouteComponentDestroySystem : DestroySystem<Gameplay
     protected override void Destroy(GameplayRouteComponent self)
     {
         self.Scene.TimerScheduler.Remove(ref self.TimerId);
+        // 对象池会把这个实例原样给下一个 Scene。
+        self.Route = null!;
+        self.Home = null;
+        self.Busy = false;
+        self.CollectionsLeft = 0;
+        self.Batch = null;
+        self.Effective = null;
+        self.Frozen = false;
+        self.RecheckAt = null;
+        self.RenotifyAt = 0;
+        self.TargetProblem = null;
     }
 }
 
@@ -45,7 +56,8 @@ public sealed record GameplayReply(string Outcome, string Message, int Code = Ga
 /// <summary>
 /// 二合玩法的同进程切换：启动时按激活指针装回版本，运行中定时读本机运维命令（<see cref="GameplayHome"/>）。
 /// 换规则的批次见 <see cref="MergeSwitchBatchSystem"/>。激活和撤回只换同 PlayVersion 的实现：准入 → 逐个恢复现有存档 → 写指针 → 换路由，任一步失败路由不变。
-/// 读文件、验签、装载和存档比对都与 Scene 无关，放到线程池执行，不占 Scene 线程；路由只在 Scene 线程上改。
+/// 激活、撤回和规则切换里的验签、装载、写指针和逐份核对存档放到线程池，不占 Scene 线程；启动时的装载、每轮扫描命令目录、读命令、
+/// 写结果，以及补完和开局时按单份存档的恢复与比对，都在 Scene 线程上。路由只在 Scene 线程上改。
 /// </summary>
 public static class GameplayRouteComponentSystem
 {
@@ -179,8 +191,16 @@ public static class GameplayRouteComponentSystem
         {
             self.Reclaim();
             await self.CheckBatch();
-            foreach (var id in self.Home!.PendingCommands())
-                self.Home.WriteResult(id, await self.Run(id));
+            if (self.IsDisposed)
+                return;
+            // 执行途中组件可能已销毁，剩下的命令留给重启之后。
+            var home = self.Home!;
+            foreach (var id in home.PendingCommands())
+            {
+                home.WriteResult(id, await self.Run(id));
+                if (self.IsDisposed)
+                    return;
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -188,7 +208,9 @@ public static class GameplayRouteComponentSystem
         }
         finally
         {
-            self.Busy = false;
+            // 已销毁的实例可能归了别的 Scene。
+            if (!self.IsDisposed)
+                self.Busy = false;
         }
     }
 
