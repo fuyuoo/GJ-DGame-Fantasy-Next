@@ -302,6 +302,22 @@ class GateDelegatesTests(GateTestCase):
         self.assertEqual(run.args[run.args.index("--timeout") + 1], str(rules["editModeDeadlineSeconds"]))
         self.assertEqual(run.timeout, rules["editModeDeadlineSeconds"] + margin)
 
+    def test_online_step_reports_its_deadline_and_warns_above_80_percent(self):
+        self.write_rules(onlineDeadlineSeconds=100)
+        for seconds, warns in ((80, False), (81, True)):
+            with self.subTest(seconds):
+                now = [0.0]
+
+                def online(run):
+                    now[0] += seconds
+                    return 0, "Unity 联机验收通过：36/36\n"
+                with mock.patch.object(gate, "time", types.SimpleNamespace(monotonic=lambda: now[0])):
+                    result = self.gate(**{f"{ONLINE} SkipCompile": online})
+                online_result = result.steps["unity-playmode-online"]["result"]
+                self.assertEqual((online_result["seconds"], online_result["deadlineSeconds"]), (seconds, 100))
+                self.assertEqual("warning" in online_result, warns)
+                self.assertNotIn("deadlineSeconds", result.steps["unity-editmode"]["result"])
+
     def test_blocked_precheck_skips_the_editmode_run(self):
         result = self.gate(**{f"{ONLINE} PrecheckOnly": (2, "运行目录：D:/x\nblocked: [预检] 已有 Unity 测试在运行\n")})
         self.assertEqual(self.status(result, *gate.UNITY_STEPS), ["passed", "blocked", "passed"])

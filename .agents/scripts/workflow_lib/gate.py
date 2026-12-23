@@ -20,6 +20,7 @@ WORKSPACE_STEP = "unity-workspace"
 REUSABLE_STEPS = ("server-solution-build", *UNITY_STEPS, WORKSPACE_STEP)
 # 门槛从联机脚本的规则文件里读的期限与进程余量（秒）；其余规则只有脚本用。
 RULE_KEYS = ("compileDeadlineSeconds", "editModeDeadlineSeconds", "onlineDeadlineSeconds", "processMarginSeconds")
+DEADLINE_WARNING_RATIO = 0.8  # 联机步骤用时超过期限的这个比例就在结果里提醒
 NO_DATA = "无数据"
 
 
@@ -184,8 +185,14 @@ class UnityEditor:
         directory = self.run.context.runs / f"merge-authority-{uuid.uuid4().hex}"
         started = time.monotonic()
         def fields():
-            return {"mode": mode, **script_diagnostics(directory), "runDirectory": str(directory),
-                    "seconds": elapsed(started)}
+            seconds = elapsed(started)
+            data = {"mode": mode, **script_diagnostics(directory), "runDirectory": str(directory), "seconds": seconds}
+            if mode == SCRIPT_MODES["unity-playmode-online"]:
+                data["deadlineSeconds"] = deadline
+                if seconds > deadline * DEADLINE_WARNING_RATIO:
+                    data["warning"] = (f"用时 {seconds} 秒，超过期限 {deadline} 秒的 {DEADLINE_WARNING_RATIO:.0%}；"
+                                       f"调大 {EDITOR_RULES.as_posix()} 的 onlineDeadlineSeconds 或缩短用例")
+            return data
 
         try:
             completed = self.run.execute(
