@@ -16,6 +16,8 @@ namespace GameLogic
         /// 开始播放一条事件的表现，立即返回。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
         /// 之后可以继续播收尾动画；播完调用 <paramref name="complete"/>，参数为是否出错。两个回调都可以在本方法返回前同步调用。
         /// 取消后尽快结束，回调调不调都会被忽略。
+        /// 产物出现（<see cref="MergeEventKind.PieceSpawned"/>）和发射器耗尽换棋（<see cref="MergeEventKind.EmitterDepleted"/>）落地就是播完：
+        /// 排在最后时落地即解锁格子，<paramref name="land"/> 之后要在同一次调用里 <paramref name="complete"/>，不能再等收尾动画。
         /// 换天（<see cref="MergeEventKind.DayAdvanced"/>，奖励弹窗）的 <paramref name="land"/> 是“放行”：玩家点下领取时调用，
         /// 队列在这次调用里起播这条指令的其余全部事件（日奖励收益、经营日遮罩）；没放行就 <paramref name="complete"/> 视为放行加播完。
         /// 换天的显示变化不随它落地：换天与其余事件全部播完后队列再请求 <see cref="PlayNewDay"/>，回报完成才生效。
@@ -1091,7 +1093,7 @@ namespace GameLogic
         /// </summary>
         public bool CanMerge(int source, int target)
         {
-            if (!CanInteract || m_queue.IsLocked(source) || m_queue.IsLocked(target))
+            if (!CanInteract || AnyLocked(source, target))
                 return false;
 
             var key = (m_session.State, m_session.LogicalTime, source);
@@ -1101,12 +1103,14 @@ namespace GameLogic
                 m_judged.Clear();
             }
             if (!m_judged.TryGetValue(target, out bool merges))
-                m_judged[target] = merges = MergeCellAccess.CanMerge(m_session.Rules, m_session.Project(), source, target);
+                m_judged[target] = merges = Merges(m_session.Project(), source, target);
             return merges;
         }
 
+        private bool AnyLocked(int source, int target) => m_queue.IsLocked(source) || m_queue.IsLocked(target);
+
         /// <summary>在已投影的状态 <paramref name="now"/> 上判定 <see cref="CanMerge"/>（不含可操作）；吸引一次检查的全部配对共用同一个投影。</summary>
-        private bool Merges(IMergeQuery now, int source, int target) => !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&
+        private bool Merges(IMergeQuery now, int source, int target) => !AnyLocked(source, target) &&
             MergeCellAccess.CanMerge(m_session.Rules, now, source, target);
 
         /// <summary>提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。</summary>

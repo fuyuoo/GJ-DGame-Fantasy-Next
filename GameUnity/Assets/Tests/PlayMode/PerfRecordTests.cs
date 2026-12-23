@@ -17,7 +17,6 @@ using UnityEngine.UI;
 using static OfflineMergeBoardTests;
 using Debug = UnityEngine.Debug;
 using Is = UnityEngine.TestTools.Constraints.Is;
-using Object = UnityEngine.Object;
 
 /// <summary>
 /// 性能记录按钮的端到端（spec #530，票 #534）：从 GM 命令走到结果页，中途退出，量得准，自身开销。
@@ -312,33 +311,20 @@ public sealed class PerfRecordTests
         var language = GameModule.LocalizationModule.CurrentLanguage;
         try
         {
-            foreach (var size in s_boardScreens)
-            {
-                var target = new RenderTexture(size.x, size.y, 24) { name = $"perf-{size.x}x{size.y}" };
-                var cameras = Camera.allCameras;
-                try
-                {
-                    foreach (var camera in cameras)
-                        camera.targetTexture = target;
-                    yield return null;
-                    foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
-                    {
-                        GameModule.LocalizationModule.SetLanguage(locale);
-                        yield return OnBoard(Short(idle: 30), (session, _) => Fits(session, target, $"{target.name}-{locale}"));
-                    }
-                }
-                finally
-                {
-                    foreach (var camera in cameras.Where(camera => camera != null))
-                        camera.targetTexture = null;
-                    target.Release();
-                    Object.Destroy(target);
-                }
-            }
+            yield return OnEveryScreen("perf", FitsBothLanguages);
         }
         finally
         {
             GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
+    private static IEnumerator FitsBothLanguages(RenderTexture target)
+    {
+        foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+        {
+            GameModule.LocalizationModule.SetLanguage(locale);
+            yield return OnBoard(Short(idle: 30), (session, _) => Fits(session, target, $"{target.name}-{locale}"));
         }
     }
 

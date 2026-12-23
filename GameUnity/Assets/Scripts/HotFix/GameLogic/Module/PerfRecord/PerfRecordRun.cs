@@ -89,7 +89,7 @@ namespace GameLogic
 
         internal void Tick()
         {
-            // 监听是下一帧才挂上的，可能晚于还原。
+            // 监听是异步挂上的，可能晚于还原。
             if (m_released)
             {
                 DGame.Utility.UnityUtil.RemoveUpdateListener(Tick);
