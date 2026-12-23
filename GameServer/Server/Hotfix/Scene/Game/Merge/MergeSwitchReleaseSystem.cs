@@ -88,7 +88,7 @@ public static class MergeSwitchReleaseSystem
         catch (Exception error)
         {
             MergePlayLoader.Unload(next.Play);
-            if (committing && error is MongoException or TimeoutException)
+            if (committing)
                 return Interrupted(batch, "提交那次写库报错，是否已放行以数据库为准", error);
             self.Frozen = false;
             self.RequestCheck();
@@ -99,9 +99,9 @@ public static class MergeSwitchReleaseSystem
         {
             return new GameplayReply("effective", await self.Complete(batch, next));
         }
-        catch (Exception error) when (error is MongoException or TimeoutException || GameplayRouteComponentSystem.Unavailable(error))
+        catch (Exception error)
         {
-            self.RecheckAt = TimeHelper.Now + MergeSwitchBatchSystem.RetryMilliseconds;
+            // 已经提交，什么失败都不能报成没有放行。
             return Interrupted(batch, "已放行，补完中断", error);
         }
 
@@ -179,6 +179,8 @@ public static class MergeSwitchReleaseSystem
     internal static async FTask<string> Complete(this GameplayRouteComponent self, MergeSwitchBatch batch, GameplayVersion? loaded = null)
     {
         var home = self.Home ?? throw new InvalidDataException($"代次 {batch.Id} 已放行还没补完，须绑定 {GameplayRouteComponentSystem.RootVariable}");
+        // 先约好下一次：中途不管抛什么都会再来，不会一直冻结着。
+        self.RecheckAt = TimeHelper.Now + MergeSwitchBatchSystem.RetryMilliseconds;
         var database = self.Scene.World.Database;
         var route = self.Route;
         bool routed = route != null && route.Current.Generation == batch.Id;
