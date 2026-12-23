@@ -78,7 +78,7 @@ public static class MergeSwitchDrill
         var target = InnerMergeVersionTarget.Create();
         target.PlayVersion = MergeExecution.PlayVersion;
         target.ReleaseId = loadedRelease;
-        target.Generation = MergeVersionPolicy.SwitchDrill;
+        target.Generation = MergeVersionPolicy.Deployed.SwitchDrill;
         target.Action = (int)MergeVersionAction.Continue;
 
         var state = InnerMergeSwitchState.Create();

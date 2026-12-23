@@ -22,7 +22,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
     {
         response.PlayVersion = MergeExecution.PlayVersion;
         // 先协商再读档：错版、协议不合或宿主过旧都不建分支、不下发快照、不写档。
-        response.Target = MergeVersionPolicy.Target(MergeExecution.PlayVersion, request);
+        response.Target = MergeVersionPolicy.Target(MergeVersionPolicy.Deployed, MergeExecution.PlayVersion, request);
         if (response.Target.Action != (int)MergeVersionAction.Continue)
         {
             response.Status = (int)MergePlayStatus.VersionMismatch;
@@ -75,7 +75,7 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
                 await Submit(database, stored.Data, request, response);
             }
 
-            if (request.Open && response.Status == (int)MergePlayStatus.Success && MergeVersionPolicy.SwitchDrill > 0)
+            if (request.Open && response.Status == (int)MergePlayStatus.Success && MergeVersionPolicy.Deployed.SwitchDrill > 0)
                 MergeSwitchDrill.Announce(scene, request, response);
         }
         catch (Exception error) when (error is MongoException or BsonSerializationException or TimeoutException or ArgumentException or InvalidDataException)

@@ -28,20 +28,19 @@ public static class MergeVersionPolicy
 
     private static readonly Lazy<Binding> s_binding = new(() => Read(Environment.GetEnvironmentVariable));
 
-    private sealed record Binding(string TargetRelease, long Generation, Version? MinHost, long SwitchDrill, IReadOnlyList<string> Problems);
+    /// <summary>一份部署绑定。</summary>
+    /// <param name="SwitchDrill">演练切换通知的代次；未绑定为 0，不发通知。</param>
+    /// <param name="Problems">绑定的格式问题，供启动就绪检查报出；为空才可就绪。</param>
+    public sealed record Binding(string TargetRelease, long Generation, Version? MinHost, long SwitchDrill, IReadOnlyList<string> Problems);
 
-    /// <summary>部署绑定的格式问题，供启动就绪检查报出；为空才可就绪。</summary>
-    public static IReadOnlyList<string> Problems => s_binding.Value.Problems;
-
-    /// <summary>演练切换通知的代次；未绑定为 0，不发通知。</summary>
-    public static long SwitchDrill => s_binding.Value.SwitchDrill;
+    /// <summary>本进程的部署绑定，取自环境变量，首次使用时读一次。</summary>
+    public static Binding Deployed => s_binding.Value;
 
     /// <summary>
     /// 本次请求的目标与处置。开局另查宿主和协议；批次只比较玩法版本（开局时已协商过宿主与协议）。
     /// </summary>
-    public static InnerMergeVersionTarget Target(string playVersion, G2Game_MergeRequest request)
+    public static InnerMergeVersionTarget Target(Binding binding, string playVersion, G2Game_MergeRequest request)
     {
-        var binding = s_binding.Value;
         var target = InnerMergeVersionTarget.Create();
         target.PlayVersion = playVersion;
         target.ReleaseId = binding.TargetRelease;
@@ -61,7 +60,8 @@ public static class MergeVersionPolicy
         return MergeVersionAction.Continue;
     }
 
-    private static Binding Read(Func<string, string?> read)
+    /// <summary>按变量名取值读出绑定；没有设置的变量由 <paramref name="read"/> 返回 null。</summary>
+    public static Binding Read(Func<string, string?> read)
     {
         var problems = new List<string>();
         long Positive(string name)
