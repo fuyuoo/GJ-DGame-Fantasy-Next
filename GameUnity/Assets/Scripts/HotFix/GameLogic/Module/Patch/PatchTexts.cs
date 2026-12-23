@@ -25,13 +25,17 @@ namespace GameLogic
         public const int SWITCH_CANCELLED = 51000444;
         public const int SWITCH_INVITE_REVOKED = 51000445;
         public const int CANDIDATE_READY = 51000446;
+        /// <summary>按权威恢复结清、本机没有积压，等待整批放行（#301）。</summary>
+        public const int RECOVERED_AWAIT_BATCH = 51000447;
+        /// <summary>棋盘页的恢复提示：未同步的操作已丢弃，要重做。</summary>
+        private const int RESTORED_REPLAY = 51000036;
 
         public static readonly int[] Status =
         {
             VERSION_UNKNOWN, RECONNECT_KEPT, SETTLE_WAITING, SETTLED_AWAIT_BATCH, UPDATE_RELOGIN, UPGRADE_HOST,
             DOWNLOAD_FAILED, VERIFY_FAILED, REVERTED_PREVIOUS, REVERTED_BUILT_IN, GM_SAVE_OTHER_VERSION,
             GM_SAVE_UNREADABLE, GM_SAVE_CONFIRM_SEPARATE, GM_SAVE_SEPARATE, SWITCH_CANCELLED, SWITCH_INVITE_REVOKED,
-            CANDIDATE_READY
+            CANDIDATE_READY, RECOVERED_AWAIT_BATCH
         };
 
         /// <summary>内测演练甲版：随冻结包内置，登录页公告按钮一次展开。</summary>
@@ -40,6 +44,19 @@ namespace GameLogic
         /// <summary>内测演练乙版：随补丁投放，同一按钮分步显示。</summary>
         public static readonly NoticeDrill BuildB =
             new NoticeDrill("B", 51000452, new[] { 51000453, 51000454, 51000455 }, 51000456, 51000457);
+
+        /// <summary>
+        /// 规则切换让棋盘停下时要显示的文本，一条一行，登录页和棋盘页共用。有操作作废时先说要重做，再说下一步 <paramref name="next"/>；
+        /// 本机没有积压、说不准有没有丢，又在等整批放行时，两句合成一句。
+        /// </summary>
+        public static int[] SwitchLines(IMergeBoardSession session, int next)
+        {
+            if (!session.SwitchPaused || session.NeedsReplay != true)
+                return new[] { next };
+            if (next == SETTLED_AWAIT_BATCH && !session.DroppedPending)
+                return new[] { RECOVERED_AWAIT_BATCH };
+            return new[] { RESTORED_REPLAY, next };
+        }
     }
 
     /// <summary>一组内测演练公告内容。步骤计数和下一步按钮只有分步显示时才有，一次展开时为 0。</summary>

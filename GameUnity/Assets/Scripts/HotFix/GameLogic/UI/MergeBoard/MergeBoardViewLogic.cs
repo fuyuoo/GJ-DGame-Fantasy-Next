@@ -1302,8 +1302,7 @@ namespace GameLogic
             _ => m_session.Notice ?? m_notice
         };
 
-        /// <summary>规则切换中没能结清的操作作废了，先说明要重做，再说下一步。</summary>
-        private string SwitchText(int text) => m_session.SwitchPaused && m_session.NeedsReplay == true
-            ? $"{m_texts.Text(TEXT_RESTORED_REPLAY)}\n{m_texts.Text(text)}" : m_texts.Text(text);
+        private string SwitchText(int next) =>
+            string.Join("\n", Array.ConvertAll(PatchTexts.SwitchLines(m_session, next), text => m_texts.Text(text)));
     }
 }

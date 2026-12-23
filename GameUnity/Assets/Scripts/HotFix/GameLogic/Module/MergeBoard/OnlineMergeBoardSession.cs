@@ -62,6 +62,7 @@ namespace GameLogic
         public bool SyncDelayed => Status == EMergeSessionStatus.Ready &&
             m_syncWait.Exceeds(TbFuncParamConfig.SyncHintDelay / 1000.0, UnityEngine.Time.realtimeSinceStartupAsDouble);
         public bool? NeedsReplay { get; private set; } = false;
+        public bool DroppedPending { get; private set; }
         public MergeSavedProgress? SavedProgress { get; private set; }
         public string Notice => null;
         public bool SkipBubbleConfirmation { get; set; }
@@ -475,7 +476,7 @@ namespace GameLogic
                     SavedProgress = new MergeSavedProgress(resumed: true, m_ledger.PendingCount);
             }
             OnBacklogChanged();
-            NeedsReplay = needsReplay;
+            NeedsReplay = DroppedPending = needsReplay;
             // 每次打开玩法都用服务器时间重新对时，之后的指令时间从这里按本机单调时钟前进。
             m_clock.Anchor(response.ServerTime, latest);
             m_branch = response.Branch;

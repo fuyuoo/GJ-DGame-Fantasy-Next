@@ -27,7 +27,6 @@ namespace GameLogic
         private const uint TEXT_WRONG_ACCOUNT = 51000400;
         private const uint TEXT_LOGIN_EXPIRED = 51000235;
         private const uint TEXT_BOARD_SYNC_FAILED = 51000236;
-        private const int TEXT_RESTORED_REPLAY = 51000036;
         private const uint TEXT_LOGIN_TIMEOUT = 51000402;
 
         /// <summary>登录一步（连接、发一次请求、等回包）的结果。</summary>
@@ -321,10 +320,10 @@ namespace GameLogic
                         EMergeSessionStatus.VersionUnknown or EMergeSessionStatus.ReconnectRequired => PatchTexts.VERSION_UNKNOWN,
                         _ => TEXT_BOARD_SYNC_FAILED
                     };
-                    bool redo = board.SwitchPaused && board.NeedsReplay == true;
+                    var lines = PatchTexts.SwitchLines(board, (int)reason);
                     GameModule.ResetOnlineMergeBoard();
                     GameClient.Instance.Disconnect();
-                    GameModule.UIModule.ShowTipsUI(redo ? $"{G.R(TEXT_RESTORED_REPLAY)}\n{G.R((int)reason)}" : G.R((int)reason));
+                    GameModule.UIModule.ShowTipsUI(string.Join("\n", Array.ConvertAll(lines, text => G.R(text))));
                 }
             }
             finally

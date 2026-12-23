@@ -96,7 +96,7 @@ namespace GameLogic
 
             m_coldEntry = login;
             if (!login)
-                NeedsReplay = false;
+                NeedsReplay = DroppedPending = false;
             SetStatus(Status);
             RunSettle().Coroutine();
         }
@@ -135,6 +135,7 @@ namespace GameLogic
             bool dropped = m_ledger.Close(ruling.ConfirmedSequence, ruling.ConfirmedDigest);
             m_branchClosed = true;
             NeedsReplay = ruling.Lost || dropped || before != EMergeSwitchPhase.None && NeedsReplay == true;
+            DroppedPending = dropped || before != EMergeSwitchPhase.None && DroppedPending;
             OnBacklogChanged();
             if (dropped)
             {
@@ -155,6 +156,8 @@ namespace GameLogic
         /// </summary>
         private async FTask ResolveClosedAsync(EMergeVersionVerdict verdict, MergeSwitchTarget target, bool recovering)
         {
+            // 本机有积压文件却用不上（玩法版本不同或损坏）：里面的操作也作废了。
+            bool unusable = false;
             if (!recovering)
             {
                 m_coldEntry = true;
@@ -164,6 +167,7 @@ namespace GameLogic
                     return;
                 if (saved?.Backlog != null)
                     m_ledger.Resume(saved.Value.Backlog);
+                unusable = saved is { Backlog: null };
             }
             if (verdict == EMergeVersionVerdict.UpdateRelogin && m_ledger.PendingCount == 0)
             {
@@ -181,6 +185,7 @@ namespace GameLogic
             {
                 case MergeSettleDisposition.SettledAwaitBatch or MergeSettleDisposition.TargetEffective when SwitchPaused:
                     m_lost = m_lostShown = false;
+                    DroppedPending |= unusable;
                     SetStatus(ClosedStatus);
                     RunSettle().Coroutine();
                     break;

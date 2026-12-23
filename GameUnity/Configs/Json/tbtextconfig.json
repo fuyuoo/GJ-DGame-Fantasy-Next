@@ -4075,6 +4075,14 @@
     ]
   },
   {
+    "ID": 51000447,
+    "ArgNum": 0,
+    "Content": [
+      "已恢复服务器进度，如有未同步的操作请重做，等待新版本开放",
+      "Server progress restored. Please redo any unsynced actions. Waiting for the new version to open."
+    ]
+  },
+  {
     "ID": 51000600,
     "ArgNum": 0,
     "Content": [

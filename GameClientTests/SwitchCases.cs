@@ -18,6 +18,7 @@ internal static class SwitchCases
         (nameof(LedgerDropsWhatWasNotSettledWhenClosing), LedgerDropsWhatWasNotSettledWhenClosing),
         (nameof(LedgerClosesOnADifferentDigest), LedgerClosesOnADifferentDigest),
         (nameof(SwitchPausesPlayerAndIdleCommands), SwitchPausesPlayerAndIdleCommands),
+        (nameof(SwitchAsksForRedoOnlyWhenSomethingWasDropped), SwitchAsksForRedoOnlyWhenSomethingWasDropped),
         (nameof(SwitchStatusLinesNameEachPhase), SwitchStatusLinesNameEachPhase)
     ];
 
@@ -162,12 +163,35 @@ internal static class SwitchCases
         }
     }
 
+    /// <summary>
+    /// 按权威恢复结清、等待整批时：本机确实丢了积压才说要重做，没有积压的只有一句；整批生效后不分这两种。登录页和棋盘页用同一处判断。
+    /// </summary>
+    private static void SwitchAsksForRedoOnlyWhenSomethingWasDropped()
+    {
+        foreach (var (next, replay, dropped, expected) in new[]
+                 {
+                     (PatchTexts.SETTLED_AWAIT_BATCH, false, false, new[] { PatchTexts.SETTLED_AWAIT_BATCH }),
+                     (PatchTexts.SETTLED_AWAIT_BATCH, true, false, [51000447]),
+                     (PatchTexts.SETTLED_AWAIT_BATCH, true, true, [51000036, PatchTexts.SETTLED_AWAIT_BATCH]),
+                     (PatchTexts.UPDATE_RELOGIN, true, false, [51000036, PatchTexts.UPDATE_RELOGIN]),
+                     (PatchTexts.UPDATE_RELOGIN, true, true, [51000036, PatchTexts.UPDATE_RELOGIN])
+                 })
+        {
+            var board = new Board(ControlledRules.Build(2, "11B 0E"));
+            (board.Session.SwitchPaused, board.Session.CanSubmit) = (true, false);
+            (board.Session.NeedsReplay, board.Session.DroppedPending) = (replay, dropped);
+            board.Session.Status = next == PatchTexts.UPDATE_RELOGIN ? EMergeSessionStatus.UpdateRequired : EMergeSessionStatus.SwitchSettled;
+            Check.Sequence(expected, PatchTexts.SwitchLines(board.Session, next), $"{next}，重做 {replay}，丢了积压 {dropped}");
+            board.Logic.OnBoardChanged(board.Session);
+            Check.Equal(string.Join("\n", expected.Select(text => $"#{text}")), board.View.Data.Description, $"棋盘页：{next}，重做 {replay}，丢了积压 {dropped}");
+        }
+    }
+
     private static void SwitchStatusLinesNameEachPhase()
     {
         var board = new Board(ControlledRules.Build(2, "11B 0E"));
         board.Session.SwitchPaused = true;
         board.Session.CanSubmit = false;
-        const string redo = "#51000036\n";
         foreach (var (status, pending, replay, expected) in new[]
                  {
                      (EMergeSessionStatus.Ready, 2, false, $"#{PatchTexts.SETTLE_WAITING}"),
@@ -175,9 +199,7 @@ internal static class SwitchCases
                      (EMergeSessionStatus.RecoveryFailed, 2, false, $"#{PatchTexts.RECONNECT_KEPT}(2)"),
                      (EMergeSessionStatus.Disconnected, 0, false, "#51000034(0)"),
                      (EMergeSessionStatus.SwitchSettled, 0, false, $"#{PatchTexts.SETTLED_AWAIT_BATCH}"),
-                     (EMergeSessionStatus.SwitchSettled, 0, true, $"{redo}#{PatchTexts.SETTLED_AWAIT_BATCH}"),
-                     (EMergeSessionStatus.UpdateRequired, 0, false, $"#{PatchTexts.UPDATE_RELOGIN}"),
-                     (EMergeSessionStatus.UpdateRequired, 0, true, $"{redo}#{PatchTexts.UPDATE_RELOGIN}")
+                     (EMergeSessionStatus.UpdateRequired, 0, false, $"#{PatchTexts.UPDATE_RELOGIN}")
                  })
         {
             (board.Session.Status, board.Session.PendingCount, board.Session.NeedsReplay) = (status, pending, replay);

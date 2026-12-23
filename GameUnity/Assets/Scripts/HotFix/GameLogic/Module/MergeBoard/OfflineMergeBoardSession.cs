@@ -39,6 +39,7 @@ namespace GameLogic
         public bool SyncDelayed => false;
         public bool SwitchPaused => false;
         public bool? NeedsReplay => null;
+        public bool DroppedPending => false;
         public MergeSavedProgress? SavedProgress => null;
 
         /// <summary>本玩法版本的槽位文件。</summary>

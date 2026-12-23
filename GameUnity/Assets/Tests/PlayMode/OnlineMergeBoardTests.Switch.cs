@@ -195,6 +195,10 @@ public sealed partial class OnlineMergeBoardTests
         online.BoardSession.Status == EMergeSessionStatus.SwitchSettled && Feedback() == SwitchText(PatchTexts.SETTLED_AWAIT_BATCH, redo),
         redo ? "旧分支按权威恢复关闭，提示重做" : "旧分支已结清，等待整批", 40);
 
+    private static IEnumerator WaitForRecovered(OnlineFixture online) => WaitFor(() =>
+        online.BoardSession.Status == EMergeSessionStatus.SwitchSettled && Feedback() == G.R(PatchTexts.RECOVERED_AWAIT_BATCH),
+        "旧分支按权威恢复关闭，本机没有积压，只显示一句", 40);
+
     private static string SwitchText(int text, bool redo) => redo ? $"{G.R(TEXT_REDO)}\n{G.R(text)}" : G.R(text);
 
     /// <summary>暂停时拖拽和会话提交都不生效，一段时间内也没有自动操作。</summary>
@@ -552,7 +556,7 @@ public sealed partial class OnlineMergeBoardTests
     }
 
     /// <summary>
-    /// 换规则途中没有积压的冷登录：服务器不能确定有没有丢操作，按权威恢复关闭旧分支，明确提示重做。
+    /// 换规则途中没有积压的冷登录：服务器不能确定有没有丢操作，按权威恢复关闭旧分支，提示如有未同步的操作请重做。
     /// </summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator SwitchColdLoginWithoutABacklogIsToldToRedo() =>
@@ -567,13 +571,13 @@ public sealed partial class OnlineMergeBoardTests
         yield return ReturnToLogin();
         yield return gameplay.Begin(online);
         yield return online.Relogin();
-        yield return WaitForSettled(online, redo: true);
+        yield return WaitForRecovered(online);
         yield return CaptureSettled("switch-recovered");
         AssertSameState(before, online.BoardSession.State, "进度是服务器的，没有重复发奖");
         Assert.That((online.Receipts[0].Entry, online.Receipts[0].Pending), Is.EqualTo((MergeSwitchEntry.ColdLogin, false)));
     }
 
-    /// <summary>冷登录结清后、整批放行前再登录：提示重做并等待，不开放棋盘。</summary>
+    /// <summary>冷登录结清后、整批放行前再登录：登录页给出和棋盘页同样的一句，不开放棋盘。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator SwitchLoginWhileWaitingKeepsTheBoardClosed() =>
         Run(PlayOnline(online => Switching(online, gameplay => LoginWhileWaiting(online, gameplay))));
@@ -583,7 +587,7 @@ public sealed partial class OnlineMergeBoardTests
         yield return RecoverColdLogin(online, gameplay);
         yield return ReturnToLogin();
         yield return online.SignIn();
-        yield return WaitFor(() => TipText() == SwitchText(PatchTexts.SETTLED_AWAIT_BATCH, redo: true), "再登录时提示重做并等待", 15);
+        yield return WaitFor(() => TipText() == G.R(PatchTexts.RECOVERED_AWAIT_BATCH), "再登录时说明已恢复、等待新版本", 15);
         yield return Capture("switch-login-waiting");
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, "没有分支，不开放棋盘");
     }

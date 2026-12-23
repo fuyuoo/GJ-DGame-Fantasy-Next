@@ -71,6 +71,8 @@ namespace GameLogic
         bool SwitchPaused { get; }
         /// <summary>最近一次恢复或规则切换的结清是否丢掉了未确认的操作，需要玩家重做；恢复后不需要提示的会话为空。</summary>
         bool? NeedsReplay { get; }
+        /// <summary><see cref="NeedsReplay"/> 为真时，本机是否确实丢弃了操作；为假是服务器按权威恢复结清、本机没有积压，说不准有没有丢。</summary>
+        bool DroppedPending { get; }
         /// <summary>登录时核对上次没同步完的操作的结果，棋盘打开时提示；没有这样的操作时为空。</summary>
         MergeSavedProgress? SavedProgress { get; }
         /// <summary>会话自己要显示的一句提示（读档、保存、清空的结果）；没有时为空。</summary>
