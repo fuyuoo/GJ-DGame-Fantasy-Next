@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from workflow_testing import MAIN_ENV, REPO, TempProjectTestCase, git_worktree, write_files
-from workflow_lib import core, gate, worktree_env
+from workflow_lib import core, gate, host, worktree_env
 
 REAL_EXECUTE = core.Run.execute
 EDITOR_ASSEMBLY = "DGame.Tooling.Editor.Tests"
@@ -117,7 +117,9 @@ class GateTestCase(TempProjectTestCase):
         tools = FakeTools(self.project_path.resolve(), diagnostics, **responses)
         output = io.StringIO()
         execute = lambda run, *args, **kwargs: tools(run, *args, **kwargs)
-        with mock.patch.object(core.Run, "execute", execute), contextlib.redirect_stdout(output):
+        snapshots = mock.Mock(side_effect=[{"cpuPercent": 1}, {"cpuPercent": 2}])
+        with mock.patch.object(core.Run, "execute", execute), mock.patch.object(host, "snapshot", snapshots), \
+                contextlib.redirect_stdout(output):
             code = workflow.main(["--project", str(self.project_path), "verify", "--profile", "gate"])
         first = output.getvalue().splitlines()[0]
         report = core.read_json(Path(first.split("：", 1)[1]) / "report.json")
@@ -149,6 +151,7 @@ class GateTests(GateTestCase):
         self.assertEqual(result.steps["unity-editmode"]["result"]["tests"], 2)
         self.assertEqual(result.steps["unity-playmode-online"]["result"]["tests"], 36)
         self.assertEqual(result.steps["unity-compile"]["result"]["codeLoadCount"], 15)
+        self.assertEqual(result.report["host"], {"start": {"cpuPercent": 1}, "end": {"cpuPercent": 2}})
 
     def test_report_json_shows_the_running_step(self):
         seen = {}
@@ -301,6 +304,22 @@ class GateDelegatesTests(GateTestCase):
         run = next(call for call in result.invocations if call.key == "test run")
         self.assertEqual(run.args[run.args.index("--timeout") + 1], str(rules["editModeDeadlineSeconds"]))
         self.assertEqual(run.timeout, rules["editModeDeadlineSeconds"] + margin)
+
+    def test_online_step_reports_its_deadline_and_warns_above_80_percent(self):
+        self.write_rules(onlineDeadlineSeconds=100)
+        for seconds, warns in ((80, False), (81, True)):
+            with self.subTest(seconds):
+                now = [0.0]
+
+                def online(run):
+                    now[0] += seconds
+                    return 0, "Unity 联机验收通过：36/36\n"
+                with mock.patch.object(gate, "time", types.SimpleNamespace(monotonic=lambda: now[0])):
+                    result = self.gate(**{f"{ONLINE} SkipCompile": online})
+                online_result = result.steps["unity-playmode-online"]["result"]
+                self.assertEqual((online_result["seconds"], online_result["deadlineSeconds"]), (seconds, 100))
+                self.assertEqual("warning" in online_result, warns)
+                self.assertNotIn("deadlineSeconds", result.steps["unity-editmode"]["result"])
 
     def test_blocked_precheck_skips_the_editmode_run(self):
         result = self.gate(**{f"{ONLINE} PrecheckOnly": (2, "运行目录：D:/x\nblocked: [预检] 已有 Unity 测试在运行\n")})
@@ -503,7 +522,7 @@ class GateReuseTests(GateTestCase):
 
 
 class UnitTestReuseTests(GateTestCase):
-    """workflow-unit-tests 的输入相对最近一次真跑没变、工作区干净时引用那一次；否则真跑。"""
+    """workflow-unit-tests 的输入相对最近一次真跑没变、也没有未提交的输入时引用那一次；否则真跑。"""
 
     LUBAN = "GameConfig/Tools/LubanTools/Luban.dll"  # 被忽略、git 看不到的输入
 
@@ -542,7 +561,7 @@ class UnitTestReuseTests(GateTestCase):
                 "reference": f"引用 {self.first.report['runId']}（{commit}）",
                 "runId": self.first.report["runId"], "commit": commit})
 
-    def test_changed_inputs_or_a_dirty_worktree_run_again(self):
+    def test_changed_or_uncommitted_inputs_run_again(self):
         for name in (".agents/tests/test_a.py", "GameConfig/luban.conf", "Tools/BuildTools/build.bat",
                      "GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1", "NewFolder/unknown.txt"):
             with self.subTest(name):
@@ -554,7 +573,19 @@ class UnitTestReuseTests(GateTestCase):
         self.assertIn("unittest", self.gate().calls)
         write_files(self.repo, {self.LUBAN: "v2\n"})
         self.assertIn("unittest", self.gate().calls)
-        write_files(self.repo, {"docs/a.md": "uncommitted\n"})
+        self.assertNotIn("unittest", self.gate().calls)
+        write_files(self.repo, {".agents/tests/test_b.py": "uncommitted\n"})
+        self.assertIn("unittest", self.gate().calls)
+        self.assertIn("unittest", self.gate().calls)  # 未提交的输入那次不能给后面引用
+
+    def test_uncommitted_files_outside_the_inputs_neither_rerun_nor_spoil_the_citation(self):
+        self.commit(".agents/tests/test_a.py")
+        write_files(self.repo, {"docs/a.md": "uncommitted\n", "GameUnity/Assets/New/临时.cs": "untracked\n"})
+        first = self.gate()
+        self.assertIn("unittest", first.calls)
+        self.assertFalse(first.report["result"]["clean"])  # 整轮引用仍要求全部干净
+        self.assertNotIn("unittest", self.gate().calls)
+        write_files(self.repo, {"GameServer/Tests/MergeAuthority/New/x.ps1": "untracked\n"})
         self.assertIn("unittest", self.gate().calls)
 
     def test_a_later_failed_run_is_not_hidden_by_an_older_pass(self):
@@ -567,10 +598,10 @@ class UnitTestReuseTests(GateTestCase):
         self.commit(".agents/tests/test_a.py")
 
         def edit(run):
-            write_files(self.repo, {"docs/a.md": "during\n"})
+            write_files(self.repo, {".agents/tests/test_a.py": "during\n"})
             return 0, "test_x (m.T.test_x) ... ok\n\nRan 1 test in 0.1s\n\nOK\n"
         self.gate(unittest=edit)
-        self.git("checkout", "docs/a.md")
+        self.git("checkout", ".agents/tests/test_a.py")
         self.assertIn("unittest", self.gate().calls)
 
 

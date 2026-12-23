@@ -103,7 +103,11 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(second.xMin - tray.xMin, Is.EqualTo(373f).Within(PSD_TOLERANCE), "托盘步距");
             }
 
-            // 角色头部（骨骼包围盒顶）、奖励条、交付按钮都在订单栏视口内，没有被裁切。
+            // 角色刚回到待机时的头部（骨骼包围盒顶）、奖励条、交付按钮都在订单栏视口内，没有被裁切。可交付时角色先笑一次，头顶更高：
+            // 等笑完、过渡结束，再过一帧网格才是待机的。待机中途头顶随呼吸起伏几个像素，不在这里量。
+            string idle = RoleOf(orderIds[0]).IdleAnimation;
+            yield return WaitFor(() => OrderRoleTrack(role) is { Loop: true, MixingFrom: null } track && track.Animation.Name == idle, "首单角色笑完回到待机");
+            yield return null;
             var head = RoleTop(role, screen);
             Assert.That(head, Is.LessThanOrEqualTo(viewport.yMax), $"{name}：角色头部 {head} 在订单栏上沿 {viewport.yMax} 之内");
             Assert.That(button.yMin, Is.GreaterThanOrEqualTo(viewport.yMin - 0.5f), $"{name}：交付按钮不被订单栏下沿裁切");

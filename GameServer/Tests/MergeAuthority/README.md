@@ -14,6 +14,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
 - **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
+- **玩法执行**：MergeContract 不起 Fantasy 和数据库，直接调服务端 `MergeExecution`，核对接受、拒绝（GM、时间超前与倒退）和不认识的指令各自的回执与状态（`MergeExecutionCases.cs`）。
+- **版本配对**：MergeContract 用一张表核对“部署绑定 × 请求 → 服务端处置 → 客户端裁决”，协议每种处置都要有对应裁决，双端协议版本相等（`MergeVersionCases.cs`）。绑定直接传入，不读环境变量；从环境变量到开局回包由重启阶段验证。
 - **认证响应**：两个阶段都不改写认证响应，逐条核对下发的区服 ID 与 Gate 地址、端口就是服务端所读配置目录里的 `TbServerConfig`。
 - **演练阶段（`-m Develop`）**：一个系统进程启动配置里的全部进程。
   - 开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件和状态摘要；完整状态字节在各次开局与续接快照上比较。
@@ -22,8 +24,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - 其中最后 8 条（含交付订单和领取日奖励）按断网积压处理：握手换支后一批补发，逐条拒绝原因、全部事件和最终状态与客户端本地预测（Headless）一致；再把同一批原样重发一次，交付和领取只结算一次。
   - 纯生产 3 个经营日（`ProductionOnlyThreeDays`）：另注册一个新账号（现有账号由演练与重启阶段占用），把它的开局存档交给 Headless（`--from-state`）跑固定时间脚本试玩 `orders-3days-fixed`，逐条提交，每条的拒绝原因、事件和状态摘要与 Headless 一致；断言指令里没有 GM 类型，3 个日奖励都领取、经营日到 4；到第 4 天（货架解锁日）后脚本再接商城结算与买货架棋子各一条，同样逐条比较。只靠发射器产出、合成、交付和换天，证明服务端权威在纯生产下与共享规则一致。全部指令取开局逻辑时间，因为服务器拒绝晚于“收到时间 + 容差”（`CommandTimeToleranceSeconds`）的逻辑时间，而原脚本每步推进 1 秒。
   - 手写签名（`HandwrittenSignature`，#438）：再注册一个账号，客户端确认账本（`MergeConfirmationLedger`）按同一份纯生产选步走到签名日，签名换成满额手写笔迹（`ScheduleInk.MaxBytes` 字节），逐批经 Gate→Game 确认，每批拒绝码与摘要和账本本地重放一致；重开后照片笔迹字节不变。输出 `写档字节：` 一行：签名那次写档和回执窗口全在签名后时的存档 BSON 字节数（从隔离 MongoDB 读），后者不超过 64 KB。另各打印一行签名前与满额签名后的 `单步确认回包字节`，都不超过 1024 且不带状态字节（#531）。最后连发 20 批、每批 64 条，打印 `整批耗时：` 一行（中位数、最大值，不设断言），写入次数等于批数。
-  - 回执与写档（`SaveCheck.Receipts`，#535）：再注册一个账号，预期由共享规则本地重放，写入次数读 MongoDB 对存档集合的写操作计数（`$collStats`）。64 条一批只写 1 次；窗口内每个序号逐个重发都得到原拒绝码、原事件和原摘要，早一个序号得到 `BranchClosed`，重发不写档；批次中途遇到缺号、不支持的指令、非法序号或已滑出窗口的序号时，前面的部分已存下，补交后每条只结算一次；临时给集合加校验规则让写档失败，整批不确认、存档逐字节不变，恢复后原序号重发成功；再用故障点（`failCommand` 加 `writeConcernError`，本脚本的 `mongod` 以 `enableTestCommands=1` 启动）模拟已写入但报错，回包同样整批不确认，原序号重发取回原结果且不再写档。
-  - 旧存档（`SaveCheck.OldSave`，#535）：把 `Fixtures/merge-save-b1690c5f.bson.gz` 换上新账号的角色 ID 写入存档集合，续接、开局、继续操作，进度与确认点不变。夹具是提交 b1690c5f 的服务端在本机隔离环境里，由手写签名用例填满回执窗口后实际写下的整份存档（每张回执带完整状态），压缩导出，不含账号和口令。玩法版本变化后服务端按规则不再读取旧存档，用例打印 `SKIP`，届时连同夹具删除。
+  - 回执与写档（`SaveCheck` 的 `Resend`、`Interrupted`、`WriteRejected`、`WriteUnsure`，#535）：四条用例各注册一个账号，结束时都核对续接快照与本地预测逐字节相同。预期由共享规则本地重放，写入次数读 MongoDB 对存档集合的写操作计数（`$collStats`）。64 条一批只写 1 次；窗口内每个序号逐个重发都得到原拒绝码、原事件和原摘要，早一个序号得到 `BranchClosed`，重发不写档；批次中途遇到缺号、不支持的指令、非法序号或已滑出窗口的序号时，前面的部分已存下，补交后每条只结算一次；临时给集合加校验规则让写档失败，整批不确认、存档逐字节不变，恢复后原序号重发成功；再用故障点（`failCommand` 加 `writeConcernError`，本脚本的 `mongod` 以 `enableTestCommands=1` 启动）模拟已写入但报错，回包同样整批不确认，原序号重发取回原结果且不再写档。
+  - 旧存档（`SaveCheck.OldSave`，#535）：把 `Fixtures/merge-save-b1690c5f.bson.gz` 换上新账号的角色 ID 写入存档集合，续接、开局、继续操作，进度与确认点不变。夹具是提交 b1690c5f 的服务端在本机隔离环境里，由手写签名用例填满回执窗口后实际写下的整份存档（每张回执带完整状态），压缩导出，不含账号和口令。玩法版本变化后服务端按规则不再读取旧存档，用例失败并报出两个版本：重新导出夹具，或确认不再需要旧档读取后连同夹具删掉本用例。
   - 签名载荷：笔迹放错指令、截断、单条超过 `ScheduleInk.MaxBytes`、一批两条笔迹（`ScheduleInk.MaxPerBatch` 为 1），Gate 都回 `UnsupportedCommand`，不确认序号、存档不变；Game 的同一准入（`G2Game_MergeRequestHandler.Admit`）KCP 到不了，由 MergeContract 直接核对。
   - 联机 PlayMode 的 `BackpackShopPurchaseIsConfirmedByTheServer` 另用开发服 GM 补齐订单，逐日领奖到货架解锁日，验证背包直购的确认和快照恢复。
   - 版本协商（`协商-` 前缀，spec #291）：开局报告发布号、宿主和客户端协议版本（`MergeVersionCheck.ProtocolVersion`，客户端同一份文件）。错版开局、续接与批次，以及协议不合，都回 `VersionMismatch` 和“更新重登”目标，不建分支、不下发快照、不确认序号，之后普通开局仍是原分支原状态；同 PlayVersion 的另一发布号（`kcp-release-b`）照常继续当前分支，断网重连时报告它仍换支续玩，积压只结算一次。演练阶段不绑定协商目标，编辑器客户端照常继续；同一回包若来自整版补丁包则读作目标未知（`协商-未绑定目标发布号与代次`）。
@@ -145,6 +147,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 | `PrecheckOnly` | 只预检（工程、Editor ready、测试空闲、场景已保存、夹具），打印 `Unity 预检通过` 后退出 |
 | `SkipCompile` | 仅供门槛内部使用，须带 `-ExpectCodeLoadCount <n>`：不调 `script recompile`，只读核对 `editor status` 的 `codeLoadCount` 等于 n 且不在编译，`recompile_status` 为 completed 或 up_to_date、`errors` 为空、`compilationFailed` 为 false（短暂残留按规则重查）；任一项不符 blocked 并提示先以 `CompileOnly` 编译，核对通过后接着服务启动与 PlayMode |
 
+预检还读一次活动平台（`build get_settings`）：不是 `StandaloneWindows64` 时界面用例可能误报，后三种模式 blocked，`Full` 只打印一行 `提醒：…` 后继续。
+
 `mongod.exe` 的查找顺序与退出码同上；只有 `Full` 与 `SkipCompile` 查找，且在触碰 Editor 之前完成，`CompileOnly`、`PrecheckOnly` 不查找也不启动隔离库和服务。
 
 `-TimeoutSeconds` 是整次运行的总期限，省略时取规则文件的 `onlineDeadlineSeconds`。每次等待（含每段的状态文件等待）只用剩余时间，用尽时 blocked，`blocked:` 行报出所在阶段与等待名。
@@ -159,7 +163,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 ### 弱网、切网与断网
 
-`WeakNet` 用例让认证和 Gate 都经过测试程序集里的 UDP 中转（`WeakNetRelay.cs`），模拟延迟、抖动、丢包、断网和切网，不装软件、不改系统网络；随机种子固定。三档参数在 `WeakNetProfile.Of`，合格线见 spec #520，`WeakNet` 用例只量不判；`NetworkSwitchRecoversQuietly` 每档各切一次网并核对切网合格线。
+`WeakNet` 用例让认证和 Gate 都经过测试程序集里的 UDP 中转（`WeakNetRelay.cs`），模拟延迟、抖动、丢包、断网和切网，不装软件、不改系统网络；随机种子固定。三档参数在 `WeakNetProfile.Of`，合格线见 spec #520，`WeakNet` 用例只量不判；`NetworkSwitchRecoversQuietly` 每档各切一次网，总是核对自动恢复、不打断、不丢不重，切网合格线只在下面的满次数目录存在时判。
 
 - **单次模式**（缺省，约 5 分钟）：每项各跑 1 次，用来确认用例可用，数据只打 `[WeakNet]` 日志（本线 Editor 的 `-logFile`）。
 - **满次数**：先建目录 `GameUnity/Library/DGame.MergeBoard.WeakNet/`，每档跑 100 步操作、5 次登录、授权有效与过期各 5 次切网；另有不加弱网的本机对照（`Local`，同样经过中转），只量操作和登录，不设合格线。预计约 14 分钟（按 #521 时的恢复耗时推算），在缺省总期限内，不用带 `-TimeoutSeconds`。机器上有别的门槛或构建在跑时量出的延迟不可信。
@@ -167,6 +171,8 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 ```powershell
 New-Item -ItemType Directory -Force GameUnity/Library/DGame.MergeBoard.WeakNet | Out-Null
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "WeakNet"
+# 判切网合格线
+pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "NetworkSwitchRecoversQuietly("
 # 只重量一档（Local、Good、Mid、Poor，后三档各约 4 分钟）；只重量一项时写 "StepTimings(Poor)" 等
 pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -ProjectPath GameUnity -TestFilter "Timings(Poor)"
 ```

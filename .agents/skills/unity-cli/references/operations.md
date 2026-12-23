@@ -71,7 +71,7 @@ Refresh、`asset_import`、`script_recompile`、进出 Play（含 `editor_playmo
 python -X utf8 .agents/scripts/workflow.py editor-wait
 ```
 
-返回 0 再发下一条 Editor 调用。它只读轮询本 checkout 的 `editor status`：`status` 为 `ready`（Play 模式下为 `playing`）、不在编译、`domainReloadInProgress` 为 false，且 `codeLoadCount` 不变，持续满规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json` 的稳定窗口才算稳定。返回 124 表示到期未稳定，再发一次同一命令；返回 2 表示 CLI 或规则文件缺失、工程不符，或查询连续失败超过断开判定时长，按输出排查，不重发触发命令；Editor 根本没开时也要等满这段时长才返回 2，所以先用 `editor status` 确认本线 Editor 在运行。期限默认与上限都是 170 秒（`--timeout`）；不建报告目录、不持锁。等待期间的 Cannot connect、Invalid response format、`EDITOR_CONNECTION_LOST`、“No Pipeline instance found” 和 `unity status` 的 `STATUS_PIPELINE_LOAD_PENDING`（列表里暂时没有本工程）都是这类重载中的正常现象。Editor 调用一次发一个，不在同一批里并行发出（#324 并行发出时断连 2 次、Invalid response 3 次）。
+返回 0 再发下一条 Editor 调用。它只读轮询本 checkout 的 `editor status`：`status` 为 `ready`（Play 模式下为 `playing`）、不在编译、`domainReloadInProgress` 为 false，且 `codeLoadCount` 不变，持续满规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json` 的稳定窗口才算稳定。返回 124 表示到期未稳定，再发一次同一命令；返回 2 表示 CLI 或规则文件缺失、工程不符、本线 Editor 没有打开（立即返回），或查询连续失败超过断开判定时长，按输出排查，不重发触发命令。期限默认与上限都是 170 秒（`--timeout`）；不建报告目录、不持锁。等待期间的 Cannot connect、Invalid response format、`EDITOR_CONNECTION_LOST`、“No Pipeline instance found” 和 `unity status` 的 `STATUS_PIPELINE_LOAD_PENDING`（列表里暂时没有本工程）都是这类重载中的正常现象。Editor 调用一次发一个，不在同一批里并行发出（#324 并行发出时断连 2 次、Invalid response 3 次）。
 
 代码没有改动时 `script recompile` 只回 `up_to_date`，不触发域重载；要实测域重载，用 `script eval` 调 `UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation()`（#404）。
 
@@ -122,7 +122,7 @@ Android 包在 MuMu 模拟器上验收（#288、#289）：
 - **输入**：`input tap/swipe` 用设备坐标，与截图像素比例不一致时先换算；Unity 输入框点中后 `input text`，再 `input keyevent 66`。输入框保留上次内容，`input text` 会追加：先 `input keyevent MOVE_END` 再连发 `DEL` 清空。界面登录口令只按[用户授权的范围](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/445#issuecomment-7759004373)代输：只限受邀测试账号、DGame-QA 上的 `com.dgame.fantasy.qa`，由脚本核对实例、前台应用和账号文件后读文件输入，不打印；键盘弹出时不截图。
 - **后台日志与进程**：Git Bash 里 `( adb logcat … & )` 用 `pkill` 停不掉，用 PowerShell 按命令行匹配后 `Stop-Process`；设备内 `pkill -f <脚本名>` 会连 `sh` 自己一起杀，模式写成 `'[x]yz'` 形式；logcat 的 PID 可能带前导空格（`( 3034)`），提取时允许空格。
 - **路径**：Git Bash 调 `adb shell` 或 `sh` 时，以 `/` 开头的设备路径会被改写，加 `MSYS_NO_PATHCONV=1`。
-- **联网验收前**：先在 MuMu 内 `ping -c1 <测试主机名>` 看解析结果。得到 `198.18.x.x` 说明开发机代理的假 IP（fake-ip）模式改写了 DNS，模拟器连不上测试服：请用户把该主机名加入代理的 fake-ip 过滤或直连规则，或临时关掉假 IP 模式，再开始验收。这只影响走 UDP 的游戏服；COS 等 HTTPS 地址经代理仍可用，`ping` 不通也不代表 HTTPS 不通。
+- **联网验收前**：先在 MuMu 内 `ping -c1 <测试主机名>` 看解析结果。得到 `198.18.x.x` 说明开发机代理的假 IP（fake-ip）模式改写了 DNS，走 UDP 直连的游戏服连不上：请用户把该主机名加入代理的 fake-ip 过滤或直连规则，或临时关掉假 IP 模式，再开始验收。COS 等 HTTPS 地址不受影响，经代理仍可用；`ping` 不通不代表 HTTPS 不通，要直接请求该地址确认。
 
 ## 可选 Workflow
 

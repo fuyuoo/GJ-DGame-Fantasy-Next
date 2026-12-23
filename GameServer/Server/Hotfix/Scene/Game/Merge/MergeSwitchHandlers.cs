@@ -1,4 +1,3 @@
-using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Network;
 using Fantasy.ConfigTable;
@@ -22,17 +21,18 @@ public sealed class G2Game_MergeSettleRequestHandler : PeerRPC<Scene, G2Game_Mer
         if (database == null)
             return;
 
-        using var playerLock = await scene.CoroutineLockScheduler.Wait(CoroutineLockType.MergeCommandLock, request.RoleId, "MergeSettle");
+        using var playerLock = await MergeSaveAccess.Lock(scene, request.RoleId, "MergeSettle");
         try
         {
-            using var save = await database.Query<MergeSaveData>(request.RoleId, isDeserialize: true);
-            if (save == null || save.PlayVersion != G2Game_MergeRequestHandler.Rules.PlayVersion)
+            using var stored = await MergeSaveAccess.Read(database, request.RoleId);
+            if (!stored.Runnable)
                 return;
 
-            var game = MergeGame.Restore(G2Game_MergeRequestHandler.Rules, save.State);
+            var save = stored.Data;
             response.State = MergeSwitchDrill.State(save.Branch, save.PreviousBranch, save.ConfirmedSequence,
-                game.ComputeStateDigest(save.ConfirmedSequence), string.Empty);
+                MergeExecution.Restore(save.State).Digest(save.ConfirmedSequence), string.Empty);
         }
+        // 捕获范围比 G2Game_MergeRequestHandler 少 ArgumentException：抛出时请求按服务器出错返回，不当作 NotYet。
         catch (Exception error) when (error is MongoException or BsonSerializationException or TimeoutException or InvalidDataException)
         {
             Log.Warning($"二合结清回执读档失败（角色 {request.RoleId}，{error.GetType().Name}）");
@@ -75,18 +75,17 @@ public static class MergeSwitchDrill
     /// <summary>服务器记录的切换状态：目标是同版演练代次，本版不支持结清。</summary>
     public static InnerMergeSwitchState State(string branch, string previousBranch, long confirmed, string digest, string loadedRelease)
     {
-        var rules = G2Game_MergeRequestHandler.Rules;
         var target = InnerMergeVersionTarget.Create();
-        target.PlayVersion = rules.PlayVersion;
+        target.PlayVersion = MergeExecution.PlayVersion;
         target.ReleaseId = loadedRelease;
-        target.Generation = MergeVersionPolicy.SwitchDrill;
+        target.Generation = MergeVersionPolicy.Deployed.SwitchDrill;
         target.Action = (int)MergeVersionAction.Continue;
 
         var state = InnerMergeSwitchState.Create();
         state.Branch = branch;
         state.PreviousBranch = previousBranch;
         state.LoadedReleaseId = loadedRelease;
-        state.PlayVersion = rules.PlayVersion;
+        state.PlayVersion = MergeExecution.PlayVersion;
         state.ReleaseId = loadedRelease;
         state.Target = target;
         state.CanSettle = false;

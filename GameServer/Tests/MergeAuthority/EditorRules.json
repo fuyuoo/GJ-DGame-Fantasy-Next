@@ -6,7 +6,7 @@
   "compileFailedRechecks": 5,
   "compileFailedRecheckSeconds": 1,
   "compileDeadlineSeconds": 300,
-  "onlineDeadlineSeconds": 2400,
+  "onlineDeadlineSeconds": 3600,
   "editModeDeadlineSeconds": 300,
   "processMarginSeconds": 300,
   "editorWaitStableSeconds": 6,

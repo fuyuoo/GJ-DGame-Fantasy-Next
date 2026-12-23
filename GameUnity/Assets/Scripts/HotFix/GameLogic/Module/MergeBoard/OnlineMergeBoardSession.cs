@@ -25,13 +25,8 @@ namespace GameLogic
         private string m_branch;
         // 服务器已不认 m_branch（离线期间别的设备开局过两次以上）：换上新分支前都以空分支开局，仍是局内恢复。
         private bool m_branchClosed;
-        // 没同步完的操作的本机文件：积压变过还没存；交给后台写的最大版本；文件可能存在。
+        // 没同步完的操作的本机文件。
         private readonly MergeBacklogStore m_store;
-        private bool m_unsaved;
-        private long m_saveVersion;
-        private bool m_hasFile;
-        // 登录时文件读不出：在玩家有新操作之前不删也不覆盖。
-        private bool m_unreadable;
         private bool m_commandTimedOut;
         private bool m_openTimedOut;
         private bool m_sending;
@@ -137,11 +132,6 @@ namespace GameLogic
             rejection = outcome.Rejection;
             if (outcome.Accepted)
             {
-                if (m_unreadable)
-                {
-                    m_unreadable = false;
-                    m_hasFile = true;
-                }
                 OnBacklogChanged();
                 var events = GameEvent.Get<IMergeBoardEvent>();
                 events.OnMergeBoardCommitted(this, new MergeCommitted(command, outcome.Events, m_ledger.State));
@@ -154,7 +144,7 @@ namespace GameLogic
         private void OnBacklogChanged()
         {
             m_syncWait.Track(m_ledger.PendingCount, UnityEngine.Time.realtimeSinceStartupAsDouble);
-            m_unsaved = true;
+            m_store.MarkChanged(m_ledger);
             // 全部确认后立即删文件，免得这时被杀，下次误报没同步；还有积压时由 Watch 合并着写。
             if (m_ledger.PendingCount == 0)
                 SaveInBackground().Forget();
@@ -163,46 +153,22 @@ namespace GameLogic
         /// <summary>积压变过才写；写失败只记日志，下次变化再写。</summary>
         private async UniTaskVoid SaveInBackground()
         {
-            if (!TakeUnsaved(out long version, out var backlog))
+            var write = m_store.TakeWrite(m_ledger);
+            if (write == null)
                 return;
 
             await UniTask.SwitchToThreadPool();
-            Save(version, backlog);
+            Save(write);
         }
 
         /// <summary>切后台、会话释放时在主线程写完最新的积压。</summary>
-        private void SaveNow()
-        {
-            // 交给后台的还没写完时也写一遍，后台那份随后因版本旧而作废。
-            if (m_store.SavedVersion < m_saveVersion)
-                m_unsaved = m_hasFile = true;
-            if (TakeUnsaved(out long version, out var backlog))
-                Save(version, backlog);
-        }
+        private void SaveNow() => Save(() => m_store.SaveNow(m_ledger));
 
-        /// <returns>不用写时为 false；<paramref name="backlog"/> 为空表示删文件。</returns>
-        private bool TakeUnsaved(out long version, out MergeBacklog backlog)
-        {
-            version = 0;
-            backlog = null;
-            if (!m_unsaved)
-                return false;
-
-            m_unsaved = false;
-            backlog = m_ledger.Backlog;
-            if (backlog == null && !m_hasFile)
-                return false;
-
-            m_hasFile = backlog != null;
-            version = ++m_saveVersion;
-            return true;
-        }
-
-        private void Save(long version, MergeBacklog backlog)
+        private static void Save(Action write)
         {
             try
             {
-                m_store.Save(version, backlog);
+                write();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -216,14 +182,11 @@ namespace GameLogic
         {
             try
             {
-                var saved = await m_store.ReadAsync(Rules, () => UniTask.Delay(READ_INTERVAL, DelayType.Realtime).AsTask());
-                m_hasFile = saved != null;
-                return saved;
+                return await m_store.ReadAsync(Rules, () => UniTask.Delay(READ_INTERVAL, DelayType.Realtime).AsTask());
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 DLogger.Error("没同步完的操作读不出：{0}", error.Message);
-                m_unreadable = true;
                 return default(MergeSavedBacklog);
             }
         }
@@ -375,7 +338,7 @@ namespace GameLogic
                 if (entry == GateEntry.Rejected && !m_disposed)
                 {
                     m_ledger.ClearPending();
-                    m_unsaved = true;
+                    m_store.MarkChanged(m_ledger);
                     LoginNetMgr.Instance.ExpireLogin();
                     return;
                 }

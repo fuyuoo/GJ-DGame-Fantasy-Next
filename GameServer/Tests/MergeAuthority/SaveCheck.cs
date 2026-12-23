@@ -28,6 +28,9 @@ static class SaveCheck
     {
         private readonly MergeGame m_game = MergeGame.Restore(rules, opened.Snapshot.State);
 
+        // 开局响应用完即回收，这里先取出时间。
+        private readonly long m_time = opened.ServerTime;
+
         public long Sequence { get; private set; } = opened.Snapshot.ConfirmedSequence;
 
         public bool Matches(CSMergeSnapshot snapshot) => snapshot.ConfirmedSequence == Sequence &&
@@ -38,32 +41,59 @@ static class SaveCheck
         private Step Next()
         {
             Sequence++;
-            var state = m_game.Project(opened.ServerTime);
+            var state = m_game.Project(m_time);
             var command = (Sequence % 5 == 0 ? null : ProductionStepPicker.Next(rules, state)) ?? MergeCommand.ClaimDayReward();
-            var outcome = m_game.Submit(command, Sequence, opened.ServerTime);
-            return new Step(new Operation(Sequence, opened.ServerTime, command.Kind, command.A, command.B, command.C, command.Ink?.Copy()),
+            var outcome = m_game.Submit(command, Sequence, m_time);
+            return new Step(MergeConfirmation.ToOperation(Sequence, m_time, command),
                 (int)outcome.Rejection, outcome.Events.ToArray(), m_game.ComputeStateDigest(Sequence));
         }
     }
 
-    /// <summary>窗口内重发、批次中断、写档失败与已写入但报错，用一个新账号依次验证。</summary>
-    public static async FTask Receipts(Session gate, long role, string version, MergeRules rules)
+    /// <summary>一个新账号的开局：本地预测、存档集合和批次提交。每条用例各用一个。</summary>
+    private sealed record Play(Session Gate, long Role, string Version, string Branch, Prediction Prediction, IMongoCollection<BsonDocument> Saves)
     {
-        using var opened = await MergeRpc.Open(gate, version);
-        string branch = opened.Branch;
-        var prediction = new Prediction(rules, opened);
-        var saves = await Collection("MergeSaveData", role);
-        FTask<G2C_MergeCommandResponse> Send(IEnumerable<Step> steps)
-            => MergeRpc.SubmitBatch(gate, version, branch, steps.Select(step => step.Operation).ToArray());
+        public static async FTask<Play> Open(Session gate, long role, string version, MergeRules rules)
+        {
+            using var opened = await MergeRpc.Open(gate, version);
+            return new Play(gate, role, version, opened.Branch, new Prediction(rules, opened), await Collection("MergeSaveData", role));
+        }
+
+        public FTask<G2C_MergeCommandResponse> Send(IEnumerable<Step> steps)
+            => MergeRpc.SubmitBatch(Gate, Version, Branch, steps.Select(step => step.Operation).ToArray());
+
+        /// <summary>用例的前置进度：取接下来的若干条整批确认。</summary>
+        public async FTask<Step[]> Advance(int count)
+        {
+            var steps = Prediction.Take(count);
+            using var confirmed = await Send(steps);
+            if (!Confirms(confirmed, steps))
+                throw new InvalidOperationException($"回执与写档-前置的 {count} 条没有全部确认");
+            return steps;
+        }
+
+        /// <summary>用例收尾：续接快照与本地预测逐字节相同。</summary>
+        public async FTask RequireSettledOnce(string check)
+        {
+            using var reopened = await MergeRpc.Open(Gate, Version, Branch);
+            Require(reopened.Status == MergePlayStatus.Success && Prediction.Matches(reopened.Snapshot),
+                $"{check}之后续接快照停在序号 {Prediction.Sequence}，完整状态与本地预测逐字节相同，每条只结算一次");
+        }
+    }
+
+    /// <summary>整批只写一次；窗口内重发取回原确认，窗口外拒绝，重发都不写档。</summary>
+    public static async FTask Resend(Session gate, long role, string version, MergeRules rules)
+    {
+        var play = await Play.Open(gate, role, version, rules);
+        var saves = play.Saves;
 
         // 一批只写一次；窗口随后滑动 10 条。
-        var full = prediction.Take(Batch);
+        var full = play.Prediction.Take(Batch);
         long writes = await Writes(saves);
-        using (var confirmed = await Send(full))
+        using (var confirmed = await play.Send(full))
             Require(Confirms(confirmed, full) && await Writes(saves) - writes == 1,
                 $"{Batch} 条一批全部确认，存档集合只写入 1 次");
-        var slide = prediction.Take(10);
-        using (var confirmed = await Send(slide))
+        var slide = play.Prediction.Take(10);
+        using (var confirmed = await play.Send(slide))
             Require(Confirms(confirmed, slide), $"再确认 {slide.Length} 条，窗口向后滑动");
 
         var window = full.Concat(slide).TakeLast(Batch).ToArray();
@@ -71,19 +101,28 @@ static class SaveCheck
         int matched = 0;
         foreach (var step in window)
         {
-            using var resent = await Send([step]);
+            using var resent = await play.Send([step]);
             if (Confirms(resent, [step]))
                 matched++;
         }
         Require(matched == Batch && window.Any(step => step.Rejection != 0) && window.Any(step => step.Events.Length > 0),
             $"窗口内 {Batch} 个序号逐个重发，都返回原拒绝码、原事件和原摘要");
-        using (var resent = await Send(window))
+        using (var resent = await play.Send(window))
             Require(Confirms(resent, window), $"窗口内 {Batch} 条整批重发，返回同一份确认");
-        using (var expired = await Send([full[slide.Length - 1]]))
+        using (var expired = await play.Send([full[slide.Length - 1]]))
             Require(IsBlank(expired, MergePlayStatus.BranchClosed), "窗口外早一个序号返回分支已关闭，不带确认");
         Require(await Writes(saves) == writes, "重发都不写档");
+        await play.RequireSettledOnce("窗口重发");
+    }
 
-        // 批次中途停下：前面已结算的部分已存下，补交后每条只结算一次。
+    /// <summary>批次中途停下：前面已结算的部分已存下，补交后每条只结算一次。</summary>
+    public static async FTask Interrupted(Session gate, long role, string version, MergeRules rules)
+    {
+        var play = await Play.Open(gate, role, version, rules);
+        var saves = play.Saves;
+        // 确认满一个窗口，后面每次中断又先确认 2 条，序号 1 一定已滑出窗口。
+        await play.Advance(Batch);
+
         foreach (var (stop, status, check) in new (Action<CSMergeOperation>, MergePlayStatus, string)[]
         {
             (item => item.Sequence++, MergePlayStatus.SequenceGap, "缺号"),
@@ -92,35 +131,36 @@ static class SaveCheck
             (item => item.Sequence = 1, MergePlayStatus.BranchClosed, "已滑出窗口的序号")
         })
         {
-            var steps = prediction.Take(3);
+            var steps = play.Prediction.Take(3);
             var settled = steps[..2];
-            var request = C2G_MergeCommandRequest.Create();
-            request.PlayVersion = version;
-            request.Branch = branch;
-            foreach (var step in steps)
-                request.Commands.Add(Encode(step.Operation));
-            stop(request.Commands[^1]);
-            writes = await Writes(saves);
-            using (var stopped = (G2C_MergeCommandResponse)await gate.Call(request))
+            var operations = steps.Select(step => Encode(step.Operation)).ToArray();
+            stop(operations[^1]);
+            long writes = await Writes(saves);
+            using (var stopped = await MergeConfirmation.SubmitRaw(gate, version, play.Branch, operations))
                 Require(Confirms(stopped, settled, status) &&
                         (await Save(saves, role))["ConfirmedSequence"].ToInt64() == settled[^1].Operation.Sequence,
                     $"批次中途遇到{check}：返回 {status} 和前 2 条的确认，确认点已存下");
-            using (var completed = await Send(steps))
+            using (var completed = await play.Send(steps))
                 Require(Confirms(completed, steps), $"{check}之后整批补交：前 2 条返回原确认，只结算第 3 条");
             Require(await Writes(saves) - writes == 2, $"{check}与补交各写 1 次");
         }
+        await play.RequireSettledOnce("批次中断");
+    }
 
-        // 写档失败：批次带一条已确认的重发，回包仍须整体回到未确认。
-        var failing = prediction.Take(4);
-        var retry = window[^1..].Concat(failing).ToArray();
-        // 上面的中断用例又确认了 12 条，窗口末条仍在窗口内。
+    /// <summary>写档失败：批次带一条已确认的重发，回包仍须整体回到未确认；恢复后原序号重发成功。</summary>
+    public static async FTask WriteRejected(Session gate, long role, string version, MergeRules rules)
+    {
+        var play = await Play.Open(gate, role, version, rules);
+        var saves = play.Saves;
+        var confirmed = await play.Advance(2);
+        var retry = confirmed[^1..].Concat(play.Prediction.Take(4)).ToArray();
         var before = (await Save(saves, role)).ToBson();
         await Reject(saves, new BsonDocument("_id", new BsonDocument("$ne", role)));
         try
         {
             foreach (var attempt in new[] { "首次", "原样重试" })
             {
-                using var failed = await Send(retry);
+                using var failed = await play.Send(retry);
                 Require(IsBlank(failed, MergePlayStatus.SaveUnavailable) &&
                         (await Save(saves, role)).ToBson().AsSpan().SequenceEqual(before),
                     $"写档失败-{attempt}：返回存档不可用，不带序号、拒绝码、事件和快照，存档逐字节不变");
@@ -130,23 +170,27 @@ static class SaveCheck
         {
             await Reject(saves, []);
         }
-        using (var recovered = await Send(retry))
+        using (var recovered = await play.Send(retry))
             Require(Confirms(recovered, retry), "写档恢复后用原序号重发：全部确认，结果与首次预测一致");
+        await play.RequireSettledOnce("写档失败");
+    }
 
-        // 已写入但报错：MongoDB 执行了写入，服务端收到的却是写关注错误。
-        var unsure = prediction.Take(4);
-        writes = await Writes(saves);
+    /// <summary>已写入但报错：MongoDB 执行了写入，服务端收到的却是写关注错误；原序号重发取回原结果，不再写档。</summary>
+    public static async FTask WriteUnsure(Session gate, long role, string version, MergeRules rules)
+    {
+        var play = await Play.Open(gate, role, version, rules);
+        var saves = play.Saves;
+        var unsure = play.Prediction.Take(4);
+        long writes = await Writes(saves);
         await FailNextWriteAfterApply(saves);
-        using (var failed = await Send(unsure))
+        using (var failed = await play.Send(unsure))
             Require(IsBlank(failed, MergePlayStatus.SaveUnavailable) && await Writes(saves) - writes == 1 &&
                     (await Save(saves, role))["ConfirmedSequence"].ToInt64() == unsure[^1].Operation.Sequence,
                 "已写入但报错：返回存档不可用，不带序号、拒绝码、事件和快照，存档里确认点已前进");
-        using (var resent = await Send(unsure))
+        using (var resent = await play.Send(unsure))
             Require(Confirms(resent, unsure) && unsure.Any(step => step.Rejection == 0) && await Writes(saves) - writes == 1,
                 "已写入但报错之后用原序号重发：取回原拒绝码、原事件和原摘要，不再写档");
-        using var reopened = await MergeRpc.Open(gate, version, branch);
-        Require(reopened.Status == MergePlayStatus.Success && prediction.Matches(reopened.Snapshot),
-            $"续接快照停在序号 {prediction.Sequence}，完整状态与本地预测逐字节相同，每条只结算一次");
+        await play.RequireSettledOnce("已写入但报错");
     }
 
     /// <summary>改动前写下的满窗口存档：续接、登录、继续操作，进度与确认点不变。</summary>
@@ -156,11 +200,10 @@ static class SaveCheck
         using var raw = new MemoryStream();
         packed.CopyTo(raw);
         var old = BsonSerializer.Deserialize<BsonDocument>(raw.ToArray());
+        // 换了玩法版本就失败，不跳过：跳过会让旧档读取悄悄失去验证。
         if (old["PlayVersion"].AsString != version)
-        {
-            Console.WriteLine($"SKIP 旧存档-夹具的玩法版本已不是当前版本，服务端按规则不再读取，删除 {OldSaveFixture} 与本用例");
-            return;
-        }
+            throw new InvalidOperationException($"旧存档-夹具的玩法版本 {old["PlayVersion"].AsString} 不是当前版本 {version}，服务端不再读取它：" +
+                $"用当前版本重新导出 {OldSaveFixture}，或不再需要旧档读取时连同夹具删掉本用例");
 
         var receipts = old["Receipts"].AsBsonArray;
         Require(receipts.Count == Batch && receipts.All(item => item["State"].AsBsonBinaryData.Bytes.Length > 0),
@@ -275,15 +318,8 @@ static class SaveCheck
 
     private static bool Confirms(G2C_MergeCommandResponse response, IReadOnlyList<Step> steps,
         MergePlayStatus status = MergePlayStatus.Success)
-    {
-        long last = steps[^1].Operation.Sequence;
-        return response.ErrorCode == 0 && response.Status == status && response.Sequence == last && response.ExpectedSequence == last + 1 &&
-            response.Rejections.SequenceEqual(steps.Select(step => step.Rejection)) &&
-            response.Events.Select(item => new MergeEvent((MergeEventKind)item.Kind, item.Source, item.Target, item.Piece, item.Value))
-                .SequenceEqual(steps.SelectMany(step => step.Events)) &&
-            response.Snapshot is { State: null or { Length: 0 } } snapshot && snapshot.ConfirmedSequence == last &&
-            snapshot.Digest == steps[^1].Digest;
-    }
+        => MergeConfirmation.Confirms(response, steps.Select(step => step.Rejection), steps.SelectMany(step => step.Events),
+            steps[^1].Digest, steps[^1].Operation.Sequence, status);
 
     private static bool IsBlank(G2C_MergeCommandResponse response, MergePlayStatus status)
         => response is { ErrorCode: 0, Sequence: 0, ExpectedSequence: 0, Rejections.Count: 0, Events.Count: 0, Snapshot: null } &&

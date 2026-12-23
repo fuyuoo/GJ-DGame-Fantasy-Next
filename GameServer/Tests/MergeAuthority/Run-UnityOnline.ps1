@@ -34,6 +34,7 @@ $fixture = Join-Path $project 'Library/DGame.MergeBoard.OnlineFixture'
 $statusFile = Join-Path $project 'Temp/pipeline_test_status.json'
 $cli = Join-Path $project 'Tools/unity.exe'
 $rulesFile = Join-Path $PSScriptRoot 'EditorRules.json'
+$expectedPlatform = 'StandaloneWindows64'  # 全部用例按这个活动平台验收
 $maxReasonChars = 160  # 失败原因只留 CLI 错误首行的这么多字符
 
 # 运行目录在预检之前确定并打印在首行，blocked 时诊断文件也写在这里。
@@ -292,7 +293,23 @@ $compileBroken = {
     if ((& $failed $State) -or (& $prop $State 'compilationFailed')) { $State }
 }.GetNewClosure()
 
+# 活动平台：别的平台下 Game 视图方向和布局不同，界面用例会误报。门槛用的模式 blocked，Full 可能是有意在别的平台上跑，只提醒。
+$checkPlatform = {
+    $settings = & $read @('build', 'get_settings') {
+        param($Result)
+        if (-not $Result.Code) { & $parse $Result.Text | Where-Object { & $prop $_ 'active-build-target' } }
+    }.GetNewClosure()
+    $platform = & $prop $settings 'active-build-target'
+    $diag.Last['platform'] = if ($platform) { $platform } else { '未知' }
+    if ($platform -eq $expectedPlatform) { return }
+    $problem = if ($platform) { "活动平台为 $platform，不是 $expectedPlatform，界面用例可能误报" }
+               else { "无法确定活动平台（$(& $failureText)）" }
+    if ($Mode -ne 'Full') { throw "blocked: $problem；切回 $expectedPlatform 后重跑" }
+    "提醒：$problem"
+}.GetNewClosure()
+
 $null = & $check
+& $checkPlatform
 if ($Mode -eq 'PrecheckOnly') { 'Unity 预检通过'; & $report 'passed'; exit 0 }
 
 & $enter '编译'

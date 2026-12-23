@@ -177,13 +177,15 @@ DEFAULTS = {
     "editor status": [rule(editor())],
     "test status": [rule({"status": "no_tests"}), rule(PASSED, after={"unity:test run": 1})],
     "scene list_open": [rule(scene())],
+    "build get_settings": [rule({"active-build-target": "StandaloneWindows64"})],
     "script recompile": [rule({"status": "compiling"})],
     "script recompile_status": [rule(CLEAN)],
     "test run": [rule(touch=True)],
     "test list": [rule([{"FullName": "OnlineMergeBoardTests.LoginOpensOneBoard", "Mode": "PlayMode",
                          "Assembly": ASSEMBLY, "Explicit": False}])],
 }
-READS = {"editor status", "test status", "scene list_open", "script recompile_status", "test list"}
+READS = {"editor status", "test status", "scene list_open", "build get_settings", "script recompile_status",
+         "test list"}
 TRIGGERS = {"script recompile", "test run"}
 LOST = {"errors": [{"code": "EDITOR_CONNECTION_LOST", "message": "Editor 连接中断"}], "token": SECRET}
 # 替身跑到 PlayMode 约 3 秒；总期限留足余量，替身一直回 running 时到期落在 PlayMode 的等待里。
@@ -364,6 +366,22 @@ class UnknownStateTests(OnlineScriptTestCase):
                     self.assertEqual(self.fixture.read_text(encoding="utf-8"), "1\n2\n")
                     self.fixture.unlink()
 
+    def test_other_active_platform_blocks_the_gate_modes_and_only_warns_in_full(self):
+        cases = {"活动平台为 Android": rule({"active-build-target": "Android"}), "无法确定活动平台": rule(LOST, exit=1)}
+        for reason, response in cases.items():
+            for args in (["-Mode", "CompileOnly"], ["-Mode", "PrecheckOnly"], ["-Mode", "SkipCompile", "-ExpectCodeLoadCount", "7"]):
+                with self.subTest(reason, args=args):
+                    result = self.online({"build get_settings": [response]}, *args)
+                    line = self.assertBlocked(result, "预检")
+                    self.assertIn(reason, line)
+                    self.assertIn("StandaloneWindows64", line)
+                    self.assertNotIsolated(result)
+            with self.subTest(reason, mode="Full"):
+                result = self.online({"build get_settings": [response]})
+                self.assertPassed(result, 1, 1)
+                self.assertIn(f"提醒：{reason}", result.output)
+        self.assertNotIn("提醒：", self.online().output)
+
     def test_empty_or_broken_scene_responses_block(self):
         cases = {"空输出": rule(""), "损坏": rule("{not json"), "空数组": rule("[]"),
                  "缺 isDirty": rule({"name": "A", "path": "Assets/A.unity"}),
@@ -478,8 +496,8 @@ class DiagnosticsTests(OnlineScriptTestCase):
         result = self.online({}, "-TestFilter", "LoginOpens|ReconnectResends")
         self.assertPassed(result, 2, 2)
         self.assertEqual(list(self.stages(result)), ["预检", "编译", "编译后核对", "服务启动", "服务启动后核对", "PlayMode"])
-        # 每次核对 3 次查询；编译与每段 PlayMode 各等一次状态与一次 editor status。
-        for stage, polls in {"预检": 3, "编译": 2, "编译后核对": 3, "服务启动": 0, "服务启动后核对": 3, "PlayMode": 10}.items():
+        # 每次核对 3 次查询，预检多读一次活动平台；编译与每段 PlayMode 各等一次状态与一次 editor status。
+        for stage, polls in {"预检": 4, "编译": 2, "编译后核对": 3, "服务启动": 0, "服务启动后核对": 3, "PlayMode": 10}.items():
             self.assertCounts(result, stage, polls, 0, 0)
         self.assertDiagnosticsFile(result, "passed")
         self.assertIsNone(result.diagnostics["lastFailure"])
@@ -596,7 +614,7 @@ class ModeTests(OnlineScriptTestCase):
         checked = self.online({}, "-Mode", "PrecheckOnly")
         self.assertEqual(checked.code, 0, checked.output)
         self.assertIn("Unity 预检通过", checked.lines)
-        self.assertEqual(sorted(set(checked.calls)), ["editor status", "scene list_open", "test status"])
+        self.assertEqual(sorted(set(checked.calls)), ["build get_settings", "editor status", "scene list_open", "test status"])
         self.assertEqual(checked.started, [])
         self.assertModeFile(checked, "PrecheckOnly", 0, None)
         self.assertIn("已有 Unity 测试在运行", self.assertBlocked(
@@ -640,14 +658,14 @@ class ModeTests(OnlineScriptTestCase):
 
 class TotalDeadlineTests(OnlineScriptTestCase):
     def test_waits_share_one_deadline_and_report_the_stage(self):
-        # 编译等待与域重载等待各约 4 秒，单看都在 7 秒内，合计超出：到期落在第二段。
+        # 编译等待约 4 秒、域重载等待约 12 秒，单看都在 14 秒内，合计超出：到期落在第二段。机器慢时第一段仍有约 10 秒余量。
         result = self.online({
             "script recompile_status": [rule({"status": "compiling"}), rule(CLEAN, since=("script recompile", 4))],
             "editor status": [rule(editor()), rule(editor(status="reloading"), since=("script recompile", 0)),
-                              rule(editor(), since=("script recompile", 4))],
-        }, "-TimeoutSeconds", "7")
+                              rule(editor(), since=("script recompile", 12))],
+        }, "-TimeoutSeconds", "14")
         line = self.assertBlocked(result, "编译")
-        self.assertIn("等待编译后的域重载：总期限 7 秒已用尽", line)
+        self.assertIn("等待编译后的域重载：总期限 14 秒已用尽", line)
         self.assertEqual(result.calls.count("script recompile_status"), 5)
         self.assertEqual(result.started, [])
         self.assertEqual(result.diagnostics["stages"]["编译"]["expired"], 1)

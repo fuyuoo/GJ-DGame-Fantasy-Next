@@ -179,12 +179,23 @@ UNIT_TEST_INPUTS = ("GameServer/Tests/MergeAuthority/",)  # 上面目录里仍�
 UNIT_TEST_LOCAL_INPUTS = ("GameConfig/Tools/LubanTools/**/*", "GameConfig/GenerateTool_Binary/path_define.*")
 
 
+def touches_unit_tests(paths):
+    return any(path.startswith(UNIT_TEST_INPUTS) or not path.startswith(UNIT_TEST_UNRELATED) for path in paths)
+
+
 def unit_test_state(run):
-    """What decides whether a run can be cited later: commit, clean worktree, ignored inputs and the interpreter."""
+    """What decides whether a run can be cited later: commit, no uncommitted input (`clean`), ignored inputs and the
+    interpreter. Uncommitted files outside the inputs do not count."""
     repo = run.context.repo
     local = {path.relative_to(repo).as_posix(): file_hash(path)
              for pattern in UNIT_TEST_LOCAL_INPUTS for path in repo.glob(pattern) if path.is_file()}
-    return {**workspace_state(run), "local": digest({"python": sys.version, "files": local})}
+    state = workspace_state(run)
+    if state["commit"] and not state["clean"]:
+        # -uall 逐个列出未跟踪文件，不折叠成目录；--no-renames 让每条都是“XY 路径”。
+        status = run.execute(["git", "status", "--porcelain", "-z", "-uall", "--no-renames"], cwd=repo)
+        state["clean"] = not status.returncode and not touches_unit_tests(
+            entry[3:] for entry in status.stdout.split("\0") if entry)
+    return {**state, "local": digest({"python": sys.version, "files": local})}
 
 
 def reusable_unit_tests(run, state):
@@ -201,8 +212,7 @@ def reusable_unit_tests(run, state):
             if step["status"] != "passed" or not inputs.get("clean") or inputs["local"] != state["local"]:
                 return None
             changed = changed_files(run, inputs["commit"], state["commit"])
-            if changed is None or any(name.startswith(UNIT_TEST_INPUTS) or not name.startswith(UNIT_TEST_UNRELATED)
-                                      for name in changed):
+            if changed is None or touches_unit_tests(changed):
                 return None
             return reference(data["runId"], inputs["commit"])
     return None

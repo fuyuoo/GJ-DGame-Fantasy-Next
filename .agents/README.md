@@ -88,7 +88,7 @@ Editor 操作绑定当前工程的绝对路径，MCP 与 CLI 操作串行；编�
 
 ### Python 回归
 
-`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，约 2 分钟。工作区干净、且它的输入相对最近一次真跑没有改动、那次又是 passed 时，不再跑，记 passed 并写明引用的 run-id 与提交。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除列出的无关目录外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
+`workflow-unit-tests` 把 `.agents/tests` 按测试类分进程并行跑，约 2 分钟。它的输入没有未提交的改动、相对最近一次真跑也没有改动、那次又是 passed 时，不再跑，记 passed 并写明引用的 run-id 与提交。输入范围写在 [checks.py](scripts/workflow_lib/checks.py) 的 `UNIT_TEST_*`：除列出的无关目录外都算；测试新读一个无关目录里的文件时，同时把它加进 `UNIT_TEST_INPUTS`。要强制真跑，直接运行：
 
 ```powershell
 python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
@@ -105,7 +105,7 @@ python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
 1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤；其余缺项只提示。
 2. pre-merge 全部阶段。
 3. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
-4. `unity-compile`：调 `Run-UnityOnline.ps1 -Mode CompileOnly` 编译并等域重载，取 `codeLoadCount`。退出码 1 为 failed；2（Editor 未连接、不是本工程、已有测试在跑、有未保存场景、期限用尽）为 blocked。编译 failed 或 blocked 时后两步记 blocked。
+4. `unity-compile`：调 `Run-UnityOnline.ps1 -Mode CompileOnly` 编译并等域重载，取 `codeLoadCount`。退出码 1 为 failed；2（Editor 未连接、不是本工程、活动平台不是 `StandaloneWindows64`、已有测试在跑、有未保存场景、期限用尽）为 blocked。编译 failed 或 blocked 时后两步记 blocked。
 5. `unity-editmode`：先 `-Mode PrecheckOnly`，再经项目 CLI 跑全部 EditMode。失败、跳过、零用例或执行数与 `test list` 不符为 failed；`test list` 出错或 `test run` 没有结果为 blocked。
 6. `unity-playmode-online`：`-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤，需要本机 MongoDB。代码不是第 4 步那一版为 blocked，所以第 4 步与本步之间不能进 Play；出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed。
 7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下已跟踪文件被删为 failed（常见原因见 dgame-dev [asset-import](skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步的同名图）。
@@ -120,7 +120,9 @@ Bash 前台命令超过约 3 分钟会被转到后台，命令超时设多大都
 python -X utf8 .agents/scripts/workflow.py wait .agents/runs/<run-id>/<名>.log
 ```
 
-每 5 秒查一次日志里以 `exit=` 开头的行：出现即打印日志末 20 行和 `已结束 exit=<码>`，以该码返回；到期打印 `未结束，再发一次同一命令` 并返回 124，照做即可；`exit=` 后不是整数返回 2。`--timeout` 默认 170 秒，更大的值按 170 算，保证等待本身不被转到后台。日志还不存在时在同一期限内等它出现。不建报告目录、不持锁。
+每 5 秒查一次日志里以 `exit=` 开头的行（`exit=0 sec=289`、`EXIT 0` 也认）：出现即打印日志末 20 行和 `已结束 exit=<码>`，以该码返回；到期打印 `未结束，再发一次同一命令` 并返回 124，照做即可；`exit=` 后不是整数返回 2。`--timeout` 默认 170 秒，更大的值按 170 算，保证等待本身不被转到后台。日志还不存在时在同一期限内等它出现。不建报告目录、不持锁。
+
+机器忙不忙、谁在跑 Unity 或门槛：`workflow.py host`；等内存用 `workflow.py host --wait [--free 5] [--commit 10]`（单位 GB，到期同样返回 124）。门槛开始与结束的快照在 `report.json` 的 `host`。
 
 ### 提交前钩子
 
@@ -155,7 +157,10 @@ python -X utf8 .agents/scripts/workflow.py clean-fixture-db [同上参数] --app
 ```powershell
 python -X utf8 .agents/scripts/workflow.py worktree-env
 python -X utf8 .agents/scripts/workflow.py worktree-env --apply
+python -X utf8 .agents/scripts/workflow.py editor-open
 ```
+
+环境补齐后由编排者在主会话里用 `editor-open` 打开本线 Editor：按工程版本启动（已在运行就直接用），打印 PID 和日志路径，再像 `editor-wait` 那样等它稳定；首次导入较久，返回 124 时再发一次。
 
 逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。
 

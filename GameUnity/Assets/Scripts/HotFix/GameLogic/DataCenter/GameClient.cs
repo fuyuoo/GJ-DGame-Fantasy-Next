@@ -30,11 +30,6 @@ namespace GameLogic
         StatusConnected,
 
         /// <summary>
-        /// 重新连接
-        /// </summary>
-        StatusReconnect,
-
-        /// <summary>
         /// 断开连接
         /// </summary>
         StatusClose,
@@ -55,7 +50,7 @@ namespace GameLogic
         StatusEnter,
     }
 
-    public sealed class GameClient : Singleton<GameClient>, IUpdate
+    public sealed class GameClient : Singleton<GameClient>
     {
         /// <summary>等一个回包的期限（毫秒）；登录的一步（连接加等回包）也按它算。</summary>
         internal const long RPC_TIMEOUT = 8000;
@@ -73,9 +68,6 @@ namespace GameLogic
         /// </summary>
         private const int HeartBeatTimeOut = 3000;
 
-        private ClientConnectWatcher m_clientConnectWatcher;
-        private string m_lastAddress = string.Empty;
-        private int m_lastPort;
         private float m_lastLogDisconnectErrTime;
         private Session m_session;
         private Session m_unansweredRpcSession;
@@ -94,18 +86,12 @@ namespace GameLogic
         public bool IsStatusEnter => Status == GameClientStatus.StatusEnter;
 
         /// <summary>
-        /// 最后一次返回的网络错误码
-        /// </summary>
-        public int LastNetErrorCode { get; private set; }
-
-        /// <summary>
         /// 是否打印每条收发消息的内容，只在 Debug 包和编辑器里生效。
         /// </summary>
         public bool EnableLogMessage { get; set; } = true;
 
         protected override void OnInit()
         {
-            m_clientConnectWatcher = new ClientConnectWatcher(this);
             MessageLogger.OnSendMessage += OnSendMessage;
             MessageLogger.OnReceiveMessage += OnReceiveMessage;
         }
@@ -134,7 +120,7 @@ namespace GameLogic
 
         private static string GetMessageLogContent(IMessage message)
         {
-            // 同步请求可含签名，开局和确认快照也包含相册，调试日志只保留消息名。
+            // 同步请求可含签名，开局快照包含相册；批次确认不带状态，但逐条带事件。调试日志只保留消息名。
             if (message is C2G_MergeCommandRequest or G2C_MergeCommandResponse or G2C_OpenMergeResponse)
                 return "[merge data redacted]";
             if (message is C2A_RegisterRequest or C2A_LoginRequest or C2G_LoginRequest or A2C_LoginResponse)
@@ -206,10 +192,9 @@ namespace GameLogic
         /// </summary>
         /// <param name="address">ip地址</param>
         /// <param name="port">端口号</param>
-        /// <param name="reconnect">是否重连</param>
-        public void Connect(string address, int port, bool reconnect = false)
+        public void Connect(string address, int port)
         {
-            ConnectAsync(address, port, reconnect).Coroutine();
+            ConnectAsync(address, port).Coroutine();
         }
 
         /// <summary>
@@ -217,10 +202,9 @@ namespace GameLogic
         /// </summary>
         /// <param name="address">ip地址</param>
         /// <param name="port">端口号</param>
-        /// <param name="reconnect">是否重连</param>
-        /// <param name="showProgress">是否提示连接失败；reconnect 时还显示等待界面，登录的等待界面由登录流程管理</param>
+        /// <param name="showProgress">是否提示连接失败；登录的等待界面由登录流程管理</param>
         /// <returns>连接成功返回 true</returns>
-        public async FTask<bool> ConnectAsync(string address, int port, bool reconnect = false, bool showProgress = true)
+        public async FTask<bool> ConnectAsync(string address, int port, bool showProgress = true)
         {
             // 防止重复多次连接
             if (m_connecting != null)
@@ -235,20 +219,7 @@ namespace GameLogic
                 return true;
             }
 
-            // 关闭重连监控
-            if (!reconnect)
-            {
-                SetWatchReconnect(false);
-            }
-
-            if (showProgress && reconnect)
-            {
-                GameEvent.Get<ICommonUI>().ShowWaitingUI(WaitingUISeq.LOGINWORLD_SEQID, G.R("正在重连"));
-            }
-
-            m_lastAddress = address;
-            m_lastPort = port;
-            Status = reconnect ? GameClientStatus.StatusReconnect : GameClientStatus.StatusInit;
+            Status = GameClientStatus.StatusInit;
             int generation = m_connectionGeneration;
             var connecting = FTask<(Session, Exception)>.Create();
             m_connecting = connecting;
@@ -318,12 +289,7 @@ namespace GameLogic
             m_connectionGeneration++;
             var connecting = m_connecting;
             m_connecting = null;
-            if (Status == GameClientStatus.StatusReconnect)
-            {
-                GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
-            }
             bool wasInGame = IsStatusEnter;
-            SetWatchReconnect(false);
             m_unansweredRpcSession = null;
             if (m_session != null)
             {
@@ -337,53 +303,9 @@ namespace GameLogic
             connecting?.SetResult(default);
         }
 
-        /// <summary>
-        /// 网络重连
-        /// </summary>
-        public void Reconnect()
-        {
-            if (string.IsNullOrEmpty(m_lastAddress) || m_lastPort <= 0)
-            {
-                GameModule.UIModule.ShowTipsUI("Invalid reconnect param");
-                return;
-            }
-
-            Disconnect();
-            m_clientConnectWatcher.Reconnect();
-            ConnectAsync(m_lastAddress, m_lastPort, true).Coroutine();
-        }
-
-        /// <summary>
-        /// 重连前的版本检查，与自动重连走同一处：沿用当前联机会话的版本处置。
-        /// </summary>
-        public void CheckClientVersion()
-        {
-            m_clientConnectWatcher.CheckClientVersion();
-        }
-
-        /// <summary>
-        /// 设置是否监控网络重连
-        /// 登录成功后 开启监控 可以自动重连或者提示玩家重连
-        /// </summary>
-        /// <param name="needWatch">是否需要监控</param>
-        public void SetWatchReconnect(bool needWatch)
-        {
-            m_clientConnectWatcher.Enabled = needWatch;
-        }
-
         private void OnConnectComplete()
         {
-            // 如果是重连，直接进入 Enter 状态
-            if (Status == GameClientStatus.StatusReconnect)
-            {
-                GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
-                Status = GameClientStatus.StatusEnter;
-            }
-            else
-            {
-                Status = GameClientStatus.StatusConnected;
-            }
-
+            Status = GameClientStatus.StatusConnected;
             DLogger.Info("[GameClient] Connected to server success");
         }
 
@@ -396,8 +318,6 @@ namespace GameLogic
                 else
                     ShowEnterFailed();
             }
-            if (Status == GameClientStatus.StatusReconnect)
-                GameEvent.Get<ICommonUI>().FinishWaiting(WaitingUISeq.LOGINWORLD_SEQID);
             Status = GameClientStatus.StatusClose;
         }
 
@@ -578,14 +498,6 @@ namespace GameLogic
         public void RegisterMsgHandler<T>(Action<T> handler) where T : IMessage
         {
             Client.RegisterMsgHandler(handler);
-        }
-
-        /// <summary>
-        /// 每帧更新，用于处理网络重连监控
-        /// </summary>
-        public void OnUpdate()
-        {
-            m_clientConnectWatcher.Update();
         }
     }
 }

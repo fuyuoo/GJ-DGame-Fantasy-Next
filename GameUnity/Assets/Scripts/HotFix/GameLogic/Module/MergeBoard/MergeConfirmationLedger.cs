@@ -4,6 +4,24 @@ using DGame.SharedGameplay;
 
 namespace GameLogic
 {
+    /// <summary>一条待确认指令：序号、提交时的逻辑时间和原始参数，重发时原样带上。</summary>
+    internal readonly struct MergePendingCommand
+    {
+        public long Sequence { get; }
+        public long Time { get; }
+        public MergeCommand Command { get; }
+
+        public MergePendingCommand(long sequence, long time, MergeCommand command)
+        {
+            Sequence = sequence;
+            Time = time;
+            Command = command;
+        }
+
+        public void Deconstruct(out long sequence, out long time, out MergeCommand command) =>
+            (sequence, time, command) = (Sequence, Time, Command);
+    }
+
     /// <summary>某一刻的积压：服务器已确认的状态与确认点，和之后还没确认的指令。内容不再变化，可以交给后台线程写到本机。</summary>
     internal sealed class MergeBacklog
     {
@@ -11,10 +29,9 @@ namespace GameLogic
         public long Sequence { get; }
         public string Digest { get; }
         /// <summary>序号从 <see cref="Sequence"/> + 1 起连续。</summary>
-        public (long Sequence, long Time, MergeCommand Command)[] Pending { get; }
+        public MergePendingCommand[] Pending { get; }
 
-        public MergeBacklog(MergeGame confirmed, long sequence, string digest,
-            (long Sequence, long Time, MergeCommand Command)[] pending)
+        public MergeBacklog(MergeGame confirmed, long sequence, string digest, MergePendingCommand[] pending)
         {
             Confirmed = confirmed;
             Sequence = sequence;
@@ -31,8 +48,7 @@ namespace GameLogic
     internal sealed class MergeConfirmationLedger
     {
         private readonly bool m_allowGm;
-        // 待确认的原始指令：序号、提交时的逻辑时间和参数，重发时原样带上。
-        private readonly Queue<(long Sequence, long Time, MergeCommand Command)> m_pending = new();
+        private readonly Queue<MergePendingCommand> m_pending = new();
         private MergeGame m_confirmed;
         private MergeGame m_prediction;
         // 一批确认与本地重放对不上，或服务器永久拒绝：到下一次握手前不再提交，握手时一律丢弃积压。
@@ -66,7 +82,7 @@ namespace GameLogic
             long sequence = ConfirmedSequence + m_pending.Count + 1;
             var outcome = m_prediction.Submit(command, sequence, logicalTime, m_allowGm);
             if (outcome.Accepted)
-                m_pending.Enqueue((sequence, logicalTime, command));
+                m_pending.Enqueue(new MergePendingCommand(sequence, logicalTime, command));
             return outcome;
         }
 
@@ -74,9 +90,9 @@ namespace GameLogic
         /// 从最早的待确认指令起取一批，至多 <see cref="MergeGame.MaxCommandsPerBatch"/> 条，带笔迹的至多
         /// <see cref="ScheduleInk.MaxPerBatch"/> 条，再遇到带笔迹的就截断留给下一批；不出队。
         /// </summary>
-        public (long Sequence, long Time, MergeCommand Command)[] TakeBatch()
+        public MergePendingCommand[] TakeBatch()
         {
-            var batch = new List<(long Sequence, long Time, MergeCommand Command)>();
+            var batch = new List<MergePendingCommand>();
             int inked = 0;
             foreach (var item in m_pending)
             {
