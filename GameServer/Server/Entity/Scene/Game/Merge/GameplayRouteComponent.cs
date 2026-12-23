@@ -31,8 +31,11 @@ public sealed class GameplayRouteComponent : Entity
     /// </summary>
     public bool Frozen;
 
-    /// <summary>不为空时到这个时刻（Unix 毫秒）重新核对批次：角色的切换阶段变过，或上次读写库失败。</summary>
+    /// <summary>不为空时到这个时刻（Unix 毫秒）重新核对批次：角色的切换阶段变过、上次读写库失败，或到了再推通知的时候。</summary>
     public long? RecheckAt;
+
+    /// <summary>到这个时刻（Unix 毫秒）之后，核对批次时给通知过却没有回应的角色再推一次。</summary>
+    public long RenotifyAt;
 
     /// <summary>本进程启动时目标候选已不可用的原因；不为空时批次保持暂停。</summary>
     public string? TargetProblem;

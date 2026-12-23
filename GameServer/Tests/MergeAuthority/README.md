@@ -10,7 +10,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 
 `mongod.exe` 按“`-MongoExe` 参数 → 环境变量 `DGAME_MONGOD` → `PATH` 里的 `mongod` → `C:\Program Files\MongoDB\Server\<最高版本>\bin\mongod.exe`”查找，参数或环境变量指向不存在的文件时直接 blocked。查找与失败格式化在同目录 `MergeAuthority.Common.ps1`，两个入口点源引用。退出码：0 通过；1 构建、编译或测试失败；2 环境类问题（找不到 `mongod`、项目 CLI 缺失、Editor 未连接或不是本工程、已有测试在运行、等待超过期限），输出以 `blocked: <原因>` 开头的一行。
 
-脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启、切换、切换后重启、结清、结清后重启、放行七个阶段（全程约 4 分半，其中放行约 2 分半）。改后面阶段的用例时可加 `-From switch|settle|release`，演练之后直接跳到那一阶段；跳过的阶段没有验收，不能当作完整结果：
+脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启、切换、切换后重启、结清、结清后重启、放行七个阶段（全程约 6 分钟，其中放行约 4 分钟）。改后面阶段的用例时可加 `-From switch|settle|release`，演练之后直接跳到那一阶段；跳过的阶段没有验收，不能当作完整结果：
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
 - **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
@@ -52,6 +52,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 - **放行阶段（`release`，`规则切换放行-` 前缀，#308）**：`ReleaseCheck.cs` 从随程序的玩法切到隔离规则、撤回、再反复切换，甲乙丙三个角色全程核对“状态逐字节不变、确认点不变、摘要按当前规则重算、从下一号接着确认”。提交点和恢复规则见 `MergeSwitchReleaseSystem`。
   - 不能放行：没结清完、客户端清单缺失或与目标不符；复检途中撤销邀请、预检之后又提交了目标读不出的状态（扩背包超出新规则上限），都取消整批。
   - 生效：在途写入先落盘再判断，冻结期间谁都进不来；旧客户端的迟到请求、重复回执；没登录的角色之后开局才切换，坏档和没有来历的存档明确失败；撤回后新规则下的进度还在；过期清单和旧代次无效；换下的规则都回收。
+  - 时好时坏（`ReleaseCheck.Unsteady.cs`）：放行提交失败后连读也失败、冻结中重发放行；批次已写入但推进、报错或通知失败；命令重做；生效后又激活修复，旧客户端用新代次来问；批次途中用更高代次重新部署原规则。
   - 中断：写库、写激活指针失败时进程自己退回或补完；在提交前、刚提交、切了一个角色、指针没写、没记成已生效五处杀掉权威 Game（`AuthorityProcess.cs`，日志 `gameplay.authority-*.log`）再启动。补完之前目标内容或指针坏了都不就绪。
   - 启动检查：指针丢了从批次补回；重新部署原规则、或部署没切换过的规则都不就绪；提高代次部署已生效的规则可以启动。
 - **编码同源**：发送的指令由共享玩法指令经客户端同一份编码生成（项目文件链接 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs`），只有类型 99、多余参数这类故意构造的坏指令在测试里手写。`workflow.py verify --profile pre-merge` 的 `merge-authority-build` 步骤脱离 Unity 编译本工程，守住编码器只引用协议与共享玩法。
@@ -149,7 +150,7 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 2. **发起**：`GameplaySwitch`。暂停时 `reason` 写明是哪些角色；确认没登录、不必等的，取消后放进 `-Absent` 以更高代次重发。被标记的角色之后上线时才切换，本机没补交的旧操作作废。
 3. **等结清**：`GameplayStatus` 的 `switch.batch.state` 到 `AllSettled`。
 4. **放行**：客户端入口切到目标发布，再 `GameplayRelease`。客户端没发成就 `GameplayCancel`，两端都留在原规则。
-5. **看结论**：成功为 `effective`；`cancelled`（3）是有角色的存档换不过去或途中被撤销，整批已取消，消息写明是谁；`interrupted`（4）由服务自动补完，看到 `current` 变成目标代次才算完成，不重放。`cancelled` 时把客户端入口也撤回。
+5. **看结论**：成功为 `effective`；`cancelled`（3）是有角色的存档换不过去或途中被撤销，整批已取消，消息写明是谁，这时把客户端入口也撤回；`interrupted`（4，发起和取消也可能返回）是写到一半出错，服务自动按数据库接着做，先看 `GameplayStatus` 再决定：`switch.batch.state` 是 `Committed` 就等它补完，看到 `current` 变成目标代次才算完成；是 `AllSettled` 说明没有放行，重新执行第 4 步；没有这一批说明已经生效、取消或没有写成，以 `current` 为准。
 6. **撤回规则**：同样的步骤，`GameplaySwitch` 不给候选名、代次更高，客户端用旧规则的发布。`GameplayWithdraw` 只撤回同规则的实现。报“要先做专门迁移”时不能撤回，留在当前规则。
 
 切换过规则之后，重新 `Deploy` 的规则必须和当前生效的相同：先切换、后部署，否则服务不就绪。
@@ -213,7 +214,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1 -P
 
 联机用例都经中转，`PlayOnline(场景, 档位)` 不传档位时不延迟、不丢包。断网和切网用 `online.Net`：`GoOffline()` 保持断网，`GoOnline()` 放行，`SwitchNetwork()` 更换端口。断线后立即重连，所以断网期间要做操作时先 `online.HoldOffline()`（断开并保持断网），做完再放行。`online.Network` 是客户端看到的网络类型，改了就是切网信号；`online.ClockSkew` 拨快系统时间，配合 `SimulatePause` 模拟后台时长。登录各步的回包：`online.Sending` 在每条消息发出前回调；中转的 `HoldReplies` 扣住全部下行，`LoseReplies()` 让现有连接只收得到断开通知；`online.UseHostName` 改用主机名并替换解析。强退用 `Kill(online)`：丢掉会话，只留那一刻磁盘上的文件（在隔离目录 `online.SaveRoot`），再 `online.Relogin()`；换账号用 `online.UseAccount()`，写档一直失败用 `online.SavesDown`；另一台设备登录并开局两次（可再走一步）用 `online.PlayOnAnotherDevice`，不经中转、不计入收发记录。
 
-换规则的用例（`OnlineMergeBoardTests.Switch`，#307）向真实 Game 交运维命令：`Run-Isolated.ps1` 带 `-Exercise` 时备好玩法目录、候选 `unity-1` 到 `unity-4` 和客户端清单 `unity-next`、`unity-base`，夹具文件第三行是这个目录。用例写成 `PlayOnline(online => Switching(online, gameplay => ...))`：`gameplay.Begin` 发起只等本用例角色的一批，`Cancel`、`Release` 取消和放行，结束或失败时自动撤回原规则。`online.Receipts` 是发出的结清回执，`TamperReceipt`、`TamperRuling`、`LoseRulings` 改写或丢掉它和答复。
+换规则的用例（`OnlineMergeBoardTests.Switch`，#307）向真实 Game 交运维命令：`Run-Isolated.ps1` 带 `-Exercise` 时备好玩法目录、候选 `unity-1` 到 `unity-8` 和客户端清单 `unity-next`、`unity-base`，夹具文件第三行是这个目录。用例写成 `PlayOnline(online => Switching(online, gameplay => ...))`：`gameplay.Begin` 发起只等本用例角色的一批，`Cancel`、`Release` 取消和放行，`Repair` 在放行后再激活同规则的下一个候选，结束或失败时自动撤回原规则。`online.Receipts` 是发出的结清回执，`TamperReceipt`、`TamperRuling`、`LoseRulings` 改写或丢掉它和答复。
 
 ### 覆盖范围
 

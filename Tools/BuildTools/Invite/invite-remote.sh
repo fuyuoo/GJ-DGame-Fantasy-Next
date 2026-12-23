@@ -229,7 +229,8 @@ gameplay() {
     case $code in
         0) ;;
         3) echo "FAIL 放行复检不过，这一批已取消，原规则接着服务"; exit 3 ;;
-        4) echo "FAIL 放行写到一半，服务自动补完：用 gameplay status 看结论，不要重放"; exit 4 ;;
+        1) die "执行中出错，原因见上面的 message：先用 gameplay status 看实际状态，再决定要不要重做" ;;
+        4) echo "FAIL 写到一半出错，服务自动按数据库接着做：先用 gameplay status 看 switch.batch.state，Committed 等它补完，AllSettled 是没有放行、要重新 release，没有这一批时以 current 为准"; exit 4 ;;
         *) die "玩法命令被拒绝（${code:-结果不可读}），路由没有改变" ;;
     esac
 }

@@ -75,6 +75,13 @@ sealed class GameplayOperator(string phase)
         }
     }
 
+    /// <summary>丢掉已写出的结果，服务会把同一条命令再执行一次，和结果文件没写成时一样。</summary>
+    public FTask<JObject> Redo(string id)
+    {
+        File.Delete(Path.Combine(Home, "state/results", id + ".json"));
+        return Result(id);
+    }
+
     /// <summary>打一个候选放进准入目录。module：base 为正式模块，fix 为同规则、诊断不同的实现，unrestorable 读不出存档。</summary>
     /// <returns>候选的玩法版本。</returns>
     public string Admit(string name, long generation, string module, Action<GameConfig>? change = null, RSA? key = null, string minHost = CandidateHost)
@@ -114,7 +121,7 @@ sealed class GameplayOperator(string phase)
     }
 
     /// <summary>
-    /// 给 Unity 联机用例备好换规则的内容：候选 unity-1 到 unity-4 规则相同、代次为 1000 的倍数（切过去再撤回后，要用代次更高的下一个），
+    /// 给 Unity 联机用例备好换规则的内容：候选 unity-1 到 unity-8 规则相同、代次为 1000 的倍数（切过去再撤回后，要用代次更高的下一个），
     /// 以及放行要核对的客户端清单：unity-next 是候选的规则，unity-base 是原规则。用例自己交命令，见 OnlineMergeBoardTests.Switch。
     /// </summary>
     public static void PrepareUnity()
@@ -125,7 +132,7 @@ sealed class GameplayOperator(string phase)
         Environment.SetEnvironmentVariable("DGAME_ENVIRONMENT", new TbFuncParamConfig(ConfigSystem.CreateLoader(root)("tbfuncparamconfig")).Data.EnvironmentId);
         var gameplay = new GameplayOperator("unity");
         var target = "";
-        for (int index = 1; index <= 4; index++)
+        for (int index = 1; index <= 8; index++)
             target = gameplay.Admit($"unity-{index}", index * 1000, "base", row => row.EmitterStaminaCost++, minHost: "0.0.1");
         gameplay.AdmitClient("unity-next", target);
         gameplay.AdmitClient("unity-base", Gameplay.MergeRuleTables.Load(gameplay.m_config).PlayVersion);
@@ -165,7 +172,15 @@ sealed class GameplayOperator(string phase)
     /// 这个集合跳过前 <paramref name="skip"/> 次写入，之后每次都停住 <paramref name="milliseconds"/> 毫秒再报错、不执行，直到 <see cref="Clear"/>。
     /// 停住期间杀掉 Game，就是“正要写这一次时进程中断”。
     /// </summary>
-    public static async FTask RefuseWrites(IMongoCollection<BsonDocument> collection, int skip, int milliseconds = 0)
+    public static FTask RefuseWrites(IMongoCollection<BsonDocument> collection, int skip, int milliseconds = 0) => Refuse(collection, skip, milliseconds, "update");
+
+    /// <summary>这个集合每次读取都报错，直到 <see cref="Clear"/>。</summary>
+    public static FTask RefuseReads(IMongoCollection<BsonDocument> collection) => Refuse(collection, 0, 0, "find", "aggregate");
+
+    /// <summary>这个集合跳过前 <paramref name="skip"/> 次读写，之后读写都报错，直到 <see cref="Clear"/>。</summary>
+    public static FTask RefuseReadsAndWrites(IMongoCollection<BsonDocument> collection, int skip) => Refuse(collection, skip, 0, "update", "find", "aggregate");
+
+    private static async FTask Refuse(IMongoCollection<BsonDocument> collection, int skip, int milliseconds, params string[] commands)
         => await collection.Database.Client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument
         {
             { "configureFailPoint", "failCommand" },
@@ -173,7 +188,7 @@ sealed class GameplayOperator(string phase)
             {
                 "data", new BsonDocument
                 {
-                    { "failCommands", new BsonArray { "update" } },
+                    { "failCommands", new BsonArray(commands) },
                     { "namespace", collection.CollectionNamespace.FullName },
                     { "errorCode", 2 },
                     { "blockConnection", milliseconds > 0 },

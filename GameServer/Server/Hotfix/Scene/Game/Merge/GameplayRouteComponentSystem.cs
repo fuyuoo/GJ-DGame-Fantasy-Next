@@ -30,8 +30,16 @@ public sealed record GameplayReply(string Outcome, string Message, int Code = Ga
     public const int Invalid = 2;
     /// <summary>放行复检不过，这一批规则切换已取消，原规则接着服务。</summary>
     public const int Cancelled = 3;
-    /// <summary>放行写到一半，服务自动按数据库补完或退回，要用 status 看结论。</summary>
+    /// <summary>发起、放行或取消写到一半，服务自动按数据库接着做，要用 status 看结论再决定下一步。</summary>
     public const int Interrupted = 4;
+
+    /// <summary>写到一半的结果，附上怎么接着做；异常另记日志。</summary>
+    public static GameplayReply Interrupt(string what, Exception error)
+    {
+        Log.Warning($"规则切换：{what}（{error.GetType().Name}），服务自动重试");
+        return new GameplayReply("interrupted", $"{what}（{error.GetType().Name}）。服务自动按数据库接着做，先看 status：没有这一批就是没写成或已经结束；" +
+            "Committed 等它补完，玩家这时进不来；AllSettled 是没有放行，要放行须重新 release", Interrupted);
+    }
 }
 
 /// <summary>
@@ -262,6 +270,9 @@ public static class GameplayRouteComponentSystem
         self.RefuseDuringBatch();
         var home = self.Home!;
         var current = self.Route.Current;
+        // 指针已写下、路由已换，结果却没写成时，同一条命令会再来一次。没有上一版本、又不是规则切换得来的，就是撤回得来的。
+        if (generation == current.Generation && self.Route.Previous == null && self.Effective?.Id != generation && home.ReadPointer()?.Generation == generation)
+            return new GameplayReply("already-withdrawn", $"代次 {generation} 已经撤回到 {current.Target.Release}，没有改动");
         if (generation <= current.Generation)
             throw new CandidateException(CandidateFailure.Stale, $"撤回代次 {generation} 不高于当前代次 {current.Generation}");
         if (self.Route.Previous is not { } target)

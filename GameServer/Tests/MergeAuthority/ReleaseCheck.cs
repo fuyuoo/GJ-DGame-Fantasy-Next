@@ -17,7 +17,7 @@ using static SaveCheck;
 /// 预期由共享规则在本地重放得到，持久结果直接读隔离 MongoDB。
 /// </summary>
 /// <param name="login">用账号后缀登录 Gate，第二个参数为是否先注册。</param>
-sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, FTask<(Session Gate, long Role)>> login)
+sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string, bool, FTask<(Session Gate, long Role)>> login)
 {
     private const string Capable = "settle-1";
     private const int Rejected = 2, Cancelled = 3, Interrupted = 4;
@@ -54,6 +54,9 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
     private long m_current;
     private Side m_target = null!;
     private long m_generation;
+    // rules-50 相对原规则改了什么；甲结清时那台旧设备手里的确认点。
+    private Action<GameProto.GameConfig> m_changeRules = null!;
+    private Player m_oldDevice = null!;
 
     public async FTask Run()
     {
@@ -69,6 +72,11 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
             await Irreversible();
             await WriteFailures();
             await Killed();
+            await ReleasedAgainWhileFrozen();
+            await BegunButNotAdvanced();
+            await BegunTwice();
+            await NoticeLost();
+            await CancelledButNotAnnounced();
             await Startups();
         }
         finally
@@ -92,7 +100,7 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
         Require(Current(status).Release == m_old.Release, $"原规则是随程序的玩法 {m_old.Release}（代次 {m_current}）");
         foreach (var (name, suffix) in new[]
         {
-            ("甲", "_ra"), ("乙", "_rb"), ("丙", "_rc"), ("丁", "_rd"), ("戊", "_re"), ("己", "_rf"), ("坏档", "_rg"), ("无来历", "_rh")
+            ("甲", "_ra"), ("乙", "_rb"), ("丙", "_rc"), ("丁", "_rd"), ("戊", "_re"), ("己", "_rf"), ("坏档", "_rg"), ("无来历", "_rh"), ("辛", "_rk")
         })
         {
             var player = new Player(name, suffix);
@@ -110,7 +118,8 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
         // 新规则多扣体力，背包上限降到现有存档刚好放得下：之后再扩一格，新规则就读不出。
         var slots = (await m_saves.Find(new BsonDocument("PlayVersion", version)).ToListAsync()).Where(save => save["_id"] != this["坏档"].Role)
             .Max(save => MergeGame.Restore(rules, save["State"].AsByteArray).State.BackpackCapacity);
-        m_target = AdmitRules("rules-50", 50, row => (row.EmitterStaminaCost, row.BackpackMaxSlots) = (row.EmitterStaminaCost + 1, slots));
+        m_changeRules = row => (row.EmitterStaminaCost, row.BackpackMaxSlots) = (row.EmitterStaminaCost + 1, slots);
+        m_target = AdmitRules("rules-50", 50, m_changeRules);
     }
 
     // 还不能放行，或客户端清单和目标对不上：批次留在原处，原规则不变，补齐后仍可放行。
@@ -118,6 +127,9 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
     {
         var early = await m_operator.Execute(ReleaseCommand(50, "client-rules-50"));
         Require((int)early["code"]! == Rejected, $"不能放行-没有这一批：{early["message"]}");
+        await Reopen(this["甲"]);
+        using (var alone = await Claim(this["甲"], this["甲"].Confirmed, generation: 50))
+            Require(alone.Disposition == MergeSettleDisposition.NotYet && alone.State == null, "没有批次时声明已结清：仍答还没结清");
         await Begin("rules-50", 50, [.. Active, this["己"]]);
         var unsettled = await m_operator.Execute(ReleaseCommand(50, "client-rules-50"));
         Require((int)unsettled["code"]! == Rejected && State(unsettled) == "Settling", $"不能放行-还有人没结清：{unsettled["message"]}");
@@ -266,6 +278,7 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
         await CheckAll("生效后", tap: true);
         await Reopen(e);
         await Play(e, 2);
+        m_oldDevice = oldClient;
         (oldClient.Gate, _) = await login(a.Suffix, false);
         using (var again = await Claim(oldClient, oldClient.Confirmed, target: changed, generation: 51, side: m_old))
             Require(again.Disposition == MergeSettleDisposition.TargetEffective && again.State.ConfirmedSequence == oldClient.Confirmed && again.State.ConfirmedDigest == oldClient.Digest &&
@@ -495,7 +508,7 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
     {
         if (m_now == m_old)
         {
-            await BeginSettled("", 77);
+            await BeginSettled("", 89);
             await Release(Client);
         }
         var pointer = File.ReadAllBytes(m_operator.Pointer);
@@ -611,9 +624,9 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
     }
 
     // 重启后在开放之前补完；没写出结果的放行命令会再执行一次，得到已生效（杀掉之前已报中断的不再执行）。
-    private async FTask Restart(string name, string id, string check)
+    private async FTask Restart(string name, string id, string check, params (string Name, string Value)[] bindings)
     {
-        var log = await m_authority.Start(name);
+        var log = await m_authority.Start(name, bindings);
         Require(log.IndexOf("接着补完", StringComparison.Ordinal) is >= 0 and var finishing && finishing < log.IndexOf("Startup Complete", StringComparison.Ordinal) &&
             await BatchState(m_generation) == Effective && await Moved() == Active.Length && PointerGeneration() == m_generation, $"中断-{check}：重启时先补完存档、指针和批次再开放");
         var repeated = await m_operator.Result(id);
@@ -637,10 +650,11 @@ sealed class ReleaseCheck(string version, MergeRules rules, Func<string, bool, F
         }
     }
 
-    private static byte[] ReplacePlay(byte[] pointer, string play)
+    private static byte[] ReplacePlay(byte[] pointer, string play, long? generation = null)
     {
         var data = JObject.Parse(System.Text.Encoding.UTF8.GetString(pointer));
         data["playVersion"] = play;
+        data["generation"] = generation ?? data["generation"];
         return System.Text.Encoding.UTF8.GetBytes(data.ToString());
     }
 

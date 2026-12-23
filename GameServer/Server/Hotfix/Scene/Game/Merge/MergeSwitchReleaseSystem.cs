@@ -82,14 +82,21 @@ public static class MergeSwitchReleaseSystem
         catch (RecheckFailedException failure)
         {
             MergePlayLoader.Unload(next.Play);
-            // 写取消失败时照样抛出：仍冻结着，下一轮按库里的批次决定。
-            return new GameplayReply("cancelled", await self.CancelLocked(batch, $"放行复检不过：{failure.Message}"), GameplayReply.Cancelled);
+            try
+            {
+                return new GameplayReply("cancelled", await self.CancelLocked(batch, $"放行复检不过：{failure.Message}"), GameplayReply.Cancelled);
+            }
+            catch (Exception error)
+            {
+                // 仍冻结着，下一轮按库里的批次决定。
+                return GameplayReply.Interrupt($"代次 {batch.Id} 放行复检不过（{failure.Message}），取消时写库报错，有没有取消以数据库为准", error);
+            }
         }
         catch (Exception error)
         {
             MergePlayLoader.Unload(next.Play);
             if (committing)
-                return Interrupted(batch, "提交那次写库报错，是否已放行以数据库为准", error);
+                return GameplayReply.Interrupt($"代次 {batch.Id} 提交那次写库报错，有没有放行以数据库为准", error);
             self.Frozen = false;
             self.RequestCheck();
             throw;
@@ -102,14 +109,7 @@ public static class MergeSwitchReleaseSystem
         catch (Exception error)
         {
             // 已经提交，什么失败都不能报成没有放行。
-            return Interrupted(batch, "已放行，补完中断", error);
-        }
-
-        static GameplayReply Interrupted(MergeSwitchBatch batch, string what, Exception error)
-        {
-            Log.Warning($"规则切换：代次 {batch.Id} {what}（{error.GetType().Name}），服务自动重试");
-            return new GameplayReply("interrupted", $"代次 {batch.Id} {what}（{error.GetType().Name}）；玩家暂时进不来，服务自动重试，用 status 看结论",
-                GameplayReply.Interrupted);
+            return GameplayReply.Interrupt($"代次 {batch.Id} 已放行，补完中断", error);
         }
     }
 
