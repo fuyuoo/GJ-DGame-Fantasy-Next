@@ -658,14 +658,14 @@ class ModeTests(OnlineScriptTestCase):
 
 class TotalDeadlineTests(OnlineScriptTestCase):
     def test_waits_share_one_deadline_and_report_the_stage(self):
-        # 编译等待与域重载等待各约 4 秒，单看都在 7 秒内，合计超出：到期落在第二段。
+        # 编译等待约 4 秒、域重载等待约 12 秒，单看都在 14 秒内，合计超出：到期落在第二段。机器慢时第一段仍有约 10 秒余量。
         result = self.online({
             "script recompile_status": [rule({"status": "compiling"}), rule(CLEAN, since=("script recompile", 4))],
             "editor status": [rule(editor()), rule(editor(status="reloading"), since=("script recompile", 0)),
-                              rule(editor(), since=("script recompile", 4))],
-        }, "-TimeoutSeconds", "7")
+                              rule(editor(), since=("script recompile", 12))],
+        }, "-TimeoutSeconds", "14")
         line = self.assertBlocked(result, "编译")
-        self.assertIn("等待编译后的域重载：总期限 7 秒已用尽", line)
+        self.assertIn("等待编译后的域重载：总期限 14 秒已用尽", line)
         self.assertEqual(result.calls.count("script recompile_status"), 5)
         self.assertEqual(result.started, [])
         self.assertEqual(result.diagnostics["stages"]["编译"]["expired"], 1)
