@@ -79,6 +79,9 @@ sealed partial class ReleaseCheck(string version, MergeRules rules, Func<string,
             await BegunTwice();
             await NoticeLost();
             await CancelledButNotAnnounced();
+            await RedeployedWhileSettled();
+            await RedeployedAfterCommit();
+            await SupersededPointer();
             await Startups();
         }
         finally

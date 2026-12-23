@@ -91,8 +91,15 @@ public static class GameplayRouteComponentSystem
     {
         if (await MergeSwitchBatchSystem.Unfinished(self.Scene.World.Database) is not { State: MergeBatchState.Committed } batch)
             return;
-        // 指针只可能还是原规则，或已经是这一批写下的；坏了、是别的规则都不接手。
-        if (self.Home?.ReadPointer() is { } pointer && pointer.PlayVersion != batch.PlayVersion && (pointer.Generation, pointer.PlayVersion) != (batch.Id, batch.TargetPlayVersion))
+        // 部署代次更高时，补完之后会改用随程序的玩法；它不是目标规则就起不来，所以先拒绝，不动存档。
+        long deployed = MergeVersionPolicy.Deployed.Generation;
+        if (deployed > batch.Id && DeploymentReadiness.PlayVersion != batch.TargetPlayVersion)
+        {
+            throw new InvalidDataException($"代次 {batch.Id} 已放行还没补完，目标规则是 {batch.TargetPlayVersion}，不能换成部署代次 {deployed} 的规则 {DeploymentReadiness.PlayVersion}：" +
+                $"先用代次低于 {batch.Id} 的原部署启动补完，或部署目标规则");
+        }
+        // 指针只可能还是原规则，或已经是这一批写下的；坏了、是别的规则都不接手。代次低于部署的早已被部署取代，不看它。
+        if (self.Home?.ReadPointer() is { } pointer && pointer.Generation >= deployed && pointer.PlayVersion != batch.PlayVersion && (pointer.Generation, pointer.PlayVersion) != (batch.Id, batch.TargetPlayVersion))
             throw new InvalidDataException($"代次 {batch.Id} 已放行还没补完，激活指针却记着代次 {pointer.Generation} 的规则 {pointer.PlayVersion}");
         Log.Info($"规则切换：代次 {batch.Id} 已放行，接着补完");
         await self.Complete(batch);

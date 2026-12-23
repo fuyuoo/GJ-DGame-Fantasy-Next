@@ -252,7 +252,12 @@ public static class MergeSwitchBatchSystem
         // 批次里有人被撤销时一直算没结清，直到撤销确认取消本批。
         var waiting = (await Seats(database, batch)).Where(seat => !seat.Absent && (!seat.Closed || seat.Revoked)).ToArray();
         var unable = waiting.Where(seat => !seat.CanSettle && !seat.Revoked).ToArray();
-        var (state, reason) = self.TargetProblem != null ? (MergeBatchState.Paused, self.TargetProblem)
+        var executing = self.Route.Current;
+        // 放行后指针记的是批次代次：执行的版本代次不低于它时，下次启动会改用这次部署、认不出已生效的规则。放行也先走到这里。
+        var problem = executing.Generation >= batch.Id
+            ? $"当前执行的 {executing.Target.Release} 是代次 {executing.Generation}，不低于批次代次 {batch.Id}（批次途中重新部署过）：不能放行，取消后用更高代次重发"
+            : self.TargetProblem;
+        var (state, reason) = problem != null ? (MergeBatchState.Paused, problem)
             : unable.Length > 0 ? (MergeBatchState.Paused, $"没有结清能力的角色 {unable.Length} 个：" +
                 string.Join("，", unable.Select(seat => $"{seat.Role}（{(seat.LoadedRelease.Length > 0 ? seat.LoadedRelease : "发布号未知")}）")))
             : waiting.Length > 0 ? (MergeBatchState.Settling, $"还有 {waiting.Length} 个角色没结清")
