@@ -73,7 +73,7 @@ public sealed class GateSceneLifecycle : SceneLifecycle
 }
 
 /// <summary>
-/// Game 场景按玩家结算二合指令，规则取自部署绑定的本版配置目录。
+/// Game 场景按玩家结算二合指令，玩法版本取自玩法路由。
 /// </summary>
 [Collectible("Game")]
 public sealed class GameSceneLifecycle : SceneLifecycle
@@ -81,9 +81,10 @@ public sealed class GameSceneLifecycle : SceneLifecycle
     protected override async FTask OnCreate(Scene scene)
     {
         DeploymentReadiness.Ensure();
-        // 撤销确认要排玩家锁，只在 Gate 实际转发的那个 Game 上运行。
+        // 玩法路由、运维命令和撤销确认（要排玩家锁）只在 Gate 实际转发的那个 Game 上运行。
         if (MergeAuthorityScene.Is(scene))
         {
+            scene.AddComponent<GameplayRouteComponent>().Start();
             scene.AddComponent<AccountRevocationComponent>();
         }
 

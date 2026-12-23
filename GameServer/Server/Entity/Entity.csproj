@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\GameplayContract\GameplayContract.csproj" />
+    <ProjectReference Include="..\GameplayCandidate\GameplayCandidate.csproj" />
   </ItemGroup>
 
 </Project>

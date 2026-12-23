@@ -1,11 +1,13 @@
 using Fantasy;
+using GameplayCandidate;
 using GameplayContract;
 
 namespace Hotfix;
 
 /// <summary>
-/// 二合版本协商：按客户端报告的实际装载版本和部署绑定的发布目标给出处置（spec #291）。
-/// 发布号、代次和最低宿主是部署事实，随补丁入口变化，所以取部署绑定而不进 Luban（配置本身属于某个发布）。
+/// 二合版本协商：按客户端报告的实际装载版本和服务端执行版本的发布目标给出处置（spec #291）。
+/// 发布号、代次和最低宿主是部署事实，随补丁入口变化，所以不进 Luban（配置本身属于某个发布）：
+/// 随程序的玩法取部署绑定，激活的候选取它的签名清单（GameplayRouteComponentSystem）。
 /// 同 PlayVersion、同协议的不同发布号互相兼容，继续当前分支；规则或协议不同要更新重登，宿主过旧要换安装包。
 /// </summary>
 public static class MergeVersionPolicy
@@ -36,6 +38,11 @@ public static class MergeVersionPolicy
 
     /// <summary>本进程的部署绑定，取自环境变量，首次使用时读一次。</summary>
     public static Binding Deployed => s_binding.Value;
+
+    /// <summary>本次请求的目标与处置，发布号、代次和最低宿主都取实际执行的这一版。</summary>
+    public static InnerMergeVersionTarget Target(GameplayVersion executing, G2Game_MergeRequest request)
+        => Target(Deployed with { TargetRelease = executing.Target.Release, Generation = executing.Generation, MinHost = executing.MinHost },
+            executing.PlayVersion, request);
 
     /// <summary>
     /// 本次请求的目标与处置。开局另查宿主和协议；批次只比较玩法版本（开局时已协商过宿主与协议）。

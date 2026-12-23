@@ -151,7 +151,7 @@ static class GameplayModuleCases
         Pass("空、截断、多字节和写坏的状态都报 InvalidDataException，传入的字节不变，好档照常恢复");
     }
 
-    // 只查一次装载、使用、卸载；反复切换后的回收归 #305。
+    // 只查一次装载、使用、卸载；反复切换后的回收见 GameplayRouteCases。
     private static void Collected()
     {
         var (context, receipt) = PlayOnce();

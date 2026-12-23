@@ -1,0 +1,290 @@
+using System.Diagnostics;
+using Fantasy;
+using Fantasy.Database;
+using Fantasy.Entitas;
+using Fantasy.Tasks;
+using GameplayCandidate;
+using GameplayContract;
+using MongoDB.Bson;
+using MongoDB.Driver;
+
+namespace Hotfix;
+
+[Entity("Game")]
+public sealed class GameplayRouteComponentDestroySystem : DestroySystem<GameplayRouteComponent>
+{
+    protected override void Destroy(GameplayRouteComponent self)
+    {
+        self.Scene.TimerScheduler.Remove(ref self.TimerId);
+    }
+}
+
+/// <summary>
+/// 二合玩法的同进程切换：启动时按激活指针装回版本，运行中定时读本机运维命令（<see cref="GameplayHome"/>）。
+/// 切换只换同 PlayVersion 的实现：准入 → 逐个恢复现有存档 → 写指针 → 换路由，任一步失败路由不变。
+/// 读文件、验签、装载和存档比对都与 Scene 无关，放到线程池执行，不占 Scene 线程；路由只在 Scene 线程上改。
+/// </summary>
+public static class GameplayRouteComponentSystem
+{
+    /// <summary>本机玩法目录；未绑定时不接受切换。</summary>
+    public const string RootVariable = "DGAME_GAMEPLAY_ROOT";
+    /// <summary>候选须属于的渠道，绑定目录时必填；环境取 DeploymentReadiness.EnvironmentId。</summary>
+    public const string ChannelVariable = "DGAME_GAMEPLAY_CHANNEL";
+
+    private const int PollMilliseconds = 500;
+    private const int SavesPerPage = 20;
+    /// <summary>每次换版后最多请求几次 GC。</summary>
+    private const int MaxCollections = 20;
+
+    public static void Start(this GameplayRouteComponent self)
+    {
+        try
+        {
+            if (Environment.GetEnvironmentVariable(RootVariable) is { } root)
+            {
+                self.Home = new GameplayHome(root, Environment.GetEnvironmentVariable(ChannelVariable)
+                    ?? throw new InvalidDataException($"绑定 {RootVariable} 时须同时绑定 {ChannelVariable}"), DeploymentReadiness.EnvironmentId);
+            }
+            self.Route = Restore(self.Home);
+        }
+        catch (Exception error) when (error is CandidateException or InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException($"部署未就绪（玩法路由）：{error.Message}", error);
+        }
+
+        Log.Info($"玩法路由：{Describe(self.Route.Current)}");
+        if (self.Home != null)
+            self.TimerId = self.Scene.TimerScheduler.RepeatedTimer(PollMilliseconds, () => self.Poll().Coroutine());
+    }
+
+    // 部署代次高于指针时，这次部署取代之前的激活；否则必须装回指针记录的版本，装不回就不启动。
+    private static GameplayRoute Restore(GameplayHome? home)
+    {
+        var deployed = MergeVersionPolicy.Deployed;
+        var pointer = home?.ReadPointer();
+        if (pointer != null && deployed.Generation > pointer.Generation)
+        {
+            Log.Warning($"部署代次 {deployed.Generation} 高于激活代次 {pointer.Generation}：使用随程序的玩法，不再使用激活过的 {pointer.Current.Release}");
+            pointer = null;
+        }
+
+        var target = pointer?.Current ?? new GameplayTarget(deployed.TargetRelease);
+        var version = Build(home, target, pointer?.Generation ?? deployed.Generation);
+        if (version.PlayVersion != DeploymentReadiness.PlayVersion || pointer != null && version.PlayVersion != pointer.PlayVersion)
+        {
+            throw new InvalidDataException($"激活指针记录的玩法版本为 {pointer?.PlayVersion}，{target.Release} 装载出 {version.PlayVersion}，" +
+                $"本次部署为 {DeploymentReadiness.PlayVersion}；改用新部署须给出高于 {pointer?.Generation} 的代次");
+        }
+        return new GameplayRoute(version, pointer?.Previous);
+    }
+
+    /// <summary>重新校验并装载一份已激活过的内容。</summary>
+    private static GameplayVersion Build(GameplayHome? home, GameplayTarget target, long generation)
+    {
+        var deployed = MergeVersionPolicy.Deployed;
+        if (target.Candidate == null)
+        {
+            if (target.Release != deployed.TargetRelease)
+                throw new InvalidDataException($"要装载随程序的玩法 {target.Release}，但程序已换成 {deployed.TargetRelease}");
+            return new GameplayVersion(target, generation, DeploymentReadiness.LoadBundledPlay(), deployed.MinHost);
+        }
+
+        var candidate = home!.Verify(target.Candidate);
+        if (candidate.ManifestSha256 != target.ManifestSha256)
+            throw new CandidateException(CandidateFailure.Content, $"候选 {target.Candidate} 不是激活时的那一份");
+        return new GameplayVersion(target, generation, candidate.Load(), candidate.Manifest.MinClientHost);
+    }
+
+    private static async FTask Poll(this GameplayRouteComponent self)
+    {
+        if (self.Busy)
+            return;
+        self.Busy = true;
+        try
+        {
+            self.Reclaim();
+            foreach (var id in self.Home!.PendingCommands())
+                self.Home.WriteResult(id, await self.Run(id));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"玩法运维目录读写失败，下一轮重试：{error.Message}");
+        }
+        finally
+        {
+            self.Busy = false;
+        }
+    }
+
+    // 卸载要靠 GC 完成。换版很少发生，这里只在有版本等待回收时请求后台 GC，不停顿 Scene 线程。
+    private static void Reclaim(this GameplayRouteComponent self)
+    {
+        foreach (var version in self.Route.Reclaim())
+            Log.Info($"玩法版本已回收：{Describe(version)}，共处理 {version.Requests} 个请求");
+        if (self.CollectionsLeft == 0 || !self.Route.Retired.Any(version => version.Unloaded))
+            return;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+        if (--self.CollectionsLeft == 0)
+            Log.Warning($"玩法版本请求 {MaxCollections} 次 GC 后仍未回收：{string.Join("，", self.Route.Retired.Where(version => version.Unloaded).Select(Describe))}");
+    }
+
+    private static async FTask<Result> Run(this GameplayRouteComponent self, string id)
+    {
+        var watch = Stopwatch.StartNew();
+        var action = string.Empty;
+        try
+        {
+            var command = self.Home!.ReadCommand(id);
+            action = command.Action;
+            if (action != "status")
+                Log.Info($"玩法运维命令 {id}：{action} {command.Candidate}{(command.Generation > 0 ? $"代次 {command.Generation}" : "")}");
+            var (outcome, message) = action switch
+            {
+                "activate" => await self.Activate(command.Candidate),
+                "withdraw" => await self.Withdraw(command.Generation),
+                "status" => ("status", string.Empty),
+                _ => throw new InvalidDataException($"未知动作 {action}")
+            };
+            return Report(outcome, 0, message);
+        }
+        catch (CandidateException error)
+        {
+            return Report("rejected", (int)error.Failure, $"{error.Failure}：{error.Message}");
+        }
+        catch (InvalidDataException error)
+        {
+            return Report("rejected", 2, error.Message);
+        }
+        catch (Exception error)
+        {
+            // 候选代码可能抛任何异常：都要写出结果，否则同一条命令每轮重来。
+            return Report("rejected", 1, $"{error.GetType().Name}：{error.Message}");
+        }
+
+        Result Report(string outcome, int code, string message)
+        {
+            if (outcome != "status")
+                Log.Info($"玩法运维命令 {id} 结果 {outcome}（{code}）：{message}；当前 {Describe(self.Route.Current)}");
+            var route = self.Route;
+            return new Result(id, action, outcome, code, message, watch.ElapsedMilliseconds, Environment.ProcessId, G2Game_MergeRequestHandler.AuthorityInstance,
+                View.Of(route.Current), route.Previous, route.Retired.Select(View.Of).ToArray(), route.Reclaimed);
+        }
+    }
+
+    private static async FTask<(string Outcome, string Message)> Activate(this GameplayRouteComponent self, string name)
+    {
+        var home = self.Home!;
+        var current = self.Route.Current;
+        var candidate = await Task.Run(() => home.Verify(name, current.Generation));
+        var manifest = candidate.Manifest;
+        if (candidate.ManifestSha256 == current.Target.ManifestSha256)
+            return ("already-active", $"{name} 已是当前版本，没有改动");
+        if (manifest.Generation == current.Generation)
+            throw new CandidateException(CandidateFailure.Stale, $"代次 {manifest.Generation} 已被 {current.Target.Release} 使用");
+        if (manifest.PlayVersion != current.PlayVersion)
+            throw new CandidateException(CandidateFailure.Version, $"候选的规则为 {manifest.PlayVersion}，当前为 {current.PlayVersion}：只能激活同规则的实现");
+
+        var target = new GameplayTarget(manifest.Release, name, candidate.ManifestSha256);
+        var next = await Task.Run(() => new GameplayVersion(target, manifest.Generation, candidate.Load(), manifest.MinClientHost));
+        return ("activated", await self.Replace(next, current.Target));
+    }
+
+    // 撤回到上一版本：内容不变、代次更高。撤回后没有再上一版，不能连着撤回。
+    private static async FTask<(string Outcome, string Message)> Withdraw(this GameplayRouteComponent self, long generation)
+    {
+        var home = self.Home!;
+        var current = self.Route.Current;
+        if (generation <= current.Generation)
+            throw new CandidateException(CandidateFailure.Stale, $"撤回代次 {generation} 不高于当前代次 {current.Generation}");
+        if (self.Route.Previous is not { } target)
+            throw new InvalidDataException("没有可撤回的上一版本");
+
+        var next = await Task.Run(() => Build(home, target, generation));
+        return ("withdrawn", await self.Replace(next, null));
+    }
+
+    /// <summary>核对存档、写指针、换路由；失败时卸载 <paramref name="next"/>，路由和指针都不变。</summary>
+    private static async FTask<string> Replace(this GameplayRouteComponent self, GameplayVersion next, GameplayTarget? previous)
+    {
+        var home = self.Home!;
+        var current = self.Route.Current;
+        try
+        {
+            if (next.PlayVersion != current.PlayVersion)
+                throw new CandidateException(CandidateFailure.Version, $"{next.Target.Release} 的规则为 {next.PlayVersion}，当前为 {current.PlayVersion}");
+            var saves = await CheckSaves(self.Scene.World.Database, current.Play, next.Play);
+            var pointer = new GameplayPointer(next.Generation, next.PlayVersion, next.Target, previous);
+            await Task.Run(() => home.WritePointer(pointer));
+            self.Route.Switch(next, previous);
+            self.CollectionsLeft = MaxCollections;
+            return $"{saves}；{current.Target.Release}（代次 {current.Generation}）→ {next.Target.Release}（代次 {next.Generation}），换下的版本还有 {current.InUse} 个在途请求";
+        }
+        catch
+        {
+            MergePlayLoader.Unload(next.Play);
+            throw;
+        }
+    }
+
+    // 只读：当前版能恢复的每份存档，换上的版本也要能恢复，且状态字节和摘要相同。
+    // 别的玩法版本写下的、当前版自己也读不出的存档本来就不可用，不挡住切换，只报数量。
+    private static async FTask<string> CheckSaves(IDatabase database, IMergePlay current, IMergePlay next)
+    {
+        var playVersion = current.PlayVersion;
+        var order = MongoFilter.Field<MergeSaveData>(d => d.Id);
+        int total = 0, unreadable = 0;
+        for (int page = 1; ; page++)
+        {
+            var saves = await database.QueryByPageOrderBy<MergeSaveData>(d => d.PlayVersion == playVersion, page, SavesPerPage, order);
+            var states = saves.Select(save => (save.Id, save.State, save.ConfirmedSequence)).ToArray();
+            unreadable += await Task.Run(() => states.Count(save => !SameRestore(current, next, save.Id, save.State, save.ConfirmedSequence)));
+            total += states.Length;
+            if (states.Length < SavesPerPage)
+                break;
+        }
+        var others = await database.Count<MergeSaveData>(d => d.PlayVersion != playVersion);
+        return $"核对存档 {total} 份，其中当前版也读不出 {unreadable} 份；别的玩法版本 {others} 份未核对";
+    }
+
+    /// <summary>当前版读不出时返回 false；当前版读得出而换上的版本读不出或读出的不一样，抛 Restore。</summary>
+    public static bool SameRestore(IMergePlay current, IMergePlay next, long role, byte[] state, long sequence)
+    {
+        IMergeGame expected;
+        try
+        {
+            expected = current.Restore(state);
+        }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException)
+        {
+            return false;
+        }
+
+        IMergeGame actual;
+        try
+        {
+            actual = next.Restore(state);
+        }
+        catch (Exception error)
+        {
+            throw new CandidateException(CandidateFailure.Restore, $"不能恢复角色 {role} 的存档（确认序号 {sequence}）：{error.Message}");
+        }
+        if (!actual.SaveState().AsSpan().SequenceEqual(expected.SaveState()) || actual.Digest(sequence) != expected.Digest(sequence))
+            throw new CandidateException(CandidateFailure.Restore, $"角色 {role} 的存档（确认序号 {sequence}）恢复后的状态或摘要与当前版不同");
+        return true;
+    }
+
+    private static string Describe(GameplayVersion version) =>
+        $"{(version.Target.Release.Length > 0 ? version.Target.Release : "未绑定发布号")}（代次 {version.Generation}，{version.Target.Candidate ?? "随程序"}，" +
+        $"规则 {version.PlayVersion}，诊断 {version.Diagnostic}，模块 {version.ModuleVersionId}）";
+
+    /// <summary>写进命令结果的一条记录；Code 为 0 成功，10–18 见 <see cref="CandidateFailure"/>，2 命令不合法，1 其他失败。</summary>
+    private sealed record Result(string Id, string Action, string Outcome, int Code, string Message, long ElapsedMs, int Pid, string AuthorityInstance,
+        View Current, GameplayTarget? Previous, View[] Retired, int Reclaimed);
+
+    private sealed record View(string Release, long Generation, string? Candidate, string PlayVersion, string Diagnostic, string Module,
+        long Requests, int InUse, bool Unloaded)
+    {
+        public static View Of(GameplayVersion version) => new(version.Target.Release, version.Generation, version.Target.Candidate, version.PlayVersion,
+            version.Diagnostic, version.ModuleVersionId, version.Requests, version.InUse, version.Unloaded);
+    }
+}

@@ -15,6 +15,7 @@ if (args is not [var dir])
 var play = MergePlayLoader.Load(MergePlayLoader.BundledRoot, ConfigSystem.DevelopmentConfigRoot);
 GameplayModuleCases.Run(play, Path.Combine(dir, "gameplay-module"));
 MergePlayCases.Run(play);
+GameplayRouteCases.Run(play, Path.Combine(dir, "gameplay-route"));
 MergeVersionCases.Run();
 
 const long roleId = 9001;

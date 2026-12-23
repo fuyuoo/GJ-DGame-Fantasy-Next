@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- 服务端玩法候选：打包、准入校验与装载。宿主激活、Headless 快测和 InviteDeploy 用同一份，不依赖 Fantasy 和共享玩法。 -->
+  <!-- 服务端玩法候选：打包、准入校验与装载，以及宿主的玩法路由和激活指针。宿主激活、Headless 快测和 InviteDeploy 用同一份，不依赖 Fantasy 和共享玩法。 -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>GameplayCandidate</RootNamespace>

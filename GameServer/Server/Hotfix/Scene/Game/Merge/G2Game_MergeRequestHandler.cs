@@ -14,17 +14,21 @@ namespace Hotfix;
 [Message("Game")]
 public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequest, G2Game_MergeResponse>
 {
-    private static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
+    /// <summary>本进程的权威实例标识，写进存档；重启后变化，换玩法版本不变。</summary>
+    public static readonly string AuthorityInstance = Guid.NewGuid().ToString("N");
     // GM 指令只在开发环境（-m Develop）的回环服务接受；内测（TbFuncParamConfig.InviteOnly）与其余环境按 GmNotAllowed 拒绝并确认序号。
     private static bool AllowGm => Fantasy.Host.CommandLineOptions.RuntimeMode == DeploymentBinding.DevelopRuntimeMode && !TbFuncParamConfig.InviteOnly;
 
     protected override async FTask Run(Scene scene, G2Game_MergeRequest request, G2Game_MergeResponse response, Action reply)
     {
-        // 整个请求用同一个玩法版本。
-        var play = DeploymentReadiness.Play;
+        // 取得玩家锁后才选定玩法版本，协商、执行到回包都用这一个：同一玩家不会有两版同时写档，
+        // 等锁期间换了版本，这一批就由新版本执行。
+        using var playerLock = await MergeSaveAccess.Lock(scene, request.RoleId, "MergeAuthority");
+        using var lease = scene.GetComponent<GameplayRouteComponent>().Route.Take();
+        var play = lease.Version.Play;
         response.PlayVersion = play.PlayVersion;
         // 先协商再读档：错版、协议不合或宿主过旧都不建分支、不下发快照、不写档。
-        response.Target = MergeVersionPolicy.Target(MergeVersionPolicy.Deployed, play.PlayVersion, request);
+        response.Target = MergeVersionPolicy.Target(lease.Version, request);
         if (response.Target.Action != (int)MergeVersionAction.Continue)
         {
             response.Status = (int)MergePlayStatus.VersionMismatch;
@@ -38,7 +42,6 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             return;
         }
 
-        using var playerLock = await MergeSaveAccess.Lock(scene, request.RoleId, "MergeAuthority");
         try
         {
             // 撤销生效点：取得玩家锁后再查。锁内的在途批次照常结清，排在后面的批次在这里被拒，不推进序号也不写档。

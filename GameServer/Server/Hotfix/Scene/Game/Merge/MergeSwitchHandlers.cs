@@ -22,10 +22,11 @@ public sealed class G2Game_MergeSettleRequestHandler : PeerRPC<Scene, G2Game_Mer
             return;
 
         using var playerLock = await MergeSaveAccess.Lock(scene, request.RoleId, "MergeSettle");
+        using var lease = scene.GetComponent<GameplayRouteComponent>().Route.Take();
         try
         {
             using var stored = await MergeSaveAccess.Read(database, request.RoleId);
-            var play = DeploymentReadiness.Play;
+            var play = lease.Version.Play;
             if (!stored.RunnableBy(play))
                 return;
 
