@@ -168,10 +168,29 @@ try {
             -WorkingDirectory $mainProject -RedirectStandardOutput "$Log.out.log" -RedirectStandardError "$Log.err.log" -WindowStyle Hidden -PassThru
     }
 
+    # 单独启动一次权威 Game，等到启动完成且日志里有这几段文字，然后停掉。
+    function Assert-AuthorityStarts([string] $Name, [string[]] $Expected) {
+        $log = Join-Path $runDir $Name
+        $server = Start-Server $log 'Release' @('-p', $authority.Process)
+        try {
+            $deadline = [DateTime]::UtcNow.AddSeconds($startupSeconds)
+            do {
+                Start-Sleep -Milliseconds 200
+                $text = Get-LogText $log
+                $missing = @(@('Startup Complete') + $Expected | Where-Object { -not $text.Contains($_) })
+            } until ($missing.Count -eq 0 -or $server.HasExited -or [DateTime]::UtcNow -ge $deadline)
+            if ($missing.Count -gt 0) { throw "$Name 启动日志缺少：$($missing -join '；')，日志 $log.out.log / .err.log" }
+        } finally {
+            if (!$server.HasExited) { Stop-Process -InputObject $server -ErrorAction SilentlyContinue }
+            $server.WaitForExit()
+        }
+    }
+
     # 演练阶段（含 -Exercise 回调）用 Develop，一个系统进程启动配置里的全部进程；
     # 重启阶段按正式部署方式用 Release，每个进程 id 各一个系统进程，GM 指令应被拒绝。
     # 切换阶段（switch）沿用重启阶段的绑定，另绑玩法目录，在同一组进程里激活和撤回；再重启一次（switched）核对激活指针。
-    $phases = if ($Exercise) { @('exercise') } else { @('exercise', 'reload', 'switch', 'switched') }
+    # 结清阶段（settle）接着在同一份数据上发起规则切换，停在没结清完的地方；重启（settled）后接着结清。
+    $phases = if ($Exercise) { @('exercise') } else { @('exercise', 'reload', 'switch', 'switched', 'settle', 'settled') }
     $startupSeconds = 40
     foreach ($phase in $phases) {
         $mode = if ($phase -eq 'exercise') { 'Develop' } else { 'Release' }
@@ -226,21 +245,31 @@ try {
                 } finally { [IO.File]::WriteAllBytes($file, $intact) }
             }
             # 新部署的代次更高时取代之前的激活，并在日志里写明。
-            $log = Join-Path $runDir 'server-superseded'
             Set-ProcessVariable 'DGAME_RELEASE_GENERATION' '30'
-            $server = Start-Server $log $mode @('-p', $authority.Process)
-            try {
-                $deadline = [DateTime]::UtcNow.AddSeconds($startupSeconds)
-                do { Start-Sleep -Milliseconds 200; $text = Get-LogText $log } until ($text -match 'Startup Complete' -or $server.HasExited -or [DateTime]::UtcNow -ge $deadline)
-                if ($text -notmatch 'Startup Complete' -or -not $text.Contains('部署代次 30 高于激活代次 20') -or -not $text.Contains('玩法路由：kcp-release-target（代次 30，随程序')) {
-                    throw "部署代次高于激活代次时应改用随程序的玩法，日志 $log.out.log / .err.log"
-                }
-                'PASS 同进程切换-部署代次 30 高于激活代次 20：启动用随程序的玩法，日志写明取代了之前的激活'
-            } finally {
-                if (!$server.HasExited) { Stop-Process -InputObject $server -ErrorAction SilentlyContinue }
-                $server.WaitForExit()
+            try { Assert-AuthorityStarts 'server-superseded' @('部署代次 30 高于激活代次 20', '玩法路由：kcp-release-target（代次 30，随程序') }
+            finally { Set-ProcessVariable 'DGAME_RELEASE_GENERATION' '3' }
+            'PASS 同进程切换-部署代次 30 高于激活代次 20：启动用随程序的玩法，日志写明取代了之前的激活'
+        }
+        if ($phase -eq 'settled') {
+            # 批次没结清时换成新规则的部署：没有能结清旧分支的原规则，不就绪。
+            $log = Join-Path $runDir 'refused-other-rules'
+            Set-ProcessVariable 'DGAME_CONFIG_ROOT' "$gameplay.config-rules-30"
+            Set-ProcessVariable 'DGAME_PLAY_VERSION' (Get-Content -LiteralPath "$gameplay.settle.json" -Raw | ConvertFrom-Json).targetPlayVersion
+            Set-ProcessVariable 'DGAME_RELEASE_GENERATION' '40'
+            try { Assert-NotReady 'other-rules' (Start-Server $log $mode @('-p', $authority.Process)) $log '旧分支要由规则' }
+            finally {
+                Set-ProcessVariable 'DGAME_CONFIG_ROOT' $releaseConfig
+                Set-ProcessVariable 'DGAME_PLAY_VERSION' $baseline.Version.PlayVersion
                 Set-ProcessVariable 'DGAME_RELEASE_GENERATION' '3'
             }
+            # 目标候选坏了：旧分支照常能结清，只让批次暂停；还原后随本阶段正常启动。
+            $file = Join-Path $gameplay 'candidates/rules-30/gameplay/Gameplay.dll'
+            $intact = [IO.File]::ReadAllBytes($file)
+            try {
+                [IO.File]::WriteAllBytes($file, $intact[0..([int]($intact.Length / 2))])
+                Assert-AuthorityStarts 'server-broken-target' @('玩法路由：fix-22', '规则切换：接上代次 33 的批次', '规则切换：代次 33 Paused，目标候选不可用')
+            } finally { [IO.File]::WriteAllBytes($file, $intact) }
+            'PASS 规则切换结清-重启时目标候选已损坏：原规则照常启动，批次暂停'
         }
         # 启动计划：每项一个系统进程及其日志，Expected 是该日志里应有的 Startup Complete 条数。
         $plan = @(if ($mode -eq 'Release') {
@@ -277,7 +306,7 @@ try {
             if ($Exercise) {
                 & $Exercise $authPort $gatePort $runDir
             } else {
-                $game = if ($phase -like 'switch*') { ($plan | Where-Object Id -eq $authority.Process).Process }
+                $game = if ($phase -like 'switch*' -or $phase -like 'settle*') { ($plan | Where-Object Id -eq $authority.Process).Process }
                 if ($game) { Set-ProcessVariable 'DGAME_MERGE_TEST_AUTHORITY_PID' "$($game.Id)" }
                 & $dotnetPath $clientPath "127.0.0.1:$authPort" "127.0.0.1:$gatePort" $headlessPath $replay $phase |
                     Tee-Object -FilePath (Join-Path $runDir "client-$phase.log")

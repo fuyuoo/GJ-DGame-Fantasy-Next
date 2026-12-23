@@ -334,7 +334,7 @@ static class SaveCheck
         });
 
     // 下一次写入照常执行，但回给服务端写关注错误（64 为 WriteConcernTimeout，驱动不自动重试）；只生效一次。
-    private static async FTask FailNextWriteAfterApply(IMongoCollection<BsonDocument> saves)
+    public static async FTask FailNextWriteAfterApply(IMongoCollection<BsonDocument> saves)
         => await saves.Database.Client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument
         {
             { "configureFailPoint", "failCommand" },

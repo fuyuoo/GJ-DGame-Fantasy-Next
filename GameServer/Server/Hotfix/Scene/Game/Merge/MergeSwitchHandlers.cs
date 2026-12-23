@@ -83,7 +83,7 @@ public sealed class G2Game_MergeSettleRequestHandler : PeerRPC<Scene, G2Game_Mer
             G2Game_MergeRequestHandler.OwnsBranch(save, sessionPeerId) && claim.Branch == save.Branch &&
             (string.IsNullOrEmpty(claim.PreviousBranch) || claim.PreviousBranch == save.PreviousBranch || claim.PreviousBranch == save.Switch!.Branch) &&
             claim.PlayVersion == save.PlayVersion && claim.LoadedReleaseId == save.LoadedRelease &&
-            claim.Target.Generation == batch.Id && claim.Target.PlayVersion == batch.TargetPlayVersion && claim.Target.ReleaseId == batch.TargetRelease;
+            claim.Target is { } target && target.Generation == batch.Id && target.PlayVersion == batch.TargetPlayVersion && target.ReleaseId == batch.TargetRelease;
 }
 
 /// <summary>

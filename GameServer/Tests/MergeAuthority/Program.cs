@@ -32,8 +32,8 @@ if (args is ["--contract-decode", var decodeDir])
     MergeContractClient.Decode(decodeDir);
     return;
 }
-if (args.Length != 5 || args[4] is not ("exercise" or "reload" or "switch" or "switched"))
-    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload|switch|switched>");
+if (args.Length != 5 || args[4] is not ("exercise" or "reload" or "switch" or "switched" or "settle" or "settled"))
+    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload|switch|switched|settle|settled>");
 bool exercise = args[4] == "exercise";
 // 版本协商（spec #291）：同一 PlayVersion 的两个兼容发布号，A 是平常开局报告的，B 验证发布号不同照常续玩。
 const string ReleaseA = "kcp-release-a";
@@ -91,6 +91,14 @@ Client.Run(async () =>
         var (gateA, roleA) = await NewAccount("_x", "切换甲", switching);
         var (gateB, roleB) = await NewAccount("_y", "切换乙", switching);
         await (switching ? SwitchCheck.Online(gateA, roleA, gateB, roleB, version, rules) : SwitchCheck.Restarted(gateA, roleA, gateB, roleB, version, rules));
+        return;
+    }
+
+    // 规则切换的结清（#306）：一批里各种处境的角色；中途重启之后接着结清。
+    if (args[4] is "settle" or "settled")
+    {
+        var check = new SettleCheck(args[4], version, rules, (suffix, register) => NewAccount(suffix, "结清" + suffix, register));
+        await (args[4] == "settle" ? check.Online() : check.Restarted());
         return;
     }
 
@@ -762,7 +770,7 @@ static void Require(bool condition, string check)
 
 /// <summary>收到的一条切换通知：消息在处理器返回后回收，先拷出要核对的字段。</summary>
 public sealed record SwitchNotice(Session Session, long Generation, MergeSettleDisposition Disposition, string Branch, long Confirmed,
-    string Digest, bool CanSettle, MergeVersionAction Action, string PlayVersion);
+    string Digest, bool CanSettle, MergeVersionAction Action, string PlayVersion, string TargetRelease, bool Pending, long Upper);
 
 [Message]
 public sealed class SwitchNotifyHandler : Message<G2C_MergeSwitchNotify>
@@ -773,7 +781,8 @@ public sealed class SwitchNotifyHandler : Message<G2C_MergeSwitchNotify>
     {
         var state = message.State;
         Received.Add(new SwitchNotice(session, state.Target.Generation, message.Disposition, state.Branch, state.ConfirmedSequence,
-            state.ConfirmedDigest, state.CanSettle, state.Target.Action, state.PlayVersion));
+            state.ConfirmedDigest, state.CanSettle, state.Target.Action, state.PlayVersion, state.Target.ReleaseId, state.HasPendingQueue,
+            state.PendingUpperSequence));
         await FTask.CompletedTask;
     }
 }

@@ -1,51 +1,41 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
-using DGame.Patch;
 using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Network;
 using Fantasy.Tasks;
 using GameplayCandidate;
-using GameProto;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Newtonsoft.Json.Linq;
+using static GameplayOperator;
 using static SaveCheck;
 
 /// <summary>
 /// 同进程切换验收（#305）：两个在线角色交错提交时，经本机玩法目录激活、撤回同规则的实现。
 /// 每批由哪一版执行，看回包目标的发布号与代次（服务端取自执行这一批的版本），并与运维 status 里该版本的诊断和处理数对照。
-/// 候选在这里打包签名，验签公钥由 Run-Isolated.ps1 放进玩法目录。
 /// </summary>
 sealed class SwitchCheck
 {
-    private const string Channel = "qa-switch";
-    private const string CandidateHost = "1.3.0";
     /// <summary>另插入的存档份数，用来让切换前的核对有一定工作量。</summary>
     private const int ExtraSaves = 200;
 
-    private readonly string m_home = Variable("DGAME_GAMEPLAY_ROOT");
-    private readonly string m_config = Variable("DGAME_CONFIG_ROOT");
+    private readonly GameplayOperator m_operator;
     private readonly string m_base = Variable("DGAME_TARGET_RELEASE");
     private readonly long m_deployed = long.Parse(Variable("DGAME_RELEASE_GENERATION"));
     private readonly int m_pid = int.Parse(Variable("DGAME_MERGE_TEST_AUTHORITY_PID"));
-    private readonly string m_repo = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../.."));
-    private readonly string m_phase;
     private readonly string m_version;
     private readonly MergeRules m_rules;
-    private int m_commands;
 
     private SwitchCheck(string phase, string version, MergeRules rules)
     {
-        m_phase = phase;
+        m_operator = new GameplayOperator(phase);
         m_version = version;
         m_rules = rules;
     }
 
-    private string Pointer => Path.Combine(m_home, "state/active.json");
     // 重启阶段核对的在线进度，写在玩法目录旁边。
-    private string Progress => m_home + ".progress.json";
+    private string Progress => m_operator.Home + ".progress.json";
 
     public static async FTask Online(Session gateA, long roleA, Session gateB, long roleB, string version, MergeRules rules)
     {
@@ -90,7 +80,7 @@ sealed class SwitchCheck
         for (int round = 0; round < 40; round++)
             quiet.Add(await Timed(b));
 
-        Admit("fix-4", 4, "fix");
+        m_operator.Admit("fix-4", 4, "fix");
         await HoldNextWrite(a.Saves, 3000);
         var clock = Stopwatch.StartNew();
         var holding = a.Send(held);
@@ -164,15 +154,15 @@ sealed class SwitchCheck
     // 每种失败之后路由、指针都不变，当前版本接着提交。
     private async FTask Refused(Play a)
     {
-        var pointer = File.ReadAllBytes(Pointer);
-        Admit("same-generation", 4, "base");
-        Admit("old-generation", 2, "base");
-        Admit("tampered", 20, "base");
-        File.AppendAllText(Path.Combine(m_home, "candidates/tampered/config/tbgameconfig.bytes"), "x");
+        var pointer = File.ReadAllBytes(m_operator.Pointer);
+        m_operator.Admit("same-generation", 4, "base");
+        m_operator.Admit("old-generation", 2, "base");
+        m_operator.Admit("tampered", 20, "base");
+        File.AppendAllText(Path.Combine(m_operator.Home, "candidates/tampered/config/tbgameconfig.bytes"), "x");
         using var stranger = RSA.Create(2048);
-        Admit("stranger", 20, "base", key: stranger);
-        Admit("rules", 20, "base", row => row.EmitterStaminaCost++);
-        Admit("unrestorable", 20, "unrestorable");
+        m_operator.Admit("stranger", 20, "base", key: stranger);
+        m_operator.Admit("rules", 20, "base", row => row.EmitterStaminaCost++);
+        m_operator.Admit("unrestorable", 20, "unrestorable");
         foreach (var (command, outcome, code, check) in new (string, string, int, string)[]
         {
             (Command("activate", "fix-4"), "already-active", 0, "重复激活当前候选"),
@@ -189,9 +179,9 @@ sealed class SwitchCheck
             ("{\"action\":", "rejected", 2, "命令文件不完整")
         })
         {
-            var result = await Execute(command);
+            var result = await m_operator.Execute(command);
             Require(Outcome(result) == outcome && (int)result["code"]! == code && Identity(result["current"]!) == ("fix-4", 4, "test-variant") &&
-                File.ReadAllBytes(Pointer).AsSpan().SequenceEqual(pointer), $"{check}：{outcome}（{code}），路由与激活指针不变；{result["message"]}");
+                File.ReadAllBytes(m_operator.Pointer).AsSpan().SequenceEqual(pointer), $"{check}：{outcome}（{code}），路由与激活指针不变；{result["message"]}");
             await Settle(a, a.Prediction.Take(1), "fix-4", 4);
         }
         Require(true, "每次失败之后当前版本都接着确认了一条");
@@ -214,7 +204,7 @@ sealed class SwitchCheck
         for (int round = 0; round < rounds; round++)
         {
             var name = $"fix-{++generation}";
-            Admit(name, generation, "fix");
+            m_operator.Admit(name, generation, "fix");
             Require(Outcome(await Operate("activate", name)) == "activated", $"第 {round + 2} 次激活（代次 {generation}）");
             await Settle(a, a.Prediction.Take(4), name, generation);
             await Settle(b, b.Prediction.Take(4), name, generation);
@@ -224,14 +214,14 @@ sealed class SwitchCheck
         }
         int switches = 2 + 2 * rounds;
         var status = await Reclaimed(switches);
-        Require((int)status["pid"]! == m_pid && Directory.GetDirectories(Path.Combine(m_home, "candidates"), "fix-*").Length == rounds + 1,
+        Require((int)status["pid"]! == m_pid && Directory.GetDirectories(Path.Combine(m_operator.Home, "candidates"), "fix-*").Length == rounds + 1,
             $"同一进程（PID {m_pid}）共换版 {switches} 次，换下的 {switches} 个上下文都经弱引用确认回收，候选目录都还在");
     }
 
     // 最后停在一个候选上，留给重启阶段核对。
     private async FTask Leave(Play a, Play b)
     {
-        Admit("fix-20", 20, "fix");
+        m_operator.Admit("fix-20", 20, "fix");
         Require(Outcome(await Operate("activate", "fix-20")) == "activated", "重启前停在候选 fix-20（代次 20）");
         await Settle(a, a.Prediction.Take(4), "fix-20", 20);
         await Settle(b, b.Prediction.Take(4), "fix-20", 20);
@@ -322,107 +312,11 @@ sealed class SwitchCheck
         throw new InvalidOperationException($"切换-换下的版本没有全部回收：{await Operate("status")}");
     }
 
-    private FTask<JObject> Operate(string action, string candidate = "", long generation = 0) => Execute(Command(action, candidate, generation));
-
-    private static string Command(string action, string candidate = "", long generation = 0)
-    {
-        var command = new JObject { ["action"] = action };
-        if (candidate.Length > 0)
-            command["candidate"] = candidate;
-        if (generation > 0)
-            command["generation"] = generation;
-        return command.ToString();
-    }
-
-    // 与运维脚本相同的做法：命令先写成别的扩展名再改名，等结果文件出现。
-    private async FTask<JObject> Execute(string command)
-    {
-        var id = $"{m_phase}-{++m_commands:D3}";
-        var path = Path.Combine(m_home, "commands", id);
-        File.WriteAllText(path + ".tmp", command);
-        File.Move(path + ".tmp", path + ".json");
-        var result = Path.Combine(m_home, "state/results", id + ".json");
-        for (int waited = 0; !File.Exists(result); waited += 20)
-        {
-            if (waited > 20000)
-                throw new InvalidOperationException($"切换-20 秒内没有命令 {id} 的结果：{command}");
-            await Task.Delay(20);
-        }
-        return JObject.Parse(File.ReadAllText(result));
-    }
-
-    // 打一个候选放进准入目录。module：base 为正式模块，fix 为同规则、诊断不同的实现，unrestorable 读不出存档。
-    private void Admit(string name, long generation, string module, Action<GameConfig>? change = null, RSA? key = null)
-    {
-        var modules = Path.Combine(m_repo, "GameServer", module switch
-        {
-            "base" => "Server/Gameplay/bin/Debug/net10.0",
-            "fix" => "Server/Gameplay/bin/test-variant/net10.0",
-            _ => "Tests/GameplayUnrestorable/bin/Debug/net10.0"
-        });
-        var config = m_config;
-        if (change != null)
-        {
-            config = m_home + $".config-{name}";
-            Directory.CreateDirectory(config);
-            foreach (var file in Directory.EnumerateFiles(m_config, "*.bytes"))
-                File.Copy(file, Path.Combine(config, Path.GetFileName(file)));
-            var row = new TbGameConfig(ConfigSystem.CreateLoader(config)("tbgameconfig")).Data;
-            change(row);
-            File.WriteAllBytes(Path.Combine(config, "tbgameconfig.bytes"), LubanRowWriter.One(row, GameConfig.DeserializeGameConfig));
-        }
-
-        var staging = m_home + $".staging-{name}";
-        var payload = CandidatePackager.Stage(staging, modules, config, new JObject
-        {
-            ["channel"] = Channel,
-            ["environment"] = Variable("DGAME_ENVIRONMENT"),
-            ["release"] = name,
-            ["generation"] = generation,
-            ["commit"] = "isolated",
-            ["host"] = new JObject { ["client"] = new JObject { ["minVersion"] = CandidateHost } },
-            ["protocol"] = new JObject { ["outer"] = "isolated" }
-        });
-        using var own = RSA.Create();
-        own.ImportRSAPrivateKey(Convert.FromBase64String(Variable("DGAME_ACCOUNT_TOKEN_KEY")), out _);
-        var signer = key ?? own;
-        var bytes = Encoding.UTF8.GetBytes(payload.ToString());
-        File.WriteAllText(Path.Combine(staging, CandidateManifest.FileName), new JObject
-        {
-            ["format"] = PatchProtocol.FORMAT, ["alg"] = PatchProtocol.ALGORITHM, ["key"] = PatchProtocol.KeyId(signer.ToXmlString(false)),
-            ["payload"] = Convert.ToBase64String(bytes),
-            ["signature"] = Convert.ToBase64String(signer.SignData(bytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
-        }.ToString());
-        Directory.Move(staging, Path.Combine(m_home, "candidates", name));
-    }
-
-    // 下一次写存档在 MongoDB 里停住 milliseconds 毫秒再执行，只生效一次。
-    private static async FTask HoldNextWrite(IMongoCollection<BsonDocument> saves, int milliseconds)
-        => await saves.Database.Client.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument
-        {
-            { "configureFailPoint", "failCommand" },
-            { "mode", new BsonDocument("times", 1) },
-            {
-                "data", new BsonDocument
-                {
-                    { "failCommands", new BsonArray { "update" } },
-                    { "namespace", saves.CollectionNamespace.FullName },
-                    { "blockConnection", true },
-                    { "blockTimeMS", milliseconds }
-                }
-            }
-        });
-
-    private static string Outcome(JObject result) => (string)result["outcome"]!;
-
-    private static (string Release, long Generation, string Diagnostic) Identity(JToken version)
-        => ((string)version["release"]!, (long)version["generation"]!, (string)version["diagnostic"]!);
+    private FTask<JObject> Operate(string action, string candidate = "", long generation = 0) => m_operator.Operate(action, candidate, generation);
 
     private static string Describe(JToken version) => $"{version["release"]} 代次 {version["generation"]}，诊断 {version["diagnostic"]}，模块 {version["module"]}";
 
     private static string Range(Step[] steps) => $"{steps[0].Operation.Sequence}–{steps[^1].Operation.Sequence}";
-
-    private static string Variable(string name) => Environment.GetEnvironmentVariable(name) ?? throw new InvalidOperationException($"缺少环境变量 {name}");
 
     private static void Require(bool condition, string check)
     {
