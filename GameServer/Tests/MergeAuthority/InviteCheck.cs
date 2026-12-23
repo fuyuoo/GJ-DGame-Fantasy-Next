@@ -128,10 +128,9 @@ static class InviteCheck
         var replay = MergeRpc.Headless(headless, openingPath);
         var first = replay.Input.Operations[0];
         using (var merged = await MergeRpc.Submit(gate, version, opened.Branch, first with { Sequence = 1 }))
-            Require(merged is { Status: MergePlayStatus.Success, Sequence: 1 } &&
-                    merged.Rejections.SequenceEqual([(int)replay.Steps[0].Rejection]) && replay.Steps[0].Rejection == MergeRejection.None &&
-                    merged.Events.Count == replay.Steps[0].Events.Length &&
-                    merged.Snapshot is { ConfirmedSequence: 1 } && merged.Snapshot.Digest == replay.Steps[0].State.Digest,
+            Require(replay.Steps[0].Rejection == MergeRejection.None &&
+                    MergeConfirmation.Confirms(merged, [(int)MergeRejection.None], replay.Steps[0].Events.Select(MergeConfirmation.FromReplay),
+                        replay.Steps[0].State.Digest, 1),
                 InviteScene, "受邀账号合成一次，确认与 Headless 一致");
 
         // ── 内测禁用在线 GM：两条 GM 指令照常确认序号，均 GmNotAllowed、零事件、状态不变 ──
@@ -143,9 +142,7 @@ static class InviteCheck
         using (var gm = await MergeRpc.SubmitBatch(gate, version, opened.Branch,
                    new Operation(2, first.LogicalTime, MergeCommandType.GmPutPiece, MergeCommand.FirstEmptyCell, piece),
                    new Operation(3, first.LogicalTime, MergeCommandType.GmStoreReward, piece, 0)))
-            Require(gm is { Status: MergePlayStatus.Success, Sequence: 3, ExpectedSequence: 4, Events.Count: 0 } &&
-                    gm.Rejections.SequenceEqual([(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed]) &&
-                    gm.Snapshot is { ConfirmedSequence: 3 } && gm.Snapshot.Digest == unchangedDigest,
+            Require(MergeConfirmation.Confirms(gm, [(int)MergeRejection.GmNotAllowed, (int)MergeRejection.GmNotAllowed], [], unchangedDigest, 3),
                 GmScene, "服务端直接收到 GmPutPiece 与 GmStoreReward：按序确认到 3，两条均 GmNotAllowed，零事件，状态摘要不变");
 
         // 重登：重新认证后最近区服只有本账号的有效区服，旧分支恢复取得已确认进度。
