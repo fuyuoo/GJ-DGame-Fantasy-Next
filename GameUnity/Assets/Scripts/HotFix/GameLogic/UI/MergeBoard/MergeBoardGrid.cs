@@ -33,6 +33,8 @@ namespace GameLogic
         private readonly MergeIconCache m_icons;
         private readonly Sprite[] m_maskPatterns;
         private readonly Sprite m_maskCorner;
+        // 格子特效的模板，各格用到时从它克隆；随窗口销毁。
+        private readonly MergeCellEffects m_effects;
         private readonly List<MergeBoardCell> m_cells = new();
         // 每格上次显示的内容、充能比例和订单底板；格子新建后为空，第一次必定显示。
         private MergeCellView?[] m_shownCells;
@@ -76,6 +78,7 @@ namespace GameLogic
             m_bag = bag;
             m_viewLogic = viewLogic;
             m_pointer = new MergeBoardPointer(viewLogic);
+            m_effects = owner.CreateWidgetByPath<MergeCellEffects>(owner.transform, nameof(MergeCellEffects), false);
         }
 
         /// <summary>第 <paramref name="index"/> 格。</summary>
@@ -266,6 +269,7 @@ namespace GameLogic
                 int index = i;
                 var cell = m_owner.CreateWidgetByPath<MergeBoardCell>(m_gridBoard.transform, nameof(MergeBoardCell));
                 cell.gameObject.name = $"MergeCell{i}";
+                cell.UseEffects(m_effects);
                 cell.SetMaskArtwork(i, width, count, m_maskPatterns, m_maskCorner);
                 m_cells.Add(cell);
 

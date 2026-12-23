@@ -336,7 +336,7 @@ public sealed partial class OfflineMergeBoardTests
     private static bool EmitterProductFlying() => Settling();
 
     /// <summary>这一格的高档落地粒子在播。</summary>
-    internal static bool PlaysHighTier(int cell) => CellNode(cell, "m_goHighTierLanding").activeSelf;
+    internal static bool PlaysHighTier(int cell) => CellEffect(cell, "m_goHighTierLanding") is { activeSelf: true };
 
     /// <summary>正在播的特殊落地飘字。</summary>
     private static MergeLandingTip[] LandingTips() =>

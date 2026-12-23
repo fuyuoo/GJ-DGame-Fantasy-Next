@@ -417,7 +417,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Particles(CellNode(cell, "m_goOriginHint")), Is.GreaterThan(0), $"格 {cell} 的提示粒子有粒子");
         }
         foreach (int cell in quiet)
-            Assert.That(CellNode(cell, "m_goOriginHint").activeInHierarchy, Is.False, $"格 {cell} 不提示");
+            Assert.That(CellEffect(cell, "m_goOriginHint") is { activeInHierarchy: true }, Is.False, $"格 {cell} 不提示");
         // 取图时先连拍（提示刚开始，粒子最亮），再看抖动；连拍期间照样逐帧采样。
         string shot = "";
         if (Shooting)
@@ -510,7 +510,7 @@ public sealed partial class OfflineMergeBoardTests
         DGame.GameEvent.Get<IMergeBoardEvent>().OnMergeBoardRestored(session);
         yield return WaitFor(() => !Exists(nameof(MergePieceDetailUI)), "快照恢复后详情页关闭", 2);
         yield return null;
-        Assert.That(new[] { cells.Emitter, cells.Source }.Any(cell => CellNode(cell, "m_goOriginHint").activeInHierarchy),
+        Assert.That(new[] { cells.Emitter, cells.Source }.Any(cell => CellEffect(cell, "m_goOriginHint") is { activeInHierarchy: true }),
             Is.False, "恢复关闭不发来源提示");
     }
 

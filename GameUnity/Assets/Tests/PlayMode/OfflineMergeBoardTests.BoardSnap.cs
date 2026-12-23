@@ -130,7 +130,6 @@ public sealed partial class OfflineMergeBoardTests
     {
         using var log = new CommitLog(session);
         int width = session.State.Width, count = session.State.Cells.Count;
-        var effects = Enumerable.Range(0, count).Select(cell => CellNode(cell, "m_goCanMerge")).ToArray();
         var bag = (RectTransform)Find("m_btnBag").transform;
         var camera = bag.GetComponentInParent<GraphicRaycaster>().eventCamera;
         var pointer = ScreenPointer.Press(CellCenter(SNAP_S), Find($"MergeCell{SNAP_S}"));
@@ -150,8 +149,7 @@ public sealed partial class OfflineMergeBoardTests
 
             pointer.MoveTo(at);
             int expected = FullScanTarget(session, SNAP_S, at, camera, out bool merge);
-            var shown = Enumerable.Range(0, count).Where(cell => effects[cell].activeSelf);
-            AssertTraced(shown, Is.EqualTo(merge ? new[] { expected } : Array.Empty<int>()), $"{target.name} 指针 {at} 的合成提示");
+            AssertTraced(MergeHints(), Is.EqualTo(merge ? new[] { expected } : Array.Empty<int>()), $"{target.name} 指针 {at} 的合成提示");
             hinted += merge ? 1 : 0;
             samples++;
         }
@@ -251,10 +249,10 @@ public sealed partial class OfflineMergeBoardTests
 
         // 半遮罩合法合成：提示粒子在播，图标放大 1.1 倍并按 2/4/1 帧摆动，逐帧核对至少两轮；离开后复原。
         var piece = CellNode(SNAP_HALF, "m_imgPiece").transform;
-        var effect = CellNode(SNAP_HALF, "m_goCanMerge");
-        Assert.That(effect.activeSelf, Is.False, "合成提示粒子默认关闭");
+        Assert.That(MergeHints(), Is.Empty, "合成提示粒子默认关闭");
         yield return touch.Press(1, CellCenter(SNAP_S));
         yield return touch.Move(1, CellCenter(SNAP_HALF));
+        var effect = CellNode(SNAP_HALF, "m_goCanMerge");
         Assert.That(effect.activeInHierarchy, Is.True, "半遮罩合成提示");
         yield return WaitFor(() => effect.GetComponentsInChildren<ParticleSystem>().Count(ps => ps.particleCount > 0) > 0,
             "提示粒子在播", 2);
@@ -402,7 +400,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         int count = Find("m_gridBoard").transform.childCount;
         return Enumerable.Range(0, count).Where(cell => Exists($"MergeCell{cell}") &&
-            Exists(Find($"MergeCell{cell}"), "m_goCanMerge") && CellNode(cell, "m_goCanMerge").activeSelf).ToArray();
+            CellEffect(cell, "m_goCanMerge") is { activeSelf: true }).ToArray();
     }
 
     /// <summary>格子 <paramref name="cell"/> 中心偏移 <paramref name="local"/>（格子局部 UI 单位）处的屏幕坐标。</summary>
