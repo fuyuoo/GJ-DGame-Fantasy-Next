@@ -105,7 +105,7 @@ python -X utf8 .agents/scripts/workflow_lib/unittest_parallel.py
 1. `worktree-env`：在 worktree 里只读检查环境文件（主 checkout 直接通过）；缺 `unity.exe` 或 `LubanTools/` 为 blocked，不执行后续步骤；其余缺项只提示。
 2. pre-merge 全部阶段。
 3. `server-solution-build`：`GameServer/Server/Server.sln` 零错误。
-4. `unity-compile`：调 `Run-UnityOnline.ps1 -Mode CompileOnly` 编译并等域重载，取 `codeLoadCount`。退出码 1 为 failed；2（Editor 未连接、不是本工程、已有测试在跑、有未保存场景、期限用尽）为 blocked。编译 failed 或 blocked 时后两步记 blocked。
+4. `unity-compile`：调 `Run-UnityOnline.ps1 -Mode CompileOnly` 编译并等域重载，取 `codeLoadCount`。退出码 1 为 failed；2（Editor 未连接、不是本工程、活动平台不是 `StandaloneWindows64`、已有测试在跑、有未保存场景、期限用尽）为 blocked。编译 failed 或 blocked 时后两步记 blocked。
 5. `unity-editmode`：先 `-Mode PrecheckOnly`，再经项目 CLI 跑全部 EditMode。失败、跳过、零用例或执行数与 `test list` 不符为 failed；`test list` 出错或 `test run` 没有结果为 blocked。
 6. `unity-playmode-online`：`-Mode SkipCompile -ExpectCodeLoadCount <第 4 步的值>`，不带过滤，需要本机 MongoDB。代码不是第 4 步那一版为 blocked，所以第 4 步与本步之间不能进 Play；出现 `DGame.MergeBoard.PlayModeTests` 以外的 PlayMode 程序集为 failed。
 7. `unity-workspace`：比较 Unity 步骤前后的 `git status`，`GameUnity/Assets/` 下已跟踪文件被删为 failed（常见原因见 dgame-dev [asset-import](skills/dgame-dev/references/asset-import.md#导入步骤) 第 0 步的同名图）。
