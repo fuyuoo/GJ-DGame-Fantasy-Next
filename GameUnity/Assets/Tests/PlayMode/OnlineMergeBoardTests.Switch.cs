@@ -43,7 +43,14 @@ public sealed partial class OnlineMergeBoardTests
     [Serializable]
     private sealed class OperatorBatch
     {
+        public OperatorBatchState batch;
         public OperatorSeat[] roles;
+    }
+
+    [Serializable]
+    private sealed class OperatorBatchState
+    {
+        public string state;
     }
 
     [Serializable]
@@ -124,6 +131,26 @@ public sealed partial class OnlineMergeBoardTests
             (m_open, m_switched) = (false, !m_switched);
         }
 
+        /// <summary>等服务器那边全部结清，不看客户端。</summary>
+        public IEnumerator WaitForAllSettled()
+        {
+            double deadline = Time.realtimeSinceStartupAsDouble + 30;
+            do
+            {
+                Assert.That(Time.realtimeSinceStartupAsDouble, Is.LessThan(deadline), "30 秒内全部结清");
+                yield return Execute("{\"action\":\"status\"}");
+            }
+            while (Reply.@switch.batch.state != "AllSettled");
+        }
+
+        /// <summary>放行之后再激活下一个候选：规则相同，代次更高。</summary>
+        public IEnumerator Repair()
+        {
+            yield return Execute("{\"action\":\"status\"}");
+            yield return Execute($"{{\"action\":\"activate\",\"candidate\":\"unity-{Reply.current.generation / 1000 + 1}\"}}");
+            Assert.That(Reply.outcome, Is.EqualTo("activated"), Reply.message);
+        }
+
         /// <summary>没结束的批次取消，放行过的撤回；之后的用例仍在原规则上。</summary>
         public IEnumerator Restore(OnlineFixture online)
         {
@@ -198,15 +225,12 @@ public sealed partial class OnlineMergeBoardTests
         }
     }
 
-    /// <summary>
-    /// 断网攒下操作时开始换规则：重连后停下新操作，队列照常发完，正常结清、不提示重做、不重播；整批放行后提示更新。
-    /// 旧客户端再登录留在登录页提示更新，不开放云端棋盘；游客离线棋盘照常能进。
-    /// </summary>
-    [UnityTest, Timeout(240_000)]
-    public IEnumerator SwitchSettlesTheOfflineQueueThenAsksForTheUpdate() =>
-        Run(PlayOnline(online => Switching(online, gameplay => SettleAndUpdate(online, gameplay))));
+    /// <summary>断网攒下操作时开始换规则：重连后停下新操作，队列照常发完，正常结清、不提示重做、不重播。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchSettlesTheOfflineQueue() =>
+        Run(PlayOnline(online => Switching(online, gameplay => SettleOfflineQueue(online, gameplay))));
 
-    private static IEnumerator SettleAndUpdate(OnlineFixture online, SwitchOperator gameplay)
+    private static IEnumerator SettleOfflineQueue(OnlineFixture online, SwitchOperator gameplay)
     {
         yield return online.Login();
         yield return MakeEmptyCells(online, 1);
@@ -252,31 +276,113 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(prompts.Count(text => text == G.R(PatchTexts.SETTLED_AWAIT_BATCH)), Is.EqualTo(1), "结清只提示一次");
         yield return WaitFor(() => BacklogFiles(online).Length == 0, "本机文件已删", 2);
         yield return AssertPaused(online);
+    }
 
-        // 等待期间定时重发回执，放行后由通知或回执得知。
+    // 登录后换规则，本人已结清，等待整批。
+    private static IEnumerator SettleOnline(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return online.Login();
+        yield return gameplay.Begin(online);
+        yield return WaitForSettled(online, redo: false);
+    }
+
+    private static IEnumerator SettleAndRelease(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return SettleOnline(online, gameplay);
+        yield return gameplay.Release();
+        yield return WaitFor(() => online.BoardSession.Status == EMergeSessionStatus.UpdateRequired && Feedback() == G.R(PatchTexts.UPDATE_RELOGIN),
+            "整批生效后提示更新", 10);
+    }
+
+    /// <summary>结清后等待整批：回执定时重发，放行后不再发。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchReceiptsRepeatUntilTheRelease() =>
+        Run(PlayOnline(online => Switching(online, gameplay => RepeatReceipts(online, gameplay))));
+
+    private static IEnumerator RepeatReceipts(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return SettleOnline(online, gameplay);
         int receipts = online.Receipts.Count;
         yield return WaitFor(() => online.Receipts.Count >= receipts + 2, "等待整批时定时重发回执", 10);
         yield return gameplay.Release();
-        yield return WaitFor(() => session.Status == EMergeSessionStatus.UpdateRequired && Feedback() == G.R(PatchTexts.UPDATE_RELOGIN), "整批生效后提示更新", 10);
-        yield return CaptureSettled("switch-update-required");
-        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Not.Null, "不自动重启、不自动回登录页");
+        yield return WaitFor(() => online.BoardSession.Status == EMergeSessionStatus.UpdateRequired, "得知整批生效", 10);
         receipts = online.Receipts.Count;
         yield return new WaitForSecondsRealtime(4);
         Assert.That(online.Receipts, Has.Count.EqualTo(receipts), "生效后不再发回执");
+    }
 
+    /// <summary>整批放行后提示更新，留在棋盘页，由玩家自己重开。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchReleaseAsksForTheUpdate() =>
+        Run(PlayOnline(online => Switching(online, gameplay => AskForUpdate(online, gameplay))));
+
+    private static IEnumerator AskForUpdate(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return SettleAndRelease(online, gameplay);
+        yield return CaptureSettled("switch-update-required");
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Not.Null, "不自动重启、不自动回登录页");
+    }
+
+    /// <summary>整批放行后旧客户端再登录：留在登录页提示更新，不开放云端棋盘。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchedOldClientIsAskedToUpdateAtLogin() =>
+        Run(PlayOnline(online => Switching(online, gameplay => LoginWithOldClient(online, gameplay))));
+
+    private static IEnumerator LoginWithOldClient(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return SettleAndRelease(online, gameplay);
         yield return ReturnToLogin();
         yield return online.SignIn();
         yield return WaitFor(() => TipText() == G.R(PatchTexts.UPDATE_RELOGIN), "旧客户端登录时提示更新", 15);
         yield return Capture("switch-login-update");
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, "错版不开放云端棋盘");
+    }
+
+    /// <summary>整批放行后没更新的客户端：游客离线棋盘照常能进。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchedOldClientStillPlaysOffline() =>
+        Run(PlayOnline(online => Switching(online, gameplay => PlayOfflineWithOldClient(online, gameplay))));
+
+    private static IEnumerator PlayOfflineWithOldClient(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return SettleAndRelease(online, gameplay);
         yield return ReturnToLogin();
-        int played = LoginSaveData.Get.OpeningVideoPlayed;
-        LoginSaveData.Get.OpeningVideoPlayed = 1;
         GameModule.OpenOfflineMergeBoard();
         yield return WaitFor(() => GameModule.UIModule.GetWindow<GmMergeBoardUI>() != null && Exists("MergeCell0"), "离线棋盘仍能进", 5);
-        LoginSaveData.Get.OpeningVideoPlayed = played;
         GameModule.UIModule.CloseAllWindows();
         yield return ReturnToLogin();
+    }
+
+    /// <summary>
+    /// 结清了但确认和答复都丢了，断线期间整批放行、又激活了同规则的修复：目标代次已不是那一批的，
+    /// 重连后仍得知自己那一批的结论，提示更新，不停在“请重连”，也不误报要重做。
+    /// </summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchMissedBeforeALaterRepairStillAsksForTheUpdate() =>
+        Run(PlayOnline(online => Switching(online, gameplay => MissTheReleaseThenRepair(online, gameplay))));
+
+    private static IEnumerator MissTheReleaseThenRepair(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return online.Login();
+        yield return MakeEmptyCells(online, 1);
+        yield return WaitForConfirmed(online);
+        online.SavesDown = true;
+        yield return QueueMoves(online, 2);
+        yield return gameplay.Begin(online);
+        yield return WaitFor(() => online.Receipts.Count >= 2, "先声明上界，操作还没确认", 15);
+        // 之后补交的操作在服务器上结清，确认和答复都收不到。
+        online.LoseConfirmations = online.LoseRulings = int.MaxValue;
+        online.SavesDown = false;
+        yield return gameplay.WaitForAllSettled();
+        online.HoldOffline();
+        online.LoseConfirmations = online.LoseRulings = 0;
+        yield return gameplay.Release();
+        yield return gameplay.Repair();
+        Assert.That(online.BoardSession.PendingCount, Is.EqualTo(2), "手里还有积压");
+        online.Net.GoOnline();
+        yield return WaitFor(() => online.BoardSession.Status == EMergeSessionStatus.UpdateRequired && Feedback() == G.R(PatchTexts.UPDATE_RELOGIN),
+            "重连后提示更新，不提示重做", 30);
+        Assert.That(online.BoardSession.PendingCount, Is.Zero, "丢了确认的操作算已结清");
     }
 
     /// <summary>
@@ -447,9 +553,8 @@ public sealed partial class OnlineMergeBoardTests
 
     /// <summary>
     /// 换规则途中没有积压的冷登录：服务器不能确定有没有丢操作，按权威恢复关闭旧分支，明确提示重做。
-    /// 没有放行时再登录只提示等待，不开放棋盘；这时新角色也不能开局。取消后原角色照常进入。
     /// </summary>
-    [UnityTest, Timeout(240_000)]
+    [UnityTest, Timeout(180_000)]
     public IEnumerator SwitchColdLoginWithoutABacklogIsToldToRedo() =>
         Run(PlayOnline(online => Switching(online, gameplay => RecoverColdLogin(online, gameplay))));
 
@@ -459,7 +564,6 @@ public sealed partial class OnlineMergeBoardTests
         yield return MakeEmptyCells(online, 1);
         yield return WaitForConfirmed(online);
         var before = online.BoardSession.State;
-        string account = online.Username;
         yield return ReturnToLogin();
         yield return gameplay.Begin(online);
         yield return online.Relogin();
@@ -467,27 +571,53 @@ public sealed partial class OnlineMergeBoardTests
         yield return CaptureSettled("switch-recovered");
         AssertSameState(before, online.BoardSession.State, "进度是服务器的，没有重复发奖");
         Assert.That((online.Receipts[0].Entry, online.Receipts[0].Pending), Is.EqualTo((MergeSwitchEntry.ColdLogin, false)));
+    }
 
+    /// <summary>冷登录结清后、整批放行前再登录：提示重做并等待，不开放棋盘。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchLoginWhileWaitingKeepsTheBoardClosed() =>
+        Run(PlayOnline(online => Switching(online, gameplay => LoginWhileWaiting(online, gameplay))));
+
+    private static IEnumerator LoginWhileWaiting(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return RecoverColdLogin(online, gameplay);
         yield return ReturnToLogin();
         yield return online.SignIn();
         yield return WaitFor(() => TipText() == SwitchText(PatchTexts.SETTLED_AWAIT_BATCH, redo: true), "再登录时提示重做并等待", 15);
         yield return Capture("switch-login-waiting");
         Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, "没有分支，不开放棋盘");
-        yield return WaitFor(() => TipText() == null, "提示消失", 6);
+    }
 
-        yield return ReturnToLogin();
-        online.UseAccount();
-        yield return online.StartLogin();
-        yield return WaitFor(() => TipText() == G.R(PatchTexts.VERSION_UNKNOWN), "换规则期间新角色不开局，提示稍后重试", 15);
-        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
-        yield return WaitFor(() => TipText() == null, "提示消失", 6);
+    /// <summary>冷登录结清后整批取消：再登录照常进入，进度不变。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchCancelledAfterAColdLoginReopensTheBoard() =>
+        Run(PlayOnline(online => Switching(online, gameplay => LoginAfterCancel(online, gameplay))));
 
+    private static IEnumerator LoginAfterCancel(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return RecoverColdLogin(online, gameplay);
+        var before = online.BoardSession.State;
         yield return ReturnToLogin();
         yield return gameplay.Cancel();
-        online.UseAccount(account);
         yield return online.Relogin();
         Assert.That(online.BoardSession.CanSubmit, Is.True, "取消后照常进入");
         AssertSameState(before, online.BoardSession.State, "进度不变");
+    }
+
+    /// <summary>换规则期间新角色不开局，提示稍后重试。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchKeepsNewPlayersOut() =>
+        Run(PlayOnline(online => Switching(online, gameplay => LoginAsNewPlayer(online, gameplay))));
+
+    private static IEnumerator LoginAsNewPlayer(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return online.Login();
+        yield return ReturnToLogin();
+        yield return gameplay.Begin(online);
+        online.UseAccount();
+        yield return online.StartLogin();
+        yield return WaitFor(() => TipText() == G.R(PatchTexts.VERSION_UNKNOWN), "提示稍后重试", 15);
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null);
     }
 
     /// <summary>强退后一直没上线，整批没有等它就放行了：再登录时先说明积压作废要重做，再提示更新，本机不再留着积压。</summary>
@@ -597,10 +727,7 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(BacklogFiles(online), Is.Empty);
     }
 
-    /// <summary>
-    /// 客户端的发布号不在有结清能力的名单里：整批暂停，这个客户端收不到任何提示，照常玩。
-    /// 放行的那一小段服务器不收操作：保留队列、自动重试，不当成错版。
-    /// </summary>
+    /// <summary>客户端的发布号不在有结清能力的名单里：整批暂停，这个客户端收不到任何提示，照常玩。</summary>
     [UnityTest, Timeout(180_000)]
     public IEnumerator SwitchLeavesOtherClientsPlaying() =>
         Run(PlayOnline(online => Switching(online, gameplay => PlayWhilePaused(online, gameplay))));
@@ -617,7 +744,18 @@ public sealed partial class OnlineMergeBoardTests
         yield return WaitForConfirmed(online);
         Assert.That(session.SwitchPaused, Is.False);
         Assert.That(online.Receipts, Is.Empty);
+        yield return AssertSettledOnce(online);
+    }
 
+    /// <summary>放行的那一小段服务器不收操作：保留队列、自动重试，不当成错版。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchReleaseWindowOnlyDelaysTheCommit() => Run(PlayOnline(CommitDuringTheRelease));
+
+    private static IEnumerator CommitDuringTheRelease(OnlineFixture online)
+    {
+        yield return online.Login();
+        yield return MakeEmptyCells(online, 1);
+        yield return WaitForConfirmed(online);
         var seen = new HashSet<EMergeSessionStatus>();
         void Watch(IMergeBoardSession changed) => seen.Add(changed.Status);
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardChanged(Watch);
