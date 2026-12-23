@@ -101,7 +101,7 @@ public sealed class Candidate
     public string MatchClient(byte[] release, string publicKeyXml)
         => MatchClient(release, publicKeyXml, Manifest.Channel, Manifest.Environment, Manifest.PlayVersion, Manifest.OuterProtocol, Manifest.MinClientHost);
 
-    /// <summary>同上，服务端一侧的事实由调用方给出：撤回到随程序的玩法时没有候选清单。<paramref name="minHost"/> 为空时不查安装包。</summary>
+    /// <summary>同上，服务端一侧的事实由调用方给出。<paramref name="minHost"/> 为空时不查安装包。</summary>
     public static string MatchClient(byte[] release, string publicKeyXml, string? channel, string? environment, string playVersion,
         string outerProtocol, Version? minHost)
     {

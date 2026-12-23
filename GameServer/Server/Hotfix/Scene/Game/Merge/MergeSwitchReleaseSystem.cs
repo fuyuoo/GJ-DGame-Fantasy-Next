@@ -64,7 +64,8 @@ public static class MergeSwitchReleaseSystem
         bool committing = false;
         try
         {
-            var client = await Task.Run(() => home.MatchClient(command.Client, batch.TargetPlayVersion, home.Verify(batch.TargetCandidate).Manifest.OuterProtocol, next.MinHost));
+            var candidate = await Task.Run(() => home.Verify(batch.TargetCandidate));
+            var client = home.MatchClient(command.Client, batch.TargetPlayVersion, candidate.Manifest.OuterProtocol, next.MinHost);
             self.Frozen = true;
             await self.Quiesce();
             var seats = await MergeSwitchBatchSystem.Seats(database, batch);
@@ -145,13 +146,10 @@ public static class MergeSwitchReleaseSystem
             var (state, sequence) = (save.State, save.ConfirmedSequence);
             try
             {
-                await Task.Run(() =>
-                {
-                    if (record != null && (record.ConfirmedSequence != sequence || current.Restore(state).Digest(sequence) != record.ConfirmedDigest))
-                        throw new RecheckFailedException($"角色 {seat.Role} 的存档和结清时的确认点 {record.ConfirmedSequence} 对不上");
-                    if (!MergeSwitchBatchSystem.SameState(current, target, seat.Role, state) && record != null)
-                        throw new RecheckFailedException($"原规则读不出角色 {seat.Role} 的存档");
-                });
+                if (record != null && (record.ConfirmedSequence != sequence || current.Restore(state).Digest(sequence) != record.ConfirmedDigest))
+                    throw new RecheckFailedException($"角色 {seat.Role} 的存档和结清时的确认点 {record.ConfirmedSequence} 对不上");
+                if (!MergeSwitchBatchSystem.SameState(current, target, seat.Role, state) && record != null)
+                    throw new RecheckFailedException($"原规则读不出角色 {seat.Role} 的存档");
             }
             catch (Exception error) when (error is CandidateException or InvalidDataException or ArgumentException)
             {
@@ -192,7 +190,7 @@ public static class MergeSwitchReleaseSystem
                 await database.Save(save);
                 moved++;
             }
-            await Task.Run(() => home.WritePointer(Pointer(batch)));
+            home.WritePointer(Pointer(batch));
             if (route != null && !routed)
             {
                 route.Switch(next, null);

@@ -56,8 +56,8 @@ public sealed record GameplayReply(string Outcome, string Message, int Code = Ga
 /// <summary>
 /// 二合玩法的同进程切换：启动时按激活指针装回版本，运行中定时读本机运维命令（<see cref="GameplayHome"/>）。
 /// 换规则的批次见 <see cref="MergeSwitchBatchSystem"/>。激活和撤回只换同 PlayVersion 的实现：准入 → 逐个恢复现有存档 → 写指针 → 换路由，任一步失败路由不变。
-/// 激活、撤回和规则切换里的验签、装载、写指针和逐份核对存档放到线程池，不占 Scene 线程；启动时的装载、每轮扫描命令目录、读命令、
-/// 写结果，以及补完和开局时按单份存档的恢复与比对，都在 Scene 线程上。路由只在 Scene 线程上改。
+/// 只有校验和装载玩法内容放到线程池，传进去的代码只读程序集、清单和配置文件，不碰 Scene、实体和存档；其余都在 Scene 线程上，
+/// 包括存档的恢复与比对、写指针和命令结果。启动时的装载也在 Scene 线程上。
 /// </summary>
 public static class GameplayRouteComponentSystem
 {
@@ -322,7 +322,7 @@ public static class GameplayRouteComponentSystem
                 throw new CandidateException(CandidateFailure.Version, $"{next.Target.Release} 的规则为 {next.PlayVersion}，当前为 {current.PlayVersion}");
             var saves = await CheckSaves(self.Scene.World.Database, current.Play, next.Play);
             var pointer = new GameplayPointer(next.Generation, next.PlayVersion, next.Target, previous);
-            await Task.Run(() => home.WritePointer(pointer));
+            home.WritePointer(pointer);
             self.Route.Switch(next, previous);
             self.CollectionsLeft = MaxCollections;
             return $"{saves}；{current.Target.Release}（代次 {current.Generation}）→ {next.Target.Release}（代次 {next.Generation}），换下的版本还有 {current.InUse} 个在途请求";
@@ -350,20 +350,16 @@ public static class GameplayRouteComponentSystem
         return $"核对存档 {total} 份，其中当前版也读不出 {unreadable} 份；别的玩法版本 {others} 份未核对";
     }
 
-    /// <summary>逐份核对一个玩法版本的存档（角色、状态、确认序号），分页读，<paramref name="check"/> 在线程池里依次执行。</summary>
+    /// <summary>逐份核对一个玩法版本的存档（角色、状态、确认序号）。分页读，每读一页让出一次；一份约 0.2 毫秒，一页占 Scene 线程几毫秒。</summary>
     internal static async FTask EachSave(IDatabase database, string playVersion, Action<long, byte[], long> check)
     {
         var order = MongoFilter.Field<MergeSaveData>(d => d.Id);
         for (int page = 1; ; page++)
         {
             var saves = await database.QueryByPageOrderBy<MergeSaveData>(d => d.PlayVersion == playVersion, page, SavesPerPage, order);
-            var states = saves.Select(save => (save.Id, save.State, save.ConfirmedSequence)).ToArray();
-            await Task.Run(() =>
-            {
-                foreach (var (role, state, sequence) in states)
-                    check(role, state, sequence);
-            });
-            if (states.Length < SavesPerPage)
+            foreach (var save in saves)
+                check(save.Id, save.State, save.ConfirmedSequence);
+            if (saves.Count < SavesPerPage)
                 break;
         }
     }
