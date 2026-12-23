@@ -7,7 +7,8 @@ import argparse
 from pathlib import Path
 import sys
 
-from workflow_lib import checks, editor_wait, fixture_db, gate, host, improvement_queue, luban, wait, worktree_env
+from workflow_lib import (checks, editor_open, editor_wait, fixture_db, gate, host, improvement_queue, luban, wait,
+                          worktree_env)
 from workflow_lib.approval import approve
 from workflow_lib.core import Context, Run, WorkflowError, project_lock, read_json, redact
 
@@ -72,7 +73,11 @@ def parser():
                                    "(no report directory, no lock).")
     settling.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
                           help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED} when still unsettled, "
-                               "2 for a missing CLI or rules file, another project or a disconnect.")
+                               "2 for a missing CLI or rules file, another project, no open Editor or a disconnect.")
+    opening = commands.add_parser("editor-open", help="Start this checkout's Unity Editor detached, or adopt the running "
+                                  "one, then wait like editor-wait. Run it in the main session, not in a subagent.")
+    opening.add_argument("--timeout", type=non_negative, default=wait.LIMIT,
+                         help=f"Seconds, at most {wait.LIMIT}; exit {wait.UNFINISHED}: send the same command again.")
     machine = commands.add_parser("host", help="Free memory, CPU, Unity Editors (PID, project, batchmode) and the "
                                   "worktrees holding a Workflow lock or online fixture (no report directory, no lock).")
     machine.add_argument("--wait", action="store_true", help="First wait until --free and --commit are both met.")
@@ -152,6 +157,8 @@ def main(argv=None):
         return 2
     if args.command == "editor-wait":
         return editor_wait.editor_wait(context, args.timeout)
+    if args.command == "editor-open":
+        return editor_open.editor_open(context, args.timeout)
     if args.command == "host":
         return host.host(context, args.wait, args.free, args.commit, args.timeout)
     run = Run(context, " ".join(argv if argv is not None else sys.argv[1:]))

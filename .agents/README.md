@@ -157,7 +157,10 @@ python -X utf8 .agents/scripts/workflow.py clean-fixture-db [同上参数] --app
 ```powershell
 python -X utf8 .agents/scripts/workflow.py worktree-env
 python -X utf8 .agents/scripts/workflow.py worktree-env --apply
+python -X utf8 .agents/scripts/workflow.py editor-open
 ```
+
+环境补齐后由编排者在主会话里用 `editor-open` 打开本线 Editor：按工程版本启动（已在运行就直接用），打印 PID 和日志路径，再像 `editor-wait` 那样等它稳定；首次导入较久，返回 124 时再发一次。
 
 逐项列出被 gitignore 的环境文件是 present、missing 还是来源缺失，清单写在 [worktree_env.py](scripts/workflow_lib/worktree_env.py)：`unity.exe`、`LubanTools/`、`UserSettings/Layouts/` 从主 checkout（`git worktree list` 第一项）复制，`path_define.{bat,sh}` 由本 checkout 已跟踪的 `path_define_tmp.*` 生成。`--apply` 只补缺、不覆盖已有文件；本线 Editor 运行时（有 `GameUnity/Temp/UnityLockfile`）跳过 Layouts，关闭后再补；来源缺失为 blocked。
 

@@ -71,7 +71,7 @@ Refresh、`asset_import`、`script_recompile`、进出 Play（含 `editor_playmo
 python -X utf8 .agents/scripts/workflow.py editor-wait
 ```
 
-返回 0 再发下一条 Editor 调用。它只读轮询本 checkout 的 `editor status`：`status` 为 `ready`（Play 模式下为 `playing`）、不在编译、`domainReloadInProgress` 为 false，且 `codeLoadCount` 不变，持续满规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json` 的稳定窗口才算稳定。返回 124 表示到期未稳定，再发一次同一命令；返回 2 表示 CLI 或规则文件缺失、工程不符，或查询连续失败超过断开判定时长，按输出排查，不重发触发命令；Editor 根本没开时也要等满这段时长才返回 2，所以先用 `editor status` 确认本线 Editor 在运行。期限默认与上限都是 170 秒（`--timeout`）；不建报告目录、不持锁。等待期间的 Cannot connect、Invalid response format、`EDITOR_CONNECTION_LOST`、“No Pipeline instance found” 和 `unity status` 的 `STATUS_PIPELINE_LOAD_PENDING`（列表里暂时没有本工程）都是这类重载中的正常现象。Editor 调用一次发一个，不在同一批里并行发出（#324 并行发出时断连 2 次、Invalid response 3 次）。
+返回 0 再发下一条 Editor 调用。它只读轮询本 checkout 的 `editor status`：`status` 为 `ready`（Play 模式下为 `playing`）、不在编译、`domainReloadInProgress` 为 false，且 `codeLoadCount` 不变，持续满规则文件 `GameServer/Tests/MergeAuthority/EditorRules.json` 的稳定窗口才算稳定。返回 124 表示到期未稳定，再发一次同一命令；返回 2 表示 CLI 或规则文件缺失、工程不符、本线 Editor 没有打开（立即返回），或查询连续失败超过断开判定时长，按输出排查，不重发触发命令。期限默认与上限都是 170 秒（`--timeout`）；不建报告目录、不持锁。等待期间的 Cannot connect、Invalid response format、`EDITOR_CONNECTION_LOST`、“No Pipeline instance found” 和 `unity status` 的 `STATUS_PIPELINE_LOAD_PENDING`（列表里暂时没有本工程）都是这类重载中的正常现象。Editor 调用一次发一个，不在同一批里并行发出（#324 并行发出时断连 2 次、Invalid response 3 次）。
 
 代码没有改动时 `script recompile` 只回 `up_to_date`，不触发域重载；要实测域重载，用 `script eval` 调 `UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation()`（#404）。
 

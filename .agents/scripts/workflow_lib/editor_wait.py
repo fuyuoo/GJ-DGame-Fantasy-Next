@@ -1,7 +1,8 @@
 """workflow.py editor-wait: poll this checkout's `editor status` until the Editor has settled after a domain reload.
 
 Stable means status ready (playing in Play mode), not compiling, no domain reload in progress and an unchanged
-codeLoadCount, held for the rules file's stable window. A missing CLI, rules file or a different project exits 2;
+codeLoadCount, held for the rules file's stable window. A missing CLI, rules file, a different project or no open Editor
+exits 2;
 query failures lasting longer than the disconnect window exit 2; the deadline (at most wait.LIMIT, so the wait itself
 is never moved to the background) exits 124. Read-only: no report directory, no lock; `time` and `query` are the
 injection points for tests.
@@ -15,6 +16,7 @@ import subprocess
 import time
 
 from .core import WorkflowError, editor_rules, unity_command
+from .host import project_open
 from .wait import LIMIT, UNFINISHED
 
 RULE_KEYS = ("pollSeconds", "editorWaitStableSeconds", "editorWaitDisconnectSeconds")
@@ -45,16 +47,38 @@ def parse(code, output):
     return state
 
 
+def cli_error(output):
+    """(code, message) of the CLI's first error, empty strings when the output has none."""
+    try:
+        error = json.loads(output)["errors"][0]
+        return error.get("code", ""), error.get("message", "")
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return "", ""
+
+
 def failure(code, output):
     """A failed query as its exit code plus the CLI error's code and first message line (the CLI pretty-prints JSON,
     so the output's last line is just `}`); other output keeps its last line."""
-    try:
-        error = json.loads(output)["errors"][0]
-        text = f"{error.get('code', '')} {error.get('message', '')}".strip()
-    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-        text = ""
-    text = text or (output.splitlines() or [""])[-1]
+    text = " ".join(cli_error(output)).strip() or (output.splitlines() or [""])[-1]
     return f"退出码 {code}：{(text.splitlines() or [''])[0][:200]}"
+
+
+def instance_status(cli, project, timeout):
+    """Output of `unity status` for this project. Unlike `editor status` it tells a closed Editor
+    (STATUS_NO_INSTANCES) from one that is loading or reloading (STATUS_PIPELINE_LOAD_PENDING)."""
+    try:
+        completed = subprocess.run([str(cli), "status", "--project-path", str(project), "--format", "json",
+                                    "--no-log-proxy"], capture_output=True, text=True, encoding="utf-8",
+                                   errors="replace", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return completed.stdout
+
+
+def not_running(cli, project, output, timeout):
+    """Whether this failed `editor status` means that no Editor has the project open, rather than a reload."""
+    return (cli_error(output)[0] == "EDITOR_NOT_RUNNING" and not project_open(project)
+            and cli_error(instance_status(cli, project, timeout))[0] == "STATUS_NO_INSTANCES")
 
 
 def same_path(left, right):
@@ -71,9 +95,10 @@ def describe(state):
             f"domainReloadInProgress={state.get('domainReloadInProgress')} codeLoadCount={state.get('codeLoadCount')}")
 
 
-def editor_wait(context, timeout=LIMIT):
+def editor_wait(context, timeout=LIMIT, alive=None):
     """0 once settled for the stable window, UNFINISHED at the deadline, 2 for a missing CLI or rules file, another
-    project or a disconnect."""
+    project, no Editor or a disconnect. editor-open passes `alive`: while it returns true a starting Editor that does
+    not answer yet is no disconnect."""
     try:
         rules = editor_rules(context.repo, RULE_KEYS)
     except WorkflowError as exc:
@@ -99,7 +124,14 @@ def editor_wait(context, timeout=LIMIT):
             failing_since = now if failing_since is None else failing_since
             stable_since = None
             last_failure = failure(code, output)
-            if now - failing_since > disconnect:
+            if alive is not None:
+                if not alive():
+                    print(f"Editor 进程已退出，看 {context.project / 'Logs'} 里最新的 editor-*.log")
+                    return 2
+            elif not_running(cli, context.project, output, max(1, deadline - now)):
+                print(f"本线 Editor 没有打开（{last_failure}）；用 workflow.py editor-open 打开")
+                return 2
+            elif now - failing_since > disconnect:
                 print(f"Editor 已断开：editor status 连续失败 {round(now - failing_since)} 秒，超过 {disconnect} 秒"
                       f"（最后一次{last_failure}）")
                 return 2

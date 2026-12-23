@@ -83,6 +83,18 @@ def unity_processes():
     return editors
 
 
+def project_open(project):
+    """Whether a Unity process has the project open: it keeps Temp/UnityLockfile opened exclusively, also while the
+    domain reloads; a file left by a crash can be opened."""
+    try:
+        (Path(project) / "Temp" / "UnityLockfile").open("rb").close()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
 def worktree_locks(repo):
     """Worktrees of this repository (this one included) with a Workflow lock or an online fixture file."""
     listing = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=repo, stdin=subprocess.DEVNULL,
