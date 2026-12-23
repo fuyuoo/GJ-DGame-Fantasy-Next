@@ -339,6 +339,9 @@ sealed class SettleCheck(string phase, string version, MergeRules rules, Func<st
     private async FTask Recoveries()
     {
         var (e, f, g) = (m_players["戊"], m_players["己"], m_players["庚"]);
+        // 开局后一直没动过，会话可能已因空闲关闭。
+        foreach (var player in new[] { e, f, g })
+            await Resume(player);
         foreach (var player in new[] { e, f })
         {
             Predict(player, 4);
@@ -387,6 +390,9 @@ sealed class SettleCheck(string phase, string version, MergeRules rules, Func<st
     private async FTask RevokedWhileSettling()
     {
         var (a, b, d) = (m_players["甲"], m_players["乙"], m_players["丁"]);
+        // 测试客户端不发心跳，Gate 空闲 8 秒就关会话：甲、乙歇了一阵，重新进来等通知。
+        await Relogin(a);
+        await Resume(b);
         Predict(d, 5);
         long upper = d.Upper;
         using (await Claim(d, upper)) { }
@@ -532,6 +538,7 @@ sealed class SettleCheck(string phase, string version, MergeRules rules, Func<st
         {
             var player = m_players[name];
             bool cold = name != "丙";
+            await Relogin(player);
             using (var opened = await Open(player, cold ? "" : player.Branch))
                 Adopt(player, opened);
             using var claimed = await Claim(player, player.Confirmed, cold ? MergeSwitchEntry.ColdLogin : MergeSwitchEntry.Resume);

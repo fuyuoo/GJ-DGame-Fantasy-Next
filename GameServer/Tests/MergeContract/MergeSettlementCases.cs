@@ -1,4 +1,6 @@
 using Fantasy;
+using GameplayCandidate;
+using GameplayContract;
 using Hotfix;
 using static MergeContractFixture;
 
@@ -9,11 +11,40 @@ static class MergeSettlementCases
     private const long Now = 1_700_000_000_000;
     private const long MaxSequence = 1000;
 
-    public static void Run()
+    public static void Run(IMergePlay play)
     {
         Rejected();
         Outcomes();
         Upper();
+        Opening(new GameplayVersion(new GameplayTarget("source"), 4, play, null));
+    }
+
+    // 批次期间开局：有能力的通知结清，没有能力的只记到场；之前冻结的上界只在换成没有能力的客户端时撤掉。
+    private static void Opening(GameplayVersion executing)
+    {
+        foreach (var (release, state, before, expected, check) in new (string, MergeBatchState, MergeSwitchStage, MergeSwitchStage, string)[]
+        {
+            ("able", MergeBatchState.Settling, MergeSwitchStage.None, MergeSwitchStage.Notified, "结清中"),
+            ("able", MergeBatchState.AllSettled, MergeSwitchStage.None, MergeSwitchStage.Notified, "全部结清后又来一个"),
+            ("able", MergeBatchState.Paused, MergeSwitchStage.None, MergeSwitchStage.Present, "暂停中"),
+            ("able", MergeBatchState.Settling, MergeSwitchStage.Present, MergeSwitchStage.Notified, "换上有能力的版本"),
+            ("able", MergeBatchState.Paused, MergeSwitchStage.Frozen, MergeSwitchStage.Frozen, "暂停中续接已冻结的"),
+            ("old", MergeBatchState.Settling, MergeSwitchStage.None, MergeSwitchStage.Present, "没有能力"),
+            ("", MergeBatchState.Settling, MergeSwitchStage.None, MergeSwitchStage.Present, "没报发布号"),
+            ("old", MergeBatchState.Settling, MergeSwitchStage.Frozen, MergeSwitchStage.Present, "冻结后换成没有能力的客户端"),
+            ("old", MergeBatchState.Settling, MergeSwitchStage.Settled, MergeSwitchStage.Settled, "结清后换成没有能力的客户端")
+        })
+        {
+            var (save, _) = Save(before, before == MergeSwitchStage.Frozen ? 14 : null);
+            if (before == MergeSwitchStage.None)
+                save.Switch = null;
+            save.LoadedRelease = release;
+            var batch = new MergeSwitchBatch { Id = 5, State = state, SettleReleases = ["able"] };
+            Fields($"批次期间开局：{check}", ("有改动", MergeSettlement.Enter(batch, save, executing), before != expected), ("阶段", save.Switch!.Stage, expected),
+                ("上界", save.Switch.UpperSequence, expected == MergeSwitchStage.Frozen ? 14L : null),
+                ("让客户端结清", MergeSettlement.Announced(batch, save), release == "able" && expected >= MergeSwitchStage.Notified));
+        }
+        Pass("批次期间开局按结清能力通知或只记到场，没有能力的客户端不会收到结清处置，也不受旧上界限制");
     }
 
     // 对不上存档的声明：什么都不改。

@@ -105,8 +105,8 @@ sealed class SwitchCheck
         var fix = activated["current"]!;
         var retired = activated["retired"]!.Single();
         Require(Outcome(activated) == "activated" && Identity(fix) == ("fix-4", 4, "test-variant") && (string?)fix["module"] != (string?)bundled["module"] &&
-            Identity(retired) == Identity(bundled) && (int)retired["inUse"]! == 1 && !(bool)retired["unloaded"]!,
-            $"激活兼容修复：当前版本换成 {Describe(fix)}，换下的版本还有 1 个在途请求、没有卸载；{activated["message"]}");
+            Identity(retired) == Identity(bundled) && (int)retired["inUse"]! is 1 or 2 && !(bool)retired["unloaded"]!,
+            $"激活兼容修复：当前版本换成 {Describe(fix)}，换下的版本还有 {retired["inUse"]} 个在途请求（甲那一批，乙可能恰好也有一批）、没有卸载；{activated["message"]}");
         await Settle(b, b.Prediction.Take(4), "fix-4", 4);
         using (var old = await holding)
         {
