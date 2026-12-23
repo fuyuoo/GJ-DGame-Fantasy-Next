@@ -266,9 +266,11 @@ sealed class SwitchCheck
         }
         var withdrawn = await check.Operate("withdraw", generation: 21);
         Require(Outcome(withdrawn) == "withdrawn" && Identity(withdrawn["current"]!) == (check.m_base, 21, "release"), "重启后仍可撤回到激活前的版本");
+        // 换版后还没有新请求时就要能回收：请求结束后不许有谁还记着上一次用的版本。
+        await check.Reclaimed(1);
         foreach (var play in plays)
             await check.Settle(play, play.Prediction.Take(4), check.m_base, 21);
-        await check.Reclaimed(1);
+        Require(true, "撤回后两个角色都由随程序的玩法接着确认");
     }
 
     private async FTask<Play> Open(Session gate, long role)

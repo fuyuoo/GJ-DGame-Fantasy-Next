@@ -10,14 +10,15 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 
 `mongod.exe` 按“`-MongoExe` 参数 → 环境变量 `DGAME_MONGOD` → `PATH` 里的 `mongod` → `C:\Program Files\MongoDB\Server\<最高版本>\bin\mongod.exe`”查找，参数或环境变量指向不存在的文件时直接 blocked。查找与失败格式化在同目录 `MergeAuthority.Common.ps1`，两个入口点源引用。退出码：0 通过；1 构建、编译或测试失败；2 环境类问题（找不到 `mongod`、项目 CLI 缺失、Editor 未连接或不是本工程、已有测试在运行、等待超过期限），输出以 `blocked: <原因>` 开头的一行。
 
-脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启两个阶段：
+脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启、切换、切换后重启四个阶段（全程约 75 秒）：
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
 - **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
 - **玩法模块**：先核对服务端输出只在 `gameplay/` 带玩法模块；再由 MergeContract 直接装载（`GameplayModuleCases.cs`）：宿主程序集不引用模块，两份隔离配置各装一版且与先后无关，缺表、错表、缺程序集和坏档都明确失败、不影响已装载的版本，卸载后上下文能回收。改过的配置和模块副本留在 `contract/gameplay-module/`。
 - **玩法执行**：MergeContract 不起 Fantasy 和数据库，对装载的玩法版本核对接受、拒绝（GM、时间超前与倒退）和不认识的指令各自的回执与状态（`MergePlayCases.cs`）。
+- **玩法路由**：MergeContract 不起 Fantasy 核对换版（`GameplayRouteCases.cs`，#305）：在途批次用旧版做完才卸载，连续换版 8 次后弱引用证实旧上下文全部回收，读不出或读出别的状态的版本被存档核对拒绝，激活指针损坏即报。
 - **版本配对**：MergeContract 用一张表核对“部署绑定 × 请求 → 服务端处置 → 客户端裁决”，协议每种处置都要有对应裁决，双端协议版本相等（`MergeVersionCases.cs`）。绑定直接传入，不读环境变量；从环境变量到开局回包由重启阶段验证。
-- **认证响应**：两个阶段都不改写认证响应，逐条核对下发的区服 ID 与 Gate 地址、端口就是服务端所读配置目录里的 `TbServerConfig`。
+- **认证响应**：各阶段都不改写认证响应，逐条核对下发的区服 ID 与 Gate 地址、端口就是服务端所读配置目录里的 `TbServerConfig`。
 - **演练阶段（`-m Develop`）**：一个系统进程启动配置里的全部进程。
   - 开局后把服务器下发的开局存档交给 Headless（`--from-state`）执行同一预设场景，再逐条比较每条确认的拒绝原因、事件和状态摘要；完整状态字节在各次开局与续接快照上比较。
   - 覆盖合法合成并解开遮罩、空源格拒绝、重复批次只结算一次、逻辑时间超前与倒退被拒后按快照恢复；测试丢弃首次确认作为应用层丢包模拟。
@@ -38,6 +39,12 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - GM 拒绝：一批提交 `GmPutPiece` 与 `GmStoreReward`，断言非开发模式下业务成功、序号确认、两条都是 `GmNotAllowed`、零事件、状态摘要不变。
   - 回执窗口：连续确认超过一个回执窗口的指令，重发窗口内最早的序号得到原确认，早一个序号得到 `BranchClosed`，再握手换支取得最后确认的快照。
   - 切换通知（`切换-` 前缀）：每次开局成功 Game 经 Gate 推一条同版演练通知，客户端用同一份 `MergeSwitchTracker` 去重：同一连接同一代次只消费一次，重连后再消费一次，低代次不回退。结清回执声明伪造的确认点和“无旧队列”，服务器仍按存档答 `NotYet`，不伪造结清（实际结清归 B3 #301）。
+- **切换阶段（`switch`，`同进程切换-` 前缀，#305）**：沿用重启阶段的部署绑定，另绑玩法目录 `DGAME_GAMEPLAY_ROOT`（运行目录下的 `gameplay/`）和渠道 `DGAME_GAMEPLAY_CHANNEL`。两个新角色同时在线，验收程序（`SwitchCheck.cs`）打包签名候选、经目录交命令；目录结构与命令格式见 `GameServer/Server/GameplayCandidate/GameplayHome.cs`。
+  - 兼容切换：用故障点（`blockConnection`）把甲的一批（含交付）拖在写库上，此时激活修复。这一批的回包仍是旧版的发布号与代次；激活前就在等玩家锁的下一批、以及乙的后续提交都由新版执行。交付那批重发取回原结算、存档不变。PID、权威实例、连接和分支不变，状态与同版本地重放逐字节相同。
+  - 每批由谁执行看回包目标的发布号与代次，并与 `status` 里该版本的执行诊断和请求数对照。打印 `切换期间另一玩家的提交耗时：` 一行。
+  - 错误处置：重复激活、代次重复或过旧、不在准入目录、越界名字、篡改、别人的签名、规则不同、读不出现有存档（`GameServer/Tests/GameplayUnrestorable`）、坏命令，路由和激活指针都不变，当前版本接着确认。
+  - 撤回与回收：以新代次撤回后由原版本接手，再反复激活、撤回 4 轮，换下的上下文全部回收，候选文件保留；权威 Game 只监听配置里的内网端口。
+- **切换后重启（`switched`）**：指针或候选损坏时权威 Game 不就绪；部署代次更高时改用随程序的玩法；正常重启装回指针记录的候选，进度不变，仍可撤回。
 - **编码同源**：发送的指令由共享玩法指令经客户端同一份编码生成（项目文件链接 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs`），只有类型 99、多余参数这类故意构造的坏指令在测试里手写。`workflow.py verify --profile pre-merge` 的 `merge-authority-build` 步骤脱离 Unity 编译本工程，守住编码器只引用协议与共享玩法。
 - **日志**：日志与报告位于 `.agents/runs/merge-authority-<guid>/`（传 `-RunDirectory` 时为该目录），始终保留。MongoDB 数据目录 `database/`（约 200 MB）在 MongoDB 退出后按结果处理：通过即删；`Run-UnityOnline.ps1` 只有过滤零匹配、没有真失败时也删，并打印“过滤零匹配，删除 MongoDB 数据目录：<路径>”（退出码仍为 1）；有真失败、blocked 或中断时保留，并打印“保留 MongoDB 数据目录：<路径>”和历史清理命令。删除失败只打印警告，不改退出码。历史目录用 `python -X utf8 .agents/scripts/workflow.py clean-fixture-db` 预览，删除见 [.agents/README.md](../../../.agents/README.md#联机夹具数据目录)。
 
@@ -123,6 +130,7 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 | `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked\|stale-host] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局（报告映射的 `hostVersion`，打印服务端目标的发布号、代次、最低宿主与处置），`stale-host` 再以空宿主开局，须得 `UpgradeHost`、不建分支、不下发快照，随后原宿主再开局的分支与确认点不变；`merge` 再合成一次并与 Headless（或共享核心）预期比对状态摘要，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点、状态摘要和完整状态字节；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
 | `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 先备份内测库（数据库在运行时，备份失败即停止撤回），再停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
+| `GameplayAdmit -Candidate <候选目录>` / `GameplayActivate -Candidate <候选名>` / `GameplayWithdraw -Generation <新代次>` / `GameplayStatus` | 不重启地切换同规则的玩法实现（映射须有 `patchChannel`）：上传候选到准入目录 / 激活 / 以更高代次撤回到上一版本 / 当前路由。打印服务端写的结果，被拒绝时非零退出、路由不变；60 秒没有结果时先查状态，不直接重放。激活后由指针决定重启装哪一版，重新 `Deploy` 时 `generation` 高于激活过的代次才换成新部署的玩法 |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
 
 ### 内测 Android 包
