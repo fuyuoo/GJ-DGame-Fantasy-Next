@@ -15,16 +15,16 @@ using MongoDB.Driver;
 /// </summary>
 static class SaveCheck
 {
-    private const int Batch = MergeGame.MaxCommandsPerBatch;
+    public const int Batch = MergeGame.MaxCommandsPerBatch;
     private const int UnknownKind = 99;
     /// <summary>改动前的服务端（提交 b1690c5f）实际写下的满窗口存档，每张回执带完整状态；来历见 README。</summary>
     private const string OldSaveFixture = "Fixtures/merge-save-b1690c5f.bson.gz";
 
     /// <summary>一条指令和它的预期确认。</summary>
-    private sealed record Step(Operation Operation, int Rejection, MergeEvent[] Events, string Digest);
+    public sealed record Step(Operation Operation, int Rejection, MergeEvent[] Events, string Digest);
 
     /// <summary>客户端本地预测：从服务器快照起按纯生产选步，每 5 条夹一条领取日奖励（没到领取时被拒），没有可做的事时也用它填。</summary>
-    private sealed class Prediction(MergeRules rules, G2C_OpenMergeResponse opened)
+    public sealed class Prediction(MergeRules rules, G2C_OpenMergeResponse opened)
     {
         private readonly MergeGame m_game = MergeGame.Restore(rules, opened.Snapshot.State);
 
@@ -50,7 +50,7 @@ static class SaveCheck
     }
 
     /// <summary>一个新账号的开局：本地预测、存档集合和批次提交。每条用例各用一个。</summary>
-    private sealed record Play(Session Gate, long Role, string Version, string Branch, Prediction Prediction, IMongoCollection<BsonDocument> Saves)
+    public sealed record Play(Session Gate, long Role, string Version, string Branch, Prediction Prediction, IMongoCollection<BsonDocument> Saves)
     {
         public static async FTask<Play> Open(Session gate, long role, string version, MergeRules rules)
         {
@@ -298,7 +298,7 @@ static class SaveCheck
         => (await Save(await Collection("MergeSaveData", role), role)).ToBson().Length;
 
     // 库名不写死，在隔离库里找含有这个角色 ID 的集合。
-    private static async FTask<IMongoCollection<BsonDocument>> Collection(string name, long role)
+    public static async FTask<IMongoCollection<BsonDocument>> Collection(string name, long role)
     {
         var client = new MongoClient(Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_MONGO"));
         foreach (var database in await (await client.ListDatabaseNamesAsync()).ToListAsync())
@@ -310,7 +310,7 @@ static class SaveCheck
         throw new InvalidOperationException($"隔离库的 {name} 里没有角色 {role}");
     }
 
-    private static async FTask<BsonDocument> Save(IMongoCollection<BsonDocument> saves, long role)
+    public static async FTask<BsonDocument> Save(IMongoCollection<BsonDocument> saves, long role)
         => await saves.Find(new BsonDocument("_id", role)).FirstAsync();
 
     // 服务器对这个集合累计执行的写操作数。
@@ -352,7 +352,7 @@ static class SaveCheck
     private static CSMergeOperation Encode(Operation item) => MergeCommandEncoder.Encode(item.Sequence, item.LogicalTime,
         MergeCommand.Create(item.Kind, item.A, item.B, item.C, item.Ink));
 
-    private static bool Confirms(G2C_MergeCommandResponse response, IReadOnlyList<Step> steps,
+    public static bool Confirms(G2C_MergeCommandResponse response, IReadOnlyList<Step> steps,
         MergePlayStatus status = MergePlayStatus.Success)
         => MergeConfirmation.Confirms(response, steps.Select(step => step.Rejection), steps.SelectMany(step => step.Events),
             steps[^1].Digest, steps[^1].Operation.Sequence, status);

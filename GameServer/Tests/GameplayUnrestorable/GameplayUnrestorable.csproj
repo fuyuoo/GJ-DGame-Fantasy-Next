@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    切换验收用的坏玩法模块（#305）：PlayVersion 与正式模块相同，能通过准入，但读不出任何存档。
+    产物与 Server/Gameplay 同名同构，只由 MergeAuthority 的 SwitchCheck 打进测试候选，不被任何工程引用。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Gameplay</AssemblyName>
+    <RootNamespace>Gameplay</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Luban 的 ByteBuf 运行时用到 unsafe。 -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Server/GameplayContract/GameplayContract.csproj" Private="false" />
+    <ProjectReference Include="../../../GameShared/GameShared.csproj" />
+    <Compile Include="../../Server/Gameplay/MergeRuleTables.cs" Link="MergeRuleTables.cs" />
+    <Compile Include="../../Server/Entity/Generate/Config/**/*.cs" Link="Luban/Generate/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../Server/Entity/Generate/ConfigSystem.cs" Link="Luban/ConfigSystem.cs" />
+    <Compile Include="../../Server/Entity/Luban/*.cs" Link="Luban/Runtime/%(Filename)%(Extension)" />
+    <Compile Include="../../../GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeRuleRows.cs" Link="Luban/MergeRuleRows.cs" />
+  </ItemGroup>
+</Project>

@@ -32,8 +32,8 @@ if (args is ["--contract-decode", var decodeDir])
     MergeContractClient.Decode(decodeDir);
     return;
 }
-if (args.Length != 5 || args[4] is not ("exercise" or "reload"))
-    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload>");
+if (args.Length != 5 || args[4] is not ("exercise" or "reload" or "switch" or "switched"))
+    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload|switch|switched>");
 bool exercise = args[4] == "exercise";
 // 版本协商（spec #291）：同一 PlayVersion 的两个兼容发布号，A 是平常开局报告的，B 验证发布号不同照常续玩。
 const string ReleaseA = "kcp-release-a";
@@ -83,6 +83,16 @@ Client.Run(async () =>
     var delivered = account.ServerInfoList.Select(server => (server.ServerID, server.Address, server.Port)).ToList();
     Require(delivered.SequenceEqual(zones), $"认证响应下发 {configRoot} 的区服与 Gate 入口（{string.Join(",", delivered)}）");
     await LoginGate(gate, account);
+
+    // 同进程切换（#305）：两个角色同时在线；重启之后用同两个账号核对。
+    if (args[4] is "switch" or "switched")
+    {
+        bool switching = args[4] == "switch";
+        var (gateA, roleA) = await NewAccount("_x", "切换甲", switching);
+        var (gateB, roleB) = await NewAccount("_y", "切换乙", switching);
+        await (switching ? SwitchCheck.Online(gateA, roleA, gateB, roleB, version, rules) : SwitchCheck.Restarted(gateA, roleA, gateB, roleB, version, rules));
+        return;
+    }
 
     if (!exercise)
     {
@@ -388,14 +398,17 @@ Client.Run(async () =>
     await SaveCheck.OldSave(oldGate, oldRole, version, rules);
 });
 
-// 另注册一个账号并进入 Gate，返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
-async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene)
+// 另用一个账号进入 Gate（默认先注册），返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
+async FTask<(Session Gate, long Role)> NewAccount(string suffix, string scene, bool register = true)
 {
     var authentication = await Session.Connect(args[0], NetworkProtocolType.KCP);
-    using (var registered = await authentication.Call(Register(userName + suffix, password)))
+    if (register)
+    {
+        using var registered = await authentication.Call(Register(userName + suffix, password));
         Require(registered is A2C_RegisterResponse { ErrorCode: 0 }, $"{scene}-另注册新账号");
+    }
     using var loginResponse = await authentication.Call(Login(userName + suffix, password));
-    Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, $"{scene}-新账号认证");
+    Require(loginResponse is A2C_LoginResponse { ErrorCode: 0, ServerInfoList.Count: > 0 }, $"{scene}-账号认证");
     var gate = await Session.Connect(args[1], NetworkProtocolType.KCP);
     return (gate, await LoginGate(gate, (A2C_LoginResponse)loginResponse!));
 }

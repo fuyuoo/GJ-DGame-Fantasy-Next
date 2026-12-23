@@ -31,7 +31,7 @@ public static class GameplayRouteComponentSystem
     /// <summary>候选须属于的渠道，绑定目录时必填；环境取 DeploymentReadiness.EnvironmentId。</summary>
     public const string ChannelVariable = "DGAME_GAMEPLAY_CHANNEL";
 
-    private const int PollMilliseconds = 500;
+    private const int PollMilliseconds = 200;
     private const int SavesPerPage = 20;
     /// <summary>每次换版后最多请求几次 GC。</summary>
     private const int MaxCollections = 20;
