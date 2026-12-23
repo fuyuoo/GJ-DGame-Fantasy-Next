@@ -55,5 +55,5 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 玩家体验小修 · 订单底板、被拒提示音、商城入口与短屏背包 | [棋盘与生产](系统/棋盘与生产/设计.md#棋盘操作手感与声震反馈)、[合成链详情](系统/合成链详情/设计.md#内容)、[界面换皮](系统/Melody%20Merge%20界面换皮/设计.md#背包入口状态与光效) | [#513](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/513) | 已验收 |
 | 二合玩法 · 公网续玩（自动续传、切网恢复、登录不中断、强退不丢进度） | [设计](系统/二合玩法/设计.md#正常游玩) | [#520](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/520) | 已验收 |
 | 二合玩法 · 服务端减负（确认不带整份棋盘、回执只存摘要、一批只写一次） | [设计](系统/二合玩法/设计.md#协议与服务端确认) | [#528](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/528) | 已验收 |
-| 棋盘与生产 · 流畅（性能记录按钮、去掉重复计算） | [设计](系统/棋盘与生产/设计.md#规划530流畅) | [#530](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/530) | 规划 |
+| 棋盘与生产 · 流畅（性能记录按钮、去掉重复计算） | [设计](系统/棋盘与生产/设计.md#流畅530) | [#530](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/530) | 已验收 |
 | 开场视频、明星日程等 · 素材瘦身（大图、视频、长音乐、图片分包） | [开场视频](系统/开场视频/设计.md#表现)、[明星日程](系统/明星日程/设计.md#表现)、[热更与出包](系统/热更与出包/设计.md#规则180) | [#529](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/529) | 已验收 |
