@@ -67,7 +67,7 @@ dotnet run --project GameHeadless --no-build -- --candidate <同候选目录> --
 | 17 Restore | 候选不能恢复当前存档，或当前版本不能恢复候选的新进度 |
 | 18 Report | 报告不属于这份候选或基线，或报告里的输入被改 |
 
-打包脚本用同一组退出码，失败时不留候选目录。准入、回放和三类样本（兼容修复、规则变更、不能恢复）的用例是 `dotnet run --project GameServer/Tests/GameplayCandidateCheck`，约 50 秒，不需要数据库；同 PlayVersion、实现可辨认的模块用 `dotnet build GameServer/Server/Gameplay -p:GameplayTestVariant=true` 得到。它还把同一批输入写给 Unity 同源回放用例 `GameplayCandidateReplayTests`（EditMode，按类名运行，应有 `base`、`fix`、`rules` 三条；只出现“没有候选批次-未对照候选”一条时不算对照过）。Editor 域重载后才会重新列出用例，写好输入后先重编译再运行。
+打包脚本用同一组退出码，失败时不留候选目录。准入、回放和三类样本（兼容修复、规则变更、不能恢复）的用例是 `dotnet run --project GameServer/Tests/GameplayCandidateCheck`，约 50 秒，不需要数据库；同 PlayVersion、实现可辨认的模块用 `dotnet build GameServer/Server/Gameplay -p:GameplayTestVariant=true` 得到。它还把同一批输入写给 Unity 同源回放用例 `GameplayCandidateReplayTests`（EditMode，按类名运行，对照用例应有 `base`、`fix`、`rules` 三条；没有这批输入时不生成，只剩不涉及候选的 `FormalTablesReplayTheSame`）。Editor 域重载后才会重新列出用例，写好输入后先重编译再运行。
 
 ## 共享核心接口
 
