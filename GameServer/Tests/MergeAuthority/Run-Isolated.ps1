@@ -129,10 +129,10 @@ $environment = @{
     DGAME_MERGE_TEST_PASSWORD = [Guid]::NewGuid().ToString('N')
     DGAME_ACCOUNT_TOKEN_KEY = $signingKey
 }
-# 重启阶段按发布方式绑定版本目录、环境标识和 PlayVersion，另绑版本协商的目标发布号、代次、最低宿主和切换通知演练代次；
+# 重启阶段按发布方式绑定版本目录、环境标识和 PlayVersion，另绑版本协商的目标发布号、代次和最低宿主；
 # 演练阶段沿用开发目录约定，不绑协商目标。
 $releaseBinding = @('DGAME_CONFIG_ROOT', 'DGAME_ENVIRONMENT', 'DGAME_PLAY_VERSION',
-    'DGAME_TARGET_RELEASE', 'DGAME_RELEASE_GENERATION', 'DGAME_MIN_HOST_VERSION', 'DGAME_MERGE_SWITCH_DRILL',
+    'DGAME_TARGET_RELEASE', 'DGAME_RELEASE_GENERATION', 'DGAME_MIN_HOST_VERSION',
     # 切换阶段另绑玩法目录与渠道；最后一项是验收程序核对用的权威 Game PID。
     'DGAME_GAMEPLAY_ROOT', 'DGAME_GAMEPLAY_CHANNEL', 'DGAME_MERGE_TEST_AUTHORITY_PID',
     # 放行阶段由验收程序杀掉并重启权威 Game：程序、拓扑和进程 id。
@@ -214,7 +214,6 @@ try {
             [Environment]::SetEnvironmentVariable('DGAME_TARGET_RELEASE', 'kcp-release-target')
             [Environment]::SetEnvironmentVariable('DGAME_RELEASE_GENERATION', '3')
             [Environment]::SetEnvironmentVariable('DGAME_MIN_HOST_VERSION', '1.2.0')
-            [Environment]::SetEnvironmentVariable('DGAME_MERGE_SWITCH_DRILL', '5')
 
             # 坏版本不得就绪：缺表、错表由宿主报出，表结构合法但规则不成立由玩法模块报出。库里的存档不受影响，随后重启阶段恢复的是原进度。
             if ($skipped) { continue }
@@ -237,7 +236,6 @@ try {
             Set-Content -LiteralPath (Join-Path $gameplay 'signing.public.xml') -Value $signingPublic -Encoding utf8
             Set-ProcessVariable 'DGAME_GAMEPLAY_ROOT' $gameplay
             Set-ProcessVariable 'DGAME_GAMEPLAY_CHANNEL' 'qa-switch'
-            Set-ProcessVariable 'DGAME_MERGE_SWITCH_DRILL' $null
             if ($skipped) { continue }
             if ($Exercise) {
                 # Unity 用例要换规则：先备好候选和客户端清单。

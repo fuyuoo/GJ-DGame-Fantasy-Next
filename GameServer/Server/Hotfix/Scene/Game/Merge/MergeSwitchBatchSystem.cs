@@ -435,7 +435,19 @@ public static class MergeSwitchBatchSystem
             notify.RoleId = save.Id;
             notify.Disposition = (int)MergeSettlement.Disposition(batch, record);
             notify.State = MergeSettlement.State(batch, save, executing, digest);
-            MergeSwitchDrill.Send(self.Scene, gate.PeerId, notify).Coroutine();
+            Send(self.Scene, gate.PeerId, notify).Coroutine();
+        }
+    }
+
+    private static async FTask Send(Scene scene, UInt128 gatePeerId, Game2G_MergeSwitchNotify notify)
+    {
+        try
+        {
+            await scene.PeerMessenger.Send(gatePeerId, notify);
+        }
+        catch (Exception error) when (error is TimeoutException or InvalidOperationException or Fantasy.Exceptions.PeerDisconnectedException)
+        {
+            Log.Warning($"二合切换通知未送达 Gate（{error.GetType().Name}）");
         }
     }
 }

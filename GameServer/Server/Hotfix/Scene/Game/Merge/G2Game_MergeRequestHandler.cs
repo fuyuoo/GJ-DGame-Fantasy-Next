@@ -99,9 +99,6 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             {
                 await Submit(gameplay, batch, database, stored.Data, play, request, response);
             }
-
-            if (request.Open && response.Status == (int)MergePlayStatus.Success && batch == null && MergeVersionPolicy.Deployed.SwitchDrill > 0)
-                MergeSwitchDrill.Announce(scene, request, response);
         }
         catch (Exception error) when (error is MongoException or BsonSerializationException or TimeoutException or ArgumentException or InvalidDataException)
         {

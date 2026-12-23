@@ -87,17 +87,17 @@ static class MergeVersionCases
     private static void BindingFormat()
     {
         Fields("绑定格式：全部合法", ("Problems", Bind((MergeVersionPolicy.GenerationVariable, "3"),
-            (MergeVersionPolicy.MinHostVariable, "1.2.0"), (MergeVersionPolicy.SwitchDrillVariable, "5")).Problems.Count, 0));
+            (MergeVersionPolicy.MinHostVariable, "1.2.0")).Problems.Count, 0));
         foreach (var (name, value) in new[]
         {
             (MergeVersionPolicy.GenerationVariable, "0"), (MergeVersionPolicy.GenerationVariable, ""),
-            (MergeVersionPolicy.SwitchDrillVariable, "-1"), (MergeVersionPolicy.MinHostVariable, "latest")
+            (MergeVersionPolicy.GenerationVariable, "-1"), (MergeVersionPolicy.MinHostVariable, "latest")
         })
         {
             var problems = Bind((name, value)).Problems;
             Fields($"绑定格式：{name}={value}", ("Problems", problems.Count, 1), ("报出变量名", problems[0].Contains(name), true));
         }
-        Pass("代次、演练代次和最低宿主格式不对时各报出变量名，全部合法时没有问题");
+        Pass("代次和最低宿主格式不对时各报出变量名，全部合法时没有问题");
     }
 
     private static MergeVersionPolicy.Binding Bind(params (string Name, string Value)[] variables)

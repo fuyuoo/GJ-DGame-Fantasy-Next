@@ -143,7 +143,6 @@ Client.Run(async () =>
             "预设场景结束时临时奖励仓有棋子，供 GM 拒绝用例作参数、回执窗口用例领取");
         last = await GmRejected(gate, reloaded, saved, last);
         await ReceiptWindow(gate, reloaded, saved, last);
-        await SwitchDrill(gate, account);
         return;
     }
 
@@ -646,79 +645,6 @@ async FTask ReceiptWindow(Session gate, G2C_OpenMergeResponse reloaded, Replay s
         recovered.Snapshot is { } recovery && recovery.ConfirmedSequence == confirmed &&
         recovery.Digest == filled.Snapshot.Digest && DigestOf(recovery.State, confirmed) == filled.Snapshot.Digest,
         $"回执-截断后重启仍可恢复：握手换支，快照为最后确认的状态与序号 {confirmed}");
-}
-
-// 切换通知与结清回执（B2 隔离往返，部署绑定 DGAME_MERGE_SWITCH_DRILL）：每次开局成功 Game 经 Gate 推一条同版通知。
-// 客户端对真实切换通知的去重见 MergeSwitchProgress（GameClientTests 与 OnlineMergeBoardTests.Switch）。
-// 回执只得到 NotYet：本版服务端没有结清能力，客户端声明的确认点和“无旧队列”不被采信。
-async FTask SwitchDrill(Session gate, A2C_LoginResponse account)
-{
-    long drill = long.Parse(Environment.GetEnvironmentVariable("DGAME_MERGE_SWITCH_DRILL")!);
-    // 先等之前开局的通知都到齐再清空，之后按会话取第几条。
-    await Task.Delay(500);
-    SwitchNotifyHandler.Received.Clear();
-    using var before = await Open(gate, version);
-    var first = await NextNotify(gate, 1);
-    Require(first.Session == gate && first.Generation == drill && first.Disposition == MergeSettleDisposition.NotYet &&
-        first.Branch == before.Branch && first.Confirmed == before.Snapshot.ConfirmedSequence &&
-        first.Digest == before.Snapshot.Digest && !first.CanSettle && first.Action == MergeVersionAction.Continue &&
-        first.PlayVersion == version,
-        "切换-首次连接：开局后经 Gate 收到一条同版通知（代次、分支、确认点与摘要取服务器记录，不支持结清，裁决 NotYet）");
-    using (var again = await Open(gate, version))
-    {
-        var repeated = await NextNotify(gate, 2);
-        Require(again.Branch == before.Branch && repeated.Generation == drill, "切换-同一连接再次开局再收到一条同代次通知");
-    }
-
-    using (var receipt = await Settle(gate, before.Branch, before.Snapshot.ConfirmedSequence + 1000))
-        Require(receipt.Disposition == MergeSettleDisposition.NotYet && receipt.State is { } state &&
-            state.Branch == before.Branch && state.ConfirmedSequence == before.Snapshot.ConfirmedSequence &&
-            state.ConfirmedDigest == before.Snapshot.Digest && !state.CanSettle && state.Target?.Generation == drill,
-            "切换-回执：客户端声明的确认点与“无旧队列”不被采信，服务器按存档答 NotYet，没有伪造结清");
-
-    var reconnected = await Session.Connect(args[1], NetworkProtocolType.KCP);
-    await LoginGate(reconnected, account);
-    using var resumed = await Open(reconnected, version, before.Branch);
-    var third = await NextNotify(reconnected, 1);
-    Require(resumed.Status == MergePlayStatus.Success && resumed.Branch != before.Branch && third.Session == reconnected &&
-        third.Branch == resumed.Branch && third.Generation == drill,
-        "切换-重连：新连接恢复换支后收到同代次通知");
-    using (var receipt = await Settle(reconnected, resumed.Branch, resumed.Snapshot.ConfirmedSequence))
-        Require(receipt.Disposition == MergeSettleDisposition.NotYet && receipt.State?.Branch == resumed.Branch,
-            "切换-重连后的回执仍只得到 NotYet");
-}
-
-// 某个会话收到的第 count 条切换通知，最多等 10 秒。
-static async FTask<SwitchNotice> NextNotify(Session session, int count)
-{
-    for (int waited = 0; ; waited += 50)
-    {
-        var received = SwitchNotifyHandler.Received.Where(item => item.Session == session).ToList();
-        if (received.Count >= count)
-            return received[count - 1];
-        if (waited > 10000)
-            throw new InvalidOperationException($"10 秒内该会话没有收到第 {count} 条切换通知");
-        await Task.Delay(50);
-    }
-}
-
-static async FTask<G2C_MergeSettleResponse> Settle(Session gate, string branch, long declaredConfirmed)
-{
-    var request = C2G_MergeSettleRequest.Create();
-    var state = CSMergeSwitchState.Create();
-    state.Branch = branch;
-    state.LoadedReleaseId = ReleaseA;
-    state.ReleaseId = ReleaseA;
-    state.HasPendingQueue = false;
-    state.ConfirmedSequence = declaredConfirmed;
-    state.PendingUpperSequence = declaredConfirmed;
-    request.State = state;
-    var response = (G2C_MergeSettleResponse)await gate.Call(request);
-    if (response.ErrorCode == 0)
-        return response;
-    var code = response.ErrorCode;
-    response.Dispose();
-    throw new InvalidOperationException($"结清回执 RPC 返回 {code}");
 }
 
 static bool TargetIs(CSMergeVersionTarget? target, MergeVersionAction action, string playVersion)
