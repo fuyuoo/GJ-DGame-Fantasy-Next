@@ -10,6 +10,9 @@ using GameProto;
 using Luban;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using NUnit.Framework.Internal.Builders;
 using UnityEngine;
 
 namespace DGame.Tests
@@ -20,8 +23,22 @@ namespace DGame.Tests
     /// 输入由 <c>dotnet run --project GameServer/Tests/GameplayCandidateCheck</c> 写到 .agents/runs/gameplay-candidate/unity/&lt;样本&gt;/；
     /// 没有这批输入时不生成对照用例，只剩 <see cref="FormalTablesReplayTheSame"/>；它不涉及候选。
     /// </summary>
+    [OmitReplayWithoutBatch]
     public class GameplayCandidateReplayTests
     {
+        /// <summary>来源为空时 Unity 自带的 NUnit 会给参数化用例补一条必失败的占位（No arguments were provided），这里去掉它。</summary>
+        [AttributeUsage(AttributeTargets.Class)]
+        private sealed class OmitReplayWithoutBatchAttribute : NUnitAttribute, IFixtureBuilder
+        {
+            public IEnumerable<TestSuite> BuildFrom(ITypeInfo typeInfo)
+            {
+                var fixture = new NUnitTestFixtureBuilder().BuildFrom(typeInfo);
+                if (!Samples().Any())
+                    fixture.Tests.Remove(fixture.Tests.Single(test => test.Name == nameof(UnityMatchesTheCandidateStepByStep)));
+                yield return fixture;
+            }
+        }
+
         private const long OpeningTime = 1_700_000_000;
 
         private static string BatchRoot => Path.GetFullPath(Path.Combine(Application.dataPath, "../../.agents/runs/gameplay-candidate/unity"));
