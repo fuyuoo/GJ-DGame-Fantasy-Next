@@ -240,14 +240,9 @@ try {
             Set-ProcessVariable 'DGAME_MERGE_SWITCH_DRILL' $null
             if ($skipped) { continue }
             if ($Exercise) {
-                # Unity 用例要换规则：先备好候选和客户端清单。环境与配置目录只给打包程序，服务仍按开发目录约定启动。
-                $funcParam = Get-Content -LiteralPath (Join-Path $root 'GameServer/Configs/Json/tbfuncparamconfig.json') -Raw | ConvertFrom-Json
-                Set-ProcessVariable 'DGAME_CONFIG_ROOT' (Join-Path $root 'GameServer/Configs/Binary')
-                Set-ProcessVariable 'DGAME_ENVIRONMENT' @($funcParam)[0].EnvironmentId
+                # Unity 用例要换规则：先备好候选和客户端清单。
                 & $dotnetPath $clientPath --prepare-unity-switch
                 if ($LASTEXITCODE -ne 0) { throw '换规则的候选打包失败' }
-                Set-ProcessVariable 'DGAME_CONFIG_ROOT' $null
-                Set-ProcessVariable 'DGAME_ENVIRONMENT' $null
             }
         }
         if ($phase -eq 'release') {

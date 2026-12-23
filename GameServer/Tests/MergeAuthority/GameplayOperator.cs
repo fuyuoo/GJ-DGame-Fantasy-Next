@@ -119,6 +119,10 @@ sealed class GameplayOperator(string phase)
     /// </summary>
     public static void PrepareUnity()
     {
+        // 这时服务按开发目录约定启动，没有绑定配置目录和环境：给本进程按同一约定补上。
+        var root = ConfigSystem.ResolveConfigRoot();
+        Environment.SetEnvironmentVariable("DGAME_CONFIG_ROOT", root);
+        Environment.SetEnvironmentVariable("DGAME_ENVIRONMENT", new TbFuncParamConfig(ConfigSystem.CreateLoader(root)("tbfuncparamconfig")).Data.EnvironmentId);
         var gameplay = new GameplayOperator("unity");
         var target = "";
         for (int index = 1; index <= 4; index++)
