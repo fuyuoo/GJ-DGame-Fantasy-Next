@@ -18,28 +18,21 @@ namespace DGame.Tests
     /// 服务端玩法候选的 Unity 同源回放（#304）：用同一批次的隔离客户端表和 Unity 编译的共享规则，执行候选快测报告里的同一份存档、
     /// 序号、逻辑时间和指令，逐条对照候选模块给出的拒绝码、事件、完整状态与摘要。
     /// 输入由 <c>dotnet run --project GameServer/Tests/GameplayCandidateCheck</c> 写到 .agents/runs/gameplay-candidate/unity/&lt;样本&gt;/；
-    /// 没有这批输入时（如合并门槛的全量运行）只有一条 <see cref="NoBatch"/>，查正式客户端表自身的确定性，不能当作候选对照的证据。
+    /// 没有这批输入时不生成对照用例，只剩 <see cref="FormalTablesReplayTheSame"/>；它不涉及候选。
     /// </summary>
     public class GameplayCandidateReplayTests
     {
-        private const string NoBatch = "没有候选批次-未对照候选";
         private const long OpeningTime = 1_700_000_000;
 
         private static string BatchRoot => Path.GetFullPath(Path.Combine(Application.dataPath, "../../.agents/runs/gameplay-candidate/unity"));
 
         private static IEnumerable<string> Samples() => Directory.Exists(BatchRoot)
             ? Directory.GetDirectories(BatchRoot).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal)
-            : new[] { NoBatch };
+            : Array.Empty<string>();
 
         [TestCaseSource(nameof(Samples))]
         public void UnityMatchesTheCandidateStepByStep(string sample)
         {
-            if (sample == NoBatch)
-            {
-                FormalTablesReplayTheSame();
-                return;
-            }
-
             string root = Path.Combine(BatchRoot, sample);
             var report = JObject.Parse(File.ReadAllText(Path.Combine(root, "report.json")));
             var tables = Load(Path.Combine(root, "client"));
@@ -88,8 +81,9 @@ namespace DGame.Tests
                 $"输入指纹 {(string)report["inputFingerprint"]}，Unity 末尾摘要 {last}，候选末尾摘要 {(string)expected[expected.Count - 1]["digest"]}");
         }
 
-        // 正式客户端表开局，第一对可合成的棋子提交两次（第二次被拒绝）：连续执行与逐条恢复的结果相同。
-        private static void FormalTablesReplayTheSame()
+        /// <summary>正式客户端表开局，第一对可合成的棋子提交两次（第二次被拒绝）：连续执行与逐条恢复的结果相同。</summary>
+        [Test]
+        public void FormalTablesReplayTheSame()
         {
             var rules = Rules(Load(Path.Combine(Application.dataPath, "BundleAssets/Configs/Binary")));
             byte[] opening = MergeGame.Create(rules, OpeningTime).SaveState();
