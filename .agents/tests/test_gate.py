@@ -519,7 +519,7 @@ class GateReuseTests(GateTestCase):
 
 
 class UnitTestReuseTests(GateTestCase):
-    """workflow-unit-tests 的输入相对最近一次真跑没变、工作区干净时引用那一次；否则真跑。"""
+    """workflow-unit-tests 的输入相对最近一次真跑没变、也没有未提交的输入时引用那一次；否则真跑。"""
 
     LUBAN = "GameConfig/Tools/LubanTools/Luban.dll"  # 被忽略、git 看不到的输入
 
@@ -558,7 +558,7 @@ class UnitTestReuseTests(GateTestCase):
                 "reference": f"引用 {self.first.report['runId']}（{commit}）",
                 "runId": self.first.report["runId"], "commit": commit})
 
-    def test_changed_inputs_or_a_dirty_worktree_run_again(self):
+    def test_changed_or_uncommitted_inputs_run_again(self):
         for name in (".agents/tests/test_a.py", "GameConfig/luban.conf", "Tools/BuildTools/build.bat",
                      "GameServer/Tests/MergeAuthority/Run-UnityOnline.ps1", "NewFolder/unknown.txt"):
             with self.subTest(name):
@@ -570,7 +570,19 @@ class UnitTestReuseTests(GateTestCase):
         self.assertIn("unittest", self.gate().calls)
         write_files(self.repo, {self.LUBAN: "v2\n"})
         self.assertIn("unittest", self.gate().calls)
-        write_files(self.repo, {"docs/a.md": "uncommitted\n"})
+        self.assertNotIn("unittest", self.gate().calls)
+        write_files(self.repo, {".agents/tests/test_b.py": "uncommitted\n"})
+        self.assertIn("unittest", self.gate().calls)
+        self.assertIn("unittest", self.gate().calls)  # 未提交的输入那次不能给后面引用
+
+    def test_uncommitted_files_outside_the_inputs_neither_rerun_nor_spoil_the_citation(self):
+        self.commit(".agents/tests/test_a.py")
+        write_files(self.repo, {"docs/a.md": "uncommitted\n", "GameUnity/Assets/New/临时.cs": "untracked\n"})
+        first = self.gate()
+        self.assertIn("unittest", first.calls)
+        self.assertFalse(first.report["result"]["clean"])  # 整轮引用仍要求全部干净
+        self.assertNotIn("unittest", self.gate().calls)
+        write_files(self.repo, {"GameServer/Tests/MergeAuthority/New/x.ps1": "untracked\n"})
         self.assertIn("unittest", self.gate().calls)
 
     def test_a_later_failed_run_is_not_hidden_by_an_older_pass(self):
@@ -583,10 +595,10 @@ class UnitTestReuseTests(GateTestCase):
         self.commit(".agents/tests/test_a.py")
 
         def edit(run):
-            write_files(self.repo, {"docs/a.md": "during\n"})
+            write_files(self.repo, {".agents/tests/test_a.py": "during\n"})
             return 0, "test_x (m.T.test_x) ... ok\n\nRan 1 test in 0.1s\n\nOK\n"
         self.gate(unittest=edit)
-        self.git("checkout", "docs/a.md")
+        self.git("checkout", ".agents/tests/test_a.py")
         self.assertIn("unittest", self.gate().calls)
 
 
