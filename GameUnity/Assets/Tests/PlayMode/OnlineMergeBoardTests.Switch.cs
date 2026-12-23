@@ -86,8 +86,11 @@ public sealed partial class OnlineMergeBoardTests
             return floor + Directory.GetFiles(Path.Combine(home, "commands")).Length + 1;
         }
 
-        /// <summary>发起一批，只等 <paramref name="online"/> 的角色；<paramref name="capable"/> 为假时它的发布号不在有结清能力的名单里。</summary>
-        public IEnumerator Begin(OnlineFixture online, bool capable = true, bool back = false)
+        /// <summary>
+        /// 发起一批，只等 <paramref name="online"/> 的角色，<paramref name="wait"/> 为假时谁都不等；
+        /// <paramref name="capable"/> 为假时它的发布号不在有结清能力的名单里；<paramref name="back"/> 为真时撤回到原规则。
+        /// </summary>
+        public IEnumerator Begin(OnlineFixture online, bool capable = true, bool back = false, bool wait = true)
         {
             yield return Execute("{\"action\":\"status\"}");
             long current = Reply.current.generation;
@@ -96,7 +99,7 @@ public sealed partial class OnlineMergeBoardTests
             long probe = Next(m_home, current, !back);
             yield return Execute($"{{\"action\":\"switch\",{candidate}\"generation\":{probe},\"settleReleases\":[\"nobody\"]}}");
             Assert.That(Reply.outcome, Is.EqualTo("Paused").Or.EqualTo("AllSettled"), Reply.message);
-            var others = (Reply.@switch?.roles ?? Array.Empty<OperatorSeat>()).Select(seat => seat.role).Where(role => role != online.Role).ToArray();
+            var others = (Reply.@switch?.roles ?? Array.Empty<OperatorSeat>()).Select(seat => seat.role).Where(role => !wait || role != online.Role).ToArray();
             yield return Execute($"{{\"action\":\"cancel\",\"generation\":{probe}}}");
             Assert.That(Reply.outcome, Is.EqualTo("cancelled"), Reply.message);
 
@@ -129,11 +132,8 @@ public sealed partial class OnlineMergeBoardTests
             if (!m_switched)
                 yield break;
             // 已切换的角色都不在线，不必等。
-            long mine = online.Role;
-            online.Role = 0;
-            yield return Begin(online, back: true);
+            yield return Begin(online, back: true, wait: false);
             yield return Release();
-            online.Role = mine;
         }
     }
 
@@ -488,6 +488,30 @@ public sealed partial class OnlineMergeBoardTests
         yield return online.Relogin();
         Assert.That(online.BoardSession.CanSubmit, Is.True, "取消后照常进入");
         AssertSameState(before, online.BoardSession.State, "进度不变");
+    }
+
+    /// <summary>强退后一直没上线，整批没有等它就放行了：再登录时先说明积压作废要重做，再提示更新，本机不再留着积压。</summary>
+    [UnityTest, Timeout(180_000)]
+    public IEnumerator SwitchReleasedWithoutThePlayerAsksForRedoAndUpdate() =>
+        Run(PlayOnline(online => Switching(online, gameplay => MissTheRelease(online, gameplay))));
+
+    private static IEnumerator MissTheRelease(OnlineFixture online, SwitchOperator gameplay)
+    {
+        yield return online.Login();
+        yield return MakeEmptyCells(online, 1);
+        yield return WaitForConfirmed(online);
+        online.HoldOffline();
+        yield return QueueMoves(online, 2);
+        yield return WaitForSaved();
+        yield return Kill(online);
+        yield return gameplay.Begin(online, wait: false);
+        yield return gameplay.Release();
+        online.Net.GoOnline();
+        yield return online.SignIn();
+        yield return WaitFor(() => TipText() == SwitchText(PatchTexts.UPDATE_RELOGIN, redo: true), "说明要重做并提示更新", 15);
+        yield return Capture("switch-login-redo-update");
+        Assert.That(GameModule.UIModule.GetWindow<MergeBoardUI>(), Is.Null, "错版不开放云端棋盘");
+        Assert.That(BacklogFiles(online), Is.Empty);
     }
 
     /// <summary>

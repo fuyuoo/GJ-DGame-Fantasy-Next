@@ -1903,7 +1903,7 @@ public sealed partial class OnlineMergeBoardTests
         /// <summary>本机玩法目录，换规则的用例在这里交运维命令。</summary>
         public string GameplayHome { get; set; }
         /// <summary>最近一次进入 Gate 的角色。</summary>
-        public long Role { get; set; }
+        public long Role { get; private set; }
         /// <summary>发出的结清回执（改写前）。</summary>
         public List<(MergeSwitchEntry Entry, string Branch, string Release, long Generation, bool Pending, long Confirmed, long Upper)> Receipts { get; } = new();
         /// <summary>改写发出的结清回执和收到的答复。</summary>
