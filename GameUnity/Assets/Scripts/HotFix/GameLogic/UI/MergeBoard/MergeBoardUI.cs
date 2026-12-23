@@ -63,6 +63,8 @@ namespace GameLogic
 
         public override bool FullScreen => true;
         public override bool CanEscClose => false;
+        /// <summary>离线棋盘显示保存、清空和 GM 入口；性能记录的临时棋盘不要。</summary>
+        protected virtual bool OfflineTools => true;
 
         /// <summary>棋盘页空闲：表现播完、格子和订单卡都可操作（见 <see cref="MergeBoardViewLogic.Idle"/>），开局入场没有在藏起来或播放。供测试等待后再输入。</summary>
         public bool Idle => m_viewLogic != null && m_viewLogic.Idle && m_diaryEntryTween == null && m_intro.Idle;
@@ -85,7 +87,7 @@ namespace GameLogic
         {
             MergeDesign.Fit(rectTransform, m_rectDesign);
             var session = (IMergeBoardSession)UserData;
-            m_offline = session as OfflineMergeBoardSession;
+            m_offline = OfflineTools ? session as OfflineMergeBoardSession : null;
             m_btnSave.gameObject.SetActive(m_offline != null);
             m_btnClear.gameObject.SetActive(m_offline != null);
             // 离线棋盘的触屏 GM 入口：打开本地快捷项；在线棋盘没有。

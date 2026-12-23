@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -449,6 +450,7 @@ namespace GameLogic
                 else Enter(m_shots.First(s => s.Id > current.Id && s.Stage != Stage.Stage).Stage);
             }
             else Draw();
+            if (InGrid && m_unprinted.TryDequeue(out var next)) ShowThumb(next.Thumb, GetPrint(next.Record, next.Row));
         }
 
         private partial void OnClickStarExitBtn() => Close();
@@ -461,17 +463,33 @@ namespace GameLogic
         internal const int PageSize = 6;
         // 缩略图、大图和导出共用同一份成片。每个槽只持有最近一次有照片的记录，翻到空页不重复合成。
         readonly (SchedulePhoto Record, Texture2D Image)[] m_prints = new (SchedulePhoto, Texture2D)[PageSize];
+        // 当前页还没合成的照片，停在网格时每帧合成一张；翻页或回到网格时重排。
+        readonly Queue<(SchedulePhoto Record, MergeScheduleConfig Row, RawImage Thumb)> m_unprinted = new();
+
+        Texture2D CachedPrint(SchedulePhoto record)
+        {
+            var slot = m_prints[(record.Day - 1) % PageSize];
+            return slot.Image != null && slot.Record.Equals(record) ? slot.Image : null;
+        }
 
         Texture2D GetPrint(SchedulePhoto record, MergeScheduleConfig row)
         {
-            ref var slot = ref m_prints[(record.Day - 1) % PageSize];
-            if (slot.Image != null && slot.Record.Equals(record)) return slot.Image;
+            var image = CachedPrint(record);
+            if (image != null) return image;
             var plate = m_assets.Get(row.Photo);
             if (plate == null) return null;
-            var image = StarPhotoComposer.Compose(plate, row, record);
+            image = StarPhotoComposer.Compose(plate, row, record);
+            ref var slot = ref m_prints[(record.Day - 1) % PageSize];
             if (slot.Image != null) UnityEngine.Object.Destroy(slot.Image);
             slot = (record, image);
             return image;
+        }
+
+        // 没有成片时藏起缩略图，露出空相框。
+        static void ShowThumb(RawImage thumb, Texture2D photo)
+        {
+            thumb.texture = photo;
+            thumb.gameObject.SetActive(photo != null);
         }
 
         private partial void OnClickAlbumSlot0Btn() => SelectCard(0);
@@ -524,9 +542,10 @@ namespace GameLogic
             m_btnStarAction.interactable = true;
             m_btnStarAction.transform.localPosition = Vector3.down * 937;
             m_textStarAction.text = G.R(m_data.Album ? TEXT_BACK_TO_BOARD : TEXT_BACK_TO_RESULT);
+            m_unprinted.Clear();
             void Card(int slot, Button button, Image padlock, Text title, RawImage thumb)
             {
-                thumb.texture = null;
+                ShowThumb(thumb, null);
                 int day = page * PageSize + slot + 1;
                 button.gameObject.SetActive(day <= capacity);
                 if (day > capacity) return;
@@ -536,8 +555,6 @@ namespace GameLogic
                 button.image.color = locked ? new Color(.92f, .9f, 1, .23f) : new Color(1, .96f, .88f);
                 button.transform.localRotation = Quaternion.Euler(0, 0, locked ? 0 : 3);
                 padlock.gameObject.SetActive(locked);
-                title.gameObject.SetActive(locked);
-                thumb.gameObject.SetActive(!locked);
                 if (locked)
                 {
                     padlock.sprite = m_assets.Get("ci_s_lock");
@@ -552,10 +569,9 @@ namespace GameLogic
                 }
                 var record = Session.State.Photos[index];
                 var row = TbMergeScheduleConfig.DataMap[Session.Rules.Schedules[record.Day].Id];
-                var photo = GetPrint(record, row);
-                if (photo == null) return;
-                thumb.texture = photo;
-                title.gameObject.SetActive(true);
+                var photo = CachedPrint(record);
+                if (photo != null) ShowThumb(thumb, photo);
+                else m_unprinted.Enqueue((record, row, thumb));
                 title.rectTransform.anchoredPosition = Vector2.down * 177;
                 title.text = record.Day == Session.State.Day ? G.R(TEXT_PREVIEW) : $"NO.{record.Day:000}";
                 title.fontSize = title.resizeTextMaxSize = 31;

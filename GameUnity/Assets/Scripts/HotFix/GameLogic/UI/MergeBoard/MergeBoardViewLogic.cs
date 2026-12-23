@@ -16,6 +16,8 @@ namespace GameLogic
         /// 开始播放一条事件的表现，立即返回。到达落地时刻时调用 <paramref name="land"/>（界面此时才显示这条事件的结果），
         /// 之后可以继续播收尾动画；播完调用 <paramref name="complete"/>，参数为是否出错。两个回调都可以在本方法返回前同步调用。
         /// 取消后尽快结束，回调调不调都会被忽略。
+        /// 产物出现（<see cref="MergeEventKind.PieceSpawned"/>）和发射器耗尽换棋（<see cref="MergeEventKind.EmitterDepleted"/>）落地就是播完：
+        /// 排在最后时落地即解锁格子，<paramref name="land"/> 之后要在同一次调用里 <paramref name="complete"/>，不能再等收尾动画。
         /// 换天（<see cref="MergeEventKind.DayAdvanced"/>，奖励弹窗）的 <paramref name="land"/> 是“放行”：玩家点下领取时调用，
         /// 队列在这次调用里起播这条指令的其余全部事件（日奖励收益、经营日遮罩）；没放行就 <paramref name="complete"/> 视为放行加播完。
         /// 换天的显示变化不随它落地：换天与其余事件全部播完后队列再请求 <see cref="PlayNewDay"/>，回报完成才生效。
@@ -168,8 +170,15 @@ namespace GameLogic
         private readonly MergeChargeWatch m_charges = new();
         private bool m_foreground = true;
         private readonly MergeAttractWatch m_attract;
+        // 一条提交刚整体重算过，紧跟的“棋盘已变化”还没来；下一帧作废（离线会话不发这次通知）。
+        private bool m_commitShown;
+        // 上一次整体重算时的会话状态。
+        private SessionStamp m_shownSession;
         // 棋盘格手势进行中（按下到手势结束，含按住不拖），这期间不播合成吸引。
         private bool m_pressing;
+        // 已判过“会合成”的目标格，只对这一个逻辑状态、逻辑时间和源格成立（见 CanMerge）。
+        private readonly Dictionary<int, bool> m_judged = new();
+        private (IMergeQuery State, long LogicalTime, int Source) m_judgedKey;
 
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
             IMergePieceDetailConfig detailConfig)
@@ -191,7 +200,6 @@ namespace GameLogic
                 m_shown.Land(after, item, m_session.Rules, spawnedLater);
                 if (item.Kind == MergeEventKind.RewardStored)
                     m_detail.Land(after);
-                Refresh();
             }, Refresh);
         }
 
@@ -224,6 +232,7 @@ namespace GameLogic
                 return;
             }
 
+            m_shownSession = new SessionStamp(m_session);
             // 没有表现在播时，格子按结算到当前时间的状态显示（气泡到期、充能恢复）。
             var now = m_session.Project();
             if (m_queue.Idle || m_shown.Pieces.Length != state.Cells.Count)
@@ -390,6 +399,7 @@ namespace GameLogic
         /// <param name="introIdle">开局入场没有在藏起来或播放（入场状态在宿主侧，界面逻辑拿不到）。</param>
         public void Tick(float deltaSeconds, float attractCheckInterval, bool introIdle)
         {
+            m_commitShown = false;
             if (m_session.State == null)
             {
                 m_attract.Interrupt();
@@ -1079,11 +1089,28 @@ namespace GameLogic
         /// <summary>
         /// 把 <paramref name="source"/> 拖到 <paramref name="target"/> 现在会合成：可操作，两格都没有在播放表现，且共享核心判定会合成
         /// （半遮罩格可作目标，链顶、气泡目标、遮罩不合成）。拖动中的合成提示与松手提交用同一个判定。
+        /// 拖动时每次移动都问，核心判定按目标格记住：逻辑状态换了、逻辑时间走到新的一秒或换了源格才重判；可操作与锁格每次看当前值。
         /// </summary>
-        public bool CanMerge(int source, int target) => CanInteract && Merges(m_session.Project(), source, target);
+        public bool CanMerge(int source, int target)
+        {
+            if (!CanInteract || AnyLocked(source, target))
+                return false;
+
+            var key = (m_session.State, m_session.LogicalTime, source);
+            if (!key.Equals(m_judgedKey))
+            {
+                m_judgedKey = key;
+                m_judged.Clear();
+            }
+            if (!m_judged.TryGetValue(target, out bool merges))
+                m_judged[target] = merges = Merges(m_session.Project(), source, target);
+            return merges;
+        }
+
+        private bool AnyLocked(int source, int target) => m_queue.IsLocked(source) || m_queue.IsLocked(target);
 
         /// <summary>在已投影的状态 <paramref name="now"/> 上判定 <see cref="CanMerge"/>（不含可操作）；吸引一次检查的全部配对共用同一个投影。</summary>
-        private bool Merges(IMergeQuery now, int source, int target) => !m_queue.IsLocked(source) && !m_queue.IsLocked(target) &&
+        private bool Merges(IMergeQuery now, int source, int target) => !AnyLocked(source, target) &&
             MergeCellAccess.CanMerge(m_session.Rules, now, source, target);
 
         /// <summary>提交拖拽（移动、合成或交换）；返回是否被接受。目标为 -1、格子在播放或被拒时为假，玩法不变。</summary>
@@ -1120,14 +1147,16 @@ namespace GameLogic
                 foreach (var item in commit.Events)
                     m_shown.ShowCells(commit.After, item);
                 Refresh();
-                return;
             }
-
-            // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
-            m_shown.Modal |= commit.Command.AdvancesDay;
-            // 链卡直购先登记再入队：入队引发的同步重算或落地已按待落地直购暂留报价。
-            m_detail.TrackDirectBuy(commit);
-            m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation));
+            else
+            {
+                // 领取日奖励：整条领取表现播完（换天生效）前整个棋盘不可操作。
+                m_shown.Modal |= commit.Command.AdvancesDay;
+                // 链卡直购先登记再入队：入队引发的同步重算或落地已按待落地直购暂留报价。
+                m_detail.TrackDirectBuy(commit);
+                m_queue.Enqueue(commit, operation == 0 ? null : MergeFeedback.Of(m_session.Rules, m_before, commit, operation));
+            }
+            m_commitShown = true;
         }
 
         /// <summary>
@@ -1144,10 +1173,41 @@ namespace GameLogic
             m_shown.OrdersEntering = false;
         }
 
+        /// <summary>会话通知棋盘已变化：整体重算。联机提交后紧跟的那次，提交已经重算过、会话状态也没再变时跳过。</summary>
         public void OnBoardChanged(IMergeBoardSession session)
         {
-            if (session == m_session)
+            if (session != m_session)
+                return;
+
+            bool shown = m_commitShown && m_shownSession.Matches(new SessionStamp(m_session));
+            m_commitShown = false;
+            if (!shown)
                 Refresh();
+        }
+
+        /// <summary>棋盘状态之外、会话里影响显示的内容。</summary>
+        private readonly struct SessionStamp
+        {
+            private readonly long m_time;
+            private readonly EMergeSessionStatus m_status;
+            private readonly bool m_canSubmit, m_canRetry, m_syncDelayed;
+            private readonly int m_pending;
+            private readonly string m_notice;
+
+            public SessionStamp(IMergeBoardSession session)
+            {
+                m_time = session.LogicalTime;
+                m_status = session.Status;
+                m_canSubmit = session.CanSubmit;
+                m_canRetry = session.CanRetry;
+                m_syncDelayed = session.SyncDelayed;
+                m_pending = session.PendingCount;
+                m_notice = session.Notice;
+            }
+
+            public bool Matches(in SessionStamp other) => m_time == other.m_time && m_status == other.m_status &&
+                m_canSubmit == other.m_canSubmit && m_canRetry == other.m_canRetry && m_syncDelayed == other.m_syncDelayed &&
+                m_pending == other.m_pending && m_notice == other.m_notice;
         }
 
         public void OnStateRestored(IMergeBoardSession session)

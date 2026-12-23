@@ -6,10 +6,40 @@ using Cysharp.Threading.Tasks;
 using DGame.Patch;
 using GameLogic;
 using NUnit.Framework;
+using UnityEngine;
 using UnityEngine.TestTools;
 
 public sealed partial class OfflineMergeBoardTests
 {
+    /// <summary>热更启动后帧率上限是 60（spec #530，安装包里的初值是 120）；重开登录页、开关棋盘再开都不变。</summary>
+    [UnityTest]
+    public IEnumerator FrameRateCapIsSixty() => Run(FrameRateCapSteps());
+
+    private static IEnumerator FrameRateCapSteps()
+    {
+        yield return LoadLogin();
+        Assert.That(Application.targetFrameRate, Is.EqualTo(60), "启动后");
+
+        GameModule.UIModule.CloseWindow<MainLoginUI>();
+        yield return WaitFor(() => GameModule.UIModule.GetWindow<MainLoginUI>() == null, "关掉登录页");
+        GameModule.UIModule.ShowWindowAsync<MainLoginUI>();
+        yield return WaitFor(() => Exists("m_btnGm") && Exists("m_btnOpenLogin"), "登录页重新打开");
+        Assert.That(Application.targetFrameRate, Is.EqualTo(60), "重进登录页");
+
+        for (int round = 0; round < 2; round++)
+        {
+            yield return OnPointerBoard(OnBoard);
+            yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
+            Assert.That(Application.targetFrameRate, Is.EqualTo(60), "关闭棋盘后");
+        }
+
+        static IEnumerator OnBoard(IMergeBoardSession session)
+        {
+            Assert.That(Application.targetFrameRate, Is.EqualTo(60), "棋盘页打开时");
+            yield break;
+        }
+    }
+
     /// <summary>
     /// 启动时本地规则装配失败（配置不配对，#291 评审 S3）：只报启动失败（Config 阶段），不打开登录页，
     /// 启动层的失败框不会被登录页盖住；也不再报 Startup 阶段。用例结束重开登录页。

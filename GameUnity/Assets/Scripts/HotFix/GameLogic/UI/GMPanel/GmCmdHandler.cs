@@ -16,6 +16,7 @@ namespace GameLogic
             RegisterGmCmd("merge_put", PutMergePiece);
             RegisterGmCmd("merge_store", StoreMergeReward);
             RegisterGmCmd("merge_put_orders", PutOrderPieces);
+            RegisterGmCmd("perf_record", _ => PerfRecordUI.Open());
         }
 
         public void RegisterGmCmd(string cmd, HandleGM func)

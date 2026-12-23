@@ -42,6 +42,8 @@ namespace GameLogic
             public bool Ended;
             /// <summary>换天已经放行（玩家点了领取，或弹窗没放行就关掉）。</summary>
             public bool DayReleased;
+            /// <summary>最后一次落地的重新显示已经按任务结束、格子解锁算，结束时不再重新显示。</summary>
+            public bool ShownFinished;
         }
 
         /// <summary>一条事件对表现意味着什么，由 <see cref="Classify"/> 给出。</summary>
@@ -81,12 +83,14 @@ namespace GameLogic
         // 已结算但还没落地的收益，下标为 RewardType。
         private readonly int[] m_pendingGains = new int[(int)RewardType.Diamond + 1];
         private CancellationTokenSource m_cancel = new();
+        // 入队的重新显示并入随即的落地，还没有落地。
+        private bool m_refreshDue;
 
         /// <param name="land">
-        /// 一条事件落地：参数是该指令生效后的逻辑状态、这条事件，以及同一指令后面还没落地的生成事件的落点格
+        /// 一条事件落地，只改显示状态，随后由队列重新显示：参数是该指令生效后的逻辑状态、这条事件，以及同一指令后面还没落地的生成事件的落点格
         /// （生成前它们是空格，例如合成掉落落在腾空的源格）；未落地收益已先扣掉。
         /// </param>
-        /// <param name="refresh">任务入队或播完后重新显示。</param>
+        /// <param name="refresh">任务入队、事件落地或任务播完后重新显示。</param>
         public MergePresentationQueue(IMergeBoardView view, Action<IMergeQuery, MergeEvent, IReadOnlyCollection<int>> land,
             Action refresh)
         {
@@ -141,7 +145,8 @@ namespace GameLogic
         });
 
         /// <summary>
-        /// 把一条已提交的指令排成任务：锁格、锁订单卡、记下未落地收益，重新显示后开始播放。
+        /// 把一条已提交的指令排成任务：锁格、锁订单卡、记下未落地收益，重新显示后开始播放；
+        /// 第一条表现当场落地的（<see cref="LandsOnStart"/>）只在落地时重新显示一次。返回前一定已经重新显示过。
         /// <paramref name="feedback"/> 是各条事件的反馈（顺序同事件，可为 null），在那条事件开始播放时交给界面。
         /// </summary>
         public void Enqueue(MergeCommitted commit, MergeFeedback?[] feedback = null)
@@ -163,9 +168,40 @@ namespace GameLogic
             }
 
             m_tasks.Add(task);
-            m_refresh();
-            StartReady();
+            int first = NextPlayed(task, 0);
+            m_refreshDue = first < task.Events.Length && LandsOnStart(task.Events[first].Kind);
+            if (!m_refreshDue)
+                m_refresh();
+            try
+            {
+                StartReady();
+            }
+            finally
+            {
+                // 在等同格的更早任务，或界面没有当场落地：补上入队的重新显示。
+                if (m_refreshDue)
+                {
+                    m_refreshDue = false;
+                    m_refresh();
+                }
+            }
         }
+
+        /// <summary>从 <paramref name="index"/> 起第一条要播放的事件（跳过花费），没有时为事件条数。</summary>
+        private static int NextPlayed(PresentationTask task, int index)
+        {
+            while (index < task.Events.Length && task.Presentations[index].Cost)
+                index++;
+            return index;
+        }
+
+        /// <summary>界面一开始播放就落地的事件（合成、交付扣棋子）：入队的重新显示并入这次落地。没有当场落地也只是晚到播放开始之后。</summary>
+        private static bool LandsOnStart(MergeEventKind kind) =>
+            kind is MergeEventKind.PiecesMerged or MergeEventKind.PieceDelivered;
+
+        /// <summary>落地就是播完的事件（产物出现、发射器耗尽换棋）：排在最后时，落地的那次重新显示已经按任务结束算。</summary>
+        private static bool EndsOnLanding(MergeEventKind kind) =>
+            kind is MergeEventKind.PieceSpawned or MergeEventKind.EmitterDepleted;
 
         /// <summary>
         /// 开始所有还没开始、且前面没有涉及同一格子的任务。播放的回调可能同步结束任务并重入这里，
@@ -208,8 +244,7 @@ namespace GameLogic
         {
             if (!Running(task))
                 return;
-            while (index < task.Events.Length && task.Presentations[index].Cost)
-                index++;
+            index = NextPlayed(task, index);
             if (index == task.Events.Length)
             {
                 Finish(task);
@@ -386,7 +421,9 @@ namespace GameLogic
             Finish(task);
         }
 
-        /// <summary>任务结束：解锁、重新显示，再开始等它的任务；刷新出错也照样开始等它的任务。</summary>
+        /// <summary>
+        /// 任务结束：解锁、重新显示（最后一次落地已经按结束显示过的不重复），再开始等它的任务；刷新出错也照样开始等它的任务。
+        /// </summary>
         private void Finish(PresentationTask task)
         {
             if (!Running(task))
@@ -395,7 +432,8 @@ namespace GameLogic
             m_tasks.Remove(task);
             try
             {
-                m_refresh();
+                if (!task.ShownFinished)
+                    m_refresh();
             }
             finally
             {
@@ -429,7 +467,14 @@ namespace GameLogic
                 if (task.Events[later].Kind == MergeEventKind.PieceSpawned && !task.Landed[later])
                     spawnedLater.Add(task.Events[later].Target);
             }
+            bool last = EndsOnLanding(task.Events[index].Kind) && NextPlayed(task, index + 1) == task.Events.Length;
+            // 先解锁再落地，只重新显示一次；等它的任务仍到播完时（Finish）才开始。
+            if (last)
+                m_tasks.Remove(task);
             m_land(task.After, task.Events[index], spawnedLater);
+            m_refreshDue = false;
+            m_refresh();
+            task.ShownFinished = last;
             return true;
         }
 
@@ -437,7 +482,7 @@ namespace GameLogic
         public static int[] ChangedCells(MergeEvent item) => Classify(item).Cells;
 
         /// <summary>
-        /// 每种事件对表现意味着什么，新增事件类型只改这里；没有列出的类型直接报错。
+        /// 每种事件对表现意味着什么，新增事件类型改这里，再看它是否属于 <see cref="LandsOnStart"/>、<see cref="EndsOnLanding"/>；没有列出的类型直接报错。
         /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新不延迟；气泡到期在指令之前已经按时间显示出来了。
         /// 其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
         /// </summary>

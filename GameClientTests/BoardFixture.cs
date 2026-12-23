@@ -153,10 +153,14 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
             var commit = new MergeCommitted(command, outcome.Events, Game.State);
             Committed.Add(commit);
             Logic.OnCommitted(this, commit);
+            BeforeChanged?.Invoke();
             Logic.OnBoardChanged(this);
         }
         return true;
     }
+
+    /// <summary>提交回调之后、紧跟的变化通知之前执行，用来摆出这期间会话状态变了的情形。</summary>
+    public Action? BeforeChanged { get; set; }
 
     /// <summary>提交一条必须被接受的指令但不通知界面逻辑：逻辑状态已变、界面显示的还是之前的值。</summary>
     public void SubmitUnseen(MergeCommand command)
@@ -202,6 +206,10 @@ internal sealed class FakeView : IMergeBoardView
     /// <summary>全部开始过的表现，按开始顺序。</summary>
     public List<FakePlayback> Plays { get; } = [];
     public bool CompletesAtOnce { get; set; }
+    /// <summary>同正式界面：合成、交付扣棋子在开始播放的那次调用里就落地（之后回弹、飞向订单卡），其余仍挂起。</summary>
+    public bool LandsOnStart { get; set; }
+    /// <summary>每次 Render 收到的背包提示棋子（没有提示的不记），按收到的顺序累积。</summary>
+    public List<int> BagHints { get; } = [];
 
     public IEnumerable<FakePlayback> Pending => Plays.Where(play => !play.Completed);
 
@@ -211,6 +219,8 @@ internal sealed class FakeView : IMergeBoardView
         Renders++;
         if (data.OrdersEntering)
             OrderEntrances++;
+        if (data.BagHintPiece != 0)
+            BagHints.Add(data.BagHintPiece);
         BecameDeliverable.AddRange(data.Orders.Where(order => order.BecameDeliverable).Select(order => order.OrderId));
         DeliveryAccepted.AddRange(data.Orders.Where(order => order.DeliveryAccepted).Select(order => order.OrderId));
     }
@@ -230,6 +240,8 @@ internal sealed class FakeView : IMergeBoardView
             play.Land();
             play.Complete();
         }
+        else if (LandsOnStart && item.Kind is MergeEventKind.PiecesMerged or MergeEventKind.PieceDelivered)
+            play.Land();
     }
 
     /// <summary>收到的起飞与合成反馈，按收到的顺序；每条带收到时已开始的表现条数（反馈先于它那条表现）。</summary>

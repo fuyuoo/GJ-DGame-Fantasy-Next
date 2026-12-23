@@ -311,10 +311,10 @@ public sealed partial class OfflineMergeBoardTests
     private static readonly string[] s_maxResourceLayers = { "m_goMaxResourceFront", "m_goMaxResourceRear" };
 
     private static bool MaxResourceGlowShown(int cell) =>
-        s_maxResourceLayers.All(layer => CellNode(cell, layer).activeInHierarchy);
+        s_maxResourceLayers.All(layer => CellEffect(cell, layer) is { activeInHierarchy: true });
 
     private static bool MaxResourceGlowAny(int cell) =>
-        s_maxResourceLayers.Any(layer => CellNode(cell, layer).activeInHierarchy);
+        s_maxResourceLayers.Any(layer => CellEffect(cell, layer) is { activeInHierarchy: true });
 
     // 两层各自有活着的粒子才算在播放。
     private static bool MaxResourceGlowPlaying(GameObject item) =>
@@ -323,8 +323,7 @@ public sealed partial class OfflineMergeBoardTests
     private static GameObject LandingRing(int cell) => CellNode(cell, "m_goLandingRing");
 
     // 产物飞入中棋子节点挂在飞行层、不在格子下面：这时还没落地，光环不算在播。
-    private static bool LandingRingActive(int cell) =>
-        Exists(Find($"MergeCell{cell}"), "m_goLandingRing") && LandingRing(cell).activeInHierarchy;
+    private static bool LandingRingActive(int cell) => CellEffect(cell, "m_goLandingRing") is { activeInHierarchy: true };
 
     private static ParticleSystem StarParticles(int cell) => EmitterStarNode(cell).GetComponent<ParticleSystem>();
 }

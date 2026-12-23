@@ -186,6 +186,64 @@ try {
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = $play })
     Check '规则与底包相同时放行' ((Plan 'r1').Problems.Count -eq 0) ((Plan 'r1').Problems -join '；')
 
+    '== 功能参数表按字段名与底包比较：只允许新增字段（#530）'
+    # 样例取自提交历史：底包 b3-a1 的提交，与加了 SyncHintDelay 的提交。都是未注入的表，入口为 127.0.0.1。
+    $configDir = Join-Path $work 'config'
+    New-Item -ItemType Directory -Path $configDir | Out-Null
+    foreach ($case in @(@('old', '29c93122654afd99da47aa7558f051be4b86c798'), @('new', 'dca613f3af1cfe63ddbe87ac9a1cb5468d007bed'))) {
+        git -C $PatchRepo show "$($case[1]):GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/FuncParamConfig.cs" > (Join-Path $configDir "$($case[0]).cs")
+        git -C $PatchRepo show "$($case[1]):GameUnity/Assets/BundleAssets/Configs/Binary/tbfuncparamconfig.bytes" > (Join-Path $configDir "$($case[0]).bytes")
+    }
+    $oldCode = Join-Path $configDir 'old.cs'; $oldTable = Join-Path $configDir 'old.bytes'
+    $newCode = Join-Path $configDir 'new.cs'; $newTable = Join-Path $configDir 'new.bytes'
+    # 改一处后写成新文件：表按字节改（字符串等长），生成代码按文本改。
+    function Edit-Table([string] $Name, [scriptblock] $Change) {
+        $bytes = [IO.File]::ReadAllBytes($newTable)
+        $file = Join-Path $configDir "$Name.bytes"
+        [IO.File]::WriteAllBytes($file, [byte[]] (& $Change $bytes))
+        $file
+    }
+    function Edit-Code([string] $Name, [string] $From, [string] $To) {
+        $text = [IO.File]::ReadAllText($newCode)
+        if (-not $text.Contains($From)) { throw "样例里没有 $From" }
+        $file = Join-Path $configDir "$Name.cs"
+        [IO.File]::WriteAllText($file, $text.Replace($From, $To))
+        $file
+    }
+    function Find-Text([byte[]] $Bytes, [string] $Text) {
+        $at = [Text.Encoding]::Latin1.GetString($Bytes).IndexOf($Text, [StringComparison]::Ordinal)
+        if ($at -lt 0) { throw "样例里没有 $Text" }
+        $at
+    }
+    function Expect-Config([string] $Name, $Compared, [string[]] $Expected) {
+        Check $Name (($Compared.Problems -join '；') -eq ($Expected -join '；')) ($Compared.Problems -join '；')
+    }
+    $r = Compare-PatchConfig $oldCode $oldTable $newCode $newTable
+    Check '只加新字段：通过，并列出字段名' ($r.Problems.Count -eq 0 -and $r.Same -eq 22 -and ($r.Added -join ',') -eq 'SyncHintDelay') (Format-PatchConfig $r)
+    $r = Compare-PatchConfig $newCode $newTable $newCode $newTable
+    Check '完全相同：通过，没有新增' ($r.Problems.Count -eq 0 -and $r.Same -eq 23 -and $r.Added.Count -eq 0) (Format-PatchConfig $r)
+    Expect-Config '删掉旧字段：拦下' (Compare-PatchConfig $newCode $newTable $oldCode $oldTable) 'SyncHintDelay 被删除或改名'
+    Expect-Config '改名：拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'rename' ' OpeningVideoAddress = _buf' ' OpeningVideoLocation = _buf') $newTable) 'OpeningVideoAddress 被删除或改名'
+    $table = Edit-Table 'value' { param($b) $b[(Find-Text $b 'NewPlayerIntro')] = [byte][char] 'M'; $b }
+    Expect-Config '改旧值：拦下' (Compare-PatchConfig $oldCode $oldTable $newCode $table) 'OpeningVideoAddress 的值与底包不同'
+    $table = Edit-Table 'environment' { param($b) $b[(Find-Text $b 'loopback')] = [byte][char] 'x'; $b }
+    Expect-Config '改环境标识：拦下' (Compare-PatchConfig $oldCode $oldTable $newCode $table) 'EnvironmentId 的值与底包不同'
+    $table = Edit-Table 'invite' { param($b) $b[(Find-Text $b 'loopback') + 8] = 1; $b }
+    Expect-Config '改内测开关：拦下' (Compare-PatchConfig $oldCode $oldTable $newCode $table) 'InviteOnly 的值与底包不同'
+    $table = Edit-Table 'address' { param($b) $b[(Find-Text $b '127.0.0.1') + 8] = [byte][char] '9'; $b }
+    $r = Compare-PatchConfig $oldCode $oldTable $newCode $table
+    Expect-Config '改入口地址：拦下' $r 'AuthenticationAddress 的值与底包不同'
+    Check '拦下时只报字段名，不带地址' (-not ($r.Problems -match '127\.0\.0'))
+    $table = Edit-Table 'port' { param($b) $at = (Find-Text $b '127.0.0.1') + 11; $b[$at] = $b[$at] -bxor 1; $b }
+    Expect-Config '改入口端口：拦下' (Compare-PatchConfig $oldCode $oldTable $newCode $table) 'AuthenticationPort 的值与底包不同'
+    # InviteOnly 是一个 0 字节，当整数读也占一字节：字节相同，只有类型变了。
+    Expect-Config '改类型：字节相同也拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'type' 'InviteOnly = _buf.ReadBool()' 'InviteOnly = _buf.ReadInt()') $newTable) 'InviteOnly 的类型由 ReadBool 变为 ReadInt'
+    Expect-Config '生成代码有认不出的读取：拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'unknown' 'SyncHintDelay = _buf.ReadInt()' 'SyncHintDelay = _buf.ReadLong()') $newTable) '补丁的生成代码里有认不出的字段读取，无法按字段比较'
+    Expect-Config '生成代码里有结构体字段：拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'bean' 'SyncHintDelay = _buf.ReadInt();' "SyncHintDelay = _buf.ReadInt();`n        Extra = ExtraConfig.DeserializeExtraConfig(_buf);") $newTable) '补丁的生成代码里有认不出的字段读取，无法按字段比较'
+    Check '表与生成代码不配套：拦下' (Has (Compare-PatchConfig $oldCode $oldTable $oldCode $newTable).Problems '补丁的功能参数表与生成代码的字段对不上*')
+    Check '表被截断：拦下' (Has (Compare-PatchConfig $oldCode $oldTable $newCode (Edit-Table 'cut' { param($b) $b[0..($b.Length - 3)] })).Problems '补丁的功能参数表与生成代码的字段对不上*')
+    Check '文件不存在：按没有结果拦下' ((Compare-PatchConfig $oldCode $oldTable $newCode (Join-Path $configDir 'absent.bytes')).Problems.Count -gt 0)
+
     '== 清单宿主取自底包快照；冒烟底包另用快照根（#450）'
     Check '清单宿主应用 ID 取自底包快照，不取 ProjectSettings' ($p1.Payload.host.client.applicationId -eq $hostApp -and $settings.ApplicationId -ne $hostApp) $p1.Payload.host.client.applicationId
     $noApp = $qa.PSObject.Copy(); $noApp.FrozenRoot = Join-Path $work 'frozen-absent'
