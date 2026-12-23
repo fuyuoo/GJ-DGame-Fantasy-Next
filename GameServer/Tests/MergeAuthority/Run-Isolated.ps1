@@ -32,16 +32,16 @@ foreach ($project in $projects) {
     dotnet build $project --nologo -clp:ErrorsOnly
     if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
 }
-# 玩法模块只在 gameplay/ 里：程序目录若也有一份，就是宿主又静态引用了它。
-$mainOutput = Split-Path $mainPath
-foreach ($name in @('Gameplay.dll', 'DGame.SharedGameplay.dll')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $mainOutput "gameplay/$name"))) { throw "服务端输出缺少 gameplay/$name" }
-    if (Test-Path -LiteralPath (Join-Path $mainOutput $name)) { throw "服务端程序目录不应有 $name，宿主静态引用了玩法模块" }
-}
-'PASS [玩法模块] 服务端输出只在 gameplay/ 带玩法模块，程序目录没有'
 # 验收程序开局后把服务器下发的开局存档交给 Headless，生成的报告写到这里，两个阶段共用。
 $replay = Join-Path $runDir 'headless.json'
 if (!$Exercise) {
+    # 玩法模块只在 gameplay/ 里：程序目录若也有一份，就是宿主又静态引用了它。
+    $mainOutput = Split-Path $mainPath
+    foreach ($name in @('Gameplay.dll', 'DGame.SharedGameplay.dll')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $mainOutput "gameplay/$name"))) { throw "服务端输出缺少 gameplay/$name" }
+        if (Test-Path -LiteralPath (Join-Path $mainOutput $name)) { throw "服务端程序目录不应有 $name，宿主静态引用了玩法模块" }
+    }
+    'PASS [玩法模块] 服务端输出只在 gameplay/ 带玩法模块，程序目录没有'
     dotnet $headlessPath > (Join-Path $runDir 'headless-baseline.json')
     if ($LASTEXITCODE -ne 0) { throw 'Headless 基线验证失败' }
     # 版本协商契约（受控序列化，不启动 Fantasy）：客户端生成物编码请求 → 服务端 Gate 互转与 Inner 往返 → 客户端解码响应。
