@@ -10,7 +10,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
 
 `mongod.exe` 按“`-MongoExe` 参数 → 环境变量 `DGAME_MONGOD` → `PATH` 里的 `mongod` → `C:\Program Files\MongoDB\Server\<最高版本>\bin\mongod.exe`”查找，参数或环境变量指向不存在的文件时直接 blocked。查找与失败格式化在同目录 `MergeAuthority.Common.ps1`，两个入口点源引用。退出码：0 通过；1 构建、编译或测试失败；2 环境类问题（找不到 `mongod`、项目 CLI 缺失、Editor 未连接或不是本工程、已有测试在运行、等待超过期限），输出以 `blocked: <原因>` 开头的一行。
 
-脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启、切换、切换后重启、结清、结清后重启六个阶段（全程约 110 秒）：
+脚本启动真实 Fantasy，客户端走 Authentication 注册与认证、Gate 登录及玩家玩法 RPC，分演练、重启、切换、切换后重启、结清、结清后重启、放行七个阶段（全程约 4 分半，其中放行约 2 分半）。改后面阶段的用例时可加 `-From switch|settle|release`，演练之后直接跳到那一阶段；跳过的阶段没有验收，不能当作完整结果：
 
 - **夹具**：回环地址、临时端口和独立 MongoDB 数据目录。每次运行另生成一份临时签发材料，经 `DGAME_ACCOUNT_TOKEN_KEY` 交给全部进程，结束时逐个日志与报告文件核对不含该材料。每个阶段都要全部进程打印 `Startup Complete` 才继续；任一进程提前退出或 40 秒内未全部启动时，报出是哪个进程及已启动数、停止全部已启动进程、保留日志并以非零退出。
 - **版本协商契约**：启动 Fantasy 前先跑受控序列化往返（`MergeContractFixture.cs`，两端共用）。本工程 `--contract-encode` 用客户端生成物编码开局、批次和结清回执请求，`GameServer/Tests/MergeContract` 用服务端生成物解码，经 Gate 的 `MergeGate` 转成 Inner 并过一次 MemoryPack，模拟 Game 回包后转回 Outer，`--contract-decode` 再用客户端生成物核对。执行版本与目标版本相异、各字段取值互不相同，逐字段报出串值；覆盖缺目标读作 `Unknown`、切换通知和同一回执重发五次的裁决（`NotYet` → `SettledAwaitBatch` → `TargetEffective` → `BatchCancelled` → `InviteRevoked`），回包状态取服务器记录而不是客户端声明。交换文件留在 `contract/`。
@@ -45,11 +45,16 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - 错误处置：重复激活、代次重复或过旧、不在准入目录、越界名字、篡改、别人的签名、规则不同、读不出现有存档（`GameServer/Tests/GameplayUnrestorable`）、坏命令，路由和激活指针都不变，当前版本接着确认。
   - 撤回与回收：以新代次撤回后由原版本接手，再反复激活、撤回 4 轮，换下的上下文全部回收，候选文件保留；权威 Game 只监听配置里的内网端口。
 - **切换后重启（`switched`）**：指针或候选损坏时权威 Game 不就绪；部署代次更高时改用随程序的玩法；正常重启装回指针记录的候选，进度不变，仍可撤回。
-- **结清判定**：MergeContract 不起 Fantasy 和数据库，逐种核对结清声明（`MergeSettlementCases.cs`，#306）：对不上存档的不改任何东西，首次声明的上界不再变，正常结清、三种权威恢复和撤销各得各的结果。
+- **结清判定**：MergeContract 不起 Fantasy 和数据库，逐种核对结清声明（`MergeSettlementCases.cs`，#306）：对不上存档的不改任何东西，首次声明的上界不再变，正常结清、三种权威恢复和撤销各得各的结果；放行后重复询问得到同一份结清结果（#308）。
 - **结清阶段（`settle`，`规则切换结清-` 前缀，#306）**：`SettleCheck.cs` 把原规则停在候选 `fix-22`，目标 `rules-30` 只改 `EmitterStaminaCost`；前面各阶段留下的账号放进 `absent`。测试客户端不发心跳，歇过几秒的角色要先重新登录。
   - 不能发起、有角色没有结清能力时整批暂停、装上有能力的版本后自己继续；冻结、无效声明、缺号与越界、丢回包和写档不确定；断线积压、带本机积压的冷登录；强退、换设备、摘要分歧走权威恢复；有角色没结清时另一角色照常提交（打印耗时）。
   - 声明上界后撤销邀请：终止并保留确认点，取消批次的写入先失败一次再重来，其他角色按原规则继续。最后以更高代次再发起一批，停在没结清完的地方。
 - **结清后重启（`settled`）**：换成新规则的部署不就绪；目标候选损坏时照常启动、批次暂停；正常重启后阶段、上界和执行版本都按数据库接上，结清到 `AllSettled` 再取消。
+- **放行阶段（`release`，`规则切换放行-` 前缀，#308）**：`ReleaseCheck.cs` 从随程序的玩法切到隔离规则、撤回、再反复切换，甲乙丙三个角色全程核对“状态逐字节不变、确认点不变、摘要按当前规则重算、从下一号接着确认”。提交点和恢复规则见 `MergeSwitchReleaseSystem`。
+  - 不能放行：没结清完、客户端清单缺失或与目标不符；复检途中撤销邀请、预检之后又提交了目标读不出的状态（扩背包超出新规则上限），都取消整批。
+  - 生效：在途写入先落盘再判断，冻结期间谁都进不来；旧客户端的迟到请求、重复回执；没登录的角色之后开局才切换，坏档和没有来历的存档明确失败；撤回后新规则下的进度还在；过期清单和旧代次无效；换下的规则都回收。
+  - 中断：写库、写激活指针失败时进程自己退回或补完；在提交前、刚提交、切了一个角色、指针没写、没记成已生效五处杀掉权威 Game（`AuthorityProcess.cs`，日志 `gameplay.authority-*.log`）再启动。补完之前目标内容或指针坏了都不就绪。
+  - 启动检查：指针丢了从批次补回；重新部署原规则、或部署没切换过的规则都不就绪；提高代次部署已生效的规则可以启动。
 - **编码同源**：发送的指令由共享玩法指令经客户端同一份编码生成（项目文件链接 `GameUnity/Assets/Scripts/HotFix/GameLogic/Module/MergeBoard/MergeCommandEncoder.cs`），只有类型 99、多余参数这类故意构造的坏指令在测试里手写。`workflow.py verify --profile pre-merge` 的 `merge-authority-build` 步骤脱离 Unity 编译本工程，守住编码器只引用协议与共享玩法。
 - **日志**：日志与报告位于 `.agents/runs/merge-authority-<guid>/`（传 `-RunDirectory` 时为该目录），始终保留。MongoDB 数据目录 `database/`（约 200 MB）在 MongoDB 退出后按结果处理：通过即删；`Run-UnityOnline.ps1` 只有过滤零匹配、没有真失败时也删，并打印“过滤零匹配，删除 MongoDB 数据目录：<路径>”（退出码仍为 1）；有真失败、blocked 或中断时保留，并打印“保留 MongoDB 数据目录：<路径>”和历史清理命令。删除失败只打印警告，不改退出码。历史目录用 `python -X utf8 .agents/scripts/workflow.py clean-fixture-db` 预览，删除见 [.agents/README.md](../../../.agents/README.md#联机夹具数据目录)。
 
@@ -136,7 +141,19 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
 | `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 先备份内测库（数据库在运行时，备份失败即停止撤回），再停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
 | `GameplayAdmit -Candidate <候选目录>` / `GameplayActivate -Candidate <候选名>` / `GameplayWithdraw -Generation <新代次>` / `GameplayStatus` | 不重启地切换同规则的玩法实现（映射须有 `patchChannel`）：上传候选到准入目录 / 激活 / 以更高代次撤回到上一版本 / 当前路由。打印服务端写的结果，被拒绝时非零退出、路由不变；60 秒没有结果时先查状态，不直接重放。激活后由指针决定重启装哪一版，重新 `Deploy` 时 `generation` 高于激活过的代次才换成新部署的玩法 |
+| `GameplaySwitch -Generation <新代次> [-Candidate <候选名>] -SettleRelease <发布号,...> [-Absent <角色,...>]` / `GameplayRelease -Generation <代次> -ClientRelease <release.json>` / `GameplayCancel -Generation <代次>` | 换规则：发起一批并先结清旧分支（不给候选名就是撤回到上一次切换之前的规则）/ 两端就绪后放行 / 放行前取消。步骤见下方「换规则的步骤」 |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
+
+#### 换规则的步骤
+
+1. **备齐两端**：服务端候选 `GameplayAdmit`；客户端补丁 Upload、Verify，先不切入口。原规则的内容要留到没有存档停在它上面为止（`GameplayStatus` 的 `oldRules`）；它若是随程序的玩法，期间不换部署。
+2. **发起**：`GameplaySwitch`。暂停时 `reason` 写明是哪些角色；确认没登录、不必等的，取消后放进 `-Absent` 以更高代次重发。被标记的角色之后上线时才切换，本机没补交的旧操作作废。
+3. **等结清**：`GameplayStatus` 的 `switch.batch.state` 到 `AllSettled`。
+4. **放行**：客户端入口切到目标发布，再 `GameplayRelease`。客户端没发成就 `GameplayCancel`，两端都留在原规则。
+5. **看结论**：成功为 `effective`；`cancelled`（3）是有角色的存档换不过去或途中被撤销，整批已取消，消息写明是谁；`interrupted`（4）由服务自动补完，看到 `current` 变成目标代次才算完成，不重放。`cancelled` 时把客户端入口也撤回。
+6. **撤回规则**：同样的步骤，`GameplaySwitch` 不给候选名、代次更高，客户端用旧规则的发布。`GameplayWithdraw` 只撤回同规则的实现。报“要先做专门迁移”时不能撤回，留在当前规则。
+
+切换过规则之后，重新 `Deploy` 的规则必须和当前生效的相同：先切换、后部署，否则服务不就绪。
 
 ### 内测 Android 包
 

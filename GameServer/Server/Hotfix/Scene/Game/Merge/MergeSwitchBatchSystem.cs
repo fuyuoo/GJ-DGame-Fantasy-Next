@@ -104,7 +104,7 @@ public static class MergeSwitchBatchSystem
             await database.ExistObject<MergeSwitchBatch>(item => item.Id >= command.Generation))
         {
             throw new CandidateException(CandidateFailure.Stale, $"切换代次 {command.Generation} 须高于当前代次 {executing.Generation} 和以往每一批，" +
-                $"且不低于候选清单的 {manifestGeneration}");
+                $"点名候选时还不能低于它清单里的代次 {manifestGeneration}");
         }
 
         var absent = command.Absent ?? [];

@@ -13,7 +13,12 @@
 #   withdraw                撤回：先备份内测库（数据库在运行时），再停止并停用游戏与数据库单元，保留版本、数据和备份
 #   block <端口> | unblock  演练用：在除回环外的网卡上临时丢弃某个 UDP 端口 / 删除该规则
 #   gameplay admit <候选名>        把 /tmp/<候选名>.tgz 放进准入目录（已有同名候选时拒绝），不切换
-#   gameplay activate <候选名>     在运行中的 Game 里激活候选；gameplay withdraw <新代次> 撤回到上一版本；gameplay status 查当前路由
+#   gameplay activate <候选名>     在运行中的 Game 里激活同规则的候选；gameplay withdraw <新代次> 撤回到同规则的上一版本；gameplay status 查当前路由
+#   gameplay switch <代次> <候选名|-> <有结清能力的客户端发布号,...> [不必等的角色,...]
+#                           发起一批规则切换，先结清旧分支；候选名给 - 时撤回到上一次切换之前的规则
+#   gameplay release <代次> <客户端发布号>   全部结清、两端就绪后放行；先把 /tmp/<客户端发布号>.release.json（补丁的签名清单）放进玩法目录供服务端核对
+#   gameplay cancel <代次>         放行之前取消这一批
+#                           退出码：3 放行复检不过、整批已取消；4 放行写到一半、服务自动补完，用 status 看结论；其余失败为 1
 #                           只经本机目录 <根目录>/gameplay 交命令、取结果（服务端 GameplayHome），不重启、不开端口
 #   invite add|revoke|show <账号>  调邀请工具；add 的口令由工具随机生成，单独一行返回给调用方
 # 输出不含地址、口令或签发材料；入口与绑定地址只写进本机的 net.env。
@@ -172,10 +177,10 @@ WantedBy=multi-user.target
 EOF
 }
 
-# 玩法目录：候选、命令和验签公钥只有 root 能写，游戏服务只写 state（激活指针与命令结果）。重新部署时保留已有内容。
+# 玩法目录：候选、客户端清单、命令和验签公钥只有 root 能写，游戏服务只写 state（激活指针与命令结果）。重新部署时保留已有内容。
 prepare_gameplay() {
     local home="$ROOT/gameplay"
-    install -d -m 755 -o root -g root "$home" "$home/candidates"
+    install -d -m 755 -o root -g root "$home" "$home/candidates" "$home/clients"
     install -d -m 750 -o root -g "$GAME_USER" "$home/commands"
     install -d -m 700 -o "$GAME_USER" -g "$GAME_USER" "$home/state"
     install -m 644 -o root -g root "$1/signing.public.xml" "$home/signing.public.xml"
@@ -183,15 +188,32 @@ prepare_gameplay() {
 
 gameplay() {
     local action=${1:-} argument=${2:-} home="$ROOT/gameplay" body
+    local name='[A-Za-z0-9][A-Za-z0-9._-]*'
     [ -d "$home/commands" ] || die "没有玩法目录：部署映射没有给 patchChannel"
     case $action in
-        admit|activate) [[ $argument =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "候选名不合法" ;;
-        withdraw) [[ $argument =~ ^[1-9][0-9]{0,17}$ ]] || die "撤回要给出新代次（正整数）" ;;
+        admit|activate) [[ $argument =~ ^$name$ ]] || die "候选名不合法" ;;
+        withdraw|switch|release|cancel) [[ $argument =~ ^[1-9][0-9]{0,17}$ ]] || die "$action 要给出代次（正整数）" ;;
     esac
     case $action in
         admit) admit_candidate "$argument"; return ;;
         activate) body="{\"action\":\"activate\",\"candidate\":\"$argument\"}" ;;
-        withdraw) body="{\"action\":\"withdraw\",\"generation\":$argument}" ;;
+        withdraw|cancel) body="{\"action\":\"$action\",\"generation\":$argument}" ;;
+        switch)
+            local candidate=${3:-} releases=${4:-} absent=${5:-}
+            [[ $candidate == - || $candidate =~ ^$name$ ]] || die "候选名不合法；撤回规则时给 -"
+            [[ $releases =~ ^$name(,$name)*$ ]] || die "要给出有结清能力的客户端发布号，多个用逗号隔开"
+            [[ -z $absent || $absent =~ ^[0-9]+(,[0-9]+)*$ ]] || die "不必等的角色要给角色 ID，多个用逗号隔开"
+            body="{\"action\":\"switch\",\"generation\":$argument,\"settleReleases\":[\"${releases//,/\",\"}\"],\"absent\":[$absent]"
+            if [ "$candidate" != - ]; then body+=",\"candidate\":\"$candidate\""; fi
+            body+="}" ;;
+        release)
+            local client=${3:-} upload="/tmp/${3:-}.release.json"
+            [[ $client =~ ^$name$ ]] || die "客户端发布号不合法"
+            [ -f "$upload" ] || die "缺少上传的客户端清单 $upload"
+            install -d -m 755 -o root -g root "$home/clients"
+            install -m 644 -o root -g root "$upload" "$home/clients/$client.json"
+            rm -f "$upload"
+            body="{\"action\":\"release\",\"generation\":$argument,\"client\":\"$client\"}" ;;
         status) body='{"action":"status"}' ;;
         *) die "未知玩法动作 $action" ;;
     esac
@@ -204,7 +226,12 @@ gameplay() {
     [ -f "$result" ] || die "60 秒内没有结果，命令 $id 可能仍在执行：先用 gameplay status 查实际版本，不要直接重放"
     cat "$result"; echo
     local code; code=$(sed -nE 's/^  "code": ([0-9]+),?$/\1/p' "$result")
-    [ "$code" = 0 ] || die "玩法命令被拒绝（${code:-结果不可读}），路由没有改变"
+    case $code in
+        0) ;;
+        3) echo "FAIL 放行复检不过，这一批已取消，原规则接着服务"; exit 3 ;;
+        4) echo "FAIL 放行写到一半，服务自动补完：用 gameplay status 看结论，不要重放"; exit 4 ;;
+        *) die "玩法命令被拒绝（${code:-结果不可读}），路由没有改变" ;;
+    esac
 }
 
 admit_candidate() {

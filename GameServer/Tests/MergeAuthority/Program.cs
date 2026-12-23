@@ -32,8 +32,8 @@ if (args is ["--contract-decode", var decodeDir])
     MergeContractClient.Decode(decodeDir);
     return;
 }
-if (args.Length != 5 || args[4] is not ("exercise" or "reload" or "switch" or "switched" or "settle" or "settled"))
-    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload|switch|switched|settle|settled>");
+if (args.Length != 5 || args[4] is not ("exercise" or "reload" or "switch" or "switched" or "settle" or "settled" or "release"))
+    throw new ArgumentException("用法：MergeAuthority <auth> <gate> <Headless 程序> <Headless 报告> <exercise|reload|switch|switched|settle|settled|release>");
 bool exercise = args[4] == "exercise";
 // 版本协商（spec #291）：同一 PlayVersion 的两个兼容发布号，A 是平常开局报告的，B 验证发布号不同照常续玩。
 const string ReleaseA = "kcp-release-a";
@@ -99,6 +99,13 @@ Client.Run(async () =>
     {
         var check = new SettleCheck(args[4], version, rules, (suffix, register) => NewAccount(suffix, "结清" + suffix, register));
         await (args[4] == "settle" ? check.Online() : check.Restarted());
+        return;
+    }
+
+    // 规则切换的放行、撤回和中断恢复（#308）：验收程序自己杀掉并重启权威 Game。
+    if (args[4] == "release")
+    {
+        await new ReleaseCheck(version, rules, (suffix, register) => NewAccount(suffix, "放行" + suffix, register)).Run();
         return;
     }
 
@@ -775,12 +782,13 @@ public sealed record SwitchNotice(Session Session, long Generation, MergeSettleD
 [Message]
 public sealed class SwitchNotifyHandler : Message<G2C_MergeSwitchNotify>
 {
-    public static readonly List<SwitchNotice> Received = new();
+    // 处理器在各会话所属的框架线程上执行，几个角色同时收到通知时会并发写入。
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<SwitchNotice> Received = new();
 
     protected override async FTask Run(Session session, G2C_MergeSwitchNotify message)
     {
         var state = message.State;
-        Received.Add(new SwitchNotice(session, state.Target.Generation, message.Disposition, state.Branch, state.ConfirmedSequence,
+        Received.Enqueue(new SwitchNotice(session, state.Target.Generation, message.Disposition, state.Branch, state.ConfirmedSequence,
             state.ConfirmedDigest, state.CanSettle, state.Target.Action, state.PlayVersion, state.Target.ReleaseId, state.HasPendingQueue,
             state.PendingUpperSequence));
         await FTask.CompletedTask;

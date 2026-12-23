@@ -33,16 +33,20 @@ static class SaveCheck
 
         public long Sequence { get; private set; } = opened.Snapshot.ConfirmedSequence;
 
+        /// <summary>预测到的完整玩法状态。</summary>
+        public byte[] State => m_game.SaveState();
+
         public bool Matches(CSMergeSnapshot snapshot) => snapshot.ConfirmedSequence == Sequence &&
             snapshot.State.AsSpan().SequenceEqual(m_game.SaveState()) && snapshot.Digest == m_game.ComputeStateDigest(Sequence);
 
         public Step[] Take(int count) => Enumerable.Range(0, count).Select(_ => Next()).ToArray();
 
-        private Step Next()
+        private Step Next() => Do(((Sequence + 1) % 5 == 0 ? null : ProductionStepPicker.Next(rules, m_game.Project(m_time))) ?? MergeCommand.ClaimDayReward());
+
+        /// <summary>指定下一条操作。</summary>
+        public Step Do(MergeCommand command)
         {
             Sequence++;
-            var state = m_game.Project(m_time);
-            var command = (Sequence % 5 == 0 ? null : ProductionStepPicker.Next(rules, state)) ?? MergeCommand.ClaimDayReward();
             var outcome = m_game.Submit(command, Sequence, m_time);
             return new Step(MergeConfirmation.ToOperation(Sequence, m_time, command),
                 (int)outcome.Rejection, outcome.Events.ToArray(), m_game.ComputeStateDigest(Sequence));

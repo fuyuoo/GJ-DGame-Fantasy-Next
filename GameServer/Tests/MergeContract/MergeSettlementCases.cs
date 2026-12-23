@@ -4,7 +4,7 @@ using GameplayContract;
 using Hotfix;
 using static MergeContractFixture;
 
-/// <summary>结清声明的判定（#306），不起 Fantasy 和数据库：哪些声明有效、冻结到哪、走哪一种结果。经 KCP 的整条流程见 MergeAuthority 的 SettleCheck。</summary>
+/// <summary>结清声明（#306）和放行后答复（#308）的判定，不起 Fantasy 和数据库：哪些声明有效、冻结到哪、走哪一种结果。经 KCP 的整条流程见 MergeAuthority 的 SettleCheck、ReleaseCheck。</summary>
 static class MergeSettlementCases
 {
     private const long Confirmed = 10;
@@ -16,7 +16,52 @@ static class MergeSettlementCases
         Rejected();
         Outcomes();
         Upper();
-        Opening(new GameplayVersion(new GameplayTarget("source"), 4, play, null));
+        var executing = new GameplayVersion(new GameplayTarget("source"), 4, play, null);
+        Opening(executing);
+        Released(executing);
+    }
+
+    // 放行前后同一个角色再问（#308）：裁决随批次变，状态一直是结清时的那一份，不含之后的新进度。
+    private static void Released(GameplayVersion executing)
+    {
+        foreach (var (state, stage, expected) in new[]
+        {
+            (MergeBatchState.AllSettled, MergeSwitchStage.Settled, MergeSettleDisposition.SettledAwaitBatch),
+            (MergeBatchState.Committed, MergeSwitchStage.Settled, MergeSettleDisposition.SettledAwaitBatch),
+            (MergeBatchState.Effective, MergeSwitchStage.Settled, MergeSettleDisposition.TargetEffective),
+            (MergeBatchState.Effective, MergeSwitchStage.Recovered, MergeSettleDisposition.TargetEffective),
+            (MergeBatchState.Effective, MergeSwitchStage.Revoked, MergeSettleDisposition.InviteRevoked),
+            (MergeBatchState.Cancelled, MergeSwitchStage.Settled, MergeSettleDisposition.BatchCancelled)
+        })
+        {
+            var batch = Batch(state);
+            var (save, record) = Save(stage, 10);
+            (save.PlayVersion, record.PlayVersion, record.ClosedBranch) = ("source-play", "source-play", "closed");
+            (record.ConfirmedSequence, record.ConfirmedDigest) = (Confirmed, "digest-10");
+            save.Branch = save.PreviousBranch = "";
+            if (state == MergeBatchState.Effective && stage != MergeSwitchStage.Revoked)
+                MergeSettlement.Enact(record, save, batch.TargetPlayVersion, "target-10", Now);
+            // 重新开局之后又确认了几条。
+            (save.Branch, save.ConfirmedSequence) = ("new", 13);
+            var told = MergeSettlement.State(batch, save, executing, "digest-13");
+            bool ended = state == MergeBatchState.Cancelled;
+            Fields($"{state} 时 {stage}", ("裁决", MergeSettlement.Disposition(batch, record), expected), ("分支", told.Branch, ended ? "new" : "closed"),
+                ("玩法版本", told.PlayVersion, "source-play"), ("确认点", told.ConfirmedSequence, ended ? 13L : 10L), ("摘要", told.ConfirmedDigest, ended ? "digest-13" : "digest-10"),
+                ("未确认部分作废", told.HasPendingQueue, stage == MergeSwitchStage.Recovered),
+                ("处置", told.Target.Action, (int)(state == MergeBatchState.Effective ? MergeVersionAction.UpdateRelogin : MergeVersionAction.SettleOldBranch)));
+        }
+
+        var (late, _) = Save(MergeSwitchStage.None);
+        (late.PlayVersion, late.State) = ("older-play", [1, 2, 3]);
+        MergeSettlement.Adopt(Batch(MergeBatchState.Effective), late, "older-release", "digest-10", "target-10", Now);
+        Fields("没登录的角色之后开局", ("存档规则", late.PlayVersion, "target-play"), ("状态字节", Convert.ToHexString(late.State), "010203"), ("可写分支", late.Branch, ""),
+            ("确认点", late.ConfirmedSequence, Confirmed), ("阶段", late.Switch!.Stage, MergeSwitchStage.Recovered), ("原因", late.Switch.Reason, MergeRecoveryReason.Absent),
+            ("原规则", late.Switch.PlayVersion, "older-play"), ("原发布号", late.Switch.Release, "older-release"), ("原摘要", late.Switch.ConfirmedDigest, "digest-10"),
+            ("目标摘要", late.Switch.TargetDigest, "target-10"));
+        Pass("放行后重复询问得到同一份结清结果，撤销优先；没登录的角色切换时状态字节和确认点不变，单独记原因");
+
+        static MergeSwitchBatch Batch(MergeBatchState state)
+            => new() { Id = 5, State = state, SettleReleases = ["able"], PlayVersion = "source-play", TargetPlayVersion = "target-play", TargetRelease = "target" };
     }
 
     // 批次期间开局：有能力的通知结清，没有能力的只记到场；之前冻结的上界只在换成没有能力的客户端时撤掉。

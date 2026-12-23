@@ -225,8 +225,10 @@ public static class MergeSwitchReleaseSystem
         long generation = batch.Id;
         try
         {
-            foreach (var save in await self.Scene.World.Database.QueryFields<MergeSaveData>(save => save.Switch!.Generation == generation,
-                [MongoFilter.Field<MergeSaveData>(save => save.LoadedRelease), MongoFilter.Field<MergeSaveData>(save => save.Switch)]))
+            var saves = await self.Scene.World.Database.QueryFields<MergeSaveData>(save => save.Switch!.Generation == generation,
+                [MongoFilter.Field<MergeSaveData>(save => save.LoadedRelease), MongoFilter.Field<MergeSaveData>(save => save.Switch)]);
+            Log.Info($"规则切换：通知代次 {generation} 的 {saves.Count} 个角色目标已生效");
+            foreach (var save in saves)
             {
                 if (save.Switch!.TargetPlayVersion.Length > 0)
                     self.Push(batch, save, self.Route.Current, string.Empty);

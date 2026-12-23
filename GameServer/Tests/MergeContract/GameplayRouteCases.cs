@@ -83,16 +83,23 @@ static class GameplayRouteCases
             (new Altered(play, _ => play.Create(OpeningTime + 1)), "换上的版本读出别的状态")
         })
         {
-            try
+            // 换实现（同规则）和换规则用各自的核对。
+            foreach (var (compare, kind) in new (Action, string)[]
             {
-                GameplayRouteComponentSystem.SameRestore(play, next, 1, good, 0);
-            }
-            catch (CandidateException error)
+                (() => GameplayRouteComponentSystem.SameRestore(play, next, 1, good, 0), "同规则"), (() => MergeSwitchBatchSystem.SameState(play, next, 1, good), "换规则")
+            })
             {
-                Fields($"存档核对：{check}", ("失败码", error.Failure, CandidateFailure.Restore));
-                continue;
+                try
+                {
+                    compare();
+                }
+                catch (CandidateException error)
+                {
+                    Fields($"存档核对：{check}（{kind}）", ("失败码", error.Failure, CandidateFailure.Restore), ("说明要专门迁移", error.Message.Contains("专门迁移"), kind == "换规则"));
+                    continue;
+                }
+                throw new InvalidOperationException($"存档核对：{check}（{kind}）时没有拒绝");
             }
-            throw new InvalidOperationException($"存档核对：{check}时没有拒绝");
         }
         Pass("当前版能读的存档，换上的版本读不出或读出别的状态都拒绝；当前版自己也读不出的不挡住切换");
     }
@@ -138,17 +145,20 @@ static class GameplayRouteCases
             throw new InvalidOperationException($"激活指针{check}时没有拒绝");
         }
 
-        foreach (var name in new[] { "../state", "..", "a/b", "", "missing" })
+        foreach (var name in new[] { "../state", "../state/active", "..", "a/b", "", "missing" })
         {
-            try
+            foreach (var read in new Action[] { () => home.Verify(name), () => home.MatchClient(name, "play", "outer", null) })
             {
-                home.Verify(name);
+                try
+                {
+                    read();
+                }
+                catch (CandidateException error) when (error.Failure == CandidateFailure.Content)
+                {
+                    continue;
+                }
+                throw new InvalidOperationException($"候选或客户端清单名“{name}”没有拒绝");
             }
-            catch (CandidateException error) when (error.Failure == CandidateFailure.Content)
-            {
-                continue;
-            }
-            throw new InvalidOperationException($"候选名“{name}”没有拒绝");
         }
 
         File.WriteAllText(Path.Combine(root, "commands", "b.json"), "{\"action\":\"withdraw\",\"generation\":5}");

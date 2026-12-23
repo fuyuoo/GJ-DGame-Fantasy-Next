@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)] [string] $Mapping,
     [Parameter(Mandatory)]
     [ValidateSet('Deploy', 'Status', 'Backup', 'RestoreCheck', 'Stop', 'Start', 'Withdraw', 'Block', 'Unblock', 'Invite', 'Revoke', 'Show', 'Probe',
-        'GameplayAdmit', 'GameplayActivate', 'GameplayWithdraw', 'GameplayStatus')]
+        'GameplayAdmit', 'GameplayActivate', 'GameplayWithdraw', 'GameplaySwitch', 'GameplayRelease', 'GameplayCancel', 'GameplayStatus')]
     [string] $Action,
     # Invite / Revoke / Show / Probe 的账号；Invite 可给多个。
     [string[]] $Account = @(),
@@ -16,9 +16,15 @@ param(
     [string] $Archive = '',
     [int] $Port = 0,
     # 同进程切换玩法（映射须有 patchChannel）：GameplayAdmit 的本机候选目录（Build-GameplayCandidate.ps1 的产物）、GameplayActivate 的候选名；
-    # GameplayWithdraw 的新代次，须高于当前代次。
+    # GameplaySwitch 的候选名，省略时撤回到上一次切换之前的规则。
     [string] $Candidate = '',
-    [long] $Generation = 0
+    # GameplayWithdraw / GameplaySwitch 的新代次，须高于当前代次和以往每一批；GameplayRelease / GameplayCancel 的批次代次。
+    [long] $Generation = 0,
+    # GameplaySwitch：有结清能力的客户端发布号，和确认没有登录、不必等的角色 ID。
+    [string[]] $SettleRelease = @(),
+    [string[]] $Absent = @(),
+    # GameplayRelease：已发布并核验过的目标客户端补丁清单 release.json，服务端验签并核对规则、协议和最低安装包。
+    [string] $ClientRelease = ''
 )
 
 # 云端内测部署与运维（#287）。Deploy 先跑与 Preview-Invite.ps1 相同的检查，不通过不写远端；
@@ -101,6 +107,23 @@ switch ($Action) {
     }
     'GameplayActivate' { Invoke-Remote "gameplay activate $Candidate" }
     'GameplayWithdraw' { Invoke-Remote "gameplay withdraw $Generation" }
+    'GameplaySwitch' {
+        $releases = ($SettleRelease -join ',').Split(',', [StringSplitOptions]::RemoveEmptyEntries) -join ','
+        if (-not $releases) { throw 'GameplaySwitch 要给出 -SettleRelease' }
+        $roles = ($Absent -join ',').Split(',', [StringSplitOptions]::RemoveEmptyEntries) -join ','
+        $name = if ($Candidate) { $Candidate } else { '-' }
+        Invoke-Remote "gameplay switch $Generation $name $releases $roles"
+    }
+    'GameplayRelease' {
+        # 清单按它自己的发布号命名；远端再验签，这里只取名字。
+        $envelope = Get-Content -LiteralPath $ClientRelease -Raw | ConvertFrom-Json
+        $name = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload)) | ConvertFrom-Json).release
+        if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { throw "不是客户端补丁清单：$ClientRelease" }
+        scp -q -o BatchMode=yes $ClientRelease "$($map.alias):/tmp/$name.release.json"
+        if ($LASTEXITCODE -ne 0) { throw '上传失败' }
+        Invoke-Remote "gameplay release $Generation $name"
+    }
+    'GameplayCancel' { Invoke-Remote "gameplay cancel $Generation" }
     'GameplayStatus' { Invoke-Remote 'gameplay status' }
     'Invite' {
         # 口令由远端邀请工具随机生成（不接受自设），从它的输出里取走保存到本机，不显示。
