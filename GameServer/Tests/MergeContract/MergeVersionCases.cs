@@ -58,14 +58,14 @@ static class MergeVersionCases
         Pass($"绑定与请求 {rows.Length} 种组合：处置、目标字段和客户端裁决逐行一致");
     }
 
-    // 协议里的每种处置客户端读成什么；SettleOldBranch 与 Reconnect 本版服务端还不发（B3）。
+    // 协议里的每种处置客户端读成什么。
     private static void ActionsToVerdicts()
     {
         var verdicts = new Dictionary<MergeVersionAction, Verdict>
         {
             [MergeVersionAction.Unknown] = Verdict.Unknown,
             [MergeVersionAction.Continue] = Verdict.Continue,
-            [MergeVersionAction.SettleOldBranch] = Verdict.Reconnect,
+            [MergeVersionAction.SettleOldBranch] = Verdict.Settle,
             [MergeVersionAction.UpdateRelogin] = Verdict.UpdateRelogin,
             [MergeVersionAction.UpgradeHost] = Verdict.UpgradeHost,
             [MergeVersionAction.Reconnect] = Verdict.Reconnect
