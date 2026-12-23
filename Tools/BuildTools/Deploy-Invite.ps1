@@ -2,7 +2,8 @@ param(
     # 实际部署映射，放仓库外（见 Invite/invite.sample.json）。
     [Parameter(Mandatory)] [string] $Mapping,
     [Parameter(Mandatory)]
-    [ValidateSet('Deploy', 'Status', 'Backup', 'RestoreCheck', 'Stop', 'Start', 'Withdraw', 'Block', 'Unblock', 'Invite', 'Revoke', 'Show', 'Probe')]
+    [ValidateSet('Deploy', 'Status', 'Backup', 'RestoreCheck', 'Stop', 'Start', 'Withdraw', 'Block', 'Unblock', 'Invite', 'Revoke', 'Show', 'Probe',
+        'GameplayAdmit', 'GameplayActivate', 'GameplayWithdraw', 'GameplayStatus')]
     [string] $Action,
     # Invite / Revoke / Show / Probe 的账号；Invite 可给多个。
     [string[]] $Account = @(),
@@ -13,7 +14,11 @@ param(
     [int] $Hold = 0,
     # RestoreCheck 的备份归档名；Block 的 UDP 端口。
     [string] $Archive = '',
-    [int] $Port = 0
+    [int] $Port = 0,
+    # 同进程切换玩法（映射须有 patchChannel）：GameplayAdmit 的本机候选目录（Build-GameplayCandidate.ps1 的产物）、GameplayActivate 的候选名；
+    # GameplayWithdraw 的新代次，须高于当前代次。
+    [string] $Candidate = '',
+    [long] $Generation = 0
 )
 
 # 云端内测部署与运维（#287）。Deploy 先跑与 Preview-Invite.ps1 相同的检查，不通过不写远端；
@@ -56,7 +61,8 @@ switch ($Action) {
         Copy-Item -LiteralPath (Get-InviteFantasy $map) -Destination (Join-Path $stage 'Fantasy.invite.jsonc')
         Copy-Item -LiteralPath $InviteRemoteScript -Destination $stage
         $releaseEnv = @("DGAME_ENVIRONMENT=$($map.environment)", "DGAME_PLAY_VERSION=$($config.PlayVersion)",
-            "DGAME_CONFIG_ROOT=$($map.root)/current/Configs/Binary") + @(Get-InviteReleaseBinding $map)
+            "DGAME_CONFIG_ROOT=$($map.root)/current/Configs/Binary") + @(Get-InviteReleaseBinding $map) + @(Get-InviteGameplayBinding $map)
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Patch/patch-signing.public.xml') -Destination (Join-Path $stage 'signing.public.xml')
         Set-Content -LiteralPath (Join-Path $stage 'release.env') -NoNewline -Value (($releaseEnv -join "`n") + "`n")
         $manifest = Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
             "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $([IO.Path]::GetRelativePath($stage, $_.FullName).Replace('\', '/'))"
@@ -81,6 +87,21 @@ switch ($Action) {
     'Withdraw' { Invoke-Remote 'withdraw' }
     'Block' { Invoke-Remote "block $Port" }
     'Unblock' { Invoke-Remote 'unblock' }
+    'GameplayAdmit' {
+        $source = (Resolve-Path -LiteralPath $Candidate).Path
+        $name = Split-Path $source -Leaf
+        if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or -not (Test-Path -LiteralPath (Join-Path $source 'candidate.json'))) { throw "不是候选目录：$source" }
+        New-Item -ItemType Directory -Path (Join-Path $private 'stage') -Force | Out-Null
+        $archive = Join-Path $private "stage/$name.candidate.tgz"
+        & (Join-Path $env:SystemRoot 'System32/tar.exe') -czf $archive -C (Split-Path $source) $name
+        if ($LASTEXITCODE -ne 0) { throw '打包失败' }
+        scp -q -o BatchMode=yes $archive "$($map.alias):/tmp/$name.tgz"
+        if ($LASTEXITCODE -ne 0) { throw '上传失败' }
+        Invoke-Remote "gameplay admit $name"
+    }
+    'GameplayActivate' { Invoke-Remote "gameplay activate $Candidate" }
+    'GameplayWithdraw' { Invoke-Remote "gameplay withdraw $Generation" }
+    'GameplayStatus' { Invoke-Remote 'gameplay status' }
     'Invite' {
         # 口令由远端邀请工具随机生成（不接受自设），从它的输出里取走保存到本机，不显示。
         $accounts = Read-Accounts

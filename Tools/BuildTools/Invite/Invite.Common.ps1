@@ -33,7 +33,16 @@ function Read-InviteMapping([string] $Path) {
     }
     if ($mapping.PSObject.Properties['targetRelease'] -and "$($mapping.targetRelease)" -notmatch '^[a-z0-9][a-z0-9.-]{1,63}$') { throw "targetRelease 不是合规的发布号：$Path" }
     if ($mapping.PSObject.Properties['generation'] -and "$($mapping.generation)" -notmatch '^[1-9][0-9]{0,17}$') { throw "generation 须为正整数：$Path" }
+    if ($mapping.PSObject.Properties['patchChannel'] -and "$($mapping.patchChannel)" -notmatch '^[a-z0-9][a-z0-9-]{0,63}$') { throw "patchChannel 不是合规的渠道：$Path" }
     $mapping
+}
+
+# 同进程切换玩法的部署绑定（#305，服务端 GameplayRouteComponentSystem）：映射给出 patchChannel 才启用。
+function Get-InviteGameplayBinding($Mapping) {
+    if ($Mapping.PSObject.Properties['patchChannel']) {
+        "DGAME_GAMEPLAY_ROOT=$($Mapping.root)/gameplay"
+        "DGAME_GAMEPLAY_CHANNEL=$($Mapping.patchChannel)"
+    }
 }
 
 # 版本协商的部署绑定（#296，服务端 MergeVersionPolicy），写进 release.env。三项都必须给：
