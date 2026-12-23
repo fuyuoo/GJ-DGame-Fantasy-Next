@@ -161,6 +161,8 @@ public sealed partial class OnlineMergeBoardTests
     {
         yield return online.Login();
         var session = online.BoardSession;
+        // 首次登录会注册隔离账号，留下“注册成功”；等它消失，后面才能断言没有断开提示。
+        yield return WaitFor(() => TipText() == null, "注册提示消失", 4);
         online.TamperConfirmation = response => response.Snapshot.Digest = "bad-digest";
         online.Sending = (_, message) =>
         {
