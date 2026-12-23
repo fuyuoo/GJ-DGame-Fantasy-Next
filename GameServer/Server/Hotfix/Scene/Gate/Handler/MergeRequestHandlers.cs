@@ -1,4 +1,3 @@
-using DGame.SharedGameplay;
 using Fantasy;
 using Fantasy.Exceptions;
 using Fantasy.Network;
@@ -22,11 +21,6 @@ public sealed class C2G_MergeCommandRequestHandler : MessageRPC<C2G_MergeCommand
 {
     protected override async FTask Run(Session session, C2G_MergeCommandRequest request, G2C_MergeCommandResponse response, Action reply)
     {
-        if (!ScheduleInk.FitsBatch(request.Commands.Select(op => op.Ink)))
-        {
-            response.Status = MergePlayStatus.UnsupportedCommand;
-            return;
-        }
         using var result = await MergeGate.Forward(session, MergeGate.ToInner(request));
         MergeGate.Fill(response, result);
     }
@@ -150,7 +144,7 @@ public static class MergeGate
             var item = InnerMergeOperation.Create();
             item.Sequence = command.Sequence;
             item.LogicalTime = command.LogicalTime;
-            // 原样透传，类型和参数由 Game 按共享核心校验。
+            // 原样透传，类型、参数和笔迹由 Game 按装载的玩法版本校验。
             item.Kind = command.Kind;
             item.A = command.A;
             item.B = command.B;

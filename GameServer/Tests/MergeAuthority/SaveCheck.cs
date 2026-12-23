@@ -10,7 +10,7 @@ using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 
 /// <summary>
-/// 回执与写档验收（#535）：整批只写一次、窗口内重发、批次中断、写档失败、已写入但报错和旧存档读取。
+/// 回执与写档验收（#535）：整批只写一次、窗口内重发、批次中断、写档失败、已写入但报错、坏档和旧存档读取。
 /// 预期由共享规则在本地重放得到，写入次数与存档内容直接读隔离 MongoDB。
 /// </summary>
 static class SaveCheck
@@ -191,6 +191,42 @@ static class SaveCheck
             Require(Confirms(resent, unsure) && unsure.Any(step => step.Rejection == 0) && await Writes(saves) - writes == 1,
                 "已写入但报错之后用原序号重发：取回原拒绝码、原事件和原摘要，不再写档");
         await play.RequireSettledOnce("已写入但报错");
+    }
+
+    /// <summary>坏档和别的玩法版本写下的存档：开局、续接和提交都返回存档不可用，原档一个字节都不改；换回好档后原序号照常结算。</summary>
+    public static async FTask Damaged(Session gate, long role, string version, MergeRules rules)
+    {
+        var play = await Play.Open(gate, role, version, rules);
+        var saves = play.Saves;
+        await play.Advance(3);
+        var pending = play.Prediction.Take(2);
+        var good = await Save(saves, role);
+        var state = good["State"].AsBsonBinaryData.Bytes;
+        foreach (var (field, value, check) in new (string, BsonValue, string)[]
+        {
+            ("State", state[..(state.Length / 2)], "状态被截断"),
+            ("State", Array.ConvertAll(state, _ => (byte)0xFF), "状态写坏"),
+            ("PlayVersion", version + "-other", "别的玩法版本")
+        })
+        {
+            var damaged = new BsonDocument(good) { [field] = value };
+            await saves.ReplaceOneAsync(new BsonDocument("_id", role), damaged);
+            long writes = await Writes(saves);
+            using (var opened = await MergeRpc.Open(gate, version))
+            using (var resumed = await MergeRpc.Open(gate, version, play.Branch))
+                Require(new[] { opened, resumed }.All(item => item.Status == MergePlayStatus.SaveUnavailable &&
+                        item.Snapshot == null && string.IsNullOrEmpty(item.Branch)),
+                    $"坏档-{check}：开局与续接返回存档不可用，没有分支和快照");
+            using (var submitted = await play.Send(pending))
+                Require(IsBlank(submitted, MergePlayStatus.SaveUnavailable), $"坏档-{check}：提交返回存档不可用，不确认序号");
+            Require(await Writes(saves) == writes && (await Save(saves, role)).ToBson().AsSpan().SequenceEqual(damaged.ToBson()),
+                $"坏档-{check}：没有写档，原档逐字节不变");
+        }
+
+        await saves.ReplaceOneAsync(new BsonDocument("_id", role), good);
+        using (var recovered = await play.Send(pending))
+            Require(Confirms(recovered, pending), "坏档-换回好档后用原序号提交：照常确认，结果与预测一致");
+        await play.RequireSettledOnce("坏档");
     }
 
     /// <summary>改动前写下的满窗口存档：续接、登录、继续操作，进度与确认点不变。</summary>

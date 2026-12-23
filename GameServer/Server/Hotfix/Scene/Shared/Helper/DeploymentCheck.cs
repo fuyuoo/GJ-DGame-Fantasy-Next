@@ -43,7 +43,8 @@ public static class DeploymentCheck
     private const int MaxPort = 65535;
     private const int MinSigningKeyBits = 2048;
 
-    public static DeploymentConfig CheckConfig(DeploymentBinding binding)
+    /// <param name="playVersionOf">用配置目录装配二合规则并给出 PlayVersion：服务端装载玩法模块，工具与自检直接编译规则源码。</param>
+    public static DeploymentConfig CheckConfig(DeploymentBinding binding, Func<string, string> playVersionOf)
     {
         var problems = new List<string>();
         string root;
@@ -131,7 +132,7 @@ public static class DeploymentCheck
         string? playVersion = null;
         try
         {
-            playVersion = MergeRuleTables.Load(tables).PlayVersion;
+            playVersion = playVersionOf(root);
         }
         catch (Exception error)
         {

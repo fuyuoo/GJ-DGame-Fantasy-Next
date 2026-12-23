@@ -1,0 +1,17 @@
+<Project>
+  <!-- 宿主程序导入本文件：先构建玩法模块，再把它的产物放进自己输出与发布目录的 gameplay/，不产生程序集引用。 -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Gameplay.csproj" ReferenceOutputAssembly="false" OutputItemType="GameplayModule" />
+  </ItemGroup>
+  <Target Name="BundleGameplayModule" DependsOnTargets="ResolveProjectReferences" BeforeTargets="AssignTargetPaths">
+    <!-- 目录、文件、输出位置分三步取：写在同一个转换里，通配符不展开，文件名也会取到别的 None 项上。 -->
+    <PropertyGroup>
+      <_GameplayModuleDir>@(GameplayModule->'%(RootDir)%(Directory)')</_GameplayModuleDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_GameplayModuleFile Include="$(_GameplayModuleDir)*.dll;$(_GameplayModuleDir)*.pdb" />
+      <None Include="@(_GameplayModuleFile)" Link="gameplay\%(_GameplayModuleFile.Filename)%(_GameplayModuleFile.Extension)"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

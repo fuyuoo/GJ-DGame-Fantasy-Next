@@ -233,38 +233,6 @@ function Start-Server([string] $Log, [string] $Mode, [string[]] $ExtraArgs) {
     Start-Process -FilePath $dotnetPath -ArgumentList (@(('"{0}"' -f $mainPath), '-m', $Mode, '-c', ('"{0}"' -f $configPath)) + $ExtraArgs) `
         -WorkingDirectory $mainProject -RedirectStandardOutput "$Log.out.log" -RedirectStandardError "$Log.err.log" -WindowStyle Hidden -PassThru
 }
-# Start-Process 另开的隐藏控制台按系统 OEM 代码页（中文系统为 GBK）写日志，按 UTF-8 和 OEM 各解码一份再匹配。
-$oemEncoding = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
-function Get-LogText([string] $Log) {
-    (@("$Log.out.log", "$Log.err.log") | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object {
-        # 进程仍在写日志，按共享读打开。
-        $stream = [IO.File]::Open($_, 'Open', 'Read', 'ReadWrite')
-        try { $buffer = [IO.MemoryStream]::new(); $stream.CopyTo($buffer); $bytes = $buffer.ToArray() } finally { $stream.Dispose() }
-        [Text.Encoding]::UTF8.GetString($bytes) + "`n" + $oemEncoding.GetString($bytes)
-    }) -join "`n"
-}
-
-# 内测配置不该就绪的启动：等到日志出现「部署未就绪」及期望的原因，且没有 Startup Complete。
-function Assert-NotReady([string] $Name, [string] $Mode, [string[]] $ExtraArgs, [string] $Reason) {
-    $log = Join-Path $runDir "refused-$Name"
-    $process = Start-Server $log $Mode $ExtraArgs
-    try {
-        $deadline = [DateTime]::UtcNow.AddSeconds(40)
-        do {
-            Start-Sleep -Milliseconds 200
-            $text = Get-LogText $log
-        } until ($text -match '部署未就绪' -or $process.HasExited -or [DateTime]::UtcNow -ge $deadline)
-        Start-Sleep -Milliseconds 500
-        $text = Get-LogText $log
-        if ($text -notmatch '部署未就绪' -or -not $text.Contains($Reason) -or $text -match 'Startup Complete') {
-            throw "$Name 应拒绝就绪并报出「$Reason」，日志 $log.out.log / .err.log"
-        }
-        "PASS [就绪拒绝] $Name：部署未就绪（$Reason），0 条 Startup Complete"
-    } finally {
-        if (!$process.HasExited) { Stop-Process -InputObject $process -ErrorAction SilentlyContinue }
-        $process.WaitForExit()
-    }
-}
 
 $passed = $false
 try {
@@ -286,9 +254,11 @@ try {
     if (!$mongoReady) { throw 'MongoDB 启动超时' }
 
     $stage = '就绪拒绝'
-    Assert-NotReady 'develop' 'Develop' @() '不能以 -m Develop 启动'
+    $log = Join-Path $runDir 'refused-develop'
+    Assert-NotReady 'develop' (Start-Server $log 'Develop' @()) $log '不能以 -m Develop 启动'
     Set-ProcessVariable 'DGAME_ACCOUNT_TOKEN_KEY' $null
-    try { Assert-NotReady 'no-signing-key' 'Release' @('-p', $processIds[0]) "缺少签发材料：部署未提供 DGAME_ACCOUNT_TOKEN_KEY" }
+    $log = Join-Path $runDir 'refused-no-signing-key'
+    try { Assert-NotReady 'no-signing-key' (Start-Server $log 'Release' @('-p', $processIds[0])) $log '缺少签发材料：部署未提供 DGAME_ACCOUNT_TOKEN_KEY' }
     finally { Set-ProcessVariable 'DGAME_ACCOUNT_TOKEN_KEY' $signingKey }
 
     $stage = '启动内测服务'

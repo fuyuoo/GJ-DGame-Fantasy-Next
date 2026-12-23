@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Fantasy;
+using GameplayContract;
 
 namespace Hotfix;
 
@@ -9,18 +10,21 @@ namespace Hotfix;
 /// </summary>
 public static class DeploymentReadiness
 {
-    /// <summary>检查通过后的账号令牌签发材料（PKCS#1 RSA 私钥）。</summary>
-    private static readonly Lazy<byte[]> s_signingKey = new(Check, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<(byte[] SigningKey, IMergePlay Play)> s_ready = new(Check, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    public static void Ensure() => _ = s_signingKey.Value;
+    public static void Ensure() => _ = s_ready.Value;
 
     /// <summary>账号令牌签发材料（PKCS#1 RSA 私钥），供 AccountJwtComponent 各自导入。</summary>
-    public static byte[] SigningKey => s_signingKey.Value;
+    public static byte[] SigningKey => s_ready.Value.SigningKey;
 
-    private static byte[] Check()
+    /// <summary>就绪检查装载的二合玩法版本：随程序输出的模块加部署绑定的配置目录。一次请求只取一次、用到底。</summary>
+    public static IMergePlay Play => s_ready.Value.Play;
+
+    private static (byte[] SigningKey, IMergePlay Play) Check()
     {
+        IMergePlay? play = null;
         var binding = DeploymentBinding.FromProcess(Host.CommandLineOptions.RuntimeMode == DeploymentBinding.DevelopRuntimeMode);
-        var config = DeploymentCheck.CheckConfig(binding);
+        var config = DeploymentCheck.CheckConfig(binding, root => (play = MergePlayLoader.Load(MergePlayLoader.BundledRoot, root)).PlayVersion);
         var problems = config.Problems.ToList();
         if (config.Tables != null)
         {
@@ -31,22 +35,22 @@ public static class DeploymentReadiness
 
         problems.AddRange(MergeVersionPolicy.Deployed.Problems);
         var key = DeploymentCheck.SigningKey(binding, config.InviteOnly, problems);
-        if (problems.Count > 0)
+        if (problems.Count > 0 || play == null)
         {
             throw new InvalidOperationException($"部署未就绪（配置目录 {config.ConfigRoot}）：{Environment.NewLine}" +
                                                 string.Join(Environment.NewLine, problems));
         }
 
         Log.Info($"部署就绪：环境 {config.Tables!.TbFuncParamConfig.Data.EnvironmentId}，配置目录 {config.ConfigRoot}，" +
-                 $"规则 {config.PlayVersion}，内测 {config.InviteOnly}");
+                 $"玩法模块 {MergePlayLoader.BundledRoot}（{play.GetType().Module.ModuleVersionId:N}），规则 {config.PlayVersion}，内测 {config.InviteOnly}");
         if (key != null)
         {
-            return key;
+            return (key, play);
         }
 
         // Develop 回环一个系统进程跑全部 Scene，进程内临时材料足以让 Authentication 签发、Gate 校验。
         Log.Warning($"未提供 {DeploymentBinding.SigningKeyVariable}：Develop 回环使用进程内临时签发材料，重启后旧令牌失效");
         using var rsa = RSA.Create(2048);
-        return rsa.ExportRSAPrivateKey();
+        return (rsa.ExportRSAPrivateKey(), play);
     }
 }

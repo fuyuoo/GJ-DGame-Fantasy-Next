@@ -3,8 +3,8 @@ using Fantasy;
 using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
+using Gameplay;
 using GameProto;
-using Hotfix;
 
 /// <summary>
 /// 受控 KCP 探测（Tools/BuildTools/Deploy-Invite.ps1 -Action Probe 调用）：走客户端同一条路径（认证 → 认证下发的 Gate → 开局 → 合成），
@@ -121,7 +121,7 @@ static class InviteProbe
             // 没有时改提交领取日奖励，用共享核心在同一存档上算出预期。两种都核对确认序号、结果、事件数和状态摘要：
             // 批次确认不带状态字节，摘要覆盖全部状态字节，由预期状态在同一确认序号上算出。
             Stage("合成", 60);
-            var rules = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(ConfigSystem.DevelopmentConfigRoot)));
+            var rules = MergeRuleTables.Load(ConfigSystem.DevelopmentConfigRoot);
             string statePath = Path.Combine(runDir, $"probe-{confirmed}.txt");
             File.WriteAllText(statePath, Convert.ToBase64String(opened.Snapshot.State));
             Operation operation;

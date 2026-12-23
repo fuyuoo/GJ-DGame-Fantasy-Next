@@ -32,6 +32,13 @@ foreach ($project in $projects) {
     dotnet build $project --nologo -clp:ErrorsOnly
     if ($LASTEXITCODE -ne 0) { throw "构建失败 $project" }
 }
+# 玩法模块只在 gameplay/ 里：程序目录若也有一份，就是宿主又静态引用了它。
+$mainOutput = Split-Path $mainPath
+foreach ($name in @('Gameplay.dll', 'DGame.SharedGameplay.dll')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $mainOutput "gameplay/$name"))) { throw "服务端输出缺少 gameplay/$name" }
+    if (Test-Path -LiteralPath (Join-Path $mainOutput $name)) { throw "服务端程序目录不应有 $name，宿主静态引用了玩法模块" }
+}
+'PASS [玩法模块] 服务端输出只在 gameplay/ 带玩法模块，程序目录没有'
 # 验收程序开局后把服务器下发的开局存档交给 Headless，生成的报告写到这里，两个阶段共用。
 $replay = Join-Path $runDir 'headless.json'
 if (!$Exercise) {
@@ -140,6 +147,11 @@ try {
     } until ($mongoReady -or [DateTime]::UtcNow -ge $deadline)
     if (!$mongoReady) { throw 'MongoDB 启动超时' }
 
+    function Start-Server([string] $Log, [string] $Mode, [string[]] $ExtraArgs) {
+        Start-Process -FilePath $dotnetPath -ArgumentList (@(('"{0}"' -f $mainPath), '-m', $Mode, '-c', ('"{0}"' -f $configPath)) + $ExtraArgs) `
+            -WorkingDirectory $mainProject -RedirectStandardOutput "$Log.out.log" -RedirectStandardError "$Log.err.log" -WindowStyle Hidden -PassThru
+    }
+
     # 演练阶段（含 -Exercise 回调）用 Develop，一个系统进程启动配置里的全部进程；
     # 重启阶段按正式部署方式用 Release，每个进程 id 各一个系统进程，GM 指令应被拒绝。
     $phases = if ($Exercise) { @('exercise') } else { @('exercise', 'reload') }
@@ -160,6 +172,20 @@ try {
             [Environment]::SetEnvironmentVariable('DGAME_RELEASE_GENERATION', '3')
             [Environment]::SetEnvironmentVariable('DGAME_MIN_HOST_VERSION', '1.2.0')
             [Environment]::SetEnvironmentVariable('DGAME_MERGE_SWITCH_DRILL', '5')
+
+            # 坏版本不得就绪：缺表、错表由宿主报出，表结构合法但规则不成立由玩法模块报出。库里的存档不受影响，随后重启阶段恢复的是原进度。
+            foreach ($broken in @(
+                    @('missing-table', { param($orders) Remove-Item -LiteralPath $orders }, '缺少配置文件'),
+                    @('wrong-table', { param($orders) Copy-Item -LiteralPath (Join-Path (Split-Path $orders) 'tbtextconfig.bytes') -Destination $orders -Force }, '读取 tbmergeorderconfig.bytes 失败'),
+                    @('empty-table', { param($orders) [IO.File]::WriteAllBytes($orders, [byte[]] @(0)) }, '二合规则装配失败'))) {
+                $brokenConfig = Join-Path $runDir "refused-$($broken[0])"
+                Copy-Item -LiteralPath $releaseConfig -Destination $brokenConfig -Recurse
+                & $broken[1] (Join-Path $brokenConfig 'tbmergeorderconfig.bytes')
+                [Environment]::SetEnvironmentVariable('DGAME_CONFIG_ROOT', $brokenConfig)
+                $log = Join-Path $runDir "refused-$($broken[0])"
+                try { Assert-NotReady $broken[0] (Start-Server $log $mode @('-p', $processIds[0])) $log $broken[2] }
+                finally { [Environment]::SetEnvironmentVariable('DGAME_CONFIG_ROOT', $releaseConfig) }
+            }
         }
         # 启动计划：每项一个系统进程及其日志，Expected 是该日志里应有的 Startup Complete 条数。
         $plan = @(if ($mode -eq 'Release') {
@@ -173,18 +199,7 @@ try {
         })
         $total = ($plan | Measure-Object -Property Expected -Sum).Sum
         try {
-            foreach ($server in $plan) {
-                $start = @{
-                    FilePath = $dotnetPath
-                    ArgumentList = @(('"{0}"' -f $mainPath), '-m', $mode, '-c', ('"{0}"' -f $configPath)) + $server.ExtraArgs
-                    WorkingDirectory = $mainProject
-                    RedirectStandardOutput = "$($server.Log).out.log"
-                    RedirectStandardError = "$($server.Log).err.log"
-                    WindowStyle = 'Hidden'
-                    PassThru = $true
-                }
-                $server.Process = Start-Process @start
-            }
+            foreach ($server in $plan) { $server.Process = Start-Server $server.Log $mode $server.ExtraArgs }
 
             $deadline = [DateTime]::UtcNow.AddSeconds($startupSeconds)
             do {

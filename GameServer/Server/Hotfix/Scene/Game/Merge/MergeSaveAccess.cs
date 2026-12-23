@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fantasy;
 using Fantasy.Database;
 using Fantasy.Tasks;
+using GameplayContract;
 
 namespace Hotfix;
 
@@ -22,9 +23,9 @@ internal static class MergeSaveAccess
 /// <summary>读出的存档，没有存档时 <see cref="Data"/> 为 null。</summary>
 internal readonly record struct MergeStoredSave(MergeSaveData? Data) : IDisposable
 {
-    /// <summary>有存档且是本版写下的，可以交给 <see cref="MergeExecution"/> 恢复。</summary>
+    /// <summary>有存档且是 <paramref name="play"/> 这一版写下的，可以交给它恢复。</summary>
     [MemberNotNullWhen(true, nameof(Data))]
-    public bool Runnable => Data != null && Data.PlayVersion == MergeExecution.PlayVersion;
+    public bool RunnableBy(IMergePlay play) => Data != null && Data.PlayVersion == play.PlayVersion;
 
     public void Dispose() => Data?.Dispose();
 }

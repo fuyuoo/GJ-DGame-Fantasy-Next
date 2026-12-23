@@ -7,8 +7,8 @@ using Fantasy.Generated;
 using Fantasy.Network;
 using Fantasy.Tasks;
 using GameLogic;
+using Gameplay;
 using GameProto;
-using Hotfix;
 using static MergeConfirmation;
 using static MergeRpc;
 
@@ -54,7 +54,7 @@ var password = Environment.GetEnvironmentVariable("DGAME_MERGE_TEST_PASSWORD")
     ?? throw new InvalidOperationException("缺少隔离测试密码");
 // 版本取自 Headless 基线：它和服务端读同一份 bin 产物。
 var version = Headless([]).Version.PlayVersion;
-var rules = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(ConfigSystem.ResolveConfigRoot())));
+var rules = MergeRuleTables.Load(ConfigSystem.ResolveConfigRoot());
 
 Client.Run(async () =>
 {
@@ -191,8 +191,7 @@ Client.Run(async () =>
         Require(gap.Status == MergePlayStatus.SequenceGap && gap.ExpectedSequence == 1 &&
             gap.Snapshot == null && gap.Events.Count == 0, "缺号时暂缓执行并返回待补序号");
 
-    // 笔迹放错指令、截断、单条超过 MaxBytes，以及一批两条笔迹（#438，每批至多一条）：Gate 回 UnsupportedCommand，存档不变。
-    // Game 的同一准入由 MergeContract 直接核对（Gate 先拒，KCP 到不了 Game）。
+    // 笔迹放错指令、截断、单条超过 MaxBytes，以及一批两条笔迹（#438，每批至多一条）：Gate 转给 Game，按玩法版本回 UnsupportedCommand，存档不变。
     foreach (var (batch, check) in new[]
     {
         (new[] { (MergeCommandType.Sell, ScheduleInk.Flower.Copy()) }, "错误位置"),
@@ -215,7 +214,7 @@ Client.Run(async () =>
         }
         using var rejected = await SubmitRaw(gate, version, branch, malformed);
         Require(rejected.Status == MergePlayStatus.UnsupportedCommand && rejected.Snapshot == null &&
-            rejected.Rejections.Count == 0 && rejected.Events.Count == 0, $"签名载荷-{check}：Gate 回 UnsupportedCommand，不确认序号");
+            rejected.Rejections.Count == 0 && rejected.Events.Count == 0, $"签名载荷-{check}：回 UnsupportedCommand，不确认序号");
         using var unchanged = await Open(gate, version);
         Require(unchanged.Status == MergePlayStatus.Success && unchanged.Branch == branch &&
             StateMatches(unchanged.Snapshot, replay.Initial, 0), $"签名载荷-{check}：确认序号仍为 0，存档状态与摘要同开局");
@@ -378,7 +377,8 @@ Client.Run(async () =>
         ("_r", "窗口重发", SaveCheck.Resend),
         ("_i", "批次中断", SaveCheck.Interrupted),
         ("_f", "写档失败", SaveCheck.WriteRejected),
-        ("_u", "已写入但报错", SaveCheck.WriteUnsure)
+        ("_u", "已写入但报错", SaveCheck.WriteUnsure),
+        ("_d", "坏档", SaveCheck.Damaged)
     })
     {
         var (saveGate, saveRole) = await NewAccount(suffix, scene);

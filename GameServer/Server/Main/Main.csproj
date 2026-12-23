@@ -13,4 +13,6 @@
     <ProjectReference Include="..\Entity\Entity.csproj" />
     <ProjectReference Include="..\Hotfix\Hotfix.csproj" />
   </ItemGroup>
+  <!-- 玩法模块只随输出目录带上，运行时装载，不作引用。 -->
+  <Import Project="..\Gameplay\GameplayModule.targets" />
 </Project>

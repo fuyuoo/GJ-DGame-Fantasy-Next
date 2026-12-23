@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GameLogic;
+using Gameplay;
 using GameProto;
 using Hotfix;
 using Luban;
@@ -128,7 +129,7 @@ static class DeploymentConfigCheck
             servers[1].ID = first.ID;
             return servers;
         });
-        var config = DeploymentCheck.CheckConfig(new DeploymentBinding("loopback", root, null, null, false));
+        var config = CheckConfig(new DeploymentBinding("loopback", root, null, null, false));
         Expect(config.Problems, $"TbServerConfig 第 2 行（ID {first.ID}）：区服 ID 重复");
         Require(config.Tables == null, "区服重复时不装配配置");
     }
@@ -150,9 +151,9 @@ static class DeploymentConfigCheck
     private static void MissingRoot()
     {
         var missing = Path.Combine(s_work, "no-such-version");
-        var config = DeploymentCheck.CheckConfig(new DeploymentBinding("loopback", missing, null, null, false));
+        var config = CheckConfig(new DeploymentBinding("loopback", missing, null, null, false));
         Expect(config.Problems, $"配置目录不存在：{missing}");
-        Expect(DeploymentCheck.CheckConfig(new DeploymentBinding("loopback", "", null, null, false)).Problems,
+        Expect(CheckConfig(new DeploymentBinding("loopback", "", null, null, false)).Problems,
             $"{ConfigSystem.ConfigRootVariable} 为空");
 
         var previous = Environment.GetEnvironmentVariable(ConfigSystem.ConfigRootVariable);
@@ -179,7 +180,7 @@ static class DeploymentConfigCheck
     {
         var root = Root("missing-table");
         File.Delete(Path.Combine(root, "tbmergeorderconfig.bytes"));
-        var config = DeploymentCheck.CheckConfig(new DeploymentBinding("loopback", root, null, null, false));
+        var config = CheckConfig(new DeploymentBinding("loopback", root, null, null, false));
         Expect(config.Problems, $"缺少配置文件：{Path.Combine(root, "tbmergeorderconfig.bytes")}");
         Require(config.Tables == null, "缺表时不装配配置");
         try
@@ -236,7 +237,7 @@ static class DeploymentConfigCheck
     private static void MissingSigningMaterial()
     {
         var binding = new DeploymentBinding(InviteEnvironment, InviteRoot("invite-no-key"), LoopbackVersion(), null, false);
-        var config = DeploymentCheck.CheckConfig(binding);
+        var config = CheckConfig(binding);
         Require(config.Problems.Count == 0 && config.InviteOnly, string.Join("；", config.Problems));
         var problems = new List<string>();
         Require(DeploymentCheck.SigningKey(binding, true, problems) == null, "缺材料时没有签发材料");
@@ -426,9 +427,12 @@ static class DeploymentConfigCheck
         return s_loopbackVersion;
     }
 
+    private static DeploymentConfig CheckConfig(DeploymentBinding binding)
+        => DeploymentCheck.CheckConfig(binding, root => MergeRuleTables.Load(root).PlayVersion);
+
     private static DeploymentConfig Ready(DeploymentBinding binding)
     {
-        var config = DeploymentCheck.CheckConfig(binding);
+        var config = CheckConfig(binding);
         var problems = config.Problems.ToList();
         DeploymentCheck.SigningKey(binding, config.InviteOnly, problems);
         Require(problems.Count == 0 && config.Tables != null, "应就绪：" + string.Join("；", problems));
@@ -437,7 +441,7 @@ static class DeploymentConfigCheck
 
     private static List<string> Problems(DeploymentBinding binding)
     {
-        var config = DeploymentCheck.CheckConfig(binding);
+        var config = CheckConfig(binding);
         var problems = config.Problems.ToList();
         DeploymentCheck.SigningKey(binding, config.InviteOnly, problems);
         return problems;

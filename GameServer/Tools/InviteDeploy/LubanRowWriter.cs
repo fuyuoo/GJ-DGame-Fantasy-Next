@@ -1,10 +1,11 @@
+using System.Collections;
 using System.Reflection;
 using Luban;
 
 /// <summary>
 /// 把 Luban 生成的行对象按字段声明顺序写回 Binary：部署期只用它注入白名单里的入口地址与端口（见 DeploymentCheck.InjectableFields），
-/// 测试夹具用它生成受控的隔离配置目录。只支持这两张表用到的标量字段；写出后用生成的反序列化逐字段读回比对，字段顺序或类型对不上即失败。
-/// MergeAuthority 与 GameClientTests 链接同一份文件。
+/// 测试夹具用它生成受控的隔离配置目录。只支持标量和 int 数组字段；写出后用生成的反序列化逐字段读回比对，字段顺序或类型对不上即失败。
+/// MergeAuthority、MergeContract 与 GameClientTests 链接同一份文件。
 /// </summary>
 static class LubanRowWriter
 {
@@ -27,7 +28,9 @@ static class LubanRowWriter
 
     private static byte[] Write<T>(IReadOnlyList<T> rows, Func<byte[], IReadOnlyList<T>> readBack) where T : class
     {
-        var fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        // 以 _Ref 结尾的是装表后才填的跨表引用，不在 Binary 里。
+        var fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(field => !field.Name.EndsWith("_Ref", StringComparison.Ordinal)).ToArray();
         var buffer = new ByteBuf();
         buffer.WriteSize(rows.Count);
         foreach (var row in rows)
@@ -40,6 +43,11 @@ static class LubanRowWriter
                     case int value: buffer.WriteInt(value); break;
                     case bool value: buffer.WriteBool(value); break;
                     case byte value: buffer.WriteByte(value); break;
+                    case int[] values:
+                        buffer.WriteSize(values.Length);
+                        foreach (int value in values)
+                            buffer.WriteInt(value);
+                        break;
                     default: throw new NotSupportedException($"{typeof(T).Name}.{field.Name} 的类型 {field.FieldType.Name} 不在写回器支持范围");
                 }
             }
@@ -53,7 +61,7 @@ static class LubanRowWriter
         {
             foreach (var field in fields)
             {
-                if (!Equals(field.GetValue(back[i]), field.GetValue(rows[i])))
+                if (!StructuralComparisons.StructuralEqualityComparer.Equals(field.GetValue(back[i]), field.GetValue(rows[i])))
                     throw new InvalidOperationException($"{typeof(T).Name}.{field.Name} 写回后读出不一致，字段顺序与生成代码不符");
             }
         }

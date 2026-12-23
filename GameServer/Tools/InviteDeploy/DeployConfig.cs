@@ -1,5 +1,6 @@
 extern alias client;
 using GameLogic;
+using Gameplay;
 using GameProto;
 using Hotfix;
 using ClientFuncParam = client::GameProto.FuncParamConfig;
@@ -57,7 +58,7 @@ static class DeployConfig
         }
 
         File.WriteAllBytes(Path.Combine(target, ServerFile + ".bytes"), LubanRowWriter.Map(servers, ServerConfig.DeserializeServerConfig));
-        var version = MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(target))).PlayVersion;
+        var version = PlayVersionOf(target);
         return Check(["--root", target, "--environment", environment, "--play-version", version, "--fantasy", fantasy, "--exported", exported]);
     }
 
@@ -122,9 +123,11 @@ static class DeployConfig
     /// <summary>只输出一行 PlayVersion：与服务端加载同一份规则表算出。</summary>
     public static int PlayVersion(string root)
     {
-        Console.WriteLine(MergeRuleTables.Load(new Tables(ConfigSystem.CreateLoader(root))).PlayVersion);
+        Console.WriteLine(PlayVersionOf(root));
         return 0;
     }
+
+    private static string PlayVersionOf(string root) => MergeRuleTables.Load(root).PlayVersion;
 
     /// <summary>部署检查：配置就绪、区服与拓扑一致；给出同批导出时再按白名单比对。</summary>
     public static int Check(string[] args)
@@ -140,7 +143,7 @@ static class DeployConfig
         }
 
         var binding = new DeploymentBinding(options["--environment"], options["--root"], options["--play-version"], null, false);
-        var config = DeploymentCheck.CheckConfig(binding);
+        var config = DeploymentCheck.CheckConfig(binding, PlayVersionOf);
         var problems = config.Problems.ToList();
         if (config.Tables != null && options.TryGetValue("--fantasy", out var fantasy))
             DeploymentCheck.CheckZones(config.Tables, Topology.Read(fantasy).Gates.Keys.ToList(), fantasy, problems);

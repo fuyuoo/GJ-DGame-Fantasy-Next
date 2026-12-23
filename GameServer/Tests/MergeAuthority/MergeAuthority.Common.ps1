@@ -1,4 +1,4 @@
-# Run-Isolated.ps1 与 Run-UnityOnline.ps1 点源共用。
+# Run-Isolated.ps1、Run-Invite.ps1 与 Run-UnityOnline.ps1 点源共用。
 # 约定：环境类问题抛出以 "blocked: " 开头的异常，入口脚本的 trap 打印该消息后以退出码 2 结束；其余异常退出码 1。
 
 # 统一为 UTF-8：脚本输出按它编码，dotnet 子进程继承控制台代码页也输出 UTF-8，重定向到文件时不再混入 GBK；
@@ -27,6 +27,37 @@ function Resolve-MongoExe([string] $MongoExe) {
         if ($installed) { return (Join-Path $installed.FullName 'bin\mongod.exe') }
     }
     throw "blocked: 找不到 mongod.exe。$hint"
+}
+
+# Start-Process 另开的隐藏控制台按系统 OEM 代码页（中文系统为 GBK）写日志，按 UTF-8 和 OEM 各解码一份再匹配。
+$oemEncoding = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+function Get-LogText([string] $Log) {
+    (@("$Log.out.log", "$Log.err.log") | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object {
+        # 进程仍在写日志，按共享读打开。
+        $stream = [IO.File]::Open($_, 'Open', 'Read', 'ReadWrite')
+        try { $buffer = [IO.MemoryStream]::new(); $stream.CopyTo($buffer); $bytes = $buffer.ToArray() } finally { $stream.Dispose() }
+        [Text.Encoding]::UTF8.GetString($bytes) + "`n" + $oemEncoding.GetString($bytes)
+    }) -join "`n"
+}
+
+# 不该就绪的启动：等到日志出现「部署未就绪」及期望的原因，且没有 Startup Complete；结束时停掉该进程。
+function Assert-NotReady([string] $Name, [Diagnostics.Process] $Process, [string] $Log, [string] $Reason) {
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(40)
+        do {
+            Start-Sleep -Milliseconds 200
+            $text = Get-LogText $Log
+        } until ($text -match '部署未就绪' -or $Process.HasExited -or [DateTime]::UtcNow -ge $deadline)
+        Start-Sleep -Milliseconds 500
+        $text = Get-LogText $Log
+        if ($text -notmatch '部署未就绪' -or -not $text.Contains($Reason) -or $text -match 'Startup Complete') {
+            throw "$Name 应拒绝就绪并报出「$Reason」，日志 $Log.out.log / .err.log"
+        }
+        "PASS [就绪拒绝] $Name：部署未就绪（$Reason），0 条 Startup Complete"
+    } finally {
+        if (!$Process.HasExited) { Stop-Process -InputObject $Process -ErrorAction SilentlyContinue }
+        $Process.WaitForExit()
+    }
 }
 
 # `test status --detail failures --format json` 解析后的状态 → 每条失败用例一行 `FAIL <全名>: <首行消息>`，
