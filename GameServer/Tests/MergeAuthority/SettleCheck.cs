@@ -275,6 +275,7 @@ sealed class SettleCheck(string phase, string version, MergeRules rules, Func<st
             Confirm(d, steps);
         }
         elapsed.Sort();
+        // 正常一批约 30 毫秒；上限只用来发现批次推进或等待结清时占住了 Scene 线程或玩家锁。
         Require(elapsed[^1] < 200, $"有角色没结清时丁不受阻：20 批都按原规则确认，中位数 {elapsed[10]:F1} ms，最大 {elapsed[^1]:F1} ms");
 
         var (fresh, role) = await login("_8", true);
