@@ -24,7 +24,8 @@ public sealed class G2Game_MergeSettleRequestHandler : PeerRPC<Scene, G2Game_Mer
 
         using var playerLock = await MergeSaveAccess.Lock(scene, request.RoleId, "MergeSettle");
         var gameplay = scene.GetComponent<GameplayRouteComponent>();
-        using var lease = gameplay.Route.Take();
+        // 整批放行中只读：不取版本、不接受声明，已结清的照样取回记录里的结果。
+        using var lease = gameplay.Frozen ? null : gameplay.Route.Take();
         try
         {
             if (!await AccountAccess.RoleAllowed(database, request.RoleId))
@@ -34,27 +35,30 @@ public sealed class G2Game_MergeSettleRequestHandler : PeerRPC<Scene, G2Game_Mer
             }
 
             using var stored = await MergeSaveAccess.Read(database, request.RoleId);
-            var play = lease.Version.Play;
-            if (!stored.RunnableBy(play))
+            if (stored.Data is not { } save)
                 return;
-
-            var save = stored.Data;
-            var digest = play.Restore(save.State).Digest(save.ConfirmedSequence);
-            // 声明指的是哪一批：没结束的那一批，或已取消的旧批次。
+            // 声明指的是哪一批：没结束的那一批，或已结束（取消、生效）的旧批次。
             var claim = request.State;
             long generation = claim?.Target?.Generation ?? 0;
             var batch = gameplay.Batch;
             if (generation > 0 && generation != batch?.Id &&
-                await database.QueryObject<MergeSwitchBatch>(generation) is { State: MergeBatchState.Cancelled } cancelled)
-                batch = cancelled;
+                await database.QueryObject<MergeSwitchBatch>(generation) is { State: MergeBatchState.Cancelled or MergeBatchState.Effective } ended)
+                batch = ended;
+            // 当前规则执行不了的存档（放行中，或还停在旧规则）只能按记录答复已结束的批次，摘要取最后一条回执。
+            var play = lease?.Version.Play;
+            bool runnable = play != null && stored.RunnableBy(play);
+            if (!runnable && !gameplay.Frozen && batch?.State != MergeBatchState.Effective)
+                return;
+            var digest = runnable ? play!.Restore(save.State).Digest(save.ConfirmedSequence)
+                : G2Game_MergeRequestHandler.FindReceipt(save, save.ConfirmedSequence)?.Digest ?? string.Empty;
             if (batch == null)
             {
-                response.State = MergeSwitchDrill.State(play.PlayVersion, save.Branch, save.PreviousBranch, save.ConfirmedSequence, digest, string.Empty);
+                response.State = MergeSwitchDrill.State(save.PlayVersion, save.Branch, save.PreviousBranch, save.ConfirmedSequence, digest, string.Empty);
                 return;
             }
 
-            if (batch.State != MergeBatchState.Cancelled && claim != null && Matches(batch, save, request.SessionPeerId, claim) &&
-                MergeSettlement.Declare(save.Switch!, save, claim, DigestAt, play.MaxSequence, TimeHelper.Now))
+            if (runnable && batch.Id == gameplay.Batch?.Id && claim != null && Matches(batch, save, request.SessionPeerId, claim) &&
+                MergeSettlement.Declare(save.Switch!, save, claim, DigestAt, play!.MaxSequence, TimeHelper.Now))
             {
                 await database.Save(save);
                 gameplay.RequestCheck();
@@ -63,7 +67,10 @@ public sealed class G2Game_MergeSettleRequestHandler : PeerRPC<Scene, G2Game_Mer
             }
 
             response.Disposition = (int)MergeSettlement.Disposition(batch, MergeSettlement.Of(batch, save));
-            response.State = MergeSettlement.State(batch, save, lease.Version, digest);
+            response.State = MergeSettlement.State(batch, save, lease?.Version ?? gameplay.Route.Current, digest);
+            // 没有参加那一批的角色手里若还有旧队列，目标已生效，那部分不会再结算。
+            if (batch.State == MergeBatchState.Effective && MergeSettlement.Of(batch, save) == null)
+                response.State.HasPendingQueue = claim?.HasPendingQueue ?? false;
 
             string? DigestAt(long sequence) => sequence == save.ConfirmedSequence
                 ? digest

@@ -36,6 +36,13 @@ public sealed class GameplayRoute(GameplayVersion current, GameplayTarget? previ
         old.Retire();
     }
 
+    /// <summary>放掉一个临时装载的版本（读旧规则的存档用过），和换下的版本一样卸载并等待回收。</summary>
+    public void Discard(GameplayVersion version)
+    {
+        m_retired.Add(version);
+        version.Retire();
+    }
+
     /// <summary>移除并返回已经回收的版本。</summary>
     public IReadOnlyList<GameplayVersion> Reclaim()
     {

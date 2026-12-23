@@ -6,8 +6,9 @@ namespace Fantasy;
 [EntitySerialize(Database = true)]
 public sealed class MergeSaveData : Entity
 {
+    /// <summary>能执行这份存档的玩法版本。规则切换时只有核对过两套规则读写结果相同，才改成目标版本。</summary>
     public string PlayVersion { get; set; } = string.Empty;
-    /// <summary>完整玩家玩法状态，写下它的玩法版本 IMergeGame.SaveState 的字节。</summary>
+    /// <summary>完整玩家玩法状态，IMergeGame.SaveState 的字节；规则切换不改它。</summary>
     public byte[] State { get; set; } = [];
     public long ConfirmedSequence { get; set; }
     public UInt128 SessionPeerId { get; set; }

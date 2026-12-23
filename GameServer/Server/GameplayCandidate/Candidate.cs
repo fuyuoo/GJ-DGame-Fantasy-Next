@@ -99,6 +99,11 @@ public sealed class Candidate
     /// 发布号和提交可以不同：同 PlayVersion、同协议的不同发布互相兼容（MergeVersionPolicy）。返回客户端发布号。
     /// </summary>
     public string MatchClient(byte[] release, string publicKeyXml)
+        => MatchClient(release, publicKeyXml, Manifest.Channel, Manifest.Environment, Manifest.PlayVersion, Manifest.OuterProtocol, Manifest.MinClientHost);
+
+    /// <summary>同上，服务端一侧的事实由调用方给出：撤回到随程序的玩法时没有候选清单。<paramref name="minHost"/> 为空时不查安装包。</summary>
+    public static string MatchClient(byte[] release, string publicKeyXml, string? channel, string? environment, string playVersion,
+        string outerProtocol, Version? minHost)
     {
         JObject data;
         try
@@ -111,17 +116,17 @@ public sealed class Candidate
         }
 
         string? Field(string path) => data.SelectToken(path) is { Type: JTokenType.String } token ? (string?)token : null;
-        if (Field("kind") != "release" || Field("channel") != Manifest.Channel || Field("environment") != Manifest.Environment)
+        if (Field("kind") != "release" || Field("channel") != channel || Field("environment") != environment)
         {
             throw new CandidateException(CandidateFailure.Source,
-                $"客户端清单为 {Field("kind")} {Field("channel")}/{Field("environment")}，候选为 {Manifest.Channel}/{Manifest.Environment}");
+                $"客户端清单为 {Field("kind")} {Field("channel")}/{Field("environment")}，服务端为 {channel}/{environment}");
         }
-        if (Field("rules.playVersion") != Manifest.PlayVersion)
-            throw new CandidateException(CandidateFailure.Version, $"客户端规则为 {Field("rules.playVersion")}，候选为 {Manifest.PlayVersion}");
-        if (Field("protocol.outer") != Manifest.OuterProtocol)
-            throw new CandidateException(CandidateFailure.Host, $"客户端 Outer 协议为 {Field("protocol.outer")}，候选为 {Manifest.OuterProtocol}");
-        if (!Version.TryParse(Field("host.client.bundleVersion"), out var host) || host < Manifest.MinClientHost)
-            throw new CandidateException(CandidateFailure.Host, $"客户端宿主为 {Field("host.client.bundleVersion")}，候选要求至少 {Manifest.MinClientHost}");
+        if (Field("rules.playVersion") != playVersion)
+            throw new CandidateException(CandidateFailure.Version, $"客户端规则为 {Field("rules.playVersion")}，服务端为 {playVersion}");
+        if (Field("protocol.outer") != outerProtocol)
+            throw new CandidateException(CandidateFailure.Host, $"客户端 Outer 协议为 {Field("protocol.outer")}，服务端为 {outerProtocol}");
+        if (minHost != null && (!Version.TryParse(Field("host.client.bundleVersion"), out var host) || host < minHost))
+            throw new CandidateException(CandidateFailure.Host, $"客户端宿主为 {Field("host.client.bundleVersion")}，服务端要求至少 {minHost}");
         return Field("release") ?? string.Empty;
     }
 

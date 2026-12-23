@@ -22,6 +22,15 @@ public sealed class GameplayRouteComponent : Entity
     /// <summary>还没结束的规则切换批次，数据库里那一份的只读副本；没有时为空。只由 MergeSwitchBatchSystem 换。</summary>
     public MergeSwitchBatch? Batch;
 
+    /// <summary>最近一批已生效的规则切换，当前规则由它而来；没有切换过规则为空。</summary>
+    public MergeSwitchBatch? Effective;
+
+    /// <summary>
+    /// 整批放行中：处理器取得玩家锁后先看它，为 true 时不取版本、不写档，回“稍后重连”。
+    /// 从放行复检前设上，到批次取消或目标规则生效才放开；写库结果不明时一直设着，直到核对过库里的批次。
+    /// </summary>
+    public bool Frozen;
+
     /// <summary>不为空时到这个时刻（Unix 毫秒）重新核对批次：角色的切换阶段变过，或上次读写库失败。</summary>
     public long? RecheckAt;
 

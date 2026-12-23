@@ -92,6 +92,29 @@ public static class MergeSettlement
     public static bool Revoke(MergeSwitchRecord record, MergeSaveData save, string digest, long now)
         => record.Stage != MergeSwitchStage.Revoked && Close(save, record, MergeSwitchStage.Revoked, digest, now);
 
+    /// <summary>整批放行后把已结清的角色切到目标规则。调用前两套规则已核对过这份存档；玩法状态的字节、确认点和回执都不动。</summary>
+    public static void Enact(MergeSwitchRecord record, MergeSaveData save, string targetPlayVersion, string targetDigest, long now)
+    {
+        save.PlayVersion = targetPlayVersion;
+        record.TargetPlayVersion = targetPlayVersion;
+        record.TargetDigest = targetDigest;
+        record.SwitchedAt = now;
+    }
+
+    /// <summary>
+    /// 放行时没登录的角色之后开局：关闭旧分支并切到目标规则，记作权威恢复（<see cref="MergeRecoveryReason.Absent"/>）。
+    /// 只改内存，随这次开局同一次写入。
+    /// </summary>
+    /// <param name="batch">让当前规则生效的那一批。</param>
+    /// <param name="release">存档原规则的发布号；存档可能比这一批的原规则还旧。</param>
+    public static void Adopt(MergeSwitchBatch batch, MergeSaveData save, string release, string digest, string targetDigest, long now)
+    {
+        var record = new MergeSwitchRecord { Generation = batch.Id, Branch = save.Branch, PlayVersion = save.PlayVersion, Release = release };
+        Close(save, record, MergeSwitchStage.Recovered, digest, now, MergeRecoveryReason.Absent);
+        Enact(record, save, batch.TargetPlayVersion, targetDigest, now);
+        save.Switch = record;
+    }
+
     // 关闭旧分支：存档不再有可写的分支，下次开局才换新的。回执留着，关闭前那一批的重发还能取回原结果。
     private static bool Close(MergeSaveData save, MergeSwitchRecord record, MergeSwitchStage stage, string digest, long now,
         MergeRecoveryReason reason = MergeRecoveryReason.None)
@@ -125,11 +148,16 @@ public static class MergeSettlement
             return MergeSettleDisposition.InviteRevoked;
         if (batch.State == MergeBatchState.Cancelled)
             return MergeSettleDisposition.BatchCancelled;
+        if (batch.State == MergeBatchState.Effective)
+            return MergeSettleDisposition.TargetEffective;
         return record?.IsClosed() == true ? MergeSettleDisposition.SettledAwaitBatch : MergeSettleDisposition.NotYet;
     }
 
-    /// <summary>批次的目标，处置为先结清旧分支。</summary>
-    public static InnerMergeVersionTarget Target(MergeSwitchBatch batch, MergeVersionAction action = MergeVersionAction.SettleOldBranch)
+    /// <summary>批次的目标，处置为先结清旧分支；已生效时为更新后重新登录。</summary>
+    public static InnerMergeVersionTarget Target(MergeSwitchBatch batch)
+        => Target(batch, batch.State == MergeBatchState.Effective ? MergeVersionAction.UpdateRelogin : MergeVersionAction.SettleOldBranch);
+
+    public static InnerMergeVersionTarget Target(MergeSwitchBatch batch, MergeVersionAction action)
     {
         var target = InnerMergeVersionTarget.Create();
         target.PlayVersion = batch.TargetPlayVersion;
@@ -144,18 +172,36 @@ public static class MergeSettlement
     /// 服务器记录的状态。Branch 是当前（或关闭的）分支，PreviousBranch 是积压所属的原分支。
     /// HasPendingQueue 为 true：未裁决时表示已冻结、还没补到 PendingUpperSequence；已裁决时表示走的是权威恢复，
     /// 确认点之后的操作作废，要告知玩家重做，PendingUpperSequence 为 0 表示不知道有几步。
+    /// 本批没取消时，已关闭的角色一律取结清时的记录：放行之后再问，得到的仍是原规则下的最终确认点，不含新规则下的进度。
     /// </summary>
     public static InnerMergeSwitchState State(MergeSwitchBatch batch, MergeSaveData save, GameplayVersion executing, string digest)
     {
         var record = Of(batch, save);
         var state = InnerMergeSwitchState.Create();
+        if (batch.State != MergeBatchState.Cancelled && record?.IsClosed() == true)
+        {
+            state.Branch = record.ClosedBranch;
+            state.PreviousBranch = record.Branch;
+            state.LoadedReleaseId = save.LoadedRelease;
+            state.PlayVersion = record.PlayVersion;
+            state.ReleaseId = record.Release;
+            state.Target = Target(batch);
+            state.CanSettle = batch.State != MergeBatchState.Effective && CanSettle(batch, save);
+            state.HasPendingQueue = record.Stage == MergeSwitchStage.Recovered;
+            state.ConfirmedSequence = record.ConfirmedSequence;
+            state.ConfirmedDigest = record.ConfirmedDigest;
+            state.PendingUpperSequence = record.UpperSequence ?? 0;
+            return state;
+        }
+
+        // 取消后还没有重新开局的，仍报关闭的那个分支。
         state.Branch = save.Branch.Length > 0 ? save.Branch : record?.ClosedBranch ?? string.Empty;
         state.PreviousBranch = record?.Branch ?? save.PreviousBranch;
         state.LoadedReleaseId = save.LoadedRelease;
         state.PlayVersion = save.PlayVersion;
         state.ReleaseId = executing.Target.Release;
         state.Target = Target(batch);
-        state.CanSettle = batch.State != MergeBatchState.Cancelled && CanSettle(batch, save);
+        state.CanSettle = batch.State is not (MergeBatchState.Cancelled or MergeBatchState.Effective) && CanSettle(batch, save);
         state.HasPendingQueue = record?.Stage is MergeSwitchStage.Frozen or MergeSwitchStage.Recovered;
         state.ConfirmedSequence = save.ConfirmedSequence;
         state.ConfirmedDigest = digest;

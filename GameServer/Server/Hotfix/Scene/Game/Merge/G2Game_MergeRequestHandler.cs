@@ -26,6 +26,14 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
         // 等锁期间换了版本，这一批就由新版本执行。
         using var playerLock = await MergeSaveAccess.Lock(scene, request.RoleId, "MergeAuthority");
         var gameplay = scene.GetComponent<GameplayRouteComponent>();
+        // 整批放行中：不取版本、不读写存档，稍后重连。放行等的是这之前取走的版本全部还回来。
+        if (gameplay is { Frozen: true, Batch: { } releasing })
+        {
+            response.PlayVersion = gameplay.Route.Current.PlayVersion;
+            response.Status = (int)MergePlayStatus.VersionMismatch;
+            response.Target = MergeSettlement.Target(releasing, MergeVersionAction.Reconnect);
+            return;
+        }
         using var lease = gameplay.Route.Take();
         // 批次取消后仍按取锁时的这一份做完：角色记录只对它自己那一批有效，之后的请求自然不再理会。
         var batch = gameplay.Batch;
@@ -78,7 +86,8 @@ public sealed class G2Game_MergeRequestHandler : PeerRPC<Scene, G2Game_MergeRequ
             {
                 response.Status = (int)MergePlayStatus.BranchClosed;
             }
-            else if (!stored.RunnableBy(play))
+            // 别的规则写下的存档：开局时按放行同样的检查切到当前规则，和这次开局同一次写入；切不过来就停在这里，原档不动。
+            else if (!stored.RunnableBy(play) && !(request.Open && await gameplay.Adopt(database, stored.Data, lease.Version)))
             {
                 response.Status = (int)MergePlayStatus.SaveUnavailable;
             }
