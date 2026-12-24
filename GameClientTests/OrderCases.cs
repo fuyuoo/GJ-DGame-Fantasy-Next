@@ -26,10 +26,10 @@ internal static class OrderCases
         (nameof(OrderDeliveryIsAcceptedOncePerValidDelivery), OrderDeliveryIsAcceptedOncePerValidDelivery)
     ];
 
-    // 第 1 天两单：Big 要 1×2、5×1，给 7 金币和棋子 7；Small 要 1×1，给 3 金币。日奖励 4 钻石、棋子 7×2、6 体力。
-    // 第 2 天一单 Next 要 5×1，给 5 金币。
+    // 第 1 天两单：Big 要 1×2、5×1，给 3 金币和棋子 7；Small 要 1×1，给 1 金币。日奖励 4 钻石、棋子 7×2、6 体力。
+    // 第 2 天一单 Next 要 5×1，给 1 金币。金币按棋子等级算（都是 1 级、单价 1），订单表填同样的数供订单卡显示。
     private const int BigOrder = 101, SmallOrder = 102, NextOrder = 103, Big = 0, Small = 1;
-    private const int BigGold = 7, SmallGold = 3, DayDiamond = 4, DayPieces = 2, DayStamina = 6;
+    private const int BigGold = 3, SmallGold = 1, DayDiamond = 4, DayPieces = 2, DayStamina = 6;
     // 格 4 是第 2 天解锁的经营日遮罩，格 5 第 3 天解锁。两单都交付后格 9 的 5 还在（Big 扣的是格 8 的 5），格 6 一直空着。
     private const int UnlockingMask = 4, LaterMask = 5, EmptyCell = 6, LeftoverPlain = 9;
 
@@ -40,7 +40,7 @@ internal static class OrderCases
         [
             new(BigOrder, [new(Produced, 2), new(Plain, 1)], [Gold(BigGold), new(RewardType.Piece, Other, 1)]),
             new(SmallOrder, [new(Produced, 1)], [Gold(SmallGold)]),
-            new(NextOrder, [new(Plain, 1)], [Gold(5)])
+            new(NextOrder, [new(Plain, 1)], [Gold(1)])
         ],
         days:
         [
@@ -236,7 +236,7 @@ internal static class OrderCases
         board.Logic.DeliverOrder(Big);
         var delivered = board.Session.State;
         Check.True(delivered.OrderDone[Big], "交付在逻辑上立即完成");
-        Check.Equal(before.Gold + BigGold, delivered.Gold, "订单的金币奖励取订单表");
+        Check.Equal(before.Gold + BigGold, delivered.Gold, "订单的金币按棋子等级算");
         Check.Equal(Count(before, Produced) - 2, Count(delivered, Produced), "按需求数量扣掉 1");
         Check.Equal(Count(before, Plain) - 1, Count(delivered, Plain), "按需求数量扣掉 5");
 
@@ -277,19 +277,19 @@ internal static class OrderCases
         AssertFollowsRules("第一组", Build(4, "1N 1N 5N 0E 9N 9N 0E 0E",
                 orders:
                 [
-                    new(101, [new(Other, 1)], [Gold(7), new(RewardType.Piece, 3, 1)]),
-                    new(102, [new(Produced, 2)], [Gold(3)]),
-                    new(103, [new(Plain, 1)], [Gold(5)])
+                    new(101, [new(Other, 1)], [Gold(1), new(RewardType.Piece, 3, 1)]),
+                    new(102, [new(Produced, 2)], [Gold(2)]),
+                    new(103, [new(Plain, 1)], [Gold(1)])
                 ],
                 days:
                 [
                     new(1, [new(RewardType.Diamond, 0, 4), new(RewardType.Piece, 3, 2), new(RewardType.Stamina, 0, 6)], [101, 102]),
                     new(2, [Gold(9)], [103])
                 ]),
-            shown: [(102, [2]), (101, [0])], put: Other, afterOrders: (10, 0, 0, 1), afterClaim: (10, 4, 6, 3),
+            shown: [(102, [2]), (101, [0])], put: Other, afterOrders: (3, 0, 0, 1), afterClaim: (3, 4, 6, 3),
             next: [(103, [1])]);
 
-        // 第二组：第 1 天一单 201 要 5×3、给钻石；日奖励只有金币。第 2 天两单都凑不齐。
+        // 第二组：第 1 天一单 201 要 5×3、给钻石（另有按等级算的 3 金币）；日奖励只有金币。第 2 天两单都凑不齐。
         AssertFollowsRules("第二组", Build(4, "5N 5N 5N 0E 9N 9N 0E 0E",
                 orders:
                 [
@@ -298,7 +298,7 @@ internal static class OrderCases
                     new(203, [new(6, 1)], [new(RewardType.Stamina, 0, 9)])
                 ],
                 days: [new(1, [Gold(8)], [201]), new(2, [], [202, 203])]),
-            shown: [(201, [3])], put: 0, afterOrders: (0, 2, 0, 0), afterClaim: (8, 2, 0, 0),
+            shown: [(201, [3])], put: 0, afterOrders: (3, 2, 0, 0), afterClaim: (11, 2, 0, 0),
             next: [(202, [0]), (203, [0])]);
     }
 
@@ -323,7 +323,7 @@ internal static class OrderCases
         board.View.CompleteAll();
         Check.Equal(shown.Length, board.Session.Committed.Count(commit => commit.Command.Kind == MergeCommandType.DeliverOrder),
             $"{group}：第 1 天的订单都交付了");
-        AssertGains(data, opening, afterOrders, $"{group}：订单奖励取会话规则的订单表");
+        AssertGains(data, opening, afterOrders, $"{group}：订单奖励按会话规则");
 
         Check.Equal(MergeProgressCard.Claimable, data.ProgressCard, $"{group}：进度卡可领取");
         board.Logic.TapProgressCard();

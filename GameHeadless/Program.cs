@@ -47,7 +47,8 @@ try
         : OrderPlaythrough.Play(rules, opening, fixedTime: fromState);
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
-        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(), .. ScheduleCases.Run(),
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
+            .. OrderRuleCases.Run(), .. ScheduleCases.Run(),
             .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
@@ -216,16 +217,16 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     // 订单与换天：用 GM 指令在腾出的那一格摆出第 1 天每单要的棋子（每单最后一个留在棋盘，其余入包），逐单交付后领取日奖励；
     // 换天后再交付第 1 天的订单、再领取一次，两条都被拒绝。结束时是第 2 天。
     var firstDay = rules.Days[MergeGame.FirstDay - 1];
-    foreach (var order in firstDay.OrderIds.Select(id => rules.Orders[id]))
+    foreach (int orderId in firstDay.OrderIds)
     {
-        var needed = order.Requirements.SelectMany(need => Enumerable.Repeat(need.PieceId, need.Count)).ToArray();
+        var needed = MergeOrders.Needs(rules, game.State, orderId).SelectMany(need => Enumerable.Repeat(need.PieceId, need.Count)).ToArray();
         for (int i = 0; i < needed.Length; i++)
         {
             Add(MergeCommand.GmPutPiece(empty, needed[i], 0));
             if (i < needed.Length - 1)
                 Add(MergeCommand.StoreToBag(empty));
         }
-        Add(MergeCommand.DeliverOrder(order.Id));
+        Add(MergeCommand.DeliverOrder(orderId));
     }
     if (rules.Schedules.TryGetValue(firstDay.Day, out var schedule))
         Add(MergeCommand.RecordSchedulePhoto(firstDay.Day, schedule.Choices[0]));

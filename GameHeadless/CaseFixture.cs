@@ -104,10 +104,10 @@ internal static class CaseFixture
 
     /// <summary>
     /// 存档的副本，其中一个字段改成 <paramref name="value"/>，用来摆出坏存档或指令到不了的局面。
-    /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单完成情况用 <paramref name="index"/> 选第几个。
+    /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单用 <paramref name="index"/> 选第几个。
     /// 存档布局（<c>MergeState.Write</c>）只在这里出现。开头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4 + 金币 4。
     /// 末尾往回：货架 6 格各 12（棋子 4、剩余可买数 4、首购折扣 4）、付费刷新次数 4、所属刷新点 8、货架版本 4、
-    /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、可领取 1、各单是否完成各 1、订单数 4、扣回金币 4、
+    /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、可领取 1、各单各 5（是否完成 1、可变需求棋子 4）、订单数 4、扣回金币 4、
     /// 撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。业务日与刷新点是 8 字节整数，其余整数 4 字节。
     /// 货架格用 <paramref name="index"/> 选第几格。
     /// </summary>
@@ -161,7 +161,7 @@ internal static class CaseFixture
         int priceDay = revision - 8;
         int freeUsed = priceDay - 8;
         int ready = freeUsed - 1;
-        int orderCount = ready - state.OrderDone.Count - 4;
+        int orderCount = ready - 5 * state.OrderDone.Count - 4;
         int undoPiece = orderCount - 12;
         int backpack = undoPiece - 4 * state.Backpack.Count;
         return field switch
@@ -174,7 +174,8 @@ internal static class CaseFixture
             SavedField.UndoCell => undoPiece + 4,
             SavedField.UndoGold => undoPiece + 8,
             SavedField.OrderCount => orderCount,
-            SavedField.OrderDone => orderCount + 4 + index,
+            SavedField.OrderDone => orderCount + 4 + 5 * index,
+            SavedField.OrderFirstNeed => orderCount + 4 + 5 * index + 1,
             SavedField.DayRewardReady => ready,
             SavedField.StaminaFreeUsed => freeUsed,
             SavedField.StaminaPriceTier => freeUsed + 4,
@@ -196,7 +197,7 @@ internal static class CaseFixture
 /// </summary>
 internal enum SavedField
 {
-    Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, DayRewardReady,
+    Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, OrderFirstNeed, DayRewardReady,
     StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay, ShelfRevision, ShelfRefreshPoint, ShelfPaidRefreshes, ShelfPiece,
     ShelfRemaining, ShelfFirstDiscount
 }

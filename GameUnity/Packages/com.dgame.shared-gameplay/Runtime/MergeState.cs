@@ -51,6 +51,8 @@ namespace DGame.SharedGameplay
         public int UndoGold { get; set; }
         /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
         public bool[] OrderDone { get; set; } = Array.Empty<bool>();
+        /// <summary>当天各单定下的可变需求棋子，0 为需求固定；与 <see cref="OrderDone"/> 等长同序。</summary>
+        public int[] OrderFirstNeeds { get; set; } = Array.Empty<int>();
         public bool DayRewardReady { get; set; }
         public List<SchedulePhoto> Photos { get; private set; } = new List<SchedulePhoto>();
         IReadOnlyList<SchedulePhoto> IMergeQuery.Photos => Photos;
@@ -69,6 +71,7 @@ namespace DGame.SharedGameplay
         IReadOnlyList<int> IMergeQuery.ShelfRemaining => ShelfRemaining;
         IReadOnlyList<int> IMergeQuery.ShelfFirstDiscounts => ShelfFirstDiscounts;
         IReadOnlyList<bool> IMergeQuery.OrderDone => OrderDone;
+        IReadOnlyList<int> IMergeQuery.OrderFirstNeeds => OrderFirstNeeds;
         IReadOnlyList<int> IMergeQuery.Backpack => Backpack;
         IReadOnlyList<int> IMergeQuery.Cells => Pieces;
         IReadOnlyList<CellState> IMergeQuery.States => States;
@@ -143,6 +146,7 @@ namespace DGame.SharedGameplay
                 UndoCell = UndoCell,
                 UndoGold = UndoGold,
                 OrderDone = (bool[])OrderDone.Clone(),
+                OrderFirstNeeds = (int[])OrderFirstNeeds.Clone(),
                 DayRewardReady = DayRewardReady,
                 Photos = new List<SchedulePhoto>(Photos),
                 StaminaFreeUsed = StaminaFreeUsed,
@@ -225,8 +229,11 @@ namespace DGame.SharedGameplay
                 writer.Write(UndoCell);
                 writer.Write(UndoGold);
                 writer.Write(OrderDone.Length);
-                foreach (bool done in OrderDone)
-                    writer.Write(done);
+                for (int i = 0; i < OrderDone.Length; i++)
+                {
+                    writer.Write(OrderDone[i]);
+                    writer.Write(OrderFirstNeeds[i]);
+                }
                 writer.Write(DayRewardReady);
                 writer.Write(StaminaFreeUsed);
                 writer.Write(StaminaPriceTier);
@@ -315,9 +322,13 @@ namespace DGame.SharedGameplay
             state.UndoPiece = reader.ReadInt32();
             state.UndoCell = reader.ReadInt32();
             state.UndoGold = reader.ReadInt32();
-            state.OrderDone = new bool[Count(1)];
+            state.OrderDone = new bool[Count(5)];
+            state.OrderFirstNeeds = new int[state.OrderDone.Length];
             for (int i = 0; i < state.OrderDone.Length; i++)
+            {
                 state.OrderDone[i] = reader.ReadBoolean();
+                state.OrderFirstNeeds[i] = reader.ReadInt32();
+            }
             state.DayRewardReady = reader.ReadBoolean();
             state.StaminaFreeUsed = reader.ReadInt32();
             state.StaminaPriceTier = reader.ReadInt32();

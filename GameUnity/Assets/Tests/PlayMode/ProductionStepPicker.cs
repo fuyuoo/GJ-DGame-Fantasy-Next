@@ -9,7 +9,7 @@ using DGame.SharedGameplay;
 internal static class ProductionStepPicker
 {
     /// <summary>
-    /// 按 <paramref name="state"/> 选下一条指令，固定优先级：领取日奖励 → 交付凑得齐的订单 → 合成（按格子下标取第一对，目标可以只接受合成）→
+    /// 按 <paramref name="state"/> 选下一条指令，固定优先级：领取日奖励 → 交付凑得齐的在场订单 → 合成（按格子下标取第一对，目标可以只接受合成）→
     /// 领取临时奖励仓 → 收取资源棋子 → 点发射器（优先能掉出订单所需棋子链的）→ 满盘时处置一个订单用不上的最低级棋子。都做不了返回 null。
     /// </summary>
     public static MergeCommand? Next(MergeRules rules, IMergeQuery state)
@@ -24,14 +24,12 @@ internal static class ProductionStepPicker
 
         var orderIds = rules.Days[state.Day - 1].OrderIds;
         var wantedChains = new HashSet<int>();
-        for (int i = 0; i < orderIds.Count; i++)
+        foreach (int index in MergeOrders.Active(rules, state))
         {
-            if (state.OrderDone[i])
-                continue;
-            var order = rules.Orders[orderIds[i]];
-            if (MergeGame.OrderProgress(rules, state, order.Id).Deliverable)
-                return MergeCommand.DeliverOrder(order.Id);
-            foreach (var need in order.Requirements)
+            int orderId = orderIds[index];
+            if (MergeGame.OrderProgress(rules, state, orderId).Deliverable)
+                return MergeCommand.DeliverOrder(orderId);
+            foreach (var need in MergeOrders.Needs(rules, state, orderId))
                 wantedChains.Add(rules.Pieces[need.PieceId].ChainId);
         }
 

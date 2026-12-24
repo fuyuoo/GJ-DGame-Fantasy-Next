@@ -1698,13 +1698,14 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 在正式配置上改出订单与日奖励（与正式数值不同，用来证明订单栏、进度卡和奖励弹窗读的是传入的配置）：
-    /// 把前 4 个普通遮罩格清空用来摆棋子。第 1 天两单：Big 要棋子 A×2 和棋子 B×1，给 7 金币和 1 个棋子 C；
-    /// Small 要棋子 A×1，给 3 金币。第 1 天的日奖励是 4 钻石、2 个棋子 C、6 体力。第 2 天一单，要棋子 B×2，给 5 金币。
-    /// 订单 ID 接在正式订单表后面；棋子取正式棋子表里的普通产品（优先取初始棋盘上没有的），图标照常显示。
+    /// 把前 4 个普通遮罩格清空用来摆棋子。第 1 天两单：Big 要棋子 A×2 和棋子 B×1，给 9 金币和 1 个棋子 C；
+    /// Small 要棋子 A×1，给 3 金币。第 1 天的日奖励是 4 钻石、2 个棋子 C、6 体力。第 2 天一单，要棋子 B×2，给 6 金币。
+    /// 订单 ID 接在正式订单表后面；棋子取正式棋子表里的 1 级普通产品（优先取初始棋盘上没有的），图标照常显示。
+    /// 订单金币单价 3，都是 1 级棋子，所以每件值 3 金币；订单表填同样的数，供订单卡显示。
     /// </summary>
     /// <param name="oneOrderFirstDay">第 1 天只有 Small 一单。</param>
     /// <param name="shop">商城配置；不传时照正式配置。</param>
-    /// <param name="extraFirstDayOrder">第 1 天在 Big、Small 后面再加第三单 Extra：要棋子 B×1，给 2 金币。</param>
+    /// <param name="extraFirstDayOrder">第 1 天在 Big、Small 后面再加第三单 Extra：要棋子 B×1，给 3 金币。</param>
     private static (MergeRules Rules, MergeOrder Big, MergeOrder Small) OrderRules(MergeRules production,
         bool oneOrderFirstDay = false, MergeShopSettings shop = null, bool extraFirstDayOrder = false)
     {
@@ -1715,16 +1716,16 @@ public sealed partial class OfflineMergeBoardTests
             ? new MergeInitialCell(cell.Id, cell.X, cell.Y, 0, CellState.Empty, 0, cell.Rewards)
             : cell).ToArray();
         var onBoard = changed.Select(cell => cell.PieceId).ToHashSet();
-        var products = production.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product)
+        var products = production.Pieces.Values.Where(piece => piece.Kind == PieceKind.Product && piece.Level == 1)
             .OrderBy(piece => onBoard.Contains(piece.Id)).ThenBy(piece => piece.Id).Take(3).Select(piece => piece.Id).ToArray();
         int a = products[0], b = products[1], c = products[2];
         int firstId = production.Orders.Keys.Max() + 1;
         RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
         var big = new MergeOrder(firstId, new[] { new PieceCount(a, 2), new PieceCount(b, 1) },
-            new[] { Gold(7), new RewardEntry(RewardType.Piece, c, 1) });
+            new[] { Gold(9), new RewardEntry(RewardType.Piece, c, 1) });
         var small = new MergeOrder(firstId + 1, new[] { new PieceCount(a, 1) }, new[] { Gold(3) });
-        var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, new[] { Gold(5) });
-        var extra = new MergeOrder(firstId + 3, new[] { new PieceCount(b, 1) }, new[] { Gold(2) });
+        var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, new[] { Gold(6) });
+        var extra = new MergeOrder(firstId + 3, new[] { new PieceCount(b, 1) }, new[] { Gold(3) });
         var days = new[]
         {
             new MergeDay(1, new[]
@@ -1735,6 +1736,9 @@ public sealed partial class OfflineMergeBoardTests
             new MergeDay(2, new[] { Gold(9) }, new[] { next.Id })
         };
         var tables = ControlledTables(production, "order-test");
+        var defaults = production.Settings;
+        tables.Settings = BagSettings(defaults, defaults.BackpackInitialSlots, defaults.BackpackMaxSlots, defaults.InitialDiamond,
+            orderGold: 3);
         tables.InitialCells = changed;
         tables.Orders = extraFirstDayOrder ? new[] { big, small, next, extra } : new[] { big, small, next };
         tables.Days = days;
@@ -1795,8 +1799,8 @@ public sealed partial class OfflineMergeBoardTests
             var before = session.State;
             yield return Click(button);
             Assert.That(session.State.OrderDone[index], Is.True, "交付在逻辑上立即完成");
-            Assert.That(session.State.Gold, Is.EqualTo(before.Gold + order.Rewards
-                .Where(reward => reward.Type == RewardType.Gold).Sum(reward => reward.Count)), "订单的金币奖励取订单表");
+            Assert.That(session.State.Gold, Is.EqualTo(before.Gold + rules.Settings.OrderGoldPerLevelOne *
+                order.Requirements.Sum(need => need.Count << (rules.Pieces[need.PieceId].Level - 1))), "订单的金币按棋子等级算");
             foreach (var need in order.Requirements)
                 Assert.That(session.State.Cells.Count(piece => piece == need.PieceId) +
                     session.State.Backpack.Count(piece => piece == need.PieceId),

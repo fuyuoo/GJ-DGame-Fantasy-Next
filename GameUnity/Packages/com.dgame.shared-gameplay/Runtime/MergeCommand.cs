@@ -74,7 +74,9 @@ namespace DGame.SharedGameplay
         /// <summary>货架这一格的剩余可买数为 0。</summary>
         SoldOut,
         ScheduleNotReady,
-        InvalidPhotoChoice
+        InvalidPhotoChoice,
+        /// <summary>这个订单还是候场订单（见 <see cref="MergeOrders.Active"/>），不能交付。</summary>
+        OrderNotActive
     }
 
     /// <summary>
@@ -293,7 +295,7 @@ namespace DGame.SharedGameplay
         public static MergeCommand BuyStamina(int productId) => Create(MergeCommandType.BuyStamina, productId);
 
         /// <summary>
-        /// 商城结算：货架已解锁且过期（<see cref="MergeGame.IsShelfExpired"/>）时按当天订单缺口重新生成货架，
+        /// 商城结算：货架已解锁且过期（<see cref="MergeGame.IsShelfExpired"/>）时按在场订单缺口重新生成货架，
         /// 版本加 1、所属刷新点取当前值、付费刷新次数归零。离线跨多个刷新点也只生成一次。
         /// 不是玩家输入：宿主在货架已解锁且过期时提交。
         /// </summary>

@@ -43,6 +43,8 @@ namespace DGame.SharedGameplay
         int UndoGold { get; }
         /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
         IReadOnlyList<bool> OrderDone { get; }
+        /// <summary>当天各单进入当天时定下的可变需求棋子，0 为需求固定；顺序同 <see cref="OrderDone"/>。当前需求用 <see cref="MergeOrders.Needs"/>。</summary>
+        IReadOnlyList<int> OrderFirstNeeds { get; }
         IReadOnlyList<SchedulePhoto> Photos { get; }
         /// <summary>当天订单全部完成（有明星日程的经营日还须已拍下当天照片），可以领取日奖励；最后一个配置日始终为 false。</summary>
         bool DayRewardReady { get; }
@@ -74,7 +76,7 @@ namespace DGame.SharedGameplay
     public readonly struct MergeOrderProgress
     {
         /// <summary>
-        /// 每个需求项的棋子已有多少，顺序同订单的需求：棋盘上状态允许交付的格子加背包。
+        /// 每个需求项的棋子已有多少，顺序同订单的当前需求：棋盘上状态允许交付的格子加背包。
         /// 两个需求项是同一种棋子时，两项都是这种棋子的总数。
         /// </summary>
         public IReadOnlyList<int> Owned { get; }
@@ -145,7 +147,7 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r14";
+        public const string RuleVersion = "r15";
         public const string CommandVersion = "p12";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
@@ -182,7 +184,6 @@ namespace DGame.SharedGameplay
                 Diamond = rules.Settings.InitialDiamond,
                 StaminaAnchor = openingTime,
                 BackpackCapacity = rules.Settings.BackpackInitialSlots,
-                OrderDone = new bool[rules.Days[FirstDay - 1].OrderIds.Count],
                 StaminaPriceDay = BusinessDay(rules.Shop, openingTime)
             };
             for (int i = 0; i < state.Pieces.Length; i++)
@@ -192,6 +193,7 @@ namespace DGame.SharedGameplay
                 bool unlocked = cell.State == CellState.DayMask && cell.UnlockDay <= state.Day;
                 state.Put(i, cell.PieceId, unlocked ? rules.CellStates[cell.State].NextState ?? cell.State : cell.State);
             }
+            MergeOrders.Load(rules, state);
 
             return new MergeGame(rules, state);
         }
@@ -244,7 +246,7 @@ namespace DGame.SharedGameplay
                     : !rules.Pieces.ContainsKey(state.UndoPiece) || (uint)state.UndoCell >= (uint)state.Pieces.Length ||
                       state.UndoGold < 0)
                 throw new InvalidDataException("The saved undo record is invalid.");
-            if (state.Day > rules.Days.Count || state.OrderDone.Length != rules.Days[state.Day - 1].OrderIds.Count ||
+            if (state.Day > rules.Days.Count || !MergeOrders.IsValid(rules, state) ||
                 !ValidPhotos(rules, state) || state.DayRewardReady != IsDayRewardReady(rules, state))
                 throw new InvalidDataException("The saved orders do not match the configured day.");
             var shop = rules.Shop;
@@ -668,15 +670,13 @@ namespace DGame.SharedGameplay
             const int slots = MergeShopSettings.ShelfSlots;
             var pieces = state.ShelfPieces;
 
-            // 1. 候选：当天未完成订单的需求项按订单序列、需求顺序遍历，缺口 ≥ 1 的棋子按首次出现排列，同一棋子只留一条，
+            // 1. 候选：在场订单的当前需求按订单序列、需求顺序遍历，缺口 ≥ 1 的棋子按首次出现排列，同一棋子只留一条，
             // 任一处缺口为 1 就标“只差一个”；再去掉不可售的。不取随机数。
             var candidates = new List<(int Piece, bool LastOne)>();
             var orderIds = Rules.Days[state.Day - 1].OrderIds;
-            for (int index = 0; index < orderIds.Count; index++)
+            foreach (int index in MergeOrders.Active(Rules, state))
             {
-                if (state.OrderDone[index])
-                    continue;
-                var needs = Rules.Orders[orderIds[index]].Requirements;
+                var needs = MergeOrders.Needs(Rules, state, orderIds[index]);
                 var owned = OrderProgress(Rules, state, orderIds[index]).Owned;
                 for (int i = 0; i < needs.Count; i++)
                 {
@@ -864,7 +864,7 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>发奖：资源直接入账，棋子一律进临时奖励仓。<paramref name="source"/> 是来源格，没有为 -1。</summary>
-        private static void Grant(MergeState state, IReadOnlyList<RewardEntry> rewards, int source, List<MergeEvent> events)
+        private static void Grant(MergeState state, IEnumerable<RewardEntry> rewards, int source, List<MergeEvent> events)
         {
             foreach (var reward in rewards)
             {
@@ -1289,32 +1289,28 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>
-        /// 交付当天序列里的该 ID 订单（同一天订单 ID 不重复，由规则配置校验保证）。需求项依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
-        /// 不足再按背包位置升序扣，背包其余棋子前移。凑不齐（<see cref="OrderProgress"/> 判定）时整条指令被拒绝，不扣任何棋子。
+        /// 交付当天序列里的该 ID 订单，判定顺序：订单不存在 → 已完成 → 不在场 → 棋子不够。当前需求依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
+        /// 不足再按背包位置升序扣，背包其余棋子前移。被拒绝时不扣任何棋子。
+        /// 奖励先发按棋子等级算出的金币（<see cref="MergeOrders.Gold"/>），再发订单表里金币以外的奖励。
         /// </summary>
         private MergeRejection DeliverOrder(MergeState state, int orderId, List<MergeEvent> events)
         {
-            var orderIds = Rules.Days[state.Day - 1].OrderIds;
-            int index = -1;
-            for (int i = 0; i < orderIds.Count && index < 0; i++)
-            {
-                if (orderIds[i] == orderId)
-                    index = i;
-            }
+            int index = MergeOrders.IndexOf(Rules, state, orderId);
             if (index < 0)
                 return MergeRejection.OrderNotFound;
             if (state.OrderDone[index])
                 return MergeRejection.OrderCompleted;
-
+            if (!MergeOrders.Active(Rules, state).Contains(index))
+                return MergeRejection.OrderNotActive;
             if (!OrderProgress(Rules, state, orderId).Deliverable)
                 return MergeRejection.NotEnoughPieces;
 
-            var order = Rules.Orders[orderId];
+            int gold = MergeOrders.Gold(Rules, state, orderId);
             // 背包每个棋子在指令执行前的位置，随扣除一起前移。
             var slots = new List<int>(state.Backpack.Count);
             for (int i = 0; i < state.Backpack.Count; i++)
                 slots.Add(i);
-            foreach (var need in order.Requirements)
+            foreach (var need in MergeOrders.Needs(Rules, state, orderId))
             {
                 int left = need.Count;
                 for (int x = 0; x < state.Width && left > 0; x++)
@@ -1345,7 +1341,9 @@ namespace DGame.SharedGameplay
 
             state.OrderDone[index] = true;
             events.Add(new MergeEvent(MergeEventKind.OrderDelivered, -1, orderId, 0, index));
-            Grant(state, order.Rewards, -1, events);
+            if (gold > 0)
+                GainResource(state, RewardType.Gold, gold, -1, events);
+            Grant(state, Rules.Orders[orderId].Rewards.Where(reward => reward.Type != RewardType.Gold), -1, events);
             if (IsDayRewardReady(Rules, state))
             {
                 state.DayRewardReady = true;
@@ -1355,12 +1353,12 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>
-        /// 订单进度：订单表里该 ID 订单的每个需求项已有多少棋子，以及棋子够不够交付整单。
-        /// 只看棋子；订单是否在当天序列里、是否已完成由交付指令另行判断。
+        /// 订单进度：该 ID 订单的当前需求（<see cref="MergeOrders.Needs"/>）每项已有多少棋子，以及棋子够不够交付整单。
+        /// 只看棋子；订单是否在当天序列里、是否已完成、是否在场由交付指令另行判断。
         /// </summary>
         public static MergeOrderProgress OrderProgress(MergeRules rules, IMergeQuery state, int orderId)
         {
-            var needs = rules.Orders[orderId].Requirements;
+            var needs = MergeOrders.Needs(rules, state, orderId);
             var owned = new int[needs.Count];
             bool deliverable = true;
             for (int i = 0; i < owned.Length; i++)
@@ -1398,7 +1396,7 @@ namespace DGame.SharedGameplay
             var finished = Rules.Days[state.Day - 1];
             state.Day++;
             state.DayRewardReady = false;
-            state.OrderDone = new bool[Rules.Days[state.Day - 1].OrderIds.Count];
+            MergeOrders.Load(Rules, state);
             events.Add(new MergeEvent(MergeEventKind.DayAdvanced, finished.Day, -1, 0, state.Day));
             Grant(state, finished.Rewards, -1, events);
             for (int cell = 0; cell < state.Pieces.Length; cell++)
