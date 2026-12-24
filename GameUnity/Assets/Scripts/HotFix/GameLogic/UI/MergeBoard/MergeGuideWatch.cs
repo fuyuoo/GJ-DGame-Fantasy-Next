@@ -129,8 +129,10 @@ namespace GameLogic
         private int m_fullRejectedDay;
         // 现在这句是教用背包；它一直显示着，按下、再点别处都不收回，被弹窗等挡住后重新等停手（策划版 focusPlan.bag）。
         private bool m_fullSaid, m_fullHeld;
-        // 由还没同步完的操作记下的事，快照丢弃这些操作时撤回。
-        private MergeGuideFact m_unsynced;
+        // 看到过的提交数。
+        private int m_commits;
+        // 还没确认的操作记下的事，和它是第几次提交；快照丢弃这些操作时撤回。
+        private readonly List<(MergeGuideFact Fact, int Commit)> m_unsynced = new();
         // 不算手指提示时该说的一句。
         private MergeGuideLine m_said;
         // 发射器手指该指的格子，条件不成立时为 -1；临时奖励仓手指除停手和入口可见以外的条件是否成立。
@@ -245,13 +247,26 @@ namespace GameLogic
             m_fullRejectedDay = 0;
             m_fullHeld = false;
             if (discarded)
-                Records.Unmark(m_unsynced);
-            m_unsynced = 0;
+            {
+                foreach (var (fact, _) in m_unsynced)
+                    Records.Unmark(fact);
+            }
+            m_unsynced.Clear();
+        }
+
+        /// <summary>
+        /// 会话里还有 <paramref name="pending"/> 条提交没确认。确认按提交的先后来，更早的都已确认，它们记下的事之后不再撤回。
+        /// </summary>
+        public void OnPendingChanged(int pending)
+        {
+            while (m_unsynced.Count > 0 && m_unsynced[0].Commit <= m_commits - pending)
+                m_unsynced.RemoveAt(0);
         }
 
         /// <summary>一条提交生效了：记下玩家做过的事，引出有时限的提示。</summary>
         public void OnCommitted(MergeCommitted commit)
         {
+            m_commits++;
             m_rest = 0;
             m_delivering |= commit.Command.Kind == MergeCommandType.DeliverOrder;
             var after = commit.After;
@@ -291,7 +306,7 @@ namespace GameLogic
             if (Records.Has(fact))
                 return;
             Records.Mark(fact);
-            m_unsynced |= fact;
+            m_unsynced.Add((fact, m_commits));
         }
 
         /// <summary>
@@ -348,11 +363,8 @@ namespace GameLogic
         /// <param name="touching">玩家按着或拖着。</param>
         /// <param name="railSliding">订单栏在滑动，两种手指都让开。</param>
         /// <param name="depotVisible">临时奖励仓入口完整可见。</param>
-        /// <param name="synced">操作都已同步，没有待确认的。</param>
-        public void Tick(float deltaSeconds, bool settled, bool clear, bool touching, bool railSliding, bool depotVisible, bool synced)
+        public void Tick(float deltaSeconds, bool settled, bool clear, bool touching, bool railSliding, bool depotVisible)
         {
-            if (synced)
-                m_unsynced = 0;
             bool released = m_touching && !touching;
             m_touching = touching;
             m_railSliding = railSliding;

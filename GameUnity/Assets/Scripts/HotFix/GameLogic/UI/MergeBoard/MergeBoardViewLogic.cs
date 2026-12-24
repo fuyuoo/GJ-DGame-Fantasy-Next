@@ -450,7 +450,7 @@ namespace GameLogic
                 SubmitIdleCommands();
             }
             m_guide?.Tick(deltaSeconds, settled: m_queue.Idle, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
-                m_railSliding, m_depotVisible, synced: m_session.PendingCount == 0);
+                m_railSliding, m_depotVisible);
 
             // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示对白（教合手提衣箱的除外）或发射器手指。
             if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle &&
@@ -1314,6 +1314,7 @@ namespace GameLogic
             if (session != m_session)
                 return;
 
+            m_guide?.OnPendingChanged(m_session.PendingCount);
             bool shown = m_commitShown && m_shownSession.Matches(new SessionStamp(m_session));
             m_commitShown = false;
             if (!shown)

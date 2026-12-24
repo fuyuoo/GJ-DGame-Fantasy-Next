@@ -37,6 +37,7 @@ internal static class BoardGuideCases
         (nameof(BoardGuideRailSlidesWithoutTakingOver), BoardGuideRailSlidesWithoutTakingOver),
         (nameof(BoardGuideLaterDaysKeepThePriority), BoardGuideLaterDaysKeepThePriority),
         (nameof(BoardGuideRemembersOnlyCommittedDeeds), BoardGuideRemembersOnlyCommittedDeeds),
+        (nameof(BoardGuideKeepsDeedsOnceConfirmed), BoardGuideKeepsDeedsOnceConfirmed),
         (nameof(BoardGuideEmitterHandWaitsLongerEachTime), BoardGuideEmitterHandWaitsLongerEachTime),
         (nameof(BoardGuideEmitterHandKeepsWaitingThroughOtherMoves), BoardGuideEmitterHandKeepsWaitingThroughOtherMoves),
         (nameof(BoardGuideEmitterHandPicksTheFirstUnfinishedOrder), BoardGuideEmitterHandPicksTheFirstUnfinishedOrder),
@@ -1001,9 +1002,8 @@ internal static class BoardGuideCases
         board.Session.PendingCount = 1;
         Produce(board, 0);
         Check.True(Has(MergeGuideFact.UsedDoubleSuitcase) && Has(MergeGuideFact.MadeFirstBag), "用过双层衣箱、产出过包袋");
-        board.Tick();
         board.Session.PendingCount = 0;
-        board.Tick();
+        board.Logic.OnBoardChanged(board.Session);
         board.Session.PendingCount = 2;
         Produce(board, 1);
         Check.True(board.Logic.StoreToBag(9), "入包");
@@ -1018,6 +1018,46 @@ internal static class BoardGuideCases
         board.Session.NeedsReplay = false;
         board.Session.Restore(board.Session.Game);
         Check.True(Has(MergeGuideFact.UsedMakeupPouch), "没有丢弃操作的恢复不撤回");
+    }
+
+    /// <summary>
+    /// 玩家一直在操作、待确认数从没回到 0 时，已确认的那几步照样算同步了：之后的恢复只撤回还没确认的。
+    /// 页面被盖住没有每帧调用时，确认也算数。
+    /// </summary>
+    private static void BoardGuideKeepsDeedsOnceConfirmed()
+    {
+        foreach (bool ticks in new[] { true, false })
+        {
+            var storage = new FakeStorage();
+            var records = () => MergeGuideRecords.Offline(storage);
+            var board = OnDay(2, LaterDays("66N 64N 7N 9N 0E 0E 0E 0E 0E 0E"), SecondDayGuide(storage));
+            string what = ticks ? "每帧推进" : "页面被盖住";
+
+            // 会话里等确认的指令数变成 count，和联机会话一样通知一次。
+            void Pending(int count)
+            {
+                board.Session.PendingCount = count;
+                board.Logic.OnBoardChanged(board.Session);
+                if (ticks)
+                    board.Tick();
+            }
+
+            board.Session.PendingCount = 1;
+            Check.True(board.Logic.StoreToBag(3), "入包");
+            board.View.CompleteAll();
+            board.Session.PendingCount = 2;
+            Produce(board, 1);
+            Pending(1);
+            board.Session.PendingCount = 2;
+            Check.True(board.Logic.Drag(2, 9), "移动");
+            board.View.CompleteAll();
+
+            board.Session.PendingCount = 0;
+            board.Session.NeedsReplay = true;
+            board.Session.Restore(board.Session.Game);
+            Check.True(records().Has(MergeGuideFact.UsedBag), $"{what}：入包已确认，不撤回");
+            Check.True(!records().Has(MergeGuideFact.UsedMakeupPouch), $"{what}：点化妆包没确认，撤回");
+        }
     }
 
     private const float DepotIdleSeconds = 2;
