@@ -21,7 +21,14 @@ namespace GameLogic
             public Color[] Tones, Lights, Deeps;
             /// <summary>侧台人物图的上边和相对 1080 宽的倍数，应援棒跟着它走。</summary>
             public float FanTop, FanScale;
+            /// <summary>点亮和副歌阶段内的秒数。</summary>
+            public float Age;
         }
+
+        /// <summary>灯海相邻两段亮起的间隔秒数。</summary>
+        internal const float ZONE_DELAY = .78f;
+        /// <summary>副歌落彩带的时刻。</summary>
+        internal const float CONFETTI_START = 1.73f;
 
         EncoreFrame m_encore;
 
@@ -56,8 +63,23 @@ namespace GameLogic
                     Shade(v, 1720, 2400, Rgb(0x110a2b), Rgb(0x110a2b));
                     ColorBalls(v);
                     break;
+                case Stage.LightUp:
+                    Shade(v, 1230, 1912, Rgb(0x100c30, 0), Rgb(0x0b0625, .8f));
+                    Shade(v, 1912, 2400, Rgb(0x0b0625, .8f), Rgb(0x0b0625, .8f));
+                    LightSea(v);
+                    LightSticks(v, Ease(0, .84f, m_encore.Age));
+                    Aura(v, 540, 940, 848, Alpha(Tone, .13f * Ease(1.3f, 2.54f, m_encore.Age)), 32);
+                    break;
                 case Stage.Chorus:
+                    float half = rectTransform.rect.width * .5f, foot = m_frame.Top + m_frame.Height;
+                    Aura(v, 540 - half, 643, 414, Alpha(Tone, .45f), 32);
+                    Aura(v, 540 + half, 643, 414, Alpha(Tone, .45f), 32);
                     Borders(v, 1);
+                    Shade(v, foot, foot + 230, Rgb(0x251154, 0), Rgb(0x241343));
+                    Shade(v, foot + 230, foot + 460, Rgb(0x241343), Rgb(0x110820));
+                    Shade(v, foot + 460, 2400, Rgb(0x110820), Rgb(0x110820));
+                    LightSticks(v, 1);
+                    Confetti(v, m_encore.Age - CONFETTI_START, 173);
                     break;
                 case Stage.Selfie:
                     Dust(v, 22, 470, 330);
@@ -81,12 +103,171 @@ namespace GameLogic
                     Veil(Rgb(0x491b49, .68f * show), Rgb(0x602648, .13f * show), Rgb(0x250e36, .93f * show));
                     break;
                 case Stage.SideStage: Veil(Rgb(0x190f33, .67f), Rgb(0x190f33, .67f), Rgb(0x190f33, .67f)); break;
-                case Stage.LightUp: Veil(Rgb(0x080521, .37f), Rgb(0x080521, .37f), Rgb(0x080521, .37f)); break;
-                case Stage.Chorus: Veil(Rgb(0x160a3b, .36f), Rgb(0x160a3b, .36f), Rgb(0x160a3b, .36f)); break;
+                case Stage.LightUp:
+                    float age = m_encore.Age, lit = Ease(1.43f, 2.29f, age);
+                    var dark = Rgb(0x080521, .76f - .39f * Ease(1.7f, 2.8f, age));
+                    Veil(dark, dark, dark);
+                    Beams(v, .26f + .41f * Ease(1.32f, 2.16f, age));
+                    // 三人背后的追光。
+                    Aura(v, 540, 1188 - 224 * (1 + .08f * lit), 688 * (1 + .08f * lit), Alpha(Tone, .63f * lit), 32);
+                    break;
+                case Stage.Chorus:
+                    Veil(Rgb(0x160a3b, .36f), Rgb(0x160a3b, .36f), Rgb(0x160a3b, .36f));
+                    Beams(v, .63f);
+                    break;
                 default:
                     Veil(Rgb(0x0f103e, .62f), Rgb(0x281553, .62f), Rgb(0x140f38, .96f));
                     Dust(v, 23, 0, 2400);
                     break;
+            }
+        }
+
+        Color Tone => m_encore.Tones[m_encore.Pick];
+        Color Light => m_encore.Lights[m_encore.Pick];
+
+        // 设计宽度里的横坐标，屏幕更宽时向两侧散开。
+        float Across(float x) => 540 + (x - 540) * (rectTransform.rect.width / 1080);
+
+        // 中心亮、外圈很淡的辉光：到半径 0.28 处已减半，大片叠在人物上也不发灰。
+        static void Aura(VertexHelper v, float x, float y, float r, Color c, int sides)
+        {
+            int n = v.currentVertCount;
+            Color knee = Alpha(c, .48f * c.a), rim = Alpha(c, 0);
+            Vertex(v, x, y, c);
+            for (int i = 0; i <= sides; i++)
+            {
+                float a = i * (2 * Mathf.PI / sides), dx = r * Mathf.Cos(a), dy = r * Mathf.Sin(a);
+                Vertex(v, x + .28f * dx, y + .28f * dy, knee);
+                Vertex(v, x + dx, y + dy, rim);
+                if (i == 0) continue;
+                int last = n + 2 * i - 1;
+                v.AddTriangle(n, last, last + 2);
+                v.AddTriangle(last, last + 1, last + 2);
+                v.AddTriangle(last + 2, last + 1, last + 3);
+            }
+        }
+
+        void Beams(VertexHelper v, float alpha)
+        {
+            for (int i = 0; i < 7; i++)
+            {
+                float x = Across(30 + 170 * i), y = 105 + 100 * Mathf.Cos(i);
+                float end = Across(540 + 770 * Mathf.Sin(m_time * 2.1f + i * 2.8f));
+                var color = i % 3 == 0 ? Light : Tone;
+                // 沿光束先快后慢地淡出，转折在 0.65 处。
+                float bendX = Mathf.Lerp(x, end, .65f), bendY = Mathf.Lerp(y, 1800, .65f), bend = Mathf.Lerp(12, 279, .65f);
+                Band(v, x, y, bendX, bendY, 12, bend, Alpha(color, .85f * alpha), Alpha(color, .19f * alpha));
+                Band(v, bendX, bendY, end, 1800, bend, 279, Alpha(color, .19f * alpha), Alpha(color, 0));
+                Glow(v, x, y, 86, Alpha(color, alpha));
+            }
+        }
+
+        const int ZONE_LAMPS = 190;
+
+        // 三段灯海的位置和辉光的六边形每帧不变，先算好，点亮时不重复求三角函数。
+        static readonly Vector2[] s_sea = Sea();
+        static readonly Vector2[] s_hexagon = { new(1, 0), new(.5f, .866f), new(-.5f, .866f), new(-1, 0), new(-.5f, -.866f), new(.5f, -.866f) };
+
+        static Vector2[] Sea()
+        {
+            var lamps = new Vector2[3 * ZONE_LAMPS];
+            for (int n = 0; n < lamps.Length; n++)
+            {
+                int zone = n / ZONE_LAMPS, i = n % ZONE_LAMPS + 1;
+                float x = Scatter(i + zone * 45) * 1150 - 35, bow = (x - 540) / 550;
+                lamps[n] = new Vector2(x, 2000 - 246 * zone + Scatter(i * 5) * 233 - 116 * bow * bow);
+            }
+            return lamps;
+        }
+
+        // 三段灯海越远越高越小；没亮的是小白点。
+        void LightSea(VertexHelper v)
+        {
+            Color off = Rgb(0xffffff, .29f), tone = Tone, light = Light, rim = Alpha(tone, 0);
+            float spread = rectTransform.rect.width / 1080;
+            for (int zone = 0; zone < 3; zone++)
+            {
+                float lit = Ease(zone * ZONE_DELAY, zone * ZONE_DELAY + .65f, m_encore.Age), r = 11 - 3 * zone, glow = 2.1f * r;
+                for (int i = 0; i < ZONE_LAMPS; i++)
+                {
+                    var p = s_sea[zone * ZONE_LAMPS + i];
+                    float x = 540 + (p.x - 540) * spread, y = p.y;
+                    if (lit <= 0)
+                    {
+                        Band(v, x, y, x, y + 5, 2, 2, off, off);
+                        continue;
+                    }
+                    int n = v.currentVertCount;
+                    tone.a = (.73f + .24f * Mathf.Sin(4 * m_time + i)) * lit;
+                    Vertex(v, x, y, tone);
+                    for (int side = 0; side < 6; side++)
+                    {
+                        Vertex(v, x + glow * s_hexagon[side].x, y + glow * s_hexagon[side].y, rim);
+                        v.AddTriangle(n, n + 1 + side, n + 1 + (side + 1) % 6);
+                    }
+                    Band(v, x, y - r, x, y + .75f * r, r / 4, r / 4, light, light);
+                }
+            }
+        }
+
+        // 前排观众挥动的荧光棒，后面垫一层散开的光点。
+        void LightSticks(VertexHelper v, float amount)
+        {
+            for (int i = 0; i < 57; i++)
+            {
+                float k = Scatter(i + 19), y = 1710 + k * 360 + 23 * Mathf.Sin(3 * m_time + i);
+                Glow(v, Across(Scatter(i + 838) * 1100), y, 12 + 24 * k,
+                    Alpha(i % 3 == 0 ? Light : Tone, amount * (.45f + .25f * Mathf.Sin(i + 4 * m_time))));
+            }
+            Shade(v, 1760, 2080, Rgb(0x1c1446, 0), Rgb(0x1d1142, .6f * amount));
+            Shade(v, 2080, 2400, Rgb(0x1d1142, .6f * amount), Rgb(0x100931, amount));
+            for (int i = 1; i <= 97; i++)
+            {
+                float k = i / 97f, x = Across(Scatter(i + 100) * 1170 - 40), y = 1880 + k * 580 + 90 * Mathf.Sin(4 * i), r = 33 + 94 * k;
+                float lean = .44f * Mathf.Sin(4 * m_time + i * .11f) + .15f * Mathf.Cos(i), sin = Mathf.Sin(lean), cos = Mathf.Cos(lean);
+                float alpha = amount * (.65f + .34f * k);
+                var color = Alpha(i % 3 == 0 ? Light : Tone, alpha);
+                Aura(v, x + r * .5f * sin, y - r * .5f * cos, .75f * r, Alpha(color, .88f * alpha), 8);
+                Stick(0, 1, .092f, color);
+                Stick(.11f, .91f, .047f, Rgb(0xfffbff, .68f * alpha));
+
+                // 荧光棒上从 from 到 to 的一段，half 是半宽，都按棒长算。
+                void Stick(float from, float to, float half, Color c)
+                {
+                    int n = v.currentVertCount;
+                    Vector2 low = new(x + from * r * sin, y - from * r * cos), high = new(x + to * r * sin, y - to * r * cos);
+                    Vector2 side = new(half * r * cos, half * r * sin);
+                    Vertex(v, low.x - side.x, low.y - side.y, c);
+                    Vertex(v, low.x + side.x, low.y + side.y, c);
+                    Vertex(v, high.x + side.x, high.y + side.y, c);
+                    Vertex(v, high.x - side.x, high.y - side.y, c);
+                    v.AddTriangle(n, n + 1, n + 2);
+                    v.AddTriangle(n, n + 2, n + 3);
+                }
+            }
+        }
+
+        static readonly Color[] s_confetti = { Rgb(0xffdf85), Rgb(0xffa1db), Rgb(0xffeab7), Rgb(0xc5a4ff), Rgb(0xadf3ff) };
+
+        void Confetti(VertexHelper v, float t, int count)
+        {
+            if (t <= 0) return;
+            for (int i = 1; i <= count; i++)
+            {
+                float fall = t * (.25f + .22f * Scatter(i + 365)) + Scatter(i) * .7f - .68f;
+                if (fall < 0 || fall > 1) continue;
+                float x = Across(Scatter(i + 3) * 1170 - 50 + 85 * Mathf.Sin(7 * fall + i)), y = 2400 * fall;
+                float size = .5f + Scatter(i + 9), turn = 3 * t + i, cos = Mathf.Cos(turn), sin = Mathf.Sin(turn);
+                // 纸片翻转时变窄。
+                Vector2 wide = new Vector2(cos, sin) * (5 * size * Mathf.Cos(i + 6 * t)), tall = new Vector2(-sin, cos) * (13 * size);
+                var color = Alpha(s_confetti[i % s_confetti.Length], (1 - fall) * 6);
+                int n = v.currentVertCount;
+                Vertex(v, x - wide.x - tall.x, y - wide.y - tall.y, color);
+                Vertex(v, x + wide.x - tall.x, y + wide.y - tall.y, color);
+                Vertex(v, x + wide.x + tall.x, y + wide.y + tall.y, color);
+                Vertex(v, x - wide.x + tall.x, y - wide.y + tall.y, color);
+                v.AddTriangle(n, n + 1, n + 2);
+                v.AddTriangle(n, n + 2, n + 3);
             }
         }
 

@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using DGame.SharedGameplay;
 using GameLogic;
@@ -75,32 +77,49 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Vector4.Distance(kept, sticks[color]), Is.LessThan(.15f), "重开后还是所选的颜色");
         }
 
-        yield return PressStar("m_btnStarAction");
-        yield return CoversScreen(run, "light", true);
-        yield return Linger(1);
-        yield return run.Shot("light", "m_btnStarSkip");
         if (run.Full)
         {
-            string light = Shown("m_textSceneCaption");
-            yield return WaitFor(() => Exists("m_btnStarSkip") && Shown("m_textSceneCaption") != light, "点亮后自动进副歌");
-            Assert.That(Exists("m_rimgVocal"), Is.True, "副歌画面");
-            yield return Linger(1);
-            yield return run.Shot("chorus", "m_btnStarSkip");
+            // 最后停在冰川蓝，与策划版的点亮、副歌截图同色。
+            color = 1;
+            foreach (int i in new[] { 0, 2, color })
+                yield return PressStar("m_btnTone" + i);
+            Assert.That(run.Row.Tunes.Where(tune => !PlayingClip(tune)), Is.Empty, "连着换色，几声都在响");
         }
-        yield return PressStar("m_btnStarSkip");
-        yield return WaitFor(() => Exists("m_btnShutter"), "跳过演出进入取景");
+
+        yield return PressStar("m_btnStarAction");
+        if (run.Full)
+            yield return EncoreShow(run, StarPhotoComposer.Hue(run.Row.Lights[color]));
+        else
+        {
+            yield return CoversScreen(run, "light", true);
+            yield return Linger(2);
+            yield return run.Shot("light", "m_btnStarSkip");
+            if (Shooting)
+            {
+                yield return WaitFor(() => Exists("m_rimgVocal"), "副歌");
+                yield return CoversScreen(run, "chorus", true);
+                yield return Linger(2.4f);
+                yield return run.Shot("chorus", "m_btnStarSkip");
+            }
+            yield return PressStar("m_btnStarSkip");
+        }
+        yield return WaitFor(() => Exists("m_btnShutter"), "演完或跳过都进入取景");
         yield return CoversScreen(run, "camera", true);
         if (run.Full)
         {
             yield return ReenterSchedule("取景时");
             yield return WaitFor(() => Exists("m_btnShutter"), "重开回到取景");
+            var earlier = SignedImage("m_rimgSelfie");
             yield return PressStar("m_btnStarAlt");
             Assert.That(Exists("m_btnTone0") && Exists("m_btnStarAction"), Is.True, "换色重演回到侧台，保留所选颜色");
-            color = 1;
-            yield return PressStar("m_btnTone1");
+            int before = color;
+            color = 0;
+            yield return PressStar("m_btnTone0");
             yield return PressStar("m_btnStarAction");
+            yield return WaitFor(() => Exists("m_rimgVocal"), "换色后再到副歌");
             yield return PressStar("m_btnStarSkip");
-            yield return WaitFor(() => Exists("m_btnShutter"), "换色后再次取景");
+            yield return WaitFor(() => Exists("m_btnShutter"), "从副歌跳过，再次取景");
+            AssertPhotoColors(run, earlier, before, SignedImage("m_rimgSelfie"), color);
         }
         yield return Linger(1);
         yield return run.Shot("photo", "m_btnShutter", "m_btnStarAction", "m_btnStarAlt");
@@ -110,6 +129,34 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(SignedImage(), Is.EqualTo(preview), "成片就是取景时的合影");
         Assert.That(Shown("m_textPhotoTitle"), Is.EqualTo(G.R(run.Row.PhotoTitleTextId)), "照片标题取日程表的照片标题");
         run.Print = preview;
+    }
+
+    /// <summary>两种颜色拍出的合影：观众席和应援棒各是所选的色相，互不相同；主唱的脸和舞台地面不受影响。取样点是 1254 见方底片上的位置。</summary>
+    private static void AssertPhotoColors(ScheduleRun run, byte[] first, int firstColor, byte[] second, int secondColor)
+    {
+        static Color Sample(byte[] png, int x, int y, int half)
+        {
+            var image = new Texture2D(2, 2);
+            image.LoadImage(png);
+            Assert.That(image.width, Is.EqualTo(1254));
+            var block = image.GetPixels(x - half, 1254 - y - half, 2 * half, 2 * half);
+            Object.Destroy(image);
+            return block.Aggregate(Color.clear, (sum, pixel) => sum + pixel) / block.Length;
+        }
+        static float Hue(Color color)
+        {
+            Color.RGBToHSV(color, out float hue, out _, out _);
+            return hue;
+        }
+        foreach (var (what, x, y, half) in new[] { ("观众席", 300, 300, 30), ("应援棒", 725, 990, 5) })
+        {
+            Color a = Sample(first, x, y, half), b = Sample(second, x, y, half);
+            Assert.That(Vector4.Distance(a, b), Is.GreaterThan(.4f), $"{what}随颜色不同：{a} {b}");
+            Assert.That(Hue(a), Is.EqualTo(Hue(StarPhotoComposer.Hue(run.Row.Tones[firstColor]))).Within(.05f), $"{what}是第 {firstColor + 1} 种颜色：{a}");
+            Assert.That(Hue(b), Is.EqualTo(Hue(StarPhotoComposer.Hue(run.Row.Tones[secondColor]))).Within(.05f), $"{what}是第 {secondColor + 1} 种颜色：{b}");
+        }
+        foreach (var (what, x, y) in new[] { ("脸", 700, 740), ("地面", 60, 760) })
+            Assert.That(Sample(first, x, y, 8), Is.EqualTo(Sample(second, x, y, 8)), $"{what}不着色");
     }
 
     private static IEnumerator TrainingBeats(ScheduleRun run)
@@ -146,6 +193,84 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(cells.Select(cell => cell.center).Distinct().Count(), Is.EqualTo(4), "静立和三个动作各是一格");
         yield return PressStar("m_btnStarAction");
     }
+
+    /// <summary>
+    /// 点亮和副歌各演一遍，不跳过。时刻取自 spec #562「第 6 天」和策划版：灯海 0、0.78、1.56 秒起由近到远三段；
+    /// 副歌四格图在 0、1、1.65、2 秒换到第 1、2、4、3 格，1.73 秒落彩带，5 秒进取景。
+    /// </summary>
+    private static IEnumerator EncoreShow(ScheduleRun run, Color light)
+    {
+        float start = Time.unscaledTime;
+        yield return CoversScreen(run, "light", true);
+        int caption = EncoreShot(MergeShotStage.LightUp).CaptionTextId;
+        // 每段灯海各取一条只有自己的横带；近区那条混着前景荧光棒，只看有没有亮。
+        var seen = new List<int[]>();
+        foreach (float at in new[] { .5f, 1.2f, 2.2f })
+        {
+            while (Time.unscaledTime - start < at)
+                yield return null;
+            yield return new WaitForEndOfFrame();
+            var image = ReadTarget(run.Target);
+            seen.Add(new[] { LitPixels(image, 1990, 2110, light), LitPixels(image, 1742, 1850, light), LitPixels(image, 1420, 1620, light) });
+            Object.Destroy(image);
+            Assert.That(Shown("m_textSceneCaption"), Is.EqualTo(G.R(caption + seen.Count - 1)), $"{at} 秒的灯海进度");
+            if (Shooting)
+                yield return run.Shot("light" + seen.Count, "m_btnStarSkip");
+        }
+        string lit = string.Join("；", seen.Select(zones => string.Join("、", zones)));
+        Assert.That(seen[0][0], Is.GreaterThan(100), $"0.5 秒近区已亮：{lit}");
+        Assert.That(seen[0][2] + seen[1][2], Is.LessThan(20), $"1.2 秒前远区没亮：{lit}");
+        Assert.That(seen[1][1], Is.GreaterThan(3 * seen[0][1] + 100), $"1.2 秒中区亮起：{lit}");
+        Assert.That(seen[2][2], Is.GreaterThan(300), $"2.2 秒远区亮起：{lit}");
+        Assert.That(Exists("m_rimgVocal"), Is.False, "还在点亮");
+
+        while (!Exists("m_rimgVocal"))
+        {
+            Assert.That(Time.unscaledTime - start, Is.LessThan(6), "点亮后自动进副歌");
+            yield return null;
+        }
+        start = Time.unscaledTime;
+        yield return CoversScreen(run, "chorus", true);
+        SpansScreen(run, "m_rimgVocal");
+        string Clip(int id) => SoundConfigMgr.Instance.GetOrDefault(id).Location;
+        string cheer = Clip(EncoreShot(MergeShotStage.Chorus).Sound), confetti = "StarEncore_confetti", reach = "StarEncore_move2";
+        var frames = new List<(float At, int Cell, string Line, string[] Sounds)>();
+        var shots = new Queue<float>(new[] { .5f, 1.5f, 1.8f, 2.5f, 3.5f });
+        while (Exists("m_rimgVocal"))
+        {
+            float at = Time.unscaledTime - start;
+            Assert.That(at, Is.LessThan(6), "副歌演完自动取景");
+            var center = DanceCell().center;
+            frames.Add((at, (center.x > .5f ? 1 : 0) + (center.y < .5f ? 2 : 0), Exists("m_textSceneLine") ? Shown("m_textSceneLine") : "",
+                Object.FindObjectsOfType<AudioSource>().Where(source => source.isPlaying && source.clip != null).Select(source => source.clip.name).ToArray()));
+            if (Shooting && shots.Count > 0 && at >= shots.Peek())
+                yield return run.Shot($"chorus{shots.Dequeue():0.0}", "m_btnStarSkip");
+            yield return null;
+        }
+        Assert.That(frames.Last().At, Is.GreaterThan(4.7f), "副歌演满 5 秒");
+
+        // 换格前后各留 0.05 秒，免得卡在换格那一帧。
+        void Holds(float from, float to, int cell, int move)
+        {
+            var part = frames.Where(frame => frame.At > from + .05f && frame.At < to - .05f).ToArray();
+            Assert.That(part, Is.Not.Empty, $"{from}～{to} 秒有画面");
+            Assert.That(part.Select(frame => frame.Cell).Distinct(), Is.EqualTo(new[] { cell }), $"{from}～{to} 秒是第 {cell + 1} 格");
+            string name = move < 0 ? "" : $"0{move + 1}   {G.R(StarScheduleUI.TEXT_MOVE + move)}";
+            Assert.That(part.Select(frame => frame.Line).Distinct(), Is.EqualTo(new[] { name }), $"{from}～{to} 秒的动作名");
+        }
+        Holds(0, 1, 0, 0);
+        Holds(1, 1.65f, 1, 1);
+        Holds(1.65f, 2, 3, 1);
+        Holds(2, 3, 2, 2);
+        Holds(3, 4.7f, 2, -1);
+        Assert.That(frames.First(frame => frame.Sounds.Contains(confetti)).At, Is.InRange(1.6f, 1.95f), "落彩带的声音");
+        Assert.That(frames.Any(frame => new[] { cheer, confetti, reach }.All(frame.Sounds.Contains)), Is.True, "欢呼、彩带和第三个动作同时响");
+        Assert.That(frames.Last(frame => frame.Sounds.Contains(cheer)).At, Is.GreaterThan(2.2f), "欢呼没有被后面的声音截断");
+    }
+
+    /// <summary>设计坐标 <paramref name="from"/>～<paramref name="to"/> 这一横带里接近 <paramref name="light"/> 的像素数，只用于 1080×2400。</summary>
+    private static int LitPixels(Texture2D image, int from, int to, Color light) =>
+        image.GetPixels(0, 2400 - to, 1080, to - from).Count(pixel => Vector4.Distance(pixel, light) < .12f);
 
     private static Rect SpansScreen(ScheduleRun run, string name)
     {
@@ -200,6 +325,9 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(SignedImage("m_rimgThumb5"), Is.EqualTo(run.Print), "第 6 格是演唱会合影");
         yield return PressStar("m_btnAlbumSlot5");
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo("NO.006"));
+        Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是同一张");
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
+        yield return PressStar("m_btnStarAction");
+        Assert.That(File.ReadAllBytes(Directory.GetFiles(run.Export, "*.png").Single()), Is.EqualTo(run.Print), "导出的是同一张");
     }
 }

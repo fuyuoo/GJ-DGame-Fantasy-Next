@@ -22,8 +22,9 @@ namespace GameLogic
         // 第 5、6 天每帧自己铺背景、标题区和遮罩，不走前四天的布局。
         bool OwnsFrame => IsFanMeeting || IsEncore;
         StarLights.ShowFrame m_frame;
-        float m_hintStart, m_presetStart;
-        bool m_cued, m_paper;
+        // m_cuedTo：阶段内这一刻之前该响的都响过了，见 Cue。
+        float m_hintStart, m_presetStart, m_cuedTo;
+        bool m_paper;
 
         private partial void OnClickStarPresetBtn() => SignForMe();
 
@@ -32,7 +33,6 @@ namespace GameLogic
         {
             bool show = m_view == StarView.Show;
             m_frame = new StarLights.ShowFrame { Stage = m_stage.Value, Header = show };
-            m_cued = false;
             m_btnStarSkip.gameObject.SetActive(skippable);
             if (m_stage != Stage.Selfie) ReleaseSelfie();
             m_imgScene.color = Color.white;
@@ -146,12 +146,10 @@ namespace GameLogic
             FrameImage(m_imgScene, 540, 1200, 2400 * zoom * size.x / size.y);
         }
 
-        // 进入镜头后到点响一次。
+        // 进入镜头后到点响一次，同一镜头可以有几个时刻。
         void Cue(float at, int sound)
         {
-            if (m_cued || m_seconds < at) return;
-            m_cued = true;
-            Sound(sound);
+            if (m_cuedTo < at && m_seconds >= at) Overlay(sound);
         }
 
         void StyleLine(int size, bool bubble)

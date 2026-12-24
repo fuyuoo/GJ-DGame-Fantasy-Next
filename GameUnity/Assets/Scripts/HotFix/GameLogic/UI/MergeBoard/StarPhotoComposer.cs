@@ -81,7 +81,8 @@ namespace GameLogic
                         // 生活照使用原底片，不在饮料上叠加首演星棒。
                         break;
                     case MergeScheduleTemplate.EncoreConcert:
-                        // 观众席和应援棒的着色由 #567 接上。
+                        int shade = row.Choices.IndexOf(option);
+                        StarEncorePrint.Apply(output, Hue(row.Tones[shade]), Hue(row.Lights[shade]));
                         break;
                     default: throw new System.IO.InvalidDataException("Unknown photo template " + row.Template);
                 }

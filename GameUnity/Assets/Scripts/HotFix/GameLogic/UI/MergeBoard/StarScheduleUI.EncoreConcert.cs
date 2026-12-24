@@ -5,22 +5,24 @@ using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
-    // 人气爆棚演唱会：训练室跟三拍 → 侧台选应援棒颜色 → 点亮 → 副歌 → 取景。坐标和时刻取自策划版 performance.js 的 training、sideStage。
+    // 人气爆棚演唱会：训练室跟三拍 → 侧台选应援棒颜色 → 点亮 → 副歌 → 取景。坐标和时刻取自策划版 performance.js 的 training、sideStage、lightShow、chorus。
     public partial class StarScheduleUI
     {
         private const int BEATS = 3;
         // 三个动作的名字和声音，各自连号。
-        private const int TEXT_MOVE = 51000755;
+        internal const int TEXT_MOVE = 51000755;
         private const int SOUND_MOVE = 1100265;
         private const int SOUND_TICK = 1100264;
         private const int SOUND_PASS = 1100268;
+        private const int SOUND_CONFETTI = 1100275;
 
         bool IsEncore => m_row.Template == MergeScheduleTemplate.EncoreConcert;
         StarLights.EncoreFrame m_encore;
         Color[] m_deeps;
         bool m_picked, m_passed;
-        int m_ticks;
-        float m_hitAt;
+        // m_step：点亮到了第几段、副歌到了第几个动作，变了才换文字。
+        int m_ticks, m_step;
+        float m_hitAt, m_encoreFlash;
 
         (Button Button, Text Label)[] Options => new[]
             { (m_btnTone0, m_textTone0), (m_btnTone1, m_textTone1), (m_btnTone2, m_textTone2) };
@@ -42,8 +44,13 @@ namespace GameLogic
                     m_data.Draft.RememberWings(m_picked ? m_row.Choices[m_choice] : 0, false);
                     ShowColors();
                     break;
+                case Stage.LightUp:
+                    m_step = 0;
+                    break;
                 case Stage.Chorus:
-                    OpenGrid(m_current);
+                    if (!OpenGrid(m_current)) return;
+                    m_step = -1;
+                    Overlay(SOUND_MOVE);
                     break;
                 case Stage.Selfie:
                     if (FrameSelfie()) PlaceSelfie();
@@ -66,15 +73,8 @@ namespace GameLogic
                     m_imgCast.rectTransform.sizeDelta = size;
                     m_imgCast.rectTransform.anchoredPosition = Vector2.up * (1200 - m_encore.FanTop - size.y * .5f);
                     break;
-                // 点亮和副歌先放静态画面，动作与灯海由 #567 接上。
-                case Stage.LightUp:
-                    CoverScene(1.05f);
-                    Cast(540, 950, 1040);
-                    break;
-                case Stage.Chorus:
-                    CoverScene(1.04f);
-                    ShowCell(0, 1080);
-                    break;
+                case Stage.LightUp: DrawLightUp(t); break;
+                case Stage.Chorus: DrawChorus(t); break;
                 case Stage.Selfie: DrawSelfie(t); break;
                 case Stage.Result: DrawSettlement(); break;
             }
@@ -111,6 +111,49 @@ namespace GameLogic
                 m_passed = true;
                 Overlay(SOUND_PASS);
             }
+        }
+
+        // 灯海由近到远分三段亮起，三人随后从暗场进入追光；最后闪白接副歌。
+        void DrawLightUp(float t)
+        {
+            CoverScene(1.05f);
+            m_encore.Age = t;
+            float lit = StarLights.Ease(1.43f, 2.29f, t), zoom = 1 + .08f * lit, bright = Mathf.Min(1, .15f + .95f * lit);
+            Cast(540, 1188 - 238 * zoom, 1040 * zoom);
+            m_imgCast.color = new Color(bright, bright, bright);
+            // 三段的进度文字在文本表里连号。
+            int zone = Mathf.Min(2, (int)(t / StarLights.ZONE_DELAY));
+            if (zone != m_step)
+            {
+                m_step = zone;
+                m_textSceneCaption.text = ShotText(m_current.CaptionTextId + zone);
+            }
+            Cue(.8f, m_row.Tunes[m_choice]);
+            Cue(1.6f, m_row.Tunes[m_choice]);
+            m_encoreFlash = .75f * StarLights.Ease(2.72f, 3, t);
+        }
+
+        // 三个动作按 0、1、2 秒换格，第三个动作前插入第 4 格的主唱特写。
+        void DrawChorus(float t)
+        {
+            CoverScene(1.04f);
+            m_encore.Age = t;
+            if (t < 1) ShowCell(0, 1100 - 20 * StarLights.Ease(0, .85f, t));
+            else if (t < 1.65f) ShowCell(1, 1100 - 20 * StarLights.Ease(1, 1.85f, t));
+            else if (t < 2) ShowCell(3, 1110);
+            else ShowCell(2, 1080 + 16 * StarLights.Ease(2.12f, 5, t));
+            int move = Mathf.Min(BEATS, (int)t);
+            if (move != m_step)
+            {
+                m_step = move;
+                // 屏幕更宽时画面放大，动作名跟着画面下边走，不压在人物脚上。
+                if (move < BEATS) Say($"0{move + 1}   {G.R(TEXT_MOVE + move)}", m_frame.Top + m_frame.Height + 160);
+                else Tell("", 1680);
+            }
+            Cue(1, SOUND_MOVE + 1);
+            Cue(StarLights.CONFETTI_START, SOUND_CONFETTI);
+            Cue(2, SOUND_MOVE + 2);
+            m_encoreFlash = .72f * Mathf.Max(0, 1 - 6 * t, 1 - 8 * Mathf.Abs(t - 2));
         }
 
         // 2×2 四格图铺成横贯屏幕的主画面。
@@ -168,7 +211,7 @@ namespace GameLogic
         void HitBeat(int index)
         {
             if (!m_encore.Open || index != m_encore.Beat) return;
-            Sound(SOUND_MOVE + index);
+            Overlay(SOUND_MOVE + index);
             m_encore.Beat++;
             m_hitAt = m_clock;
             ShowBeats();

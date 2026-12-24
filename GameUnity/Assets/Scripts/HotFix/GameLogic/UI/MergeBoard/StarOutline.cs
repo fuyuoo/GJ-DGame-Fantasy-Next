@@ -40,5 +40,28 @@ namespace GameLogic
             if (points[0] == points[points.Count - 1]) points.RemoveAt(points.Count - 1);
             return points.ToArray();
         }
+
+        /// <summary>第 <paramref name="y"/> 行各像素被多边形盖住的比例，写进 <paramref name="cover"/>；<paramref name="hits"/> 是反复使用的缓冲。</summary>
+        internal static void Cover(Vector2[] outline, int y, float[] cover, List<float> hits)
+        {
+            System.Array.Clear(cover, 0, cover.Length);
+            // 每行四条子扫描线，边缘不起锯齿。
+            for (int sub = 0; sub < 4; sub++)
+            {
+                float line = y + (sub + .5f) / 4;
+                hits.Clear();
+                var a = outline[outline.Length - 1];
+                foreach (var b in outline)
+                {
+                    if ((a.y > line) != (b.y > line)) hits.Add(a.x + (b.x - a.x) * (line - a.y) / (b.y - a.y));
+                    a = b;
+                }
+                hits.Sort();
+                for (int i = 1; i < hits.Count; i += 2)
+                    // 贴着图边的直线折点会有极小误差，不出图。
+                    for (int x = Mathf.Max(0, Mathf.FloorToInt(hits[i - 1])); x < hits[i] && x < cover.Length; x++)
+                        cover[x] += .25f * (Mathf.Min(x + 1, hits[i]) - Mathf.Max(x, hits[i - 1]));
+            }
+        }
     }
 }

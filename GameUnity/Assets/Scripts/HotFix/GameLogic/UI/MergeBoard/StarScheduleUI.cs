@@ -52,7 +52,8 @@ namespace GameLogic
         // 画面实际可见范围，单位为 1080 × 2400 设计坐标。按钮仍在安全构图内。
         Vector2 m_windowSize, m_viewSize, m_sceneOrigin;
         Color[] m_tones, m_lights;
-        AudioSourceAgent m_music, m_sound, m_clink;
+        AudioSourceAgent m_music, m_sound;
+        readonly List<AudioSourceAgent> m_overlays = new();
         int m_musicId;
         Texture2D m_photo;
         int m_choice, m_albumSchedule;
@@ -201,20 +202,37 @@ namespace GameLogic
             m_music?.Stop();
             m_musicId = id;
             m_music = SoundConfigMgr.Instance.Play(id, DGame.AudioType.Music, false, false);
-            if (m_music != null) m_music.IsLoop = true;
+            // 点亮和副歌合起来正好一遍配乐，不循环。
+            if (m_music != null) m_music.IsLoop = m_stage is not (Stage.LightUp or Stage.Chorus);
         }
 
         void Sound(int id)
         {
             m_sound?.Stop();
-            m_sound = id == 0 ? null : SoundConfigMgr.Instance.Play(id, DGame.AudioType.UISound, false, false);
+            m_sound = null;
+            if (id != 0) m_sound = Effect(id);
         }
 
-        // 和 Sound 叠播，不截断前一个音效。
+        // 和其他音效叠播，互不截断。
         void Overlay(int id)
         {
-            m_clink?.Stop();
-            m_clink = SoundConfigMgr.Instance.Play(id, DGame.AudioType.UISound, false, false);
+            var agent = Effect(id);
+            if (agent != null) m_overlays.Add(agent);
+        }
+
+        AudioSourceAgent Effect(int id)
+        {
+            var agent = SoundConfigMgr.Instance.Play(id, DGame.AudioType.UISound, false, false);
+            // 声道播完会接着给别的音效用，之前的登记随之作废，免得停旧的时候停掉新的。
+            if (agent == m_sound) m_sound = null;
+            m_overlays.Remove(agent);
+            return agent;
+        }
+
+        void StopOverlays()
+        {
+            foreach (var agent in m_overlays) agent.Stop();
+            m_overlays.Clear();
         }
 
         void Enter(Stage stage, StarView view = StarView.Show)
@@ -223,7 +241,7 @@ namespace GameLogic
             m_imgDiaryCollected.gameObject.SetActive(false);
             m_stage = stage;
             m_view = view;
-            m_seconds = 0;
+            m_seconds = m_cuedTo = 0;
             var shot = m_current = Shot(stage);
             bool grid = view == StarView.Grid, album = view == StarView.Album;
             m_goStarGrid.SetActive(grid);
@@ -231,6 +249,7 @@ namespace GameLogic
             m_btnStarExit.gameObject.SetActive(view != StarView.Show);
             Music(stage == Stage.Camera ? Shot(Stage.Result).Music : shot.Music);
             m_shimmer = false;
+            if (OwnsFrame) StopOverlays();
             Sound(grid ? 1100062 : album ? 1100208 : stage switch
             {
                 Stage.Result => 0,
@@ -443,7 +462,9 @@ namespace GameLogic
             }
             // 见面会和演唱会开场从暖白里露出来。
             m_imgStarFlash.color = stage is Stage.Welcome or Stage.Training ? new Color(1, .96f, .875f, 1 - Mathf.SmoothStep(0, 1, t / .36f))
+                : stage is Stage.LightUp or Stage.Chorus ? new Color(1, 1, 1, m_encoreFlash)
                 : new Color(1, .97f, 1, Mathf.Clamp01(m_flash * 8));
+            m_cuedTo = t;
         }
 
         // 演员图按设计坐标的中心和宽度放，不铺屏。
@@ -812,7 +833,7 @@ namespace GameLogic
             ReleaseMirror();
             m_music?.Stop();
             m_sound?.Stop();
-            m_clink?.Stop();
+            StopOverlays();
             if (m_cafe != null)
             {
                 UnityEngine.Object.Destroy(m_cafe.texture);
