@@ -139,9 +139,9 @@
     "Id": 14,
     "X": 1,
     "Y": 4,
-    "PieceId": 307,
+    "PieceId": 303,
     "State": 5,
-    "UnlockDay": 7,
+    "UnlockDay": 5,
     "Rewards": [],
     "RewardIcon": ""
   },
@@ -151,7 +151,7 @@
     "Y": 5,
     "PieceId": 306,
     "State": 5,
-    "UnlockDay": 7,
+    "UnlockDay": 5,
     "Rewards": [],
     "RewardIcon": ""
   },
@@ -523,7 +523,7 @@
     "Id": 50,
     "X": 5,
     "Y": 4,
-    "PieceId": 306,
+    "PieceId": 903,
     "State": 5,
     "UnlockDay": 2,
     "Rewards": [],
@@ -563,7 +563,7 @@
     "Id": 54,
     "X": 5,
     "Y": 8,
-    "PieceId": 1304,
+    "PieceId": 307,
     "State": 7,
     "UnlockDay": 0,
     "Rewards": [

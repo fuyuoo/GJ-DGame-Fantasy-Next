@@ -47,8 +47,10 @@ try
         : OrderPlaythrough.Play(rules, opening, fixedTime: fromState);
     actual = Run(expected?.Input ?? SampleInput(rules, opening), rules, playthrough) with
     {
-        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(), .. ScheduleCases.Run(),
-            .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run()],
+        RuleCases = [.. RuleCases.Run(), .. ProductionCases.Run(), .. DisposalCases.Run(rules), .. OrderCases.Run(),
+            .. OrderRuleCases.Run(), .. ScheduleCases.Run(), .. FinalDayCases.Run(), .. TeachingCases.Run(),
+            .. AutoEmitterCases.Run(rules), .. ShopCases.Run(), .. ShelfCases.Run(rules),
+            .. PlannerParityCases.Run()],
         ConfigurationCases = ConfigurationCases.Run(LoadTable)
     };
 }
@@ -83,7 +85,7 @@ return difference == null ? 0 : 1;
 // 之后是生产指令：继续合成直到棋盘上有手动发射器（最多 8 步），点它 3 次，再各提交一条其余生产指令；
 // 正式配置下这几条会被拒绝（没在充能、不是资源棋子、不是气泡、仓里没有），用来核对每种指令在各端得到同一结果。
 // 然后用 GM 指令摆出自动发射器走一遍自动补位（成功一条、NothingToEmit 一条），
-// 再用 GM 指令生成一个气泡和一件临时奖励仓棋子，走通释放、收取、领取，然后买两次体力（免费一次、付费一次）。
+// 再用 GM 指令生成两个气泡和一件临时奖励仓棋子，走通戳破、释放、收取、领取，然后买两次体力（免费一次、付费一次）。
 static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 {
     long time = opening.State.LogicalTime;
@@ -121,7 +123,7 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
              })
         Add(command);
 
-    // 正式数据下气泡、资源棋子和临时奖励仓难以自然到达：用 GM 指令摆出来，再走一遍释放、收取、领取的成功路径。
+    // 正式数据下气泡、资源棋子和临时奖励仓难以自然到达：用 GM 指令摆出来，再走一遍戳破、释放、收取、领取的成功路径。
     int resource = rules.Pieces.Values.Where(piece => piece.Kind == PieceKind.Resource &&
         piece.ResourceType == RewardType.Stamina).Min(piece => piece.Id);
     // 点完发射器棋盘可能是满的，先合成一次腾出空格。
@@ -185,7 +187,8 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
 
     foreach (var command in new[]
              {
-                 MergeCommand.GmPutPiece(empty, resource, 600), MergeCommand.ReleaseBubble(empty),
+                 MergeCommand.GmPutPiece(empty, resource, 1), MergeCommand.PopBubble(empty),
+                 MergeCommand.GmPutPiece(empty, resource, 1), MergeCommand.ReleaseBubble(empty),
                  MergeCommand.CollectResource(empty), MergeCommand.GmStoreReward(resource),
                  MergeCommand.ClaimReward(resource)
              })
@@ -216,16 +219,16 @@ static ReplayInput SampleInput(MergeRules rules, MergeGame opening)
     // 订单与换天：用 GM 指令在腾出的那一格摆出第 1 天每单要的棋子（每单最后一个留在棋盘，其余入包），逐单交付后领取日奖励；
     // 换天后再交付第 1 天的订单、再领取一次，两条都被拒绝。结束时是第 2 天。
     var firstDay = rules.Days[MergeGame.FirstDay - 1];
-    foreach (var order in firstDay.OrderIds.Select(id => rules.Orders[id]))
+    foreach (int orderId in firstDay.OrderIds)
     {
-        var needed = order.Requirements.SelectMany(need => Enumerable.Repeat(need.PieceId, need.Count)).ToArray();
+        var needed = MergeOrders.Needs(rules, game.State, orderId).SelectMany(need => Enumerable.Repeat(need.PieceId, need.Count)).ToArray();
         for (int i = 0; i < needed.Length; i++)
         {
             Add(MergeCommand.GmPutPiece(empty, needed[i], 0));
             if (i < needed.Length - 1)
                 Add(MergeCommand.StoreToBag(empty));
         }
-        Add(MergeCommand.DeliverOrder(order.Id));
+        Add(MergeCommand.DeliverOrder(orderId));
     }
     if (rules.Schedules.TryGetValue(firstDay.Day, out var schedule))
         Add(MergeCommand.RecordSchedulePhoto(firstDay.Day, schedule.Choices[0]));
@@ -413,7 +416,7 @@ static string MetricsText(ReplayMetrics metrics) =>
 
 /// <param name="Initial">执行指令前的状态，由输入的存档字节恢复。</param>
 /// <param name="RuleCases">受控配置的棋盘规则固定用例，每次运行都执行。</param>
-/// <param name="Playthrough">正式配置上的前 3 天脚本试玩，每次运行都执行；<c>--from-state</c> 时是固定时间变体。</param>
+/// <param name="Playthrough">正式配置上的 6 天脚本试玩，每次运行都执行；<c>--from-state</c> 时是固定时间变体。</param>
 sealed record ReplayReport(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
     ReplayMetrics Metrics, FixedCase[] RuleCases, FixedCase[] ConfigurationCases, PlaythroughReport Playthrough,
     string? FirstDifference = null);

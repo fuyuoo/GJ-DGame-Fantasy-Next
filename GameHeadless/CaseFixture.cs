@@ -12,20 +12,22 @@ internal static class CaseFixture
 
     /// <summary>
     /// 受控的杂项表。默认值：体力上限、开局体力、金币、钻石各 100，体力 120 秒恢复 1 点；手动发射器每件耗 1 体力，自动发射器不耗；
-    /// 气泡过期变棋子 1；气泡释放和跳过充能的价格序列都是 [0]，跳过充能最低 1 钻石；背包初始 1 格、上限 1 格；指令时间容差 10 秒。
+    /// 跳过充能的价格序列是 [0]，最低 1 钻石；背包初始 1 格、上限 1 格；指令时间容差 10 秒；
+    /// 同时在场 5 单，订单金币单价和戳破气泡金币都是 1，没有教学合成和首件固定。
     /// 用例只写与默认值不同的项。
     /// </summary>
     public static MergeSettings Settings(int staminaMax = 100, int staminaRecoverSeconds = 120, int emitterStaminaCost = 1,
         int autoEmitterStaminaCost = 0, int initialStamina = 100, int initialGold = 100, int initialDiamond = 100,
-        int bubbleExpirePieceId = 1, int[]? bubbleReleasePrices = null, int[]? skipChargePrices = null,
-        int skipChargeMinPrice = 1, int backpackInitialSlots = 1, int backpackMaxSlots = 1,
-        int commandTimeToleranceSeconds = 10) =>
+        int[]? skipChargePrices = null, int skipChargeMinPrice = 1, int backpackInitialSlots = 1, int backpackMaxSlots = 1,
+        int commandTimeToleranceSeconds = 10, int activeOrderLimit = 5, int orderGoldPerLevelOne = 1, int bubblePopGold = 1,
+        OpeningMerge[]? openingMerges = null, FirstEmission? firstEmission = null) =>
         new(staminaMax: staminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: emitterStaminaCost,
             autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: initialGold,
-            initialDiamond: initialDiamond, bubbleExpirePieceId: bubbleExpirePieceId,
-            bubbleReleasePrices: bubbleReleasePrices ?? [0], skipChargePrices: skipChargePrices ?? [0],
+            initialDiamond: initialDiamond, skipChargePrices: skipChargePrices ?? [0],
             skipChargeMinPrice: skipChargeMinPrice, backpackInitialSlots: backpackInitialSlots,
-            backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds);
+            backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds,
+            activeOrderLimit: activeOrderLimit, orderGoldPerLevelOne: orderGoldPerLevelOne, bubblePopGold: bubblePopGold,
+            openingMerges: openingMerges ?? [], firstEmission: firstEmission);
 
     /// <summary>默认货架解锁经营日：大于任何自建夹具的经营日数，货架走不到，兜底池可以留空。</summary>
     public const int ShelfLockedDay = 99;
@@ -81,7 +83,7 @@ internal static class CaseFixture
         }).ToArray();
 
     /// <summary>不关心订单的用例共用的最小订单表和日奖励表：第 1 天只有一单，要 1 个棋子 1。</summary>
-    public static MergeOrder[] Orders() => [new(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])];
+    public static MergeOrder[] Orders() => [new(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Diamond, 0, 10)])];
 
     public static MergeDay[] Days() => [new(1, [], [1])];
 
@@ -100,10 +102,10 @@ internal static class CaseFixture
 
     /// <summary>
     /// 存档的副本，其中一个字段改成 <paramref name="value"/>，用来摆出坏存档或指令到不了的局面。
-    /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单完成情况用 <paramref name="index"/> 选第几个。
+    /// <paramref name="state"/> 是存这份档时的状态，用来算末尾各字段的位置；背包棋子和订单用 <paramref name="index"/> 选第几个。
     /// 存档布局（<c>MergeState.Write</c>）只在这里出现。开头：宽 4 + 高 4 + 种子 4 + 逻辑时间 8 + 经营日 4 + 体力 4 + 金币 4。
     /// 末尾往回：货架 6 格各 12（棋子 4、剩余可买数 4、首购折扣 4）、付费刷新次数 4、所属刷新点 8、货架版本 4、
-    /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、可领取 1、各单是否完成各 1、订单数 4、扣回金币 4、
+    /// 体力阶梯所属业务日 8、体力阶梯位置 4、体力已用免费次数 4、首件固定已用 1、全部完成 1、可领取 1、各单各 5（是否完成 1、可变需求棋子 4）、订单数 4、扣回金币 4、
     /// 撤销原格 4、撤销棋子 4、背包棋子各 4、背包棋子数 4、已解锁格数 4。业务日与刷新点是 8 字节整数，其余整数 4 字节。
     /// 货架格用 <paramref name="index"/> 选第几格。
     /// </summary>
@@ -111,7 +113,7 @@ internal static class CaseFixture
     {
         int at = Offset(saved, state, field, index);
         var bytes = (byte[])saved.Clone();
-        if (field is SavedField.OrderDone or SavedField.DayRewardReady)
+        if (field is SavedField.OrderDone or SavedField.DayRewardReady or SavedField.AllDaysCompleted or SavedField.FirstEmissionUsed)
             bytes[at] = (byte)value;
         else if (field is SavedField.StaminaPriceDay or SavedField.ShelfRefreshPoint)
             BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(at), value);
@@ -123,11 +125,11 @@ internal static class CaseFixture
     /// <summary>
     /// 存档的副本，照片段换成 <paramref name="photos"/>（经营日、选项、笔迹），用来摆出指令到不了的照片记录。
     /// 照片段在临时奖励仓之前：照片数 4，每张经营日 4、选项 4、笔迹长度 4 加笔迹字节；
-    /// 之后依次是奖励仓棋子数 4、各棋子 4、气泡释放次数 4、跳过充能次数 4、已解锁格数（见 <see cref="Changed"/>）。
+    /// 之后依次是奖励仓棋子数 4、各棋子 4、跳过充能次数 4、已解锁格数（见 <see cref="Changed"/>）。
     /// </summary>
     public static byte[] WithPhotos(byte[] saved, IMergeQuery state, IEnumerable<(int Day, int Choice, ScheduleInk? Ink)> photos)
     {
-        int end = Offset(saved, state, SavedField.BackpackCapacity) - 12 - 4 * state.RewardDepot.Count;
+        int end = Offset(saved, state, SavedField.BackpackCapacity) - 8 - 4 * state.RewardDepot.Count;
         int start = end - 4 - state.Photos.Sum(photo => 12 + (photo.Ink?.Copy().Length ?? 0));
         using var buffer = new MemoryStream();
         using (var writer = new BinaryWriter(buffer))
@@ -148,6 +150,32 @@ internal static class CaseFixture
         return buffer.ToArray();
     }
 
+    /// <summary>
+    /// 存档的副本，换成经营日 <paramref name="day"/> 的订单（是否完成、可变需求棋子），用来直接摆出某一天的局面；
+    /// 全部完成时标记为可领取，所以只用于当天没有日程的配置。其余字段不变。
+    /// </summary>
+    public static byte[] WithOrders(byte[] saved, IMergeQuery state, int day, IReadOnlyCollection<(bool Done, int FirstNeed)> orders)
+    {
+        int start = Offset(saved, state, SavedField.OrderCount);
+        int end = Offset(saved, state, SavedField.DayRewardReady);
+        using var buffer = new MemoryStream();
+        using (var writer = new BinaryWriter(buffer))
+        {
+            writer.Write(saved, 0, start);
+            writer.Write(orders.Count);
+            foreach (var (done, firstNeed) in orders)
+            {
+                writer.Write(done);
+                writer.Write(firstNeed);
+            }
+            writer.Write(orders.All(order => order.Done));
+            writer.Write(saved, end + 1, saved.Length - end - 1);
+        }
+        byte[] bytes = buffer.ToArray();
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(Offset(saved, state, SavedField.Day)), day);
+        return bytes;
+    }
+
     private static int Offset(byte[] saved, IMergeQuery state, SavedField field, int index = 0)
     {
         int shelfSlots = saved.Length - 12 * MergeShopSettings.ShelfSlots;
@@ -156,8 +184,8 @@ internal static class CaseFixture
         int revision = refreshPoint - 4;
         int priceDay = revision - 8;
         int freeUsed = priceDay - 8;
-        int ready = freeUsed - 1;
-        int orderCount = ready - state.OrderDone.Count - 4;
+        int ready = freeUsed - 3;
+        int orderCount = ready - 5 * state.OrderDone.Count - 4;
         int undoPiece = orderCount - 12;
         int backpack = undoPiece - 4 * state.Backpack.Count;
         return field switch
@@ -170,8 +198,11 @@ internal static class CaseFixture
             SavedField.UndoCell => undoPiece + 4,
             SavedField.UndoGold => undoPiece + 8,
             SavedField.OrderCount => orderCount,
-            SavedField.OrderDone => orderCount + 4 + index,
+            SavedField.OrderDone => orderCount + 4 + 5 * index,
+            SavedField.OrderFirstNeed => orderCount + 4 + 5 * index + 1,
             SavedField.DayRewardReady => ready,
+            SavedField.AllDaysCompleted => ready + 1,
+            SavedField.FirstEmissionUsed => ready + 2,
             SavedField.StaminaFreeUsed => freeUsed,
             SavedField.StaminaPriceTier => freeUsed + 4,
             SavedField.StaminaPriceDay => priceDay,
@@ -187,13 +218,13 @@ internal static class CaseFixture
 }
 
 /// <summary>
-/// 固定用例会改的存档字段。完成情况和可领取标记是 1 字节的真假值（传 0 或 1），体力阶梯所属业务日与货架所属刷新点是 8 字节整数，
+/// 固定用例会改的存档字段。完成情况、可领取、全部完成和首件固定标记是 1 字节的真假值（传 0 或 1），体力阶梯所属业务日与货架所属刷新点是 8 字节整数，
 /// 其余是 4 字节整数。
 /// </summary>
 internal enum SavedField
 {
-    Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, DayRewardReady,
-    StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay, ShelfRevision, ShelfRefreshPoint, ShelfPaidRefreshes, ShelfPiece,
+    Day, Gold, BackpackCapacity, BackpackPiece, UndoPiece, UndoCell, UndoGold, OrderCount, OrderDone, OrderFirstNeed, DayRewardReady,
+    AllDaysCompleted, FirstEmissionUsed, StaminaFreeUsed, StaminaPriceTier, StaminaPriceDay, ShelfRevision, ShelfRefreshPoint, ShelfPaidRefreshes, ShelfPiece,
     ShelfRemaining, ShelfFirstDiscount
 }
 

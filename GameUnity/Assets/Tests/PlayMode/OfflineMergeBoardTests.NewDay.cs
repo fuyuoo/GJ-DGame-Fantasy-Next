@@ -103,6 +103,11 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return OnOrderRulesBoard(PausingDuringTheNewDayPopupSteps);
         yield return OnOrderRulesBoard(ClosingTheBoardDuringTheNewDayPopupSteps);
+        // 前两段刚用过弹窗预制体，资源池默认留 60 秒（或满 64 个才提前淘汰），再请求会当帧加载完，“还在加载”就不成立：先卸掉它。
+        // 资源模块的接口不返回句柄，它排的卸载先执行；自己再排一次，等它完成就都卸完了。
+        GameModule.ResourceModule.UnloadUnusedAssets();
+        var unload = YooAsset.YooAssets.GetPackage(GameModule.ResourceModule.DefaultPackageName).UnloadUnusedAssetsAsync();
+        yield return WaitFor(() => unload.IsDone, "卸掉弹窗预制体");
         yield return OnOrderRulesBoard(PausingWhileTheNewDayPopupLoadsSteps);
     }
 

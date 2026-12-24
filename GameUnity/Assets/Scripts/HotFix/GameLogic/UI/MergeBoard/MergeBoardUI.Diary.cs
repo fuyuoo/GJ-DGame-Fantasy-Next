@@ -172,17 +172,10 @@ namespace GameLogic
 
         private partial void OnClickStarAlbumBtn()
         {
-            if (!CanOpenStarAlbum())
+            if (!m_viewLogic.CanOpenAlbum)
                 return;
             OnClickDiaryDismissBtn();
             ShowSchedule(true);
-        }
-
-        private bool CanOpenStarAlbum()
-        {
-            var session = m_viewLogic.Session;
-            var state = session.State;
-            return session.PendingCount == 0 && state != null && state.Photos.Count > 0 && state.Photos[0].Day < state.Day;
         }
 
         private static bool ShowsDiaryPreview(MergeBoardViewData data) =>
@@ -203,7 +196,7 @@ namespace GameLogic
             m_rectDiaryPreviewPanel.localScale = Vector3.one * Mathf.Min(viewport.width / 1080f, viewport.height / 2150f);
             m_textDiaryPreviewTitle.text = G.R(TEXT_DIARY_PREVIEW);
             m_textDiaryPreviewDay.text = data.Day.ToString();
-            m_btnStarAlbum.gameObject.SetActive(CanOpenStarAlbum());
+            m_btnStarAlbum.gameObject.SetActive(m_viewLogic.CanOpenAlbum);
             m_textDiaryPreviewAlbum.text = G.R(TEXT_DIARY_ALBUM);
             m_textDiaryPreviewLine.text = G.R(TEXT_DIARY_REMAINING, data.ProgressTotal - data.ProgressDone);
             m_textDiaryPreviewProgress.text = $"{data.ProgressDone}/{data.ProgressTotal}";

@@ -51,7 +51,7 @@ public sealed partial class OfflineMergeBoardTests
         DeliverOrders(session, stop == ForwardStop.LastOrder ? orders.Count - 1 : orders.Count);
         if (stop != ForwardStop.LastOrder)
             return;
-        var last = rules.Orders[orders[orders.Count - 1]];
+        var last = CurrentOrder(session, orders[orders.Count - 1]);
         MakeRoom(session, last);
         Assert.That(session.State.OrderDone[orders.Count - 1], Is.False, "腾空格时没有交掉最后一单");
         PutOrderPieces(session, last);
@@ -63,7 +63,7 @@ public sealed partial class OfflineMergeBoardTests
         var ids = session.Rules.Days[session.State.Day - 1].OrderIds;
         for (int i = 0; i < count; i++)
         {
-            var order = session.Rules.Orders[ids[i]];
+            var order = CurrentOrder(session, ids[i]);
             if (!session.State.OrderDone[i])
                 MakeRoom(session, order);
             if (session.State.OrderDone[i])
@@ -271,7 +271,8 @@ public sealed partial class OfflineMergeBoardTests
                 .SelectMany(reward => Enumerable.Repeat(reward.PieceId, reward.Count)));
             yield return ClaimSchedule(run);
             state = run.Session.State;
-            Assert.That(state.Day, Is.EqualTo(day + 1));
+            bool final = day == run.Session.Rules.Days.Count;
+            Assert.That((state.Day, state.AllDaysCompleted), Is.EqualTo((final ? day : day + 1, final)), "领取后换天，最后一天为全部完成");
             Assert.That(state.Diamond, Is.EqualTo(diamonds + rewards.Where(reward => reward.Type == RewardType.Diamond)
                 .Sum(reward => reward.Count)), "领取后发日奖励的钻石");
             Assert.That(state.RewardDepot, Is.EqualTo(depot), "日奖励的棋子进临时奖励仓");
@@ -374,6 +375,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 在结算点领取：窗口关闭，领取表现按倍速走；新一天弹窗写次日的日程预告（次日没有日程时写订单数），跳过后订单区换成次日的底图。
+    /// 最后一天领取后没有新一天弹窗。
     /// </summary>
     private static IEnumerator ClaimSchedule(ScheduleRun run)
     {
@@ -382,6 +384,12 @@ public sealed partial class OfflineMergeBoardTests
         var schedule = rules.Schedules.TryGetValue(next, out var rule) ? TbMergeScheduleConfig.DataMap[rule.Id] : null;
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "领取后日程窗口关闭");
+        if (run.Day == rules.Days.Count)
+        {
+            yield return AtChainSpeed(WaitForPresentation(run.Session));
+            Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "最后一天领取后没有新一天弹窗");
+            yield break;
+        }
         yield return AtChainSpeed(WaitFor(() => Exists(nameof(MergeNewDayPopupUI)) && Exists("m_textAgendaTitle"),
             "领取表现播完后新一天弹窗写日程预告", 30));
         Assert.That(Shown("m_textAgendaTitle"), Is.EqualTo(G.R(MergeNewDayPopupUI.TEXT_AGENDA_TITLE, next,
@@ -476,24 +484,20 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "读档前后成片一致");
     }
 
-    // 相册：已领的第 1 天是同一张成片；未到的日子有日程写明星日程表的标题，没有日程写第几天。
+    // 相册：已领的第 1 天是同一张成片；未到的日子写明星日程表的标题。
     private static IEnumerator ConcertAlbum(ScheduleRun run)
     {
         var rules = run.Session.Rules;
         yield return OpenAlbum();
         AssertInSafeArea(run.Target, "m_btnStarExit");
-        void Upcoming(int slot, int day)
+        for (int day = 2; day <= rules.Days.Count; day++)
         {
-            Assert.That(Exists($"m_imgStarLock{slot}"), Is.True, $"第 {day} 天未到");
-            Assert.That(Shown($"m_textAlbumDay{slot}"), Is.EqualTo(rules.Schedules.TryGetValue(day, out var schedule)
-                ? G.R(TbMergeScheduleConfig.DataMap[schedule.Id].TitleTextId) : G.R(StarScheduleUI.TEXT_DAY, day)), $"第 {day} 天的预告");
+            Assert.That(Exists($"m_imgStarLock{day - 1}"), Is.True, $"第 {day} 天未到");
+            Assert.That(Shown($"m_textAlbumDay{day - 1}"),
+                Is.EqualTo(G.R(TbMergeScheduleConfig.DataMap[rules.Schedules[day].Id].TitleTextId)), $"第 {day} 天的预告");
         }
-        for (int day = 2; day <= StarScheduleUI.PageSize; day++)
-            Upcoming(day - 1, day);
-        Assert.That(rules.Days.Count, Is.GreaterThan(StarScheduleUI.PageSize), "相册不止一页");
-        yield return PressStar("m_btnStarNext");
-        Upcoming(0, StarScheduleUI.PageSize + 1);
-        yield return PressStar("m_btnStarPrev");
+        // 翻页和没有日程的日子在 StarAlbumComposingIsInterruptible 用多于一页的受控天数核对。
+        Assert.That(Exists("m_btnStarNext"), Is.EqualTo(rules.Days.Count > StarScheduleUI.PageSize), "天数超过一页才能翻页");
         yield return PressStar("m_btnAlbumSlot0");
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "相册里第 1 天是同一张成片");
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);

@@ -271,7 +271,7 @@ internal static class BoardSnapCases
         board.Session.CanSubmit = true;
         Check.Equal(3, Hover(3 * Size, source: 2), "恢复后提示");
 
-        // 逻辑时间走动可能让气泡到期，按新时间重判。
+        // 逻辑时间走动后按新时间重判。
         board.Session.LogicalTime += 1;
         Check.Equal(1, Judged(() => Check.Equal(3, Hover(3 * Size, source: 2), "时间走了一秒仍会合成")), "逻辑时间变了重新判定一次");
     }

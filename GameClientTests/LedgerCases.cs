@@ -293,7 +293,7 @@ internal static class LedgerCases
     /// </summary>
     private static void LedgerSendsOneInkPerBatch()
     {
-        MergeOrder Order(int id, int piece) => new(id, [new PieceCount(piece, 1)], [Gold(1)]);
+        MergeOrder Order(int id, int piece) => new(id, [new PieceCount(piece, 1)], []);
         var rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E",
             orders: [Order(101, Plain), Order(102, Other), Order(103, Other), Order(104, Plain)],
             days: [new(1, [], [101]), new(2, [], [102]), new(3, [], [103]), new(4, [], [104])],
@@ -414,8 +414,8 @@ internal static class LedgerCases
         }
 
         // 带笔迹的拍照原样写进文件、原样读出。
-        MergeOrder order = new(101, [new PieceCount(Plain, 1)], [Gold(1)]);
-        var rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E", orders: [order, new(102, [new PieceCount(Other, 1)], [Gold(1)])],
+        MergeOrder order = new(101, [new PieceCount(Plain, 1)], []);
+        var rules = Build(3, "5N 5N 0E 7N 7N 0E 0E 0E 0E", orders: [order, new(102, [new PieceCount(Other, 1)], [])],
             days: [new(1, [], [101]), new(2, [], [102])],
             schedules: [new(1, 1, [1], requiresInk: true)]);
         var (signed, signedServer) = Opened(rules);

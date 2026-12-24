@@ -256,22 +256,38 @@ public sealed partial class OfflineMergeBoardTests
         return new[] { new MergeDay(first.Day, rewards, first.OrderIds) }.Concat(production.Days.Skip(1)).ToArray();
     }
 
-    /// <summary>最后一个配置日（规则只有 1 天）：天数与进度照常显示，目标说明、奖励区和礼包按钮隐藏。</summary>
+    /// <summary>
+    /// 最后一个配置日（规则只有 1 天）：领取前弹窗照常显示目标说明、奖励区和礼包按钮；在奖励弹窗领取、表现播完后不弹新一天弹窗，
+    /// 进度弹窗的天数与进度照常，这三处隐藏。
+    /// </summary>
     [UnityTest]
-    public IEnumerator ProgressPopupOnTheLastDayHidesRewards() =>
-        Run(OnProgressPopupBoard(production => production.Days.Take(1).ToArray(), ProgressPopupOnTheLastDayHidesRewardsSteps));
+    public IEnumerator ProgressPopupHidesRewardsAfterTheFinalClaim() =>
+        Run(OnProgressPopupBoard(production => production.Days.Take(1).ToArray(), ProgressPopupHidesRewardsAfterTheFinalClaimSteps));
 
-    private static IEnumerator ProgressPopupOnTheLastDayHidesRewardsSteps(IMergeBoardSession session)
+    private static IEnumerator ProgressPopupHidesRewardsAfterTheFinalClaimSteps(IMergeBoardSession session)
     {
+        var rewardNodes = new[] { "m_textProgressGoal", "m_rectProgressRewards", "m_btnProgressPopupGift" };
         Assert.That(session.Rules.Days, Has.Count.EqualTo(1), "第 1 天就是最后一个配置日");
         yield return WaitForPresentation(session);
         yield return Click(Find("m_btnDay"));
         yield return WaitForProgressPopup();
+        foreach (var node in rewardNodes)
+            Assert.That(Exists(node), Is.True, $"领取前显示 {node}");
+        yield return Click(Find("m_btnCloseProgressPopup"));
+        yield return WaitFor(() => !Exists(nameof(MergeProgressPopupUI)), "进度弹窗关闭", 2);
+
+        yield return OpenClaimableRewardPopup(session);
+        yield return Click(Find("m_btnClaimReward"));
+        yield return WaitForIdle();
+        Assert.That(GameModule.UIModule.GetWindow<MergeNewDayPopupUI>(), Is.Null, "没有新一天弹窗");
+        yield return Click(Find("m_btnDay"));
+        yield return WaitForProgressPopup();
+        int total = session.Rules.Days[0].OrderIds.Count;
         Assert.That(ProgressPopupText("m_tmpProgressDay"), Is.EqualTo("1"), "天数");
-        Assert.That(Shown("m_textProgressPopup"), Is.EqualTo($"0/{session.Rules.Days[0].OrderIds.Count}"), "x/y");
+        Assert.That(Shown("m_textProgressPopup"), Is.EqualTo($"{total}/{total}"), "x/y");
         Assert.That(Exists("topdes_txt"), Is.True, "今日目标照常显示");
-        foreach (var node in new[] { "m_textProgressGoal", "m_rectProgressRewards", "m_btnProgressPopupGift" })
-            Assert.That(Exists(node), Is.False, $"最后一个配置日隐藏 {node}");
+        foreach (var node in rewardNodes)
+            Assert.That(Exists(node), Is.False, $"全部完成后隐藏 {node}");
         yield return CaptureSettled("progress-popup-last-day");
     }
 

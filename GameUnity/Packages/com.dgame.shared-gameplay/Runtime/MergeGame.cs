@@ -27,8 +27,6 @@ namespace DGame.SharedGameplay
         long StaminaAnchor { get; }
         /// <summary>临时奖励仓里的棋子 ID，按入仓顺序排列。</summary>
         IReadOnlyList<int> RewardDepot { get; }
-        /// <summary>已成功释放气泡的次数，决定下一次释放取价格序列的第几项。</summary>
-        int BubbleReleaseCount { get; }
         /// <summary>已成功跳过充能的次数，决定下一次跳过取价格序列的第几项。</summary>
         int SkipChargeCount { get; }
         /// <summary>普通背包已解锁的格数。</summary>
@@ -43,9 +41,15 @@ namespace DGame.SharedGameplay
         int UndoGold { get; }
         /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
         IReadOnlyList<bool> OrderDone { get; }
+        /// <summary>当天各单进入当天时定下的可变需求棋子，0 为需求固定；顺序同 <see cref="OrderDone"/>。当前需求用 <see cref="MergeOrders.Needs"/>。</summary>
+        IReadOnlyList<int> OrderFirstNeeds { get; }
         IReadOnlyList<SchedulePhoto> Photos { get; }
-        /// <summary>当天订单全部完成（有明星日程的经营日还须已拍下当天照片），可以领取日奖励；最后一个配置日始终为 false。</summary>
+        /// <summary>当天订单全部完成（有明星日程的经营日还须已拍下当天照片），可以领取日奖励。</summary>
         bool DayRewardReady { get; }
+        /// <summary>最后一个配置日的日奖励已领取：经营日停在这一天，不再有订单、日奖励和日程；棋盘、背包、体力和商城照常。</summary>
+        bool AllDaysCompleted { get; }
+        /// <summary>首件固定（<see cref="MergeSettings.FirstEmission"/>）已经用过。</summary>
+        bool FirstEmissionUsed { get; }
         /// <summary>商城体力商品已用掉的免费次数，永久累计，日重置不恢复。</summary>
         int StaminaFreeUsed { get; }
         /// <summary>商城体力商品的阶梯位置：下一次付费购买取阶梯价的第几项。</summary>
@@ -64,8 +68,6 @@ namespace DGame.SharedGameplay
         IReadOnlyList<int> ShelfRemaining { get; }
         /// <summary>货架每格的首购折扣（万分比），0 为不打折；买过一次后清零。</summary>
         IReadOnlyList<int> ShelfFirstDiscounts { get; }
-        /// <summary>气泡格的到期时间（Unix 秒）；不是气泡格为 0。</summary>
-        long BubbleEndTime(int cell);
         /// <summary>发射器每一层次数都用完时，最早恢复的那一层的恢复时间（Unix 秒）；还有可用次数或不是发射器为 0。</summary>
         long ChargeEndTime(int cell);
     }
@@ -74,7 +76,7 @@ namespace DGame.SharedGameplay
     public readonly struct MergeOrderProgress
     {
         /// <summary>
-        /// 每个需求项的棋子已有多少，顺序同订单的需求：棋盘上状态允许交付的格子加背包。
+        /// 每个需求项的棋子已有多少，顺序同订单的当前需求：棋盘上状态允许交付的格子加背包。
         /// 两个需求项是同一种棋子时，两项都是这种棋子的总数。
         /// </summary>
         public IReadOnlyList<int> Owned { get; }
@@ -145,8 +147,8 @@ namespace DGame.SharedGameplay
     /// <summary>每个玩法实例由宿主按顺序提交指令。</summary>
     public sealed class MergeGame
     {
-        public const string RuleVersion = "r14";
-        public const string CommandVersion = "p12";
+        public const string RuleVersion = "r15";
+        public const string CommandVersion = "p13";
         /// <summary>开局时的经营日；领取日奖励时加 1。</summary>
         public const int FirstDay = 1;
         public const long MaxSequence = long.MaxValue - 1;
@@ -182,7 +184,6 @@ namespace DGame.SharedGameplay
                 Diamond = rules.Settings.InitialDiamond,
                 StaminaAnchor = openingTime,
                 BackpackCapacity = rules.Settings.BackpackInitialSlots,
-                OrderDone = new bool[rules.Days[FirstDay - 1].OrderIds.Count],
                 StaminaPriceDay = BusinessDay(rules.Shop, openingTime)
             };
             for (int i = 0; i < state.Pieces.Length; i++)
@@ -192,6 +193,7 @@ namespace DGame.SharedGameplay
                 bool unlocked = cell.State == CellState.DayMask && cell.UnlockDay <= state.Day;
                 state.Put(i, cell.PieceId, unlocked ? rules.CellStates[cell.State].NextState ?? cell.State : cell.State);
             }
+            MergeOrders.Load(rules, state);
 
             return new MergeGame(rules, state);
         }
@@ -218,7 +220,7 @@ namespace DGame.SharedGameplay
             if (state.Width != rules.Width || state.Height != rules.Height)
                 throw new InvalidDataException("The saved board does not match the configured size.");
             if (state.Stamina < 0 || state.Gold < 0 || state.Diamond < 0 || state.Day < FirstDay ||
-                state.BubbleReleaseCount < 0 || state.SkipChargeCount < 0)
+                state.SkipChargeCount < 0)
                 throw new InvalidDataException("The saved resources are out of range.");
             for (int i = 0; i < state.Pieces.Length; i++)
             {
@@ -226,9 +228,8 @@ namespace DGame.SharedGameplay
                 if (!rules.CellStates.ContainsKey(state.States[i]) || empty != (state.Pieces[i] == 0) ||
                     (!empty && !rules.Pieces.ContainsKey(state.Pieces[i])))
                     throw new InvalidDataException($"The saved cell {i} is invalid.");
-                if (state.BubbleEnds[i] < 0 || (state.BubbleEnds[i] != 0 && state.States[i] != CellState.Bubble) ||
-                    !IsValidEmitter(empty ? null : rules.Pieces[state.Pieces[i]], state.Emitters[i]))
-                    throw new InvalidDataException($"The saved cell {i} holds an invalid bubble or emitter.");
+                if (!IsValidEmitter(empty ? null : rules.Pieces[state.Pieces[i]], state.Emitters[i]))
+                    throw new InvalidDataException($"The saved cell {i} holds an invalid emitter.");
             }
             foreach (int piece in state.RewardDepot)
             {
@@ -244,9 +245,12 @@ namespace DGame.SharedGameplay
                     : !rules.Pieces.ContainsKey(state.UndoPiece) || (uint)state.UndoCell >= (uint)state.Pieces.Length ||
                       state.UndoGold < 0)
                 throw new InvalidDataException("The saved undo record is invalid.");
-            if (state.Day > rules.Days.Count || state.OrderDone.Length != rules.Days[state.Day - 1].OrderIds.Count ||
+            if (state.Day > rules.Days.Count || !MergeOrders.IsValid(rules, state) ||
+                state.AllDaysCompleted && (state.Day != rules.Days.Count || !OrdersDone(state)) ||
                 !ValidPhotos(rules, state) || state.DayRewardReady != IsDayRewardReady(rules, state))
                 throw new InvalidDataException("The saved orders do not match the configured day.");
+            if (state.FirstEmissionUsed && !(state.Day >= rules.Settings.FirstEmission?.Day))
+                throw new InvalidDataException("The saved first emission was used before its day.");
             var shop = rules.Shop;
             var shelf = shop.Shelf;
             if ((uint)state.StaminaFreeUsed > (uint)shop.StaminaFreePurchases ||
@@ -273,11 +277,15 @@ namespace DGame.SharedGameplay
             return new MergeGame(rules, state);
         }
 
+        /// <summary>日程已就绪：当天有明星日程、订单全部完成，且还没有全部完成（见 <see cref="IMergeQuery.AllDaysCompleted"/>）。</summary>
         public static bool SchedulePrepared(MergeRules rules, IMergeQuery state) =>
-            rules.Schedules.ContainsKey(state.Day) && state.OrderDone.All(done => done);
+            !state.AllDaysCompleted && rules.Schedules.ContainsKey(state.Day) && OrdersDone(state);
 
-        public static bool HasPendingPhoto(IMergeQuery state) =>
+        /// <summary>当天的日程照片待领取；领取日奖励后（含最后一天）转为收藏。</summary>
+        public static bool HasPendingPhoto(IMergeQuery state) => !state.AllDaysCompleted &&
             state.Photos.Count > 0 && state.Photos[state.Photos.Count - 1].Day == state.Day;
+
+        private static bool OrdersDone(IMergeQuery state) => state.OrderDone.All(done => done);
 
         private static bool ValidPhotos(MergeRules rules, MergeState state)
         {
@@ -286,18 +294,17 @@ namespace DGame.SharedGameplay
             {
                 if (!rules.Schedules.TryGetValue(day, out var schedule))
                     continue;
-                if (day == state.Day && index == state.Photos.Count)
+                if (day == state.Day && index == state.Photos.Count && !state.AllDaysCompleted)
                     break;
                 if (index == state.Photos.Count || !schedule.Matches(state.Photos[index++]) ||
-                    day == state.Day && !SchedulePrepared(rules, state))
+                    day == state.Day && !OrdersDone(state))
                     return false;
             }
             return index == state.Photos.Count;
         }
 
         private static bool IsDayRewardReady(MergeRules rules, MergeState state) =>
-            state.Day < rules.Days.Count && Array.TrueForAll(state.OrderDone, done => done) &&
-            (!rules.Schedules.ContainsKey(state.Day) || HasPendingPhoto(state));
+            !state.AllDaysCompleted && OrdersDone(state) && (!rules.Schedules.ContainsKey(state.Day) || HasPendingPhoto(state));
 
         private MergeRejection Photograph(MergeState state, MergeCommand command, List<MergeEvent> events)
         {
@@ -366,7 +373,7 @@ namespace DGame.SharedGameplay
                 return _state;
 
             var projected = _state.Clone();
-            Settle(projected, logicalTime, null);
+            Settle(projected, logicalTime);
             return projected;
         }
 
@@ -383,7 +390,7 @@ namespace DGame.SharedGameplay
             // 在副本上结算和执行，被拒绝时原状态（含时间结算）保持不变。
             var working = _state.Clone();
             var events = new List<MergeEvent>();
-            Settle(working, logicalTime, events);
+            Settle(working, logicalTime);
             // 这条指令里需要随机的规则（合成后掉落、掉落袋抽取、货架生成）都从这一条流取数。
             var random = MergeRandom.ForCommand(working.Seed, sequence);
             var rejection = command.Kind switch
@@ -421,11 +428,10 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>
-        /// 指令执行前的时间结算，顺序固定：体力恢复 → 发射器充能 → 气泡到期 → 业务日重置。
+        /// 指令执行前的时间结算，顺序固定：体力恢复 → 发射器充能 → 业务日重置，都没有事件。
         /// 每一步只依赖状态里的计时起点和目标时间，分几次结算到同一时间结果相同。
-        /// 气泡到期会发出事件（<paramref name="events"/> 可为空）；体力恢复、充能完成和业务日重置没有事件。
         /// </summary>
-        private void Settle(MergeState state, long logicalTime, List<MergeEvent> events)
+        private void Settle(MergeState state, long logicalTime)
         {
             state.LogicalTime = logicalTime;
 
@@ -448,13 +454,6 @@ namespace DGame.SharedGameplay
                     if (emitter.ChargeEnds[layer] != 0 && emitter.ChargeEnds[layer] <= logicalTime)
                         Recharge(emitter, layer, Rules.Pieces[state.Pieces[cell]]);
                 }
-            }
-
-            for (int cell = 0; cell < state.Pieces.Length; cell++)
-            {
-                // 初始棋盘上直接摆出的气泡没有时限（到期时间为 0）。
-                if (state.BubbleEnds[cell] != 0 && state.BubbleEnds[cell] <= logicalTime)
-                    EndBubble(state, cell, expired: true, events);
             }
 
             // 进入更晚的业务日时体力商品的阶梯回第一档；免费次数不恢复。
@@ -668,15 +667,13 @@ namespace DGame.SharedGameplay
             const int slots = MergeShopSettings.ShelfSlots;
             var pieces = state.ShelfPieces;
 
-            // 1. 候选：当天未完成订单的需求项按订单序列、需求顺序遍历，缺口 ≥ 1 的棋子按首次出现排列，同一棋子只留一条，
+            // 1. 候选：在场订单的当前需求按订单序列、需求顺序遍历，缺口 ≥ 1 的棋子按首次出现排列，同一棋子只留一条，
             // 任一处缺口为 1 就标“只差一个”；再去掉不可售的。不取随机数。
             var candidates = new List<(int Piece, bool LastOne)>();
             var orderIds = Rules.Days[state.Day - 1].OrderIds;
-            for (int index = 0; index < orderIds.Count; index++)
+            foreach (int index in MergeOrders.Active(Rules, state))
             {
-                if (state.OrderDone[index])
-                    continue;
-                var needs = Rules.Orders[orderIds[index]].Requirements;
+                var needs = MergeOrders.Needs(Rules, state, orderIds[index]);
                 var owned = OrderProgress(Rules, state, orderIds[index]).Owned;
                 for (int i = 0; i < needs.Count; i++)
                 {
@@ -794,11 +791,14 @@ namespace DGame.SharedGameplay
         private MergeRejection Drag(MergeState state, int source, int target, List<MergeEvent> events,
             ref MergeRandom random)
         {
+            // 开局教学合成反着拖也按正向结算，要在拖拽准入之前换向：反向的源格通常是拖不动的半遮罩格。
+            if (IsReversedOpeningMerge(state, source, target))
+                (source, target) = (target, source);
             var rejection = MergeCellAccess.CheckDrag(Rules, state, source, target);
             if (rejection != MergeRejection.None)
                 return rejection;
 
-            // 判定顺序：移动 → 合成 → 交换。气泡计时和发射器状态跟着棋子走。
+            // 判定顺序：移动 → 合成 → 交换。格子状态和发射器状态跟着棋子走。
             int moving = state.Pieces[source];
             int resting = state.Pieces[target];
             if (resting == 0)
@@ -812,6 +812,7 @@ namespace DGame.SharedGameplay
             {
                 int result = Rules.Pieces[moving].MergeResultId;
                 Merge(state, source, target, result, events);
+                UnmaskLastOpeningTarget(state, target, result, events);
                 DropAfterMerge(state, target, Rules.Pieces[result], events, ref random);
                 return MergeRejection.None;
             }
@@ -822,6 +823,36 @@ namespace DGame.SharedGameplay
             state.Swap(source, target);
             events.Add(new MergeEvent(MergeEventKind.PiecesSwapped, source, target, moving, resting));
             return MergeRejection.None;
+        }
+
+        /// <summary>第 1 天把某组开局教学合成（<see cref="MergeSettings.OpeningMerges"/>）从目标格拖到源格：两格都是该组棋子，且正向可以合成。</summary>
+        private bool IsReversedOpeningMerge(MergeState state, int source, int target)
+        {
+            if (state.Day != FirstDay)
+                return false;
+            foreach (var merge in Rules.Settings.OpeningMerges)
+            {
+                int from = merge.SourceY * state.Width + merge.SourceX;
+                int to = merge.TargetY * state.Width + merge.TargetX;
+                if (source == to && target == from && state.Pieces[from] == merge.PieceId &&
+                    state.Pieces[to] == merge.PieceId && MergeCellAccess.CanMerge(Rules, state, from, to))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 开局教学合成的最后一组（正式表第三组）要靠前几组的落点解开目标格的遮罩，玩家在别处合成时会解不开：
+        /// 第 1 天合出这组棋子时，目标格还是盖着同种棋子的普通遮罩就解开，保证能接着合。
+        /// </summary>
+        private void UnmaskLastOpeningTarget(MergeState state, int cause, int result, List<MergeEvent> events)
+        {
+            var merges = Rules.Settings.OpeningMerges;
+            if (state.Day != FirstDay || merges.Count == 0 || merges[merges.Count - 1].PieceId != result)
+                return;
+            int target = merges[merges.Count - 1].TargetY * state.Width + merges[merges.Count - 1].TargetX;
+            if (state.States[target] == CellState.NormalMask && state.Pieces[target] == result)
+                Unmask(state, target, cause, events);
         }
 
         /// <summary>该格当前的格子状态是否允许这个动作，见 <see cref="MergeCellAccess"/>。</summary>
@@ -882,7 +913,7 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>
-        /// 按合成结果的掉落配置加权抽一次：抽中的棋子落在离目标格最近的空格，配置了气泡秒数的带气泡；
+        /// 按合成结果的掉落配置加权抽一次：抽中的棋子落在离目标格最近的空格，是否带气泡按该掉落项的配置；
         /// 没有空格时棋子不带气泡进临时奖励仓。
         /// </summary>
         private void DropAfterMerge(MergeState state, int target, MergePiece result, List<MergeEvent> events,
@@ -903,11 +934,8 @@ namespace DGame.SharedGameplay
                 return;
             }
 
-            bool bubble = drop.BubbleSeconds > 0;
-            state.Put(cell, drop.PieceId, bubble ? CellState.Bubble : CellState.Normal);
-            if (bubble)
-                state.BubbleEnds[cell] = state.LogicalTime + drop.BubbleSeconds;
-            events.Add(new MergeEvent(MergeEventKind.PieceSpawned, target, cell, drop.PieceId, drop.BubbleSeconds));
+            state.Put(cell, drop.PieceId, drop.IsBubble ? CellState.Bubble : CellState.Normal);
+            events.Add(new MergeEvent(MergeEventKind.PieceSpawned, target, cell, drop.PieceId, drop.IsBubble ? 1 : 0));
         }
 
         /// <summary>格上的棋子；只在准入通过（格上有棋子）后调用。</summary>
@@ -930,7 +958,12 @@ namespace DGame.SharedGameplay
             if (state.Stamina < cost)
                 return MergeRejection.NotEnoughStamina;
 
-            Emit(state, cell, target, cost, events, ref random);
+            // 首件固定：指定经营日第一次点还没用过的指定发射器，整局只用一次。
+            var first = Rules.Settings.FirstEmission;
+            bool guaranteed = first != null && !state.FirstEmissionUsed && state.Day == first.Day &&
+                state.Pieces[cell] == first.EmitterId && state.Emitters[cell] == null;
+            state.FirstEmissionUsed |= guaranteed;
+            Emit(state, cell, target, cost, events, ref random, guaranteed ? first.PieceId : 0);
             return MergeRejection.None;
         }
 
@@ -967,8 +1000,10 @@ namespace DGame.SharedGameplay
         /// <summary>
         /// 发射器产出一件到空格 <paramref name="target"/>：扣体力，用编号最小、还有次数的那一层（该层第一次被使用时起计充能），
         /// 从掉落袋抽取；配置了耗尽棋子且各层次数都用完时换成耗尽棋子，格子保持原状态。调用方已确认还有次数、体力够。
+        /// <paramref name="fixedPiece"/> 不为 0 时从掉落袋取这种棋子（调用方保证袋里有），不取随机数。
         /// </summary>
-        private void Emit(MergeState state, int cell, int target, int cost, List<MergeEvent> events, ref MergeRandom random)
+        private void Emit(MergeState state, int cell, int target, int cost, List<MergeEvent> events, ref MergeRandom random,
+            int fixedPiece = 0)
         {
             var rule = PieceAt(state, cell).Emitter;
             var emitter = state.Emitters[cell];
@@ -990,21 +1025,21 @@ namespace DGame.SharedGameplay
                 emitter.ChargeEnds[layer] = state.LogicalTime + rule.ChargeSeconds;
             emitter.Uses[layer]--;
 
-            int produced = DrawFromBag(emitter, rule, ref random);
+            int produced = DrawFromBag(emitter, rule, fixedPiece, ref random);
             bool depleted = rule.DepletedPieceId != 0 && Array.TrueForAll(emitter.Uses, uses => uses == 0);
             state.Put(target, produced, CellState.Normal);
             events.Add(new MergeEvent(MergeEventKind.PieceSpawned, cell, target, produced, 0));
             if (depleted)
             {
-                // 耗尽不是格子状态的变化路径：格子状态与气泡计时不动，只换棋子、丢掉发射器状态。
+                // 耗尽不是格子状态的变化路径：格子状态不动，只换棋子、丢掉发射器状态。
                 state.Pieces[cell] = rule.DepletedPieceId;
                 state.Emitters[cell] = null;
                 events.Add(new MergeEvent(MergeEventKind.EmitterDepleted, cell, cell, rule.DepletedPieceId, 0));
             }
         }
 
-        /// <summary>从掉落袋不放回地抽一个，抽空后补满。</summary>
-        private static int DrawFromBag(EmitterState emitter, MergeEmitterRule rule, ref MergeRandom random)
+        /// <summary>从掉落袋不放回地抽一个（<paramref name="fixedPiece"/> 不为 0 时取这种棋子），抽空后补满。</summary>
+        private static int DrawFromBag(EmitterState emitter, MergeEmitterRule rule, int fixedPiece, ref MergeRandom random)
         {
             if (emitter.Bag == null)
             {
@@ -1014,7 +1049,9 @@ namespace DGame.SharedGameplay
             }
 
             // 恢复校验保证非空袋的剩余合计为正，抽空即置 null，所以不会返回 -1。
-            int entry = PickWeighted(emitter.Bag, ref random);
+            int entry = fixedPiece == 0 ? PickWeighted(emitter.Bag, ref random) : 0;
+            while (fixedPiece != 0 && rule.DropBag[entry].PieceId != fixedPiece)
+                entry++;
             emitter.Bag[entry]--;
             if (Array.TrueForAll(emitter.Bag, count => count == 0))
                 emitter.Bag = null;
@@ -1069,19 +1106,13 @@ namespace DGame.SharedGameplay
             return (int)Math.Max(settings.SkipChargeMinPrice, price);
         }
 
-        /// <summary>释放气泡的钻石价：先取价格序列，用完后取棋子的气泡释放价。该格不是气泡时返回 -1。</summary>
-        public static int BubbleReleasePrice(MergeRules rules, IMergeQuery state, int cell)
-        {
-            if (state.States[cell] != CellState.Bubble)
-                return -1;
+        /// <summary>释放气泡的钻石价：棋子的气泡释放价，最低 1。该格不是气泡时返回 -1。</summary>
+        public static int BubbleReleasePrice(MergeRules rules, IMergeQuery state, int cell) =>
+            state.States[cell] == CellState.Bubble
+                ? Math.Max(1, rules.Pieces[state.Cells[cell]].BubbleReleasePrice)
+                : -1;
 
-            var prices = rules.Settings.BubbleReleasePrices;
-            return state.BubbleReleaseCount < prices.Count
-                ? prices[state.BubbleReleaseCount]
-                : rules.Pieces[state.Cells[cell]].BubbleReleasePrice;
-        }
-
-        /// <summary>气泡释放、戳破或到期后的格子状态；格子状态表气泡行的下一状态必填，装配时已校验。</summary>
+        /// <summary>气泡释放后的格子状态；格子状态表气泡行的下一状态必填，装配时已校验。</summary>
         private CellState BubbleNextState => Rules.CellStates[CellState.Bubble].NextState.Value;
 
         private static MergeRejection FindBubble(MergeState state, int cell)
@@ -1102,8 +1133,6 @@ namespace DGame.SharedGameplay
 
             SpendResource(state, RewardType.Diamond, price, cell, events);
             state.States[cell] = BubbleNextState;
-            state.BubbleEnds[cell] = 0;
-            state.BubbleReleaseCount = checked(state.BubbleReleaseCount + 1);
             events.Add(new MergeEvent(MergeEventKind.BubbleReleased, cell, cell, state.Pieces[cell], 0));
             return MergeRejection.None;
         }
@@ -1111,17 +1140,15 @@ namespace DGame.SharedGameplay
         private MergeRejection PopBubble(MergeState state, int cell, List<MergeEvent> events)
         {
             var rejection = FindBubble(state, cell);
-            if (rejection == MergeRejection.None)
-                EndBubble(state, cell, expired: false, events);
-            return rejection;
-        }
+            if (rejection != MergeRejection.None)
+                return rejection;
 
-        /// <summary>气泡到期或被戳破：变成替换棋子。</summary>
-        private void EndBubble(MergeState state, int cell, bool expired, List<MergeEvent> events)
-        {
-            int replacement = Rules.Settings.BubbleExpirePieceId;
-            state.Put(cell, replacement, BubbleNextState);
-            events?.Add(new MergeEvent(MergeEventKind.BubbleEnded, cell, cell, replacement, expired ? 1 : 0));
+            events.Add(new MergeEvent(MergeEventKind.BubblePopped, cell, cell, state.Pieces[cell], 0));
+            state.Put(cell, 0, CellState.Empty);
+            int gold = Rules.Settings.BubblePopGold;
+            if (gold > 0)
+                GainResource(state, RewardType.Gold, gold, cell, events);
+            return MergeRejection.None;
         }
 
         private MergeRejection CollectResource(MergeState state, int cell, List<MergeEvent> events)
@@ -1254,7 +1281,7 @@ namespace DGame.SharedGameplay
                 ? -1
                 : rules.BackpackExpandPrices[state.BackpackCapacity + 1];
 
-        private MergeRejection GmPutPiece(MergeState state, int cell, int pieceId, int bubbleSeconds,
+        private MergeRejection GmPutPiece(MergeState state, int cell, int pieceId, int bubble,
             List<MergeEvent> events)
         {
             if (cell == MergeCommand.FirstEmptyCell)
@@ -1267,14 +1294,12 @@ namespace DGame.SharedGameplay
             {
                 return MergeRejection.CellOutOfBounds;
             }
-            if (!MergeCellAccess.IsEmpty(state, cell) || !Rules.Pieces.ContainsKey(pieceId) || bubbleSeconds < 0)
+            if (!MergeCellAccess.IsEmpty(state, cell) || !Rules.Pieces.TryGetValue(pieceId, out var piece) || (uint)bubble > 1 ||
+                bubble == 1 && piece.Kind == PieceKind.Tool)
                 return MergeRejection.GmInvalid;
 
-            bool bubble = bubbleSeconds > 0;
-            state.Put(cell, pieceId, bubble ? CellState.Bubble : CellState.Normal);
-            if (bubble)
-                state.BubbleEnds[cell] = state.LogicalTime + bubbleSeconds;
-            events.Add(new MergeEvent(MergeEventKind.PieceSpawned, -1, cell, pieceId, bubbleSeconds));
+            state.Put(cell, pieceId, bubble == 1 ? CellState.Bubble : CellState.Normal);
+            events.Add(new MergeEvent(MergeEventKind.PieceSpawned, -1, cell, pieceId, bubble));
             return MergeRejection.None;
         }
 
@@ -1289,32 +1314,28 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>
-        /// 交付当天序列里的该 ID 订单（同一天订单 ID 不重复，由规则配置校验保证）。需求项依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
-        /// 不足再按背包位置升序扣，背包其余棋子前移。凑不齐（<see cref="OrderProgress"/> 判定）时整条指令被拒绝，不扣任何棋子。
+        /// 交付当天序列里的该 ID 订单，判定顺序：订单不存在 → 已完成 → 不在场 → 棋子不够。当前需求依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
+        /// 不足再按背包位置升序扣，背包其余棋子前移。被拒绝时不扣任何棋子。
+        /// 奖励按 <see cref="MergeOrders.Rewards"/> 的顺序发。
         /// </summary>
         private MergeRejection DeliverOrder(MergeState state, int orderId, List<MergeEvent> events)
         {
-            var orderIds = Rules.Days[state.Day - 1].OrderIds;
-            int index = -1;
-            for (int i = 0; i < orderIds.Count && index < 0; i++)
-            {
-                if (orderIds[i] == orderId)
-                    index = i;
-            }
+            int index = MergeOrders.IndexOf(Rules, state, orderId);
             if (index < 0)
                 return MergeRejection.OrderNotFound;
             if (state.OrderDone[index])
                 return MergeRejection.OrderCompleted;
-
+            if (!MergeOrders.Active(Rules, state).Contains(index))
+                return MergeRejection.OrderNotActive;
             if (!OrderProgress(Rules, state, orderId).Deliverable)
                 return MergeRejection.NotEnoughPieces;
 
-            var order = Rules.Orders[orderId];
+            var rewards = MergeOrders.Rewards(Rules, state, orderId);
             // 背包每个棋子在指令执行前的位置，随扣除一起前移。
             var slots = new List<int>(state.Backpack.Count);
             for (int i = 0; i < state.Backpack.Count; i++)
                 slots.Add(i);
-            foreach (var need in order.Requirements)
+            foreach (var need in MergeOrders.Needs(Rules, state, orderId))
             {
                 int left = need.Count;
                 for (int x = 0; x < state.Width && left > 0; x++)
@@ -1345,7 +1366,7 @@ namespace DGame.SharedGameplay
 
             state.OrderDone[index] = true;
             events.Add(new MergeEvent(MergeEventKind.OrderDelivered, -1, orderId, 0, index));
-            Grant(state, order.Rewards, -1, events);
+            Grant(state, rewards, -1, events);
             if (IsDayRewardReady(Rules, state))
             {
                 state.DayRewardReady = true;
@@ -1355,12 +1376,12 @@ namespace DGame.SharedGameplay
         }
 
         /// <summary>
-        /// 订单进度：订单表里该 ID 订单的每个需求项已有多少棋子，以及棋子够不够交付整单。
-        /// 只看棋子；订单是否在当天序列里、是否已完成由交付指令另行判断。
+        /// 订单进度：该 ID 订单的当前需求（<see cref="MergeOrders.Needs"/>）每项已有多少棋子，以及棋子够不够交付整单。
+        /// 只看棋子；订单是否在当天序列里、是否已完成、是否在场由交付指令另行判断。
         /// </summary>
         public static MergeOrderProgress OrderProgress(MergeRules rules, IMergeQuery state, int orderId)
         {
-            var needs = rules.Orders[orderId].Requirements;
+            var needs = MergeOrders.Needs(rules, state, orderId);
             var owned = new int[needs.Count];
             bool deliverable = true;
             for (int i = 0; i < owned.Length; i++)
@@ -1389,6 +1410,7 @@ namespace DGame.SharedGameplay
         /// 领取日奖励并换天：发放刚完成那一天的日奖励，经营日加 1，
         /// 按格子下标把解锁日不大于新经营日的经营日遮罩解开，装入新一天的订单。
         /// 有明星日程的经营日，可领取还要求已拍下当天照片（见 <see cref="IsDayRewardReady"/>）。
+        /// 最后一个配置日不换天：只发日奖励，经营日不变，标记全部完成。
         /// </summary>
         private MergeRejection ClaimDayReward(MergeState state, List<MergeEvent> events)
         {
@@ -1396,9 +1418,17 @@ namespace DGame.SharedGameplay
                 return MergeRejection.DayRewardNotReady;
 
             var finished = Rules.Days[state.Day - 1];
-            state.Day++;
             state.DayRewardReady = false;
-            state.OrderDone = new bool[Rules.Days[state.Day - 1].OrderIds.Count];
+            if (state.Day == Rules.Days.Count)
+            {
+                state.AllDaysCompleted = true;
+                events.Add(new MergeEvent(MergeEventKind.AllDaysCompleted, finished.Day, -1, 0, state.Day));
+                Grant(state, finished.Rewards, -1, events);
+                return MergeRejection.None;
+            }
+
+            state.Day++;
+            MergeOrders.Load(Rules, state);
             events.Add(new MergeEvent(MergeEventKind.DayAdvanced, finished.Day, -1, 0, state.Day));
             Grant(state, finished.Rewards, -1, events);
             for (int cell = 0; cell < state.Pieces.Length; cell++)

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DGame.SharedGameplay;
 using GameLogic;
 using GameProto;
 using NUnit.Framework;
@@ -73,6 +74,7 @@ public sealed partial class OfflineMergeBoardTests
             prints.Sample();
         }
         Assert.That(Exists("m_imgStarLock0"), Is.True, "第二页还没有照片");
+        Assert.That(Shown("m_textAlbumDay0"), Is.EqualTo(G.R(StarScheduleUI.TEXT_DAY, StarScheduleUI.PageSize + 1)), "没有日程的日子写第几天");
         Assert.That(prints.Total, Is.EqualTo(1), "翻走后不再合成上一页");
 
         TapStar("m_btnStarPrev");
@@ -233,7 +235,14 @@ public sealed partial class OfflineMergeBoardTests
     {
         var previous = s_sessionField.GetValue(null);
         string saves = Path.Combine(Application.temporaryCachePath, $"album-{Guid.NewGuid():N}");
-        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null);
+        // 正式配置的天数一页就装得下，受控天数补满两页，才有第二页可翻；两页都满，翻回来时格子一直激活，同一帧就能点。
+        var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null)).Rules;
+        var tables = ControlledTables(production, "album-test");
+        tables.Schedules = production.Schedules.Values.ToArray();
+        tables.Days = Enumerable.Range(1, StarScheduleUI.PageSize * 2).Select(day => day <= production.Days.Count
+            ? production.Days[day - 1]
+            : new MergeDay(day, Array.Empty<RewardEntry>(), production.Days[0].OrderIds)).ToArray();
+        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, MergeRules.FromTables(tables));
         try
         {
             FastForwardTo(session, ALBUM_PHOTOS + 1);

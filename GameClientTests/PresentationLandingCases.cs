@@ -12,7 +12,7 @@ internal static class PresentationLandingCases
         (nameof(GainsLandOnlyWhenTheirPresentationLands), GainsLandOnlyWhenTheirPresentationLands),
         (nameof(PlayingTaskLocksOnlyItsCells), PlayingTaskLocksOnlyItsCells),
         (nameof(SkipToLatestDropsTasksAndShowsTheFinalState), SkipToLatestDropsTasksAndShowsTheFinalState),
-        (nameof(PoppedBubbleShowsItsReplacementOnlyAfterLanding), PoppedBubbleShowsItsReplacementOnlyAfterLanding)
+        (nameof(PoppedBubbleClearsTheCellThenPaysGold), PoppedBubbleClearsTheCellThenPaysGold)
     ];
 
     // 一对 5 摆在奖励遮罩（格 1）下面，合成目标格 5 揭开它：体力 +4，棋子 7 进临时奖励仓。另一对 7 在格 6、7。
@@ -134,10 +134,10 @@ internal static class PresentationLandingCases
     }
 
     /// <summary>
-    /// 戳破气泡：确认提交后逻辑立即换成替换棋子、不花钻石；落地前格子仍显示气泡和里面的棋子、格子锁定；
-    /// 落地后显示替换棋子，气泡按钮隐藏。
+    /// 戳破气泡：确认提交后逻辑立即清空格子、加金币、不花钻石；落地前格子仍显示气泡和里面的棋子、格子锁定；
+    /// 落地后格子为空、取消选中，金币飞到顶栏才入账。
     /// </summary>
-    private static void PoppedBubbleShowsItsReplacementOnlyAfterLanding()
+    private static void PoppedBubbleClearsTheCellThenPaysGold()
     {
         const int bubble = 0, empty = 2;
         var board = new Board(Build(3, "11B 7N 0E 9N 9N 9N"));
@@ -153,16 +153,22 @@ internal static class PresentationLandingCases
         request.Confirm(skipReminder: false);
         var popped = board.Session.State;
         Check.Equal(MergeRejection.None, board.Session.Submitted.Single().Rejection, "戳破被接受");
-        Check.Equal(CellState.Normal, popped.States[bubble], "逻辑立即结束气泡");
-        Check.Equal(Replacement, popped.Cells[bubble], "戳破后是替换棋子");
+        Check.Equal(CellState.Empty, popped.States[bubble], "逻辑立即清空格子");
+        Check.Equal(before.Gold + PopGold, popped.Gold, "逻辑立即加金币");
         Check.Equal(before.Diamond, popped.Diamond, "戳破不花钻石");
         board.AssertShows(before, "气泡破掉前");
+        Check.Equal(-1, board.View.Data.Selected, "戳破后取消选中");
 
         board.Logic.Drag(bubble, empty);
         Check.Equal(1, board.Session.Submitted.Count, "戳破表现播放中格子锁定");
 
-        Playing(board, MergeEventKind.BubbleEnded).Land();
-        Check.Equal(Replacement, board.View.Data.Cells[bubble].Piece, "气泡破掉后显示替换棋子");
+        var play = Playing(board, MergeEventKind.BubblePopped);
+        play.Land();
+        Check.Equal(CellState.Empty, board.View.Data.Cells[bubble].State, "气泡破掉后格子为空");
+        Check.Equal(before.Gold, board.View.Data.Gold, "金币落地前是旧值");
+        play.Complete();
+        Playing(board, MergeEventKind.ResourceChanged).Land();
+        Check.Equal(popped.Gold, board.View.Data.Gold, "金币落地后入账");
         board.View.CompleteAll();
         board.AssertShows(popped, "全部落地后");
         Check.True(!board.View.Data.CanPopBubble && board.View.Data.ReleasePrice < 0, "气泡按钮隐藏");

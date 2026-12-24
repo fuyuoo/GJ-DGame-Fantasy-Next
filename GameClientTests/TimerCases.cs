@@ -11,7 +11,6 @@ internal static class TimerCases
 {
     public static (string Name, Action Run)[] All() =>
     [
-        (nameof(BubbleConfirmationExpiresEvenBeforeTheNextTick), BubbleConfirmationExpiresEvenBeforeTheNextTick),
         (nameof(TimedChangesRefreshAtTheNextChangePoint), TimedChangesRefreshAtTheNextChangePoint),
         (nameof(SkippingAChargeRecomputesTheNextChangePoint), SkippingAChargeRecomputesTheNextChangePoint),
         (nameof(IdleTickUpdatesTimersWithoutAFullRender), IdleTickUpdatesTimersWithoutAFullRender)
@@ -19,51 +18,14 @@ internal static class TimerCases
 
     private const int EmitterCell = 0;
 
-    private static void BubbleConfirmationExpiresEvenBeforeTheNextTick()
-    {
-        foreach (bool tickFirst in new[] { true, false })
-        {
-            var board = new Board(Build(2, "0E 11B", Settings(initialStamina: 0, staminaRecoverSeconds: 10)));
-            Check.True(board.Session.TrySubmit(MergeCommand.GmPutPiece(0, StaminaResource, 5), out var result)
-                       && result == MergeRejection.None, "放入限时气泡");
-            board.View.CompleteAll();
-            board.Logic.Tap(0);
-            board.Logic.RequestPopBubble();
-            var request = board.Logic.PendingBubble;
-            board.Session.LogicalTime += 4;
-            board.Tick();
-            Check.True(request != null && request == board.Logic.PendingBubble, "截止前仍在确认");
-            Check.Equal(6L, board.View.Data.StaminaCountdown, "确认期间计时继续");
-            board.Session.LogicalTime++;
-            if (tickFirst)
-            {
-                board.Tick();
-                Check.True(board.Logic.PendingBubble == null, "到期立即关闭");
-            }
-            request.Confirm(skipReminder: true);
-            Check.Equal(1, board.Session.Submitted.Count, "截止时点确认不提交");
-            Check.Equal(Replacement, board.View.Data.Cells[0].Piece, "显示自动到期的替代棋子");
-
-            board.Logic.Tap(1);
-            board.Logic.RequestPopBubble();
-            board.Session.LogicalTime += 60;
-            board.Tick();
-            var initial = board.Logic.PendingBubble;
-            Check.True(initial != null, "失效未记住免提醒，初始气泡无期限");
-            initial.Confirm(skipReminder: false);
-            Check.Equal(MergeCommandType.PopBubble, board.Session.Committed[^1].Command.Kind, "无期限气泡可确认");
-        }
-    }
-
     /// <summary>
-    /// 体力 3 秒恢复、充能 8 秒、气泡 5 秒。不操作时：体力到点加一，充能遮罩逐秒收起、结束时清零并显示体力角标，
-    /// 气泡到点变成替换棋子；每个变化点只整体重新显示一次，其余秒只更新计时。
+    /// 体力 3 秒恢复、充能 8 秒。不操作时：体力到点加一，充能遮罩逐秒收起、结束时清零并显示体力角标，气泡一直在；
+    /// 每个变化点只整体重新显示一次，其余秒只更新计时。
     /// </summary>
     private static void TimedChangesRefreshAtTheNextChangePoint()
     {
-        const int recover = 3, charge = 8, bubbleSeconds = 5;
-        var board = new Board(Build(3, "20N 0E 0E 0E 0E 0E", Settings(staminaRecoverSeconds: recover),
-            chargeSeconds: charge, bubbleSeconds: bubbleSeconds));
+        const int recover = 3, charge = 8;
+        var board = new Board(Build(3, "20N 0E 0E 0E 0E 0E", Settings(staminaRecoverSeconds: recover), chargeSeconds: charge));
         long start = Fixture.OpeningTime;
         board.ProduceTwice(EmitterCell);
         board.View.CompleteAll();
@@ -94,10 +56,7 @@ internal static class TimerCases
         At(recover, true, "体力恢复");
         Check.Equal(StaminaMax - 1, data.Stamina, "体力到点加一");
         At(4, false, "");
-        Check.Equal(CellState.Bubble, data.Cells[bubble].State, "气泡到点前仍是气泡");
-        At(bubbleSeconds, true, "气泡到期");
-        Check.Equal(new MergeCellView(Replacement, CellState.Normal, 0, 0, MergeMaxLevelMark.Mark, MergeEmitterBadge.None), data.Cells[bubble],
-            "气泡到点变成替换棋子（链顶，带满级标）");
+        At(5, false, "");
         At(2 * recover, true, "体力恢复");
         Check.Equal(StaminaMax, data.Stamina, "体力恢复到上限");
         Check.Equal(-1L, data.StaminaCountdown, "体力满后不显示倒计时");
@@ -106,6 +65,7 @@ internal static class TimerCases
         At(charge, true, "充能结束");
         Check.Equal(0f, data.Charges[EmitterCell], "充能结束遮罩清零");
         Check.Equal(MergeEmitterBadge.StarAndStamina, data.Cells[EmitterCell].EmitterBadge, "充能结束后显示体力角标");
+        Check.Equal(CellState.Bubble, data.Cells[bubble].State, "气泡没有时限");
     }
 
     /// <summary>

@@ -460,7 +460,7 @@ internal static class DetailShopCases
     /// 钻石 1000；棋盘第 2 格空着，留给 <see cref="FillTheGap"/>。
     /// </summary>
     private static Board GapShelfBoard(int piece) => ShelfBoard(settings: Settings(initialDiamond: 1000),
-        orders: [new(201, [new(piece, 1)], [Gold(1)])], days: [new(1, [], [201])]);
+        orders: [new(201, [new(piece, 1)], [])], days: [new(1, [], [201])]);
 
     /// <summary>不通知界面，在空着的第 2 格放一颗 47：订单缺口填满，之后换批时货架只取兜底池，47 下架。</summary>
     private static void FillTheGap(Board board) => board.Session.SubmitUnseen(MergeCommand.GmPutPiece(2, OrderShelfLow, 0));
@@ -698,7 +698,7 @@ internal static class DetailShopCases
 
         // 未解锁：第 2 个经营日解锁；交付第 1 天的订单、领进度换到第 2 天后结算出第 1 批。
         var board = ShelfBoard(unlockDay: 2, cells: "3N 0E 0E 0E",
-            orders: [new(1, [new(3, 1)], [Gold(10)]), new(2, [new(3, 1)], [Gold(10)])], days: [new(1, [], [1]), new(2, [], [2])]);
+            orders: [new(1, [new(3, 1)], []), new(2, [new(3, 1)], [])], days: [new(1, [], [1]), new(2, [], [2])]);
         ExpectNoSubmit(board, ShelfPool[0], "未解锁");
         board.Logic.CloseDetail();
         board.Logic.DeliverOrder(0);
@@ -878,7 +878,7 @@ internal static class DetailShopCases
 
     /// <summary>订单 A 要 40×1、5×1（棋盘上都有，整单已齐），订单 B 要 41×1；货架有 40 与 41。</summary>
     private static Board OrderShelfBoard(int unlockDay = 1) => ShelfBoard(unlockDay, cells: "40N 5N 0E 0E",
-        orders: [new(101, [new(40, 1), new(Plain, 1)], [Gold(1)]), new(102, [new(41, 1)], [Gold(1)])],
+        orders: [new(101, [new(40, 1), new(Plain, 1)], []), new(102, [new(41, 1)], [])],
         days: [new(1, [], [101, 102])]);
 
     private static bool[] Badges(Board board, int orderId) =>

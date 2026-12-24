@@ -577,10 +577,9 @@ public sealed partial class OnlineMergeBoardTests
         yield return CaptureSettled("bubble-day-unchecked");
         yield return ClickDetailButton(Find("m_btnConfirmBubble"));
         yield return WaitForIdle();
-        Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
-        yield return PlayStep(session, MergeCommand.CollectResource(cell));
+        Assert.That(session.State.States[cell], Is.EqualTo(CellState.Empty));
         yield return CompleteDayAndClaim(session, "bubble");
-        yield return online.AssertConfirmedAsPredicted("戳破后收取、交付和换天");
+        yield return online.AssertConfirmedAsPredicted("戳破后交付和换天");
         Assert.That(online.Commits.Count(item => item.Command.Kind == MergeCommandType.PopBubble), Is.EqualTo(1));
         yield return CaptureSettled("bubble-day-confirmed");
     }
@@ -803,19 +802,15 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(online.Commits[^1].Command, Is.EqualTo(MergeCommand.PopBubble(cell)));
         yield return online.AssertConfirmedAsPredicted("首次确认戳破");
 
-        yield return Tap(cell);
-        yield return WaitForIdle();
         yield return PutBubble(session, cell);
-        yield return online.AssertConfirmedAsPredicted("收取金币并放入下一个气泡");
+        yield return online.AssertConfirmedAsPredicted("放入下一个气泡");
         yield return ReconnectWithoutRebuild(online);
         yield return Tap(cell);
         yield return ClickDetailButton(Find("m_btnPopBubble"));
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
         yield return WaitForIdle();
-        Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
+        Assert.That(session.State.States[cell], Is.EqualTo(CellState.Empty));
         yield return CaptureSettled("online-bubble-skip-after-reconnect");
-        yield return Tap(cell);
-        yield return WaitForIdle();
         yield return PutBubble(session, cell);
         yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0,
             "重连后第二次戳破与新气泡通过服务器确认", 30);
@@ -1628,7 +1623,6 @@ public sealed partial class OnlineMergeBoardTests
         int bubble = commits[^1].Events[0].Target;
         Assert.That(session.State.States[bubble], Is.EqualTo(CellState.Bubble));
         Assert.That(session.State.Cells[bubble], Is.EqualTo(putBubble.OrderID));
-        Assert.That(session.State.BubbleEndTime(bubble), Is.EqualTo(session.State.LogicalTime + putBubble.Num));
         yield return WaitForPresentation(session);
         AssertBoard(session.State);
         Assert.That(BubbleActive(bubble), Is.True, "GM 生成的气泡显示在棋盘上");
@@ -1639,7 +1633,7 @@ public sealed partial class OnlineMergeBoardTests
         int releasePrice = MergeGame.BubbleReleasePrice(session.Rules, session.Project(), bubble);
         AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
         if (!offline)
-            Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble)), "气泡的说明是来源的固定文案");
+            Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble, session.Rules.Settings.BubblePopGold)), "气泡的说明写明戳破得到的金币");
         yield return Capture($"{prefix}-bubble-selected");
         var beforeRelease = session.State;
         yield return ClickDetailButton(Find("m_btnReleaseBubble"));
@@ -2467,20 +2461,20 @@ public sealed partial class OnlineMergeBoardTests
         Assert.That(server.RewardDepot, Is.EqualTo(local.RewardDepot), because);
         Assert.That(server.Backpack, Is.EqualTo(local.Backpack), because);
         Assert.That(server.OrderDone, Is.EqualTo(local.OrderDone), because);
+        Assert.That(server.OrderFirstNeeds, Is.EqualTo(local.OrderFirstNeeds), because);
         Assert.That(server.DayRewardReady, Is.EqualTo(local.DayRewardReady), because);
+        Assert.That(server.AllDaysCompleted, Is.EqualTo(local.AllDaysCompleted), because);
+        Assert.That(server.FirstEmissionUsed, Is.EqualTo(local.FirstEmissionUsed), because);
         Assert.That(server.Photos, Is.EqualTo(local.Photos), because);
         Assert.That(
             (server.LogicalTime, server.Day, server.Stamina, server.Gold, server.Diamond, server.StaminaAnchor,
-                server.BubbleReleaseCount, server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,
+                server.SkipChargeCount, server.BackpackCapacity, server.UndoPiece,
                 server.UndoCell, server.UndoGold),
             Is.EqualTo((local.LogicalTime, local.Day, local.Stamina, local.Gold, local.Diamond, local.StaminaAnchor,
-                local.BubbleReleaseCount, local.SkipChargeCount, local.BackpackCapacity, local.UndoPiece,
+                local.SkipChargeCount, local.BackpackCapacity, local.UndoPiece,
                 local.UndoCell, local.UndoGold)), because);
         for (int cell = 0; cell < local.Cells.Count; cell++)
-        {
-            Assert.That(server.BubbleEndTime(cell), Is.EqualTo(local.BubbleEndTime(cell)), $"{because}：格 {cell} 的气泡到期时间");
             Assert.That(server.ChargeEndTime(cell), Is.EqualTo(local.ChargeEndTime(cell)), $"{because}：格 {cell} 的充能结束时间");
-        }
         Assert.That(Feedback(), Is.Not.EqualTo(G.R(Texts.RestoredReplay)), "客户端没有因为数据不一致丢弃本地操作");
     }
 }
