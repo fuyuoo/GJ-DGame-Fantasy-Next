@@ -22,12 +22,15 @@ public sealed partial class OfflineMergeBoardTests
         NOTE_NEW_BAG = 51000538, NOTE_BRUSH_PAIR = 51000539, NOTE_POUCH = 51000540, NOTE_READY = 51000541, NOTE_UPGRADE = 51000542;
 
     /// <summary>换掉两种手指的等待，并让它们开放到 <see cref="HAND_DAY"/>，其余照正式配置；棋盘页打开时读一次。</summary>
-    private static IDisposable HandSeconds(float depot, params float[] emitter)
+    private static IDisposable HandSeconds(float depot, params float[] emitter) => HandSeconds(HAND_DAY, depot, emitter);
+
+    /// <summary>同上，开放到第 <paramref name="lastDay"/> 天。</summary>
+    private static IDisposable HandSeconds(int lastDay, float depot, float[] emitter)
     {
         var real = BoardGuideConfigMgr.Instance.Config;
         return BoardGuideConfigMgr.OverrideForTests(new BoardGuideConfig
         {
-            HandLastDay = HAND_DAY, EmitterHandWaitSeconds = emitter.ToList(), DepotHandIdleSeconds = depot,
+            HandLastDay = lastDay,EmitterHandWaitSeconds = emitter.ToList(), DepotHandIdleSeconds = depot,
             BoardFullIdleSeconds = real.BoardFullIdleSeconds, FirstOrderTipSeconds = real.FirstOrderTipSeconds,
             NewBagTipSeconds = real.NewBagTipSeconds, OpeningPieceIds = real.OpeningPieceIds, SuitcaseId = real.SuitcaseId,
             DoubleSuitcaseId = real.DoubleSuitcaseId, FirstBagId = real.FirstBagId, HatPieceIds = real.HatPieceIds,

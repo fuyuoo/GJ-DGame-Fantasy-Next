@@ -28,6 +28,9 @@ namespace GameLogic
         private bool m_folded;
         private bool m_lifted;
 
+        /// <summary>正在照着画的这句，没有时为空；测试照它说的操作。</summary>
+        internal MergeGuideLine Line => m_line;
+
         /// <summary>这一帧画出了手指。</summary>
         internal bool HandShown => m_imgGuideHand.gameObject.activeSelf;
 
