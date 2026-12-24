@@ -1422,7 +1422,7 @@
     "ID": 51100110,
     "ArgNum": 0,
     "Content": [
-      "蔷薇卡包",
+      "蔷薇零钱包",
       "Rose Wallet"
     ]
   },
@@ -1784,6 +1784,30 @@
     "Content": [
       "运动饮料",
       "Sports Drink"
+    ]
+  },
+  {
+    "ID": 51100301,
+    "ArgNum": 0,
+    "Content": [
+      "星风造型机",
+      "Starwind Styler"
+    ]
+  },
+  {
+    "ID": 51100302,
+    "ArgNum": 0,
+    "Content": [
+      "蝴蝶发夹",
+      "Butterfly Clip"
+    ]
+  },
+  {
+    "ID": 51100303,
+    "ArgNum": 0,
+    "Content": [
+      "爱心磁铁",
+      "Heart Magnet"
     ]
   },
   {
@@ -2944,6 +2968,30 @@
     "Content": [
       "已达最高等级",
       "Max level reached."
+    ]
+  },
+  {
+    "ID": 51200301,
+    "ArgNum": 0,
+    "Content": [
+      "把周围的闲置单品变成订单材料",
+      "Turns idle items nearby into order items."
+    ]
+  },
+  {
+    "ID": 51200302,
+    "ArgNum": 0,
+    "Content": [
+      "升级一件单品，补齐订单",
+      "Upgrades one item to complete an order."
+    ]
+  },
+  {
+    "ID": 51200303,
+    "ArgNum": 0,
+    "Content": [
+      "自动合成同款单品",
+      "Automatically merges matching items."
     ]
   },
   {

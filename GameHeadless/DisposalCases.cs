@@ -12,7 +12,8 @@ internal static class DisposalCases
 {
     /// <param name="formal">正式配置，格子准入用例的正式表分支取它的格子状态表。</param>
     public static FixedCase[] Run(MergeRules formal) =>
-        [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip(), CellAccess(formal), Placement(), SkipChargeAndDeleteAccess()];
+        [SellAndDelete(), Undo(), StoreAndTake(), Expand(), RoundTrip(), CellAccess(formal), Placement(), SkipChargeAndDeleteAccess(),
+            ToolPiece(formal)];
 
     /// <summary>
     /// 出售按售价加金币，删除不加；两者都只对所在格可处置（标准夹具只有普通格）且处置方式相符的棋子有效：
@@ -313,6 +314,42 @@ internal static class DisposalCases
             "CellLocked" + tapped, "CellLocked" + tapped);
     }
 
+    /// <summary>
+    /// 道具棋子（spec #553「道具棋子」）：取正式棋子表登记的三行 1601–1603 放进受控棋盘，格 5 是半遮罩上的同款。
+    /// GM 能放到棋盘和临时奖励仓；出售、删除拒绝 CannotDispose；拖到半遮罩的同款上拒绝 CannotMerge，拖到普通格的同款上只交换；
+    /// 入包、取出、从临时奖励仓领取都成功。
+    /// </summary>
+    private static FixedCase ToolPiece(MergeRules formal)
+    {
+        var tools = formal.Pieces.Values.Where(piece => piece.Kind == PieceKind.Tool).OrderBy(piece => piece.Id).ToArray();
+        var script = new Script(Rules(3, "0E 0E 0E 0E 0E 1601H", extraPieces: tools));
+        script.Do(MergeCommand.GmPutPiece(0, 1601, 0), gm: true);
+        script.Do(MergeCommand.GmPutPiece(1, 1601, 0), gm: true);
+        script.Do(MergeCommand.GmPutPiece(2, 1602, 0), gm: true);
+        script.Do(MergeCommand.GmStoreReward(1603), gm: true);
+        foreach (var command in new[]
+                 {
+                     MergeCommand.Sell(0), MergeCommand.Delete(0), MergeCommand.Drag(0, 5), MergeCommand.Drag(0, 1),
+                     MergeCommand.StoreToBag(2), MergeCommand.TakeFromBag(0, 3), MergeCommand.ClaimReward(1603)
+                 })
+            script.Do(command);
+        script.Note($"can merge {MergeCellAccess.CanMerge(script.Game.Rules, script.Game.State, 0, 1)}");
+        script.Note("shelf sellable " + string.Join(",", tools.Select(piece => piece.ShelfSellable)));
+        const string placed = " [1601N 1601N 1602N 0E 0E 1601H] 100/100/100 bag[]/2 undo[]";
+        return script.Case("tool-piece",
+            "None [1601N 0E 0E 0E 0E 1601H] 100/100/100 bag[]/2 undo[] Spawn 1601 -1>0",
+            "None [1601N 1601N 0E 0E 0E 1601H] 100/100/100 bag[]/2 undo[] Spawn 1601 -1>1",
+            "None" + placed + " Spawn 1602 -1>2",
+            "None" + placed + " Depot 1603 x1 from -1",
+            "CannotDispose" + placed, "CannotDispose" + placed, "CannotMerge" + placed,
+            "None" + placed + " Swap 0<>1 1601/1601",
+            "None [1601N 1601N 0E 0E 0E 1601H] 100/100/100 bag[1602]/2 undo[] Store 1602 2>bag0",
+            "None [1601N 1601N 0E 1602N 0E 1601H] 100/100/100 bag[]/2 undo[] Take 1602 bag0>3",
+            "None [1601N 1601N 1603N 1602N 0E 1601H] 100/100/100 bag[]/2 undo[] Claim 1603>2",
+            "can merge False",
+            "shelf sellable False,False,False");
+    }
+
     /// <summary>标准格子状态表换掉一行。</summary>
     private static MergeCellStateRule[] WithRow(MergeCellStateRule row) =>
         [.. CellStates().Select(rule => rule.State == row.State ? row : rule)];
@@ -331,7 +368,7 @@ internal static class DisposalCases
     }
 
     private static MergeRules Rules(int width, string cells, int diamond = 100, int bagInitial = 2,
-        MergeCellStateRule[]? cellStates = null)
+        MergeCellStateRule[]? cellStates = null, MergePiece[]? extraPieces = null)
     {
         var initial = InitialCells(width, cells);
         MergePiece Piece(int id, PieceKind kind, int chain, int level, int result, PieceDisposal disposal,
@@ -355,7 +392,8 @@ internal static class DisposalCases
                 Piece(3, PieceKind.Product, 2, 1, 0, PieceDisposal.Delete),
                 Piece(4, PieceKind.Product, 3, 1, 0, PieceDisposal.None),
                 Piece(9, PieceKind.Resource, 4, 1, 0, PieceDisposal.None),
-                Piece(20, PieceKind.Emitter, 5, 1, 0, PieceDisposal.None)
+                Piece(20, PieceKind.Emitter, 5, 1, 0, PieceDisposal.None),
+                .. extraPieces ?? []
             ],
             CellStates = cellStates ?? CellStates(),
             InitialCells = initial,

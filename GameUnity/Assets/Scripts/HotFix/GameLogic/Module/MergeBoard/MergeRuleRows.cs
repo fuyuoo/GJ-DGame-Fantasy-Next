@@ -29,7 +29,13 @@ namespace GameLogic
             skipChargeMinPrice: row.SkipChargeMinPrice,
             backpackInitialSlots: row.BackpackInitialSlots,
             backpackMaxSlots: row.BackpackMaxSlots,
-            commandTimeToleranceSeconds: row.CommandTimeToleranceSeconds);
+            commandTimeToleranceSeconds: row.CommandTimeToleranceSeconds,
+            activeOrderLimit: row.ActiveOrderLimit,
+            orderGoldPerLevelOne: row.OrderGoldPerLevelOne,
+            bubblePopGold: row.BubblePopGold,
+            openingMerges: row.OpeningMerges.ConvertAll(merge =>
+                new OpeningMerge(merge.SourceX, merge.SourceY, merge.TargetX, merge.TargetY, merge.PieceId)),
+            firstEmission: new FirstEmission(row.FirstEmission.Day, row.FirstEmission.EmitterId, row.FirstEmission.PieceId));
 
         public static MergePiece Piece(MergePieceConfig row) => new(
             id: row.Id,
@@ -69,7 +75,8 @@ namespace GameLogic
             => new(row.Slots, row.DiamondPrice);
 
         public static MergeOrder Order(MergeOrderConfig row) => new(row.Id,
-            row.Requirements.ConvertAll(need => new PieceCount(need.PieceId, need.Count)), row.Rewards.ConvertAll(Reward));
+            row.Requirements.ConvertAll(need => new PieceCount(need.PieceId, need.Count)), row.Rewards.ConvertAll(Reward),
+            row.AfterOrderId, row.FirstNeedChoices);
 
         public static MergeShopSettings Shop(MergeShopConfig row) => new(
             staminaProductId: row.StaminaProductId,

@@ -2099,7 +2099,9 @@ public sealed partial class OfflineMergeBoardTests
             skipChargePrices: skipChargePrices ?? defaults.SkipChargePrices,
             skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: defaults.BackpackInitialSlots,
             backpackMaxSlots: defaults.BackpackMaxSlots,
-            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds);
+            commandTimeToleranceSeconds: defaults.CommandTimeToleranceSeconds, activeOrderLimit: defaults.ActiveOrderLimit,
+            orderGoldPerLevelOne: defaults.OrderGoldPerLevelOne, bubblePopGold: defaults.BubblePopGold,
+            openingMerges: Array.Empty<OpeningMerge>(), firstEmission: null);
         int width = production.Width;
         var cells = production.InitialBoard;
         var emitter = production.Pieces.Values.OrderBy(piece => piece.Id).First(piece =>
@@ -2146,7 +2148,8 @@ public sealed partial class OfflineMergeBoardTests
     private static MergeRuleSources ControlledTables(MergeRules production, string stateId) => new MergeRuleSources
     {
         Boards = new[] { new MergeBoardRow(1, production.Width, production.Height, stateId, "t1", production.Seed) },
-        Settings = production.Settings,
+        Settings = BagSettings(production.Settings, production.Settings.BackpackInitialSlots,
+            production.Settings.BackpackMaxSlots, production.Settings.InitialDiamond),
         Pieces = production.Pieces.Values.ToArray(),
         CellStates = production.CellStates.Values.ToArray(),
         InitialCells = production.InitialBoard,

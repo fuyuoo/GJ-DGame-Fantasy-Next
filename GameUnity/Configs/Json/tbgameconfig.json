@@ -17,6 +17,37 @@
     "SkipChargeMinPrice": 1,
     "BackpackInitialSlots": 8,
     "BackpackMaxSlots": 32,
-    "CommandTimeToleranceSeconds": 10
+    "CommandTimeToleranceSeconds": 10,
+    "ActiveOrderLimit": 5,
+    "OrderGoldPerLevelOne": 1,
+    "BubblePopGold": 1,
+    "OpeningMerges": [
+      {
+        "SourceX": 2,
+        "SourceY": 4,
+        "TargetX": 3,
+        "TargetY": 4,
+        "PieceId": 401
+      },
+      {
+        "SourceX": 3,
+        "SourceY": 4,
+        "TargetX": 4,
+        "TargetY": 4,
+        "PieceId": 402
+      },
+      {
+        "SourceX": 4,
+        "SourceY": 4,
+        "TargetX": 3,
+        "TargetY": 5,
+        "PieceId": 403
+      }
+    ],
+    "FirstEmission": {
+      "Day": 2,
+      "EmitterId": 405,
+      "PieceId": 901
+    }
   }
 ]

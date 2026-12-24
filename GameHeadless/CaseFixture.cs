@@ -12,20 +12,24 @@ internal static class CaseFixture
 
     /// <summary>
     /// 受控的杂项表。默认值：体力上限、开局体力、金币、钻石各 100，体力 120 秒恢复 1 点；手动发射器每件耗 1 体力，自动发射器不耗；
-    /// 气泡过期变棋子 1；气泡释放和跳过充能的价格序列都是 [0]，跳过充能最低 1 钻石；背包初始 1 格、上限 1 格；指令时间容差 10 秒。
+    /// 气泡过期变棋子 1；气泡释放和跳过充能的价格序列都是 [0]，跳过充能最低 1 钻石；背包初始 1 格、上限 1 格；指令时间容差 10 秒；
+    /// 同时在场 5 单，订单金币单价和戳破气泡金币都是 1，没有教学合成和首件固定。
     /// 用例只写与默认值不同的项。
     /// </summary>
     public static MergeSettings Settings(int staminaMax = 100, int staminaRecoverSeconds = 120, int emitterStaminaCost = 1,
         int autoEmitterStaminaCost = 0, int initialStamina = 100, int initialGold = 100, int initialDiamond = 100,
         int bubbleExpirePieceId = 1, int[]? bubbleReleasePrices = null, int[]? skipChargePrices = null,
         int skipChargeMinPrice = 1, int backpackInitialSlots = 1, int backpackMaxSlots = 1,
-        int commandTimeToleranceSeconds = 10) =>
+        int commandTimeToleranceSeconds = 10, int activeOrderLimit = 5, int orderGoldPerLevelOne = 1, int bubblePopGold = 1,
+        OpeningMerge[]? openingMerges = null, FirstEmission? firstEmission = null) =>
         new(staminaMax: staminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: emitterStaminaCost,
             autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: initialGold,
             initialDiamond: initialDiamond, bubbleExpirePieceId: bubbleExpirePieceId,
             bubbleReleasePrices: bubbleReleasePrices ?? [0], skipChargePrices: skipChargePrices ?? [0],
             skipChargeMinPrice: skipChargeMinPrice, backpackInitialSlots: backpackInitialSlots,
-            backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds);
+            backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: commandTimeToleranceSeconds,
+            activeOrderLimit: activeOrderLimit, orderGoldPerLevelOne: orderGoldPerLevelOne, bubblePopGold: bubblePopGold,
+            openingMerges: openingMerges ?? [], firstEmission: firstEmission);
 
     /// <summary>默认货架解锁经营日：大于任何自建夹具的经营日数，货架走不到，兜底池可以留空。</summary>
     public const int ShelfLockedDay = 99;

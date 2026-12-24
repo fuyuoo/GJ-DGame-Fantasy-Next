@@ -93,6 +93,26 @@ public partial class TbGameConfig
     /// 指令逻辑时间允许超前服务器收到时间的秒数
     /// </summary>
      public static int CommandTimeToleranceSeconds => Instance._data.CommandTimeToleranceSeconds;
+    /// <summary>
+    /// 同时在场的订单数上限
+    /// </summary>
+     public static int ActiveOrderLimit => Instance._data.ActiveOrderLimit;
+    /// <summary>
+    /// 订单金币单价：每件 1 级棋子的金币，每高一级翻倍
+    /// </summary>
+     public static int OrderGoldPerLevelOne => Instance._data.OrderGoldPerLevelOne;
+    /// <summary>
+    /// 戳破气泡得到的金币
+    /// </summary>
+     public static int BubblePopGold => Instance._data.BubblePopGold;
+    /// <summary>
+    /// 第 1 天教学合成：源格列,源格行,目标格列,目标格行,棋子；反向拖动也按正向结算
+    /// </summary>
+     public static System.Collections.Generic.List<MergeOpeningMerge> OpeningMerges => Instance._data.OpeningMerges;
+    /// <summary>
+    /// 首件固定：经营日,发射器,棋子；当天第一次点该发射器固定产出这个棋子
+    /// </summary>
+     public static MergeFirstEmission FirstEmission => Instance._data.FirstEmission;
     
     public void ResolveRef(Tables tables)
     {

@@ -36,6 +36,11 @@ public sealed partial class GameConfig : Luban.BeanBase
         BackpackInitialSlots = _buf.ReadInt();
         BackpackMaxSlots = _buf.ReadInt();
         CommandTimeToleranceSeconds = _buf.ReadInt();
+        ActiveOrderLimit = _buf.ReadInt();
+        OrderGoldPerLevelOne = _buf.ReadInt();
+        BubblePopGold = _buf.ReadInt();
+        {int n0 = _buf.ReadSize(); OpeningMerges = new System.Collections.Generic.List<MergeOpeningMerge>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeOpeningMerge _e0;  _e0 = global::GameProto.MergeOpeningMerge.DeserializeMergeOpeningMerge(_buf); OpeningMerges.Add(_e0);}}
+        FirstEmission = global::GameProto.MergeFirstEmission.DeserializeMergeFirstEmission(_buf);
     }
 
     public static GameConfig DeserializeGameConfig(ByteBuf _buf)
@@ -100,6 +105,26 @@ public sealed partial class GameConfig : Luban.BeanBase
     /// 指令逻辑时间允许超前服务器收到时间的秒数
     /// </summary>
     public int CommandTimeToleranceSeconds;
+    /// <summary>
+    /// 同时在场的订单数上限
+    /// </summary>
+    public int ActiveOrderLimit;
+    /// <summary>
+    /// 订单金币单价：每件 1 级棋子的金币，每高一级翻倍
+    /// </summary>
+    public int OrderGoldPerLevelOne;
+    /// <summary>
+    /// 戳破气泡得到的金币
+    /// </summary>
+    public int BubblePopGold;
+    /// <summary>
+    /// 第 1 天教学合成：源格列,源格行,目标格列,目标格行,棋子；反向拖动也按正向结算
+    /// </summary>
+    public System.Collections.Generic.List<MergeOpeningMerge> OpeningMerges;
+    /// <summary>
+    /// 首件固定：经营日,发射器,棋子；当天第一次点该发射器固定产出这个棋子
+    /// </summary>
+    public MergeFirstEmission FirstEmission;
 
     public const int __ID__ = -2136581644;
     public override int GetTypeId() => __ID__;
@@ -107,6 +132,8 @@ public sealed partial class GameConfig : Luban.BeanBase
     public  void ResolveRef(Tables tables)
     {
         BubbleExpirePieceId_Ref = tables.TbMergePieceConfig.GetOrDefaultNoStatic(BubbleExpirePieceId);
+        foreach (var _e in OpeningMerges) { _e?.ResolveRef(tables); }
+        FirstEmission?.ResolveRef(tables);
     }
 
     private void CopyToBase(GameConfig other)
@@ -125,6 +152,11 @@ public sealed partial class GameConfig : Luban.BeanBase
         other.BackpackInitialSlots = BackpackInitialSlots;
         other.BackpackMaxSlots = BackpackMaxSlots;
         other.CommandTimeToleranceSeconds = CommandTimeToleranceSeconds;
+        other.ActiveOrderLimit = ActiveOrderLimit;
+        other.OrderGoldPerLevelOne = OrderGoldPerLevelOne;
+        other.BubblePopGold = BubblePopGold;
+        other.OpeningMerges = OpeningMerges == null ? null : new System.Collections.Generic.List<MergeOpeningMerge>(); if (OpeningMerges != null) foreach (var _e in OpeningMerges) { other.OpeningMerges.Add(_e == null ? null : (MergeOpeningMerge)_e.DeepCopyObject()); }
+        other.FirstEmission = FirstEmission == null ? null : (MergeFirstEmission)FirstEmission.DeepCopyObject();
     }
 
 
@@ -166,6 +198,11 @@ public sealed partial class GameConfig : Luban.BeanBase
         + "BackpackInitialSlots:" + BackpackInitialSlots + ","
         + "BackpackMaxSlots:" + BackpackMaxSlots + ","
         + "CommandTimeToleranceSeconds:" + CommandTimeToleranceSeconds + ","
+        + "ActiveOrderLimit:" + ActiveOrderLimit + ","
+        + "OrderGoldPerLevelOne:" + OrderGoldPerLevelOne + ","
+        + "BubblePopGold:" + BubblePopGold + ","
+        + "OpeningMerges:" + Luban.StringUtil.CollectionToString(OpeningMerges) + ","
+        + "FirstEmission:" + FirstEmission + ","
         + "}";
     }
 }

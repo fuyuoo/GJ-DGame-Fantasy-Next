@@ -11,7 +11,9 @@ namespace DGame.SharedGameplay
         Product = 1,
         Emitter = 2,
         Prerequisite = 3,
-        Resource = 4
+        Resource = 4,
+        /// <summary>道具棋子：不能合成、不可处置，可入包和进临时奖励仓。</summary>
+        Tool = 5
     }
 
     public enum PieceDisposal
@@ -70,6 +72,40 @@ namespace DGame.SharedGameplay
         }
     }
 
+    /// <summary>一组开局教学合成：两格的坐标（从 0 起）和两格上的棋子，方向为正向。</summary>
+    public readonly struct OpeningMerge
+    {
+        public int SourceX { get; }
+        public int SourceY { get; }
+        public int TargetX { get; }
+        public int TargetY { get; }
+        public int PieceId { get; }
+
+        public OpeningMerge(int sourceX, int sourceY, int targetX, int targetY, int pieceId)
+        {
+            SourceX = sourceX;
+            SourceY = sourceY;
+            TargetX = targetX;
+            TargetY = targetY;
+            PieceId = pieceId;
+        }
+    }
+
+    /// <summary>首件固定：<see cref="Day"/> 当天第一次点 <see cref="EmitterId"/> 时固定产出 <see cref="PieceId"/>。</summary>
+    public sealed class FirstEmission
+    {
+        public int Day { get; }
+        public int EmitterId { get; }
+        public int PieceId { get; }
+
+        public FirstEmission(int day, int emitterId, int pieceId)
+        {
+            Day = day;
+            EmitterId = emitterId;
+            PieceId = pieceId;
+        }
+    }
+
     /// <summary>GameConfig 杂项表。时间单位为秒，价格单位为钻石。</summary>
     public sealed class MergeSettings
     {
@@ -88,11 +124,22 @@ namespace DGame.SharedGameplay
         public int BackpackInitialSlots { get; }
         public int BackpackMaxSlots { get; }
         public int CommandTimeToleranceSeconds { get; }
+        /// <summary>同时在场的订单数上限。</summary>
+        public int ActiveOrderLimit { get; }
+        /// <summary>订单金币单价：每件 1 级棋子的金币，每高一级翻倍。</summary>
+        public int OrderGoldPerLevelOne { get; }
+        /// <summary>戳破气泡得到的金币。</summary>
+        public int BubblePopGold { get; }
+        /// <summary>第 1 天的教学合成，按先后排列；空为没有。</summary>
+        public IReadOnlyList<OpeningMerge> OpeningMerges { get; }
+        /// <summary>null 为没有这条规则。</summary>
+        public FirstEmission FirstEmission { get; }
 
         public MergeSettings(int staminaMax, int staminaRecoverSeconds, int emitterStaminaCost,
             int autoEmitterStaminaCost, int initialStamina, int initialGold, int initialDiamond, int bubbleExpirePieceId,
             IReadOnlyList<int> bubbleReleasePrices, IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice,
-            int backpackInitialSlots, int backpackMaxSlots, int commandTimeToleranceSeconds)
+            int backpackInitialSlots, int backpackMaxSlots, int commandTimeToleranceSeconds, int activeOrderLimit,
+            int orderGoldPerLevelOne, int bubblePopGold, IReadOnlyList<OpeningMerge> openingMerges, FirstEmission firstEmission)
         {
             StaminaMax = staminaMax;
             StaminaRecoverSeconds = staminaRecoverSeconds;
@@ -108,6 +155,11 @@ namespace DGame.SharedGameplay
             BackpackInitialSlots = backpackInitialSlots;
             BackpackMaxSlots = backpackMaxSlots;
             CommandTimeToleranceSeconds = commandTimeToleranceSeconds;
+            ActiveOrderLimit = activeOrderLimit;
+            OrderGoldPerLevelOne = orderGoldPerLevelOne;
+            BubblePopGold = bubblePopGold;
+            OpeningMerges = openingMerges;
+            FirstEmission = firstEmission;
         }
     }
 
@@ -392,12 +444,19 @@ namespace DGame.SharedGameplay
         public int Id { get; }
         public IReadOnlyList<PieceCount> Requirements { get; }
         public IReadOnlyList<RewardEntry> Rewards { get; }
+        /// <summary>追加单的前置订单，0 为没有。</summary>
+        public int AfterOrderId { get; }
+        /// <summary>第一项需求的候选棋子，按优先顺序；空为需求固定。</summary>
+        public IReadOnlyList<int> FirstNeedChoices { get; }
 
-        public MergeOrder(int id, IReadOnlyList<PieceCount> requirements, IReadOnlyList<RewardEntry> rewards)
+        public MergeOrder(int id, IReadOnlyList<PieceCount> requirements, IReadOnlyList<RewardEntry> rewards,
+            int afterOrderId = 0, IReadOnlyList<int> firstNeedChoices = null)
         {
             Id = id;
             Requirements = requirements;
             Rewards = rewards;
+            AfterOrderId = afterOrderId;
+            FirstNeedChoices = firstNeedChoices ?? Array.Empty<int>();
         }
     }
 
@@ -597,6 +656,31 @@ namespace DGame.SharedGameplay
                 Require(settings.BackpackInitialSlots >= 0 && settings.BackpackInitialSlots <= settings.BackpackMaxSlots,
                     SettingsTable, "." + nameof(settings.BackpackInitialSlots));
                 RequirePiece(settings.BubbleExpirePieceId, false, SettingsTable, "." + nameof(settings.BubbleExpirePieceId));
+                Require(settings.ActiveOrderLimit >= 1, SettingsTable, "." + nameof(settings.ActiveOrderLimit));
+                Require(settings.OrderGoldPerLevelOne >= 0, SettingsTable, "." + nameof(settings.OrderGoldPerLevelOne));
+                Require(settings.BubblePopGold >= 0, SettingsTable, "." + nameof(settings.BubblePopGold));
+                Require(settings.OpeningMerges != null, SettingsTable, "." + nameof(settings.OpeningMerges));
+                for (int i = 0; i < (settings.OpeningMerges?.Count ?? 0); i++)
+                {
+                    var merge = settings.OpeningMerges[i];
+                    string at = $".{nameof(settings.OpeningMerges)}[{i}]";
+                    RequirePiece(merge.PieceId, false, SettingsTable, $"{at}.{nameof(merge.PieceId)}");
+                    if (board != null &&
+                        ((uint)merge.SourceX >= (uint)board.Width || (uint)merge.SourceY >= (uint)board.Height ||
+                         (uint)merge.TargetX >= (uint)board.Width || (uint)merge.TargetY >= (uint)board.Height))
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable,
+                            $"{at}=({merge.SourceX},{merge.SourceY})→({merge.TargetX},{merge.TargetY})");
+                }
+                if (settings.FirstEmission is FirstEmission first && pieceIds != null)
+                {
+                    string at = "." + nameof(settings.FirstEmission);
+                    Require(first.Day >= 1, SettingsTable, $"{at}.{nameof(first.Day)}");
+                    var bag = pieces.FirstOrDefault(piece => piece.Id == first.EmitterId)?.Emitter?.DropBag;
+                    if (bag == null)
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable, $"{at}.{nameof(first.EmitterId)}={first.EmitterId}");
+                    else if (bag.All(entry => entry.PieceId != first.PieceId))
+                        Add(MergeRuleProblemKind.BadReference, SettingsTable, $"{at}.{nameof(first.PieceId)}={first.PieceId}");
+                }
             }
 
             var autoEmitterIds = new HashSet<int>((pieces ?? Array.Empty<MergePiece>())
@@ -721,6 +805,15 @@ namespace DGame.SharedGameplay
                 }
                 Require(order.Rewards != null, OrderTable, row + nameof(order.Rewards));
                 RequireRewards(order.Rewards, OrderTable, row + nameof(order.Rewards));
+                var choices = new HashSet<int>();
+                for (int i = 0; i < order.FirstNeedChoices.Count; i++)
+                {
+                    int choice = order.FirstNeedChoices[i];
+                    string at = $"{row}{nameof(order.FirstNeedChoices)}[{i}]";
+                    RequirePiece(choice, false, OrderTable, at);
+                    if (!choices.Add(choice))
+                        Add(MergeRuleProblemKind.Duplicate, OrderTable, $"{at}={choice}");
+                }
             }
 
             if (Exists(days, DayRewardTable))
@@ -730,6 +823,8 @@ namespace DGame.SharedGameplay
                 for (int day = 1; day <= days.Count; day++)
                     Require(dayIds.Contains(day), DayRewardTable, $"[{day}]");
             }
+            var afterOrders = (orders ?? Array.Empty<MergeOrder>()).Where(order => order.AfterOrderId != 0)
+                .GroupBy(order => order.Id).ToDictionary(group => group.Key, group => group.First().AfterOrderId);
             foreach (var day in days ?? Array.Empty<MergeDay>())
             {
                 string row = $"[{day.Day}].";
@@ -740,6 +835,10 @@ namespace DGame.SharedGameplay
                 var listed = new HashSet<int>();
                 for (int i = 0; i < (day.OrderIds?.Count ?? 0); i++)
                 {
+                    // 追加单的前置订单在同一天、排在它前面。
+                    if (afterOrders.TryGetValue(day.OrderIds[i], out int after) && !listed.Contains(after))
+                        Add(MergeRuleProblemKind.BadReference, OrderTable,
+                            $"[{day.OrderIds[i]}].{nameof(MergeOrder.AfterOrderId)}={after}");
                     if (orderIds != null && !orderIds.Contains(day.OrderIds[i]))
                         Add(MergeRuleProblemKind.BadReference, DayRewardTable, $"{row}{nameof(day.OrderIds)}[{i}]={day.OrderIds[i]}");
                     if (!listed.Add(day.OrderIds[i]))
@@ -892,9 +991,15 @@ namespace DGame.SharedGameplay
                 settings.AutoEmitterStaminaCost, settings.InitialStamina, settings.InitialGold, settings.InitialDiamond,
                 settings.BubbleExpirePieceId,
                 settings.SkipChargeMinPrice, settings.BackpackInitialSlots, settings.BackpackMaxSlots,
-                settings.CommandTimeToleranceSeconds);
+                settings.CommandTimeToleranceSeconds, settings.ActiveOrderLimit, settings.OrderGoldPerLevelOne,
+                settings.BubblePopGold);
             WriteList(settings.BubbleReleasePrices);
             WriteList(settings.SkipChargePrices);
+            writer.Write(settings.OpeningMerges.Count);
+            foreach (var merge in settings.OpeningMerges)
+                WriteAll(merge.SourceX, merge.SourceY, merge.TargetX, merge.TargetY, merge.PieceId);
+            WriteAll(settings.FirstEmission?.Day ?? 0, settings.FirstEmission?.EmitterId ?? 0,
+                settings.FirstEmission?.PieceId ?? 0);
             // 非发射器按全 0、空掉落袋写入，指纹与发射器字段成组前相同。
             var noEmitter = new MergeEmitterRule(mode: null, dropBag: Array.Empty<PieceCount>(), usesPerLayer: 0,
                 layers: 0, chargeSeconds: 0, skipChargeFactor: 0, depletedPieceId: 0);
@@ -937,6 +1042,8 @@ namespace DGame.SharedGameplay
                 foreach (var need in order.Requirements)
                     WriteAll(need.PieceId, need.Count);
                 WriteRewards(order.Rewards);
+                writer.Write(order.AfterOrderId);
+                WriteList(order.FirstNeedChoices);
             }
             writer.Write(orderedSchedules.Length);
             foreach (var schedule in orderedSchedules)
