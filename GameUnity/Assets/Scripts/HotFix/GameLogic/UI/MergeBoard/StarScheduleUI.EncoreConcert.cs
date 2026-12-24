@@ -223,7 +223,7 @@ namespace GameLogic
             m_choice = index;
             m_picked = true;
             m_data.Draft.RememberWings(m_row.Choices[index], false);
-            Overlay(m_row.Tunes[index]);
+            Tune(m_row.Tunes[index]);
             ShowColors();
             Draw();
         }

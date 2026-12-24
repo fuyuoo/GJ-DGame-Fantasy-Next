@@ -52,7 +52,7 @@ namespace GameLogic
         // 画面实际可见范围，单位为 1080 × 2400 设计坐标。按钮仍在安全构图内。
         Vector2 m_windowSize, m_viewSize, m_sceneOrigin;
         Color[] m_tones, m_lights;
-        AudioSourceAgent m_music, m_sound;
+        AudioSourceAgent m_music, m_sound, m_tune;
         readonly List<AudioSourceAgent> m_overlays = new();
         int m_musicId;
         Texture2D m_photo;
@@ -219,10 +219,18 @@ namespace GameLogic
         }
 
         // 和其他音效叠播，互不截断。
-        void Overlay(int id)
+        AudioSourceAgent Overlay(int id)
         {
             var agent = Effect(id);
             if (agent != null) m_overlays.Add(agent);
+            return agent;
+        }
+
+        // 第 6 天的选色声共用一路，后一声停掉前一声，不影响其他叠播的声音。
+        void Tune(int id)
+        {
+            m_tune?.Stop();
+            m_tune = Overlay(id);
         }
 
         AudioSourceAgent Effect(int id)
@@ -230,6 +238,7 @@ namespace GameLogic
             var agent = SoundConfigMgr.Instance.Play(id, DGame.AudioType.UISound, false, false);
             // 声道播完会接着给别的音效用，之前的登记随之作废，免得停旧的时候停掉新的。
             if (agent == m_sound) m_sound = null;
+            if (agent == m_tune) m_tune = null;
             m_overlays.Remove(agent);
             return agent;
         }
@@ -238,6 +247,7 @@ namespace GameLogic
         {
             foreach (var agent in m_overlays) agent.Stop();
             m_overlays.Clear();
+            m_tune = null;
         }
 
         void Enter(Stage stage, StarView view = StarView.Show)

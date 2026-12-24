@@ -83,7 +83,9 @@ public sealed partial class OfflineMergeBoardTests
             color = 1;
             foreach (int i in new[] { 0, 2, color })
                 yield return PressStar("m_btnTone" + i);
-            Assert.That(run.Row.Tunes.Where(tune => !PlayingClip(tune)), Is.Empty, "连着换色，几声都在响");
+            // 选色声共用一路（策划版 show-audio.js），观众声不受影响。
+            Assert.That(run.Row.Tunes.Where(PlayingClip), Is.EqualTo(new[] { run.Row.Tunes[color] }), "连着换色，后一声停掉前一声");
+            Assert.That(PlayingClip(EncoreShot(MergeShotStage.SideStage).Sound), Is.True, "观众声还在响");
         }
 
         yield return PressStar("m_btnStarAction");
