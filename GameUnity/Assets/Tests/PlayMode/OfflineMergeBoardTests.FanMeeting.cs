@@ -130,11 +130,13 @@ public sealed partial class OfflineMergeBoardTests
     // 第 5 天签名由外到内的三层颜色，用户 2026-12-24 定为与策划版 performance.js 相同（#565）。
     private static readonly Color32[] CardInk = { new(0x98, 0x43, 0x18, 255), new(0xEC, 0x9A, 0x15, 255), new(0xFF, 0xE7, 0x8C, 255) };
 
-    /// <summary>描完的签名在签名页上只用这三层颜色，和照片一致。</summary>
+    /// <summary>描完的签名在签名页上只用这三层颜色，和照片一致；每层的边缘渐隐到透明，不起台阶。</summary>
     private static void AssertCardInk()
     {
-        var colors = Find("m_rectSigning").GetComponent<CanvasRenderer>().GetMesh().colors32;
-        Assert.That(colors.Distinct(), Is.EquivalentTo(CardInk), "签名页的笔迹颜色");
+        var colors = Find("m_rectSigning").GetComponent<CanvasRenderer>().GetMesh().colors32.Distinct().ToArray();
+        Assert.That(colors.Where(color => color.a == 255), Is.EquivalentTo(CardInk), "签名页的笔迹颜色");
+        Assert.That(colors.Where(color => color.a == 0).Select(Hex), Is.EquivalentTo(CardInk.Select(Hex)), "每层笔迹的边缘平滑");
+        Assert.That(colors.Length, Is.EqualTo(2 * CardInk.Length), "只有实色和透明边");
     }
 
     /// <summary>取景的合影与没签名的底片逐像素比：不同的地方都在卡片落点内，且确实有笔迹。</summary>

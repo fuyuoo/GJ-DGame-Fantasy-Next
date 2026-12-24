@@ -83,6 +83,8 @@ public sealed partial class OfflineMergeBoardTests
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => Exists("m_btnStarAlt"), "一键花签完成");
         }
+        Assert.That(Find("m_rectSigning").GetComponent<CanvasRenderer>().GetMesh().colors32.All(color => color.a == 255), Is.True,
+            "平滑边缘只给第 5 天，签售的笔迹画法不变");
         yield return run.Shot("choose", "m_btnStarAction", "m_btnStarAlt");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");

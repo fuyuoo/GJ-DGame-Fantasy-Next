@@ -197,6 +197,13 @@ namespace GameLogic
                     var stroke = done ? m_strokes[i] : m_pen;
                     int count = done ? Mathf.Min(stroke.Points.Count, budget) : stroke.Points.Count;
                     if (done) budget -= count;
+                    if (Smooth)
+                    {
+                        if (count == 0) continue;
+                        SmoothStroke(mesh, stroke, count, width, color, m_points + (Writing ? m_pen.Points.Count : 0));
+                        tip = StarSigningPrint.Map(Areas[stroke.Side], stroke.Points[count - 1]);
+                        continue;
+                    }
                     var area = Areas[stroke.Side];
                     Vector2 last = default;
                     for (int j = 0; j < count; j++)
