@@ -190,6 +190,35 @@ namespace DGame.Tests
             }
         }
 
+        /// <summary>见面会照片的笔迹边缘按盖住的比例混色：一笔横线各层盖住的高度合起来就是表里的竖向粗细，边上有半透明的过渡（#565）。</summary>
+        [TestCase(10.6f, 3.2f)]
+        [TestCase(7.4f, 4.8f)]
+        public void StarScheduleFanMeetingInkHasSmoothEdges(float outer, float inner)
+        {
+            var row = Schedule(15, MergeScheduleTemplate.FanMeeting, 1, false, 1);
+            row.InkPrintAreas = new List<Vector4> { new(20, 20, 400, 260) };
+            row.InkPrintTones = new List<string> { "FF0000", "0000FF" };
+            row.InkPrintWidths = new List<Vector2> { new(9, outer), new(3, inner) };
+            var across = new ScheduleInk.Stroke(0);
+            across.Points.AddRange(new ScheduleInk.Point[] { new(50, 100), new(350, 100) });
+            var photo = new Texture2D(440, 300, TextureFormat.RGBA32, false);
+            try
+            {
+                photo.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), 440 * 300).ToArray());
+                GameLogic.StarSigningPrint.Apply(photo, ScheduleInk.Create(new List<ScheduleInk.Stroke> { across }), row);
+                var pixels = photo.GetPixels32();
+                var column = Enumerable.Range(0, 300).Select(y => pixels[y * 440 + 200]).ToArray();
+                // 白底盖红、再盖蓝：绿色少掉的是外层，红色少掉的是内层。
+                Assert.That(column.Sum(color => 1 - color.g / 255f), Is.EqualTo(outer).Within(.05f), "外层粗细");
+                Assert.That(column.Sum(color => 1 - color.r / 255f), Is.EqualTo(inner).Within(.05f), "内层粗细");
+                Assert.That(column.Any(color => color.g is > 0 and < 255), Is.True, "边缘有过渡色");
+            }
+            finally
+            {
+                Object.DestroyImmediate(photo);
+            }
+        }
+
         private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots)
         {
             var errors = new List<string>();

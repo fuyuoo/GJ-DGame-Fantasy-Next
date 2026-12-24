@@ -66,6 +66,12 @@ namespace GameLogic
             var strokes = ink.IsFlower ? Flower : ink.Unpack();
             var areas = Areas(row.InkPrintAreas);
             var pixels = output.GetPixels32();
+            if (row.Template == MergeScheduleTemplate.FanMeeting)
+            {
+                for (int side = 0; side < areas.Length; side++) Smooth(pixels, output.width, output.height, strokes, side, areas[side], row);
+                output.SetPixels32(pixels);
+                return;
+            }
             // 全部笔画先画外沿再画高光，后一个点的外沿不会盖住前一个点的高光，底片深浅都一样。
             for (int layer = 0; layer < row.InkPrintTones.Count; layer++)
             {
@@ -96,6 +102,58 @@ namespace GameLogic
                 }
             }
             output.SetPixels32(pixels);
+        }
+
+        // 见面会的笔迹边缘平滑：每层先算各像素被笔画盖住多少，再一次混色，笔画自己交叉处不会叠深。签售照片不走这里，保持逐像素不变。
+        static void Smooth(Color32[] pixels, int width, int height, List<Stroke> strokes, int side, Rect area, MergeScheduleConfig row)
+        {
+            int left = Mathf.Max(0, Mathf.FloorToInt(area.xMin)), right = Mathf.Min(width, Mathf.CeilToInt(area.xMax));
+            int top = Mathf.Max(0, Mathf.FloorToInt(area.yMin)), bottom = Mathf.Min(height, Mathf.CeilToInt(area.yMax));
+            int columns = right - left;
+            var cover = new float[columns * (bottom - top)];
+            for (int layer = 0; layer < row.InkPrintTones.Count; layer++)
+            {
+                System.Array.Clear(cover, 0, cover.Length);
+                // 笔尖是椭圆，除以半径后在笔尖为单位圆的坐标里量距离。
+                float rx = row.InkPrintWidths[layer].x * .5f, ry = row.InkPrintWidths[layer].y * .5f;
+                float reach = 1 + 1 / Mathf.Min(rx, ry);
+                reach *= reach;
+                foreach (var stroke in strokes)
+                {
+                    if (stroke.Side != side) continue;
+                    var a = Map(area, stroke.Points[0]);
+                    for (int i = 1; i < stroke.Points.Count; i++)
+                    {
+                        var b = Map(area, stroke.Points[i]);
+                        int x0 = Mathf.Max(left, Mathf.FloorToInt(Mathf.Min(a.x, b.x) - rx - 1)), x1 = Mathf.Min(right, Mathf.CeilToInt(Mathf.Max(a.x, b.x) + rx + 1));
+                        int y0 = Mathf.Max(top, Mathf.FloorToInt(Mathf.Min(a.y, b.y) - ry - 1)), y1 = Mathf.Min(bottom, Mathf.CeilToInt(Mathf.Max(a.y, b.y) + ry + 1));
+                        float dx = (b.x - a.x) / rx, dy = (b.y - a.y) / ry, length = dx * dx + dy * dy;
+                        for (int y = y0; y < y1; y++)
+                        for (int x = x0; x < x1; x++)
+                        {
+                            float px = (x + .5f - a.x) / rx, py = (y + .5f - a.y) / ry;
+                            float along = length > 0 ? Mathf.Clamp01((px * dx + py * dy) / length) : 0;
+                            px -= along * dx;
+                            py -= along * dy;
+                            float square = px * px + py * py;
+                            if (square >= reach) continue;
+                            // 换回像素：到笔画边缘的距离，里正外负，边缘正好盖住一半。
+                            float gradient = Mathf.Sqrt(px * px / (rx * rx) + py * py / (ry * ry));
+                            float edge = gradient > 0 ? (1 - Mathf.Sqrt(square)) * Mathf.Sqrt(square) / gradient : 1;
+                            int at = (y - top) * columns + x - left;
+                            cover[at] = Mathf.Max(cover[at], Mathf.Clamp01(edge + .5f));
+                        }
+                        a = b;
+                    }
+                }
+                Color32 color = StarPhotoComposer.Hue(row.InkPrintTones[layer]);
+                for (int i = 0; i < cover.Length; i++)
+                {
+                    if (cover[i] <= 0) continue;
+                    int at = (height - 1 - top - i / columns) * width + left + i % columns;
+                    pixels[at] = Color32.Lerp(pixels[at], color, cover[i]);
+                }
+            }
         }
     }
 }

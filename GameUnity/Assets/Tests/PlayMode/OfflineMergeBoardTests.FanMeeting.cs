@@ -147,20 +147,22 @@ public sealed partial class OfflineMergeBoardTests
         Object.Destroy(blank);
         GameModule.ResourceModule.UnloadAsset(plate);
         var card = run.Row.InkPrintAreas.Single();
-        int inked = 0, outside = 0;
+        int inked = 0, blended = 0, outside = 0;
         var tones = new int[CardInk.Length];
         for (int i = 0; i < signed.Length; i++)
         {
             if (signed[i].Equals(clean[i])) continue;
             inked++;
             int tone = System.Array.FindIndex(CardInk, color => color.Equals(signed[i]));
-            Assert.That(tone, Is.Not.Negative, $"照片上的笔迹只有三层金色，没有 {signed[i]}");
-            tones[tone]++;
+            if (tone < 0) blended++;
+            else tones[tone]++;
             int x = i % 1254, y = 1253 - i / 1254;
             if (x < card.x || x >= card.x + card.z || y < card.y || y >= card.y + card.w) outside++;
         }
         Assert.That(inked, Is.GreaterThan(1000), "照片上有笔迹");
-        Assert.That(tones[0], Is.GreaterThan(inked / 5), "浅色卡片上的笔迹带深褐外沿，看得清");
+        // 各层只有边上一圈像素是过渡色，其余仍是表里的三色。
+        Assert.That(blended, Is.GreaterThan(inked / 10), "笔迹边缘平滑，有过渡色");
+        Assert.That(tones[0], Is.GreaterThan(inked / 10), "浅色卡片上的笔迹带深褐外沿，看得清");
         Assert.That(tones[1], Is.GreaterThan(tones[2]), "金色比高光宽");
         Assert.That(tones[2], Is.Positive, "有高光");
         Assert.That(outside, Is.Zero, "笔迹都在卡片范围内");
