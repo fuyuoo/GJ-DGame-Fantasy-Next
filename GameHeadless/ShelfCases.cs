@@ -15,8 +15,10 @@ using static CaseFixture;
 /// </summary>
 internal static class ShelfCases
 {
-    public static FixedCase[] Run() =>
+    /// <param name="formal">正式配置，只核对哪些棋子可售。</param>
+    public static FixedCase[] Run(MergeRules formal) =>
     [
+        LevelOneNotSold(formal),
         LockedBeforeUnlockDay(), GeneratesFromOrderGaps(), SellsLowerLevel(), FallbackWhenNoGap(),
         RefreshesOnceAfterLongOffline(), NothingToSettleRejected(), BadSaveRejected(),
         BuyDiscountFirstOnly(), SoldOutRejected(), StaleRevisionRejected(), BadSlotRejected(), NoDiamondRejected(),
@@ -27,6 +29,10 @@ internal static class ShelfCases
     private const int Interval = 21600;
     private const string GapBoard = "13N 41N 0E 0E 0E 0E 0E 0E";
     private static readonly int[][] GapDays = [[101, 102]];
+
+    /// <summary>正式棋子表里 1 级棋子都不可售（spec #553，同策划版货架）：缺 2 级棋子时，“卖低一级”也不会摆出它。列出违反的棋子。</summary>
+    private static FixedCase LevelOneNotSold(MergeRules formal) => new("shop-shelf-level-one-not-sold", ["level 1 sellable []"],
+        [$"level 1 sellable [{string.Join(",", formal.Pieces.Values.Where(piece => piece.Level == 1 && piece.ShelfSellable).Select(piece => piece.Id).Order())}]"]);
 
     /// <summary>
     /// 解锁经营日 2：第 1 天结算被拒为货架未解锁、状态不变；交付 301、领日奖励到第 2 天后结算通过（货架还没生成过，算过期）。

@@ -106,7 +106,7 @@ public sealed partial class GameConfig : Luban.BeanBase
     /// </summary>
     public int BubblePopGold;
     /// <summary>
-    /// 第 1 天教学合成：源格列,源格行,目标格列,目标格行,棋子；反向拖动也按正向结算
+    /// 第 1 天教学合成：源格列,源格行,目标格列,目标格行,棋子；反向拖动也按正向结算。最后一组另有保底：第 1 天合出它的棋子时，目标格还盖着普通遮罩就解开
     /// </summary>
     public System.Collections.Generic.List<MergeOpeningMerge> OpeningMerges;
     /// <summary>

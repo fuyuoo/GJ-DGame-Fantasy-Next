@@ -1,10 +1,11 @@
-"""只读比对：订单、日奖励、初始棋盘三张源表与策划先行版配置逐项一致（spec #553 V1）。
+"""只读比对：订单、日奖励、初始棋盘与棋子的商城价、中文说明和策划先行版配置逐项一致（spec #553 V1）。
 
 用法（仓库根目录）：
     python -X utf8 GameConfig/Tools/check_planner_content.py <策划版目录>
 
 策划版目录是含 `config/` 的那一层：第 1～4 天和初始棋盘取 `config/unity.json`，第 5、6 天取 `config/rhythm.json`。
 比对每天的单数、订单顺序、需求、角色、追加单、可变需求、交付奖励、日奖励和 63 格初始棋盘，并核对订单角色都在订单角色表里。
+棋子的商城价：策划版的货架不卖 1 级棋子（`src/model.js` 的 `shelf`），本工程只看价格，所以 1 级应为 0，其余等于策划版。
 没有差异时退出码 0；有差异时逐条列出，退出码 1。
 """
 import json
@@ -71,9 +72,18 @@ def main(planner):
              [row.get("PieceId"), row.get("State"), row.get("UnlockDay"), split(row.get("Rewards")), row.get("RewardIcon")],
              [cell["id"], STATES[cell["state"]], cell["day"], cell["reward"], cell["icon"]])
 
+    pieces = {row["Id"]: row for row in rows("棋子配置表")}
+    with closing(openpyxl.load_workbook(TABLES / "棋子文本表.xlsx", read_only=True, data_only=True)) as book:
+        texts = {row[1]: row[4] for sheet in book.worksheets for row in sheet.values if isinstance(row[1], int)}
+    for piece in unity["pieces"].values():
+        row = pieces.get(piece["id"], {})
+        same(f"棋子 {piece['id']} 商城价", row.get("ShopDiamondPrice"), piece["shop"] if piece["level"] >= 2 else 0)
+        same(f"棋子 {piece['id']} 说明", texts.get(row.get("DescTextId")), piece["desc"])
+
     for problem in problems:
         print(problem)
-    print(f"比对 {len(days)} 天、{sum(len(day['orders']) for day in days)} 单、{len(unity['cells'])} 格初始棋盘，差异 {len(problems)} 条")
+    print(f"比对 {len(days)} 天、{sum(len(day['orders']) for day in days)} 单、{len(unity['cells'])} 格初始棋盘、"
+          f"{len(unity['pieces'])} 个棋子的商城价和说明，差异 {len(problems)} 条")
     return 1 if problems else 0
 
 

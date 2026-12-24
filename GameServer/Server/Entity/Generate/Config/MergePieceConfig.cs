@@ -99,7 +99,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// </summary>
     public int SellPrice;
     /// <summary>
-    /// 商城货架售价（钻石），0 为不上架；低于 2 的不上架
+    /// 商城货架售价（钻石），0 为不上架；低于 2 的和 1 级棋子不上架，填 0
     /// </summary>
     public int ShopDiamondPrice;
     /// <summary>
