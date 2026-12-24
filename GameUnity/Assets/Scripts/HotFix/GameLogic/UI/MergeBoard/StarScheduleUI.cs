@@ -52,7 +52,7 @@ namespace GameLogic
         // 画面实际可见范围，单位为 1080 × 2400 设计坐标。按钮仍在安全构图内。
         Vector2 m_windowSize, m_viewSize, m_sceneOrigin;
         Color[] m_tones, m_lights;
-        AudioSourceAgent m_music, m_sound;
+        AudioSourceAgent m_music, m_sound, m_tune;
         readonly List<AudioSourceAgent> m_overlays = new();
         int m_musicId;
         Texture2D m_photo;
@@ -61,7 +61,8 @@ namespace GameLogic
         Stage? m_stage;
         StarView m_view;
         MergeShotConfig m_current;
-        bool m_shimmer;
+        // m_syncing：结算的主按钮正写着“正在同步…”。
+        bool m_shimmer, m_syncing;
         float m_seconds, m_clock, m_flash;
         bool m_closed, m_submitting;
         int m_day;
@@ -219,10 +220,18 @@ namespace GameLogic
         }
 
         // 和其他音效叠播，互不截断。
-        void Overlay(int id)
+        AudioSourceAgent Overlay(int id)
         {
             var agent = Effect(id);
             if (agent != null) m_overlays.Add(agent);
+            return agent;
+        }
+
+        // 第 6 天的选色声共用一路，后一声停掉前一声，不影响其他叠播的声音。
+        void Tune(int id)
+        {
+            m_tune?.Stop();
+            m_tune = Overlay(id);
         }
 
         AudioSourceAgent Effect(int id)
@@ -230,6 +239,7 @@ namespace GameLogic
             var agent = SoundConfigMgr.Instance.Play(id, DGame.AudioType.UISound, false, false);
             // 声道播完会接着给别的音效用，之前的登记随之作废，免得停旧的时候停掉新的。
             if (agent == m_sound) m_sound = null;
+            if (agent == m_tune) m_tune = null;
             m_overlays.Remove(agent);
             return agent;
         }
@@ -238,6 +248,7 @@ namespace GameLogic
         {
             foreach (var agent in m_overlays) agent.Stop();
             m_overlays.Clear();
+            m_tune = null;
         }
 
         void Enter(Stage stage, StarView view = StarView.Show)
@@ -253,7 +264,7 @@ namespace GameLogic
             // 演出和结算没有返回按钮，相册页面有；素材缺失、进行不下去时由 MissingArt 露出来。
             m_btnStarExit.gameObject.SetActive(view != StarView.Show);
             Music(stage == Stage.Camera ? Shot(Stage.Result).Music : shot.Music);
-            m_shimmer = false;
+            m_shimmer = m_syncing = false;
             if (OwnsFrame) StopOverlays();
             Sound(grid ? 1100062 : album ? 1100208 : stage switch
             {
@@ -516,22 +527,27 @@ namespace GameLogic
                 m_btnStarAction.interactable = !m_develop && m_photo != null && !Pending && !m_submitting && m_seconds > .6f;
                 if (!OwnsFrame && !m_develop && m_photo != null && m_seconds > .45f && !m_imgDiaryCollected.gameObject.activeSelf)
                     ShowDiaryPhotoStamp(true);
-                if (!m_shimmer && m_seconds > .45f)
+                if (m_snapped && !m_shimmer && m_seconds > .45f)
                 {
                     m_shimmer = true;
                     if (OwnsFrame) Overlay(SOUND_GLITTER);
                     else Sound(1100207);
                 }
-                m_textStarAction.text = G.R(Pending ? TEXT_SYNCING : m_row.CollectTextId);
+                if (Pending != m_syncing)
+                {
+                    m_syncing = Pending;
+                    m_textStarAction.text = G.R(m_syncing ? TEXT_SYNCING : m_row.CollectTextId);
+                }
             }
-            var current = m_current;
-            if (current.Duration > 0 && m_seconds * 1000 >= current.Duration)
+            // 最后一天领完自动打开相册时，领取可能还没被服务器确认；确认后保存按钮要能点。
+            if (InAlbum) m_btnStarAction.interactable = m_photo != null && !Pending;
+            if (m_current.Duration > 0 && m_seconds * 1000 >= m_current.Duration)
             {
                 if (m_stage == Stage.Flower) FinishFlower();
                 else if (m_stage == Stage.Cheers) Snap();
                 else if (m_stage == Stage.Backstage) Enter(Stage.Choose);
                 else if (m_stage == Stage.Ignite) Enter(Stage.Intro);
-                else Enter(m_shots.First(s => s.Id > current.Id && s.Stage != Stage.Stage).Stage);
+                else Enter(m_shots.First(s => s.Id > m_current.Id && s.Stage != Stage.Stage).Stage);
             }
             else Draw();
             if (InGrid && m_unprinted.TryDequeue(out var next)) ShowThumb(next.Thumb, GetPrint(next.Record, next.Row));
@@ -690,6 +706,9 @@ namespace GameLogic
                 case Stage.Result:
                     if (m_submitting || Pending || m_seconds <= .6f) return;
                     m_submitting = true;
+                    // 领取音效由棋盘在 ClaimSchedule 里起播，可能接着用本窗口刚用过的声道：先交还，关窗时才不会把它停掉。
+                    Sound(0);
+                    StopOverlays();
                     m_data.Origins(Prizes.Select(prize => prize.Icon.transform.position).ToArray());
                     if (m_data.Board.ClaimSchedule()) Close();
                     else m_submitting = false;

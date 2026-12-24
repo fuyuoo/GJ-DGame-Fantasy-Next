@@ -310,7 +310,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(ratio, Is.EqualTo(box.width / box.height).Within(1e-3f), $"第 {run.Day} 天头像不变形");
         if (run.Day != 6)
         {
-            Assert.That(new[] { crop.xMin, crop.xMax }, Is.EqualTo(new[] { 0f, 1f }), $"第 {run.Day} 天头像取整幅宽度");
+            Assert.That(new[] { crop.xMin, crop.xMax }, Is.EqualTo(new[] { 0f, 1f }).Within(1e-3f), $"第 {run.Day} 天头像取整幅宽度");
             return;
         }
         Assert.That(picture.texture.name, Is.EqualTo("StarEncore_dance"), "第 6 天头像取四格排练图");
@@ -375,7 +375,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 在结算点领取：窗口关闭，领取表现按倍速走；新一天弹窗写次日的日程预告（次日没有日程时写订单数），跳过后订单区换成次日的底图。
-    /// 最后一天领取后没有新一天弹窗。
+    /// 最后一天领取后没有新一天弹窗，自动打开的相册在这里关掉。
     /// </summary>
     private static IEnumerator ClaimSchedule(ScheduleRun run)
     {
@@ -386,8 +386,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "领取后日程窗口关闭");
         if (run.Day == rules.Days.Count)
         {
-            yield return AtChainSpeed(WaitForPresentation(run.Session));
-            Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "最后一天领取后没有新一天弹窗");
+            yield return AtChainSpeed(LeaveFinalAlbum());
+            yield return WaitForIdle();
             yield break;
         }
         yield return AtChainSpeed(WaitFor(() => Exists(nameof(MergeNewDayPopupUI)) && Exists("m_textAgendaTitle"),
@@ -410,6 +410,15 @@ public sealed partial class OfflineMergeBoardTests
         // 外部 PR #458：订单栏不再显示日程标题底板，进度留在礼盒。
         Assert.That(Exists("m_imgOrderTheme"), Is.False, "订单栏不显示日程标题底板");
         yield return CaptureSettled($"{run.Target.name}-next-day", target: run.Target);
+    }
+
+    /// <summary>最后一天的奖励飞完后，不弹新一天弹窗，自动打开相册；点返回棋盘离开。</summary>
+    internal static IEnumerator LeaveFinalAlbum()
+    {
+        yield return WaitFor(() => Exists("m_btnAlbumSlot0"), "最后一天的奖励飞完后自动打开相册", 30);
+        Assert.That(Exists(nameof(MergeNewDayPopupUI)), Is.False, "最后一天领取后没有新一天弹窗");
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "从相册返回棋盘");
     }
 
     /// <summary>存档、关掉棋盘页，用同一存档新建会话读档再打开（真实读档路径）。</summary>

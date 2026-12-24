@@ -83,7 +83,9 @@ public sealed partial class OfflineMergeBoardTests
             color = 1;
             foreach (int i in new[] { 0, 2, color })
                 yield return PressStar("m_btnTone" + i);
-            Assert.That(run.Row.Tunes.Where(tune => !PlayingClip(tune)), Is.Empty, "连着换色，几声都在响");
+            // 选色声共用一路（策划版 show-audio.js），观众声不受影响。
+            Assert.That(run.Row.Tunes.Where(PlayingClip), Is.EqualTo(new[] { run.Row.Tunes[color] }), "连着换色，后一声停掉前一声");
+            Assert.That(PlayingClip(EncoreShot(MergeShotStage.SideStage).Sound), Is.True, "观众声还在响");
         }
 
         yield return PressStar("m_btnStarAction");
@@ -296,7 +298,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists("m_btnStarSkip"), Is.EqualTo(done < 3), "三拍后不用再跳过");
     }
 
-    private static void AssertNoColor(string at)
+    internal static void AssertNoColor(string at)
     {
         Assert.That(Exists("m_btnTone0") && Exists("m_imgCast"), Is.True, $"{at}：在侧台");
         Assert.That(Exists("m_btnStarAction") || Exists("m_btnStarSkip"), Is.False, $"{at}：没选颜色不能点亮，也不能跳过");
@@ -317,7 +319,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
-    // 六天照片都在，第 6 格是演唱会合影。
+    // 六天照片都在，第 6 格是演唱会合影；经营日停在第 6 天，这张照片仍带贴纸。
     private static IEnumerator EncoreClaimed(ScheduleRun run)
     {
         yield return OpenAlbum();
@@ -326,7 +328,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnAlbumSlot5");
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo("NO.006"));
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是同一张");
-        yield return AssertLargeCard(run.Day, false);
+        yield return AssertLargeCard(run.Day, true);
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
         yield return PressStar("m_btnStarAction");
         Assert.That(File.ReadAllBytes(Directory.GetFiles(run.Export, "*.png").Single()), Is.EqualTo(run.Print), "导出的是同一张");

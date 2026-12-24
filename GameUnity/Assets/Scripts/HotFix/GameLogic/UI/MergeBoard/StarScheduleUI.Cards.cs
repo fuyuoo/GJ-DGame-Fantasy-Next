@@ -1,3 +1,4 @@
+using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
@@ -127,7 +128,8 @@ namespace GameLogic
             StampCard(slot.Stamp, slot.StampText, row, SLOT_SCALE);
             slot.Title.text = G.R(row.PhotoTitleTextId);
             PlaceDay(new Vector2(248, -432) * SLOT_SCALE, 117, 23, StarLights.Rgb(0x255860));
-            slot.Day.text = today ? G.R(TEXT_PREVIEW) : $"NO.{day:000}";
+            // 最后一天领取后经营日不变，所以预览看照片是否待领取，不看经营日。
+            slot.Day.text = today && MergeGame.HasPendingPhoto(Session.State) ? G.R(TEXT_PREVIEW) : $"NO.{day:000}";
 
             void PlaceDay(Vector2 position, float width, int size, Color color)
             {

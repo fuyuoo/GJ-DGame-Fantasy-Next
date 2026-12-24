@@ -381,6 +381,32 @@ public sealed partial class OnlineMergeBoardTests
         yield return PressStar("m_btnStarAlt");
         yield return PressStar("m_btnStarAction");
 
+        AssertServerReplays(online, session, opening);
+
+        IEnumerator Relogin(string because)
+        {
+            yield return ReloginAndCompare(online, because);
+            session = OnlineSession();
+        }
+    }
+
+    /// <summary>等服务器确认完，回登录页用同一账号重登；重登后的棋盘与登出前服务器确认的状态一致。会话换新，之后取 <see cref="OnlineSession"/>。</summary>
+    private static IEnumerator ReloginAndCompare(OnlineFixture online, string because)
+    {
+        yield return WaitFor(() => online.Confirmed == online.Commits.Count && OnlineSession().PendingCount == 0, "等待服务器确认", 60);
+        var saved = online.ConfirmedState;
+        LoginNetMgr.Instance.ReturnToLogin();
+        yield return WaitFor(() => Exists("m_btnOpenLogin"), "返回登录页");
+        yield return online.SignIn();
+        yield return WaitFor(() => Exists("MergeCell0"), "同账号重新登录");
+        var session = OnlineSession();
+        yield return OpenBoard(session);
+        AssertServerMatchesPrediction(session, saved, because);
+    }
+
+    /// <summary>服务器没有拒绝任何指令；从 <paramref name="opening"/> 重放同一批指令，摘要与服务器一致。</summary>
+    private static void AssertServerReplays(OnlineFixture online, IMergeBoardSession session, byte[] opening)
+    {
         Assert.That(online.Commits.Any(commit => commit.Command.IsGm), Is.True, "快进经 GM 指令");
         Assert.That(online.ServerRejections, Is.All.EqualTo((int)MergeRejection.None), "服务器没有拒绝任何指令");
         var replay = MergeGame.Restore(session.Rules, opening);
@@ -388,18 +414,102 @@ public sealed partial class OnlineMergeBoardTests
         foreach (var item in online.Sent)
             replay.Submit(item.Value.Command, item.Key, item.Value.Time, allowGm: true);
         Assert.That(replay.ComputeStateDigest(online.Confirmed), Is.EqualTo(online.ConfirmedDigest), "按同一批指令重放的摘要与服务器一致");
+    }
+
+    /// <summary>
+    /// 联机完成最后两天（spec #562 V9，票 #568）：第 5 天经界面手写签名、拍照，没领取就重登，回到结算，成片与笔迹不变，再领取；
+    /// 第 6 天到过侧台没选颜色、选了颜色各重登一次，都从本机草稿接着演；拍照后没领取就重登仍能领取，领完自动打开相册。
+    /// 全部完成后重登仍为全部完成，没有日程入口，相册里两张照片不变；服务器没有拒绝，重放的摘要与服务器一致。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator PlayerFinishesTheLastTwoSchedulesOnline() => Run(PlayOnline(FinishTheLastTwo));
+
+    private static IEnumerator FinishTheLastTwo(OnlineFixture online)
+    {
+        // 用例隔离了本机存储，草稿改存在内存里，重登后换了棋盘页也读得到。
+        using var drafts = StarScheduleDraft.Store.OverrideForTests();
+        yield return FinishTheLastTwoSteps(online);
+    }
+
+    private static IEnumerator FinishTheLastTwoSteps(OnlineFixture online)
+    {
+        yield return online.Login();
+        var opening = online.OpeningState;
+        var session = online.BoardSession;
+        FastForwardTo(session, 5, ForwardStop.AllOrders);
+        yield return SkipForwardedPresentation();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_rectSigning"), "跳过到纪念卡");
+        yield return null;
+        yield return DrawStroke(new(220, 980), new(330, 1190), new(440, 960), new(560, 1180), new(700, 970));
+        yield return DrawStroke(new(260, 1250), new(820, 1220));
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");
+        var signed = SignedImage("m_rimgSelfie");
+        yield return PressStar("m_btnShutter");
+        var ink = session.State.Photos.Last().Ink.Copy();
+        Assert.That(session.State.Photos.Last().Ink.Unpack(), Has.Count.EqualTo(2), "记下两笔手写");
+        yield return ReturnsToSettlement(5, signed);
+        Assert.That(session.State.Photos.Last().Ink.Copy(), Is.EqualTo(ink), "笔迹字节不变");
+        yield return PlayStep(session, MergeCommand.ClaimDayReward());
+        Assert.That(session.State.Day, Is.EqualTo(6));
+
+        FastForwardTo(session, 6, ForwardStop.AllOrders);
+        yield return SkipForwardedPresentation();
+        yield return PressStar("m_btnStarEntry");
+        yield return PressStar("m_btnStarSkip");
+        AssertNoColor("跳过训练");
+        yield return Relogin("第 6 天的订单从服务器恢复");
+        yield return PressStar("m_btnStarEntry");
+        AssertNoColor("到过侧台后重登");
+        yield return PressStar("m_btnTone1");
+        yield return Relogin("选色只存在本机");
+        yield return PressStar("m_btnStarEntry");
+        yield return WaitFor(() => Exists("m_btnTone0") && Exists("m_btnStarAction"), "重登后回到侧台，颜色还在");
+        yield return PressStar("m_btnStarAction");
+        yield return PressStar("m_btnStarSkip");
+        yield return WaitFor(() => Exists("m_btnShutter"), "跳过演出后取景");
+        var concert = SignedImage("m_rimgSelfie");
+        yield return PressStar("m_btnShutter");
+        int color = session.State.Photos.Last().Choice;
+        Assert.That(color, Is.EqualTo(session.Rules.Schedules[6].Choices[1]), "照片是重登前选的颜色");
+        yield return ReturnsToSettlement(6, concert);
+        Assert.That(session.State.Photos.Last().Choice, Is.EqualTo(color), "颜色不变");
+        int diamond = session.State.Diamond;
+        yield return PlayStep(session, MergeCommand.ClaimDayReward());
+        Assert.That((session.State.Day, session.State.AllDaysCompleted), Is.EqualTo((6, true)), "领取后全部完成");
+        Assert.That(session.State.Diamond, Is.EqualTo(diamond + session.Rules.Days[5].Rewards
+            .Where(reward => reward.Type == RewardType.Diamond).Sum(reward => reward.Count)), "最后一天的钻石到账");
+
+        yield return Relogin("全部完成从服务器恢复");
+        yield return WaitForIdle();
+        Assert.That((session.State.Day, session.State.AllDaysCompleted), Is.EqualTo((6, true)), "重登后仍为全部完成");
+        Assert.That(Exists(nameof(StarScheduleUI)) || Exists("m_btnStarEntry"), Is.False, "不重演，也没有日程入口");
+        Assert.That(session.State.Photos.Select(photo => photo.Day), Is.EqualTo(new[] { 1, 2, 3, 4, 5, 6 }), "六张照片");
+        Assert.That(session.State.Photos[4].Ink.Copy(), Is.EqualTo(ink), "第 5 天的笔迹不变");
+        Assert.That(session.State.Photos[5].Choice, Is.EqualTo(color), "第 6 天的颜色不变");
+        yield return PressStar("m_btnDay");
+        yield return PressStar("m_btnStarAlbum");
+        yield return WaitFor(() => Enumerable.Range(0, 6).All(i => Exists("m_rimgThumb" + i)), "相册六张照片");
+        Assert.That(SignedImage("m_rimgThumb4"), Is.EqualTo(signed), "第 5 张是签名合影");
+        Assert.That(SignedImage("m_rimgThumb5"), Is.EqualTo(concert), "第 6 张是所选颜色的合影");
+        yield return PressStar("m_btnStarAction");
+        AssertServerReplays(online, session, opening);
 
         IEnumerator Relogin(string because)
         {
-            yield return WaitFor(() => online.Confirmed == online.Commits.Count && session.PendingCount == 0, "等待服务器确认", 60);
-            var saved = online.ConfirmedState;
-            LoginNetMgr.Instance.ReturnToLogin();
-            yield return WaitFor(() => Exists("m_btnOpenLogin"), "返回登录页");
-            yield return online.SignIn();
-            yield return WaitFor(() => Exists("MergeCell0"), "同账号重新登录");
+            yield return ReloginAndCompare(online, because);
             session = OnlineSession();
-            yield return OpenBoard(session);
-            AssertServerMatchesPrediction(session, saved, because);
+        }
+
+        IEnumerator ReturnsToSettlement(int day, byte[] photo)
+        {
+            Assert.That(MergeGame.HasPendingPhoto(session.State), Is.True, $"第 {day} 天已拍照、还没领取");
+            yield return Relogin($"第 {day} 天的照片从服务器恢复");
+            yield return WaitFor(() => Exists("m_rimgPhotograph"), $"第 {day} 天重登回到待领结算");
+            Assert.That(SignedImage(), Is.EqualTo(photo), $"第 {day} 天成片不变");
+            Assert.That(session.State.Photos.Last().Day, Is.EqualTo(day));
         }
     }
 

@@ -9,6 +9,8 @@ namespace GameLogic
     {
         const float DEMO_PERIOD = 2.6f;
         float m_demo = -1;
+        // 正在画的折线，每条重新填。
+        readonly List<Vector2> m_line = new();
 
         // 线描钢笔，笔尖在原点、笔身向上。每行是一条折线：起点，之后每四个数是二次曲线的控制点和终点。
         static readonly List<Vector2>[] PenOutline =
@@ -53,25 +55,24 @@ namespace GameLogic
             var inner = new Rect(area.x + area.width * .1f, area.y + area.height * .1f, area.width * .8f, area.height * .8f);
             var points = StarSigningPrint.Flower[0].Points;
             int end = Mathf.FloorToInt((points.Count - 1) * StarLights.Ease(.12f, 1.95f, t));
-            var line = new List<Vector2>();
-            for (int i = 0; i <= end; i++) line.Add(StarSigningPrint.Map(inner, points[i]));
-            Ribbon(mesh, line, 4, new Color(.71f, .376f, .098f, .45f * alpha));
-            DrawPen(mesh, line[^1], t, alpha);
+            m_line.Clear();
+            for (int i = 0; i <= end; i++) m_line.Add(StarSigningPrint.Map(inner, points[i]));
+            Ribbon(mesh, m_line, 4, new Color(.71f, .376f, .098f, .45f * alpha));
+            DrawPen(mesh, m_line[^1], t, alpha);
         }
 
-        static void DrawPen(VertexHelper mesh, Vector2 tip, float seconds, float alpha)
+        void DrawPen(VertexHelper mesh, Vector2 tip, float seconds, float alpha)
         {
             // 靠近右边缘时立起笔杆，笔尖始终贴着书写点。
             float angle = Mathf.Asin(Mathf.Min(Mathf.Sin(.76f + .035f * Mathf.Sin(8 * seconds)), (1050 - tip.x) / 272));
             float cos = Mathf.Cos(angle), sin = Mathf.Sin(angle);
-            var line = new List<Vector2>();
             void Outline(float radius, Color color)
             {
                 foreach (var path in PenOutline)
                 {
-                    line.Clear();
-                    foreach (var p in path) line.Add(tip + new Vector2(p.x * cos - p.y * sin, p.x * sin + p.y * cos));
-                    Ribbon(mesh, line, radius, color);
+                    m_line.Clear();
+                    foreach (var p in path) m_line.Add(tip + new Vector2(p.x * cos - p.y * sin, p.x * sin + p.y * cos));
+                    Ribbon(mesh, m_line, radius, color);
                 }
             }
             Outline(3.2f, new Color(.533f, .25f, .067f, .55f * alpha));

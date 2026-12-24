@@ -31,7 +31,7 @@ internal static class DayClaimCases
     /// <summary>
     /// 最后一个配置日，没有日程和有日程各一组：领取后先只播“全部完成”、整盘不可操作；放行即显示已完结，两条奖励各自落地时到账；
     /// 播完不请求新一天弹窗，经营日不变、棋盘可操作，进度卡是已完结而不是日程入口，点它打开进度弹窗；有日程时相册可以打开。
-    /// 领取表现中途恢复到同一状态的快照，直接显示已完结。
+    /// 播完后请求界面收尾（打开相册）一次。领取表现中途恢复到同一状态的快照，直接显示已完结，不再收尾。
     /// </summary>
     private static void FinalDayClaimEndsWithoutANewDay()
     {
@@ -69,12 +69,13 @@ internal static class DayClaimCases
                 Check.True(!data.CanInteract && data.Diamond == diamond && data.Gold == gold, $"{what}：奖励落地前没有到账");
                 GainPlay(board, RewardType.Diamond).Land();
                 Check.True(data.Diamond == diamond + DayDiamond && data.Gold == gold, $"{what}：钻石落地时到账，金币还没有");
+                Check.Equal(0, board.View.Finales.Count, $"{what}：金币还没落地，不收尾");
                 if (restored)
                     board.Session.Restore(board.Session.Game.Clone());
-                else
-                    board.View.CompleteAll();
+                board.View.CompleteAll();
 
                 Check.Equal(0, board.View.NewDays.Count, $"{what}：不请求新一天弹窗");
+                Check.Sequence(restored ? [] : [(1, true)], board.View.Finales, $"{what}：全部播完、棋盘可操作后收尾一次，被打断不收尾");
                 board.AssertShows(board.Session.State, $"{what}：播完");
                 board.AssertProgress(MergeProgressCard.Finished, 1, 1, $"{what}：播完");
                 Check.True(data.Day == 1 && data.CanInteract && board.Logic.Idle, $"{what}：经营日不变，棋盘可操作");

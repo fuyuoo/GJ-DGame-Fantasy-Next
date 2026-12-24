@@ -17,20 +17,22 @@ namespace GameLogic
         // 还原相纸、奖励和次按钮原样的步骤，开窗时按 Prefab 记下。
         readonly List<Action> m_cardRest = new();
         StarLights m_sheet, m_glint;
-        // 刚拍完进的结算才有相纸升起；重进和从相册回来直接停好。
+        // 刚拍完进的结算才有闪光声、领奖声，第 5、6 天才有相纸升起；重进和从相册回来直接停好，不再响。
         bool m_snapped;
 
         bool Polaroid => OwnsFrame && Settling;
 
         Text[] PrizeNames => new[] { m_textPrizeName0, m_textPrizeName1, m_textPrizeName2 };
-        Graphic[] Rewards => new Graphic[]
-        {
-            m_textSceneTitle, m_textSceneCaption, m_textSceneLine, m_textSceneNote, m_imgPrize0, m_imgPrize1, m_imgPrize2,
-            m_textPrize0, m_textPrize1, m_textPrize2, m_textPrizeName0, m_textPrizeName1, m_textPrizeName2
-        };
+        // 结算里一起淡入的标题和奖励。
+        Graphic[] m_rewards;
 
         void InitializeCard()
         {
+            m_rewards = new Graphic[]
+            {
+                m_textSceneTitle, m_textSceneCaption, m_textSceneLine, m_textSceneNote, m_imgPrize0, m_imgPrize1, m_imgPrize2,
+                m_textPrize0, m_textPrize1, m_textPrize2, m_textPrizeName0, m_textPrizeName1, m_textPrizeName2
+            };
             m_sheet = m_rectSheet.gameObject.AddComponent<StarLights>();
             m_glint = m_rectGlint.gameObject.AddComponent<StarLights>();
             m_stamp = m_rectStamp.gameObject.AddComponent<StarLights>();
@@ -54,13 +56,21 @@ namespace GameLogic
                     if (outline) outline.enabled = outlined;
                 });
             }
+            // 次按钮由 PlaceAlt 挪动，相册页面用 Prefab 的位置。
+            var alt = (RectTransform)m_btnStarAlt.transform;
+            Vector2 altPosition = alt.anchoredPosition, altSize = alt.sizeDelta;
+            m_cardRest.Add(() =>
+            {
+                alt.anchoredPosition = altPosition;
+                alt.sizeDelta = altSize;
+            });
         }
 
         // 换镜头时先还原，再按当天的结算或相册换相纸。
         void StyleCard()
         {
             foreach (var rest in m_cardRest) rest();
-            foreach (var node in Rewards) node.canvasRenderer.SetAlpha(1);
+            foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(1);
             bool polaroid = Polaroid;
             m_rectGlint.gameObject.SetActive(polaroid);
             m_stamp.gameObject.SetActive(!polaroid);
@@ -84,6 +94,8 @@ namespace GameLogic
 
         void PrepareSettlement()
         {
+            // 相纸升起时还不写“第 N 天”，淡入时再写，见 DrawPolaroid。
+            if (m_snapped) m_textSceneNote.text = "";
             StyleLine(48, false);
             m_textSceneLine.color = new Color32(255, 238, 201, 255);
             m_textSceneLine.rectTransform.anchoredPosition = Vector2.down * 295;
@@ -113,22 +125,30 @@ namespace GameLogic
             card.localScale = Vector3.one * ((945 - 126 * ready) / 900);
             card.localRotation = Quaternion.Euler(0, 0, (.36f - .41f * rise + .1f * ready) * Mathf.Rad2Deg);
             m_rimgPhotograph.color = new Color(1, 1, 1, StarLights.Ease(.22f, .88f, t));
-            if (m_develop && t >= REWARD_AT)
+            if (m_snapped && m_cuedTo < REWARD_AT && t >= REWARD_AT)
             {
-                bool open = ready > .9f;
-                m_develop = !open;
+                m_textSceneNote.text = G.R(TEXT_DAY, m_day);
                 SetRewardVisible(true);
-                m_btnStarAction.gameObject.SetActive(open);
-                m_btnStarAlt.gameObject.SetActive(open);
+                ShowButtons(false);
             }
-            m_textSceneNote.text = t < REWARD_AT ? "" : G.R(TEXT_DAY, m_day);
-            foreach (var node in Rewards) node.canvasRenderer.SetAlpha(ready);
+            if (m_develop && ready > .9f)
+            {
+                m_develop = false;
+                ShowButtons(true);
+            }
+            foreach (var node in m_rewards) node.canvasRenderer.SetAlpha(ready);
             m_frame.Header = ready;
             // preferredWidth 按字号算，不看自适应后的 44。
             m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth * 44 / m_textStarAlt.fontSize;
             m_sheet.Polaroid(m_clock, 1, false);
             m_glint.Polaroid(m_clock, ready, true);
-            Cue(1.55f, SOUND_REWARD);
+            if (m_snapped) Cue(1.55f, SOUND_REWARD);
+
+            void ShowButtons(bool open)
+            {
+                m_btnStarAction.gameObject.SetActive(open);
+                m_btnStarAlt.gameObject.SetActive(open);
+            }
         }
     }
 }

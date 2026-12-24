@@ -179,7 +179,8 @@ public sealed partial class OfflineMergeBoardTests
     private static void AssertSkipButton(string at)
     {
         AssertDesignPoint("m_btnStarSkip", new Vector2(915, 116), at);
-        Assert.That(((RectTransform)Find("m_btnStarSkip").transform).rect.size, Is.EqualTo(new Vector2(270, 142)), $"{at}：跳过的点击范围");
+        var hit = ((RectTransform)Find("m_btnStarSkip").transform).rect.size;
+        Assert.That(new[] { hit.x, hit.y }, Is.EqualTo(new[] { 270f, 142f }).Within(1e-3f), $"{at}：跳过的点击范围");
         var plate = Find("m_rectSkipPlate").GetComponent<CanvasRenderer>().GetMesh();
         // 234×104 的底框连同 3 像素描边和外侧渐隐。
         Assert.That(new[] { plate.bounds.size.x, plate.bounds.size.y }, Is.EqualTo(new[] { 238f, 108f }).Within(1.1f), $"{at}：跳过的底框");
@@ -336,12 +337,154 @@ public sealed partial class OfflineMergeBoardTests
     private static void TakePhoto(IMergeBoardSession session)
     {
         int day = session.State.Day;
-        Submit(session, MergeCommand.RecordSchedulePhoto(day, session.Rules.Schedules[day].Choices[0]), "拍照");
+        var schedule = session.Rules.Schedules[day];
+        Submit(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule)), "拍照");
+    }
+
+    // 结算自己的音效：前四天的闪光声，第 5、6 天的闪光声和领奖声；都随结算时间自动响，不是玩家点出来的。
+    private const int SOUND_CLAIMED = 1100061;
+    private static int[] SettlementSounds(int day) => day < 5 ? new[] { 1100207 } : new[] { 1100283, 1100284 };
+
+    /// <summary>
+    /// 六天都从快门走到结算：闪光声（第 5、6 天还有领奖声）各响过；等它们播完再点领取，窗口关掉以后棋盘的领取音效仍在播（#562 评审 M1）。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleClaimSoundOutlivesTheWindow() => Run(ClaimSoundSteps());
+
+    private static IEnumerator ClaimSoundSteps()
+    {
+        yield return LoadLogin();
+        yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), ClaimSounds);
+    }
+
+    private static IEnumerator ClaimSounds(IMergeBoardSession session)
+    {
+        var cut = new List<int>();
+        for (int day = 1; day <= 6; day++)
+        {
+            if (day > 1)
+            {
+                yield return SkipForwardedPresentation();
+                FastForwardTo(session, day, ForwardStop.AllOrders);
+                yield return SkipForwardedPresentation();
+            }
+            var schedule = session.Rules.Schedules[day];
+            var own = SettlementSounds(day);
+            var heard = new HashSet<int>();
+            void Listen() => heard.UnionWith(own.Where(PlayingClip));
+            yield return EachFrame(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule))), Listen);
+            yield return EachFrame(WaitForSettlement(), Listen);
+            yield return EachFrame(WaitFor(() => heard.Count == own.Length && !own.Any(PlayingClip), $"第 {day} 天结算的音效都响过并播完"), Listen);
+            yield return null;
+            TapStar("m_btnStarAction");
+            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), $"第 {day} 天领取后日程窗口关闭");
+            bool playing = false;
+            for (float until = Time.realtimeSinceStartup + 1; !playing && Time.realtimeSinceStartup < until;)
+            {
+                yield return null;
+                playing = PlayingClip(SOUND_CLAIMED);
+            }
+            if (!playing)
+                cut.Add(day);
+        }
+        Assert.That(cut, Is.Empty, "领取关窗后听不到领取音效的日子");
+    }
+
+    /// <summary>重进待领取的结算、从相册回到结算，都不再响闪光声和领奖声；六天一致（#562 评审 c2）。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleReopenedSettlementIsQuiet() => Run(QuietSettlementSteps());
+
+    private static IEnumerator QuietSettlementSteps()
+    {
+        yield return LoadLogin();
+        for (int day = 1; day <= 6; day++)
+        {
+            int today = day;
+            yield return OnStarBoard(null, session =>
+            {
+                FastForwardTo(session, today, ForwardStop.AllOrders);
+                TakePhoto(session);
+            }, _ => QuietSettlement(today));
+        }
+    }
+
+    private static IEnumerator QuietSettlement(int day)
+    {
+        var own = SettlementSounds(day);
+        yield return Quiet("重进待领取的结算");
+        yield return PressStar("m_btnStarAlt");
+        yield return WaitFor(() => Exists("m_goStarGrid"), "从结算进相册");
+        yield return PressStar("m_btnStarAction");
+        yield return Quiet("从相册回到结算");
+
+        // 领奖声在 1.55 秒，多听一会儿。
+        IEnumerator Quiet(string at)
+        {
+            void Listen() => Assert.That(own.Where(PlayingClip), Is.Empty, $"第 {day} 天{at}：又响了结算的音效");
+            yield return WaitFor(() => Exists("m_rimgPhotograph"), at);
+            for (float until = Time.realtimeSinceStartup + 1.9f; Time.realtimeSinceStartup < until;)
+            {
+                yield return null;
+                Listen();
+            }
+            yield return WaitForSettlement();
+        }
+    }
+
+    /// <summary>第 5、6 天从结算进相册看大图，保存后的提示和“返回相册”不重叠，按钮在 Prefab 的位置；回到结算又是结算的位置（#562 评审 c1）。</summary>
+    [UnityTest]
+    public IEnumerator StarScheduleSavedNoteClearsTheAlbumButton() => Run(SavedNoteSteps());
+
+    private static IEnumerator SavedNoteSteps()
+    {
+        yield return LoadLogin();
+        for (int day = 5; day <= 6; day++)
+        {
+            int today = day;
+            yield return OnEveryScreen($"star-saved{today}", target => target.width != 1080 || target.height != 2400 ? null : OnStarRun(null, session =>
+            {
+                FastForwardTo(session, today, ForwardStop.AllOrders);
+                TakePhoto(session);
+            }, run => SavedNote(run, today, target)), () => GameModule.UIModule.CloseWindow<StarScheduleUI>());
+        }
+    }
+
+    private static IEnumerator SavedNote(ScheduleRun run, int day, RenderTexture target)
+    {
+        string export = run.SaveDirectory + ".photos";
+        try
+        {
+            StarScheduleUI.ExportDirectoryForTests = export;
+            yield return WaitForSettlement();
+            AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2204), $"第 {day} 天结算");
+            yield return PressStar("m_btnStarAlt");
+            yield return PressStar($"m_btnAlbumSlot{day - 2}");
+            yield return PressStar("m_btnStarAction");
+            Assert.That(Directory.GetFiles(export, "*.png"), Has.Length.EqualTo(1), "照片已保存");
+            yield return CaptureSettled(target.name, target: target);
+            Rect note = FrameBox("m_textSceneNote"), back = FrameBox("m_textStarAlt");
+            Assert.That(note.height > 0 && back.height > 0, Is.True, "保存提示和返回相册都显示着");
+            Assert.That(note.Overlaps(back), Is.False, $"第 {day} 天：保存提示 {note} 不压返回相册 {back}");
+            AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2260), $"第 {day} 天相册大图");
+            yield return PressStar("m_btnStarAlt");
+            yield return PressStar("m_btnStarAction");
+            yield return WaitForSettlement();
+            AssertDesignPoint("m_btnStarAlt", new Vector2(540, 2204), $"第 {day} 天回到结算");
+        }
+        finally
+        {
+            StarScheduleUI.ExportDirectoryForTests = null;
+            if (Directory.Exists(export))
+                Directory.Delete(export, true);
+        }
     }
 
     /// <summary>开一局 GM 离线棋盘（<paramref name="rules"/> 为空时用正式规则），开页前先跑 <paramref name="prepare"/>。</summary>
     private static IEnumerator OnStarBoard(MergeRules rules, Action<IMergeBoardSession> prepare,
-        Func<IMergeBoardSession, IEnumerator> steps)
+        Func<IMergeBoardSession, IEnumerator> steps) => OnStarRun(rules, prepare, run => steps(run.Session));
+
+    /// <summary>同 <see cref="OnStarBoard"/>，交给 <paramref name="steps"/> 的一局带存档目录，可以 <see cref="ReloadSchedule"/>。</summary>
+    private static IEnumerator OnStarRun(MergeRules rules, Action<IMergeBoardSession> prepare, Func<ScheduleRun, IEnumerator> steps)
     {
         var previous = s_sessionField.GetValue(null);
         string saves = Path.Combine(Application.temporaryCachePath, $"star-{Guid.NewGuid():N}");
@@ -352,7 +495,7 @@ public sealed partial class OfflineMergeBoardTests
             s_sessionField.SetValue(null, session);
             GameModule.UIModule.ShowWindow<GmMergeBoardUI>(session);
             yield return OpenBoard(session);
-            yield return steps(session);
+            yield return steps(new ScheduleRun { Session = session, SaveDirectory = saves });
             GameModule.UIModule.CloseWindow<StarScheduleUI>();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");

@@ -23,7 +23,7 @@ namespace GameLogic
         bool OwnsFrame => IsFanMeeting || IsEncore;
         StarLights.ShowFrame m_frame;
         // m_cuedTo：阶段内这一刻之前该响的都响过了，见 Cue。
-        float m_hintStart, m_presetStart, m_cuedTo;
+        float m_hintStart, m_presetStart, m_presetDuration, m_cuedTo;
         bool m_paper;
 
         private partial void OnClickStarPresetBtn() => SignForMe();
@@ -100,8 +100,9 @@ namespace GameLogic
                     m_frame.Height = size.y;
                     FrameImage(m_imgScene, 540, 1200, 1080);
                     if (t < 2.7f) break;
+                    if (m_cuedTo < 2.7f) Say(ShotText(m_current.LineTextId), 2045);
                     float fade = StarLights.Ease(2.7f, 3, t);
-                    Say(ShotText(m_current.LineTextId), 2010 + 35 * (1 - fade), fade);
+                    FadeLine(2010 + 35 * (1 - fade), fade);
                     Cue(2.91f, SOUND_POP);
                     break;
                 case Stage.Sign:
@@ -109,7 +110,7 @@ namespace GameLogic
                     RestoreHint();
                     if (m_presetStart >= 0)
                     {
-                        float drawn = Mathf.Clamp01((t - m_presetStart) * 1000 / Shot(Stage.Flower).Duration);
+                        float drawn = Mathf.Clamp01((t - m_presetStart) * 1000 / m_presetDuration);
                         m_pad.Reveal(Mathf.SmoothStep(0, 1, drawn));
                         if (drawn < 1) break;
                         m_presetStart = -1;
@@ -158,16 +159,21 @@ namespace GameLogic
             m_textSceneLine.rectTransform.sizeDelta = new Vector2(bubble ? 800 : 975, 99);
         }
 
-        /// <summary>对白放进奶油色对白框，框宽跟着文字。</summary>
-        void Say(string text, float y, float alpha = 1)
+        /// <summary>对白放进奶油色对白框，框宽跟着文字。换对白时调一次，淡入和移动每帧用 <see cref="FadeLine"/>。</summary>
+        void Say(string text, float y)
         {
             StyleLine(48, true);
             m_textSceneLine.text = text;
+            // preferredWidth 按字号算，不看自适应后的 48。
+            m_frame.LineWidth = Mathf.Clamp(m_textSceneLine.preferredWidth * 48 / m_textSceneLine.fontSize + 159, 538, 942);
+            FadeLine(y, 1);
+        }
+
+        void FadeLine(float y, float alpha)
+        {
             m_textSceneLine.color = new Color(.325f, .196f, .345f, alpha);
             m_textSceneLine.rectTransform.anchoredPosition = Vector2.up * (1200 - y);
             m_frame.LineY = y;
-            // preferredWidth 按字号算，不看自适应后的 48。
-            m_frame.LineWidth = Mathf.Clamp(m_textSceneLine.preferredWidth * 48 / m_textSceneLine.fontSize + 159, 538, 942);
             m_frame.LineAlpha = alpha;
         }
 
@@ -216,8 +222,10 @@ namespace GameLogic
             if (m_pad.Writing) { SigningHint(StarSigningPad.TEXT_LIFT_PEN); return; }
             m_pad.Show(StarSigningPrint.Signature, 0);
             CardSigned(StarSigningPrint.Signature);
+            var shot = Shot(Stage.Flower);
             m_presetStart = m_seconds;
-            Sound(Shot(Stage.Flower).Sound);
+            m_presetDuration = shot.Duration;
+            Sound(shot.Sound);
         }
 
         // 每次落笔两种纸声交替；一键签名还在描时落笔，描笔到此为止。
