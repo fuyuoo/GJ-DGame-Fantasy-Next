@@ -26,7 +26,7 @@ namespace GameLogic
         private bool m_cheer;
 
         /// <param name="mount">骨骼节点的父节点。</param>
-        /// <param name="material">SkeletonGraphic 材质（直通 alpha 的 SkeletonGraphicDefault），由界面 Prefab 提供。</param>
+        /// <param name="material">SkeletonGraphic 材质（直通 alpha、随 CanvasGroup 淡入淡出的 SkeletonGraphicDefault-CanvasGroupStraight），由界面 Prefab 提供。</param>
         /// <param name="token">部件的销毁令牌。</param>
         public MergeBoardGuideActor(RectTransform mount, Material material, CancellationToken token)
         {
@@ -80,6 +80,10 @@ namespace GameLogic
 
             m_asset = asset;
             Graphic = MergeOrderRoleSpine.CreateGraphic("GuideActor", m_mount, m_material, asset);
+            // 整层淡入靠 CanvasGroup：材质按顶点 alpha 预乘，网格就不能再预乘一次，否则淡入时先露出一个发白的人影。
+            var settings = Graphic.MeshSettings;
+            settings.pmaVertexColors = false;
+            Graphic.MeshSettings = settings;
             Play();
         }
 
