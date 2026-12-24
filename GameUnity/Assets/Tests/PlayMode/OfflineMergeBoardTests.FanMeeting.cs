@@ -62,6 +62,7 @@ public sealed partial class OfflineMergeBoardTests
 
             yield return DrawStroke(new(220, 980), new(330, 1190), new(440, 960), new(560, 1180), new(700, 970), new(860, 1120));
             AssertSigned("手写一笔");
+            AssertCardInk();
             yield return run.Shot("sign-hand", "m_btnStarAction", "m_btnStarPreset", "m_btnStarAlt");
             yield return ReenterSchedule("签名后");
             yield return WaitFor(() => Exists("m_rectSigning"), "重开回到签名页");
@@ -125,6 +126,16 @@ public sealed partial class OfflineMergeBoardTests
     private static string FanShotText(MergeShotStage stage) => G.R(TbMergeShotConfig.DataList
         .Single(shot => shot.Stage == stage && TbMergeScheduleConfig.DataMap[shot.ScheduleId].Template == MergeScheduleTemplate.FanMeeting).ActionTextId);
 
+    // 第 5 天签名由外到内的三层颜色，用户 2026-12-24 定为与策划版 performance.js 相同（#565）。
+    private static readonly Color32[] CardInk = { new(0x98, 0x43, 0x18, 255), new(0xEC, 0x9A, 0x15, 255), new(0xFF, 0xE7, 0x8C, 255) };
+
+    /// <summary>描完的签名在签名页上只用这三层颜色，和照片一致。</summary>
+    private static void AssertCardInk()
+    {
+        var colors = Find("m_rectSigning").GetComponent<CanvasRenderer>().GetMesh().colors32;
+        Assert.That(colors.Distinct(), Is.EquivalentTo(CardInk), "签名页的笔迹颜色");
+    }
+
     /// <summary>取景的合影与没签名的底片逐像素比：不同的地方都在卡片落点内，且确实有笔迹。</summary>
     private static IEnumerator AssertInkOnCard(ScheduleRun run)
     {
@@ -135,17 +146,22 @@ public sealed partial class OfflineMergeBoardTests
         Object.Destroy(blank);
         GameModule.ResourceModule.UnloadAsset(plate);
         var card = run.Row.InkPrintAreas.Single();
-        int inked = 0, outside = 0, rim = 0;
+        int inked = 0, outside = 0;
+        var tones = new int[CardInk.Length];
         for (int i = 0; i < signed.Length; i++)
         {
             if (signed[i].Equals(clean[i])) continue;
             inked++;
-            if (clean[i].g > 200 && signed[i].g < 100) rim++;
+            int tone = System.Array.FindIndex(CardInk, color => color.Equals(signed[i]));
+            Assert.That(tone, Is.Not.Negative, $"照片上的笔迹只有三层金色，没有 {signed[i]}");
+            tones[tone]++;
             int x = i % 1254, y = 1253 - i / 1254;
             if (x < card.x || x >= card.x + card.z || y < card.y || y >= card.y + card.w) outside++;
         }
         Assert.That(inked, Is.GreaterThan(1000), "照片上有笔迹");
-        Assert.That(rim, Is.GreaterThan(inked / 10), "浅色卡片上的笔迹带深色描边，看得清");
+        Assert.That(tones[0], Is.GreaterThan(inked / 5), "浅色卡片上的笔迹带深褐外沿，看得清");
+        Assert.That(tones[1], Is.GreaterThan(tones[2]), "金色比高光宽");
+        Assert.That(tones[2], Is.Positive, "有高光");
         Assert.That(outside, Is.Zero, "笔迹都在卡片范围内");
         yield return null;
     }

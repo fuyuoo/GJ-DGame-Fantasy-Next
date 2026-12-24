@@ -1,3 +1,4 @@
+using System.Linq;
 using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
@@ -68,6 +69,8 @@ namespace GameLogic
             if (m_pad != null) return;
             m_pad = m_rectSigning.gameObject.AddComponent<StarSigningPad>();
             m_pad.Areas = StarSigningPrint.Areas(m_row.InkAreas);
+            m_pad.Tones = m_row.InkTones.Select(tone => (Color32)StarPhotoComposer.Hue(tone)).ToArray();
+            m_pad.Widths = m_row.InkWidths;
             m_pad.Guide = guide;
             m_pad.OutsideText = outsideText;
             m_pad.Changed = IsFanMeeting ? CardSigned : SignatureChanged;

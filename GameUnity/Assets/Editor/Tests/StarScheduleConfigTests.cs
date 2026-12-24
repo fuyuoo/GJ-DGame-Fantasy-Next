@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DGame.SharedGameplay;
 using GameProto;
 using Luban;
 using NUnit.Framework;
@@ -142,6 +143,53 @@ namespace DGame.Tests
             }));
         }
 
+        [Test]
+        public void StarScheduleConfigReportsInkLayersWithoutWidths()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[2].InkWidths.RemoveAt(0);
+            schedules[4].InkPrintTones.Clear();
+            schedules[4].InkPrintWidths.Clear();
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 3 行（Id=13） InkTones 有 2 项、InkWidths 有 1 项，签名日至少一项且逐项对应",
+                "TbMergeScheduleConfig 第 5 行（Id=15） InkPrintTones 有 0 项、InkPrintWidths 有 0 项，签名日至少一项且逐项对应"
+            }));
+        }
+
+        /// <summary>照片上的笔迹按表里的颜色、粗细由外到内叠画：横笔取竖向粗细，竖笔取横向粗细。</summary>
+        [TestCase(10f, 6f, 4f, 2f)]
+        [TestCase(6f, 10f, 2f, 4f)]
+        public void StarScheduleInkPrintsConfiguredLayers(float outerX, float outerY, float innerX, float innerY)
+        {
+            var row = Schedule(13, MergeScheduleTemplate.Signing, 1, false, 1);
+            row.InkPrintAreas = new List<Vector4> { new(20, 20, 400, 260) };
+            row.InkPrintTones = new List<string> { "FF0000", "0000FF" };
+            row.InkPrintWidths = new List<Vector2> { new(outerX, outerY), new(innerX, innerY) };
+            var across = new ScheduleInk.Stroke(0);
+            across.Points.AddRange(new ScheduleInk.Point[] { new(50, 100), new(350, 100) });
+            var down = new ScheduleInk.Stroke(0);
+            down.Points.AddRange(new ScheduleInk.Point[] { new(200, 130), new(200, 240) });
+            var photo = new Texture2D(440, 300, TextureFormat.RGBA32, false);
+            try
+            {
+                photo.SetPixels32(Enumerable.Repeat(new Color32(255, 255, 255, 255), 440 * 300).ToArray());
+                GameLogic.StarSigningPrint.Apply(photo, ScheduleInk.Create(new List<ScheduleInk.Stroke> { across, down }), row);
+                var pixels = photo.GetPixels32();
+                Color32 red = Color.red, blue = Color.blue;
+                Color32 At(int x, int y) => pixels[(299 - y) * 440 + x];
+                int Column(Color32 color) => Enumerable.Range(0, 300).Count(y => At(100, y).Equals(color));
+                int Line(Color32 color) => Enumerable.Range(0, 440).Count(x => At(x, 200).Equals(color));
+                // 笔尖盖住圆心像素和两侧各半个粗细。
+                Assert.That(new[] { Column(red) + Column(blue), Column(blue) }, Is.EqualTo(new[] { (int)outerY + 1, (int)innerY + 1 }), "横笔");
+                Assert.That(new[] { Line(red) + Line(blue), Line(blue) }, Is.EqualTo(new[] { (int)outerX + 1, (int)innerX + 1 }), "竖笔");
+            }
+            finally
+            {
+                Object.DestroyImmediate(photo);
+            }
+        }
+
         private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots)
         {
             var errors = new List<string>();
@@ -161,8 +209,14 @@ namespace DGame.Tests
                 Column("Lights", row.Lights.Count, perChoice);
                 Column("Deeps", row.Deeps.Count, row.Template == MergeScheduleTemplate.EncoreConcert);
                 Column("Tunes", row.Tunes.Count, perChoice);
-                if (row.RequiresInk && (row.InkAreas.Count == 0 || row.InkAreas.Count != row.InkPrintAreas.Count))
-                    errors.Add($"{at} InkAreas 有 {row.InkAreas.Count} 项、InkPrintAreas 有 {row.InkPrintAreas.Count} 项，签名日至少一项且逐项对应");
+                void InkPair(string name, int count, string other, int others)
+                {
+                    if (!row.RequiresInk || count > 0 && count == others) return;
+                    errors.Add($"{at} {name} 有 {count} 项、{other} 有 {others} 项，签名日至少一项且逐项对应");
+                }
+                InkPair("InkAreas", row.InkAreas.Count, "InkPrintAreas", row.InkPrintAreas.Count);
+                InkPair("InkTones", row.InkTones.Count, "InkWidths", row.InkWidths.Count);
+                InkPair("InkPrintTones", row.InkPrintTones.Count, "InkPrintWidths", row.InkPrintWidths.Count);
 
                 var stages = shots.Where(shot => shot.ScheduleId == row.Id).Select(shot => shot.Stage).ToHashSet();
                 if (!stages.Contains(MergeShotStage.Result))
@@ -205,6 +259,9 @@ namespace DGame.Tests
                 Tunes = PerChoice(option => 80000 + option), RequiresInk = inkAreas > 0,
                 InkAreas = Enumerable.Repeat(new Vector4(0, 0, 400, 260), inkAreas).ToList(),
                 InkPrintAreas = Enumerable.Repeat(new Vector4(0, 0, 200, 130), inkAreas).ToList(),
+                InkTones = new List<string> { "984318", "FFE78C" }, InkWidths = new List<float> { 18, 4 },
+                InkPrintTones = new List<string> { "984318", "FFE78C" },
+                InkPrintWidths = new List<Vector2> { new(8, 6), new(2, 2) },
             };
         }
 

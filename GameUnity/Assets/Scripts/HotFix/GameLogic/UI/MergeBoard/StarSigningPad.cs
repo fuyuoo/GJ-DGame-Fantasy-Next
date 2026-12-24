@@ -26,6 +26,9 @@ namespace GameLogic
         float m_progress;
         /// <summary>签名区（1080×2400 设计坐标），下标就是笔画的分区。</summary>
         internal Rect[] Areas;
+        /// <summary>笔迹由外到内各层的颜色和粗细（设计像素）。</summary>
+        internal Color32[] Tones;
+        internal IReadOnlyList<float> Widths;
         internal Color32 Guide = Color.white;
         internal int OutsideText;
         internal Action<ScheduleInk> Changed;
@@ -205,10 +208,7 @@ namespace GameLogic
                     }
                 }
             }
-            Layer(9, new Color32(125, 40, 58, 255));
-            Layer(7, new Color32(241, 164, 46, 255));
-            Layer(4, new Color32(255, 236, 137, 255));
-            Layer(2, new Color32(255, 253, 212, 255));
+            for (int i = 0; i < Tones.Length; i++) Layer(Widths[i] * .5f, Tones[i]);
             if (!m_preset && m_progress < 1 && tip != default) DrawPen(mesh, tip, m_progress, 1);
         }
     }

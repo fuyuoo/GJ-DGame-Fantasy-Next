@@ -112,6 +112,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenAlbum();
         yield return WaitFor(() => Exists($"m_rimgThumb{run.Day - 1}"), "第 3 张照片");
         Assert.That(SignedImage($"m_rimgThumb{run.Day - 1}"), Is.EqualTo(run.Print), "缩略图是签名合影");
+        yield return CaptureSettled($"{run.Target.name}-grid", target: run.Target);
         yield return PressStar($"m_btnAlbumSlot{run.Day - 1}");
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是签名合影");
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);

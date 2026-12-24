@@ -60,6 +60,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         {int n0 = _buf.ReadSize(); InkAreas = new System.Collections.Generic.List<UnityEngine.Vector4>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector4 _e0;  _e0 = ExternalTypeUtil.NewVector4(global::GameProto.vector4.Deserializevector4(_buf)); InkAreas.Add(_e0);}}
         {int n0 = _buf.ReadSize(); InkPrintAreas = new System.Collections.Generic.List<UnityEngine.Vector4>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector4 _e0;  _e0 = ExternalTypeUtil.NewVector4(global::GameProto.vector4.Deserializevector4(_buf)); InkPrintAreas.Add(_e0);}}
         {int n0 = _buf.ReadSize(); Deeps = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); Deeps.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkTones = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); InkTones.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkWidths = new System.Collections.Generic.List<float>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { float _e0;  _e0 = _buf.ReadFloat(); InkWidths.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkPrintTones = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); InkPrintTones.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); InkPrintWidths = new System.Collections.Generic.List<UnityEngine.Vector2>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector2 _e0;  _e0 = ExternalTypeUtil.NewVector2(global::GameProto.vector2.Deserializevector2(_buf)); InkPrintWidths.Add(_e0);}}
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -186,6 +190,22 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// 选项深色RGB，与应援色逐项对应
     /// </summary>
     public System.Collections.Generic.List<string> Deeps;
+    /// <summary>
+    /// 签名页笔迹颜色RGB，由外到内逐层叠画
+    /// </summary>
+    public System.Collections.Generic.List<string> InkTones;
+    /// <summary>
+    /// 签名页笔迹各层粗细（1080&#215;2400 画布像素），与颜色逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<float> InkWidths;
+    /// <summary>
+    /// 照片笔迹颜色RGB，由外到内逐层叠画
+    /// </summary>
+    public System.Collections.Generic.List<string> InkPrintTones;
+    /// <summary>
+    /// 照片笔迹各层粗细（横,竖，1254&#215;1254 像素），与颜色逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<UnityEngine.Vector2> InkPrintWidths;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -241,6 +261,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.InkAreas = InkAreas == null ? null : new System.Collections.Generic.List<UnityEngine.Vector4>(InkAreas);
         other.InkPrintAreas = InkPrintAreas == null ? null : new System.Collections.Generic.List<UnityEngine.Vector4>(InkPrintAreas);
         other.Deeps = Deeps == null ? null : new System.Collections.Generic.List<string>(Deeps);
+        other.InkTones = InkTones == null ? null : new System.Collections.Generic.List<string>(InkTones);
+        other.InkWidths = InkWidths == null ? null : new System.Collections.Generic.List<float>(InkWidths);
+        other.InkPrintTones = InkPrintTones == null ? null : new System.Collections.Generic.List<string>(InkPrintTones);
+        other.InkPrintWidths = InkPrintWidths == null ? null : new System.Collections.Generic.List<UnityEngine.Vector2>(InkPrintWidths);
     }
 
 
@@ -294,6 +318,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "InkAreas:" + Luban.StringUtil.CollectionToString(InkAreas) + ","
         + "InkPrintAreas:" + Luban.StringUtil.CollectionToString(InkPrintAreas) + ","
         + "Deeps:" + Luban.StringUtil.CollectionToString(Deeps) + ","
+        + "InkTones:" + Luban.StringUtil.CollectionToString(InkTones) + ","
+        + "InkWidths:" + Luban.StringUtil.CollectionToString(InkWidths) + ","
+        + "InkPrintTones:" + Luban.StringUtil.CollectionToString(InkPrintTones) + ","
+        + "InkPrintWidths:" + Luban.StringUtil.CollectionToString(InkPrintWidths) + ","
         + "}";
     }
 }

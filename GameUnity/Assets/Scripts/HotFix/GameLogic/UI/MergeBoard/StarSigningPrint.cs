@@ -1,13 +1,14 @@
 using System.Collections.Generic;
 using System.Linq;
 using DGame.SharedGameplay;
+using GameProto;
 using UnityEngine;
 using Point = DGame.SharedGameplay.ScheduleInk.Point;
 using Stroke = DGame.SharedGameplay.ScheduleInk.Stroke;
 
 namespace GameLogic
 {
-    /// <summary>特写和收藏各自从同一条局部轨迹投影：签名区和照片落点逐项取日程表，笔画按分区落到对应的一项。</summary>
+    /// <summary>特写和收藏各自从同一条局部轨迹投影：签名区、照片落点和笔迹各层都取日程表，笔画按分区落到对应的一项。</summary>
     internal static class StarSigningPrint
     {
         internal static readonly List<Stroke> Flower = BuildFlower();
@@ -59,13 +60,20 @@ namespace GameLogic
             return strokes;
         }
 
-        internal static void Apply(Texture2D output, ScheduleInk ink, Rect[] areas)
+        /// <summary>把笔迹画到照片上，落点、颜色和粗细取日程行。</summary>
+        internal static void Apply(Texture2D output, ScheduleInk ink, MergeScheduleConfig row)
         {
             var strokes = ink.IsFlower ? Flower : ink.Unpack();
+            var areas = Areas(row.InkPrintAreas);
             var pixels = output.GetPixels32();
             // 全部笔画先画外沿再画高光，后一个点的外沿不会盖住前一个点的高光，底片深浅都一样。
-            void Layer(int limit, Color32 color)
+            for (int layer = 0; layer < row.InkPrintTones.Count; layer++)
             {
+                Color32 color = StarPhotoComposer.Hue(row.InkPrintTones[layer]);
+                // 笔尖是椭圆：照片落点的横竖比例和签名区不同，笔也跟着压扁。
+                var radius = row.InkPrintWidths[layer] * .5f;
+                int reachX = Mathf.FloorToInt(radius.x), reachY = Mathf.FloorToInt(radius.y);
+                float squareX = radius.x * radius.x, squareY = radius.y * radius.y;
                 foreach (var stroke in strokes)
                 {
                     var area = areas[stroke.Side];
@@ -78,19 +86,15 @@ namespace GameLogic
                         {
                             var p = Vector2.Lerp(previous, next, j / (float)steps);
                             int x = Mathf.RoundToInt(p.x), y = Mathf.RoundToInt(p.y);
-                            for (int dy = -4; dy <= 4; dy++)
-                            for (int dx = -4; dx <= 4; dx++)
-                                if (dx*dx + dy*dy <= limit)
+                            for (int dy = -reachY; dy <= reachY; dy++)
+                            for (int dx = -reachX; dx <= reachX; dx++)
+                                if (dx*dx / squareX + dy*dy / squareY <= 1)
                                     pixels[(output.height - 1 - y - dy) * output.width + x + dx] = color;
                         }
                         previous = next;
                     }
                 }
             }
-            Layer(16, new Color32(132, 48, 65, 255));
-            Layer(10, new Color32(246, 172, 45, 255));
-            Layer(4, new Color32(255, 233, 125, 255));
-            Layer(1, new Color32(255, 253, 211, 255));
             output.SetPixels32(pixels);
         }
     }

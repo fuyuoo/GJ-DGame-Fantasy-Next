@@ -72,7 +72,7 @@ namespace GameLogic
                         break;
                     case MergeScheduleTemplate.Signing:
                     case MergeScheduleTemplate.FanMeeting:
-                        StarSigningPrint.Apply(output, ink, StarSigningPrint.Areas(row.InkPrintAreas));
+                        StarSigningPrint.Apply(output, ink, row);
                         break;
                     case MergeScheduleTemplate.Campaign:
                         StarLipColor.Apply(output, row, row.Choices.IndexOf(option), false);

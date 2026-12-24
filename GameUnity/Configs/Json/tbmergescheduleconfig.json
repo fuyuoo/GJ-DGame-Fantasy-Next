@@ -45,7 +45,11 @@
     "PhotoTitleTextId": 51000600,
     "InkAreas": [],
     "InkPrintAreas": [],
-    "Deeps": []
+    "Deeps": [],
+    "InkTones": [],
+    "InkWidths": [],
+    "InkPrintTones": [],
+    "InkPrintWidths": []
   },
   {
     "Id": 102,
@@ -77,7 +81,11 @@
     "PhotoTitleTextId": 51000632,
     "InkAreas": [],
     "InkPrintAreas": [],
-    "Deeps": []
+    "Deeps": [],
+    "InkTones": [],
+    "InkWidths": [],
+    "InkPrintTones": [],
+    "InkPrintWidths": []
   },
   {
     "Id": 103,
@@ -135,7 +143,43 @@
         "w": 116
       }
     ],
-    "Deeps": []
+    "Deeps": [],
+    "InkTones": [
+      "7D283A",
+      "F1A42E",
+      "FFEC89",
+      "FFFDD4"
+    ],
+    "InkWidths": [
+      18,
+      14,
+      8,
+      4
+    ],
+    "InkPrintTones": [
+      "843041",
+      "F6AC2D",
+      "FFE97D",
+      "FFFDD3"
+    ],
+    "InkPrintWidths": [
+      {
+        "x": 8,
+        "y": 8
+      },
+      {
+        "x": 6.6,
+        "y": 6.6
+      },
+      {
+        "x": 4,
+        "y": 4
+      },
+      {
+        "x": 2,
+        "y": 2
+      }
+    ]
   },
   {
     "Id": 104,
@@ -183,7 +227,11 @@
     "PhotoTitleTextId": 51000634,
     "InkAreas": [],
     "InkPrintAreas": [],
-    "Deeps": []
+    "Deeps": [],
+    "InkTones": [],
+    "InkWidths": [],
+    "InkPrintTones": [],
+    "InkPrintWidths": []
   },
   {
     "Id": 105,
@@ -229,7 +277,36 @@
         "w": 284
       }
     ],
-    "Deeps": []
+    "Deeps": [],
+    "InkTones": [
+      "984318",
+      "EC9A15",
+      "FFE78C"
+    ],
+    "InkWidths": [
+      18.225,
+      12.15,
+      4.05
+    ],
+    "InkPrintTones": [
+      "984318",
+      "EC9A15",
+      "FFE78C"
+    ],
+    "InkPrintWidths": [
+      {
+        "x": 11.45,
+        "y": 9.83
+      },
+      {
+        "x": 7.64,
+        "y": 6.55
+      },
+      {
+        "x": 2.55,
+        "y": 2.18
+      }
+    ]
   },
   {
     "Id": 106,
@@ -281,6 +358,10 @@
       "C31265",
       "007CCC",
       "ED7B05"
-    ]
+    ],
+    "InkTones": [],
+    "InkWidths": [],
+    "InkPrintTones": [],
+    "InkPrintWidths": []
   }
 ]
