@@ -66,14 +66,6 @@ public partial class TbGameConfig
     /// </summary>
      public static int InitialDiamond => Instance._data.InitialDiamond;
     /// <summary>
-    /// 气泡到期或戳破后变成的棋子
-    /// </summary>
-     public static int BubbleExpirePieceId => Instance._data.BubbleExpirePieceId;
-    /// <summary>
-    /// 前 N 次释放气泡的钻石价格序列，用完后取棋子的气泡释放价
-    /// </summary>
-     public static int[] BubbleReleasePrices => Instance._data.BubbleReleasePrices;
-    /// <summary>
     /// 前 N 次跳过充能的钻石价格序列，用完后按剩余时间计算
     /// </summary>
      public static int[] SkipChargePrices => Instance._data.SkipChargePrices;

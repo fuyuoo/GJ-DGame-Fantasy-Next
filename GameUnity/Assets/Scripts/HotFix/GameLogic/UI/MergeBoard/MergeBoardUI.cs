@@ -353,7 +353,7 @@ namespace GameLogic
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
 
-        // 体力倒计时、充能遮罩和气泡到期随逻辑时间变化。
+        // 体力倒计时和充能遮罩随逻辑时间变化。
         protected override void OnUpdate()
         {
             SortTopBar();

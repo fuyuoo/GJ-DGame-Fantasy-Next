@@ -31,7 +31,6 @@ internal static class ConfigurationCases
                     "MissingField TbMergeBoardConfig[1].StateId",
                     "MissingField TbMergeBoardConfig[1].Version",
                     "MissingField TbGameConfig.StaminaMax",
-                    "MissingField TbGameConfig.BubbleExpirePieceId",
                     "MissingField TbMergePieceConfig[1].SellPrice",
                     "MissingField TbMergePieceConfig[3].DropBag",
                     "MissingField TbMergePieceConfig[3].UsesPerLayer",
@@ -46,7 +45,7 @@ internal static class ConfigurationCases
                 Assemble(tables =>
                 {
                     tables.Boards = [new MergeBoardRow(1, 2, 2, "", "", 7)];
-                    tables.Settings = Settings(staminaMax: 0, bubbleExpirePieceId: 0, backpackMaxSlots: 2);
+                    tables.Settings = Settings(staminaMax: 0, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
                         Piece(1, mergeResultId: 2, disposal: PieceDisposal.Sell), Piece(2),
@@ -62,7 +61,6 @@ internal static class ConfigurationCases
                 })),
             Case("config-bad-reference",
                 [
-                    "BadReference TbGameConfig.BubbleExpirePieceId=9",
                     "BadReference TbMergePieceConfig[1].MergeResultId=9",
                     "BadReference TbMergePieceConfig[1].AfterMergeDrops[0]=8",
                     "BadReference TbMergePieceConfig[3].DepletedPieceId=6",
@@ -75,10 +73,9 @@ internal static class ConfigurationCases
                 ],
                 Assemble(tables =>
                 {
-                    tables.Settings = Settings(bubbleExpirePieceId: 9, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
-                        Piece(1, mergeResultId: 9, drops: [new PieceDrop(8, 1, 0)]), Piece(2),
+                        Piece(1, mergeResultId: 9, drops: [new PieceDrop(8, 1, false)]), Piece(2),
                         Piece(3, PieceKind.Emitter, emitMode: EmitMode.Manual, bag: [new PieceCount(7, 1)], uses: 1,
                             depletedPieceId: 6),
                         Piece(4, PieceKind.Resource, resourceType: RewardType.Piece, resourceValue: 1)
@@ -130,7 +127,7 @@ internal static class ConfigurationCases
                     Row(6, MergePieceKind.Resource, row => row.ResourceType = null),
                     Row(7, MergePieceKind.Product, row => row.ResourceType = MergeRewardType.Gold)
                 ])),
-            // 格子状态表 7 种状态都要有行；气泡行的下一状态必填（释放、戳破、到期后变成它）。
+            // 格子状态表 7 种状态都要有行；气泡行的下一状态必填（释放后变成它）。
             Case("config-cell-states",
                 [
                     "MissingField TbMergeCellStateConfig[Empty]",
@@ -151,7 +148,7 @@ internal static class ConfigurationCases
                     tables.Settings = Settings(backpackInitialSlots: 3, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
-                        Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, 0), new PieceDrop(0, -1, 0)]), Piece(2),
+                        Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, false), new PieceDrop(0, -1, false)]), Piece(2),
                         Piece(3, PieceKind.Emitter, emitMode: EmitMode.Manual, bag: [new PieceCount(1, 1), new PieceCount(2, 0)],
                             uses: 1)
                     ];

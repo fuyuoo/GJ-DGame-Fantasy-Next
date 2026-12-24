@@ -3,11 +3,11 @@ using DGame.SharedGameplay;
 /// <summary>
 /// 受控规则：小棋盘和自建棋子表，用来摆出边界与时序。数值只是测试输入，预期按这里的配置推导。
 /// 棋子表：
-/// 1→2→3（合成出 2 必掉一个带气泡的体力资源 11）；5→6、7→8 不掉落；9 是气泡破掉后的替换棋子（链顶）；
-/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）；货架棋子 40–45 见 <see cref="ShelfPool"/>（链 10–15；链 15 是 46→45，46 不可售）；只靠订单缺口上架的链 16 见 <see cref="OrderShelfLow"/>。
+/// 1→2→3（合成出 2 必掉一个带气泡的体力资源 11）；5→6、7→8 不掉落；9 是单级产品（链顶）；
+/// 产品 1–9 可删除，12 可出售（售价 6，不能合成）。资源棋子的气泡释放价都是 3；资源 11 体力 5；资源链 13→14（金币 1、2，14 是链顶）。手动发射器 20（袋 [1]，每层 2 次 × 1 层）；自动发射器 30（袋 [5]，1 层）；货架棋子 40–45 见 <see cref="ShelfPool"/>（链 10–15；链 15 是 46→45，46 不可售）；只靠订单缺口上架的链 16 见 <see cref="OrderShelfLow"/>。
 /// 详情页用的阶段链 20：前置物 61→62→63，再合成出手动发射器 64（4 级，袋 [5]）→65（5 级，袋 [71,5,70,71]）→66（6 级，链顶，袋 [70]）；
 /// 普通产品链 21：70→71（链顶），来源链是 20，最低可产出级是 65 而不是链里第一级发射器 64。来源与说明见 <see cref="Details"/>。
-/// 杂项表：体力上限 100，手动发射器每件耗 1 体力、自动不耗，钻石释放气泡 3、跳过充能 2，其余见 <see cref="Settings"/>。
+/// 杂项表：体力上限 100，手动发射器每件耗 1 体力、自动不耗，跳过充能 2 钻石，戳破气泡得 4 金币，其余见 <see cref="Settings"/>。
 /// 订单与经营日默认只有第 1 天一单（要 3，给 10 金币），用例可整张替换。
 /// </summary>
 internal static class ControlledRules
@@ -16,7 +16,7 @@ internal static class ControlledRules
     public const int Merged = 2;
     public const int Plain = 5;
     public const int Other = 7;
-    public const int Replacement = 9;
+    public const int SingleLevel = 9;
     public const int StaminaResource = 11;
     public const int Sellable = 12;
     public const int GoldResource = 13;
@@ -27,6 +27,7 @@ internal static class ControlledRules
     public const int EmitterStaminaCost = 1;
     public const int ResourceStamina = 5;
     public const int ReleasePrice = 3;
+    public const int PopGold = 4;
     public const int SkipPrice = 2;
     public const int SellPrice = 6;
     public const int StaminaProduct = 1;
@@ -74,9 +75,8 @@ internal static class ControlledRules
         OpeningMerge[]? openingMerges = null) =>
         new(staminaMax: StaminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: EmitterStaminaCost,
             autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: 100, initialDiamond: initialDiamond,
-            bubbleExpirePieceId: Replacement, bubbleReleasePrices: [ReleasePrice], skipChargePrices: [SkipPrice],
-            skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: 10,
-            activeOrderLimit: 5, orderGoldPerLevelOne: 1, bubblePopGold: 1, openingMerges: openingMerges ?? [], firstEmission: null);
+            skipChargePrices: [SkipPrice], skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: 10,
+            activeOrderLimit: 5, orderGoldPerLevelOne: 1, bubblePopGold: PopGold,openingMerges: openingMerges ?? [], firstEmission: null);
 
     /// <summary>货架棋子 40–45：互不相关的单级产品，商城钻石价依次 2、4、7、15、29、58（同正式兜底池 302–307），只用作货架的兜底池。</summary>
     public static readonly int[] ShelfPool = [40, 41, 42, 43, 44, 45];
@@ -113,16 +113,15 @@ internal static class ControlledRules
     /// <param name="rewards">奖励遮罩的奖励，键为格子下标。</param>
     /// <param name="unlockDays">经营日遮罩的解锁日，键为格子下标。</param>
     /// <param name="chargeSeconds">两种发射器的充能秒数。</param>
-    /// <param name="bubbleSeconds">合成出 2 时掉落的气泡秒数。</param>
     /// <param name="autoUses">自动发射器每层次数。</param>
     /// <param name="orders">订单表；与 <paramref name="days"/> 一起替换默认的一天一单。</param>
     /// <param name="expansions">背包扩容表。</param>
     /// <param name="shop">商城配置表，默认 <see cref="Shop"/>。</param>
-    /// <param name="bubbleAsTarget">允许两个气泡直接交换，验证同种、同截止时间的替换。</param>
+    /// <param name="bubbleAsTarget">允许两个气泡直接交换，验证同种棋子的替换。</param>
     /// <param name="emitterDepleted">手动发射器 20 的 2 次用完后换成的棋子，0 为不耗尽（照常充能）。</param>
     /// <param name="emitterLayers">手动发射器 20 的层数（每层 2 次、各自从第一次使用起充能）。</param>
     public static MergeRules Build(int width, string cells, MergeSettings? settings = null,
-        Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int bubbleSeconds = 600, int autoUses = 16,
+        Dictionary<int, RewardEntry[]>? rewards = null, int chargeSeconds = 600, int autoUses = 16,
         Dictionary<int, int>? unlockDays = null, MergeOrder[]? orders = null, MergeDay[]? days = null,
         MergeBackpackExpansion[]? expansions = null, MergeShopSettings? shop = null, bool bubbleAsTarget = false,
         int emitterDepleted = 0, int emitterLayers = 1, MergeSchedule[]? schedules = null)
@@ -145,7 +144,7 @@ internal static class ControlledRules
                 afterMergeDrops: [], emitter: null);
         MergePiece Resource(int id, RewardType type, int chain, int level, int result, int value) =>
             new(id: id, kind: PieceKind.Resource, resourceType: type, level: level, chainId: chain, mergeResultId: result,
-                resourceValue: value, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
+                resourceValue: value, bubbleReleasePrice: ReleasePrice, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0, afterMergeDrops: [],
                 emitter: null);
         MergePiece EmitterPiece(int id, int chain, EmitMode mode, int bagPiece, int uses, int depleted = 0, int layers = 1) =>
             new(id: id, kind: PieceKind.Emitter, resourceType: null, level: 1, chainId: chain, mergeResultId: 0,
@@ -167,9 +166,9 @@ internal static class ControlledRules
             Settings = settings ?? Settings(),
             Pieces =
             [
-                Product(Produced, 1, 1, Merged), Product(Merged, 1, 2, 3, new PieceDrop(StaminaResource, 1, bubbleSeconds)),
+                Product(Produced, 1, 1, Merged), Product(Merged, 1, 2, 3, new PieceDrop(StaminaResource, 1, true)),
                 Product(3, 1, 3, 0), Product(Plain, 2, 1, 6), Product(6, 2, 2, 0), Product(Other, 3, 1, 8),
-                Product(8, 3, 2, 0), Product(Replacement, 4, 1, 0),
+                Product(8, 3, 2, 0), Product(SingleLevel, 4, 1, 0),
                 new MergePiece(id: Sellable, kind: PieceKind.Product, resourceType: null, level: 1, chainId: 8,
                     mergeResultId: 0, resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Sell,
                     sellPrice: SellPrice, shopDiamondPrice: 0, afterMergeDrops: [], emitter: null),

@@ -35,7 +35,7 @@ namespace DGame.SharedGameplay
         NotInDepot,
         /// <summary>GM 指令只在宿主允许时生效：GM 离线棋盘，或开发环境的服务器。</summary>
         GmNotAllowed,
-        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、气泡秒数为负。</summary>
+        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、是否气泡不是 0 或 1。</summary>
         GmInvalid,
         /// <summary>棋子的处置方式不是这条指令要的那一种（不可处置，或出售与删除用错）。</summary>
         CannotDispose,
@@ -217,10 +217,10 @@ namespace DGame.SharedGameplay
         /// <summary>花钻石补满发射器最快恢复的那一层。</summary>
         public static MergeCommand SkipCharge(int cell) => Create(MergeCommandType.SkipCharge, cell);
 
-        /// <summary>花钻石释放气泡，保留原棋子。</summary>
+        /// <summary>花钻石释放气泡，保留原棋子；价格见 <see cref="MergeGame.BubbleReleasePrice"/>。</summary>
         public static MergeCommand ReleaseBubble(int cell) => Create(MergeCommandType.ReleaseBubble, cell);
 
-        /// <summary>戳破气泡，变成替换棋子。</summary>
+        /// <summary>戳破气泡：清空格子，得到 <see cref="MergeSettings.BubblePopGold"/> 金币。</summary>
         public static MergeCommand PopBubble(int cell) => Create(MergeCommandType.PopBubble, cell);
 
         /// <summary>收取资源棋子。</summary>
@@ -253,10 +253,10 @@ namespace DGame.SharedGameplay
 
         /// <summary>
         /// GM：在空格 <paramref name="cell"/> 上生成一个棋子，<see cref="FirstEmptyCell"/> 为行优先第一个空格；
-        /// <paramref name="bubbleSeconds"/> 大于 0 时是这么多秒后到期的气泡。
+        /// <paramref name="bubble"/> 为 1 时带气泡，0 为不带，其他值拒绝。
         /// </summary>
-        public static MergeCommand GmPutPiece(int cell, int pieceId, int bubbleSeconds) =>
-            Create(MergeCommandType.GmPutPiece, cell, pieceId, bubbleSeconds);
+        public static MergeCommand GmPutPiece(int cell, int pieceId, int bubble) =>
+            Create(MergeCommandType.GmPutPiece, cell, pieceId, bubble);
 
         /// <summary>GM：往临时奖励仓放一个棋子。</summary>
         public static MergeCommand GmStoreReward(int pieceId) => Create(MergeCommandType.GmStoreReward, pieceId);
@@ -339,12 +339,12 @@ namespace DGame.SharedGameplay
         ResourceChanged = 5,
         /// <summary>Value 个棋子 Piece 进入临时奖励仓；Source 是来源格，没有为 -1。</summary>
         RewardStored = 6,
-        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格），GM 生成的为 -1。Value 大于 0 时是气泡，值为气泡秒数。</summary>
+        /// <summary>棋子 Piece 出现在 Target；Source 是来源格（发射器、合成目标格），GM 生成的为 -1。Value 为 1 时带气泡。</summary>
         PieceSpawned = 7,
         /// <summary>Target 的气泡被释放，原棋子 Piece 留下。</summary>
         BubbleReleased = 8,
-        /// <summary>Target 的气泡变成替换棋子 Piece；Value 为 1 是到期，0 是戳破。</summary>
-        BubbleEnded = 9,
+        /// <summary>Target 的气泡被戳破，连同里面的棋子 Piece 消失；得到的金币事件紧随其后。</summary>
+        BubblePopped = 9,
         /// <summary>Source 的棋子 Piece 被收取。</summary>
         PieceCollected = 10,
         /// <summary>临时奖励仓的棋子 Piece 领取到 Target。</summary>
@@ -395,12 +395,10 @@ namespace DGame.SharedGameplay
         public RewardType ResourceType => (RewardType)Piece;
         /// <summary>资源变化：变化量，负数为花费；入临时奖励仓：件数。</summary>
         public int Amount => Value;
-        /// <summary>棋子出现：气泡秒数，0 为不是气泡。</summary>
-        public int BubbleSeconds => Value;
+        /// <summary>棋子出现：是否带气泡。</summary>
+        public bool IsBubble => Value == 1;
         /// <summary>格子状态变化：新状态。</summary>
         public CellState NewState => (CellState)Value;
-        /// <summary>气泡结束：到期为 true，戳破为 false。</summary>
-        public bool Expired => Value == 1;
         /// <summary>处置：出售得到的金币，删除为 0。</summary>
         public int SoldGold => Value;
         /// <summary>交换：到达 Source 的棋子。</summary>

@@ -137,7 +137,7 @@ namespace GameLogic
         private long m_shownTime;
         // 上一次整体重算时会话是否同步得慢；变化了就重算状态文字。
         private bool m_syncDelayed;
-        // 下一个时间驱动的变化点（体力恢复、最早的充能结束、最早的气泡到期、下一个业务日起点），每次整体重算时求出；
+        // 下一个时间驱动的变化点（体力恢复、最早的充能结束、下一个业务日起点），每次整体重算时求出；
         // 还没有按棋盘状态重算过时为最小值，有状态后的第一次计时就整体重算。
         private long m_nextChange = long.MinValue;
         // 下一点体力恢复的时间，体力不低于上限时为 -1。
@@ -233,7 +233,7 @@ namespace GameLogic
             }
 
             m_shownSession = new SessionStamp(m_session);
-            // 没有表现在播时，格子按结算到当前时间的状态显示（气泡到期、充能恢复）。
+            // 没有表现在播时，格子按结算到当前时间的状态显示（充能恢复）。
             var now = m_session.Project();
             if (m_queue.Idle || m_shown.Pieces.Length != state.Cells.Count)
                 m_shown.ShowLatest(now);
@@ -284,11 +284,8 @@ namespace GameLogic
             {
                 // 变化点按逻辑状态求，不管界面是否已经显示到这一格。
                 long chargeEnd = now.ChargeEndTime(cell);
-                long bubbleEnd = now.BubbleEndTime(cell);
                 if (chargeEnd != 0)
                     m_nextChange = Math.Min(m_nextChange, chargeEnd);
-                if (bubbleEnd != 0)
-                    m_nextChange = Math.Min(m_nextChange, bubbleEnd);
 
                 // 遮罩上的解锁日和奖励数量按会话规则的初始棋盘（Y × 宽 + X 排序，下标即格子）。
                 var initial = rules.InitialBoard[cell];
@@ -755,7 +752,6 @@ namespace GameLogic
         public sealed class BubbleConfirmation
         {
             private readonly MergeBoardViewLogic m_owner;
-            private readonly long m_endTime;
             public int Cell { get; }
             public int Piece { get; }
 
@@ -764,13 +760,10 @@ namespace GameLogic
                 m_owner = owner;
                 Cell = cell;
                 Piece = now.Cells[cell];
-                m_endTime = now.BubbleEndTime(cell);
             }
 
-            // Project 已结算到当前逻辑时间，到期时状态不再是气泡，截止为零则一直有效。
             internal bool Matches(IMergeQuery now) =>
-                m_owner.m_shown.Selected == Cell && now.States[Cell] == CellState.Bubble &&
-                now.Cells[Cell] == Piece && now.BubbleEndTime(Cell) == m_endTime;
+                m_owner.m_shown.Selected == Cell && now.States[Cell] == CellState.Bubble && now.Cells[Cell] == Piece;
 
             internal bool AffectedBy(MergeEvent item) =>
                 Array.IndexOf(MergePresentationQueue.ChangedCells(item), Cell) >= 0;
@@ -1132,7 +1125,7 @@ namespace GameLogic
                     m_view.Cue(MergeSoundCause.ChargeSkipped, operation);
             }
 
-            // 两个相同气泡交换时，原格的棋子和到期时间可能完全没变。按事件立即撤销旧目标。
+            // 两个相同气泡交换时，原格的状态和棋子完全没变。按事件立即撤销旧目标。
             if (PendingBubble != null && Array.Exists(commit.Events, PendingBubble.AffectedBy))
                 PendingBubble = null;
 
@@ -1141,7 +1134,7 @@ namespace GameLogic
                 m_shown.Selected = Array.Find(commit.Events, item => item.Kind == MergeEventKind.PiecesMerged) is
                     { Kind: MergeEventKind.PiecesMerged } merged ? merged.Target : commit.Command.B;
             else if (commit.Command.Kind is MergeCommandType.CollectResource or MergeCommandType.Sell
-                     or MergeCommandType.Delete or MergeCommandType.StoreToBag)
+                     or MergeCommandType.Delete or MergeCommandType.StoreToBag or MergeCommandType.PopBubble)
                 m_shown.Selected = -1;
 
             if (m_queue.ShowsAtOnce(commit.Events))

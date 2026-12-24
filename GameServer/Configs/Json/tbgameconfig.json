@@ -7,10 +7,6 @@
     "InitialStamina": 100,
     "InitialGold": 100,
     "InitialDiamond": 100,
-    "BubbleExpirePieceId": 32,
-    "BubbleReleasePrices": [
-      0
-    ],
     "SkipChargePrices": [
       0
     ],

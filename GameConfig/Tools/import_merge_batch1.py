@@ -26,7 +26,7 @@
   - 商城钻石价（spec #200，货架售价）：取 ItemValue 里资源类型为钻石（3）的那一项的数量，只导入普通产品
     （ItemType1=1）里值 ≥ 2 的，其余填 0（不上架）。资源棋子 12–16 的钻石项是收取值，不是售价，不导入；
     普通产品里值为 1 的（301、501）也不导入。
-  - 合成后掉落取 AfterMergeDrop，`[0, 权重]` 补成 `0,权重,0`；掉落袋取 DropItemPoint（DropItem 不用）。
+  - 合成后掉落取 AfterMergeDrop，第三项气泡秒数大于 0 填 1、否则填 0，`[0, 权重]` 补成 `0,权重,0`；掉落袋取 DropItemPoint（DropItem 不用）。
   - 掉落袋、每层次数、层数、充能秒数、跳过系数、耗尽物只取发射器行（403 等前置物上的同名数据不导入）。
   - 名称与说明：文本 ID = 50000000 + 来源 ItemTipsTitle / ItemTipsDescription；中文取 LanguageCN，
     缺失取 Language，英文取 LanguageEN。
@@ -288,7 +288,7 @@ def main(source):
         if shop_price:
             shop_prices[piece_id] = shop_price
         drops = [(known(drop[0], f"棋子 {piece_id} 合成后掉落") if drop[0] else 0, drop[1],
-                  drop[2] if len(drop) > 2 else 0) for drop in item["AfterMergeDrop"]]
+                  1 if len(drop) > 2 and drop[2] > 0 else 0) for drop in item["AfterMergeDrop"]]
         bag = [(known(entry[0], f"棋子 {piece_id} 掉落袋"), entry[1]) for entry in item["DropItemPoint"]] if emitter else []
         depleted = item["DropItemLastID"] if emitter else 0
         texts = [TEXT_ID_BASE + item[key] for key in ("ItemTipsTitle", "ItemTipsDescription")]
@@ -430,12 +430,12 @@ def main(source):
             ("ChainId", "int#range=[1,]", None, "链 ID"),
             ("MergeResultId", piece, None, "两个本棋子合成的结果，空为链顶"),
             ("ResourceValue", "int#range=[0,]", None, "资源收取值，只对资源棋子有效"),
-            ("BubbleReleasePrice", "int#range=[0,]", None, "气泡释放价（钻石）"),
+            ("BubbleReleasePrice", "int#range=[0,]", None, "气泡释放价（钻石），释放时最低收 1"),
             ("Disposal", "MergeDisposal", None, "处置方式"),
             ("SellPrice", "int#range=[0,]", None, "售价（金币），只在出售时有效"),
             ("ShopDiamondPrice", "int#range=[0,]", None, "商城货架售价（钻石），0 为不上架；低于 2 的不上架"),
             ("AfterMergeDrops", "(list#sep=;),MergeDropWeight", None,
-             "合成出本棋子后的掉落：棋子,权重,气泡秒数；棋子 0 为不掉落"),
+             "合成出本棋子后的掉落：棋子,权重,是否气泡（0 或 1）；棋子 0 为不掉落"),
             ("DropBag", "(list#sep=;),MergeBagEntry", None, "掉落袋：棋子,数量"),
             ("UsesPerLayer", "int#range=[0,]", None, "每层次数"),
             ("Layers", "int#range=[0,]", None, "层数"),

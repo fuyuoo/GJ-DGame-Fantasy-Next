@@ -449,17 +449,17 @@
       {
         "PieceId": 106,
         "Weight": 50,
-        "BubbleSeconds": 60
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 30,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -486,17 +486,17 @@
       {
         "PieceId": 107,
         "Weight": 50,
-        "BubbleSeconds": 60
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 30,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -523,17 +523,17 @@
       {
         "PieceId": 108,
         "Weight": 50,
-        "BubbleSeconds": 60
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 30,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1029,17 +1029,17 @@
       {
         "PieceId": 308,
         "Weight": 50,
-        "BubbleSeconds": 50
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1066,17 +1066,17 @@
       {
         "PieceId": 309,
         "Weight": 50,
-        "BubbleSeconds": 40
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1103,17 +1103,17 @@
       {
         "PieceId": 310,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1140,17 +1140,17 @@
       {
         "PieceId": 311,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1177,17 +1177,17 @@
       {
         "PieceId": 312,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1214,17 +1214,17 @@
       {
         "PieceId": 313,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1251,17 +1251,17 @@
       {
         "PieceId": 314,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1752,17 +1752,17 @@
       {
         "PieceId": 507,
         "Weight": 50,
-        "BubbleSeconds": 50
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1789,17 +1789,17 @@
       {
         "PieceId": 508,
         "Weight": 50,
-        "BubbleSeconds": 40
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1826,17 +1826,17 @@
       {
         "PieceId": 509,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1863,17 +1863,17 @@
       {
         "PieceId": 510,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1900,17 +1900,17 @@
       {
         "PieceId": 511,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1937,17 +1937,17 @@
       {
         "PieceId": 512,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -1974,17 +1974,17 @@
       {
         "PieceId": 513,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -2457,17 +2457,17 @@
       {
         "PieceId": 705,
         "Weight": 50,
-        "BubbleSeconds": 60
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -2494,17 +2494,17 @@
       {
         "PieceId": 706,
         "Weight": 50,
-        "BubbleSeconds": 60
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -2531,17 +2531,17 @@
       {
         "PieceId": 707,
         "Weight": 50,
-        "BubbleSeconds": 50
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -2568,17 +2568,17 @@
       {
         "PieceId": 708,
         "Weight": 50,
-        "BubbleSeconds": 40
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3089,17 +3089,17 @@
       {
         "PieceId": 1003,
         "Weight": 50,
-        "BubbleSeconds": 60
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 100,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3126,17 +3126,17 @@
       {
         "PieceId": 1004,
         "Weight": 50,
-        "BubbleSeconds": 50
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 150,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 100,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3479,17 +3479,17 @@
       {
         "PieceId": 1203,
         "Weight": 50,
-        "BubbleSeconds": 60
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3516,17 +3516,17 @@
       {
         "PieceId": 1204,
         "Weight": 50,
-        "BubbleSeconds": 50
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3616,17 +3616,17 @@
       {
         "PieceId": 1304,
         "Weight": 50,
-        "BubbleSeconds": 60
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3653,17 +3653,17 @@
       {
         "PieceId": 1305,
         "Weight": 50,
-        "BubbleSeconds": 50
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3690,17 +3690,17 @@
       {
         "PieceId": 1306,
         "Weight": 50,
-        "BubbleSeconds": 40
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3727,17 +3727,17 @@
       {
         "PieceId": 1307,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3764,17 +3764,17 @@
       {
         "PieceId": 1308,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3906,17 +3906,17 @@
       {
         "PieceId": 1405,
         "Weight": 50,
-        "BubbleSeconds": 50
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3943,17 +3943,17 @@
       {
         "PieceId": 1406,
         "Weight": 50,
-        "BubbleSeconds": 40
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -3980,17 +3980,17 @@
       {
         "PieceId": 1407,
         "Weight": 50,
-        "BubbleSeconds": 30
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -4101,17 +4101,17 @@
       {
         "PieceId": 1504,
         "Weight": 50,
-        "BubbleSeconds": 50
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],
@@ -4138,17 +4138,17 @@
       {
         "PieceId": 1505,
         "Weight": 50,
-        "BubbleSeconds": 40
+        "IsBubble": true
       },
       {
         "PieceId": 32,
         "Weight": 50,
-        "BubbleSeconds": 0
+        "IsBubble": false
       },
       {
         "PieceId": 0,
         "Weight": 130,
-        "BubbleSeconds": 0
+        "IsBubble": false
       }
     ],
     "DropBag": [],

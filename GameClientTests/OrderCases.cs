@@ -462,7 +462,7 @@ internal static class OrderCases
             [
                 new(ready, [new(Plain, 1)], [Gold(1)]),
                 new(later, [new(Sellable, 1)], [Gold(1)]),
-                new(next, [new(Replacement, 1)], [Gold(1)])
+                new(next, [new(SingleLevel, 1)], [Gold(1)])
             ],
             days: [new(1, [Gold(1)], [ready, later]), new(2, [Gold(1)], [next])]));
         var view = board.View;

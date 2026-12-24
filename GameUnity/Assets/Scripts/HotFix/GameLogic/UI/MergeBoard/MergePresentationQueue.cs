@@ -489,16 +489,14 @@ namespace GameLogic
 
         /// <summary>
         /// 每种事件对表现意味着什么，新增事件类型改这里，再看它是否属于 <see cref="LandsOnStart"/>、<see cref="EndsOnLanding"/>；没有列出的类型直接报错。
-        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新不延迟；气泡到期在指令之前已经按时间显示出来了。
-        /// 其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
+        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新不延迟，其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
         /// </summary>
         private static EventPresentation Classify(MergeEvent item) => item.Kind switch
         {
             MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped => Now(item.Source, item.Target),
             MergeEventKind.PiecesMerged => Later(item.Source, item.Target),
             MergeEventKind.CellStateChanged or MergeEventKind.PieceSpawned or MergeEventKind.BubbleReleased
-                or MergeEventKind.RewardClaimed or MergeEventKind.EmitterDepleted => Later(item.Target),
-            MergeEventKind.BubbleEnded => item.Expired ? Now(item.Target) : Later(item.Target),
+                or MergeEventKind.BubblePopped or MergeEventKind.RewardClaimed or MergeEventKind.EmitterDepleted => Later(item.Target),
             MergeEventKind.PieceCollected or MergeEventKind.PieceDisposed => Later(item.Source),
             MergeEventKind.PieceRestored or MergeEventKind.PieceTaken => Now(item.Target),
             MergeEventKind.PieceStored => Now(item.Source),

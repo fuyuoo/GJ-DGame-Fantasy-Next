@@ -383,7 +383,7 @@ internal static class DisposalCases
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, width, initial.Length / width, "disposal-case", "v1", 7)],
-            Settings = Settings(initialDiamond: diamond, bubbleExpirePieceId: 9, backpackInitialSlots: bagInitial,
+            Settings = Settings(initialDiamond: diamond, backpackInitialSlots: bagInitial,
                 backpackMaxSlots: 4),
             Pieces =
             [

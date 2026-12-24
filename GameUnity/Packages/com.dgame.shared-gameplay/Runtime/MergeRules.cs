@@ -117,8 +117,6 @@ namespace DGame.SharedGameplay
         public int InitialStamina { get; }
         public int InitialGold { get; }
         public int InitialDiamond { get; }
-        public int BubbleExpirePieceId { get; }
-        public IReadOnlyList<int> BubbleReleasePrices { get; }
         public IReadOnlyList<int> SkipChargePrices { get; }
         public int SkipChargeMinPrice { get; }
         public int BackpackInitialSlots { get; }
@@ -136,8 +134,8 @@ namespace DGame.SharedGameplay
         public FirstEmission FirstEmission { get; }
 
         public MergeSettings(int staminaMax, int staminaRecoverSeconds, int emitterStaminaCost,
-            int autoEmitterStaminaCost, int initialStamina, int initialGold, int initialDiamond, int bubbleExpirePieceId,
-            IReadOnlyList<int> bubbleReleasePrices, IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice,
+            int autoEmitterStaminaCost, int initialStamina, int initialGold, int initialDiamond,
+            IReadOnlyList<int> skipChargePrices, int skipChargeMinPrice,
             int backpackInitialSlots, int backpackMaxSlots, int commandTimeToleranceSeconds, int activeOrderLimit,
             int orderGoldPerLevelOne, int bubblePopGold, IReadOnlyList<OpeningMerge> openingMerges, FirstEmission firstEmission)
         {
@@ -148,8 +146,6 @@ namespace DGame.SharedGameplay
             InitialStamina = initialStamina;
             InitialGold = initialGold;
             InitialDiamond = initialDiamond;
-            BubbleExpirePieceId = bubbleExpirePieceId;
-            BubbleReleasePrices = bubbleReleasePrices;
             SkipChargePrices = skipChargePrices;
             SkipChargeMinPrice = skipChargeMinPrice;
             BackpackInitialSlots = backpackInitialSlots;
@@ -258,13 +254,14 @@ namespace DGame.SharedGameplay
     {
         public int PieceId { get; }
         public int Weight { get; }
-        public int BubbleSeconds { get; }
+        /// <summary>掉在棋盘上时是否带气泡。</summary>
+        public bool IsBubble { get; }
 
-        public PieceDrop(int pieceId, int weight, int bubbleSeconds)
+        public PieceDrop(int pieceId, int weight, bool isBubble)
         {
             PieceId = pieceId;
             Weight = weight;
-            BubbleSeconds = bubbleSeconds;
+            IsBubble = isBubble;
         }
     }
 
@@ -334,6 +331,7 @@ namespace DGame.SharedGameplay
         /// <summary>0 为链顶。</summary>
         public int MergeResultId { get; }
         public int ResourceValue { get; }
+        /// <summary>气泡标价（钻石）；释放时最低收 1，见 <see cref="MergeGame.BubbleReleasePrice"/>。</summary>
         public int BubbleReleasePrice { get; }
         public PieceDisposal Disposal { get; }
         public int SellPrice { get; }
@@ -651,11 +649,9 @@ namespace DGame.SharedGameplay
                 Require(settings.InitialDiamond >= 0, SettingsTable, "." + nameof(settings.InitialDiamond));
                 Require(settings.SkipChargeMinPrice >= 0, SettingsTable, "." + nameof(settings.SkipChargeMinPrice));
                 Require(settings.CommandTimeToleranceSeconds >= 0, SettingsTable, "." + nameof(settings.CommandTimeToleranceSeconds));
-                Require(settings.BubbleReleasePrices != null, SettingsTable, "." + nameof(settings.BubbleReleasePrices));
                 Require(settings.SkipChargePrices != null, SettingsTable, "." + nameof(settings.SkipChargePrices));
                 Require(settings.BackpackInitialSlots >= 0 && settings.BackpackInitialSlots <= settings.BackpackMaxSlots,
                     SettingsTable, "." + nameof(settings.BackpackInitialSlots));
-                RequirePiece(settings.BubbleExpirePieceId, false, SettingsTable, "." + nameof(settings.BubbleExpirePieceId));
                 Require(settings.ActiveOrderLimit >= 1, SettingsTable, "." + nameof(settings.ActiveOrderLimit));
                 Require(settings.OrderGoldPerLevelOne >= 0, SettingsTable, "." + nameof(settings.OrderGoldPerLevelOne));
                 Require(settings.BubblePopGold >= 0, SettingsTable, "." + nameof(settings.BubblePopGold));
@@ -755,7 +751,7 @@ namespace DGame.SharedGameplay
             {
                 if (rule.NextState is CellState next && !states.Contains(next))
                     Add(MergeRuleProblemKind.BadReference, CellStateTable, $"[{rule.State}].{nameof(rule.NextState)}={next}");
-                // 气泡释放、戳破、到期后变成下一状态，不能为空。
+                // 气泡释放后变成下一状态，不能为空。
                 Require(rule.State != CellState.Bubble || rule.NextState != null, CellStateTable,
                     $"[{rule.State}].{nameof(rule.NextState)}");
             }
@@ -988,11 +984,9 @@ namespace DGame.SharedGameplay
             WriteAll(board.Width, board.Height, board.Seed);
             WriteAll(settings.StaminaMax, settings.StaminaRecoverSeconds, settings.EmitterStaminaCost,
                 settings.AutoEmitterStaminaCost, settings.InitialStamina, settings.InitialGold, settings.InitialDiamond,
-                settings.BubbleExpirePieceId,
                 settings.SkipChargeMinPrice, settings.BackpackInitialSlots, settings.BackpackMaxSlots,
                 settings.CommandTimeToleranceSeconds, settings.ActiveOrderLimit, settings.OrderGoldPerLevelOne,
                 settings.BubblePopGold);
-            WriteList(settings.BubbleReleasePrices);
             WriteList(settings.SkipChargePrices);
             writer.Write(settings.OpeningMerges.Count);
             foreach (var merge in settings.OpeningMerges)
@@ -1011,7 +1005,7 @@ namespace DGame.SharedGameplay
                     emitter.UsesPerLayer, emitter.Layers, emitter.ChargeSeconds, emitter.SkipChargeFactor,
                     emitter.DepletedPieceId, piece.AfterMergeDrops.Count, emitter.DropBag.Count);
                 foreach (var drop in piece.AfterMergeDrops)
-                    WriteAll(drop.PieceId, drop.Weight, drop.BubbleSeconds);
+                    WriteAll(drop.PieceId, drop.Weight, drop.IsBubble ? 1 : 0);
                 foreach (var entry in emitter.DropBag)
                     WriteAll(entry.PieceId, entry.Count);
             }

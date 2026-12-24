@@ -588,7 +588,7 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, null)).Rules;
-            var config = ProductionRules(production, skipChargePrices: new[] { 0 }, bubbleReleasePrices: new[] { 1 });
+            var config = ProductionRules(production, skipChargePrices: new[] { 0 });
             var rules = config.Rules;
             var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, slot, rules);
             s_sessionField.SetValue(null, session);
@@ -636,7 +636,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return Tap(second);
             yield return WaitFor(() => Exists("m_btnPopBubble"), "表现播完后，选中的气泡出现戳破按钮");
             int releasePrice = MergeGame.BubbleReleasePrice(rules, session.Project(), second);
-            Assert.That(releasePrice, Is.Positive, "受控价格序列第一次释放要花钻石");
+            Assert.That(releasePrice, Is.Positive, "第一次释放就要花钻石");
             AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
             var bubble = CellNode(second, "m_rectBubble");
             Assert.That(bubble.activeInHierarchy, Is.True);
@@ -670,21 +670,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled("gm-offline-bubble-confirm");
             yield return ClickDetailButton(Find("m_btnConfirmBubble"));
             Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
-            Assert.That(session.State.States[second], Is.EqualTo(CellState.Normal));
+            Assert.That(session.State.States[second], Is.EqualTo(CellState.Empty));
             Assert.That(session.State.Diamond, Is.EqualTo(diamonds), "戳破不走付费释放");
-            var coin = rules.Pieces[settings.BubbleExpirePieceId];
-            Assert.That(coin.ResourceType, Is.EqualTo(RewardType.Gold));
-            Assert.That(session.State.Cells[second], Is.EqualTo(coin.Id));
+            Assert.That(session.State.Gold, Is.EqualTo(gold + settings.BubblePopGold));
             yield return WaitForPresentation(session);
-            Assert.That(IconName(second), Is.EqualTo(TbMergePieceConfig.DataMap[coin.Id].Icon));
-            Assert.That(session.State.Gold, Is.EqualTo(gold));
+            Assert.That(IconName(second), Is.Null, "格子腾空");
+            Assert.That(BubbleActive(second), Is.False);
             AssertTopBar(session.State);
-            yield return CaptureSettled("gm-offline-bubble-coin");
-            yield return Tap(second);
-            yield return WaitForPresentation(session);
-            Assert.That(session.State.Cells[second], Is.Zero);
-            Assert.That(session.State.Gold, Is.EqualTo(gold + coin.ResourceValue));
-            AssertTopBar(session.State);
+            yield return CaptureSettled("gm-offline-bubble-popped");
             yield return Click(Find("m_btnCloseBoard"));
             yield return WaitFor(() => !Exists("MergeCell0"), "关闭棋盘页");
 
@@ -2086,22 +2079,20 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 在正式配置上改出一小块生产区：找一个带体力奖励的奖励遮罩，在它下面一行依次摆 空格、发射器、空格，
     /// 并给遮罩追加一个棋子奖励。发射器改成只产出一种棋子、1 层 2 次、充能 600 秒；
-    /// 这种棋子的合成结果必掉一个带 600 秒气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
-    /// 跳过充能、释放气泡的价格序列和跳过充能系数不传时照正式配置。
+    /// 这种棋子的合成结果必掉一个带气泡的体力资源棋子。棋子 ID 都取自正式棋子表，图标照常显示。
+    /// 跳过充能的价格序列和系数不传时照正式配置。
     /// </summary>
     private static (MergeRules Rules, int Emitter, int Produced, int Merged, int Resource) ProductionRules(
         MergeRules production, int? stamina = null, int? staminaRecoverSeconds = null,
-        IReadOnlyList<int> skipChargePrices = null, IReadOnlyList<int> bubbleReleasePrices = null,
-        int? skipChargeFactor = null, int? diamond = null, MergeShopSettings shop = null)
+        IReadOnlyList<int> skipChargePrices = null, int? skipChargeFactor = null, int? diamond = null, MergeShopSettings shop = null)
     {
-        const int chargeSeconds = 600, bubbleSeconds = 600;
+        const int chargeSeconds = 600;
         var defaults = production.Settings;
         var settings = new MergeSettings(staminaMax: defaults.StaminaMax,
             staminaRecoverSeconds: staminaRecoverSeconds ?? defaults.StaminaRecoverSeconds,
             emitterStaminaCost: defaults.EmitterStaminaCost, autoEmitterStaminaCost: defaults.AutoEmitterStaminaCost,
             initialStamina: stamina ?? defaults.InitialStamina, initialGold: defaults.InitialGold,
-            initialDiamond: diamond ?? defaults.InitialDiamond, bubbleExpirePieceId: defaults.BubbleExpirePieceId,
-            bubbleReleasePrices: bubbleReleasePrices ?? defaults.BubbleReleasePrices,
+            initialDiamond: diamond ?? defaults.InitialDiamond,
             skipChargePrices: skipChargePrices ?? defaults.SkipChargePrices,
             skipChargeMinPrice: defaults.SkipChargeMinPrice, backpackInitialSlots: defaults.BackpackInitialSlots,
             backpackMaxSlots: defaults.BackpackMaxSlots,
@@ -2132,7 +2123,7 @@ public sealed partial class OfflineMergeBoardTests
                 dropBag: new[] { new PieceCount(produced.Id, 1) }, usesPerLayer: 2, layers: 1, chargeSeconds: chargeSeconds,
                 skipChargeFactor: skipChargeFactor ?? piece.Emitter.SkipChargeFactor,
                 depletedPieceId: piece.Emitter.DepletedPieceId)) :
-            piece.Id == merged.Id ? WithRules(piece, new[] { new PieceDrop(resource.Id, 1, bubbleSeconds) }, piece.Emitter) :
+            piece.Id == merged.Id ? WithRules(piece, new[] { new PieceDrop(resource.Id, 1, true) }, piece.Emitter) :
             piece).ToArray();
         var tables = ControlledTables(production, "production-test");
         tables.Settings = settings;

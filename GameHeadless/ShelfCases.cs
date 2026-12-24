@@ -553,7 +553,7 @@ internal static class ShelfCases
         return MergeRules.FromTables(new MergeRuleSources
         {
             Boards = [new MergeBoardRow(1, 4, 2, "shelf-case", "v1", 7)],
-            Settings = Settings(bubbleExpirePieceId: 11, initialDiamond: initialDiamond, activeOrderLimit: activeOrderLimit),
+            Settings = Settings(initialDiamond: initialDiamond, activeOrderLimit: activeOrderLimit),
             Pieces =
             [
                 Piece(11, 1, 1, 12, 0), Piece(12, 2, 1, 13, 4), Piece(13, 3, 1, 14, 7), Piece(14, 4, 1, 0, 15),

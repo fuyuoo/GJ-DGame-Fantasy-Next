@@ -13,10 +13,10 @@ using UnityEngine.UI;
 
 public sealed partial class OfflineMergeBoardTests
 {
-    internal static IEnumerator PutBubble(IMergeBoardSession session, int cell, int seconds = 600)
+    internal static IEnumerator PutBubble(IMergeBoardSession session, int cell)
     {
         int piece = TbGmConfig.DataList.First(row => row.GmOrder == "merge_put" && row.Num > 0).OrderID;
-        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(cell, piece, seconds), out var result)
+        Assert.That(session.TrySubmit(MergeCommand.GmPutPiece(cell, piece, 1), out var result)
                     && result == MergeRejection.None, Is.True);
         yield return WaitForIdle();
         Assert.That(BubbleActive(cell), Is.True);
@@ -47,7 +47,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 棋盘已打开");
             var board = Find(nameof(GmMergeBoardUI));
             int cell = config.Emitter - 1;
-            Assert.That(gm.TrySubmit(MergeCommand.GmPutPiece(cell, config.Produced, 600), out var result)
+            Assert.That(gm.TrySubmit(MergeCommand.GmPutPiece(cell, config.Produced, 1), out var result)
                         && result == MergeRejection.None, Is.True);
             yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 气泡已落地");
             var target = Find(board, $"MergeCell{cell}");
@@ -64,7 +64,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return ClickDetailButton(Find("m_toggleBubbleSkip"));
             yield return ClickDetailButton(Find("m_btnConfirmBubble"));
             yield return WaitFor(() => ui.GetWindow<GmMergeBoardUI>() is GmMergeBoardUI { Idle: true }, "GM 确认后恢复操作");
-            Assert.That(gm.State.Cells[cell], Is.EqualTo(gm.Rules.Settings.BubbleExpirePieceId));
+            Assert.That(gm.State.States[cell], Is.EqualTo(CellState.Empty));
             Assert.That(gm.SkipBubbleConfirmation, Is.True);
             yield return ClickDetailButton(Find(board, "m_btnCloseBoard"));
         }
@@ -151,7 +151,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     [UnityTest]
-    public IEnumerator BubbleConfirmationEndsOnPauseMoveExpiryAndBoardClose() =>
+    public IEnumerator BubbleConfirmationEndsOnPauseMoveAndBoardClose() =>
         Run(OnStaminaBoard(shop => shop, 0, InvalidateBubble));
 
     private static IEnumerator InvalidateBubble(IMergeBoardSession session, int emitter)
@@ -172,7 +172,6 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
         Assert.That(BubbleActive(right), Is.True);
 
-        yield return PutBubble(session, left, 4);
         int commits = 0;
         void OnCommitted(IMergeBoardSession source, MergeCommitted commit)
         {
@@ -183,15 +182,6 @@ public sealed partial class OfflineMergeBoardTests
         GameEventHelper.AddEvent.MergeBoardEvent.OnMergeBoardCommitted(OnCommitted);
         try
         {
-            yield return RequestCheckedBubble();
-            yield return WaitFor(() => !Exists(nameof(MergeBubblePopupUI)) && !BubbleActive(left), "到期自动关窗", 10);
-            Assert.That(commits, Is.Zero, "计时只更新投影，没有提交新指令");
-            Assert.That(session.State.States[left], Is.EqualTo(CellState.Bubble));
-            int coin = session.Rules.Settings.BubbleExpirePieceId;
-            Assert.That(session.Project().Cells[left], Is.EqualTo(coin));
-            Assert.That(IconName(left), Is.EqualTo(TbMergePieceConfig.DataMap[coin].Icon));
-            yield return CaptureSettled("gm-bubble-expired");
-
             yield return Tap(right);
             yield return RequestCheckedBubble();
             GameModule.UIModule.CloseWindow<GmMergeBoardUI>();
@@ -224,7 +214,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(Exists(nameof(MergeBubblePopupUI)), Is.False);
             yield return WaitForIdle();
             foreach (int cell in new[] { left, right })
-                Assert.That(session.State.Cells[cell], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId));
+                Assert.That(session.State.States[cell], Is.EqualTo(CellState.Empty));
         }
 
         yield return SkipAndPopTwice();
@@ -234,10 +224,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(Find("m_btnSave"));
         yield return Click(Find("m_btnCloseBoard"));
         yield return OpenGmBoard(Find("m_btnGm"));
-        Assert.That(session.State.Cells[right], Is.EqualTo(session.Rules.Settings.BubbleExpirePieceId), "重进读到已保存的棋盘");
-        yield return Tap(right);
-        yield return Tap(right);
-        yield return WaitForIdle();
+        Assert.That(session.State.States[right], Is.EqualTo(CellState.Empty), "重进读到已保存的棋盘");
         yield return PutBubble(session, right);
         yield return RequestCheckedBubble();
         yield return CaptureSettled("gm-bubble-after-load");

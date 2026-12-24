@@ -3206,8 +3206,8 @@
     "ID": 51000015,
     "ArgNum": 0,
     "Content": [
-      "此棋子未解锁，等待或立即解锁",
-      "This item is locked. Wait or unlock it now."
+      "此棋子未解锁，可立即解锁",
+      "This item is locked. Unlock it now."
     ]
   },
   {

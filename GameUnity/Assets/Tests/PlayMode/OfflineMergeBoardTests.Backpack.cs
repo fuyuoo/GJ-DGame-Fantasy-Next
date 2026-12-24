@@ -765,8 +765,7 @@ public sealed partial class OfflineMergeBoardTests
     private static MergeSettings BagSettings(MergeSettings defaults, int initial, int max, int diamonds, int? orderGold = null) =>
         new(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
             defaults.AutoEmitterStaminaCost, defaults.InitialStamina, defaults.InitialGold, diamonds,
-            defaults.BubbleExpirePieceId, defaults.BubbleReleasePrices, defaults.SkipChargePrices,
-            defaults.SkipChargeMinPrice, initial, max, defaults.CommandTimeToleranceSeconds, defaults.ActiveOrderLimit,
+            defaults.SkipChargePrices, defaults.SkipChargeMinPrice, initial, max, defaults.CommandTimeToleranceSeconds, defaults.ActiveOrderLimit,
             orderGold ?? defaults.OrderGoldPerLevelOne, defaults.BubblePopGold, System.Array.Empty<OpeningMerge>(), firstEmission: null);
 
     // 满盘、单格背包，钻石刚好够第一次扩容。

@@ -325,7 +325,7 @@ namespace GameLogic
                     bool emitter = command.Kind is MergeCommandType.TapEmitter or MergeCommandType.AutoEmit;
                     var cell = m_grid.Cell(item.Target);
                     await WaitLinked(cell.FlyIn(m_grid.Cell(item.Source).rectTransform.position, emitter,
-                        m_icons.Get(MergeIcons.Piece(item.Piece)), item.BubbleSeconds > 0, (RectTransform)m_tfFly));
+                        m_icons.Get(MergeIcons.Piece(item.Piece)), item.IsBubble, (RectTransform)m_tfFly));
                     if (token.IsCancellationRequested)
                         break;
                     land();
@@ -349,9 +349,9 @@ namespace GameLogic
                     break;
                 }
                 case MergeEventKind.BubbleReleased:
-                case MergeEventKind.BubbleEnded:
+                case MergeEventKind.BubblePopped:
                 {
-                    // 气泡破掉后才露出里面的棋子（释放）或替换棋子（戳破）。
+                    // 气泡破掉后才露出里面的棋子（释放）或清空格子（戳破，金币随后从这一格飞到顶栏）。
                     var bubble = m_grid.Cell(item.Target).Bubble;
                     DOTween.Kill(bubble);
                     await Wait(bubble.DOScale(1.3f, BUBBLE_POP_SECONDS).SetEase(Ease.OutQuad));

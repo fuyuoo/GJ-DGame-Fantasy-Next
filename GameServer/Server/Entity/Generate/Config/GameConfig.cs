@@ -28,9 +28,6 @@ public sealed partial class GameConfig : Luban.BeanBase
         InitialStamina = _buf.ReadInt();
         InitialGold = _buf.ReadInt();
         InitialDiamond = _buf.ReadInt();
-        BubbleExpirePieceId = _buf.ReadInt();
-        BubbleExpirePieceId_Ref = null;
-        {int __n0 = _buf.ReadSize(); BubbleReleasePrices = new int[__n0];for(var __index0 = 0 ; __index0 < __n0 ; __index0++) { int __e0;__e0 = _buf.ReadInt(); BubbleReleasePrices[__index0] = __e0;}}
         {int __n0 = _buf.ReadSize(); SkipChargePrices = new int[__n0];for(var __index0 = 0 ; __index0 < __n0 ; __index0++) { int __e0;__e0 = _buf.ReadInt(); SkipChargePrices[__index0] = __e0;}}
         SkipChargeMinPrice = _buf.ReadInt();
         BackpackInitialSlots = _buf.ReadInt();
@@ -77,15 +74,6 @@ public sealed partial class GameConfig : Luban.BeanBase
     /// </summary>
     public int InitialDiamond;
     /// <summary>
-    /// 气泡到期或戳破后变成的棋子
-    /// </summary>
-    public int BubbleExpirePieceId;
-    public MergePieceConfig BubbleExpirePieceId_Ref;
-    /// <summary>
-    /// 前 N 次释放气泡的钻石价格序列，用完后取棋子的气泡释放价
-    /// </summary>
-    public int[] BubbleReleasePrices;
-    /// <summary>
     /// 前 N 次跳过充能的钻石价格序列，用完后按剩余时间计算
     /// </summary>
     public int[] SkipChargePrices;
@@ -131,7 +119,6 @@ public sealed partial class GameConfig : Luban.BeanBase
 
     public  void ResolveRef(Tables tables)
     {
-        BubbleExpirePieceId_Ref = tables.TbMergePieceConfig.GetOrDefaultNoStatic(BubbleExpirePieceId);
         foreach (var _e in OpeningMerges) { _e?.ResolveRef(tables); }
         FirstEmission?.ResolveRef(tables);
     }
@@ -145,8 +132,6 @@ public sealed partial class GameConfig : Luban.BeanBase
         other.InitialStamina = InitialStamina;
         other.InitialGold = InitialGold;
         other.InitialDiamond = InitialDiamond;
-        other.BubbleExpirePieceId = BubbleExpirePieceId;
-        other.BubbleReleasePrices = BubbleReleasePrices == null ? null : ((int[])BubbleReleasePrices.Clone());
         other.SkipChargePrices = SkipChargePrices == null ? null : ((int[])SkipChargePrices.Clone());
         other.SkipChargeMinPrice = SkipChargeMinPrice;
         other.BackpackInitialSlots = BackpackInitialSlots;
@@ -191,8 +176,6 @@ public sealed partial class GameConfig : Luban.BeanBase
         + "InitialStamina:" + InitialStamina + ","
         + "InitialGold:" + InitialGold + ","
         + "InitialDiamond:" + InitialDiamond + ","
-        + "BubbleExpirePieceId:" + BubbleExpirePieceId + ","
-        + "BubbleReleasePrices:" + Luban.StringUtil.CollectionToString(BubbleReleasePrices) + ","
         + "SkipChargePrices:" + Luban.StringUtil.CollectionToString(SkipChargePrices) + ","
         + "SkipChargeMinPrice:" + SkipChargeMinPrice + ","
         + "BackpackInitialSlots:" + BackpackInitialSlots + ","
