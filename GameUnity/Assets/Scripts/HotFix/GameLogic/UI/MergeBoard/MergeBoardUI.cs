@@ -15,7 +15,7 @@ namespace GameLogic
     /// 窗口只做顶栏与信息栏的显示和点击转发、把刷新分给棋盘格和订单栏，以及生命周期；节点引用来自生成的 <c>MergeBoardUI_Gen.g.cs</c>，
     /// 部件要用的节点由窗口传入。
     /// 布局适配在 <see cref="MergeBoardLayout"/>，表现播放在 <see cref="MergeBoardPresenter"/>，棋盘格在 <see cref="MergeBoardGrid"/>，
-    /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，
+    /// 背包按钮的柜门与光效在 <see cref="MergeBagButton"/>，引导画面在 <see cref="MergeBoardGuide"/>，
     /// 订单栏在 <see cref="MergeOrderBar"/>，体力不足弹窗在 <see cref="MergeStaminaPopupUI"/>，商城在 <see cref="MergeShopUI"/>，
     /// 合成链详情页在 <see cref="MergePieceDetailUI"/>，进度弹窗在 <see cref="MergeProgressPopupUI"/>，新一天弹窗在 <see cref="MergeNewDayPopupUI"/>。
     /// </summary>
@@ -38,6 +38,8 @@ namespace GameLogic
         private MergeBoardGrid m_grid;
         private MergeBoardPresenter m_presenter;
         private MergeBoardIntro m_intro;
+        // 引导画面，第一次有引导时才创建。
+        private MergeBoardGuide m_guide;
         // 顶栏、棋子与飞行图标共用，关闭时卸载。
         private readonly MergeIconCache m_icons = new();
         // 成功发射与合成的音效与触感；加载过的音频关页时卸载。
@@ -71,6 +73,30 @@ namespace GameLogic
 
         /// <summary>开局入场部件，测试读它的节点与状态。</summary>
         internal MergeBoardIntro Intro => m_intro;
+
+        /// <summary>引导画面；还没有显示过引导时为空。</summary>
+        internal MergeBoardGuide Guide => m_guide;
+
+        /// <summary>显示引导的“当前这句”，为空时收起；可以每帧调用。</summary>
+        internal void ShowGuide(MergeGuideLine line)
+        {
+            if (m_guide == null)
+            {
+                if (line == null)
+                    return;
+                m_guide = CreateWidgetByPath<MergeBoardGuide>(m_rectDesign, nameof(MergeBoardGuide));
+                m_guide.Initialize(m_rectDesign, m_tfFly, GuideNode);
+            }
+            m_guide.Show(line);
+        }
+
+        private RectTransform GuideNode(MergeGuideTarget target) => target.Kind switch
+        {
+            MergeGuideTargetKind.Cell => target.Id < m_grid.CellCount ? m_grid.Cell(target.Id).rectTransform : null,
+            MergeGuideTargetKind.Bag => (RectTransform)m_btnBag.transform,
+            MergeGuideTargetKind.Schedule => (RectTransform)m_btnStarEntry.transform,
+            _ => m_orderBar.GuideNode(target)
+        };
 
         /// <summary>开局入场：把棋子、订单卡、顶栏藏起来，直到 <see cref="PlayIntro"/> 或 <see cref="FinishIntro"/>。</summary>
         public void HideForIntro() => m_intro.Hide();
@@ -360,6 +386,7 @@ namespace GameLogic
             m_intro.Keep();
             m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle);
             m_grid.Tick(Time.unscaledDeltaTime);
+            m_guide?.Tick(Time.unscaledDeltaTime, m_grid.LiftedCell);
             m_feedback.Tick();
             if (m_viewLogic.Session.State != null && GameModule.UIModule.GetWindow<StarScheduleUI>() == null)
                 RefreshStarMusic(m_viewLogic.Session.State.Day);

@@ -56,6 +56,15 @@ namespace GameLogic
         /// <summary>订单卡：交付的棋子飞向它，完成时弹一下再缩小。</summary>
         public RectTransform Card => m_rectCard;
 
+        /// <summary>订单卡的交付按钮（绿勾），不可交付时停用。</summary>
+        public RectTransform DeliverButton => (RectTransform)m_btnDeliver.transform;
+
+        /// <summary>临时奖励仓入口的按钮。</summary>
+        public RectTransform DepotButton => (RectTransform)m_btnDepot.transform;
+
+        /// <summary>进度卡。</summary>
+        public RectTransform ProgressCard => (RectTransform)m_goProgressCard.transform;
+
         /// <summary>订单卡的需求项，按模板顺序。</summary>
         public IReadOnlyList<MergeOrderRequirement> Requirements => m_requirements;
 

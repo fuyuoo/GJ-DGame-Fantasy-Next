@@ -87,6 +87,9 @@ namespace GameLogic
         /// <summary>已创建的格子数；第一次显示前为 0。</summary>
         public int CellCount => m_cells.Count;
 
+        /// <summary>拿起的棋子所在的格子，没有拿起为 -1。</summary>
+        public int LiftedCell => m_pointer.Lifted ? m_pointer.Cell : -1;
+
         /// <summary>每帧推进拿起棋子的跟手平滑（不受时间缩放影响）。</summary>
         public void Tick(float unscaledDeltaTime)
         {

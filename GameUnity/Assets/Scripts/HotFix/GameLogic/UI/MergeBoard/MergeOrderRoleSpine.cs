@@ -69,7 +69,7 @@ namespace GameLogic
 
             m_asset = asset;
             Role = role;
-            Graphic = CreateGraphic(role, asset);
+            Graphic = CreateGraphic($"OrderRole{role.Id}", m_mount, m_material, asset);
             Player.AnimationState.SetAnimation(0, role.IdleAnimation, true);
             return true;
         }
@@ -108,14 +108,15 @@ namespace GameLogic
         // 驱动 SkeletonGraphic 的 Spine 动作播放器（不是 UnityEngine.Animation 组件）。
         private SkeletonAnimation Player => (SkeletonAnimation)Graphic.Animation;
 
+        /// <summary>在 <paramref name="mount"/> 下建一个骨骼节点，订单角色和引导的阿律共用。</summary>
         // 先停用节点再加组件，Awake 时字段已就位：多页角色需要多个 CanvasRenderer，绘制节点不接射线。
-        private SkeletonGraphic CreateGraphic(MergeOrderRoleConfig role, SkeletonDataAsset asset)
+        internal static SkeletonGraphic CreateGraphic(string name, Transform mount, Material material, SkeletonDataAsset asset)
         {
-            var node = new GameObject($"OrderRole{role.Id}", typeof(RectTransform));
+            var node = new GameObject(name, typeof(RectTransform));
             node.SetActive(false);
-            node.transform.SetParent(m_mount, false);
+            node.transform.SetParent(mount, false);
             var graphic = node.AddComponent<SkeletonGraphic>();
-            graphic.material = m_material;
+            graphic.material = material;
             graphic.raycastTarget = false;
             graphic.allowMultipleCanvasRenderers = true;
             graphic.skeletonDataAsset = asset;

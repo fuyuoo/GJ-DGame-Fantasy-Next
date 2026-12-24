@@ -117,6 +117,27 @@ namespace GameLogic
 
         /// <summary>订单卡的位置：交付的棋子飞向它，完成时它弹一下再缩小。卡片不在栏里时返回空。</summary>
         public Transform CardOf(int orderId) => m_cards.TryGetValue(orderId, out var card) ? card.Body : null;
+
+        /// <summary>引导目标在订单栏里的节点：整张卡、交付按钮、第一项需求、仓入口或进度卡。订单不在栏里时为空，节点可能没有显示。</summary>
+        public RectTransform GuideNode(MergeGuideTarget target)
+        {
+            switch (target.Kind)
+            {
+                case MergeGuideTargetKind.Depot:
+                    return m_depot.DepotButton;
+                case MergeGuideTargetKind.ProgressCard:
+                    return m_progress.ProgressCard;
+            }
+            if (!m_cards.TryGetValue(target.Id, out var card))
+                return null;
+            return target.Kind switch
+            {
+                MergeGuideTargetKind.OrderDeliver => card.Widget.DeliverButton,
+                MergeGuideTargetKind.OrderNeed => card.Widget.Requirements[0].rectTransform,
+                _ => card.Body
+            };
+        }
+
         /// <summary>数据里各订单卡的根节点，按订单顺序；不在栏里的订单跳过。开局入场缩放它们。</summary>
         public List<RectTransform> CardBodies(MergeBoardViewData data)
         {
