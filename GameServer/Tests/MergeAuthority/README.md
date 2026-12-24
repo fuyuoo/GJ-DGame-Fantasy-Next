@@ -38,7 +38,7 @@ pwsh.exe -NoProfile -File GameServer/Tests/MergeAuthority/Run-Isolated.ps1
   - 宿主过旧：宿主低于最低宿主或不报宿主时回“换安装包”目标并带最低宿主，不建分支、不下发快照；绑定的目标发布号与代次随开局下发，客户端发布号不同仍继续。
   - GM 拒绝：一批提交 `GmPutPiece` 与 `GmStoreReward`，断言非开发模式下业务成功、序号确认、两条都是 `GmNotAllowed`、零事件、状态摘要不变。
   - 回执窗口：连续确认超过一个回执窗口的指令，重发窗口内最早的序号得到原确认，早一个序号得到 `BranchClosed`，再握手换支取得最后确认的快照。
-- **切换阶段（`switch`，`同进程切换-` 前缀，#305）**：沿用重启阶段的部署绑定，另绑玩法目录 `DGAME_GAMEPLAY_ROOT`（运行目录下的 `gameplay/`）和渠道 `DGAME_GAMEPLAY_CHANNEL`。两个新角色同时在线，验收程序（`SwitchCheck.cs`）打包签名候选、经目录交命令；目录结构与命令格式见 `GameServer/Server/GameplayCandidate/GameplayHome.cs`。
+- **切换阶段（`switch`，`同进程切换-` 前缀，#305）**：沿用重启阶段的部署绑定，另绑玩法目录 `DGAME_GAMEPLAY_ROOT`（运行目录下的 `gameplay/`）、渠道 `DGAME_GAMEPLAY_CHANNEL` 和补丁环境 `DGAME_GAMEPLAY_ENVIRONMENT`（与部署环境标识故意不同）。两个新角色同时在线，验收程序（`SwitchCheck.cs`）打包签名候选、经目录交命令；目录结构与命令格式见 `GameServer/Server/GameplayCandidate/GameplayHome.cs`。
   - 兼容切换：用故障点（`blockConnection`）把甲的一批（含交付）拖在写库上，此时激活修复。这一批的回包仍是旧版的发布号与代次；激活前就在等玩家锁的下一批、以及乙的后续提交都由新版执行。交付那批重发取回原结算、存档不变。PID、权威实例、连接和分支不变，状态与同版本地重放逐字节相同。
   - 每批由谁执行看回包目标的发布号与代次，并与 `status` 里该版本的执行诊断和请求数对照。打印 `切换期间另一玩家的提交耗时：` 一行。
   - 错误处置：重复激活、代次重复或过旧、不在准入目录、越界名字、篡改、别人的签名、规则不同、读不出现有存档（`GameServer/Tests/GameplayUnrestorable`）、坏命令，路由和激活指针都不变，当前版本接着确认。
@@ -140,7 +140,7 @@ pwsh.exe -NoProfile -File Tools/BuildTools/Deploy-Invite.ps1 -Mapping <部署映
 | `Probe -Account <账号> [-Mode read\|merge\|relogin\|revoked\|stale-host] [-Hold <秒>]` | 受控 KCP 探测：认证 → 认证下发的 Gate → 开局（报告映射的 `hostVersion`，打印服务端目标的发布号、代次、最低宿主与处置），`stale-host` 再以空宿主开局，须得 `UpgradeHost`、不建分支、不下发快照，随后原宿主再开局的分支与确认点不变；`merge` 再合成一次并与 Headless（或共享核心）预期比对状态摘要，`relogin` 合成后在线 `Hold` 秒再断开重登比对确认点、状态摘要和完整状态字节；`revoked` 开局后在线等 `Hold` 秒（期间另开窗口 `Revoke` 该账号），再核对既有会话提交、撤销前旧授权进 Gate、同一口令再认证、未开通账号认证和公开注册都被拒；逐阶段打印，失败报出阶段，输出不含地址与凭据 |
 | `Backup` / `RestoreCheck -Archive <归档名>` | 导出内测库到备份目录；恢复到临时隔离实例的 `dgame_restore_*`，与备份时的存档确认点比对后删除临时实例 |
 | `Stop` / `Start` / `Withdraw` | `Stop` 停止游戏单元（SIGTERM 走完整关闭）；`Withdraw` 先备份内测库（数据库在运行时，备份失败即停止撤回），再停用游戏与数据库单元，保留版本、数据与备份；`Start` 重新启用并启动两者，等到 `Startup Complete` |
-| `GameplayAdmit -Candidate <候选目录>` / `GameplayActivate -Candidate <候选名>` / `GameplayWithdraw -Generation <新代次>` / `GameplayStatus` | 不重启地切换同规则的玩法实现（映射须有 `patchChannel`）：上传候选到准入目录 / 激活 / 以更高代次撤回到上一版本 / 当前路由。打印服务端写的结果，被拒绝时非零退出、路由不变；60 秒没有结果时先查状态，不直接重放。激活后由指针决定重启装哪一版，重新 `Deploy` 时 `generation` 高于激活过的代次才换成新部署的玩法 |
+| `GameplayAdmit -Candidate <候选目录>` / `GameplayActivate -Candidate <候选名>` / `GameplayWithdraw -Generation <新代次>` / `GameplayStatus` | 不重启地切换同规则的玩法实现（映射须有 `patchChannel` 和 `patchEnvironment`，照客户端补丁的渠道与环境填）：上传候选到准入目录 / 激活 / 以更高代次撤回到上一版本 / 当前路由。打印服务端写的结果，被拒绝时非零退出、路由不变；60 秒没有结果时先查状态，不直接重放。激活后由指针决定重启装哪一版，重新 `Deploy` 时 `generation` 高于激活过的代次才换成新部署的玩法 |
 | `GameplaySwitch -Generation <新代次> [-Candidate <候选名>] -SettleRelease <发布号,...> [-Absent <角色,...>]` / `GameplayRelease -Generation <代次> -ClientRelease <release.json>` / `GameplayCancel -Generation <代次>` | 换规则：发起一批并先结清旧分支（不给候选名就是撤回到上一次切换之前的规则）/ 两端就绪后放行 / 放行前取消。步骤见下方「换规则的步骤」 |
 | `Block -Port <UDP 端口>` / `Unblock` | 演练用：在除回环外的网卡上临时丢弃一个 UDP 端口，验证该段 KCP 断开时探测在对应阶段失败 |
 

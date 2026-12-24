@@ -108,7 +108,7 @@ sealed class GameplayOperator(string phase)
         var payload = CandidatePackager.Stage(staging, modules, config, new JObject
         {
             ["channel"] = Channel,
-            ["environment"] = Variable("DGAME_ENVIRONMENT"),
+            ["environment"] = Variable("DGAME_GAMEPLAY_ENVIRONMENT"),
             ["release"] = name,
             ["generation"] = generation,
             ["commit"] = "isolated",
@@ -127,10 +127,8 @@ sealed class GameplayOperator(string phase)
     /// </summary>
     public static void PrepareUnity()
     {
-        // 这时服务按开发目录约定启动，没有绑定配置目录和环境：给本进程按同一约定补上。
-        var root = ConfigSystem.ResolveConfigRoot();
-        Environment.SetEnvironmentVariable("DGAME_CONFIG_ROOT", root);
-        Environment.SetEnvironmentVariable("DGAME_ENVIRONMENT", new TbFuncParamConfig(ConfigSystem.CreateLoader(root)("tbfuncparamconfig")).Data.EnvironmentId);
+        // 这时服务按开发目录约定启动，没有绑定配置目录：给本进程按同一约定补上。
+        Environment.SetEnvironmentVariable("DGAME_CONFIG_ROOT", ConfigSystem.ResolveConfigRoot());
         var gameplay = new GameplayOperator("unity");
         var target = "";
         for (int index = 1; index <= 8; index++)
@@ -145,7 +143,7 @@ sealed class GameplayOperator(string phase)
     {
         var release = new JObject
         {
-            ["kind"] = "release", ["channel"] = Channel, ["environment"] = Variable("DGAME_ENVIRONMENT"), ["release"] = name,
+            ["kind"] = "release", ["channel"] = Channel, ["environment"] = Variable("DGAME_GAMEPLAY_ENVIRONMENT"), ["release"] = name,
             ["host"] = new JObject { ["client"] = new JObject { ["bundleVersion"] = CandidateHost } },
             ["protocol"] = new JObject { ["outer"] = "isolated" },
             ["rules"] = new JObject { ["playVersion"] = playVersion }

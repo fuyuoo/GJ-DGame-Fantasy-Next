@@ -63,8 +63,10 @@ public static class GameplayRouteComponentSystem
 {
     /// <summary>本机玩法目录；未绑定时不接受切换。</summary>
     public const string RootVariable = "DGAME_GAMEPLAY_ROOT";
-    /// <summary>候选须属于的渠道，绑定目录时必填；环境取 DeploymentReadiness.EnvironmentId。</summary>
+    /// <summary>候选和客户端清单须属于的渠道，绑定目录时必填。</summary>
     public const string ChannelVariable = "DGAME_GAMEPLAY_CHANNEL";
+    /// <summary>候选和客户端清单须属于的环境，绑定目录时必填。取客户端补丁的环境标识，可以和部署的 DGAME_ENVIRONMENT 不同。</summary>
+    public const string EnvironmentVariable = "DGAME_GAMEPLAY_ENVIRONMENT";
 
     private const int PollMilliseconds = 200;
     private const int SavesPerPage = 20;
@@ -81,8 +83,9 @@ public static class GameplayRouteComponentSystem
         {
             if (Environment.GetEnvironmentVariable(RootVariable) is { } root)
             {
-                self.Home = new GameplayHome(root, Environment.GetEnvironmentVariable(ChannelVariable)
-                    ?? throw new InvalidDataException($"绑定 {RootVariable} 时须同时绑定 {ChannelVariable}"), DeploymentReadiness.EnvironmentId);
+                string Required(string name) => Environment.GetEnvironmentVariable(name)
+                    ?? throw new InvalidDataException($"绑定 {RootVariable} 时须同时绑定 {name}");
+                self.Home = new GameplayHome(root, Required(ChannelVariable), Required(EnvironmentVariable));
             }
             await self.FinishCommitted();
             await self.Restore();

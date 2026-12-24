@@ -133,8 +133,8 @@ $environment = @{
 # 演练阶段沿用开发目录约定，不绑协商目标。
 $releaseBinding = @('DGAME_CONFIG_ROOT', 'DGAME_ENVIRONMENT', 'DGAME_PLAY_VERSION',
     'DGAME_TARGET_RELEASE', 'DGAME_RELEASE_GENERATION', 'DGAME_MIN_HOST_VERSION',
-    # 切换阶段另绑玩法目录与渠道；最后一项是验收程序核对用的权威 Game PID。
-    'DGAME_GAMEPLAY_ROOT', 'DGAME_GAMEPLAY_CHANNEL', 'DGAME_MERGE_TEST_AUTHORITY_PID',
+    # 切换阶段另绑玩法目录、渠道与补丁环境；最后一项是验收程序核对用的权威 Game PID。
+    'DGAME_GAMEPLAY_ROOT', 'DGAME_GAMEPLAY_CHANNEL', 'DGAME_GAMEPLAY_ENVIRONMENT', 'DGAME_MERGE_TEST_AUTHORITY_PID',
     # 放行阶段由验收程序杀掉并重启权威 Game：程序、拓扑和进程 id。
     'DGAME_MERGE_TEST_MAIN', 'DGAME_MERGE_TEST_FANTASY', 'DGAME_MERGE_TEST_AUTHORITY_ID')
 $previousEnvironment = @{}
@@ -236,6 +236,8 @@ try {
             Set-Content -LiteralPath (Join-Path $gameplay 'signing.public.xml') -Value $signingPublic -Encoding utf8
             Set-ProcessVariable 'DGAME_GAMEPLAY_ROOT' $gameplay
             Set-ProcessVariable 'DGAME_GAMEPLAY_CHANNEL' 'qa-switch'
+            # 与部署的 DGAME_ENVIRONMENT 故意不同：内测服就是这样，两者混用时放行会被拒绝。
+            Set-ProcessVariable 'DGAME_GAMEPLAY_ENVIRONMENT' 'switch-patch'
             if ($skipped) { continue }
             if ($Exercise) {
                 # Unity 用例要换规则：先备好候选和客户端清单。
