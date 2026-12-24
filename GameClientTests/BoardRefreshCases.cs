@@ -60,7 +60,7 @@ internal static class BoardRefreshCases
 
         // 两件需求：第二件等第一件飞完才起飞，当帧只有第一件的扣除落地。
         var deliver = Online(Build(3, "5N 7N 0E 0E 0E 0E 0E 0E 0E",
-            orders: [new(Order, [new(Plain, 1), new(Other, 1)], [Gold(1)])], days: [new(1, [], [Order])]));
+            orders: [new(Order, [new(Plain, 1), new(Other, 1)], [])], days: [new(1, [], [Order])]));
         int delivered = Renders(deliver, () => deliver.Logic.DeliverOrder(0));
         Check.Equal(1, deliver.View.Data.Cells.Count(cell => cell.Piece != 0), "交付当帧第一件已扣除");
 
@@ -117,7 +117,7 @@ internal static class BoardRefreshCases
     private static void BoardRefreshGivesOneShotMarksExactlyOnce()
     {
         var board = Online(Build(3, "5N 5N 7N 0E 0E 0E 0E 0E 0E",
-            orders: [new(Order, [new(6, 1)], [Gold(1)]), new(NextOrder, [new(3, 1)], [Gold(1)])],
+            orders: [new(Order, [new(6, 1)], []), new(NextOrder, [new(3, 1)], [])],
             days: [new(1, [Gold(1)], [Order]), new(2, [], [NextOrder])]));
         var view = board.View;
         board.Logic.Drag(0, 1);

@@ -416,7 +416,7 @@ static string MetricsText(ReplayMetrics metrics) =>
 
 /// <param name="Initial">执行指令前的状态，由输入的存档字节恢复。</param>
 /// <param name="RuleCases">受控配置的棋盘规则固定用例，每次运行都执行。</param>
-/// <param name="Playthrough">正式配置上的前 3 天脚本试玩，每次运行都执行；<c>--from-state</c> 时是固定时间变体。</param>
+/// <param name="Playthrough">正式配置上的 6 天脚本试玩，每次运行都执行；<c>--from-state</c> 时是固定时间变体。</param>
 sealed record ReplayReport(ReplayVersion Version, ReplayInput Input, ReplayState Initial, ReplayStep[] Steps,
     ReplayMetrics Metrics, FixedCase[] RuleCases, FixedCase[] ConfigurationCases, PlaythroughReport Playthrough,
     string? FirstDifference = null);

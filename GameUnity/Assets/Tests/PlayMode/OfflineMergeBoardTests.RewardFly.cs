@@ -34,7 +34,7 @@ public sealed partial class OfflineMergeBoardTests
         PutOrderPieces(session, config.Big);
         yield return WaitForPresentation(session);
 
-        int reward = config.Small.Rewards.Single().Count;
+        int reward = MergeOrders.Gold(session.Rules, session.State, config.Small.Id);
         string before = Shown("m_textGold"), after = (int.Parse(before) + reward).ToString();
         var shown = new List<(int Frame, string Gold)>();
         var flights = new List<Flight>();

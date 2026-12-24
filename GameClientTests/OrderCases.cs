@@ -27,7 +27,7 @@ internal static class OrderCases
     ];
 
     // 第 1 天两单：Big 要 1×2、5×1，给 3 金币和棋子 7；Small 要 1×1，给 1 金币。日奖励 4 钻石、棋子 7×2、6 体力。
-    // 第 2 天一单 Next 要 5×1，给 1 金币。金币按棋子等级算（都是 1 级、单价 1），订单表填同样的数供订单卡显示。
+    // 第 2 天一单 Next 要 5×1，给 1 金币。金币按棋子等级算（都是 1 级、单价 1）。
     private const int BigOrder = 101, SmallOrder = 102, NextOrder = 103, Big = 0, Small = 1;
     private const int BigGold = 3, SmallGold = 1, DayDiamond = 4, DayPieces = 2, DayStamina = 6;
     // 格 4 是第 2 天解锁的经营日遮罩，格 5 第 3 天解锁。两单都交付后格 9 的 5 还在（Big 扣的是格 8 的 5），格 6 一直空着。
@@ -38,9 +38,9 @@ internal static class OrderCases
         unlockDays: new() { [UnlockingMask] = 2, [LaterMask] = 3 },
         orders:
         [
-            new(BigOrder, [new(Produced, 2), new(Plain, 1)], [Gold(BigGold), new(RewardType.Piece, Other, 1)]),
-            new(SmallOrder, [new(Produced, 1)], [Gold(SmallGold)]),
-            new(NextOrder, [new(Plain, 1)], [Gold(1)])
+            new(BigOrder, [new(Produced, 2), new(Plain, 1)], [new(RewardType.Piece, Other, 1)]),
+            new(SmallOrder, [new(Produced, 1)], []),
+            new(NextOrder, [new(Plain, 1)], [])
         ],
         days:
         [
@@ -176,7 +176,7 @@ internal static class OrderCases
     {
         const int order = 301;
         var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
-            orders: [new(order, [new(Plain, 1)], [Gold(1)])], days: [new(1, [Gold(9)], [order])]));
+            orders: [new(order, [new(Plain, 1)], [])], days: [new(1, [Gold(9)], [order])]));
         var data = board.View.Data;
         board.AssertProgress(MergeProgressCard.InProgress, 0, 1, "开局");
         Check.True(data.ProgressPopup is { Day: 1, Done: 0, Total: 1, ShowsReward: true, Rewards.Count: 1 },
@@ -280,9 +280,9 @@ internal static class OrderCases
         AssertFollowsRules("第一组", Build(4, "1N 1N 5N 0E 9N 9N 0E 0E",
                 orders:
                 [
-                    new(101, [new(Other, 1)], [Gold(1), new(RewardType.Piece, 3, 1)]),
-                    new(102, [new(Produced, 2)], [Gold(2)]),
-                    new(103, [new(Plain, 1)], [Gold(1)])
+                    new(101, [new(Other, 1)], [new(RewardType.Piece, 3, 1)]),
+                    new(102, [new(Produced, 2)], []),
+                    new(103, [new(Plain, 1)], [])
                 ],
                 days:
                 [
@@ -297,7 +297,7 @@ internal static class OrderCases
                 orders:
                 [
                     new(201, [new(Plain, 3)], [new(RewardType.Diamond, 0, 2)]),
-                    new(202, [new(Produced, 1)], [Gold(1)]),
+                    new(202, [new(Produced, 1)], []),
                     new(203, [new(6, 1)], [new(RewardType.Stamina, 0, 9)])
                 ],
                 days: [new(1, [Gold(8)], [201]), new(2, [], [202, 203])]),
@@ -406,7 +406,7 @@ internal static class OrderCases
         const int order = 301, recover = 120, plain = 0, empty = 8;
         var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
             settings: Settings(initialStamina: StaminaMax - 1, staminaRecoverSeconds: recover),
-            orders: [new(order, [new(Sellable, 1)], [Gold(1)])], days: [new(1, [], [order])]));
+            orders: [new(order, [new(Sellable, 1)], [])], days: [new(1, [], [order])]));
         var view = board.View;
         var data = view.Data;
         Check.True(!data.Orders.Single().Deliverable, "放 12 前不可交付");
@@ -460,9 +460,9 @@ internal static class OrderCases
         var board = new Board(Build(3, "5N 9N 0E 0E 0E 0E 0E 0E 0E",
             orders:
             [
-                new(ready, [new(Plain, 1)], [Gold(1)]),
-                new(later, [new(Sellable, 1)], [Gold(1)]),
-                new(next, [new(SingleLevel, 1)], [Gold(1)])
+                new(ready, [new(Plain, 1)], []),
+                new(later, [new(Sellable, 1)], []),
+                new(next, [new(SingleLevel, 1)], [])
             ],
             days: [new(1, [Gold(1)], [ready, later]), new(2, [Gold(1)], [next])]));
         var view = board.View;
@@ -514,7 +514,7 @@ internal static class OrderCases
     {
         const int order = 301;
         var board = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
-            orders: [new(order, [new(Sellable, 1)], [Gold(1)])], days: [new(1, [], [order])]));
+            orders: [new(order, [new(Sellable, 1)], [])], days: [new(1, [], [order])]));
         var view = board.View;
         PutSellable(board);
         view.CompleteAll();
@@ -577,7 +577,7 @@ internal static class OrderCases
         // 缺棋子的单交付被拒绝：不锁定、不标。
         const int order = 301;
         var missing = new Board(Build(3, "5N 0E 0E 0E 0E 0E 0E 0E 0E",
-            orders: [new(order, [new(Sellable, 1)], [Gold(1)])], days: [new(1, [], [order])]));
+            orders: [new(order, [new(Sellable, 1)], [])], days: [new(1, [], [order])]));
         missing.Logic.DeliverOrder(0);
         Check.True(!missing.Session.State.OrderDone[0], "缺棋子的交付被拒绝");
         Check.Sequence([], missing.View.DeliveryAccepted, "被拒绝的交付不标");

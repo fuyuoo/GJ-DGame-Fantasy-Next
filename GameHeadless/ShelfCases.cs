@@ -548,7 +548,6 @@ internal static class ShelfCases
             new(id: id, kind: PieceKind.Product, resourceType: null, level: level, chainId: chainId, mergeResultId: mergeResultId,
                 resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.Delete, sellPrice: 0, shopDiamondPrice: price,
                 afterMergeDrops: [], emitter: null);
-        static RewardEntry[] Gold() => [new RewardEntry(RewardType.Gold, 0, 10)];
 
         return MergeRules.FromTables(new MergeRuleSources
         {
@@ -567,12 +566,12 @@ internal static class ShelfCases
             BackpackExpansions = [],
             Orders =
             [
-                new(101, [new PieceCount(13, 2), new PieceCount(22, 3)], Gold()),
-                new(102, [new PieceCount(14, 1), new PieceCount(41, 2), new PieceCount(21, 1)], Gold()),
-                new(201, [new PieceCount(13, 2), new PieceCount(22, 2), new PieceCount(41, 2)], Gold()),
-                new(202, [new PieceCount(22, 2)], Gold()),
-                new(301, [new PieceCount(13, 1)], Gold()),
-                new(302, [new PieceCount(21, 1)], Gold())
+                new(101, [new PieceCount(13, 2), new PieceCount(22, 3)], []),
+                new(102, [new PieceCount(14, 1), new PieceCount(41, 2), new PieceCount(21, 1)], []),
+                new(201, [new PieceCount(13, 2), new PieceCount(22, 2), new PieceCount(41, 2)], []),
+                new(202, [new PieceCount(22, 2)], []),
+                new(301, [new PieceCount(13, 1)], []),
+                new(302, [new PieceCount(21, 1)], [])
             ],
             Days = days.Select((orders, index) => new MergeDay(index + 1, [], orders)).ToArray(),
             Schedules = [],

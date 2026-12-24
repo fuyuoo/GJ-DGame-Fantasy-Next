@@ -292,7 +292,7 @@ public sealed partial class OfflineMergeBoardTests
             .Select(p => p.Id).ToArray();
         tables.Shop = ShelfShop(production.Shop, 1, fallbackPool: pool);
         tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(product.Id, 1) },
-            new[] { new RewardEntry(RewardType.Gold, 0, 1) }) };
+            System.Array.Empty<RewardEntry>()) };
         tables.Days = new[] { new MergeDay(1, System.Array.Empty<RewardEntry>(), new[] { 1 }) };
         tables.Settings = BagSettings(production.Settings, 1, 1, product.ShopDiamondPrice);
         tables.BackpackExpansions = System.Array.Empty<MergeBackpackExpansion>();

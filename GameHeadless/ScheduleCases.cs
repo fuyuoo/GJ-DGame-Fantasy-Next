@@ -256,7 +256,7 @@ internal static class ScheduleCases
         CellStates = CellStates(),
         InitialCells = InitialCells(2, "1N 1N 1N 1N"),
         BackpackExpansions = [],
-        Orders = [new MergeOrder(Order, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Gold, 0, 1)])],
+        Orders = [new MergeOrder(Order, [new PieceCount(1, 1)], [])],
         Days = Enumerable.Range(1, 5).Select(day => new MergeDay(day, [new RewardEntry(RewardType.Diamond, 0, 1)], [Order]))
             .ToArray(),
         Schedules = schedules,

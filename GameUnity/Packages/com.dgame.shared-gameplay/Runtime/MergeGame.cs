@@ -1315,7 +1315,7 @@ namespace DGame.SharedGameplay
         /// <summary>
         /// 交付当天序列里的该 ID 订单，判定顺序：订单不存在 → 已完成 → 不在场 → 棋子不够。当前需求依次扣除：先扣棋盘上状态允许交付的格子（按 X、再按 Y），
         /// 不足再按背包位置升序扣，背包其余棋子前移。被拒绝时不扣任何棋子。
-        /// 奖励先发按棋子等级算出的金币（<see cref="MergeOrders.Gold"/>），再发订单表里金币以外的奖励。
+        /// 奖励先发按棋子等级算出的金币（<see cref="MergeOrders.Gold"/>），再发订单表里的额外奖励。
         /// </summary>
         private MergeRejection DeliverOrder(MergeState state, int orderId, List<MergeEvent> events)
         {
@@ -1367,7 +1367,7 @@ namespace DGame.SharedGameplay
             events.Add(new MergeEvent(MergeEventKind.OrderDelivered, -1, orderId, 0, index));
             if (gold > 0)
                 GainResource(state, RewardType.Gold, gold, -1, events);
-            Grant(state, Rules.Orders[orderId].Rewards.Where(reward => reward.Type != RewardType.Gold), -1, events);
+            Grant(state, Rules.Orders[orderId].Rewards, -1, events);
             if (IsDayRewardReady(Rules, state))
             {
                 state.DayRewardReady = true;

@@ -89,7 +89,7 @@ internal static class DetailCases
     private static void DetailMarksOrderStatus()
     {
         var board = new Board(Build(3, "1N 1N 5N 5N 0E 0E 0E 0E 0E",
-            orders: [new(101, [new(Produced, 1), new(6, 1)], [Gold(1)]), new(102, [new(Produced, 3)], [Gold(1)])],
+            orders: [new(101, [new(Produced, 1), new(6, 1)], []), new(102, [new(Produced, 3)], [])],
             days: [new(1, [], [101, 102])]));
         var detail = Open(board, Produced);
         Check.Sequence([MergeDetailOrderStatus.Enough, MergeDetailOrderStatus.None, MergeDetailOrderStatus.None],
@@ -316,7 +316,7 @@ internal static class DetailCases
     private static void DetailEntriesIgnoreTapsWhileModal()
     {
         var board = new Board(Build(3, "5N 5N 0E 0E 0E 0E 0E 0E 0E",
-            orders: [new(101, [new(Plain, 1)], [Gold(1)]), new(102, [new(Plain, 1)], [Gold(1)])],
+            orders: [new(101, [new(Plain, 1)], []), new(102, [new(Plain, 1)], [])],
             days: [new(1, [], [101]), new(2, [], [102])]));
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();

@@ -436,7 +436,7 @@ namespace DGame.SharedGameplay
         }
     }
 
-    /// <summary>订单表的一行：交付需要的棋子和交付奖励。</summary>
+    /// <summary>订单表的一行：交付需要的棋子和交付时的额外奖励；金币按棋子等级算，不在表里配。</summary>
     public sealed class MergeOrder
     {
         public int Id { get; }
@@ -801,6 +801,14 @@ namespace DGame.SharedGameplay
                 }
                 Require(order.Rewards != null, OrderTable, row + nameof(order.Rewards));
                 RequireRewards(order.Rewards, OrderTable, row + nameof(order.Rewards));
+                // 订单金币按棋子等级算（MergeOrders.Gold），奖励列只留额外奖励。
+                for (int i = 0; i < (order.Rewards?.Count ?? 0); i++)
+                {
+                    var reward = order.Rewards[i];
+                    if (reward.Type == RewardType.Gold)
+                        Add(MergeRuleProblemKind.BadReference, OrderTable,
+                            $"{row}{nameof(order.Rewards)}[{i}].{nameof(reward.Type)}={reward.Type}");
+                }
                 var choices = new HashSet<int>();
                 for (int i = 0; i < order.FirstNeedChoices.Count; i++)
                 {

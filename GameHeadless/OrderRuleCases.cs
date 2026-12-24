@@ -6,7 +6,7 @@ using static CaseFixture;
 /// 状态行同 <see cref="OrderCases"/>。受控棋子表：1→2→3 一条链（1、2、3 级），5、6 各自一条链、都是 1 级。背包 4 格。
 /// 受控订单表：
 /// 11 要 1×1；12 要 1×1；13 要 1×1；14 要 5×1；21 要 1×1；22 要 5×1，前置 21；23 要 6×1；
-/// 31 要 3×2 和 1×1，第一项候选 2、5、6；41 要 3×2 和 1×1；42 要 2×1，订单表里写着 500 金币、3 钻石；
+/// 31 要 3×2 和 1×1，第一项候选 2、5、6；41 要 3×2 和 1×1；42 要 2×1，额外给 3 钻石；
 /// 51 要 1×2；52 要 1×1 和 5×1；53 要 6×1。
 /// 每个用例的在场上限、经营日写在用例里。
 /// </summary>
@@ -160,7 +160,7 @@ internal static class OrderRuleCases
 
     /// <summary>
     /// 41 是 3 级 ×2 加 1 级 ×1：2×4 + 1 = 9；42 是 2 级 ×1：2。单价 1 时给 9、2，单价 7 时给 63、14，单价 0 时没有金币事件。
-    /// 42 在订单表里写的 500 金币不发，3 钻石照发。
+    /// 42 在订单表里的 3 钻石随后发。
     /// </summary>
     private static FixedCase GoldByLevel()
     {
@@ -261,7 +261,7 @@ internal static class OrderRuleCases
                 new(21, [new(1, 1)], []), new(22, [new(5, 1)], [], afterOrderId: 21), new(23, [new(6, 1)], []),
                 new(31, [new(3, 2), new(1, 1)], [], firstNeedChoices: [2, 5, 6]),
                 new(41, [new(3, 2), new(1, 1)], []),
-                new(42, [new(2, 1)], [new(RewardType.Gold, 0, 500), new(RewardType.Diamond, 0, 3)]),
+                new(42, [new(2, 1)], [new(RewardType.Diamond, 0, 3)]),
                 new(51, [new(1, 2)], []), new(52, [new(1, 1), new(5, 1)], []), new(53, [new(6, 1)], [])
             ],
             Days = days.Select((orders, index) => new MergeDay(index + 1, index == 0 ? firstDayRewards ?? [] : [], orders)).ToArray(),

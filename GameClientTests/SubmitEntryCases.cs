@@ -256,7 +256,7 @@ internal static class SubmitEntryCases
     /// <summary>两天各一单（第 1 天要 3，第 2 天要 5）；棋盘 4×2：12 在格 0，5 在格 1、2，3 在格 4，其余空格；背包 1 格、可扩到 2 格。</summary>
     private static Board EntryBoard() => new(Build(4, "12N 5N 5N 0E 3N 0E 0E 0E", Settings(backpackMaxSlots: 2),
         expansions: [new(2, 7)],
-        orders: [new(1, [new(3, 1)], [Gold(10)]), new(2, [new(Plain, 1)], [Gold(5)])],
+        orders: [new(1, [new(3, 1)], []), new(2, [new(Plain, 1)], [])],
         days: [new(1, [], [1]), new(2, [], [2])]));
 
     /// <summary>
@@ -272,7 +272,7 @@ internal static class SubmitEntryCases
         Check.Equal(0, board.View.Tips.Count, "拖拽被拒不提示");
 
         // 订单要 3，棋盘和背包里都没有。
-        board = new Board(Build(4, "12N 5N 5N 0E 0E 0E 0E 0E", orders: [new(1, [new(3, 1)], [Gold(10)])]));
+        board = new Board(Build(4, "12N 5N 5N 0E 0E 0E 0E 0E", orders: [new(1, [new(3, 1)], [])]));
         board.Logic.DeliverOrder(0);
         Check.Equal(MergeRejection.NotEnoughPieces, board.Session.Submitted[^1].Rejection, "棋子不够时交付被拒");
         Check.Equal(0, board.View.Tips.Count, "交付订单被拒不提示");

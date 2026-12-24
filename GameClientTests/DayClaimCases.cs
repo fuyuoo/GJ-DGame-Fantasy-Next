@@ -121,7 +121,7 @@ internal static class DayClaimCases
     private static Board FirstDay(MergeSchedule[]? schedules = null) =>
         new(Build(4, "5N 9D 9D 9D 0E 0E 0E 0E 5N 9N 0E 0E", Settings(initialStamina: 50),
             unlockDays: new() { [MaskA] = 2, [MaskB] = 2, [LaterMask] = 3 },
-            orders: [new(DayOrder, [new(Plain, 1)], [Gold(3)]), new(NextOrder, [new(Plain, 1)], [Gold(5)])],
+            orders: [new(DayOrder, [new(Plain, 1)], []), new(NextOrder, [new(Plain, 1)], [])],
             schedules: schedules, days:
             [
                 new(1, [new(RewardType.Diamond, 0, DayDiamond), new(RewardType.Piece, Other, DayPieces),

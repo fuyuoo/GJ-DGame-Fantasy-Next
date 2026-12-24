@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DGame.SharedGameplay;
 using GameLogic;
 using NUnit.Framework;
 using UnityEngine;
@@ -121,7 +122,13 @@ public sealed partial class OfflineMergeBoardTests
     {
         var previous = s_sessionField.GetValue(null);
         string saves = Path.Combine(Application.temporaryCachePath, $"album-{Guid.NewGuid():N}");
-        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null);
+        // 正式配置的天数一页就装得下，受控天数多出一天，才有第二页可翻。
+        var production = ((IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, null)).Rules;
+        var tables = ControlledTables(production, "album-test");
+        tables.Schedules = production.Schedules.Values.ToArray();
+        tables.Days = production.Days.Take(StarScheduleUI.PageSize)
+            .Append(new MergeDay(StarScheduleUI.PageSize + 1, Array.Empty<RewardEntry>(), production.Days[0].OrderIds)).ToArray();
+        var session = (IMergeBoardSession)Activator.CreateInstance(s_sessionType, saves, MergeRules.FromTables(tables));
         try
         {
             FastForwardTo(session, ALBUM_PHOTOS + 1);

@@ -201,14 +201,14 @@ internal static class ControlledRules
             ],
             InitialCells = initial,
             BackpackExpansions = expansions ?? [],
-            Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])],
+            Orders = orders ?? [new MergeOrder(1, [new PieceCount(3, 1)], [])],
             Days = days ?? [new MergeDay(1, [], [1])],
             Schedules = schedules ?? [],
             Shop = shop ?? Shop()
         });
     }
 
-    /// <summary>订单、经营日奖励里的金币。</summary>
+    /// <summary>日奖励、揭格奖励里的金币。</summary>
     public static RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
 
     /// <summary>棋盘内部一格的八邻格，按 X、再按 Y 从小到大（自动补位的补位顺序）。</summary>

@@ -10,7 +10,7 @@ internal static class ConfigurationCases
 {
     /// <summary>受控表原样装配时的结果。</summary>
     private const string Accepted =
-        "Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Gold 10";
+        "Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Diamond 10";
 
     public static FixedCase[] Run(Func<string, ByteBuf> loadTable)
     {
@@ -211,7 +211,7 @@ internal static class ConfigurationCases
                     tables.Orders =
                     [
                         new MergeOrder(1, [], []),
-                        new MergeOrder(2, [new PieceCount(1, 0)], [new RewardEntry(RewardType.Gold, 0, 0)])
+                        new MergeOrder(2, [new PieceCount(1, 0)], [new RewardEntry(RewardType.Diamond, 0, 0)])
                     ];
                     tables.Days = [new MergeDay(1, [], [1]), new MergeDay(3, [], [])];
                 })),
@@ -228,6 +228,14 @@ internal static class ConfigurationCases
                     tables.Orders = [new MergeOrder(1, [new PieceCount(9, 1)], [new RewardEntry(RewardType.Piece, 8, 1)])];
                     tables.Days = [new MergeDay(1, [new RewardEntry(RewardType.Piece, 7, 1)], [1, 99])];
                 })),
+            // 订单金币按棋子等级算，奖励列配了金币就报错；日奖励照常可以给金币。
+            Case("config-order-gold-reward", ["BadReference TbMergeOrderConfig[1].Rewards[1].Type=Gold", Accepted],
+                Assemble(tables => tables.Orders =
+                [
+                    new MergeOrder(1, [new PieceCount(1, 1)],
+                        [new RewardEntry(RewardType.Diamond, 0, 10), new RewardEntry(RewardType.Gold, 0, 5)])
+                ]),
+                Assemble(tables => tables.Days = [new MergeDay(1, [new RewardEntry(RewardType.Gold, 0, 5)], [1])])),
             // 同一天的订单序列里订单 ID 不能重复；不同经营日可以用同一个订单。
             Case("config-order-duplicate",
                 ["Duplicate TbMergeDayRewardConfig[1].OrderIds[2]=1", "Duplicate TbMergeDayRewardConfig[3].OrderIds[1]=2"],
@@ -440,7 +448,7 @@ internal static class ConfigurationCases
 
     /// <summary>订单 1 的第一项需求有候选 <paramref name="choices"/>。</summary>
     private static Func<MergeRules> FirstNeed(params int[] choices) => Assemble(tables => tables.Orders =
-        [new MergeOrder(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Gold, 0, 10)], firstNeedChoices: choices)]);
+        [new MergeOrder(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Diamond, 0, 10)], firstNeedChoices: choices)]);
 
     /// <summary>棋子表加手动发射器 3（掉落袋只有棋子 1），首件固定为 <paramref name="first"/>。</summary>
     private static Func<MergeRules> First(FirstEmission first) => Assemble(tables =>

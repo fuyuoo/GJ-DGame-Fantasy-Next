@@ -83,7 +83,7 @@ internal static class CaseFixture
         }).ToArray();
 
     /// <summary>不关心订单的用例共用的最小订单表和日奖励表：第 1 天只有一单，要 1 个棋子 1。</summary>
-    public static MergeOrder[] Orders() => [new(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Gold, 0, 10)])];
+    public static MergeOrder[] Orders() => [new(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Diamond, 0, 10)])];
 
     public static MergeDay[] Days() => [new(1, [], [1])];
 

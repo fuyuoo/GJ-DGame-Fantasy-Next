@@ -608,7 +608,7 @@ public sealed partial class OfflineMergeBoardTests
         tables.BackpackExpansions = new[] { new MergeBackpackExpansion(32, 23) };
         tables.Shop = ShelfShop(production.Shop, 1, fallbackPool: new[] { 902 }.Concat(NonOrderPool()).Distinct().ToArray());
         tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(901, 3) },
-            new[] { new RewardEntry(RewardType.Gold, 0, 1) }) };
+            System.Array.Empty<RewardEntry>()) };
         tables.Days = new[] { new MergeDay(1, System.Array.Empty<RewardEntry>(), new[] { 1 }) };
         ArrangeCells(production, tables, i => i switch
         {

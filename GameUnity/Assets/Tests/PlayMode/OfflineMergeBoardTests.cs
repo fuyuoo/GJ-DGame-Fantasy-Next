@@ -1696,7 +1696,7 @@ public sealed partial class OfflineMergeBoardTests
     /// 把前 4 个普通遮罩格清空用来摆棋子。第 1 天两单：Big 要棋子 A×2 和棋子 B×1，给 9 金币和 1 个棋子 C；
     /// Small 要棋子 A×1，给 3 金币。第 1 天的日奖励是 4 钻石、2 个棋子 C、6 体力。第 2 天一单，要棋子 B×2，给 6 金币。
     /// 订单 ID 接在正式订单表后面；棋子取正式棋子表里的 1 级普通产品（优先取初始棋盘上没有的），图标照常显示。
-    /// 订单金币单价 3，都是 1 级棋子，所以每件值 3 金币；订单表填同样的数，供订单卡显示。
+    /// 订单金币单价 3，都是 1 级棋子，所以每件值 3 金币。
     /// </summary>
     /// <param name="oneOrderFirstDay">第 1 天只有 Small 一单。</param>
     /// <param name="shop">商城配置；不传时照正式配置。</param>
@@ -1715,12 +1715,11 @@ public sealed partial class OfflineMergeBoardTests
             .OrderBy(piece => onBoard.Contains(piece.Id)).ThenBy(piece => piece.Id).Take(3).Select(piece => piece.Id).ToArray();
         int a = products[0], b = products[1], c = products[2];
         int firstId = production.Orders.Keys.Max() + 1;
-        RewardEntry Gold(int count) => new(RewardType.Gold, 0, count);
         var big = new MergeOrder(firstId, new[] { new PieceCount(a, 2), new PieceCount(b, 1) },
-            new[] { Gold(9), new RewardEntry(RewardType.Piece, c, 1) });
-        var small = new MergeOrder(firstId + 1, new[] { new PieceCount(a, 1) }, new[] { Gold(3) });
-        var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, new[] { Gold(6) });
-        var extra = new MergeOrder(firstId + 3, new[] { new PieceCount(b, 1) }, new[] { Gold(3) });
+            new[] { new RewardEntry(RewardType.Piece, c, 1) });
+        var small = new MergeOrder(firstId + 1, new[] { new PieceCount(a, 1) }, Array.Empty<RewardEntry>());
+        var next = new MergeOrder(firstId + 2, new[] { new PieceCount(b, 2) }, Array.Empty<RewardEntry>());
+        var extra = new MergeOrder(firstId + 3, new[] { new PieceCount(b, 1) }, Array.Empty<RewardEntry>());
         var days = new[]
         {
             new MergeDay(1, new[]
@@ -1728,7 +1727,7 @@ public sealed partial class OfflineMergeBoardTests
                 new RewardEntry(RewardType.Diamond, 0, 4), new RewardEntry(RewardType.Piece, c, 2),
                 new RewardEntry(RewardType.Stamina, 0, 6)
             }, oneOrderFirstDay ? new[] { small.Id } : extraFirstDayOrder ? new[] { big.Id, small.Id, extra.Id } : new[] { big.Id, small.Id }),
-            new MergeDay(2, new[] { Gold(9) }, new[] { next.Id })
+            new MergeDay(2, new[] { new RewardEntry(RewardType.Gold, 0, 9) }, new[] { next.Id })
         };
         var tables = ControlledTables(production, "order-test");
         var defaults = production.Settings;

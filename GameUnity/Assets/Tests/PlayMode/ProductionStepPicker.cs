@@ -9,8 +9,8 @@ using DGame.SharedGameplay;
 internal static class ProductionStepPicker
 {
     /// <summary>
-    /// 按 <paramref name="state"/> 选下一条指令，固定优先级：领取日奖励 → 交付凑得齐的在场订单 → 合成（按格子下标取第一对，目标可以只接受合成）→
-    /// 领取临时奖励仓 → 收取资源棋子 → 点发射器（优先能掉出订单所需棋子链的）→ 满盘时处置一个订单用不上的最低级棋子。都做不了返回 null。
+    /// 按 <paramref name="state"/> 选下一条指令，固定优先级：领取日奖励 → 交付凑得齐的在场订单 → 合成（按格子下标取第一对，目标可以只接受合成，不动留给在场订单的棋子）→
+    /// 领取临时奖励仓 → 收取资源棋子 → 点发射器（优先能掉出在场订单缺件所在棋子链的）→ 满盘时处置一个订单用不上的最低级棋子。都做不了返回 null。
     /// </summary>
     public static MergeCommand? Next(MergeRules rules, IMergeQuery state)
     {
@@ -33,8 +33,15 @@ internal static class ProductionStepPicker
                 wantedChains.Add(rules.Pieces[need.PieceId].ChainId);
         }
 
-        if (FirstMerge(rules, state, mergeOnlyTarget: true) is { } pair)
-            return MergeCommand.Drag(pair.Source, pair.Target);
+        // 留给在场订单的棋子不拿去合成；发射器先点能补上缺件的。双需求订单靠这两条凑齐：
+        // 否则已有的一项会被合掉，或一直点只出那一项的发射器。
+        var reserved = MergeOrders.Reserve(rules, state);
+        var missingChains = reserved.Missing.Select(item => rules.Pieces[item.PieceId].ChainId).ToHashSet();
+        foreach (var (source, target) in Merges(rules, state, mergeOnlyTarget: true))
+        {
+            if (!reserved.Cells.Contains(source) && !reserved.Cells.Contains(target))
+                return MergeCommand.Drag(source, target);
+        }
 
         bool hasEmpty = state.States.Contains(CellState.Empty);
         if (hasEmpty && state.RewardDepot.Count > 0)
@@ -52,7 +59,7 @@ internal static class ProductionStepPicker
         if (hasEmpty)
         {
             bool Useful(int cell) => rules.Pieces[state.Cells[cell]].Emitter.DropBag
-                .Any(entry => wantedChains.Contains(rules.Pieces[entry.PieceId].ChainId));
+                .Any(entry => missingChains.Contains(rules.Pieces[entry.PieceId].ChainId));
             return MergeCommand.TapEmitter(emitters.Where(Useful).DefaultIfEmpty(emitters[0]).First());
         }
 
