@@ -17,7 +17,7 @@ namespace GameLogic
         // 还原相纸、奖励和次按钮原样的步骤，开窗时按 Prefab 记下。
         readonly List<Action> m_cardRest = new();
         StarLights m_sheet, m_glint;
-        // 刚拍完进的结算才有相纸升起；重进和从相册回来直接停好。
+        // 刚拍完进的结算才有闪光声、领奖声，第 5、6 天才有相纸升起；重进和从相册回来直接停好，不再响。
         bool m_snapped;
 
         bool Polaroid => OwnsFrame && Settling;
@@ -54,6 +54,14 @@ namespace GameLogic
                     if (outline) outline.enabled = outlined;
                 });
             }
+            // 次按钮由 PlaceAlt 挪动，相册页面用 Prefab 的位置。
+            var alt = (RectTransform)m_btnStarAlt.transform;
+            Vector2 altPosition = alt.anchoredPosition, altSize = alt.sizeDelta;
+            m_cardRest.Add(() =>
+            {
+                alt.anchoredPosition = altPosition;
+                alt.sizeDelta = altSize;
+            });
         }
 
         // 换镜头时先还原，再按当天的结算或相册换相纸。
@@ -128,7 +136,7 @@ namespace GameLogic
             m_frame.LinkWidth = m_develop ? 0 : m_textStarAlt.preferredWidth * 44 / m_textStarAlt.fontSize;
             m_sheet.Polaroid(m_clock, 1, false);
             m_glint.Polaroid(m_clock, ready, true);
-            Cue(1.55f, SOUND_REWARD);
+            if (m_snapped) Cue(1.55f, SOUND_REWARD);
         }
     }
 }

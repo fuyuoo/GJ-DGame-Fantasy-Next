@@ -516,7 +516,7 @@ namespace GameLogic
                 m_btnStarAction.interactable = !m_develop && m_photo != null && !Pending && !m_submitting && m_seconds > .6f;
                 if (!OwnsFrame && !m_develop && m_photo != null && m_seconds > .45f && !m_imgDiaryCollected.gameObject.activeSelf)
                     ShowDiaryPhotoStamp(true);
-                if (!m_shimmer && m_seconds > .45f)
+                if (m_snapped && !m_shimmer && m_seconds > .45f)
                 {
                     m_shimmer = true;
                     if (OwnsFrame) Overlay(SOUND_GLITTER);
@@ -692,6 +692,9 @@ namespace GameLogic
                 case Stage.Result:
                     if (m_submitting || Pending || m_seconds <= .6f) return;
                     m_submitting = true;
+                    // 领取音效由棋盘在 ClaimSchedule 里起播，可能接着用本窗口刚用过的声道：先交还，关窗时才不会把它停掉。
+                    Sound(0);
+                    StopOverlays();
                     m_data.Origins(Prizes.Select(prize => prize.Icon.transform.position).ToArray());
                     if (m_data.Board.ClaimSchedule()) Close();
                     else m_submitting = false;
