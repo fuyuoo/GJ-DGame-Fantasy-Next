@@ -17,6 +17,8 @@ namespace GameLogic
         private readonly MergeGuideRail m_guideRail = new();
         // 画面任意处按着；这次按在订单栏上。
         private bool m_pointerDown, m_railPressed;
+        // 信息栏里引导的短句，没有时为空。
+        private string m_guideNote;
 
         /// <summary>启用棋盘引导并记下玩家做过的事；性能记录的临时棋盘不启用。</summary>
         protected virtual bool Guided => true;
@@ -59,6 +61,8 @@ namespace GameLogic
             // 没有新的一句时不碰画面部件：引导关着或没有启用时从不创建它。
             if (m_viewLogic.GuideLine != m_guideLine)
                 ShowGuide(m_guideLine = m_viewLogic.GuideLine);
+            if (m_viewLogic.GuideNote != m_guideNote)
+                ShowInfoBar(m_viewData);
             if (m_guide == null)
                 return;
 
@@ -66,7 +70,13 @@ namespace GameLogic
             if (m_guideRail.Advance(m_guideLine, m_pointerDown, m_orderBar.Sliding, deltaSeconds, settings.RailReturnSeconds) is { } target)
                 m_orderBar.SlideTo(target, settings.RailSeconds);
             m_guide.Tick(deltaSeconds, m_grid.LiftedCell);
+            if (m_guide.HandShown)
+                m_viewLogic.OnGuideHandShown();
         }
+
+        /// <summary>每帧在界面逻辑推进之前告知订单栏的现状：手指提示要在订单栏停稳、临时奖励仓入口完整露出时才指。</summary>
+        private void WatchOrderBar() => m_viewLogic.SetOrderBar(m_orderBar.Sliding, MergeBoardGuide.Measure(m_rectDesign,
+            m_orderBar.GuideNode(new MergeGuideTarget(MergeGuideTargetKind.Depot)), MergeGuideTargetKind.Depot) != null);
 
         /// <summary>
         /// 每帧读一次画面任意处有没有按着（鼠标左键或触屏），在界面逻辑推进之前调用：停手要算上订单栏和按钮，
@@ -88,6 +98,13 @@ namespace GameLogic
             m_railPressed = down && m_orderBar.Contains(point, camera);
             if (m_railPressed)
                 m_orderBar.StopSlide();
+        }
+
+        /// <summary>页面被盖住或切到后台后读不到抬起，先当作已抬起；回来时还按着再按新的一次按下算。</summary>
+        private void ReleasePointer()
+        {
+            m_pointerDown = m_railPressed = false;
+            m_viewLogic?.SetPointerDown(false);
         }
 
         /// <summary>显示引导的“当前这句”，为空时收起；可以每帧调用。</summary>

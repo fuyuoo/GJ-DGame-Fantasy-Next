@@ -54,6 +54,12 @@ namespace GameLogic
         public bool Arrow;
         /// <summary>手指指向的目标，没有手指时为空。同一个 Key 期间会出现和消失，画面按最新的这句画。</summary>
         public MergeGuideTarget? Hand = null;
+        /// <summary>底部信息栏的短句，已取好的本地化文本；只有手指时为空。</summary>
+        public string Note;
+        /// <summary>信息栏有选中的棋子或撤销提示时也换成 <see cref="Note"/>。</summary>
+        public bool NoteFirst;
+        /// <summary>目标在订单栏里时，玩家滑走后停手一阵再滑回来；否则只在这句刚出现时滑一次。</summary>
+        public bool KeepsInView;
 
         /// <summary>同一句，加上手指；身份不变。</summary>
         public MergeGuideLine WithHand(MergeGuideTarget hand)

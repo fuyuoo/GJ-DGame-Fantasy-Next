@@ -4507,6 +4507,62 @@
     ]
   },
   {
+    "ID": 51000534,
+    "ArgNum": 0,
+    "Content": [
+      "完成委托，解锁拍摄",
+      "Finish requests to unlock photos"
+    ]
+  },
+  {
+    "ID": 51000535,
+    "ArgNum": 0,
+    "Content": [
+      "爱心已集满",
+      "All hearts collected"
+    ]
+  },
+  {
+    "ID": 51000536,
+    "ArgNum": 0,
+    "Content": [
+      "升级衣箱，解锁包袋",
+      "Upgrade the suitcase to unlock bags"
+    ]
+  },
+  {
+    "ID": 51000537,
+    "ArgNum": 0,
+    "Content": [
+      "拖到左下角，腾出空格",
+      "Drag to the bottom left to free a space"
+    ]
+  },
+  {
+    "ID": 51000538,
+    "ArgNum": 2,
+    "Content": [
+      "{0}  →  {1}",
+      "{0}  →  {1}"
+    ]
+  },
+  {
+    "ID": 51000539,
+    "ArgNum": 1,
+    "Content": [
+      "合成{0}",
+      "Merge into {0}"
+    ]
+  },
+  {
+    "ID": 51000540,
+    "ArgNum": 1,
+    "Content": [
+      "{0} · 彩妆与香水",
+      "{0} · Makeup & Perfume"
+    ]
+  },
+  {
     "ID": 51000600,
     "ArgNum": 0,
     "Content": [

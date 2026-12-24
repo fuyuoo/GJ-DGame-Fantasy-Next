@@ -85,6 +85,14 @@ namespace GameLogic
         private const int TEXT_DEPOT_LEAD = 51000529;
         private const int TEXT_DEPOT_TOP = 51000530;
         private const int TEXT_DEPOT_BURIED = 51000531;
+        // 底部信息栏的短句（策划版 board.js bottom）。
+        private const int NOTE_DEFAULT = 51000534;
+        private const int NOTE_SCHEDULE = 51000535;
+        private const int NOTE_DEPOT = 51000536;
+        private const int NOTE_FULL = 51000537;
+        private const int NOTE_NEW_BAG = 51000538;
+        private const int NOTE_BRUSH_PAIR = 51000539;
+        private const int NOTE_POUCH = 51000540;
         // 开局三步的对白，顺序同 MergeGuideParameters.OpeningPieceIds。
         private static readonly (int Lead, int Text)[] s_openingTexts =
             { (51000481, 51000482), (51000483, 51000484), (51000485, 51000486) };
@@ -110,8 +118,10 @@ namespace GameLogic
         private int m_newBagCell;
         // 现在这句教的是合两台手提衣箱时，那一对。
         private (int From, int To)? m_upgrade;
-        // 玩家停手多久了（秒）。
+        // 玩家停手多久了（秒）：按下、操作生效都从头计，表现播放时照常走（策划版 hintTime）。
         private float m_rest;
+        // 交付的表现还在播，这期间不计停手，发射器手指从头等（策划版 locked）。
+        private bool m_delivering;
         // 最近一次因棋盘满被拒绝的经营日，没有为 0：当天之后每次满盘都不用再等停手（策划版 stat().full）。
         private int m_fullRejectedDay;
         // 现在这句是教用背包；它一直显示着，按下、再点别处都不收回，被弹窗等挡住后重新等停手（策划版 focusPlan.bag）。
@@ -126,8 +136,8 @@ namespace GameLogic
         // 发射器手指已等的秒数；等够了；这次出现已计过次。
         private float m_emitterWait;
         private bool m_emitterDue, m_emitterCounted;
-        // 上一帧的输入：玩家按着、临时奖励仓入口完整可见。
-        private bool m_touching, m_depotVisible;
+        // 上一帧的输入：玩家按着、订单栏在滑动、临时奖励仓入口完整可见、合成吸引在播。
+        private bool m_touching, m_railSliding, m_depotVisible, m_attracting;
         // 现在给出的手指提示，没有时为空；以及给出它时的那一句。
         private MergeGuideTarget? m_hand;
         private MergeGuideLine m_handOn;
@@ -168,6 +178,12 @@ namespace GameLogic
         /// <summary>合成吸引只播这一对：开局教学的，或第 2 天要合的两台手提衣箱；为空时引导不指定。</summary>
         public (int From, int To)? AttractPair => Opening ?? m_upgrade;
 
+        /// <summary>临时奖励仓手指该出现了，只差合成吸引让开：两者轮流，不同时动（策划版 depotHintHand 的 pull）。</summary>
+        public bool DepotHandDue => HandsFree && m_handDepot && m_depotVisible && m_rest >= m_parameters.DepotHandIdleSeconds;
+
+        // 玩家没按着、订单栏没在滑动。
+        private bool HandsFree => !m_touching && !m_railSliding;
+
         /// <summary>棋盘状态、订单栏或选中变了，重新判断。</summary>
         /// <param name="now">结算到当前逻辑时间的状态。</param>
         /// <param name="data">按这个状态填好的显示参数。</param>
@@ -180,7 +196,9 @@ namespace GameLogic
             m_fullSaid = false;
             m_said = m_enabled ? Choose() : null;
             m_handEmitter = FindHandEmitter();
-            m_handDepot = HandsOpen && HasSpace && data.DepotCount > 0 && LeavesHandTo(new MergeGuideTarget(MergeGuideTargetKind.Depot));
+            // 当天订单交完后只等拍照，不再指临时奖励仓（策划版 ceremony）。
+            m_handDepot = HandsOpen && HasSpace && data.DepotCount > 0 && data.Orders.Count > 0 &&
+                LeavesHandTo(new MergeGuideTarget(MergeGuideTargetKind.Depot));
             if (m_handEmitter < 0)
                 RestartEmitterWait();
             Point();
@@ -228,6 +246,8 @@ namespace GameLogic
         /// <summary>一条提交生效了：记下玩家做过的事，引出有时限的提示。</summary>
         public void OnCommitted(MergeCommitted commit)
         {
+            m_rest = 0;
+            m_delivering |= commit.Command.Kind == MergeCommandType.DeliverOrder;
             var after = commit.After;
             switch (commit.Command.Kind)
             {
@@ -320,20 +340,23 @@ namespace GameLogic
         /// <param name="settled">表现已播完。</param>
         /// <param name="clear">棋盘可操作，没有弹窗、详情页等挡住引导的东西；不管表现有没有播完。</param>
         /// <param name="touching">玩家按着或拖着。</param>
+        /// <param name="railSliding">订单栏在滑动，两种手指都让开。</param>
         /// <param name="depotVisible">临时奖励仓入口完整可见。</param>
         /// <param name="synced">操作都已同步，没有待确认的。</param>
-        public void Tick(float deltaSeconds, bool settled, bool clear, bool touching, bool depotVisible, bool synced)
+        public void Tick(float deltaSeconds, bool settled, bool clear, bool touching, bool railSliding, bool depotVisible, bool synced)
         {
             if (synced)
                 m_unsynced = 0;
             bool released = m_touching && !touching;
             m_touching = touching;
+            m_railSliding = railSliding;
             m_depotVisible = depotVisible;
+            m_delivering &= !settled;
             if (m_now == null)
                 return;
 
             float before = m_rest;
-            m_rest = settled && clear && !touching ? m_rest + deltaSeconds : 0;
+            m_rest = clear && !touching && !m_delivering ? m_rest + deltaSeconds : 0;
             bool due = before < m_parameters.BoardFullIdleSeconds && m_rest >= m_parameters.BoardFullIdleSeconds;
             due |= released && m_firstOrder.Active;
             due |= m_firstOrder.Advance(deltaSeconds, settled);
@@ -344,8 +367,8 @@ namespace GameLogic
                 Rejudge();
             m_fullHeld = clear && m_fullSaid;
 
-            // 操作普通棋子（按下、表现播放）只是暂时看不见，等待照常走；被弹窗等挡住才从头等。
-            if (!clear)
+            // 操作普通棋子（按下、表现播放）只是暂时看不见，等待照常走；被弹窗等挡住、交付时才从头等。
+            if (!clear || m_delivering)
                 RestartEmitterWait();
             else if (m_handEmitter >= 0 && !m_emitterDue)
             {
@@ -353,6 +376,15 @@ namespace GameLogic
                 m_emitterWait += deltaSeconds;
                 m_emitterDue = m_emitterWait >= waits[Records.HandCount(m_now.Day) % waits.Count];
             }
+            Point();
+        }
+
+        /// <summary>合成吸引是否在播；和临时奖励仓手指轮流。</summary>
+        public void OnAttract(bool playing)
+        {
+            if (m_attracting == playing)
+                return;
+            m_attracting = playing;
             Point();
         }
 
@@ -366,9 +398,9 @@ namespace GameLogic
         private void Point()
         {
             MergeGuideTarget? hand = null;
-            if (!m_touching && m_emitterDue)
+            if (HandsFree && m_emitterDue)
                 hand = new MergeGuideTarget(MergeGuideTargetKind.Cell, m_handEmitter);
-            else if (!m_touching && m_handDepot && m_depotVisible && m_rest >= m_parameters.DepotHandIdleSeconds)
+            else if (DepotHandDue && !m_attracting)
                 hand = new MergeGuideTarget(MergeGuideTargetKind.Depot);
             if (m_handOn == m_said && m_hand?.Kind == hand?.Kind && m_hand?.Id == hand?.Id)
                 return;
@@ -423,8 +455,8 @@ namespace GameLogic
         // G2：第 1、2 天，日程可进入或照片待领奖。
         private MergeGuideLine SaySchedule() =>
             m_now.Day is FIRST_DAY or SECOND_DAY && m_data.ProgressCard == MergeProgressCard.Schedule
-                ? Say("G2", TEXT_SCHEDULE_LEAD, MergeGame.HasPendingPhoto(m_now) ? TEXT_SCHEDULE_CLAIM : TEXT_SCHEDULE_PHOTO,
-                    cheer: true, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Schedule))
+                ? WithNote(Say("G2", TEXT_SCHEDULE_LEAD, MergeGame.HasPendingPhoto(m_now) ? TEXT_SCHEDULE_CLAIM : TEXT_SCHEDULE_PHOTO,
+                    cheer: true, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Schedule)), NOTE_SCHEDULE)
                 : null;
 
         // G3：第 2 天，刚首次产出的包袋落了地，还有订单缺包袋。
@@ -438,13 +470,27 @@ namespace GameLogic
             if (order == null)
                 return null;
 
-            return Say("G3", new Phrase(TEXT_NEW_BAG_LEAD, bag), TEXT_NEW_BAG, cheer: true, arrow: false,
+            var line = WithNote(Say("G3", new Phrase(TEXT_NEW_BAG_LEAD, bag), TEXT_NEW_BAG, cheer: true, arrow: false,
                 new MergeGuideTarget(MergeGuideTargetKind.Cell, m_newBagCell),
-                new MergeGuideTarget(MergeGuideTargetKind.OrderNeed, order.OrderId));
+                new MergeGuideTarget(MergeGuideTargetKind.OrderNeed, order.OrderId)), NOTE_NEW_BAG, bag, order.Requirements[0].PieceId);
+            // 刚点出它的衣箱还选中着，短句先于衣箱的说明（策划版 board.js:627）。
+            line.NoteFirst = line.KeepsInView = true;
+            return line;
+        }
+
+        // G4 的每一句：信息栏合刷子时写合成什么，其余写化妆包做什么；订单栏滑走后滑回来。
+        private MergeGuideLine SayMakeup()
+        {
+            if (FindMakeup() is not { } line)
+                return null;
+            line.KeepsInView = true;
+            return line.Arrow
+                ? WithNote(line, NOTE_BRUSH_PAIR, m_rules.Pieces[m_now.Cells[line.Focus[0].Id]].MergeResultId)
+                : WithNote(line, NOTE_POUCH, m_parameters.MakeupPouchId);
         }
 
         // G4：第 4 天，从看化妆品订单到第一次用化妆包。没看过订单就有了化妆包时，两样都不再教（策划版 makeupLesson）。
-        private MergeGuideLine SayMakeup()
+        private MergeGuideLine FindMakeup()
         {
             int pouch = m_parameters.MakeupPouchId;
             if (m_now.Day != MAKEUP_DAY || Records.Has(MergeGuideFact.UsedMakeupPouch))
@@ -533,8 +579,8 @@ namespace GameLogic
             m_fullSaid = spare >= 0 && (m_fullHeld || m_fullRejectedDay == m_now.Day || !anyMerges ||
                                         m_rest >= m_parameters.BoardFullIdleSeconds);
             return m_fullSaid
-                ? Say("G6", TEXT_FULL_LEAD, TEXT_FULL, cheer: false, arrow: true,
-                    new MergeGuideTarget(MergeGuideTargetKind.Cell, spare), new MergeGuideTarget(MergeGuideTargetKind.Bag))
+                ? WithNote(Say("G6", TEXT_FULL_LEAD, TEXT_FULL, cheer: false, arrow: true,
+                    new MergeGuideTarget(MergeGuideTargetKind.Cell, spare), new MergeGuideTarget(MergeGuideTargetKind.Bag)), NOTE_FULL)
                 : null;
         }
 
@@ -591,8 +637,8 @@ namespace GameLogic
         // G12：第 2 天还没有双层衣箱，临时奖励仓里有收纳盒，棋盘放得下。
         private MergeGuideLine SayDepot() =>
             m_now.Day == SECOND_DAY && HasSpace && !HasUsable(m_parameters.DoubleSuitcaseId) && m_now.RewardDepot.Contains(ClothingBox)
-                ? Say("G12", TEXT_DEPOT_LEAD, m_data.DepotTopPiece == ClothingBox ? TEXT_DEPOT_TOP : TEXT_DEPOT_BURIED,
-                    cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Depot))
+                ? WithNote(Say("G12", TEXT_DEPOT_LEAD, m_data.DepotTopPiece == ClothingBox ? TEXT_DEPOT_TOP : TEXT_DEPOT_BURIED,
+                    cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Depot)), NOTE_DEPOT)
                 : null;
 
         /// <summary>
@@ -758,6 +804,7 @@ namespace GameLogic
                       string.Join(",", focus.Select(target => $"{target.Kind}{target.Id}")),
                 Lead = Read(lead),
                 Text = Read(text),
+                Note = m_texts.Text(NOTE_DEFAULT),
                 Cheer = cheer,
                 Focus = focus,
                 Arrow = arrow
@@ -767,6 +814,13 @@ namespace GameLogic
         private static MergeGuideLine WithHand(MergeGuideLine line)
         {
             line.Hand = line.Focus[0];
+            return line;
+        }
+
+        /// <summary>换掉信息栏的短句；<paramref name="pieces"/> 的名称依次填进占位。</summary>
+        private MergeGuideLine WithNote(MergeGuideLine line, int text, params int[] pieces)
+        {
+            line.Note = m_texts.Text(text, Array.ConvertAll(pieces, piece => (object)m_texts.PieceName(piece)));
             return line;
         }
 

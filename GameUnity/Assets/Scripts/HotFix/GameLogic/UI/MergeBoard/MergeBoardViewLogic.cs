@@ -184,8 +184,10 @@ namespace GameLogic
         private readonly MergeGuideWatch m_guide;
         // 上一帧宿主没有挡住引导的东西（开局入场、弹窗、全屏窗口、开场视频）。
         private bool m_hostClear;
-        // 画面任意处有手指按着；临时奖励仓入口完整可见。都由画面告知，只给引导用。
-        private bool m_pointerDown, m_depotVisible;
+        // 画面任意处有手指按着；订单栏在滑动；临时奖励仓入口完整可见。都由画面告知，只给引导用。
+        private bool m_pointerDown, m_railSliding, m_depotVisible;
+        // 上次重算时信息栏里的会话状态文字，没有时为空。
+        private string m_status;
 
         /// <param name="guide">棋盘引导；为空时不启用，操作和表现与没有引导时完全相同。</param>
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
@@ -226,6 +228,13 @@ namespace GameLogic
         /// 只有手指提示时 <see cref="MergeGuideLine.Text"/> 为空。
         /// </summary>
         public MergeGuideLine GuideLine => GuideClear && m_queue.Idle ? m_guide?.Line : null;
+
+        /// <summary>
+        /// 引导显示时底部信息栏换成的短句（策划版 board.js bottom），没有时为空、信息栏照旧。
+        /// 会话状态、选中的棋子和撤销提示优先，新包袋那一句例外（<see cref="MergeGuideLine.NoteFirst"/>）。
+        /// </summary>
+        public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
+            (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
 
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
         private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
@@ -349,9 +358,9 @@ namespace GameLogic
             data.Hints.AddRange(m_hints);
             m_hints.Clear();
             m_syncDelayed = m_session.SyncDelayed;
-            string status = StatusText();
-            if (!string.IsNullOrEmpty(status))
-                data.Description = status;
+            m_status = StatusText();
+            if (!string.IsNullOrEmpty(m_status))
+                data.Description = m_status;
             m_guide?.Judge(now, rules, data);
             m_view.Render(data);
             m_idleSubmitDue = true;
@@ -414,7 +423,8 @@ namespace GameLogic
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
         /// 到达下一个变化点，或会话开始、不再同步得慢时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
         /// （见 <see cref="MergeAttractWatch.Check"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
-        /// 引导指定了一对（开局教学、第 2 天合手提衣箱）时只播那一对，其他对白显示时停播，只有手指提示时照常。
+        /// 引导指定了一对（开局教学、第 2 天合手提衣箱）时只播那一对，其他对白或发射器手指显示时停播，
+        /// 临时奖励仓手指该出现时和它轮流，各占一个检查间隔。
         /// </summary>
         /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
         /// <param name="attractCheckInterval">合成吸引的检查间隔（秒），由宿主从配置读出。</param>
@@ -437,22 +447,26 @@ namespace GameLogic
                 SubmitIdleCommands();
             }
             m_guide?.Tick(deltaSeconds, settled: m_queue.Idle, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
-                m_depotVisible, synced: m_session.PendingCount == 0);
+                m_railSliding, m_depotVisible, synced: m_session.PendingCount == 0);
 
-            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示不指定一对的对白；只有手指时照常。
+            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示不指定一对的对白或发射器手指。
             var taught = m_guide?.AttractPair;
-            if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle && (taught != null || GuideLine?.Text == null))
+            if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle &&
+                (taught != null || GuideLine is null or { Text: null, Hand: { Kind: MergeGuideTargetKind.Depot } }))
             {
                 if (m_attract.Advance(deltaSeconds, attractCheckInterval))
                 {
                     if (taught is { } pair)
                         m_attract.PlayOnly(m_session.Project(), pair.From, pair.To);
+                    else if (m_attract.Playing && m_guide is { DepotHandDue: true })
+                        m_attract.Stop(false);
                     else
                         m_attract.Check(m_session.Project(), m_session.Rules, m_data.OrderBadges);
                 }
             }
             else
                 m_attract.Interrupt();
+            m_guide?.OnAttract(m_attract.Playing);
 
             if (m_session.SyncDelayed != m_syncDelayed)
             {
@@ -582,8 +596,14 @@ namespace GameLogic
                 m_guide?.OnPressed();
         }
 
-        /// <summary>临时奖励仓入口现在是否完整可见（订单栏没在滑动、入口没被裁掉）；画面没告知过时按不可见，不出现指向它的手指。</summary>
-        public void SetDepotVisible(bool visible) => m_depotVisible = visible;
+        /// <summary>订单栏的现状，每帧 <see cref="Tick"/> 之前告知；只影响引导的手指。</summary>
+        /// <param name="sliding">在滑动：两种手指都让开。</param>
+        /// <param name="depotVisible">临时奖励仓入口完整露出；没告知过时按没有，不出现指向它的手指。</param>
+        public void SetOrderBar(bool sliding, bool depotVisible)
+        {
+            m_railSliding = sliding;
+            m_depotVisible = depotVisible;
+        }
 
         /// <summary>画面上引导的手指真的出现了，发射器手指据此计次；手指还在时重复告知不多算。</summary>
         public void OnGuideHandShown()

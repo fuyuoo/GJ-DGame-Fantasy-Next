@@ -45,7 +45,8 @@ internal static class BoardGuideCases
         (nameof(BoardGuideHandsJoinOnlyTheirOwnLesson), BoardGuideHandsJoinOnlyTheirOwnLesson),
         (nameof(BoardGuideEmitterHandComesBeforeTheDepot), BoardGuideEmitterHandComesBeforeTheDepot),
         (nameof(BoardGuideHandCountStaysWithTheDayAndAccount), BoardGuideHandCountStaysWithTheDayAndAccount),
-        (nameof(BoardGuideHandsLeaveAttractsPlaying), BoardGuideHandsLeaveAttractsPlaying)
+        (nameof(BoardGuideHandsTakeTurnsWithAttracts), BoardGuideHandsTakeTurnsWithAttracts),
+        (nameof(BoardGuideInfoBarFollowsTheLine), BoardGuideInfoBarFollowsTheLine)
     ];
 
     private const int Low = PrerequisiteLow, Middle = PrerequisiteLow + 1, High = PrerequisiteLow + 2;
@@ -897,14 +898,14 @@ internal static class BoardGuideCases
     }
 
     /// <summary>
-    /// 目标在订单栏里时换一句就滑；玩家按着或订单栏在动时不滑，松手停稳后补上。滑过之后玩家自己滑走，停手够久才再滑；
-    /// 引导消失过再出现时重新滑。目标不在订单栏里时不滑。
+    /// 目标在订单栏里时换一句就滑；玩家按着或订单栏在动时不滑，松手停稳后补上。会滑回来的句子（第 2 天新包袋、第 4 天）在玩家自己滑走后，
+    /// 停手够久才再滑，引导消失过再出现时重新滑；其余只滑一次，中断过也不再滑，说过别的再说它才算刚出现。目标不在订单栏里时不滑。
     /// </summary>
     private static void BoardGuideRailSlidesWithoutTakingOver()
     {
         const float back = 2;
         MergeGuideLine Line(string key, params MergeGuideTargetKind[] kinds) =>
-            new() { Key = key, Text = key, Focus = kinds.Select(kind => new MergeGuideTarget(kind, 7)).ToArray() };
+            new() { Key = key, Text = key, KeepsInView = true, Focus = kinds.Select(kind => new MergeGuideTarget(kind, 7)).ToArray() };
         var rail = new MergeGuideRail();
         MergeGuideTargetKind? Slide(MergeGuideLine? line, bool pressed = false, bool sliding = false) =>
             rail.Advance(line, pressed, sliding, Step, back)?.Kind;
@@ -927,6 +928,26 @@ internal static class BoardGuideCases
             "新包袋滑到订单的需求格");
         Check.Equal(null, Slide(Line("cells", MergeGuideTargetKind.Cell, MergeGuideTargetKind.Bag)), "目标不在订单栏里");
         Check.Equal(null, Slide(Line("schedule", MergeGuideTargetKind.Schedule)), "日程入口不在订单栏里");
+
+        var once = new MergeGuideLine { Key = "once", Text = "once", Focus = [new(MergeGuideTargetKind.OrderDeliver, 7)] };
+        Check.Equal(null, Slide(once, pressed: true), "刚出现时玩家按着");
+        Check.Equal(MergeGuideTargetKind.OrderDeliver, Slide(once), "松手后滑这一次");
+        Slide(once, pressed: true);
+        for (float rest = Step; rest <= 3 * back; rest += Step)
+            Check.Equal(null, Slide(once), $"玩家滑走后停手 {rest} 秒也不滑");
+        Slide(null);
+        Slide(new MergeGuideLine { Key = "hand" });
+        Check.Equal(null, Slide(once), "被弹窗打断后再出现不滑");
+        Slide(Line("cells", MergeGuideTargetKind.Cell));
+        Check.Equal(MergeGuideTargetKind.OrderDeliver, Slide(once), "说过别的之后再说它");
+
+        // 哪些句子会滑回来：第 4 天的会，交付、首单、临时奖励仓不会。
+        Check.True(OnDay(4, LaterDays("0E 0E 0E 0E 0E")).Logic.GuideLine.KeepsInView, "第 4 天看订单");
+        var depot = OnDay(2, LaterDays("0E 0E 0E 0E 0E"), SecondDayGuide());
+        StoreReward(depot, Box);
+        Check.True(!depot.Logic.GuideLine.KeepsInView, "第 2 天取奖励");
+        Put(depot, 0, StageProductTop);
+        Check.True(depot.Logic.GuideLine is { KeepsInView: false } line && line.Key.StartsWith("G5"), "交付");
     }
 
     /// <summary>
@@ -1118,6 +1139,12 @@ internal static class BoardGuideCases
         board.Logic.SetPointerDown(false);
         board.Tick();
         AssertOnlyHand(board, Cell(0), "抬起后");
+        board.Logic.SetOrderBar(sliding: true, depotVisible: false);
+        board.Tick();
+        AssertSilent(board, "订单栏滑动时让开");
+        board.Logic.SetOrderBar(sliding: false, depotVisible: false);
+        board.Tick();
+        AssertOnlyHand(board, Cell(0), "订单栏停稳后");
         board.Logic.OnGuideHandShown();
         Check.Equal(1, MergeGuideRecords.Offline(storage).HandCount(1), "只算一次");
 
@@ -1132,6 +1159,15 @@ internal static class BoardGuideCases
         AssertRestarts("弹窗", () => { board.OverlayOpen = true; board.Tick(); board.OverlayOpen = false; });
         AssertRestarts("切到后台", () => { board.Logic.SetForeground(false); board.Logic.SetForeground(true); });
         AssertRestarts("快照恢复", () => board.Session.Restore(board.Session.Game));
+
+        // 交付的表现播完才开始等。
+        var deliver = OnDay(3, HandRules("20N 3N 0E 0E 0E 0E 0E 0E 0E 0E", [new(3, 1)]), HandGuide(lastDay: 3, waits: [2]));
+        deliver.Tick(3, Step);
+        deliver.Logic.DeliverOrder(0);
+        deliver.Tick(10, Step);
+        AssertSilent(deliver, "交付表现播放中");
+        deliver.View.CompleteAll();
+        Check.Equal(2f, SecondsToHand(deliver, "交付"), "交付播完后从头等");
     }
 
     /// <summary>
@@ -1195,7 +1231,7 @@ internal static class BoardGuideCases
 
         var closed = OnDay(3, OneEmitter(), HandGuide(lastDay: 2));
         StoreReward(closed, Other);
-        closed.Logic.SetDepotVisible(true);
+        closed.Logic.SetOrderBar(sliding: false, depotVisible: true);
         AssertNever(closed, "过了最后开放日，临时奖励仓也不出现");
     }
 
@@ -1204,7 +1240,7 @@ internal static class BoardGuideCases
     {
         var board = WithHands(HandRules(cells, [new(8, 1)]));
         StoreReward(board, piece);
-        board.Logic.SetDepotVisible(true);
+        board.Logic.SetOrderBar(sliding: false, depotVisible: true);
         return board;
     }
 
@@ -1221,16 +1257,41 @@ internal static class BoardGuideCases
         board.Logic.SetPointerDown(false);
         Check.Equal(DepotIdleSeconds, SecondsToHand(board, "抬起后"), "抬起后重新等");
 
-        board.Logic.SetDepotVisible(false);
+        board.Logic.SetOrderBar(sliding: false, depotVisible: false);
         board.Tick();
         AssertSilent(board, "入口没完整露出");
-        board.Logic.SetDepotVisible(true);
+        board.Logic.SetOrderBar(sliding: true, depotVisible: true);
+        board.Tick();
+        AssertSilent(board, "订单栏在滑动");
+        board.Logic.SetOrderBar(sliding: false, depotVisible: true);
         board.Tick();
         AssertOnlyHand(board, Depot, "重新完整露出");
         board.Logic.ClaimReward();
         board.View.CompleteAll();
         board.Tick(10, Step);
         AssertSilent(board, "仓空了");
+
+        // 操作生效就重新等，它的表现播放时照常计。
+        var moved = WithReward();
+        moved.Tick(1, Step);
+        moved.Logic.Drag(0, 2);
+        moved.Tick((int)(DepotIdleSeconds / Step) - 1, Step);
+        moved.View.CompleteAll();
+        moved.Tick();
+        AssertSilent(moved, "移动后还没停手够久");
+        moved.Tick(1, Step);
+        AssertOnlyHand(moved, Depot, "从移动生效起算");
+
+        var done = OnDay(3, HandRules("3N 2N 7N 0E 0E", [new(3, 1)]), HandGuide(lastDay: 3));
+        StoreReward(done, Replacement);
+        done.Logic.SetOrderBar(sliding: false, depotVisible: true);
+        foreach (int order in new[] { 0, 1 })
+        {
+            done.Logic.DeliverOrder(order);
+            done.View.CompleteAll();
+        }
+        done.Tick(10, Step);
+        AssertSilent(done, "当天订单都交完了");
 
         var untold = WithHands(HandRules("7N 9N 0E 0E 0E", [new(8, 1)]));
         StoreReward(untold, Replacement);
@@ -1269,7 +1330,7 @@ internal static class BoardGuideCases
         AssertJoins(OnDay(2, HandRules("7N 66N 0E 0E 0E", bag), HandGuide()), "G10", Cell(1));
         var depot = OnDay(2, HandRules("7N 9N 0E 0E 0E", bag), HandGuide());
         StoreReward(depot, High);
-        depot.Logic.SetDepotVisible(true);
+        depot.Logic.SetOrderBar(sliding: false, depotVisible: true);
         AssertJoins(depot, "G12", Depot);
 
         var other = WithHands(HandRules("64N 65N 0E 0E 0E", hat));
@@ -1283,7 +1344,7 @@ internal static class BoardGuideCases
         var storage = new FakeStorage();
         var board = WithHands(OneEmitter(), HandGuide(storage, waits: [3, 5]));
         StoreReward(board, Replacement);
-        board.Logic.SetDepotVisible(true);
+        board.Logic.SetOrderBar(sliding: false, depotVisible: true);
         Check.Equal(DepotIdleSeconds, SecondsToHand(board, "先到临时奖励仓"), "临时奖励仓先等够");
         AssertOnlyHand(board, Depot, "发射器还没等够");
         board.Logic.OnGuideHandShown();
@@ -1320,21 +1381,124 @@ internal static class BoardGuideCases
         Check.Equal(1, MergeGuideRecords.Online(storage, 1, 7).HandCount(4), "不影响账号");
     }
 
-    /// <summary>只有手指时合成吸引照常轮播；手指加在对白上时仍按对白停播。</summary>
-    private static void BoardGuideHandsLeaveAttractsPlaying()
+    /// <summary>
+    /// 发射器手指显示时合成吸引停播，藏起后恢复；临时奖励仓手指和合成吸引轮流，各占一个检查间隔，没有能合的一对时手指一直在；
+    /// 手指加在对白上时仍按对白停播。
+    /// </summary>
+    private static void BoardGuideHandsTakeTurnsWithAttracts()
     {
-        var board = WithHands(HandRules("20N 7N 7N 0E 0E", [new(Merged, 1)]));
-        SecondsToHand(board, "只有手指");
+        var board = WithHands(HandRules("20N 7N 7N 0E 0E", [new(Merged, 1)]), HandGuide(waits: [2]));
         board.AttractInterval = 1;
-        board.Tick(2, 1);
-        AssertOnlyHand(board, Cell(0), "吸引播放时手指还在");
-        Check.Sequence([(1, 2), (1, 2)], board.View.Attracts, "合成吸引照常");
+        board.Tick(3, Step);
+        Check.Sequence([(1, 2)], board.View.Attracts, "发射器还没等够时照常播");
+        SecondsToHand(board, "发射器");
+        board.Tick(4, 1);
+        AssertOnlyHand(board, Cell(0), "发射器手指一直在");
+        Check.Equal(1, board.View.Attracts.Count, "发射器手指显示时停播");
+        TapEmitterOnly(board, 0, 1);
+        board.Tick(1, 1);
+        Check.Equal(2, board.View.Attracts.Count, "手指藏起后恢复");
+
+        var depot = WithReward("7N 7N 0E 0E 0E");
+        depot.AttractInterval = 1;
+        for (int turn = 0; turn < 3; turn++)
+        {
+            depot.Tick(1, 1);
+            depot.Tick();
+            AssertNoHand(depot, "合成吸引在播");
+            Check.Equal(turn + 1, depot.View.Attracts.Count, "轮到合成吸引");
+            depot.Tick(1, 1);
+            depot.Tick();
+            AssertOnlyHand(depot, Depot, "轮到手指");
+            Check.Equal(turn + 1, depot.View.AttractStops, "手指出现时吸引停下");
+        }
+
+        var alone = WithReward();
+        alone.AttractInterval = 1;
+        alone.Tick((int)DepotIdleSeconds, 1);
+        for (int i = 0; i < 4; i++)
+        {
+            alone.Tick(1, 1);
+            AssertOnlyHand(alone, Depot, "没有能合的一对");
+        }
 
         var taught = WithHands(HandRules("64N 7N 7N 0E 0E", [new(6, 1)]));
         SecondsToHand(taught, "G9 的手指");
         taught.AttractInterval = 1;
         taught.Tick(2, 1);
         Check.Equal(0, taught.View.Attracts.Count, "对白显示时停播");
+    }
+
+    /// <summary>
+    /// 引导显示时信息栏换成对应的短句；选中棋子、撤销提示、会话状态优先，只有新包袋那一句盖过选中。
+    /// 只有手指、引导收起或关掉时照旧。
+    /// </summary>
+    private static void BoardGuideInfoBarFollowsTheLine()
+    {
+        void AssertNote(Board board, string? note, string what)
+        {
+            board.Tick();
+            Check.Equal(note, board.Logic.GuideNote, what);
+        }
+
+        const string usual = "#51000534";
+        var board = Open(OpeningCells);
+        AssertNote(board, usual, "开局教学");
+        board.Logic.Tap(0);
+        AssertNote(board, null, "选中了棋子");
+        board.Logic.Tap(4);
+        AssertNote(board, usual, "取消选中");
+        board.OverlayOpen = true;
+        AssertNote(board, null, "弹窗开着，引导收起");
+        board.OverlayOpen = false;
+        board.Session.Notice = "恢复了";
+        board.Logic.Refresh();
+        AssertNote(board, null, "会话状态优先");
+        board.Session.Notice = "";
+        board.Logic.Refresh();
+        AssertNote(board, usual, "状态消失");
+
+        var hat = Open($"5N 5N {Sellable}N 0E 0E");
+        hat.Logic.Tap(2);
+        hat.Logic.Sell();
+        hat.View.CompleteAll();
+        Check.True(hat.View.Data.CanUndo, "刚出售，能撤销");
+        AssertNote(hat, null, "撤销提示照旧");
+
+        var photo = Open("6N 8N 8N 0E 0E");
+        foreach (int order in new[] { 0, 1, 2 })
+        {
+            photo.Logic.DeliverOrder(order);
+            photo.View.CompleteAll();
+        }
+        AssertNote(photo, "#51000535", "当天集满");
+
+        AssertNote(Open(FullRules("9N 40N 41N 42N 43N")), "#51000537", "满盘");
+
+        var second = OnDay(2, LaterDays("66N 0E 0E 0E 0E 0E 0E 0E 0E 0E"), SecondDayGuide());
+        second.Logic.Tap(0);
+        AssertNote(second, null, "选中了双层衣箱");
+        second.Logic.Tap(0);
+        second.View.CompleteAll();
+        Check.Equal(0, second.View.Data.Selected, "双层衣箱还选中着");
+        AssertNote(second, $"#51000538(name{StageProduct},name{StageProductTop})", "新包袋盖过选中的衣箱");
+        second.Logic.OnCellPressed();
+        AssertNote(second, null, "按下后照旧");
+
+        var depot = OnDay(2, LaterDays("0E 0E 0E 0E 0E"), SecondDayGuide());
+        StoreReward(depot, Box);
+        AssertNote(depot, "#51000536", "临时奖励仓");
+
+        var makeup = OnDay(4, LaterDays("61N 61N 0E 0E 0E"));
+        AssertNote(makeup, "#51000540(name64)", "看化妆品订单");
+        makeup.Logic.OpenDetail(6, MergeDetailContext.Order);
+        makeup.Logic.CloseDetail();
+        AssertNote(makeup, $"#51000539(name{Middle})", "合刷子");
+
+        var hand = WithHands(OneEmitter());
+        SecondsToHand(hand, "只有手指");
+        AssertNote(hand, null, "只有手指时照旧");
+        AssertNote(new Board(Rules(OpeningCells)), null, "没有启用引导");
     }
 
     /// <summary>

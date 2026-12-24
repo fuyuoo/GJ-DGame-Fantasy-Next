@@ -33,6 +33,9 @@ namespace GameLogic
             m_merges = merges;
         }
 
+        /// <summary>有一对在播，从开始到下一次检查；中间的尾停也算。</summary>
+        public bool Playing => m_playing != null;
+
         /// <summary>累计一帧；满 <paramref name="interval"/> 秒时清零并返回真，由界面逻辑接着调 <see cref="Check"/>。</summary>
         public bool Advance(float deltaSeconds, float interval)
         {

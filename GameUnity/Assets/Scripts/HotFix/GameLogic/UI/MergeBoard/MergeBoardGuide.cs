@@ -92,9 +92,6 @@ namespace GameLogic
             m_actor.Speak(line.Cheer);
         }
 
-        /// <summary>目标在界面上并且左右都完整露出。订单栏里滑到一半、被屏幕边截掉的不算。</summary>
-        internal bool IsVisible(MergeGuideTarget target) => Measure(target) != null;
-
         /// <summary>对话显示着，屏幕上的这一点落在它的头像、名字条或气泡上。</summary>
         internal bool DialogueAt(Vector2 screenPoint, Camera camera) => m_btnGuideDialogue.gameObject.activeInHierarchy &&
             m_btnGuideDialogue.GetComponent<MergeBoardGuideHit>().IsRaycastLocationValid(screenPoint, camera);
@@ -186,22 +183,25 @@ namespace GameLogic
             hand.localScale = Vector3.one * Mathf.Lerp(m_settings.TapScale, 1f, up);
         }
 
-        /// <summary>目标在设计区域里的高亮框；节点不在界面上或左右没有完整露出时为空。</summary>
-        private MergeGuideBox? Measure(MergeGuideTarget target)
+        private MergeGuideBox? Measure(MergeGuideTarget target) => Measure(m_design, m_nodeOf(target), target.Kind);
+
+        /// <summary>
+        /// 目标节点在设计区域里的高亮框；节点不在界面上或左右没有完整露出（订单栏里滑到一半、被屏幕边截掉）时为空。
+        /// </summary>
+        internal static MergeGuideBox? Measure(RectTransform design, RectTransform node, MergeGuideTargetKind kind)
         {
-            var node = m_nodeOf(target);
             if (node == null || !node.gameObject.activeInHierarchy)
                 return null;
 
             // 节点自己可能在弹跳、呼吸：大小按父节点的缩放算，框不跟着抖。
-            float scale = node.parent.lossyScale.x / m_design.lossyScale.x;
-            Vector2 center = m_design.InverseTransformPoint(node.TransformPoint(node.rect.center));
-            var area = m_design.rect;
+            float scale = node.parent.lossyScale.x / design.lossyScale.x;
+            Vector2 center = design.InverseTransformPoint(node.TransformPoint(node.rect.center));
+            var area = design.rect;
             float x = center.x - area.xMin, y = area.yMax - center.y;
             Vector2 size = node.rect.size * scale;
             if (x - size.x / 2 < -1f || x + size.x / 2 > area.width + 1f)
                 return null;
-            var padding = MergeBoardGuideLayout.Padding(target.Kind);
+            var padding = MergeBoardGuideLayout.Padding(kind);
             return new MergeGuideBox(x, y, size.x + 2 * padding.X * scale, size.y + 2 * padding.Y * scale, scale);
         }
 
