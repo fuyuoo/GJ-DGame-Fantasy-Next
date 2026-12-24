@@ -188,7 +188,7 @@ internal static class DayClaimCases
         var data = board.View.Data;
         board.AssertShows(advanced, what);
         Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), $"{what}：显示新一天的订单");
-        Check.Equal(1, board.View.OrderEntrances, $"{what}：新一天的订单播放一次入场");
+        Check.Sequence([NextOrder], board.View.OrdersEntered, $"{what}：新一天的订单播放一次入场");
         Check.True(data.CanInteract && board.Logic.Idle, $"{what}：棋盘恢复操作");
         board.Logic.Drag(LeftoverPlain, EmptyCell);
         Check.Equal(MergeRejection.None, board.Session.Submitted[^1].Rejection, $"{what}：拖拽被接受");
@@ -346,7 +346,7 @@ internal static class DayClaimCases
         int renders = board.View.Renders;
         request.Complete();
         Check.Equal(renders, board.View.Renders, "重复回报不重新显示");
-        Check.Equal(1, board.View.OrderEntrances, "重复回报不再播入场");
+        Check.Sequence([NextOrder], board.View.OrdersEntered, "重复回报不再播入场");
     }
 
     /// <summary>
@@ -371,7 +371,7 @@ internal static class DayClaimCases
         int renders = board.View.Renders;
         request.Complete();
         Check.Equal(renders, board.View.Renders, "迟到的回报不重新显示");
-        Check.Equal(0, board.View.OrderEntrances, "跳到终态与迟到的回报都不播入场");
+        Check.Sequence([], board.View.OrdersEntered, "跳到终态与迟到的回报都不播入场");
         Check.Equal(1, board.View.NewDays.Count, "不再请求新一天弹窗");
         board.AssertShows(advanced, "迟到的回报之后");
     }
@@ -402,7 +402,7 @@ internal static class DayClaimCases
             int renders = board.View.Renders;
             request.Complete();
             Check.Equal(renders, board.View.Renders, $"{what}：迟到的回报不重新显示");
-            Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
+            Check.Sequence([], board.View.OrdersEntered, $"{what}：不播入场");
             board.AssertShows(restored, $"{what}：迟到的回报之后");
 
             if (replay)
@@ -455,7 +455,7 @@ internal static class DayClaimCases
         Check.True(board.Logic.Idle && data.CanInteract, "跳到终态后没有任务、可以操作");
         board.AssertShows(advanced, "跳到终态后");
         Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), "跳到终态后显示新一天的订单");
-        Check.Equal(0, board.View.OrderEntrances, "跳到终态不播入场");
+        Check.Sequence([], board.View.OrdersEntered, "跳到终态不播入场");
 
         int renders = board.View.Renders;
         foreach (var play in stale)
@@ -502,7 +502,7 @@ internal static class DayClaimCases
             else
             {
                 Check.Sequence([NextOrder], data.Orders.Select(order => order.OrderId), $"{what}：显示新一天的订单");
-                Check.Equal(0, board.View.OrderEntrances, $"{what}：不播入场");
+                Check.Sequence([], board.View.OrdersEntered, $"{what}：不播入场");
                 Check.Equal(MergeProgressCard.InProgress, data.ProgressCard, $"{what}：进度卡是新一天的进行中");
             }
 

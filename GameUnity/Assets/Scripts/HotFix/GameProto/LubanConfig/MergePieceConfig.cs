@@ -150,7 +150,7 @@ public sealed partial class MergePieceConfig : Luban.BeanBase
     /// </summary>
     public string Icon;
     /// <summary>
-    /// 生产来源链：含发射器的链 ID，0 为没有（合成链详情页；导入脚本校验）
+    /// 生产来源链：含发射器的链 ID，0 为没有（合成链详情页）
     /// </summary>
     public int SourceChainId;
     /// <summary>

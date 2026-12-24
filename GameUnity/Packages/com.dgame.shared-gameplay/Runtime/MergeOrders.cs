@@ -43,13 +43,16 @@ namespace DGame.SharedGameplay
         /// 在场订单在当天订单序列里的下标，从小到大：当天未完成、没有前置订单或前置订单已完成的，
         /// 取前 <see cref="MergeSettings.ActiveOrderLimit"/> 张。其余未完成的是候场订单。
         /// </summary>
-        public static IReadOnlyList<int> Active(MergeRules rules, IMergeQuery state)
+        public static IReadOnlyList<int> Active(MergeRules rules, IMergeQuery state) => Active(rules, state.Day, state.OrderDone);
+
+        /// <summary>同 <see cref="Active(MergeRules, IMergeQuery)"/>，经营日和各单是否完成由调用方给出：界面按已经播完的完成情况显示订单栏。</summary>
+        public static IReadOnlyList<int> Active(MergeRules rules, int day, IReadOnlyList<bool> done)
         {
-            var orderIds = rules.Days[state.Day - 1].OrderIds;
+            var orderIds = rules.Days[day - 1].OrderIds;
             var finished = new HashSet<int>();
             for (int i = 0; i < orderIds.Count; i++)
             {
-                if (state.OrderDone[i])
+                if (done[i])
                     finished.Add(orderIds[i]);
             }
 
@@ -57,7 +60,7 @@ namespace DGame.SharedGameplay
             for (int i = 0; i < orderIds.Count && active.Count < rules.Settings.ActiveOrderLimit; i++)
             {
                 int after = rules.Orders[orderIds[i]].AfterOrderId;
-                if (!state.OrderDone[i] && (after == 0 || finished.Contains(after)))
+                if (!done[i] && (after == 0 || finished.Contains(after)))
                     active.Add(i);
             }
             return active;

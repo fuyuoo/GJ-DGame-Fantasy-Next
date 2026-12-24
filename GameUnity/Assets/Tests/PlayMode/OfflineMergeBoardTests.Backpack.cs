@@ -762,11 +762,13 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>受控棋盘会换掉发射器的掉落袋和开局棋子，所以不带教学合成和首件固定。</summary>
     /// <param name="orderGold">订单金币单价，不传时照 <paramref name="defaults"/>。</param>
-    private static MergeSettings BagSettings(MergeSettings defaults, int initial, int max, int diamonds, int? orderGold = null) =>
+    /// <param name="popGold">戳破气泡得到的金币，不传时照 <paramref name="defaults"/>。</param>
+    private static MergeSettings BagSettings(MergeSettings defaults, int initial, int max, int diamonds, int? orderGold = null,
+        int? popGold = null) =>
         new(defaults.StaminaMax, defaults.StaminaRecoverSeconds, defaults.EmitterStaminaCost,
             defaults.AutoEmitterStaminaCost, defaults.InitialStamina, defaults.InitialGold, diamonds,
             defaults.SkipChargePrices, defaults.SkipChargeMinPrice, initial, max, defaults.CommandTimeToleranceSeconds, defaults.ActiveOrderLimit,
-            orderGold ?? defaults.OrderGoldPerLevelOne, defaults.BubblePopGold, System.Array.Empty<OpeningMerge>(), firstEmission: null);
+            orderGold ?? defaults.OrderGoldPerLevelOne, popGold ?? defaults.BubblePopGold, System.Array.Empty<OpeningMerge>(), firstEmission: null);
 
     // 满盘、单格背包，钻石刚好够第一次扩容。
     private static void ArrangeFullBagBoard(MergeRules production, MergeRuleSources tables)

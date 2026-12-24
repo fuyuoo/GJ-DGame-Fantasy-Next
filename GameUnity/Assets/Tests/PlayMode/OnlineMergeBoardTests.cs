@@ -1633,7 +1633,7 @@ public sealed partial class OnlineMergeBoardTests
         int releasePrice = MergeGame.BubbleReleasePrice(session.Rules, session.Project(), bubble);
         AssertPriceLabel("m_tmpReleasePrice", releasePrice, Texts.Get);
         if (!offline)
-            Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble)), "气泡的说明是来源的固定文案");
+            Assert.That(Feedback(), Is.EqualTo(G.R(Texts.Bubble, session.Rules.Settings.BubblePopGold)), "气泡的说明写明戳破得到的金币");
         yield return Capture($"{prefix}-bubble-selected");
         var beforeRelease = session.State;
         yield return ClickDetailButton(Find("m_btnReleaseBubble"));

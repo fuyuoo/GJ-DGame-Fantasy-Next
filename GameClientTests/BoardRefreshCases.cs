@@ -138,9 +138,9 @@ internal static class BoardRefreshCases
         board.Logic.TapProgressCard();
         view.CompleteAll();
         Check.Equal(2, view.Data.Day, "换到新一天");
-        Check.Equal(1, view.OrderEntrances, "新一天的订单入场一次");
+        Check.Sequence([NextOrder], view.OrdersEntered, "新一天的订单入场一次");
         board.Logic.Refresh();
-        Check.Equal(1, view.OrderEntrances, "之后的重算不再入场");
+        Check.Sequence([NextOrder], view.OrdersEntered, "之后的重算不再入场");
         Check.Sequence([Other], view.BagHints, "背包提示不重发");
     }
 

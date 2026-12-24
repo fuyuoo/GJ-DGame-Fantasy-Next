@@ -23,8 +23,98 @@ internal static class OrderCases
         (nameof(OrderCardBecomesDeliverableOnce), OrderCardBecomesDeliverableOnce),
         (nameof(DeliverableCardsAreNotReplayedOnOpenOrRestore), DeliverableCardsAreNotReplayedOnOpenOrRestore),
         (nameof(DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery), DeliveredOrderIsNotReplayedWhenRestoredToBeforeDelivery),
-        (nameof(OrderDeliveryIsAcceptedOncePerValidDelivery), OrderDeliveryIsAcceptedOncePerValidDelivery)
+        (nameof(OrderDeliveryIsAcceptedOncePerValidDelivery), OrderDeliveryIsAcceptedOncePerValidDelivery),
+        (nameof(OrderBarShowsOnlyActiveOrders), OrderBarShowsOnlyActiveOrders),
+        (nameof(OrderBarRefillsAfterDelivery), OrderBarRefillsAfterDelivery),
+        (nameof(VariableNeedShowsTheChosenPiece), VariableNeedShowsTheChosenPiece)
     ];
+
+    // 在场上限 2 的一天四单，按顺序：First 要 5，Second 要 1，Queued 要 7，Added 要 9、在 First 交付后才出现。单价 3，每单都是 1 级一件。
+    private const int FirstOrder = 501, SecondOrder = 502, QueuedOrder = 503, AddedOrder = 504, UnitGold = 3;
+
+    private static Board LimitedDay() => new(Build(4, "5N 1N 7N 9N 0E 0E 0E 0E",
+        settings: Settings(activeOrderLimit: 2, orderGold: UnitGold),
+        orders:
+        [
+            new(FirstOrder, [new(Plain, 1)], []),
+            new(SecondOrder, [new(Produced, 1)], []),
+            new(QueuedOrder, [new(Other, 1)], []),
+            new(AddedOrder, [new(SingleLevel, 1)], [], afterOrderId: FirstOrder)
+        ],
+        days: [new(1, [Gold(1)], [FirstOrder, SecondOrder, QueuedOrder, AddedOrder])]));
+
+    /// <summary>棋子都凑齐时，候场单和前置单没交付的追加单也不进订单栏、不亮订单底板；进度总数含它们；金币按等级和单价算。</summary>
+    private static void OrderBarShowsOnlyActiveOrders()
+    {
+        var board = LimitedDay();
+        var data = board.View.Data;
+        Check.Sequence([FirstOrder, SecondOrder], data.Orders.Select(order => order.OrderId), "只显示在场的两单");
+        Check.Sequence([MergeOrderBadge.Ready, MergeOrderBadge.Ready, MergeOrderBadge.None, MergeOrderBadge.None],
+            data.OrderBadges.Take(4), "候场单要的 7、9 没有订单底板");
+        board.AssertProgress(MergeProgressCard.InProgress, 0, 4, "开局");
+        Check.Sequence([Gold(UnitGold)], data.Orders[0].Rewards, "订单卡显示算出的金币");
+        Check.Sequence([], board.View.OrdersEntered, "打开页面不播入场");
+    }
+
+    /// <summary>
+    /// 完成表现落地后才补位，补进来的各播一次入场，没动的不播；先交付没有追加单的 Second，再交付 First 后 Added 出现。
+    /// 落地前跳到终态时直接显示补位后的订单栏，不播入场。
+    /// </summary>
+    private static void OrderBarRefillsAfterDelivery()
+    {
+        var board = LimitedDay();
+        var view = board.View;
+        var data = view.Data;
+        board.Logic.DeliverOrder(1);
+        Check.Sequence([FirstOrder, SecondOrder], data.Orders.Select(order => order.OrderId), "完成表现落地前不补位");
+        view.CompleteAll();
+        Check.Sequence([FirstOrder, QueuedOrder], data.Orders.Select(order => order.OrderId), "候场的 Queued 补位");
+        Check.Sequence([QueuedOrder], view.OrdersEntered, "只有补位的播入场");
+        board.AssertProgress(MergeProgressCard.InProgress, 1, 4, "交付一单");
+
+        var beforeAdded = board.Session.Game.Clone();
+        board.Logic.DeliverOrder(0);
+        view.CompleteAll();
+        Check.Sequence([QueuedOrder, AddedOrder], data.Orders.Select(order => order.OrderId), "前置单交付后追加单出现");
+        Check.Sequence([QueuedOrder, AddedOrder], view.OrdersEntered, "追加单播入场");
+        board.Logic.Refresh();
+        Check.Equal(2, view.OrdersEntered.Count, "之后的重算不再入场");
+
+        board.Session.Restore(beforeAdded);
+        board.Logic.DeliverOrder(0);
+        board.Logic.SkipToLatest();
+        board.Logic.Refresh();
+        Check.Sequence([QueuedOrder, AddedOrder], data.Orders.Select(order => order.OrderId), "跳到终态直接显示补位后的订单栏");
+        Check.Equal(2, view.OrdersEntered.Count, "恢复和跳到终态都不播入场");
+    }
+
+    /// <summary>
+    /// 可变需求定为第二候选 6（2 级）：订单卡的需求、数量、金币和订单底板，详情页的订单状态都按 6，
+    /// 表里写的 7 和首选 8 没有底板。凑够两件后可以交付。
+    /// </summary>
+    private static void VariableNeedShowsTheChosenPiece()
+    {
+        const int order = 601, chosen = 6, preferred = 8;
+        var board = new Board(Build(4, "6N 7N 0E 0E", settings: Settings(orderGold: UnitGold),
+            orders: [new(order, [new(Other, 2)], [], firstNeedChoices: [preferred, chosen, Merged])],
+            days: [new(1, [Gold(1)], [order])]));
+        var data = board.View.Data;
+        var card = data.Orders.Single();
+        Check.Sequence([new PieceCount(chosen, 2)], card.Requirements, "需求是手上有的 6，数量照订单表");
+        Check.Sequence([1], card.Owned, "已有一件 6");
+        Check.Sequence([Gold(2 * 2 * UnitGold)], card.Rewards, "金币按 6 的等级算");
+        Check.Sequence([MergeOrderBadge.Needed, MergeOrderBadge.None], data.OrderBadges.Take(2), "底板亮在 6 上，不在 7 上");
+
+        Check.True(board.Session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, chosen, 0), out var put) &&
+                   put == MergeRejection.None, "GM 再放一件 6");
+        board.View.CompleteAll();
+        board.Logic.OpenDetail(chosen, MergeDetailContext.InfoBar);
+        Check.Equal(MergeDetailOrderStatus.OrderReady, data.Detail.Chain.Single(item => item.PieceId == chosen).Order, "详情页：6 整单已齐");
+        board.Logic.OpenDetail(Other, MergeDetailContext.InfoBar);
+        Check.True(data.Detail.Chain.All(item => item.Order == MergeDetailOrderStatus.None), "详情页：7、8 没有订单要");
+        board.Logic.DeliverOrder(0);
+        Check.True(board.Session.State.OrderDone[0], "交付成功");
+    }
 
     // 第 1 天两单：Big 要 1×2、5×1，给 3 金币和棋子 7；Small 要 1×1，给 1 金币。日奖励 4 钻石、棋子 7×2、6 体力。
     // 第 2 天一单 Next 要 5×1，给 1 金币。金币按棋子等级算（都是 1 级、单价 1）。
@@ -289,8 +379,8 @@ internal static class OrderCases
                     new(1, [new(RewardType.Diamond, 0, 4), new(RewardType.Piece, 3, 2), new(RewardType.Stamina, 0, 6)], [101, 102]),
                     new(2, [Gold(9)], [103])
                 ]),
-            shown: [(102, [2]), (101, [0])], put: Other, afterOrders: (3, 0, 0, 1), afterClaim: (3, 4, 6, 3),
-            next: [(103, [1])]);
+            shown: [(102, [2], 2), (101, [0], 1)], put: Other, afterOrders: (3, 0, 0, 1), afterClaim: (3, 4, 6, 3),
+            next: [(103, [1], 1)]);
 
         // 第二组：第 1 天一单 201 要 5×3、给钻石（另有按等级算的 3 金币）；日奖励只有金币。第 2 天两单都凑不齐。
         AssertFollowsRules("第二组", Build(4, "5N 5N 5N 0E 9N 9N 0E 0E",
@@ -301,17 +391,17 @@ internal static class OrderCases
                     new(203, [new(6, 1)], [new(RewardType.Stamina, 0, 9)])
                 ],
                 days: [new(1, [Gold(8)], [201]), new(2, [], [202, 203])]),
-            shown: [(201, [3])], put: 0, afterOrders: (3, 2, 0, 0), afterClaim: (11, 2, 0, 0),
-            next: [(202, [0]), (203, [0])]);
+            shown: [(201, [3], 3)], put: 0, afterOrders: (3, 2, 0, 0), afterClaim: (11, 2, 0, 0),
+            next: [(202, [0], 1), (203, [0], 2)]);
     }
 
-    /// <param name="shown">第 1 天订单卡按显示顺序的订单 ID 与各需求项的已有数量。</param>
+    /// <param name="shown">第 1 天订单卡按显示顺序的订单 ID、各需求项的已有数量与金币（1 级棋子 1、2 级 2，乘件数）。</param>
     /// <param name="put">交付前用 GM 指令摆到空格上的棋子，0 为不摆。</param>
     /// <param name="afterOrders">全部交付并落地后，金币、钻石、体力比开局多出的量和临时奖励仓件数。</param>
     /// <param name="afterClaim">领取日奖励并落地后，同上。</param>
-    private static void AssertFollowsRules(string group, MergeRules rules, (int Id, int[] Owned)[] shown, int put,
+    private static void AssertFollowsRules(string group, MergeRules rules, (int Id, int[] Owned, int Gold)[] shown, int put,
         (int Gold, int Diamond, int Stamina, int Depot) afterOrders, (int Gold, int Diamond, int Stamina, int Depot) afterClaim,
-        (int Id, int[] Owned)[] next)
+        (int Id, int[] Owned, int Gold)[] next)
     {
         var board = new Board(rules);
         var data = board.View.Data;
@@ -338,16 +428,16 @@ internal static class OrderCases
         AssertOrders(board, next, $"{group}第 2 天");
     }
 
-    private static void AssertOrders(Board board, (int Id, int[] Owned)[] expected, string what)
+    private static void AssertOrders(Board board, (int Id, int[] Owned, int Gold)[] expected, string what)
     {
         var orders = board.View.Data.Orders;
         var rules = board.Session.Rules;
         Check.Sequence(expected.Select(item => item.Id), orders.Select(order => order.OrderId), $"{what}：订单卡与顺序");
-        foreach (var (order, (id, owned)) in orders.Zip(expected))
+        foreach (var (order, (id, owned, gold)) in orders.Zip(expected))
         {
             Check.Sequence(rules.Orders[id].Requirements, order.Requirements, $"{what}：订单 {id} 的需求");
             Check.Sequence(owned, order.Owned, $"{what}：订单 {id} 的已有数量");
-            Check.Sequence(rules.Orders[id].Rewards, order.Rewards, $"{what}：订单 {id} 的奖励");
+            Check.Sequence([Gold(gold), .. rules.Orders[id].Rewards], order.Rewards, $"{what}：订单 {id} 的奖励");
         }
     }
 

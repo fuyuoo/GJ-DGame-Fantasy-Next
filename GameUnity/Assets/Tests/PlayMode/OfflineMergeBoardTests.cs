@@ -700,11 +700,9 @@ public sealed partial class OfflineMergeBoardTests
                 return expected(skipPrice) && PriceText("m_tmpSkipPrice") == PriceLabel(skipPrice, Texts.Skip);
             }
             yield return WaitFor(() => ShowsSkipPrice(price => price > 0), "价格序列为空时按剩余时间计价");
-            AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
             yield return Capture("gm-offline-skip-priced");
             int before = skipPrice;
             yield return WaitFor(() => ShowsSkipPrice(price => price < before), "跳过价格随剩余时间逐秒更新");
-            AssertPriceLabel("m_tmpSkipPrice", skipPrice, Texts.Skip);
             yield return Click(Find("m_btnCloseBoard"));
         }
         finally
@@ -1673,13 +1671,22 @@ public sealed partial class OfflineMergeBoardTests
         }
     }
 
+    /// <summary>订单此刻应有的内容：当前需求，以及先金币（按等级算，为 0 时没有）再订单表额外奖励的奖励列表。</summary>
+    private static MergeOrder CurrentOrder(IMergeBoardSession session, int orderId)
+    {
+        var rules = session.Rules;
+        int gold = MergeOrders.Gold(rules, session.State, orderId);
+        var rewards = gold > 0 ? new[] { new RewardEntry(RewardType.Gold, 0, gold) } : Array.Empty<RewardEntry>();
+        return new MergeOrder(orderId, MergeOrders.Needs(rules, session.State, orderId), rewards.Concat(rules.Orders[orderId].Rewards).ToArray());
+    }
+
     /// <summary>不经过订单卡，直接交付当天的全部订单，等进度卡变为可领取后点它，停在奖励弹窗打开的时刻。</summary>
     private static IEnumerator DeliverDayAndOpenRewardPopup(IMergeBoardSession session)
     {
         int day = session.State.Day;
         foreach (int orderId in session.Rules.Days[day - 1].OrderIds)
         {
-            PutOrderPieces(session, session.Rules.Orders[orderId]);
+            PutOrderPieces(session, CurrentOrder(session, orderId));
             Assert.That(session.TrySubmit(MergeCommand.DeliverOrder(orderId), out var delivered) &&
                 delivered == MergeRejection.None, Is.True);
         }
@@ -1758,7 +1765,7 @@ public sealed partial class OfflineMergeBoardTests
         AssertOrderBar(session);
         for (int index = 0; index < orderIds.Count; index++)
         {
-            var order = rules.Orders[orderIds[index]];
+            var order = CurrentOrder(session, orderIds[index]);
             bool last = index == orderIds.Count - 1;
             bool bagged = false;
             foreach (var need in order.Requirements)
@@ -1922,7 +1929,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 表现全部落地后的订单栏：每个未完成的订单一张卡，显示需求棋子图标、订单表的奖励图标和数量；
+    /// 表现全部落地后的订单栏：每个在场订单一张卡（候场的没有），显示当前需求的棋子图标、金币和额外奖励的图标与数量；
     /// 需求数量大于 1 的项显示「已有/需要」；凑齐的订单显示交付按钮并排在凑不齐的前面，同类按当天订单序列从左到右。
     /// </summary>
     internal static void AssertOrderBar(IMergeBoardSession session)
@@ -1930,18 +1937,18 @@ public sealed partial class OfflineMergeBoardTests
         var state = session.State;
         var rules = session.Rules;
         var orderIds = rules.Days[state.Day - 1].OrderIds;
-        var pending = Enumerable.Range(0, orderIds.Count).Where(index => !state.OrderDone[index]).ToArray();
+        var pending = MergeOrders.Active(rules, state);
         var cards = OrderCards().OrderBy(card => ((RectTransform)card).anchoredPosition.x).ToArray();
         int Owned(int pieceId) => Enumerable.Range(0, state.Cells.Count).Count(cell => state.Cells[cell] == pieceId &&
             rules.CellStates[state.States[cell]].CanSubmitOrder) + state.Backpack.Count(piece => piece == pieceId);
         // 两个需求项是同一种棋子时，数量合起来算。
-        bool Ready(int index) => rules.Orders[orderIds[index]].Requirements.GroupBy(need => need.PieceId)
+        bool Ready(int index) => CurrentOrder(session, orderIds[index]).Requirements.GroupBy(need => need.PieceId)
             .All(need => Owned(need.Key) >= need.Sum(item => item.Count));
         Assert.That(cards.Select(card => card.name), Is.EqualTo(pending.OrderBy(index => Ready(index) ? 0 : 1)
             .ThenBy(index => index).Select(index => $"MergeOrder{index}")), "订单卡的数量与顺序");
         foreach (int index in pending)
         {
-            var order = rules.Orders[orderIds[index]];
+            var order = CurrentOrder(session, orderIds[index]);
             var card = cards.Single(item => item.name == $"MergeOrder{index}");
             Assert.That(Find(card.gameObject, "m_btnDeliver").activeSelf, Is.EqualTo(Ready(index)), $"订单 {order.Id} 的交付按钮");
             var needs = OrderSlots(card.gameObject, "m_itemRequirement");
@@ -2565,7 +2572,7 @@ public sealed partial class OfflineMergeBoardTests
         var orderIds = rules.Days[state.Day - 1].OrderIds;
         foreach (var card in OrderCards())
         {
-            var order = rules.Orders[orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]];
+            var order = CurrentOrder(session, orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]);
             if (!Icons(card.gameObject, "m_itemRequirement", "m_btnIcon")
                     .SequenceEqual(order.Requirements.Select(need => TbMergePieceConfig.DataMap[need.PieceId].Icon)) ||
                 !Icons(card.gameObject, "m_itemReward", "m_imgIcon").SequenceEqual(order.Rewards.Select(RewardIcon)))

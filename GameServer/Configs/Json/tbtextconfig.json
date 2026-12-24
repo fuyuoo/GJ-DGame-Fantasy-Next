@@ -3204,10 +3204,10 @@
   },
   {
     "ID": 51000015,
-    "ArgNum": 0,
+    "ArgNum": 1,
     "Content": [
-      "此棋子未解锁，可立即解锁",
-      "This item is locked. Unlock it now."
+      "戳破得{0}金币，用钻石买棋子",
+      "Pop for {0} coins, or buy the piece with diamonds."
     ]
   },
   {
@@ -3814,8 +3814,8 @@
     "ID": 51000241,
     "ArgNum": 0,
     "Content": [
-      "原格的棋子会变成金币棋子，收取后金币才会到账。",
-      "A coin piece will replace this one on the same tile. Collect it to add coins to your balance."
+      "气泡和里面的棋子会消失，金币立即到账。",
+      "The bubble and its piece will disappear. You get the coins right away."
     ]
   },
   {

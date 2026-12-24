@@ -232,6 +232,62 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(BubbleActive(right), Is.True);
     }
 
+    /// <summary>
+    /// 受控配置戳破得 7 金币：选中气泡时的底部说明和确认弹窗都写 7，弹窗另有金币图标、不压住气泡，中英文都不截断；
+    /// 确认后格子为空、金币加 7。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator BubblePopupShowsTheGoldResult() => Run(OnPointerBoard(BubbleGoldResult, (production, tables) =>
+    {
+        ArrangePointerBoard(production, tables);
+        var defaults = production.Settings;
+        tables.Settings = BagSettings(defaults, defaults.BackpackInitialSlots, defaults.BackpackMaxSlots, defaults.InitialDiamond,
+            popGold: POPUP_GOLD);
+    }));
+
+    private const int POPUP_GOLD = 7;
+
+    private static IEnumerator BubbleGoldResult(IMergeBoardSession session)
+    {
+        int cell = session.State.States.ToList().IndexOf(CellState.Empty);
+        yield return PutBubble(session, cell);
+        int gold = session.State.Gold;
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        try
+        {
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                // 换语言不重算信息栏：重新选中。
+                yield return Tap(session.State.States.ToList().IndexOf(CellState.Empty));
+                yield return Tap(cell);
+                var feedback = Find("m_textFeedback").GetComponent<Text>();
+                Assert.That(feedback.text, Is.EqualTo(G.R(Texts.Bubble, POPUP_GOLD)).And.Contains("7"), "底部说明写明金币数");
+                yield return CaptureSettled($"bubble-info-{locale}");
+                Assert.That(feedback.cachedTextGenerator.characterCountVisible, Is.GreaterThanOrEqualTo(feedback.text.Length), $"底部说明截断 {locale}");
+
+                yield return ClickDetailButton(Find("m_btnPopBubble"));
+                yield return CaptureSettled($"bubble-gold-{locale}");
+                var icon = Find("m_imgBubbleGold");
+                Assert.That(EnabledGraphic<Image>(icon).sprite.name, Is.EqualTo(TbMergeResourceConfig.DataMap[MergeRewardType.Gold].Icon));
+                Assert.That(EnabledGraphic<Text>(Find("m_textBubbleGold")).text, Is.EqualTo("+7"));
+                Assert.That(LoginControlBounds(icon).xMin, Is.GreaterThanOrEqualTo(LoginControlBounds(Find("i_s_BubbleReward01")).xMax), "金币不压住气泡");
+                if (locale == LocalAreaType.CN)
+                    yield return ClickDetailButton(Find("m_btnCancelBubble"));
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+        yield return ClickDetailButton(Find("m_btnConfirmBubble"));
+        yield return WaitForPresentation(session);
+        Assert.That(session.State.States[cell], Is.EqualTo(CellState.Empty));
+        Assert.That(session.State.Gold, Is.EqualTo(gold + POPUP_GOLD));
+        Assert.That(IconName(cell), Is.Null, "格子腾空");
+        AssertTopBar(session.State);
+    }
+
     // 独立打开弹窗，用真实棋盘提供两种预览图。确认是否提交及目标失效由棋盘页另验。
     [UnityTest]
     public IEnumerator BubblePopupShowsTheTargetAndCancels() => Run(OnDetailBoard(BubblePopupPreview));
@@ -247,7 +303,7 @@ public sealed partial class OfflineMergeBoardTests
                 GameModule.LocalizationModule.SetLanguage(locale);
                 var icon = CellNode(cell, "m_imgPiece").GetComponent<Image>().sprite;
                 Assert.That(icon, Is.Not.Null);
-                MergeBubblePopupUI.Open(icon, _ => Assert.Fail("取消时不能确认"), () => cancelled++);
+                MergeBubblePopupUI.Open(icon, icon, 1, _ => Assert.Fail("取消时不能确认"),() => cancelled++);
                 yield return WaitFor(() => Exists("m_btnCancelBubble"), "弹出气泡确认");
                 yield return CaptureSettled($"bubble-popup-{locale}");
 
@@ -293,7 +349,7 @@ public sealed partial class OfflineMergeBoardTests
         var ui = GameModule.UIModule;
         IEnumerator Open()
         {
-            MergeBubblePopupUI.Open(icon, confirmations.Add, () => cancelled++);
+            MergeBubblePopupUI.Open(icon, icon, 1, confirmations.Add, () => cancelled++);
             yield return WaitFor(() => Exists("m_btnConfirmBubble"), "打开弹窗");
             Assert.That(Exists("m_goBubbleCheck"), Is.False, "不继承上一次的勾选");
             yield return ClickDetailButton(Find("m_toggleBubbleSkip"));
@@ -360,7 +416,7 @@ public sealed partial class OfflineMergeBoardTests
         try
         {
             var icon = CellNode(emitter, "m_imgPiece").GetComponent<Image>().sprite;
-            MergeBubblePopupUI.Open(icon, _ => Assert.Fail("遮罩不能确认"), () => { });
+            MergeBubblePopupUI.Open(icon, icon, 1, _ => Assert.Fail("遮罩不能确认"), () => { });
             yield return WaitFor(() => Exists("m_btnCancelBubble"), "弹窗开启");
             var popup = Find(nameof(MergeBubblePopupUI));
             var countdown = Shown("m_textStaminaCountdown");

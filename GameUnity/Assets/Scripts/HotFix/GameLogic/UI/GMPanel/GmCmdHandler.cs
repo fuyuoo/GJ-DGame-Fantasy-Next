@@ -76,22 +76,20 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// merge_put_orders：按当天订单顺序，在空格上摆出未交付订单还缺的棋子，每个一条 merge_put 指令；空格用完即停，交付后可再执行。
+        /// merge_put_orders：按订单顺序，在空格上摆出在场订单还缺的棋子（候场订单的不摆），每个一条 merge_put 指令；空格用完即停，交付后可再执行。
         /// 用来在触屏设备上走完一天并领取日奖励。
         /// </summary>
         private void PutOrderPieces(List<string> parameters)
         {
             var session = OpenBoardSession();
             var state = session?.State;
-            if (state == null || state.Day > session.Rules.Days.Count)
+            if (state == null)
                 return;
 
             var orderIds = session.Rules.Days[state.Day - 1].OrderIds;
-            for (int index = 0; index < orderIds.Count; index++)
+            foreach (int index in MergeOrders.Active(session.Rules, state))
             {
-                if (session.State.OrderDone[index])
-                    continue;
-                var needs = session.Rules.Orders[orderIds[index]].Requirements;
+                var needs = MergeOrders.Needs(session.Rules, state, orderIds[index]);
                 var owned = MergeGame.OrderProgress(session.Rules, session.State, orderIds[index]).Owned;
                 for (int i = 0; i < needs.Count; i++)
                 {

@@ -39,6 +39,8 @@ internal static class ControlledRules
     public const int StageProductChain = 21;
     public const int StageProduct = 70;
     public const int StageProductTop = 71;
+    /// <summary>道具棋子，自成一链。</summary>
+    public const int Tool = 80;
     public const string GoldResourceText = "detail13";
     /// <summary>货架棋子 45 在链 15 的第 2 级；第 1 级 46 不可售（商城价 0），不在兜底池里。</summary>
     public const int ShelfChainTop = 45;
@@ -72,11 +74,11 @@ internal static class ControlledRules
     /// <param name="backpackMaxSlots">背包上限；超出初始 1 格的每一格都要在 <see cref="Build"/> 的扩容表里有价格。</param>
     public static MergeSettings Settings(int initialStamina = StaminaMax, int staminaRecoverSeconds = 120,
         int backpackMaxSlots = 1, int initialDiamond = 100, int autoEmitterStaminaCost = 0,
-        OpeningMerge[]? openingMerges = null) =>
+        OpeningMerge[]? openingMerges = null, int activeOrderLimit = 5, int orderGold = 1) =>
         new(staminaMax: StaminaMax, staminaRecoverSeconds: staminaRecoverSeconds, emitterStaminaCost: EmitterStaminaCost,
             autoEmitterStaminaCost: autoEmitterStaminaCost, initialStamina: initialStamina, initialGold: 100, initialDiamond: initialDiamond,
             skipChargePrices: [SkipPrice], skipChargeMinPrice: 1, backpackInitialSlots: 1, backpackMaxSlots: backpackMaxSlots, commandTimeToleranceSeconds: 10,
-            activeOrderLimit: 5, orderGoldPerLevelOne: 1, bubblePopGold: PopGold,openingMerges: openingMerges ?? [], firstEmission: null);
+            activeOrderLimit: activeOrderLimit, orderGoldPerLevelOne: orderGold, bubblePopGold: PopGold, openingMerges: openingMerges ?? [], firstEmission: null);
 
     /// <summary>货架棋子 40–45：互不相关的单级产品，商城钻石价依次 2、4、7、15、29、58（同正式兜底池 302–307），只用作货架的兜底池。</summary>
     public static readonly int[] ShelfPool = [40, 41, 42, 43, 44, 45];
@@ -186,7 +188,10 @@ internal static class ControlledRules
                 StageEmitter(FirstStageEmitter, 4, ProducingEmitter, Plain),
                 StageEmitter(ProducingEmitter, 5, TopStageEmitter, StageProductTop, Plain, StageProduct, StageProductTop),
                 StageEmitter(TopStageEmitter, 6, 0, StageProduct),
-                Product(StageProduct, StageProductChain, 1, StageProductTop), Product(StageProductTop, StageProductChain, 2, 0)
+                Product(StageProduct, StageProductChain, 1, StageProductTop), Product(StageProductTop, StageProductChain, 2, 0),
+                new MergePiece(id: Tool, kind: PieceKind.Tool, resourceType: null, level: 1, chainId: 22, mergeResultId: 0,
+                    resourceValue: 0, bubbleReleasePrice: 0, disposal: PieceDisposal.None, sellPrice: 0, shopDiamondPrice: 0,
+                    afterMergeDrops: [], emitter: null)
             ],
             // 开关与正式格子状态表相同。列序：移动、合成、激活、处置、入包、拖起、作为目标、交付。
             CellStates =

@@ -17,7 +17,8 @@ internal static class ProductionCases
 
     private const int RewardCell = 0, First = 3, EmitterCell = 4, Second = 5, RewardStamina = 5;
     private const string TextCharging = "#51000018";
-    private const string TextBubble = "#51000015";
+    // 参数是杂项表的戳破金币 PopGold。
+    private const string TextBubble = "#51000015(4)";
 
     private static Board ProductionBoard() => new(Build(3, "9R 9N 9N 0E 20N 0E 9N 9N 9N",
         rewards: new() { [RewardCell] = [new(RewardType.Stamina, 0, RewardStamina), new(RewardType.Piece, Produced, 1)] }));
@@ -109,7 +110,7 @@ internal static class ProductionCases
         board.Logic.Tap(Second);
         Check.True(data.CanPopBubble, "选中的气泡显示戳破按钮");
         Check.Equal(ReleasePrice, data.ReleasePrice, "钻石释放按钮的价格");
-        Check.Equal(TextBubble, data.Description, "气泡的说明是固定文案");
+        Check.Equal(TextBubble, data.Description, "气泡的说明写明戳破得到的金币");
         board.Logic.ReleaseBubble();
         var released = board.Session.State;
         Check.Equal(CellState.Normal, released.States[Second], "逻辑立即释放");

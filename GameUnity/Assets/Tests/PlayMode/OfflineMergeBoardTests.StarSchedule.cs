@@ -52,7 +52,7 @@ public sealed partial class OfflineMergeBoardTests
         DeliverOrders(session, stop == ForwardStop.LastOrder ? orders.Count - 1 : orders.Count);
         if (stop != ForwardStop.LastOrder)
             return;
-        var last = rules.Orders[orders[orders.Count - 1]];
+        var last = CurrentOrder(session, orders[orders.Count - 1]);
         MakeRoom(session, last);
         Assert.That(session.State.OrderDone[orders.Count - 1], Is.False, "腾空格时没有交掉最后一单");
         PutOrderPieces(session, last);
@@ -64,7 +64,7 @@ public sealed partial class OfflineMergeBoardTests
         var ids = session.Rules.Days[session.State.Day - 1].OrderIds;
         for (int i = 0; i < count; i++)
         {
-            var order = session.Rules.Orders[ids[i]];
+            var order = CurrentOrder(session, ids[i]);
             if (!session.State.OrderDone[i])
                 MakeRoom(session, order);
             if (session.State.OrderDone[i])

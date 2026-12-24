@@ -620,7 +620,8 @@ namespace GameLogic
             m_bubble = request;
             if (request != null)
             {
-                MergeBubblePopupUI.Open(m_icons.Get(MergeIcons.Piece(request.Piece)), request.Confirm, request.Cancel);
+                MergeBubblePopupUI.Open(m_icons.Get(MergeIcons.Piece(request.Piece)), m_icons.Get(MergeIcons.Resource(RewardType.Gold).Icon),
+                    m_viewLogic.Session.Rules.Settings.BubblePopGold, request.Confirm, request.Cancel);
                 // 同步加载失败时框架直接移除窗口，OnCreate 还没接到取消回调。
                 if (GameModule.UIModule.GetWindow<MergeBubblePopupUI>() == null)
                     request.Cancel();

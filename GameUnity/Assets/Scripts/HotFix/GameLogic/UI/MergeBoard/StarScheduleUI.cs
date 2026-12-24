@@ -294,14 +294,15 @@ namespace GameLogic
             Option(m_btnTone2, m_textTone2, 2);
             var ids = Session.Rules.Days[m_day - 1].OrderIds;
             var looks = new[] { m_imgLook0, m_imgLook1, m_imgLook2, m_imgLook3 };
+            int lookCount = Math.Min(looks.Length, ids.Count);
             for (int i = 0; i < looks.Length; i++)
             {
                 var piece = looks[i];
-                piece.gameObject.SetActive((backstage || stage is Stage.Closet or Stage.Shop) && i < ids.Count);
+                piece.gameObject.SetActive((backstage || stage is Stage.Closet or Stage.Shop) && i < lookCount);
                 if (piece.gameObject.activeSelf)
                 {
-                    piece.rectTransform.anchoredPosition = new Vector2((i - (ids.Count - 1) * .5f) * 165, -630);
-                    piece.sprite = m_assets.Get(MergeIcons.Piece(Session.Rules.Orders[ids[i]].Requirements[0].PieceId));
+                    piece.rectTransform.anchoredPosition = new Vector2((i - (lookCount - 1) * .5f) * 165, -630);
+                    piece.sprite = m_assets.Get(MergeIcons.Piece(MergeOrders.Needs(Session.Rules, Session.State, ids[i])[0].PieceId));
                 }
             }
             void Prize(Image icon, Text count, int i)

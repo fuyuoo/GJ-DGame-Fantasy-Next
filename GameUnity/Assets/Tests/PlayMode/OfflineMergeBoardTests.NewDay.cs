@@ -103,6 +103,9 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return OnOrderRulesBoard(PausingDuringTheNewDayPopupSteps);
         yield return OnOrderRulesBoard(ClosingTheBoardDuringTheNewDayPopupSteps);
+        // 前两段刚用过弹窗预制体，资源池默认留 60 秒（或满 64 个才提前淘汰），再请求会当帧加载完，“还在加载”就不成立：先卸掉它。
+        GameModule.ResourceModule.UnloadUnusedAssets();
+        yield return Frames(10);
         yield return OnOrderRulesBoard(PausingWhileTheNewDayPopupLoadsSteps);
     }
 

@@ -25,8 +25,6 @@ namespace GameLogic
         public bool AllDaysCompleted { get; private set; }
         /// <summary>领取日奖励后整条领取表现还没播完（换天还没生效）：整个棋盘不可操作。</summary>
         public bool Modal { get; set; }
-        /// <summary>新一天的订单刚装入，下一次刷新播放入场。</summary>
-        public bool OrdersEntering { get; set; }
 
         /// <summary>界面上这一格显示的就是逻辑状态里的棋子（没有等待落地的表现）。</summary>
         public bool ShowsLogic(IMergeQuery logic, int cell) =>
@@ -97,7 +95,6 @@ namespace GameLogic
                 Done = new bool[rules.Days[Day - 1].OrderIds.Count];
                 DayRewardReady = false;
                 Modal = false;
-                OrdersEntering = true;
             }
             else if (item.Kind == MergeEventKind.AllDaysCompleted)
             {

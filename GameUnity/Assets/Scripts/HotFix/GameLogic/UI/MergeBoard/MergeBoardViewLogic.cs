@@ -164,6 +164,8 @@ namespace GameLogic
         private HashSet<int> m_lockedOrders = new();
         private HashSet<int> m_nextLockedOrders = new();
         private bool m_ordersRegistered;
+        // 上一次整体重算时订单栏里的订单 ID，新出现的播放入场；打开页面和跳到终态后为空，那次重算只登记。
+        private HashSet<int> m_barOrders;
         // 各订单最近一次按逻辑状态算出的已有数量和是否凑齐，整段表现推迟可交付反馈期间照它显示。
         private readonly Dictionary<int, (IReadOnlyList<int> Owned, bool Complete)> m_orderProgress = new();
         // 合成链详情页的返回栈、内容与链卡直购状态；开着时随每次整体重算重填，提交结果与入仓落地经它核销。
@@ -267,8 +269,6 @@ namespace GameLogic
             data.CanInteract = CanInteract;
             data.CanRetry = m_session.CanRetry;
             ShowProgress(data);
-            data.OrdersEntering = m_shown.OrdersEntering;
-            m_shown.OrdersEntering = false;
             ShowOrders(data, now);
             var rules = m_session.Rules;
             var settings = rules.Settings;
@@ -559,8 +559,10 @@ namespace GameLogic
         public void Retry() => m_session.Retry();
 
         /// <summary>
-        /// 订单栏显示的是 <see cref="MergeBoardShownState.Done"/> 里还没完成的订单；已有数量和能否交付按最新逻辑状态算，
+        /// 订单栏显示的是按 <see cref="MergeBoardShownState.Done"/> 算出的在场订单，候场的不显示、不亮订单底板；
+        /// 交付的完成表现落地后才补位。需求、已有数量和能否交付按最新逻辑状态算，
         /// 所以棋子还在飞向格子时就能点交付，交付的表现排在那条表现后面。
+        /// 上一次重算时不在栏里的订单标“刚进入”，打开页面和跳到终态后的第一次重算只登记不标。
         /// 可交付而上一次重算时既不可交付也没交付（或不在当天订单里）的订单标“刚变为可交付”，打开页面后第一次有状态的重算只登记不标。
         /// 锁定而上一次重算时没锁定的订单标“交付刚被接受”：交付指令入队的那次重算，跳到终态会丢掉表现任务，不会再标。
         /// 整段表现推迟可交付反馈期间，已有数量和是否凑齐停在它提交前的值，订单底板与排序随之不变，结束后的重算才标“刚变为可交付”。
@@ -572,17 +574,19 @@ namespace GameLogic
             var done = m_shown.Done;
             // 换天的表现还没落地时，栏里是前一天的订单，逻辑状态已经是新一天：这时不再统计。
             bool current = now.Day == m_shown.Day;
+            // 已交付的单（完成动画在播或已离栏）也留在门禁里：交付表现中途恢复到交付前时不重标。
             for (int index = 0; index < done.Length; index++)
             {
-                var order = rules.Orders[orderIds[index]];
-                // 已交付的单（完成动画在播或已离栏）也留在门禁里：交付表现中途恢复到交付前时不重标。
                 if (done[index])
-                {
-                    m_nextDeliverableOrders.Add(order.Id);
-                    continue;
-                }
-
-                IReadOnlyList<int> owned = new int[order.Requirements.Count];
+                    m_nextDeliverableOrders.Add(orderIds[index]);
+            }
+            var bar = new HashSet<int>();
+            foreach (int index in MergeOrders.Active(rules, m_shown.Day, done))
+            {
+                var order = rules.Orders[orderIds[index]];
+                bar.Add(order.Id);
+                var needs = MergeOrders.Needs(rules, now, order.Id);
+                IReadOnlyList<int> owned = new int[needs.Count];
                 bool complete = false;
                 if (current && m_queue.DelaysDeliverable)
                 {
@@ -606,7 +610,7 @@ namespace GameLogic
                 if (locked)
                     m_nextLockedOrders.Add(order.Id);
                 var badge = complete ? MergeOrderBadge.Ready : MergeOrderBadge.Needed;
-                foreach (var need in order.Requirements)
+                foreach (var need in needs)
                 {
                     for (int cell = 0; !locked && cell < m_shown.Pieces.Length; cell++)
                     {
@@ -616,14 +620,20 @@ namespace GameLogic
                             data.OrderBadges[cell] = badge;
                     }
                 }
+                var rewards = new List<RewardEntry>();
+                int gold = MergeOrders.Gold(rules, now, order.Id);
+                if (gold > 0)
+                    rewards.Add(new RewardEntry(RewardType.Gold, 0, gold));
+                rewards.AddRange(order.Rewards);
                 data.Orders.Add(new MergeOrderViewData
                 {
                     Index = index,
                     OrderId = order.Id,
-                    Requirements = order.Requirements,
+                    Requirements = needs,
                     Owned = owned,
-                    ShopBadges = new bool[order.Requirements.Count],
-                    Rewards = order.Rewards,
+                    ShopBadges = new bool[needs.Count],
+                    Rewards = rewards,
+                    Entering = m_barOrders != null && !m_barOrders.Contains(order.Id),
                     Deliverable = deliverable,
                     BecameDeliverable = deliverable && m_ordersRegistered && !m_deliverableOrders.Contains(order.Id),
                     DeliveryAccepted = locked && m_ordersRegistered && !m_lockedOrders.Contains(order.Id),
@@ -634,6 +644,7 @@ namespace GameLogic
             m_nextDeliverableOrders.Clear();
             (m_lockedOrders, m_nextLockedOrders) = (m_nextLockedOrders, m_lockedOrders);
             m_nextLockedOrders.Clear();
+            m_barOrders = bar;
             m_ordersRegistered = true;
 
             // 可交付的排在前面，同类内保持当天订单序列。List.Sort 不稳定，用位置作第二键。
@@ -879,10 +890,10 @@ namespace GameLogic
         /// <summary>详情页入口可响应：有状态，不在换天或气泡确认模态，不在恢复中。</summary>
         private bool CanOpenDetail => CanBrowse && m_session.Status != EMergeSessionStatus.Recovering;
 
-        /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应时不打开。</summary>
+        /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应时不打开，道具棋子没有合成链、不打开。</summary>
         public void OpenDetail(int pieceId, MergeDetailContext context)
         {
-            if (!CanOpenDetail || !m_session.Rules.Pieces.ContainsKey(pieceId))
+            if (!CanOpenDetail || !m_session.Rules.Pieces.TryGetValue(pieceId, out var piece) || piece.Kind == PieceKind.Tool)
                 return;
 
             m_detail.Open(pieceId, context);
@@ -1187,7 +1198,7 @@ namespace GameLogic
             m_queue.Skip();
             m_detail.SkipToLatest();
             m_shown.Modal = false;
-            m_shown.OrdersEntering = false;
+            m_barOrders = null;
         }
 
         /// <summary>会话通知棋盘已变化：整体重算。联机提交后紧跟的那次，提交已经重算过、会话状态也没再变时跳过。</summary>
@@ -1290,9 +1301,10 @@ namespace GameLogic
                 default:
                     int piece = m_shown.Pieces[selected];
                     data.Title = m_texts.PieceName(piece);
-                    data.DetailPiece = piece;
-                    // 来源：气泡的说明是固定文案。
-                    data.Description = state == CellState.Bubble ? m_texts.Text(TEXT_BUBBLE) : m_texts.PieceDescription(piece);
+                    data.DetailPiece = m_session.Rules.Pieces[piece].Kind == PieceKind.Tool ? 0 : piece;
+                    data.Description = state == CellState.Bubble
+                        ? m_texts.Text(TEXT_BUBBLE, m_session.Rules.Settings.BubblePopGold)
+                        : m_texts.PieceDescription(piece);
                     break;
             }
         }
