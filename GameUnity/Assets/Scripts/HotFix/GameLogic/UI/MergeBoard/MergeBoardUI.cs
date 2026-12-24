@@ -512,10 +512,13 @@ namespace GameLogic
                 m_textBoardRetry.text = G.R(TEXT_RETRY);
         }
 
-        /// <summary>信息栏的标题、说明和按钮组显隐；引导有短句时只显示短句，它随引导出现和收起，不必等整体重算。</summary>
+        /// <summary>
+        /// 信息栏的标题、说明和按钮组显隐；引导有短句时只显示短句，选中棋子时可能只换掉说明。随引导出现和收起，不必等整体重算。
+        /// </summary>
         private void ShowInfoBar(MergeBoardViewData data)
         {
             m_guideNote = m_viewLogic.GuideNote;
+            m_guideSelectedNote = m_viewLogic.GuideSelectedNote;
             bool noted = m_guideNote != null;
             // 来源 InfoPart：气泡显示戳破和钻石释放，充能中的发射器显示跳过；价格写在按钮文字上面。
             // 普通棋子按处置方式显示出售或删除；刚处置完、没有选中时显示撤销。
@@ -526,7 +529,7 @@ namespace GameLogic
             m_btnPieceDetail.gameObject.SetActive(!noted && data.DetailPiece != 0);
             m_textInfoTitle.text = data.Title;
             m_textFeedback.gameObject.SetActive(!noted);
-            m_textFeedback.text = data.Description;
+            m_textFeedback.text = m_guideSelectedNote ?? data.Description;
             m_textGuideNote.gameObject.SetActive(noted);
             m_textGuideNote.text = m_guideNote;
         }

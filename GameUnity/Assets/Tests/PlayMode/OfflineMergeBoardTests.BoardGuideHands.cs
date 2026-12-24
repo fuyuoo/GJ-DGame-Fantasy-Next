@@ -19,7 +19,7 @@ public sealed partial class OfflineMergeBoardTests
     // 不看的那种手指等这么久，用例里等不到。
     private const float NEVER = 3600f;
     private const int NOTE_DEFAULT = 51000534, NOTE_SCHEDULE = 51000535, NOTE_DEPOT = 51000536, NOTE_FULL = 51000537,
-        NOTE_NEW_BAG = 51000538, NOTE_BRUSH_PAIR = 51000539, NOTE_POUCH = 51000540;
+        NOTE_NEW_BAG = 51000538, NOTE_BRUSH_PAIR = 51000539, NOTE_POUCH = 51000540, NOTE_READY = 51000541, NOTE_UPGRADE = 51000542;
 
     /// <summary>换掉两种手指的等待，其余照正式配置；棋盘页打开时读一次。</summary>
     private static IDisposable HandSeconds(float depot, params float[] emitter)

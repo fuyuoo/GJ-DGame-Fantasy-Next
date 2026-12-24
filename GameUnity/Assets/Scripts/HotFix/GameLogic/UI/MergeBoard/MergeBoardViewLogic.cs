@@ -236,6 +236,9 @@ namespace GameLogic
         public string GuideNote => GuideLine is { Note: { } note } line && string.IsNullOrEmpty(m_status) &&
             (line.NoteFirst || m_data.Selected < 0 && m_data.DetailPiece == 0) ? note : null;
 
+        /// <summary>引导显示时，选中棋子的说明换成这一句，标题和按钮不变（策划版 board.js:664）；不用换时为空。</summary>
+        public string GuideSelectedNote => string.IsNullOrEmpty(m_status) ? GuideLine?.SelectedNote : null;
+
         /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
         private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
 
@@ -423,7 +426,7 @@ namespace GameLogic
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
         /// 到达下一个变化点，或会话开始、不再同步得慢时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
         /// （见 <see cref="MergeAttractWatch.Check"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
-        /// 引导指定了一对（开局教学、第 2 天合手提衣箱）时只播那一对，其他对白或发射器手指显示时停播，
+        /// 对白或发射器手指显示时停播，只有第 2 天教合手提衣箱时播那一对；开局教学的对白没显示时也只播教学的一对；
         /// 临时奖励仓手指该出现时和它轮流，各占一个检查间隔。
         /// </summary>
         /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
@@ -449,14 +452,14 @@ namespace GameLogic
             m_guide?.Tick(deltaSeconds, settled: m_queue.Idle, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
                 m_railSliding, m_depotVisible, synced: m_session.PendingCount == 0);
 
-            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示不指定一对的对白或发射器手指。
-            var taught = m_guide?.AttractPair;
+            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示对白（教合手提衣箱的除外）或发射器手指。
             if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle &&
-                (taught != null || GuideLine is null or { Text: null, Hand: { Kind: MergeGuideTargetKind.Depot } }))
+                (m_guide is { AttractsWhileTalking: true } ||
+                 GuideLine is null or { Text: null, Hand: { Kind: MergeGuideTargetKind.Depot } }))
             {
                 if (m_attract.Advance(deltaSeconds, attractCheckInterval))
                 {
-                    if (taught is { } pair)
+                    if (m_guide?.AttractPair is { } pair)
                         m_attract.PlayOnly(m_session.Project(), pair.From, pair.To);
                     else if (m_attract.Playing && m_guide is { DepotHandDue: true })
                         m_attract.Stop(false);

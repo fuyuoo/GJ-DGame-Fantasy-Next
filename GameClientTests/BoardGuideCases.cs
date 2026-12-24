@@ -583,17 +583,26 @@ internal static class BoardGuideCases
             "这串操作走到了交单");
     }
 
-    /// <summary>开局教学期间按原间隔只播教学的那一对，即使别处有优先组合；其他引导显示时停播；没有引导后恢复轮播。</summary>
+    /// <summary>
+    /// 开局教学的对白显示时合成吸引停播，收起时（如盖着弹窗）按原间隔只播教学的那一对，即使别处有优先组合；其他引导显示时停播；没有引导后恢复轮播。
+    /// </summary>
     private static void BoardGuideAttractsOnlyTheTaughtPairOrNothing()
     {
         const float interval = 2;
         var board = Open("61N 61N 13H 13N 0E 5N 5N 0E 0E 0E");
         board.AttractInterval = interval;
+        board.Tick(3, interval);
+        Check.Equal(0, board.View.Attracts.Count, "开局教学显示时停播");
+        board.OverlayOpen = true;
+        board.Tick();
         board.Tick((int)(interval / Step) - 1, Step);
         Check.Equal(0, board.View.Attracts.Count, "不满一个间隔不播");
         board.Tick(1, Step);
         board.Tick(1, interval);
-        Check.Sequence([(0, 1), (0, 1)], board.View.Attracts, "只播教学的一对");
+        Check.Sequence([(0, 1), (0, 1)], board.View.Attracts, "对白收起时只播教学的一对");
+        board.OverlayOpen = false;
+        board.Tick(2);
+        Check.Equal(1, board.View.AttractStops, "对白再出现时停下");
 
         Merge(board, (0, 1));
         AssertSays(board, "G8", 51000517, 51000518, "开局教学之后", Cell(5), Cell(6));
@@ -1431,7 +1440,7 @@ internal static class BoardGuideCases
 
     /// <summary>
     /// 引导显示时信息栏换成对应的短句；选中棋子、撤销提示、会话状态优先，只有新包袋那一句盖过选中。
-    /// 只有手指、引导收起或关掉时照旧。
+    /// 选中着时，指着订单的句子把有订单底板的棋子说明换成已备齐，教合衣箱的句子换掉手提衣箱的说明。只有手指、引导收起或关掉时照旧。
     /// </summary>
     private static void BoardGuideInfoBarFollowsTheLine()
     {
@@ -1494,6 +1503,36 @@ internal static class BoardGuideCases
         makeup.Logic.OpenDetail(6, MergeDetailContext.Order);
         makeup.Logic.CloseDetail();
         AssertNote(makeup, $"#51000539(name{Middle})", "合刷子");
+
+        void AssertSelected(Board target, int cell, string? note, string what)
+        {
+            target.Logic.Tap(cell);
+            AssertNote(target, null, $"{what}：没有短句");
+            Check.Equal(cell, target.View.Data.Selected, $"{what}：选中了");
+            Check.Equal(note, target.Logic.GuideSelectedNote, what);
+        }
+
+        const string ready = "#51000541";
+        var deliver = Open("6N 9N 6H 0E 0E");
+        AssertNote(deliver, usual, "交付");
+        Check.Equal(null, deliver.Logic.GuideSelectedNote, "没有选中");
+        AssertSelected(deliver, 0, ready, "订单要的棋子");
+        deliver.OverlayOpen = true;
+        deliver.Tick();
+        Check.Equal(null, deliver.Logic.GuideSelectedNote, "引导收起时照旧");
+        deliver.OverlayOpen = false;
+        AssertSelected(deliver, 1, null, "没有订单要的棋子");
+        AssertSelected(deliver, 2, null, "盖着的棋子");
+        var wanted = OnDay(4, LaterDays("0E 9N 0E 0E 0E"));
+        Put(wanted, 0, 8);
+        AssertSelected(wanted, 0, ready, "第 4 天看订单时，别的订单要的棋子");
+        AssertSelected(wanted, 1, null, "第 4 天看订单时，没有订单要的棋子");
+
+        var upgrade = OnDay(2, LaterDays("65N 65N 9N 0E 0E"), SecondDayGuide());
+        AssertSelected(upgrade, 0, "#51000542(name66)", "合衣箱时选中手提衣箱");
+        AssertSelected(upgrade, 2, null, "合衣箱时选中别的");
+        AssertSelected(OnDay(2, LaterDays("64N 64N 65N 0E 0E"), SecondDayGuide()), 2, "#51000542(name66)", "合收纳盒时选中手提衣箱");
+        AssertSelected(Open("5N 5N 64N 0E 0E"), 2, null, "合帽子时选中手提衣箱");
 
         var hand = WithHands(OneEmitter());
         SecondsToHand(hand, "只有手指");

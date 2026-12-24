@@ -58,6 +58,8 @@ namespace GameLogic
         public string Note;
         /// <summary>信息栏有选中的棋子或撤销提示时也换成 <see cref="Note"/>。</summary>
         public bool NoteFirst;
+        /// <summary>选中着棋子时信息栏换成的说明，已取好的本地化文本；不用换时为空。</summary>
+        public string SelectedNote;
         /// <summary>目标在订单栏里时，玩家滑走后停手一阵再滑回来；否则只在这句刚出现时滑一次。</summary>
         public bool KeepsInView;
 

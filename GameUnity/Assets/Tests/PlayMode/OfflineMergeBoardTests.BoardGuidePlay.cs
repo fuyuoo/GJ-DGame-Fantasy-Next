@@ -440,6 +440,11 @@ public sealed partial class OfflineMergeBoardTests
         PutOrderPieces(session, session.Rules.Orders[orders[0]]);
         yield return Check("4-deliver", SAY_DELIVER, 1,
             Find(OrderCards().First(card => card.name == "MergeOrder0").gameObject, "m_btnDeliver"));
+        int wanted = session.State.Cells.ToList().IndexOf(session.Rules.Orders[orders[0]].Requirements[0].PieceId);
+        yield return Tap(wanted);
+        AssertNoNote(G.R(NOTE_READY), "选中订单要的棋子");
+        yield return CaptureTarget(target, $"{target.name}-4-ready");
+        yield return Tap(TEACH_FIRST);
         Submit(session, MergeCommand.DeliverOrder(orders[0]), "交第一单");
         yield return Check("5-first-order", SAY_FIRST_ORDER, 1, Find("m_goProgressCard"));
         FastForwardTo(session, 1, ForwardStop.AllOrders);

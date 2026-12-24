@@ -93,6 +93,9 @@ namespace GameLogic
         private const int NOTE_NEW_BAG = 51000538;
         private const int NOTE_BRUSH_PAIR = 51000539;
         private const int NOTE_POUCH = 51000540;
+        // 选中着棋子时换成的说明。
+        private const int NOTE_READY = 51000541;
+        private const int NOTE_UPGRADE = 51000542;
         // 开局三步的对白，顺序同 MergeGuideParameters.OpeningPieceIds。
         private static readonly (int Lead, int Text)[] s_openingTexts =
             { (51000481, 51000482), (51000483, 51000484), (51000485, 51000486) };
@@ -175,8 +178,11 @@ namespace GameLogic
         /// </summary>
         public (int From, int To)? Opening { get; private set; }
 
-        /// <summary>合成吸引只播这一对：开局教学的，或第 2 天要合的两台手提衣箱；为空时引导不指定。</summary>
+        /// <summary>合成吸引播的话只播这一对：开局教学的，或第 2 天要合的两台手提衣箱；为空时引导不指定。</summary>
         public (int From, int To)? AttractPair => Opening ?? m_upgrade;
+
+        /// <summary>对白显示时合成吸引照样播：只有教合两台手提衣箱这一句（策划版 emitterPair）。</summary>
+        public bool AttractsWhileTalking => m_upgrade != null;
 
         /// <summary>临时奖励仓手指该出现了，只差合成吸引让开：两者轮流，不同时动（策划版 depotHintHand 的 pull）。</summary>
         public bool DepotHandDue => HandsFree && m_handDepot && m_depotVisible && m_rest >= m_parameters.DepotHandIdleSeconds;
@@ -509,8 +515,8 @@ namespace GameLogic
                 return null;
             if (!Records.Has(MergeGuideFact.SawMakeupOrder))
             {
-                return WithHand(Say("G4", new Phrase(TEXT_MAKEUP_ORDER_LEAD, order.Requirements[0].PieceId), TEXT_MAKEUP_ORDER,
-                    cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Order, order.OrderId)));
+                return MarkReserved(WithHand(Say("G4", new Phrase(TEXT_MAKEUP_ORDER_LEAD, order.Requirements[0].PieceId), TEXT_MAKEUP_ORDER,
+                    cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Order, order.OrderId))));
             }
 
             var brushes = m_parameters.BrushPieceIds;
@@ -549,8 +555,16 @@ namespace GameLogic
                 return null;
 
             var order = m_data.Orders.Find(item => item.Deliverable);
-            return order == null ? null : Say("G5", TEXT_DELIVER_LEAD, TEXT_DELIVER, cheer: true, arrow: false,
-                new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, order.OrderId));
+            return order == null ? null : MarkReserved(Say("G5", TEXT_DELIVER_LEAD, TEXT_DELIVER, cheer: true, arrow: false,
+                new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, order.OrderId)));
+        }
+
+        // 指着订单时，选中的棋子有订单底板就说明它已备齐（策划版 board.js:664）。
+        private MergeGuideLine MarkReserved(MergeGuideLine line)
+        {
+            if (m_data.Selected >= 0 && m_data.OrderBadges[m_data.Selected] != MergeOrderBadge.None)
+                line.SelectedNote = m_texts.Text(NOTE_READY);
+            return line;
         }
 
         // G6：棋盘满、背包有空位，还没用过背包；当天被满盘拒绝过、停手够久或没有可合成的一对（订单标出的格子不算）。
@@ -628,10 +642,14 @@ namespace GameLogic
                 FindPair(ClothingBox, m_parameters.SuitcaseId) is not { } pair)
                 return null;
 
-            if (m_now.Cells[pair.From] == ClothingBox)
-                return SayPair("G11", TEXT_BOX_LEAD, TEXT_BOX, pair);
-            m_upgrade = pair;
-            return SayPair("G11", TEXT_UPGRADE_LEAD, TEXT_UPGRADE, pair);
+            bool boxes = m_now.Cells[pair.From] == ClothingBox;
+            var line = boxes ? SayPair("G11", TEXT_BOX_LEAD, TEXT_BOX, pair) : SayPair("G11", TEXT_UPGRADE_LEAD, TEXT_UPGRADE, pair);
+            if (!boxes)
+                m_upgrade = pair;
+            // 选中着任意一台手提衣箱，气泡里的除外。
+            if (m_data.Selected >= 0 && !m_data.CanPopBubble && m_data.DetailPiece == m_parameters.SuitcaseId)
+                line.SelectedNote = m_texts.Text(NOTE_UPGRADE, m_texts.PieceName(m_parameters.DoubleSuitcaseId));
+            return line;
         }
 
         // G12：第 2 天还没有双层衣箱，临时奖励仓里有收纳盒，棋盘放得下。

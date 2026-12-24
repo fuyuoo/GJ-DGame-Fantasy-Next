@@ -4563,6 +4563,22 @@
     ]
   },
   {
+    "ID": 51000541,
+    "ArgNum": 0,
+    "Content": [
+      "订单已备齐",
+      "Ready for an order"
+    ]
+  },
+  {
+    "ID": 51000542,
+    "ArgNum": 1,
+    "Content": [
+      "拖动合成{0}",
+      "Drag to merge into {0}"
+    ]
+  },
+  {
     "ID": 51000600,
     "ArgNum": 0,
     "Content": [

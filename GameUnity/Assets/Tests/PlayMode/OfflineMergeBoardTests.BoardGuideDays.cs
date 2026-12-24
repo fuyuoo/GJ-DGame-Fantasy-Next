@@ -76,6 +76,9 @@ public sealed partial class OfflineMergeBoardTests
         yield return CheckSaid(target, "2-box", G.R(SAY_UPGRADE_BOX), 2, CellAt(taken), CellAt(box));
         Submit(session, MergeCommand.Drag(taken, box), "合收纳盒");
         yield return CheckSaid(target, "3-suitcase", G.R(SAY_UPGRADE), 2, CellAt(box), CellAt(suitcase));
+        // 刚合出的衣箱选中着：标题照旧，只换说明。
+        AssertNoNote(TextOf(NOTE_UPGRADE, GUIDE_DOUBLE_ID), "合衣箱");
+        Assert.That(Exists("m_goInfoTitle"), Is.True, "合衣箱：标题照旧");
         Submit(session, MergeCommand.Drag(box, suitcase), "合衣箱");
         yield return CheckSaid(target, "4-double", G.R(SAY_DOUBLE), 1, CellAt(suitcase));
         // 照玩家的操作先选中再点：衣箱选中着，信息栏仍换成新包袋的短句。

@@ -17,8 +17,8 @@ namespace GameLogic
         private readonly MergeGuideRail m_guideRail = new();
         // 画面任意处按着；这次按在订单栏上。
         private bool m_pointerDown, m_railPressed;
-        // 信息栏里引导的短句，没有时为空。
-        private string m_guideNote;
+        // 信息栏里引导的短句，和选中棋子时换成的说明；没有时为空。
+        private string m_guideNote, m_guideSelectedNote;
 
         /// <summary>启用棋盘引导并记下玩家做过的事；性能记录的临时棋盘不启用。</summary>
         protected virtual bool Guided => true;
@@ -61,7 +61,7 @@ namespace GameLogic
             // 没有新的一句时不碰画面部件：引导关着或没有启用时从不创建它。
             if (m_viewLogic.GuideLine != m_guideLine)
                 ShowGuide(m_guideLine = m_viewLogic.GuideLine);
-            if (m_viewLogic.GuideNote != m_guideNote)
+            if (m_viewLogic.GuideNote != m_guideNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote)
                 ShowInfoBar(m_viewData);
             if (m_guide == null)
                 return;
