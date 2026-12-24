@@ -32,6 +32,11 @@ namespace DGame.Tests
             {
                 MergeShotStage.Shop, MergeShotStage.Fitting, MergeShotStage.Bottle, MergeShotStage.Mist, MergeShotStage.Campaign
             },
+            [MergeScheduleTemplate.FanMeeting] = new[]
+            {
+                MergeShotStage.Welcome, MergeShotStage.Sign, MergeShotStage.Pen, MergeShotStage.Flower, MergeShotStage.Selfie,
+                MergeShotStage.Stage
+            },
         };
 
         // 首演按选项给灯海着色，品牌日按选项试色，两者都逐项取 Tones、Lights 与选色音效。
@@ -86,6 +91,34 @@ namespace DGame.Tests
             }));
         }
 
+        [Test]
+        public void StarScheduleConfigReportsEachMissingFanMeetingShot()
+        {
+            foreach (var stage in RequiredStages[MergeScheduleTemplate.FanMeeting])
+            {
+                var (schedules, shots) = Controlled();
+                shots.RemoveAll(shot => shot.ScheduleId == 15 && shot.Stage == stage);
+                Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+                {
+                    $"TbMergeScheduleConfig 第 5 行（Id=15） FanMeeting 模板缺 {stage} 镜头（TbMergeShotConfig）"
+                }));
+            }
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsInkAreaWithoutPrintArea()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[2].InkPrintAreas.RemoveAt(1);
+            schedules[4].InkAreas.Clear();
+            schedules[4].InkPrintAreas.Clear();
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 3 行（Id=13） InkAreas 有 2 项、InkPrintAreas 有 1 项，签名日至少一项且逐项对应",
+                "TbMergeScheduleConfig 第 5 行（Id=15） InkAreas 有 0 项、InkPrintAreas 有 0 项，签名日至少一项且逐项对应"
+            }));
+        }
+
         private static List<string> Check(IReadOnlyList<MergeScheduleConfig> schedules, IReadOnlyList<MergeShotConfig> shots)
         {
             var errors = new List<string>();
@@ -104,6 +137,8 @@ namespace DGame.Tests
                 Column("Tones", row.Tones.Count, perChoice);
                 Column("Lights", row.Lights.Count, perChoice);
                 Column("Tunes", row.Tunes.Count, perChoice);
+                if (row.RequiresInk && (row.InkAreas.Count == 0 || row.InkAreas.Count != row.InkPrintAreas.Count))
+                    errors.Add($"{at} InkAreas 有 {row.InkAreas.Count} 项、InkPrintAreas 有 {row.InkPrintAreas.Count} 项，签名日至少一项且逐项对应");
 
                 var stages = shots.Where(shot => shot.ScheduleId == row.Id).Select(shot => shot.Stage).ToHashSet();
                 if (!stages.Contains(MergeShotStage.Result))
@@ -114,15 +149,16 @@ namespace DGame.Tests
             return errors;
         }
 
-        /// <summary>四个模板各一行：首演三选项，碰杯与签售单选项不配色，品牌日三选项；每行配齐结算镜头和模板所需镜头。</summary>
+        /// <summary>五个模板各一行：首演三选项，碰杯、签售与见面会单选项不配色，品牌日三选项；签售两个签名区、见面会一个；每行配齐结算镜头和模板所需镜头。</summary>
         private static (List<MergeScheduleConfig>, List<MergeShotConfig>) Controlled()
         {
             var schedules = new List<MergeScheduleConfig>
             {
                 Schedule(11, MergeScheduleTemplate.Concert, 3, true),
                 Schedule(12, MergeScheduleTemplate.Toast, 1, false),
-                Schedule(13, MergeScheduleTemplate.Signing, 1, false),
+                Schedule(13, MergeScheduleTemplate.Signing, 1, false, 2),
                 Schedule(14, MergeScheduleTemplate.Campaign, 3, true),
+                Schedule(15, MergeScheduleTemplate.FanMeeting, 1, false, 1),
             };
             var shots = new List<MergeShotConfig>();
             foreach (var row in schedules)
@@ -131,7 +167,7 @@ namespace DGame.Tests
             return (schedules, shots);
         }
 
-        private static MergeScheduleConfig Schedule(int id, MergeScheduleTemplate template, int choices, bool palette)
+        private static MergeScheduleConfig Schedule(int id, MergeScheduleTemplate template, int choices, bool palette, int inkAreas = 0)
         {
             var options = Enumerable.Range(1, choices).ToList();
             List<T> PerChoice<T>(System.Func<int, T> value) => palette ? options.Select(value).ToList() : new List<T>();
@@ -140,7 +176,9 @@ namespace DGame.Tests
                 Id = id, Template = template, Choices = options,
                 NameTextIds = options.Select(option => 90000 + option).ToList(),
                 Tones = PerChoice(option => "FF000" + option), Lights = PerChoice(option => "00FF0" + option),
-                Tunes = PerChoice(option => 80000 + option),
+                Tunes = PerChoice(option => 80000 + option), RequiresInk = inkAreas > 0,
+                InkAreas = Enumerable.Repeat(new Vector4(0, 0, 400, 260), inkAreas).ToList(),
+                InkPrintAreas = Enumerable.Repeat(new Vector4(0, 0, 200, 130), inkAreas).ToList(),
             };
         }
 

@@ -31,7 +31,7 @@ public sealed partial class OfflineMergeBoardTests
 
     /// <summary>
     /// 快进到第 <paramref name="day"/> 天：经会话直接提交 GM 放棋子、交付、拍照与领取，不走界面，离线与联机共用（联机夹具以 Develop 启动，接受 GM）。
-    /// 日程日拍第一个选项，签名日附一键花签。棋盘页打开着时，表现按提交顺序排队，调用方用 <see cref="SkipForwardedPresentation"/> 跳到终态。
+    /// 日程日拍第一个选项，签名日附一键签名。棋盘页打开着时，表现按提交顺序排队，调用方用 <see cref="SkipForwardedPresentation"/> 跳到终态。
     /// </summary>
     internal static void FastForwardTo(IMergeBoardSession session, int day, ForwardStop stop = ForwardStop.DayStart)
     {
@@ -42,8 +42,7 @@ public sealed partial class OfflineMergeBoardTests
             int today = session.State.Day;
             DeliverOrders(session, rules.Days[today - 1].OrderIds.Count);
             if (rules.Schedules.TryGetValue(today, out var schedule))
-                Submit(session, MergeCommand.RecordSchedulePhoto(today, schedule.Choices[0],
-                    schedule.RequiresInk ? ScheduleInk.Flower : null), $"第 {today} 天拍照");
+                Submit(session, MergeCommand.RecordSchedulePhoto(today, schedule.Choices[0], PhotoInk(schedule)), $"第 {today} 天拍照");
             Submit(session, MergeCommand.ClaimDayReward(), $"领取第 {today} 天日奖励");
         }
         var orders = rules.Days[day - 1].OrderIds;

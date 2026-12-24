@@ -71,7 +71,8 @@ namespace GameLogic
                         TintCrystal(output, Hue(row.Tones[choice]), Hue(row.Lights[choice]));
                         break;
                     case MergeScheduleTemplate.Signing:
-                        StarSigningPrint.Apply(output, ink);
+                    case MergeScheduleTemplate.FanMeeting:
+                        StarSigningPrint.Apply(output, ink, StarSigningPrint.Areas(row.InkPrintAreas));
                         break;
                     case MergeScheduleTemplate.Campaign:
                         StarLipColor.Apply(output, row, row.Choices.IndexOf(option), false);

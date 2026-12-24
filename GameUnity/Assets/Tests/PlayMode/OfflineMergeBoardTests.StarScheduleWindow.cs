@@ -18,7 +18,7 @@ public sealed partial class OfflineMergeBoardTests
     private const string MISSING_ART = "StarScheduleMissingArt";
 
     /// <summary>
-    /// 前四天经界面走完互动、取景和结算，逐帧核对窗口里没有返回按钮；相册网格与单张照片有，从相册回到结算又没有。
+    /// 前五天经界面走完互动、取景和结算，逐帧核对窗口里没有返回按钮；相册网格与单张照片有，从相册回到结算又没有。
     /// 素材缺失、演出进行不下去时有，点它能离开。
     /// </summary>
     [UnityTest]
@@ -34,7 +34,7 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator NoExitTour(IMergeBoardSession session)
     {
-        for (int day = 1; day <= 4; day++)
+        for (int day = 1; day <= 5; day++)
         {
             if (day > 1)
             {
@@ -53,7 +53,7 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(Exists("m_btnStarExit"), Is.False, $"第 {day} 天演出和结算里没有返回按钮");
             }
             yield return EachFrame(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
-                schedule.RequiresInk ? ScheduleInk.Flower : null)), NoExit);
+                PhotoInk(schedule))), NoExit);
             yield return EachFrame(WaitForSettlement(), NoExit);
             Assert.That(frames, Is.GreaterThan(10), $"第 {day} 天逐帧核对过窗口");
         }

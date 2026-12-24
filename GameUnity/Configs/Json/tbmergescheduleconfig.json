@@ -41,7 +41,10 @@
     "OrderBackdrop": "StarDebut_backstage",
     "OrderThemeTextId": 51000710,
     "PreviewLineTextId": 51000714,
-    "LobbyMusic": 1100200
+    "LobbyMusic": 1100200,
+    "PhotoTitleTextId": 51000600,
+    "InkAreas": [],
+    "InkPrintAreas": []
   },
   {
     "Id": 102,
@@ -69,7 +72,10 @@
     "OrderBackdrop": "StarPicnic_closet",
     "OrderThemeTextId": 51000711,
     "PreviewLineTextId": 51000715,
-    "LobbyMusic": 1100220
+    "LobbyMusic": 1100220,
+    "PhotoTitleTextId": 51000632,
+    "InkAreas": [],
+    "InkPrintAreas": []
   },
   {
     "Id": 103,
@@ -97,7 +103,36 @@
     "OrderBackdrop": "StarSigning_terrace",
     "OrderThemeTextId": 51000712,
     "PreviewLineTextId": 51000716,
-    "LobbyMusic": 1100230
+    "LobbyMusic": 1100230,
+    "PhotoTitleTextId": 51000633,
+    "InkAreas": [
+      {
+        "x": 104,
+        "y": 1352,
+        "z": 390,
+        "w": 307
+      },
+      {
+        "x": 578,
+        "y": 1352,
+        "z": 392,
+        "w": 307
+      }
+    ],
+    "InkPrintAreas": [
+      {
+        "x": 431,
+        "y": 1049,
+        "z": 178,
+        "w": 116
+      },
+      {
+        "x": 651,
+        "y": 1049,
+        "z": 177,
+        "w": 116
+      }
+    ]
   },
   {
     "Id": 104,
@@ -141,6 +176,54 @@
     "OrderBackdrop": "StarCampaign_shop",
     "OrderThemeTextId": 51000713,
     "PreviewLineTextId": 51000717,
-    "LobbyMusic": 1100240
+    "LobbyMusic": 1100240,
+    "PhotoTitleTextId": 51000634,
+    "InkAreas": [],
+    "InkPrintAreas": []
+  },
+  {
+    "Id": 105,
+    "Day": 5,
+    "Choices": [
+      1
+    ],
+    "TitleTextId": 51000730,
+    "Photo": "StarFanMeeting_meet",
+    "Tones": [],
+    "Lights": [],
+    "NameTextIds": [
+      51000744
+    ],
+    "Tunes": [],
+    "Template": 5,
+    "EntryTextId": 51000731,
+    "PreparedTextId": 51000732,
+    "StampTextId": 51000662,
+    "SuccessTextId": 51000734,
+    "PrizeTitleTextId": 51000652,
+    "CollectTextId": 51000612,
+    "SaveTextId": 51000677,
+    "RequiresInk": true,
+    "OrderBackdrop": "StarSigning_terrace",
+    "OrderThemeTextId": 51000730,
+    "PreviewLineTextId": 51000735,
+    "LobbyMusic": 1100250,
+    "PhotoTitleTextId": 51000733,
+    "InkAreas": [
+      {
+        "x": 135,
+        "y": 806,
+        "z": 810,
+        "w": 526
+      }
+    ],
+    "InkPrintAreas": [
+      {
+        "x": 373,
+        "y": 772,
+        "z": 509,
+        "w": 284
+      }
+    ]
   }
 ]

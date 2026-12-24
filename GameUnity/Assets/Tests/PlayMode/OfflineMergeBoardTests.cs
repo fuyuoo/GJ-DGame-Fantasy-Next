@@ -1812,8 +1812,7 @@ public sealed partial class OfflineMergeBoardTests
         {
             Assert.IsFalse(session.State.DayRewardReady, "活动日拍照前不能领取");
             if (beforeClaim != null) yield return beforeClaim();
-            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
-                schedule.RequiresInk ? ScheduleInk.Flower : null));
+            yield return PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0], PhotoInk(schedule)));
             Assert.IsTrue(MergeGame.HasPendingPhoto(session.State));
             var photographed = session.State;
             yield return PlayStep(session, MergeCommand.ClaimDayReward());

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using DGame.SharedGameplay;
 using UnityEngine;
 using Point = DGame.SharedGameplay.ScheduleInk.Point;
@@ -6,12 +7,22 @@ using Stroke = DGame.SharedGameplay.ScheduleInk.Stroke;
 
 namespace GameLogic
 {
-    /// <summary>签售 V1 的两个前袋采用不同机位。特写和收藏各自从同一条局部轨迹投影。</summary>
+    /// <summary>特写和收藏各自从同一条局部轨迹投影：签名区和照片落点逐项取日程表，笔画按分区落到对应的一项。</summary>
     internal static class StarSigningPrint
     {
-        internal static readonly Rect[] Pockets = { new(104, 1352, 390, 307), new(578, 1352, 392, 307) };
-        static readonly Rect[] Photo = { new(431, 1049, 178, 116), new(651, 1049, 177, 116) };
         internal static readonly List<Stroke> Flower = BuildFlower();
+        /// <summary>单个签名区用的一键签名：花签的左区笔画。取整后重合的相邻点去掉，否则笔迹格式会拒绝。</summary>
+        internal static readonly ScheduleInk Signature = ScheduleInk.Create(Flower.Where(stroke => stroke.Side == 0).Select(Distinct).ToList());
+
+        internal static Rect[] Areas(List<Vector4> column) => column.Select(area => new Rect(area.x, area.y, area.z, area.w)).ToArray();
+
+        static Stroke Distinct(Stroke source)
+        {
+            var stroke = new Stroke(source.Side);
+            foreach (var point in source.Points)
+                if (stroke.Points.Count == 0 || !stroke.Points[^1].Equals(point)) stroke.Points.Add(point);
+            return stroke;
+        }
 
         internal static Vector2 Map(Rect r, Point p) => new(r.x + r.width * p.X / ScheduleInk.Width,
             r.y + r.height * p.Y / ScheduleInk.Height);
@@ -48,39 +59,38 @@ namespace GameLogic
             return strokes;
         }
 
-        internal static void Apply(Texture2D output, ScheduleInk ink)
+        internal static void Apply(Texture2D output, ScheduleInk ink, Rect[] areas)
         {
             var strokes = ink.IsFlower ? Flower : ink.Unpack();
             var pixels = output.GetPixels32();
-            foreach (var stroke in strokes)
+            // 全部笔画先画外沿再画高光，后一个点的外沿不会盖住前一个点的高光，底片深浅都一样。
+            void Layer(int limit, Color32 color)
             {
-                var area = Photo[stroke.Side];
-                var previous = Map(area, stroke.Points[0]);
-                for (int i = 1; i < stroke.Points.Count; i++)
+                foreach (var stroke in strokes)
                 {
-                    var next = Map(area, stroke.Points[i]);
-                    int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(previous, next)));
-                    for (int j = 0; j <= steps; j++)
+                    var area = areas[stroke.Side];
+                    var previous = Map(area, stroke.Points[0]);
+                    for (int i = 1; i < stroke.Points.Count; i++)
                     {
-                        var p = Vector2.Lerp(previous, next, j / (float)steps);
-                        int x = Mathf.RoundToInt(p.x), y = Mathf.RoundToInt(p.y);
-                        for (int dy = -4; dy <= 4; dy++)
-                        for (int dx = -4; dx <= 4; dx++)
+                        var next = Map(area, stroke.Points[i]);
+                        int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(previous, next)));
+                        for (int j = 0; j <= steps; j++)
                         {
-                            int r = dx*dx + dy*dy;
-                            if (r > 16) continue;
-                            int index = (output.height - 1 - y - dy) * output.width + x + dx;
-                            var color = pixels[index];
-                            // 前一采样点的高光不能被后一个点的外沿盖住。
-                            if (r <= 1) pixels[index] = new Color32(255, 253, 211, 255);
-                            else if (r <= 4 && color.g < 253) pixels[index] = new Color32(255, 233, 125, 255);
-                            else if (r <= 10 && color.g < 233) pixels[index] = new Color32(246, 172, 45, 255);
-                            else if (r > 10 && color.g < 172) pixels[index] = new Color32(132, 48, 65, 255);
+                            var p = Vector2.Lerp(previous, next, j / (float)steps);
+                            int x = Mathf.RoundToInt(p.x), y = Mathf.RoundToInt(p.y);
+                            for (int dy = -4; dy <= 4; dy++)
+                            for (int dx = -4; dx <= 4; dx++)
+                                if (dx*dx + dy*dy <= limit)
+                                    pixels[(output.height - 1 - y - dy) * output.width + x + dx] = color;
                         }
+                        previous = next;
                     }
-                    previous = next;
                 }
             }
+            Layer(16, new Color32(132, 48, 65, 255));
+            Layer(10, new Color32(246, 172, 45, 255));
+            Layer(4, new Color32(255, 233, 125, 255));
+            Layer(1, new Color32(255, 253, 211, 255));
             output.SetPixels32(pixels);
         }
     }

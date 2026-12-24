@@ -34,5 +34,13 @@
       3
     ],
     "RequiresInk": false
+  },
+  {
+    "Id": 105,
+    "Day": 5,
+    "Choices": [
+      1
+    ],
+    "RequiresInk": true
   }
 ]

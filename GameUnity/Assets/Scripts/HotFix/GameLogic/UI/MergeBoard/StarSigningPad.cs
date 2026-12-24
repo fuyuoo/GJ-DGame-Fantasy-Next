@@ -10,11 +10,10 @@ using Stroke = DGame.SharedGameplay.ScheduleInk.Stroke;
 namespace GameLogic
 {
     [RequireComponent(typeof(CanvasRenderer))]
-    public sealed class StarSigningPad : MaskableGraphic, IPointerDownHandler, IDragHandler, IPointerUpHandler,
+    public sealed partial class StarSigningPad : MaskableGraphic, IPointerDownHandler, IDragHandler, IPointerUpHandler,
         IInitializePotentialDragHandler
     {
-        // 签名板的操作提示与日程无关。
-        private const int TEXT_OUTSIDE_POCKET = 51000678;
+        // 签名板的操作提示与日程无关，只有落在签名区外的那条由日程给。
         private const int TEXT_INK_FULL = 51000679;
         private const int TEXT_SIGN_FIRST = 51000681;
         internal const int TEXT_LIFT_PEN = 51000682;
@@ -25,6 +24,10 @@ namespace GameLogic
         int m_pointer, m_points;
         bool m_preset;
         float m_progress;
+        /// <summary>签名区（1080×2400 设计坐标），下标就是笔画的分区。</summary>
+        internal Rect[] Areas;
+        internal Color32 Guide = Color.white;
+        internal int OutsideText;
         internal Action<ScheduleInk> Changed;
         internal Action<int> Hint;
         internal Action PenSound;
@@ -63,13 +66,15 @@ namespace GameLogic
         {
             if (m_pen != null || m_preset || data.button != PointerEventData.InputButton.Left) return;
             var p = Position(data);
-            int side = Array.FindIndex(StarSigningPrint.Pockets, pocket => pocket.Contains(p));
-            if (side < 0) { Hint(TEXT_OUTSIDE_POCKET); return; }
+            int side = Array.FindIndex(Areas, area => area.Contains(p));
+            if (side < 0) { Hint(OutsideText); return; }
             if (m_strokes.Count >= ScheduleInk.MaxStrokes || m_points + 2 > ScheduleInk.MaxPoints)
             {
                 Hint(TEXT_INK_FULL);
                 return;
             }
+            // 一键签名还没描完就落笔：先显示完整笔迹，再接着写。
+            m_progress = 1;
             m_pointer = data.pointerId;
             m_pen = new Stroke(side);
             PenSound();
@@ -83,7 +88,7 @@ namespace GameLogic
 
         void Sample(Vector2 p)
         {
-            var area = StarSigningPrint.Pockets[m_pen.Side];
+            var area = Areas[m_pen.Side];
             int x = Mathf.Clamp(Mathf.RoundToInt((p.x-area.x) * ScheduleInk.Width / area.width), 9, 391);
             int y = Mathf.Clamp(Mathf.RoundToInt((p.y-area.y) * ScheduleInk.Height / area.height), 12, 248);
             var points = m_pen.Points;
@@ -160,39 +165,43 @@ namespace GameLogic
         protected override void OnPopulateMesh(VertexHelper mesh)
         {
             mesh.Clear();
+            if (Areas == null) return;
             if (m_strokes.Count == 0 && !Writing)
             {
-                foreach (var pocket in StarSigningPrint.Pockets)
+                foreach (var pocket in Areas)
                 {
                     for (int i = 0; i < 2; i++)
                     {
                         float x = i == 0 ? pocket.xMin : pocket.xMax;
                         float y = i == 0 ? pocket.yMin : pocket.yMax;
                         for (float a = pocket.xMin; a + 18 < pocket.xMax; a += 34)
-                            Quad(mesh, new Vector2(a,y), new Vector2(a+18,y), 2.5f, Color.white);
+                            Quad(mesh, new Vector2(a,y), new Vector2(a+18,y), 2.5f, Guide);
                         for (float b = pocket.yMin; b + 18 < pocket.yMax; b += 34)
-                            Quad(mesh, new Vector2(x,b), new Vector2(x,b+18), 2.5f, Color.white);
+                            Quad(mesh, new Vector2(x,b), new Vector2(x,b+18), 2.5f, Guide);
                     }
                 }
+                DrawDemo(mesh);
                 return;
             }
 
+            Vector2 tip = default;
             void Layer(float width, Color32 color)
             {
                 int budget = Mathf.FloorToInt(m_points * m_progress);
                 for (int i = 0; i < m_strokes.Count + (Writing ? 1 : 0); i++)
                 {
-                    var stroke = i < m_strokes.Count ? m_strokes[i] : m_pen;
-                    int count = m_preset ? Mathf.Min(stroke.Points.Count, budget) : stroke.Points.Count;
-                    budget -= count;
-                    var area = StarSigningPrint.Pockets[stroke.Side];
+                    bool done = i < m_strokes.Count;
+                    var stroke = done ? m_strokes[i] : m_pen;
+                    int count = done ? Mathf.Min(stroke.Points.Count, budget) : stroke.Points.Count;
+                    if (done) budget -= count;
+                    var area = Areas[stroke.Side];
                     Vector2 last = default;
                     for (int j = 0; j < count; j++)
                     {
                         var p = StarSigningPrint.Map(area, stroke.Points[j]);
                         if (j > 0) Quad(mesh, last, p, width, color);
                         Dot(mesh, p, width, color);
-                        last = p;
+                        tip = last = p;
                     }
                 }
             }
@@ -200,6 +209,7 @@ namespace GameLogic
             Layer(7, new Color32(241, 164, 46, 255));
             Layer(4, new Color32(255, 236, 137, 255));
             Layer(2, new Color32(255, 253, 212, 255));
+            if (!m_preset && m_progress < 1 && tip != default) DrawPen(mesh, tip, m_progress, 1);
         }
     }
 }

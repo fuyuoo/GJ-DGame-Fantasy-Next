@@ -33,18 +33,7 @@ public sealed partial class OfflineMergeBoardTests
                     1491 - 7.8f * (13*Mathf.Cos(t)-5*Mathf.Cos(2*t)-2*Mathf.Cos(3*t)-Mathf.Cos(4*t)));
             }).ToArray()
         };
-        var pointer = ScreenPointer.Press(InkScreenPoint(mark[0].x, mark[0].y), Find("m_rectSigning"), 21);
-        for (int i = 1; i < mark.Length; i++)
-        {
-            int segments = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(mark[i-1], mark[i]) / 15));
-            for (int j = 1; j <= segments; j++)
-            {
-                Vector2 p = Vector2.Lerp(mark[i-1], mark[i], j / (float)segments);
-                pointer.MoveTo(InkScreenPoint(p.x, p.y));
-            }
-        }
-        pointer.Release();
-        yield return null;
+        return DrawStroke(mark);
     }
 
     internal static byte[] SignedImage(string name = "m_rimgPhotograph") =>

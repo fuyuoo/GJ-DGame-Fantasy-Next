@@ -23,7 +23,7 @@ namespace GameLogic
 
         public void Draw(Stage stage, float seconds, Color[] tones, Color light, int index, bool front)
         {
-            m_daylight = false;
+            m_daylight = m_terrace = false;
             m_front = front;
             m_stage = stage;
             m_time = seconds;
@@ -124,6 +124,7 @@ namespace GameLogic
             m_first = first;
             m_second = second;
             m_daylight = true;
+            m_terrace = false;
             m_stage = stage;
             m_progress = progress;
             m_time = clock;
@@ -211,6 +212,7 @@ namespace GameLogic
         protected override void OnPopulateMesh(VertexHelper v)
         {
             v.Clear();
+            if (m_terrace) { Terrace(v); return; }
             if (m_daylight) { Cafe(v); return; }
             if (m_palette == null) return;
             if (m_stage is Stage.Choose or Stage.Ignite)

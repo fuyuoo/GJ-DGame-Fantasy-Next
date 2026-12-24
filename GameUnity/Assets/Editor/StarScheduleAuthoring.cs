@@ -235,6 +235,33 @@ public static class StarScheduleAuthoring
         return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
     }
 
+    // 见面会落笔后的第三个按钮，和运行时摆到右边的重写并排。
+    public static string PresetSign(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_btnStarPreset");
+            if (preview) return path + " preset=" + exists;
+            if (!exists)
+            {
+                var source = nodes.Single(t => t.name == "m_btnStarAlt");
+                var button = UnityEngine.Object.Instantiate(source, source.parent, false);
+                button.name = "m_btnStarPreset";
+                button.GetComponentInChildren<Text>(true).name = "m_textStarPreset";
+                button.anchoredPosition = new Vector2(-190, -1004);
+                button.sizeDelta = new Vector2(354, 143);
+                button.SetSiblingIndex(source.GetSiblingIndex() + 1);
+                button.gameObject.SetActive(false);
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
     // 第三个奖励位照第二个复制，运行时按奖励数量居中摆放。
     public static string ThirdPrize(bool preview)
     {
@@ -380,6 +407,7 @@ public static class StarScheduleAuthoring
         ToastInput(false);
         Signing(false);
         ThirdPrize(false);
+        PresetSign(false);
         Entrance(names[1], false);
         Entrance(names[2], true);
         Campaign(false);

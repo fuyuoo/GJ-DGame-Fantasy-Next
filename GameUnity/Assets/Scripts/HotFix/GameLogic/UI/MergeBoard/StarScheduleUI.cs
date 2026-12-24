@@ -123,7 +123,7 @@ namespace GameLogic
                 m_ink = m_data.Draft.Ink;
                 Enter(m_row.Template switch
                 {
-                    MergeScheduleTemplate.Signing => camera && m_ink != null ? Stage.Selfie : Stage.Sign,
+                    MergeScheduleTemplate.Signing or MergeScheduleTemplate.FanMeeting => camera && m_ink != null ? Stage.Selfie : Stage.Sign,
                     MergeScheduleTemplate.Toast => Stage.Toast,
                     MergeScheduleTemplate.Campaign => camera ? Stage.Campaign : m_data.Draft.AtBottle ? Stage.Bottle : Stage.Fitting,
                     _ => camera ? Stage.Camera : Stage.Choose
@@ -141,7 +141,7 @@ namespace GameLogic
             m_viewSize = m_windowSize / scale;
             m_imgStarCover.rectTransform.sizeDelta = m_windowSize;
             m_imgStarFlash.rectTransform.sizeDelta = m_viewSize;
-            m_audience.rectTransform.sizeDelta = m_viewSize;
+            m_rig.rectTransform.sizeDelta = m_audience.rectTransform.sizeDelta = m_viewSize;
         }
 
         // 角色对话和全屏背景在运镜中也要盖住最远的屏边。保留原比例，不拉伸人物。
@@ -158,6 +158,7 @@ namespace GameLogic
         // 道具按设计坐标放置。绕星星或喷头放大，让点击点与叠加光效仍对准原画。
         void FitScene()
         {
+            if (IsFanMeeting) return; // 每帧自己铺背景，见 DrawFanMeeting。
             if (m_stage is Stage.Choose or Stage.Ignite or Stage.Sign or Stage.Flower or Stage.Bottle or Stage.Mist)
             {
                 Vector2 focus = m_stage switch
@@ -205,6 +206,13 @@ namespace GameLogic
             m_sound = id == 0 ? null : SoundConfigMgr.Instance.Play(id, DGame.AudioType.UISound, false, false);
         }
 
+        // 和 Sound 叠播，不截断前一个音效。
+        void Overlay(int id)
+        {
+            m_clink?.Stop();
+            m_clink = SoundConfigMgr.Instance.Play(id, DGame.AudioType.UISound, false, false);
+        }
+
         void Enter(Stage stage, StarView view = StarView.Show)
         {
             m_imgDiaryCollected.rectTransform.DOKill();
@@ -226,12 +234,8 @@ namespace GameLogic
                 Stage.Choose => 1100209,
                 _ => shot.Sound
             });
-            if (stage == Stage.Cheers)
-            {
-                // 杯音的尾韵和快门叠播，快门不会截断碰杯。
-                m_clink?.Stop();
-                m_clink = SoundConfigMgr.Instance.Play(shot.Sound, DGame.AudioType.UISound, false, false);
-            }
+            // 杯音的尾韵和快门叠播，快门不会截断碰杯。
+            if (stage == Stage.Cheers) Overlay(shot.Sound);
             if (stage is Stage.Choose or Stage.Camera)
                 m_data.Draft.Remember(m_row.Choices[m_choice], stage == Stage.Camera);
             bool backstage = stage == Stage.Backstage, choose = stage == Stage.Choose, camera = stage == Stage.Camera;
@@ -242,6 +246,7 @@ namespace GameLogic
             var bg = IsCampaign ? (stage is Stage.Bottle or Stage.Mist or Stage.Reveal ? shot : Shot(Stage.Shop)) :
                 IsSigning ? (stage is Stage.Sign or Stage.Flower ? shot : Shot(Stage.Terrace)) :
                 IsPicnic ? (stage == Stage.Closet ? shot : Shot(Stage.Cafe)) :
+                IsFanMeeting && stage == Stage.Sign ? shot :
                 backstage ? shot : wings ? Shot(Stage.Choose) : Shot(Stage.Stage);
             m_imgScene.sprite = m_assets.Get(bg.Image);
             m_imgStarCover.sprite = wings || backstage ? null : m_imgScene.sprite;
@@ -253,7 +258,8 @@ namespace GameLogic
             m_btnGlasses.gameObject.SetActive(stage == Stage.Toast);
             m_imgScene.color = print ? new Color(.37f, .28f, .48f) : Color.white;
             m_imgScene.rectTransform.localScale = Vector3.one;
-            m_imgCast.gameObject.SetActive(!IsCampaign && (IsSigning ? stage == Stage.Fan : IsPicnic ? stage == Stage.Chat : !wings && !print));
+            m_imgCast.gameObject.SetActive(!IsCampaign && (IsSigning ? stage == Stage.Fan : IsPicnic ? stage == Stage.Chat :
+                IsFanMeeting ? stage == Stage.Welcome : !wings && !print));
             if (m_imgCast.gameObject.activeSelf)
                 m_imgCast.sprite = m_assets.Get(backstage ? Shot(Stage.Huddle).Image : shot.Image);
             if (m_imgScene.sprite == null || m_imgCast.gameObject.activeSelf && m_imgCast.sprite == null)
@@ -278,6 +284,7 @@ namespace GameLogic
             m_textStarAction.text = settling ? G.R(m_row.CollectTextId) : print ? G.R(m_row.SaveTextId) : ShotText(shot.ActionTextId);
             m_btnStarAlt.gameObject.SetActive((camera || print) && !grid);
             m_textStarAlt.text = settling ? G.R(TEXT_ALBUM) : print ? G.R(TEXT_BACK_TO_BOARD) : ShotText(shot.AltTextId);
+            m_btnStarPreset.gameObject.SetActive(false);
             m_btnCrystal.gameObject.SetActive(choose);
             m_btnShutter.gameObject.SetActive(camera);
             m_btnStarPrev.gameObject.SetActive(false);
@@ -312,6 +319,7 @@ namespace GameLogic
             m_rimgMirror.gameObject.SetActive(stage == Stage.Fitting);
             if (IsCampaign) PrepareCampaign();
             if (IsSigning) PrepareSigning();
+            if (IsFanMeeting) PrepareFanMeeting();
             if (IsPicnic && !print) PreparePicnic(shot, glasses);
             if (stage == Stage.Chat) m_chatLead = bg.Duration * .001f;
             m_textSceneTitle.GetComponent<Outline>().enabled = stage is not (Stage.Chat or Stage.Fan or Stage.Reveal);
@@ -331,6 +339,7 @@ namespace GameLogic
             m_btnStarSkip.gameObject.SetActive(false);
             m_btnStarAction.gameObject.SetActive(false);
             m_btnStarAlt.gameObject.SetActive(false);
+            m_btnStarPreset.gameObject.SetActive(false);
             m_btnStarExit.gameObject.SetActive(true);
             m_stage = null;
         }
@@ -376,6 +385,7 @@ namespace GameLogic
                 DrawCampaign(t, q);
                 m_audience.Campaign(stage, m_clock, t, m_choice, m_tones, m_colorTime);
             }
+            else if (IsFanMeeting) DrawFanMeeting(t);
             else if (IsPicnic || IsSigning)
             {
                 m_rig.gameObject.SetActive(false);
@@ -394,7 +404,7 @@ namespace GameLogic
                 m_textSceneLine.color = new Color(1, .91f, .78f, Mathf.Clamp01((t - .3f) * 3));
                 m_textSceneNote.text = t > 1.77f ? ShotText(shot.NoteTextId) : "";
             }
-            else m_textSceneLine.color = Color.white;
+            else if (!IsFanMeeting) m_textSceneLine.color = Color.white;
             void Cast(float x, float y, float width)
             {
                 var rect = m_imgCast.rectTransform;
@@ -432,7 +442,9 @@ namespace GameLogic
                     m_imgPrint.rectTransform.localRotation = Quaternion.Euler(0, 0, 2 + 7 * (1 - q));
                     break;
             }
-            m_imgStarFlash.color = new Color(1, .97f, 1, Mathf.Clamp01(m_flash * 8));
+            // 见面会开场从暖白里露出来。
+            m_imgStarFlash.color = stage == Stage.Welcome ? new Color(1, .96f, .875f, 1 - Mathf.SmoothStep(0, 1, t / .36f))
+                : new Color(1, .97f, 1, Mathf.Clamp01(m_flash * 8));
         }
 
         protected override void OnUpdate()
@@ -461,7 +473,8 @@ namespace GameLogic
                 if (!m_shimmer && m_seconds > .45f)
                 {
                     m_shimmer = true;
-                    Sound(1100207);
+                    if (IsFanMeeting) Overlay(SOUND_GLITTER);
+                    else Sound(1100207);
                 }
                 m_textStarAction.text = G.R(Pending ? TEXT_SYNCING : m_row.CollectTextId);
             }
@@ -613,7 +626,7 @@ namespace GameLogic
         private partial void OnClickStarSkipBtn()
         {
             if (m_stage is Stage.Shop or Stage.Reveal) Enter(Stage.Fitting);
-            else if (m_stage is Stage.Fan or Stage.Terrace) Enter(Stage.Sign);
+            else if (m_stage is Stage.Fan or Stage.Terrace or Stage.Welcome) Enter(Stage.Sign);
             else if (m_stage is Stage.Closet or Stage.Cafe or Stage.Chat) Enter(Stage.Toast);
             else if (m_stage == Stage.Backstage) Enter(Stage.Choose);
             else if (m_stage is Stage.Intro or Stage.Solo or Stage.Duet or Stage.Live)
@@ -683,7 +696,7 @@ namespace GameLogic
 
         void Snap()
         {
-            if (m_stage is not (Stage.Camera or Stage.Cheers or Stage.Selfie or Stage.Campaign) || m_submitting || IsSigning && m_ink == null) return;
+            if (m_stage is not (Stage.Camera or Stage.Cheers or Stage.Selfie or Stage.Campaign) || m_submitting || m_row.RequiresInk && m_ink == null) return;
             m_submitting = true;
             if (m_data.Board.Photograph(m_day, m_row.Choices[m_choice], m_ink))
             {
@@ -707,7 +720,7 @@ namespace GameLogic
             Print(photo, false);
             if (!snap && m_photo != null)
                 ShowDiaryPhotoStamp(false);
-            if (snap && (IsPicnic || IsSigning || IsCampaign))
+            if (snap && m_row.Template != MergeScheduleTemplate.Concert)
             {
                 m_develop = true;
                 SetRewardVisible(false);
@@ -731,7 +744,7 @@ namespace GameLogic
                 m_btnStarExit.gameObject.SetActive(true);
                 return;
             }
-            m_textPhotoTitle.text = G.R(m_row.TitleTextId);
+            m_textPhotoTitle.text = G.R(m_row.PhotoTitleTextId);
             m_textStamp.text = G.R(m_row.StampTextId);
             m_textPhotoNumber.text = $"NO.{photo.Day:000}";
             m_textSceneCaption.text = G.R(m_row.NameTextIds[m_choice]);

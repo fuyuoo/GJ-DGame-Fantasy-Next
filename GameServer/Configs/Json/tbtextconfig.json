@@ -5449,5 +5449,13 @@
       "{0}   ·   合影已入册",
       "{0}   ·   Photo added to album"
     ]
+  },
+  {
+    "ID": 51000768,
+    "ArgNum": 0,
+    "Content": [
+      "请在卡片内落笔",
+      "Please write inside the card"
+    ]
   }
 ]
