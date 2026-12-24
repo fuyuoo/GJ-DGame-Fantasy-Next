@@ -34,7 +34,13 @@ savebak() { mkdir -p $R/save-$1; a pull $SAVES $R/save-$1/; hashes save-$1; }
 saverestore() { a shell am force-stop $PKG; for f in $R/save-$1/GM/*; do a push "$f" $SAVES/; done; hashes save-$1-after; diff $R/save-$1.sha $R/save-$1-after.sha && echo 存档与备份一致; }
 
 # 断网跑一段设备命令再恢复：offline <秒> '<设备命令>'。命令经共享目录的脚本执行，避免引号被吃掉。
-offline() { printf '%s\n' "svc wifi disable" "sleep 1" "$2" "sleep $1" "svc wifi enable" > "$SHARED/dgame-offline.sh"; msh "sh /mnt/shared/MuMuShared/dgame-offline.sh"; rm "$SHARED/dgame-offline.sh"; }
+# 网络恢复后 adb 显示 device，但旧连接的首条命令回 error: closed，所以重连到命令真能执行为止。
+offline() {
+    printf '%s\n' "svc wifi disable" "sleep 1" "$2" "sleep $1" "svc wifi enable" > "$SHARED/dgame-offline.sh"
+    msh "sh /mnt/shared/MuMuShared/dgame-offline.sh"; rm "$SHARED/dgame-offline.sh"
+    for _ in 1 2 3 4 5; do sleep 2; adb disconnect $SERIAL >/dev/null 2>&1; [ "$(a shell echo ok 2>/dev/null | tr -d '\r')" = ok ] && return; done
+    echo "网络恢复后 adb 没有连上" >&2; return 1
+}
 
 # 登录弹窗已打开时代输账号口令：login <账号> <用户授权的入口主机名>。先有用户授权；核对不过就不输入，弹出键盘期间不截图。
 login() {
