@@ -484,36 +484,26 @@ $builtConfig = Find-Config $built $relative
 $configLine = '功能参数表未通过比较'
 if (-not $builtConfig) { $problems.Add('缺件：资源包里没有功能参数表') }
 else {
-    # 打进资源包的必须就是上面比较过的那一份；再从包里读出来按字段比一遍。
+    # 打进资源包的必须就是构建前按字段比较过的那一份；摘要相同，那次比较的结果就适用。
     $builtTable = Join-Path $stage 'built-tbfuncparamconfig.bytes'
     try {
         Wait-EditorIdle
         Export-BundledConfig (Join-Path $bundle.Output $builtConfig.file) $builtTable
         if ((Get-PatchFileSha256 $builtTable) -ne $configSha) { $problems.Add('资源包里的功能参数表不是本次注入的那一份') }
-        $compared = Compare-PatchConfig $baseCode $baseTable (Join-Path $InviteRoot $configCode) $builtTable
-        if ($compared.Problems) { $problems.AddRange([string[]] @($compared.Problems | ForEach-Object { "资源包里的功能参数表与底包不兼容：$_" })) }
         else { $configLine = "功能参数表：$(Format-PatchConfig $compared)" }
     } catch { $problems.Add("没能核对资源包里的功能参数表：$($_.Exception.Message)") }  # 构建输出已经留下，来源记录要写明未通过。
 }
 $otherConfigs = @($built.Configs | Where-Object { $_.asset -ne $relative } | Where-Object { $b = Find-Config $base $_.asset; -not $b -or $b.sha256 -ne $_.sha256 })
 
-$origin = @(
-    '# Build-InviteAndroid.ps1 -AssetBundlesOnly 构建来源（放在版本目录之外，不上传）'
-    "时间          $([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))，用时 $minutes 分钟"
-    "提交          $(git -C $InviteRoot rev-parse HEAD)（构建前后工作区干净）"
-    "补丁环境      $PatchEnvironment（渠道 $($patch.Channel)，环境 $($patch.Environment)）"
-    "发布号        $PackageVersion"
-    "构建输出      $($bundle.Output)"
-    "底包          $($bundle.BaseVersion)：$($patch.Base)"
-    "底包快照      $($bundle.Snapshot)（底包提交 $($bundle.Frozen.commit)）"
-    "内测配置      映射 $(Split-Path $Mapping -Leaf)，拓扑 $(Split-Path (Get-InviteFantasy $map) -Leaf)；功能参数表 sha256 $configSha（底包 $($bundle.Frozen.config.sha256)）"
-    "DLL rawfile   热更 $(@($built.Hot).Count)、AOT $(@($built.Aot).Count)；AOT 摘要 $(Get-AotDigest $built)，底包 $(Get-AotDigest $base)"
-    "配置包        $configLine；其余与底包不同的配置包 $($otherConfigs.Count) 个$(if ($otherConfigs) { '：' + (($otherConfigs | ForEach-Object { Split-Path $_.asset -Leaf }) -join '、') })"
-    if ($problems.Count -eq 0) { '核对          通过' } else { '核对          未通过'; $problems | ForEach-Object { "  BLOCK $_" } }
-)
-New-Item -ItemType Directory -Path (Split-Path $bundle.Origin) -Force | Out-Null
-Set-Content -LiteralPath $bundle.Origin -Value $origin -Encoding utf8NoBOM
-$origin | Select-Object -Skip 1
+Write-PatchOrigin $bundle.Origin $PackageVersion "$(git -C $InviteRoot rev-parse HEAD)" $bundle.Output $InviteRoot $problems ([ordered]@{
+    '时间' = "$([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))，用时 $minutes 分钟；构建前后工作区干净"
+    '补丁环境' = "$PatchEnvironment（渠道 $($patch.Channel)，环境 $($patch.Environment)）"
+    '底包' = "$($bundle.BaseVersion)：$($patch.Base)"
+    '底包快照' = "$($bundle.Snapshot)（底包提交 $($bundle.Frozen.commit)）"
+    '内测配置' = "映射 $(Split-Path $Mapping -Leaf)，拓扑 $(Split-Path (Get-InviteFantasy $map) -Leaf)；功能参数表 sha256 $configSha（底包 $($bundle.Frozen.config.sha256)）"
+    'DLL rawfile' = "热更 $(@($built.Hot).Count)、AOT $(@($built.Aot).Count)；AOT 摘要 $(Get-AotDigest $built)，底包 $(Get-AotDigest $base)"
+    '配置包' = "$configLine；其余与底包不同的配置包 $($otherConfigs.Count) 个$(if ($otherConfigs) { '：' + (($otherConfigs | ForEach-Object { Split-Path $_.asset -Leaf }) -join '、') })"
+})
 "来源记录      $($bundle.Origin)"
 if ($problems.Count -gt 0) { exit 1 }
 "下一步        pwsh.exe -NoProfile -File Tools/BuildTools/Publish-AndroidPatch.ps1 -Action Preview -Environment $PatchEnvironment -Release $PackageVersion"

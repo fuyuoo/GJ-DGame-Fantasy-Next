@@ -392,15 +392,42 @@ function Test-PatchRuleChange($Env, [string] $PlayVersion) {
 
 function Get-PatchOriginPath($Env, [string] $Alias, [string] $Release) { Join-Path $Env.StageRoot "$Alias/$Release/build-origin.txt" }
 
-# 候选须带 Build-InviteAndroid.ps1 -AssetBundlesOnly 写的来源记录：同一提交、同一构建输出，且“核对 通过”。有问题时返回一条说明。
-function Test-PatchOrigin([string] $File, [string] $Release, [string] $Commit, [string] $Source) {
-    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return "没有构建来源记录：$File；补丁须用 Build-InviteAndroid.ps1 -AssetBundlesOnly 构建" }
+# 来源记录的写和读都在这里：每行“标签 + 空格补齐 + 值”，下面五个标签由 Test-PatchOrigin 和预览读，$Notes 只给人看。写完返回各行。
+function Write-PatchOrigin([string] $File, [string] $Release, [string] $Commit, [string] $Output, [string] $Project, [string[]] $Problems = @(),
+    [Collections.IDictionary] $Notes = [ordered]@{}) {
+    $rows = [ordered]@{ '发布号' = $Release; '提交' = $Commit; '构建输出' = $Output; '打包工程' = $Project }
+    foreach ($label in $Notes.Keys) { $rows[$label] = $Notes[$label] }
+    $rows['核对'] = if ($Problems.Count -eq 0) { '通过' } else { '未通过' }
+    $lines = @($rows.Keys | ForEach-Object { $_ + ' ' * (14 - $_.Length - [regex]::Matches($_, '\p{IsCJKUnifiedIdeographs}').Count) + $rows[$_] }) +
+        @($Problems | ForEach-Object { "  BLOCK $_" })
+    New-Item -ItemType Directory -Path (Split-Path $File) -Force | Out-Null
+    Set-Content -LiteralPath $File -Encoding utf8NoBOM -Value (@('# Build-InviteAndroid.ps1 -AssetBundlesOnly 构建来源（放在版本目录之外，不上传）') + $lines)
+    $lines
+}
+
+# 读成 标签 → 值；没有记录时为 $null。
+function Read-PatchOrigin([string] $File) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $null }
     $record = @{}
     foreach ($line in Get-Content -LiteralPath $File -Encoding utf8) { if ($line -match '^(\S+)\s{2,}(.+)$') { $record[$Matches[1]] = $Matches[2].Trim() } }
+    $record
+}
+
+# 候选须带 Build-InviteAndroid.ps1 -AssetBundlesOnly 写的来源记录：同一提交、同一构建输出，且“核对 通过”。有问题时返回一条说明。
+function Test-PatchOrigin([string] $File, [string] $Release, [string] $Commit, [string] $Source) {
+    $record = Read-PatchOrigin $File
+    if (-not $record) { return "没有构建来源记录：$File；补丁须用 Build-InviteAndroid.ps1 -AssetBundlesOnly 构建" }
     if ($record['核对'] -cne '通过') { return "构建核对未通过：$File；修正后用新发布号重新构建" }
     if ($record['发布号'] -cne $Release) { return "来源记录的发布号是 $($record['发布号'])，不是 $Release" }
-    if (-not "$($record['提交'])".StartsWith("$Commit（")) { return "来源记录的提交与当前提交 $($Commit.Substring(0, 10)) 不同：切到构建时的提交再预览" }
+    if ($record['提交'] -cne $Commit) { return "来源记录的提交与当前提交 $($Commit.Substring(0, 10)) 不同：切到构建时的提交再预览" }
     if ($record['构建输出'] -ne $Source) { return "来源记录的构建输出是 $($record['构建输出'])，不是 $Source" }
+}
+
+# 从现在的版本更新要下载哪些资源包：$Files 是候选清单的文件表，$Have 是玩家已有的文件名（安装包自带的加当前入口版本的）。
+# 文件名带内容摘要，同名即同内容；版本三件套每次都换，不算。按大小从大到小。
+function Get-PatchDownload($Files, [string[]] $Have) {
+    $known = [Collections.Generic.HashSet[string]]::new([string[]] @($Have), [StringComparer]::Ordinal)
+    @($Files | Where-Object { $_.path -match '_[0-9a-f]{32}\.[a-z]+$' -and -not $known.Contains($_.path) } | Sort-Object { [long] $_.length } -Descending)
 }
 
 # 组装清单（不含时间，同一输入得到同样字节，预览与上传可逐字节比对）。
