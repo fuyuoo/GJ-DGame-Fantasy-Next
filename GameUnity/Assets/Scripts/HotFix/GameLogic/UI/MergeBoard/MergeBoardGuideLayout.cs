@@ -95,9 +95,10 @@ namespace GameLogic
         /// <summary>对话先放下方的目标：订单、临时奖励仓、进度卡、日程入口，以及新包袋（带订单需求格）。</summary>
         public static bool PrefersBelow(IReadOnlyList<MergeGuideTarget> focus)
         {
-            foreach (var target in focus)
+            // 本页的计算每帧都来，按下标遍历：对接口 foreach 会分配枚举器。
+            for (int i = 0; i < focus.Count; i++)
             {
-                if (target.Kind is not (MergeGuideTargetKind.Cell or MergeGuideTargetKind.Bag))
+                if (focus[i].Kind is not (MergeGuideTargetKind.Cell or MergeGuideTargetKind.Bag))
                     return true;
             }
             return false;
@@ -111,10 +112,10 @@ namespace GameLogic
         public static float DialogueTop(IReadOnlyList<MergeGuideBox> boxes, bool below, float top, float bottom)
         {
             float high = float.MaxValue, low = float.MinValue;
-            foreach (var box in boxes)
+            for (int i = 0; i < boxes.Count; i++)
             {
-                high = Math.Min(high, box.Top);
-                low = Math.Max(low, box.Bottom);
+                high = Math.Min(high, boxes[i].Top);
+                low = Math.Max(low, boxes[i].Bottom);
             }
             float above = high - ABOVE, under = low + BELOW;
             float first = top + MARGIN, last = bottom - MARGIN - DIALOGUE_HEIGHT;

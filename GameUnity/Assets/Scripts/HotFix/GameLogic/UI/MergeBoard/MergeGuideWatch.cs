@@ -708,7 +708,8 @@ namespace GameLogic
             return -1;
         }
 
-        private bool HandsOpen => m_enabled && m_now.Day <= m_parameters.HandLastDay;
+        /// <summary>今天还给手指提示；关掉引导、过了最后开放日或没有棋盘状态时都没有，不用告知订单栏的现状。</summary>
+        public bool HandsOpen => m_enabled && m_now != null && m_now.Day <= m_parameters.HandLastDay;
 
         /// <summary>现在这句让手指指向 <paramref name="target"/>：没有话说，或这句没有自己的手指、教的正是它（点衣箱的 G9、G10，取奖励的 G12）。</summary>
         private bool LeavesHandTo(MergeGuideTarget target) =>

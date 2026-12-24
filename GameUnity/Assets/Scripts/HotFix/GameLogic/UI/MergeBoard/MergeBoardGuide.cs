@@ -143,9 +143,7 @@ namespace GameLogic
             float top = (Screen.height - Screen.safeArea.yMax) * height / Screen.height;
             float bottom = height - Screen.safeArea.yMin * height / Screen.height;
             float y = MergeBoardGuideLayout.DialogueTop(m_boxes, MergeBoardGuideLayout.PrefersBelow(m_line.Focus), top, bottom);
-            float left = 1f - Mathf.Clamp01(m_age / m_settings.RiseSeconds);
-            ((RectTransform)m_btnGuideDialogue.transform).anchoredPosition =
-                new Vector2(0f, -(y + m_settings.RiseDistance * left * left * left));
+            ((RectTransform)m_btnGuideDialogue.transform).anchoredPosition = new Vector2(0f, -(y + m_settings.RiseLeft(m_age)));
         }
 
         // 收集高亮框。目标没有完整露出，或拿起的不是要合的两格时，整层不画。
@@ -156,8 +154,10 @@ namespace GameLogic
             if (lifted >= 0 && !m_line.Arrow)
                 return false;
             bool holding = lifted < 0;
-            foreach (var target in m_line.Focus)
+            // 每帧都来，按下标遍历：对接口 foreach 会分配枚举器。
+            for (int i = 0; i < m_line.Focus.Count; i++)
             {
+                var target = m_line.Focus[i];
                 if (Measure(target) is not { } box)
                     return false;
                 m_boxes.Add(box);

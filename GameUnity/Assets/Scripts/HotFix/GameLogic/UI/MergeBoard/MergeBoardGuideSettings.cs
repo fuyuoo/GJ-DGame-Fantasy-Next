@@ -1,3 +1,4 @@
+using DG.Tweening;
 using UnityEngine;
 
 namespace GameLogic
@@ -10,6 +11,7 @@ namespace GameLogic
         [SerializeField] private float m_fadeSeconds = 0.2f;
         [SerializeField] private float m_riseSeconds = 0.22f;
         [SerializeField] private float m_riseDistance = 12f;
+        [SerializeField] private Ease m_riseEase = Ease.OutCubic;
         [Header("压暗：先浓后淡，拖动时更淡")]
         [SerializeField] private float m_veilAlpha = 0.48f;
         [SerializeField] private float m_veilSettledAlpha = 0.31f;
@@ -27,19 +29,24 @@ namespace GameLogic
         [SerializeField] private float m_tapScale = 0.92f;
         [Header("订单栏滑到目标；玩家滑走后停手多久滑回来")]
         [SerializeField] private float m_railSeconds = 0.24f;
+        [SerializeField] private Ease m_railEase = Ease.OutCubic;
         [SerializeField] private float m_railReturnSeconds = 2f;
 
         public float FadeSeconds => m_fadeSeconds;
-        public float RiseSeconds => m_riseSeconds;
-        public float RiseDistance => m_riseDistance;
         public float VeilDragAlpha => m_veilDragAlpha;
         public float PulseWidth => m_pulseWidth;
         public float ArrowSway => m_arrowSway;
         public float DashSpeed => m_dashSpeed;
+        public float TapSeconds => m_tapSeconds;
         public float TapDistance => m_tapDistance;
         public float TapScale => m_tapScale;
         public float RailSeconds => m_railSeconds;
+        public Ease RailEase => m_railEase;
         public float RailReturnSeconds => m_railReturnSeconds;
+
+        /// <summary>一句显示了 <paramref name="age"/> 秒时，对话还差多少升到位。</summary>
+        public float RiseLeft(float age) =>
+            m_riseDistance * (1f - DOVirtual.EasedValue(0f, 1f, Mathf.Clamp01(age / m_riseSeconds), m_riseEase));
 
         /// <summary>一句显示了 <paramref name="age"/> 秒时的压暗浓度。</summary>
         public float Veil(float age) =>

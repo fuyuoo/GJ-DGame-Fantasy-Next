@@ -72,6 +72,8 @@ namespace GameLogic
         private float m_progressX = float.NaN;
         // 第一张订单排到的位置。
         private float m_firstCardX;
+        // 滑向引导目标的补间，还没滑过时为空；播完或被中断后再停它无效。
+        private Tween m_slide;
         private bool m_rendered;
         // 上一次显示的数据，“将到”时按它重新排位。
         private MergeBoardViewData m_last;
@@ -161,13 +163,13 @@ namespace GameLogic
         public bool Contains(Vector2 screenPoint, Camera camera) =>
             RectTransformUtility.RectangleContainsScreenPoint(m_scroll.viewport, screenPoint, camera);
 
-        /// <summary>玩家按住了订单栏：自动滑动就地停下，让给手指。</summary>
-        public void StopSlide() => DOTween.Kill(m_content);
+        /// <summary>玩家按住了订单栏：滑向引导目标的就地停下，让给手指。订单刚备齐时回到最前的那种滑动不受影响。</summary>
+        public void StopSlide() => m_slide?.Kill();
 
         /// <summary>
         /// 滑到引导目标：订单滑到第一张订单平时的位置，临时奖励仓和进度卡滑回最前（策划版 scrollOrders）。已经在位时不动。
         /// </summary>
-        public void SlideTo(MergeGuideTarget target, float seconds)
+        public void SlideTo(MergeGuideTarget target, float seconds, Ease ease)
         {
             float offset = m_cards.TryGetValue(target.Id, out var card) ? card.X - m_firstCardX : 0f;
             float to = -Mathf.Clamp(offset, 0f, Mathf.Max(0f, m_content.rect.width - m_scroll.viewport.rect.width));
@@ -175,7 +177,7 @@ namespace GameLogic
                 return;
             DOTween.Kill(m_content);
             m_scroll.StopMovement();
-            m_content.DOAnchorPosX(to, seconds).SetEase(Ease.OutCubic).SetLink(m_content.gameObject);
+            m_slide = m_content.DOAnchorPosX(to, seconds).SetEase(ease).SetLink(m_content.gameObject);
         }
 
         /// <summary>只有订单 <paramref name="orderId"/> 整张卡都能点开详情，为空时都只有需求图标能点。</summary>

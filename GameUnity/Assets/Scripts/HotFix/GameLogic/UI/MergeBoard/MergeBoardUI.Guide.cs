@@ -17,6 +17,9 @@ namespace GameLogic
         private readonly MergeGuideRail m_guideRail = new();
         // 画面任意处按着；这次按在订单栏上。
         private bool m_pointerDown, m_railPressed;
+        // 订单栏在不在滑动，和这个结果是哪一帧的；重排或引导滑动它之后作废，见 RailSliding。
+        private bool m_railSliding;
+        private int m_railFrame = -1;
         // 信息栏里引导的短句，和选中棋子时换成的说明；没有时为空。
         private string m_guideNote, m_guideSelectedNote;
 
@@ -70,15 +73,33 @@ namespace GameLogic
                 return;
 
             var settings = m_guide.Settings;
-            if (m_guideRail.Advance(m_guideLine, m_pointerDown, m_orderBar.Sliding, deltaSeconds, settings.RailReturnSeconds) is { } target)
-                m_orderBar.SlideTo(target, settings.RailSeconds);
+            if (m_guideRail.Advance(m_guideLine, m_pointerDown, m_guideLine != null && RailSliding, deltaSeconds,
+                    settings.RailReturnSeconds) is { } target)
+            {
+                m_orderBar.SlideTo(target, settings.RailSeconds, settings.RailEase);
+                m_railFrame = -1;
+            }
             m_guide.Tick(deltaSeconds, m_grid.LiftedCell);
             if (m_guide.HandShown)
                 m_viewLogic.OnGuideHandShown();
         }
 
+        /// <summary>订单栏这一刻在不在滑动。判断要遍历全部订单卡的补间，所以一帧里只在要用时算一次。</summary>
+        private bool RailSliding
+        {
+            get
+            {
+                if (m_railFrame != Time.frameCount)
+                {
+                    m_railFrame = Time.frameCount;
+                    m_railSliding = m_orderBar.Sliding;
+                }
+                return m_railSliding;
+            }
+        }
+
         /// <summary>每帧在界面逻辑推进之前告知订单栏的现状：手指提示要在订单栏停稳、临时奖励仓入口完整露出时才指。</summary>
-        private void WatchOrderBar() => m_viewLogic.SetOrderBar(m_orderBar.Sliding, MergeBoardGuide.Measure(m_rectDesign,
+        private void WatchOrderBar() => m_viewLogic.SetOrderBar(RailSliding, MergeBoardGuide.Measure(m_rectDesign,
             m_orderBar.GuideNode(new MergeGuideTarget(MergeGuideTargetKind.Depot)), MergeGuideTargetKind.Depot) != null);
 
         /// <summary>
@@ -129,7 +150,7 @@ namespace GameLogic
             MergeGuideTargetKind.Bag => (RectTransform)m_btnBag.transform,
             MergeGuideTargetKind.Schedule => (RectTransform)m_btnStarEntry.transform,
             // 订单栏滑到位、玩家没按着它时才高亮（策划版 focusBoxes）。
-            _ => m_railPressed || m_orderBar.Sliding ? null : m_orderBar.GuideNode(target)
+            _ => m_railPressed || RailSliding ? null : m_orderBar.GuideNode(target)
         };
     }
 }

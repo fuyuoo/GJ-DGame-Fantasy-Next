@@ -367,7 +367,8 @@ namespace GameLogic
             {
                 m_guideWatch.Enabled = m_guideSave.GuideOn;
                 WatchPointer();
-                WatchOrderBar();
+                if (m_guideWatch.HandsOpen)
+                    WatchOrderBar();
             }
             m_viewLogic.Tick(Time.unscaledDeltaTime, BoardAttractConfigMgr.Instance.Config.CheckIntervalSeconds, m_intro.Idle, GuideCovered);
             m_grid.Tick(Time.unscaledDeltaTime);
@@ -469,6 +470,7 @@ namespace GameLogic
         void IMergeBoardView.Render(MergeBoardViewData data)
         {
             m_viewData = data;
+            m_railFrame = -1;
             m_staminaPopup.Changed?.Invoke(data);
             m_shopData.Changed?.Invoke(data);
             m_progressPopup.Changed?.Invoke(data.ProgressPopup);

@@ -215,8 +215,9 @@ namespace GameLogic
                 }
             }
             float head = (near ? length / 2 : length - 94f) + m_sway;
-            foreach (float offset in new[] { -13f, 13f })
+            for (int side = -1; side <= 1; side += 2)
             {
+                float offset = side * 13f;
                 Vector2 tail = At(head + offset - 8, -19), tip = At(head + offset + 9, 0), other = At(head + offset - 8, 19);
                 Capsule(vh, area, tail, tip, 8.5f * scale, s_arrowEdge);
                 Capsule(vh, area, tip, other, 8.5f * scale, s_arrowEdge);

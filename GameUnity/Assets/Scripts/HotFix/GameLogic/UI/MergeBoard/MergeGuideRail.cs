@@ -38,8 +38,10 @@ namespace GameLogic
         {
             if (line == null)
                 return null;
-            foreach (var target in line.Focus)
+            // 每帧都来，按下标遍历：对接口 foreach 会分配枚举器。
+            for (int i = 0; i < line.Focus.Count; i++)
             {
+                var target = line.Focus[i];
                 if (target.Kind is MergeGuideTargetKind.Order or MergeGuideTargetKind.OrderDeliver or MergeGuideTargetKind.OrderNeed
                     or MergeGuideTargetKind.Depot or MergeGuideTargetKind.ProgressCard)
                     return target;

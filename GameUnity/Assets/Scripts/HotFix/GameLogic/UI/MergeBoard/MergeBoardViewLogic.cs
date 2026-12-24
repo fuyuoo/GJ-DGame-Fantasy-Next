@@ -433,7 +433,7 @@ namespace GameLogic
         /// <param name="attractCheckInterval">合成吸引的检查间隔（秒），由宿主从配置读出。</param>
         /// <param name="introIdle">开局入场没有在藏起来或播放（入场状态在宿主侧，界面逻辑拿不到）。</param>
         /// <param name="overlayOpen">棋盘页上面开着弹窗、全屏窗口或开场视频，这期间不显示引导；不影响合成吸引。</param>
-        public void Tick(float deltaSeconds, float attractCheckInterval, bool introIdle, bool overlayOpen = false)
+        public void Tick(float deltaSeconds, float attractCheckInterval, bool introIdle, bool overlayOpen)
         {
             m_hostClear = introIdle && !overlayOpen;
             m_commitShown = false;
