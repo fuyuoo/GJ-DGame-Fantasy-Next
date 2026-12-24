@@ -23,11 +23,25 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitForIdle();
         const string error = "受控的整段表现出错";
-        yield return EndsItself("抛异常", async _ =>
+        // 未捕获的异常会异步弹出全屏的报错窗口：等它出现再关；中途失败时也关掉、不再抛，免得盖住后面的用例。
+        bool abandoned = false;
+        try
         {
-            await UniTask.DelayFrame(5);
-            throw new InvalidOperationException(error);
-        }, () => LogAssert.Expect(LogType.Exception, new Regex(error)));
+            yield return EndsItself("抛异常", async _ =>
+            {
+                await UniTask.DelayFrame(5);
+                if (!abandoned)
+                    throw new InvalidOperationException(error);
+            }, () => LogAssert.Expect(LogType.Exception, new Regex(error)));
+            yield return WaitFor(() => Exists("m_textError"), "弹出报错窗口");
+        }
+        finally
+        {
+            abandoned = true;
+            GameModule.UIModule.CloseWindow<LogUI>();
+        }
+        yield return null;
+        Assert.That(Exists("m_textError"), Is.False, "报错窗口已关闭");
         yield return EndsItself("正常返回", async _ => await UniTask.DelayFrame(5), () => { });
         yield return EndsItself("切后台", run => UniTask.Delay(TimeSpan.FromMinutes(1), cancellationToken: run.Token), () =>
         {
