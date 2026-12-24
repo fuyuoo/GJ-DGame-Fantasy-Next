@@ -5145,5 +5145,309 @@
       "还差 {0} 颗爱心，解锁今日拍摄",
       "Collect {0} more hearts to unlock the shoot"
     ]
+  },
+  {
+    "ID": 51000730,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝见面会",
+      "Fan Meeting"
+    ]
+  },
+  {
+    "ID": 51000731,
+    "ArgNum": 0,
+    "Content": [
+      "前往见面会",
+      "Join the meeting"
+    ]
+  },
+  {
+    "ID": 51000732,
+    "ArgNum": 0,
+    "Content": [
+      "粉丝在露台等你！",
+      "A fan is waiting on the terrace!"
+    ]
+  },
+  {
+    "ID": 51000733,
+    "ArgNum": 0,
+    "Content": [
+      "露台见面会",
+      "Terrace Meet-up"
+    ]
+  },
+  {
+    "ID": 51000734,
+    "ArgNum": 0,
+    "Content": [
+      "见面会大成功",
+      "What a fan meeting!"
+    ]
+  },
+  {
+    "ID": 51000735,
+    "ArgNum": 0,
+    "Content": [
+      "收下粉丝的心意，一起拍张合照吧！",
+      "Accept a gift from your fan and take a photo together!"
+    ]
+  },
+  {
+    "ID": 51000736,
+    "ArgNum": 0,
+    "Content": [
+      "可以把今天写下来吗？",
+      "Could you write something to remember today?"
+    ]
+  },
+  {
+    "ID": 51000737,
+    "ArgNum": 0,
+    "Content": [
+      "露台纪念卡",
+      "Terrace Keepsake"
+    ]
+  },
+  {
+    "ID": 51000738,
+    "ArgNum": 0,
+    "Content": [
+      "在卡片上写下你的名字",
+      "Write your name on the card"
+    ]
+  },
+  {
+    "ID": 51000739,
+    "ArgNum": 0,
+    "Content": [
+      "这张留给今天。",
+      "This one’s for today."
+    ]
+  },
+  {
+    "ID": 51000740,
+    "ArgNum": 0,
+    "Content": [
+      "重写",
+      "Rewrite"
+    ]
+  },
+  {
+    "ID": 51000741,
+    "ArgNum": 0,
+    "Content": [
+      "纪念卡合影   /   NO.005",
+      "Keepsake photo   /   NO.005"
+    ]
+  },
+  {
+    "ID": 51000742,
+    "ArgNum": 0,
+    "Content": [
+      "明天我们也来！",
+      "We’ll come back tomorrow!"
+    ]
+  },
+  {
+    "ID": 51000743,
+    "ArgNum": 0,
+    "Content": [
+      "重新签名",
+      "Sign again"
+    ]
+  },
+  {
+    "ID": 51000744,
+    "ArgNum": 0,
+    "Content": [
+      "签名合影已入册",
+      "Signed photo added to album"
+    ]
+  },
+  {
+    "ID": 51000745,
+    "ArgNum": 0,
+    "Content": [
+      "人气爆棚演唱会",
+      "Sold-Out Concert"
+    ]
+  },
+  {
+    "ID": 51000746,
+    "ArgNum": 0,
+    "Content": [
+      "前往训练室",
+      "To the studio"
+    ]
+  },
+  {
+    "ID": 51000747,
+    "ArgNum": 0,
+    "Content": [
+      "副歌再走一遍，跟我拍。",
+      "Chorus once more. Follow my beat!"
+    ]
+  },
+  {
+    "ID": 51000748,
+    "ArgNum": 0,
+    "Content": [
+      "满场应援",
+      "Full House Cheers"
+    ]
+  },
+  {
+    "ID": 51000749,
+    "ArgNum": 0,
+    "Content": [
+      "演唱会圆满结束",
+      "What a concert!"
+    ]
+  },
+  {
+    "ID": 51000750,
+    "ArgNum": 0,
+    "Content": [
+      "先去训练室合拍，再点亮全场！",
+      "Rehearse in the studio, then light up the arena!"
+    ]
+  },
+  {
+    "ID": 51000751,
+    "ArgNum": 0,
+    "Content": [
+      "训练室",
+      "Studio"
+    ]
+  },
+  {
+    "ID": 51000752,
+    "ArgNum": 1,
+    "Content": [
+      "副歌排练   ·   {0} / 3",
+      "Chorus rehearsal   ·   {0} / 3"
+    ]
+  },
+  {
+    "ID": 51000753,
+    "ArgNum": 0,
+    "Content": [
+      "跟着鼓点，点亮下一拍",
+      "Follow the beat, light the next step"
+    ]
+  },
+  {
+    "ID": 51000754,
+    "ArgNum": 0,
+    "Content": [
+      "训练完成",
+      "Rehearsal complete"
+    ]
+  },
+  {
+    "ID": 51000755,
+    "ArgNum": 0,
+    "Content": [
+      "起势",
+      "Pose"
+    ]
+  },
+  {
+    "ID": 51000756,
+    "ArgNum": 0,
+    "Content": [
+      "并步",
+      "Step"
+    ]
+  },
+  {
+    "ID": 51000757,
+    "ArgNum": 0,
+    "Content": [
+      "抬手",
+      "Reach"
+    ]
+  },
+  {
+    "ID": 51000758,
+    "ArgNum": 0,
+    "Content": [
+      "前往侧台",
+      "To the wings"
+    ]
+  },
+  {
+    "ID": 51000759,
+    "ArgNum": 0,
+    "Content": [
+      "选择应援棒颜色",
+      "Pick a light stick color"
+    ]
+  },
+  {
+    "ID": 51000760,
+    "ArgNum": 0,
+    "Content": [
+      "选一种颜色，点亮应援棒",
+      "Choose a color to light it up"
+    ]
+  },
+  {
+    "ID": 51000761,
+    "ArgNum": 0,
+    "Content": [
+      "点亮全场",
+      "Light up the arena"
+    ]
+  },
+  {
+    "ID": 51000762,
+    "ArgNum": 0,
+    "Content": [
+      "近区点亮   ·   1 / 3",
+      "Front rows   ·   1 / 3"
+    ]
+  },
+  {
+    "ID": 51000763,
+    "ArgNum": 0,
+    "Content": [
+      "中区点亮   ·   2 / 3",
+      "Middle rows   ·   2 / 3"
+    ]
+  },
+  {
+    "ID": 51000764,
+    "ArgNum": 0,
+    "Content": [
+      "全场点亮   ·   3 / 3",
+      "Whole arena   ·   3 / 3"
+    ]
+  },
+  {
+    "ID": 51000765,
+    "ArgNum": 1,
+    "Content": [
+      "应援棒   ·   {0}",
+      "Light stick   ·   {0}"
+    ]
+  },
+  {
+    "ID": 51000766,
+    "ArgNum": 1,
+    "Content": [
+      "{0}   /   NO.006",
+      "{0}   /   NO.006"
+    ]
+  },
+  {
+    "ID": 51000767,
+    "ArgNum": 1,
+    "Content": [
+      "{0}   ·   合影已入册",
+      "{0}   ·   Photo added to album"
+    ]
   }
 ]
