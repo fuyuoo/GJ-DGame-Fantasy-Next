@@ -34,6 +34,7 @@ internal static class BoardGuideCases
         (nameof(BoardGuideMakeupSkipsWhatIsDone), BoardGuideMakeupSkipsWhatIsDone),
         (nameof(BoardGuideTeachesTheBagOnceWhenFull), BoardGuideTeachesTheBagOnceWhenFull),
         (nameof(BoardGuideBagWaitsForIdleOrRejection), BoardGuideBagWaitsForIdleOrRejection),
+        (nameof(BoardGuideRailSlidesWithoutTakingOver), BoardGuideRailSlidesWithoutTakingOver),
         (nameof(BoardGuideLaterDaysKeepThePriority), BoardGuideLaterDaysKeepThePriority),
         (nameof(BoardGuideRemembersOnlyCommittedDeeds), BoardGuideRemembersOnlyCommittedDeeds),
         (nameof(BoardGuideEmitterHandWaitsLongerEachTime), BoardGuideEmitterHandWaitsLongerEachTime),
@@ -777,7 +778,7 @@ internal static class BoardGuideCases
         AssertSilent(board, "用过化妆包后不再教合刷子");
     }
 
-    /// <summary>刷子在背包：先说背包，不带手指；取出后再说临时奖励仓。棋盘满时不教取刷子，让给满盘。</summary>
+    /// <summary>刷子在背包：先说背包，手指指着它；取出后再说临时奖励仓。棋盘满时不教取刷子，让给满盘。</summary>
     private static void BoardGuideMakeupTakesBrushesFromTheBagFirst()
     {
         var board = OnDay(4, LaterDays("62N 0E 0E 0E 0E"));
@@ -786,8 +787,7 @@ internal static class BoardGuideCases
         StoreReward(board, Middle);
         Check.True(board.Logic.StoreToBag(0), "刷子入包");
         board.View.CompleteAll();
-        AssertSays(board, "G4", "#51000500", $"#51000501(name{Middle})", "刷子在背包", Bag);
-        Check.True(board.Logic.GuideLine.Hand == null && !board.Logic.GuideLine.Arrow, "背包不带手指和箭头");
+        AssertPointsAt(board, "#51000500", $"#51000501(name{Middle})", "刷子在背包", Bag);
         board.Logic.TakeFromBag(0);
         board.View.CompleteAll();
         AssertPointsAt(board, "#51000506", $"#51000507(name{Middle})", "手上有别级的刷子，不说还差一把", Depot);
@@ -800,10 +800,10 @@ internal static class BoardGuideCases
         AssertSays(full, "G6", 51000513, 51000514, "棋盘满时先腾位", Cell(0), Bag);
     }
 
-    /// <summary>提前做完的步骤跳过：没看订单就有化妆包时直接教点它；订单已备齐、体力不够、别的日子都不出现。</summary>
+    /// <summary>提前做完的步骤跳过：看过订单、已有化妆包时直接教点它，没看过时两样都不教；订单已备齐、别的日子都不出现。</summary>
     private static void BoardGuideMakeupSkipsWhatIsDone()
     {
-        AssertPointsAt(OnDay(4, LaterDays("64N 61N 61N 0E 0E")), "#51000508", "#51000509", "已有没用过的化妆包", Cell(0));
+        AssertSilent(OnDay(4, LaterDays("64N 61N 61N 0E 0E")), "没看过订单就有了化妆包");
         AssertSays(OnDay(4, LaterDays("61N 61N 0E 0E 0E")), "G4", "#51000492(name6)", "#51000493", "没看过订单",
             new MergeGuideTarget(MergeGuideTargetKind.Order, MakeupOrder));
         AssertSilent(OnDay(4, LaterDays("61N 61N 6N 0E 0E")), "化妆品订单已备齐");
@@ -813,6 +813,8 @@ internal static class BoardGuideCases
         var storage = new FakeStorage();
         MergeGuideRecords.Offline(storage).Mark(MergeGuideFact.SawMakeupOrder);
         AssertSays(OnDay(4, LaterDays("61N 61N 0E 0E 0E"), Guide(Parameters(), storage)), "G4", 51000494, 51000495, "看过订单", Cell(0), Cell(1));
+        AssertPointsAt(OnDay(4, LaterDays("64N 61N 61N 0E 0E"), Guide(Parameters(), storage)), "#51000508", "#51000509", "已有没用过的化妆包",
+            Cell(0));
     }
 
     /// <summary>棋盘上只有一件 8 被订单标出（要两件，不能交付），其余 7 以外都不成对。</summary>
@@ -850,8 +852,8 @@ internal static class BoardGuideCases
     }
 
     /// <summary>
-    /// 还有可合的一对时，停手满配置的秒数才出现，按下重新计时，选没有同款的一件；出现后再按下也不消失。
-    /// 被满盘拒绝时立即出现；腾出空位后再满要重新等。
+    /// 还有可合的一对时，停手满配置的秒数才出现，按下重新计时，选没有同款的一件；出现后再按下也不消失，被详情挡住后重新等。
+    /// 只剩订单标出的一对时不等。被满盘拒绝时立即出现，当天腾出空位后再满也不用等。
     /// </summary>
     private static void BoardGuideBagWaitsForIdleOrRejection()
     {
@@ -871,6 +873,16 @@ internal static class BoardGuideCases
         idle.Logic.OnCellPressed();
         idle.Tick(1, Step);
         AssertSays(idle, "G6", 51000513, 51000514, "出现后按下不消失", Cell(4), Bag);
+        idle.Logic.OnGestureEnded();
+        idle.Logic.OpenDetail(8, MergeDetailContext.InfoBar);
+        idle.Tick(1, Step);
+        idle.Logic.CloseDetail();
+        idle.Tick(steps - 1, Step);
+        AssertSilent(idle, "关掉详情后重新等");
+        idle.Tick(1, Step);
+        AssertSays(idle, "G6", 51000513, 51000514, "又停手够久", Cell(4), Bag);
+
+        AssertSays(Open(FullRules("8N 8H 64N 12N 40N")), "G6", 51000513, 51000514, "只剩订单标出的一对", Cell(3), Bag);
 
         var rejected = Open(FullRules(cells));
         rejected.Logic.Tap(0);
@@ -881,7 +893,40 @@ internal static class BoardGuideCases
         rejected.Logic.Sell();
         rejected.View.CompleteAll();
         Put(rejected, 4, Sellable);
-        AssertSilent(rejected, "腾出空位后再满，重新等");
+        AssertSays(rejected, "G6", 51000513, 51000514, "当天再满不用等", Cell(4), Bag);
+    }
+
+    /// <summary>
+    /// 目标在订单栏里时换一句就滑；玩家按着或订单栏在动时不滑，松手停稳后补上。滑过之后玩家自己滑走，停手够久才再滑；
+    /// 引导消失过再出现时重新滑。目标不在订单栏里时不滑。
+    /// </summary>
+    private static void BoardGuideRailSlidesWithoutTakingOver()
+    {
+        const float back = 2;
+        MergeGuideLine Line(string key, params MergeGuideTargetKind[] kinds) =>
+            new() { Key = key, Text = key, Focus = kinds.Select(kind => new MergeGuideTarget(kind, 7)).ToArray() };
+        var rail = new MergeGuideRail();
+        MergeGuideTargetKind? Slide(MergeGuideLine? line, bool pressed = false, bool sliding = false) =>
+            rail.Advance(line, pressed, sliding, Step, back)?.Kind;
+
+        var order = Line("order", MergeGuideTargetKind.Order);
+        Check.Equal(null, Slide(order, pressed: true), "玩家按着");
+        Check.Equal(null, Slide(order, sliding: true), "订单栏在动");
+        Check.Equal(MergeGuideTargetKind.Order, Slide(order), "停稳后滑");
+        Check.Equal(null, Slide(order), "同一句不重复滑");
+        Slide(order, pressed: true);
+        for (float rest = Step; rest <= back; rest += Step)
+            Check.Equal(null, Slide(order), $"松手 {rest} 秒");
+        Check.Equal(MergeGuideTargetKind.Order, Slide(order), "停手够久滑回来");
+
+        Slide(order, pressed: true);
+        Check.Equal(MergeGuideTargetKind.Depot, Slide(Line("depot", MergeGuideTargetKind.Depot)), "换一句");
+        Check.Equal(null, Slide(null), "没有引导");
+        Check.Equal(MergeGuideTargetKind.Depot, Slide(Line("depot", MergeGuideTargetKind.Depot)), "同一句再出现");
+        Check.Equal(MergeGuideTargetKind.OrderNeed, Slide(Line("bag", MergeGuideTargetKind.Cell, MergeGuideTargetKind.OrderNeed)),
+            "新包袋滑到订单的需求格");
+        Check.Equal(null, Slide(Line("cells", MergeGuideTargetKind.Cell, MergeGuideTargetKind.Bag)), "目标不在订单栏里");
+        Check.Equal(null, Slide(Line("schedule", MergeGuideTargetKind.Schedule)), "日程入口不在订单栏里");
     }
 
     /// <summary>

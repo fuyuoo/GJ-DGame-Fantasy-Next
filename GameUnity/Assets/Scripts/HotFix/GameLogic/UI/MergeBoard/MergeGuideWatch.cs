@@ -40,7 +40,7 @@ namespace GameLogic
     /// 棋盘引导（spec #570「内容」）：按棋盘状态判断现在该说哪一句，不按固定步骤推进，玩家自己先做了某步就直接到下一句。
     /// 另给出两种手指提示（spec「手指提示」）：该用的发射器、临时奖励仓，同时成立时取发射器；手指加在当前这句上，没有话说时单独成一句。
     /// 这里只判断“该说什么”和开局限制；现在能不能显示（表现、弹窗、入场）由界面逻辑判断，怎么摆、有没有被收起归画面部件。
-    /// 目标在订单栏里时只输出目标，把它滑进视野归画面。
+    /// 目标在订单栏里时只输出目标，什么时候把它滑进视野见 <see cref="MergeGuideRail"/>。
     /// 新增一条内容：写一个返回 <see cref="MergeGuideLine"/> 或空的方法，按优先级接进 <see cref="Choose"/>。
     /// </summary>
     internal sealed class MergeGuideWatch
@@ -112,8 +112,10 @@ namespace GameLogic
         private (int From, int To)? m_upgrade;
         // 玩家停手多久了（秒）。
         private float m_rest;
-        // 这次满盘该教用背包了，腾出空位才作废：出现后按下、再点别处都不收回。
-        private bool m_fullDue;
+        // 最近一次因棋盘满被拒绝的经营日，没有为 0：当天之后每次满盘都不用再等停手（策划版 stat().full）。
+        private int m_fullRejectedDay;
+        // 现在这句是教用背包；它一直显示着，按下、再点别处都不收回，被弹窗等挡住后重新等停手（策划版 focusPlan.bag）。
+        private bool m_fullSaid, m_fullHeld;
         // 由还没同步完的操作记下的事，快照丢弃这些操作时撤回。
         private MergeGuideFact m_unsynced;
         // 不算手指提示时该说的一句。
@@ -175,7 +177,7 @@ namespace GameLogic
             m_rules = rules;
             m_data = data;
             Opening = m_upgrade = null;
-            m_fullDue &= !HasSpace;
+            m_fullSaid = false;
             m_said = m_enabled ? Choose() : null;
             m_handEmitter = FindHandEmitter();
             m_handDepot = HandsOpen && HasSpace && data.DepotCount > 0 && LeavesHandTo(new MergeGuideTarget(MergeGuideTargetKind.Depot));
@@ -200,6 +202,11 @@ namespace GameLogic
         {
             m_rest = 0;
             RestartEmitterWait();
+            if (m_fullHeld)
+            {
+                m_fullHeld = false;
+                Rejudge();
+            }
             Point();
         }
 
@@ -211,7 +218,8 @@ namespace GameLogic
             m_newBag.End();
             m_rest = 0;
             RestartEmitterWait();
-            m_fullDue = false;
+            m_fullRejectedDay = 0;
+            m_fullHeld = false;
             if (discarded)
                 Records.Unmark(m_unsynced);
             m_unsynced = 0;
@@ -260,17 +268,22 @@ namespace GameLogic
             m_unsynced |= fact;
         }
 
-        /// <summary>玩家从订单栏点开了这个需求棋子的详情；是第 4 天的化妆品订单时算看过。</summary>
+        /// <summary>
+        /// 玩家从订单栏点开了这个需求棋子的详情；正教着看化妆品订单、点的又是那张订单时算看过（策划版 panels.js submitOrder）。
+        /// </summary>
         public void OnOrderOpened(int pieceId)
         {
-            if (m_now is { Day: MAKEUP_DAY } && IsMakeup(pieceId))
+            if (m_said is not { Focus: { Count: 1 } focus } || focus[0].Kind != MergeGuideTargetKind.Order)
+                return;
+            var order = m_data.Orders.Find(item => item.OrderId == focus[0].Id);
+            if (order.Requirements.Any(need => need.PieceId == pieceId))
                 Records.Mark(MergeGuideFact.SawMakeupOrder);
         }
 
         /// <summary>一次操作因棋盘满被拒绝。</summary>
         public void OnBoardFull()
         {
-            m_fullDue = true;
+            m_fullRejectedDay = m_now.Day;
             Rejudge();
         }
 
@@ -325,8 +338,11 @@ namespace GameLogic
             due |= released && m_firstOrder.Active;
             due |= m_firstOrder.Advance(deltaSeconds, settled);
             due |= m_newBag.Advance(deltaSeconds, settled);
+            due |= m_fullHeld && !clear;
+            m_fullHeld &= clear;
             if (due)
                 Rejudge();
+            m_fullHeld = clear && m_fullSaid;
 
             // 操作普通棋子（按下、表现播放）只是暂时看不见，等待照常走；被弹窗等挡住才从头等。
             if (!clear)
@@ -415,16 +431,19 @@ namespace GameLogic
         private MergeGuideLine SayNewBag()
         {
             int bag = m_parameters.FirstBagId;
-            if (!m_newBag.Active || m_now.Day != SECOND_DAY || m_now.Cells[m_newBagCell] != bag ||
-                !FindShortage(piece => m_rules.Pieces[piece].ChainId == m_rules.Pieces[bag].ChainId, out int order, out _))
+            if (!m_newBag.Active || m_now.Day != SECOND_DAY || m_now.Cells[m_newBagCell] != bag)
+                return null;
+            var order = m_data.Orders.Find(item => !item.Ready &&
+                item.Requirements.Any(need => m_rules.Pieces[need.PieceId].ChainId == m_rules.Pieces[bag].ChainId));
+            if (order == null)
                 return null;
 
             return Say("G3", new Phrase(TEXT_NEW_BAG_LEAD, bag), TEXT_NEW_BAG, cheer: true, arrow: false,
                 new MergeGuideTarget(MergeGuideTargetKind.Cell, m_newBagCell),
-                new MergeGuideTarget(MergeGuideTargetKind.OrderNeed, order));
+                new MergeGuideTarget(MergeGuideTargetKind.OrderNeed, order.OrderId));
         }
 
-        // G4：第 4 天，从看化妆品订单到第一次用化妆包。
+        // G4：第 4 天，从看化妆品订单到第一次用化妆包。没看过订单就有了化妆包时，两样都不再教（策划版 makeupLesson）。
         private MergeGuideLine SayMakeup()
         {
             int pouch = m_parameters.MakeupPouchId;
@@ -432,18 +451,20 @@ namespace GameLogic
                 return null;
             if (Owns(pouch))
             {
-                return CanProduce(pouch, out int cell)
+                return Records.Has(MergeGuideFact.SawMakeupOrder) && CanProduce(pouch, out int cell)
                     ? WithHand(Say("G4", TEXT_POUCH_LEAD, m_data.Selected == cell ? TEXT_POUCH_TAP : TEXT_POUCH_SELECT,
                         cheer: true, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Cell, cell)))
                     : null;
             }
 
-            if (!FindShortage(IsMakeup, out int order, out int need))
+            // 化妆品订单只看第一项需求。
+            var order = m_data.Orders.Find(item => !item.Ready && Makes(m_rules.Pieces[pouch], item.Requirements[0].PieceId));
+            if (order == null)
                 return null;
             if (!Records.Has(MergeGuideFact.SawMakeupOrder))
             {
-                return WithHand(Say("G4", new Phrase(TEXT_MAKEUP_ORDER_LEAD, need), TEXT_MAKEUP_ORDER, cheer: false, arrow: false,
-                    new MergeGuideTarget(MergeGuideTargetKind.Order, order)));
+                return WithHand(Say("G4", new Phrase(TEXT_MAKEUP_ORDER_LEAD, order.Requirements[0].PieceId), TEXT_MAKEUP_ORDER,
+                    cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Order, order.OrderId)));
             }
 
             var brushes = m_parameters.BrushPieceIds;
@@ -462,8 +483,8 @@ namespace GameLogic
             int stored = m_now.Backpack.FirstOrDefault(piece => IndexOf(brushes, piece) >= 0);
             if (stored != 0)
             {
-                return Say("G4", TEXT_BRUSH_BAG_LEAD, new Phrase(TEXT_BRUSH_BAG, stored), cheer: false, arrow: false,
-                    new MergeGuideTarget(MergeGuideTargetKind.Bag));
+                return WithHand(Say("G4", TEXT_BRUSH_BAG_LEAD, new Phrase(TEXT_BRUSH_BAG, stored), cheer: false, arrow: false,
+                    new MergeGuideTarget(MergeGuideTargetKind.Bag)));
             }
             if (!m_now.RewardDepot.Any(piece => IndexOf(brushes, piece) >= 0))
                 return null;
@@ -486,7 +507,7 @@ namespace GameLogic
                 new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, order.OrderId));
         }
 
-        // G6：棋盘满、背包有空位，还没用过背包；刚被满盘拒绝、停手够久或没有可合成的一对。
+        // G6：棋盘满、背包有空位，还没用过背包；当天被满盘拒绝过、停手够久或没有可合成的一对（订单标出的格子不算）。
         private MergeGuideLine SayBoardFull()
         {
             if (HasSpace || m_now.Backpack.Count >= m_now.BackpackCapacity || Records.Has(MergeGuideFact.UsedBag))
@@ -497,9 +518,11 @@ namespace GameLogic
             bool spareMerges = false, anyMerges = false;
             for (int cell = 0; cell < m_now.Cells.Count; cell++)
             {
+                if (m_data.OrderBadges[cell] != MergeOrderBadge.None)
+                    continue;
                 bool merges = CanMergeFrom(cell);
                 anyMerges |= merges;
-                if (m_rules.Pieces[m_now.Cells[cell]].Kind != PieceKind.Product || m_data.OrderBadges[cell] != MergeOrderBadge.None ||
+                if (m_rules.Pieces[m_now.Cells[cell]].Kind != PieceKind.Product ||
                     !MergeCellAccess.Allows(m_rules, m_now.States[cell], CellAction.Store) ||
                     !(spare < 0 || spareMerges && !merges))
                     continue;
@@ -507,8 +530,9 @@ namespace GameLogic
                 spareMerges = merges;
             }
 
-            m_fullDue |= !anyMerges || m_rest >= m_parameters.BoardFullIdleSeconds;
-            return m_fullDue && spare >= 0
+            m_fullSaid = spare >= 0 && (m_fullHeld || m_fullRejectedDay == m_now.Day || !anyMerges ||
+                                        m_rest >= m_parameters.BoardFullIdleSeconds);
+            return m_fullSaid
                 ? Say("G6", TEXT_FULL_LEAD, TEXT_FULL, cheer: false, arrow: true,
                     new MergeGuideTarget(MergeGuideTargetKind.Cell, spare), new MergeGuideTarget(MergeGuideTargetKind.Bag))
                 : null;
@@ -554,7 +578,7 @@ namespace GameLogic
         // G11：第 2 天还没有双层衣箱，能合收纳盒或手提衣箱。
         private MergeGuideLine SayUpgrade()
         {
-            if (m_now.Day != SECOND_DAY || Owns(m_parameters.DoubleSuitcaseId) ||
+            if (m_now.Day != SECOND_DAY || HasUsable(m_parameters.DoubleSuitcaseId) ||
                 FindPair(ClothingBox, m_parameters.SuitcaseId) is not { } pair)
                 return null;
 
@@ -566,7 +590,7 @@ namespace GameLogic
 
         // G12：第 2 天还没有双层衣箱，临时奖励仓里有收纳盒，棋盘放得下。
         private MergeGuideLine SayDepot() =>
-            m_now.Day == SECOND_DAY && HasSpace && !Owns(m_parameters.DoubleSuitcaseId) && m_now.RewardDepot.Contains(ClothingBox)
+            m_now.Day == SECOND_DAY && HasSpace && !HasUsable(m_parameters.DoubleSuitcaseId) && m_now.RewardDepot.Contains(ClothingBox)
                 ? Say("G12", TEXT_DEPOT_LEAD, m_data.DepotTopPiece == ClothingBox ? TEXT_DEPOT_TOP : TEXT_DEPOT_BURIED,
                     cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Depot))
                 : null;
@@ -615,30 +639,9 @@ namespace GameLogic
 
         private bool IsMasked(int cell) => m_now.States[cell] == CellState.HalfMask;
 
-        /// <summary>化妆包能产出这条链的棋子。</summary>
-        private bool IsMakeup(int piece) => Makes(m_rules.Pieces[m_parameters.MakeupPouchId], piece);
-
         /// <summary>发射器能产出和 <paramref name="piece"/> 同链的棋子。</summary>
         private bool Makes(MergePiece emitter, int piece) => emitter.Emitter.DropBag
             .Any(drop => m_rules.Pieces[drop.PieceId].ChainId == m_rules.Pieces[piece].ChainId);
-
-        /// <summary>订单栏里第一项还缺的、符合条件的需求；已备齐的订单不算。</summary>
-        private bool FindShortage(Func<int, bool> wanted, out int orderId, out int pieceId)
-        {
-            foreach (var order in m_data.Orders)
-            {
-                for (int i = 0; !order.Ready && i < order.Requirements.Count; i++)
-                {
-                    pieceId = order.Requirements[i].PieceId;
-                    if (order.Owned[i] >= order.Requirements[i].Count || !wanted(pieceId))
-                        continue;
-                    orderId = order.OrderId;
-                    return true;
-                }
-            }
-            orderId = pieceId = 0;
-            return false;
-        }
 
         /// <summary>棋盘或临时奖励仓里有这种发射器或同链更高级的；发射器进不了背包。</summary>
         private bool Owns(int emitter)
