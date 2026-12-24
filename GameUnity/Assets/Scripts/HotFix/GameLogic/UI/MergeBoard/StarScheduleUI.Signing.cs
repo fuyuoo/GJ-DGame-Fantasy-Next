@@ -75,16 +75,17 @@ namespace GameLogic
             m_pad.PenSound = IsFanMeeting ? PaperSound : () => Sound(Shot(Stage.Pen).Sound);
         }
 
-        // 带签名的合影取景，和成片用同一张合成图。没有底片或签名时进行不下去。
+        // 合影取景，和成片用同一张合成图。没有底片、签名日没有签名时进行不下去。
         bool FrameSelfie()
         {
             var plate = m_assets.Get(m_row.Photo);
-            if (plate == null || m_ink == null)
+            if (plate == null || m_row.RequiresInk && m_ink == null)
             {
                 MissingArt();
                 return false;
             }
-            m_data.Draft.RememberInk(m_row.Choices[m_choice], m_ink, true);
+            if (IsEncore) m_data.Draft.RememberWings(m_row.Choices[m_choice], true);
+            else m_data.Draft.RememberInk(m_row.Choices[m_choice], m_ink, true);
             m_preview = StarPhotoComposer.Compose(plate, m_row, m_row.Choices[m_choice], m_ink);
             m_rimgSelfie.texture = m_preview;
             m_btnShutter.gameObject.SetActive(true);

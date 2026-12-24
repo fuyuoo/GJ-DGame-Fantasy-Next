@@ -42,5 +42,15 @@
       1
     ],
     "RequiresInk": true
+  },
+  {
+    "Id": 106,
+    "Day": 6,
+    "Choices": [
+      1,
+      2,
+      3
+    ],
+    "RequiresInk": false
   }
 ]

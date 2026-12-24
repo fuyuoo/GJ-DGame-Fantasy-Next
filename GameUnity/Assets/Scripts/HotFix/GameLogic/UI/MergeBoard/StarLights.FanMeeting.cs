@@ -8,12 +8,12 @@ namespace GameLogic
     public sealed partial class StarLights
     {
         /// <summary>一帧画面里由日程窗口决定的部分。</summary>
-        internal struct TerraceFrame
+        internal struct ShowFrame
         {
             public Stage Stage;
             /// <summary>演出和结算才有顶部标题区，相册页面没有。</summary>
             public bool Header;
-            /// <summary>主画面的上边和高度，只有递卡镜头用。</summary>
+            /// <summary>横贯屏幕的主画面的上边和高度，递卡、训练和副歌用。</summary>
             public float Top, Height;
             /// <summary>对白框的中心高度、宽度和不透明度，宽度为 0 时没有对白。</summary>
             public float LineY, LineWidth, LineAlpha;
@@ -21,12 +21,11 @@ namespace GameLogic
             public (float X, float Width)[] Pills;
         }
 
-        bool m_terrace;
-        TerraceFrame m_frame;
+        ShowFrame m_frame;
 
-        internal void FanMeeting(in TerraceFrame frame, float clock, bool front)
+        internal void FanMeeting(in ShowFrame frame, float clock, bool front)
         {
-            m_terrace = true;
+            m_look = Look.FanMeeting;
             m_frame = frame;
             m_time = clock;
             m_front = front;
@@ -73,22 +72,39 @@ namespace GameLogic
                 float bottom = m_frame.Top + m_frame.Height;
                 Edge(v, m_frame.Top, 144, Rgb(0x611b3d, .68f), Rgb(0x611b3d, 0));
                 Edge(v, bottom - 298, 298, Rgb(0x541834, 0), Rgb(0x541834, .72f));
-                Edge(v, m_frame.Top, 5, Rgb(0xffefcd), Rgb(0xffefcd));
-                Edge(v, bottom - 5, 5, Rgb(0xffefcd), Rgb(0xffefcd));
+                Borders(v, 1);
                 Glow(v, 64 + 58 * Mathf.Sin(m_time), 59, 657, Rgb(0xffc777, .3f + .08f * Mathf.Sin(m_time * 2.2f)), false, 32);
                 Petals(v, 17);
             }
-            if (m_frame.Header)
-            {
-                Shade(v, 0, 217, Rgb(0x210d37, .73f), Rgb(0x210d37, .39f));
-                Shade(v, 217, 435, Rgb(0x210d37, .39f), Rgb(0x210d37, 0));
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    Band(v, 540 + side * 149, 114.5f, 540 + side * 149, 117.5f, 35, 35, Rgb(0xffdcac, .72f), Rgb(0xffdcac, .72f));
-                    Spark(v, 540 + side * 207, 116, .53f, 1);
-                }
-            }
+            Header(v);
             if (m_frame.Stage == Stage.Sign) Dust(v, 18, 0, 719);
+            Controls(v);
+        }
+
+        // 主画面上下各一条亮边。
+        void Borders(VertexHelper v, float alpha)
+        {
+            var color = Rgb(0xffefcd, alpha);
+            Edge(v, m_frame.Top, 5, color, color);
+            Edge(v, m_frame.Top + m_frame.Height - 5, 5, color, color);
+        }
+
+        // 顶部渐隐罩和“第 N 天”两侧的装饰。
+        void Header(VertexHelper v)
+        {
+            if (!m_frame.Header) return;
+            Shade(v, 0, 217, Rgb(0x210d37, .73f), Rgb(0x210d37, .39f));
+            Shade(v, 217, 435, Rgb(0x210d37, .39f), Rgb(0x210d37, 0));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Band(v, 540 + side * 149, 114.5f, 540 + side * 149, 117.5f, 35, 35, Rgb(0xffdcac, .72f), Rgb(0xffdcac, .72f));
+                Spark(v, 540 + side * 207, 116, .53f, 1);
+            }
+        }
+
+        // 对白框、取景框和下排按钮的底框。
+        void Controls(VertexHelper v)
+        {
             if (m_frame.LineWidth > 0) Speech(v, m_frame.LineY, m_frame.LineWidth, m_frame.LineAlpha);
             if (m_frame.Stage == Stage.Selfie) Viewfinder(v);
             if (m_frame.Pills == null) return;
@@ -209,14 +225,19 @@ namespace GameLogic
             return new Vector2(x + radius * Mathf.Cos(a), y + radius * Mathf.Sin(a));
         }
 
-        static void Round(VertexHelper v, float x, float y, float width, float height, float radius, Color top, Color bottom)
+        static void Round(VertexHelper v, float x, float y, float width, float height, float radius, Color top, Color bottom) =>
+            Round(v, x, y, width, height, radius, top, bottom, Color.Lerp(top, bottom, .5f));
+
+        /// <summary>从上到下 <paramref name="top"/>、<paramref name="middle"/>、<paramref name="bottom"/> 三色渐变的圆角矩形。</summary>
+        static void Round(VertexHelper v, float x, float y, float width, float height, float radius, Color top, Color bottom, Color middle)
         {
             int first = v.currentVertCount;
-            Vertex(v, x, y, Color.Lerp(top, bottom, .5f));
+            Vertex(v, x, y, middle);
             for (int i = 0; i <= 4 * (CORNER + 1); i++)
             {
                 var p = Rim(i, width, height, radius);
-                Vertex(v, x + p.x, y + p.y, Color.Lerp(top, bottom, p.y / height + .5f));
+                float down = 2 * p.y / height;
+                Vertex(v, x + p.x, y + p.y, Color.Lerp(middle, down < 0 ? top : bottom, Mathf.Abs(down)));
                 if (i > 0) v.AddTriangle(first, first + i, first + i + 1);
             }
         }

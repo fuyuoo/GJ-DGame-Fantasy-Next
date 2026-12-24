@@ -59,6 +59,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         PhotoTitleTextId_Ref = null;
         {int n0 = _buf.ReadSize(); InkAreas = new System.Collections.Generic.List<UnityEngine.Vector4>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector4 _e0;  _e0 = ExternalTypeUtil.NewVector4(global::GameProto.vector4.Deserializevector4(_buf)); InkAreas.Add(_e0);}}
         {int n0 = _buf.ReadSize(); InkPrintAreas = new System.Collections.Generic.List<UnityEngine.Vector4>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { UnityEngine.Vector4 _e0;  _e0 = ExternalTypeUtil.NewVector4(global::GameProto.vector4.Deserializevector4(_buf)); InkPrintAreas.Add(_e0);}}
+        {int n0 = _buf.ReadSize(); Deeps = new System.Collections.Generic.List<string>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { string _e0;  _e0 = _buf.ReadString(); Deeps.Add(_e0);}}
     }
 
     public static MergeScheduleConfig DeserializeMergeScheduleConfig(ByteBuf _buf)
@@ -181,6 +182,10 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
     /// 签名在底片上的落点（x,y,宽,高，1254&#215;1254，左上原点），与签名区逐项对应
     /// </summary>
     public System.Collections.Generic.List<UnityEngine.Vector4> InkPrintAreas;
+    /// <summary>
+    /// 选项深色RGB，与应援色逐项对应
+    /// </summary>
+    public System.Collections.Generic.List<string> Deeps;
 
     public const int __ID__ = 991750897;
     public override int GetTypeId() => __ID__;
@@ -235,6 +240,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         other.PhotoTitleTextId = PhotoTitleTextId;
         other.InkAreas = InkAreas == null ? null : new System.Collections.Generic.List<UnityEngine.Vector4>(InkAreas);
         other.InkPrintAreas = InkPrintAreas == null ? null : new System.Collections.Generic.List<UnityEngine.Vector4>(InkPrintAreas);
+        other.Deeps = Deeps == null ? null : new System.Collections.Generic.List<string>(Deeps);
     }
 
 
@@ -287,6 +293,7 @@ public sealed partial class MergeScheduleConfig : Luban.BeanBase
         + "PhotoTitleTextId:" + PhotoTitleTextId + ","
         + "InkAreas:" + Luban.StringUtil.CollectionToString(InkAreas) + ","
         + "InkPrintAreas:" + Luban.StringUtil.CollectionToString(InkPrintAreas) + ","
+        + "Deeps:" + Luban.StringUtil.CollectionToString(Deeps) + ","
         + "}";
     }
 }

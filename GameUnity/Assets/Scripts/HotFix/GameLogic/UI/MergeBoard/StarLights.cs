@@ -13,6 +13,10 @@ namespace GameLogic
             useLegacyMeshGeneration = false;
             base.Awake();
         }
+        // 各模板一套画法，由最近一次调用的入口决定。
+        enum Look { Concert, Daylight, FanMeeting, Encore }
+
+        private Look m_look;
         private Color m_tone, m_light;
         private Color[] m_palette;
         private bool m_front;
@@ -23,7 +27,7 @@ namespace GameLogic
 
         public void Draw(Stage stage, float seconds, Color[] tones, Color light, int index, bool front)
         {
-            m_daylight = m_terrace = false;
+            m_look = Look.Concert;
             m_front = front;
             m_stage = stage;
             m_time = seconds;
@@ -115,7 +119,6 @@ namespace GameLogic
             }
         }
 
-        bool m_daylight;
         float m_progress;
 
         float m_first, m_second;
@@ -123,8 +126,7 @@ namespace GameLogic
         {
             m_first = first;
             m_second = second;
-            m_daylight = true;
-            m_terrace = false;
+            m_look = Look.Daylight;
             m_stage = stage;
             m_progress = progress;
             m_time = clock;
@@ -212,8 +214,12 @@ namespace GameLogic
         protected override void OnPopulateMesh(VertexHelper v)
         {
             v.Clear();
-            if (m_terrace) { Terrace(v); return; }
-            if (m_daylight) { Cafe(v); return; }
+            switch (m_look)
+            {
+                case Look.Daylight: Cafe(v); return;
+                case Look.FanMeeting: Terrace(v); return;
+                case Look.Encore: Encore(v); return;
+            }
             if (m_palette == null) return;
             if (m_stage is Stage.Choose or Stage.Ignite)
             {

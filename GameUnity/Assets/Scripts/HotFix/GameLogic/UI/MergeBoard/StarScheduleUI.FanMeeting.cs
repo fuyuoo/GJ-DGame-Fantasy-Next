@@ -19,19 +19,21 @@ namespace GameLogic
         private const int SOUND_RETRY = 1100285;
 
         bool IsFanMeeting => m_row.Template == MergeScheduleTemplate.FanMeeting;
-        StarLights.TerraceFrame m_terrace;
+        // 第 5、6 天每帧自己铺背景、标题区和遮罩，不走前四天的布局。
+        bool OwnsFrame => IsFanMeeting || IsEncore;
+        StarLights.ShowFrame m_frame;
         float m_hintStart, m_presetStart;
         bool m_cued, m_paper;
 
         private partial void OnClickStarPresetBtn() => SignForMe();
 
-        void PrepareFanMeeting()
+        // 第 5、6 天共用的标题区、文字样式和次按钮位置。
+        void PrepareFrame(bool skippable)
         {
             bool show = m_view == StarView.Show;
-            m_terrace = new StarLights.TerraceFrame { Stage = m_stage.Value, Header = show };
+            m_frame = new StarLights.ShowFrame { Stage = m_stage.Value, Header = show };
             m_cued = false;
-            m_presetStart = -1;
-            m_btnStarSkip.gameObject.SetActive(m_stage == Stage.Welcome);
+            m_btnStarSkip.gameObject.SetActive(skippable);
             if (m_stage != Stage.Selfie) ReleaseSelfie();
             m_imgScene.color = Color.white;
             // 相册页面会换到别的日程，文字样式回到窗口原样。
@@ -47,6 +49,13 @@ namespace GameLogic
             m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 971;
             m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 850;
             PlaceAlt(0, 383);
+        }
+
+        void PrepareFanMeeting()
+        {
+            PrepareFrame(m_stage == Stage.Welcome);
+            m_presetStart = -1;
+            if (m_view != StarView.Show) return;
             switch (m_stage)
             {
                 case Stage.Welcome:
@@ -61,12 +70,17 @@ namespace GameLogic
                 case Stage.Selfie:
                     if (!FrameSelfie()) return;
                     Say(m_textSceneLine.text, 1621);
-                    m_rimgSelfie.rectTransform.anchoredPosition = Vector2.up * 194;
-                    m_btnShutter.transform.localPosition = Vector3.down * 604;
-                    m_btnStarAction.transform.localPosition = Vector3.down * 788;
-                    m_terrace.Pills = new[] { (540f, 383f) };
+                    PlaceSelfie();
                     break;
             }
+        }
+
+        void PlaceSelfie()
+        {
+            m_rimgSelfie.rectTransform.anchoredPosition = Vector2.up * 194;
+            m_btnShutter.transform.localPosition = Vector3.down * 604;
+            m_btnStarAction.transform.localPosition = Vector3.down * 788;
+            m_frame.Pills = new[] { (540f, 383f) };
         }
 
         void DrawFanMeeting(float t)
@@ -81,8 +95,8 @@ namespace GameLogic
                     size *= Mathf.Max(1080 + 260 * (1 - open) + 88 * push, m_viewSize.x + 2 * Mathf.Abs(x)) / size.x;
                     m_imgCast.rectTransform.sizeDelta = size;
                     m_imgCast.rectTransform.anchoredPosition = new Vector2(x, 1200 - y);
-                    m_terrace.Top = y - size.y * .5f;
-                    m_terrace.Height = size.y;
+                    m_frame.Top = y - size.y * .5f;
+                    m_frame.Height = size.y;
                     FrameImage(m_imgScene, 540, 1200, 1080);
                     if (t < 2.7f) break;
                     float fade = StarLights.Ease(2.7f, 3, t);
@@ -102,21 +116,27 @@ namespace GameLogic
                     }
                     else if (m_ink == null) m_pad.Demo(t - m_hintStart);
                     break;
-                case Stage.Selfie:
-                    CoverScene(1.08f);
-                    m_rimgSelfie.rectTransform.localScale = Vector3.one * (1030f / 1015 * (1.07f - .07f * StarLights.Ease(0, .7f, t)));
-                    break;
-                case Stage.Result:
-                    CoverScene(1.08f);
-                    if (m_view != StarView.Show) break;
-                    m_terrace.Header = !m_develop;
-                    m_textSceneNote.text = m_develop ? "" : G.R(TEXT_DAY, m_day);
-                    Cue(1.55f, SOUND_REWARD);
-                    break;
+                case Stage.Selfie: DrawSelfie(t); break;
+                case Stage.Result: DrawSettlement(); break;
             }
             m_rig.gameObject.SetActive(true);
-            m_rig.FanMeeting(m_terrace, m_clock, false);
-            m_audience.FanMeeting(m_terrace, m_clock, true);
+            m_rig.FanMeeting(m_frame, m_clock, false);
+            m_audience.FanMeeting(m_frame, m_clock, true);
+        }
+
+        void DrawSelfie(float t)
+        {
+            CoverScene(1.08f);
+            m_rimgSelfie.rectTransform.localScale = Vector3.one * (1030f / 1015 * (1.07f - .07f * StarLights.Ease(0, .7f, t)));
+        }
+
+        void DrawSettlement()
+        {
+            CoverScene(1.08f);
+            if (m_view != StarView.Show) return;
+            m_frame.Header = !m_develop;
+            m_textSceneNote.text = m_develop ? "" : G.R(TEXT_DAY, m_day);
+            Cue(1.55f, SOUND_REWARD);
         }
 
         // 背景铺满竖版构图后再放大的倍数。
@@ -148,10 +168,10 @@ namespace GameLogic
             m_textSceneLine.text = text;
             m_textSceneLine.color = new Color(.325f, .196f, .345f, alpha);
             m_textSceneLine.rectTransform.anchoredPosition = Vector2.up * (1200 - y);
-            m_terrace.LineY = y;
+            m_frame.LineY = y;
             // preferredWidth 按字号算，不看自适应后的 48。
-            m_terrace.LineWidth = Mathf.Clamp(m_textSceneLine.preferredWidth * 48 / m_textSceneLine.fontSize + 159, 538, 942);
-            m_terrace.LineAlpha = alpha;
+            m_frame.LineWidth = Mathf.Clamp(m_textSceneLine.preferredWidth * 48 / m_textSceneLine.fontSize + 159, 538, 942);
+            m_frame.LineAlpha = alpha;
         }
 
         /// <summary>操作提示：描边白字，不带框。</summary>
@@ -161,7 +181,7 @@ namespace GameLogic
             m_textSceneLine.text = text;
             m_textSceneLine.color = Color.white;
             m_textSceneLine.rectTransform.anchoredPosition = Vector2.up * (1200 - y);
-            m_terrace.LineWidth = 0;
+            m_frame.LineWidth = 0;
         }
 
         // 次按钮的中心横坐标（相对画面中线）和底框宽度，点击范围比底框大一圈。
@@ -191,7 +211,7 @@ namespace GameLogic
             m_btnStarAlt.gameObject.SetActive(signed);
             m_textStarAlt.text = ShotText(shot.AltTextId);
             PlaceAlt(190, 334);
-            m_terrace.Pills = signed ? new[] { (350f, 334f), (730f, 334f) } : null;
+            m_frame.Pills = signed ? new[] { (350f, 334f), (730f, 334f) } : null;
         }
 
         void SignForMe()

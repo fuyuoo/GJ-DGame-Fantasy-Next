@@ -37,10 +37,16 @@ namespace DGame.Tests
                 MergeShotStage.Welcome, MergeShotStage.Sign, MergeShotStage.Pen, MergeShotStage.Flower, MergeShotStage.Selfie,
                 MergeShotStage.Stage
             },
+            [MergeScheduleTemplate.EncoreConcert] = new[]
+            {
+                MergeShotStage.Training, MergeShotStage.Huddle, MergeShotStage.SideStage, MergeShotStage.LightUp, MergeShotStage.Chorus,
+                MergeShotStage.Selfie, MergeShotStage.Stage
+            },
         };
 
-        // 首演按选项给灯海着色，品牌日按选项试色，两者都逐项取 Tones、Lights 与选色音效。
-        private static readonly MergeScheduleTemplate[] PerChoicePalette = { MergeScheduleTemplate.Concert, MergeScheduleTemplate.Campaign };
+        // 首演和演唱会按选项给应援棒着色，品牌日按选项试色，都逐项取 Tones、Lights 与选色音效；演唱会的应援棒另取 Deeps。
+        private static readonly MergeScheduleTemplate[] PerChoicePalette =
+            { MergeScheduleTemplate.Concert, MergeScheduleTemplate.Campaign, MergeScheduleTemplate.EncoreConcert };
 
         [Test]
         public void StarScheduleConfigProductionPassesCrossColumnChecks()
@@ -92,17 +98,34 @@ namespace DGame.Tests
         }
 
         [Test]
-        public void StarScheduleConfigReportsEachMissingFanMeetingShot()
+        public void StarScheduleConfigReportsEachMissingShotOfTheLastTwoShows(
+            [Values(MergeScheduleTemplate.FanMeeting, MergeScheduleTemplate.EncoreConcert)] MergeScheduleTemplate template)
         {
-            foreach (var stage in RequiredStages[MergeScheduleTemplate.FanMeeting])
+            foreach (var stage in RequiredStages[template])
             {
                 var (schedules, shots) = Controlled();
-                shots.RemoveAll(shot => shot.ScheduleId == 15 && shot.Stage == stage);
+                int index = schedules.FindIndex(row => row.Template == template), id = schedules[index].Id;
+                shots.RemoveAll(shot => shot.ScheduleId == id && shot.Stage == stage);
                 Assert.That(Check(schedules, shots), Is.EqualTo(new[]
                 {
-                    $"TbMergeScheduleConfig 第 5 行（Id=15） FanMeeting 模板缺 {stage} 镜头（TbMergeShotConfig）"
+                    $"TbMergeScheduleConfig 第 {index + 1} 行（Id={id}） {template} 模板缺 {stage} 镜头（TbMergeShotConfig）"
                 }));
             }
+        }
+
+        [Test]
+        public void StarScheduleConfigReportsEncoreColorsShorterThanChoices()
+        {
+            var (schedules, shots) = Controlled();
+            schedules[5].Tones.RemoveAt(0);
+            schedules[5].Lights.RemoveAt(0);
+            schedules[5].Deeps.Clear();
+            Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+            {
+                "TbMergeScheduleConfig 第 6 行（Id=16） Tones 有 2 项，应与 Choices 的 3 项等长",
+                "TbMergeScheduleConfig 第 6 行（Id=16） Lights 有 2 项，应与 Choices 的 3 项等长",
+                "TbMergeScheduleConfig 第 6 行（Id=16） Deeps 有 0 项，应与 Choices 的 3 项等长"
+            }));
         }
 
         [Test]
@@ -136,6 +159,7 @@ namespace DGame.Tests
                 Column("NameTextIds", row.NameTextIds.Count, true);
                 Column("Tones", row.Tones.Count, perChoice);
                 Column("Lights", row.Lights.Count, perChoice);
+                Column("Deeps", row.Deeps.Count, row.Template == MergeScheduleTemplate.EncoreConcert);
                 Column("Tunes", row.Tunes.Count, perChoice);
                 if (row.RequiresInk && (row.InkAreas.Count == 0 || row.InkAreas.Count != row.InkPrintAreas.Count))
                     errors.Add($"{at} InkAreas 有 {row.InkAreas.Count} 项、InkPrintAreas 有 {row.InkPrintAreas.Count} 项，签名日至少一项且逐项对应");
@@ -149,7 +173,7 @@ namespace DGame.Tests
             return errors;
         }
 
-        /// <summary>五个模板各一行：首演三选项，碰杯、签售与见面会单选项不配色，品牌日三选项；签售两个签名区、见面会一个；每行配齐结算镜头和模板所需镜头。</summary>
+        /// <summary>六个模板各一行：首演、品牌日与演唱会三选项，碰杯、签售与见面会单选项不配色；签售两个签名区、见面会一个；每行配齐结算镜头和模板所需镜头。</summary>
         private static (List<MergeScheduleConfig>, List<MergeShotConfig>) Controlled()
         {
             var schedules = new List<MergeScheduleConfig>
@@ -159,6 +183,7 @@ namespace DGame.Tests
                 Schedule(13, MergeScheduleTemplate.Signing, 1, false, 2),
                 Schedule(14, MergeScheduleTemplate.Campaign, 3, true),
                 Schedule(15, MergeScheduleTemplate.FanMeeting, 1, false, 1),
+                Schedule(16, MergeScheduleTemplate.EncoreConcert, 3, true),
             };
             var shots = new List<MergeShotConfig>();
             foreach (var row in schedules)
@@ -176,6 +201,7 @@ namespace DGame.Tests
                 Id = id, Template = template, Choices = options,
                 NameTextIds = options.Select(option => 90000 + option).ToList(),
                 Tones = PerChoice(option => "FF000" + option), Lights = PerChoice(option => "00FF0" + option),
+                Deeps = template == MergeScheduleTemplate.EncoreConcert ? PerChoice(option => "0000F" + option) : new List<string>(),
                 Tunes = PerChoice(option => 80000 + option), RequiresInk = inkAreas > 0,
                 InkAreas = Enumerable.Repeat(new Vector4(0, 0, 400, 260), inkAreas).ToList(),
                 InkPrintAreas = Enumerable.Repeat(new Vector4(0, 0, 200, 130), inkAreas).ToList(),

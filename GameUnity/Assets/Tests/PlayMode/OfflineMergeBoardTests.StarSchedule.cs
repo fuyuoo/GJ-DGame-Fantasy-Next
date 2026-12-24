@@ -398,13 +398,17 @@ public sealed partial class OfflineMergeBoardTests
         var rules = run.Session.Rules;
         yield return OpenAlbum();
         AssertInSafeArea(run.Target, "m_btnStarExit");
-        Assert.That(Exists("m_imgStarLock1"), Is.True, "第 2 天未到");
-        Assert.That(Shown("m_textAlbumDay1"), Is.EqualTo(G.R(TbMergeScheduleConfig.DataMap[rules.Schedules[2].Id].TitleTextId)));
-        int plain = Enumerable.Range(1, StarScheduleUI.PageSize).First(day => !rules.Schedules.ContainsKey(day));
-        Assert.That(Shown($"m_textAlbumDay{plain - 1}"), Is.EqualTo(G.R(StarScheduleUI.TEXT_DAY, plain)), "没有日程的日子写第几天");
+        void Upcoming(int slot, int day)
+        {
+            Assert.That(Exists($"m_imgStarLock{slot}"), Is.True, $"第 {day} 天未到");
+            Assert.That(Shown($"m_textAlbumDay{slot}"), Is.EqualTo(rules.Schedules.TryGetValue(day, out var schedule)
+                ? G.R(TbMergeScheduleConfig.DataMap[schedule.Id].TitleTextId) : G.R(StarScheduleUI.TEXT_DAY, day)), $"第 {day} 天的预告");
+        }
+        for (int day = 2; day <= StarScheduleUI.PageSize; day++)
+            Upcoming(day - 1, day);
         Assert.That(rules.Days.Count, Is.GreaterThan(StarScheduleUI.PageSize), "相册不止一页");
         yield return PressStar("m_btnStarNext");
-        Assert.That(Exists("m_imgStarLock0"), Is.True, "第二页从未到的日子开始");
+        Upcoming(0, StarScheduleUI.PageSize + 1);
         yield return PressStar("m_btnStarPrev");
         yield return PressStar("m_btnAlbumSlot0");
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "相册里第 1 天是同一张成片");

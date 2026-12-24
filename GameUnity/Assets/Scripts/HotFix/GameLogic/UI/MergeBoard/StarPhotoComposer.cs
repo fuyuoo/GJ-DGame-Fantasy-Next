@@ -80,6 +80,9 @@ namespace GameLogic
                     case MergeScheduleTemplate.Toast:
                         // 生活照使用原底片，不在饮料上叠加首演星棒。
                         break;
+                    case MergeScheduleTemplate.EncoreConcert:
+                        // 观众席和应援棒的着色由 #567 接上。
+                        break;
                     default: throw new System.IO.InvalidDataException("Unknown photo template " + row.Template);
                 }
                 output.Apply(false, false);

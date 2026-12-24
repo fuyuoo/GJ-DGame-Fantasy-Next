@@ -224,6 +224,7 @@ namespace GameLogic
                 MergeScheduleTemplate.Signing => (MergeShotStage.Fan, .251f, 550f, new Color32(255, 231, 241, 255)),
                 MergeScheduleTemplate.Campaign => (MergeShotStage.Reveal, .208f, 550f, new Color32(231, 247, 255, 255)),
                 MergeScheduleTemplate.FanMeeting => (MergeShotStage.Welcome, .13f, 629f, new Color32(255, 231, 241, 255)),
+                MergeScheduleTemplate.EncoreConcert => (MergeShotStage.Training, .25f, 629f, new Color32(239, 229, 255, 255)),
                 _ => (null, 0f, 629f, new Color32(239, 229, 255, 255))
             };
             var asset = TbMergeShotConfig.DataList.FirstOrDefault(s => s.ScheduleId == schedule.Id && s.Stage == look.Stage)?.Image;

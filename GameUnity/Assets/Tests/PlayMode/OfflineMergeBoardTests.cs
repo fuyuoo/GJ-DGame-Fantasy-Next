@@ -2342,7 +2342,9 @@ public sealed partial class OfflineMergeBoardTests
                         break;
                     }
                     yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台后必须进入选色");
-                    if (shade > 0) yield return PressSchedule("m_btnTone" + shade);
+                    // 首演默认选中第一色；演唱会不选颜色不能点亮。
+                    if (shade > 0 || scheduleRow.Template == MergeScheduleTemplate.EncoreConcert)
+                        yield return PressSchedule("m_btnTone" + shade);
                     yield return PressSchedule("m_btnStarAction");
                     yield return WaitFor(() => Exists("m_btnStarSkip"), "演出可跳过");
                     yield return PressSchedule("m_btnStarSkip");
