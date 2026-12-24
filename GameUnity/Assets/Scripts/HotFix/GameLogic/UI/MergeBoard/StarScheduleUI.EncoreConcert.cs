@@ -39,6 +39,7 @@ namespace GameLogic
                     m_ticks = 0;
                     m_passed = false;
                     ShowBeats();
+                    Say(ShotText(m_current.LineTextId), 1680);
                     break;
                 case Stage.SideStage:
                     m_data.Draft.RememberWings(m_picked ? m_row.Choices[m_choice] : 0, false);
@@ -98,7 +99,7 @@ namespace GameLogic
                 m_encore.Open = true;
                 ShowBeats();
             }
-            if (!m_encore.Open) Say(ShotText(m_current.LineTextId), 1680, m_encore.Reveal);
+            if (!m_encore.Open) FadeLine(1680, m_encore.Reveal);
             if (m_encore.Beat < BEATS)
             {
                 // 每个整秒响一下，开场的 3 秒里也响。

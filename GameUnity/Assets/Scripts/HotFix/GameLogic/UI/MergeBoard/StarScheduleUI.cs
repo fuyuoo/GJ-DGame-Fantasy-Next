@@ -61,7 +61,8 @@ namespace GameLogic
         Stage? m_stage;
         StarView m_view;
         MergeShotConfig m_current;
-        bool m_shimmer;
+        // m_syncing：结算的主按钮正写着“正在同步…”。
+        bool m_shimmer, m_syncing;
         float m_seconds, m_clock, m_flash;
         bool m_closed, m_submitting;
         int m_day;
@@ -263,7 +264,7 @@ namespace GameLogic
             // 演出和结算没有返回按钮，相册页面有；素材缺失、进行不下去时由 MissingArt 露出来。
             m_btnStarExit.gameObject.SetActive(view != StarView.Show);
             Music(stage == Stage.Camera ? Shot(Stage.Result).Music : shot.Music);
-            m_shimmer = false;
+            m_shimmer = m_syncing = false;
             if (OwnsFrame) StopOverlays();
             Sound(grid ? 1100062 : album ? 1100208 : stage switch
             {
@@ -532,18 +533,21 @@ namespace GameLogic
                     if (OwnsFrame) Overlay(SOUND_GLITTER);
                     else Sound(1100207);
                 }
-                m_textStarAction.text = G.R(Pending ? TEXT_SYNCING : m_row.CollectTextId);
+                if (Pending != m_syncing)
+                {
+                    m_syncing = Pending;
+                    m_textStarAction.text = G.R(m_syncing ? TEXT_SYNCING : m_row.CollectTextId);
+                }
             }
             // 最后一天领完自动打开相册时，领取可能还没被服务器确认；确认后保存按钮要能点。
             if (InAlbum) m_btnStarAction.interactable = m_photo != null && !Pending;
-            var current = m_current;
-            if (current.Duration > 0 && m_seconds * 1000 >= current.Duration)
+            if (m_current.Duration > 0 && m_seconds * 1000 >= m_current.Duration)
             {
                 if (m_stage == Stage.Flower) FinishFlower();
                 else if (m_stage == Stage.Cheers) Snap();
                 else if (m_stage == Stage.Backstage) Enter(Stage.Choose);
                 else if (m_stage == Stage.Ignite) Enter(Stage.Intro);
-                else Enter(m_shots.First(s => s.Id > current.Id && s.Stage != Stage.Stage).Stage);
+                else Enter(m_shots.First(s => s.Id > m_current.Id && s.Stage != Stage.Stage).Stage);
             }
             else Draw();
             if (InGrid && m_unprinted.TryDequeue(out var next)) ShowThumb(next.Thumb, GetPrint(next.Record, next.Row));
