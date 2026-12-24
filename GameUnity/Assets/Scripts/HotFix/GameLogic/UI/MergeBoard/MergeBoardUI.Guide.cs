@@ -60,7 +60,10 @@ namespace GameLogic
         {
             // 没有新的一句时不碰画面部件：引导关着或没有启用时从不创建它。
             if (m_viewLogic.GuideLine != m_guideLine)
+            {
                 ShowGuide(m_guideLine = m_viewLogic.GuideLine);
+                m_orderBar.OpenWholeCard(m_guideLine?.OrderToOpen);
+            }
             if (m_viewLogic.GuideNote != m_guideNote || m_viewLogic.GuideSelectedNote != m_guideSelectedNote)
                 ShowInfoBar(m_viewData);
             if (m_guide == null)

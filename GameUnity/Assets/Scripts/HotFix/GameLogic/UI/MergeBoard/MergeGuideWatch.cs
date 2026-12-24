@@ -310,14 +310,11 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 玩家从订单栏点开了这个需求棋子的详情；正教着看化妆品订单、点的又是那张订单时算看过（策划版 panels.js submitOrder）。
+        /// 玩家从订单栏点开了这张订单的详情；正教着看化妆品订单、点的又是那张订单时算看过（策划版 panels.js submitOrder）。
         /// </summary>
-        public void OnOrderOpened(int pieceId)
+        public void OnOrderOpened(int orderId)
         {
-            if (m_said is not { Focus: { Count: 1 } focus } || focus[0].Kind != MergeGuideTargetKind.Order)
-                return;
-            var order = m_data.Orders.Find(item => item.OrderId == focus[0].Id);
-            if (order.Requirements.Any(need => need.PieceId == pieceId))
+            if (m_said?.OrderToOpen == orderId)
                 Records.Mark(MergeGuideFact.SawMakeupOrder);
         }
 
@@ -447,12 +444,21 @@ namespace GameLogic
             _ => false
         };
 
-        /// <summary>自上而下取第一条成立的；有可交付订单时，首次交付以下的都让位。</summary>
-        private MergeGuideLine Choose() => SayOpening() ?? SaySchedule() ?? SayNewBag() ?? SayMakeup() ?? SayDeliver() ??
-            (m_data.Orders.Exists(order => order.Deliverable)
-                ? null
-                : SayBoardFull() ?? SayFirstOrder() ?? SayHats() ?? SaySuitcase() ??
-                  SayDoubleSuitcase() ?? SayUpgrade() ?? SayDepot());
+        /// <summary>
+        /// 自上而下取第一条成立的；当天订单都交完后只说去拍照（策划版 basicLesson 的 ceremony），有可交付订单时首次交付以下的都让位。
+        /// </summary>
+        private MergeGuideLine Choose()
+        {
+            if ((SayOpening() ?? SaySchedule()) is { } first)
+                return first;
+            if (m_data.Orders.Count == 0)
+                return null;
+            return SayNewBag() ?? SayMakeup() ?? SayDeliver() ??
+                (m_data.Orders.Exists(order => order.Deliverable)
+                    ? null
+                    : SayBoardFull() ?? SayFirstOrder() ?? SayHats() ?? SaySuitcase() ??
+                      SayDoubleSuitcase() ?? SayUpgrade() ?? SayDepot());
+        }
 
         // G1：第 1 天，还能合成开局三步的棋子。合出手提衣箱就算做完，之后再凑出这些棋子也不重来（策划版 openingPair）。
         private MergeGuideLine SayOpening()
@@ -463,7 +469,7 @@ namespace GameLogic
             var pieces = m_parameters.OpeningPieceIds;
             for (int step = 0; step < pieces.Count; step++)
             {
-                Opening = FindPair(pieces[step]);
+                Opening = FindPair(new[] { pieces[step] });
                 if (Opening is { } pair)
                     return SayPair("G1", s_openingTexts[step].Lead, s_openingTexts[step].Text, pair);
             }
@@ -496,15 +502,13 @@ namespace GameLogic
             return line;
         }
 
-        // G4 的每一句：信息栏合刷子时写合成什么，其余写化妆包做什么；订单栏滑走后滑回来。
+        // G4 的每一句：订单栏滑走后滑回来。
         private MergeGuideLine SayMakeup()
         {
-            if (FindMakeup() is not { } line)
-                return null;
-            line.KeepsInView = true;
-            return line.Arrow
-                ? WithNote(line, NOTE_BRUSH_PAIR, m_rules.Pieces[m_now.Cells[line.Focus[0].Id]].MergeResultId)
-                : WithNote(line, NOTE_POUCH, m_parameters.MakeupPouchId);
+            var line = FindMakeup();
+            if (line != null)
+                line.KeepsInView = true;
+            return line;
         }
 
         // G4：第 4 天，从看化妆品订单到第一次用化妆包。没看过订单就有了化妆包时，两样都不再教（策划版 makeupLesson）。
@@ -516,7 +520,7 @@ namespace GameLogic
             if (Owns(pouch))
             {
                 return Records.Has(MergeGuideFact.SawMakeupOrder) && CanProduce(pouch, out int cell)
-                    ? WithHand(Say("G4", TEXT_POUCH_LEAD, m_data.Selected == cell ? TEXT_POUCH_TAP : TEXT_POUCH_SELECT,
+                    ? PointForPouch(Say("G4", TEXT_POUCH_LEAD, m_data.Selected == cell ? TEXT_POUCH_TAP : TEXT_POUCH_SELECT,
                         cheer: true, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Cell, cell)))
                     : null;
             }
@@ -527,15 +531,19 @@ namespace GameLogic
                 return null;
             if (!Records.Has(MergeGuideFact.SawMakeupOrder))
             {
-                return MarkReserved(WithHand(Say("G4", new Phrase(TEXT_MAKEUP_ORDER_LEAD, order.Requirements[0].PieceId), TEXT_MAKEUP_ORDER,
-                    cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Order, order.OrderId))));
+                var line = MarkReserved(PointForPouch(Say("G4", new Phrase(TEXT_MAKEUP_ORDER_LEAD, order.Requirements[0].PieceId),
+                    TEXT_MAKEUP_ORDER, cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Order, order.OrderId))));
+                line.OrderToOpen = order.OrderId;
+                return line;
             }
 
             var brushes = m_parameters.BrushPieceIds;
-            if (FindPair(brushes.ToArray()) is { } pair)
+            if (FindPair(brushes) is { } pair)
             {
-                var (lead, text) = s_brushTexts[IndexOf(brushes, m_now.Cells[pair.From])];
-                return SayPair("G4", lead, IsMasked(pair.To) ? TEXT_BRUSH_MASKED : text, pair);
+                int brush = m_now.Cells[pair.From];
+                var (lead, text) = s_brushTexts[IndexOf(brushes, brush)];
+                return WithNote(SayPair("G4", lead, IsMasked(pair.To) ? TEXT_BRUSH_MASKED : text, pair),
+                    NOTE_BRUSH_PAIR, m_rules.Pieces[brush].MergeResultId);
             }
             // 取不出来时先由满盘那一句引导腾位。
             return HasSpace ? SayTakeBrush(brushes) : null;
@@ -547,7 +555,7 @@ namespace GameLogic
             int stored = m_now.Backpack.FirstOrDefault(piece => IndexOf(brushes, piece) >= 0);
             if (stored != 0)
             {
-                return WithHand(Say("G4", TEXT_BRUSH_BAG_LEAD, new Phrase(TEXT_BRUSH_BAG, stored), cheer: false, arrow: false,
+                return PointForPouch(Say("G4", TEXT_BRUSH_BAG_LEAD, new Phrase(TEXT_BRUSH_BAG, stored), cheer: false, arrow: false,
                     new MergeGuideTarget(MergeGuideTargetKind.Bag)));
             }
             if (!m_now.RewardDepot.Any(piece => IndexOf(brushes, piece) >= 0))
@@ -557,7 +565,7 @@ namespace GameLogic
             var (lead, text) = IndexOf(brushes, top) < 0 ? (TEXT_BRUSH_BURIED_LEAD, TEXT_BRUSH_BURIED)
                 : top == brushes[0] && HasUsable(top) ? (TEXT_BRUSH_MORE_LEAD, TEXT_BRUSH_MORE)
                 : (TEXT_BRUSH_DEPOT_LEAD, new Phrase(TEXT_BRUSH_DEPOT, top));
-            return WithHand(Say("G4", lead, text, cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Depot)));
+            return PointForPouch(Say("G4", lead, text, cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Depot)));
         }
 
         // G5：第 1、2 天，当天还没交过单，有可交付订单。
@@ -624,7 +632,7 @@ namespace GameLogic
             if (m_now.Day != FIRST_DAY || DeliveredToday)
                 return null;
 
-            return FindPair(m_parameters.HatPieceIds.ToArray()) is { } pair
+            return FindPair(m_parameters.HatPieceIds) is { } pair
                 ? SayPair("G8", TEXT_HAT_LEAD, IsMasked(pair.To) ? TEXT_HAT_MASKED : TEXT_HAT, pair)
                 : null;
         }
@@ -651,7 +659,7 @@ namespace GameLogic
         private MergeGuideLine SayUpgrade()
         {
             if (m_now.Day != SECOND_DAY || HasUsable(m_parameters.DoubleSuitcaseId) ||
-                FindPair(ClothingBox, m_parameters.SuitcaseId) is not { } pair)
+                FindPair(new[] { ClothingBox, m_parameters.SuitcaseId }) is not { } pair)
                 return null;
 
             bool boxes = m_now.Cells[pair.From] == ClothingBox;
@@ -779,13 +787,13 @@ namespace GameLogic
         /// 这些棋子里能合成的一对，没有为空。多对时依次比：含选中的格子、目标是半遮罩格、相距最近，再取下标靠前的。
         /// 目标是下标较大的一格；一格在半遮罩时只有它能作目标。
         /// </summary>
-        private (int From, int To)? FindPair(params int[] pieces)
+        private (int From, int To)? FindPair(IReadOnlyList<int> pieces)
         {
             (int From, int To)? best = null;
             (int Priority, int Distance) bestRank = default;
             for (int first = 0; first < m_now.Cells.Count; first++)
             {
-                if (Array.IndexOf(pieces, m_now.Cells[first]) < 0)
+                if (IndexOf(pieces, m_now.Cells[first]) < 0)
                     continue;
                 for (int second = first + 1; second < m_now.Cells.Count; second++)
                 {
@@ -840,11 +848,11 @@ namespace GameLogic
                 Arrow = arrow
             };
 
-        /// <summary>手指指向这句唯一的高亮目标。</summary>
-        private static MergeGuideLine WithHand(MergeGuideLine line)
+        /// <summary>G4 里除合刷子外的句子：手指指向唯一的高亮目标，信息栏写化妆包做什么。</summary>
+        private MergeGuideLine PointForPouch(MergeGuideLine line)
         {
             line.Hand = line.Focus[0];
-            return line;
+            return WithNote(line, NOTE_POUCH, m_parameters.MakeupPouchId);
         }
 
         /// <summary>换掉信息栏的短句；<paramref name="pieces"/> 的名称依次填进占位。</summary>

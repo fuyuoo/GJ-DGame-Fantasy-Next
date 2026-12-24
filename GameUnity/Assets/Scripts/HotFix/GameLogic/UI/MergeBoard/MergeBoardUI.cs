@@ -117,7 +117,7 @@ namespace GameLogic
             };
             m_orderBar = new MergeOrderBar(this, m_itemOrderBarCell, m_rectOrderScroll.GetComponent<ScrollRect>(), m_rectOrderContent,
                 gameObject.GetCancellationTokenOnDestroy(), m_viewLogic.ClaimReward, m_viewLogic.DeliverOrder,
-                TapOrderProgress, piece => m_viewLogic.OpenDetail(piece, MergeDetailContext.Order));
+                TapOrderProgress, m_viewLogic.OpenOrderDetail);
             MergeBoardLayout.Fit(m_rectDesign, m_rectBoard, m_rectBoardTopMark, m_rectBoardBottomMark, m_rectBottomPart, m_rectOrders,
                 m_rectOrderScroll, m_rectScenery,
                 m_rectFloor, (RectTransform)m_canvasTopBar.transform, (RectTransform)m_btnDay.transform);

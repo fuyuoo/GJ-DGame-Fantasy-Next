@@ -62,6 +62,8 @@ namespace GameLogic
         public string SelectedNote;
         /// <summary>目标在订单栏里时，玩家滑走后停手一阵再滑回来；否则只在这句刚出现时滑一次。</summary>
         public bool KeepsInView;
+        /// <summary>教玩家点开看看的订单 ID：显示着这句时整张订单卡都能点开详情，点开就算看过。别的句子为空。</summary>
+        public int? OrderToOpen = null;
 
         /// <summary>同一句，加上手指；身份不变。</summary>
         public MergeGuideLine WithHand(MergeGuideTarget hand)

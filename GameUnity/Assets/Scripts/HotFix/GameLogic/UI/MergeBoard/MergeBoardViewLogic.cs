@@ -963,21 +963,29 @@ namespace GameLogic
         /// <summary>详情页入口可响应：有状态，不在换天或气泡确认模态，不在恢复中。</summary>
         private bool CanOpenDetail => CanBrowse && m_session.Status != EMergeSessionStatus.Recovering;
 
-        /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应时不打开，开局教学期间点订单也不打开。</summary>
+        /// <summary>从入口打开 <paramref name="pieceId"/> 的详情页（清空返回栈）；入口不可响应时不打开。</summary>
         public void OpenDetail(int pieceId, MergeDetailContext context)
         {
             if (!CanOpenDetail || !m_session.Rules.Pieces.ContainsKey(pieceId))
                 return;
-            if (context == MergeDetailContext.Order && m_guide?.Opening != null)
+
+            m_detail.Open(pieceId, context);
+            Refresh();
+        }
+
+        /// <summary>从订单栏点开订单 <paramref name="orderId"/> 的需求棋子 <paramref name="pieceId"/>；开局教学期间不打开。</summary>
+        public void OpenOrderDetail(int orderId, int pieceId)
+        {
+            if (!CanOpenDetail)
+                return;
+            if (m_guide?.Opening != null)
             {
                 StressGuide();
                 return;
             }
 
-            if (context == MergeDetailContext.Order)
-                m_guide?.OnOrderOpened(pieceId);
-            m_detail.Open(pieceId, context);
-            Refresh();
+            m_guide?.OnOrderOpened(orderId);
+            OpenDetail(pieceId, MergeDetailContext.Order);
         }
 
         /// <summary>信息栏的详情按钮：打开按钮对应的棋子（见 <see cref="MergeBoardViewData.DetailPiece"/>）。</summary>

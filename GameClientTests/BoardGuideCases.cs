@@ -13,6 +13,7 @@ internal static class BoardGuideCases
     public static (string Name, Action Run)[] All() =>
     [
         (nameof(BoardGuideOpeningOnlyAcceptsTheTaughtPair), BoardGuideOpeningOnlyAcceptsTheTaughtPair),
+        (nameof(BoardGuideOpeningBlocksTakingOutAndUndo), BoardGuideOpeningBlocksTakingOutAndUndo),
         (nameof(BoardGuideSwitchTurnsEverythingOff), BoardGuideSwitchTurnsEverythingOff),
         (nameof(BoardGuideOpeningRestrictsWhileAnimationsPlay), BoardGuideOpeningRestrictsWhileAnimationsPlay),
         (nameof(BoardGuideOpeningAcceptsTapsAndReversedDrags), BoardGuideOpeningAcceptsTapsAndReversedDrags),
@@ -36,6 +37,8 @@ internal static class BoardGuideCases
         (nameof(BoardGuideBagWaitsForIdleOrRejection), BoardGuideBagWaitsForIdleOrRejection),
         (nameof(BoardGuideRailSlidesWithoutTakingOver), BoardGuideRailSlidesWithoutTakingOver),
         (nameof(BoardGuideLaterDaysKeepThePriority), BoardGuideLaterDaysKeepThePriority),
+        (nameof(BoardGuideOnlyTeachesTheShootOnceOrdersAreDone), BoardGuideOnlyTeachesTheShootOnceOrdersAreDone),
+        (nameof(BoardGuideCountsOnlyTheTaughtOrderAsSeen), BoardGuideCountsOnlyTheTaughtOrderAsSeen),
         (nameof(BoardGuideRemembersOnlyCommittedDeeds), BoardGuideRemembersOnlyCommittedDeeds),
         (nameof(BoardGuideKeepsDeedsOnceConfirmed), BoardGuideKeepsDeedsOnceConfirmed),
         (nameof(BoardGuideEmitterHandWaitsLongerEachTime), BoardGuideEmitterHandWaitsLongerEachTime),
@@ -219,7 +222,7 @@ internal static class BoardGuideCases
             AssertIgnored(board, "点空格", () => board.Logic.Tap(9));
             Check.Equal(-1, board.View.Data.Selected, "点空格取消选中");
             AssertBlocked(board, text, "交付已备齐的订单", () => board.Logic.DeliverOrder(0));
-            AssertBlocked(board, text, "点订单需求", () => board.Logic.OpenDetail(8, MergeDetailContext.Order));
+            AssertBlocked(board, text, "点订单需求", () => board.Logic.OpenOrderDetail(SecondOrder, 8));
             Check.True(board.View.Data.Detail == null, "点订单不打开详情");
             AssertBlocked(board, text, "取临时奖励仓", board.Logic.ClaimReward);
             Check.True(!board.Logic.CanMerge(5, 6), "别的棋子不提示合成");
@@ -246,6 +249,24 @@ internal static class BoardGuideCases
         Put(board, 1, Low);
         Check.True(!board.Logic.GuideLine.Key.StartsWith("G1"), "再凑出开局棋子不重来");
         Check.True(board.Logic.Drag(9, 5), "也不再限制");
+    }
+
+    /// <summary>开局教学期间，从背包取出和撤销出售都不提交指令并重新强调。</summary>
+    private static void BoardGuideOpeningBlocksTakingOutAndUndo()
+    {
+        var board = Open($"7N {Sellable}N 0E 0E 0E");
+        Check.True(board.Logic.StoreToBag(0), "先入包一件");
+        board.View.CompleteAll();
+        Put(board, 2, Low);
+        Put(board, 3, Low);
+        board.Session.TrySubmit(MergeCommand.Sell(1), out var sold);
+        Check.Equal(MergeRejection.None, sold, "不经界面卖掉一件");
+        board.View.CompleteAll();
+        Check.True(board.View.Data.CanUndo && board.View.Data.BagCount == 1, "可以撤销，背包里有东西");
+
+        AssertSays(board, "G1", 51000481, 51000482, "开局教学", Cell(2), Cell(3));
+        AssertBlocked(board, "#51000482", "从背包取出", () => board.Logic.TakeFromBag(0));
+        AssertBlocked(board, "#51000482", "撤销", board.Logic.Undo);
     }
 
     /// <summary>GM 开关：关着时没有对白、限制和手指，合成吸引照常轮播，做过的事照样记下；开关都立即生效。</summary>
@@ -506,7 +527,7 @@ internal static class BoardGuideCases
 
         AssertHides("开局入场", () => board.IntroIdle = false, () => board.IntroIdle = true);
         AssertHides("弹窗", () => board.OverlayOpen = true, () => board.OverlayOpen = false);
-        AssertHides("详情页", () => board.Logic.OpenDetail(Plain, MergeDetailContext.Order), board.Logic.CloseDetail);
+        AssertHides("详情页", () => board.Logic.OpenDetail(Plain, MergeDetailContext.InfoBar), board.Logic.CloseDetail);
         AssertHides("不在前台", () => board.Logic.SetForeground(false), () => board.Logic.SetForeground(true));
         AssertHides("会话不能提交", () => { board.Session.CanSubmit = false; board.Logic.Refresh(); },
             () => { board.Session.CanSubmit = true; board.Logic.Refresh(); });
@@ -582,10 +603,75 @@ internal static class BoardGuideCases
         Check.Sequence(Play(null), guided, "引导开和关提交的指令与结果");
         Check.True(guided.Any(item => item.Item1.Kind == MergeCommandType.DeliverOrder && item.Item2 == MergeRejection.None),
             "这串操作走到了交单");
+
+        // 其余几天：引导开着时确实说过 said 里的每一句，提交的与关着时相同。
+        void AssertSame(string what, int day, MergeRules rules, Func<MergeGuideWatch> open, string[] said, Action<Board, Action> steps)
+        {
+            var seen = new HashSet<string>();
+            var submitted = new[] { false, true }.Select(on =>
+            {
+                var guide = open();
+                guide.Enabled = on;
+                var board = OnDay(day, rules, guide);
+                board.AttractInterval = 1;
+                board.Logic.SetOrderBar(sliding: false, depotVisible: true);
+                steps(board, () =>
+                {
+                    board.View.CompleteAll();
+                    for (int i = 0; i < 10; i++)
+                    {
+                        board.Tick(1, Step);
+                        if (board.Logic.GuideLine is { } line)
+                            seen.Add(line.Text == null ? $"Hand:{line.Hand?.Kind}" : line.Key.Split(':')[0]);
+                    }
+                });
+                return board.Session.Submitted.ToArray();
+            }).ToArray();
+            Check.Sequence(submitted[0], submitted[1], $"{what}：引导开和关提交的指令与结果");
+            Check.True(said.All(seen.Contains), $"{what}：都说过（实际 {string.Join(",", seen)}）");
+        }
+
+        AssertSame("第 2 天", 2, LaterDays("64N 65N 0E 0E 0E 0E 0E 0E 0E 0E"), () => SecondDayGuide(), ["G12", "G11", "G10", "G3"],
+            (board, wait) =>
+            {
+                StoreReward(board, Box);
+                wait();
+                board.Logic.ClaimReward();
+                wait();
+                board.Logic.Drag(0, 2);
+                wait();
+                board.Logic.Drag(1, 2);
+                wait();
+                Produce(board, 2);
+                wait();
+            });
+        AssertSame("第 4 天", 4, LaterDays("61N 61N 0E 0E 0E"), () => Guide(), ["G4"], (board, wait) =>
+        {
+            wait();
+            board.Logic.OpenOrderDetail(MakeupOrder, 6);
+            board.Logic.CloseDetail();
+            wait();
+            board.Logic.Drag(0, 1);
+            wait();
+        });
+        AssertSame("满盘", 3, LaterDays("7N 9N 40N 41N 0E"), () => Guide(), ["G6"], (board, wait) =>
+        {
+            Put(board, 4, 43);
+            wait();
+            board.Logic.StoreToBag(0);
+            wait();
+        });
+        AssertSame("临时奖励仓手指", 2, HandRules("7N 9N 0E 0E 0E", [new(8, 1)]), () => HandGuide(), ["Hand:Depot"], (board, wait) =>
+        {
+            StoreReward(board, Replacement);
+            wait();
+            board.Logic.ClaimReward();
+            wait();
+        });
     }
 
     /// <summary>
-    /// 开局教学的对白显示时合成吸引停播，收起时（如盖着弹窗）按原间隔只播教学的那一对，即使别处有优先组合；其他引导显示时停播；没有引导后恢复轮播。
+    /// 开局教学的对白显示时合成吸引停播，没有显示时（盖着弹窗、表现播放中）按原间隔只播教学的那一对，即使别处有优先组合；其他引导显示时停播；没有引导后恢复轮播。
     /// </summary>
     private static void BoardGuideAttractsOnlyTheTaughtPairOrNothing()
     {
@@ -600,7 +686,7 @@ internal static class BoardGuideCases
         Check.Equal(0, board.View.Attracts.Count, "不满一个间隔不播");
         board.Tick(1, Step);
         board.Tick(1, interval);
-        Check.Sequence([(0, 1), (0, 1)], board.View.Attracts, "对白收起时只播教学的一对");
+        Check.Sequence([(0, 1), (0, 1)], board.View.Attracts, "对白没有显示时只播教学的一对");
         board.OverlayOpen = false;
         board.Tick(2);
         Check.Equal(1, board.View.AttractStops, "对白再出现时停下");
@@ -750,17 +836,19 @@ internal static class BoardGuideCases
         StoreReward(board, Low, Low, Replacement);
         var order = new MergeGuideTarget(MergeGuideTargetKind.Order, MakeupOrder);
         AssertPointsAt(board, "#51000492(name6)", "#51000493", "化妆品订单", order);
-        board.Logic.OpenDetail(8, MergeDetailContext.Order);
+        Check.Equal(MakeupOrder, board.Logic.GuideLine.OrderToOpen, "整张卡能点开的是这张订单");
+        board.Logic.OpenOrderDetail(SecondOrder, 8);
         board.Logic.CloseDetail();
         board.Logic.OpenDetail(6, MergeDetailContext.InfoBar);
         board.Logic.CloseDetail();
         AssertPointsAt(board, "#51000492(name6)", "#51000493", "看的不是这张订单", order);
-        board.Logic.OpenDetail(6, MergeDetailContext.Order);
+        board.Logic.OpenOrderDetail(MakeupOrder, 6);
         AssertSilent(board, "详情开着");
         board.Logic.CloseDetail();
 
         void Claim() { board.Logic.ClaimReward(); board.View.CompleteAll(); }
         AssertPointsAt(board, "#51000502", "#51000503", "刷子压在别的奖励下面", Depot);
+        Check.Equal(null, board.Logic.GuideLine.OrderToOpen, "看过之后没有整张卡能点开的订单");
         Claim();
         AssertPointsAt(board, "#51000506", $"#51000507(name{Low})", "刷子在最上面", Depot);
         Claim();
@@ -793,7 +881,7 @@ internal static class BoardGuideCases
     private static void BoardGuideMakeupTakesBrushesFromTheBagFirst()
     {
         var board = OnDay(4, LaterDays("62N 0E 0E 0E 0E"));
-        board.Logic.OpenDetail(6, MergeDetailContext.Order);
+        board.Logic.OpenOrderDetail(MakeupOrder, 6);
         board.Logic.CloseDetail();
         StoreReward(board, Middle);
         Check.True(board.Logic.StoreToBag(0), "刷子入包");
@@ -804,7 +892,7 @@ internal static class BoardGuideCases
         AssertPointsAt(board, "#51000506", $"#51000507(name{Middle})", "手上有别级的刷子，不说还差一把", Depot);
 
         var full = OnDay(4, LaterDays("7N 9N 40N 41N 0E"));
-        full.Logic.OpenDetail(6, MergeDetailContext.Order);
+        full.Logic.OpenOrderDetail(MakeupOrder, 6);
         full.Logic.CloseDetail();
         StoreReward(full, Low);
         Put(full, 4, 42);
@@ -985,6 +1073,74 @@ internal static class BoardGuideCases
 
         AssertSilent(OnDay(2, LaterDays("66N 0E 0E 0E 0E", stamina: 0), SecondDayGuide()), "没有体力");
         AssertSilent(OnDay(4, LaterDays("64N 0E 0E 0E 0E", stamina: 0)), "第 4 天没有体力");
+
+        var reveal = OnDay(2, OrdersOn(2, "66N 0E 0E 0E 0E", new(DayTwoOrder, [new(StageProductTop, 1)], [Gold(1)]),
+            new(SecondOrder, [new(8, 1)], [Gold(1)])), SecondDayGuide());
+        Put(reveal, 4, 8);
+        var ready = new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, SecondOrder);
+        AssertSays(reveal, "G5", 51000511, 51000512, "另一单可交付", ready);
+        Produce(reveal, 0);
+        reveal.Tick();
+        Check.Equal("G3", reveal.Logic.GuideLine?.Key.Split(':')[0], "新包袋先于交付");
+        reveal.Logic.OnCellPressed();
+        AssertSays(reveal, "G5", 51000511, 51000512, "新包袋提示结束后回到交付", ready);
+
+        var makeup = OnDay(4, LaterDays("0E 0E 0E 0E 0E"));
+        Put(makeup, 0, 8);
+        Put(makeup, 1, 8);
+        Check.True(makeup.View.Data.Orders.Exists(order => order.Deliverable), "第 4 天另一单可交付");
+        AssertPointsAt(makeup, "#51000492(name6)", "#51000493", "化妆品不让位给交付",
+            new MergeGuideTarget(MergeGuideTargetKind.Order, MakeupOrder));
+    }
+
+    /// <summary>第 <paramref name="day"/> 天的订单是 <paramref name="orders"/>，之前每天一单要一件 8。</summary>
+    private static MergeRules OrdersOn(int day, string cells, params MergeOrder[] orders)
+    {
+        var earlier = Enumerable.Range(1, day - 1).Select(id => new MergeOrder(id, [new(8, 1)], [Gold(1)])).ToArray();
+        return Build(5, cells, orders: [.. earlier, .. orders],
+            days: [.. earlier.Select(order => new MergeDay(order.Id, [Gold(1)], [order.Id])),
+                new(day, [], orders.Select(order => order.Id).ToArray())]);
+    }
+
+    /// <summary>当天订单都交完后只说去拍照：没用过背包又满盘、看过订单又有没用过的化妆包时都不说话。</summary>
+    private static void BoardGuideOnlyTeachesTheShootOnceOrdersAreDone()
+    {
+        var full = OnDay(3, LaterDays("7N 9N 40N 41N 0E"));
+        Put(full, 4, 8);
+        full.Logic.DeliverOrder(0);
+        full.View.CompleteAll();
+        Put(full, 4, 43);
+        full.Tick(10, Step);
+        Check.Equal(0, full.View.Data.Orders.Count, "第 3 天交完了");
+        AssertSilent(full, "交完后满盘");
+
+        var storage = new FakeStorage();
+        MergeGuideRecords.Offline(storage).Mark(MergeGuideFact.SawMakeupOrder);
+        var makeup = OnDay(4, LaterDays("64N 6N 8N 8N 0E 0E 0E 0E 0E 0E"), Guide(Parameters(), storage));
+        AssertPointsAt(makeup, "#51000508", "#51000509", "交完之前教点化妆包", Cell(0));
+        foreach (int order in new[] { 0, 1 })
+        {
+            makeup.Logic.DeliverOrder(order);
+            makeup.View.CompleteAll();
+        }
+        Check.Equal(0, makeup.View.Data.Orders.Count, "第 4 天交完了");
+        AssertSilent(makeup, "交完后不再教化妆包");
+    }
+
+    /// <summary>两张订单要同一种化妆品时，点开没在教的那张不算看过。</summary>
+    private static void BoardGuideCountsOnlyTheTaughtOrderAsSeen()
+    {
+        var storage = new FakeStorage();
+        bool Seen() => MergeGuideRecords.Offline(storage).Has(MergeGuideFact.SawMakeupOrder);
+        var board = OnDay(4, OrdersOn(4, "0E 0E 0E 0E 0E", new(MakeupOrder, [new(6, 1)], [Gold(1)]),
+            new(SecondOrder, [new(6, 2)], [Gold(1)])), Guide(Parameters(), storage));
+        Check.Equal(MakeupOrder, board.Logic.GuideLine?.OrderToOpen, "教的是第一张");
+        board.Logic.OpenOrderDetail(SecondOrder, 6);
+        Check.True(board.View.Data.Detail != null, "另一张照样能点开");
+        board.Logic.CloseDetail();
+        Check.True(!Seen(), "点开的是另一张");
+        board.Logic.OpenOrderDetail(MakeupOrder, 6);
+        Check.True(Seen(), "点开了教的这张");
     }
 
     /// <summary>
@@ -1540,7 +1696,7 @@ internal static class BoardGuideCases
 
         var makeup = OnDay(4, LaterDays("61N 61N 0E 0E 0E"));
         AssertNote(makeup, "#51000540(name64)", "看化妆品订单");
-        makeup.Logic.OpenDetail(6, MergeDetailContext.Order);
+        makeup.Logic.OpenOrderDetail(MakeupOrder, 6);
         makeup.Logic.CloseDetail();
         AssertNote(makeup, $"#51000539(name{Middle})", "合刷子");
 

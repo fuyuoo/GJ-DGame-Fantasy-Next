@@ -55,7 +55,7 @@ namespace GameLogic
         private readonly MergeOrderBarCell m_depot;
         private readonly CancellationToken m_destroyToken;
         private readonly Action<int> m_deliver;
-        private readonly Action<int> m_openRequirement;
+        private readonly Action<int, int> m_openRequirement;
         // 按订单 ID 索引：同一天订单 ID 不重复。
         private readonly Dictionary<int, Card> m_cards = new();
         private readonly MergeOrderBarCell m_progress;
@@ -86,9 +86,9 @@ namespace GameLogic
         /// <param name="claimReward">点临时奖励仓入口：仓是栈，领取显示的那一个。</param>
         /// <param name="deliver">点订单卡上的交付按钮，参数是订单在当天序列里的位置。</param>
         /// <param name="tapProgress">点进度卡，去向由界面逻辑按进度卡状态决定。</param>
-        /// <param name="openRequirement">点订单卡的需求图标，参数是需求棋子 ID（打开详情页）。</param>
+        /// <param name="openRequirement">点订单卡的需求图标，参数是订单 ID 和需求棋子 ID（打开详情页）。</param>
         public MergeOrderBar(UIBase owner, GameObject template, ScrollRect scroll, RectTransform content, CancellationToken destroyToken,
-            Action claimReward, Action<int> deliver, Action tapProgress, Action<int> openRequirement)
+            Action claimReward, Action<int> deliver, Action tapProgress, Action<int, int> openRequirement)
         {
             m_owner = owner;
             m_template = owner.CreateWidget<MergeOrderBarCell>(template);
@@ -176,6 +176,13 @@ namespace GameLogic
             DOTween.Kill(m_content);
             m_scroll.StopMovement();
             m_content.DOAnchorPosX(to, seconds).SetEase(Ease.OutCubic).SetLink(m_content.gameObject);
+        }
+
+        /// <summary>只有订单 <paramref name="orderId"/> 整张卡都能点开详情，为空时都只有需求图标能点。</summary>
+        public void OpenWholeCard(int? orderId)
+        {
+            foreach (var pair in m_cards)
+                pair.Value.Widget.SetWholeClick(pair.Key == orderId);
         }
 
         /// <summary>数据里各订单卡的根节点，按订单顺序；不在栏里的订单跳过。开局入场缩放它们。</summary>
@@ -454,8 +461,8 @@ namespace GameLogic
         private Card CreateCard(MergeOrderViewData order, bool showHeartReward)
         {
             var cell = CreateCell($"MergeOrder{order.Index}", CARD_WIDTH);
-            int index = order.Index;
-            cell.OpenCard(() => m_deliver(index), m_openRequirement, showHeartReward);
+            int index = order.Index, orderId = order.OrderId;
+            cell.OpenCard(() => m_deliver(index), piece => m_openRequirement(orderId, piece), showHeartReward);
             return new Card { Widget = cell, Cell = cell.rectTransform, Body = cell.Card };
         }
 
