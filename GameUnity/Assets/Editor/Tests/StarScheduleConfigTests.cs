@@ -13,7 +13,7 @@ namespace DGame.Tests
     /// <summary>
     /// #436 明星日程跨列检查（spec #434「配置」）：Luban 的 ref 管不到的列间关系。
     /// 选项文本、应援色、高光与选色音效跟着选项逐项对应；每个日程都有结算镜头，各模板的窗口要找的镜头都配了，
-    /// 镜头里会用到的图、配乐、声音和文字列都填了，按连号取的文字和声音都在（#562）。
+    /// 镜头里会用到的图、配乐、声音和文字列都填了，靠时长离开的镜头时长大于 0，按连号取的文字和声音都在（#562）。
     /// 生产 Binary 必须通过；受控配置的三种错误各报到表、行、主键与列。
     /// </summary>
     public class StarScheduleConfigTests
@@ -120,6 +120,17 @@ namespace DGame.Tests
         private static Columns Required(MergeScheduleTemplate template, MergeShotStage stage) =>
             stage == MergeShotStage.Result ? Columns.Music | Columns.Sound : RequiredColumns.GetValueOrDefault((template, stage));
 
+        // 没有主按钮、演满 Duration 才离开的阶段（StarScheduleUI.OnUpdate 的换镜头跳转）：填 0 就停在原地，有的连跳过都没有。
+        // 见面会的 Flower 不进镜头，但一键签名按它的时长描笔，同样不能是 0。
+        private static readonly HashSet<MergeShotStage> TimedStages = new()
+        {
+            MergeShotStage.Backstage, MergeShotStage.Ignite, MergeShotStage.Intro, MergeShotStage.Solo, MergeShotStage.Duet, MergeShotStage.Live,
+            MergeShotStage.Closet, MergeShotStage.Cafe, MergeShotStage.Chat, MergeShotStage.Clink, MergeShotStage.Cheers,
+            MergeShotStage.Terrace, MergeShotStage.Fan, MergeShotStage.Flower,
+            MergeShotStage.Shop, MergeShotStage.Reveal, MergeShotStage.Mist,
+            MergeShotStage.Welcome, MergeShotStage.LightUp, MergeShotStage.Chorus
+        };
+
         // 首演和演唱会按选项给应援棒着色，品牌日按选项试色，都逐项取 Tones、Lights 与选色音效；演唱会的应援棒另取 Deeps。
         private static readonly MergeScheduleTemplate[] PerChoicePalette =
             { MergeScheduleTemplate.Concert, MergeScheduleTemplate.Campaign, MergeScheduleTemplate.EncoreConcert };
@@ -159,6 +170,28 @@ namespace DGame.Tests
                 }
             }
             Assert.That(checkedColumns, Is.Positive, $"{template} 有必填列");
+        }
+
+        /// <summary>靠时长离开的镜头逐个填 0 和负数，都报出表、行、主键与阶段，且只报这一处。</summary>
+        [Test]
+        public void StarScheduleConfigReportsTimedShotsWithoutDuration([Values(0, -1)] int duration)
+        {
+            var (schedules, all) = Controlled();
+            var reported = new HashSet<MergeShotStage>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (!TimedStages.Contains(all[i].Stage))
+                    continue;
+                var (_, shots) = Controlled();
+                shots[i].Duration = duration;
+                var template = schedules.Single(row => row.Id == all[i].ScheduleId).Template;
+                Assert.That(Check(schedules, shots), Is.EqualTo(new[]
+                {
+                    $"TbMergeShotConfig 第 {i + 1} 行（Id={i + 1}） {template} 模板的 {all[i].Stage} 镜头 Duration 是 {duration}，应大于 0"
+                }));
+                reported.Add(all[i].Stage);
+            }
+            Assert.That(reported, Is.EquivalentTo(TimedStages), "受控数据含全部靠时长离开的镜头");
         }
 
         /// <summary>窗口按连号取的动作名、动作声和灯海进度，任一行不在都会报错。</summary>
@@ -381,6 +414,8 @@ namespace DGame.Tests
                 var required = Required(template, shot.Stage);
                 foreach (var column in ShotColumns.Where(column => required.HasFlag(column.Column) && !column.Filled(shot)))
                     errors.Add($"TbMergeShotConfig 第 {i + 1} 行（Id={shot.Id}） {template} 模板的 {shot.Stage} 镜头没填 {column.Name}");
+                if (TimedStages.Contains(shot.Stage) && shot.Duration <= 0)
+                    errors.Add($"TbMergeShotConfig 第 {i + 1} 行（Id={shot.Id}） {template} 模板的 {shot.Stage} 镜头 Duration 是 {shot.Duration}，应大于 0");
             }
             return errors;
         }
@@ -419,7 +454,8 @@ namespace DGame.Tests
             foreach (var row in schedules)
                 foreach (var stage in RequiredColumns.Keys.Where(key => key.Item1 == row.Template).Select(key => key.Item2).Append(MergeShotStage.Result))
                 {
-                    var shot = new MergeShotConfig { Id = shots.Count + 1, ScheduleId = row.Id, Stage = stage };
+                    var shot = new MergeShotConfig
+                        { Id = shots.Count + 1, ScheduleId = row.Id, Stage = stage, Duration = TimedStages.Contains(stage) ? 1000 : 0 };
                     foreach (var column in ShotColumns.Where(column => Required(row.Template, stage).HasFlag(column.Column)))
                         column.Fill(shot, 70000 + shot.Id * 10);
                     shots.Add(shot);
