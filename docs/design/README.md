@@ -58,7 +58,7 @@ spec 和 tickets 的正文只放在 GitHub Issues，这里只记链接。
 | 棋盘与生产 · 流畅（性能记录按钮、去掉重复计算） | [设计](系统/棋盘与生产/设计.md#流畅530) | [#530](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/530) | 已验收 |
 | 开场视频、明星日程等 · 素材瘦身（大图、视频、长音乐、图片分包） | [开场视频](系统/开场视频/设计.md#表现)、[明星日程](系统/明星日程/设计.md#表现)、[热更与出包](系统/热更与出包/设计.md#规则180) | [#529](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/529) | 已验收 |
 | 策划先行版 S1 · 前六天订单与规则底座 | [订单与经营日](系统/订单与经营日/设计.md#规划553)、[棋盘与生产](系统/棋盘与生产/设计.md#规划553570) | [#553](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/553) | 规划 |
-| 策划先行版 S2 · 第 5、6 天演出 | [明星日程](系统/明星日程/设计.md#规划562) | [#562](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/562) | 规划 |
+| 策划先行版 S2 · 第 5、6 天演出与相册外观 | [明星日程](系统/明星日程/设计.md) | [#562](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/562) | 已验收（与策划版的其余差异转 [#601](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/601)） |
 | 策划先行版 S3 · 棋盘新手引导 | [新手引导](系统/新手引导/设计.md) | [#570](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/570) | 规划 |
 | 策划先行版 S4 · 星风造型机与爱心磁铁 | [道具棋子](系统/道具棋子/设计.md) | [#579](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/579) | 规划 |
 | 策划先行版 S5 · 粉丝应援礼盒 | [粉丝应援](系统/粉丝应援/设计.md) | [#588](https://github.com/fuyuoo/GJ-DGame-Fantasy-Next/issues/588) | 规划 |
