@@ -23,8 +23,6 @@ namespace GameLogic
         {
             m_btnStarSkip.gameObject.SetActive(m_stage is Stage.Shop or Stage.Reveal);
             m_textSceneTitle.color = m_textSceneCaption.color = new Color(1,.98f,.88f);
-            m_textSceneTitle.resizeTextMaxSize = 79;
-            m_textSceneCaption.resizeTextMaxSize = 46;
             if (m_stage != Stage.Campaign) ReleaseSelfie();
             if (m_stage == Stage.Result) ReleaseMirror();
             if (m_stage is Stage.Fitting or Stage.Bottle or Stage.Campaign)
@@ -43,8 +41,6 @@ namespace GameLogic
                     m_flash = .19f;
                     break;
                 case Stage.Fitting:
-                    m_textSceneTitle.resizeTextMaxSize = 67;
-                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 998;
                     if (m_mirror == null)
                     {
                         var sprite = m_assets.Get(m_current.Image);
@@ -56,7 +52,6 @@ namespace GameLogic
                     break;
                 case Stage.Bottle:
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
-                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 865;
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 706;
                     break;
                 case Stage.Campaign:
@@ -101,8 +96,7 @@ namespace GameLogic
                     bool talking = t >= StarLights.REVEAL_TALK;
                     if (talking == m_title.enabled) StyleTitles();
                     m_textSceneTitle.text = talking ? ShotText(m_current.LaterTitleTextId) : G.R(m_row.TitleTextId);
-                    m_textSceneTitle.rectTransform.anchoredPosition = talking ? new Vector2(-110,982) : Vector2.up * 950;
-                    m_textSceneTitle.resizeTextMaxSize = talking ? 46 : 92;
+                    if (talking) Place(m_textSceneTitle, 430, 218, 46);
                     m_textSceneTitle.color = m_textSceneCaption.color = new Color(.09f,.27f,.29f);
                     m_textSceneCaption.text = talking ? (t >= 2.3f ? ShotText(m_current.LaterCaptionTextId) : "") : ShotText(m_current.CaptionTextId);
                     m_textSceneCaption.rectTransform.anchoredPosition = talking ? new Vector2(115,785) : Vector2.up * 805;

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using GameLogic;
+using GameProto;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -107,6 +108,117 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(prints.Total, Is.EqualTo(ALBUM_PHOTOS), "重开后从头合成");
         Assert.That(SignedImage($"m_rimgThumb{ALBUM_PHOTOS - 1}"), Is.EqualTo(large), "重开后照片不变");
         yield return CloseAlbum(prints);
+    }
+
+    /// <summary>
+    /// 六天收齐后的相册照策划版 game.css 的 .album-*（#600）：相纸比例和圆角、停放角度、印章位置和文字、编号颜色；
+    /// 当天照片才带入册贴纸，领取换天后都不带。三档屏幕各开一局，1080×2400 那档逐张看大图并领取。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarAlbumCardsFollowThePlanner() => Run(AlbumCards());
+
+    private static IEnumerator AlbumCards()
+    {
+        yield return LoadLogin();
+        yield return OnEveryScreen("star-cards", target => OnStarBoard(null, session =>
+        {
+            FastForwardTo(session, 6, ForwardStop.AllOrders);
+            TakePhoto(session);
+        }, session => AlbumCardSteps(session, target)), () => GameModule.UIModule.CloseWindow<StarScheduleUI>());
+    }
+
+    private static IEnumerator AlbumCardSteps(IMergeBoardSession session, RenderTexture target)
+    {
+        yield return WaitForSettlement();
+        yield return PressStar("m_btnStarAlt");
+        yield return AssertAlbumGrid(session, 6);
+        yield return Linger(1);
+        yield return CaptureSettled($"{target.name}-grid", target: target);
+        bool full = target.width == 1080 && target.height == 2400;
+        for (int day = full ? 1 : 5; day <= 6; day++)
+        {
+            yield return PressStar($"m_btnAlbumSlot{day - 1}");
+            yield return AssertLargeCard(day, day == 6);
+            yield return Linger(.3f);
+            yield return CaptureSettled($"{target.name}-day{day}", target: target);
+            yield return PressStar("m_btnStarAlt");
+        }
+        if (!full)
+            yield break;
+
+        yield return PressStar("m_btnStarAction");
+        yield return WaitForSettlement();
+        yield return PressStar("m_btnStarAction");
+        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "领取后日程窗口关闭");
+        yield return SkipForwardedPresentation();
+        yield return OpenAlbum();
+        yield return AssertAlbumGrid(session, 0);
+        yield return PressStar("m_btnAlbumSlot5");
+        yield return AssertLargeCard(6, false);
+    }
+
+    /// <summary>第一页六张照片都合成出来，再逐张核对外观；<paramref name="today"/> 为当天照片的经营日，没有时为 0。</summary>
+    private static IEnumerator AssertAlbumGrid(IMergeBoardSession session, int today)
+    {
+        yield return WaitFor(() => Enumerable.Range(0, 6).All(slot => Exists($"m_rimgThumb{slot}")), "六张照片都合成出来");
+        for (int slot = 0; slot < 6; slot++)
+        {
+            int day = slot + 1;
+            string at = $"网格第 {day} 天";
+            var row = TbMergeScheduleConfig.DataMap[session.Rules.Schedules[day].Id];
+            var card = Find($"m_btnAlbumSlot{slot}").transform;
+            AssertTilt(card, day == today ? -.054f : .044f, at);
+            AssertPaper($"m_rectAlbumSheet{slot}", at);
+            AssertStamp($"m_textAlbumStamp{slot}", card, 375f / 900, day, row, at);
+            Assert.That(Shown($"m_textAlbumTitle{slot}"), Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
+            Assert.That(Shown($"m_textAlbumDay{slot}"), Is.EqualTo(day == today ? G.R(51000641) : $"NO.{day:000}"), $"{at}：编号");
+            Assert.That(Hex(Find($"m_textAlbumDay{slot}").GetComponent<Text>().color), Is.EqualTo(0x255860), $"{at}：编号颜色");
+            Assert.That(Exists($"m_imgAlbumSticker{slot}"), Is.EqualTo(day == today), $"{at}：只有当天带贴纸");
+        }
+    }
+
+    /// <summary>等相册大图停好再核对外观。</summary>
+    private static IEnumerator AssertLargeCard(int day, bool today)
+    {
+        string at = $"第 {day} 天大图";
+        yield return WaitFor(() => Mathf.Abs(Find("m_imgPrint").transform.localScale.x - 937f / 900) < 1e-3f, $"{at}停好，宽 937");
+        var row = TbMergeScheduleConfig.DataList.Single(item => item.Day == day);
+        var card = Find("m_imgPrint").transform;
+        AssertDesignPoint("m_imgPrint", new Vector2(540, 1086), at);
+        AssertTilt(card, .019f, at);
+        AssertPaper("m_rectSheet", at);
+        AssertStamp("m_textStamp", card, 1, day, row, at);
+        Assert.That(Shown("m_textPhotoTitle"), Is.EqualTo(G.R(row.PhotoTitleTextId)), $"{at}：片名");
+        Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo($"NO.{day:000}"), $"{at}：编号");
+        Assert.That(Hex(Find("m_textPhotoNumber").GetComponent<Text>().color), Is.EqualTo(0x255860), $"{at}：编号颜色");
+        Assert.That(Exists("m_imgDiaryCollected"), Is.EqualTo(today), $"{at}：只有当天带贴纸");
+    }
+
+    private static void AssertTilt(Transform card, float radians, string at) =>
+        Assert.That(Mathf.DeltaAngle(radians * Mathf.Rad2Deg, card.localEulerAngles.z), Is.EqualTo(0).Within(.05f), $"{at}：相纸倾斜");
+
+    /// <summary>底纸是 900×1042 的圆角：不透明的部分够到四边，够不到四角。</summary>
+    private static void AssertPaper(string sheet, string at)
+    {
+        var mesh = Find(sheet).GetComponent<CanvasRenderer>().GetMesh();
+        var solid = mesh.vertices.Zip(mesh.colors32, (point, color) => (point, color)).Where(v => v.color.a == 255).Select(v => v.point).ToArray();
+        Assert.That(solid.Max(p => p.x), Is.EqualTo(450).Within(3), $"{at}：相纸宽 900");
+        Assert.That(solid.Max(p => p.y), Is.EqualTo(521).Within(3), $"{at}：相纸高 1042");
+        Assert.That(solid.Min(p => Vector2.Distance(p, new Vector2(450, 521))), Is.InRange(7, 12), $"{at}：圆角半径 22");
+    }
+
+    /// <summary>印章：第 2、3 天在左下，其余在右下，往左抬；<paramref name="scale"/> 为卡片与 900×1042 相纸的比。</summary>
+    private static void AssertStamp(string label, Transform card, float scale, int day, MergeScheduleConfig row, string at)
+    {
+        Assert.That(Shown(label), Is.EqualTo(G.R(row.StampTextId)), $"{at}：印章文字");
+        var text = Find(label);
+        Vector2 center = card.InverseTransformPoint(text.transform.position) / scale;
+        Assert.That(new[] { center.x, center.y }, Is.EqualTo(new[] { day is 2 or 3 ? -275.4f : 289, -265 }).Within(1), $"{at}：印章位置");
+        float angle = Mathf.DeltaAngle(card.eulerAngles.z, text.transform.eulerAngles.z);
+        Assert.That(angle, Is.EqualTo(.19f * Mathf.Rad2Deg).Within(.05f), $"{at}：印章倾斜");
+        Assert.That(Hex(text.GetComponent<Text>().color), Is.EqualTo(0xfff1c6), $"{at}：印章字色");
+        var plate = text.transform.parent.GetComponent<CanvasRenderer>().GetMesh();
+        Assert.That(plate.colors32.Select(Hex).Distinct(), Is.EquivalentTo(new[] { 0x0f323c, 0xffefc9 }), $"{at}：印章底色和边框");
     }
 
     /// <summary>1080×2400 一档屏幕上，前四天照片都已收藏的 GM 离线棋盘。</summary>

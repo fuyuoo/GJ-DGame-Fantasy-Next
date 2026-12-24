@@ -9,6 +9,8 @@ namespace GameLogic
     // 演出和结算的标题样式。颜色和描边粗细取自策划版：前四天在 index.html 里各天的演出脚本，第 5、6 天在 performance.js 的 header。
     public partial class StarScheduleUI
     {
+        private const int TITLE_SIZE = 79, CAPTION_SIZE = 46;
+
         // 第二行只有碰杯时的“干杯！”算标题。
         StarTitle m_title, m_toast;
 
@@ -17,6 +19,37 @@ namespace GameLogic
             m_title = m_textSceneTitle.gameObject.AddComponent<StarTitle>();
             m_toast = m_textSceneCaption.gameObject.AddComponent<StarTitle>();
             m_title.enabled = m_toast.enabled = false;
+        }
+
+        // 前四天标题的中心高度和字号，取自各天的演出脚本。策划版没有标题的镜头用窗口原来的摆法；对白和第 5、6 天由各自的 Prepare 摆。
+        (float Y, int Size) TitlePlace() => m_view != StarView.Show ? (275, TITLE_SIZE) : (m_row.Template, m_stage) switch
+        {
+            (MergeScheduleTemplate.Concert, Stage.Backstage) => (309, 80),
+            (MergeScheduleTemplate.Concert, Stage.Choose) => (121, 69),
+            (MergeScheduleTemplate.Concert, Stage.Intro) => (239, 111),
+            (MergeScheduleTemplate.Concert, Stage.Camera) => (213, 57),
+            (MergeScheduleTemplate.Concert, Stage.Result) => (235, 106),
+            (MergeScheduleTemplate.Toast, Stage.Closet) => (760, TITLE_SIZE),
+            (MergeScheduleTemplate.Toast, Stage.Cafe) => (619, 119),
+            (MergeScheduleTemplate.Toast, Stage.Toast) => (424, 65),
+            (MergeScheduleTemplate.Toast, Stage.Result) => (246, 90),
+            (MergeScheduleTemplate.Signing, Stage.Sign or Stage.Flower) => (193, 92),
+            (MergeScheduleTemplate.Signing, Stage.Selfie) => (270, 72),
+            (MergeScheduleTemplate.Signing, Stage.Result) => (236, 88),
+            (MergeScheduleTemplate.Campaign, Stage.Reveal) => (232, 117),
+            (MergeScheduleTemplate.Campaign, Stage.Fitting) => (166, 67),
+            (MergeScheduleTemplate.Campaign, Stage.Bottle) => (337, 108),
+            (MergeScheduleTemplate.Campaign, Stage.Campaign) => (217, 97),
+            (MergeScheduleTemplate.Campaign, Stage.Result) => (238, 84),
+            _ => (275, TITLE_SIZE)
+        };
+
+        // 文字中心放在设计坐标 (x, y)，字号最大 size。
+        static void Place(Text label, float x, float y, int size)
+        {
+            label.rectTransform.anchoredPosition = new Vector2(x - 540, 1200 - y);
+            label.rectTransform.sizeDelta = new Vector2(label.rectTransform.sizeDelta.x, size * 1.8f);
+            label.resizeTextMaxSize = size;
         }
 
         // 气泡里的对白没有描边；相册页面用窗口原来的描边。

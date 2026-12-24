@@ -9,6 +9,8 @@ namespace GameLogic
     public partial class StarScheduleUI
     {
         private const int TEXT_OUTSIDE_POCKET = 51000678;
+        // 对白时左上角那张昨天的照片。
+        private const float YESTERDAY_SCALE = .245f;
 
         bool IsSigning => m_row.Template == MergeScheduleTemplate.Signing;
         ScheduleInk m_ink;
@@ -24,8 +26,6 @@ namespace GameLogic
             m_btnStarSkip.gameObject.SetActive(m_stage is Stage.Terrace or Stage.Fan);
             if (m_stage != Stage.Selfie) ReleaseSelfie();
             m_textSceneTitle.color = m_textSceneCaption.color = new Color(1, .98f, .88f);
-            m_textSceneTitle.resizeTextMaxSize = 79;
-            m_textSceneCaption.resizeTextMaxSize = 46;
             switch (m_stage)
             {
                 case Stage.Terrace:
@@ -34,15 +34,13 @@ namespace GameLogic
                     break;
                 case Stage.Fan:
                     m_flash = .16f;
-                    m_textSceneTitle.resizeTextMaxSize = 49;
-                    m_textSceneTitle.rectTransform.anchoredPosition = new Vector2(100, 949);
+                    Place(m_textSceneTitle, 640, 251, 49);
                     m_textSceneCaption.rectTransform.anchoredPosition = new Vector2(-115, 764);
                     ShowYesterday();
                     break;
                 case Stage.Sign:
                 case Stage.Flower:
                     OpenPad(Color.white, TEXT_OUTSIDE_POCKET);
-                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 1007;
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 874;
                     m_hintExpires = 0;
                     if (m_stage == Stage.Flower)
@@ -108,10 +106,10 @@ namespace GameLogic
                 m_rimgPhotograph.texture = m_photo;
                 m_textPhotoNumber.text = $"NO.{photo.Day:000}";
                 m_textPhotoTitle.text = G.R(row.PhotoTitleTextId);
-                m_textStamp.text = G.R(row.StampTextId);
+                StampCard(m_stamp, m_textStamp, row, 1);
                 var card = m_imgPrint.rectTransform;
-                card.anchoredPosition = new Vector2(-388, 853);
-                card.localScale = Vector3.one * .245f;
+                card.anchoredPosition = new Vector2(-381, 866);
+                card.localScale = Vector3.one * YESTERDAY_SCALE;
                 card.localRotation = Quaternion.Euler(0, 0, 6);
                 m_imgPrint.gameObject.SetActive(true);
                 return;

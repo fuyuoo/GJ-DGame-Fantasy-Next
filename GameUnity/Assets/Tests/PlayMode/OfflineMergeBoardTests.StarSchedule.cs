@@ -319,9 +319,16 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(Contains(source, Rect.MinMaxRect(118, 22, 504, 155)), Is.True, $"头像 {source} 里有三张脸");
     }
 
+    // 各天结算的相纸停好时的中心高度、宽度、倾斜（弧度）和编号颜色：策划版 index.html 里前四天脚本与 performance.js 的 result。
+    private static readonly (float Y, float Width, float Tilt, int Ink)[] s_settledCards =
+    {
+        (930, 812, .04f, 0x614977), (938, 820, .055f, 0x386856), (957, 831, .058f, 0x834566), (932, 810, .05f, 0x255860),
+        (929, 819, .05f, 0x953f63), (929, 819, .05f, 0x953f63)
+    };
+
     /// <summary>
-    /// 结算画面。前四天是带印章、贴纸的相纸和不带名称的奖励；第 5、6 天照策划版 performance.js 的 result：
-    /// 圆角相纸上没有印章和贴纸，编号换色，奖励下面有名称（用户 2026-12-24 定，#565、#566）。
+    /// 结算画面，相纸的停放和编号颜色照策划版各天的 result。前四天的相纸带印章、贴纸，印章与相册一致，奖励不带名称（#600）；
+    /// 第 5、6 天没有印章和贴纸，奖励下面有名称（用户 2026-12-24 定，#565、#566）。
     /// </summary>
     private static void AssertSettlement(IMergeBoardSession session)
     {
@@ -330,12 +337,16 @@ public sealed partial class OfflineMergeBoardTests
         string at = $"第 {day} 天结算";
         Assert.That(Exists("m_imgDiaryCollected"), Is.EqualTo(!polaroid), $"{at}：入册贴纸");
         Assert.That(Exists("m_textStamp"), Is.EqualTo(!polaroid), $"{at}：印章");
-        var ink = polaroid ? new Color32(0x95, 0x3F, 0x63, 255) : (Color32)new Color(.14f, .06f, .26f, .84f);
-        Assert.That((Color32)Find("m_textPhotoNumber").GetComponent<Text>().color, Is.EqualTo(ink), $"{at}：编号颜色");
+        var (y, width, tilt, ink) = s_settledCards[day - 1];
+        Assert.That(Hex(Find("m_textPhotoNumber").GetComponent<Text>().color), Is.EqualTo(ink), $"{at}：编号颜色");
 
-        AssertDesignPoint("m_imgPrint", polaroid ? new Vector2(540, 929) : new Vector2(540, 922), at);
-        float tilt = polaroid ? .05f * Mathf.Rad2Deg : 2;
-        Assert.That(Mathf.DeltaAngle(tilt, Find("m_imgPrint").transform.localEulerAngles.z), Is.EqualTo(0).Within(.05f), $"{at}：相纸倾斜");
+        var card = Find("m_imgPrint").transform;
+        AssertDesignPoint("m_imgPrint", new Vector2(540, y), at);
+        Assert.That(card.localScale.x, Is.EqualTo(width / 900).Within(1e-3f), $"{at}：相纸宽度");
+        AssertTilt(card, tilt, at);
+        AssertPaper("m_rectSheet", at);
+        if (!polaroid)
+            AssertStamp("m_textStamp", card, 1, day, TbMergeScheduleConfig.DataList.Single(row => row.Day == day), at);
         var rewards = session.Rules.Days[day - 1].Rewards;
         for (int i = 0; i < 3; i++)
         {
@@ -359,17 +370,6 @@ public sealed partial class OfflineMergeBoardTests
     {
         var p = Find("m_rectStarFrame").transform.InverseTransformPoint(Find(name).transform.position);
         Assert.That(new[] { 540 + p.x, 1200 - p.y }, Is.EqualTo(new[] { expected.x, expected.y }).Within(.5f), $"{at}：{name} 的位置");
-    }
-
-    /// <summary>第 5、6 天的相册大图仍有印章和贴纸，相纸和前四天一样。</summary>
-    private static void AssertAlbumCard(ScheduleRun run)
-    {
-        Assert.That(Shown("m_textStamp"), Is.EqualTo(G.R(run.Row.StampTextId)), "相册大图有印章");
-        Assert.That(Exists("m_imgDiaryCollected"), Is.True, "相册大图有入册贴纸");
-        Assert.That((Color32)Find("m_textPhotoNumber").GetComponent<Text>().color,
-            Is.EqualTo((Color32)new Color(.14f, .06f, .26f, .84f)), "相册大图的编号颜色不变");
-        Assert.That(((RectTransform)Find("m_imgPrint").transform).sizeDelta, Is.EqualTo(new Vector2(818, 940)), "相册大图的相纸不变");
-        Assert.That(((RectTransform)Find("m_rimgPhotograph").transform).sizeDelta, Is.EqualTo(new Vector2(776, 776)), "相册大图的照片不变");
     }
 
     /// <summary>
@@ -553,7 +553,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 明星成长日记（外部 PR #469）：有日程的经营日，进度卡换成相机，点相机或星标打开拍摄预告（三档屏幕都核对，关闭按钮在安全区内）。
     /// 1080×2400 这一档快进到第 1 天只差两单，经界面交付：爱心飞进镜头前进度不变、落地后 +1；最后一单相机出纸后才露出日程入口；
-    /// 拍照后成片盖入册贴纸，读档回到待领结算时直接显示；领取后星标在第 2 天打开同一预告并能进相册回看贴纸。
+    /// 拍照后成片盖入册贴纸，读档回到待领结算时直接显示；领取后星标在第 2 天打开同一预告并能进相册回看，换天后不再带贴纸。
     /// </summary>
     [UnityTest]
     public IEnumerator StarDiaryCameraThroughRealBoard() => Run(DiaryDay());
@@ -630,7 +630,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return CaptureSettled($"{target.name}-preview-day2", target: target);
             yield return PressStar("m_btnStarAlbum");
             yield return PressStar("m_btnAlbumSlot0");
-            yield return WaitFor(() => Exists("m_imgDiaryCollected"), "入册后回看同一张成片带贴纸");
+            yield return AssertLargeCard(1, false);
         }
         finally
         {

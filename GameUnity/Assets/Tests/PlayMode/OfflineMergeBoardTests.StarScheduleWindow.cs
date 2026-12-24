@@ -97,6 +97,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), session =>
         {
             var missing = new HashSet<int>();
+            var places = new List<(float Y, int Size)>();
             int today = 0;
             bool skip = false;
             return PlayShows(session, day =>
@@ -106,8 +107,13 @@ public sealed partial class OfflineMergeBoardTests
                     today = day;
                     skip = false;
                     missing.UnionWith(ShowTitleEdges[day - 1]);
+                    places.AddRange(ShowTitlePlaces[day - 1]);
                 }
                 missing.ExceptWith(TitleColors().Select(Hex));
+                places.RemoveAll(place => TitleAt(place.Y, place.Size));
+                if (Exists("m_btnStarSkip"))
+                    foreach (var text in new[] { "m_textSceneTitle", "m_textSceneCaption" })
+                        Assert.That(FrameBox(text).Overlaps(FrameBox("m_rectSkipPlate")), Is.False, $"第 {day} 天 {text}“{Shown(text)}”不压跳过按钮");
                 if (skip || !Exists("m_btnStarSkip"))
                     return;
                 skip = true;
@@ -117,8 +123,49 @@ public sealed partial class OfflineMergeBoardTests
                 Assert.That(missing.Select(edge => edge.ToString("X6")), Is.Empty, $"第 {day} 天演出标题没用上的描边色");
                 Assert.That(skip, Is.True, $"第 {day} 天有跳过按钮");
                 AssertResultTitle(day);
+                Assert.That(places, Is.Empty, $"第 {day} 天演出标题没到过的位置和字号");
+                var (y, size) = ResultTitlePlaces[day - 1];
+                Assert.That(TitleAt(y, size), Is.True, $"第 {day} 天结算标题中心高 {y}、字号 {size}");
+                float caption = FrameBox("m_textSceneCaption").yMax;
+                Assert.That(FrameBox("m_textSceneTitle").yMax, Is.LessThan(FrameBox("m_textSceneCaption").yMin), $"第 {day} 天结算标题不压副标题");
+                var card = (RectTransform)Find("m_imgPrint").transform;
+                var corners = new Vector3[4];
+                card.GetWorldCorners(corners);
+                var frame = Find("m_rectStarFrame").transform;
+                Assert.That(caption, Is.LessThan(corners.Min(corner => 1200 - frame.InverseTransformPoint(corner).y)), $"第 {day} 天结算文字不压相纸");
             });
         });
+    }
+
+    // 各天标题的中心高度和字号，来源同描边色。第 2 天片名随镜头从 619 上移，第 5、6 天的标题区是固定的。
+    private static readonly (float Y, int Size)[][] ShowTitlePlaces =
+    {
+        new[] { (309f, 80), (121f, 69), (239f, 111), (213f, 57) }, new[] { (424f, 65) }, new[] { (193f, 92), (270f, 72) },
+        new[] { (166f, 67), (337f, 108), (217f, 97) }, new[] { (229f, 82) }, new[] { (229f, 82) }
+    };
+    private static readonly (float Y, int Size)[] ResultTitlePlaces =
+        { (235, 106), (246, 90), (236, 88), (238, 84), (229, 82), (229, 82) };
+
+    private static bool TitleAt(float y, int size)
+    {
+        if (!Exists("m_textSceneTitle"))
+            return false;
+        var title = Find("m_textSceneTitle");
+        return title.GetComponent<Text>().resizeTextMaxSize == size &&
+               Mathf.Abs(1200 - Find("m_rectStarFrame").transform.InverseTransformPoint(title.transform.position).y - y) < .5f;
+    }
+
+    /// <summary>节点实际画出来的范围，1080×2400 设计坐标、左上原点。没有画东西时为空。</summary>
+    private static Rect FrameBox(string name)
+    {
+        var node = Exists(name) ? Find(name) : null;
+        var mesh = node == null ? null : node.GetComponent<CanvasRenderer>().GetMesh();
+        if (mesh == null || mesh.vertexCount == 0)
+            return default;
+        var frame = Find("m_rectStarFrame").transform;
+        Vector2 a = frame.InverseTransformPoint(node.transform.TransformPoint(mesh.bounds.min));
+        Vector2 b = frame.InverseTransformPoint(node.transform.TransformPoint(mesh.bounds.max));
+        return Rect.MinMaxRect(540 + a.x, 1200 - b.y, 540 + b.x, 1200 - a.y);
     }
 
     private static int Hex(Color32 color) => color.r << 16 | color.g << 8 | color.b;

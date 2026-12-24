@@ -15,11 +15,7 @@ namespace GameLogic
         static void SkipPlate(VertexHelper v)
         {
             Round(v, 540, 1200, 234, 104, 52, Rgb(0x211431, .745f), Rgb(0x211431, .745f));
-            // 描边两侧各留一像素渐隐，弧线不起台阶。
-            var cream = Rgb(0xfff4dc, .78f);
-            Hoop(v, 2, 1, Alpha(cream, 0), cream);
-            Hoop(v, 1, -1, cream, cream);
-            Hoop(v, -1, -2, cream, Alpha(cream, 0));
+            Border(v, 234, 104, 52, 3, .5f, Rgb(0xfff4dc, .78f));
             var gold = Rgb(0xffe7aa);
             for (int i = 0; i < 2; i++)
             {
@@ -30,15 +26,16 @@ namespace GameLogic
             }
         }
 
-        // 底框外沿往外 outer 到往外 inner 之间的一圈，两边颜色各自给定。
-        static void Hoop(VertexHelper v, float outer, float inner, Color outside, Color inside)
+        // 圆角矩形外沿往外 outer 到往外 inner 之间的一圈，两边颜色各自给定。
+        static void Hoop(VertexHelper v, float y, float width, float height, float radius, float outer, float inner, Color outside, Color inside)
         {
             int first = v.currentVertCount;
             for (int i = 0; i <= 4 * (CORNER + 1); i++)
             {
-                Vector2 a = Rim(i, 234 + 2 * outer, 104 + 2 * outer, 52 + outer), b = Rim(i, 234 + 2 * inner, 104 + 2 * inner, 52 + inner);
-                Vertex(v, 540 + a.x, 1200 + a.y, outside);
-                Vertex(v, 540 + b.x, 1200 + b.y, inside);
+                Vector2 a = Rim(i, width + 2 * outer, height + 2 * outer, Mathf.Max(radius + outer, 1));
+                Vector2 b = Rim(i, width + 2 * inner, height + 2 * inner, Mathf.Max(radius + inner, 1));
+                Vertex(v, 540 + a.x, y + a.y, outside);
+                Vertex(v, 540 + b.x, y + b.y, inside);
                 if (i == 0) continue;
                 int n = first + 2 * i;
                 v.AddTriangle(n - 2, n - 1, n);

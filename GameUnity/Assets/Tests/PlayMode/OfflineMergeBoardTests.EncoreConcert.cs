@@ -326,7 +326,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnAlbumSlot5");
         Assert.That(Shown("m_textPhotoNumber"), Is.EqualTo("NO.006"));
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是同一张");
-        AssertAlbumCard(run);
+        yield return AssertLargeCard(run.Day, false);
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
         yield return PressStar("m_btnStarAction");
         Assert.That(File.ReadAllBytes(Directory.GetFiles(run.Export, "*.png").Single()), Is.EqualTo(run.Print), "导出的是同一张");

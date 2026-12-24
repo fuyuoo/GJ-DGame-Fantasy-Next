@@ -14,7 +14,7 @@ namespace GameLogic
             base.Awake();
         }
         // 各模板一套画法，由最近一次调用的入口决定。
-        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip }
+        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp }
 
         private Look m_look;
         private Color m_tone, m_light;
@@ -220,6 +220,9 @@ namespace GameLogic
                 case Look.Encore: Encore(v); return;
                 case Look.Polaroid: Sheet(v); return;
                 case Look.Skip: SkipPlate(v); return;
+                case Look.Paper: PaperSheet(v); return;
+                case Look.EmptySlot: EmptyFrame(v); return;
+                case Look.Stamp: StampPlate(v); return;
             }
             if (m_palette == null) return;
             if (m_stage is Stage.Choose or Stage.Ignite)

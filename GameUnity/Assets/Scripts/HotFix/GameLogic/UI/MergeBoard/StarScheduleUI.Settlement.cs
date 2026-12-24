@@ -4,10 +4,11 @@ using DGame.SharedGameplay;
 using GameProto;
 using UnityEngine;
 using UnityEngine.UI;
+using Stage = GameProto.MergeShotStage;
 
 namespace GameLogic
 {
-    // 第 5、6 天的结算。坐标、时刻和颜色取自策划版 performance.js 的 result；前四天的结算和所有相册页面用原来的相纸。
+    // 第 5、6 天的结算。坐标、时刻和颜色取自策划版 performance.js 的 result；前四天的结算和所有相册页面见 StarScheduleUI.Cards.cs。
     public partial class StarScheduleUI
     {
         // 从这一刻起标题和奖励淡入。
@@ -32,8 +33,10 @@ namespace GameLogic
         {
             m_sheet = m_rectSheet.gameObject.AddComponent<StarLights>();
             m_glint = m_rectGlint.gameObject.AddComponent<StarLights>();
-            m_sheet.raycastTarget = m_glint.raycastTarget = false;
-            foreach (var node in new Graphic[] { m_imgPrint, m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStarAlt,
+            m_stamp = m_rectStamp.gameObject.AddComponent<StarLights>();
+            m_sheet.raycastTarget = m_glint.raycastTarget = m_stamp.raycastTarget = false;
+            m_stamp.Stamp(1);
+            foreach (var node in new Graphic[] { m_rimgPhotograph, m_textPhotoTitle, m_textPhotoNumber, m_textStarAlt,
                          m_imgPrize0, m_imgPrize1, m_imgPrize2, m_textPrize0, m_textPrize1, m_textPrize2 })
             {
                 var rect = node.rectTransform;
@@ -53,20 +56,20 @@ namespace GameLogic
             }
         }
 
-        // 换镜头时先还原，再按需换成策划版的相纸。
+        // 换镜头时先还原，再按当天的结算或相册换相纸。
         void StyleCard()
         {
             foreach (var rest in m_cardRest) rest();
             foreach (var node in Rewards) node.canvasRenderer.SetAlpha(1);
             bool polaroid = Polaroid;
-            m_rectSheet.gameObject.SetActive(polaroid);
             m_rectGlint.gameObject.SetActive(polaroid);
-            m_imgStamp.gameObject.SetActive(!polaroid);
-            m_textStamp.gameObject.SetActive(!polaroid);
-            if (!polaroid) return;
-            m_imgPrint.color = Color.clear;
-            m_rimgPhotograph.rectTransform.anchoredPosition = Vector2.up * 71;
-            m_rimgPhotograph.rectTransform.sizeDelta = Vector2.one * 840;
+            m_stamp.gameObject.SetActive(!polaroid);
+            if (!polaroid)
+            {
+                m_sheet.Paper(m_stage == Stage.Fan ? YESTERDAY_SCALE : Pose.Scale, InAlbum && m_row.Day == Session.State.Day);
+                if (!InAlbum) InkCard();
+                return;
+            }
             Caption(m_textPhotoTitle, new Vector2(-208, -426), 62, new Color32(67, 52, 74, 255));
             Caption(m_textPhotoNumber, new Vector2(248, -432), 57, new Color32(149, 63, 99, 255));
         }
