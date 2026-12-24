@@ -403,7 +403,10 @@ public sealed partial class OfflineMergeBoardTests
         PutOrderPieces(session, session.Rules.Orders[orders[0]]);
         yield return Check("4-deliver", SAY_DELIVER, 1,
             Find(OrderCards().First(card => card.name == "MergeOrder0").gameObject, "m_btnDeliver"));
-        int wanted = session.State.Cells.ToList().IndexOf(session.Rules.Orders[orders[0]].Requirements[0].PieceId);
+        // 遮罩下面也有同一种棋子，取摆在普通格上的那件。
+        int need = session.Rules.Orders[orders[0]].Requirements[0].PieceId;
+        int wanted = Enumerable.Range(0, session.State.Cells.Count)
+            .First(cell => session.State.Cells[cell] == need && session.State.States[cell] == CellState.Normal);
         yield return Tap(wanted);
         AssertNoNote(G.R(NOTE_READY), "选中订单要的棋子");
         yield return CaptureTarget(target, $"{target.name}-4-ready");

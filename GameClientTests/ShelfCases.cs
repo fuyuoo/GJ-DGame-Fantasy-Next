@@ -104,7 +104,7 @@ internal static class ShelfCases
 
         // 换天到解锁经营日：换天表现落地前不提交、不显示，落地后提交。
         board = new Board(Build(2, "3N 0E", shop: ShelfShop(unlockDay: 2),
-            orders: [new MergeOrder(1, [new PieceCount(3, 1)], [Gold(10)]), new MergeOrder(2, [new PieceCount(3, 1)], [Gold(10)])],
+            orders: [new MergeOrder(1, [new PieceCount(3, 1)], []), new MergeOrder(2, [new PieceCount(3, 1)], [])],
             days: [new MergeDay(1, [], [1]), new MergeDay(2, [], [2])]));
         board.Logic.DeliverOrder(0);
         board.View.CompleteAll();

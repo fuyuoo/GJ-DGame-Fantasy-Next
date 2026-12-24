@@ -23,6 +23,8 @@ public sealed partial class MergeResourceConfig : Luban.BeanBase
     {
         Type = (MergeRewardType)_buf.ReadInt();
         Icon = _buf.ReadString();
+        NameTextId = _buf.ReadInt();
+        NameTextId_Ref = null;
     }
 
     public static MergeResourceConfig DeserializeMergeResourceConfig(ByteBuf _buf)
@@ -38,18 +40,25 @@ public sealed partial class MergeResourceConfig : Luban.BeanBase
     /// 图标资源地址（UIRaw/Atlas/MergeBoard 下的文件名）
     /// </summary>
     public string Icon;
+    /// <summary>
+    /// 资源名称
+    /// </summary>
+    public int NameTextId;
+    public TextConfig NameTextId_Ref;
 
     public const int __ID__ = 822011688;
     public override int GetTypeId() => __ID__;
 
     public  void ResolveRef(Tables tables)
     {
+        NameTextId_Ref = tables.TbTextConfig.GetOrDefaultNoStatic(NameTextId);
     }
 
     private void CopyToBase(MergeResourceConfig other)
     {
         other.Type = Type;
         other.Icon = Icon;
+        other.NameTextId = NameTextId;
     }
 
 
@@ -79,6 +88,7 @@ public sealed partial class MergeResourceConfig : Luban.BeanBase
         return "{ "
         + "Type:" + Type + ","
         + "Icon:" + Icon + ","
+        + "NameTextId:" + NameTextId + ","
         + "}";
     }
 }

@@ -51,13 +51,13 @@ internal static class SubmitEntryCases
         online.Session.Status = EMergeSessionStatus.Disconnected;
         online.Logic.Tap(1);
         online.Logic.RequestPopBubble();
-        Check.Equal(Replacement, online.Session.State.Cells[1], "断网续玩保留免提醒");
+        Check.Equal(CellState.Empty, online.Session.State.States[1], "断网续玩保留免提醒");
 
         var gm = new Board(rules);
         RequestBubble(gm, 0).Confirm(skipReminder: true);
         gm.Logic.Tap(1);
         gm.Logic.RequestPopBubble();
-        Check.Equal(Replacement, gm.Session.State.Cells[1], "本次 GM 试玩可以免提醒");
+        Check.Equal(CellState.Empty, gm.Session.State.States[1], "本次 GM 试玩可以免提醒");
         gm.Session.StartGmRun(MergeGame.Create(rules, Fixture.OpeningTime));
         RequestBubble(gm, 0).Confirm(skipReminder: true);
         gm.Session.StartGmRun(gm.Session.Game.Clone());
@@ -67,7 +67,7 @@ internal static class SubmitEntryCases
         online.Session.Restore(online.Session.Game.Clone());
         online.Logic.Tap(2);
         online.Logic.RequestPopBubble();
-        Check.Equal(Replacement, online.Session.State.Cells[2], "GM 清档、重进及联机快照恢复不影响本次登录");
+        Check.Equal(CellState.Empty, online.Session.State.States[2], "GM 清档、重进及联机快照恢复不影响本次登录");
         var relogin = new Board(rules);
         RequestBubble(relogin, 0).Confirm(skipReminder: true);
         var anotherAccount = new Board(rules);
@@ -97,9 +97,8 @@ internal static class SubmitEntryCases
     private static void BubbleConfirmationFollowsTheOriginalTargetOnly()
     {
         var board = new Board(Build(4, "0E 0E 5N 0E", bubbleAsTarget: true));
-        PutByGm(board, MergeCommand.GmPutPiece(0, StaminaResource, 30));
-        PutByGm(board, MergeCommand.GmPutPiece(1, StaminaResource, 30));
-        long end = board.Session.State.BubbleEndTime(0);
+        PutByGm(board, MergeCommand.GmPutPiece(0, StaminaResource, 1));
+        PutByGm(board, MergeCommand.GmPutPiece(1, StaminaResource, 1));
         var request = RequestBubble(board, 0);
         PutByGm(board, MergeCommand.GmStoreReward(Other));
         Check.True(board.Logic.PendingBubble == request, "无关指令不打断确认");
@@ -107,7 +106,6 @@ internal static class SubmitEntryCases
         Check.Equal(MergeEventKind.PiecesSwapped, board.Session.Committed[^1].Events.Single().Kind, "两气泡交换");
         Check.Equal(0, board.View.Data.Selected, "交换后仍选中原格");
         Check.Equal(StaminaResource, board.Session.State.Cells[0], "交换后同种");
-        Check.Equal(end, board.Session.State.BubbleEndTime(0), "交换后截止时间相同");
         Check.True(board.Logic.PendingBubble == null, "交换即作废，不能按最终字段相同复用请求");
         request.Confirm(skipReminder: true);
 
@@ -206,7 +204,7 @@ internal static class SubmitEntryCases
 
         // 释放气泡：钻石不足。
         board = new Board(Build(2, "0E 5N", Settings(initialDiamond: 0)));
-        PutByGm(board, MergeCommand.GmPutPiece(0, StaminaResource, 600));
+        PutByGm(board, MergeCommand.GmPutPiece(0, StaminaResource, 1));
         board.Logic.Tap(0);
         ExpectTip(board, "钻石不足时释放气泡", board.Logic.ReleaseBubble, MergeRejection.NotEnoughDiamond, TextNoDiamond);
 
@@ -258,7 +256,7 @@ internal static class SubmitEntryCases
     /// <summary>两天各一单（第 1 天要 3，第 2 天要 5）；棋盘 4×2：12 在格 0，5 在格 1、2，3 在格 4，其余空格；背包 1 格、可扩到 2 格。</summary>
     private static Board EntryBoard() => new(Build(4, "12N 5N 5N 0E 3N 0E 0E 0E", Settings(backpackMaxSlots: 2),
         expansions: [new(2, 7)],
-        orders: [new(1, [new(3, 1)], [Gold(10)]), new(2, [new(Plain, 1)], [Gold(5)])],
+        orders: [new(1, [new(3, 1)], []), new(2, [new(Plain, 1)], [])],
         days: [new(1, [], [1]), new(2, [], [2])]));
 
     /// <summary>
@@ -274,7 +272,7 @@ internal static class SubmitEntryCases
         Check.Equal(0, board.View.Tips.Count, "拖拽被拒不提示");
 
         // 订单要 3，棋盘和背包里都没有。
-        board = new Board(Build(4, "12N 5N 5N 0E 0E 0E 0E 0E", orders: [new(1, [new(3, 1)], [Gold(10)])]));
+        board = new Board(Build(4, "12N 5N 5N 0E 0E 0E 0E 0E", orders: [new(1, [new(3, 1)], [])]));
         board.Logic.DeliverOrder(0);
         Check.Equal(MergeRejection.NotEnoughPieces, board.Session.Submitted[^1].Rejection, "棋子不够时交付被拒");
         Check.Equal(0, board.View.Tips.Count, "交付订单被拒不提示");

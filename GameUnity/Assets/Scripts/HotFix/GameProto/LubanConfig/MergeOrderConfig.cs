@@ -26,6 +26,9 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
         {int n0 = _buf.ReadSize(); Rewards = new System.Collections.Generic.List<MergeReward>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { MergeReward _e0;  _e0 = global::GameProto.MergeReward.DeserializeMergeReward(_buf); Rewards.Add(_e0);}}
         SpineResId = _buf.ReadInt();
         SpineResId_Ref = null;
+        AfterOrderId = _buf.ReadInt();
+        AfterOrderId_Ref = null;
+        {int n0 = _buf.ReadSize(); FirstNeedChoices = new System.Collections.Generic.List<int>(n0);for(var i0 = 0 ; i0 < n0 ; i0++) { int _e0;  _e0 = _buf.ReadInt(); FirstNeedChoices.Add(_e0);}}
     }
 
     public static MergeOrderConfig DeserializeMergeOrderConfig(ByteBuf _buf)
@@ -50,6 +53,16 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
     /// </summary>
     public int SpineResId;
     public MergeOrderRoleConfig SpineResId_Ref;
+    /// <summary>
+    /// 追加单：同一天里这张订单交付后才出现，空为没有
+    /// </summary>
+    public int AfterOrderId;
+    public MergeOrderConfig AfterOrderId_Ref;
+    /// <summary>
+    /// 可变需求：换天进入当天时按顺序取第一个玩家持有的棋子作为第一项需求，都没有取最后一个；空为没有
+    /// </summary>
+    public System.Collections.Generic.List<int> FirstNeedChoices;
+    public System.Collections.Generic.List<MergePieceConfig> FirstNeedChoices_Ref;
 
     public const int __ID__ = -1979270920;
     public override int GetTypeId() => __ID__;
@@ -59,6 +72,10 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
         foreach (var _e in Requirements) { _e?.ResolveRef(tables); }
         foreach (var _e in Rewards) { _e?.ResolveRef(tables); }
         SpineResId_Ref = tables.TbMergeOrderRoleConfig.GetOrDefaultNoStatic(SpineResId);
+        AfterOrderId_Ref = tables.TbMergeOrderConfig.GetOrDefaultNoStatic(AfterOrderId);
+        FirstNeedChoices_Ref = new System.Collections.Generic.List<MergePieceConfig>();
+        foreach (var _v in FirstNeedChoices) { FirstNeedChoices_Ref.Add(tables.TbMergePieceConfig.GetOrDefaultNoStatic(_v)); }
+
     }
 
     private void CopyToBase(MergeOrderConfig other)
@@ -67,6 +84,8 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
         other.Requirements = Requirements == null ? null : new System.Collections.Generic.List<MergeOrderRequirement>(); if (Requirements != null) foreach (var _e in Requirements) { other.Requirements.Add(_e == null ? null : (MergeOrderRequirement)_e.DeepCopyObject()); }
         other.Rewards = Rewards == null ? null : new System.Collections.Generic.List<MergeReward>(); if (Rewards != null) foreach (var _e in Rewards) { other.Rewards.Add(_e == null ? null : (MergeReward)_e.DeepCopyObject()); }
         other.SpineResId = SpineResId;
+        other.AfterOrderId = AfterOrderId;
+        other.FirstNeedChoices = FirstNeedChoices == null ? null : new System.Collections.Generic.List<int>(FirstNeedChoices);
     }
 
 
@@ -98,6 +117,8 @@ public sealed partial class MergeOrderConfig : Luban.BeanBase
         + "Requirements:" + Luban.StringUtil.CollectionToString(Requirements) + ","
         + "Rewards:" + Luban.StringUtil.CollectionToString(Rewards) + ","
         + "SpineResId:" + SpineResId + ","
+        + "AfterOrderId:" + AfterOrderId + ","
+        + "FirstNeedChoices:" + Luban.StringUtil.CollectionToString(FirstNeedChoices) + ","
         + "}";
     }
 }

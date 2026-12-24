@@ -71,13 +71,18 @@ namespace GameLogic
                         TintCrystal(output, Hue(row.Tones[choice]), Hue(row.Lights[choice]));
                         break;
                     case MergeScheduleTemplate.Signing:
-                        StarSigningPrint.Apply(output, ink);
+                    case MergeScheduleTemplate.FanMeeting:
+                        StarSigningPrint.Apply(output, ink, row);
                         break;
                     case MergeScheduleTemplate.Campaign:
                         StarLipColor.Apply(output, row, row.Choices.IndexOf(option), false);
                         break;
                     case MergeScheduleTemplate.Toast:
                         // 生活照使用原底片，不在饮料上叠加首演星棒。
+                        break;
+                    case MergeScheduleTemplate.EncoreConcert:
+                        int shade = row.Choices.IndexOf(option);
+                        StarEncorePrint.Apply(output, Hue(row.Tones[shade]), Hue(row.Lights[shade]));
                         break;
                     default: throw new System.IO.InvalidDataException("Unknown photo template " + row.Template);
                 }

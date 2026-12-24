@@ -34,7 +34,7 @@ public sealed partial class OfflineMergeBoardTests
         PutOrderPieces(session, config.Big);
         yield return WaitForPresentation(session);
 
-        int reward = config.Small.Rewards.Single().Count;
+        int reward = MergeOrders.Gold(session.Rules, session.State, config.Small.Id);
         string before = Shown("m_textGold"), after = (int.Parse(before) + reward).ToString();
         var shown = new List<(int Frame, string Gold)>();
         var flights = new List<Flight>();
@@ -99,7 +99,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     /// <summary>
-    /// 交付带奖励棋子的订单（受控配置的大订单：金币 7、棋子 1 件）：棋子图标在奖励飞行层、按 clamp(件数, 1, 4) 枚，
+    /// 交付带奖励棋子的订单（受控配置的大订单：金币 9、棋子 1 件）：棋子图标在奖励飞行层、按 clamp(件数, 1, 4) 枚，
     /// 起始倾斜按来源 20°–36°（断言放宽到 15°–36.5°，见断言处），弹出后停顿时已回正；
     /// 第一枚到达前临时奖励仓角标不变，到达后加上件数；落在仓入口的栈顶棋子图标。
     /// 仓初始为空：第一枚到达前 0.2 秒以外仓入口不显示，最后 0.2 秒内入口以空仓外观（栈顶图标与数量隐藏）提前出现（#177 第 3 条），

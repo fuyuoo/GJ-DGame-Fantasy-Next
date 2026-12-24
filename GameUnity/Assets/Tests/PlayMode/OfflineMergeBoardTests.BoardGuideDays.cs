@@ -16,7 +16,7 @@ public sealed partial class OfflineMergeBoardTests
     private const int GUIDE_BOX_ID = 403, GUIDE_DOUBLE_ID = 405, GUIDE_BAG_ID = 901, GUIDE_POUCH_ID = 604;
     private const int SAY_BRUSH_ORDER = 51000493, SAY_BRUSH_PAIR = 51000495, SAY_BRUSH_BAG = 51000501, SAY_BRUSH_MORE = 51000505,
         SAY_BRUSH_DEPOT = 51000507, SAY_POUCH = 51000509, SAY_FULL = 51000514, SAY_DOUBLE = 51000524, SAY_UPGRADE = 51000526,
-        SAY_DEPOT = 51000530, SAY_NEW_BAG = 51000491;
+        SAY_DEPOT = 51000530, SAY_NEW_BAG_LEAD = 51000490, SAY_NEW_BAG = 51000491;
 
     /// <summary>空棋盘加正式的订单和日程；双层衣箱只产出第一个包袋，不用等它随机出来。</summary>
     private static void ArrangeEmptyGuideBoard(MergeRules production, MergeRuleSources tables)
@@ -43,6 +43,15 @@ public sealed partial class OfflineMergeBoardTests
 
     private static void PutGuidePiece(IMergeBoardSession session, int cell, int piece) =>
         Submit(session, MergeCommand.GmPutPiece(cell, piece, 0), $"格 {cell} 放 {piece}");
+
+    /// <summary>当天第一张化妆品订单（化妆包造得出第一项需求）在订单序列里的位置，订单卡名是 <c>MergeOrder{位置}</c>。</summary>
+    private static int MakeupOrderIndex(IMergeBoardSession session)
+    {
+        var rules = session.Rules;
+        var chains = rules.Pieces[GUIDE_POUCH_ID].Emitter.DropBag.Select(drop => rules.Pieces[drop.PieceId].ChainId).ToArray();
+        return rules.Days[session.State.Day - 1].OrderIds.ToList()
+            .FindIndex(id => chains.Contains(rules.Pieces[rules.Orders[id].Requirements[0].PieceId].ChainId));
+    }
 
     private static string TextOf(int text, int piece) => G.R(text, new MergeBoardTexts().PieceName(piece));
 
@@ -88,6 +97,7 @@ public sealed partial class OfflineMergeBoardTests
         int bag = session.State.Cells.ToList().IndexOf(GUIDE_BAG_ID);
         var wanted = OrderCards().First(card => card.name == "MergeOrder0").gameObject;
         yield return CheckSaid(target, "5-new-bag", G.R(SAY_NEW_BAG), 2, CellAt(bag), OrderSlots(wanted, "m_itemRequirement")[0]);
+        Assert.That(Shown("m_textGuideLead"), Is.EqualTo(TextOf(SAY_NEW_BAG_LEAD, GUIDE_BAG_ID)), "上行说出包袋的名称");
         int need = session.Rules.Orders[session.Rules.Days[1].OrderIds[0]].Requirements[0].PieceId;
         AssertNote(NoteOf(NOTE_NEW_BAG, GUIDE_BAG_ID, need), "新包袋");
     }
@@ -114,7 +124,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return WatchHand(target, what, camera, parts, nodes[0]);
         }
 
-        var card = OrderCards().First(item => item.name == "MergeOrder1").gameObject;
+        var card = OrderCards().First(item => item.name == $"MergeOrder{MakeupOrderIndex(session)}").gameObject;
         yield return CheckHand("1-order", G.R(SAY_BRUSH_ORDER), Find(card, "m_rectCard"));
         yield return SeeMakeupOrder(card);
         yield return CheckHand("2-depot", TextOf(SAY_BRUSH_DEPOT, GUIDE_BRUSH_ID), Find("m_btnDepot"));
@@ -173,10 +183,15 @@ public sealed partial class OfflineMergeBoardTests
     private static IEnumerator SlideSteps(IMergeBoardSession session)
     {
         yield return OpenOnDay(session, 4);
+        // 化妆品订单排在当天最前；备齐另一单，让备齐的那张排到它前面，等补位滑完。
+        int makeup = MakeupOrderIndex(session), front = makeup == 0 ? 1 : 0;
+        PutOrderPieces(session, CurrentOrder(session, session.Rules.Days[3].OrderIds[front]));
+        yield return new WaitForSecondsRealtime(0.5f);
+        yield return WaitForIdle();
         var cards = OrderCards();
-        var card = cards.First(item => item.name == "MergeOrder1");
+        var card = cards.First(item => item.name == $"MergeOrder{makeup}");
         var content = (RectTransform)Find("m_rectOrderContent").transform;
-        float home = cards.First(item => item.name == "MergeOrder0").localPosition.x - card.localPosition.x;
+        float home = cards.First(item => item.name == $"MergeOrder{front}").localPosition.x - card.localPosition.x;
         Assert.That(content.anchoredPosition.x, Is.Zero.Within(1e-3f), "一开始在最前");
         Assert.That(FullyInView(card), Is.False, "化妆品订单没有完整露出");
 
@@ -240,25 +255,26 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return OpenOnDay(session, 4);
         var cards = OrderCards();
-        GameObject Body(string name) => Find(cards.First(item => item.name == name).gameObject, "m_rectCard");
+        int makeup = MakeupOrderIndex(session);
+        GameObject Body(int index) => Find(cards.First(item => item.name == $"MergeOrder{index}").gameObject, "m_rectCard");
+        var taught = Body(makeup);
         // 卡中心是角色，需求图标在它下面。
         bool Clickable(GameObject body) => UnityEngine.EventSystems.ExecuteEvents
             .GetEventHandler<UnityEngine.EventSystems.IPointerClickHandler>(RaycastTop(ScreenCenter(body))) == body;
-        Assert.That(Clickable(Body("MergeOrder0")), Is.False, "没有引导时角色处不接点击");
+        Assert.That(Clickable(taught), Is.False, "没有引导时角色处不接点击");
 
         GuideOn();
         yield return WaitSays(SAY_BRUSH_ORDER, "教看化妆品订单");
-        var taught = Body("MergeOrder1");
         Assert.That(Clickable(taught), Is.True, "教的这张整张能点");
-        Assert.That(Clickable(Body("MergeOrder2")), Is.False, "旁边的卡照旧");
+        Assert.That(Clickable(Body(makeup + 1)), Is.False, "旁边的卡照旧");
         yield return ClickDetailButton(taught);
         yield return WaitFor(DetailShown, "详情打开");
-        int need = session.Rules.Orders[session.Rules.Days[3].OrderIds[1]].Requirements[0].PieceId;
+        int need = session.Rules.Orders[session.Rules.Days[3].OrderIds[makeup]].Requirements[0].PieceId;
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(new MergeBoardTexts().PieceName(need)), "打开的是它要的棋子");
         yield return CloseDetailOnce();
         yield return WaitSays(TextOf(SAY_BRUSH_DEPOT, GUIDE_BRUSH_ID), "看过之后说下一句");
-        Assert.That(Clickable(Body("MergeOrder0")), Is.False, "看过之后都不接点击");
-        Assert.That(taught.GetComponent<UnityEngine.UI.Button>().enabled, Is.False, "教过的那张也恢复原样");
+        Assert.That(Clickable(taught), Is.False, "看过之后角色处不接点击");
+        Assert.That(taught.GetComponent<UnityEngine.UI.Button>().enabled, Is.False, "教过的那张恢复原样");
     }
 
     /// <summary>引导关着时，按住订单栏不打断“订单刚备齐时回到最前”的滑动。</summary>

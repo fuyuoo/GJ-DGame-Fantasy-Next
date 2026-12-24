@@ -300,7 +300,7 @@ public sealed partial class OfflineMergeBoardTests
             piece.Id == emitter.Id ? WithRules(piece, piece.AfterMergeDrops, new MergeEmitterRule(mode: piece.Emitter.Mode,
                 dropBag: piece.Emitter.DropBag, usesPerLayer: 2, layers: 1, chargeSeconds: 600,
                 skipChargeFactor: piece.Emitter.SkipChargeFactor, depletedPieceId: piece.Emitter.DepletedPieceId)) :
-            piece.Id == productTop.Id ? WithRules(piece, new[] { new PieceDrop(resourceTop.Id, 1, 0) }, piece.Emitter) :
+            piece.Id == productTop.Id ? WithRules(piece, new[] { new PieceDrop(resourceTop.Id, 1, false) }, piece.Emitter) :
             piece).ToArray();
         return (MergeRules.FromTables(tables), center, emitter.Id, productTop.Id, belowTop.Id, resourceTop.Id);
     }

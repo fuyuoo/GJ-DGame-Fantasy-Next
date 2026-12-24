@@ -132,6 +132,26 @@ namespace GameProto
         /// 大片
         /// </summary>
         Campaign = 46,
+        /// <summary>
+        /// 欢迎
+        /// </summary>
+        Welcome = 51,
+        /// <summary>
+        /// 训练
+        /// </summary>
+        Training = 61,
+        /// <summary>
+        /// 侧台
+        /// </summary>
+        SideStage = 62,
+        /// <summary>
+        /// 灯海
+        /// </summary>
+        LightUp = 63,
+        /// <summary>
+        /// 副歌
+        /// </summary>
+        Chorus = 64,
     }
 
 } 

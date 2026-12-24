@@ -140,7 +140,8 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForPlacement();
         AssertTraced(((RectTransform)smallCard.transform).anchoredPosition.x, Is.LessThan(from), "Small 补位");
         golds.Add(Shown("m_textGold"));
-        Assert.That(golds.Distinct(), Is.EqualTo(new[] { gold, (int.Parse(gold) + big.Rewards[0].Count).ToString() }),
+        int earned = MergeOrders.Gold(session.Rules, session.State, big.Id);
+        Assert.That(golds.Distinct(), Is.EqualTo(new[] { gold, (int.Parse(gold) + earned).ToString() }),
             "金币只到账一次");
         Assert.That(smallRole.Count, Is.EqualTo(1), "Small 不受 Big 交付影响");
         AssertOrderBar(session);

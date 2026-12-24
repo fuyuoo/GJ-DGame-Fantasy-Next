@@ -32,17 +32,18 @@ namespace GameLogic
         /// <param name="unlocked">格子已解锁。</param>
         /// <param name="filled">格里有棋子；空格只隐藏，不清图片。</param>
         /// <param name="piece">格里的棋子，<paramref name="filled"/> 为假时不用。</param>
+        /// <param name="detail">这颗棋子有详情页，显示感叹号。</param>
         /// <param name="expandable">这一格显示扩容按钮。</param>
         /// <param name="price">扩容价。</param>
         /// <param name="token">图标异步加载，窗口销毁后不再设置。</param>
-        public void Show(bool unlocked, bool filled, int piece, bool expandable, int price, CancellationToken token)
+        public void Show(bool unlocked, bool filled, int piece, bool detail, bool expandable, int price, CancellationToken token)
         {
             if (!filled || m_piece != piece)
                 StopHint();
             m_goUnlocked.SetActive(unlocked);
             m_goLocked.SetActive(!unlocked);
             m_btnPiece.gameObject.SetActive(filled);
-            m_btnBagInfo.gameObject.SetActive(filled);
+            m_btnBagInfo.gameObject.SetActive(filled && detail);
             if (filled && m_piece != piece)
             {
                 m_piece = piece;
@@ -92,12 +93,12 @@ namespace GameLogic
         private partial void OnClickExpandBtn() => m_onExpand();
     }
 
-    /// <summary>原稿的感叹号盖在棋子右上角。取出触区只扣掉它的矩形，保留其余棋子区域。</summary>
+    /// <summary>原稿的感叹号盖在棋子右上角。取出触区只扣掉它的矩形，保留其余棋子区域；不显示感叹号时不扣。</summary>
     internal sealed class MergeBagPieceHit : MonoBehaviour, ICanvasRaycastFilter
     {
         public RectTransform Info { private get; set; }
 
         public bool IsRaycastLocationValid(Vector2 point, Camera eventCamera) =>
-            !RectTransformUtility.RectangleContainsScreenPoint(Info, point, eventCamera);
+            !Info.gameObject.activeSelf || !RectTransformUtility.RectangleContainsScreenPoint(Info, point, eventCamera);
     }
 }

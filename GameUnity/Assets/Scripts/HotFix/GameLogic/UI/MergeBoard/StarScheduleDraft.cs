@@ -12,6 +12,8 @@ namespace GameLogic
         int m_selection;
         internal ScheduleInk Ink { get; private set; }
         internal bool AtBottle { get; private set; }
+        /// <summary>演唱会到过侧台：不用再训练，这时可能还没选颜色。</summary>
+        internal bool AtWings { get; private set; }
 
         public void Bind(IMergeBoardSession session, MergeScheduleConfig row)
         {
@@ -23,6 +25,8 @@ namespace GameLogic
             Ink = null;
             AtBottle = !IsLocal && row.Template == MergeScheduleTemplate.Campaign && Preferences.HasKey(key + ".bottle") &&
                 Preferences.GetInt(key + ".bottle") == 1;
+            AtWings = !IsLocal && row.Template == MergeScheduleTemplate.EncoreConcert && Preferences.HasKey(key + ".wings") &&
+                Preferences.GetInt(key + ".wings") == 1;
             if (row.RequiresInk && !IsLocal && Preferences.HasKey(key + ".ink"))
             {
                 string encoded = Preferences.GetString(key + ".ink");
@@ -78,16 +82,25 @@ namespace GameLogic
             Remember(choice, stage == MergeShotStage.Campaign);
         }
 
+        /// <summary>到了侧台或取景；<paramref name="choice"/> 为 0 表示还没选颜色。</summary>
+        internal void RememberWings(int choice, bool camera)
+        {
+            AtWings = true;
+            if (!IsLocal) Preferences.SetInt(m_key + ".wings", 1);
+            Remember(choice, camera);
+        }
+
         public void Clear()
         {
             if (m_key == null) return;
             m_selection = 0;
-            AtBottle = false;
+            AtBottle = AtWings = false;
             Ink = null;
             if (!IsLocal)
             {
                 Preferences.DeleteKey(m_key);
                 Preferences.DeleteKey(m_key + ".bottle");
+                Preferences.DeleteKey(m_key + ".wings");
                 Preferences.DeleteKey(m_key + ".ink");
             }
             m_key = null;

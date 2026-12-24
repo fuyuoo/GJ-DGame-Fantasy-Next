@@ -421,7 +421,7 @@ public sealed partial class OfflineMergeBoardTests
         };
         Assert.That(production.Pieces[804].Emitter.Mode, Is.EqualTo(EmitMode.Auto), "804 是自动发射器");
         // 合成出 314 必掉一枚 32（掉落按合成结果查表，正式表按权重可能不掉）。
-        var drop = new[] { new PieceDrop(production.Pieces[314].AfterMergeDrops.First(entry => entry.PieceId != 0 && entry.PieceId != 314).PieceId, 1, 0) };
+        var drop = new[] { new PieceDrop(production.Pieces[314].AfterMergeDrops.First(entry => entry.PieceId != 0 && entry.PieceId != 314).PieceId, 1, false) };
         tables.Pieces = production.Pieces.Values.OrderBy(piece => piece.Id)
             .Select(piece => bags.TryGetValue(piece.Id, out var bag) ? WithRules(piece, piece.AfterMergeDrops, bag)
                 : piece.Id == 314 ? WithRules(piece, drop, piece.Emitter) : piece).ToArray();

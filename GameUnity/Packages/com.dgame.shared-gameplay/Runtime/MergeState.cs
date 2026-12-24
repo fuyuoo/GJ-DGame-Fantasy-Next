@@ -32,15 +32,12 @@ namespace DGame.SharedGameplay
         public int Day { get; set; }
         public int[] Pieces { get; }
         public CellState[] States { get; }
-        /// <summary>气泡格的到期时间，其余格为 0。</summary>
-        public long[] BubbleEnds { get; }
         public EmitterState[] Emitters { get; }
         public int Stamina { get; set; }
         public int Gold { get; set; }
         public int Diamond { get; set; }
         public long StaminaAnchor { get; set; }
         public List<int> RewardDepot { get; } = new List<int>();
-        public int BubbleReleaseCount { get; set; }
         public int SkipChargeCount { get; set; }
         public int BackpackCapacity { get; set; }
         public List<int> Backpack { get; } = new List<int>();
@@ -51,7 +48,11 @@ namespace DGame.SharedGameplay
         public int UndoGold { get; set; }
         /// <summary>当天订单是否已完成，顺序同日奖励表当天的订单序列。</summary>
         public bool[] OrderDone { get; set; } = Array.Empty<bool>();
+        /// <summary>当天各单定下的可变需求棋子，0 为需求固定；与 <see cref="OrderDone"/> 等长同序。</summary>
+        public int[] OrderFirstNeeds { get; set; } = Array.Empty<int>();
         public bool DayRewardReady { get; set; }
+        public bool AllDaysCompleted { get; set; }
+        public bool FirstEmissionUsed { get; set; }
         public List<SchedulePhoto> Photos { get; private set; } = new List<SchedulePhoto>();
         IReadOnlyList<SchedulePhoto> IMergeQuery.Photos => Photos;
         public int StaminaFreeUsed { get; set; }
@@ -69,6 +70,7 @@ namespace DGame.SharedGameplay
         IReadOnlyList<int> IMergeQuery.ShelfRemaining => ShelfRemaining;
         IReadOnlyList<int> IMergeQuery.ShelfFirstDiscounts => ShelfFirstDiscounts;
         IReadOnlyList<bool> IMergeQuery.OrderDone => OrderDone;
+        IReadOnlyList<int> IMergeQuery.OrderFirstNeeds => OrderFirstNeeds;
         IReadOnlyList<int> IMergeQuery.Backpack => Backpack;
         IReadOnlyList<int> IMergeQuery.Cells => Pieces;
         IReadOnlyList<CellState> IMergeQuery.States => States;
@@ -85,11 +87,8 @@ namespace DGame.SharedGameplay
             Height = height;
             Pieces = new int[checked(width * height)];
             States = new CellState[Pieces.Length];
-            BubbleEnds = new long[Pieces.Length];
             Emitters = new EmitterState[Pieces.Length];
         }
-
-        public long BubbleEndTime(int cell) => BubbleEnds[cell];
 
         public long ChargeEndTime(int cell)
         {
@@ -107,21 +106,19 @@ namespace DGame.SharedGameplay
             return earliest;
         }
 
-        /// <summary>在格子上放一个新棋子（或清空）：不带气泡计时，发射器是全新的。</summary>
+        /// <summary>在格子上放一个新棋子（或清空）：发射器是全新的。</summary>
         public void Put(int cell, int piece, CellState state)
         {
             Pieces[cell] = piece;
             States[cell] = state;
-            BubbleEnds[cell] = 0;
             Emitters[cell] = null;
         }
 
-        /// <summary>两格互换棋子，格子状态、气泡计时和发射器状态跟着棋子走。</summary>
+        /// <summary>两格互换棋子，格子状态和发射器状态跟着棋子走。</summary>
         public void Swap(int a, int b)
         {
             (Pieces[a], Pieces[b]) = (Pieces[b], Pieces[a]);
             (States[a], States[b]) = (States[b], States[a]);
-            (BubbleEnds[a], BubbleEnds[b]) = (BubbleEnds[b], BubbleEnds[a]);
             (Emitters[a], Emitters[b]) = (Emitters[b], Emitters[a]);
         }
 
@@ -136,14 +133,16 @@ namespace DGame.SharedGameplay
                 Gold = Gold,
                 Diamond = Diamond,
                 StaminaAnchor = StaminaAnchor,
-                BubbleReleaseCount = BubbleReleaseCount,
                 SkipChargeCount = SkipChargeCount,
                 BackpackCapacity = BackpackCapacity,
                 UndoPiece = UndoPiece,
                 UndoCell = UndoCell,
                 UndoGold = UndoGold,
                 OrderDone = (bool[])OrderDone.Clone(),
+                OrderFirstNeeds = (int[])OrderFirstNeeds.Clone(),
                 DayRewardReady = DayRewardReady,
+                AllDaysCompleted = AllDaysCompleted,
+                FirstEmissionUsed = FirstEmissionUsed,
                 Photos = new List<SchedulePhoto>(Photos),
                 StaminaFreeUsed = StaminaFreeUsed,
                 StaminaPriceTier = StaminaPriceTier,
@@ -158,7 +157,6 @@ namespace DGame.SharedGameplay
             copy.Backpack.AddRange(Backpack);
             Array.Copy(Pieces, copy.Pieces, Pieces.Length);
             Array.Copy(States, copy.States, States.Length);
-            Array.Copy(BubbleEnds, copy.BubbleEnds, BubbleEnds.Length);
             for (int i = 0; i < Emitters.Length; i++)
                 copy.Emitters[i] = Emitters[i]?.Clone();
             copy.RewardDepot.AddRange(RewardDepot);
@@ -187,7 +185,6 @@ namespace DGame.SharedGameplay
                 {
                     writer.Write(Pieces[i]);
                     writer.Write((byte)States[i]);
-                    writer.Write(BubbleEnds[i]);
                     var emitter = Emitters[i];
                     writer.Write(emitter != null);
                     if (emitter == null)
@@ -215,7 +212,6 @@ namespace DGame.SharedGameplay
                 writer.Write(RewardDepot.Count);
                 foreach (int piece in RewardDepot)
                     writer.Write(piece);
-                writer.Write(BubbleReleaseCount);
                 writer.Write(SkipChargeCount);
                 writer.Write(BackpackCapacity);
                 writer.Write(Backpack.Count);
@@ -225,9 +221,14 @@ namespace DGame.SharedGameplay
                 writer.Write(UndoCell);
                 writer.Write(UndoGold);
                 writer.Write(OrderDone.Length);
-                foreach (bool done in OrderDone)
-                    writer.Write(done);
+                for (int i = 0; i < OrderDone.Length; i++)
+                {
+                    writer.Write(OrderDone[i]);
+                    writer.Write(OrderFirstNeeds[i]);
+                }
                 writer.Write(DayRewardReady);
+                writer.Write(AllDaysCompleted);
+                writer.Write(FirstEmissionUsed);
                 writer.Write(StaminaFreeUsed);
                 writer.Write(StaminaPriceTier);
                 writer.Write(StaminaPriceDay);
@@ -260,7 +261,7 @@ namespace DGame.SharedGameplay
 
             int width = reader.ReadInt32();
             int height = reader.ReadInt32();
-            if (width <= 0 || height <= 0 || (long)width * height * 14 > saved.Length)
+            if (width <= 0 || height <= 0 || (long)width * height * 6 > saved.Length)
                 throw new ArgumentException("The saved board size is invalid.", nameof(saved));
 
             var state = new MergeState(width, height)
@@ -277,7 +278,6 @@ namespace DGame.SharedGameplay
             {
                 state.Pieces[i] = reader.ReadInt32();
                 state.States[i] = (CellState)reader.ReadByte();
-                state.BubbleEnds[i] = reader.ReadInt64();
                 if (!reader.ReadBoolean())
                     continue;
 
@@ -306,7 +306,6 @@ namespace DGame.SharedGameplay
             int stored = Count(4);
             for (int i = 0; i < stored; i++)
                 state.RewardDepot.Add(reader.ReadInt32());
-            state.BubbleReleaseCount = reader.ReadInt32();
             state.SkipChargeCount = reader.ReadInt32();
             state.BackpackCapacity = reader.ReadInt32();
             int packed = Count(4);
@@ -315,10 +314,16 @@ namespace DGame.SharedGameplay
             state.UndoPiece = reader.ReadInt32();
             state.UndoCell = reader.ReadInt32();
             state.UndoGold = reader.ReadInt32();
-            state.OrderDone = new bool[Count(1)];
+            state.OrderDone = new bool[Count(5)];
+            state.OrderFirstNeeds = new int[state.OrderDone.Length];
             for (int i = 0; i < state.OrderDone.Length; i++)
+            {
                 state.OrderDone[i] = reader.ReadBoolean();
+                state.OrderFirstNeeds[i] = reader.ReadInt32();
+            }
             state.DayRewardReady = reader.ReadBoolean();
+            state.AllDaysCompleted = reader.ReadBoolean();
+            state.FirstEmissionUsed = reader.ReadBoolean();
             state.StaminaFreeUsed = reader.ReadInt32();
             state.StaminaPriceTier = reader.ReadInt32();
             state.StaminaPriceDay = reader.ReadInt64();

@@ -34,9 +34,9 @@ namespace DGame.Tests
             Assert.That(texts.Get(51000200).Content[index], Is.EqualTo(expectedTitle));
         }
 
-        // #254 A1：确认文案区分棋子替换和收取入账，保留原戳破和钻石释放入口。
+        // #254 A1：保留原戳破和钻石释放入口；#559：戳破后格子腾空、金币立即到账。
         [TestCase(51000240, "打破气泡", "Pop Bubble")]
-        [TestCase(51000241, "原格的棋子会变成金币棋子，收取后金币才会到账。", "A coin piece will replace this one on the same tile. Collect it to add coins to your balance.")]
+        [TestCase(51000241, "气泡和里面的棋子会消失，金币立即到账。", "The bubble and its piece will disappear. You get the coins right away.")]
         [TestCase(51000242, "此操作无法撤销，确定要打破气泡吗？", "This can't be undone. Pop the bubble?")]
         [TestCase(51000243, "本次登录不再提醒", "Don't ask again this session")]
         [TestCase(51000244, "取消", "Cancel")]

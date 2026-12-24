@@ -33,18 +33,7 @@ public sealed partial class OfflineMergeBoardTests
                     1491 - 7.8f * (13*Mathf.Cos(t)-5*Mathf.Cos(2*t)-2*Mathf.Cos(3*t)-Mathf.Cos(4*t)));
             }).ToArray()
         };
-        var pointer = ScreenPointer.Press(InkScreenPoint(mark[0].x, mark[0].y), Find("m_rectSigning"), 21);
-        for (int i = 1; i < mark.Length; i++)
-        {
-            int segments = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(mark[i-1], mark[i]) / 15));
-            for (int j = 1; j <= segments; j++)
-            {
-                Vector2 p = Vector2.Lerp(mark[i-1], mark[i], j / (float)segments);
-                pointer.MoveTo(InkScreenPoint(p.x, p.y));
-            }
-        }
-        pointer.Release();
-        yield return null;
+        return DrawStroke(mark);
     }
 
     internal static byte[] SignedImage(string name = "m_rimgPhotograph") =>
@@ -94,20 +83,20 @@ public sealed partial class OfflineMergeBoardTests
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => Exists("m_btnStarAlt"), "一键花签完成");
         }
-        yield return run.Shot("choose", "m_btnStarAction", "m_btnStarAlt", "m_btnStarExit");
+        Assert.That(Find("m_rectSigning").GetComponent<CanvasRenderer>().GetMesh().colors32.All(color => color.a == 255), Is.True,
+            "平滑边缘只给第 5 天，签售的笔迹画法不变");
+        yield return run.Shot("choose", "m_btnStarAction", "m_btnStarAlt");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");
         var preview = SignedImage("m_rimgSelfie");
         if (run.Full)
         {
-            yield return PressStar("m_btnStarExit");
-            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "取景时退出");
-            yield return PressStar("m_btnStarEntry");
+            yield return ReenterSchedule("取景时");
             yield return WaitFor(() => Exists("m_btnShutter"), "重开回到取景");
             Assert.That(SignedImage("m_rimgSelfie"), Is.EqualTo(preview), "重开后合影不变");
         }
         yield return Linger(.75f);
-        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAlt", "m_btnStarExit");
+        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAlt");
         yield return PressStar("m_btnShutter");
         var ink = session.State.Photos.Last().Ink;
         Assert.That(ink.IsFlower, Is.EqualTo(!run.Full), "整局那档自绘，另两档一键花签");
@@ -125,8 +114,10 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenAlbum();
         yield return WaitFor(() => Exists($"m_rimgThumb{run.Day - 1}"), "第 3 张照片");
         Assert.That(SignedImage($"m_rimgThumb{run.Day - 1}"), Is.EqualTo(run.Print), "缩略图是签名合影");
+        yield return CaptureSettled($"{run.Target.name}-grid", target: run.Target);
         yield return PressStar($"m_btnAlbumSlot{run.Day - 1}");
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "大图是签名合影");
+        yield return AssertLargeCard(run.Day, false);
         yield return CaptureSettled($"{run.Target.name}-album", target: run.Target);
         yield return PressStar("m_btnStarAction");
         Assert.That(File.ReadAllBytes(Directory.GetFiles(run.Export, "*.png").Single()), Is.EqualTo(run.Print), "导出的图是签名合影");

@@ -13,6 +13,10 @@ namespace GameLogic
             useLegacyMeshGeneration = false;
             base.Awake();
         }
+        // 各模板一套画法，由最近一次调用的入口决定。
+        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip, Paper, EmptySlot, Stamp }
+
+        private Look m_look;
         private Color m_tone, m_light;
         private Color[] m_palette;
         private bool m_front;
@@ -23,7 +27,7 @@ namespace GameLogic
 
         public void Draw(Stage stage, float seconds, Color[] tones, Color light, int index, bool front)
         {
-            m_daylight = false;
+            m_look = Look.Concert;
             m_front = front;
             m_stage = stage;
             m_time = seconds;
@@ -115,7 +119,6 @@ namespace GameLogic
             }
         }
 
-        bool m_daylight;
         float m_progress;
 
         float m_first, m_second;
@@ -123,12 +126,15 @@ namespace GameLogic
         {
             m_first = first;
             m_second = second;
-            m_daylight = true;
+            m_look = Look.Daylight;
             m_stage = stage;
             m_progress = progress;
             m_time = clock;
             SetVerticesDirty();
         }
+
+        /// <summary>快闪店镜头里从片名换成对白的时刻。</summary>
+        internal const float REVEAL_TALK = 1.26f;
 
         void Cafe(VertexHelper v)
         {
@@ -160,16 +166,12 @@ namespace GameLogic
                 }
                 if (m_stage == Stage.Reveal)
                 {
-                    if (m_elapsed >= 1.26f)
+                    if (m_elapsed >= REVEAL_TALK)
                     {
                         Bubble(430, 218, 290, -1, 1);
                         if (m_elapsed >= 2.3f) Bubble(655, 415, 295, 1, 1);
                     }
-                    else
-                    {
-                        Bubble(540, 250, 206, 1, 1);
-                        Bubble(540, 395, 154, 1, 1);
-                    }
+                    else Bubble(540, 395, 154, 1, 1);
                 }
                 else if (m_stage == Stage.Fan)
                 {
@@ -211,7 +213,17 @@ namespace GameLogic
         protected override void OnPopulateMesh(VertexHelper v)
         {
             v.Clear();
-            if (m_daylight) { Cafe(v); return; }
+            switch (m_look)
+            {
+                case Look.Daylight: Cafe(v); return;
+                case Look.FanMeeting: Terrace(v); return;
+                case Look.Encore: Encore(v); return;
+                case Look.Polaroid: Sheet(v); return;
+                case Look.Skip: SkipPlate(v); return;
+                case Look.Paper: PaperSheet(v); return;
+                case Look.EmptySlot: EmptyFrame(v); return;
+                case Look.Stamp: StampPlate(v); return;
+            }
             if (m_palette == null) return;
             if (m_stage is Stage.Choose or Stage.Ignite)
             {

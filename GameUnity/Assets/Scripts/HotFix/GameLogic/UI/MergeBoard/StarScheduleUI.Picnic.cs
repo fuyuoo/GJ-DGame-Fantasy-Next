@@ -55,9 +55,10 @@ namespace GameLogic
             var rect = m_imgPrint.rectTransform;
             float reveal = Mathf.SmoothStep(0, 1, seconds / .46f);
             float settle = Mathf.SmoothStep(0, 1, (seconds - .64f) / .46f);
-            rect.anchoredPosition = Vector2.up * Mathf.Lerp(-950, 48 + settle * 230, reveal);
-            rect.localScale = Vector3.one * Mathf.Lerp(.73f, 1.14f - .14f * settle, reveal);
-            rect.localRotation = Quaternion.Euler(0, 0, Mathf.Lerp(18, -3 + settle * 5, reveal));
+            var pose = Pose;
+            rect.anchoredPosition = Vector2.up * Mathf.Lerp(-950, pose.Up + (settle - 1) * 230, reveal);
+            rect.localScale = Vector3.one * (pose.Scale * Mathf.Lerp(.73f, 1.14f - .14f * settle, reveal));
+            rect.localRotation = Quaternion.Euler(0, 0, Mathf.Lerp(18, pose.Tilt + (settle - 1) * 5, reveal));
             if (seconds < 1.1f) return;
             m_develop = false;
             SetRewardVisible(true);
@@ -70,12 +71,7 @@ namespace GameLogic
             m_textSceneLine.gameObject.SetActive(visible);
             m_btnStarAction.gameObject.SetActive(visible);
             m_btnStarAlt.gameObject.SetActive(visible);
-            bool first = visible && Session.Rules.Days[m_day - 1].Rewards.Count > 0;
-            bool second = visible && Session.Rules.Days[m_day - 1].Rewards.Count > 1;
-            m_imgPrize0.gameObject.SetActive(first);
-            m_textPrize0.gameObject.SetActive(first);
-            m_imgPrize1.gameObject.SetActive(second);
-            m_textPrize1.gameObject.SetActive(second);
+            ShowPrizes(visible);
         }
 
         // 两个入口只开启同一段镜头。进入 Clink 立即关掉两处输入，杯响后才触发一次快门。
@@ -98,11 +94,8 @@ namespace GameLogic
                 var pair = m_assets.Get(shot.Image);
                 if (pair == null)
                 {
-                    m_stage = null;
-                    m_btnStarAction.gameObject.SetActive(false);
                     m_btnGlasses.gameObject.SetActive(false);
-                    m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
-                    m_textSceneCaption.text = "";
+                    MissingArt();
                     return;
                 }
                 m_rimgLeft.texture = m_rimgRight.texture = pair.texture;
@@ -113,21 +106,17 @@ namespace GameLogic
             {
                 case Stage.Closet:
                     m_textSceneTitle.text = G.R(m_row.PreparedTextId);
-                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 440;
                     break;
                 case Stage.Cafe:
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
-                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 666;
-                    m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 517;
                     m_flash = .16f;
                     break;
                 case Stage.Chat:
-                    m_textSceneTitle.rectTransform.anchoredPosition = new Vector2(-101, 749);
-                    m_textSceneCaption.rectTransform.anchoredPosition = new Vector2(148, 539);
+                    Place(m_textSceneTitle, 439, 451, 48);
+                    Place(m_textSceneCaption, 688, 661, CAPTION_SIZE);
                     break;
                 case Stage.Toast:
-                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 776;
-                    m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 654;
+                    Place(m_textSceneCaption, 540, 546, 112);
                     m_flash = .18f;
                     break;
             }
@@ -136,8 +125,6 @@ namespace GameLogic
         void DrawPicnic(float t, float q)
         {
             bool chat = m_stage == Stage.Chat;
-            m_textSceneTitle.resizeTextMaxSize = chat ? 48 : 79;
-            m_textSceneCaption.resizeTextMaxSize = m_stage == Stage.Toast ? 80 : 46;
             m_textSceneTitle.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - .4f) / .37f)) : new Color(1, .98f, .88f);
             m_textSceneCaption.color = chat ? new Color(.16f, .28f, .21f, Mathf.SmoothStep(0, 1, (t - 1.97f) / .37f)) : new Color(1, .98f, .88f);
             if (m_stage == Stage.Closet)
@@ -153,6 +140,12 @@ namespace GameLogic
                 {
                     FrameImage(m_imgCast, 500 + 16 * q, 1265 + 16 * q, 1264 + 34 * q);
                     m_imgCast.color = new Color(1, 1, 1, Mathf.SmoothStep(0, 1, t / .48f));
+                }
+                else
+                {
+                    // 片名随镜头上移。
+                    m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * (581 + 85 * z);
+                    m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * (432 + 85 * z);
                 }
                 return;
             }

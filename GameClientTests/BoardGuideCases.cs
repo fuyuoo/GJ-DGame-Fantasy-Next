@@ -72,9 +72,9 @@ internal static class BoardGuideCases
         Build(5, cells, Settings(initialStamina: stamina),
             orders:
             [
-                new(FirstOrder, [new(6, 1)], [Gold(1)]), new(SecondOrder, [new(8, 1)], [Gold(1)]),
-                new(ThirdOrder, [new(8, 1)], [Gold(1)]), new(DayTwoOrder, [new(Plain, 1)], [Gold(1)]),
-                new(DayThreeOrder, [new(Plain, 1)], [Gold(1)])
+                new(FirstOrder, [new(6, 1)], []), new(SecondOrder, [new(8, 1)], []),
+                new(ThirdOrder, [new(8, 1)], []), new(DayTwoOrder, [new(Plain, 1)], []),
+                new(DayThreeOrder, [new(Plain, 1)], [])
             ],
             days:
             [
@@ -111,9 +111,9 @@ internal static class BoardGuideCases
         Build(5, cells, Settings(initialStamina: stamina),
             orders:
             [
-                new(FirstOrder, [new(8, 1)], [Gold(1)]), new(DayTwoOrder, [new(secondDayNeed, 1)], [Gold(1)]),
-                new(DayThreeOrder, [new(8, 1)], [Gold(1)]), new(SecondOrder, [new(8, 2)], [Gold(1)]),
-                new(MakeupOrder, [new(6, 1)], [Gold(1)])
+                new(FirstOrder, [new(8, 1)], []), new(DayTwoOrder, [new(secondDayNeed, 1)], []),
+                new(DayThreeOrder, [new(8, 1)], []), new(SecondOrder, [new(8, 2)], []),
+                new(MakeupOrder, [new(6, 1)], [])
             ],
             days:
             [
@@ -509,7 +509,7 @@ internal static class BoardGuideCases
         AssertSilent(restored, "快照恢复后");
     }
 
-    /// <summary>表现、开局入场、弹窗（含开场视频和全屏窗口）、详情页、戳破确认、页面不在前台、不能提交时都不显示；结束后恢复同一句。</summary>
+    /// <summary>表现（含锁住整盘的整段表现）、开局入场、弹窗（含开场视频和全屏窗口）、详情页、戳破确认、页面不在前台、不能提交时都不显示；结束后恢复同一句。</summary>
     private static void BoardGuideStaysHiddenWhileTheBoardIsBusy()
     {
         var board = Open("64N 5N 5N 7N 5B 0E 0E 0E 0E 0E");
@@ -533,6 +533,13 @@ internal static class BoardGuideCases
             () => { board.Session.CanSubmit = true; board.Logic.Refresh(); });
         AssertHides("戳破确认", () => { board.Logic.Tap(4); board.Logic.RequestPopBubble(); },
             () => board.Logic.PendingBubble.Cancel());
+        var stage = new StageCases.TimelineStage { LocksBoard = true, Script = [(1, run => run.Complete())] };
+        AssertHides("锁住整盘的整段表现", () =>
+        {
+            board.View.Stage = stage;
+            board.Session.TrySubmit(MergeCommand.GmPutPiece(9, 9, 0), out _);
+            board.View.Stage = null;
+        }, () => stage.Advance(1));
         AssertHides("产物飞行", () => { board.Logic.Tap(0); board.Logic.Tap(0); }, board.View.CompleteAll);
 
         var opening = new Board(Rules(OpeningCells), guide: Guide());
@@ -663,7 +670,7 @@ internal static class BoardGuideCases
         });
         AssertSame("临时奖励仓手指", 2, HandRules("7N 9N 0E 0E 0E", [new(8, 1)]), () => HandGuide(), ["Hand:Depot"], (board, wait) =>
         {
-            StoreReward(board, Replacement);
+            StoreReward(board, SingleLevel);
             wait();
             board.Logic.ClaimReward();
             wait();
@@ -734,7 +741,7 @@ internal static class BoardGuideCases
         AssertSilent(board, "没有可做的");
         StoreReward(board, Box);
         AssertSays(board, "G12", 51000529, 51000530, "收纳盒在最上面", Depot);
-        StoreReward(board, Replacement);
+        StoreReward(board, SingleLevel);
         AssertSays(board, "G12", 51000529, 51000531, "收纳盒压在下面", Depot);
         board.Logic.ClaimReward();
         board.View.CompleteAll();
@@ -833,7 +840,7 @@ internal static class BoardGuideCases
     private static void BoardGuideFollowsTheMakeupCase()
     {
         var board = OnDay(4, LaterDays("0E 0E 0E 0E 0E 0E 0E 0E 0E 63H"));
-        StoreReward(board, Low, Low, Replacement);
+        StoreReward(board, Low, Low, SingleLevel);
         var order = new MergeGuideTarget(MergeGuideTargetKind.Order, MakeupOrder);
         AssertPointsAt(board, "#51000492(name6)", "#51000493", "化妆品订单", order);
         Check.Equal(MakeupOrder, board.Logic.GuideLine.OrderToOpen, "整张卡能点开的是这张订单");
@@ -918,7 +925,7 @@ internal static class BoardGuideCases
 
     /// <summary>棋盘上只有一件 8 被订单标出（要两件，不能交付），其余 7 以外都不成对。</summary>
     private static MergeRules FullRules(string cells) => Build(5, cells,
-        orders: [new(FirstOrder, [new(8, 2)], [Gold(1)])], days: [new(1, [], [FirstOrder])]);
+        orders: [new(FirstOrder, [new(8, 2)], [])], days: [new(1, [], [FirstOrder])]);
 
     /// <summary>
     /// 满盘又没有可合的一对时立即出现，不选订单标出的格子；用过背包后再满也不出现。背包也满、只剩订单要的产品时不出现。
@@ -1074,8 +1081,8 @@ internal static class BoardGuideCases
         AssertSilent(OnDay(2, LaterDays("66N 0E 0E 0E 0E", stamina: 0), SecondDayGuide()), "没有体力");
         AssertSilent(OnDay(4, LaterDays("64N 0E 0E 0E 0E", stamina: 0)), "第 4 天没有体力");
 
-        var reveal = OnDay(2, OrdersOn(2, "66N 0E 0E 0E 0E", new(DayTwoOrder, [new(StageProductTop, 1)], [Gold(1)]),
-            new(SecondOrder, [new(8, 1)], [Gold(1)])), SecondDayGuide());
+        var reveal = OnDay(2, OrdersOn(2, "66N 0E 0E 0E 0E", new(DayTwoOrder, [new(StageProductTop, 1)], []),
+            new(SecondOrder, [new(8, 1)], [])), SecondDayGuide());
         Put(reveal, 4, 8);
         var ready = new MergeGuideTarget(MergeGuideTargetKind.OrderDeliver, SecondOrder);
         AssertSays(reveal, "G5", 51000511, 51000512, "另一单可交付", ready);
@@ -1096,7 +1103,7 @@ internal static class BoardGuideCases
     /// <summary>第 <paramref name="day"/> 天的订单是 <paramref name="orders"/>，之前每天一单要一件 8。</summary>
     private static MergeRules OrdersOn(int day, string cells, params MergeOrder[] orders)
     {
-        var earlier = Enumerable.Range(1, day - 1).Select(id => new MergeOrder(id, [new(8, 1)], [Gold(1)])).ToArray();
+        var earlier = Enumerable.Range(1, day - 1).Select(id => new MergeOrder(id, [new(8, 1)], [])).ToArray();
         return Build(5, cells, orders: [.. earlier, .. orders],
             days: [.. earlier.Select(order => new MergeDay(order.Id, [Gold(1)], [order.Id])),
                 new(day, [], orders.Select(order => order.Id).ToArray())]);
@@ -1132,8 +1139,8 @@ internal static class BoardGuideCases
     {
         var storage = new FakeStorage();
         bool Seen() => MergeGuideRecords.Offline(storage).Has(MergeGuideFact.SawMakeupOrder);
-        var board = OnDay(4, OrdersOn(4, "0E 0E 0E 0E 0E", new(MakeupOrder, [new(6, 1)], [Gold(1)]),
-            new(SecondOrder, [new(6, 2)], [Gold(1)])), Guide(Parameters(), storage));
+        var board = OnDay(4, OrdersOn(4, "0E 0E 0E 0E 0E", new(MakeupOrder, [new(6, 1)], []),
+            new(SecondOrder, [new(6, 2)], [])), Guide(Parameters(), storage));
         Check.Equal(MakeupOrder, board.Logic.GuideLine?.OrderToOpen, "教的是第一张");
         board.Logic.OpenOrderDetail(SecondOrder, 6);
         Check.True(board.View.Data.Detail != null, "另一张照样能点开");
@@ -1232,7 +1239,7 @@ internal static class BoardGuideCases
     private static MergeRules HandRules(string cells, PieceCount[] first, int stamina = StaminaMax)
     {
         MergeOrder[] orders = Enumerable.Range(1, 6).Select(id =>
-            new MergeOrder(100 + id, id % 2 == 1 ? first : [new(Merged, 1)], [Gold(1)])).ToArray();
+            new MergeOrder(100 + id, id % 2 == 1 ? first : [new(Merged, 1)], [])).ToArray();
         return Build(5, cells, Settings(initialStamina: stamina), emitterLayers: 5, orders: orders,
             days: [new(1, [Gold(1)], [101, 102]), new(2, [Gold(1)], [103, 104]), new(3, [], [105, 106])]);
     }
@@ -1441,7 +1448,7 @@ internal static class BoardGuideCases
     }
 
     /// <summary>临时奖励仓里有东西、没有可用发射器的棋盘，入口完整可见。</summary>
-    private static Board WithReward(string cells = "7N 9N 0E 0E 0E", int piece = Replacement)
+    private static Board WithReward(string cells = "7N 9N 0E 0E 0E", int piece = SingleLevel)
     {
         var board = WithHands(HandRules(cells, [new(8, 1)]));
         StoreReward(board, piece);
@@ -1488,7 +1495,7 @@ internal static class BoardGuideCases
         AssertOnlyHand(moved, Depot, "从移动生效起算");
 
         var done = OnDay(3, HandRules("3N 2N 7N 0E 0E", [new(3, 1)]), HandGuide(lastDay: 3));
-        StoreReward(done, Replacement);
+        StoreReward(done, SingleLevel);
         done.Logic.SetOrderBar(sliding: false, depotVisible: true);
         foreach (int order in new[] { 0, 1 })
         {
@@ -1499,7 +1506,7 @@ internal static class BoardGuideCases
         AssertSilent(done, "当天订单都交完了");
 
         var untold = WithHands(HandRules("7N 9N 0E 0E 0E", [new(8, 1)]));
-        StoreReward(untold, Replacement);
+        StoreReward(untold, SingleLevel);
         untold.Tick(10, Step);
         AssertSilent(untold, "画面没告知入口可见");
 
@@ -1548,7 +1555,7 @@ internal static class BoardGuideCases
     {
         var storage = new FakeStorage();
         var board = WithHands(OneEmitter(), HandGuide(storage, waits: [3, 5]));
-        StoreReward(board, Replacement);
+        StoreReward(board, SingleLevel);
         board.Logic.SetOrderBar(sliding: false, depotVisible: true);
         Check.Equal(DepotIdleSeconds, SecondsToHand(board, "先到临时奖励仓"), "临时奖励仓先等够");
         AssertOnlyHand(board, Depot, "发射器还没等够");

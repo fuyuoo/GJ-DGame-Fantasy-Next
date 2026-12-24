@@ -169,7 +169,7 @@ namespace GameLogic
 
         private void OpenShop()
         {
-            if (m_shop != null)
+            if (m_shop != null || !m_viewLogic.CanOpenPanels)
                 return;
 
             MergeSounds.PlayUI(SOUND_SHOP_OPEN);
@@ -288,7 +288,11 @@ namespace GameLogic
             m_sceneryArt = null;
         }
 
-        private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_backpackData);
+        private partial void OnClickBagBtn()
+        {
+            if (m_viewLogic.CanOpenPanels)
+                GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_backpackData);
+        }
 
         private partial void OnClickRetryBtn() => m_viewLogic.Retry();
 
@@ -358,7 +362,7 @@ namespace GameLogic
 
         protected override void OnRefresh() => m_viewLogic.Refresh();
 
-        // 体力倒计时、充能遮罩和气泡到期随逻辑时间变化。
+        // 体力倒计时和充能遮罩随逻辑时间变化。
         protected override void OnUpdate()
         {
             SortTopBar();
@@ -556,6 +560,14 @@ namespace GameLogic
         void IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
 
+        /// <summary>
+        /// 按指令或事件给出整段表现（<see cref="MergeAsyncStage"/>），目前没有指令用它；
+        /// 道具（#579）、应援（#588）、升级派对（#595）接在这里，测试换成受控的一段。
+        /// </summary>
+        internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
+
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit);
+
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
         // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。
         private async UniTaskVoid PlayEvent(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
@@ -642,7 +654,8 @@ namespace GameLogic
             m_bubble = request;
             if (request != null)
             {
-                MergeBubblePopupUI.Open(m_icons.Get(MergeIcons.Piece(request.Piece)), request.Confirm, request.Cancel);
+                MergeBubblePopupUI.Open(m_icons.Get(MergeIcons.Piece(request.Piece)), m_icons.Get(MergeIcons.Resource(RewardType.Gold).Icon),
+                    m_viewLogic.Session.Rules.Settings.BubblePopGold, request.Confirm, request.Cancel);
                 // 同步加载失败时框架直接移除窗口，OnCreate 还没接到取消回调。
                 if (GameModule.UIModule.GetWindow<MergeBubblePopupUI>() == null)
                     request.Cancel();
@@ -686,7 +699,7 @@ namespace GameLogic
         void IMergeBoardView.OpenProgressPopup()
         {
             m_progressPopup.View = m_viewData.ProgressPopup;
-            m_progressPopup.OpenAlbum = CanOpenStarAlbum() ? () => ShowSchedule(true) : null;
+            m_progressPopup.OpenAlbum = m_viewLogic.CanOpenAlbum ? () => ShowSchedule(true) : null;
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 

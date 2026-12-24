@@ -15,6 +15,8 @@ namespace GameLogic
     /// 同时起播这条指令的其余全部事件（日奖励收益、经营日遮罩），各自落地时各自兑现或显示；换天的表现没放行就播完时
     /// 视为放行加播完。放行即把进度卡切到新一天（<see cref="DayReleased"/>）；它和其余事件全部播完后请求界面播放新一天弹窗，
     /// 界面回报完成时换天自己的其余显示变化（经营日、新一天订单与入场、解除模态）才落地。
+    /// 指令带整段表现（<see cref="IMergeStage"/>）时，全部事件的起播与落地由它决定，还可以锁住整盘、推迟可交付反馈；
+    /// 任务从队列移除（播完、出错、<see cref="Skip"/>）时两者一起解除。
     /// </summary>
     internal sealed class MergePresentationQueue : IDisposable
     {
@@ -44,6 +46,68 @@ namespace GameLogic
             public bool DayReleased;
             /// <summary>最后一次落地的重新显示已经按任务结束、格子解锁算，结束时不再重新显示。</summary>
             public bool ShownFinished;
+            /// <summary>整段表现，按事件顺序逐条播放的任务为 null。</summary>
+            public IMergeStage Stage;
+            /// <summary>整段表现的这次播放，开始后才有。</summary>
+            public StageRun Run;
+        }
+
+        /// <summary>交给整段表现的播放入口；任务结束或 <see cref="Skip"/> 之后全部忽略。</summary>
+        private sealed class StageRun : IMergeStageRun
+        {
+            private readonly MergePresentationQueue m_queue;
+            private readonly PresentationTask m_task;
+            private readonly CancellationTokenSource m_stop;
+
+            public StageRun(MergePresentationQueue queue, PresentationTask task)
+            {
+                m_queue = queue;
+                m_task = task;
+                m_stop = CancellationTokenSource.CreateLinkedTokenSource(task.Token);
+                Token = m_stop.Token;
+            }
+
+            public MergeCommand Command => m_task.Command;
+            public IReadOnlyList<MergeEvent> Events => m_task.Events;
+            public CancellationToken Token { get; }
+
+            public void Play(int index, Action done, params MergeStageCell[] board)
+            {
+                if (Running(m_task))
+                    m_queue.PlayEvent(m_task, index, 0, () => m_queue.LandWithFeedback(m_task, index, board), () =>
+                    {
+                        if (Running(m_task))
+                            done?.Invoke();
+                    });
+            }
+
+            public void Land(int index, params MergeStageCell[] board)
+            {
+                if (Running(m_task))
+                    m_queue.LandOrAbort(m_task, 0, () => m_queue.LandOnce(m_task, index, board));
+            }
+
+            public void Show(params MergeStageCell[] board)
+            {
+                if (Running(m_task))
+                    m_queue.LandOrAbort(m_task, 0, () =>
+                    {
+                        m_queue.ShowUnsettled(UnsettledCells(m_task, -1), board);
+                        m_queue.m_refresh();
+                    });
+            }
+
+            public void Complete()
+            {
+                if (Running(m_task))
+                    m_queue.LandOrAbort(m_task, 0, () => m_queue.LandRestAndFinish(m_task, 0));
+            }
+
+            public void Stop()
+            {
+                m_stop.Cancel();
+                m_stop.Dispose();
+            }
         }
 
         /// <summary>一条事件对表现意味着什么，由 <see cref="Classify"/> 给出。</summary>
@@ -78,6 +142,7 @@ namespace GameLogic
 
         private readonly IMergeBoardView m_view;
         private readonly Action<IMergeQuery, MergeEvent, IReadOnlyCollection<int>> m_land;
+        private readonly Action<IReadOnlyList<MergeStageCell>> m_show;
         private readonly Action m_refresh;
         private readonly List<PresentationTask> m_tasks = new();
         // 已结算但还没落地的收益，下标为 RewardType。
@@ -87,15 +152,20 @@ namespace GameLogic
         private bool m_refreshDue;
 
         /// <param name="land">
-        /// 一条事件落地，只改显示状态，随后由队列重新显示：参数是该指令生效后的逻辑状态、这条事件，以及同一指令后面还没落地的生成事件的落点格
-        /// （生成前它们是空格，例如合成掉落落在腾空的源格）；未落地收益已先扣掉。
+        /// 一条事件落地，只改显示状态，随后由队列重新显示：参数是该指令生效后的逻辑状态、这条事件，以及还没到最终内容的格子
+        /// （同一指令里没落地的事件还要改它们，这次不能显示成最终内容）；未落地收益已先扣掉。
+        /// </param>
+        /// <param name="show">
+        /// 给出中间棋盘，只改显示状态，在 <paramref name="land"/> 之前调用：逐条播放时，后面才生成棋子的落点格先显示为空格
+        /// （例如合成掉落落在腾空的源格）；整段表现时是它自己给的内容。
         /// </param>
         /// <param name="refresh">任务入队、事件落地或任务播完后重新显示。</param>
         public MergePresentationQueue(IMergeBoardView view, Action<IMergeQuery, MergeEvent, IReadOnlyCollection<int>> land,
-            Action refresh)
+            Action<IReadOnlyList<MergeStageCell>> show, Action refresh)
         {
             m_view = view;
             m_land = land;
+            m_show = show;
             m_refresh = refresh;
         }
 
@@ -107,6 +177,12 @@ namespace GameLogic
 
         /// <summary>领日奖励已经放行、换天还没生效：进度卡此刻显示新一天（来源点领取即收起完成长条），其余换天显示仍推迟。</summary>
         public bool DayReleased => m_tasks.Exists(task => task.DayReleased);
+
+        /// <summary>有整段表现要求锁住整盘（见 <see cref="IMergeStage.LocksBoard"/>）。</summary>
+        public bool LocksBoard => m_tasks.Exists(task => task.Stage is { LocksBoard: true });
+
+        /// <summary>有整段表现要求推迟可交付反馈（见 <see cref="IMergeStage.DelaysDeliverable"/>）。</summary>
+        public bool DelaysDeliverable => m_tasks.Exists(task => task.Stage is { DelaysDeliverable: true });
 
         /// <summary>还没落地的临时奖励仓件数。</summary>
         public int PendingDepot { get; private set; }
@@ -148,14 +224,15 @@ namespace GameLogic
         /// 把一条已提交的指令排成任务：锁格、锁订单卡、记下未落地收益，重新显示后开始播放；
         /// 第一条表现当场落地的（<see cref="LandsOnStart"/>）只在落地时重新显示一次。返回前一定已经重新显示过。
         /// <paramref name="feedback"/> 是各条事件的反馈（顺序同事件，可为 null），在那条事件开始播放时交给界面。
+        /// <paramref name="stage"/> 不为 null 时全部事件交给这段整段表现。
         /// </summary>
-        public void Enqueue(MergeCommitted commit, MergeFeedback?[] feedback = null)
+        public void Enqueue(MergeCommitted commit, MergeFeedback?[] feedback = null, IMergeStage stage = null)
         {
             var task = new PresentationTask
             {
                 Command = commit.Command, Events = commit.Events, Presentations = Array.ConvertAll(commit.Events, Classify),
                 After = commit.After, Feedback = feedback, Landed = new bool[commit.Events.Length],
-                Played = new bool[commit.Events.Length]
+                Played = new bool[commit.Events.Length], Stage = stage
             };
             foreach (var presentation in task.Presentations)
             {
@@ -169,7 +246,7 @@ namespace GameLogic
 
             m_tasks.Add(task);
             int first = NextPlayed(task, 0);
-            m_refreshDue = first < task.Events.Length && LandsOnStart(task.Events[first].Kind);
+            m_refreshDue = stage == null && first < task.Events.Length && LandsOnStart(task.Events[first].Kind);
             if (!m_refreshDue)
                 m_refresh();
             try
@@ -212,7 +289,13 @@ namespace GameLogic
             for (var task = NextReady(); task != null; task = NextReady())
             {
                 task.Token = m_cancel.Token;
-                PlayFrom(task, 0);
+                if (task.Stage == null)
+                {
+                    PlayFrom(task, 0);
+                    continue;
+                }
+                task.Run = new StageRun(this, task);
+                LandOrAbort(task, 0, () => task.Stage.Play(task.Run));
             }
         }
 
@@ -251,7 +334,7 @@ namespace GameLogic
                 return;
             }
 
-            if (task.Events[index].Kind == MergeEventKind.DayAdvanced)
+            if (task.Events[index].Kind is MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted)
             {
                 PlayDayAdvance(task, index);
                 return;
@@ -278,6 +361,7 @@ namespace GameLogic
         /// 再在同一次调用里按事件顺序起播其余全部事件，各自落地；刷新出错也照样起播。
         /// 换天和其余事件全部播完（谁先谁后都一样）后请求界面播放新一天弹窗，界面回报完成才落地换天并结束任务；
         /// 只认第一次回报，任务结束或 <see cref="Skip"/> 之后的回报一律忽略。表现出错时按 <see cref="PlayEvent"/> 直接落地，不请求新一天弹窗。
+        /// 全部完成（最后一个配置日的领取）走同样的放行与兑现，没有下一天，播完直接落地、不请求新一天弹窗。
         /// </summary>
         private void PlayDayAdvance(PresentationTask task, int index)
         {
@@ -315,14 +399,19 @@ namespace GameLogic
                     return;
                 var item = task.Events[index];
                 bool completed = false;
-                m_view.PlayNewDay(item.FinishedDay, item.Day, () =>
+                void End()
                 {
                     if (completed || !Running(task))
                         return;
                     completed = true;
                     LandOrAbort(task, index, () => LandOnce(task, index));
                     Finish(task);
-                }, task.Token);
+                }
+
+                if (item.Kind == MergeEventKind.AllDaysCompleted)
+                    End();
+                else
+                    m_view.PlayNewDay(item.FinishedDay, item.Day, End, task.Token);
             }
 
             PlayEvent(task, index, index, StartRest, Done);
@@ -432,12 +521,19 @@ namespace GameLogic
             m_tasks.Remove(task);
             try
             {
-                if (!task.ShownFinished)
-                    m_refresh();
+                task.Run?.Stop();
             }
             finally
             {
-                StartReady();
+                try
+                {
+                    if (!task.ShownFinished)
+                        m_refresh();
+                }
+                finally
+                {
+                    StartReady();
+                }
             }
         }
 
@@ -445,14 +541,15 @@ namespace GameLogic
         /// 表现里的落地（界面在播放中途回调，或播完时落地）：落地后，发射产物的这条事件把落地反馈交给界面（<see cref="MergeFeedback.Landed"/>）。
         /// 已经落地、任务作废或落地出错时不给；出错兜底的直接落地不经这里，也不给。
         /// </summary>
-        private void LandWithFeedback(PresentationTask task, int index)
+        private void LandWithFeedback(PresentationTask task, int index, MergeStageCell[] board = null)
         {
-            if (LandOnce(task, index) && task.Feedback?[index] is { Kind: MergeFeedbackKind.Emit } feedback)
+            if (LandOnce(task, index, board) && task.Feedback?[index] is { Kind: MergeFeedbackKind.Emit } feedback)
                 m_view.Feedback(feedback.Landed());
         }
 
+        /// <param name="board">整段表现给的中间棋盘，见 <see cref="IMergeStageRun"/>。</param>
         /// <returns>这次调用落地了这条事件（之前没落地、任务没作废）。</returns>
-        private bool LandOnce(PresentationTask task, int index)
+        private bool LandOnce(PresentationTask task, int index, MergeStageCell[] board = null)
         {
             if (task.Landed[index] || task.Token.IsCancellationRequested)
                 return false;
@@ -461,21 +558,41 @@ namespace GameLogic
             if (presentation.Gain != 0)
                 m_pendingGains[(int)presentation.GainType] -= presentation.Gain;
             PendingDepot -= presentation.Depot;
-            var spawnedLater = new List<int>();
-            for (int later = index + 1; later < task.Events.Length; later++)
-            {
-                if (task.Events[later].Kind == MergeEventKind.PieceSpawned && !task.Landed[later])
-                    spawnedLater.Add(task.Events[later].Target);
-            }
-            bool last = EndsOnLanding(task.Events[index].Kind) && NextPlayed(task, index + 1) == task.Events.Length;
+            var unsettled = UnsettledCells(task, index);
+            bool last = task.Stage == null && EndsOnLanding(task.Events[index].Kind) &&
+                NextPlayed(task, index + 1) == task.Events.Length;
             // 先解锁再落地，只重新显示一次；等它的任务仍到播完时（Finish）才开始。
             if (last)
                 m_tasks.Remove(task);
-            m_land(task.After, task.Events[index], spawnedLater);
+            ShowUnsettled(unsettled, task.Stage == null ? Array.ConvertAll(presentation.Cells, MergeStageCell.Empty) : board);
+            m_land(task.After, task.Events[index], unsettled);
             m_refreshDue = false;
             m_refresh();
             task.ShownFinished = last;
             return true;
+        }
+
+        /// <summary>
+        /// 还没到最终内容的格子。逐条播放时是第 <paramref name="index"/> 条之后没落地的生成事件的落点格；
+        /// 整段表现不按顺序落地，是全部没落地事件涉及的格子。
+        /// </summary>
+        private static HashSet<int> UnsettledCells(PresentationTask task, int index)
+        {
+            var cells = new HashSet<int>();
+            for (int other = task.Stage == null ? index + 1 : 0; other < task.Events.Length; other++)
+            {
+                if (!task.Landed[other] && (task.Stage != null || task.Events[other].Kind == MergeEventKind.PieceSpawned))
+                    cells.UnionWith(task.Presentations[other].Cells);
+            }
+            return cells;
+        }
+
+        /// <summary>给出中间棋盘，只采用还没到最终内容的格子。</summary>
+        private void ShowUnsettled(HashSet<int> unsettled, MergeStageCell[] board)
+        {
+            var cells = board == null ? null : Array.FindAll(board, item => unsettled.Contains(item.Cell));
+            if (cells is { Length: > 0 })
+                m_show(cells);
         }
 
         /// <summary>事件落地时显示会变的格子，也是播放期间锁定的格子。</summary>
@@ -483,16 +600,14 @@ namespace GameLogic
 
         /// <summary>
         /// 每种事件对表现意味着什么，新增事件类型改这里，再看它是否属于 <see cref="LandsOnStart"/>、<see cref="EndsOnLanding"/>；没有列出的类型直接报错。
-        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新不延迟；气泡到期在指令之前已经按时间显示出来了。
-        /// 其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
+        /// 移动、交换、花费、跳过充能、撤销、入包、出包、扩容、货架刷新不延迟，其余结果都要等表现落地。发射器自己和发奖的遮罩格只是飞行的起点，不在变化的格子里，所以发射器可以连点。
         /// </summary>
         private static EventPresentation Classify(MergeEvent item) => item.Kind switch
         {
             MergeEventKind.PieceMoved or MergeEventKind.PiecesSwapped => Now(item.Source, item.Target),
             MergeEventKind.PiecesMerged => Later(item.Source, item.Target),
             MergeEventKind.CellStateChanged or MergeEventKind.PieceSpawned or MergeEventKind.BubbleReleased
-                or MergeEventKind.RewardClaimed or MergeEventKind.EmitterDepleted => Later(item.Target),
-            MergeEventKind.BubbleEnded => item.Expired ? Now(item.Target) : Later(item.Target),
+                or MergeEventKind.BubblePopped or MergeEventKind.RewardClaimed or MergeEventKind.EmitterDepleted => Later(item.Target),
             MergeEventKind.PieceCollected or MergeEventKind.PieceDisposed => Later(item.Source),
             MergeEventKind.PieceRestored or MergeEventKind.PieceTaken => Now(item.Target),
             MergeEventKind.PieceStored => Now(item.Source),
@@ -500,7 +615,7 @@ namespace GameLogic
             // 交付从背包扣的棋子不涉及棋盘格。
             MergeEventKind.PieceDelivered => item.Source < 0 ? Later() : Later(item.Source),
             MergeEventKind.SchedulePhotoRecorded => Now(),
-            MergeEventKind.DayRewardReady or MergeEventKind.DayAdvanced => Later(),
+            MergeEventKind.DayRewardReady or MergeEventKind.DayAdvanced or MergeEventKind.AllDaysCompleted => Later(),
             MergeEventKind.ResourceChanged => item.Amount < 0
                 ? new EventPresentation(Array.Empty<int>(), immediate: true, cost: true)
                 : new EventPresentation(Array.Empty<int>(), immediate: false, gainType: item.ResourceType,
@@ -522,6 +637,8 @@ namespace GameLogic
             m_cancel.Dispose();
             m_cancel = new CancellationTokenSource();
             m_view.CompleteAnimations();
+            foreach (var task in m_tasks)
+                task.Run?.Stop();
             m_tasks.Clear();
             Array.Clear(m_pendingGains, 0, m_pendingGains.Length);
             PendingDepot = 0;

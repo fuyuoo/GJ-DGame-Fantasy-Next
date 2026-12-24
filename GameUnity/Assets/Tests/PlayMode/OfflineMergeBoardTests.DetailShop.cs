@@ -44,13 +44,13 @@ public sealed partial class OfflineMergeBoardTests
         yield return steps(session, piece);
     }
 
-    /// <summary>订单栏里未完成订单的全部需求棋子。</summary>
+    /// <summary>订单栏里在场订单的全部需求棋子。</summary>
     private static HashSet<int> OrderPieces(IMergeBoardSession session)
     {
         var state = session.State;
         var orderIds = session.Rules.Days[state.Day - 1].OrderIds;
-        return Enumerable.Range(0, orderIds.Count).Where(index => !state.OrderDone[index])
-            .SelectMany(index => session.Rules.Orders[orderIds[index]].Requirements.Select(need => need.PieceId)).ToHashSet();
+        return MergeOrders.Active(session.Rules, state)
+            .SelectMany(index => MergeOrders.Needs(session.Rules, state, orderIds[index]).Select(need => need.PieceId)).ToHashSet();
     }
 
     /// <summary>订单栏里要 <paramref name="piece"/> 的第一项需求（<c>m_itemRequirementN</c>）及其需要的数量。</summary>
@@ -59,7 +59,7 @@ public sealed partial class OfflineMergeBoardTests
         var orderIds = session.Rules.Days[session.State.Day - 1].OrderIds;
         foreach (var card in OrderCards())
         {
-            var needs = session.Rules.Orders[orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]].Requirements;
+            var needs = MergeOrders.Needs(session.Rules, session.State, orderIds[int.Parse(card.name.Substring("MergeOrder".Length))]);
             for (int i = 0; i < needs.Count; i++)
             {
                 if (needs[i].PieceId == piece)
@@ -292,7 +292,7 @@ public sealed partial class OfflineMergeBoardTests
             .Select(p => p.Id).ToArray();
         tables.Shop = ShelfShop(production.Shop, 1, fallbackPool: pool);
         tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(product.Id, 1) },
-            new[] { new RewardEntry(RewardType.Gold, 0, 1) }) };
+            System.Array.Empty<RewardEntry>()) };
         tables.Days = new[] { new MergeDay(1, System.Array.Empty<RewardEntry>(), new[] { 1 }) };
         tables.Settings = BagSettings(production.Settings, 1, 1, product.ShopDiamondPrice);
         tables.BackpackExpansions = System.Array.Empty<MergeBackpackExpansion>();

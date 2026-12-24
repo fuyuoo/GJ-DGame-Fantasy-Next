@@ -32,6 +32,10 @@ namespace GameProto
         /// 资源棋子
         /// </summary>
         Resource = 4,
+        /// <summary>
+        /// 道具棋子
+        /// </summary>
+        Tool = 5,
     }
 
 } 

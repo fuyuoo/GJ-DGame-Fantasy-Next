@@ -235,6 +235,213 @@ public static class StarScheduleAuthoring
         return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
     }
 
+    // 见面会落笔后的第三个按钮，和运行时摆到右边的重写并排。
+    public static string PresetSign(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_btnStarPreset");
+            if (preview) return path + " preset=" + exists;
+            if (!exists)
+            {
+                var source = nodes.Single(t => t.name == "m_btnStarAlt");
+                var button = UnityEngine.Object.Instantiate(source, source.parent, false);
+                button.name = "m_btnStarPreset";
+                button.GetComponentInChildren<Text>(true).name = "m_textStarPreset";
+                button.anchoredPosition = new Vector2(-190, -1004);
+                button.sizeDelta = new Vector2(354, 143);
+                button.SetSiblingIndex(source.GetSiblingIndex() + 1);
+                button.gameObject.SetActive(false);
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
+    // 第三个奖励位照第二个复制，运行时按奖励数量居中摆放。
+    public static string ThirdPrize(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_imgPrize2");
+            if (preview) return path + " prize2=" + exists;
+            if (!exists)
+            {
+                int next = nodes.Single(t => t.name == "m_textPrize1").GetSiblingIndex() + 1;
+                foreach (string kind in new[] { "m_imgPrize", "m_textPrize" })
+                {
+                    var source = nodes.Single(t => t.name == kind + 1);
+                    var copy = UnityEngine.Object.Instantiate(source, source.parent, false);
+                    copy.name = kind + 2;
+                    copy.anchoredPosition += Vector2.right * 295;
+                    copy.SetSiblingIndex(next++);
+                }
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
+    // 第 5、6 天结算的相纸、照片上的闪光和奖励名称，由窗口按日程模板显隐；印章底板改名后可以绑定。
+    public static string Settlement(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_rectSheet");
+            if (preview) return path + " settlement=" + exists;
+            if (!exists)
+            {
+                nodes.Single(t => t.name == "Stamp").name = "m_imgStamp";
+                var frame = nodes.Single(t => t.name == "m_rectStarFrame");
+                var print = nodes.Single(t => t.name == "m_imgPrint");
+                var sheet = Node(print, "m_rectSheet", 540, 1200, 1080, 2400);
+                sheet.SetAsFirstSibling();
+                var glint = Node(frame, "m_rectGlint", 540, 1200, 1080, 2400);
+                glint.SetSiblingIndex(print.GetSiblingIndex() + 1);
+                sheet.gameObject.SetActive(false);
+                glint.gameObject.SetActive(false);
+                int next = nodes.Single(t => t.name == "m_textPrize2").GetSiblingIndex() + 1;
+                for (int i = 0; i < 3; i++)
+                {
+                    Label(frame, "PrizeName" + i, 220 + i * 320, 1734, 310, 35);
+                    var name = (RectTransform)frame.GetChild(frame.childCount - 1);
+                    name.SetSiblingIndex(next++);
+                    name.gameObject.SetActive(false);
+                }
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
+    // 相纸改成策划版 900×1042 的摆法；网格每格补上底纸、印章、片名和当天的贴纸，尺寸是相纸的 375/900。底纸和印章底框由 StarLights 画。
+    public static string AlbumCards(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        const float k = 375f / 900;
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_rectAlbumSheet0");
+            if (preview) return path + " cards=" + exists;
+            if (!exists)
+            {
+                RectTransform At(string name) => nodes.Single(t => t && t.name == name);
+                void Put(RectTransform rect, float x, float y, float w, float h)
+                {
+                    rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * .5f;
+                    rect.anchoredPosition = new Vector2(x, y);
+                    rect.sizeDelta = new Vector2(w, h);
+                }
+                void Type(RectTransform rect, float x, float y, float w, int size, Color32 color)
+                {
+                    Put(rect, x, y, w, size * 1.8f);
+                    var text = rect.GetComponent<Text>();
+                    text.fontSize = text.resizeTextMaxSize = size;
+                    text.resizeTextMinSize = Mathf.Min(20, size / 2);
+                    text.color = color;
+                    if (text.TryGetComponent<Outline>(out var outline)) UnityEngine.Object.DestroyImmediate(outline);
+                }
+                var caption = new Color32(0x43, 0x34, 0x4a, 255);
+                var number = new Color32(0x25, 0x58, 0x60, 255);
+                var cream = new Color32(0xff, 0xf1, 0xc6, 255);
+                var stampTilt = new Vector3(0, 0, .19f * Mathf.Rad2Deg);
+                var stickerTilt = new Vector3(0, 0, -.1f * Mathf.Rad2Deg);
+
+                var print = At("m_imgPrint");
+                print.sizeDelta = new Vector2(900, 1042);
+                print.GetComponent<Image>().color = Color.clear;
+                At("m_rectSheet").gameObject.SetActive(true);
+                Put(At("m_rimgPhotograph"), 0, 71, 840, 840);
+                Type(At("m_textPhotoTitle"), -213, -423, 398, 59, caption);
+                Type(At("m_textPhotoNumber"), 248, -432, 280, 55, number);
+                UnityEngine.Object.DestroyImmediate(At("m_imgStamp").gameObject);
+                var words = At("m_textStamp");
+                var plate = Node(print, "m_rectStamp", 540 + 289, 1200 + 265, 1080, 2400);
+                plate.SetSiblingIndex(words.GetSiblingIndex());
+                plate.localEulerAngles = stampTilt;
+                words.SetParent(plate, false);
+                words.localEulerAngles = Vector3.zero;
+                Type(words, 0, 0, 210, 44, cream);
+                var sticker = At("m_imgDiaryCollected");
+                Put(sticker, 394, 457, 150, 158);
+                sticker.localEulerAngles = stickerTilt;
+
+                for (int i = 0; i < 6; i++)
+                {
+                    var slot = At("m_btnAlbumSlot" + i);
+                    slot.sizeDelta = new Vector2(378, 434);
+                    slot.GetComponent<Image>().color = Color.clear;
+                    var button = slot.GetComponent<Button>();
+                    var colors = button.colors;
+                    colors.disabledColor = Color.white;
+                    button.colors = colors;
+                    var sheet = Node(slot, "m_rectAlbumSheet" + i, 540, 1200, 1080, 2400);
+                    sheet.localScale = Vector3.one * k;
+                    sheet.SetAsFirstSibling();
+                    Put(At("m_rimgThumb" + i), 0, 71 * k, 350, 350);
+                    At("m_textAlbumDay" + i).GetComponent<Text>().resizeTextMinSize = 11;
+                    Label(slot, "AlbumTitle" + i, 540, 1200, 100, 25, true);
+                    Type((RectTransform)slot.GetChild(slot.childCount - 1), -213 * k, -423 * k, 398 * k, 25, caption);
+                    var mark = Node(slot, "m_rectAlbumStamp" + i, 540 + 289 * k, 1200 + 265 * k, 1080, 2400);
+                    mark.localEulerAngles = stampTilt;
+                    Label(mark, "AlbumStamp" + i, 540, 1200, 100, 18, true);
+                    Type((RectTransform)mark.GetChild(0), 0, 0, 210 * k, 18, cream);
+                    var badge = Image(slot, "m_imgAlbumSticker" + i, 540, 1200, 100, 100, Color.white);
+                    badge.sprite = sticker.GetComponent<Image>().sprite;
+                    // 网格里的贴纸比大图上大一号。
+                    Put(badge.rectTransform, 394 * k, 457 * k, 186 * k, 196 * k);
+                    badge.rectTransform.localEulerAngles = stickerTilt;
+                }
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
+    // 跳过按钮照策划版：底框和双箭头由 StarLights 画，文字去掉描边、给箭头让出右边。
+    public static string SkipPlate(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_rectSkipPlate");
+            if (preview) return path + " skip=" + exists;
+            if (!exists)
+            {
+                var button = nodes.Single(t => t.name == "m_btnStarSkip");
+                button.anchoredPosition = new Vector2(375, 1084);
+                button.sizeDelta = new Vector2(270, 142);
+                Node(button, "m_rectSkipPlate", 540, 1200, 1080, 2400).SetAsFirstSibling();
+                var label = nodes.Single(t => t.name == "m_textStarSkip").GetComponent<Text>();
+                label.rectTransform.anchoredPosition = new Vector2(-27, 0);
+                label.rectTransform.sizeDelta = new Vector2(116, 79);
+                label.fontSize = label.resizeTextMaxSize = 44;
+                label.color = new Color32(255, 250, 242, 255);
+                UnityEngine.Object.DestroyImmediate(label.GetComponent<Outline>());
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
     public static string Campaign(bool preview)
     {
         string[] paths = { UI + "MergeBoardUI.prefab", UI + "StarScheduleUI.prefab" };
@@ -351,6 +558,11 @@ public static class StarScheduleAuthoring
         CastLayers(UI + names[0] + ".prefab");
         ToastInput(false);
         Signing(false);
+        ThirdPrize(false);
+        PresetSign(false);
+        Settlement(false);
+        SkipPlate(false);
+        AlbumCards(false);
         Entrance(names[1], false);
         Entrance(names[2], true);
         Campaign(false);

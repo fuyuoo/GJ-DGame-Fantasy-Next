@@ -10,7 +10,7 @@ internal static class ConfigurationCases
 {
     /// <summary>受控表原样装配时的结果。</summary>
     private const string Accepted =
-        "Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Gold 10";
+        "Accepted cells=1,1,2,2 merge 1→2 stamina 100/120s backpack 1→2:10 day 1 orders 1 needs 1x1 gives Diamond 10";
 
     public static FixedCase[] Run(Func<string, ByteBuf> loadTable)
     {
@@ -31,7 +31,6 @@ internal static class ConfigurationCases
                     "MissingField TbMergeBoardConfig[1].StateId",
                     "MissingField TbMergeBoardConfig[1].Version",
                     "MissingField TbGameConfig.StaminaMax",
-                    "MissingField TbGameConfig.BubbleExpirePieceId",
                     "MissingField TbMergePieceConfig[1].SellPrice",
                     "MissingField TbMergePieceConfig[3].DropBag",
                     "MissingField TbMergePieceConfig[3].UsesPerLayer",
@@ -46,7 +45,7 @@ internal static class ConfigurationCases
                 Assemble(tables =>
                 {
                     tables.Boards = [new MergeBoardRow(1, 2, 2, "", "", 7)];
-                    tables.Settings = Settings(staminaMax: 0, bubbleExpirePieceId: 0, backpackMaxSlots: 2);
+                    tables.Settings = Settings(staminaMax: 0, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
                         Piece(1, mergeResultId: 2, disposal: PieceDisposal.Sell), Piece(2),
@@ -62,7 +61,6 @@ internal static class ConfigurationCases
                 })),
             Case("config-bad-reference",
                 [
-                    "BadReference TbGameConfig.BubbleExpirePieceId=9",
                     "BadReference TbMergePieceConfig[1].MergeResultId=9",
                     "BadReference TbMergePieceConfig[1].AfterMergeDrops[0]=8",
                     "BadReference TbMergePieceConfig[3].DepletedPieceId=6",
@@ -75,10 +73,9 @@ internal static class ConfigurationCases
                 ],
                 Assemble(tables =>
                 {
-                    tables.Settings = Settings(bubbleExpirePieceId: 9, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
-                        Piece(1, mergeResultId: 9, drops: [new PieceDrop(8, 1, 0)]), Piece(2),
+                        Piece(1, mergeResultId: 9, drops: [new PieceDrop(8, 1, false)]), Piece(2),
                         Piece(3, PieceKind.Emitter, emitMode: EmitMode.Manual, bag: [new PieceCount(7, 1)], uses: 1,
                             depletedPieceId: 6),
                         Piece(4, PieceKind.Resource, resourceType: RewardType.Piece, resourceValue: 1)
@@ -130,7 +127,7 @@ internal static class ConfigurationCases
                     Row(6, MergePieceKind.Resource, row => row.ResourceType = null),
                     Row(7, MergePieceKind.Product, row => row.ResourceType = MergeRewardType.Gold)
                 ])),
-            // 格子状态表 7 种状态都要有行；气泡行的下一状态必填（释放、戳破、到期后变成它）。
+            // 格子状态表 7 种状态都要有行；气泡行的下一状态必填（释放后变成它）。
             Case("config-cell-states",
                 [
                     "MissingField TbMergeCellStateConfig[Empty]",
@@ -151,7 +148,7 @@ internal static class ConfigurationCases
                     tables.Settings = Settings(backpackInitialSlots: 3, backpackMaxSlots: 2);
                     tables.Pieces =
                     [
-                        Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, 0), new PieceDrop(0, -1, 0)]), Piece(2),
+                        Piece(1, mergeResultId: 2, drops: [new PieceDrop(2, 1, false), new PieceDrop(0, -1, false)]), Piece(2),
                         Piece(3, PieceKind.Emitter, emitMode: EmitMode.Manual, bag: [new PieceCount(1, 1), new PieceCount(2, 0)],
                             uses: 1)
                     ];
@@ -214,7 +211,7 @@ internal static class ConfigurationCases
                     tables.Orders =
                     [
                         new MergeOrder(1, [], []),
-                        new MergeOrder(2, [new PieceCount(1, 0)], [new RewardEntry(RewardType.Gold, 0, 0)])
+                        new MergeOrder(2, [new PieceCount(1, 0)], [new RewardEntry(RewardType.Diamond, 0, 0)])
                     ];
                     tables.Days = [new MergeDay(1, [], [1]), new MergeDay(3, [], [])];
                 })),
@@ -231,6 +228,14 @@ internal static class ConfigurationCases
                     tables.Orders = [new MergeOrder(1, [new PieceCount(9, 1)], [new RewardEntry(RewardType.Piece, 8, 1)])];
                     tables.Days = [new MergeDay(1, [new RewardEntry(RewardType.Piece, 7, 1)], [1, 99])];
                 })),
+            // 订单金币按棋子等级算，奖励列配了金币就报错；日奖励照常可以给金币。
+            Case("config-order-gold-reward", ["BadReference TbMergeOrderConfig[1].Rewards[1].Type=Gold", Accepted],
+                Assemble(tables => tables.Orders =
+                [
+                    new MergeOrder(1, [new PieceCount(1, 1)],
+                        [new RewardEntry(RewardType.Diamond, 0, 10), new RewardEntry(RewardType.Gold, 0, 5)])
+                ]),
+                Assemble(tables => tables.Days = [new MergeDay(1, [new RewardEntry(RewardType.Gold, 0, 5)], [1])])),
             // 同一天的订单序列里订单 ID 不能重复；不同经营日可以用同一个订单。
             Case("config-order-duplicate",
                 ["Duplicate TbMergeDayRewardConfig[1].OrderIds[2]=1", "Duplicate TbMergeDayRewardConfig[3].OrderIds[1]=2"],
@@ -239,6 +244,63 @@ internal static class ConfigurationCases
                     tables.Orders = [.. Orders(), new MergeOrder(2, [new PieceCount(2, 1)], [])];
                     tables.Days = [new MergeDay(1, [], [1, 2, 1]), new MergeDay(2, [], [1, 2]), new MergeDay(3, [], [2, 2])];
                 })),
+            // 追加单的前置订单在同一天、排在它前面：不同天、排在后面、指向自己都报错，排在前面通过。
+            Case("config-order-after",
+                [
+                    "BadReference TbMergeOrderConfig[2].AfterOrderId=1", "BadReference TbMergeOrderConfig[2].AfterOrderId=1",
+                    "BadReference TbMergeOrderConfig[2].AfterOrderId=2", Accepted
+                ],
+                AfterOrder(1, new MergeDay(1, [], [1]), new MergeDay(2, [], [2])),
+                AfterOrder(1, new MergeDay(1, [], [2, 1])), AfterOrder(2, new MergeDay(1, [], [1, 2])),
+                AfterOrder(1, new MergeDay(1, [], [1]), new MergeDay(2, [], [1, 2]))),
+            // 可变需求的候选棋子要在棋子表、不重复。
+            Case("config-order-first-need",
+                [
+                    "BadReference TbMergeOrderConfig[1].FirstNeedChoices[1]=9",
+                    "Duplicate TbMergeOrderConfig[1].FirstNeedChoices[2]=2", Accepted
+                ],
+                FirstNeed(2, 9), FirstNeed(2, 1, 2), FirstNeed(2, 1)),
+            // 首件固定：发射器要是发射器，棋子要在它的掉落袋里（受控发射器 3 只掉棋子 1），经营日从 1 到配置的天数（受控 2 天）。
+            Case("config-first-emission",
+                [
+                    "BadReference TbGameConfig.FirstEmission.PieceId=2", "BadReference TbGameConfig.FirstEmission.EmitterId=1",
+                    "MissingField TbGameConfig.FirstEmission.Day", "BadReference TbGameConfig.FirstEmission.Day=3", Accepted
+                ],
+                First(new FirstEmission(2, 3, 2)), First(new FirstEmission(2, 1, 1)), First(new FirstEmission(0, 3, 1)),
+                First(new FirstEmission(3, 3, 1)), First(new FirstEmission(2, 3, 1))),
+            // 教学合成的棋子要在棋子表、不是链顶（受控棋子 2 是链顶），两格都在棋盘内（受控棋盘 2×2）、不是同一格。
+            Case("config-opening-merges",
+                [
+                    "BadReference TbGameConfig.OpeningMerges[0].PieceId=9",
+                    "BadReference TbGameConfig.OpeningMerges[1]=(0,0)→(2,0)",
+                    "BadReference TbGameConfig.OpeningMerges[0].PieceId=2.MergeResultId=0",
+                    "BadReference TbGameConfig.OpeningMerges[1]=(1,1)→(1,1)", Accepted
+                ],
+                Assemble(tables => tables.Settings =
+                    Settings(backpackMaxSlots: 2, openingMerges: [new(0, 0, 1, 0, 9), new(0, 0, 2, 0, 1)])),
+                Assemble(tables => tables.Settings =
+                    Settings(backpackMaxSlots: 2, openingMerges: [new(0, 0, 1, 0, 2), new(1, 1, 1, 1, 1)])),
+                Assemble(tables => tables.Settings = Settings(backpackMaxSlots: 2, openingMerges: [new(0, 0, 1, 0, 1)]))),
+            // 在场上限至少 1；订单金币单价和戳破金币不为负，0 合法。
+            Case("config-order-settings",
+                [
+                    "MissingField TbGameConfig.ActiveOrderLimit", "MissingField TbGameConfig.OrderGoldPerLevelOne",
+                    "MissingField TbGameConfig.BubblePopGold", Accepted
+                ],
+                Assemble(tables => tables.Settings =
+                    Settings(backpackMaxSlots: 2, activeOrderLimit: 0, orderGoldPerLevelOne: -1, bubblePopGold: -1)),
+                Assemble(tables => tables.Settings =
+                    Settings(backpackMaxSlots: 2, activeOrderLimit: 1, orderGoldPerLevelOne: 0, bubblePopGold: 0))),
+            // 改任一新字段或参数后配置版本都变。基线带发射器 3，首件固定各列单独改。
+            new FixedCase("config-order-version",
+                [
+                    "ActiveOrderLimit changed", "OrderGoldPerLevelOne changed", "BubblePopGold changed", "AfterOrderId changed",
+                    "FirstNeedChoices changed", "FirstNeedChoices changed", "OpeningMerges changed",
+                    "OpeningMerges.SourceX changed", "OpeningMerges.SourceY changed", "OpeningMerges.TargetX changed",
+                    "OpeningMerges.TargetY changed", "OpeningMerges.PieceId changed", "FirstEmission changed",
+                    "FirstEmission.Day changed", "FirstEmission.EmitterId changed", "FirstEmission.PieceId changed"
+                ],
+                OrderVersionChanges()),
             Case("config-order-row-count",
                 ["InvalidRowCount TbMergeOrderConfig rows=0", "InvalidRowCount TbMergeDayRewardConfig rows=0"],
                 Assemble(tables =>
@@ -359,15 +421,15 @@ internal static class ConfigurationCases
                     ("ShelfDiscounts", tables => tables.Shop =
                         Shop(shelfDiscounts: [new(3000, 11), new(4000, 20), new(5000, 30), new(6000, 40)])),
                     ("ShopDiamondPrice", tables => tables.Pieces = [Piece(1, mergeResultId: 2), Piece(2, shopDiamondPrice: 5)]))),
-            // 明星日程表（spec #434「规则与存档」）：漏配报缺表；以下各报到具体行。经营日表 3 天，日程只能配在第 1、2 天。
+            // 明星日程表（spec #434「规则与存档」）：漏配报缺表；以下各报到具体行。经营日表 3 天，日程可以配在最后一天，不能超出天数。
             Case("config-schedule-missing-table", ["MissingTable TbMergeScheduleConfig"],
                 Assemble(tables => tables.Schedules = null)),
             Case("config-schedule-duplicate-id", ["Duplicate TbMergeScheduleConfig[81].Id=81"],
                 Schedules(new MergeSchedule(81, 1, [1]), new MergeSchedule(81, 2, [1]))),
             Case("config-schedule-day-range",
                 ["MissingField TbMergeScheduleConfig[81].Day", "MissingField TbMergeScheduleConfig[81].Day", Accepted],
-                Schedules(new MergeSchedule(81, 0, [1])), Schedules(new MergeSchedule(81, 3, [1])),
-                Schedules(new MergeSchedule(81, 2, [1]))),
+                Schedules(new MergeSchedule(81, 0, [1])), Schedules(new MergeSchedule(81, 4, [1])),
+                Schedules(new MergeSchedule(81, 3, [1]))),
             Case("config-schedule-duplicate-day", ["Duplicate TbMergeScheduleConfig[82].Day=1"],
                 Schedules(new MergeSchedule(81, 1, [1]), new MergeSchedule(82, 1, [1]))),
             Case("config-schedule-empty-choices", ["MissingField TbMergeScheduleConfig[81].Choices"],
@@ -379,6 +441,71 @@ internal static class ConfigurationCases
                 Schedules(new MergeSchedule(81, 1, [1, 2, 1]))),
             Case("config-accepted", [Accepted], Assemble(_ => { }))
         ];
+    }
+
+    /// <summary>订单 2 是 <paramref name="after"/> 的追加单，经营日表为 <paramref name="days"/>。</summary>
+    private static Func<MergeRules> AfterOrder(int after, params MergeDay[] days) => Assemble(tables =>
+    {
+        tables.Orders = [.. Orders(), new MergeOrder(2, [new PieceCount(2, 1)], [], afterOrderId: after)];
+        tables.Days = days;
+    });
+
+    /// <summary>订单 1 的第一项需求有候选 <paramref name="choices"/>。</summary>
+    private static Func<MergeRules> FirstNeed(params int[] choices) => Assemble(tables => tables.Orders =
+        [new MergeOrder(1, [new PieceCount(1, 1)], [new RewardEntry(RewardType.Diamond, 0, 10)], firstNeedChoices: choices)]);
+
+    /// <summary>共 2 天，棋子表加手动发射器 3（掉落袋只有棋子 1），首件固定为 <paramref name="first"/>。</summary>
+    private static Func<MergeRules> First(FirstEmission first) => Assemble(tables =>
+    {
+        tables.Days = [new MergeDay(1, [], [1]), new MergeDay(2, [], [1])];
+        tables.Pieces = [.. Pieces(), Emitter(3, 1)];
+        tables.Settings = Settings(backpackMaxSlots: 2, firstEmission: first);
+    });
+
+    private static MergePiece Emitter(int id, params int[] bag) => Piece(id, PieceKind.Emitter, emitMode: EmitMode.Manual,
+        bag: [.. bag.Select(piece => new PieceCount(piece, 1))], uses: 1);
+
+    /// <summary>
+    /// 每行把「改前」「改后」各装配一次，比较配置版本。每次只差一个字段；两边共用同一张棋子表（1→2→5，发射器 3、4 都掉棋子 1、2）
+    /// 和三天的日奖励表，第 1 天两单。
+    /// </summary>
+    private static string[] OrderVersionChanges()
+    {
+        string Version(MergeSettings settings, int after = 0, params int[] choices) => Assemble(tables =>
+        {
+            tables.Pieces =
+                [Piece(1, mergeResultId: 2), Piece(2, mergeResultId: 5), Piece(5), Emitter(3, 1, 2), Emitter(4, 1, 2)];
+            tables.Settings = settings;
+            tables.Orders =
+                [.. Orders(), new MergeOrder(2, [new PieceCount(2, 1)], [], afterOrderId: after, firstNeedChoices: choices)];
+            tables.Days = [new MergeDay(1, [], [1, 2]), new MergeDay(2, [], [1]), new MergeDay(3, [], [1])];
+        })().ConfigurationVersion;
+        MergeSettings Opening(int sourceX, int sourceY, int targetX, int targetY, int piece) =>
+            Settings(backpackMaxSlots: 2, openingMerges: [new(sourceX, sourceY, targetX, targetY, piece)]);
+        MergeSettings Emission(int day, int emitter, int piece) =>
+            Settings(backpackMaxSlots: 2, firstEmission: new FirstEmission(day, emitter, piece));
+        var plain = Settings(backpackMaxSlots: 2);
+        (string Field, string Before, string After)[] changes =
+        [
+            ("ActiveOrderLimit", Version(plain), Version(Settings(backpackMaxSlots: 2, activeOrderLimit: 4))),
+            ("OrderGoldPerLevelOne", Version(plain), Version(Settings(backpackMaxSlots: 2, orderGoldPerLevelOne: 2))),
+            ("BubblePopGold", Version(plain), Version(Settings(backpackMaxSlots: 2, bubblePopGold: 2))),
+            ("AfterOrderId", Version(plain), Version(plain, after: 1)),
+            ("FirstNeedChoices", Version(plain), Version(plain, 0, 1)),
+            ("FirstNeedChoices", Version(plain, 0, 1, 2), Version(plain, 0, 2, 1)),
+            ("OpeningMerges", Version(plain), Version(Opening(0, 0, 1, 0, 1))),
+            ("OpeningMerges.SourceX", Version(Opening(0, 0, 1, 1, 1)), Version(Opening(1, 0, 1, 1, 1))),
+            ("OpeningMerges.SourceY", Version(Opening(0, 0, 1, 0, 1)), Version(Opening(0, 1, 1, 0, 1))),
+            ("OpeningMerges.TargetX", Version(Opening(0, 0, 1, 1, 1)), Version(Opening(0, 0, 0, 1, 1))),
+            ("OpeningMerges.TargetY", Version(Opening(0, 0, 1, 0, 1)), Version(Opening(0, 0, 1, 1, 1))),
+            ("OpeningMerges.PieceId", Version(Opening(0, 0, 1, 0, 1)), Version(Opening(0, 0, 1, 0, 2))),
+            ("FirstEmission", Version(plain), Version(Emission(2, 3, 1))),
+            ("FirstEmission.Day", Version(Emission(2, 3, 1)), Version(Emission(3, 3, 1))),
+            ("FirstEmission.EmitterId", Version(Emission(2, 3, 1)), Version(Emission(2, 4, 1))),
+            ("FirstEmission.PieceId", Version(Emission(2, 3, 1)), Version(Emission(2, 3, 2)))
+        ];
+        return changes.Select(change =>
+            $"{change.Field} {(change.Before == change.After ? "unchanged" : "changed")}").ToArray();
     }
 
     /// <summary>经营日表 3 天（每天一单 1），明星日程表为 <paramref name="schedules"/>。</summary>
