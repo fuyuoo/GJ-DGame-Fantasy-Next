@@ -1939,8 +1939,10 @@ public sealed partial class OfflineMergeBoardTests
         // 两个需求项是同一种棋子时，数量合起来算。
         bool Ready(int index) => CurrentOrder(session, orderIds[index]).Requirements.GroupBy(need => need.PieceId)
             .All(need => Owned(need.Key) >= need.Sum(item => item.Count));
-        Assert.That(cards.Select(card => card.name), Is.EqualTo(pending.OrderBy(index => Ready(index) ? 0 : 1)
-            .ThenBy(index => index).Select(index => $"MergeOrder{index}")), "订单卡的数量与顺序");
+        var names = pending.OrderBy(index => Ready(index) ? 0 : 1).ThenBy(index => index).Select(index => $"MergeOrder{index}");
+        // 刚解锁的追加单排最前，取决于交付先后，逻辑状态里没有；它在场时这里只核对数量，顺序由 GameClientTests 和 UnlockedOrderCardComesFirst 验。
+        bool unlocked = pending.Any(index => rules.Orders[orderIds[index]].AfterOrderId != 0);
+        Assert.That(cards.Select(card => card.name), unlocked ? Is.EquivalentTo(names) : Is.EqualTo(names), "订单卡的数量与顺序");
         foreach (int index in pending)
         {
             var order = CurrentOrder(session, orderIds[index]);

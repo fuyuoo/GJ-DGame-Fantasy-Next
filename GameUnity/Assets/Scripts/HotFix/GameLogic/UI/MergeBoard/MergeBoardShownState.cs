@@ -19,6 +19,11 @@ namespace GameLogic
         public int Day { get; private set; }
         /// <summary>当天各单是否已经显示为完成。</summary>
         public bool[] Done { get; private set; } = Array.Empty<bool>();
+        /// <summary>
+        /// 当天最后显示为完成的一单在订单序列里的位置；打开页面、换天、恢复到更早的状态，或一次多出几单分不出先后时为 -1。
+        /// 存档只记哪些单完成，不记先后。
+        /// </summary>
+        public int LastDone { get; private set; } = -1;
         /// <summary>“可领取日奖励”已经落地。</summary>
         public bool DayRewardReady { get; private set; }
         /// <summary>“全部完成”已经落地（最后一个配置日的奖励已领取、表现播完）。</summary>
@@ -45,8 +50,16 @@ namespace GameLogic
             }
             if (Selected >= Pieces.Length || (Selected >= 0 && States[Selected] == CellState.Empty))
                 Selected = -1;
+            var done = state.OrderDone.ToArray();
+            if (Day != state.Day)
+                LastDone = -1;
+            else if (!done.SequenceEqual(Done))
+            {
+                var changed = Enumerable.Range(0, done.Length).Where(index => done[index] != Done[index]).ToArray();
+                LastDone = changed.Length == 1 && done[changed[0]] ? changed[0] : -1;
+            }
             Day = state.Day;
-            Done = state.OrderDone.ToArray();
+            Done = done;
             DayRewardReady = state.DayRewardReady;
             AllDaysCompleted = state.AllDaysCompleted;
         }
@@ -85,7 +98,10 @@ namespace GameLogic
         {
             ShowCells(after, item, unsettled);
             if (item.Kind == MergeEventKind.OrderDelivered)
+            {
                 Done[item.OrderIndex] = true;
+                LastDone = item.OrderIndex;
+            }
             else if (item.Kind == MergeEventKind.DayRewardReady)
                 DayRewardReady = true;
             else if (item.Kind == MergeEventKind.DayAdvanced)
@@ -93,6 +109,7 @@ namespace GameLogic
                 // 换天和这条指令的其余表现都已播完、新一天弹窗已结束：换到新一天的订单，棋盘恢复操作。
                 Day = item.Day;
                 Done = new bool[rules.Days[Day - 1].OrderIds.Count];
+                LastDone = -1;
                 DayRewardReady = false;
                 Modal = false;
             }

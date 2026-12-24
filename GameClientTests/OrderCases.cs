@@ -26,6 +26,7 @@ internal static class OrderCases
         (nameof(OrderDeliveryIsAcceptedOncePerValidDelivery), OrderDeliveryIsAcceptedOncePerValidDelivery),
         (nameof(OrderBarShowsOnlyActiveOrders), OrderBarShowsOnlyActiveOrders),
         (nameof(OrderBarRefillsAfterDelivery), OrderBarRefillsAfterDelivery),
+        (nameof(UnlockedOrderLeadsTheBar), UnlockedOrderLeadsTheBar),
         (nameof(VariableNeedShowsTheChosenPiece), VariableNeedShowsTheChosenPiece)
     ];
 
@@ -75,7 +76,7 @@ internal static class OrderCases
         var beforeAdded = board.Session.Game.Clone();
         board.Logic.DeliverOrder(0);
         view.CompleteAll();
-        Check.Sequence([QueuedOrder, AddedOrder], data.Orders.Select(order => order.OrderId), "前置单交付后追加单出现");
+        Check.Sequence([AddedOrder, QueuedOrder], data.Orders.Select(order => order.OrderId), "前置单交付后追加单出现在最前");
         Check.Sequence([QueuedOrder, AddedOrder], view.OrdersEntered, "追加单播入场");
         board.Logic.Refresh();
         Check.Equal(2, view.OrdersEntered.Count, "之后的重算不再入场");
@@ -84,8 +85,53 @@ internal static class OrderCases
         board.Logic.DeliverOrder(0);
         board.Logic.SkipToLatest();
         board.Logic.Refresh();
-        Check.Sequence([QueuedOrder, AddedOrder], data.Orders.Select(order => order.OrderId), "跳到终态直接显示补位后的订单栏");
+        Check.Sequence([AddedOrder, QueuedOrder], data.Orders.Select(order => order.OrderId), "跳到终态直接显示补位后的订单栏");
         Check.Equal(2, view.OrdersEntered.Count, "恢复和跳到终态都不播入场");
+    }
+
+    /// <summary>
+    /// 刚解锁的追加单排最前，越过先前就凑齐的 Second；之后 Queued 凑齐，排到它前面；追加单自己凑齐又回到最前，其余按平时排。
+    /// 再交付 Second 后全部按平时排（凑齐的在前，同类按当天序列）。规则里在场订单的顺序始终不变。
+    /// 恢复到两单都已交付的状态时不知道先后，追加单不提前。
+    /// </summary>
+    private static void UnlockedOrderLeadsTheBar()
+    {
+        var board = new Board(Build(4, "5N 1N 0E 0E 0E 0E 0E 0E", orders:
+            [
+                new(FirstOrder, [new(Plain, 1)], []), new(QueuedOrder, [new(Other, 1)], []),
+                new(SecondOrder, [new(Produced, 1)], []),
+                new(AddedOrder, [new(SingleLevel, 1)], [], afterOrderId: FirstOrder)
+            ],
+            days: [new(1, [Gold(1)], [FirstOrder, QueuedOrder, SecondOrder, AddedOrder])]));
+        var session = board.Session;
+        void Expect(string what, params int[] orders) =>
+            Check.Sequence(orders, board.View.Data.Orders.Select(order => order.OrderId), what);
+        void Put(int piece)
+        {
+            Check.True(session.TrySubmit(MergeCommand.GmPutPiece(MergeCommand.FirstEmptyCell, piece, 0), out _), $"GM 放 {piece}");
+            board.View.CompleteAll();
+        }
+
+        Expect("开局：凑齐的在前", FirstOrder, SecondOrder, QueuedOrder);
+        board.Logic.DeliverOrder(0);
+        Expect("完成表现落地前不变", FirstOrder, SecondOrder, QueuedOrder);
+        board.View.CompleteAll();
+        Expect("追加单没凑齐也排最前", AddedOrder, SecondOrder, QueuedOrder);
+        Check.Sequence([1, 2, 3], MergeOrders.Active(session.Rules, session.State), "规则里在场订单仍按配置顺序");
+        Put(Other);
+        Expect("之后凑齐的排到追加单前面", QueuedOrder, AddedOrder, SecondOrder);
+        Put(SingleLevel);
+        Expect("追加单凑齐后回到最前", AddedOrder, QueuedOrder, SecondOrder);
+        board.Logic.DeliverOrder(1);
+        board.View.CompleteAll();
+        Expect("再交付一单后按平时排", SecondOrder, AddedOrder);
+
+        var both = MergeGame.Create(session.Rules, Fixture.OpeningTime);
+        session.Restore(both.Clone());
+        Check.Equal(MergeRejection.None, both.Submit(MergeCommand.DeliverOrder(SecondOrder), 1, Fixture.OpeningTime).Rejection, "交付 Second");
+        Check.Equal(MergeRejection.None, both.Submit(MergeCommand.DeliverOrder(FirstOrder), 2, Fixture.OpeningTime).Rejection, "交付 First");
+        session.Restore(both);
+        Expect("恢复后不知道交付先后，按平时排", QueuedOrder, AddedOrder);
     }
 
     /// <summary>

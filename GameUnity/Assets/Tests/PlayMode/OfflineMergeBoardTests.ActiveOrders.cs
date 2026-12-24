@@ -157,6 +157,35 @@ public sealed partial class OfflineMergeBoardTests
         yield return null;
     }
 
+    /// <summary>交付前置单后，追加单的卡出现在订单栏最前，排在先前就能交付的卡前面。</summary>
+    [UnityTest]
+    public IEnumerator UnlockedOrderCardComesFirst() => Run(OnPointerBoard(UnlockedOrderSteps, ArrangeUnlockedOrder));
+
+    // 当天三单：0 是前置单，1 开局就能交付，2 是 0 的追加单、还缺棋子。
+    private static void ArrangeUnlockedOrder(MergeRules production, MergeRuleSources tables)
+    {
+        var pieces = VariablePieces(production);
+        int firstId = production.Orders.Keys.Max() + 1;
+        tables.Orders = Enumerable.Range(0, 3).Select(index => new MergeOrder(firstId + index,
+            new[] { new PieceCount(pieces[index], 1) }, Array.Empty<RewardEntry>(), index == 2 ? firstId : 0)).ToArray();
+        tables.Days = new[] { new MergeDay(1, new[] { new RewardEntry(RewardType.Diamond, 0, 1) }, tables.Orders.Select(order => order.Id).ToArray()) };
+        tables.Schedules = Array.Empty<MergeSchedule>();
+        ArrangeCells(production, tables, index => index < 2 ? (pieces[index], CellState.Normal) : (0, CellState.Empty));
+    }
+
+    private static IEnumerator UnlockedOrderSteps(IMergeBoardSession session)
+    {
+        string[] Cards() => OrderCards().OrderBy(card => ((RectTransform)card).anchoredPosition.x).Select(card => card.name).ToArray();
+        Assert.That(Cards(), Is.EqualTo(new[] { "MergeOrder0", "MergeOrder1" }), "追加单还没解锁");
+        Submit(session, MergeCommand.DeliverOrder(session.Rules.Days[0].OrderIds[0]), "交付前置单");
+        yield return WaitFor(() => Exists("MergeOrder2"), "追加单出现");
+        yield return WaitForPresentation(session);
+        yield return WaitForPlacement();
+        Assert.That(Cards(), Is.EqualTo(new[] { "MergeOrder2", "MergeOrder1" }), "追加单排最前");
+        AssertOrderBar(session);
+        yield return CaptureSettled("unlocked-order");
+    }
+
     /// <summary>三种道具棋子放到棋盘上选中：中英文都显示名称和说明，没有等级、满级标、详情入口和处置按钮。</summary>
     [UnityTest]
     public IEnumerator ToolPiecesShowNameWithoutLevel() => Run(OnPointerBoard(ToolPieceSteps));

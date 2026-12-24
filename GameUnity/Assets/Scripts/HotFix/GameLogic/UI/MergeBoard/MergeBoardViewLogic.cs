@@ -168,6 +168,9 @@ namespace GameLogic
         private HashSet<int> m_barOrders;
         // 各订单最近一次按逻辑状态算出的已有数量和是否凑齐，整段表现推迟可交付反馈期间照它显示。
         private readonly Dictionary<int, (IReadOnlyList<int> Owned, bool Complete)> m_orderProgress = new();
+        // 订单栏排列用：第几次重算，以及各订单是否凑齐、从第几次重算起是这样、是否先显示为没凑齐再凑齐（见 SortOrders）。
+        private long m_orderRefresh;
+        private readonly Dictionary<int, (bool Ready, long Since, bool Promoted)> m_orderReady = new();
         // 合成链详情页的返回栈、内容与链卡直购状态；开着时随每次整体重算重填，提交结果与入仓落地经它核销。
         private readonly MergePieceDetail m_detail;
         // 待发出的提示格，下一次整体重算交给界面后清空。
@@ -642,8 +645,47 @@ namespace GameLogic
             m_barOrders = bar;
             m_ordersRegistered = true;
 
-            // 可交付的排在前面，同类内保持当天订单序列。List.Sort 不稳定，用位置作第二键。
-            data.Orders.Sort((a, b) => a.Ready != b.Ready ? (a.Ready ? -1 : 1) : a.Index.CompareTo(b.Index));
+            SortOrders(data.Orders, orderIds);
+        }
+
+        /// <summary>
+        /// 订单栏的排列（策划版 <c>board.js</c> 的 <c>orderedRequests</c>）：平时凑齐的在前，同类内保持当天订单序列。
+        /// 刚解锁的追加单（前置单是最后交付的那张）排最前，之后才凑齐的订单再排到它前面，后凑齐的更靠前；
+        /// 追加单自己凑齐或又缺时重新算起，回到最前。再交付别的订单后恢复平时的排列；没有交付先后（<see cref="MergeBoardShownState.LastDone"/>）时也按平时排。
+        /// 只管显示，共享规则里在场订单和订单保留的顺序不变。
+        /// </summary>
+        private void SortOrders(List<MergeOrderViewData> orders, IReadOnlyList<int> orderIds)
+        {
+            m_orderRefresh++;
+            foreach (var order in orders)
+            {
+                if (!m_orderReady.TryGetValue(order.OrderId, out var seen))
+                    m_orderReady[order.OrderId] = (order.Ready, m_orderRefresh, false);
+                else if (seen.Ready != order.Ready)
+                    m_orderReady[order.OrderId] = (order.Ready, m_orderRefresh, order.Ready);
+            }
+
+            int last = m_shown.LastDone < 0 ? 0 : orderIds[m_shown.LastDone];
+            bool Unlocked(MergeOrderViewData order) => last != 0 && m_session.Rules.Orders[order.OrderId].AfterOrderId == last;
+            long front = long.MaxValue;
+            foreach (var order in orders)
+            {
+                if (Unlocked(order))
+                    front = Math.Min(front, m_orderReady[order.OrderId].Since);
+            }
+            long Priority(MergeOrderViewData order)
+            {
+                var (ready, since, promoted) = m_orderReady[order.OrderId];
+                if (Unlocked(order) || promoted && since >= front)
+                    return since;
+                return ready ? 0 : -1;
+            }
+            // List.Sort 不稳定，用位置作第二键。
+            orders.Sort((a, b) =>
+            {
+                int result = Priority(b).CompareTo(Priority(a));
+                return result != 0 ? result : a.Index.CompareTo(b.Index);
+            });
         }
 
         /// <summary>交付订单栏里的一张订单；它的完成动画还在播放时不能再点。</summary>
