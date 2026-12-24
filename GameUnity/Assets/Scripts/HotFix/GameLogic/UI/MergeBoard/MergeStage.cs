@@ -8,6 +8,7 @@ namespace GameLogic
     /// <summary>
     /// 整段表现：一条指令的全部事件由它决定何时起播、何时落地（可以重叠、按间隔、按轮次），队列不再按事件顺序逐条播放。
     /// 界面在 <see cref="IMergeBoardView.StageOf"/> 里给出；涉及的格子照旧锁定，有更早的同格任务时等它播完才开始。
+    /// 界面的整段表现从 <c>MergeAsyncStage</c> 派生，只写异步方法，结束与出错都由它兜底；直接实现本接口的只有不引用 UniTask 的测试。
     /// </summary>
     internal interface IMergeStage
     {
@@ -24,7 +25,8 @@ namespace GameLogic
         bool DelaysDeliverable { get; }
 
         /// <summary>
-        /// 开始播放，立即返回；播完调用一次 <see cref="IMergeStageRun.Complete"/>，异步途中出错也要调用（同步抛出由队列兜底）。
+        /// 开始播放，立即返回；播完或返回之后出错都以 <see cref="IMergeStageRun.Complete"/> 结束（<c>MergeAsyncStage</c> 自动调用），
+        /// 返回前抛出的异常由队列结束整段。
         /// </summary>
         void Play(IMergeStageRun run);
     }

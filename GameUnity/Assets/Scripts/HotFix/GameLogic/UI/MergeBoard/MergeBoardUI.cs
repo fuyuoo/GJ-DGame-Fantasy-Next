@@ -526,8 +526,13 @@ namespace GameLogic
         void IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
 
-        // 目前没有指令用整段表现。道具（#579）、应援（#588）、升级派对（#595）在这里按指令或事件给出。
-        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => null;
+        /// <summary>
+        /// 按指令或事件给出整段表现（<see cref="MergeAsyncStage"/>），目前没有指令用它；
+        /// 道具（#579）、应援（#588）、升级派对（#595）接在这里，测试换成受控的一段。
+        /// </summary>
+        internal Func<MergeCommitted, IMergeStage> StageSource { get; set; } = _ => null;
+
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => StageSource(commit);
 
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
         // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。
