@@ -290,6 +290,42 @@ public static class StarScheduleAuthoring
         return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
     }
 
+    // 第 5、6 天结算的相纸、照片上的闪光和奖励名称，由窗口按日程模板显隐；印章底板改名后可以绑定。
+    public static string Settlement(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_rectSheet");
+            if (preview) return path + " settlement=" + exists;
+            if (!exists)
+            {
+                nodes.Single(t => t.name == "Stamp").name = "m_imgStamp";
+                var frame = nodes.Single(t => t.name == "m_rectStarFrame");
+                var print = nodes.Single(t => t.name == "m_imgPrint");
+                var sheet = Node(print, "m_rectSheet", 540, 1200, 1080, 2400);
+                sheet.SetAsFirstSibling();
+                var glint = Node(frame, "m_rectGlint", 540, 1200, 1080, 2400);
+                glint.SetSiblingIndex(print.GetSiblingIndex() + 1);
+                sheet.gameObject.SetActive(false);
+                glint.gameObject.SetActive(false);
+                int next = nodes.Single(t => t.name == "m_textPrize2").GetSiblingIndex() + 1;
+                for (int i = 0; i < 3; i++)
+                {
+                    Label(frame, "PrizeName" + i, 220 + i * 320, 1734, 310, 35);
+                    var name = (RectTransform)frame.GetChild(frame.childCount - 1);
+                    name.SetSiblingIndex(next++);
+                    name.gameObject.SetActive(false);
+                }
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
     public static string Campaign(bool preview)
     {
         string[] paths = { UI + "MergeBoardUI.prefab", UI + "StarScheduleUI.prefab" };
@@ -408,6 +444,7 @@ public static class StarScheduleAuthoring
         Signing(false);
         ThirdPrize(false);
         PresetSign(false);
+        Settlement(false);
         Entrance(names[1], false);
         Entrance(names[2], true);
         Campaign(false);

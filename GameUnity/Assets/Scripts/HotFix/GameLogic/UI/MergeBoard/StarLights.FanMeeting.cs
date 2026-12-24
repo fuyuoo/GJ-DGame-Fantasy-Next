@@ -11,8 +11,10 @@ namespace GameLogic
         internal struct ShowFrame
         {
             public Stage Stage;
-            /// <summary>演出和结算才有顶部标题区，相册页面没有。</summary>
-            public bool Header;
+            /// <summary>顶部标题区的不透明度，演出和结算才有，相册页面为 0。</summary>
+            public float Header;
+            /// <summary>次按钮是文字链接时下划线的宽度，没有为 0。</summary>
+            public float LinkWidth;
             /// <summary>横贯屏幕的主画面的上边和高度，递卡、训练和副歌用。</summary>
             public float Top, Height;
             /// <summary>对白框的中心高度、宽度和不透明度，宽度为 0 时没有对白。</summary>
@@ -92,13 +94,14 @@ namespace GameLogic
         // 顶部渐隐罩和“第 N 天”两侧的装饰。
         void Header(VertexHelper v)
         {
-            if (!m_frame.Header) return;
-            Shade(v, 0, 217, Rgb(0x210d37, .73f), Rgb(0x210d37, .39f));
-            Shade(v, 217, 435, Rgb(0x210d37, .39f), Rgb(0x210d37, 0));
+            float alpha = m_frame.Header;
+            if (alpha <= 0) return;
+            Shade(v, 0, 217, Rgb(0x210d37, .73f * alpha), Rgb(0x210d37, .39f * alpha));
+            Shade(v, 217, 435, Rgb(0x210d37, .39f * alpha), Rgb(0x210d37, 0));
             for (int side = -1; side <= 1; side += 2)
             {
-                Band(v, 540 + side * 149, 114.5f, 540 + side * 149, 117.5f, 35, 35, Rgb(0xffdcac, .72f), Rgb(0xffdcac, .72f));
-                Spark(v, 540 + side * 207, 116, .53f, 1);
+                Band(v, 540 + side * 149, 114.5f, 540 + side * 149, 117.5f, 35, 35, Rgb(0xffdcac, .72f * alpha), Rgb(0xffdcac, .72f * alpha));
+                Spark(v, 540 + side * 207, 116, .53f, alpha);
             }
         }
 
@@ -107,6 +110,8 @@ namespace GameLogic
         {
             if (m_frame.LineWidth > 0) Speech(v, m_frame.LineY, m_frame.LineWidth, m_frame.LineAlpha);
             if (m_frame.Stage == Stage.Selfie) Viewfinder(v);
+            if (m_frame.LinkWidth > 0)
+                Band(v, 540, 2234, 540, 2237, m_frame.LinkWidth * .5f, m_frame.LinkWidth * .5f, Rgb(0xfff4ef), Rgb(0xfff4ef));
             if (m_frame.Pills == null) return;
             foreach (var pill in m_frame.Pills)
             {
@@ -197,19 +202,20 @@ namespace GameLogic
                     .18f + .5f * Scatter(i + 14), .5f + .45f * Mathf.Sin(2.8f * m_time + i));
         }
 
-        static void Spark(VertexHelper v, float x, float y, float size, float alpha)
+        static void Spark(VertexHelper v, float x, float y, float size, float alpha, float angle = 0)
         {
             Glow(v, x, y, 28 * size, Rgb(0xfff1ae, .6f * alpha));
             var core = Rgb(0xfffbe6, alpha);
-            float arm = 24 * size, waist = 6 * size;
-            for (int side = -1; side <= 1; side += 2)
+            Vector2 arm = 24 * size * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)), waist = 6 * size * new Vector2(-Mathf.Sin(angle), Mathf.Cos(angle));
+            for (int i = 0; i < 4; i++)
             {
-                Band(v, x, y, x, y + side * arm, waist, 0, core, core);
                 int n = v.currentVertCount;
-                Vertex(v, x, y - waist, core);
-                Vertex(v, x, y + waist, core);
-                Vertex(v, x + side * arm, y, core);
+                Vertex(v, x - waist.x, y - waist.y, core);
+                Vertex(v, x + waist.x, y + waist.y, core);
+                Vertex(v, x + arm.x, y + arm.y, core);
                 v.AddTriangle(n, n + 1, n + 2);
+                arm = new Vector2(-arm.y, arm.x);
+                waist = new Vector2(-waist.y, waist.x);
             }
         }
 

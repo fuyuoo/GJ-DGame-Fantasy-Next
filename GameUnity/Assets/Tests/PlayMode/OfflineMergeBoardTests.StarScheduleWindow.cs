@@ -67,6 +67,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return PressStar("m_btnStarAction");
         yield return WaitForSettlement();
         Assert.That(Exists("m_btnStarExit"), Is.False, "回到结算又没有返回按钮");
+        AssertSettlement(session);
     }
 
     /// <summary>第 1 天缺底图：<paramref name="settling"/> 为假时缺开场背景，为真时缺结算照片的底片（领取按钮点不了）。</summary>

@@ -32,7 +32,7 @@ namespace GameLogic
         void PrepareFrame(bool skippable)
         {
             bool show = m_view == StarView.Show;
-            m_frame = new StarLights.ShowFrame { Stage = m_stage.Value, Header = show };
+            m_frame = new StarLights.ShowFrame { Stage = m_stage.Value, Header = show ? 1 : 0 };
             m_btnStarSkip.gameObject.SetActive(skippable);
             if (m_stage != Stage.Selfie) ReleaseSelfie();
             m_imgScene.color = Color.white;
@@ -49,6 +49,7 @@ namespace GameLogic
             m_textSceneTitle.rectTransform.anchoredPosition = Vector2.up * 971;
             m_textSceneCaption.rectTransform.anchoredPosition = Vector2.up * 850;
             PlaceAlt(0, 383);
+            if (m_stage == Stage.Result) PrepareSettlement();
         }
 
         void PrepareFanMeeting()
@@ -117,7 +118,7 @@ namespace GameLogic
                     else if (m_ink == null) m_pad.Demo(t - m_hintStart);
                     break;
                 case Stage.Selfie: DrawSelfie(t); break;
-                case Stage.Result: DrawSettlement(); break;
+                case Stage.Result: DrawPrints(); break;
             }
             m_rig.gameObject.SetActive(true);
             m_rig.FanMeeting(m_frame, m_clock, false);
@@ -130,13 +131,11 @@ namespace GameLogic
             m_rimgSelfie.rectTransform.localScale = Vector3.one * (1030f / 1015 * (1.07f - .07f * StarLights.Ease(0, .7f, t)));
         }
 
-        void DrawSettlement()
+        // 结算和相册页面共用取景的背景。
+        void DrawPrints()
         {
             CoverScene(1.08f);
-            if (m_view != StarView.Show) return;
-            m_frame.Header = !m_develop;
-            m_textSceneNote.text = m_develop ? "" : G.R(TEXT_DAY, m_day);
-            Cue(1.55f, SOUND_REWARD);
+            if (Settling) DrawPolaroid();
         }
 
         // 背景铺满竖版构图后再放大的倍数。

@@ -76,7 +76,7 @@ namespace GameLogic
                 case Stage.LightUp: DrawLightUp(t); break;
                 case Stage.Chorus: DrawChorus(t); break;
                 case Stage.Selfie: DrawSelfie(t); break;
-                case Stage.Result: DrawSettlement(); break;
+                case Stage.Result: DrawPrints(); break;
             }
             m_rig.gameObject.SetActive(true);
             m_rig.EncoreConcert(m_frame, m_encore, m_clock, false);

@@ -94,6 +94,7 @@ namespace GameLogic
             m_rig = m_goLightRig.AddComponent<StarLights>();
             m_audience = m_goAudience.AddComponent<StarLights>();
             m_rig.raycastTarget = m_audience.raycastTarget = false;
+            InitializeCard();
             FitViewport();
             m_textStarExit.text = "×";
             m_textStarSkip.text = G.R(TEXT_SKIP);
@@ -335,6 +336,7 @@ namespace GameLogic
                     piece.sprite = m_assets.Get(MergeIcons.Piece(Session.Rules.Orders[ids[i]].Requirements[0].PieceId));
                 }
             }
+            StyleCard();
             ShowPrizes(settling);
             m_rectSigning.gameObject.SetActive(stage is Stage.Sign or Stage.Flower);
             m_rimgSelfie.gameObject.SetActive(stage is Stage.Selfie or Stage.Campaign);
@@ -371,21 +373,29 @@ namespace GameLogic
         (Image Icon, Text Count)[] Prizes => new[]
             { (m_imgPrize0, m_textPrize0), (m_imgPrize1, m_textPrize1), (m_imgPrize2, m_textPrize2) };
 
-        // 当天的奖励，图标在左、数量在右为一组，按实际项数整排居中。
+        // 当天的奖励，图标在左、数量在右为一组，按实际项数整排居中。第 5、6 天另有名称，摆法见 PlacePolaroidPrize。
         void ShowPrizes(bool visible)
         {
             var rewards = Session.Rules.Days[m_day - 1].Rewards;
             var prizes = Prizes;
+            var names = PrizeNames;
             for (int i = 0; i < prizes.Length; i++)
             {
                 var (icon, count) = prizes[i];
                 bool show = visible && i < rewards.Count;
                 icon.gameObject.SetActive(show);
                 count.gameObject.SetActive(show);
+                names[i].gameObject.SetActive(show && Polaroid);
                 if (!show) continue;
                 icon.sprite = m_assets.Get(MergeIcons.Of(rewards[i]));
                 count.text = "×" + rewards[i].Count;
-                float x = (i - (rewards.Count - 1) * .5f) * 295;
+                float slot = i - (rewards.Count - 1) * .5f;
+                if (Polaroid)
+                {
+                    PlacePolaroidPrize(icon, count, names[i], slot * 320, rewards[i]);
+                    continue;
+                }
+                float x = slot * 295;
                 icon.rectTransform.anchoredPosition = new Vector2(x - 71, -455);
                 count.rectTransform.anchoredPosition = new Vector2(x + 71, -455);
             }
@@ -453,7 +463,7 @@ namespace GameLogic
                 case Stage.Duet: FrameImage(m_imgCast, 583 - 97 * q, 1222 + 45 * q, 1245 + 65 * q); break;
                 case Stage.Live: Cast(540, 1300 + 97 * q, 1014 + 218 * q); break;
                 case Stage.Camera: Cast(540, 1086 + 41 * q, m_viewSize.x + 49 * q); break;
-                case Stage.Result when m_view != StarView.Grid:
+                case Stage.Result when m_view != StarView.Grid && !Polaroid: // 第 5、6 天的结算见 DrawPolaroid。
                     if (m_develop) { DevelopPicnic(t); break; }
                     m_imgPrint.rectTransform.anchoredPosition = Vector2.up * 278;
                     m_imgPrint.rectTransform.localScale = Vector3.one * (.76f + .24f * q);
@@ -463,6 +473,7 @@ namespace GameLogic
             // 见面会和演唱会开场从暖白里露出来。
             m_imgStarFlash.color = stage is Stage.Welcome or Stage.Training ? new Color(1, .96f, .875f, 1 - Mathf.SmoothStep(0, 1, t / .36f))
                 : stage is Stage.LightUp or Stage.Chorus ? new Color(1, 1, 1, m_encoreFlash)
+                : Polaroid ? new Color(1, 1, 1, m_snapped ? 1 - StarLights.Ease(.04f, .43f, t) : 0)
                 : new Color(1, .97f, 1, Mathf.Clamp01(m_flash * 8));
             m_cuedTo = t;
         }
@@ -497,7 +508,7 @@ namespace GameLogic
             if (Settling)
             {
                 m_btnStarAction.interactable = !m_develop && m_photo != null && !Pending && !m_submitting && m_seconds > .6f;
-                if (!m_develop && m_photo != null && m_seconds > .45f && !m_imgDiaryCollected.gameObject.activeSelf)
+                if (!OwnsFrame && !m_develop && m_photo != null && m_seconds > .45f && !m_imgDiaryCollected.gameObject.activeSelf)
                     ShowDiaryPhotoStamp(true);
                 if (!m_shimmer && m_seconds > .45f)
                 {
@@ -757,14 +768,15 @@ namespace GameLogic
 
         void Result(SchedulePhoto photo, bool snap)
         {
+            m_snapped = snap;
             Print(photo, false);
-            if (!snap && m_photo != null)
+            if (!snap && !OwnsFrame && m_photo != null)
                 ShowDiaryPhotoStamp(false);
             if (snap && m_row.Template != MergeScheduleTemplate.Concert)
             {
                 m_develop = true;
                 SetRewardVisible(false);
-                DevelopPicnic(0);
+                if (!OwnsFrame) DevelopPicnic(0);
             }
             if (snap) Sound(Shot(Stage.Result).Sound);
         }

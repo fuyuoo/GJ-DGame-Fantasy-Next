@@ -14,7 +14,7 @@ namespace GameLogic
             base.Awake();
         }
         // 各模板一套画法，由最近一次调用的入口决定。
-        enum Look { Concert, Daylight, FanMeeting, Encore }
+        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid }
 
         private Look m_look;
         private Color m_tone, m_light;
@@ -219,6 +219,7 @@ namespace GameLogic
                 case Look.Daylight: Cafe(v); return;
                 case Look.FanMeeting: Terrace(v); return;
                 case Look.Encore: Encore(v); return;
+                case Look.Polaroid: Sheet(v); return;
             }
             if (m_palette == null) return;
             if (m_stage is Stage.Choose or Stage.Ignite)

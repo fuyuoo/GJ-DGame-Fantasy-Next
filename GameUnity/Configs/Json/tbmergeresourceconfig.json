@@ -1,14 +1,17 @@
 [
   {
     "Type": 1,
-    "Icon": "i_s_Energy01"
+    "Icon": "i_s_Energy01",
+    "NameTextId": 40000003
   },
   {
     "Type": 2,
-    "Icon": "i_s_Coin01"
+    "Icon": "i_s_Coin01",
+    "NameTextId": 40000001
   },
   {
     "Type": 3,
-    "Icon": "i_s_Gem01"
+    "Icon": "i_s_Gem01",
+    "NameTextId": 40000002
   }
 ]

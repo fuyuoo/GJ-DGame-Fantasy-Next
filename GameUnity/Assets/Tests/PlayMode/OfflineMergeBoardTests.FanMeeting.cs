@@ -98,6 +98,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return Linger(.9f);
         yield return run.Shot("photo", "m_btnShutter", "m_btnStarAction", "m_btnStarAlt");
         yield return PressStar("m_btnShutter");
+        Assert.That(Exists("m_btnStarAction") || Exists("m_textPrizeName0"), Is.False, "相纸升起时还没有奖励和按钮");
 
         var ink = session.State.Photos.Last().Ink;
         Assert.That(ink.Copy().Length, Is.LessThanOrEqualTo(ScheduleInk.MaxBytes), "笔迹不超过单条指令的上限");

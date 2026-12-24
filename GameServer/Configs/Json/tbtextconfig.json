@@ -5457,5 +5457,13 @@
       "请在卡片内落笔",
       "Please write inside the card"
     ]
+  },
+  {
+    "ID": 51000769,
+    "ArgNum": 0,
+    "Content": [
+      "见面纪念",
+      "Meet-up Memory"
+    ]
   }
 ]

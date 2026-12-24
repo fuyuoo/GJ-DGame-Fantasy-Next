@@ -257,6 +257,8 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(state.Diamond, Is.EqualTo(diamonds), "领取前不发钻石");
             yield return WaitFor(() => Exists("m_btnStarAction") && Find("m_btnStarAction").GetComponent<Button>().IsInteractable(),
                 "显影完成后可以领取");
+            yield return WaitFor(() => Find("m_textSceneTitle").GetComponent<CanvasRenderer>().GetAlpha() == 1, "标题和奖励完全显示");
+            AssertSettlement(run.Session);
             yield return run.Shot("result", "m_btnStarAction", "m_btnStarAlt");
             if (!run.Full)
                 yield break;
@@ -313,6 +315,59 @@ public sealed partial class OfflineMergeBoardTests
         var source = new Rect(crop.xMin * 1256, (1 - crop.yMax) * 1256, crop.width * 1256, crop.height * 1256);
         Assert.That(Contains(Rect.MinMaxRect(1, 1, 628, 628), source), Is.True, $"头像 {source} 不带进相邻格");
         Assert.That(Contains(source, Rect.MinMaxRect(118, 22, 504, 155)), Is.True, $"头像 {source} 里有三张脸");
+    }
+
+    /// <summary>
+    /// 结算画面。前四天是带印章、贴纸的相纸和不带名称的奖励；第 5、6 天照策划版 performance.js 的 result：
+    /// 圆角相纸上没有印章和贴纸，编号换色，奖励下面有名称（用户 2026-12-24 定，#565、#566）。
+    /// </summary>
+    private static void AssertSettlement(IMergeBoardSession session)
+    {
+        int day = session.State.Day;
+        bool polaroid = day >= 5;
+        string at = $"第 {day} 天结算";
+        Assert.That(Exists("m_imgDiaryCollected"), Is.EqualTo(!polaroid), $"{at}：入册贴纸");
+        Assert.That(Exists("m_textStamp"), Is.EqualTo(!polaroid), $"{at}：印章");
+        var ink = polaroid ? new Color32(0x95, 0x3F, 0x63, 255) : (Color32)new Color(.14f, .06f, .26f, .84f);
+        Assert.That((Color32)Find("m_textPhotoNumber").GetComponent<Text>().color, Is.EqualTo(ink), $"{at}：编号颜色");
+
+        AssertDesignPoint("m_imgPrint", polaroid ? new Vector2(540, 929) : new Vector2(540, 922), at);
+        float tilt = polaroid ? .05f * Mathf.Rad2Deg : 2;
+        Assert.That(Mathf.DeltaAngle(tilt, Find("m_imgPrint").transform.localEulerAngles.z), Is.EqualTo(0).Within(.05f), $"{at}：相纸倾斜");
+        var rewards = session.Rules.Days[day - 1].Rewards;
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.That(Exists("m_textPrizeName" + i), Is.EqualTo(polaroid && i < rewards.Count), $"{at}：第 {i} 项奖励的名称");
+            if (i >= rewards.Count)
+                continue;
+            float x = 540 + (i - (rewards.Count - 1) / 2f) * (polaroid ? 320 : 295);
+            AssertDesignPoint("m_imgPrize" + i, polaroid ? new Vector2(x - 48, 1621) : new Vector2(x - 71, 1655), at);
+            AssertDesignPoint("m_textPrize" + i, polaroid ? new Vector2(x + 79, 1624) : new Vector2(x + 71, 1655), at);
+            if (!polaroid)
+                continue;
+            AssertDesignPoint("m_textPrizeName" + i, new Vector2(x, 1734), at);
+            Assert.That(Shown("m_textPrizeName" + i), Is.EqualTo(G.R(rewards[i].Type == RewardType.Piece
+                ? TbMergePieceConfig.DataMap[rewards[i].PieceId].NameTextId
+                : TbMergeResourceConfig.DataMap[(MergeRewardType)rewards[i].Type].NameTextId)), $"{at}：奖励名称");
+        }
+    }
+
+    /// <summary>节点中心在日程窗口 1080×2400 设计坐标里的位置，左上原点。</summary>
+    private static void AssertDesignPoint(string name, Vector2 expected, string at)
+    {
+        var p = Find("m_rectStarFrame").transform.InverseTransformPoint(Find(name).transform.position);
+        Assert.That(new[] { 540 + p.x, 1200 - p.y }, Is.EqualTo(new[] { expected.x, expected.y }).Within(.5f), $"{at}：{name} 的位置");
+    }
+
+    /// <summary>第 5、6 天的相册大图仍有印章和贴纸，相纸和前四天一样。</summary>
+    private static void AssertAlbumCard(ScheduleRun run)
+    {
+        Assert.That(Shown("m_textStamp"), Is.EqualTo(G.R(run.Row.StampTextId)), "相册大图有印章");
+        Assert.That(Exists("m_imgDiaryCollected"), Is.True, "相册大图有入册贴纸");
+        Assert.That((Color32)Find("m_textPhotoNumber").GetComponent<Text>().color,
+            Is.EqualTo((Color32)new Color(.14f, .06f, .26f, .84f)), "相册大图的编号颜色不变");
+        Assert.That(((RectTransform)Find("m_imgPrint").transform).sizeDelta, Is.EqualTo(new Vector2(818, 940)), "相册大图的相纸不变");
+        Assert.That(((RectTransform)Find("m_rimgPhotograph").transform).sizeDelta, Is.EqualTo(new Vector2(776, 776)), "相册大图的照片不变");
     }
 
     /// <summary>
