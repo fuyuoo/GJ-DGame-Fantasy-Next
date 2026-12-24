@@ -1,4 +1,5 @@
-"""workflow.py queue add: append one row to the improvement queue issue, or add a source to an existing row.
+"""workflow.py queue: the improvement queue issue. add: append one row, or add a source to an existing row;
+done: tick rows and note where they went; age: count one more idle round for the rows left open.
 
 The row format is defined in the issue body. The body is read again right before writing; if it changed meanwhile,
 nothing is written. No report directory, no lock.
@@ -18,7 +19,9 @@ REPO = "fuyuoo/GJ-DGame-Fantasy-Next"
 ISSUE = "466"
 LIST_HEADING = "## 清单"
 OPEN = "- [ ] "
+CLOSED = "- [x] "
 SEPARATOR = " · "
+IDLE, EXPIRES = "轮空 ", 3
 # 疑似重复的口径，按 2026-12 的真实清单校准：同一问题的几行都能命中，误报只有个位数。
 SHARED_WORDS, WORD_RATIO, UNIQUE_WORD, PHRASE_RATIO, MIN_PHRASES = 3, 0.5, 24, 0.4, 6
 
@@ -70,21 +73,55 @@ def listed(rows):
     return "\n".join(f"  第 {number} 行：{row}" for number, row in rows.items())
 
 
-def pick(rows, same):
-    found = {number: row for number, row in rows.items() if (number == int(same) if same.isdigit() else same in row)}
+def pick(rows, key, option="--same"):
+    found = {number: row for number, row in rows.items() if (number == int(key) if key.isdigit() else key in row)}
     if len(found) != 1:
-        blocked(f"--same {same} 须恰好对应一行未勾的清单项，实际 {len(found)} 行" + (f"：\n{listed(found)}" if found else ""))
+        blocked(f"{option} {key} 须恰好对应一行未勾的清单项，实际 {len(found)} 行" + (f"：\n{listed(found)}" if found else ""))
     return next(iter(found))
 
 
-def updated_body(body, source, text, same, new):
-    """(new body or None when nothing changes, message)."""
+def open_rows(body):
+    """(lines, start and end of the list, {line number: open row})."""
     lines = body.split("\n")
     if LIST_HEADING not in lines:
         blocked(f"#{ISSUE} 正文里没有「{LIST_HEADING}」小节")
     start = lines.index(LIST_HEADING) + 1
     end = next((index for index in range(start, len(lines)) if lines[index].startswith("## ")), len(lines))
-    rows = {index + 1: lines[index] for index in range(start, end) if lines[index].startswith(OPEN)}
+    return lines, start, end, {index + 1: lines[index] for index in range(start, end) if lines[index].startswith(OPEN)}
+
+
+def done_body(body, keys, note):
+    lines, _, _, rows = open_rows(body)
+    numbers = [pick(rows, key, "--row") for key in keys]
+    for number in numbers:
+        lines[number - 1] = f"{CLOSED}{rows[number][len(OPEN):]}{SEPARATOR}{note}"
+    return "\n".join(lines) + "\n", "\n".join(f"勾选第 {number} 行：{lines[number - 1]}" for number in dict.fromkeys(numbers))
+
+
+def aged_body(body, keep):
+    lines, _, _, rows = open_rows(body)
+    kept = {pick(rows, key, "--keep") for key in keep}
+    counts = {}
+    for number, row in rows.items():
+        head, mark, idle = row.rpartition(IDLE)
+        if not mark or not idle.isdigit():
+            blocked(f"第 {number} 行不是以「轮空 <N>」结尾，没有写入：{row}")
+        counts[number] = (head, int(idle) + 1)
+    expired = []
+    for number, (head, idle) in counts.items():
+        if number in kept:
+            continue
+        lines[number - 1] = f"{head}{IDLE}{idle}"
+        if idle >= EXPIRES:
+            lines[number - 1] = f"{CLOSED}~~{lines[number - 1][len(OPEN):]}~~{SEPARATOR}过期"
+            expired.append(number)
+    message = f"轮空加 1：{len(counts) - len(kept) - len(expired)} 行；到 {EXPIRES} 次过期：{len(expired)} 行；不计：{len(kept)} 行"
+    return "\n".join(lines) + "\n", "\n".join([message, *(f"  第 {number} 行：{lines[number - 1]}" for number in expired)])
+
+
+def updated_body(body, source, text, same, new):
+    """(new body or None when nothing changes, message)."""
+    lines, start, end, rows = open_rows(body)
     if same is not None:
         number = pick(rows, same)
         sources, rest = rows[number][len(OPEN):].split(SEPARATOR, 1)
@@ -105,12 +142,25 @@ def updated_body(body, source, text, same, new):
 
 
 def add(source, text, same=None, new=False, dry_run=False):
+    text = " ".join((text or "").split())
+    if same is None and not text:
+        print("新增一行需要 --text", file=sys.stderr)
+        return 2
+    return write(lambda body: updated_body(body, source.strip(), text, same, new), dry_run)
+
+
+def done(keys, note, dry_run=False):
+    return write(lambda body: done_body(body, keys, " ".join(note.split())), dry_run)
+
+
+def age(keep, dry_run=False):
+    return write(lambda body: aged_body(body, keep), dry_run)
+
+
+def write(change, dry_run):
     try:
-        text = " ".join((text or "").split())
-        if same is None and not text:
-            blocked("新增一行需要 --text")
         body = read_body()
-        changed, message = updated_body(body, source.strip(), text, same, new)
+        changed, message = change(body)
         if changed and not dry_run:
             if read_body() != body:
                 blocked(f"读取之后 #{ISSUE} 正文在此期间被改过，没有写入；再发一次同一命令")
