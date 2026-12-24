@@ -76,6 +76,29 @@ function Get-CurrentText {
     } catch { "无法读取（$($_.Exception.Message)）" }
 }
 
+# 预览用：玩家从当前入口的版本更新要下多少，最大的几个是什么；上一版在另一个工程打的，图集和角色图没改摘要也会变，单独提醒。只提示，不阻止。
+function Write-Download($Plan) {
+    $have = @(if ($target.Base -and (Test-Path -LiteralPath $target.Base)) { Get-ChildItem -LiteralPath $target.Base -File -Name })
+    $from = '安装包'
+    try {
+        $current = Read-PatchCurrentEntry $target $store $settings
+        if ($current.Exists -and $current.Entry.release -ne 'builtin') {
+            $from = $current.Entry.release
+            $manifest = Read-PatchObject $store "$((Get-PatchLayout $target $settings '').Prefix)/$($current.Entry.manifest)"
+            $have += @((Read-PatchPayload $manifest.Bytes (New-PatchScope $target $settings) 'Manifest').files.path)
+        }
+    } catch { "更新下载      算不出：$($_.Exception.Message)"; return }
+    $download = @(Get-PatchDownload $Plan.Payload.files $have)
+    $size = { param($Files) '{0:N1} MB' -f ((@($Files) | ForEach-Object { [long] $_.length } | Measure-Object -Sum).Sum / 1MB) }
+    "更新下载      从 $from 更新要下 $($download.Count) 个资源包，$(& $size $download)$(if ($download) { '；最大的：' })"
+    $download | Select-Object -First 10 | ForEach-Object { "  $(& $size $_)  $($_.path -replace '_[0-9a-f]{32}(?=\.)')" }
+    $last = Read-PatchOrigin (Get-PatchOriginPath $target $Environment $from)
+    $mine = Read-PatchOrigin (Get-PatchOriginPath $target $Environment $Release)
+    if ($last -and $last['打包工程'] -and $mine -and $mine['打包工程'] -and $last['打包工程'] -ne $mine['打包工程']) {
+        "  WARN 换了打包工程：$from 在 $($last['打包工程'])，本次在 $($mine['打包工程'])；素材没改的图集和角色包也会重新下载"
+    }
+}
+
 switch ($Action) {
     'Preview' {
         if (-not $Release) { throw '-Action Preview 需要 -Release' }
@@ -99,6 +122,7 @@ switch ($Action) {
         "资源          $($p.yooasset.bundles) 个包，$($p.yooasset.bundleBytes) 字节，加密 $($p.yooasset.encryption)；上传 $(@($p.files).Count) 个文件 + release.json"
         if ($p.drill) { "故障演练      $($p.drill.fault)（仅 $($target.Channel) 渠道）" }
         "当前入口      $(Get-CurrentText)"
+        Write-Download $plan
         '构建参数      当前 B Editor：DGame.ReleaseTools.BuildAssetBundles(BuildPipelineConfig)，经项目 CLI 在本线 Editor 执行，不另开 Editor'
         "  BuildTarget=Android  DevelopmentBuild=$($target.Development)（与底包一致）  PackageName=$($settings.PackageName)  PackageVersion=$Release"
         "  AssetBundleOutputRoot=$($target.BuildRoot)  CopyToBuildAddress=False  BuildinFileCopyOption=None  OpenOutputDirectory=False"

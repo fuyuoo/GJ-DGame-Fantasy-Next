@@ -44,13 +44,40 @@ class FakeGh:
 
 class QueueAddTests(TempProjectTestCase):
     def add(self, *args, gh=None):
+        return self.queue("add", *args, gh=gh)
+
+    def queue(self, *args, gh=None):
         import workflow
         self.gh = gh or FakeGh(BODY)
         output = io.StringIO()
         with mock.patch.object(improvement_queue, "run_gh", self.gh), contextlib.redirect_stdout(output), \
                 contextlib.redirect_stderr(output):
-            code = workflow.main(["queue", "add", *args])
+            code = workflow.main(["queue", *args])
         return code, output.getvalue()
+
+    def test_done_ticks_the_named_rows_and_notes_where_they_went(self):
+        code, out = self.queue("done", "--row", "9", "--row", "BackpackDetail", "--note", "维护收尾 #530：`1a2b3c4d`")
+        self.assertEqual(code, 0, out)
+        ticked = [row.replace("- [ ]", "- [x]") + " · 维护收尾 #530：`1a2b3c4d`" for row in (LUBAN, FLAKY)]
+        self.assertEqual(self.gh.edits, [BODY.replace(LUBAN, ticked[0]).replace(FLAKY, ticked[1]) + "\n"])
+        self.assertIn(ticked[1], out)
+
+        code, _ = self.queue("done", "--row", "9", "--row", "python-unused", "--note", "x")  # 有一行对不上就都不写
+        self.assertEqual((code, self.gh.edits), (2, []))
+        self.assertEqual((self.queue("done", "--row", "9", "--note", "x", "--dry-run")[0], self.gh.edits), (0, []))
+
+    def test_age_counts_open_rows_and_strikes_out_the_third_round(self):
+        old = "- [ ] #481 · 2026-12-17 · 三处常量没有用例 · 轮空 2"
+        body = BODY + "\n" + old
+        code, out = self.queue("age", "--keep", "luban_helper", gh=FakeGh(body))
+        self.assertEqual(code, 0, out)
+        expected = body.replace(FLAKY, FLAKY[:-1] + "1").replace(old, "- [x] ~~#481 · 2026-12-17 · 三处常量没有用例 · 轮空 3~~ · 过期")
+        self.assertEqual(self.gh.edits, [expected + "\n"])
+        self.assertIn("轮空加 1：1 行；到 3 次过期：1 行；不计：1 行", out)
+
+        code, out = self.queue("age", gh=FakeGh(BODY + "\n- [ ] #1 · 2026-12-17 · 没写轮空"))
+        self.assertEqual((code, self.gh.edits), (2, []))
+        self.assertIn("没写轮空", out)
 
     def test_new_row_is_appended_and_blank_lines_between_rows_go(self):
         code, out = self.add("--source", "#497", "--text", "守卫把合规写法\n 拦下，1 次")

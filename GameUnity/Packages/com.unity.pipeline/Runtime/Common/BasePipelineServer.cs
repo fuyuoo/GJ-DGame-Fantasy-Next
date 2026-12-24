@@ -866,7 +866,8 @@ namespace Unity.Pipeline
             catch (Exception e)
             {
                 // A silent 500 leaves the client with nothing to go on; name the request and the fault.
-                Debug.LogError($"Pipeline: unhandled error serving {request.HttpMethod} "
+                // DGame 本地改动：原为 LogError。外来请求出错会让正在跑的 PlayMode 用例失败，调用方已收到错误返回。
+                Debug.LogWarning($"Pipeline: unhandled error serving {request.HttpMethod} "
                     + $"{request.Url?.AbsolutePath}: {e}");
 
                 // Ensure response is always closed
@@ -3185,7 +3186,7 @@ namespace Unity.Pipeline
         internal static CommandNotFoundException CommandNotFound(RawCommandMiss miss)
         {
             var errorMessage = miss.Message;
-            Debug.LogError($"ExecuteCommandByName: {errorMessage}");
+            Debug.LogWarning($"ExecuteCommandByName: {errorMessage}"); // DGame 本地改动：原为 LogError，理由同上文请求出错处。
             return new CommandNotFoundException(miss.TypedName, errorMessage);
         }
 

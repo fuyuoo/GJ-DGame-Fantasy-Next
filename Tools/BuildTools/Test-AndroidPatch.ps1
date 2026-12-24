@@ -1,3 +1,4 @@
+#Requires -Version 7
 param(
     # B1 已有 Android 构建物（YooAsset 版本目录）；不存在时跳过该组核对。
     [string] $B1Source = (Join-Path $HOME '.dgame-invite/client/bundles/Android/DefaultPackage/b1-282-main'),
@@ -597,11 +598,8 @@ try {
 
     '== 构建来源记录'
     $head = "$(git -C $PatchRepo rev-parse HEAD)"
-    # 与 Build-InviteAndroid.ps1 -AssetBundlesOnly 写的格式相同；$Change 改其中的行。
-    function Write-Origin([string] $File, [string] $Release, [scriptblock] $Change = { $_ }) {
-        New-Item -ItemType Directory -Path (Split-Path $File) -Force | Out-Null
-        @('# Build-InviteAndroid.ps1 -AssetBundlesOnly 构建来源（放在版本目录之外，不上传）', '时间          2026-12-23T00:00:00Z，用时 1 分钟', "提交          $head（构建前后工作区干净）", "发布号        $Release",
-            "构建输出      $(ConvertTo-PatchPath (Join-Path $build "Android/DefaultPackage/$Release"))", '核对          通过') | ForEach-Object $Change | Set-Content -LiteralPath $File -Encoding utf8NoBOM
+    function Write-Origin([string] $Release, [string[]] $Problems = @(), [string] $Project = 'D:\line-one') {
+        Write-PatchOrigin (Get-PatchOriginPath $qa 't-qa' $Release) $Release $head (ConvertTo-PatchPath (Join-Path $build "Android/DefaultPackage/$Release")) $Project $Problems ([ordered]@{ '时间' = '2026-12-23T00:00:00Z' }) | Out-Null
     }
     $r1Output = ConvertTo-PatchPath (Join-Path $build 'Android/DefaultPackage/r1')
     $originFile = Get-PatchOriginPath $qa 't-qa' 'r1'
@@ -610,14 +608,15 @@ try {
         $cli = Invoke-Publish @('-Action', $action, '-Environment', 't-qa', '-Release', 'r1', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
         Check "$action：没有来源记录时阻止" ($cli.Code -eq 1 -and $cli.Text -match '结论          阻止上传' -and $cli.Text -match 'BLOCK 没有构建来源记录') "退出码 $($cli.Code)"
     }
-    Write-Origin $originFile 'r1' { if ($_ -like '核对*') { '核对          未通过'; '  BLOCK AOT 元数据与底包不同：mscorlib.dll' } else { $_ } }
+    Write-Origin 'r1' @('AOT 元数据与底包不同：mscorlib.dll')
     foreach ($action in 'Preview', 'Upload') {
         $cli = Invoke-Publish @('-Action', $action, '-Environment', 't-qa', '-Release', 'r1', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
         Check "$action：构建核对未通过时阻止" ($cli.Code -eq 1 -and $cli.Text -match '结论          阻止上传' -and $cli.Text -match 'BLOCK 构建核对未通过') "退出码 $($cli.Code)"
     }
-    Write-Origin $originFile 'r1' { if ($_ -notlike '核对*') { $_ } }
+    Write-Origin 'r1'
+    Set-Content -LiteralPath $originFile -Encoding utf8NoBOM -Value @(Get-Content -LiteralPath $originFile -Encoding utf8 | Where-Object { $_ -notlike '核对*' })
     Check '来源记录没写核对结果时阻止' ((Test-PatchOrigin $originFile 'r1' $head $r1Output) -like '构建核对未通过*')
-    Write-Origin $originFile 'r1'
+    Write-Origin 'r1'
     Check '来源记录提交不同时阻止' ((Test-PatchOrigin $originFile 'r1' ('0' * 40) $r1Output) -like '来源记录的提交与当前提交*')
     Check '来源记录发布号不同时阻止' ((Test-PatchOrigin $originFile 'r2' $head $r1Output) -like '来源记录的发布号是 r1*')
     Check '来源记录构建输出不同时阻止' ((Test-PatchOrigin $originFile 'r1' $head (Join-Path $work 'other')) -like '来源记录的构建输出是*')
@@ -630,12 +629,21 @@ try {
     Check 'Preview 列出 BuildAssetBundles 参数' (@($params | Where-Object { -not $text.Contains($_) }).Count -eq 0)
     $blocks = @($out | Where-Object { "$_" -like '  BLOCK *' })
     Check 'Preview 只读且结论明确（工作区不干净时只因此阻止）' (($text -match '结论          可以上传') -or ($blocks.Count -eq 1 -and $blocks[0] -like '*工作区有未提交改动*')) ($blocks -join '；')
+    $r1Bundles = @((Plan 'r1').Payload.files | Where-Object { $_.path -match '_[0-9a-f]{32}\.' })
+    Check '更新下载只算玩家没有的资源包，版本三件套不算' (
+        @(Get-PatchDownload $r1Bundles @()).Count -eq $r1Bundles.Count -and @(Get-PatchDownload (Plan 'r1').Payload.files @($r1Bundles | Select-Object -Skip 1 | ForEach-Object { $_.path })).Count -eq 1)
+    Check 'Preview 列出更新要下的资源包' ($text -match '更新下载      从 安装包 更新要下 [1-9]\d* 个资源包' -and $text -notmatch 'WARN 换了打包工程')
     Check 'Preview 输出不含补丁地址' (-not $text.Contains('patch.test.invalid') -and -not $text.Contains('patch-b.test.invalid'))
     $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Status -Environment t-qa -EnvironmentFile $envFile 2>&1
     Check 'Status 读出当前入口' ((($out -join "`n") -match '代次 5，withdraw → builtin') -and $LASTEXITCODE -eq 0)
     $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 't-qa', '-EnvironmentFile', $envFile)
     Check 'Status 报出代次、目标、已撤回列表、上一代与入口缓存策略' ($cli.Code -eq 0 -and $cli.Text -match '代次 5，withdraw → builtin，已撤回 \[r1, r2\]，上一代 4 → r1' -and $cli.Text -match '缓存策略      入口 无（本机目录）') ($cli.Text -split "`n" | Where-Object { $_ -like '入口 *' })
     $cli = Invoke-Publish @('-Action', 'Switch', '-Environment', 't-qa', '-Release', 'r3', '-Generation', '6', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
+    Write-Origin 'r3' -Project 'D:\line-two'
+    $cli = Invoke-Publish @('-Action', 'Preview', '-Environment', 't-qa', '-Release', 'r1', '-EnvironmentFile', $envFile)
+    Check 'Preview 与当前入口的版本比，换了打包工程时提醒' ($cli.Text -match '更新下载      从 r3 更新要下 [1-9]\d* 个资源包' -and $cli.Text -match 'WARN 换了打包工程：r3 在 D:\\line-two，本次在 D:\\line-one')
+    $cli = Invoke-Publish @('-Action', 'Preview', '-Environment', 't-qa', '-Release', 'r3', '-EnvironmentFile', $envFile)
+    Check 'Preview 当前入口的同一版时没有要下的' ($cli.Text -match '从 r3 更新要下 0 个资源包')
     $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 't-qa', '-EnvironmentFile', $envFile)
     Check 'Status 经 PatchProtocol 核对入口指向的清单' ($cli.Code -eq 0 -and $cli.Text -match '代次 6，publish → r3' -and $cli.Text -match '结论          入口与清单一致：r3，规则 merge-') "退出码 $($cli.Code)"
     $cli = Invoke-Publish @('-Action', 'Status', '-Environment', 't-fault', '-EnvironmentFile', $envFile)
