@@ -466,7 +466,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitFor(() => session.State.ShelfRevision > 0, "首批货架已生成");
         yield return DragToBag(29);
-        Assert.That(session.State.Backpack, Is.EqualTo(new[] { 901 }));
+        Assert.That(session.State.Backpack, Is.EqualTo(new[] { 902 }));
 
         yield return OpenBackpack("关闭键");
         yield return ClickDetailButton(Find("m_btnCloseBag"));
@@ -479,7 +479,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return OpenBackpack("前往商城");
         var center = ScreenCenter(Find("m_btnBagEntry"));
         yield return WaitForIcons(session);
-        yield return OpenBagDetail(0, 901);
+        yield return OpenBagDetail(0, 902);
         Assert.That(RaycastTop(center).transform.IsChildOf(Find(nameof(MergePieceDetailUI)).transform), Is.True,
             "详情盖住替身，射线命中详情");
         AssertEntryOpen("详情打开时");
