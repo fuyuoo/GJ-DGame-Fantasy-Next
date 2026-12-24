@@ -90,10 +90,15 @@ namespace GameLogic
             rectTransform.offsetMin = rectTransform.offsetMax = Vector2.zero;
             var area = Screen.safeArea;
             m_btnStarExit.transform.localPosition += Vector3.down * Mathf.Max(0, (Screen.height - area.yMax) * 2400 / Screen.height - 54);
-            m_btnStarSkip.transform.localPosition = new Vector3(412, m_btnStarExit.transform.localPosition.y);
+            // 跳过和返回一样避开屏幕顶部的安全区。
+            m_btnStarSkip.transform.localPosition = new Vector3(375, m_btnStarExit.transform.localPosition.y - 1);
             m_rig = m_goLightRig.AddComponent<StarLights>();
             m_audience = m_goAudience.AddComponent<StarLights>();
             m_rig.raycastTarget = m_audience.raycastTarget = false;
+            var plate = m_rectSkipPlate.gameObject.AddComponent<StarLights>();
+            plate.raycastTarget = false;
+            plate.Skip();
+            InitializeTitles();
             InitializeCard();
             FitViewport();
             m_textStarExit.text = "×";
@@ -348,8 +353,7 @@ namespace GameLogic
             if (IsEncore) PrepareEncore();
             if (IsPicnic && !print) PreparePicnic(shot, glasses);
             if (stage == Stage.Chat) m_chatLead = bg.Duration * .001f;
-            m_textSceneTitle.GetComponent<Outline>().enabled = stage is not (Stage.Chat or Stage.Fan or Stage.Reveal);
-            m_textSceneCaption.GetComponent<Outline>().enabled = stage is not (Stage.Chat or Stage.Fan or Stage.Reveal);
+            StyleTitles();
             if (IsPicnic && (glasses || print)) DefocusCafe(print);
             if (m_stage == null) return;
             FitScene();

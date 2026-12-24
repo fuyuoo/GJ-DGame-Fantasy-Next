@@ -326,6 +326,35 @@ public static class StarScheduleAuthoring
         return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
     }
 
+    // 跳过按钮照策划版：底框和双箭头由 StarLights 画，文字去掉描边、给箭头让出右边。
+    public static string SkipPlate(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_rectSkipPlate");
+            if (preview) return path + " skip=" + exists;
+            if (!exists)
+            {
+                var button = nodes.Single(t => t.name == "m_btnStarSkip");
+                button.anchoredPosition = new Vector2(375, 1084);
+                button.sizeDelta = new Vector2(270, 142);
+                Node(button, "m_rectSkipPlate", 540, 1200, 1080, 2400).SetAsFirstSibling();
+                var label = nodes.Single(t => t.name == "m_textStarSkip").GetComponent<Text>();
+                label.rectTransform.anchoredPosition = new Vector2(-27, 0);
+                label.rectTransform.sizeDelta = new Vector2(116, 79);
+                label.fontSize = label.resizeTextMaxSize = 44;
+                label.color = new Color32(255, 250, 242, 255);
+                UnityEngine.Object.DestroyImmediate(label.GetComponent<Outline>());
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
     public static string Campaign(bool preview)
     {
         string[] paths = { UI + "MergeBoardUI.prefab", UI + "StarScheduleUI.prefab" };
@@ -445,6 +474,7 @@ public static class StarScheduleAuthoring
         ThirdPrize(false);
         PresetSign(false);
         Settlement(false);
+        SkipPlate(false);
         Entrance(names[1], false);
         Entrance(names[2], true);
         Campaign(false);

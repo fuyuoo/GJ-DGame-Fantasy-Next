@@ -38,7 +38,7 @@ namespace GameLogic
         internal static float Ease(float from, float to, float t) => Mathf.SmoothStep(0, 1, (t - from) / (to - from));
 
         static float Scatter(int i) => Mathf.Repeat(Mathf.Sin(i * 345.618f + 15) * 4528.14f, 1);
-        static Color Rgb(int rgb, float alpha = 1) => new((rgb >> 16) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, alpha);
+        internal static Color Rgb(int rgb, float alpha = 1) => new((rgb >> 16) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, alpha);
 
         void Terrace(VertexHelper v)
         {

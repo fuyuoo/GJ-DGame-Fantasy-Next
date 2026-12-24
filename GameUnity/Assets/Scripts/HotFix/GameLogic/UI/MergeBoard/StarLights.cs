@@ -14,7 +14,7 @@ namespace GameLogic
             base.Awake();
         }
         // 各模板一套画法，由最近一次调用的入口决定。
-        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid }
+        enum Look { Concert, Daylight, FanMeeting, Encore, Polaroid, Skip }
 
         private Look m_look;
         private Color m_tone, m_light;
@@ -133,6 +133,9 @@ namespace GameLogic
             SetVerticesDirty();
         }
 
+        /// <summary>快闪店镜头里从片名换成对白的时刻。</summary>
+        internal const float REVEAL_TALK = 1.26f;
+
         void Cafe(VertexHelper v)
         {
             var sun = new Color(1, .82f, .53f, .4f);
@@ -163,16 +166,12 @@ namespace GameLogic
                 }
                 if (m_stage == Stage.Reveal)
                 {
-                    if (m_elapsed >= 1.26f)
+                    if (m_elapsed >= REVEAL_TALK)
                     {
                         Bubble(430, 218, 290, -1, 1);
                         if (m_elapsed >= 2.3f) Bubble(655, 415, 295, 1, 1);
                     }
-                    else
-                    {
-                        Bubble(540, 250, 206, 1, 1);
-                        Bubble(540, 395, 154, 1, 1);
-                    }
+                    else Bubble(540, 395, 154, 1, 1);
                 }
                 else if (m_stage == Stage.Fan)
                 {
@@ -220,6 +219,7 @@ namespace GameLogic
                 case Look.FanMeeting: Terrace(v); return;
                 case Look.Encore: Encore(v); return;
                 case Look.Polaroid: Sheet(v); return;
+                case Look.Skip: SkipPlate(v); return;
             }
             if (m_palette == null) return;
             if (m_stage is Stage.Choose or Stage.Ignite)

@@ -196,6 +196,8 @@ public sealed partial class OfflineMergeBoardTests
                                    opaque != null && Exists(opaque) && Find(opaque).GetComponent<Image>().sprite?.name == image,
             $"{run.Target.name}：对白镜头 {stage}");
         yield return CoversScreen(run, "talk", shade, opaque);
+        yield return Linger(1);
+        yield return run.Shot("talk", "m_btnStarSkip");
     }
 
     /// <summary>
@@ -434,6 +436,9 @@ public sealed partial class OfflineMergeBoardTests
     // 整局那档另核对：快门前退出再进恢复取景，从取景回选色改色；成片退出后存档重载，从未领取的照片恢复同一张。
     private static IEnumerator ConcertSteps(ScheduleRun run)
     {
+        yield return WaitFor(() => Exists("m_btnStarSkip"), "后台可跳过");
+        yield return Linger(1);
+        yield return run.Shot("talk", "m_btnStarSkip");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnTone0"), "跳过后台进入选色");
         yield return CoversScreen(run, "choose", false);

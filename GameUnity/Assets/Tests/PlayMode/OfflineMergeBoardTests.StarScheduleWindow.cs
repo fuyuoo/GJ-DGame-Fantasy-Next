@@ -34,29 +34,8 @@ public sealed partial class OfflineMergeBoardTests
 
     private static IEnumerator NoExitTour(IMergeBoardSession session)
     {
-        for (int day = 1; day <= 6; day++)
-        {
-            if (day > 1)
-            {
-                Submit(session, MergeCommand.ClaimDayReward(), $"领取第 {day - 1} 天日奖励");
-                yield return SkipForwardedPresentation();
-                FastForwardTo(session, day, ForwardStop.AllOrders);
-                yield return SkipForwardedPresentation();
-            }
-            var schedule = session.Rules.Schedules[day];
-            int frames = 0;
-            void NoExit()
-            {
-                if (!Exists(nameof(StarScheduleUI)))
-                    return;
-                frames++;
-                Assert.That(Exists("m_btnStarExit"), Is.False, $"第 {day} 天演出和结算里没有返回按钮");
-            }
-            yield return EachFrame(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
-                PhotoInk(schedule))), NoExit);
-            yield return EachFrame(WaitForSettlement(), NoExit);
-            Assert.That(frames, Is.GreaterThan(10), $"第 {day} 天逐帧核对过窗口");
-        }
+        yield return PlayShows(session, day =>
+            Assert.That(Exists("m_btnStarExit"), Is.False, $"第 {day} 天演出和结算里没有返回按钮"), _ => { });
 
         yield return PressStar("m_btnStarAlt");
         yield return WaitFor(() => Exists("m_goStarGrid"), "从结算进相册网格");
@@ -68,6 +47,121 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitForSettlement();
         Assert.That(Exists("m_btnStarExit"), Is.False, "回到结算又没有返回按钮");
         AssertSettlement(session);
+    }
+
+    /// <summary>前六天依次经界面走完演出，窗口开着的每一帧调 <paramref name="check"/>，停在结算时调 <paramref name="settled"/>。</summary>
+    private static IEnumerator PlayShows(IMergeBoardSession session, Action<int> check, Action<int> settled)
+    {
+        for (int day = 1; day <= 6; day++)
+        {
+            if (day > 1)
+            {
+                Submit(session, MergeCommand.ClaimDayReward(), $"领取第 {day - 1} 天日奖励");
+                yield return SkipForwardedPresentation();
+                FastForwardTo(session, day, ForwardStop.AllOrders);
+                yield return SkipForwardedPresentation();
+            }
+            var schedule = session.Rules.Schedules[day];
+            int frames = 0;
+            void Frame()
+            {
+                if (!Exists(nameof(StarScheduleUI)))
+                    return;
+                frames++;
+                check(day);
+            }
+            yield return EachFrame(PlayStep(session, MergeCommand.RecordSchedulePhoto(day, schedule.Choices[0],
+                PhotoInk(schedule))), Frame);
+            yield return EachFrame(WaitForSettlement(), Frame);
+            Assert.That(frames, Is.GreaterThan(10), $"第 {day} 天逐帧核对过窗口");
+            settled(day);
+        }
+    }
+
+    // 各天标题的描边色（策划版 index.html 里前四天的演出脚本、performance.js 的 header）：演出途中经过的、结算的。
+    private static readonly int[][] ShowTitleEdges =
+        { new[] { 0x361448, 0x542c92 }, new[] { 0x71412e, 0x71432c }, new[] { 0x6e314c, 0x6f3553 }, new[] { 0x154652, 0x17515f, 0x103941 },
+            new[] { 0x482043 }, new[] { 0x482043 } };
+    private static readonly int[] ResultTitleEdges = { 0x361448, 0x3e503c, 0x70234e, 0x123942, 0x482043, 0x482043 };
+
+    /// <summary>
+    /// 六天的跳过按钮都是策划版的深色圆角底框加双箭头，点击范围比原来大（#563）；标题的描边、渐变和投影照各天策划版：
+    /// 第 5、6 天是白到浅橙渐变加投影，前四天是各自的底色描边，只有首演片名和第 2 天结算带渐变。
+    /// </summary>
+    [UnityTest]
+    public IEnumerator StarScheduleSkipAndTitlesFollowThePlanner() => Run(SkipAndTitleSteps());
+
+    private static IEnumerator SkipAndTitleSteps()
+    {
+        yield return LoadLogin();
+        yield return OnStarBoard(null, session => FastForwardTo(session, 1, ForwardStop.AllOrders), session =>
+        {
+            var missing = new HashSet<int>();
+            int today = 0;
+            bool skip = false;
+            return PlayShows(session, day =>
+            {
+                if (today != day)
+                {
+                    today = day;
+                    skip = false;
+                    missing.UnionWith(ShowTitleEdges[day - 1]);
+                }
+                missing.ExceptWith(TitleColors().Select(Hex));
+                if (skip || !Exists("m_btnStarSkip"))
+                    return;
+                skip = true;
+                AssertSkipButton($"第 {day} 天");
+            }, day =>
+            {
+                Assert.That(missing.Select(edge => edge.ToString("X6")), Is.Empty, $"第 {day} 天演出标题没用上的描边色");
+                Assert.That(skip, Is.True, $"第 {day} 天有跳过按钮");
+                AssertResultTitle(day);
+            });
+        });
+    }
+
+    private static int Hex(Color32 color) => color.r << 16 | color.g << 8 | color.b;
+
+    private static Color32[] TitleColors()
+    {
+        var mesh = Exists("m_textSceneTitle") ? Find("m_textSceneTitle").GetComponent<CanvasRenderer>().GetMesh() : null;
+        return mesh == null ? Array.Empty<Color32>() : mesh.colors32;
+    }
+
+    private static void AssertSkipButton(string at)
+    {
+        AssertDesignPoint("m_btnStarSkip", new Vector2(915, 116), at);
+        Assert.That(((RectTransform)Find("m_btnStarSkip").transform).rect.size, Is.EqualTo(new Vector2(270, 142)), $"{at}：跳过的点击范围");
+        var plate = Find("m_rectSkipPlate").GetComponent<CanvasRenderer>().GetMesh();
+        // 234×104 的底框连同 3 像素描边和外侧渐隐。
+        Assert.That(new[] { plate.bounds.size.x, plate.bounds.size.y }, Is.EqualTo(new[] { 238f, 108f }).Within(1.1f), $"{at}：跳过的底框");
+        Assert.That(plate.colors32.Select(Hex).Distinct(), Is.EquivalentTo(new[] { 0x211431, 0xfff4dc, 0xffe7aa }), $"{at}：底色、描边和双箭头");
+        AssertDesignPoint("m_textStarSkip", new Vector2(888, 116), at);
+        Assert.That(Shown("m_textStarSkip"), Is.EqualTo(G.R(51000604)), $"{at}：跳过的文字");
+    }
+
+    private static void AssertResultTitle(int day)
+    {
+        string at = $"第 {day} 天结算标题";
+        var mesh = Find("m_textSceneTitle").GetComponent<CanvasRenderer>().GetMesh();
+        var colors = mesh.colors32;
+        var vertices = mesh.vertices;
+        int edge = ResultTitleEdges[day - 1];
+        Assert.That(colors.Select(Hex), Has.Member(edge), $"{at}：描边色");
+        Assert.That(Find("m_textSceneTitle").GetComponent<Outline>().enabled, Is.False, $"{at}：不再叠原来的描边");
+        const int shadow = 0x1d0a33;
+        Assert.That(colors.Select(Hex).Contains(shadow), Is.EqualTo(day >= 5), $"{at}：投影");
+        var fill = Enumerable.Range(0, colors.Length).Where(i => Hex(colors[i]) != edge && Hex(colors[i]) != shadow).ToArray();
+        var top = colors[fill.OrderByDescending(i => vertices[i].y).First()];
+        var bottom = colors[fill.OrderBy(i => vertices[i].y).First()];
+        if (day is 2 or 5 or 6)
+        {
+            Assert.That(top.b, Is.GreaterThan(bottom.b + 30), $"{at}：从白到浅橙");
+            Assert.That(top.r, Is.EqualTo(255), $"{at}：从白到浅橙");
+        }
+        else
+            Assert.That(fill.Select(i => Hex(colors[i])).Distinct().Count(), Is.EqualTo(1), $"{at}：单色");
     }
 
     /// <summary>第 1 天缺底图：<paramref name="settling"/> 为假时缺开场背景，为真时缺结算照片的底片（领取按钮点不了）。</summary>

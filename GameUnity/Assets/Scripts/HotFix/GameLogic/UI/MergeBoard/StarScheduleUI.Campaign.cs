@@ -98,7 +98,8 @@ namespace GameLogic
                 case Stage.Shop: FrameImage(m_imgScene, 540, 1200, 4800 + 180 * progress); break;
                 case Stage.Reveal:
                     FrameImage(m_imgScene, 546 - 16*progress, 1194 + 53*progress, 1114 + 78*progress);
-                    bool talking = t >= 1.26f;
+                    bool talking = t >= StarLights.REVEAL_TALK;
+                    if (talking == m_title.enabled) StyleTitles();
                     m_textSceneTitle.text = talking ? ShotText(m_current.LaterTitleTextId) : G.R(m_row.TitleTextId);
                     m_textSceneTitle.rectTransform.anchoredPosition = talking ? new Vector2(-110,982) : Vector2.up * 950;
                     m_textSceneTitle.resizeTextMaxSize = talking ? 46 : 92;
