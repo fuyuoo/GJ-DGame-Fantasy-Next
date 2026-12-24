@@ -112,6 +112,7 @@ Player 使用明确工作目录，macOS 使用 `.app` 路径：
 
 Android 包在 MuMu 模拟器上验收（#288、#289）：
 
+- **现成脚本**：先 `. Tools/MuMu/mumu.sh`，用里面的启动、截图、断网、存档备份与还原、脱敏取日志、代输口令和 `frames`（某个操作的最长停顿）；性能记录用 `Tools/MuMu/perf.sh`，改前改后各跑 3 次取中位，只跑一次分不清波动和变慢（#530）。下面各条是脚本没覆盖时的手工做法。
 - **入口**：`"/c/Program Files/Netease/MuMu/nx_main/MuMuManager.exe"`。`info -v all` 查实例号与名称；`sh -v <实例> -c "<命令>"` 以 root 走宿主通道，不依赖模拟器网络，Git Bash 里外包 `timeout 60`。adb 不在 PATH，用同目录的 `adb.exe`。
 - **`sh -c` 传参**：中文参数、引号和 `logcat -s` 这类过滤会被吃掉；复杂命令写成共享目录里的脚本再执行，日志用 `logcat -d | grep Unity`。
 - **adb 连接**：首次 `adb connect` 显示 offline、关飞行模式后，都先 `adb disconnect` 再 `connect`；重连后首条命令（如 `force-stop`）回 `error: closed` 时核对后重发。
