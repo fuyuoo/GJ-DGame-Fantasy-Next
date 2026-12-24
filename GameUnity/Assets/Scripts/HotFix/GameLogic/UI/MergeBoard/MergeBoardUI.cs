@@ -168,7 +168,7 @@ namespace GameLogic
 
         private void OpenShop()
         {
-            if (m_shop != null)
+            if (m_shop != null || !m_viewLogic.CanOpenPanels)
                 return;
 
             MergeSounds.PlayUI(SOUND_SHOP_OPEN);
@@ -287,7 +287,11 @@ namespace GameLogic
             m_sceneryArt = null;
         }
 
-        private partial void OnClickBagBtn() => GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_backpackData);
+        private partial void OnClickBagBtn()
+        {
+            if (m_viewLogic.CanOpenPanels)
+                GameModule.UIModule.ShowWindow<MergeBackpackUI>(m_backpackData);
+        }
 
         private partial void OnClickRetryBtn() => m_viewLogic.Retry();
 
@@ -521,6 +525,9 @@ namespace GameLogic
 
         void IMergeBoardView.Play(MergeEvent item, MergeCommand command, Action land, Action<bool> complete,
             CancellationToken token) => PlayEvent(item, command, land, complete, token).Forget();
+
+        // 目前没有指令用整段表现。道具（#579）、应援（#588）、升级派对（#595）在这里按指令或事件给出。
+        IMergeStage IMergeBoardView.StageOf(MergeCommitted commit) => null;
 
         // 表现抛出的异常照旧交给 UniTask 记录，先报“出错”让队列落地剩余事件、解锁格子。
         // 兜底落地本身再出错时只记录后一个异常，原始表现异常不再出现在日志里。

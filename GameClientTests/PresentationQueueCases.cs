@@ -316,7 +316,7 @@ internal static class PresentationQueueCases
                 FailNextLanding = false;
                 throw new ProbeFailure("落地");
             }
-        }, () =>
+        }, _ => { }, () =>
         {
             Refreshes++;
             if (FailNextRefresh)

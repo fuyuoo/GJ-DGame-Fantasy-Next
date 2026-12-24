@@ -54,26 +54,38 @@ namespace GameLogic
         }
 
         /// <summary>
-        /// 把事件改变的格子显示成该指令生效后的样子；<paramref name="spawnedLater"/> 里的格子由同一指令后面的生成事件填上，
-        /// 在那之前显示为空格（例如合成掉落落在腾空的源格）。
+        /// 把事件改变的格子显示成该指令生效后的样子；<paramref name="unsettled"/> 里的格子同一指令还有没落地的事件要改，
+        /// 这里不动，由 <see cref="Show"/> 给出中间内容。
         /// </summary>
-        public void ShowCells(IMergeQuery after, MergeEvent item, IReadOnlyCollection<int> spawnedLater = null)
+        public void ShowCells(IMergeQuery after, MergeEvent item, IReadOnlyCollection<int> unsettled = null)
         {
             foreach (int cell in MergePresentationQueue.ChangedCells(item))
             {
-                bool empty = spawnedLater != null && spawnedLater.Contains(cell);
-                Pieces[cell] = empty ? 0 : after.Cells[cell];
-                States[cell] = empty ? CellState.Empty : after.States[cell];
-                // 选中的棋子被这条事件拿走（例如订单交付扣除）：取消选中。
-                if (cell == Selected && States[cell] == CellState.Empty)
-                    Selected = -1;
+                if (unsettled == null || !unsettled.Contains(cell))
+                    ShowCell(cell, after.Cells[cell], after.States[cell]);
             }
         }
 
-        /// <summary>一条事件落地后显示它的结果：格子（<paramref name="spawnedLater"/> 见 <see cref="ShowCells"/>）、订单完成、可领取、换天和全部完成。</summary>
-        public void Land(IMergeQuery after, MergeEvent item, MergeRules rules, IReadOnlyCollection<int> spawnedLater)
+        /// <summary>显示中间棋盘。</summary>
+        public void Show(IReadOnlyList<MergeStageCell> board)
         {
-            ShowCells(after, item, spawnedLater);
+            foreach (var item in board)
+                ShowCell(item.Cell, item.Piece, item.State);
+        }
+
+        private void ShowCell(int cell, int piece, CellState state)
+        {
+            Pieces[cell] = piece;
+            States[cell] = state;
+            // 选中的棋子被拿走（例如订单交付扣除）：取消选中。
+            if (cell == Selected && state == CellState.Empty)
+                Selected = -1;
+        }
+
+        /// <summary>一条事件落地后显示它的结果：格子（<paramref name="unsettled"/> 见 <see cref="ShowCells"/>）、订单完成、可领取、换天和全部完成。</summary>
+        public void Land(IMergeQuery after, MergeEvent item, MergeRules rules, IReadOnlyCollection<int> unsettled)
+        {
+            ShowCells(after, item, unsettled);
             if (item.Kind == MergeEventKind.OrderDelivered)
                 Done[item.OrderIndex] = true;
             else if (item.Kind == MergeEventKind.DayRewardReady)

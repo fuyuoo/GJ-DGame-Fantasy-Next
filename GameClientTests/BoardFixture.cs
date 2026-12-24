@@ -162,12 +162,13 @@ internal sealed class FakeSession(MergeRules rules, long openingTime) : IMergeBo
     /// <summary>提交回调之后、紧跟的变化通知之前执行，用来摆出这期间会话状态变了的情形。</summary>
     public Action? BeforeChanged { get; set; }
 
-    /// <summary>提交一条必须被接受的指令但不通知界面逻辑：逻辑状态已变、界面显示的还是之前的值。</summary>
-    public void SubmitUnseen(MergeCommand command)
+    /// <summary>提交一条必须被接受的指令但不通知界面逻辑：逻辑状态已变、界面显示的还是之前的值。返回它的事件。</summary>
+    public MergeEvent[] SubmitUnseen(MergeCommand command)
     {
         var outcome = Game.Submit(command, _sequence + 1, LogicalTime, allowGm: true);
         Check.True(outcome.Accepted, $"不通知界面的 {command.Kind} 被接受（实际 {outcome.Rejection}）");
         _sequence++;
+        return outcome.Events;
     }
 
     /// <summary>同 GM 会话读档或成功清档，复用会话和界面，开启新的试玩。</summary>
@@ -243,6 +244,11 @@ internal sealed class FakeView : IMergeBoardView
         else if (LandsOnStart && item.Kind is MergeEventKind.PiecesMerged or MergeEventKind.PieceDelivered)
             play.Land();
     }
+
+    /// <summary>给出的整段表现，由用例设置；默认没有。</summary>
+    public IMergeStage? Stage { get; set; }
+
+    public IMergeStage StageOf(MergeCommitted commit) => Stage;
 
     /// <summary>收到的起飞与合成反馈，按收到的顺序；每条带收到时已开始的表现条数（反馈先于它那条表现）。</summary>
     public List<(MergeFeedback Feedback, int PlaysBefore)> Feedbacks { get; } = [];
