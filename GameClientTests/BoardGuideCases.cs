@@ -3,7 +3,7 @@ using GameLogic;
 using static ControlledRules;
 
 /// <summary>
-/// 棋盘引导（spec #570、票 #573、#574）：按棋盘状态给出“当前这句”，开局教学只接受教学的一对，记录按账号隔离。
+/// 棋盘引导（spec #570、票 #573～#575）：按棋盘状态给出“当前这句”和手指提示，开局教学只接受教学的一对，记录按账号隔离。
 /// 用例只经界面逻辑断言现在显示哪一句（编号、文本 ID、高亮目标）和提交了哪些指令；配置是受控值。
 /// 对应关系：开局三步 61→62→63，手提衣箱 64（手动发射器，产出 5），帽子 5（合成 6）和 1（合成 2）；
 /// 第 2 天见 <see cref="SecondDayGuide"/>，化妆品见 <see cref="Parameters"/>。
@@ -34,7 +34,16 @@ internal static class BoardGuideCases
         (nameof(BoardGuideTeachesTheBagOnceWhenFull), BoardGuideTeachesTheBagOnceWhenFull),
         (nameof(BoardGuideBagWaitsForIdleOrRejection), BoardGuideBagWaitsForIdleOrRejection),
         (nameof(BoardGuideLaterDaysKeepThePriority), BoardGuideLaterDaysKeepThePriority),
-        (nameof(BoardGuideRemembersOnlyCommittedDeeds), BoardGuideRemembersOnlyCommittedDeeds)
+        (nameof(BoardGuideRemembersOnlyCommittedDeeds), BoardGuideRemembersOnlyCommittedDeeds),
+        (nameof(BoardGuideEmitterHandWaitsLongerEachTime), BoardGuideEmitterHandWaitsLongerEachTime),
+        (nameof(BoardGuideEmitterHandKeepsWaitingThroughOtherMoves), BoardGuideEmitterHandKeepsWaitingThroughOtherMoves),
+        (nameof(BoardGuideEmitterHandPicksTheFirstUnfinishedOrder), BoardGuideEmitterHandPicksTheFirstUnfinishedOrder),
+        (nameof(BoardGuideEmitterHandNeedsStaminaSpaceAndAnEarlyDay), BoardGuideEmitterHandNeedsStaminaSpaceAndAnEarlyDay),
+        (nameof(BoardGuideDepotHandWaitsForIdle), BoardGuideDepotHandWaitsForIdle),
+        (nameof(BoardGuideHandsJoinOnlyTheirOwnLesson), BoardGuideHandsJoinOnlyTheirOwnLesson),
+        (nameof(BoardGuideEmitterHandComesBeforeTheDepot), BoardGuideEmitterHandComesBeforeTheDepot),
+        (nameof(BoardGuideHandCountStaysWithTheDayAndAccount), BoardGuideHandCountStaysWithTheDayAndAccount),
+        (nameof(BoardGuideHandsLeaveAttractsPlaying), BoardGuideHandsLeaveAttractsPlaying)
     ];
 
     private const int Low = PrerequisiteLow, Middle = PrerequisiteLow + 1, High = PrerequisiteLow + 2;
@@ -507,7 +516,7 @@ internal static class BoardGuideCases
             return board.Session.Submitted.ToArray();
         }
 
-        var guided = Play(Guide());
+        var guided = Play(HandGuide());
         Check.Sequence(Play(null), guided, "引导开和关提交的指令与结果");
         Check.True(guided.Any(item => item.Item1.Kind == MergeCommandType.DeliverOrder && item.Item2 == MergeRejection.None),
             "这串操作走到了交单");
@@ -875,6 +884,353 @@ internal static class BoardGuideCases
         board.Session.NeedsReplay = false;
         board.Session.Restore(board.Session.Game);
         Check.True(Has(MergeGuideFact.UsedMakeupPouch), "没有丢弃操作的恢复不撤回");
+    }
+
+    private const float DepotIdleSeconds = 2;
+
+    /// <summary>开着手指提示的引导：默认发射器等 1、2、3 秒，临时奖励仓停手 2 秒，开放到第 2 天。</summary>
+    private static MergeGuideWatch HandGuide(FakeStorage? storage = null, int lastDay = 2, params float[] waits)
+    {
+        var parameters = Parameters();
+        parameters.HandLastDay = lastDay;
+        parameters.EmitterHandWaitSeconds = waits.Length > 0 ? waits : [1, 2, 3];
+        parameters.DepotHandIdleSeconds = DepotIdleSeconds;
+        return Guide(parameters, storage ?? new FakeStorage());
+    }
+
+    /// <summary>三天，每天依次两单：要 <paramref name="first"/>、要一件 2（发射器 20 造）。</summary>
+    private static MergeRules HandRules(string cells, PieceCount[] first, int stamina = StaminaMax)
+    {
+        MergeOrder[] orders = Enumerable.Range(1, 6).Select(id =>
+            new MergeOrder(100 + id, id % 2 == 1 ? first : [new(Merged, 1)], [Gold(1)])).ToArray();
+        return Build(5, cells, Settings(initialStamina: stamina), emitterLayers: 5, orders: orders,
+            days: [new(1, [Gold(1)], [101, 102]), new(2, [Gold(1)], [103, 104]), new(3, [], [105, 106])]);
+    }
+
+    /// <summary>发射器 20 在格 0 的棋盘，第一单要一件 3；格 1、3 是能合的一对普通棋子，没有别的引导。</summary>
+    private static MergeRules OneEmitter() => HandRules("20N 7N 9N 7N 0E 0E 0E 0E 0E 0E", [new(3, 1)]);
+
+    private static Board WithHands(MergeRules rules, MergeGuideWatch? guide = null)
+    {
+        var board = new Board(rules, guide: guide ?? HandGuide());
+        board.Tick();
+        return board;
+    }
+
+    /// <summary>现在手指指着什么，没有手指为空。</summary>
+    private static (MergeGuideTargetKind, int)? HandOf(Board board) =>
+        board.Logic.GuideLine?.Hand is { } hand ? (hand.Kind, hand.Id) : null;
+
+    /// <summary>只有手指，没有对白、高亮和箭头。</summary>
+    private static void AssertOnlyHand(Board board, MergeGuideTarget target, string what)
+    {
+        Check.Equal<(MergeGuideTargetKind, int)?>((target.Kind, target.Id), HandOf(board), $"{what}：手指目标");
+        var line = board.Logic.GuideLine;
+        Check.True(line.Text == null && line.Lead == null && line.Focus.Count == 0 && !line.Arrow, $"{what}：只有手指");
+    }
+
+    private static void AssertNoHand(Board board, string what) => Check.Equal(null, HandOf(board), $"{what}：没有手指");
+
+    /// <summary>再过几秒手指出现。</summary>
+    private static float SecondsToHand(Board board, string what)
+    {
+        for (int steps = 1; steps <= 40; steps++)
+        {
+            board.Tick(1, Step);
+            if (HandOf(board) != null)
+                return steps * Step;
+        }
+        throw new CheckFailed($"{what}：手指一直没有出现");
+    }
+
+    /// <summary>点一下发射器所在格但不生产：先选中别的格。</summary>
+    private static void TapEmitterOnly(Board board, int emitter, int other)
+    {
+        board.Logic.Tap(other);
+        board.Logic.Tap(emitter);
+    }
+
+    /// <summary>
+    /// 等待按次循环（1、2、3、1 秒），点发射器（选中或生产）后重新计时；手指没真正出现过不算一次；换天从头。
+    /// </summary>
+    private static void BoardGuideEmitterHandWaitsLongerEachTime()
+    {
+        var storage = new FakeStorage();
+        var board = WithHands(OneEmitter(), HandGuide(storage));
+        foreach (float expected in new[] { 1f, 2f, 3f, 1f })
+        {
+            Check.Equal(expected, SecondsToHand(board, $"等 {expected} 秒"), "这次的等待");
+            AssertOnlyHand(board, Cell(0), $"等 {expected} 秒");
+            board.Logic.OnGuideHandShown();
+            board.Logic.OnGuideHandShown();
+            TapEmitterOnly(board, 0, 1);
+            AssertSilent(board, "点了发射器");
+        }
+
+        Check.Equal(2f, SecondsToHand(board, "第五次"), "第五次的等待");
+        TapEmitterOnly(board, 0, 1);
+        Check.Equal(2f, SecondsToHand(board, "没告知出现"), "上一次没真正出现，不计次");
+        board.Logic.OnGuideHandShown();
+        Produce(board, 0);
+        Check.Equal(3f, SecondsToHand(board, "生产之后"), "生产后重新计时");
+
+        var next = OnDay(2, OneEmitter(), HandGuide(storage));
+        Check.Equal(1f, SecondsToHand(next, "第 2 天"), "换天从头");
+    }
+
+    /// <summary>
+    /// 按下、选中、合成普通棋子只暂时藏起手指，不重新等、不多计次，等待中途也照常走；按在别处同样立刻藏起。
+    /// 弹窗、切到后台、快照恢复后从头等。
+    /// </summary>
+    private static void BoardGuideEmitterHandKeepsWaitingThroughOtherMoves()
+    {
+        var storage = new FakeStorage();
+        var board = WithHands(OneEmitter(), HandGuide(storage, waits: [2, 4]));
+        board.Tick(2, Step);
+        board.Logic.OnCellPressed();
+        board.Logic.Tap(1);
+        board.Tick(1, Step);
+        board.Logic.OnGestureEnded();
+        AssertNoHand(board, "还没到时间");
+        board.Tick(1, Step);
+        AssertOnlyHand(board, Cell(0), "中途操作普通棋子不重新等");
+        board.Logic.OnGuideHandShown();
+
+        board.Logic.OnCellPressed();
+        AssertSilent(board, "按下棋盘格立刻藏起");
+        board.Tick(4, Step);
+        AssertSilent(board, "按着");
+        board.Logic.OnGestureEnded();
+        board.Logic.Drag(1, 3);
+        board.Tick();
+        AssertSilent(board, "合成表现播放中");
+        board.View.CompleteAll();
+        board.Tick();
+        AssertOnlyHand(board, Cell(0), "合成普通棋子之后");
+        board.Logic.SetPointerDown(true);
+        AssertSilent(board, "按下别处立刻藏起");
+        board.Tick();
+        AssertSilent(board, "按着别处");
+        board.Logic.SetPointerDown(false);
+        board.Tick();
+        AssertOnlyHand(board, Cell(0), "抬起后");
+        board.Logic.OnGuideHandShown();
+        Check.Equal(1, MergeGuideRecords.Offline(storage).HandCount(1), "只算一次");
+
+        void AssertRestarts(string what, Action interrupt)
+        {
+            interrupt();
+            board.Tick();
+            AssertNoHand(board, what);
+            Check.Equal(4f, SecondsToHand(board, what), $"{what}后从头等");
+        }
+
+        AssertRestarts("弹窗", () => { board.OverlayOpen = true; board.Tick(); board.OverlayOpen = false; });
+        AssertRestarts("切到后台", () => { board.Logic.SetForeground(false); board.Logic.SetForeground(true); });
+        AssertRestarts("快照恢复", () => board.Session.Restore(board.Session.Game));
+    }
+
+    /// <summary>
+    /// 只看第一张没备齐的订单：跳过备齐的，按需求顺序取第一项造得出来的，等级高的发射器优先，充能中、盖着、自动的不算；
+    /// 那张订单造不出来时不指向后面订单的发射器。
+    /// </summary>
+    private static void BoardGuideEmitterHandPicksTheFirstUnfinishedOrder()
+    {
+        PieceCount[] bag = [new(StageProductTop, 1)], hat = [new(6, 1)], none = [new(8, 1)];
+        void AssertPicks(string cells, PieceCount[] first, int expected, string what)
+        {
+            var board = WithHands(HandRules(cells, first));
+            SecondsToHand(board, what);
+            AssertOnlyHand(board, Cell(expected), what);
+        }
+
+        AssertPicks("65N 20N 66N 66N 0E", bag, 2, "等级高的优先，同级取靠前的");
+        AssertPicks("65N 20N 66H 0E 0E", bag, 0, "盖着的不算");
+        AssertPicks("66N 20N 0E 0E 0E", [new(8, 1), new(Merged, 1)], 1, "第一项造不出来看下一项");
+        AssertPicks("65N 66N 6N 0E 0E", [new(6, 1), new(StageProductTop, 1)], 1, "已经够了的一项不看");
+
+        // 第 1、2 天有可交付订单时先教交付（G5），所以在第 3 天看。
+        var ready = OnDay(3, HandRules("66N 20N 71N 0E 0E", bag), HandGuide(lastDay: 3));
+        SecondsToHand(ready, "第一单备齐后");
+        AssertOnlyHand(ready, Cell(1), "第一单备齐后看第二单");
+
+        foreach (var (cells, first, what) in new[]
+                 {
+                     ("20N 0E 0E 0E 0E", none, "第一单没有能造的发射器"), ("20N 64N 0E 0E 0E", bag, "同链但造不出来"),
+                     ("20N 30N 0E 0E 0E", hat, "自动发射器")
+                 })
+        {
+            var board = WithHands(HandRules(cells, first));
+            board.Tick(20, Step);
+            AssertNoHand(board, what);
+        }
+
+        var charging = WithHands(HandRules("65N 66N 0E 0E 0E 0E 0E 0E 0E 0E", [new(StageProductTop, 3)]));
+        charging.ProduceTwice(1);
+        charging.View.CompleteAll();
+        SecondsToHand(charging, "充能中");
+        AssertOnlyHand(charging, Cell(0), "等级高的在充能时指向低一级的");
+    }
+
+    /// <summary>没有体力、没有空格、过了最后开放日时不出现；最后一天还出现。</summary>
+    private static void BoardGuideEmitterHandNeedsStaminaSpaceAndAnEarlyDay()
+    {
+        PieceCount[] need = [new(Merged, 2)];
+        void AssertNever(Board board, string what)
+        {
+            board.Tick(20, Step);
+            AssertNoHand(board, what);
+        }
+
+        AssertNever(WithHands(HandRules("20N 7N 0E 0E 0E", need, stamina: 0)), "没有体力");
+        AssertNever(WithHands(HandRules("20N 7N 9N 12N 40N", need)), "没有空格");
+        AssertNever(OnDay(3, OneEmitter(), HandGuide(lastDay: 2)), "过了最后开放日");
+        var last = OnDay(2, OneEmitter(), HandGuide(lastDay: 2));
+        SecondsToHand(last, "最后开放日");
+        AssertOnlyHand(last, Cell(0), "最后开放日");
+
+        var closed = OnDay(3, OneEmitter(), HandGuide(lastDay: 2));
+        StoreReward(closed, Other);
+        closed.Logic.SetDepotVisible(true);
+        AssertNever(closed, "过了最后开放日，临时奖励仓也不出现");
+    }
+
+    /// <summary>临时奖励仓里有东西、没有可用发射器的棋盘，入口完整可见。</summary>
+    private static Board WithReward(string cells = "7N 9N 0E 0E 0E", int piece = Replacement)
+    {
+        var board = WithHands(HandRules(cells, [new(8, 1)]));
+        StoreReward(board, piece);
+        board.Logic.SetDepotVisible(true);
+        return board;
+    }
+
+    /// <summary>停手满配置的秒数才出现，按下立刻藏起并重新等；入口没完整露出、仓空、满盘、有别的引导时不出现。</summary>
+    private static void BoardGuideDepotHandWaitsForIdle()
+    {
+        var board = WithReward();
+        Check.Equal(DepotIdleSeconds, SecondsToHand(board, "停手"), "停手的秒数");
+        AssertOnlyHand(board, Depot, "停手够久");
+        board.Logic.SetPointerDown(true);
+        AssertSilent(board, "按下立刻藏起");
+        board.Tick(10, Step);
+        AssertSilent(board, "按着不算停手");
+        board.Logic.SetPointerDown(false);
+        Check.Equal(DepotIdleSeconds, SecondsToHand(board, "抬起后"), "抬起后重新等");
+
+        board.Logic.SetDepotVisible(false);
+        board.Tick();
+        AssertSilent(board, "入口没完整露出");
+        board.Logic.SetDepotVisible(true);
+        board.Tick();
+        AssertOnlyHand(board, Depot, "重新完整露出");
+        board.Logic.ClaimReward();
+        board.View.CompleteAll();
+        board.Tick(10, Step);
+        AssertSilent(board, "仓空了");
+
+        var untold = WithHands(HandRules("7N 9N 0E 0E 0E", [new(8, 1)]));
+        StoreReward(untold, Replacement);
+        untold.Tick(10, Step);
+        AssertSilent(untold, "画面没告知入口可见");
+
+        var full = WithReward("7N 9N 12N 40N 41N");
+        full.Tick(10, Step);
+        AssertNoHand(full, "满盘");
+        var taught = WithReward("5N 5N 0E 0E 0E");
+        taught.Tick(10, Step);
+        AssertSays(taught, "G8", 51000517, 51000518, "有别的引导", Cell(0), Cell(1));
+    }
+
+    /// <summary>
+    /// 教点衣箱的 G9、G10 和取奖励的 G12 显示时，手指加在同一句上，身份不变；手指该指的发射器不是教的那台时不出现。
+    /// </summary>
+    private static void BoardGuideHandsJoinOnlyTheirOwnLesson()
+    {
+        void AssertJoins(Board board, string number, MergeGuideTarget target)
+        {
+            string key = board.Logic.GuideLine.Key, text = board.Logic.GuideLine.Text;
+            AssertNoHand(board, $"{number} 刚出现");
+            SecondsToHand(board, number);
+            Check.Equal(number, key.Split(':')[0], "编号");
+            Check.Equal<(MergeGuideTargetKind, int)?>((target.Kind, target.Id), HandOf(board), $"{number}：手指目标");
+            Check.Equal(key, board.Logic.GuideLine.Key, $"{number}：还是同一句");
+            Check.Equal(text, board.Logic.GuideLine.Text, $"{number}：对白还在");
+            board.Logic.OnCellPressed();
+            Check.Equal(key, board.Logic.GuideLine.Key, $"{number}：按下后对白还在");
+            AssertNoHand(board, $"{number}：按下");
+        }
+
+        PieceCount[] hat = [new(6, 1)], bag = [new(StageProductTop, 1)];
+        AssertJoins(WithHands(HandRules("7N 64N 0E 0E 0E", hat)), "G9", Cell(1));
+        AssertJoins(OnDay(2, HandRules("7N 66N 0E 0E 0E", bag), HandGuide()), "G10", Cell(1));
+        var depot = OnDay(2, HandRules("7N 9N 0E 0E 0E", bag), HandGuide());
+        StoreReward(depot, High);
+        depot.Logic.SetDepotVisible(true);
+        AssertJoins(depot, "G12", Depot);
+
+        var other = WithHands(HandRules("64N 65N 0E 0E 0E", hat));
+        other.Tick(20, Step);
+        AssertSays(other, "G9", 51000520, 51000521, "该用的是另一台", Cell(0));
+    }
+
+    /// <summary>两种同时成立时显示发射器；临时奖励仓的手指不算发射器的次数。</summary>
+    private static void BoardGuideEmitterHandComesBeforeTheDepot()
+    {
+        var storage = new FakeStorage();
+        var board = WithHands(OneEmitter(), HandGuide(storage, waits: [3, 5]));
+        StoreReward(board, Replacement);
+        board.Logic.SetDepotVisible(true);
+        Check.Equal(DepotIdleSeconds, SecondsToHand(board, "先到临时奖励仓"), "临时奖励仓先等够");
+        AssertOnlyHand(board, Depot, "发射器还没等够");
+        board.Logic.OnGuideHandShown();
+        Check.Equal(0, MergeGuideRecords.Offline(storage).HandCount(1), "临时奖励仓不计次");
+        board.Tick(2, Step);
+        AssertOnlyHand(board, Cell(0), "发射器等够后换成它");
+        board.Logic.OnGuideHandShown();
+        Check.Equal(1, MergeGuideRecords.Offline(storage).HandCount(1), "发射器计次");
+        TapEmitterOnly(board, 0, 1);
+        board.Tick(1, Step);
+        AssertOnlyHand(board, Depot, "点过发射器，停手已够久");
+    }
+
+    /// <summary>当天次数按账号存本机，重新打开后接着算；清空离线记录后从头。</summary>
+    private static void BoardGuideHandCountStaysWithTheDayAndAccount()
+    {
+        var storage = new FakeStorage();
+        var first = WithHands(OneEmitter(), HandGuide(storage));
+        SecondsToHand(first, "第一次");
+        first.Logic.OnGuideHandShown();
+        Check.Equal(2f, SecondsToHand(WithHands(OneEmitter(), HandGuide(storage)), "重新打开"), "重新打开后接着算");
+
+        var account = MergeGuideRecords.Online(storage, 1, 7);
+        Check.Equal(0, account.HandCount(1), "离线的次数不算到账号上");
+        account.CountHand(3);
+        account.CountHand(3);
+        Check.Equal(2, MergeGuideRecords.Online(storage, 1, 7).HandCount(3), "账号自己的次数");
+        Check.Equal(0, account.HandCount(4), "换天从 0 起");
+        account.CountHand(4);
+        Check.Equal(1, MergeGuideRecords.Online(storage, 1, 7).HandCount(4), "新一天的次数");
+
+        MergeGuideRecords.Offline(storage).Clear();
+        Check.Equal(0, MergeGuideRecords.Offline(storage).HandCount(1), "清空离线记录");
+        Check.Equal(1, MergeGuideRecords.Online(storage, 1, 7).HandCount(4), "不影响账号");
+    }
+
+    /// <summary>只有手指时合成吸引照常轮播；手指加在对白上时仍按对白停播。</summary>
+    private static void BoardGuideHandsLeaveAttractsPlaying()
+    {
+        var board = WithHands(HandRules("20N 7N 7N 0E 0E", [new(Merged, 1)]));
+        SecondsToHand(board, "只有手指");
+        board.AttractInterval = 1;
+        board.Tick(2, 1);
+        AssertOnlyHand(board, Cell(0), "吸引播放时手指还在");
+        Check.Sequence([(1, 2), (1, 2)], board.View.Attracts, "合成吸引照常");
+
+        var taught = WithHands(HandRules("64N 7N 7N 0E 0E", [new(6, 1)]));
+        SecondsToHand(taught, "G9 的手指");
+        taught.AttractInterval = 1;
+        taught.Tick(2, 1);
+        Check.Equal(0, taught.View.Attracts.Count, "对白显示时停播");
     }
 
     /// <summary>

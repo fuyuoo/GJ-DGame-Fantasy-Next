@@ -52,7 +52,15 @@ namespace GameLogic
         public IReadOnlyList<MergeGuideTarget> Focus = Array.Empty<MergeGuideTarget>();
         /// <summary>画从 <c>Focus[0]</c> 指向 <c>Focus[1]</c> 的箭头。</summary>
         public bool Arrow;
-        /// <summary>手指指向的目标，没有手指时为空。</summary>
+        /// <summary>手指指向的目标，没有手指时为空。同一个 Key 期间会出现和消失，画面按最新的这句画。</summary>
         public MergeGuideTarget? Hand = null;
+
+        /// <summary>同一句，加上手指；身份不变。</summary>
+        public MergeGuideLine WithHand(MergeGuideTarget hand)
+        {
+            var line = (MergeGuideLine)MemberwiseClone();
+            line.Hand = hand;
+            return line;
+        }
     }
 }

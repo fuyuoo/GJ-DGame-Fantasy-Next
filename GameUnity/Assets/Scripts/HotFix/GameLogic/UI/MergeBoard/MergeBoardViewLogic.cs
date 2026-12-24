@@ -184,6 +184,8 @@ namespace GameLogic
         private readonly MergeGuideWatch m_guide;
         // 上一帧宿主没有挡住引导的东西（开局入场、弹窗、全屏窗口、开场视频）。
         private bool m_hostClear;
+        // 画面任意处有手指按着；临时奖励仓入口完整可见。都由画面告知，只给引导用。
+        private bool m_pointerDown, m_depotVisible;
 
         /// <param name="guide">棋盘引导；为空时不启用，操作和表现与没有引导时完全相同。</param>
         public MergeBoardViewLogic(IMergeBoardSession session, IMergeBoardView view, IMergeBoardTexts texts,
@@ -221,10 +223,12 @@ namespace GameLogic
         /// <summary>
         /// 现在要显示的引导，没有时为空：表现播放中、换天过场、开局入场、有弹窗或全屏窗口、页面不在前台时都不显示，结束后恢复。
         /// 界面每帧 <see cref="Tick"/> 之后取一次交给画面部件；同一句的 <see cref="MergeGuideLine.Key"/> 不变。
+        /// 只有手指提示时 <see cref="MergeGuideLine.Text"/> 为空。
         /// </summary>
-        public MergeGuideLine GuideLine => GuideClear ? m_guide?.Line : null;
+        public MergeGuideLine GuideLine => GuideClear && m_queue.Idle ? m_guide?.Line : null;
 
-        private bool GuideClear => Idle && m_hostClear && m_foreground && !m_detail.IsOpen;
+        /// <summary>棋盘可操作，上面没有挡住引导的东西；不管表现有没有播完。</summary>
+        private bool GuideClear => CanInteract && m_hostClear && m_foreground && !m_detail.IsOpen;
 
         /// <summary>按当前逻辑时间整体重算显示参数，并求出下一个时间驱动的变化点。</summary>
         public void Refresh() => Refresh(bagHintPiece: 0);
@@ -410,7 +414,7 @@ namespace GameLogic
         /// 逻辑时间走到新的一秒时只更新体力与货架倒计时和充能遮罩（选中充能中的发射器时连同按剩余时间计价的跳过价格）；
         /// 到达下一个变化点，或会话开始、不再同步得慢时整体重算一次。合成吸引的可播条件成立时累计帧间隔，满 <paramref name="attractCheckInterval"/> 秒检查一次
         /// （见 <see cref="MergeAttractWatch.Check"/>）；不成立时停掉在播的一对并把累计清零，恢复后从零累计。
-        /// 引导指定了一对（开局教学、第 2 天合手提衣箱）时只播那一对，其他引导显示时停播。
+        /// 引导指定了一对（开局教学、第 2 天合手提衣箱）时只播那一对，其他对白显示时停播，只有手指提示时照常。
         /// </summary>
         /// <param name="deltaSeconds">这一帧的间隔（不受时间缩放）。</param>
         /// <param name="attractCheckInterval">合成吸引的检查间隔（秒），由宿主从配置读出。</param>
@@ -432,11 +436,12 @@ namespace GameLogic
                 m_idleSubmitDue = false;
                 SubmitIdleCommands();
             }
-            m_guide?.Tick(deltaSeconds, m_queue.Idle, GuideClear && !m_dragging && !m_pressing, m_session.PendingCount == 0);
+            m_guide?.Tick(deltaSeconds, settled: m_queue.Idle, clear: GuideClear, touching: m_dragging || m_pressing || m_pointerDown,
+                m_depotVisible, synced: m_session.PendingCount == 0);
 
-            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示不指定一对的引导。
+            // 可播条件：棋盘可操作、没有棋子在拖动、没有棋盘格手势在进行、页面在前台、开局入场已结束，没有显示不指定一对的对白；只有手指时照常。
             var taught = m_guide?.AttractPair;
-            if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle && (taught != null || GuideLine == null))
+            if (CanInteract && !m_dragging && !m_pressing && m_foreground && introIdle && (taught != null || GuideLine?.Text == null))
             {
                 if (m_attract.Advance(deltaSeconds, attractCheckInterval))
                 {
@@ -524,6 +529,7 @@ namespace GameLogic
             m_charges.Stop();
             // 被盖住时不再有每帧调用，这里先停。
             m_attract.Interrupt();
+            m_guide?.OnHidden();
         }
 
         /// <summary>
@@ -563,6 +569,27 @@ namespace GameLogic
         {
             m_pressing = false;
             m_attract.Restart();
+        }
+
+        /// <summary>
+        /// 画面任意处按下或全部抬起（含订单栏、按钮；棋盘格另有 <see cref="OnCellPressed"/>，两边都告知也可以）：
+        /// 按下立刻藏起引导的手指并重新计停手。只影响引导。
+        /// </summary>
+        public void SetPointerDown(bool down)
+        {
+            m_pointerDown = down;
+            if (down)
+                m_guide?.OnPressed();
+        }
+
+        /// <summary>临时奖励仓入口现在是否完整可见（订单栏没在滑动、入口没被裁掉）；画面没告知过时按不可见，不出现指向它的手指。</summary>
+        public void SetDepotVisible(bool visible) => m_depotVisible = visible;
+
+        /// <summary>画面上引导的手指真的出现了，发射器手指据此计次；手指还在时重复告知不多算。</summary>
+        public void OnGuideHandShown()
+        {
+            if (GuideLine != null)
+                m_guide.OnHandShown();
         }
 
         /// <summary>商城打开：下一帧判一次空闲提交（货架过期时提交商城结算）。</summary>
@@ -779,9 +806,12 @@ namespace GameLogic
             // 点在有效格上就是一次操作，即使随后的激活因为格子在播放被挡下。
             ClearNotice();
             var now = m_session.Project();
-            if (cell == m_shown.Selected && m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell))
+            var piece = m_shown.ShowsLogic(now, cell) && MergeCellAccess.CanActivate(m_session.Rules, now, cell)
+                ? m_session.Rules.Pieces[now.Cells[cell]] : null;
+            if (piece?.Kind == PieceKind.Emitter)
+                m_guide?.OnEmitterTapped();
+            if (cell == m_shown.Selected && piece != null)
             {
-                var piece = m_session.Rules.Pieces[now.Cells[cell]];
                 Submit(piece.Kind == PieceKind.Resource ? MergeCommand.CollectResource(cell) : MergeCommand.TapEmitter(cell), cell);
                 return true;
             }

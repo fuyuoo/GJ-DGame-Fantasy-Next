@@ -28,10 +28,17 @@ namespace GameLogic
         public float NewBagTipSeconds;
         /// <summary>棋盘满后停手多少秒教用背包。</summary>
         public float BoardFullIdleSeconds;
+        /// <summary>两种手指提示的最后开放日（经营日）。</summary>
+        public int HandLastDay;
+        /// <summary>发射器手指当天第 N 次出现前等多少秒，按顺序循环。</summary>
+        public IReadOnlyList<float> EmitterHandWaitSeconds;
+        /// <summary>停手多少秒后手指指向临时奖励仓。</summary>
+        public float DepotHandIdleSeconds;
     }
 
     /// <summary>
     /// 棋盘引导（spec #570「内容」）：按棋盘状态判断现在该说哪一句，不按固定步骤推进，玩家自己先做了某步就直接到下一句。
+    /// 另给出两种手指提示（spec「手指提示」）：该用的发射器、临时奖励仓，同时成立时取发射器；手指加在当前这句上，没有话说时单独成一句。
     /// 这里只判断“该说什么”和开局限制；现在能不能显示（表现、弹窗、入场）由界面逻辑判断，怎么摆、有没有被收起归画面部件。
     /// 目标在订单栏里时只输出目标，把它滑进视野归画面。
     /// 新增一条内容：写一个返回 <see cref="MergeGuideLine"/> 或空的方法，按优先级接进 <see cref="Choose"/>。
@@ -107,6 +114,19 @@ namespace GameLogic
         private bool m_fullDue;
         // 由还没同步完的操作记下的事，快照丢弃这些操作时撤回。
         private MergeGuideFact m_unsynced;
+        // 不算手指提示时该说的一句。
+        private MergeGuideLine m_said;
+        // 发射器手指该指的格子，条件不成立时为 -1；临时奖励仓手指除停手和入口可见以外的条件是否成立。
+        private int m_handEmitter = -1;
+        private bool m_handDepot;
+        // 发射器手指已等的秒数；等够了；这次出现已计过次。
+        private float m_emitterWait;
+        private bool m_emitterDue, m_emitterCounted;
+        // 上一帧的输入：玩家按着、临时奖励仓入口完整可见。
+        private bool m_touching, m_depotVisible;
+        // 现在给出的手指提示，没有时为空；以及给出它时的那一句。
+        private MergeGuideTarget? m_hand;
+        private MergeGuideLine m_handOn;
 
         public MergeGuideWatch(MergeGuideParameters parameters, MergeGuideRecords records, IMergeBoardTexts texts)
         {
@@ -118,7 +138,7 @@ namespace GameLogic
         /// <summary>这个账号的本机记录。</summary>
         public MergeGuideRecords Records { get; }
 
-        /// <summary>按最新状态该说的一句，没有时为空。不管现在能不能显示。</summary>
+        /// <summary>按最新状态该说的一句，含手指提示；没有时为空。不管现在能不能显示。</summary>
         public MergeGuideLine Line { get; private set; }
 
         /// <summary>
@@ -140,7 +160,12 @@ namespace GameLogic
             m_data = data;
             Opening = m_upgrade = null;
             m_fullDue &= !HasSpace;
-            Line = Choose();
+            m_said = Choose();
+            m_handEmitter = FindHandEmitter();
+            m_handDepot = HandsOpen && HasSpace && data.DepotCount > 0 && LeavesHandTo(new MergeGuideTarget(MergeGuideTargetKind.Depot));
+            if (m_handEmitter < 0)
+                RestartEmitterWait();
+            Point();
         }
 
         /// <summary>没有棋盘状态：什么都不说，也不限制。</summary>
@@ -148,7 +173,18 @@ namespace GameLogic
         {
             m_now = null;
             Opening = m_upgrade = null;
-            Line = null;
+            m_said = null;
+            m_handEmitter = -1;
+            m_handDepot = false;
+            OnHidden();
+        }
+
+        /// <summary>棋盘页被盖住或切到后台，之后不再有每帧调用：停手和手指的等待都从头计。</summary>
+        public void OnHidden()
+        {
+            m_rest = 0;
+            RestartEmitterWait();
+            Point();
         }
 
         /// <summary>换成另一局（快照恢复、读档、清空）：之前的操作引出的提示作废，换上的状态不记任何事。</summary>
@@ -158,6 +194,7 @@ namespace GameLogic
             m_firstOrder.End();
             m_newBag.End();
             m_rest = 0;
+            RestartEmitterWait();
             m_fullDue = false;
             if (discarded)
                 Records.Unmark(m_unsynced);
@@ -218,34 +255,91 @@ namespace GameLogic
             Rejudge();
         }
 
-        /// <summary>玩家按下：重新计停手；新包袋落地后按下，它的提示就结束。</summary>
+        /// <summary>玩家按下：立刻藏起手指，重新计停手；新包袋落地后按下，它的提示就结束。</summary>
         public void OnPressed()
         {
             m_rest = 0;
+            m_touching = true;
+            Point();
             if (!m_newBag.Landed)
                 return;
             m_newBag.End();
             Rejudge();
         }
 
-        /// <summary>每帧推进有时限的提示和停手计时。</summary>
+        /// <summary>玩家点了任意一台发射器（选中或生产）：发射器手指重新计时。</summary>
+        public void OnEmitterTapped()
+        {
+            RestartEmitterWait();
+            Point();
+        }
+
+        /// <summary>画面上手指真的出现了。发射器手指这才算一次；同一次出现重复告知只算一次，别的手指不算。</summary>
+        public void OnHandShown()
+        {
+            if (m_hand is not { Kind: MergeGuideTargetKind.Cell } || m_emitterCounted)
+                return;
+            m_emitterCounted = true;
+            Records.CountHand(m_now.Day);
+        }
+
+        /// <summary>每帧推进有时限的提示、停手计时和手指的等待。</summary>
         /// <param name="settled">表现已播完。</param>
-        /// <param name="resting">玩家停着手：没有按住或拖着，也没有挡住引导的东西。</param>
+        /// <param name="clear">棋盘可操作，没有弹窗、详情页等挡住引导的东西；不管表现有没有播完。</param>
+        /// <param name="touching">玩家按着或拖着。</param>
+        /// <param name="depotVisible">临时奖励仓入口完整可见。</param>
         /// <param name="synced">操作都已同步，没有待确认的。</param>
-        public void Tick(float deltaSeconds, bool settled, bool resting, bool synced)
+        public void Tick(float deltaSeconds, bool settled, bool clear, bool touching, bool depotVisible, bool synced)
         {
             if (synced)
                 m_unsynced = 0;
+            m_touching = touching;
+            m_depotVisible = depotVisible;
             if (m_now == null)
                 return;
 
             float before = m_rest;
-            m_rest = resting ? m_rest + deltaSeconds : 0;
+            m_rest = settled && clear && !touching ? m_rest + deltaSeconds : 0;
             bool due = before < m_parameters.BoardFullIdleSeconds && m_rest >= m_parameters.BoardFullIdleSeconds;
             due |= m_firstOrder.Advance(deltaSeconds, settled);
             due |= m_newBag.Advance(deltaSeconds, settled);
             if (due)
                 Rejudge();
+
+            // 操作普通棋子（按下、表现播放）只是暂时看不见，等待照常走；被弹窗等挡住才从头等。
+            if (!clear)
+                RestartEmitterWait();
+            else if (m_handEmitter >= 0 && !m_emitterDue)
+            {
+                var waits = m_parameters.EmitterHandWaitSeconds;
+                m_emitterWait += deltaSeconds;
+                m_emitterDue = m_emitterWait >= waits[Records.HandCount(m_now.Day) % waits.Count];
+            }
+            Point();
+        }
+
+        private void RestartEmitterWait()
+        {
+            m_emitterWait = 0;
+            m_emitterDue = m_emitterCounted = false;
+        }
+
+        /// <summary>按现在的手指提示给出 <see cref="Line"/>；这句和手指都没变时不换对象。</summary>
+        private void Point()
+        {
+            MergeGuideTarget? hand = null;
+            if (!m_touching && m_emitterDue)
+                hand = new MergeGuideTarget(MergeGuideTargetKind.Cell, m_handEmitter);
+            else if (!m_touching && m_handDepot && m_depotVisible && m_rest >= m_parameters.DepotHandIdleSeconds)
+                hand = new MergeGuideTarget(MergeGuideTargetKind.Depot);
+            if (m_handOn == m_said && m_hand?.Kind == hand?.Kind && m_hand?.Id == hand?.Id)
+                return;
+
+            m_handOn = m_said;
+            m_hand = hand;
+            Line = hand is { } target
+                ? (m_said ?? new MergeGuideLine { Key = $"Hand:{target.Kind}{target.Id}" }).WithHand(target)
+                : m_said;
         }
 
         private void Rejudge()
@@ -454,6 +548,42 @@ namespace GameLogic
                     cheer: false, arrow: false, new MergeGuideTarget(MergeGuideTargetKind.Depot))
                 : null;
 
+        /// <summary>
+        /// 发射器手指指向的格子，没有为 -1：从左数第一张没备齐的订单，按需求顺序取第一项造得出来的，
+        /// 指向能造它的手动发射器，等级高的优先，同级取下标靠前的；那张订单一项都造不出来时不看后面的订单。
+        /// </summary>
+        private int FindHandEmitter()
+        {
+            if (!HandsOpen || !CanAffordProduce)
+                return -1;
+
+            var order = m_data.Orders.Find(item => !item.Ready);
+            for (int i = 0; order != null && i < order.Requirements.Count; i++)
+            {
+                if (order.Owned[i] >= order.Requirements[i].Count)
+                    continue;
+
+                int best = -1;
+                for (int cell = 0; cell < m_now.Cells.Count; cell++)
+                {
+                    if (IsCharged(cell) && m_rules.Pieces[m_now.Cells[cell]] is { Emitter: { Mode: EmitMode.Manual } } piece &&
+                        Makes(piece, order.Requirements[i].PieceId) &&
+                        (best < 0 || piece.Level > m_rules.Pieces[m_now.Cells[best]].Level))
+                        best = cell;
+                }
+                if (best >= 0)
+                    return LeavesHandTo(new MergeGuideTarget(MergeGuideTargetKind.Cell, best)) ? best : -1;
+            }
+            return -1;
+        }
+
+        private bool HandsOpen => m_now.Day <= m_parameters.HandLastDay;
+
+        /// <summary>现在这句让手指指向 <paramref name="target"/>：没有话说，或这句没有自己的手指、教的正是它（点衣箱的 G9、G10，取奖励的 G12）。</summary>
+        private bool LeavesHandTo(MergeGuideTarget target) =>
+            m_said == null || m_said.Hand == null && m_said.Focus.Count == 1 &&
+            m_said.Focus[0].Kind == target.Kind && m_said.Focus[0].Id == target.Id;
+
         private int ClothingBox => m_parameters.OpeningPieceIds[^1];
 
         private bool DeliveredToday => m_now.OrderDone.Any(done => done);
@@ -463,7 +593,10 @@ namespace GameLogic
         private bool IsMasked(int cell) => m_now.States[cell] == CellState.HalfMask;
 
         /// <summary>化妆包能产出这条链的棋子。</summary>
-        private bool IsMakeup(int piece) => m_rules.Pieces[m_parameters.MakeupPouchId].Emitter.DropBag
+        private bool IsMakeup(int piece) => Makes(m_rules.Pieces[m_parameters.MakeupPouchId], piece);
+
+        /// <summary>发射器能产出和 <paramref name="piece"/> 同链的棋子。</summary>
+        private bool Makes(MergePiece emitter, int piece) => emitter.Emitter.DropBag
             .Any(drop => m_rules.Pieces[drop.PieceId].ChainId == m_rules.Pieces[piece].ChainId);
 
         /// <summary>订单栏里第一项还缺的、符合条件的需求；已备齐的订单不算。</summary>
@@ -523,16 +656,22 @@ namespace GameLogic
         private bool CanProduce(int emitter, out int cell)
         {
             cell = -1;
-            if (m_now.Stamina < m_rules.Settings.EmitterStaminaCost || !HasSpace)
+            if (!CanAffordProduce)
                 return false;
 
             for (int i = 0; i < m_now.Cells.Count && cell < 0; i++)
             {
-                if (m_now.Cells[i] == emitter && MergeCellAccess.CanActivate(m_rules, m_now, i) && m_now.ChargeEndTime(i) == 0)
+                if (m_now.Cells[i] == emitter && IsCharged(i))
                     cell = i;
             }
             return cell >= 0;
         }
+
+        /// <summary>手动发射器再产出一件的体力和空格都够。</summary>
+        private bool CanAffordProduce => m_now.Stamina >= m_rules.Settings.EmitterStaminaCost && HasSpace;
+
+        /// <summary>这一格可激活，不在充能。</summary>
+        private bool IsCharged(int cell) => MergeCellAccess.CanActivate(m_rules, m_now, cell) && m_now.ChargeEndTime(cell) == 0;
 
         /// <summary>
         /// 这些棋子里能合成的一对，没有为空。多对时依次比：含选中的格子、目标是半遮罩格、相距最近，再取下标靠前的。

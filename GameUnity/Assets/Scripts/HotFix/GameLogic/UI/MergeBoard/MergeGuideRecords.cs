@@ -40,14 +40,20 @@ namespace GameLogic
         private const string PREFIX = "BoardGuide.";
 
         private readonly IMergeGuideStorage m_storage;
-        private readonly string m_key;
+        private readonly string m_key, m_handDayKey, m_handCountKey;
         private MergeGuideFact m_facts;
+        // 发射器手指最近出现的经营日，和那天出现的次数。
+        private int m_handDay, m_handCount;
 
         private MergeGuideRecords(IMergeGuideStorage storage, string owner)
         {
             m_storage = storage;
             m_key = PREFIX + owner;
+            m_handDayKey = m_key + ".HandDay";
+            m_handCountKey = m_key + ".HandCount";
             m_facts = (MergeGuideFact)storage.Load(m_key);
+            m_handDay = storage.Load(m_handDayKey);
+            m_handCount = storage.Load(m_handCountKey);
         }
 
         /// <summary>联机棋盘的记录：按区服与角色隔离，同一角色 ID 在不同区服也互不影响。</summary>
@@ -79,11 +85,26 @@ namespace GameLogic
             m_storage.Save(m_key, (int)m_facts);
         }
 
+        /// <summary>第 <paramref name="day"/> 个经营日里，发射器手指出现过几次；换了天从 0 起。</summary>
+        public int HandCount(int day) => m_handDay == day ? m_handCount : 0;
+
+        /// <summary>发射器手指在第 <paramref name="day"/> 个经营日又出现了一次，立即存本机。</summary>
+        public void CountHand(int day)
+        {
+            m_handCount = HandCount(day) + 1;
+            m_handDay = day;
+            m_storage.Save(m_handDayKey, m_handDay);
+            m_storage.Save(m_handCountKey, m_handCount);
+        }
+
         /// <summary>忘掉这个归属的全部记录，清空离线存档时调用。</summary>
         public void Clear()
         {
             m_facts = 0;
+            m_handDay = m_handCount = 0;
             m_storage.Delete(m_key);
+            m_storage.Delete(m_handDayKey);
+            m_storage.Delete(m_handCountKey);
         }
     }
 }
