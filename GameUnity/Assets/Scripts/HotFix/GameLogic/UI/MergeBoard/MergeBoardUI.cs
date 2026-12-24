@@ -525,7 +525,10 @@ namespace GameLogic
             m_goInfoTitle.SetActive(!noted && !string.IsNullOrEmpty(data.Title));
             m_btnPieceDetail.gameObject.SetActive(!noted && data.DetailPiece != 0);
             m_textInfoTitle.text = data.Title;
-            m_textFeedback.text = m_guideNote ?? data.Description;
+            m_textFeedback.gameObject.SetActive(!noted);
+            m_textFeedback.text = data.Description;
+            m_textGuideNote.gameObject.SetActive(noted);
+            m_textGuideNote.text = m_guideNote;
         }
 
         // 倒计时和跳过价格的显隐不随逻辑秒变化，到变化点由 Render 整体重算。

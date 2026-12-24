@@ -426,6 +426,7 @@ public sealed partial class OfflineMergeBoardTests
         GameObject CellAt(int cell) => Find($"MergeCell{cell}");
 
         yield return Check("1-hangers", SAY_HANGERS, 1, CellAt(TEACH_FIRST), CellAt(TEACH_SECOND));
+        AssertNote(NoteOf(NOTE_DEFAULT), "开局教学");
         Merge(TEACH_FIRST, TEACH_SECOND);
         yield return WaitSays(SAY_AGAIN, "第二步");
         Merge(TEACH_SECOND, TEACH_THIRD);

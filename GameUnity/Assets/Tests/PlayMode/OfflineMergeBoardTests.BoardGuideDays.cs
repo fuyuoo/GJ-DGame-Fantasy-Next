@@ -70,6 +70,7 @@ public sealed partial class OfflineMergeBoardTests
         GameObject CellAt(int cell) => Find($"MergeCell{cell}");
 
         yield return CheckSaid(target, "1-depot", G.R(SAY_DEPOT), 1, Find("m_btnDepot"));
+        AssertNote(NoteOf(NOTE_DEPOT), "取奖励");
         Submit(session, MergeCommand.ClaimReward(GUIDE_BOX_ID), "取出收纳盒");
         int taken = session.State.Cells.ToList().IndexOf(GUIDE_BOX_ID);
         yield return CheckSaid(target, "2-box", G.R(SAY_UPGRADE_BOX), 2, CellAt(taken), CellAt(box));
@@ -77,10 +78,15 @@ public sealed partial class OfflineMergeBoardTests
         yield return CheckSaid(target, "3-suitcase", G.R(SAY_UPGRADE), 2, CellAt(box), CellAt(suitcase));
         Submit(session, MergeCommand.Drag(box, suitcase), "合衣箱");
         yield return CheckSaid(target, "4-double", G.R(SAY_DOUBLE), 1, CellAt(suitcase));
-        Submit(session, MergeCommand.TapEmitter(suitcase), "点双层衣箱");
+        // 照玩家的操作先选中再点：衣箱选中着，信息栏仍换成新包袋的短句。
+        yield return Tap(box);
+        yield return Tap(suitcase);
+        yield return Tap(suitcase);
         int bag = session.State.Cells.ToList().IndexOf(GUIDE_BAG_ID);
         var wanted = OrderCards().First(card => card.name == "MergeOrder0").gameObject;
         yield return CheckSaid(target, "5-new-bag", G.R(SAY_NEW_BAG), 2, CellAt(bag), OrderSlots(wanted, "m_itemRequirement")[0]);
+        int need = session.Rules.Orders[session.Rules.Days[1].OrderIds[0]].Requirements[0].PieceId;
+        AssertNote(NoteOf(NOTE_NEW_BAG, GUIDE_BAG_ID, need), "新包袋");
     }
 
     /// <summary>
@@ -100,6 +106,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return CheckSaid(target, shot, text, 1, node);
             string what = $"{target.name} {shot}";
             Assert.That(Exists("m_imgGuideHand"), Is.True, $"{what}：带手指");
+            AssertNote(NoteOf(NOTE_POUCH, GUIDE_POUCH_ID), what);
             var (camera, parts, nodes) = AssertGuideDrawn(target, what, 1, node);
             yield return WatchHand(target, what, camera, parts, nodes[0]);
         }
@@ -112,6 +119,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return CheckHand("3-one-more", G.R(SAY_BRUSH_MORE), Find("m_btnDepot"));
         Submit(session, MergeCommand.ClaimReward(GUIDE_BRUSH_ID), "再取一把");
         yield return CheckSaid(target, "4-brushes", G.R(SAY_BRUSH_PAIR), 1, CellAt(0), CellAt(1));
+        AssertNote(NoteOf(NOTE_BRUSH_PAIR, session.Rules.Pieces[GUIDE_BRUSH_ID].MergeResultId), "合刷子");
         Submit(session, MergeCommand.StoreToBag(1), "刷子入包");
         yield return CheckHand("5-bag", TextOf(SAY_BRUSH_BAG, GUIDE_BRUSH_ID), Find("m_btnBag"));
         PutGuidePiece(session, 38, GUIDE_POUCH_ID);
@@ -149,6 +157,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         GuideOn();
         yield return CheckSaid(target, "1-bag", G.R(SAY_FULL), 2, Find($"MergeCell{odd}"), Find("m_btnBag"));
+        AssertNote(NoteOf(NOTE_FULL), "满盘");
     }
 
     /// <summary>

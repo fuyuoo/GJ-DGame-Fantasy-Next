@@ -449,6 +449,9 @@ public sealed partial class OfflineMergeBoardTests
 
         public IEnumerator Release(int touch) => Send(touch, UnityEngine.InputSystem.TouchPhase.Ended, m_positions[touch]);
 
+        /// <summary>系统取消这次触摸（来电、手势栏等）。</summary>
+        public IEnumerator Cancel(int touch) => Send(touch, UnityEngine.InputSystem.TouchPhase.Canceled, m_positions[touch]);
+
         /// <summary>原地按下再抬手。</summary>
         public IEnumerator Tap(int touch, Vector2 position)
         {
