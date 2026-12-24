@@ -48,7 +48,7 @@ namespace GameLogic
                     if (m_mirror == null)
                     {
                         var sprite = m_assets.Get(m_current.Image);
-                        if (sprite == null) { MissingCampaignImage(); return; }
+                        if (sprite == null) { MissingArt(); return; }
                         m_mirror = StarPhotoComposer.ReadPlate(sprite, 887, 1774);
                         m_rimgMirror.texture = m_mirror;
                     }
@@ -61,7 +61,7 @@ namespace GameLogic
                     break;
                 case Stage.Campaign:
                     var plate = m_assets.Get(m_row.Photo);
-                    if (plate == null) { MissingCampaignImage(); return; }
+                    if (plate == null) { MissingArt(); return; }
                     m_preview = StarPhotoComposer.Compose(plate, m_row, m_row.Choices[m_choice], null);
                     m_rimgSelfie.texture = m_preview;
                     m_textSceneTitle.text = G.R(m_row.TitleTextId);
@@ -69,15 +69,6 @@ namespace GameLogic
                     m_flash = .18f;
                     break;
             }
-        }
-
-        void MissingCampaignImage()
-        {
-            m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
-            m_textSceneCaption.text = "";
-            m_btnStarAction.gameObject.SetActive(false);
-            m_btnStarAlt.gameObject.SetActive(false);
-            m_stage = null;
         }
 
         void PaintShade()

@@ -94,20 +94,18 @@ public sealed partial class OfflineMergeBoardTests
             yield return PressStar("m_btnStarAction");
             yield return WaitFor(() => Exists("m_btnStarAlt"), "一键花签完成");
         }
-        yield return run.Shot("choose", "m_btnStarAction", "m_btnStarAlt", "m_btnStarExit");
+        yield return run.Shot("choose", "m_btnStarAction", "m_btnStarAlt");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_btnShutter"), "带签名取景");
         var preview = SignedImage("m_rimgSelfie");
         if (run.Full)
         {
-            yield return PressStar("m_btnStarExit");
-            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "取景时退出");
-            yield return PressStar("m_btnStarEntry");
+            yield return ReenterSchedule("取景时");
             yield return WaitFor(() => Exists("m_btnShutter"), "重开回到取景");
             Assert.That(SignedImage("m_rimgSelfie"), Is.EqualTo(preview), "重开后合影不变");
         }
         yield return Linger(.75f);
-        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAlt", "m_btnStarExit");
+        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAlt");
         yield return PressStar("m_btnShutter");
         var ink = session.State.Photos.Last().Ink;
         Assert.That(ink.IsFlower, Is.EqualTo(!run.Full), "整局那档自绘，另两档一键花签");

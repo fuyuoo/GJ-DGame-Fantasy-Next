@@ -215,6 +215,8 @@ namespace GameLogic
             var shot = m_current = Shot(stage);
             bool grid = view == StarView.Grid, album = view == StarView.Album;
             m_goStarGrid.SetActive(grid);
+            // 演出和结算没有返回按钮，相册页面有；素材缺失、进行不下去时由 MissingArt 露出来。
+            m_btnStarExit.gameObject.SetActive(view != StarView.Show);
             Music(stage == Stage.Camera ? Shot(Stage.Result).Music : shot.Music);
             m_shimmer = false;
             Sound(grid ? 1100062 : album ? 1100208 : stage switch
@@ -256,8 +258,7 @@ namespace GameLogic
                 m_imgCast.sprite = m_assets.Get(backstage ? Shot(Stage.Huddle).Image : shot.Image);
             if (m_imgScene.sprite == null || m_imgCast.gameObject.activeSelf && m_imgCast.sprite == null)
             {
-                m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
-                m_stage = null;
+                MissingArt();
                 return;
             }
             // 镜头表的文字先铺上，各模板再改位置、样式或换成日程表的文字。
@@ -304,18 +305,7 @@ namespace GameLogic
                     piece.sprite = m_assets.Get(MergeIcons.Piece(Session.Rules.Orders[ids[i]].Requirements[0].PieceId));
                 }
             }
-            void Prize(Image icon, Text count, int i)
-            {
-                var rewards = Session.Rules.Days[m_day - 1].Rewards;
-                bool show = settling && i < rewards.Count;
-                icon.gameObject.SetActive(show);
-                count.gameObject.SetActive(show);
-                if (!show) return;
-                icon.sprite = m_assets.Get(MergeIcons.Of(rewards[i]));
-                count.text = "×" + rewards[i].Count;
-            }
-            Prize(m_imgPrize0, m_textPrize0, 0);
-            Prize(m_imgPrize1, m_textPrize1, 1);
+            ShowPrizes(settling);
             m_rectSigning.gameObject.SetActive(stage is Stage.Sign or Stage.Flower);
             m_rimgSelfie.gameObject.SetActive(stage is Stage.Selfie or Stage.Campaign);
             m_btnPump.gameObject.SetActive(stage == Stage.Bottle);
@@ -331,6 +321,41 @@ namespace GameLogic
             FitScene();
             if (stage is Stage.Intro or Stage.Solo or Stage.Duet or Stage.Live or Stage.Camera) m_flash = .11f;
             Draw();
+        }
+
+        // 素材缺失：停在当前画面，只留返回按钮。
+        void MissingArt()
+        {
+            m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
+            m_textSceneCaption.text = "";
+            m_btnStarSkip.gameObject.SetActive(false);
+            m_btnStarAction.gameObject.SetActive(false);
+            m_btnStarAlt.gameObject.SetActive(false);
+            m_btnStarExit.gameObject.SetActive(true);
+            m_stage = null;
+        }
+
+        (Image Icon, Text Count)[] Prizes => new[]
+            { (m_imgPrize0, m_textPrize0), (m_imgPrize1, m_textPrize1), (m_imgPrize2, m_textPrize2) };
+
+        // 当天的奖励，图标在左、数量在右为一组，按实际项数整排居中。
+        void ShowPrizes(bool visible)
+        {
+            var rewards = Session.Rules.Days[m_day - 1].Rewards;
+            var prizes = Prizes;
+            for (int i = 0; i < prizes.Length; i++)
+            {
+                var (icon, count) = prizes[i];
+                bool show = visible && i < rewards.Count;
+                icon.gameObject.SetActive(show);
+                count.gameObject.SetActive(show);
+                if (!show) continue;
+                icon.sprite = m_assets.Get(MergeIcons.Of(rewards[i]));
+                count.text = "×" + rewards[i].Count;
+                float x = (i - (rewards.Count - 1) * .5f) * 295;
+                icon.rectTransform.anchoredPosition = new Vector2(x - 71, -455);
+                count.rectTransform.anchoredPosition = new Vector2(x + 71, -455);
+            }
         }
 
         void Draw()
@@ -640,7 +665,7 @@ namespace GameLogic
                 case Stage.Result:
                     if (m_submitting || Pending || m_seconds <= .6f) return;
                     m_submitting = true;
-                    m_data.Origins(new[] { m_imgPrize0.transform.position, m_imgPrize1.transform.position });
+                    m_data.Origins(Prizes.Select(prize => prize.Icon.transform.position).ToArray());
                     if (m_data.Board.ClaimSchedule()) Close();
                     else m_submitting = false;
                     break;
@@ -701,7 +726,9 @@ namespace GameLogic
             m_rimgPhotograph.texture = m_photo;
             if (m_photo == null)
             {
+                // 没有成片就不能领取，也要能离开。
                 m_textSceneCaption.text = G.R(TEXT_ASSET_MISSING);
+                m_btnStarExit.gameObject.SetActive(true);
                 return;
             }
             m_textPhotoTitle.text = G.R(m_row.TitleTextId);

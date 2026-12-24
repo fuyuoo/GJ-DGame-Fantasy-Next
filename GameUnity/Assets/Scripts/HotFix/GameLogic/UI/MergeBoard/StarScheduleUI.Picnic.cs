@@ -70,12 +70,7 @@ namespace GameLogic
             m_textSceneLine.gameObject.SetActive(visible);
             m_btnStarAction.gameObject.SetActive(visible);
             m_btnStarAlt.gameObject.SetActive(visible);
-            bool first = visible && Session.Rules.Days[m_day - 1].Rewards.Count > 0;
-            bool second = visible && Session.Rules.Days[m_day - 1].Rewards.Count > 1;
-            m_imgPrize0.gameObject.SetActive(first);
-            m_textPrize0.gameObject.SetActive(first);
-            m_imgPrize1.gameObject.SetActive(second);
-            m_textPrize1.gameObject.SetActive(second);
+            ShowPrizes(visible);
         }
 
         // 两个入口只开启同一段镜头。进入 Clink 立即关掉两处输入，杯响后才触发一次快门。
@@ -98,11 +93,8 @@ namespace GameLogic
                 var pair = m_assets.Get(shot.Image);
                 if (pair == null)
                 {
-                    m_stage = null;
-                    m_btnStarAction.gameObject.SetActive(false);
                     m_btnGlasses.gameObject.SetActive(false);
-                    m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
-                    m_textSceneCaption.text = "";
+                    MissingArt();
                     return;
                 }
                 m_rimgLeft.texture = m_rimgRight.texture = pair.texture;

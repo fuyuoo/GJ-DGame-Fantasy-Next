@@ -63,9 +63,7 @@ namespace GameLogic
                     var plate = m_assets.Get(m_row.Photo);
                     if (plate == null || m_ink == null)
                     {
-                        m_textSceneTitle.text = G.R(TEXT_ASSET_MISSING);
-                        m_textSceneCaption.text = "";
-                        m_stage = null;
+                        MissingArt();
                         return;
                     }
                     m_data.Draft.RememberInk(m_row.Choices[m_choice], m_ink, true);
@@ -76,13 +74,6 @@ namespace GameLogic
                     m_btnStarAlt.gameObject.SetActive(true);
                     m_btnStarAction.transform.localPosition = Vector3.down * 870;
                     m_textSceneCaption.rectTransform.anchoredPosition = Vector2.down * 420;
-                    break;
-                case Stage.Result when m_view == StarView.Show:
-                    if (Session.Rules.Days[m_day - 1].Rewards.Count == 1)
-                    {
-                        m_imgPrize0.rectTransform.anchoredPosition = new Vector2(-68,-455);
-                        m_textPrize0.rectTransform.anchoredPosition = new Vector2(74,-455);
-                    }
                     break;
             }
         }

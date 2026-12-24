@@ -257,7 +257,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(state.Diamond, Is.EqualTo(diamonds), "领取前不发钻石");
             yield return WaitFor(() => Exists("m_btnStarAction") && Find("m_btnStarAction").GetComponent<Button>().IsInteractable(),
                 "显影完成后可以领取");
-            yield return run.Shot("result", "m_btnStarAction", "m_btnStarAlt", "m_btnStarExit");
+            yield return run.Shot("result", "m_btnStarAction", "m_btnStarAlt");
             if (!run.Full)
                 yield break;
 
@@ -361,16 +361,14 @@ public sealed partial class OfflineMergeBoardTests
         yield return CoversScreen(run, "choose", false);
         int color = run.Row.Choices.Count - 1;
         yield return PressStar("m_btnTone" + color);
-        yield return run.Shot("choose", Tones(run).Concat(new[] { "m_btnCrystal", "m_btnStarAction", "m_btnStarExit" }).ToArray());
+        yield return run.Shot("choose", Tones(run).Concat(new[] { "m_btnCrystal", "m_btnStarAction" }).ToArray());
         yield return PressStar("m_btnCrystal");
         yield return WaitFor(() => Exists("m_btnStarSkip"), "点燃后演出可跳过");
         yield return PressStar("m_btnStarSkip");
         yield return WaitFor(() => Exists("m_btnShutter"), "跳过演出进入取景");
         if (run.Full)
         {
-            yield return PressStar("m_btnStarExit");
-            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "快门前退出");
-            yield return PressStar("m_btnStarEntry");
+            yield return ReenterSchedule("快门前");
             yield return WaitFor(() => Exists("m_btnShutter"), "重开恢复取景");
             yield return PressStar("m_btnStarAlt");
             yield return WaitFor(() => Exists("m_btnTone0"), "从取景回到选色");
@@ -382,15 +380,14 @@ public sealed partial class OfflineMergeBoardTests
             yield return WaitFor(() => Exists("m_btnShutter"), "再次取景");
         }
         yield return Linger(.8f);
-        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAlt", "m_btnStarExit");
+        yield return run.Shot("photo", "m_btnShutter", "m_btnStarAlt");
         yield return PressStar("m_btnShutter");
         Assert.That(run.Session.State.Photos.Last().Choice, Is.EqualTo(run.Choice(color)), "照片记下所选的应援色");
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "成片");
         run.Print = SignedImage();
         if (!run.Full)
             yield break;
-        yield return PressStar("m_btnStarExit");
-        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "关闭成片");
+        yield return CloseSettlement();
         yield return ReloadSchedule(run);
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "读档后从未领取的照片回到结算");
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "读档前后成片一致");
@@ -401,6 +398,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         var rules = run.Session.Rules;
         yield return OpenAlbum();
+        AssertInSafeArea(run.Target, "m_btnStarExit");
         Assert.That(Exists("m_imgStarLock1"), Is.True, "第 2 天未到");
         Assert.That(Shown("m_textAlbumDay1"), Is.EqualTo(G.R(TbMergeScheduleConfig.DataMap[rules.Schedules[2].Id].TitleTextId)));
         int plain = Enumerable.Range(1, StarScheduleUI.PageSize).First(day => !rules.Schedules.ContainsKey(day));
@@ -427,13 +425,11 @@ public sealed partial class OfflineMergeBoardTests
         yield return CoversScreen(run, "toast", true);
         if (run.Full)
         {
-            yield return PressStar("m_btnStarExit");
-            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "碰杯前退出");
-            yield return PressStar("m_btnStarEntry");
+            yield return ReenterSchedule("碰杯前");
             yield return WaitFor(() => Exists("m_btnGlasses"), "重开停在碰杯");
         }
         yield return Linger(1.25f);
-        yield return run.Shot("choose", "m_btnGlasses", "m_btnStarAction", "m_btnStarExit");
+        yield return run.Shot("choose", "m_btnGlasses", "m_btnStarAction");
         var other = Find("m_btnStarAction").GetComponent<Button>();
         yield return PressStar("m_btnGlasses");
         Assert.That(other.gameObject.activeInHierarchy, Is.False, "碰杯后同一帧关掉另一个入口");
@@ -450,8 +446,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return WaitFor(() => Exists($"m_rimgThumb{run.Day - 1}"), "网格里当天是预览");
         yield return PressStar("m_btnStarAction");
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "从网格回到结算");
-        yield return PressStar("m_btnStarExit");
-        yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "离开结算");
+        yield return CloseSettlement();
         yield return ReloadSchedule(run);
         yield return WaitFor(() => Exists("m_rimgPhotograph"), "读档后回到待领结算");
         Assert.That(SignedImage(), Is.EqualTo(run.Print), "读档前后成片一致");
@@ -536,8 +531,7 @@ public sealed partial class OfflineMergeBoardTests
             yield return PressStar("m_btnStarSkip");
             yield return PressStar("m_btnShutter");
             yield return WaitFor(() => Exists("m_imgDiaryCollected"), "成片盖上入册贴纸");
-            yield return PressStar("m_btnStarExit");
-            yield return WaitFor(() => !Exists(nameof(StarScheduleUI)), "关闭成片");
+            yield return CloseSettlement();
             yield return ReloadSchedule(run);
             yield return WaitFor(() => Exists("m_rimgPhotograph"), "读档后回到待领结算");
             Assert.That(Exists("m_imgDiaryCollected"), Is.True, "恢复待领奖照片时直接显示贴纸");

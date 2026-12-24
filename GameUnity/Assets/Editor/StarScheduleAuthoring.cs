@@ -235,6 +235,34 @@ public static class StarScheduleAuthoring
         return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
     }
 
+    // 第三个奖励位照第二个复制，运行时按奖励数量居中摆放。
+    public static string ThirdPrize(bool preview)
+    {
+        const string path = UI + "StarScheduleUI.prefab";
+        var root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            var nodes = root.GetComponentsInChildren<RectTransform>(true);
+            bool exists = nodes.Any(t => t.name == "m_imgPrize2");
+            if (preview) return path + " prize2=" + exists;
+            if (!exists)
+            {
+                int next = nodes.Single(t => t.name == "m_textPrize1").GetSiblingIndex() + 1;
+                foreach (string kind in new[] { "m_imgPrize", "m_textPrize" })
+                {
+                    var source = nodes.Single(t => t.name == kind + 1);
+                    var copy = UnityEngine.Object.Instantiate(source, source.parent, false);
+                    copy.name = kind + 2;
+                    copy.anchoredPosition += Vector2.right * 295;
+                    copy.SetSiblingIndex(next++);
+                }
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+            }
+        }
+        finally { PrefabUtility.UnloadPrefabContents(root); }
+        return string.Join("\n", UIScriptGenerator.GenerateBindings(path));
+    }
+
     public static string Campaign(bool preview)
     {
         string[] paths = { UI + "MergeBoardUI.prefab", UI + "StarScheduleUI.prefab" };
@@ -351,6 +379,7 @@ public static class StarScheduleAuthoring
         CastLayers(UI + names[0] + ".prefab");
         ToastInput(false);
         Signing(false);
+        ThirdPrize(false);
         Entrance(names[1], false);
         Entrance(names[2], true);
         Campaign(false);
