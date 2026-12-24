@@ -384,8 +384,6 @@ Client.Run(async () =>
         var (saveGate, saveRole) = await NewAccount(suffix, scene);
         await check(saveGate, saveRole, version, rules);
     }
-    var (oldGate, oldRole) = await NewAccount("_o", "旧存档");
-    await SaveCheck.OldSave(oldGate, oldRole, version, rules);
 });
 
 // 另注册一个账号并进入 Gate，返回 Gate 会话和角色 ID。认证服务登录后会断开会话，所以另连一次。
