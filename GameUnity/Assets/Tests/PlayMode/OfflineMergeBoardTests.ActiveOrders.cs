@@ -186,6 +186,43 @@ public sealed partial class OfflineMergeBoardTests
         yield return CaptureSettled("unlocked-order");
     }
 
+    /// <summary>棋子表里每条说明的中英文都放得进信息栏，不被截断；405（实际选中）和 1108（较长）取图。</summary>
+    [UnityTest]
+    public IEnumerator PieceDescriptionsFitTheInfoBar() => Run(OnPointerBoard(PieceDescriptionSteps));
+
+    private static IEnumerator PieceDescriptionSteps(IMergeBoardSession session)
+    {
+        var language = GameModule.LocalizationModule.CurrentLanguage;
+        int cell = Enumerable.Range(0, session.State.Cells.Count).First(i => session.State.States[i] == CellState.Empty);
+        Submit(session, MergeCommand.GmPutPiece(cell, 405, 0), "GM 放 405");
+        yield return WaitForPresentation(session);
+        yield return Tap(cell);
+        var description = Find("m_textFeedback").GetComponent<Text>();
+        try
+        {
+            foreach (var locale in new[] { LocalAreaType.CN, LocalAreaType.EN })
+            {
+                GameModule.LocalizationModule.SetLanguage(locale);
+                yield return null;
+                Assert.That(description.text, Is.EqualTo(G.R(TbMergePieceConfig.DataMap[405].DescTextId)), "显示 405 的说明");
+                yield return CaptureSettled($"piece-description-{locale}");
+                foreach (var row in TbMergePieceConfig.DataList)
+                {
+                    description.text = G.R(row.DescTextId);
+                    Canvas.ForceUpdateCanvases();
+                    Assert.That(description.cachedTextGenerator.characterCountVisible, Is.GreaterThanOrEqualTo(description.text.Length),
+                        $"{row.Id} 的说明截断 {locale}：{description.text}");
+                    if (row.Id == 1108)
+                        yield return CaptureSettled($"piece-description-long-{locale}");
+                }
+            }
+        }
+        finally
+        {
+            GameModule.LocalizationModule.SetLanguage(language);
+        }
+    }
+
     /// <summary>三种道具棋子放到棋盘上选中：中英文都显示名称和说明，没有等级、满级标、详情入口和处置按钮。</summary>
     [UnityTest]
     public IEnumerator ToolPiecesShowNameWithoutLevel() => Run(OnPointerBoard(ToolPieceSteps));

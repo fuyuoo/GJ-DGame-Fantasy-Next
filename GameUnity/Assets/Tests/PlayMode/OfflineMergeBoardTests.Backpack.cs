@@ -114,8 +114,8 @@ public sealed partial class OfflineMergeBoardTests
         {
             yield return WaitFor(() => Exists("MergeBagSlot1"), "打开背包");
             yield return WaitForIcons(session);
-            Assert.That(Exists(Find("MergeBagSlot0"), "m_btnBagInfo"), Is.False, "道具没有感叹号");
-            Assert.That(Exists(Find("MergeBagSlot1"), "m_btnBagInfo"), Is.True, "普通棋子有感叹号");
+            Assert.That(BagSlot(0, "m_btnBagInfo").activeInHierarchy, Is.False, "道具没有感叹号");
+            Assert.That(BagSlot(1, "m_btnBagInfo").activeInHierarchy, Is.True, "普通棋子有感叹号");
             var piece = BagSlot(0, "m_btnPiece");
             var corner = ScreenCenter(piece) + ScreenCenter(BagSlot(1, "m_btnBagInfo")) - ScreenCenter(BagSlot(1, "m_btnPiece"));
             Assert.That(RaycastTop(corner), Is.EqualTo(piece), "感叹号的位置可以点按取出");
@@ -631,19 +631,19 @@ public sealed partial class OfflineMergeBoardTests
     public IEnumerator BackpackJourneyFromStorageToShopUsesOneSave() =>
         Run(OnPointerBoard(BackpackJourney, ArrangeBackpackJourney));
 
-    // 901 还缺一件，首格限购一件。重复的候选由兜底池先补 902，保证买完仍有同链商品。
+    // 902 还缺一件，首格限购一件（低一级的 901 是 1 级，不上架）。重复的候选由兜底池先补 903，保证买完仍有同链商品。
     private static void ArrangeBackpackJourney(MergeRules production, MergeRuleSources tables)
     {
         tables.Settings = BagSettings(production.Settings, 31, 32, 1000);
         tables.BackpackExpansions = new[] { new MergeBackpackExpansion(32, 23) };
-        tables.Shop = ShelfShop(production.Shop, 1, fallbackPool: new[] { 902 }.Concat(NonOrderPool()).Distinct().ToArray());
-        tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(901, 3) },
+        tables.Shop = ShelfShop(production.Shop, 1, fallbackPool: new[] { 903 }.Concat(NonOrderPool()).Distinct().ToArray());
+        tables.Orders = new[] { new MergeOrder(1, new[] { new PieceCount(902, 3) },
             System.Array.Empty<RewardEntry>()) };
         tables.Days = new[] { new MergeDay(1, System.Array.Empty<RewardEntry>(), new[] { 1 }) };
         ArrangeCells(production, tables, i => i switch
         {
             < 29 => (504, CellState.Normal),
-            29 or 30 => (901, CellState.Normal),
+            29 or 30 => (902, CellState.Normal),
             _ => (0, CellState.Empty)
         });
     }
@@ -652,7 +652,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         yield return WaitFor(() => session.State.ShelfRevision > 0, "首批货架已生成");
         var initial = session.State;
-        Assert.That(initial.ShelfPieces.Take(2), Is.EqualTo(new[] { 901, 902 }));
+        Assert.That(initial.ShelfPieces.Take(2), Is.EqualTo(new[] { 902, 903 }));
         int price = MergeGame.ShelfSlotPrice(session.Rules, initial, 0).Price;
         int expandedBalance = initial.Diamond - session.Rules.BackpackExpandPrices[32];
         var stored = initial.Cells.Take(31).ToArray();
@@ -681,13 +681,13 @@ public sealed partial class OfflineMergeBoardTests
         var scroll = Find("m_scrollBagSlots").GetComponent<ScrollRect>();
         var position = scroll.content.anchoredPosition;
         yield return CaptureSettled("bag-journey-stored");
-        yield return OpenBagDetail(30, 901);
+        yield return OpenBagDetail(30, 902);
         yield return ClickDetailButton(Find("m_btnDetailSource"));
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(405)));
         yield return CaptureSettled("bag-journey-source");
         yield return PressBoardEscape();
-        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(901)));
-        yield return ClickDetailButton(CountBadge(ChainCard(901), 2));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(902)));
+        yield return ClickDetailButton(CountBadge(ChainCard(902), 2));
         yield return WaitDetailClosed("点数量返回背包");
         yield return WaitFor(() => BagIcon(30).transform.localScale.x > 1.03f, "末排同类提示", 2);
         AssertBagHints(29, 30);
@@ -703,7 +703,7 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(BagSlot(30, "m_btnPiece"));
         yield return WaitForPresentation(session);
         Assert.That(Shown("m_textBagCount"), Is.EqualTo("30/32"));
-        Assert.That(session.State.Cells[0], Is.EqualTo(901), "取到第一个空格");
+        Assert.That(session.State.Cells[0], Is.EqualTo(902), "取到第一个空格");
         Assert.That(session.State.Backpack, Is.EqualTo(stored.Take(30)));
         Assert.That(session.State.Diamond, Is.EqualTo(expandedBalance));
         AssertBag(session);
@@ -711,18 +711,18 @@ public sealed partial class OfflineMergeBoardTests
         yield return ClickDetailButton(Find("m_btnCloseBag"));
 
         yield return StoreAndScroll(0);
-        yield return OpenBagDetail(30, 901);
-        var card = ChainCard(901);
+        yield return OpenBagDetail(30, 902);
+        var card = ChainCard(902);
         Assert.That(EnabledGraphic<Text>(Find(card, "m_textDetailCardPrice")).text, Is.EqualTo(price.ToString()));
         yield return ClickDetailButton(Find(card, "m_btnDetailCardBuy"));
         Assert.That(Shown("m_textDiamond"), Is.EqualTo((expandedBalance - price).ToString()));
         yield return WaitForPresentation(session);
         Assert.That(DepotCount(), Is.EqualTo(1));
-        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(901)));
-        Assert.That(Find(card, "m_btnDetailCardBuy").activeInHierarchy, Is.False);
-        yield return ClickDetailButton(Find(ChainCard(902), "m_btnDetailCard"));
         Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(902)));
-        Assert.That(Find(ChainCard(902), "m_btnDetailCardBuy").activeInHierarchy, Is.True);
+        Assert.That(Find(card, "m_btnDetailCardBuy").activeInHierarchy, Is.False);
+        yield return ClickDetailButton(Find(ChainCard(903), "m_btnDetailCard"));
+        Assert.That(Shown("m_textDetailName"), Is.EqualTo(PieceName(903)));
+        Assert.That(Find(ChainCard(903), "m_btnDetailCardBuy").activeInHierarchy, Is.True);
         yield return CaptureSettled("bag-journey-purchased");
         yield return ClickDetailButton(Find("m_btnDetailGoShop"));
         yield return WaitFor(() => !DetailShown() && Exists(nameof(MergeShopUI)), "详情退场并打开商城");
@@ -735,7 +735,7 @@ public sealed partial class OfflineMergeBoardTests
         Assert.That(DetailShown() || Exists(nameof(MergeBackpackUI)), Is.False);
         Assert.That(session.State.Diamond, Is.EqualTo(expandedBalance - price));
         Assert.That(session.State.ShelfRemaining, Is.EqualTo(new[] { 0 }.Concat(initial.ShelfRemaining.Skip(1))));
-        Assert.That(session.State.RewardDepot, Is.EqualTo(new[] { 901 }));
+        Assert.That(session.State.RewardDepot, Is.EqualTo(new[] { 902 }));
         Assert.That(session.State.Backpack, Is.EqualTo(stored));
         Assert.That(Shown("m_textBagCount"), Is.EqualTo("31/32"));
         Assert.That(DepotCount(), Is.EqualTo(1));
