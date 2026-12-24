@@ -35,7 +35,7 @@ namespace DGame.SharedGameplay
         NotInDepot,
         /// <summary>GM 指令只在宿主允许时生效：GM 离线棋盘，或开发环境的服务器。</summary>
         GmNotAllowed,
-        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、是否气泡不是 0 或 1。</summary>
+        /// <summary>GM 指令的参数不对：棋子表里没有这个棋子、指定的目标格不是空格、是否气泡不是 0 或 1、道具棋子带气泡。</summary>
         GmInvalid,
         /// <summary>棋子的处置方式不是这条指令要的那一种（不可处置，或出售与删除用错）。</summary>
         CannotDispose,

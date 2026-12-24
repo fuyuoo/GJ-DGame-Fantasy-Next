@@ -1294,7 +1294,8 @@ namespace DGame.SharedGameplay
             {
                 return MergeRejection.CellOutOfBounds;
             }
-            if (!MergeCellAccess.IsEmpty(state, cell) || !Rules.Pieces.ContainsKey(pieceId) || (uint)bubble > 1)
+            if (!MergeCellAccess.IsEmpty(state, cell) || !Rules.Pieces.TryGetValue(pieceId, out var piece) || (uint)bubble > 1 ||
+                bubble == 1 && piece.Kind == PieceKind.Tool)
                 return MergeRejection.GmInvalid;
 
             state.Put(cell, pieceId, bubble == 1 ? CellState.Bubble : CellState.Normal);

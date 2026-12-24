@@ -318,6 +318,7 @@ internal static class DisposalCases
     /// 道具棋子（spec #553「道具棋子」）：取正式棋子表登记的三行 1601–1603 放进受控棋盘，格 5 是半遮罩上的同款。
     /// GM 能放到棋盘和临时奖励仓；出售、删除拒绝 CannotDispose；拖到半遮罩的同款上拒绝 CannotMerge，拖到普通格的同款上只交换；
     /// 入包、取出、从临时奖励仓领取都成功。
+    /// 三种都不能带气泡生成：拒绝 GmInvalid，存档和摘要不变；同一格不带气泡照常生成。
     /// </summary>
     private static FixedCase ToolPiece(MergeRules formal)
     {
@@ -335,7 +336,14 @@ internal static class DisposalCases
             script.Do(command);
         script.Note($"can merge {MergeCellAccess.CanMerge(script.Game.Rules, script.Game.State, 0, 1)}");
         script.Note("shelf sellable " + string.Join(",", tools.Select(piece => piece.ShelfSellable)));
+        byte[] saved = script.Game.SaveState();
+        string digest = script.Game.ComputeStateDigest(1);
+        foreach (var tool in tools)
+            script.Do(MergeCommand.GmPutPiece(4, tool.Id, 1), gm: true);
+        script.Note($"same save {script.Game.SaveState().SequenceEqual(saved)} digest {script.Game.ComputeStateDigest(1) == digest}");
+        script.Do(MergeCommand.GmPutPiece(4, 1602, 0), gm: true);
         const string placed = " [1601N 1601N 1602N 0E 0E 1601H] 100/100/100 bag[]/2 undo[]";
+        const string claimed = " [1601N 1601N 1603N 1602N 0E 1601H] 100/100/100 bag[]/2 undo[]";
         return script.Case("tool-piece",
             "None [1601N 0E 0E 0E 0E 1601H] 100/100/100 bag[]/2 undo[] Spawn 1601 -1>0",
             "None [1601N 1601N 0E 0E 0E 1601H] 100/100/100 bag[]/2 undo[] Spawn 1601 -1>1",
@@ -345,9 +353,12 @@ internal static class DisposalCases
             "None" + placed + " Swap 0<>1 1601/1601",
             "None [1601N 1601N 0E 0E 0E 1601H] 100/100/100 bag[1602]/2 undo[] Store 1602 2>bag0",
             "None [1601N 1601N 0E 1602N 0E 1601H] 100/100/100 bag[]/2 undo[] Take 1602 bag0>3",
-            "None [1601N 1601N 1603N 1602N 0E 1601H] 100/100/100 bag[]/2 undo[] Claim 1603>2",
+            "None" + claimed + " Claim 1603>2",
             "can merge False",
-            "shelf sellable False,False,False");
+            "shelf sellable False,False,False",
+            "GmInvalid" + claimed, "GmInvalid" + claimed, "GmInvalid" + claimed,
+            "same save True digest True",
+            "None [1601N 1601N 1603N 1602N 1602N 1601H] 100/100/100 bag[]/2 undo[] Spawn 1602 -1>4");
     }
 
     /// <summary>标准格子状态表换掉一行。</summary>
