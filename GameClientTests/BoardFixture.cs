@@ -30,11 +30,12 @@ internal sealed class Board
 
     /// <param name="details">详情页的生产来源链与说明；默认是 <see cref="ControlledRules.Details"/>。</param>
     /// <param name="saved">登录时核对上次没同步完的操作的结果。</param>
+    /// <param name="guide">棋盘引导；默认不启用，只有引导自己的用例打开。</param>
     public Board(MergeRules rules, long openingTime = Fixture.OpeningTime, FakePieceDetails? details = null,
-        MergeSavedProgress? saved = null)
+        MergeSavedProgress? saved = null, MergeGuideWatch? guide = null)
     {
         Session = new FakeSession(rules, openingTime) { SavedProgress = saved };
-        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details());
+        Logic = new MergeBoardViewLogic(Session, View, new FakeTexts(), details ?? ControlledRules.Details(), guide);
         Session.Logic = Logic;
         Logic.Refresh();
     }
@@ -44,13 +45,17 @@ internal sealed class Board
 
     /// <summary>
     /// 调用若干次每帧的 <see cref="MergeBoardViewLogic.Tick"/>，每次的帧间隔为 <paramref name="deltaSeconds"/>；
-    /// 合成吸引的检查间隔取 <see cref="AttractInterval"/>，开局入场是否空闲取 <see cref="IntroIdle"/>。
+    /// 合成吸引的检查间隔取 <see cref="AttractInterval"/>，开局入场是否空闲取 <see cref="IntroIdle"/>，
+    /// 上面有没有弹窗取 <see cref="OverlayOpen"/>。
     /// </summary>
     public void Tick(int times = 1, float deltaSeconds = 0)
     {
         for (int i = 0; i < times; i++)
-            Logic.Tick(deltaSeconds, AttractInterval, IntroIdle);
+            Logic.Tick(deltaSeconds, AttractInterval, IntroIdle, OverlayOpen);
     }
+
+    /// <summary>宿主传给界面逻辑的“上面开着弹窗、全屏窗口或开场视频”；默认没有。</summary>
+    public bool OverlayOpen { get; set; }
 
     /// <summary>合成吸引的检查间隔（秒）；默认永远不到点，吸引自己的用例改成受控值。</summary>
     public float AttractInterval { get; set; } = float.PositiveInfinity;

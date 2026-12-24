@@ -102,6 +102,20 @@ namespace GameLogic
             m_view.PlayAttract(pairs[index].First, pairs[index].Second);
         }
 
+        /// <summary>一次检查，只播引导正在教的这一对（顺序不限）；它现在不能合成（如格子在播表现）时停播。不动游标。</summary>
+        public void PlayOnly(IMergeQuery now, int from, int to)
+        {
+            if (!Merges(now, from, to))
+            {
+                Stop(false);
+                return;
+            }
+
+            var pair = (First: Math.Min(from, to), Second: Math.Max(from, to));
+            m_playing = pair;
+            m_view.PlayAttract(pair.First, pair.Second);
+        }
+
         /// <summary>状态变了：在播的一对不再成立时停掉，仍成立时不打断。</summary>
         public void Recheck(IMergeQuery now, IReadOnlyList<MergeOrderBadge> badges)
         {
