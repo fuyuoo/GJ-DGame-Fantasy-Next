@@ -186,6 +186,64 @@ try {
     Set-BaseSnapshot ([ordered]@{ packageVersion = 'base-r0'; playVersion = $play })
     Check '规则与底包相同时放行' ((Plan 'r1').Problems.Count -eq 0) ((Plan 'r1').Problems -join '；')
 
+    '== 功能参数表按字段名与底包比较：只允许新增字段（#530）'
+    # 样例取自提交历史：底包 b3-a1 的提交，与加了 SyncHintDelay 的提交。都是未注入的表，入口为 127.0.0.1。
+    $configDir = Join-Path $work 'config'
+    New-Item -ItemType Directory -Path $configDir | Out-Null
+    foreach ($case in @(@('old', '29c93122654afd99da47aa7558f051be4b86c798'), @('new', 'dca613f3af1cfe63ddbe87ac9a1cb5468d007bed'))) {
+        git -C $PatchRepo show "$($case[1]):GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/FuncParamConfig.cs" > (Join-Path $configDir "$($case[0]).cs")
+        git -C $PatchRepo show "$($case[1]):GameUnity/Assets/BundleAssets/Configs/Binary/tbfuncparamconfig.bytes" > (Join-Path $configDir "$($case[0]).bytes")
+    }
+    $oldCode = Join-Path $configDir 'old.cs'; $oldTable = Join-Path $configDir 'old.bytes'
+    $newCode = Join-Path $configDir 'new.cs'; $newTable = Join-Path $configDir 'new.bytes'
+    # 改一处后写成新文件：表按字节改（字符串等长），生成代码按文本改。
+    function Edit-Table([string] $Name, [scriptblock] $Change) {
+        $bytes = [IO.File]::ReadAllBytes($newTable)
+        $file = Join-Path $configDir "$Name.bytes"
+        [IO.File]::WriteAllBytes($file, [byte[]] (& $Change $bytes))
+        $file
+    }
+    function Edit-Code([string] $Name, [string] $From, [string] $To) {
+        $text = [IO.File]::ReadAllText($newCode)
+        if (-not $text.Contains($From)) { throw "样例里没有 $From" }
+        $file = Join-Path $configDir "$Name.cs"
+        [IO.File]::WriteAllText($file, $text.Replace($From, $To))
+        $file
+    }
+    function Find-Text([byte[]] $Bytes, [string] $Text) {
+        $at = [Text.Encoding]::Latin1.GetString($Bytes).IndexOf($Text, [StringComparison]::Ordinal)
+        if ($at -lt 0) { throw "样例里没有 $Text" }
+        $at
+    }
+    function Expect-Config([string] $Name, $Compared, [string[]] $Expected) {
+        Check $Name (($Compared.Problems -join '；') -eq ($Expected -join '；')) ($Compared.Problems -join '；')
+    }
+    $r = Compare-PatchConfig $oldCode $oldTable $newCode $newTable
+    Check '只加新字段：通过，并列出字段名' ($r.Problems.Count -eq 0 -and $r.Same -eq 22 -and ($r.Added -join ',') -eq 'SyncHintDelay') (Format-PatchConfig $r)
+    $r = Compare-PatchConfig $newCode $newTable $newCode $newTable
+    Check '完全相同：通过，没有新增' ($r.Problems.Count -eq 0 -and $r.Same -eq 23 -and $r.Added.Count -eq 0) (Format-PatchConfig $r)
+    Expect-Config '删掉旧字段：拦下' (Compare-PatchConfig $newCode $newTable $oldCode $oldTable) 'SyncHintDelay 被删除或改名'
+    Expect-Config '改名：拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'rename' ' OpeningVideoAddress = _buf' ' OpeningVideoLocation = _buf') $newTable) 'OpeningVideoAddress 被删除或改名'
+    $table = Edit-Table 'value' { param($b) $b[(Find-Text $b 'NewPlayerIntro')] = [byte][char] 'M'; $b }
+    Expect-Config '改旧值：拦下' (Compare-PatchConfig $oldCode $oldTable $newCode $table) 'OpeningVideoAddress 的值与底包不同'
+    $table = Edit-Table 'environment' { param($b) $b[(Find-Text $b 'loopback')] = [byte][char] 'x'; $b }
+    Expect-Config '改环境标识：拦下' (Compare-PatchConfig $oldCode $oldTable $newCode $table) 'EnvironmentId 的值与底包不同'
+    $table = Edit-Table 'invite' { param($b) $b[(Find-Text $b 'loopback') + 8] = 1; $b }
+    Expect-Config '改内测开关：拦下' (Compare-PatchConfig $oldCode $oldTable $newCode $table) 'InviteOnly 的值与底包不同'
+    $table = Edit-Table 'address' { param($b) $b[(Find-Text $b '127.0.0.1') + 8] = [byte][char] '9'; $b }
+    $r = Compare-PatchConfig $oldCode $oldTable $newCode $table
+    Expect-Config '改入口地址：拦下' $r 'AuthenticationAddress 的值与底包不同'
+    Check '拦下时只报字段名，不带地址' (-not ($r.Problems -match '127\.0\.0'))
+    $table = Edit-Table 'port' { param($b) $at = (Find-Text $b '127.0.0.1') + 11; $b[$at] = $b[$at] -bxor 1; $b }
+    Expect-Config '改入口端口：拦下' (Compare-PatchConfig $oldCode $oldTable $newCode $table) 'AuthenticationPort 的值与底包不同'
+    # InviteOnly 是一个 0 字节，当整数读也占一字节：字节相同，只有类型变了。
+    Expect-Config '改类型：字节相同也拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'type' 'InviteOnly = _buf.ReadBool()' 'InviteOnly = _buf.ReadInt()') $newTable) 'InviteOnly 的类型由 ReadBool 变为 ReadInt'
+    Expect-Config '生成代码有认不出的读取：拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'unknown' 'SyncHintDelay = _buf.ReadInt()' 'SyncHintDelay = _buf.ReadLong()') $newTable) '补丁的生成代码里有认不出的字段读取，无法按字段比较'
+    Expect-Config '生成代码里有结构体字段：拦下' (Compare-PatchConfig $oldCode $oldTable (Edit-Code 'bean' 'SyncHintDelay = _buf.ReadInt();' "SyncHintDelay = _buf.ReadInt();`n        Extra = ExtraConfig.DeserializeExtraConfig(_buf);") $newTable) '补丁的生成代码里有认不出的字段读取，无法按字段比较'
+    Check '表与生成代码不配套：拦下' (Has (Compare-PatchConfig $oldCode $oldTable $oldCode $newTable).Problems '补丁的功能参数表与生成代码的字段对不上*')
+    Check '表被截断：拦下' (Has (Compare-PatchConfig $oldCode $oldTable $newCode (Edit-Table 'cut' { param($b) $b[0..($b.Length - 3)] })).Problems '补丁的功能参数表与生成代码的字段对不上*')
+    Check '文件不存在：按没有结果拦下' ((Compare-PatchConfig $oldCode $oldTable $newCode (Join-Path $configDir 'absent.bytes')).Problems.Count -gt 0)
+
     '== 清单宿主取自底包快照；冒烟底包另用快照根（#450）'
     Check '清单宿主应用 ID 取自底包快照，不取 ProjectSettings' ($p1.Payload.host.client.applicationId -eq $hostApp -and $settings.ApplicationId -ne $hostApp) $p1.Payload.host.client.applicationId
     $noApp = $qa.PSObject.Copy(); $noApp.FrozenRoot = Join-Path $work 'frozen-absent'
@@ -536,6 +594,34 @@ try {
     Check '安装包补丁设置与发布模板一致：渠道、环境有对应样例，验签公钥同发布工具' (
         @($sample.environments.PSObject.Properties.Value | Where-Object { $_.channel -eq $shipped.m_patchChannel -and $_.environment -eq $shipped.m_patchEnvironment }).Count -gt 0 -and
         $shipped.m_patchPublicKey -eq (Get-Content -LiteralPath $PatchPublicKeyDefault -Raw).Trim()) "$($shipped.m_patchChannel)/$($shipped.m_patchEnvironment)"
+
+    '== 构建来源记录'
+    $head = "$(git -C $PatchRepo rev-parse HEAD)"
+    # 与 Build-InviteAndroid.ps1 -AssetBundlesOnly 写的格式相同；$Change 改其中的行。
+    function Write-Origin([string] $File, [string] $Release, [scriptblock] $Change = { $_ }) {
+        New-Item -ItemType Directory -Path (Split-Path $File) -Force | Out-Null
+        @('# Build-InviteAndroid.ps1 -AssetBundlesOnly 构建来源（放在版本目录之外，不上传）', '时间          2026-12-23T00:00:00Z，用时 1 分钟', "提交          $head（构建前后工作区干净）", "发布号        $Release",
+            "构建输出      $(ConvertTo-PatchPath (Join-Path $build "Android/DefaultPackage/$Release"))", '核对          通过') | ForEach-Object $Change | Set-Content -LiteralPath $File -Encoding utf8NoBOM
+    }
+    $r1Output = ConvertTo-PatchPath (Join-Path $build 'Android/DefaultPackage/r1')
+    $originFile = Get-PatchOriginPath $qa 't-qa' 'r1'
+    Check '没有来源记录时阻止' ((Test-PatchOrigin $originFile 'r1' $head $r1Output) -like '没有构建来源记录：*')
+    foreach ($action in 'Preview', 'Upload') {
+        $cli = Invoke-Publish @('-Action', $action, '-Environment', 't-qa', '-Release', 'r1', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
+        Check "$action：没有来源记录时阻止" ($cli.Code -eq 1 -and $cli.Text -match '结论          阻止上传' -and $cli.Text -match 'BLOCK 没有构建来源记录') "退出码 $($cli.Code)"
+    }
+    Write-Origin $originFile 'r1' { if ($_ -like '核对*') { '核对          未通过'; '  BLOCK AOT 元数据与底包不同：mscorlib.dll' } else { $_ } }
+    foreach ($action in 'Preview', 'Upload') {
+        $cli = Invoke-Publish @('-Action', $action, '-Environment', 't-qa', '-Release', 'r1', '-EnvironmentFile', $envFile, '-KeyFile', $testKey)
+        Check "$action：构建核对未通过时阻止" ($cli.Code -eq 1 -and $cli.Text -match '结论          阻止上传' -and $cli.Text -match 'BLOCK 构建核对未通过') "退出码 $($cli.Code)"
+    }
+    Write-Origin $originFile 'r1' { if ($_ -notlike '核对*') { $_ } }
+    Check '来源记录没写核对结果时阻止' ((Test-PatchOrigin $originFile 'r1' $head $r1Output) -like '构建核对未通过*')
+    Write-Origin $originFile 'r1'
+    Check '来源记录提交不同时阻止' ((Test-PatchOrigin $originFile 'r1' ('0' * 40) $r1Output) -like '来源记录的提交与当前提交*')
+    Check '来源记录发布号不同时阻止' ((Test-PatchOrigin $originFile 'r2' $head $r1Output) -like '来源记录的发布号是 r1*')
+    Check '来源记录构建输出不同时阻止' ((Test-PatchOrigin $originFile 'r1' $head (Join-Path $work 'other')) -like '来源记录的构建输出是*')
+    Check '来源记录齐全且核对通过时放行' (-not (Test-PatchOrigin $originFile 'r1' $head $r1Output))
 
     '== 命令行入口'
     $out = & pwsh.exe -NoProfile -File (Join-Path $PSScriptRoot 'Publish-AndroidPatch.ps1') -Action Preview -Environment t-qa -Release r1 -EnvironmentFile $envFile 2>&1

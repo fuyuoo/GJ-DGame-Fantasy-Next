@@ -17,10 +17,10 @@
 供同一底包的补丁固定 AOT 字节；快照记下的应用 ID 就是补丁清单的宿主。
 
 -AssetBundlesOnly 打同一底包的补丁 AB（发布号即 -PackageVersion；冒烟底包的补丁加 -Smoke），之后交 Publish-AndroidPatch.ps1 预览与上传：
-要求工作区干净；功能参数表与底包快照记录的摘要相同；底包为环境文件的 base，快照取 <frozenRoot>/<base 版本>/。
+要求工作区干净；功能参数表按字段名与底包比较，底包已有字段的类型和值须全部相同，只允许多出新字段（只输出字段名）；底包为环境文件的 base，快照取 <frozenRoot>/<base 版本>/。
 11 份 AOT 元数据从快照写回 HybridCLR 裁剪目录（不跑 Generate/All，BuildPlayer 之后裁剪目录的字节已与底包不同），
 BuildAssetBundles 关闭内置与外部目录复制，输出到环境的 buildRoot；切回平台、还原后核对 16 份 DLL rawfile、
-AOT 与底包相同、功能参数表包与底包相同，来源写进 <stageRoot>/<别名>/<发布号>/build-origin.txt（版本目录之外）。
+AOT 与底包相同，并从资源包读出功能参数表再比一遍，新增字段名和来源写进 <stageRoot>/<别名>/<发布号>/build-origin.txt（版本目录之外）。
 退出码：0 成功；1 失败。
 
 .EXAMPLE
@@ -174,9 +174,10 @@ if ($AssetBundlesOnly) {
         Snapshot = $baseDir
         Frozen = Read-PatchDllSnapshot $baseDir $settings $applicationId
         Output = Join-Path $patch.BuildRoot "$PatchPlatform/$($settings.PackageName)/$PackageVersion"
-        Origin = Join-Path $patch.StageRoot "$PatchEnvironment/$PackageVersion/build-origin.txt"
+        Origin = Get-PatchOriginPath $patch $PatchEnvironment $PackageVersion
     }
     if (Test-Path -LiteralPath $bundle.Output) { throw "构建输出已存在，发布号不能重用：$($bundle.Output)" }
+    if (Test-Path -LiteralPath $bundle.Origin) { throw "来源记录已存在，发布号不能重用：$($bundle.Origin)" }
 }
 
 # ---------- 工作区 ----------
@@ -202,7 +203,53 @@ $output = @(& dotnet $InviteDeployDll client-config $injected (Join-Path $stage 
 $output | ForEach-Object { "$_".Replace($entry, '<入口地址>') }
 if ($LASTEXITCODE -ne 0) { throw '客户端功能参数表未通过检查' }
 $configSha = Get-PatchFileSha256 $injected
-if ($bundle -and $configSha -ne $bundle.Frozen.config.sha256) { throw "注入后的功能参数表与底包 $($bundle.BaseVersion) 不同：补丁必须带同一份内测配置（映射、拓扑与配置表都要与底包一致）" }
+
+function Find-Config($Source, [string] $Asset) { $Source.Configs | Where-Object { $_.asset -eq $Asset } | Select-Object -First 1 }
+
+# 让 Editor 从资源包里读出功能参数表，写到仓库外暂存目录。包头前有偏移字节，从 UnityFS 标记处开始加载。
+function Export-BundledConfig([string] $BundleFile, [string] $OutFile) {
+    $reader = Join-Path $stage 'read-config.cs'
+    Set-Content -LiteralPath $reader -Encoding utf8 -Value @"
+using System;
+using System.IO;
+using UnityEngine;
+var data = File.ReadAllBytes($(ConvertTo-CsString $BundleFile));
+int start = System.Text.Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 128)).IndexOf("UnityFS", StringComparison.Ordinal);
+if (start < 0) throw new InvalidOperationException("不是资源包");
+var body = new byte[data.Length - start];
+Array.Copy(data, start, body, 0, body.Length);
+var ab = AssetBundle.LoadFromMemory(body);
+if (ab == null) throw new InvalidOperationException("资源包加载失败");
+try
+{
+    var assets = ab.LoadAllAssets<TextAsset>();
+    if (assets.Length != 1) throw new InvalidOperationException("资源包里应只有功能参数表一份，实际 " + assets.Length);
+    File.WriteAllBytes($(ConvertTo-CsString $OutFile), assets[0].bytes);
+}
+finally { ab.Unload(true); }
+"exported"
+"@
+    Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
+    Invoke-Unity @('script', 'eval', '--file', $reader, '--timeout', '120') 180 | Out-Null
+    if (-not (Test-Path -LiteralPath $OutFile -PathType Leaf)) { throw "没有从资源包读出功能参数表：$(Split-Path $BundleFile -Leaf)" }
+}
+
+# 补丁的功能参数表须带底包的全部字段与值，只允许多出新字段（表与读它的热更代码在同一个补丁里，退回底包时一起退）。
+if ($bundle) {
+    if (-not $bundle.Frozen.cleanBefore) { throw "底包 $($bundle.BaseVersion) 构建时工作区不干净，取不到可信的功能参数表字段结构" }
+    $base = Read-PatchSource $patch.Base $bundle.BaseVersion $settings
+    if (-not (Find-Config $base $relative)) { throw "底包 $($bundle.BaseVersion) 里没有功能参数表：$($base.Problems -join '；')" }
+    $configCode = 'GameUnity/Assets/Scripts/HotFix/GameProto/LubanConfig/FuncParamConfig.cs'
+    $baseCode = Join-Path $stage 'base-FuncParamConfig.cs'
+    $baseTable = Join-Path $stage 'base-tbfuncparamconfig.bytes'
+    git -C $InviteRoot show "$($bundle.Frozen.commit):$configCode" > $baseCode
+    if ($LASTEXITCODE -ne 0) { throw "取不到底包提交 $($bundle.Frozen.commit) 的 FuncParamConfig.cs" }
+    Export-BundledConfig (Join-Path $patch.Base (Find-Config $base $relative).file) $baseTable
+    if ((Get-PatchFileSha256 $baseTable) -ne $bundle.Frozen.config.sha256) { throw "底包 $($bundle.BaseVersion) 资源包里的功能参数表与快照记录的摘要不符" }
+    $compared = Compare-PatchConfig $baseCode $baseTable (Join-Path $InviteRoot $configCode) $injected
+    if ($compared.Problems) { throw "注入后的功能参数表与底包 $($bundle.BaseVersion) 不兼容（补丁只能新增字段，映射、拓扑与已有配置值都要与底包一致）：$($compared.Problems -join '；')" }
+    "功能参数表与底包 $($bundle.BaseVersion) 比较：$(Format-PatchConfig $compared)"
+}
 
 # 补丁地址、渠道与环境标识按行写进仓库外暂存目录，构建脚本运行时读取，构建结束即删。
 $inject = Join-Path $stage 'patch-inject.txt'
@@ -422,23 +469,32 @@ if (-not $bundle) {
 # ---------- 补丁 AB 核对与来源记录 ----------
 
 function Get-AotDigest($Source) { Get-PatchSha256 (Get-PatchUtf8 ((@($Source.Aot) | ForEach-Object { "$($_.name) $($_.sha256)" }) -join "`n")) }
-function Find-Config($Source, [string] $Asset) { @($Source.Configs | Where-Object { $_.asset -eq $Asset })[0] }
 
 $built = Read-PatchSource $bundle.Output $PackageVersion $settings
 $problems.AddRange([string[]] @($built.Problems))
 if (@($built.Hot).Count -ne @($settings.HotUpdate).Count -or @($built.Aot).Count -ne @($settings.AotMeta).Count) {
     $problems.Add("DLL rawfile 应为热更 $(@($settings.HotUpdate).Count) 份、AOT $(@($settings.AotMeta).Count) 份，实际 $(@($built.Hot).Count)、$(@($built.Aot).Count)")
 }
-$base = Read-PatchSource $patch.Base $bundle.BaseVersion $settings
 $problems.AddRange([string[]] @($base.Problems | ForEach-Object { "底包：$_" }))
 foreach ($aot in $built.Aot) {
     $same = @($base.Aot | Where-Object { $_.name -eq $aot.name -and $_.sha256 -eq $aot.sha256 })
     if (-not $same) { $problems.Add("AOT 元数据与底包不同：$($aot.name)") }
 }
 $builtConfig = Find-Config $built $relative
-$baseConfig = Find-Config $base $relative
-$sameConfig = $builtConfig -and $baseConfig -and $builtConfig.sha256 -eq $baseConfig.sha256
-if (-not $sameConfig) { $problems.Add('功能参数表包与底包不同') }
+$configLine = '功能参数表未通过比较'
+if (-not $builtConfig) { $problems.Add('缺件：资源包里没有功能参数表') }
+else {
+    # 打进资源包的必须就是上面比较过的那一份；再从包里读出来按字段比一遍。
+    $builtTable = Join-Path $stage 'built-tbfuncparamconfig.bytes'
+    try {
+        Wait-EditorIdle
+        Export-BundledConfig (Join-Path $bundle.Output $builtConfig.file) $builtTable
+        if ((Get-PatchFileSha256 $builtTable) -ne $configSha) { $problems.Add('资源包里的功能参数表不是本次注入的那一份') }
+        $compared = Compare-PatchConfig $baseCode $baseTable (Join-Path $InviteRoot $configCode) $builtTable
+        if ($compared.Problems) { $problems.AddRange([string[]] @($compared.Problems | ForEach-Object { "资源包里的功能参数表与底包不兼容：$_" })) }
+        else { $configLine = "功能参数表：$(Format-PatchConfig $compared)" }
+    } catch { $problems.Add("没能核对资源包里的功能参数表：$($_.Exception.Message)") }  # 构建输出已经留下，来源记录要写明未通过。
+}
 $otherConfigs = @($built.Configs | Where-Object { $_.asset -ne $relative } | Where-Object { $b = Find-Config $base $_.asset; -not $b -or $b.sha256 -ne $_.sha256 })
 
 $origin = @(
@@ -450,9 +506,9 @@ $origin = @(
     "构建输出      $($bundle.Output)"
     "底包          $($bundle.BaseVersion)：$($patch.Base)"
     "底包快照      $($bundle.Snapshot)（底包提交 $($bundle.Frozen.commit)）"
-    "内测配置      映射 $(Split-Path $Mapping -Leaf)，拓扑 $(Split-Path (Get-InviteFantasy $map) -Leaf)；功能参数表 sha256 $configSha（与底包快照相同）"
+    "内测配置      映射 $(Split-Path $Mapping -Leaf)，拓扑 $(Split-Path (Get-InviteFantasy $map) -Leaf)；功能参数表 sha256 $configSha（底包 $($bundle.Frozen.config.sha256)）"
     "DLL rawfile   热更 $(@($built.Hot).Count)、AOT $(@($built.Aot).Count)；AOT 摘要 $(Get-AotDigest $built)，底包 $(Get-AotDigest $base)"
-    "配置包        功能参数表$(if ($sameConfig) { '与底包相同' } else { '与底包不同' })；其余与底包不同的配置包 $($otherConfigs.Count) 个$(if ($otherConfigs) { '：' + (($otherConfigs | ForEach-Object { Split-Path $_.asset -Leaf }) -join '、') })"
+    "配置包        $configLine；其余与底包不同的配置包 $($otherConfigs.Count) 个$(if ($otherConfigs) { '：' + (($otherConfigs | ForEach-Object { Split-Path $_.asset -Leaf }) -join '、') })"
     if ($problems.Count -eq 0) { '核对          通过' } else { '核对          未通过'; $problems | ForEach-Object { "  BLOCK $_" } }
 )
 New-Item -ItemType Directory -Path (Split-Path $bundle.Origin) -Force | Out-Null

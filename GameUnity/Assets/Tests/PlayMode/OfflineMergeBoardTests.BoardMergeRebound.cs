@@ -246,7 +246,7 @@ public sealed partial class OfflineMergeBoardTests
     {
         int count = Find("m_gridBoard").transform.childCount;
         return Enumerable.Range(0, count).SelectMany(cell => new[] { "m_goMergeHalo", "m_goMergeBurst" }
-            .Where(effect => CellNode(cell, effect).activeSelf).Select(effect => $"{cell}/{effect}")).ToArray();
+            .Where(effect => CellEffect(cell, effect) is { activeSelf: true }).Select(effect => $"{cell}/{effect}")).ToArray();
     }
 
     private const float MERGE_TAIL_HALO = 1f, MERGE_TAIL_BURST = 1.5f;

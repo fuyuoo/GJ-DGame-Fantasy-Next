@@ -459,7 +459,7 @@ public sealed partial class OfflineMergeBoardTests
         int p = session.State.Cells[ATTRACT_O];
 
         // 详情页里点数量角标关回棋盘：这一对（同种 p）的提示粒子播起来（粒子挂在棋子节点下，棋子在不在飞行层都按棋子节点找）。
-        bool Lit(AttractNode node) => Exists(node.Item.gameObject, "m_goOriginHint") && Find(node.Item.gameObject, "m_goOriginHint").activeSelf;
+        bool Lit(AttractNode node) => EffectIn(node.Item.gameObject, "m_goOriginHint") is { activeSelf: true };
         yield return OpenDetailFromInfoBar(ATTRACT_O);
         yield return Click(Find(ChainCard(p), "m_btnDetailCardCount"));
         float hinted = Time.unscaledTime;

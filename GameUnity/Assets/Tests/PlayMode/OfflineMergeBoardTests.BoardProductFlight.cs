@@ -96,7 +96,7 @@ public sealed partial class OfflineMergeBoardTests
                 taken.Sample();
                 yield return null;
             }
-            Assert.That(taken.Ring.activeInHierarchy, Is.True, "落地播光环");
+            Assert.That(taken.RingShown, Is.True, "落地播光环");
             Assert.That(DOTween.TweensByTarget(taken.Piece)?.Count ?? 0, Is.GreaterThan(0), "落地回弹在播");
             var grab = ScreenPointer.Press(CellCenter(taken.Target), Find($"MergeCell{taken.Target}"));
             grab.MoveTo(CellCenter(taken.Target) + Vector2.up * ScreenSize(Find($"MergeCell{taken.Target}")).y / 3);
@@ -120,7 +120,7 @@ public sealed partial class OfflineMergeBoardTests
                 again.Sample();
                 yield return null;
             }
-            Assert.That(again.Ring.activeInHierarchy, Is.True, "同格再落地光环从头播");
+            Assert.That(again.RingShown, Is.True, "同格再落地光环从头播");
             Assert.That(DOTween.TweensByTarget(again.Piece)?.Count ?? 0, Is.GreaterThan(0), "同格再落地回弹从头播");
             yield return WaitForIdle();
 
@@ -359,7 +359,7 @@ public sealed partial class OfflineMergeBoardTests
     }
 
     private static string[] ActiveLandingRings() => Enumerable.Range(0, Find("m_gridBoard").transform.childCount)
-        .Where(cell => Exists(Find($"MergeCell{cell}"), "m_goLandingRing") && CellNode(cell, "m_goLandingRing").activeInHierarchy)
+        .Where(LandingRingActive)
         .Select(cell => $"MergeCell{cell}").ToArray();
 
     /// <summary>每格棋子节点及其中要观察的子节点：飞入中棋子节点挂在飞行层，要在都在格子里时先取好。</summary>
@@ -377,8 +377,6 @@ public sealed partial class OfflineMergeBoardTests
         public readonly Transform Piece;
         public readonly RectTransform Cell;
         public readonly Transform Home;
-        public readonly GameObject Ring;
-        private readonly GameObject m_halo;
         private readonly GameObject m_bubble;
         public readonly List<(float Time, Vector2 Offset, float Scale)> Path = new();
         public readonly List<float> Bounce = new();
@@ -394,13 +392,16 @@ public sealed partial class OfflineMergeBoardTests
             Target = target;
             Item = (RectTransform)parts[target].transform;
             Piece = Find(parts[target], "m_imgPiece").transform;
-            Ring = Find(parts[target], "m_goLandingRing");
-            m_halo = Find(parts[target], "m_goMergeHalo");
             m_bubble = Find(parts[target], "m_rectBubble");
             Cell = (RectTransform)Find($"MergeCell{target}").transform;
             Home = Find(Cell.gameObject, "ItemRoot").transform;
             Sample();
         }
+
+        /// <summary>落地光环在播（特效第一次播放时才创建，每次现查）。</summary>
+        public bool RingShown => EffectIn(Item.gameObject, "m_goLandingRing") is { activeInHierarchy: true };
+
+        private GameObject Halo => EffectIn(Item.gameObject, "m_goMergeHalo");
 
         public bool Flying => Item.parent != null && Item.parent.name == "m_tfFly";
 
@@ -426,9 +427,9 @@ public sealed partial class OfflineMergeBoardTests
                 Vector2 offset = Cell.InverseTransformPoint(Item.position) - Cell.InverseTransformPoint(Home.position);
                 Path.Add((time, offset, Piece.localScale.x));
                 World.Add(Item.position);
-                RingSeen |= Ring.activeInHierarchy;
+                RingSeen |= RingShown;
                 BubbleAlways &= m_bubble.activeInHierarchy;
-                if (HaloAt < 0f && m_halo.activeSelf)
+                if (HaloAt < 0f && Halo is { activeSelf: true })
                     HaloAt = time;
                 else if (HaloAt < 0f)
                     HaloBefore = time;
@@ -440,7 +441,7 @@ public sealed partial class OfflineMergeBoardTests
             if (End < 0f)
             {
                 End = Time.time;
-                RingAtLanding = Ring.activeInHierarchy;
+                RingAtLanding = RingShown;
                 HaloPlayedLanded = HaloPlayed();
             }
             bool bouncing = (DOTween.TweensByTarget(Piece)?.Count ?? 0) > 0;
@@ -450,8 +451,8 @@ public sealed partial class OfflineMergeBoardTests
                 Bounced = true;
         }
 
-        private float HaloPlayed() => m_halo.activeInHierarchy
-            ? m_halo.GetComponentsInChildren<ParticleSystem>().Max(particle => particle.time)
+        private float HaloPlayed() => Halo is { activeInHierarchy: true } halo
+            ? halo.GetComponentsInChildren<ParticleSystem>().Max(particle => particle.time)
             : -1f;
     }
 

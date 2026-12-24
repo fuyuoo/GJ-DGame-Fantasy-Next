@@ -47,8 +47,18 @@ namespace GameLogic
         private const float MERGE_HALO_SECONDS = 1f;
         private const float MERGE_BURST_SECONDS = 1.5f;
         private Tween m_rebound;
-        private Tween m_haloTimer;
-        private Tween m_burstTimer;
+        // 平时不显示的特效，第一次显示时才创建。来源运行时也是从池里挂到格子上的同一批挂点。
+        private MergeCellEffects m_effects;
+        private MergeCellEffect m_landingRing;
+        private MergeCellEffect m_mergeHalo;
+        private MergeCellEffect m_highTierLanding;
+        private MergeCellEffect m_maxResourceRear;
+        private MergeCellEffect m_maxResourceFront;
+        private MergeCellEffect m_originHint;
+        private MergeCellEffect m_canMerge;
+        private MergeCellEffect m_mergeBurst;
+        // 发射器角标粒子，这一格第一次放发射器时创建。
+        private MergeCellEmitterBadge m_emitterBadge;
         // 图标的点按反馈（Play_3）或普通落地回弹（Play_2），同一时间只播一个。
         private Tween m_iconBounce;
         private Tween m_hintPunch;
@@ -63,11 +73,8 @@ namespace GameLogic
         private Vector3 m_attractRest;
         private float m_attractPeak;
         private Tween m_hintTimer;
-        private float m_landingRingSeconds;
-        private Tween m_landingRingTimer;
         // 来源 ItemViewMono.YouyongquanFxDuration：高档落地粒子 1 秒后收起。
         private const float HIGH_TIER_LANDING_SECONDS = 1f;
-        private Tween m_highTierTimer;
         // 最近一次显示的棋子：换了棋子（被交换、合成、移走）时收起还在播的高档落地粒子。
         private int m_shownPiece;
         private SpriteAnim m_maskUnlockAnim;
@@ -97,20 +104,25 @@ namespace GameLogic
 
         protected override void OnCreate()
         {
-            // 来源运行时把角标粒子、落地光环和资源满级光效从池里挂到格子上，这里直接嵌在 Prefab 里（默认隐藏）。
-            // 角标粒子里来源名 lizi 是星星、m_goEmitterStamina（来源名 dianli）是体力闪电；光环在棋子后层。
-            // 来源 BoardItemEffectPresentation：一次性粒子播放 延迟 + 时长 + 寿命 后收起。
-            foreach (var particle in m_goLandingRing.GetComponentsInChildren<ParticleSystem>(true))
-            {
-                var main = particle.main;
-                m_landingRingSeconds = Mathf.Max(m_landingRingSeconds,
-                    main.startDelay.constantMax + main.duration + main.startLifetime.constantMax);
-            }
             m_maskUnlockAnim = m_goMaskUnlockAnim.GetComponent<SpriteAnim>();
             m_canvasGroup = m_rectItem.GetComponent<CanvasGroup>();
             m_itemParent = m_rectItem.parent;
             m_imgOrderBadge.enabled = false;
             m_destroyToken = gameObject.GetCancellationTokenOnDestroy();
+        }
+
+        /// <summary>建格后、第一次显示前给出特效模板。同一挂点里按下面的先后从下往上画。</summary>
+        internal void UseEffects(MergeCellEffects effects)
+        {
+            m_effects = effects;
+            m_landingRing = new MergeCellEffect(effects.LandingRing, m_tfRearFX, null);
+            m_mergeHalo = new MergeCellEffect(effects.MergeHalo, m_tfRearFX, m_landingRing);
+            m_highTierLanding = new MergeCellEffect(effects.HighTierLanding, m_tfRearFX, m_mergeHalo);
+            m_maxResourceRear = new MergeCellEffect(effects.MaxResourceRear, m_tfRearFX, m_highTierLanding);
+            m_maxResourceFront = new MergeCellEffect(effects.MaxResourceFront, m_tfFX, null);
+            m_originHint = new MergeCellEffect(effects.OriginHint, m_tfFX, m_maxResourceFront);
+            m_canMerge = new MergeCellEffect(effects.CanMerge, m_tfFX, m_originHint);
+            m_mergeBurst = new MergeCellEffect(effects.MergeBurst, m_tfFX, m_canMerge);
         }
 
         /// <summary>建格时按行列设置音乐图案，四角只翻转底板，图案、天数和奖励保持正向。</summary>
@@ -144,17 +156,20 @@ namespace GameLogic
         internal void Show(MergeCellView view, Sprite icon, string rewardIcon, float charge)
         {
             var state = view.State;
-            // 发射器右下角的角标粒子只按界面逻辑给的三态显隐（充能中为无）：星星常在，手动发射器再加体力闪电。
-            m_goEmitterBadge.SetActive(view.EmitterBadge != MergeEmitterBadge.None);
-            m_goEmitterStamina.SetActive(view.EmitterBadge == MergeEmitterBadge.StarAndStamina);
+            if (view.EmitterBadge != MergeEmitterBadge.None && m_emitterBadge == null)
+            {
+                m_emitterBadge = CreateWidgetByPrefab<MergeCellEmitterBadge>(m_effects.EmitterBadge, m_tfTransmitter, false);
+                m_emitterBadge.gameObject.name = m_effects.EmitterBadge.name;
+            }
+            m_emitterBadge?.Show(view.EmitterBadge);
             m_goMaxLevel.SetActive(view.MaxLevelMark != MergeMaxLevelMark.None);
             // 来源 RefreshMaxLevelParticles：资源链顶前后两层光效成组显隐，挂在棋子节点下，拖起时跟着走；循环粒子启用时自己起播。
             bool glow = view.MaxLevelMark == MergeMaxLevelMark.MarkAndGlow;
-            m_goMaxResourceFront.SetActive(glow);
-            m_goMaxResourceRear.SetActive(glow);
+            m_maxResourceFront.SetActive(glow);
+            m_maxResourceRear.SetActive(glow);
             ShowCharge(charge);
             if (view.Piece != m_shownPiece)
-                StopHighTierLanding();
+                m_highTierLanding.Stop();
             m_shownPiece = view.Piece;
             m_pieceShown = view.Piece != 0;
             Item.gameObject.SetActive(m_pieceShown);
@@ -182,23 +197,16 @@ namespace GameLogic
         }
 
         /// <summary>来源 ShowLandingRingFx：发射器产物落到这一格时在棋子后层播一圈光环，播完收起；正在播时从头重播。</summary>
-        public void PlayLandingRing() =>
-            PlayOnce(m_goLandingRing, ref m_landingRingTimer, m_landingRingSeconds, StopLandingRing);
-
-        /// <summary>停掉并收起落地光环；没在播时不变。</summary>
-        private void StopLandingRing() => StopOnce(m_goLandingRing, ref m_landingRingTimer);
+        public void PlayLandingRing() => m_landingRing.PlayOnce(m_effects.LandingRingSeconds);
 
         /// <summary>
         /// 来源 ItemViewMono.PlayYouyongquanFx：发射产物落地命中特殊落地组合时，在棋子后层追加高档粒子 BoardItemHighTierLandingEffect，
         /// 1 秒后收起；正在播时从头重播。跳到终态、格子换了棋子时提前收起。
         /// </summary>
-        public void PlayHighTierLanding() =>
-            PlayOnce(m_goHighTierLanding, ref m_highTierTimer, HIGH_TIER_LANDING_SECONDS, StopHighTierLanding);
+        public void PlayHighTierLanding() => m_highTierLanding.PlayOnce(HIGH_TIER_LANDING_SECONDS);
 
         /// <summary>高档落地粒子在播。</summary>
-        public bool PlaysHighTierLanding => m_goHighTierLanding.activeSelf;
-
-        private void StopHighTierLanding() => StopOnce(m_goHighTierLanding, ref m_highTierTimer);
+        public bool PlaysHighTierLanding => m_highTierLanding.Active;
 
         /// <summary>
         /// 来源 ItemViewMono.DoPunch：详情页点数量角标或关回棋盘时提示这一格的棋子，缩放抖动一次（幅度 0.2、1 秒、6 次）
@@ -211,8 +219,8 @@ namespace GameLogic
             m_hintPunch = m_imgPiece.transform.DOPunchScale(Vector3.one * HINT_PUNCH, HINT_PUNCH_SECONDS, HINT_PUNCH_VIBRATO)
                 .SetLink(gameObject).OnKill(() => m_imgPiece.transform.localScale = Vector3.one);
             // 提示粒子启用时自己起播。
-            m_goOriginHint.SetActive(true);
-            m_hintTimer = DOVirtual.DelayedCall(HINT_SECONDS, StopHintParticles, false).SetTarget(m_goOriginHint)
+            m_originHint.SetActive(true);
+            m_hintTimer = DOVirtual.DelayedCall(HINT_SECONDS, StopHintParticles, false).SetTarget(m_originHint)
                 .SetLink(gameObject);
         }
 
@@ -227,7 +235,7 @@ namespace GameLogic
             m_iconBounce?.Kill();
             HideMergeHint();
             PlayHalo();
-            PlayOnce(m_goMergeBurst, ref m_burstTimer, MERGE_BURST_SECONDS, StopBurst);
+            m_mergeBurst.PlayOnce(MERGE_BURST_SECONDS);
 
             var item = Item;
             item.localScale = Vector3.one;
@@ -248,37 +256,7 @@ namespace GameLogic
         }
 
         // 后层光晕从头起播，1 秒后收起（来源 PlayGuangyunFx）。
-        private void PlayHalo() => PlayOnce(m_goMergeHalo, ref m_haloTimer, MERGE_HALO_SECONDS, StopHalo);
-
-        private void StopHalo() => StopOnce(m_goMergeHalo, ref m_haloTimer);
-
-        private void StopBurst() => StopOnce(m_goMergeBurst, ref m_burstTimer);
-
-        /// <summary>
-        /// 一次性粒子从头起播（来源 ParticlePlayback.Activate：先清再播），<paramref name="seconds"/> 秒后由 <paramref name="stop"/> 收起；
-        /// 正在播的先停掉。计时补间记在 <paramref name="timer"/>。
-        /// </summary>
-        private void PlayOnce(GameObject effect, ref Tween timer, float seconds, TweenCallback stop)
-        {
-            StopOnce(effect, ref timer);
-            effect.SetActive(true);
-            foreach (var particle in effect.GetComponentsInChildren<ParticleSystem>(true))
-            {
-                particle.Clear(false);
-                particle.Play(false);
-            }
-            timer = DOVirtual.DelayedCall(seconds, stop, false).SetTarget(effect).SetLink(gameObject);
-        }
-
-        /// <summary>停掉计时、清掉粒子并收起；没在播时不变。</summary>
-        private static void StopOnce(GameObject effect, ref Tween timer)
-        {
-            timer?.Kill();
-            timer = null;
-            foreach (var particle in effect.GetComponentsInChildren<ParticleSystem>(true))
-                particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            effect.SetActive(false);
-        }
+        private void PlayHalo() => m_mergeHalo.PlayOnce(MERGE_HALO_SECONDS);
 
         /// <summary>
         /// 停掉并收起这一格正在播的一次性特效（落地光环、高档落地粒子、遮罩翻开动画、提示、点击反馈与落地回弹、合成提示、合成回弹与光晕爆发），
@@ -288,10 +266,10 @@ namespace GameLogic
         {
             m_iconBounce?.Kill();
             m_rebound?.Kill();
-            StopHalo();
-            StopBurst();
-            StopLandingRing();
-            StopHighTierLanding();
+            m_mergeHalo.Stop();
+            m_mergeBurst.Stop();
+            m_landingRing.Stop();
+            m_highTierLanding.Stop();
             StopMaskUnlock();
             StopHint();
             HideMergeHint();
@@ -315,7 +293,7 @@ namespace GameLogic
         {
             m_hintTimer?.Kill();
             m_hintTimer = null;
-            m_goOriginHint.SetActive(false);
+            m_originHint.SetActive(false);
         }
 
         /// <summary>
@@ -430,7 +408,7 @@ namespace GameLogic
                     m_canvasGroup.blocksRaycasts = true;
                     // 光晕挂在棋子节点下、落地后接着播：在播时不收起节点，免得同帧再显示时粒子从头重播（落地的显示随后接手；
                     // 没有落地时由 StopEffects 按显示内容收起）。
-                    Item.gameObject.SetActive(m_pieceShown || m_haloTimer != null);
+                    Item.gameObject.SetActive(m_pieceShown || m_mergeHalo.Active);
                     m_imgPiece.sprite = shownIcon;
                     m_imgPiece.enabled = iconShown;
                     m_imgPiece.color = shownColor;
@@ -454,7 +432,7 @@ namespace GameLogic
             var piece = m_imgPiece.transform;
             piece.localScale = Vector3.one;
             piece.localEulerAngles = Vector3.zero;
-            m_goCanMerge.SetActive(true);
+            m_canMerge.SetActive(true);
             m_mergeHint = DOTween.Sequence()
                 .Append(piece.DOScale(MERGE_HINT_SCALE, 2 * MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.Linear))
                 .Join(piece.DOLocalRotate(new Vector3(0f, 0f, -MERGE_HINT_ANGLE), 2 * MergeBoardFlight.SOURCE_FRAME).SetEase(Ease.Linear))
@@ -473,7 +451,7 @@ namespace GameLogic
         {
             m_mergeHint?.Kill();
             m_mergeHint = null;
-            m_goCanMerge.SetActive(false);
+            m_canMerge.SetActive(false);
         }
 
         /// <summary>

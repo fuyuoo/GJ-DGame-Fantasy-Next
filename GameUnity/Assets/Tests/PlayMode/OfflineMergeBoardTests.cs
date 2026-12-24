@@ -2406,13 +2406,20 @@ public sealed partial class OfflineMergeBoardTests
     internal static bool ChargeActive(int cell) => CellNode(cell, "m_goCharge").activeInHierarchy;
 
     /// <summary>角标粒子的体力闪电（来源名 dianli）在显示：可激活、不在充能的手动发射器。</summary>
-    internal static bool EmitterStamina(int cell) => CellNode(cell, "m_goEmitterStamina").activeInHierarchy;
+    internal static bool EmitterStamina(int cell) => CellEffect(cell, "m_goEmitterStamina") is { activeInHierarchy: true };
 
-    /// <summary>角标粒子的星星（角标特效 m_goEmitterBadge 下的来源名 lizi）在显示：可激活、不在充能的发射器。</summary>
-    internal static bool EmitterStars(int cell) => EmitterStarNode(cell).activeInHierarchy;
+    /// <summary>角标粒子的星星（角标 m_itemEmitterBadge 下的来源名 lizi）在显示：可激活、不在充能的发射器。</summary>
+    internal static bool EmitterStars(int cell) => CellEffect(cell, "m_itemEmitterBadge") is { } badge &&
+        Find(badge, "lizi").activeInHierarchy;
 
     /// <summary>角标特效下的星星粒子节点；合成提示特效里也有同名的 lizi，限定在角标特效下找。</summary>
-    internal static GameObject EmitterStarNode(int cell) => Find(CellNode(cell, "m_goEmitterBadge"), "lizi");
+    internal static GameObject EmitterStarNode(int cell) => Find(CellNode(cell, "m_itemEmitterBadge"), "lizi");
+
+    /// <summary>这一格的特效节点。特效第一次显示时才创建，没显示过为空；棋子挂在飞行层时特效跟着棋子、不在格子下，也为空。</summary>
+    internal static GameObject CellEffect(int cell, string effect) => EffectIn(Find($"MergeCell{cell}"), effect);
+
+    /// <summary><paramref name="root"/>（格子或棋子节点）下的特效节点，没创建过为空。</summary>
+    internal static GameObject EffectIn(GameObject root, string effect) => Exists(root, effect) ? Find(root, effect) : null;
 
     /// <summary>特效实例下的活粒子数；UIParticle 下 <c>isPlaying</c> 恒为假，“在播放”按粒子数判定，启用当帧为 0。</summary>
     internal static int Particles(GameObject effect) =>
@@ -2521,7 +2528,7 @@ public sealed partial class OfflineMergeBoardTests
     /// <summary>
     /// 奖励遮罩、临时奖励仓、订单卡与背包的图标异步加载（spec #73 Q9）：读图标、截图或放哨兵图之前，等界面上的图标都按当前状态加载完成——
     /// 棋盘格的奖励遮罩，临时奖励仓入口，订单卡的需求与奖励，打开着的背包格；棋盘格的棋子同步取图（spec #118 Q11），
-    /// 这里只核对与状态一致。发射器角标是嵌在格子里的粒子，不用等加载。
+    /// 这里只核对与状态一致。发射器角标是当帧克隆的粒子，不用等加载。
     /// </summary>
     internal static IEnumerator WaitForIcons(IMergeBoardSession session) =>
         WaitFor(() => IconsLoaded(session), "图标加载完成");

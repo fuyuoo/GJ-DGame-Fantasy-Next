@@ -472,7 +472,7 @@ public sealed partial class OfflineMergeBoardTests
             Assert.That(icon.transform.localScale != Vector3.one, Is.EqualTo(hinted), $"格 {i} 缩放");
         }
         foreach (int cell in new[] { 32, 33 })
-            Assert.That(CellNode(cell, "m_goOriginHint").activeInHierarchy, Is.False, $"棋盘格 {cell} 不提示");
+            Assert.That(CellEffect(cell, "m_goOriginHint") is { activeInHierarchy: true }, Is.False, $"棋盘格 {cell} 不提示");
     }
 
     private static IEnumerator CheckBagCountHints(IMergeBoardSession session)

@@ -3883,6 +3883,198 @@
     ]
   },
   {
+    "ID": 51000405,
+    "ArgNum": 0,
+    "Content": [
+      "性能记录",
+      "Performance Test"
+    ]
+  },
+  {
+    "ID": 51000406,
+    "ArgNum": 1,
+    "Content": [
+      "约需 {0} 分钟，请跟着屏幕提示操作。\n使用临时棋盘，不影响你的进度和存档。",
+      "Takes about {0} min. Follow the on-screen prompts.\nIt uses a temporary board, so your progress and saves are not affected."
+    ]
+  },
+  {
+    "ID": 51000407,
+    "ArgNum": 0,
+    "Content": [
+      "开始记录",
+      "Start"
+    ]
+  },
+  {
+    "ID": 51000408,
+    "ArgNum": 4,
+    "Content": [
+      "第 {0}/{1} 步：{2}，{3} 秒后开始",
+      "Step {0}/{1}: {2}. Starts in {3} s"
+    ]
+  },
+  {
+    "ID": 51000409,
+    "ArgNum": 3,
+    "Content": [
+      "正在自动进出棋盘（{0}/{1}），请不要触碰屏幕，还剩 {2} 秒",
+      "Reopening the board automatically ({0}/{1}). Don't touch the screen. {2} s left"
+    ]
+  },
+  {
+    "ID": 51000410,
+    "ArgNum": 1,
+    "Content": [
+      "请不要触碰屏幕，看着棋盘就好，还剩 {0} 秒",
+      "Don't touch the screen. Just watch the board. {0} s left"
+    ]
+  },
+  {
+    "ID": 51000411,
+    "ArgNum": 1,
+    "Content": [
+      "按住一个棋子，在棋盘上来回拖动，还剩 {0} 秒",
+      "Hold a piece and drag it around the board. {0} s left"
+    ]
+  },
+  {
+    "ID": 51000412,
+    "ArgNum": 1,
+    "Content": [
+      "连续点击发射器，并合成相同的棋子，还剩 {0} 秒",
+      "Keep tapping generators and merging matching pieces. {0} s left"
+    ]
+  },
+  {
+    "ID": 51000413,
+    "ArgNum": 3,
+    "Content": [
+      "打开背包，再关闭（已完成 {0}/{1}），还剩 {2} 秒",
+      "Open the backpack, then close it ({0}/{1} done). {2} s left"
+    ]
+  },
+  {
+    "ID": 51000414,
+    "ArgNum": 3,
+    "Content": [
+      "打开商店，再关闭（已完成 {0}/{1}），还剩 {2} 秒",
+      "Open the shop, then close it ({0}/{1} done). {2} s left"
+    ]
+  },
+  {
+    "ID": 51000415,
+    "ArgNum": 0,
+    "Content": [
+      "停止记录",
+      "Stop"
+    ]
+  },
+  {
+    "ID": 51000416,
+    "ArgNum": 0,
+    "Content": [
+      "记录已停止，没有生成结果",
+      "Test stopped. No results were saved."
+    ]
+  },
+  {
+    "ID": 51000417,
+    "ArgNum": 0,
+    "Content": [
+      "请先进入离线棋盘，再开始性能记录",
+      "Open the offline board first, then start the performance test."
+    ]
+  },
+  {
+    "ID": 51000418,
+    "ArgNum": 0,
+    "Content": [
+      "性能记录完成，请截图发回",
+      "Test complete. Please send us a screenshot."
+    ]
+  },
+  {
+    "ID": 51000419,
+    "ArgNum": 2,
+    "Content": [
+      "机型：{0}   系统：{1}",
+      "Device: {0}   OS: {1}"
+    ]
+  },
+  {
+    "ID": 51000420,
+    "ArgNum": 3,
+    "Content": [
+      "分辨率：{0}   刷新率：{1}   版本：{2}",
+      "Resolution: {0}   Refresh rate: {1}   Version: {2}"
+    ]
+  },
+  {
+    "ID": 51000421,
+    "ArgNum": 1,
+    "Content": [
+      "进程内存：{0}",
+      "Process memory: {0}"
+    ]
+  },
+  {
+    "ID": 51000422,
+    "ArgNum": 7,
+    "Content": [
+      "{0}\n主线程 95%：{1}   99%：{2}   最大：{3}\n超过 {4} 毫秒的帧：{5}   最长停顿：{6}",
+      "{0}\nMain thread 95%: {1}   99%: {2}   Max: {3}\nFrames over {4} ms: {5}   Longest stall: {6}"
+    ]
+  },
+  {
+    "ID": 51000423,
+    "ArgNum": 0,
+    "Content": [
+      "首次进棋盘",
+      "First board open"
+    ]
+  },
+  {
+    "ID": 51000424,
+    "ArgNum": 0,
+    "Content": [
+      "再次进棋盘",
+      "Later board opens"
+    ]
+  },
+  {
+    "ID": 51000425,
+    "ArgNum": 0,
+    "Content": [
+      "静置",
+      "Idle"
+    ]
+  },
+  {
+    "ID": 51000426,
+    "ArgNum": 0,
+    "Content": [
+      "拖动棋子",
+      "Dragging"
+    ]
+  },
+  {
+    "ID": 51000427,
+    "ArgNum": 0,
+    "Content": [
+      "点发射器与合成",
+      "Tapping and merging"
+    ]
+  },
+  {
+    "ID": 51000428,
+    "ArgNum": 0,
+    "Content": [
+      "不可用",
+      "Unavailable"
+    ]
+  },
+  {
     "ID": 51000600,
     "ArgNum": 0,
     "Content": [

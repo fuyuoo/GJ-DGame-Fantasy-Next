@@ -289,7 +289,7 @@ public sealed partial class OfflineMergeBoardTests
     /// 依次在每档屏幕上把全部相机画到 RenderTexture（名为 <c>{prefix}-{宽}x{高}</c>）并执行 <paramref name="steps"/>；
     /// 每档结束先执行 <paramref name="cleanup"/>，再还原相机、释放纹理。
     /// </summary>
-    private static IEnumerator OnEveryScreen(string prefix, Func<RenderTexture, IEnumerator> steps, Action cleanup = null)
+    internal static IEnumerator OnEveryScreen(string prefix, Func<RenderTexture, IEnumerator> steps, Action cleanup = null)
     {
         foreach (var size in s_boardScreens)
         {

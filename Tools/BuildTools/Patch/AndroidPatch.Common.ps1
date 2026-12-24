@@ -360,6 +360,25 @@ function Read-PatchDllSnapshot([string] $Dir, $Settings, [string] $ApplicationId
     $info
 }
 
+# 功能参数表按字段名与底包比较：底包已有的字段须都在、类型和值相同，只允许多出新字段。两边的字段结构取各自提交的 FuncParamConfig.cs。
+# 须先构建 InviteDeploy。Problems 与 Added 只含字段名，不含值（表里有入口地址）。
+function Compare-PatchConfig([string] $BaseCode, [string] $BaseBytes, [string] $Code, [string] $Bytes) {
+    $output = @(& dotnet $PatchInviteDeploy config-compare $BaseCode $BaseBytes $Code $Bytes 2>&1 | ForEach-Object { "$_" })
+    $exit = $LASTEXITCODE
+    $problems = @($output | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { $_.Substring(5) })
+    $same = @($output | Where-Object { $_ -match '^SAME \d+$' } | ForEach-Object { [int] $_.Substring(5) })
+    if ($problems.Count -eq 0 -and ($exit -ne 0 -or $same.Count -ne 1)) { $problems = @("按字段比较没有得出结果（退出码 $exit）") }
+    [pscustomobject]@{
+        Problems = $problems
+        Same = if ($same.Count -eq 1) { $same[0] } else { 0 }
+        Added = @($output | Where-Object { $_ -like 'ADD *' } | ForEach-Object { $_.Substring(4) })
+    }
+}
+
+function Format-PatchConfig($Compared) {
+    "底包 $($Compared.Same) 个字段全部相同，新增 $($Compared.Added.Count) 个$(if ($Compared.Added) { '：' + ($Compared.Added -join '、') })"
+}
+
 # 底包快照记下的 PlayVersion（#291：B2 只换内容不换规则）。返回 Problem 为空表示一致。
 function Test-PatchRuleChange($Env, [string] $PlayVersion) {
     $BaseVersion = Split-Path $Env.Base -Leaf
@@ -369,6 +388,19 @@ function Test-PatchRuleChange($Env, [string] $PlayVersion) {
     $base = if ($snapshot.PSObject.Properties['playVersion']) { "$($snapshot.playVersion)" } else { '' }
     if (-not $base) { return "规则改动无法核对：底包 $BaseVersion 的快照没有记 playVersion（旧快照）；$hint" }
     if ($base -ne $PlayVersion) { return "规则改动：候选 PlayVersion $PlayVersion 与底包 $BaseVersion 的 $base 不同，B2 只换内容不换规则；$hint" }
+}
+
+function Get-PatchOriginPath($Env, [string] $Alias, [string] $Release) { Join-Path $Env.StageRoot "$Alias/$Release/build-origin.txt" }
+
+# 候选须带 Build-InviteAndroid.ps1 -AssetBundlesOnly 写的来源记录：同一提交、同一构建输出，且“核对 通过”。有问题时返回一条说明。
+function Test-PatchOrigin([string] $File, [string] $Release, [string] $Commit, [string] $Source) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return "没有构建来源记录：$File；补丁须用 Build-InviteAndroid.ps1 -AssetBundlesOnly 构建" }
+    $record = @{}
+    foreach ($line in Get-Content -LiteralPath $File -Encoding utf8) { if ($line -match '^(\S+)\s{2,}(.+)$') { $record[$Matches[1]] = $Matches[2].Trim() } }
+    if ($record['核对'] -cne '通过') { return "构建核对未通过：$File；修正后用新发布号重新构建" }
+    if ($record['发布号'] -cne $Release) { return "来源记录的发布号是 $($record['发布号'])，不是 $Release" }
+    if (-not "$($record['提交'])".StartsWith("$Commit（")) { return "来源记录的提交与当前提交 $($Commit.Substring(0, 10)) 不同：切到构建时的提交再预览" }
+    if ($record['构建输出'] -ne $Source) { return "来源记录的构建输出是 $($record['构建输出'])，不是 $Source" }
 }
 
 # 组装清单（不含时间，同一输入得到同样字节，预览与上传可逐字节比对）。

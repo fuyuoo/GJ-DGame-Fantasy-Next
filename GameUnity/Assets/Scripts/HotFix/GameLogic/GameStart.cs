@@ -24,11 +24,15 @@ using Obfuz;
 #endif
 public partial class GameStart
 {
+    /// <summary>帧率上限（spec #530）。安装包里的初值是 120，高刷屏更费电、更热，热更代码启动时改掉。</summary>
+    internal const int FRAME_RATE_CAP = 60;
+
     private static List<Assembly> m_hotfixAssembly;
 
     public static void Entrance(object[] objects)
     {
         m_hotfixAssembly = (List<Assembly>)objects[0];
+        UnityEngine.Application.targetFrameRate = FRAME_RATE_CAP;
         GameEventLauncher.Init();
         // HybridCLR 不支持的特性
         // RuntimeInitializeOnLoadMethodCollector.ExecuteMethods();
