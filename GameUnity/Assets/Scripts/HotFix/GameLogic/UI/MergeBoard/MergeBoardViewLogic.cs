@@ -1015,6 +1015,10 @@ namespace GameLogic
         public bool ClaimSchedule() => ProgressCard == MergeProgressCard.Schedule &&
             m_session.PendingCount == 0 && Submit(MergeCommand.ClaimDayReward());
 
+        /// <summary>有已经收藏的日程照片、没有未确认的操作时可以打开相册；当天待领取的那张不算收藏。</summary>
+        public bool CanOpenAlbum => m_session.PendingCount == 0 && m_session.State is { } state &&
+            state.Photos.Count > (MergeGame.HasPendingPhoto(state) ? 1 : 0);
+
         private bool Submit(MergeCommand command, params int[] cells) => Submit(command, out _, cells);
 
         /// <inheritdoc cref="Submit(MergeCommand, int[])"/>

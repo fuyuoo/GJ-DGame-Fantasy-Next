@@ -30,7 +30,7 @@ internal static class DayClaimCases
 
     /// <summary>
     /// 最后一个配置日，没有日程和有日程各一组：领取后先只播“全部完成”、整盘不可操作；放行即显示已完结，两条奖励各自落地时到账；
-    /// 播完不请求新一天弹窗，经营日不变、棋盘可操作，进度卡是已完结而不是日程入口，点它打开进度弹窗。
+    /// 播完不请求新一天弹窗，经营日不变、棋盘可操作，进度卡是已完结而不是日程入口，点它打开进度弹窗；有日程时相册可以打开。
     /// 领取表现中途恢复到同一状态的快照，直接显示已完结。
     /// </summary>
     private static void FinalDayClaimEndsWithoutANewDay()
@@ -78,6 +78,7 @@ internal static class DayClaimCases
                 board.AssertShows(board.Session.State, $"{what}：播完");
                 board.AssertProgress(MergeProgressCard.Finished, 1, 1, $"{what}：播完");
                 Check.True(data.Day == 1 && data.CanInteract && board.Logic.Idle, $"{what}：经营日不变，棋盘可操作");
+                Check.Equal(scheduled, board.Logic.CanOpenAlbum, $"{what}：唯一的照片是最后一天的，领取后就能看相册");
                 board.Logic.TapProgressCard();
                 Check.True(board.View.ProgressPopups == 1 && board.View.SchedulesOpened == 0, $"{what}：点进度卡打开进度弹窗");
                 Check.True(board.Logic.Drag(1, 2), $"{what}：拖拽被接受");
@@ -102,11 +103,13 @@ internal static class DayClaimCases
         board.Session.PendingCount = 0;
         board.Logic.OnStateRestored(board.Session);
         Check.Equal(4, board.Session.State.Photos.Single().Choice, "纠正后取快照");
+        Check.Equal(false, board.Logic.CanOpenAlbum, "只有待领取的照片时没有相册入口");
         Check.Equal(true, board.Logic.ClaimSchedule(), "确认后可领取");
         Check.Equal(false, board.Logic.ClaimSchedule(), "连点不再领取");
         board.View.CompleteAll();
         Check.Equal(2, board.Session.State.Day, "只换一天");
         Check.Equal(1, board.Session.State.Photos.Count, "收藏只增加一次");
+        Check.Equal(true, board.Logic.CanOpenAlbum, "换天后照片已收藏");
     }
 
     private const int DayOrder = 101, NextOrder = 102;

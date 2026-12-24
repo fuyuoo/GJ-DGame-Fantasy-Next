@@ -665,7 +665,7 @@ namespace GameLogic
         void IMergeBoardView.OpenProgressPopup()
         {
             m_progressPopup.View = m_viewData.ProgressPopup;
-            m_progressPopup.OpenAlbum = CanOpenStarAlbum() ? () => ShowSchedule(true) : null;
+            m_progressPopup.OpenAlbum = m_viewLogic.CanOpenAlbum ? () => ShowSchedule(true) : null;
             GameModule.UIModule.ShowWindow<MergeProgressPopupUI>(m_progressPopup);
         }
 
